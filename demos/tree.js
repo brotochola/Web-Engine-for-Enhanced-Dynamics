@@ -24,7 +24,7 @@ export class Tree extends GameObject {
     this.setScale(Math.random() > 0.5 ? this.scale : -this.scale, this.scale);
 
     this.collider.shapeType = 0;
-    this.collider.radius = 20 * this.scale;
+    this.collider.radius = 12 * this.scale;
 
     this.collider.visualRange = 0;
 
