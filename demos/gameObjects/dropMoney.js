@@ -25,33 +25,21 @@ export class DropMoney extends Drop {
 
 
     onSpawned(config) {
+        super.onSpawned(config);
 
         this.dropComponent.type = DROP_TYPES.MONEY;
         this.dropComponent.amount = config.amount;
 
-        this.collider.radius = 10
-        this.collider.isTrigger = 0;
-        this.collider.visualRange = 0
+
 
         this.setScale(0.2, 0.2)
         this.setSprite("money");
 
 
-        setTimeout(() => {
-            this.collider.isTrigger = 1;
-        }, 200)
 
 
     }
 
-    onCollisionEnter(other) {
-        const entityType = Transform.entityType[other];
-        if (entityType === Player.entityType || entityType === MySoldier.entityType) {
-            console.log("money grabbed");
-            this.despawn()
-
-        }
-    }
 
 
 
