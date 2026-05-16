@@ -5,6 +5,8 @@ import { DebugUI } from './debug/DebugUI.js';
 import { Mouse } from './Mouse.js';
 import { printLogo } from './utils.js';
 import { Network } from './network/Network.js';
+import { NetworkWorkerBridge } from './network/NetworkWorkerBridge.js';
+import { NETWORK_CHANNEL } from './ConfigDefaults.js';
 
 const PREVENT_DEFAULT_KEYS = new Set([
   'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' ', 'tab',
@@ -50,6 +52,12 @@ class GameEngine {
 
     // Networking (optional — requires config.network with Firebase config)
     this._network = config.network ? new Network(config.network) : null;
+    this._networkBridge = null;
+
+    // Scene registry — maps scene class name → SceneClass for client-side auto-loading.
+    // Populated via game.registerScene(name, SceneClass) before calling network.join().
+    this._sceneRegistry = new Map();
+    this._onNetworkMessageHandler = null;
 
     // Browser environment hardening
     this._injectedStyle = null;
@@ -193,6 +201,128 @@ class GameEngine {
     return !!document.fullscreenElement;
   }
 
+  // ---------------------------------------------------------------------------
+  // Network — scene registry + messaging
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Registers a scene class so clients can auto-load it when the host sends
+   * a LOAD_SCENE control message.  Call this before network.join().
+   * @param {string} name - The scene's class name (SceneClass.name)
+   * @param {Function} SceneClass - The scene constructor
+   */
+  registerScene(name, SceneClass) {
+    this._sceneRegistry.set(name, SceneClass);
+  }
+
+  /**
+   * Sets the handler for application-level network messages.
+   * Engine control messages (first byte === 0x00) are intercepted internally
+   * and never forwarded here.
+   * @param {function(string, ArrayBuffer, 0|1): void} handler
+   */
+  set onNetworkMessage(handler) {
+    this._onNetworkMessageHandler = handler;
+    // Keep the Network router up to date if it is already installed.
+    if (this._network) this._installNetworkMessageRouter();
+  }
+
+  /**
+   * Installs an `onMessage` handler on the Network instance that routes
+   * incoming messages: engine control messages (byte 0 === 0x00) are handled
+   * internally; all others are forwarded to the user-provided handler.
+   * Safe to call multiple times — replaces the previous handler.
+   */
+  _installNetworkMessageRouter() {
+    if (!this._network) return;
+    this._network.onMessage = (peerId, data, channel) => {
+      const view = new Uint8Array(data);
+      const channelLabel = channel === NETWORK_CHANNEL.RELIABLE ? 'reliable' : 'fast';
+
+      if (this._network.isClient) {
+        const kind = view[0] === 0x00 ? 'control' : 'app';
+        console.log(
+          `[GameEngine] client received ${kind} message from ${peerId} (${view.byteLength} bytes, ${channelLabel})`
+        );
+      }
+
+      if (view[0] === 0x00) {
+        this._handleControlMessage(view);
+      } else if (this._onNetworkMessageHandler) {
+        this._onNetworkMessageHandler(peerId, data, channel);
+      }
+    };
+  }
+
+  /**
+   * Handles an engine-level control message received from the host.
+   * Currently handles: LOAD_SCENE (0x00 + scene name bytes).
+   * @param {Uint8Array} view - The full message including the 0x00 prefix byte.
+   */
+  _handleControlMessage(view) {
+    const sceneName = new TextDecoder().decode(view.subarray(1));
+    const SceneClass = this._sceneRegistry.get(sceneName);
+    if (SceneClass) {
+      console.log(`[GameEngine] received LOAD_SCENE from host: "${sceneName}"`);
+      this.loadScene(SceneClass);
+    } else {
+      console.warn(`[GameEngine] LOAD_SCENE: unknown scene "${sceneName}". Did you call game.registerScene()?`);
+    }
+  }
+
+  /**
+   * Broadcasts a LOAD_SCENE control message to all connected clients.
+   * Only sent when this peer is the host.
+   * Message format: [0x00, ...UTF-8 scene name bytes]
+   * @param {Function} SceneClass
+   */
+  _broadcastLoadScene(SceneClass) {
+    if (!this._network?.isHost) return;
+    const nameBytes = new TextEncoder().encode(SceneClass.name);
+    const msg = new Uint8Array(1 + nameBytes.length);
+    msg[0] = 0x00;
+    msg.set(nameBytes, 1);
+    const peerCount = this._network.peers.size;
+    console.log(
+      `[GameEngine] host broadcasting LOAD_SCENE: "${SceneClass.name}" (${msg.byteLength} bytes, reliable) → ${peerCount} peer(s)`
+    );
+    this._network.broadcast(msg.buffer, NETWORK_CHANNEL.RELIABLE);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Network worker lifecycle
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Creates a NetworkWorkerBridge for the current scene's network worker and
+   * wires MessageChannel proxies.  Called after scene.init() so the worker is
+   * fully initialized and has received all SharedArrayBuffers.
+   * Also installs the network message router for control message interception.
+   * No-op when there is no active network session or no network worker.
+   */
+  _initNetworkWorker() {
+    if (!this._network?.role) return;
+    const worker = this.currentScene?.workers?.networkWorker;
+    if (!worker) return;
+    this._networkBridge = new NetworkWorkerBridge(this._network, worker);
+    this._networkBridge.wire();
+    this._installNetworkMessageRouter();
+  }
+
+  /**
+   * Tears down the NetworkWorkerBridge, removing any onPeerConnected subscription.
+   * The underlying Worker is terminated by the scene's own destroy() path.
+   */
+  _destroyNetworkWorker() {
+    if (!this._networkBridge) return;
+    this._networkBridge.destroy();
+    this._networkBridge = null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Scene lifecycle
+  // ---------------------------------------------------------------------------
+
   /**
    * Load and initialize a new scene
    * Destroys the current scene if one exists
@@ -217,8 +347,9 @@ class GameEngine {
         this.debugUI.detach();
       }
 
-      // Destroy current scene
+      // Destroy current scene (and its network bridge first)
       if (this.currentScene) {
+        this._destroyNetworkWorker();
         console.log(`📤 Unloading scene: ${this.currentScene.constructor.name}`);
         await this.currentScene.destroy();
         this.currentScene = null;
@@ -239,7 +370,16 @@ class GameEngine {
       this.currentScene.config.canvasWidth = this.canvasWidth;
       this.currentScene.config.canvasHeight = this.canvasHeight;
 
+      // Tell all connected clients to load the same scene before we init locally.
+      // This gives clients a head-start on their own scene initialization.
+      this._broadcastLoadScene(SceneClass);
+
       await this.currentScene.init();
+
+      // Wire DataChannel transfers into the network worker (if multiplayer is active).
+      // Must run after scene.init() so the worker has processed its 'init' message
+      // and all SharedArrayBuffer views are ready.
+      this._initNetworkWorker();
 
       // Attach debug UI to new scene
       if (this.debugUI) {
@@ -391,6 +531,8 @@ class GameEngine {
       this.debugUI.destroy();
       this.debugUI = null;
     }
+
+    this._destroyNetworkWorker();
 
     if (this.currentScene) {
       await this.currentScene.destroy();

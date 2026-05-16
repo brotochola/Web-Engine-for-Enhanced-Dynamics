@@ -39,6 +39,19 @@ function createSceneWorkerInstances(scene, makeWorker) {
   scene.workers.renderer.name = 'renderer';
   scene.workers.particle.name = 'particle';
   scene.workers.preRender.name = 'preRender';
+
+  // Network worker — created only when multiplayer is active.
+  // isHost gets a network_host_worker; isClient gets a network_client_worker.
+  // The worker shares all scene SABs via the standard init message and then
+  // receives RTCDataChannel transfers from NetworkWorkerBridge after scene.init().
+  const network = scene.game._network;
+  if (network?.isHost) {
+    scene.workers.networkWorker = makeWorker('network_host_worker');
+    scene.workers.networkWorker.name = 'networkWorker';
+  } else if (network?.isClient) {
+    scene.workers.networkWorker = makeWorker('network_client_worker');
+    scene.workers.networkWorker.name = 'networkWorker';
+  }
 }
 
 function attachEarlyWorkerErrorHandlers(scene) {
@@ -61,6 +74,10 @@ function attachEarlyWorkerErrorHandlers(scene) {
   }
   for (let i = 0; i < scene.workers.logicWorkers.length; i++) {
     scene.workers.logicWorkers[i].onerror = earlyErrorHandler(`logic${i}`);
+  }
+
+  if (scene.workers.networkWorker) {
+    scene.workers.networkWorker.onerror = earlyErrorHandler('networkWorker');
   }
 }
 
@@ -384,6 +401,17 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts) {
     },
     transferables
   );
+
+  if (scene.workers.networkWorker) {
+    console.log('[Scene]   → Initializing network worker...');
+    // frameRateIndex: -1 means AbstractWorker will not write to the frameRateData SAB.
+    // The network worker does not need a FPS slot — its performance is not tracked
+    // in the shared buffer. Increase maxWorkers in sceneSharedBuffers if you want to
+    // add a dedicated slot later.
+    postWorkerInitMessage(scene.workers.networkWorker, initData, {
+      frameRateIndex: -1,
+    });
+  }
 
   console.log('[Scene] ✅ All init messages sent to workers');
 }

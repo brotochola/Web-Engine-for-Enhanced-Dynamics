@@ -148,6 +148,7 @@ class Scene {
       renderer: null,
       particle: null,
       preRender: null, // Pre-render worker for visibility, animation, render queues
+      networkWorker: null, // Host or client network worker (only when multiplayer is active)
     };
 
     // Query system for component-based entity filtering
@@ -187,10 +188,17 @@ class Scene {
     // Pre-render worker always runs - handles visibility, animation, render queues
     this.workerReadyStates.preRender = false;
 
+    // Network worker — only present when multiplayer is active for this session.
+    const _networkRole = this.game._network?.role;
+    if (_networkRole === 'host' || _networkRole === 'client') {
+      this.workerReadyStates.networkWorker = false;
+    }
+
     this.totalWorkers =
       4 +
       this.numberOfSpatialWorkers +
-      numberOfLogicWorkers;
+      numberOfLogicWorkers +
+      (_networkRole ? 1 : 0);
 
     // Shared buffers
     this.buffers = {

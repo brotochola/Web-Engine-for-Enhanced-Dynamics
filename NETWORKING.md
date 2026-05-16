@@ -72,6 +72,8 @@ This separation means clients are lightweight and cheap. All cheating is impossi
 ## Quick Start
 
 ```js
+const { NETWORK_CHANNEL } = WEED.enums;
+
 const game = new GameEngine({
   network: {
     firebase: {
@@ -88,15 +90,21 @@ const game = new GameEngine({
   },
 });
 
+// Wire the message handler before hosting/joining
+game.network.onMessage = (peerId, data, ch) => {
+  if (ch === NETWORK_CHANNEL.FAST) applySnapshot(data);
+  else                             handleCommand(data);
+};
+
+game.network.onPeerConnected(peerId => console.log('peer connected:', peerId));
+game.network.onPeerDisconnected(peerId => console.log('peer left:', peerId));
+
 // --- Host flow ---
-const roomId = await game.network.host();     // returns e.g. "k7f2q"
+const roomId = await game.network.host();   // returns e.g. "k7f2q"
 console.log('Share this code:', roomId);
-// listen for clients joining
-game.network.onPeerConnected(peerId => console.log('client joined:', peerId));
 
 // --- Client flow ---
-await game.network.join('k7f2q');             // resolves when connected to host
-console.log('connected to host');
+await game.network.join('k7f2q');           // resolves when data channel is open
 
 // Then load the scene normally
 await game.loadScene(MyScene);
@@ -124,6 +132,7 @@ HOST calls host()                   CLIENT calls join(roomId)
 │   creates RTCPeerConnection       │
 │   creates 'reliable' data channel │
 │   creates 'fast' data channel     │
+│   wires onmessage on both         │
 │                                   │
 ├─ onnegotiationneeded fires        │
 │   createOffer()                   │
@@ -139,8 +148,9 @@ HOST calls host()                   CLIENT calls join(roomId)
 │                                   │
 │  ◄── ICE candidates exchanged ──► │  (in parallel with SDP above)
 │                                   │
-├─ reliable channel opens           ├─ reliable channel opens (ondatachannel)
-│   onPeerConnected fires           │   join() Promise resolves
+├─ reliable channel opens           ├─ reliable/fast channels received (ondatachannel)
+│   onPeerConnected fires           │   onmessage wired on both
+│                                   │   join() Promise resolves
 ```
 
 ---
@@ -203,15 +213,11 @@ A third party reading Firebase sees only opaque ciphertext, even with the API ke
 
 ## Data Channels: reliable vs fast
 
-Each peer-to-peer connection has two data channels open simultaneously.
+Each peer-to-peer connection has two data channels open simultaneously. The channel to use is identified by the `NETWORK_CHANNEL` enum from `WEED.enums`.
 
-### `reliable` — ordered, guaranteed delivery
+### `NETWORK_CHANNEL.RELIABLE` (0) — ordered, guaranteed delivery
 
 Standard TCP-like semantics. Every message arrives, in order.
-
-```js
-game.network.send(peerId, data, 'reliable');  // or omit — reliable is default
-```
 
 Use for anything that **must not be lost**:
 - Spawn and despawn events
@@ -221,11 +227,7 @@ Use for anything that **must not be lost**:
 
 If a reliable message is dropped, the WebRTC stack retransmits it automatically. The next message waits until the dropped one is recovered, preserving order.
 
-### `fast` — unordered, no retransmits
-
-```js
-game.network.send(peerId, data, 'fast');
-```
+### `NETWORK_CHANNEL.FAST` (1) — unordered, no retransmits
 
 Created with `{ ordered: false, maxRetransmits: 0 }`. If a packet is lost, it is gone — the stack never retries it.
 
@@ -236,13 +238,18 @@ Use for anything that will **be overwritten by the next frame** anyway:
 
 At 60 snapshots per second, a dropped packet doesn't matter — a fresh one arrives 16ms later. Retrying a stale position would waste bandwidth and cause jitter. You want the latest data, not every piece of data.
 
-| | `reliable` | `fast` |
+| | `RELIABLE` | `FAST` |
 |---|---|---|
+| Value | 0 | 1 |
 | Delivery | Guaranteed | Best-effort |
 | Order | In-order | Any order |
 | Latency | Higher (waits for retransmit) | Minimal |
 | Underlying protocol | SCTP with retransmission | SCTP, 0 retransmits |
 | Use when | Must not be missed | Replaced soon anyway |
+
+### Performance design
+
+All channel identifiers are **integers** (`0` / `1`), not strings, enabling fast integer comparison and clean `if/switch` dispatch in the message handler. The message handler is a **single function reference** (not an array of callbacks), so every received packet costs exactly one `if` check and one direct function call — no iteration, no allocation beyond the `ArrayBuffer` the browser delivers.
 
 ---
 
@@ -264,7 +271,7 @@ game.network   // → Network | null
 // Become host (auto-generates a 5-char room code if no roomId given)
 const roomId = await game.network.host(roomId?);
 
-// Join as client (rejects if room has no host)
+// Join as client (throws if room has no host)
 await game.network.join(roomId);
 ```
 
@@ -285,21 +292,42 @@ game.network.onPeerConnected(peerId => { ... });
 game.network.onPeerDisconnected(peerId => { ... });
 ```
 
-> **Note:** `onMessage` is not yet implemented. Data channels are established but incoming message handlers (`onmessage`) have not been wired. This is the next step.
+### Receiving data
+
+```js
+const { NETWORK_CHANNEL } = WEED.enums;
+
+// Assigned as a setter — only one handler at a time (by design, for performance)
+game.network.onMessage = (peerId, data, channel) => {
+  // data    → ArrayBuffer (raw bytes from the data channel)
+  // channel → NETWORK_CHANNEL.RELIABLE (0) or NETWORK_CHANNEL.FAST (1)
+  if (channel === NETWORK_CHANNEL.FAST) {
+    applySnapshot(data);
+  } else {
+    handleCommand(data);
+  }
+};
+```
 
 ### Sending data
 
 ```js
-// To a specific peer
-game.network.send(peerId, data);                   // reliable
-game.network.send(peerId, data, 'fast');            // fast
+const { NETWORK_CHANNEL } = WEED.enums;
 
-// To all connected peers
-game.network.broadcast(data);                      // reliable
-game.network.broadcast(data, 'fast');              // fast
+// Host → specific client
+game.network.send(peerId, buffer);                            // reliable (default)
+game.network.send(peerId, buffer, NETWORK_CHANNEL.FAST);      // fast
+
+// Host → all clients
+game.network.broadcast(buffer);                               // reliable (default)
+game.network.broadcast(buffer, NETWORK_CHANNEL.FAST);         // fast
+
+// Client → host (direct path, no extra indirection)
+game.network.sendToHost(buffer);                              // reliable (default)
+game.network.sendToHost(buffer, NETWORK_CHANNEL.FAST);        // fast
 ```
 
-`data` can be an `ArrayBuffer` or `string`. For performance, prefer `ArrayBuffer` with typed arrays — no JSON serialization in hot paths.
+`data` must be `ArrayBuffer`, `TypedArray`, or `DataView`. The data channel `.send()` accepts all `BufferSource` types directly — no copying, no JSON, no string conversion.
 
 ### Teardown
 
@@ -339,7 +367,7 @@ Most peers are behind NAT (home routers, 4G, etc.) and don't have a public IP. I
 
 ### STUN
 
-STUN servers let a peer discover its public IP/port as seen from the internet. WeedJS uses five Google STUN servers in a single group (tested in parallel):
+STUN servers let a peer discover its public IP/port as seen from the internet. WeedJS uses five Google STUN servers grouped into a single object (tested in parallel by the browser — ICE finishes faster than five separate entries):
 
 ```js
 [{
@@ -378,7 +406,6 @@ Free TURN options: Metered.ca (500 MB/month free), Xirsys free tier.
 
 | Feature | Status | Notes |
 |---------|--------|-------|
-| `onMessage` callback | Not implemented | `onmessage` not yet wired on data channels |
 | `HostNetworkWorker` | Future | Move host network logic off main thread |
 | `ClientNetworkWorker` | Future | Move client network logic off main thread |
 | Replication snapshots | Future | Typed-array state snapshots from host to clients |

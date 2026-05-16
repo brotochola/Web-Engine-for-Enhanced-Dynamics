@@ -32,6 +32,8 @@ export { BigAtlasInspector } from './core/BigAtlasInspector.js';
 export { SoundManager } from './core/SoundManager.js';
 export { Network } from './core/network/Network.js';
 export { FirebaseSignaling } from './core/network/FirebaseSignaling.js';
+export { NetworkWorkerBridge } from './core/network/NetworkWorkerBridge.js';
+export { MSG as NETWORK_WORKER_MSG } from './core/network/NetworkWorkerProtocol.js';
 export * from './core/utils.js';
 
 // ============================================================================
@@ -144,6 +146,8 @@ import { BigAtlasInspector } from './core/BigAtlasInspector.js';
 import { SoundManager } from './core/SoundManager.js';
 import { Network } from './core/network/Network.js';
 import { FirebaseSignaling } from './core/network/FirebaseSignaling.js';
+import { NetworkWorkerBridge } from './core/network/NetworkWorkerBridge.js';
+import { MSG as NETWORK_WORKER_MSG } from './core/network/NetworkWorkerProtocol.js';
 import {
   containerRadius,
   distanceSq2D,
@@ -190,6 +194,7 @@ const enums = Object.freeze({
   DEFAULT_LAYERS,
   CAMERA_TYPES,
   NETWORK_CHANNEL,
+  NETWORK_WORKER_MSG,
   DECAL_STAMPS_BLEND_MODE,
   DEBUG_FLAGS,
   DEBUG_SELECTED_ENTITY_OFFSET,
@@ -225,6 +230,8 @@ const WEED = Object.freeze({
   // Networking
   Network,
   FirebaseSignaling,
+  NetworkWorkerBridge,
+  NETWORK_WORKER_MSG,
 
   // Components
   Transform,

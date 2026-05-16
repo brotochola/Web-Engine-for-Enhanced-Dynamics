@@ -42,6 +42,7 @@
     import { ZenithalParticleTestScene } from '/demos/scenes/zenithalParticleTestScene.js';
     import { AdobeAnimateScene } from '/demos/scenes/AdobeAnimateScene.js';
     import { PlatformerGameScene } from '/demos/scenes/PlatformerGameScene.js';
+    import { NetworkTestScene } from '/demos/scenes/NetworkTestScene.js';
     // Destructure what we need from WEED
     const { GameEngine } = WEED;
 
@@ -80,6 +81,7 @@
       { name: '🔬 Zenithal Particles', class: ZenithalParticleTestScene },
       { name: '🦴 Adobe Animate', class: AdobeAnimateScene },
       { name: 'platformer game', class: PlatformerGameScene },
+      { name: '🔗 Network Test', class: NetworkTestScene },
     ]
     // Register available scenes with DebugUI for scene switching
     if (game.debugUI) {

@@ -139,17 +139,44 @@ export class Network {
   /**
    * Registers a callback fired when a peer's reliable data channel opens.
    * @param {function(string): void} cb - receives the peerId
+   * @returns {function(): void} unsubscribe function
    */
   onPeerConnected(cb) {
     this._onPeerConnectedCbs.push(cb);
+    return () => {
+      const i = this._onPeerConnectedCbs.indexOf(cb);
+      if (i !== -1) this._onPeerConnectedCbs.splice(i, 1);
+    };
   }
 
   /**
    * Registers a callback fired when a peer disconnects.
    * @param {function(string): void} cb - receives the peerId
+   * @returns {function(): void} unsubscribe function
    */
   onPeerDisconnected(cb) {
     this._onPeerDisconnectedCbs.push(cb);
+    return () => {
+      const i = this._onPeerDisconnectedCbs.indexOf(cb);
+      if (i !== -1) this._onPeerDisconnectedCbs.splice(i, 1);
+    };
+  }
+
+  /**
+   * Transfers ownership of the worker-dedicated DataChannels for a peer.
+   * After this call the peer's worker channel slots are nulled — the caller
+   * (NetworkWorkerBridge) must transfer them to the worker via postMessage.
+   * @param {string} peerId
+   * @returns {{ reliableDc: RTCDataChannel, fastDc: RTCDataChannel }|null}
+   */
+  takeWorkerChannels(peerId) {
+    const peer = this._peers.get(peerId);
+    if (!peer) return null;
+    const r = peer.workerReliableDc;
+    const f = peer.workerFastDc;
+    peer.workerReliableDc = null;
+    peer.workerFastDc = null;
+    return (r && f) ? { reliableDc: r, fastDc: f } : null;
   }
 
   /**
@@ -184,6 +211,7 @@ export class Network {
    * @param {0|1} [channel=NETWORK_CHANNEL.RELIABLE]
    */
   broadcast(data, channel = NETWORK_CHANNEL.RELIABLE) {
+    console.log('broadcast', data, channel);
     const fast = channel === NETWORK_CHANNEL.FAST;
     for (const peer of this._peers.values()) {
       const dc = fast ? peer.fastDc : peer.reliableDc;
@@ -268,6 +296,8 @@ export class Network {
       pc,
       reliableDc: null,
       fastDc: null,
+      workerReliableDc: null,
+      workerFastDc: null,
       pendingCandidates: [],
       candidatesUnsub: null,
       answerUnsub: null,
@@ -309,6 +339,14 @@ export class Network {
     peer.fastDc.onmessage = e => {
       if (this._onMessageHandler) this._onMessageHandler(clientId, e.data, NETWORK_CHANNEL.FAST);
     };
+
+    // Worker-dedicated channels — transferred to the network worker after opening.
+    // These are kept separate from the main-thread channels so game.network.broadcast()
+    // continues to work while the worker owns its own high-frequency data path.
+    peer.workerReliableDc = pc.createDataChannel('wReliable');
+    peer.workerReliableDc.binaryType = 'arraybuffer';
+    peer.workerFastDc = pc.createDataChannel('wFast', { ordered: false, maxRetransmits: 0 });
+    peer.workerFastDc.binaryType = 'arraybuffer';
 
     let currentOfferId = null;
     let lastAnswerOfferId = null;
@@ -360,6 +398,9 @@ export class Network {
     if (!peer) return;
     if (peer.candidatesUnsub) peer.candidatesUnsub();
     if (peer.answerUnsub) peer.answerUnsub();
+    // Close any un-transferred worker channels (bridge may have already taken them).
+    try { if (peer.workerReliableDc) peer.workerReliableDc.close(); } catch (_) { }
+    try { if (peer.workerFastDc) peer.workerFastDc.close(); } catch (_) { }
     try { peer.pc.close(); } catch (_) { }
     this._peers.delete(clientId);
     console.log(`[Network] peer ${clientId} closed`);
@@ -379,7 +420,19 @@ export class Network {
 
     let reliableDc = null;
     let fastDc = null;
+    let workerReliableDc = null;
+    let workerFastDc = null;
     let settled = false;
+
+    // Guard against the race where reliableDc.onopen fires before the worker
+    // channels ('wReliable' / 'wFast') have arrived via ondatachannel.
+    // settle(null) is only called once BOTH conditions are true.
+    let _reliableOpen = false;
+    let _workerChsReceived = false;
+
+    const trySettle = () => {
+      if (_reliableOpen && _workerChsReceived) settle(null);
+    };
 
     const settle = (err) => {
       if (settled) return;
@@ -388,7 +441,14 @@ export class Network {
         reject(err);
       } else {
         const hostPeerId = this._hostId ?? 'host';
-        this._peers.set(hostPeerId, { pc, reliableDc, fastDc, pendingCandidates: [] });
+        this._peers.set(hostPeerId, {
+          pc,
+          reliableDc,
+          fastDc,
+          workerReliableDc,
+          workerFastDc,
+          pendingCandidates: [],
+        });
         this._onPeerConnectedCbs.forEach(cb => cb(hostPeerId));
         resolve();
       }
@@ -415,7 +475,7 @@ export class Network {
       ch.binaryType = 'arraybuffer';
       if (ch.label === 'reliable') {
         reliableDc = ch;
-        ch.onopen = () => settle(null);
+        ch.onopen = () => { _reliableOpen = true; trySettle(); };
         ch.onerror = err => settle(new Error(`[Network] reliable channel error: ${err}`));
         ch.onmessage = e => {
           if (this._onMessageHandler) this._onMessageHandler(this._hostId, e.data, NETWORK_CHANNEL.RELIABLE);
@@ -425,6 +485,12 @@ export class Network {
         ch.onmessage = e => {
           if (this._onMessageHandler) this._onMessageHandler(this._hostId, e.data, NETWORK_CHANNEL.FAST);
         };
+      } else if (ch.label === 'wReliable') {
+        workerReliableDc = ch;
+        if (workerFastDc) { _workerChsReceived = true; trySettle(); }
+      } else if (ch.label === 'wFast') {
+        workerFastDc = ch;
+        if (workerReliableDc) { _workerChsReceived = true; trySettle(); }
       }
     };
 

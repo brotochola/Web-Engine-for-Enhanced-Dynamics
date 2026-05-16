@@ -798,11 +798,13 @@ export class AbstractWorker {
       const name = ComponentClass.name;
       const buffer = componentData?.[name];
       const pool = componentPools?.[name];
+      // Assign componentId unconditionally so QuerySystem masks are always valid,
+      // even when totalEntityCount is 0 and no componentData buffer was allocated.
+      if (pool?.componentId !== undefined) ComponentClass.componentId = pool.componentId;
       if (buffer) {
         const alreadyInit = ComponentClass.active && ComponentClass.active.length === totalEntityCount;
         if (!alreadyInit) {
           ComponentClass.initializeArrays(buffer, totalEntityCount);
-          if (pool?.componentId !== undefined) ComponentClass.componentId = pool.componentId;
         }
       }
     }
