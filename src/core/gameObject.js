@@ -29,6 +29,7 @@ import { DecorationPool } from './DecorationPool.js';
 import { Decoration } from './Decoration.js';
 import { AdobeAnimRegistry } from './AdobeAnimRegistry.js';
 import { SceneBridge } from './SceneBridge.js';
+import { NetworkQueue } from './network/NetworkQueue.js';
 // Export Keyboard for easy access (Mouse imported separately to avoid circular dep)
 // Note: SpriteSheetRegistry is registered globally in AbstractWorker.registerCoreClasses()
 export { Keyboard, SpriteSheetRegistry, SceneBridge };
@@ -1419,6 +1420,9 @@ export class GameObject {
     // ========================================
     // Deactivate all component active flags
     Transform.active[i] = 0;
+    // Notify the NetworkHostWorker about this despawn via the ring buffer.
+    // No-op when NetworkQueue has not been initialized (non-network sessions).
+    NetworkQueue.registerDespawn(i);
     if (this.rigidBody) {
       RigidBody.active[i] = 0;
       RigidBody.sleeping[i] = 0;
@@ -1887,6 +1891,10 @@ export class GameObject {
     if (instance.setup) {
       instance.setup();
     }
+
+    // Notify the NetworkHostWorker about this spawn via the ring buffer.
+    // The call is a no-op when NetworkQueue has not been initialized (non-network sessions).
+    NetworkQueue.registerSpawn(i, EntityClass.entityType, Transform.x[i], Transform.y[i]);
 
     // Ensure mass is initialized after setup().
     // Dynamic bodies with no valid collider-derived mass fall back to unit mass once here,

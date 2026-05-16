@@ -164,6 +164,7 @@ function buildSceneSharedBuffers(scene) {
     perTypeActiveLists: scene.buffers.perTypeActiveLists,
     entityFreeLists: scene.buffers.entityFreeLists,
     entityFreeListTops: scene.buffers.entityFreeListTops,
+    netQueue: scene.buffers.netQueue || null,
   };
 }
 

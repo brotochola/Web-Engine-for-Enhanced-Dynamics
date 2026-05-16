@@ -18,6 +18,7 @@ import { EntitiesPanel } from './panels/EntitiesPanel.js';
 import { DecorationsPanel } from './panels/DecorationsPanel.js';
 import { LayersPanel } from './panels/LayersPanel.js';
 import { NavigationPanel } from './panels/NavigationPanel.js';
+import { NetworkPanel } from './panels/NetworkPanel.js';
 
 /**
  * DebugUI — Self-contained debug overlay managed by GameEngine.
@@ -51,6 +52,7 @@ export class DebugUI {
     // Panels (keyed by section id for the accordion)
     this.panels = {
       scene: new ScenePanel(this),
+      network: new NetworkPanel(this),
       performance: new PerformancePanel(this),
       visual: new VisualAidsPanel(this),
       entities: new EntitiesPanel(this),
@@ -64,6 +66,7 @@ export class DebugUI {
     this._createUI();
     this._setupKeyboardShortcuts();
     this.tools.init();
+    this.start();
   }
 
   // ========================================
@@ -145,10 +148,12 @@ export class DebugUI {
   // ========================================
 
   _tick() {
+    this.panels.network.update();
+
     if (!this.scene) return;
 
     for (const panel of Object.values(this.panels)) {
-      panel.update();
+      if (panel !== this.panels.network) panel.update();
     }
 
     this.tools.update();
@@ -167,6 +172,7 @@ export class DebugUI {
 
     const tabDefs = [
       ['🎬', 'Scene', 'scene'],
+      ['🌐', 'Network', 'network'],
       ['⚡', 'Performance', 'performance'],
       ['👁', 'Visual', 'visual'],
       ['📦', 'Entities', 'entities'],

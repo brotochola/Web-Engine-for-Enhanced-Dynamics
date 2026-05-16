@@ -25,51 +25,10 @@
       font-size: 16px;
       font-weight: bold;
     }
-
-    #network_panel {
-      position: fixed;
-      top: 16px;
-      right: 16px;
-      z-index: 1001;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      align-items: flex-end;
-    }
-
-    .net_button {
-      padding: 6px 14px;
-      background: #111;
-      color: #0f0;
-      border: 1px solid #0f0;
-      border-radius: 4px;
-      cursor: pointer;
-      font-family: monospace;
-      font-size: 13px;
-    }
-
-    .net_button:hover {
-      background: #0f0;
-      color: #000;
-    }
-
-    #net_status {
-      font-family: monospace;
-      font-size: 12px;
-      color: #0f0;
-      text-align: right;
-      white-space: pre;
-    }
   </style>
 </head>
 <body>
   <div id="scene_list"></div>
-
-  <div id="network_panel">
-    <div id="net_status">not connected</div>
-    <button class="net_button" id="btn_host">Host room</button>
-    <button class="net_button" id="btn_join">Join room</button>
-  </div>
 
   <script type="module">
     // Import WeedJS engine
@@ -150,50 +109,6 @@
       document.getElementById('scene_list').appendChild(button);
       document.getElementById('scene_list').appendChild(document.createElement('br'));
     }
-
-    // ========================================
-    // NETWORK PANEL
-    // ========================================
-
-    const netStatus = document.getElementById('net_status');
-
-    function setNetStatus(text) {
-      netStatus.textContent = text;
-      console.log('[Network UI]', text);
-    }
-
-    document.getElementById('btn_host').addEventListener('click', async () => {
-      try {
-        setNetStatus('hosting...');
-        const roomId = await game.network.host("test");
-        // Install router immediately so control messages are handled from now on.
-        game._installNetworkMessageRouter();
-        setNetStatus(`HOST\nroom: ${roomId}\nid:   ${game.network.myId}`);
-        game.network.onPeerConnected(peerId => {
-          setNetStatus(`HOST\nroom: ${roomId}\npeers: ${game.network.peers.size}`);
-        });
-      } catch (err) {
-        setNetStatus(`host error:\n${err.message}`);
-        console.error(err);
-      }
-    });
-
-    document.getElementById('btn_join').addEventListener('click', async () => {
-      const roomId = prompt('Enter room code:');
-      if (!roomId) return;
-      try {
-        setNetStatus(`joining ${roomId}...`);
-        await game.network.join(roomId);
-        // Install router immediately so LOAD_SCENE from the host is handled
-        // even before any scene is loaded on this client.
-        game._installNetworkMessageRouter();
-        setNetStatus(`CLIENT\nroom: ${roomId}\nid:   ${game.network.myId}`);
-        document.getElementById('scene_list').style.display = 'none';
-      } catch (err) {
-        setNetStatus(`join error:\n${err.message}`);
-        console.error(err);
-      }
-    });
 
   </script>
 </body>

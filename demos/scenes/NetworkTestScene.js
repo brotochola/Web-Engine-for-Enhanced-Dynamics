@@ -97,6 +97,8 @@ export class NetworkTestScene extends Scene {
     this._unsubConnected = null;
     this._unsubDisconnected = null;
     this._msgUnsub = null;
+    document.getElementById('scene_list').style.display = 'none';
+
   }
 
   // ---------------------------------------------------------------------------
@@ -104,6 +106,7 @@ export class NetworkTestScene extends Scene {
   // ---------------------------------------------------------------------------
 
   create() {
+    console.log("#create NetworkTestScene");
     this.spawnFloorAndWalls();
     this.spawnBalls(3);
     this._createOverlay();
@@ -237,8 +240,7 @@ export class NetworkTestScene extends Scene {
       `My ID:    ${myId}\n` +
       `Peers:    ${count}\n` +
       peerLines + '\n' +
-      `─────────────────────────────────\n` +
-      `Press R to return to previous scene`;
+      `─────────────────────────────────\n`
   }
 
   // ---------------------------------------------------------------------------

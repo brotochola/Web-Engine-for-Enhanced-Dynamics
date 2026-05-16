@@ -8,31 +8,100 @@
  * MessagePort proxies for the host's wReliable and wFast DataChannels:
  *   { type: MSG.ADD_PEER, peerId, reliablePort, fastPort }
  *
- * The update() loop (60 fps via RAF) reads local input state from SABs,
- * packs it into _sendBuf, and sends it to the host over fastPort.
- * Incoming host snapshots (entity state) arrive via onmessage callbacks.
+ * Incoming host messages are decoded on the worker's own event loop:
  *
- * Note on sending: port.postMessage(data) does a structured clone (one copy).
- * The pre-allocated _sendBuf is filled in place each frame then cloned on send —
- * no per-frame allocation on the worker side.
+ *   _onReliable — ordered channel:
+ *     NET_MSG.SPAWN   → activates Transform + all entity-type components,
+ *                       sets x/y, and updates activeEntitiesData.
+ *     NET_MSG.DESPAWN → marks Transform inactive and removes from list.
+ *
+ *   _onFast — unordered channel:
+ *     NET_MSG.SNAPSHOT → decodes full component dump for all entity slots.
+ *                        Gives the client a complete memory mirror of the host.
+ *
+ * No logic_worker on the client; no instances created. All SAB writes are
+ * direct typed-array assignments derived from the binary packets.
+ *
+ * The update() loop is currently a no-op — reserved for future client input.
  */
 
 import { AbstractWorker } from './AbstractWorker.js';
-import { MSG, SEND_BUF_BYTES, HDR_BYTES } from '../core/network/NetworkWorkerProtocol.js';
+import {
+  MSG,
+  SEND_BUF_BYTES,
+  HDR_BYTES,
+  MAX_PAYLOAD_BYTES,
+  NET_MSG,
+} from '../core/network/NetworkWorkerProtocol.js';
+import { Transform }      from '../components/Transform.js';
+import { RigidBody }      from '../components/RigidBody.js';
+import { SpriteRenderer } from '../components/SpriteRenderer.js';
+import { Collider }       from '../components/Collider.js';
+import { LightEmitter }   from '../components/LightEmitter.js';
+import { ShadowCaster }   from '../components/ShadowCaster.js';
+import { FlashComponent } from '../components/FlashComponent.js';
+import { LightOccluder }  from '../components/LightOccluder.js';
+import { addToActiveEntities, removeFromActiveEntities } from '../core/gameObjectActiveState.js';
 
 // ---------------------------------------------------------------------------
-// Module-level pre-allocated send buffer
+// Component order — must be identical to network_host_worker.js.
 // ---------------------------------------------------------------------------
-const _sendBuf     = new ArrayBuffer(SEND_BUF_BYTES);
-const _sendHdr     = new Uint8Array(_sendBuf, 0, HDR_BYTES);
-const _sendPayload = new Float32Array(_sendBuf, HDR_BYTES);
+const COMPONENT_ORDER = [
+  Transform, RigidBody, SpriteRenderer, Collider,
+  LightEmitter, ShadowCaster, FlashComponent, LightOccluder,
+];
 
 // ---------------------------------------------------------------------------
-// Host channel references — set once when ADD_PEER arrives.
+// Module-level state set during initialize()
 // ---------------------------------------------------------------------------
-let _hostPeerId      = null;
-let _hostReliable    = null; // MessagePort
-let _hostFast        = null; // MessagePort
+const _sendBuf = new ArrayBuffer(SEND_BUF_BYTES); // reserved for future client→host
+
+let _activeEntitiesData = null; // compact list — maintained here (no logic_worker)
+let _typeIdComponents   = null; // Map<typeId, string[]> — component names per entity type
+
+// ---------------------------------------------------------------------------
+// Full-snapshot schema — mirrors the host worker schema exactly.
+// ---------------------------------------------------------------------------
+let _schema    = [];
+let _bpe       = 0;
+let _maxPerPkt = 0;
+
+/**
+ * Builds the ordered schema list from COMPONENT_ORDER.
+ * Must be called from initialize() after initializeCommonBuffers().
+ */
+function _buildSchema() {
+  _schema = [];
+  _bpe    = 0;
+
+  for (const Comp of COMPONENT_ORDER) {
+    if (!Comp?.ARRAY_SCHEMA) continue;
+    for (const field of Object.keys(Comp.ARRAY_SCHEMA)) {
+      const arr = Comp[field];
+      if (!arr?.buffer) continue;
+
+      let dget;
+      if      (arr instanceof Uint8Array)   dget = 'getUint8';
+      else if (arr instanceof Uint16Array)  dget = 'getUint16';
+      else if (arr instanceof Uint32Array)  dget = 'getUint32';
+      else if (arr instanceof Float32Array) dget = 'getFloat32';
+      else if (arr instanceof Int32Array)   dget = 'getInt32';
+      else continue;
+
+      _schema.push({ arr, bpe: arr.BYTES_PER_ELEMENT, dget });
+      _bpe += arr.BYTES_PER_ELEMENT;
+    }
+  }
+
+  _maxPerPkt = _bpe > 0 ? Math.floor(MAX_PAYLOAD_BYTES / _bpe) : 0;
+}
+
+// ---------------------------------------------------------------------------
+// Host channel references
+// ---------------------------------------------------------------------------
+let _hostPeerId   = null;
+let _hostReliable = null;
+let _hostFast     = null;
 
 // ---------------------------------------------------------------------------
 // Worker class
@@ -44,32 +113,30 @@ class NetworkClientWorker extends AbstractWorker {
   }
 
   async initialize(data) {
-    this.reportLog('NetworkClientWorker initialized — waiting for host channel proxy');
+    // Compact active-entities list — this worker is the sole writer (no logic_worker).
+    _activeEntitiesData = this.activeEntitiesData ?? null;
+
+    // Build typeId → component-name-array map from registeredClasses.
+    // registeredClasses includes both entityType and components (string[]) — see
+    // buildRegisteredClassesInfo in sceneWorkerBootstrap.js.
+    _typeIdComponents = new Map();
+    for (const reg of (this.registeredClasses ?? [])) {
+      _typeIdComponents.set(reg.entityType, reg.components ?? []);
+    }
+
+    // Build snapshot schema after component arrays are initialized.
+    _buildSchema();
+
+    this.reportLog(
+      `NetworkClientWorker initialized — schema: ${_schema.length} fields, ` +
+      `${_bpe} bytes/entity, ${_maxPerPkt} entities/packet`
+    );
   }
 
-  /**
-   * Called every frame by AbstractWorker.gameLoop().
-   * Reads local input from SABs, packs it into _sendBuf, and sends to host.
-   *
-   * @param {number} deltaTime - ms since last frame
-   * @param {number} dtRatio   - deltaTime / 16.67 (normalized to 60 fps)
-   */
   update(deltaTime, dtRatio) {
-    if (!_hostFast) return;
-
-    // TODO: Pack local input / command message into _sendBuf.
-    // Example:
-    //   _sendHdr[0] = 1; // MSG_TYPE_INPUT
-    //   _sendPayload[0] = inputX;
-    //   _sendPayload[1] = inputY;
-
-    // postMessage without transfer = structured clone (one copy).
-    _hostFast.postMessage(_sendBuf);
+    // Future: send client input to host via _hostFast.
   }
 
-  /**
-   * Routes non-standard messages from the main thread.
-   */
   handleCustomMessage(data) {
     if (data.type === MSG.ADD_PEER) _initHost(data);
   }
@@ -90,21 +157,93 @@ function _initHost({ peerId, reliablePort, fastPort }) {
 
 // ---------------------------------------------------------------------------
 // Incoming message handlers
-// ArrayBuffer arrives via the main-thread relay; wrap in a typed view (zero copy).
 // ---------------------------------------------------------------------------
 
+/**
+ * Handles reliable (ordered) messages from the host.
+ *
+ * SPAWN packet (16 bytes):
+ *   [0]     Uint8   type = 0x01
+ *   [1]     Uint8   pad
+ *   [2–3]   Uint16  entityTypeId  (LE)
+ *   [4–5]   Uint16  entityIndex   (LE)
+ *   [6–7]   Uint16  pad
+ *   [8–11]  Float32 x             (LE)
+ *   [12–15] Float32 y             (LE)
+ *
+ * DESPAWN packet (4 bytes):
+ *   [0]     Uint8   type = 0x02
+ *   [1]     Uint8   pad
+ *   [2–3]   Uint16  entityIndex   (LE)
+ */
 function _onReliable({ data }) {
-  // TODO: decode reliable (ordered) messages from the host — e.g. game events, spawns.
-  // const view = new Uint8Array(data);
-  // const msgType = view[0]; ...
+  if (!(data instanceof ArrayBuffer)) return;
+  const dv   = new DataView(data);
+  const type = dv.getUint8(0);
+
+  if (type === NET_MSG.SPAWN) {
+    const typeId      = dv.getUint16(2, true);
+    const entityIndex = dv.getUint16(4, true);
+    const x           = dv.getFloat32(8,  true);
+    const y           = dv.getFloat32(12, true);
+
+    // Activate the `active` flag of every component this entity type uses.
+    // self[name] resolves the component class from global scope (put there by
+    // exposeComponentsGlobally during initializeCommonBuffers).
+    // Transform is always present regardless of entity type.
+    for (const name of (_typeIdComponents?.get(typeId) ?? [])) {
+      const Comp = self[name];
+      if (Comp?.active) Comp.active[entityIndex] = 1;
+    }
+    Transform.active[entityIndex] = 1;
+    Transform.x[entityIndex]      = x;
+    Transform.y[entityIndex]      = y;
+
+    // Add to the compact list so pre_render_worker iterates this entity.
+    addToActiveEntities(_activeEntitiesData, entityIndex);
+
+  } else if (type === NET_MSG.DESPAWN) {
+    const entityIndex = dv.getUint16(2, true);
+    Transform.active[entityIndex] = 0;
+    removeFromActiveEntities(_activeEntitiesData, entityIndex);
+  }
 }
 
+/**
+ * Handles fast (unordered) full-component snapshot packets from the host.
+ *
+ * Packet format:
+ *   [0]     Uint8   type = 0x03  (NET_MSG.SNAPSHOT)
+ *   [1]     Uint8   packetIdx    (used to compute entityStart = packetIdx × _maxPerPkt)
+ *   [2–3]   Uint16  bodyByteLen  (LE — bytes in body section)
+ *   [4+]    body    N × _bpe bytes, one block per entity slot
+ *
+ * Each _bpe-byte block contains every field of every component in COMPONENT_ORDER,
+ * in the same order used by the host when packing. The entity slot index is implicit:
+ *   entityStart + slotOffset, where entityStart = packetIdx × _maxPerPkt.
+ */
 function _onFast({ data }) {
-  // TODO: decode fast (unordered) state snapshot from the host.
-  // Write received entity positions back into Transform SABs so the renderer
-  // can display them without any main-thread involvement.
-  // const view = new Float32Array(data);
-  // Transform.x[entityIndex] = view[i * 3 + 1]; ...
+  if (!(data instanceof ArrayBuffer)) return;
+  const dv = new DataView(data);
+  if (dv.getUint8(0) !== NET_MSG.SNAPSHOT) return;
+  if (_schema.length === 0 || _bpe === 0) return;
+
+  const packetIdx   = dv.getUint8(1);
+  const byteLen     = dv.getUint16(2, true);
+  const entityStart = packetIdx * _maxPerPkt;
+  const entityCount = (byteLen / _bpe) | 0;
+
+  for (let slot = 0; slot < entityCount; slot++) {
+    const entityIdx = entityStart + slot;
+    const entityBase = HDR_BYTES + slot * _bpe;
+    let fieldOff = 0;
+
+    for (let k = 0; k < _schema.length; k++) {
+      const { arr, bpe, dget } = _schema[k];
+      arr[entityIdx] = dv[dget](entityBase + fieldOff, true);
+      fieldOff += bpe;
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

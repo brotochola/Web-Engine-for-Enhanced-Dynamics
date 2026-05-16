@@ -49,11 +49,13 @@ class GameEngine {
         updateInterval: config.debugUpdateInterval || 100,
         defaultOpen: config.debugDefaultOpen || null,
       });
+      this.debugUI.gameEngine = this;
     }
 
     // Networking (optional — requires config.network with Firebase config)
     this._network = config.network ? new Network(config.network) : null;
     this._networkBridge = null;
+    this._networkConnUnsub = null;
 
     // Scene registry — maps scene class name → SceneClass for client-side auto-loading.
     // Populated via game.registerScene(name, SceneClass) before calling network.join().
@@ -380,22 +382,38 @@ class GameEngine {
     const worker = this.currentScene?.workers?.networkWorker;
     if (!worker) return;
 
-    // Subscribe to peer connect/disconnect to keep bridge + scene sync in order.
-    this._network.onPeerConnected(peerId => {
-      this._networkBridge?.removePeer(peerId); // should be a no-op; defensive
+    // Store unsub so we can clean it up when the scene is destroyed.
+    // Without this, every scene change accumulates a new callback and LOAD_SCENE
+    // gets sent multiple times for each new peer connection.
+    this._networkConnUnsub = this._network.onPeerConnected(peerId => {
+      this._networkBridge?.removePeer(peerId); // defensive no-op
       this._networkBridge?._transferPeer(peerId);
-      this._sendLoadSceneToPeer(peerId); // catch up late-joining clients
+      this._sendLoadSceneToPeer(peerId);
     });
 
     this._networkBridge = new NetworkWorkerBridge(this._network, worker);
     this._networkBridge.wire();
+
+    // Transfer worker channels for peers that were already connected before this
+    // scene loaded. bridge.wire() only subscribes to future onPeerConnected events,
+    // so existing peers would never get their binary data channels wired otherwise.
+    if (this._network.isHost) {
+      for (const [peerId] of this._network.peers) {
+        this._networkBridge._transferPeer(peerId);
+      }
+    }
   }
 
   /**
-   * Tears down the NetworkWorkerBridge, removing any onPeerConnected subscription.
+   * Tears down the NetworkWorkerBridge and cleans up the onPeerConnected subscription
+   * registered in _initNetworkWorker.
    * The underlying Worker is terminated by the scene's own destroy() path.
    */
   _destroyNetworkWorker() {
+    if (this._networkConnUnsub) {
+      this._networkConnUnsub();
+      this._networkConnUnsub = null;
+    }
     if (!this._networkBridge) return;
     this._networkBridge.destroy();
     this._networkBridge = null;

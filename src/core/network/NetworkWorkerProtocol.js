@@ -33,6 +33,36 @@ export const MSG = Object.freeze({
  * @readonly
  * @enum {string}
  */
+/**
+ * Binary message type bytes sent over worker DataChannel ports.
+ * Written into the first byte of every ArrayBuffer exchanged between
+ * NetworkHostWorker and NetworkClientWorker.
+ *
+ * @readonly
+ * @enum {number}
+ */
+export const NET_MSG = Object.freeze({
+  /** Host → client: entity spawned. */
+  SPAWN:    0x01,
+  /** Host → client: entity despawned. */
+  DESPAWN:  0x02,
+  /** Host → client: full entity component snapshot (sent every frame). */
+  SNAPSHOT: 0x03,
+});
+
+/**
+ * Constants for the NetworkQueue ring buffer SAB.
+ * Layout: 8-byte header [writeHead: Int32, readHead: Int32]
+ *         followed by CAPACITY × ENTRY_BYTES payload.
+ *
+ * @readonly
+ */
+export const NET_QUEUE = Object.freeze({
+  CAPACITY:    256,
+  ENTRY_BYTES: 16,
+  HEADER_INTS: 2,  // writeHead + readHead
+});
+
 export const NETWORK_CONTROL_MSG = Object.freeze({
   /** Host tells client(s) which scene to load. */
   LOAD_SCENE:  'LOAD_SCENE',

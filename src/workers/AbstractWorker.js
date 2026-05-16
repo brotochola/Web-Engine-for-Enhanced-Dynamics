@@ -37,6 +37,7 @@ import { DecorationComponent } from '../components/DecorationComponent.js';
 import { Constraint } from '../core/Constraint.js';
 import { SoundManager } from '../core/SoundManager.js';
 import { createWorkerQueryFunctions } from '../core/QuerySystem.js';
+import { NetworkQueue } from '../core/network/NetworkQueue.js';
 
 import { Component } from '../core/Component.js';
 import { FSM } from '../core/FSM.js';
@@ -603,6 +604,11 @@ export class AbstractWorker {
     if (data.adobeAnimateMetadata) {
       AdobeAnimRegistry.deserialize(data.adobeAnimateMetadata);
     }
+
+    // Initialize the spawn/despawn ring buffer (NetworkQueue static class, Camera/DebugDraw pattern).
+    // Gives every worker the ability to call NetworkQueue.registerSpawn / registerDespawn, and
+    // gives NetworkHostWorker the ability to drain the queue each frame.
+    if (data.buffers?.netQueue) NetworkQueue.initialize(data.buffers.netQueue);
 
     this.reportLog('finished initializing common buffers');
 

@@ -618,6 +618,14 @@ export function createSceneSharedBuffers(scene) {
   initializeNavigationAndQueryBuffers(scene);
   initializeCollisionConstraintSunAndTrackingBuffers(scene);
   initializeInputCameraDebugSpatialAndStatsBuffers(scene);
+  initializeNetworkQueueBuffer(scene);
+}
+
+function initializeNetworkQueueBuffer(scene) {
+  // 8 bytes header (writeHead Int32 + readHead Int32) + 256 × 16 bytes entries.
+  // Passed to every worker via buildSceneWorkerInitData and consumed by
+  // NetworkQueue.initialize(sab) in AbstractWorker.initializeCommonBuffers.
+  scene.buffers.netQueue = new SharedArrayBuffer(8 + 256 * 16);
 }
 
 export function teardownSceneSharedState(scene) {
