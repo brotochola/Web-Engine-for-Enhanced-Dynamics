@@ -17,6 +17,21 @@ function createSceneWorkerFactory(useInlineWorkers, cacheBust) {
 }
 
 function createSceneWorkerInstances(scene, makeWorker) {
+  const network = scene.game._network;
+
+  // Client peers only need rendering workers — physics, spatial, and logic run
+  // exclusively on the host and their results are streamed to clients.
+  if (network?.isClient) {
+    scene.workers.renderer  = makeWorker('pixi_worker');
+    scene.workers.preRender = makeWorker('pre_render_worker');
+    scene.workers.renderer.name  = 'renderer';
+    scene.workers.preRender.name = 'preRender';
+    scene.workers.networkWorker  = makeWorker('network_client_worker');
+    scene.workers.networkWorker.name = 'networkWorker';
+    console.log('[Scene] client mode — spawning renderer + preRender + networkClientWorker only');
+    return;
+  }
+
   const numberOfSpatialWorkers = scene.config.spatial.numberOfSpatialWorkers;
   for (let i = 0; i < numberOfSpatialWorkers; i++) {
     const spatialWorker = makeWorker('spatial_worker');
@@ -40,16 +55,10 @@ function createSceneWorkerInstances(scene, makeWorker) {
   scene.workers.particle.name = 'particle';
   scene.workers.preRender.name = 'preRender';
 
-  // Network worker — created only when multiplayer is active.
-  // isHost gets a network_host_worker; isClient gets a network_client_worker.
-  // The worker shares all scene SABs via the standard init message and then
-  // receives RTCDataChannel transfers from NetworkWorkerBridge after scene.init().
-  const network = scene.game._network;
+  // Host network worker — shares all scene SABs so it can read Transform data
+  // and broadcast entity state to clients each tick.
   if (network?.isHost) {
     scene.workers.networkWorker = makeWorker('network_host_worker');
-    scene.workers.networkWorker.name = 'networkWorker';
-  } else if (network?.isClient) {
-    scene.workers.networkWorker = makeWorker('network_client_worker');
     scene.workers.networkWorker.name = 'networkWorker';
   }
 }
@@ -64,9 +73,9 @@ function attachEarlyWorkerErrorHandlers(scene) {
     );
   };
 
-  scene.workers.physics.onerror = earlyErrorHandler('physics');
-  scene.workers.renderer.onerror = earlyErrorHandler('renderer');
-  scene.workers.particle.onerror = earlyErrorHandler('particle');
+  if (scene.workers.physics)   scene.workers.physics.onerror   = earlyErrorHandler('physics');
+  if (scene.workers.particle)  scene.workers.particle.onerror  = earlyErrorHandler('particle');
+  scene.workers.renderer.onerror  = earlyErrorHandler('renderer');
   scene.workers.preRender.onerror = earlyErrorHandler('preRender');
 
   for (let i = 0; i < scene.numberOfSpatialWorkers; i++) {
@@ -295,75 +304,90 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad) {
 }
 
 function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts) {
-  const numberOfSpatialWorkers = scene.config.spatial.numberOfSpatialWorkers;
-  const physicsIndex = numberOfSpatialWorkers;
-  const rendererIndex = numberOfSpatialWorkers + 1;
-  const particleIndex = numberOfSpatialWorkers + 2;
-  const logicStartIndex = numberOfSpatialWorkers + 3;
-  const spatialStartIndex = 0;
+  const isClient = scene.game._network?.isClient ?? false;
 
-  console.log('[Scene] 📤 Sending init messages to workers...');
+  // Client peers only run renderer + preRender + networkWorker.
+  // Skip all simulation worker initialisation on the client.
+  if (!isClient) {
+    const numberOfSpatialWorkers = scene.config.spatial.numberOfSpatialWorkers;
+    const physicsIndex     = numberOfSpatialWorkers;
+    const particleIndex    = numberOfSpatialWorkers + 2;
+    const logicStartIndex  = numberOfSpatialWorkers + 3;
+    const spatialStartIndex = 0;
 
-  for (let i = 0; i < numberOfSpatialWorkers; i++) {
-    console.log(`[Scene]   → Initializing spatial worker ${i}...`);
-    postWorkerInitMessage(scene.workers.spatialWorkers[i], initData, {
-      frameRateIndex: spatialStartIndex + i,
-      workerIndex: i,
-      totalSpatialWorkers: numberOfSpatialWorkers,
-    });
-  }
+    console.log('[Scene] 📤 Sending init messages to simulation workers...');
 
-  for (let i = 0; i < scene.numberOfLogicWorkers; i++) {
-    console.log(`[Scene]   → Initializing logic worker ${i}...`);
-    const logicPorts = workerPorts[`logic${i}`];
+    for (let i = 0; i < numberOfSpatialWorkers; i++) {
+      console.log(`[Scene]   → Initializing spatial worker ${i}...`);
+      postWorkerInitMessage(scene.workers.spatialWorkers[i], initData, {
+        frameRateIndex: spatialStartIndex + i,
+        workerIndex: i,
+        totalSpatialWorkers: numberOfSpatialWorkers,
+      });
+    }
+
+    for (let i = 0; i < scene.numberOfLogicWorkers; i++) {
+      console.log(`[Scene]   → Initializing logic worker ${i}...`);
+      const logicPorts = workerPorts[`logic${i}`];
+      postWorkerInitMessage(
+        scene.workers.logicWorkers[i],
+        initData,
+        {
+          workerPorts: logicPorts,
+          workerIndex: i,
+          frameRateIndex: logicStartIndex + i,
+          bigAtlasProxySheets: scene.bigAtlasProxySheets || {},
+        },
+        getPortTransferables(logicPorts)
+      );
+    }
+
+    console.log('[Scene]   → Initializing physics worker...');
     postWorkerInitMessage(
-      scene.workers.logicWorkers[i],
+      scene.workers.physics,
       initData,
       {
-        workerPorts: logicPorts,
-        workerIndex: i,
-        frameRateIndex: logicStartIndex + i,
-        bigAtlasProxySheets: scene.bigAtlasProxySheets || {},
+        workerPorts: workerPorts.physics,
+        frameRateIndex: physicsIndex,
       },
-      getPortTransferables(logicPorts)
+      getPortTransferables(workerPorts.physics)
     );
+
+    console.log('[Scene]   → Initializing particle worker...');
+    const mainToParticleChannel = new MessageChannel();
+    const mainThreadNavPort     = mainToParticleChannel.port1;
+    const particleWorkerNavPort = mainToParticleChannel.port2;
+    const particlePorts         = workerPorts.particle || {};
+    particlePorts.mainThread    = particleWorkerNavPort;
+
+    postWorkerInitMessage(
+      scene.workers.particle,
+      initData,
+      {
+        workerPorts: particlePorts,
+        frameRateIndex: particleIndex,
+      },
+      getPortTransferables(particlePorts)
+    );
+
+    if (scene.config.navigation.enabled) {
+      NavGrid.setNavWorkerPort(mainThreadNavPort);
+      mainThreadNavPort.start();
+    }
+  } else {
+    console.log('[Scene] 📤 Client mode — skipping simulation workers, sending init to render workers only...');
   }
 
-  console.log('[Scene]   → Initializing physics worker...');
-  postWorkerInitMessage(
-    scene.workers.physics,
-    initData,
-    {
-      workerPorts: workerPorts.physics,
-      frameRateIndex: physicsIndex,
-    },
-    getPortTransferables(workerPorts.physics)
-  );
-
-  console.log('[Scene]   → Initializing particle worker...');
-  const mainToParticleChannel = new MessageChannel();
-  const mainThreadNavPort = mainToParticleChannel.port1;
-  const particleWorkerNavPort = mainToParticleChannel.port2;
-  const particlePorts = workerPorts.particle || {};
-  particlePorts.mainThread = particleWorkerNavPort;
-
-  postWorkerInitMessage(
-    scene.workers.particle,
-    initData,
-    {
-      workerPorts: particlePorts,
-      frameRateIndex: particleIndex,
-    },
-    getPortTransferables(particlePorts)
-  );
-
-  if (scene.config.navigation.enabled) {
-    NavGrid.setNavWorkerPort(mainThreadNavPort);
-    mainThreadNavPort.start();
-  }
+  // Renderer and preRender workers are always present (host and client alike).
+  // Assign stable frame-rate slots that do not collide with simulation workers.
+  // On a client numberOfSpatialWorkers and numberOfLogicWorkers are both 0, so
+  // the indices collapse to 0, 1, 2 — still valid.
+  const _nSpatial      = scene.config.spatial.numberOfSpatialWorkers;
+  const _nLogic        = scene.numberOfLogicWorkers;
+  const rendererIndex  = _nSpatial + 1;
+  const preRenderIndex = _nSpatial + 3 + _nLogic;
 
   console.log('[Scene]   → Initializing pre-render worker...');
-  const preRenderIndex = logicStartIndex + scene.numberOfLogicWorkers;
   postWorkerInitMessage(scene.workers.preRender, initData, {
     buffers: {
       ...sharedBuffers,

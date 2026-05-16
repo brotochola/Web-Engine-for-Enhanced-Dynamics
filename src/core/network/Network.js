@@ -182,9 +182,9 @@ export class Network {
   /**
    * Registers the single incoming-message handler.
    * There is only one handler (not an array) to keep the hot path allocation-free.
-   * @param {function(string, ArrayBuffer, 0|1): void} handler
+   * @param {function(string, ArrayBuffer|string, 0|1): void} handler
    *   - peerId:  sender's peer ID
-   *   - data:    raw ArrayBuffer from the data channel
+   *   - data:    ArrayBuffer (binary) or string (JSON control messages)
    *   - channel: NETWORK_CHANNEL.RELIABLE (0) or NETWORK_CHANNEL.FAST (1)
    */
   set onMessage(handler) {
@@ -211,7 +211,6 @@ export class Network {
    * @param {0|1} [channel=NETWORK_CHANNEL.RELIABLE]
    */
   broadcast(data, channel = NETWORK_CHANNEL.RELIABLE) {
-    console.log('broadcast', data, channel);
     const fast = channel === NETWORK_CHANNEL.FAST;
     for (const peer of this._peers.values()) {
       const dc = fast ? peer.fastDc : peer.reliableDc;
@@ -231,6 +230,43 @@ export class Network {
     if (!peer) return;
     const dc = channel === NETWORK_CHANNEL.FAST ? peer.fastDc : peer.reliableDc;
     if (dc?.readyState === 'open') dc.send(data);
+  }
+
+  /**
+   * Sends a UTF-8 string (e.g. a JSON control message) to a specific peer.
+   * DataChannel.send() accepts both ArrayBuffer and string.
+   * @param {string} peerId
+   * @param {string} text
+   * @param {0|1} [channel=NETWORK_CHANNEL.RELIABLE]
+   */
+  sendText(peerId, text, channel = NETWORK_CHANNEL.RELIABLE) {
+    const peer = this._peers.get(peerId);
+    if (!peer) return;
+    const dc = channel === NETWORK_CHANNEL.FAST ? peer.fastDc : peer.reliableDc;
+    if (dc?.readyState === 'open') dc.send(text);
+  }
+
+  /**
+   * Sends a UTF-8 string to all connected peers.
+   * @param {string} text
+   * @param {0|1} [channel=NETWORK_CHANNEL.RELIABLE]
+   */
+  broadcastText(text, channel = NETWORK_CHANNEL.RELIABLE) {
+    const fast = channel === NETWORK_CHANNEL.FAST;
+    for (const peer of this._peers.values()) {
+      const dc = fast ? peer.fastDc : peer.reliableDc;
+      if (dc?.readyState === 'open') dc.send(text);
+    }
+  }
+
+  /**
+   * Sends a UTF-8 string to the host. Only valid when this peer is a client.
+   * @param {string} text
+   * @param {0|1} [channel=NETWORK_CHANNEL.RELIABLE]
+   */
+  sendToHostText(text, channel = NETWORK_CHANNEL.RELIABLE) {
+    if (!this._hostId) return;
+    this.sendText(this._hostId, text, channel);
   }
 
   // ---------------------------------------------------------------------------

@@ -168,37 +168,48 @@ class Scene {
       },
     });
 
-    // Worker synchronization
-    this.workerReadyStates = {
-      physics: false,
-      renderer: false,
-    };
-    // Store worker counts for use throughout constructor
-    this.numberOfSpatialWorkers = this.config.spatial.numberOfSpatialWorkers;
-    for (let i = 0; i < this.numberOfSpatialWorkers; i++) {
-      this.workerReadyStates[`spatial${i}`] = false;
-    }
-    const numberOfLogicWorkers = this.config.logic.numberOfLogicWorkers;
-    for (let i = 0; i < numberOfLogicWorkers; i++) {
-      this.workerReadyStates[`logic${i}`] = false;
-    }
-    // Particle worker always runs - it handles particles, decals, navigation, derived properties
-    this.workerReadyStates.particle = false;
-
-    // Pre-render worker always runs - handles visibility, animation, render queues
-    this.workerReadyStates.preRender = false;
-
-    // Network worker — only present when multiplayer is active for this session.
     const _networkRole = this.game._network?.role;
-    if (_networkRole === 'host' || _networkRole === 'client') {
-      this.workerReadyStates.networkWorker = false;
-    }
+    const _isClient    = _networkRole === 'client';
 
-    this.totalWorkers =
-      4 +
-      this.numberOfSpatialWorkers +
-      numberOfLogicWorkers +
-      (_networkRole ? 1 : 0);
+    // Store worker counts for use throughout constructor.
+    // Client peers skip spatial/physics/logic/particle — they only render.
+    this.numberOfSpatialWorkers = _isClient ? 0 : this.config.spatial.numberOfSpatialWorkers;
+    const numberOfLogicWorkers  = _isClient ? 0 : this.config.logic.numberOfLogicWorkers;
+
+    // Worker synchronization — tracks which workers have sent their 'ready' message.
+    // Client scenes only wait for renderer + preRender + networkWorker.
+    if (_isClient) {
+      this.workerReadyStates = {
+        renderer:      false,
+        preRender:     false,
+        networkWorker: false,
+      };
+      this.totalWorkers = 3;
+    } else {
+      this.workerReadyStates = {
+        physics:  false,
+        renderer: false,
+      };
+      for (let i = 0; i < this.numberOfSpatialWorkers; i++) {
+        this.workerReadyStates[`spatial${i}`] = false;
+      }
+      for (let i = 0; i < numberOfLogicWorkers; i++) {
+        this.workerReadyStates[`logic${i}`] = false;
+      }
+      // Particle worker always runs - handles particles, decals, navigation, derived properties
+      this.workerReadyStates.particle = false;
+      // Pre-render worker always runs - handles visibility, animation, render queues
+      this.workerReadyStates.preRender = false;
+      // Network worker present when hosting a multiplayer session
+      if (_networkRole === 'host') {
+        this.workerReadyStates.networkWorker = false;
+      }
+      this.totalWorkers =
+        4 +
+        this.numberOfSpatialWorkers +
+        numberOfLogicWorkers +
+        (_networkRole === 'host' ? 1 : 0);
+    }
 
     // Shared buffers
     this.buffers = {
@@ -836,7 +847,11 @@ class Scene {
 
     // LIFECYCLE PHASE 2: create()
     // Spawn entities and set up the game world.
-    await this.create();
+    // Skipped on network clients — entity spawning is driven by SPAWN control messages
+    // from the authoritative host, not by the local create() hook.
+    if (!this.game._network?.isClient) {
+      await this.create();
+    }
 
     // LIFECYCLE PHASE 3: Start everything.
     // Main thread loop first (for input handling), then worker game loops.
@@ -1371,6 +1386,13 @@ class Scene {
   }
 
   setupWorkerCommunication() {
+    const isClient = this.game._network?.isClient ?? false;
+
+    // Clients only have renderer + preRender + networkWorker — no simulation ports needed.
+    if (isClient) {
+      return setupWorkerCommunication([]);
+    }
+
     const connections = [{ from: 'physics', to: 'renderer' }];
 
     for (let i = 0; i < this.numberOfLogicWorkers; i++) {

@@ -33,7 +33,7 @@ export { SoundManager } from './core/SoundManager.js';
 export { Network } from './core/network/Network.js';
 export { FirebaseSignaling } from './core/network/FirebaseSignaling.js';
 export { NetworkWorkerBridge } from './core/network/NetworkWorkerBridge.js';
-export { MSG as NETWORK_WORKER_MSG } from './core/network/NetworkWorkerProtocol.js';
+export { MSG as NETWORK_WORKER_MSG, NETWORK_CONTROL_MSG } from './core/network/NetworkWorkerProtocol.js';
 export * from './core/utils.js';
 
 // ============================================================================

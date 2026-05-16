@@ -18,6 +18,30 @@ export const MSG = Object.freeze({
   REMOVE_PEER: 1,
 });
 
+/**
+ * Engine-level control message types exchanged between peers over the main-thread
+ * reliable DataChannel as JSON strings.
+ *
+ * These are distinct from the binary worker-to-worker messages (MSG above).
+ * The GameEngine intercepts incoming strings and dispatches on this type field.
+ *
+ * Flow:
+ *   host → client  LOAD_SCENE  { scene: 'BallsScene' }
+ *   client → host  SCENE_READY {}
+ *   host → client  SPAWN       { entityClass, index, x, y, … }
+ *
+ * @readonly
+ * @enum {string}
+ */
+export const NETWORK_CONTROL_MSG = Object.freeze({
+  /** Host tells client(s) which scene to load. */
+  LOAD_SCENE:  'LOAD_SCENE',
+  /** Client tells host it has finished loading the scene and is ready for spawns. */
+  SCENE_READY: 'SCENE_READY',
+  /** Host sends initial entity state to a newly-ready client. */
+  SPAWN:       'SPAWN',
+});
+
 // ---------------------------------------------------------------------------
 // Binary frame layout — written into the pre-allocated _sendBuf each tick
 //
