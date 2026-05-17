@@ -10,6 +10,7 @@ import {
   SPATIAL_STATS,
   LOGIC_STATS,
   PRE_RENDER_STATS,
+  NETWORK_STATS,
   WORKER_DISPLAY_CONFIG,
 } from '../stats/StatsCollector.js';
 
@@ -128,7 +129,7 @@ export class PerformancePanel {
     table.appendChild(mainRow);
 
     // Single workers
-    for (const type of ['renderer', 'particle', 'physics', 'preRender']) {
+    for (const type of ['renderer', 'particle', 'physics', 'preRender', 'network']) {
       if (stats.workerStatViews[type]) {
         const row = this._createWorkerStatRow(type, 0);
         table.appendChild(row.row);
@@ -219,6 +220,7 @@ export class PerformancePanel {
     this._updateSingleWorkerStats('particle', PARTICLE_STATS, stats);
     this._updateSingleWorkerStats('physics', PHYSICS_STATS, stats);
     this._updateSingleWorkerStats('preRender', PRE_RENDER_STATS, stats);
+    this._updateSingleWorkerStats('network', NETWORK_STATS, stats);
 
     this._updateMultiWorkerStats('spatial', SPATIAL_STATS, stats);
     this._updateMultiWorkerStats('logic', LOGIC_STATS, stats);

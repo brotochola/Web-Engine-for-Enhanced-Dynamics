@@ -23,15 +23,15 @@
 import { Ball } from '../gameObjects/ball.js';
 import { Floor } from '../gameObjects/floor.js';
 import WEED from '/src/index.js';
-const { Scene } = WEED;
+const { Scene, Camera, Mouse } = WEED;
 
 const PING_INTERVAL_MS = 2000;
 const PING_BYTE = 0x01;
 
 export class NetworkTestScene extends Scene {
   static config = {
-    worldWidth: window.innerWidth,
-    worldHeight: window.innerHeight,
+    worldWidth: 4000,
+    worldHeight: 3000,
     seed: 123456,
 
     // Spatial hash grid configuration
@@ -99,6 +99,9 @@ export class NetworkTestScene extends Scene {
     this._msgUnsub = null;
     document.getElementById('scene_list').style.display = 'none';
 
+    this.cameraPanSpeed = 10;
+    this.cameraFollowX = 0;
+    this.cameraFollowY = 0;
   }
 
   // ---------------------------------------------------------------------------
@@ -109,6 +112,9 @@ export class NetworkTestScene extends Scene {
     console.log("#create NetworkTestScene");
     this.spawnFloorAndWalls();
     this.spawnBalls(3);
+    this.cameraFollowX = this.config.worldWidth / 2;
+    this.cameraFollowY = this.config.worldHeight / 2;
+    Camera.centerOn(this.cameraFollowX, this.cameraFollowY);
     this._createOverlay();
     this._wireNetwork();
     this._render();
@@ -129,6 +135,20 @@ export class NetworkTestScene extends Scene {
     }
   }
   update() {
+    const panSpeed = this.cameraPanSpeed / Camera.zoom;
+    const kb = this.keyboard;
+
+    if (kb.w || kb.arrowup)    this.cameraFollowY -= panSpeed;
+    if (kb.s || kb.arrowdown)  this.cameraFollowY += panSpeed;
+    if (kb.a || kb.arrowleft)  this.cameraFollowX -= panSpeed;
+    if (kb.d || kb.arrowright) this.cameraFollowX += panSpeed;
+
+    this.cameraFollowX = Math.max(0, Math.min(this.cameraFollowX, this.config.worldWidth));
+    this.cameraFollowY = Math.max(0, Math.min(this.cameraFollowY, this.config.worldHeight));
+
+    Camera.follow(this.cameraFollowX, this.cameraFollowY, 0.15);
+    Camera.setZoom(Camera.zoom * (1 - Mouse.wheel * 0.1));
+
     this._render();
   }
 
@@ -324,11 +344,4 @@ export class NetworkTestScene extends Scene {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Input
-  // ---------------------------------------------------------------------------
-
-  onKeyDown(key) {
-    // No scene navigation built in — users wire this themselves.
-  }
 }

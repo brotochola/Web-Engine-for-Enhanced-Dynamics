@@ -33,6 +33,7 @@ import {
   MAX_PAYLOAD_BYTES,
   NET_MSG,
 } from '../core/network/NetworkWorkerProtocol.js';
+import { NETWORK_STATS } from './workers-utils.js';
 import { Transform }      from '../components/Transform.js';
 import { RigidBody }      from '../components/RigidBody.js';
 import { SpriteRenderer } from '../components/SpriteRenderer.js';
@@ -58,6 +59,13 @@ const _sendBuf = new ArrayBuffer(SEND_BUF_BYTES); // reserved for future client�
 
 let _activeEntitiesData = null; // compact list — maintained here (no logic_worker)
 let _typeIdComponents   = null; // Map<typeId, string[]> — component names per entity type
+
+// ---------------------------------------------------------------------------
+// Per-frame stats accumulators — reset in reportFPS() after writing to SAB.
+// ---------------------------------------------------------------------------
+let _frameFastBytes   = 0; // fast-channel bytes received this frame
+let _frameFastPackets = 0; // snapshot packets decoded this frame
+let _frameRelPackets  = 0; // reliable events (spawn/despawn) received this frame
 
 // ---------------------------------------------------------------------------
 // Full-snapshot schema — mirrors the host worker schema exactly.
@@ -127,10 +135,26 @@ class NetworkClientWorker extends AbstractWorker {
     // Build snapshot schema after component arrays are initialized.
     _buildSchema();
 
+    // Wire the stats SAB so reportFPS() can publish metrics.
+    if (data.buffers?.networkStats) {
+      this.stats = new Float32Array(data.buffers.networkStats);
+    }
+
     this.reportLog(
       `NetworkClientWorker initialized — schema: ${_schema.length} fields, ` +
       `${_bpe} bytes/entity, ${_maxPerPkt} entities/packet`
     );
+  }
+
+  reportFPS() {
+    if (!this.stats) return;
+    this.stats[NETWORK_STATS.FPS]                        = this.currentFPS;
+    this.stats[NETWORK_STATS.FAST_BYTES_PER_FRAME]       = _frameFastBytes;
+    this.stats[NETWORK_STATS.FAST_PACKETS_PER_FRAME]     = _frameFastPackets;
+    this.stats[NETWORK_STATS.RELIABLE_PACKETS_PER_FRAME] = _frameRelPackets;
+    this.stats[NETWORK_STATS.PEER_COUNT]                 = _hostPeerId ? 1 : 0;
+    this.stats[NETWORK_STATS.BYTES_PER_ENTITY]           = _bpe;
+    _frameFastBytes = _frameFastPackets = _frameRelPackets = 0;
   }
 
   update(deltaTime, dtRatio) {
@@ -181,6 +205,8 @@ function _onReliable({ data }) {
   const dv   = new DataView(data);
   const type = dv.getUint8(0);
 
+  _frameRelPackets++;
+
   if (type === NET_MSG.SPAWN) {
     const typeId      = dv.getUint16(2, true);
     const entityIndex = dv.getUint16(4, true);
@@ -227,6 +253,9 @@ function _onFast({ data }) {
   const dv = new DataView(data);
   if (dv.getUint8(0) !== NET_MSG.SNAPSHOT) return;
   if (_schema.length === 0 || _bpe === 0) return;
+
+  _frameFastBytes   += data.byteLength;
+  _frameFastPackets += 1;
 
   const packetIdx   = dv.getUint8(1);
   const byteLen     = dv.getUint16(2, true);

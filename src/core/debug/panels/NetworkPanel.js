@@ -1,6 +1,7 @@
 // NetworkPanel.js — Multiplayer connection status and host/join controls
 
 import { createPanel, createRow, createStat, createButton } from '../ui/DebugDOM.js';
+import { NETWORK_STATS } from '../../../workers/workers-utils.js';
 
 export class NetworkPanel {
   constructor(debugUI) {
@@ -44,6 +45,14 @@ export class NetworkPanel {
     this.elements.status.textContent = 'not connected';
     this.panel.appendChild(this.elements.status);
 
+    this.elements.bandwidthTitle = createStat('Bandwidth');
+    this.elements.bandwidthTitle.style.cssText = 'display:none;margin-top:12px;margin-bottom:4px;font-weight:bold';
+    this.panel.appendChild(this.elements.bandwidthTitle);
+
+    this.elements.bandwidth = document.createElement('div');
+    this.elements.bandwidth.style.cssText = 'display:none;padding:8px;background:rgba(0,0,0,0.35);border-radius:4px;font-family:monospace;font-size:12px;white-space:pre-wrap;line-height:1.4;color:rgba(255,255,255,0.85)';
+    this.panel.appendChild(this.elements.bandwidth);
+
     this.elements.peersTitle = createStat('Peers');
     this.elements.peersTitle.style.cssText = 'display:block;margin-top:12px;margin-bottom:4px;font-weight:bold';
     this.panel.appendChild(this.elements.peersTitle);
@@ -66,6 +75,7 @@ export class NetworkPanel {
   update() {
     this._updateConfiguredState();
     this._refreshStatus();
+    this._refreshBandwidth();
     this._refreshPeersList();
   }
 
@@ -201,6 +211,41 @@ export class NetworkPanel {
 
   _setStatus(text) {
     if (this.elements.status) this.elements.status.textContent = text;
+  }
+
+  _refreshBandwidth() {
+    const view = this.debugUI.stats?.workerStatViews?.network;
+    const bwEl = this.elements.bandwidth;
+    const titleEl = this.elements.bandwidthTitle;
+    if (!bwEl || !titleEl) return;
+
+    if (!view) {
+      bwEl.style.display    = 'none';
+      titleEl.style.display = 'none';
+      return;
+    }
+
+    bwEl.style.display    = '';
+    titleEl.style.display = '';
+
+    const fps       = view[NETWORK_STATS.FPS];
+    const fastBytes = view[NETWORK_STATS.FAST_BYTES_PER_FRAME];
+    const fastPkts  = view[NETWORK_STATS.FAST_PACKETS_PER_FRAME];
+    const relPkts   = view[NETWORK_STATS.RELIABLE_PACKETS_PER_FRAME];
+    const peers     = view[NETWORK_STATS.PEER_COUNT];
+    const bpe       = view[NETWORK_STATS.BYTES_PER_ENTITY];
+
+    const kbPerFrame = (fastBytes / 1024).toFixed(1);
+    const kbPerSec   = ((fastBytes * fps) / 1024).toFixed(0);
+    const role       = this._network()?.isHost ? 'sent' : 'received';
+
+    bwEl.textContent =
+      `FPS:      ${fps.toFixed(1)}\n` +
+      `Fast:     ${kbPerFrame} KB/f · ${kbPerSec} KB/s (${role})\n` +
+      `          ${fastPkts | 0} pkts/f\n` +
+      `Reliable: ${relPkts | 0} events/f\n` +
+      `Payload:  ${bpe | 0} bytes/entity\n` +
+      `Peers:    ${peers | 0}`;
   }
 
   _refreshPeersList() {

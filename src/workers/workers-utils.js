@@ -135,6 +135,22 @@ export const PRE_RENDER_STATS = Object.freeze({
 });
 
 /**
+ * Network Worker Stats Schema (host and client share the same layout)
+ * On the host: FAST_BYTES / FAST_PACKETS are bytes/packets sent.
+ * On the client: FAST_BYTES / FAST_PACKETS are bytes/packets received.
+ */
+export const NETWORK_STATS = Object.freeze({
+  FPS:                        0,
+  FAST_BYTES_PER_FRAME:       1,  // fast-channel bytes per frame (sent on host, received on client)
+  FAST_PACKETS_PER_FRAME:     2,  // snapshot packets per frame
+  RELIABLE_PACKETS_PER_FRAME: 3,  // spawn/despawn events per frame
+  PEER_COUNT:                 4,
+  BYTES_PER_ENTITY:           5,
+  STRIDE_FLOATS:              16,
+  BUFFER_SIZE:                16 * 4,
+});
+
+/**
  * Display configuration for worker stats
  * Defines which stats to show in DebugUI and how to format them
  */
@@ -337,6 +353,16 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
         key: 'MSG_MS',
         format: (v) => v.toFixed(2) + 'ms',
       },
+    ],
+  },
+  network: {
+    label: 'Net',
+    color: 'network',
+    stats: [
+      { key: 'FPS',                        format: (v) => v.toFixed(2) },
+      { key: 'FAST_BYTES_PER_FRAME',       format: (v) => (v / 1024).toFixed(1) + 'KB' },
+      { key: 'FAST_PACKETS_PER_FRAME',     format: (v) => formatNumber(v) + 'p' },
+      { key: 'RELIABLE_PACKETS_PER_FRAME', format: (v) => formatNumber(v) + 'ev' },
     ],
   },
 });

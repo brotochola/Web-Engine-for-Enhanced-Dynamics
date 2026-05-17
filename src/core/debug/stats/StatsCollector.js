@@ -7,6 +7,7 @@ import {
   SPATIAL_STATS,
   LOGIC_STATS,
   PRE_RENDER_STATS,
+  NETWORK_STATS,
   WORKER_DISPLAY_CONFIG,
   createStatsReader,
   createMultiWorkerStatsReaderArray,
@@ -27,6 +28,7 @@ export class StatsCollector {
       particle: this._createSmoother(),
       physics: this._createSmoother(),
       preRender: this._createSmoother(),
+      network: this._createSmoother(),
       spatial: [],
       logic: [],
     };
@@ -87,6 +89,9 @@ export class StatsCollector {
         : [],
       preRender: buffers.preRenderStats
         ? createStatsReader(buffers.preRenderStats, PRE_RENDER_STATS)
+        : null,
+      network: buffers.networkStats
+        ? createStatsReader(buffers.networkStats, NETWORK_STATS)
         : null,
     };
 
@@ -151,5 +156,6 @@ export {
   SPATIAL_STATS,
   LOGIC_STATS,
   PRE_RENDER_STATS,
+  NETWORK_STATS,
   WORKER_DISPLAY_CONFIG,
 };

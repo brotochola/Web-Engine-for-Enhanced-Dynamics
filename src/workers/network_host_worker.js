@@ -32,6 +32,7 @@ import {
   SEND_BUF_BYTES,
   NET_MSG,
 } from '../core/network/NetworkWorkerProtocol.js';
+import { NETWORK_STATS } from './workers-utils.js';
 import { NetworkQueue } from '../core/network/NetworkQueue.js';
 import { Transform }      from '../components/Transform.js';
 import { RigidBody }      from '../components/RigidBody.js';
@@ -129,6 +130,13 @@ function _buildSchema() {
 }
 
 // ---------------------------------------------------------------------------
+// Per-frame stats accumulators — reset in reportFPS() after writing to SAB.
+// ---------------------------------------------------------------------------
+let _frameFastBytes   = 0; // fast-channel bytes sent this frame
+let _frameFastPackets = 0; // snapshot packets sent this frame
+let _frameRelPackets  = 0; // reliable packets (spawn/despawn events) sent this frame
+
+// ---------------------------------------------------------------------------
 // Peer list
 // ---------------------------------------------------------------------------
 const _peers = [];
@@ -145,10 +153,27 @@ class NetworkHostWorker extends AbstractWorker {
   async initialize(data) {
     // Build schema AFTER initializeCommonBuffers has wired up all component arrays.
     _buildSchema();
+
+    // Wire the stats SAB so reportFPS() can publish metrics.
+    if (data.buffers?.networkStats) {
+      this.stats = new Float32Array(data.buffers.networkStats);
+    }
+
     this.reportLog(
       `NetworkHostWorker initialized — schema: ${_schema.length} fields, ` +
       `${_bpe} bytes/entity, ${_maxPerPkt} entities/packet`
     );
+  }
+
+  reportFPS() {
+    if (!this.stats) return;
+    this.stats[NETWORK_STATS.FPS]                        = this.currentFPS;
+    this.stats[NETWORK_STATS.FAST_BYTES_PER_FRAME]       = _frameFastBytes;
+    this.stats[NETWORK_STATS.FAST_PACKETS_PER_FRAME]     = _frameFastPackets;
+    this.stats[NETWORK_STATS.RELIABLE_PACKETS_PER_FRAME] = _frameRelPackets;
+    this.stats[NETWORK_STATS.PEER_COUNT]                 = _peers.length;
+    this.stats[NETWORK_STATS.BYTES_PER_ENTITY]           = _bpe;
+    _frameFastBytes = _frameFastPackets = _frameRelPackets = 0;
   }
 
   /**
@@ -213,6 +238,7 @@ function _drainSpawnQueue() {
     }
   }
 
+  _frameRelPackets += pending;
   hdr[1] = writeHead;
 }
 
@@ -261,6 +287,8 @@ function _flushSnapshot(packetIdx, byteLen) {
   _snapDV.setUint8(0,  NET_MSG.SNAPSHOT);
   _snapDV.setUint8(1,  packetIdx);
   _snapDV.setUint16(2, byteLen, true);
+  _frameFastBytes   += HDR_BYTES + byteLen;
+  _frameFastPackets += 1;
   for (let p = 0; p < _peers.length; p++) {
     _peers[p].fastPort.postMessage(_snapBuf);
   }

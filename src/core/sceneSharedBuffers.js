@@ -43,6 +43,7 @@ import {
   LOGIC_STATS,
   NAVIGATION_STATS,
   PRE_RENDER_STATS,
+  NETWORK_STATS,
 } from '../workers/workers-utils.js';
 import { ParticleEmitter } from './ParticleEmitter.js';
 import { Constraint } from './Constraint.js';
@@ -542,7 +543,7 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
   DebugDraw.initialize(buffers.debugDrawData, maxDebugDrawEntries);
 
   const numberOfSpatialWorkers = config.spatial.numberOfSpatialWorkers;
-  const maxWorkers = numberOfSpatialWorkers + 4 + scene.numberOfLogicWorkers;
+  const maxWorkers = numberOfSpatialWorkers + 5 + scene.numberOfLogicWorkers; // +1 for network worker
   const frameRateStrideFloats = 16;
   buffers.frameRateData = new SharedArrayBuffer(maxWorkers * frameRateStrideFloats * 4);
   views.frameRate = new Float32Array(buffers.frameRateData);
@@ -600,7 +601,8 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
     LOGIC_STATS.BUFFER_SIZE_PER_WORKER * scene.numberOfLogicWorkers
   );
   buffers.navigationStats = new SharedArrayBuffer(NAVIGATION_STATS.BUFFER_SIZE);
-  buffers.preRenderStats = new SharedArrayBuffer(PRE_RENDER_STATS.BUFFER_SIZE);
+  buffers.preRenderStats  = new SharedArrayBuffer(PRE_RENDER_STATS.BUFFER_SIZE);
+  buffers.networkStats    = new SharedArrayBuffer(NETWORK_STATS.BUFFER_SIZE);
 
   scene.camera.x = config.worldWidth / 2 - config.canvasWidth / 2;
   scene.camera.y = config.worldHeight / 2 - config.canvasHeight / 2;

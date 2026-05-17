@@ -429,12 +429,16 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts) {
 
   if (scene.workers.networkWorker) {
     console.log('[Scene]   → Initializing network worker...');
-    // frameRateIndex: -1 means AbstractWorker will not write to the frameRateData SAB.
-    // The network worker does not need a FPS slot — its performance is not tracked
-    // in the shared buffer. Increase maxWorkers in sceneSharedBuffers if you want to
-    // add a dedicated slot later.
+    // One slot after preRender: nSpatial + 3 + nLogic is preRenderIndex, so +1 gives us networkIndex.
+    const _nSW = scene.config.spatial.numberOfSpatialWorkers;
+    const _nLW = scene.numberOfLogicWorkers;
+    const networkIndex = _nSW + 4 + _nLW; // preRenderIndex = _nSW + 3 + _nLW, network = +1
     postWorkerInitMessage(scene.workers.networkWorker, initData, {
-      frameRateIndex: -1,
+      frameRateIndex: networkIndex,
+      buffers: {
+        ...sharedBuffers,
+        networkStats: scene.buffers.networkStats,
+      },
     });
   }
 
