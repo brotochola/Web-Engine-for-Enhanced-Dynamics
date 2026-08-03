@@ -130,6 +130,7 @@ class SpatialWorker extends AbstractWorker {
     this.rebuildTimeThisFrame = 0;
     this.neighborSearchTimeThisFrame = 0;
     this.neighborsReusedThisFrame = 0;
+    this.sleepNeighborSkipsThisFrame = 0;
 
     /** Fraction of visualRange (0 = off). */
     this._neighborReuseSkin = 0;
@@ -356,6 +357,7 @@ class SpatialWorker extends AbstractWorker {
     this.rebuildTimeThisFrame = 0;
     this.neighborSearchTimeThisFrame = 0;
     this.neighborsReusedThisFrame = 0;
+    this.sleepNeighborSkipsThisFrame = 0;
 
     // STEP 1: Rebuild grid (only owned rows)
     let startTime = this.stats ? performance.now() : 0;
@@ -822,6 +824,7 @@ class SpatialWorker extends AbstractWorker {
       this.stats[SPATIAL_STATS.NEIGHBOR_MS] = this.neighborSearchTimeThisFrame;
       this.stats[SPATIAL_STATS.MSG_MS] = this.messageTimeThisFrame;
       this.stats[SPATIAL_STATS.NEIGHBORS_REUSED] = this.neighborsReusedThisFrame;
+      this.stats[SPATIAL_STATS.SLEEP_NEIGHBOR_SKIPS] = this.sleepNeighborSkipsThisFrame;
     }
   }
 }
