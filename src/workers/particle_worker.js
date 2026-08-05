@@ -24,14 +24,16 @@ import { AbstractWorker } from './AbstractWorker.js';
 import { Grid } from '../core/Grid.js';
 import { NavGrid, DIRECTION, DIR_TO_VEC } from '../core/NavGrid.js';
 import {
-  calculateDecalTileBounds,
-  calculateTileClipRegion,
-  _decalTileBounds,
-  _tileClipRegion,
   calculateSpeed,
   calculateCameraScreenBounds,
   screenBoundsToWorldBounds,
 } from '../core/utils.js';
+import { stampParticleToTileBuffers } from '../core/decalStamp.js';
+import {
+  updateParticlePhysicsBuffers,
+  buildActiveListBuffers,
+  buildActiveAndVisibleListBuffers,
+} from '../core/particleIntegrate.js';
 import { PARTICLE_STATS, createStatsWriter } from './workers-utils.js';
 import { NAVIGATION_DEFAULTS } from '../core/ConfigDefaults.js';
 import {
@@ -313,6 +315,7 @@ class ParticleWorker extends AbstractWorker {
     this.particlesStampedThisFrame = 0;
     this.buildActiveVisibleTimeThisFrame = 0;
     this.particlePhysicsTimeThisFrame = 0;
+    this.decalStampTimeThisFrame = 0;
 
     // Blood decals
     this.decalsEnabled = false;
@@ -594,6 +597,7 @@ class ParticleWorker extends AbstractWorker {
     this.pathsComputedThisFrame = 0;
     this.buildActiveVisibleTimeThisFrame = 0;
     this.particlePhysicsTimeThisFrame = 0;
+    this.decalStampTimeThisFrame = 0;
 
     // Build active particle list AND calculate visibility in one fused pass
     // Writes to: activeParticlesData SAB, visibleParticlesData SAB, isItOnScreen flags
@@ -627,7 +631,11 @@ class ParticleWorker extends AbstractWorker {
     }
 
     // Stamp collected particles onto blood decal tiles
+    startTime = shouldProfile ? performance.now() : 0;
     this.stampCollectedParticles();
+    if (shouldProfile) {
+      this.decalStampTimeThisFrame += performance.now() - startTime;
+    }
 
     // Update decoration sway (with decimation)
     this._swayFrameCounter++;
@@ -678,52 +686,21 @@ class ParticleWorker extends AbstractWorker {
     const localIndices = this.activeParticleIndices;
     const activeData = this.activeParticlesData;
     const visibleData = this.visibleParticlesData;
+    const maxParticles = this.maxParticles;
+
+    // freeListTop[1] is the free count (eventually consistent - fine for an early-exit bound)
+    const freeListTop = ParticleEmitter.freeListTop;
+    const expectedActive = freeListTop ? maxParticles - freeListTop[1] : maxParticles;
 
     // Early exit if camera not ready (can't calculate visibility)
     if (!this.cameraData) {
-      // Fall back to just building active list
-      let count = 0;
-      // freeListTop[1] is the free count (eventually consistent - fine for an early-exit bound)
-      const freeListTop = ParticleEmitter.freeListTop;
-      const expectedActive = freeListTop ? this.maxParticles - freeListTop[1] : this.maxParticles;
-      const maxParticles = this.maxParticles;
-      let i = 0;
-
-      for (; i + 3 < maxParticles && count < expectedActive; i += 4) {
-        if (active[i]) {
-          localIndices[count] = i;
-          if (activeData) activeData[1 + count] = i;
-          count++;
-          if (count >= expectedActive) break;
-        }
-        if (active[i + 1]) {
-          localIndices[count] = i + 1;
-          if (activeData) activeData[1 + count] = i + 1;
-          count++;
-          if (count >= expectedActive) break;
-        }
-        if (active[i + 2]) {
-          localIndices[count] = i + 2;
-          if (activeData) activeData[1 + count] = i + 2;
-          count++;
-          if (count >= expectedActive) break;
-        }
-        if (active[i + 3]) {
-          localIndices[count] = i + 3;
-          if (activeData) activeData[1 + count] = i + 3;
-          count++;
-        }
-      }
-
-      for (; i < maxParticles && count < expectedActive; i++) {
-        if (active[i]) {
-          localIndices[count] = i;
-          if (activeData) activeData[1 + count] = i;
-          count++;
-        }
-      }
-      this.activeParticleCount = count;
-      if (activeData) activeData[0] = count;
+      this.activeParticleCount = buildActiveListBuffers({
+        maxParticles,
+        active,
+        localIndices,
+        activeData,
+        expectedActive,
+      });
       if (visibleData) visibleData[0] = 0;
       return;
     }
@@ -743,125 +720,26 @@ class ParticleWorker extends AbstractWorker {
       this._cameraBounds
     );
 
-    const x = ParticleComponent.x;
-    const y = ParticleComponent.y;
-    const isItOnScreen = ParticleComponent.isItOnScreen;
+    const { activeCount } = buildActiveAndVisibleListBuffers({
+      maxParticles,
+      active,
+      x: ParticleComponent.x,
+      y: ParticleComponent.y,
+      isItOnScreen: ParticleComponent.isItOnScreen,
+      localIndices,
+      activeData,
+      visibleData,
+      expectedActive,
+      camZoom: cameraBounds.zoom,
+      camOffX: cameraBounds.cameraOffsetX,
+      camOffY: cameraBounds.cameraOffsetY,
+      camMinX: cameraBounds.minX,
+      camMaxX: cameraBounds.maxX,
+      camMinY: cameraBounds.minY,
+      camMaxY: cameraBounds.maxY,
+    });
 
-    const camZoom = cameraBounds.zoom;
-    const camOffX = cameraBounds.cameraOffsetX;
-    const camOffY = cameraBounds.cameraOffsetY;
-    const camMinX = cameraBounds.minX;
-    const camMaxX = cameraBounds.maxX;
-    const camMinY = cameraBounds.minY;
-    const camMaxY = cameraBounds.maxY;
-
-    // freeListTop[1] is the free count (eventually consistent - fine for an early-exit bound)
-    const freeListTop = ParticleEmitter.freeListTop;
-    const expectedActive = freeListTop ? this.maxParticles - freeListTop[1] : this.maxParticles;
-
-    let activeCount = 0;
-    let visibleCount = 0;
-    const maxParticles = this.maxParticles;
-    let i = 0;
-
-    // FUSED PASS: Build active list AND calculate visibility in one iteration
-    for (; i + 3 < maxParticles && activeCount < expectedActive; i += 4) {
-      if (active[i]) {
-        localIndices[activeCount] = i;
-        if (activeData) activeData[1 + activeCount] = i;
-        activeCount++;
-
-        const screenX = x[i] * camZoom - camOffX;
-        const screenY = y[i] * camZoom - camOffY;
-        const onScreen = screenX > camMinX && screenX < camMaxX && screenY > camMinY && screenY < camMaxY;
-        if (onScreen) {
-          isItOnScreen[i] = 1;
-          if (visibleData) visibleData[1 + visibleCount] = i;
-          visibleCount++;
-        } else {
-          isItOnScreen[i] = 0;
-        }
-        if (activeCount >= expectedActive) break;
-      }
-
-      if (active[i + 1]) {
-        localIndices[activeCount] = i + 1;
-        if (activeData) activeData[1 + activeCount] = i + 1;
-        activeCount++;
-
-        const screenX = x[i + 1] * camZoom - camOffX;
-        const screenY = y[i + 1] * camZoom - camOffY;
-        const onScreen = screenX > camMinX && screenX < camMaxX && screenY > camMinY && screenY < camMaxY;
-        if (onScreen) {
-          isItOnScreen[i + 1] = 1;
-          if (visibleData) visibleData[1 + visibleCount] = i + 1;
-          visibleCount++;
-        } else {
-          isItOnScreen[i + 1] = 0;
-        }
-        if (activeCount >= expectedActive) break;
-      }
-
-      if (active[i + 2]) {
-        localIndices[activeCount] = i + 2;
-        if (activeData) activeData[1 + activeCount] = i + 2;
-        activeCount++;
-
-        const screenX = x[i + 2] * camZoom - camOffX;
-        const screenY = y[i + 2] * camZoom - camOffY;
-        const onScreen = screenX > camMinX && screenX < camMaxX && screenY > camMinY && screenY < camMaxY;
-        if (onScreen) {
-          isItOnScreen[i + 2] = 1;
-          if (visibleData) visibleData[1 + visibleCount] = i + 2;
-          visibleCount++;
-        } else {
-          isItOnScreen[i + 2] = 0;
-        }
-        if (activeCount >= expectedActive) break;
-      }
-
-      if (active[i + 3]) {
-        localIndices[activeCount] = i + 3;
-        if (activeData) activeData[1 + activeCount] = i + 3;
-        activeCount++;
-
-        const screenX = x[i + 3] * camZoom - camOffX;
-        const screenY = y[i + 3] * camZoom - camOffY;
-        const onScreen = screenX > camMinX && screenX < camMaxX && screenY > camMinY && screenY < camMaxY;
-        if (onScreen) {
-          isItOnScreen[i + 3] = 1;
-          if (visibleData) visibleData[1 + visibleCount] = i + 3;
-          visibleCount++;
-        } else {
-          isItOnScreen[i + 3] = 0;
-        }
-      }
-    }
-
-    for (; i < maxParticles && activeCount < expectedActive; i++) {
-      if (!active[i]) continue;
-
-      localIndices[activeCount] = i;
-      if (activeData) activeData[1 + activeCount] = i;
-      activeCount++;
-
-      const screenX = x[i] * camZoom - camOffX;
-      const screenY = y[i] * camZoom - camOffY;
-      const onScreen = screenX > camMinX && screenX < camMaxX && screenY > camMinY && screenY < camMaxY;
-
-      if (onScreen) {
-        isItOnScreen[i] = 1;
-        if (visibleData) visibleData[1 + visibleCount] = i;
-        visibleCount++;
-      } else {
-        isItOnScreen[i] = 0;
-      }
-    }
-
-    // Write counts to SABs
     this.activeParticleCount = activeCount;
-    if (activeData) activeData[0] = activeCount;
-    if (visibleData) visibleData[0] = visibleCount;
   }
 
   /**
@@ -1176,104 +1054,36 @@ class ParticleWorker extends AbstractWorker {
   updateParticlePhysics(deltaTime, dtRatio) {
     if (this.maxParticles === 0) return 0;
 
-    const active = ParticleComponent.active;
-    const x = ParticleComponent.x;
-    const y = ParticleComponent.y;
-    const z = ParticleComponent.z;
-    const vx = ParticleComponent.vx;
-    const vy = ParticleComponent.vy;
-    const vz = ParticleComponent.vz;
-    const lifespan = ParticleComponent.lifespan;
-    const currentLife = ParticleComponent.currentLife;
-    const gravity = ParticleComponent.gravity;
-    const alpha = ParticleComponent.alpha;
-    const fadeOnTheFloor = ParticleComponent.fadeOnTheFloor;
-    const timeOnFloor = ParticleComponent.timeOnFloor;
-    const initialAlpha = ParticleComponent.initialAlpha;
-    const stayOnTheFloor = ParticleComponent.stayOnTheFloor;
-    const despawnOnGroundContact = ParticleComponent.despawnOnGroundContact;
-    const tweenToAlpha0 = ParticleComponent.tweenToAlpha0;
-    const flat = ParticleComponent.flat;
+    const { activeCount, stampedCount } = updateParticlePhysicsBuffers({
+      activeIndices: this.activeParticleIndices,
+      count: this.activeParticleCount,
+      deltaTime,
+      dtRatio,
+      decalsEnabled: this.decalsEnabled,
+      particlesToStamp: this.particlesToStamp,
+      components: {
+        active: ParticleComponent.active,
+        x: ParticleComponent.x,
+        y: ParticleComponent.y,
+        z: ParticleComponent.z,
+        vx: ParticleComponent.vx,
+        vy: ParticleComponent.vy,
+        vz: ParticleComponent.vz,
+        lifespan: ParticleComponent.lifespan,
+        currentLife: ParticleComponent.currentLife,
+        gravity: ParticleComponent.gravity,
+        alpha: ParticleComponent.alpha,
+        fadeOnTheFloor: ParticleComponent.fadeOnTheFloor,
+        timeOnFloor: ParticleComponent.timeOnFloor,
+        initialAlpha: ParticleComponent.initialAlpha,
+        stayOnTheFloor: ParticleComponent.stayOnTheFloor,
+        despawnOnGroundContact: ParticleComponent.despawnOnGroundContact,
+        tweenToAlpha0: ParticleComponent.tweenToAlpha0,
+        flat: ParticleComponent.flat,
+      },
+    });
 
-    let activeCount = 0;
-    const activeIndices = this.activeParticleIndices;
-    const count = this.activeParticleCount;
-
-    for (let idx = 0; idx < count; idx++) {
-      const i = activeIndices[idx];
-
-      currentLife[i] += deltaTime;
-
-      if (currentLife[i] >= lifespan[i]) {
-        active[i] = 0;
-        ParticleEmitter.returnToPool(i);
-        continue;
-      }
-
-      if (tweenToAlpha0[i]) {
-        const lifeProgress = currentLife[i] / lifespan[i];
-        alpha[i] = initialAlpha[i] * (1 - lifeProgress);
-      }
-
-      // Flat: screen-plane only — always integrate XY (ignore z / floor flags)
-      if (flat[i]) {
-        x[i] += vx[i] * dtRatio;
-        y[i] += vy[i] * dtRatio;
-        activeCount++;
-        continue;
-      }
-
-      // Heighted: gravity + air / ground
-      vz[i] += gravity[i] * dtRatio;
-
-      if (z[i] < 0) {
-        x[i] += vx[i] * dtRatio;
-        y[i] += vy[i] * dtRatio;
-        z[i] += vz[i] * dtRatio;
-        activeCount++;
-        continue;
-      }
-
-      // On ground
-      z[i] = 0;
-      vx[i] = 0;
-      vy[i] = 0;
-      vz[i] = 0;
-
-      if (despawnOnGroundContact[i]) {
-        active[i] = 0;
-        ParticleEmitter.returnToPool(i);
-        continue;
-      }
-
-      if (stayOnTheFloor[i]) {
-        if (this.decalsEnabled) {
-          this.particlesToStamp[this.particlesToStampCount++] = i;
-        }
-        active[i] = 0;
-        ParticleEmitter.returnToPool(i);
-        continue;
-      }
-
-      if (fadeOnTheFloor[i] > 0) {
-        if (timeOnFloor[i] === 0) {
-          initialAlpha[i] = alpha[i];
-        }
-
-        timeOnFloor[i] += deltaTime;
-        const fadeProgress = Math.min(timeOnFloor[i] / fadeOnTheFloor[i], 1);
-        alpha[i] = initialAlpha[i] * (1 - fadeProgress);
-
-        if (alpha[i] <= 0) {
-          active[i] = 0;
-          ParticleEmitter.returnToPool(i);
-          continue;
-        }
-      }
-
-      activeCount++;
-    }
-
+    this.particlesToStampCount = stampedCount;
     return activeCount;
   }
 
@@ -1315,129 +1125,25 @@ class ParticleWorker extends AbstractWorker {
     const texture = this.decalTextures[textureId];
     if (!texture) return;
 
-    const tileSize = this.decalsTileSize;
-    const tilePixelSize = this.decalsTilePixelSize;
-    const tilesX = this.decalsTilesX;
-    const tilesY = this.decalsTilesY;
-    const bloodTiles = this.bloodTilesRGBA;
-    const textureRgba = texture.rgba;
-    const texWidth = texture.width;
-    const texHeight = texture.height;
-
-    const scaledWidthWorld = texture.width * scaleX;
-    const scaledHeightWorld = texture.height * scaleY;
-    const halfWidthWorld = scaledWidthWorld / 2;
-    const halfHeightWorld = scaledHeightWorld / 2;
-
-    const resolution = this.decalsResolution;
-    const scaledWidthPixels = (scaledWidthWorld * resolution + 0.999) | 0;
-    const scaledHeightPixels = (scaledHeightWorld * resolution + 0.999) | 0;
-
-    calculateDecalTileBounds(worldX, worldY, halfWidthWorld, halfHeightWorld, tileSize, tilesX, tilesY, _decalTileBounds);
-
-    if (!_decalTileBounds.valid) return;
-
-    const tintR = (tint >> 16) & 0xff;
-    const tintG = (tint >> 8) & 0xff;
-    const tintB = tint & 0xff;
-
-    const invScaledWidth = texWidth / scaledWidthPixels;
-    const invScaledHeight = texHeight / scaledHeightPixels;
-
-    for (let ty = _decalTileBounds.minTileY; ty <= _decalTileBounds.maxTileY; ty++) {
-      for (let tx = _decalTileBounds.minTileX; tx <= _decalTileBounds.maxTileX; tx++) {
-        calculateTileClipRegion(worldX, worldY, halfWidthWorld, halfHeightWorld, tx, ty, tileSize, tilePixelSize, texWidth, texHeight, scaledWidthPixels, scaledHeightPixels, _tileClipRegion);
-
-        if (!_tileClipRegion.valid) continue;
-
-        const tileIndex = tx + ty * tilesX;
-        const tileByteOffset = tileIndex * tilePixelSize * tilePixelSize * 4;
-
-        const dstStartX = _tileClipRegion.dstStartX;
-        const dstStartY = _tileClipRegion.dstStartY;
-        const dstEndX = _tileClipRegion.dstEndX;
-        const dstEndY = _tileClipRegion.dstEndY;
-        const srcOffsetX = _tileClipRegion.srcOffsetX;
-        const srcOffsetY = _tileClipRegion.srcOffsetY;
-        const uvScaleX = _tileClipRegion.uvScaleX;
-        const uvScaleY = _tileClipRegion.uvScaleY;
-
-        for (let dstY = dstStartY; dstY < dstEndY; dstY++) {
-          const srcScaledY = srcOffsetY + (dstY - dstStartY) * uvScaleY;
-          const srcY = (srcScaledY * invScaledHeight) | 0;
-
-          if (srcY < 0 || srcY >= texHeight) continue;
-
-          const srcRowOffset = srcY * texWidth;
-          const dstRowOffset = tileByteOffset + dstY * tilePixelSize * 4;
-
-          for (let dstX = dstStartX; dstX < dstEndX; dstX++) {
-            const srcScaledX = srcOffsetX + (dstX - dstStartX) * uvScaleX;
-            const srcX = (srcScaledX * invScaledWidth) | 0;
-
-            if (srcX < 0 || srcX >= texWidth) continue;
-
-            const srcOffset = (srcRowOffset + srcX) * 4;
-            const texAlpha = textureRgba[srcOffset + 3];
-
-            if (texAlpha < 1) continue;
-
-            const srcR = textureRgba[srcOffset];
-            const srcG = textureRgba[srcOffset + 1];
-            const srcB = textureRgba[srcOffset + 2];
-
-            const dstOffset = dstRowOffset + dstX * 4;
-
-            if (blendMode === 1) {
-              // MULTIPLY BLEND
-              const tintedR = (srcR * tintR + 127) >> 8;
-              const tintedG = (srcG * tintG + 127) >> 8;
-              const tintedB = (srcB * tintB + 127) >> 8;
-
-              const luminance = (tintedR * 77 + tintedG * 150 + tintedB * 29) >> 8;
-              const darkness = 255 - luminance;
-
-              const effectiveAlpha = (((texAlpha * darkness) >> 8) * alpha) | 0;
-
-              if (effectiveAlpha < 2) continue;
-
-              const invEffectiveAlpha = 255 - effectiveAlpha;
-              const dstR = bloodTiles[dstOffset];
-              const dstG = bloodTiles[dstOffset + 1];
-              const dstB = bloodTiles[dstOffset + 2];
-              const dstA = bloodTiles[dstOffset + 3];
-
-              bloodTiles[dstOffset] = (dstR * invEffectiveAlpha + 127) >> 8;
-              bloodTiles[dstOffset + 1] = (dstG * invEffectiveAlpha + 127) >> 8;
-              bloodTiles[dstOffset + 2] = (dstB * invEffectiveAlpha + 127) >> 8;
-              bloodTiles[dstOffset + 3] = effectiveAlpha + ((dstA * invEffectiveAlpha + 127) >> 8);
-            } else {
-              // NORMAL BLEND
-              const srcA = (texAlpha * alpha) | 0;
-
-              if (srcA < 1) continue;
-
-              const finalR = (srcR * tintR + 127) >> 8;
-              const finalG = (srcG * tintG + 127) >> 8;
-              const finalB = (srcB * tintB + 127) >> 8;
-
-              const invSrcA = 255 - srcA;
-              const dstR = bloodTiles[dstOffset];
-              const dstG = bloodTiles[dstOffset + 1];
-              const dstB = bloodTiles[dstOffset + 2];
-              const dstA = bloodTiles[dstOffset + 3];
-
-              bloodTiles[dstOffset] = dstR + (((finalR - dstR) * srcA + 127) >> 8);
-              bloodTiles[dstOffset + 1] = dstG + (((finalG - dstG) * srcA + 127) >> 8);
-              bloodTiles[dstOffset + 2] = dstB + (((finalB - dstB) * srcA + 127) >> 8);
-              bloodTiles[dstOffset + 3] = srcA + ((dstA * invSrcA + 127) >> 8);
-            }
-          }
-        }
-
-        this.bloodTilesDirty[tileIndex] = 1;
-      }
-    }
+    stampParticleToTileBuffers({
+      worldX,
+      worldY,
+      tint,
+      scaleX,
+      scaleY,
+      alpha,
+      blendMode,
+      textureRgba: texture.rgba,
+      texWidth: texture.width,
+      texHeight: texture.height,
+      bloodTiles: this.bloodTilesRGBA,
+      bloodTilesDirty: this.bloodTilesDirty,
+      decalsTileSize: this.decalsTileSize,
+      decalsTilePixelSize: this.decalsTilePixelSize,
+      decalsTilesX: this.decalsTilesX,
+      decalsTilesY: this.decalsTilesY,
+      decalsResolution: this.decalsResolution,
+    });
   }
 
   // ========================================
@@ -2143,6 +1849,7 @@ class ParticleWorker extends AbstractWorker {
     this.stats[PARTICLE_STATS.ACTIVE_PARTICLES] = this.activeParticleCount;
     this.stats[PARTICLE_STATS.TOTAL_PARTICLES] = this.maxParticles;
     this.stats[PARTICLE_STATS.PARTICLES_STAMPED] = this.particlesStampedThisFrame;
+    this.stats[PARTICLE_STATS.DECAL_STAMP_MS] = this.decalStampTimeThisFrame;
     this.stats[PARTICLE_STATS.FLASHES_UPDATED] = 0; // Flashes now handled elsewhere
     this.stats[PARTICLE_STATS.ACTIVE_ENTITIES] = this.activeEntitiesData ? this.activeEntitiesData[0] : 0;
     this.stats[PARTICLE_STATS.TOTAL_ENTITIES] = this.globalEntityCount || 0;
