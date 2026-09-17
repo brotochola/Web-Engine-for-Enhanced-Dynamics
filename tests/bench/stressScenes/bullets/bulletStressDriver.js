@@ -11,18 +11,27 @@ const MARGIN = 200;
 
 /**
  * Fires a fixed-rate bullet burst from cycling origins toward random unit dirs.
- * Walls in BulletStressScene keep them in-world; pool stays full after warmup.
- * Several drivers share the 320/tick storm so spawn can contend with a compact lock.
+ * Instance fields are per-worker: spawn/onSpawned only runs on logic0, so tick
+ * lazy-inits from `this.index` + static defaults on the other logic workers.
  */
 export class BulletStressDriver extends GameObject {
   static scriptUrl = import.meta.url;
   static components = [];
+  static spawnPerTick = DEFAULT_SPAWN_PER_TICK;
 
-  onSpawned({ seed = 0xb011e7, spawnPerTick = DEFAULT_SPAWN_PER_TICK } = {}) {
+  onSpawned({ seed, spawnPerTick } = {}) {
     this.x = -10000;
     this.y = -10000;
-    this._seed = seed >>> 0;
-    this._spawnPerTick = spawnPerTick | 0;
+    this._initScratch({
+      seed: seed != null ? seed : this.index,
+      spawnPerTick: spawnPerTick != null ? spawnPerTick : this.constructor.spawnPerTick,
+    });
+  }
+
+  _initScratch({ seed, spawnPerTick } = {}) {
+    if (this._positions) return;
+    this._seed = (seed != null ? seed : this.index) >>> 0;
+    this._spawnPerTick = (spawnPerTick != null ? spawnPerTick : this.constructor.spawnPerTick) | 0;
     this._cursor = 0;
     this._sink = 0;
     this._positions = new Float32Array(POSITION_SLOTS * 2);
@@ -49,6 +58,7 @@ export class BulletStressDriver extends GameObject {
   }
 
   tick() {
+    this._initScratch();
     const positions = this._positions;
     const dirs = this._dirs;
     const ownerId = this.index;
@@ -72,4 +82,8 @@ export class BulletStressDriver extends GameObject {
     this._cursor = cursor;
     this._sink += spawned;
   }
+}
+
+export class BulletStormDriver extends BulletStressDriver {
+  static spawnPerTick = 80;
 }
