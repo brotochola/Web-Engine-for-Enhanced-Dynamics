@@ -1,9 +1,11 @@
 precision highp float;
 in vec2 vWorldPos;
+in float vScale;
 uniform vec2 uLightPos;
 uniform float uLightIntensity;
 uniform float uLightRadius;
 uniform vec3 uLightColor;
+uniform float uAttenScale;
 
 void main() {
   vec2 delta = vWorldPos - uLightPos;
@@ -18,6 +20,6 @@ void main() {
   float d2Scaled = dot(deltaScaled, deltaScaled);
   float intensityScaled = uLightIntensity * DISTANCE_SCALE * DISTANCE_SCALE;
   float attenuation = intensityScaled / (intensityScaled + d2Scaled);
-  attenuation *= radial;
+  attenuation *= radial * uAttenScale * vScale;
   gl_FragColor = vec4(uLightColor * attenuation, 1.0);
 }

@@ -21,18 +21,24 @@ struct VisUniforms {
   uLightIntensity: f32,
   uLightRadius: f32,
   uLightColor: vec3<f32>,
+  uAttenScale: f32,
 }
 @group(2) @binding(0) var<uniform> uniforms: VisUniforms;
 
 struct VertexOut {
   @builtin(position) position: vec4<f32>,
   @location(0) vWorldPos: vec2<f32>,
+  @location(1) vScale: f32,
 }
 
 @vertex
-fn mainVert(@location(0) aPosition: vec2<f32>) -> VertexOut {
+fn mainVert(
+  @location(0) aPosition: vec2<f32>,
+  @location(1) aScale: f32,
+) -> VertexOut {
   var out: VertexOut;
   out.vWorldPos = aPosition;
+  out.vScale = aScale;
   let screenPos = (aPosition - uniforms.uCameraPos) * uniforms.uZoom;
   let clipPos = (screenPos / uniforms.uCanvasSize) * 2.0 - 1.0;
   out.position = vec4<f32>(clipPos.x, -clipPos.y, 0.0, 1.0);
@@ -52,6 +58,6 @@ fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
   let d2Scaled = dot(deltaScaled, deltaScaled);
   let intensityScaled = uniforms.uLightIntensity * DISTANCE_SCALE * DISTANCE_SCALE;
   var attenuation = intensityScaled / (intensityScaled + d2Scaled);
-  attenuation *= radial;
+  attenuation *= radial * uniforms.uAttenScale * in.vScale;
   return vec4<f32>(uniforms.uLightColor * attenuation, 1.0);
 }
