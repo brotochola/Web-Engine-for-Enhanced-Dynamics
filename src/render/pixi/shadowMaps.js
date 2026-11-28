@@ -755,9 +755,18 @@ export class PixiShadowMaps {
   /**
    * E-379: one ring slot of a columns pass: buffers over the pass's instance arrays (the batch's row layout, and aBlock)
    * and the mesh over them and the grid.
+   *
+   * E-565: STATIC on WebGL, as the mesh batches' (E-466, E-477). ANGLE (Direct3D 11) binds only a STATIC buffer directly,
+   * and promotes a DYNAMIC one by the vertices its draws read (VertexDataManager::PromoteDynamicAttribs: the grid's 2 304
+   * for the sun, 3 456 for the lamps) against three times its size: a slot of 1 024 rows or more (4 096 for the lamps,
+   * drawn twice with the ceiling) was never promoted, and its rows were streamed at every draw. Every row changes each use,
+   * so a STATIC slot is copied whole (its capacity, at most twice the rows sent) from its staging copy before its first
+   * draw: on the GTX 1650 that still costs the draw less than reading streamed rows (sunShadowMapStressScene's sun
+   * columns, 2 573 rows, 6.55 -> 6.37 ms; ?lamps=256, 3 840 rows, 8.23 -> 7.68 and 6.90 -> 6.34), on the Radeon iGPU it
+   * is level, and smaller slots were promoted already.
    */
   _columnsSlot(batch, columns, k) {
-    const usage = BufferUsage.VERTEX | BufferUsage.COPY_DST;
+    const usage = BufferUsage.VERTEX | BufferUsage.COPY_DST | (this.worker._useWebGpu ? 0 : BufferUsage.STATIC);
     const rowBuffer = new Buffer({ data: columns.rows, usage, label: `${columns.label}-rows-${k}` });
     const blockBuffer = new Buffer({ data: columns.blocks, usage, label: `${columns.label}-blocks-${k}` });
     const attributes = {
