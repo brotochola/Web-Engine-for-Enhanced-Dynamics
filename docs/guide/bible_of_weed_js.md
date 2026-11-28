@@ -1051,7 +1051,7 @@ this.setFeedBits(1); // scene bit 0 (burning boxes ignite); engine ORs static on
 
 
 
-Renderer default is `config.renderer.backend: 'webgpu'`. Demo scenes other than burning boxes set `'webgl'`. `'auto'` draws with WebGPU where the browser gives an adapter and every layer's look shader has a WGSL version, and with WebGL otherwise (one console warning says why); `scene.gpu.backend` says which. Look shaders must match the backend (`.frag` / GLSL on WebGL, `.wgsl` on WebGPU). Compute layers require `'webgpu'`. Mismatches throw `WeedJS:` errors at scene load. Missing GPU device throws at Pixi init if the scene asked for WebGPU.
+A scene that does not set `config.renderer.backend` draws with WebGL, unless it needs WebGPU: a layer with a compute shader, or a layer's look shader with only a WGSL version (a `.wgsl` path, or a `{ webgl, webgpu }` map without `webgl`). Then it draws with WebGPU, and one console line says why. `'webgl'` and `'webgpu'` choose one. `'auto'` draws with WebGPU where the browser gives an adapter and every layer's look shader has a WGSL version, and with WebGL otherwise (one console warning says why); `scene.gpu.backend` says which. Look shaders must match the backend (`.frag` / GLSL on WebGL, `.wgsl` on WebGPU). Compute layers require WebGPU: `'webgl'` with one throws. Mismatches throw `WeedJS:` errors at scene load. Missing GPU device throws at Pixi init when the scene draws with WebGPU.
 
 ### Buffer density example
 
