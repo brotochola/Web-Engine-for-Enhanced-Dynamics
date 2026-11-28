@@ -9685,8 +9685,10 @@
     },
     {
       "aliases": [],
-      "records": [],
-      "status": "open",
+      "records": [
+        "R-2071"
+      ],
+      "status": "superseded",
       "date": "2026-11-01",
       "kind": "speed",
       "id": "E-185",
@@ -9696,7 +9698,7 @@
       ],
       "statusText": "open: E-188 keyed the decorations (R-0810); particles, glows and bullets remain",
       "area": "render",
-      "result": "",
+      "result": "E-492's held-words compare sends only changed rows; keyless rows about 10 (night) and 121 (light3d) a frame (keyedScatterProbe, 2026-11-28)",
       "next": "The rows still without a key (particles, glows, bullets: about 200 a Predator frame) go up every frame at keyBase plus their slot. A slot-indexed fingerprint, read in slot order, would send only the slots whose occupant changed: about 13 KB a frame at most, small unless a scene puts thousands of such rows in the main queue (LiquidFun: E-194)."
     },
     {
@@ -10085,9 +10087,10 @@
         "R-0868",
         "R-0872",
         "R-0874",
-        "R-1256"
+        "R-1256",
+        "R-2070"
       ],
-      "status": "open",
+      "status": "kept",
       "date": "2026-11-01",
       "kind": "speed",
       "id": "E-193",
@@ -10097,7 +10100,7 @@
       ],
       "statusText": "open: step 1 dropped (R-0864); step 0 answered (R-0867); the shadow terms gone (E-211, R-0868), the slot depth gone (E-186, R-0872), texture-only updates (E-189, R-0874)",
       "area": "render",
-      "result": "E-211 (R-0868): the shadow terms out of the keyed pack, pack_sprites_keyed 79-119 -> 57-59 ms/s, renderer -4.5 % at Predator crowd 1.5",
+      "result": "The pack in Predator light3d 3.23/2.63 -> 1.63/1.60 ms a call (WebGL), 3.80/3.47 -> 2.22/2.21 (WebGPU); Pixi's CPU trace 234 -> 98 ms/s (b5414074)",
       "next": "Fewer bytes a row still: a pose only for a row that moved. Owner: Predator crowd 1.5's renderer."
     },
     {
@@ -22417,10 +22420,10 @@
     {
       "id": "E-516",
       "title": "Pixi's WebGPU passes are encoded again every frame: record each instanced pass once as a render bundle with indirect draws (the instance count written beside the pack), recorded again only when the pass's structure changes",
-      "status": "open",
+      "status": "dropped",
       "statusText": "found 2026-11-17 reading PixiJS 3D's code (renderForwardBatchesGpu.ts, ShadowRenderPassGpu.ts: bundles replayed, recorded again when stale); not measured",
       "date": "2026-11-17",
-      "result": "",
+      "result": "Upper bound 0.163 ms a frame (light3d), 0.166 (night zoom 1), against the 3 % bar's 0.41 ms",
       "next": "Count the encoder calls a pass makes (webgpuFrameRecorder); after DX-PIXI823 (8.21's bundles stamped with their baked state), one pass as a bundle with drawIndirect; the Pixi worker's STEP_MS on WebGPU ABAB in Predator ?light3d=1 (1.4 -> 3.0 ms of Pixi CPU with light3d). WebGPU only. R-1426: in three.js a bundle saves the encoding only (uniform writes still run per object), holds no occlusion query and is not culled.",
       "area": "pixi",
       "kind": "speed",
@@ -22436,7 +22439,8 @@
       ],
       "records": [
         "R-1315",
-        "R-1426"
+        "R-1426",
+        "R-2072"
       ]
     },
     {
@@ -45476,6 +45480,38 @@
         "70862402",
         "c775c3c6"
       ]
+    },
+    {
+      "id": "R-2070",
+      "date": "2026-11-28",
+      "time": "11:24",
+      "timeFrom": "recorded",
+      "title": "Kept: the keyed pack marks its changed rows in a bitmap and reads them in queue order (Predator crowd 2.5 light3d 3.2 -> 1.6 ms a call on WebGL, 3.6 -> 2.2 on WebGPU; scene sittings below the floor or load-diverged, no regression that holds)",
+      "verdict": "kept",
+      "text": "An agent re-measured E-193 and E-185 on main 3266fd20 (branch opt/e193: b97c522f and 821ac307 the tools, tests/bench/keyedPackProbe.mjs and gpuPackKeyedMicrobench --particles; 502f8d89 the change; 90799b4f the bitmap region last), merged b5414074.\n- **Premise** (CPU traces, headed, Predator crowd 2.5): the keyed pack was the Pixi worker's biggest function: WebGL by night at zoom 1 71.5 ms/s (17 % of Pixi busy), light3d 234 ms/s (33 %); WebGPU 83 and 243. In the scene (the probe) a call cost 0.23-0.43 ms by night and 2.6-3.25 ms in light3d on WebGL (3.5-4.3 on WebGPU) for about 41 000 rows, against 0.14 and 0.74 for its kernel alone in cache: 3-4 times the kernel, not 10. Since E-492 every CPU particle is keyed and marked every frame (light3d about 6 200 rows marked whole, 3 300 for their texture), and the pack gathered each marked row's eleven statics columns and its held words in painter order: a light3d call 3.25 ms, again on the same frame 2.33, with the marks cleared 0.30.\n- **The change** (wasm/gpuPack.c pack_keyed): the first loop still runs in draw order but only sets a marked row's bit in a bitmap; a second loop reads the marked rows in queue order, so the columns and held words are read in order. The update list holds the rows without a key first, then the marked rows by queue row; the texture comes out the same. The bitmap has its own region after every other one (src/util/renderQueueMemory.js; a test fails on the old layout, which moved every later region by 18.7 KB); packKeyedRowsWasm refuses a frame without it. engine.wasm 369 872 -> 382 596 bytes (+1.7 KB gzipped).\n- **Before -> after**, the pack a call in the scene (probe, 2 runs a side), Predator crowd 2.5: light3d WebGL 3.23, 2.63 -> 1.63, 1.60 ms; light3d WebGPU 3.80, 3.47 -> 2.22, 2.21; zoom 1 hour 22 WebGL 0.41, 0.23 -> 0.18, 0.19; WebGPU 0.31, 0.32 -> 0.24, 0.24. WebGPU light3d's whole keyed upload 5.14, 5.45 -> 4.21, 4.14 ms a frame. Kernel in cache (Chrome, 3 runs a side): night 0.140/0.145/0.125 -> 0.125/0.115/0.110 ms, light3d 0.68/0.79/0.75 -> 0.63/0.59/0.56. CPU traces after: WebGL light3d 234 -> 98 ms/s, night 71.5 -> 33; WebGPU 243 -> 158, 83 -> 58.\n- **Scene sittings can't judge it** (runPredatorAbab, 4 pairs, --owner renderer, 821ac307 against 90799b4f): from the save (about 10 CPU particles, so few rows marked) the renderer sits below the 6 ms floor: crowd 2.5 light3d WebGL 3.16 -> 3.63, WebGPU 5.87 -> 6.47 (pairs -16 to +36 %); the agent's default-query sittings 2.91 -> 3.06, 5.08 -> 4.41. Fresh battles diverge: light3d WebGL 4.42 -> 3.85 (below floor; preRender 8.31 -> 7.33, -10.6 %, worse 0/4), WebGPU FAIL (load: ACTIVE_PARTICLES 1 049 -> 1 755, +67 %; renderer 6.84 -> 7.24 with the busier side); the agent's fresh default-query WebGL 3.91 -> 3.45, WebGPU 5.24 -> 4.80. No sitting shows a regression that holds: pre-render (which never runs this kernel) read -10.6, -5, +1.3, +6.6 (load-failed) and the agent's +5.4, +4.6, +4.8, -4.5 %, inside its A/A spread (R-1046). Kept on the in-scene probe (the pack halved where it is a third of the worker).\n- **E-185 done by E-492:** keyedScatterProbe in count mode: no row of any kind goes up when the texture holds it (\"same\" 0 a frame for every kind, by night at zoom 1 and in light3d); rows without a key about 10 a frame by night, 121 in light3d, about 40 of them only \"moved\" (same statics at another slot), about 2.6 KB a frame.\n- Pictures (compareCaptures against b97c522f, headless, on 502f8d89): dxCaptureScene default and hour=22, depthPairScene, faceLightScene pack=pixi, particleCaptureScene, WebGL and WebGPU: 0 pixels (one depthPairScene WebGL run at 4 pixels delta 1, 0 in two reruns and an A/A). Tests on 90799b4f: node 3720/0, demos 149/0.\n- Open: the pack still costs 1.6 ms on WebGL light3d against 0.6 for its kernel: about 4 000 particles a frame are compared and found unchanged because every particle is marked (wasm/preRenderEmit.c marks them all); a change flag per slot from the particle worker would drop them. WebGPU has no by-row path (instancedSpriteBatch's !useWebGpu), so it still gathers 16 bytes of pose a row in draw order (2.2 ms against WebGL's 1.6). The ASan harness has the bitmap but was not run.",
+      "commits": [
+        "502f8d89",
+        "90799b4f",
+        "b5414074"
+      ]
+    },
+    {
+      "id": "R-2071",
+      "date": "2026-11-28",
+      "time": "11:24",
+      "timeFrom": "recorded",
+      "title": "Done by E-492: no row of any kind goes up when the texture holds it; rows without a key 10 a frame by night, 121 in light3d (about 2.6 KB moved)",
+      "verdict": "superseded",
+      "text": "The E-193 agent's count (keyedScatterProbe in count mode, Predator crowd 2.5, main 3266fd20): 'same' 0 a frame for every kind by night at zoom 1 and in light3d; rows without a key (glows, bullets, trails) about 10 a frame by night and 121 in light3d, about 40 of those only 'moved' (the same statics at another slot), about 2.6 KB a frame. Not worth more work. Full numbers with E-193's record."
+    },
+    {
+      "id": "R-2072",
+      "date": "2026-11-28",
+      "time": "11:24",
+      "timeFrom": "recorded",
+      "title": "Dropped at the premise: the in-pass encoding a bundle replaces is 0.16 ms a frame in Predator light3d on WebGPU (GTX 1650), no pass has more than 3 instanced draws; encoders and submits cost 0.67 ms (E-464's next step)",
+      "verdict": "dropped",
+      "text": "An agent measured E-516's premise on main a37e7565 (no code; branch opt/e516 left clean and renamed for E-464's next step).\n- **Encoder calls a frame** (webgpuFrameRecorder --gpu-passes, installed Chrome, GTX 1650, WebGPU, 3 s after 15 s): Predator crowd 2.5 light3d 244.7 WebGPU calls, 8.9 render passes, 19.8 draws, 9.9 submits; the in-pass calls a bundle would replace 132.6 (setBindGroup 57.4, setVertexBuffer 24.7, setPipeline 19.8, drawIndexed 19.8, setIndexBuffer 10.9); setStencilReference 16.8 and setViewport 8.9 stay outside. Draws by pass: canvas 9.9 (mostly Pixi's 2D batcher, changing every frame), unshadedMask 3, lamp map 2 + 1 volumes, G-buffer 1, light 1, sun maps 0.6 + 0.4: no instanced pass has more than 3 draws. By night at zoom 1: 159 calls, 5.5 passes, 10.7 draws, 6.5 submits, 85.4 in-pass.\n- **CPU** (integrated runner --headed --trace-cpu --src, same GPU, 8 s after 12 s; every sample whose stack holds one of Pixi's in-pass encoder functions, uniform syncs and uploads under them counted apart because a bundle still runs them), ms a frame of the Pixi worker, light3d / night zoom 1: busy 13.43 / 10.69; all of Pixi's render calls 1.40 / 1.14; the in-pass encoding a bundle replaces 0.163 / 0.166; uniform syncs under it 0.098 / 0.089; uploads 0.009 / 0.016; beginning and ending passes 0.207 / 0.123; command encoders, finish and submit 0.665 / 0.559.\n- **Verdict:** at most 0.16 ms a frame (about 1.2 % of a 13.7 ms renderer) before the replay's own costs (executeBundles, indirect writes, structure checks), about 0.1 ms realistic; the biggest instanced pass alone 0.02-0.05 ms. Under the 3 % bar (0.41 ms). No ABAB, captures or suites: nothing changed.\n- Open: Pixi's per-render-call overhead is about four times the in-pass encoding (beginRenderPass about 0.19 ms a frame, finish and submit 0.21, createCommandEncoder 0.09; in light3d the render-target bind inside the global-uniforms push 0.34 ms, mostly starting the render pass): E-464's next step (one encoder and one submit a frame) reaches it. Bundles may pay in a scene with many draws a pass; none of the engine's passes is like that today."
     }
   ],
   "leads": [
