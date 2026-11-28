@@ -45,7 +45,8 @@ export class Sun {
         NIGHT_TO: 76, // Float32 (sun intensity at which it is full)
         MAX_ELEVATION: 80, // Float32 (degrees at noon on a day cycle; set once from config)
         SKY_LIGHT: 84, // Float32 (0-1: the sun's share from the sky, the same on every surface; lighting.sun.skyLight)
-        // reserved: 88-95
+        BASE_AMBIENT: 88, // Float32 (lighting.baseAmbient, set once by the scene: shadowOpacity weighs the sun against it)
+        // reserved: 92-95
     };
 
     // Float32 indices (offset / 4)
@@ -69,6 +70,7 @@ export class Sun {
         NIGHT_TO: 19,
         MAX_ELEVATION: 20,
         SKY_LIGHT: 21,
+        BASE_AMBIENT: 22,
     };
 
     // Uint32 indices (offset / 4)
@@ -468,16 +470,34 @@ export class Sun {
     }
 
     /**
-     * How dark a sun-cast shadow is now: 0 with the sun off or under SHADOW_MIN_INTENSITY. alphaBySun: 'shadow' reads it
-     * (the volumes' layer without shadow maps): a layer drawn in black darkens every light under it by this much. The sun's
-     * shadow map takes out shadowAlpha of the sun's light alone instead (N-468: the two differ by design).
+     * How dark a layer's sun shadow is now (alphaBySun: 'shadow', the volumes' layer without shadow maps): shadowAlpha
+     * times the sun's share of the light on the floor, the sun's (its intensity times its colour's luminance) against
+     * itself, lighting.baseAmbient and the night light. The sun's shadow map takes out shadowAlpha of the sun's light
+     * alone, and a layer drawn in black at this alpha leaves the floor about as dark (N-468). Lamps are left out: the map
+     * leaves their light in a shadow, a layer darkens it too. 0 with the sun off or at SHADOW_MIN_INTENSITY or less.
      */
     static get shadowOpacity() {
         if (!this.enabled) return 0;
         const si = this.intensity;
         if (!(si > Sun.SHADOW_MIN_INTENSITY)) return 0;
-        const len = this.shadowLengthRatio || 1;
-        return this.shadowAlpha * si * (1 - this.shadowStretchAlphaFactor * (1 - this.shadowMinLengthRatio / len));
+        const sun = si * Sun._luminance(this.color);
+        if (!(sun > 0)) return 0;
+        const night = this.nightIntensity * this.nightFactor * Sun._luminance(this.nightColor);
+        return (this.shadowAlpha * sun) / (sun + this._float32[Sun.F32.BASE_AMBIENT] + night);
+    }
+
+    /** A 0xRRGGBB colour's luminance, 0-1 (Rec. 709 weights). */
+    static _luminance(c) {
+        return (((c >> 16) & 255) * 0.2126 + ((c >> 8) & 255) * 0.7152 + (c & 255) * 0.0722) / 255;
+    }
+
+    /** The scene's lighting.baseAmbient (0 or more), which shadowOpacity weighs the sun against. Set once by the scene. */
+    static _setBaseAmbient(v) {
+        if (this._float32) {
+            const n = +v;
+            this._float32[Sun.F32.BASE_AMBIENT] = n > 0 ? n : 0;
+            this._written |= 1 << Sun.F32.BASE_AMBIENT;
+        }
     }
 
     /**

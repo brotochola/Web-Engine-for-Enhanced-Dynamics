@@ -3206,6 +3206,7 @@ export interface SunOffsets {
   readonly NIGHT_TO: 76;
   readonly MAX_ELEVATION: 80;
   readonly SKY_LIGHT: 84;
+  readonly BASE_AMBIENT: 88;
 }
 
 /** Float32 slot indices (byte offset / 4) for Sun SAB. */
@@ -3229,6 +3230,7 @@ export interface SunF32Indices {
   readonly NIGHT_TO: 19;
   readonly MAX_ELEVATION: 20;
   readonly SKY_LIGHT: 21;
+  readonly BASE_AMBIENT: 22;
 }
 
 /** Uint32 slot indices (byte offset / 4) for Sun SAB. */
@@ -3334,7 +3336,11 @@ export declare class Sun {
   static set nightFrom(value: number);
   static get nightTo(): number;
   static set nightTo(value: number);
-  /** How dark a sun-cast shadow is now: 0 with the sun off or at intensity 0.1 or less. */
+  /**
+   * How dark a layer's sun shadow is now (`alphaBySun: 'shadow'`): `shadowAlpha` times the sun's share of the light on
+   * the floor (the sun against itself, `lighting.baseAmbient` and the night light; lamps left out), so a layer drawn in
+   * black at it is about as dark as the sun's shadow map. 0 with the sun off or at intensity 0.1 or less.
+   */
   static get shadowOpacity(): number;
   /** The factor a layer's `alphaBySun` multiplies its alpha by, 0-1. */
   static alphaFactor(spec: 'shadow' | 'night' | { from: number; to: number }): number;
