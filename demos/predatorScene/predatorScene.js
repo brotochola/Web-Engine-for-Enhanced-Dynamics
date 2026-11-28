@@ -143,8 +143,9 @@ export class PredatorScene extends WEED.Scene {
       // Very important: a 128 px cell must hold the densest crowd. At 32 the squad's and the crowd's packed cells
       // overflowed even at crowd 1 (about 2 900 entries a frame left out of every neighbour list, 7 600 at crowd 2.5),
       // so soldiers missed civilians beside them and flocking missed its neighbours. 64 left none at crowd 2.5, and
-      // spatial was no slower there (N-325).
-      maxEntitiesPerCell: Math.trunc(predatorPositiveParam('maxEntitiesPerCell', 64)),
+      // spatial was no slower there (N-325). The battle's start (every soldier firing in the same frames, packed in the
+      // squads' cells) went past 64 again: about 570 to 735 entries a frame left out; 96 left none (N-331).
+      maxEntitiesPerCell: Math.trunc(predatorPositiveParam('maxEntitiesPerCell', 96)),
       // E-310: two from crowd 2 on a machine with the CPUs for it (predatorSpatialWorkers), one otherwise.
       numberOfSpatialWorkers: predatorSpatialWorkers(),
       noLimitFPS: predatorNoLimitFPS,
@@ -157,9 +158,9 @@ export class PredatorScene extends WEED.Scene {
 
     particle: {
       noLimitFPS: predatorNoLimitFPS,
-      // Predator fills its pools on purpose (a fight emits more than any cap): a larger pool only adds load to the
-      // engine's reference scene, so the warnings it prints stay (N-167).
-      maxParticles: 10000,
+      // The battle's start (a volley from every soldier at once) peaks at about 21 000 to 26 000 live particles over the
+      // first seconds, then falls under 500: 10 000 ran out there and dropped emits (N-331). Sized with a margin over it.
+      maxParticles: 32000,
       decals: true,
       decalsTileSize: 256,
       decalsResolution: 0.5,
@@ -293,9 +294,13 @@ export class PredatorScene extends WEED.Scene {
       maxShadowCastingLights: predatorNumberParam('shadowLights', 48),
       maxShadowsPerLight: predatorPositiveParam('shadowsPerLight', 512),
       maxShadowsPerEntity: 3,
-      maxLights: 256,
+      // The battle's start lights up to 800 muzzle flashes at once (maxFlashes below) next to the lamps: 256 left the
+      // visible light list full (N-331).
+      maxLights: 1024,
       maxShadowSprites: 30000,
-      maxFlashes: 32, // full in a fight at 32 and at 128 alike: kept at the reference scene's load (N-167)
+      // The battle's start fires every soldier's muzzle flash in the same frames: 565 to 800 flashes alive at once (then
+      // under 10 for the rest of the fight). 32 was full at once and dropped about 1 800 spawns a second (N-331).
+      maxFlashes: 1024,
       // ?light3d=1: the light pass and the shadow maps at half the canvas (the sun's map is sharper).
       resolution: predatorPositiveParam('lightingRes', LIGHT3D ? 0.5 : 0.25),
       shadowResolution: predatorPositiveParam('shadowRes', LIGHT3D ? 0.5 : 0.25),
