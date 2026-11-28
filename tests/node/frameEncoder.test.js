@@ -100,7 +100,7 @@ class FakeQueue {
 }
 
 const { Buffer, BufferUsage, BindGroup, UniformGroup, GpuEncoderSystem, GpuUniformBatchPipe } = await import('../../src/vendor/pixi.min.js');
-const { FrameEncoder } = await import('../../src/render/webgpu/frameEncoder.js');
+const { FrameEncoder, SUBMIT_AFTER_PASSES } = await import('../../src/render/webgpu/frameEncoder.js');
 
 /** A WebGPU renderer of fakes around Pixi's own encoder system and uniform batch. */
 function makeRenderer() {
@@ -236,6 +236,22 @@ test('a frame\'s render calls record into one encoder, submitted once at its end
   renderCall(r, [meshDraw(r, geo, prog, [null, g1, null])]);
   renderCall(r, [meshDraw(r, geo, prog, [null, g1, null])]);
   assert.equal(log.filter((l) => l.startsWith('submit')).length, 2, 'Pixi\'s own submit a render call');
+});
+
+test('after a render call the frame submits what it holds once that is SUBMIT_AFTER_PASSES passes', () => {
+  const r = makeRenderer();
+  const geo = geometry('quad');
+  const prog = program('sprites');
+  log.length = 0;
+  r.frame.beginFrame();
+  const calls = SUBMIT_AFTER_PASSES + 2;
+  for (let k = 0; k < calls; k++) renderCall(r, [meshDraw(r, geo, prog, [null, null, null])]);
+  const passes = (l) => l.split('begin rt').length - 1;
+  const early = log.filter((l) => l.startsWith('submit'));
+  assert.deepEqual(early.map(passes), [SUBMIT_AFTER_PASSES], 'the first passes go at the end of the call that made them enough');
+  r.frame.endFrame();
+  assert.deepEqual(log.filter((l) => l.startsWith('submit')).map(passes), [SUBMIT_AFTER_PASSES, calls - SUBMIT_AFTER_PASSES]);
+  assert.equal(r.frame.passSubmits, 1);
 });
 
 test('the uniform batch keeps its offsets for the frame and uploads only what each call added', () => {

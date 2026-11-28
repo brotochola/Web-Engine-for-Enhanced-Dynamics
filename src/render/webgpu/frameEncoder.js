@@ -3,7 +3,9 @@
 // Pixi makes a command encoder, finishes it and submits it in every render call; the engine makes about ten render calls
 // a frame (Predator crowd 2.5 light3d: 9 of Pixi's submits, 0.31 ms of the Pixi worker's frame in encoders, finishes and
 // submits on a GTX 1650). With a frame open (beginFrame .. endFrame), every render call records into one encoder, which
-// endFrame finishes and submits once. Pixi's encoder system calls back here (buildPixi.mjs, patchPixiFrameEncoder).
+// endFrame finishes and submits once, or after a render call once it holds SUBMIT_AFTER_PASSES passes: the GPU starts
+// on the frame's first passes while the worker records the rest. Pixi's encoder system calls back here (buildPixi.mjs,
+// patchPixiFrameEncoder).
 //
 // A queue write lands before the next submit's commands. With one submit, a write to a buffer or texture that an earlier
 // render call of the frame used would land before that call's commands, where it used to land after them. So the frame
@@ -32,6 +34,12 @@ const USAGE_UNIFORM = 0x40;
 const USAGE_STORAGE = 0x80;
 /** The largest write to a uniform buffer whose bytes are kept, to drop a repeat of them. */
 const KEPT_BYTES = 256;
+/**
+ * After a render call, the frame's encoder is submitted once it holds this many passes. With one submit at the frame's
+ * end a GPU-bound integrated GPU started the frame late: Predator crowd 2.5 light3d on the Radeon (Vega, Ryzen 7 4800H,
+ * Chromium, WebGPU) drew 2.0 % fewer frames, 4 of 4 pairs. Every 4 passes: 2 to 4 submits a frame there.
+ */
+export const SUBMIT_AFTER_PASSES = 4;
 
 /** True when `bytes[start .. start + length)` equals the first `length` of `kept`. */
 function sameBytes(kept, bytes, start, length) {
@@ -99,6 +107,9 @@ export class FrameEncoder {
     this.splits = 0;
     this.early = 0;
     this.repeats = 0;
+    /** Passes begun since the last submit; submits made after a render call for them (SUBMIT_AFTER_PASSES). */
+    this.passesHeld = 0;
+    this.passSubmits = 0;
   }
 
   /**
@@ -174,10 +185,14 @@ export class FrameEncoder {
     return this.renderer.encoder.commandEncoder !== null;
   }
 
-  /** A render call ends: true when it submits nothing (the frame does). */
+  /** A render call ends: true when Pixi submits nothing (the frame does, here once it holds enough passes, or at its end). */
   postrender() {
     if (!this.active) return false;
     this.inCall = false;
+    if (this.passesHeld >= SUBMIT_AFTER_PASSES) {
+      this.passSubmits++;
+      this._submit();
+    }
     return true;
   }
 
@@ -185,6 +200,7 @@ export class FrameEncoder {
   passBegun() {
     this.stencilSetInPass = false;
     if (!this.active) return;
+    this.passesHeld++;
     const target = this.renderer.renderTarget.renderTarget;
     if (!target) return;
     const textures = this.renderer.texture;
@@ -380,6 +396,7 @@ export class FrameEncoder {
     }
     this.used.clear();
     this.window++;
+    this.passesHeld = 0;
   }
 
   _flush() {
