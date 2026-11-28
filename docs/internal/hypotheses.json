@@ -16158,7 +16158,8 @@
         "R-1566",
         "R-2026",
         "R-2067",
-        "R-2073"
+        "R-2073",
+        "R-2087"
       ]
     },
     {
@@ -45897,6 +45898,21 @@
       "commits": [
         "e5297521",
         "dfdc94c9"
+      ]
+    },
+    {
+      "id": "R-2087",
+      "date": "2026-11-28",
+      "time": "20:05",
+      "timeFrom": "recorded",
+      "title": "G-buffer step kept: with pixel depth the pass draws frames without heights with their vertex's depth where instances are few and large (1024 texels an instance and up), the original program elsewhere; houseLight -18.5 % on the Radeon, about -30 % on the GTX 1650; Predator and the barrio unchanged; step 2 (nearest first) not kept",
+      "verdict": "kept",
+      "text": "An agent did E-378's G-buffer step (R-2073's next) on opt/e378-gbuf, then a clean branch opt/e378-gsplit from main fef78154 (8bcf308a compareCaptures --gbuf, reading the face map and ids map back byte for byte on both backends; 1696a993 step 1; f7fc38e2 the pay rule), merged b5c0897d. opt/e378-gbuf (with step 2 and the parked colour-pass work) and opt/e378 stay parked.\n- **Finding:** with pixel depth the G-buffer pass had no vertex-depth twin: it wrote gl_FragDepth for every fragment (gbufDepthFragment/gbufDepthWgsl through _makeAux AUX_GBUF), so no fragment got early depth whatever the order.\n- **Premise** (main, painter order, glFrameRecorder --gpu-draws, WebGL; fill = the pass minus the same draw under a 1-px scissor): Predator crowd=2.5&light3d=1&hour=22 GTX 1650 0.525 / 0.31 ms (1785 MHz), Radeon (Vega, Ryzen 7 4800H) about 2.0 / 1.5; barrio hour=22 GTX 0.300 / 0.19 (840 MHz), Radeon 0.696 / 0.59; houseLight hour=22 0.866 / 0.85 (765 MHz), 0.865 / 0.86. Slots without heights: Predator 33 465 of 35 253 (no faces, 59 % of fragments), barrio 10 319 of 11 665 (95 %), houseLight 171 of 177 (96 %).\n- **Step 1 (kept):** the pass as two programs: frames without heights take their depth from the vertex (AUX_GBUF_VDEPTH), the rest keep per-pixel depth; each program drops the other's instances at the start of its vertex shader. houseLight GTX 0.84 -> 0.51-0.56, Radeon 0.92 -> 0.72-0.81; Predator GTX 0.53 -> 0.56-0.60 (worse: its 33 000 small vertex-depth sprites are vertex-bound and the second program costs a vertex pass); barrio Radeon level to +15 % (noisy).\n- **The pay rule (kept, internal):** the two programs only from 1024 G-buffer texels per instance this frame, off below 768 (the last answer kept between); otherwise AUX_GBUF_WHOLE, the original program; lighting.js passes the target's texels. houseLight about 11 700 texels an instance (on), the barrio 44 and Predator 15 (off). A scene is judged by its average, so small sprites in front of big walls take the original program.\n- **Step 2 (not kept):** the vertex-depth draw nearest first from a per-frame JS stream with a depth test passing on equal: houseLight a further -4.0 % on the Radeon (0.702-0.706 -> 0.673-0.682, 5 of 5) and -4 to -5 % on the GTX at matched clocks, but 0.02-0.03 ms for about 250 lines; its stream costs the Pixi worker 0.33 ms (GTX) / 1.04 ms (Radeon) a frame in Predator.\n- **Kept version against main:** houseLight hour=22 Radeon 0.865-0.867 -> 0.702-0.710 ms (-18.5 %, 3 of 3); on the GTX 0.841 / 0.863 -> 0.508 / 0.602 (690-960 MHz). Predator and the barrio draw main's program: the program each tree builds compared as source and render state, 16 of 16 identical (GLSL plain, indexed, by row; WGSL plain, indexed; faces on and off); in the running scenes Predator 360 of 360 frames and the barrio 360 of 360 drew it, houseLight the two programs in 360 of 360.\n- Pictures (compareCaptures --vs fef78154 --headless --gbuf, WebGL and WebGPU: dxCaptureScene default and hour=22, houseLightScene hour=22, faceLightScene, light3dCompareScene still=1, chunkFacesScene group=0): 0 canvas pixels and 0 face/ids texels in all 12. Tests on f7fc38e2: node 3756/0, demos 149/0.\n- Open: the thresholds come from three scenes; check one with large surfaces and many instances (the barrio zoomed in); the new WebGPU pipelines are not pre-warmed (weedPipelineAhead).",
+      "commits": [
+        "8bcf308a",
+        "1696a993",
+        "f7fc38e2",
+        "b5c0897d"
       ]
     }
   ],
