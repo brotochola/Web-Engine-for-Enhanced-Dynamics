@@ -26394,13 +26394,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2081"
+      ],
       "refs": [],
-      "result": "",
+      "result": "volumeReceiveScene pitch 47 16 h the shadow 229 -> 276 px (map 277); the floor in shadow 0.690 -> 0.454 of the sunlit floor (map 0.456); map scenes 0 px (8273db82)",
       "date": "2026-11-28",
       "id": "N-468",
       "title": "Under an oblique camera a volume's shadow on the volumeShadows layer is shorter than the sun map's (about 1/1.2 at 16 h, pitch 47): the layer's projection ignores heightScaleY, the map divides by it",
-      "status": "open",
+      "status": "kept",
       "kind": "bug",
       "area": "render",
       "statusText": "Found 2026-11-28 by the DX-VOLRECEIVE agent in volumeReceiveScene (R-2077); without a pitch the two nearly agree. The map is also darker (it removes the sun's light; the layer's alpha follows Sun.shadowOpacity)",
@@ -26411,13 +26413,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2080"
+      ],
       "refs": [],
-      "result": "",
+      "result": "decoFixedStressScene pack=pixi pan=1 (Radeon): the keyed pack 0.539/0.682 -> 0.148/0.147 ms (WebGL), 0.695/0.433 -> 0.164/0.174 (WebGPU); pictures identical (e90812f9)",
       "date": "2026-11-28",
       "id": "N-469",
       "title": "Keyed decorations and LiquidFun particles that changed once stay marked every frame while Pixi lags the emit: change_mark moves a key's change frame forward on every repeated mark",
-      "status": "open",
+      "status": "kept",
       "kind": "bug",
       "area": "render",
       "statusText": "Found 2026-11-28 by the E-566 agent (R-2078): the same rule in E-566's first build left 5 569 particle rows marked for 1 296 sent in Predator light3d; Predator's keyed decorations never change, so nothing shows there",
@@ -45680,6 +45684,39 @@
         "a87cbdd2",
         "fffa2f6a",
         "f5893c8b"
+      ]
+    },
+    {
+      "id": "R-2080",
+      "date": "2026-11-28",
+      "time": "16:42",
+      "timeFrom": "recorded",
+      "title": "Fixed: change_mark keeps a key's change frame unless its statics change or it enters the view; decoFixedStressScene's keyed decorations marked 4 400-6 500 -> about 450 a call, the pack 0.43-0.70 -> 0.15-0.17 ms on the Radeon",
+      "verdict": "kept",
+      "text": "The E-566 agent fixed N-469 on fix/n469 from main 38b84db4 (30079d76 decoFixedStressScene ?pack=pixi, Pixi packing and sorting so frames and decorations go keyed, with an off-screen sprite keyed frames need, and ?backend=webgpu; 4cb09055 that knob read through WEED.params, since location.search inside a worker is the worker script's URL; b23bae74 the fix), merged to main.\n- **The fix** (wasm/preRenderEmit.c change_mark): a key's change frame moves only when its statics change or it enters the view, as the sprites' rule; it is still marked on its first row of every frame until Pixi draws past that frame, and every key is marked while Pixi has no keyed frame yet. engine.wasm 382 596 -> 382 666 bytes. Tests (preRenderEmitWasm.test.js): with Pixi a frame behind, a decoration and a LiquidFun particle that change once are marked that frame and the next, then not (the old kernel fails it); with Pixi stalled before a change the key stays marked until Pixi draws past; Pixi's statics copy replayed over 100 frames, three seeds, random changes, Pixi 0-3 frames behind and skipping, keys leaving and entering the view.\n- **Before -> after** (keyedPackProbe --mode time, 4cb09055 against b23bae74, 2 runs a side alternating, Playwright's Chromium on the Radeon (Vega, Ryzen 7 4800H); deterministic scenes, same rows both sides): decoFixedStressScene1W ?pack=pixi&pan=1&zoom=0.75 (12 490 decoration rows a call, decorations entering the view every frame) WebGL decorations marked 4 407, 6 456 -> 451, 457, the pack 0.539, 0.682 -> 0.148, 0.147 ms a call; WebGPU 6 266, 3 973 -> 450, 447, 0.695, 0.433 -> 0.164, 0.174. liquidFunQueryStressScene (19 659 keyed LiquidFun rows, the fluid in view, statics never changing): 0 rows marked on either side, the pack 0.081, 0.103 -> 0.096, 0.116 (WebGL), 0.151, 0.167 -> 0.158, 0.128 (WebGPU). liquidFunStressScene and liquidFunBodyCouple don't key their particles; no scene has keyed LiquidFun particles changing or entering the view: that side is proven by the tests only. Predator's keyed decorations are never marked (its camera holds still).\n- Pre-render: the same reads and writes as the old rule minus one conditional store; no sitting. Pictures (compareCaptures --vs 4cb09055 --headless): particleCaptureScene, dxCaptureScene default and hour=22, both backends: 0 px (LiquidFun moves: an A/A differs as much as base against fix). Tests on b23bae74: node 3728/0, demos 149/0, buildWasm --check clean.\n- The window the owner saw during the run (renderer: \"entity classes not loaded: DecoFixedSprite\") was the scene knob reading location.search in a worker (fixed in 4cb09055). Tool idea: keyedPackProbe could stop at the first page error instead of waiting 90 s.",
+      "commits": [
+        "30079d76",
+        "4cb09055",
+        "b23bae74",
+        "e90812f9"
+      ]
+    },
+    {
+      "id": "R-2081",
+      "date": "2026-11-28",
+      "time": "16:42",
+      "timeFrom": "recorded",
+      "title": "Fixed with the Sun's one shadow model: a sunProjected layer's shadow takes the map's length (1/tan elevation capped by shadowMaxLengthRatio, the camera's heightScaleY) and darkness (the sun's share of the floor's light); shadowMinLengthRatio and shadowStretchAlphaFactor retired; sunStreetScene's sun up to 70 degrees (the owner's choice)",
+      "verdict": "kept",
+      "text": "Two agents did N-468 on fix/n468 (weed-volreceive) from main 1e98b78f: 55862001 volumeReceiveScene places its people where the map lands the roof; 073cd5d7 the layer's projection made the map's (sunProjectedShift in src/render/sunShadowMap.js from towardsSunInFloor and volumeShiftFromTerms, customLayers.js feeds setSunShadow; sunProjectedShift.test.js compares the real layer code with the real map code at every quarter hour from 5 to 19 h under 5 cameras); e9bd8bf9 docs; then the owner's \"usá tu criterio\" on the Sun's shadow knobs: 6d2aeda8 volumeReceiveScene ?maxElevation=; 2f9bb033 Sun.shadowOpacity = shadowAlpha x the sun's share of the floor's light (the sun's intensity x its colour's luminance against baseAmbient and the night light; lamps left out; the scene writes lighting.baseAmbient into the Sun's buffer, a new word BASE_AMBIENT, F32 22 from the reserved words); fe4ecb0a Sun.shadowLengthRatio = the map's length (1/tan elevation capped by shadowMaxLengthRatio, sunMapTerms' float32 steps; matches the light pass to 1e-6 at every hour); e1c08f1c shadowMinLengthRatio and shadowStretchAlphaFactor removed (RETIRED_CONFIG_KEYS with what to do instead; their buffer words left free, no field moves; dropped from Predator, lightBenchScene, sunStreetScene, checkScene and two stress scenes, all drawn with the map, which read neither); db83979d shadowOpacity works from the floor as drawn (the light pass clamps each channel at 1), and the map's gate reads Sun.shadowAlpha > 0. Merged without 7e6a66d4 (sunStreetScene maxElevation 70: every shadow of the day longer, houses 1.98 heights against 1.46 at 16.5 h; the owner's call).\n- **Cause:** the layer moved a vertex by h x Sun.shadowLengthRatio x (shadowDirX, shadowDirY), a straight line between the two ratios over the elevation that ignored the camera; the map reads h screen px as h / heightScaleY px of height and lands it along 1/tan(elevation) capped at shadowMaxLengthRatio. The layer was about 1.2 x short at pitch 47 and 1.10 x long at 45 degrees without a pitch, much too short at 17 h.\n- **Length** (volumeReceiveScene, the shadow's far end from the wall, screen px, before / after / map): pitch 47 16 h 229 / 276 / 277; pitch 0 16 h 229 / 208 / 209; pitch 47 17 h 352 / 410 / 411; pitch 0 17 h 264 / 312 / 313.\n- **Darkness** (the floor in shadow as a share of the sunlit floor, WebGL and WebGPU alike, layer before / after / map): 9 h 0.620 / 0.447 / 0.446; noon (maxElevation 70) 0.537 / 0.502 / 0.498; 16 h 0.690 / 0.454 / 0.456; 17 h 0.754 / 0.492 / 0.493; 18.5 h 0.835 / 0.599 / 0.601. volumeStressScene 9 h 0.675 -> 0.627. A black layer keeps the sun's tint inside the shadow, the map the ambient's colour. At dusk near a lamp the layer is darker (it darkens the lamp's light too: at 19 h, ambient 0.2 and a lamp adding 0.5, the layer takes 34 %, the map about 15 %).\n- **Pictures** (compareCaptures --vs e9bd8bf9 --headless, both backends): 0 px in dxCaptureScene default and hour=22, light3dCompareScene still=1, houseLightScene hour=22, faceLightScene, sunMeshParityScene bar=volume, and volumeReceiveScene's map mode at 9, 12, 16, 17, 18.5 h; on purpose: volumeReceiveScene layer 22 821 to 102 294 px by hour, volumeStressScene api=volume and api=mesh 915 546 px (max delta 12). Captures (not committed): tests/results/n468-captures/ and tests/results/sunapi-captures/.\n- Tests on 7e6a66d4: node 3733/0, demos 149/0. Notes: old save files restore 0 into BASE_AMBIENT, so a layer shadow restored from an older save is slightly darker until the scene loads again; Sun.shadowMaxLengthRatio reads 1.0 without a buffer where the config's default is 2; tests/bench/falseSharingAudit.mjs points at sun.js by line number (stale before this work).",
+      "commits": [
+        "073cd5d7",
+        "2f9bb033",
+        "fe4ecb0a",
+        "e1c08f1c",
+        "db83979d",
+        "7e6a66d4",
+        "8273db82"
       ]
     }
   ],
