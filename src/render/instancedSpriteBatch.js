@@ -383,7 +383,8 @@ export class InstancedSpriteBatch {
    *   pixiWorker._gpuRecordTexture); WebGPU: `{ maxStorageBytes }`, the device's storage binding size
    * @param {object|null} [opts.keyed] - E-177, a split batch with `statics` whose helper scatters (`scatter`) and that
    *   packs through the kernel: the render-queue memory's keyed regions (renderQueueMemory.js pixiKey*: `keyBase`,
-   *   `keyRows`, `updatesByte`, `headerByte`; E-492: `heldByte`, the words the texture holds, keyRows keys), so its
+   *   `keyRows`, `updatesByte`, `headerByte`; E-492: `heldByte`, the words the texture holds, keyRows keys; E-193:
+   *   `marksByte` and `markRows`, the pack's marks, a bit a queue row), so its
    *   frames go keyed: the poses and the slot pairs in draw order, the sprites' statics by entity in the texture, sent
    *   when the emit marked them changed and the texture does not hold them already. Each upload then needs the
    *   queue's frame number and buffer (`keyedFrame`, `keyedBuffer`, set by the caller). E-191: `shadowByte` (-1 for none),
@@ -564,6 +565,9 @@ export class InstancedSpriteBatch {
       // compares each row with: one already there goes up no more.
       heldByte: k && k.heldByte > 0 ? k.heldByte | 0 : 0,
       heldKeys: k && k.heldByte > 0 ? k.keyRows | 0 : 0,
+      // E-193: the pack's marks, a bit a queue row of markRows (byte 0: none, no keyed frame), its scratch.
+      marksByte: k && k.marksByte > 0 ? k.marksByte | 0 : 0,
+      markRows: k && k.marksByte > 0 ? k.markRows | 0 : 0,
       // E-387: the G-buffer words' destination, the columns they come from (setGbufColumns; empty: none) and whether
       // the last pack wrote them.
       gbufOut: this._sharedGbuf,

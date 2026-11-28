@@ -2080,6 +2080,9 @@ class PixiRenderer extends AbstractWorker {
           texUpdatesByte: layout.pixiKeyTexUpdatesByte ?? -1,
           // E-492: the words the statics hold, which the keyed pack compares each row with (keyRows keys).
           heldByte: layout.pixiKeyHeldByte ?? -1,
+          // E-193: the keyed pack's marks, a bit a queue row (indexCap rows).
+          marksByte: layout.pixiKeyMarksByte ?? -1,
+          markRows: layout.pixiKeyMarksByte > 0 ? layout.indexCap | 0 : 0,
         }
       : null;
   }

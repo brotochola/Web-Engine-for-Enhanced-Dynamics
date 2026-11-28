@@ -497,6 +497,16 @@ export function resetKeyedHeld(buffer, keyed, unknown = false) {
 }
 
 /**
+ * E-193: the bytes of the keyed pack's marks (`keyed.marksByte`, scratch the kernel zeroes each call), a bit a queue row
+ * for `rows` rows, rounded up to whole u32.
+ * @param {number} rows
+ * @returns {number}
+ */
+export function keyedMarksBytes(rows) {
+  return ((Math.max(0, rows | 0) + 31) >>> 5) * 4;
+}
+
+/**
  * E-387: the block's first six words (gpuPack.c GB_DST to GB_ENTITIES) that have a pack of `n` rows write their
  * G-buffer words into `out` (GPU_GBUF_FLOATS a draw slot), as gbufWord.js writeGbufWords writes them: from `flags`
  * (SpriteRenderer.gbufFlags; its length is the entity count), `self` (ShadowCaster.selfShadow; null or empty: none)
@@ -579,6 +589,10 @@ function splitGbufByte(b, gbuf, n, rows) {
  * GPU_KEYED_HELD_WORDS u32 a key for `keyed.heldKeys` keys (at least keyBase plus the rows the frame packs): a row whose
  * words are all there sends nothing, one whose texture word alone differs a texture update (with room for them), and
  * the pack writes there what it sends. The caller zeroes it with the statics (both start at zeros: resetKeyedHeld).
+ * E-193: `keyed.marksByte` (in the memory; 0: none, and the call is declined) has room for a bit a queue row of
+ * `keyed.markRows` rows (keyedMarksBytes): scratch, in which the pack marks the rows whose statics it reads, to read them
+ * in the queue's order. So the updates list the rows without a key first (in draw order), then the marked rows by queue
+ * row, a row listed twice once.
  * @returns {number} the rows written, or -1 when this call is not one the kernel packs
  */
 export function packKeyedRowsWasm(b, q, ctx, pose, slots, keyed, capacity) {
@@ -615,6 +629,13 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   const heldByte = keyed.heldByte > 0 ? keyed.heldByte : 0;
   if (heldByte === 0 || heldByte + (keyed.heldKeys >>> 0) * GPU_KEYED_HELD_WORDS * 4 > b.buffer.byteLength
     || (keyed.heldKeys >>> 0) < (keyed.keyBase >>> 0) + packed) return -1;
+  // E-193: the marks (a bit a queue row), for the queue's rows where it says how many (q.count) and they fit, else for
+  // as many as the region holds; a marked row past them goes in the draw-order loop.
+  const marksByte = keyed.marksByte > 0 ? keyed.marksByte : 0;
+  const markCap = keyed.markRows >>> 0;
+  if (marksByte === 0 || markCap === 0 || marksByte + keyedMarksBytes(markCap) > b.buffer.byteLength) return -1;
+  const queueRows = q.count;
+  const markRows = typeof queueRows === 'number' && queueRows >= 0 && queueRows < markCap ? queueRows | 0 : markCap;
   const indexByte = indexByteFor(b, ctx, count, capacity);
   if (indexByte < 0) return -1;
   const depthDenom = ctx.depthDenom || 1;
@@ -627,9 +648,10 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   const inStatics = gbufByte > 0 && keyed.gbufStatics === true && !(keyed.gbufZ && keyed.gbufZ.length > 0) && !!packGbufStatics;
   const out = gbufByte > 0
     ? (inStatics ? packGbufStatics : packGbuf)(table, key.byteOffset, indexByte, count, capacity | 0, invDepthDenom, at.byteOffset,
-      slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, gbufByte)
+      slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows,
+      gbufByte)
     : pack(table, key.byteOffset, indexByte, count, capacity | 0, invDepthDenom, at.byteOffset,
-      slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte);
+      slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows);
   keyed.gbufWritten = gbufByte > 0 && !inStatics;
   keyed.gbufInStatics = inStatics;
   const r = b.particlesByte >> 2;
