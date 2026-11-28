@@ -18453,7 +18453,8 @@
         "R-1174",
         "R-1236",
         "R-1954",
-        "R-2032"
+        "R-2032",
+        "R-2086"
       ],
       "rank": 14
     },
@@ -26488,6 +26489,56 @@
       "aliases": [
         "webgpu particle draw cost",
         "gpuGalaxy webgpu slower"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-28",
+      "id": "E-573",
+      "title": "The barrio's light-edge composite is five full-screen draws (a stencil mark, the floor's light, the entities' light, two unshaded halves: 0.63 ms on the GTX 1650, 0.72 on the Radeon): one quad choosing floor or entity per pixel from a mask would drop the mark and half the four-texel reads",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by E-400's step 0 (R-2086); expected about -0.3 ms on both GPUs",
+      "next": "src/render/pixi/lightEdges.js: one full-screen draw reading a floor/entity mask (the pixel-depth G-buffer at full resolution, or what the mark encodes) instead of the stencil mark plus paired half-quads, WebGL and WebGPU; the barrio by day and by night per draw on both GPUs (glFrameRecorder --gpu-draws), Predator light3d as a guard; pictures identical (compareCaptures, the barrio and houseLight, both backends). N-299 (the flat view's rim) also lives in lightEdges.js: keep its plan in mind.",
+      "aliases": [
+        "light edges one quad",
+        "light edge composite"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-28",
+      "id": "E-571",
+      "title": "People's sprites draw their trimmed rectangles, of which only 36 % is solid (Predator crowd 2.5 at zoom 0.216: 2.15 screens drawn for 0.77 of solid texels): a tighter outline (a hull per frame) could cut about 30 % of their fill, about -0.4 ms on both GPUs",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by E-400's step 0 (R-2086); speculative: needs hull data in the atlas and more vertices an instance in the sprite, G-buffer and shadow programs",
+      "next": "Premise: the share of each frame's trimmed rectangle a convex hull of 6-8 vertices would leave out (computed offline over Predator's and the barrio's atlases), against the vertex cost of 6-8 vertices an instance (the vertex-bound cases: Predator's 35 000 instances); only then the hull in the atlas and the programs.",
+      "aliases": [
+        "sprite hull outlines",
+        "tighter sprite quads"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-28",
+      "id": "E-572",
+      "title": "Decal tiles drawn every frame over the cached floor (0.12-0.22 ms on the GTX 1650, 0.36-0.39 on the Radeon in Predator crowd 2.5): folded into the floor's cached picture while they don't change",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by E-400's step 0 (R-2086); pays only while no new decal is stamped",
+      "next": "Premise: how often a decal tile changes in Predator's battles and the barrio (frames with no tile dirty, DECAL_TILES_DIRTY); if most frames have none, the floor cache (E-400's tilemap picture) taking the decal layer in, redrawn when a tile changes; per draw on both GPUs, pictures identical.",
+      "aliases": [
+        "decals into floor cache"
       ]
     }
   ],
@@ -45833,6 +45884,19 @@
         "41dc5c4f",
         "e4e5f53d",
         "171b6908"
+      ]
+    },
+    {
+      "id": "R-2086",
+      "date": "2026-11-28",
+      "time": "19:51",
+      "timeFrom": "recorded",
+      "title": "Step 0 again: the screen's pass is 2.25-2.81 ms on the GTX 1650 (was 5.87) and 3.24-3.57 on the Radeon in Predator crowd 2.5, mostly pixels; E-448's opaque pass is off under pixel depth; leads filed as E-571, E-572, E-573",
+      "verdict": "note",
+      "text": "An agent re-measured E-400 on main 171b6908 (e5297521 and dfdc94c9: glFrameRecorder --overdraw, sampling pre-render's queue and summing each row's quad on screen by row type, the frame's full size and the trimmed rectangle the sprite programs draw, from Pixi's texture LUT). glFrameRecorder --gpu-draws at 1920 x 1080, 4 s after 15 s; the GTX 1650 sat at P3 (420-810 MHz, 24-38 % busy) in every run; the Radeon (Vega, Ryzen 7 4800H) through Playwright's Chromium; each run repeated with the screen's draws under a 1-px scissor (the difference is the pixels' cost).\n- **The screen's pass today** (by day): Predator crowd 2.5 at its default zoom 0.216 GTX 2.25-2.81 ms (86 % pixels), Radeon 3.24-3.57 (89 %), all draws a frame 4.6-5.5 / 6.7-7.1; at zoom 1 2.99 / 2.66 (95 %), all draws 5.5 / 5.4; the barrio at 13 h 1.79 (71 %) / 2.13 (84 %), all draws 3.6 / 4.4. The row's 5.87 ms of 2026-11-16 is now 2.25-2.81 on the GTX.\n- **Where it goes:** Predator at 0.216: the people, one draw of 35 000 instances, 1.63 (GTX) / 1.86 ms (Radeon), 82-83 % pixels; their quads cover 3.96 screens, the trimmed rectangles drawn 2.15, solid texels 0.77 (E-448's count); the cached floor's copy 0.17 / 0.35, the light composite 0.15 / 0.47, the unshaded composite 0.17 / 0.20, decal tiles 0.12 / 0.36. At zoom 1 the people 2.14 / 1.39 (4.51 screens), decal tiles 0.22 / 0.39. The barrio: decorations and people 0.67 / 0.81 (6.66 screens of decorations), the floor 0.27 / 0.26, the light-edge composite five full-screen draws 0.63 / 0.72 (the stencil mark 0.06, the floor's light 0.19-0.24, the entities' light 0.19-0.22, two unshaded halves 0.08-0.11 each). Quads a screen pixel: 2.5 (Predator 0.216), 7.3 (zoom 1), 6.9 (barrio).\n- **E-448's opaque pass takes nothing here:** it is off wherever pixel depth or the G-buffer is on (instancedSpriteBatch's _opWanted needs no pixel depth and no gbuf), which covers Predator and the barrio. An opaque front-to-back pass under pixel depth is E-378's parked colour work: about -25 % of the people's draw at zoom 1 (-0.5 ms GTX at its low clock, -0.35 Radeon), nothing at 0.216 (0.77 screens of solid texels over 35 000 rows).\n- **Filed:** E-573 the barrio's light-edge composite in one quad (about -0.3 ms both GPUs, lightEdges.js), E-571 tighter outlines for people's frames (only 36 % of the drawn rectangle is solid; speculative), E-572 decal tiles folded into the cached floor while they don't change (up to -0.36 to -0.39 ms on the Radeon; needs the change rate). Nothing else left blended could go opaque: the other screen draws are full-screen composites, bandwidth-bound.",
+      "commits": [
+        "e5297521",
+        "dfdc94c9"
       ]
     }
   ],
