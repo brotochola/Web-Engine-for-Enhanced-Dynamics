@@ -11,8 +11,10 @@ const { Scene, Camera, GameObject, SpriteRenderer, ShadowCaster, Sun, LAYER_KIND
  * captures.
  *
  * `?shadows=map` (default: lighting.shadowsEnabled, the sun's shadow map) or `?shadows=layer` (no shadow maps: the
- * volumeShadows layer). `?hour=` (default 16), `?pitch=` (default 47; 0 leaves config.camera out), `?maps=1` (the
- * people's height and normal maps), `?box=0` (the house casts nothing), `?zoom=` (default 2), `?backend=webgpu`.
+ * volumeShadows layer). `?hour=` (default 16), `?maxElevation=` (lighting.sun.maxElevation, default 90: at 90 the noon
+ * shadow is the house's footprint, under its card; 70 casts one), `?pitch=` (default 47; 0 leaves config.camera out),
+ * `?maps=1` (the people's height and normal maps), `?box=0` (the house casts nothing), `?zoom=` (default 2),
+ * `?backend=webgpu`.
  */
 const P = WEED.params;
 function num(key, fallback) {
@@ -23,6 +25,7 @@ function num(key, fallback) {
 
 export const SHADOWS = P?.get('shadows') === 'layer' ? 'layer' : 'map';
 export const HOUR = num('hour', 16);
+export const MAX_ELEVATION = num('maxElevation', 90);
 export const PITCH = num('pitch', 47);
 export const MAPS = P?.get('maps') === '1';
 /** `?box=0`: the house casts nothing (the same picture without its shadow, to compare the people with). */
@@ -30,7 +33,7 @@ export const BOX = P?.get('box') !== '0';
 export const ZOOM = num('zoom', 2);
 export const BACKEND = P?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 export const stressSceneConfig = {
-  requested: { shadows: SHADOWS, hour: HOUR, pitch: PITCH, maps: MAPS ? 1 : 0, box: BOX ? 1 : 0, zoom: ZOOM, backend: BACKEND },
+  requested: { shadows: SHADOWS, hour: HOUR, maxElevation: MAX_ELEVATION, pitch: PITCH, maps: MAPS ? 1 : 0, box: BOX ? 1 : 0, zoom: ZOOM, backend: BACKEND },
 };
 
 const WORLD_W = 1280;
@@ -109,7 +112,7 @@ export class VolumeReceiveScene extends Scene {
       maxVolumes: 2,
       resolution: 1,
       shadowResolution: 1,
-      sun: { enabled: true, startHour: HOUR, shadowAlpha: 0.7, dayCycle: { enabled: false } },
+      sun: { enabled: true, startHour: HOUR, maxElevation: MAX_ELEVATION, shadowAlpha: 0.7, dayCycle: { enabled: false } },
     },
   };
 
