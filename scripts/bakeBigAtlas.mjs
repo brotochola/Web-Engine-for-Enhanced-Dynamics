@@ -122,8 +122,8 @@ async function main() {
           trimImages: assetsConfig.trimImages ?? true,
           trimAlphaThreshold: assetsConfig.trimAlphaThreshold ?? 0,
           heuristic: 'best-short-side',
-          // E-497: the twin page's format.
-          twinFormat: assetsConfig.twinFormat ?? 'A',
+          // E-497, E-519: the twin page's format, the engine's default ('auto': by the maps the sheets bring) unless the scene says.
+          twinFormat: assetsConfig.twinFormat ?? 'auto',
         };
         // DX-MAPCAMERA: a sheet drawn for another camera has its heights scaled to the scene's.
         const camera = scene.config?.camera ?? null;

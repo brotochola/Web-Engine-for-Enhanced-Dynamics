@@ -96,7 +96,7 @@ void main() {
   float z = vFaceZ;
   if (oct == vec2(0.0)) {
     ivec2 tc = twinCoord(uv, vMapsWin);
-    // E-519: through the page's format (twinTexel.js twinRaw): a packed page (B, C) keeps texel tc elsewhere.
+    // E-519: through the page's format (twinTexel.js twinRaw): a packed page (heightOnly, ...) keeps texel tc elsewhere.
     vec4 m = twinTexel(uv, vMapsWin);
     vec2 sc = normalize(vec2(uFaceSpace.y, uFaceSpace.x)); // sin, cos of the camera's pitch
 // #if GBUF
@@ -124,7 +124,7 @@ void main() {
         }
         // The Sobel reads the frame's own heights, or its relief (DX-RELIEF): a scale stretches the heights and the texels
         // alike. A normal map alone has none to read: its own normals.
-        // E-497: a format that keeps no normals (B) always takes the Sobel.
+        // E-497: a format that keeps no normals (heightOnly) always takes the Sobel.
         bool sobel = (normals == 2u || !TWIN_NORMALS) && (twinHeights(vMapsWin) || twinRelief(vMapsWin));
         vec3 n = turnNormal(sobel ? heightNormal(tc, zm) : twinStoredNormal(m, tc));
         finalColor = faceTexel(octEncode(vec3(n.x, n.z * sc.y - n.y * sc.x, n.y * sc.y + n.z * sc.x)), zw, true);

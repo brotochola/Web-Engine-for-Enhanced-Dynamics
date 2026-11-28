@@ -563,7 +563,7 @@ ${unshaded ? '  // DX-UNSHADED: an unshaded entity writes nothing here.\n  if ((
       if (normals == 3u) { return faceTexel(${flat}, zw, false); }
       var n = twinStoredNormal(m, tc);
       // The Sobel reads the frame's own heights or relief (DX-RELIEF); a normal map alone keeps its own normals. E-497:
-      // a format that keeps no normals (B) always takes the Sobel.
+      // a format that keeps no normals (heightOnly) always takes the Sobel.
       if ((normals == 2u || !TWIN_NORMALS) && (twinHeights(in.vMapsWin) || twinRelief(in.vMapsWin))) { n = faceHeightNormal(tc, zm); }
       n = turnNormal(n, in.vNormalTurn);
       return faceTexel(faceOctEncode(vec3<f32>(n.x, n.z * sc.y - n.y * sc.x, n.y * sc.y + n.z * sc.x)), zw, true);
@@ -631,7 +631,7 @@ fn weedFace(in: VertexOut) -> vec4<f32> {
   let sc = normalize(vec2<f32>(uniforms.uFaceSpace.y, uniforms.uFaceSpace.x));
 ${gbufBlock}  if (noFace && twinPresent(m)) {
     var stored = twinStoredNormal(m, tc);
-    // E-497: a format that keeps no normals (B) takes the Sobel of the heights.
+    // E-497: a format that keeps no normals (heightOnly) takes the Sobel of the heights.
     if (!TWIN_NORMALS) { stored = faceHeightNormal(tc, twinZ(m)); }
     let n = turnNormal(stored, in.vNormalTurn);
     oct = faceOctEncode(vec3<f32>(n.x, n.z * sc.y - n.y * sc.x, n.y * sc.y + n.z * sc.x));

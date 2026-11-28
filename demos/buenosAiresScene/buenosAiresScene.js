@@ -217,8 +217,8 @@ export class BuenosAiresScene extends Scene {
     worldWidth: META.WW,
     worldHeight: META.WH,
     seed: 7,
-    // ?twinFormat=B (or A, C): the twin page in that format (E-497, E-519), to compare; left out, the engine's choice by the
-    // maps the sheets bring (height maps alone: A).
+    // ?twinFormat=heightOnly (or heightAndNormal, heightAndHalfNormal): the twin page in that format (E-497, E-519), to
+    // compare; left out, the engine's choice by the maps the sheets bring (height maps alone: heightAndNormal).
     assets: { maxAtlasWidth: 8192, maxAtlasHeight: 4096, ...(WEED.params?.get('twinFormat') ? { twinFormat: WEED.params.get('twinFormat') } : {}) },
     // maxNeighbors 96: with 48 up to 16 lists a frame were cut (the drivers' 220 px range among the crowd); the longest
     // list seen in 60 s is 80, 2 of them past 64 (N-331). No spatial STEP_MS difference at 96 (2.0 ms either way).
