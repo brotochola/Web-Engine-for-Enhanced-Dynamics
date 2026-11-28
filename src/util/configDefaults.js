@@ -266,9 +266,8 @@ export const ASSETS_DEFAULTS = Object.freeze({
    * a texel, the same picture) where every sheet with maps brings a normal map alone, 'heightAndNormal' otherwise:
    * 'heightOnly' would halve a page of height or relief maps alone too, but the G-buffer pays for its Sobel (E-519). The
    * others force one (E-497): 'heightAndNormal' RGBA8, a height and a normal a texel; 'heightOnly' heights alone, 2 bytes a
-   * texel, normals from the shader's Sobel (heightAndNormal when a sheet brings more); 'heightAndHalfNormal' heights and
-   * normals at half resolution below them; 'normalOnly' normals alone (heightAndNormal when a sheet brings a height or
-   * relief map).
+   * texel, normals from the shader's Sobel (heightAndNormal when a sheet brings more); 'normalOnly' normals alone
+   * (heightAndNormal when a sheet brings a height or relief map).
    */
   twinFormat: 'auto',
   /**
