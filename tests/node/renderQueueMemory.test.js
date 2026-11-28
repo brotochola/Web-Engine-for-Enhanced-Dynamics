@@ -356,8 +356,9 @@ test("E-177: with emit.pixiKeyed, the keyed frames' resync header and Pixi's upd
 });
 
 // E-193: the keyed pack's marks (a bit a queue row) lie past every other region, so the regions laid after Pixi's (the
-// painter states here, pre-render's collect blocks in a scene) stay where they were without them.
-test('E-193: the keyed pack\'s marks come after every other region', () => {
+// painter states here, pre-render's collect blocks in a scene) stay where they were without them. E-361: then the held
+// texture words (a u32 a key of the held words' keys), past the marks, zeroed (as the statics start).
+test('E-193, E-361: the keyed pack\'s marks, then its held texture words, come after every other region', () => {
   const caps = gpuQueueCaps(MAX, { enabled: true });
   const queueBytes = computeBufferSize(MAX);
   const gpuBytes = computeGpuQueueBufferSize(caps);
@@ -368,16 +369,26 @@ test('E-193: the keyed pack\'s marks come after every other region', () => {
   assert.equal(L.pixiKeyMarksByte % 64, 0, 'the marks start on a line');
   assert.ok(L.pixiKeyMarksByte + keyedMarksBytes(L.indexCap) <= m.buffer.byteLength, 'the marks fit');
   assert.ok(L.indexCap >= MAX, 'a bit for each queue row');
+  const late = ['pixiKeyMarksByte', 'pixiKeyHeldTexByte'];
   const bytes = [];
   const walk = (o, at) => {
     for (const [k, v] of Object.entries(o)) {
-      if (typeof v === 'number' && /Byte$/.test(k) && k !== 'pixiKeyMarksByte' && v >= 0) bytes.push([`${at}${k}`, v]);
+      if (typeof v === 'number' && /Byte$/.test(k) && !late.includes(k) && v >= 0) bytes.push([`${at}${k}`, v]);
       else if (v && typeof v === 'object' && !ArrayBuffer.isView(v)) walk(v, `${at}${k}.`);
     }
   };
   walk(L, '');
   assert.ok(bytes.some(([k]) => k.startsWith('pixiPainter.')), 'the painter states are in the layout');
   for (const [k, v] of bytes) assert.ok(v < L.pixiKeyMarksByte, `${k} comes before the marks`);
+  // E-361: the held texture words, past the marks, a word a key, zeroed, the reserved bytes ending with them.
+  const texAt = L.pixiKeyHeldTexByte;
+  assert.ok(texAt >= L.pixiKeyMarksByte + keyedMarksBytes(L.indexCap), 'the held texture words come after the marks');
+  assert.equal(texAt % 64, 0, 'on a line');
+  assert.ok(new Uint32Array(m.buffer, texAt, L.pixiKeyRows).every((x) => x === 0), 'a zero for each key');
+  assert.equal(renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, emit, null, null, true, null, { preRender: true, pixi: true }),
+    Math.ceil((texAt + L.pixiKeyRows * 4) / 64) * 64, 'the reserved bytes end with them');
+  const unkeyed = createRenderQueueMemory(MAX, queueBytes, gpuBytes, { ...emit, pixiKeyed: false }, null, null, true).layout;
+  assert.equal(unkeyed.pixiKeyHeldTexByte, -1, 'no keyed frames, none');
 });
 
 // E-188: with emit.keyedDecorations the decorations' slots follow the entities in the keyed texture (the slots of rows

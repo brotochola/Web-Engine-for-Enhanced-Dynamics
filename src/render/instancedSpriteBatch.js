@@ -565,6 +565,8 @@ export class InstancedSpriteBatch {
       // compares each row with: one already there goes up no more.
       heldByte: k && k.heldByte > 0 ? k.heldByte | 0 : 0,
       heldKeys: k && k.heldByte > 0 ? k.keyRows | 0 : 0,
+      // E-361: their texture words apart, a key's each (byte 0: in the held words).
+      heldTexByte: k && k.heldByte > 0 && k.heldTexByte > 0 ? k.heldTexByte | 0 : 0,
       // E-193: the pack's marks, a bit a queue row of markRows (byte 0: none, no keyed frame), its scratch.
       marksByte: k && k.marksByte > 0 ? k.marksByte | 0 : 0,
       markRows: k && k.marksByte > 0 ? k.markRows | 0 : 0,
