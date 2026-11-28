@@ -18938,12 +18938,12 @@
     {
       "id": "E-422",
       "title": "Sprites with maps cost the colour pass about 2 us an instance (spriteMapsStressScene: 2.4 ms for 1 204): the maps' sampling per pixel",
-      "status": "open",
+      "status": "kept",
       "statusText": "proposed 2026-11-16 from glFrameRecorder --gpu-passes on the light scenes (timer queries, GTX 1650, 1920 x 1080)",
       "date": "2026-11-16",
       "area": "render",
       "kind": "speed",
-      "result": "spriteMapsStressScene colour pass 2.436 ms on 2026-11-16, 0.859 on 2026-11-23 (R-1961); the lamps' map there 5.40 ms.",
+      "result": "spriteMapsStressScene colour pass GTX 1650 0.870 ms, Radeon 1.979; the maps about 0.05 ms of it; frames without heights skip the twin read (-3.0 %, -4.1 % on the Radeon, 0 px) (30b599dc)",
       "next": "Count the maps' fetches per pixel in the sprite program (d3dShaderStats on its HLSL) and skip the maps' work where the sprite's map is flat.",
       "refs": [],
       "aliases": [
@@ -18952,7 +18952,8 @@
       "records": [
         "R-1181",
         "R-1190",
-        "R-1961"
+        "R-1961",
+        "R-2076"
       ]
     },
     {
@@ -23265,10 +23266,10 @@
     {
       "id": "E-519",
       "title": "The twin page packed by the maps a sheet brings: a height map alone in 2 bytes a texel (normals from the shader's Sobel, E-497's B), a normal map alone in 2 (its normal, the height from surface), both in today's 4 (A)",
-      "status": "open",
+      "status": "kept",
       "statusText": "the owner, 2026-11-18: \"todo bien con tener un formato propio de weedjs con normal maps y height maps, pero muchos devs van a tener solo uno de esos, y quiero q weedjs los soporte bien. poner uno, el otro, ambos separados; si dps weedjs lo empaqueta diferente, ahi esta bien testear y medir cual es la mejor forma\". Today every kind (heightMap, normalMap, both, reliefMap) is accepted and packed in A; E-497 chose A on sprites that bring both maps (B changed their picture: the tool's stored normals against the Sobel's). With one map only, B (or a normal-only format) should give A's picture in half the memory",
       "date": "2026-11-18",
-      "result": "",
+      "result": "assets.twinFormat 'auto' (normalOnly for normal maps alone: 0 px, half the memory, Radeon frame -0.9 %); heightOnly opt-in (half the memory, G-buffer +19-22 %); the WebGL G-buffer read the wrong texel in the half-size formats (538 643 px -> 19 947 at most 4/255) (21707e5e)",
       "next": "First the support itself: spriteMapsStressScene ?maps=height|normal|both|relief captured on WebGL and WebGPU, each looking right (N-258, normals flipped and turned with the sprite, belongs here: a mirrored car with a normal map is lit on the wrong side). Then per kind: A against its own packing, the same picture (compareCaptures), twin page MB, load time, the G-buffer pass's ms on the four GPUs (GTX 1650, Radeon, HD 620, MX110).",
       "area": "render",
       "kind": "speed",
@@ -23277,7 +23278,9 @@
         "twin packing by map kind",
         "maps input kinds"
       ],
-      "records": []
+      "records": [
+        "R-2075"
+      ]
     },
     {
       "id": "N-291",
@@ -45566,6 +45569,36 @@
       "title": "Decided 2026-11-28 (the owner left it to me): built as the last lights item, the sprite programs' discard measured in flat scenes and kept to where the mark is needed",
       "verdict": "note",
       "text": "N-299 stays a 4-6 h fix (R-1904): the entities mark the stencil from their colour draw (always, replace 1) through a marked Pixi patch on both backends, the sprite programs discard their transparent texels, lightEdges.js reads the mark in a flat view. Done after the lights items with bigger reach (E-566, E-519's merge, E-464's next step, DX-VOLRECEIVE's check). The discard can cost fill in flat scenes: measured there (glFrameRecorder --gpu-draws), and enabled only in a flat view with walls and lighting.resolution under 1 if it costs."
+    },
+    {
+      "id": "R-2075",
+      "date": "2026-11-28",
+      "time": "13:09",
+      "timeFrom": "recorded",
+      "title": "Kept: every map kind supported and lit right on both backends; a sheet of normal maps alone packs in 2 bytes a texel by default (same picture, 0.77 -> 0.38 MB); the half-size formats' WebGL G-buffer texel fixed; assets.twinFormat's values are words",
+      "verdict": "kept",
+      "text": "An agent did E-519 on opt/e519 from main a37e7565, merged 21707e5e (d529a4db and 15f74041 the scene knobs ?flipAndRotate=1 and ?twinFormat=; f9c60545 the G-buffer's twin texel; 64b8aee5 the normal-only format; 2b91e1db the height-only and half-normal formats read without A's bytes, the Sobel by rows; 545fb43d 'auto' the default; 37985b1b the values as words).\n- **Support:** spriteMapsStressScene still=1 with ?flipAndRotate=1, headless, 600 shapes and 60 shapes with 8 lamps, ?maps=height|normal|both|relief on WebGL and WebGPU: each kind lit from its lamp's side, mirrored and rotated sprites too (N-258 holds); WebGL against WebGPU at most 5-8 luma levels apart, as with no maps. Frames with a normal or relief map alone stand as a card (N-257) and one sphere by a pillar shows a small dark wedge, as with the default format: not the packing's.\n- **Bug fixed (f9c60545):** on WebGL the G-buffer shader read the twin page with a raw texelFetch at the full-resolution coordinate, so the half-size formats read the wrong texel: that was E-497's \"B changes 57 % of the pixels\". heightAndNormal against heightOnly before the fix 538 643 px apart, max 199; after 19 947 px, max 4/255 (WebGL), 19 936, max 4 (WebGPU).\n- **Per kind** (compareCaptures headless; the twin page with twinPack; glFrameRecorder --gpu-draws WebGL 1920 x 1080, 4 rounds ABBA, ms a frame): normal maps alone, heightAndNormal against normalOnly: 0 px on both backends, 198 x 1016 0.77 MB -> 99 x 1016 0.38 MB, pack 11.9 against 12.0 ms; Radeon (Vega, Ryzen 7 4800H) frame 4.816 -> 4.774 (-0.9 %, 4/4), G-buffer 0.574 -> 0.583 (3/4); GTX 1650 at about 820 MHz frame 4.010 -> 3.924, G-buffer 0.456 -> 0.459. Height alone, heightOnly: 19 947 px max 4, 0.77 -> 0.38 MB (the barrio 15.16 -> 7.58 MB), but the G-buffer GTX 1650 at 1785 MHz 0.202 -> 0.241 (+19 %; +37 % before 2b91e1db), Radeon 0.564 -> 0.687 (+22 %, 4/4), frame 10.050 -> 10.275 (+2.2 %). Relief alone 2 519 px max 2, Radeon G-buffer 0.576 -> 0.692, frame 4.900 -> 5.029. Both maps stay heightAndNormal.\n- **Kept:** assets.twinFormat 'auto' (default): normalOnly where every sheet with maps brings a normal map alone, heightAndNormal otherwise; heightOnly and heightAndHalfNormal stay opt-in (half the memory, a G-buffer about 20 % dearer). 'auto' against the commit before it: 0 px for normal, height and both on both backends. The values are words now ('auto', 'heightAndNormal', 'heightOnly', 'heightAndHalfNormal', 'normalOnly'; the letters A, B, C gone, an old letter warns and falls back to heightAndNormal; TWIN_FORMATS in spriteMaps.js holds the list once); the words against the letters 0 of 921 600 px in all 16 comparisons.\n- Tests: node 3725/0 and demos 149/0 on 37985b1b. The bench helpers twinPack.mjs, twinPackBarrio.mjs and timingRevs.mjs were left uncommitted.",
+      "commits": [
+        "f9c60545",
+        "64b8aee5",
+        "2b91e1db",
+        "545fb43d",
+        "37985b1b",
+        "21707e5e"
+      ]
+    },
+    {
+      "id": "R-2076",
+      "date": "2026-11-28",
+      "time": "13:09",
+      "timeFrom": "recorded",
+      "title": "Stopped: the maps' own work in the colour pass is about 0.05 ms on the Radeon (the rest is pixel depth, E-378); kept the guard that skips the twin page for frames without heights (normal or relief alone -3 to -4 % of colour sprites on the Radeon)",
+      "verdict": "kept",
+      "text": "The E-519 agent re-measured E-422 on opt/e519 (38e3f8f0 angleHlslDump --program sprite; 3cb88fee d3dShaderStats counts the instructions outside every block; 18a4e390 then 30b599dc the colour pass's guard), merged 21707e5e.\n- **Today's cost**, spriteMapsStressScene maps=both (glFrameRecorder --gpu-draws, WebGL): GTX 1650 at 1785 MHz colour pass 0.870 ms (R-1961's 0.859 holds), its pixel-depth opaque draw 0.425, edge draw 0.253; Radeon (Vega, Ryzen 7 4800H) 1.979, 0.969, 0.501.\n- **The maps' own work there is about 0.05 ms on the Radeon:** one read of the twin page a pixel and one texture-size lookup (the compiled HLSL reads the atlas once, its two reads merged). The rest of the pass is pixel depth itself (maps=0 turns pixel depth off: one program, no edge pass, 0.646 against 1.474 ms of colour sprites on the Radeon), E-378's and E-429's.\n- **Kept, the guard (30b599dc):** frames without heights (a normal or relief map alone) no longer read the twin page in the colour pass; the first version (18a4e390) nested the test and cost frames with heights +1.8 % on the Radeon, so 30b599dc tests the heights mark alone. Colour sprites against 3cb88fee: Radeon normal 1.492 -> 1.447 (-3.0 %), relief 1.482 -> 1.421 (-4.1 %), height 1.477 -> 1.476; GTX 1650 height 0.679 -> 0.678. Pictures 0 px on both backends.\n- **Real scenes:** Predator light3d crowd 2.5 hour 22 colour pass GTX 1650 2.511 ms (pixel-depth draws 1.053 + 0.893), Radeon 6.116 (2.591 + 2.041); the map read serves only the farm's frames there: about 0.06 ms (GTX) and 0.14 (Radeon) at most by the stress scene's share. Stopped: nothing real spends more on the maps.",
+      "commits": [
+        "30b599dc",
+        "21707e5e"
+      ]
     }
   ],
   "leads": [
