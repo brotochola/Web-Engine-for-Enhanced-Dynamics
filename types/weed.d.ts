@@ -3192,9 +3192,7 @@ export interface SunOffsets {
   readonly SHADOW_ALPHA: 20;
   readonly HOUR: 24;
   readonly SHADOW_ANGLE_OFFSET: 28;
-  readonly SHADOW_MIN_LENGTH_RATIO: 32;
   readonly SHADOW_MAX_LENGTH_RATIO: 36;
-  readonly SHADOW_STRETCH_ALPHA_FACTOR: 40;
   readonly SHADOW_DIR_X: 44;
   readonly SHADOW_DIR_Y: 48;
   readonly SHADOW_LENGTH_RATIO: 52;
@@ -3217,9 +3215,7 @@ export interface SunF32Indices {
   readonly SHADOW_ALPHA: 5;
   readonly HOUR: 6;
   readonly SHADOW_ANGLE_OFFSET: 7;
-  readonly SHADOW_MIN_LENGTH_RATIO: 8;
   readonly SHADOW_MAX_LENGTH_RATIO: 9;
-  readonly SHADOW_STRETCH_ALPHA_FACTOR: 10;
   readonly SHADOW_DIR_X: 11;
   readonly SHADOW_DIR_Y: 12;
   readonly SHADOW_LENGTH_RATIO: 13;
@@ -3268,13 +3264,11 @@ export interface SunInitConfig {
    */
   skyLight?: number;
   shadowAngleOffset?: number;
-  shadowMinLengthRatio?: number;
   /**
    * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
    * the sun's elevation ({@link Sun.shadowLengthRatio}). Default 2.
    */
   shadowMaxLengthRatio?: number;
-  shadowStretchAlphaFactor?: number;
   night?: SunNightConfig;
   /** This scene's hour-to-color table, instead of {@link Sun.DEFAULT_COLORS}. */
   colors?: readonly SunHourColorKeyframe[] | null;
@@ -3322,16 +3316,12 @@ export declare class Sun {
   static set skyLight(value: number);
   static get shadowAngleOffset(): number;
   static set shadowAngleOffset(value: number);
-  static get shadowMinLengthRatio(): number;
-  static set shadowMinLengthRatio(value: number);
   /**
    * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
    * the sun's elevation ({@link Sun.shadowLengthRatio}).
    */
   static get shadowMaxLengthRatio(): number;
   static set shadowMaxLengthRatio(value: number);
-  static get shadowStretchAlphaFactor(): number;
-  static set shadowStretchAlphaFactor(value: number);
   /** 0 by day, 1 by night, from `Sun.intensity` and {@link Sun.nightFrom} / {@link Sun.nightTo}. */
   static get nightFactor(): number;
   /** The night light's strength at factor 1 (0-1); adds to the scene's light, leaves `Sun.intensity` alone. */

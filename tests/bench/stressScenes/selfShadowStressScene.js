@@ -76,7 +76,6 @@ const lighting = {
     startHour: HOUR,
     dayCycle: { enabled: false },
     shadowAlpha: 0.7,
-    shadowStretchAlphaFactor: 0,
   },
 };
 if (RAYS !== null) lighting.selfShadowRays = RAYS;
