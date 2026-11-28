@@ -106,7 +106,7 @@ export async function bindGpuPack(memory, layout) {
     'pack_sprites_keyed_rows', 'pack_sprites_keyed_gbuf', 'pack_sprites_keyed_rows_gbuf', 'lamp_frames',
     'pack_casters_framed', 'pack_casters_scatter_framed', 'pack_sprites_split_gbuf', 'pack_sprites_split_scatter_gbuf',
     'pack_sprites_indexed_scatter_gbuf', 'diff_indexed_statics', 'pack_sprites_keyed_gbuf_statics',
-    'pack_sprites_keyed_rows_gbuf_statics', 'opaque_keyed_rows',
+    'pack_sprites_keyed_rows_gbuf_statics', 'opaque_keyed_rows', 'opaque_keyed_slots',
   ]);
   return {
     buffer: memory.buffer,
@@ -141,6 +141,8 @@ export async function bindGpuPack(memory, layout) {
     spritesKeyedRowsGbufStatics: k.pack_sprites_keyed_rows_gbuf_statics,
     // E-479: the opaque pass's rows of a by-row keyed frame.
     opaqueKeyedRows: k.opaque_keyed_rows,
+    // E-569: the same of a keyed frame drawn by its pose stream (WebGPU), a draw slot a row.
+    opaqueKeyedSlots: k.opaque_keyed_slots,
     // E-191: keyed caster rows (a pose, a key, the shadow terms) of a list of queue rows.
     castersKeyed: k.pack_casters_keyed,
     // E-192: the same rows for the casters it finds in the queue itself.
@@ -227,16 +229,55 @@ export function opaqueKeyedRowsWasm(b, q, rows, slots, n, texels, area, mask, ta
   if (rows.length < n || slots.length < n || out.length < n * 3 || (areas + ((frames + 3) >> 2)) > tables.length) return -1;
   const table = tableFor(b, q);
   if (table < 0) return -1;
-  tables.set(area);
-  const texelsByte = tables.byteOffset + areas * 4;
-  if (b.opaqueTexels === null || b.opaqueTexels.byteOffset !== texelsByte || b.opaqueTexels.length !== frames) {
-    b.opaqueTexels = new Uint8Array(b.buffer, texelsByte, frames);
-  }
-  b.opaqueTexels.set(texels);
+  const texelsByte = opaqueTables(b, tables, area, texels);
   const m = b.opaqueKeyedRows(table, rows.byteOffset, slots.byteOffset, n, texelsByte, frames, tables.byteOffset, areas,
     mask, out.byteOffset, cover !== null ? b.paramsByte : 0);
   if (cover !== null) cover[0] = b.params[0];
   return m;
+}
+
+/**
+ * E-569: the opaque pass's rows of a keyed frame of `n` draw slots just packed by its pose stream (packKeyedRowsWasm, as
+ * WebGPU draws them): the slots opaqueKeyedRowsWasm takes, nearest first, each slot as a float into `out` (the vertex
+ * shader reads its key and pose from the batch's streams), and with `cover` their cover in cover[0]. Draw slot k's queue
+ * row is the pack's: at `indexByte` the index list it read (keyed.indexByte), or k with 0. `tables` as there. -1, nothing
+ * written, when a view is outside the memory or a table does not fit.
+ * @param {object} b bindGpuPack's
+ * @param {object} q the queue
+ * @param {number} indexByte
+ * @param {number} n
+ * @param {Uint8Array} texels
+ * @param {Float32Array} area
+ * @param {number} mask
+ * @param {Float32Array} tables
+ * @param {Float32Array} out
+ * @param {Float64Array|null} cover null: not worked out
+ * @returns {number} the rows written, or -1
+ */
+export function opaqueKeyedSlotsWasm(b, q, indexByte, n, texels, area, mask, tables, out, cover) {
+  if (!b.opaqueKeyedSlots || out.buffer !== b.buffer || tables.buffer !== b.buffer) return -1;
+  const areas = area.length;
+  const frames = texels.length;
+  if (out.length < n || (areas + ((frames + 3) >> 2)) > tables.length) return -1;
+  if (indexByte < 0 || (indexByte > 0 && indexByte + n * 4 > b.buffer.byteLength)) return -1;
+  const table = tableFor(b, q);
+  if (table < 0) return -1;
+  const texelsByte = opaqueTables(b, tables, area, texels);
+  const m = b.opaqueKeyedSlots(table, indexByte, n, texelsByte, frames, tables.byteOffset, areas, mask, out.byteOffset,
+    cover !== null ? b.paramsByte : 0);
+  if (cover !== null) cover[0] = b.params[0];
+  return m;
+}
+
+/** The opaque rows' frame tables copied into `tables` (the frames' solid texels, then their texels a byte): the texels' byte. */
+function opaqueTables(b, tables, area, texels) {
+  tables.set(area);
+  const texelsByte = tables.byteOffset + area.length * 4;
+  if (b.opaqueTexels === null || b.opaqueTexels.byteOffset !== texelsByte || b.opaqueTexels.length !== texels.length) {
+    b.opaqueTexels = new Uint8Array(b.buffer, texelsByte, texels.length);
+  }
+  b.opaqueTexels.set(texels);
+  return texelsByte;
 }
 
 function tableFor(b, q) {
@@ -648,6 +689,8 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   const markRows = typeof queueRows === 'number' && queueRows >= 0 && queueRows < markCap ? queueRows | 0 : markCap;
   const indexByte = indexByteFor(b, ctx, count, capacity);
   if (indexByte < 0) return -1;
+  // E-569: the index list the pack read its rows by (0: none), which the opaque rows read them by after it.
+  keyed.indexByte = indexByte;
   const depthDenom = ctx.depthDenom || 1;
   const invDepthDenom = 1 / (depthDenom > 0 ? depthDenom : 1);
   // E-387: the slots' G-buffer words too where the caller hands their columns (the kernel packs min(count, capacity)).
