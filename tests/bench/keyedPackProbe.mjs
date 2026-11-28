@@ -7,12 +7,15 @@
  *   - `--mode repeat`: the same call made again at once on the same frame (its results restored, so the frame is
  *     untouched: the held words already hold what the first call sent, so the second sends nothing and writes the same
  *     rows and slots), and its time: what the pack costs with the frame's lines in Pixi's cache, against the first
- *     call's, which reads them where pre-render left them;
+ *     call's, which reads them where pre-render left them; then once more with the key column's marks cleared for the
+ *     call (and put back): the draw-order work alone, so the marked rows' share is the difference;
  *   - `--mode touch`: before the call, the key column read at every 16th of the frame's queue rows (one word a cache
  *     line) and that walk's time, then the call's: the pack's time with the key lines brought over first;
  *   - the frame's drawn rows by what the pack does with each (after the timed calls, so the walk warms nothing they
  *     read): unmarked sprite rows (the key alone read), texture-only marks, full marks (every statics column read and
- *     compared with the held words), rows without a key (likewise), and the queue rows of each type among the marked.
+ *     compared with the held words), rows without a key (likewise), and the queue rows of each type among the marked;
+ *     and how often a marked row's key is above the marked row's before it in the queue's order.
+ * Each wrapped export takes the tree's arguments as they come (a tree whose exports take more passes them on too).
  *
  *   node tests/bench/keyedPackProbe.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene \
  *     --query crowd=2.5 --query zoom=1 --query hour=22 [--query backend=webgpu] [--mode time|repeat|touch]
@@ -41,7 +44,8 @@ function installInWorker({ mode }) {
   const KEY_TEX_ONLY = 0x40000000;
   const KEY_MASK = 0x3fffffff;
   const P = {
-    mode, recording: false, calls: 0, rows: 0, ms: 0, repeatMs: 0, touchMs: 0, byExport: {},
+    mode, recording: false, calls: 0, rows: 0, ms: 0, repeatMs: 0, unmarkedMs: 0, touchMs: 0, byExport: {},
+    saved: new Uint32Array(0), markedRuns: 0, markedAscending: 0,
     unmarked: 0, texOnly: 0, full: 0, keyless: 0, none: 0, markedByType: {}, keylessByType: {}, q: null,
   };
   self.__e193Probe = P;
@@ -53,8 +57,11 @@ function installInWorker({ mode }) {
   const wrap = (name) => {
     const fn = g[name];
     if (typeof fn !== 'function') return;
+    // Every argument passed on as it came (a1..a4: what follows the held words, as many as the tree's exports take).
     g[name] = function probeKeyedPack(table, keyByte, indexByte, count, cap, invDepthDenom, at, slots, keyBase, updatesByte,
-      resultsByte, texByte, heldByte, gbufByte) {
+      resultsByte, texByte, heldByte, a1, a2, a3, a4) {
+      const call = () => fn(table, keyByte, indexByte, count, cap, invDepthDenom, at, slots, keyBase, updatesByte,
+        resultsByte, texByte, heldByte, a1, a2, a3, a4);
       const n = count < cap ? count : cap;
       const keyAt = keyByte >>> 2;
       const idxAt = indexByte >>> 2;
@@ -69,8 +76,7 @@ function installInWorker({ mode }) {
         P.sink = x;
       }
       const t0 = performance.now();
-      const out = fn(table, keyByte, indexByte, count, cap, invDepthDenom, at, slots, keyBase, updatesByte, resultsByte,
-        texByte, heldByte, gbufByte);
+      const out = call();
       const dt = performance.now() - t0;
       if (!P.recording) return out;
       if (mode === 'repeat') {
@@ -80,10 +86,23 @@ function installInWorker({ mode }) {
         const save2 = u32[r + 2];
         const save3 = u32[r + 3];
         const t1 = performance.now();
-        fn(table, keyByte, indexByte, count, cap, invDepthDenom, at, slots, keyBase, updatesByte, resultsByte, texByte,
-          heldByte, gbufByte);
+        call();
         P.repeatMs += performance.now() - t1;
         if (u32[r + 1] !== 0 || u32[r + 2] !== 0) P.repeatSent = (P.repeatSent | 0) + 1;
+        // Then once more with no row marked (the key column's marks cleared for the call, then put back): the draw-order
+        // loop alone, warm, and the rows without a key (which the held words already hold).
+        const rows = P.q && P.q.count ? P.q.count | 0 : n;
+        if (P.saved.length < rows) P.saved = new Uint32Array(rows);
+        const saved = P.saved;
+        for (let i = 0; i < rows; i++) {
+          const w = u32[keyAt + i];
+          saved[i] = w;
+          if (w !== KEY_NONE) u32[keyAt + i] = (w & ~(KEY_CHANGED | KEY_TEX_ONLY)) >>> 0;
+        }
+        const t2 = performance.now();
+        call();
+        P.unmarkedMs += performance.now() - t2;
+        for (let i = 0; i < rows; i++) u32[keyAt + i] = saved[i];
         u32[r] = save0;
         u32[r + 1] = save1;
         u32[r + 2] = save2;
@@ -114,6 +133,19 @@ function installInWorker({ mode }) {
           else P.full++;
           P.markedByType[t] = (P.markedByType[t] | 0) + 1;
         }
+      }
+      // The marked rows' keys in the queue's order: how often one is above the one before (the held words read ahead).
+      const rows = P.q && P.q.count ? P.q.count | 0 : n;
+      let last = -1;
+      for (let i = 0; i < rows; i++) {
+        const raw = u32[keyAt + i] >>> 0;
+        if (raw === KEY_NONE || (raw & KEY_CHANGED) === 0 || (raw & KEY_MASK) >= keyBase >>> 0) continue;
+        const key = raw & KEY_MASK;
+        if (last >= 0) {
+          P.markedRuns++;
+          if (key > last) P.markedAscending++;
+        }
+        last = key;
       }
       return out;
     };
@@ -148,6 +180,8 @@ function readInWorker() {
     repeatMsPerCall: P.mode === 'repeat' ? per(P.repeatMs) : null,
     repeatNsPerRow: P.mode === 'repeat' ? perRow(P.repeatMs) : null,
     repeatCallsThatSent: P.repeatSent | 0,
+    unmarkedMsPerCall: P.mode === 'repeat' ? per(P.unmarkedMs) : null,
+    markedKeysAscending: P.markedRuns > 0 ? +(P.markedAscending / P.markedRuns).toFixed(3) : null,
     touchMsPerCall: P.mode === 'touch' ? per(P.touchMs) : null,
     byExport: P.byExport,
     rowsPerCallByKind: {
