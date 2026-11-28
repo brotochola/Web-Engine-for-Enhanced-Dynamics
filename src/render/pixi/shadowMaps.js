@@ -217,7 +217,9 @@ export class PixiShadowMaps {
     this.worker._gpuCastersThisFrame = sunN;
 
     const screenScale = (this.worker._renderZoom || 1) * this.worker.lighting.shadowPixelScale();
-    const sunOn = Sun.isInitialized && Sun.enabled && Sun.intensity > 0.1 && Sun.shadowOpacity > 0;
+    // The map takes out Sun.shadowAlpha of the sun (_drawSunMap): it draws whenever that is above 0. Sun.shadowOpacity is
+    // a layer's alpha, 0 where a strong sun saturates even the shadowed floor, while a face in that shadow still darkens.
+    const sunOn = Sun.isInitialized && Sun.enabled && Sun.intensity > Sun.SHADOW_MIN_INTENSITY && Sun.shadowAlpha > 0;
     batch.setTargetSpace(false, 0, 0, 1);
     this.sunMapDrew = false;
     if (this.worker._sunMapOn) {

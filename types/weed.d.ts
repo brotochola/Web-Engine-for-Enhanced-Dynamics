@@ -3335,9 +3335,10 @@ export declare class Sun {
   static get nightTo(): number;
   static set nightTo(value: number);
   /**
-   * How dark a layer's sun shadow is now (`alphaBySun: 'shadow'`): `shadowAlpha` times the sun's share of the light on
-   * the floor (the sun against itself, `lighting.baseAmbient` and the night light; lamps left out), so a layer drawn in
-   * black at it is about as dark as the sun's shadow map. 0 with the sun off or at intensity 0.1 or less.
+   * How dark a layer's sun shadow is now (`alphaBySun: 'shadow'`): what the sun's shadow map takes out of the floor as
+   * drawn (`shadowAlpha` of the sun's light, against `lighting.baseAmbient` and the night light, each channel no brighter
+   * than 1; lamps left out), so a layer drawn in black at it is as dark as the map's shadow. 0 with the sun off or at
+   * intensity 0.1 or less.
    */
   static get shadowOpacity(): number;
   /** The factor a layer's `alphaBySun` multiplies its alpha by, 0-1. */
