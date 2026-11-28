@@ -27,7 +27,8 @@
  * it last wrote): each row's quad on the screen (|scaleX x frame width| x |scaleY x frame height| x zoom^2, the frame's
  * size from the texture metadata; a tiled row counts its quad, not its tiles) summed by row type and over the canvas's
  * pixels: how many times the queue's quads cover the screen, the floor and the full-screen passes left out. A quad's
- * clear texels count: the fragment runs on them.
+ * clear texels count: the fragment runs on them. And `drawn`: the same with each frame's trimmed rectangle, the part of
+ * the frame the sprite programs draw (the texture LUT's trim in Pixi's worker).
  *
  *   node tests/bench/glFrameRecorder.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene
  *     [--query k=v&k2=v2] [--warmup-ms 12000] [--record-ms 3000] [--gpu-passes | --gpu-draws [--probe-scissor re]]
@@ -481,12 +482,32 @@ function summariseClocks(text) {
 }
 
 /**
- * E-400: in pre-render's worker, its main queue's quads on the screen by row type (the row's |scale x frame size| x zoom^2
- * over the canvas's pixels) and its rows; null where pre-render has no queue or frame sizes.
+ * E-400: in Pixi's worker, each textureId's drawn share of its frame: the trimmed rectangle the sprite programs draw
+ * (the texture LUT's trimW x trimH) over the frame's own size (origW x origH, what pre-render's frame sizes hold); null
+ * without the LUT.
  */
-function queueCoverInWorker() {
+function trimSharesInWorker() {
+  const lut = self.pixiRenderer && self.pixiRenderer.assets && self.pixiRenderer.assets.texLut;
+  if (!lut || !lut.length) return null;
+  const n = (lut.length / 12) | 0;
+  const out = new Array(n);
+  for (let t = 0; t < n; t++) {
+    const o = lut[t * 12] * lut[t * 12 + 1];
+    out[t] = o > 0 ? Math.round(((lut[t * 12 + 8] * lut[t * 12 + 9]) / o) * 1e4) / 1e4 : 1;
+  }
+  return out;
+}
+
+/**
+ * E-400: in pre-render's worker, its main queue's quads on the screen by row type (the row's |scale x frame size| x zoom^2
+ * over the canvas's pixels; with `trim`, trimSharesInWorker's shares, the trimmed rectangle the programs draw too) and its
+ * rows; null where pre-render has no queue or frame sizes.
+ */
+function queueCoverInWorker(trim) {
   const w = self.preRenderWorker;
   if (!w || !w.renderQueueCount || !w.frameWidth || !w.frameHeight || !(w.canvasWidth > 0) || !(w.canvasHeight > 0)) return null;
+  if (trim) self.__e400Trim = Float32Array.from(trim);
+  const share = self.__e400Trim || null;
   const n = w.renderQueueCount[0] | 0;
   const zoom = +w._frameCameraZoom;
   if (!(n > 0) || !(zoom > 0)) return null;
@@ -497,25 +518,39 @@ function queueCoverInWorker() {
   const fw = w.frameWidth;
   const fh = w.frameHeight;
   const area = new Float64Array(8);
+  const trimmed = new Float64Array(8);
   const rows = new Float64Array(8);
   for (let i = 0; i < n; i++) {
     const t = type ? Math.min(7, type[i]) : 0;
     const id = tex[i];
     if (id >= fw.length) continue;
-    area[t] += Math.abs(sx[i] * fw[id]) * Math.abs(sy[i] * fh[id]);
+    const a = Math.abs(sx[i] * fw[id]) * Math.abs(sy[i] * fh[id]);
+    area[t] += a;
+    trimmed[t] += share && id < share.length ? a * share[id] : a;
     rows[t]++;
   }
   const screen = w.canvasWidth * w.canvasHeight;
-  return { rows: Array.from(rows), cover: Array.from(area, (a) => (a * zoom * zoom) / screen), zoom, canvas: [w.canvasWidth, w.canvasHeight] };
+  const k = (zoom * zoom) / screen;
+  return {
+    rows: Array.from(rows), cover: Array.from(area, (a) => a * k), drawn: Array.from(trimmed, (a) => a * k), zoom,
+    canvas: [w.canvasWidth, w.canvasHeight],
+  };
 }
 
-/** E-400: queueCoverInWorker every 100 ms in pre-render's worker until `done()` says stop; the samples' means. */
+/**
+ * E-400: queueCoverInWorker every 100 ms in pre-render's worker until `done()` says stop; the samples' means: `cover`, the
+ * frames' quads, and `drawn`, their trimmed rectangles (what the sprite programs draw, from Pixi's texture LUT).
+ */
 async function sampleQueueCover(page, done) {
   const pre = page.workers().find((w) => w.url().includes('preRenderWorker'));
+  const pixi = page.workers().find((w) => w.url().includes('pixiWorker'));
   if (!pre) return null;
+  const trim = pixi ? await pixi.evaluate(trimSharesInWorker).catch(() => null) : null;
   const samples = [];
+  let first = true;
   while (!done()) {
-    const s = await pre.evaluate(queueCoverInWorker).catch(() => null);
+    const s = await pre.evaluate(queueCoverInWorker, first ? trim : null).catch(() => null);
+    first = false;
     if (s) samples.push(s);
     await page.waitForTimeout(100);
   }
@@ -525,10 +560,13 @@ async function sampleQueueCover(page, done) {
   const byType = {};
   for (let t = 0; t < 8; t++) {
     const rows = mean('rows', t);
-    if (rows > 0) byType[NAMES[t]] = { rows: Math.round(rows), cover: +mean('cover', t).toFixed(3) };
+    if (rows > 0) byType[NAMES[t]] = { rows: Math.round(rows), cover: +mean('cover', t).toFixed(3), drawn: +mean('drawn', t).toFixed(3) };
   }
-  const total = Object.values(byType).reduce((a, x) => a + x.cover, 0);
-  return { samples: samples.length, zoom: +(samples.reduce((a, s) => a + s.zoom, 0) / samples.length).toFixed(4), canvas: samples[0].canvas, cover: +total.toFixed(3), byType };
+  const total = (k) => +Object.values(byType).reduce((a, x) => a + x[k], 0).toFixed(3);
+  return {
+    samples: samples.length, zoom: +(samples.reduce((a, s) => a + s.zoom, 0) / samples.length).toFixed(4), canvas: samples[0].canvas,
+    cover: total('cover'), drawn: trim ? total('drawn') : null, byType,
+  };
 }
 
 export async function recordGlFrames(opts) {
@@ -613,8 +651,9 @@ async function main() {
   }
   if (r.queueCover) {
     const c = r.queueCover;
-    console.log(`queue cover (${c.samples} samples, zoom ${c.zoom}, canvas ${c.canvas.join(' x ')}): ${c.cover} screens of quads; ` +
-      Object.entries(c.byType).map(([k, v]) => `${k} ${v.cover} (${v.rows} rows)`).join(', '));
+    console.log(`queue cover (${c.samples} samples, zoom ${c.zoom}, canvas ${c.canvas.join(' x ')}): ${c.cover} screens of frames' quads` +
+      `${c.drawn !== null ? `, ${c.drawn} of their trimmed rectangles (drawn)` : ''}; ` +
+      Object.entries(c.byType).map(([k, v]) => `${k} ${v.cover}${c.drawn !== null ? ` / ${v.drawn}` : ''} (${v.rows} rows)`).join(', '));
   }
   if (args.output) fs.writeFileSync(String(args.output), JSON.stringify(r, null, 1));
 }
