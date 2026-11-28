@@ -27,9 +27,7 @@ export const NOT_SHOWN = Object.freeze({
   sun: Object.freeze({
     maxElevation: 'a day cycle bound, set once from config; the elevation slider shows where the sun is',
     shadowAngleOffset: 'set once from config (the hemisphere); the dial shows the shadows\' direction it gives',
-    shadowMinLengthRatio: 'set once from config; shadows\' length follows the elevation slider',
-    shadowMaxLengthRatio: 'set once from config; shadows\' length follows the elevation slider',
-    shadowStretchAlphaFactor: 'set once from config, a fade of stretched shadows',
+    shadowMaxLengthRatio: 'set once from config, the longest shadow; under it the length follows the elevation slider',
     colors: 'the hour\'s colour table, a list of stops: the colour input shows the colour it gives',
   }),
   lighting: Object.freeze({

@@ -15,6 +15,7 @@ import { Layer } from '../../core/layer.js';
 import { LiquidFun } from '../../core/liquidFun.js';
 import { SharedResource } from '../../core/sharedResource.js';
 import { Sun } from '../../core/sun.js';
+import { cameraFloorScaleY, cameraHeightScaleY } from '../../util/cameraView.js';
 import { LAYER_DENSITY_SOURCE, LAYER_KIND, LAYER_SCALE_MODE } from '../../util/configDefaults.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
 import { meshLayerCapacities } from '../../util/meshMemory.js';
@@ -40,6 +41,7 @@ import { emptyInstancedMesh } from '../pixi/meshLayers.js';
 import { errorCompileFailed } from '../rendererBackend.js';
 import { createViews as createRenderQueueViews } from '../renderQueueLayout.js';
 import { uploadSharedImage } from '../sharedTextureUpload.js';
+import { sunProjectedShift } from '../sunShadowMap.js';
 import { ComputeLayer } from '../webgpu/computeLayer.js';
 import {
   WORLD_RECT_DIRECT,
@@ -68,6 +70,11 @@ export class PixiCustomLayers {
     this.list = []; // Cached array of custom layer objects, set once during init
     this.meshFillInstancesThisFrame = 0;
     this.meshRtDrawsThisFrame = 0;
+    // N-468: a sunProjected layer's shift per px of height this frame (sunProjectedShift), and the camera's two scales it
+    // takes (config.camera, read on first use).
+    this._sunShift = new Float32Array(2);
+    this._sunGroundScaleY = NaN;
+    this._sunHeightScaleY = NaN;
     // Reused compute pack pose (same generation as sprites). Filled on new queue frame.
     this.computePose = {
       poseX: null,
@@ -549,6 +556,34 @@ export class PixiCustomLayers {
   }
 
   /**
+   * N-468: how far a sunProjected layer moves a vertex per screen px of its height now, as the sun's map lands that point
+   * (sunProjectedShift: the sun's real elevation, the camera's heightScaleY and floorScaleY, Sun.shadowMaxLengthRatio at
+   * most), so a volume's shadow is as long on its layer as in the map. 0, 0 before the sun is bound.
+   * @returns {Float32Array} x, y
+   */
+  _sunProjectedShift() {
+    const shift = this._sunShift;
+    if (!Sun.isInitialized) {
+      shift[0] = 0;
+      shift[1] = 0;
+      return shift;
+    }
+    if (Number.isNaN(this._sunGroundScaleY)) {
+      this._sunGroundScaleY = cameraFloorScaleY(this.worker.config);
+      this._sunHeightScaleY = cameraHeightScaleY(this.worker.config);
+    }
+    return sunProjectedShift(
+      Sun.elevation,
+      Sun.shadowDirX,
+      Sun.shadowDirY,
+      this._sunGroundScaleY,
+      this._sunHeightScaleY,
+      Sun.shadowMaxLengthRatio,
+      shift,
+    );
+  }
+
+  /**
    * Update all custom layer sprites from their render queues and render shader
    * layers through the two-RT pipeline (density → threshold → display).
    */
@@ -888,8 +923,8 @@ export class PixiCustomLayers {
           if (cl.layerId < sunFactors.length && sunFactors[cl.layerId] === 0) {
             if (skip.rtReady) skip._skipRt = true;
           } else if (cl.uvFillBatch) {
-            const len = Sun.isInitialized ? Sun.shadowLengthRatio : 0;
-            if (cl.uvFillBatch.setSunShadow(len * Sun.shadowDirX, len * Sun.shadowDirY)) skip._skipRt = false;
+            const shift = this._sunProjectedShift();
+            if (cl.uvFillBatch.setSunShadow(shift[0], shift[1])) skip._skipRt = false;
           }
         }
       } else {

@@ -1807,8 +1807,9 @@ class PreRenderWorker extends AbstractWorker {
         // and modulates point light shadow visibility (uses static Sun class)
         this.sunEnabled = false;
 
-        // Sun shadow values are now computed centrally in Sun class
-        // Workers just read: Sun.shadowDirX, Sun.shadowDirY, Sun.shadowLengthRatio, Sun.shadowAngle
+        // Sun shadow values are computed centrally in the Sun class. This worker reads the shadows' direction
+        // (Sun.shadowDirX, Sun.shadowDirY: a caster row's turn towards the sun); their length is the sun map's, from
+        // Sun.elevation and Sun.shadowMaxLengthRatio (Sun.shadowLengthRatio reports it).
 
         // One-shot cap warnings. These are only checked on truncation paths.
         this._warnedVisibleLightsCap = false;

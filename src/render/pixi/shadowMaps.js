@@ -56,6 +56,7 @@ import {
   sunMapVertex,
   sunMapWgsl,
   volumeMapVertex,
+  volumeShiftFromTerms,
 } from '../sunShadowMap.js';
 import { volumeMapGpuProgram, volumeMapWgsl } from '../volumeShadowMap.js';
 import { glProgramFrom } from '../webgl/glProgram.js';
@@ -216,7 +217,9 @@ export class PixiShadowMaps {
     this.worker._gpuCastersThisFrame = sunN;
 
     const screenScale = (this.worker._renderZoom || 1) * this.worker.lighting.shadowPixelScale();
-    const sunOn = Sun.isInitialized && Sun.enabled && Sun.intensity > 0.1 && Sun.shadowOpacity > 0;
+    // The map takes out Sun.shadowAlpha of the sun (_drawSunMap): it draws whenever that is above 0. Sun.shadowOpacity is
+    // a layer's alpha, 0 where a strong sun saturates even the shadowed floor, while a face in that shadow still darkens.
+    const sunOn = Sun.isInitialized && Sun.enabled && Sun.intensity > Sun.SHADOW_MIN_INTENSITY && Sun.shadowAlpha > 0;
     batch.setTargetSpace(false, 0, 0, 1);
     this.sunMapDrew = false;
     if (this.worker._sunMapOn) {
@@ -412,9 +415,8 @@ export class PixiShadowMaps {
     k[0] = this.sunMapTerms[0];
     k[1] = this.sunMapTerms[1];
     k[2] = this.worker._groundScaleY || 1;
-    // How much of the sun a shadow takes out: Sun.shadowAlpha alone. shadowOpacity also scales it by the sun's intensity
-    // (the light pass's sun term is already scaled by it: a low sun's shadows were faint twice over) and lightens a long
-    // shadow (a 2D trick: here a shadow's length does not thin it). At 16 h in the light bench that left 13 % of darkness.
+    // How much of the sun a shadow takes out: Sun.shadowAlpha alone (the light pass's sun term is already scaled by its
+    // intensity). Sun.shadowOpacity is a black layer's alpha that darkens the floor about as much (N-468).
     k[3] = Math.max(0, Math.min(1, Sun.shadowAlpha));
     const rtOpts = this.worker._rtRenderOpts;
     rtOpts.container = rows > 0 ? (keyedMesh !== null ? this.sunMapKeyedHost : this.sunMapHost) : this.worker._rtEmptyContainer;
@@ -581,9 +583,8 @@ export class PixiShadowMaps {
       this._syncVolumeResources(entry.mesh.shader, batch);
       const v = entry.terms;
       // A vertex h screen px high is h / heightScaleY px of height: it lands (kx, ky) further per px of height, the
-      // floor's y drawn groundScaleY tall.
-      v[0] = -t[0] / hs;
-      v[1] = (-t[1] * g) / hs;
+      // floor's y drawn groundScaleY tall (N-468: the layer moves it the same, sunProjectedShift).
+      volumeShiftFromTerms(t, hs, g, v);
       v[2] = 1;
       v[3] = 1 / hs;
       entry.mesh.shader.resources.sunShadow.update();
