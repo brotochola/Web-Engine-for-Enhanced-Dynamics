@@ -8,6 +8,11 @@
  *     that set what the pass had set already (redundant)
  *   - uploads (queue.writeBuffer, writeTexture, copyExternalImageToTexture, in bytes), copies and buffer clears
  *   - the objects made in the window (bind groups, buffers, textures, views, samplers), encoders and submits
+ *   - one encoder a frame (E-464b): how often a frame would have to submit early if all of Pixi's render calls recorded
+ *     into one command encoder submitted at the frame's end. A queue write lands before the next submit's commands, so
+ *     a write to what Pixi's commands submitted earlier in the frame use (a hazard), another encoder's submit after
+ *     them, or a destroy or a map of what they use each needs a flush first; by target, with those inside a pass
+ *     (where no flush can go without splitting the pass) and the writes whose bytes repeat the last ones (droppable).
  *
  * GPU time (timestamp queries; the engine's device asks for 'timestamp-query'):
  *   --gpu-passes    each render and compute pass from timestamps at its beginning and end (timestampWrites, core
@@ -117,6 +122,17 @@ export function printResult(r) {
   for (const row of r.top.slice(0, 30)) console.log(`  ${String(row.perFrame).padStart(7)}  ${row.name}${row.redundantPerFrame ? `  (${row.redundantPerFrame} redundant)` : ''}`);
   console.log('uploads, copies and objects made, per frame:');
   for (const row of r.detail.slice(0, 20)) console.log(`  ${String(row.perFrame).padStart(6)} calls ${String(row.kbPerFrame).padStart(7)} KB  ${row.key}`);
+  const o = r.oneEncoder;
+  if (o) {
+    const f = (v) => v.toFixed(2);
+    const kinds = Object.entries(o.byKindPerFrame).map(([k, v]) => `${k} ${f(v)}`).join(', ') || 'none';
+    console.log(`one encoder a frame (E-464b): Pixi submits ${f(o.pixiSubmitsPerFrame)} command buffers a frame and others ` +
+      `${f(o.foreignSubmitsPerFrame)}; in one encoder it would submit early ${f(o.flushesPerFrame)} times a frame (${kinds}) and drop ` +
+      `${f(o.identicalPerFrame)} identical writes:`);
+    for (const row of o.rows.slice(0, 20)) {
+      console.log(`  ${f(row.flushesPerFrame).padStart(6)} flushes (${f(row.midPassPerFrame)} inside a pass) ${f(row.identicalPerFrame).padStart(6)} identical  ${row.key}`);
+    }
+  }
   if (r.hooks) {
     console.log(`names: creation hooks ${r.hookState}${r.hooks.beforeDevice ? ' before the device' : ' (not before the device: some objects unnamed)'}; ` +
       `${r.hooks.unknownViews} unnamed views, ${r.hooks.unknownPipelines} unnamed pipelines in the window`);
