@@ -6,6 +6,29 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Saturday 28 November 2026 (morning) — Chrome Was Copying Our Buffers at Every Draw
+
+**A buffer marked "this changes" is copied whole each time it is drawn.** On Windows, Chrome's WebGL runs on Direct3D 11
+through ANGLE, and ANGLE keeps a buffer Pixi calls DYNAMIC in a staging copy that it streams to the GPU at every draw,
+until the draws have read more than three times its size in vertices. A quad drawn by instances reads four vertices, so
+a big instanced buffer never qualifies: the mesh fill under a still collider was sent whole every draw, 1.7 ms of an
+integrated Radeon's frame. Marking the buffers that hold still as STATIC took it to 0.94, and Chrome's GPU process from
+about 420 ms of work a second to 70 (E-477). The same rule found the shadow columns' slots (3 to 8 % a draw on a GTX 1650)
+and the fallback for GPU particle rings too big for a texture (35 to 60 fps at a million records) (E-565). The sprites'
+own buffers stayed as they were: they change every frame, so STATIC copies them whole every frame instead, and that was
+slower on the GTX 1650 everywhere. The rings now also go to the GPU straight from the shared memory, without a copy of
+their own: GPU Galaxy's renderer 1.54 to 0.94 ms and 448 MB less memory (E-488).
+
+**The renderer's biggest function was reading its rows out of order.** Every CPU particle is marked changed every frame,
+and the keyed pack gathered each marked row's columns in the painter's order, jumping across memory. It now marks them in
+a bitmap and reads them in the queue's order: in Predator with the 3D light, 3.2 to 1.6 ms a frame on WebGL and 3.6 to 2.2
+on WebGPU, the same pictures (E-193).
+
+**Render bundles on WebGPU would have saved a tenth of a millisecond.** The idea was to record each pass once and replay
+it. Counting first: no instanced pass has more than three draws, and all the encoding a bundle could replace is 0.16 ms a
+frame. What costs is around the passes, 0.67 ms a frame making, finishing and submitting command encoders, so the next
+step is one encoder and one submit a frame (E-516, E-464).
+
 ## Saturday 28 November 2026 — WebGPU Stops Sending What It Already Has
 
 **On WebGPU the renderer spent a third of its frame telling the GPU things it already knew.** A CPU trace of Predator with
