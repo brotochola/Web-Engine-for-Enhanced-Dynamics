@@ -23287,7 +23287,8 @@
         "maps input kinds"
       ],
       "records": [
-        "R-2075"
+        "R-2075",
+        "R-2089"
       ]
     },
     {
@@ -26476,13 +26477,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2088"
+      ],
       "refs": [],
-      "result": "",
+      "result": "gpuGalaxy on WebGPU: Radeon drawn 22.6 -> 28.5 fps (3/3), GTX 1650 at 8 M particles 32.9 -> 36.1 (3/3); pictures identical in lockstep (c65b081a)",
       "date": "2026-11-28",
       "id": "E-570",
       "title": "GPU particles cost 24-35 % more per instance on WebGPU than on WebGL on the Radeon (gpuGalaxy: the same 8 additive draws 40.7 against 30.7 ms a drawn frame; +8 % a frame on the GTX 1650); clears and pass ends measure about 0",
-      "status": "open",
+      "status": "kept",
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-28 by the E-568 agent (R-2084)",
@@ -26540,6 +26543,23 @@
       "next": "Premise: how often a decal tile changes in Predator's battles and the barrio (frames with no tile dirty, DECAL_TILES_DIRTY); if most frames have none, the floor cache (E-400's tilemap picture) taking the decal layer in, redrawn when a tile changes; per draw on both GPUs, pictures identical.",
       "aliases": [
         "decals into floor cache"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-28",
+      "id": "E-574",
+      "title": "GPU particles evaluate each particle four times, once a corner, in the vertex stage (gpuGalaxy's vertex stage alone 6.9 ns a particle on the Radeon after E-570, most of the draw): a compute pre-pass evaluating each live particle once (position, size, colour, frame) and a light vertex stage reading the result",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the E-570 agent (R-2088); WebGPU first (compute); WebGL would need transform feedback or a texture pass",
+      "next": "Premise: the vertex stage's share of the particle draw per GPU and backend (zero-size quads, as E-570 measured) and what a once-a-particle evaluation would leave (a vertex stage that only reads a precomputed record and expands the corner); a prototype on WebGPU: a compute pass writing one record a live particle into a storage buffer, the draw reading it; gpuGalaxy at 4 M and 8 M drawn fps and per-draw ms on both GPUs; pictures identical in lockstep (gpuParticleLockstepCompare).",
+      "aliases": [
+        "particle compute prepass",
+        "gpu particles once per particle"
       ]
     }
   ],
@@ -45913,6 +45933,33 @@
         "1696a993",
         "f7fc38e2",
         "b5c0897d"
+      ]
+    },
+    {
+      "id": "R-2088",
+      "date": "2026-11-28",
+      "time": "20:50",
+      "timeFrom": "recorded",
+      "title": "Fixed: GPU particles on WebGPU read their records from a storage buffer and the WGSL ease is an if chain; per particle the Radeon 9.9 -> 7.7 ns (WebGL 7.6), the GTX 1650 2.95 -> 2.66 (WebGL 2.8); gpuGalaxy drawn fps +24 % on the Radeon, +10 % on the GTX at 8 M",
+      "verdict": "kept",
+      "text": "An agent worked E-570 on opt/e570 from main 8a2c59c7: dcda50ba (the WGSL ease as an if chain, the lookups without signed division) and 5dff617c (WebGPU reads the particle records from a storage buffer). gpuGalaxy, ?backend=webgpu unless WebGL; GTX 1650 = installed Chrome 158, Radeon = Vega of the Ryzen 7 4800H in Playwright's Chromium 151. Per-draw figures come from webgpuFrameRecorder --split-passes and glFrameRecorder --gpu-draws, as the particle draws' ns a particle.\n\n- **Where the cost was:** in the vertex stage. Zero-size quads (uGpuParticles.w, always 0, times the size) measure the vertex work alone:\n\n  | | WebGPU | WebGL |\n  |---|---|---|\n  | Radeon, vertex stage alone | 9.19 ns | 6.24 ns |\n  | GTX 1650, vertex stage alone | 2.69 ns | 1.33 ns |\n  | Radeon, whole draw | 9.8 ns | 7.5 ns |\n  | GTX 1650, whole draw | 2.9 ns | 2.8 ns |\n\n  - With the texture sample taken out, nothing changed on either backend.\n  - Dawn's robustness off, FXC against DXC: no change.\n  - **Radeon:** easeOf's `switch` cost the most. As the GLSL's if chain the vertex stage went 9.19 -> 6.92 ns; the four signed divisions of the lookups cost about 0.6 ns more.\n  - **GTX 1650:** the fetch of the seven instance attributes cost the most. A bare shader (the fetches and the clip position only) read 2.69 ns, the same as the whole vertex stage; WebGL's texel fetch read 1.37. From a storage buffer the vertex stage took 1.49 ns.\n- **The change:**\n  - dcda50ba, gpuParticle.wgsl: the ease is an if chain. The anim lookup is read by a mask and a shift (GPU_ANIM_LUT_WIDTH 64, tested). The atlas lookup's row comes from one unsigned division; textureLutFold.test.js accepts that form.\n  - 5dff617c, gpuParticleBatch.js: gpuParticleStorageWgsl derives the storage form of the WGSL (group 2, binding 5, read by instance_index: the time first, the rest after the not-alive exit). A layer whose rings pass maxStorageBufferBindingSize keeps the attributes, with a warning. Tests cover the transform and both paths.\n  - The GLSL is unchanged: the same lookup rewrite read 7.51 -> 7.35 and 7.50 ns there, noise.\n- **Per draw, base -> final, two runs a side:**\n\n  | | WebGPU | WebGL |\n  |---|---|---|\n  | GTX 1650 | 2.95, 2.95 -> 2.66, 2.66 ns | 2.78 -> 2.80 ns |\n  | Radeon | 9.87, 9.91 -> 7.61, 7.79 ns | 7.70 -> 7.61 ns |\n\n  For a drawn frame of 4.08 M particles that is, on WebGPU, 12.0 -> 10.8 ms on the GTX (WebGL 11.4) and 40.4 -> 31.4 ms on the Radeon (WebGL 31.2).\n- **Drawn frames** (runPredatorAbab --owner presented, --vs 8a2c59c7 --hyp-rev of the change, 3 pairs):\n\n  | | drawn fps | other |\n  |---|---|---|\n  | Radeon, 4 M particles | 22.6 -> 28.5 (+23.9 %, 3/3) | presented 54.4 -> 58.0 fps; WebGL drew 31.0 in R-2082 |\n  | GTX 1650, 8 388 608 particles | 32.9 -> 36.1 (+9.7 %, 3/3) | |\n  | GTX 1650, 4 M particles | 59.8 -> 59.7 | held by vsync |\n\n  The renderer stayed under the 6 ms floor and moved down on every side: 2.00 -> 1.77 ms, 1.59 -> 1.50, 1.02 -> 0.83.\n- **Pictures:**\n  - particleCaptureScene, compareCaptures --vs 8a2c59c7 --headless: 0 px on WebGPU and on WebGL.\n  - gpuParticleLockstepCompare against the base tree (galaxy, stressSort1 and stressSort0; WebGL and WebGPU; GTX): 0 px each, A against A 0.\n- **Suites:** in suites2.txt in the scratch folder.\n\n- The switch lead checked: no other engine WGSL has a switch. The four-evaluations lead filed as E-574.",
+      "commits": [
+        "dcda50ba",
+        "5dff617c",
+        "c65b081a"
+      ]
+    },
+    {
+      "id": "R-2089",
+      "date": "2026-11-28",
+      "time": "20:50",
+      "timeFrom": "recorded",
+      "title": "assets.twinFormat's 'heightAndHalfNormal' removed (the owner's OK: E-497's format C, unused); an old value warns and packs as 'heightAndNormal'; pictures identical",
+      "verdict": "note",
+      "text": "The E-378 agent removed it on dx/twin-no-halfnormal (8a1e7fa0), merged 6d3c4318: TWIN_FORMATS, twinPageInFormat, twinPageTexel (spriteMaps.js), twinTexel.js's GLSL and WGSL branches, the atlas inspector's page size, atlasBuild.js, configDefaults, types/weed.d.ts (twinFormat and mapsFormat), the guide, NEXT_RELEASE. An old 'heightAndHalfNormal' in a config gets the unknown-value warning and packs as 'heightAndNormal'; an atlas json naming it reads as 'heightAndNormal'. compareCaptures --vs b5c0897d --headless, both backends: spriteMapsStressScene still=1&flipAndRotate=1 maps=normal and maps=height with each remaining value (16), dxCaptureScene default and hour=22 (4): 0 px. Tests on 8a1e7fa0: node 3756/0, demos 149/0.",
+      "commits": [
+        "8a1e7fa0",
+        "6d3c4318"
       ]
     }
   ],
