@@ -69,19 +69,32 @@ test("a px of height lands as far as the sun's real elevation says, over the cam
   close(out[0], 2 / hs, 1e-5);
 });
 
-test("N-468: at 16 h and pitch 47 the layer's shadow is about 1.2 times what Sun.shadowLengthRatio made it", () => {
-  bootSun();
-  Sun.setTimeOfDay(16);
-  const layers = new PixiCustomLayers({ config: { camera: { pitch: 47 } } });
-  const [x, y] = layers._sunProjectedShift();
-  const old = Sun.shadowLengthRatio; // the old shift's length (the direction is a unit vector)
-  const ratio = Math.sqrt(x * x + y * y) / old;
-  assert.ok(ratio > 1.18 && ratio < 1.23, `ratio ${ratio}`);
-  // Along the same line on the screen as the old shift.
-  close(x * Sun.shadowDirY - y * Sun.shadowDirX, 0, 1e-5);
-  // Without a camera the two models nearly agree (cot 45° = 1 against the old 1.1).
-  const flat = new PixiCustomLayers({ config: {} })._sunProjectedShift();
-  close(Math.sqrt(flat[0] * flat[0] + flat[1] * flat[1]) / old, 1 / 1.1, 1e-3);
+test("N-468: Sun.shadowLengthRatio is the length the sun's map draws, and the layer's shift without a camera", () => {
+  for (const shadowMaxLengthRatio of [2, 1.5]) {
+    bootSun({ shadowMaxLengthRatio });
+    const lighting = new PixiLighting({ _groundScaleY: 1 });
+    const flat = new PixiCustomLayers({ config: {} });
+    let capped = 0;
+    for (let hour = 5; hour <= 19; hour += 0.25) {
+      Sun.setTimeOfDay(hour);
+      lighting.writeFaceSun();
+      const terms = sunMapTerms(lighting.faceSun, new Float32Array(4), Sun.shadowMaxLengthRatio);
+      const map = Math.sqrt(terms[0] * terms[0] + terms[1] * terms[1]);
+      const ratio = Sun.shadowLengthRatio;
+      close(ratio, map, 1e-6 * Math.max(1, map));
+      const [x, y] = flat._sunProjectedShift();
+      close(Math.sqrt(x * x + y * y), ratio, 1e-6 * Math.max(1, map));
+      if (ratio === Math.fround(shadowMaxLengthRatio)) capped++;
+    }
+    assert.ok(capped > 0, 'a low sun casts the longest shadow it is given');
+    Sun.setTimeOfDay(12);
+    close(Sun.shadowLengthRatio, 0);
+    Sun.elevation = 45;
+    close(Sun.shadowLengthRatio, 1);
+    Sun.elevation = 60;
+    close(Sun.shadowLengthRatio, 1 / Math.tan(60 * DEG));
+    Sun.unbind();
+  }
 });
 
 test('before the sun is bound, the layer moves nothing', () => {

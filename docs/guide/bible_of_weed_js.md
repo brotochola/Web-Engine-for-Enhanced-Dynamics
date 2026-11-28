@@ -1985,6 +1985,7 @@ With `lighting.shadowsEnabled` the sun draws its casters into a shadow map, and 
 - the sun's shadow takes out the sun alone: a lamp still lights the ground inside it;
 - it falls on what has height where that is: the shadow of a pillar climbs a crate's front and stops at its lid, if the crate is a face or has a height map;
 - it takes out `Sun.shadowAlpha` (0 to 1) of the sun's light, the same share at every hour and for a long shadow as for a short one; the light bench uses `shadowAlpha: 0.7`;
+- its length follows the sun's elevation, 1 / tan of it in heights of what casts it (`Sun.shadowLengthRatio` reads it); `lighting.sun.shadowMaxLengthRatio` (default 2) is the longest a shadow gets, in heights of what casts it (2: twice as long as it is tall). A sun overhead at noon casts no shadow past its caster's foot: `lighting.sun.maxElevation` below 90 keeps one (70: about a third of the height);
 - it costs one map a frame whatever the number of casters, at `lighting.shadowResolution` of the canvas.
 
 ```javascript
