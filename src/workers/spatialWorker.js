@@ -2145,7 +2145,7 @@ class SpatialWorker extends AbstractWorker {
         stampFrame,
         g.truncatedByte,
       );
-      this._finishRebuiltRows(rebuilds, poseGen);
+      this._neighborCapHits += this._finishRebuiltRows(rebuilds, poseGen);
     }
   }
 
@@ -2281,9 +2281,13 @@ class SpatialWorker extends AbstractWorker {
    * The rows the gather just rebuilt (rebuild[0, rebuilds)): each one's candidate count, pose generation and publish
    * slot, then its reuse signature, or for a truncated row the reuse reset. N-245: its own method, its arrays read into
    * locals: as a loop at the end of _findNeighbors it ran in that function's OSR code, which the ASUS deoptimized again
-   * and again in steady state ("prepare for OSR" 221 times in 8 s of Predator, cold named loads in Boids).
+   * and again in steady state ("prepare for OSR" 221 times in 8 s of Predator, cold named loads in Boids). N-466: the
+   * publish count set before the loop and the truncated rows returned, so nothing follows the loop: a store after it,
+   * which had not run when V8 compiled the loop's OSR code in the first call, deopted each call that entered that code
+   * until the method's own optimized code came (Predator's warm-up: 246 to 285 times a spatial worker).
    * @param {number} rebuilds
    * @param {number} poseGen
+   * @returns {number} the rows the gather truncated (at the neighbour cap)
    */
   _finishRebuiltRows(rebuilds, poseGen) {
     const rebuild = this._wasmGather.rebuild;
@@ -2299,6 +2303,7 @@ class SpatialWorker extends AbstractWorker {
     const framesSinceBuild = this._entityFramesSinceBuild;
     const entityPosData = this.entityPosData;
     let queued = pub.queued;
+    pub.queued = queued + rebuilds;
     let capped = 0;
     for (let k = 0; k < rebuilds; k++) {
       const entityA = rebuild[k];
@@ -2316,8 +2321,7 @@ class SpatialWorker extends AbstractWorker {
         capped++;
       }
     }
-    pub.queued = queued;
-    this._neighborCapHits += capped;
+    return capped;
   }
 
   /** The WASM publish of every entity queued this frame (the search ends here). */
