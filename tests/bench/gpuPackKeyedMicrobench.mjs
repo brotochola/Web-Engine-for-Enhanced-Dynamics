@@ -27,9 +27,14 @@
  *            not the words' columns, so a tree whose pack says copies none after the first.
  *   - keyedGbufStatics: E-455 step 3's, without bands: each slot's word in its statics update, none a drawn instance,
  *            nothing to copy (keyed.gbufStatics, where the tree's pack has the form: it says so in keyed.gbufInStatics).
+ * E-193: `particles` (a fraction of the rows, 0 for none) makes the queue's last rows CPU particles as Predator emits
+ * them since E-492: keyed by slot (keys past the sprites', ascending), every one marked every frame, a third of them a
+ * new alpha each frame (the rest send nothing, their statics held). Predator crowd 2.5 by night draws about 2 000 of
+ * 9 000 rows so (`--rows 9000 --particles 0.22 --dirty 0.04 --marked texture`), light3d about 5 000 of 41 000.
+ * The keyed pack gets its marks (E-193's scratch, a bit a row), which a tree without them ignores.
  *
  *   node tests/bench/gpuPackKeyedMicrobench.mjs [--rows 14000] [--entities 42600] [--dirty 0.05] [--order random|near]
- *     [--marked [texture]] [--gbuf [bands]] [--frames 61] [--output path]
+ *     [--marked [texture]] [--particles 0] [--gbuf [bands]] [--frames 61] [--output path]
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/gpuPackKeyedMicrobench.mjs --args '{"order":"random"}'
  *
  * Reports the median ms of a pack, a checksum of the pose stream (the same on both cases) and the keyed case's updates
@@ -56,10 +61,11 @@ function mulberry32(seed) {
   };
 }
 
-export async function setup(rows, entities, orderKind) {
+export async function setup(rows, entities, orderKind, particleRows = 0) {
   const keyRows = entities + rows;
-  // E-492: and the held words (keyRows * 48 bytes).
-  const bytes = rows * 160 + keyRows * ROW_WORDS * 4 + rows * ROW_WORDS * 4 + entities * 4 + rows * 8 + keyRows * 48 + (2 << 20);
+  // E-492: and the held words (keyRows * 48 bytes); E-193: the marks.
+  const bytes = rows * 160 + keyRows * ROW_WORDS * 4 + rows * ROW_WORDS * 4 + entities * 4 + rows * 8 + keyRows * 48 + rows
+    + (2 << 20);
   const memory = new WebAssembly.Memory({ initial: Math.ceil(bytes / 65536) + 16, maximum: 32768, shared: true });
   const buf = memory.buffer;
   let top = 64;
@@ -78,10 +84,13 @@ export async function setup(rows, entities, orderKind) {
     tileOffsetU: alloc(Uint32Array, rows), tileOffsetV: alloc(Uint32Array, rows),
     shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, rows), key: alloc(Uint32Array, rows),
   };
-  // The sprites' keys: distinct entities, ascending in the queue's order, as the emit writes them.
+  // The sprites' keys: distinct entities, ascending in the queue's order, as the emit writes them. E-193: the particle
+  // rows (the queue's last) keyed past them by slot, marked.
+  const spriteRows = rows - particleRows;
+  const spriteKeys = entities - particleRows;
   const picked = new Uint8Array(entities);
-  for (let left = Math.min(rows, entities); left > 0;) {
-    const e = (rng() * entities) | 0;
+  for (let left = Math.min(spriteRows, spriteKeys); left > 0;) {
+    const e = (rng() * spriteKeys) | 0;
     if (picked[e] === 0) {
       picked[e] = 1;
       left--;
@@ -89,8 +98,13 @@ export async function setup(rows, entities, orderKind) {
   }
   let e = 0;
   for (let i = 0; i < rows; i++) {
-    while (e < entities && picked[e] === 0) e++;
-    q.key[i] = e < entities ? e++ : KEY_NONE;
+    if (i < spriteRows) {
+      while (e < spriteKeys && picked[e] === 0) e++;
+      q.key[i] = e < spriteKeys ? e++ : KEY_NONE;
+    } else {
+      q.key[i] = (spriteKeys + i - spriteRows + KEY_CHANGED) >>> 0;
+      q.type[i] = 1;
+    }
     q.x[i] = rng() * 4000;
     q.y[i] = rng() * 3000;
     q.scaleX[i] = q.scaleY[i] = 0.5 + rng();
@@ -159,6 +173,8 @@ export async function setup(rows, entities, orderKind) {
   // E-492: the held words (gpuPack.c KEYED_HELD_WORDS a key), what the renderer's statics hold, for a tree whose pack
   // compares with them; after the rest, whose places stay as they were.
   const held = alloc(Uint32Array, keyRows * 12);
+  // E-193: the keyed pack's marks, a bit a queue row (gpuPackClient.js keyedMarksBytes), for a tree that takes them.
+  const marks = alloc(Uint32Array, (rows + 31) >>> 5);
   if (top > buf.byteLength) throw new Error('gpuPackKeyedMicrobench: the memory is too small');
   // Pixi's binding: no inverse, so every pack gathers in the painter's order.
   const b = await client.bindGpuPack(memory, {
@@ -166,7 +182,7 @@ export async function setup(rows, entities, orderKind) {
   });
   return {
     q, b, order, splitPose, splitStat, pose, slots, keyTable, stamps, updates, texUpdates, shadow, rng, gbufFlags, selfShadow,
-    zIndex, gbufOut, gbufData, held, keyRows,
+    zIndex, gbufOut, gbufData, held, keyRows, marks, spriteRows,
   };
 }
 
@@ -201,9 +217,9 @@ export function framesMs(change, pack, frames, warm = 20) {
 }
 
 export async function run({
-  rows = 14000, entities = 42600, dirty = 0.05, order = 'random', frames = 61, marked = false, gbuf = false,
+  rows = 14000, entities = 42600, dirty = 0.05, order = 'random', frames = 61, marked = false, gbuf = false, particles = 0,
 } = {}) {
-  const s = await setup(rows | 0, entities | 0, order);
+  const s = await setup(rows | 0, entities | 0, order, Math.round((rows | 0) * Math.max(0, Math.min(1, +particles))));
   const opts = { space: GPU_SPACE_WORLD, indices: s.order, indexCount: rows, type: s.q.type };
   const ctx = () => makePackContext(s.q, opts, rows, {});
   const changes = Math.round(rows * dirty);
@@ -218,6 +234,12 @@ export async function run({
       if (marked && s.q.key[i] !== KEY_NONE) s.q.key[i] = (s.q.key[i] | markBits) >>> 0;
       marks[m] = i;
     }
+    // E-193: the particles, every one marked, a third with a new alpha.
+    for (let i = s.spriteRows; i < rows; i++) {
+      if (s.q.key[i] === KEY_NONE) continue;
+      s.q.key[i] = ((s.q.key[i] & ~KEY_TEX_ONLY) | KEY_CHANGED) >>> 0;
+      if (s.rng() < 1 / 3) s.q.alpha[i] = s.rng();
+    }
   };
   const split = () => client.packSplitRowsWasm(s.b, s.q, ctx(), s.splitPose, s.splitStat, rows);
   const cases = {};
@@ -228,7 +250,7 @@ export async function run({
       tableByte: s.keyTable.byteOffset, stampByte: s.stamps.byteOffset, keyBase: entities, epoch: 0,
       updatesByte: s.updates.byteOffset, updates: 0,
       texUpdatesByte: marked === 'texture' ? s.texUpdates.byteOffset : 0, texUpdates: 0,
-      heldByte: s.held.byteOffset, heldKeys: s.keyRows,
+      heldByte: s.held.byteOffset, heldKeys: s.keyRows, marksByte: s.marks.byteOffset, markRows: rows,
     };
     let updates = 0;
     let texUpdates = 0;
@@ -315,7 +337,10 @@ export async function run({
       s.b = scatterB;
     }
   }
-  return { feature: 'gpu-pack-keyed', rows, entities, dirty, order, frames, marked: marked || false, gbuf: gbuf || false, cases };
+  return {
+    feature: 'gpu-pack-keyed', rows, entities, dirty, order, frames, marked: marked || false, gbuf: gbuf || false,
+    particles: +particles || 0, cases,
+  };
 }
 
 const fromCli =
@@ -334,6 +359,7 @@ if (fromCli) {
     frames: Number(args.frames ?? 61),
     marked: args.marked === 'texture' ? 'texture' : Boolean(args.marked),
     gbuf: args.gbuf === 'bands' ? 'bands' : Boolean(args.gbuf),
+    particles: Number(args.particles ?? 0),
   });
   for (const [name, c] of Object.entries(report.cases)) {
     const extra = c.updatesPerFrame !== undefined ? `, ${c.updatesPerFrame.toFixed(0)} updates a frame` : '';
