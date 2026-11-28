@@ -1,5 +1,7 @@
 // GPU particles (LAYER_KIND.GPU_PARTICLES), WebGPU: the same evaluation as gpuParticle.vert.glsl, from the spawn
 // record (src/util/gpuParticleLayout.js GPU_REC) and the particle's age. src/util/gpuParticleEval.js is the JS twin.
+// The records come as seven instance attributes here; gpuParticleBatch.js's gpuParticleStorageWgsl reads them from a
+// storage buffer instead where the layer's rings fit one (E-570).
 // #include pixiGroups.wgsl
 
 struct GpuParticleUniforms {
