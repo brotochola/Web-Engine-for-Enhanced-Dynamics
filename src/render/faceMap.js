@@ -525,26 +525,16 @@ export function faceVertexWgsl(source, { gbuf = false, unshadedMask = false } = 
 const UNSHADED_MASK_CUT_WGSL = `  if (((u32(aInstGbuf.x + 0.5) >> 21u) & 1u) == 0u && !twinUnshaded(twinWindow(tid))) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
 `;
 
-/** DX-GBUF's WGSL helpers (faceMap.frag.glsl twinHeight and heightNormal): normals 'height', the heights' Sobel. */
+/** DX-GBUF's WGSL helper (faceMap.frag.glsl heightNormal): normals 'height', the heights' Sobel. */
 const FACE_GBUF_HELPERS_WGSL = `
-// DX-GBUF: a twin texel's height (px), or \`here\` where it has no map (faceMap.frag.glsl twinHeight).
-fn faceTwinHeight(c: vec2<i32>, here: f32) -> f32 {
-  let m = twinRaw(c);
-  return select(here, twinZ(m), twinPresent(m));
-}
-
-// DX-GBUF: normals 'height', the Sobel of the heights around texel c (faceMap.frag.glsl heightNormal).
+// DX-GBUF: normals 'height', the Sobel of the heights around texel c (faceMap.frag.glsl heightNormal), a row of three at a
+// time (E-519: twinTexel.js twinRow3).
 fn faceHeightNormal(c: vec2<i32>, z: f32) -> vec3<f32> {
-  let a = faceTwinHeight(c + vec2<i32>(-1, -1), z);
-  let b = faceTwinHeight(c + vec2<i32>(0, -1), z);
-  let d = faceTwinHeight(c + vec2<i32>(1, -1), z);
-  let l = faceTwinHeight(c + vec2<i32>(-1, 0), z);
-  let r = faceTwinHeight(c + vec2<i32>(1, 0), z);
-  let e = faceTwinHeight(c + vec2<i32>(-1, 1), z);
-  let g = faceTwinHeight(c + vec2<i32>(0, 1), z);
-  let h = faceTwinHeight(c + vec2<i32>(1, 1), z);
-  let gx = (d + 2.0 * r + h - a - 2.0 * l - e) / 8.0;
-  let gy = (e + 2.0 * g + h - a - 2.0 * b - d) / 8.0;
+  let top = twinRow3(c + vec2<i32>(0, -1), z);
+  let mid = twinRow3(c, z);
+  let bot = twinRow3(c + vec2<i32>(0, 1), z);
+  let gx = (top.z + 2.0 * mid.z + bot.z - top.x - 2.0 * mid.x - bot.x) / 8.0;
+  let gy = (bot.x + 2.0 * bot.y + bot.z - top.x - 2.0 * top.y - top.z) / 8.0;
   return normalize(vec3<f32>(-gx, gy, 1.0));
 }
 `;

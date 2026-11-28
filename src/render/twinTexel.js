@@ -94,8 +94,9 @@ fn twinUnshaded(win: vec4<f32>) -> bool {
 `;
 
 /**
- * twinRaw in GLSL for a format: format A's texel itself, B's and C's packed height as an A texel (the normal 1, 0), or N's
- * packed normal as one (the height 0, as A keeps a normal map alone).
+ * twinRaw in GLSL for a format: format A's texel itself; B's and C's packed height code + 1 in R, G, and B 1/255 where it
+ * holds a map (twinZ reads it, E-519: no round trip through A's bytes); N's packed normal as an A texel (the height 0, as
+ * A keeps a normal map alone).
  */
 function rawGlsl(format) {
   if (format === 'A') {
@@ -114,10 +115,49 @@ function rawGlsl(format) {
   return `vec4 twinRaw(ivec2 c) {
   vec4 q = texelFetch(uMaps, ivec2(c.x >> 1, c.y), 0);
   vec2 v = (c.x & 1) != 0 ? q.ba : q.rg;
-  float code = floor(v.x * 255.0 + 0.5) * 256.0 + floor(v.y * 255.0 + 0.5);
-  if (code < 0.5) return vec4(0.0);
-  code -= 1.0;
-  return vec4(floor(code / 256.0) / 255.0, mod(code, 256.0) / 255.0, 1.0 / 255.0, 0.0);
+  return vec4(v, v.x + v.y > 0.0 ? 1.0 / 255.0 : 0.0, 0.0);
+}
+`;
+}
+
+/** twinZ in GLSL for a format: A's height bytes; B's and C's code + 1 (0 where no map: its height 0). */
+function zGlsl(format) {
+  const code = 'floor(m.r * 255.0 + 0.5) * 256.0 + floor(m.g * 255.0 + 0.5)';
+  return format === 'B' || format === 'C'
+    ? `float twinZ(vec4 m) {
+  return max(${code} - 1.0, 0.0) / ${HEIGHT_UNITS}.0;
+}
+`
+    : `float twinZ(vec4 m) {
+  return (${code}) / ${HEIGHT_UNITS}.0;
+}
+`;
+}
+
+/**
+ * E-519: twinRow3 in GLSL for a format, the heights of texels c - (1, 0), c and c + (1, 0) (`here` where one holds no
+ * map), for a Sobel by rows: B and C read two texels, each holding two heights; A and N three.
+ */
+function rowGlsl(format) {
+  if (format === 'B' || format === 'C') {
+    return `float twinCodeHeight(vec2 v, float here) {
+  return v.x + v.y > 0.0 ? (floor(v.x * 255.0 + 0.5) * 256.0 + floor(v.y * 255.0 + 0.5) - 1.0) / ${HEIGHT_UNITS}.0 : here;
+}
+vec3 twinRow3(ivec2 c, float here) {
+  bool odd = (c.x & 1) != 0;
+  int h = c.x >> 1;
+  vec4 q = texelFetch(uMaps, ivec2(h, c.y), 0);
+  vec4 o = texelFetch(uMaps, ivec2(odd ? h + 1 : h - 1, c.y), 0);
+  return vec3(twinCodeHeight(odd ? q.rg : o.ba, here), twinCodeHeight(odd ? q.ba : q.rg, here), twinCodeHeight(odd ? o.rg : q.ba, here));
+}
+`;
+  }
+  return `float twinHeightAt(ivec2 c, float here) {
+  vec4 m = twinRaw(c);
+  return twinPresent(m) ? twinZ(m) : here;
+}
+vec3 twinRow3(ivec2 c, float here) {
+  return vec3(twinHeightAt(c + ivec2(-1, 0), here), twinHeightAt(c, here), twinHeightAt(c + ivec2(1, 0), here));
 }
 `;
 }
@@ -161,17 +201,14 @@ const bool TWIN_NORMALS = ${twinKeepsNormals(format)};
 bool twinPresent(vec4 m) {
   return m.b + m.a > 0.0;
 }
-float twinZ(vec4 m) {
-  return (floor(m.r * 255.0 + 0.5) * 256.0 + floor(m.g * 255.0 + 0.5)) / ${HEIGHT_UNITS}.0;
-}
-${MAPS_MARKS_GLSL}// E-496: the twin page's texel of the atlas's texel at uv, through its frame's window (twinWindow), and that texel.
+${zGlsl(format)}${MAPS_MARKS_GLSL}// E-496: the twin page's texel of the atlas's texel at uv, through its frame's window (twinWindow), and that texel.
 ivec2 twinCoord(vec2 uv, vec4 win) {
   return ivec2(uv * vec2(textureSize(uTexture, 0))) + ivec2(win.xy);
 }
 ${rawGlsl(format)}vec4 twinTexel(vec2 uv, vec4 win) {
   return twinHas(win) ? twinRaw(twinCoord(uv, win)) : vec4(0.0);
 }
-${normalGlsl(format)}`;
+${normalGlsl(format)}${rowGlsl(format)}`;
 }
 
 /** rawGlsl in WGSL. */
@@ -192,10 +229,46 @@ function rawWgsl(format) {
   return `fn twinRaw(c: vec2<i32>) -> vec4<f32> {
   let q = textureLoad(uMaps, vec2<i32>(c.x >> 1u, c.y), 0);
   let v = select(q.rg, q.ba, (c.x & 1) != 0);
-  var code = floor(v.x * 255.0 + 0.5) * 256.0 + floor(v.y * 255.0 + 0.5);
-  if (code < 0.5) { return vec4<f32>(0.0); }
-  code -= 1.0;
-  return vec4<f32>(floor(code / 256.0) / 255.0, (code % 256.0) / 255.0, 1.0 / 255.0, 0.0);
+  return vec4<f32>(v, select(0.0, 1.0 / 255.0, v.x + v.y > 0.0), 0.0);
+}
+`;
+}
+
+/** zGlsl in WGSL. */
+function zWgsl(format) {
+  const code = 'floor(m.r * 255.0 + 0.5) * 256.0 + floor(m.g * 255.0 + 0.5)';
+  return format === 'B' || format === 'C'
+    ? `fn twinZ(m: vec4<f32>) -> f32 {
+  return max(${code} - 1.0, 0.0) / ${HEIGHT_UNITS}.0;
+}
+`
+    : `fn twinZ(m: vec4<f32>) -> f32 {
+  return (${code}) / ${HEIGHT_UNITS}.0;
+}
+`;
+}
+
+/** rowGlsl in WGSL. */
+function rowWgsl(format) {
+  if (format === 'B' || format === 'C') {
+    return `fn twinCodeHeight(v: vec2<f32>, here: f32) -> f32 {
+  return select(here, (floor(v.x * 255.0 + 0.5) * 256.0 + floor(v.y * 255.0 + 0.5) - 1.0) / ${HEIGHT_UNITS}.0, v.x + v.y > 0.0);
+}
+fn twinRow3(c: vec2<i32>, here: f32) -> vec3<f32> {
+  let odd = (c.x & 1) != 0;
+  let h = c.x >> 1u;
+  let q = textureLoad(uMaps, vec2<i32>(h, c.y), 0);
+  let o = textureLoad(uMaps, vec2<i32>(select(h - 1, h + 1, odd), c.y), 0);
+  return vec3<f32>(twinCodeHeight(select(o.ba, q.rg, odd), here), twinCodeHeight(select(q.rg, q.ba, odd), here), twinCodeHeight(select(q.ba, o.rg, odd), here));
+}
+`;
+  }
+  return `fn twinHeightAt(c: vec2<i32>, here: f32) -> f32 {
+  let m = twinRaw(c);
+  return select(here, twinZ(m), twinPresent(m));
+}
+fn twinRow3(c: vec2<i32>, here: f32) -> vec3<f32> {
+  return vec3<f32>(twinHeightAt(c + vec2<i32>(-1, 0), here), twinHeightAt(c, here), twinHeightAt(c + vec2<i32>(1, 0), here));
 }
 `;
 }
@@ -235,10 +308,7 @@ const TWIN_NORMALS: bool = ${twinKeepsNormals(format)};
 fn twinPresent(m: vec4<f32>) -> bool {
   return m.b + m.a > 0.0;
 }
-fn twinZ(m: vec4<f32>) -> f32 {
-  return (floor(m.r * 255.0 + 0.5) * 256.0 + floor(m.g * 255.0 + 0.5)) / ${HEIGHT_UNITS}.0;
-}
-${MAPS_MARKS_WGSL}// E-496: the twin page's texel of the atlas's texel at uv, through its frame's window (twinWindow), and that texel.
+${zWgsl(format)}${MAPS_MARKS_WGSL}// E-496: the twin page's texel of the atlas's texel at uv, through its frame's window (twinWindow), and that texel.
 fn twinCoord(uv: vec2<f32>, win: vec4<f32>) -> vec2<i32> {
   return vec2<i32>(uv * vec2<f32>(textureDimensions(uTexture, 0))) + vec2<i32>(win.xy);
 }
@@ -246,7 +316,7 @@ ${rawWgsl(format)}fn twinTexel(uv: vec2<f32>, win: vec4<f32>) -> vec4<f32> {
   if (!twinHas(win)) { return vec4<f32>(0.0); }
   return twinRaw(twinCoord(uv, win));
 }
-${normalWgsl(format)}`;
+${normalWgsl(format)}${rowWgsl(format)}`;
 }
 
 /**
