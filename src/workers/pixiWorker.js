@@ -193,6 +193,7 @@ import { poseBlockFloats } from '../render/spriteIndexed.js';
 import { createStaticsScatterGpu, scatterStaticsGpu } from '../render/webgpu/staticsScatterGpu.js';
 import { createPrivateArena } from '../render/sharedCopy.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
+import { FrameEncoder } from '../render/webgpu/frameEncoder.js';
 import { OPAQUE_POSE_TEXELS, opaquePassOn } from '../render/opaquePass.js';
 import {
   GPU_UNKNOWN, gpuClassOf, gpuVendorOf, offscreenWebglRendererName, webglRendererName, webgpuGpu,
@@ -331,6 +332,9 @@ class PixiRenderer extends AbstractWorker {
     // _pacedTick marks a tick that submitted nothing, which publishes no stats.
     this._framePacer = new GpuFramePacer();
     this._pacedTick = false;
+    // E-464b. WebGPU: a frame's render calls record into one command encoder, submitted once at its end (bound with the
+    // renderer; unbound, on WebGL, a no-op).
+    this._frameEncoder = new FrameEncoder();
     // W9d. With packGpuSprites 'pixi' and no pose interpolation, the entity batch's rows live in the
     // render-queue memory (the view below) and gpuPack.wasm packs them, on Pixi's own scratch.
     this._pixiGpuPack = null;
@@ -826,8 +830,9 @@ class PixiRenderer extends AbstractWorker {
    */
   setupWebGLHooks() {
     if (this._useWebGpu) {
-      // E-97b. Pixi's WebGPU renderer owns the device; nothing else here hooks it.
+      // E-97b. Pixi's WebGPU renderer owns the device; the frame's encoder (E-464b) wraps its queue.
       this._framePacer.bindDevice(this.pixiApp.renderer?.gpu?.device);
+      this._frameEncoder.bind(this.pixiApp.renderer);
       return;
     }
     this.setupDrawCallMonitoring();
@@ -1834,7 +1839,8 @@ class PixiRenderer extends AbstractWorker {
 
   /**
    * E-187: `count` updates and `texCount` texture updates of a keyed batch's statics into its storage buffer on WebGPU
-   * (staticsScatterGpu.js: a compute pass, submitted before the frame's render), the pipelines made on the first call.
+   * (staticsScatterGpu.js: a compute pass in the frame's encoder, E-464b, ahead of the passes that read them), the
+   * pipelines made on the first call.
    */
   _scatterStaticsGpu(source, updates, count, texUpdates = null, texCount = 0) {
     const renderer = this.pixiApp?.renderer;
@@ -1843,7 +1849,9 @@ class PixiRenderer extends AbstractWorker {
     if (this._staticsScatterGpu === null || this._staticsScatterGpu.device !== device) {
       this._staticsScatterGpu = createStaticsScatterGpu(device);
     }
-    scatterStaticsGpu(this._staticsScatterGpu, renderer.buffer.getGPUBuffer(source), updates, count, texUpdates, texCount);
+    scatterStaticsGpu(
+      this._staticsScatterGpu, renderer.buffer.getGPUBuffer(source), updates, count, texUpdates, texCount, this._frameEncoder,
+    );
   }
 
   /** Every frame: new GPU particle records up, each ring's live window and clock set. */
@@ -2799,6 +2807,9 @@ class PixiRenderer extends AbstractWorker {
     this._gpuCastersThisFrame = 0;
     this._gpuShadowLightsThisFrame = 0;
 
+    // E-464b: the frame's render calls into one encoder, submitted after the present (before the pacer's mark) or, when
+    // the frame throws, in the finally.
+    this._frameEncoder.beginFrame();
     try {
       this.ensureCameraBeforeFirstFrame();
       this.updateCameraTransform();
@@ -2821,8 +2832,10 @@ class PixiRenderer extends AbstractWorker {
       }
       this.applyLayerVisibility();
       this.presentStage();
+      this._frameEncoder.endFrame();
       if (paced) this._framePacer.submitted();
     } finally {
+      this._frameEncoder.endFrame();
       this.releaseRenderQueueIfHeld();
     }
   }
