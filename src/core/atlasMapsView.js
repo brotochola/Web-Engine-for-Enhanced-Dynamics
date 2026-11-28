@@ -10,14 +10,12 @@ import { twinPageTexel } from '../render/spriteMaps.js';
 export const ATLAS_MAP_MODES = Object.freeze(['colour', 'height', 'normals', 'relief', 'marks']);
 
 /**
- * The twin page's size at full resolution: heightOnly, heightAndHalfNormal and normalOnly keep two texels to one, and
- * heightAndHalfNormal's last third of rows holds the normals at half resolution.
+ * The twin page's size at full resolution: heightOnly and normalOnly keep two texels to one.
  * @param {{ width: number, height: number }} page
  * @param {string} format
  */
 export function twinFullSize(page, format) {
   if (format === 'heightOnly' || format === 'normalOnly') return { w: page.width * 2, h: page.height };
-  if (format === 'heightAndHalfNormal') return { w: page.width * 2, h: (page.height * 2) / 3 };
   return { w: page.width, h: page.height };
 }
 
