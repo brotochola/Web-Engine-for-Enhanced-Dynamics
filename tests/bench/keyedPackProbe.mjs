@@ -17,16 +17,23 @@
  *     same frames with every particle marked, each a first call where pre-render left the rows (the setting walk reads
  *     the type column and writes the particle rows' keys, which brings those key lines over for the marked side only);
  *     the two kinds of frame are reported apart;
+ *   - E-361, `--mode texalternate`: of every three keyed frames, one as pre-render marked it, one with every texture-only
+ *     sprite mark (an animation's frame) cleared for the call and its texture word sent after it as the pack sends it
+ *     (the frame draws the same), one with those rows' keys written back unchanged (the clearing walk brings their key
+ *     lines over: its share of the call); the marks' cost a call is the third's time less the second's;
  *   - the frame's drawn rows by what the pack does with each (after the timed calls, so the walk warms nothing they
  *     read): unmarked sprite rows (the key alone read), texture-only marks, full marks (every statics column read and
  *     compared with the held words), rows without a key (likewise), and the queue rows of each type among the marked;
  *     and how often a marked row's key is above the marked row's before it in the queue's order;
  *   - E-566: the marked particle rows (type 1, keyed: CPU particles and LiquidFun's) and how many of them the call sent
- *     (their key in its updates or texture updates: their statics changed) or left (the texture held them already).
+ *     (their key in its updates or texture updates: their statics changed) or left (the texture held them already);
+ *   - E-361: the keyed sprite rows (type 0) unmarked, texture-only marks (sent as a texture update, or held already),
+ *     full marks (sent whole, sent as their texture word alone, or held already), and the updates and texture updates a
+ *     call. A row's pose never marks it: the pose goes up for every drawn row.
  * Each wrapped export takes the tree's arguments as they come (a tree whose exports take more passes them on too).
  *
  *   node tests/bench/keyedPackProbe.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene \
- *     --query crowd=2.5 --query zoom=1 --query hour=22 [--query backend=webgpu] [--mode time|repeat|touch|alternate]
+ *     --query crowd=2.5 --query zoom=1 --query hour=22 [--query backend=webgpu] [--mode time|repeat|touch|alternate|texalternate]
  *     [--skip-ms 10000] [--record-ms 8000] [--output path.json]
  * From Git Bash set MSYS_NO_PATHCONV=1. A probe, not a sitting: its times are the worker's own, for a split of the
  * pack's cost, not a STEP_MS. A scene that breaks (an uncaught page error, the engine's fatal overlay) stops the run at
@@ -61,7 +68,15 @@ function installInWorker({ mode }) {
     // E-566 --mode alternate: [as marked, every particle marked]: calls, rows, ms, marked particle rows, marks the probe set.
     alt: { frame: 0, calls: [0, 0], rows: [0, 0], ms: [0, 0], particlesMarked: [0, 0], forced: [0, 0] },
     forcedRows: new Int32Array(0),
+    // E-361: the keys the call sent as texture updates (the stamp of the call), and the sprite rows (type 0, keyed) by
+    // their mark and what the call sent for them.
+    texStamp: new Int32Array(0),
+    spr: { unmarked: 0, texMarked: 0, texSent: 0, fullMarked: 0, fullSentFull: 0, fullSentTex: 0, updates: 0, texUpdates: 0 },
+    // E-361 --mode texalternate: [as marked, texture-only marks cleared, the same rows' keys rewritten unchanged].
+    tex: { frame: 0, calls: [0, 0, 0], rows: [0, 0, 0], ms: [0, 0, 0], marks: [0, 0, 0] },
   };
+  const texBits = new Float32Array(1);
+  const texBitsU = new Uint32Array(texBits.buffer);
   self.__e193Probe = P;
   const origUpload = b._uploadKeyed;
   b._uploadKeyed = function probeUploadKeyed(q, ctx) {
@@ -104,6 +119,25 @@ function installInWorker({ mode }) {
           P.forcedRows[forced++] = i;
         }
       }
+      // E-361 --mode texalternate: of every three keyed frames, the first as pre-render marked it; the second with every
+      // texture-only sprite mark cleared for the call (their texture words sent after it, as the pack would have, so the
+      // frame draws the same); the third with the same rows' keys written back unchanged (the clearing walk's own cost to
+      // the call: the key lines it brings over), so the marks' cost is the third's time less the second's.
+      const tside = P.recording && mode === 'texalternate' ? P.tex.frame++ % 3 : -1;
+      let texCleared = 0;
+      if (tside === 1 || tside === 2) {
+        const rows = P.q && P.q.count ? P.q.count | 0 : n;
+        const type = P.q && P.q.type ? P.q.type : null;
+        if (P.forcedRows.length < rows) P.forcedRows = new Int32Array(rows);
+        const both = (KEY_CHANGED | KEY_TEX_ONLY) >>> 0;
+        for (let i = 0; type !== null && i < rows; i++) {
+          if (type[i] !== 0) continue;
+          const w = u32[keyAt + i];
+          if (w === KEY_NONE || ((w & both) >>> 0) !== both || (w & KEY_MASK) >= keyBase >>> 0) continue;
+          u32[keyAt + i] = tside === 1 ? (w & ~both) >>> 0 : w;
+          P.forcedRows[texCleared++] = i;
+        }
+      }
       const t0 = performance.now();
       const out = call();
       const dt = performance.now() - t0;
@@ -127,10 +161,42 @@ function installInWorker({ mode }) {
           u32[keyAt + i] = (u32[keyAt + i] & ~KEY_CHANGED) >>> 0;
         }
       }
+      if (tside >= 0) {
+        const T = P.tex;
+        T.calls[tside]++;
+        T.rows[tside] += n;
+        T.ms[tside] += dt;
+        T.marks[tside] += texCleared;
+        if (tside === 1 && texByte && heldByte) {
+          // The cleared rows' marks back, and their texture words sent as keyed_send_marked sends them: a texture update
+          // where the held word differs, the held word then taking it (as the pack does after its rows).
+          const r = resultsByte >>> 2;
+          const tuAt = texByte >>> 2;
+          const heldAt = heldByte >>> 2;
+          const tex = P.q.textureId;
+          let tu = u32[r + 2];
+          for (let j = 0; j < texCleared; j++) {
+            const i = P.forcedRows[j];
+            const w = (u32[keyAt + i] | KEY_CHANGED | KEY_TEX_ONLY) >>> 0;
+            u32[keyAt + i] = w;
+            const s = w & KEY_MASK;
+            texBits[0] = tex[i];
+            const texW = texBitsU[0];
+            if (u32[heldAt + s * 12 + 6] !== texW) {
+              u32[tuAt + tu * 2] = s;
+              u32[tuAt + tu * 2 + 1] = texW;
+              tu++;
+              u32[heldAt + s * 12 + 6] = texW;
+            }
+          }
+          u32[r + 2] = tu;
+        }
+      }
       // E-566: the keys the call sent (its updates, KEYED_ROW_WORDS u32 with the key at word 12, then its texture updates,
       // KEYED_TEX_WORDS with the key first), stamped with this call's number.
       const keys = (keyBase >>> 0) + n;
       if (P.sentStamp.length < keys) P.sentStamp = new Int32Array(keys);
+      if (P.texStamp.length < keys) P.texStamp = new Int32Array(keys);
       const stamp = ++P.stamp;
       {
         const r = resultsByte >>> 2;
@@ -144,8 +210,13 @@ function installInWorker({ mode }) {
         const tuAt = texByte >>> 2;
         for (let j = 0; j < tus; j++) {
           const s = u32[tuAt + j * 2];
-          if (s < keys) P.sentStamp[s] = stamp;
+          if (s < keys) {
+            P.sentStamp[s] = stamp;
+            P.texStamp[s] = stamp;
+          }
         }
+        P.spr.updates += ups;
+        P.spr.texUpdates += tus;
       }
       const type0 = P.q && P.q.type ? P.q.type : null;
       // A marked particle row (keyed, type 1) the call sent nothing for: the texture held its statics already.
@@ -210,11 +281,26 @@ function installInWorker({ mode }) {
         } else if ((raw & KEY_MASK) >= keyBase >>> 0) {
           P.keyless++;
           P.keylessByType[t] = (P.keylessByType[t] | 0) + 1;
-        } else if ((raw & KEY_CHANGED) === 0) P.unmarked++;
-        else {
+        } else if ((raw & KEY_CHANGED) === 0) {
+          P.unmarked++;
+          if (t === 0) P.spr.unmarked++;
+        } else {
           if (raw & KEY_TEX_ONLY) P.texOnly++;
           else P.full++;
           P.markedByType[t] = (P.markedByType[t] | 0) + 1;
+          if (t === 0) {
+            // E-361: a sprite's mark by kind, and what the call sent for its key.
+            const s = raw & KEY_MASK;
+            const sentTex = P.texStamp[s] === stamp;
+            if (raw & KEY_TEX_ONLY) {
+              P.spr.texMarked++;
+              if (sentTex) P.spr.texSent++;
+            } else {
+              P.spr.fullMarked++;
+              if (sentTex) P.spr.fullSentTex++;
+              else if (P.sentStamp[s] === stamp) P.spr.fullSentFull++;
+            }
+          }
           if (t === 1) {
             P.particleMarked++;
             if (P.sentStamp[raw & KEY_MASK] === stamp) P.particleSent++;
@@ -285,6 +371,20 @@ function readInWorker() {
         }];
       }))
       : null,
+    // E-361: the keyed sprite rows by mark and by what the call sent for them, and the call's updates.
+    spriteRowsPerCall: Object.fromEntries(Object.entries(P.spr).map(([k, v]) => [k, per(v)])),
+    // E-361 --mode texalternate: as marked, texture-only marks cleared, their keys rewritten unchanged.
+    texAlternate: P.mode === 'texalternate'
+      ? Object.fromEntries(['asMarked', 'texMarksCleared', 'texKeysTouched'].map((k, s) => {
+        const c2 = P.tex.calls[s] > 0 ? P.tex.calls[s] : 1;
+        return [k, {
+          calls: P.tex.calls[s],
+          msPerCall: +(P.tex.ms[s] / c2).toFixed(4),
+          rowsPerCall: +(P.tex.rows[s] / c2).toFixed(1),
+          texMarksPerCall: +(P.tex.marks[s] / c2).toFixed(1),
+        }];
+      }))
+      : null,
     byExport: P.byExport,
     rowsPerCallByKind: {
       unmarked: per(P.unmarked), texOnly: per(P.texOnly), full: per(P.full), keyless: per(P.keyless), none: per(P.none),
@@ -309,7 +409,7 @@ async function main() {
     else if (a === '--headless') opts.headless = true;
   }
   if (!opts.scene || !opts.sceneExport) throw new Error('usage: --scene <path> --scene-export <Class> [--query k=v]');
-  if (!['time', 'repeat', 'touch', 'alternate'].includes(opts.mode)) throw new Error(`--mode ${opts.mode}: time, repeat, touch or alternate`);
+  if (!['time', 'repeat', 'touch', 'alternate', 'texalternate'].includes(opts.mode)) throw new Error(`--mode ${opts.mode}: time, repeat, touch, alternate or texalternate`);
   const server = await createStaticBenchmarkServer(repoRoot);
   const browser = await chromium.launch({ headless: opts.headless, args: ['--mute-audio'] });
   try {
