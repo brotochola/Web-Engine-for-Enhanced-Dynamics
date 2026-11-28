@@ -19,7 +19,7 @@
  *   node tests/bench/loadWaterfall.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene
  *     [--query "light3d=1&hour=22"] [--runs 3] [--visits cold,warm] [--settle-ms 5000] [--bundle] [--headless]
  *     [--weed-bundle files/weed.prod.bundle.esm.min.js] [--http-cache] [--canvas 1920x1080] [--output report.json]
- *     [--js-flags no-liftoff] [--series spatial0]
+ *     [--js-flags no-liftoff] [--series spatial0] [--channel chrome|chromium]
  *
  * --weed-bundle names the dist ESM bundle (implies --bundle; files/… is the file mode, buildBundle.js --files).
  * --http-cache serves like a static host (ETag, 304), so a later visit can reuse scripts, wasm and their compiled
@@ -348,8 +348,10 @@ async function main() {
   const serveRoot = args.root ? path.resolve(String(args.root)) : repoRoot;
   const server = await createStaticBenchmarkServer(serveRoot, 0, { httpCache: Boolean(args['http-cache']) });
   const url = `${server.baseUrl ?? `http://127.0.0.1:${server.port}`}/tests/bench/integratedWorkerBenchmark.html${qs.length ? `?${qs.join('&')}` : ''}`;
+  // --channel as glFrameRecorder's: chrome (the default) is the installed Chrome, the discrete GPU here; chromium
+  // Playwright's, the integrated one.
   const browser = await chromium.launch({
-    channel: 'chrome',
+    channel: typeof args.channel === 'string' ? args.channel : 'chrome',
     headless: !headed,
     args: [
       '--disable-background-timer-throttling',
