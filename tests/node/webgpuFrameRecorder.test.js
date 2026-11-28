@@ -372,3 +372,64 @@ test('--split-passes times each draw in a pass of its own, with the caller\'s st
   assert.equal(r.perFrame.draws, 3);
   assert.equal(r.top.find((t) => t.name === 'setBindGroup').redundantPerFrame, 1, 'the replays were counted as calls');
 });
+
+test('one encoder a frame (E-464b): a write to what Pixi\'s earlier commands used and another encoder\'s submit each need a flush; a repeated write does not', async () => {
+  const renderer = px.pixiApp.renderer;
+  const uniforms = device.createBuffer({ label: 'uniforms', size: 16 });
+  const bgU = device.createBindGroup({ entries: [{ binding: 0, resource: { buffer: uniforms } }] });
+  const a = new Float32Array([1, 2, 3, 4]);
+  const b = new Float32Array([5, 6, 7, 8]);
+  // Pixi's encoder system holds the encoder it records into, and the pass while one is open.
+  const pixiPass = (enc) => {
+    renderer.encoder = { commandEncoder: enc, renderPassEncoder: null };
+    const p = enc.beginRenderPass({ colorAttachments: [{ view: lightView, loadOp: 'load', storeOp: 'store' }] });
+    renderer.encoder.renderPassEncoder = p;
+    p.setPipeline(lighting);
+    p.setBindGroup(0, bgU);
+    p.draw(3);
+    return p;
+  };
+  const end = (enc, p) => {
+    p.end();
+    renderer.encoder.renderPassEncoder = null;
+    device.queue.submit([enc.finish()]);
+    renderer.encoder.commandEncoder = null;
+  };
+  const frame2 = () => {
+    device.queue.writeBuffer(uniforms, 0, a); // nothing of this frame submitted yet: no hazard
+    const e1 = device.createCommandEncoder();
+    end(e1, pixiPass(e1));
+    const e2 = device.createCommandEncoder();
+    const p2 = pixiPass(e2);
+    device.queue.writeBuffer(uniforms, 0, b); // e1 used it: a flush, inside e2's pass
+    end(e2, p2);
+    device.queue.writeBuffer(uniforms, 0, b); // e2 used it, but the bytes are the last ones: dropped
+    const other = device.createCommandEncoder();
+    const c = other.beginComputePass({ label: 'weed-statics-scatter' });
+    c.setPipeline(scatter);
+    c.dispatchWorkgroups(1);
+    c.end();
+    device.queue.submit([other.finish()]); // not Pixi's, after Pixi's commands: a flush
+    px.frameNumber++;
+  };
+  const loop = setInterval(frame2, 4);
+  let r;
+  try {
+    r = await recordInWorker({ ms: 300, mode: 'counts' });
+  } finally {
+    clearInterval(loop);
+    delete renderer.encoder;
+  }
+  const o = r.oneEncoder;
+  near(o.pixiSubmitsPerFrame, 2, 'Pixi\'s command buffers a frame');
+  near(o.foreignSubmitsPerFrame, 1, 'the other encoder');
+  near(o.flushesPerFrame, 2, 'flushes a frame');
+  near(o.byKindPerFrame.write, 1, 'the changed write');
+  near(o.byKindPerFrame['foreign submit'], 1, 'the other encoder\'s submit');
+  near(o.identicalPerFrame, 1, 'the repeated write');
+  const row = o.rows.find((x) => x.key.includes('uniforms'));
+  assert.ok(row, o.rows.map((x) => x.key).join(' | '));
+  near(row.flushesPerFrame, 1, 'the uniforms\' flush');
+  near(row.midPassPerFrame, 1, 'inside a pass');
+  near(row.identicalPerFrame, 1, 'the uniforms\' repeat');
+});
