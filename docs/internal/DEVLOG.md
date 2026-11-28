@@ -6,6 +6,32 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Saturday 28 November 2026 (afternoon) — One Sun, and WebGL by Default
+
+**The sun has one shadow model now.** A volume's shadow on the cheap shadow layer was shorter than the same shadow in
+the sun's map under an oblique camera, about 1.2 times, and off at most hours, because the layer drew a straight line
+between two ratios over the sun's elevation and the map used the real 1/tan with the camera's height scale. Making the
+layer use the map's sums fixed the length, and the two knobs that only the layer read went away:
+`shadowMinLengthRatio`, which promised a minimum the map never kept, and `shadowStretchAlphaFactor`, a fade most of my
+scenes turned off. The layer's shadow is now as dark as the map's too: at 16 h the shaded floor keeps 45 % of the sunlit
+floor's light on both, where the layer kept 69 %. A noon shadow comes from the sun not reaching the top of the sky;
+Sun Street now stops it at 70 degrees (N-468).
+
+**WebGL is the default renderer.** Measured scene by scene on a GTX 1650 and an integrated Radeon, WebGL drew as many
+frames or more everywhere except Predator on the Radeon, and WebGPU lost a third of bunnyMark's frames on both. So a
+scene that says nothing draws with WebGL, and switches to WebGPU by itself, with a line saying why, when it has a compute
+shader or a look written only in WGSL (DX-BACKENDDEFAULT). What I thought was WebGPU leaving the GPU idle turned out to
+be a measurement comparing milliseconds a tick with milliseconds a frame; the real gaps are GPU work: the opaque pass
+that only exists on WebGL (25 ms against 5 in bunnyMark) and particles that cost a quarter more per instance (E-568,
+E-569, E-570).
+
+**Smaller wins.** WebGPU records the whole frame into one command encoder and submits every four passes, which takes a
+third of the work off Chrome's GPU process on the GTX (E-464). Animation frames are compared against one word a sprite
+instead of a 48-byte row scattered over 11 MB: 0.38 ms a frame off the renderer in Predator with the 3D light on WebGL
+(E-361). Decorations that changed once stopped being re-sent every frame (N-469). The lighting's face map draws flat
+sprites with their corners' depth where sprites are few and large, a fifth to a third of that pass in houseLight, and
+leaves crowds as they were (E-378).
+
 ## Saturday 28 November 2026 (morning) — Chrome Was Copying Our Buffers at Every Draw
 
 **A buffer marked "this changes" is copied whole each time it is drawn.** On Windows, Chrome's WebGL runs on Direct3D 11
