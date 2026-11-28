@@ -16156,7 +16156,8 @@
         "R-1591",
         "R-1566",
         "R-2026",
-        "R-2067"
+        "R-2067",
+        "R-2073"
       ]
     },
     {
@@ -23179,7 +23180,8 @@
     {
       "refs": [],
       "records": [
-        "R-1904"
+        "R-1904",
+        "R-2074"
       ],
       "date": "2026-11-18",
       "aliases": [
@@ -26348,6 +26350,40 @@
       "aliases": [
         "ANGLE dynamic buffers",
         "STATIC hint instanced"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-28",
+      "id": "E-566",
+      "title": "Every CPU particle is marked changed every frame, so the keyed pack compares thousands of unchanged particles: in Predator light3d the pack is 1.6 ms a call on WebGL against 0.6 for its kernel",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the E-193 agent (R-2070): about 4 000 particles a frame compared and found unchanged in Predator crowd 2.5 light3d, because wasm/preRenderEmit.c marks every particle's row",
+      "next": "Step 0: count the particles a frame whose row changed (pose, frame, tint) against those marked, in Predator crowd 2.5 light3d and by night at zoom 1 (keyedPackProbe, keyedScatterProbe). Then a change flag a slot written by the particle worker (or a sequence number a slot) that pre-render reads before marking; the pack's time a call with keyedPackProbe on both backends, pictures identical (compareCaptures, particleCaptureScene and Predator).",
+      "aliases": [
+        "particle marks every frame",
+        "particle change flag"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-28",
+      "id": "E-567",
+      "title": "The keyed pack has no by-row path on WebGPU: it gathers 16 bytes of pose a row in draw order (Predator light3d 2.2 ms a call against WebGL's 1.6)",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the E-193 agent (R-2070): instancedSpriteBatch.js takes the by-row keyed path only when !useWebGpu",
+      "next": "Read why the by-row path is WebGL only (the pose texture against WebGPU's storage buffer); if the poses can be written by row on WebGPU too, the pack a call with keyedPackProbe on WebGPU before and after, the renderer's STEP_MS on WebGPU light3d, pictures identical.",
+      "aliases": [
+        "webgpu by-row keyed",
+        "keyed pack webgpu poses"
       ]
     }
   ],
@@ -45512,6 +45548,24 @@
       "title": "Dropped at the premise: the in-pass encoding a bundle replaces is 0.16 ms a frame in Predator light3d on WebGPU (GTX 1650), no pass has more than 3 instanced draws; encoders and submits cost 0.67 ms (E-464's next step)",
       "verdict": "dropped",
       "text": "An agent measured E-516's premise on main a37e7565 (no code; branch opt/e516 left clean and renamed for E-464's next step).\n- **Encoder calls a frame** (webgpuFrameRecorder --gpu-passes, installed Chrome, GTX 1650, WebGPU, 3 s after 15 s): Predator crowd 2.5 light3d 244.7 WebGPU calls, 8.9 render passes, 19.8 draws, 9.9 submits; the in-pass calls a bundle would replace 132.6 (setBindGroup 57.4, setVertexBuffer 24.7, setPipeline 19.8, drawIndexed 19.8, setIndexBuffer 10.9); setStencilReference 16.8 and setViewport 8.9 stay outside. Draws by pass: canvas 9.9 (mostly Pixi's 2D batcher, changing every frame), unshadedMask 3, lamp map 2 + 1 volumes, G-buffer 1, light 1, sun maps 0.6 + 0.4: no instanced pass has more than 3 draws. By night at zoom 1: 159 calls, 5.5 passes, 10.7 draws, 6.5 submits, 85.4 in-pass.\n- **CPU** (integrated runner --headed --trace-cpu --src, same GPU, 8 s after 12 s; every sample whose stack holds one of Pixi's in-pass encoder functions, uniform syncs and uploads under them counted apart because a bundle still runs them), ms a frame of the Pixi worker, light3d / night zoom 1: busy 13.43 / 10.69; all of Pixi's render calls 1.40 / 1.14; the in-pass encoding a bundle replaces 0.163 / 0.166; uniform syncs under it 0.098 / 0.089; uploads 0.009 / 0.016; beginning and ending passes 0.207 / 0.123; command encoders, finish and submit 0.665 / 0.559.\n- **Verdict:** at most 0.16 ms a frame (about 1.2 % of a 13.7 ms renderer) before the replay's own costs (executeBundles, indirect writes, structure checks), about 0.1 ms realistic; the biggest instanced pass alone 0.02-0.05 ms. Under the 3 % bar (0.41 ms). No ABAB, captures or suites: nothing changed.\n- Open: Pixi's per-render-call overhead is about four times the in-pass encoding (beginRenderPass about 0.19 ms a frame, finish and submit 0.21, createCommandEncoder 0.09; in light3d the render-target bind inside the global-uniforms push 0.34 ms, mostly starting the render pass): E-464's next step (one encoder and one submit a frame) reaches it. Bundles may pay in a scene with many draws a pass; none of the engine's passes is like that today."
+    },
+    {
+      "id": "R-2073",
+      "date": "2026-11-28",
+      "time": "12:49",
+      "timeFrom": "recorded",
+      "title": "Decided 2026-11-28 (the owner left it to me): the relaxed rule not taken; the nearest-first draw stays parked on opt/e378; next, the G-buffer pass nearest first (unblended, so its pixels never change), premise first",
+      "verdict": "note",
+      "text": "The relaxed rule (opaque rows nearest first, then the translucent ones in painter order) would let the barrio use the nearest-first draw: at most 0.83 -> 0.64 ms on the Radeon (Vega, Ryzen 7 4800H), level on the GTX 1650, for a Pixi State bit on both backends, a per-frame order stream and new pipelines, and a picture that changes where a translucent row stands in front of a solid one the painter draws later (that one is today's artifact: the floor shows through the graffiti instead of the solid behind it). Not worth its code for 0.2 ms on one GPU in one scene. Next (the agent's plan): the G-buffer pass drawn nearest first, which blends nothing, so no per-frame check; premise first: the pass's ms and how many of its instances have vertex depth (frames without heights, where early depth can reject) in the barrio and Predator light3d."
+    },
+    {
+      "id": "R-2074",
+      "date": "2026-11-28",
+      "time": "12:49",
+      "timeFrom": "recorded",
+      "title": "Decided 2026-11-28 (the owner left it to me): built as the last lights item, the sprite programs' discard measured in flat scenes and kept to where the mark is needed",
+      "verdict": "note",
+      "text": "N-299 stays a 4-6 h fix (R-1904): the entities mark the stencil from their colour draw (always, replace 1) through a marked Pixi patch on both backends, the sprite programs discard their transparent texels, lightEdges.js reads the mark in a flat view. Done after the lights items with bigger reach (E-566, E-519's merge, E-464's next step, DX-VOLRECEIVE's check). The discard can cost fill in flat scenes: measured there (glFrameRecorder --gpu-draws), and enabled only in a flat view with walls and lighting.resolution under 1 if it costs."
     }
   ],
   "leads": [
