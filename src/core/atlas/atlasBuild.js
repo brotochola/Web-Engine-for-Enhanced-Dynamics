@@ -785,22 +785,35 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
 }
 
 /**
- * E-497: the twin page's format for an atlas: the one asked for (assets.twinFormat), but A where it is no format, or for
- * B where a sheet brings a normal map (B keeps heights alone), said once.
+ * E-519: whether a frame's maps fit format B (one map that is heights: a height map or a relief map, the normals their
+ * Sobel) or N (a normal map alone).
+ * @param {{ heightImg?: unknown, reliefImg?: unknown, normalImg?: unknown }} maps
+ */
+const heightsAlone = (maps) => !maps.normalImg && !maps.heightImg !== !maps.reliefImg;
+const normalsAlone = (maps) => !!maps.normalImg && !maps.heightImg && !maps.reliefImg;
+
+/**
+ * E-497: the twin page's format for an atlas: the one asked for (assets.twinFormat), but A where it is no format, or
+ * where the sheets' maps do not fit it, said once: B keeps one height a texel (a sheet with a normal map, or with both a
+ * height and a relief map, needs more), N one normal (E-519: a sheet with a height or relief map needs more).
  */
 export function twinFormatFor(asked, imagesToPack) {
-  if (asked !== 'A' && asked !== 'B' && asked !== 'C') {
-    if (asked !== undefined && asked !== null) console.warn(`WeedJS: assets.twinFormat is 'A', 'B' or 'C', not ${JSON.stringify(asked)}: the twin page is A`);
+  if (asked !== 'A' && asked !== 'B' && asked !== 'C' && asked !== 'N') {
+    if (asked !== undefined && asked !== null) console.warn(`WeedJS: assets.twinFormat is 'A', 'B', 'C' or 'N', not ${JSON.stringify(asked)}: the twin page is A`);
     return 'A';
   }
-  if (asked === 'B' && imagesToPack.some((d) => d.maps && d.maps.normalImg)) {
-    console.warn("WeedJS: assets.twinFormat 'B' keeps heights alone, and a sheet brings a normal map: the twin page is A");
+  if (asked === 'B' && imagesToPack.some((d) => d.maps && !heightsAlone(d.maps))) {
+    console.warn("WeedJS: assets.twinFormat 'B' keeps a height map or a relief map alone, and a sheet brings more: the twin page is A");
+    return 'A';
+  }
+  if (asked === 'N' && imagesToPack.some((d) => d.maps && !normalsAlone(d.maps))) {
+    console.warn("WeedJS: assets.twinFormat 'N' keeps a normal map alone, and a sheet brings a height or relief map: the twin page is A");
     return 'A';
   }
   return asked;
 }
 
-/** E-497: a format-A twin page (_paintMapsPage's, with its texels) in format B or C, its canvas and (`keep`) texels. */
+/** E-497: a format-A twin page (_paintMapsPage's, with its texels) in format B, C or N, its canvas and (`keep`) texels. */
 export function twinPageIn(twin, format, keep, withCanvas = true) {
   const page = twinPageInFormat(twin.texels, twin.width, twin.height, format);
   let canvas = null;

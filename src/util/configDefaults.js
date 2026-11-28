@@ -264,7 +264,7 @@ export const ASSETS_DEFAULTS = Object.freeze({
   /**
    * E-497: the twin page's format (src/render/twinTexel.js), a tournament: 'A' (default) RGBA8, height and normal; 'B'
    * heights alone, 2 bytes a texel, normals from the shader's Sobel (not with a normal map: A then); 'C' heights and normals
-   * at half resolution below them.
+   * at half resolution below them; 'N' (E-519) normals alone, 2 bytes a texel (not with a height or relief map: A then).
    */
   twinFormat: 'A',
   /**
