@@ -468,8 +468,9 @@ export class Sun {
     }
 
     /**
-     * How dark a sun-cast shadow is now: 0 with the sun off or under SHADOW_MIN_INTENSITY. The ShadowCaster pass and
-     * alphaBySun: 'shadow' both read this, so a layer drawn in black is exactly as dark as a person's shadow.
+     * How dark a sun-cast shadow is now: 0 with the sun off or under SHADOW_MIN_INTENSITY. alphaBySun: 'shadow' reads it
+     * (the volumes' layer without shadow maps): a layer drawn in black darkens every light under it by this much. The sun's
+     * shadow map takes out shadowAlpha of the sun's light alone instead (N-468: the two differ by design).
      */
     static get shadowOpacity() {
         if (!this.enabled) return 0;
