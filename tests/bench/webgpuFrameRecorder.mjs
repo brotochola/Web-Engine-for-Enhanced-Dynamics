@@ -49,7 +49,9 @@
  *
  *   node tests/bench/webgpuFrameRecorder.mjs --scene /demos/gpuGalaxyScene/gpuGalaxyScene.js --scene-export GpuGalaxyScene
  *     [--query k=v&k2=v2] [--warmup-ms 12000] [--record-ms 3000] [--gpu-passes | --gpu-draws | --split-passes]
- *     [--no-dev-features | --chrome-args "<flags>"] [--output wgpu.json]
+ *     [--no-dev-features | --chrome-args "<flags>"] [--output wgpu.json] [--channel chrome|chromium]
+ * --channel as glFrameRecorder's: chrome (the default) is the installed Chrome, the discrete GPU here; chromium
+ * Playwright's, the integrated one.
  * From Git Bash set MSYS_NO_PATHCONV=1. Headed Chrome. A scene whose backend is WebGL by default needs
  * --query backend=webgpu.
  */
@@ -72,7 +74,7 @@ export async function recordWebGpuFrames(opts) {
   // which reports it only with unsafe APIs allowed (Chrome 157: not with the developer features alone).
   const flags = opts.chromeArgs || (opts.devFeatures === false ? [] : ['--enable-webgpu-developer-features', '--enable-unsafe-webgpu']);
   const args = ['--mute-audio', ...flags, ...benchWindowArgs()];
-  const browser = await chromium.launch({ headless: false, channel: 'chrome', args });
+  const browser = await chromium.launch({ headless: false, channel: opts.channel ?? 'chrome', args });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     page.on('pageerror', (e) => console.error('[page error]', e.message));
@@ -173,7 +175,7 @@ async function main() {
   const args = parseArgs();
   if (!args.scene || !args['scene-export']) {
     console.error('usage: webgpuFrameRecorder.mjs --scene <module> --scene-export <Class> [--query k=v] [--warmup-ms N] [--record-ms N] ' +
-      '[--gpu-passes | --gpu-draws | --split-passes] [--no-dev-features | --chrome-args "<flags>"] [--output file]');
+      '[--gpu-passes | --gpu-draws | --split-passes] [--no-dev-features | --chrome-args "<flags>"] [--output file] [--channel chrome|chromium]');
     process.exit(2);
   }
   const r = await recordWebGpuFrames({
@@ -186,6 +188,7 @@ async function main() {
     devFeatures: !args['no-dev-features'],
     // --chrome-args "<flags>": Chrome's WebGPU flags instead of the developer features and unsafe APIs.
     chromeArgs: typeof args['chrome-args'] === 'string' ? args['chrome-args'].split(/\s+/).filter(Boolean) : null,
+    channel: typeof args.channel === 'string' ? args.channel : 'chrome',
   });
   if (r.error) {
     console.error(r.error);
