@@ -22511,7 +22511,9 @@
         "webgl or webgpu",
         "backend default"
       ],
-      "records": []
+      "records": [
+        "R-2082"
+      ]
     },
     {
       "id": "DX-AGENTEVAL",
@@ -26429,6 +26431,24 @@
       "aliases": [
         "change_mark re-mark",
         "decorations marked every frame"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-28",
+      "id": "E-568",
+      "title": "WebGPU frames leave the GPU idle between their passes in GPU-bound scenes: bunnyMark on the Radeon 27 ms of passes spread over a 65 ms span, gpuGalaxy 16 over 40, Predator light3d night 14 over 28; bunnyMark on the GTX 1650 15.6 over 25.1; WebGL draws the same work in less time",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the DX-BACKENDDEFAULT agent (R-2082) on main 3d3790e0, after E-464 part 2 (one encoder a frame, a submit every 4 passes): gpuGalaxy on the Radeon has the same GPU work on both backends (16.2 against 15.9 ms) and draws 23 frames a second on WebGPU against 31 on WebGL",
+      "next": "Find what the GPU waits on inside a WebGPU frame: the submits' timing against the passes (webgpuFrameRecorder --gpu-passes spans and gaps by submit), queue.writeBuffer/writeTexture staging before passes, the swap chain's present and getCurrentTexture wait, Dawn's own fences (a Chrome trace of the GPU process with the gpu category); then the fix that keeps the GPU fed (submit earlier in GPU-bound frames, fewer staging copies, the texture acquired later); bunnyMark and gpuGalaxy drawn fps on both GPUs, WebGPU against WebGL, pictures identical.",
+      "aliases": [
+        "webgpu gpu idle",
+        "webgpu span gaps",
+        "webgpu frame span"
       ]
     }
   ],
@@ -45717,6 +45737,19 @@
         "db83979d",
         "7e6a66d4",
         "8273db82"
+      ]
+    },
+    {
+      "id": "R-2082",
+      "date": "2026-11-28",
+      "time": "17:03",
+      "timeFrom": "recorded",
+      "title": "Measured: WebGL wins or ties on the GTX 1650 in every owner scene and on the Radeon in the fill-heavy ones (bunnyMark -38 %/-30 % drawn frames on WebGPU, gpuGalaxy -25 % on the Radeon); WebGPU wins Predator on the Radeon (+3..+17 % frames); recommend default 'webgl', the owner decides",
+      "verdict": "note",
+      "text": "An agent measured WebGL against WebGPU on main 3d3790e0 (after E-464 part 2) for DX-BACKENDDEFAULT; tools on bench/backenddefault (858da18a ?backend=webgpu for Boids and liquidFunStressScene, WebGL still their default; fdb29d0d --channel chrome|chromium for webgpuFrameRecorder and loadWaterfall). Integrated runner --src --headed, 10 s warm-up and 10 s window at 1920 x 1080, WebGL then WebGPU back to back, 2 rounds a side (4 for Predator); glFrameRecorder --gpu-draws (the draws summed) for WebGL, webgpuFrameRecorder --gpu-passes (passes summed, the frame's span) for WebGPU; gpuProcessTrace; loadWaterfall 2 cold runs. Medians (ranges in tables.md in the scratchpad's backend/).\n- **GTX 1650 (installed Chrome), renderer ms WebGL / WebGPU, drawn fps:** Predator day 3.81 / 4.52, 60.0 / 59.8; Predator light3d night 4.03 / 5.89 (WebGPU dearer +36..+61 % in 4 of 4 pairs), 60.0 / 59.8, GPU 5.77 draws / 6.08 passes at 1785 MHz; barrio night 1.62 / 2.09; Boids 0.44 / 1.00; bunnyMark 4.53 / 5.25, drawn 60.0 / 37.2 (GPU 38 % against 99 % busy; passes 15.61 over a 25.12 ms span); gpuGalaxy 1.02 / 1.26, drawn 60.0 / 57.4; LiquidFun 0.49 / 1.04. WebGPU's renderer dearer in 13 of 16 pairs.\n- **Radeon (Vega, Ryzen 7 4800H; Playwright's Chromium):** Predator day renderer 6.23 / 5.02, drawn 55.2 / 58.3, GPU process 663 / 439 ms/s; Predator light3d night 13.17 / 11.54, drawn 31.0 / 34.5 (WebGPU cheaper in 8 of 8 pairs, -3..-31 %, more frames in 8 of 8, +3..+17 %); barrio 1.12 / 1.32; Boids 0.30 / 0.33; bunnyMark drawn 20.7 / 14.5 (passes 27.33 over a 65.07 ms span); gpuGalaxy drawn 31.0 / 23.3 (GPU work 15.93 draws / 16.18 passes, span 39.58); LiquidFun level.\n- **First frame** (2 cold runs): WebGPU 1.3-1.5 s sooner in the barrio, 0.4 s in gpuGalaxy, 0.6 s later in Predator day on the GTX, others within 0.2 s.\n- **Pictures:** nothing failed or rendered wrong on either backend; run screenshots agree within about 1 % in mean and top-tenth brightness; still scenes WebGL against WebGPU (GTX, headless): dxCaptureScene 22 h 75 px (max 49), 12 h 74 (max 95), houseLightScene 22 h 1 127 (max 18), light3dCompareScene still=1 371 383 px mostly 1-3 levels (413 at 16 or more; mean 14.55 against 14.56).\n- **Recommendation (the agent's, mine too): default renderer.backend 'webgl', WebGPU where a scene needs compute.** Fill-heavy scenes lose a lot on WebGPU on both GPUs (bunnyMark -38 % frames on the GTX, -30 % on the Radeon; gpuGalaxy -25 % on the Radeon), WebGL is never worse for the player on the GTX, and choosing by adapter fails (the Radeon that wins Predator on WebGPU loses 25-30 % of frames in bunnyMark and gpuGalaxy). Predator, the barrio, bunnyMark, Boids and LiquidFun pin 'webgl' already; gpuGalaxy is the owner scene on the default. A default change is API: the owner's call.\n- **Found:** WebGPU leaves the GPU idle inside its frames in GPU-bound scenes (the spans above): filed as E-568.",
+      "commits": [
+        "858da18a",
+        "fdb29d0d"
       ]
     }
   ],
