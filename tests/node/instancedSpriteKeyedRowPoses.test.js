@@ -63,6 +63,9 @@ async function setup(seed) {
     updatesByte: alloc(Uint32Array, N * GPU_KEYED_ROW_WORDS).byteOffset,
     // E-492: the words the statics hold (12 u32 a key).
     heldByte: alloc(Uint32Array, gpuIndexedStaticRows(ENTITIES + DECORATIONS + N) * 12).byteOffset,
+    // E-193: the pack's marks, a bit a queue row.
+    marksByte: alloc(Uint32Array, (N + 31) >>> 5).byteOffset,
+    markRows: N,
     headerByte: header.byteOffset,
     shadowByte: -1,
     texUpdatesByte: alloc(Uint32Array, N * GPU_KEYED_TEX_WORDS).byteOffset,
