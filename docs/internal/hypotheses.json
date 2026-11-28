@@ -20076,7 +20076,8 @@
         "R-1215",
         "R-1315",
         "R-1426",
-        "R-1952"
+        "R-1952",
+        "R-2079"
       ]
     },
     {
@@ -45664,6 +45665,21 @@
         "f60617c4",
         "11d8976c",
         "94bc72d1"
+      ]
+    },
+    {
+      "id": "R-2079",
+      "date": "2026-11-28",
+      "time": "14:47",
+      "timeFrom": "recorded",
+      "title": "Part 2 kept: one command encoder a frame on WebGPU, submitted every 4 passes and at the frame's end (light3d 10 -> 3 submits; GTX 1650 GPU process -30 %, GPU span 9-10 -> 7.2 ms; Radeon drawn frames level, the GPU done earlier); the single submit cost the Radeon 2 % of its drawn frames",
+      "verdict": "kept-hygiene",
+      "text": "An agent did E-464's next step on opt/e464b from main a37e7565 (4f80385a the tool: webgpuFrameRecorder counts what one encoder a frame would have to submit early; a87cbdd2 the change; fffa2f6a the early-submit policy), merged f5893c8b. All on WebGPU; light3d is Predator crowd=2.5&light3d=1.\n- **Premise, corrected:** E-516's 0.665 ms of encoders, finish and submit held the render-target bind (0.35 ms): 0.31 ms a frame in light3d, 0.27 by night. The renderer untraced is 4.3 ms from the save and 5.7 fresh in light3d, 2.3 by night: under the floor. A plain page of 10 tiny passes (Chrome 158, GTX 1650): an encoder and a submit a pass 69-72 us, one submit 52-53, one encoder 44 (about 2.6 us a render call). On the old code one encoder would have had to submit early 4 times a frame in light3d (3 from Pixi's uniform batch, rewritten from offset 0 in every render call; 1 the lamp tiles written again by lampMap._drawVolumes after the keyed lamp map read them), 2.2 by night.\n- **The change:** src/render/webgpu/frameEncoder.js: pixiWorker.update() opens a frame, every render call records into one encoder; a queue write, destroy or map of something an earlier call used submits first (between passes the encoder as it stands; inside a pass it ends the pass, submits, begins it again loading its contents and sets pipeline, buffers, bind groups and stencil again); a small uniform write repeating the buffer's bytes is dropped. The statics scatter's compute pass records into the frame's encoder (staticsScatterGpu.js). Pixi patched (scripts/buildPixi.mjs patchPixiFrameEncoder: the encoder system, the batch adaptor's texture group, the uniform batch keeping its offsets for the frame, uploading only what each call added, twice as big). Tests: tests/node/frameEncoder.test.js on Pixi's real encoder system and uniform batch.\n- **Single submit at the frame's end (a87cbdd2):** light3d 10 -> 2 submits a frame, 248 -> 221 WebGPU calls; by night 6.1 -> 1, 151 -> 131. Chrome's GPU process (CrGpuMain, gpuProcessTrace ABAB) GTX 1650 light3d 328, 246, 413, 294 -> 233, 179, 211, 207 ms/s (median -33 %), by night 270.5, 201.2 -> 120.5, 123.5; Radeon (Vega, Ryzen 7 4800H) light3d 490.1 -> 464.4 median (-5.3 %, 3 of 4), PutChanged a third lower but Present 162, 185, 164, 122 -> 227, 214, 219, 235 ms/s. The Radeon's drawn fps (runPredatorAbab --owner presented, from the save) 54.29, 54.19, 52.98, 53.48 -> 52.99, 53.73, 52.09, 52.26 (-2.0 %, fewer in 4 of 4): not kept this way.\n- **Kept, the policy (fffa2f6a):** after a render call the frame's encoder is submitted once it holds 4 passes (SUBMIT_AFTER_PASSES, an internal constant): light3d 3 submits a frame, by night 2. Radeon drawn 53.58, 52.49, 53.79, 53.79 -> 53.79, 52.98, 53.58, 52.69 (paired +0.0 %), presented 60; frame start to GPU done 55.5, 46.6, 47.6, 45.8 -> 44.9, 44.8, 44.9, 45.3 ms (earlier in 4 of 4); GTX 1650 drawn 59.99, 59.79 -> 59.99, 59.89. The GTX 1650's GPU span (webgpuFrameRecorder --gpu-passes, first pass begin to last end) 10.04, 8.96 -> 7.20, 7.27 ms with the passes summed level (6.65, 6.63 -> 6.61, 6.67): the gaps between submits gone. CrGpuMain light3d GTX 1650 -34.0, -26.4, -11.6, -49.8 % (257.3 -> 181.2 median, -29.6 %); Radeon +3.0, -1.8, +3.0, -4.7 % (508.6 -> 509.9): PutChanged about 279 -> 184, Present about 120 -> 225 (likely waiting).\n- **The renderer's STEP_MS - WAIT_MS** (ABAB, GTX 1650, below the floor in every sitting, NEUTRAL): light3d from the save 4.28 -> 3.75, fresh 5.73 -> 5.88 (ACTIVE_PARTICLES 645 -> 825), night fresh 2.33 -> 1.93. The frame encoder's own JS about 0.09 ms a frame; encoders, finish and submit 0.30 -> 0.14.\n- Pictures (compareCaptures --vs 4f80385a --headless, WebGPU): dxCaptureScene default and hour=22, faceLightScene, particleCaptureScene, light3dCompareScene still=1, houseLightScene hour=22: 0 of 921 600 px; WebGL dxCaptureScene default and hour=22 0. The barrio (buenosAiresScene) in lockstep (lockstepVisual, 90 injected steps, dayMinutes=0): change against base 3 933 px by day where base against base reads 3 935 (a fountain and the panel's figures), 65 849 against 65 630 at hour 22. Tests on fffa2f6a: node 3733/0, demos 149/0.\n- Open: the lamp tiles cost light3d one early submit a frame (double-buffering that texture in lampMap.js removes it); a submit from another encoder while a pass is open goes through unflushed (counted: 0 in Predator).",
+      "commits": [
+        "4f80385a",
+        "a87cbdd2",
+        "fffa2f6a",
+        "f5893c8b"
       ]
     }
   ],
