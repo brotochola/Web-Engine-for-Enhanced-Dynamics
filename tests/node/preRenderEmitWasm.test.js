@@ -1110,6 +1110,149 @@ test('N-238: a decoration slot or LiquidFun particle out of view in the frame Pi
   for (const p of changed) assert.ok(!again.has(DECOS + p), `particle ${p}: not marked again`);
 });
 
+/**
+ * N-469: a scene with keyed decorations and keyed LiquidFun particles, emitted frame by frame, with Pixi's statics texture
+ * for their keys (decoration slot d at d, LiquidFun particle p at DECOS + p) as the marked rows of the frames it draws
+ * leave it. `emitAt(frame, since, drawn)`: the queue frame, the one Pixi last drew keyed (E-312), whether Pixi draws this
+ * one keyed; it returns each key drawn and whether its first row was marked (a later row of a key is never marked), and
+ * with `drawn` fails on any row whose statics the copy does not hold. `announce()`: physics says a LiquidFun static moved.
+ */
+async function keyedDecoLfScene() {
+  const k = await setup({ ySort: true, keyed: true, keyedDecorations: true, liquidFun: true, keyedLiquidFun: true });
+  const { worker: w, b, source, count, maxItems } = k;
+  const n = Math.min(count, maxItems);
+  const kernelSource = { ...source, persist: true };
+  const lf = w.liquidFun;
+  const white = w._resolveBuiltinTextureId('_whiteCircle');
+  const cType = w._renderableType;
+  const cIndex = w._renderableIndex;
+  SpriteRenderer.keyedDirty.fill(1);
+  const copy = new Uint32Array((DECOS + LFN) * 12);
+  const ours = (r) => cType[r] === 2 || cType[r] === 7;
+  const keyOf = (r) => (cType[r] === 2 ? cIndex[r] : DECOS + cIndex[r]);
+  const emitAt = (frame, since, drawn) => {
+    setEmitKeyFrames(b, frame, since);
+    assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
+    assert.ok(writeEmitLiquidFunColumns(b, lf, w._prevLfX, w._prevLfY, 0, w._poseAlpha, white));
+    const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS;
+    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
+    const marked = new Map();
+    for (let r = 0; r < n; r++) {
+      if (!ours(r)) continue;
+      const raw = w.renderQueueKey[r];
+      const key = keyOf(r);
+      if (!marked.has(key)) marked.set(key, raw >= KEY_CHANGED);
+      else assert.ok(raw < KEY_CHANGED, `frame ${frame} row ${r}: key ${key}'s later row is not marked again`);
+      if (drawn && raw >= KEY_CHANGED) copy.set(rowStatics(w, r), key * 12);
+    }
+    for (let r = 0; drawn && r < n; r++) {
+      if (!ours(r)) continue;
+      const want = rowStatics(w, r);
+      const key = keyOf(r);
+      for (let j = 0; j < 12; j++) {
+        if (copy[key * 12 + j] !== want[j]) {
+          assert.fail(`frame ${frame}: row ${r}'s ${cType[r] === 2 ? 'decoration' : 'LiquidFun particle'} ${cIndex[r]}, statics word ${j}: the copy holds ${copy[key * 12 + j]}, the row ${want[j]}`);
+        }
+      }
+    }
+    return marked;
+  };
+  const announce = () => Atomics.add(lf.staticsEpoch, 0, 1);
+  return { ...k, n, lf, emitAt, announce };
+}
+
+// N-469: change_mark (decorations, LiquidFun particles) moved a key's change frame to the frame that marked it, so with
+// Pixi a frame behind the emit (it has drawn frame f - 2 as pre-render emits f) a key that changed once was marked again
+// on every frame after. Now, as a sprite's: marked in the frame of the change and the next (Pixi may draw that one before
+// the change's), then not.
+test('N-469: with Pixi a frame behind, a decoration or LiquidFun particle that changed once is marked until Pixi draws past it', async () => {
+  const k = await keyedDecoLfScene();
+  const { lf, emitAt, announce } = k;
+  let f = 0;
+  const lagged = () => { f++; return emitAt(f, Math.max(0, f - 2), true); };
+  const markedOf = (m) => [...m.keys()].filter((key) => m.get(key)).sort((x, y) => x - y);
+  assert.ok([...lagged().values()].every(Boolean), 'the first emit marks every key');
+  lagged();
+  for (let j = 0; j < 3; j++) assert.deepEqual(markedOf(lagged()), [], `frame ${f}: nothing changed, nothing marked`);
+  const m = lagged();
+  const decos = [...m.keys()].filter((key) => key < DECOS);
+  const parts = [...m.keys()].filter((key) => key >= DECOS).map((key) => key - DECOS);
+  assert.ok(decos.length > 10 && parts.length > 10, `${decos.length} decorations, ${parts.length} LiquidFun particles drawn`);
+  const [d0, d1] = decos;
+  const [p0, p1] = parts;
+  DecorationComponent.tint[d0] = (DecorationComponent.tint[d0] ^ 0x00ff00) >>> 0;
+  DecorationComponent.alpha[d1] *= 0.5;
+  lf.tint[p0] = (lf.tint[p0] ^ 0x00ff00) >>> 0;
+  lf.scaleX[p1] *= 1.5;
+  announce();
+  const want = [d0, d1, DECOS + p0, DECOS + p1].sort((x, y) => x - y);
+  assert.deepEqual(markedOf(lagged()), want, 'the frame of the change');
+  assert.deepEqual(markedOf(lagged()), want, 'the next, which Pixi may draw before it has drawn the change\'s');
+  for (let j = 0; j < 5; j++) assert.deepEqual(markedOf(lagged()), [], `frame ${f}: Pixi has drawn the change`);
+  // Pixi stalled on the frame before a change: the change is marked on every frame until Pixi draws past it.
+  const stalled = f - 1;
+  DecorationComponent.textureId[d1] = (DecorationComponent.textureId[d1] + 1) % 12;
+  f++;
+  const at = f;
+  assert.deepEqual(markedOf(emitAt(f, stalled, true)), [d1], 'the frame of the change');
+  for (let j = 0; j < 3; j++) { f++; assert.deepEqual(markedOf(emitAt(f, stalled, true)), [d1], `frame ${f}: Pixi has not drawn the change`); }
+  f++;
+  assert.deepEqual(markedOf(emitAt(f, at, true)), [], 'drawn past it');
+});
+
+// N-469: Pixi's copy, replayed from the marked rows of the frames it draws keyed (in their order), holds every decoration
+// and LiquidFun row's statics in each of them, with Pixi drawing 0 to 3 frames behind the emit, skipping frames, keys
+// changing (LiquidFun's announced), leaving the view and coming back. Three seeds, 100 frames each.
+test('N-469: Pixi\'s copy of the decoration and LiquidFun statics holds every row\'s, with Pixi behind and skipping frames', async () => {
+  for (const seed of [0x469a, 0x469b, 0x469c]) {
+    const k = await keyedDecoLfScene();
+    const { worker: w, lf, emitAt, announce } = k;
+    const cIndex = w._renderableIndex;
+    const rows = [];
+    for (let r = 0; r < k.n; r++) if (w._renderableType[r] === 2 || w._renderableType[r] === 7) rows.push(r);
+    const home = rows.map((r) => cIndex[r]);
+    const rnd = rng(seed);
+    const drawnFrames = [];
+    let since = 0;
+    let marks = 0;
+    let quiet = 0;
+    for (let frame = 1; frame <= 100; frame++) {
+      for (let j = 0; j < rows.length; j++) {
+        const r = rows[j];
+        const x = rnd();
+        if (w._renderableType[r] === 2) {
+          const d = home[j];
+          if (x < 0.02) DecorationComponent.tint[d] = (rnd() * 0xffffff) >>> 0;
+          else if (x < 0.03) DecorationComponent.alpha[d] = rnd();
+          else if (x < 0.04) DecorationComponent.textureId[d] = (rnd() * 12) | 0;
+          else if (x < 0.05) DecorationComponent.scaleX[d] = rnd();
+        } else {
+          const p = home[j];
+          if (x < 0.02) lf.tint[p] = (rnd() * 0xffffff) >>> 0;
+          else if (x < 0.03) lf.alpha[p] = rnd();
+          else if (x < 0.04) lf.scaleY[p] = 0.2 + rnd();
+          lf.x[p] += 1;
+        }
+      }
+      announce();
+      // Some rows show another key of their type (a key leaves the view, another doubles).
+      rows.forEach((r, j) => {
+        const other = rows[(j + 1) % rows.length];
+        cIndex[r] = rnd() < 0.06 && w._renderableType[other] === w._renderableType[r] ? home[(j + 1) % rows.length] : home[j];
+      });
+      // Pixi has drawn the frames it drew up to 0 to 3 frames back; it draws this one keyed or skips it.
+      const lag = (rnd() * 4) | 0;
+      for (const d of drawnFrames) if (d <= frame - 1 - lag && d > since) since = d;
+      const drawn = rnd() < 0.7;
+      const m = emitAt(frame, since, drawn);
+      for (const v of m.values()) { if (v) marks++; else quiet++; }
+      if (drawn) drawnFrames.push(frame);
+    }
+    rows.forEach((r, j) => { cIndex[r] = home[j]; });
+    assert.ok(marks > 300 && quiet > 3000, `seed ${seed}: marked ${marks}, unmarked ${quiet} keys`);
+  }
+});
+
 // E-320: the collect writes the poses into the queue being written (E-98d), so the emit's stash is that queue's own pose
 // columns and the kernel leaves them where they are (a sprite that does not inherit its rotation still takes its own).
 // From the same start, the frames with the stash in the queue write what the frames write copying it from elsewhere
