@@ -121,6 +121,12 @@ export const RETIRED_CONFIG_KEYS = Object.freeze({
     'it capped the fills the old raycast pass drew over its walls; the light pass lights a wall\'s own pixels itself now, ' +
     'and every wall a light reaches is named, without a cap (OL-15)',
   'physics.maxFixtures': 'it is physics.maxFixturePoolSize, the scene\'s one pool of extra shapes (N-303 CR-34)',
+  'lighting.sun.shadowMinLengthRatio':
+    'a shadow is as long as the sun\'s elevation makes it, up to lighting.sun.shadowMaxLengthRatio; a sun overhead casts ' +
+    'none past its caster\'s foot, so lighting.sun.maxElevation under 90 keeps one at noon (N-468)',
+  'lighting.sun.shadowStretchAlphaFactor':
+    'a long shadow is as dark as a short one: the sun\'s map takes out lighting.sun.shadowAlpha of the sun whatever the ' +
+    'length, and a layer\'s shadow (Sun.shadowOpacity) is made as dark as the map\'s (N-468)',
 });
 
 /** Optimal string alignment distance, letters compared without case. */

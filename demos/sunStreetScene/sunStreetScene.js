@@ -126,8 +126,6 @@ export class SunStreetScene extends Scene {
         enabled: true,
         startHour: START_HOUR,
         shadowAlpha: 0.7,
-        shadowMinLengthRatio: 0.35, // a car stands out at noon too
-        shadowStretchAlphaFactor: 0.2, // and a long shadow keeps its dark
         dayCycle: { enabled: true, speed: 1, dayDurationMinutes: DAY_MINUTES },
         night: { intensity: NIGHT_INTENSITY, color: 0x4a6cff, from: 0.4, to: 0.1 },
         colors: [

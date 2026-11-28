@@ -36,13 +36,13 @@ export class Sun {
         HOUR: 24, // Float32 (0-24, current time of day)
         // Shadow config (set once from config)
         SHADOW_ANGLE_OFFSET: 28, // Float32 (radians, π for southern hemisphere)
-        SHADOW_MIN_LENGTH_RATIO: 32, // Float32 (shadow multiplier at zenith)
-        SHADOW_MAX_LENGTH_RATIO: 36, // Float32 (shadow multiplier at horizon)
-        SHADOW_STRETCH_ALPHA_FACTOR: 40, // Float32 (alpha fade when stretched)
+        // free: 32 (shadowMinLengthRatio's until N-468; a save holds the words by index, so none moves)
+        SHADOW_MAX_LENGTH_RATIO: 36, // Float32 (the longest shadow, in heights of what casts it)
+        // free: 40 (shadowStretchAlphaFactor's until N-468)
         // Shadow computed (updated in setTimeOfDay)
         SHADOW_DIR_X: 44, // Float32 (cos of shadow angle)
         SHADOW_DIR_Y: 48, // Float32 (sin of shadow angle)
-        SHADOW_LENGTH_RATIO: 52, // Float32 (current length ratio based on elevation)
+        SHADOW_LENGTH_RATIO: 52, // Float32 (the shadow's length now, in heights of what casts it: the sun map's)
         SHADOW_ANGLE: 56, // Float32 (radians, for sprite rotation)
         NIGHT_FACTOR: 60, // Float32 (0 by day, 1 by night; computed from INTENSITY)
         NIGHT_COLOR: 64, // Uint32 (0xRRGGBB)
@@ -63,9 +63,7 @@ export class Sun {
         SHADOW_ALPHA: 5,
         HOUR: 6,
         SHADOW_ANGLE_OFFSET: 7,
-        SHADOW_MIN_LENGTH_RATIO: 8,
         SHADOW_MAX_LENGTH_RATIO: 9,
-        SHADOW_STRETCH_ALPHA_FACTOR: 10,
         SHADOW_DIR_X: 11,
         SHADOW_DIR_Y: 12,
         SHADOW_LENGTH_RATIO: 13,
@@ -418,18 +416,6 @@ export class Sun {
         }
     }
 
-    /** Shadow length multiplier at zenith (noon) - shortest shadows */
-    static get shadowMinLengthRatio() {
-        return this._float32 ? this._float32[Sun.F32.SHADOW_MIN_LENGTH_RATIO] : 0.1;
-    }
-    static set shadowMinLengthRatio(v) {
-        if (this._float32) {
-            this._float32[Sun.F32.SHADOW_MIN_LENGTH_RATIO] = v;
-            this._written |= 1 << Sun.F32.SHADOW_MIN_LENGTH_RATIO;
-            this._updateShadowValues(this._float32[Sun.F32.ELEVATION]); // N-180
-        }
-    }
-
     /**
      * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
      * the sun's elevation (shadowLengthRatio).
@@ -442,17 +428,6 @@ export class Sun {
             this._float32[Sun.F32.SHADOW_MAX_LENGTH_RATIO] = v;
             this._written |= 1 << Sun.F32.SHADOW_MAX_LENGTH_RATIO;
             this._updateShadowValues(this._float32[Sun.F32.ELEVATION]); // N-180
-        }
-    }
-
-    /** Alpha fade compensation when shadows stretch (0=none, 1=full) */
-    static get shadowStretchAlphaFactor() {
-        return this._float32 ? this._float32[Sun.F32.SHADOW_STRETCH_ALPHA_FACTOR] : 0.5;
-    }
-    static set shadowStretchAlphaFactor(v) {
-        if (this._float32) {
-            this._float32[Sun.F32.SHADOW_STRETCH_ALPHA_FACTOR] = Math.max(0, Math.min(1, v));
-            this._written |= 1 << Sun.F32.SHADOW_STRETCH_ALPHA_FACTOR;
         }
     }
 
@@ -688,9 +663,7 @@ export class Sun {
         // Shadow config
         this.maxElevation = config.maxElevation;
         this.shadowAngleOffset = config.shadowAngleOffset;
-        this.shadowMinLengthRatio = config.shadowMinLengthRatio;
         this.shadowMaxLengthRatio = config.shadowMaxLengthRatio;
-        this.shadowStretchAlphaFactor = config.shadowStretchAlphaFactor;
 
         // Initialize shadow computed values
         this._updateShadowValues(this.elevation);
