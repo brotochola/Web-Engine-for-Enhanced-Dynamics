@@ -57,6 +57,10 @@ Since v0.16.0:
 - **Meshes and shadow maps on WebGL stop re-sending what they hold** (E-477, E-565): Chrome copied their buffers whole at
   every draw. A still mesh fill on an integrated Radeon: 1.7 to 0.94 ms; the sun's and lamps' shadow columns 3 to 8 % less
   on a GTX 1650.
+- **WebGPU sends the frame in a few pieces instead of one per render call** (E-464): every render call records into one
+  command encoder, submitted every four passes and at the frame's end (Predator with light3d: 10 submits a frame to 3).
+  On a GTX 1650 Chrome's GPU process does 30 % less work and the GPU's frame is 9-10 ms to 7.2 from its first pass to its
+  last; an integrated Radeon draws as many frames as before and finishes each one earlier. Pictures are the same.
 - **Less renderer CPU with many sprites** (E-492, E-193, E-339): where Pixi packs the sprites
   (`preRender.packGpuSprites: 'pixi'`), it sends only the rows the GPU does not hold and reads the changed ones in order.
   Predator with light3d: the pack 3.2 to 1.6 ms a frame on WebGL, 3.6 to 2.2 on WebGPU.
