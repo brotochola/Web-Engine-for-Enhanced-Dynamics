@@ -17,6 +17,11 @@
 // up as its own texels (texRecordRangeGl). E-565: those 51 ms were a DYNAMIC buffer streamed at every draw; a STATIC
 // one is copied whole each frame it takes records, 21 ms (GTX 1650) and 18 (Radeon iGPU) against the texture's 7 and
 // 12 with 3 500 records a frame, so the texture stays, and the fallback's buffer is STATIC.
+//
+// WebGPU reads them from a read-only storage buffer by instance_index (gpuParticleStorageWgsl, E-570): from seven
+// instance attributes the vertex stage of GPU Galaxy's draws was bound by their fetch on the GTX 1650 (zero-size quads,
+// the vertex work alone: 2.69 ns a particle, 1.49 from storage, WebGL's texture 1.33). A layer whose rings pass the
+// device's storage binding limit keeps the attributes.
 
 import {
   Buffer,
@@ -31,6 +36,7 @@ import {
   UniformGroup,
 } from '../vendor/pixi.min.js';
 
+import { WEBGPU_DEFAULT_STORAGE_BINDING } from './rendererBackend.js';
 import { gpuStageF, gpuStageVF, pixiGroupsGpuLayout, pixiGroupsLayout } from './webgpu/pixiMeshWgsl.js';
 import { RingStaging, STAGE_BLOCK } from './webgpu/ringStaging.js';
 import {
@@ -152,22 +158,79 @@ export function gpuParticleTextureVertex(source) {
 }
 
 /**
- * WebGPU program: the sprite batch's bind groups plus the anim-start lookup at group 2, binding 4.
- * @param {typeof GpuProgram} GpuProgramClass
+ * Whether every ring of a layer fits a storage buffer binding of at most `maxBytes` (the device's
+ * maxStorageBufferBindingSize): a ring's records, GPU_RECORD_BYTES each.
+ * @param {{ capacity: number }[]} rings
+ * @param {number} maxBytes
+ */
+export function gpuRecordStorageFits(rings, maxBytes) {
+  for (const ring of rings) {
+    if (!((ring.capacity | 0) * GPU_RECORD_BYTES <= maxBytes)) return false;
+  }
+  return true;
+}
+
+/**
+ * E-570: gpuParticle.wgsl reading its record from the ring's storage buffer (group 2, binding 5) by instance_index,
+ * which counts from the draw's first instance as the attributes did, instead of seven instance attributes: the time
+ * first, the other six after the exit of a particle that is not alive. The fields are the attributes' names with an r
+ * (`move` is a reserved word in WGSL).
  * @param {string} source gpuParticle.wgsl
+ * @returns {string}
+ */
+export function gpuParticleStorageWgsl(source) {
+  const fail = (what) => {
+    throw new Error(`WeedJS: gpuParticle.wgsl has no ${what} (gpuParticleStorageWgsl)`);
+  };
+  const once = (text, anchor) => {
+    const at = text.indexOf(anchor);
+    if (at < 0 || text.indexOf(anchor, at + 1) >= 0) fail(`single "${anchor.trim()}"`);
+    return at;
+  };
+  let out = source;
+  GPU_PARTICLE_ATTRIBUTES.forEach((name, k) => {
+    const param = `  @location(${k + 1}) ${name}: vec4<f32>,\n`;
+    const at = once(out, param);
+    out = out.slice(0, at) + out.slice(at + param.length);
+  });
+  const quad = '  @location(0) aQuad: vec2<f32>,\n';
+  let at = once(out, quad) + quad.length;
+  out = `${out.slice(0, at)}  @builtin(instance_index) weedRecord: u32,\n${out.slice(at)}`;
+  const field = (name) => `r${name.slice(1)}`;
+  const struct = 'struct VertexOut {\n';
+  at = once(out, struct);
+  out = `${out.slice(0, at)}struct GpuParticleRecord {\n${GPU_PARTICLE_ATTRIBUTES.map((n) => `  ${field(n)}: vec4<f32>,\n`).join('')}}\n` +
+    `@group(2) @binding(5) var<storage, read> uRecords: array<GpuParticleRecord>; // the ring's records (E-570)\n\n${out.slice(at)}`;
+  const entry = ') -> VertexOut {\n';
+  at = once(out, entry) + entry.length;
+  out = `${out.slice(0, at)}  let aTime = uRecords[weedRecord].rTime;\n${out.slice(at)}`;
+  const exit = '    out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);\n    return out;\n  }\n';
+  at = once(out, exit) + exit.length;
+  const rest = GPU_PARTICLE_ATTRIBUTES.filter((n) => n !== 'aTime').map((n) => `  let ${n} = uRecords[weedRecord].${field(n)};\n`).join('');
+  return out.slice(0, at) + rest + out.slice(at);
+}
+
+/**
+ * WebGPU program: the sprite batch's bind groups plus the anim-start lookup at group 2, binding 4, and with `storage`
+ * the ring's records at binding 5 (gpuParticleStorageWgsl's source).
+ * @param {typeof GpuProgram} GpuProgramClass
+ * @param {string} source gpuParticle.wgsl, or with `storage` gpuParticleStorageWgsl of it
  * @param {'mainFrag'|'mainFragAdd'} fragEntry
  * @param {string} name
+ * @param {boolean} [storage]
  */
-export function gpuParticleGpuProgram(GpuProgramClass, source, fragEntry, name) {
+export function gpuParticleGpuProgram(GpuProgramClass, source, fragEntry, name, storage = false) {
   if (!source) throw new Error('WeedJS: GPU particle WGSL was not loaded before GpuProgram creation.');
   const vf = gpuStageVF();
   const f = gpuStageF();
   const lookup = { sampleType: 'unfilterable-float', viewDimension: '2d', multisampled: false };
+  const group2 = { uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uAnimStart: 4 };
+  if (storage) group2.uRecords = 5;
   return GpuProgramClass.from({
     name,
     vertex: { source, entryPoint: 'mainVert' },
     fragment: { source, entryPoint: fragEntry },
-    layout: pixiGroupsLayout({ uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uAnimStart: 4 }),
+    layout: pixiGroupsLayout(group2),
     gpuLayout: [
       ...pixiGroupsGpuLayout(),
       [
@@ -176,6 +239,8 @@ export function gpuParticleGpuProgram(GpuProgramClass, source, fragEntry, name) 
         { binding: 2, visibility: vf, texture: lookup },
         { binding: 3, visibility: vf, buffer: { type: 'uniform' } },
         { binding: 4, visibility: vf, texture: lookup },
+        // The vertex stage alone (vf less f).
+        ...(storage ? [{ binding: 5, visibility: vf & ~f, buffer: { type: 'read-only-storage' } }] : []),
       ],
     ],
   });
@@ -210,13 +275,16 @@ class RingDraw {
    *   `uploadRecords`, and `resources`, the ring's shader resources every mesh's shader shares
    * @param {RingStaging|null} staging WebGPU: the layer's staging (ringStaging.js), or null
    * @param {boolean} useWebGpu
+   * @param {boolean} storage WebGPU: the shader reads the records from a storage buffer (gpuParticleStorageWgsl)
    */
-  constructor(ring, shader, state, label, records, staging, useWebGpu) {
+  constructor(ring, shader, state, label, records, staging, useWebGpu, storage) {
     this.ring = ring;
     this.shader = shader;
-    // WebGPU: the records are the meshes' instance buffer. WebGL: a texture they read by instance (E-157). Either holds
-    // the ring in the shared memory as it is: no copy of its own (E-488).
+    // WebGPU: the records are a storage buffer the shader reads by instance (E-570), or the meshes' instance buffer.
+    // WebGL: a texture they read by instance (E-157). Either holds the ring in the shared memory as it is: no copy of
+    // its own (E-488).
     this.records = records || null;
+    this.storage = this.records === null && !!storage;
     this.staging = this.records === null && staging ? staging : null;
     // The staging copies whole blocks of STAGE_BLOCK records through views made once (a view a frame was garbage).
     this.blocks = [];
@@ -236,11 +304,10 @@ class RingDraw {
       // cheaper of the two: GPU Galaxy at 1 048 576 particles 35 -> 60 fps on the GTX 1650 and 38 -> 60 on the Radeon,
       // Chrome's GPU process 940 -> 590 and 930 -> 140 ms/s; gpuParticlesStressScene's small live windows 117 -> 102 and
       // 106 -> 95 ms/s (its first draw +0.1 ms on the GTX: the ring's copy).
-      this.buffer = new Buffer({
-        data: ring.records,
-        label: `${label}-records`,
-        usage: BufferUsage.VERTEX | BufferUsage.COPY_DST | (useWebGpu ? 0 : BufferUsage.STATIC),
-      });
+      const usage = this.storage ? BufferUsage.STORAGE : BufferUsage.VERTEX | (useWebGpu ? 0 : BufferUsage.STATIC);
+      this.buffer = new Buffer({ data: ring.records, label: `${label}-records`, usage: usage | BufferUsage.COPY_DST });
+      // Every mesh of the ring shares its shader, and so the buffer.
+      if (this.storage) shader.resources.uRecords = this.buffer;
     } else {
       const size = gpuRecordTextureSize(ring.capacity);
       this.recordSource = this.records.make(ring.recordBits, size.width, size.height, `${label}-records`);
@@ -262,12 +329,13 @@ class RingDraw {
   _mesh(state) {
     const attributes = { aQuad: { buffer: this.quad, format: 'float32x2', stride: 8, offset: 0 } };
     let shader = this.shader;
-    if (this.records === null) {
+    // From a storage buffer (E-570) the corner is the only attribute.
+    if (this.records === null && !this.storage) {
       const stride = GPU_RECORD_BYTES;
       GPU_PARTICLE_ATTRIBUTES.forEach((name, k) => {
         attributes[name] = { buffer: this.buffer, format: 'float32x4', stride, offset: k * 16, instance: true };
       });
-    } else {
+    } else if (this.records !== null) {
       // Each mesh draws from a first record of its own: a uniform group of its own beside the ring's resources.
       shader = new Shader({
         glProgram: this.shader.glProgram,
@@ -498,12 +566,23 @@ export class GpuParticleLayerBatch {
     // One staging for the layer's rings, flushed once a frame (update).
     const uploads = this.useWebGpu ? opts.ringUploads : null;
     this.staging = uploads && uploads.device ? new RingStaging(uploads.device, uploads.gpuBufferOf, this.label) : null;
+    // E-570: WebGPU reads the records from a storage buffer where every ring fits one.
+    const maxStorage = uploads?.device?.limits?.maxStorageBufferBindingSize ?? WEBGPU_DEFAULT_STORAGE_BINDING;
+    /** WebGPU: the rings' records are storage buffers the shader reads by instance (gpuParticleStorageWgsl). */
+    this.storage = this.useWebGpu && gpuRecordStorageFits(this.info.rings, maxStorage);
+    if (this.useWebGpu && !this.storage) {
+      console.warn(
+        `WeedJS: GPU particle layer "${this.info.name}" draws from instance attributes: a ring of ` +
+          `${Math.max(...this.info.rings.map((r) => r.capacity))} records needs a storage buffer past this GPU's ` +
+          `${maxStorage} bytes (slower; lower maxParticles or split the layer).`
+      );
+    }
     for (let r = 0; r < this.info.rings.length; r++) {
       const name = `${this.label}-ring${r}`;
       const resources = this._resources(opts, textured);
       const shader = this._makeShader(shaders, opts, name, resources, textured);
       const records = textured ? { make: opts.recordTexture.make, uploadRecords: opts.recordTexture.uploadRecords, resources } : null;
-      const draw = new RingDraw(this.info.rings[r], shader, this.state, name, records, this.staging, this.useWebGpu);
+      const draw = new RingDraw(this.info.rings[r], shader, this.state, name, records, this.staging, this.useWebGpu, this.storage);
       for (const m of draw.meshes) {
         m.blendMode = this.state.blendMode;
         this.container.addChild(m);
@@ -529,7 +608,8 @@ export class GpuParticleLayerBatch {
 
   _makeShader(shaders, opts, name, resources, textured) {
     if (this.useWebGpu) {
-      const gpuProgram = gpuParticleGpuProgram(GpuProgram, shaders.gpuParticle, opts.additive ? 'mainFragAdd' : 'mainFrag', name);
+      const source = this.storage && shaders.gpuParticle ? gpuParticleStorageWgsl(shaders.gpuParticle) : shaders.gpuParticle;
+      const gpuProgram = gpuParticleGpuProgram(GpuProgram, source, opts.additive ? 'mainFragAdd' : 'mainFrag', name, this.storage);
       return new Shader({ gpuProgram, resources });
     }
     const fragment = opts.additive ? shaders.gpuParticleFragAdd : shaders.gpuParticleFrag;

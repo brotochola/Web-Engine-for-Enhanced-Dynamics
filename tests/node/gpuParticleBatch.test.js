@@ -15,7 +15,9 @@ import {
   GPU_PARTICLE_ATTRIBUTES,
   GPU_STAGE_MIN_RECORDS,
   GpuParticleLayerBatch,
+  gpuParticleStorageWgsl,
   gpuParticleTextureVertex,
+  gpuRecordStorageFits,
   gpuRecordTextureSize,
   gpuRecordTexturesFit,
   packAnimStartLookup,
@@ -445,6 +447,60 @@ test('a layer whose rings need a texture past the GPU limit draws from instance 
     // E-565: STATIC, so ANGLE binds it directly instead of streaming every drawn record at every draw.
     assert.ok((draw.buffer.descriptor.usage & BufferUsage.STATIC) !== 0, 'STATIC on WebGL');
     assert.ok(warnings.some((m) => /draws from instance attributes/.test(m) && /2048 texels/.test(m)), warnings.join(' | '));
+  } finally {
+    console.warn = warn;
+    if (restoreLayer) restoreLayer();
+  }
+});
+
+test('E-570: the storage form of the WGSL reads each record by instance, the time before the exit and the rest after', () => {
+  const s = gpuParticleStorageWgsl(WGSL);
+  for (const name of GPU_PARTICLE_ATTRIBUTES) {
+    assert.ok(!s.includes(`) ${name}: vec4<f32>,`), `${name} is no longer an attribute`);
+    assert.ok(s.includes(`  r${name.slice(1)}: vec4<f32>,\n`), `the record's field for ${name}`);
+  }
+  assert.ok(s.includes('@location(0) aQuad: vec2<f32>,\n  @builtin(instance_index) weedRecord: u32,'), 'the corner stays an attribute');
+  assert.ok(s.includes('@group(2) @binding(5) var<storage, read> uRecords: array<GpuParticleRecord>;'));
+  const readTime = 'let aTime = uRecords[weedRecord].rTime;';
+  const time = s.indexOf(readTime);
+  const exit = s.indexOf('out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);');
+  const move = s.indexOf('let aMove = uRecords[weedRecord].rMove;');
+  assert.ok(time > 0 && time < exit && exit < move, 'the time, the exit, then the others');
+  assert.equal(s.indexOf('.rTime', time + readTime.length), -1, 'the time read once');
+  assert.ok(s.indexOf('let bits = bitcast<u32>(aSpin.z);') > move);
+  assert.throws(() => gpuParticleStorageWgsl(WGSL.replace('@location(6) aSpin: vec4<f32>,', '@location(6) aSpinX: vec4<f32>,')), /aSpin/);
+});
+
+test('E-570: WebGPU draws from a storage buffer of the ring; a ring past the storage limit from instance attributes, with a warning', { concurrency: false }, () => {
+  assert.equal(gpuRecordStorageFits([{ capacity: 64 }], 64 * GPU_RECORD_BYTES), true);
+  assert.equal(gpuRecordStorageFits([{ capacity: 64 }, { capacity: 128 }], 64 * GPU_RECORD_BYTES), false);
+  assert.equal(gpuRecordStorageFits([{ capacity: 64 }], undefined), false, 'no limit known, no storage');
+  const stored = setup();
+  try {
+    const { batch, draw } = stored;
+    assert.equal(batch.storage, true, 'the device\'s default limit holds the small rings');
+    const usage = draw.buffer.descriptor.usage;
+    assert.ok((usage & BufferUsage.STORAGE) !== 0 && (usage & BufferUsage.VERTEX) === 0, 'a storage buffer, not a vertex one');
+    assert.equal(draw.shader.resources.uRecords, draw.buffer, 'the ring\'s shader reads it');
+    assert.equal(draw.shader.gpuProgram.layout[2].uRecords, 5);
+    assert.match(draw.shader.gpuProgram.vertex.source, /var<storage, read> uRecords/);
+    for (const mesh of draw.meshes) assert.deepEqual(Object.keys(mesh.geometry.attributes), ['aQuad'], 'the corner alone');
+  } finally {
+    stored.restore();
+  }
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = (m) => warnings.push(String(m));
+  let restoreLayer = null;
+  try {
+    const device = { limits: { maxStorageBufferBindingSize: 4096 } };
+    const { batch, draw, restore } = setup(64 * 3, { ringUploads: { device, gpuBufferOf: () => null } });
+    restoreLayer = restore;
+    assert.equal(batch.storage, false, `a ring of 64 records is ${64 * GPU_RECORD_BYTES} bytes`);
+    assert.ok((draw.buffer.descriptor.usage & BufferUsage.VERTEX) !== 0);
+    assert.equal(draw.meshes[0].geometry.attributes.aMove.instance, true, 'instance attributes, as before');
+    assert.doesNotMatch(draw.shader.gpuProgram.vertex.source, /uRecords/);
+    assert.ok(warnings.some((m) => /draws from instance attributes/.test(m) && /4096 bytes/.test(m)), warnings.join(' | '));
   } finally {
     console.warn = warn;
     if (restoreLayer) restoreLayer();
