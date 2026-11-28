@@ -44,7 +44,7 @@ import {
 /** Instance attributes, one vec4 each, in record order (gpuParticleLayout GPU_REC). */
 export const GPU_PARTICLE_ATTRIBUTES = Object.freeze(['aMove', 'aHeight', 'aTime', 'aScale', 'aColor', 'aSpin', 'aFrames']);
 
-/** Animation indices per row of the anim-start lookup (uAnimStart). */
+/** Animation indices per row of the anim-start lookup (uAnimStart): gpuParticle.wgsl reads 64 as a mask and a shift. */
 export const GPU_ANIM_LUT_WIDTH = 64;
 
 /**
