@@ -29,7 +29,8 @@
  *     --query crowd=2.5 --query zoom=1 --query hour=22 [--query backend=webgpu] [--mode time|repeat|touch|alternate]
  *     [--skip-ms 10000] [--record-ms 8000] [--output path.json]
  * From Git Bash set MSYS_NO_PATHCONV=1. A probe, not a sitting: its times are the worker's own, for a split of the
- * pack's cost, not a STEP_MS.
+ * pack's cost, not a STEP_MS. A scene that breaks (an uncaught page error, the engine's fatal overlay) stops the run at
+ * once with what it said, exit 1.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -314,10 +315,35 @@ async function main() {
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     const errors = [];
-    page.on('pageerror', (err) => errors.push(String(err)));
+    // An uncaught page error, kept apart: it stops the run (broken()).
+    const pageErrors = [];
+    page.on('pageerror', (err) => {
+      errors.push(String(err));
+      pageErrors.push(String(err));
+    });
     page.on('console', (msg) => {
       if (msg.type() === 'error') errors.push(msg.text());
     });
+    // A scene that did not load stops the run at once, instead of a window on the error until a timeout: an uncaught
+    // page error, or the engine's fatal overlay (scene.js _showFatalErrorMessage: a worker that failed its init, say).
+    const broken = async () => {
+      if (pageErrors.length > 0) return `page error: ${pageErrors[0]}`;
+      const overlay = await page.evaluate(() => {
+        const el = document.getElementById('fatal-error-overlay');
+        return el ? el.textContent.replace(/\s+/g, ' ').trim() : null;
+      }).catch(() => null);
+      return overlay ? `engine error: ${overlay}` : null;
+    };
+    const waitChecked = async (ms) => {
+      const end = Date.now() + ms;
+      for (;;) {
+        const why = await broken();
+        if (why) throw new Error(`keyedPackProbe: the scene broke (${why})`);
+        const left = end - Date.now();
+        if (left <= 0) return;
+        await page.waitForTimeout(Math.min(250, left));
+      }
+    };
     const params = new URLSearchParams('src=1');
     for (const pair of opts.query) {
       for (const part of pair.split('&')) {
@@ -362,12 +388,12 @@ async function main() {
           break;
         }
       }
-      if (pixi === null) await page.waitForTimeout(100);
+      if (pixi === null) await waitChecked(100);
     }
     if (pixi === null) throw new Error('no keyed entity batch in any worker after 90 s');
-    await page.waitForTimeout(opts.skipMs);
+    await waitChecked(opts.skipMs);
     await ask(pixi, setRecording, { on: true });
-    await page.waitForTimeout(opts.recordMs);
+    await waitChecked(opts.recordMs);
     await ask(pixi, setRecording, { on: false });
     const result = await ask(pixi, readInWorker);
     const report = { scene: opts.sceneExport, query: opts.query, mode: opts.mode, skipMs: opts.skipMs, recordMs: opts.recordMs, gpu, result, errors: errors.slice(0, 10) };
