@@ -79,6 +79,7 @@ import {
 import { LF_SPLAT_STRIDE, LiquidFunDensitySplat } from '../liquidFunDensitySplat.js';
 import { packParticleLights } from '../particleLightSplat.js';
 import { layerIsVisible } from '../pixi/layerHelpers.js';
+import { towardsSunInFloor } from '../sunShadowMap.js';
 import {
   UNSHADED_COMPOSITE_FRAG,
   UNSHADED_COMPOSITE_VERT,
@@ -887,16 +888,8 @@ export class PixiLighting {
 
   /** DX-FACES: towards the sun in the floor's space, from the shadows' direction on the screen and its elevation. */
   writeFaceSun() {
-    const a = (Sun.elevation * Math.PI) / 180;
-    const sinE = Math.sin(a);
-    const cosE = Math.cos(a);
-    const dirX = Sun.shadowDirX;
-    const dirY = Sun.shadowDirY / (this.worker._groundScaleY || 1);
-    const len = Math.sqrt(dirX * dirX + dirY * dirY) || 1;
     const sun = this.faceSun;
-    sun[0] = (-dirX / len) * cosE;
-    sun[1] = (-dirY / len) * cosE;
-    sun[2] = sinE;
+    const sinE = towardsSunInFloor(Sun.elevation, Sun.shadowDirX, Sun.shadowDirY, this.worker._groundScaleY, sun);
     sun[3] = 1 / (sinE > 0.25 ? sinE : 0.25);
     // DX-BARRIOS: the sun's share that follows where a face looks; the rest is its sky (Sun.skyLight), on every face.
     this.faceLight[3] = 1 - Sun.skyLight;

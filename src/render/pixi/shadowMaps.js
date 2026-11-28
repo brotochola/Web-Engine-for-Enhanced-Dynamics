@@ -56,6 +56,7 @@ import {
   sunMapVertex,
   sunMapWgsl,
   volumeMapVertex,
+  volumeShiftFromTerms,
 } from '../sunShadowMap.js';
 import { volumeMapGpuProgram, volumeMapWgsl } from '../volumeShadowMap.js';
 import { glProgramFrom } from '../webgl/glProgram.js';
@@ -581,9 +582,8 @@ export class PixiShadowMaps {
       this._syncVolumeResources(entry.mesh.shader, batch);
       const v = entry.terms;
       // A vertex h screen px high is h / heightScaleY px of height: it lands (kx, ky) further per px of height, the
-      // floor's y drawn groundScaleY tall.
-      v[0] = -t[0] / hs;
-      v[1] = (-t[1] * g) / hs;
+      // floor's y drawn groundScaleY tall (N-468: the layer moves it the same, sunProjectedShift).
+      volumeShiftFromTerms(t, hs, g, v);
       v[2] = 1;
       v[3] = 1 / hs;
       entry.mesh.shader.resources.sunShadow.update();
