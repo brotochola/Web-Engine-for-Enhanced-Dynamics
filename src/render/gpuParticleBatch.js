@@ -14,7 +14,9 @@
 // WebGL reads the records from a texture instead (`recordTexture`, E-157): seven texels a record, fetched by
 // gl_InstanceID from a first instance each mesh holds in a uniform. Seven instanced vec4 attributes cost ANGLE's D3D11
 // about 51 ms a frame for a million records, the texture 6 (tests/bench/webglParticleUploadKernel.mjs). A range goes
-// up as its own texels (texRecordRangeGl).
+// up as its own texels (texRecordRangeGl). E-565: those 51 ms were a DYNAMIC buffer streamed at every draw; a STATIC
+// one is copied whole each frame it takes records, 21 ms (GTX 1650) and 18 (Radeon iGPU) against the texture's 7 and
+// 12 with 3 500 records a frame, so the texture stays, and the fallback's buffer is STATIC.
 
 import {
   Buffer,
@@ -207,8 +209,9 @@ class RingDraw {
    * @param {object|null} records WebGL's record texture (GpuParticleLayerBatch's `recordTexture`): `make` and
    *   `uploadRecords`, and `resources`, the ring's shader resources every mesh's shader shares
    * @param {RingStaging|null} staging WebGPU: the layer's staging (ringStaging.js), or null
+   * @param {boolean} useWebGpu
    */
-  constructor(ring, shader, state, label, records, staging) {
+  constructor(ring, shader, state, label, records, staging, useWebGpu) {
     this.ring = ring;
     this.shader = shader;
     // WebGPU: the records are the meshes' instance buffer. WebGL: a texture they read by instance (E-157). Either holds
@@ -226,10 +229,17 @@ class RingDraw {
     this.buffer = null;
     this.recordSource = null;
     if (this.records === null) {
+      // E-565: STATIC on WebGL (the instance-attribute fallback; the record texture is the rule there). ANGLE (Direct3D
+      // 11) binds only a STATIC buffer directly, and promotes a DYNAMIC one by the vertices its draws read
+      // (VertexDataManager::PromoteDynamicAttribs: 4 for these quads), so it streamed every drawn record at every draw.
+      // A STATIC ring that took records is copied whole from its staging copy before its first draw, and is still the
+      // cheaper of the two: GPU Galaxy at 1 048 576 particles 35 -> 60 fps on the GTX 1650 and 38 -> 60 on the Radeon,
+      // Chrome's GPU process 940 -> 590 and 930 -> 140 ms/s; gpuParticlesStressScene's small live windows 117 -> 102 and
+      // 106 -> 95 ms/s (its first draw +0.1 ms on the GTX: the ring's copy).
       this.buffer = new Buffer({
         data: ring.records,
         label: `${label}-records`,
-        usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
+        usage: BufferUsage.VERTEX | BufferUsage.COPY_DST | (useWebGpu ? 0 : BufferUsage.STATIC),
       });
     } else {
       const size = gpuRecordTextureSize(ring.capacity);
@@ -493,7 +503,7 @@ export class GpuParticleLayerBatch {
       const resources = this._resources(opts, textured);
       const shader = this._makeShader(shaders, opts, name, resources, textured);
       const records = textured ? { make: opts.recordTexture.make, uploadRecords: opts.recordTexture.uploadRecords, resources } : null;
-      const draw = new RingDraw(this.info.rings[r], shader, this.state, name, records, this.staging);
+      const draw = new RingDraw(this.info.rings[r], shader, this.state, name, records, this.staging, this.useWebGpu);
       for (const m of draw.meshes) {
         m.blendMode = this.state.blendMode;
         this.container.addChild(m);
