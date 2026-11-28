@@ -532,6 +532,94 @@ function patchPixiLostBoot() {
   };
 }
 
+/**
+ * E-464b: one command encoder a frame on WebGPU. Pixi makes an encoder, finishes it and submits it in every render call
+ * (renderStart, postrender); the engine makes about ten a frame. The encoder system gets a `weedFrame` slot for the
+ * engine's FrameEncoder (src/render/webgpu/frameEncoder.js): while a frame is open, a render call records into the
+ * frame's encoder and submits nothing, and the encoder tells the frame what each pass uses (its bind groups, vertex and
+ * index buffers, attachments) and its stencil reference. Pixi's uniform batch, written from offset 0 in every render
+ * call, keeps its offsets for the whole frame instead and uploads only what a call added (no command has used those
+ * bytes yet); it holds twice the bytes, so a frame flushes it before a render call could run out of what one call had.
+ */
+function patchPixiFrameEncoder() {
+  return {
+    name: 'patch-pixi-frame-encoder',
+    setup(build) {
+      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]GpuEncoderSystem\.mjs$/, (src, file) => {
+        src = replaceOnce(src, '    this._renderer = renderer;\n    for (let i = 0; i < 16; i++) {\n',
+          '    this._renderer = renderer;\n    this.weedFrame = null;\n    this.commandEncoder = null;\n' +
+            '    this.renderPassEncoder = null;\n    this._passEncoder = null;\n    for (let i = 0; i < 16; i++) {\n', file);
+        src = replaceOnce(src, '  renderStart() {\n    this.commandFinished = new Promise(',
+          '  renderStart() {\n    if (this.weedFrame !== null && this.weedFrame.renderStart()) return;\n    this.commandFinished = new Promise(', file);
+        src = replaceOnce(src,
+          '    this._passEncoder = this.commandEncoder.beginRenderPass(gpuRenderTarget.descriptor);\n    this.renderPassEncoder = this._passEncoder;\n',
+          '    this._passEncoder = this.commandEncoder.beginRenderPass(gpuRenderTarget.descriptor);\n    this.renderPassEncoder = this._passEncoder;\n' +
+            '    if (this.weedFrame !== null) this.weedFrame.passBegun();\n', file);
+        src = replaceOnce(src, '  setStencilReference(stencilReference) {\n',
+          '  setStencilReference(stencilReference) {\n    if (this.weedFrame !== null) this.weedFrame.stencilSet(stencilReference);\n', file);
+        // The buffer's upload first, then the pass read: an upload that splits the pass sets the buffer on the new one.
+        src = replaceOnce(src,
+          '    this._boundVertexBuffer[index] = buffer;\n' +
+            '    this.renderPassEncoder.setVertexBuffer(index, this._renderer.buffer.updateBuffer(buffer));\n',
+          '    this._boundVertexBuffer[index] = buffer;\n' +
+            '    if (this.weedFrame !== null) this.weedFrame.useBuffer(buffer);\n' +
+            '    const gpuBuffer = this._renderer.buffer.updateBuffer(buffer);\n' +
+            '    this.renderPassEncoder.setVertexBuffer(index, gpuBuffer);\n', file);
+        src = replaceOnce(src,
+          '    this.renderPassEncoder.setIndexBuffer(this._renderer.buffer.updateBuffer(buffer), indexFormat);\n',
+          '    if (this.weedFrame !== null) this.weedFrame.useBuffer(buffer);\n' +
+            '    const gpuBuffer = this._renderer.buffer.updateBuffer(buffer);\n' +
+            '    this.renderPassEncoder.setIndexBuffer(gpuBuffer, indexFormat);\n', file);
+        src = replaceOnce(src, '    slot.entry = bindGroup._gpuEntry;\n',
+          '    slot.entry = bindGroup._gpuEntry;\n    if (this.weedFrame !== null) this.weedFrame.useBindGroup(bindGroup);\n', file);
+        return replaceOnce(src, '  postrender() {\n    this.finishRenderPass();\n',
+          '  postrender() {\n    this.finishRenderPass();\n    if (this.weedFrame !== null && this.weedFrame.postrender()) return;\n', file);
+      });
+      // The batches' texture groups go to the pass straight from the adaptor, not through the encoder's setBindGroup.
+      patchModule(build, /[\\/]rendering[\\/]batcher[\\/]gpu[\\/]GpuBatchAdaptor\.mjs$/, (src, file) =>
+        replaceOnce(src, '    encoder.renderPassEncoder.setBindGroup(1, gpuBindGroup);\n',
+          '    encoder.renderPassEncoder.setBindGroup(1, gpuBindGroup);\n' +
+            '    if (encoder.weedFrame !== null) encoder.weedFrame.useBindGroup(batch.bindGroup);\n', file));
+      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]GpuUniformBatchPipe\.mjs$/, (src, file) => {
+        src = replaceOnce(src, '    this._renderer = renderer;\n    this._batchBuffer = new UboBatch(',
+          '    this._renderer = renderer;\n    this.weedUploaded = 0;\n    this._batchBuffer = new UboBatch(', file);
+        return replaceOnce(src, '  renderEnd() {\n    this._uploadBindGroups();\n    this._resetBindGroups();\n  }\n',
+          '  renderEnd() {\n' +
+            '    const frame = this._renderer.encoder.weedFrame;\n' +
+            '    if (frame !== null && frame.active) {\n' +
+            '      this.weedUpload();\n' +
+            '      this._bindGroupHash = /* @__PURE__ */ Object.create(null);\n' +
+            '      return;\n' +
+            '    }\n' +
+            '    this._uploadBindGroups();\n    this._resetBindGroups();\n  }\n' +
+            '  /** E-464b: the bytes added since the last upload, in the buffer as laid out and in the shifted copies. */\n' +
+            '  weedUpload() {\n' +
+            '    const from = this.weedUploaded;\n' +
+            '    const to = this._batchBuffer.byteIndex;\n' +
+            '    if (to <= from) return;\n' +
+            '    const frame = this._renderer.encoder.weedFrame;\n' +
+            '    const bufferSystem = this._renderer.buffer;\n' +
+            '    const data = this._batchBuffer.data;\n' +
+            '    frame.writeUnused(bufferSystem.getGPUBuffer(this._buffers[0]), from, data.buffer, data.byteOffset + from, to - from);\n' +
+            '    const start = from > minUniformOffsetAlignment ? from : minUniformOffsetAlignment;\n' +
+            '    for (let i = 1; i < this._buffers.length && to > start; i++) {\n' +
+            '      frame.writeUnused(bufferSystem.getGPUBuffer(this._buffers[i]), start - minUniformOffsetAlignment, data.buffer, data.byteOffset + start, to - start);\n' +
+            '    }\n' +
+            '    this.weedUploaded = to;\n' +
+            '  }\n' +
+            '  /** E-464b: the frame was submitted: the batch starts again at offset 0. */\n' +
+            '  weedReset() {\n' +
+            '    this._batchBuffer.clear();\n' +
+            '    this.weedUploaded = 0;\n' +
+            '  }\n',
+          file);
+      });
+      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]buffer[\\/]UboBatch\.mjs$/, (src, file) =>
+        replaceOnce(src, '    this.data = new Float32Array(65535);\n', '    this.data = new Float32Array(65535 * 2);\n', file));
+    },
+  };
+}
+
 const result = await esbuild.build({
   absWorkingDir: root,
   entryPoints: [path.join(root, 'scripts', 'buildPixiWorker.js')],
@@ -539,7 +627,9 @@ const result = await esbuild.build({
   format: 'esm',
   minify: true,
   outfile: path.join(root, 'src', 'vendor', 'pixi.min.js'),
-  plugins: [stubPixiBackends(), patchPixiDrawGarbage(), patchPixiPassGarbage(), patchPixiParallelLinks(), patchPixiLostBoot()],
+  plugins: [
+    stubPixiBackends(), patchPixiDrawGarbage(), patchPixiPassGarbage(), patchPixiParallelLinks(), patchPixiLostBoot(), patchPixiFrameEncoder(),
+  ],
   logLevel: 'info',
 });
 
