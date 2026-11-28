@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { computeBufferSize, createViews } from '../../src/render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import { createRenderQueueMemory, renderQueueMemoryBytes } from '../../src/util/renderQueueMemory.js';
-import { GPU_PACK_COLUMNS, keyedSunRegionBytes } from '../../src/render/gpuPackClient.js';
+import { GPU_PACK_COLUMNS, keyedMarksBytes, keyedSunRegionBytes } from '../../src/render/gpuPackClient.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { DirectionalSprite } from '../../src/components/directionalSprite.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
@@ -352,6 +352,32 @@ test("E-177: with emit.pixiKeyed, the keyed frames' resync header and Pixi's upd
     assert.ok(at + bytes <= m.buffer.byteLength, `${name} fits`);
     if (k > 0) assert.ok(at >= spans[k - 1][1] + spans[k - 1][2], `${name} overlaps ${spans[k - 1][0]}`);
   }
+  assert.equal(plain.pixiKeyMarksByte, -1);
+});
+
+// E-193: the keyed pack's marks (a bit a queue row) lie past every other region, so the regions laid after Pixi's (the
+// painter states here, pre-render's collect blocks in a scene) stay where they were without them.
+test('E-193: the keyed pack\'s marks come after every other region', () => {
+  const caps = gpuQueueCaps(MAX, { enabled: true });
+  const queueBytes = computeBufferSize(MAX);
+  const gpuBytes = computeGpuQueueBufferSize(caps);
+  const entities = 3000;
+  const emit = { entities, spriteBytes: SpriteRenderer.getBufferSize(entities), casterBytes: 0, decorationBytes: 0, pixiKeyed: true };
+  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, emit, null, null, true, null, { preRender: true, pixi: true });
+  const L = m.layout;
+  assert.equal(L.pixiKeyMarksByte % 64, 0, 'the marks start on a line');
+  assert.ok(L.pixiKeyMarksByte + keyedMarksBytes(L.indexCap) <= m.buffer.byteLength, 'the marks fit');
+  assert.ok(L.indexCap >= MAX, 'a bit for each queue row');
+  const bytes = [];
+  const walk = (o, at) => {
+    for (const [k, v] of Object.entries(o)) {
+      if (typeof v === 'number' && /Byte$/.test(k) && k !== 'pixiKeyMarksByte' && v >= 0) bytes.push([`${at}${k}`, v]);
+      else if (v && typeof v === 'object' && !ArrayBuffer.isView(v)) walk(v, `${at}${k}.`);
+    }
+  };
+  walk(L, '');
+  assert.ok(bytes.some(([k]) => k.startsWith('pixiPainter.')), 'the painter states are in the layout');
+  for (const [k, v] of bytes) assert.ok(v < L.pixiKeyMarksByte, `${k} comes before the marks`);
 });
 
 // E-188: with emit.keyedDecorations the decorations' slots follow the entities in the keyed texture (the slots of rows
