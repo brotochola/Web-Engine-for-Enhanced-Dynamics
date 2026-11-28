@@ -1,0 +1,233 @@
+#!/usr/bin/env node
+/**
+ * E-193: where Pixi's keyed pack (gpuPack.c pack_keyed, every export the entity batch calls) spends its time in the
+ * scene. Opens a scene (source tree, headed Chrome on the real GPU), wraps the keyed pack's exports on the entity
+ * batch's gpuPack binding in Pixi's worker, and over the recorded window reports, a keyed frame:
+ *   - the call's time (performance.now around it), and the rows it packed;
+ *   - `--mode repeat`: the same call made again at once on the same frame (its results restored, so the frame is
+ *     untouched: the held words already hold what the first call sent, so the second sends nothing and writes the same
+ *     rows and slots), and its time: what the pack costs with the frame's lines in Pixi's cache, against the first
+ *     call's, which reads them where pre-render left them;
+ *   - `--mode touch`: before the call, the key column read at every 16th of the frame's queue rows (one word a cache
+ *     line) and that walk's time, then the call's: the pack's time with the key lines brought over first;
+ *   - the frame's drawn rows by what the pack does with each (after the timed calls, so the walk warms nothing they
+ *     read): unmarked sprite rows (the key alone read), texture-only marks, full marks (every statics column read and
+ *     compared with the held words), rows without a key (likewise), and the queue rows of each type among the marked.
+ *
+ *   node tests/bench/keyedPackProbe.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene \
+ *     --query crowd=2.5 --query zoom=1 --query hour=22 [--query backend=webgpu] [--mode time|repeat|touch]
+ *     [--skip-ms 10000] [--record-ms 8000] [--output path.json]
+ * From Git Bash set MSYS_NO_PATHCONV=1. A probe, not a sitting: its times are the worker's own, for a split of the
+ * pack's cost, not a STEP_MS.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
+
+const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
+
+/** Runs in Pixi's worker: the hook, once its keyed batch exists. 'wait' until then. */
+function installInWorker({ mode }) {
+  const px = self.pixiRenderer;
+  const b = px && px.entitiesBatch;
+  if (!b || !b.keyed || !b._gpuPack) return 'wait';
+  if (self.__e193Probe) return 'installed';
+  const g = b._gpuPack;
+  const u32 = g.u32;
+  const KEY_NONE = 0xffffffff;
+  const KEY_CHANGED = 0x80000000;
+  const KEY_TEX_ONLY = 0x40000000;
+  const KEY_MASK = 0x3fffffff;
+  const P = {
+    mode, recording: false, calls: 0, rows: 0, ms: 0, repeatMs: 0, touchMs: 0, byExport: {},
+    unmarked: 0, texOnly: 0, full: 0, keyless: 0, none: 0, markedByType: {}, keylessByType: {}, q: null,
+  };
+  self.__e193Probe = P;
+  const origUpload = b._uploadKeyed;
+  b._uploadKeyed = function probeUploadKeyed(q, ctx) {
+    P.q = q;
+    return origUpload.call(this, q, ctx);
+  };
+  const wrap = (name) => {
+    const fn = g[name];
+    if (typeof fn !== 'function') return;
+    g[name] = function probeKeyedPack(table, keyByte, indexByte, count, cap, invDepthDenom, at, slots, keyBase, updatesByte,
+      resultsByte, texByte, heldByte, gbufByte) {
+      const n = count < cap ? count : cap;
+      const keyAt = keyByte >>> 2;
+      const idxAt = indexByte >>> 2;
+      let touch = 0;
+      if (P.recording && mode === 'touch') {
+        // The key column's lines for every queue row the frame can draw (one word a 64-byte line).
+        const rows = P.q && P.q.count ? P.q.count | 0 : n;
+        const t0 = performance.now();
+        let x = 0;
+        for (let i = 0; i < rows; i += 16) x ^= u32[keyAt + i];
+        touch = performance.now() - t0;
+        P.sink = x;
+      }
+      const t0 = performance.now();
+      const out = fn(table, keyByte, indexByte, count, cap, invDepthDenom, at, slots, keyBase, updatesByte, resultsByte,
+        texByte, heldByte, gbufByte);
+      const dt = performance.now() - t0;
+      if (!P.recording) return out;
+      if (mode === 'repeat') {
+        const r = resultsByte >>> 2;
+        const save0 = u32[r];
+        const save1 = u32[r + 1];
+        const save2 = u32[r + 2];
+        const save3 = u32[r + 3];
+        const t1 = performance.now();
+        fn(table, keyByte, indexByte, count, cap, invDepthDenom, at, slots, keyBase, updatesByte, resultsByte, texByte,
+          heldByte, gbufByte);
+        P.repeatMs += performance.now() - t1;
+        if (u32[r + 1] !== 0 || u32[r + 2] !== 0) P.repeatSent = (P.repeatSent | 0) + 1;
+        u32[r] = save0;
+        u32[r + 1] = save1;
+        u32[r + 2] = save2;
+        u32[r + 3] = save3;
+      }
+      P.calls++;
+      P.rows += n;
+      P.ms += dt;
+      P.touchMs += touch;
+      const e = P.byExport[name] || (P.byExport[name] = { calls: 0, rows: 0, ms: 0 });
+      e.calls++;
+      e.rows += n;
+      e.ms += dt;
+      const type = P.q && P.q.type ? P.q.type : null;
+      for (let k = 0; k < n; k++) {
+        const i = indexByte ? u32[idxAt + k] : k;
+        const raw = u32[keyAt + i] >>> 0;
+        const t = type ? type[i] : -1;
+        if (raw === KEY_NONE) {
+          P.none++;
+          P.keylessByType[t] = (P.keylessByType[t] | 0) + 1;
+        } else if ((raw & KEY_MASK) >= keyBase >>> 0) {
+          P.keyless++;
+          P.keylessByType[t] = (P.keylessByType[t] | 0) + 1;
+        } else if ((raw & KEY_CHANGED) === 0) P.unmarked++;
+        else {
+          if (raw & KEY_TEX_ONLY) P.texOnly++;
+          else P.full++;
+          P.markedByType[t] = (P.markedByType[t] | 0) + 1;
+        }
+      }
+      return out;
+    };
+  };
+  for (const name of ['spritesKeyed', 'spritesKeyedRows', 'spritesKeyedGbuf', 'spritesKeyedRowsGbuf',
+    'spritesKeyedGbufStatics', 'spritesKeyedRowsGbufStatics']) wrap(name);
+  return 'installed';
+}
+
+function setRecording({ on }) {
+  const P = self.__e193Probe;
+  if (!P) return false;
+  P.recording = on;
+  return true;
+}
+
+function readInWorker() {
+  const P = self.__e193Probe;
+  if (!P) return null;
+  const px = self.pixiRenderer;
+  const c = P.calls > 0 ? P.calls : 1;
+  const per = (v) => +(v / c).toFixed(4);
+  const perRow = (ms) => (P.rows > 0 ? +((ms * 1e6) / P.rows).toFixed(1) : null);
+  const types = (o) => Object.fromEntries(Object.entries(o).map(([t, v]) => [t, +(v / c).toFixed(1)]));
+  return {
+    mode: P.mode,
+    backend: px && px._useWebGpu ? 'webgpu' : 'webgl',
+    calls: P.calls,
+    rowsPerCall: per(P.rows),
+    msPerCall: per(P.ms),
+    nsPerRow: perRow(P.ms),
+    repeatMsPerCall: P.mode === 'repeat' ? per(P.repeatMs) : null,
+    repeatNsPerRow: P.mode === 'repeat' ? perRow(P.repeatMs) : null,
+    repeatCallsThatSent: P.repeatSent | 0,
+    touchMsPerCall: P.mode === 'touch' ? per(P.touchMs) : null,
+    byExport: P.byExport,
+    rowsPerCallByKind: {
+      unmarked: per(P.unmarked), texOnly: per(P.texOnly), full: per(P.full), keyless: per(P.keyless), none: per(P.none),
+    },
+    markedByType: types(P.markedByType),
+    keylessByType: types(P.keylessByType),
+  };
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  const opts = { query: [], mode: 'time', skipMs: 10000, recordMs: 8000, output: null, headless: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--scene') opts.scene = argv[++i];
+    else if (a === '--scene-export') opts.sceneExport = argv[++i];
+    else if (a === '--query') opts.query.push(argv[++i]);
+    else if (a === '--mode') opts.mode = argv[++i];
+    else if (a === '--skip-ms') opts.skipMs = Number(argv[++i]);
+    else if (a === '--record-ms') opts.recordMs = Number(argv[++i]);
+    else if (a === '--output') opts.output = argv[++i];
+    else if (a === '--headless') opts.headless = true;
+  }
+  if (!opts.scene || !opts.sceneExport) throw new Error('usage: --scene <path> --scene-export <Class> [--query k=v]');
+  if (!['time', 'repeat', 'touch'].includes(opts.mode)) throw new Error(`--mode ${opts.mode}: time, repeat or touch`);
+  const server = await createStaticBenchmarkServer(repoRoot);
+  const browser = await chromium.launch({ headless: opts.headless, args: ['--mute-audio'] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const errors = [];
+    page.on('pageerror', (err) => errors.push(String(err)));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
+    const params = new URLSearchParams('src=1');
+    for (const pair of opts.query) {
+      for (const part of pair.split('&')) {
+        const [k, v = ''] = part.split('=');
+        params.set(k, v);
+      }
+    }
+    await page.goto(`http://127.0.0.1:${server.port}/tests/bench/integratedWorkerBenchmark.html?${params}`, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => Boolean(window.__WEED_BENCHMARK__), undefined, { timeout: 30000 });
+    const total = opts.skipMs + opts.recordMs + 5000;
+    const prepared = page.evaluate(({ scene, sceneExport, total }) => window.__WEED_BENCHMARK__.prepare({
+      warmupMs: total, durationMs: 1000, sampleIntervalMs: 100, sceneModule: scene, sceneExport, canvasWidth: 1280, canvasHeight: 720,
+    }), { scene: opts.scene, sceneExport: opts.sceneExport, total });
+    prepared.catch((err) => errors.push(String(err)));
+    // A worker blocked in Atomics.wait for good (the physics pthread pool's) never answers: a timeout a worker.
+    const ask = async (w, fn, arg) => Promise.race([
+      w.evaluate(fn, arg).catch(() => null),
+      new Promise((resolve) => setTimeout(() => resolve(null), 500)),
+    ]);
+    let pixi = null;
+    const t0 = Date.now();
+    while (pixi === null && Date.now() - t0 < 90000) {
+      for (const w of page.workers()) {
+        const r = await ask(w, installInWorker, { mode: opts.mode });
+        if (r === 'installed') {
+          pixi = w;
+          break;
+        }
+      }
+      if (pixi === null) await page.waitForTimeout(100);
+    }
+    if (pixi === null) throw new Error('no keyed entity batch in any worker after 90 s');
+    await page.waitForTimeout(opts.skipMs);
+    await ask(pixi, setRecording, { on: true });
+    await page.waitForTimeout(opts.recordMs);
+    await ask(pixi, setRecording, { on: false });
+    const result = await ask(pixi, readInWorker);
+    const report = { scene: opts.sceneExport, query: opts.query, mode: opts.mode, skipMs: opts.skipMs, recordMs: opts.recordMs, result, errors: errors.slice(0, 10) };
+    const text = JSON.stringify(report, null, 1);
+    if (opts.output) fs.writeFileSync(opts.output, text);
+    console.log(text);
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+}
+
+await main();
