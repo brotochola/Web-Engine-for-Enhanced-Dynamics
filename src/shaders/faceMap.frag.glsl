@@ -106,7 +106,8 @@ void main() {
   float z = vFaceZ;
   if (oct == vec2(0.0)) {
     ivec2 tc = twinCoord(uv, vMapsWin);
-    vec4 m = twinHas(vMapsWin) ? texelFetch(uMaps, tc, 0) : vec4(0.0);
+    // E-519: through the page's format (twinTexel.js twinRaw): a packed page (B, C) keeps texel tc elsewhere.
+    vec4 m = twinTexel(uv, vMapsWin);
     vec2 sc = normalize(vec2(uFaceSpace.y, uFaceSpace.x)); // sin, cos of the camera's pitch
 // #if GBUF
     // DX-GBUF (plan §5.4): an entity's sprite as its normals and surface say. With maps: the twin's height, and its normal
