@@ -11,8 +11,8 @@
  * (twinWindow, in the vertex stage: the offset from the frame's atlas rectangle and its marks); a reader passes it on to
  * its fragment stage, and reads a texel at an atlas UV through it (twinCoord, twinTexel: zeros for a frame without maps).
  *
- * E-497: the page's format, a tournament behind assets.twinFormat (the atlas's json meta.mapsFormat tells the renderer:
- * setTwinFormat before any reader's program is made):
+ * E-497: the page's format, assets.twinFormat ('auto' by default, E-519: by the maps the sheets bring, atlasBuild.js
+ * twinFormatFor); the atlas's json meta.mapsFormat tells the renderer (setTwinFormat before any reader's program is made):
  * - 'A' (default): RGBA8, the height in R·256 + G (1/HEIGHT_UNITS px) and the octahedral normal in B, A (bytes 1..253,
  *   both 0 where there is no map).
  * - 'B': heights alone, 2 bytes a texel: two texels to an RGBA8 texel (x even in R, G; x odd in B, A), each the height's

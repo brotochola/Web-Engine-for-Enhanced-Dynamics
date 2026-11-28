@@ -408,6 +408,12 @@ test('the twin page in format N reads back A\'s normals and presence, no heights
     assert.equal(SpriteSheetRegistry._twinFormatFor('N', [{ maps: { normalImg: {}, reliefImg: {} } }]), 'A');
     assert.equal(SpriteSheetRegistry._twinFormatFor('B', [h, r]), 'B', 'heights and relief, each alone');
     assert.equal(SpriteSheetRegistry._twinFormatFor('B', [{ maps: { heightImg: {}, reliefImg: {} } }]), 'A', 'B keeps one');
+    // 'auto' (the default): by the maps the sheets bring, said nothing. B is never chosen (its Sobel costs the G-buffer).
+    assert.equal(SpriteSheetRegistry._twinFormatFor('auto', [n, n, { name: 'no maps' }]), 'N', 'normal maps alone: N');
+    assert.equal(SpriteSheetRegistry._twinFormatFor('auto', [h, r]), 'A', 'height or relief maps alone: A');
+    assert.equal(SpriteSheetRegistry._twinFormatFor('auto', [n, h]), 'A', 'both kinds: A');
+    assert.equal(SpriteSheetRegistry._twinFormatFor('auto', [{ maps: { normalImg: {}, reliefImg: {} } }]), 'A', 'a normal and a relief map: A');
+    assert.equal(SpriteSheetRegistry._twinFormatFor('auto', [{ name: 'no maps' }]), 'A');
   } finally {
     console.warn = warn;
   }

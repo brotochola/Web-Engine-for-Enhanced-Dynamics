@@ -77,7 +77,8 @@ function reorderKeys(obj, order) {
  * @param {string} options.heuristic - Packing heuristic (default: 'best-short-side')
  * @param {boolean} [options.keepMapsTexels] - DX-MAPS: also return the twin page's texels as they are (`mapsTexels`),
  *   for the bake: its canvas stores premultiplied alpha, which loses a height under a low A (default: false)
- * @param {'A'|'B'|'C'} [options.twinFormat] - E-497: the twin page's format (twinTexel.js; assets.twinFormat, default 'A')
+ * @param {'auto'|'A'|'B'|'C'|'N'} [options.twinFormat] - E-497, E-519: the twin page's format (twinTexel.js;
+ *   assets.twinFormat, default 'auto': by the maps the sheets bring, twinFormatFor)
  * @param {number} [options.sceneHeightScaleY] - DX-MAPCAMERA: the scene camera's heightScaleY (cameraView.js
  *   resolveHeightScaleY of config.camera): a sheet drawn for another camera (its artCamera) has its heights scaled to it
  *   (spriteMaps.js artCameraHeightScale); NaN (no camera), none is
@@ -795,11 +796,22 @@ const normalsAlone = (maps) => !!maps.normalImg && !maps.heightImg && !maps.reli
 /**
  * E-497: the twin page's format for an atlas: the one asked for (assets.twinFormat), but A where it is no format, or
  * where the sheets' maps do not fit it, said once: B keeps one height a texel (a sheet with a normal map, or with both a
- * height and a relief map, needs more), N one normal (E-519: a sheet with a height or relief map needs more).
+ * height and a relief map, needs more), N one normal (E-519: a sheet with a height or relief map needs more). E-519's
+ * 'auto' packs by the maps the sheets bring: N where every frame with maps fits it (the same picture as A, half the
+ * memory, the same GPU time), else A (B halves heights alone too, but its Sobel costs the G-buffer a fifth more).
  */
 export function twinFormatFor(asked, imagesToPack) {
+  if (asked === 'auto') {
+    let any = false;
+    for (const d of imagesToPack) {
+      if (!d.maps) continue;
+      if (!normalsAlone(d.maps)) return 'A';
+      any = true;
+    }
+    return any ? 'N' : 'A';
+  }
   if (asked !== 'A' && asked !== 'B' && asked !== 'C' && asked !== 'N') {
-    if (asked !== undefined && asked !== null) console.warn(`WeedJS: assets.twinFormat is 'A', 'B', 'C' or 'N', not ${JSON.stringify(asked)}: the twin page is A`);
+    if (asked !== undefined && asked !== null) console.warn(`WeedJS: assets.twinFormat is 'auto', 'A', 'B', 'C' or 'N', not ${JSON.stringify(asked)}: the twin page is A`);
     return 'A';
   }
   if (asked === 'B' && imagesToPack.some((d) => d.maps && !heightsAlone(d.maps))) {

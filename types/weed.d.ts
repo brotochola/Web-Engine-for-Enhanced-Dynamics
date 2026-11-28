@@ -518,13 +518,14 @@ export type SceneConfig = Record<string, unknown> & {
    */
   assets?: Record<string, unknown> & {
     /**
-     * E-497: the format of the atlas's twin page (the page that holds the sheets' height and normal maps). 'A' (default):
-     * RGBA8, a height and a normal a texel. 'B': heights alone, 2 bytes a texel, normals from the heights in the shader
-     * (a sheet with a normalMap keeps 'A', with a warning). 'C': B's heights and the normals at half resolution. 'N'
-     * (E-519): normals alone, 2 bytes a texel (a sheet with a heightMap or reliefMap keeps 'A', with a warning). Any other
-     * value is 'A', with a warning.
+     * The format of the atlas's twin page (the page that holds the sheets' height and normal maps). 'auto' (default,
+     * E-519): by the maps the sheets bring, 'N' (2 bytes a texel, the same picture) where every sheet with maps brings a
+     * normalMap alone, else 'A'. To force one (E-497): 'A' RGBA8, a height and a normal a texel; 'B' heights alone, 2 bytes
+     * a texel, normals from the heights in the shader (a sheet with a normalMap keeps 'A', with a warning; the G-buffer
+     * pays for the Sobel); 'C' B's heights and the normals at half resolution; 'N' normals alone (a sheet with a heightMap
+     * or reliefMap keeps 'A', with a warning). Any other value is 'A', with a warning.
      */
-    twinFormat?: 'A' | 'B' | 'C' | 'N';
+    twinFormat?: 'auto' | 'A' | 'B' | 'C' | 'N';
     /** The atlas's largest width in px (default 4096). */
     maxAtlasWidth?: number;
     /** The atlas's largest height in px (default 4096). */
@@ -1069,8 +1070,8 @@ export interface SpriteSheetCreateBigAtlasOptions {
   heuristic?: 'best-short-side' | 'best-long-side' | 'best-area' | string;
   /** DX-MAPS: also return the twin page's texels as they are (`mapsTexels`), for the bake. Default false. */
   keepMapsTexels?: boolean;
-  /** E-497: the twin page's format (config.assets.twinFormat). Default 'A'. */
-  twinFormat?: 'A' | 'B' | 'C' | 'N';
+  /** E-497: the twin page's format (config.assets.twinFormat). Default 'auto'. */
+  twinFormat?: 'auto' | 'A' | 'B' | 'C' | 'N';
   /** DX-MAPCAMERA: the scene's camera (config.camera): a sheet drawn for another one has its heights scaled to it. */
   camera?: { pitch?: number; floorScaleY?: number; heightScaleY?: number } | null;
   /** DX-GLOWRADIUS: the light gradient's frame is unshaded (a lit scene whose halos join the entities). Default false. */
