@@ -26435,21 +26435,58 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2084"
+      ],
       "refs": [],
-      "result": "",
+      "result": "3 frames in flight (6ddfbe5d, parked on opt/e568-fl3): bunnyMark Radeon drawn 14.1 -> 14.9 fps but presented 32.2 -> 26.5 and the renderer 6.375 -> 7.571 ms; the tool kept (ebecb804)",
       "date": "2026-11-28",
       "id": "E-568",
       "title": "WebGPU frames leave the GPU idle between their passes in GPU-bound scenes: bunnyMark on the Radeon 27 ms of passes spread over a 65 ms span, gpuGalaxy 16 over 40, Predator light3d night 14 over 28; bunnyMark on the GTX 1650 15.6 over 25.1; WebGL draws the same work in less time",
-      "status": "open",
+      "status": "dropped",
       "kind": "speed",
       "area": "render",
-      "statusText": "Found 2026-11-28 by the DX-BACKENDDEFAULT agent (R-2082) on main 3d3790e0, after E-464 part 2 (one encoder a frame, a submit every 4 passes): gpuGalaxy on the Radeon has the same GPU work on both backends (16.2 against 15.9 ms) and draws 23 frames a second on WebGPU against 31 on WebGL",
+      "statusText": "Premise corrected 2026-11-28 (R-2084): R-2082 compared ms a tick (passes, the pacer's skipped ticks counted) with ms a drawn frame (span); per drawn frame the passes fill 90-95 % of the GPU period in the GPU-bound scenes (69-76 % in Predator light3d on the Radeon); the idle sits before each frame's first pass",
       "next": "Find what the GPU waits on inside a WebGPU frame: the submits' timing against the passes (webgpuFrameRecorder --gpu-passes spans and gaps by submit), queue.writeBuffer/writeTexture staging before passes, the swap chain's present and getCurrentTexture wait, Dawn's own fences (a Chrome trace of the GPU process with the gpu category); then the fix that keeps the GPU fed (submit earlier in GPU-bound frames, fewer staging copies, the texture acquired later); bunnyMark and gpuGalaxy drawn fps on both GPUs, WebGPU against WebGL, pictures identical.",
       "aliases": [
         "webgpu gpu idle",
         "webgpu span gaps",
         "webgpu frame span"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-28",
+      "id": "E-569",
+      "title": "E-448's opaque pass (opaque sprites front to back with depth, then the blended rest) exists only on WebGL: bunnyMark on WebGPU draws one blended pass of 25 ms on the GTX 1650 against WebGL's 5.0 ms of draws (37 against 60 drawn fps)",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the E-568 agent (R-2084): WebGPU's loss in bunnyMark is GPU work, not idle time",
+      "next": "Port the opaque pass to WGSL and WebGPU's pipelines (src/render/instancedSpriteBatch.js, opaquePass.js: after the E-378 agent's G-buffer work merges), the same rule for which frames go opaque; bunnyMark drawn fps and the pass's GPU ms on both GPUs, WebGPU against WebGL; pictures identical on WebGPU against today's WebGPU.",
+      "aliases": [
+        "webgpu opaque pass",
+        "opaque pass wgsl",
+        "E-448 on WebGPU"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-28",
+      "id": "E-570",
+      "title": "GPU particles cost 24-35 % more per instance on WebGPU than on WebGL on the Radeon (gpuGalaxy: the same 8 additive draws 40.7 against 30.7 ms a drawn frame; +8 % a frame on the GTX 1650); clears and pass ends measure about 0",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the E-568 agent (R-2084)",
+      "next": "Compare the two backends' particle shaders and pipelines draw by draw (gpuParticleBatch's WGSL against its GLSL: per-instance fetches, storage against texture reads, interpolants, blend state, the vertex count per particle); a kernel or a stripped scene that isolates the vertex and the fragment cost; then the fix; gpuGalaxy drawn fps and per-draw ms on both GPUs; pictures identical.",
+      "aliases": [
+        "webgpu particle draw cost",
+        "gpuGalaxy webgpu slower"
       ]
     }
   ],
@@ -45765,6 +45802,19 @@
         "71f9bd42",
         "1271cf90",
         "05485fb6"
+      ]
+    },
+    {
+      "id": "R-2084",
+      "date": "2026-11-28",
+      "time": "18:25",
+      "timeFrom": "recorded",
+      "title": "Premise wrong (R-2082 compared ms a tick with ms a drawn frame): per drawn frame the passes fill 90-95 % of the GPU period; the idle sits before each frame's first pass; 3 frames in flight closes most of it but costs the renderer +18.5 % and every worker about +20 % on the Radeon: not kept; WebGPU's real losses are GPU work (E-569, E-570)",
+      "verdict": "dropped",
+      "text": "An agent worked E-568 on opt/e568 from main cd8b719d. Kept: the tool, ebecb804 (webgpuFrameRecorder prints a drawn frame's GPU timeline; the per-tick figure is labelled as one). The fix it tried, three WebGPU frames in flight (6ddfbe5d, left on opt/e568-fl3), is not kept. All WebGPU; GTX 1650 = installed Chrome 158, Radeon = Vega in the Ryzen 7 4800H, Playwright's Chromium 151.\n\n- **Premise, corrected.** R-2082 set \"passes\" (ms a tick: the ticks the frame pacer skips count too) against the span (ms a drawn frame). For a drawn frame, bunnyMark and gpuGalaxy draw one pass, and that pass is the whole span: bunnyMark 24.8-25.2 ms on the GTX 1650 and 64-70 on the Radeon, gpuGalaxy 39.6-39.9 on the Radeon. Predator crowd=2.5&light3d=1&hour=22 on the Radeon: 20.2-24.7 ms of passes in a 21.4-25.8 ms span, with 0.8-1.1 ms of gaps between its 2.6-3 submits and 0.1 inside command buffers.\n- **Where the GPU does wait:** before each frame's first pass, measured from the previous frame's last pass. bunnyMark on the GTX: a steady 1.2 ms (the 4.9 MB of instance copies queued before the submit); the GPU spends 93-95 % of its period in passes. bunnyMark on the Radeon: median 3.1-3.2 ms, mean 5-7 ms, 91-93 %. gpuGalaxy on the Radeon: median 2.2-2.3, mean 3.3-4.4, 90-92 %. Predator on the Radeon: median 1.6-3.2, mean 6.7-9.7 with a long tail, 69-76 %. From the frame before last's onSubmittedWorkDone to the next frame's first submit, the worker takes a median of 14 ms (bunnyMark, GTX), 16-17 ms (bunnyMark, Radeon), 10-11 ms (gpuGalaxy, Radeon) and 20-23 ms (Predator, Radeon), mostly waiting for the next display tick. Chrome's CrGpuMain sits mostly blocked in DXGISwapChainImageBacking::Present: 412 of 498 ms/s for bunnyMark on the GTX, 723 of 780 on the Radeon, 299 of 541 for Predator on the Radeon. The GPU process's \"ms/s\" in R-2082 is mostly that wait, not work.\n- **Where WebGPU's frames really lose:** in the GPU work itself. bunnyMark has no E-448 opaque pass on WebGPU (it is WebGL-only): one blended pass of 25 ms against WebGL's 5.0 ms of draws on the GTX. gpuGalaxy's eight additive draws cost 9.3-10.8 ns an instance on the Radeon against WebGL's 7.5-8.5 ns, 40.7 against 30.7 ms a drawn frame (--split-passes: the clear and the pass ends are about 0, so the cost is in the draws).\n- **Tried, not kept: WEBGPU_FRAMES_IN_FLIGHT = 3.** Timeline: the GPU's period in passes rose from 93-95 to 95 % (bunnyMark, GTX), 91-93 to 95 % (bunnyMark, Radeon), 90-92 to 94 % (gpuGalaxy, Radeon) and 69-76 to 80-81 % (Predator, Radeon). runPredatorAbab --owner presented, --vs ebecb804 --hyp-rev 6ddfbe5d, 3 pairs:\n  - bunnyMark, Radeon: drawn 14.1 -> 14.9 fps (+5.7 %, 3/3). Renderer 6.375 -> 7.571 ms (+18.5 %, 3/3 worse). Presented 32.2 -> 26.5 fps.\n  - gpuGalaxy, Radeon: drawn 23.0 -> 24.3 fps (+5.7 %, 3/3). Presented 55.5 -> 45.6 fps.\n  - Predator light3d night, Radeon (from the save): drawn 50.9 -> 55.7 fps (+8.3 %, 3/3). Spatial +22.9 %, physics +19.8 %, preRender +24.3 % (3/3 each; about 0 against the other workers, so every worker slowed alike: the APU's CPU slows when its GPU works more). Renderer 4.14 -> 5.92 ms.\n  - bunnyMark, GTX: drawn 37.8 -> 38.4 fps (+1.3 %). gpuGalaxy, GTX (2 pairs): 59.7 -> 60.0 fps.\n  - CrGpuMain blocked in Present: 412 -> 869 ms/s (bunnyMark, GTX), 723 -> 872 (bunnyMark, Radeon), 299 -> 390 (Predator, Radeon).\n- **Suites on ebecb804:** node 3745/0, demos 149/0. **Pictures:** not captured. The kept commit changes only tests/bench and one node test, so it cannot change a picture.\n- **Open:**\n  - E-448's opaque pass on WebGPU (bunnyMark: 25 against 5 ms of GPU a frame on the GTX).\n  - The per-instance cost of gpuGalaxy's WebGPU particle draw on the Radeon (+24-35 %).\n  - Drawing a paced frame as soon as the frame before last reports done, instead of at the next tick. This keeps two frames in flight; untested, and on the APU it would likely meet the same CPU slowdown.\n  - bunnyMark's 4.9 MB a frame of writeBuffer through a mapped staging buffer (E-488's route), to save the CPU side.",
+      "commits": [
+        "ebecb804",
+        "6ddfbe5d"
       ]
     }
   ],
