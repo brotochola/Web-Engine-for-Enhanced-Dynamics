@@ -28,6 +28,12 @@ Since v0.16.0:
   sprite on a roof, a flag on a pole) took its depth from its own position, while the painter ordered it by its foot
   (`sortOffsetY`, or its parent's line when it is attached). A tank on a roof or a flag above a wall could vanish behind
   the roof it stood on. Its depth now comes from the same foot, on WebGL and WebGPU. Faces keep their planes' depth.
+- **`assets.twinFormat` takes words, and normal maps alone take half the memory** (E-519): the values are `'auto'` (the
+  new default), `'heightAndNormal'` (the old `'A'`), `'heightOnly'` (`'B'`), `'heightAndHalfNormal'` (`'C'`) and
+  `'normalOnly'` (new). A config that still says `'A'`, `'B'` or `'C'` gets a warning and packs as `'heightAndNormal'`.
+  With `'auto'`, sheets that bring only normal maps pack them in 2 bytes a texel instead of 4, with the same picture;
+  everything else packs as before. Fixed on WebGL: `'heightOnly'` and `'heightAndHalfNormal'` read the wrong texel in the
+  G-buffer, so their lighting was off; now they light as `'heightAndNormal'` does to within 4 levels in 255.
 - **Pixi 8.23** (DX-PIXI823): the engine's Pixi goes from 8.20.1 to 8.23.0. Pictures are the same on both backends; the
   renderer worker makes a third of the garbage on WebGPU; `pixi.min.js` is about 10 KB bigger gzipped.
 - **Self-shadow can walk the face map cell by cell** (E-423, new, opt-in): `lighting.selfShadowMarch: 'dda'` reads every
