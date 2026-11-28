@@ -52,17 +52,12 @@ export const BACKPRESSURE = (() => {
 /**
  * `?pack=pixi` (N-469; default: pre-render packs, the engine's default): Pixi packs and sorts the sprites, so the frames
  * go keyed and the decorations are keyed by pool slot (E-188): with `?pan=1` decorations enter the view every frame, each
- * marked as it enters (N-238). `?backend=webgpu` (default webgl).
+ * marked as it enters (N-238). `?backend=webgpu` (default webgl). Both read WEED.params, the same on every thread: the
+ * scene's entities follow `pack`, and a worker reading its own location (its script's URL, no query) listed none of
+ * the sprite's class (the renderer stopped: "entity classes not loaded: DecoFixedSprite").
  */
-const QUERY = (() => {
-  try {
-    return new URLSearchParams(globalThis.location?.search || '');
-  } catch {
-    return new URLSearchParams('');
-  }
-})();
-export const PACK = QUERY.get('pack') === 'pixi' ? 'pixi' : 'preRender';
-export const BACKEND = QUERY.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
+export const PACK = WEED.params?.get('pack') === 'pixi' ? 'pixi' : 'preRender';
+export const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 
 export const stressSceneConfig = { requested: { pan: PAN, zoom: ZOOM, backpressure: BACKPRESSURE, pack: PACK, backend: BACKEND } };
 
