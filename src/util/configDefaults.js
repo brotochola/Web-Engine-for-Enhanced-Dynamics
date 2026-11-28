@@ -751,9 +751,11 @@ export const SUN_DEFAULTS = Object.freeze({
    */
   skyLight: 0.4,
   shadowAngleOffset: Math.PI,
-  shadowMinLengthRatio: 0.2,
+  /**
+   * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
+   * the sun's elevation (Sun.shadowLengthRatio).
+   */
   shadowMaxLengthRatio: 2.0,
-  shadowStretchAlphaFactor: 0.5,
   dayCycle: Object.freeze({
     enabled: false,
     speed: 1,

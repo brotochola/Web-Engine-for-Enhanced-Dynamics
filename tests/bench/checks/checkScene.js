@@ -72,7 +72,6 @@ export function sunConfig({ hour, towards, shadowAlpha = 1 }) {
     startHour: hour,
     shadowAngleOffset: sunOffsetFor(hour, towards),
     shadowAlpha,
-    shadowStretchAlphaFactor: 0,
     dayCycle: { enabled: false },
     night: { intensity: 0 },
   };

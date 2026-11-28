@@ -237,7 +237,7 @@ layers: {
 }
 ```
 
-- `'shadow'` is the factor of the sun shadows themselves (`Sun.shadowOpacity`), so a layer drawn in opaque black is exactly as dark as a `ShadowCaster`'s shadow, and 0 when the sun casts none.
+- `'shadow'` is `Sun.shadowOpacity`: what the sun's shadow map (`lighting.shadowsEnabled`) takes out of the floor, so a layer drawn in opaque black at this alpha leaves the floor as dark. The map takes out `Sun.shadowAlpha` of the sun's light; the floor also gets `lighting.baseAmbient` and the night light, and is drawn no brighter than white. So it is `shadowAlpha` times the sun's share of the floor's light, a little less where a strong sun saturates the floor, and 0 when the sun casts none. A layer darkens every light under it, though, the lamps' too, where a lamp still lights the floor inside the map's shadow: near a lamp at dusk the layer's shadow is the darker.
 - `'night'` is `Sun.nightFactor` (`lighting.sun.night`).
 - `{ from, to }` is a ramp on `Sun.intensity`, 0 at `from` and 1 at `to`.
 
@@ -304,7 +304,7 @@ this.meshRenderer.setMesh(corners, triangles);   // floor and roof corners, in t
 this.meshRenderer.setHeights(heights);           // 0 on the floor, the box's height in screen px on the roof
 ```
 
-The sun moves a vertex `h · Sun.shadowLengthRatio · (Sun.shadowDirX, Sun.shadowDirY)`, exactly what it does to the point that high on a `ShadowCaster`'s sprite, so houses, people and trees agree. Heights share the mesh's UV column, so such a mesh has no texture coordinates; `setMesh` without UVs drops them.
+The sun moves a vertex to where its ray lands that point on the floor, as the sun's shadow map does: `h` screen px are `h / camera.heightScaleY` px of height, carried along `(Sun.shadowDirX, Sun.shadowDirY)` by the sun's real elevation (no further than `Sun.shadowMaxLengthRatio` a px of height), the floor's y drawn `camera.floorScaleY` tall. So a shadow is as long on the layer as with `lighting.shadowsEnabled`, under any camera, and houses, people and trees agree. Heights share the mesh's UV column, so such a mesh has no texture coordinates; `setMesh` without UVs drops them.
 
 ### A shadow with its own texture
 

@@ -7,13 +7,14 @@ const { Scene, Camera, GameObject, SpriteRenderer, ShadowCaster, Sun, LAYER_KIND
  * drawn as a card at its front so the picture shows where it is) and four people who cast nothing (pure receivers): one in
  * the sun, one deep in the house's shadow, one at the shadow's far end (its foot in, its head where the shadow no longer
  * reaches), one just past the shadow's far edge (its foot in the sun, its body over the shadow on the screen).
- * The people stand where the hour's shadow falls by the volume layer's own projection (Sun.shadowDirX, shadowDirY,
- * shadowLengthRatio: meshUvFill.vert.glsl). The sun's map throws a longer shadow (at 16 h and pitch 47 about 1.2 times
- * the layer's), so there the last two stand a little deeper in it. Nothing moves: for side-by-side captures.
+ * The people stand where the hour's shadow falls in the sun's map (roofLanding). Nothing moves: for side-by-side
+ * captures.
  *
  * `?shadows=map` (default: lighting.shadowsEnabled, the sun's shadow map) or `?shadows=layer` (no shadow maps: the
- * volumeShadows layer). `?hour=` (default 16), `?pitch=` (default 47; 0 leaves config.camera out), `?maps=1` (the
- * people's height and normal maps), `?box=0` (the house casts nothing), `?zoom=` (default 2), `?backend=webgpu`.
+ * volumeShadows layer). `?hour=` (default 16), `?maxElevation=` (lighting.sun.maxElevation, default 90: at 90 the noon
+ * shadow is the house's footprint, under its card; 70 casts one), `?pitch=` (default 47; 0 leaves config.camera out),
+ * `?maps=1` (the people's height and normal maps), `?box=0` (the house casts nothing), `?zoom=` (default 2),
+ * `?backend=webgpu`.
  */
 const P = WEED.params;
 function num(key, fallback) {
@@ -24,6 +25,7 @@ function num(key, fallback) {
 
 export const SHADOWS = P?.get('shadows') === 'layer' ? 'layer' : 'map';
 export const HOUR = num('hour', 16);
+export const MAX_ELEVATION = num('maxElevation', 90);
 export const PITCH = num('pitch', 47);
 export const MAPS = P?.get('maps') === '1';
 /** `?box=0`: the house casts nothing (the same picture without its shadow, to compare the people with). */
@@ -31,7 +33,7 @@ export const BOX = P?.get('box') !== '0';
 export const ZOOM = num('zoom', 2);
 export const BACKEND = P?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 export const stressSceneConfig = {
-  requested: { shadows: SHADOWS, hour: HOUR, pitch: PITCH, maps: MAPS ? 1 : 0, box: BOX ? 1 : 0, zoom: ZOOM, backend: BACKEND },
+  requested: { shadows: SHADOWS, hour: HOUR, maxElevation: MAX_ELEVATION, pitch: PITCH, maps: MAPS ? 1 : 0, box: BOX ? 1 : 0, zoom: ZOOM, backend: BACKEND },
 };
 
 const WORLD_W = 1280;
@@ -45,6 +47,22 @@ const HOUSE_H = 120;
 /** config.camera's two scales, as the engine works them out from the pitch (1 and 1 without one). */
 const FLOOR_SCALE_Y = PITCH > 0 ? Math.sin((PITCH * Math.PI) / 180) : 1;
 const HEIGHT_SCALE_Y = PITCH > 0 ? Math.cos((PITCH * Math.PI) / 180) : 1;
+
+/**
+ * Where the sun's map lands the roof, from its foot on the screen (sunShadowMap.js sunMapTerms, worked out here from the
+ * Sun's public values so that any revision runs this scene): HOUSE_H screen px are HOUSE_H / heightScaleY px of height,
+ * carried along the shadows' direction on the floor by the sun's real elevation, no further than shadowMaxLengthRatio a
+ * px of height, the floor's y drawn floorScaleY tall.
+ */
+function roofLanding() {
+  const e = (Sun.elevation * Math.PI) / 180;
+  const dirX = Sun.shadowDirX;
+  const dirY = Sun.shadowDirY / FLOOR_SCALE_Y;
+  const across = Math.sqrt(dirX * dirX + dirY * dirY) || 1;
+  const sinE = Math.max(Math.sin(e), 0.05);
+  const along = Math.min(Math.cos(e) / sinE, Sun.shadowMaxLengthRatio) * (HOUSE_H / HEIGHT_SCALE_Y);
+  return [(dirX / across) * along, (dirY / across) * along * FLOOR_SCALE_Y];
+}
 
 /** The house: a box for the sun, and a card the box's size on the screen (its front and its roof) to show where it is. */
 class ReceiveHouse extends GameObject {
@@ -94,7 +112,7 @@ export class VolumeReceiveScene extends Scene {
       maxVolumes: 2,
       resolution: 1,
       shadowResolution: 1,
-      sun: { enabled: true, startHour: HOUR, shadowAlpha: 0.7, dayCycle: { enabled: false } },
+      sun: { enabled: true, startHour: HOUR, maxElevation: MAX_ELEVATION, shadowAlpha: 0.7, dayCycle: { enabled: false } },
     },
   };
 
@@ -117,12 +135,10 @@ export class VolumeReceiveScene extends Scene {
   create() {
     Sun.setTimeOfDay(HOUR);
     ReceiveHouse.spawn({ x: HOUSE_X, y: HOUSE_Y });
-    // The roof's shadow lands HOUSE_H · L · dir from the roof (by default the sun stands behind the houses, so the shadow
-    // falls towards the camera: south, east or west). A point of the front edge `along` px from its centre, moved t of the
-    // way to where the roof's shadow lands, is in the shadow, which reaches (1 - t) · HOUSE_H up there.
-    const len = Sun.shadowLengthRatio;
-    const offX = HOUSE_H * len * Sun.shadowDirX;
-    const offY = HOUSE_H * len * Sun.shadowDirY;
+    // Where the roof's shadow lands (by default the sun stands behind the houses, so the shadow falls towards the camera:
+    // south, east or west). A point of the front edge `along` px from its centre, moved t of the way there, is in the
+    // shadow, which reaches (1 - t) · HOUSE_H up there.
+    const [offX, offY] = roofLanding();
     const at = (along, t) => [HOUSE_X + along + offX * t, HOUSE_Y + offY * t];
     const [inX, inY] = at(HOUSE_W * 0.25, 0.4);
     const [farX, farY] = at(-HOUSE_W * 0.25, 0.9);

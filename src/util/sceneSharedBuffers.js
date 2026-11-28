@@ -1162,6 +1162,8 @@ function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
     buffers.sunData = new SharedArrayBuffer(Sun.BYTE_LENGTH);
     Sun.initializeStaged(buffers.sunData);
     Sun.initFromConfig(sunConfig);
+    // N-468: Sun.shadowOpacity weighs the sun against the light pass's ambient.
+    Sun._setBaseAmbient(config.lighting?.baseAmbient ?? LIGHTING_DEFAULTS.baseAmbient);
     if (sunConfig.dayCycle?.enabled) {
       Sun.setTimeOfDay(sunConfig.startHour);
     }
