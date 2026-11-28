@@ -12,6 +12,11 @@
  *     with only the marks of the particle rows the first call sent nothing for cleared: what those marks cost, warm;
  *   - `--mode touch`: before the call, the key column read at every 16th of the frame's queue rows (one word a cache
  *     line) and that walk's time, then the call's: the pack's time with the key lines brought over first;
+ *   - E-566, `--mode alternate`: every other keyed frame, before the call, every keyed particle row's mark set (as E-492
+ *     marked them all; put back after the call), so one battle times the frames as pre-render marked them against the
+ *     same frames with every particle marked, each a first call where pre-render left the rows (the setting walk reads
+ *     the type column and writes the particle rows' keys, which brings those key lines over for the marked side only);
+ *     the two kinds of frame are reported apart;
  *   - the frame's drawn rows by what the pack does with each (after the timed calls, so the walk warms nothing they
  *     read): unmarked sprite rows (the key alone read), texture-only marks, full marks (every statics column read and
  *     compared with the held words), rows without a key (likewise), and the queue rows of each type among the marked;
@@ -21,7 +26,7 @@
  * Each wrapped export takes the tree's arguments as they come (a tree whose exports take more passes them on too).
  *
  *   node tests/bench/keyedPackProbe.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene \
- *     --query crowd=2.5 --query zoom=1 --query hour=22 [--query backend=webgpu] [--mode time|repeat|touch]
+ *     --query crowd=2.5 --query zoom=1 --query hour=22 [--query backend=webgpu] [--mode time|repeat|touch|alternate]
  *     [--skip-ms 10000] [--record-ms 8000] [--output path.json]
  * From Git Bash set MSYS_NO_PATHCONV=1. A probe, not a sitting: its times are the worker's own, for a split of the
  * pack's cost, not a STEP_MS.
@@ -52,6 +57,9 @@ function installInWorker({ mode }) {
     unmarked: 0, texOnly: 0, full: 0, keyless: 0, none: 0, markedByType: {}, keylessByType: {}, q: null,
     // E-566: the marked particle rows, those the call sent, and the warm call with the others' marks cleared.
     particleMarked: 0, particleSent: 0, unchangedClearedMs: 0, sentStamp: new Int32Array(0), stamp: 0,
+    // E-566 --mode alternate: [as marked, every particle marked]: calls, rows, ms, marked particle rows, marks the probe set.
+    alt: { frame: 0, calls: [0, 0], rows: [0, 0], ms: [0, 0], particlesMarked: [0, 0], forced: [0, 0] },
+    forcedRows: new Int32Array(0),
   };
   self.__e193Probe = P;
   const origUpload = b._uploadKeyed;
@@ -80,10 +88,44 @@ function installInWorker({ mode }) {
         touch = performance.now() - t0;
         P.sink = x;
       }
+      // E-566 --mode alternate: on every other keyed frame, every keyed particle row marked for the call.
+      const side = P.recording && mode === 'alternate' ? (P.alt.frame++ & 1) : 0;
+      let forced = 0;
+      if (side === 1) {
+        const rows = P.q && P.q.count ? P.q.count | 0 : n;
+        const type = P.q && P.q.type ? P.q.type : null;
+        if (P.forcedRows.length < rows) P.forcedRows = new Int32Array(rows);
+        for (let i = 0; type !== null && i < rows; i++) {
+          if (type[i] !== 1) continue;
+          const w = u32[keyAt + i];
+          if (w === KEY_NONE || (w & KEY_CHANGED) !== 0 || (w & KEY_MASK) >= keyBase >>> 0) continue;
+          u32[keyAt + i] = (w | KEY_CHANGED) >>> 0;
+          P.forcedRows[forced++] = i;
+        }
+      }
       const t0 = performance.now();
       const out = call();
       const dt = performance.now() - t0;
       if (!P.recording) return out;
+      if (mode === 'alternate') {
+        const A = P.alt;
+        A.calls[side]++;
+        A.rows[side] += n;
+        A.ms[side] += dt;
+        A.forced[side] += forced;
+        const rows = P.q && P.q.count ? P.q.count | 0 : n;
+        const type = P.q && P.q.type ? P.q.type : null;
+        let marked = 0;
+        for (let i = 0; type !== null && i < rows; i++) {
+          const w = u32[keyAt + i];
+          if (type[i] === 1 && w !== KEY_NONE && (w & KEY_CHANGED) !== 0 && (w & KEY_MASK) < keyBase >>> 0) marked++;
+        }
+        A.particlesMarked[side] += marked;
+        for (let j = 0; j < forced; j++) {
+          const i = P.forcedRows[j];
+          u32[keyAt + i] = (u32[keyAt + i] & ~KEY_CHANGED) >>> 0;
+        }
+      }
       // E-566: the keys the call sent (its updates, KEYED_ROW_WORDS u32 with the key at word 12, then its texture updates,
       // KEYED_TEX_WORDS with the key first), stamped with this call's number.
       const keys = (keyBase >>> 0) + n;
@@ -229,6 +271,19 @@ function readInWorker() {
     particleRowsPerCall: { marked: per(P.particleMarked), sent: per(P.particleSent), unchanged: per(P.particleMarked - P.particleSent) },
     markedKeysAscending: P.markedRuns > 0 ? +(P.markedAscending / P.markedRuns).toFixed(3) : null,
     touchMsPerCall: P.mode === 'touch' ? per(P.touchMs) : null,
+    // E-566 --mode alternate: the frames as pre-render marked them, and every other one with every particle marked.
+    alternate: P.mode === 'alternate'
+      ? Object.fromEntries(['asMarked', 'allParticlesMarked'].map((k, s) => {
+        const c2 = P.alt.calls[s] > 0 ? P.alt.calls[s] : 1;
+        return [k, {
+          calls: P.alt.calls[s],
+          msPerCall: +(P.alt.ms[s] / c2).toFixed(4),
+          rowsPerCall: +(P.alt.rows[s] / c2).toFixed(1),
+          particlesMarkedPerCall: +(P.alt.particlesMarked[s] / c2).toFixed(1),
+          marksSetPerCall: +(P.alt.forced[s] / c2).toFixed(1),
+        }];
+      }))
+      : null,
     byExport: P.byExport,
     rowsPerCallByKind: {
       unmarked: per(P.unmarked), texOnly: per(P.texOnly), full: per(P.full), keyless: per(P.keyless), none: per(P.none),
@@ -253,7 +308,7 @@ async function main() {
     else if (a === '--headless') opts.headless = true;
   }
   if (!opts.scene || !opts.sceneExport) throw new Error('usage: --scene <path> --scene-export <Class> [--query k=v]');
-  if (!['time', 'repeat', 'touch'].includes(opts.mode)) throw new Error(`--mode ${opts.mode}: time, repeat or touch`);
+  if (!['time', 'repeat', 'touch', 'alternate'].includes(opts.mode)) throw new Error(`--mode ${opts.mode}: time, repeat, touch or alternate`);
   const server = await createStaticBenchmarkServer(repoRoot);
   const browser = await chromium.launch({ headless: opts.headless, args: ['--mute-audio'] });
   try {
