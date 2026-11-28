@@ -28,6 +28,11 @@ Since v0.16.0:
   sprite on a roof, a flag on a pole) took its depth from its own position, while the painter ordered it by its foot
   (`sortOffsetY`, or its parent's line when it is attached). A tank on a roof or a flag above a wall could vanish behind
   the roof it stood on. Its depth now comes from the same foot, on WebGL and WebGPU. Faces keep their planes' depth.
+- **The default renderer is WebGL** (DX-BACKENDDEFAULT): a scene that does not set `renderer.backend` draws with WebGL,
+  unless it needs WebGPU (a layer with a compute shader, or a look shader with only a WGSL version): then it draws with
+  WebGPU and one console line says why. `'webgl'`, `'webgpu'` and `'auto'` mean what they did. Measured on a GTX 1650 and
+  an integrated Radeon: WebGL drew as many frames or more in every scene but Predator on the Radeon, and WebGPU lost a
+  third of bunnyMark's frames on both. A scene that relied on the old default and wants WebGPU sets `'webgpu'`.
 - **The sun has one shadow model** (N-468): a shadow is as long as the sun's elevation makes it (1/tan of the elevation, in
   heights of what casts it), up to `lighting.sun.shadowMaxLengthRatio` (now "the longest a shadow gets, in heights of what
   casts it"; 2 by default), and as dark long as short. Scenes drawn with `lighting.shadowsEnabled` (the sun's shadow map)
