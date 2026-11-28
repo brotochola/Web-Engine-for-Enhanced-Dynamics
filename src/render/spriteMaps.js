@@ -288,15 +288,29 @@ export function maskTwinTexels({
  * E-497: a format-A twin page (RGBA8: height R·256 + G, the octahedral normal in B, A) in another format (twinTexel.js
  * says each): 'B' two heights to an RGBA8 texel (x even in R, G; x odd in B, A), each the height's code + 1 (0: no map),
  * the page half as wide; 'C' those heights and, in the rows below them (half the page's height more), the normals at half
- * resolution (the mean of each 2 x 2 block's, octahedral), packed two to a texel as the heights are. 'A' as it is. The
- * page's width and height are even (spriteSheetRegistry.js _paintMapsPage), so neither packing splits a rectangle.
+ * resolution (the mean of each 2 x 2 block's, octahedral), packed two to a texel as the heights are; E-519's 'N' the
+ * octahedral normals alone, two to a texel as B packs heights (0, 0: no map). 'A' as it is. The page's width and height
+ * are even (spriteSheetRegistry.js _paintMapsPage), so no packing splits a rectangle.
  * @param {Uint8ClampedArray} texels format A, width·height·4
  * @param {number} width
  * @param {number} height
- * @param {'A'|'B'|'C'} format
+ * @param {'A'|'B'|'C'|'N'} format
  * @returns {{ texels: Uint8ClampedArray, width: number, height: number }}
  */
 export function twinPageInFormat(texels, width, height, format) {
+  if (format === 'N') {
+    const ow = Math.max(1, Math.ceil(width / 2));
+    const out = new Uint8ClampedArray(ow * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const a = (y * width + x) * 4;
+        const o = (y * ow + (x >> 1)) * 4 + (x & 1) * 2;
+        out[o] = texels[a + 2];
+        out[o + 1] = texels[a + 3];
+      }
+    }
+    return { texels: out, width: ow, height };
+  }
   if (format !== 'B' && format !== 'C') return { texels, width, height };
   const ow = Math.max(1, Math.ceil(width / 2));
   const hw = Math.ceil(width / 2);
@@ -349,16 +363,22 @@ export function twinPageInFormat(texels, width, height, format) {
 
 /**
  * E-497: what a twin page of any format holds at full-resolution twin texel (x, y), as the shaders read it (twinTexel.js
- * twinRaw, twinStoredNormal): whether it holds a map, its height (px), and its stored normal (null in format B).
+ * twinRaw, twinStoredNormal): whether it holds a map, its height (px), and its stored normal (null in format B). Format N
+ * keeps no height: 0, as A keeps a normal map alone.
  * @param {Uint8ClampedArray} texels the page in `format`
- * @param {number} width the page's width in texels (format B and C: half the full resolution's)
+ * @param {number} width the page's width in texels (format B, C and N: half the full resolution's)
  * @param {number} height the page's height in texels (format C: the heights' and the normals' rows)
  * @param {number} x
  * @param {number} y
- * @param {'A'|'B'|'C'} format
+ * @param {'A'|'B'|'C'|'N'} format
  * @returns {{ present: boolean, z: number, normal: [number, number, number] | null }}
  */
 export function twinPageTexel(texels, width, height, x, y, format) {
+  if (format === 'N') {
+    const o = (y * width + (x >> 1)) * 4 + (x & 1) * 2;
+    const present = texels[o] + texels[o + 1] > 0;
+    return { present, z: 0, normal: present ? decodeOctahedral(texels[o], texels[o + 1]) : null };
+  }
   if (format !== 'B' && format !== 'C') {
     const a = (y * width + x) * 4;
     const present = texels[a + 2] + texels[a + 3] > 0;

@@ -20,8 +20,11 @@
  *   for sheets with a normal map (the atlas keeps 'A' then).
  * - 'C': B's heights, and below them (the page's last third of rows) the normals at half resolution, the octahedral bytes of
  *   twin texel (x >> 1, y >> 1), two to an RGBA8 texel as B packs heights.
- * GLSL (twinGlsl, MAPS_TABLE_GLSL) and WGSL (twinWgsl, MAPS_TABLE_WGSL) alike; twinPresent and twinZ read a format-A texel
- * of RGBA bytes on the CPU (spriteMaps.js twinPageTexel reads any format).
+ * - 'N' (E-519): normals alone, 2 bytes a texel: A's octahedral bytes, two texels to an RGBA8 texel as B packs heights (0, 0:
+ *   no map). Its frames stand as their surface says (N-257), as a normal map alone does in A, whose R, G it leaves out.
+ *   Not for sheets with a height or relief map (the atlas keeps 'A' then).
+ * twinRaw reads every format as an A texel. GLSL (twinGlsl, MAPS_TABLE_GLSL) and WGSL (twinWgsl, MAPS_TABLE_WGSL) alike;
+ * twinPresent and twinZ read a format-A texel of RGBA bytes on the CPU (spriteMaps.js twinPageTexel reads any format).
  */
 
 import { HEIGHT_UNITS } from './spriteMaps.js';
@@ -31,8 +34,8 @@ import { hasOnce } from './shaderEdit.js';
 /** The maps table's binding in a WGSL program's group 2 (the twin page is 5; the shadow programs take 6 and 7). */
 export const MAPS_TABLE_BINDING = 8;
 
-/** E-497: the twin page's formats. */
-export const TWIN_FORMATS = Object.freeze(['A', 'B', 'C']);
+/** E-497, E-519: the twin page's formats. */
+export const TWIN_FORMATS = Object.freeze(['A', 'B', 'C', 'N']);
 
 /** The format the readers' programs are made for (this worker's atlas's: setTwinFormat). */
 let currentFormat = 'A';
@@ -51,7 +54,7 @@ export function twinFormat() {
   return currentFormat;
 }
 
-/** E-497: whether a format keeps normals ('A' at full resolution, 'C' at half); 'B' has heights alone. */
+/** E-497: whether a format keeps normals ('A' and 'N' at full resolution, 'C' at half); 'B' has heights alone. */
 export function twinKeepsNormals(format = currentFormat) {
   return format !== 'B';
 }
@@ -90,11 +93,21 @@ fn twinUnshaded(win: vec4<f32>) -> bool {
 }
 `;
 
-/** twinRaw in GLSL for a format: format A's texel itself, or B's and C's packed height as an A texel (the normal 1, 0). */
+/**
+ * twinRaw in GLSL for a format: format A's texel itself, B's and C's packed height as an A texel (the normal 1, 0), or N's
+ * packed normal as one (the height 0, as A keeps a normal map alone).
+ */
 function rawGlsl(format) {
   if (format === 'A') {
     return `vec4 twinRaw(ivec2 c) {
   return texelFetch(uMaps, c, 0);
+}
+`;
+  }
+  if (format === 'N') {
+    return `vec4 twinRaw(ivec2 c) {
+  vec4 q = texelFetch(uMaps, ivec2(c.x >> 1, c.y), 0);
+  return vec4(0.0, 0.0, (c.x & 1) != 0 ? q.ba : q.rg);
 }
 `;
   }
@@ -120,7 +133,7 @@ function normalGlsl(format) {
   return normalize(n);
 }
 `;
-  if (format === 'A') return `${decode}vec3 twinStoredNormal(vec4 m, ivec2 c) {
+  if (format === 'A' || format === 'N') return `${decode}vec3 twinStoredNormal(vec4 m, ivec2 c) {
   return twinOct(floor(m.ba * 255.0 + 0.5));
 }
 `;
@@ -169,6 +182,13 @@ function rawWgsl(format) {
 }
 `;
   }
+  if (format === 'N') {
+    return `fn twinRaw(c: vec2<i32>) -> vec4<f32> {
+  let q = textureLoad(uMaps, vec2<i32>(c.x >> 1u, c.y), 0);
+  return vec4<f32>(0.0, 0.0, select(q.rg, q.ba, (c.x & 1) != 0));
+}
+`;
+  }
   return `fn twinRaw(c: vec2<i32>) -> vec4<f32> {
   let q = textureLoad(uMaps, vec2<i32>(c.x >> 1u, c.y), 0);
   let v = select(q.rg, q.ba, (c.x & 1) != 0);
@@ -191,7 +211,7 @@ function normalWgsl(format) {
   return normalize(n);
 }
 `;
-  if (format === 'A') return `${decode}fn twinStoredNormal(m: vec4<f32>, c: vec2<i32>) -> vec3<f32> {
+  if (format === 'A' || format === 'N') return `${decode}fn twinStoredNormal(m: vec4<f32>, c: vec2<i32>) -> vec3<f32> {
   return twinOct(floor(m.ba * 255.0 + 0.5));
 }
 `;

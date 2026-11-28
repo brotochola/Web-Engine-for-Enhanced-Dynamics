@@ -361,3 +361,55 @@ test('the twin page in formats B and C reads back the same heights; C keeps half
   }
   assert.equal(said.length, 2);
 });
+
+// E-519: a normal map alone packed in 2 bytes a texel (format N): the same presence and normals as A, no height (A keeps
+// none for it either). B takes one map that is heights (a height or a relief map) and N one normal map; any sheet with
+// more keeps A.
+test('the twin page in format N reads back A\'s normals and presence, no heights; B and N only where the maps fit', async () => {
+  const { twinPageInFormat, twinPageTexel, twinTexels } = await import('../../src/render/spriteMaps.js');
+  const { twinGlsl, twinWgsl } = await import('../../src/render/twinTexel.js');
+  const { twinFullSize } = await import('../../src/core/atlasMapsView.js');
+  // A 6 x 4 page: a 4 x 4 frame of normals alone at (2, 0), every pixel opaque but its corner; nothing in columns 0-1.
+  const W = 6;
+  const H = 4;
+  const opaque = new Uint8Array(16).fill(1);
+  opaque[15] = 0;
+  const frame = twinTexels(null, Float32Array.from({ length: 48 }, (_, i) => [((i / 3) | 0) % 4 * 0.2 - 0.3, 0.1, 1][i % 3]), opaque, 4, 4);
+  const page = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < 4; y++) page.set(frame.subarray(y * 16, (y + 1) * 16), (y * W + 2) * 4);
+  const p = twinPageInFormat(page, W, H, 'N');
+  assert.equal(p.width, W / 2);
+  assert.equal(p.height, H);
+  assert.deepEqual(twinFullSize(p, 'N'), { w: W, h: H });
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const a = twinPageTexel(page, W, H, x, y, 'A');
+      const got = twinPageTexel(p.texels, p.width, p.height, x, y, 'N');
+      assert.equal(got.present, a.present, `${x},${y}`);
+      assert.equal(got.z, 0);
+      assert.deepEqual(got.normal, a.normal, `${x},${y}: the normal`);
+    }
+  }
+  assert.equal(twinPageTexel(p.texels, p.width, p.height, 5, 3, 'N').present, false, 'a transparent pixel holds none');
+  // The shaders read N as an A texel with no height, its normal as A's.
+  assert.match(twinGlsl('N'), /const bool TWIN_NORMALS = true;/);
+  assert.match(twinGlsl('N'), /return vec4\(0\.0, 0\.0, \(c\.x & 1\) != 0 \? q\.ba : q\.rg\);/);
+  assert.match(twinWgsl('N'), /return vec4<f32>\(0\.0, 0\.0, select\(q\.rg, q\.ba, \(c\.x & 1\) != 0\)\);/);
+  assert.match(twinWgsl('N'), /return twinOct\(floor\(m\.ba \* 255\.0 \+ 0\.5\)\);/);
+  const warn = console.warn;
+  const said = [];
+  console.warn = (t) => said.push(t);
+  try {
+    const n = { maps: { normalImg: {} } };
+    const h = { maps: { heightImg: {} } };
+    const r = { maps: { reliefImg: {} } };
+    assert.equal(SpriteSheetRegistry._twinFormatFor('N', [n, { name: 'no maps' }]), 'N');
+    assert.equal(SpriteSheetRegistry._twinFormatFor('N', [n, h]), 'A', 'a height map needs A');
+    assert.equal(SpriteSheetRegistry._twinFormatFor('N', [{ maps: { normalImg: {}, reliefImg: {} } }]), 'A');
+    assert.equal(SpriteSheetRegistry._twinFormatFor('B', [h, r]), 'B', 'heights and relief, each alone');
+    assert.equal(SpriteSheetRegistry._twinFormatFor('B', [{ maps: { heightImg: {}, reliefImg: {} } }]), 'A', 'B keeps one');
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(said.length, 3);
+});
