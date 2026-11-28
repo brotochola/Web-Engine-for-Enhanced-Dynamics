@@ -3269,6 +3269,10 @@ export interface SunInitConfig {
   skyLight?: number;
   shadowAngleOffset?: number;
   shadowMinLengthRatio?: number;
+  /**
+   * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
+   * the sun's elevation ({@link Sun.shadowLengthRatio}). Default 2.
+   */
   shadowMaxLengthRatio?: number;
   shadowStretchAlphaFactor?: number;
   night?: SunNightConfig;
@@ -3320,6 +3324,10 @@ export declare class Sun {
   static set shadowAngleOffset(value: number);
   static get shadowMinLengthRatio(): number;
   static set shadowMinLengthRatio(value: number);
+  /**
+   * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
+   * the sun's elevation ({@link Sun.shadowLengthRatio}).
+   */
   static get shadowMaxLengthRatio(): number;
   static set shadowMaxLengthRatio(value: number);
   static get shadowStretchAlphaFactor(): number;
@@ -3351,6 +3359,10 @@ export declare class Sun {
 
   static get shadowDirX(): number;
   static get shadowDirY(): number;
+  /**
+   * How long a shadow is now, in heights of what casts it, as the sun's map draws it: 1 / tan(elevation), at most
+   * {@link Sun.shadowMaxLengthRatio}.
+   */
   static get shadowLengthRatio(): number;
   static get shadowAngle(): number;
 

@@ -36,19 +36,24 @@ test('Sun.angle turns the shadows: their direction is the sun bearing turned hal
   }
 });
 
-test('Sun.elevation and the length ratios set the shadows\' length: horizon the longest, zenith the shortest', () => {
+test('Sun.elevation and shadowMaxLengthRatio set the shadows\' length: 1 / tan(elevation), no longer than the cap', () => {
   const w = boot();
-  Sun.shadowMinLengthRatio = 0.2;
   Sun.shadowMaxLengthRatio = 1.5;
   Sun.elevation = 0;
   Sun.publish();
-  assert.ok(Math.abs(w.ratio() - 1.5) < 1e-6);
+  assert.ok(Math.abs(w.ratio() - 1.5) < 1e-6, 'the horizon: the cap');
   Sun.elevation = 90;
   Sun.publish();
-  assert.ok(Math.abs(w.ratio() - 0.2) < 1e-6);
+  assert.ok(Math.abs(w.ratio()) < 1e-6, 'overhead: none');
   Sun.elevation = 45;
   Sun.publish();
-  assert.ok(Math.abs(w.ratio() - 0.85) < 1e-6);
+  assert.ok(Math.abs(w.ratio() - 1) < 1e-6);
+  Sun.elevation = 30;
+  Sun.publish();
+  assert.ok(Math.abs(w.ratio() - 1.5) < 1e-6, 'cot 30° = 1.73, capped');
+  Sun.shadowMaxLengthRatio = 2;
+  Sun.publish();
+  assert.ok(Math.abs(w.ratio() - Math.sqrt(3)) < 1e-6, 'the cap\'s setter recomputes it');
 });
 
 test('Sun.shadowAngleOffset turns the shadows too', () => {

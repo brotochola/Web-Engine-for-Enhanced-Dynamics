@@ -14,6 +14,12 @@
  * When sun intensity is high (noon), point light shadows are suppressed
  * because they would be "drowned out" by sunlight in real life.
  */
+
+/** sunShadowMap.js SUN_MAP_MIN_ELEVATION: under this sine a sun ray is too flat to shift by its height. */
+const SUN_MAP_MIN_ELEVATION = 0.05;
+/** Towards the sun (x, y, z) in float32, as the light pass holds it: shadowLengthRatio's steps. */
+const _towardsSun = new Float32Array(3);
+
 export class Sun {
     // SAB layout (96 bytes total, 4-byte aligned)
     static BYTE_LENGTH = 96;
@@ -424,7 +430,10 @@ export class Sun {
         }
     }
 
-    /** Shadow length multiplier at horizon (sunrise/sunset) - longest shadows */
+    /**
+     * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
+     * the sun's elevation (shadowLengthRatio).
+     */
     static get shadowMaxLengthRatio() {
         return this._float32 ? this._float32[Sun.F32.SHADOW_MAX_LENGTH_RATIO] : 1.0;
     }
@@ -459,7 +468,10 @@ export class Sun {
         return this._float32 ? this._float32[Sun.F32.SHADOW_DIR_Y] : 1;
     }
 
-    /** Current shadow length ratio based on sun elevation */
+    /**
+     * How long a shadow is now, in heights of what casts it, as the sun's map draws it: 1 / tan(elevation), at most
+     * shadowMaxLengthRatio. Follows Sun.elevation and shadowMaxLengthRatio.
+     */
     static get shadowLengthRatio() {
         return this._float32 ? this._float32[Sun.F32.SHADOW_LENGTH_RATIO] : 1;
     }
@@ -568,12 +580,18 @@ export class Sun {
         this._float32[Sun.F32.SHADOW_DIR_X] = -sunC;
         this._float32[Sun.F32.SHADOW_DIR_Y] = -sunS;
 
-        // Shadow length ratio based on elevation (lower sun = longer shadows)
-        // Linear interpolation: horizon (0°) = maxLengthRatio, zenith (90°) = minLengthRatio
-        const t = elevation / 90; // 0 at horizon, 1 at zenith
-        const minRatio = this.shadowMinLengthRatio;
-        const maxRatio = this.shadowMaxLengthRatio;
-        this._float32[Sun.F32.SHADOW_LENGTH_RATIO] = maxRatio + t * (minRatio - maxRatio);
+        // N-468: the length the sun's map draws, px of floor per px of height: 1 / tan(elevation), the sine no lower than
+        // SUN_MAP_MIN_ELEVATION, at most shadowMaxLengthRatio. sunShadowMap.js sunMapTerms' float32 steps, on the light
+        // pass's towards-the-sun vector (towardsSunInFloor) turned to lie along x.
+        const a = (Math.fround(elevation) * Math.PI) / 180;
+        const towards = _towardsSun;
+        towards[0] = Math.cos(a);
+        towards[2] = Math.sin(a);
+        const x = towards[0];
+        const z = Math.max(towards[2], SUN_MAP_MIN_ELEVATION * Math.sqrt(x * x + towards[2] * towards[2]));
+        const h = Math.abs(x);
+        const maxLength = this.shadowMaxLengthRatio;
+        this._float32[Sun.F32.SHADOW_LENGTH_RATIO] = h * (h > maxLength * z ? maxLength / h : 1 / z);
         this._written |=
             (1 << Sun.F32.SHADOW_ANGLE) |
             (1 << Sun.F32.SHADOW_DIR_X) |
