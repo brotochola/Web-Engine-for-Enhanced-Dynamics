@@ -51,7 +51,8 @@ import {
   opaqueFragment, opaquePassPays, opaquePoseTextureRows, opaqueRowVertex, opaqueVertex,
 } from './opaquePass.js';
 import {
-  gbufDepthFragment, gbufDepthVertex, gbufDepthWgsl, pixelDepthFragment, pixelDepthTerms, pixelDepthVertex, pixelDepthWgsl,
+  GBUF_SPLIT_NONE, GBUF_SPLIT_PIXEL, GBUF_SPLIT_VERTEX, gbufDepthFragment, gbufDepthVertex, gbufDepthWgsl, pixelDepthFragment,
+  pixelDepthTerms, pixelDepthVertex, pixelDepthWgsl,
 } from './pixelDepth.js';
 import {
   GBUF_STATICS_MARK, POSE_ROW_FLOATS, POSE_TEX_TEXELS, STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW, poseBlockFloats,
@@ -90,8 +91,30 @@ export const AUX_UNSHADED_MASK = 4;
  * unshaded (black, writing the depth), this one the soft and the unshaded ones (testing it).
  */
 export const AUX_UNSHADED_EDGE = 5;
-const AUX_NAMES = ['face', 'ids', 'gbuf', 'unshaded', 'unshadedMask', 'unshadedEdge'];
-const AUX_ENTRIES = ['mainFragFace', 'mainFragIds', 'mainFragGbuf', 'mainFragUnshaded', 'mainFragUnshadedMask', 'mainFragUnshadedEdge'];
+/**
+ * E-378: with pixel depth the G-buffer's one pass is two programs (pixelDepth.js GBUF_SPLIT_*): this one the instances
+ * whose depth is their vertices' (early depth on), drawn first; AUX_GBUF the instances whose depth is per pixel.
+ */
+export const AUX_GBUF_VDEPTH = 6;
+/**
+ * E-378: the G-buffer's one program with pixel depth as N-274 made it (every fragment writes its depth), for the frames
+ * where the two programs do not pay (_gbufSplitPays).
+ */
+export const AUX_GBUF_WHOLE = 7;
+const AUX_NAMES = ['face', 'ids', 'gbuf', 'unshaded', 'unshadedMask', 'unshadedEdge', 'gbufVdepth', 'gbufWhole'];
+const AUX_ENTRIES = [
+  'mainFragFace', 'mainFragIds', 'mainFragGbuf', 'mainFragUnshaded', 'mainFragUnshadedMask', 'mainFragUnshadedEdge', 'mainFragGbuf',
+  'mainFragGbuf',
+];
+/**
+ * E-378: the G-buffer's two programs pay where the instances are few for the target's pixels: the second program costs a
+ * vertex pass over every instance, the vertex-depth one saves fill (no fragment depth, early depth). On from this many
+ * target texels an instance (the pass's texels over the frame's instances), off again under GBUF_SPLIT_OFF_PIXELS. Set
+ * from three scenes on the GTX 1650 and the Radeon (Vega): houseLightScene (about 11 700: the pass -35 % and -17 %) pays,
+ * Predator at crowd 2.5 (15) and the barrio (44) do not (+5 to +15 %).
+ */
+const GBUF_SPLIT_ON_PIXELS = 1024;
+const GBUF_SPLIT_OFF_PIXELS = 768;
 /**
  * E-457: the unshaded pass's stencil between its meshes (renderStep.js): the stencil mode, its reference and the colour mask
  * for the meshes after it. The mask is not popped: the target's next render clears the stencil, and the last step turns the
@@ -625,6 +648,11 @@ export class InstancedSpriteBatch {
     // E-457: the unshaded pass's hosts, one an unshaded mesh (a geometry): { mesh, host }, the host holding the unshaded mask
     // and the unshaded mesh it masks (unshadedPass).
     this._unshadedPasses = [];
+    // E-378: the G-buffer pass's hosts where it is two programs (gbufMesh), one a per-pixel mesh (a geometry): { mesh, host },
+    // the host holding the vertex-depth mesh and then that one.
+    this._gbufHosts = [];
+    // E-378: whether the G-buffer's two programs draw (_gbufSplitPays, with hysteresis).
+    this._gbufSplitOn = true;
     // DX-UNSHADED: the unshaded pass draws the unshaded pixels (unshadedMesh), so the G-buffer's passes leave them out;
     // false: the face map's code for them. Set by the caller before a light pass is first drawn.
     this.unshadedOn = false;
@@ -1257,6 +1285,9 @@ export class InstancedSpriteBatch {
   _rebuildDepthPrograms() {
     // N-274, N-266: the G-buffer's and the unshaded passes are made again on their next use, with the depth or without.
     this._aux[AUX_GBUF] = { meshes: [], state: null, shader: null, indexed: null, row: null };
+    this._aux[AUX_GBUF_VDEPTH] = { meshes: [], state: null, shader: null, indexed: null, row: null };
+    this._aux[AUX_GBUF_WHOLE] = { meshes: [], state: null, shader: null, indexed: null, row: null };
+    this._gbufHosts.length = 0;
     this._aux[AUX_UNSHADED] = { meshes: [], state: null, shader: null, indexed: null, row: null };
     this._aux[AUX_UNSHADED_EDGE] = { meshes: [], state: null, shader: null, indexed: null, row: null };
     const r = this.shader.resources;
@@ -2278,10 +2309,54 @@ export class InstancedSpriteBatch {
   /**
    * DX-GBUF (plan §6.4, lighting.gbuffer 'mrt'): this batch's instances for the face map and the entity ids map in one
    * pass, two colour targets (faceMap.js faceGbufFragment; the caller's render target holds both). Needs the batch's words.
-   * @returns {Mesh|null}
+   * E-378: `targetPixels`, the target's texels, decide where the pass's two programs pay (_gbufSplitPays); 0: as last.
+   * @returns {Container|Mesh|null}
    */
-  gbufMesh(heightScaleY, groundScaleY, maps) {
-    return this.gbuf ? this._auxMesh(AUX_GBUF, heightScaleY, groundScaleY, maps) : null;
+  gbufMesh(heightScaleY, groundScaleY, maps, targetPixels = 0) {
+    if (!this.gbuf) return null;
+    if (this._gbufSplit() === GBUF_SPLIT_PIXEL && !this._gbufSplitPays(targetPixels)) {
+      return this._auxMesh(AUX_GBUF_WHOLE, heightScaleY, groundScaleY, maps);
+    }
+    const mesh = this._auxMesh(AUX_GBUF, heightScaleY, groundScaleY, maps);
+    // E-378: with pixel depth, two programs (_gbufSplit): the vertex-depth one first, in a host with this one.
+    if (mesh === null || this._gbufSplit() !== GBUF_SPLIT_PIXEL) return mesh;
+    const hosts = this._gbufHosts;
+    for (let i = 0; i < hosts.length; i++) {
+      if (hosts[i].mesh === mesh) return hosts[i].host;
+    }
+    const vdepth = this._auxMesh(AUX_GBUF_VDEPTH, heightScaleY, groundScaleY, maps);
+    if (vdepth === null) return mesh;
+    const host = new Container();
+    host.addChild(vdepth);
+    host.addChild(mesh);
+    hosts.push({ mesh, host });
+    return host;
+  }
+
+  /**
+   * E-378: how the G-buffer's one pass draws with pixel depth (pixelDepth.js GBUF_SPLIT_*): none without it; with faces and
+   * no frame with heights, one program whose depth is every instance's vertices' (GBUF_SPLIT_VERTEX); else two, the
+   * vertex-depth one (AUX_GBUF_VDEPTH) and the per-pixel one (AUX_GBUF: GBUF_SPLIT_PIXEL).
+   * @returns {number}
+   */
+  _gbufSplit() {
+    if (this._pixelDepth === null) return GBUF_SPLIT_NONE;
+    return this._depthFaces && !this._heightFrames ? GBUF_SPLIT_VERTEX : GBUF_SPLIT_PIXEL;
+  }
+
+  /**
+   * E-378: whether this frame's G-buffer pays for its two programs: its target's texels an instance of this frame
+   * (GBUF_SPLIT_ON_PIXELS, off again under GBUF_SPLIT_OFF_PIXELS). Where the target is unknown (0) or nothing is drawn,
+   * the last answer.
+   * @param {number} targetPixels
+   * @returns {boolean}
+   */
+  _gbufSplitPays(targetPixels) {
+    const n = this.mesh.geometry.instanceCount | 0;
+    if (!(targetPixels > 0) || n <= 0) return this._gbufSplitOn;
+    const per = targetPixels / n;
+    if (this._gbufSplitOn ? per < GBUF_SPLIT_OFF_PIXELS : per >= GBUF_SPLIT_ON_PIXELS) this._gbufSplitOn = !this._gbufSplitOn;
+    return this._gbufSplitOn;
   }
 
   /**
@@ -2377,15 +2452,20 @@ export class InstancedSpriteBatch {
     // N-274: the G-buffer's one pass takes the colour pass's depth (pixelDepth.js gbufDepthVertex, gbufDepthFragment,
     // gbufDepthWgsl), so it keeps the surface the canvas shows at each texel; N-266: so does the unshaded pass, so a lit
     // sprite in front of an unshaded one covers it there as on the canvas, whichever the painter drew last.
-    const depth = (kind === AUX_GBUF || kind === AUX_UNSHADED || kind === AUX_UNSHADED_EDGE) && this._pixelDepth !== null;
+    const depth = (kind === AUX_GBUF || kind === AUX_GBUF_VDEPTH || kind === AUX_GBUF_WHOLE || kind === AUX_UNSHADED
+      || kind === AUX_UNSHADED_EDGE) && this._pixelDepth !== null;
+    // E-378: the G-buffer's program of its kind (_gbufSplit): the vertex-depth one writes no depth of its own.
+    const split = kind === AUX_GBUF_VDEPTH ? GBUF_SPLIT_VERTEX : kind === AUX_GBUF && depth ? this._gbufSplit() : GBUF_SPLIT_NONE;
     // N-266: the colour pass's formula, stepped without faces.
-    const depthOpts = { faces: this._depthFaces };
+    const depthOpts = { faces: this._depthFaces, split };
     const depthWgsl = (source) => (depth ? gbufDepthWgsl(source, depthOpts) : source);
     // E-457: the unshaded mask's vertex shader leaves out the instances that cannot be unshaded.
     const vertexOf = (source) => (kind === AUX_UNSHADED_MASK
       ? unshadedMaskVertex(faceMapVertex(source, gbuf))
-      : depth ? gbufDepthVertex(faceMapVertex(source, gbuf)) : faceMapVertex(source, gbuf));
-    const frag = this._useWebGpu ? null : depth ? gbufDepthFragment(this._auxFragment(kind, true), depthOpts) : this._auxFragment(kind, false);
+      : depth ? gbufDepthVertex(faceMapVertex(source, gbuf), depthOpts) : faceMapVertex(source, gbuf));
+    const frag = this._useWebGpu ? null : depth && split !== GBUF_SPLIT_VERTEX
+      ? gbufDepthFragment(this._auxFragment(kind, true), depthOpts)
+      : this._auxFragment(kind, false);
     if (this._useWebGpu) {
       const source = depthWgsl(faceMapWgsl(shaders.sprite, gbuf));
       aux.shader = new Shader({ gpuProgram: instancedSpriteGpuProgram(GpuProgram, source, entry, name, { maps: true }), resources });
@@ -2447,7 +2527,7 @@ export class InstancedSpriteBatch {
     const shaders = this._engineShaders;
     const unshaded = this.unshadedOn;
     if (kind === AUX_IDS) return faceIdsFragment({ unshaded });
-    if (kind === AUX_GBUF) return faceGbufFragment(shaders.faceFrag, { unshaded });
+    if (kind === AUX_GBUF || kind === AUX_GBUF_VDEPTH || kind === AUX_GBUF_WHOLE) return faceGbufFragment(shaders.faceFrag, { unshaded });
     if (kind === AUX_UNSHADED) return faceUnshadedFragment({ depth });
     if (kind === AUX_UNSHADED_EDGE) return faceUnshadedFragment({ depth: true, edge: true });
     if (kind === AUX_UNSHADED_MASK) return faceUnshadedMaskFragment();

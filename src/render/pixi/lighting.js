@@ -1288,8 +1288,9 @@ export class PixiLighting {
     opts.frame = this.faceRtFrame;
     const mrt = this.worker._gbufMrt && this.faceIdsRT !== null ? this.ensureGbufTarget() : null;
     if (mrt !== null) {
-      // DX-GBUF (lighting.gbuffer 'mrt'): both targets in this one pass.
-      const both = batch !== null ? batch.gbufMesh(this.worker._heightScaleY, this.worker._groundScaleY || 1, maps) : null;
+      // DX-GBUF (lighting.gbuffer 'mrt'): both targets in this one pass. E-378: its texels decide its programs.
+      const texels = this.faceRT.source.pixelWidth * this.faceRT.source.pixelHeight;
+      const both = batch !== null ? batch.gbufMesh(this.worker._heightScaleY, this.worker._groundScaleY || 1, maps, texels) : null;
       opts.container = both !== null && batch.mesh.visible ? both : this.worker._rtEmptyContainer;
       opts.target = mrt;
       this.worker._submitRender(opts);
