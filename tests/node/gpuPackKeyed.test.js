@@ -112,6 +112,8 @@ async function setup(seed) {
   const held = alloc(Uint32Array, HELD_KEYS * GPU_KEYED_HELD_WORDS);
   // E-193: the pack's marks, a bit a queue row.
   const marks = alloc(Uint32Array, keyedMarksBytes(N) / 4);
+  // E-361: the held texture words apart (a u32 a key), for the tests that give the pack them (keyed.heldTexByte).
+  const heldTex = alloc(Uint32Array, HELD_KEYS);
   const tableByte = (top = (top + 63) & ~63);
   top += 4 * 32 * 4;
   const indexByte = (top = (top + 63) & ~63);
@@ -124,7 +126,7 @@ async function setup(seed) {
     keyBase: KEY_BASE, updatesByte: updates.byteOffset, updates: 0, heldByte: held.byteOffset, heldKeys: HELD_KEYS,
     marksByte: marks.byteOffset, markRows: N,
   };
-  return { rng, q, b, order, splitPose, splitStat, pose, slots, updates, texUpdates, held, marks, keyed };
+  return { rng, q, b, order, splitPose, splitStat, pose, slots, updates, texUpdates, held, marks, heldTex, keyed };
 }
 
 const words = (f32, n) => new Uint32Array(f32.buffer, f32.byteOffset, n);
@@ -495,10 +497,23 @@ function heldFrame(s, opts, cap, texOn, held) {
   return { n, ups: Uint32Array.from(ups), texs: Uint32Array.from(texs) };
 }
 
-/** One frame through the pack against heldFrame: the same updates, texture updates and held words after. */
+/**
+ * E-361: the pack's held words as E-492 laid them out (a key's texture word in its held row), from the held words and,
+ * where the pack keeps them apart (keyed.heldTexByte), the held texture words: what heldFrame reads and writes.
+ */
+function heldAsOne(s) {
+  const h = Uint32Array.from(s.held);
+  if (s.keyed.heldTexByte > 0) for (let k = 0; k < HELD_KEYS; k++) h[k * GPU_KEYED_HELD_WORDS + TEX] = s.heldTex[k];
+  return h;
+}
+
+/**
+ * One frame through the pack against heldFrame: the same updates, texture updates and held words after (E-361: with the
+ * texture words apart or not, the held words as E-492 laid them out: heldAsOne).
+ */
 function checkHeldFrame(s, label, opts, cap, byRow, texOn, want) {
   s.keyed.texUpdatesByte = texOn ? s.texUpdates.byteOffset : 0;
-  const before = Uint32Array.from(s.held);
+  const before = heldAsOne(s);
   const model = heldFrame(s, opts, cap, texOn, before);
   const first = byRow ? s.rows : s.pose;
   const pack = byRow ? packByRowHeld : packHeld;
@@ -507,18 +522,21 @@ function checkHeldFrame(s, label, opts, cap, byRow, texOn, want) {
   assert.equal(s.keyed.texUpdates, texOn ? model.texs.length / GPU_KEYED_TEX_WORDS : 0, `${label}: texture updates`);
   assert.deepEqual(s.updates.subarray(0, model.ups.length), model.ups, `${label}: the updates' words`);
   if (texOn) assert.deepEqual(s.texUpdates.subarray(0, model.texs.length), model.texs, `${label}: the texture updates`);
-  assert.equal(s.held.findIndex((w, j) => w !== before[j]), -1, `${label}: the held words after`);
+  const after = heldAsOne(s);
+  assert.equal(after.findIndex((w, j) => w !== before[j]), -1, `${label}: the held words after`);
   if (want) want(s.keyed, label);
   return s.keyed.updates + s.keyed.texUpdates;
 }
 
+// E-361: with the texture words apart (keyed.heldTexByte) or in the held words, the same rule.
 test('E-492: the keyed pack sends only what the held words lack, and keeps them as the renderer lands its updates', async () => {
   for (const seed of [492, 493]) {
     for (const byRow of [false, true]) {
-      for (const texOn of [false, true]) {
+      for (const [texOn, apart] of [[false, false], [false, true], [true, false], [true, true]]) {
         const s = await setup(seed);
         s.rows = new Float32Array(s.b.buffer, s.pose.byteOffset, N);
-        const form = `seed ${seed}, ${byRow ? 'by row' : 'pose'}${texOn ? ', texture updates' : ''}`;
+        if (apart) s.keyed.heldTexByte = s.heldTex.byteOffset;
+        const form = `seed ${seed}, ${byRow ? 'by row' : 'pose'}${texOn ? ', texture updates' : ''}${apart ? ', texture words apart' : ''}`;
         const sorted = { space: GPU_SPACE_WORLD, indices: s.order, indexCount: N, type: s.q.type };
         // From statics just made (zeros): every row sends.
         resetKeyedHeld(s.b.buffer, s.keyed);
@@ -552,5 +570,81 @@ test('E-492: the keyed pack sends only what the held words lack, and keeps them 
         s.keyed.markRows = N;
       }
     }
+  }
+});
+
+// E-361: the held texture words apart (keyed.heldTexByte, a u32 a key) are the same rule as the texture word in the held
+// rows: two packs of the same frames, one with them apart and one without, send the same updates and texture updates
+// in the same order, and hold the same words (heldAsOne), over 40 frames of animations' frames (texture-only marks),
+// statics changes (full marks), marks repeated on rows that hold still, texture words that go back to one the statics
+// held before, the draw order turning, a capacity under the count, and statics made again (resetKeyedHeld).
+test('E-361: the keyed pack sends the same with the texture words apart from the held words, over random frames', async () => {
+  for (const byRow of [false, true]) {
+    const one = await setup(361);
+    const apart = await setup(361);
+    apart.keyed.heldTexByte = apart.heldTex.byteOffset;
+    for (const s of [one, apart]) {
+      s.rows = new Float32Array(s.b.buffer, s.pose.byteOffset, N);
+      s.keyed.texUpdatesByte = s.texUpdates.byteOffset;
+      resetKeyedHeld(s.b.buffer, s.keyed);
+    }
+    const rng = mulberry32(0x361 + (byRow ? 1 : 0));
+    const keyed = (raw) => raw !== KEY_NONE && ((raw & ~KEY_FLAGS) >>> 0) < KEY_BASE;
+    let texSent = 0;
+    let fullSent = 0;
+    for (let frame = 0; frame < 40; frame++) {
+      // The frame's changes, the same on both queues: each keyed row's marks cleared, then some rows change.
+      const changes = [];
+      for (let c = 0; c < N / 8; c++) changes.push([(rng() * N) | 0, rng(), rng()]);
+      for (const s of [one, apart]) {
+        const q = s.q;
+        for (let i = 0; i < N; i++) if (keyed(q.key[i])) q.key[i] = (q.key[i] & ~KEY_FLAGS) >>> 0;
+        for (const [i, r, v] of changes) {
+          if (!keyed(q.key[i])) continue;
+          if (r < 0.45) {
+            // An animation's frame, sometimes back to the one before.
+            q.textureId[i] = v < 0.3 ? (q.textureId[i] + 0xffff) & 0xffff : (q.textureId[i] + 1) & 0xffff;
+            q.key[i] = (q.key[i] | KEY_FLAGS) >>> 0;
+          } else if (r < 0.65) {
+            q.scaleY[i] = 0.5 + v;
+            q.key[i] = (q.key[i] | GPU_KEYED_CHANGED) >>> 0;
+          } else if (r < 0.8) {
+            // A full mark whose statics changed in their texture alone (it goes up as a texture word).
+            q.textureId[i] = (q.textureId[i] + 3) & 0xffff;
+            q.key[i] = (q.key[i] | GPU_KEYED_CHANGED) >>> 0;
+          } else {
+            // Marked again, holding still (pre-render marks a change until Pixi draws past it).
+            q.key[i] = (q.key[i] | (v < 0.5 ? GPU_KEYED_CHANGED : KEY_FLAGS)) >>> 0;
+          }
+        }
+        if (frame % 7 === 3) {
+          const turned = Uint32Array.from(s.order);
+          for (let k = 0; k < N; k++) s.order[k] = turned[(k + 101) % N];
+        }
+        if (frame === 25) resetKeyedHeld(s.b.buffer, s.keyed);
+      }
+      const cap = frame % 9 === 5 ? 3210 : N;
+      const out = [one, apart].map((s) => {
+        const opts = { space: GPU_SPACE_WORLD, indices: s.order, indexCount: N, type: s.q.type };
+        const pack = byRow ? packByRowHeld : packHeld;
+        const n = pack(s.b, s.q, makePackContext(s.q, opts, cap, {}), byRow ? s.rows : s.pose, s.slots, s.keyed, cap);
+        return {
+          n,
+          ups: Uint32Array.from(s.updates.subarray(0, s.keyed.updates * GPU_KEYED_ROW_WORDS)),
+          texs: Uint32Array.from(s.texUpdates.subarray(0, s.keyed.texUpdates * GPU_KEYED_TEX_WORDS)),
+          held: heldAsOne(s),
+          slots: Uint32Array.from(new Uint32Array(s.slots.buffer, s.slots.byteOffset, cap * GPU_INDEXED_SLOT_FLOATS)),
+        };
+      });
+      const label = `${byRow ? 'by row' : 'pose'}, frame ${frame}`;
+      assert.equal(out[1].n, out[0].n, `${label}: rows`);
+      assert.deepEqual(out[1].ups, out[0].ups, `${label}: the same updates`);
+      assert.deepEqual(out[1].texs, out[0].texs, `${label}: the same texture updates`);
+      assert.deepEqual(out[1].slots, out[0].slots, `${label}: the same slots`);
+      assert.equal(out[1].held.findIndex((w, j) => w !== out[0].held[j]), -1, `${label}: the same held words`);
+      fullSent += out[0].ups.length / GPU_KEYED_ROW_WORDS;
+      texSent += out[0].texs.length / GPU_KEYED_TEX_WORDS;
+    }
+    assert.ok(texSent > 2000 && fullSent > 1000, `${byRow ? 'by row' : 'pose'}: ${texSent} texture updates, ${fullSent} updates sent`);
   }
 });
