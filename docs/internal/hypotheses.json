@@ -26328,14 +26328,15 @@
     },
     {
       "records": [
-        "R-2068"
+        "R-2068",
+        "R-2069"
       ],
       "refs": [],
-      "result": "",
+      "result": "Part 1 kept (shadow columns' slots and the GPU particle fallback STATIC, R-2068); part 2 (the sprite batch) dropped: its streams change every frame",
       "date": "2026-11-28",
       "id": "E-565",
       "title": "Instanced buffers with Pixi's DYNAMIC hint are streamed whole by ANGLE at every draw on WebGL (it promotes a DYNAMIC buffer by the vertices a draw reads, 3 or 4 for instanced quads): the sprite batch's keyed and statics rows, the GPU particle batch, the shadow maps' column slots, the decal tiles",
-      "status": "open",
+      "status": "kept",
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-28 by the E-477 agent (the collider fill: 1.7 -> 0.94 ms a draw on the Radeon with STATIC, R-2066)",
@@ -45461,6 +45462,19 @@
         "5c30e822",
         "e4309247",
         "8e74106b"
+      ]
+    },
+    {
+      "id": "R-2069",
+      "date": "2026-11-28",
+      "time": "11:04",
+      "timeFrom": "recorded",
+      "title": "Part 2 not kept: the sprite batch's instanced streams stay DYNAMIC (STATIC made the GTX 1650's Predator light3d draws 6.2 -> 7.2 ms a frame and bunnyMark's colour draw +23 %; the streams change every frame); glFrameRecorder now names draws by buffer",
+      "verdict": "dropped",
+      "text": "An agent did E-565's second part on opt/e565 (main 8e74106b merged in): the sprite batch's instanced streams (src/render/instancedSpriteBatch.js) with the STATIC hint, each ring slot STATIC with a view of the records drawn. Not kept: src unchanged; kept only 70862402, glFrameRecorder naming each draw's and each upload's Pixi buffers by label (merged c775c3c6).\n- **How each stream is used** (labelled recordings): a quad draw reads 4 vertices, so ANGLE needs about 0.75 x capacity unchanged draws to switch a DYNAMIC buffer. Entity rows (4 bytes a sprite, pose frames 16) change every frame and are read by 3-7 draws (Predator 3-4, light3d about 6, barrio about 7, bunnyMark 1): never switched. Slots change every frame except in the barrio (switched there after tens of seconds). G-buffer words never re-sent in Predator (E-455), every frame in the barrio. bunnyMark's opaque keyed rows 3 MB a frame, one draw. Caster rows: both ring slots rewritten every frame.\n- **Every stream STATIC against main** (ABBA, ms a draw), GTX 1650 at 1785 MHz P0: Predator light3d crowd 2.5 lamp cards' first draw 0.512, 0.531 -> 1.086, 1.076; sun shadow layer 0.463, 0.458 -> 0.987, 0.969; G-buffer pass 0.538, 0.539 -> 0.640, 0.634; entity colour draws level (1.059, 1.052 -> 1.037, 1.037); draws a frame 6.14, 6.28 -> 7.26, 7.22; Chrome's GPU process level (236.7, 204.0 -> 208.0, 239.2 ms/s). bunnyMark colour draw 2.434, 2.432 -> 3.001, 3.000, opaque draw 2.564 -> 2.823, 2.805, GPU process 185.9, 176.7 -> 142.9, 147.6 ms/s. Radeon (Vega, Ryzen 7 4800H): Predator light3d entity colour draws 4.229, 4.131 -> 4.082, 4.015 but the sun shadow layer 1.609, 1.573 -> 1.820, 1.636; barrio and bunnyMark level, Chrome's PutChanged 10-32 % lower.\n- **Each stream alone** (8 cells a GPU): GTX bunnyMark rows 2.428 -> 2.836 (+17 %), slots 2.436 -> 2.533; light3d G-buffer words (never change) level; Radeon every cell level.\n- **Why:** these streams change almost every frame, so STATIC copies them whole from staging each frame (a PCIe copy on the GTX's timeline: +0.55 ms for the lamp cards' 1 MB of stamp rows, about +0.6 ms for bunnyMark's 5 MB), while a DYNAMIC sprite stream is read about once an instance (the columns' instances are read 2 304 times, E-477's mesh rows never changed). The unchanged streams are small and ANGLE switches them by itself.\n- Open: the GPU process drops 10-30 % with STATIC where several draws share a stream, but no scene is bound by it. Sending less on a discrete GPU would be new work (only the changed range, E-466's remainder; the caster rows once for sun and lamps). Suites on the tool commit: node 3724/0, demos 149/0.",
+      "commits": [
+        "70862402",
+        "c775c3c6"
       ]
     }
   ],
