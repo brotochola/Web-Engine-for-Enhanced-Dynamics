@@ -262,11 +262,15 @@ export const CAMERA_TYPES = Object.freeze({
 
 export const ASSETS_DEFAULTS = Object.freeze({
   /**
-   * E-497: the twin page's format (src/render/twinTexel.js), a tournament: 'A' (default) RGBA8, height and normal; 'B'
-   * heights alone, 2 bytes a texel, normals from the shader's Sobel (not with a normal map: A then); 'C' heights and normals
-   * at half resolution below them.
+   * The twin page's format (src/render/twinTexel.js). 'auto' (E-519): by the maps the sheets bring, 'normalOnly' (2 bytes
+   * a texel, the same picture) where every sheet with maps brings a normal map alone, 'heightAndNormal' otherwise:
+   * 'heightOnly' would halve a page of height or relief maps alone too, but the G-buffer pays for its Sobel (E-519). The
+   * others force one (E-497): 'heightAndNormal' RGBA8, a height and a normal a texel; 'heightOnly' heights alone, 2 bytes a
+   * texel, normals from the shader's Sobel (heightAndNormal when a sheet brings more); 'heightAndHalfNormal' heights and
+   * normals at half resolution below them; 'normalOnly' normals alone (heightAndNormal when a sheet brings a height or
+   * relief map).
    */
-  twinFormat: 'A',
+  twinFormat: 'auto',
   /**
    * Maximum atlas width in pixels (GPU texture limit). Past 4096 a scene asks for more than some mobile and older GPUs
    * hold (their textures stop at 4096 a side); the packer never goes past this, so it is the scene's choice.
