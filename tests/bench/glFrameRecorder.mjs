@@ -23,11 +23,16 @@
  * without the probe is what their pixels cost (the frame drawn is then not the scene's). A draw's vertex array and an
  * upload's buffer carry their Pixi labels where Pixi has them (the geometry's labelled buffers: which batch, which ring
  * slot).
+ * E-400: with --overdraw, pre-render's main queue sampled every 100 ms of the window (between its frames, so the buffer
+ * it last wrote): each row's quad on the screen (|scaleX x frame width| x |scaleY x frame height| x zoom^2, the frame's
+ * size from the texture metadata; a tiled row counts its quad, not its tiles) summed by row type and over the canvas's
+ * pixels: how many times the queue's quads cover the screen, the floor and the full-screen passes left out. A quad's
+ * clear texels count: the fragment runs on them.
  *
  *   node tests/bench/glFrameRecorder.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene
  *     [--query k=v&k2=v2] [--warmup-ms 12000] [--record-ms 3000] [--gpu-passes | --gpu-draws [--probe-scissor re]]
- *     [--output gl.json] [--channel chrome|chromium] (chrome: the installed Chrome, the discrete GPU here; chromium:
- *     Playwright's, the integrated one)
+ *     [--overdraw] [--output gl.json] [--channel chrome|chromium] (chrome: the installed Chrome, the discrete GPU here;
+ *     chromium: Playwright's, the integrated one)
  * From Git Bash set MSYS_NO_PATHCONV=1. Headed Chrome (a headless one draws on a software path). The wrappers add a
  * little time to each call, so the scene's speed during the window is not a measurement; the counts are. The WebGPU
  * backend's side is webgpuFrameRecorder.mjs.
@@ -475,6 +480,57 @@ function summariseClocks(text) {
   return { samples: rows.length, pstates: states, clockMHz: median(rows.map((r) => +r[1])), utilization: median(rows.map((r) => +r[2])) };
 }
 
+/**
+ * E-400: in pre-render's worker, its main queue's quads on the screen by row type (the row's |scale x frame size| x zoom^2
+ * over the canvas's pixels) and its rows; null where pre-render has no queue or frame sizes.
+ */
+function queueCoverInWorker() {
+  const w = self.preRenderWorker;
+  if (!w || !w.renderQueueCount || !w.frameWidth || !w.frameHeight || !(w.canvasWidth > 0) || !(w.canvasHeight > 0)) return null;
+  const n = w.renderQueueCount[0] | 0;
+  const zoom = +w._frameCameraZoom;
+  if (!(n > 0) || !(zoom > 0)) return null;
+  const sx = w.renderQueueScaleX;
+  const sy = w.renderQueueScaleY;
+  const tex = w.renderQueueTextureId;
+  const type = w.renderQueueType;
+  const fw = w.frameWidth;
+  const fh = w.frameHeight;
+  const area = new Float64Array(8);
+  const rows = new Float64Array(8);
+  for (let i = 0; i < n; i++) {
+    const t = type ? Math.min(7, type[i]) : 0;
+    const id = tex[i];
+    if (id >= fw.length) continue;
+    area[t] += Math.abs(sx[i] * fw[id]) * Math.abs(sy[i] * fh[id]);
+    rows[t]++;
+  }
+  const screen = w.canvasWidth * w.canvasHeight;
+  return { rows: Array.from(rows), cover: Array.from(area, (a) => (a * zoom * zoom) / screen), zoom, canvas: [w.canvasWidth, w.canvasHeight] };
+}
+
+/** E-400: queueCoverInWorker every 100 ms in pre-render's worker until `done()` says stop; the samples' means. */
+async function sampleQueueCover(page, done) {
+  const pre = page.workers().find((w) => w.url().includes('preRenderWorker'));
+  if (!pre) return null;
+  const samples = [];
+  while (!done()) {
+    const s = await pre.evaluate(queueCoverInWorker).catch(() => null);
+    if (s) samples.push(s);
+    await page.waitForTimeout(100);
+  }
+  if (!samples.length) return null;
+  const NAMES = ['sprite', 'particle', 'decoration', 'glow', 'bullet', 'trail', 'type6', 'type7'];
+  const mean = (k, t) => samples.reduce((a, s) => a + s[k][t], 0) / samples.length;
+  const byType = {};
+  for (let t = 0; t < 8; t++) {
+    const rows = mean('rows', t);
+    if (rows > 0) byType[NAMES[t]] = { rows: Math.round(rows), cover: +mean('cover', t).toFixed(3) };
+  }
+  const total = Object.values(byType).reduce((a, x) => a + x.cover, 0);
+  return { samples: samples.length, zoom: +(samples.reduce((a, s) => a + s.zoom, 0) / samples.length).toFixed(4), canvas: samples[0].canvas, cover: +total.toFixed(3), byType };
+}
+
 export async function recordGlFrames(opts) {
   const server = await createStaticBenchmarkServer(repoRoot);
   const browser = await chromium.launch({ headless: false, channel: opts.channel ?? 'chrome', args: ['--mute-audio', ...benchWindowArgs()] });
@@ -488,9 +544,14 @@ export async function recordGlFrames(opts) {
     await page.waitForTimeout(opts.warmupMs);
     const worker = page.workers().find((w) => w.url().includes('pixiWorker'));
     if (!worker) throw new Error('no Pixi worker');
+    // E-400: the queue's cover sampled through the window, beside the recording.
+    let recording = true;
+    const cover = opts.overdraw ? sampleQueueCover(page, () => !recording) : null;
     const { result, clocks } = await withGpuClocks(() => worker.evaluate(recordInWorker,
-      { ms: opts.recordMs, gpuPasses: !!opts.gpuPasses, gpuDraws: !!opts.gpuDraws, probeScissor: opts.probeScissor || null }));
+      { ms: opts.recordMs, gpuPasses: !!opts.gpuPasses, gpuDraws: !!opts.gpuDraws, probeScissor: opts.probeScissor || null }))
+      .finally(() => { recording = false; });
     if (result && !result.error) result.gpuClocks = clocks;
+    if (result && !result.error && cover) result.queueCover = await cover;
     await rememberBenchWindow(page);
     return result;
   } finally {
@@ -515,6 +576,7 @@ async function main() {
     gpuPasses: !!args['gpu-passes'],
     gpuDraws: !!args['gpu-draws'],
     probeScissor: typeof args['probe-scissor'] === 'string' ? args['probe-scissor'] : null,
+    overdraw: !!args.overdraw,
   });
   if (r.error) {
     console.error(r.error);
@@ -548,6 +610,11 @@ async function main() {
     const c = r.gpuClocks;
     console.log(`GPU clocks in the window (nvidia-smi, ${c.samples} samples): ${Object.entries(c.pstates).map(([k, v]) => `${k} ${v} %`).join(', ')}; ` +
       `median ${c.clockMHz} MHz, ${c.utilization} % busy`);
+  }
+  if (r.queueCover) {
+    const c = r.queueCover;
+    console.log(`queue cover (${c.samples} samples, zoom ${c.zoom}, canvas ${c.canvas.join(' x ')}): ${c.cover} screens of quads; ` +
+      Object.entries(c.byType).map(([k, v]) => `${k} ${v.cover} (${v.rows} rows)`).join(', '));
   }
   if (args.output) fs.writeFileSync(String(args.output), JSON.stringify(r, null, 1));
 }
