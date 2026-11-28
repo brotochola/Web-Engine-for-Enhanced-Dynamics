@@ -146,6 +146,55 @@ export function addToTypeActiveList(typeList, entityIndex) {
   typeList[0] = count + 1;
 }
 
+/*
+ * N-466: the merge's loops are functions of their own, each returning right after its loop. A call that merges into a
+ * long list runs its loop on OSR code, and a statement after that loop which had not run when V8 compiled the code
+ * deopted each later call that entered the cached code: the incoming tail's `j < n` after the list's tail, 40 times in
+ * Predator's spawns.
+ */
+
+/** `incoming[0, n)` into an empty list's entries (mergeSortedIntoActiveList). */
+function copyIntoEmptyList(list, incoming, n) {
+  for (let i = 0; i < n; i++) list[i + 1] = incoming[i];
+}
+
+/**
+ * The list's entries `list[1, oldCount]` and `incoming[0, n)`, both sorted, merged without duplicates into
+ * `scratch[1, ...)` in one loop (each side's tail in it, when the other side is done). Returns the index after the last.
+ */
+function mergeSortedRuns(list, oldCount, incoming, n, scratch) {
+  let i = 1;
+  let j = 0;
+  let w = 1;
+  while (i <= oldCount || j < n) {
+    if (j >= n) {
+      scratch[w++] = list[i++];
+    } else if (i > oldCount) {
+      scratch[w++] = incoming[j++];
+    } else {
+      const a = list[i];
+      const b = incoming[j];
+      if (a < b) {
+        scratch[w++] = a;
+        i++;
+      } else if (b < a) {
+        scratch[w++] = b;
+        j++;
+      } else {
+        scratch[w++] = a;
+        i++;
+        j++;
+      }
+    }
+  }
+  return w;
+}
+
+/** `scratch[1, newCount]` back into the list's entries (mergeSortedIntoActiveList). */
+function copyMergedIntoList(list, scratch, newCount) {
+  for (let k = 1; k <= newCount; k++) list[k] = scratch[k];
+}
+
 /**
  * Merge sorted incoming indices into a [count, idx...] list.
  * Writes `list[0]` last so concurrent readers never see a short live count.
@@ -159,7 +208,7 @@ export function mergeSortedIntoActiveList(list, incoming, n, scratch) {
   if (!list || n <= 0) return;
   const oldCount = list[0];
   if (oldCount === 0) {
-    for (let i = 0; i < n; i++) list[i + 1] = incoming[i];
+    copyIntoEmptyList(list, incoming, n);
     list[0] = n;
     return;
   }
@@ -167,27 +216,7 @@ export function mergeSortedIntoActiveList(list, incoming, n, scratch) {
     // ponytail: tests / unexpected call; logic0 always passes init scratch
     scratch = new (list.constructor)(1 + oldCount + n);
   }
-  let i = 1;
-  let j = 0;
-  let w = 1;
-  while (i <= oldCount && j < n) {
-    const a = list[i];
-    const b = incoming[j];
-    if (a < b) {
-      scratch[w++] = a;
-      i++;
-    } else if (b < a) {
-      scratch[w++] = b;
-      j++;
-    } else {
-      scratch[w++] = a;
-      i++;
-      j++;
-    }
-  }
-  while (i <= oldCount) scratch[w++] = list[i++];
-  while (j < n) scratch[w++] = incoming[j++];
-  const newCount = w - 1;
-  for (let k = 1; k <= newCount; k++) list[k] = scratch[k];
+  const newCount = mergeSortedRuns(list, oldCount, incoming, n, scratch) - 1;
+  copyMergedIntoList(list, scratch, newCount);
   list[0] = newCount;
 }
