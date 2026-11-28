@@ -390,7 +390,7 @@ export async function recordInWorker({ ms, mode }) {
   const jobOf = (enc) => {
     let j = jobs.get(enc);
     if (!j) {
-      j = { slots: [], cur: null, passes: [], frame: px.frameNumber | 0, dead: false };
+      j = { slots: [], cur: null, passes: [], frame: px.frameNumber | 0, dead: false, seq: -1 };
       jobs.set(enc, j);
     }
     return j;
@@ -419,6 +419,27 @@ export async function recordInWorker({ ms, mode }) {
   const passRows = new Map(); // pass label -> { ns, n, draws, instances, pre, post, drawNs }
   const drawRows = new Map(); // draw label -> { ns, n, instances, pass }
   const frameSpan = new Map(); // frame -> { min, max, sum }
+  // E-568: each drawn frame's passes on the GPU in the order they were submitted, each with its command buffer's place
+  // among the window's submits, for the gaps: between passes of one command buffer, between the frame's submits, and
+  // before its first pass (from the last pass of the frame drawn before it, when no other timed submit came between).
+  // A tick the frame pacer skips draws nothing: these are a drawn frame's figures, where the rows' ms a frame are a
+  // tick's (the drawn and the skipped ones).
+  const timeline = new Map(); // frame -> [{ seq, i, b, e, key }]
+  const frameJobs = new Map(); // frame -> { submitted, read, bad }
+  const drawnFrames = new Set(); // frames that began a pass in the window, timed or not
+  let submitSeq = 0;
+  let bytesAtSubmit = 0;
+  const seqBytes = new Map(); // a timed submit's place -> bytes written to buffers and textures since the submit before it
+  // The worker's side: each frame's first and last submit (performance.now), and each onSubmittedWorkDone asked (by the
+  // frame pacer after a drawn frame) with the frame it was asked in and when it resolved. The pacer lets a tick draw
+  // once the frame before last is done: a drawn frame's reaction is its first submit less that frame's resolution.
+  const cpuSubmits = new Map(); // frame -> { first, last }
+  const doneCalls = []; // { frame, at }
+  const jobsOf = (frame) => {
+    let f = frameJobs.get(frame);
+    if (!f) frameJobs.set(frame, (f = { submitted: 0, read: 0, bad: false }));
+    return f;
+  };
   let invalid = 0;
   // Chrome quantizes timestamps unless its WebGPU developer features are on: to 2^16 ns in Chrome 157 (to 100 us before).
   let quantizedDurations = 0;
@@ -496,15 +517,24 @@ export async function recordInWorker({ ms, mode }) {
       if (ns > 0 && (ns % 65536 === 0 || ns % 100000 === 0)) quantizedDurations++;
       return ns;
     };
+    jobsOf(j.frame).read++;
     for (const ps of j.passes) {
       if (ps.split) {
+        // Each draw in a pass of its own is not the frame the scene draws: no timeline.
+        jobsOf(ps.frame).bad = true;
         collectSplit(ps, ts, dur);
         continue;
       }
-      if (ps.h < 0) continue;
+      if (ps.h < 0) {
+        jobsOf(ps.frame).bad = true;
+        continue;
+      }
       const key = `${ps.kind} ${ps.label} | first ${ps.first || 'no draw'}`;
       const ns = dur(ps.h, ps.h + 1);
-      if (ns < 0) continue;
+      if (ns < 0) {
+        jobsOf(ps.frame).bad = true;
+        continue;
+      }
       const row = addRow(passRows, key, ns);
       row.draws += ps.nDraws;
       row.instances += ps.inst;
@@ -514,6 +544,9 @@ export async function recordInWorker({ ms, mode }) {
       if (ts(ps.h + 1) > f.max) f.max = ts(ps.h + 1);
       f.sum += ns;
       f.passes++;
+      let tl = timeline.get(ps.frame);
+      if (!tl) timeline.set(ps.frame, (tl = []));
+      tl.push({ seq: j.seq, i: tl.length, b: ts(ps.h), e: ts(ps.h + 1), key });
       if (!perDraw) continue;
       if (!ps.items.length) {
         addRow(drawRows, `${ps.kind} ${ps.label} | ${ps.kind === 'render' ? `no draw (${ps.load})` : 'no dispatch'}`, ns, { pass: key });
@@ -567,6 +600,7 @@ export async function recordInWorker({ ms, mode }) {
   const beginPass = (kind) => (orig) => function (desc) {
     count(kind === 'render' ? 'beginRenderPass' : 'beginComputePass');
     if (kind === 'render') useAttachments(this, desc);
+    drawnFrames.add(px.frameNumber | 0);
     const j = timing ? jobOf(this) : null;
     const load = kind === 'render'
       ? (desc?.colorAttachments?.[0]?.loadOp || desc?.depthStencilAttachment?.depthLoadOp || 'load')
@@ -586,6 +620,8 @@ export async function recordInWorker({ ms, mode }) {
       h = alloc2(j);
       if (h >= 0) d = { ...(desc || {}), timestampWrites: { querySet: qsOf(j, h), beginningOfPassWriteIndex: h % Q, endOfPassWriteIndex: (h % Q) + 1 } };
     }
+    // A pass not timed leaves its frame out of the timeline.
+    if (j && h < 0) jobsOf(px.frameNumber | 0).bad = true;
     const pe = orig.call(this, d);
     const ps = newPass(kind, label, load, h, j);
     ps.enc = this;
@@ -653,15 +689,29 @@ export async function recordInWorker({ ms, mode }) {
       merge.foreignSubmits++;
       if (merge.sealed.size) mergeFlush('foreign submit', 'an encoder not Pixi\'s, after Pixi\'s commands');
     }
+    // E-568: the frame's first and last submit on the worker's clock.
+    const now = performance.now();
+    const frameNow = px.frameNumber | 0;
+    const cpu = cpuSubmits.get(frameNow);
+    if (cpu === undefined) cpuSubmits.set(frameNow, { first: now, last: now });
+    else cpu.last = now;
+    // The queue's writes since the last submit go to the GPU before this one's command buffers.
+    let written = bytesBuffer + bytesTexture - bytesAtSubmit;
+    bytesAtSubmit = bytesBuffer + bytesTexture;
     const r = orig.call(this, cbs);
     for (const cb of cbs || []) {
       const j = cbJobs.get(cb);
       if (!j) continue;
       cbJobs.delete(cb);
+      j.seq = submitSeq++;
+      seqBytes.set(j.seq, written);
+      written = 0;
+      jobsOf(j.frame).submitted++;
       pending.add(j);
       Promise.allSettled(j.slots.map((s) => rawMap.call(s.read, GPUMapMode.READ, 0, s.used * 8))).then((res) => {
         pending.delete(j);
         if (res.some((x) => x.status !== 'fulfilled')) {
+          jobsOf(j.frame).bad = true;
           mapFailures++;
           j.slots.forEach((s, i) => { if (res[i].status === 'fulfilled') rawUnmap.call(s.read); });
           return;
@@ -705,7 +755,15 @@ export async function recordInWorker({ ms, mode }) {
     if (dest?.texture) onWrite(dest.texture, `copyExternalImageToTexture ${texName(dest.texture)}`, false);
     return orig.apply(this, arguments);
   });
-  patch(QU, 'onSubmittedWorkDone', (orig) => function (...a) { count('onSubmittedWorkDone'); return orig.apply(this, a); });
+  patch(QU, 'onSubmittedWorkDone', (orig) => function (...a) {
+    count('onSubmittedWorkDone');
+    const p = orig.apply(this, a);
+    // E-568: when the worker hears that a frame's work is done (the frame pacer asks after each drawn frame).
+    const rec = { frame: px.frameNumber | 0, at: NaN };
+    doneCalls.push(rec);
+    p?.then?.(() => { rec.at = performance.now(); }, () => {});
+    return p;
+  });
   patch(BU, 'mapAsync', (orig) => function (...a) {
     count('mapAsync');
     onUse('map', this, `mapAsync buffer#${idOf(this)} (${this?.size} B${this?.label ? ` ${short(this.label, 28)}` : ''})`);
@@ -1006,6 +1064,117 @@ export async function recordInWorker({ ms, mode }) {
         instances: r.instances,
       }));
     }
+    // E-568: the drawn frames whose every submit was read, their passes in submission order. A gap is the GPU between
+    // two passes (a negative one, passes that overlapped, is counted apart): inside one command buffer, before another
+    // submit of the frame, or before the frame's first pass from the last pass of the frame drawn before it (the GPU's
+    // period runs from one frame's first pass to the next one's). Means a drawn frame: passes + gaps - overlap = span.
+    const tl = [...timeline.entries()]
+      .filter(([f]) => {
+        const fj = frameJobs.get(f);
+        return fj !== undefined && !fj.bad && fj.submitted > 0 && fj.read === fj.submitted;
+      })
+      .map(([f, list]) => ({ f, list: list.sort((x, y) => x.seq - y.seq || x.i - y.i) }))
+      .sort((x, y) => x.f - y.f);
+    const sum = { passes: 0, inside: 0, between: 0, overlap: 0, span: 0, submits: 0 };
+    const spansMs = [];
+    const periodsMs = [];
+    const beforeMs = [];
+    const beforeKb = [];
+    let pairedPassesNs = 0;
+    let pairedPeriodNs = 0;
+    const bySubmit = []; // the frame's k-th submit (k from 1) -> the gaps before it and the KB written before it
+    const gapBefore = new Map(); // pass -> the gaps before it inside its frame
+    let prev = null;
+    for (const { list } of tl) {
+      let passesNs = Number(list[0].e - list[0].b);
+      let end = list[0].e;
+      let k = 0;
+      for (let i = 1; i < list.length; i++) {
+        const p = list[i];
+        passesNs += Number(p.e - p.b);
+        const gap = Number(p.b - end);
+        const newSubmit = p.seq !== list[i - 1].seq;
+        if (gap < 0) sum.overlap -= gap;
+        else if (newSubmit) sum.between += gap;
+        else sum.inside += gap;
+        if (newSubmit) {
+          k++;
+          if (!bySubmit[k]) bySubmit[k] = { gaps: [], kb: [] };
+          bySubmit[k].gaps.push(Math.max(0, gap) / 1e6);
+          bySubmit[k].kb.push((seqBytes.get(p.seq) || 0) / 1024);
+        }
+        if (gap > 0) {
+          let g = gapBefore.get(p.key);
+          if (!g) gapBefore.set(p.key, (g = { ns: 0, n: 0 }));
+          g.ns += gap;
+          g.n++;
+        }
+        if (p.e > end) end = p.e;
+      }
+      const first = list[0].b;
+      sum.passes += passesNs;
+      sum.span += Number(end - first);
+      sum.submits += k + 1;
+      spansMs.push(Number(end - first) / 1e6);
+      // The frame drawn before it, when no other timed submit came between the two.
+      if (prev !== null && list[0].seq === prev.lastSeq + 1) {
+        beforeMs.push(Number(first - prev.end) / 1e6);
+        beforeKb.push((seqBytes.get(list[0].seq) || 0) / 1024);
+        periodsMs.push(Number(first - prev.first) / 1e6);
+        pairedPeriodNs += Number(first - prev.first);
+        pairedPassesNs += prev.passesNs;
+      }
+      prev = { first, end, passesNs, lastSeq: list[list.length - 1].seq };
+    }
+    const n = Math.max(1, tl.length);
+    const mean = (ns) => ns / 1e6 / n;
+    const quantiles = (xs) => {
+      const v = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
+      return v.length ? [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1].map((q) => v[Math.min(v.length - 1, Math.floor(q * v.length))]) : [];
+    };
+    // The worker's side of the drawn frames (any, timed or not): from the frame before last's work reported done to the
+    // frame's first submit (the pacer's reaction), and from its first submit to its last.
+    const drawnList = [...drawnFrames].sort((a, b) => a - b);
+    const doneAt = new Map();
+    for (const d of doneCalls) if (!doneAt.has(d.frame)) doneAt.set(d.frame, d.at);
+    const reactMs = [];
+    const recordMs = [];
+    for (let i = 0; i < drawnList.length; i++) {
+      const c = cpuSubmits.get(drawnList[i]);
+      if (c === undefined) continue;
+      recordMs.push(c.last - c.first);
+      if (i >= 2) {
+        const at = doneAt.get(drawnList[i - 2]);
+        if (at !== undefined && Number.isFinite(at)) reactMs.push(c.first - at);
+      }
+    }
+    gpu.timeline = {
+      ticks: frames,
+      drawnFrames: drawnFrames.size,
+      framesTimed: tl.length,
+      passesMs: mean(sum.passes),
+      insideMs: mean(sum.inside),
+      betweenMs: mean(sum.between),
+      overlapMs: mean(sum.overlap),
+      spanMs: mean(sum.span),
+      spanMsMedian: median(spansMs),
+      submits: sum.submits / n,
+      pairs: periodsMs.length,
+      beforeMsMedian: median(beforeMs),
+      beforeMsMean: beforeMs.length ? beforeMs.reduce((s, x) => s + x, 0) / beforeMs.length : NaN,
+      beforeMsQuantiles: quantiles(beforeMs), // min, 10 %, 25 %, median, 75 %, 90 %, max
+      beforeKbMedian: median(beforeKb),
+      reactMsQuantiles: quantiles(reactMs),
+      reactMsMean: reactMs.length ? reactMs.reduce((s, x) => s + x, 0) / reactMs.length : NaN,
+      recordMsMedian: median(recordMs),
+      periodMsMedian: median(periodsMs),
+      // The passes' share of the GPU's time from one drawn frame's first pass to the next one's.
+      busyShare: pairedPeriodNs > 0 ? pairedPassesNs / pairedPeriodNs : NaN,
+      bySubmit: bySubmit.slice(1).map((s, i) => ({ submit: i + 2, frames: s.gaps.length, gapMsMean: s.gaps.reduce((t, x) => t + x, 0) / s.gaps.length,
+        kbMedian: median(s.kb) })),
+      gapsBefore: [...gapBefore].map(([key, g]) => ({ key, msPerDrawnFrame: g.ns / 1e6 / n, n: g.n }))
+        .sort((x, y) => y.msPerDrawnFrame - x.msPerDrawnFrame).slice(0, 12),
+    };
   }
   const info = renderer.gpu.adapter?.info;
   const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([name, n]) => ({ name, perFrame: per(n), redundantPerFrame: per(redundant[name] || 0) }));
