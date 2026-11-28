@@ -1,7 +1,6 @@
 /** DX-LAYERSUN: the sun's factor on a layer's alpha; N-468: a black layer at Sun.shadowOpacity as dark as the sun's map. */
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import { Collider } from '../../src/components/collider.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
@@ -22,8 +21,8 @@ function bootSun(config = {}, baseAmbient = 0) {
 
 /**
  * The floor in the sun's map shadow as a share of the sunlit floor, in luminance: lightingBasic's floor light is
- * baseAmbient + the sun's colour × its intensity × its visibility + the night light, and a full shadow leaves
- * 1 - shadowAlpha of the sun visible. Lamps left out.
+ * min(baseAmbient + the sun's colour × its intensity × its visibility + the night light, 1) a channel, and a full shadow
+ * leaves 1 - shadowAlpha of the sun visible. Lamps left out.
  */
 function mapShadowShare(baseAmbient) {
   const rgb = (c) => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
@@ -32,8 +31,8 @@ function mapShadowShare(baseAmbient) {
   Sun.nightLightRGB(night);
   const sun = rgb(Sun.color).map((v) => v * Sun.intensity);
   const ambient = Math.fround(baseAmbient);
-  const lit = sun.map((s, i) => ambient + s + night[i]);
-  const shade = sun.map((s, i) => ambient + s * (1 - Sun.shadowAlpha) + night[i]);
+  const lit = sun.map((s, i) => Math.min(ambient + s + night[i], 1));
+  const shade = sun.map((s, i) => Math.min(ambient + s * (1 - Sun.shadowAlpha) + night[i], 1));
   return luma(shade) / luma(lit);
 }
 
@@ -44,7 +43,7 @@ test('N-468: a black layer at Sun.shadowOpacity leaves the floor as dark as the 
   const night = { intensity: 0.3, color: 0x4a6cff, from: 0.4, to: 0.1 };
   let checked = 0;
   for (const shadowAlpha of [0.25, 0.7, 1]) {
-    for (const baseAmbient of [0, 0.05, 0.2]) {
+    for (const baseAmbient of [0, 0.05, 0.2, 0.5]) {
       for (const nightConfig of [SUN_DEFAULTS.night, night]) {
         bootSun({ shadowAlpha, night: nightConfig }, baseAmbient);
         for (let h = 0; h < 24; h += 0.25) {
@@ -70,11 +69,47 @@ test('N-468: Sun.shadowOpacity no longer pales with the shadow\'s length, and is
   assert.ok(Math.abs(Sun.shadowOpacity - 0.7) < 1e-6, 'noon');
   Sun.setTimeOfDay(17.5);
   assert.ok(Math.abs(Sun.shadowOpacity - 0.7) < 1e-6, 'a long shadow');
+  Sun._setBaseAmbient(0.1);
+  Sun.intensity = 0.6;
+  assert.ok(Math.abs(Sun.shadowOpacity - (0.7 * 0.6) / 0.7) < 1e-6, 'against the ambient: the sun\'s share');
   Sun._setBaseAmbient(0.2);
-  Sun.setTimeOfDay(12);
-  assert.ok(Math.abs(Sun.shadowOpacity - (0.7 * 1) / 1.2) < 1e-6, 'against the ambient');
+  Sun.intensity = 1;
+  // The sunlit floor at 1.2 is drawn at 1, the shadow at 0.5: half as bright, not 0.5 / 1.2.
+  assert.ok(Math.abs(Sun.shadowOpacity - 0.5) < 1e-6, 'the light pass\'s clamp at 1');
+  Sun.shadowAlpha = 0.1;
+  assert.equal(Sun.shadowOpacity, 0, 'a shadow that is still brighter than 1 is drawn as the sunlit floor');
+  Sun.shadowAlpha = 0.7;
   Sun.color = 0x000000;
   assert.equal(Sun.shadowOpacity, 0, 'a black sun lights nothing a shadow could take out');
+});
+
+test('the map draws whenever the sun casts and shadowAlpha is above 0, whatever a layer\'s opacity', async () => {
+  // A strong sun over a bright ambient saturates the shadowed floor (shadowOpacity 0), and a face in the shadow still
+  // darkens: the map's gate reads shadowAlpha.
+  bootSun({ shadowAlpha: 0.1, color: 0xffffff, colors: [{ hour: 0, color: 0xffffff }] }, 0.5);
+  Sun.setTimeOfDay(12);
+  assert.equal(Sun.shadowOpacity, 0);
+  const { PixiShadowMaps } = await import('../../src/render/pixi/shadowMaps.js');
+  let drew = 0;
+  const maps = Object.create(PixiShadowMaps.prototype);
+  maps._ensureKeyedCasters = () => {};
+  maps._volumesCast = () => true;
+  maps._drawSunMap = () => ++drew > 0;
+  maps._clearSunMapIfEmpty = () => {};
+  maps.worker = {
+    gpuCasterBatch: { mesh: {}, shadowShader: {}, setTargetSpace() {} },
+    _gpuQueueRead: null,
+    _sunMapOn: true,
+    _lampMapOn: false,
+    lampMap: { mapDrew: false },
+    lighting: { shadowPixelScale: () => 1 },
+  };
+  maps._drawMaps();
+  assert.equal(drew, 1, 'the map draws');
+  assert.equal(maps.sunMapDrew, true);
+  Sun.shadowAlpha = 0;
+  maps._drawMaps();
+  assert.equal(drew, 1, 'no shadowAlpha, no map');
 });
 
 /** A scene with no entity types (emptyScene.test.js's), its lighting as given, through createSceneSharedBuffers. */
@@ -149,12 +184,6 @@ test('Sun.shadowOpacity is 0 with no sun, the sun off, and at or under the thres
   assert.ok(Sun.shadowOpacity > 0);
   Sun.enabled = false;
   assert.equal(Sun.shadowOpacity, 0);
-});
-
-test('the pass reads the one function', () => {
-  // N-256 PW-8: the casters' pass is the shadow maps' (src/render/pixi/shadowMaps.js).
-  const shadowMaps = fs.readFileSync(new URL('../../src/render/pixi/shadowMaps.js', import.meta.url), 'utf8');
-  assert.match(shadowMaps, /Sun\.shadowOpacity > 0/);
 });
 
 test('alphaFactor: shadow, night and the ramp, both ways', () => {

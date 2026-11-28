@@ -457,25 +457,43 @@ export class Sun {
     }
 
     /**
-     * How dark a layer's sun shadow is now (alphaBySun: 'shadow', the volumes' layer without shadow maps): shadowAlpha
-     * times the sun's share of the light on the floor, the sun's (its intensity times its colour's luminance) against
-     * itself, lighting.baseAmbient and the night light. The sun's shadow map takes out shadowAlpha of the sun's light
-     * alone, and a layer drawn in black at this alpha leaves the floor about as dark (N-468). Lamps are left out: the map
-     * leaves their light in a shadow, a layer darkens it too. 0 with the sun off or at SHADOW_MIN_INTENSITY or less.
+     * How dark a layer's sun shadow is now (alphaBySun: 'shadow', the volumes' layer without shadow maps): what the sun's
+     * shadow map takes out of the floor as drawn, so a layer drawn in black at this alpha leaves the floor as dark (N-468).
+     * The floor's light is lighting.baseAmbient + the sun (its colour times its intensity) + the night light, each channel
+     * drawn no brighter than 1 (the light pass's clamp); the map takes out shadowAlpha of the sun's part; the share it
+     * leaves is weighed by luminance (Rec. 709). Without a clamp that is shadowAlpha times the sun's share of the light.
+     * Lamps are left out: the map leaves their light in a shadow, a layer darkens it too. 0 with the sun off or at
+     * SHADOW_MIN_INTENSITY or less.
      */
     static get shadowOpacity() {
         if (!this.enabled) return 0;
         const si = this.intensity;
         if (!(si > Sun.SHADOW_MIN_INTENSITY)) return 0;
-        const sun = si * Sun._luminance(this.color);
-        if (!(sun > 0)) return 0;
-        const night = this.nightIntensity * this.nightFactor * Sun._luminance(this.nightColor);
-        return (this.shadowAlpha * sun) / (sun + this._float32[Sun.F32.BASE_AMBIENT] + night);
+        const alpha = this.shadowAlpha;
+        const ambient = this._float32[Sun.F32.BASE_AMBIENT];
+        const night = (this.nightIntensity * this.nightFactor) / 255;
+        const sunColor = this.color;
+        const nightColor = this.nightColor;
+        const sunScale = si / 255;
+        const sunR = ((sunColor >> 16) & 255) * sunScale;
+        const sunG = ((sunColor >> 8) & 255) * sunScale;
+        const sunB = (sunColor & 255) * sunScale;
+        const litR = ambient + ((nightColor >> 16) & 255) * night + sunR;
+        const litG = ambient + ((nightColor >> 8) & 255) * night + sunG;
+        const litB = ambient + (nightColor & 255) * night + sunB;
+        const lit = 0.2126 * Sun._drawn(litR) + 0.7152 * Sun._drawn(litG) + 0.0722 * Sun._drawn(litB);
+        if (!(lit > 0)) return 0;
+        const shade =
+            0.2126 * Sun._drawn(litR - alpha * sunR) +
+            0.7152 * Sun._drawn(litG - alpha * sunG) +
+            0.0722 * Sun._drawn(litB - alpha * sunB);
+        const opacity = 1 - shade / lit;
+        return opacity > 0 ? opacity : 0;
     }
 
-    /** A 0xRRGGBB colour's luminance, 0-1 (Rec. 709 weights). */
-    static _luminance(c) {
-        return (((c >> 16) & 255) * 0.2126 + ((c >> 8) & 255) * 0.7152 + (c & 255) * 0.0722) / 255;
+    /** A channel of light as the light pass draws it: no brighter than 1. */
+    static _drawn(v) {
+        return v < 1 ? v : 1;
     }
 
     /** The scene's lighting.baseAmbient (0 or more), which shadowOpacity weighs the sun against. Set once by the scene. */
