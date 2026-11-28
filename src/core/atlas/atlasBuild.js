@@ -77,7 +77,7 @@ function reorderKeys(obj, order) {
  * @param {string} options.heuristic - Packing heuristic (default: 'best-short-side')
  * @param {boolean} [options.keepMapsTexels] - DX-MAPS: also return the twin page's texels as they are (`mapsTexels`),
  *   for the bake: its canvas stores premultiplied alpha, which loses a height under a low A (default: false)
- * @param {'auto'|'heightAndNormal'|'heightOnly'|'heightAndHalfNormal'|'normalOnly'} [options.twinFormat] - E-497,
+ * @param {'auto'|'heightAndNormal'|'heightOnly'|'normalOnly'} [options.twinFormat] - E-497,
  *   E-519: the twin page's format (twinTexel.js; assets.twinFormat, default 'auto': by the maps the sheets bring,
  *   twinFormatFor)
  * @param {number} [options.sceneHeightScaleY] - DX-MAPCAMERA: the scene camera's heightScaleY (cameraView.js
