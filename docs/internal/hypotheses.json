@@ -26357,13 +26357,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2078"
+      ],
       "refs": [],
-      "result": "",
+      "result": "keyedPackProbe --mode alternate on the Radeon: night 0.656 -> 0.615 and 0.398 -> 0.384 ms (WebGL), light3d inside the method's noise; the premise's warm saving was an order artifact",
       "date": "2026-11-28",
       "id": "E-566",
       "title": "Every CPU particle is marked changed every frame, so the keyed pack compares thousands of unchanged particles: in Predator light3d the pack is 1.6 ms a call on WebGL against 0.6 for its kernel",
-      "status": "open",
+      "status": "dropped",
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-28 by the E-193 agent (R-2070): about 4 000 particles a frame compared and found unchanged in Predator crowd 2.5 light3d, because wasm/preRenderEmit.c marks every particle's row",
@@ -26405,6 +26407,23 @@
       "aliases": [
         "volume shadow length oblique",
         "layer shadow heightScaleY"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-28",
+      "id": "N-469",
+      "title": "Keyed decorations and LiquidFun particles that changed once stay marked every frame while Pixi lags the emit: change_mark moves a key's change frame forward on every repeated mark",
+      "status": "open",
+      "kind": "bug",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the E-566 agent (R-2078): the same rule in E-566's first build left 5 569 particle rows marked for 1 296 sent in Predator light3d; Predator's keyed decorations never change, so nothing shows there",
+      "next": "change_mark (wasm/preRenderEmit.c) keeps the change frame where it was, as the sprites' rule (and E-566's particle_mark) does; a test where Pixi runs a frame behind and a decoration (and a LiquidFun particle) changes once: marked on the frames until Pixi draws past it, then not; the marks a frame and the pack's ms in a scene whose keyed decorations or LiquidFun particles change (liquidFunStress ?water=1.5, a decorations stress scene), keyedPackProbe --mode alternate if it fits; pictures identical.",
+      "aliases": [
+        "change_mark re-mark",
+        "decorations marked every frame"
       ]
     }
   ],
@@ -45630,6 +45649,21 @@
         "404be702",
         "b1b6bdff",
         "9c064937"
+      ]
+    },
+    {
+      "id": "R-2078",
+      "date": "2026-11-28",
+      "time": "14:04",
+      "timeFrom": "recorded",
+      "title": "Not kept: a particle row marked only when its statics changed works (marks 1-2x the rows sent, pictures identical) but the pack gains 0.01-0.04 ms a call by night and nothing seen in light3d; an unchanged particle row costs about 10-15 ns; the probe kept",
+      "verdict": "dropped",
+      "text": "An agent did E-566 on opt/e566 from main 440fe78d (87933d31 and f60617c4 the probe: marked against sent particle rows, a warm call with the unchanged particles' marks cleared, the GPU named, and --mode alternate: in one battle every other keyed frame with every particle row marked again, first calls on the same frames; 11d8976c the change), the probe merged 94bc72d1, the change not.\n- **Premise** (keyedPackProbe on 87933d31, Predator crowd 2.5, fresh battles, Playwright's Chromium on the Radeon (Vega, Ryzen 7 4800H); R-2070's probe numbers were on that GPU too, not the GTX 1650): marked particle rows a call / sent / unchanged, the pack's cold call: light3d WebGL 9 207 / 2 921 / 6 286, 3.23 ms; light3d WebGPU 9 574 / 2 593 / 6 980, 4.36 ms; night zoom 1 WebGL 3 559 / 553 / 3 006, 0.52 ms; WebGPU 4 472 / 727 / 3 745, 0.83 ms. The warm repeat suggested 0.43, 0.69, 0.18, 0.24 ms saved: an artifact of the calls' order. From the sittings' saves light3d holds 43-91 CPU particles and the night none.\n- **The change** (11d8976c, wasm/preRenderEmit.c): each keyed particle slot keeps a 32-byte record (scale, alpha, tint, texture, epoch, change frames); particle_key compares the row's statics against it; particle_mark keeps a change marked until Pixi draws past it, marks a particle entering the view (N-238) and every key while Pixi has no keyed frame; the records in a region after every other one (renderQueueMemory.js); engine.wasm 382 596 -> 383 806 bytes. Tests: each static alone, and Pixi's statics texture replayed over 120 random frames with skipped frames and particles leaving and re-entering the view (three broken kernels each fail them). Marks a call, light3d WebGL 4 862, 6 412 -> 3 799, 2 354 (sent 1 006, 1 368 -> 2 108, 1 294); night 3 238, 2 425 -> 449, 352.\n- **The pack** (--mode alternate on the change, Radeon, ms a call, every particle marked -> as marked): night WebGL 0.656 -> 0.615, 0.398 -> 0.384; night WebGPU 0.472 -> 0.444, 0.363 -> 0.333; light3d WebGL 2.927 -> 2.875, 2.226 -> 2.332; light3d WebGPU 3.697 -> 3.811, 2.897 -> 2.923; the method's A/A on the base +0.145 (WebGL) and -0.006 ms (WebGPU): light3d inside its noise. An unchanged particle row costs the pack about 10-15 ns.\n- **Not kept:** 0.01-0.04 ms a call by night, nothing seen in light3d, and pre-render takes a 32-byte record read a particle row (about 9 000 in light3d) for it. Pictures were 0 px (particleCaptureScene, dxCaptureScene default and hour=22, both backends); node 3727/0, demos 149/0.\n- **Found on the way, filed as N-469:** the decorations' and LiquidFun's rule (change_mark) moves a key's change frame forward on every repeated mark, so with Pixi a frame behind the emit a key that changed once stays marked every later frame (the change's first build: 5 569 marked, 1 296 sent).\n- Open: the pack's gap to its kernel in light3d is not the particles: with every mark cleared the warm call is 0.58 ms on WebGL and 2.0 on WebGPU (of 2.84 and 3.72 with marks); the rest is about 7 000 marked sprite rows (about 4 000 texture-only) and, on WebGPU, the poses gathered in draw order (E-567).",
+      "commits": [
+        "87933d31",
+        "f60617c4",
+        "11d8976c",
+        "94bc72d1"
       ]
     }
   ],
