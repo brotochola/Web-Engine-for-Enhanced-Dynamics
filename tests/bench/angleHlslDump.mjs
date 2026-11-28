@@ -61,14 +61,14 @@ async function spriteVariants() {
   const color = read('src/shaders/instancedSprite.frag.glsl');
   const face = read('src/shaders/faceMap.frag.glsl');
   const out = { spriteColour: color };
-  for (const format of ['A', 'B', 'N']) {
+  for (const format of ['heightAndNormal', 'heightOnly', 'normalOnly']) {
     setTwinFormat(format);
-    out[`opaque${format}`] = pixelDepthFragment(color, { gbuf: true });
-    out[`edge${format}`] = pixelDepthFragment(color, { gbuf: true, edge: true });
-    out[`gbuffer${format}`] = faceFragmentGlsl(face, { gbuf: true });
+    out[`opaque-${format}`] = pixelDepthFragment(color, { gbuf: true });
+    out[`edge-${format}`] = pixelDepthFragment(color, { gbuf: true, edge: true });
+    out[`gbuffer-${format}`] = faceFragmentGlsl(face, { gbuf: true });
   }
   out.vertexDepth = pixelDepthFragment(color, { gbuf: true, vertexDepth: true });
-  setTwinFormat('A');
+  setTwinFormat('heightAndNormal');
   return Object.fromEntries(Object.entries(out).map(([k, src]) => [k, [src, vertexFor(src)]]));
 }
 const PROGRAMS = args.program === 'sprite'

@@ -13,40 +13,38 @@
  *
  * E-497: the page's format, assets.twinFormat ('auto' by default, E-519: by the maps the sheets bring, atlasBuild.js
  * twinFormatFor); the atlas's json meta.mapsFormat tells the renderer (setTwinFormat before any reader's program is made):
- * - 'A' (default): RGBA8, the height in R·256 + G (1/HEIGHT_UNITS px) and the octahedral normal in B, A (bytes 1..253,
- *   both 0 where there is no map).
- * - 'B': heights alone, 2 bytes a texel: two texels to an RGBA8 texel (x even in R, G; x odd in B, A), each the height's
- *   code + 1 (0: no map), so a height-0 opaque pixel still counts. The normals are the shader's Sobel of the heights. Not
- *   for sheets with a normal map (the atlas keeps 'A' then).
- * - 'C': B's heights, and below them (the page's last third of rows) the normals at half resolution, the octahedral bytes of
- *   twin texel (x >> 1, y >> 1), two to an RGBA8 texel as B packs heights.
- * - 'N' (E-519): normals alone, 2 bytes a texel: A's octahedral bytes, two texels to an RGBA8 texel as B packs heights (0, 0:
- *   no map). Its frames stand as their surface says (N-257), as a normal map alone does in A, whose R, G it leaves out.
- *   Not for sheets with a height or relief map (the atlas keeps 'A' then).
- * twinRaw reads every format as an A texel. GLSL (twinGlsl, MAPS_TABLE_GLSL) and WGSL (twinWgsl, MAPS_TABLE_WGSL) alike;
- * twinPresent and twinZ read a format-A texel of RGBA bytes on the CPU (spriteMaps.js twinPageTexel reads any format).
+ * - 'heightAndNormal': RGBA8, the height in R·256 + G (1/HEIGHT_UNITS px) and the octahedral normal in B, A (bytes
+ *   1..253, both 0 where there is no map).
+ * - 'heightOnly': heights alone, 2 bytes a texel: two texels to an RGBA8 texel (x even in R, G; x odd in B, A), each the
+ *   height's code + 1 (0: no map), so a height-0 opaque pixel still counts. The normals are the shader's Sobel of the
+ *   heights. Not for sheets with a normal map (the atlas keeps 'heightAndNormal' then).
+ * - 'heightAndHalfNormal': heightOnly's heights, and below them (the page's last third of rows) the normals at half
+ *   resolution, the octahedral bytes of twin texel (x >> 1, y >> 1), two to an RGBA8 texel as heightOnly packs heights.
+ * - 'normalOnly' (E-519): normals alone, 2 bytes a texel: heightAndNormal's octahedral bytes, two texels to an RGBA8 texel
+ *   as heightOnly packs heights (0, 0: no map). Its frames stand as their surface says (N-257), as a normal map alone does
+ *   in heightAndNormal, whose R, G it leaves out. Not for sheets with a height or relief map (heightAndNormal then).
+ * twinRaw reads every format as a heightAndNormal texel (twinZ by format). GLSL (twinGlsl, MAPS_TABLE_GLSL) and WGSL
+ * (twinWgsl, MAPS_TABLE_WGSL) alike; twinPresent and twinZ read a heightAndNormal texel of RGBA bytes on the CPU
+ * (spriteMaps.js twinPageTexel reads any format).
  */
 
-import { HEIGHT_UNITS } from './spriteMaps.js';
+import { HEIGHT_UNITS, TWIN_FORMATS } from './spriteMaps.js';
 import { MAPS_HEIGHTS, MAPS_RELIEF, MAPS_TWIN, MAPS_UNSHADED } from './mapsTable.js';
 import { hasOnce } from './shaderEdit.js';
 
 /** The maps table's binding in a WGSL program's group 2 (the twin page is 5; the shadow programs take 6 and 7). */
 export const MAPS_TABLE_BINDING = 8;
 
-/** E-497, E-519: the twin page's formats. */
-export const TWIN_FORMATS = Object.freeze(['A', 'B', 'C', 'N']);
-
 /** The format the readers' programs are made for (this worker's atlas's: setTwinFormat). */
-let currentFormat = 'A';
+let currentFormat = 'heightAndNormal';
 
 /**
- * E-497: the format of this worker's atlas's twin page (its json's meta.mapsFormat; 'A' without one), set before any
- * reader's program is made.
+ * E-497: the format of this worker's atlas's twin page (its json's meta.mapsFormat; 'heightAndNormal' without one), set
+ * before any reader's program is made.
  * @param {string|undefined|null} format
  */
 export function setTwinFormat(format) {
-  currentFormat = TWIN_FORMATS.includes(format) ? format : 'A';
+  currentFormat = TWIN_FORMATS.includes(format) ? format : 'heightAndNormal';
 }
 
 /** E-497: the twin page's format the readers' programs are made for now. */
@@ -54,9 +52,12 @@ export function twinFormat() {
   return currentFormat;
 }
 
-/** E-497: whether a format keeps normals ('A' and 'N' at full resolution, 'C' at half); 'B' has heights alone. */
+/**
+ * E-497: whether a format keeps normals ('heightAndNormal' and 'normalOnly' at full resolution, 'heightAndHalfNormal' at
+ * half); 'heightOnly' has heights alone.
+ */
 export function twinKeepsNormals(format = currentFormat) {
-  return format !== 'B';
+  return format !== 'heightOnly';
 }
 
 /**
@@ -94,18 +95,18 @@ fn twinUnshaded(win: vec4<f32>) -> bool {
 `;
 
 /**
- * twinRaw in GLSL for a format: format A's texel itself; B's and C's packed height code + 1 in R, G, and B 1/255 where it
- * holds a map (twinZ reads it, E-519: no round trip through A's bytes); N's packed normal as an A texel (the height 0, as
- * A keeps a normal map alone).
+ * twinRaw in GLSL for a format: heightAndNormal's texel itself; heightOnly's and heightAndHalfNormal's packed height code
+ * + 1 in R, G, and B 1/255 where it holds a map (twinZ reads it, E-519: no round trip through heightAndNormal's bytes);
+ * normalOnly's packed normal as a heightAndNormal texel (the height 0, as heightAndNormal keeps a normal map alone).
  */
 function rawGlsl(format) {
-  if (format === 'A') {
+  if (format === 'heightAndNormal') {
     return `vec4 twinRaw(ivec2 c) {
   return texelFetch(uMaps, c, 0);
 }
 `;
   }
-  if (format === 'N') {
+  if (format === 'normalOnly') {
     return `vec4 twinRaw(ivec2 c) {
   vec4 q = texelFetch(uMaps, ivec2(c.x >> 1, c.y), 0);
   return vec4(0.0, 0.0, (c.x & 1) != 0 ? q.ba : q.rg);
@@ -120,10 +121,10 @@ function rawGlsl(format) {
 `;
 }
 
-/** twinZ in GLSL for a format: A's height bytes; B's and C's code + 1 (0 where no map: its height 0). */
+/** twinZ in GLSL for a format: heightAndNormal's height bytes; the packed heights' code + 1 (0 where no map: height 0). */
 function zGlsl(format) {
   const code = 'floor(m.r * 255.0 + 0.5) * 256.0 + floor(m.g * 255.0 + 0.5)';
-  return format === 'B' || format === 'C'
+  return format === 'heightOnly' || format === 'heightAndHalfNormal'
     ? `float twinZ(vec4 m) {
   return max(${code} - 1.0, 0.0) / ${HEIGHT_UNITS}.0;
 }
@@ -136,10 +137,11 @@ function zGlsl(format) {
 
 /**
  * E-519: twinRow3 in GLSL for a format, the heights of texels c - (1, 0), c and c + (1, 0) (`here` where one holds no
- * map), for a Sobel by rows: B and C read two texels, each holding two heights; A and N three.
+ * map), for a Sobel by rows: heightOnly and heightAndHalfNormal read two texels, each holding two heights; the others
+ * three.
  */
 function rowGlsl(format) {
-  if (format === 'B' || format === 'C') {
+  if (format === 'heightOnly' || format === 'heightAndHalfNormal') {
     return `float twinCodeHeight(vec2 v, float here) {
   return v.x + v.y > 0.0 ? (floor(v.x * 255.0 + 0.5) * 256.0 + floor(v.y * 255.0 + 0.5) - 1.0) / ${HEIGHT_UNITS}.0 : here;
 }
@@ -162,7 +164,10 @@ vec3 twinRow3(ivec2 c, float here) {
 `;
 }
 
-/** twinStoredNormal in GLSL for a format (B keeps none: a facing normal, which TWIN_NORMALS tells the reader not to use). */
+/**
+ * twinStoredNormal in GLSL for a format (heightOnly keeps none: a facing normal, which TWIN_NORMALS tells the reader not
+ * to use).
+ */
 function normalGlsl(format) {
   const decode = `vec3 twinOct(vec2 bytes) {
   vec2 f = (bytes - 127.0) / 126.0;
@@ -173,11 +178,11 @@ function normalGlsl(format) {
   return normalize(n);
 }
 `;
-  if (format === 'A' || format === 'N') return `${decode}vec3 twinStoredNormal(vec4 m, ivec2 c) {
+  if (format === 'heightAndNormal' || format === 'normalOnly') return `${decode}vec3 twinStoredNormal(vec4 m, ivec2 c) {
   return twinOct(floor(m.ba * 255.0 + 0.5));
 }
 `;
-  if (format === 'C') return `${decode}vec3 twinStoredNormal(vec4 m, ivec2 c) {
+  if (format === 'heightAndHalfNormal') return `${decode}vec3 twinStoredNormal(vec4 m, ivec2 c) {
   int top = (textureSize(uMaps, 0).y * 2) / 3;
   ivec2 h = c >> 1;
   vec4 q = texelFetch(uMaps, ivec2(h.x >> 1, top + h.y), 0);
@@ -213,13 +218,13 @@ ${normalGlsl(format)}${rowGlsl(format)}`;
 
 /** rawGlsl in WGSL. */
 function rawWgsl(format) {
-  if (format === 'A') {
+  if (format === 'heightAndNormal') {
     return `fn twinRaw(c: vec2<i32>) -> vec4<f32> {
   return textureLoad(uMaps, c, 0);
 }
 `;
   }
-  if (format === 'N') {
+  if (format === 'normalOnly') {
     return `fn twinRaw(c: vec2<i32>) -> vec4<f32> {
   let q = textureLoad(uMaps, vec2<i32>(c.x >> 1u, c.y), 0);
   return vec4<f32>(0.0, 0.0, select(q.rg, q.ba, (c.x & 1) != 0));
@@ -237,7 +242,7 @@ function rawWgsl(format) {
 /** zGlsl in WGSL. */
 function zWgsl(format) {
   const code = 'floor(m.r * 255.0 + 0.5) * 256.0 + floor(m.g * 255.0 + 0.5)';
-  return format === 'B' || format === 'C'
+  return format === 'heightOnly' || format === 'heightAndHalfNormal'
     ? `fn twinZ(m: vec4<f32>) -> f32 {
   return max(${code} - 1.0, 0.0) / ${HEIGHT_UNITS}.0;
 }
@@ -250,7 +255,7 @@ function zWgsl(format) {
 
 /** rowGlsl in WGSL. */
 function rowWgsl(format) {
-  if (format === 'B' || format === 'C') {
+  if (format === 'heightOnly' || format === 'heightAndHalfNormal') {
     return `fn twinCodeHeight(v: vec2<f32>, here: f32) -> f32 {
   return select(here, (floor(v.x * 255.0 + 0.5) * 256.0 + floor(v.y * 255.0 + 0.5) - 1.0) / ${HEIGHT_UNITS}.0, v.x + v.y > 0.0);
 }
@@ -284,11 +289,11 @@ function normalWgsl(format) {
   return normalize(n);
 }
 `;
-  if (format === 'A' || format === 'N') return `${decode}fn twinStoredNormal(m: vec4<f32>, c: vec2<i32>) -> vec3<f32> {
+  if (format === 'heightAndNormal' || format === 'normalOnly') return `${decode}fn twinStoredNormal(m: vec4<f32>, c: vec2<i32>) -> vec3<f32> {
   return twinOct(floor(m.ba * 255.0 + 0.5));
 }
 `;
-  if (format === 'C') return `${decode}fn twinStoredNormal(m: vec4<f32>, c: vec2<i32>) -> vec3<f32> {
+  if (format === 'heightAndHalfNormal') return `${decode}fn twinStoredNormal(m: vec4<f32>, c: vec2<i32>) -> vec3<f32> {
   let top = (i32(textureDimensions(uMaps, 0).y) * 2) / 3;
   let h = c >> vec2<u32>(1u);
   let q = textureLoad(uMaps, vec2<i32>(h.x >> 1u, top + h.y), 0);
@@ -355,7 +360,7 @@ export function withTwinGlsl(source) {
 }
 
 /**
- * twinPresent on the CPU: whether the format-A RGBA texel at `at` holds a map.
+ * twinPresent on the CPU: whether the heightAndNormal RGBA texel at `at` holds a map.
  * @param {Uint8Array|Uint8ClampedArray} texels
  * @param {number} at the texel's first byte
  */
@@ -364,7 +369,7 @@ export function twinPresent(texels, at) {
 }
 
 /**
- * twinZ on the CPU: the height (px) the format-A RGBA texel at `at` holds.
+ * twinZ on the CPU: the height (px) the heightAndNormal RGBA texel at `at` holds.
  * @param {Uint8Array|Uint8ClampedArray} texels
  * @param {number} at the texel's first byte
  */

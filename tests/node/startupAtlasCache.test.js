@@ -31,7 +31,7 @@ test('the key: the same inputs the same key; a changed byte, option, built-in ma
     assert.deepEqual(await keyOf(structuredClone(assets)), base, 'the same inputs');
     assert.notEqual((await keyOf(assets, { version: '1.0.1' })).key, base.key, 'a new engine version');
     assert.notEqual((await keyOf(assets, { options: packOptions({ atlasPadding: 3 }) })).key, base.key, 'a changed option');
-    assert.notEqual((await keyOf(assets, { options: packOptions({ twinFormat: 'C' }) })).key, base.key, 'a changed twin format');
+    assert.notEqual((await keyOf(assets, { options: packOptions({ twinFormat: 'heightAndHalfNormal' }) })).key, base.key, 'a changed twin format');
     assert.notEqual((await keyOf(assets, { options: packOptions({ sceneHeightScaleY: 0.7 }) })).key, base.key, 'another camera');
     assert.notEqual((await keyOf(assets, { builtins: [{ name: '_lightGradient', unshaded: true }] })).key, base.key, 'unshaded glows');
     assert.equal((await keyOf(assets, { options: packOptions({ decals: false }) })).key, base.key, 'decals are not in the atlas');

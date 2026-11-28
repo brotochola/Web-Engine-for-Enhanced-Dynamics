@@ -262,12 +262,13 @@ export const CAMERA_TYPES = Object.freeze({
 
 export const ASSETS_DEFAULTS = Object.freeze({
   /**
-   * The twin page's format (src/render/twinTexel.js). 'auto' (E-519): by the maps the sheets bring, 'N' (2 bytes a texel,
-   * the same picture as A) where every sheet with maps brings a normal map alone, 'A' otherwise: B would halve a page of
-   * height or relief maps alone too, but the G-buffer pays for its Sobel (E-519). The others force one (E-497's
-   * tournament): 'A' RGBA8, height and normal; 'B' heights alone, 2 bytes a texel, normals from the shader's Sobel (A when
-   * a sheet brings more); 'C' heights and normals at half resolution below them; 'N' normals alone (A when a sheet brings a
-   * height or relief map).
+   * The twin page's format (src/render/twinTexel.js). 'auto' (E-519): by the maps the sheets bring, 'normalOnly' (2 bytes
+   * a texel, the same picture) where every sheet with maps brings a normal map alone, 'heightAndNormal' otherwise:
+   * 'heightOnly' would halve a page of height or relief maps alone too, but the G-buffer pays for its Sobel (E-519). The
+   * others force one (E-497): 'heightAndNormal' RGBA8, a height and a normal a texel; 'heightOnly' heights alone, 2 bytes a
+   * texel, normals from the shader's Sobel (heightAndNormal when a sheet brings more); 'heightAndHalfNormal' heights and
+   * normals at half resolution below them; 'normalOnly' normals alone (heightAndNormal when a sheet brings a height or
+   * relief map).
    */
   twinFormat: 'auto',
   /**
