@@ -237,7 +237,7 @@ layers: {
 }
 ```
 
-- `'shadow'` is the factor of the sun shadows themselves (`Sun.shadowOpacity`), so a layer drawn in opaque black is exactly as dark as a `ShadowCaster`'s shadow, and 0 when the sun casts none.
+- `'shadow'` is `Sun.shadowOpacity`: `Sun.shadowAlpha` times the sun's intensity, paler as the shadows lengthen (`shadowStretchAlphaFactor`), and 0 when the sun casts none. A layer drawn in opaque black darkens every light under it, the lamps' too. The sun's shadow map (`lighting.shadowsEnabled`) instead takes out `shadowAlpha` of the sun's light alone: the same `shadowAlpha` gives another darkness there (with little ambient light, a darker shadow by day), and a lamp still lights inside it.
 - `'night'` is `Sun.nightFactor` (`lighting.sun.night`).
 - `{ from, to }` is a ramp on `Sun.intensity`, 0 at `from` and 1 at `to`.
 
