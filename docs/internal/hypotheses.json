@@ -18117,12 +18117,12 @@
     {
       "id": "E-361",
       "title": "Sprite animation computed on the GPU: walkers' frames advance on the CPU, so every animating sprite's key changes every few frames (R-0190 dropped the shader frame on 2026-09-24, before keyed frames)",
-      "status": "open",
+      "status": "kept",
       "statusText": "proposed 2026-11-15 from the 2026-11-14 night's traces and code reads, not tested",
       "date": "2026-11-15",
       "area": "render",
       "kind": "gpu",
-      "result": "Keyed frames (E-201, E-312) send a row only when its key changed; Predator's walkers animate all the time and call setAnimationSpeed every tick (N-170), so animation likely drives most marked keys (R-1100). R-0190 (\"Animation frame in the shader\") was dropped on September's architecture.",
+      "result": "Animation drives almost every sprite mark (texture-only marks 0.33-0.49 ms a call in light3d, about 100 ns each, a cache miss in the 48-byte held rows); with one word a key the WebGL call -0.38 ms (fit over 8 runs), texture-only marks 0.58/0.46 -> 0.34/0.14 ms (171b6908)",
       "next": "Count marked keys a frame by cause (animation, pose, statics) at crowd 2.5; if animation leads, frame = base + floor((t - t0) x speed) mod count in the vertex shader, with t0, speed and count in the row's statics. From Phaser 4 (R-1424): the same encoding for the frame; it pays only for speeds that hold.",
       "refs": [
         "EXECUTION_PLAN.md#E-361"
@@ -18133,7 +18133,8 @@
       ],
       "records": [
         "R-1100",
-        "R-1424"
+        "R-1424",
+        "R-2085"
       ]
     },
     {
@@ -45815,6 +45816,23 @@
       "commits": [
         "ebecb804",
         "6ddfbe5d"
+      ]
+    },
+    {
+      "id": "R-2085",
+      "date": "2026-11-28",
+      "time": "19:08",
+      "timeFrom": "recorded",
+      "title": "Design B kept: the keyed pack keeps the texture word in a dense array, one word a key (Predator crowd 2.5 light3d -0.38 ms a call on WebGL on the Radeon; WebGPU level, bound by its pose gather); the frame computed on the GPU (design A) parked: it changes when animations advance",
+      "verdict": "kept",
+      "text": "An agent did E-361 on opt/e361 from main e90812f9 (23bb7788 and c70a20b1 keyedPackProbe: stop at the first page error or the engine's fatal overlay; sprite rows by mark and what each sent; --mode texalternate rotating frames as marked, with texture-only marks cleared (their words sent as the pack would) and with the same keys rewritten unchanged, since the clearing pass itself warms the key lines; 4ff78dc6 gpuPackKeyedMicrobench --evict and a dense texture-word array; 41dc5c4f texalternate through the dense array; e4e5f53d the change), merged to main.\n- **Step 0** (Predator crowd 2.5, Playwright's Chromium on the Radeon (Vega, Ryzen 7 4800H), a call about a frame): light3d fresh WebGL 43 950-46 871 rows, 3 608-3 773 texture-only marks (1 870-2 117 sent), full marks 5-6 sent whole and 1 027-1 346 texture word only, texture-only marks' cost 0.375 and 0.327 ms of 2.5-3.0 ms calls; WebGPU 0.490 and 0.339; by night 0.011-0.086 ms; from the save light3d 0.208 / 0.096. A row's position never marks its key: animation drives almost every sprite mark; only 5-7 rows a frame need anything else; about half the texture-only marks send nothing (a change re-marked while Pixi lags). Each costs about 90-130 ns, one cache miss: the held words (Pixi's copy of its statics texture) are 48 bytes a key over about 11 MB (about 237 000 keys).\n- **Design A (the frame computed in the vertex shader) parked:** the CPU's clock advances a sprite only while it is drawn and at most a frame a pre-render frame, so a closed form changes when animations advance (off screen, long frames); Predator's walkers set a new speed every tick (N-170), each a full 64-byte statics update; the CPU clock stays anyway (onAnimationEnd, frames of different sizes re-cull); the statics row's 12 words are full.\n- **Design B kept (e4e5f53d):** wasm/gpuPack.c pack_keyed keeps the texture word in a dense array, one 32-bit word a key (renderQueueMemory region pixiKeyHeldTex after every other one, about 950 KB at 237 000 keys): a texture-only mark reads one word; a full mark compares its other 11 words against the held row and its texture word against the array; byte 0 keeps the old rule. gpuPackClient.js passes it, pixiWorker.js and two lines of instancedSpriteBatch.js wire it. engine.wasm 382 666 -> 384 230 bytes. Tests: the E-492 model also with the dense array; 40 random frames packed both ways must give the same updates, texture updates, slots and held words (dropping the dense write or the texture updates' writes fails them); the region's place, zeroing and reservation.\n- **Before -> after** (41dc5c4f against e4e5f53d, alternating, fresh battles, Radeon): texture-only marks' share of a call WebGL 0.580, 0.456 -> 0.338, 0.143 ms; WebGPU median 0.462 -> 0.307 (5 runs a side); the whole call WebGL (texalternate) 3.304, 3.224 -> 2.880, 2.799, (--mode time) 3.115, 3.157 -> 2.843, 2.546; WebGPU 3.474, 2.893, 2.139, 3.082, 2.507 -> 3.375, 3.236, 2.503, 2.384, 2.602. Fitted to rows and full marks with the change as a term: WebGL -0.38 ms (8 runs, residual 0.08), WebGPU -0.01 ms (20 runs, residual 0.10): WebGPU's call is bound by gathering poses in draw order (E-567). By night 0.04-0.12 ms on both sides. The renderer's STEP_MS is under the floor in Predator: judged by the probe. The microbench (Chrome 158, 44 000 rows, caches evicted or not) shows no difference either way: it does not reproduce the scene's held rows.\n- Pictures (compareCaptures --vs 41dc5c4f --headless): particleCaptureScene, dxCaptureScene default and hour=22, both backends: 0 px. Tests on e4e5f53d: node 3738/0, demos 149/0, buildWasm --check clean.",
+      "commits": [
+        "23bb7788",
+        "c70a20b1",
+        "4ff78dc6",
+        "41dc5c4f",
+        "e4e5f53d",
+        "171b6908"
       ]
     }
   ],
