@@ -203,7 +203,7 @@ export class PixiAssets {
           // no premultiplied alpha. The G-buffer pass samples it with the colour's UV.
           // DX-UNSHADED: a sheet of the atlas is unshaded (spriteSheetRegistry createBigAtlas's meta.unshaded).
           this.atlasUnshaded = jsonData.meta?.unshaded === true;
-          // E-497: the twin page's format (meta.mapsFormat; A without one), before any of its readers' programs is made.
+          // E-497: the twin page's format (meta.mapsFormat; heightAndNormal without one), before any reader's program is made.
           setTwinFormat(jsonData.meta?.mapsFormat);
           // E-496: a twin page without frame windows is a bake's from before them, laid out as the atlas.
           this.mapsAtlasLayout = jsonData.meta?.maps === true && !Object.values(jsonData.frames).some((f) => f && f.maps);
