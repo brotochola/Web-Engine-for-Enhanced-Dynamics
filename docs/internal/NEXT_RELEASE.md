@@ -28,6 +28,17 @@ Since v0.16.0:
   sprite on a roof, a flag on a pole) took its depth from its own position, while the painter ordered it by its foot
   (`sortOffsetY`, or its parent's line when it is attached). A tank on a roof or a flag above a wall could vanish behind
   the roof it stood on. Its depth now comes from the same foot, on WebGL and WebGPU. Faces keep their planes' depth.
+- **The sun has one shadow model** (N-468): a shadow is as long as the sun's elevation makes it (1/tan of the elevation, in
+  heights of what casts it), up to `lighting.sun.shadowMaxLengthRatio` (now "the longest a shadow gets, in heights of what
+  casts it"; 2 by default), and as dark long as short. Scenes drawn with `lighting.shadowsEnabled` (the sun's shadow map)
+  look the same. What changes is for sunProjected layers (the `volumeShadows` layer and any layer projected by the sun,
+  drawn without `shadowsEnabled`): their shadows now have the map's length under any camera (under an oblique camera they
+  were about 1.2 times too short, and off at most hours), and the map's darkness (they were lighter: at 16 h the floor in
+  shadow kept 69 % of the sunlit floor's light, now 45 %, as the map). `shadowMinLengthRatio` and
+  `shadowStretchAlphaFactor` are gone (the map never read them): a config that sets them gets a line saying so and what to
+  do instead. A noon shadow comes from `maxElevation` under 90 (at 70 a shadow at noon is 0.36 of its caster's height).
+  `Sun.shadowLengthRatio` now reads the length drawn, and `Sun.shadowOpacity` the layer's alpha that matches the map's
+  darkness (lamps left out: near a lamp a layer's shadow is darker than the map's).
 - **`assets.twinFormat` takes words, and normal maps alone take half the memory** (E-519): the values are `'auto'` (the
   new default), `'heightAndNormal'` (the old `'A'`), `'heightOnly'` (`'B'`), `'heightAndHalfNormal'` (`'C'`) and
   `'normalOnly'` (new). A config that still says `'A'`, `'B'` or `'C'` gets a warning and packs as `'heightAndNormal'`.
