@@ -13,7 +13,7 @@
 import {
   alignToLine, EMIT_DECO_KEYED_BYTES, painterStateLayout, renderQueueMemoryRegions, SWAY_LIST_CAP, WASM_PAGE_BYTES,
 } from './wasmMemoryMap.js';
-import { GPU_PACK_COLUMNS, keyedSunRegionBytes } from '../render/gpuPackClient.js';
+import { GPU_PACK_COLUMNS, keyedMarksBytes, keyedSunRegionBytes } from '../render/gpuPackClient.js';
 import { gpuIndexedStaticRows } from '../render/gpuQueueLayout.js';
 
 // The module's import accepts up to 32768 pages (2 GB): wasm/modules.json maxMemoryPages.
@@ -68,6 +68,24 @@ function withDecorationListRegion(map, collect) {
 }
 
 /**
+ * E-193: with keyed frames (`pixiExtra.keyRows`), the layout `map` (withDecorationListRegion's) and after every region of
+ * it the keyed pack's marks (pixiKeyMarks, a bit a queue row of `rows`: gpuPackClient.js keyedMarksBytes), so no other
+ * region moves for them (laid among Pixi's regions, they moved every region after those by their size, pre-render's
+ * collect blocks among them). An empty region at the map's end otherwise.
+ * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
+ */
+function withKeyedMarksRegion(map, pixiExtra, rows) {
+  const bytes = pixiExtra && (pixiExtra.keyRows | 0) > 0 ? keyedMarksBytes(rows) : 0;
+  const byte = alignToLine(map.bytes);
+  const end = bytes > 0 ? alignToLine(byte + bytes) : map.bytes;
+  return {
+    regions: { ...map.regions, pixiKeyMarks: { byte, bytes, owner: 'Pixi' } },
+    bytes: end,
+    pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
+  };
+}
+
+/**
  * @param {number} maxItems the render queue's rows
  * @param {number} queueBytes computeBufferSize(maxItems)
  * @param {number} gpuQueueBytes computeGpuQueueBufferSize(caps)
@@ -95,7 +113,7 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   const pixiRows = pixiPack ? n : 0;
   const pixiExtra = pixiExtraSpec(emit, n);
-  const map = withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiRows, collect, painter, pixiExtra), emit), collect);
+  const map = withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiRows, collect, painter, pixiExtra), emit), collect), pixiExtra, n);
   const base = place ? place.baseByte | 0 : 0;
   if (place) {
     if ((base & 63) !== 0 || base + map.bytes > place.memory.buffer.byteLength) return null;
@@ -153,6 +171,8 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         pixiKeyTexUpdatesByte: keyed && r.pixiKeyTexUpdates && r.pixiKeyTexUpdates.bytes > 0 ? r.pixiKeyTexUpdates.byte : -1,
         // E-492: the words its statics hold, a key's each (pixiKeyRows keys), -1 without keyed frames.
         pixiKeyHeldByte: keyed && r.pixiKeyHeld && r.pixiKeyHeld.bytes > 0 ? r.pixiKeyHeld.byte : -1,
+        // E-193: the keyed pack's marks, a bit a queue row (indexCap rows), -1 without keyed frames.
+        pixiKeyMarksByte: keyed && r.pixiKeyMarks && r.pixiKeyMarks.bytes > 0 ? r.pixiKeyMarks.byte : -1,
         // E-372: pre-render's sun frames' region (gpuPackClient.js keyedSunViews), -1 without DirectionalSprite.
         keyedSunByte: r.keyedSun ? r.keyedSun.byte : -1,
         // W10: each sorting worker's painter state (null: that worker sorts in JS on arrays of its own).
@@ -327,7 +347,8 @@ export function renderQueueMemoryBytes(maxItems, queueBytes, gpuQueueBytes, emit
   const n = maxItems | 0;
   if (n <= 0) return 0;
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
-  return withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtraSpec(emit, n)), emit), collect).bytes;
+  const pixiExtra = pixiExtraSpec(emit, n);
+  return withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n).bytes;
 }
 
 function stampLayout(r, stamp) {

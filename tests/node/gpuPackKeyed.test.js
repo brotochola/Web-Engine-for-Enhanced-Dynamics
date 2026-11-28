@@ -7,7 +7,7 @@ import {
 } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS,
-  bindGpuPack, packKeyedCastersScanWasm, packKeyedCastersWasm,
+  bindGpuPack, keyedMarksBytes, packKeyedCastersScanWasm, packKeyedCastersWasm,
   packKeyedRowsByRowWasm as packByRowHeld, packKeyedRowsWasm as packHeld, packSplitRowsWasm, resetKeyedHeld,
 } from '../../src/render/gpuPackClient.js';
 import { compactShadowCasterIndices } from '../../src/render/gpuShadowCasters.js';
@@ -110,6 +110,8 @@ async function setup(seed) {
   const texUpdates = alloc(Uint32Array, N * GPU_KEYED_TEX_WORDS);
   // E-492: the held words, a key each: keyBase and a slot a row.
   const held = alloc(Uint32Array, HELD_KEYS * GPU_KEYED_HELD_WORDS);
+  // E-193: the pack's marks, a bit a queue row.
+  const marks = alloc(Uint32Array, keyedMarksBytes(N) / 4);
   const tableByte = (top = (top + 63) & ~63);
   top += 4 * 32 * 4;
   const indexByte = (top = (top + 63) & ~63);
@@ -118,11 +120,44 @@ async function setup(seed) {
   top += 16 + 16 * 8;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
   const b = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
-  const keyed = { keyBase: KEY_BASE, updatesByte: updates.byteOffset, updates: 0, heldByte: held.byteOffset, heldKeys: HELD_KEYS };
-  return { rng, q, b, order, splitPose, splitStat, pose, slots, updates, texUpdates, held, keyed };
+  const keyed = {
+    keyBase: KEY_BASE, updatesByte: updates.byteOffset, updates: 0, heldByte: held.byteOffset, heldKeys: HELD_KEYS,
+    marksByte: marks.byteOffset, markRows: N,
+  };
+  return { rng, q, b, order, splitPose, splitStat, pose, slots, updates, texUpdates, held, marks, keyed };
 }
 
 const words = (f32, n) => new Uint32Array(f32.buffer, f32.byteOffset, n);
+
+/**
+ * E-193: the draw slots of the first `n` whose statics the pack reads, in the order it reads them: the rows without a
+ * key (and the marked rows at or past the marks' rows, `markRows`) in draw order, then the marked rows below it by queue
+ * row, a row listed twice once.
+ */
+function sendOrder(s, opts, n, markRows) {
+  const first = [];
+  const marked = [];
+  const seen = new Set();
+  for (let k = 0; k < n; k++) {
+    const i = opts.indices ? opts.indices[k] : k;
+    const raw = s.q.key[i];
+    const keyless = ((raw & ~KEY_FLAGS) >>> 0) >= KEY_BASE;
+    if (keyless) first.push(k);
+    else if ((raw & GPU_KEYED_CHANGED) !== 0) {
+      if (i >= markRows) first.push(k);
+      else if (!seen.has(i)) {
+        seen.add(i);
+        marked.push(k);
+      }
+    }
+  }
+  const rowOf = (k) => (opts.indices ? opts.indices[k] : k);
+  marked.sort((a, b) => rowOf(a) - rowOf(b));
+  return first.concat(marked);
+}
+
+/** The rows the pack's marks cover: the queue's where it says how many and they fit, else the marks'. */
+const markRowsOf = (s) => (typeof s.q.count === 'number' && s.q.count < s.keyed.markRows ? s.q.count : s.keyed.markRows);
 
 function checkPack(s, label, opts, cap) {
   const splitCtx = makePackContext(s.q, opts, cap, {});
@@ -139,20 +174,24 @@ function checkPack(s, label, opts, cap) {
   const kp = words(s.pose, n * GPU_POSE_FLOATS);
   // E-189: with room for texture updates, a row marked for its texture alone goes up as one.
   const texOn = s.keyed.texUpdatesByte > 0;
-  let u = 0;
-  let tu = 0;
+  const slotOf = (k) => {
+    const key = (s.q.key[opts.indices ? opts.indices[k] : k] & ~KEY_FLAGS) >>> 0;
+    return key >= KEY_BASE ? KEY_BASE + k : key;
+  };
   for (let k = 0; k < n; k++) {
-    const i = opts.indices ? opts.indices[k] : k;
-    const raw = s.q.key[i];
-    const key = (raw & ~KEY_FLAGS) >>> 0;
-    const keyless = key >= KEY_BASE;
-    const slot = keyless ? KEY_BASE + k : key;
-    const send = keyless || (raw & GPU_KEYED_CHANGED) !== 0;
+    const slot = slotOf(k);
     if (s.slots[k * GPU_INDEXED_SLOT_FLOATS] !== slot) assert.fail(`${label}: slot ${k} takes row ${s.slots[k * GPU_INDEXED_SLOT_FLOATS]}, not ${slot}`);
     for (let j = 0; j < GPU_POSE_FLOATS; j++) {
       if (kp[k * GPU_POSE_FLOATS + j] !== sp[k * GPU_POSE_FLOATS + j]) assert.fail(`${label}: slot ${k} pose ${j}`);
     }
-    if (!send) continue;
+  }
+  // E-193: what goes up, in the order the pack reads it.
+  let u = 0;
+  let tu = 0;
+  for (const k of sendOrder(s, opts, n, markRowsOf(s))) {
+    const raw = s.q.key[opts.indices ? opts.indices[k] : k];
+    const keyless = ((raw & ~KEY_FLAGS) >>> 0) >= KEY_BASE;
+    const slot = slotOf(k);
     if (texOn && !keyless && (raw & GPU_KEYED_TEX_ONLY) !== 0) {
       // Its row and its texture's float bits, as the split pack packs the texture.
       const rec = s.texUpdates.subarray(tu * GPU_KEYED_TEX_WORDS, (tu + 1) * GPU_KEYED_TEX_WORDS);
@@ -186,6 +225,14 @@ test('the keyed pack is the split pack: the pose and depth at each slot, the key
     checkPack(s, 'no list', { space: GPU_SPACE_WORLD, type: s.q.type }, N);
     checkPack(s, 'no type column', { space: GPU_SPACE_WORLD, indices: s.order, indexCount: N }, N);
     checkPack(s, 'indices copied', { space: GPU_SPACE_WORLD, indices: Uint32Array.from(s.order), indexCount: N, type: s.q.type }, N);
+    // E-193: marks for fewer rows than the queue's: the marked rows past them go up in draw order, with the keyless ones.
+    s.keyed.markRows = 1700;
+    checkPack(s, 'marks under the queue', sorted, N);
+    s.keyed.markRows = N;
+    // A queue that does not say its rows: the marks' rows.
+    s.q.count = undefined;
+    checkPack(s, 'no queue count', sorted, N);
+    s.q.count = N;
   }
 });
 
@@ -236,6 +283,21 @@ test('the keyed pack declines what it does not take', async () => {
     N - 1, 'enough for a capacity a row under');
   assert.equal(withHeld({ heldByte: b.buffer.byteLength - 64 }, () => packHeld(b, q, makePackContext(q, all, N, {}), pose, slots, keyed, N)),
     -1, 'past the memory');
+  // E-193: without marks, or with marks past the memory.
+  const withMarks = (m, fn) => {
+    const was = { marksByte: keyed.marksByte, markRows: keyed.markRows };
+    Object.assign(keyed, m);
+    try {
+      return fn();
+    } finally {
+      Object.assign(keyed, was);
+    }
+  };
+  assert.equal(withMarks({ marksByte: 0 }, () => packHeld(b, q, makePackContext(q, all, N, {}), pose, slots, keyed, N)), -1, 'no marks');
+  assert.equal(withMarks({ markRows: 0 }, () => packHeld(b, q, makePackContext(q, all, N, {}), pose, slots, keyed, N)), -1,
+    'marks for no rows');
+  assert.equal(withMarks({ marksByte: b.buffer.byteLength - 64 }, () => packHeld(b, q, makePackContext(q, all, N, {}), pose, slots, keyed, N)),
+    -1, 'marks past the memory');
 });
 
 test('pack_casters_keyed writes a pose, a key and the shadow terms a listed row, and declines a row without a key', async () => {
@@ -397,13 +459,14 @@ test('pack_casters_keyed_scan_xy writes the scan\'s rows, their x and y, and the
 // E-492: the held words are what the renderer's statics hold. A row the pack would send goes up only when its words are
 // not all there: as an update, or as a texture update when its texture word alone differs (with room for them); a row
 // marked for its texture alone only when that word differs. What it sends lands in the held words, the rows first and
-// then the texture words (the renderer's order). heldFrame is that rule in JavaScript, from the split pack's statics.
+// then the texture words (the renderer's order). heldFrame is that rule in JavaScript, from the split pack's statics, in
+// the order the pack reads the rows (E-193, sendOrder).
 function heldFrame(s, opts, cap, texOn, held) {
   const n = packSplitRowsWasm(s.b, s.q, makePackContext(s.q, opts, cap, {}), s.splitPose, s.splitStat, cap);
   const ss = words(s.splitStat, n * GPU_STATIC_FLOATS);
   const ups = [];
   const texs = [];
-  for (let k = 0; k < n; k++) {
+  for (const k of sendOrder(s, opts, n, markRowsOf(s))) {
     const i = opts.indices ? opts.indices[k] : k;
     const raw = s.q.key[i];
     let key = (raw & ~KEY_FLAGS) >>> 0;
@@ -482,6 +545,11 @@ test('E-492: the keyed pack sends only what the held words lack, and keeps them 
         assert.ok(changed > again, `${form}: the changes send (${changed})`);
         checkHeldFrame(s, `${form}, capacity under count`, sorted, 3210, byRow, texOn);
         checkHeldFrame(s, `${form}, no list`, { space: GPU_SPACE_WORLD, type: s.q.type }, N, byRow, texOn);
+        // E-193: the marked rows past the marks' rows read in draw order, the rest by queue row.
+        resetKeyedHeld(s.b.buffer, s.keyed);
+        s.keyed.markRows = 2100;
+        checkHeldFrame(s, `${form}, marks under the queue`, sorted, N, byRow, texOn);
+        s.keyed.markRows = N;
       }
     }
   }

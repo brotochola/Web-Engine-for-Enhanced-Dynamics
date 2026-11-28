@@ -137,6 +137,9 @@ async function setup(seed) {
     updatesByte: alloc(Uint32Array, N * GPU_KEYED_ROW_WORDS).byteOffset,
     // E-492: the words the statics hold (12 u32 a key), which the pack compares each row with.
     heldByte: alloc(Uint32Array, KEY_ROWS * 12).byteOffset,
+    // E-193: the pack's marks, a bit a queue row.
+    marksByte: alloc(Uint32Array, (N + 31) >>> 5).byteOffset,
+    markRows: N,
     headerByte: header.byteOffset,
     shadowByte: alloc(Float32Array, N * 3).byteOffset,
     // E-189: room for the texture updates.

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { GPU_GBUF_FLOATS, GPU_INDEXED_SLOT_FLOATS, GPU_POSE_FLOATS, GPU_SPACE_WORLD, makePackContext } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack,
-  packKeyedRowsByRowWasm as packByRowHeld, packKeyedRowsWasm as packHeld, resetKeyedHeld,
+  keyedMarksBytes, packKeyedRowsByRowWasm as packByRowHeld, packKeyedRowsWasm as packHeld, resetKeyedHeld,
 } from '../../src/render/gpuPackClient.js';
 import { GBUF_MAX_BANDS, writeGbufWords } from '../../src/render/gbufWord.js';
 import { run as runKeyedMicrobench } from '../bench/gpuPackKeyedMicrobench.mjs';
@@ -127,6 +127,8 @@ async function setup(seed) {
   const texUpdates = alloc(Uint32Array, N * GPU_KEYED_TEX_WORDS);
   const gbufOut = alloc(Float32Array, N * GPU_GBUF_FLOATS);
   const held = alloc(Uint32Array, HELD_KEYS * GPU_KEYED_HELD_WORDS);
+  // E-193: the pack's marks, a bit a queue row.
+  const marks = alloc(Uint32Array, keyedMarksBytes(N) / 4);
   const tableByte = (top = (top + 63) & ~63);
   top += 4 * 32 * 4;
   const indexByte = (top = (top + 63) & ~63);
@@ -137,7 +139,7 @@ async function setup(seed) {
   const b = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
   return {
     rng, q, b, order, zOrder, flags, selfShadow, zIndex, pose, rows, slots, updates, texUpdates, gbufOut,
-    held: { heldByte: held.byteOffset, heldKeys: HELD_KEYS },
+    held: { heldByte: held.byteOffset, heldKeys: HELD_KEYS, marksByte: marks.byteOffset, markRows: N },
   };
 }
 
