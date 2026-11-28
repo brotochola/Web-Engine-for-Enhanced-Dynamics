@@ -461,8 +461,10 @@ export interface SceneLightingConfig extends Record<string, unknown> {
 /** `config.renderer`: the keys this file types (the rest are in RENDERER_DEFAULTS, src/util/configDefaults.js). */
 export interface SceneRendererConfig extends Record<string, unknown> {
   /**
-   * 'webgpu' (default), 'webgl', or 'auto': WebGPU where the browser gives an adapter and every layer's look shader has a
-   * WGSL version, WebGL otherwise (one warning says why); scene.gpu.backend says which. Compute layers need WebGPU.
+   * 'webgl', 'webgpu', or 'auto': WebGPU where the browser gives an adapter and every layer's look shader has a WGSL
+   * version, WebGL otherwise (one warning says why). Unset (the default): WebGL, or WebGPU when the scene needs it (a
+   * layer with a compute shader, or a look shader with only a WGSL version), said in one console line.
+   * scene.gpu.backend says which. Compute layers need WebGPU: 'webgl' with one throws.
    */
   backend?: 'webgl' | 'webgpu' | 'auto';
   /** The entities layer drawn in the painter's order, by their feet (default false). */
