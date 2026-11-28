@@ -77,6 +77,14 @@ Since v0.16.0:
   command encoder, submitted every four passes and at the frame's end (Predator with light3d: 10 submits a frame to 3).
   On a GTX 1650 Chrome's GPU process does 30 % less work and the GPU's frame is 9-10 ms to 7.2 from its first pass to its
   last; an integrated Radeon draws as many frames as before and finishes each one earlier. Pictures are the same.
+- **Animated sprites cost the renderer less** (E-361, N-469): where Pixi packs the sprites, an animation frame's change is
+  compared against a compact copy of what the GPU holds (one word a sprite), so Predator with light3d packs 0.38 ms a frame
+  faster on WebGL; keyed decorations and LiquidFun particles that changed once are no longer sent again every frame while
+  the renderer runs a frame behind (a scene of moving decorations: 0.43-0.70 to 0.15-0.17 ms a frame).
+- **Few large sprites light faster** (E-378): with pixel depth and the 3D light, a scene of few large sprites (about a
+  thousand G-buffer texels a sprite and up) writes the lighting's face map with each flat sprite's depth from its corners,
+  so the GPU can skip what is hidden: houseLight's pass 0.87 to 0.71 ms on an integrated Radeon, about 30 % less on a GTX
+  1650. Crowds of small sprites draw as before. Pictures are the same.
 - **Less renderer CPU with many sprites** (E-492, E-193, E-339): where Pixi packs the sprites
   (`preRender.packGpuSprites: 'pixi'`), it sends only the rows the GPU does not hold and reads the changed ones in order.
   Predator with light3d: the pack 3.2 to 1.6 ms a frame on WebGL, 3.6 to 2.2 on WebGPU.
