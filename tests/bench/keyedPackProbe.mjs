@@ -8,13 +8,16 @@
  *     untouched: the held words already hold what the first call sent, so the second sends nothing and writes the same
  *     rows and slots), and its time: what the pack costs with the frame's lines in Pixi's cache, against the first
  *     call's, which reads them where pre-render left them; then once more with the key column's marks cleared for the
- *     call (and put back): the draw-order work alone, so the marked rows' share is the difference;
+ *     call (and put back): the draw-order work alone, so the marked rows' share is the difference; E-566: and once more
+ *     with only the marks of the particle rows the first call sent nothing for cleared: what those marks cost, warm;
  *   - `--mode touch`: before the call, the key column read at every 16th of the frame's queue rows (one word a cache
  *     line) and that walk's time, then the call's: the pack's time with the key lines brought over first;
  *   - the frame's drawn rows by what the pack does with each (after the timed calls, so the walk warms nothing they
  *     read): unmarked sprite rows (the key alone read), texture-only marks, full marks (every statics column read and
  *     compared with the held words), rows without a key (likewise), and the queue rows of each type among the marked;
- *     and how often a marked row's key is above the marked row's before it in the queue's order.
+ *     and how often a marked row's key is above the marked row's before it in the queue's order;
+ *   - E-566: the marked particle rows (type 1, keyed: CPU particles and LiquidFun's) and how many of them the call sent
+ *     (their key in its updates or texture updates: their statics changed) or left (the texture held them already).
  * Each wrapped export takes the tree's arguments as they come (a tree whose exports take more passes them on too).
  *
  *   node tests/bench/keyedPackProbe.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene \
@@ -47,6 +50,8 @@ function installInWorker({ mode }) {
     mode, recording: false, calls: 0, rows: 0, ms: 0, repeatMs: 0, unmarkedMs: 0, touchMs: 0, byExport: {},
     saved: new Uint32Array(0), markedRuns: 0, markedAscending: 0,
     unmarked: 0, texOnly: 0, full: 0, keyless: 0, none: 0, markedByType: {}, keylessByType: {}, q: null,
+    // E-566: the marked particle rows, those the call sent, and the warm call with the others' marks cleared.
+    particleMarked: 0, particleSent: 0, unchangedClearedMs: 0, sentStamp: new Int32Array(0), stamp: 0,
   };
   self.__e193Probe = P;
   const origUpload = b._uploadKeyed;
@@ -79,6 +84,31 @@ function installInWorker({ mode }) {
       const out = call();
       const dt = performance.now() - t0;
       if (!P.recording) return out;
+      // E-566: the keys the call sent (its updates, KEYED_ROW_WORDS u32 with the key at word 12, then its texture updates,
+      // KEYED_TEX_WORDS with the key first), stamped with this call's number.
+      const keys = (keyBase >>> 0) + n;
+      if (P.sentStamp.length < keys) P.sentStamp = new Int32Array(keys);
+      const stamp = ++P.stamp;
+      {
+        const r = resultsByte >>> 2;
+        const ups = u32[r + 1];
+        const upAt = updatesByte >>> 2;
+        for (let j = 0; j < ups; j++) {
+          const s = u32[upAt + j * 16 + 12];
+          if (s < keys) P.sentStamp[s] = stamp;
+        }
+        const tus = texByte ? u32[r + 2] : 0;
+        const tuAt = texByte >>> 2;
+        for (let j = 0; j < tus; j++) {
+          const s = u32[tuAt + j * 2];
+          if (s < keys) P.sentStamp[s] = stamp;
+        }
+      }
+      const type0 = P.q && P.q.type ? P.q.type : null;
+      // A marked particle row (keyed, type 1) the call sent nothing for: the texture held its statics already.
+      const unchangedParticle = (raw, i) => raw !== KEY_NONE && (raw & KEY_CHANGED) !== 0
+        && (raw & KEY_MASK) < keyBase >>> 0 && type0 !== null && type0[i] === 1
+        && P.sentStamp[raw & KEY_MASK] !== stamp;
       if (mode === 'repeat') {
         const r = resultsByte >>> 2;
         const save0 = u32[r];
@@ -102,6 +132,16 @@ function installInWorker({ mode }) {
         const t2 = performance.now();
         call();
         P.unmarkedMs += performance.now() - t2;
+        for (let i = 0; i < rows; i++) u32[keyAt + i] = saved[i];
+        // E-566: once more with only the unchanged particle rows' marks cleared: their marks' cost is the difference with
+        // the repeat above (both warm).
+        for (let i = 0; i < rows; i++) {
+          const w = saved[i];
+          if (unchangedParticle(w, i)) u32[keyAt + i] = (w & ~(KEY_CHANGED | KEY_TEX_ONLY)) >>> 0;
+        }
+        const t3 = performance.now();
+        call();
+        P.unchangedClearedMs += performance.now() - t3;
         for (let i = 0; i < rows; i++) u32[keyAt + i] = saved[i];
         u32[r] = save0;
         u32[r + 1] = save1;
@@ -132,6 +172,10 @@ function installInWorker({ mode }) {
           if (raw & KEY_TEX_ONLY) P.texOnly++;
           else P.full++;
           P.markedByType[t] = (P.markedByType[t] | 0) + 1;
+          if (t === 1) {
+            P.particleMarked++;
+            if (P.sentStamp[raw & KEY_MASK] === stamp) P.particleSent++;
+          }
         }
       }
       // The marked rows' keys in the queue's order: how often one is above the one before (the held words read ahead).
@@ -181,6 +225,8 @@ function readInWorker() {
     repeatNsPerRow: P.mode === 'repeat' ? perRow(P.repeatMs) : null,
     repeatCallsThatSent: P.repeatSent | 0,
     unmarkedMsPerCall: P.mode === 'repeat' ? per(P.unmarkedMs) : null,
+    unchangedParticlesClearedMsPerCall: P.mode === 'repeat' ? per(P.unchangedClearedMs) : null,
+    particleRowsPerCall: { marked: per(P.particleMarked), sent: per(P.particleSent), unchanged: per(P.particleMarked - P.particleSent) },
     markedKeysAscending: P.markedRuns > 0 ? +(P.markedAscending / P.markedRuns).toFixed(3) : null,
     touchMsPerCall: P.mode === 'touch' ? per(P.touchMs) : null,
     byExport: P.byExport,
@@ -226,6 +272,21 @@ async function main() {
     }
     await page.goto(`http://127.0.0.1:${server.port}/tests/bench/integratedWorkerBenchmark.html?${params}`, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => Boolean(window.__WEED_BENCHMARK__), undefined, { timeout: 30000 });
+    // E-566: the GPU the browser draws on (WebGL's unmasked renderer, WebGPU's adapter), for the report.
+    const gpu = await page.evaluate(async () => {
+      const out = { webgl: null, webgpu: null };
+      try {
+        const gl = document.createElement('canvas').getContext('webgl2');
+        const dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+        out.webgl = gl ? gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER) : null;
+      } catch { /* none */ }
+      try {
+        const adapter = navigator.gpu ? await navigator.gpu.requestAdapter() : null;
+        const info = adapter && adapter.info;
+        out.webgpu = info ? `${info.vendor} ${info.architecture} ${info.description}`.trim() : null;
+      } catch { /* none */ }
+      return out;
+    }).catch(() => null);
     const total = opts.skipMs + opts.recordMs + 5000;
     const prepared = page.evaluate(({ scene, sceneExport, total }) => window.__WEED_BENCHMARK__.prepare({
       warmupMs: total, durationMs: 1000, sampleIntervalMs: 100, sceneModule: scene, sceneExport, canvasWidth: 1280, canvasHeight: 720,
@@ -254,7 +315,7 @@ async function main() {
     await page.waitForTimeout(opts.recordMs);
     await ask(pixi, setRecording, { on: false });
     const result = await ask(pixi, readInWorker);
-    const report = { scene: opts.sceneExport, query: opts.query, mode: opts.mode, skipMs: opts.skipMs, recordMs: opts.recordMs, result, errors: errors.slice(0, 10) };
+    const report = { scene: opts.sceneExport, query: opts.query, mode: opts.mode, skipMs: opts.skipMs, recordMs: opts.recordMs, gpu, result, errors: errors.slice(0, 10) };
     const text = JSON.stringify(report, null, 1);
     if (opts.output) fs.writeFileSync(opts.output, text);
     console.log(text);
