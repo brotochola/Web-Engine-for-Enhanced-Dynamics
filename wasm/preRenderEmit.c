@@ -792,17 +792,18 @@ INLINE void plain_head_k(const Emit *e, uint32_t i, uint32_t out, int all) {
 
 INLINE void plain_head(const Emit *e, uint32_t i, uint32_t out) { plain_head_k(e, i, out, 0); }
 
-/* E-312: whether a keyed decoration slot's or LiquidFun particle's key is marked (`changed`: its record moved), from its
-   change words `c` (CHANGE_WORDS): a change after K_SINCE, on its first row of this frame (a marked key's change frame
-   moves to this one, so a later frame Pixi skips still marks it and its later rows here do not), or (N-238) its entering
-   the view, missing from the queue frame before. */
+/* E-312: whether a keyed decoration slot's or LiquidFun particle's key is marked (`changed`: its record moved in this
+   row), from its change words `c` (CHANGE_WORDS: the frame its record last changed or it entered the view, the last frame
+   it was emitted in): on any row whose record changed; on its first row of this frame, for a change or (N-238) an entrance
+   (missing from the queue frame before) after K_SINCE, and every key while K_SINCE is 0. Its later rows of the frame are
+   not marked again. N-469: the sprites' rule (K_CHANGE): a mark that only repeats a change leaves its frame where it was.
+   It moved to the marking frame, so with Pixi a frame behind the emit (K_SINCE two frames back) a key that changed once
+   was marked again on every frame after it (E-566 met it on the particles: 5 569 rows marked a frame for 1 296 sent). */
 INLINE uint32_t change_mark(const Emit *e, uint32_t *c, uint32_t changed) {
-  const uint32_t at = c[0];
   const uint32_t seen = c[1];
   c[1] = e->kFrame;
-  const uint32_t mark = changed | (e->kFrame - seen > 1u) | ((e->kAll | (at > e->kSince)) & (at != e->kFrame));
-  if (mark) c[0] = e->kFrame;
-  return mark;
+  if (changed | (e->kFrame - seen > 1u)) c[0] = e->kFrame;
+  return changed | ((seen != e->kFrame) & (e->kAll | (c[0] > e->kSince)));
 }
 
 /* N-450: the depth foot code (src/render/pixelDepth.js depthFootCode, which the depth programs decode): how far below its
@@ -846,9 +847,8 @@ INLINE uint32_t deco_key(const Emit *e, int32_t idx, uint32_t out) {
     r[6] = ay.u;
     r[7] = e->dKeyEpoch;
   }
-  /* E-312: marked for a change after the frame Pixi last drew keyed, on the slot's first row of this frame: the marking
-     row moves its change frame to this one (a later frame Pixi skips still marks it), so its later rows here do not.
-     N-238: and as it enters the view (change_mark). */
+  /* E-312: marked for a change after the frame Pixi last drew keyed, on the slot's first row of this frame (its later
+     rows here are not); N-238: and as it enters the view (change_mark). */
   const uint32_t mark = e->dChange ? change_mark(e, e->dChange + CHANGE_WORDS * (uint32_t)idx, changed) : changed;
   return (e->dKeyBase + (uint32_t)idx) | (mark << 31);
 }
