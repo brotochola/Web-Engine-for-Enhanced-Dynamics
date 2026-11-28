@@ -2,7 +2,7 @@ import WEED from '/src/index.js';
 import { DecoFixedAnchor } from './decorations/decoFixedAnchor.js';
 import { mulberry32 } from '../benchMath.js';
 
-const { Scene, Camera, Decoration } = WEED;
+const { Scene, Camera, Decoration, GameObject, SpriteRenderer } = WEED;
 
 const SEED = 0xdec0f1;
 const WORLD_W = 4000;
@@ -49,7 +49,22 @@ export const BACKPRESSURE = (() => {
   }
 })();
 
-export const stressSceneConfig = { requested: { pan: PAN, zoom: ZOOM, backpressure: BACKPRESSURE } };
+/**
+ * `?pack=pixi` (N-469; default: pre-render packs, the engine's default): Pixi packs and sorts the sprites, so the frames
+ * go keyed and the decorations are keyed by pool slot (E-188): with `?pan=1` decorations enter the view every frame, each
+ * marked as it enters (N-238). `?backend=webgpu` (default webgl).
+ */
+const QUERY = (() => {
+  try {
+    return new URLSearchParams(globalThis.location?.search || '');
+  } catch {
+    return new URLSearchParams('');
+  }
+})();
+export const PACK = QUERY.get('pack') === 'pixi' ? 'pixi' : 'preRender';
+export const BACKEND = QUERY.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
+
+export const stressSceneConfig = { requested: { pan: PAN, zoom: ZOOM, backpressure: BACKPRESSURE, pack: PACK, backend: BACKEND } };
 
 function decoFixedConfig(numberOfLogicWorkers) {
   return {
@@ -76,18 +91,40 @@ function decoFixedConfig(numberOfLogicWorkers) {
     particle: { maxParticles: 0, decals: false },
     decoration: { maxDecorations: MAX_DECORATIONS, swayDecimation: 1 },
     renderer: {
-      backend: 'webgl',
+      backend: BACKEND,
       noLimitFPS: false,
       maxVisibleRenderables: 20000,
     },
     lighting: { enabled: false },
-    ...(BACKPRESSURE ? {} : { preRender: { backpressure: false } }),
+    ...(BACKPRESSURE && PACK !== 'pixi' ? {} : {
+      preRender: {
+        ...(BACKPRESSURE ? {} : { backpressure: false }),
+        ...(PACK === 'pixi' ? { packGpuSprites: 'pixi', sortSprites: 'pixi' } : {}),
+      },
+    }),
   };
 }
+
+/**
+ * `?pack=pixi`'s sprite: keyed frames need a scene with sprites (keyedSpritesEnabled, SpriteRenderer's pool), so one
+ * stands off screen.
+ */
+class DecoFixedSprite extends GameObject {
+  static components = [SpriteRenderer];
+
+  onSpawned() {
+    this.setSprite('_white');
+    this.setDisplaySize(4, 4);
+  }
+}
+
+/** The scene's entities: the anchor, and with `?pack=pixi` the sprite. */
+const ENTITIES = PACK === 'pixi' ? [[DecoFixedAnchor, 1], [DecoFixedSprite, 1]] : [[DecoFixedAnchor, 1]];
 
 function plantFixedDecos(scene) {
   const rng = mulberry32(SEED);
   DecoFixedAnchor.spawn({ x: -10000, y: -10000 });
+  if (PACK === 'pixi') DecoFixedSprite.spawn({ x: -10000, y: -10000 });
   for (let i = 0; i < PLANT; i++) {
     Decoration.spawn({
       x: 64 + rng() * (WORLD_W - 128),
@@ -119,7 +156,7 @@ function panCamera(scene) {
 export class DecoFixedStressScene1W extends Scene {
   static config = decoFixedConfig(1);
   static assets = { textures: { ball: '/demos/img/bola.png' } };
-  static entities = [[DecoFixedAnchor, 1]];
+  static entities = ENTITIES;
   create() {
     plantFixedDecos(this);
   }
@@ -132,7 +169,7 @@ export class DecoFixedStressScene1W extends Scene {
 export class DecoFixedStressScene3W extends Scene {
   static config = decoFixedConfig(3);
   static assets = { textures: { ball: '/demos/img/bola.png' } };
-  static entities = [[DecoFixedAnchor, 1]];
+  static entities = ENTITIES;
   create() {
     plantFixedDecos(this);
   }
