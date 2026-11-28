@@ -486,14 +486,17 @@ export const GPU_KEYED_HELD_WORDS = 12;
 /**
  * E-492: the keyed pack's held words (`keyed.heldByte`, `keyed.heldKeys` keys) set to what a statics texture or buffer
  * just made from zeros holds: zeros. With `unknown`, words no update ever carries instead (an update's depth term, word
- * 4, is always 0), so the next pack sends every row it would without them.
+ * 4, is always 0), so the next pack sends every row it would without them. E-361: and the held texture words
+ * (`keyed.heldTexByte`, a u32 a key, where the pack keeps them apart) likewise (0xffffffff: a float bit pattern no
+ * texture id makes).
  * @param {ArrayBufferLike} buffer the memory the held words are in
- * @param {{ heldByte: number, heldKeys: number }} keyed
+ * @param {{ heldByte: number, heldKeys: number, heldTexByte?: number }} keyed
  * @param {boolean} [unknown]
  */
 export function resetKeyedHeld(buffer, keyed, unknown = false) {
   if (!(keyed.heldByte > 0) || !(keyed.heldKeys > 0)) return;
   new Uint32Array(buffer, keyed.heldByte, keyed.heldKeys * GPU_KEYED_HELD_WORDS).fill(unknown ? 0xffffffff : 0);
+  if (keyed.heldTexByte > 0) new Uint32Array(buffer, keyed.heldTexByte, keyed.heldKeys).fill(unknown ? 0xffffffff : 0);
 }
 
 /**
@@ -589,6 +592,9 @@ function splitGbufByte(b, gbuf, n, rows) {
  * GPU_KEYED_HELD_WORDS u32 a key for `keyed.heldKeys` keys (at least keyBase plus the rows the frame packs): a row whose
  * words are all there sends nothing, one whose texture word alone differs a texture update (with room for them), and
  * the pack writes there what it sends. The caller zeroes it with the statics (both start at zeros: resetKeyedHeld).
+ * E-361: `keyed.heldTexByte` (in the memory; 0: none) holds the texture word of each of those keys apart (a u32 a key):
+ * every texture word the pack compares or sends is there, and the held words' own texture word goes stale. A
+ * texture-only mark then reads one word of a dense array instead of a held row (48 bytes a key apart).
  * E-193: `keyed.marksByte` (in the memory; 0: none, and the call is declined) has room for a bit a queue row of
  * `keyed.markRows` rows (keyedMarksBytes): scratch, in which the pack marks the rows whose statics it reads, to read them
  * in the queue's order. So the updates list the rows without a key first (in draw order), then the marked rows by queue
@@ -634,6 +640,10 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   const marksByte = keyed.marksByte > 0 ? keyed.marksByte : 0;
   const markCap = keyed.markRows >>> 0;
   if (marksByte === 0 || markCap === 0 || marksByte + keyedMarksBytes(markCap) > b.buffer.byteLength) return -1;
+  // E-361: the held texture words (a u32 a key, as many keys as the held words) where the caller keeps them apart (0:
+  // the held words keep them), the texture word every compare reads.
+  const heldTexByte = keyed.heldTexByte > 0 ? keyed.heldTexByte : 0;
+  if (heldTexByte > 0 && heldTexByte + (keyed.heldKeys >>> 0) * 4 > b.buffer.byteLength) return -1;
   const queueRows = q.count;
   const markRows = typeof queueRows === 'number' && queueRows >= 0 && queueRows < markCap ? queueRows | 0 : markCap;
   const indexByte = indexByteFor(b, ctx, count, capacity);
@@ -649,9 +659,10 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   const out = gbufByte > 0
     ? (inStatics ? packGbufStatics : packGbuf)(table, key.byteOffset, indexByte, count, capacity | 0, invDepthDenom, at.byteOffset,
       slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows,
-      gbufByte)
+      gbufByte, heldTexByte)
     : pack(table, key.byteOffset, indexByte, count, capacity | 0, invDepthDenom, at.byteOffset,
-      slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows);
+      slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows,
+      heldTexByte);
   keyed.gbufWritten = gbufByte > 0 && !inStatics;
   keyed.gbufInStatics = inStatics;
   const r = b.particlesByte >> 2;

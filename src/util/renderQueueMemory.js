@@ -86,6 +86,24 @@ function withKeyedMarksRegion(map, pixiExtra, rows) {
 }
 
 /**
+ * E-361: with keyed frames (`pixiExtra.keyRows`), the layout `map` (withKeyedMarksRegion's) and after every region of it
+ * the keyed pack's held texture words (pixiKeyHeldTex, a u32 a key of the held words' keyRows: the texture word the
+ * statics hold, apart from the held words), so no other region moves for them. An empty region at the map's end
+ * otherwise.
+ * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
+ */
+function withKeyedHeldTexRegion(map, pixiExtra) {
+  const bytes = pixiExtra && (pixiExtra.keyRows | 0) > 0 ? (pixiExtra.keyRows | 0) * 4 : 0;
+  const byte = alignToLine(map.bytes);
+  const end = bytes > 0 ? alignToLine(byte + bytes) : map.bytes;
+  return {
+    regions: { ...map.regions, pixiKeyHeldTex: { byte, bytes, owner: 'Pixi' } },
+    bytes: end,
+    pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
+  };
+}
+
+/**
  * @param {number} maxItems the render queue's rows
  * @param {number} queueBytes computeBufferSize(maxItems)
  * @param {number} gpuQueueBytes computeGpuQueueBufferSize(caps)
@@ -113,7 +131,7 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   const pixiRows = pixiPack ? n : 0;
   const pixiExtra = pixiExtraSpec(emit, n);
-  const map = withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiRows, collect, painter, pixiExtra), emit), collect), pixiExtra, n);
+  const map = withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiRows, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra);
   const base = place ? place.baseByte | 0 : 0;
   if (place) {
     if ((base & 63) !== 0 || base + map.bytes > place.memory.buffer.byteLength) return null;
@@ -173,6 +191,8 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         pixiKeyHeldByte: keyed && r.pixiKeyHeld && r.pixiKeyHeld.bytes > 0 ? r.pixiKeyHeld.byte : -1,
         // E-193: the keyed pack's marks, a bit a queue row (indexCap rows), -1 without keyed frames.
         pixiKeyMarksByte: keyed && r.pixiKeyMarks && r.pixiKeyMarks.bytes > 0 ? r.pixiKeyMarks.byte : -1,
+        // E-361: the texture word its statics hold, a key's each (pixiKeyRows keys), -1 without keyed frames.
+        pixiKeyHeldTexByte: keyed && r.pixiKeyHeldTex && r.pixiKeyHeldTex.bytes > 0 ? r.pixiKeyHeldTex.byte : -1,
         // E-372: pre-render's sun frames' region (gpuPackClient.js keyedSunViews), -1 without DirectionalSprite.
         keyedSunByte: r.keyedSun ? r.keyedSun.byte : -1,
         // W10: each sorting worker's painter state (null: that worker sorts in JS on arrays of its own).
@@ -348,7 +368,7 @@ export function renderQueueMemoryBytes(maxItems, queueBytes, gpuQueueBytes, emit
   if (n <= 0) return 0;
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   const pixiExtra = pixiExtraSpec(emit, n);
-  return withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n).bytes;
+  return withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra).bytes;
 }
 
 function stampLayout(r, stamp) {
