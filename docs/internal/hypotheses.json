@@ -11109,10 +11109,10 @@
     {
       "id": "DX-VOLRECEIVE",
       "title": "Sprites receive a volume's shadow",
-      "status": "open",
+      "status": "superseded",
       "statusText": "An idea from the volume review (B2), not measured",
       "date": "2026-11-10",
-      "result": "",
+      "result": "Done by the sun map (captures in volumeReceiveScene: in shadow 31/54 against the sun's 70/118, both backends); a foot sample in the layer mode would darken every house by its own shadow",
       "next": "One sample of the volume shadow texture at the sprite's foot, in the vertex shader, darkening the whole sprite; crosses DX-SUNMASK.",
       "area": "render",
       "kind": "dx",
@@ -11125,7 +11125,8 @@
         "volumeShadows under the entities"
       ],
       "records": [
-        "R-0853"
+        "R-0853",
+        "R-2077"
       ]
     },
     {
@@ -26387,6 +26388,23 @@
       "aliases": [
         "webgpu by-row keyed",
         "keyed pack webgpu poses"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-28",
+      "id": "N-468",
+      "title": "Under an oblique camera a volume's shadow on the volumeShadows layer is shorter than the sun map's (about 1/1.2 at 16 h, pitch 47): the layer's projection ignores heightScaleY, the map divides by it",
+      "status": "open",
+      "kind": "bug",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the DX-VOLRECEIVE agent in volumeReceiveScene (R-2077); without a pitch the two nearly agree. The map is also darker (it removes the sun's light; the layer's alpha follows Sun.shadowOpacity)",
+      "next": "Read which length is right for the camera (the sun map's, the 3D one, is the reference since E-531); make the layer's projection divide by heightScaleY as the map does if so; volumeReceiveScene ?shadows=layer against ?shadows=map at pitch 47 and 0, by day and evening, side by side; the layer mode's other scenes captured before and after (the change is meant to show there).",
+      "aliases": [
+        "volume shadow length oblique",
+        "layer shadow heightScaleY"
       ]
     }
   ],
@@ -45598,6 +45616,20 @@
       "commits": [
         "30b599dc",
         "21707e5e"
+      ]
+    },
+    {
+      "id": "R-2077",
+      "date": "2026-11-28",
+      "time": "13:55",
+      "timeFrom": "recorded",
+      "title": "Closed: with lighting.shadowsEnabled the sun map already darkens a sprite in a volume's shadow, as high as it reaches, on both backends (DX-SHADOW3D, E-531); the volumeShadows layer alone is floor-only by design",
+      "verdict": "superseded",
+      "text": "An agent did DX-VOLRECEIVE's step 0 on dx/volreceive from main dead08c0 (404be702 tests/bench/stressScenes/volumeReceiveScene.js: one setBox house drawn as a card and four people casting nothing, in the sun, deep in the shadow, at its far end, just past it; knobs ?shadows=map|layer, ?maps=1, ?pitch=, ?box=0, ?hour=, ?zoom=, ?backend=webgpu; b1b6bdff the guide's line on what a volume's shadow falls on, bible_of_weed_js.md and LAYER_ROUTING.md, whose example config has no shadowsEnabled), merged 9c064937. No engine code, no API.\n- **Captures** (16 h, headless Chrome on the GTX 1650; WebGPU confirmed, WebGL and WebGPU byte-identical in every pair), the person in the shadow's head/torso grey against the sun's 70/118: the map mode (lighting.shadowsEnabled), pitch 47, 31/54 on WebGL and WebGPU; with height maps (the 3D light) 36/63 on both; no pitch, no maps 31/54 (WebGL). The layer mode (shadowsEnabled false) with or without maps or pitch: not darkened, 69/119, both backends. A person half in is darkened as high as the shadow reaches (with height maps the line crosses the chest pixel by pixel); one just past the edge stays lit though its body overlaps the shadow on screen; the house's own box never darkens its sprite.\n- **Why no foot sample in the layer mode:** a house's or a car's foot sits on its box's front edge, and with the default sun (shadowAngleOffset pi) the floor just in front of every house is inside its own shadow: one sample there darkens every sprite with a volume and flickers as the camera moves. The map mode avoids it with the entity id each sprite carries (the G-buffer words) and each map texel's caster id. A correct layer-mode receive would need the G-buffer words in that mode (an upload a frame, E-448's opaque pass off on WebGL), a target holding each shadow texel's caster, and the foot sample in every colour program of the sprite batch and its WGSL twin (about 1.5-2 days), would darken a whole sprite from one floor point, and goes against E-531's one shadow path.\n- **Closed:** done by the sun map (DX-SHADOW3D, E-531); the layer mode floor-only by design. Captures (not kept in the repo): tests/results/volreceive-captures/side_by_side_layer_vs_map_webgl.png and its heightmaps and nopitch twins.\n- **Side finding filed as N-468:** under an oblique camera the two modes throw different shadow lengths (at 16 h, pitch 47, the map's about 1.2 times the layer's; without a pitch they nearly agree): the layer's projection ignores heightScaleY, the map divides by it; the map's shadow is also darker (it removes the sun's light; the layer's alpha follows Sun.shadowOpacity). Tests on b1b6bdff: node 3726/0, demos 149/0.",
+      "commits": [
+        "404be702",
+        "b1b6bdff",
+        "9c064937"
       ]
     }
   ],
