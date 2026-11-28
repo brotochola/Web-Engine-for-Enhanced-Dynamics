@@ -11,6 +11,7 @@ import { LAYER_KIND } from '../../src/util/configDefaults.js';
 import { seededRandom } from '../../src/util/utils.js';
 import { GPU_RECORD_BYTES } from '../../src/util/gpuParticleLayout.js';
 import {
+  GPU_ANIM_LUT_WIDTH,
   GPU_PARTICLE_ATTRIBUTES,
   GPU_STAGE_MIN_RECORDS,
   GpuParticleLayerBatch,
@@ -220,6 +221,18 @@ test('the anim-start lookup maps animation indices to atlas ids; 0 is the white 
   assert.equal(height, 1);
   assert.deepEqual([data[0], data[4], data[8], data[12]], [3, 5, 9, 12]);
   assert.equal(data[16], -1, 'past the table: no texture');
+});
+
+test('E-570: the WebGPU shader finds an animation in the anim-start lookup by the lookup\'s own row width', () => {
+  // A table of 70 animations is two rows; animation 66 is on row 1, column 2.
+  const starts = Array.from({ length: 70 }, (_, a) => 100 + a);
+  const { data, width, height } = packAnimStartLookup(starts, 7);
+  assert.equal(height, 2);
+  assert.equal(data[(1 * width + 2) * 4], 166);
+  // gpuParticle.wgsl takes the row and the column by a shift and a mask of that width (no signed division).
+  const shift = Math.log2(GPU_ANIM_LUT_WIDTH);
+  assert.ok(Number.isInteger(shift), 'the row width is a power of two');
+  assert.ok(WGSL.includes(`vec2<u32>(anim & ${GPU_ANIM_LUT_WIDTH - 1}u, anim >> ${shift}u)`), 'the WGSL reads the row width the JS packs');
 });
 
 test('instance ranges: WebGPU sets firstInstance for the draw and puts it back', () => {
