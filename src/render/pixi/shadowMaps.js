@@ -413,9 +413,8 @@ export class PixiShadowMaps {
     k[0] = this.sunMapTerms[0];
     k[1] = this.sunMapTerms[1];
     k[2] = this.worker._groundScaleY || 1;
-    // How much of the sun a shadow takes out: Sun.shadowAlpha alone. shadowOpacity also scales it by the sun's intensity
-    // (the light pass's sun term is already scaled by it: a low sun's shadows were faint twice over) and lightens a long
-    // shadow (a 2D trick: here a shadow's length does not thin it). At 16 h in the light bench that left 13 % of darkness.
+    // How much of the sun a shadow takes out: Sun.shadowAlpha alone (the light pass's sun term is already scaled by its
+    // intensity). Sun.shadowOpacity is a black layer's alpha that darkens the floor about as much (N-468).
     k[3] = Math.max(0, Math.min(1, Sun.shadowAlpha));
     const rtOpts = this.worker._rtRenderOpts;
     rtOpts.container = rows > 0 ? (keyedMesh !== null ? this.sunMapKeyedHost : this.sunMapHost) : this.worker._rtEmptyContainer;

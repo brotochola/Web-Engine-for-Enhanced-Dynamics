@@ -1,41 +1,141 @@
-/** DX-LAYERSUN: the sun's factor on a layer's alpha, and the shared formula with the ShadowCaster pass. */
+/** DX-LAYERSUN: the sun's factor on a layer's alpha; N-468: a black layer at Sun.shadowOpacity as dark as the sun's map. */
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
+import { Collider } from '../../src/components/collider.js';
+import { RigidBody } from '../../src/components/rigidBody.js';
+import { Transform } from '../../src/components/transform.js';
+import { Query } from '../../src/core/query.js';
 import { Sun } from '../../src/core/sun.js';
 import { normalizeAlphaBySun } from '../../src/core/layer.js';
-import { SUN_DEFAULTS } from '../../src/util/configDefaults.js';
+import { LIGHTING_DEFAULTS, SUN_DEFAULTS, WASM_DEFAULTS } from '../../src/util/configDefaults.js';
+import { bindEntityIdWidth, resolveEntityIdWidth } from '../../src/util/entityIdWidth.js';
+import { createSceneSharedBuffers } from '../../src/util/sceneSharedBuffers.js';
 import { readEngineShader } from './engineShaderSources.mjs';
 
-function bootSun(config = {}) {
+function bootSun(config = {}, baseAmbient = 0) {
   Sun.initializeStaged(new SharedArrayBuffer(Sun.BYTE_LENGTH));
   Sun.initFromConfig({ ...SUN_DEFAULTS, enabled: true, ...config });
+  Sun._setBaseAmbient(baseAmbient);
 }
 
-/** The formula the ShadowCaster pass had before it moved to Sun.shadowOpacity. */
-function oldPass() {
-  const sunOn = Sun.isInitialized && Sun.enabled && Sun.intensity > 0.1;
-  if (!sunOn) return 0;
-  const si = Sun.intensity;
-  const len = Sun.shadowLengthRatio || 1;
-  return Sun.shadowAlpha * si * (1 - Sun.shadowStretchAlphaFactor * (1 - Sun.shadowMinLengthRatio / len));
+/**
+ * The floor in the sun's map shadow as a share of the sunlit floor, in luminance: lightingBasic's floor light is
+ * baseAmbient + the sun's colour × its intensity × its visibility + the night light, and a full shadow leaves
+ * 1 - shadowAlpha of the sun visible. Lamps left out.
+ */
+function mapShadowShare(baseAmbient) {
+  const rgb = (c) => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
+  const luma = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const night = new Float32Array(3);
+  Sun.nightLightRGB(night);
+  const sun = rgb(Sun.color).map((v) => v * Sun.intensity);
+  const ambient = Math.fround(baseAmbient);
+  const lit = sun.map((s, i) => ambient + s + night[i]);
+  const shade = sun.map((s, i) => ambient + s * (1 - Sun.shadowAlpha) + night[i]);
+  return luma(shade) / luma(lit);
 }
 
 beforeEach(() => Sun.unbind());
 afterEach(() => Sun.unbind());
 
-test('Sun.shadowOpacity is the old pass formula at every hour and config', () => {
-  for (const shadowAlpha of [0.25, 0.4, 1]) {
-    for (const shadowStretchAlphaFactor of [0, 0.5, 1]) {
-      bootSun({ shadowAlpha, shadowStretchAlphaFactor });
-      for (let h = 0; h < 24; h += 0.25) {
-        Sun.setTimeOfDay(h);
-        assert.equal(Sun.shadowOpacity, oldPass(), `hour ${h}`);
+test('N-468: a black layer at Sun.shadowOpacity leaves the floor as dark as the sun\'s map, at every hour and config', () => {
+  const night = { intensity: 0.3, color: 0x4a6cff, from: 0.4, to: 0.1 };
+  let checked = 0;
+  for (const shadowAlpha of [0.25, 0.7, 1]) {
+    for (const baseAmbient of [0, 0.05, 0.2]) {
+      for (const nightConfig of [SUN_DEFAULTS.night, night]) {
+        bootSun({ shadowAlpha, night: nightConfig }, baseAmbient);
+        for (let h = 0; h < 24; h += 0.25) {
+          Sun.setTimeOfDay(h);
+          if (!(Sun.intensity > Sun.SHADOW_MIN_INTENSITY)) {
+            assert.equal(Sun.shadowOpacity, 0, `hour ${h}`);
+            continue;
+          }
+          const share = mapShadowShare(baseAmbient);
+          assert.ok(Math.abs(1 - Sun.shadowOpacity - share) < 1e-6, `hour ${h}: layer ${1 - Sun.shadowOpacity}, map ${share}`);
+          checked++;
+        }
+        Sun.unbind();
       }
-      Sun.unbind();
     }
   }
+  assert.ok(checked > 500);
+});
+
+test('N-468: Sun.shadowOpacity no longer pales with the shadow\'s length, and is shadowAlpha with no other light', () => {
+  bootSun({ shadowAlpha: 0.7, color: 0xffffff, colors: [{ hour: 0, color: 0xffffff }] }, 0);
+  Sun.setTimeOfDay(12);
+  assert.ok(Math.abs(Sun.shadowOpacity - 0.7) < 1e-6, 'noon');
+  Sun.setTimeOfDay(17.5);
+  assert.ok(Math.abs(Sun.shadowOpacity - 0.7) < 1e-6, 'a long shadow');
+  Sun._setBaseAmbient(0.2);
+  Sun.setTimeOfDay(12);
+  assert.ok(Math.abs(Sun.shadowOpacity - (0.7 * 1) / 1.2) < 1e-6, 'against the ambient');
+  Sun.color = 0x000000;
+  assert.equal(Sun.shadowOpacity, 0, 'a black sun lights nothing a shadow could take out');
+});
+
+/** A scene with no entity types (emptyScene.test.js's), its lighting as given, through createSceneSharedBuffers. */
+function sunScene(lighting) {
+  Query.reset();
+  const scene = {
+    totalEntityCount: 1,
+    nextComponentId: 3,
+    registeredClasses: [],
+    componentPools: {
+      Transform: { ComponentClass: Transform },
+      RigidBody: { ComponentClass: RigidBody },
+      Collider: { ComponentClass: Collider },
+    },
+    config: {
+      worldWidth: 4000,
+      worldHeight: 2000,
+      canvasWidth: 1280,
+      canvasHeight: 720,
+      particle: { maxParticles: 0, decals: false, swayFrequencyBuckets: 0 },
+      decoration: { maxDecorations: 0, maxAttachedDecorationsPerEntity: 0, swayDecimation: 1 },
+      bullet: { maxBullets: 0, maxImpactsPerFrame: 64 },
+      physics: { maxJoints: 0 },
+      spatial: { cellSize: 128, maxNeighbors: 8, maxEntitiesPerCell: 8, rowsPerBlock: 2, numberOfSpatialWorkers: 1 },
+      lighting: { enabled: false, maxLights: 10, shadowsEnabled: false, maxFlashes: 0, ...lighting },
+      logic: { staggeredUpdates: false },
+      debug: { maxDebugDrawEntries: 1 },
+      navigation: { enabled: false },
+      renderer: { maxVisibleRenderables: 0 },
+      layers: {},
+      wasm: { ...WASM_DEFAULTS },
+      entityIdWidth: resolveEntityIdWidth({}, 1),
+    },
+    buffers: { componentData: {} },
+    views: {},
+    camera: { zoom: 1, x: 0, y: 0 },
+    inputBufferSize: 1,
+    keyMap: {},
+    updateKeyboardBuffer() {},
+    preInitializeEntityTypeArrays() {},
+    constructor: { queries: [] },
+  };
+  bindEntityIdWidth(scene.config.entityIdWidth);
+  const log = console.log;
+  console.log = () => {};
+  try {
+    createSceneSharedBuffers(scene);
+  } finally {
+    console.log = log;
+  }
+  return scene;
+}
+
+test('N-468: the scene gives the Sun its lighting.baseAmbient, in the buffer the workers read', () => {
+  const lit = sunScene({ baseAmbient: 0.2, sun: { enabled: true } });
+  assert.equal(new Float32Array(lit.buffers.sunData)[Sun.F32.BASE_AMBIENT], Math.fround(0.2));
+  Sun.unbind();
+  const byDefault = sunScene({ sun: { enabled: true } });
+  assert.equal(new Float32Array(byDefault.buffers.sunData)[Sun.F32.BASE_AMBIENT], Math.fround(LIGHTING_DEFAULTS.baseAmbient));
+  Sun._setBaseAmbient(-1);
+  assert.equal(Sun._float32[Sun.F32.BASE_AMBIENT], 0, 'no negative ambient');
 });
 
 test('Sun.shadowOpacity is 0 with no sun, the sun off, and at or under the threshold', () => {
