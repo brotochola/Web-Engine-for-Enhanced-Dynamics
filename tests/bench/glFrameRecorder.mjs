@@ -20,7 +20,9 @@
  * around each draw call instead (labelled by its pass and its index there): each pass's draws summed leave out the
  * gaps between them, so a pass whose draws sum far below its --gpu-passes time was waiting, not drawing. With
  * --probe-scissor <regex> as well, the draws whose label matches run under a 1 px scissor: their time against a run
- * without the probe is what their pixels cost (the frame drawn is then not the scene's).
+ * without the probe is what their pixels cost (the frame drawn is then not the scene's). A draw's vertex array and an
+ * upload's buffer carry their Pixi labels where Pixi has them (the geometry's labelled buffers: which batch, which ring
+ * slot).
  *
  *   node tests/bench/glFrameRecorder.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene
  *     [--query k=v&k2=v2] [--warmup-ms 12000] [--record-ms 3000] [--gpu-passes | --gpu-draws [--probe-scissor re]]
@@ -133,7 +135,7 @@ async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
     // E-477: and its vertex array, which names the geometry (a batch) where one program draws several.
     const pass = segLabel(seg);
     const p = bound.program;
-    let label = `${pass} draw ${seg.draws}: prog#${idOf(p)} [${signature(p)}] vao#${idOf(bound.vao)}`;
+    let label = `${pass} draw ${seg.draws}: prog#${idOf(p)} [${signature(p)}] vao#${idOf(bound.vao)}${glNameOf(bound.vao)}`;
     if (probeRe && probeRe.test(label)) {
       probeSaved = { on: rawIsEnabled.call(gl, gl.SCISSOR_TEST), box: qParamGl.call(gl, gl.SCISSOR_BOX) };
       rawEnable.call(gl, gl.SCISSOR_TEST);
@@ -213,6 +215,35 @@ async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
   const ids = new WeakMap();
   let nextId = 1;
   const idOf = (o) => { if (!o) return 0; let i = ids.get(o); if (!i) ids.set(o, (i = nextId++)); return i; };
+  // E-565: a buffer object's Pixi Buffer label, and a vertex array's: its geometry's labelled buffers (which batch and
+  // ring slot a draw reads, which buffer an upload writes), from Pixi's own records (renderer.buffer and
+  // renderer.geometry). Looked up again at most once a frame for an object it has no name for.
+  const glNames = new WeakMap();
+  let namesFrame = -1;
+  const refreshGlNames = () => {
+    const r = px.pixiApp.renderer;
+    const uid = r.uid;
+    for (const b of Object.values(r.buffer?._managedBuffers?.items || {})) {
+      const g = b && b._gpuData ? b._gpuData[uid] : null;
+      if (g && g.buffer) glNames.set(g.buffer, b.descriptor?.label || '');
+    }
+    for (const geo of Object.values(r.geometry?._managedGeometries?.items || {})) {
+      const g = geo && geo._gpuData ? geo._gpuData[uid] : null;
+      if (!g || !g.vaoCache) continue;
+      // Pixi keeps a Buffer's label in its descriptor; the quads and index arrays a geometry wraps itself have none.
+      const labels = [...new Set((geo.buffers || []).map((b) => b.descriptor?.label).filter(Boolean))].join('+');
+      for (const vao of Object.values(g.vaoCache)) if (vao) glNames.set(vao, labels);
+    }
+  };
+  const glNameOf = (o) => {
+    if (!o) return '';
+    if (!glNames.has(o) && namesFrame !== (px.frameNumber | 0)) {
+      namesFrame = px.frameNumber | 0;
+      try { refreshGlNames(); } catch { /* an older Pixi: ids alone */ }
+    }
+    const n = glNames.get(o);
+    return n ? ` (${n})` : '';
+  };
   const note = (key, bytes) => { const d = detail.get(key) || { calls: 0, bytes: 0 }; d.calls++; d.bytes += bytes; detail.set(key, d); };
   const state = new Map(); // a state call's last arguments, by name and first argument
   const uniformLast = new Map();
@@ -308,8 +339,8 @@ async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
       };
     }
     else if (name === 'bindRenderbuffer') hook = (a) => { if (bound.rbo === a[1]) redo(name); bound.rbo = a[1]; };
-    else if (name === 'bufferData') hook = (a) => { const b = typeof a[1] === 'number' ? a[1] : viewBytes(a[1]); bytesBuffer += b; note(`bufferData buffer#${idOf(bound.buf.get(a[0]))} target ${a[0]}`, b); };
-    else if (name === 'bufferSubData') hook = (a) => { const b = a[4] ? (a[4] | 0) * (a[2].BYTES_PER_ELEMENT || 1) : viewBytes(a[2]); bytesBuffer += b; note(`bufferSubData buffer#${idOf(bound.buf.get(a[0]))} target ${a[0]}`, b); };
+    else if (name === 'bufferData') hook = (a) => { const b = typeof a[1] === 'number' ? a[1] : viewBytes(a[1]); bytesBuffer += b; const o = bound.buf.get(a[0]); note(`bufferData buffer#${idOf(o)}${glNameOf(o)} target ${a[0]}`, b); };
+    else if (name === 'bufferSubData') hook = (a) => { const b = a[4] ? (a[4] | 0) * (a[2].BYTES_PER_ELEMENT || 1) : viewBytes(a[2]); bytesBuffer += b; const o = bound.buf.get(a[0]); note(`bufferSubData buffer#${idOf(o)}${glNameOf(o)} target ${a[0]}`, b); };
     else if (name === 'texImage2D' || name === 'texSubImage2D' || name === 'texImage3D' || name === 'texSubImage3D') {
       hook = (a) => {
         // N-216: the region the call names (width x height [x depth] x bytes a texel), not the source view: a call that
