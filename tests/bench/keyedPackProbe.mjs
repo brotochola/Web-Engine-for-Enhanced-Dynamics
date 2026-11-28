@@ -169,10 +169,13 @@ function installInWorker({ mode }) {
         T.marks[tside] += texCleared;
         if (tside === 1 && texByte && heldByte) {
           // The cleared rows' marks back, and their texture words sent as keyed_send_marked sends them: a texture update
-          // where the held word differs, the held word then taking it (as the pack does after its rows).
+          // where the held word differs, the held word then taking it (as the pack does after its rows). E-361: where
+          // the batch has the held texture words (one u32 a key), they hold the texture word, not the held words' 7th.
           const r = resultsByte >>> 2;
           const tuAt = texByte >>> 2;
-          const heldAt = heldByte >>> 2;
+          const texHeldByte = b._keyedPack && b._keyedPack.heldTexByte > 0 ? b._keyedPack.heldTexByte : 0;
+          const texAt = texHeldByte > 0 ? texHeldByte >>> 2 : (heldByte >>> 2) + 6;
+          const texStride = texHeldByte > 0 ? 1 : 12;
           const tex = P.q.textureId;
           let tu = u32[r + 2];
           for (let j = 0; j < texCleared; j++) {
@@ -182,11 +185,11 @@ function installInWorker({ mode }) {
             const s = w & KEY_MASK;
             texBits[0] = tex[i];
             const texW = texBitsU[0];
-            if (u32[heldAt + s * 12 + 6] !== texW) {
+            if (u32[texAt + s * texStride] !== texW) {
               u32[tuAt + tu * 2] = s;
               u32[tuAt + tu * 2 + 1] = texW;
               tu++;
-              u32[heldAt + s * 12 + 6] = texW;
+              u32[texAt + s * texStride] = texW;
             }
           }
           u32[r + 2] = tu;
