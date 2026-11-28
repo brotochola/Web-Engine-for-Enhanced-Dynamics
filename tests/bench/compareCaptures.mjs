@@ -16,6 +16,9 @@
  * --tolerance <n>: pass when no channel of any pixel differs by more than n of 255 (default 0).
  * --wait-ms (default 3000), --headless (a real GPU needs headed Chrome), --save <dir>: keep both PNGs.
  * --chrome-arg <flag> (repeatable): a Chromium flag for both sides' browsers (--disable-gpu: Chromium without a GPU).
+ * --gbuf: the light's G-buffer targets too (the face map and the entity ids map, read back from the Pixi worker byte for
+ * byte, WebGL or WebGPU), each compared as the canvas is: the texels that differ, the most a channel moves and where
+ * (their bounding box). The light pass shows only some of their bits, so a change there can leave the canvas as it was.
  * Exit 0 on the verdict asked for, 1 otherwise.
  */
 import fs from 'node:fs';
@@ -49,6 +52,7 @@ function parseCli(argv) {
     else if (arg === '--full-rev') opts.fullRev = true;
     else if (arg === '--save') opts.save = next();
     else if (arg === '--chrome-arg') opts.chromeArgs.push(next());
+    else if (arg === '--gbuf') opts.gbuf = true;
     else throw new Error(`compareCaptures: unknown argument ${arg}`);
   }
   if (!opts.scene || !opts.sceneExport) throw new Error('compareCaptures: --scene and --scene-export are required');
@@ -90,11 +94,105 @@ async function capture(browser, root, opts, sideQuery) {
     );
     await page.waitForTimeout(opts.waitMs);
     const png = await captureCanvasPng(page);
-    return { png, errors };
+    let gbuf = null;
+    if (opts.gbuf) {
+      const worker = page.workers().find((w) => w.url().includes('pixiWorker'));
+      gbuf = worker ? await worker.evaluate(readGbufInWorker) : { error: 'no Pixi worker' };
+    }
+    return { png, errors, gbuf };
   } finally {
     await page.close();
     await server.close();
   }
+}
+
+/**
+ * Runs in the Pixi worker (--gbuf): the light's G-buffer targets as they stand (the last frame's), each RGBA8 texel's
+ * bytes in base64, read back exactly: a framebuffer over the texture and readPixels on WebGL, a copy to a mapped buffer
+ * on WebGPU.
+ */
+async function readGbufInWorker() {
+  const px = self.pixiRenderer;
+  const r = px?.pixiApp?.renderer;
+  const lighting = px?.lighting;
+  if (!r || !lighting) return { error: 'no renderer or lighting in the Pixi worker' };
+  const out = {};
+  for (const [name, rt] of [['face', lighting.faceRT], ['ids', lighting.faceIdsRT]]) {
+    if (!rt) continue;
+    const src = rt.source;
+    const w = src.pixelWidth;
+    const h = src.pixelHeight;
+    const bytes = new Uint8Array(w * h * 4);
+    if (r.gl) {
+      const gl = r.gl;
+      const glTex = r.texture.getGlSource(src)?.texture;
+      if (!glTex) { out[name] = { error: 'no GL texture' }; continue; }
+      const prev = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+      const fb = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, glTex, 0);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, prev);
+      gl.deleteFramebuffer(fb);
+    } else {
+      const device = r.gpu.device;
+      const tex = r.texture.getGpuSource(src);
+      const bpr = Math.ceil((w * 4) / 256) * 256;
+      const buf = device.createBuffer({ size: bpr * h, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+      const enc = device.createCommandEncoder();
+      enc.copyTextureToBuffer({ texture: tex }, { buffer: buf, bytesPerRow: bpr }, { width: w, height: h });
+      device.queue.submit([enc.finish()]);
+      await buf.mapAsync(GPUMapMode.READ);
+      const mapped = new Uint8Array(buf.getMappedRange());
+      for (let y = 0; y < h; y++) bytes.set(mapped.subarray(y * bpr, y * bpr + w * 4), y * w * 4);
+      buf.unmap();
+      buf.destroy();
+    }
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    out[name] = { w, h, b64: btoa(s) };
+  }
+  return out;
+}
+
+/** --gbuf: each target's texels that differ between the sides, the most a channel moves, and their bounding box. */
+function diffGbuf(a, b) {
+  const rows = [];
+  if (!a || !b || a.error || b.error) return [{ name: 'gbuf', error: a?.error || b?.error || 'no read-back' }];
+  for (const name of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const x = a[name];
+    const y = b[name];
+    if (!x || !y || x.error || y.error || x.w !== y.w || x.h !== y.h) {
+      rows.push({ name, error: `not comparable (${x?.error || y?.error || `${x?.w}x${x?.h} against ${y?.w}x${y?.h}`})` });
+      continue;
+    }
+    const p = Buffer.from(x.b64, 'base64');
+    const q = Buffer.from(y.b64, 'base64');
+    let differing = 0;
+    let written = 0;
+    let maxDelta = 0;
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -1;
+    let y1 = -1;
+    for (let i = 0; i < p.length; i += 4) {
+      if ((p[i] | p[i + 1] | p[i + 2] | p[i + 3]) !== 0) written++;
+      let d = 0;
+      for (let c = 0; c < 4; c++) d = Math.max(d, Math.abs(p[i + c] - q[i + c]));
+      if (d === 0) continue;
+      differing++;
+      if (d > maxDelta) maxDelta = d;
+      const t = i >> 2;
+      const tx = t % x.w;
+      const ty = (t / x.w) | 0;
+      if (tx < x0) x0 = tx;
+      if (tx > x1) x1 = tx;
+      if (ty < y0) y0 = ty;
+      if (ty > y1) y1 = ty;
+    }
+    rows.push({ name, texels: x.w * x.h, written, differing, maxDelta, box: differing ? [x0, y0, x1, y1] : null });
+  }
+  return rows;
 }
 
 /** One browser for one use, closed after it. */
@@ -135,11 +233,18 @@ async function main() {
     fs.writeFileSync(path.join(opts.save, 'b.png'), b.png);
   }
   const errors = [...a.errors, ...b.errors];
-  const same = diff.maxDelta <= opts.tolerance;
+  const gbuf = opts.gbuf ? diffGbuf(a.gbuf, b.gbuf) : [];
+  for (const row of gbuf) if (row.error) errors.push(`G-buffer ${row.name}: ${row.error}`);
+  const same = diff.maxDelta <= opts.tolerance && gbuf.every((row) => row.error || row.maxDelta <= opts.tolerance);
   const ok = errors.length === 0 && same !== opts.expectDiff;
+  const gbufText = gbuf
+    .filter((row) => !row.error)
+    .map((row) => `; G-buffer ${row.name}: ${row.differing} of ${row.texels} texels differ (${row.written} written on side A), max delta ${row.maxDelta}` +
+      (row.box ? ` in [${row.box.join(', ')}]` : ''))
+    .join('');
   console.log(
     `${ok ? 'PASS' : 'FAIL'} ${opts.sceneExport} [${opts.query.join(' ')}] a[${opts.queryA.join(' ')}] b[${opts.queryB.join(' ')}]: ` +
-      `${diff.differing} of ${diff.pixels} pixels differ, max delta ${diff.maxDelta}` +
+      `${diff.differing} of ${diff.pixels} pixels differ, max delta ${diff.maxDelta}${gbufText}` +
       (errors.length ? `; page errors: ${errors.slice(0, 3).join(' | ')}` : ''),
   );
   process.exitCode = ok ? 0 : 1;
