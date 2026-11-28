@@ -19,7 +19,11 @@
  *                   WebGPU), labelled by its first colour attachment (texture id, size, format, label or 'canvas') and
  *                   its first pipeline. A pass's time is its own: a command buffer reaches the GPU whole, so no pass
  *                   waits for the CPU inside (WebGL's timer ranges do). The frame's span on the GPU, from its first pass
- *                   to its last, also counts the gaps between its submits.
+ *                   to its last, also counts the gaps between its submits. The rows' ms a frame are a tick's: a tick the
+ *                   frame pacer skips draws nothing, so in a GPU-bound scene a drawn frame costs ticks / drawn frames
+ *                   times as much (E-568). The timeline line is a drawn frame's: its passes, the gaps inside a command
+ *                   buffer and before each other submit of the frame (with the KB the queue wrote before that submit),
+ *                   the gap before its first pass from the frame drawn before it, and the GPU's period between them.
  *   --gpu-draws     a timestamp before and after each draw and dispatch as well: writeTimestamp inside the pass, Chrome's
  *                   'chromium-experimental-timestamp-query-inside-passes', which the bench page asks the device for
  *                   (config.debug.gpuTimestampsInsidePasses). Each draw is labelled by its pass, its place in it, its
@@ -145,8 +149,27 @@ export function printResult(r) {
     const q = g.quantized === null ? '' : g.quantized > 0.9 ? ', QUANTIZED (65.5 or 100 us steps)' : '';
     const how = g.perDraw ? ' + a timestamp around each draw' : g.split ? ': each draw in a pass of its own' : '';
     console.log(`GPU time by pass (timestampWrites${how}${q}; ${g.invalid} invalid, ${g.lost} unread, ` +
-      `${g.skippedEncoders} encoders untimed): ${g.msPerFrame.toFixed(3)} ms a frame in passes; a frame's span on the GPU (first pass begin to last ` +
-      `pass end, median of ${g.framesTimed}): ${g.spanMsMedian.toFixed(3)} ms, its passes summed ${g.passSumMsMedian.toFixed(3)} ms`);
+      `${g.skippedEncoders} encoders untimed): ${g.msPerFrame.toFixed(3)} ms a tick in passes (the ticks the frame pacer skipped count); ` +
+      `a drawn frame's span on the GPU (first pass begin to last pass end, median of ${g.framesTimed}): ${g.spanMsMedian.toFixed(3)} ms, its passes ` +
+      `summed ${g.passSumMsMedian.toFixed(3)} ms`);
+    const t = g.timeline;
+    if (t && t.framesTimed > 0) {
+      // E-568: the rows below are ms a tick (a tick the frame pacer skips draws nothing); these are a drawn frame's.
+      const f = (v) => (Number.isFinite(v) ? v.toFixed(3) : '?');
+      console.log(`  a drawn frame (${t.framesTimed} timed; ${t.drawnFrames} drawn in ${t.ticks} ticks): passes ${f(t.passesMs)} ms, span ${f(t.spanMs)} ` +
+        `(median ${f(t.spanMsMedian)}): gaps inside a command buffer ${f(t.insideMs)}, before its other submits ${f(t.betweenMs)} ` +
+        `(${t.submits.toFixed(1)} submits), overlap ${f(t.overlapMs)}; before its first pass (${t.pairs} pairs) median ${f(t.beforeMsMedian)}, ` +
+        `mean ${f(t.beforeMsMean)} ms (${f(t.beforeKbMedian)} KB written before its first submit); the GPU's period ${f(t.periodMsMedian)} ms, ` +
+        `${Number.isFinite(t.busyShare) ? (t.busyShare * 100).toFixed(1) : '?'} % of it in passes`);
+      const q = (xs) => (xs?.length ? xs.map((v) => v.toFixed(2)).join(' / ') : '?');
+      console.log(`    before the first pass, min / 10 % / 25 % / median / 75 % / 90 % / max: ${q(t.beforeMsQuantiles)} ms`);
+      console.log(`    the worker: from the frame before last reported done to the first submit ${q(t.reactMsQuantiles)} ms (mean ` +
+        `${f(t.reactMsMean)}); first to last submit, median ${f(t.recordMsMedian)} ms`);
+      for (const s of t.bySubmit.slice(0, 6)) {
+        console.log(`    submit ${s.submit} of the frame (${s.frames} frames): ${f(s.gapMsMean)} ms before its first pass, ${f(s.kbMedian)} KB written before it`);
+      }
+      for (const row of t.gapsBefore.slice(0, 6)) console.log(`    ${f(row.msPerDrawnFrame)} ms a drawn frame of gaps before ${row.key}`);
+    }
     if (!g.perDraw && !g.split && !g.insidePasses) console.log('  (no timestamps inside passes on this device: pass times only; --split-passes times each draw in a pass of its own)');
     if (g.split) {
       const e = g.passes.reduce((t, p) => [t[0] + p.emptyPassNs, t[1] + p.emptyPasses], [0, 0]);

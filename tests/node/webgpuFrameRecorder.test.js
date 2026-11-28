@@ -158,8 +158,11 @@ class GPUCommandEncoder {
     return new GPUCommandBuffer(this.ops);
   }
 }
+// A submit reaches the GPU 7 us after the work before it (E-568's timeline reads it as the gap before each submit).
+const SUBMIT_NS = 7000;
 class GPUQueue {
   submit(cbs) {
+    tick(SUBMIT_NS);
     for (const cb of cbs) for (const op of cb.ops) op();
   }
   writeBuffer() {}
@@ -341,6 +344,29 @@ test('--gpu-passes times passes only; the counts mode writes no timestamp', asyn
   assert.equal(c.perFrame.renderPasses, 3);
   assert.equal(c.perFrame.computePasses, 1);
   assert.equal(writesWhileRead, 0);
+});
+
+test('E-568: a drawn frame\'s timeline splits its span into passes and the gaps inside a command buffer, before its other submits and before the frame', async () => {
+  const t = (await record('passes')).gpu.timeline;
+  assert.ok(t.framesTimed >= 3, `${t.framesTimed} frames timed`);
+  assert.ok(t.pairs >= 2, `${t.pairs} pairs`);
+  // The light pass (125.01 us), the colour pass (635.5), the empty pass (25) in one command buffer; the compute pass
+  // (89) in a second one, 7 us after the first's end; the next frame's first submit 7 us after that.
+  near(t.passesMs, 0.87451, 'the passes');
+  near(t.insideMs, 0, 'the gaps inside a command buffer');
+  near(t.betweenMs, SUBMIT_NS / 1e6, 'the gap before the frame\'s second submit');
+  near(t.overlapMs, 0, 'no overlap');
+  near(t.spanMs, 0.87451 + SUBMIT_NS / 1e6, 'the span');
+  near(t.submits, 2, 'submits a drawn frame');
+  near(t.beforeMsMedian, SUBMIT_NS / 1e6, 'the gap before the frame');
+  near(t.periodMsMedian, 0.87451 + 2 * SUBMIT_NS / 1e6, 'the GPU\'s period');
+  near(t.busyShare, 0.87451 / (0.87451 + 2 * SUBMIT_NS / 1e6), 'the passes\' share of the period');
+  assert.equal(t.beforeMsQuantiles.length, 7);
+  near(t.beforeMsQuantiles[0], SUBMIT_NS / 1e6, 'the least gap before a frame');
+  assert.ok(t.recordMsMedian >= 0, `first to last submit ${t.recordMsMedian}`);
+  assert.deepEqual(t.bySubmit.map((s) => s.submit), [2]);
+  near(t.bySubmit[0].gapMsMean, SUBMIT_NS / 1e6, 'the gap before submit 2');
+  assert.match(t.gapsBefore[0].key, /weed-statics-scatter/);
 });
 
 test('--split-passes times each draw in a pass of its own, with the caller\'s state set again and its clear kept', async () => {
