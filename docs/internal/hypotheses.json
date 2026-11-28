@@ -26327,7 +26327,9 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2068"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-28",
@@ -45444,6 +45446,21 @@
         "2905b701",
         "aedcbc5b",
         "49fd4a17"
+      ]
+    },
+    {
+      "id": "R-2068",
+      "date": "2026-11-28",
+      "time": "09:20",
+      "timeFrom": "recorded",
+      "title": "Part 1 kept: the shadow columns' slots and the GPU particle fallback's ring STATIC on WebGL (columns -2.7 to -8 % a draw on the GTX 1650; the fallback 35 -> 60 fps at 1M records); decals left (ANGLE already binds them); the sprite batch is part 2",
+      "verdict": "kept",
+      "text": "An agent did E-565's first part on opt/e565 (77eb9c6f the tools: gpuProcessTrace --channel, webglParticleUploadKernel's hint knob; 5c30e822 shadow columns; e4309247 GPU particles), merged to main.\n- **When the hint matters** (ANGLE's own D3D11 source read): ANGLE switches a DYNAMIC buffer to direct binding by itself when its draws read more than three times its size in vertices between two writes, and keeps it so until the next bufferData (Pixi's later updates are bufferSubData). So the hint only changes buffers ANGLE never switches.\n- **Shadow columns' ring slots** (src/render/pixi/shadowMaps.js): every row changes at each use; a slot drawn once (sun) or twice (lamps, ceiling). ANGLE switched slots of up to 512 rows (sun) or 2 048 (lamps) at first use; bigger ones streamed every draw. STATIC on WebGL: sunShadowMapStress, 2 573 rows, GTX 1650 6.557, 6.535 / 6.555, 6.555 -> 6.362, 6.401 / 6.334, 6.397 ms (-2.7 %, 1785 MHz P0 both), Radeon (Vega, Ryzen 7 4800H) level (15.57-15.61 -> 15.54-15.57); ?lamps=256&hour=22, 3 840 rows, map and ceiling draws GTX 8.21/6.87, 8.26/6.93 -> 7.68/6.34, 7.68/6.35 (-6.6 %, -8.1 %), Radeon level; ?lamps=16 (240 rows, already switched) level. Predator light3d crowd 2.5 makes no column draw. Chrome's GPU process level (the cost was the discrete GPU reading streamed rows).\n- **GPU particle ring buffer** (src/render/gpuParticleBatch.js): only in the instance-attribute fallback (a ring too big for MAX_TEXTURE_SIZE, or no record texture; WebGL normally uses the record texture, E-157). Kernel at 1M records, synced frame ms, no upload / 3 500 a frame: DYNAMIC 51.0/51.0 (GTX), 51.7/53.4 (Radeon); STATIC 5.4/21.1, 10.4/17.9; STATIC with every row each frame 43.0, 41.4; record texture 5.5/7.1, 12.4/12.4. With the fallback forced: gpuGalaxyScene particles=1048576 GTX 107, 106 -> 180, 180 frames in 3 s (about 35 -> 60 fps), Radeon 112, 117 -> 181, 181; its GPU process GTX 954.5, 925.6 -> 575.1, 601.7 ms/s, Radeon 935.7, 928.3 -> 141.0, 138.2; the cost: the frame's first particle draw on the GTX 0.148, 0.144 -> 0.248, 0.237 ms (the ring's copy). The texture path unchanged.\n- **Decal instances** (src/render/pixi/decalTiles.js): left DYNAMIC: ANGLE switches it after about 97 unchanged draws and keeps it; Predator level either way.\n- **Pictures** --vs main: dxCaptureScene (default, hour=22), light3dCompareScene still=1, particleCaptureScene, both backends: 0 pixels (dxCaptureScene hour=22 WebGL headless is nondeterministic on main itself, 4 pixels at delta 1); GPU particles in lockstep (galaxy, stress sort 1 and 0, both backends, and the forced fallback on WebGL): 0 pixels. Tests: node 3723/0, demos 149/0; hints per backend checked in sunShadowMap.test.js and gpuParticleBatch.test.js.\n- Open: the sun columns' draw is vertex work (2 573 rows x 2 304 vertices, about 5.9 M vertex runs a frame: 6.4 ms GTX, 15.5 Radeon in sunShadowMapStressScene; SUN_MAP_COLUMNS = 24), E-461's twin for the sun; the sprite batch's buffers are part 2.",
+      "commits": [
+        "77eb9c6f",
+        "5c30e822",
+        "e4309247",
+        "8e74106b"
       ]
     }
   ],
