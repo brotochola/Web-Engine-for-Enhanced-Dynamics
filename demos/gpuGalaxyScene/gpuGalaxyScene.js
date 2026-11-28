@@ -5,7 +5,7 @@
 // turn, so the dots each one throws out lie on a spiral. The galaxy follows the mouse.
 //   ?particles=<n>       the layer's maxParticles, split between the arms (default 4 194 304)
 //   ?arms=<n>            logic workers, one arm each (default 4)
-//   ?backend=webgl       Pixi's WebGL backend (default WebGPU, the engine's)
+//   ?backend=webgpu      Pixi's WebGPU backend, or webgl (default the engine's: WebGL here)
 //   ?batchMs=<n>         an arm throws its dots once every n ms of the clock, not every tick (default 0)
 
 import WEED from '/src/index.js';
@@ -20,7 +20,8 @@ function param(name, fallback) {
 
 const PARTICLES = Math.max(1024, parseInt(param('particles', '4194304'), 10) || 4194304);
 const ARMS = Math.max(1, Math.min(8, parseInt(param('arms', '4'), 10) || 4));
-const BACKEND = param('backend', 'webgpu') === 'webgl' ? 'webgl' : 'webgpu';
+/** null leaves renderer.backend unset: the engine's default, WebGL for this scene (no compute, no WGSL-only look). */
+const BACKEND = ['webgl', 'webgpu'].includes(param('backend', null)) ? param('backend', null) : null;
 const BATCH_MS = Math.max(0, Math.min(50, Number(param('batchMs', '0')) || 0));
 
 const WORLD_W = typeof globalThis.innerWidth === 'number' ? globalThis.innerWidth : 1920;
