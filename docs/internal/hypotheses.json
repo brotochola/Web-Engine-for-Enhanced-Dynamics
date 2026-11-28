@@ -22496,10 +22496,10 @@
     {
       "id": "DX-BACKENDDEFAULT",
       "title": "Decide the default backend with numbers: the engine defaults to WebGPU, Pixi to WebGL since April 2024 (#10367) and still in 8.23 (nice to have)",
-      "status": "open",
+      "status": "kept",
       "statusText": "Nice to have, no rush (owner, 2026-11-17); after DX-PIXI823",
       "date": "2026-11-17",
-      "result": "Pixi 8.23's autoDetectRenderer tries webgl, webgpu, canvas in that order; the engine's renderer.backend default is 'webgpu' (configDefaults.js). R-1215: Predator by night costs the GPU about the same on both (5.88 against 6.04 ms), with two submits per render call on WebGPU (E-464).",
+      "result": "RENDERER_DEFAULTS.backend null = WebGL unless the scene needs WebGPU (resolveDefaultRendererBackend before the workers boot); colliderRotation, parentStress and gpuGalaxy moved to WebGL, pictures right on both backends (05485fb6)",
       "next": "After DX-PIXI823: the owner scenes on both backends (Pixi STEP_MS, GPU by pass, first-frame time) and M14's captures; then keep WebGPU, default to WebGL and take WebGPU where compute layers need it, or choose by adapter.",
       "area": "render",
       "kind": "dx",
@@ -22512,7 +22512,8 @@
         "backend default"
       ],
       "records": [
-        "R-2082"
+        "R-2082",
+        "R-2083"
       ]
     },
     {
@@ -45750,6 +45751,20 @@
       "commits": [
         "858da18a",
         "fdb29d0d"
+      ]
+    },
+    {
+      "id": "R-2083",
+      "date": "2026-11-28",
+      "time": "18:21",
+      "timeFrom": "recorded",
+      "title": "Done (the owner's OK on R-2082): renderer.backend unset draws with WebGL, or WebGPU where the scene needs it (a compute layer, a WGSL-only look) with one console line; 'webgl', 'webgpu', 'auto' unchanged; gpuGalaxyScene takes the default",
+      "verdict": "kept",
+      "text": "An agent built it on dx/backenddefault from main cd8b719d (71f9bd42 the change: normalizeRendererBackend returns null for unset; resolveDefaultRendererBackend gives 'webgl', or 'webgpu' when a layer has shader.compute or a look with only a WGSL version, by the same detection as 'auto' (lookHasWgsl became lookVersions {wgsl, glsl}, 'auto' unchanged), with one console.info line saying why; scene.init resolves it right after 'auto', before bootSceneWorkers; RENDERER_DEFAULTS.backend null keeps the key known to the config check and keeps an explicit 'webgl' + compute an error; types, bible_of_weed_js.md, COMPUTE_LAYERS.md, README; tests/node/rendererBackendDefault.test.js on real code including Scene.init with stub workers; 1271cf90 gpuGalaxyScene leaves the backend unset unless ?backend= is given). Scenes that relied on the default: colliderRotationScene and parentStressScene (WebGPU -> WebGL), gpuGalaxy (by 1271cf90); captures on both backends look the same, no page errors; BurningBoxes with its backend removed went WebGPU (layer \"fire\" has a compute shader), BadPiggies went WebGPU (layer \"water\"'s look shader has only a WGSL version). Tests: node 3751/0, demos 149/0, bundles 373/0 each. Re-measure the default if E-568 (WebGPU frames leaving the GPU idle) changes WebGPU's numbers.",
+      "commits": [
+        "71f9bd42",
+        "1271cf90",
+        "05485fb6"
       ]
     }
   ],
