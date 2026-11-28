@@ -25,7 +25,7 @@ async function pagePack(assets, { unshadedGlows, twinFormat }) {
 
 test('the worker\'s pack job: the page\'s json, pixels, twin page and decal textures', async () => {
   for (const seed of [1, 2, 3]) {
-    for (const [unshadedGlows, twinFormat] of [[false, 'heightAndNormal'], [true, 'heightAndHalfNormal']]) {
+    for (const [unshadedGlows, twinFormat] of [[false, 'heightAndNormal'], [true, 'heightOnly']]) {
       const { files, assets } = packScene(seed);
       await withMemCanvas(() => withFetch(files, async () => {
         const { packed, decals } = await pagePack(assets, { unshadedGlows, twinFormat });

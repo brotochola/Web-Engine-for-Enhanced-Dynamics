@@ -524,11 +524,11 @@ export type SceneConfig = Record<string, unknown> & {
      * E-519): by the maps the sheets bring, 'normalOnly' (2 bytes a texel, the same picture) where every sheet with maps
      * brings a normalMap alone, else 'heightAndNormal'. To force one (E-497): 'heightAndNormal' RGBA8, a height and a
      * normal a texel; 'heightOnly' heights alone, 2 bytes a texel, normals from the heights in the shader (a sheet with a
-     * normalMap keeps 'heightAndNormal', with a warning; the G-buffer pays for the Sobel); 'heightAndHalfNormal' the
-     * heights and the normals at half resolution; 'normalOnly' normals alone (a sheet with a heightMap or reliefMap keeps
-     * 'heightAndNormal', with a warning). Any other value is 'heightAndNormal', with a warning.
+     * normalMap keeps 'heightAndNormal', with a warning; the G-buffer pays for the Sobel); 'normalOnly' normals alone (a
+     * sheet with a heightMap or reliefMap keeps 'heightAndNormal', with a warning). Any other value is 'heightAndNormal',
+     * with a warning.
      */
-    twinFormat?: 'auto' | 'heightAndNormal' | 'heightOnly' | 'heightAndHalfNormal' | 'normalOnly';
+    twinFormat?: 'auto' | 'heightAndNormal' | 'heightOnly' | 'normalOnly';
     /** The atlas's largest width in px (default 4096). */
     maxAtlasWidth?: number;
     /** The atlas's largest height in px (default 4096). */
@@ -1059,7 +1059,7 @@ export interface BigAtlasJsonMeta {
   /** E-496: the twin page's own size; each frame with maps has its window in it (its json frame's `maps`). */
   mapsSize?: { w: number; h: number };
   /** E-497: the twin page's format, when it is not 'heightAndNormal'. */
-  mapsFormat?: 'heightOnly' | 'heightAndHalfNormal' | 'normalOnly';
+  mapsFormat?: 'heightOnly' | 'normalOnly';
   /** DX-UNSHADED: a sheet of the atlas is unshaded (its frames say so: their json frame's `unshaded`). */
   unshaded?: boolean;
 }
@@ -1074,7 +1074,7 @@ export interface SpriteSheetCreateBigAtlasOptions {
   /** DX-MAPS: also return the twin page's texels as they are (`mapsTexels`), for the bake. Default false. */
   keepMapsTexels?: boolean;
   /** E-497: the twin page's format (config.assets.twinFormat). Default 'auto'. */
-  twinFormat?: 'auto' | 'heightAndNormal' | 'heightOnly' | 'heightAndHalfNormal' | 'normalOnly';
+  twinFormat?: 'auto' | 'heightAndNormal' | 'heightOnly' | 'normalOnly';
   /** DX-MAPCAMERA: the scene's camera (config.camera): a sheet drawn for another one has its heights scaled to it. */
   camera?: { pitch?: number; floorScaleY?: number; heightScaleY?: number } | null;
   /** DX-GLOWRADIUS: the light gradient's frame is unshaded (a lit scene whose halos join the entities). Default false. */
