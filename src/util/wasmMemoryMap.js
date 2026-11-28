@@ -311,6 +311,8 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'pixiKeyTexUpdates', owner: 'Pixi', bytes: (pixiExtra && (pixiExtra.keyRows | 0) > 0 ? n : 0) * PIXI_KEYED_TEX_BYTES },
       // E-492: what its statics hold, a key's words each (gpuPack.c KEYED_HELD_WORDS), which the keyed pack compares with.
       { name: 'pixiKeyHeld', owner: 'Pixi', bytes: (pixiExtra ? pixiExtra.keyRows | 0 : 0) * PIXI_KEYED_HELD_BYTES },
+      // E-193: the keyed pack's marks, a bit a queue row (gpuPackClient.js keyedMarksBytes), its scratch.
+      { name: 'pixiKeyMarks', owner: 'Pixi', bytes: pixiExtra && (pixiExtra.keyRows | 0) > 0 ? ((n + 31) >>> 5) * 4 : 0 },
     );
   }
   if (collect) {

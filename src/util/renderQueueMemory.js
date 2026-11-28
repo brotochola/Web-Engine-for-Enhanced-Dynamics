@@ -153,6 +153,8 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         pixiKeyTexUpdatesByte: keyed && r.pixiKeyTexUpdates && r.pixiKeyTexUpdates.bytes > 0 ? r.pixiKeyTexUpdates.byte : -1,
         // E-492: the words its statics hold, a key's each (pixiKeyRows keys), -1 without keyed frames.
         pixiKeyHeldByte: keyed && r.pixiKeyHeld && r.pixiKeyHeld.bytes > 0 ? r.pixiKeyHeld.byte : -1,
+        // E-193: the keyed pack's marks, a bit a queue row (indexCap rows), -1 without keyed frames.
+        pixiKeyMarksByte: keyed && r.pixiKeyMarks && r.pixiKeyMarks.bytes > 0 ? r.pixiKeyMarks.byte : -1,
         // E-372: pre-render's sun frames' region (gpuPackClient.js keyedSunViews), -1 without DirectionalSprite.
         keyedSunByte: r.keyedSun ? r.keyedSun.byte : -1,
         // W10: each sorting worker's painter state (null: that worker sorts in JS on arrays of its own).
