@@ -22,7 +22,7 @@ import {
 } from '../../src/render/gpuParticleBatch.js';
 import { installInstanceRangeDraw } from '../../src/render/instanceRangeDraw.js';
 import { RingStaging } from '../../src/render/webgpu/ringStaging.js';
-import { Texture, TextureSource } from '../../src/vendor/pixi.min.js';
+import { BufferUsage, Texture, TextureSource } from '../../src/vendor/pixi.min.js';
 import { GlBufferSystem } from '../../node_modules/pixi.js/lib/rendering/renderers/gl/buffer/GlBufferSystem.mjs';
 import { GpuBufferSystem } from '../../node_modules/pixi.js/lib/rendering/renderers/gpu/buffer/GpuBufferSystem.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
@@ -80,6 +80,7 @@ test('a frame uploads only the records published since the last one, straight fr
   try {
     assert.equal(draw.buffer.data, draw.ring.records, 'the buffer\'s data is the ring in the shared memory (E-488)');
     assert.ok(draw.buffer.data.buffer instanceof SharedArrayBuffer);
+    assert.equal(draw.buffer.descriptor.usage & BufferUsage.STATIC, 0, 'E-565: WebGPU\'s buffer takes no STATIC hint');
     emit(10, 1000);
     batch.update(clockNow());
     assert.equal(draw.buffer._updateOffset, 0);
@@ -428,6 +429,8 @@ test('a layer whose rings need a texture past the GPU limit draws from instance 
     assert.equal(made, 0, 'no texture made');
     assert.notEqual(draw.buffer, null, 'the instance buffer, as before');
     assert.equal(draw.records, null);
+    // E-565: STATIC, so ANGLE binds it directly instead of streaming every drawn record at every draw.
+    assert.ok((draw.buffer.descriptor.usage & BufferUsage.STATIC) !== 0, 'STATIC on WebGL');
     assert.ok(warnings.some((m) => /draws from instance attributes/.test(m) && /2048 texels/.test(m)), warnings.join(' | '));
   } finally {
     console.warn = warn;
