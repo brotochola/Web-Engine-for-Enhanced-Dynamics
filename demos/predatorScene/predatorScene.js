@@ -127,6 +127,9 @@ export class PredatorScene extends WEED.Scene {
     worldWidth: 10000,
     worldHeight: 5000,
     seed: 123456,
+    // E-546: `?entityIdWidth=32` runs the scene on 32-bit entity ids at a crowd whose pools still fit 16-bit ones, to weigh
+    // what the wider ids cost in the same battle; without it the engine's 'auto' takes 32 only once the pools pass 65 535.
+    ...(predatorSearchParam('entityIdWidth') === '32' ? { entityIdWidth: 32 } : {}),
 
     debug: {
       maxDebugDrawEntries: 30192,
