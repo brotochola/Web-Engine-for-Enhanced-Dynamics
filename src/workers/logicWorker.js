@@ -80,7 +80,7 @@ import {
   drainJointBreakRing,
   initialJointBreakCursor,
 } from '../box2d/box2dJointBreakRing.js';
-import { bindBodySyncBuffers } from '../box2d/box2dBodySync.js';
+import { bindBodySyncBuffers, openBodyDirtyBatch, flushBodyDirtyBatch } from '../box2d/box2dBodySync.js';
 import { mergeSortedIntoActiveList, removeSortedFromActiveList } from '../util/gameObjectActiveState.js';
 import {
   SPAWN_CMD_KIND,
@@ -3430,8 +3430,11 @@ class LogicWorker extends AbstractWorker {
           }
           this._pendingDrainExtras = extras;
         }
+        // E-487: the start's spawns publish their body marks together, after the drain.
+        openBodyDirtyBatch();
         this._drainSpawnCommandRing();
         this.processListUpdates();
+        flushBodyDirtyBatch();
         self.postMessage({ msg: 'drainSpawnCommandsComplete', workerIndex: 0 });
         break;
       }

@@ -107,7 +107,9 @@ import {
   bodyLifecyclePending,
   markBodyDirty,
   beginBodyDirtyDeferred,
-  endBodyDirtyDeferred,
+  endSpawnDirtyWindow,
+  releaseSpawnMarks,
+  publishSpawnLifecycle,
   bodyGenerationOf,
   setBodyRemadeHook,
 } from '../box2d/box2dBodySync.js';
@@ -3596,7 +3598,8 @@ export class GameObject {
       }
       spawnSetUp = true;
     } finally {
-      endBodyDirtyDeferred();
+      // E-487: a spawn that set up keeps its own marks for its activation's LIFECYCLE (one publish, below).
+      endSpawnDirtyWindow(spawnSetUp ? i : -1);
       if (spawnSlot) {
         abortedHere = innermostSpawnAborted();
         leaveSpawnHere();
@@ -3618,6 +3621,8 @@ export class GameObject {
     }
 
     if (abortedHere || (instance !== null && instance._spawnAborted)) {
+      // E-487: the marks its window kept go out now, as its window's end sent them.
+      releaseSpawnMarks(i);
       if (instance !== null) instance._spawnAborted = false;
       // DX-PARENT: children it spawned are orphans (physics finds them and logic0 despawns them).
       if (pendingLinkCount !== 0) endPendingLinks(i, false);
@@ -3649,7 +3654,9 @@ export class GameObject {
     if (pendingLinkCount !== 0) endPendingLinks(i, true);
     // A ShadowCaster's volume given in onSpawned draws with the entity's MeshRenderer row, its own or the volume's.
     if (has.MeshRenderer || (has.ShadowCaster && holdsVolume(i))) MeshRenderer.active[i] = 1;
-    if (hasBody) markBodyDirty(i, BODY_DIRTY.LIFECYCLE, true);
+    // E-487: with the marks its window kept, in one publish (a body-less one's marks go out as its window sent them).
+    if (hasBody) publishSpawnLifecycle(i);
+    else releaseSpawnMarks(i);
     // E-127: pre-render bins the static scenery again, now that this one is active where onSpawned put it.
     if (EntityClass.isStatic === true) {
       staticSceneryChanged();
