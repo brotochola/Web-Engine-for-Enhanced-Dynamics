@@ -26551,13 +26551,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2092"
+      ],
       "refs": [],
-      "result": "",
+      "result": "gpuGalaxy WebGPU: GTX 1650 2.62 -> 3.87 ns a particle, Radeon 7.70 -> 11.60 (draw plus pass); pictures identical (3da062b4, parked)",
       "date": "2026-11-28",
       "id": "E-574",
       "title": "GPU particles evaluate each particle four times, once a corner, in the vertex stage (gpuGalaxy's vertex stage alone 6.9 ns a particle on the Radeon after E-570, most of the draw): a compute pre-pass evaluating each live particle once (position, size, colour, frame) and a light vertex stage reading the result",
-      "status": "open",
+      "status": "dropped",
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-28 by the E-570 agent (R-2088); WebGPU first (compute); WebGL would need transform feedback or a texture pass",
@@ -45988,6 +45990,18 @@
       "title": "Closed: phases 0 and 1 built (0.14.0); phase 2 (the DX-SUNMASK prototype), 3 (point lights, DX-VOLLIGHTS) and 4 (shadowMode 'light') are done another way by DX-LIGHT3D and E-531: volumes cast in the sun's and the lamps' shadow maps, a shadow removes only the sun's light, sprites receive it (DX-VOLRECEIVE, R-2077)",
       "verdict": "superseded",
       "text": "DX_VOLUME_DESIGN.md's phases 2-4 asked for the sun's shadow inside the light sum (phase 2's prototype, phase 4's shadowMode 'light': a lamp lights a house's shadow, crossings count once) and for point lights' volume shadows (phase 3, worked out as DX-VOLLIGHTS, itself superseded 2026-11-17). Since DX-LIGHT3D (2026-11-15) and E-531 (the classic shadow layer removed, maps only), volumes draw into the sun's map and the lamps' map, a shadow takes out shadowAlpha of the sun's light only (lamps keep lighting it), and a sprite in a volume's shadow is darkened as high as it reaches (R-2077). The volumeShadows layer stays the cheap floor-only path without shadowsEnabled, with the map's length and darkness since N-468 (R-2081)."
+    },
+    {
+      "id": "R-2092",
+      "date": "2026-11-28",
+      "time": "22:18",
+      "timeFrom": "recorded",
+      "title": "Not kept: a compute pre-pass evaluating each GPU particle once costs about 50 % more GPU a particle on both GPUs (memory-bound: 176 bytes a particle), where the four corners' math was nearly free; parked on opt/e574-eval",
+      "verdict": "dropped",
+      "text": "The E-570 agent tried E-574 on WebGPU from main c65b081a; not kept, parked on opt/e574-eval (3da062b4).\n- **Premise** (webgpuFrameRecorder --split-passes, gpuGalaxy, ns a particle, two runs a side; \"vertex stage alone\" = zero-size quads; \"stub\" = a vertex stage that only reads a precomputed record and expands the corner, zero-size quads): GTX 1650 whole draw 2.60, vertex stage 1.37, stub 1.22 (at most 0.15 ns of 2.6 to save); Radeon (Vega, Ryzen 7 4800H) 7.63, 6.68, 2.93 (up to about 3.7 ns before the pass's own cost): built for the Radeon.\n- **Prototype:** src/render/webgpu/gpuParticleEval.js, a compute pass recorded in the frame's encoder after the ring uploads, evaluating each record of every ring's live window once with gpuParticle.wgsl's own vertex text (a cornerWorld function), writing 64 bytes a slot (four corners, the uv rect, the colour); the draw reads the record's time first, then its corner from that buffer. WebGL unchanged; no API change. Lockstep pictures (galaxy, stressSort1, stressSort0, WebGL and WebGPU, GTX): 0 px, A against A 0.\n- **Measured** (WebGPU, ns a particle, two runs a side): GTX draws 2.62 -> 2.57 plus the compute pass 1.29: 3.87 (+48 %); Radeon draws 7.70 -> 5.47 plus 6.12: 11.60 (+51 %). The pass is memory-bound: 176 bytes a particle (the 112-byte record read, 64 written), about 136 GB/s on the GTX and 29 GB/s on the Radeon, each memory's rate; the old draw's four corners read the record from memory once, so its extra math was nearly free. Even a smaller output loses: on the Radeon reading the record a second time (about 3.9 ns) costs more than the 2.2 ns the draw saved; on the GTX the draw is bound by fill. No drawn-fps sitting: with 50 % more GPU a particle in a GPU-bound scene fps can only fall.\n- Open (no item): sharing one particle's evaluation across its four vertices with subgroup operations, ALU only, portability doubtful.",
+      "commits": [
+        "3da062b4"
+      ]
     }
   ],
   "leads": [
