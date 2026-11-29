@@ -10841,7 +10841,7 @@
     {
       "id": "DX-VOLUME",
       "title": "VolumeShadowCaster: a component that declares an object's volume, for the sun and point lights",
-      "status": "open",
+      "status": "superseded",
       "statusText": "Phases 0 and 1 merged to main (e54f701f), released in 0.14.0; phases 2 to 4 are a plan, phase 3 worked out as DX-VOLLIGHTS",
       "date": "2026-11-05",
       "result": "As many frames as meshes by hand and renderer -5.0 % at 20 000 houses; in the game, renderer -14.7 % by day. The pictures are equal to the pixel.",
@@ -10863,7 +10863,8 @@
         "R-0847",
         "R-0848",
         "R-0853",
-        "R-0860"
+        "R-0860",
+        "R-2091"
       ]
     },
     {
@@ -26513,13 +26514,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2090"
+      ],
       "refs": [],
-      "result": "",
+      "result": "No-go at the premise (R-2090): E-572 the floor cache would be redrawn every few frames; E-571 net about 0-0.1 ms",
       "date": "2026-11-28",
       "id": "E-571",
       "title": "People's sprites draw their trimmed rectangles, of which only 36 % is solid (Predator crowd 2.5 at zoom 0.216: 2.15 screens drawn for 0.77 of solid texels): a tighter outline (a hull per frame) could cut about 30 % of their fill, about -0.4 ms on both GPUs",
-      "status": "open",
+      "status": "dropped",
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-28 by E-400's step 0 (R-2086); speculative: needs hull data in the atlas and more vertices an instance in the sprite, G-buffer and shadow programs",
@@ -26530,13 +26533,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2090"
+      ],
       "refs": [],
-      "result": "",
+      "result": "No-go at the premise (R-2090): E-572 the floor cache would be redrawn every few frames; E-571 net about 0-0.1 ms",
       "date": "2026-11-28",
       "id": "E-572",
       "title": "Decal tiles drawn every frame over the cached floor (0.12-0.22 ms on the GTX 1650, 0.36-0.39 on the Radeon in Predator crowd 2.5): folded into the floor's cached picture while they don't change",
-      "status": "open",
+      "status": "dropped",
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-28 by E-400's step 0 (R-2086); pays only while no new decal is stamped",
@@ -45961,6 +45966,28 @@
         "8a1e7fa0",
         "6d3c4318"
       ]
+    },
+    {
+      "id": "R-2090",
+      "date": "2026-11-28",
+      "time": "21:10",
+      "timeFrom": "recorded",
+      "title": "Both premises no-go: decal tiles change in 35-53 % of a fight's frames (E-572); a hull leaves out only 16-23 % of the drawn rectangles and its vertices eat the fill saved (E-571, net 0-0.1 ms)",
+      "verdict": "dropped",
+      "text": "The E-378 agent measured both premises on bench/e571-e572 (efc2944c tests/bench/decalDirtyProbe.mjs: decal tiles dirty and uploaded frame by frame in the Pixi worker, --from-save; 2c17a2b2 tests/bench/spriteHullProbe.mjs: for every frame a scene draws, weighted by draws, its rectangle, covered and solid texels, convex hull and the smallest 8-gon and 6-gon clipped to the rectangle), merged to main. No engine change.\n- **E-572 (decal tiles folded into the cached floor): no-go.** Predator crowd=2.5, 60 s (3 600 frames), 800 tiles: by day from the first frames 65.4 % of frames with no tile dirty, clean runs median 1 / p90 4 / longest 1 434 frames, tiles dirty when stamping median 2 / p90 92; light3d hour=22 46.8 %, runs 1 / 5 / 104, 2 / 90; from a save after 60 s by day 100 % (no uploads), light3d 93.3 % (2 / 9 / 2 618, 1 / 2). The barrio (hour=22) has decals off. The decal layer's draw: Predator by day GTX 1650 0.137 ms (525 MHz, P3), Radeon (Vega, Ryzen 7 4800H) 0.416; light3d night 0.095 (1 755 MHz), 0.346. In a fight 35-53 % of frames stamp and clean stretches are 1-5 frames: the cache would be redrawn every few frames (floor plus decals, up to about 90 tiles at once); at most 0.09-0.27 ms a frame by day, less than the redraws; it pays only in calm stretches and gives nothing in the barrio.\n- **E-571 (hull outlines for sprites): no-go.** Left out of the drawn rectangles (Predator 204 distinct frames, about 34 800 instances a frame; barrio 1 249 frames, about 11 700): Predator weighted by draws covered 58 %, solid 53 %, the convex hull leaves out 22.8 %, an 8-gon 22.2 %, a 6-gon 20.8 % (unweighted 17.7 / 16.8 / 15.7 %); barrio weighted covered 70 %, 16.8 / 16.4 / 15.9 %. R-2086's 36 % \"solid\" counted alpha 255 only. The people's draw by day 1.07-1.08 ms on the GTX 1650 (525 MHz), 0.94-0.95 on the Radeon; at the 82-83 % pixel share the fill saved is at most about 21 % of the pixel cost (about 0.19 ms GTX, 0.16 Radeon), while 6-8 vertices an instance multiply the 17-18 % vertex part by 1.5-3 (+0.1-0.2 ms GTX, +0.08-0.16 Radeon): net about 0 to 0.1 ms, and the light3d passes (Predator's G-buffer pass 42 % vertex work on the GTX) would need the hull too.",
+      "commits": [
+        "efc2944c",
+        "2c17a2b2"
+      ]
+    },
+    {
+      "id": "R-2091",
+      "date": "2026-11-28",
+      "time": "21:10",
+      "timeFrom": "recorded",
+      "title": "Closed: phases 0 and 1 built (0.14.0); phase 2 (the DX-SUNMASK prototype), 3 (point lights, DX-VOLLIGHTS) and 4 (shadowMode 'light') are done another way by DX-LIGHT3D and E-531: volumes cast in the sun's and the lamps' shadow maps, a shadow removes only the sun's light, sprites receive it (DX-VOLRECEIVE, R-2077)",
+      "verdict": "superseded",
+      "text": "DX_VOLUME_DESIGN.md's phases 2-4 asked for the sun's shadow inside the light sum (phase 2's prototype, phase 4's shadowMode 'light': a lamp lights a house's shadow, crossings count once) and for point lights' volume shadows (phase 3, worked out as DX-VOLLIGHTS, itself superseded 2026-11-17). Since DX-LIGHT3D (2026-11-15) and E-531 (the classic shadow layer removed, maps only), volumes draw into the sun's map and the lamps' map, a shadow takes out shadowAlpha of the sun's light only (lamps keep lighting it), and a sprite in a volume's shadow is darkened as high as it reaches (R-2077). The volumeShadows layer stays the cheap floor-only path without shadowsEnabled, with the map's length and darkness since N-468 (R-2081)."
     }
   ],
   "leads": [
