@@ -313,6 +313,10 @@ function buildBenchmarkOptions(cliArgs) {
       throw new Error(`benchmark: --camera-zoom takes min or a positive zoom, not "${raw}"`);
     }
   }
+  // --series-ms <n>: the report's `series` holds every worker's exact window over each n ms of the run, warm-up
+  // included (frames, mean work, p95, longest, long frames) and ACTIVE_PARTICLES: an emergent scene's load over time.
+  const seriesMs =
+    cliArgs['series-ms'] !== undefined ? toPositiveIntegerStrict(cliArgs['series-ms'], 'seriesMs', 0) : 0;
 
   return {
     warmupMs,
@@ -329,6 +333,7 @@ function buildBenchmarkOptions(cliArgs) {
     collectGpuStats,
     devChecks,
     ...(cameraZoom != null ? { cameraZoom } : {}),
+    ...(seriesMs > 0 ? { seriesMs } : {}),
     ...(canvasWidth != null ? { canvasWidth } : {}),
     ...(canvasHeight != null ? { canvasHeight } : {}),
   };
