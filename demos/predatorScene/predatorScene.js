@@ -147,6 +147,10 @@ export class PredatorScene extends WEED.Scene {
       maxEntitiesPerCell: Math.trunc(predatorPositiveParam('maxEntitiesPerCell', 64)),
       // E-310: two from crowd 2 on a machine with the CPUs for it (predatorSpatialWorkers), one otherwise.
       numberOfSpatialWorkers: predatorSpatialWorkers(),
+      // E-295: `?rowsPerBlock=<n>` sets how many grid rows a spatial worker owns in a row (the engine's default
+      // alternates blocks of 2). A search reaches past its block, so with small blocks each worker also reads the
+      // cells and poses the other one reads.
+      ...(predatorSearchParam('rowsPerBlock') ? { rowsPerBlock: Math.trunc(predatorPositiveParam('rowsPerBlock', 2)) } : {}),
       noLimitFPS: predatorNoLimitFPS,
       // Dense/fast flocks: smaller skin + longer reuse than engine defaults (0.04 / 15)
       neighborReuseSkin: 0.01,
