@@ -262,11 +262,14 @@ export const CAMERA_TYPES = Object.freeze({
 
 export const ASSETS_DEFAULTS = Object.freeze({
   /**
-   * E-497: the twin page's format (src/render/twinTexel.js), a tournament: 'A' (default) RGBA8, height and normal; 'B'
-   * heights alone, 2 bytes a texel, normals from the shader's Sobel (not with a normal map: A then); 'C' heights and normals
-   * at half resolution below them.
+   * The twin page's format (src/render/twinTexel.js). 'auto' (E-519): by the maps the sheets bring, 'normalOnly' (2 bytes
+   * a texel, the same picture) where every sheet with maps brings a normal map alone, 'heightAndNormal' otherwise:
+   * 'heightOnly' would halve a page of height or relief maps alone too, but the G-buffer pays for its Sobel (E-519). The
+   * others force one (E-497): 'heightAndNormal' RGBA8, a height and a normal a texel; 'heightOnly' heights alone, 2 bytes a
+   * texel, normals from the shader's Sobel (heightAndNormal when a sheet brings more); 'normalOnly' normals alone
+   * (heightAndNormal when a sheet brings a height or relief map).
    */
-  twinFormat: 'A',
+  twinFormat: 'auto',
   /**
    * Maximum atlas width in pixels (GPU texture limit). Past 4096 a scene asks for more than some mobile and older GPUs
    * hold (their textures stop at 4096 a side); the packer never goes past this, so it is the scene's choice.
@@ -648,8 +651,13 @@ export const LOGIC_DEFAULTS = Object.freeze({
 // ============================================================================
 
 export const RENDERER_DEFAULTS = Object.freeze({
-  /** Pixi init preference. Compute layers require 'webgpu'. */
-  backend: 'webgpu',
+  /**
+   * 'webgl', 'webgpu' or 'auto' (WebGPU where the browser gives an adapter and every look has a WGSL version). null
+   * (unset, DX-BACKENDDEFAULT): WebGL, or WebGPU when the scene needs it (a layer with a compute shader, or a look shader
+   * with only a WGSL version), said in one console line; the scene's init decides (resolveDefaultRendererBackend). Compute
+   * layers require WebGPU: 'webgl' with one throws.
+   */
+  backend: null,
   noLimitFPS: false,
   fixedFps: 0,
   ySort: false,
@@ -747,9 +755,11 @@ export const SUN_DEFAULTS = Object.freeze({
    */
   skyLight: 0.4,
   shadowAngleOffset: Math.PI,
-  shadowMinLengthRatio: 0.2,
+  /**
+   * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
+   * the sun's elevation (Sun.shadowLengthRatio).
+   */
   shadowMaxLengthRatio: 2.0,
-  shadowStretchAlphaFactor: 0.5,
   dayCycle: Object.freeze({
     enabled: false,
     speed: 1,
@@ -877,6 +887,17 @@ export const LIGHTING_DEFAULTS = Object.freeze({
    * the face map's heights in the light pass (a crate's lid edge over its front, an arm over a body). WebGL for now.
    */
   selfShadow: false,
+  /**
+   * E-423: how the self-shadow walks towards a light over the heights, out to 28 floor px. 'steps' reads them at 6 fixed
+   * steps of 4 px from 8 px on (an edge thinner than a step can fall between two, the first 8 px are not read); 'dda' reads
+   * every cell the ray crosses, in order, its own skipped (Pixel Art Parallax's walk): a world px of the picture plane, or a
+   * light texel where that is coarser (lighting.resolution under 1 at zoom 1), so its reads grow with the resolution
+   * (about 9 at 0.25, 17 at 0.5, 34 at 1); two cells under the ray in a row shade, so a lone spike casts no freckle. It
+   * costs those reads: gpuPassBench's self-shadow pass on a GTX 1650 (32 lamps) took 1.96 -> 5.71 ms at resolution 1 and
+   * 0.64 -> 1.15 at 0.5 on WebGL (WebGPU 2.49 -> 6.57 and 0.76 -> 1.22), so 'steps' stays the default. Read when the scene
+   * starts (selfShadowMarchOf).
+   */
+  selfShadowMarch: 'steps',
   /**
    * OL-6: the shading a sprite's own normals cause (its normal map's, or the ones its height map gives), for the sun and
    * for the lamps apart. A light's shading on a pixel is what the normal takes from it: 0 where the pixel gets what it
@@ -1016,6 +1037,19 @@ export function shadowSamplesOf(lighting) {
   if (typeof v !== 'number' || !Number.isFinite(v)) return LIGHTING_DEFAULTS.shadowSamples;
   const n = Math.round(v);
   return n < 1 ? 1 : n > SHADOW_SAMPLES_MAX ? SHADOW_SAMPLES_MAX : n;
+}
+
+/** E-423: lighting.selfShadowMarch's walks. */
+export const SELF_SHADOW_MARCHES = Object.freeze(['steps', 'dda']);
+
+/**
+ * A scene's lighting.selfShadowMarch: 'steps' or 'dda' (SELF_SHADOW_MARCHES); the default's for anything else.
+ * @param {object|undefined} lighting config.lighting
+ * @returns {'steps' | 'dda'}
+ */
+export function selfShadowMarchOf(lighting) {
+  const v = lighting?.selfShadowMarch;
+  return v === 'steps' || v === 'dda' ? v : LIGHTING_DEFAULTS.selfShadowMarch;
 }
 
 /**

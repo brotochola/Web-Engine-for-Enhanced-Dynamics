@@ -62,25 +62,15 @@ vec3 turnNormal(vec3 n) {
   return vec3(f.x * vNormalTurn.x + f.y * vNormalTurn.y, f.y * vNormalTurn.x - f.x * vNormalTurn.y, n.z);
 }
 
-// DX-GBUF: a twin texel's height (px), or `here` where the texel has no map (a transparent pixel of the frame).
-float twinHeight(ivec2 c, float here) {
-  vec4 m = twinRaw(c);
-  return twinPresent(m) ? twinZ(m) : here;
-}
-
 // DX-GBUF: normals 'height': the twin page's heights around texel c through spriteMaps.js normalsFromHeight's Sobel, in
-// the camera's space (y up), whatever normal the twin holds (a sheet's normal map).
+// the camera's space (y up), whatever normal the twin holds (a sheet's normal map); a texel with no map counts as `z`.
+// E-519: a row of three at a time (twinTexel.js twinRow3: two fetches a row where the page packs two texels to one).
 vec3 heightNormal(ivec2 c, float z) {
-  float a = twinHeight(c + ivec2(-1, -1), z);
-  float b = twinHeight(c + ivec2(0, -1), z);
-  float d = twinHeight(c + ivec2(1, -1), z);
-  float l = twinHeight(c + ivec2(-1, 0), z);
-  float r = twinHeight(c + ivec2(1, 0), z);
-  float e = twinHeight(c + ivec2(-1, 1), z);
-  float g = twinHeight(c + ivec2(0, 1), z);
-  float h = twinHeight(c + ivec2(1, 1), z);
-  float gx = (d + 2.0 * r + h - a - 2.0 * l - e) / 8.0;
-  float gy = (e + 2.0 * g + h - a - 2.0 * b - d) / 8.0;
+  vec3 top = twinRow3(c + ivec2(0, -1), z);
+  vec3 mid = twinRow3(c, z);
+  vec3 bot = twinRow3(c + ivec2(0, 1), z);
+  float gx = (top.z + 2.0 * mid.z + bot.z - top.x - 2.0 * mid.x - bot.x) / 8.0;
+  float gy = (bot.x + 2.0 * bot.y + bot.z - top.x - 2.0 * top.y - top.z) / 8.0;
   return normalize(vec3(-gx, gy, 1.0));
 }
 
@@ -106,7 +96,8 @@ void main() {
   float z = vFaceZ;
   if (oct == vec2(0.0)) {
     ivec2 tc = twinCoord(uv, vMapsWin);
-    vec4 m = twinHas(vMapsWin) ? texelFetch(uMaps, tc, 0) : vec4(0.0);
+    // E-519: through the page's format (twinTexel.js twinRaw): a packed page (heightOnly, ...) keeps texel tc elsewhere.
+    vec4 m = twinTexel(uv, vMapsWin);
     vec2 sc = normalize(vec2(uFaceSpace.y, uFaceSpace.x)); // sin, cos of the camera's pitch
 // #if GBUF
     // DX-GBUF (plan §5.4): an entity's sprite as its normals and surface say. With maps: the twin's height, and its normal
@@ -133,7 +124,7 @@ void main() {
         }
         // The Sobel reads the frame's own heights, or its relief (DX-RELIEF): a scale stretches the heights and the texels
         // alike. A normal map alone has none to read: its own normals.
-        // E-497: a format that keeps no normals (B) always takes the Sobel.
+        // E-497: a format that keeps no normals (heightOnly) always takes the Sobel.
         bool sobel = (normals == 2u || !TWIN_NORMALS) && (twinHeights(vMapsWin) || twinRelief(vMapsWin));
         vec3 n = turnNormal(sobel ? heightNormal(tc, zm) : twinStoredNormal(m, tc));
         finalColor = faceTexel(octEncode(vec3(n.x, n.z * sc.y - n.y * sc.x, n.y * sc.y + n.z * sc.x)), zw, true);

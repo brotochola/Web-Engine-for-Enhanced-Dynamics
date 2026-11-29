@@ -16,7 +16,7 @@ import { debugWorkerLog } from '../../util/debugLog.js';
 import { loadMark } from '../../util/loadMarks.js';
 import { ImageSource, Rectangle, Texture, TextureSource } from '../../vendor/pixi.min.js';
 import { proxyTexturesByPrefix } from '../atlasProxyTextures.js';
-import { FOOTPRINT_TEXELS, foreignArtFloor, writeFootprintRow } from '../frameBase.js';
+import { FOOTPRINT_TEXELS, foreignArtFloor, frameBaseWithBuiltinTexels, writeFootprintRow } from '../frameBase.js';
 import { packAnimStartLookup } from '../gpuParticleBatch.js';
 import { TEX_LUT_RGBA_WIDTH, buildTextureLut, lutFlagTexels, packTextureLutRgba, textureLutLayout } from '../instancedSpriteBatch.js';
 import { cameraFloorScaleY } from '../../util/cameraView.js';
@@ -165,7 +165,9 @@ export class PixiAssets {
 
           const texture = new PIXI.Texture(textureOptions);
           // DX-SHADOW3D: where the frame stands (frameBase.js); writeLutSlot puts it in the texture table's spare floats.
-          if (frameData.base) texture.weedBase = frameData.base;
+          // E-378: a built-in drawn solid or empty with its texels, which no scan writes (frameBase.js BUILTIN_FRAME_TEXELS).
+          const base = frameBaseWithBuiltinTexels(frameName, frameData.base);
+          if (base) texture.weedBase = base;
           // A render drawn for another camera than the scene's: the floor its card's shadow is worked out on.
           texture.weedArtFloor = foreignArtFloor(frameData.base?.artFloor, this.worker.config, cameraFloorScaleY(this.worker.config));
           // E-496: its window in the twin page (the maps table, _buildMapsTable); DX-UNSHADED: its sheet's mark.
@@ -201,7 +203,7 @@ export class PixiAssets {
           // no premultiplied alpha. The G-buffer pass samples it with the colour's UV.
           // DX-UNSHADED: a sheet of the atlas is unshaded (spriteSheetRegistry createBigAtlas's meta.unshaded).
           this.atlasUnshaded = jsonData.meta?.unshaded === true;
-          // E-497: the twin page's format (meta.mapsFormat; A without one), before any of its readers' programs is made.
+          // E-497: the twin page's format (meta.mapsFormat; heightAndNormal without one), before any reader's program is made.
           setTwinFormat(jsonData.meta?.mapsFormat);
           // E-496: a twin page without frame windows is a bake's from before them, laid out as the atlas.
           this.mapsAtlasLayout = jsonData.meta?.maps === true && !Object.values(jsonData.frames).some((f) => f && f.maps);

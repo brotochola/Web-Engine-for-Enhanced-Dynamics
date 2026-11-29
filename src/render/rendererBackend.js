@@ -1,6 +1,8 @@
 /**
  * Renderer backend ('webgl' | 'webgpu') and shader-dialect checks.
  * Error messages are full sentences for scene authors.
+ * DX-BACKENDDEFAULT: a scene that leaves renderer.backend unset (null) draws with WebGL, or with WebGPU where it needs
+ * it (resolveDefaultRendererBackend, before the workers start).
  */
 
 import { GPU_INDEXED_STATIC_FLOATS, GPU_INDEXED_TEX_ROW } from './gpuQueueLayout.js';
@@ -119,11 +121,12 @@ export function detectShaderDialectFromSource(source) {
 
 /**
  * @param {unknown} value
- * @returns {'webgl'|'webgpu'|'auto'} 'auto' until the scene's init resolves it (resolveAutoRendererBackend)
+ * @returns {'webgl'|'webgpu'|'auto'|null} 'auto', and null for unset (undefined, null or ''), until the scene's init
+ *   resolves them (resolveAutoRendererBackend, resolveDefaultRendererBackend); a check that meets null takes WebGL's side
  */
 export function normalizeRendererBackend(value) {
   if (value === undefined || value === null || value === '') {
-    return RENDERER_BACKEND_WEBGPU;
+    return null;
   }
   if (value === RENDERER_BACKEND_WEBGL || value === RENDERER_BACKEND_WEBGPU || value === RENDERER_BACKEND_AUTO) {
     return value;
@@ -133,27 +136,43 @@ export function normalizeRendererBackend(value) {
   );
 }
 
+const LOOK_BOTH = Object.freeze({ wgsl: true, glsl: true });
+const LOOK_NEITHER = Object.freeze({ wgsl: false, glsl: false });
+
 /**
- * DX-BACKENDAUTO: whether a layer's look shader (its shader.fragment: an asset name, a path, or { webgl, webgpu }) has a
- * WGSL version: a map's webgpu entry, or a path that ends in .wgsl; a path that says neither is read and told by its
- * source (null when it cannot be fetched: taken as WGSL-less).
- * @returns {Promise<boolean>}
+ * DX-BACKENDAUTO, DX-BACKENDDEFAULT: the versions a layer's look shader (its shader.fragment: an asset name, a path, or
+ * { webgl, webgpu }) comes in: a map's webgpu and webgl entries, or a path's by its end (.wgsl; .frag, .vert, .glsl); a
+ * path that says neither is read and told by its source (neither when it cannot be fetched). No look: both.
+ * @returns {Promise<{ wgsl: boolean, glsl: boolean }>}
  */
-async function lookHasWgsl(fragment, shaderAssets, fetchText) {
-  if (!fragment) return true;
+async function lookVersions(fragment, shaderAssets, fetchText) {
+  if (!fragment) return LOOK_BOTH;
   let entry = fragment;
   if (typeof fragment === 'string' && shaderAssets && Object.prototype.hasOwnProperty.call(shaderAssets, fragment)) {
     entry = shaderAssets[fragment];
   }
-  if (entry && typeof entry === 'object') return typeof entry.webgpu === 'string' && entry.webgpu !== '';
-  if (typeof entry !== 'string' || !entry) return false;
-  const byPath = detectShaderDialectFromPath(entry);
-  if (byPath) return byPath === 'wgsl';
-  try {
-    return detectShaderDialectFromSource(await fetchText(entry)) === 'wgsl';
-  } catch {
-    return false;
+  if (entry && typeof entry === 'object') {
+    return {
+      wgsl: typeof entry.webgpu === 'string' && entry.webgpu !== '',
+      glsl: typeof entry.webgl === 'string' && entry.webgl !== '',
+    };
   }
+  if (typeof entry !== 'string' || !entry) return LOOK_NEITHER;
+  let dialect = detectShaderDialectFromPath(entry);
+  if (!dialect) {
+    try {
+      dialect = detectShaderDialectFromSource(await fetchText(entry));
+    } catch {
+      dialect = null;
+    }
+  }
+  return { wgsl: dialect === 'wgsl', glsl: dialect === 'glsl' };
+}
+
+async function fetchShaderText(path) {
+  const res = await fetch(path);
+  if (!res.ok) throw new Error(String(res.status));
+  return res.text();
 }
 
 /**
@@ -168,11 +187,7 @@ async function lookHasWgsl(fragment, shaderAssets, fetchText) {
  */
 export async function resolveAutoRendererBackend(config, shaderAssets = {}, env = {}) {
   const gpu = 'gpu' in env ? env.gpu : globalThis.navigator?.gpu;
-  const fetchText = env.fetchText ?? (async (path) => {
-    const res = await fetch(path);
-    if (!res.ok) throw new Error(String(res.status));
-    return res.text();
-  });
+  const fetchText = env.fetchText ?? fetchShaderText;
   const warn = env.warn ?? ((message) => console.warn(message));
   const layers = config?.layers || {};
   const names = Object.keys(layers);
@@ -191,7 +206,7 @@ export async function resolveAutoRendererBackend(config, shaderAssets = {}, env 
   if (why === null) {
     for (const name of names) {
       for (const pass of lookPassesOf(layers[name]?.shader)) {
-        if (await lookHasWgsl(pass.fragment, shaderAssets, fetchText)) continue;
+        if ((await lookVersions(pass.fragment, shaderAssets, fetchText)).wgsl) continue;
         why = `layer "${name}"'s look shader has no WGSL version`;
         break;
       }
@@ -207,6 +222,38 @@ export async function resolveAutoRendererBackend(config, shaderAssets = {}, env 
   }
   warn(`WeedJS: renderer.backend "auto" draws with WebGL: ${why}.`);
   return RENDERER_BACKEND_WEBGL;
+}
+
+/**
+ * DX-BACKENDDEFAULT: renderer.backend left unset resolved before the workers start (the renderer's GPU is theirs):
+ * 'webgl', unless the scene needs WebGPU: a layer with a compute shader, or a layer's look shader with a WGSL version and
+ * no GLSL one (told by path, then by source, as 'auto' tells them). Then 'webgpu', with one console line that says why.
+ * WebGL draws as fast or faster in the owner scenes on a GTX 1650, and in the fill-heavy ones on a Radeon iGPU (R-2082).
+ * No adapter is asked for: a scene that needs WebGPU fails without it as one that sets 'webgpu' does.
+ * @param {object} config the scene's config (renderer.backend unset)
+ * @param {object} [shaderAssets] the scene's shader assets (static assets.shaders: a path or { webgl, webgpu } a name)
+ * @param {{ fetchText?: (path: string) => Promise<string>, info?: (message: string) => void }} [env] a fetch of a
+ *   shader's text and the line's sink (tests pass their own)
+ * @returns {Promise<'webgl'|'webgpu'>}
+ */
+export async function resolveDefaultRendererBackend(config, shaderAssets = {}, env = {}) {
+  const fetchText = env.fetchText ?? fetchShaderText;
+  const info = env.info ?? ((message) => console.info(message));
+  const layers = config?.layers || {};
+  const names = Object.keys(layers);
+  const compute = names.find((name) => layers[name]?.shader?.compute);
+  let why = compute === undefined ? null : `layer "${compute}" has a compute shader`;
+  for (let i = 0; why === null && i < names.length; i++) {
+    for (const pass of lookPassesOf(layers[names[i]]?.shader)) {
+      const versions = await lookVersions(pass.fragment, shaderAssets, fetchText);
+      if (versions.glsl || !versions.wgsl) continue;
+      why = `layer "${names[i]}"'s look shader has only a WGSL version`;
+      break;
+    }
+  }
+  if (why === null) return RENDERER_BACKEND_WEBGL;
+  info(`WeedJS: the scene draws with WebGPU: renderer.backend is not set and ${why}.`);
+  return RENDERER_BACKEND_WEBGPU;
 }
 
 /** WebGPU's default maxStorageBufferBindingSize: every device binds this much. */
@@ -288,6 +335,20 @@ export function keyedDecorationsFit(entities, decorations, maxSprites, max = IND
 export function keyedLiquidFunFit(entities, keyedDecorations, liquidFun, maxSprites, max = INDEXED_SPRITES_MAX_WEBGL) {
   return (liquidFun | 0) > 0
     && (entities | 0) + (keyedDecorations | 0) + (liquidFun | 0) + (maxSprites | 0) <= max;
+}
+
+/**
+ * E-492: whether a keyed scene keys its particles too, by particle slot past the keyed decorations and LiquidFun
+ * particles: when the statics also hold a row for every particle slot.
+ * @param {number} entities the scene's entities
+ * @param {number} keyedBefore the decoration slots and LiquidFun particles keyed before them (0: none)
+ * @param {number} particles particle.maxParticles
+ * @param {number} maxSprites the queue's rows (maxVisibleRenderables)
+ * @param {number} [max] the backend's keys (keyedStaticsMax; WebGL's by default)
+ * @returns {boolean}
+ */
+export function keyedParticlesFit(entities, keyedBefore, particles, maxSprites, max = INDEXED_SPRITES_MAX_WEBGL) {
+  return (particles | 0) > 0 && (entities | 0) + (keyedBefore | 0) + (particles | 0) + (maxSprites | 0) <= max;
 }
 
 export function pixiRendererTypeName(type, RendererType) {
@@ -464,6 +525,11 @@ export function collectComputeAssetNames(shader) {
   return out;
 }
 
+/**
+ * The scene's backend checked at construction: 'webgl' with a compute layer throws; 'auto' and unset (null) pass, the
+ * scene's init resolves them.
+ * @returns {'webgl'|'webgpu'|'auto'|null}
+ */
 export function assertSceneRendererConfig(config) {
   const backend = normalizeRendererBackend(config?.renderer?.backend);
   const layers = config?.layers;

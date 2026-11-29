@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { PIXEL_DEPTH_FLOOR_STEPS, gbufDepthFragment, gbufDepthVertex, gbufDepthWgsl, pixelDepthVertex } from '../../src/render/pixelDepth.js';
+import {
+  GBUF_SPLIT_PIXEL, GBUF_SPLIT_VERTEX, PIXEL_DEPTH_FLOOR_STEPS, gbufDepthFragment, gbufDepthVertex, gbufDepthWgsl, pixelDepthVertex,
+} from '../../src/render/pixelDepth.js';
 import { pixelDepthValue } from '../reference/renderMathJs.mjs';
 import { faceGbufFragment, faceMapVertex, faceMapWgsl, faceUnshadedFragment, gbufAttributeWgsl } from '../../src/render/faceMap.js';
 import { spriteIndexedVertex, spriteIndexedWgsl } from '../../src/render/spriteIndexed.js';
@@ -130,4 +132,38 @@ test('N-266: with pixel depth the unshaded pass is the colour pass\'s two passes
   assert.match(w, /fn mainFragUnshaded\(in: VertexOut\) -> WeedUnshadedOut \{/);
   assert.match(w, /@fragment\nfn mainFragUnshadedEdge\(in: VertexOut\) -> WeedUnshadedOut \{/);
   assert.equal(count(w, 'o.depth = weedGbufDepth(in);'), 3, 'the one pass and the two unshaded entries');
+});
+
+test('E-378: with pixel depth the G-buffer pass is two programs, each sending the other\'s instances away first thing', () => {
+  const vert = faceMapVertex(shader('instancedSprite.vert.glsl'), { gbuf: true });
+  const words = gbufAttributeWgsl(shader('instancedSprite.wgsl'));
+  for (const faces of [true, false]) {
+    const pixel = gbufDepthVertex(vert, { split: GBUF_SPLIT_PIXEL, faces });
+    const vertex = gbufDepthVertex(vert, { split: GBUF_SPLIT_VERTEX, faces });
+    for (const [v, keep] of [[pixel, 'if (gbufVertex) {'], [vertex, 'if (!gbufVertex) {']]) {
+      const tid = v.indexOf('  int tid = int(aInstTexId + 0.5);\n');
+      const cull = v.indexOf('bool gbufVertex = !twinHeights(twinWindow(tid));');
+      assert.ok(tid > 0 && cull > tid && cull < v.indexOf('ivec2 lutSize'), `faces ${faces}: right after tid, before the LUT`);
+      assert.ok(v.includes(keep), `faces ${faces}: ${keep}`);
+      // Without faces the depth steps: a face or a sprite lying on the floor varies over its quad, so it is per pixel.
+      assert.equal(v.includes('((gbufWord >> 18u) & 1u) != 0u)) gbufVertex = false;'), !faces, `faces ${faces}`);
+    }
+    // The vertex program writes its depth by the fragment's formula; the per-pixel one leaves gl_Position.z alone.
+    assert.equal(count(vertex, 'gl_Position.z = ('), 1);
+    assert.equal(/floor\(u \* \d+\.0\)/.test(vertex.slice(vertex.indexOf('gl_Position.z = ('))), !faces, `faces ${faces}: its formula`);
+    assert.equal(count(pixel, 'gl_Position.z'), 0);
+    // The indexed form fetches its statics before the cull reads its texture.
+    const indexed = spriteIndexedVertex(vertex);
+    assert.ok(indexed.indexOf('aInstTexId = uintBitsToFloat(weedS1.z);') < indexed.indexOf('bool gbufVertex'));
+    // WGSL: the vertex program's module writes position.z and no frag_depth; the per-pixel one keeps frag_depth.
+    for (const source of [faceMapWgsl(words, { gbuf: true, unshaded: true }), spriteIndexedWgsl(faceMapWgsl(words, { gbuf: true }))]) {
+      const wv = gbufDepthWgsl(source, { faces, split: GBUF_SPLIT_VERTEX });
+      const wp = gbufDepthWgsl(source, { faces, split: GBUF_SPLIT_PIXEL });
+      assert.ok(!wv.includes('frag_depth') && count(wv, 'out.position.z = ') === 1, `faces ${faces}: the vertex module`);
+      assert.ok(wv.includes('if (!gbufVertex) {\n      out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);\n      return out;'));
+      assert.ok(wp.includes('@builtin(frag_depth) depth: f32,') && wp.includes('if (gbufVertex) {') && !wp.includes('out.position.z'));
+    }
+  }
+  // Without a split, as N-274 made it.
+  assert.equal(count(gbufDepthVertex(vert), 'gbufVertex'), 0);
 });

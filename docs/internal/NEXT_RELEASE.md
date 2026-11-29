@@ -28,6 +28,75 @@ Since v0.16.0:
   sprite on a roof, a flag on a pole) took its depth from its own position, while the painter ordered it by its foot
   (`sortOffsetY`, or its parent's line when it is attached). A tank on a roof or a flag above a wall could vanish behind
   the roof it stood on. Its depth now comes from the same foot, on WebGL and WebGPU. Faces keep their planes' depth.
+- **The default renderer is WebGL** (DX-BACKENDDEFAULT): a scene that does not set `renderer.backend` draws with WebGL,
+  unless it needs WebGPU (a layer with a compute shader, or a look shader with only a WGSL version): then it draws with
+  WebGPU and one console line says why. `'webgl'`, `'webgpu'` and `'auto'` mean what they did. Measured on a GTX 1650 and
+  an integrated Radeon: WebGL drew as many frames or more in every scene but Predator on the Radeon, and WebGPU lost a
+  third of bunnyMark's frames on both. A scene that relied on the old default and wants WebGPU sets `'webgpu'`.
+- **The sun has one shadow model** (N-468): a shadow is as long as the sun's elevation makes it (1/tan of the elevation, in
+  heights of what casts it), up to `lighting.sun.shadowMaxLengthRatio` (now "the longest a shadow gets, in heights of what
+  casts it"; 2 by default), and as dark long as short. Scenes drawn with `lighting.shadowsEnabled` (the sun's shadow map)
+  look the same. What changes is for sunProjected layers (the `volumeShadows` layer and any layer projected by the sun,
+  drawn without `shadowsEnabled`): their shadows now have the map's length under any camera (under an oblique camera they
+  were about 1.2 times too short, and off at most hours), and the map's darkness (they were lighter: at 16 h the floor in
+  shadow kept 69 % of the sunlit floor's light, now 45 %, as the map). `shadowMinLengthRatio` and
+  `shadowStretchAlphaFactor` are gone (the map never read them): a config that sets them gets a line saying so and what to
+  do instead. A noon shadow comes from `maxElevation` under 90 (at 70 a shadow at noon is 0.36 of its caster's height).
+  `Sun.shadowLengthRatio` now reads the length drawn, and `Sun.shadowOpacity` the layer's alpha that matches the map's
+  darkness (lamps left out: near a lamp a layer's shadow is darker than the map's).
+- **`assets.twinFormat` takes words, and normal maps alone take half the memory** (E-519): the values are `'auto'` (the
+  new default), `'heightAndNormal'` (the old `'A'`), `'heightOnly'` (`'B'`) and `'normalOnly'` (new); `'C'` (heights and
+  normals at half resolution) is gone. A config that still says `'A'`, `'B'` or `'C'` gets a warning and packs as
+  `'heightAndNormal'`.
+  With `'auto'`, sheets that bring only normal maps pack them in 2 bytes a texel instead of 4, with the same picture;
+  everything else packs as before. Fixed on WebGL: `'heightOnly'` read the wrong texel in the G-buffer, so its lighting
+  was off; now it lights as `'heightAndNormal'` does to within 4 levels in 255.
+- **Pixi 8.23** (DX-PIXI823): the engine's Pixi goes from 8.20.1 to 8.23.0. Pictures are the same on both backends; the
+  renderer worker makes a third of the garbage on WebGPU; `pixi.min.js` is about 10 KB bigger gzipped.
+- **Self-shadow can walk the face map cell by cell** (E-423, new, opt-in): `lighting.selfShadowMarch: 'dda'` reads every
+  cell a ray to the light crosses, so thin edges no longer leave freckles of light and rims shade what touches them. It
+  costs two to three times the self-shadow pass (a GTX 1650 at resolution 1: 1.96 to 5.71 ms). `'steps'`, the default,
+  draws as before. Guide: "A surface's self-shadow" in `bible_of_weed_js.md`.
+- **Fixed: entities drawn in chunks lost their floors and walls** (N-463): with pixel depth and faces, while a GPU particle
+  group or a look layer sorted among the entities (the batch is then drawn in chunks), every face of a frame without
+  heights went undrawn. They draw again, on WebGL and WebGPU.
+- **WebGPU asks the GPU for its whole buffer limits** (N-464): the device took WebGPU's defaults (256 MB a buffer, 128 MB a
+  storage binding), so a scene with bigger pools failed on WebGPU while WebGL drew it.
+- **Fixed: a custom layer started again kept its old render targets** (N-465): video memory grew each time; now it lets go
+  of each layer's own targets as well as the shared one.
+- **Fixed: a layer's blend set while the game runs reaches every sprite** (N-467): with pixel depth on, the sprites without
+  heights kept the old blend.
+- **Lights and shadows on WebGPU send less** (E-562): the sun's and the lamps' casters go keyed on WebGPU as they did on
+  WebGL. Predator with light3d on WebGPU: the renderer 7.0 to 4.4 ms a frame, pre-render 6.9 to 4.4.
+- **GPU particles on WebGPU cost what they cost on WebGL** (E-570): they read their records from a storage buffer and
+  their easing compiles to plain branches. GPU Galaxy on WebGPU: 28.5 frames a second instead of 22.6 on an integrated
+  Radeon, 36 instead of 33 at 8 million particles on a GTX 1650. Pictures are the same.
+- **GPU particles take less memory and time** (E-488, E-565): their rings go to the GPU straight from shared memory, with no
+  copy of their own: GPU Galaxy's renderer 1.54 to 0.94 ms a frame and 448 MB less in its worker. On WebGL a ring too big
+  for a texture (a million particles) draws at 60 fps instead of 35.
+- **Meshes and shadow maps on WebGL stop re-sending what they hold** (E-477, E-565): Chrome copied their buffers whole at
+  every draw. A still mesh fill on an integrated Radeon: 1.7 to 0.94 ms; the sun's and lamps' shadow columns 3 to 8 % less
+  on a GTX 1650.
+- **WebGPU sends the frame in a few pieces instead of one per render call** (E-464): every render call records into one
+  command encoder, submitted every four passes and at the frame's end (Predator with light3d: 10 submits a frame to 3).
+  On a GTX 1650 Chrome's GPU process does 30 % less work and the GPU's frame is 9-10 ms to 7.2 from its first pass to its
+  last; an integrated Radeon draws as many frames as before and finishes each one earlier. Pictures are the same.
+- **Animated sprites cost the renderer less** (E-361, N-469): where Pixi packs the sprites, an animation frame's change is
+  compared against a compact copy of what the GPU holds (one word a sprite), so Predator with light3d packs 0.38 ms a frame
+  faster on WebGL; keyed decorations and LiquidFun particles that changed once are no longer sent again every frame while
+  the renderer runs a frame behind (a scene of moving decorations: 0.43-0.70 to 0.15-0.17 ms a frame).
+- **Few large sprites light faster** (E-378): with pixel depth and the 3D light, a scene of few large sprites (about a
+  thousand G-buffer texels a sprite and up) writes the lighting's face map with each flat sprite's depth from its corners,
+  so the GPU can skip what is hidden: houseLight's pass 0.87 to 0.71 ms on an integrated Radeon, about 30 % less on a GTX
+  1650. Crowds of small sprites draw as before. Pictures are the same.
+- **Less renderer CPU with many sprites** (E-492, E-193, E-339): where Pixi packs the sprites
+  (`preRender.packGpuSprites: 'pixi'`), it sends only the rows the GPU does not hold and reads the changed ones in order.
+  Predator with light3d: the pack 3.2 to 1.6 ms a frame on WebGL, 3.6 to 2.2 on WebGPU.
+- **Pre-render collects many decorations faster** (E-520): when the world owns at least a quarter of the decoration pool,
+  a WASM kernel collects them: a town of 80 000 houses, pre-render 10.5 to 8.7 ms a frame.
+- **Faces draw with less GPU** (E-500, E-378): with no frame with heights, faces draw in one program (a town of 80 000
+  houses, 11.1 to 10.6 ms of draws on a GTX 1650), and the atlas's plain white and empty frames now count as solid or empty,
+  so the passes that skip such frames skip them too (the barrio's edge pass 12 % less on an integrated Radeon).
 
 In v0.16.0:
 

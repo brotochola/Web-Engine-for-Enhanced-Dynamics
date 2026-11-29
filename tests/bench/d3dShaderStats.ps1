@@ -61,12 +61,13 @@ foreach ($f in $files) {
   $slots = [regex]::Match($asm, 'Approximately (\d+) instruction slots used').Groups[1].Value
   $temps = [regex]::Match($asm, 'dcl_temps (\d+)').Groups[1].Value
   $idx = ([regex]::Matches($asm, 'dcl_indexableTemp x\d+\[(\d+)\], (\d+)') | ForEach-Object { "$($_.Groups[1].Value)x$($_.Groups[2].Value)" }) -join ','
+  # An instruction outside every block has no indent in the disassembly (E-422: a pass's one atlas sample went uncounted).
   $count = { param($re) ([regex]::Matches($asm, $re)).Count }
-  $sample = & $count '(?m)^\s+(sample\w*|gather\w*)'
-  $ld = & $count '(?m)^\s+ld\w*'
-  $loops = & $count '(?m)^\s+loop\b'
-  $ifs = & $count '(?m)^\s+if_'
-  $divs = & $count '(?m)^\s+(div|rcp)\b'
-  $roots = & $count '(?m)^\s+(sqrt|rsq)\b'
+  $sample = & $count '(?m)^\s*(sample\w*|gather\w*)'
+  $ld = & $count '(?m)^\s*ld\w*'
+  $loops = & $count '(?m)^\s*loop\b'
+  $ifs = & $count '(?m)^\s*if_'
+  $divs = & $count '(?m)^\s*(div|rcp)\b'
+  $roots = & $count '(?m)^\s*(sqrt|rsq)\b'
   Write-Output ("{0,-18} slots {1,5}  temps {2,3}  indexable {3,-8}  sample {4,3}  ld {5,3}  loops {6,2}  ifs {7,3}  div/rcp {8,3}  sqrt/rsq {9,3}" -f $f.BaseName, $slots, $temps, $idx, $sample, $ld, $loops, $ifs, $divs, $roots)
 }

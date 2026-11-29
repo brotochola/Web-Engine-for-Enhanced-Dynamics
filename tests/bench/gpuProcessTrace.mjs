@@ -8,7 +8,10 @@
  *
  *   node tests/bench/gpuProcessTrace.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene
  *     [--query k=v&k2=v2] [--warmup-ms 12000] [--trace-ms 3000] [--categories a,b,...] [--decoder] [--output dir] [--raw]
- * --decoder starts Chrome with --enable-gpu-service-tracing: the decoder's per-command slices.
+ *     [--channel chrome|chromium]
+ * --decoder starts Chrome with --enable-gpu-service-tracing: the decoder's per-command slices. --channel as
+ * glFrameRecorder's: chrome (the default) is the installed Chrome, the discrete GPU here; chromium Playwright's, the
+ * integrated one.
  * From Git Bash set MSYS_NO_PATHCONV=1. Headed Chrome (a headless one draws on a software path).
  */
 import fs from 'node:fs';
@@ -97,7 +100,7 @@ export async function traceGpuProcess(opts) {
   // kTexSubImage2D, kDrawArraysInstancedANGLE) under CommandBufferService:PutChanged.
   const flags = ['--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'];
   if (opts.decoder) flags.push('--enable-gpu-service-tracing');
-  const browser = await chromium.launch({ headless: false, channel: 'chrome', args: flags });
+  const browser = await chromium.launch({ headless: false, channel: opts.channel ?? 'chrome', args: flags });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     page.on('pageerror', (e) => console.error('[page error]', e.message));
@@ -133,7 +136,7 @@ export async function traceGpuProcess(opts) {
 async function main() {
   const args = parseArgs();
   if (!args.scene || !args['scene-export']) {
-    console.error('usage: gpuProcessTrace.mjs --scene <module> --scene-export <Class> [--query k=v] [--warmup-ms N] [--trace-ms N] [--categories a,b] [--output dir] [--raw]');
+    console.error('usage: gpuProcessTrace.mjs --scene <module> --scene-export <Class> [--query k=v] [--warmup-ms N] [--trace-ms N] [--categories a,b] [--output dir] [--raw] [--channel chrome|chromium]');
     process.exit(2);
   }
   const categories = typeof args.categories === 'string' ? args.categories.split(',') : GPU_CATEGORIES;
@@ -145,6 +148,7 @@ async function main() {
     traceMs: Number(args['trace-ms'] ?? 3000),
     categories,
     decoder: !!args.decoder,
+    channel: typeof args.channel === 'string' ? args.channel : 'chrome',
   });
   const summary = summariseTrace(events);
   console.log(`${events.length} events over ${summary.spanS.toFixed(2)} s; GPU process threads by busy time:`);

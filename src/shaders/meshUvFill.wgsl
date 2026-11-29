@@ -5,7 +5,8 @@
 @group(2) @binding(2) var uTexLut: texture_2d<f32>;
 @group(2) @binding(3) var uPoseTable: texture_2d<f32>;
 
-// DX-SUNMESH: xy, L · (shadowDirX, shadowDirY) on a sunProjected layer, whose U holds each vertex's height; 0 on any other.
+// DX-SUNMESH: xy, the screen shift a px of height gives a vertex on a sunProjected layer, whose U holds each vertex's
+// height (N-468: where the sun's map lands that point, sunProjectedShift); 0 on any other.
 // DX-VOLUME: z, 1 on the volumes' layer.
 struct SunShadowUniforms {
   uSunShadow: vec4<f32>,

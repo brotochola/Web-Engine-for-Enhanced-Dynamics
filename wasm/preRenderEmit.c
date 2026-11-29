@@ -74,7 +74,8 @@ enum {
   LF_PREV_X, LF_PREV_Y, LF_PREV_COUNT,
   /* E-177: the queue's key column (0: a queue without one, or one whose frames are not keyed): a sprite row's entity,
      KEY_CHANGED or-ed in when its statics changed since the emit before (E-189: with KEY_TEX_ONLY too when its texture
-     alone did); KEY_NONE for every other row. */
+     alone did); a keyed decoration's, LiquidFun particle's (E-188, E-194) or particle's (E-492) its own; KEY_NONE for
+     every other row. */
   Q_KEY,
   /* E-177: SpriteRenderer.keyedDirty (set by whatever changes a sprite's statics; the emit clears it as it flags them).
      E-189: bit 1 (KEYED_DIRTY_STATICS, what the setters write) any static, bit 2 (KEYED_DIRTY_TEXTURE, the persist
@@ -114,6 +115,11 @@ enum {
      collect writes it), for the depth foot codes of the rows that are no face (0: none, the camera draws no pixel
      depth). */
   D_DEPTH_FOOT,
+  /* E-492: the key of particle slot 0 (a value: past the keyed LiquidFun particles) and how many particle slots are keyed
+     (a value; 0: particle rows keyless). A keyed particle row is always marked: Pixi's keyed pack sends its statics only
+     where they differ from what its texture holds for the key (gpuPack.c's held words), so a particle that holds still
+     sends nothing however the draw order moves it. */
+  P_KEY_BASE, P_KEYED_COUNT,
   SLOT_COUNT
 };
 
@@ -323,6 +329,8 @@ typedef struct {
   uint32_t dKeyBase, dKeyEpoch;
   uint32_t *lfKeyed;
   uint32_t lfKeyBase, lfKeyedCount;
+  /* E-492: the particle slots' keys (P_KEY_BASE, P_KEYED_COUNT). */
+  uint32_t pKeyBase, pKeyedCount;
   uint32_t *lfChecked;
   uint32_t lfCmpEpoch;
   /* E-312: the change frames (0 when the scene has none: this frame's changes alone mark a key) and the frames. */
@@ -450,6 +458,8 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->lfKeyed = PTR(uint32_t, LF_KEYED);
   e->lfKeyBase = t[LF_KEY_BASE];
   e->lfKeyedCount = t[LF_KEYED_COUNT];
+  e->pKeyBase = t[P_KEY_BASE];
+  e->pKeyedCount = t[P_KEYED_COUNT];
   e->lfChecked = PTR(uint32_t, LF_CHECKED);
   e->lfCmpEpoch = t[LF_CMP_EPOCH];
   e->kChange = PTR(uint32_t, K_CHANGE);
@@ -782,17 +792,18 @@ INLINE void plain_head_k(const Emit *e, uint32_t i, uint32_t out, int all) {
 
 INLINE void plain_head(const Emit *e, uint32_t i, uint32_t out) { plain_head_k(e, i, out, 0); }
 
-/* E-312: whether a keyed decoration slot's or LiquidFun particle's key is marked (`changed`: its record moved), from its
-   change words `c` (CHANGE_WORDS): a change after K_SINCE, on its first row of this frame (a marked key's change frame
-   moves to this one, so a later frame Pixi skips still marks it and its later rows here do not), or (N-238) its entering
-   the view, missing from the queue frame before. */
+/* E-312: whether a keyed decoration slot's or LiquidFun particle's key is marked (`changed`: its record moved in this
+   row), from its change words `c` (CHANGE_WORDS: the frame its record last changed or it entered the view, the last frame
+   it was emitted in): on any row whose record changed; on its first row of this frame, for a change or (N-238) an entrance
+   (missing from the queue frame before) after K_SINCE, and every key while K_SINCE is 0. Its later rows of the frame are
+   not marked again. N-469: the sprites' rule (K_CHANGE): a mark that only repeats a change leaves its frame where it was.
+   It moved to the marking frame, so with Pixi a frame behind the emit (K_SINCE two frames back) a key that changed once
+   was marked again on every frame after it (E-566 met it on the particles: 5 569 rows marked a frame for 1 296 sent). */
 INLINE uint32_t change_mark(const Emit *e, uint32_t *c, uint32_t changed) {
-  const uint32_t at = c[0];
   const uint32_t seen = c[1];
   c[1] = e->kFrame;
-  const uint32_t mark = changed | (e->kFrame - seen > 1u) | ((e->kAll | (at > e->kSince)) & (at != e->kFrame));
-  if (mark) c[0] = e->kFrame;
-  return mark;
+  if (changed | (e->kFrame - seen > 1u)) c[0] = e->kFrame;
+  return changed | ((seen != e->kFrame) & (e->kAll | (c[0] > e->kSince)));
 }
 
 /* N-450: the depth foot code (src/render/pixelDepth.js depthFootCode, which the depth programs decode): how far below its
@@ -836,9 +847,8 @@ INLINE uint32_t deco_key(const Emit *e, int32_t idx, uint32_t out) {
     r[6] = ay.u;
     r[7] = e->dKeyEpoch;
   }
-  /* E-312: marked for a change after the frame Pixi last drew keyed, on the slot's first row of this frame: the marking
-     row moves its change frame to this one (a later frame Pixi skips still marks it), so its later rows here do not.
-     N-238: and as it enters the view (change_mark). */
+  /* E-312: marked for a change after the frame Pixi last drew keyed, on the slot's first row of this frame (its later
+     rows here are not); N-238: and as it enters the view (change_mark). */
   const uint32_t mark = e->dChange ? change_mark(e, e->dChange + CHANGE_WORDS * (uint32_t)idx, changed) : changed;
   return (e->dKeyBase + (uint32_t)idx) | (mark << 31);
 }
@@ -1099,7 +1109,8 @@ INLINE void particle_row(Emit *e, uint32_t i, uint32_t out) {
   e->qAnchorX[out] = 0.5f;
   e->qAnchorY[out] = 0.5f;
   if (e->qType) e->qType[out] = 1;
-  if (e->qKey) e->qKey[out] = KEY_NONE;
+  /* E-492: its slot's key past the keyed LiquidFun particles, always marked (P_KEY_BASE); keyless past the keyed slots. */
+  if (e->qKey) e->qKey[out] = (uint32_t)idx < e->pKeyedCount ? (e->pKeyBase + (uint32_t)idx) | KEY_CHANGED : KEY_NONE;
 }
 
 /* E-194: a LiquidFun row's key: its particle index past the keyed decorations, marked as deco_key marks a decoration
