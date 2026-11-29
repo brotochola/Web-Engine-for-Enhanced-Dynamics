@@ -26742,13 +26742,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2160"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "N-473",
       "title": "On WebGL with a SCREEN layer, the oblique pixel-depth light edges may have no stencil in the scene target, so both light halves would draw every pixel (to verify)",
-      "status": "open",
+      "status": "kept-hygiene",
       "kind": "bug",
       "area": "render",
       "statusText": "Noted 2026-11-29 by the N-299 agent (R-2154), read in screenLayers.js, not tested: before N-299 only WebGPU with pixel depth gave the scene target its depth and stencil",
@@ -46514,6 +46516,19 @@
       "commits": [
         "eb888f4c",
         "50d83d04"
+      ]
+    },
+    {
+      "id": "R-2160",
+      "date": "2026-11-29",
+      "time": "06:40",
+      "timeFrom": "recorded",
+      "title": "Fixed: a SCREEN layer's scene target takes a depth-stencil wherever the light's edges read the stencil, WebGL too (oblique walls at light resolution 0.5 with a screen pass drew the light twice on WebGL: 839 748 of 921 600 pixels off, now 0)",
+      "verdict": "kept-hygiene",
+      "text": "The N-299 agent reproduced and fixed N-473 on fix/n473 (61f9fbdf dxCaptureScene ?pitch= sets camera.pitch; 6921748d the fix), merged. No API change.\n- **Repro:** dxCaptureScene ?pitch=50&propWalls=1&hour=22&lightRes=0.5 (oblique, walls, pixel depth, light edges), ?screen=1 against no layer: on WebGL (GTX 1650) 839 748 of 921 600 pixels differed, max delta 143 (much darker: both light halves drew every pixel, the light applied twice). WebGPU 0 px (its target already had depth for pixel depth); WebGL at resolution 1 (no edges) 0 px.\n- **Fix** (screenLayers.js): the SCREEN scene target gets a depth-stencil attachment whenever lighting.lightEdges is there, on both backends (before: only for WebGPU's pixel depth and N-299's mark). It carries depth too, so on WebGL pixel depth now orders the sprites there as on the canvas. A node test in layerPasses.test.js covers which cases get it.\n- **Pictures** (GTX 1650 in Chrome, Radeon in Chromium, WebGL and WebGPU): the repro scene with ?screen=1 against without, 0 px on all four; against main 0a209c56, 0 px on all four for the repro scene without the layer, the same with the layer at resolution 1, dxCaptureScene ?screen=1, N-299's flat walls with ?screen=1, and houseLightScene ?resolution=0.5&hour=22. Tests: node 3 802/0, demos 149/0.",
+      "commits": [
+        "61f9fbdf",
+        "6921748d"
       ]
     }
   ],
