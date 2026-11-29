@@ -108,6 +108,8 @@ Since v0.16.0:
   encoder and spatial's rebuilds stop allocating every frame. Predator at crowd 2.5 by night: the renderer 244 to 67 KB a
   second, spatial 69 to 23; the barrio's spatial 636 to 22. The renderer's garbage collections fall from about 20 to 6.5
   a minute. Pictures are the same.
+- **Particle emits cost less** (E-589): an emit's per-spark sines and cosines are computed inline instead of through
+  `Math.sin`/`Math.cos` (within 1-2 float32 ulps). A stress of shots: logic 20 % lower; Predator's opening fight 12 %.
 - **Line-of-sight rays cost half** (E-583): `Ray.hasLineOfSight` stops at the first thing in the way instead of finding
   the nearest one; the answer is the same. In Predator's opening fight at crowd 2.75, logic 37.5 to 23.7 ms a frame.
 - **No contact or trigger event is lost in a busy step** (N-474): past 10 000 contact begins (or ends, or sensor events)
