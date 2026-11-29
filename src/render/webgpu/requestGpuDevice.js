@@ -8,6 +8,8 @@ const EXTRA_FEATURES = [
   'texture-compression-astc',
   'texture-compression-etc2',
   'indirect-first-instance',
+  // E-575: the light-edge composite's light and unshaded halves in one draw each (lightEdges.js, Pixi's 'weed-multiply-add').
+  'dual-source-blending',
 ];
 
 /**
