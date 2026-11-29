@@ -755,6 +755,17 @@
     }
     return '';
   }
+
+  /**
+   * N-476: the joint break ring's room (events a logic worker can be behind on): every joint of the scene breaking in
+   * one frame, and at least the ring's default (1 024). The glue passed 256 joint events a step, so 1 024 over a frame's
+   * 4 steps; it now passes a step's events whole, and a pool past 1 024 breaking at once overran the ring, so logic heard
+   * none of those breaks.
+   */
+  function jointBreakRingCapacity(maxJoints) {
+    var defaultCapacity = Box2dJointBreakRing.BOX2D_JOINT_BREAK_DEFAULT_CAPACITY;
+    return maxJoints > defaultCapacity ? maxJoints | 0 : defaultCapacity;
+  }
   // physics-capacity-end
 
   function bootWorld() {
@@ -793,7 +804,9 @@
     state.hitSab = Box2dContactHitRing.createContactHitRingSab(
       state.settings.contactRingCapacity,
     );
-    state.jointBreakSab = Box2dJointBreakRing.createJointBreakRingSab();
+    state.jointBreakSab = Box2dJointBreakRing.createJointBreakRingSab(
+      jointBreakRingCapacity(state.jointsEnabled ? state.maxJoints | 0 : 0),
+    );
 
     var s = state.settings;
     var T = state.transform;
