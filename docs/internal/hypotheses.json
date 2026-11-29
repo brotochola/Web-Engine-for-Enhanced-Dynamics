@@ -17734,7 +17734,7 @@
     {
       "id": "N-171",
       "title": "Pre-render's and Pixi's E-198 waits do not notice a lost frame: a late upstream ends the wait 'ok' and the stretched period grows the next budget",
-      "status": "open",
+      "status": "kept-hygiene",
       "statusText": "proposed 2026-11-15 from the 2026-11-14 night's traces and code reads, not tested",
       "date": "2026-11-15",
       "area": "engine",
@@ -17749,7 +17749,8 @@
         "E-198 waits pacing"
       ],
       "records": [
-        "R-1104"
+        "R-1104",
+        "R-2172"
       ]
     },
     {
@@ -26790,13 +26791,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2171"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "E-581",
       "title": "In Chrome 158 on Windows a sub-ms Atomics.wait sleeps and overruns: logic's input wait (cap 0.95 ms) runs past its cap about 2.5 times a second a worker, to 1-5 ms and once 15 ms, so CLAUDE.md's wait rule and E-219's 'a miss costs at most 0.95 ms' may not hold there",
-      "status": "open",
+      "status": "screened",
       "kind": "speed",
       "area": "workers",
       "statusText": "Found 2026-11-29 by the E-341 agent (R-2163) in one WPR CSwitch capture of Predator crowd 2.5 (WrAlertByThreadId, 8 in 10 waits end within 0.25 ms); Node 22 still spins in a sub-ms wait (waitSpinNotifyMicrobench), so Node tests mislead",
@@ -46754,6 +46757,30 @@
       "title": "Screened: Box2D's other scalar min/max are not hot at 38 000 walkers; every one made branch-free in a scratch copy moved the crowd harness +0.4 % against an A/A of -1.8 % (only E-580's bounds pass paid)",
       "verdict": "screened",
       "text": "The E-580 agent screened E-584 (no commits). The crowd harness linked with function names at fork e1b5aee, f32.min / f32.max counted per function in the wasm and joined with a CPU profile of the stepping thread at 38 000 walkers: b2ExecuteBlock (25.5 % of the thread) 1 (the wide solver's b2MinW, b2MaxW, b2SymClampW already SSE2 compare and select); b2CollideTask (10.7 %) 6; b2FinalizeBodiesTask (6.9 %) 2 (the two b2MaxFloat a body for sleep and motion); b2World_Step (4.0 %) 14; b2ExportBodyState and b2WeedExportAwakeBody (3.3 + 1.9 %) 2 each (b2Atan2); b2ComputeFatShapeAABB (2.6 %) 9; step_world (1.1 %) 33. The functions with more of them (b2CollidePolygons 29, b2SolveJoint 32, b2ComputeHull, b2SolveContinuous) are at 0 % in this scene; the partition's are gone since E-580.\n- **The upper bound, tested:** in a scratch copy b2MinFloat and b2MaxFloat (so b2Min, b2Max, b2AABB_Union) made branch-free under Emscripten with the same results as f32.min / f32.max, a zero's sign included (a plain select a < b ? a : b does not stay one: with -ffast-math clang folds it to llvm.minnum, f32.min again; the trial used integer selects on the bit patterns, OR of the bits on equality for min, AND for max). Every f32.min / f32.max left the hot functions but b2ComputeFatShapeAABB's 9. Crowd harness (weed mode, fine-profile builds, 6 rounds): step +0.4 % (3/6; finalize +0.2 %, collide +0.1 %, solve -1.4 %) against an A/A arm of -1.8 % (5/6); the tree kernel +0.4 % (2/4) against A/A -1.5 %; weedHash, poseHash and tree hashes unchanged. Nothing outside the noise: no scene sitting, no module.\n- V8's slow f32.min / f32.max only hurt where they run millions of times on dependent chains (E-580's bounds pass); a polygon- or joint-heavy scene could differ."
+    },
+    {
+      "id": "R-2171",
+      "date": "2026-11-29",
+      "time": "09:59",
+      "timeFrom": "recorded",
+      "title": "Screened, the counter kept: logic's sub-ms input wait ends late in about 11 % of waits by +0.4 ms (0.03 ms a frame, under 1-2 % of logic) in Predator crowd 2.5 and the barrio; waits of 1 ms or more end 0.5-1.1 ms late in Chrome 158, not 15",
+      "verdict": "screened",
+      "text": "The E-341 agent measured E-581 on opt/e581-waits from 27a8b065 (b99ae233 \"Bounded waits count their overruns into each worker's frame totals slot; the bench prints them\", merged: waits, waits ending more than 0.05 ms past their budget, the excess, and those of 1 ms or more; a compare and an add a wait plus 4 stores a frame, no new worker field, always on since a switch would cost the same compare). No spin built.\n- **Readings** (Chrome, source, headed, on AC, 3 minutes each): Predator crowd 2.5, logic0 / logic1 799 / 7 373 and 775 / 6 657 waits late (10.8 / 11.6 %), mean +0.46 ms, 60 / 56 by 1 ms or more (0.3 a second); physics 34 / 6 440, Pixi 50 / 8 630, pre-render 85 / 6 891 late (0.5-1.2 %, +0.5-0.7 ms). The barrio hour=22 (3 logic workers): 9.2-10.3 % late, +0.37 ms, 0.3 % by 1 ms or more; physics, Pixi and pre-render wait every frame there with 0 late. The first 30 s of a fresh crowd-2.5 battle: physics' 0.5-1 ms waits 11 of 11 late (+0.97 ms).\n- **Screened:** the ceiling is the time logic spends past its cap: 0.034 ms a frame in Predator (0.8 % of logic), 0.030 in the barrio (1.8 %), under the 3 % rule; a spin would cost 11-15 ms/s of a core a logic worker. Wait CPU about 0 before (the waits sleep), unchanged.\n- **For the wait rule (this laptop, Chrome 158):** sub-ms waits sleep; notified, 8 in 10 end within 0.25 ms; unnotified, they end on the next ~1 ms tick (+0.4 ms), 1 ms or more past in 0.3-0.8 % of them, once 15 ms in a 10 s capture. Waits of 1 ms or more end 0.5-1.1 ms past their budget, not 15 ms. Node 22 differs: sub-ms waits spin, 1 ms waits sleep to about 15 ms.\n- Open: physics' and logic's waits estimate their period the same stretched way (N-171's fix would fit them); physics' sub-ms band waits always overrun.",
+      "commits": [
+        "b99ae233"
+      ]
+    },
+    {
+      "id": "R-2172",
+      "date": "2026-11-29",
+      "time": "09:59",
+      "timeFrom": "recorded",
+      "title": "Fixed in part: pre-render's and Pixi's wait period counts a gap of several vsyncs as that many periods, so one lost frame no longer grows the next budgets; late 'ok' wakes left as they are (N-146)",
+      "verdict": "kept-hygiene",
+      "text": "The E-341 agent verified and partly fixed N-171 on opt/e581-waits (b82e50a4 \"preRender and Pixi: the wait period counts a gap of several vsyncs as that many periods\", merged, with a unit test).\n- **Verified at crowd 2.5:** steady 3 minutes: pre-render 60.0 frames a second, 0 skipped, its wait 4.08 ms a frame, 1.2 % of waits late. Early battle (physics 10.9 ms, p95 17.8): pre-render's wait ran 33 times, 24 ended past their budget (+1.10 ms, 7 by 1 ms or more), at least 9 of them late 'ok' wakes, the rest timeouts; 0.3 % of pre-render frames skipped and Pixi drew no new queue in 1.3 % of frames; the frame clock's critical path p50 16.7 ms, pre-render over its budget in 26 of 600 frames, like the other workers.\n- **Fixed, the period half:** before, one lost frame moved the period 16.7 -> 18.3 ms and the next budget with it; now a gap of several vsyncs counts as that many periods.\n- **Not done:** a late 'ok' wake past the vsync counted as a miss (9 or more such wakes in 30 s, and N-146 showed that kind of rule cost liquidFunStress its chain); skipping when the upstream cannot fit, and never waiting under 1 ms (both with the same tiny ceiling).\n- **Gate** (Predator crowd 2.5 --fresh, 4 pairs, input lag on, 27a8b065 against b82e50a4, both commits): logic 4.96 -> 4.51 ms (below the floor), spatial 6.61 -> 6.34 (-4.9 %, 1/4 worse), physics 9.82 -> 9.21 (-9.3 %, 1/4), renderer 2.85 -> 2.76, particle 0.484 -> 0.482, pre-render 6.05 -> 5.51 (-11.8 %, 1/4): every worker moved down together (ACTIVE_PARTICLES -35 %), battle drift, not a speed claim; a clean hygiene gate. Input lag median 40.3 -> 41.4 ms (p95 62-71 both sides). Tests: node 3 812/0, demos 149/0.",
+      "commits": [
+        "b82e50a4"
+      ]
     }
   ],
   "leads": [
