@@ -43,6 +43,25 @@ a game sets in `onSpawned` live on one logic worker's object only, and the worke
 entities come and go; the docs said so, but nothing warned. Now the debug build does (N-471). And the cache lines I
 suspected two workers of fighting over cost less than 0.03 ms a frame each (E-437, E-439, E-440).
 
+**The afternoon: what the big battle really costs.** Once Predator could go past crowd 2.5, its limit turned out to be
+the opening fight, not the average. A soldier's line-of-sight ray looked for the nearest thing in the way when all it
+needed was any thing in the way; stopping at the first blocker doubled the rays a second and took 37 % off logic in that
+fight (E-583). The demo's people walked their whole neighbour list even when nobody of the other side was in it;
+skipping that took two thirds off Predator's logic (E-582). The scans stopped reading collider offsets people never have,
+and two caches that never acted because their interval was shorter than the tick now do: a soldier re-checks its sight
+every 200 ms instead of 100, and the fight looks the same (E-588). A spark's sine and cosine are now computed inline,
+another 12 % of the fight's logic (E-589). With logic out of the way, physics sets the limit; one cost there was
+publishing poses in shuffled order after deaths fragmented the slots, now walked in slot order (E-587). Capacity is still
+crowd 2.6, but the fight's logic went from about 44 ms a frame to about 19.
+
+**Nothing lost, less thrown away.** Box2D's glue dropped contact events past 10 000 a step and joint events past 256;
+both buffers now grow (N-474, N-476), and Predator sizes its own contact ring at big crowds. The renderer and spatial
+stopped allocating every frame: the renderer's garbage fell from 244 to 67 KB a second in Predator and its collections
+from about 20 to 6 a minute (N-158); the barrio's people and cars from 57 KB a frame to under 2 (E-590). Two orders of
+release were wrong and Pixi said so: the sun's shadow map and the floor caches let go of a texture a bind group still
+held (N-475, N-477). Predator's flash and particle pools now grow with the crowd, so its battle start no longer fills
+them (N-331).
+
 ## Saturday 28 November 2026 (afternoon) — One Sun, and WebGL by Default
 
 **The sun has one shadow model now.** A volume's shadow on the cheap shadow layer was shorter than the same shadow in

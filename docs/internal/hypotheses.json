@@ -27047,13 +27047,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2191"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "E-590",
       "title": "The barrio's logic makes about 57 KB of garbage a frame a worker (walkers.js walk/tick, cars.js): 60-145 scavenges and 25-43 ms of GC a minute a logic worker, plus a 3-9 ms major GC a minute",
-      "status": "open",
+      "status": "kept-hygiene",
       "kind": "speed",
       "area": "demos",
       "statusText": "Found 2026-11-29 by the N-158 agent (R-2188), heapSampleWorkers on the barrio hour=22 with the clock stopped; demo code, not the engine",
@@ -27064,13 +27066,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2192"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "E-591",
       "title": "Box2D's serial contact-state loop and pair creation take 3.3 ms of a 28.7 ms step in Predator's opening fight (11.5 %, about 370 begins, 310 ends and 915 disjoint contacts a step), growing with contact churn; the narrow phase 8.2 ms with 94 % of 90 300 awake contacts recycled",
-      "status": "open",
+      "status": "parked",
       "kind": "speed",
       "area": "physics",
       "statusText": "Found 2026-11-29 by the E-587 agent (R-2189) with a counted Box2D build at crowd 2.75 fresh",
@@ -47214,6 +47218,34 @@
         "419697c7",
         "4d219c04",
         "e8d48012"
+      ]
+    },
+    {
+      "id": "R-2191",
+      "date": "2026-11-29",
+      "time": "19:51",
+      "timeFrom": "recorded",
+      "title": "Kept (hygiene): the barrio's people, beacons and cars stop allocating every frame (logic garbage 57 KB -> 1.7 KB a frame a worker, scavenges 39-49 -> 8-10 a minute, no major GC; logic -4 to -5 %, 4/4, under the floor; the start identical)",
+      "verdict": "kept-hygiene",
+      "text": "An agent did E-590 on opt/e590 from 67212c6e (cd00e07d the people, ef9fce3a the beacon, 657b037b the cars: demo code only), merged.\n- **Bytes a frame a logic worker** (heapSampleWorkers, headed, the barrio hour=22 with the clock stopped, 70 s warm-up, 15 s sample): 56 439-57 533 -> 1 670-1 811 (about -97 %). **GC a minute a logic worker** (the last 55 s of a trace): 39-49 scavenges, 14.8-19.4 ms and one major GC of 5.7-7.8 ms -> 7.6-9.8 scavenges, 2.9-3.8 ms, no major GC (this method counts fewer base scavenges than R-2188's 60-145).\n- **Sites** (from V8's code log): walk (32 KB: compiled while most people rested, so its flowfield read and addAcceleration stayed cold calls boxing 4 doubles each; resting is now its own method); Persona.tick (17 KB: the frame's seconds passed to a walk not inlined, and the walking setAnimationSpeed a cold call; walk takes deltaTime as the engine passed it, the walking look its own method); drive and its checks (about 5 KB: doubles through a named Float64Array, the checks on integers only); Baliza.tick (1.1 KB: array destructuring every frame, now named constants); followRoundabout (0.3 KB: the exit part its own method). Tried and reverted: a class for the {x, y} scratch objects (those stores never allocated).\n- **Behaviour:** worldSnapshot at the start IDENTICAL (764 names, 2 runs a side); 3 s and 12 s in (people walking and their speeds, cars moving and their speeds, 2 runs a side) the branch sits inside the base-against-base spread; the same arithmetic and rng order; speedAllowedByPeople applies its rules once to the nearest person's gap (the same answer: both rules get stricter as the gap shrinks).\n- **STEP_MS - WAIT_MS** (4 ABAB pairs, headed, source): logic0 -5.0 % (4/4), logic1 -4.8 % (4/4), logic2 -3.9 % (4/4), physics +1.7 % (1/4), spatial +-1.4 %, pre-render -0.8 %, particle -0.7 %; logic about 1.4 ms, under the floor: hygiene, nothing 3 % worse. Tests: node 3 837/0, demos 156/0.\n- Left: Sun.intensity's getter (about 0.8 KB a frame: AutoIA.tick is now inlined into the engine's tick loop, which has no inlining budget left, so the getter boxes; an engine change or a once-a-frame read); car frame changes (about 0.35 KB: onDirectionChanged, placeLamps, screenFootprint, the engine's syncMassFromCollider); engine sites (about 0.1 KB in gpuParticles' _emit, 0.3 KB in the tick loop); brakeBy a cold call boxing when a car brakes.",
+      "commits": [
+        "cd00e07d",
+        "ef9fce3a",
+        "657b037b"
+      ]
+    },
+    {
+      "id": "R-2192",
+      "date": "2026-11-29",
+      "time": "19:58",
+      "timeFrom": "recorded",
+      "title": "Parked at the day's wrap-up: the collide task reads ahead the fat AABBs and body sims of each run of 64 contacts (crowd harness collide -19.0 %, 6/6, step -2.7 %, 5/6, past its A/A; bit-identical); the fight and LiquidFun sittings not run (branch opt/e591 in the fork and WeedJS, the sitting script kept on the WeedJS branch)",
+      "verdict": "note",
+      "text": "An agent worked E-591 (fork opt/e591 c93c9cc in box2d-e579; WeedJS opt/e591 281ed1b8, the rebuilt SIMD module). Parked at the day's wrap-up: measured in the harness, the scene and LiquidFun sittings not run. Branches kept as they are.\n- **Premise:** E-587's counted timers inflate the serial loop (one timer pair about 1.1 us: 920 destroy timers raised the loop 2.58 -> 3.60 ms; emscripten_get_now about 0.9 us a call), so in the fight the serial loop is about 1.4 ms, not 2.6 (R-2189's 9 % share reads about twice the real cost: about 5-6 %); pair creation 0.6-0.7 ms holds. The biggest piece is the narrow phase, 7.85-8.2 ms: 89 ns a contact in the fight against 45 in the harness: it waits on memory. Harness probe: 44 400 contacts a step, 92.5 % recycled; 195 begins, 174 ends, 408 disjoint, 430 new pairs; collide task 1.98 ms, state loop 0.44, pair creation 0.11. Node profile a step: b2DestroyContact 0.10 ms (0.25 us each), b2MergeIslands 0.10 (frees and allocs inside), b2AddContactToGraph 0.073 (0.37 us each: a bit test a colour until a free one), b2UnlinkContact 0.025. The recycle path reads no shape.\n- **Change (c93c9cc):** before each run of 64 contacts the collide task reads one byte of every fat AABB and body sim line the run will use (both lines of a 96-byte sim), so the misses overlap; reads only. Sweep (collide task, 2 rounds each): runs of 16 -13.8 %, 32 -18 %, 64 -22 to -23 %, 128 and 256 no better. Dropped: the recycle test without f32.min/max (+0.8 %), read-ahead in the state loop (0.03 ms) and in pair creation (0.01 ms).\n- **Harness** (weed mode, 38 000 walkers, 4 workers, reorder -30, churn 100, 6 rounds with an A/A arm): collide 2.242 -> 1.817 ms (-19.0 %, 6/6; A/A +0.7 %), step 10.26 -> 9.97 (-2.7 %, 5/6; A/A -1.5 %), solve +1.9 % (A/A -2.7 %). Determinism: poseHash and weedHash equal base's in all 18 harness runs and every sweep run; DeterminismTest and the other unit tests pass on SIMD and no-SIMD (TreeMarkAndRefitTest fails on base b38ecd2 too); the unchanged base rebuilds the shipped wasm byte for byte. Tests: node 3 839/0, demos 156/0.\n- **To finish:** the sittings are ready in the scratchpad's e591/s1.sh (remove its \"exit 0\" line, run `sh s1.sh 281ed1b8` through gpulock: the fight's A/A then A/B at crowd 2.75 fresh 2 s + 6 s 8 pairs, Predator crowd 2.5 4 pairs, both LiquidFun gates; tails.mjs gives physics p95/p99). Expected about 1.5 ms of the fight's 8 ms narrow phase, roughly -6 % of physics.\n- Leads: one colour mask a body for the constraint graph (a single load instead of a bit test a colour, the same colour chosen: about 0.2 ms in the fight); b2MergeIslands' frees and allocs; the same read-ahead for the finalize and the contact prepare stage.",
+      "commits": [
+        "c93c9cc",
+        "281ed1b8",
+        "c17be099"
       ]
     }
   ],
