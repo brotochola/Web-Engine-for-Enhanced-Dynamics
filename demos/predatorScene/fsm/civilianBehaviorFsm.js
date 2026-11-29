@@ -11,7 +11,15 @@ import { MySoldier } from '../gameObjects/mySoldier.js';
 import { CivilianComponent } from '../components/civilianComponent.js';
 import { SoldierBehaviorFSM } from './soldierBehaviorFsm.js';
 
-const { FSM, FSMState, Transform, GameObject, Grid, RigidBody } = WEED;
+const { FSM, FSMState, Transform, GameObject, Grid, NeighborAggregates, RigidBody } = WEED;
+
+/**
+ * Whether civilian i's neighbour list holds a soldier: the spatial publish counts the nearest one it found
+ * (Civilian.neighborAggregates). Without one, none of the states below has anything in the list to react to.
+ */
+function soldierInSight(i) {
+  return NeighborAggregates.nearestCount[i] !== 0;
+}
 
 /** The civilian's class (Civilian or a subclass of it): its tuning statics (accelDistFloorSq, panicFleeFactor). */
 function civilianClassOf(i) {
@@ -44,6 +52,7 @@ class IdleCivilianBehaviorState extends FSMState {
   static onEnter(i, fromState) { }
 
   static onUpdate(i, dt) {
+    if (!soldierInSight(i)) return;
     // const playerEntityType = Player.entityType;
     const mySoldierEntityType = MySoldier.entityType;
     const rows = Grid.neighborData; // the neighbour row, read straight: its count, then the ids
@@ -71,6 +80,11 @@ class IdleCivilianBehaviorState extends FSMState {
 
 class FleeingCivilianBehaviorState extends FSMState {
   static onUpdate(i, dt) {
+    // No soldier left in sight: nothing to flee from (the walk below would count none and do the same).
+    if (!soldierInSight(i)) {
+      this.fsm.changeState(i, this.fsm.states.IDLE);
+      return;
+    }
     // const playerEntityType = Player.entityType;
     const mySoldierEntityType = MySoldier.entityType;
     const rows = Grid.neighborData; // the neighbour row, read straight: its count, then the ids
@@ -130,15 +144,17 @@ class PanicCivilianBehaviorState extends FSMState {
       return;
     }
 
-    // Refresh panic origin from nearby attackers (one walk; was separate violence scan)
-    const mySoldierEntityType = MySoldier.entityType;
-    const rows = Grid.neighborData; // the neighbour row, read straight: its count, then the ids
-    const row = Grid.getNeighborOffset(i);
-    const neighborCount = rows[row];
-    for (let n = 1; n <= neighborCount; n++) {
-      const neighborIndex = rows[row + n];
-      if (tryPanicFromAttackingSoldier(i, neighborIndex, mySoldierEntityType)) {
-        break;
+    // Refresh panic origin from nearby attackers (one walk; was separate violence scan), when a soldier is in sight.
+    if (soldierInSight(i)) {
+      const mySoldierEntityType = MySoldier.entityType;
+      const rows = Grid.neighborData; // the neighbour row, read straight: its count, then the ids
+      const row = Grid.getNeighborOffset(i);
+      const neighborCount = rows[row];
+      for (let n = 1; n <= neighborCount; n++) {
+        const neighborIndex = rows[row + n];
+        if (tryPanicFromAttackingSoldier(i, neighborIndex, mySoldierEntityType)) {
+          break;
+        }
       }
     }
 

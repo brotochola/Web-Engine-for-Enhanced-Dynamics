@@ -5,6 +5,7 @@
 
 import WEED from '/src/index.js';
 
+import { Civilian } from './civilian.js';
 import { Person } from './person.js';
 import { LootableComponent } from '../components/lootableComponent.js';
 import { SoldierBehaviorFSM, advanceSoldierFrame } from '../fsm/soldierBehaviorFsm.js';
@@ -34,6 +35,16 @@ export class MySoldier extends Person {
 
   static components = [...Person.components, SoldierBehaviorFSM];
   static behaviorFSM = SoldierBehaviorFSM;
+
+  /**
+   * The spatial workers note the nearest civilian in each soldier's neighbour list as they publish it, so
+   * NeighborAggregates.nearestCount[i] is 0 when the list holds no civilian: the soldier's scan then finds nobody
+   * without reading its list (most of the squad, once the civilians around it have fled or fallen). A getter, because
+   * this module and Civilian's import each other.
+   */
+  static get neighborAggregates() {
+    return { nearest: { ofType: Civilian } };
+  }
 
   /** LIFECYCLE: each spawn of soldier i: the police sheet, then Person's setup, then a soldier's loot, sight and weight. */
   static onSpawned(i, spawnConfig = {}) {
