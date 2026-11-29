@@ -26254,14 +26254,15 @@
     },
     {
       "records": [
-        "R-2060"
+        "R-2060",
+        "R-2095"
       ],
       "refs": [],
-      "result": "",
+      "result": "All five warm-up deopt sites fixed (the tilemap one in R-2060); guard neutral (4db05f09)",
       "date": "2026-11-28",
       "id": "N-466",
       "title": "Steady deopts in Predator light3d crowd 2.5, every run, both Pixi versions: spatialWorker.js:2319 (264 to 561 a run), tilemapGid.js:243 and :253, particleWorker.js:1417, gameObjectActiveState.js:189",
-      "status": "open",
+      "status": "kept",
       "kind": "bug",
       "area": "workers",
       "statusText": "Found 2026-11-28 in the Pixi 8.23 deopt logs (summarizeV8Deopt --tail-ms 8000, p823 v8-* logs): the same sites before and after the upgrade",
@@ -46047,6 +46048,20 @@
       "commits": [
         "4d5eae32",
         "4b976c2c"
+      ]
+    },
+    {
+      "id": "R-2095",
+      "date": "2026-11-28",
+      "time": "23:11",
+      "timeFrom": "recorded",
+      "title": "Rest kept as hygiene: spatial's rebuilt rows and the active list's merge no longer deopt in warm-up; Predator guard neutral (logic 4.63 -> 4.59 ms, spatial 5.90 -> 6.00 fresh, both under the floor)",
+      "verdict": "kept-hygiene",
+      "text": "The rest of N-466 (R-2060 found the five sites deopt at load and in warm-up only) on fix/n466: 8802e396 spatial's _finishRebuiltRows sets the publish count before its loop and returns the truncated rows; 2e78b61c mergeSortedIntoActiveList's loops in functions of their own, the merge and its tails one loop (gameObjectActiveState.js, used by the logic workers only), with tests; main merged in (d3560d84), merged to main.\n- Suites on d3560d84: node 3761/0, demos 149/0.\n- Predator guard (runPredatorAbab --early, 4 pairs, main 59451b9b against d3560d84): light3d crowd 2.5 from the save every worker under the 6 ms floor, NEUTRAL, every worker reading higher on the new side including physics +18 % and pre-render +15 %, which the change doesn't run (the machine's load: other agents' work between runs); fresh battles crowd 2.5 by day: logic 4.633 -> 4.587 ms, spatial 5.899 -> 6.001 (both under the floor), physics 8.861 -> 9.138 (+8.1 %, worse 3/4, cv 10/9 %; physics runs neither changed file), pre-render 5.261 -> 5.858 (under the floor), presented 60/60. Kept as hygiene: the warm-up deopts gone, the two workers that run the code level.",
+      "commits": [
+        "8802e396",
+        "2e78b61c",
+        "4db05f09"
       ]
     }
   ],
