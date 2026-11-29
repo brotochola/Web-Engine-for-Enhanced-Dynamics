@@ -61,6 +61,8 @@ export class BunnyMarkScene extends Scene {
             noLimitFPS: false,
             ySort: false,
             maxVisibleRenderables: INITIAL_BUNNIES,
+            // `?posesByRow=0` draws the keyed frames from a pose stream instead of by queue row (renderer.keyedPosesByRow).
+            ...(bunnySearchParam('posesByRow') === '0' ? { keyedPosesByRow: false } : {}),
         },
         preRender: {
             skipCull: true,

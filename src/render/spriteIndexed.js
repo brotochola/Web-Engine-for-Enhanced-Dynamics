@@ -210,6 +210,40 @@ export function spriteIndexedWgsl(source, { shadow = false, casterRows = false, 
 }
 
 /**
+ * E-567: group 2's binding of the queue's pose columns in a WGSL program that draws a keyed frame by queue row (free in
+ * the sprite programs: the statics are 4, the twin page 5, the maps table 8; the opaque pass's streams 5 and 6).
+ */
+export const POSES_BINDING = 7;
+
+/** The statics' declaration spriteIndexedWgsl writes, after which spriteRowsWgsl declares the poses. */
+const STATICS_WGSL = '@group(2) @binding(4) var<storage, read> uStatics: array<vec4<u32>>;\n';
+
+/**
+ * E-567: spriteIndexedVertex's `poseBlock` on WebGPU. An indexed sprite WGSL (spriteIndexedWgsl's, after any edit made
+ * over it: pixel depth, the face map, the G-buffer's depth, the opaque pass's depth) that draws a keyed frame by queue
+ * row: its pose inputs give way to the instance's queue row (aInstRow, at aInstXY's location), and the pose comes first
+ * from uPoses, the queue's pose columns (x, y, rotC, rotS: four blocks of `poseBlock` floats) bound as storage at
+ * POSES_BINDING. The rest of the program is the indexed one's, so its draws are the same.
+ * @param {string} source
+ * @param {number} poseBlock the floats of a pose block (poseBlockFloats)
+ * @returns {string}
+ */
+export function spriteRowsWgsl(source, poseBlock) {
+  const block = poseBlock | 0;
+  if (!(block > 0)) throw new Error('WeedJS: a sprite WGSL drawn by queue row needs its pose block');
+  const what = 'the indexed sprite WGSL';
+  let out = replaceOnce(source, '  @location(1) aInstXY: vec2<f32>,\n', '  @location(1) aInstRow: f32,\n', what);
+  out = replaceOnce(out, '  @location(4) aInstRotCS: vec2<f32>,\n', '', what);
+  out = replaceOnce(out, STATICS_WGSL, `${STATICS_WGSL}// E-567: the queue's pose columns (x, y, rotC, rotS), four blocks of ${block} floats.\n` +
+    `@group(2) @binding(${POSES_BINDING}) var<storage, read> uPoses: array<f32>;\n`, what);
+  return replaceOnce(out, '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n',
+    '  let weedPr = u32(aInstRow + 0.5);\n' +
+    `  let aInstXY = vec2<f32>(uPoses[weedPr], uPoses[weedPr + ${block}u]);\n` +
+    `  let aInstRotCS = vec2<f32>(uPoses[weedPr + ${2 * block}u], uPoses[weedPr + ${3 * block}u]);\n` +
+    '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n', what);
+}
+
+/**
  * E-455 step 3: a keyed frame without zIndex bands carries each slot's G-buffer word in its statics row (the third
  * texel's last lane, gpuPack.c's keyed updates), and the batch fills its per-instance words with this mark instead of
  * uploading them every frame: (GBUF_STATICS_MARK, band 0, no foot), the band and the foot right as they stand.
