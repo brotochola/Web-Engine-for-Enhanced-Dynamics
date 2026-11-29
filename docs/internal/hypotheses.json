@@ -26616,13 +26616,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2100"
+      ],
       "refs": [],
-      "result": "",
+      "result": "First bad merge c65b081a (E-570); Pixi patch attributeNamesKeyed; test on Pixi's real pipeline system (a9c7b7a9)",
       "date": "2026-11-29",
       "id": "N-470",
       "title": "On WebGPU the barrio throws every frame: TypeError: Cannot read properties of undefined (reading 'buffer') in src/render/instanceRangeDraw.js -> Pixi's encoder setGeometry (on main 3ded9ad1 already)",
-      "status": "open",
+      "status": "kept",
       "kind": "bug",
       "area": "render",
       "statusText": "Found 2026-11-29 by the E-575 agent while timing the light edges; an agent bisects the last day's WebGPU merges (E-464 part 2, E-570, E-569, E-562, E-488, E-565)",
@@ -46159,6 +46161,19 @@
       "commits": [
         "adf829b5",
         "912cc149"
+      ]
+    },
+    {
+      "id": "R-2100",
+      "date": "2026-11-29",
+      "time": "01:19",
+      "timeFrom": "recorded",
+      "title": "Fixed: Pixi's WebGPU buffer-name cache keyed attributes by location only, so since E-570 the particles' one-attribute mesh took the light quad's names and the barrio threw every frame; the key now holds name@location (renderer 117 -> 4.8 ms in the barrio on WebGPU; pictures identical)",
+      "verdict": "kept",
+      "text": "An agent fixed N-470 on fix/n470 (5537e5bd), merged a9c7b7a9.\n- **Cause:** the first bad merge is c65b081a (E-570; its parent 6d3c4318 runs the barrio on WebGPU clean), bisected with two detached probe worktrees. The bug is Pixi's: PipelineSystem.getBufferNamesToBind caches the attribute names it binds vertex buffers by, keyed by the geometry's layout key (offset, format, stride, instance) and the program's attribute-locations key (locations only): neither holds the names. Since E-570 the particle layer's mesh has one attribute, aQuad (float32x2, stride 8, offset 0, location 0), laid out like the light pass's aPosition quad; the probe printed program gpu-particles-water-ring0, attrs aQuad, names aPosition, the cache entry first made by lighting-basic/aPosition: the barrio's water layer got ['aPosition'] and setGeometry read geometry.attributes.aPosition.buffer of undefined (instanceRangeDraw.js was only in the stack because it wraps every WebGPU draw).\n- **Fix:** scripts/buildPixi.mjs attributeNamesKeyed (inside patchPixiDrawGarbage's onLoad for PipelineSystem, since esbuild uses the first onLoad that answers): the locations key holds name@location for each attribute; src/vendor/pixi.min.js rebuilt (one expression changed). Programs with the same names at the same locations still share an entry. WebGL untouched. Test: tests/node/pixiBufferNames.test.js on Pixi's real encoder and pipeline system with the engine's particle storage program: particles after a screen quad and the reverse failed with the exact TypeError before the fix; alike geometries under one program still share the names. A candidate for DX-PIXIUPSTREAM.\n- **Pictures:** the barrio ?backend=webgpu&hour=22&dayMinutes=0&people=0 no page errors, renderer STEP_MS 4.79 ms (117 ms while throwing); WebGL against WebGPU at 22 h and 13 h alike by eye; compareCaptures --vs 0217cafd --headless both backends: dxCaptureScene default and hour=22, houseLightScene hour=22, faceLightScene, light3dCompareScene still=1, particleCaptureScene 0 px; gpuGalaxy lockstep 0 px both backends (A against A 0). Tests: node 3773/0, demos 149/0.",
+      "commits": [
+        "5537e5bd",
+        "a9c7b7a9"
       ]
     }
   ],
