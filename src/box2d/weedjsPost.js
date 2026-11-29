@@ -3080,8 +3080,9 @@
   /**
    * DX-CONFIGCHECK: what the step dropped, said once each: commands past physics.commandRingCapacity (the ring's overflow
    * total), contact events a logic worker's drain fell a whole ring behind on (physics.contactRingCapacity; the ring's
-   * header word 2), and contact or sensor events past Box2D's 10 000 of a kind in one step (MAX_CONTACT_EVENTS, a constant
-   * of the build). Three loads a step until each has been said.
+   * header word 2), and contact, sensor or hit events the glue had no room for (N-474: its event buffers grow to a step's
+   * events while Box2D's memory, physics.wasmMemoryMB, keeps as much again free; they were fixed at 10 000 of a kind).
+   * Three loads a step until each has been said.
    */
   function warnLostEventsOnce() {
     if (!commandOverflowWarned && cmdI32 && readBox2dCommandRingOverflow(cmdI32) > 0) {
@@ -3106,9 +3107,9 @@
     ) {
       eventCapWarned = true;
       console.warn(
-        '[weedjs-box2d] more than 10 000 contacts or sensor overlaps of one kind began or ended in one step: Box2D keeps ' +
-          'the first 10 000 and drops the rest, so onCollision and the sensor callbacks miss them. Fewer bodies touching ' +
-          'at once keeps them all.',
+        '[weedjs-box2d] Box2D\'s memory had no room for all of one step\'s contact or sensor events: the ones past the ' +
+          'room were dropped, so onCollision and the sensor callbacks miss them. Raise physics.wasmMemoryMB in the scene ' +
+          'config.',
       );
     }
   }
