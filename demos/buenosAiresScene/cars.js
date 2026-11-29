@@ -72,9 +72,11 @@ const BEACON_BLUE = 0x2f5bff;
 const BEACON_SIDE = 0.4;
 /** A lamp's spark and the flash round it (px round them), and their alpha with the beam away from the camera and facing it. */
 const BEACON_SPARK_RADIUS = 8;
-const BEACON_SPARK_ALPHA = [0.55, 1];
+const BEACON_SPARK_ALPHA_AWAY = 0.55;
+const BEACON_SPARK_ALPHA_FACING = 1;
 const BEACON_FLASH_RADIUS = 30;
-const BEACON_FLASH_ALPHA = [0, 0.9];
+const BEACON_FLASH_ALPHA_AWAY = 0;
+const BEACON_FLASH_ALPHA_FACING = 0.9;
 /** As HALO_IN_FRONT, for the lamps on the roof: they stand on the floor this far in front of the one under them. */
 const BEACON_IN_FRONT = 12;
 
@@ -180,10 +182,14 @@ export class Baliza extends GameObject {
     // How much the beam looks at the camera (down the screen), on the floor: its own turn and the car's heading.
     const facing = Math.sin(angle) * Transform.rotC[index] + Math.cos(angle) * Transform.rotS[index];
     const shine = facing > 0 ? facing * facing : 0;
-    const [sparkAway, sparkFacing] = BEACON_SPARK_ALPHA;
-    const [flashAway, flashFacing] = BEACON_FLASH_ALPHA;
-    fadeDecoration((blue ? AutoState.beaconSparkRight[car] : AutoState.beaconSparkLeft[car]) - 1, sparkAway + (sparkFacing - sparkAway) * shine);
-    fadeDecoration((blue ? AutoState.beaconFlashRight[car] : AutoState.beaconFlashLeft[car]) - 1, flashAway + (flashFacing - flashAway) * shine);
+    fadeDecoration(
+      (blue ? AutoState.beaconSparkRight[car] : AutoState.beaconSparkLeft[car]) - 1,
+      BEACON_SPARK_ALPHA_AWAY + (BEACON_SPARK_ALPHA_FACING - BEACON_SPARK_ALPHA_AWAY) * shine,
+    );
+    fadeDecoration(
+      (blue ? AutoState.beaconFlashRight[car] : AutoState.beaconFlashLeft[car]) - 1,
+      BEACON_FLASH_ALPHA_AWAY + (BEACON_FLASH_ALPHA_FACING - BEACON_FLASH_ALPHA_AWAY) * shine,
+    );
   }
 }
 
@@ -354,10 +360,10 @@ export class Auto extends GameObject {
       this.addDecoration('_lightHalo', 0, 0, radius / 100, radius / 100, innerZ, {
         tint: color, alpha, anchorX: 0.5, anchorY: 0.5 + lift / (2 * radius), inheritParentRotation: false,
       }) + 1;
-    state.beaconFlashLeft = addGlow(BEACON_RED, BEACON_FLASH_RADIUS, BEACON_FLASH_ALPHA[0], 2);
-    state.beaconFlashRight = addGlow(BEACON_BLUE, BEACON_FLASH_RADIUS, BEACON_FLASH_ALPHA[0], 2);
-    state.beaconSparkLeft = addGlow(BEACON_RED, BEACON_SPARK_RADIUS, BEACON_SPARK_ALPHA[0], 3);
-    state.beaconSparkRight = addGlow(BEACON_BLUE, BEACON_SPARK_RADIUS, BEACON_SPARK_ALPHA[0], 3);
+    state.beaconFlashLeft = addGlow(BEACON_RED, BEACON_FLASH_RADIUS, BEACON_FLASH_ALPHA_AWAY, 2);
+    state.beaconFlashRight = addGlow(BEACON_BLUE, BEACON_FLASH_RADIUS, BEACON_FLASH_ALPHA_AWAY, 2);
+    state.beaconSparkLeft = addGlow(BEACON_RED, BEACON_SPARK_RADIUS, BEACON_SPARK_ALPHA_AWAY, 3);
+    state.beaconSparkRight = addGlow(BEACON_BLUE, BEACON_SPARK_RADIUS, BEACON_SPARK_ALPHA_AWAY, 3);
     this.placeBeaconGlows();
   }
 
