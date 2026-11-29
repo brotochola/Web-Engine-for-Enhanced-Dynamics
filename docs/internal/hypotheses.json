@@ -12845,7 +12845,8 @@
         "R-1829",
         "R-1830",
         "R-1838",
-        "R-1763"
+        "R-1763",
+        "R-2188"
       ]
     },
     {
@@ -47113,6 +47114,23 @@
       "text": "An agent checked N-477 on fix/n477 from ed28c552 (71e742ab, merged). No API change.\n- **Suspect 1 (keyed lamp meshes keep a stale uLampTiles): not real.** The tile texture is made once and never remade: its width is gpu.stampLightIds.length = caps.maxStampLights, fixed in the shared buffer at init; readTiles grows tileData to that size on the first frame, in drawFrameLights before drawFrameShadows, so the texture has its final size before any lamp-map mesh, full or keyed, exists; more lamps remake lampMapRT (E-551's plan), not the tile texture; a resize rebuilds the light pass, not the tiles. A probe on the real worker in Chrome (Predator light3d=1 hour=22, WebGL and WebGPU, about 1 750 keyed draws): the tile texture kept its uid and width 48 through two resizes and three map remakes, every binding on the live texture. _pointTilePrograms still leaves the keyed meshes and lampMapKeyedColumns out, but nothing reaches that today (unchanged).\n- **Suspect 2 (the DBG-5 render view on a released map): real**, debug views only: with the lamp-map view on and the map remade, the warning came from _ensureMap (Node harness 1 BindGroup warning; Chrome Predator 1 on WebGL, textureSource, 2 on WebGPU, textureSource and textureSampler); nothing drew wrong (the next present binds the new map). Fix: _ensureMap binds the new map, calls _unbindRenderView(), then destroys the old one, as c16d3b81 does (with no view on the call returns at once); a test in tests/node/boundTargetRelease.test.js fails without it.\n- **Pictures** (compareCaptures --vs ed28c552, GTX 1650 and Radeon, WebGL and WebGPU): houseLight hour=22 and lampShadowStress still=1 0 px and 0 lamp-map texels in all 8 runs; Predator and the barrio move, main-against-fix within fix-against-fix. demoWarnings --dev-checks on the four scenes, both APIs: no BindGroup warning. Tests: node 3 824/0, demos 149/0.",
       "commits": [
         "71e742ab"
+      ]
+    },
+    {
+      "id": "R-2188",
+      "date": "2026-11-29",
+      "time": "18:24",
+      "timeFrom": "recorded",
+      "title": "Round 5 kept: Pixi's render passes (marked patches), WebGPU's frame encoder and spatial's rebuilds stop allocating every frame (Predator renderer 244 -> 67 KB/s, spatial 69 -> 23; the barrio's spatial 636 -> 22; Pixi's scavenges 19.6 -> 6.5 a minute; gate neutral; pictures identical)",
+      "verdict": "kept-hygiene",
+      "text": "An agent did N-158's round 5 on opt/n158 from 18f0ef7f (3117ae72, d4f24528, ad345ba4 heapSampleWorkers --headed with Chrome muted, --callers N and main-thread; 00bdc17e Pixi patches with tests/node/pixiPassGarbage.test.js: stacks popped empty instead of length = 0 (V8 drops the backing store at 0), render group depths from a sorted list instead of for...in, one uniform-start object, one WebGL draw-options object, GL state checks keep their slots, a mesh stays subscribed to both ring geometries; e0e2591f the frame encoder's use stamps in a WeakMap; 4a7a254a spatial's cell range in locals, E-471's arithmetic), merged. Tried and reverted on the branch: bdd5dfe2 (a sort line: Predator pre-render 391 -> 1 688 B a frame), 6a8eddda (a NavGrid wrapper: no change), 5f7791ed (setters through their core: no change). No API change.\n- **Bytes a frame, base -> branch** (heapSampleWorkers, headed Chrome, 70 s warm-up, 15 s sample, both sides in one sitting; KB/s in brackets): Predator crowd 2.5 light3d hour 22: renderer 4 157 -> 1 143 (244 -> 67), spatial 1 176 -> 388 (69 -> 23); flashlight: renderer 2 460 -> 570 (spatial swings 178-731 B a frame with the rebuild path); the barrio hour 22 with the clock stopped: spatial 10 857 -> 376 (636 -> 22), renderer 4 716 -> 1 369 (276 -> 80); bunnyMark on WebGPU: renderer 2 925 -> 1 809 (171 -> 106). Top sites gone: Pixi's global uniforms' bind (about 900-1 140), renderStart (510-620), the render group transform walk (about 400), mesh draw options (about 340), setBlend / splice (about 300), geometry listeners (200-660); spatial's _rebuildOwnedRowsLatched 8 899 and _rebuildMovedRows 715; the frame encoder's Map.set 831.\n- **GC a minute** (55 s trace): Predator Pixi 19.6 -> 6.5 scavenges, 11.4 -> 4.5 ms; spatial 13.1 -> 2.2, 7.0 -> 1.2 ms; the barrio Pixi 24 -> 7.6, 7.5 -> 2.5 ms; the barrio's logic unchanged (60-145 scavenges, 25-43 ms a worker, one major GC of 3-9 ms a minute: demo code, walkers.js walk/tick and cars.js about 57 KB a frame a worker).\n- **Gate** (runPredatorAbab --vs 18f0ef7f --hyp-rev f77967f6 --early, crowd 2.5 dayCycle=0 mix=1 from the save, 4 pairs): logic +1.3 %, spatial +1.2 %, physics +1.1 %, renderer -1.7 %, pre-render +1.1 % (3/4, cv 5/3 %), particle under its floor; FAIL (load) on GPU_CASTERS +11.5 % and GPU_SHADOW_LIGHTS +11.2 % (20 000-28 000 a pair on both sides, cv 12 %: pre-render's counts of what is in view, pre-render's code unchanged: the scene's spread). Nothing 3 % worse: kept as hygiene.\n- **Pictures** (compareCaptures --vs 18f0ef7f, 88 runs: 11 setups x GTX 1650 and Radeon x WebGL and WebGPU x headed and headless: bunnyMark 20 000 still, keyedPack keyed, bands=1, pack=preRender, dxCapture default and hour=22, houseLight hour=22, faceLight, light3dCompare still=1, unshadedStress still=1, meshGallery): 80 of 88 at 0 px; the 10 setups other than meshGallery 0 px in all 8 configurations; meshGallery 22 000-37 000 px in all 8, all in its waving plane and rebuilt rope, and its A/A (base against base 32 000-39 000, branch against branch 31 000-36 000) the same size. Tests: node 3 823/0, demos 149/0.\n- Left: demo code (the barrio's walkers and cars, Predator's rng() returns in fire.js where rngInto exists); doubles passed to JS-to-wasm calls (collectSprites, the particle lists' build, gpuPack's invDepthDenom); Pixi on WebGPU (pass descriptors about 200 B, the pacer's promise, setResource churn on the opaque ring buffers about 300); the frame loop's own doubles (about 100 B a frame a worker); the physics host about 650 B a frame; the main thread's engine part about 15 KB/s.",
+      "commits": [
+        "3117ae72",
+        "d4f24528",
+        "ad345ba4",
+        "00bdc17e",
+        "e0e2591f",
+        "4a7a254a"
       ]
     }
   ],
