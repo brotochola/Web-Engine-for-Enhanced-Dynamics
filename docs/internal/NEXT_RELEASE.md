@@ -79,6 +79,14 @@ Since v0.16.0:
 - **GPU particles on WebGPU cost what they cost on WebGL** (E-570): they read their records from a storage buffer and
   their easing compiles to plain branches. GPU Galaxy on WebGPU: 28.5 frames a second instead of 22.6 on an integrated
   Radeon, 36 instead of 33 at 8 million particles on a GTX 1650. Pictures are the same.
+- **Opaque sprites on WebGPU take half the GPU time** (E-576): on D3D, Chrome's WebGPU keeps depth as a float, and a draw
+  that discards pixels then loses the GPU's early depth test. Each frame's largest solid rectangle is found when the atlas
+  is built, and WebGPU's opaque pass draws that rectangle without a discard. bunnyMark at 250 000 on WebGPU: the GPU's
+  time a frame 9.5 to 4.4 ms on a GTX 1650, 45.7 to 27.2 on an integrated Radeon (19 to 29 frames a second). Pictures are
+  the same. An atlas baked before this release has no rectangles and draws as before until it is baked again.
+- **Box2D's step finishes faster with many awake bodies** (E-323): a body that keeps its island awake no longer reads
+  that island, and a shape's fields that the step reads come first. Predator's crowd with fresh battles (about 15 000
+  awake bodies): physics 9.6 to 8.8 ms a step. The simulation is bit-identical.
 - **GPU particles take less memory and time** (E-488, E-565): their rings go to the GPU straight from shared memory, with no
   copy of their own: GPU Galaxy's renderer 1.54 to 0.94 ms a frame and 448 MB less in its worker. On WebGL a ring too big
   for a texture (a million particles) draws at 60 fps instead of 35.

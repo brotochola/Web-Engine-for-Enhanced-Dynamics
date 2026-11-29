@@ -17151,12 +17151,12 @@
     {
       "id": "E-323",
       "title": "Box2D's finalize reads b2Shape and b2Body on 2-3 lines each, with b2Shape's type and circle on different lines (finalize 17 % of the physics threads, refill ratio 2.1)",
-      "status": "open",
+      "status": "kept",
       "statusText": "proposed 2026-11-15 from the 2026-11-14 night's traces and code reads, not tested",
       "date": "2026-11-15",
       "area": "physics",
       "kind": "speed",
-      "result": "Read (R-1101): b2ComputeFatShapeAABB (5.4 %) is the shape's first touch; per body the finalize touches shape offsets 12-136 and the 100-byte b2Body at 0-86, plus a random b2Island read for the awake-island bit. Estimate finalize -15 to -25 %, physics STEP -2 to -4 %.",
+      "result": "Predator crowd 2.5 with fresh battles: physics -7.2 % (9.59 -> 8.75 ms); the finalize -20.8 % (fork 9472ddd, 1b407e4d)",
       "next": "b2Shape: {type, bools, nextShapeId, proxyKey, aabbMargin, 4 material scalars, aabb} first, then the union, padded to 320 bytes; b2Body: the finalize's and E-288's fields in its first 40 bytes, padded to 128; the awake-island bit set by island id (islandCount is in g_counters[4]). Node harness A/B; B2_SNAP_VERSION; about 15 % more memory for these structs.",
       "refs": [
         "EXECUTION_PLAN.md#E-323"
@@ -17170,7 +17170,8 @@
         "R-1101",
         "R-1231",
         "R-1522",
-        "R-1806"
+        "R-1806",
+        "R-2104"
       ]
     },
     {
@@ -26604,13 +26605,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2105"
+      ],
       "refs": [],
-      "result": "",
+      "result": "bunnyMark 250 000 on WebGPU: GPU a frame 9.5 -> 4.4 ms on the GTX 1650, 45.7 -> 27.2 on the Radeon; WebGPU now beats WebGL on both (426f1666, afe6242e)",
       "date": "2026-11-28",
       "id": "E-576",
       "title": "On the GTX 1650, WebGPU's opaque pass costs 6.74 ms a frame in bunnyMark against WebGL's 1.28 (its blended draw 2.74 against 1.22), level on the Radeon; without its discard the opaque draw falls to 2.79 ms: the discard seems to cost early depth rejection on NVIDIA's WebGPU path",
-      "status": "open",
+      "status": "kept",
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-28 by the E-569 agent (R-2096); vertex work equal on both backends (1.96 ms), depth formats and Chrome flags changed nothing",
@@ -26654,6 +26657,73 @@
       "aliases": [
         "onSpawned fields other worker",
         "instance fields start spawns"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "E-577",
+      "title": "WebGL's opaque pass discards too: on the integrated Radeon the discard is most of bunnyMark's GPU time (about 35 of 48 ms a frame at 250 000), so E-576's solid rectangles could serve WebGL",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-29 by the E-576 agent (R-2105): a standalone page, the same draws on WebGL, Radeon (Vega, Ryzen 7 4800H): discard 35.1 ms, without 11.3; GTX 1650 WebGL 2.57 + 2.44 ms (D24S8 there, early depth kept)",
+      "next": "WebGL's opaque pass (E-448's rows) draws each row's solid rectangle without discard, as E-576 does on WebGPU, from the atlas's solidRect; the blended pass covers those pixels as before. bunnyMark 250 000 WebGL on the Radeon and the GTX (GPU a drawn frame, glFrameRecorder --gpu-draws), pictures identical on both; keyedPackStressScene and Predator as guards. Then re-bake the demo atlases that carry no rectangles (Predator, littleCity) so both backends use them.",
+      "aliases": [
+        "webgl opaque solid rect",
+        "webgl discard radeon"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "E-578",
+      "title": "WebGPU's depth is a 32-bit float on D3D (Dawn maps depth24plus to D32F): NVIDIA's blended draw costs 3.37 ms instead of 2.48 with packed D24S8; depth16unorm could serve batches up to 32 767 rows",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-29 by the E-576 agent (R-2105), standalone page, GTX 1650, bunnyMark 250 000 blended draw",
+      "next": "depth16unorm (or depth16unorm + a separate stencil where the stencil is used) for batches whose rows fit 16 bits, the depth step per row checked against the format; GPU a drawn frame on both GPUs, pictures identical.",
+      "aliases": [
+        "webgpu depth16",
+        "dawn d32f"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "N-472",
+      "title": "WebGPU's opaque pass's pays decision is optimistic on the integrated Radeon: keyedPackStressScene (20 000 at scale 1) draws 4.2 ms with the pass and 3.4 with it off",
+      "status": "open",
+      "kind": "bug",
+      "area": "render",
+      "statusText": "Found 2026-11-29 by the E-576 agent (R-2105); the decision was calibrated on the GTX 1650 with WebGL",
+      "next": "The pays rule per backend (and per GPU class if needed) from a sweep of covered fraction against GPU time on both GPUs; or measured once at start-up.",
+      "aliases": [
+        "opaque pass pays radeon"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "E-579",
+      "title": "Box2D's finalize writes a 32-byte b2BodyMoveEvent for every awake body, while WeedJS's glue reads them only for bodies that fell asleep (or for all with LiquidFun)",
+      "status": "open",
+      "kind": "speed",
+      "area": "physics",
+      "statusText": "Lead from the E-323 agent (R-2104), read in the code, not measured",
+      "next": "A world flag (WeedJS mode) that writes move events only for bodies that fell asleep when no LiquidFun system needs them all; the crowd harness's finalize first, then Predator crowd 2.5 with fresh battles; both SIMD and no-SIMD builds, LiquidFun gates.",
+      "aliases": [
+        "body move events",
+        "finalize move events"
       ]
     }
   ],
@@ -46233,6 +46303,34 @@
         "f90a989d",
         "4bf7e3d1",
         "41fc910f"
+      ]
+    },
+    {
+      "id": "R-2104",
+      "date": "2026-11-29",
+      "time": "03:18",
+      "timeFrom": "recorded",
+      "title": "Kept: Box2D's finalize reads no b2Island for a body that keeps its island awake, b2Shape's finalize fields first (Predator crowd 2.5 fresh battles physics 9.59 -> 8.75 ms, -7.2 %, 0/4 worse; finalize -20.8 % in the crowd harness; bit-identical)",
+      "verdict": "kept",
+      "text": "An agent did E-323 in the Box2D fork (worktree box2d-e433, branch opt/e433 from 3426580: ade3e60 solver.c, the awake-island bits keyed by island id so a body that keeps its island awake no longer reads its b2Island, only a sleepy body reads it for its split check, the bit sets sized to the island-id capacity; e858eab shape.h and snapshot.c, b2Shape's finalize fields first (aabb, margin, next shape id, type, proxy key, then the geometry), 64-byte aligned (320 bytes): a circle's fields in one cache line; snapshot version 13, WeedJS saves don't use Box2D snapshots), merged into the fork as 9472ddd and pushed; WeedJS opt/e433 74bd23f0 the rebuilt SIMD module, merged 1b407e4d. Tried and dropped: the same hot-first layout for b2Body (opt/e433-body 4068aa5: about 1 point on the finalize, noise, 28 bytes more a body).\n- **Kernel** (crowd harness in weed mode, fine-profile builds, 38 000 walkers, 4 workers, awake reorder every 30 steps, churn 100; two sittings of 6 rounds): the finalize 2.47 -> 1.96 ms and 2.51 -> 1.99 (-20.8 %, 6/6 each); the harness step 11.05 -> 10.57 (-3.4 %) and 11.04 -> 10.51 (-5.2 %), 6/6. The island change alone -5.2 % on the finalize; the shape layout the rest.\n- **Scenes** (runPredatorAbab --vs 912cc149 --hyp-rev 74bd23f0, physics owner, 4 pairs, AC power): Predator crowd 2.5 fresh battles (about 15 000-16 000 awake bodies) KEPT: physics 9.594 -> 8.752 ms (paired -7.2 %, worse 0/4), spatial 6.190 -> 6.024 (-2.0 %); ballsHeavy (12 000 balls) 6.208 -> 6.178 (-1.9 %, NEUTRAL, just above the floor: it was 11.6 ms on 2026-11-19); Predator from the save 5.55 -> 4.48 (below the floor; about 7 000-9 000 awake bodies, fewer on B); liquidFunStress ?water=1.5 6.710 -> 6.833 (+2.1 %) then rerun 6.706 -> 6.738 (+0.5 %, NEUTRAL: no awake Box2D bodies there, the first reading was layout noise); liquidFunBodyCouple 6.190 -> 6.130 (-0.5 %).\n- **Determinism:** the harness hash of every step's exports and the final pose hash equal for base and every variant in all 12 rounds; Box2D's DeterminismTest passes on base, E-323 SIMD and no-SIMD. Both SIMD and no-SIMD build (no-SIMD holds no SIMD); the unchanged build reproduces the shipped wasm byte for byte. Box2D unit tests after DynamicTreeTest pass on base and both builds (TreeMarkAndRefitTest fails on main 3426580 too, before this change, likely E-324's). WeedJS: node 3 783/0, demos 149/0.\n- Open: Predator's save and ballsHeavy now sit at or below the physics floor: physics changes need fresh battles to be judged in a scene. A lead: the finalize writes 32-byte b2BodyMoveEvents for every awake body, while the glue reads them only for bodies that fell asleep (or all with LiquidFun).",
+      "commits": [
+        "9472ddd",
+        "74bd23f0",
+        "1b407e4d"
+      ]
+    },
+    {
+      "id": "R-2105",
+      "date": "2026-11-29",
+      "time": "03:18",
+      "timeFrom": "recorded",
+      "title": "Kept: WebGPU's opaque pass draws each frame's largest solid rectangle without a discard (Dawn's float depth on D3D loses early depth with discard; bunnyMark 250 000 WebGPU GPU a frame GTX 1650 9.5 -> 4.4 ms, Radeon 45.7 -> 27.2, drawn 19 -> 29 fps; pictures identical)",
+      "verdict": "kept",
+      "text": "An agent fixed E-576 on opt/e576 from main 3d6206d7 (be9f9e92 compareCaptures --channel chrome|chromium; 426f1666 the fix), merged afe6242e. No API change; WebGL untouched.\n- **Cause** (a standalone page drawing bunnyMark's two draws without the engine, GTX 1650, 250 000 bunnies, 1920 x 1080): Dawn maps depth24plus(-stencil8) to a 32-bit float depth buffer on D3D, and a draw that writes depth and discards gets no early depth rejection with a float depth buffer. WebGL into a D32F target pays the same (opaque draw 5.39 ms with discard, 3.50 without; D24S8 2.78 / 2.71). Dawn forced to D24S8 (use_packed_depth24_unorm_stencil8_format): discard 2.59 ms instead of 5.16, the blended draw 2.48 instead of 3.37; depth16unorm 2.57. Not the backend (Dawn's D3D11 5.57 / 3.48) nor the compiler (FXC 5.16); Tint's HLSL is a plain discard. Hidden fragments still run after a no-discard depth fill (the discard draw still about 5 ms); sample_mask 5.77, clip distances 20.4. Radeon (Vega, Ryzen 7 4800H): discard expensive on both APIs (WebGPU 36.8 ms, WebGL 35.1, 11.3 without). Correction to R-2096: its WebGL reference 1.28 / 1.22 ms was one ring variant's share; WebGL's draws a frame on the GTX are 2.57 + 2.44 = 5.05 ms.\n- **The fix:** each frame's largest solid rectangle found when the atlas is built (frameSolidRect in frameBase.js, from atlasBuild.js and atlasFrames.js), stored in the frame's json base as solidRect and beside the texture table (textureLutSolidRects); WebGPU's opaque pass draws each row's quad shrunk to it (inset half an atlas texel plus 1/64), without discard, at the row's depth plus 2^-23 (opaqueInnerWgsl, instancedSpriteWgsl's inner option); the batch's blended pass then redraws those pixels with alpha 1, so every pixel ends as the painter picture would. A row is skipped unless its rectangle survives the insets, it isn't tiled, its colour is opaque and its texture read stays half a mip level under level 0 (computed in the vertex shader from the texels per pixel and the mip bias). Nearest atlases and old bakes without rectangles keep the discard program. The pays decision counts the solid texels of the frames the new draw can draw (the rectangles' area made keyedPackStressScene refuse the pass).\n- **bunnyMark 250 000 WebGPU, 3d6206d7 against the branch, alternated, 3/3:** GTX 1650 GPU a drawn frame 9.49-9.51 -> 4.40 ms, opaque draw 6.75 -> 1.56, blended 2.75 -> 2.86, 60 fps both, renderer 5.30-5.43 -> 5.16-5.44; Radeon GPU 45.6-45.9 -> 27.1-27.4, opaque 30.0 -> 11.4, blended 14.5 -> 15.9, drawn 19.0-19.2 -> 29.0-29.3 fps, renderer level. WebGL reference: GTX 5.05 ms of draws, 60 fps; Radeon about 48 ms, 20.5 fps: WebGPU now beats WebGL on both GPUs. Guards: keyedPackStressScene (20 000, the pass draws) GPU a frame GTX 2.00-2.78 -> 1.63-1.88 ms, Radeon 5.47-5.51 -> 4.19-4.22; Predator crowd 2.5 by day (the pass doesn't draw) renderer noise under the floor.\n- **Pictures** (compareCaptures --vs 3d6206d7): 13 headless stills 0 px (WebGPU bunnyMark still 20 000 and 250 000, keyedPack keyed, bands=1, pack=preRender, dxCapture default and hour=22, houseLight hour=22, faceLight, light3dCompare still=1; WebGL bunnyMark, keyedPack, dxCapture); headed GTX 7 stills 0 px, headed Radeon 6 stills 0 px; keyedPack at scale 0.72 on the Radeon 2 px off by 1/255, where the old discard pass is the same 2 px off its own pass-off picture and the branch matches the pass-off picture. Tests: node 3781/0, demos 149/0.\n- Open: on the Radeon keyedPack (20 000 at scale 1) draws 4.2 ms with the new pass but 3.4 with the pass off: the pays decision (calibrated on the GTX with WebGL) is optimistic there. WebGL on the Radeon pays the same discard cost (about 35 of 48 ms): the rectangle approach would help there too. The float depth also slows NVIDIA's blended draw (3.37 against 2.48 with D24S8); depth16unorm could serve batches up to 32 767 rows. Atlases baked before this commit (littleCity, Predator) carry no rectangles and keep the discard program until re-baked.",
+      "commits": [
+        "be9f9e92",
+        "426f1666",
+        "afe6242e"
       ]
     }
   ],
