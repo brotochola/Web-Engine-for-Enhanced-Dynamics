@@ -47,6 +47,18 @@ function sameBytes(kept, bytes, start, length) {
   return true;
 }
 
+/**
+ * A GPU buffer's or texture's use: the submit window and the render call that first used it in that window. One a
+ * resource, kept across submits (N-158: a map cleared at each submit grew its table again from empty, about 830 B a
+ * frame of BunnyMark on WebGPU); a stamp of an older window is no use.
+ */
+class UseStamp {
+  constructor() {
+    this.window = 0;
+    this.call = 0;
+  }
+}
+
 /** The open frame of this worker, for the prototype wrappers (one Pixi renderer a worker). */
 let liveFrame = null;
 let prototypesWrapped = false;
@@ -83,8 +95,10 @@ export class FrameEncoder {
     /** Render calls begun (never reset: a use's call is compared with the current one). */
     this.call = 0;
     this.inCall = false;
-    /** GPU buffer or texture -> the render call that first used it since the last submit. */
-    this.used = new Map();
+    /** GPU buffer or texture -> its UseStamp: the render call that first used it since the last submit, this window's. */
+    this.used = new WeakMap();
+    /** Resources this window's stamps hold (none: nothing of the frame's is held unsubmitted). */
+    this.usedCount = 0;
     /** Submits so far (a stamp: a bind group's resources are entered once a submit). */
     this.window = 1;
     /** Pixi's GpuBindGroupEntry -> the window it was entered in, and -> its buffers and textures. */
@@ -125,7 +139,7 @@ export class FrameEncoder {
     this.queue = device.queue;
     renderer.encoder.weedFrame = this;
     this.active = false;
-    this.used.clear();
+    this.usedCount = 0;
     this.window++;
     liveFrame = this;
     wrapPrototypes();
@@ -327,8 +341,8 @@ export class FrameEncoder {
 
   /** True when a render call before this one (or this one, between calls) used `resource` since the last submit. */
   _hazard(resource) {
-    const first = this.used.get(resource);
-    return first !== undefined && first < (this.inCall ? this.call : this.call + 1);
+    const stamp = this.used.get(resource);
+    return stamp !== undefined && stamp.window === this.window && stamp.call < (this.inCall ? this.call : this.call + 1);
   }
 
   _resolve() {
@@ -338,7 +352,7 @@ export class FrameEncoder {
 
   /** Another encoder is submitted: the frame's commands go first, unless a pass is open (see the header). */
   otherSubmit() {
-    if (this.used.size === 0 || this.renderer.encoder.commandEncoder === null) return;
+    if (this.usedCount === 0 || this.renderer.encoder.commandEncoder === null) return;
     if (this.renderer.encoder._passEncoder !== null) {
       this.early++;
       return;
@@ -347,7 +361,16 @@ export class FrameEncoder {
   }
 
   _use(resource) {
-    if (resource && !this.used.has(resource)) this.used.set(resource, this.call);
+    if (!resource) return;
+    let stamp = this.used.get(resource);
+    if (stamp === undefined) {
+      stamp = new UseStamp();
+      this.used.set(resource, stamp);
+    }
+    if (stamp.window === this.window) return;
+    stamp.window = this.window;
+    stamp.call = this.call;
+    this.usedCount++;
   }
 
   /** The GPU buffers and textures of a Pixi BindGroup's resources (its samplers hold neither). */
@@ -394,7 +417,7 @@ export class FrameEncoder {
         encoder.commandEncoder = this.device.createCommandEncoder();
       }
     }
-    this.used.clear();
+    this.usedCount = 0;
     this.window++;
     this.passesHeld = 0;
   }
