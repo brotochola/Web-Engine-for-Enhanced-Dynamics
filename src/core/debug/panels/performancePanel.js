@@ -38,19 +38,17 @@ const SCHEMA_BY_TYPE = {
 
 
 const GPU_ROW_TIP = 'The GPU the page got (scene.gpu), the backend, and whether E-448\'s opaque pass suits this GPU '
-  + '(debug.opaquePass overrides it). A frame still draws without it on WebGPU, with pixel depth or G-buffer words, '
+  + '(debug.opaquePass overrides it). A frame still draws without it with pixel depth or G-buffer words, '
   + 'entity chunks, SCREEN layers or a faded entities layer.';
 
 /**
  * DBG-11: the GPU row's title: the GPU the page got, the backend, and the opaque pass's setting for that GPU
- * (opaquePassOn, as the renderer decides it at init; WebGL only).
+ * (opaquePassOn, as the renderer decides it at init, on either backend: E-569).
  */
 export function gpuRowTitle(scene) {
   const gpu = scene?.gpu;
   if (!gpu) return 'GPU';
-  const opaque = gpu.backend === 'webgpu'
-    ? 'off (WebGL only)'
-    : (opaquePassOn(scene.config?.debug?.opaquePass, gpu.kind, gpu.vendor) ? 'on' : 'off');
+  const opaque = opaquePassOn(scene.config?.debug?.opaquePass, gpu.kind, gpu.vendor) ? 'on' : 'off';
   return `GPU ${gpu.name || 'unnamed'} · ${gpu.backend} · opaque pass ${opaque}`;
 }
 

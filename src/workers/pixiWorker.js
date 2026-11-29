@@ -2164,9 +2164,13 @@ class PixiRenderer extends AbstractWorker {
       // with maps, a shadow map: gbufWanted, as pre-render decides it).
       gbuf: gbufWanted(this.config, { maps: this.assets.atlasMapsSource !== null, unshaded: this.assets.atlasUnshaded }),
       // E-448: the binary frames' solid pixels first, nearest first, with the canvas's depth (opaquePass.js), through the
-      // record textures (the pass's pose texture); the batch takes it where it can (WebGL, no pixel depth, no G-buffer
-      // words).
-      opaquePass: pixelDepth === null && !this._useWebGpu ? this._gpuRecordTexture() : null,
+      // record textures (the pass's pose texture) on WebGL; E-569: on WebGPU its programs read the batch's streams as
+      // storage, within the device's binding size. The batch takes it where it can (no pixel depth, no G-buffer words).
+      opaquePass: pixelDepth !== null
+        ? null
+        : this._useWebGpu
+          ? { maxStorageBytes: this.pixiApp?.renderer?.gpu?.device?.limits?.maxStorageBufferBindingSize ?? WEBGPU_DEFAULT_STORAGE_BINDING }
+          : this._gpuRecordTexture(),
       // W30: room for its two streams (15 floats a row), and an indexed frame's slot
       // stream and statics rows; a keyed one's slot stream, updates (its statics are scattered on the GPU) and, E-191, the
       // shadow stream of the sun's pass over its instances (3 floats a row). E-448: a pose texture row more for the pose
@@ -3546,6 +3550,9 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       this._gpuRendererName = gpu.name;
       this._gpuVendor = gpu.vendor;
       this._gpuClass = gpu.kind;
+      // E-502, E-569: the opaque pass as on WebGL, by the adapter's class and maker.
+      this._opaqueOn = opaquePassOn(config.debug?.opaquePass, this._gpuClass, this._gpuVendor);
+      debugWorkerLog(`PIXI WORKER: GPU "${this._gpuRendererName}" (${this._gpuClass}), opaque pass ${this._opaqueOn}`);
     } else {
       if (app.renderer.type !== PIXI.RendererType.WEBGL) {
         throw errorPixiTypeMismatch(backend, actualName);
@@ -3678,6 +3685,17 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       const blendMode = drawnBlendMode(batch.mesh);
       const variants = batch.drawVariants();
       for (let i = 0; i < variants.length; i++) ahead(batch.mesh, variants[i].shader, variants[i].geometry, canvas, blendMode);
+      // E-569: the frames with the opaque pass: its programs (unblended, writing depth) and the batch's own testing it.
+      const opaque = this._opaqueOn ? batch.opaqueVariants() : [];
+      for (let i = 0; i < opaque.length; i++) {
+        const v = opaque[i];
+        if (!canvas || !v.shader?.gpuProgram) continue;
+        const target = renderer.renderTarget.getRenderTarget(canvas);
+        if ((target.stencil || target.depth) && !target.depthStencilAttachment) target.ensureDepthStencilTexture();
+        if (v.state.blend) v.state.blendMode = blendMode;
+        const built = pipelines.weedPipelineAhead(v.geometry, v.shader.gpuProgram, v.state, undefined, target);
+        if (built !== null) builds.push(built);
+      }
     }
     // The light pass draws its mesh as the render's root (normal blending) into its target.
     if (this.lighting.lightingMesh && this.lighting.lightingRT) {
