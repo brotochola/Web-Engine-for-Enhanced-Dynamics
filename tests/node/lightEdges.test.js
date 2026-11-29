@@ -1,18 +1,24 @@
 /**
  * DX-LIGHTEDGES (src/render/lightEdges.js): the light shown without crossing the floor's edges. The selection rule on
- * its JS twin, the programs' text in both languages, and the light pass's EDGES flag.
+ * its JS twin, the programs' text in both languages, the light pass's EDGES flag, and what the hosts draw in order.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  LIGHT_EDGES_ENTITY, LIGHT_EDGES_FLOOR, LIGHT_EDGES_KINDS, LIGHT_EDGES_MARK_DEPTH, lightEdgesGlsl, lightEdgesWgsl, rgbOnlyHost,
-  wallEdgesWanted,
+  LIGHT_EDGES_ENTITY, LIGHT_EDGES_FLOOR, LIGHT_EDGES_KINDS, LIGHT_EDGES_MARK_DEPTH, lightEdgesGlsl, lightEdgesHost, lightEdgesQuad,
+  lightEdgesWgsl, rgbOnlyHost, unshadedEdgesHost, wallEdgesWanted,
 } from '../../src/render/lightEdges.js';
+import {
+  RenderStep, STENCIL_INVERSE_ACTIVE, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF,
+} from '../../src/render/renderStep.js';
 import { edgeLightAt } from '../reference/renderMathJs.mjs';
 import { lightingSource } from '../../src/render/faceMap.js';
-import { Container } from '../../src/vendor/pixi.min.js';
+import { Buffer, BufferUsage, Container, GlProgram, GpuProgram, TextureSource } from '../../src/vendor/pixi.min.js';
 import { readEngineShader } from './engineShaderSources.mjs';
+
+// GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
+globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
 
 const shader = (name) => readEngineShader(name);
 
@@ -96,5 +102,59 @@ test("a light splat's host draws it in RGB alone: Pixi's colour mask is 14 on We
     const steps = host.children.filter((c) => typeof c.render === 'function');
     steps.forEach((s) => s.render(renderer));
     assert.deepEqual(calls, [rgb, 15], useWebGpu ? 'WebGPU' : 'WebGL');
+  }
+});
+
+test('the hosts draw the mark (colour off, depth-tested), then each half under its stencil test; nothing that writes colour is drawn while the mark is made, both backends', () => {
+  for (const useWebGpu of [false, true]) {
+    const env = { useWebGpu, GlProgram, GpuProgram };
+    const geometry = lightEdgesQuad(new Buffer({ data: new Float32Array(8), usage: BufferUsage.VERTEX | BufferUsage.COPY_DST }));
+    const light = new TextureSource({ width: 4, height: 4 });
+    const unshaded = new TextureSource({ width: 8, height: 8 });
+    const lightHost = lightEdgesHost(env, geometry, light);
+    const unshadedHost = unshadedEdgesHost(env, geometry, light, unshaded);
+    // What a host draws, in order: each step's stencil mode, reference and colour mask; each mesh's kind and state, and
+    // the stencil mode and colour mask it is drawn under.
+    const run = (host) => {
+      const out = [];
+      const under = { mode: STENCIL_OFF, mask: 15 };
+      const renderer = {
+        stencil: { setStencilMode: (mode, ref) => { under.mode = mode; out.push(`stencil ${mode} ref ${ref}`); } },
+        colorMask: { setMask: (m) => { under.mask = m; out[out.length - 1] += ` colour ${m}`; } },
+      };
+      for (const child of host.children) {
+        if (child instanceof RenderStep) {
+          child.render(renderer);
+          continue;
+        }
+        const s = child.state;
+        out.push(`${child.label.replace('weed-light-edges-', '')} depth ${s.depthTest} ${s.blend ? s.blendMode : 'no blend'}`);
+        // E-573: Pixi's WebGPU pipeline writes no colour under RENDERING_MASK_ADD whatever the colour mask (WebGL's does):
+        // a half drawn there would show nothing on WebGPU alone.
+        if (under.mode === STENCIL_MASK_ADD) assert.equal(under.mask, 0, `${child.label}: colour drawn while the mark is made`);
+      }
+      return out;
+    };
+    const label = useWebGpu ? 'WebGPU' : 'WebGL';
+    assert.deepEqual(run(lightHost.host), [
+      `stencil ${STENCIL_MASK_ADD} ref 0 colour 0`,
+      'mark depth true no blend',
+      `stencil ${STENCIL_MASK_ACTIVE} ref 1 colour 15`,
+      'lightFloor depth false multiply',
+      `stencil ${STENCIL_INVERSE_ACTIVE} ref 1 colour 15`,
+      'lightEntity depth false multiply',
+      `stencil ${STENCIL_OFF} ref 0 colour 15`,
+    ], label);
+    assert.deepEqual(run(unshadedHost.host), [
+      `stencil ${STENCIL_MASK_ACTIVE} ref 1 colour 15`,
+      'unshadedFloor depth false add',
+      `stencil ${STENCIL_INVERSE_ACTIVE} ref 1 colour 15`,
+      'unshadedEntity depth false add',
+      `stencil ${STENCIL_OFF} ref 0 colour 15`,
+    ], label);
+    // The meshes a resize rebinds: every one that reads the light (the mark reads nothing).
+    assert.equal(lightHost.meshes.length, 2, label);
+    assert.ok(lightHost.meshes.every((m) => m.shader.resources.uLight === light), label);
+    assert.ok(unshadedHost.meshes.every((m) => m.shader.resources.uLight === light && m.shader.resources.uUnshaded === unshaded), label);
   }
 });
