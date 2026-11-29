@@ -24019,7 +24019,8 @@
       ],
       "records": [
         "R-1422",
-        "R-1428"
+        "R-1428",
+        "R-2094"
       ]
     },
     {
@@ -46033,6 +46034,19 @@
       "commits": [
         "9ce0cf02",
         "43ce5f2f"
+      ]
+    },
+    {
+      "id": "R-2094",
+      "date": "2026-11-28",
+      "time": "22:46",
+      "timeFrom": "recorded",
+      "title": "Premise measured: a BC7 atlas takes 11-38 % off the people's draw (most zoomed out; 0-7 % of the GTX 1650's frame draws, 4-16 % of the Radeon's) and 4 x less memory (-24 to -61 MB a scene); the twin page must stay RGBA8; building it (offline encode, a transcoder in the bundle, lossy) is the owner's call",
+      "verdict": "note",
+      "text": "An agent measured E-522's premise on bench/e522 (4d5eae32 glFrameRecorder exports recordInWorker and reads the GTX's memory clock; 4b976c2c tests/bench/atlasFormatProbe.mjs: in a live scene's Pixi worker the atlas and twin page read back and rebuilt as stand-ins with the same layout, bound under the same Pixi source so every program samples them with the same UVs: rgba8 (control), bc7 (EXT_texture_compression_bptc, 8 bits a texel, the bytes of ASTC 4x4 and ETC2 RGBA), bc1 (4 bits), half (RGBA8 at a quarter of the texels), bc7maps (the twin page in BC7 too); 4 rounds a scene ABC then CBA in one boot, glFrameRecorder per-draw timers, 0 stale binds), 2026-11-28 22:19-22:41, GTX 1650 (installed Chrome, ANGLE D3D11) and Radeon (Vega, Ryzen 7 4800H; Playwright's Chromium). Mips on in Predator by day and zoom 1 (12 levels, bias -1) and light3d (13), off in the barrio (nearest); twin pages nearest without mips.\n- **Speed (BC7 against today's, medians of 4):** Predator crowd 2.5 by day zoom 0.216 the people's draw GTX 2.50 -> 1.55 ms (-35 %, -44 % clock-free) at P3 345-510 MHz, unpaced at P0 1.07 -> 0.76 (-27 %); Radeon 1.58 -> 1.19 (-26 %); all draws a frame -7 % (5.30 -> 4.70) / -16 % (5.03 -> 4.27). Zoom 1: GTX unpaced 1.05 -> 1.02 (-5 %), Radeon 1.36 -> 1.19 (-11 %); frame about 0 / -5 %. Light3d hour 22: colour pass GTX 1.92 -> 1.69 (-12 %, P0), Radeon 4.42 -> 3.85 (-15 %); frame -1 % (5.80 -> 5.66) / -4 % (14.77 -> 14.51). Barrio 13 h: GTX about -13 % clock-free, Radeon 0.65 -> 0.55 (-14 %), frame Radeon -6 % (4.00 -> 3.76). BC1 about equals BC7 (the gain stops at 8 bits a texel); the twin page in BC7 adds nothing; the G-buffer, lamp-map and shadow passes barely move. \"Clock-free\": the draw over the frame's draws that read no atlas (the GTX drops its clock with its load).\n- **Memory (RGBA8 with mips -> BC7/ASTC 4x4, BC1):** Predator by day 4094 x 1562, 12 levels: 32.5 -> 8.2 MB (4.1); light3d 8190 x 1955, 13 levels: 81.4 -> 20.4 (10.2) plus the twin page 5546 x 1240 26.2 MB, kept RGBA8: 107.6 -> 46.6 MB; barrio 3658 x 4094 without mips 57.1 -> 14.3 (7.1) plus twin 970 x 4096 15.2 MB: 72.3 -> 29.4. The twin page must stay RGBA8 (in BC7 0.3-1.3 % of its texels crossed the 0.5 alpha line and light3d's houses drew wrong). Load today (loadWaterfall, source build, GTX, warm): Predator by day decode 73 ms and read 120 in the atlas worker, upload about 26; light3d cache hit to bitmaps 83 ms, upload with mips about 113 (cold pack about 1.2 s); barrio upload about 140 (cold pack 1.27 s); the atlas is the last asset branch in all three; an encode at load would add seconds (it needs SST-6's cache).\n- **Verdict:** speed conditional go, low priority (11-38 % off the people's draw, most zoomed out; 0-7 % of the GTX's frame draws, 4-16 % of the Radeon's; light3d night saves 0.26 ms; the GPU is not Predator's long pole); memory go for the colour atlas (4 x less, -24 to -61 MB a scene; the case is phones and low-end machines). Building it is big (an offline UASTC/BC7 encode cached with SST-6, a transcoder in a worker in the bundle, a per-device target) and lossy (colours shift): the owner's call.\n- Side finding: Pixi's own atlas texture samples 4-22 % faster than the same texels re-uploaded as raw data (by day and in the barrio, both GPUs, not with light3d); unexplained (perhaps the ImageBitmap upload's layout). The probe's BC7 encoder is crude (one mode): fine for timing, not quality; stand-ins resampled to block-aligned sizes.",
+      "commits": [
+        "4d5eae32",
+        "4b976c2c"
       ]
     }
   ],
