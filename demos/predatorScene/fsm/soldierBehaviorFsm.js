@@ -102,9 +102,14 @@ function findClosestCivilian(i) {
   let bestIndex = -1;
   let bestDistSq = INF;
 
-  // The soldier's collider position (Transform + Collider.offset)
-  const ownerX = Transform.x[i] + (Collider.offsetX[i] || 0);
-  const ownerY = Transform.y[i] + (Collider.offsetY[i] || 0);
+  // Positions alone: a person's collider sits on its Transform (no person sets a Collider offset, and the spawn
+  // resets both to 0), so the offsets' two reads a neighbour would add nothing (E-588).
+  const xs = Transform.x;
+  const ys = Transform.y;
+  const types = Transform.entityType;
+  const health = LootableComponent.health;
+  const ownerX = xs[i];
+  const ownerY = ys[i];
   // The neighbour row read straight (its count, then the ids): half the cost of Grid.getNeighbor per neighbour.
   const rows = Grid.neighborData;
   const row = Grid.getNeighborOffset(i);
@@ -112,14 +117,11 @@ function findClosestCivilian(i) {
 
   for (let n = 1; n <= neighborCount; n++) {
     const neighborIndex = rows[row + n];
-    if (Transform.entityType[neighborIndex] !== civilianType) continue;
-    if (LootableComponent.health[neighborIndex] <= 0) continue;
+    if (types[neighborIndex] !== civilianType) continue;
+    if (health[neighborIndex] <= 0) continue;
 
-    // Calculate distance on-the-fly (collider positions)
-    const neighborX = Transform.x[neighborIndex] + (Collider.offsetX[neighborIndex] || 0);
-    const neighborY = Transform.y[neighborIndex] + (Collider.offsetY[neighborIndex] || 0);
-    const dx = neighborX - ownerX;
-    const dy = neighborY - ownerY;
+    const dx = xs[neighborIndex] - ownerX;
+    const dy = ys[neighborIndex] - ownerY;
     const distSq = dx * dx + dy * dy;
 
     if (distSq < bestDistSq) {
@@ -136,8 +138,13 @@ function findClosestCivilian(i) {
 function findACivilianToShoot(i) {
   if (!civilianInSight(i)) return -1;
   const civilianType = Civilian.entityType;
-  const ownerX = Transform.x[i] + (Collider.offsetX[i] || 0);
-  const ownerY = Transform.y[i] + (Collider.offsetY[i] || 0);
+  // Positions alone, as findClosestCivilian reads them (no person has a Collider offset).
+  const xs = Transform.x;
+  const ys = Transform.y;
+  const types = Transform.entityType;
+  const health = LootableComponent.health;
+  const ownerX = xs[i];
+  const ownerY = ys[i];
 
   // Pass 1: keep K nearest living civilians (no LOS yet)
   let candCount = 0;
@@ -153,13 +160,11 @@ function findACivilianToShoot(i) {
 
   for (let n = 1; n <= neighborCount; n++) {
     const neighborIndex = rows[row + n];
-    if (Transform.entityType[neighborIndex] !== civilianType) continue;
-    if (LootableComponent.health[neighborIndex] <= 0) continue;
+    if (types[neighborIndex] !== civilianType) continue;
+    if (health[neighborIndex] <= 0) continue;
 
-    const neighborX = Transform.x[neighborIndex] + (Collider.offsetX[neighborIndex] || 0);
-    const neighborY = Transform.y[neighborIndex] + (Collider.offsetY[neighborIndex] || 0);
-    const dx = neighborX - ownerX;
-    const dy = neighborY - ownerY;
+    const dx = xs[neighborIndex] - ownerX;
+    const dy = ys[neighborIndex] - ownerY;
     const distSq = dx * dx + dy * dy;
 
     // Insert into sorted ascending distSq (small fixed K)
