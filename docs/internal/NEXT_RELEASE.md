@@ -112,6 +112,12 @@ Since v0.16.0:
   `Math.sin`/`Math.cos` (within 1-2 float32 ulps). A stress of shots: logic 20 % lower; Predator's opening fight 12 %.
 - **Line-of-sight rays cost half** (E-583): `Ray.hasLineOfSight` stops at the first thing in the way instead of finding
   the nearest one; the answer is the same. In Predator's opening fight at crowd 2.75, logic 37.5 to 23.7 ms a frame.
+- **A lost frame no longer stretches the next waits** (N-171): pre-render's and the renderer's wait budget counted a gap
+  of several vsyncs as one long period, so after a dropped frame they waited longer than a frame allows. A gap now counts
+  as that many periods.
+- **Physics publishes poses faster after many deaths** (E-587): when despawns leave the body slots full of holes,
+  publishing the poses walks the slots in order instead of a shuffled list (Predator's opening fight: 1.1-1.75 to
+  0.55-0.7 ms a step). Poses are the same.
 - **No contact or trigger event is lost in a busy step** (N-474): past 10 000 contact begins (or ends, or sensor events)
   in one physics step, or past 128 hits, the rest were dropped (with a count and a warning, except hits). The buffers now
   grow to the step's events while Box2D's memory has room; what still does not fit is counted and warned as before.
