@@ -8,11 +8,13 @@ import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import { createPrivateArena } from '../../src/render/sharedCopy.js';
 import { FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED } from '../../src/render/frameBase.js';
 import {
-  OPAQUE_FRAGMENTS_KEPT, OPAQUE_FRAME_MASK, OPAQUE_INNER_GL_MAX_ROWS, OPAQUE_KEYED_ROW_FLOATS, OPAQUE_MAX_ROWS, OPAQUE_POSE_TEXELS,
-  OPAQUE_ROW_FLOATS, OPAQUE_ROW_PIXELS, buildOpaqueRows, opaqueFragment, opaqueInnerGlsl, opaquePassPays, opaquePoseTextureRows,
+  OPAQUE_FRAGMENTS_KEPT, OPAQUE_FRAGMENTS_KEPT_AMD_INTEGRATED, OPAQUE_FRAME_MASK, OPAQUE_INNER_GL_MAX_ROWS, OPAQUE_KEYED_ROW_FLOATS,
+  OPAQUE_MAX_ROWS, OPAQUE_POSE_TEXELS, OPAQUE_ROW_FLOATS, OPAQUE_ROW_PIXELS, buildOpaqueRows, opaqueFragment, opaqueFragmentsKept,
+  opaqueInnerGlsl, opaquePassPays, opaquePoseTextureRows,
   opaqueRowVertex, opaqueVertex,
 } from '../../src/render/opaquePass.js';
 import { pixelSnapGlsl } from '../../src/render/pixelSnap.js';
+import { GPU_DISCRETE, GPU_INTEGRATED, GPU_VENDOR_AMD, GPU_VENDOR_INTEL, GPU_VENDOR_NVIDIA } from '../../src/render/gpuClass.js';
 import { mipmapBiasSource } from '../../src/render/mipmapBias.js';
 import { buildOpaqueKeyedRows } from '../reference/opaqueKeyedRowsJs.mjs';
 import { spriteIndexedVertex } from '../../src/render/spriteIndexed.js';
@@ -151,6 +153,30 @@ test('the opaque pass draws where its rows spare more fragments than their secon
   const line = OPAQUE_FRAGMENTS_KEPT * screen + OPAQUE_ROW_PIXELS * rows;
   assert.equal(pays(line), true);
   assert.equal(pays(line - 1), false);
+});
+
+test('N-472: an AMD integrated GPU counts more fragments kept a covered pixel, so keyedPack at scale 1 goes without the pass', () => {
+  const screen = 1920 * 1080;
+  assert.equal(opaqueFragmentsKept(GPU_INTEGRATED, GPU_VENDOR_AMD), OPAQUE_FRAGMENTS_KEPT_AMD_INTEGRATED);
+  for (const [cls, vendor] of [[GPU_DISCRETE, GPU_VENDOR_NVIDIA], [GPU_DISCRETE, GPU_VENDOR_AMD], [GPU_INTEGRATED, GPU_VENDOR_INTEL], ['unknown', '']]) {
+    assert.equal(opaqueFragmentsKept(cls, vendor), OPAQUE_FRAGMENTS_KEPT, `${cls} ${vendor}`);
+  }
+  const radeon = opaqueFragmentsKept(GPU_INTEGRATED, GPU_VENDOR_AMD);
+  // keyedPackStressScene's 20 000 bunnies of 568 px: at scale 1 (5.5 screens) the Radeon drew 4.25 ms with the pass and 3.45
+  // without; at 1.5 (12.4 screens) 4.0-4.25 against 6.4-6.6. The GTX pays at both.
+  assert.equal(opaquePassPays(20000 * 568, screen, 20000, radeon), false);
+  assert.equal(opaquePassPays(20000 * 568 * 2.25, screen, 20000, radeon), true);
+  assert.equal(opaquePassPays(20000 * 568, screen, 20000), true);
+  // bunnyMark (154 screens) and E-502's 100 000 (62) keep it there.
+  assert.equal(opaquePassPays(250000 * 1278, screen, 250000, radeon), true);
+  assert.equal(opaquePassPays(100000 * 1278, screen, 100000, radeon), true);
+  // The batch takes the GPU's count (any but a positive number: the default).
+  const batch = new InstancedSpriteBatch({ capacity: 16, label: 'n472', split: true, useWebGpu: false, shaders, opaquePass: recordTextures() });
+  assert.equal(batch._opKept, OPAQUE_FRAGMENTS_KEPT);
+  batch.setOpaqueKept(radeon);
+  assert.equal(batch._opKept, radeon);
+  batch.setOpaqueKept(NaN);
+  assert.equal(batch._opKept, OPAQUE_FRAGMENTS_KEPT);
 });
 
 const N = 2000;
