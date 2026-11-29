@@ -27060,6 +27060,23 @@
         "barrio logic garbage",
         "walkers cars allocations"
       ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "E-591",
+      "title": "Box2D's serial contact-state loop and pair creation take 3.3 ms of a 28.7 ms step in Predator's opening fight (11.5 %, about 370 begins, 310 ends and 915 disjoint contacts a step), growing with contact churn; the narrow phase 8.2 ms with 94 % of 90 300 awake contacts recycled",
+      "status": "open",
+      "kind": "speed",
+      "area": "physics",
+      "statusText": "Found 2026-11-29 by the E-587 agent (R-2189) with a counted Box2D build at crowd 2.75 fresh",
+      "next": "Where the serial loop's time goes (the contact begin/end bookkeeping, the island links, the constraint graph's add and remove, the sensor and event writes), what of it can run in the parallel phase or in bulk, and the narrow phase's per-recycled-contact work (manifold reuse, the AABB overlap recheck); bit-identical, SIMD and no-SIMD, the crowd harness then the fight at crowd 2.75 (fresh, 2 s warm-up, 6 s window) with an A/A arm.",
+      "aliases": [
+        "contact state loop serial",
+        "pair creation cost"
+      ]
     }
   ],
   "records": [
