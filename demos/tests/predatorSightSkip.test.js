@@ -159,9 +159,9 @@ function runStates(m, seed, nearestCount) {
   for (const [name, State, from, to] of runs) {
     buildWorld(m, seed);
     WEED.NeighborAggregates.nearestCount = nearestCount;
-    // The soldiers' caches (an idle soldier's rescan wait, a line of sight's answer) last a few of their frames: past
-    // them, every run starts alike.
-    for (let f = 0; f < 10; f++) m.advanceSoldierFrame();
+    // The soldiers' caches (an idle soldier's rescan wait, a line of sight's answer) last two of their ticks (12
+    // frames): past them, every run starts alike.
+    for (let f = 0; f < 30; f++) m.advanceSoldierFrame();
     for (let i = from; i < to; i++) State.onUpdate(i, 1, 1000);
     out[name] = writes(m);
   }

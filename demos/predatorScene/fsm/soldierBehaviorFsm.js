@@ -36,11 +36,22 @@ const SHOOT_LOS_CANDIDATE_K = 4;
 const _shootCandIndex = new Int32Array(SHOOT_LOS_CANDIDATE_K);
 const _shootCandDistSq = new Float64Array(SHOOT_LOS_CANDIDATE_K);
 
-/** Reuse LOS for same target this many logic frames. */
-const LOS_CACHE_FRAMES = 4;
+/**
+ * A soldier's line-of-sight answer to one target holds for this many of its ticks (a tick is MySoldier.tickInterval
+ * frames, 6): the tick that cast the ray and the next. A soldier that keeps its target, or whose scan just found it,
+ * then casts one ray to it every other tick (every 200 ms) instead of each tick, and a shot may go out on an answer one
+ * tick old. Counted in ticks: in frames it was 4, which ran out before the next tick came, so no answer was reused
+ * (E-588).
+ */
+const LOS_CACHE_TICKS = 2;
 
-/** An idle soldier whose scan found nobody scans again after this many logic frames (~67 ms at 60 fps). */
-const IDLE_RESCAN_FRAMES = 4;
+/**
+ * An idle soldier whose scan found nobody scans again this many of its ticks later: 2 skips one tick, so it scans every
+ * 200 ms instead of every 100 ms. A scan walks its whole neighbour list and casts up to SHOOT_LOS_CANDIDATE_K rays (a
+ * soldier inside the squad, its nearest civilians behind comrades, finds nobody tick after tick). It was 4 frames,
+ * under a tick: it never waited (E-588).
+ */
+const IDLE_RESCAN_TICKS = 2;
 
 /** The frames MySoldier.tickAll ran on this worker: the clock of the caches below (each worker counts its own). */
 let soldierFrame = 0;
@@ -78,6 +89,20 @@ function ensureSoldierCaches(i) {
 /** The soldier's class (MySoldier or a subclass of it): its tuning statics (punch range, chase and follow strength). */
 function soldierClassOf(i) {
   return GameObject.classByType[Transform.entityType[i]];
+}
+
+/**
+ * Whether soldier i sees targetIndex: a ray's answer, reused while it holds (LOS_CACHE_TICKS of the soldier's ticks)
+ * for the same target, whether the scan or the shot check asks. The caches must hold index i (ensureSoldierCaches).
+ */
+function sightTo(i, targetIndex) {
+  const frame = soldierFrame;
+  if (losTarget[i] === targetIndex && frame < losUntilFrame[i]) return losClear[i] === 1;
+  const clear = Ray.hasLineOfSight(i, targetIndex);
+  losTarget[i] = targetIndex;
+  losClear[i] = clear ? 1 : 0;
+  losUntilFrame[i] = frame + LOS_CACHE_TICKS * soldierClassOf(i).tickInterval;
+  return clear;
 }
 
 // ==========================================
@@ -189,10 +214,11 @@ function findACivilianToShoot(i) {
     }
   }
 
-  // Pass 2: LOS only on closest-first shortlist (≤ K rays)
+  // Pass 2: LOS only on closest-first shortlist (≤ K rays). The answer for the one found stays in the soldier's cache,
+  // so the shot check that follows casts no second ray to it.
   for (let k = 0; k < candCount; k++) {
     const neighborIndex = _shootCandIndex[k];
-    if (!Ray.hasLineOfSight(i, neighborIndex)) continue;
+    if (!sightTo(i, neighborIndex)) continue;
     TARGET_DIST_SQ[0] = _shootCandDistSq[k];
     return neighborIndex;
   }
@@ -237,16 +263,7 @@ function canShootTarget(i, targetIndex) {
   if (targetDistSq > weapon.rangeSq) return false;
 
   ensureSoldierCaches(i);
-  const frame = soldierFrame;
-  if (losTarget[i] === targetIndex && frame < losUntilFrame[i]) {
-    return losClear[i] === 1;
-  }
-
-  const hasLOS = Ray.hasLineOfSight(i, targetIndex);
-  losTarget[i] = targetIndex;
-  losClear[i] = hasLOS ? 1 : 0;
-  losUntilFrame[i] = frame + LOS_CACHE_FRAMES;
-  return hasLOS;
+  return sightTo(i, targetIndex);
 }
 
 // ==========================================
@@ -271,7 +288,8 @@ class IdleSoldierState extends FSMState {
   }
 
   static onUpdate(i, dt) {
-    // A scan walks every neighbour (and casts rays with a gun): when the last one found nobody, wait a few frames.
+    // A scan walks every neighbour (and casts rays with a gun): when the last one found nobody, skip a tick
+    // (IDLE_RESCAN_TICKS).
     ensureSoldierCaches(i);
     const frame = soldierFrame;
     if (frame < idleScanAt[i]) return;
@@ -300,7 +318,7 @@ class IdleSoldierState extends FSMState {
       return;
     }
 
-    idleScanAt[i] = frame + IDLE_RESCAN_FRAMES;
+    idleScanAt[i] = frame + IDLE_RESCAN_TICKS * soldierClassOf(i).tickInterval;
   }
 
 }
