@@ -93,6 +93,24 @@ function predatorBox2dMemoryMB() {
 }
 const PREDATOR_BOX2D_MEMORY_MB = predatorBox2dMemoryMB();
 
+/**
+ * N-476: the contact ring's room (physics.contactRingCapacity: the contact and sensor events a logic worker can be
+ * behind on) for the crowd, or 0 for the engine's 65 536 up to crowd 2.5. A fresh battle's start fills it most: the
+ * bodies spawned touching begin their contacts before the logic workers' first drain, which found 58 974 events at
+ * crowd 2.5 (90 % of the ring), 75 484 at 3, 113 875 at 4 and 158 951 at 5, from about 23 600 a crowd unit at 2.5 to
+ * 31 800 at 5 as the squad packs denser. Since N-474 Box2D hands over all of them at once (it gave 10 000 of a kind a
+ * step), so past crowd 2.7 the ring overflowed and logic never heard those contacts begin. Past 2.5 it gets twice the
+ * burst expected (at most 32 000 a crowd unit), in steps of 65 536: 196 608 at crowd 3, 327 680 at 5 (7.5 MB, and
+ * 12.5 MB for the hit ring, which the same key sizes).
+ */
+function predatorContactRingCapacity() {
+  const crowd = predatorCrowd();
+  if (crowd <= 2.5) return 0;
+  const expectedBurst = 32000 * crowd;
+  return Math.ceil((2 * expectedBurst) / 65536) * 65536;
+}
+const PREDATOR_CONTACT_RING_CAPACITY = predatorContactRingCapacity();
+
 function predatorHourPin() {
   const q = predatorSearchParam('hour');
   if (q == null || q === '') return null;
@@ -269,6 +287,9 @@ export class PredatorScene extends WEED.Scene {
       noLimitFPS: predatorNoLimitFPS,
       // A crowd past 1.5 (scaling runs) needs more than Box2D's default memory for its bodies (predatorBox2dMemoryMB).
       ...(PREDATOR_BOX2D_MEMORY_MB > 0 ? { wasmMemoryMB: PREDATOR_BOX2D_MEMORY_MB } : {}),
+      // A crowd past 2.5 begins more contacts at its start than the engine's contact ring holds
+      // (predatorContactRingCapacity).
+      ...(PREDATOR_CONTACT_RING_CAPACITY > 0 ? { contactRingCapacity: PREDATOR_CONTACT_RING_CAPACITY } : {}),
 
       gravity: { x: 0, y: 0 },
     },
