@@ -64,10 +64,10 @@ export const CAPACITY_SCENES = Object.freeze({
     path: '/demos/predatorScene/predatorScene.js',
     exportName: 'PredatorScene',
     knob: 'crowd',
-    // The pools hold crowd 2.5 at most (57 600 entities in 16-bit ids, predatorScene.js); the camera pinned as the
-    // Predator sittings pin it.
+    // The scene's crowd cap (PREDATOR_CROWD_MAX, predatorScene.js): crowd 5, 97 633 entities, 32-bit ids from crowd 3
+    // (E-546); the camera pinned as the Predator sittings pin it.
     min: 0.25,
-    max: 2.5,
+    max: 5,
     start: 1.5,
     step: 0.05,
     query: 'zoom=0.216',
@@ -82,7 +82,7 @@ export const CAPACITY_SCENES = Object.freeze({
     exportName: 'PredatorScene',
     knob: 'crowd',
     min: 0.25,
-    max: 2.5,
+    max: 5,
     start: 1.5,
     step: 0.05,
     query: 'zoom=0.216&light3d=1&hour=22',
