@@ -17592,7 +17592,7 @@
     {
       "id": "E-341",
       "title": "Logic waits for main's input (0.18-0.43 ms a frame, R-0929) before work that needs no input, and the sub-ms wait spins inside V8",
-      "status": "open",
+      "status": "dropped",
       "statusText": "proposed 2026-11-15 from the 2026-11-14 night's traces and code reads, not tested",
       "date": "2026-11-15",
       "area": "logic",
@@ -17608,7 +17608,8 @@
         "logic input wait"
       ],
       "records": [
-        "R-1104"
+        "R-1104",
+        "R-2163"
       ]
     },
     {
@@ -19412,7 +19413,7 @@
     {
       "id": "E-442",
       "title": "Pre-render's pose wait and Pixi's queue wait run when their budget is over 0.5 ms, so a wait of 0.5 to 1 ms spins a whole core on Windows, and physics' bell loop ends in sub-millisecond waits",
-      "status": "open",
+      "status": "screened",
       "statusText": "proposed 2026-11-16 from falseSharingAudit.mjs on Predator crowd 2.5 (an estimate from the real layouts and a writer map read from the code: nothing measured)",
       "date": "2026-11-16",
       "area": "workers",
@@ -19425,7 +19426,8 @@
       ],
       "records": [
         "R-1188",
-        "R-1201"
+        "R-1201",
+        "R-2164"
       ]
     },
     {
@@ -26777,6 +26779,24 @@
       "aliases": [
         "bvh rebuild task",
         "b2UpdateTreesTask"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "E-581",
+      "title": "In Chrome 158 on Windows a sub-ms Atomics.wait sleeps and overruns: logic's input wait (cap 0.95 ms) runs past its cap about 2.5 times a second a worker, to 1-5 ms and once 15 ms, so CLAUDE.md's wait rule and E-219's 'a miss costs at most 0.95 ms' may not hold there",
+      "status": "open",
+      "kind": "speed",
+      "area": "workers",
+      "statusText": "Found 2026-11-29 by the E-341 agent (R-2163) in one WPR CSwitch capture of Predator crowd 2.5 (WrAlertByThreadId, 8 in 10 waits end within 0.25 ms); Node 22 still spins in a sub-ms wait (waitSpinNotifyMicrobench), so Node tests mislead",
+      "next": "An overrun counter in each bounded wait (how often and by how much a wait ends past its budget), read on Chrome over a few minutes of Predator and the barrio; if overruns are real, a capped Atomics.load + Atomics.pause spin for waits under 1 ms (about 12 ms/s of a core a logic worker) against the sleep, every worker's STEP_MS and the input-to-screen latency (E-198/E-219's tools); then CLAUDE.md's wait rule and the windows-atomics-wait note rewritten from the numbers.",
+      "aliases": [
+        "sub-ms wait sleeps",
+        "atomics wait overrun",
+        "chrome 158 wait"
       ]
     }
   ],
@@ -46557,6 +46577,29 @@
         "18e0dbd2",
         "9fef22a4"
       ]
+    },
+    {
+      "id": "R-2163",
+      "date": "2026-11-29",
+      "time": "08:37",
+      "timeFrom": "recorded",
+      "title": "Not kept: logic's input-free work before the input wait (Predator crowd 2.5, 8 pairs: logic +9.4 %, 6/8 worse; +6.3 % fitted at equal load); the wait sleeps in Chrome 158, it does not spin",
+      "verdict": "dropped",
+      "text": "An agent tried E-341 on opt/e341-waits from main 982674aa (99ae56e3 tests/bench/waitSpinNotifyMicrobench.mjs, merged as a tool; bb95fa5d the reorder: impacts, list updates, collision callbacks and messages first, then the input wait, then the edge flags; 52f1ada8 its revert). Not kept.\n- **Premise** (Predator crowd 2.5, one fresh run): logic WAIT_MS 0.200 / 0.215 ms a frame. A WPR CSwitch capture shows the wait does not spin in Chrome 158, it sleeps: each logic thread leaves its core (WrAlertByThreadId) 0.08 ms into the frame, 44-48 times a second, 11-12 ms/s off-CPU; 8 in 10 end within 0.25 ms; about 2.5 a second per worker run past the 0.95 ms cap to 1-5 ms, once to 15 ms.\n- **Kernel** (waitSpinNotifyMicrobench, Node 22, 3 000 rounds): two threads spinning in 0.95 ms Atomics.wait loops left a sleeping pair's wake at 11.6 us p50 (11.3 with no spinners); a load spin saw a publish at 0.5 us against 1.7 for Atomics.wait. V8's process-wide waiter mutex costs nothing; the Atomics.pause idea has no mechanism.\n- **Sitting** (runPredatorAbab --vs 982674aa, from the save, 8 pairs: 4 then --append 4; STEP - WAIT, median paired, pairs worse): logic 3.91 -> 4.39 (+9.4 %, 6/8; the first 4 +10.2 %, 3/4), physics 6.48 -> 6.86 (+7.8 %, 6/8; A/A limit +-9.5 %), spatial 5.19 -> 5.50 (+3.9 %, 6/8), particle 0.46 -> 0.49 (+6.3 %), pre-render 4.30 -> 4.94 (+9.7 %, 5/8), renderer 2.31 -> 2.29 (-0.3 %); only physics above the 6 ms floor. A/A (4 pairs): logic -4.3 %, physics -5.6 %, pre-render +10.8 %. Fitted against ACTIVE_PARTICLES over 24 runs: logic +6.3 % (se 2.2), pre-render +9.3 % (se 3.9) at equal load. Logic's wait fell 0.175 / 0.172 -> 0.070 / 0.112 ms but its step rose 4.11 / 3.81 -> 4.46 / 4.08: mechanism unknown. Off-CPU in the wait 11-12 -> 5-6 ms/s a thread (17 waits a second).\n- **Input timing:** the reorder made those callbacks see the previous frame's edge flags; a scan of the demos and the owner's games found no collision, shot, message or joint-break callback reading input (only mamushkaDig's digger.onSpawned reads Mouse.isButton0Down). Moot after the revert. Tests: node 3 802/0 (reorder), 3 801/0 (revert), demos 149/0.\n- Open (filed as E-581): in Chrome 158 a sub-ms Atomics.wait sleeps and overruns, so CLAUDE.md's wait rule and E-219's \"a miss costs at most 0.95 ms\" do not hold there; Node 22 still spins, so Node tests mislead.",
+      "commits": [
+        "99ae56e3",
+        "bb95fa5d",
+        "52f1ada8"
+      ]
+    },
+    {
+      "id": "R-2164",
+      "date": "2026-11-29",
+      "time": "08:37",
+      "timeFrom": "recorded",
+      "title": "Screened: no wait enters the 0.5-1 ms band at 60 Hz in Predator crowd 2.5 (pre-render budget about 6.9 ms, Pixi 12.5, physics 0.4 below the threshold), and the waits sleep in Chrome 158",
+      "verdict": "screened",
+      "text": "The E-341 agent screened E-442 (no code): at 60 Hz in Predator crowd 2.5 the budgets are pre-render about 6.9 ms and Pixi about 12.5 ms (their own steps 5.8 / 3.2 ms), so neither enters the 0.5-1 ms band; physics' budget (about 0.4 ms) sits at the 0.5 ms threshold and waits 0.013-0.028 ms a frame in all. A WPR CSwitch capture shows all three waits sleep in Chrome 158 (they do not spin): the wait's CPU is about 0. Open: 120 and 144 Hz screens move the bands; the risk there is overrun (E-581), not CPU."
     }
   ],
   "leads": [
