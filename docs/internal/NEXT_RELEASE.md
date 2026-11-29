@@ -68,6 +68,9 @@ Since v0.16.0:
   heights kept the old blend.
 - **Lights and shadows on WebGPU send less** (E-562): the sun's and the lamps' casters go keyed on WebGPU as they did on
   WebGL. Predator with light3d on WebGPU: the renderer 7.0 to 4.4 ms a frame, pre-render 6.9 to 4.4.
+- **Opaque sprites are drawn front to back on WebGPU too** (E-569): the opaque pass WebGL had (E-448), which lets the
+  GPU skip what is hidden, now runs on WebGPU. bunnyMark at 250 000 on WebGPU: 60 frames a second instead of 38 on a GTX
+  1650, 19.6 instead of 14.2 on an integrated Radeon (WebGL: 60 and 20.5). Pictures are the same.
 - **GPU particles on WebGPU cost what they cost on WebGL** (E-570): they read their records from a storage buffer and
   their easing compiles to plain branches. GPU Galaxy on WebGPU: 28.5 frames a second instead of 22.6 on an integrated
   Radeon, 36 instead of 33 at 8 million particles on a GTX 1650. Pictures are the same.
