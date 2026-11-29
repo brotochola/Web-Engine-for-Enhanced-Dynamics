@@ -26665,14 +26665,15 @@
     {
       "records": [
         "R-2106",
-        "R-2176"
+        "R-2176",
+        "R-2178"
       ],
       "refs": [],
       "result": "The documented rule (plain fields are per worker; state goes in components); test 206fb08b; a debug warning awaits the owner",
       "date": "2026-11-29",
       "id": "N-471",
       "title": "Plain instance fields a game sets in onSpawned for the scene's start spawns live only on logic0's object: an entity ticked by another logic worker may not have them (to verify)",
-      "status": "answered",
+      "status": "kept-hygiene",
       "kind": "bug",
       "area": "logic",
       "statusText": "Noted 2026-11-29 by the SST-20 agent (R-2103): before the first frame unpinned scene spawns run onSpawned on logic0; the worker that ticks the entity later has its own JS object",
@@ -46892,6 +46893,19 @@
         "b30b27ee",
         "6682feda",
         "68dd05b1"
+      ]
+    },
+    {
+      "id": "R-2178",
+      "date": "2026-11-29",
+      "time": "14:06",
+      "timeFrom": "recorded",
+      "title": "Built: a debug-build warning when onSpawned sets plain fields on an unpinned class with a pool over 1 and 2+ logic workers (once a class a worker; nothing in production; 36 demos quiet)",
+      "verdict": "kept-hygiene",
+      "text": "An agent built N-471's warning on dx/n471-warning from d1877c90 (ead1edf8 the two-worker test helpers moved to tests/helpers/onSpawnedFieldsPage.mjs; 8a6da96e the warning, its tests, a COMMON_MISTAKES row and NEXT_RELEASE's \"New warnings\" line), merged. The owner approved it (R-2176).\n- **Where:** src/core/debug/devChecks.js, in noteSpawned (it already runs once a class a thread at its first spawn, E2's late-field check); GameObject._spawnAt passes the spawn's resolved forcedLogicWorker and the logic-worker count. It acts only when the spawn is unpinned, poolSize > 1 and there are 2 or more logic workers: it builds a fresh page instance at the same index and names the own primitive fields that differ (objects and ENGINE_INSTANCE_KEYS skipped). After the first spawn nothing new runs (the Map lookup returns). `debug: { checks: false }` turns it off. A user constructor that drops the options argument would make the probe take the entity's slot, so the realm's instance tables get the real instance put back.\n- **Text:** \"WeedJS: Tagger's onSpawned (or its spawn config) sets this.field and this.late, plain fields: with 2 logic workers each worker has its own, and the worker that ticks an entity changes as entities of its class spawn and despawn, so a tick on another worker reads the constructor's value or an earlier spawn's. Keep that state in a component column, or pin the class to one worker (static forceProcessOnLogicWorker = 0).\"\n- **Tests:** tests/node/onSpawnedFieldsWarning.test.js on real logic workers (fires once a worker that sets the class up; silent for a pinned class, a pool of 1, a component-only class, 1 logic worker and checks off; the firing test fails with the src change stashed); devChecks.test.js (what the comparison names; the table restore, which fails without it).\n- **demoWarnings --dev-checks**, 36 demos: none printed the new line. The text and rule id are in neither production bundle (UMD, ESM, inflated worker payloads included) and are in the debug one. Tests: node 3 818/0, demos 149/0.",
+      "commits": [
+        "ead1edf8",
+        "8a6da96e"
       ]
     }
   ],
