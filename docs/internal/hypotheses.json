@@ -26097,14 +26097,16 @@
       "date": "2026-11-24"
     },
     {
-      "records": [],
+      "records": [
+        "R-2099"
+      ],
       "refs": [],
       "id": "E-560",
       "title": "The bundles carry the shaders' comments: about 125 KB of the production bundle (48 KB gzipped), 57 KB at v0.14.0",
-      "status": "open",
+      "status": "kept",
       "kind": "speed",
       "area": "tools",
-      "result": "",
+      "result": "prod ESM 2 261.8 -> 2 230.2 KB, gzip 1 315.5 -> 1 291.7 KB; pictures identical (912cc149)",
       "statusText": "Part of DX-BUNDLE. Found 2026-11-24 asking why the bundle grew; the bytes are a regular expression's count",
       "next": "Strip // and /* */ and the indentation of GLSL and WGSL where the bundle embeds them (the replaceOnce anchors run on the sources: after them, or keep the anchors), check every program still links",
       "aliases": [
@@ -46144,6 +46146,19 @@
         "34913574",
         "1623c2b0",
         "aa294e17"
+      ]
+    },
+    {
+      "id": "R-2099",
+      "date": "2026-11-29",
+      "time": "01:06",
+      "timeFrom": "recorded",
+      "title": "Kept: the production bundles carry their shaders without comments, indentation or blank lines (prod ESM and UMD -31.6 KB raw, -23.8 KB gzipped each; debug unchanged); anchors and directives protected, 55 programs built identical from stripped and original sources",
+      "verdict": "kept",
+      "text": "An agent did E-560 on tools/e560 (adf829b5), merged 912cc149: scripts/shaderStrip.js (new) strips comments, indentation, trailing spaces and blank lines from the GLSL and WGSL the production bundles embed; scripts/buildBundle.js runs it for the production build only, right after webpack builds the workers (worker files rewritten in place, so the single-file bundles and --files mode both get it); scripts/distVersion.js counts shaderStrip.js in BUNDLE_INPUTS; tests/node/shaderStrip.test.js.\n- **Sizes** (against the committed dist): prod ESM raw 2 261.8 -> 2 230.2 KB (-31.6), gzip -9 1 315.5 -> 1 291.7 KB (-23.8); prod UMD 2 259.1 -> 2 227.5 (-31.6), 1 314.4 -> 1 290.7; debug ESM unchanged (2 475.9 KB raw, 1 395.3 gzip: it keeps the comments so compile errors and GPU debuggers show the files' text). The 35 shader files 166.8 -> 110.0 KB and 212 shader literals in the minified workers 78.2 -> 63.5 KB; the inflated payload 3 116.2 -> 3 043.5 KB. Less than the row's 125 KB: comments and indentation are about 91 KB raw by count, about 73 KB removed; what stays is mostly 2-space indents the anchor protection keeps and 86 literals the code also searches for as anchors. The rebuilt bundle after the merge: prod ESM 2 286 043 bytes, prod UMD 2 283 319, debug 2 537 288.\n- **Anchors and directives:** every string literal and template piece in the workers' code counts as a needle the engine may search for; bytes a needle sits on stay (a comment it touches stays whole; a phrase only inside a comment is prose); if stripping would make a needle appear somewhere new, those bytes stay; a needle across a join keeps its inside part; shader literals the code searches for elsewhere stay as written; // #include, // #if, // #endif and // weed: lines stay; a text the tokenizer can't read for certain (nested or unclosed block comments, a line continuation, a CR, a */ outside a comment, quotes or JS-looking code) is left alone. Parser: @babel/core (a devDependency).\n- **The test:** copies src/ to a temp folder, strips it as the build does, builds 55 programs (face map, pixel depth, G-buffer, indexed, opaque, pixel snap, mip bias, sun map, lamp map, volume, particle, lighting and variants) from both copies: each pair must be the same code once comments and spaces are ignored; it fails with protection off (\"GBUF_FOOT_RY_GLSL lost its anchor\"; the additive variant's anchor).\n- **Checks:** make_bundle, check:dist, test:bundle (all 3), test:node:bundle (106 run / 635 skipped per bundle, 0 failures), test:node 3776/0, test:demos 149/0. Pictures, old prod ESM bundle against new (headless installed Chrome, GTX 1650): 23 stills on WebGL and WebGPU (dxCapture default, hour=22, night+walls+lampCone, looks/screen/postfuse; houseLight hour=22; faceLight; light3dCompare still; particleCapture; chunkFaces group=0; keyedPack plain and gbuf=1; bunnyMark still WebGL): 21 byte-identical, two WebGL night stills 1/255 in 4 and 2 px once, identical in two reruns; Playwright's Chromium (Radeon) 3 WebGL and 3 WebGPU stills identical. The strip adds about 9 s to make_bundle.",
+      "commits": [
+        "adf829b5",
+        "912cc149"
       ]
     }
   ],
