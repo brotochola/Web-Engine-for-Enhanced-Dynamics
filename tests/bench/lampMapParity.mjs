@@ -7,10 +7,12 @@
  * the lamps' map) false, reads its colour target, draws it again with the switch true and reads it again. The still
  * lamps' cache (E-508) is off in those draws, so both draw their volumes directly and test them against the depth the
  * cards left: a depth that differed would show in the volumes' texels. The frame then goes on with the second map.
- * `--aa` draws both with the switch as it was (the tool's own check: 0 texels apart).
+ * `--aa` draws both with the switch as it was (the tool's own check: 0 texels apart). A change to the lamps' map that is
+ * meant to keep its texels gives the map a boolean field that turns it off for this tool (E-585's depth pre-fill had
+ * `innerAllowed`; it was not kept, so no field of main's map takes --switch today: --aa there).
  *
  *   node tests/bench/lampMapParity.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene
- *     --query "crowd=2.5&light3d=1&hour=22" [--switch innerAllowed] [--frames 3] [--aa] [--warmup-ms 15000]
+ *     --query "crowd=2.5&light3d=1&hour=22" (--switch <field> | --aa) [--frames 3] [--warmup-ms 15000]
  *     [--channel chrome|chromium] [--headless] [--output parity.json]
  * The map is read exactly: readPixels of a framebuffer over it on WebGL, a copy to a mapped buffer on WebGPU (recorded
  * in the frame's command encoder where Pixi keeps one open, mapped once the frame has been submitted). From Git Bash
@@ -184,8 +186,8 @@ export async function runLampParity(opts) {
 
 async function main() {
   const args = parseArgs();
-  if (!args.scene || !args['scene-export']) {
-    console.error('usage: lampMapParity.mjs --scene <module> --scene-export <Class> [--query k=v] [--switch field] [--frames N] [--aa] ' +
+  if (!args.scene || !args['scene-export'] || (typeof args.switch !== 'string' && !args.aa)) {
+    console.error('usage: lampMapParity.mjs --scene <module> --scene-export <Class> (--switch field | --aa) [--query k=v] [--frames N] ' +
       '[--warmup-ms N] [--channel chrome|chromium] [--headless] [--output file]');
     process.exit(2);
   }
@@ -193,7 +195,7 @@ async function main() {
     scene: String(args.scene),
     sceneExport: String(args['scene-export']),
     query: typeof args.query === 'string' ? args.query.replace(/^\?/, '') : '',
-    field: typeof args.switch === 'string' ? args.switch : 'innerAllowed',
+    field: typeof args.switch === 'string' ? args.switch : '',
     frames: Number(args.frames ?? 3),
     aa: !!args.aa,
     warmupMs: Number(args['warmup-ms'] ?? 15000),
