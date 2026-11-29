@@ -80,6 +80,8 @@
     CONTACT_DROPPED_COUNT: 8,
     SENSOR_DROPPED_COUNT: 9,
     JOINT_EVENT_COUNT: 10,
+    // N-474: changes whenever the glue grows (moves) its contact, sensor or hit event buffers; physicsApi.js rebinds.
+    EVENT_BUFFER_GENERATION: 11,
   });
 
   var DEFAULT_FILTER_MASK = 0xffffffff;
