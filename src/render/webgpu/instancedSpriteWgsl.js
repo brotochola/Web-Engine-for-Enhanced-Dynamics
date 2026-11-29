@@ -1,6 +1,7 @@
 import { gpuStageF, gpuStageVF, pixiGroupsGpuLayout, pixiGroupsLayout } from './pixiMeshWgsl.js';
 import { POSES_BINDING, gbufWordFromStaticsWgsl } from '../spriteIndexed.js';
 import { MAPS_TABLE_BINDING } from '../twinTexel.js';
+import { OPAQUE_RECTS_BINDING } from '../opaquePass.js';
 
 export function instancedSpriteShadowGpuProgram(GpuProgram, source, name) {
   if (!source) {
@@ -140,9 +141,11 @@ export function instancedSpriteGpuProgram(GpuProgram, source, fragEntry, name, {
  * the batch's pose stream as group 2's binding 4, a read-only storage buffer; with `keyed` (opaqueSlotsVertexWgsl, a keyed
  * frame drawn by its pose stream) the statics at binding 4 as the indexed program has them, then the pose stream at 5 and
  * the slot stream at 6; E-567: with `poses` too (a keyed frame drawn by queue row: its pose stream holds each slot's queue
- * row), the queue's pose columns at POSES_BINDING.
+ * row), the queue's pose columns at POSES_BINDING. E-576: with `inner` (opaquePass.js opaqueInnerWgsl, the inner draw),
+ * the frames' solid rectangles at OPAQUE_RECTS_BINDING and the atlas readable from the vertex stage too (its size and
+ * levels).
  */
-export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { keyed = false, poses = false } = {}) {
+export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { keyed = false, poses = false, inner = false } = {}) {
   if (!source) {
     throw new Error('WeedJS: Instanced sprite WGSL was not loaded before GpuProgram creation.');
   }
@@ -153,6 +156,7 @@ export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { keye
     : { uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uOpPoses: 4 };
   const rows = keyed && poses;
   if (rows) group2.uPoses = POSES_BINDING;
+  if (inner) group2.uOpRects = OPAQUE_RECTS_BINDING;
   const storage = (binding) => ({ binding, visibility: vf, buffer: { type: 'read-only-storage' } });
   return GpuProgram.from({
     name,
@@ -162,7 +166,7 @@ export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { keye
     gpuLayout: [
       ...pixiGroupsGpuLayout(),
       [
-        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: '2d', multisampled: false } },
+        { binding: 0, visibility: inner ? vf : f, texture: { sampleType: 'float', viewDimension: '2d', multisampled: false } },
         { binding: 1, visibility: f, sampler: { type: 'filtering' } },
         {
           binding: 2,
@@ -172,6 +176,7 @@ export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { keye
         { binding: 3, visibility: vf, buffer: { type: 'uniform' } },
         ...(keyed ? [storage(4), storage(5), storage(6)] : [storage(4)]),
         ...(rows ? [storage(POSES_BINDING)] : []),
+        ...(inner ? [storage(OPAQUE_RECTS_BINDING)] : []),
       ],
     ],
   });
