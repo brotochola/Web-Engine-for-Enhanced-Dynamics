@@ -97,6 +97,9 @@ Since v0.16.0:
   `lighting.resolution` under 1 and a `LAYER_KIND.SCREEN` layer, WebGL drew both halves of the light on every pixel, so
   the scene came out much darker than without the layer. The layer's scene target now has the depth and stencil the
   light's edges need (on WebGPU it already had them).
+- **Spawning costs logic less** (E-487, SST-20): a spawn publishes its body's marks in one write instead of several
+  (spawnStorm at 6 000 spawns: logic 6.10 to 5.90 ms a frame), and the scene's first spawns find their class and state
+  machines faster (Predator's world ready 82 to 76 ms after the start). The world is the same.
 - **Box2D's step finishes faster with many awake bodies** (E-323): a body that keeps its island awake no longer reads
   that island, and a shape's fields that the step reads come first. Predator's crowd with fresh battles (about 15 000
   awake bodies): physics 9.6 to 8.8 ms a step. The simulation is bit-identical.

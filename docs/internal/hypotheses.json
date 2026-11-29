@@ -20747,20 +20747,21 @@
     {
       "id": "E-487",
       "title": "spawnStormScene's logic spends 24 % of itself on each spawn's Box2D bookkeeping: publishBodyDirty box2dBodySync.js:189-190 (two Atomics.or) 15.9 ms/s, advanceBodyGeneration :237-238 (a generation add and a global epoch add a spawn) 12.4, the ring's enqueue 17.2",
-      "status": "open",
+      "status": "kept-hygiene",
       "statusText": "found 2026-11-16 by the scoped trace sweep (cpu, deopt, heap, code and GPU passes over the changed scenes and the demos, R-1229)",
       "date": "2026-11-16",
       "area": "logic",
       "kind": "speed",
       "result": "CPU pass on stress chunk 1 (14:58 to 15:03).",
-      "next": "Batch the dirty bits and generations per frame (one Atomics.or a word, one epoch add a frame), plain stores where only this worker writes; the logic CPU per function before and after.",
+      "next": "Left after R-2161: the epoch add per spawn is redundant when this worker's own despawn of the slot moved the generation last (one add at the drain's or frame's end, about 6 ms/s in spawnStorm 6000); the free list's push and pop 42 ms/s; an A/A for spawnStorm 6000.",
       "refs": [],
       "aliases": [
         "spawn bookkeeping atomics"
       ],
       "records": [
         "R-1229",
-        "R-1273"
+        "R-1273",
+        "R-2161"
       ]
     },
     {
@@ -24420,7 +24421,8 @@
     {
       "records": [
         "R-1515",
-        "R-2103"
+        "R-2103",
+        "R-2162"
       ],
       "refs": [],
       "id": "SST-20",
@@ -24430,7 +24432,7 @@
       "area": "load",
       "date": "2026-11-19",
       "statusText": "first cut 2026-11-19 (09e6c553, R-1515): no SET_TRANSFORM inside a spawn; the split by owner left",
-      "next": "Split the start's spawn setup by owner over the logic workers (each sets up the entities it ticks, as a pinned spawn already is), so the world phase runs on three cores; then read _spawnAt's per-component resets."
+      "next": "Left after R-2162: the _spawnAt call line in logic0's start drain (9.1 ms in Predator by night, not its frame): V8's runtime call stats on logic0 during the drain (tier-up or interrupt work at _spawnAt's entry). The split across workers stays not kept (R-2103: rng streams change the world)."
     },
     {
       "records": [
@@ -46529,6 +46531,31 @@
       "commits": [
         "61f9fbdf",
         "6921748d"
+      ]
+    },
+    {
+      "id": "R-2161",
+      "date": "2026-11-29",
+      "time": "07:01",
+      "timeFrom": "recorded",
+      "title": "Kept (hygiene): a spawn publishes its window's body marks with its LIFECYCLE in one publish (spawnStorm 6000 logic 6.10 -> 5.90 ms, -3.0 %, worse 0/8, bookkeeping 111.6 -> 93.9 ms/s; Predator gate neutral; R-1273's deferred generation breaks B19, dropped)",
+      "verdict": "kept-hygiene",
+      "text": "An agent did E-487 on opt/e487-spawn from main 43a0aafc (7689dcea \"Spawn publishes its window's body marks with its LIFECYCLE in one publish (E-487); the start's drain batches them\"), merged. No API change; the world identical (worldSnapshot below).\n- **Premise** (spawnStorm ?storm=6000, CPU trace on base): logic busy 464 ms/s, the body bookkeeping 133 ms/s of it (29 %): publishBodyDirty 48.9 (flags 24.9, half-word 18.0), advanceBodyGeneration 41.6 (generation add 25.2, epoch add 11.9), invalidatePoseSlot 16.1, markBodyDirty 13.6. R-1229's ring enqueue is gone since 09e6c553.\n- **R-1273's shape does not hold as written:** the generation advance moved after the activation breaks B19 when a physics step runs during logic's frame on a slot despawned that frame (frequent: spawnStorm 6000 and Predator time out physics' wait); DX-PARENT children take the parent's generation at activation too. The advance and its epoch add stay per spawn. Tried and dropped: holding a whole frame's spawn marks to its end (spawnStorm -7.8 %, 3/4, but BODY_COUNT +5 %; the Predator gate read a third more moved bodies on B, 4/4, logic +11.5 %, physics +17 % below the floor: a concurrent physics step then makes bodies later and re-syncs shapes it already made).\n- **Kept: one publish a spawn window.** spawnStorm 6000, 8 pairs (STEP - WAIT): logic 6.099 -> 5.897 ms (-3.0 %, worse 0/8, cv 2/3 %; the runner says NEUTRAL, on the bar; no A/A this session), physics 3.729 -> 3.765 (+0.7 %), spatial 0.342 -> 0.349 (-0.7 % paired), pre-render 0.545 -> 0.557, renderer 0.305 -> 0.296, particle 0.018 -> 0.017; load matched. Trace: bookkeeping 111.6 -> 93.9 ms/s (publishBodyDirty 46.6 -> 36.9, the flush 4.1 -> 0). Predator crowd 2.5 gate (from the save, --early, 4 pairs, on the branch before two later bookkeeping-only list fixes): NEUTRAL, all below the floor: logic 4.027 -> 3.868 (-3.0 %, worse 1/4), physics 5.806 -> 5.352, spatial 5.012 -> 4.917, pre-render 4.497 -> 4.069, renderer 2.627 -> 2.570, particle 0.479 -> 0.463. Kept as hygiene: less work, nothing worse.\n- **worldSnapshot** (43a0aafc against the tip, with E-487 and SST-20's cuts): IDENTICAL for Predator by night (840 names, 2 runs a side), the barrio (764, 3 runs) and spawnStorm (346, 2 runs), the body dirty, generation and epoch buffers compared. Tests: node 3 799/0, demos 149/0.\n- Open: the epoch add per spawn is redundant when this worker's own despawn of the slot moved the generation last (one add at the drain's or frame's end: about 6 ms/s in spawnStorm); free-list push and pop 42 ms/s; an A/A for spawnStorm 6000 would settle the -3.0 %.",
+      "commits": [
+        "7689dcea"
+      ]
+    },
+    {
+      "id": "R-2162",
+      "date": "2026-11-29",
+      "time": "07:01",
+      "timeFrom": "recorded",
+      "title": "Two cuts kept that keep the world identical: the start drain finds each spawn's class by its ring type id (no Map) and each class's FSM components once (Predator by night world phase 82 -> 76 ms, logic0's drain 115 -> 95 ms; the barrio unchanged)",
+      "verdict": "kept-hygiene",
+      "text": "The E-487 agent did two of SST-20's cuts that keep the world identical, on opt/e487-spawn (18e0dbd2 \"logic0's start drain: each spawn's class by the ring's type id, its extra by an index table, no Map\"; 9fef22a4 \"Spawn reads its class's FSM components once a component map, not with a for-in per spawn\"), merged.\n- **World phase** (loadWaterfall, 3 cold runs a side, Chrome on the GTX 1650; base -> E-487 -> tip, run on E-487's first form, the drain path the same): Predator by night 82 -> 79 -> 76 ms (every tip run below every base run); the barrio hour=22 280 -> 277 -> 285 ms, inside its 273-289 spread: no gain seen.\n- **logic0's drain** (CPU trace, Predator by night, one run a side): 115.3 -> 95.0 ms; the ring visitor's own time 15.0 -> 9.8 ms; the Map line 2.2 -> 0; self[className] was only 0.2 ms in Predator (R-2103's 5 ms was the barrio's).\n- worldSnapshot identical (see E-487's record of 2026-11-29). Tests: node 3 799/0, demos 149/0.\n- Open: the _spawnAt call line 11.3 -> 9.1 ms stays unexplained (not its frame: 44 registers, 6 KB of bytecode); V8's runtime call stats on logic0 during the drain (tier-up or interrupt work at _spawnAt's entry) would tell.",
+      "commits": [
+        "18e0dbd2",
+        "9fef22a4"
       ]
     }
   ],
