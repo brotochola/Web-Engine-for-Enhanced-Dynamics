@@ -29,34 +29,45 @@ export function spriteYSortKey(y, ySortK) {
  * the offset is 0 and the sort line collapses to the pose, which is the old
  * behaviour for a missing frame, not a special case.
  *
+ * The pose comes in its array and the line goes out into `out[at]` (N-158): pre-render calls this from code past its
+ * inlining budget, where each double passed or returned was a heap number (the barrio's cars: about 1.6 KB a frame).
+ *
  * @param {object} s component arrays: anchorX, anchorY, scaleX, scaleY,
- *   inheritRotation, spriteRotC, spriteRotS. Any missing array falls back to poseY.
+ *   inheritRotation, spriteRotC, spriteRotS. Any missing array falls back to the pose's y.
  * @param {number} index entity slot
- * @param {number} poseY world Y of the pose
- * @param {number} rotC pose rotation cos
- * @param {number} rotS pose rotation sin
+ * @param {Float64Array} pose the drawn pose: [x, y, rotC, rotS]
  * @param {number} w frame width px, 0 if unknown
  * @param {number} h frame height px, 0 if unknown
- * @returns {number} world Y of the sprite's bottom edge
+ * @param {Float64Array} out gets the world Y of the sprite's bottom edge at `at`
+ * @param {number} at
  */
-export function spriteSortFootY(s, index, poseY, rotC, rotS, w, h) {
-  if (!s || !s.anchorX || !s.anchorY || !s.scaleX || !s.scaleY) return poseY;
+export function spriteSortFootY(s, index, pose, w, h, out, at) {
+  const poseY = pose[1];
+  if (!s || !s.anchorX || !s.anchorY || !s.scaleX || !s.scaleY) {
+    out[at] = poseY;
+    return;
+  }
   const ax = s.anchorX[index];
   const ay = s.anchorY[index];
   // Feet-anchored sprites sort on the pose itself. Callers may short-circuit
   // this before resolving the frame; the check lives here so the helper is
   // correct standalone.
-  if (ax === 0.5 && ay === 1.0) return poseY;
+  if (ax === 0.5 && ay === 1.0) {
+    out[at] = poseY;
+    return;
+  }
   const sy = s.scaleY[index];
   const ox = (0.5 - ax) * w * s.scaleX[index];
   // The lower edge on screen: the frame's top edge when vertically flipped.
   const oy = sy < 0 ? -ay * h * sy : (1 - ay) * h * sy;
+  let rotC = pose[2];
+  let rotS = pose[3];
   const inherit = s.inheritRotation;
   if (inherit && !inherit[index]) {
     rotC = s.spriteRotC[index];
     rotS = s.spriteRotS[index];
   }
-  return poseY + ox * rotS + oy * rotC;
+  out[at] = poseY + ox * rotS + oy * rotC;
 }
 
 /** Width of one zIndex band. Larger than any Y key inside the world. */
