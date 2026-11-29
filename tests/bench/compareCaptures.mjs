@@ -14,6 +14,9 @@
  * --query k=v (repeatable): page parameters, both sides. --query-a / --query-b: one side only.
  * --expect-diff: pass when the sides differ, for a knob that must change the picture.
  * --tolerance <n>: pass when no channel of any pixel differs by more than n of 255 (default 0).
+ * --tolerance-at unshaded: the tolerance only where side A's unshaded target holds colour (the light composite adds
+ * the unshaded pixels there, read back from the Pixi worker as --gbuf's targets are); a pixel anywhere else must be
+ * the same byte for byte. Prints the differing pixels inside and outside, and the most a channel moves in each.
  * --wait-ms (default 3000), --headless (a real GPU needs headed Chrome), --save <dir>: keep both PNGs.
  * --chrome-arg <flag> (repeatable): a Chromium flag for both sides' browsers (--disable-gpu: Chromium without a GPU).
  * --gbuf: the light's G-buffer targets too (the face map and the entity ids map, read back from the Pixi worker byte for
@@ -53,7 +56,11 @@ function parseCli(argv) {
     else if (arg === '--save') opts.save = next();
     else if (arg === '--chrome-arg') opts.chromeArgs.push(next());
     else if (arg === '--gbuf') opts.gbuf = true;
+    else if (arg === '--tolerance-at') opts.toleranceAt = next();
     else throw new Error(`compareCaptures: unknown argument ${arg}`);
+  }
+  if (opts.toleranceAt !== undefined && opts.toleranceAt !== 'unshaded') {
+    throw new Error(`compareCaptures: --tolerance-at takes 'unshaded', not '${opts.toleranceAt}'`);
   }
   if (!opts.scene || !opts.sceneExport) throw new Error('compareCaptures: --scene and --scene-export are required');
   return opts;
@@ -95,11 +102,14 @@ async function capture(browser, root, opts, sideQuery) {
     await page.waitForTimeout(opts.waitMs);
     const png = await captureCanvasPng(page);
     let gbuf = null;
-    if (opts.gbuf) {
-      const worker = page.workers().find((w) => w.url().includes('pixiWorker'));
-      gbuf = worker ? await worker.evaluate(readGbufInWorker) : { error: 'no Pixi worker' };
+    let unshaded = null;
+    const worker = opts.gbuf || opts.toleranceAt ? page.workers().find((w) => w.url().includes('pixiWorker')) : null;
+    if (opts.gbuf) gbuf = worker ? await worker.evaluate(readGbufInWorker, ['face', 'ids']) : { error: 'no Pixi worker' };
+    if (opts.toleranceAt === 'unshaded') {
+      const read = worker ? await worker.evaluate(readGbufInWorker, ['unshaded']) : { error: 'no Pixi worker' };
+      unshaded = read.error ? read : (read.unshaded ?? null);
     }
-    return { png, errors, gbuf };
+    return { png, errors, gbuf, unshaded };
   } finally {
     await page.close();
     await server.close();
@@ -107,17 +117,20 @@ async function capture(browser, root, opts, sideQuery) {
 }
 
 /**
- * Runs in the Pixi worker (--gbuf): the light's G-buffer targets as they stand (the last frame's), each RGBA8 texel's
- * bytes in base64, read back exactly: a framebuffer over the texture and readPixels on WebGL, a copy to a mapped buffer
- * on WebGPU.
+ * Runs in the Pixi worker: the light's targets named (--gbuf: 'face' and 'ids', the G-buffer; --tolerance-at: 'unshaded',
+ * the unshaded pass's) as they stand (the last frame's), each RGBA8 texel's bytes in base64, read back exactly: a
+ * framebuffer over the texture and readPixels on WebGL, a copy to a mapped buffer on WebGPU.
+ * @param {string[]} names
  */
-async function readGbufInWorker() {
+async function readGbufInWorker(names) {
   const px = self.pixiRenderer;
   const r = px?.pixiApp?.renderer;
   const lighting = px?.lighting;
   if (!r || !lighting) return { error: 'no renderer or lighting in the Pixi worker' };
   const out = {};
-  for (const [name, rt] of [['face', lighting.faceRT], ['ids', lighting.faceIdsRT]]) {
+  const targets = { face: lighting.faceRT, ids: lighting.faceIdsRT, unshaded: lighting.unshadedRT };
+  for (const name of names) {
+    const rt = targets[name];
     if (!rt) continue;
     const src = rt.source;
     const w = src.pixelWidth;
@@ -195,6 +208,45 @@ function diffGbuf(a, b) {
   return rows;
 }
 
+/**
+ * --tolerance-at unshaded: the two pictures' differing pixels inside the mask (a texel of side A's unshaded target with
+ * colour: r + g + b > 0, the composite's own test) and outside it, and the most a channel moves in each.
+ */
+async function diffPngsAtMask(page, pngA, pngB, mask) {
+  return page.evaluate(
+    async ({ a64, b64, m }) => {
+      async function load(b64) {
+        const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const bmp = await createImageBitmap(new Blob([bin], { type: 'image/png' }));
+        const canvas = new OffscreenCanvas(bmp.width, bmp.height);
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(bmp, 0, 0);
+        return ctx.getImageData(0, 0, bmp.width, bmp.height);
+      }
+      const A = await load(a64);
+      const B = await load(b64);
+      if (A.width !== B.width || A.height !== B.height) return { error: 'the pictures differ in size' };
+      const inside = { differing: 0, maxDelta: 0 };
+      const outside = { differing: 0, maxDelta: 0 };
+      if (m && (m.w !== A.width || m.h !== A.height)) return { error: `the unshaded target is ${m.w}x${m.h}, the picture ${A.width}x${A.height}` };
+      const masked = m ? Uint8Array.from(atob(m.b64), (c) => c.charCodeAt(0)) : null;
+      let maskPixels = 0;
+      for (let i = 0; i < A.data.length; i += 4) {
+        const on = masked !== null && masked[i] + masked[i + 1] + masked[i + 2] > 0;
+        if (on) maskPixels++;
+        let d = 0;
+        for (let c = 0; c < 3; c++) d = Math.max(d, Math.abs(A.data[i + c] - B.data[i + c]));
+        if (d === 0) continue;
+        const side = on ? inside : outside;
+        side.differing++;
+        if (d > side.maxDelta) side.maxDelta = d;
+      }
+      return { inside, outside, maskPixels };
+    },
+    { a64: Buffer.from(pngA).toString('base64'), b64: Buffer.from(pngB).toString('base64'), m: mask },
+  );
+}
+
 /** One browser for one use, closed after it. */
 async function withBrowser(opts, use) {
   const browser = await chromium.launch({
@@ -218,11 +270,12 @@ async function main() {
   // and caches with the first: emissiveStressScene's read 174 000 to 231 000 pixels off an identical first page (max
   // delta 183), while first loads in separate browsers were byte-identical.
   const a = await withBrowser(opts, (browser) => capture(browser, rootA, opts, opts.queryA));
-  const { b, diff } = await withBrowser(opts, async (browser) => {
+  const { b, diff, atMask } = await withBrowser(opts, async (browser) => {
     const side = await capture(browser, rootB, opts, opts.queryB);
     const page = await browser.newPage();
     try {
-      return { b: side, diff: await diffPngs(page, a.png, side.png) };
+      const atMask = opts.toleranceAt === 'unshaded' && !a.unshaded?.error ? await diffPngsAtMask(page, a.png, side.png, a.unshaded) : null;
+      return { b: side, diff: await diffPngs(page, a.png, side.png), atMask };
     } finally {
       await page.close();
     }
@@ -235,16 +288,28 @@ async function main() {
   const errors = [...a.errors, ...b.errors];
   const gbuf = opts.gbuf ? diffGbuf(a.gbuf, b.gbuf) : [];
   for (const row of gbuf) if (row.error) errors.push(`G-buffer ${row.name}: ${row.error}`);
-  const same = diff.maxDelta <= opts.tolerance && gbuf.every((row) => row.error || row.maxDelta <= opts.tolerance);
+  if (opts.toleranceAt === 'unshaded') {
+    if (a.unshaded?.error) errors.push(`unshaded target: ${a.unshaded.error}`);
+    else if (atMask?.error) errors.push(`unshaded mask: ${atMask.error}`);
+  }
+  // --tolerance-at: within the tolerance inside the mask, byte for byte outside it.
+  const pictureSame = atMask && !atMask.error
+    ? atMask.outside.differing === 0 && atMask.inside.maxDelta <= opts.tolerance
+    : diff.maxDelta <= opts.tolerance;
+  const same = pictureSame && gbuf.every((row) => row.error || row.maxDelta <= opts.tolerance);
   const ok = errors.length === 0 && same !== opts.expectDiff;
   const gbufText = gbuf
     .filter((row) => !row.error)
     .map((row) => `; G-buffer ${row.name}: ${row.differing} of ${row.texels} texels differ (${row.written} written on side A), max delta ${row.maxDelta}` +
       (row.box ? ` in [${row.box.join(', ')}]` : ''))
     .join('');
+  const maskText = atMask && !atMask.error
+    ? `; at the unshaded pixels (${atMask.maskPixels}): ${atMask.inside.differing} differ, max delta ${atMask.inside.maxDelta}; ` +
+      `elsewhere ${atMask.outside.differing} differ, max delta ${atMask.outside.maxDelta}`
+    : '';
   console.log(
     `${ok ? 'PASS' : 'FAIL'} ${opts.sceneExport} [${opts.query.join(' ')}] a[${opts.queryA.join(' ')}] b[${opts.queryB.join(' ')}]: ` +
-      `${diff.differing} of ${diff.pixels} pixels differ, max delta ${diff.maxDelta}${gbufText}` +
+      `${diff.differing} of ${diff.pixels} pixels differ, max delta ${diff.maxDelta}${maskText}${gbufText}` +
       (errors.length ? `; page errors: ${errors.slice(0, 3).join(' | ')}` : ''),
   );
   process.exitCode = ok ? 0 : 1;

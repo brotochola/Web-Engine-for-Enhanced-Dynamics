@@ -39,10 +39,10 @@ test('a WGSL mesh program gets the groups header, a sprite fragment weedUv, from
   }
 });
 
-test('the JS-written WGSL programs start with the same groups header', () => {
+test('the JS-written WGSL programs start with the same groups header (after their enable directives, which WGSL takes first)', () => {
   const programs = [RENDER_VIEW_WGSL, RENDER_TILES_WGSL, UNSHADED_COMPOSITE_WGSL, LAMP_CACHE_COPY_WGSL,
     ...LIGHT_EDGES_KINDS.map((kind) => lightEdgesWgsl(kind)), buildLookPrelude(null, null), buildWorldRectWgsl('', null, null, [])];
-  for (const program of programs) assert.ok(program.startsWith(`${PIXI_GROUPS_WGSL}\n`));
+  for (const program of programs) assert.ok(program.replace(/^(enable [\w, ]+;\n+)+/, '').startsWith(`${PIXI_GROUPS_WGSL}\n`));
 });
 
 test('a source without includes comes back as it is; an unknown chunk throws a WeedJS error', () => {
