@@ -48,3 +48,17 @@ The rules for code in `src/`, each with the measurement behind it. CLAUDE.md kee
   `node tests/bench/summarizeV8Deopt.mjs <dir>` (deopts, IC states, steady vs warm-up). A CPU
   profile names inlined code by its source function, so a helper listed there may well be inlined:
   ask `--trace-turbo-inlining`, and compare inclusive times when work moves into a callee (E-64).
+- Tiers in Chrome come from the code log (`--log-code`, `summarizeV8Code.mjs`). On Windows `--trace-opt` prints to
+  the renderer's stdout, which Chrome does not hand over, and `--redirect-code-traces` (with or without `-to`) crashed
+  the renderer at start (Chrome 158): ask d8 (`D:/perf-tools`) why a function tiers or not.
+- A function that ends a run in Maglev with no deopt may just have stopped being called: TurboFan waits until its
+  Maglev code has spent about 16 000 calls' worth of its own bytecode (a loop's iterations count). Count its calls
+  before calling it stuck (E-292: Predator's fleeing state ran 350 to 1 450 times a worker in the battle's first
+  seconds and never again, so it stayed in Maglev at the default crowd and reached TurboFan at crowd 2.5).
+- V8's maybe-bool flags (`--efficiency-mode`, `--battery-saver-mode`) take `--flag` or `--no-flag`; `--flag=false`
+  turns the flag on, then reports an error. In efficiency mode (forced, or by Chromium's source a hidden page, whose
+  workers Blink sets to the lowest priority) TurboFan waits for 48 000 calls counted in Ignition and Sparkplug, and
+  Maglev code counts none, so no JS function reaches TurboFan: Predator crowd 2.5 in Chrome 158 had none of its ~300
+  there, logic STEP_MS 7.41 / 6.28 ms against 5.13 / 4.23 (one run a side, code log on: E-292; R-0994's
+  `--efficiency-mode=false` run was this). A visible window tiers as `--no-efficiency-mode` does. Battery-saver mode
+  turns TurboFan off (V8's source).
