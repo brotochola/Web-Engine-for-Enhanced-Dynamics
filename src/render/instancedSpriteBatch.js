@@ -48,9 +48,9 @@ import {
 } from './faceMap.js';
 import { FRAME_UNSCANNED, TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW, TEX_LUT_SOFT_OR_GLOW, lutBaseFloats } from './frameBase.js';
 import {
-  OPAQUE_FRAME_MASK, OPAQUE_KEYED_ROW_FLOATS, OPAQUE_MAX_ROWS, OPAQUE_POSE_TEXELS, OPAQUE_ROW_FLOATS, OPAQUE_SLOT_FLOATS,
-  buildOpaqueRows, opaqueFragment, opaqueFragmentWgsl, opaqueKeyedDepthWgsl, opaquePassPays, opaquePoseTextureRows,
-  opaqueRowVertex, opaqueSlotsVertexWgsl, opaqueVertex, opaqueVertexWgsl,
+  OPAQUE_FRAME_MASK, OPAQUE_KEYED_ROW_FLOATS, OPAQUE_MAX_ROWS, OPAQUE_POSE_TEXELS, OPAQUE_RECT_FLOATS, OPAQUE_ROW_FLOATS,
+  OPAQUE_SLOT_FLOATS, buildOpaqueRows, opaqueFragment, opaqueFragmentWgsl, opaqueInnerWgsl, opaqueKeyedDepthWgsl, opaquePassPays,
+  opaquePoseTextureRows, opaqueRowVertex, opaqueSlotsVertexWgsl, opaqueVertex, opaqueVertexWgsl,
 } from './opaquePass.js';
 import {
   GBUF_SPLIT_NONE, GBUF_SPLIT_PIXEL, GBUF_SPLIT_VERTEX, gbufDepthFragment, gbufDepthVertex, gbufDepthWgsl, pixelDepthFragment,
@@ -254,6 +254,33 @@ function frameSolid(tex) {
   return typeof n === 'number' && n > 0 ? n : 0;
 }
 
+/**
+ * E-576: a texture's frame's largest solid rectangle (its json base's `solidRect`, frameBase.js frameSolidRect: texels
+ * from the frame's corner) into `out` at `at` in the frame's 0..1, and its area past the inner draw's half-texel insets
+ * (opaquePass.js opaqueInnerWgsl), in texels; 0 (and `out` left at 0) without one, or with one that does not fit the frame
+ * as the atlas packed it (its table's UVs span the frame's rectangle unturned).
+ * @param {object} tex
+ * @param {Float32Array} out
+ * @param {number} at
+ * @returns {number}
+ */
+function frameSolidRectInto(tex, out, at) {
+  const r = tex && tex.weedBase ? tex.weedBase.solidRect : undefined;
+  if (!Array.isArray(r) || r.length !== 4 || tex.rotate) return 0;
+  const fw = tex.frame?.width || 0;
+  const fh = tex.frame?.height || 0;
+  const x = +r[0];
+  const y = +r[1];
+  const w = +r[2];
+  const h = +r[3];
+  if (!(fw > 0 && fh > 0 && w > 0 && h > 0 && x >= 0 && y >= 0 && x + w <= fw && y + h <= fh)) return 0;
+  out[at] = x / fw;
+  out[at + 1] = y / fh;
+  out[at + 2] = w / fw;
+  out[at + 3] = h / fh;
+  return (w - 1) * (h - 1);
+}
+
 /** H-EDGE: what a texture's frame's texels hold (frameBase.js FRAME_*: its json base's `texels`, else FRAME_UNSCANNED). */
 function frameTexels(tex) {
   const t = tex && tex.weedBase ? tex.weedBase.texels : undefined;
@@ -268,6 +295,8 @@ function frameTexels(tex) {
 const LUT_TEXELS = new WeakMap();
 /** E-448: a CPU LUT's frames' solid texels, beside it as its texels are (textureLutSolid). */
 const LUT_SOLID = new WeakMap();
+/** E-576: a CPU LUT's frames' solid rectangles and their areas, beside it as its texels are (textureLutSolidRects). */
+const LUT_RECTS = new WeakMap();
 
 /**
  * H-EDGE: what each textureId's frame's texels hold (frameBase.js FRAME_SOFT, FRAME_HALF, FRAME_GLOW, FRAME_UNSCANNED), a
@@ -289,12 +318,25 @@ export function textureLutSolid(lut) {
   return (lut && LUT_SOLID.get(lut)) || null;
 }
 
+/**
+ * E-576: each textureId's frame's largest solid rectangle (OPAQUE_RECT_FLOATS a textureId, in its frame's 0..1; zeros
+ * without one) and its area past the inner draw's insets (texels; frameSolidRectInto), for a LUT buildTextureLut made;
+ * null for any other.
+ * @param {Float32Array} lut
+ * @returns {{ rects: Float32Array, area: Float32Array }|null}
+ */
+export function textureLutSolidRects(lut) {
+  return (lut && LUT_RECTS.get(lut)) || null;
+}
+
 /** The CPU LUT of `flatTextures`: TEX_LUT_FLOATS a textureId, one slot at least; H-EDGE's texels beside it (textureLutTexels). */
 export function buildTextureLut(flatTextures, fallbackTexture) {
   const n = flatTextures?.length || 0;
   const lut = new Float32Array(Math.max(1, n) * TEX_LUT_FLOATS);
   const texels = new Uint8Array(Math.max(1, n)).fill(FRAME_UNSCANNED);
   const solid = new Float32Array(Math.max(1, n));
+  const rects = new Float32Array(Math.max(1, n) * OPAQUE_RECT_FLOATS);
+  const rectArea = new Float32Array(Math.max(1, n));
   const fb = fallbackTexture || Texture.WHITE;
   for (let i = 0; i < n; i++) {
     const tex = flatTextures[i];
@@ -307,6 +349,7 @@ export function buildTextureLut(flatTextures, fallbackTexture) {
       writeLutSlot(lut, i * TEX_LUT_FLOATS, tex);
       texels[i] = frameTexels(tex);
       solid[i] = frameSolid(tex);
+      rectArea[i] = frameSolidRectInto(tex, rects, i * OPAQUE_RECT_FLOATS);
     }
   }
   if (n === 0) {
@@ -315,6 +358,7 @@ export function buildTextureLut(flatTextures, fallbackTexture) {
   }
   LUT_TEXELS.set(lut, texels);
   LUT_SOLID.set(lut, solid);
+  LUT_RECTS.set(lut, { rects, area: rectArea });
   return lut;
 }
 
@@ -890,6 +934,16 @@ export class InstancedSpriteBatch {
     this._opKeyedBuffers = null;
     this._opKeyedGeometries = null;
     this._opRowShader = null;
+    // E-576 (opaquePass.js opaqueInnerWgsl): WebGPU's inner draw, the opaque pass without a discard over each frame's solid
+    // rectangle: its programs (split, keyed; null where the sprite source cannot take it), the frames' rectangles a
+    // textureId (setFrameTexels) and the storage buffer they go up in, whether some frame has one (the pass draws the inner
+    // programs then, and its cover counts only the frames they draw), and the frames' solid texels.
+    this._opInnerShader = null;
+    this._opInnerRowShader = null;
+    this._opRects = new Float32Array(OPAQUE_RECT_FLOATS);
+    this._opRectBuffer = null;
+    this._opInner = false;
+    this._opSolid = new Float32Array(0);
     this._opKind = OPAQUE_KIND_POSE;
     this._opTexels = new Uint8Array(0);
     // Each frame's solid texels (setFrameTexels; empty: unknown, the pass always drawn), the rows' cover (world px: their
@@ -1741,28 +1795,47 @@ export class InstancedSpriteBatch {
   _makeOpaquePassGpu(name) {
     this._makeOpaqueRows(name);
     const r = this.shader.resources;
+    const splitSource = opaqueVertexWgsl(this._colorWgsl);
     this._opShader = new Shader({
-      gpuProgram: instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(opaqueVertexWgsl(this._colorWgsl)), `${name}-opaque`),
+      gpuProgram: instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(splitSource), `${name}-opaque`),
       resources: { uTexture: r.uTexture, uSampler: r.uSampler, uTexLut: r.uTexLut, uniforms: r.uniforms, uOpPoses: this._buffers[0] },
     });
+    // E-576: the inner draw's programs over the same sources, the frames' solid rectangles beside (setFrameTexels fills them).
+    const innerSplit = opaqueInnerWgsl(splitSource);
+    if (innerSplit !== null) {
+      this._opRectBuffer = new Buffer({ data: this._opRects, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, label: `${name}-opaque-rects` });
+      this._opInnerShader = new Shader({
+        gpuProgram: instancedSpriteOpaqueGpuProgram(GpuProgram, innerSplit, `${name}-opaque-inner`, { inner: true }),
+        resources: {
+          uTexture: r.uTexture, uSampler: r.uSampler, uTexLut: r.uTexLut, uniforms: r.uniforms, uOpPoses: this._buffers[0],
+          uOpRects: this._opRectBuffer,
+        },
+      });
+    }
     if (this.keyed && this._indexedShader !== null && this._colorIndexedWgsl !== '') {
       this._makeOpaqueKeyedRows(name, OPAQUE_SLOT_FLOATS, '-opaque-slots');
       const ir = this._indexedShader.resources;
       // E-567: a batch that draws its keyed frames by queue row reads each slot's row from its pose stream, the pose at that
       // row from the queue's pose columns (its by-row program's uPoses).
       const rows = this.posesByRow;
-      const source = opaqueFragmentWgsl(opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(this._colorIndexedWgsl, true),
-        { poseBlock: rows ? this._poseBlock : 0 }));
+      const vertex = opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(this._colorIndexedWgsl, true), { poseBlock: rows ? this._poseBlock : 0 });
       const resources = {
         uTexture: ir.uTexture, uSampler: ir.uSampler, uTexLut: ir.uTexLut, uniforms: ir.uniforms, uStatics: ir.uStatics,
         uOpPoses: this._buffers[0], uOpSlots: this._slotBuffers[0],
       };
       if (rows) resources.uPoses = this._poseSource;
+      const label = `${name}-opaque-${rows ? 'rows' : 'slots'}`;
       this._opRowShader = new Shader({
-        gpuProgram: instancedSpriteOpaqueGpuProgram(GpuProgram, source, `${name}-opaque-${rows ? 'rows' : 'slots'}`,
-          { keyed: true, poses: rows }),
+        gpuProgram: instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(vertex), label, { keyed: true, poses: rows }),
         resources,
       });
+      const inner = this._opRectBuffer !== null ? opaqueInnerWgsl(vertex) : null;
+      if (inner !== null) {
+        this._opInnerRowShader = new Shader({
+          gpuProgram: instancedSpriteOpaqueGpuProgram(GpuProgram, inner, `${label}-inner`, { keyed: true, poses: rows, inner: true }),
+          resources: { ...resources, uOpRects: this._opRectBuffer },
+        });
+      }
     }
     this._makeOpaqueMeshes(name, false);
   }
@@ -1854,13 +1927,33 @@ export class InstancedSpriteBatch {
   /**
    * E-448: what each textureId's frame's texels hold (textureLutTexels of the LUT this batch draws with), which the opaque
    * pass reads to choose its rows; an empty table (or none) keeps every row out. With `solid` (textureLutSolid), each
-   * frame's solid texels, by which a frame's rows say whether the pass pays (setOpaqueView).
+   * frame's solid texels, by which a frame's rows say whether the pass pays (setOpaqueView). E-576: with `rects`
+   * (textureLutSolidRects), each frame's largest solid rectangle: where some frame has one, WebGPU's pass draws its inner
+   * programs over them (opaquePass.js opaqueInnerWgsl), and the cover counts the solid texels of the frames it draws (a
+   * rectangle past its insets), as the pass's cost was measured by them (opaquePassPays); counted by the rectangles'
+   * areas, a third smaller in bunnyMark's frame, keyedPackStressScene (20 000 at scale 1) refused the pass and drew 3.30 ms
+   * a frame on the GTX 1650 instead of 1.89 with it.
    * @param {Uint8Array|null} texels
    * @param {Float32Array|null} [solid]
+   * @param {{ rects: Float32Array, area: Float32Array }|null} [rects]
    */
-  setFrameTexels(texels, solid = null) {
+  setFrameTexels(texels, solid = null, rects = null) {
     this._opTexels = texels instanceof Uint8Array ? texels : new Uint8Array(0);
-    this._opArea = solid instanceof Float32Array ? solid : new Float32Array(0);
+    this._opSolid = solid instanceof Float32Array ? solid : new Float32Array(0);
+    // E-576: with the inner draw's programs and some frame's solid rectangle, the pass draws them, over the rectangles.
+    const area = rects !== null && rects.area instanceof Float32Array ? rects.area : null;
+    this._opInner = this._opRectBuffer !== null && area !== null && rects.rects instanceof Float32Array && area.some((a) => a > 0);
+    this._opArea = this._opSolid;
+    if (this._opInner) {
+      this._opRects = rects.rects;
+      this._opRectBuffer.data = this._opRects;
+      if (this._opSolid.length > 0) {
+        const solid = this._opSolid;
+        const cover = new Float32Array(solid.length);
+        for (let i = 0; i < cover.length; i++) cover[i] = i < area.length && area[i] > 0 ? solid[i] : 0;
+        this._opArea = cover;
+      }
+    }
     this._opTexelsVersion++;
   }
 
@@ -1972,8 +2065,9 @@ export class InstancedSpriteBatch {
     }
     const geometry = this._opGeometries[ring];
     geometry.instanceCount = m;
-    if (this._useWebGpu) this._bindOpaqueStreams(this._opShader, ring);
-    this._showOpaque(OPAQUE_KIND_POSE, this._opShader, geometry);
+    const shader = this._opInner ? this._opInnerShader : this._opShader;
+    if (this._useWebGpu) this._bindOpaqueStreams(shader, ring);
+    this._showOpaque(OPAQUE_KIND_POSE, shader, geometry);
   }
 
   /**
@@ -2025,8 +2119,9 @@ export class InstancedSpriteBatch {
     this._opKeyedBuffers[ring].update(m * floats * 4);
     const geometry = this._opKeyedGeometries[ring];
     geometry.instanceCount = m;
-    if (gpu) this._bindOpaqueStreams(this._opRowShader, ring);
-    this._showOpaque(OPAQUE_KIND_KEYED_ROWS, this._opRowShader, geometry);
+    const shader = this._opInner && this._opInnerRowShader !== null ? this._opInnerRowShader : this._opRowShader;
+    if (gpu) this._bindOpaqueStreams(shader, ring);
+    this._showOpaque(OPAQUE_KIND_KEYED_ROWS, shader, geometry);
   }
 
   /**
@@ -2036,7 +2131,7 @@ export class InstancedSpriteBatch {
   _bindOpaqueStreams(shader, ring) {
     const resources = shader.resources;
     resources.uOpPoses = this._buffers[ring];
-    if (shader === this._opRowShader) resources.uOpSlots = this._slotBuffers[ring];
+    if (shader === this._opRowShader || shader === this._opInnerRowShader) resources.uOpSlots = this._slotBuffers[ring];
   }
 
   /** E-448: the opaque mesh draws `geometry` with `shader` (a frame of `kind`), and the batch's own mesh tests the depth. */
@@ -2878,6 +2973,11 @@ export class InstancedSpriteBatch {
     const opaque = this.opaqueMesh.state;
     const out = [{ shader: this._opShader, geometry: this._opGeometries[0], state: opaque }];
     if (this._opRowShader !== null) out.push({ shader: this._opRowShader, geometry: this._opKeyedGeometries[0], state: opaque });
+    // E-576: the inner draw's, which the pass draws instead where frames have solid rectangles.
+    if (this._opInnerShader !== null) out.push({ shader: this._opInnerShader, geometry: this._opGeometries[0], state: opaque });
+    if (this._opInnerRowShader !== null) {
+      out.push({ shader: this._opInnerRowShader, geometry: this._opKeyedGeometries[0], state: opaque });
+    }
     const own = this.drawVariants();
     for (let i = 0; i < own.length; i++) out.push({ shader: own[i].shader, geometry: own[i].geometry, state: this._depthState });
     return out;

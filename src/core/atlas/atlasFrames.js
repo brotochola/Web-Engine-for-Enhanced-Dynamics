@@ -99,11 +99,11 @@ export function needsFrameTexels(json) {
 }
 
 /**
- * fillFrameTexels on a copy of the frames, returning only what it wrote: { name: [texels, solidTexels] } for each frame
- * it filled, which applyFrameTexels writes into the json on the other side of a postMessage.
+ * fillFrameTexels on a copy of the frames, returning only what it wrote: { name: [texels, solidTexels, solidRect] } for each
+ * frame it filled (solidRect null without one), which applyFrameTexels writes into the json on the other side of a postMessage.
  * @param {{ frames: object, meta?: object }} json
  * @param {{ data: Uint8ClampedArray, x: number, y: number, width: number, height: number }} pixels the whole atlas
- * @returns {Record<string, [number, number]>}
+ * @returns {Record<string, [number, number, number[]|null]>}
  */
 export function frameTexelsFrom(json, pixels) {
   const frames = {};
@@ -112,7 +112,7 @@ export function frameTexelsFrom(json, pixels) {
   const out = {};
   for (const [name, f] of Object.entries(frames)) {
     const orig = json.frames[name];
-    if (f && f.base && f.base !== orig.base) out[name] = [f.base.texels, f.base.solidTexels];
+    if (f && f.base && f.base !== orig.base) out[name] = [f.base.texels, f.base.solidTexels, f.base.solidRect ?? null];
   }
   return out;
 }
@@ -123,10 +123,12 @@ export function frameTexelsFrom(json, pixels) {
  */
 export function applyFrameTexels(json, texels) {
   let n = 0;
-  for (const [name, [t, solid]] of Object.entries(texels || {})) {
+  for (const [name, [t, solid, rect]] of Object.entries(texels || {})) {
     const f = json.frames?.[name];
     if (!f) continue;
     f.base = { ...(f.base || {}), texels: t, solidTexels: solid };
+    // E-576: its largest solid rectangle, where the scan found one.
+    if (Array.isArray(rect)) f.base.solidRect = rect;
     n++;
   }
   return n;

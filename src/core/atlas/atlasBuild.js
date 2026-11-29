@@ -11,8 +11,8 @@ import {
 } from '../../render/spriteMaps.js';
 import { evenTexels, TWIN_PAD } from '../../render/mapsTable.js';
 import {
-  FRAME_GLOW, FRAME_HALF, FRAME_SOFT, frameAlphaKinds, frameSolidTexels, isRenderDirections, measureHeightPerRow, measureLowestContact,
-  measureStandingBase, readFootprint,
+  FRAME_GLOW, FRAME_HALF, FRAME_SOFT, frameAlphaKinds, frameSolidRect, frameSolidTexels, isRenderDirections, measureHeightPerRow,
+  measureLowestContact, measureStandingBase, readFootprint,
 } from '../../render/frameBase.js';
 import { ASSETS_DEFAULTS } from '../../util/configDefaults.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
@@ -184,6 +184,8 @@ export async function buildBigAtlas(
           // texels.
           texels: trimImages && trimResult ? trimResult.bounds.kinds : undefined,
           solidTexels: trimImages && trimResult ? trimResult.bounds.solid : undefined,
+          // E-576: its largest solid rectangle (the inner draw's, opaquePass.js opaqueInnerWgsl), from the trim's scan.
+          solidRect: trimImages && trimResult ? trimResult.bounds.solidRect : undefined,
         });
 
         // Create a single-frame "animation" for this image
@@ -352,6 +354,10 @@ export async function buildBigAtlas(
               // E-448: its solid texels, which the opaque pass's cover counts.
               solidTexels: sheetPixels
                 ? frameSolidTexels(sheetPixels, frame.x + trimOffsetX, frame.y + trimOffsetY, packedWidth, packedHeight)
+                : undefined,
+              // E-576: its largest solid rectangle, the inner draw's (opaquePass.js opaqueInnerWgsl).
+              solidRect: sheetPixels
+                ? frameSolidRect(sheetPixels, frame.x + trimOffsetX, frame.y + trimOffsetY, packedWidth, packedHeight) ?? undefined
                 : undefined,
               footprint: Array.isArray(footprints) ? readFootprint(footprints[frameOrdinal]) : null,
               sunCard,
@@ -860,6 +866,8 @@ export function markFrameTexels(frames, imagesToPack) {
     f.base = { ...(f.base || {}), texels: d.texels | (d.glow === true ? FRAME_GLOW : 0) };
     // E-448: its solid texels (alpha 255), which the opaque pass's cover counts.
     if (typeof d.solidTexels === 'number') f.base.solidTexels = d.solidTexels;
+    // E-576: its largest solid rectangle (texels from the drawn part's corner), WebGPU's inner draw's.
+    if (Array.isArray(d.solidRect)) f.base.solidRect = d.solidRect;
   }
 }
 
@@ -946,6 +954,8 @@ export function getTrimBounds(img, alphaThreshold = 0) {
     return null; // Fully transparent image
   }
 
+  // E-576: the largest solid rectangle, from the trimmed part's corner (what the atlas packs).
+  const rect = frameSolidRect({ data, x: 0, y: 0, width: w, height: h }, 0, 0, w, h);
   return {
     x: minX,
     y: minY,
@@ -953,6 +963,7 @@ export function getTrimBounds(img, alphaThreshold = 0) {
     height: maxY - minY + 1,
     kinds,
     solid,
+    solidRect: rect !== null ? [rect[0] - minX, rect[1] - minY, rect[2], rect[3]] : undefined,
   };
 }
 

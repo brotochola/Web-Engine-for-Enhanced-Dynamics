@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { BUILTIN_FRAME_TEXELS, FRAME_HALF, frameBaseWithBuiltinTexels } from '../../src/render/frameBase.js';
 
 test('the built-ins drawn solid or empty have their texels (binary), the others and every scanned frame keep theirs', () => {
-  assert.deepEqual(frameBaseWithBuiltinTexels('_white', undefined), { texels: 0, solidTexels: 64 });
+  // E-576: _white solid to its edges, its largest solid rectangle the whole square.
+  assert.deepEqual(frameBaseWithBuiltinTexels('_white', undefined), { texels: 0, solidTexels: 64, solidRect: [0, 0, 8, 8] });
   assert.deepEqual(frameBaseWithBuiltinTexels('_empty', { cx: 1, rx: 2, ry: 1 }), { cx: 1, rx: 2, ry: 1, texels: 0, solidTexels: 0 });
   const scanned = { texels: FRAME_HALF, solidTexels: 3 };
   assert.equal(frameBaseWithBuiltinTexels('_white', scanned), scanned, 'a frame the atlas scanned keeps its own');
