@@ -395,9 +395,11 @@ export class PixiLighting {
       this.wallTerms[1] = lightBehindWallsOf(this.worker.config?.lighting);
       lightingResources.uniforms.uWalls = { value: this.wallTerms, type: 'vec4<f32>' };
     }
-    // DX-LIGHTEDGES: the light at a share of the canvas over entities that write depth (pixel depth) is shown without
-    // crossing the floor's edges; lighting.lightEdges false stretches it as a plain texture.
-    this.lightEdgesOn = this.worker.lightingResolution < 1 && !!this.worker.entitiesBatch?.pixelDepthOn
+    // DX-LIGHTEDGES: the light at a share of the canvas over entities that write depth (pixel depth), or N-299 mark the
+    // stencil in a draw of their own (a flat view with walls), is shown without crossing the floor's edges;
+    // lighting.lightEdges false stretches it as a plain texture.
+    const entities = this.worker.entitiesBatch;
+    this.lightEdgesOn = this.worker.lightingResolution < 1 && !!(entities?.pixelDepthOn || entities?.stencilMarkOn)
       && this.worker.config?.lighting?.lightEdges !== false;
     const lightingSrc = lightingSource(this.worker._engineShaders?.lightingFrag || '', {
       faces: facesOn,

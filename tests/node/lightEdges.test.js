@@ -6,9 +6,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  LIGHT_EDGES_DUAL_BLEND, LIGHT_EDGES_ENTITY, LIGHT_EDGES_FLOOR, LIGHT_EDGES_KINDS, LIGHT_EDGES_MARK_DEPTH, lightEdgesGlsl,
-  lightEdgesHost, lightEdgesQuad, lightEdgesWgsl, rgbOnlyHost, showUnshadedEdges, unshadedEdgesHost, wallEdgesWanted,
+  ENTITY_MARK_ENTRY, LIGHT_EDGES_DUAL_BLEND, LIGHT_EDGES_ENTITY, LIGHT_EDGES_FLOOR, LIGHT_EDGES_KINDS, LIGHT_EDGES_MARK_DEPTH,
+  entityMarkGlsl, entityMarkWgsl, lightEdgesGlsl, lightEdgesHost, lightEdgesQuad, lightEdgesWgsl, rgbOnlyHost,
+  showUnshadedEdges, unshadedEdgesHost, wallEdgesWanted,
 } from '../../src/render/lightEdges.js';
+import { mipmapBiasSource } from '../../src/render/mipmapBias.js';
 import {
   RenderStep, STENCIL_INVERSE_ACTIVE, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF,
 } from '../../src/render/renderStep.js';
@@ -238,4 +240,46 @@ test("E-575: the twins' programs: two outputs at location 0 (src0 the unshaded c
   state.blendMode = LIGHT_EDGES_DUAL_BLEND;
   assert.equal(state.blend, true);
   assert.notEqual(state._blendModeId, 0);
+});
+
+test("N-299: where the entities marked the stencil themselves, the hosts draw no mark quad and take the floor where the stencil is 0, both backends", () => {
+  for (const useWebGpu of [false, true]) {
+    const env = { useWebGpu, GlProgram, GpuProgram, dualSource: false, entityMark: true };
+    const geometry = lightEdgesQuad(new Buffer({ data: new Float32Array(8), usage: BufferUsage.VERTEX | BufferUsage.COPY_DST }));
+    const light = new TextureSource({ width: 4, height: 4 });
+    const lightHost = lightEdgesHost(env, geometry, light);
+    const unshadedHost = unshadedEdgesHost(env, geometry, light, new TextureSource({ width: 8, height: 8 }), lightHost);
+    const label = useWebGpu ? 'WebGPU' : 'WebGL';
+    assert.deepEqual(hostSteps(lightHost.host), [
+      `stencil ${STENCIL_MASK_ACTIVE} ref 0 colour 15`,
+      'lightFloor depth false multiply',
+      `stencil ${STENCIL_INVERSE_ACTIVE} ref 0 colour 15`,
+      'lightEntity depth false multiply',
+      `stencil ${STENCIL_OFF} ref 0 colour 15`,
+    ], label);
+    assert.deepEqual(hostSteps(unshadedHost.host), [
+      `stencil ${STENCIL_MASK_ACTIVE} ref 0 colour 15`,
+      'unshadedFloor depth false add',
+      `stencil ${STENCIL_INVERSE_ACTIVE} ref 0 colour 15`,
+      'unshadedEntity depth false add',
+      `stencil ${STENCIL_OFF} ref 0 colour 15`,
+    ], label);
+    assert.equal(lightHost.meshes.length, 2, label);
+  }
+});
+
+test("N-299: the entities' mark keeps only the solid texels (the G-buffer's cut: alpha 0.5 and up under a tint that is not additive), both languages", () => {
+  const glsl = shader('instancedSprite.frag.glsl');
+  const marked = entityMarkGlsl(glsl);
+  assert.match(marked, /float ia = abs\(vColor\.a\);\n.*\n {2}if \(t\.a \* vColor\.a < 0\.5\) discard;\n/);
+  assert.equal(marked.replace(/ {2}\/\/ N-299[^\n]*\n {2}if \(t\.a[^\n]*\n/, ''), glsl, 'the rest as it was');
+  // Its own entry, after the module as it was (the colour entries untouched); the texel read mainFrag's, mip bias and all.
+  const wgsl = mipmapBiasSource(shader('instancedSprite.wgsl'), -1);
+  const markedWgsl = entityMarkWgsl(wgsl);
+  assert.ok(markedWgsl.startsWith(wgsl));
+  const entry = markedWgsl.slice(wgsl.length);
+  assert.match(entry, new RegExp(`fn ${ENTITY_MARK_ENTRY}\\(in: VertexOut\\) -> @location\\(0\\) vec4<f32> \\{\\n {2}let t = textureSampleBias\\(uTexture, uSampler, weedUv\\([^\\n]*, -1\\.000\\);\\n`));
+  assert.match(entry, /if \(t\.a \* in\.vColor\.a < 0\.5\) \{ discard; \}\n {2}return vec4<f32>\(0\.0\);/);
+  assert.throws(() => entityMarkGlsl('void main() {}\n'), /stencil mark/);
+  assert.throws(() => entityMarkWgsl('fn mainVert() {}\n'), /stencil mark/);
 });
