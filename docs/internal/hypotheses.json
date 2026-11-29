@@ -27028,13 +27028,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2190"
+      ],
       "refs": [],
-      "result": "",
+      "result": "Emit trig inline: the fight's logic -12 %, the emit stress -20 % (685a5b50)",
       "date": "2026-11-29",
       "id": "E-589",
       "title": "A shot's particle emits are now logic's top cost in Predator's opening fight: ParticleEmitter's writeBatch 17 % self (a sin and a cos per spark), Person.shoot 30 % inclusive",
-      "status": "open",
+      "status": "kept",
       "kind": "speed",
       "area": "particle",
       "statusText": "Found 2026-11-29 by the E-588 agent (R-2186), CPU trace of the fight at crowd 2.75 after E-583 and E-588",
@@ -47196,6 +47198,22 @@
       "text": "An agent read E-587 on opt/e587 from b51368cb (WeedJS 18350dca \"Physics: after a respawn publishPose walks the slots from half of them on, in runs however short\", two tests in publishPoseBySlot.test.js, mutation-checked; merged). No fork commit, no API change.\n- **Premise** (a counted Box2D build, the fine profile plus per-step counters, and a scratch per-step recorder in weedjsPost.js; crowd 2.75 fresh, 20 s, three runs): in the fight (2-8.5 s) a step's own time averages 28.7 ms in the counted build: narrow phase 8.2 ms (29 %), solver 6.3 (22 %), finalize 3.2 (11 %), the serial contact-state loop 2.6 (9 %; about 370 begin, 310 end and 915 disjoint contacts a step), pair query 2.2 and pair create 0.7, the JS around the step 3.4 (12 %); 30 700 awake bodies and 90 300 awake contacts (94 % recycled) against 22 000 and 51 000 after the fight. Step time follows contact churn (r 0.83-0.92) and awake contacts (r 0.65-0.84). Waking, sleeping, the tree rebuild's wait, bullets (none), overflow constraints (1-6) and the glue's event copies each under 0.5 ms. The isolated spikes (12-17 of about 800 steps) are one parallel phase stalling 20-70 ms with normal counts: scheduling, not work. runCapacity's over-budget frames fall in the fight's tail (9-13 s).\n- **Found:** from 5 s deaths fragment the slot table (41 000 bodies in 61 600 slots, up to 7 500 runs); the rule then picks the dense list, and after a respawn (most frames from 5 s on) publishPose checks each body's generation in shuffled order: 1.9-2.8 ms a step against 0.5 by slot. **Change:** after a respawn publishPose walks the slots once half of them are live, in runs however short. A plain-publish slot walk was tried and dropped (it lost at 55 % random holes: kernel 312-344 -> 482-517 us).\n- **Kernel** (publishPoseMicrobench, respawn): the fight's shape 1 031-1 083 -> 271-273 us (-74 %), 55 % holes 958-968 -> 566-575 (-41 %), long runs unchanged, checksums equal. In the scene (recorder, ABBA, crowd 2.75) publishPose 2-8 s 1.06-1.17 -> 0.57 ms, 5-12 s 1.75 -> 0.71-0.73, 9-19 s 1.02-1.04 -> 0.52-0.56. Published poses identical (tests, kernel checksums).\n- **Scenes** (STEP - WAIT against b51368cb): the fight at 2.75 (2 s + 6 s, 8 pairs): physics 23.98 -> 23.47 (-1.9 %, worse 2/8; against the others -3.3 %, 8/8; A/A limits +-2.3 % raw, +-2.9 % against the others), logic 43.20 -> 43.13, spatial +1.5 % (7/8), pre-render +2.4 % (6/8), renderer +1.0 %; load check failed (GPU_CASTERS -15 %, GPU_SHADOW_LIGHTS -22 %; the A/A read -13 % too: the battle varies); the fight's physics p95 29.27 -> 28.84, p99 34.00 -> 32.98 (medians of 8 runs). Crowd 2.5 fresh, two sittings, both drifting (+10.2 % with one heavy B run, then -16.2 %, against the others -0.4 %): neutral. Capacity at 18350dca: 2.65 PASS (physics p99 15.78) then FAIL (19.5); 2.75 FAIL (24.26): still crowd 2.6. LiquidFun gates: liquidFunStress water=1.5 +0.0 %, liquidFunBodyCouple -1.7 %. Tests: node 3 828/0, demos 151/0. Kept as a kernel win.\n- Open: the serial contact-state loop and pair creation (3.3 ms, 11.5 % of the fight, growing with churn); the glue's bodies_apply_accelerations over the shuffled dense list (0.4 -> 1.0 ms; a slot-order walk changes the wake order, not bit-identical); the narrow phase per recycled contact.",
       "commits": [
         "18350dca"
+      ]
+    },
+    {
+      "id": "R-2190",
+      "date": "2026-11-29",
+      "time": "19:29",
+      "timeFrom": "recorded",
+      "title": "Kept: particle emits write their sines and cosines inline (Predator's opening fight logic -12 %, p99 51 -> 42 ms; particleEmitStress shots logic -20 %, 4/4; within 2 float32 ulps)",
+      "verdict": "kept",
+      "text": "An agent did E-589 on opt/e589 from 67212c6e (997c5cb1 particleEmitStress ?shots=N fires Predator's shot emits, a tool; 685a5b50 the sine and cosine written out at writeBatch's three places: one Cody-Waite step, musl's float kernels, the quarter turn from a table, no branch, no helper; 419697c7 SUB_FEEDS, syncParticleFeed called only when a layer keeps a feed list; 4d219c04 a preset's row copied with one set(); e8d48012 demo: Person.shoot's two muzzle sprites one emit of 2, the same particles bit for bit), merged. No API change.\n- **Premise** (CPU trace of the fight at 67212c6e, crowd 2.75 fresh, 2 s warm-up, 6 s window): writeBatch 21 / 19 % of each logic worker's self time, emitPreset 27 / 24 % inclusive; Math.sin and Math.cos 45-48 % of writeBatch (the rotation 28 %, the spread 15 %, angleXY 5 %): a ceiling of about 9-10 % of logic. After: writeBatch 12.6 / 10.6 %.\n- **Kernel** (particleShotMicrobench, Node, 6 rounds): shot 4 616 -> 4 311 ns (+7.1 % ops/s, 36/36), blood +16.1 % (34/36), chips +25.7 % (36/36); 419697c7 and 4d219c04 tie.\n- **The fight** (runMultiArm, 4 rounds against 67212c6e): 685a5b50 logic -11.9 % (0/4 worse), spatial -4.2 %, physics -4.1 %, pre-render -5.3 %, renderer +1.5 % (4/4 worse); 4d219c04 logic -12.4 % (0/4), spatial -5.7 %, physics -5.0 %, pre-render -5.1 %, renderer +0.9 %; e8d48012 logic -10.8 % (1/4, cv 21 %). Tails at 4d219c04: logic0 21.37 -> 18.82 ms, p95 40.1 -> 34.6, p99 51.2 -> 42.4; logic1 19.54 -> 17.30, p95 39.3 -> 30.8, p99 47.3 -> 38.7. Load: GPU_CASTERS and GPU_SHADOW_LIGHTS failed in two arms (+6 to +11 %, A's cv 17 %), ACTIVE_PARTICLES -1 to -2 %.\n- **particleEmitStress ?shots=1100** (base 5.84 ms, under the floor; about 47 000 particles alive, the 65 535 pool caps it): 685a5b50 logic -20.0 % (4/4), 4d219c04 -20.1 % (4/4), p95 -21 %, p99 -18 %. Predator crowd 2.5 --fresh, 4 pairs: NEUTRAL (physics +19.0 %, 3/4, cv 18 %, B's window with 2-4 x the bullets: a faster opening reaches a busier phase); a second gate from a save NEUTRAL, all under the floor.\n- **Parity:** particleEmitPresetParity holds vx, vy, rotC and rotS within 2 float32 ulps, every other column bit for bit; particleEmitTrig: 110 592 particles over nine configs, every value within 1 ulp (118 of 442 368 values apart); a particleEmitFeed test; the demo test proves the 2-count muzzle emit equals two emits. Tests: node 3 839/0, demos 156/0.\n- Open: texture ids cached per preset (getTextureId about 1 % of the fight's logic, 3 % of the stress scene; needs a registry generation counter); tween columns written for untweened particles (14 of about 50 stores a spark; skipping them leaves stale values in public ParticleComponent columns: the owner's call); popIndicesU16 5.4 % of the stress scene's logic.",
+      "commits": [
+        "997c5cb1",
+        "685a5b50",
+        "419697c7",
+        "4d219c04",
+        "e8d48012"
       ]
     }
   ],
