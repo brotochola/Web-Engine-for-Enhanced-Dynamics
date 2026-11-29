@@ -21678,8 +21678,8 @@
     {
       "id": "SST-10",
       "title": "The start-up leftovers the waterfall shows: circle patterns per spatial worker, registries and flowfields rebuilt in every worker, logic's class setup after box2dReady, pool fills, tilemap pages at preload",
-      "status": "running",
-      "statusText": "a first part 2026-11-18 (R-1457); the flowfields shared (R-1479)",
+      "status": "open",
+      "statusText": "a first part 2026-11-18 (R-1457); the flowfields shared (R-1479); the rest each only if SST-0 shows it",
       "date": "2026-11-17",
       "result": "",
       "next": "Each only if SST-0 shows it.",
