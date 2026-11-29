@@ -34,6 +34,7 @@ A few mistakes are not warned about: the engine does the right thing instead. Th
 | A class listed twice | The second entry is ignored | List it once. |
 | A field named like a component or an engine property (`health = 3` on a class with `Health`, `x = 0`, `speed = 2`) | `this.health` reads the field and never the component; an `x` field keeps the entity from moving | Rename the field. (Run time.) |
 | A field first written in a tick, after `onSpawned` | The object changes shape, every method that saw the old shape deoptimizes, and the field exists only in that worker | Declare it in the constructor. (Run time, checked once a second.) That fixes the shape only: with two or more logic workers, a plain field is still each worker's own, and the worker that ticks an entity can change as entities of its class spawn and despawn. A value every worker must see goes in a component column, or the class is pinned (`static forceProcessOnLogicWorker`). |
+| A plain field set in `onSpawned` (or by a key of the spawn's config), on a class that is not pinned, with two or more logic workers | The field is on the object of the worker that spawned the entity. The worker that ticks it changes as entities of its class spawn and despawn, and reads its own object: the constructor's value, or an earlier spawn's | The class and the fields. Keep that state in a component column, or pin the class (`static forceProcessOnLogicWorker`). (Run time, at the class's first spawn on each worker; not for a pool of one.) |
 
 ## Physics
 

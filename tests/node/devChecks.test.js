@@ -240,6 +240,59 @@ test('E2: the audit runs once a second at most, and not when the checks are off'
   assert.deepEqual(off, []);
 });
 
+// N-471: a plain field the spawn sets, with another logic worker to tick the entity. On real logic workers (when it
+// speaks, and when not): onSpawnedFieldsWarning.test.js.
+
+test('N-471: the spawn\'s own primitive fields are named against a fresh instance, once; objects and the constructor\'s values are not', () => {
+  class Courier extends GameObject {
+    speed = 1; // a key of the spawn's config writes it
+    route = 'none';
+    seed = this.index * 3; // from the index: the fresh instance, at the same one, has the same
+    idle = NaN;
+    path = []; // an object: each worker's own buffer
+  }
+  const [courier] = pageInstances(Courier); // a pool of 2
+  courier.speed = 4;
+  courier.route = 'none';
+  courier.idle = NaN;
+  courier.path = [1, 2];
+  courier.cargo = 'mail'; // added by onSpawned
+  courier.later = undefined; // added, but reads as a missing field does
+  const lines = warningsOf(() => {
+    real.noteSpawned(courier, -1, 3);
+    real.noteSpawned(courier, -1, 3);
+  });
+  assert.deepEqual(lines, [
+    "WeedJS: Courier's onSpawned (or its spawn config) sets this.speed and this.cargo, plain fields: with 3 logic " +
+      'workers each worker has its own, and the worker that ticks an entity changes as entities of its class spawn and ' +
+      "despawn, so a tick on another worker reads the constructor's value or an earlier spawn's. Keep that state in a " +
+      'component column, or pin the class to one worker (static forceProcessOnLogicWorker = 0).',
+  ]);
+});
+
+test('N-471: a constructor that does not pass the options on leaves the entity its own instance', () => {
+  class Legacy extends GameObject {
+    constructor(index, config, logicWorker) {
+      super(index, config, logicWorker);
+      this.lane = 0;
+    }
+  }
+  const legacy = onePool(Legacy);
+  Legacy.poolSize = 2;
+  const realm = GameObject.instances;
+  GameObject.instances = [legacy];
+  try {
+    legacy.lane = 2;
+    const lines = warningsOf(() => real.noteSpawned(legacy, -1, 2));
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^WeedJS: Legacy's onSpawned \(or its spawn config\) sets this\.lane, a plain field: with 2 logic workers/);
+    assert.equal(GameObject.instances[0], legacy, 'the realm\'s table');
+    assert.equal(Legacy.instances[0], legacy, 'the class\'s table');
+  } finally {
+    GameObject.instances = realm;
+  }
+});
+
 // ---------------------------------------------------------------------------------------------------------------------
 // E3: a body flag written after the body exists.
 // ---------------------------------------------------------------------------------------------------------------------

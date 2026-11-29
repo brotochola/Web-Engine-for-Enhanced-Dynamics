@@ -9,6 +9,7 @@
  */
 import { warnOnce } from '../../util/dxWarn.js';
 import { keyDistance } from '../../util/configKeys.js';
+import { ENGINE_INSTANCE_KEYS } from '../save/instanceFields.js';
 
 let on = false;
 /** (entity index) → its class's name; gameObject.js sets it (this module cannot import it: a cycle). */
@@ -84,13 +85,80 @@ const AUDIT_EVERY_MS = 1000;
  * object (every method that saw the old shape deoptimizes) and lives only in the worker that wrote it. E-540: noted
  * once per class, at its first spawn in this thread: a walk of every own key at every spawn cost the debug build some
  * 27 keys a spawn. A field only some spawns write gives the class a second shape too, and the audit names it as well.
+ * N-471 looks at the same first spawn (spawnFieldsPerWorker), so neither adds anything to the spawns after it.
  * @param {object} instance
+ * @param {number} [forcedLogicWorker] the logic worker this spawn is pinned to (its class's or its config's
+ *   forceProcessOnLogicWorker, resolved), -1 for none
+ * @param {number} [logicWorkers] the scene's logic workers
  */
-export function noteSpawned(instance) {
+export function noteSpawned(instance, forcedLogicWorker, logicWorkers) {
   if (!on || !instance) return;
   const C = instance.constructor;
   if (spawnedKeys.has(C)) return;
-  spawnedKeys.set(C, new Set(Object.keys(instance)));
+  const keys = Object.keys(instance);
+  spawnedKeys.set(C, new Set(keys));
+  if (forcedLogicWorker < 0 && logicWorkers > 1 && C.poolSize > 1) spawnFieldsPerWorker(instance, keys, logicWorkers);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// N-471: a plain field the spawn sets, on a class whose entities another logic worker may tick.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** A value with no identity of its own: a field holding one reads the same wherever it was written. */
+const isPrimitive = (v) => v === null || (typeof v !== 'object' && typeof v !== 'function');
+
+/**
+ * The class's first spawn in this logic worker, unpinned, its pool over one, two or more logic workers: its instance
+ * after onSpawned against one freshly built. An own primitive field the spawn set (onSpawned, or a key of the spawn's
+ * config) is on this worker's object only, and the worker that ticks the entity is the one whose block of its class's
+ * active list holds it (logicBlockRange over the list's count), which moves as entities of the class spawn and
+ * despawn: there, the tick reads that worker's object, the constructor's value or an earlier spawn's. Objects are left
+ * out (a buffer each worker makes for itself is not state), and so are the engine's own fields.
+ * @param {object} instance
+ * @param {string[]} keys its own keys
+ * @param {number} logicWorkers
+ */
+function spawnFieldsPerWorker(instance, keys, logicWorkers) {
+  const C = instance.constructor;
+  const index = instance.index;
+  // The realm's tables hold the entity's instance at its index. A constructor that does not pass the options on makes
+  // the probe a pooled instance, which takes the entity's place there (bindToEntitySlot): the entity's goes back.
+  const all = C._instanceTable();
+  const own = C._classInstanceTable(C);
+  const at = index - C.startIndex;
+  const inAll = all[index];
+  const inOwn = own[at];
+  let fresh = null;
+  try {
+    // A page instance: its fields as the constructor makes them, no shared memory written, no pool joined (hotSwap's
+    // probe). At the same index, so a field the constructor derives from it compares equal.
+    fresh = new C(index, undefined, null, { page: true });
+  } catch {
+    // Nothing to compare against.
+  }
+  if (all[index] !== inAll) all[index] = inAll;
+  if (own[at] !== inOwn) own[at] = inOwn;
+  if (fresh === null) return;
+  const set = [];
+  for (let k = 0; k < keys.length; k++) {
+    const key = keys[k];
+    if (ENGINE_INSTANCE_KEYS.has(key)) continue;
+    const v = instance[key];
+    if (!isPrimitive(v)) continue;
+    const was = Object.prototype.hasOwnProperty.call(fresh, key) ? fresh[key] : undefined;
+    if (v === was || (v !== v && was !== was)) continue;
+    set.push(`this.${key}`);
+  }
+  if (set.length === 0) return;
+  const named = set.length === 1 ? `${set[0]}, a plain field` : `${set.slice(0, -1).join(', ')} and ${set[set.length - 1]}, plain fields`;
+  warnOnce(
+    C.name,
+    'spawn-fields-per-worker',
+    `${C.name}'s onSpawned (or its spawn config) sets ${named}: with ${logicWorkers} logic workers each worker has its ` +
+      'own, and the worker that ticks an entity changes as entities of its class spawn and despawn, so a tick on ' +
+      "another worker reads the constructor's value or an earlier spawn's. Keep that state in a component column, or " +
+      'pin the class to one worker (static forceProcessOnLogicWorker = 0).',
+  );
 }
 
 /**
