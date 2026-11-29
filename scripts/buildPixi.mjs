@@ -598,6 +598,32 @@ function patchPixiDualSource() {
 }
 
 /**
+ * N-299: a stencil mode that marks where a draw draws, whatever is there: mode 6 ('always', 'replace' with the reference,
+ * both faces) in the table both backends read their stencil modes from. Pixi's own are its masks' (equal and increment,
+ * equal, not equal, ...); GlStencilSystem takes a mode's compare and pass op from this table, WebGPU's pipeline the whole
+ * state, the mode in its global key (three bits: 6 fits). The entities draw their mark under it (lightEdges.js), set by
+ * the engine's stencil steps (renderStep.js STENCIL_MARK).
+ */
+function patchPixiStencilMark() {
+  return {
+    name: 'patch-pixi-stencil-mark',
+    setup(build) {
+      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]state[\\/]GpuStencilModesToPixi\.mjs$/, (src, file) =>
+        replaceOnce(
+          src,
+          '\nexport { GpuStencilModesToPixi };\n',
+          '\n/** WeedJS (N-299): always, replace with the reference (scripts/buildPixi.mjs patchPixiStencilMark). */\n' +
+            'GpuStencilModesToPixi[6] = {\n' +
+            '  stencilFront: { compare: "always", passOp: "replace" },\n' +
+            '  stencilBack: { compare: "always", passOp: "replace" }\n' +
+            '};\n\nexport { GpuStencilModesToPixi };\n',
+          file,
+        ));
+    },
+  };
+}
+
+/**
  * E-464b: one command encoder a frame on WebGPU. Pixi makes an encoder, finishes it and submits it in every render call
  * (renderStart, postrender); the engine makes about ten a frame. The encoder system gets a `weedFrame` slot for the
  * engine's FrameEncoder (src/render/webgpu/frameEncoder.js): while a frame is open, a render call records into the
@@ -694,7 +720,7 @@ const result = await esbuild.build({
   outfile: path.join(root, 'src', 'vendor', 'pixi.min.js'),
   plugins: [
     stubPixiBackends(), patchPixiDrawGarbage(), patchPixiPassGarbage(), patchPixiParallelLinks(), patchPixiLostBoot(), patchPixiFrameEncoder(),
-    patchPixiDualSource(),
+    patchPixiDualSource(), patchPixiStencilMark(),
   ],
   logLevel: 'info',
 });
