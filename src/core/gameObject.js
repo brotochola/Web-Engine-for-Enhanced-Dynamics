@@ -107,7 +107,9 @@ import {
   bodyLifecyclePending,
   markBodyDirty,
   beginBodyDirtyDeferred,
-  endBodyDirtyDeferred,
+  endSpawnDirtyWindow,
+  releaseSpawnMarks,
+  publishSpawnLifecycle,
   bodyGenerationOf,
   setBodyRemadeHook,
 } from '../box2d/box2dBodySync.js';
@@ -318,9 +320,32 @@ class TypePlan {
     this.methodOnSpawned = methodOnSpawned;
     this.methodOnDespawned = methodOnDespawned;
     this.has = has;
+    // SST-20: the FSM components of the class's component map (fsmComponentsOf), and the map they were read from.
+    this.fsmMap = null;
+    this.fsms = [];
   }
 }
 const typePlans = [];
+const NO_COMPONENTS = {};
+
+/**
+ * SST-20: EntityClass's FSM components, in its component map's order: what a spawn initializes. Read once a map (a
+ * for-in over the map per spawn was about 2 ms of the barrio's start).
+ * @param {TypePlan} plan
+ * @param {Function} EntityClass
+ */
+function fsmComponentsOf(plan, EntityClass) {
+  const map = EntityClass._componentClassMap || NO_COMPONENTS;
+  if (plan.fsmMap === map) return plan.fsms;
+  const fsms = [];
+  for (const name in map) {
+    const ComponentClass = map[name];
+    if (ComponentClass && ComponentClass.isFSM) fsms.push(ComponentClass);
+  }
+  plan.fsmMap = map;
+  plan.fsms = fsms;
+  return fsms;
+}
 
 /** EntityClass's plan (its type's, made now when the type has none or another class's). */
 function typePlanOf(EntityClass) {
@@ -3578,13 +3603,8 @@ export class GameObject {
       }
       applySpawnLayers(i, has, spawnConfig);
 
-      const entityComponentMap = EntityClass._componentClassMap || {};
-      for (const name in entityComponentMap) {
-        const ComponentClass = entityComponentMap[name];
-        if (ComponentClass && ComponentClass.isFSM) {
-          ComponentClass.initializeEntity(i);
-        }
-      }
+      const fsms = fsmComponentsOf(plan, EntityClass);
+      for (let k = 0; k < fsms.length; k++) fsms[k].initializeEntity(i);
 
       if (spawnConfig && spawnConfig._saveRestore) {
         // N-186: the save writes the columns directly; the sprite's counters follow what they now hold.
@@ -3596,7 +3616,8 @@ export class GameObject {
       }
       spawnSetUp = true;
     } finally {
-      endBodyDirtyDeferred();
+      // E-487: a spawn that set up keeps its own marks for its activation's LIFECYCLE (one publish, below).
+      endSpawnDirtyWindow(spawnSetUp ? i : -1);
       if (spawnSlot) {
         abortedHere = innermostSpawnAborted();
         leaveSpawnHere();
@@ -3618,6 +3639,8 @@ export class GameObject {
     }
 
     if (abortedHere || (instance !== null && instance._spawnAborted)) {
+      // E-487: the marks its window kept go out now, as its window's end sent them.
+      releaseSpawnMarks(i);
       if (instance !== null) instance._spawnAborted = false;
       // DX-PARENT: children it spawned are orphans (physics finds them and logic0 despawns them).
       if (pendingLinkCount !== 0) endPendingLinks(i, false);
@@ -3649,7 +3672,9 @@ export class GameObject {
     if (pendingLinkCount !== 0) endPendingLinks(i, true);
     // A ShadowCaster's volume given in onSpawned draws with the entity's MeshRenderer row, its own or the volume's.
     if (has.MeshRenderer || (has.ShadowCaster && holdsVolume(i))) MeshRenderer.active[i] = 1;
-    if (hasBody) markBodyDirty(i, BODY_DIRTY.LIFECYCLE, true);
+    // E-487: with the marks its window kept, in one publish (a body-less one's marks go out as its window sent them).
+    if (hasBody) publishSpawnLifecycle(i);
+    else releaseSpawnMarks(i);
     // E-127: pre-render bins the static scenery again, now that this one is active where onSpawned put it.
     if (EntityClass.isStatic === true) {
       staticSceneryChanged();
