@@ -25,6 +25,8 @@ export class StationarySpatialWideScene extends Scene {
     seed: 424242,
     spatial: {
       numberOfSpatialWorkers: 2,
+      // E-295: `?rowsPerBlock=<n>` sets how many grid rows a spatial worker owns in a row (the engine's default: 2).
+      ...(SCENE_QUERY.get('rowsPerBlock') ? { rowsPerBlock: Math.max(1, Number(SCENE_QUERY.get('rowsPerBlock')) | 0) } : {}),
       cellSize: 128,
       maxNeighbors: 128,
       maxEntitiesPerCell: 128,
