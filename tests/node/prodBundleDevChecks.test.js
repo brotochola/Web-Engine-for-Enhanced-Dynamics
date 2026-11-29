@@ -15,6 +15,7 @@ const RUN_TIME = [
   'a heighted particle at z >= 0 is on the floor',
   'without spritesheet, so it',
   'is not a key the engine reads',
+  'as entities of its class spawn and despawn',
 ];
 
 const dist = (name) => new URL(`../../dist/${name}`, import.meta.url);
