@@ -2681,8 +2681,13 @@ class PreRenderWorker extends AbstractWorker {
         this._poseWaitLastStart = now;
         if (last === last) {
             const gap = now - last;
-            if (gap > 0 && gap < 100) this._poseWaitPeriodMs = this._poseWaitPeriodMs === this._poseWaitPeriodMs
-                ? this._poseWaitPeriodMs * 0.9 + gap * 0.1 : gap;
+            if (gap > 0 && gap < 100) {
+                const est = this._poseWaitPeriodMs;
+                // N-171: a gap that spans several vsyncs (a backpressure skip, a frame run long) is that many periods;
+                // averaged in whole it stretched the period, and the next budgets with it, after every lost frame.
+                const vsyncs = est === est ? (gap / est + 0.5) | 0 : 1;
+                this._poseWaitPeriodMs = est === est ? est * 0.9 + (gap / (vsyncs > 1 ? vsyncs : 1)) * 0.1 : gap;
+            }
         }
         // The workers wake together, so the pose out at this frame's start is physics's of a vsync earlier: wait for
         // the one it publishes this vsync.
