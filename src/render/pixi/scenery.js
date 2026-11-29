@@ -283,6 +283,7 @@ export class PixiScenery {
     for (let i = 0; i < paints.length; i++) paints[i].destroy(false);
     tm.paintRoot.destroy({ children: true });
     tm.cacheSprite.destroy();
+    this.worker._releaseTextureBindGroups(tm.cacheRt);
     tm.cacheRt.destroy(true);
     tm.cache = null;
     tm.cacheRt = null;
@@ -322,6 +323,8 @@ export class PixiScenery {
       const old = tm.cacheRt;
       tm.cacheRt = RenderTexture.create({ width: w, height: h });
       tm.cacheSprite.texture = tm.cacheRt;
+      // N-475: the sprite's batch bind groups (WebGPU) let go of the old target before it goes.
+      this.worker._releaseTextureBindGroups(old);
       old.destroy(true);
     }
     const c = tm.container;
