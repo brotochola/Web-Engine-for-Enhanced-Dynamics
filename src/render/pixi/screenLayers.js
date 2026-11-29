@@ -254,11 +254,16 @@ export class PixiScreenLayers {
     const height = this.worker.canvasHeight;
     this.sceneRT = this._sceneTarget(width, height);
     // DX-DEPTH: the entities' pixel depth writes frag_depth on WebGPU, and a pipeline that does needs a depth attachment
-    // in its target (WebGL draws the painter alone in a target without one). N-299: the entities' stencil mark needs the
-    // stencil there on both backends: without one, the light's two halves (lightEdges.js) would both draw every pixel.
+    // in its target (WebGL draws the painter alone in a target without one). N-299, N-473: the light's edges
+    // (lightEdges.js) need the stencil there on both backends, marked by the mark quad over the entities' depth or by the
+    // entities themselves: without one, the light's two halves both drew every pixel (WebGL with pixel depth: the light
+    // twice, 839 748 of 921 600 pixels darker in dxCaptureScene ?pitch=50&propWalls=1&hour=22&lightRes=0.5&screen=1).
+    // The attachment holds depth too, so pixel depth orders the painter there as on the canvas.
     const entities = this.worker.entitiesBatch;
+    const edges = this.worker.lighting?.lightEdges;
     if (this.sceneDepth !== this.sceneRT && entities !== null
-      && ((this.worker._useWebGpu && entities.pixelDepthOn) || entities.stencilMarkOn === true)) {
+      && ((this.worker._useWebGpu && entities.pixelDepthOn) || entities.stencilMarkOn === true
+        || (edges !== null && edges !== undefined))) {
       this.worker._ensureTargetDepth(this.sceneRT);
       this.sceneDepth = this.sceneRT;
     }
