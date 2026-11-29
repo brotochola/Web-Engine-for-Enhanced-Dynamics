@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { RENDER_VIEW } from '../../src/render/renderViews.js';
-import { Container, DOMAdapter, GlProgram, Shader, Texture, WebWorkerAdapter } from '../../src/vendor/pixi.min.js';
+import { createWorldRectCache } from '../../src/render/worldRectCache.js';
+import { BindGroup, Container, DOMAdapter, GlProgram, RenderTexture, Shader, Sprite, Texture, WebWorkerAdapter } from '../../src/vendor/pixi.min.js';
 import { cloneWorker, loadWorker } from '../bench/workerHarness.mjs';
 
 // GlProgram probes shader precision on a canvas; Node has none, and a context of null is enough.
@@ -36,6 +37,9 @@ function pixiWarnings(fn) {
   }
   return seen;
 }
+
+/** A sprite batch's bind group over `rt`, as WebGPU's batcher makes one (each texture's source and style), cached by Pixi. */
+const batchGroupOver = (rt) => new BindGroup({ 0: rt.source, 1: rt.source.style });
 
 test('the sun map made again (a refit as the sun moves, a resize): the light pass holds the new one before the old goes', () => {
   const px = cloneWorker(shared);
@@ -66,4 +70,51 @@ test('the sun map made again (a refit as the sun moves, a resize): the light pas
   assert.equal(px.sunMapRT.source.destroyed, false);
   px._syncRenderView();
   assert.equal(view.uTex, px.sunMapRT.source, 'the next present shows the new map');
+});
+
+test("a cached tilemap's target made again at a new canvas size: its sprite's batch groups let go of the old one first", () => {
+  const px = cloneWorker(shared);
+  px.canvasWidth = 64;
+  px.canvasHeight = 32;
+  px._submitRender = () => true;
+  const tm = { pages: [], holder: new Container(), container: new Container(), cache: null, cacheRt: null, cacheSprite: null };
+  px.scenery._buildTilemapCache(tm);
+  const old = tm.cacheRt.source;
+  const group = batchGroupOver(tm.cacheRt);
+  px.canvasWidth = 80;
+  px.canvasHeight = 48;
+  const warnings = pixiWarnings(() => px.scenery._stepTilemapCache(tm, 1, 0, 0, 0));
+  assert.deepEqual(warnings, []);
+  assert.equal(old.destroyed, true, 'the old target is destroyed');
+  assert.equal(group.resources, null, "the old target's batch group is gone with it");
+  assert.equal(tm.cacheSprite.texture, tm.cacheRt);
+  assert.equal(tm.cacheRt.width, 80);
+});
+
+test("a cached worldRect layer's target made again at a new canvas size: its sprite's batch groups let go of the old one first", () => {
+  const px = cloneWorker(shared);
+  px.canvasWidth = 64;
+  px.canvasHeight = 32;
+  px._submitRender = () => true;
+  px._placeWorldCamera = () => {};
+  const rt = RenderTexture.create({ width: 64, height: 32 });
+  const cl = {
+    worldCache: createWorldRectCache(),
+    worldEveryFrame: false,
+    worldMesh: new Container(),
+    worldPaintMesh: new Container(),
+    worldRoot: new Container(),
+    displaySprite: new Sprite(rt),
+    worldRt: rt,
+  };
+  const old = rt.source;
+  const group = batchGroupOver(rt);
+  px.canvasWidth = 80;
+  px.canvasHeight = 48;
+  const warnings = pixiWarnings(() => px.customLayers._drawWorldRectCache(cl, false, 0));
+  assert.deepEqual(warnings, []);
+  assert.equal(old.destroyed, true, 'the old target is destroyed');
+  assert.equal(group.resources, null, "the old target's batch group is gone with it");
+  assert.equal(cl.displaySprite.texture, cl.worldRt);
+  assert.equal(cl.worldRt.width, 80);
 });
