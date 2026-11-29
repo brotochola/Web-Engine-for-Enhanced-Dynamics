@@ -192,7 +192,8 @@ const SITES = {
       }
       Flash.spawnIndex({ x: muzzleX, y: muzzleY, z: -muzzleHeightPx, lifespan: 18, color: 0xffaa00, radius: 1000, glow: 0, elevation: 30 });
     },
-    // person.js's three lines (Person.shoot itself needs a weapon, a target and the bullet pool).
+    // person.js's two lines (Person.shoot itself needs a weapon, a target and the bullet pool): since E-589 the two
+    // sprites are one emit of two, which must write what the two emits of one wrote.
     now: (i, k) => {
       const a = k * 0.61;
       const shotDirX = Math.cos(a);
@@ -200,8 +201,7 @@ const SITES = {
       const muzzleX = Transform.x[i] + shotDirX * 20;
       const muzzleY = Transform.y[i] + shotDirY * 20;
       const muzzleHeightPx = -34;
-      ParticleEmitter.emitPreset(presets.MUZZLE_SPRITE, muzzleX, muzzleY + 1, muzzleHeightPx, 1, shotDirX, shotDirY);
-      ParticleEmitter.emitPreset(presets.MUZZLE_SPRITE, muzzleX, muzzleY + 1, muzzleHeightPx, 1, shotDirX, shotDirY);
+      ParticleEmitter.emitPreset(presets.MUZZLE_SPRITE, muzzleX, muzzleY + 1, muzzleHeightPx, 2, shotDirX, shotDirY);
       Flash.spawnPreset(presets.MUZZLE_FLASH, muzzleX, muzzleY, -muzzleHeightPx);
     },
   },
