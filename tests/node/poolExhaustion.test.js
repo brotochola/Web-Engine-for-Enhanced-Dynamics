@@ -58,6 +58,39 @@ test('spawning into a full pool warns once and counts every failed spawn', () =>
   }
 });
 
+// E-588: once a pool's warning is out, a failed spawn counts itself and reads the flag: no compare-exchange, which
+// would take the flag's cache line from the other threads on every failure (a fight's shots into a full Flash pool).
+// The one warning and the count are as before; the three-thread test below holds them across threads.
+test('after the warning, a failed spawn is counted with no compare-exchange', () => {
+  bindPoolExhaustion(new SharedArrayBuffer(poolExhaustionBytes(3)));
+  bindEmptyCratePool();
+  const realExchange = Atomics.compareExchange;
+  let exchanges = 0;
+  Atomics.compareExchange = (...args) => {
+    exchanges++;
+    return realExchange(...args);
+  };
+  let afterFirst = -1;
+  let lines;
+  try {
+    lines = captureWarnings(() => {
+      assert.equal(Crate.spawnIndex({ x: 0 }), -1);
+      afterFirst = exchanges;
+      for (let k = 0; k < 300; k++) assert.equal(Crate.spawnIndex({ x: k }), -1);
+    });
+  } finally {
+    Atomics.compareExchange = realExchange;
+  }
+  try {
+    assert.equal(afterFirst, 1, 'the first failure claims the warning');
+    assert.equal(exchanges, afterFirst, 'no exchange once warned');
+    assert.equal(lines.length, 1);
+    assert.equal(GameObject.getPoolStats(Crate).dropped, 301);
+  } finally {
+    unbindPoolExhaustion();
+  }
+});
+
 test('a full joint pool warns once too', () => {
   bindPoolExhaustion(new SharedArrayBuffer(poolExhaustionBytes(1)));
   try {
