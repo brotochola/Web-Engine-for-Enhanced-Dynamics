@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 import { frameSolidRect, BUILTIN_FRAME_TEXELS, frameBaseWithBuiltinTexels } from '../../src/render/frameBase.js';
 import {
-  OPAQUE_RECTS_BINDING, OPAQUE_RECT_FLOATS, opaqueFragmentWgsl, opaqueInnerWgsl, opaqueKeyedDepthWgsl, opaqueSlotsVertexWgsl,
+  OPAQUE_DEPTH16_MAX_ROWS, OPAQUE_INNER_DEPTH16_PAST, OPAQUE_RECTS_BINDING, OPAQUE_RECT_FLOATS, opaqueCanvasDepth16, opaqueFragmentWgsl, opaqueInnerWgsl, opaqueKeyedDepthWgsl, opaqueSlotsVertexWgsl,
   opaqueVertexWgsl,
 } from '../../src/render/opaquePass.js';
 import { InstancedSpriteBatch, buildTextureLut, textureLutSolidRects } from '../../src/render/instancedSpriteBatch.js';
@@ -117,7 +117,7 @@ test('the inner program: the corner on the solid rectangle, a little past its ro
     assert.match(inner, /out\.vLocal = weedQ;/);
     assert.ok(!/aQuad \* aInstTrim/.test(inner), `${name}: no corner on the whole quad`);
     // The guard and the depth past the row's own come last, after everything the vertex writes.
-    const guard = inner.indexOf('out.position.z = out.position.z + 1.1920929e-7;');
+    const guard = inner.indexOf('out.position.z = out.position.z + 1.19209290e-7;');
     const collapse = inner.indexOf('if (!weedInner) { out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0); }');
     assert.ok(guard > inner.indexOf('out.vTileOff = aInstTileOff;') && collapse > guard, `${name}: the guard last`);
     assert.ok(inner.indexOf('return out;\n}', collapse) - collapse < 80, `${name}: then mainVert returns`);
@@ -195,4 +195,34 @@ test('a WebGPU batch draws the inner program where frames have solid rectangles,
   snapped.setFrameTexels(texels, solid, { rects, area });
   assert.equal(snapped._opInner, false);
   assert.equal(snapped._opArea, solid);
+});
+
+test('E-578: a depth16unorm canvas where the rows fit 16 bits and nothing needs the stencil, the inner draw a step and a half past', () => {
+  const base = { webgpu: true, rows: 20000, lighting: false, pixelDepth: false };
+  assert.equal(opaqueCanvasDepth16(base), true);
+  assert.equal(opaqueCanvasDepth16({ ...base, rows: OPAQUE_DEPTH16_MAX_ROWS }), true);
+  assert.equal(opaqueCanvasDepth16({ ...base, rows: OPAQUE_DEPTH16_MAX_ROWS + 1 }), false, 'rows past two steps apart');
+  assert.equal(opaqueCanvasDepth16({ ...base, webgpu: false }), false, 'WebGL keeps its canvas');
+  assert.equal(opaqueCanvasDepth16({ ...base, lighting: true }), false, 'the light uses the stencil');
+  assert.equal(opaqueCanvasDepth16({ ...base, pixelDepth: true }), false, 'pixel depth needs 23 bits');
+  assert.equal(opaqueCanvasDepth16({ ...base, rows: 0 }), false);
+  // Rows two 16-bit steps apart round to their own steps, and the inner draw's depth past each one's rounds past it.
+  const denom = OPAQUE_DEPTH16_MAX_ROWS + 1;
+  const q = (d) => Math.round(Math.fround(d) * 65535);
+  for (let k = 0; k < denom - 1; k += 7) {
+    const d = 1 - (k + 1) / denom;
+    const nearer = 1 - (k + 2) / denom;
+    assert.ok(q(nearer) < q(d), `row ${k}`);
+    assert.ok(q(Math.fround(d) + Math.fround(OPAQUE_INNER_DEPTH16_PAST)) > q(d), `row ${k}'s inner`);
+  }
+  // The program takes the step it is given; the batch, its helper's.
+  const source = opaqueVertexWgsl(wgsl);
+  assert.match(opaqueInnerWgsl(source, { depthPast: OPAQUE_INNER_DEPTH16_PAST }), /out\.position\.z = out\.position\.z \+ 2\.28885328e-5;/);
+  const batch = new InstancedSpriteBatch({
+    capacity: 16, label: 'e578', split: true, useWebGpu: true, shaders: SHADERS,
+    opaquePass: { maxStorageBytes: 1 << 20, depthPast: OPAQUE_INNER_DEPTH16_PAST },
+  });
+  assert.match(batch._opInnerShader.gpuProgram.vertex.source, /out\.position\.z = out\.position\.z \+ 2\.28885328e-5;/);
+  const plain = new InstancedSpriteBatch({ capacity: 16, label: 'e578-24', split: true, useWebGpu: true, shaders: SHADERS, opaquePass: { maxStorageBytes: 1 << 20 } });
+  assert.match(plain._opInnerShader.gpuProgram.vertex.source, /out\.position\.z = out\.position\.z \+ 1\.19209290e-7;/);
 });
