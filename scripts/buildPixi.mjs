@@ -281,8 +281,9 @@ function patchPixiDrawGarbage() {
           file,
         );
       });
-      // SST-7: and the pipelines built ahead (pipelinesAhead), in this onLoad: esbuild takes the first one that answers.
-      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]pipeline[\\/]PipelineSystem\.mjs$/, (src, file) => pipelinesAhead(
+      // SST-7: and the pipelines built ahead (pipelinesAhead) and N-470's buffer names (attributeNamesKeyed), in this
+      // onLoad: esbuild takes the first one that answers.
+      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]pipeline[\\/]PipelineSystem\.mjs$/, (src, file) => attributeNamesKeyed(pipelinesAhead(
         replaceOnce(
           src,
           '    let pipeline = this._pipeCache.get(key);\n    if (!pipeline) {\n' +
@@ -298,7 +299,7 @@ function patchPixiDrawGarbage() {
           file,
         ),
         file,
-      ));
+      ), file));
       patchModule(build, /[\\/]rendering[\\/]renderers[\\/]shared[\\/]geometry[\\/]Geometry\.mjs$/, (src, file) =>
         replaceOnce(
           src,
@@ -509,6 +510,20 @@ function pipelinesAhead(src, file) {
     file,
   );
   return replaceOnce(src, '    const pipeline = device.createRenderPipeline(descriptor);\n    return pipeline;\n  }\n', PIPELINE_AHEAD, file);
+}
+
+/**
+ * N-470: on WebGPU Pixi caches the vertex buffers a draw binds by the geometry's layout key and the program's attribute
+ * locations key, and the cached entry holds the program's attribute names. Neither key has the names, so two programs
+ * with their attributes at the same locations, drawing geometries laid out alike, share one entry: the barrio's GPU
+ * particle layer, whose mesh has aQuad alone where it reads its records from storage (E-570), was given the aPosition
+ * of the light pass's quad drawn before it, and setGeometry read `geometry.attributes.aPosition.buffer` of undefined in
+ * every frame. The locations key takes each attribute's name with its location (applied in patchPixiDrawGarbage's
+ * onLoad of it).
+ */
+function attributeNamesKeyed(src, file) {
+  return replaceOnce(src, '      keyGen[index++] = attribute.location;\n',
+    '      keyGen[index++] = `${attributeKeys[i]}@${attribute.location}`;\n', file);
 }
 
 /**
