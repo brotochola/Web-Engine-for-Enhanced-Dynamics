@@ -1,18 +1,26 @@
 /**
  * DX-LIGHTEDGES (src/render/lightEdges.js): the light shown without crossing the floor's edges. The selection rule on
- * its JS twin, the programs' text in both languages, and the light pass's EDGES flag.
+ * its JS twin, the programs' text in both languages, the light pass's EDGES flag, and what the hosts draw in order.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  LIGHT_EDGES_ENTITY, LIGHT_EDGES_FLOOR, LIGHT_EDGES_KINDS, LIGHT_EDGES_MARK_DEPTH, lightEdgesGlsl, lightEdgesWgsl, rgbOnlyHost,
-  wallEdgesWanted,
+  ENTITY_MARK_ENTRY, LIGHT_EDGES_DUAL_BLEND, LIGHT_EDGES_ENTITY, LIGHT_EDGES_FLOOR, LIGHT_EDGES_KINDS, LIGHT_EDGES_MARK_DEPTH,
+  entityMarkGlsl, entityMarkWgsl, lightEdgesGlsl, lightEdgesHost, lightEdgesQuad, lightEdgesWgsl, rgbOnlyHost,
+  showUnshadedEdges, unshadedEdgesHost, wallEdgesWanted,
 } from '../../src/render/lightEdges.js';
+import { mipmapBiasSource } from '../../src/render/mipmapBias.js';
+import {
+  RenderStep, STENCIL_INVERSE_ACTIVE, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF,
+} from '../../src/render/renderStep.js';
 import { edgeLightAt } from '../reference/renderMathJs.mjs';
 import { lightingSource } from '../../src/render/faceMap.js';
-import { Container } from '../../src/vendor/pixi.min.js';
+import { Buffer, BufferUsage, Container, GlProgram, GpuProgram, State, TextureSource } from '../../src/vendor/pixi.min.js';
 import { readEngineShader } from './engineShaderSources.mjs';
+
+// GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
+globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
 
 const shader = (name) => readEngineShader(name);
 
@@ -97,4 +105,181 @@ test("a light splat's host draws it in RGB alone: Pixi's colour mask is 14 on We
     steps.forEach((s) => s.render(renderer));
     assert.deepEqual(calls, [rgb, 15], useWebGpu ? 'WebGPU' : 'WebGL');
   }
+});
+
+/** The hosts on both backends' programs (no GPU: Pixi's objects only), over a 4 x 4 light and an 8 x 8 unshaded target. */
+function edgeHosts(useWebGpu, dualSource) {
+  const env = { useWebGpu, GlProgram, GpuProgram, dualSource };
+  const geometry = lightEdgesQuad(new Buffer({ data: new Float32Array(8), usage: BufferUsage.VERTEX | BufferUsage.COPY_DST }));
+  const light = new TextureSource({ width: 4, height: 4 });
+  const unshaded = new TextureSource({ width: 8, height: 8 });
+  const lightHost = lightEdgesHost(env, geometry, light);
+  const unshadedHost = unshadedEdgesHost(env, geometry, light, unshaded, lightHost);
+  return { light, unshaded, lightHost, unshadedHost };
+}
+
+/**
+ * What a host draws, in order: each step's stencil mode, reference and colour mask; each mesh's kind, state and whether
+ * it is hidden. E-573: Pixi's WebGPU pipeline writes no colour under RENDERING_MASK_ADD whatever the colour mask (WebGL's
+ * does): a mesh drawn there would show nothing on WebGPU alone, so none may be.
+ */
+function hostSteps(host) {
+  const out = [];
+  const under = { mode: STENCIL_OFF, mask: 15 };
+  const renderer = {
+    stencil: { setStencilMode: (mode, ref) => { under.mode = mode; out.push(`stencil ${mode} ref ${ref}`); } },
+    colorMask: { setMask: (m) => { under.mask = m; out[out.length - 1] += ` colour ${m}`; } },
+  };
+  for (const child of host.children) {
+    if (child instanceof RenderStep) {
+      child.render(renderer);
+      continue;
+    }
+    const s = child.state;
+    out.push(`${child.label.replace('weed-light-edges-', '')} depth ${s.depthTest} ${s.blend ? s.blendMode : 'no blend'}${child.visible ? '' : ' (hidden)'}`);
+    if (under.mode === STENCIL_MASK_ADD) assert.equal(under.mask, 0, `${child.label}: colour drawn while the mark is made`);
+  }
+  return out;
+}
+
+test('the hosts draw the mark (colour off, depth-tested), then each half under its stencil test; nothing that writes colour is drawn while the mark is made, both backends', () => {
+  for (const useWebGpu of [false, true]) {
+    const { light, unshaded, lightHost, unshadedHost } = edgeHosts(useWebGpu, false);
+    const run = hostSteps;
+    const label = useWebGpu ? 'WebGPU' : 'WebGL';
+    assert.deepEqual(run(lightHost.host), [
+      `stencil ${STENCIL_MASK_ADD} ref 0 colour 0`,
+      'mark depth true no blend',
+      `stencil ${STENCIL_MASK_ACTIVE} ref 1 colour 15`,
+      'lightFloor depth false multiply',
+      `stencil ${STENCIL_INVERSE_ACTIVE} ref 1 colour 15`,
+      'lightEntity depth false multiply',
+      `stencil ${STENCIL_OFF} ref 0 colour 15`,
+    ], label);
+    assert.deepEqual(run(unshadedHost.host), [
+      `stencil ${STENCIL_MASK_ACTIVE} ref 1 colour 15`,
+      'unshadedFloor depth false add',
+      `stencil ${STENCIL_INVERSE_ACTIVE} ref 1 colour 15`,
+      'unshadedEntity depth false add',
+      `stencil ${STENCIL_OFF} ref 0 colour 15`,
+    ], label);
+    // The meshes a resize rebinds: every one that reads the light (the mark reads nothing).
+    assert.equal(lightHost.meshes.length, 2, label);
+    assert.ok(lightHost.meshes.every((m) => m.shader.resources.uLight === light), label);
+    assert.ok(unshadedHost.meshes.every((m) => m.shader.resources.uLight === light && m.shader.resources.uUnshaded === unshaded), label);
+    // Without dual-source blending no twin: the unshaded layer is its host, shown or hidden.
+    assert.deepEqual(unshadedHost.dual, [], label);
+    showUnshadedEdges(lightHost, unshadedHost, true, true);
+    assert.equal(unshadedHost.host.visible, true, label);
+    assert.ok(lightHost.meshes.every((m) => m.visible), label);
+    showUnshadedEdges(lightHost, unshadedHost, false, true);
+    assert.equal(unshadedHost.host.visible, false, label);
+  }
+});
+
+test('E-575: with dual-source blending each light half has a twin right after it that adds its unshaded half in the same draw, drawn in its place while the unshaded layer is drawn and the light multiplies, both backends', () => {
+  for (const useWebGpu of [false, true]) {
+    const { light, unshaded, lightHost, unshadedHost } = edgeHosts(useWebGpu, true);
+    const label = useWebGpu ? 'WebGPU' : 'WebGL';
+    const lightSteps = (floorHidden, twinHidden) => [
+      `stencil ${STENCIL_MASK_ADD} ref 0 colour 0`,
+      'mark depth true no blend',
+      `stencil ${STENCIL_MASK_ACTIVE} ref 1 colour 15`,
+      `lightFloor depth false multiply${floorHidden ? ' (hidden)' : ''}`,
+      `lightUnshadedFloor depth false ${LIGHT_EDGES_DUAL_BLEND}${twinHidden ? ' (hidden)' : ''}`,
+      `stencil ${STENCIL_INVERSE_ACTIVE} ref 1 colour 15`,
+      `lightEntity depth false multiply${floorHidden ? ' (hidden)' : ''}`,
+      `lightUnshadedEntity depth false ${LIGHT_EDGES_DUAL_BLEND}${twinHidden ? ' (hidden)' : ''}`,
+      `stencil ${STENCIL_OFF} ref 0 colour 15`,
+    ];
+    assert.deepEqual(hostSteps(lightHost.host), lightSteps(false, true), `${label}: the twins hidden at first`);
+    // Drawn, the light multiplying: the twins in the halves' place, the unshaded host hidden (five draws to three).
+    showUnshadedEdges(lightHost, unshadedHost, true, true);
+    assert.deepEqual(hostSteps(lightHost.host), lightSteps(true, false), label);
+    assert.equal(unshadedHost.host.visible, false, label);
+    // Another blend on the lighting layer: the halves blend it, the unshaded host adds as before.
+    showUnshadedEdges(lightHost, unshadedHost, true, false);
+    assert.deepEqual(hostSteps(lightHost.host), lightSteps(false, true), label);
+    assert.equal(unshadedHost.host.visible, true, label);
+    // Not drawn: the halves alone.
+    showUnshadedEdges(lightHost, unshadedHost, false, true);
+    assert.deepEqual(hostSteps(lightHost.host), lightSteps(false, true), label);
+    assert.equal(unshadedHost.host.visible, false, label);
+    // After the twins, WebGL's blend function goes back to 'normal': a later draw that does not blend would keep their
+    // src1 factors, and one into two targets (the G-buffer's) is then an error. WebGPU's blend is each pipeline's.
+    const children = lightHost.host.children;
+    const reset = children[children.indexOf(unshadedHost.dual[1]) + 1];
+    assert.ok(reset instanceof RenderStep && reset.label === 'weed-dual-blend-reset', label);
+    const modes = [];
+    reset.render({ gl: useWebGpu ? undefined : {}, state: { setBlendMode: (m) => modes.push(m) } });
+    assert.deepEqual(modes, useWebGpu ? [] : ['normal'], label);
+    // A resize rebinds the twins with the added halves: both targets.
+    assert.equal(unshadedHost.dual.length, 2, label);
+    assert.equal(unshadedHost.meshes.length, 4, label);
+    assert.ok(unshadedHost.meshes.every((m) => m.shader.resources.uLight === light && m.shader.resources.uUnshaded === unshaded), label);
+  }
+});
+
+test("E-575: the twins' programs: two outputs at location 0 (src0 the unshaded colour added, src1 the light multiplied), and Pixi keeps GLSL's #extension first", () => {
+  const { vertex, fragment } = lightEdgesGlsl('lightUnshadedFloor');
+  assert.match(fragment, /^#version 300 es\n#extension GL_EXT_blend_func_extended : require\n/);
+  assert.match(fragment, /layout\(location = 0, index = 1\) out vec4 finalColor1;/);
+  assert.match(fragment, /finalColor1 = vec4\(mix\(vec3\(1\.0\), light, uColor\.a\), 1\.0\);/);
+  assert.match(lightEdgesGlsl('lightUnshadedEntity').fragment, /- 1\.0\), vec4\(0\.5\)\)/, "the entities' twin takes the entities' texels");
+  // Pixi's preprocessing puts its precision lines first; ESSL 3.00 takes #extension only before any other token
+  // (buildPixi.mjs patchPixiDualSource's insertVersion).
+  const program = GlProgram.from({ vertex, fragment, name: 'test-light-edges-dual' });
+  assert.match(program.fragment, /^#version 300 es\n#extension GL_EXT_blend_func_extended : require\n/);
+  assert.doesNotMatch(GlProgram.from({ vertex, fragment: lightEdgesGlsl('lightFloor').fragment, name: 'test-light-edges-plain' }).fragment, /#extension/);
+  const wgsl = lightEdgesWgsl('lightUnshadedFloor');
+  assert.match(wgsl, /^enable dual_source_blending;\n/);
+  assert.match(wgsl, /@location\(0\) @blend_src\(1\) multiplied: vec4<f32>/);
+  assert.match(wgsl, /fn mainFrag\(in: VertexOut\) -> FragOut \{/);
+  // Its own blend id in Pixi's State, so a WebGPU pipeline key tells it from 'normal' (0).
+  const state = new State();
+  state.blendMode = LIGHT_EDGES_DUAL_BLEND;
+  assert.equal(state.blend, true);
+  assert.notEqual(state._blendModeId, 0);
+});
+
+test("N-299: where the entities marked the stencil themselves, the hosts draw no mark quad and take the floor where the stencil is 0, both backends", () => {
+  for (const useWebGpu of [false, true]) {
+    const env = { useWebGpu, GlProgram, GpuProgram, dualSource: false, entityMark: true };
+    const geometry = lightEdgesQuad(new Buffer({ data: new Float32Array(8), usage: BufferUsage.VERTEX | BufferUsage.COPY_DST }));
+    const light = new TextureSource({ width: 4, height: 4 });
+    const lightHost = lightEdgesHost(env, geometry, light);
+    const unshadedHost = unshadedEdgesHost(env, geometry, light, new TextureSource({ width: 8, height: 8 }), lightHost);
+    const label = useWebGpu ? 'WebGPU' : 'WebGL';
+    assert.deepEqual(hostSteps(lightHost.host), [
+      `stencil ${STENCIL_MASK_ACTIVE} ref 0 colour 15`,
+      'lightFloor depth false multiply',
+      `stencil ${STENCIL_INVERSE_ACTIVE} ref 0 colour 15`,
+      'lightEntity depth false multiply',
+      `stencil ${STENCIL_OFF} ref 0 colour 15`,
+    ], label);
+    assert.deepEqual(hostSteps(unshadedHost.host), [
+      `stencil ${STENCIL_MASK_ACTIVE} ref 0 colour 15`,
+      'unshadedFloor depth false add',
+      `stencil ${STENCIL_INVERSE_ACTIVE} ref 0 colour 15`,
+      'unshadedEntity depth false add',
+      `stencil ${STENCIL_OFF} ref 0 colour 15`,
+    ], label);
+    assert.equal(lightHost.meshes.length, 2, label);
+  }
+});
+
+test("N-299: the entities' mark keeps only the solid texels (the G-buffer's cut: alpha 0.5 and up under a tint that is not additive), both languages", () => {
+  const glsl = shader('instancedSprite.frag.glsl');
+  const marked = entityMarkGlsl(glsl);
+  assert.match(marked, /float ia = abs\(vColor\.a\);\n.*\n {2}if \(t\.a \* vColor\.a < 0\.5\) discard;\n/);
+  assert.equal(marked.replace(/ {2}\/\/ N-299[^\n]*\n {2}if \(t\.a[^\n]*\n/, ''), glsl, 'the rest as it was');
+  // Its own entry, after the module as it was (the colour entries untouched); the texel read mainFrag's, mip bias and all.
+  const wgsl = mipmapBiasSource(shader('instancedSprite.wgsl'), -1);
+  const markedWgsl = entityMarkWgsl(wgsl);
+  assert.ok(markedWgsl.startsWith(wgsl));
+  const entry = markedWgsl.slice(wgsl.length);
+  assert.match(entry, new RegExp(`fn ${ENTITY_MARK_ENTRY}\\(in: VertexOut\\) -> @location\\(0\\) vec4<f32> \\{\\n {2}let t = textureSampleBias\\(uTexture, uSampler, weedUv\\([^\\n]*, -1\\.000\\);\\n`));
+  assert.match(entry, /if \(t\.a \* in\.vColor\.a < 0\.5\) \{ discard; \}\n {2}return vec4<f32>\(0\.0\);/);
+  assert.throws(() => entityMarkGlsl('void main() {}\n'), /stencil mark/);
+  assert.throws(() => entityMarkWgsl('fn mainVert() {}\n'), /stencil mark/);
 });

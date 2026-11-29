@@ -1,5 +1,5 @@
 /**
- * Offline smoke: all 8 dist artifacts, wasm gzip, Box2D sibling remap, worker embed mode; the file mode's folder when built.
+ * Offline smoke: every dist artifact, wasm gzip, Box2D sibling remap, worker embed mode; the file mode's folder when built.
  */
 import fs from 'fs';
 import path from 'path';
@@ -114,7 +114,8 @@ assert(siblingNames.includes('liquidFunQueryImpl.js'), 'weedjs_post missing liqu
 for (const name of BUNDLE_ARTIFACTS) {
   const filePath = path.join(dist, name);
   const s = fs.readFileSync(filePath, 'utf8');
-  const compressed = name.includes('.compressed.');
+  // N-172: every bundle gzips its workers inside.
+  const compressed = true;
 
   assert(s.includes('BUNDLE_MODE'), `${name}: missing BUNDLE_MODE`);
   assert(s.includes('DecompressionStream'), `${name}: missing DecompressionStream`);

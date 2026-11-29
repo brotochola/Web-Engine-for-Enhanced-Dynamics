@@ -2,7 +2,7 @@
 // Handles all visual calculations AFTER physics, BEFORE pixi_worker renders
 // This worker is purely visual - no physics or game logic
 
-import { cameraFloorScaleY } from '../util/cameraView.js';
+import { cameraFloorScaleY, cameraHeightScaleY } from '../util/cameraView.js';
 import { ParticleComponent as ParticleComponentImport } from '../components/particleComponent.js';
 import { DecorationComponent as DecorationComponentImport } from '../components/decorationComponent.js';
 import { DecorationPool } from '../core/decorationPool.js';
@@ -96,7 +96,7 @@ import {
 } from '../render/gpuPackClient.js';
 import { bindPainterRadix, createWasmPainterState, painterSlotList, radixSortIndicesWasm } from '../render/painterRadixClient.js';
 import { bindShadowStamp, stampLightRangeWasm, stampScanTarget } from '../render/shadowStampClient.js';
-import { bindPreRenderCollect, writeCollectColumns, writeCollectList } from './preRenderCollectClient.js';
+import { bindPreRenderCollect, writeCollectColumns, writeCollectList, writeDecorationCollect } from './preRenderCollectClient.js';
 import {
     bindEmitAdobe,
     bindPreRenderEmit,
@@ -156,7 +156,7 @@ import { Messages, MESSAGE_ANIMATION_END } from '../core/messages.js';
 import { staticSceneryGen } from '../core/staticScenery.js';
 import { StaticSceneryGrid } from '../render/staticSceneryGrid.js';
 import { bindMeshPoseList, writeMeshPoseList } from '../util/meshPoseList.js';
-import { addWaitMs, waitMeterMs } from '../util/waitMeter.js';
+import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
 import { memoryFence } from '../util/memoryFence.js';
 
@@ -1379,9 +1379,15 @@ const Y_SORT_K = DECORATION_Y_SORT_SCALE;
 // heap number per visible particle, bullet, decoration and glow. Callers write it here first.
 // Sprites (types 0 and 6) need none: _writeRenderable stores their drawn Y.
 const COLLECT_Y = new Float64Array(1);
+// N-450: the y the painter sorts the decoration being collected at (world px, before the key's rounding and innerZ; NaN
+// where no layer y-sorts): _writeRenderable keeps it, less where the decoration is drawn, in DecorationComponent.depthFootDy.
+const COLLECT_FOOT = new Float64Array(1);
 // N-110: the key an attached decoration's parent sorts at, from _storeAttachedParentKey (a store, not a returned
-// double, which a call TurboFan does not inline boxes).
-const PARENT_SORT_KEY = new Float64Array(1);
+// double, which a call TurboFan does not inline boxes); N-450: [1] its sort line, unrounded, outside its zIndex band.
+const PARENT_SORT_KEY = new Float64Array(2);
+// E-520: the parent whose key PARENT_SORT_KEY holds while the decoration collect's kernel path hands decorations back
+// (-1: none yet), kept here rather than on the worker so its shape is the one it had.
+const DECO_LAST_PARENT = new Float64Array(1);
 /**
  * PreRenderWorker - Handles all visual pre-calculations before rendering
  *
@@ -1596,6 +1602,10 @@ class PreRenderWorker extends AbstractWorker {
         // decoration got a normal), in a lit scene (_facesWatch).
         this._faces = false;
         this._facesWatch = false;
+        // N-450: the decoration rows that are no face carry their depth foot code (pixelDepth.js depthFootCode) in the
+        // tile offsets, where the camera may draw pixel depth (renderer.pixelDepth true, or not false and oblique: a
+        // superset of where Pixi does), so every other row clears what they left there (tilesDirty).
+        this._depthFeet = false;
         // DX-GBUF (plan §6.4): the sprite rows' G-buffer words go with the GPU queue (gbufWord.js): a lit scene whose Pixi
         // worker runs the G-buffer pass (faces, a sheet with maps, a shadow map).
         this._gbufOn = false;
@@ -1797,8 +1807,9 @@ class PreRenderWorker extends AbstractWorker {
         // and modulates point light shadow visibility (uses static Sun class)
         this.sunEnabled = false;
 
-        // Sun shadow values are now computed centrally in Sun class
-        // Workers just read: Sun.shadowDirX, Sun.shadowDirY, Sun.shadowLengthRatio, Sun.shadowAngle
+        // Sun shadow values are computed centrally in the Sun class. This worker reads the shadows' direction
+        // (Sun.shadowDirX, Sun.shadowDirY: a caster row's turn towards the sun); their length is the sun map's, from
+        // Sun.elevation and Sun.shadowMaxLengthRatio (Sun.shadowLengthRatio reports it).
 
         // One-shot cap warnings. These are only checked on truncation paths.
         this._warnedVisibleLightsCap = false;
@@ -2406,6 +2417,11 @@ class PreRenderWorker extends AbstractWorker {
         this._spriteSortArrays = null;
         this._facesWatch = resolveFaces(this.config?.lighting).enabled;
         this._faces = false;
+        {
+            const wantDepth = this.config?.renderer?.pixelDepth;
+            this._depthFeet = wantDepth === true
+                || (wantDepth !== false && cameraFloorScaleY(this.config) < 1 && cameraHeightScaleY(this.config) > 0);
+        }
         // The atlas meta whole: a sheet with maps, or an unshaded one, turns the words on.
         this._gbufOn = gbufWanted(this.config, data.spritesheetMetadata?.spritesheets?.bigAtlas?.meta ?? null);
 
@@ -2665,8 +2681,13 @@ class PreRenderWorker extends AbstractWorker {
         this._poseWaitLastStart = now;
         if (last === last) {
             const gap = now - last;
-            if (gap > 0 && gap < 100) this._poseWaitPeriodMs = this._poseWaitPeriodMs === this._poseWaitPeriodMs
-                ? this._poseWaitPeriodMs * 0.9 + gap * 0.1 : gap;
+            if (gap > 0 && gap < 100) {
+                const est = this._poseWaitPeriodMs;
+                // N-171: a gap that spans several vsyncs (a backpressure skip, a frame run long) is that many periods;
+                // averaged in whole it stretched the period, and the next budgets with it, after every lost frame.
+                const vsyncs = est === est ? (gap / est + 0.5) | 0 : 1;
+                this._poseWaitPeriodMs = est === est ? est * 0.9 + (gap / (vsyncs > 1 ? vsyncs : 1)) * 0.1 : gap;
+            }
         }
         // The workers wake together, so the pose out at this frame's start is physics's of a vsync earlier: wait for
         // the one it publishes this vsync.
@@ -2680,7 +2701,9 @@ class PreRenderWorker extends AbstractWorker {
         // _latchPose(true) would, or physics holds its publish and this wait runs out.
         if (Atomics.load(sync, 1) < ready) Atomics.store(sync, 1, ready);
         const r = Atomics.wait(sync, 0, ready, budget);
-        addWaitMs(performance.now() - now);
+        const waited = performance.now() - now;
+        addWaitMs(waited);
+        noteWaitEnd(waited, budget);
         // Only a timeout turns the waits off. Windows rounds a wait of a millisecond or more up to its timer period
         // (about 15 ms), so a pose a little past the budget is taken: turning the waits off for it cost
         // liquidFunQueryStressScene its chain (N-146: input lag 35 -> 50 ms, the frames presented the same).
@@ -3360,10 +3383,21 @@ class PreRenderWorker extends AbstractWorker {
         if (!visibleData) return;
 
         const visibleCount = visibleData[0];
+        // E-520: through the collect kernel where it can take the frame (every column in the render-queue memory) and
+        // enough of the pool is world-owned; the loops below otherwise (mostly attached decorations, a scene without the
+        // kernel's regions, a test on plain arrays) and as its reference.
+        const b = this._collectWasm;
+        if (b !== null && visibleCount > 0 && this.renderQueueEnabled && this._decorationKernelPays()
+            && writeDecorationCollect(b, this, DecorationComponent, visibleData, visibleCount)) {
+            this._collectDecorationsWasm(b, visibleData, visibleCount, Layer.anyYSorting());
+            return;
+        }
         if (!Layer.anyYSorting()) {
             // A key orders a decoration only in a layer that y-sorts (the emit writes none otherwise): with none this
-            // frame they all take one key and none is made, in a loop of its own, as the particles do.
+            // frame they all take one key and none is made, in a loop of its own, as the particles do. N-450: nor a
+            // foot (the depth stands each where it is drawn).
             COLLECT_Y[0] = 0;
+            COLLECT_FOOT[0] = NaN;
             for (let idx = 0; idx < visibleCount; idx++) {
                 this.collectRenderable(2, visibleData[1 + idx]);
                 this.visibleDecorationsCount++;
@@ -3390,13 +3424,96 @@ class PreRenderWorker extends AbstractWorker {
                 }
                 // The offset as given (rounding it to whole px cost the y-sorted collect 4 to 8 %).
                 sortY = parentKey[0] + sortOffsetY[i] * Y_SORT_K + innerZ[i];
+                // N-450: its foot for the depth, the parent's line unrounded (the parent's own depth stands on it).
+                COLLECT_FOOT[0] = parentKey[1] + sortOffsetY[i];
             } else {
                 sortY = (y[i] + sortOffsetY[i]) * Y_SORT_K + innerZ[i];
+                COLLECT_FOOT[0] = y[i] + sortOffsetY[i];
             }
             COLLECT_Y[0] = sortY;
             this.collectRenderable(2, i);
             this.visibleDecorationsCount++;
         }
+    }
+
+    /**
+     * E-520. collectVisibleDecorations through preRenderCollect.wasm (collect_decorations, on the list's copy
+     * writeDecorationCollect made): the walk writes the rows of the decorations with no parent that collectRenderable
+     * sends to the main collector alone (their layer mask holds no sprite-queue bit but the entities': a spawned one's is
+     * that bit), as the loops do (R-1360: a barrio's house faces, whose cost is the count of pieces; the JS loop took
+     * ~40 ns each); each one it hands back (attached, or taken by a custom layer) goes through _collectDecorationJs at its
+     * place in the walk, so the collectors fill in the list's order. `ySort`: Layer.anyYSorting().
+     */
+    _collectDecorationsWasm(b, visibleData, count, ySort) {
+        const res = b.results;
+        const maxItems = this.renderQueueMaxItems;
+        const ySortFlag = ySort ? 1 : 0;
+        const parent = DecorationComponent.parentEntityIndex;
+        const mask = DecorationComponent.layerMask;
+        const noParent = this._noParent;
+        // The sprite-queue layers that take a decoration elsewhere than the main collector (collectRenderable).
+        const elsewhere = (Layer._spriteQueueBits & ~Layer.entitiesMask()) >>> 0;
+        // The parent whose key PARENT_SORT_KEY holds, as the loop keeps it (attached decorations come in runs).
+        DECO_LAST_PARENT[0] = -1;
+        res[2] = 0;
+        let from = 0;
+        for (;;) {
+            res[0] = this._renderableCount;
+            const stop = b.collectDecorations(b.tableByte, from, count, maxItems, ySortFlag, Y_SORT_K, noParent, elsewhere);
+            this._renderableCount = res[0];
+            if (stop >= count) break;
+            // The run handed back, here: an entity's attached decorations come together (it spawned them so), and a
+            // call into the kernel for each cost the y-sorted microbench what the kernel saved on the others.
+            let k = stop;
+            let i = visibleData[1 + k];
+            do {
+                this._collectDecorationJs(i, ySort);
+                k++;
+                if (k >= count) break;
+                i = visibleData[1 + k];
+            } while (parent[i] !== noParent || (mask[i] & elsewhere) !== 0);
+            from = k;
+            if (from >= count) break;
+        }
+        if (res[2] !== 0) this._collectorFull();
+        this.visibleDecorationsCount += count;
+    }
+
+    /**
+     * E-520. Whether the decoration collect kernel can take enough of the pool to pay for the list's copy and its
+     * hand-backs: a quarter of the active decorations or more world-owned (from the pool's attached count, kept as they
+     * spawn and go), or the count unknown. Below that the loops run alone, as they did before the kernel.
+     */
+    _decorationKernelPays() {
+        const attached = DecorationPool.attachedCount();
+        if (attached <= 0) return true;
+        const active = DecorationPool.getActiveCount();
+        return (active - attached) * 4 >= active;
+    }
+
+    /** E-520. A decoration the kernel handed back (attached, or a custom layer's), collected as the loops collect it. */
+    _collectDecorationJs(i, ySort) {
+        if (!ySort) {
+            COLLECT_Y[0] = 0;
+            COLLECT_FOOT[0] = NaN;
+            this.collectRenderable(2, i);
+            return;
+        }
+        const p = DecorationComponent.parentEntityIndex[i];
+        const sortOffsetY = DecorationComponent.sortOffsetY[i];
+        if (p !== this._noParent && Transform.active[p]) {
+            if (p !== DECO_LAST_PARENT[0]) {
+                this._storeAttachedParentKey(p, PARENT_SORT_KEY);
+                DECO_LAST_PARENT[0] = p;
+            }
+            COLLECT_Y[0] = PARENT_SORT_KEY[0] + sortOffsetY * Y_SORT_K + DecorationComponent.innerZ[i];
+            COLLECT_FOOT[0] = PARENT_SORT_KEY[1] + sortOffsetY;
+        } else {
+            const y = DecorationComponent.y[i];
+            COLLECT_Y[0] = (y + sortOffsetY) * Y_SORT_K + DecorationComponent.innerZ[i];
+            COLLECT_FOOT[0] = y + sortOffsetY;
+        }
+        this.collectRenderable(2, i);
     }
 
     /**
@@ -3442,14 +3559,16 @@ class PreRenderWorker extends AbstractWorker {
     /**
      * N-110. The key the parent of an attached decoration sorts at, into out[0]: the one its sprite gets
      * (_storeEntitySortY on the drawn pose, the foot line rounded to a pixel) in its zIndex band (_orderKey's), or
-     * its drawn y rounded when it has no sprite, as an Adobe root's line is.
+     * its drawn y rounded when it has no sprite, as an Adobe root's line is. N-450: out[1], that line unrounded
+     * (_storeEntitySortLine), the foot the depth stands its decorations on.
      */
     _storeAttachedParentKey(p, out) {
         const pose = this._displayPoseOut;
         this._displayPose(p, pose);
         const sr = SpriteRenderer;
-        if (sr.active && sr.active[p]) this._storeEntitySortY(0, p, pose, out, 0);
-        else out[0] = spriteYSortKey(pose[1], Y_SORT_K);
+        if (sr.active && sr.active[p]) this._storeEntitySortLine(p, pose, out, 1);
+        else out[1] = pose[1];
+        out[0] = spriteYSortKey(out[1], Y_SORT_K);
         const z = sr.zIndex ? sr.zIndex[p] | 0 : 0;
         if (z !== 0) out[0] += z * this._zBand;
     }
@@ -3653,6 +3772,26 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
+     * N-450: _storeEntitySortY's line for a sprite (type 0) before its rounding, into dst[at]: the pose's y, or its
+     * picture's lower edge when it is not feet-anchored (spriteSortFootY).
+     */
+    _storeEntitySortLine(index, pose, dst, at) {
+        let y = pose[1];
+        const src = this._spriteSortSrc();
+        if (!(src.anchorX[index] === 0.5 && src.anchorY[index] === 1.0)) {
+            const textureId = this._entityTextureIdOrResolve(index);
+            let w = 0;
+            let h = 0;
+            if (textureId !== INVALID_TEXTURE_ID && this.frameWidth && this.frameHeight) {
+                w = this.frameWidth[textureId] || 0;
+                h = this.frameHeight[textureId] || 0;
+            }
+            y = spriteSortFootY(src, index, y, pose[2], pose[3], w, h);
+        }
+        dst[at] = y;
+    }
+
+    /**
      * Component arrays the sort line reads, bound once. Rebuilt never: these
      * are the worker's own SoA views for its lifetime.
      */
@@ -3706,6 +3845,7 @@ class PreRenderWorker extends AbstractWorker {
                         collector.stashY[wi] = pose[1];
                         collector.stashRotC[wi] = DecorationComponent.rotC[index];
                         collector.stashRotS[wi] = DecorationComponent.rotS[index];
+                        DecorationComponent.depthFootDy[index] = COLLECT_FOOT[0] - pose[1];
                     }
                     collector.type[wi] = type;
                     collector.index[wi] = index;
@@ -3746,6 +3886,8 @@ class PreRenderWorker extends AbstractWorker {
             this._collectPy[writeIdx] = pose[1];
             this._collectRotC[writeIdx] = DecorationComponent.rotC[index];
             this._collectRotS[writeIdx] = DecorationComponent.rotS[index];
+            // N-450: the painter's foot, from where it is drawn (the depth programs stand it there).
+            DecorationComponent.depthFootDy[index] = COLLECT_FOOT[0] - pose[1];
         }
         this._renderableCount = writeIdx + 1;
     }
@@ -4209,7 +4351,7 @@ class PreRenderWorker extends AbstractWorker {
         // DX-FACES: faces have no switch: once a decoration carries a normal (one atomic read a frame), decoration rows
         // write their face in the tile offsets, so every other row must clear what a face left in its slot.
         this._faces = this._facesWatch && DecorationPool.facesInUse();
-        const tilesDirty = rqTileMode !== null && (this._faces || this._tiledTileColumns.has(rqTileMode));
+        const tilesDirty = rqTileMode !== null && (this._faces || this._depthFeet || this._tiledTileColumns.has(rqTileMode));
         const writeSortKey = !!(this.renderQueueSortKey && source.hasOrder);
         const ySort = !!source.ySort;
         // -1 when off: buffer 0 is a valid persist target (it used to read as false).
@@ -4801,7 +4943,7 @@ class PreRenderWorker extends AbstractWorker {
     /**
      * E-191 step 2: whether Pixi's statics texture holds a queue frame near enough to the one being written
      * (KEYED_CASTERS_LAG) for keyed caster rows: Pixi stores the frame of each keyed upload in the keyed header's LIVE
-     * word once it draws such rows. A pause, WebGPU or a scene not keyed leaves the word stale or zero.
+     * word once it draws such rows. A pause or a scene not keyed leaves the word stale or zero.
      */
     _keyedCastersLive() {
         if (!this._keyedFrames || this._keyedKeyBase <= 0 || !this._keyedCastersAllowed || this._shadowFramesOn) return false;

@@ -30,6 +30,8 @@ let pendingList = null;
 let pendingListCount = 0;
 let pendingOverflow = 0;
 let dirtyDeferDepth = 0;
+/** E-487: a batch is open (openBodyDirtyBatch): spawns' marks, their LIFECYCLE too, wait for its flush. */
+let batchOpen = false;
 let poseSlots = null;
 
 /** Published pose uses a unit complex. Zeros mean this life has not been published. */
@@ -96,6 +98,7 @@ export function bindBodySyncBuffers(buffers) {
     pendingList = null;
     pendingListCount = 0;
     pendingOverflow = 0;
+    batchOpen = false;
     poseSlots = null;
     return null;
   }
@@ -109,6 +112,7 @@ export function bindBodySyncBuffers(buffers) {
   pendingList = new Int32Array(dirtyFlags.length);
   pendingListCount = 0;
   pendingOverflow = 0;
+  batchOpen = false;
   poseSlots = null;
   if (buffers.poseDataA && buffers.poseDataB) {
     const n = buffers.poseDataAByte > 0 ? buffers.poseCapacity | 0 : (buffers.poseDataA.byteLength / 16) | 0;
@@ -135,27 +139,45 @@ function rememberPending(i) {
   pendingListCount = n + 1;
 }
 
-function flushPendingBodyDirty() {
+/** `keep` (E-487): a slot whose marks stay saved, and listed, for its spawn's activation (endSpawnDirtyWindow). */
+function flushPendingBodyDirty(keep = -1) {
   const pending = pendingFlags;
   if (!pending || !dirtyFlags) return;
   if (pendingOverflow) {
     pendingOverflow = 0;
     pendingListCount = 0;
     for (let i = 0; i < pending.length; i++) {
-      if (!pending[i]) continue;
+      if (!pending[i] || i === keep) continue;
       publishBodyDirty(i, 0);
     }
-    return;
+  } else {
+    const list = pendingList;
+    const n = pendingListCount;
+    pendingListCount = 0;
+    if (!list) return;
+    // E-487: each slot's flags, then one Atomics.or for the bits of a run of slots in one half-word (the start's
+    // spawns pop the free list in runs), after every flags word of the run, as publishBodyDirty orders the two.
+    const flags = dirtyFlags;
+    const halves = dirtyHalves;
+    let half = -1;
+    let bits = 0;
+    for (let k = 0; k < n; k++) {
+      const i = list[k];
+      const f = pending[i];
+      if (!f || i === keep) continue;
+      pending[i] = 0;
+      Atomics.or(flags, i, f);
+      const h = i >>> 4;
+      if (h !== half) {
+        if (bits !== 0) Atomics.or(halves, half, bits);
+        half = h;
+        bits = 0;
+      }
+      bits |= 1 << (i & 15);
+    }
+    if (bits !== 0) Atomics.or(halves, half, bits);
   }
-  const list = pendingList;
-  const n = pendingListCount;
-  pendingListCount = 0;
-  if (!list) return;
-  for (let k = 0; k < n; k++) {
-    const i = list[k];
-    if (!pending[i]) continue;
-    publishBodyDirty(i, 0);
-  }
+  if (keep >= 0 && keep < pending.length && pending[keep] !== 0) rememberPending(keep);
 }
 
 export function withBodyDirtyDeferred(fn) {
@@ -177,7 +199,83 @@ export function beginBodyDirtyDeferred() {
 
 export function endBodyDirtyDeferred() {
   dirtyDeferDepth--;
+  if (dirtyDeferDepth === 0 && !batchOpen) flushPendingBodyDirty();
+}
+
+/**
+ * E-487: a spawn's window ends. The marks it saved go out as endBodyDirtyDeferred sends them, except the spawning
+ * slot's own (`keep`, -1 for none: a spawn that threw): those wait for its activation, where publishSpawnLifecycle
+ * sends them with LIFECYCLE in one publish (one Atomics.or on the flags word and one on the half-word, where the window
+ * and the LIFECYCLE made two each). Physics sees them when it saw the LIFECYCLE before; until then the slot is
+ * inactive, so a sync of it could only destroy the old life's body, which the despawn's mark (out at once) asks for.
+ * A spawn that is called off or has no body publishes them with releaseSpawnMarks.
+ * @param {number} keep
+ */
+export function endSpawnDirtyWindow(keep) {
+  dirtyDeferDepth--;
+  if (dirtyDeferDepth !== 0 || batchOpen) return;
+  // The window marked its own slot only (a radius, a body type): it stays listed as it is, nothing to publish now.
+  if (pendingListCount === 1 && pendingOverflow === 0 && keep >= 0 && pendingList[0] === keep) return;
+  flushPendingBodyDirty(keep);
+}
+
+/**
+ * E-487: publish slot i's marks kept by endSpawnDirtyWindow (a spawn called off, or with no body to make).
+ * @param {number} entityIndex
+ */
+export function releaseSpawnMarks(entityIndex) {
+  const i = entityIndex | 0;
+  if (batchOpen || dirtyDeferDepth > 0 || !dirtyFlags || !pendingFlags || i < 0 || i >= pendingFlags.length) return;
+  if (pendingFlags[i]) publishBodyDirty(i, 0);
+  unlistPublished(i);
+}
+
+/**
+ * E-487: slot i's marks went out with its spawn's publish; its list entry, the last one (endSpawnDirtyWindow listed it
+ * last), goes too, so the next spawn's window finds a list of its own slot only (no walk over a spent entry).
+ */
+function unlistPublished(i) {
+  const n = pendingListCount;
+  if (n > 0 && pendingList[n - 1] === i && pendingFlags[i] === 0) pendingListCount = n - 1;
+}
+
+/**
+ * E-487: the start's drain of the spawn ring (logic0's drainSpawnCommands message, before the physics and spatial
+ * primes) keeps every spawn's marks, LIFECYCLE included, until flushBodyDirtyBatch, which publishes each slot's flags
+ * once and each run of slots in a half-word with one Atomics.or: no physics step makes a body before the prime. A
+ * frame does not batch: a physics step that runs while logic's frame does (its wait for logic timed out) would see
+ * the spawns' bodies a step later, or remake the properties of one it made from a despawn's mark, and the battle that
+ * follows changes (a Predator crowd 2.5 gate read a third more bodies moved, 4 pairs of 4). Other marks (a despawn's, a setter's outside a
+ * spawn) go out at once in a batch too, with any the slot holds. A batch a throw left open is flushed by the next one.
+ */
+export function openBodyDirtyBatch() {
+  if (batchOpen && dirtyDeferDepth === 0) flushPendingBodyDirty();
+  batchOpen = true;
+}
+
+/** E-487: publish what the batch holds (openBodyDirtyBatch). */
+export function flushBodyDirtyBatch() {
+  batchOpen = false;
   if (dirtyDeferDepth === 0) flushPendingBodyDirty();
+}
+
+/**
+ * E-487: a spawn's LIFECYCLE after its activation, with every mark the slot holds (its window's, kept by
+ * endSpawnDirtyWindow): published now (even inside a parent's spawn window, so a child's body is made with its shape),
+ * or kept for the batch's flush when one is open.
+ * @param {number} entityIndex
+ */
+export function publishSpawnLifecycle(entityIndex) {
+  const i = entityIndex | 0;
+  if (!batchOpen) {
+    const published = markBodyDirty(i, BODY_DIRTY.LIFECYCLE, true);
+    if (published) unlistPublished(i);
+    return published;
+  }
+  if (!dirtyFlags || !pendingFlags || i < 0 || i >= pendingFlags.length) return false;
+  if (!pendingFlags[i]) rememberPending(i);
+  pendingFlags[i] |= BODY_DIRTY.LIFECYCLE;
+  return true;
 }
 
 function publishBodyDirty(i, flags) {

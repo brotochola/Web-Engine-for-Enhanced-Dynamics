@@ -2,6 +2,7 @@ import { resetSpriteLookups } from '../components/spriteRenderer.js';
 import { debugWorkerLog } from './debugLog.js';
 import { clearEntityTypes } from '../core/entityTypes.js';
 import { createSpatialPublishMemory, spatialPublishMemoryBytes } from './spatialPublishMemory.js';
+import { resolveNeighborAggregates } from './neighborAggregatesSpec.js';
 import { createParticleMemory, particleMemoryBytes } from './particleMemory.js';
 import { createRenderQueueMemory, renderQueueMemoryBytes } from './renderQueueMemory.js';
 import { createNavigationMemory } from './navigationMemory.js';
@@ -54,7 +55,8 @@ import { TileMap } from '../core/tileMap.js';
 import { computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../render/gpuQueueLayout.js';
 import {
-  SORT_SPRITES_PIXI, SORT_SPRITES_PRERENDER, indexedSpritesEnabled, keyedDecorationsFit, keyedLiquidFunFit, keyedSpritesEnabled,
+  SORT_SPRITES_PIXI, SORT_SPRITES_PRERENDER, indexedSpritesEnabled, keyedDecorationsFit, keyedLiquidFunFit, keyedParticlesFit,
+  keyedSpritesEnabled,
   keyedStaticsMax,
   ySortEnabled,
 } from '../render/rendererBackend.js';
@@ -260,10 +262,12 @@ function initializeCoreEntityAndComponentBuffers(scene) {
   if (spatialOn) {
     // The neighbour search runs only in WASM (spatialGather, spatialPublish), on the publish memory. Phase 4: in the
     // spatial part of Box2D's block when there is one (sized from the same spec), else a memory of its own.
-    const args = spatialPublishSpec(scene);
+    // E-199: with the regions of the neighbour aggregates the scene's types ask for (the spec's fifth entry).
+    const [count, maxNeighbors, workers, grid, aggregates] = spatialPublishSpec(scene);
     const block = scene.box2dBlock;
     const place = block && block.spatialBytes > 0 ? { memory: block.memory, baseByte: block.spatialByte } : null;
-    scene.spatialPublish = (place && createSpatialPublishMemory(...args, place)) || createSpatialPublishMemory(...args);
+    scene.spatialPublish = (place && createSpatialPublishMemory(count, maxNeighbors, workers, grid, place, aggregates))
+      || createSpatialPublishMemory(count, maxNeighbors, workers, grid, null, aggregates);
     buffers.neighborData = scene.spatialPublish.buffer;
   } else {
     buffers.neighborData = null;
@@ -635,6 +639,8 @@ export function renderQueueMemorySpec(scene) {
         rigidBodyBytes: physics ? RigidBody.getBufferSize(n) : 0,
         bullets,
         visibility,
+        // E-520: the decoration collect's list, where DecorationComponent is among the emit's blocks.
+        decorations: emit && emit.decorationBytes > 0 ? config.decoration?.maxDecorations | 0 : 0,
       }
     : null;
   // W10: the painter sort's state for the worker that sorts the main queue (preRender.sortSprites, which the
@@ -687,11 +693,16 @@ export function sceneEntitySlots(registered) {
   return registered > 0 ? registered | 0 : 1;
 }
 
+/**
+ * [entities, maxNeighbors, spatial workers, the grid's spec, the neighbour aggregates (E-199: resolveNeighborAggregates,
+ * null when no type asks)]: createSpatialPublishMemory's arguments but its place, or null without a spatial worker.
+ */
 export function spatialPublishSpec(scene) {
   const { config } = scene;
   const workers = config.spatial?.numberOfSpatialWorkers | 0;
   if (!(workers > 0)) return null;
-  return [scene.totalEntityCount, config.spatial.maxNeighbors, workers, spatialGridSpec(config)];
+  const aggregates = resolveNeighborAggregates(scene.registeredClasses, { physics: config.physics?.enabled !== false });
+  return [scene.totalEntityCount, config.spatial.maxNeighbors, workers, spatialGridSpec(config), aggregates];
 }
 
 /**
@@ -823,6 +834,7 @@ function emitBlocks(scene) {
   const pixiKeyed = Boolean(pools.SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config, n, maxSprites);
   const keyMax = keyedStaticsMax(config);
   const keyedDecorations = pixiKeyed && keyedDecorationsFit(n, maxDecorations, maxSprites, keyMax) ? maxDecorations : 0;
+  const keyedLiquidFun = pixiKeyed && keyedLiquidFunFit(n, keyedDecorations, lfMax, maxSprites, keyMax) ? lfMax : 0;
   return {
     entities: n,
     spriteBytes: pools.SpriteRenderer?.ComponentClass ? SpriteRenderer.getBufferSize(n) : 0,
@@ -849,7 +861,10 @@ function emitBlocks(scene) {
     // E-188: and its decorations, keyed by pool slot past the entities, where the statics texture holds them.
     keyedDecorations,
     // E-194: and its LiquidFun particles, keyed by particle index past the decorations, where the texture holds them.
-    keyedLiquidFun: pixiKeyed && keyedLiquidFunFit(n, keyedDecorations, lfMax, maxSprites, keyMax) ? lfMax : 0,
+    keyedLiquidFun,
+    // E-492: and its particles, keyed by slot past the LiquidFun particles, so a particle that holds still sends nothing.
+    keyedParticles: pixiKeyed && keyedParticlesFit(n, keyedDecorations + keyedLiquidFun, maxParticles, maxSprites, keyMax)
+      ? maxParticles : 0,
   };
 }
 
@@ -1147,6 +1162,8 @@ function initializeCollisionConstraintSunAndTrackingBuffers(scene) {
     buffers.sunData = new SharedArrayBuffer(Sun.BYTE_LENGTH);
     Sun.initializeStaged(buffers.sunData);
     Sun.initFromConfig(sunConfig);
+    // N-468: Sun.shadowOpacity weighs the sun against the light pass's ambient.
+    Sun._setBaseAmbient(config.lighting?.baseAmbient ?? LIGHTING_DEFAULTS.baseAmbient);
     if (sunConfig.dayCycle?.enabled) {
       Sun.setTimeOfDay(sunConfig.startHour);
     }
@@ -1304,6 +1321,8 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
       orderStride: publish ? publish.orderStride : 0,
       patternByte: publish ? publish.patternByte : 0,
       patternBytes: publish ? publish.patternBytes : 0,
+      // E-199: the neighbour aggregates' spec and regions (null when no type asks for them).
+      aggregates: publish ? publish.aggregates : null,
     };
 
     Grid.initialize(
@@ -1324,6 +1343,7 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
         entityIdBytes: entityIdBytes(),
         neighborByte: scene.gridMetadata.neighborByte,
         gridByte: scene.gridMetadata.gridByte,
+        aggregates: scene.gridMetadata.aggregates,
       }
     );
   } else {

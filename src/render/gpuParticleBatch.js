@@ -2,16 +2,26 @@
 // the ring's records, which are uploaded once, when published. The vertex shader evaluates every particle from its
 // record and age (src/shaders/gpuParticle.*), so a frame costs the CPU a few uniforms and a range per ring.
 //
-// Each frame, per ring: copy what was published since the last frame out of the shared memory into the ring's own
-// array and upload that range (uploading from the shared memory itself slows the other workers: E-123); a range
-// that wraps the ring end goes up as its two pieces, the first sent before the second replaces it, since Pixi keeps
-// one pending range per buffer (without a flush, the whole array). Then draw only the live window: from the first
-// record of the oldest group that may still be alive to the last published one.
+// Each frame, per ring: upload what was published since the last frame, straight from the ring in the shared memory
+// (E-488: the ring has no copy of its own; a copy cost GPU Galaxy's Pixi 16 to 19 ms/s, and the upload is a copy
+// already); a range that wraps the ring end goes up as its two pieces. On WebGPU a large range goes through a staging
+// buffer mapped ahead (webgpu/ringStaging.js: writeBuffer costs Chrome's thread more than a copy does), anything else
+// by Buffer.update (Pixi 8.23 sends each at the call, on both backends, #12316). Only the range's own records reach the
+// GPU: the rest of the shared memory may be records a writer has not published yet. Then draw only the live window:
+// from the first record of the oldest group that may still be alive to the last published one.
 // A window that wraps the ring is two draws. Unborn and dead records inside it cost four vertex invocations each.
 //
 // WebGL reads the records from a texture instead (`recordTexture`, E-157): seven texels a record, fetched by
 // gl_InstanceID from a first instance each mesh holds in a uniform. Seven instanced vec4 attributes cost ANGLE's D3D11
-// about 51 ms a frame for a million records, the texture 6 (tests/bench/webglParticleUploadKernel.mjs).
+// about 51 ms a frame for a million records, the texture 6 (tests/bench/webglParticleUploadKernel.mjs). A range goes
+// up as its own texels (texRecordRangeGl). E-565: those 51 ms were a DYNAMIC buffer streamed at every draw; a STATIC
+// one is copied whole each frame it takes records, 21 ms (GTX 1650) and 18 (Radeon iGPU) against the texture's 7 and
+// 12 with 3 500 records a frame, so the texture stays, and the fallback's buffer is STATIC.
+//
+// WebGPU reads them from a read-only storage buffer by instance_index (gpuParticleStorageWgsl, E-570): from seven
+// instance attributes the vertex stage of GPU Galaxy's draws was bound by their fetch on the GTX 1650 (zero-size quads,
+// the vertex work alone: 2.69 ns a particle, 1.49 from storage, WebGL's texture 1.33). A layer whose rings pass the
+// device's storage binding limit keeps the attributes.
 
 import {
   Buffer,
@@ -26,7 +36,9 @@ import {
   UniformGroup,
 } from '../vendor/pixi.min.js';
 
+import { WEBGPU_DEFAULT_STORAGE_BINDING } from './rendererBackend.js';
 import { gpuStageF, gpuStageVF, pixiGroupsGpuLayout, pixiGroupsLayout } from './webgpu/pixiMeshWgsl.js';
+import { RingStaging, STAGE_BLOCK } from './webgpu/ringStaging.js';
 import {
   GPU_GROUP,
   GPU_GROUP_WORDS,
@@ -38,12 +50,14 @@ import {
 /** Instance attributes, one vec4 each, in record order (gpuParticleLayout GPU_REC). */
 export const GPU_PARTICLE_ATTRIBUTES = Object.freeze(['aMove', 'aHeight', 'aTime', 'aScale', 'aColor', 'aSpin', 'aFrames']);
 
-/** Animation indices per row of the anim-start lookup (uAnimStart). */
+/** Animation indices per row of the anim-start lookup (uAnimStart): gpuParticle.wgsl reads 64 as a mask and a shift. */
 export const GPU_ANIM_LUT_WIDTH = 64;
 
-/** Records per pre-made copy view (RingDraw._copy); a power of two. */
-const COPY_BLOCK = 256;
-const COPY_BLOCK_SHIFT = 8;
+/**
+ * Records a range needs for WebGPU's staging (ringStaging.js); a smaller one goes by Buffer.update. The staging copies
+ * the whole blocks of STAGE_BLOCK records a range is on, so a range this long copies at most half as much again.
+ */
+export const GPU_STAGE_MIN_RECORDS = 4 * STAGE_BLOCK;
 
 const QUAD = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);
 const QUAD_INDEX = new Uint32Array([0, 1, 2, 0, 2, 3]);
@@ -80,6 +94,38 @@ export function gpuRecordTexturesFit(rings, maxSize) {
 }
 
 /**
+ * Records [from, from + n) of a ring (inside it: a range that wraps the ring end is two calls) from `bits`, the ring's
+ * words in the shared memory, to its record texture, bound on TEXTURE_2D with the unpack state at its defaults: those
+ * records' texels and no other (E-488), as a partial first row, the whole rows, then a partial last row. The rest of
+ * those rows in the shared memory may be records a writer has not published yet.
+ * @param {WebGL2RenderingContext} gl
+ * @param {Uint32Array} bits
+ * @param {number} from
+ * @param {number} n
+ */
+export function texRecordRangeGl(gl, bits, from, n) {
+  const end = from + n;
+  let r = from;
+  if ((r & (TEX_ROW - 1)) !== 0 || end - r < TEX_ROW) {
+    const rowEnd = (r | (TEX_ROW - 1)) + 1;
+    const stop = end < rowEnd ? end : rowEnd;
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, (r & (TEX_ROW - 1)) * TEXELS_PER_RECORD, r >> GPU_RECORD_TEX_ROW_SHIFT,
+      (stop - r) * TEXELS_PER_RECORD, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, bits, r * GPU_RECORD_FLOATS);
+    r = stop;
+  }
+  const rows = (end - r) >> GPU_RECORD_TEX_ROW_SHIFT;
+  if (rows > 0) {
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r >> GPU_RECORD_TEX_ROW_SHIFT, TEX_ROW * TEXELS_PER_RECORD, rows,
+      gl.RGBA_INTEGER, gl.UNSIGNED_INT, bits, r * GPU_RECORD_FLOATS);
+    r += rows << GPU_RECORD_TEX_ROW_SHIFT;
+  }
+  if (r < end) {
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r >> GPU_RECORD_TEX_ROW_SHIFT, (end - r) * TEXELS_PER_RECORD, 1,
+      gl.RGBA_INTEGER, gl.UNSIGNED_INT, bits, r * GPU_RECORD_FLOATS);
+  }
+}
+
+/**
  * gpuParticle.vert.glsl reading its record from the record texture: the seven instance attributes become globals
  * the shader fills first, from the texels of record uFirstInstance + gl_InstanceID. Their bits go through
  * uintBitsToFloat, a bitcast, so the fields the shader reads back with floatBitsToUint keep every bit.
@@ -112,22 +158,79 @@ export function gpuParticleTextureVertex(source) {
 }
 
 /**
- * WebGPU program: the sprite batch's bind groups plus the anim-start lookup at group 2, binding 4.
- * @param {typeof GpuProgram} GpuProgramClass
+ * Whether every ring of a layer fits a storage buffer binding of at most `maxBytes` (the device's
+ * maxStorageBufferBindingSize): a ring's records, GPU_RECORD_BYTES each.
+ * @param {{ capacity: number }[]} rings
+ * @param {number} maxBytes
+ */
+export function gpuRecordStorageFits(rings, maxBytes) {
+  for (const ring of rings) {
+    if (!((ring.capacity | 0) * GPU_RECORD_BYTES <= maxBytes)) return false;
+  }
+  return true;
+}
+
+/**
+ * E-570: gpuParticle.wgsl reading its record from the ring's storage buffer (group 2, binding 5) by instance_index,
+ * which counts from the draw's first instance as the attributes did, instead of seven instance attributes: the time
+ * first, the other six after the exit of a particle that is not alive. The fields are the attributes' names with an r
+ * (`move` is a reserved word in WGSL).
  * @param {string} source gpuParticle.wgsl
+ * @returns {string}
+ */
+export function gpuParticleStorageWgsl(source) {
+  const fail = (what) => {
+    throw new Error(`WeedJS: gpuParticle.wgsl has no ${what} (gpuParticleStorageWgsl)`);
+  };
+  const once = (text, anchor) => {
+    const at = text.indexOf(anchor);
+    if (at < 0 || text.indexOf(anchor, at + 1) >= 0) fail(`single "${anchor.trim()}"`);
+    return at;
+  };
+  let out = source;
+  GPU_PARTICLE_ATTRIBUTES.forEach((name, k) => {
+    const param = `  @location(${k + 1}) ${name}: vec4<f32>,\n`;
+    const at = once(out, param);
+    out = out.slice(0, at) + out.slice(at + param.length);
+  });
+  const quad = '  @location(0) aQuad: vec2<f32>,\n';
+  let at = once(out, quad) + quad.length;
+  out = `${out.slice(0, at)}  @builtin(instance_index) weedRecord: u32,\n${out.slice(at)}`;
+  const field = (name) => `r${name.slice(1)}`;
+  const struct = 'struct VertexOut {\n';
+  at = once(out, struct);
+  out = `${out.slice(0, at)}struct GpuParticleRecord {\n${GPU_PARTICLE_ATTRIBUTES.map((n) => `  ${field(n)}: vec4<f32>,\n`).join('')}}\n` +
+    `@group(2) @binding(5) var<storage, read> uRecords: array<GpuParticleRecord>; // the ring's records (E-570)\n\n${out.slice(at)}`;
+  const entry = ') -> VertexOut {\n';
+  at = once(out, entry) + entry.length;
+  out = `${out.slice(0, at)}  let aTime = uRecords[weedRecord].rTime;\n${out.slice(at)}`;
+  const exit = '    out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);\n    return out;\n  }\n';
+  at = once(out, exit) + exit.length;
+  const rest = GPU_PARTICLE_ATTRIBUTES.filter((n) => n !== 'aTime').map((n) => `  let ${n} = uRecords[weedRecord].${field(n)};\n`).join('');
+  return out.slice(0, at) + rest + out.slice(at);
+}
+
+/**
+ * WebGPU program: the sprite batch's bind groups plus the anim-start lookup at group 2, binding 4, and with `storage`
+ * the ring's records at binding 5 (gpuParticleStorageWgsl's source).
+ * @param {typeof GpuProgram} GpuProgramClass
+ * @param {string} source gpuParticle.wgsl, or with `storage` gpuParticleStorageWgsl of it
  * @param {'mainFrag'|'mainFragAdd'} fragEntry
  * @param {string} name
+ * @param {boolean} [storage]
  */
-export function gpuParticleGpuProgram(GpuProgramClass, source, fragEntry, name) {
+export function gpuParticleGpuProgram(GpuProgramClass, source, fragEntry, name, storage = false) {
   if (!source) throw new Error('WeedJS: GPU particle WGSL was not loaded before GpuProgram creation.');
   const vf = gpuStageVF();
   const f = gpuStageF();
   const lookup = { sampleType: 'unfilterable-float', viewDimension: '2d', multisampled: false };
+  const group2 = { uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uAnimStart: 4 };
+  if (storage) group2.uRecords = 5;
   return GpuProgramClass.from({
     name,
     vertex: { source, entryPoint: 'mainVert' },
     fragment: { source, entryPoint: fragEntry },
-    layout: pixiGroupsLayout({ uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uAnimStart: 4 }),
+    layout: pixiGroupsLayout(group2),
     gpuLayout: [
       ...pixiGroupsGpuLayout(),
       [
@@ -136,6 +239,8 @@ export function gpuParticleGpuProgram(GpuProgramClass, source, fragEntry, name) 
         { binding: 2, visibility: vf, texture: lookup },
         { binding: 3, visibility: vf, buffer: { type: 'uniform' } },
         { binding: 4, visibility: vf, texture: lookup },
+        // The vertex stage alone (vf less f).
+        ...(storage ? [{ binding: 5, visibility: vf & ~f, buffer: { type: 'read-only-storage' } }] : []),
       ],
     ],
   });
@@ -166,45 +271,47 @@ class RingDraw {
    * @param {Shader} shader the ring's shader; with `records`, only the program and resources the meshes' copy
    * @param {State} state
    * @param {string} label
-   * @param {((buffer: Buffer) => void)|null} flush
    * @param {object|null} records WebGL's record texture (GpuParticleLayerBatch's `recordTexture`): `make` and
-   *   `upload`, and `resources`, the ring's shader resources every mesh's shader shares
+   *   `uploadRecords`, and `resources`, the ring's shader resources every mesh's shader shares
+   * @param {RingStaging|null} staging WebGPU: the layer's staging (ringStaging.js), or null
+   * @param {boolean} useWebGpu
+   * @param {boolean} storage WebGPU: the shader reads the records from a storage buffer (gpuParticleStorageWgsl)
    */
-  constructor(ring, shader, state, label, flush, records) {
+  constructor(ring, shader, state, label, records, staging, useWebGpu, storage) {
     this.ring = ring;
     this.shader = shader;
-    this.mirror = new Float32Array(ring.records.length);
-    this.mirrorBits = new Uint32Array(this.mirror.buffer);
-    // Whole blocks of COPY_BLOCK records copy through views made once (TypedArray.set); a view per upload was
-    // garbage. A range's ends copy word by word (_copyWords).
-    const blockCount = (ring.capacity / COPY_BLOCK) | 0;
-    const blockWords = COPY_BLOCK * GPU_RECORD_FLOATS;
-    this.srcBlocks = new Array(blockCount);
-    this.dstBlocks = new Array(blockCount);
-    for (let k = 0; k < blockCount; k++) {
-      this.srcBlocks[k] = ring.records.subarray(k * blockWords, (k + 1) * blockWords);
-      this.dstBlocks[k] = this.mirror.subarray(k * blockWords, (k + 1) * blockWords);
-    }
-    // WebGPU: the records are the meshes' instance buffer. WebGL: a texture they read by instance (E-157).
+    // WebGPU: the records are a storage buffer the shader reads by instance (E-570), or the meshes' instance buffer.
+    // WebGL: a texture they read by instance (E-157). Either holds the ring in the shared memory as it is: no copy of
+    // its own (E-488).
     this.records = records || null;
+    this.storage = this.records === null && !!storage;
+    this.staging = this.records === null && staging ? staging : null;
+    // The staging copies whole blocks of STAGE_BLOCK records through views made once (a view a frame was garbage).
+    this.blocks = [];
+    if (this.staging !== null) {
+      const blockWords = STAGE_BLOCK * GPU_RECORD_FLOATS;
+      for (let k = 0; k < ((ring.capacity / STAGE_BLOCK) | 0); k++) {
+        this.blocks.push(ring.recordBits.subarray(k * blockWords, (k + 1) * blockWords));
+      }
+    }
     this.buffer = null;
     this.recordSource = null;
-    this.texWidth = 0;
-    this.texHeight = 0;
     if (this.records === null) {
-      this.buffer = new Buffer({
-        data: this.mirror,
-        label: `${label}-records`,
-        usage: BufferUsage.VERTEX | BufferUsage.COPY_DST,
-      });
+      // E-565: STATIC on WebGL (the instance-attribute fallback; the record texture is the rule there). ANGLE (Direct3D
+      // 11) binds only a STATIC buffer directly, and promotes a DYNAMIC one by the vertices its draws read
+      // (VertexDataManager::PromoteDynamicAttribs: 4 for these quads), so it streamed every drawn record at every draw.
+      // A STATIC ring that took records is copied whole from its staging copy before its first draw, and is still the
+      // cheaper of the two: GPU Galaxy at 1 048 576 particles 35 -> 60 fps on the GTX 1650 and 38 -> 60 on the Radeon,
+      // Chrome's GPU process 940 -> 590 and 930 -> 140 ms/s; gpuParticlesStressScene's small live windows 117 -> 102 and
+      // 106 -> 95 ms/s (its first draw +0.1 ms on the GTX: the ring's copy).
+      const usage = this.storage ? BufferUsage.STORAGE : BufferUsage.VERTEX | (useWebGpu ? 0 : BufferUsage.STATIC);
+      this.buffer = new Buffer({ data: ring.records, label: `${label}-records`, usage: usage | BufferUsage.COPY_DST });
+      // Every mesh of the ring shares its shader, and so the buffer.
+      if (this.storage) shader.resources.uRecords = this.buffer;
     } else {
       const size = gpuRecordTextureSize(ring.capacity);
-      this.texWidth = size.width;
-      this.texHeight = size.height;
-      this.recordSource = this.records.make(this.mirrorBits, size.width, size.height, `${label}-records`);
+      this.recordSource = this.records.make(ring.recordBits, size.width, size.height, `${label}-records`);
     }
-    // Sends the buffer's pending range to the GPU now (GpuParticleLayerBatch's `flush`), or null.
-    this.flush = flush || null;
     this.quad = new Buffer({ data: QUAD, usage: BufferUsage.VERTEX });
     this.index = new Buffer({ data: QUAD_INDEX, usage: BufferUsage.INDEX });
     // Two meshes: a live window that wraps the ring end is drawn as two ranges.
@@ -222,12 +329,13 @@ class RingDraw {
   _mesh(state) {
     const attributes = { aQuad: { buffer: this.quad, format: 'float32x2', stride: 8, offset: 0 } };
     let shader = this.shader;
-    if (this.records === null) {
+    // From a storage buffer (E-570) the corner is the only attribute.
+    if (this.records === null && !this.storage) {
       const stride = GPU_RECORD_BYTES;
       GPU_PARTICLE_ATTRIBUTES.forEach((name, k) => {
         attributes[name] = { buffer: this.buffer, format: 'float32x4', stride, offset: k * 16, instance: true };
       });
-    } else {
+    } else if (this.records !== null) {
       // Each mesh draws from a first record of its own: a uniform group of its own beside the ring's resources.
       shader = new Shader({
         glProgram: this.shader.glProgram,
@@ -285,36 +393,7 @@ class RingDraw {
     }
   }
 
-  /** Records [from, from + n) of the mirror to the record texture: the rows they are on. */
-  _sendRows(from, n) {
-    const y0 = from >> GPU_RECORD_TEX_ROW_SHIFT;
-    const y1 = (from + n - 1) >> GPU_RECORD_TEX_ROW_SHIFT;
-    this.records.upload(this.recordSource, this.mirrorBits, this.texWidth, this.texHeight, y0, y1 - y0 + 1);
-  }
-
-  /** Records [from, from + n) of the ring into the mirror (a range that does not wrap the ring end). */
-  _copy(from, n) {
-    const end = from + n;
-    let r = from;
-    let blocks = (r + COPY_BLOCK - 1) & ~(COPY_BLOCK - 1);
-    if (blocks > end) blocks = end;
-    this._copyWords(r * GPU_RECORD_FLOATS, blocks * GPU_RECORD_FLOATS);
-    r = blocks;
-    while (r + COPY_BLOCK <= end) {
-      this.dstBlocks[r >> COPY_BLOCK_SHIFT].set(this.srcBlocks[r >> COPY_BLOCK_SHIFT]);
-      r += COPY_BLOCK;
-    }
-    this._copyWords(r * GPU_RECORD_FLOATS, end * GPU_RECORD_FLOATS);
-  }
-
-  /** Words [from, to) as Uint32: bit for bit, the bit-packed fields included. */
-  _copyWords(from, to) {
-    const src = this.ring.recordBits;
-    const dst = this.mirrorBits;
-    for (let w = from; w < to; w++) dst[w] = src[w];
-  }
-
-  /** Copy and upload the records published since the last call. */
+  /** Upload the records published since the last call, straight from the shared memory. */
   upload(published) {
     const cap = this.ring.capacity;
     let fresh = (published - this.uploaded) >>> 0;
@@ -323,30 +402,28 @@ class RingDraw {
     const start = (published - fresh) >>> 0;
     const from = start & (cap - 1);
     const head = fresh < cap - from ? fresh : cap - from;
-    this._copy(from, head);
     const tail = fresh - head;
-    if (tail > 0) this._copy(0, tail);
     if (this.records !== null) {
-      // The texture takes both pieces at once; sent now, as the buffer's flush does.
-      this._sendRows(from, head);
-      if (tail > 0) this._sendRows(0, tail);
-      this.uploaded = published >>> 0;
-      return;
-    }
-    // A buffer keeps one pending range; the next update replaces it. Across the ring end the head is sent before the
-    // tail's range replaces it; without a flush, the whole array goes.
-    if (tail > 0 && this.flush === null) {
-      this.buffer.update(cap * GPU_RECORD_BYTES, 0);
+      // The texture takes each piece's own texels, sent now, as the buffer's updates are.
+      this.records.uploadRecords(this.recordSource, this.ring.recordBits, from, head);
+      if (tail > 0) this.records.uploadRecords(this.recordSource, this.ring.recordBits, 0, tail);
     } else {
-      this.buffer.update(head * GPU_RECORD_BYTES, from * GPU_RECORD_BYTES);
-      if (tail > 0) {
-        this.flush(this.buffer);
-        this.buffer.update(tail * GPU_RECORD_BYTES, 0);
-      }
+      this._send(from, head);
+      if (tail > 0) this._send(0, tail);
     }
-    // Sent now, a frame that draws nothing of this ring cannot lose what it published.
-    if (this.flush !== null) this.flush(this.buffer);
     this.uploaded = published >>> 0;
+  }
+
+  /**
+   * Records [from, from + n) to the instance buffer: a large range through the layer's staging (copied on the GPU
+   * before the frame draws), anything else by Buffer.update. Pixi 8.23 sends each update at the call, on both backends
+   * (#12316): across the ring end the head goes up, then the tail, and a frame that draws nothing of this ring loses
+   * nothing it published. Before the buffer's first draw there is nothing to send to: that draw uploads the whole
+   * array (a staged range makes the GPU buffer, from the whole array, first).
+   */
+  _send(from, n) {
+    if (n >= GPU_STAGE_MIN_RECORDS && this.staging !== null && this.staging.stage(this.blocks, from, n, this.buffer)) return;
+    this.buffer.update(n * GPU_RECORD_BYTES, from * GPU_RECORD_BYTES);
   }
 
   /**
@@ -448,15 +525,14 @@ export class GpuParticleLayerBatch {
    *   layer's zIndex; a look layer still draws its rings into its density target
    * @param {boolean} [opts.look] the layer has a look shader
    * @param {string} [opts.label]
-   * @param {(buffer: Buffer) => void} [opts.flush] uploads a ring's newly published range at once (the Pixi
-   *   worker passes its renderer's `buffer.updateBuffer`). Pixi's WebGL buffers upload their last range only when
-   *   next drawn, so without it a ring that draws nothing in a frame (a hidden layer; with `sorted`, groups that
-   *   are all off-screen) loses that frame's records.
    * @param {object|null} [opts.recordTexture] WebGL: the rings' records as textures (E-157), made and filled
    *   where the GL context is: `make(bits, width, height, label)` returns a TextureSource holding `bits` (the
-   *   ring's Uint32Array, RGBA32UI, already on the GPU); `upload(source, bits, width, height, y0, rows)` sends
-   *   rows [y0, y0 + rows); `maxSize`, the context's MAX_TEXTURE_SIZE. Without it, or when a ring would need a
-   *   larger texture, WebGL draws from instance attributes, as WebGPU does.
+   *   ring's Uint32Array in the shared memory, RGBA32UI, already on the GPU); `uploadRecords(source, bits, from, n)`
+   *   sends records [from, from + n) of it (texRecordRangeGl); `maxSize`, the context's MAX_TEXTURE_SIZE. Without it,
+   *   or when a ring would need a larger texture, WebGL draws from instance attributes, as WebGPU does.
+   * @param {object|null} [opts.ringUploads] WebGPU: `{ device, gpuBufferOf }` for the layer's staging (E-488,
+   *   webgpu/ringStaging.js), `gpuBufferOf(buffer)` a Pixi Buffer's GPUBuffer (renderer.buffer.getGPUBuffer). Without
+   *   it every range goes by Buffer.update.
    */
   constructor(opts) {
     this.info = opts.info;
@@ -487,12 +563,26 @@ export class GpuParticleLayerBatch {
           `${opts.recordTexture.maxSize} texels (slower on WebGL; lower maxParticles or split the layer).`
       );
     }
+    // One staging for the layer's rings, flushed once a frame (update).
+    const uploads = this.useWebGpu ? opts.ringUploads : null;
+    this.staging = uploads && uploads.device ? new RingStaging(uploads.device, uploads.gpuBufferOf, this.label) : null;
+    // E-570: WebGPU reads the records from a storage buffer where every ring fits one.
+    const maxStorage = uploads?.device?.limits?.maxStorageBufferBindingSize ?? WEBGPU_DEFAULT_STORAGE_BINDING;
+    /** WebGPU: the rings' records are storage buffers the shader reads by instance (gpuParticleStorageWgsl). */
+    this.storage = this.useWebGpu && gpuRecordStorageFits(this.info.rings, maxStorage);
+    if (this.useWebGpu && !this.storage) {
+      console.warn(
+        `WeedJS: GPU particle layer "${this.info.name}" draws from instance attributes: a ring of ` +
+          `${Math.max(...this.info.rings.map((r) => r.capacity))} records needs a storage buffer past this GPU's ` +
+          `${maxStorage} bytes (slower; lower maxParticles or split the layer).`
+      );
+    }
     for (let r = 0; r < this.info.rings.length; r++) {
       const name = `${this.label}-ring${r}`;
       const resources = this._resources(opts, textured);
       const shader = this._makeShader(shaders, opts, name, resources, textured);
-      const records = textured ? { make: opts.recordTexture.make, upload: opts.recordTexture.upload, resources } : null;
-      const draw = new RingDraw(this.info.rings[r], shader, this.state, name, opts.flush, records);
+      const records = textured ? { make: opts.recordTexture.make, uploadRecords: opts.recordTexture.uploadRecords, resources } : null;
+      const draw = new RingDraw(this.info.rings[r], shader, this.state, name, records, this.staging, this.useWebGpu, this.storage);
       for (const m of draw.meshes) {
         m.blendMode = this.state.blendMode;
         this.container.addChild(m);
@@ -518,7 +608,8 @@ export class GpuParticleLayerBatch {
 
   _makeShader(shaders, opts, name, resources, textured) {
     if (this.useWebGpu) {
-      const gpuProgram = gpuParticleGpuProgram(GpuProgram, shaders.gpuParticle, opts.additive ? 'mainFragAdd' : 'mainFrag', name);
+      const source = this.storage && shaders.gpuParticle ? gpuParticleStorageWgsl(shaders.gpuParticle) : shaders.gpuParticle;
+      const gpuProgram = gpuParticleGpuProgram(GpuProgram, source, opts.additive ? 'mainFragAdd' : 'mainFrag', name, this.storage);
       return new Shader({ gpuProgram, resources });
     }
     const fragment = opts.additive ? shaders.gpuParticleFragAdd : shaders.gpuParticleFrag;
@@ -558,6 +649,8 @@ export class GpuParticleLayerBatch {
       if (typeof group.update === 'function') group.update();
       live += count;
     }
+    // The staged ranges go to the GPU now, before the frame draws (the Pixi worker updates the layers first).
+    if (this.staging !== null) this.staging.flush();
     this.liveRecords = live;
     return live;
   }
@@ -616,6 +709,7 @@ export class GpuParticleLayerBatch {
   destroy() {
     for (const r of this.rings) r.destroy();
     this.rings.length = 0;
+    if (this.staging !== null) this.staging.destroy();
     this.container.destroy({ children: false });
   }
 }

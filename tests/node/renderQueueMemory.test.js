@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { computeBufferSize, createViews } from '../../src/render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import { createRenderQueueMemory, renderQueueMemoryBytes } from '../../src/util/renderQueueMemory.js';
-import { GPU_PACK_COLUMNS, keyedSunRegionBytes } from '../../src/render/gpuPackClient.js';
+import { GPU_PACK_COLUMNS, keyedMarksBytes, keyedSunRegionBytes } from '../../src/render/gpuPackClient.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { DirectionalSprite } from '../../src/components/directionalSprite.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
@@ -328,6 +328,7 @@ test("E-177: with emit.pixiKeyed, the keyed frames' resync header and Pixi's upd
   assert.equal(plain.pixiKeyRows, 0);
   assert.equal(plain.pixiKeyUpdatesByte, -1);
   assert.equal(plain.pixiKeyHeaderByte, -1);
+  assert.equal(plain.pixiKeyHeldByte, -1);
   assert.equal(plain.emit.keyHeaderByte, -1);
   const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec(true), null, null, true);
   const L = m.layout;
@@ -342,6 +343,8 @@ test("E-177: with emit.pixiKeyed, the keyed frames' resync header and Pixi's upd
     ['pixiTables', L.pixiTableByte, L.pixiTableSlots * GPU_PACK_COLUMNS.length * 4],
     ['keyHeader', L.pixiKeyHeaderByte, 64],
     ['keyUpdates', L.pixiKeyUpdatesByte, MAX * 64],
+    // E-492: the words the statics hold, a key's (48 bytes) for every key the texture has.
+    ['keyHeld', L.pixiKeyHeldByte, L.pixiKeyRows * 48],
   ].sort((a, b) => a[1] - b[1]);
   for (let k = 0; k < spans.length; k++) {
     const [name, at, bytes] = spans[k];
@@ -349,6 +352,43 @@ test("E-177: with emit.pixiKeyed, the keyed frames' resync header and Pixi's upd
     assert.ok(at + bytes <= m.buffer.byteLength, `${name} fits`);
     if (k > 0) assert.ok(at >= spans[k - 1][1] + spans[k - 1][2], `${name} overlaps ${spans[k - 1][0]}`);
   }
+  assert.equal(plain.pixiKeyMarksByte, -1);
+});
+
+// E-193: the keyed pack's marks (a bit a queue row) lie past every other region, so the regions laid after Pixi's (the
+// painter states here, pre-render's collect blocks in a scene) stay where they were without them. E-361: then the held
+// texture words (a u32 a key of the held words' keys), past the marks, zeroed (as the statics start).
+test('E-193, E-361: the keyed pack\'s marks, then its held texture words, come after every other region', () => {
+  const caps = gpuQueueCaps(MAX, { enabled: true });
+  const queueBytes = computeBufferSize(MAX);
+  const gpuBytes = computeGpuQueueBufferSize(caps);
+  const entities = 3000;
+  const emit = { entities, spriteBytes: SpriteRenderer.getBufferSize(entities), casterBytes: 0, decorationBytes: 0, pixiKeyed: true };
+  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, emit, null, null, true, null, { preRender: true, pixi: true });
+  const L = m.layout;
+  assert.equal(L.pixiKeyMarksByte % 64, 0, 'the marks start on a line');
+  assert.ok(L.pixiKeyMarksByte + keyedMarksBytes(L.indexCap) <= m.buffer.byteLength, 'the marks fit');
+  assert.ok(L.indexCap >= MAX, 'a bit for each queue row');
+  const late = ['pixiKeyMarksByte', 'pixiKeyHeldTexByte'];
+  const bytes = [];
+  const walk = (o, at) => {
+    for (const [k, v] of Object.entries(o)) {
+      if (typeof v === 'number' && /Byte$/.test(k) && !late.includes(k) && v >= 0) bytes.push([`${at}${k}`, v]);
+      else if (v && typeof v === 'object' && !ArrayBuffer.isView(v)) walk(v, `${at}${k}.`);
+    }
+  };
+  walk(L, '');
+  assert.ok(bytes.some(([k]) => k.startsWith('pixiPainter.')), 'the painter states are in the layout');
+  for (const [k, v] of bytes) assert.ok(v < L.pixiKeyMarksByte, `${k} comes before the marks`);
+  // E-361: the held texture words, past the marks, a word a key, zeroed, the reserved bytes ending with them.
+  const texAt = L.pixiKeyHeldTexByte;
+  assert.ok(texAt >= L.pixiKeyMarksByte + keyedMarksBytes(L.indexCap), 'the held texture words come after the marks');
+  assert.equal(texAt % 64, 0, 'on a line');
+  assert.ok(new Uint32Array(m.buffer, texAt, L.pixiKeyRows).every((x) => x === 0), 'a zero for each key');
+  assert.equal(renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, emit, null, null, true, null, { preRender: true, pixi: true }),
+    Math.ceil((texAt + L.pixiKeyRows * 4) / 64) * 64, 'the reserved bytes end with them');
+  const unkeyed = createRenderQueueMemory(MAX, queueBytes, gpuBytes, { ...emit, pixiKeyed: false }, null, null, true).layout;
+  assert.equal(unkeyed.pixiKeyHeldTexByte, -1, 'no keyed frames, none');
 });
 
 // E-188: with emit.keyedDecorations the decorations' slots follow the entities in the keyed texture (the slots of rows
@@ -405,4 +445,32 @@ test('E-194: keyed LiquidFun particles take the keys past the keyed decorations 
   const deco = L.emit.decoKeyedByte;
   assert.ok(records >= deco + decorations * 32 || records + particles * 32 <= deco, 'apart from the decorations\' records');
   assert.ok(new Uint32Array(m.buffer, records, particles * 8).every((x) => x === 0), 'stale from the start (epoch 0)');
+});
+
+// E-492: with emit.keyedParticles the particle slots' keys follow the keyed LiquidFun particles (the slots of rows without
+// a key after them); they keep no records (Pixi's keyed pack compares each row with what its statics hold).
+test('E-492: keyed particle slots take the keys past the keyed LiquidFun particles, without records', () => {
+  const caps = gpuQueueCaps(MAX, { enabled: true });
+  const queueBytes = computeBufferSize(MAX);
+  const gpuBytes = computeGpuQueueBufferSize(caps);
+  const entities = 3000;
+  const decorations = 2000;
+  const liquidFun = 5000;
+  const particles = 4000;
+  const spec = (pixiKeyed, keyedParticles) => ({
+    entities, spriteBytes: SpriteRenderer.getBufferSize(entities), casterBytes: 0,
+    decorationBytes: DecorationComponent.getBufferSize(decorations), pixiKeyed, keyedDecorations: pixiKeyed ? decorations : 0,
+    keyedLiquidFun: pixiKeyed ? liquidFun : 0, keyedParticles,
+  });
+  const without = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec(true, 0), null, null, true);
+  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec(true, particles), null, null, true);
+  const L = m.layout;
+  assert.equal(without.layout.emit.keyedParticles, 0);
+  assert.equal(L.emit.keyedParticles, particles);
+  assert.equal(L.pixiKeyBase, entities + decorations + liquidFun + particles, 'the slots\' keys past the LiquidFun particles\'');
+  assert.equal(L.pixiKeyRows, Math.ceil((entities + decorations + liquidFun + particles + MAX) / 1024) * 1024);
+  assert.ok(L.pixiKeyHeldByte + L.pixiKeyRows * 48 <= m.buffer.byteLength, 'the held words hold every key');
+  const unkeyed = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec(false, particles), null, null, true).layout;
+  assert.equal(unkeyed.pixiKeyBase, 0, 'no keyed frames, no keys');
+  assert.equal(unkeyed.emit.keyedParticles, 0);
 });

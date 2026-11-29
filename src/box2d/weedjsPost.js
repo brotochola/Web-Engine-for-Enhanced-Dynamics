@@ -392,6 +392,7 @@
     angChan = new Float32Array(sab, off[STATE_CHANNELS.ANG_VEL] << 2, n);
     const rotCChan = new Float32Array(sab, off[STATE_CHANNELS.ROT_C] << 2, n);
     const rotSChan = new Float32Array(sab, off[STATE_CHANNELS.ROT_S] << 2, n);
+    const speedChan = new Float32Array(sab, off[STATE_CHANNELS.SPEED] << 2, n);
     sleepingU8 =
       ready.sleepingByteOffset >= 0
         ? new Uint8Array(sab, ready.sleepingByteOffset, n)
@@ -407,6 +408,7 @@
     angChan.fill(0, 0, count);
     rotCChan.fill(1, 0, count);
     rotSChan.fill(0, 0, count);
+    speedChan.fill(0, 0, count);
     if (sleepingU8) sleepingU8.fill(0, 0, count);
 
     views.x = pxChan;
@@ -3268,9 +3270,11 @@
         let bell = Atomics.load(chainI32, 2);
         serviceChainQueries();
         cur = Atomics.load(chainI32, 0);
+        let blocked = false;
         while (cur < target) {
           const left = end - performance.now();
           if (!(left > 0)) break;
+          blocked = true;
           Atomics.wait(chainI32, 2, bell, left);
           bell = Atomics.load(chainI32, 2);
           serviceChainQueries();
@@ -3282,6 +3286,18 @@
         chainWaited = performance.now() - now;
         const meter = globalThis.__weedWaitMeter || (globalThis.__weedWaitMeter = { ms: 0 });
         meter.ms += chainWaited;
+        // E-581: waitMeter.js noteWaitEnd, by hand (this classic script cannot import it): a wait that blocked, and
+        // whether it ended past its budget (by more than 0.05 ms), by how much, and by 1 ms or more.
+        if (blocked) {
+          const t = globalThis.__weedWaitTotals || (globalThis.__weedWaitTotals = new Float64Array(4));
+          t[0] += 1;
+          const over = chainWaited - budget;
+          if (over > 0.05) {
+            t[1] += 1;
+            t[2] += over;
+            if (over >= 1) t[3] += 1;
+          }
+        }
       }
     }
     chainSeen = cur;
@@ -3417,6 +3433,8 @@
     world.setStepSpin(data.stepSpin !== false);
     // E-322: Box2D's awake bodies back in body id order every this many steps (0: never; results are the same).
     world.setAwakeReorderInterval(data.awakeReorderInterval | 0);
+    // E-353: RigidBody.speed from Box2D's exports, before any body is made (a registered type sets deriveSpeed).
+    world.setBodySpeedExport(data.deriveSpeed === true);
     const slots = world.getMaxBodySlots();
     if (maxBodies <= 0 || maxBodies > slots) {
       throw new Error(

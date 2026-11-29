@@ -5,21 +5,23 @@
 // poses of only as many rows as the list holds left the last rows (decorations, bullets, trails) drawn at a pose from an
 // earlier frame with this frame's statics: in Predator by night, a grass tuft's place showing another asset every frame,
 // and a trail's thin line drawn level where a grass tuft stood. Checked here on what goes to the GPU: the instances' row
-// stream, and the pose texture as its uploads leave it.
+// stream, and the pose texture as its uploads leave it. E-567: WebGPU draws keyed frames by queue row too, the poses in a
+// storage buffer the statics helper writes block by block: the same checks on what its writes leave there.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { TextureSource } from '../../src/vendor/pixi.min.js';
+import { Buffer, TextureSource } from '../../src/vendor/pixi.min.js';
 import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
 import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import { GPU_KEYED_CHANGED, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS, bindGpuPack } from '../../src/render/gpuPackClient.js';
-import { POSE_TEX_TEXELS } from '../../src/render/spriteIndexed.js';
-import { spriteGlslShaders } from './engineShaderSources.mjs';
+import { POSES_BINDING, POSE_TEX_TEXELS } from '../../src/render/spriteIndexed.js';
+import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
 
 const shaders = spriteGlslShaders();
+const gpuShaders = { sprite: readEngineShader('instancedSprite.wgsl') };
 
 const N = 3000;
 const ENTITIES = 6000;
@@ -36,7 +38,7 @@ function mulberry32(seed) {
   };
 }
 
-async function setup(seed) {
+async function setup(seed, webgpu = false) {
   const memory = new WebAssembly.Memory({ initial: 256, maximum: 8192, shared: true });
   const buf = memory.buffer;
   let top = 64;
@@ -61,6 +63,11 @@ async function setup(seed) {
     keyBase: ENTITIES + DECORATIONS,
     keyRows: gpuIndexedStaticRows(ENTITIES + DECORATIONS + N),
     updatesByte: alloc(Uint32Array, N * GPU_KEYED_ROW_WORDS).byteOffset,
+    // E-492: the words the statics hold (12 u32 a key).
+    heldByte: alloc(Uint32Array, gpuIndexedStaticRows(ENTITIES + DECORATIONS + N) * 12).byteOffset,
+    // E-193: the pack's marks, a bit a queue row.
+    marksByte: alloc(Uint32Array, (N + 31) >>> 5).byteOffset,
+    markRows: N,
     headerByte: header.byteOffset,
     shadowByte: -1,
     texUpdatesByte: alloc(Uint32Array, N * GPU_KEYED_TEX_WORDS).byteOffset,
@@ -73,29 +80,45 @@ async function setup(seed) {
   top += 16 + 16 * 8;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
   const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
-  // The record textures as the GPU holds them: each made from its bits, then the rows each upload sends.
+  // The record textures as the GPU holds them: each made from its bits, then the rows each upload sends. E-567: on WebGPU
+  // the pose buffer as made (zeros) and then as each block write leaves it.
   const gpu = new Map();
-  const statics = {
-    maxSize: 16384,
-    make(bits, width, height, label) {
-      const source = new TextureSource({ width, height, label });
-      gpu.set(source, { width, data: Uint32Array.from(bits.subarray(0, width * height * 4)) });
-      return source;
-    },
-    upload(source, bits, width, height, y0, count) {
-      const t = gpu.get(source);
-      const from = y0 * width * 4;
-      t.data.set(bits.subarray(from, from + count * width * 4), from);
-    },
-    scatter() {},
-  };
+  const statics = webgpu
+    ? {
+        maxStorageBytes: 1 << 30,
+        scatter() {},
+        writeBlocks(source, data, block, count) {
+          if (!gpu.has(source)) gpu.set(source, { width: 0, data: new Uint32Array(data.length) });
+          const words = new Uint32Array(data.buffer, data.byteOffset, data.length);
+          const t = gpu.get(source);
+          for (let b = 0; b < 4; b++) t.data.set(words.subarray(b * block, b * block + count), b * block);
+        },
+      }
+    : {
+        maxSize: 16384,
+        make(bits, width, height, label) {
+          const source = new TextureSource({ width, height, label });
+          gpu.set(source, { width, data: Uint32Array.from(bits.subarray(0, width * height * 4)) });
+          return source;
+        },
+        upload(source, bits, width, height, y0, count) {
+          const t = gpu.get(source);
+          const from = y0 * width * 4;
+          t.data.set(bits.subarray(from, from + count * width * 4), from);
+        },
+        scatter() {},
+      };
   const batch = new InstancedSpriteBatch({
-    capacity: N, label: 'n202', useWebGpu: false, shaders, gpuPack: pack, split: true, data: rows, statics, keyed,
-    posesByRow: true,
+    capacity: N, label: 'n202', useWebGpu: webgpu, shaders: webgpu ? gpuShaders : shaders, gpuPack: pack, split: true, data: rows,
+    statics, keyed, posesByRow: true,
   });
   for (const x of [...batch._buffers, ...(batch._staticBuffers || []), ...(batch._slotBuffers || [])]) x.update = () => {};
+  if (webgpu) {
+    batch._staticsSource.update = () => {};
+    gpu.set(batch._poseSource, { width: 0, data: new Uint32Array(batch._poseRows.length) });
+  }
   const poses = gpu.get(batch._poseSource);
-  return { rng, q, batch, poses };
+  return { rng, q, batch, poses, webgpu };
 }
 
 /** The queue as the emit writes it: entities (some with a glow row after them), then decorations, then bullets and trails. */
@@ -138,7 +161,7 @@ function entityList(s) {
 function stalePoses(s, n) {
   const { q, batch, poses } = s;
   const block = batch._poseBlock;
-  assert.equal(poses.width, POSE_TEX_TEXELS);
+  assert.equal(poses.width, s.webgpu ? 0 : POSE_TEX_TEXELS);
   const f = new Float32Array(poses.data.buffer);
   const cols = [q.x, q.y, q.rotC, q.rotS];
   const stale = [];
@@ -155,33 +178,49 @@ function stalePoses(s, n) {
   return stale;
 }
 
-test('N-202: a keyed frame drawn by queue row has every listed row\'s pose of that frame, the list shorter than the queue', async () => {
-  const s = await setup(202);
-  const opts = (list) => ({
-    space: BATCH_SPACE.WORLD, type: s.q.type, indices: list, indexCount: list.length, depthDenom: N, includeType: -1,
-    excludeType0: -1, excludeType1: -1,
+for (const webgpu of [false, true]) {
+  const backend = webgpu ? 'WebGPU' : 'WebGL';
+  test(`N-202: a keyed frame drawn by queue row has every listed row's pose of that frame, the list shorter than the queue (${backend})`, async () => {
+    const s = await setup(202, webgpu);
+    assert.equal(s.batch.posesByRow, true, 'drawn by queue row');
+    if (webgpu) {
+      // E-567: the program reads each instance's row and slot, its pose from the pose buffer (storage) at that row.
+      const program = s.batch._rowShader.gpuProgram;
+      const source = program.vertex.source;
+      assert.match(source, /@location\(1\) aInstRow: f32,/);
+      assert.doesNotMatch(source, /@location\(\d+\) aInstXY:|@location\(\d+\) aInstRotCS:/);
+      assert.match(source, new RegExp(`@group\\(2\\) @binding\\(${POSES_BINDING}\\) var<storage, read> uPoses: array<f32>;`));
+      assert.equal(program.layout[2].uPoses, POSES_BINDING);
+      assert.ok(s.batch._poseSource instanceof Buffer, 'a buffer');
+      assert.equal(s.batch._rowShader.resources.uPoses, s.batch._poseSource);
+      assert.equal(s.batch._rowShader.resources.uStatics, s.batch._indexedShader.resources.uStatics);
+    }
+    const opts = (list) => ({
+      space: BATCH_SPACE.WORLD, type: s.q.type, indices: list, indexCount: list.length, depthDenom: N, includeType: -1,
+      excludeType0: -1, excludeType1: -1,
+    });
+    // By day: no glow rows, the list as long as the queue.
+    writeQueue(s, false);
+    let list = entityList(s);
+    assert.equal(list.length, N);
+    s.batch.keyedFrame = 1;
+    s.batch.keyedBuffer = 0;
+    let n = s.batch.upload(s.q, opts(list));
+    assert.equal(n, N);
+    assert.equal(s.batch.mesh.shader, s.batch._rowShader, 'drawn keyed by queue row');
+    assert.deepEqual(stalePoses(s, n), [], 'by day, every pose this frame\'s');
+    // By night: glow rows among the entities' rows, every row moved. The list leaves the glow rows out.
+    for (let frame = 2; frame <= 4; frame++) {
+      writeQueue(s, true);
+      list = entityList(s);
+      assert.ok(list.length < N - 30, `frame ${frame}: glow rows left out (${N - list.length})`);
+      s.batch.keyedFrame = frame;
+      s.batch.keyedBuffer = (frame - 1) & 1;
+      n = s.batch.upload(s.q, opts(list));
+      assert.equal(n, list.length, `frame ${frame}: every listed row drawn`);
+      assert.equal(s.batch.mesh.shader, s.batch._rowShader, `frame ${frame}: drawn keyed by queue row`);
+      const stale = stalePoses(s, n);
+      assert.deepEqual(stale.slice(0, 8), [], `frame ${frame}: ${stale.length} instances at a pose of an earlier frame`);
+    }
   });
-  // By day: no glow rows, the list as long as the queue.
-  writeQueue(s, false);
-  let list = entityList(s);
-  assert.equal(list.length, N);
-  s.batch.keyedFrame = 1;
-  s.batch.keyedBuffer = 0;
-  let n = s.batch.upload(s.q, opts(list));
-  assert.equal(n, N);
-  assert.equal(s.batch.mesh.shader, s.batch._rowShader, 'drawn keyed by queue row');
-  assert.deepEqual(stalePoses(s, n), [], 'by day, every pose this frame\'s');
-  // By night: glow rows among the entities' rows, every row moved. The list leaves the glow rows out.
-  for (let frame = 2; frame <= 4; frame++) {
-    writeQueue(s, true);
-    list = entityList(s);
-    assert.ok(list.length < N - 30, `frame ${frame}: glow rows left out (${N - list.length})`);
-    s.batch.keyedFrame = frame;
-    s.batch.keyedBuffer = (frame - 1) & 1;
-    n = s.batch.upload(s.q, opts(list));
-    assert.equal(n, list.length, `frame ${frame}: every listed row drawn`);
-    assert.equal(s.batch.mesh.shader, s.batch._rowShader, `frame ${frame}: drawn keyed by queue row`);
-    const stale = stalePoses(s, n);
-    assert.deepEqual(stale.slice(0, 8), [], `frame ${frame}: ${stale.length} instances at a pose of an earlier frame`);
-  }
-});
+}

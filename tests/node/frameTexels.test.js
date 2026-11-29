@@ -265,7 +265,9 @@ test('a baked atlas without frame texels gets them from its pixels when it loads
   assert.deepEqual(Object.values(old.frames).map((f) => f.base.texels), [0, FRAME_SOFT, FRAME_HALF]);
   assert.deepEqual(Object.values(old.frames).map((f) => f.base.solidTexels), [2, 3, 2]);
   assert.equal(frameSolidTexels({ data, x: 0, y: 0, width: w, height: h }, 0, 0, w, h), 7);
-  assert.deepEqual(old.frames.b.base, { cx: 1, rx: 1, ry: 0.5, texels: FRAME_SOFT, solidTexels: 3 }, 'its base kept');
+  // E-576: and each frame's largest solid rectangle (texels from its corner).
+  assert.deepEqual(Object.values(old.frames).map((f) => f.base.solidRect), [[1, 0, 1, 1], [0, 0, 1, 2], [0, 1, 2, 1]]);
+  assert.deepEqual(old.frames.b.base, { cx: 1, rx: 1, ry: 0.5, texels: FRAME_SOFT, solidTexels: 3, solidRect: [0, 0, 1, 2] }, 'its base kept');
   // A bake with texels but no solid texels (between H-EDGE and E-448): only those are read, its texels kept.
   const mid = json();
   for (const f of Object.values(mid.frames)) f.base = { ...(f.base || {}), texels: FRAME_GLOW };

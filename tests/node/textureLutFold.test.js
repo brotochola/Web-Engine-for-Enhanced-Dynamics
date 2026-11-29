@@ -92,9 +92,10 @@ test('every shader that reads uTexLut reads it folded, by the texture width', ()
   for (const f of readers) {
     const src = fs.readFileSync(path.join(dir, f), 'utf8');
     const wgsl = f.endsWith('.wgsl');
-    assert.match(src, wgsl ? /let lutPerRow = i32\(lutSize\.x\) \/ 3;/ : /int lutPerRow = lutSize\.x \/ 3;/, f);
-    assert.match(src, /tid < lutPerRow \* (i32\(lutSize\.y\)|lutSize\.y)\)/, `${f}: the bound covers the folded table`);
-    assert.match(src, /lutAt = (ivec2|vec2<i32>)\(3 \* \(tid % lutPerRow\), tid \/ lutPerRow\)/, f);
+    // E-570: gpuParticle.wgsl folds in unsigned integers, the row by one division and the column from it.
+    assert.match(src, wgsl ? /let lutPerRow = (i32\(lutSize\.x\) \/ 3|lutSize\.x \/ 3u);/ : /int lutPerRow = lutSize\.x \/ 3;/, f);
+    assert.match(src, /(tid|u32\(tid\)) < lutPerRow \* (i32\(lutSize\.y\)|lutSize\.y)\)/, `${f}: the bound covers the folded table`);
+    assert.match(src, /lutAt = (ivec2|vec2<i32>)\(3 \* \(tid % lutPerRow\), tid \/ lutPerRow\)|let row = u32\(tid\) \/ lutPerRow;\n\s+let lutAt = vec2<i32>\(i32\(3u \* \(u32\(tid\) - row \* lutPerRow\)\), i32\(row\)\)/, f);
     assert.doesNotMatch(src, wgsl ? /textureLoad\(uTexLut, vec2<i32>\(\d, tid\)/ : /texelFetch\(uTexLut, ivec2\(\d, tid\)/, `${f}: no unfolded read`);
   }
 });

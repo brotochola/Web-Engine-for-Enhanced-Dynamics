@@ -20,12 +20,20 @@
  * around each draw call instead (labelled by its pass and its index there): each pass's draws summed leave out the
  * gaps between them, so a pass whose draws sum far below its --gpu-passes time was waiting, not drawing. With
  * --probe-scissor <regex> as well, the draws whose label matches run under a 1 px scissor: their time against a run
- * without the probe is what their pixels cost (the frame drawn is then not the scene's).
+ * without the probe is what their pixels cost (the frame drawn is then not the scene's). A draw's vertex array and an
+ * upload's buffer carry their Pixi labels where Pixi has them (the geometry's labelled buffers: which batch, which ring
+ * slot).
+ * E-400: with --overdraw, pre-render's main queue sampled every 100 ms of the window (between its frames, so the buffer
+ * it last wrote): each row's quad on the screen (|scaleX x frame width| x |scaleY x frame height| x zoom^2, the frame's
+ * size from the texture metadata; a tiled row counts its quad, not its tiles) summed by row type and over the canvas's
+ * pixels: how many times the queue's quads cover the screen, the floor and the full-screen passes left out. A quad's
+ * clear texels count: the fragment runs on them. And `drawn`: the same with each frame's trimmed rectangle, the part of
+ * the frame the sprite programs draw (the texture LUT's trim in Pixi's worker).
  *
  *   node tests/bench/glFrameRecorder.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene
  *     [--query k=v&k2=v2] [--warmup-ms 12000] [--record-ms 3000] [--gpu-passes | --gpu-draws [--probe-scissor re]]
- *     [--output gl.json] [--channel chrome|chromium] (chrome: the installed Chrome, the discrete GPU here; chromium:
- *     Playwright's, the integrated one)
+ *     [--overdraw] [--output gl.json] [--channel chrome|chromium] (chrome: the installed Chrome, the discrete GPU here;
+ *     chromium: Playwright's, the integrated one)
  * From Git Bash set MSYS_NO_PATHCONV=1. Headed Chrome (a headless one draws on a software path). The wrappers add a
  * little time to each call, so the scene's speed during the window is not a measurement; the counts are. The WebGPU
  * backend's side is webgpuFrameRecorder.mjs.
@@ -42,8 +50,8 @@ import { benchWindowArgs, rememberBenchWindow } from './benchWindow.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-/** Runs in the Pixi worker: wrap the context, record `ms`, unwrap, return the totals. */
-async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
+/** Runs in the Pixi worker: wrap the context, record `ms`, unwrap, return the totals (atlasFormatProbe.mjs runs it too). */
+export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
   const px = self.pixiRenderer;
   const gl = px?.pixiApp?.renderer?.gl;
   if (!gl) return { error: 'no WebGL context in the Pixi worker (a WebGPU backend? webgpuFrameRecorder.mjs records that one)' };
@@ -126,20 +134,21 @@ async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
   const rawIsEnabled = raw('isEnabled');
   const rawScissor = raw('scissor');
   let probeSaved = null;
-  const beginDraw = (n) => {
+  const beginDraw = (n, elements) => {
     if (!perDraw || !seg) return;
     const q = free.pop() || qCreate.call(gl);
     // The draw's own program (the pass's label names its first one): what a costly draw in a pass of many programs is.
+    // E-477: and its vertex array, which names the geometry (a batch) where one program draws several.
     const pass = segLabel(seg);
     const p = bound.program;
-    let label = `${pass} draw ${seg.draws}: prog#${idOf(p)} [${signature(p)}]`;
+    let label = `${pass} draw ${seg.draws}: prog#${idOf(p)} [${signature(p)}] vao#${idOf(bound.vao)}${glNameOf(bound.vao)}`;
     if (probeRe && probeRe.test(label)) {
       probeSaved = { on: rawIsEnabled.call(gl, gl.SCISSOR_TEST), box: qParamGl.call(gl, gl.SCISSOR_BOX) };
       rawEnable.call(gl, gl.SCISSOR_TEST);
       rawScissor.call(gl, 0, 0, 1, 1);
       label += ' (scissor 1 px)';
     }
-    drawQ = { q, label: `${label}${texNames()}`, pass, draws: 1, instances: n };
+    drawQ = { q, label: `${label}${texNames()}`, pass, draws: 1, instances: n, elements };
     qBegin.call(gl, timerExt.TIME_ELAPSED_EXT, q);
   };
   // gpuDraws: a clear or a blit timed like a draw (E-402: what the passes with no draw spend).
@@ -152,7 +161,7 @@ async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
     }
     const q = free.pop() || qCreate.call(gl);
     const pass = segLabel(seg);
-    drawQ = { q, label: `${pass} ${name}`, pass, draws: 0, instances: 0 };
+    drawQ = { q, label: `${pass} ${name}`, pass, draws: 0, instances: 0, elements: 0 };
     qBegin.call(gl, timerExt.TIME_ELAPSED_EXT, q);
   };
   const endDraw = () => {
@@ -175,11 +184,12 @@ async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
       if (qParamGl.call(gl, timerExt.GPU_DISJOINT_EXT)) disjoint++;
       else {
         const k = s.label || segLabel(s);
-        const p = passes.get(k) || { label: k, ns: 0, segments: 0, draws: 0, instances: 0 };
+        const p = passes.get(k) || { label: k, ns: 0, segments: 0, draws: 0, instances: 0, elements: 0 };
         p.ns += ns;
         p.segments++;
         p.draws += s.draws;
         p.instances += s.instances;
+        p.elements += s.elements || 0;
         passes.set(k, p);
         if (s.pass) {
           const t = drawPasses.get(s.pass) || { label: s.pass, ns: 0, draws: 0, instances: 0 };
@@ -211,6 +221,35 @@ async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
   const ids = new WeakMap();
   let nextId = 1;
   const idOf = (o) => { if (!o) return 0; let i = ids.get(o); if (!i) ids.set(o, (i = nextId++)); return i; };
+  // E-565: a buffer object's Pixi Buffer label, and a vertex array's: its geometry's labelled buffers (which batch and
+  // ring slot a draw reads, which buffer an upload writes), from Pixi's own records (renderer.buffer and
+  // renderer.geometry). Looked up again at most once a frame for an object it has no name for.
+  const glNames = new WeakMap();
+  let namesFrame = -1;
+  const refreshGlNames = () => {
+    const r = px.pixiApp.renderer;
+    const uid = r.uid;
+    for (const b of Object.values(r.buffer?._managedBuffers?.items || {})) {
+      const g = b && b._gpuData ? b._gpuData[uid] : null;
+      if (g && g.buffer) glNames.set(g.buffer, b.descriptor?.label || '');
+    }
+    for (const geo of Object.values(r.geometry?._managedGeometries?.items || {})) {
+      const g = geo && geo._gpuData ? geo._gpuData[uid] : null;
+      if (!g || !g.vaoCache) continue;
+      // Pixi keeps a Buffer's label in its descriptor; the quads and index arrays a geometry wraps itself have none.
+      const labels = [...new Set((geo.buffers || []).map((b) => b.descriptor?.label).filter(Boolean))].join('+');
+      for (const vao of Object.values(g.vaoCache)) if (vao) glNames.set(vao, labels);
+    }
+  };
+  const glNameOf = (o) => {
+    if (!o) return '';
+    if (!glNames.has(o) && namesFrame !== (px.frameNumber | 0)) {
+      namesFrame = px.frameNumber | 0;
+      try { refreshGlNames(); } catch { /* an older Pixi: ids alone */ }
+    }
+    const n = glNames.get(o);
+    return n ? ` (${n})` : '';
+  };
   const note = (key, bytes) => { const d = detail.get(key) || { calls: 0, bytes: 0 }; d.calls++; d.bytes += bytes; detail.set(key, d); };
   const state = new Map(); // a state call's last arguments, by name and first argument
   const uniformLast = new Map();
@@ -264,9 +303,11 @@ async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
       }
     };
     let after = null;
-    if (name === 'drawElements' || name === 'drawArrays') hook = () => { draws++; instances++; segDraw(1); beginDraw(1); };
-    else if (name === 'drawElementsInstanced') hook = (a) => { draws++; instances += a[4] | 0; segDraw(a[4] | 0); beginDraw(a[4] | 0); };
-    else if (name === 'drawArraysInstanced') hook = (a) => { draws++; instances += a[3] | 0; segDraw(a[3] | 0); beginDraw(a[3] | 0); };
+    // beginDraw's second argument: the draw's count (indices or vertices an instance).
+    if (name === 'drawElements') hook = (a) => { draws++; instances++; segDraw(1); beginDraw(1, a[1] | 0); };
+    else if (name === 'drawArrays') hook = (a) => { draws++; instances++; segDraw(1); beginDraw(1, a[2] | 0); };
+    else if (name === 'drawElementsInstanced') hook = (a) => { draws++; instances += a[4] | 0; segDraw(a[4] | 0); beginDraw(a[4] | 0, a[1] | 0); };
+    else if (name === 'drawArraysInstanced') hook = (a) => { draws++; instances += a[3] | 0; segDraw(a[3] | 0); beginDraw(a[3] | 0, a[2] | 0); };
     else if (perDraw && (name === 'clear' || name.startsWith('clearBuffer') || name === 'blitFramebuffer')) hook = () => beginOp(name);
     else if (name === 'getParameter' || name === 'isEnabled') hook = (a) => note(`${name} 0x${(a[0] >>> 0).toString(16)}`, 0);
     else if (name === 'useProgram') {
@@ -304,8 +345,8 @@ async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
       };
     }
     else if (name === 'bindRenderbuffer') hook = (a) => { if (bound.rbo === a[1]) redo(name); bound.rbo = a[1]; };
-    else if (name === 'bufferData') hook = (a) => { const b = typeof a[1] === 'number' ? a[1] : viewBytes(a[1]); bytesBuffer += b; note(`bufferData buffer#${idOf(bound.buf.get(a[0]))} target ${a[0]}`, b); };
-    else if (name === 'bufferSubData') hook = (a) => { const b = a[4] ? (a[4] | 0) * (a[2].BYTES_PER_ELEMENT || 1) : viewBytes(a[2]); bytesBuffer += b; note(`bufferSubData buffer#${idOf(bound.buf.get(a[0]))} target ${a[0]}`, b); };
+    else if (name === 'bufferData') hook = (a) => { const b = typeof a[1] === 'number' ? a[1] : viewBytes(a[1]); bytesBuffer += b; const o = bound.buf.get(a[0]); note(`bufferData buffer#${idOf(o)}${glNameOf(o)} target ${a[0]}`, b); };
+    else if (name === 'bufferSubData') hook = (a) => { const b = a[4] ? (a[4] | 0) * (a[2].BYTES_PER_ELEMENT || 1) : viewBytes(a[2]); bytesBuffer += b; const o = bound.buf.get(a[0]); note(`bufferSubData buffer#${idOf(o)}${glNameOf(o)} target ${a[0]}`, b); };
     else if (name === 'texImage2D' || name === 'texSubImage2D' || name === 'texImage3D' || name === 'texSubImage3D') {
       hook = (a) => {
         // N-216: the region the call names (width x height [x depth] x bytes a texel), not the source view: a call that
@@ -366,7 +407,8 @@ async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
     const rate = (n) => n / Math.max(1, frames);
     const rows = [...passes.values()].sort((x, y) => y.ns - x.ns).map((p) => ({
       label: p.label, msPerFrame: perMs(p.ns), segmentsPerFrame: rate(p.segments), drawsPerFrame: rate(p.draws),
-      instancesPerFrame: rate(p.instances), ns: p.ns, segments: p.segments, draws: p.draws, instances: p.instances,
+      instancesPerFrame: rate(p.instances), elementsPerDraw: p.draws > 0 ? p.elements / p.draws : 0, ns: p.ns,
+      segments: p.segments, draws: p.draws, instances: p.instances,
     }));
     gpu = { msPerFrame: perMs([...passes.values()].reduce((s, p) => s + p.ns, 0)), disjoint, lost: pending.length, passes: rows, perDraw };
     // gpuDraws: each pass's draws summed (the pass's busy time, without the gaps between its draws).
@@ -409,13 +451,14 @@ async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
 /**
  * E-451: the GPU's power state and clocks while `fn` runs, from nvidia-smi every 200 ms where it exists (null else): the
  * share of samples in each pstate and the median graphics clock (MHz) and utilization (%). A paced scene can keep the GPU
- * at its idle clock, where a draw takes several times what it takes at full clock.
+ * at its idle clock, where a draw takes several times what it takes at full clock. E-522: the memory clock's median too
+ * (memClockMHz), the bandwidth a draw had.
  */
 export async function withGpuClocks(fn) {
   let proc = null;
   let text = '';
   try {
-    proc = spawn('nvidia-smi', ['--query-gpu=pstate,clocks.gr,utilization.gpu', '--format=csv,noheader,nounits', '-lms', '200'], { windowsHide: true });
+    proc = spawn('nvidia-smi', ['--query-gpu=pstate,clocks.gr,utilization.gpu,clocks.mem', '--format=csv,noheader,nounits', '-lms', '200'], { windowsHide: true });
     proc.stdout.on('data', (d) => { text += d; });
     proc.on('error', () => { proc = null; });
   } catch {
@@ -436,7 +479,96 @@ function summariseClocks(text) {
   const states = {};
   for (const r of rows) states[r[0]] = (states[r[0]] || 0) + 1;
   for (const k of Object.keys(states)) states[k] = Math.round((states[k] / rows.length) * 100);
-  return { samples: rows.length, pstates: states, clockMHz: median(rows.map((r) => +r[1])), utilization: median(rows.map((r) => +r[2])) };
+  return { samples: rows.length, pstates: states, clockMHz: median(rows.map((r) => +r[1])), utilization: median(rows.map((r) => +r[2])),
+    memClockMHz: median(rows.map((r) => +r[3])) };
+}
+
+/**
+ * E-400: in Pixi's worker, each textureId's drawn share of its frame: the trimmed rectangle the sprite programs draw
+ * (the texture LUT's trimW x trimH) over the frame's own size (origW x origH, what pre-render's frame sizes hold); null
+ * without the LUT.
+ */
+function trimSharesInWorker() {
+  const lut = self.pixiRenderer && self.pixiRenderer.assets && self.pixiRenderer.assets.texLut;
+  if (!lut || !lut.length) return null;
+  const n = (lut.length / 12) | 0;
+  const out = new Array(n);
+  for (let t = 0; t < n; t++) {
+    const o = lut[t * 12] * lut[t * 12 + 1];
+    out[t] = o > 0 ? Math.round(((lut[t * 12 + 8] * lut[t * 12 + 9]) / o) * 1e4) / 1e4 : 1;
+  }
+  return out;
+}
+
+/**
+ * E-400: in pre-render's worker, its main queue's quads on the screen by row type (the row's |scale x frame size| x zoom^2
+ * over the canvas's pixels; with `trim`, trimSharesInWorker's shares, the trimmed rectangle the programs draw too) and its
+ * rows; null where pre-render has no queue or frame sizes.
+ */
+function queueCoverInWorker(trim) {
+  const w = self.preRenderWorker;
+  if (!w || !w.renderQueueCount || !w.frameWidth || !w.frameHeight || !(w.canvasWidth > 0) || !(w.canvasHeight > 0)) return null;
+  if (trim) self.__e400Trim = Float32Array.from(trim);
+  const share = self.__e400Trim || null;
+  const n = w.renderQueueCount[0] | 0;
+  const zoom = +w._frameCameraZoom;
+  if (!(n > 0) || !(zoom > 0)) return null;
+  const sx = w.renderQueueScaleX;
+  const sy = w.renderQueueScaleY;
+  const tex = w.renderQueueTextureId;
+  const type = w.renderQueueType;
+  const fw = w.frameWidth;
+  const fh = w.frameHeight;
+  const area = new Float64Array(8);
+  const trimmed = new Float64Array(8);
+  const rows = new Float64Array(8);
+  for (let i = 0; i < n; i++) {
+    const t = type ? Math.min(7, type[i]) : 0;
+    const id = tex[i];
+    if (id >= fw.length) continue;
+    const a = Math.abs(sx[i] * fw[id]) * Math.abs(sy[i] * fh[id]);
+    area[t] += a;
+    trimmed[t] += share && id < share.length ? a * share[id] : a;
+    rows[t]++;
+  }
+  const screen = w.canvasWidth * w.canvasHeight;
+  const k = (zoom * zoom) / screen;
+  return {
+    rows: Array.from(rows), cover: Array.from(area, (a) => a * k), drawn: Array.from(trimmed, (a) => a * k), zoom,
+    canvas: [w.canvasWidth, w.canvasHeight],
+  };
+}
+
+/**
+ * E-400: queueCoverInWorker every 100 ms in pre-render's worker until `done()` says stop; the samples' means: `cover`, the
+ * frames' quads, and `drawn`, their trimmed rectangles (what the sprite programs draw, from Pixi's texture LUT).
+ */
+async function sampleQueueCover(page, done) {
+  const pre = page.workers().find((w) => w.url().includes('preRenderWorker'));
+  const pixi = page.workers().find((w) => w.url().includes('pixiWorker'));
+  if (!pre) return null;
+  const trim = pixi ? await pixi.evaluate(trimSharesInWorker).catch(() => null) : null;
+  const samples = [];
+  let first = true;
+  while (!done()) {
+    const s = await pre.evaluate(queueCoverInWorker, first ? trim : null).catch(() => null);
+    first = false;
+    if (s) samples.push(s);
+    await page.waitForTimeout(100);
+  }
+  if (!samples.length) return null;
+  const NAMES = ['sprite', 'particle', 'decoration', 'glow', 'bullet', 'trail', 'type6', 'type7'];
+  const mean = (k, t) => samples.reduce((a, s) => a + s[k][t], 0) / samples.length;
+  const byType = {};
+  for (let t = 0; t < 8; t++) {
+    const rows = mean('rows', t);
+    if (rows > 0) byType[NAMES[t]] = { rows: Math.round(rows), cover: +mean('cover', t).toFixed(3), drawn: +mean('drawn', t).toFixed(3) };
+  }
+  const total = (k) => +Object.values(byType).reduce((a, x) => a + x[k], 0).toFixed(3);
+  return {
+    samples: samples.length, zoom: +(samples.reduce((a, s) => a + s.zoom, 0) / samples.length).toFixed(4), canvas: samples[0].canvas,
+    cover: total('cover'), drawn: trim ? total('drawn') : null, byType,
+  };
 }
 
 export async function recordGlFrames(opts) {
@@ -452,9 +584,14 @@ export async function recordGlFrames(opts) {
     await page.waitForTimeout(opts.warmupMs);
     const worker = page.workers().find((w) => w.url().includes('pixiWorker'));
     if (!worker) throw new Error('no Pixi worker');
+    // E-400: the queue's cover sampled through the window, beside the recording.
+    let recording = true;
+    const cover = opts.overdraw ? sampleQueueCover(page, () => !recording) : null;
     const { result, clocks } = await withGpuClocks(() => worker.evaluate(recordInWorker,
-      { ms: opts.recordMs, gpuPasses: !!opts.gpuPasses, gpuDraws: !!opts.gpuDraws, probeScissor: opts.probeScissor || null }));
+      { ms: opts.recordMs, gpuPasses: !!opts.gpuPasses, gpuDraws: !!opts.gpuDraws, probeScissor: opts.probeScissor || null }))
+      .finally(() => { recording = false; });
     if (result && !result.error) result.gpuClocks = clocks;
+    if (result && !result.error && cover) result.queueCover = await cover;
     await rememberBenchWindow(page);
     return result;
   } finally {
@@ -479,6 +616,7 @@ async function main() {
     gpuPasses: !!args['gpu-passes'],
     gpuDraws: !!args['gpu-draws'],
     probeScissor: typeof args['probe-scissor'] === 'string' ? args['probe-scissor'] : null,
+    overdraw: !!args.overdraw,
   });
   if (r.error) {
     console.error(r.error);
@@ -498,7 +636,8 @@ async function main() {
     }
     console.log('the costliest draws:');
     for (const row of r.gpu.passes.slice(0, 30)) {
-      console.log(`  ${row.msPerFrame.toFixed(3).padStart(7)} ms  x${row.segmentsPerFrame.toFixed(1).padStart(4)} ${String(Math.round(row.instancesPerFrame)).padStart(7)} inst  ${row.label}`);
+      console.log(`  ${row.msPerFrame.toFixed(3).padStart(7)} ms  x${row.segmentsPerFrame.toFixed(1).padStart(4)} ${String(Math.round(row.instancesPerFrame)).padStart(7)} inst ` +
+        `${String(Math.round(row.elementsPerDraw)).padStart(8)} el  ${row.label}`);
     }
   } else if (r.gpu) {
     console.log(`GPU time by pass (timer queries, ${r.gpu.disjoint} disjoint, ${r.gpu.lost} unread): ${r.gpu.msPerFrame.toFixed(3)} ms a frame`);
@@ -510,7 +649,13 @@ async function main() {
   if (r.gpuClocks) {
     const c = r.gpuClocks;
     console.log(`GPU clocks in the window (nvidia-smi, ${c.samples} samples): ${Object.entries(c.pstates).map(([k, v]) => `${k} ${v} %`).join(', ')}; ` +
-      `median ${c.clockMHz} MHz, ${c.utilization} % busy`);
+      `median ${c.clockMHz} MHz, ${c.utilization} % busy${Number.isFinite(c.memClockMHz) ? `, memory ${c.memClockMHz} MHz` : ''}`);
+  }
+  if (r.queueCover) {
+    const c = r.queueCover;
+    console.log(`queue cover (${c.samples} samples, zoom ${c.zoom}, canvas ${c.canvas.join(' x ')}): ${c.cover} screens of frames' quads` +
+      `${c.drawn !== null ? `, ${c.drawn} of their trimmed rectangles (drawn)` : ''}; ` +
+      Object.entries(c.byType).map(([k, v]) => `${k} ${v.cover}${c.drawn !== null ? ` / ${v.drawn}` : ''} (${v.rows} rows)`).join(', '));
   }
   if (args.output) fs.writeFileSync(String(args.output), JSON.stringify(r, null, 1));
 }

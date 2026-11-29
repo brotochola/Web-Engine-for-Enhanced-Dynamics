@@ -525,26 +525,16 @@ export function faceVertexWgsl(source, { gbuf = false, unshadedMask = false } = 
 const UNSHADED_MASK_CUT_WGSL = `  if (((u32(aInstGbuf.x + 0.5) >> 21u) & 1u) == 0u && !twinUnshaded(twinWindow(tid))) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
 `;
 
-/** DX-GBUF's WGSL helpers (faceMap.frag.glsl twinHeight and heightNormal): normals 'height', the heights' Sobel. */
+/** DX-GBUF's WGSL helper (faceMap.frag.glsl heightNormal): normals 'height', the heights' Sobel. */
 const FACE_GBUF_HELPERS_WGSL = `
-// DX-GBUF: a twin texel's height (px), or \`here\` where it has no map (faceMap.frag.glsl twinHeight).
-fn faceTwinHeight(c: vec2<i32>, here: f32) -> f32 {
-  let m = twinRaw(c);
-  return select(here, twinZ(m), twinPresent(m));
-}
-
-// DX-GBUF: normals 'height', the Sobel of the heights around texel c (faceMap.frag.glsl heightNormal).
+// DX-GBUF: normals 'height', the Sobel of the heights around texel c (faceMap.frag.glsl heightNormal), a row of three at a
+// time (E-519: twinTexel.js twinRow3).
 fn faceHeightNormal(c: vec2<i32>, z: f32) -> vec3<f32> {
-  let a = faceTwinHeight(c + vec2<i32>(-1, -1), z);
-  let b = faceTwinHeight(c + vec2<i32>(0, -1), z);
-  let d = faceTwinHeight(c + vec2<i32>(1, -1), z);
-  let l = faceTwinHeight(c + vec2<i32>(-1, 0), z);
-  let r = faceTwinHeight(c + vec2<i32>(1, 0), z);
-  let e = faceTwinHeight(c + vec2<i32>(-1, 1), z);
-  let g = faceTwinHeight(c + vec2<i32>(0, 1), z);
-  let h = faceTwinHeight(c + vec2<i32>(1, 1), z);
-  let gx = (d + 2.0 * r + h - a - 2.0 * l - e) / 8.0;
-  let gy = (e + 2.0 * g + h - a - 2.0 * b - d) / 8.0;
+  let top = twinRow3(c + vec2<i32>(0, -1), z);
+  let mid = twinRow3(c, z);
+  let bot = twinRow3(c + vec2<i32>(0, 1), z);
+  let gx = (top.z + 2.0 * mid.z + bot.z - top.x - 2.0 * mid.x - bot.x) / 8.0;
+  let gy = (bot.x + 2.0 * bot.y + bot.z - top.x - 2.0 * top.y - top.z) / 8.0;
   return normalize(vec3<f32>(-gx, gy, 1.0));
 }
 `;
@@ -573,7 +563,7 @@ ${unshaded ? '  // DX-UNSHADED: an unshaded entity writes nothing here.\n  if ((
       if (normals == 3u) { return faceTexel(${flat}, zw, false); }
       var n = twinStoredNormal(m, tc);
       // The Sobel reads the frame's own heights or relief (DX-RELIEF); a normal map alone keeps its own normals. E-497:
-      // a format that keeps no normals (B) always takes the Sobel.
+      // a format that keeps no normals (heightOnly) always takes the Sobel.
       if ((normals == 2u || !TWIN_NORMALS) && (twinHeights(in.vMapsWin) || twinRelief(in.vMapsWin))) { n = faceHeightNormal(tc, zm); }
       n = turnNormal(n, in.vNormalTurn);
       return faceTexel(faceOctEncode(vec3<f32>(n.x, n.z * sc.y - n.y * sc.x, n.y * sc.y + n.z * sc.x)), zw, true);
@@ -641,7 +631,7 @@ fn weedFace(in: VertexOut) -> vec4<f32> {
   let sc = normalize(vec2<f32>(uniforms.uFaceSpace.y, uniforms.uFaceSpace.x));
 ${gbufBlock}  if (noFace && twinPresent(m)) {
     var stored = twinStoredNormal(m, tc);
-    // E-497: a format that keeps no normals (B) takes the Sobel of the heights.
+    // E-497: a format that keeps no normals (heightOnly) takes the Sobel of the heights.
     if (!TWIN_NORMALS) { stored = faceHeightNormal(tc, twinZ(m)); }
     let n = turnNormal(stored, in.vNormalTurn);
     oct = faceOctEncode(vec3<f32>(n.x, n.z * sc.y - n.y * sc.x, n.y * sc.y + n.z * sc.x));
@@ -671,16 +661,20 @@ export function shaderWithFlag(source, name, on) {
  * pixels are told by their id).
  * lighting.shadowSamples: the shadow maps' taps a point averages, 1 to 9 of the 3 x 3 texels around it (pixelArt takes 1),
  * kept by SHADOW_TAP_CENTER and the pairs SHADOW_TAPS_X, _Y, _DIAGONAL and _ANTIDIAGONAL, with SHADOW_TAP_WEIGHT written
- * as 1 over their count (shadowTapsOf says which taps each count takes).
+ * as 1 over their count (shadowTapsOf says which taps each count takes). E-423: SELFSHADOW_DDA / !SELFSHADOW_DDA
+ * (lighting.selfShadowMarch: 'dda' walks every cell the ray crosses, 'steps' reads it at fixed steps), inside SELFSHADOW,
+ * cut first (SELFSHADOW's end mark would match theirs).
  * @param {string} source lightingBasic.frag.glsl or lightingBasic.wgsl
- * @param {{ faces: boolean, sunMap: boolean, selfShadow?: boolean, lampMap?: boolean, ids?: boolean, pixelArt?: boolean,
- *   edges?: boolean, dither?: boolean, walls?: boolean, shadowSamples?: number }} flags
+ * @param {{ faces: boolean, sunMap: boolean, selfShadow?: boolean, selfShadowMarch?: 'steps' | 'dda', lampMap?: boolean,
+ *   ids?: boolean, pixelArt?: boolean, edges?: boolean, dither?: boolean, walls?: boolean, shadowSamples?: number }} flags
  */
 export function lightingSource(source, {
-  faces, sunMap, selfShadow = false, lampMap = false, ids = false, pixelArt = false, edges = false, dither = false,
-  walls = false, shadowSamples = 5,
+  faces, sunMap, selfShadow = false, selfShadowMarch = 'steps', lampMap = false, ids = false, pixelArt = false, edges = false,
+  dither = false, walls = false, shadowSamples = 5,
 }) {
-  const withSun = shaderWithFlag(shaderWithFlag(shaderWithFlag(source, 'FACES', faces), 'SUNMAP', sunMap), '!SUNMAP', !sunMap);
+  const dda = selfShadowMarch === 'dda';
+  const marched = shaderWithFlag(shaderWithFlag(source, 'SELFSHADOW_DDA', dda), '!SELFSHADOW_DDA', !dda);
+  const withSun = shaderWithFlag(shaderWithFlag(shaderWithFlag(marched, 'FACES', faces), 'SUNMAP', sunMap), '!SUNMAP', !sunMap);
   const withLamps = shaderWithFlag(shaderWithFlag(withSun, 'SELFSHADOW', faces && selfShadow), 'LAMPMAP', lampMap);
   const withIds = shaderWithFlag(shaderWithFlag(withLamps, 'IDS', faces && ids), '!IDS', !(faces && ids));
   const withEdges = shaderWithFlag(shaderWithFlag(withIds, 'EDGES', edges), '!EDGES', !edges);

@@ -15,6 +15,7 @@ import { Layer } from '../../core/layer.js';
 import { LiquidFun } from '../../core/liquidFun.js';
 import { SharedResource } from '../../core/sharedResource.js';
 import { Sun } from '../../core/sun.js';
+import { cameraFloorScaleY, cameraHeightScaleY } from '../../util/cameraView.js';
 import { LAYER_DENSITY_SOURCE, LAYER_KIND, LAYER_SCALE_MODE } from '../../util/configDefaults.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
 import { meshLayerCapacities } from '../../util/meshMemory.js';
@@ -40,6 +41,7 @@ import { emptyInstancedMesh } from '../pixi/meshLayers.js';
 import { errorCompileFailed } from '../rendererBackend.js';
 import { createViews as createRenderQueueViews } from '../renderQueueLayout.js';
 import { uploadSharedImage } from '../sharedTextureUpload.js';
+import { sunProjectedShift } from '../sunShadowMap.js';
 import { ComputeLayer } from '../webgpu/computeLayer.js';
 import {
   WORLD_RECT_DIRECT,
@@ -68,6 +70,11 @@ export class PixiCustomLayers {
     this.list = []; // Cached array of custom layer objects, set once during init
     this.meshFillInstancesThisFrame = 0;
     this.meshRtDrawsThisFrame = 0;
+    // N-468: a sunProjected layer's shift per px of height this frame (sunProjectedShift), and the camera's two scales it
+    // takes (config.camera, read on first use).
+    this._sunShift = new Float32Array(2);
+    this._sunGroundScaleY = NaN;
+    this._sunHeightScaleY = NaN;
     // Reused compute pack pose (same generation as sprites). Filled on new queue frame.
     this.computePose = {
       poseX: null,
@@ -124,6 +131,13 @@ export class PixiCustomLayers {
       }
       if (old && old.gpu) old.gpu.destroy();
       if (old && old.earlierPasses) this.worker.lookPasses.destroy(old);
+      // N-465: the layer's targets let go of too (a shared picture target given back, E-525; its own picture target and
+      // its look's output destroyed), and its sprite off the stage. Workers kept across scenes (SST-9) run this again.
+      if (old && (old.rt || old.rtOut)) {
+        if (old.displaySprite && !old.worldRt) old.displaySprite.destroy();
+        if (old.rt) this._letGoRT(old.rt, old.rtShared);
+        if (old.rtOut) this._letGoRT(old.rtOut, false);
+      }
       const sources = old && old.sharedSources;
       if (!sources) continue;
       const keys = Object.keys(sources);
@@ -277,9 +291,8 @@ export class PixiCustomLayers {
           pixelSnap: !!config.gpuParticles?.pixelSnap,
           look: looks,
           label: `gpu-particles-${layerName}`,
-          // New records go up as they are published, drawn this frame or not (WebGL uploads only at the next draw).
-          flush: (buffer) => this.worker.pixiApp.renderer.buffer.updateBuffer(buffer),
           recordTexture: this.worker._useWebGpu ? null : this.worker._gpuRecordTexture(),
+          ringUploads: this.worker._useWebGpu ? this.worker._gpuRingUploads() : null,
         });
         gpuBatch.container.blendMode = blend;
         this.worker._gpuParticleBatches.push(gpuBatch);
@@ -329,6 +342,12 @@ export class PixiCustomLayers {
         // N-79: the config set shader.containerBlend (a batch drawn in one pass takes it over blendMode).
         containerBlendSet: config.containerBlendSet === true,
         rt: null,
+        // E-525: rt is one of the shared targets (lookPasses.js), which a look that reads it in the pass that draws it takes
+        // turns on with the other layers of its size; a layer that shows rt (no look) or keeps it (MESH) has its own.
+        rtShared: false,
+        // E-525: the look's earlier passes draw into shared targets: read in the pass that draws them, but on a MESH layer
+        // (its look on the stage reads them while the stage draws).
+        sharesTargets: !isMesh,
         rtOut: null,
         shaderMesh: null,
         shader: null,
@@ -422,7 +441,8 @@ export class PixiCustomLayers {
         const h = this.worker.canvasHeight * resolution;
 
         if (!isCompute) {
-          cl.rt = PIXI.RenderTexture.create({ width: w, height: h });
+          cl.rtShared = !isMesh;
+          cl.rt = isMesh ? PIXI.RenderTexture.create({ width: w, height: h }) : this.worker.lookPasses.takeTarget(w, h, 0);
         }
         if (!isMesh) {
           cl.rtOut = PIXI.RenderTexture.create({ width: w, height: h });
@@ -536,6 +556,34 @@ export class PixiCustomLayers {
   }
 
   /**
+   * N-468: how far a sunProjected layer moves a vertex per screen px of its height now, as the sun's map lands that point
+   * (sunProjectedShift: the sun's real elevation, the camera's heightScaleY and floorScaleY, Sun.shadowMaxLengthRatio at
+   * most), so a volume's shadow is as long on its layer as in the map. 0, 0 before the sun is bound.
+   * @returns {Float32Array} x, y
+   */
+  _sunProjectedShift() {
+    const shift = this._sunShift;
+    if (!Sun.isInitialized) {
+      shift[0] = 0;
+      shift[1] = 0;
+      return shift;
+    }
+    if (Number.isNaN(this._sunGroundScaleY)) {
+      this._sunGroundScaleY = cameraFloorScaleY(this.worker.config);
+      this._sunHeightScaleY = cameraHeightScaleY(this.worker.config);
+    }
+    return sunProjectedShift(
+      Sun.elevation,
+      Sun.shadowDirX,
+      Sun.shadowDirY,
+      this._sunGroundScaleY,
+      this._sunHeightScaleY,
+      Sun.shadowMaxLengthRatio,
+      shift,
+    );
+  }
+
+  /**
    * Update all custom layer sprites from their render queues and render shader
    * layers through the two-RT pipeline (density → threshold → display).
    */
@@ -627,6 +675,7 @@ export class PixiCustomLayers {
           }
           this._renderGpuParticlesToRt(cl);
           if (!cl.shaderBypass && cl.shaderMesh && cl.rtOut) {
+            this._sharedRtMode(cl);
             this._drawEarlierPasses(cl);
             rtOpts.transform = null;
             rtOpts.container = cl.shaderMesh;
@@ -874,8 +923,8 @@ export class PixiCustomLayers {
           if (cl.layerId < sunFactors.length && sunFactors[cl.layerId] === 0) {
             if (skip.rtReady) skip._skipRt = true;
           } else if (cl.uvFillBatch) {
-            const len = Sun.isInitialized ? Sun.shadowLengthRatio : 0;
-            if (cl.uvFillBatch.setSunShadow(len * Sun.shadowDirX, len * Sun.shadowDirY)) skip._skipRt = false;
+            const shift = this._sunProjectedShift();
+            if (cl.uvFillBatch.setSunShadow(shift[0], shift[1])) skip._skipRt = false;
           }
         }
       } else {
@@ -918,6 +967,7 @@ export class PixiCustomLayers {
           rtOpts.clearColor = this.worker._clearTransparent;
           this.worker._submitRender(rtOpts);
           if (!cl.shaderBypass && cl.shaderMesh && cl.rtOut) {
+            this._sharedRtMode(cl);
             this._drawEarlierPasses(cl);
             rtOpts.container = cl.shaderMesh;
             rtOpts.target = cl.rtOut;
@@ -937,6 +987,17 @@ export class PixiCustomLayers {
     const size = cl.rtOut || cl.rt;
     this.worker.lookPasses.draw(cl, Layer.customLayerLookTexture(cl), size.source.pixelWidth, size.source.pixelHeight);
     applyTexelSizeUniform(cl, cl.shader.resources.uTexture);
+  }
+
+  /**
+   * E-525: a shared picture target sampled as this layer samples it (its scaleMode), as its own was: a layer of another mode,
+   * or a SCREEN pass, took its turn on it since.
+   */
+  _sharedRtMode(cl) {
+    if (!cl.rtShared) return;
+    const mode = Layer.scaleModeString(cl.scaleMode);
+    const source = cl.rt.source;
+    if (source.scaleMode !== mode) source.scaleMode = mode;
   }
 
   /**
@@ -974,15 +1035,26 @@ export class PixiCustomLayers {
     return onePass && cl.containerBlendSet === true;
   }
 
-  _ensureDensityRT(cl) {
+  /**
+   * The layer drawn into its picture's target (rt) and, with a look, the look's output (rtOut), shown by a sprite.
+   * @param {boolean} [shows] the sprite will show rt itself (no look), so it is the layer's own (E-525)
+   */
+  _ensureDensityRT(cl, shows = cl.shaderBypass) {
     const resolution = cl.resolution || 1.0;
     const w = this.worker.canvasWidth * resolution;
     const h = this.worker.canvasHeight * resolution;
     if (cl.batch?.mesh?.parent) cl.batch.mesh.parent.removeChild(cl.batch.mesh);
     if (cl.fillBatch?.mesh?.parent) cl.fillBatch.mesh.parent.removeChild(cl.fillBatch.mesh);
     if (cl.uvFillBatch?.mesh?.parent) cl.uvFillBatch.mesh.parent.removeChild(cl.uvFillBatch.mesh);
-    if (!cl.rt) cl.rt = PIXI.RenderTexture.create({ width: w, height: h });
     const meshLook = !!cl.fillBatch;
+    // E-525: a look reads rt in the pass that draws it: a shared target. A layer that shows rt, or a MESH layer (rt is a
+    // cache), has its own.
+    const shared = !meshLook && !shows;
+    if (cl.rt && cl.rtShared !== shared) this._dropDensityRT(cl);
+    if (!cl.rt) {
+      cl.rt = shared ? this.worker.lookPasses.takeTarget(w, h, 0) : PIXI.RenderTexture.create({ width: w, height: h });
+      cl.rtShared = shared;
+    }
     if (!meshLook && !cl.rtOut) cl.rtOut = PIXI.RenderTexture.create({ width: w, height: h });
     this.applyScaleMode(cl);
     if (meshLook && !cl.shaderBypass) return;
@@ -998,6 +1070,26 @@ export class PixiCustomLayers {
       cl.displaySprite.scale.set(1.0 / resolution);
       if (!cl.displaySprite.parent) this.worker.pixiApp.stage.addChild(cl.displaySprite);
     }
+  }
+
+  /** E-525: the layer's picture's target let go of (a shared one given back, its own destroyed), its draws off it first. */
+  _dropDensityRT(cl) {
+    if (cl.displaySprite && cl.displaySprite.texture === cl.rt) cl.displaySprite.texture = PIXI.Texture.EMPTY;
+    this.worker.lookShaders.unbindTexture(cl.shader);
+    if (cl.earlierPasses) this.worker.lookPasses.unbind(cl);
+    this._letGoRT(cl.rt, cl.rtShared);
+    cl.rt = null;
+    cl.rtShared = false;
+  }
+
+  /** A target of the layer's let go of: a shared one given back (lookPasses.js), one of its own destroyed. */
+  _letGoRT(rt, shared) {
+    if (shared) {
+      this.worker.lookPasses.giveTarget(rt);
+      return;
+    }
+    this.worker._releaseTextureBindGroups(rt);
+    rt.destroy(true);
   }
 
   resizeRTs(cl, width, height) {
@@ -1018,9 +1110,9 @@ export class PixiCustomLayers {
     if (regions !== null) regions.setTexture(PIXI.Texture.EMPTY);
 
     if (cl.rt) {
-      this.worker._releaseTextureBindGroups(cl.rt);
-      cl.rt.destroy(true);
-      cl.rt = PIXI.RenderTexture.create({ width: lw, height: lh });
+      // E-525: a shared one given back and the one of the new size taken (the last layer to give it back destroys it).
+      this._letGoRT(cl.rt, cl.rtShared);
+      cl.rt = cl.rtShared ? this.worker.lookPasses.takeTarget(lw, lh, 0) : PIXI.RenderTexture.create({ width: lw, height: lh });
     }
     if (cl.rtOut) {
       this.worker._releaseTextureBindGroups(cl.rtOut);

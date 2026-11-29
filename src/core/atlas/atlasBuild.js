@@ -7,12 +7,12 @@
 // registerPackedAtlasIds).
 
 import {
-  RELIEF_STRENGTH, artCameraHeightScale, maskTwinTexels, opaqueMask, readArtCamera, readHeights, twinPageInFormat,
+  RELIEF_STRENGTH, TWIN_FORMATS, artCameraHeightScale, maskTwinTexels, opaqueMask, readArtCamera, readHeights, twinPageInFormat,
 } from '../../render/spriteMaps.js';
 import { evenTexels, TWIN_PAD } from '../../render/mapsTable.js';
 import {
-  FRAME_GLOW, FRAME_HALF, FRAME_SOFT, frameAlphaKinds, frameSolidTexels, isRenderDirections, measureHeightPerRow, measureLowestContact,
-  measureStandingBase, readFootprint,
+  FRAME_GLOW, FRAME_HALF, FRAME_SOFT, frameAlphaKinds, frameSolidRect, frameSolidTexels, isRenderDirections, measureHeightPerRow,
+  measureLowestContact, measureStandingBase, readFootprint,
 } from '../../render/frameBase.js';
 import { ASSETS_DEFAULTS } from '../../util/configDefaults.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
@@ -77,7 +77,9 @@ function reorderKeys(obj, order) {
  * @param {string} options.heuristic - Packing heuristic (default: 'best-short-side')
  * @param {boolean} [options.keepMapsTexels] - DX-MAPS: also return the twin page's texels as they are (`mapsTexels`),
  *   for the bake: its canvas stores premultiplied alpha, which loses a height under a low A (default: false)
- * @param {'A'|'B'|'C'} [options.twinFormat] - E-497: the twin page's format (twinTexel.js; assets.twinFormat, default 'A')
+ * @param {'auto'|'heightAndNormal'|'heightOnly'|'normalOnly'} [options.twinFormat] - E-497,
+ *   E-519: the twin page's format (twinTexel.js; assets.twinFormat, default 'auto': by the maps the sheets bring,
+ *   twinFormatFor)
  * @param {number} [options.sceneHeightScaleY] - DX-MAPCAMERA: the scene camera's heightScaleY (cameraView.js
  *   resolveHeightScaleY of config.camera): a sheet drawn for another camera (its artCamera) has its heights scaled to it
  *   (spriteMaps.js artCameraHeightScale); NaN (no camera), none is
@@ -182,6 +184,8 @@ export async function buildBigAtlas(
           // texels.
           texels: trimImages && trimResult ? trimResult.bounds.kinds : undefined,
           solidTexels: trimImages && trimResult ? trimResult.bounds.solid : undefined,
+          // E-576: its largest solid rectangle (the inner draw's, opaquePass.js opaqueInnerWgsl), from the trim's scan.
+          solidRect: trimImages && trimResult ? trimResult.bounds.solidRect : undefined,
         });
 
         // Create a single-frame "animation" for this image
@@ -351,6 +355,10 @@ export async function buildBigAtlas(
               solidTexels: sheetPixels
                 ? frameSolidTexels(sheetPixels, frame.x + trimOffsetX, frame.y + trimOffsetY, packedWidth, packedHeight)
                 : undefined,
+              // E-576: its largest solid rectangle, the inner draw's (opaquePass.js opaqueInnerWgsl).
+              solidRect: sheetPixels
+                ? frameSolidRect(sheetPixels, frame.x + trimOffsetX, frame.y + trimOffsetY, packedWidth, packedHeight) ?? undefined
+                : undefined,
               footprint: Array.isArray(footprints) ? readFootprint(footprints[frameOrdinal]) : null,
               sunCard,
               renderDirections: isRenderDirections(config.directions ?? jsonDirections),
@@ -489,11 +497,10 @@ export async function buildBigAtlas(
   // holds the frames with maps alone, each frame's window in its json frame (`maps`), its size in meta.mapsSize.
   const format = twinFormatFor(twinFormat, imagesToPack);
   loadMark('atlas maps');
-  const twinA = paintMapsPage(
-    imagesToPack, maxWidth, maxHeight, keepMapsTexels || format !== 'A' || !wantMapsCanvas, wantMapsCanvas && format === 'A',
-  );
+  const twinPacked = format !== 'heightAndNormal';
+  const twinA = paintMapsPage(imagesToPack, maxWidth, maxHeight, keepMapsTexels || twinPacked || !wantMapsCanvas, wantMapsCanvas && !twinPacked);
   // E-497: the page in its format (the windows stay in full-resolution texels; the shaders read through the format).
-  const twin = twinA !== null && format !== 'A' ? twinPageIn(twinA, format, keepMapsTexels || !wantMapsCanvas, wantMapsCanvas) : twinA;
+  const twin = twinA !== null && twinPacked ? twinPageIn(twinA, format, keepMapsTexels || !wantMapsCanvas, wantMapsCanvas) : twinA;
   const mapsCanvas = twin !== null ? twin.canvas : null;
   const mapsTexels = twin !== null ? twin.texels : null;
   if (twin !== null) {
@@ -555,8 +562,8 @@ export async function buildBigAtlas(
       maps: twin !== null,
       // E-496: the twin page's own size (each frame's window in it: its json frame's `maps`).
       ...(twin !== null ? { mapsSize: { w: twin.width, h: twin.height } } : {}),
-      // E-497: the twin page's format, when it is not A (the renderer's setTwinFormat).
-      ...(twin !== null && format !== 'A' ? { mapsFormat: format } : {}),
+      // E-497: the twin page's format, when it is not heightAndNormal (the renderer's setTwinFormat).
+      ...(twin !== null && format !== 'heightAndNormal' ? { mapsFormat: format } : {}),
       // DX-UNSHADED: a sheet is unshaded (assets or its json's meta.unshaded): the Pixi worker runs the unshaded pass.
       unshaded: imagesToPack.some((d) => d.unshaded === true),
     },
@@ -785,22 +792,55 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
 }
 
 /**
- * E-497: the twin page's format for an atlas: the one asked for (assets.twinFormat), but A where it is no format, or for
- * B where a sheet brings a normal map (B keeps heights alone), said once.
+ * E-519: whether a frame's maps fit 'heightOnly' (one map that is heights: a height map or a relief map, the normals their
+ * Sobel) or 'normalOnly' (a normal map alone).
+ * @param {{ heightImg?: unknown, reliefImg?: unknown, normalImg?: unknown }} maps
+ */
+const heightsAlone = (maps) => !maps.normalImg && !maps.heightImg !== !maps.reliefImg;
+const normalsAlone = (maps) => !!maps.normalImg && !maps.heightImg && !maps.reliefImg;
+
+/** assets.twinFormat's values (spriteMaps.js TWIN_FORMATS, and 'auto'). */
+const TWIN_FORMAT_VALUES = ['auto', ...TWIN_FORMATS];
+
+/**
+ * E-497: the twin page's format for an atlas: the one asked for (assets.twinFormat), but 'heightAndNormal' where it is no
+ * format, or where the sheets' maps do not fit it, said once: 'heightOnly' keeps one height a texel (a sheet with a normal
+ * map, or with both a height and a relief map, needs more), 'normalOnly' one normal (E-519: a sheet with a height or relief
+ * map needs more). E-519's 'auto' packs by the maps the sheets bring: 'normalOnly' where every frame with maps fits it (the
+ * same picture as heightAndNormal, half the memory, the same GPU time), else 'heightAndNormal' (heightOnly halves heights
+ * alone too, but its Sobel costs the G-buffer a fifth more).
  */
 export function twinFormatFor(asked, imagesToPack) {
-  if (asked !== 'A' && asked !== 'B' && asked !== 'C') {
-    if (asked !== undefined && asked !== null) console.warn(`WeedJS: assets.twinFormat is 'A', 'B' or 'C', not ${JSON.stringify(asked)}: the twin page is A`);
-    return 'A';
+  if (asked === 'auto') {
+    let any = false;
+    for (const d of imagesToPack) {
+      if (!d.maps) continue;
+      if (!normalsAlone(d.maps)) return 'heightAndNormal';
+      any = true;
+    }
+    return any ? 'normalOnly' : 'heightAndNormal';
   }
-  if (asked === 'B' && imagesToPack.some((d) => d.maps && d.maps.normalImg)) {
-    console.warn("WeedJS: assets.twinFormat 'B' keeps heights alone, and a sheet brings a normal map: the twin page is A");
-    return 'A';
+  if (!TWIN_FORMATS.includes(asked)) {
+    if (asked !== undefined && asked !== null) {
+      console.warn(`WeedJS: assets.twinFormat is one of ${TWIN_FORMAT_VALUES.map((v) => `'${v}'`).join(', ')}, not ${JSON.stringify(asked)}: the twin page is 'heightAndNormal'`);
+    }
+    return 'heightAndNormal';
+  }
+  if (asked === 'heightOnly' && imagesToPack.some((d) => d.maps && !heightsAlone(d.maps))) {
+    console.warn("WeedJS: assets.twinFormat 'heightOnly' keeps a height map or a relief map alone, and a sheet brings more: the twin page is 'heightAndNormal'");
+    return 'heightAndNormal';
+  }
+  if (asked === 'normalOnly' && imagesToPack.some((d) => d.maps && !normalsAlone(d.maps))) {
+    console.warn("WeedJS: assets.twinFormat 'normalOnly' keeps a normal map alone, and a sheet brings a height or relief map: the twin page is 'heightAndNormal'");
+    return 'heightAndNormal';
   }
   return asked;
 }
 
-/** E-497: a format-A twin page (_paintMapsPage's, with its texels) in format B or C, its canvas and (`keep`) texels. */
+/**
+ * E-497: a heightAndNormal twin page (_paintMapsPage's, with its texels) in another format, its canvas and (`keep`)
+ * texels.
+ */
 export function twinPageIn(twin, format, keep, withCanvas = true) {
   const page = twinPageInFormat(twin.texels, twin.width, twin.height, format);
   let canvas = null;
@@ -826,6 +866,8 @@ export function markFrameTexels(frames, imagesToPack) {
     f.base = { ...(f.base || {}), texels: d.texels | (d.glow === true ? FRAME_GLOW : 0) };
     // E-448: its solid texels (alpha 255), which the opaque pass's cover counts.
     if (typeof d.solidTexels === 'number') f.base.solidTexels = d.solidTexels;
+    // E-576: its largest solid rectangle (texels from the drawn part's corner), WebGPU's inner draw's.
+    if (Array.isArray(d.solidRect)) f.base.solidRect = d.solidRect;
   }
 }
 
@@ -912,6 +954,8 @@ export function getTrimBounds(img, alphaThreshold = 0) {
     return null; // Fully transparent image
   }
 
+  // E-576: the largest solid rectangle, from the trimmed part's corner (what the atlas packs).
+  const rect = frameSolidRect({ data, x: 0, y: 0, width: w, height: h }, 0, 0, w, h);
   return {
     x: minX,
     y: minY,
@@ -919,6 +963,7 @@ export function getTrimBounds(img, alphaThreshold = 0) {
     height: maxY - minY + 1,
     kinds,
     solid,
+    solidRect: rect !== null ? [rect[0] - minX, rect[1] - minY, rect[2], rect[3]] : undefined,
   };
 }
 

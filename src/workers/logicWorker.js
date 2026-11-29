@@ -80,7 +80,7 @@ import {
   drainJointBreakRing,
   initialJointBreakCursor,
 } from '../box2d/box2dJointBreakRing.js';
-import { bindBodySyncBuffers } from '../box2d/box2dBodySync.js';
+import { bindBodySyncBuffers, openBodyDirtyBatch, flushBodyDirtyBatch } from '../box2d/box2dBodySync.js';
 import { mergeSortedIntoActiveList, removeSortedFromActiveList } from '../util/gameObjectActiveState.js';
 import {
   SPAWN_CMD_KIND,
@@ -93,7 +93,7 @@ import { gpuLogicWriterSlot } from '../util/gpuParticleLayout.js';
 import { auditFields } from '../core/debug/devChecks.js';
 import { STAMP_INPUT, STAMP_LOGIC } from '../util/latencyStamp.js';
 import { TIME_ORIGIN } from '../util/frameClock.js';
-import { addWaitMs } from '../util/waitMeter.js';
+import { addWaitMs, noteWaitEnd } from '../util/waitMeter.js';
 
 /** DX-GUARDS E2: the instance devChecks audits for a class. */
 const firstActiveInstance = (EntityClass) => EntityClass.getFirstActiveInstance();
@@ -477,6 +477,8 @@ class LogicWorker extends AbstractWorker {
     this._listMergeScratch = null;
     this._entityClassByType = [];
     this._pendingDrainExtras = null;
+    // SST-20: the extras' positions + 1 by entity index during a drain (0: none), in place of a Map.
+    this._drainExtraAt = new Int32Array(0);
     this._despawnCap = 256;
     this._despawnIdx = new Int32Array(256);
     this._despawnType = new Int32Array(256);
@@ -1330,6 +1332,7 @@ class LogicWorker extends AbstractWorker {
     Atomics.wait(chain, 1, gen, budget);
     const waited = performance.now() - now;
     addWaitMs(waited);
+    noteWaitEnd(waited, budget);
     if (waited < budget) {
       this._inputWaitMisses = 0;
     } else if (++this._inputWaitMisses >= 4) {
@@ -3424,14 +3427,25 @@ class LogicWorker extends AbstractWorker {
           }
         }
         if (data.extras && data.extras.length) {
-          const extras = new Map();
-          for (let i = 0; i < data.extras.length; i++) {
-            extras.set(data.extras[i].entityIndex, data.extras[i]);
+          // SST-20: each extra's position by its entity index (the last one an index has, as a Map's set kept).
+          const extras = data.extras;
+          let size = this.globalEntityCount | 0;
+          for (let i = 0; i < extras.length; i++) {
+            if (extras[i].entityIndex >= size) size = (extras[i].entityIndex | 0) + 1;
+          }
+          if (this._drainExtraAt.length < size) this._drainExtraAt = new Int32Array(size);
+          const at = this._drainExtraAt;
+          for (let i = 0; i < extras.length; i++) {
+            const e = extras[i].entityIndex;
+            if (e >= 0 && e < at.length) at[e] = i + 1;
           }
           this._pendingDrainExtras = extras;
         }
+        // E-487: the start's spawns publish their body marks together, after the drain.
+        openBodyDirtyBatch();
         this._drainSpawnCommandRing();
         this.processListUpdates();
+        flushBodyDirtyBatch();
         self.postMessage({ msg: 'drainSpawnCommandsComplete', workerIndex: 0 });
         break;
       }
@@ -3687,7 +3701,15 @@ class LogicWorker extends AbstractWorker {
     // E-351: the visitor is a method with this worker as its `this`: the arrow it was made a context and a closure
     // every frame, ring empty or not.
     const n = drainSpawnCommands(this._visitSpawnCommand, this);
-    this._pendingDrainExtras = null;
+    const extras = this._pendingDrainExtras;
+    if (extras !== null) {
+      const at = this._drainExtraAt;
+      for (let i = 0; i < extras.length; i++) {
+        const e = extras[i].entityIndex;
+        if (e >= 0 && e < at.length) at[e] = 0;
+      }
+      this._pendingDrainExtras = null;
+    }
     return n;
   }
 
@@ -3698,14 +3720,14 @@ class LogicWorker extends AbstractWorker {
       return;
     }
     const extras = this._pendingDrainExtras;
-    const extra = extras ? extras.get(entityIndex) : null;
-    let EntityClass;
+    const at = extras !== null && entityIndex < this._drainExtraAt.length ? this._drainExtraAt[entityIndex] : 0;
+    // SST-20: the class by the ring's type id, for an extra too: the table holds self[name] by type, the class its
+    // className named (a lookup on the worker's global was about 5 ms of the barrio's start).
+    const EntityClass = this._entityClassByType[typeId];
     let cfg;
-    if (extra) {
-      EntityClass = extra.className ? self[extra.className] : this._entityClassByType[typeId];
-      cfg = extra.spawnConfig;
+    if (at > 0) {
+      cfg = extras[at - 1].spawnConfig;
     } else {
-      EntityClass = this._entityClassByType[typeId];
       const xy = this._spawnXyScratch;
       xy.x = x;
       xy.y = y;

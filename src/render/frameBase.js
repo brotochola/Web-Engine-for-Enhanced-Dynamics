@@ -35,6 +35,29 @@ export const FRAME_GLOW = 4;
 export const FRAME_UNSCANNED = 8;
 
 /**
+ * E-378: what the engine's own built-ins hold where they are drawn solid or empty (atlasBuiltins.js drawBuiltin: _white an
+ * 8 x 8 white square, _empty a clear pixel), as a frame's base gives a scanned frame's: the atlas packs them without a
+ * scan, so they read as FRAME_UNSCANNED, and the barrio's faces on _white kept every pass that wants binary frames away
+ * (the edge pass's plain cull, the opaque passes). The gradients and circles are left unscanned (their edges are soft).
+ */
+export const BUILTIN_FRAME_TEXELS = Object.freeze({
+  _empty: Object.freeze({ texels: 0, solidTexels: 0 }),
+  _white: Object.freeze({ texels: 0, solidTexels: 64, solidRect: Object.freeze([0, 0, 8, 8]) }),
+});
+
+/**
+ * E-378: a frame's base with its texels where the atlas has none for it and it is a built-in that BUILTIN_FRAME_TEXELS
+ * knows (its json base otherwise, or undefined).
+ * @param {string} name the frame's name in the atlas
+ * @param {object|undefined} base its json base
+ * @returns {object|undefined}
+ */
+export function frameBaseWithBuiltinTexels(name, base) {
+  if (typeof base?.texels === 'number' || !Object.hasOwn(BUILTIN_FRAME_TEXELS, name)) return base;
+  return { ...(base || {}), ...BUILTIN_FRAME_TEXELS[name] };
+}
+
+/**
  * H-EDGE: the texture table's soft-or-glow bit (instancedSpriteBatch.js packTextureLutRgba), set for a frame that has a
  * texel of alpha 1 to 127 or a glowing one (or was not scanned): the frames whose pixels DX-DEPTH's edge pass may draw
  * with an opaque tint besides the soft edges linear filtering makes. A bit a frame, at its slot in its row (t % perRow),
@@ -100,6 +123,56 @@ export function frameSolidTexels(pixels, fx, fy, w, h) {
 }
 
 /**
+ * E-576: the largest rectangle of solid texels (alpha 255) in a frame's rectangle of an image's pixels (as
+ * frameSolidTexels reads them; outside the read rectangle is transparent), relative to the frame: [x, y, w, h], or null
+ * when no texel is solid. Where two are as large, the first found (rows top to bottom, then left to right).
+ * @param {{ data: Uint8ClampedArray, x: number, y: number, width: number, height: number }} pixels
+ * @param {number} fx
+ * @param {number} fy
+ * @param {number} w
+ * @param {number} h
+ * @returns {number[]|null}
+ */
+export function frameSolidRect(pixels, fx, fy, w, h) {
+  const data = pixels.data;
+  const iw = pixels.width;
+  const ox = fx - pixels.x;
+  const oy = fy - pixels.y;
+  const cols = Math.max(0, w | 0);
+  // Each column's run of solid texels ending at the row, and the stack of the largest-rectangle-in-a-histogram scan.
+  const run = new Int32Array(cols + 1);
+  const stack = new Int32Array(cols + 1);
+  let best = 0;
+  let bx = 0, by = 0, bw = 0, bh = 0;
+  for (let y = 0; y < h; y++) {
+    const iy = oy + y;
+    for (let x = 0; x < cols; x++) {
+      const ix = ox + x;
+      const solid = iy >= 0 && iy < pixels.height && ix >= 0 && ix < iw && data[(iy * iw + ix) * 4 + 3] === 255;
+      run[x] = solid ? run[x] + 1 : 0;
+    }
+    let top = 0;
+    for (let x = 0; x <= cols; x++) {
+      const r = x < cols ? run[x] : 0;
+      while (top > 0 && run[stack[top - 1]] >= r) {
+        const tall = run[stack[--top]];
+        const left = top > 0 ? stack[top - 1] + 1 : 0;
+        const area = tall * (x - left);
+        if (area > best) {
+          best = area;
+          bx = left;
+          by = y - tall + 1;
+          bw = x - left;
+          bh = tall;
+        }
+      }
+      stack[top++] = x;
+    }
+  }
+  return best > 0 ? [bx, by, bw, bh] : null;
+}
+
+/**
  * H-EDGE (E-448): a baked atlas's frames' `base.texels` and `base.solidTexels`, which a bake from before H-EDGE (or E-448) did
  * not write (Predator's: every frame read as FRAME_UNSCANNED, so neither DX-DEPTH's edge pass nor the opaque pass knew
  * one binary). Each frame without them gets frameAlphaKinds and frameSolidTexels of its rectangle in the atlas, read by
@@ -123,6 +196,9 @@ export function fillFrameTexels(json, readPixels) {
     const r = f.frame;
     const texels = typeof f.base?.texels === 'number' ? f.base.texels : frameAlphaKinds(pixels, r.x, r.y, r.w, r.h);
     f.base = { ...(f.base || {}), texels, solidTexels: frameSolidTexels(pixels, r.x, r.y, r.w, r.h) };
+    // E-576: its largest solid rectangle (WebGPU's inner draw), read with them.
+    const rect = frameSolidRect(pixels, r.x, r.y, r.w, r.h);
+    if (rect !== null) f.base.solidRect = rect;
   }
   return missing.length;
 }

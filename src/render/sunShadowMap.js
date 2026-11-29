@@ -60,6 +60,71 @@ export function sunMapTerms(towardsSun, out, maxLength = Infinity) {
 }
 
 /**
+ * DX-FACES: towards the sun in the floor's space (x, y, z), from its elevation and the shadows' direction on the screen (the
+ * floor's y drawn groundScaleY tall). The light pass's faceSun and the sunProjected layers' shift both start here.
+ * @param {number} elevationDeg Sun.elevation
+ * @param {number} shadowDirX Sun.shadowDirX
+ * @param {number} shadowDirY Sun.shadowDirY
+ * @param {number} groundScaleY config.camera.floorScaleY (0 or NaN taken as 1)
+ * @param {Float32Array|number[]} out x, y, z (out[3] is left as it is)
+ * @returns {number} the elevation's sine
+ */
+export function towardsSunInFloor(elevationDeg, shadowDirX, shadowDirY, groundScaleY, out) {
+  const a = (elevationDeg * Math.PI) / 180;
+  const sinE = Math.sin(a);
+  const cosE = Math.cos(a);
+  const dirX = shadowDirX;
+  const dirY = shadowDirY / (groundScaleY || 1);
+  const len = Math.sqrt(dirX * dirX + dirY * dirY) || 1;
+  out[0] = (-dirX / len) * cosE;
+  out[1] = (-dirY / len) * cosE;
+  out[2] = sinE;
+  return sinE;
+}
+
+/**
+ * The screen shift a px of a vertex's height (in screen px) lands it by, from the sun's terms: h screen px are
+ * h / heightScaleY px of height, which land (kx, ky) further each, the floor's y drawn groundScaleY tall. The sun's map
+ * moves a sunProjected layer's vertices by it (_drawVolumesInSunMap), and since N-468 the layer itself (sunProjectedShift).
+ * @param {ArrayLike<number>} terms sunMapTerms (kx, ky)
+ * @param {number} heightScaleY config.camera.heightScaleY (not above 0 taken as 1)
+ * @param {number} groundScaleY config.camera.floorScaleY (0 or NaN taken as 1)
+ * @param {Float32Array|number[]} out the shift: x, y (the rest left as it is)
+ * @returns {Float32Array|number[]} out
+ */
+export function volumeShiftFromTerms(terms, heightScaleY, groundScaleY, out) {
+  const hs = heightScaleY > 0 ? heightScaleY : 1;
+  const g = groundScaleY || 1;
+  out[0] = -terms[0] / hs;
+  out[1] = (-terms[1] * g) / hs;
+  return out;
+}
+
+const _towards = new Float32Array(4);
+const _terms = new Float32Array(4);
+
+/**
+ * N-468: how far a sunProjected layer's vertex moves on the screen per screen px of its height (the layer shader's
+ * uSunShadow.xy), as the sun's map lands that point (_drawVolumesInSunMap's terms, the same float32 steps): h screen px
+ * are h / heightScaleY px of height, which land (kx, ky) away a px of height along the sun's real elevation, no longer
+ * than maxLength, the floor's y drawn groundScaleY tall. A volume's shadow on its layer then has the length and the
+ * direction it has in the sun's map, under any camera.
+ * @param {number} elevationDeg Sun.elevation
+ * @param {number} shadowDirX Sun.shadowDirX
+ * @param {number} shadowDirY Sun.shadowDirY
+ * @param {number} groundScaleY config.camera.floorScaleY (0 or NaN taken as 1)
+ * @param {number} heightScaleY config.camera.heightScaleY (not above 0 taken as 1)
+ * @param {number} maxLength Sun.shadowMaxLengthRatio
+ * @param {Float32Array|number[]} out the shift: x, y
+ * @returns {Float32Array|number[]} out
+ */
+export function sunProjectedShift(elevationDeg, shadowDirX, shadowDirY, groundScaleY, heightScaleY, maxLength, out) {
+  towardsSunInFloor(elevationDeg, shadowDirX, shadowDirY, groundScaleY, _towards);
+  sunMapTerms(_towards, _terms, maxLength);
+  return volumeShiftFromTerms(_terms, heightScaleY, groundScaleY, out);
+}
+
+/**
  * N-317: how far past the screen the sun's map must reach, in its texels (left, top, right, bottom), so that every pixel on
  * the screen finds the landing of its sun ray in it. A pixel of height z (px of height) is drawn heightScaleY · z above its
  * foot, and its ray lands z · (kx, ky) away from that foot on the floor (the floor's y drawn groundScaleY tall), so on the

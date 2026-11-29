@@ -30,6 +30,8 @@ test('the GPU row title: the GPU, the backend and the opaque pass for that GPU',
   assert.equal(gpuRowTitle(scene(hd620)), 'GPU Intel(R) HD Graphics 620 · webgl · opaque pass off');
   assert.equal(gpuRowTitle(scene(hd620, true)), 'GPU Intel(R) HD Graphics 620 · webgl · opaque pass on');
   assert.equal(gpuRowTitle(scene(gtx, false)), 'GPU NVIDIA GeForce GTX 1650 · webgl · opaque pass off');
-  assert.equal(gpuRowTitle(scene({ ...gtx, backend: 'webgpu' })), 'GPU NVIDIA GeForce GTX 1650 · webgpu · opaque pass off (WebGL only)');
+  // E-569: WebGPU draws it too, by the same rule.
+  assert.equal(gpuRowTitle(scene({ ...gtx, backend: 'webgpu' })), 'GPU NVIDIA GeForce GTX 1650 · webgpu · opaque pass on');
+  assert.equal(gpuRowTitle(scene({ ...hd620, backend: 'webgpu' })), 'GPU Intel(R) HD Graphics 620 · webgpu · opaque pass off');
   assert.equal(gpuRowTitle({ gpu: null }), 'GPU', 'before the renderer reports its GPU');
 });

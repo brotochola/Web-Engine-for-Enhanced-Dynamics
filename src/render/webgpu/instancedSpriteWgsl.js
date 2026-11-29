@@ -1,6 +1,7 @@
 import { gpuStageF, gpuStageVF, pixiGroupsGpuLayout, pixiGroupsLayout } from './pixiMeshWgsl.js';
-import { gbufWordFromStaticsWgsl } from '../spriteIndexed.js';
+import { POSES_BINDING, gbufWordFromStaticsWgsl } from '../spriteIndexed.js';
 import { MAPS_TABLE_BINDING } from '../twinTexel.js';
+import { OPAQUE_RECTS_BINDING } from '../opaquePass.js';
 
 export function instancedSpriteShadowGpuProgram(GpuProgram, source, name) {
   if (!source) {
@@ -136,10 +137,58 @@ export function instancedSpriteGpuProgram(GpuProgram, source, fragEntry, name, {
 }
 
 /**
- * E-162: the indexed sprite program (spriteIndexed.js spriteIndexedWgsl), the sprite program's bindings and the
- * statics as group 2's binding 4, a read-only storage buffer; with `maps` the atlas's twin page as binding 5.
+ * E-569: the opaque pass's program (opaquePass.js opaqueVertexWgsl, opaqueFragmentWgsl), the sprite program's bindings and
+ * the batch's pose stream as group 2's binding 4, a read-only storage buffer; with `keyed` (opaqueSlotsVertexWgsl, a keyed
+ * frame drawn by its pose stream) the statics at binding 4 as the indexed program has them, then the pose stream at 5 and
+ * the slot stream at 6; E-567: with `poses` too (a keyed frame drawn by queue row: its pose stream holds each slot's queue
+ * row), the queue's pose columns at POSES_BINDING. E-576: with `inner` (opaquePass.js opaqueInnerWgsl, the inner draw),
+ * the frames' solid rectangles at OPAQUE_RECTS_BINDING and the atlas readable from the vertex stage too (its size and
+ * levels).
  */
-export function instancedSpriteIndexedGpuProgram(GpuProgram, source, fragEntry, name, { maps = false } = {}) {
+export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { keyed = false, poses = false, inner = false } = {}) {
+  if (!source) {
+    throw new Error('WeedJS: Instanced sprite WGSL was not loaded before GpuProgram creation.');
+  }
+  const vf = gpuStageVF();
+  const f = gpuStageF();
+  const group2 = keyed
+    ? { uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uStatics: 4, uOpPoses: 5, uOpSlots: 6 }
+    : { uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uOpPoses: 4 };
+  const rows = keyed && poses;
+  if (rows) group2.uPoses = POSES_BINDING;
+  if (inner) group2.uOpRects = OPAQUE_RECTS_BINDING;
+  const storage = (binding) => ({ binding, visibility: vf, buffer: { type: 'read-only-storage' } });
+  return GpuProgram.from({
+    name,
+    vertex: { source, entryPoint: 'mainVert' },
+    fragment: { source, entryPoint: 'mainFrag' },
+    layout: pixiGroupsLayout(group2),
+    gpuLayout: [
+      ...pixiGroupsGpuLayout(),
+      [
+        { binding: 0, visibility: inner ? vf : f, texture: { sampleType: 'float', viewDimension: '2d', multisampled: false } },
+        { binding: 1, visibility: f, sampler: { type: 'filtering' } },
+        {
+          binding: 2,
+          visibility: vf,
+          texture: { sampleType: 'unfilterable-float', viewDimension: '2d', multisampled: false },
+        },
+        { binding: 3, visibility: vf, buffer: { type: 'uniform' } },
+        ...(keyed ? [storage(4), storage(5), storage(6)] : [storage(4)]),
+        ...(rows ? [storage(POSES_BINDING)] : []),
+        ...(inner ? [storage(OPAQUE_RECTS_BINDING)] : []),
+      ],
+    ],
+  });
+}
+
+/**
+ * E-162: the indexed sprite program (spriteIndexed.js spriteIndexedWgsl), the sprite program's bindings and the
+ * statics as group 2's binding 4, a read-only storage buffer; with `maps` the atlas's twin page as binding 5. E-567:
+ * with `poses` (spriteRowsWgsl, a keyed frame drawn by queue row) the queue's pose columns at POSES_BINDING, read-only
+ * storage too.
+ */
+export function instancedSpriteIndexedGpuProgram(GpuProgram, source, fragEntry, name, { maps = false, poses = false } = {}) {
   if (!source) {
     throw new Error('WeedJS: Instanced sprite WGSL was not loaded before GpuProgram creation.');
   }
@@ -152,6 +201,7 @@ export function instancedSpriteIndexedGpuProgram(GpuProgram, source, fragEntry, 
     group2.uMaps = 5;
     group2.uMapsLut = MAPS_TABLE_BINDING;
   }
+  if (poses) group2.uPoses = POSES_BINDING;
   return GpuProgram.from({
     name,
     vertex: { source, entryPoint: 'mainVert' },
@@ -170,6 +220,7 @@ export function instancedSpriteIndexedGpuProgram(GpuProgram, source, fragEntry, 
         { binding: 3, visibility: vf, buffer: { type: 'uniform' } },
         { binding: 4, visibility: vf, buffer: { type: 'read-only-storage' } },
         ...(maps ? [mapsBinding(f), mapsTableBinding(vf)] : []),
+        ...(poses ? [{ binding: POSES_BINDING, visibility: vf, buffer: { type: 'read-only-storage' } }] : []),
       ],
     ],
   });

@@ -26,6 +26,11 @@
  * pixels' depth (gl_FragDepth), every other instance the depth its vertices wrote, so its fragments keep the early depth
  * test (E-378). The batch draws the vertex-depth one first (InstancedSpriteBatch's vdepthMesh).
  *
+ * N-450: a sprite's foot is where the painter sorts it, not always where it is drawn. A decoration that is no face carries
+ * how far below its drawn y that is (its y plus sortOffsetY, or its parent's sort line plus sortOffsetY: a water tank on a
+ * roof, sorted at its house's front) in its row's V tile offset (depthFootCode); without it the roof's plane, nearer than
+ * the tank's drawn y, hid it.
+ *
  * WebGL (pixelDepthVertex, pixelDepthFragment) and WebGPU (pixelDepthWgsl).
  */
 
@@ -48,6 +53,70 @@ export const PIXEL_DEPTH_PAINTER_STEPS = 128;
  * stands that close to it.
  */
 export const FACE_INNER_Z_TIE = 0.25;
+
+/**
+ * N-450: the depth foot code, which pre-render's emit writes in the V tile offset of each decoration row that is no face
+ * (its U 0, untiled: wasm/preRenderEmit.c depth_foot_code, this function's twin), where the camera may draw pixel depth:
+ * how far below its drawn y (world px) the painter sorts it, DEPTH_FOOT_BIAS + that · DEPTH_FOOT_UNITS rounded half up,
+ * within 24 bits (the GPU reads the offset as code / 65536, exact in a float32). 0: none, the foot is the drawn y. The
+ * depth programs add it to the instance's y (DEPTH_FOOT_GLSL, DEPTH_FOOT_WGSL).
+ */
+export const DEPTH_FOOT_UNITS = 256;
+export const DEPTH_FOOT_BIAS = 8388608;
+export const DEPTH_FOOT_MAX = 16777215;
+
+/**
+ * The code of a foot `dy` world px below the drawn y (a float32, as DecorationComponent.depthFootDy holds it); 0 when it
+ * rounds to 0 or is not a number.
+ * @param {number} dy
+ * @returns {number}
+ */
+export function depthFootCode(dy) {
+  const r = Math.floor(Math.fround(dy) * DEPTH_FOOT_UNITS + 0.5);
+  if (!(r !== 0 && r === r)) return 0;
+  if (r <= -DEPTH_FOOT_BIAS) return 1;
+  if (r >= DEPTH_FOOT_MAX - DEPTH_FOOT_BIAS) return DEPTH_FOOT_MAX;
+  return DEPTH_FOOT_BIAS + r;
+}
+
+/**
+ * The y the depth programs stand an instance on (DEPTH_FOOT_GLSL in JS, from a render-queue row): its y, plus its foot
+ * code's px where it carries one (no tile multiplier, U 0, V a code).
+ * @param {number} y the row's y
+ * @param {number} tileMulX
+ * @param {number} tileMulY
+ * @param {number} tileOffU the row's U tile offset (the queue's u32)
+ * @param {number} tileOffV its V tile offset
+ * @returns {number}
+ */
+export function depthFootY(y, tileMulX, tileMulY, tileOffU, tileOffV) {
+  const fy = Math.fround(y);
+  if (tileOffV === 0 || tileOffU !== 0 || tileMulX !== 0 || tileMulY !== 0) return fy;
+  return Math.fround(fy + (tileOffV - DEPTH_FOOT_BIAS) / DEPTH_FOOT_UNITS);
+}
+
+/**
+ * N-450 (GLSL, in a sprite vertex after its place): the local depthFootY, the world y of the foot the instance stands on
+ * for the depth: its y, or with a depth foot code (depthFootCode: U 0, untiled) the painter's foot.
+ */
+const DEPTH_FOOT_GLSL = `
+  // N-450: the foot the painter sorts this sprite at (pixelDepth.js depthFootCode).
+  float depthFootY = aInstXY.y;
+  {
+    uint dfFoot = uint(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
+    if (dfFoot != 0u && aInstTileOff.x == 0.0 && aInstTileInv == vec2(0.0)) {
+      depthFootY += (float(dfFoot) - ${DEPTH_FOOT_BIAS}.0) / ${DEPTH_FOOT_UNITS}.0;
+    }
+  }`;
+
+/** DEPTH_FOOT_GLSL in WGSL (the vertex's `depthFootY`). */
+const DEPTH_FOOT_WGSL = `  // N-450: the foot the painter sorts this sprite at (pixelDepth.js depthFootCode).
+  var depthFootY = aInstXY.y;
+  let dfFoot = u32(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
+  if (dfFoot != 0u && aInstTileOff.x == 0.0 && all(aInstTileInv == vec2<f32>(0.0))) {
+    depthFootY += (f32(dfFoot) - ${DEPTH_FOOT_BIAS}.0) / ${DEPTH_FOOT_UNITS}.0;
+  }
+`;
 
 /** The terms the programs read (uDepth): 1 / floorScaleY, heightScaleY, the view's nearest-to-north floor y, 1 / range. */
 export function pixelDepthTerms(out, floorScaleY, heightScaleY, viewTopY, viewHeight, margin = PIXEL_DEPTH_MARGIN) {
@@ -137,12 +206,13 @@ const FIRST_INSTANCE_DECL = 'uniform int uWeedFirstInstance;\n';
 const firstInstanceDecl = (source) => (source.includes(FIRST_INSTANCE_DECL) ? '' : FIRST_INSTANCE_DECL);
 
 /**
- * facesDepthGlsl's work without its outputs (GLSL, in a sprite vertex after its place): the locals depthFloor and
- * depthPainter, from uDepth (x: 1 / floorScaleY, y: heightScaleY; a uniform, or a local of that name).
+ * facesDepthGlsl's work without its outputs (GLSL, in a sprite vertex after its place, and after DEPTH_FOOT_GLSL): the
+ * locals depthFloor and depthPainter, from uDepth (x: 1 / floorScaleY, y: heightScaleY; a uniform, or a local of that
+ * name).
  */
 function facesDepthCoreGlsl(gbuf) {
   return `
-  float depthFloor = aInstXY.y * uDepth.x;
+  float depthFloor = depthFootY * uDepth.x;
   float depthPainter = ${PAINTER_STEP_GLSL};
   {
     uint dfCode = uint(aInstTileOff.x * ${FACE_CODE_SCALE}.0 + 0.5);
@@ -221,7 +291,7 @@ export function pixelDepthVertex(source, { gbuf = false, faces = false, cull = '
     )
     .replace(
       pos,
-      () => `${pos}\n  vFootFloor = aInstXY.y * uDepth.x;\n${FOOT_RY_GLSL}\n  vPainter = vec2(${PAINTER_STEP_GLSL}, abs(aInstScale.y));\n  vMapsWin = twinWindow(tid);` +
+      () => `${pos}${DEPTH_FOOT_GLSL}\n  vFootFloor = depthFootY * uDepth.x;\n${FOOT_RY_GLSL}\n  vPainter = vec2(${PAINTER_STEP_GLSL}, abs(aInstScale.y));\n  vMapsWin = twinWindow(tid);` +
         (gbuf ? '\n  vDepthWord = aInstGbuf.xy;' : '') + plainGlsl(gbuf) + plainEdgeCull +
         (faces ? facesDepthGlsl(gbuf) + cullGlsl(cull, gbuf) : ''),
     );
@@ -282,7 +352,9 @@ function depthBodyGlsl({ edge, gbuf, faces }) {
     vec2 uvd = weedUv();
     float ad = texture(uTexture, uvd).a * abs(vColor.a);
     if (${EARLY_DISCARD(edge)}) discard;
-    vec4 md = twinTexel(uvd, vMapsWin);
+    // E-422: only a frame with heights reads the twin page (one without keeps its surface's place below); the heights mark
+    // implies a window (mapsTable.js), so this one test is the read's only branch.
+    vec4 md = twinHeights(vMapsWin) ? twinRaw(twinCoord(uvd, vMapsWin)) : vec4(0.0);
     float zd = twinZ(md) * vPainter.y;
     // DX-UNSHADED: an unshaded sheet's pixel (the maps table's mark) or entity's writes no depth: the edge pass draws it.
     bool glow = twinUnshaded(vMapsWin);
@@ -368,7 +440,9 @@ fn weedPixelDepth(in: VertexOut, edge: bool) -> vec2<f32> {
   let uvd = weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff);
   let ad = textureSample(uTexture, uSampler, uvd).a * abs(in.vColor.a);
   if (select(${EARLY_DISCARD(false)}, ${EARLY_DISCARD(true, 'in.vPlain')}, edge)) { discard; }
-  let md = twinTexel(uvd, in.vMapsWin);
+  // E-422: only a frame with heights reads the twin page, one test (the GLSL's twin).
+  var md = vec4<f32>(0.0);
+  if (twinHeights(in.vMapsWin)) { md = twinRaw(twinCoord(uvd, in.vMapsWin)); }
   let zd = twinZ(md) * in.vDepthFoot.z;
   var glow = twinUnshaded(in.vMapsWin);
   var band = 0.0;
@@ -436,9 +510,12 @@ function facesDepthWgsl(gbuf, cull) {
 ${keep}`;
 }
 
-/** facesDepthCoreGlsl in WGSL: the locals depthFloor and depthPainter, from uniforms.uDepth (after the sprite's place). */
+/**
+ * facesDepthCoreGlsl in WGSL: the locals depthFloor and depthPainter, from uniforms.uDepth (after the sprite's place, and
+ * after DEPTH_FOOT_WGSL).
+ */
 function facesDepthCoreWgsl(gbuf) {
-  return `  var depthFloor = aInstXY.y * uniforms.uDepth.x;
+  return `  var depthFloor = depthFootY * uniforms.uDepth.x;
   var depthPainter = f32(weedInstance & ${PIXEL_DEPTH_PAINTER_STEPS - 1}u);
   let dfCode = u32(aInstTileOff.x * ${FACE_CODE_SCALE}.0 + 0.5);
   if (dfCode != 0u && all(aInstTileInv == vec2<f32>(0.0))) {
@@ -503,7 +580,7 @@ export function pixelDepthWgsl(source, { gbuf = false, faces = false, cull = 'no
     out,
     '  out.position = vec4<f32>(clip.xy, aInstDepth, 1.0);\n',
     // N-194: z, the sprite's |scale y|, by which its twin's heights (frame px) become world heights.
-    `${FOOT_RY_WGSL}  out.vDepthFoot = vec4<f32>(aInstXY.y * uniforms.uDepth.x, f32(weedInstance & ${PIXEL_DEPTH_PAINTER_STEPS - 1}u), abs(aInstScale.y), footRy);\n` +
+    `${DEPTH_FOOT_WGSL}${FOOT_RY_WGSL}  out.vDepthFoot = vec4<f32>(depthFootY * uniforms.uDepth.x, f32(weedInstance & ${PIXEL_DEPTH_PAINTER_STEPS - 1}u), abs(aInstScale.y), footRy);\n` +
       (gbuf ? '  out.vDepthWord = aInstGbuf.xy;\n' : '') + '  out.vMapsWin = twinWindow(tid);\n' + plainWgsl(gbuf) +
       plainEdgeCull + (faces ? facesDepthWgsl(gbuf, cull) : ''),
     'out.position',
@@ -567,19 +644,92 @@ function gbufOnce(text, find, add, what) {
 }
 
 /**
+ * E-378: the G-buffer pass in two programs, as the colour pass's opaque one is (DX-FACEDEPTH): a texel's depth is per
+ * pixel only where its frame has heights, and a program that writes gl_FragDepth turns early depth off for every one of
+ * its fragments. GBUF_SPLIT_PIXEL is the program as N-274 made it, over the instances whose depth is per pixel;
+ * GBUF_SPLIT_VERTEX the others, their depth written by the vertex (gl_Position.z), so a texel behind one already drawn is
+ * rejected before its fragment runs. A vertex's depth is the one its fragments worked out: a frame without heights stands
+ * at its vertex's floor place (a face's plane, the floor, its foot), which is linear on the screen with faces (the
+ * continuous formula); without faces the formula steps, so there only an instance on its foot (no face, not lying on the
+ * floor) is the vertex program's, its depth one value over its quad. Each program sends the other's instances off the
+ * target first thing in its vertex.
+ */
+export const GBUF_SPLIT_NONE = 0;
+export const GBUF_SPLIT_PIXEL = 1;
+export const GBUF_SPLIT_VERTEX = 2;
+
+/**
+ * E-378 (GLSL, right after the sprite vertex's `tid`): an instance the program does not draw goes off the target, before
+ * any other work. `vertex`: the program keeps the instances whose depth is their vertices' (GBUF_SPLIT_VERTEX); else the
+ * others. `faces`: the batch's depth reads faces (the continuous formula).
+ */
+function gbufSplitCullGlsl(vertex, faces) {
+  const stepped = faces
+    ? ''
+    : `
+    uint gbufFace = uint(aInstTileOff.x * ${FACE_CODE_SCALE}.0 + 0.5);
+    uint gbufWord = uint(aInstGbuf.x + 0.5);
+    if ((gbufFace != 0u && aInstTileInv == vec2(0.0)) || ((gbufWord & 65535u) != 0u && ((gbufWord >> 18u) & 1u) != 0u)) gbufVertex = false;`;
+  return `  {
+    // E-378: whether this instance's depth is its vertices' (pixelDepth.js GBUF_SPLIT_VERTEX).
+    bool gbufVertex = !twinHeights(twinWindow(tid));${stepped}
+    if (${vertex ? '!gbufVertex' : 'gbufVertex'}) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      return;
+    }
+  }
+`;
+}
+
+/** gbufSplitCullGlsl in WGSL (right after mainVert's `tid`, its `out` declared). */
+function gbufSplitCullWgsl(vertex, faces) {
+  const stepped = faces
+    ? ''
+    : `
+    let gbufFace = u32(aInstTileOff.x * ${FACE_CODE_SCALE}.0 + 0.5);
+    let gbufWord = u32(aInstGbuf.x + 0.5);
+    if ((gbufFace != 0u && all(aInstTileInv == vec2<f32>(0.0))) || ((gbufWord & 65535u) != 0u && ((gbufWord >> 18u) & 1u) != 0u)) { gbufVertex = false; }`;
+  return `  {
+    // E-378: whether this instance's depth is its vertices' (pixelDepth.js GBUF_SPLIT_VERTEX).
+    var gbufVertex = !twinHeights(twinWindow(tid));${stepped}
+    if (${vertex ? '!gbufVertex' : 'gbufVertex'}) {
+      out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+      return out;
+    }
+  }
+`;
+}
+
+/**
  * N-274: the G-buffer's vertex shader (faceMap.js faceMapVertex with words) with each vertex's floor place and painter step
  * (vGbufFloor, vGbufPainter), as the colour pass's depth has them (facesDepthCoreGlsl).
+ * E-378: `split` GBUF_SPLIT_PIXEL or GBUF_SPLIT_VERTEX, one of the pass's two programs (gbufSplitCullGlsl); the vertex one
+ * writes the depth in gl_Position.z, by the formula `faces` picks (gbufDepthFragment's).
  * @param {string} source
+ * @param {{ split?: number, faces?: boolean }} [opts]
  * @returns {string}
  */
-export function gbufDepthVertex(source) {
+export function gbufDepthVertex(source, { split = GBUF_SPLIT_NONE, faces = true } = {}) {
   const main = 'void main() {\n';
   if (!hasOnce(source, main)) throw new Error('WeedJS: the G-buffer\'s depth needs the face map\'s shader (main)');
-  const out = source.replace(main, () => `out float vGbufFloor;\nflat out vec3 vGbufPainter;\n${firstInstanceDecl(source)}${main}`);
+  let out = source.replace(main, () => `out float vGbufFloor;\nflat out vec3 vGbufPainter;\n${firstInstanceDecl(source)}${main}`);
+  if (split !== GBUF_SPLIT_NONE) {
+    out = gbufOnce(out, '  int tid = int(aInstTexId + 0.5);\n', gbufSplitCullGlsl(split === GBUF_SPLIT_VERTEX, faces), 'its tid');
+  }
+  const z = split === GBUF_SPLIT_VERTEX
+    ? `    // E-378: this vertex's depth, as gbufDepthFragment works it out for its fragments.
+    {
+      float band = min(aInstGbuf.y, ${PIXEL_DEPTH_BANDS - 1}.0);
+      float u = clamp((depthFloor - uDepth.z) * uDepth.w, 0.0, 1.0);
+      float painter = depthPainter;
+      gl_Position.z = (${faces ? DEPTH_FORMULA_FACES : DEPTH_FORMULA}) * 2.0 - 1.0;
+    }
+`
+    : '';
   return gbufOnce(
     out,
     'vTileOff = aInstTileOff;\n',
-    `  {\n    ${GBUF_DEPTH_TERMS_GLSL}${facesDepthCoreGlsl(true)}\n${GBUF_FOOT_RY_GLSL}\n    vGbufFloor = depthFloor;\n    // N-262: the painter step, the sprite's foot on the floor and its feet's half depth (the colour pass's clamp)\n    vGbufPainter = vec3(depthPainter, aInstXY.y * uDepth.x, gbufFootRy);\n  }\n`,
+    `  {\n    ${GBUF_DEPTH_TERMS_GLSL}${DEPTH_FOOT_GLSL}${facesDepthCoreGlsl(true)}\n${GBUF_FOOT_RY_GLSL}\n    vGbufFloor = depthFloor;\n    // N-262: the painter step, the sprite's foot on the floor and its feet's half depth (the colour pass's clamp)\n    vGbufPainter = vec3(depthPainter, depthFootY * uDepth.x, gbufFootRy);\n${z}  }\n`,
     'vTileOff',
   );
 }
@@ -670,11 +820,14 @@ struct WeedUnshadedOut {
  * N-274: gbufDepthVertex and gbufDepthFragment in WGSL, over faceMap.js faceMapWgsl with words (indexed or not): the
  * floor place and painter step out of the vertex (locations 8 and 14, free in the face map's), and the one pass's entry
  * (mainFragGbuf) writing the depth (@builtin(frag_depth)).
+ * E-378: `split` as gbufDepthVertex's. The vertex program's module (GBUF_SPLIT_VERTEX) writes the depth in out.position.z
+ * and its entries write none (one vertex entry serves every entry of a module: the other program has its own).
  * @param {string} source
- * @param {{ faces?: boolean }} [opts] whether the batch's depth reads faces (the colour pass's formula, N-266)
+ * @param {{ faces?: boolean, split?: number }} [opts] `faces`: whether the batch's depth reads faces (the colour pass's
+ *   formula, N-266)
  * @returns {string}
  */
-export function gbufDepthWgsl(source, { faces = true } = {}) {
+export function gbufDepthWgsl(source, { faces = true, split = GBUF_SPLIT_NONE } = {}) {
   let out = gbufOnce(
     source,
     '  @location(5) vTileOff: vec2<f32>,\n',
@@ -684,12 +837,26 @@ export function gbufDepthWgsl(source, { faces = true } = {}) {
   if (!out.includes('@builtin(instance_index) weedInstance: u32')) {
     out = gbufOnce(out, '  @location(1) aInstXY: vec2<f32>,\n', '  @builtin(instance_index) weedInstance: u32,\n', 'aInstXY');
   }
+  if (split !== GBUF_SPLIT_NONE) {
+    out = gbufOnce(out, '  let tid = i32(aInstTexId + 0.5);\n', gbufSplitCullWgsl(split === GBUF_SPLIT_VERTEX, faces), 'its tid');
+  }
+  const z = split === GBUF_SPLIT_VERTEX
+    ? `    // E-378: this vertex's depth, as weedGbufDepth works it out for its fragments.
+    {
+      let band = min(aInstGbuf.y, ${PIXEL_DEPTH_BANDS - 1}.0);
+      let u = clamp((depthFloor - weedDepth.z) * weedDepth.w, 0.0, 1.0);
+      let painter = depthPainter;
+      out.position.z = ${faces ? DEPTH_FORMULA_FACES : DEPTH_FORMULA};
+    }
+`
+    : '';
   out = gbufOnce(
     out,
     '  out.position = vec4<f32>(clip.xy, aInstDepth, 1.0);\n',
-    `  {\n    ${GBUF_DEPTH_TERMS_WGSL}\n${facesDepthCoreWgsl(true).split('uniforms.uDepth').join('weedDepth')}\n${FOOT_RY_WGSL}    out.vGbufFloor = depthFloor;\n    // N-262: the painter step, the foot and its feet's half depth (the colour pass's clamp).\n    out.vGbufPainter = vec3<f32>(depthPainter, aInstXY.y * weedDepth.x, footRy);\n  }\n`,
+    `  {\n    ${GBUF_DEPTH_TERMS_WGSL}\n${DEPTH_FOOT_WGSL}${facesDepthCoreWgsl(true).split('uniforms.uDepth').join('weedDepth')}\n${FOOT_RY_WGSL}    out.vGbufFloor = depthFloor;\n    // N-262: the painter step, the foot and its feet's half depth (the colour pass's clamp).\n    out.vGbufPainter = vec3<f32>(depthPainter, depthFootY * weedDepth.x, footRy);\n${z}  }\n`,
     'out.position',
   );
+  if (split === GBUF_SPLIT_VERTEX) return out;
   out = gbufOnce(out, '  @location(1) ids: vec4<f32>,\n', '  @builtin(frag_depth) depth: f32,\n', 'the one pass\'s outputs');
   out = gbufOnce(out, 'fn mainFragGbuf(in: VertexOut) -> WeedGbufOut {\n  var o: WeedGbufOut;\n', '  o.depth = weedGbufDepth(in);\n', 'mainFragGbuf');
   // N-266: the unshaded pass's entry, where the module has one, writes the same depth (a texel under half covered cut).

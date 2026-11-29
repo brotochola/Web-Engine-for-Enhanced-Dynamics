@@ -4,7 +4,7 @@ Generic WebGPU compute on a custom layer. The engine packs Box2D colliders, allo
 
 Look fragment samples the last compute write as `uTexture` (fullscreen quad). Collider geometry never becomes draw vertices.
 
-Set `renderer: { backend: 'webgpu' }` on any scene that uses `shader.compute`. Other demos in this repo use `'webgl'` and GLSL `.frag` looks.
+A scene that uses `shader.compute` draws with WebGPU: left unset, `renderer.backend` takes WebGPU for it (one console line says why), and `'webgpu'` says so outright. `'webgl'` with a compute layer throws. A scene without compute layers or WGSL-only looks draws with WebGL by default, with GLSL `.frag` looks.
 
 ## Config
 
@@ -22,7 +22,7 @@ static assets = {
 };
 
 static config = {
-  renderer: { backend: 'webgpu' },
+  renderer: { backend: 'webgpu' }, // unset would take WebGPU too, for the compute layer
   layers: {
     fire: {
       zIndex: 6,
@@ -264,6 +264,6 @@ uniforms: {
 - `label` / `tip` → display name / tooltip; `negate: true` shows and edits `-value`
 - No hints → plain number input(s). Reserved uniforms show as read-only live values under "Engine (auto-fed)".
 
-Engine default `renderer.backend` is `webgpu`. Compute layers require WebGPU. Look shaders must be WGSL on WebGPU and GLSL (`.frag`) on WebGL. A WebGL scene with `shader.compute` throws. Missing GPU device throws at Pixi init when the scene requested WebGPU.
+Unset, `renderer.backend` is WebGL, or WebGPU when the scene needs it (a compute layer, or a look shader with only a WGSL version; one console line says why). Compute layers require WebGPU. Look shaders must be WGSL on WebGPU and GLSL (`.frag`) on WebGL. A scene with `renderer.backend: 'webgl'` and `shader.compute` throws. Missing GPU device throws at Pixi init when the scene draws with WebGPU.
 
 Compute `step()` runs on the pixi ticker. When `GameEngine.setPresenting(false)` (hidden tab), the renderer consumes the queue and returns before any dispatch. `step` also reads the presenting SAB and skips `queue.submit` if the document is already hidden or unloading. F5 / close terminates the renderer worker instead of unconfiguring a hot queue. Leaving a heavy lattice submitting in the background TDRs Chrome. Spec: [WORKERS_ARCHITECTURE.md](./WORKERS_ARCHITECTURE.md#presenting-vs-pause).
