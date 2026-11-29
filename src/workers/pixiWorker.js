@@ -246,7 +246,7 @@ import {
 import { EntityChunks, RegionQuads } from '../render/gpuParticleChunks.js';
 import { texRecordRangeGl } from '../render/gpuParticleBatch.js';
 import { LagMeter, stampNow } from '../util/latencyStamp.js';
-import { addWaitMs, waitMeterMs } from '../util/waitMeter.js';
+import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
 import { withShaderChunks } from '../render/shaderChunks.js';
 
 // Import PixiJS 8 library (ES6 module with named exports)
@@ -2280,16 +2280,24 @@ class PixiRenderer extends AbstractWorker {
     this._queueWaitLastStart = now;
     if (last === last) {
       const gap = now - last;
-      if (gap > 0 && gap < 100) this._queueWaitPeriodMs = this._queueWaitPeriodMs === this._queueWaitPeriodMs
-        ? this._queueWaitPeriodMs * 0.9 + gap * 0.1 : gap;
+      if (gap > 0 && gap < 100) {
+        const est = this._queueWaitPeriodMs;
+        // N-171: a gap that spans several vsyncs (a paced tick, a frame run long) is that many periods; averaged in
+        // whole it stretched the period, and the next budgets with it, after every lost frame.
+        const vsyncs = est === est ? (gap / est + 0.5) | 0 : 1;
+        this._queueWaitPeriodMs = est === est ? est * 0.9 + (gap / (vsyncs > 1 ? vsyncs : 1)) * 0.1 : gap;
+      }
     }
     if (frame < this._queueWaitOffUntil) return readyFrame;
     const period = this._queueWaitPeriodMs === this._queueWaitPeriodMs ? this._queueWaitPeriodMs : 1000 / 60;
     const step = this._queueWaitStepMs === this._queueWaitStepMs ? this._queueWaitStepMs : period;
     const budget = period - step - 1;
     if (!(budget > 0.5)) return readyFrame;
-    const r = Atomics.wait(this.renderQueueSync, 0, readyFrame, budget > period * 0.75 ? period * 0.75 : budget);
-    addWaitMs(performance.now() - now);
+    const timeout = budget > period * 0.75 ? period * 0.75 : budget;
+    const r = Atomics.wait(this.renderQueueSync, 0, readyFrame, timeout);
+    const waited = performance.now() - now;
+    addWaitMs(waited);
+    noteWaitEnd(waited, timeout);
     // Only a timeout turns the waits off. Windows rounds a wait of a millisecond or more up to its timer period (about
     // 15 ms), so a queue a little past the budget is taken: turning the waits off for it cost liquidFunQueryStressScene
     // its chain (N-146: input lag 35 -> 50 ms, the frames presented the same).

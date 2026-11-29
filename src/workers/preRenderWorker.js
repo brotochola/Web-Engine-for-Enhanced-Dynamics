@@ -156,7 +156,7 @@ import { Messages, MESSAGE_ANIMATION_END } from '../core/messages.js';
 import { staticSceneryGen } from '../core/staticScenery.js';
 import { StaticSceneryGrid } from '../render/staticSceneryGrid.js';
 import { bindMeshPoseList, writeMeshPoseList } from '../util/meshPoseList.js';
-import { addWaitMs, waitMeterMs } from '../util/waitMeter.js';
+import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
 import { memoryFence } from '../util/memoryFence.js';
 
@@ -2681,8 +2681,13 @@ class PreRenderWorker extends AbstractWorker {
         this._poseWaitLastStart = now;
         if (last === last) {
             const gap = now - last;
-            if (gap > 0 && gap < 100) this._poseWaitPeriodMs = this._poseWaitPeriodMs === this._poseWaitPeriodMs
-                ? this._poseWaitPeriodMs * 0.9 + gap * 0.1 : gap;
+            if (gap > 0 && gap < 100) {
+                const est = this._poseWaitPeriodMs;
+                // N-171: a gap that spans several vsyncs (a backpressure skip, a frame run long) is that many periods;
+                // averaged in whole it stretched the period, and the next budgets with it, after every lost frame.
+                const vsyncs = est === est ? (gap / est + 0.5) | 0 : 1;
+                this._poseWaitPeriodMs = est === est ? est * 0.9 + (gap / (vsyncs > 1 ? vsyncs : 1)) * 0.1 : gap;
+            }
         }
         // The workers wake together, so the pose out at this frame's start is physics's of a vsync earlier: wait for
         // the one it publishes this vsync.
@@ -2696,7 +2701,9 @@ class PreRenderWorker extends AbstractWorker {
         // _latchPose(true) would, or physics holds its publish and this wait runs out.
         if (Atomics.load(sync, 1) < ready) Atomics.store(sync, 1, ready);
         const r = Atomics.wait(sync, 0, ready, budget);
-        addWaitMs(performance.now() - now);
+        const waited = performance.now() - now;
+        addWaitMs(waited);
+        noteWaitEnd(waited, budget);
         // Only a timeout turns the waits off. Windows rounds a wait of a millisecond or more up to its timer period
         // (about 15 ms), so a pose a little past the budget is taken: turning the waits off for it cost
         // liquidFunQueryStressScene its chain (N-146: input lag 35 -> 50 ms, the frames presented the same).

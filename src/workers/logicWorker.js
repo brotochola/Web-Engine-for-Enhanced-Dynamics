@@ -93,7 +93,7 @@ import { gpuLogicWriterSlot } from '../util/gpuParticleLayout.js';
 import { auditFields } from '../core/debug/devChecks.js';
 import { STAMP_INPUT, STAMP_LOGIC } from '../util/latencyStamp.js';
 import { TIME_ORIGIN } from '../util/frameClock.js';
-import { addWaitMs } from '../util/waitMeter.js';
+import { addWaitMs, noteWaitEnd } from '../util/waitMeter.js';
 
 /** DX-GUARDS E2: the instance devChecks audits for a class. */
 const firstActiveInstance = (EntityClass) => EntityClass.getFirstActiveInstance();
@@ -1332,6 +1332,7 @@ class LogicWorker extends AbstractWorker {
     Atomics.wait(chain, 1, gen, budget);
     const waited = performance.now() - now;
     addWaitMs(waited);
+    noteWaitEnd(waited, budget);
     if (waited < budget) {
       this._inputWaitMisses = 0;
     } else if (++this._inputWaitMisses >= 4) {
