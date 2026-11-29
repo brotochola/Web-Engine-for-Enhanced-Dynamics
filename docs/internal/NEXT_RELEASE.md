@@ -68,6 +68,9 @@ Since v0.16.0:
   heights kept the old blend.
 - **Lights and shadows on WebGPU send less** (E-562): the sun's and the lamps' casters go keyed on WebGPU as they did on
   WebGL. Predator with light3d on WebGPU: the renderer 7.0 to 4.4 ms a frame, pre-render 6.9 to 4.4.
+- **Light edges in three draws instead of five** (E-575): where the GPU blends with two sources (most do), each light half
+  draws its unshaded half with it. The barrio's light-edge composite: 0.72 to 0.59 ms a frame on an integrated Radeon, 0.66
+  to 0.51 on a GTX 1650; Predator with light3d at night 1.01 to 0.78 on the Radeon. Pictures are the same.
 - **Opaque sprites are drawn front to back on WebGPU too** (E-569): the opaque pass WebGL had (E-448), which lets the
   GPU skip what is hidden, now runs on WebGPU. bunnyMark at 250 000 on WebGPU: 60 frames a second instead of 38 on a GTX
   1650, 19.6 instead of 14.2 on an integrated Radeon (WebGL: 60 and 20.5). Pictures are the same.
