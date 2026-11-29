@@ -109,6 +109,9 @@ Since v0.16.0:
 - **No contact or trigger event is lost in a busy step** (N-474): past 10 000 contact begins (or ends, or sensor events)
   in one physics step, or past 128 hits, the rest were dropped (with a count and a warning, except hits). The buffers now
   grow to the step's events while Box2D's memory has room; what still does not fit is counted and warned as before.
+- **No joint break is lost in a burst** (N-476): past 256 joint events in one physics step the rest were dropped with no
+  count, and more than 1 024 joints breaking at once overran the break ring. Both now hold what a step produces; what
+  Box2D's memory cannot hold is counted and warned once.
 - **Fixed: Pixi's "textureSource destroyed" warnings** (N-475): the sun's shadow map, when it moved or the canvas was
   resized, and the floor caches on WebGPU, let go of a texture while a bind group still held it. Nothing drew wrong;
   the warning is gone.
