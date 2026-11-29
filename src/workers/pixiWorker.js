@@ -195,7 +195,7 @@ import { createStaticsScatterGpu, scatterStaticsGpu } from '../render/webgpu/sta
 import { createPrivateArena } from '../render/sharedCopy.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
 import { FrameEncoder } from '../render/webgpu/frameEncoder.js';
-import { OPAQUE_POSE_TEXELS, opaquePassOn } from '../render/opaquePass.js';
+import { OPAQUE_POSE_TEXELS, opaqueFragmentsKept, opaquePassOn } from '../render/opaquePass.js';
 import {
   GPU_UNKNOWN, gpuClassOf, gpuVendorOf, offscreenWebglRendererName, webglRendererName, webgpuGpu,
 } from '../render/gpuClass.js';
@@ -2206,6 +2206,8 @@ class PixiRenderer extends AbstractWorker {
         // E-201: a by-row keyed batch's pose texture data (four blocks).
         + (keyed !== null && this._keyedPosesByRow ? poseBlockFloats(maxItems) * 4 : 0)),
     });
+    // N-472: the opaque pass pays by this GPU's costs.
+    this.entitiesBatch.setOpaqueKept(opaqueFragmentsKept(this._gpuClass, this._gpuVendor));
     this.spriteMesh = this.entitiesBatch.mesh;
 
     if (!this._lightGlowAdd) {
