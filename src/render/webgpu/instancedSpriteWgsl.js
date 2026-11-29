@@ -136,6 +136,44 @@ export function instancedSpriteGpuProgram(GpuProgram, source, fragEntry, name, {
 }
 
 /**
+ * E-569: the opaque pass's program (opaquePass.js opaqueVertexWgsl, opaqueFragmentWgsl), the sprite program's bindings and
+ * the batch's pose stream as group 2's binding 4, a read-only storage buffer; with `keyed` (opaqueSlotsVertexWgsl, a keyed
+ * frame drawn by its pose stream) the statics at binding 4 as the indexed program has them, then the pose stream at 5 and
+ * the slot stream at 6.
+ */
+export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { keyed = false } = {}) {
+  if (!source) {
+    throw new Error('WeedJS: Instanced sprite WGSL was not loaded before GpuProgram creation.');
+  }
+  const vf = gpuStageVF();
+  const f = gpuStageF();
+  const group2 = keyed
+    ? { uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uStatics: 4, uOpPoses: 5, uOpSlots: 6 }
+    : { uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uOpPoses: 4 };
+  const storage = (binding) => ({ binding, visibility: vf, buffer: { type: 'read-only-storage' } });
+  return GpuProgram.from({
+    name,
+    vertex: { source, entryPoint: 'mainVert' },
+    fragment: { source, entryPoint: 'mainFrag' },
+    layout: pixiGroupsLayout(group2),
+    gpuLayout: [
+      ...pixiGroupsGpuLayout(),
+      [
+        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: '2d', multisampled: false } },
+        { binding: 1, visibility: f, sampler: { type: 'filtering' } },
+        {
+          binding: 2,
+          visibility: vf,
+          texture: { sampleType: 'unfilterable-float', viewDimension: '2d', multisampled: false },
+        },
+        { binding: 3, visibility: vf, buffer: { type: 'uniform' } },
+        ...(keyed ? [storage(4), storage(5), storage(6)] : [storage(4)]),
+      ],
+    ],
+  });
+}
+
+/**
  * E-162: the indexed sprite program (spriteIndexed.js spriteIndexedWgsl), the sprite program's bindings and the
  * statics as group 2's binding 4, a read-only storage buffer; with `maps` the atlas's twin page as binding 5.
  */

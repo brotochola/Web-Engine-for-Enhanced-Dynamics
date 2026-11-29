@@ -178,6 +178,100 @@ export function opaqueRowVertex(source, painter) {
 export const OPAQUE_KEYED_ROW_FLOATS = 3;
 
 /**
+ * E-569: an opaque row of a keyed frame drawn by its pose stream (WebGPU, gpuPack.c opaque_keyed_slots): the draw slot (a
+ * float), whose key and pose the vertex shader reads from the batch's slot and pose streams.
+ */
+export const OPAQUE_SLOT_FLOATS = 1;
+
+/** The sprite WGSL the opaque pass's edits expect (replaceOnce's error names it). */
+const OPAQUE_WGSL = 'the opaque pass\'s sprite WGSL';
+
+/**
+ * E-569: opaqueFragment on WebGPU: the sprite WGSL's blending entry (instancedSprite.wgsl mainFrag), the same colour, and a
+ * pixel whose alpha is not exactly 1 discarded.
+ * @param {string} source
+ * @returns {string}
+ */
+export function opaqueFragmentWgsl(source) {
+  const mark = '  let a = select(t.a * ia, 0.0, in.vColor.a < 0.0);\n';
+  return replaceOnce(source, mark, `${mark}  if (a < 1.0) { discard; }\n`, OPAQUE_WGSL);
+}
+
+/** The sprite WGSL's vertex entry's body, where the edits below put what the rest of the shader reads. */
+function wgslVertexHead(source) {
+  const body = ') -> VertexOut {\n';
+  const vert = source.indexOf('fn mainVert(');
+  const at = vert < 0 ? -1 : source.indexOf(body, vert);
+  if (at < 0) throw new Error(`WeedJS: ${OPAQUE_WGSL} needs "fn mainVert(…) -> VertexOut {"`);
+  return at + body.length;
+}
+
+/**
+ * E-569: opaqueVertex on WebGPU, from a split batch's sprite WGSL (instancedSprite.wgsl): the pose inputs become lets read
+ * first from uOpPoses, the batch's own pose stream (x, y and the turn a row) bound as storage, at the row's painter slot
+ * aInstSlot (a location past the sprite's). The rest is the batch's own program, so the statics, the position, the depth
+ * and the colour are its own.
+ * @param {string} source
+ * @returns {string}
+ */
+export function opaqueVertexWgsl(source) {
+  let out = replaceOnce(source, '  @location(1) aInstXY: vec2<f32>,\n', '', OPAQUE_WGSL);
+  out = replaceOnce(out, '  @location(4) aInstRotCS: vec2<f32>,\n', '', OPAQUE_WGSL);
+  out = replaceOnce(out, '  @location(9) aInstTileOff: vec2<f32>,\n',
+    '  @location(9) aInstTileOff: vec2<f32>,\n  @location(10) aInstSlot: f32,\n', OPAQUE_WGSL);
+  const uniforms = '@group(2) @binding(3) var<uniform> uniforms: TileUniforms;\n';
+  out = replaceOnce(out, uniforms, `${uniforms}// E-569: the batch's pose stream, read at each row's painter slot.\n` +
+    '@group(2) @binding(4) var<storage, read> uOpPoses: array<vec4<f32>>;\n', OPAQUE_WGSL);
+  const head = wgslVertexHead(out);
+  return `${out.slice(0, head)}  let weedOpPose = uOpPoses[u32(aInstSlot + 0.5)];\n  let aInstXY = weedOpPose.xy;\n` +
+    `  let aInstRotCS = weedOpPose.zw;\n${out.slice(head)}`;
+}
+
+/**
+ * E-569: opaqueRowVertex on WebGPU, for a keyed frame drawn by its pose stream (spriteIndexedWgsl's program, which leaves
+ * the depth at 0): `painter` false, the batch's own program, its draw slot its instance; true, the opaque pass's, the slot
+ * its row carries (aInstPainter, which opaqueSlotsVertexWgsl reads). Both 1 - (k + 1) * uOpDepth (a field of the batch's
+ * uniforms, 1 / denom) by the same expression, so a row tests equal against the depth its own solid pixels wrote.
+ * @param {string} source
+ * @param {boolean} painter
+ * @returns {string}
+ */
+export function opaqueKeyedDepthWgsl(source, painter) {
+  let out = replaceOnce(source, '  uTileWorld: vec4<f32>,\n', '  uTileWorld: vec4<f32>,\n  uOpDepth: f32,\n', OPAQUE_WGSL);
+  out = replaceOnce(out, '  let aInstDepth = 0.0;\n',
+    `  let aInstDepth = 1.0 - (${painter ? 'aInstPainter' : 'f32(weedInstance)'} + 1.0) * uniforms.uOpDepth;\n`, OPAQUE_WGSL);
+  if (!painter) {
+    out = replaceOnce(out, '  @location(0) aQuad: vec2<f32>,\n',
+      '  @location(0) aQuad: vec2<f32>,\n  @builtin(instance_index) weedInstance: u32,\n', OPAQUE_WGSL);
+  }
+  return out;
+}
+
+/**
+ * E-569: the opaque pass's vertex shader for a keyed frame drawn by its pose stream, from its indexed program
+ * (opaqueKeyedDepthWgsl's painter form): its one input is the row's draw slot (aInstPainter), and the slot's key and pose
+ * are read first at that slot from the batch's slot and pose streams bound as storage (uOpSlots, uOpPoses), before the
+ * program reads the statics by the key as the batch's own does.
+ * @param {string} source
+ * @returns {string}
+ */
+export function opaqueSlotsVertexWgsl(source) {
+  let out = replaceOnce(source, '  @location(1) aInstXY: vec2<f32>,\n', '', OPAQUE_WGSL);
+  out = replaceOnce(out, '  @location(4) aInstRotCS: vec2<f32>,\n', '', OPAQUE_WGSL);
+  out = replaceOnce(out, '  @location(2) aInstSlot: f32,\n', '', OPAQUE_WGSL);
+  out = replaceOnce(out, '  @location(0) aQuad: vec2<f32>,\n', '  @location(0) aQuad: vec2<f32>,\n  @location(1) aInstPainter: f32,\n',
+    OPAQUE_WGSL);
+  const statics = '@group(2) @binding(4) var<storage, read> uStatics: array<vec4<u32>>;\n';
+  out = replaceOnce(out, statics, `${statics}// E-569: the batch's pose and slot streams, read at each row's draw slot.\n` +
+    '@group(2) @binding(5) var<storage, read> uOpPoses: array<vec4<f32>>;\n' +
+    '@group(2) @binding(6) var<storage, read> uOpSlots: array<f32>;\n', OPAQUE_WGSL);
+  const row = '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n';
+  return replaceOnce(out, row, '  let weedOpSlot = u32(aInstPainter + 0.5);\n  let aInstSlot = uOpSlots[weedOpSlot];\n' +
+    '  let weedOpPose = uOpPoses[weedOpSlot];\n  let aInstXY = weedOpPose.xy;\n  let aInstRotCS = weedOpPose.zw;\n' + row,
+    OPAQUE_WGSL);
+}
+
+/**
  * The opaque rows of `n` painter slots' statics (`statics`, `floats` a slot, its u32 view `staticsU32`): the slots whose
  * tint is opaque and whose frame (texels[texture]) has none of OPAQUE_FRAME_MASK, nearest first (the last painter slot
  * first), `floats` + 1 words a row: the slot's statics, copied as words (a tint's bits can be a NaN pattern, an opaque
