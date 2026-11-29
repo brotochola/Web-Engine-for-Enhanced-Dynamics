@@ -26462,13 +26462,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2096"
+      ],
       "refs": [],
-      "result": "",
+      "result": "bunnyMark on WebGPU holds 60 fps on the GTX 1650 and nearly matches WebGL on the Radeon (7e810172)",
       "date": "2026-11-28",
       "id": "E-569",
       "title": "E-448's opaque pass (opaque sprites front to back with depth, then the blended rest) exists only on WebGL: bunnyMark on WebGPU draws one blended pass of 25 ms on the GTX 1650 against WebGL's 5.0 ms of draws (37 against 60 drawn fps)",
-      "status": "open",
+      "status": "kept",
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-28 by the E-568 agent (R-2084): WebGPU's loss in bunnyMark is GPU work, not idle time",
@@ -26588,6 +26590,23 @@
       "aliases": [
         "dual source blending light edges",
         "light edges 3 draws"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-28",
+      "id": "E-576",
+      "title": "On the GTX 1650, WebGPU's opaque pass costs 6.74 ms a frame in bunnyMark against WebGL's 1.28 (its blended draw 2.74 against 1.22), level on the Radeon; without its discard the opaque draw falls to 2.79 ms: the discard seems to cost early depth rejection on NVIDIA's WebGPU path",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the E-569 agent (R-2096); vertex work equal on both backends (1.96 ms), depth formats and Chrome flags changed nothing",
+      "next": "Confirm with GPU counters (Nsight Systems/Graphics, elevated: D:/perf-tools) whether early-Z is off in the opaque draw on WebGPU/D3D12; then a depth fill without discard (alpha-to-coverage, a depth-only prepass of the solid texels, frames split so opaque ones need no discard, or the discard moved to a separate pipeline for frames with transparent texels); bunnyMark on WebGPU on both GPUs, pictures identical.",
+      "aliases": [
+        "webgpu discard nvidia",
+        "opaque pass discard cost"
       ]
     }
   ],
@@ -46062,6 +46081,20 @@
         "8802e396",
         "2e78b61c",
         "4db05f09"
+      ]
+    },
+    {
+      "id": "R-2096",
+      "date": "2026-11-28",
+      "time": "23:16",
+      "timeFrom": "recorded",
+      "title": "Kept: E-448's opaque pass on WebGPU (bunnyMark 250 000: GTX 1650 37.6-38.1 -> 60 drawn fps, GPU 24.5-25.1 -> 9.5 ms a frame; Radeon 14.0-14.4 -> 19.5-19.7 fps, WebGL's 20.5; pictures identical); the GTX's remaining gap filed as E-576",
+      "verdict": "kept",
+      "text": "An agent ported E-448's opaque pass to WebGPU on opt/e569 from main b5c0897d (c3511aa2 gpuPack opaque_keyed_slots: the opaque rows of a keyed frame drawn by its pose stream, WebGL's rule and order (alpha that packs to 255, frame clear of OPAQUE_FRAME_MASK, nearest first), each row the draw slot, the queue row through the keyed pack's index list (keyed.indexByte) or the slot itself; JS client, JS reference, tests against the reference and the by-row kernel, microbench variants; engine.wasm and the gpuPack fixture rebuilt; 1792d9d7 the pass on WebGPU: WGSL in opaquePass.js (opaqueFragmentWgsl, opaqueVertexWgsl, opaqueKeyedDepthWgsl, opaqueSlotsVertexWgsl), instancedSpriteOpaqueGpuProgram in webgpu/instancedSpriteWgsl.js; split frames read poses from the batch's own pose stream bound as storage (no pose texture, no copy), keyed frames key and pose from the slot and pose streams and the statics by key; the batch's keyed program draws at each slot's painter depth (uOpDepth); the pose and slot streams get STORAGE usage only where the pass may draw and within maxStorageBufferBindingSize; pixiWorker decides opaquePassOn on WebGPU by the GPU's class and maker as on WebGL; pipelines built ahead (opaqueVariants); construction shared between backends; the performance panel's GPU row; tests/node/opaquePassWebgpu.test.js), merged to main. No API change.\n- **bunnyMark 250 000, 1920 x 1080, WebGPU, b5c0897d -> branch, alternated:** GTX 1650 (installed Chrome) GPU a drawn frame 24.5-25.1 -> 9.47-9.50 ms (4/4), drawn 37.6-38.1 -> 59.9-60.0 fps (3/3), renderer 4.69-4.85 -> 5.33-5.72 ms (the kernel 0.33 ms plus about 1 MB of rows a frame, with more frames drawn; under the floor); WebGL reference draws 2.5 ms, 60.0 fps, renderer 4.41-4.66. Radeon (Vega, Ryzen 7 4800H; Playwright's Chromium) GPU 63.8-64.9 -> 45.5-45.8 ms (4/4), drawn 14.0-14.4 -> 19.5-19.7 (3/3), renderer 6.24-6.41 -> 4.24-4.33; WebGL reference draws about 48 ms, 20.5-20.6 fps, renderer 5.68-5.69. Opaque / blended draw a drawn frame: GTX WebGPU 6.74 / 2.74 ms against WebGL 1.28 / 1.22; Radeon 30.6 / 14.8 against 33 / 15.3. Kernel at 250 000 slots 1.31 ns a slot (the by-row kernel 3.73, the JS loop 6.70).\n- **Guards (WebGPU; neither draws the pass: Predator's batch carries G-buffer words, the barrio has pixel depth):** Predator crowd 2.5 by day renderer GTX 3.47-3.82 -> 3.34-3.61 ms, Radeon 3.74-4.09 -> 3.41-3.64, GPU passes GTX 3.33-3.48 -> 3.28-3.34, Radeon 4.35-4.44 -> 4.46-4.51; barrio by night renderer GTX 1.47-1.60 -> 1.55-1.68, Radeon 1.29-1.36 -> 1.23-1.47 (probe runs, all under the floor).\n- **Pictures** (compareCaptures --vs b5c0897d --headless): 17 stills 0 of 921 600 px each: WebGPU bunnyMark still (20 000 and 250 000), dxCapture default and hour=22, houseLight hour=22, faceLight, light3dCompare still=1, particleCapture, chunkFaces group=0; WebGPU and WebGL keyedPackStressScene (n=20000, moving=0, churn=0, scale=1) keyed, keyed bands=1, pack=preRender; WebGL bunnyMark and dxCapture. The pass draws in the new cases (2 draws a frame instead of 1). Tests on 1792d9d7: node 3764/0, demos 149/0.\n- **Open, filed as E-576:** on the GTX 1650 WebGPU's opaque draw costs 6.74 ms against WebGL's 1.28 (blended 2.74 against 1.22); level on the Radeon; vertex work equal (1.96 ms both); depth formats and Chrome flags (--use-webgpu-adapter=d3d11, disable_resource_suballocation) changed nothing; without its discard the opaque draw falls to 2.79 ms: the discard looks like the cost (early depth rejection lost?). The pays-gate (OPAQUE_ROW_PIXELS) was measured on WebGL on the GTX: optimistic for WebGPU there. Indexed (non-keyed) frames still have no pass on either backend.",
+      "commits": [
+        "c3511aa2",
+        "1792d9d7",
+        "7e810172"
       ]
     }
   ],
