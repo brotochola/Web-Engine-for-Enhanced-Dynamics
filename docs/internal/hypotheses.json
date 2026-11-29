@@ -19236,7 +19236,7 @@
     {
       "id": "E-433",
       "title": "Box2D's finalize writes x, y, vx, vy, w and clears the sleeping byte of every awake body from four solver threads at entity slots in awake-set order: when that order is scrambled (E-322) the threads share the channels' lines, an estimated 800 to 39 400 line transfers a step at crowd 2.5",
-      "status": "open",
+      "status": "superseded",
       "statusText": "proposed 2026-11-16 from falseSharingAudit.mjs on Predator crowd 2.5 (an estimate from the real layouts and a writer map read from the code: nothing measured)",
       "date": "2026-11-16",
       "area": "physics",
@@ -19249,7 +19249,8 @@
         "awake set order false sharing"
       ],
       "records": [
-        "R-1188"
+        "R-1188",
+        "R-2102"
       ]
     },
     {
@@ -46191,6 +46192,15 @@
         "0fd16ec7",
         "02055ce8"
       ]
+    },
+    {
+      "id": "R-2102",
+      "date": "2026-11-29",
+      "time": "02:29",
+      "timeFrom": "recorded",
+      "title": "Closed, solved by E-322: the awake set is in body-id (slot) order, so the finalize's four threads share at most about 700 lines a step in Predator crowd 2.5 (under 0.05 ms), not the audit's 819-39 400",
+      "verdict": "superseded",
+      "text": "The E-323 agent measured the premise in a live Predator crowd 2.5 (16 snapshots of the moved list, entity slots in awake order, fresh battle, 15 s warm-up, main 912cc149): about 7 250 moved bodies a step; 99.1 % of consecutive entries climb in slot order, 0.74 % of random pairs out of order (body-id order is slot order in Predator); lines shared between the finalize's 32 blocks median 89 (35-152) against 25 fully sorted; times 8 channels at most about 700 line transfers a step against the audit's 819 to 39 400: under about 0.05 ms. Probe: scratchpad e433/awakeOrderProbe.mjs (not kept)."
     }
   ],
   "leads": [
