@@ -24015,7 +24015,7 @@
     {
       "id": "E-522",
       "title": "The atlas is uncompressed RGBA8 without mipmaps (64 MB at 4096 x 4096, the maps' twin page besides): a KTX2/Basis atlas, baked once into SST-6's cache and transcoded in a worker to the block format each GPU takes (BC7, ASTC, ETC2), with mipmaps",
-      "status": "open",
+      "status": "parked",
       "statusText": "proposed 2026-11-18 from three.js's KTX2Loader (R-1422, R-1428); not measured; requestGpuDevice.js already requests texture-compression-bc, -astc and -etc2 and nothing uses them",
       "date": "2026-11-18",
       "result": "",
@@ -24036,7 +24036,8 @@
       "records": [
         "R-1422",
         "R-1428",
-        "R-2094"
+        "R-2094",
+        "R-2173"
       ]
     },
     {
@@ -46781,6 +46782,15 @@
       "commits": [
         "b82e50a4"
       ]
+    },
+    {
+      "id": "R-2173",
+      "date": "2026-11-29",
+      "time": "11:17",
+      "timeFrom": "recorded",
+      "title": "Parked, the owner's call: no compressed atlas (BC7 crops of the barrio looked ugly: the leaves lose their speckle, the fountain's cyan washes out); revisit only for phones or low memory if he asks",
+      "verdict": "note",
+      "text": "Decided 2026-11-29 by the owner (relayed by the supervisor session): the compressed atlas is not built; E-522 is parked. He looked at zoomed crops of R-2094's probe shots of the barrio (the original, the RGBA8 stand-in, BC7) and found the compression ugly: the leaves lose their dark speckle and the fountain's cyan washes out. The probe's encoder was BC7 mode 6 only, so a full BC7 or UASTC encoder would do better, but pixel art with many colours a block still suffers. Revisit only for phones or low memory, if the owner asks (E-524's phone sitting)."
     }
   ],
   "leads": [
