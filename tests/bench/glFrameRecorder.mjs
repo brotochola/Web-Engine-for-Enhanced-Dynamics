@@ -50,8 +50,8 @@ import { benchWindowArgs, rememberBenchWindow } from './benchWindow.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-/** Runs in the Pixi worker: wrap the context, record `ms`, unwrap, return the totals. */
-async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
+/** Runs in the Pixi worker: wrap the context, record `ms`, unwrap, return the totals (atlasFormatProbe.mjs runs it too). */
+export async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
   const px = self.pixiRenderer;
   const gl = px?.pixiApp?.renderer?.gl;
   if (!gl) return { error: 'no WebGL context in the Pixi worker (a WebGPU backend? webgpuFrameRecorder.mjs records that one)' };
@@ -451,13 +451,14 @@ async function recordInWorker({ ms, gpuPasses, gpuDraws, probeScissor }) {
 /**
  * E-451: the GPU's power state and clocks while `fn` runs, from nvidia-smi every 200 ms where it exists (null else): the
  * share of samples in each pstate and the median graphics clock (MHz) and utilization (%). A paced scene can keep the GPU
- * at its idle clock, where a draw takes several times what it takes at full clock.
+ * at its idle clock, where a draw takes several times what it takes at full clock. E-522: the memory clock's median too
+ * (memClockMHz), the bandwidth a draw had.
  */
 export async function withGpuClocks(fn) {
   let proc = null;
   let text = '';
   try {
-    proc = spawn('nvidia-smi', ['--query-gpu=pstate,clocks.gr,utilization.gpu', '--format=csv,noheader,nounits', '-lms', '200'], { windowsHide: true });
+    proc = spawn('nvidia-smi', ['--query-gpu=pstate,clocks.gr,utilization.gpu,clocks.mem', '--format=csv,noheader,nounits', '-lms', '200'], { windowsHide: true });
     proc.stdout.on('data', (d) => { text += d; });
     proc.on('error', () => { proc = null; });
   } catch {
@@ -478,7 +479,8 @@ function summariseClocks(text) {
   const states = {};
   for (const r of rows) states[r[0]] = (states[r[0]] || 0) + 1;
   for (const k of Object.keys(states)) states[k] = Math.round((states[k] / rows.length) * 100);
-  return { samples: rows.length, pstates: states, clockMHz: median(rows.map((r) => +r[1])), utilization: median(rows.map((r) => +r[2])) };
+  return { samples: rows.length, pstates: states, clockMHz: median(rows.map((r) => +r[1])), utilization: median(rows.map((r) => +r[2])),
+    memClockMHz: median(rows.map((r) => +r[3])) };
 }
 
 /**
@@ -647,7 +649,7 @@ async function main() {
   if (r.gpuClocks) {
     const c = r.gpuClocks;
     console.log(`GPU clocks in the window (nvidia-smi, ${c.samples} samples): ${Object.entries(c.pstates).map(([k, v]) => `${k} ${v} %`).join(', ')}; ` +
-      `median ${c.clockMHz} MHz, ${c.utilization} % busy`);
+      `median ${c.clockMHz} MHz, ${c.utilization} % busy${Number.isFinite(c.memClockMHz) ? `, memory ${c.memClockMHz} MHz` : ''}`);
   }
   if (r.queueCover) {
     const c = r.queueCover;
