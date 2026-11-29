@@ -24,7 +24,7 @@
  */
 
 import { FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED } from './frameBase.js';
-import { GPU_INTEGRATED, GPU_TILED, GPU_VENDOR_INTEL } from './gpuClass.js';
+import { GPU_INTEGRATED, GPU_TILED, GPU_VENDOR_AMD, GPU_VENDOR_INTEL } from './gpuClass.js';
 import { GPU_STATIC_FLOATS } from './gpuQueueLayout.js';
 import { replaceOnce } from './shaderEdit.js';
 import { POSES_BINDING } from './spriteIndexed.js';
@@ -62,15 +62,36 @@ export const OPAQUE_FRAGMENTS_KEPT = 2.4;
 export const OPAQUE_ROW_PIXELS = 160;
 
 /**
+ * N-472: OPAQUE_FRAGMENTS_KEPT on AMD's integrated GPUs. The Radeon (Vega, Ryzen 7 4800H) pays more for each screen
+ * pixel the pass covers: keyedPackStressScene's 20 000 bunnies at scale 1 (5.5 screens) drew 4.25 ms a frame with the
+ * pass and 3.43-3.49 without, on both APIs, where the GTX 1650 drew 1.92 against 3.50; at scale 1.5 (12.4 screens) the
+ * pass paid there too (4.00-4.25 against 6.41-6.62), at 2 and 3 more. Break-even about 7.4 screens: (15.3M px - 160 x
+ * 20 000) / the screen's 2.07M px, 5.9 fragments kept a pixel. bunnyMark (62 and 154 screens) keeps it.
+ */
+export const OPAQUE_FRAGMENTS_KEPT_AMD_INTEGRATED = 6;
+
+/**
+ * N-472: the fragments a covered pixel still shades with the pass, on a GPU of this class and maker (gpuClass.js), for
+ * opaquePassPays.
+ * @param {string} gpuClass
+ * @param {string} vendor
+ * @returns {number}
+ */
+export function opaqueFragmentsKept(gpuClass, vendor) {
+  return gpuClass === GPU_INTEGRATED && vendor === GPU_VENDOR_AMD ? OPAQUE_FRAGMENTS_KEPT_AMD_INTEGRATED : OPAQUE_FRAGMENTS_KEPT;
+}
+
+/**
  * Whether the opaque pass spares more fragments than its rows cost: `cover` the screen pixels its `rows` cover solidly
  * (their frames' solid texels at their scale and the view's zoom, overlaps counted), `screen` the target's pixels.
  * @param {number} cover
  * @param {number} screen
  * @param {number} rows
+ * @param {number} [kept] the fragments a covered pixel still shades (opaqueFragmentsKept: the GPU's)
  * @returns {boolean}
  */
-export function opaquePassPays(cover, screen, rows) {
-  return cover - OPAQUE_FRAGMENTS_KEPT * Math.min(cover, screen) >= OPAQUE_ROW_PIXELS * rows;
+export function opaquePassPays(cover, screen, rows, kept = OPAQUE_FRAGMENTS_KEPT) {
+  return cover - kept * Math.min(cover, screen) >= OPAQUE_ROW_PIXELS * rows;
 }
 
 /**
@@ -362,6 +383,76 @@ export function opaqueInnerWgsl(source) {
     '  out.position.z = out.position.z + 1.1920929e-7;\n' +
     '  if (!weedInner) { out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0); }';
   return out.slice(0, at) + guard + out.slice(at);
+}
+
+/**
+ * E-577: the most rows a WebGL batch draws its inner draw over. WebGL's painter depths land on window depth 0.5 to 1
+ * (OPAQUE_MAX_ROWS rows two 24-bit steps apart), so the inner draw's depth past its row's (2^-22 in clip space, two steps)
+ * needs rows four steps apart: half as many.
+ */
+export const OPAQUE_INNER_GL_MAX_ROWS = OPAQUE_MAX_ROWS >> 1;
+
+/** The GLSL atlas read of the sprite fragment shader with the bias mipmapBias.js gives it (none: a bias of 0). */
+const BIAS_READ_GLSL = /texture\(uTexture, weedUv\(\), (-?\d+(?:\.\d+)?)\)/;
+
+/** The shader the inner draw's GLSL edits expect (replaceOnce's error names it). */
+const OPAQUE_GLSL = 'the opaque pass\'s sprite vertex shader (GLSL)';
+
+/**
+ * E-577: opaqueInnerWgsl on WebGL, over an opaque program's vertex shader (opaqueVertex, opaqueRowVertex with `painter`),
+ * its fragment shader the batch's blending one (no discard). On the Radeon (Vega) the opaque program's discard cost WebGL
+ * what it cost Dawn: bunnyMark 250 000 drew 35 of its 48 ms a frame there, 11 without the discard. The same corner on the
+ * frame's solid rectangle (uOpRects: an RGBA32UI texture of OPAQUE_POSE_TEXELS texels a row, a textureId's rectangle a
+ * texel, the floats' bits), the same insets, the same guard (the GLSL has no level count, so the read stays under level 0
+ * whether the atlas has levels or not), and the depth past the row's 2^-22 in clip space: two steps of WebGL's 24-bit
+ * depth, half the closest rows' spacing under OPAQUE_INNER_GL_MAX_ROWS rows. The fragment's atlas read also binds uTexture
+ * here (the vertex shader reads its size). The bias comes from `fragment`, the fragment shader the program draws with
+ * (its read is there, not in the vertex shader). Null on the pixel grid (pixelSnap.js).
+ * @param {string} source
+ * @param {string} fragment
+ * @returns {string|null}
+ */
+export function opaqueInnerGlsl(source, fragment) {
+  if (source.includes('weedSnapXY(')) return null;
+  const read = BIAS_READ_GLSL.exec(fragment);
+  const bias = read ? Number(read[1]) : 0;
+  const limit = (4 ** (-bias - INNER_LOD_MARGIN)).toFixed(6);
+  const main = 'void main() {\n';
+  const at = source.indexOf(main);
+  if (at < 0 || source.indexOf(main, at + 1) >= 0) throw new Error(`WeedJS: ${OPAQUE_GLSL} needs one "void main() {"`);
+  const head = '// E-577: each textureId\'s solid rectangle in its frame\'s 0..1 (opaqueInnerGlsl), the atlas (its size), the target.\n' +
+    'uniform highp usampler2D uOpRects;\nuniform sampler2D uTexture;\nuniform vec2 uResolution;\n';
+  let out = source.slice(0, at) + head + source.slice(at);
+  out = replaceOnce(out, '  vec2 content = aInstTrim.xy + aQuad * aInstTrim.zw;\n',
+    '  // E-577: the corner on the frame\'s solid rectangle, half an atlas texel and a 64th inside it (opaqueInnerGlsl).\n' +
+    '  vec4 weedRect = vec4(0.0);\n' +
+    '  ivec2 weedRects = textureSize(uOpRects, 0);\n' +
+    '  if (tid >= 0 && tid < weedRects.x * weedRects.y) {\n' +
+    '    weedRect = uintBitsToFloat(texelFetch(uOpRects, ivec2(tid % weedRects.x, tid / weedRects.x), 0));\n' +
+    '  }\n' +
+    '  vec2 weedTexels = abs(aInstUV.zw - aInstUV.xy) * vec2(textureSize(uTexture, 0));\n' +
+    '  vec2 weedInset = 0.515625 / max(weedTexels, vec2(1.0));\n' +
+    '  vec2 weedSize = weedRect.zw - 2.0 * weedInset;\n' +
+    '  vec2 weedQ = weedRect.xy + weedInset + aQuad * max(weedSize, vec2(0.0));\n' +
+    '  vec2 content = aInstTrim.xy + weedQ * aInstTrim.zw;\n', OPAQUE_GLSL);
+  out = replaceOnce(out, '  vLocal = aQuad;\n', '  vLocal = weedQ;\n', OPAQUE_GLSL);
+  const end = out.lastIndexOf('\n}');
+  if (end < out.indexOf(main)) throw new Error(`WeedJS: ${OPAQUE_GLSL} needs main to end the shader`);
+  const guard =
+    '\n  // E-577: drawn only where its pixels read solid texels at level 0 alone (opaqueInnerGlsl, opaqueInnerWgsl).\n' +
+    '  vec2 weedAx = (isShear ? vec2(1.0, ky) : vec2(c, s)) * (aInstTrim.z * aInstScale.x);\n' +
+    '  vec2 weedAy = (isShear ? vec2(s, 1.0) : vec2(-s, c)) * (aInstTrim.w * aInstScale.y);\n' +
+    '  vec2 weedHalf = 0.5 * uResolution;\n' +
+    '  vec2 weedJx = (mvp * vec3(weedAx, 0.0)).xy * weedHalf;\n' +
+    '  vec2 weedJy = (mvp * vec3(weedAy, 0.0)).xy * weedHalf;\n' +
+    '  float weedDet = weedJx.x * weedJy.y - weedJx.y * weedJy.x;\n' +
+    '  vec2 weedDx = vec2(weedTexels.x * weedJy.y, weedTexels.y * weedJx.y);\n' +
+    '  vec2 weedDy = vec2(weedTexels.x * weedJy.x, weedTexels.y * weedJx.x);\n' +
+    `  bool weedLevel0 = max(dot(weedDx, weedDx), dot(weedDy, weedDy)) <= ${limit} * weedDet * weedDet;\n` +
+    '  bool weedInner = weedSize.x > 0.0 && weedSize.y > 0.0 && aInstTileInv == vec2(0.0) && vColor.a >= 1.0 && weedLevel0;\n' +
+    '  gl_Position.z += 2.3841858e-7;\n' +
+    '  if (!weedInner) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);';
+  return out.slice(0, end) + guard + out.slice(end);
 }
 
 /**
