@@ -1,6 +1,8 @@
 // Run: D:/perf-tools/v8/debug/v8-debug.exe --trace-opt --trace-opt-verbose tests/bench/v8probes/fsmTierProbe.js -- 300
 // E-292: does a Predator-shaped FSM state's onUpdate (FleeingCivilianBehaviorState's body) tier up to TurboFan when
 // a dispatcher calls the state classes' static onUpdate per entity? d8 --trace-opt says why or why not.
+// It does (release d8 16.0, 82 ms for 300 frames). With --efficiency-mode every function stops at a synchronous Maglev
+// compile and the frames take 164 ms: Maglev code counts no calls, and efficiency mode's TurboFan waits for 48 000.
 const N = 20000;
 const MAXN = 32;
 const neighborData = new Int32Array(N * (MAXN + 1));
