@@ -139,12 +139,14 @@ test('lighting hidden: the unshaded composite is hidden with it', async () => {
   px.lighting.lightingMesh = {};
   px.lighting.unshadedOn = true;
   px.lighting.unshadedComposite = { visible: true };
+  px.lighting.unshadedShown = true;
   let unshadedRenders = 0;
   px.lighting._renderUnshaded = () => { unshadedRenders++; };
   const layers = withLayers(['lighting']);
   try {
     px.lighting.renderLightingToTexture();
     assert.equal(px.lighting.unshadedComposite.visible, false);
+    assert.equal(px.lighting.unshadedShown, false);
     assert.equal(unshadedRenders, 0);
   } finally {
     layers.restore();

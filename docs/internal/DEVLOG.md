@@ -6,6 +6,120 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Saturday 28 November 2026 (afternoon) — One Sun, and WebGL by Default
+
+**The sun has one shadow model now.** A volume's shadow on the cheap shadow layer was shorter than the same shadow in
+the sun's map under an oblique camera, about 1.2 times, and off at most hours, because the layer drew a straight line
+between two ratios over the sun's elevation and the map used the real 1/tan with the camera's height scale. Making the
+layer use the map's sums fixed the length, and the two knobs that only the layer read went away:
+`shadowMinLengthRatio`, which promised a minimum the map never kept, and `shadowStretchAlphaFactor`, a fade most of my
+scenes turned off. The layer's shadow is now as dark as the map's too: at 16 h the shaded floor keeps 45 % of the sunlit
+floor's light on both, where the layer kept 69 %. A noon shadow comes from the sun not reaching the top of the sky;
+Sun Street now stops it at 70 degrees (N-468).
+
+**WebGL is the default renderer.** Measured scene by scene on a GTX 1650 and an integrated Radeon, WebGL drew as many
+frames or more everywhere except Predator on the Radeon, and WebGPU lost a third of bunnyMark's frames on both. So a
+scene that says nothing draws with WebGL, and switches to WebGPU by itself, with a line saying why, when it has a compute
+shader or a look written only in WGSL (DX-BACKENDDEFAULT). What I thought was WebGPU leaving the GPU idle turned out to
+be a measurement comparing milliseconds a tick with milliseconds a frame; the real gaps are GPU work: the opaque pass
+that only exists on WebGL (25 ms against 5 in bunnyMark) and particles that cost a quarter more per instance (E-568,
+E-569, E-570).
+
+**Smaller wins.** WebGPU records the whole frame into one command encoder and submits every four passes, which takes a
+third of the work off Chrome's GPU process on the GTX (E-464). Animation frames are compared against one word a sprite
+instead of a 48-byte row scattered over 11 MB: 0.38 ms a frame off the renderer in Predator with the 3D light on WebGL
+(E-361). Decorations that changed once stopped being re-sent every frame (N-469). The lighting's face map draws flat
+sprites with their corners' depth where sprites are few and large, a fifth to a third of that pass in houseLight, and
+leaves crowds as they were (E-378).
+
+## Saturday 28 November 2026 (morning) — Chrome Was Copying Our Buffers at Every Draw
+
+**A buffer marked "this changes" is copied whole each time it is drawn.** On Windows, Chrome's WebGL runs on Direct3D 11
+through ANGLE, and ANGLE keeps a buffer Pixi calls DYNAMIC in a staging copy that it streams to the GPU at every draw,
+until the draws have read more than three times its size in vertices. A quad drawn by instances reads four vertices, so
+a big instanced buffer never qualifies: the mesh fill under a still collider was sent whole every draw, 1.7 ms of an
+integrated Radeon's frame. Marking the buffers that hold still as STATIC took it to 0.94, and Chrome's GPU process from
+about 420 ms of work a second to 70 (E-477). The same rule found the shadow columns' slots (3 to 8 % a draw on a GTX 1650)
+and the fallback for GPU particle rings too big for a texture (35 to 60 fps at a million records) (E-565). The sprites'
+own buffers stayed as they were: they change every frame, so STATIC copies them whole every frame instead, and that was
+slower on the GTX 1650 everywhere. The rings now also go to the GPU straight from the shared memory, without a copy of
+their own: GPU Galaxy's renderer 1.54 to 0.94 ms and 448 MB less memory (E-488).
+
+**The renderer's biggest function was reading its rows out of order.** Every CPU particle is marked changed every frame,
+and the keyed pack gathered each marked row's columns in the painter's order, jumping across memory. It now marks them in
+a bitmap and reads them in the queue's order: in Predator with the 3D light, 3.2 to 1.6 ms a frame on WebGL and 3.6 to 2.2
+on WebGPU, the same pictures (E-193).
+
+**Render bundles on WebGPU would have saved a tenth of a millisecond.** The idea was to record each pass once and replay
+it. Counting first: no instanced pass has more than three draws, and all the encoding a bundle could replace is 0.16 ms a
+frame. What costs is around the passes, 0.67 ms a frame making, finishing and submitting command encoders, so the next
+step is one encoder and one submit a frame (E-516, E-464).
+
+## Saturday 28 November 2026 — WebGPU Stops Sending What It Already Has
+
+**On WebGPU the renderer spent a third of its frame telling the GPU things it already knew.** A CPU trace of Predator with
+the 3D light put 2.9 ms a frame in Pixi's buffer writes. The guess was that whole buffers went up where a few bytes had
+changed; a probe that watched every write said otherwise: the changed bytes were spread over the whole buffer, so ranges
+would not have helped. The real cause was older. The copy of the sprites' statics that lets a sun or lamp shadow row be
+sent short and keyed was only made beside WebGL's statics texture, so on WebGPU every caster went up whole, 88 bytes a row,
+every frame, and pre-render built those rows for nothing. Making the copy on both backends took the bytes per frame from
+4.4 MB to 1.9, the renderer from 6.96 to 4.35 ms (-35 %) and pre-render from 6.94 to 4.40 (-37 %), with the pictures the
+same to the pixel (E-562).
+
+**Pixi 8.23, and how much of the renderer is Pixi.** The upgrade dropped five of our patches that Pixi now does itself,
+ported the WebGL uniform stub, and found three bugs no anchor caught: every WebGPU program bound no group at all (our
+layouts were objects, 8.23 loops over arrays: every WebGPU picture was blank until fixed), a pinned texture kept its old
+view, and every parallel shader link threw. The question underneath was whether to keep Pixi or write our own GPU layer.
+The trace answered it: Pixi's own code is 0.74 ms a frame on WebGL and under one on WebGPU once the buffer writes (ours)
+are counted out. Not worth a rewrite (DX-PIXI823).
+
+**Things that were drawn and should not have been, and things that were not drawn and should have.** A batch split into
+pieces by a GPU particle group, with faces and height maps, drew only its people: the floor, the posts and the walls were
+gone (N-463). A decoration on a roof sank behind the roof it stood on (N-450). The renderer sent nine thousand sprite rows
+a keyed frame when a few hundred had changed; most were particles that had only moved in the list (E-492). The houses'
+faces cannot become one piece without moving every later sprite's painter step, but their collection could leave
+JavaScript: a wasm kernel took the town of 80 000 faces' pre-render from 10.5 to 8.6 ms (E-520).
+
+**The bundle is small again.** The workers, shaders and wasm go inside gzipped, in one stream that starts inflating as the
+file loads: 4.0 MB to 2.3. A first visit starts as fast or faster; a repeat visit 7 to 24 ms later, the inflate, which the
+rest of the start hides in the bigger scenes. esbuild got its last chance: classic workers made it as fast as webpack, at
+twice the size, so webpack stays (N-172).
+
+**Elsewhere:** Box2D now hands over each body's speed, the length its sleep test already computed, so the particle worker
+stopped deriving it (E-353); the spatial grid computes separation, centroid and nearest-of-a-type for the types that ask,
+which took Boids' logic to a fifth, though the spatial worker paid for it and the sums will move to the logic workers
+(E-199, E-564); look layers share their render targets, up to 32 MB less video memory (E-525); and a self-shadow that walks
+the face map texel by texel exists, cleaner and two to three times dearer, as an option (E-423).
+
+## Saturday 28 November 2026 (small hours) — The Rules Catch Up With the Work
+
+**The owner asked for a second outside look at how the engine is measured, tested and optimized,** twelve days after the
+first. Every internal document was read, the big ones by six readers, and the register was counted by a script. The way a
+sitting is run held up: of the speed ideas closed with a verdict, 51 in a hundred won in September, 73 in October and 79 in
+November, and about three keeps in four now read 10 % or more. What had fallen behind was everything around the sitting.
+
+**The protocol was about CPU workers, and the work is on the GPU.** HOW_WE_MEASURE named a GPU metric the engine no longer
+writes (its GPU clock went when it wedged Chrome's GPU process), while the recorder that reads the GPU today is in 107
+records since 13 November and was in no rule. A day of runs had carried the wrong GPU's name, because Playwright's Chromium
+draws on the Radeon here, and the GTX 1650's clock falls under a light load. The document has a GPU chapter now: the tools,
+which GPU ran a number, the clock, how a GPU claim decides, and the picture as part of the measurement.
+
+**Rules that lived in old reports moved into the protocol.** The premise before any code (a number that shows the cost, a
+caller, the ceiling, the gain expected): October's reports say most losses were premises nobody had checked, and the word
+was not in the protocol. The owner's clear-win rule of 17 November (7 pairs of 8 or better; 6 of 8 is more pairs or a tie).
+And a look that side B ran the change, since four sittings had compared code with itself and read a tie.
+
+**The documents said things that were no longer so.** The floor read 3 ms in the runner's manual and 6 in the code.
+Multi-arm sittings, the capacity search, the replay and the input stamp were listed as planned and had been built. Five
+plans said "not started" with their work done; the split of `pixiWorker.js` said so with the file at 4 413 lines of
+11 481. The execution plan showed five rows open that the register had closed. A row's status lives in the register alone
+from now on, and the plan says so at its top.
+
+**What the look found and a document cannot fix:** 163 rows pending in the register and one with a rank; almost a commit a
+record (620 in two weeks for 853), and records of 200 words where the rule asks for a few lines; no runner that refuses a
+busy machine; nothing that runs by itself on a push; and the bugs that optimizations brought in found by the day's review,
+by pictures and by games, rarely by the suite. Those are tools and habits to build, in the order the owner gives.
+
 ## Thursday 26 November 2026: A Floor Painted Once, and Sprites That Read Less
 
 **The colour pass to the screen is the GPU's largest, and the GTX 1650 hides why.** It ran a quarter to a third busy, so

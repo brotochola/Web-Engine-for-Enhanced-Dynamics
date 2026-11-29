@@ -158,8 +158,11 @@ class GPUCommandEncoder {
     return new GPUCommandBuffer(this.ops);
   }
 }
+// A submit reaches the GPU 7 us after the work before it (E-568's timeline reads it as the gap before each submit).
+const SUBMIT_NS = 7000;
 class GPUQueue {
   submit(cbs) {
+    tick(SUBMIT_NS);
     for (const cb of cbs) for (const op of cb.ops) op();
   }
   writeBuffer() {}
@@ -343,6 +346,29 @@ test('--gpu-passes times passes only; the counts mode writes no timestamp', asyn
   assert.equal(writesWhileRead, 0);
 });
 
+test('E-568: a drawn frame\'s timeline splits its span into passes and the gaps inside a command buffer, before its other submits and before the frame', async () => {
+  const t = (await record('passes')).gpu.timeline;
+  assert.ok(t.framesTimed >= 3, `${t.framesTimed} frames timed`);
+  assert.ok(t.pairs >= 2, `${t.pairs} pairs`);
+  // The light pass (125.01 us), the colour pass (635.5), the empty pass (25) in one command buffer; the compute pass
+  // (89) in a second one, 7 us after the first's end; the next frame's first submit 7 us after that.
+  near(t.passesMs, 0.87451, 'the passes');
+  near(t.insideMs, 0, 'the gaps inside a command buffer');
+  near(t.betweenMs, SUBMIT_NS / 1e6, 'the gap before the frame\'s second submit');
+  near(t.overlapMs, 0, 'no overlap');
+  near(t.spanMs, 0.87451 + SUBMIT_NS / 1e6, 'the span');
+  near(t.submits, 2, 'submits a drawn frame');
+  near(t.beforeMsMedian, SUBMIT_NS / 1e6, 'the gap before the frame');
+  near(t.periodMsMedian, 0.87451 + 2 * SUBMIT_NS / 1e6, 'the GPU\'s period');
+  near(t.busyShare, 0.87451 / (0.87451 + 2 * SUBMIT_NS / 1e6), 'the passes\' share of the period');
+  assert.equal(t.beforeMsQuantiles.length, 7);
+  near(t.beforeMsQuantiles[0], SUBMIT_NS / 1e6, 'the least gap before a frame');
+  assert.ok(t.recordMsMedian >= 0, `first to last submit ${t.recordMsMedian}`);
+  assert.deepEqual(t.bySubmit.map((s) => s.submit), [2]);
+  near(t.bySubmit[0].gapMsMean, SUBMIT_NS / 1e6, 'the gap before submit 2');
+  assert.match(t.gapsBefore[0].key, /weed-statics-scatter/);
+});
+
 test('--split-passes times each draw in a pass of its own, with the caller\'s state set again and its clear kept', async () => {
   passLog.length = 0;
   const r = await record('split');
@@ -371,4 +397,65 @@ test('--split-passes times each draw in a pass of its own, with the caller\'s st
   assert.deepEqual(passLog.slice(i, i + 4), ['canvas clear/store', 'canvas load/store', 'canvas load/store', 'canvas load/store']);
   assert.equal(r.perFrame.draws, 3);
   assert.equal(r.top.find((t) => t.name === 'setBindGroup').redundantPerFrame, 1, 'the replays were counted as calls');
+});
+
+test('one encoder a frame (E-464b): a write to what Pixi\'s earlier commands used and another encoder\'s submit each need a flush; a repeated write does not', async () => {
+  const renderer = px.pixiApp.renderer;
+  const uniforms = device.createBuffer({ label: 'uniforms', size: 16 });
+  const bgU = device.createBindGroup({ entries: [{ binding: 0, resource: { buffer: uniforms } }] });
+  const a = new Float32Array([1, 2, 3, 4]);
+  const b = new Float32Array([5, 6, 7, 8]);
+  // Pixi's encoder system holds the encoder it records into, and the pass while one is open.
+  const pixiPass = (enc) => {
+    renderer.encoder = { commandEncoder: enc, renderPassEncoder: null };
+    const p = enc.beginRenderPass({ colorAttachments: [{ view: lightView, loadOp: 'load', storeOp: 'store' }] });
+    renderer.encoder.renderPassEncoder = p;
+    p.setPipeline(lighting);
+    p.setBindGroup(0, bgU);
+    p.draw(3);
+    return p;
+  };
+  const end = (enc, p) => {
+    p.end();
+    renderer.encoder.renderPassEncoder = null;
+    device.queue.submit([enc.finish()]);
+    renderer.encoder.commandEncoder = null;
+  };
+  const frame2 = () => {
+    device.queue.writeBuffer(uniforms, 0, a); // nothing of this frame submitted yet: no hazard
+    const e1 = device.createCommandEncoder();
+    end(e1, pixiPass(e1));
+    const e2 = device.createCommandEncoder();
+    const p2 = pixiPass(e2);
+    device.queue.writeBuffer(uniforms, 0, b); // e1 used it: a flush, inside e2's pass
+    end(e2, p2);
+    device.queue.writeBuffer(uniforms, 0, b); // e2 used it, but the bytes are the last ones: dropped
+    const other = device.createCommandEncoder();
+    const c = other.beginComputePass({ label: 'weed-statics-scatter' });
+    c.setPipeline(scatter);
+    c.dispatchWorkgroups(1);
+    c.end();
+    device.queue.submit([other.finish()]); // not Pixi's, after Pixi's commands: a flush
+    px.frameNumber++;
+  };
+  const loop = setInterval(frame2, 4);
+  let r;
+  try {
+    r = await recordInWorker({ ms: 300, mode: 'counts' });
+  } finally {
+    clearInterval(loop);
+    delete renderer.encoder;
+  }
+  const o = r.oneEncoder;
+  near(o.pixiSubmitsPerFrame, 2, 'Pixi\'s command buffers a frame');
+  near(o.foreignSubmitsPerFrame, 1, 'the other encoder');
+  near(o.flushesPerFrame, 2, 'flushes a frame');
+  near(o.byKindPerFrame.write, 1, 'the changed write');
+  near(o.byKindPerFrame['foreign submit'], 1, 'the other encoder\'s submit');
+  near(o.identicalPerFrame, 1, 'the repeated write');
+  const row = o.rows.find((x) => x.key.includes('uniforms'));
+  assert.ok(row, o.rows.map((x) => x.key).join(' | '));
+  near(row.flushesPerFrame, 1, 'the uniforms\' flush');
+  near(row.midPassPerFrame, 1, 'inside a pass');
+  near(row.identicalPerFrame, 1, 'the uniforms\' repeat');
 });

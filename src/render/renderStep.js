@@ -10,6 +10,8 @@ export const STENCIL_OFF = 0;
 export const STENCIL_MASK_ADD = 1;
 export const STENCIL_MASK_ACTIVE = 2;
 export const STENCIL_INVERSE_ACTIVE = 3;
+/** N-299: WeedJS's own (scripts/buildPixi.mjs patchPixiStencilMark): always, replace with the reference. */
+export const STENCIL_MARK = 6;
 
 /** A step that runs `run(renderer)` where it stands; it has no bounds and is never culled or batched. */
 export class RenderStep extends ViewContainer {

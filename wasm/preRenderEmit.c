@@ -74,7 +74,8 @@ enum {
   LF_PREV_X, LF_PREV_Y, LF_PREV_COUNT,
   /* E-177: the queue's key column (0: a queue without one, or one whose frames are not keyed): a sprite row's entity,
      KEY_CHANGED or-ed in when its statics changed since the emit before (E-189: with KEY_TEX_ONLY too when its texture
-     alone did); KEY_NONE for every other row. */
+     alone did); a keyed decoration's, LiquidFun particle's (E-188, E-194) or particle's (E-492) its own; KEY_NONE for
+     every other row. */
   Q_KEY,
   /* E-177: SpriteRenderer.keyedDirty (set by whatever changes a sprite's statics; the emit clears it as it flags them).
      E-189: bit 1 (KEYED_DIRTY_STATICS, what the setters write) any static, bit 2 (KEYED_DIRTY_TEXTURE, the persist
@@ -110,6 +111,15 @@ enum {
   K_SKIP,
   /* DX-GLOWRADIUS: the glow rows' halo radius (LightEmitter.glowRadius, px; 0: 0.85 of the light's radius). */
   L_GLOW_RADIUS,
+  /* N-450: DecorationComponent.depthFootDy, how far below its drawn y each decoration's painter foot is this frame (the
+     collect writes it), for the depth foot codes of the rows that are no face (0: none, the camera draws no pixel
+     depth). */
+  D_DEPTH_FOOT,
+  /* E-492: the key of particle slot 0 (a value: past the keyed LiquidFun particles) and how many particle slots are keyed
+     (a value; 0: particle rows keyless). A keyed particle row is always marked: Pixi's keyed pack sends its statics only
+     where they differ from what its texture holds for the key (gpuPack.c's held words), so a particle that holds still
+     sends nothing however the draw order moves it. */
+  P_KEY_BASE, P_KEYED_COUNT,
   SLOT_COUNT
 };
 
@@ -291,6 +301,7 @@ typedef struct {
   const float *dScaleX, *dScaleY, *dAlpha;
   const uint32_t *dTint;
   const uint32_t *dFaceOct, *dFaceZ;
+  const float *dDepthFoot;
   const uint16_t *dTexture;
   const float *dAnchorX, *dAnchorY;
   uint16_t *aFrame;
@@ -318,6 +329,8 @@ typedef struct {
   uint32_t dKeyBase, dKeyEpoch;
   uint32_t *lfKeyed;
   uint32_t lfKeyBase, lfKeyedCount;
+  /* E-492: the particle slots' keys (P_KEY_BASE, P_KEYED_COUNT). */
+  uint32_t pKeyBase, pKeyedCount;
   uint32_t *lfChecked;
   uint32_t lfCmpEpoch;
   /* E-312: the change frames (0 when the scene has none: this frame's changes alone mark a key) and the frames. */
@@ -399,6 +412,7 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->dTint = PTR(const uint32_t, D_TINT);
   e->dFaceOct = PTR(const uint32_t, D_FACE_OCT);
   e->dFaceZ = PTR(const uint32_t, D_FACE_Z);
+  e->dDepthFoot = PTR(const float, D_DEPTH_FOOT);
   e->dTexture = PTR(const uint16_t, D_TEXTURE);
   e->dAnchorX = PTR(const float, D_ANCHOR_X);
   e->dAnchorY = PTR(const float, D_ANCHOR_Y);
@@ -444,6 +458,8 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->lfKeyed = PTR(uint32_t, LF_KEYED);
   e->lfKeyBase = t[LF_KEY_BASE];
   e->lfKeyedCount = t[LF_KEYED_COUNT];
+  e->pKeyBase = t[P_KEY_BASE];
+  e->pKeyedCount = t[P_KEYED_COUNT];
   e->lfChecked = PTR(uint32_t, LF_CHECKED);
   e->lfCmpEpoch = t[LF_CMP_EPOCH];
   e->kChange = PTR(uint32_t, K_CHANGE);
@@ -776,17 +792,33 @@ INLINE void plain_head_k(const Emit *e, uint32_t i, uint32_t out, int all) {
 
 INLINE void plain_head(const Emit *e, uint32_t i, uint32_t out) { plain_head_k(e, i, out, 0); }
 
-/* E-312: whether a keyed decoration slot's or LiquidFun particle's key is marked (`changed`: its record moved), from its
-   change words `c` (CHANGE_WORDS): a change after K_SINCE, on its first row of this frame (a marked key's change frame
-   moves to this one, so a later frame Pixi skips still marks it and its later rows here do not), or (N-238) its entering
-   the view, missing from the queue frame before. */
+/* E-312: whether a keyed decoration slot's or LiquidFun particle's key is marked (`changed`: its record moved in this
+   row), from its change words `c` (CHANGE_WORDS: the frame its record last changed or it entered the view, the last frame
+   it was emitted in): on any row whose record changed; on its first row of this frame, for a change or (N-238) an entrance
+   (missing from the queue frame before) after K_SINCE, and every key while K_SINCE is 0. Its later rows of the frame are
+   not marked again. N-469: the sprites' rule (K_CHANGE): a mark that only repeats a change leaves its frame where it was.
+   It moved to the marking frame, so with Pixi a frame behind the emit (K_SINCE two frames back) a key that changed once
+   was marked again on every frame after it (E-566 met it on the particles: 5 569 rows marked a frame for 1 296 sent). */
 INLINE uint32_t change_mark(const Emit *e, uint32_t *c, uint32_t changed) {
-  const uint32_t at = c[0];
   const uint32_t seen = c[1];
   c[1] = e->kFrame;
-  const uint32_t mark = changed | (e->kFrame - seen > 1u) | ((e->kAll | (at > e->kSince)) & (at != e->kFrame));
-  if (mark) c[0] = e->kFrame;
-  return mark;
+  if (changed | (e->kFrame - seen > 1u)) c[0] = e->kFrame;
+  return changed | ((seen != e->kFrame) & (e->kAll | (c[0] > e->kSince)));
+}
+
+/* N-450: the depth foot code (src/render/pixelDepth.js depthFootCode, which the depth programs decode): how far below its
+   drawn y a decoration that is no face stands for the depth, the painter's foot (the collect's depthFootDy, world px), as
+   DEPTH_FOOT_BIAS + that · DEPTH_FOOT_UNITS rounded half up, within 24 bits (a float32 holds the GPU's code / 65536
+   exactly); 0 for none (it rounds to 0, or is not a number). It rides in the row's V tile offset, whose U is 0. */
+#define DEPTH_FOOT_UNITS 256.0
+#define DEPTH_FOOT_BIAS 8388608
+#define DEPTH_FOOT_MAX 16777215u
+INLINE uint32_t depth_foot_code(float dy) {
+  const double r = __builtin_floor((double)dy * DEPTH_FOOT_UNITS + 0.5);
+  if (!(r != 0.0 && r == r)) return 0u;
+  if (r <= -(double)DEPTH_FOOT_BIAS) return 1u;
+  if (r >= (double)(DEPTH_FOOT_MAX - DEPTH_FOOT_BIAS)) return DEPTH_FOOT_MAX;
+  return (uint32_t)((int32_t)DEPTH_FOOT_BIAS + (int32_t)r);
 }
 
 /* E-188: a decoration row's key: its pool slot past the entities, with KEY_CHANGED when the statics the row got differ
@@ -796,8 +828,11 @@ INLINE uint32_t deco_key(const Emit *e, int32_t idx, uint32_t out) {
   union { float f; uint32_t u; } sx = {e->qScaleX[out]}, sy = {e->qScaleY[out]}, al = {e->qAlpha[out]},
                                  ax = {e->qAnchorX[out]}, ay = {e->qAnchorY[out]};
   uint32_t *r = e->dKeyed + (uint32_t)idx * DECO_KEYED_WORDS;
-  /* DX-FACES: a slot's face is a static too. It joins the tint's word, so a record needs no room for it. */
-  const uint32_t face = e->dFaceOct ? (uint32_t)e->dFaceOct[idx] * 65599u + (uint32_t)e->dFaceZ[idx] : 0u;
+  /* DX-FACES: a slot's face is a static too. It joins the tint's word, so a record needs no room for it. N-450: so does
+     the depth foot code of one that is no face (an odd factor: every code a different term). */
+  const uint32_t oct = e->dFaceOct ? e->dFaceOct[idx] : 0u;
+  uint32_t face = e->dFaceOct ? oct * 65599u + (uint32_t)e->dFaceZ[idx] : 0u;
+  if (e->dDepthFoot && oct == 0u) face += depth_foot_code(e->dDepthFoot[idx]) * 2654435761u;
   const uint32_t tint = e->qTint[out] ^ face;
   const uint32_t tex = e->qTexture[out];
   const uint32_t changed = (r[0] != sx.u) | (r[1] != sy.u) | (r[2] != al.u) | (r[3] != tint) | (r[4] != tex)
@@ -812,9 +847,8 @@ INLINE uint32_t deco_key(const Emit *e, int32_t idx, uint32_t out) {
     r[6] = ay.u;
     r[7] = e->dKeyEpoch;
   }
-  /* E-312: marked for a change after the frame Pixi last drew keyed, on the slot's first row of this frame: the marking
-     row moves its change frame to this one (a later frame Pixi skips still marks it), so its later rows here do not.
-     N-238: and as it enters the view (change_mark). */
+  /* E-312: marked for a change after the frame Pixi last drew keyed, on the slot's first row of this frame (its later
+     rows here are not); N-238: and as it enters the view (change_mark). */
   const uint32_t mark = e->dChange ? change_mark(e, e->dChange + CHANGE_WORDS * (uint32_t)idx, changed) : changed;
   return (e->dKeyBase + (uint32_t)idx) | (mark << 31);
 }
@@ -859,6 +893,15 @@ INLINE void deco_face(const Emit *e, uint32_t i, uint32_t out) {
   e->qTileOffV[out] = e->dFaceZ[idx];
 }
 
+/* N-450: deco_face where the depth reads feet (D_DEPTH_FOOT): a face's normal and height as before, and one that is no
+   face U 0 and its depth foot code in V (a stale height in its slot never reaches the depth). Faces may be off. */
+INLINE void deco_foot(const Emit *e, uint32_t i, uint32_t out) {
+  const int32_t idx = e->cIndex[i];
+  const uint32_t oct = e->dFaceOct ? e->dFaceOct[idx] : 0u;
+  e->qTileOffU[out] = oct;
+  e->qTileOffV[out] = oct != 0u ? e->dFaceZ[idx] : depth_foot_code(e->dDepthFoot[idx]);
+}
+
 /* The rows of a frame without Adobe roots, where row i is collector row i: a loop of their own, so that a scene without
    faces pays one test a frame and deco_row none (it is on every decoration's path). It takes the columns, not the Emit:
    a call the inliner leaves out would otherwise put emit_rows' Emit on the stack (E-330's copy made it leave it out). */
@@ -869,6 +912,20 @@ static void deco_faces(const uint8_t *cType, const int32_t *cIndex, const uint32
       const int32_t idx = cIndex[i];
       offU[i] = faceOct[idx];
       offV[i] = faceZ[idx];
+    }
+  }
+}
+
+/* N-450: deco_faces where the depth reads feet, deco_foot's words (faceOct 0: no faces), a loop of its own so neither
+   scene pays the other's test. */
+static void deco_feet(const uint8_t *cType, const int32_t *cIndex, const uint32_t *faceOct, const uint32_t *faceZ,
+                      const float *footDy, uint32_t *offU, uint32_t *offV, uint32_t n) {
+  for (uint32_t i = 0; i < n; i++) {
+    if (cType[i] == 2) {
+      const int32_t idx = cIndex[i];
+      const uint32_t oct = faceOct ? faceOct[idx] : 0u;
+      offU[i] = oct;
+      offV[i] = oct != 0u ? faceZ[idx] : depth_foot_code(footDy[idx]);
     }
   }
 }
@@ -1052,7 +1109,8 @@ INLINE void particle_row(Emit *e, uint32_t i, uint32_t out) {
   e->qAnchorX[out] = 0.5f;
   e->qAnchorY[out] = 0.5f;
   if (e->qType) e->qType[out] = 1;
-  if (e->qKey) e->qKey[out] = KEY_NONE;
+  /* E-492: its slot's key past the keyed LiquidFun particles, always marked (P_KEY_BASE); keyless past the keyed slots. */
+  if (e->qKey) e->qKey[out] = (uint32_t)idx < e->pKeyedCount ? (e->pKeyBase + (uint32_t)idx) | KEY_CHANGED : KEY_NONE;
 }
 
 /* E-194: a LiquidFun row's key: its particle index past the keyed decorations, marked as deco_key marks a decoration
@@ -1273,7 +1331,8 @@ INLINE uint32_t rows_in_place(Emit *e, uint32_t n, uint32_t *foreign, int others
       nForeign++;
     }
   }
-  if (e->dFaceOct) deco_faces(cType, e->cIndex, e->dFaceOct, e->dFaceZ, e->qTileOffU, e->qTileOffV, n);
+  if (e->dDepthFoot) deco_feet(cType, e->cIndex, e->dFaceOct, e->dFaceZ, e->dDepthFoot, e->qTileOffU, e->qTileOffV, n);
+  else if (e->dFaceOct) deco_faces(cType, e->cIndex, e->dFaceOct, e->dFaceZ, e->qTileOffU, e->qTileOffV, n);
   return nForeign;
 }
 
@@ -1331,7 +1390,8 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
         sprite_row(&e, i, w, 0, 0);
       } else if (ty == 2) {
         deco_row(&e, i, w, 0, 0);
-        if (e.dFaceOct) deco_face(&e, i, w);
+        if (e.dDepthFoot) deco_foot(&e, i, w);
+        else if (e.dFaceOct) deco_face(&e, i, w);
       } else if (ty == 4 && e.bActive) {
         bullet_row(&e, i, w);
       } else if (ty == 5 && e.bActive) {

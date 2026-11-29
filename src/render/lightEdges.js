@@ -16,14 +16,37 @@
  * 4. the stencil test off. The marks stay until the canvas is cleared: the unshaded layer's two halves read them too
  *    (unshadedEdgesHost), so an unshaded pixel's light is the same in both of its terms.
  *
+ * E-575: while the unshaded layer is drawn, a backend with dual-source blending draws each light half and its unshaded
+ * half as one (the light multiplied, the unshaded colour added, in one blend): the mark and two draws.
+ *
+ * N-299: where the entities write no depth (a flat view, pitch 90 or 0: pixel depth is the oblique camera's), they mark
+ * the stencil themselves, in a draw of their own right after their colour draw (InstancedSpriteBatch.markHost): the same
+ * instances and vertex shaders, the colour off, 'always, replace with 1' (Pixi's stencil mark, scripts/buildPixi.mjs
+ * patchPixiStencilMark) where a texel is solid by the G-buffer's cut (alpha 0.5 and up under a tint that is not additive:
+ * entityMarkGlsl, entityMarkWgsl), so the mark covers what the light's G-buffer counts an entity's, the depth's opaque
+ * pixels' twin, and no draw's order changes. No mark quad then: the floor is where the stencil is 0, the entities where
+ * it is not (env.entityMark). Pixel depth forced there ordered overlapping sprites by their foot (the landing scene's
+ * letters moved); E-448's opaque pass writes depth only on the frames where it pays. Marked from the colour draw itself,
+ * with only the transparent texels discarded, the soft pixels (alpha under 0.5) marked too: each sprite's antialiased
+ * outline took the entity's light, a pixel-wide bright line over its own shadow (1366 pixels brighter than the light at
+ * the canvas's size by more than 12 levels round dxCaptureScene's walls, against 747 for the stretched light's rim).
+ *
  * A pixel none of whose four texels is of its kind (a thin thing smaller than a texel) takes all four, as before. Each
  * mesh is a variant with its kind baked in (no uniform buffer of its own on WebGPU). Pixi compares depth with less only
  * (both backends), hence the stencil for the entities' half. Two quads more than the plain stretch, four texel reads a
  * pixel instead of one filtered read.
+ *
+ * E-573 (tried and measured, 2026-11-28): one quad choosing its kind per pixel needs a mask a program can read, and the
+ * floor/entity split lives only in the canvas's depth and stencil, which a WebGL program cannot read. The mark cannot
+ * be folded into the floor's half either: Pixi's WebGPU pipeline writes no colour under RENDERING_MASK_ADD (whatever
+ * the colour mask says), and on the Radeon (Vega) a depth-tested half that writes colour costs more than the mark plus
+ * a stencil-tested half in Predator light3d (+0.10 ms; every half by the depth test, +0.3 ms).
  */
 
 import { Container, Geometry, Mesh, Shader, State } from '../vendor/pixi.min.js';
-import { STENCIL_INVERSE_ACTIVE, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF, colorMaskStep, stencilStep } from './renderStep.js';
+import {
+  RenderStep, STENCIL_INVERSE_ACTIVE, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF, colorMaskStep, stencilStep,
+} from './renderStep.js';
 import { gpuStageF, gpuStageVF, pixiGroupsGpuLayout, pixiGroupsLayout } from './webgpu/pixiMeshWgsl.js';
 import { PIXI_GROUPS_WGSL } from './shaderChunks.js';
 
@@ -31,13 +54,58 @@ import { PIXI_GROUPS_WGSL } from './shaderChunks.js';
  * OL-14: whether a scene's walls ask for the entities' depth (pixel depth, with an oblique camera). A wall's own picture
  * is lit where the floor behind it is in its shadow; with the light drawn at a share of the canvas and stretched as a plain
  * texture, the wall's light spilled a texel or two onto the shaded floor round its outline. The edges above need the
- * entities' depth to tell the two apart. Not where the scene turned the edges off.
+ * entities' depth to tell the two apart, or (N-299) where they write none, their stencil mark. Not where the scene turned
+ * the edges off.
  * @param {object} [lighting] config.lighting, its defaults applied
  */
 export function wallEdgesWanted(lighting) {
   if (!lighting || lighting.enabled !== true || lighting.walls !== true) return false;
   const resolution = Number(lighting.resolution);
   return resolution > 0 && resolution < 1 && lighting.lightEdges !== false;
+}
+
+/**
+ * N-299: the entities' mark's fragment from a sprite program's colour fragment (instancedSprite.frag.glsl): the same
+ * texel read, and every texel discarded but the solid ones, alpha 0.5 and up under a tint that is not additive (the
+ * G-buffer's cut, faceMap.js); the colour it leaves is not written (the mark's host turns the colour off).
+ * @param {string} source
+ * @returns {string}
+ */
+export function entityMarkGlsl(source) {
+  const after = '  float ia = abs(vColor.a);\n';
+  const at = source.indexOf(after);
+  if (at < 0 || source.indexOf(after, at + after.length) >= 0) {
+    throw new Error('WeedJS: the entities\' stencil mark (N-299) needs the sprite fragment\'s tint alpha (ia) once');
+  }
+  return `${source.slice(0, at + after.length)}  // N-299 (lightEdges.js): only the solid texels mark the stencil.\n` +
+    `  if (t.a * vColor.a < 0.5) discard;\n${source.slice(at + after.length)}`;
+}
+
+/** N-299: the mark's fragment entry in a sprite WGSL module (entityMarkWgsl). */
+export const ENTITY_MARK_ENTRY = 'mainFragMark';
+
+/**
+ * N-299: a sprite WGSL module (instancedSprite.wgsl, or its indexed and by-row forms) with the mark's fragment entry
+ * (ENTITY_MARK_ENTRY): mainFrag's texel read, the solid texels kept as entityMarkGlsl keeps them, nothing written.
+ * @param {string} source
+ * @returns {string}
+ */
+export function entityMarkWgsl(source) {
+  const head = 'fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {\n';
+  const at = source.indexOf(head);
+  const end = at < 0 ? -1 : source.indexOf(';\n', at + head.length);
+  const read = end < 0 ? '' : source.slice(at + head.length, end + 2);
+  if (!/^ {2}let t = textureSample/.test(read) || source.indexOf(head, at + head.length) >= 0) {
+    throw new Error('WeedJS: the entities\' stencil mark (N-299) needs the sprite WGSL\'s mainFrag, its texel read first');
+  }
+  return `${source}
+// N-299 (lightEdges.js): the entities' mark, only the solid texels.
+@fragment
+fn ${ENTITY_MARK_ENTRY}(in: VertexOut) -> @location(0) vec4<f32> {
+${read}  if (t.a * in.vColor.a < 0.5) { discard; }
+  return vec4<f32>(0.0);
+}
+`;
 }
 
 /** The depth the mark quad stands at: behind every entity pixel in the view (DX-DEPTH's values there stay under 0.96),
@@ -47,11 +115,33 @@ export const LIGHT_EDGES_MARK_DEPTH = 0.999;
 export const LIGHT_EDGES_FLOOR = 0;
 export const LIGHT_EDGES_ENTITY = 1;
 
-/** The variants: the mark, the light's two halves, the unshaded layer's two halves. */
-export const LIGHT_EDGES_KINDS = Object.freeze(['mark', 'lightFloor', 'lightEntity', 'unshadedFloor', 'unshadedEntity']);
+/**
+ * The variants: the mark, the light's two halves, the unshaded layer's two halves, and (E-575) each light half with its
+ * unshaded half in one draw.
+ */
+export const LIGHT_EDGES_KINDS = Object.freeze([
+  'mark', 'lightFloor', 'lightEntity', 'unshadedFloor', 'unshadedEntity', 'lightUnshadedFloor', 'lightUnshadedEntity',
+]);
+
+/**
+ * E-575: Pixi's dual-source blend (scripts/buildPixi.mjs patchPixiDualSource): colour = src0 + dst x src1. The light and
+ * unshaded halves in one draw each: src1 the light (the multiplied half), src0 the unshaded colour where the light is
+ * short of it (the added half). The canvas then rounds once where the two draws rounded twice: a channel may move by 1
+ * where an unshaded colour is added, nowhere else (src0 is 0 there).
+ */
+export const LIGHT_EDGES_DUAL_BLEND = 'weed-multiply-add';
 
 function kindClass(kind) {
-  return kind === 'lightEntity' || kind === 'unshadedEntity' ? LIGHT_EDGES_ENTITY : LIGHT_EDGES_FLOOR;
+  return kind === 'lightEntity' || kind === 'unshadedEntity' || kind === 'lightUnshadedEntity' ? LIGHT_EDGES_ENTITY : LIGHT_EDGES_FLOOR;
+}
+
+/** The variants that read the unshaded target: the added halves and the dual-source ones. */
+function readsUnshaded(kind) {
+  return kind === 'unshadedFloor' || kind === 'unshadedEntity' || kind === 'lightUnshadedFloor' || kind === 'lightUnshadedEntity';
+}
+
+function isDualSource(kind) {
+  return kind === 'lightUnshadedFloor' || kind === 'lightUnshadedEntity';
 }
 
 /** A float literal for both languages. */
@@ -126,6 +216,29 @@ void main() {
 }
 ` };
   }
+  if (isDualSource(kind)) {
+    // E-575: both halves' terms from one light read; GL_EXT_blend_func_extended's second output is the blend's src1.
+    return { vertex, fragment: `#version 300 es
+#extension GL_EXT_blend_func_extended : require
+precision highp float;
+in vec2 vUV;
+uniform sampler2D uLight;
+uniform vec4 uColor;
+uniform sampler2D uUnshaded;
+layout(location = 0, index = 0) out vec4 finalColor;
+layout(location = 0, index = 1) out vec4 finalColor1;
+
+${edgeLightGlsl(kindClass(kind))}
+void main() {
+  vec3 light = edgeLight(vUV);
+  // Added (src0): the unshaded colour where the light is short of it, as the added half; none there adds 0.
+  vec3 unshaded = texture(uUnshaded, vUV).rgb;
+  finalColor = vec4(unshaded * (vec3(1.0) - min(light, vec3(1.0))) * uColor.a, 1.0);
+  // Multiplied (src1): the light, as the multiplied half.
+  finalColor1 = vec4(mix(vec3(1.0), light, uColor.a), 1.0);
+}
+` };
+  }
   const unshaded = kind === 'unshadedFloor' || kind === 'unshadedEntity';
   // DBG-3: uColor is the mesh's group colour, premultiplied: its alpha is the layer's. Alpha 0 applies no light (the
   // multiplied half reads white, the added half nothing), 1 the whole light, as the stretched light's sprite faded.
@@ -152,15 +265,25 @@ ${unshaded
 export function lightEdgesWgsl(kind) {
   if (!LIGHT_EDGES_KINDS.includes(kind)) throw new Error(`lightEdges: no kind '${kind}'`);
   const unshaded = kind === 'unshadedFloor' || kind === 'unshadedEntity';
+  const dual = isDualSource(kind);
   const mark = kind === 'mark';
   const textures = mark
     ? ''
     : `@group(2) @binding(0) var uLight: texture_2d<f32>;
-${unshaded ? '@group(2) @binding(1) var uUnshaded: texture_2d<f32>;\n@group(2) @binding(2) var uUnshadedSampler: sampler;\n' : ''}`;
+${readsUnshaded(kind) ? '@group(2) @binding(1) var uUnshaded: texture_2d<f32>;\n@group(2) @binding(2) var uUnshadedSampler: sampler;\n' : ''}`;
   // E-509: an unshaded half reads its colour first; none there adds nothing, so the pixel reads no light and blends nothing.
+  // E-575: the dual-source one reads it too, and adds 0 where there is none (it multiplies the light everywhere).
   const unshadedFirst = unshaded
     ? '  let unshaded = textureSample(uUnshaded, uUnshadedSampler, in.vUV).rgb;\n  if (unshaded.r + unshaded.g + unshaded.b <= 0.0) {\n    discard;\n  }\n'
-    : '';
+    : dual ? '  let unshaded = textureSample(uUnshaded, uUnshadedSampler, in.vUV).rgb;\n' : '';
+  let result = '  return vec4<f32>(mix(vec3<f32>(1.0), light, localUniforms.uColor.a), 1.0);';
+  if (unshaded) result = '  return vec4<f32>(unshaded * (vec3<f32>(1.0) - min(light, vec3<f32>(1.0))) * localUniforms.uColor.a, 0.0);';
+  if (dual) {
+    result = '  var out: FragOut;\n' +
+      '  out.added = vec4<f32>(unshaded * (vec3<f32>(1.0) - min(light, vec3<f32>(1.0))) * localUniforms.uColor.a, 1.0);\n' +
+      '  out.multiplied = vec4<f32>(mix(vec3<f32>(1.0), light, localUniforms.uColor.a), 1.0);\n' +
+      '  return out;';
+  }
   const body = mark
     ? '  return vec4<f32>(0.0);'
     : `${unshadedFirst}  let size = vec2<i32>(textureDimensions(uLight));
@@ -181,13 +304,15 @@ ${unshaded ? '@group(2) @binding(1) var uUnshaded: texture_2d<f32>;\n@group(2) @
     sum = 1.0;
   }
   let light = (t00.rgb * own.x + t10.rgb * own.y + t01.rgb * own.z + t11.rgb * own.w) / sum;
-${unshaded
-    ? '  return vec4<f32>(unshaded * (vec3<f32>(1.0) - min(light, vec3<f32>(1.0))) * localUniforms.uColor.a, 0.0);'
-    : '  return vec4<f32>(mix(vec3<f32>(1.0), light, localUniforms.uColor.a), 1.0);'}`;
-  return `${PIXI_GROUPS_WGSL}
+${result}`;
+  // E-575: the dual-source outputs, both at location 0: blend_src(1) is the blend's src1.
+  const fragOut = dual
+    ? 'struct FragOut {\n  @location(0) @blend_src(0) added: vec4<f32>,\n  @location(0) @blend_src(1) multiplied: vec4<f32>,\n}\n\n'
+    : '';
+  return `${dual ? 'enable dual_source_blending;\n\n' : ''}${PIXI_GROUPS_WGSL}
 
 ${textures}
-struct VertexOut {
+${fragOut}struct VertexOut {
   @builtin(position) position: vec4<f32>,
   @location(0) vUV: vec2<f32>,
 }
@@ -203,7 +328,7 @@ fn mainVert(@location(0) aPosition: vec2<f32>, @location(1) aUV: vec2<f32>) -> V
 
 // DX-LIGHTEDGES (lightEdges.js): ${kind}.
 @fragment
-fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
+fn mainFrag(in: VertexOut) -> ${dual ? 'FragOut' : '@location(0) vec4<f32>'} {
 ${body}
 }
 `;
@@ -223,7 +348,7 @@ export function lightEdgesGpuProgram(GpuProgram, kind) {
   if (kind !== 'mark') {
     const group = [{ binding: 0, visibility: f, texture: { ...unfiltered } }];
     layout[2] = { uLight: 0 };
-    if (kind === 'unshadedFloor' || kind === 'unshadedEntity') {
+    if (readsUnshaded(kind)) {
       group.push({ binding: 1, visibility: f, texture: { ...filtered } }, { binding: 2, visibility: f, sampler: { type: 'filtering' } });
       layout[2] = { uLight: 0, uUnshaded: 1, uUnshadedSampler: 2 };
     }
@@ -250,7 +375,8 @@ function meshState(kind) {
     state.blend = false;
     state.depthTest = true;
   } else {
-    state.blendMode = kind === 'lightFloor' || kind === 'lightEntity' ? 'multiply' : 'add';
+    if (isDualSource(kind)) state.blendMode = LIGHT_EDGES_DUAL_BLEND;
+    else state.blendMode = kind === 'lightFloor' || kind === 'lightEntity' ? 'multiply' : 'add';
     state.depthTest = false;
   }
   return state;
@@ -298,8 +424,18 @@ export function rgbOnlyHost(mesh, useWebGpu) {
 }
 
 /**
+ * N-299: the stencil reference the floor's half is drawn equal to (MASK_ACTIVE) and the entities' unequal to
+ * (INVERSE_MASK_ACTIVE): the mark quad's 1 where it marked the floor, 0 where the entities marked themselves
+ * (env.entityMark: they leave the floor at the cleared 0).
+ */
+function floorReference(env) {
+  return env.entityMark === true ? 0 : 1;
+}
+
+/**
  * The lighting layer's display with edges: the mark, the floor's light, the entities' light, the stencil test off.
- * @param {{ GpuProgram: Function, GlProgram: Function, useWebGpu: boolean }} env
+ * N-299: with `env.entityMark` (the entities marked the stencil themselves, in a flat view) no mark quad.
+ * @param {{ GpuProgram: Function, GlProgram: Function, useWebGpu: boolean, entityMark?: boolean }} env
  * @param {Geometry} geometry the canvas quad
  * @param {import('../vendor/pixi.min.js').TextureSource} light the light pass's target
  * @returns {{ host: Container, meshes: Mesh[] }} meshes: the two that read the light (to rebind after a resize)
@@ -309,26 +445,36 @@ export function lightEdgesHost(env, geometry, light) {
   host.label = 'weed-light-edges';
   const floor = variantMesh(env, 'lightFloor', geometry, { uLight: light });
   const entity = variantMesh(env, 'lightEntity', geometry, { uLight: light });
-  host.addChild(stencilStep('weed-light-edges-stencil', STENCIL_MASK_ADD, 0, 0));
-  host.addChild(variantMesh(env, 'mark', geometry, {}));
-  host.addChild(stencilStep('weed-light-edges-stencil', STENCIL_MASK_ACTIVE, 1, 15));
+  const reference = floorReference(env);
+  if (env.entityMark !== true) {
+    host.addChild(stencilStep('weed-light-edges-stencil', STENCIL_MASK_ADD, 0, 0));
+    host.addChild(variantMesh(env, 'mark', geometry, {}));
+  }
+  host.addChild(stencilStep('weed-light-edges-stencil', STENCIL_MASK_ACTIVE, reference, 15));
   host.addChild(floor);
-  host.addChild(stencilStep('weed-light-edges-stencil', STENCIL_INVERSE_ACTIVE, 1, 15));
+  host.addChild(stencilStep('weed-light-edges-stencil', STENCIL_INVERSE_ACTIVE, reference, 15));
   host.addChild(entity);
   host.addChild(stencilStep('weed-light-edges-stencil', STENCIL_OFF, 0, 15));
   return { host, meshes: [floor, entity] };
 }
 
 /**
- * The unshaded layer with edges, after lightEdgesHost (its marks): the floor's half where the stencil is 1, the
- * entities' where it is not.
- * @param {{ GpuProgram: Function, GlProgram: Function, useWebGpu: boolean }} env
+ * The unshaded layer with edges, after lightEdgesHost (its marks): the floor's half where the stencil is the floor's
+ * (1, or N-299's 0 where the entities marked themselves), the entities' where it is not.
+ *
+ * E-575: where the backend blends with two sources (env.dualSource: WebGL's WEBGL_blend_func_extended, WebGPU's
+ * 'dual-source-blending'), each light half also gets a twin that adds its unshaded half in the same draw
+ * (LIGHT_EDGES_DUAL_BLEND), placed right after it in the light's host and hidden: showUnshadedEdges swaps them in while
+ * the unshaded layer is drawn, five draws becoming three.
+ * @param {{ GpuProgram: Function, GlProgram: Function, useWebGpu: boolean, dualSource?: boolean, entityMark?: boolean }} env
  * @param {Geometry} geometry the canvas quad
  * @param {import('../vendor/pixi.min.js').TextureSource} light
  * @param {import('../vendor/pixi.min.js').TextureSource} unshaded the unshaded pass's target
- * @returns {{ host: Container, meshes: Mesh[] }}
+ * @param {{ host: Container, meshes: Mesh[] }} [lightEdges] lightEdgesHost's: where the twins go
+ * @returns {{ host: Container, meshes: Mesh[], dual: Mesh[] }} meshes: every one that reads the targets (to rebind after
+ *   a resize), the twins among them; dual: the twins, floor's then entities' (none without dual-source blending)
  */
-export function unshadedEdgesHost(env, geometry, light, unshaded) {
+export function unshadedEdgesHost(env, geometry, light, unshaded, lightEdges) {
   const host = new Container();
   host.label = 'weed-unshaded-edges';
   const resources = () => (env.useWebGpu
@@ -336,12 +482,58 @@ export function unshadedEdgesHost(env, geometry, light, unshaded) {
     : { uLight: light, uUnshaded: unshaded });
   const floor = variantMesh(env, 'unshadedFloor', geometry, resources());
   const entity = variantMesh(env, 'unshadedEntity', geometry, resources());
-  host.addChild(stencilStep('weed-light-edges-stencil', STENCIL_MASK_ACTIVE, 1, 15));
+  const reference = floorReference(env);
+  host.addChild(stencilStep('weed-light-edges-stencil', STENCIL_MASK_ACTIVE, reference, 15));
   host.addChild(floor);
-  host.addChild(stencilStep('weed-light-edges-stencil', STENCIL_INVERSE_ACTIVE, 1, 15));
+  host.addChild(stencilStep('weed-light-edges-stencil', STENCIL_INVERSE_ACTIVE, reference, 15));
   host.addChild(entity);
   host.addChild(stencilStep('weed-light-edges-stencil', STENCIL_OFF, 0, 15));
-  return { host, meshes: [floor, entity] };
+  const dual = [];
+  if (env.dualSource === true && lightEdges) {
+    const kinds = ['lightUnshadedFloor', 'lightUnshadedEntity'];
+    for (let i = 0; i < 2; i++) {
+      const twin = variantMesh(env, kinds[i], geometry, resources());
+      twin.visible = false;
+      const half = lightEdges.meshes[i];
+      half.parent.addChildAt(twin, half.parent.getChildIndex(half) + 1);
+      dual.push(twin);
+    }
+    const last = dual[1];
+    last.parent.addChildAt(dualBlendResetStep(), last.parent.getChildIndex(last) + 1);
+  }
+  return { host, meshes: [floor, entity, ...dual], dual };
+}
+
+/**
+ * E-575: after the twins, WebGL's blend function back to Pixi's 'normal'. Pixi sets a blend function only for a draw
+ * that blends, so the twins' (src1 factors) stayed in the context for the draws after them that do not, the next
+ * frame's G-buffer passes among them; with src1 factors set, a draw into more targets than
+ * MAX_DUAL_SOURCE_DRAW_BUFFERS (1) is an error (EXT_blend_func_extended) and drew nothing: the entities lost their
+ * faces' light. WebGPU's blend is each pipeline's.
+ */
+function dualBlendResetStep() {
+  return new RenderStep('weed-dual-blend-reset', (renderer) => {
+    if (renderer.gl) renderer.state.setBlendMode('normal');
+  });
+}
+
+/**
+ * Which draws show the unshaded layer this frame. `on`: it is drawn; `multiply`: the light's halves multiply (the
+ * lighting layer's blend; another blend keeps the two draws, the twins blend one way only). With twins both, they draw
+ * in the light halves' place and the unshaded host stays hidden; otherwise the light halves and, when on, the host.
+ * @param {{ meshes: Mesh[] }} lightEdges lightEdgesHost's
+ * @param {{ host: Container, dual: Mesh[] }} unshadedEdges unshadedEdgesHost's
+ * @param {boolean} on
+ * @param {boolean} multiply
+ */
+export function showUnshadedEdges(lightEdges, unshadedEdges, on, multiply) {
+  const dual = on && multiply && unshadedEdges.dual.length === 2;
+  for (let i = 0; i < unshadedEdges.dual.length; i++) {
+    if (lightEdges.meshes[i].visible === dual) lightEdges.meshes[i].visible = !dual;
+    if (unshadedEdges.dual[i].visible !== dual) unshadedEdges.dual[i].visible = dual;
+  }
+  const hostOn = on && !dual;
+  if (unshadedEdges.host.visible !== hostOn) unshadedEdges.host.visible = hostOn;
 }
 
 /**

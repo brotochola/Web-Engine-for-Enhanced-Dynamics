@@ -121,7 +121,26 @@
     Atomics.add(i32, seq, 1);
   }
 
-  // Mirrors Transform / RigidBody ARRAY_SCHEMA (pose/vel/sleeping = HEAP only).
+  // src/util/frameTotals.js setWaitTotals, copied the same way (E-581): weedjsPost's wait for logic keeps its totals on
+  // global.__weedWaitTotals (waitMeter.js's layout); none yet, nothing to copy.
+  function ftWaits(state) {
+    var slot = state.fcSlot;
+    var totals = global.__weedWaitTotals;
+    if (!state.ftI32 || slot < 0 || !totals) return;
+    var i32 = state.ftI32;
+    var f64 = state.ftF64;
+    var f0 = (slot * FT_SLOT) >> 3;
+    var seq = (slot * FT_SLOT) >> 2;
+    Atomics.add(i32, seq, 1);
+    Atomics.add(ftFence, 0, 0);
+    f64[f0 + 5] = totals[0];
+    f64[f0 + 6] = totals[1];
+    f64[f0 + 7] = totals[2];
+    state.ftU32[seq + 1] = totals[3];
+    Atomics.add(i32, seq, 1);
+  }
+
+  // Mirrors Transform / RigidBody ARRAY_SCHEMA (pose/vel/sleeping/speed = HEAP only).
   var TRANSFORM_SCHEMA = {
     active: Uint8Array,
     entityType: Uint8Array,
@@ -192,7 +211,7 @@
     linearDamping: Float32Array,
     angularDamping: Float32Array,
     fixedRotation: Uint8Array,
-    speed: Float32Array,
+    // E-353: no speed column: RigidBody.speed is Box2D's state channel (STATE_CHANNELS.SPEED).
     sleepThreshold: Float32Array,
   };
 
@@ -802,6 +821,8 @@
         ),
       // E-322: Box2D's awake bodies back in body id order every this many steps (0: never).
       awakeReorderInterval: s.awakeReorderInterval,
+      // E-353: Box2D writes RigidBody.speed with the velocities (a registered type sets deriveSpeed).
+      deriveSpeed: (state.config.physics || {}).deriveSpeed === true,
       maxBodies: maxBodies,
       entityCount: entityCount,
       subSteps: s.subStepCount,
@@ -1319,6 +1340,7 @@
         state.stats[PS.WAIT_MS] = WAIT_METER.ms;
         state.stats[PS.QUERY_WAKE_MS] = queryWakeMs;
         ftAdd(state, stepMs, WAIT_METER.ms, queryWakeMs);
+        ftWaits(state);
         queryWakeMs = 0;
       }
     }
@@ -1390,6 +1412,7 @@
         state.stats[PS.WAIT_MS] = WAIT_METER.ms;
         state.stats[PS.QUERY_WAKE_MS] = queryWakeMs;
         ftAdd(state, stepMs, WAIT_METER.ms, queryWakeMs);
+        ftWaits(state);
         queryWakeMs = 0;
       }
     }

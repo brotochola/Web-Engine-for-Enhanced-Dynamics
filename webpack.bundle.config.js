@@ -30,14 +30,11 @@ const TERSER_PARALLEL = Math.max(
 
 // Production mode: swap debug modules with no-op stubs
 const isProd = process.env.WEED_PROD === 'true';
-const isCompressed = process.env.WEED_COMPRESSED === 'true';
-
 function bundleFileName(esm) {
     const parts = ['weed'];
     if (isProd) parts.push('prod');
     parts.push('bundle');
     if (esm) parts.push('esm');
-    if (isCompressed) parts.push('compressed');
     parts.push('min.js');
     return parts.join('.');
 }
@@ -175,4 +172,5 @@ const esmConfig = {
     resolveLoader: umdConfig.resolveLoader,
 };
 
-export default [umdConfig, esmConfig];
+// N-172: the production build as UMD (script tags, CommonJS) and ESM; the debug build as ESM only (@weed.js/engine/debug).
+export default isProd ? [umdConfig, esmConfig] : [esmConfig];

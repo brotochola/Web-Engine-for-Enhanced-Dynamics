@@ -51,6 +51,8 @@ const VERSION_FILE = 'src/version.js';
 export const BUNDLE_INPUTS = [
   'src',
   'scripts/buildBundle.js',
+  // E-560: what the production bundles' shaders are stripped with.
+  'scripts/shaderStrip.js',
   'scripts/bundle-test',
   'webpack.config.js',
   'webpack.bundle.config.js',

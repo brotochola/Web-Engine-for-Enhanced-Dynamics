@@ -40,7 +40,9 @@ import {
   LIGHT_CULLING_TILE_SIZE_MAX,
   LIGHT_CULLING_TILE_SIZE_MIN,
   SHADOW_SAMPLES_MAX,
+  SELF_SHADOW_MARCHES,
   lightCullingTileSizeOf,
+  selfShadowMarchOf,
   shadowSamplesOf,
 } from '../util/configDefaults.js';
 import { Layer } from '../core/layer.js';
@@ -61,7 +63,7 @@ import {
   renderViewGpuProgram,
   renderViewTextures,
 } from '../render/renderViews.js';
-import { wallEdgesWanted } from '../render/lightEdges.js';
+import { LIGHT_EDGES_DUAL_BLEND, wallEdgesWanted } from '../render/lightEdges.js';
 import { additiveFragGlsl } from '../render/shaderVariants.js';
 import { createViews as createRenderQueueViews, createRenderQueueCameraViews } from '../render/renderQueueLayout.js';
 import {
@@ -102,6 +104,7 @@ import {
   BATCH_DEPTH,
   TEX_LUT_FLOATS,
   textureLutSolid,
+  textureLutSolidRects,
   textureLutTexels,
 } from '../render/instancedSpriteBatch.js';
 import { bindPainterRadix, createWasmPainterState, painterSlotList } from '../render/painterRadixClient.js';
@@ -191,7 +194,10 @@ import { poseBlockFloats } from '../render/spriteIndexed.js';
 import { createStaticsScatterGpu, scatterStaticsGpu } from '../render/webgpu/staticsScatterGpu.js';
 import { createPrivateArena } from '../render/sharedCopy.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
-import { OPAQUE_POSE_TEXELS, opaquePassOn } from '../render/opaquePass.js';
+import { FrameEncoder } from '../render/webgpu/frameEncoder.js';
+import {
+  OPAQUE_INNER_DEPTH16_PAST, OPAQUE_INNER_DEPTH_PAST, OPAQUE_POSE_TEXELS, opaqueCanvasDepth16, opaqueFragmentsKept, opaquePassOn,
+} from '../render/opaquePass.js';
 import {
   GPU_UNKNOWN, gpuClassOf, gpuVendorOf, offscreenWebglRendererName, webglRendererName, webgpuGpu,
 } from '../render/gpuClass.js';
@@ -238,8 +244,9 @@ import {
   PROXY, PROXY_CAMERA, PROXY_KIND, PROXY_MAX_ENTRIES, ProxyCollector, bindProxyHalves, localProxyHalf, proxyView,
 } from '../render/gpuParticleProxies.js';
 import { EntityChunks, RegionQuads } from '../render/gpuParticleChunks.js';
+import { texRecordRangeGl } from '../render/gpuParticleBatch.js';
 import { LagMeter, stampNow } from '../util/latencyStamp.js';
-import { addWaitMs, waitMeterMs } from '../util/waitMeter.js';
+import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
 import { withShaderChunks } from '../render/shaderChunks.js';
 
 // Import PixiJS 8 library (ES6 module with named exports)
@@ -328,6 +335,9 @@ class PixiRenderer extends AbstractWorker {
     // _pacedTick marks a tick that submitted nothing, which publishes no stats.
     this._framePacer = new GpuFramePacer();
     this._pacedTick = false;
+    // E-464b. WebGPU: a frame's render calls record into one command encoder, submitted once at its end (bound with the
+    // renderer; unbound, on WebGL, a no-op).
+    this._frameEncoder = new FrameEncoder();
     // W9d. With packGpuSprites 'pixi' and no pose interpolation, the entity batch's rows live in the
     // render-queue memory (the view below) and gpuPack.wasm packs them, on Pixi's own scratch.
     this._pixiGpuPack = null;
@@ -623,6 +633,8 @@ class PixiRenderer extends AbstractWorker {
     /** DX-PIXELSHADOW: lighting.pixelArt (each world pixel lit whole, the maps read with one tap). */
     this._pixelArtLight = false;
     this._selfShadowOn = false; // DX-SELFSHADOW: lighting.selfShadow, WebGL for now
+    /** E-423: lighting.selfShadowMarch, the self-shadow's walk: 'steps' or 'dda' (selfShadowMarchOf). */
+    this._selfShadowMarch = LIGHTING_DEFAULTS.selfShadowMarch;
     this.sunMapRT = null;
     // N-317: the sun map reaches past the screen so a pixel near its edge finds its ray's landing (sunMapMargins): the
     // margins it was made with (texels: left, top, right, bottom), the ones this frame needs, the light pass's uv into it
@@ -821,8 +833,9 @@ class PixiRenderer extends AbstractWorker {
    */
   setupWebGLHooks() {
     if (this._useWebGpu) {
-      // E-97b. Pixi's WebGPU renderer owns the device; nothing else here hooks it.
+      // E-97b. Pixi's WebGPU renderer owns the device; the frame's encoder (E-464b) wraps its queue.
       this._framePacer.bindDevice(this.pixiApp.renderer?.gpu?.device);
+      this._frameEncoder.bind(this.pixiApp.renderer);
       return;
     }
     this.setupDrawCallMonitoring();
@@ -1672,11 +1685,14 @@ class PixiRenderer extends AbstractWorker {
     const src = this.assets.resolveAtlasSource();
     if (this.entitiesBatch) {
       this.entitiesBatch.setAtlasSource(src);
-      // E-448: which frames the opaque pass may draw.
-      this.entitiesBatch.setFrameTexels(textureLutTexels(this.assets.texLut), textureLutSolid(this.assets.texLut));
+      // E-448: which frames the opaque pass may draw; E-576: their solid rectangles (WebGPU's inner draw).
+      const lut = this.assets.texLut;
+      this.entitiesBatch.setFrameTexels(textureLutTexels(lut), textureLutSolid(lut), textureLutSolidRects(lut));
       // E-549: which frames a keyed row's columns can come from (the keyed statics' copy keeps only those slots).
       const columns = keyedColumnTextures(this.assets.texLut, TEX_LUT_FLOATS);
       this.entitiesBatch.setColumnTextures(columns.flags, columns.count);
+      // E-500: whether some frame has heights (the opaque pass with faces in one program or two; a twin made now placed).
+      if (this.entitiesBatch.setHeightFrames(this.assets.mapsTableHeights)) this._placeDepthMeshes();
     }
     if (this.entitiesGlowBatch) this.entitiesGlowBatch.setAtlasSource(src);
     if (this.gpuCasterBatch) this.gpuCasterBatch.setAtlasSource(src);
@@ -1720,6 +1736,8 @@ class PixiRenderer extends AbstractWorker {
         return source;
       },
       upload: (source, bits, width, height, y0, rows) => this._gpuRecordRowsGl(source, bits, width, height, y0, rows),
+      // E-488: records [from, from + n) of a GPU particle ring, their own texels only, straight from the shared memory.
+      uploadRecords: (source, bits, from, n) => this._gpuRecordRangeGl(source, bits, from, n),
       // E-448: the first rows of a record texture from a vertex buffer's words, on the GPU (at render time).
       fromBuffer: (renderer, source, buffer, width, rows) => this._gpuRecordRowsFromBufferGl(renderer, source, buffer, width, rows),
       // E-177: a keyed batch's changed statics into its texture.
@@ -1781,6 +1799,34 @@ class PixiRenderer extends AbstractWorker {
     gl.bindTexture(gl.TEXTURE_2D, prev);
   }
 
+  /** E-488: records [from, from + n) of a GPU particle ring's record texture from `bits` (texRecordRangeGl). */
+  _gpuRecordRangeGl(source, bits, from, n) {
+    const renderer = this.pixiApp?.renderer;
+    const gl = renderer?.gl;
+    const texSys = renderer?.texture;
+    if (!gl || !texSys) return;
+    texSys.bind(source, this._gpuRecordTextureOps.unit);
+    const glSource = texSys.getGlSource(source);
+    const prev = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    gl.bindTexture(gl.TEXTURE_2D, glSource.texture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    texRecordRangeGl(gl, bits, from, n);
+    gl.bindTexture(gl.TEXTURE_2D, prev);
+  }
+
+  /**
+   * E-488: what a WebGPU GPU particle layer stages its records through (webgpu/ringStaging.js): the device and Pixi's
+   * GPU buffer of a Buffer; null without a device.
+   */
+  _gpuRingUploads() {
+    const renderer = this.pixiApp?.renderer;
+    const device = renderer?.gpu?.device;
+    if (!device || !renderer.buffer) return null;
+    return { device, gpuBufferOf: (buffer) => renderer.buffer.getGPUBuffer(buffer) };
+  }
+
   /**
    * E-177: `count` updates of a keyed batch's statics (GPU_KEYED_ROW_WORDS u32 each) into its texture, `width` x
    * `height` (staticsScatterGl.js), the scatter's GL objects made on the first call.
@@ -1797,7 +1843,8 @@ class PixiRenderer extends AbstractWorker {
 
   /**
    * E-187: `count` updates and `texCount` texture updates of a keyed batch's statics into its storage buffer on WebGPU
-   * (staticsScatterGpu.js: a compute pass, submitted before the frame's render), the pipelines made on the first call.
+   * (staticsScatterGpu.js: a compute pass in the frame's encoder, E-464b, ahead of the passes that read them), the
+   * pipelines made on the first call.
    */
   _scatterStaticsGpu(source, updates, count, texUpdates = null, texCount = 0) {
     const renderer = this.pixiApp?.renderer;
@@ -1806,7 +1853,26 @@ class PixiRenderer extends AbstractWorker {
     if (this._staticsScatterGpu === null || this._staticsScatterGpu.device !== device) {
       this._staticsScatterGpu = createStaticsScatterGpu(device);
     }
-    scatterStaticsGpu(this._staticsScatterGpu, renderer.buffer.getGPUBuffer(source), updates, count, texUpdates, texCount);
+    scatterStaticsGpu(
+      this._staticsScatterGpu, renderer.buffer.getGPUBuffer(source), updates, count, texUpdates, texCount, this._frameEncoder,
+    );
+  }
+
+  /**
+   * E-567: a keyed batch's pose columns drawn by queue row on WebGPU: the first `rows` floats of each of the four blocks of
+   * `block` floats in `data` into the same places of its storage buffer `source`, written on the device's queue now, ahead
+   * of the frame's passes (Pixi's Buffer.update sends one range).
+   */
+  _writeBlocksGpu(source, data, block, rows) {
+    const renderer = this.pixiApp?.renderer;
+    const device = renderer?.gpu?.device;
+    if (!device || !renderer.buffer || rows <= 0) return;
+    const gpuBuffer = renderer.buffer.getGPUBuffer(source);
+    const bytes = rows * 4;
+    for (let b = 0; b < 4; b++) {
+      const at = b * block * 4;
+      device.queue.writeBuffer(gpuBuffer, at, data.buffer, data.byteOffset + at, bytes);
+    }
   }
 
   /** Every frame: new GPU particle records up, each ring's live window and clock set. */
@@ -2041,6 +2107,13 @@ class PixiRenderer extends AbstractWorker {
           updatesByte: layout.pixiKeyUpdatesByte,
           headerByte: layout.pixiKeyHeaderByte,
           texUpdatesByte: layout.pixiKeyTexUpdatesByte ?? -1,
+          // E-492: the words the statics hold, which the keyed pack compares each row with (keyRows keys).
+          heldByte: layout.pixiKeyHeldByte ?? -1,
+          // E-361: the texture word the statics hold, a key's each, apart from the held words (keyRows keys).
+          heldTexByte: layout.pixiKeyHeldTexByte ?? -1,
+          // E-193: the keyed pack's marks, a bit a queue row (indexCap rows).
+          marksByte: layout.pixiKeyMarksByte ?? -1,
+          markRows: layout.pixiKeyMarksByte > 0 ? layout.indexCap | 0 : 0,
         }
       : null;
   }
@@ -2073,6 +2146,10 @@ class PixiRenderer extends AbstractWorker {
         plainEdge: this.atlasScaleMode === 'nearest' && this.autoGenerateMipmaps !== true,
       }
       : null;
+    // E-578: on WebGPU a canvas depth of 16 bits where the batch's rows fit and nothing needs its stencil.
+    const depth16 = opaqueCanvasDepth16({
+      webgpu: this._useWebGpu, rows: maxItems, lighting: this.config?.lighting?.enabled === true, pixelDepth: pixelDepth !== null,
+    });
     this.entitiesBatch = new InstancedSpriteBatch({
       capacity: maxItems,
       label: 'entities-instanced',
@@ -2090,7 +2167,7 @@ class PixiRenderer extends AbstractWorker {
       split: true,
       // E-162: with the queue's indexed frames (renderer.indexedSprites), where their statics go: a texture through the
       // record texture helper (WebGL), or a storage buffer within the device's binding size (WebGPU), which a keyed
-      // batch's compute pass scatters into (E-187).
+      // batch's compute pass scatters into (E-187). E-567: on WebGPU it also writes a by-row batch's pose columns.
       statics: !indexed
         ? null
         : this._useWebGpu
@@ -2098,21 +2175,35 @@ class PixiRenderer extends AbstractWorker {
               maxStorageBytes: this.pixiApp?.renderer?.gpu?.device?.limits?.maxStorageBufferBindingSize ?? WEBGPU_DEFAULT_STORAGE_BINDING,
               scatter: (source, updates, count, width, height, texUpdates, texCount) =>
                 this._scatterStaticsGpu(source, updates, count, texUpdates, texCount),
+              writeBlocks: (source, data, block, rows) => this._writeBlocksGpu(source, data, block, rows),
             }
           : this._gpuRecordTexture(),
       keyed,
+      // E-201: its keyed frames drawn by queue row (renderer.keyedPosesByRow; E-567: on WebGPU too).
       posesByRow: this._keyedPosesByRow,
       pixelDepth,
       depthFaces: facesDepth,
       // E-496: each frame's window in the twin page, for every program of the batch that reads it.
       mapsTable: this.assets.mapsTableSourceOrEmpty(),
+      // E-500: whether some frame of that table has heights (after it, which builds the table).
+      heightFrames: this.assets.mapsTableHeights,
+      // N-299: walls whose light is drawn under the canvas's size, where the entities write no depth (a flat view): they
+      // mark the stencil in a draw of their own instead, for the light's edges (lightEdges.js).
+      stencilMark: wallsDepth && pixelDepth === null,
       // DX-GBUF (plan §6.4): each instance's G-buffer words (gbufWord.js), where the G-buffer pass runs (faces, a sheet
       // with maps, a shadow map: gbufWanted, as pre-render decides it).
       gbuf: gbufWanted(this.config, { maps: this.assets.atlasMapsSource !== null, unshaded: this.assets.atlasUnshaded }),
       // E-448: the binary frames' solid pixels first, nearest first, with the canvas's depth (opaquePass.js), through the
-      // record textures (the pass's pose texture); the batch takes it where it can (WebGL, no pixel depth, no G-buffer
-      // words).
-      opaquePass: pixelDepth === null && !this._useWebGpu ? this._gpuRecordTexture() : null,
+      // record textures (the pass's pose texture) on WebGL; E-569: on WebGPU its programs read the batch's streams as
+      // storage, within the device's binding size. The batch takes it where it can (no pixel depth, no G-buffer words).
+      opaquePass: pixelDepth !== null
+        ? null
+        : this._useWebGpu
+          ? {
+            maxStorageBytes: this.pixiApp?.renderer?.gpu?.device?.limits?.maxStorageBufferBindingSize ?? WEBGPU_DEFAULT_STORAGE_BINDING,
+            depthPast: depth16 ? OPAQUE_INNER_DEPTH16_PAST : OPAQUE_INNER_DEPTH_PAST,
+          }
+          : this._gpuRecordTexture(),
       // W30: room for its two streams (15 floats a row), and an indexed frame's slot
       // stream and statics rows; a keyed one's slot stream, updates (its statics are scattered on the GPU) and, E-191, the
       // shadow stream of the sun's pass over its instances (3 floats a row). E-448: a pose texture row more for the pose
@@ -2124,6 +2215,9 @@ class PixiRenderer extends AbstractWorker {
         // E-201: a by-row keyed batch's pose texture data (four blocks).
         + (keyed !== null && this._keyedPosesByRow ? poseBlockFloats(maxItems) * 4 : 0)),
     });
+    // N-472: the opaque pass pays by this GPU's costs.
+    this.entitiesBatch.setOpaqueKept(opaqueFragmentsKept(this._gpuClass, this._gpuVendor));
+    if (depth16 && this.entitiesBatch.opaqueOn) this._canvasDepth16();
     this.spriteMesh = this.entitiesBatch.mesh;
 
     if (!this._lightGlowAdd) {
@@ -2186,16 +2280,24 @@ class PixiRenderer extends AbstractWorker {
     this._queueWaitLastStart = now;
     if (last === last) {
       const gap = now - last;
-      if (gap > 0 && gap < 100) this._queueWaitPeriodMs = this._queueWaitPeriodMs === this._queueWaitPeriodMs
-        ? this._queueWaitPeriodMs * 0.9 + gap * 0.1 : gap;
+      if (gap > 0 && gap < 100) {
+        const est = this._queueWaitPeriodMs;
+        // N-171: a gap that spans several vsyncs (a paced tick, a frame run long) is that many periods; averaged in
+        // whole it stretched the period, and the next budgets with it, after every lost frame.
+        const vsyncs = est === est ? (gap / est + 0.5) | 0 : 1;
+        this._queueWaitPeriodMs = est === est ? est * 0.9 + (gap / (vsyncs > 1 ? vsyncs : 1)) * 0.1 : gap;
+      }
     }
     if (frame < this._queueWaitOffUntil) return readyFrame;
     const period = this._queueWaitPeriodMs === this._queueWaitPeriodMs ? this._queueWaitPeriodMs : 1000 / 60;
     const step = this._queueWaitStepMs === this._queueWaitStepMs ? this._queueWaitStepMs : period;
     const budget = period - step - 1;
     if (!(budget > 0.5)) return readyFrame;
-    const r = Atomics.wait(this.renderQueueSync, 0, readyFrame, budget > period * 0.75 ? period * 0.75 : budget);
-    addWaitMs(performance.now() - now);
+    const timeout = budget > period * 0.75 ? period * 0.75 : budget;
+    const r = Atomics.wait(this.renderQueueSync, 0, readyFrame, timeout);
+    const waited = performance.now() - now;
+    addWaitMs(waited);
+    noteWaitEnd(waited, timeout);
     // Only a timeout turns the waits off. Windows rounds a wait of a millisecond or more up to its timer period (about
     // 15 ms), so a queue a little past the budget is taken: turning the waits off for it cost liquidFunQueryStressScene
     // its chain (N-146: input lag 35 -> 50 ms, the frames presented the same).
@@ -2430,9 +2532,19 @@ class PixiRenderer extends AbstractWorker {
    * DX-UNSHADED: the unshaded target (the canvas's size) and the unshaded layer, a quad over the canvas just above the
    * lighting layer that adds unshaded · (1 - light) (unshadedComposite.js), its blend additive.
    */
-  /** DX-LIGHTEDGES: the programs' environment for lightEdges.js. */
+  /**
+   * DX-LIGHTEDGES: the programs' environment for lightEdges.js. E-575's dualSource: the device has 'dual-source-blending'
+   * (WebGPU, asked for in requestGpuDevice.js), or Pixi's WebGL blend map has the dual-source mode (made where the
+   * context offers WEBGL_blend_func_extended, which the map's getExtension also turns on for the programs).
+   */
   _lightEdgesEnv() {
-    return { GpuProgram, GlProgram: PIXI.GlProgram, useWebGpu: this._useWebGpu };
+    const renderer = this.pixiApp?.renderer;
+    const dualSource = this._useWebGpu
+      ? renderer?.gpu?.device?.features?.has('dual-source-blending') === true
+      : renderer?.state?.blendModesMap?.[LIGHT_EDGES_DUAL_BLEND] !== undefined;
+    // N-299: the entities marked the stencil themselves (a flat view: InstancedSpriteBatch.markHost): no mark quad.
+    const entityMark = this.entitiesBatch?.stencilMarkOn === true;
+    return { GpuProgram, GlProgram: PIXI.GlProgram, useWebGpu: this._useWebGpu, dualSource, entityMark };
   }
 
   /**
@@ -2734,6 +2846,12 @@ class PixiRenderer extends AbstractWorker {
       this._newQueueThisFrame = 0;
       return;
     }
+    // E-339: the decal tiles go up before the queue wait (they never read the queue), flushed, so the GPU process copies
+    // them while Pixi waits instead of after it, and a tile stamped this frame is culled in the same frame it goes up.
+    this._decalTilesDirtyThisFrame = 0;
+    this._decalTilesUploadedThisFrame = 0;
+    this.decalTiles.update();
+    if (this._decalTilesUploadedThisFrame !== 0 && !this._useWebGpu) this.pixiApp.renderer.gl.flush();
     const consumedNewFrame = this.consumeNextRenderQueue();
     this._newQueueThisFrame = consumedNewFrame ? 1 : 0;
 
@@ -2743,21 +2861,21 @@ class PixiRenderer extends AbstractWorker {
     this.sortTimeThisFrame = 0;
     this.customLayersTimeThisFrame = 0;
     this.miscTimeThisFrame = 0;
-    this._decalTilesDirtyThisFrame = 0;
-    this._decalTilesUploadedThisFrame = 0;
     this.customLayers.meshFillInstancesThisFrame = 0;
     this.customLayers.meshRtDrawsThisFrame = 0;
     this._gpuPassesThisFrame = 0;
     this._gpuCastersThisFrame = 0;
     this._gpuShadowLightsThisFrame = 0;
 
+    // E-464b: the frame's render calls into one encoder, submitted after the present (before the pacer's mark) or, when
+    // the frame throws, in the finally.
+    this._frameEncoder.beginFrame();
     try {
       this.ensureCameraBeforeFirstFrame();
       this.updateCameraTransform();
       this.updateGpuParticleLayers();
       this.syncLayerAlphaFromSharedState();
       this.syncLayerPresentationFromSharedState();
-      this.decalTiles.update();
       if (this.shouldDrawFrameLockedPasses(consumedNewFrame, resuming)) {
         this.syncLayerResolutionFromSharedState();
         this.uploadTextureLookupIfNeeded();
@@ -2774,8 +2892,10 @@ class PixiRenderer extends AbstractWorker {
       }
       this.applyLayerVisibility();
       this.presentStage();
+      this._frameEncoder.endFrame();
       if (paced) this._framePacer.submitted();
     } finally {
+      this._frameEncoder.endFrame();
       this.releaseRenderQueueIfHeld();
     }
   }
@@ -2921,6 +3041,30 @@ class PixiRenderer extends AbstractWorker {
     this._pixiPresent = original.bind(app);
     if (app.ticker) app.ticker.remove(original, app);
     app.render = () => this._presentStage();
+  }
+
+  /**
+   * E-578 (opaquePass.js opaqueCanvasDepth16): the canvas's render target takes a depth16unorm depth texture of its size
+   * (no stencil) in place of the depth24plus-stencil8 one Pixi makes on its first pass; the target resizes it with itself.
+   */
+  _canvasDepth16() {
+    const renderer = this.pixiApp?.renderer;
+    const root = renderer?.view?.renderTarget ?? null;
+    const target = root && renderer.renderTarget && typeof renderer.renderTarget.getRenderTarget === 'function'
+      ? renderer.renderTarget.getRenderTarget(root)
+      : null;
+    if (!target || !target.sizeSource) return;
+    const size = target.sizeSource;
+    const texture = new PIXI.TextureSource({
+      width: size.width, height: size.height, resolution: size._resolution, format: 'depth16unorm', autoGenerateMipmaps: false,
+      antialias: false, mipLevelCount: 1, label: 'weed-canvas-depth16',
+    });
+    texture.resize(size.width, size.height, size._resolution);
+    const old = target.depthStencilAttachment?.texture ?? null;
+    target.depthStencilAttachment = { texture };
+    target._managedDepthStencilTexture = true;
+    target.dirtyId++;
+    if (old) old.destroy();
   }
 
   /**
@@ -3484,6 +3628,9 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       this._gpuRendererName = gpu.name;
       this._gpuVendor = gpu.vendor;
       this._gpuClass = gpu.kind;
+      // E-502, E-569: the opaque pass as on WebGL, by the adapter's class and maker.
+      this._opaqueOn = opaquePassOn(config.debug?.opaquePass, this._gpuClass, this._gpuVendor);
+      debugWorkerLog(`PIXI WORKER: GPU "${this._gpuRendererName}" (${this._gpuClass}), opaque pass ${this._opaqueOn}`);
     } else {
       if (app.renderer.type !== PIXI.RendererType.WEBGL) {
         throw errorPixiTypeMismatch(backend, actualName);
@@ -3616,6 +3763,17 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       const blendMode = drawnBlendMode(batch.mesh);
       const variants = batch.drawVariants();
       for (let i = 0; i < variants.length; i++) ahead(batch.mesh, variants[i].shader, variants[i].geometry, canvas, blendMode);
+      // E-569: the frames with the opaque pass: its programs (unblended, writing depth) and the batch's own testing it.
+      const opaque = this._opaqueOn ? batch.opaqueVariants() : [];
+      for (let i = 0; i < opaque.length; i++) {
+        const v = opaque[i];
+        if (!canvas || !v.shader?.gpuProgram) continue;
+        const target = renderer.renderTarget.getRenderTarget(canvas);
+        if ((target.stencil || target.depth) && !target.depthStencilAttachment) target.ensureDepthStencilTexture();
+        if (v.state.blend) v.state.blendMode = blendMode;
+        const built = pipelines.weedPipelineAhead(v.geometry, v.shader.gpuProgram, v.state, undefined, target);
+        if (built !== null) builds.push(built);
+      }
     }
     // The light pass draws its mesh as the render's root (normal blending) into its target.
     if (this.lighting.lightingMesh && this.lighting.lightingRT) {
@@ -4125,6 +4283,8 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       // DX-DEPTH (F5 v2): with pixel depth, the batch's edge pass right after its opaque one; DX-FACEDEPTH: its vertex-depth
       // opaque program right before.
       this._placeDepthMeshes();
+      // N-299: the entities' stencil mark after their colour draws (lightEdges.js), where they write no depth.
+      if (this.entitiesBatch.markHost !== null) this._entitiesRoot.addChild(this.entitiesBatch.markHost);
       this._registerLayerDisplayObject('entities', this._entitiesRoot);
       this.pixiApp.stage.addChild(this._entitiesRoot);
       if (this.spriteGlowMesh) {
@@ -4171,6 +4331,11 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       if (shadowsOn) this._sunMapOn = true;
       // DX-SELFSHADOW: faces and sprites with maps shade themselves from the sun (screen-space steps over the face map).
       if (lightingConfig.selfShadow === true) this._selfShadowOn = true;
+      // E-423: its walk, fixed steps or every cell the ray crosses; anything else takes the default and says so once.
+      this._selfShadowMarch = selfShadowMarchOf(lightingConfig);
+      if (lightingConfig.selfShadowMarch !== undefined && lightingConfig.selfShadowMarch !== this._selfShadowMarch) {
+        console.warn(`WeedJS: lighting.selfShadowMarch is ${SELF_SHADOW_MARCHES.map((m) => `'${m}'`).join(' or ')}, not ${JSON.stringify(lightingConfig.selfShadowMarch)}: the self-shadow takes '${this._selfShadowMarch}'`);
+      }
       // DX-PIXELSHADOW: each world pixel lit whole, the maps read with one tap (lighting.pixelArt).
       this._pixelArtLight = lightingConfig.pixelArt === true;
       // lighting.shadowSamples and lighting.lightCullingTileSize: a number outside their range is clamped, anything else

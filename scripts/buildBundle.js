@@ -1,17 +1,17 @@
 /**
  * Build script for single-file bundle with inline workers
  *
- * Emits 8 artifacts (UMD/ESM × debug/prod × raw/gzip-embed workers):
- *   weed.bundle.min.js / weed.bundle.esm.min.js
- *   weed.prod.bundle.min.js / weed.prod.bundle.esm.min.js
- *   weed.bundle.compressed.min.js / weed.bundle.esm.compressed.min.js
- *   weed.prod.bundle.compressed.min.js / weed.prod.bundle.esm.compressed.min.js
+ * Emits 3 artifacts (N-172): the production build as ESM and UMD, the debug build as ESM:
+ *   weed.prod.bundle.esm.min.js / weed.prod.bundle.min.js
+ *   weed.bundle.esm.min.js
+ * Each one gzips its workers, Box2D, the shaders and the debug CSS inside, base64-embedded, inflated once at the first
+ * scene (DecompressionStream): the file itself small, as the owner asked (2026-11-24, 11-28). The debug UMD is gone.
+ * The production bundles' GLSL and WGSL carry no comments, indentation or blank lines (E-560, scripts/shaderStrip.js).
  *
  * Workers share one worker_common chunk (AbstractWorker graph). Box2D WASM is
- * gzip'd then base64-embedded in every artifact. Compressed artifacts also
- * gzip worker/glue/css strings (inflate via DecompressionStream on first load).
+ * gzip'd then base64-embedded in every artifact.
  *
- * --files adds the file mode (SST-8) in dist/files/: the four raw bundles again, each starting its
+ * --files adds the file mode (SST-8) in dist/files/: the three bundles again, each starting its
  * workers, Box2D and engine.wasm from files in a folder beside it (debug-<hash>/, prod-<hash>/).
  */
 
@@ -22,6 +22,7 @@ import path from 'path';
 import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import { BUILD_INPUTS_FILE, bundleInputsHash } from './distVersion.js';
+import { stripBundleShaders } from './shaderStrip.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -58,14 +59,9 @@ export const BUILD_STAMP_FILE = '.build-version';
 
 export const BUNDLE_ARTIFACTS = [
 
-    'weed.bundle.min.js',
     'weed.bundle.esm.min.js',
     'weed.prod.bundle.min.js',
     'weed.prod.bundle.esm.min.js',
-    'weed.bundle.compressed.min.js',
-    'weed.bundle.esm.compressed.min.js',
-    'weed.prod.bundle.compressed.min.js',
-    'weed.prod.bundle.esm.compressed.min.js',
 ];
 
 /**
@@ -84,8 +80,8 @@ export const ISOLATION_SERVICE_WORKER_FILE = 'weed-sw.js';
  * CDNs: a browser starts a worker only from the page's origin.
  */
 export const FILE_MODE_DIR = 'files';
-/** The file mode's page bundles, in dist/files/ (no compressed twins: a server compresses files itself). */
-export const FILE_MODE_ARTIFACTS = BUNDLE_ARTIFACTS.filter((name) => !name.includes('.compressed.'));
+/** The file mode's page bundles, in dist/files/. */
+export const FILE_MODE_ARTIFACTS = BUNDLE_ARTIFACTS;
 
 const KEEP_DIST_FILES = new Set([...BUNDLE_ARTIFACTS, 'index.html', ISOLATION_SERVICE_WORKER_FILE]);
 
@@ -116,12 +112,12 @@ export function listBox2dSiblingNames(weedPostSource) {
     return [...new Set([...BOX2D_ALWAYS_SIBLINGS, ...extractImportScriptNames(weedPostSource)])];
 }
 
-export function bundleFileName({ prod, esm, compressed }) {
+/** A bundle's file name. Every bundle gzips its workers inside (N-172), so the name says nothing about compression. */
+export function bundleFileName({ prod, esm }) {
     const parts = ['weed'];
     if (prod) parts.push('prod');
     parts.push('bundle');
     if (esm) parts.push('esm');
-    if (compressed) parts.push('compressed');
     parts.push('min.js');
     return parts.join('.');
 }
@@ -342,6 +338,31 @@ export function readEngineShaders() {
     return shaders;
 }
 
+/**
+ * E-560: the production build's shaders without their comments, indentation and blank lines (scripts/shaderStrip.js):
+ * the shader literals of webpack's worker files, rewritten in place before the single-file bundle and the file mode read
+ * them, and the engine shader files. The debug build keeps them as written, so its shader errors say what the files say.
+ * @param {Record<string, string>} engineShaders readEngineShaders()
+ * @returns {Record<string, string>} the shader files stripped
+ */
+function stripProdShaders(engineShaders) {
+    const scripts = {};
+    for (const name of [...WORKER_NAMES, 'worker_common']) {
+        const filePath = path.join(workersDir, `${name}.min.js`);
+        if (fs.existsSync(filePath)) scripts[name] = fs.readFileSync(filePath, 'utf8');
+    }
+    const { scripts: stripped, files, stats } = stripBundleShaders({ scripts, files: engineShaders });
+    for (const [name, code] of Object.entries(stripped)) {
+        if (code !== scripts[name]) fs.writeFileSync(path.join(workersDir, `${name}.min.js`), code);
+    }
+    console.log(
+        `   shaders stripped: ${stats.files} files ${kb(stats.fileBytes)} → ${kb(stats.fileStripped)}, ` +
+        `${stats.literals} JS literals ${kb(stats.literalBytes)} → ${kb(stats.literalStripped)} ` +
+        `(${stats.leftAlone.length} left as written)`,
+    );
+    return files;
+}
+
 function readWorkerArtifacts() {
     const workers = {};
     const sizes = {};
@@ -433,17 +454,32 @@ export function writeBundleEntry({
     compressed,
     prod,
 }) {
+    // N-172: compressed, every payload goes into one gzip stream, sliced back by its lengths at run time: one base64
+    // decode, one DecompressionStream and one TextDecoder instead of one each for every worker and shader (a page's
+    // repeat visit started 25-30 ms later with them inflated one by one). Uncompressed, the strings sit in the entry.
+    const css = prod ? '' : debugUICSS;
+    const parts = [
+        ...WORKER_NAMES.map((name) => [`w:${name}`, workers[name]]),
+        ['common', workerCommon],
+        ['box2d', box2dWorkerSource],
+        ['audio', audioWorkletSource],
+        ['css', css],
+        ...Object.entries(engineShaders).map(([shaderPath, source]) => [`s:${shaderPath}`, source]),
+    ];
+    const packed = compressed ? embedPayload(parts.map(([, text]) => text).join(''), true) : '';
+    const packedIndex = compressed ? parts.map(([key, text]) => [key, text.length]) : [];
+    const inline = (text) => (compressed ? '' : text);
     const embeddedWorkers = {};
     for (const name of WORKER_NAMES) {
-        embeddedWorkers[name] = embedPayload(workers[name], compressed);
+        embeddedWorkers[name] = inline(workers[name]);
     }
-    const embeddedCommon = embedPayload(workerCommon, compressed);
-    const embeddedBox2d = embedPayload(box2dWorkerSource, compressed);
-    const embeddedAudio = embedPayload(audioWorkletSource, compressed);
-    const embeddedCss = prod ? '' : embedPayload(debugUICSS, compressed);
+    const embeddedCommon = inline(workerCommon);
+    const embeddedBox2d = inline(box2dWorkerSource);
+    const embeddedAudio = inline(audioWorkletSource);
+    const embeddedCss = inline(css);
     const embeddedShaders = {};
     for (const [shaderPath, source] of Object.entries(engineShaders)) {
-        embeddedShaders[shaderPath] = embedPayload(source, compressed);
+        embeddedShaders[shaderPath] = inline(source);
     }
 
     const workerSourceLines = WORKER_NAMES.map(
@@ -473,6 +509,9 @@ const ENGINE_WASM_URL_AT = ${engineWasmSpan.at};
 const ENGINE_WASM_URL_LENGTH = ${engineWasmSpan.length};
 
 const EMBED_COMPRESSED = ${compressed ? 'true' : 'false'};
+// Every payload in one gzip stream (base64), and each one's [key, length] in the order they were joined.
+const EMBED_PACKED = ${JSON.stringify(packed)};
+const EMBED_INDEX = ${JSON.stringify(packedIndex)};
 let embedReady = !EMBED_COMPRESSED;
 let embedPromise = null;
 let box2dWorkerBlobUrl = null;
@@ -481,6 +520,7 @@ let workerCommonBlobUrl = null;
 ${rewriteWorkerCommonImportScripts.toString()}
 
 function weedB64ToU8(b64) {
+  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(b64);
   var binary = atob(b64);
   var bytes = new Uint8Array(binary.length);
   for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -502,23 +542,22 @@ function ensureEmbeddedSources() {
   if (embedReady) return Promise.resolve();
   if (embedPromise) return embedPromise;
   embedPromise = (async function () {
-    var names = Object.keys(workerSources);
-    var values = await Promise.all(names.map(function (name) {
-      return weedGunzipUtf8(workerSources[name]);
-    }));
-    var inflated = {};
-    for (var i = 0; i < names.length; i++) inflated[names[i]] = values[i];
-    workerSources = Object.freeze(inflated);
-    workerCommonSource = await weedGunzipUtf8(workerCommonSource);
-    box2dWorkerSource = await weedGunzipUtf8(box2dWorkerSource);
-    audioWorkletSource = await weedGunzipUtf8(audioWorkletSource);
-    debugUICSS = await weedGunzipUtf8(debugUICSS);
-    var shaderPaths = Object.keys(engineShaders);
-    var shaderValues = await Promise.all(shaderPaths.map(function (p) {
-      return weedGunzipUtf8(engineShaders[p]);
-    }));
+    var text = await weedGunzipUtf8(EMBED_PACKED);
+    var workers = {};
     var shaders = {};
-    for (var j = 0; j < shaderPaths.length; j++) shaders[shaderPaths[j]] = shaderValues[j];
+    var at = 0;
+    for (var i = 0; i < EMBED_INDEX.length; i++) {
+      var key = EMBED_INDEX[i][0];
+      var value = text.slice(at, at + EMBED_INDEX[i][1]);
+      at += EMBED_INDEX[i][1];
+      if (key.slice(0, 2) === 'w:') workers[key.slice(2)] = value;
+      else if (key.slice(0, 2) === 's:') shaders[key.slice(2)] = value;
+      else if (key === 'common') workerCommonSource = value;
+      else if (key === 'box2d') box2dWorkerSource = value;
+      else if (key === 'audio') audioWorkletSource = value;
+      else if (key === 'css') debugUICSS = value;
+    }
+    workerSources = Object.freeze(workers);
     engineShaders = Object.freeze(shaders);
     embedReady = true;
   })();
@@ -580,6 +619,10 @@ const WEED = Object.freeze({
 if (typeof window !== 'undefined') {
   window.WEED = WEED;
 }
+
+// N-172: the inflation starts as the bundle loads, so the first scene finds it done (or nearly): a failure is seen by
+// whoever awaits ensureEmbeddedSources(), not left unhandled here.
+if (EMBED_COMPRESSED) ensureEmbeddedSources().catch(function () {});
 
 export default WEED;
 `;
@@ -785,10 +828,8 @@ function webpackFileModeBundle({ prod, box2dFileSource, audioWorkletSource, debu
     } finally {
         fs.rmSync(bundleEntryPath, { force: true });
     }
-    return [
-        `${FILE_MODE_DIR}/${bundleFileName({ prod, esm: false, compressed: false })}`,
-        `${FILE_MODE_DIR}/${bundleFileName({ prod, esm: true, compressed: false })}`,
-    ];
+    const esmOnly = [`${FILE_MODE_DIR}/${bundleFileName({ prod, esm: true, compressed: false })}`];
+    return prod ? [`${FILE_MODE_DIR}/${bundleFileName({ prod, esm: false, compressed: false })}`, ...esmOnly] : esmOnly;
 }
 
 function printSizeBreakdown(label, sizes, box2dSourceLen) {
@@ -832,10 +873,10 @@ function webpackBundle({ prod, compressed, workers, workerCommon, engineWasmSpan
         fs.rmSync(bundleEntryPath, { force: true });
     }
 
-    return [
-        bundleFileName({ prod, esm: false, compressed }),
-        bundleFileName({ prod, esm: true, compressed }),
-    ];
+    // webpack.bundle.config.js: the production build as UMD and ESM, the debug build as ESM only.
+    return prod
+        ? [bundleFileName({ prod, esm: false, compressed }), bundleFileName({ prod, esm: true, compressed })]
+        : [bundleFileName({ prod, esm: true, compressed })];
 }
 
 function buildProdAxis({ prod, box2dWorkerSource, box2dFileSource, audioWorkletSource }) {
@@ -846,6 +887,9 @@ function buildProdAxis({ prod, box2dWorkerSource, box2dFileSource, audioWorkletS
     console.log('📦 Step 1: Building workers...');
     runWebpack('webpack.config.js', env);
 
+    let engineShaders = readEngineShaders();
+    if (prod) engineShaders = stripProdShaders(engineShaders);
+
     console.log('\n📝 Step 2: Reading compiled workers...');
     const { workers, workerCommon, engineWasmSpan, sizes } = readWorkerArtifacts();
 
@@ -853,26 +897,21 @@ function buildProdAxis({ prod, box2dWorkerSource, box2dFileSource, audioWorkletS
         ? ''
         : fs.readFileSync(path.join(rootDir, 'src', 'core', 'debug', 'debugUi.css'), 'utf8');
 
-    const engineShaders = readEngineShaders();
-
     printSizeBreakdown(label, sizes, Buffer.byteLength(box2dWorkerSource, 'utf8'));
 
-    const names = [];
-    for (const compressed of [false, true]) {
-        names.push(
-            ...webpackBundle({
-                prod,
-                compressed,
-                workers,
-                workerCommon,
-                engineWasmSpan,
-                box2dWorkerSource,
-                audioWorkletSource,
-                debugUICSS,
-                engineShaders,
-            }),
-        );
-    }
+    // N-172 (owner, 2026-11-24 and 11-28): the bundle file itself small, so its workers, glue, CSS and shaders go in
+    // gzipped and inflate once at the first scene (ensureEmbeddedSources), as engine.wasm and Box2D always did.
+    const names = webpackBundle({
+        prod,
+        compressed: true,
+        workers,
+        workerCommon,
+        engineWasmSpan,
+        box2dWorkerSource,
+        audioWorkletSource,
+        debugUICSS,
+        engineShaders,
+    });
     // The file mode, while this build's workers are still in dist/workers/ (the next build writes over them).
     if (box2dFileSource) {
         names.push(...webpackFileModeBundle({ prod, box2dFileSource, audioWorkletSource, debugUICSS, engineShaders }));
@@ -929,7 +968,7 @@ function copySmokeTest() {
 function main() {
     const buildFileMode = process.argv.includes('--files');
     console.log(
-        '🌿 Building WeedJS single-file bundles (debug + prod, raw + compressed)' +
+        '🌿 Building WeedJS single-file bundles (prod ESM + UMD, debug ESM)' +
         (buildFileMode ? ' and the file mode (dist/files/)' : '') + '...\n',
     );
 
@@ -1003,7 +1042,7 @@ function main() {
         const pad = ' '.repeat(Math.max(1, 42 - name.length));
         console.log(`   ${name}:${pad}${kb(stats.size)}`);
     }
-    console.log('   (workers share worker_common; WASM gzip in all 8; .compressed gzip-embeds worker JS)');
+    console.log('   (workers share worker_common; WASM gzip in all 3)');
     if (buildFileMode) {
         console.log(`   (${FILE_MODE_DIR}/: the file mode, its workers, Box2D and wasm in ${FILE_MODE_DIR}/debug-<hash>/ and ${FILE_MODE_DIR}/prod-<hash>/)`);
     }

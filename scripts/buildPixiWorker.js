@@ -50,14 +50,17 @@ import { ViewContainer } from '../node_modules/pixi.js/lib/scene/view/ViewContai
 import { State } from '../node_modules/pixi.js/lib/rendering/renderers/shared/state/State.mjs';
 import { Bounds } from '../node_modules/pixi.js/lib/scene/container/bounds/Bounds.mjs';
 import { groupD8 } from '../node_modules/pixi.js/lib/maths/matrix/groupD8.mjs';
-// The WebGPU systems scripts/buildPixi.mjs patches, exported for tests/node/pixiDrawGarbage.test.js (the bundle has
-// them already: WebGPURenderer registers them).
-import { GpuEncoderSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gpu/GpuEncoderSystem.mjs';
-import { BindGroupSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gpu/BindGroupSystem.mjs';
+// The WebGPU systems scripts/buildPixi.mjs patches, exported for tests/node/pixiDrawGarbage.test.js and
+// startupPixiPipelines.test.js (the bundle has them already: WebGPURenderer registers them).
 import { PipelineSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gpu/pipeline/PipelineSystem.mjs';
 import { GpuMeshAdapter } from '../node_modules/pixi.js/lib/scene/mesh/gpu/GpuMeshAdapter.mjs';
+// E-464b's (patchPixiFrameEncoder), for tests/node/frameEncoder.test.js.
+import { GpuEncoderSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gpu/GpuEncoderSystem.mjs';
+import { GpuUniformBatchPipe } from '../node_modules/pixi.js/lib/rendering/renderers/gpu/GpuUniformBatchPipe.mjs';
 // The WebGL shader system scripts/buildPixi.mjs patches (patchPixiParallelLinks), for tests/node/pixiParallelLinks.test.js.
 import { GlShaderSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gl/shader/GlShaderSystem.mjs';
+// N-299's stencil mark (patchPixiStencilMark) on WebGL, for tests/node/pixiStencilMark.test.js.
+import { GlStencilSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gl/GlStencilSystem.mjs';
 
 export {
   extensions,
@@ -90,9 +93,10 @@ export {
   State,
   Bounds,
   groupD8,
-  GpuEncoderSystem,
-  BindGroupSystem,
   PipelineSystem,
   GpuMeshAdapter,
+  GpuEncoderSystem,
+  GpuUniformBatchPipe,
   GlShaderSystem,
+  GlStencilSystem,
 };

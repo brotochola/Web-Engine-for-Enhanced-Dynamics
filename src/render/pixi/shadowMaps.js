@@ -56,6 +56,7 @@ import {
   sunMapVertex,
   sunMapWgsl,
   volumeMapVertex,
+  volumeShiftFromTerms,
 } from '../sunShadowMap.js';
 import { volumeMapGpuProgram, volumeMapWgsl } from '../volumeShadowMap.js';
 import { glProgramFrom } from '../webgl/glProgram.js';
@@ -216,7 +217,9 @@ export class PixiShadowMaps {
     this.worker._gpuCastersThisFrame = sunN;
 
     const screenScale = (this.worker._renderZoom || 1) * this.worker.lighting.shadowPixelScale();
-    const sunOn = Sun.isInitialized && Sun.enabled && Sun.intensity > 0.1 && Sun.shadowOpacity > 0;
+    // The map takes out Sun.shadowAlpha of the sun (_drawSunMap): it draws whenever that is above 0. Sun.shadowOpacity is
+    // a layer's alpha, 0 where a strong sun saturates even the shadowed floor, while a face in that shadow still darkens.
+    const sunOn = Sun.isInitialized && Sun.enabled && Sun.intensity > Sun.SHADOW_MIN_INTENSITY && Sun.shadowAlpha > 0;
     batch.setTargetSpace(false, 0, 0, 1);
     this.sunMapDrew = false;
     if (this.worker._sunMapOn) {
@@ -412,9 +415,8 @@ export class PixiShadowMaps {
     k[0] = this.sunMapTerms[0];
     k[1] = this.sunMapTerms[1];
     k[2] = this.worker._groundScaleY || 1;
-    // How much of the sun a shadow takes out: Sun.shadowAlpha alone. shadowOpacity also scales it by the sun's intensity
-    // (the light pass's sun term is already scaled by it: a low sun's shadows were faint twice over) and lightens a long
-    // shadow (a 2D trick: here a shadow's length does not thin it). At 16 h in the light bench that left 13 % of darkness.
+    // How much of the sun a shadow takes out: Sun.shadowAlpha alone (the light pass's sun term is already scaled by its
+    // intensity). Sun.shadowOpacity is a black layer's alpha that darkens the floor about as much (N-468).
     k[3] = Math.max(0, Math.min(1, Sun.shadowAlpha));
     const rtOpts = this.worker._rtRenderOpts;
     rtOpts.container = rows > 0 ? (keyedMesh !== null ? this.sunMapKeyedHost : this.sunMapHost) : this.worker._rtEmptyContainer;
@@ -440,9 +442,9 @@ export class PixiShadowMaps {
   }
 
   /**
-   * E-395: the sun map's mesh over keyed caster rows (WebGL), made on first use: sunMapVertex over spriteIndexedVertex's
-   * keyed rows (the statics by key from the entity batch's texture; the caster's entity from its key, casterEntityId), the
-   * map's fragment program, uniforms and depth state. Null where the entity batch keeps no keyed frames.
+   * E-395: the sun map's mesh over keyed caster rows (either backend), made on first use: sunMapVertex over
+   * spriteIndexedVertex's keyed rows (the statics by key from the entity batch's statics; the caster's entity from its key,
+   * casterEntityId), the map's fragment program, uniforms and depth state. Null where the entity batch keeps no keyed frames.
    */
   _sunMapKeyedMeshFor(batch) {
     if (this.sunMapKeyedMesh !== null) return this.sunMapKeyedMesh;
@@ -581,9 +583,8 @@ export class PixiShadowMaps {
       this._syncVolumeResources(entry.mesh.shader, batch);
       const v = entry.terms;
       // A vertex h screen px high is h / heightScaleY px of height: it lands (kx, ky) further per px of height, the
-      // floor's y drawn groundScaleY tall.
-      v[0] = -t[0] / hs;
-      v[1] = (-t[1] * g) / hs;
+      // floor's y drawn groundScaleY tall (N-468: the layer moves it the same, sunProjectedShift).
+      volumeShiftFromTerms(t, hs, g, v);
       v[2] = 1;
       v[3] = 1 / hs;
       entry.mesh.shader.resources.sunShadow.update();
@@ -755,9 +756,18 @@ export class PixiShadowMaps {
   /**
    * E-379: one ring slot of a columns pass: buffers over the pass's instance arrays (the batch's row layout, and aBlock)
    * and the mesh over them and the grid.
+   *
+   * E-565: STATIC on WebGL, as the mesh batches' (E-466, E-477). ANGLE (Direct3D 11) binds only a STATIC buffer directly,
+   * and promotes a DYNAMIC one by the vertices its draws read (VertexDataManager::PromoteDynamicAttribs: the grid's 2 304
+   * for the sun, 3 456 for the lamps) against three times its size: a slot of 1 024 rows or more (4 096 for the lamps,
+   * drawn twice with the ceiling) was never promoted, and its rows were streamed at every draw. Every row changes each use,
+   * so a STATIC slot is copied whole (its capacity, at most twice the rows sent) from its staging copy before its first
+   * draw: on the GTX 1650 that still costs the draw less than reading streamed rows (sunShadowMapStressScene's sun
+   * columns, 2 573 rows, 6.55 -> 6.37 ms; ?lamps=256, 3 840 rows, 8.23 -> 7.68 and 6.90 -> 6.34), on the Radeon iGPU it
+   * is level, and smaller slots were promoted already.
    */
   _columnsSlot(batch, columns, k) {
-    const usage = BufferUsage.VERTEX | BufferUsage.COPY_DST;
+    const usage = BufferUsage.VERTEX | BufferUsage.COPY_DST | (this.worker._useWebGpu ? 0 : BufferUsage.STATIC);
     const rowBuffer = new Buffer({ data: columns.rows, usage, label: `${columns.label}-rows-${k}` });
     const blockBuffer = new Buffer({ data: columns.blocks, usage, label: `${columns.label}-blocks-${k}` });
     const attributes = {

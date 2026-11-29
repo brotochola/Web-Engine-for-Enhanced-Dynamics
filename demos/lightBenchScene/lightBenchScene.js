@@ -371,10 +371,10 @@ export class LightBenchScene extends Scene {
       pixelArt: PIXEL_ART,
       keyedCasters: !FULL_ROWS,
       // Shadows as dark as the light bench prototype's (about 60 % darker than the sunlit floor at 16 h): a strong shadow
-      // alpha, and no lightening of long shadows.
+      // alpha.
       sun: {
         enabled: true, angle: 215, elevation: 45, intensity: 1, startHour: HOUR, dayCycle: { enabled: false },
-        shadowAlpha: 0.7, shadowStretchAlphaFactor: 0,
+        shadowAlpha: 0.7,
       },
     },
   };

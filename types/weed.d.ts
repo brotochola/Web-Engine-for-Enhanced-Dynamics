@@ -367,7 +367,7 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    * moves more than one level). Default false: on an Intel HD 620 it cost about 4 % of the drawn frames.
    */
   dither?: boolean;
-  /** DX-LIGHTEDGES: the light at a share of the canvas shown without crossing the floor's edges where the entities write depth (default true). */
+  /** DX-LIGHTEDGES: the light at a share of the canvas shown without crossing the floor's edges where the entities write depth, or in a flat view with walls mark the stencil (default true). */
   lightEdges?: boolean;
   /**
    * A render with footprints in its sheet's json (meta.footprints) casts its solid swept north to them at each cell's own
@@ -379,6 +379,15 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    * the heights in the light pass), and from each lamp with a tile when shadows are on. Default false.
    */
   selfShadow?: boolean;
+  /**
+   * How the self-shadow walks towards a light over the heights, out to 28 floor px. 'steps' (the default) reads them at 6
+   * fixed steps of 4 px from 8 px on; 'dda' reads every cell the ray crosses, in order (a world px, or a light texel where
+   * that is coarser), and two cells in a row above the ray shade: the first 8 px are read, a thin edge is not stepped over
+   * and a lone spike leaves no freckle. Its reads grow with `resolution` (about 9 at 0.25, 17 at 0.5, 34 at 1): on a
+   * GTX 1650 the self-shadow pass took about 2.9 times the steps' time at resolution 1 and 1.8 times at 0.5. Read when the
+   * scene starts.
+   */
+  selfShadowMarch?: 'steps' | 'dda';
   /**
    * The shading a sprite's own normals cause (its normal map's, or the ones its height map gives), for the sun and for
    * the lamps apart. A light's shading on a pixel is what the normal takes from it (0: lit as drawn; 1: no light).
@@ -452,8 +461,10 @@ export interface SceneLightingConfig extends Record<string, unknown> {
 /** `config.renderer`: the keys this file types (the rest are in RENDERER_DEFAULTS, src/util/configDefaults.js). */
 export interface SceneRendererConfig extends Record<string, unknown> {
   /**
-   * 'webgpu' (default), 'webgl', or 'auto': WebGPU where the browser gives an adapter and every layer's look shader has a
-   * WGSL version, WebGL otherwise (one warning says why); scene.gpu.backend says which. Compute layers need WebGPU.
+   * 'webgl', 'webgpu', or 'auto': WebGPU where the browser gives an adapter and every layer's look shader has a WGSL
+   * version, WebGL otherwise (one warning says why). Unset (the default): WebGL, or WebGPU when the scene needs it (a
+   * layer with a compute shader, or a look shader with only a WGSL version), said in one console line.
+   * scene.gpu.backend says which. Compute layers need WebGPU: 'webgl' with one throws.
    */
   backend?: 'webgl' | 'webgpu' | 'auto';
   /** The entities layer drawn in the painter's order, by their feet (default false). */
@@ -509,12 +520,15 @@ export type SceneConfig = Record<string, unknown> & {
    */
   assets?: Record<string, unknown> & {
     /**
-     * E-497: the format of the atlas's twin page (the page that holds the sheets' height and normal maps). 'A' (default):
-     * RGBA8, a height and a normal a texel. 'B': heights alone, 2 bytes a texel, normals from the heights in the shader
-     * (a sheet with a normalMap keeps 'A', with a warning). 'C': B's heights and the normals at half resolution. Any other
-     * value is 'A', with a warning.
+     * The format of the atlas's twin page (the page that holds the sheets' height and normal maps). 'auto' (default,
+     * E-519): by the maps the sheets bring, 'normalOnly' (2 bytes a texel, the same picture) where every sheet with maps
+     * brings a normalMap alone, else 'heightAndNormal'. To force one (E-497): 'heightAndNormal' RGBA8, a height and a
+     * normal a texel; 'heightOnly' heights alone, 2 bytes a texel, normals from the heights in the shader (a sheet with a
+     * normalMap keeps 'heightAndNormal', with a warning; the G-buffer pays for the Sobel); 'normalOnly' normals alone (a
+     * sheet with a heightMap or reliefMap keeps 'heightAndNormal', with a warning). Any other value is 'heightAndNormal',
+     * with a warning.
      */
-    twinFormat?: 'A' | 'B' | 'C';
+    twinFormat?: 'auto' | 'heightAndNormal' | 'heightOnly' | 'normalOnly';
     /** The atlas's largest width in px (default 4096). */
     maxAtlasWidth?: number;
     /** The atlas's largest height in px (default 4096). */
@@ -855,6 +869,67 @@ export interface GridRadiusQueryResult {
   entities: Uint16Array;
 }
 
+/**
+ * E-199: an entity type's `static neighborAggregates`: what the spatial workers write in {@link NeighborAggregates}
+ * with each neighbour list of an entity of that type. Every key is optional; ask only for what the type's code reads.
+ * `ofType` is an entity class of the scene (its own slots; not a parent class): only neighbours of that type count.
+ * In an import cycle, write the property as a static getter so the class it names is defined when the scene reads it.
+ */
+export interface NeighborAggregatesConfig {
+  /** The push away from the neighbours: NeighborAggregates.separationX/Y/Count. */
+  separation?: {
+    /** Neighbours closer than this push (px); default Infinity: the whole list. */
+    radius?: number;
+    /** A neighbour closer than this pushes as if it were this far (px): no rocketing at contact. Default 0. */
+    floor?: number;
+    /** 'linear' scales each push by 1 - d² / radius² (needs a radius); default 'none'. */
+    falloff?: 'none' | 'linear';
+    ofType?: typeof GameObject;
+  };
+  /** The centroid of the neighbours at minDistance or more: NeighborAggregates.centroidX/Y, cohesionCount. */
+  cohesion?: {
+    /** Neighbours closer than this are left out (px), as Boids' separation range; default 0. */
+    minDistance?: number;
+    /** Also average their RigidBody velocities (NeighborAggregates.averageVelocityX/Y); needs physics. */
+    velocity?: boolean;
+    ofType?: typeof GameObject;
+  };
+  /** The `count` nearest neighbours, nearest first: NeighborAggregates.nearestIndex/DistanceSq/Count. */
+  nearest?: {
+    /** 1 to 16; default 1. */
+    count?: number;
+    ofType?: typeof GameObject;
+  };
+}
+
+/**
+ * E-199: per entity index, the aggregates of its neighbour list its type asks for ({@link NeighborAggregatesConfig}),
+ * written by the spatial workers with the list (as old as it), from the positions they searched with (collider
+ * centres). Neighbours within 1 px push nothing. An output no type of the scene asks for is an empty array.
+ */
+export declare class NeighborAggregates {
+  /** Sum over the separation group of (entity - neighbour) / max(d², floor²), times the falloff. */
+  static separationX: Float32Array;
+  static separationY: Float32Array;
+  static separationCount: Uint16Array;
+  /** Centroid of the cohesion group (0 when cohesionCount is 0). */
+  static centroidX: Float32Array;
+  static centroidY: Float32Array;
+  static cohesionCount: Uint16Array;
+  /** The cohesion group's average RigidBody velocity, px/s (cohesion.velocity). */
+  static averageVelocityX: Float32Array;
+  static averageVelocityY: Float32Array;
+  static nearestCount: Uint16Array;
+  /** nearestSlots per entity from nearestOffset(i): entity indices, nearest first. */
+  static nearestIndex: Int32Array;
+  /** Their squared distances (float32), in the same slots. */
+  static nearestDistanceSq: Float32Array;
+  /** Slots per entity: the largest nearest.count of the scene's types (0: none asks). */
+  static nearestSlots: number;
+  /** Entity i's first slot in nearestIndex and nearestDistanceSq. */
+  static nearestOffset(i: number): number;
+}
+
 export interface GridCellSleepingStats {
   totalCells: number;
   sleepingCells: number;
@@ -983,8 +1058,8 @@ export interface BigAtlasJsonMeta {
   maps?: boolean;
   /** E-496: the twin page's own size; each frame with maps has its window in it (its json frame's `maps`). */
   mapsSize?: { w: number; h: number };
-  /** E-497: the twin page's format, when it is not 'A'. */
-  mapsFormat?: 'B' | 'C';
+  /** E-497: the twin page's format, when it is not 'heightAndNormal'. */
+  mapsFormat?: 'heightOnly' | 'normalOnly';
   /** DX-UNSHADED: a sheet of the atlas is unshaded (its frames say so: their json frame's `unshaded`). */
   unshaded?: boolean;
 }
@@ -998,8 +1073,8 @@ export interface SpriteSheetCreateBigAtlasOptions {
   heuristic?: 'best-short-side' | 'best-long-side' | 'best-area' | string;
   /** DX-MAPS: also return the twin page's texels as they are (`mapsTexels`), for the bake. Default false. */
   keepMapsTexels?: boolean;
-  /** E-497: the twin page's format (config.assets.twinFormat). Default 'A'. */
-  twinFormat?: 'A' | 'B' | 'C';
+  /** E-497: the twin page's format (config.assets.twinFormat). Default 'auto'. */
+  twinFormat?: 'auto' | 'heightAndNormal' | 'heightOnly' | 'normalOnly';
   /** DX-MAPCAMERA: the scene's camera (config.camera): a sheet drawn for another one has its heights scaled to it. */
   camera?: { pitch?: number; floorScaleY?: number; heightScaleY?: number } | null;
   /** DX-GLOWRADIUS: the light gradient's frame is unshaded (a lit scene whose halos join the entities). Default false. */
@@ -1652,11 +1727,16 @@ export declare class GameObject {
   static typeRunsFsmTickAll(EntityClass?: typeof GameObject): boolean;
   /** Save this class's active entities (or an ancestor's flag). See docs/guide/SAVE_GAME.md. */
   static serializable?: boolean;
+  /**
+   * E-199: neighbour aggregates the spatial workers write for this type's entities with their neighbour lists
+   * ({@link NeighborAggregates}); the entities need a visualRange. See docs/guide/SPATIAL_HASHING.md.
+   */
+  static neighborAggregates?: NeighborAggregatesConfig;
   /** Optional per-entity filter on a serializable class: false leaves that entity out of a save. */
   static shouldSaveEntity?(entityIndex: number): boolean;
   /**
-   * Particle worker fills RigidBody.speed for this entityType when true.
-   * Scene gate skips the hypot loop if no registered type opts in.
+   * The scene needs RigidBody.speed when true: if any registered type sets it, Box2D writes every body's speed
+   * (sqrt(vx² + vy²), 0 once asleep) with its velocities; if none does, RigidBody.speed stays 0.
    */
   static deriveSpeed: boolean;
   /**
@@ -3114,9 +3194,7 @@ export interface SunOffsets {
   readonly SHADOW_ALPHA: 20;
   readonly HOUR: 24;
   readonly SHADOW_ANGLE_OFFSET: 28;
-  readonly SHADOW_MIN_LENGTH_RATIO: 32;
   readonly SHADOW_MAX_LENGTH_RATIO: 36;
-  readonly SHADOW_STRETCH_ALPHA_FACTOR: 40;
   readonly SHADOW_DIR_X: 44;
   readonly SHADOW_DIR_Y: 48;
   readonly SHADOW_LENGTH_RATIO: 52;
@@ -3128,6 +3206,7 @@ export interface SunOffsets {
   readonly NIGHT_TO: 76;
   readonly MAX_ELEVATION: 80;
   readonly SKY_LIGHT: 84;
+  readonly BASE_AMBIENT: 88;
 }
 
 /** Float32 slot indices (byte offset / 4) for Sun SAB. */
@@ -3138,9 +3217,7 @@ export interface SunF32Indices {
   readonly SHADOW_ALPHA: 5;
   readonly HOUR: 6;
   readonly SHADOW_ANGLE_OFFSET: 7;
-  readonly SHADOW_MIN_LENGTH_RATIO: 8;
   readonly SHADOW_MAX_LENGTH_RATIO: 9;
-  readonly SHADOW_STRETCH_ALPHA_FACTOR: 10;
   readonly SHADOW_DIR_X: 11;
   readonly SHADOW_DIR_Y: 12;
   readonly SHADOW_LENGTH_RATIO: 13;
@@ -3151,6 +3228,7 @@ export interface SunF32Indices {
   readonly NIGHT_TO: 19;
   readonly MAX_ELEVATION: 20;
   readonly SKY_LIGHT: 21;
+  readonly BASE_AMBIENT: 22;
 }
 
 /** Uint32 slot indices (byte offset / 4) for Sun SAB. */
@@ -3188,9 +3266,11 @@ export interface SunInitConfig {
    */
   skyLight?: number;
   shadowAngleOffset?: number;
-  shadowMinLengthRatio?: number;
+  /**
+   * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
+   * the sun's elevation ({@link Sun.shadowLengthRatio}). Default 2.
+   */
   shadowMaxLengthRatio?: number;
-  shadowStretchAlphaFactor?: number;
   night?: SunNightConfig;
   /** This scene's hour-to-color table, instead of {@link Sun.DEFAULT_COLORS}. */
   colors?: readonly SunHourColorKeyframe[] | null;
@@ -3238,12 +3318,12 @@ export declare class Sun {
   static set skyLight(value: number);
   static get shadowAngleOffset(): number;
   static set shadowAngleOffset(value: number);
-  static get shadowMinLengthRatio(): number;
-  static set shadowMinLengthRatio(value: number);
+  /**
+   * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
+   * the sun's elevation ({@link Sun.shadowLengthRatio}).
+   */
   static get shadowMaxLengthRatio(): number;
   static set shadowMaxLengthRatio(value: number);
-  static get shadowStretchAlphaFactor(): number;
-  static set shadowStretchAlphaFactor(value: number);
   /** 0 by day, 1 by night, from `Sun.intensity` and {@link Sun.nightFrom} / {@link Sun.nightTo}. */
   static get nightFactor(): number;
   /** The night light's strength at factor 1 (0-1); adds to the scene's light, leaves `Sun.intensity` alone. */
@@ -3256,7 +3336,12 @@ export declare class Sun {
   static set nightFrom(value: number);
   static get nightTo(): number;
   static set nightTo(value: number);
-  /** How dark a sun-cast shadow is now: 0 with the sun off or at intensity 0.1 or less. */
+  /**
+   * How dark a layer's sun shadow is now (`alphaBySun: 'shadow'`): what the sun's shadow map takes out of the floor as
+   * drawn (`shadowAlpha` of the sun's light, against `lighting.baseAmbient` and the night light, each channel no brighter
+   * than 1; lamps left out), so a layer drawn in black at it is as dark as the map's shadow. 0 with the sun off or at
+   * intensity 0.1 or less.
+   */
   static get shadowOpacity(): number;
   /** The factor a layer's `alphaBySun` multiplies its alpha by, 0-1. */
   static alphaFactor(spec: 'shadow' | 'night' | { from: number; to: number }): number;
@@ -3267,6 +3352,10 @@ export declare class Sun {
 
   static get shadowDirX(): number;
   static get shadowDirY(): number;
+  /**
+   * How long a shadow is now, in heights of what casts it, as the sun's map draws it: 1 / tan(elevation), at most
+   * {@link Sun.shadowMaxLengthRatio}.
+   */
   static get shadowLengthRatio(): number;
   static get shadowAngle(): number;
 
@@ -4664,6 +4753,7 @@ export declare class DecorationComponent extends Component {
     inheritParentRotation: typeof Uint8Array;
     innerZ: typeof Int8Array;
     sortOffsetY: typeof Float32Array;
+    depthFootDy: typeof Float32Array;
     skewX: typeof Float32Array;
     skewY: typeof Float32Array;
     faceOct: typeof Uint16Array;
@@ -4700,6 +4790,11 @@ export declare class DecorationComponent extends Component {
   static innerZ: Int8Array;
   /** World px added to the y the decoration sorts at; not the y it draws or culls at. */
   static sortOffsetY: Float32Array;
+  /**
+   * N-450: pre-render's (the collect writes it each frame, nothing else should): how far below its drawn y the painter
+   * sorts the decoration, the foot the depth programs stand it on when it is no face (renderer.pixelDepth).
+   */
+  static depthFootDy: Float32Array;
   /** The shear as set (DX-DECOSKEW); what is drawn is in the facing columns. */
   static skewX: Float32Array;
   static skewY: Float32Array;
@@ -5783,6 +5878,7 @@ export interface WeedNamespace extends WeedEnums {
   Ray: typeof Ray;
   NavGrid: typeof NavGrid;
   Grid: typeof Grid;
+  NeighborAggregates: typeof NeighborAggregates;
   Sun: typeof Sun;
   Layer: typeof Layer;
   TileMap: typeof TileMap;

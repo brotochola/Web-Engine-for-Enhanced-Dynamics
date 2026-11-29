@@ -37,6 +37,8 @@
       "exports": [
         "publish_batch",
         "publish_batch_u32",
+        "publish_batch_agg",
+        "publish_batch_agg_u32",
         "gather_batch",
         "order_batch_by_cell",
         "gather_batch_u32",
@@ -73,6 +75,7 @@
         "pack_sprites_keyed_gbuf_statics",
         "pack_sprites_keyed_rows_gbuf_statics",
         "opaque_keyed_rows",
+        "opaque_keyed_slots",
         "pack_casters_keyed",
         "pack_casters_keyed_scan",
         "lamp_frames",
@@ -106,6 +109,7 @@
         "astar_path",
         "collect_sprites",
         "collect_sprites_turned",
+        "collect_decorations",
         "bullet_tick_lean",
         "bullet_tick_lean_ids32",
         "bullet_tick_lean_slots32",
@@ -131,7 +135,9 @@
       "output": "tests/fixtures/wasm/spatialPublish.wasm",
       "exports": [
         "publish_batch",
-        "publish_batch_u32"
+        "publish_batch_u32",
+        "publish_batch_agg",
+        "publish_batch_agg_u32"
       ],
       "maxMemoryPages": 32768,
       "test": true,
@@ -243,6 +249,7 @@
         "pack_sprites_keyed_gbuf_statics",
         "pack_sprites_keyed_rows_gbuf_statics",
         "opaque_keyed_rows",
+        "opaque_keyed_slots",
         "pack_casters_keyed",
         "pack_casters_keyed_scan",
         "lamp_frames",
@@ -355,7 +362,8 @@
       "output": "tests/fixtures/wasm/preRenderCollect.wasm",
       "exports": [
         "collect_sprites",
-        "collect_sprites_turned"
+        "collect_sprites_turned",
+        "collect_decorations"
       ],
       "maxMemoryPages": 32768,
       "test": true,

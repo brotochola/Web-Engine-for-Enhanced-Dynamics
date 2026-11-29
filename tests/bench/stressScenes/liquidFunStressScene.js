@@ -18,6 +18,8 @@ const WATER = Number(WEED.params?.get('water')) > 0 ? Number(WEED.params.get('wa
 // E-322: ?awakeReorder=<n> puts Box2D's awake bodies back in body id order every n steps (0: never; without it, the engine's default), so
 // the LiquidFun gates can time a Box2D build with the reorder on.
 const AWAKE_REORDER_PARAM = WEED.params?.get('awakeReorder');
+// DX-BACKENDDEFAULT: `?backend=webgpu` draws on WebGPU (the scene's own backend is WebGL).
+const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 const AWAKE_REORDER = AWAKE_REORDER_PARAM == null ? undefined : Math.max(0, Math.trunc(Number(AWAKE_REORDER_PARAM) || 0));
 
 export class LiquidFunStressScene extends WEED.Scene {
@@ -54,7 +56,7 @@ export class LiquidFunStressScene extends WEED.Scene {
     },
 
     renderer: {
-      backend: 'webgl',
+      backend: BACKEND,
       noLimitFPS: false,
       maxVisibleRenderables: 20000,
     },

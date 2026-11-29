@@ -208,7 +208,7 @@ export function sceneCode(s) {
   }
   out.push(line(4, `selfShadow: ${s.self},`, 'what has height shades itself'));
   if (!s.sweep) out.push(line(4, 'footprintSolids: false,', 'solids as columns down to the floor'));
-  out.push(line(4, 'sun: { enabled: true, shadowAlpha: 0.7, shadowStretchAlphaFactor: 0 },'));
+  out.push(line(4, 'sun: { enabled: true, shadowAlpha: 0.7 },'));
   out.push('  },');
   out.push('};');
   out.push('');

@@ -22,8 +22,10 @@ import {
   bindFrameTotals,
   addFrame,
   readTotals,
+  setWaitTotals,
   totalsWindow,
 } from '../../src/util/frameTotals.js';
+import { WAIT_OVERRUN_SLACK_MS, noteWaitEnd, waitTotals } from '../../src/util/waitMeter.js';
 import { SLOT_COUNT, frameClockSlot } from '../../src/util/frameClock.js';
 import { PRE_RENDER_STATS, SPATIAL_STATS } from '../../src/util/workersUtils.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
@@ -43,17 +45,63 @@ test('the physics host adds byte for byte what addFrame adds', () => {
   const start = host.indexOf('  var FT_HEADER = 64;');
   const end = host.indexOf('\n  // Mirrors Transform / RigidBody ARRAY_SCHEMA');
   assert.ok(start > 0 && end > start, 'frame totals block not found in physicsHostImpl.js');
-  const { ftAdd } = new Function(`${host.slice(start, end)}\nreturn { ftAdd: ftAdd };`)();
+  const { ftAdd, ftWaits } = new Function(`${host.slice(start, end)}\nreturn { ftAdd: ftAdd, ftWaits: ftWaits };`)();
   const ours = bindFrameTotals(createFrameTotalsBuffer());
   const hosts = bindFrameTotals(createFrameTotalsBuffer());
   const slot = frameClockSlot('physics');
   const state = { ftI32: hosts.i32, ftF64: hosts.f64, ftU32: hosts.u32, fcSlot: slot };
   const frames = [[7.31, 0, 0], [8.02, 1.5, 0.25], [0.04, 0, 0], [140, 0, 3], [6.5, 6.5, 0]];
-  for (const [step, wait, wake] of frames) {
-    addFrame(ours, slot, step, wait, wake);
-    ftAdd(state, step, wait, wake);
+  // E-581: the wait totals the host copies are the thread's own (weedjsPost writes the global waitTotals reads).
+  const totals = waitTotals();
+  const before = Float64Array.from(totals);
+  try {
+    for (const [step, wait, wake] of frames) {
+      noteWaitEnd(wait, 1.2);
+      addFrame(ours, slot, step, wait, wake);
+      setWaitTotals(ours, slot, totals);
+      ftAdd(state, step, wait, wake);
+      ftWaits(state);
+    }
+  } finally {
+    totals.set(before);
   }
   assert.deepEqual(new Uint8Array(hosts.sab), new Uint8Array(ours.sab));
+});
+
+test('E-581: the wait totals count the bounded waits, those past their budget, by how much, and those 1 ms past', () => {
+  const view = bindFrameTotals(createFrameTotalsBuffer());
+  const slot = frameClockSlot('preRender');
+  const totals = waitTotals();
+  const before = Float64Array.from(totals);
+  try {
+    // Before the window: one overrun that must not count.
+    noteWaitEnd(9, 2);
+    addFrame(view, slot, 5, 1, 0);
+    setWaitTotals(view, slot, totals);
+    const start = readTotals(view, slot);
+    // On time, a hair past (the clock read after a timeout), 0.5 ms past, 3 ms past.
+    for (const [waited, budget] of [[0.4, 0.95], [0.95 + WAIT_OVERRUN_SLACK_MS / 2, 0.95], [1.45, 0.95], [5, 2]]) {
+      noteWaitEnd(waited, budget);
+      addFrame(view, slot, 6, waited, 0);
+      setWaitTotals(view, slot, totals);
+    }
+    const w = totalsWindow(start, readTotals(view, slot));
+    assert.equal(w.frames, 4);
+    assert.equal(w.waits, 4);
+    assert.equal(w.overruns, 2);
+    assert.ok(Math.abs(w.overrunMeanMs - (0.5 + 3) / 2) < 1e-9, `mean ${w.overrunMeanMs}`);
+    assert.equal(w.bigOverruns, 1);
+    // A slot whose writer never copies wait totals reads none.
+    const other = frameClockSlot('logic', 0);
+    const s0 = readTotals(view, other);
+    addFrame(view, other, 4, 0, 0);
+    const w0 = totalsWindow(s0, readTotals(view, other));
+    assert.equal(w0.waits, 0);
+    assert.equal(w0.overruns, 0);
+    assert.equal(w0.overrunMeanMs, 0);
+  } finally {
+    totals.set(before);
+  }
 });
 
 test('a window is the difference of two reads: frames, means, median and p95 of the work', () => {
