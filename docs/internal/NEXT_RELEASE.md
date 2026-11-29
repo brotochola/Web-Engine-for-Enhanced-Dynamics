@@ -8,8 +8,10 @@ Since v0.16.0:
 - **Neighbour aggregates from the spatial grid** (E-199): a class sets `static neighborAggregates` (`separation`,
   `cohesion` with an optional average velocity, `nearest` up to 16, each filtered by `ofType`) and reads the results as
   columns on `NeighborAggregates` (separation, centroid, average velocity, the nearest neighbours and their distances),
-  computed in the same pass that builds the neighbour lists. Boids uses it: at 100 000 boids each logic worker takes
-  0.87 ms a frame instead of 4.5. Guide: SPATIAL_HASHING.md, "Neighbour aggregates".
+  computed in the same pass that builds the neighbour lists, so they use the lists' positions (two logic frames old). Boids
+  uses it; with those older positions its flock steers differently (at 100 000 boids, far fewer on screen at once), so its
+  logic workers' drop (4.5 to 0.87 ms a frame) mixes the speed-up with a lighter scene. Guide: SPATIAL_HASHING.md,
+  "Neighbour aggregates".
 - **`RigidBody.speed` comes from Box2D** (E-353): the physics step writes it with the velocity (the length Box2D already
   computed), instead of the particle worker deriving it a frame later. It is read-only; when any type sets `deriveSpeed`
   every body gets a speed; it follows each physics step. The config key moved from `particle.deriveSpeed` to
