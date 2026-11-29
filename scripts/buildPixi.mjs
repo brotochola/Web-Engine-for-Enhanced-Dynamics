@@ -40,6 +40,9 @@ function patchModule(build, filter, patch) {
  * closure, Color.toArray and the GC tick's loop an array iterator. The objects stay, one per stack depth. A Matrix's
  * fields are tagged, so each double written to one is a heap number: the uniforms' matrix and the projection are written
  * field by field, only where they change.
+ * N-158: and the stacks each render call empties (the render targets', the global uniforms' active lists) are popped
+ * empty, not cut with `length = 0`: V8 drops the backing store of an array whose length is set to 0, so the next push
+ * made a new one (17 slots), each render call.
  */
 function patchPixiPassGarbage() {
   return {
@@ -53,6 +56,13 @@ function patchPixiPassGarbage() {
             '    this._weedRoot = { worldTransformMatrix: new Matrix(), worldColor: 4294967295, offset: new Point() };\n' +
             '    this._weedData = [];\n' +
             '  }\n  reset() {\n',
+          file,
+        );
+        src = replaceOnce(
+          src,
+          '    this._activeUniforms.length = 0;\n    this._activeBindGroups.length = 0;\n  }\n  start(options) {\n',
+          '    while (this._activeUniforms.length !== 0) this._activeUniforms.pop();\n' +
+            '    while (this._activeBindGroups.length !== 0) this._activeBindGroups.pop();\n  }\n  start(options) {\n',
           file,
         );
         src = replaceOnce(
@@ -115,6 +125,12 @@ function patchPixiPassGarbage() {
           src,
           '    this._renderTargetStack = [];\n',
           '    this._renderTargetStack = [];\n    this._weedStackEntries = [];\n',
+          file,
+        );
+        src = replaceOnce(
+          src,
+          '  renderStart(options) {\n    this._renderTargetStack.length = 0;\n',
+          '  renderStart(options) {\n    while (this._renderTargetStack.length !== 0) this._renderTargetStack.pop();\n',
           file,
         );
         return replaceOnce(
@@ -216,6 +232,59 @@ function patchPixiPassGarbage() {
 `,
           file,
         ));
+      // N-158: a render group's transform update walked its depths with for…in over integer keys (V8 makes their key
+      // array at each loop: once a render call). The group keeps its depths in an ascending list, for…in's order.
+      // And the render call starts the global uniforms with one options object, not a new one (bind reads it only).
+      patchModule(build, /[\\/]scene[\\/]container[\\/]RenderGroupSystem\.mjs$/, (src, file) => {
+        src = replaceOnce(
+          src,
+          'const tempMatrix = new Matrix();\n',
+          'const tempMatrix = new Matrix();\nconst weedUniformStart = { worldTransformMatrix: null, worldColor: 0 };\n',
+          file,
+        );
+        return replaceOnce(
+          src,
+          '    renderer.globalUniforms.start({\n' +
+            '      worldTransformMatrix: transform ? container.renderGroup.localTransform : container.renderGroup.worldTransform,\n' +
+            '      worldColor: container.renderGroup.worldColorAlpha\n    });\n',
+          '    const weedStart = weedUniformStart;\n' +
+            '    weedStart.worldTransformMatrix = transform ? container.renderGroup.localTransform : container.renderGroup.worldTransform;\n' +
+            '    weedStart.worldColor = container.renderGroup.worldColorAlpha;\n' +
+            '    renderer.globalUniforms.start(weedStart);\n' +
+            '    weedStart.worldTransformMatrix = null;\n',
+          file,
+        );
+      });
+      patchModule(build, /[\\/]scene[\\/]container[\\/]RenderGroup\.mjs$/, (src, file) => {
+        src = replaceOnce(
+          src,
+          '    this.childrenToUpdate = /* @__PURE__ */ Object.create(null);\n',
+          '    this.childrenToUpdate = /* @__PURE__ */ Object.create(null);\n    this._weedDepths = [];\n',
+          file,
+        );
+        return replaceOnce(
+          src,
+          '      childrenToUpdate = this.childrenToUpdate[child.relativeRenderGroupDepth] = {\n' +
+            '        index: 0,\n        list: []\n      };\n',
+          '      childrenToUpdate = this.childrenToUpdate[child.relativeRenderGroupDepth] = {\n' +
+            '        index: 0,\n        list: []\n      };\n' +
+            '      const weedDepths = this._weedDepths;\n' +
+            '      let weedAt = weedDepths.length;\n' +
+            '      while (weedAt > 0 && weedDepths[weedAt - 1] > child.relativeRenderGroupDepth) weedAt--;\n' +
+            '      weedDepths.splice(weedAt, 0, child.relativeRenderGroupDepth);\n',
+          file,
+        );
+      });
+      patchModule(build, /[\\/]scene[\\/]container[\\/]utils[\\/]updateRenderGroupTransforms\.mjs$/, (src, file) =>
+        replaceOnce(
+          src,
+          '  for (const j in childrenToUpdate) {\n    const renderGroupDepth = Number(j);\n' +
+            '    const childrenAtDepth = childrenToUpdate[j];\n',
+          '  const weedDepths = renderGroup._weedDepths;\n' +
+            '  for (let weedK = 0; weedK < weedDepths.length; weedK++) {\n    const renderGroupDepth = weedDepths[weedK];\n' +
+            '    const childrenAtDepth = childrenToUpdate[renderGroupDepth];\n',
+          file,
+        ));
     },
   };
 }
@@ -233,6 +302,10 @@ function patchPixiPassGarbage() {
  *   encoder walks its bind groups and vertex buffers by index (#12229), a BindGroup keeps its cache entry, for its
  *   layout and system (#12278), and no sampler is stamped on rebind (#12288). E-464's uniform copy without a submit of
  *   its own is upstream's too (#12345).
+ * - WebGL (N-158): the state system's blend and polygon offset checks keep their slots. Turning blending off spliced
+ *   its check out of the list (an array of the removed one each time) and turning it on pushed it back (the list grown
+ *   again): about 320 B a frame of Predator by night. A check turned off leaves a no-op in its slot, which the next
+ *   one turned on takes.
  */
 function patchPixiDrawGarbage() {
   return {
@@ -281,6 +354,55 @@ function patchPixiDrawGarbage() {
           file,
         );
       });
+      // N-158: a mesh whose geometry swaps between two (the engine's sprite batches draw a ring of two, a frame each)
+      // stays subscribed to both: the setter moved its update listener from one to the other at every swap, a listener
+      // object and the emitter's list each time (about 700 B a frame of the barrio). The mesh hears the geometry it
+      // has and the one before it (an update of the one before only marks its view changed again).
+      patchModule(build, /[\\/]scene[\\/]mesh[\\/]shared[\\/]Mesh\.mjs$/, (src, file) => {
+        src = replaceOnce(
+          src,
+          '    this._geometry.on("update", this.onViewUpdate, this);\n    this.roundPixels = roundPixels ?? false;\n',
+          '    this._geometry.on("update", this.onViewUpdate, this);\n    this._weedPrevGeometry = null;\n' +
+            '    this.roundPixels = roundPixels ?? false;\n',
+          file,
+        );
+        src = replaceOnce(
+          src,
+          '    if (this._geometry === value) return;\n    this._geometry?.off("update", this.onViewUpdate, this);\n' +
+            '    value.on("update", this.onViewUpdate, this);\n    this._geometry = value;\n',
+          '    if (this._geometry === value) return;\n    const weedPrev = this._weedPrevGeometry;\n' +
+            '    if (weedPrev !== value) {\n      weedPrev?.off("update", this.onViewUpdate, this);\n' +
+            '      value.on("update", this.onViewUpdate, this);\n    }\n' +
+            '    this._weedPrevGeometry = this._geometry;\n    this._geometry = value;\n',
+          file,
+        );
+        return replaceOnce(
+          src,
+          '    this._geometry?.off("update", this.onViewUpdate, this);\n    this._texture = null;\n',
+          '    this._geometry?.off("update", this.onViewUpdate, this);\n' +
+            '    this._weedPrevGeometry?.off("update", this.onViewUpdate, this);\n    this._weedPrevGeometry = null;\n' +
+            '    this._texture = null;\n',
+          file,
+        );
+      });
+      // N-158: and the WebGL one (its encoder's draw reads the options and keeps nothing): about 360 B a frame of
+      // Predator by night.
+      patchModule(build, /[\\/]scene[\\/]mesh[\\/]gl[\\/]GlMeshAdaptor\.mjs$/, (src, file) => {
+        src = replaceOnce(
+          src,
+          'class GlMeshAdaptor {\n',
+          'const weedMeshDraw = { geometry: null, shader: null, state: null };\nclass GlMeshAdaptor {\n',
+          file,
+        );
+        return replaceOnce(
+          src,
+          '    renderer.encoder.draw({\n      geometry: mesh._geometry,\n      shader,\n      state: mesh.state\n    });\n',
+          '    const options = weedMeshDraw;\n    options.geometry = mesh._geometry;\n    options.shader = shader;\n' +
+            '    options.state = mesh.state;\n    renderer.encoder.draw(options);\n' +
+            '    options.geometry = null;\n    options.shader = null;\n    options.state = null;\n',
+          file,
+        );
+      });
       // SST-7: and the pipelines built ahead (pipelinesAhead) and N-470's buffer names (attributeNamesKeyed), in this
       // onLoad: esbuild takes the first one that answers.
       patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gpu[\\/]pipeline[\\/]PipelineSystem\.mjs$/, (src, file) => attributeNamesKeyed(pipelinesAhead(
@@ -305,6 +427,19 @@ function patchPixiDrawGarbage() {
           src,
           '    this._layoutKey = 0;\n',
           '    this._layoutKey = 0;\n    this._weedPipeCache = null;\n    this._weedPipeKey = NaN;\n    this._weedPipe = null;\n',
+          file,
+        ),
+      );
+      patchModule(build, /[\\/]rendering[\\/]renderers[\\/]gl[\\/]state[\\/]GlStateSystem\.mjs$/, (src, file) =>
+        'function weedNoCheck() {}\n' +
+        replaceOnce(
+          src,
+          '    if (value && index === -1) {\n      this.checks.push(func);\n' +
+            '    } else if (!value && index !== -1) {\n      this.checks.splice(index, 1);\n    }\n',
+          '    // WeedJS (N-158): a check turned off leaves a no-op in its slot, which the next one turned on takes.\n' +
+            '    if (value && index === -1) {\n      const free = this.checks.indexOf(weedNoCheck);\n' +
+            '      if (free === -1) this.checks.push(func);\n      else this.checks[free] = func;\n' +
+            '    } else if (!value && index !== -1) {\n      this.checks[index] = weedNoCheck;\n    }\n',
           file,
         ),
       );
