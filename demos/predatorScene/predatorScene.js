@@ -75,12 +75,14 @@ function predatorSpatialWorkers() {
 const PREDATOR_MIXED_CROWD = predatorSearchParam('mix') === '1';
 const PREDATOR_CIVILIAN_POOL = Math.max(15000, Math.ceil(10000 * predatorCrowd()));
 const PREDATOR_SOLDIER_POOL = Math.max(10000, Math.ceil(6000 * predatorCrowd()));
-// N-331: the pools of the fight's muzzle flashes and particles hold its peak at every crowd. A full Flash pool drops the
-// flashes past it and a full particle pool the emits, and with the debug checks on each warned. With pools out of reach
-// (20 to 25 s from the start), live flashes peaked at about 630 at crowd 1, 1 700 at crowd 2.5 and 4 200 at crowd 5:
-// every soldier in view fires in the first seconds, and a bigger crowd's fight lasts longer (crowd 1's is under 10
-// flashes after 7 s). Live particles peaked at about 24 000, 32 000 and 54 000. The Flash pool counts in the entity ids'
-// width: with it, the pools take 32-bit ids past crowd 2.8, not 3.
+// N-331: the pools of the fight's muzzle flashes and particles grow with the crowd. A full Flash pool drops the flashes
+// past it and a full particle pool the emits, and with the debug checks on each warned. With pools out of reach (20 to
+// 25 s from the start, read every 100 ms), live flashes peaked at about 630 at crowd 1, 1 700 at crowd 2.5 and 4 200 at
+// crowd 5: every soldier in view fires in the first seconds, and a bigger crowd's fight lasts longer (crowd 1's is under
+// 10 flashes after 7 s). Live particles peaked at about 24 000, 32 000 and 54 000. Up to crowd 2.5 the pools held every
+// fight without a warning; crowd 5's still fills its Flash pool at moments, as it fills its bullets' pool and impacts
+// and Box2D's contact events: a crowd past the scene's capacity. The Flash pool counts in the entity ids' width: with
+// it, the pools take 32-bit ids past crowd 2.8, not 3.
 const PREDATOR_FLASH_POOL = Math.ceil((1024 * Math.max(1, predatorCrowd())) / 256) * 256;
 const PREDATOR_PARTICLE_POOL = Math.ceil(16000 * Math.max(2, predatorCrowd()));
 
@@ -340,8 +342,8 @@ export class PredatorScene extends WEED.Scene {
       // 256 the lamps and fires had. 256 alone was full at the battle's start (N-331).
       maxLights: PREDATOR_FLASH_POOL + 256,
       maxShadowSprites: 30000,
-      // 32 was full at once at the battle's start and dropped about 1 800 spawns a second; the pool holds the fight's
-      // peak at every crowd (N-331, PREDATOR_FLASH_POOL: 1 024 up to crowd 1, 2 560 at 2.5, 5 120 at 5).
+      // 32 was full at once at the battle's start and dropped about 1 800 spawns a second; the pool grows with the crowd
+      // (N-331, PREDATOR_FLASH_POOL: 1 024 up to crowd 1, 2 560 at 2.5, 5 120 at 5).
       maxFlashes: PREDATOR_FLASH_POOL,
       // ?light3d=1: the light pass and the shadow maps at half the canvas (the sun's map is sharper).
       resolution: predatorPositiveParam('lightingRes', LIGHT3D ? 0.5 : 0.25),
