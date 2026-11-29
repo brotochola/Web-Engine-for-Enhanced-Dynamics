@@ -574,7 +574,7 @@ async function renderQueueRegionMap(L) {
   // renderQueueMemory.js pixiExtraSpec (not exported), the same arithmetic.
   const extra = emit ? (() => {
     const tableSlots = GPU_PACK_TABLE_SLOTS + 2 * ((emit.customLayers && emit.customLayers.length) | 0);
-    const keyRows = emit.pixiKeyed ? gpuIndexedStaticRows((emit.entities | 0) + (emit.keyedDecorations | 0) + (emit.keyedLiquidFun | 0) + n) : 0;
+    const keyRows = emit.pixiKeyed ? gpuIndexedStaticRows((emit.entities | 0) + (emit.keyedDecorations | 0) + (emit.keyedLiquidFun | 0) + (emit.keyedParticles | 0) + n) : 0;
     return { glowRows: emit.pixiGlowRows | 0, tableSlots, tableBytes: tableSlots * GPU_PACK_COLUMNS.length * 4, keyRows };
   })() : null;
   const lay = scene.renderQueueMemory.layout;
