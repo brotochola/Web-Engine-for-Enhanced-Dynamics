@@ -33,7 +33,7 @@ A few mistakes are not warned about: the engine does the right thing instead. Th
 | A parent listed after a class that extends it (`[[Grunt, 4], [Enemy, 6]]`) | The subclass registered the parent first, with no pool: `Enemy.spawn()` finds no slot | List the parent first. |
 | A class listed twice | The second entry is ignored | List it once. |
 | A field named like a component or an engine property (`health = 3` on a class with `Health`, `x = 0`, `speed = 2`) | `this.health` reads the field and never the component; an `x` field keeps the entity from moving | Rename the field. (Run time.) |
-| A field first written in a tick, after `onSpawned` | The object changes shape, every method that saw the old shape deoptimizes, and the field exists only in that worker | Declare it in the constructor. (Run time, checked once a second.) |
+| A field first written in a tick, after `onSpawned` | The object changes shape, every method that saw the old shape deoptimizes, and the field exists only in that worker | Declare it in the constructor. (Run time, checked once a second.) That fixes the shape only: with two or more logic workers, a plain field is still each worker's own, and the worker that ticks an entity can change as entities of its class spawn and despawn. A value every worker must see goes in a component column, or the class is pinned (`static forceProcessOnLogicWorker`). |
 
 ## Physics
 

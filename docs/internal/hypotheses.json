@@ -26643,13 +26643,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2106"
+      ],
       "refs": [],
-      "result": "",
+      "result": "The documented rule (plain fields are per worker; state goes in components); test 206fb08b; a debug warning awaits the owner",
       "date": "2026-11-29",
       "id": "N-471",
       "title": "Plain instance fields a game sets in onSpawned for the scene's start spawns live only on logic0's object: an entity ticked by another logic worker may not have them (to verify)",
-      "status": "open",
+      "status": "answered",
       "kind": "bug",
       "area": "logic",
       "statusText": "Noted 2026-11-29 by the SST-20 agent (R-2103): before the first frame unpinned scene spawns run onSpawned on logic0; the worker that ticks the entity later has its own JS object",
@@ -46331,6 +46333,19 @@
         "be9f9e92",
         "426f1666",
         "afe6242e"
+      ]
+    },
+    {
+      "id": "R-2106",
+      "date": "2026-11-29",
+      "time": "03:34",
+      "timeFrom": "recorded",
+      "title": "Answered: plain fields onSpawned writes stay on the setting-up worker's object, at the start and whenever a type's count moves its tick border (a test on two real logic workers); the documented rule, not an engine bug; a debug-build warning proposed (the owner's call)",
+      "verdict": "answered",
+      "text": "An agent checked N-471 on fix/n471 (206fb08b, a test only, merged 493dd709): tests/node/onSpawnedFieldsAcrossWorkers.test.js runs two real logic workers (one worker_threads realm each) on one scene's shared buffers, the page's real routing (_spawnFromPage, _flushCreateSpawns), each frame driven by a 'step' message; a Tagger sets this.field (declared in the constructor), this.late (first written in onSpawned) and a component column in onSpawned.\n- **Before the first frame:** all 4 unpinned spawns set up on logic0; the 2 in logic1's half of the list read field = -1 (the constructor's) and late = undefined from their first tick; logic0's 2 read their values.\n- **Later too, not only the start:** a page spawn during play is set up on logic0 (right only if logic0 ticks it); a spawn made in logic1's tick (a pinned Spawner) runs onSpawned on logic1 and logic0 ticks it (-1 / undefined). The tick block is logicBlockRange over the active list's count, so any spawn or despawn of the type moves the border: entity 5 read 1005, then -1 after the list grew 4 -> 6, then 1005 again after a despawn. A pooled slot set up on logic1 and ticked on logic0 read its previous life's values.\n- **What holds:** component columns read the same on both workers; a class pinned with static forceProcessOnLogicWorker keeps its plain fields; a type with one live entity always ticks on logic0. No warning in either build: the debug check for late fields flags only keys added after onSpawned on the spawning worker.\n- **Verdict: the documented rule, not an engine bug** (COMING_FROM.md, FIRST_GAME.md and bible_of_weed_js.md: plain fields are per-thread scratch, state belongs in components). Demos: none affected (7 demos run 2+ logic workers; their unpinned classes keep state in columns; plain fields only on pinned classes, pools of 1, or a cache equal to the constructor's value, the barrio's Persona.animation, whose people spawn only in create()).\n- **Fixes weighed:** SST-20's split (onSpawned on the ticking worker at the start) covers only the first frames and changes rng values; carrying fields to the ticking worker can't be transparent (the ticker changes, every worker would need an instance per spawn, undoing E-209's lazy instances; a message races the first tick; objects and functions don't travel). Done: COMMON_MISTAKES's late-field row now says declaring the field fixes the shape only, and a value every worker must see goes in a column or a pinned class. Proposed, the owner's call (a new warning a game can see): a debug-build guard at a class's first spawn on a worker comparing the own primitive fields after onSpawned with a fresh instance, warning once when the class is unpinned, its pool holds more than 1 and there are 2+ logic workers (about an hour with a test; nothing in production; demosQuiet would confirm the demos stay silent). Tests: node 3 786/0.",
+      "commits": [
+        "206fb08b",
+        "493dd709"
       ]
     }
   ],
