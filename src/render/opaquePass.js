@@ -24,7 +24,7 @@
  */
 
 import { FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED } from './frameBase.js';
-import { GPU_INTEGRATED, GPU_TILED, GPU_VENDOR_INTEL } from './gpuClass.js';
+import { GPU_INTEGRATED, GPU_TILED, GPU_VENDOR_AMD, GPU_VENDOR_INTEL } from './gpuClass.js';
 import { GPU_STATIC_FLOATS } from './gpuQueueLayout.js';
 import { replaceOnce } from './shaderEdit.js';
 import { POSES_BINDING } from './spriteIndexed.js';
@@ -62,15 +62,36 @@ export const OPAQUE_FRAGMENTS_KEPT = 2.4;
 export const OPAQUE_ROW_PIXELS = 160;
 
 /**
+ * N-472: OPAQUE_FRAGMENTS_KEPT on AMD's integrated GPUs. The Radeon (Vega, Ryzen 7 4800H) pays more for each screen
+ * pixel the pass covers: keyedPackStressScene's 20 000 bunnies at scale 1 (5.5 screens) drew 4.25 ms a frame with the
+ * pass and 3.43-3.49 without, on both APIs, where the GTX 1650 drew 1.92 against 3.50; at scale 1.5 (12.4 screens) the
+ * pass paid there too (4.00-4.25 against 6.41-6.62), at 2 and 3 more. Break-even about 7.4 screens: (15.3M px - 160 x
+ * 20 000) / the screen's 2.07M px, 5.9 fragments kept a pixel. bunnyMark (62 and 154 screens) keeps it.
+ */
+export const OPAQUE_FRAGMENTS_KEPT_AMD_INTEGRATED = 6;
+
+/**
+ * N-472: the fragments a covered pixel still shades with the pass, on a GPU of this class and maker (gpuClass.js), for
+ * opaquePassPays.
+ * @param {string} gpuClass
+ * @param {string} vendor
+ * @returns {number}
+ */
+export function opaqueFragmentsKept(gpuClass, vendor) {
+  return gpuClass === GPU_INTEGRATED && vendor === GPU_VENDOR_AMD ? OPAQUE_FRAGMENTS_KEPT_AMD_INTEGRATED : OPAQUE_FRAGMENTS_KEPT;
+}
+
+/**
  * Whether the opaque pass spares more fragments than its rows cost: `cover` the screen pixels its `rows` cover solidly
  * (their frames' solid texels at their scale and the view's zoom, overlaps counted), `screen` the target's pixels.
  * @param {number} cover
  * @param {number} screen
  * @param {number} rows
+ * @param {number} [kept] the fragments a covered pixel still shades (opaqueFragmentsKept: the GPU's)
  * @returns {boolean}
  */
-export function opaquePassPays(cover, screen, rows) {
-  return cover - OPAQUE_FRAGMENTS_KEPT * Math.min(cover, screen) >= OPAQUE_ROW_PIXELS * rows;
+export function opaquePassPays(cover, screen, rows, kept = OPAQUE_FRAGMENTS_KEPT) {
+  return cover - kept * Math.min(cover, screen) >= OPAQUE_ROW_PIXELS * rows;
 }
 
 /**

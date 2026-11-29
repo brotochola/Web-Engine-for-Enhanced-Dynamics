@@ -48,7 +48,7 @@ import {
 } from './faceMap.js';
 import { FRAME_UNSCANNED, TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW, TEX_LUT_SOFT_OR_GLOW, lutBaseFloats } from './frameBase.js';
 import {
-  OPAQUE_FRAME_MASK, OPAQUE_INNER_GL_MAX_ROWS, OPAQUE_KEYED_ROW_FLOATS, OPAQUE_MAX_ROWS, OPAQUE_POSE_TEXELS, OPAQUE_RECT_FLOATS,
+  OPAQUE_FRAGMENTS_KEPT, OPAQUE_FRAME_MASK, OPAQUE_INNER_GL_MAX_ROWS, OPAQUE_KEYED_ROW_FLOATS, OPAQUE_MAX_ROWS, OPAQUE_POSE_TEXELS, OPAQUE_RECT_FLOATS,
   OPAQUE_ROW_FLOATS, OPAQUE_SLOT_FLOATS, buildOpaqueRows, opaqueFragment, opaqueFragmentWgsl, opaqueInnerGlsl, opaqueInnerWgsl,
   opaqueKeyedDepthWgsl, opaquePassPays, opaquePoseTextureRows, opaqueRowVertex, opaqueSlotsVertexWgsl, opaqueVertex,
   opaqueVertexWgsl,
@@ -959,6 +959,8 @@ export class InstancedSpriteBatch {
     this._opCover = new Float64Array(1);
     this._opZoom = 1;
     this._opScreen = 0;
+    // N-472: the fragments a covered pixel still shades with the pass, the GPU's (setOpaqueKept).
+    this._opKept = OPAQUE_FRAGMENTS_KEPT;
     this._opTexelsVersion = 1;
     this._opBuiltTexels = 0;
     this._opBuiltStatics = -1;
@@ -2031,11 +2033,20 @@ export class InstancedSpriteBatch {
     this._opScreen = pixels > 0 ? +pixels : 0;
   }
 
+  /**
+   * N-472: the fragments a pixel the pass covers still shades on this GPU (opaquePass.js opaqueFragmentsKept), by which
+   * the pass says whether it pays.
+   * @param {number} kept
+   */
+  setOpaqueKept(kept) {
+    this._opKept = kept > 0 ? +kept : OPAQUE_FRAGMENTS_KEPT;
+  }
+
   /** E-448: whether the opaque pass over `rows` rows whose cover _opCover holds pays at the view (always, areas unknown). */
   _opaquePays(rows) {
     if (this._opArea.length === 0) return true;
     const z = this._opZoom;
-    return opaquePassPays(this._opCover[0] * z * z, this._opScreen, rows);
+    return opaquePassPays(this._opCover[0] * z * z, this._opScreen, rows, this._opKept);
   }
 
   /**
