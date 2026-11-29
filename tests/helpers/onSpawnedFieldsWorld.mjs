@@ -1,5 +1,5 @@
-// N-471: the entity classes of tests/node/onSpawnedFieldsAcrossWorkers.test.js, imported by the page (the test) and by
-// each logic worker's thread (onSpawnedFieldsWorker.mjs). Each realm has its own copy of these classes and their
+// N-471: the entity classes of tests/node/onSpawnedFieldsAcrossWorkers.test.js and onSpawnedFieldsWarning.test.js,
+// imported by the page (the test) and by each logic worker's thread (onSpawnedFieldsWorker.mjs). Each realm has its own copy of these classes and their
 // instances; what the realms share is the scene's memory, and `seen`, a block of it where every onSpawned and tick
 // writes what it did and read.
 import { GameObject } from '../../src/core/gameObject.js';
@@ -97,5 +97,38 @@ export class Spawner extends GameObject {
   }
 }
 
+// N-471's warning (onSpawnedFieldsWarning.test.js): classes whose spawn writes a field or a column, on which the check
+// stays silent, each for its own reason.
+
+/** Pinned to logic1: set up and ticked there, so its plain field holds. */
+export class PinnedMarker extends GameObject {
+  static forceProcessOnLogicWorker = 1;
+  mark = -1;
+
+  onSpawned() {
+    this.mark = this.index;
+  }
+}
+
+/** Registered with a pool of one: its one entity ticks on logic0. */
+export class SoloMarker extends GameObject {
+  mark = -1;
+
+  onSpawned() {
+    this.mark = this.index;
+  }
+}
+
+/** Its state in a component column, which every worker reads; its plain field written back to the constructor's value. */
+export class ColumnMarker extends GameObject {
+  static components = [TagState];
+  mark = -1;
+
+  onSpawned() {
+    this.tagState.tag = this.index;
+    this.mark = -1;
+  }
+}
+
 /** Every class a test may register, which each worker's realm finds by name (the scene module's exports on self). */
-export const WORLD_CLASSES = { Tagger, Spawner, TagState };
+export const WORLD_CLASSES = { Tagger, Spawner, TagState, PinnedMarker, SoloMarker, ColumnMarker };
