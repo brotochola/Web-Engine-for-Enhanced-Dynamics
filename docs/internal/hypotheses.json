@@ -26990,13 +26990,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2189"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "E-587",
       "title": "Physics now sets Predator's capacity: at crowd 2.65-3 its p99 reaches 15-36 ms (the opening fight at 2.75: physics 21 ms a step against logic 23.7) once logic's rays were halved (E-583)",
-      "status": "open",
+      "status": "kept-kernel",
       "kind": "speed",
       "area": "physics",
       "statusText": "Found 2026-11-29 by the E-583 agent (R-2183): runCapacity at the tip, crowd 2.65 PASS then FAIL (physics p99 14.83, 26.01), 2.75 PASS then FAIL (16.12, 18.37), 3 FAIL (36.1)",
@@ -47165,6 +47167,18 @@
         "00bdc17e",
         "e0e2591f",
         "4a7a254a"
+      ]
+    },
+    {
+      "id": "R-2189",
+      "date": "2026-11-29",
+      "time": "18:32",
+      "timeFrom": "recorded",
+      "title": "Read and kept (kernel): physics in the opening fight is narrow phase 29 %, solver 22 %, following contact churn; after deaths fragment the slots publishPose walks them from half live (kernel -74 %, the scene's publishPose 1.1-1.75 -> 0.55-0.7 ms, the fight's physics -1.9 %, -3.3 % against the others); capacity stays crowd 2.6",
+      "verdict": "kept-kernel",
+      "text": "An agent read E-587 on opt/e587 from b51368cb (WeedJS 18350dca \"Physics: after a respawn publishPose walks the slots from half of them on, in runs however short\", two tests in publishPoseBySlot.test.js, mutation-checked; merged). No fork commit, no API change.\n- **Premise** (a counted Box2D build, the fine profile plus per-step counters, and a scratch per-step recorder in weedjsPost.js; crowd 2.75 fresh, 20 s, three runs): in the fight (2-8.5 s) a step's own time averages 28.7 ms in the counted build: narrow phase 8.2 ms (29 %), solver 6.3 (22 %), finalize 3.2 (11 %), the serial contact-state loop 2.6 (9 %; about 370 begin, 310 end and 915 disjoint contacts a step), pair query 2.2 and pair create 0.7, the JS around the step 3.4 (12 %); 30 700 awake bodies and 90 300 awake contacts (94 % recycled) against 22 000 and 51 000 after the fight. Step time follows contact churn (r 0.83-0.92) and awake contacts (r 0.65-0.84). Waking, sleeping, the tree rebuild's wait, bullets (none), overflow constraints (1-6) and the glue's event copies each under 0.5 ms. The isolated spikes (12-17 of about 800 steps) are one parallel phase stalling 20-70 ms with normal counts: scheduling, not work. runCapacity's over-budget frames fall in the fight's tail (9-13 s).\n- **Found:** from 5 s deaths fragment the slot table (41 000 bodies in 61 600 slots, up to 7 500 runs); the rule then picks the dense list, and after a respawn (most frames from 5 s on) publishPose checks each body's generation in shuffled order: 1.9-2.8 ms a step against 0.5 by slot. **Change:** after a respawn publishPose walks the slots once half of them are live, in runs however short. A plain-publish slot walk was tried and dropped (it lost at 55 % random holes: kernel 312-344 -> 482-517 us).\n- **Kernel** (publishPoseMicrobench, respawn): the fight's shape 1 031-1 083 -> 271-273 us (-74 %), 55 % holes 958-968 -> 566-575 (-41 %), long runs unchanged, checksums equal. In the scene (recorder, ABBA, crowd 2.75) publishPose 2-8 s 1.06-1.17 -> 0.57 ms, 5-12 s 1.75 -> 0.71-0.73, 9-19 s 1.02-1.04 -> 0.52-0.56. Published poses identical (tests, kernel checksums).\n- **Scenes** (STEP - WAIT against b51368cb): the fight at 2.75 (2 s + 6 s, 8 pairs): physics 23.98 -> 23.47 (-1.9 %, worse 2/8; against the others -3.3 %, 8/8; A/A limits +-2.3 % raw, +-2.9 % against the others), logic 43.20 -> 43.13, spatial +1.5 % (7/8), pre-render +2.4 % (6/8), renderer +1.0 %; load check failed (GPU_CASTERS -15 %, GPU_SHADOW_LIGHTS -22 %; the A/A read -13 % too: the battle varies); the fight's physics p95 29.27 -> 28.84, p99 34.00 -> 32.98 (medians of 8 runs). Crowd 2.5 fresh, two sittings, both drifting (+10.2 % with one heavy B run, then -16.2 %, against the others -0.4 %): neutral. Capacity at 18350dca: 2.65 PASS (physics p99 15.78) then FAIL (19.5); 2.75 FAIL (24.26): still crowd 2.6. LiquidFun gates: liquidFunStress water=1.5 +0.0 %, liquidFunBodyCouple -1.7 %. Tests: node 3 828/0, demos 151/0. Kept as a kernel win.\n- Open: the serial contact-state loop and pair creation (3.3 ms, 11.5 % of the fight, growing with churn); the glue's bodies_apply_accelerations over the shuffled dense list (0.4 -> 1.0 ms; a slot-order walk changes the wake order, not bit-identical); the narrow phase per recycled contact.",
+      "commits": [
+        "18350dca"
       ]
     }
   ],
