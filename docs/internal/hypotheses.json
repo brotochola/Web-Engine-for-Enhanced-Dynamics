@@ -26608,6 +26608,23 @@
         "webgpu discard nvidia",
         "opaque pass discard cost"
       ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "N-470",
+      "title": "On WebGPU the barrio throws every frame: TypeError: Cannot read properties of undefined (reading 'buffer') in src/render/instanceRangeDraw.js -> Pixi's encoder setGeometry (on main 3ded9ad1 already)",
+      "status": "open",
+      "kind": "bug",
+      "area": "render",
+      "statusText": "Found 2026-11-29 by the E-575 agent while timing the light edges; an agent bisects the last day's WebGPU merges (E-464 part 2, E-570, E-569, E-562, E-488, E-565)",
+      "next": "Reproduce, bisect to the first bad merge, fix with a test that fails without it; the barrio on WebGPU captured and compared by eye with WebGL; the still scenes 0 px on both backends.",
+      "aliases": [
+        "barrio webgpu buffer undefined",
+        "instanceRangeDraw setGeometry"
+      ]
     }
   ],
   "records": [
