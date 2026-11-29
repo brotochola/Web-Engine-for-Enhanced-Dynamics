@@ -15,6 +15,8 @@ const POOL = Math.max(65000, BOIDS_ASKED);
 // The flock spawns over several frames: all 40 000 at once queued 286 000 Box2D commands in a 4 096 ring.
 const BOIDS_PER_FRAME = 1000;
 const BOIDS = BOIDS_ASKED;
+// DX-BACKENDDEFAULT: `?backend=webgpu` draws on WebGPU (the scene's own backend is WebGL).
+const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 
 export class BoidsScene extends Scene {
   static config = {
@@ -63,7 +65,7 @@ export class BoidsScene extends Scene {
     },
 
     renderer: {
-      backend: 'webgl',
+      backend: BACKEND,
       noLimitFPS: false,
       maxVisibleRenderables: Math.max(65530, POOL),
       ySort: false,

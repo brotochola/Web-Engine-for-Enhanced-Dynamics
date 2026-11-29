@@ -71,6 +71,15 @@ test('a retired key says it does nothing any more', () => {
   assert.match(unknownConfigKeyText('Map', item), /^Map\.config\.renderer\.tilemapCull does nothing any more \(.+\)\. Remove it\.$/);
 });
 
+test('N-468: the sun\'s shadowMinLengthRatio and shadowStretchAlphaFactor are retired, by their path', () => {
+  const items = unknownConfigKeys({ lighting: { sun: { shadowMinLengthRatio: 0.35, shadowStretchAlphaFactor: 0, shadowMaxLengthRatio: 2 } } });
+  assert.deepEqual(items.map((item) => item.path), ['lighting.sun.shadowMinLengthRatio', 'lighting.sun.shadowStretchAlphaFactor']);
+  for (const item of items) {
+    assert.ok(item.retired, item.path);
+    assert.match(unknownConfigKeyText('Street', item), /^Street\.config\.lighting\.sun\.\w+ does nothing any more \(.+\(N-468\)\)\. Remove it\.$/);
+  }
+});
+
 test('the game\'s own top-level data is not named; the engine\'s wasm switches have their own warning', () => {
   assert.deepEqual(unknownConfigKeys({ meltBench: { list: true }, levels: [1, 2], wasm: { nope: true } }), []);
 });

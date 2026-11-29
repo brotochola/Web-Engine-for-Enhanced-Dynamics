@@ -263,7 +263,8 @@ test('the entities batch is drawn in chunks with each entry in its gap, then bac
     assert.equal(kids[4].geometry.weedFirstInstance, 4);
     assert.equal(kids[4].geometry.instanceCount, 6);
     const base = entities.mesh.geometry.attributes;
-    assert.equal(kids[1].geometry.attributes.aMove.buffer, base.aMove.buffer, 'a chunk draws the batch\'s own buffers');
+    // The stand-in's one attribute (E-570: its records are a storage buffer the shader reads).
+    assert.equal(kids[1].geometry.attributes.aQuad.buffer, base.aQuad.buffer, 'a chunk draws the batch\'s own buffers');
     assert.equal(kids[1].shader, entities.mesh.shader);
     const first = kids[1];
     const children = rootNode.children.length;
@@ -336,7 +337,7 @@ test('the batch drawing from its two geometries in turn leaves the stage as it w
       const kids = drawn(rootNode);
       assert.deepEqual(kids.map((c) => c.label || ''), ['', `entities-chunk-0-${live}`, '', '', `entities-chunk-1-${live}`],
         'one mesh per chunk is drawn: the one over the live base');
-      assert.equal(kids[1].geometry.attributes.aMove.buffer, all[live].attributes.aMove.buffer);
+      assert.equal(kids[1].geometry.attributes.aQuad.buffer, all[live].attributes.aQuad.buffer);
     }
     entities.mesh.geometry = rangeGeometryOf(geometries[0]);
     assert.throws(() => chunks.apply(half, 3, 10, draw), /fifth geometry/);

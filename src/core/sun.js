@@ -14,6 +14,12 @@
  * When sun intensity is high (noon), point light shadows are suppressed
  * because they would be "drowned out" by sunlight in real life.
  */
+
+/** sunShadowMap.js SUN_MAP_MIN_ELEVATION: under this sine a sun ray is too flat to shift by its height. */
+const SUN_MAP_MIN_ELEVATION = 0.05;
+/** Towards the sun (x, y, z) in float32, as the light pass holds it: shadowLengthRatio's steps. */
+const _towardsSun = new Float32Array(3);
+
 export class Sun {
     // SAB layout (96 bytes total, 4-byte aligned)
     static BYTE_LENGTH = 96;
@@ -30,13 +36,13 @@ export class Sun {
         HOUR: 24, // Float32 (0-24, current time of day)
         // Shadow config (set once from config)
         SHADOW_ANGLE_OFFSET: 28, // Float32 (radians, π for southern hemisphere)
-        SHADOW_MIN_LENGTH_RATIO: 32, // Float32 (shadow multiplier at zenith)
-        SHADOW_MAX_LENGTH_RATIO: 36, // Float32 (shadow multiplier at horizon)
-        SHADOW_STRETCH_ALPHA_FACTOR: 40, // Float32 (alpha fade when stretched)
+        // free: 32 (shadowMinLengthRatio's until N-468; a save holds the words by index, so none moves)
+        SHADOW_MAX_LENGTH_RATIO: 36, // Float32 (the longest shadow, in heights of what casts it)
+        // free: 40 (shadowStretchAlphaFactor's until N-468)
         // Shadow computed (updated in setTimeOfDay)
         SHADOW_DIR_X: 44, // Float32 (cos of shadow angle)
         SHADOW_DIR_Y: 48, // Float32 (sin of shadow angle)
-        SHADOW_LENGTH_RATIO: 52, // Float32 (current length ratio based on elevation)
+        SHADOW_LENGTH_RATIO: 52, // Float32 (the shadow's length now, in heights of what casts it: the sun map's)
         SHADOW_ANGLE: 56, // Float32 (radians, for sprite rotation)
         NIGHT_FACTOR: 60, // Float32 (0 by day, 1 by night; computed from INTENSITY)
         NIGHT_COLOR: 64, // Uint32 (0xRRGGBB)
@@ -45,7 +51,8 @@ export class Sun {
         NIGHT_TO: 76, // Float32 (sun intensity at which it is full)
         MAX_ELEVATION: 80, // Float32 (degrees at noon on a day cycle; set once from config)
         SKY_LIGHT: 84, // Float32 (0-1: the sun's share from the sky, the same on every surface; lighting.sun.skyLight)
-        // reserved: 88-95
+        BASE_AMBIENT: 88, // Float32 (lighting.baseAmbient, set once by the scene: shadowOpacity weighs the sun against it)
+        // reserved: 92-95
     };
 
     // Float32 indices (offset / 4)
@@ -56,9 +63,7 @@ export class Sun {
         SHADOW_ALPHA: 5,
         HOUR: 6,
         SHADOW_ANGLE_OFFSET: 7,
-        SHADOW_MIN_LENGTH_RATIO: 8,
         SHADOW_MAX_LENGTH_RATIO: 9,
-        SHADOW_STRETCH_ALPHA_FACTOR: 10,
         SHADOW_DIR_X: 11,
         SHADOW_DIR_Y: 12,
         SHADOW_LENGTH_RATIO: 13,
@@ -69,6 +74,7 @@ export class Sun {
         NIGHT_TO: 19,
         MAX_ELEVATION: 20,
         SKY_LIGHT: 21,
+        BASE_AMBIENT: 22,
     };
 
     // Uint32 indices (offset / 4)
@@ -410,19 +416,10 @@ export class Sun {
         }
     }
 
-    /** Shadow length multiplier at zenith (noon) - shortest shadows */
-    static get shadowMinLengthRatio() {
-        return this._float32 ? this._float32[Sun.F32.SHADOW_MIN_LENGTH_RATIO] : 0.1;
-    }
-    static set shadowMinLengthRatio(v) {
-        if (this._float32) {
-            this._float32[Sun.F32.SHADOW_MIN_LENGTH_RATIO] = v;
-            this._written |= 1 << Sun.F32.SHADOW_MIN_LENGTH_RATIO;
-            this._updateShadowValues(this._float32[Sun.F32.ELEVATION]); // N-180
-        }
-    }
-
-    /** Shadow length multiplier at horizon (sunrise/sunset) - longest shadows */
+    /**
+     * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
+     * the sun's elevation (shadowLengthRatio).
+     */
     static get shadowMaxLengthRatio() {
         return this._float32 ? this._float32[Sun.F32.SHADOW_MAX_LENGTH_RATIO] : 1.0;
     }
@@ -431,17 +428,6 @@ export class Sun {
             this._float32[Sun.F32.SHADOW_MAX_LENGTH_RATIO] = v;
             this._written |= 1 << Sun.F32.SHADOW_MAX_LENGTH_RATIO;
             this._updateShadowValues(this._float32[Sun.F32.ELEVATION]); // N-180
-        }
-    }
-
-    /** Alpha fade compensation when shadows stretch (0=none, 1=full) */
-    static get shadowStretchAlphaFactor() {
-        return this._float32 ? this._float32[Sun.F32.SHADOW_STRETCH_ALPHA_FACTOR] : 0.5;
-    }
-    static set shadowStretchAlphaFactor(v) {
-        if (this._float32) {
-            this._float32[Sun.F32.SHADOW_STRETCH_ALPHA_FACTOR] = Math.max(0, Math.min(1, v));
-            this._written |= 1 << Sun.F32.SHADOW_STRETCH_ALPHA_FACTOR;
         }
     }
 
@@ -457,7 +443,10 @@ export class Sun {
         return this._float32 ? this._float32[Sun.F32.SHADOW_DIR_Y] : 1;
     }
 
-    /** Current shadow length ratio based on sun elevation */
+    /**
+     * How long a shadow is now, in heights of what casts it, as the sun's map draws it: 1 / tan(elevation), at most
+     * shadowMaxLengthRatio. Follows Sun.elevation and shadowMaxLengthRatio.
+     */
     static get shadowLengthRatio() {
         return this._float32 ? this._float32[Sun.F32.SHADOW_LENGTH_RATIO] : 1;
     }
@@ -468,15 +457,52 @@ export class Sun {
     }
 
     /**
-     * How dark a sun-cast shadow is now: 0 with the sun off or under SHADOW_MIN_INTENSITY. The ShadowCaster pass and
-     * alphaBySun: 'shadow' both read this, so a layer drawn in black is exactly as dark as a person's shadow.
+     * How dark a layer's sun shadow is now (alphaBySun: 'shadow', the volumes' layer without shadow maps): what the sun's
+     * shadow map takes out of the floor as drawn, so a layer drawn in black at this alpha leaves the floor as dark (N-468).
+     * The floor's light is lighting.baseAmbient + the sun (its colour times its intensity) + the night light, each channel
+     * drawn no brighter than 1 (the light pass's clamp); the map takes out shadowAlpha of the sun's part; the share it
+     * leaves is weighed by luminance (Rec. 709). Without a clamp that is shadowAlpha times the sun's share of the light.
+     * Lamps are left out: the map leaves their light in a shadow, a layer darkens it too. 0 with the sun off or at
+     * SHADOW_MIN_INTENSITY or less.
      */
     static get shadowOpacity() {
         if (!this.enabled) return 0;
         const si = this.intensity;
         if (!(si > Sun.SHADOW_MIN_INTENSITY)) return 0;
-        const len = this.shadowLengthRatio || 1;
-        return this.shadowAlpha * si * (1 - this.shadowStretchAlphaFactor * (1 - this.shadowMinLengthRatio / len));
+        const alpha = this.shadowAlpha;
+        const ambient = this._float32[Sun.F32.BASE_AMBIENT];
+        const night = (this.nightIntensity * this.nightFactor) / 255;
+        const sunColor = this.color;
+        const nightColor = this.nightColor;
+        const sunScale = si / 255;
+        const sunR = ((sunColor >> 16) & 255) * sunScale;
+        const sunG = ((sunColor >> 8) & 255) * sunScale;
+        const sunB = (sunColor & 255) * sunScale;
+        const litR = ambient + ((nightColor >> 16) & 255) * night + sunR;
+        const litG = ambient + ((nightColor >> 8) & 255) * night + sunG;
+        const litB = ambient + (nightColor & 255) * night + sunB;
+        const lit = 0.2126 * Sun._drawn(litR) + 0.7152 * Sun._drawn(litG) + 0.0722 * Sun._drawn(litB);
+        if (!(lit > 0)) return 0;
+        const shade =
+            0.2126 * Sun._drawn(litR - alpha * sunR) +
+            0.7152 * Sun._drawn(litG - alpha * sunG) +
+            0.0722 * Sun._drawn(litB - alpha * sunB);
+        const opacity = 1 - shade / lit;
+        return opacity > 0 ? opacity : 0;
+    }
+
+    /** A channel of light as the light pass draws it: no brighter than 1. */
+    static _drawn(v) {
+        return v < 1 ? v : 1;
+    }
+
+    /** The scene's lighting.baseAmbient (0 or more), which shadowOpacity weighs the sun against. Set once by the scene. */
+    static _setBaseAmbient(v) {
+        if (this._float32) {
+            const n = +v;
+            this._float32[Sun.F32.BASE_AMBIENT] = n > 0 ? n : 0;
+            this._written |= 1 << Sun.F32.BASE_AMBIENT;
+        }
     }
 
     /**
@@ -547,12 +573,18 @@ export class Sun {
         this._float32[Sun.F32.SHADOW_DIR_X] = -sunC;
         this._float32[Sun.F32.SHADOW_DIR_Y] = -sunS;
 
-        // Shadow length ratio based on elevation (lower sun = longer shadows)
-        // Linear interpolation: horizon (0°) = maxLengthRatio, zenith (90°) = minLengthRatio
-        const t = elevation / 90; // 0 at horizon, 1 at zenith
-        const minRatio = this.shadowMinLengthRatio;
-        const maxRatio = this.shadowMaxLengthRatio;
-        this._float32[Sun.F32.SHADOW_LENGTH_RATIO] = maxRatio + t * (minRatio - maxRatio);
+        // N-468: the length the sun's map draws, px of floor per px of height: 1 / tan(elevation), the sine no lower than
+        // SUN_MAP_MIN_ELEVATION, at most shadowMaxLengthRatio. sunShadowMap.js sunMapTerms' float32 steps, on the light
+        // pass's towards-the-sun vector (towardsSunInFloor) turned to lie along x.
+        const a = (Math.fround(elevation) * Math.PI) / 180;
+        const towards = _towardsSun;
+        towards[0] = Math.cos(a);
+        towards[2] = Math.sin(a);
+        const x = towards[0];
+        const z = Math.max(towards[2], SUN_MAP_MIN_ELEVATION * Math.sqrt(x * x + towards[2] * towards[2]));
+        const h = Math.abs(x);
+        const maxLength = this.shadowMaxLengthRatio;
+        this._float32[Sun.F32.SHADOW_LENGTH_RATIO] = h * (h > maxLength * z ? maxLength / h : 1 / z);
         this._written |=
             (1 << Sun.F32.SHADOW_ANGLE) |
             (1 << Sun.F32.SHADOW_DIR_X) |
@@ -649,9 +681,7 @@ export class Sun {
         // Shadow config
         this.maxElevation = config.maxElevation;
         this.shadowAngleOffset = config.shadowAngleOffset;
-        this.shadowMinLengthRatio = config.shadowMinLengthRatio;
         this.shadowMaxLengthRatio = config.shadowMaxLengthRatio;
-        this.shadowStretchAlphaFactor = config.shadowStretchAlphaFactor;
 
         // Initialize shadow computed values
         this._updateShadowValues(this.elevation);

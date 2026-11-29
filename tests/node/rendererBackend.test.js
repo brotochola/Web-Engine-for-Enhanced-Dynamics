@@ -21,8 +21,8 @@ import {
 const WGSL_LOOK = `@fragment fn mainFrag() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }`;
 const GLSL_LOOK = `precision mediump float;\nvoid main() { gl_FragColor = vec4(1.0); }`;
 
-test('normalizeRendererBackend defaults to webgpu', () => {
-  assert.equal(normalizeRendererBackend(undefined), 'webgpu');
+test('normalizeRendererBackend keeps unset as null (the scene\'s init decides it, DX-BACKENDDEFAULT)', () => {
+  assert.equal(normalizeRendererBackend(undefined), null);
   assert.equal(normalizeRendererBackend('webgl'), 'webgl');
   assert.equal(normalizeRendererBackend('webgpu'), 'webgpu');
 });
@@ -58,7 +58,7 @@ test('assertSceneRendererConfig rejects invalid backend and webgl+compute', () =
       }),
     /Layer "fire" uses a compute shader/
   );
-  assert.equal(assertSceneRendererConfig({}), 'webgpu');
+  assert.equal(assertSceneRendererConfig({}), null);
 });
 
 test('look WGSL on webgl throws; GLSL on webgpu throws', () => {
@@ -236,14 +236,14 @@ test('fetch failure message names the asset and HTTP status', () => {
 });
 
 test('E-177: keyed sprite frames where Pixi packs, unless indexedSprites is off', async () => {
-  const { keyedSpritesEnabled, keyedStaticsMax, keyedDecorationsFit, keyedLiquidFunFit, INDEXED_SPRITES_MAX_WEBGL,
-    INDEXED_SPRITES_MAX_WEBGPU } = await import('../../src/render/rendererBackend.js');
+  const { keyedSpritesEnabled, keyedStaticsMax, keyedDecorationsFit, keyedLiquidFunFit, keyedParticlesFit,
+    INDEXED_SPRITES_MAX_WEBGL, INDEXED_SPRITES_MAX_WEBGPU } = await import('../../src/render/rendererBackend.js');
   const config = (renderer, packGpuSprites = 'pixi') => ({ renderer, preRender: { packGpuSprites } });
   assert.equal(keyedSpritesEnabled(config({ backend: 'webgl' }), 40000, 20000), true);
   // E-187: on WebGPU too, the scatter a compute pass over the statics storage buffer.
   assert.equal(keyedSpritesEnabled(config({ backend: 'webgpu' }), 40000, 20000), true, 'WebGPU too (E-187)');
-  assert.equal(keyedSpritesEnabled(config({}), 40000, 20000), true, 'the default backend, WebGPU');
-  assert.equal(keyedStaticsMax(config({})), INDEXED_SPRITES_MAX_WEBGPU);
+  assert.equal(keyedSpritesEnabled(config({}), 40000, 20000), true, 'unset: WebGL\'s keys');
+  assert.equal(keyedStaticsMax(config({})), INDEXED_SPRITES_MAX_WEBGL);
   assert.equal(keyedStaticsMax(config({ backend: 'webgl' })), INDEXED_SPRITES_MAX_WEBGL);
   assert.equal(keyedSpritesEnabled(config({ backend: 'webgpu' }), INDEXED_SPRITES_MAX_WEBGPU, 1), false, 'past the binding');
   assert.equal(keyedSpritesEnabled(config({ backend: 'webgpu' }), INDEXED_SPRITES_MAX_WEBGPU - 1, 1), true, 'up to it');
@@ -252,6 +252,12 @@ test('E-177: keyed sprite frames where Pixi packs, unless indexedSprites is off'
   assert.equal(keyedDecorationsFit(INDEXED_SPRITES_MAX_WEBGPU, 10, 1, INDEXED_SPRITES_MAX_WEBGPU), false, 'the backend\'s');
   assert.equal(keyedLiquidFunFit(INDEXED_SPRITES_MAX_WEBGPU, 0, 10, 1), true);
   assert.equal(keyedLiquidFunFit(INDEXED_SPRITES_MAX_WEBGPU, 0, 10, 1, INDEXED_SPRITES_MAX_WEBGPU), false);
+  // E-492: the particle slots past the keyed decorations and LiquidFun particles, when the backend's keys hold them all.
+  assert.equal(keyedParticlesFit(INDEXED_SPRITES_MAX_WEBGPU, 0, 10, 1), true);
+  assert.equal(keyedParticlesFit(INDEXED_SPRITES_MAX_WEBGPU, 0, 10, 1, INDEXED_SPRITES_MAX_WEBGPU), false);
+  assert.equal(keyedParticlesFit(1000, 500, 0, 1), false, 'no particles, none keyed');
+  assert.equal(keyedParticlesFit(1000, 500, 100, INDEXED_SPRITES_MAX_WEBGL - 1600), true, 'up to the keys');
+  assert.equal(keyedParticlesFit(1000, 500, 100, INDEXED_SPRITES_MAX_WEBGL - 1599), false, 'one past them');
   assert.equal(keyedSpritesEnabled(config({ backend: 'webgl' }, 'prerender'), 40000, 20000), false, 'pre-render packs');
   assert.equal(keyedSpritesEnabled(config({ backend: 'webgl', indexedSprites: false }), 40000, 20000), false, 'switched off');
   assert.equal(keyedSpritesEnabled(config({ backend: 'webgl' }), INDEXED_SPRITES_MAX_WEBGL, 1), false, 'past the texture');

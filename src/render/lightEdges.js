@@ -20,6 +20,12 @@
  * mesh is a variant with its kind baked in (no uniform buffer of its own on WebGPU). Pixi compares depth with less only
  * (both backends), hence the stencil for the entities' half. Two quads more than the plain stretch, four texel reads a
  * pixel instead of one filtered read.
+ *
+ * E-573 (tried and measured, 2026-11-28): one quad choosing its kind per pixel needs a mask a program can read, and the
+ * floor/entity split lives only in the canvas's depth and stencil, which a WebGL program cannot read. The mark cannot
+ * be folded into the floor's half either: Pixi's WebGPU pipeline writes no colour under RENDERING_MASK_ADD (whatever
+ * the colour mask says), and on the Radeon (Vega) a depth-tested half that writes colour costs more than the mark plus
+ * a stencil-tested half in Predator light3d (+0.10 ms; every half by the depth test, +0.3 ms).
  */
 
 import { Container, Geometry, Mesh, Shader, State } from '../vendor/pixi.min.js';

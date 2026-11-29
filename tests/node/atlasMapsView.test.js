@@ -8,7 +8,7 @@ import { encodeOctahedral, HEIGHT_UNITS } from '../../src/render/spriteMaps.js';
 
 const px = (img, x, y) => Array.from(img.rgba.slice((y * img.width + x) * 4, (y * img.width + x) * 4 + 4));
 
-/** A format-A page: width x height texels, `cells` [x, y, heightPx, normal] written. */
+/** A heightAndNormal page: width x height texels, `cells` [x, y, heightPx, normal] written. */
 function pageA(width, height, cells) {
   const texels = new Uint8ClampedArray(width * height * 4);
   for (const [x, y, z, n] of cells) {
@@ -56,7 +56,7 @@ test('marks: blue a height map, magenta an unshaded frame; relief greys a frame 
   assert.deepEqual(px(relief, 0, 0), [70, 70, 70, 255]);
 });
 
-test('format B: heights two to a texel (code + 1), no normals (grey)', () => {
+test('heightOnly: heights two to a texel (code + 1), no normals (grey)', () => {
   const texels = new Uint8ClampedArray(4);
   const c0 = Math.round(5 * HEIGHT_UNITS) + 1;
   const c1 = Math.round(7 * HEIGHT_UNITS) + 1;
@@ -65,8 +65,8 @@ test('format B: heights two to a texel (code + 1), no normals (grey)', () => {
   texels[2] = c1 >> 8;
   texels[3] = c1 & 255;
   const pageB = { texels, width: 1, height: 1 };
-  const jsonB = { frames: { f: { frame: { x: 0, y: 0, w: 2, h: 1 }, maps: { x: 0, y: 0 } } }, meta: { size: { w: 2, h: 1 }, maps: true, mapsFormat: 'B' } };
-  assert.deepEqual(twinFullSize(pageB, 'B'), { w: 2, h: 1 });
+  const jsonB = { frames: { f: { frame: { x: 0, y: 0, w: 2, h: 1 }, maps: { x: 0, y: 0 } } }, meta: { size: { w: 2, h: 1 }, maps: true, mapsFormat: 'heightOnly' } };
+  assert.deepEqual(twinFullSize(pageB, 'heightOnly'), { w: 2, h: 1 });
   const img = atlasMapsImage(pageB, jsonB, 'height');
   assert.equal(img.maxZ, 7);
   assert.deepEqual(px(img, 1, 0), [255, 255, 255, 255]);

@@ -89,14 +89,13 @@ const lighting = {
   resolution: 0.5,
   shadowResolution: MAP_RES,
   shadowsEnabled: true,
-  // Shadows as dark as the light bench's (the owner approved them): a strong alpha, long shadows not lightened.
+  // Shadows as dark as the light bench's (the owner approved them): a strong alpha.
   sun: {
     enabled: true,
     intensity: 1,
     startHour: HOUR,
     dayCycle: { enabled: DAY_CYCLE > 0, dayDurationMinutes: DAY_CYCLE > 0 ? DAY_CYCLE : 5 },
     shadowAlpha: 0.7,
-    shadowStretchAlphaFactor: 0,
   },
 };
 if (LAMPS > 0) {

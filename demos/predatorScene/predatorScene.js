@@ -329,7 +329,6 @@ export class PredatorScene extends WEED.Scene {
         // How much of the sun a shadow takes out (0-1), as dark as the light bench's: the old 0.25, long shadows lightened,
         // read 0.09 to 0.17 of darkness (the owner, 2026-11-19: "muy tenues").
         shadowAlpha: 0.6,
-        shadowStretchAlphaFactor: 0,
         startHour: 12, // Starting hour for day cycle (0-24)
         dayCycle: {
           // Auto-advance time of day; ?light3d=1&hour= pins the hour (day or night stays, for looking and captures).

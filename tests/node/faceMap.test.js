@@ -19,8 +19,8 @@ import { spriteIndexedVertex, spriteIndexedWgsl } from '../../src/render/spriteI
 import { twinGlsl, twinPresent, twinWgsl, twinZ } from '../../src/render/twinTexel.js';
 import { turnFrameNormal } from '../reference/renderMathJs.mjs';
 
-const TWIN_GLSL = twinGlsl('A');
-const TWIN_WGSL = twinWgsl('A');
+const TWIN_GLSL = twinGlsl('heightAndNormal');
+const TWIN_WGSL = twinWgsl('heightAndNormal');
 import { encodeOctahedral, twinTexels } from '../../src/render/spriteMaps.js';
 import { pixelDepthFragment, pixelDepthWgsl } from '../../src/render/pixelDepth.js';
 import { sunMapColumnsVertex, sunMapColumnsWgsl } from '../../src/render/sunShadowMap.js';

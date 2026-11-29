@@ -9685,8 +9685,10 @@
     },
     {
       "aliases": [],
-      "records": [],
-      "status": "open",
+      "records": [
+        "R-2071"
+      ],
+      "status": "superseded",
       "date": "2026-11-01",
       "kind": "speed",
       "id": "E-185",
@@ -9696,7 +9698,7 @@
       ],
       "statusText": "open: E-188 keyed the decorations (R-0810); particles, glows and bullets remain",
       "area": "render",
-      "result": "",
+      "result": "E-492's held-words compare sends only changed rows; keyless rows about 10 (night) and 121 (light3d) a frame (keyedScatterProbe, 2026-11-28)",
       "next": "The rows still without a key (particles, glows, bullets: about 200 a Predator frame) go up every frame at keyBase plus their slot. A slot-indexed fingerprint, read in slot order, would send only the slots whose occupant changed: about 13 KB a frame at most, small unless a scene puts thousands of such rows in the main queue (LiquidFun: E-194)."
     },
     {
@@ -10085,9 +10087,10 @@
         "R-0868",
         "R-0872",
         "R-0874",
-        "R-1256"
+        "R-1256",
+        "R-2070"
       ],
-      "status": "open",
+      "status": "kept",
       "date": "2026-11-01",
       "kind": "speed",
       "id": "E-193",
@@ -10097,7 +10100,7 @@
       ],
       "statusText": "open: step 1 dropped (R-0864); step 0 answered (R-0867); the shadow terms gone (E-211, R-0868), the slot depth gone (E-186, R-0872), texture-only updates (E-189, R-0874)",
       "area": "render",
-      "result": "E-211 (R-0868): the shadow terms out of the keyed pack, pack_sprites_keyed 79-119 -> 57-59 ms/s, renderer -4.5 % at Predator crowd 1.5",
+      "result": "The pack in Predator light3d 3.23/2.63 -> 1.63/1.60 ms a call (WebGL), 3.80/3.47 -> 2.22/2.21 (WebGPU); Pixi's CPU trace 234 -> 98 ms/s (b5414074)",
       "next": "Fewer bytes a row still: a pose only for a row that moved. Owner: Predator crowd 1.5's renderer."
     },
     {
@@ -10838,7 +10841,7 @@
     {
       "id": "DX-VOLUME",
       "title": "VolumeShadowCaster: a component that declares an object's volume, for the sun and point lights",
-      "status": "open",
+      "status": "superseded",
       "statusText": "Phases 0 and 1 merged to main (e54f701f), released in 0.14.0; phases 2 to 4 are a plan, phase 3 worked out as DX-VOLLIGHTS",
       "date": "2026-11-05",
       "result": "As many frames as meshes by hand and renderer -5.0 % at 20 000 houses; in the game, renderer -14.7 % by day. The pictures are equal to the pixel.",
@@ -10860,7 +10863,8 @@
         "R-0847",
         "R-0848",
         "R-0853",
-        "R-0860"
+        "R-0860",
+        "R-2091"
       ]
     },
     {
@@ -11106,10 +11110,10 @@
     {
       "id": "DX-VOLRECEIVE",
       "title": "Sprites receive a volume's shadow",
-      "status": "open",
+      "status": "superseded",
       "statusText": "An idea from the volume review (B2), not measured",
       "date": "2026-11-10",
-      "result": "",
+      "result": "Done by the sun map (captures in volumeReceiveScene: in shadow 31/54 against the sun's 70/118, both backends); a foot sample in the layer mode would darken every house by its own shadow",
       "next": "One sample of the volume shadow texture at the sprite's foot, in the vertex shader, darkening the whole sprite; crosses DX-SUNMASK.",
       "area": "render",
       "kind": "dx",
@@ -11122,7 +11126,8 @@
         "volumeShadows under the entities"
       ],
       "records": [
-        "R-0853"
+        "R-0853",
+        "R-2077"
       ]
     },
     {
@@ -16152,7 +16157,10 @@
         "R-1559",
         "R-1591",
         "R-1566",
-        "R-2026"
+        "R-2026",
+        "R-2067",
+        "R-2073",
+        "R-2087"
       ]
     },
     {
@@ -18111,12 +18119,12 @@
     {
       "id": "E-361",
       "title": "Sprite animation computed on the GPU: walkers' frames advance on the CPU, so every animating sprite's key changes every few frames (R-0190 dropped the shader frame on 2026-09-24, before keyed frames)",
-      "status": "open",
+      "status": "kept",
       "statusText": "proposed 2026-11-15 from the 2026-11-14 night's traces and code reads, not tested",
       "date": "2026-11-15",
       "area": "render",
       "kind": "gpu",
-      "result": "Keyed frames (E-201, E-312) send a row only when its key changed; Predator's walkers animate all the time and call setAnimationSpeed every tick (N-170), so animation likely drives most marked keys (R-1100). R-0190 (\"Animation frame in the shader\") was dropped on September's architecture.",
+      "result": "Animation drives almost every sprite mark (texture-only marks 0.33-0.49 ms a call in light3d, about 100 ns each, a cache miss in the 48-byte held rows); with one word a key the WebGL call -0.38 ms (fit over 8 runs), texture-only marks 0.58/0.46 -> 0.34/0.14 ms (171b6908)",
       "next": "Count marked keys a frame by cause (animation, pose, statics) at crowd 2.5; if animation leads, frame = base + floor((t - t0) x speed) mod count in the vertex shader, with t0, speed and count in the row's statics. From Phaser 4 (R-1424): the same encoding for the frame; it pays only for speeds that hold.",
       "refs": [
         "EXECUTION_PLAN.md#E-361"
@@ -18127,7 +18135,8 @@
       ],
       "records": [
         "R-1100",
-        "R-1424"
+        "R-1424",
+        "R-2085"
       ]
     },
     {
@@ -18446,7 +18455,8 @@
         "R-1174",
         "R-1236",
         "R-1954",
-        "R-2032"
+        "R-2032",
+        "R-2086"
       ],
       "rank": 14
     },
@@ -18933,12 +18943,12 @@
     {
       "id": "E-422",
       "title": "Sprites with maps cost the colour pass about 2 us an instance (spriteMapsStressScene: 2.4 ms for 1 204): the maps' sampling per pixel",
-      "status": "open",
+      "status": "kept",
       "statusText": "proposed 2026-11-16 from glFrameRecorder --gpu-passes on the light scenes (timer queries, GTX 1650, 1920 x 1080)",
       "date": "2026-11-16",
       "area": "render",
       "kind": "speed",
-      "result": "spriteMapsStressScene colour pass 2.436 ms on 2026-11-16, 0.859 on 2026-11-23 (R-1961); the lamps' map there 5.40 ms.",
+      "result": "spriteMapsStressScene colour pass GTX 1650 0.870 ms, Radeon 1.979; the maps about 0.05 ms of it; frames without heights skip the twin read (-3.0 %, -4.1 % on the Radeon, 0 px) (30b599dc)",
       "next": "Count the maps' fetches per pixel in the sprite program (d3dShaderStats on its HLSL) and skip the maps' work where the sprite's map is flat.",
       "refs": [],
       "aliases": [
@@ -18947,7 +18957,8 @@
       "records": [
         "R-1181",
         "R-1190",
-        "R-1961"
+        "R-1961",
+        "R-2076"
       ]
     },
     {
@@ -18971,12 +18982,12 @@
     {
       "id": "E-423",
       "title": "Self-shadow could walk the face map texel by texel (a 2D DDA, as Pixel Art Parallax walks its heightmap) instead of 6 fixed steps of 4 floor px: no thin edge lost between two steps, the first 8 px read, crisp on the art's grid with lighting.pixelArt",
-      "status": "open",
+      "status": "kept",
       "statusText": "proposed 2026-11-16 from reading Ville Mönkkönen's Pixel Art Parallax (shadertoy t33yRl; instantkingdom.com/2026/01/16, its HLSL in instantkingdom.com/2026/01/pixelartparallax.txt)",
       "date": "2026-11-16",
       "area": "render",
       "kind": "gpu",
-      "result": "Not measured. selfShadowToward (lightingBasic.frag.glsl and .wgsl) reads the face map at t = 8, 12, ..., 28 floor px (uSelfShadow 4, 6, 3 in pixiWorker.js), with a bias of 3 px plus a quarter of t: an occluder thinner than 4 px (a lid's edge, an arm, a pole) can fall between two reads, and the first 8 px are never read. The shadertoy's DDA projects the ray's two ends once, visits every texel the ray crosses in order (one fetch, a min, a compare and an add each) and tests the ray's height entering and leaving the texel against the texel's height; its own side-by-side shows fixed steps at texel centres (what we do) banding and pancaking where the DDA is exact. A shadow needs only yes or no, so the hit's interpolation (tHit) goes. Reads for the 28 px reach: about 7 at lighting.resolution 0.25 (as now), 14 at 0.5, 28 at 1 (what pixelArt asks), so it may cost more exactly where it shows most; the author himself kept contact refinement for dense maps.",
+      "result": "Kept opt-in 2026-11-28 (d63fd227): 'dda' cleaner, selfShadowStress sun res 1 light pass 3.87 -> 10.69 ms Radeon, 1.39 -> 3.16 GTX 1650; default 'steps' 0 pixels apart from before",
       "next": "A contender in E-365's rays and steps tournament: (a) today's steps; (b) E-424; (c) the DDA with the same reach, the ray rising towards the light so a texel shades when its height passes the ray's height where it enters plus the bias, skipping only the pixel's own texel, ids filter as now, a fixed loop bound with a break (ANGLE); (d) (c) with a thickness, the HLSL version's bottom height (a constant a sprite, or its footprint as footprintSolids does for the sun's map), so an arm in front of a body stops shading a ray that passes behind it. Judge the pictures (freckles, checkerboard, thin edges) and the ms: selfShadowStressScene and gpuPassBench, sun only and 32 lamps, WebGL and WebGPU, lighting.resolution 0.5 and 1.",
       "refs": [
         "EXECUTION_PLAN.md#E-365"
@@ -18986,7 +18997,9 @@
         "pixel art parallax",
         "self-shadow grid traversal"
       ],
-      "records": []
+      "records": [
+        "R-2062"
+      ]
     },
     {
       "id": "E-424",
@@ -20067,7 +20080,8 @@
         "R-1215",
         "R-1315",
         "R-1426",
-        "R-1952"
+        "R-1952",
+        "R-2079"
       ]
     },
     {
@@ -20442,12 +20456,12 @@
     {
       "id": "E-477",
       "title": "Scene mesh-fill draws cost several times what meshFillGpuBench pays a row at the same clock, even with no uploads: meshFillPanScene spends about 4.3 ms on 296 400 rows at about 1 GHz (mostly still under a 1 px scissor), the upload scene 6.3 ms for 400 000 at 1785 MHz, against 0.86 ms for 486 408 in the bench",
-      "status": "open",
+      "status": "kept",
       "statusText": "found 2026-11-16 by the E-452/E-453 agent (opt/fill-attrs)",
       "date": "2026-11-16",
       "area": "render",
       "kind": "speed",
-      "result": "E-452/E-453 agent, 17:13 to 17:38; the diagnostic runs (movers=other, volumeStressScene still=1) were stopped when the owner started playing.",
+      "result": "Fixed 2026-11-28 (285b8f82): ANGLE promotes DYNAMIC buffers by vertices a draw, not instances; STATIC hint + buffers sized to use",
       "next": "Find what the scene adds over the bench (state changes, the depth or blend state, the target, interleaved draws, per-draw uniform uploads): per draw with and without each, at matched clocks.",
       "refs": [],
       "aliases": [
@@ -20455,7 +20469,8 @@
       ],
       "records": [
         "R-1228",
-        "R-1961"
+        "R-1961",
+        "R-2066"
       ]
     },
     {
@@ -20742,19 +20757,20 @@
     {
       "id": "E-488",
       "title": "gpuGalaxy's Pixi spends 12.6 % of itself (16.5 ms/s) in GpuParticleBatch._copy gpuParticleBatch.js:308-309, a TypedArray.set from the shared ring; W30's memory.copy (sharedCopy.js) would do it if the ring lived in a WebAssembly.Memory",
-      "status": "open",
+      "status": "kept",
       "statusText": "found 2026-11-16 by the scoped trace sweep (cpu, deopt, heap, code and GPU passes over the changed scenes and the demos, R-1229)",
       "date": "2026-11-16",
       "area": "pixi",
       "kind": "speed",
-      "result": "CPU pass on the demos.",
+      "result": "Kept 2026-11-28 (7861b26b): renderer 1.536 -> 0.942 ms WebGL, 1.561 -> 0.982 WebGPU in gpuGalaxyScene",
       "next": "Put the ring in a shared WebAssembly.Memory (or the queue memory) and copy with the arena; Pixi CPU per function before and after.",
       "refs": [],
       "aliases": [
         "gpu particle ring copy"
       ],
       "records": [
-        "R-1229"
+        "R-1229",
+        "R-2065"
       ]
     },
     {
@@ -20872,19 +20888,20 @@
     {
       "id": "E-492",
       "title": "At Predator crowd 2.5 zoom 1 Pixi scatters about 9 500 statics updates a keyed frame while pre-render full-marks only about 1 500 sprites: most scatters may be redundant (texture-only or animation updates, or decorations and particles counted in)",
-      "status": "open",
+      "status": "kept-hygiene",
       "statusText": "found 2026-11-16 by the N-238 agent (probe3: every sprite's enter, leave and mark frames, and Pixi's keyed draws)",
       "date": "2026-11-16",
       "area": "pixi",
       "kind": "speed",
-      "result": "N-238 agent's probe, crowd 2.5, zoom 1, hour 22.",
+      "result": "Kept 2026-11-28: held-copy compare in pack_keyed and particles keyed by slot; keyed upload 2.07 -> 0.84 ms on WebGL in a probe run; ABAB neutral",
       "next": "Break the 9 500 down by kind (full statics, texture word, decorations, particles, GPU-particle proxies) with the probe; then send each only when its words changed; Pixi's scatter time and the GPU's scatter draw before and after.",
       "refs": [],
       "aliases": [
         "statics scatter count"
       ],
       "records": [
-        "R-1232"
+        "R-1232",
+        "R-2058"
       ]
     },
     {
@@ -22411,10 +22428,10 @@
     {
       "id": "E-516",
       "title": "Pixi's WebGPU passes are encoded again every frame: record each instanced pass once as a render bundle with indirect draws (the instance count written beside the pack), recorded again only when the pass's structure changes",
-      "status": "open",
+      "status": "dropped",
       "statusText": "found 2026-11-17 reading PixiJS 3D's code (renderForwardBatchesGpu.ts, ShadowRenderPassGpu.ts: bundles replayed, recorded again when stale); not measured",
       "date": "2026-11-17",
-      "result": "",
+      "result": "Upper bound 0.163 ms a frame (light3d), 0.166 (night zoom 1), against the 3 % bar's 0.41 ms",
       "next": "Count the encoder calls a pass makes (webgpuFrameRecorder); after DX-PIXI823 (8.21's bundles stamped with their baked state), one pass as a bundle with drawIndirect; the Pixi worker's STEP_MS on WebGPU ABAB in Predator ?light3d=1 (1.4 -> 3.0 ms of Pixi CPU with light3d). WebGPU only. R-1426: in three.js a bundle saves the encoding only (uniform writes still run per object), holds no occlusion query and is not culled.",
       "area": "pixi",
       "kind": "speed",
@@ -22430,7 +22447,8 @@
       ],
       "records": [
         "R-1315",
-        "R-1426"
+        "R-1426",
+        "R-2072"
       ]
     },
     {
@@ -22482,10 +22500,10 @@
     {
       "id": "DX-BACKENDDEFAULT",
       "title": "Decide the default backend with numbers: the engine defaults to WebGPU, Pixi to WebGL since April 2024 (#10367) and still in 8.23 (nice to have)",
-      "status": "open",
+      "status": "kept",
       "statusText": "Nice to have, no rush (owner, 2026-11-17); after DX-PIXI823",
       "date": "2026-11-17",
-      "result": "Pixi 8.23's autoDetectRenderer tries webgl, webgpu, canvas in that order; the engine's renderer.backend default is 'webgpu' (configDefaults.js). R-1215: Predator by night costs the GPU about the same on both (5.88 against 6.04 ms), with two submits per render call on WebGPU (E-464).",
+      "result": "RENDERER_DEFAULTS.backend null = WebGL unless the scene needs WebGPU (resolveDefaultRendererBackend before the workers boot); colliderRotation, parentStress and gpuGalaxy moved to WebGL, pictures right on both backends (05485fb6)",
       "next": "After DX-PIXI823: the owner scenes on both backends (Pixi STEP_MS, GPU by pass, first-frame time) and M14's captures; then keep WebGPU, default to WebGL and take WebGPU where compute layers need it, or choose by adapter.",
       "area": "render",
       "kind": "dx",
@@ -22497,7 +22515,10 @@
         "webgl or webgpu",
         "backend default"
       ],
-      "records": []
+      "records": [
+        "R-2082",
+        "R-2083"
+      ]
     },
     {
       "id": "DX-AGENTEVAL",
@@ -23169,7 +23190,8 @@
     {
       "refs": [],
       "records": [
-        "R-1904"
+        "R-1904",
+        "R-2074"
       ],
       "date": "2026-11-18",
       "aliases": [
@@ -23253,10 +23275,10 @@
     {
       "id": "E-519",
       "title": "The twin page packed by the maps a sheet brings: a height map alone in 2 bytes a texel (normals from the shader's Sobel, E-497's B), a normal map alone in 2 (its normal, the height from surface), both in today's 4 (A)",
-      "status": "open",
+      "status": "kept",
       "statusText": "the owner, 2026-11-18: \"todo bien con tener un formato propio de weedjs con normal maps y height maps, pero muchos devs van a tener solo uno de esos, y quiero q weedjs los soporte bien. poner uno, el otro, ambos separados; si dps weedjs lo empaqueta diferente, ahi esta bien testear y medir cual es la mejor forma\". Today every kind (heightMap, normalMap, both, reliefMap) is accepted and packed in A; E-497 chose A on sprites that bring both maps (B changed their picture: the tool's stored normals against the Sobel's). With one map only, B (or a normal-only format) should give A's picture in half the memory",
       "date": "2026-11-18",
-      "result": "",
+      "result": "assets.twinFormat 'auto' (normalOnly for normal maps alone: 0 px, half the memory, Radeon frame -0.9 %); heightOnly opt-in (half the memory, G-buffer +19-22 %); the WebGL G-buffer read the wrong texel in the half-size formats (538 643 px -> 19 947 at most 4/255) (21707e5e)",
       "next": "First the support itself: spriteMapsStressScene ?maps=height|normal|both|relief captured on WebGL and WebGPU, each looking right (N-258, normals flipped and turned with the sprite, belongs here: a mirrored car with a normal map is lit on the wrong side). Then per kind: A against its own packing, the same picture (compareCaptures), twin page MB, load time, the G-buffer pass's ms on the four GPUs (GTX 1650, Radeon, HD 620, MX110).",
       "area": "render",
       "kind": "speed",
@@ -23265,7 +23287,10 @@
         "twin packing by map kind",
         "maps input kinds"
       ],
-      "records": []
+      "records": [
+        "R-2075",
+        "R-2089"
+      ]
     },
     {
       "id": "N-291",
@@ -23994,7 +24019,8 @@
       ],
       "records": [
         "R-1422",
-        "R-1428"
+        "R-1428",
+        "R-2094"
       ]
     },
     {
@@ -26170,13 +26196,15 @@
       "date": "2026-11-27"
     },
     {
-      "records": [],
+      "records": [
+        "R-2059"
+      ],
       "refs": [],
-      "result": "",
+      "result": "Fixed 2026-11-28 (6448a409): chunks draw with the batch's programs and a vertex-depth twin each; requestWeedGpu asks maxBufferSize and maxStorageBufferBindingSize",
       "date": "2026-11-28",
       "id": "N-463",
       "title": "An entities batch drawn in chunks (GPU particle groups or look-layer regions sorted among the entities) with faces and some frame with heights may lose the instances without heights",
-      "status": "open",
+      "status": "kept-hygiene",
       "kind": "bug",
       "area": "render",
       "statusText": "Found reading the code 2026-11-28 by the E-500 agent, not seen in a browser",
@@ -26187,13 +26215,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2059"
+      ],
       "refs": [],
-      "result": "",
+      "result": "Fixed 2026-11-28 (6448a409): chunks draw with the batch's programs and a vertex-depth twin each; requestWeedGpu asks maxBufferSize and maxStorageBufferBindingSize",
       "date": "2026-11-28",
       "id": "N-464",
       "title": "The engine's WebGPU device asks only the two sampler limits: buffers stay at the 128 MiB default, the cap of the indexed sprites' statics on WebGPU",
-      "status": "open",
+      "status": "kept-hygiene",
       "kind": "bug",
       "area": "render",
       "statusText": "Found 2026-11-28 reading Pixi after 8.23 (upstream 8ee5e44 asks the adapter for them in its own requestDevice)",
@@ -26204,13 +26234,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2064"
+      ],
       "refs": [],
-      "result": "",
+      "result": "Fixed 2026-11-28 (4fe40578)",
       "date": "2026-11-28",
       "id": "N-465",
       "title": "A world-rect layer's cache target keeps its size after a canvas resize (Blastforge: 1920 x 1080 after a resize to 1280 x 720); customLayers.initialize run again does not destroy a layer's own rt and rtOut",
-      "status": "open",
+      "status": "kept-hygiene",
       "kind": "bug",
       "area": "render",
       "statusText": "Found 2026-11-28 by the E-525 agent's render-target probe (tests/bench/renderTargetProbe.mjs --resize)",
@@ -26221,7 +26253,9 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2060"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-28",
@@ -26238,13 +26272,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2063"
+      ],
       "refs": [],
-      "result": "",
+      "result": "Kept 2026-11-28 (01b13def): WebGPU batches make the statics mirror, keyed caster rows on; bytes up 4 379 -> 1 906 KB a frame",
       "date": "2026-11-28",
       "id": "E-562",
       "title": "On WebGPU Pixi's updateBuffer (the engine's instance buffers written to the GPU) takes 2.9 ms a frame in Predator light3d crowd 2.5, most of the Pixi library's 3.7 ms there; on WebGL Pixi's whole share is 0.74 ms",
-      "status": "open",
+      "status": "kept",
       "kind": "speed",
       "area": "pixi",
       "statusText": "Found 2026-11-28 in the CPU trace after Pixi 8.23 (cpu-webgpu, R-2055)",
@@ -26289,6 +26325,268 @@
       "aliases": [
         "aggregates in logic",
         "E-199 spatial regression"
+      ]
+    },
+    {
+      "records": [
+        "R-2061"
+      ],
+      "refs": [],
+      "result": "Fixed 2026-11-28: vdepthMesh takes the layer's run-time blend",
+      "date": "2026-11-28",
+      "id": "N-467",
+      "title": "InstancedSpriteBatch.setLayerBlend updates the blend of mesh and edgeMesh but not vdepthMesh: after a run-time blend change on the entities layer the flat face instances keep the old blend",
+      "status": "kept-hygiene",
+      "kind": "bug",
+      "area": "render",
+      "statusText": "Found reading the code 2026-11-28 (the N-463 agent), not seen in a browser",
+      "next": "setLayerBlend sets vdepthMesh too (and the chunks' twins follow the entities root); a capture of a scene with faces after Layer.blendMode changes at run time, before and after.",
+      "aliases": [
+        "vdepthMesh blend",
+        "setLayerBlend faces"
+      ]
+    },
+    {
+      "records": [
+        "R-2068",
+        "R-2069"
+      ],
+      "refs": [],
+      "result": "Part 1 kept (shadow columns' slots and the GPU particle fallback STATIC, R-2068); part 2 (the sprite batch) dropped: its streams change every frame",
+      "date": "2026-11-28",
+      "id": "E-565",
+      "title": "Instanced buffers with Pixi's DYNAMIC hint are streamed whole by ANGLE at every draw on WebGL (it promotes a DYNAMIC buffer by the vertices a draw reads, 3 or 4 for instanced quads): the sprite batch's keyed and statics rows, the GPU particle batch, the shadow maps' column slots, the decal tiles",
+      "status": "kept",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the E-477 agent (the collider fill: 1.7 -> 0.94 ms a draw on the Radeon with STATIC, R-2066)",
+      "next": "Per buffer: the STATIC hint where the rows stay (Pixi's BufferUsage.STATIC on WebGL), sized to what is drawn; measure each draw with glFrameRecorder --gpu-draws and Chrome's GPU process ms/s (Radeon and GTX 1650 with clocks), and the case where every row changes each frame (STATIC copies a changed buffer whole). src/render/instancedSpriteBatch.js (likely the biggest), src/render/gpuParticleBatch.js, src/render/pixi/shadowMaps.js (columns slots), src/render/pixi/decalTiles.js.",
+      "aliases": [
+        "ANGLE dynamic buffers",
+        "STATIC hint instanced"
+      ]
+    },
+    {
+      "records": [
+        "R-2078"
+      ],
+      "refs": [],
+      "result": "keyedPackProbe --mode alternate on the Radeon: night 0.656 -> 0.615 and 0.398 -> 0.384 ms (WebGL), light3d inside the method's noise; the premise's warm saving was an order artifact",
+      "date": "2026-11-28",
+      "id": "E-566",
+      "title": "Every CPU particle is marked changed every frame, so the keyed pack compares thousands of unchanged particles: in Predator light3d the pack is 1.6 ms a call on WebGL against 0.6 for its kernel",
+      "status": "dropped",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the E-193 agent (R-2070): about 4 000 particles a frame compared and found unchanged in Predator crowd 2.5 light3d, because wasm/preRenderEmit.c marks every particle's row",
+      "next": "Step 0: count the particles a frame whose row changed (pose, frame, tint) against those marked, in Predator crowd 2.5 light3d and by night at zoom 1 (keyedPackProbe, keyedScatterProbe). Then a change flag a slot written by the particle worker (or a sequence number a slot) that pre-render reads before marking; the pack's time a call with keyedPackProbe on both backends, pictures identical (compareCaptures, particleCaptureScene and Predator).",
+      "aliases": [
+        "particle marks every frame",
+        "particle change flag"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-28",
+      "id": "E-567",
+      "title": "The keyed pack has no by-row path on WebGPU: it gathers 16 bytes of pose a row in draw order (Predator light3d 2.2 ms a call against WebGL's 1.6)",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the E-193 agent (R-2070): instancedSpriteBatch.js takes the by-row keyed path only when !useWebGpu",
+      "next": "Read why the by-row path is WebGL only (the pose texture against WebGPU's storage buffer); if the poses can be written by row on WebGPU too, the pack a call with keyedPackProbe on WebGPU before and after, the renderer's STEP_MS on WebGPU light3d, pictures identical.",
+      "aliases": [
+        "webgpu by-row keyed",
+        "keyed pack webgpu poses"
+      ]
+    },
+    {
+      "records": [
+        "R-2081"
+      ],
+      "refs": [],
+      "result": "volumeReceiveScene pitch 47 16 h the shadow 229 -> 276 px (map 277); the floor in shadow 0.690 -> 0.454 of the sunlit floor (map 0.456); map scenes 0 px (8273db82)",
+      "date": "2026-11-28",
+      "id": "N-468",
+      "title": "Under an oblique camera a volume's shadow on the volumeShadows layer is shorter than the sun map's (about 1/1.2 at 16 h, pitch 47): the layer's projection ignores heightScaleY, the map divides by it",
+      "status": "kept",
+      "kind": "bug",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the DX-VOLRECEIVE agent in volumeReceiveScene (R-2077); without a pitch the two nearly agree. The map is also darker (it removes the sun's light; the layer's alpha follows Sun.shadowOpacity)",
+      "next": "Read which length is right for the camera (the sun map's, the 3D one, is the reference since E-531); make the layer's projection divide by heightScaleY as the map does if so; volumeReceiveScene ?shadows=layer against ?shadows=map at pitch 47 and 0, by day and evening, side by side; the layer mode's other scenes captured before and after (the change is meant to show there).",
+      "aliases": [
+        "volume shadow length oblique",
+        "layer shadow heightScaleY"
+      ]
+    },
+    {
+      "records": [
+        "R-2080"
+      ],
+      "refs": [],
+      "result": "decoFixedStressScene pack=pixi pan=1 (Radeon): the keyed pack 0.539/0.682 -> 0.148/0.147 ms (WebGL), 0.695/0.433 -> 0.164/0.174 (WebGPU); pictures identical (e90812f9)",
+      "date": "2026-11-28",
+      "id": "N-469",
+      "title": "Keyed decorations and LiquidFun particles that changed once stay marked every frame while Pixi lags the emit: change_mark moves a key's change frame forward on every repeated mark",
+      "status": "kept",
+      "kind": "bug",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the E-566 agent (R-2078): the same rule in E-566's first build left 5 569 particle rows marked for 1 296 sent in Predator light3d; Predator's keyed decorations never change, so nothing shows there",
+      "next": "change_mark (wasm/preRenderEmit.c) keeps the change frame where it was, as the sprites' rule (and E-566's particle_mark) does; a test where Pixi runs a frame behind and a decoration (and a LiquidFun particle) changes once: marked on the frames until Pixi draws past it, then not; the marks a frame and the pack's ms in a scene whose keyed decorations or LiquidFun particles change (liquidFunStress ?water=1.5, a decorations stress scene), keyedPackProbe --mode alternate if it fits; pictures identical.",
+      "aliases": [
+        "change_mark re-mark",
+        "decorations marked every frame"
+      ]
+    },
+    {
+      "records": [
+        "R-2084"
+      ],
+      "refs": [],
+      "result": "3 frames in flight (6ddfbe5d, parked on opt/e568-fl3): bunnyMark Radeon drawn 14.1 -> 14.9 fps but presented 32.2 -> 26.5 and the renderer 6.375 -> 7.571 ms; the tool kept (ebecb804)",
+      "date": "2026-11-28",
+      "id": "E-568",
+      "title": "WebGPU frames leave the GPU idle between their passes in GPU-bound scenes: bunnyMark on the Radeon 27 ms of passes spread over a 65 ms span, gpuGalaxy 16 over 40, Predator light3d night 14 over 28; bunnyMark on the GTX 1650 15.6 over 25.1; WebGL draws the same work in less time",
+      "status": "dropped",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Premise corrected 2026-11-28 (R-2084): R-2082 compared ms a tick (passes, the pacer's skipped ticks counted) with ms a drawn frame (span); per drawn frame the passes fill 90-95 % of the GPU period in the GPU-bound scenes (69-76 % in Predator light3d on the Radeon); the idle sits before each frame's first pass",
+      "next": "Find what the GPU waits on inside a WebGPU frame: the submits' timing against the passes (webgpuFrameRecorder --gpu-passes spans and gaps by submit), queue.writeBuffer/writeTexture staging before passes, the swap chain's present and getCurrentTexture wait, Dawn's own fences (a Chrome trace of the GPU process with the gpu category); then the fix that keeps the GPU fed (submit earlier in GPU-bound frames, fewer staging copies, the texture acquired later); bunnyMark and gpuGalaxy drawn fps on both GPUs, WebGPU against WebGL, pictures identical.",
+      "aliases": [
+        "webgpu gpu idle",
+        "webgpu span gaps",
+        "webgpu frame span"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-28",
+      "id": "E-569",
+      "title": "E-448's opaque pass (opaque sprites front to back with depth, then the blended rest) exists only on WebGL: bunnyMark on WebGPU draws one blended pass of 25 ms on the GTX 1650 against WebGL's 5.0 ms of draws (37 against 60 drawn fps)",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the E-568 agent (R-2084): WebGPU's loss in bunnyMark is GPU work, not idle time",
+      "next": "Port the opaque pass to WGSL and WebGPU's pipelines (src/render/instancedSpriteBatch.js, opaquePass.js: after the E-378 agent's G-buffer work merges), the same rule for which frames go opaque; bunnyMark drawn fps and the pass's GPU ms on both GPUs, WebGPU against WebGL; pictures identical on WebGPU against today's WebGPU.",
+      "aliases": [
+        "webgpu opaque pass",
+        "opaque pass wgsl",
+        "E-448 on WebGPU"
+      ]
+    },
+    {
+      "records": [
+        "R-2088"
+      ],
+      "refs": [],
+      "result": "gpuGalaxy on WebGPU: Radeon drawn 22.6 -> 28.5 fps (3/3), GTX 1650 at 8 M particles 32.9 -> 36.1 (3/3); pictures identical in lockstep (c65b081a)",
+      "date": "2026-11-28",
+      "id": "E-570",
+      "title": "GPU particles cost 24-35 % more per instance on WebGPU than on WebGL on the Radeon (gpuGalaxy: the same 8 additive draws 40.7 against 30.7 ms a drawn frame; +8 % a frame on the GTX 1650); clears and pass ends measure about 0",
+      "status": "kept",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the E-568 agent (R-2084)",
+      "next": "Compare the two backends' particle shaders and pipelines draw by draw (gpuParticleBatch's WGSL against its GLSL: per-instance fetches, storage against texture reads, interpolants, blend state, the vertex count per particle); a kernel or a stripped scene that isolates the vertex and the fragment cost; then the fix; gpuGalaxy drawn fps and per-draw ms on both GPUs; pictures identical.",
+      "aliases": [
+        "webgpu particle draw cost",
+        "gpuGalaxy webgpu slower"
+      ]
+    },
+    {
+      "records": [
+        "R-2093"
+      ],
+      "refs": [],
+      "result": "Ceiling of a one-quad composite -0.08 to -0.19 ms before a mask; fold/gt variants: barrio Radeon 0.711 -> 0.609-0.675, Predator light3d Radeon 0.999 -> 1.125-1.316 (43ce5f2f keeps the test)",
+      "date": "2026-11-28",
+      "id": "E-573",
+      "title": "The barrio's light-edge composite is five full-screen draws (a stencil mark, the floor's light, the entities' light, two unshaded halves: 0.63 ms on the GTX 1650, 0.72 on the Radeon): one quad choosing floor or entity per pixel from a mask would drop the mark and half the four-texel reads",
+      "status": "dropped",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by E-400's step 0 (R-2086); expected about -0.3 ms on both GPUs",
+      "next": "src/render/pixi/lightEdges.js: one full-screen draw reading a floor/entity mask (the pixel-depth G-buffer at full resolution, or what the mark encodes) instead of the stencil mark plus paired half-quads, WebGL and WebGPU; the barrio by day and by night per draw on both GPUs (glFrameRecorder --gpu-draws), Predator light3d as a guard; pictures identical (compareCaptures, the barrio and houseLight, both backends). N-299 (the flat view's rim) also lives in lightEdges.js: keep its plan in mind.",
+      "aliases": [
+        "light edges one quad",
+        "light edge composite"
+      ]
+    },
+    {
+      "records": [
+        "R-2090"
+      ],
+      "refs": [],
+      "result": "No-go at the premise (R-2090): E-572 the floor cache would be redrawn every few frames; E-571 net about 0-0.1 ms",
+      "date": "2026-11-28",
+      "id": "E-571",
+      "title": "People's sprites draw their trimmed rectangles, of which only 36 % is solid (Predator crowd 2.5 at zoom 0.216: 2.15 screens drawn for 0.77 of solid texels): a tighter outline (a hull per frame) could cut about 30 % of their fill, about -0.4 ms on both GPUs",
+      "status": "dropped",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by E-400's step 0 (R-2086); speculative: needs hull data in the atlas and more vertices an instance in the sprite, G-buffer and shadow programs",
+      "next": "Premise: the share of each frame's trimmed rectangle a convex hull of 6-8 vertices would leave out (computed offline over Predator's and the barrio's atlases), against the vertex cost of 6-8 vertices an instance (the vertex-bound cases: Predator's 35 000 instances); only then the hull in the atlas and the programs.",
+      "aliases": [
+        "sprite hull outlines",
+        "tighter sprite quads"
+      ]
+    },
+    {
+      "records": [
+        "R-2090"
+      ],
+      "refs": [],
+      "result": "No-go at the premise (R-2090): E-572 the floor cache would be redrawn every few frames; E-571 net about 0-0.1 ms",
+      "date": "2026-11-28",
+      "id": "E-572",
+      "title": "Decal tiles drawn every frame over the cached floor (0.12-0.22 ms on the GTX 1650, 0.36-0.39 on the Radeon in Predator crowd 2.5): folded into the floor's cached picture while they don't change",
+      "status": "dropped",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by E-400's step 0 (R-2086); pays only while no new decal is stamped",
+      "next": "Premise: how often a decal tile changes in Predator's battles and the barrio (frames with no tile dirty, DECAL_TILES_DIRTY); if most frames have none, the floor cache (E-400's tilemap picture) taking the decal layer in, redrawn when a tile changes; per draw on both GPUs, pictures identical.",
+      "aliases": [
+        "decals into floor cache"
+      ]
+    },
+    {
+      "records": [
+        "R-2092"
+      ],
+      "refs": [],
+      "result": "gpuGalaxy WebGPU: GTX 1650 2.62 -> 3.87 ns a particle, Radeon 7.70 -> 11.60 (draw plus pass); pictures identical (3da062b4, parked)",
+      "date": "2026-11-28",
+      "id": "E-574",
+      "title": "GPU particles evaluate each particle four times, once a corner, in the vertex stage (gpuGalaxy's vertex stage alone 6.9 ns a particle on the Radeon after E-570, most of the draw): a compute pre-pass evaluating each live particle once (position, size, colour, frame) and a light vertex stage reading the result",
+      "status": "dropped",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the E-570 agent (R-2088); WebGPU first (compute); WebGL would need transform feedback or a texture pass",
+      "next": "Premise: the vertex stage's share of the particle draw per GPU and backend (zero-size quads, as E-570 measured) and what a once-a-particle evaluation would leave (a vertex stage that only reads a precomputed record and expands the corner); a prototype on WebGPU: a compute pass writing one record a live particle into a storage buffer, the draw reading it; gpuGalaxy at 4 M and 8 M drawn fps and per-draw ms on both GPUs; pictures identical in lockstep (gpuParticleLockstepCompare).",
+      "aliases": [
+        "particle compute prepass",
+        "gpu particles once per particle"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-28",
+      "id": "E-575",
+      "title": "The light-edge composite draws each unshaded half after its light half: dual-source blending would fold them into one draw each (5 draws to 3), saving about the unshaded halves' 0.17-0.29 ms a frame in the barrio, at ±1 a channel where an unshaded colour is added (one rounding instead of two)",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the E-573 agent (R-2093); WEBGL_blend_func_extended is offered by both Chromes here; WebGPU needs its 'dual-source-blending' feature and a Pixi blend patch; the owner accepts tolerance gates for speed (memory: speed over exactness)",
+      "next": "Build it where the extension/feature exists (the current two draws elsewhere); a tolerance gate in compareCaptures (±1 a channel at the composite's pixels, 0 elsewhere); per draw on both GPUs in the barrio by day and night, houseLight at resolution 0.5, Predator light3d night as a guard (the Radeon is saturated there).",
+      "aliases": [
+        "dual source blending light edges",
+        "light edges 3 draws"
       ]
     }
   ],
@@ -45252,6 +45550,503 @@
         "bcb41864",
         "35749632",
         "8306af79"
+      ]
+    },
+    {
+      "id": "R-2058",
+      "date": "2026-11-28",
+      "time": "04:51",
+      "timeFrom": "recorded",
+      "title": "Kept as hygiene: the keyed pack sends only rows whose words the texture does not hold, CPU particles keyed by slot; statics updates 5 200-6 200 -> about 1 260 a keyed frame at Predator crowd 2.5 zoom 1; ABAB neutral on both backends",
+      "verdict": "kept-hygiene",
+      "text": "An agent built it on opt/e492 (d274361a keyedScatterProbe, efa0bde7 particleCaptureScene, ff535ad6 the held compare, f822e609 particles keyed by slot, f1c20c39 the column copy's flags, 5ebd2cd2 main merged), merged to main.\n- **The premise was off:** the \"about 9 500 statics updates\" matched the drawn count (9 100 to 14 900 instances a keyed frame). Real updates (keyedScatterProbe, Predator crowd=2.5 zoom=1 hour=22, headed, 8 to 16 s): 5 200 to 6 200 a keyed frame in the opening particle burst, about 270 to 340 later. By kind before: keyless CPU particles 4 660 sent (4 641 changed their slot's words, 3 625 carried words another keyless row sent the frame before: their draw slot moved, the particle did not change); sprite full updates 833 (485 changed, all in the texture word only; 348 the texture already held, 335 of them resends of the previous keyed frame's marks); sprite texture updates 463 (226 already held); glows, bullets, trails, decorations about 10; GPU-particle proxies never reach the scatter. WebGPU the same (6 204 full updates, particles 5 282).\n- **Built:** Pixi's keyed pack (wasm/gpuPack.c pack_keyed, every form) compares each row it would send with a copy of what the texture holds for that key (a pixiKeyHeld region, 48 bytes a key, zeroed with the texture): all words equal, nothing sent; only the texture word differs, an 8-byte texture update instead of 64; the copy follows the renderer's order (rows, then texture words); keyedPack declines a frame without the copy. In keyed scenes CPU particle rows take key P_KEY_BASE + slot, always marked, so the compare drops the unchanged ones (Predator's keyBase 77 633 -> 87 633). setColumnTextures flags E-549's column copy from the held copy (repeated updates no longer come).\n- **After** (merged tree): WebGL 668 full and 590 texture updates a keyed frame (655 keyed particles, all changed; sprite full updates 0.2; none the texture already held); WebGPU 732 and 634. Probe timing (one run a side, noisy): WebGL scatter call 0.296 -> 0.074 ms a frame, GPU scatter draw 0.099 -> 0.059, keyed upload 2.07 -> 0.84; WebGPU scatter call 0.290 -> 0.197, keyed upload 1.98 -> 2.52 in time mode (5.03 -> 1.81 in count mode).\n- **ABAB** (runPredatorAbab, Predator crowd=2.5 zoom=1 hour=22, 28b14357 against 5ebd2cd2, 4 pairs, 2026-11-28 04:35 to 04:43 by the files): WebGL NEUTRAL (below floor), renderer 0.827 -> 0.794 ms, no worker worse; WebGPU NEUTRAL (below floor), renderer 1.185 -> 1.203. Kept as hygiene: fewer bytes up each keyed frame, no worker worse.\n- **Pictures** --vs main, both backends: dxCaptureScene (and hour=22), depthPairScene, faceLightScene pack=pixi, particleCaptureScene: 0 pixels. Tests: node 3691/0, demos 149/0 on the branch; keyedStaticsMirror.test.js's new case fails without f1c20c39.\n- Left: the ASan harness tests/asan/kernels/gpuPack.mjs has the held region but was not run.",
+      "commits": [
+        "d274361a",
+        "efa0bde7",
+        "ff535ad6",
+        "f822e609",
+        "f1c20c39"
+      ]
+    },
+    {
+      "id": "R-2059",
+      "date": "2026-11-28",
+      "time": "05:01",
+      "timeFrom": "recorded",
+      "title": "Fixed: a chunked entities batch with faces and height frames drew only its height-mapped instances (chunkFacesScene 891 922 of 921 600 pixels off, now 0); the WebGPU device asks the adapter's buffer limits (2 GiB on the GTX 1650)",
+      "verdict": "kept-hygiene",
+      "text": "An agent fixed both on fix/n463 (31a01fe4 the repro scene, e60718e3 N-463 and its test, b6b02629 N-464 and its test, 52a19dc5 main merged), merged to main.\n- **N-463 reproduced.** tests/bench/stressScenes/chunkFacesScene.js (ChunkFacesScene): wall faces, green posts and a grey floor (no maps) among LPC people with height maps, the barrio's oblique camera, a nearest atlas, no lighting; ?group=1 (default) a GPU particle group sorted among the entities, never born, so it splits the batch into chunks without a pixel of its own; ?group=0 no group (the batch unchunked); ?group=show a red puff. On main (6269ab9a, headless, --query-a group=1 --query-b group=0) 891 922 of 921 600 pixels differed on WebGL and WebGPU alike: chunked, floor 0 pixels (unchunked 769 862), posts 0 (19 460), walls 0 (102 600): only the people remained. Captures kept: tests/results/n463-captures/antes-en-pedazos.png (main, group=show) and despues-igual-que-entero.png.\n- **Fix** (src/render/gpuParticleChunks.js): each chunk has its own copy of the batch's vertex-depth program over its range, drawn right before it (idle while the batch has none); the drawn chunk and its edge and vertex-depth twins take the batch's programs every frame, so programs remade by setDepthFaces, setHeightFrames or enablePixelDepth reach them (a chunk kept its first frame's program, and its edge twin fell back to the plain edge program even over an indexed geometry); the chunks stop the batch's own vdepthMesh rendering instead of hiding it every frame (which rebuilt instructions each upload). A second bug, on main even without faces: after the chunks stop, clear() left the batch's meshes in the order mesh, edge, twin, so the edge pass drew before the opaque one; clear() restores twin, mesh, edge.\n- **Test:** tests/node/entityChunksDepthPrograms.test.js, 12 tests on real batches (WebGL and WebGPU, plain and indexed, through the Pixi worker's _placeDepthMeshes): every instance kind drawn once per chunk with the right depth source, the batch's programs in the batch's order, rebuilt programs reaching the chunks, a still stage across chunked frames; all 12 fail on main's chunk code.\n- **Captures after:** group=1 against group=0: 0 pixels on both backends, also indexed=0 and nearest=0 (a linear atlas, soft edges); group=0 --vs main 0 (the unchunked drawing unchanged). Off the hot path (at most 32 chunks a frame): not timed.\n- **N-464** (src/render/webgpu/requestGpuDevice.js): requestWeedGpu asks four limits at the adapter's own values, only those it reports: the two sampler limits, maxBufferSize and maxStorageBufferBindingSize. Chrome on the GTX 1650: maxBufferSize 256 MiB -> 2 147 483 648, maxStorageBufferBindingSize 128 MiB -> 2 147 483 644. instancedSpriteBatch's _makeIndexedGpuShader reads device.limits (follows); rendererBackend.js's INDEXED_SPRITES_MAX_WEBGPU does not (the queue's layout is decided on the main thread before a device exists): the indexed statics stay capped at 2.8 M rows on WebGPU; compute storage buffers and big vertex buffers gain. tests/node/gpuDeviceLimits.test.js (a stubbed adapter with getter limits) fails on the old request.\n- Tests: node 3705/0, demos 149/0 on the merged branch. Found: N-467 (setLayerBlend misses vdepthMesh).",
+      "commits": [
+        "31a01fe4",
+        "e60718e3",
+        "b6b02629",
+        "6448a409"
+      ]
+    },
+    {
+      "id": "R-2060",
+      "date": "2026-11-28",
+      "time": "05:20",
+      "timeFrom": "recorded",
+      "title": "Not steady: the five sites deopt at load and in warm-up only (the summary's location table counts the whole log); tilemapGid's OSR exits fixed (312 -> 2, Predator's floor pack 11.9 -> 9.5 ms at load); spatial and active-list fixes left for the CPU lane",
+      "verdict": "kept-hygiene",
+      "text": "An agent read the five sites on fix/n466 (48617309, 8802e396, 2e78b61c).\n- **None is steady.** summarizeV8Deopt's \"Deopts by location\" table counts the whole log; its \"Steady deopts (the last 8000 ms)\" lists none of the five sites in any of the four p823 logs (R-2055's \"steady\" was my misreading). Raw times in logs of about 22 s: tilemapGid one 9 ms burst at 3.3-4.1 s; spatialWorker:2319 3.9-9.3 s; particleWorker:1417 3.8-7.5 s; gameObjectActiveState 3.6-16.4 s. No worker's STEP_MS can move from them.\n- **tilemapGid.js:243/253, packGidStacksRgba8:** \"exit from OSR'd inner loop\": Maglev compiled the column loop as OSR code and deopted on leaving it once a row of the 416 x 208 map. Both passes are now one loop over the page's tiles (x wraps to the next row; the layer loop inside stays). Deopts WebGL 312 -> 2, WebGPU 161 -> 7; d8 16.0, one call on Predator's map: 171-348 OSR exits -> 0, 11.9 -> 9.5 ms (load time). A parity test against the old nested loops on Predator's real map and random pages (offset, one tile wide or high, split); tilemapStressScene 0 of 921 600 pixels on both backends. Kept (a46291ed on main, with N-467).\n- **spatialWorker.js:2319, _finishRebuiltRows:** \"insufficient type feedback for generic named access\" on the store after the loop, on OSR code made before that store ever ran: about 4 s of warm-up. The count set before the loop, the capped rows returned; deopts WebGL 315 -> 6, WebGPU 567 -> 6. Left on fix/n466 for the CPU lane (a per-frame method: a Predator guard first).\n- **gameObjectActiveState.js:189, mergeSortedIntoActiveList:** the same mechanism; the merge, the copy back and the empty-list copy each a function returning after its loop; deopts WebGL 60 -> 9, WebGPU 116 -> 9; a random test against the sorted union and 20 000 random merges equal. Left on fix/n466 for the CPU lane (per-frame logic: a guard first).\n- **particleWorker.js:1417:** not changed: E-179/E-183/R-0776 measured that moving this loop into a function cost 3-5 % in a grid scene.\n- Left: tilemapGid.js:110 (gidPageQuads, 4-5 deopts at load), tileMap.js:337 (5 at load), the Predator demo's cameraController.js:60 (255 in warm-up on WebGPU).",
+      "commits": [
+        "48617309",
+        "a46291ed",
+        "8802e396",
+        "2e78b61c"
+      ]
+    },
+    {
+      "id": "R-2061",
+      "date": "2026-11-28",
+      "time": "05:20",
+      "timeFrom": "recorded",
+      "title": "Fixed: setLayerBlend reaches the vertex-depth twin",
+      "verdict": "kept-hygiene",
+      "text": "N-467 fixed: setLayerBlend sets vdepthMesh's blend too (the flat face instances' opaque draw took its blend once, when made). A test in tests/node/instancedSpriteHeightFrames.test.js on real batches (WebGL and WebGPU, faces with height frames): after setLayerBlend('add') the mesh, the edge pass and the vertex-depth twin all draw 'add'; it fails without the fix. Suites with a46291ed: node 3707/0, demos 149/0, bundles 372/0 each. Off the hot path: not timed."
+    },
+    {
+      "id": "R-2062",
+      "date": "2026-11-28",
+      "time": "06:00",
+      "timeFrom": "recorded",
+      "title": "Built opt-in: the self-shadow DDA (lighting.selfShadowMarch 'dda') clears the freckles and adds contact shade but costs 2 to 3 times the self-shadow pass; the default 'steps' unchanged",
+      "verdict": "kept",
+      "text": "An agent built it on fix/e423 (e1219a0e the knobs ?selfShadowMarch= and ?lightResolution=, gpuPassBench march=; 8df18fb3 the DDA behind lighting.selfShadowMarch, both backends, selfShadowMarchOf, types, guide, tests/node/selfShadowMarch.test.js; 3aa003d6 the cost in the docs), merged d63fd227.\n- **The DDA** (lightingBasic.frag.glsl and .wgsl inside `// #if SELFSHADOW_DDA` blocks, resolved by faceMap.js lightingSource before SELFSHADOW): walks every cell the ray crosses on the picture plane (Amanatides-Woo, one texelFetch/textureLoad plus the ids fetch), skips the pixel's own cell, keeps the steps' 28 px reach and bias (3 px plus t/4); a cell shades when its height passes the ray's lowest point in it; a cell is one world px, or one face-map texel where coarser (about 9 / 17 / 34 reads at resolution 0.25 / 0.5 / 1), on the pixelArt grid; a fixed bound of 48 with a break. Two cells in a row must be under the ray to shade: the plain column test drew 1-px streaks along the light (renders drawn at 0.3 to 1.2 scale alias their height maps into one-texel spikes; the steps hit them as freckles).\n- **Pictures** (tests/results/e423-captures/, per case -steps, -dda, -diffmap, -zoom3x): selfShadowStress sun res 1: 0.57 % of pixels differ (the freckles on car roofs and tables gone, a little contact shade at rims; best: selfShadowStress-sun-webgl-res1-cars-zoom8x.png); res 0.5: 2.25 %; 32 lamps by night: 1.93 % (res 1), 3.61 % (res 0.5); WebGPU within about 30 px of WebGL; houseLight and light3dCompare 0 pixels (nothing self-shades there by default); the barrio 0.2-0.44 % (tree foliage speckle both ways, houses identical).\n- **Cost, the light pass** (glFrameRecorder --gpu-draws, WebGL, steps -> dda, 2 alternating rounds): selfShadowStress sun res 1: Radeon (Vega, Ryzen 7 4800H) 3.87 -> 10.69 ms, GTX 1650 1.39 -> 3.16; res 0.5: 1.18 -> 2.62, 0.53 -> 1.13; 32 lamps res 1: 9.53 -> 20.10, 3.36 -> 8.40; light3dCompare res 1 (no pixel self-shades): 6.36 -> 7.74 Radeon (ANGLE flattens the branch), 2.95 -> 2.91 GTX; houseLight 1.40 -> 1.49; barrio night res 0.5 1.60 -> 1.76, 0.99 -> 1.12. gpuPassBench self-shadow pass (GTX 1650, 1080p, 32 lamps): WebGL 1.96 -> 5.71 ms (res 1), 0.64 -> 1.15 (0.5); WebGPU 2.49 -> 6.58, 0.76 -> 1.22.\n- **Verdict:** better pictures, 2 to 3 times the self-shadow pass, past the bar: kept opt-in ('dda'), default 'steps'. The default draws as main does: compareCaptures --vs main, selfShadowStressScene and light3dCompareScene still=1, WebGL and WebGPU: 0 of 921 600 pixels (my check, 2026-11-28). Tests: node 3714/0, demos 149/0 on the branch.\n- Open: a 2 x 2-max half-resolution face map to walk half the cells; a hybrid (the DDA for the first 8 px, steps beyond); the ids folded into the face texel; variant (d), a thickness, not built (no per-sprite bottom height in the G-buffer).",
+      "commits": [
+        "e1219a0e",
+        "8df18fb3",
+        "3aa003d6",
+        "d63fd227"
+      ]
+    },
+    {
+      "id": "R-2063",
+      "date": "2026-11-28",
+      "time": "06:12",
+      "timeFrom": "recorded",
+      "title": "Kept: the keyed statics' copy on WebGPU too, so caster rows go keyed there; Predator light3d crowd 2.5 WebGPU renderer 6.96 -> 4.35 ms (-34.8 %), pre-render 6.94 -> 4.40 (-36.7 %); WebGL neutral",
+      "verdict": "kept",
+      "text": "An agent found the cause on opt/e562 (fa208c51 tests/bench/bufferUploadProbe.mjs, 5ac3fb36 the fix), merged to main.\n- **Probe:** hooks queue.writeBuffer and writeTexture (WebGPU) or bufferSubData/bufferData (WebGL) in the Pixi worker; names each GPU buffer by where it hangs from self.pixiRenderer; per buffer and frame the calls, bytes written, bytes changed against the last write, and the span of the changed words; count or time mode.\n- **Cause:** E-395's staticsMirror (the keyed statics' CPU copy) was made only alongside a WebGL statics texture, so a WebGPU batch had none, and with maps in the atlas shadowMaps._ensureKeyedCasters kept keyed caster rows off: on WebGPU pre-render sent the sun's and the lamps' casters as full 88-byte rows every frame instead of 28 and 44 for keyed rows. Writing changed ranges only would not have helped: in every large buffer the changes spread over the whole buffer.\n- **Fix:** the copy made on WebGPU too, one slot per statics row (instancedSpriteBatch.js; enableStaticsMirror no longer needs a statics texture); a test in tests/node/gpuPackKeyedPixi.test.js fails on WebGPU without it.\n- **Bytes a drawn frame** (Predator light3d=1 crowd=2.5, count mode): WebGPU all writes 4 379 KB (1 029 changed) -> 1 906 (723 changed); sun rows 2 971 -> 912 KB; lamp rows 604 -> 238; poses and slots 293/147 -> 284/142; writeBuffer's own time 1.27 -> 0.62 ms; WebGL (code unchanged) 1 639 -> 1 457 KB (scene noise). light3dCompare still=1 all=1 hour=22 WebGPU caster rows 710 -> 355 KB.\n- **CPU trace** (one run a side): WebGPU updateBuffer 164.9 -> 78.4 ms/s (2.81 -> 1.31 ms a frame), compactColumnRows 68.8 -> compactKeyedColumnRows 36.7 ms/s, pixi.min.js 218 -> 135 ms/s, the worker busy 778 -> 627 ms/s.\n- **ABAB** (runPredatorAbab, Predator light3d=1 crowd=2.5, a9e8409b against 5ac3fb36, 4 pairs, 2026-11-28 06:00 to 06:08 by the files): WebGPU KEPT, renderer 6.961 -> 4.353 ms (paired -34.8 %, worse 0/4), pre-render 6.935 -> 4.403 (-36.7 %, 0/4), logic, spatial and physics lower too; WebGL NEUTRAL (below floor), renderer 2.921 -> 2.872.\n- **Pictures** (against a9e8409b, headless, both backends): dxCaptureScene (and hour=22), faceLightScene, light3dCompareScene still=1 (plus all=1, all=1 hour=22, maps=1 hour=22), particleCaptureScene: 0 pixels. Tests: node 3693/0, demos 149/0 on the branch.\n- Open: the sun's keyed rows are 912 KB a frame with 138 KB changed among about 32 000 casters (a separate buffer for static casters would cut it: commitKeyedCasterRows); the decal tiles' writeTexture about 485 KB and 0.5 ms a frame on WebGPU; with sun and lamp rows each frame the caster ring flips twice, so on WebGL each slot is overwritten every frame.",
+      "commits": [
+        "fa208c51",
+        "5ac3fb36",
+        "01b13def"
+      ]
+    },
+    {
+      "id": "R-2064",
+      "date": "2026-11-28",
+      "time": "06:12",
+      "timeFrom": "recorded",
+      "title": "Fixed: initialize run again lets go of each layer's own targets and sprite; the world-rect cache's size was repainted lazily, not a bug",
+      "verdict": "kept-hygiene",
+      "text": "Read and fixed 2026-11-28 (4fe40578).\n- **The world-rect cache keeping its size** after a canvas resize (the E-525 agent's probe read Blastforge's worldRt at 1920 x 1080 after a resize to 1280 x 720): not a bug. customLayers' paint recreates the target at the new size on its next paint (worldRectCacheStep keys on the canvas size, so a resize draws live for the held frames, then paints into a new target); the probe read it during the live phase.\n- **customLayers.initialize run again** gave back the shared picture target (E-525) but left each layer's own rt and rtOut and its sprite: today initialize runs once per worker (a scene change makes new workers), so it leaked nothing yet; with workers kept across scenes (SST-9) it would. Now it lets go of every layer target (a shared one given back, its own picture target and look output destroyed) and destroys the layer's sprite. Test in tests/node/sharedLookTargets.test.js (initialize run again: the own targets released, no shared target held, the sprites destroyed), which fails without the fix; node 3675/0, demos 149/0 with Pixi 8.23's merge.",
+      "commits": [
+        "4fe40578"
+      ]
+    },
+    {
+      "id": "R-2065",
+      "date": "2026-11-28",
+      "time": "07:07",
+      "timeFrom": "recorded",
+      "title": "Kept: GPU particle rings upload straight from the shared memory with no copy of their own; gpuGalaxyScene renderer -39 % WebGL, -37 % WebGPU (logic, the writers, +0.02 to +0.07 ms); 448 MiB less",
+      "verdict": "kept",
+      "text": "An agent built it on opt/e488 (bede663c the tools: tests/bench/chrome/gpuRingUploadKernel.mjs and tests/bench/gpuParticleLockstepCompare.mjs; 2296a124 the change), merged to main.\n- **Where the time went** (gpuGalaxyScene defaults, 4 194 304 particles, headed Chrome 158, GTX 1650, --src, one trace): WebGPU Pixi busy 121.0 ms/s, of it the ring 66.1 (updateBuffer, Chrome's writeBuffer, 44.8; _copy 19.0; _copyWords 2.3); WebGL 76.8 ms/s, the ring 29.0 (_gpuRecordRowsGl 14.7, _copy 10.0, _copyWords 4.3).\n- **Routes** (the kernel, 4 writer workers, 1.52 MB a frame, ms a frame, WebGPU / WebGL): copy into the ring's own array then upload 0.811 / 0.469; memory.copy into a private memory (W30) 0.809 / 0.461 (dropped); straight from the shared memory 0.609 / 0.271; staging buffers mapped ahead then copyBufferToBuffer (WebGPU) 0.270. Chrome 158 accepts views of shared memory in writeBuffer, texSubImage2D, bufferData and bufferSubData; read-back 0 of 29 360 128 words differ. A GPU-side ring is not possible (the writers have no device).\n- **Chosen:** the ring has no copy of its own (448 MiB less in gpuGalaxy's Pixi worker). WebGL fills the record texture straight from the ring, each range only its own texels (texRecordRangeGl: a partial first row, whole rows, a partial last row: the rest of a row may hold unpublished records). WebGPU stages ranges of 1 024 records or more through up to three MAP_WRITE buffers mapped ahead (src/render/webgpu/ringStaging.js), only the range's bytes copied to the ring buffer; small ranges and frames with no mapped buffer go by Buffer.update from the shared memory.\n- **Agent's trace after:** WebGPU Pixi 121.0 -> 93.7 ms/s (-22.6 %), the ring 66.1 -> 29.3; WebGL 76.8 -> 60.4 (-21.4 %), the ring 29.0 -> 9.6.\n- **ABAB** (runPredatorAbab, gpuGalaxyScene, 01b13def against 2296a124, 4 pairs, 2026-11-28 06:55 to 07:02 by the files): WebGL NEUTRAL (below floor), renderer 1.536 -> 0.942 ms, logic 0.707 -> 0.773; WebGPU NEUTRAL (below floor), renderer 1.561 -> 0.982, logic 0.706 -> 0.723. The logic workers (the rings' writers) pay about 0.02 to 0.07 ms (E-123: the GPU process reading the shared memory they write); the renderer saves about 0.6 ms. Kept on judgment.\n- **Pictures:** lockstep frames, 01b13def against the change: GPU Galaxy (120 steps), gpuParticlesStressScene sort=1 and sort=0 (150 steps), WebGL and WebGPU: 0 pixels in all six (two base runs also 0 apart). Tests: node 3719/0, demos 149/0; tests/node/gpuParticleBatch.test.js covers the ranges' texels and the WebGPU layer over Pixi 8.23's real GpuBufferSystem.\n- Open: the copy into the mapped range (ringStaging.js stage, 20.7 ms/s; flush 5.2) on WebGPU; Chrome's texSubImage2D copy on WebGL (9.2 ms/s); the WebGL instance-attribute fallback not exercised in a scene.",
+      "commits": [
+        "bede663c",
+        "2296a124",
+        "7861b26b"
+      ]
+    },
+    {
+      "id": "R-2066",
+      "date": "2026-11-28",
+      "time": "07:22",
+      "timeFrom": "recorded",
+      "title": "Found and fixed: ANGLE streamed the collider fill's DYNAMIC buffer whole at every draw; STATIC and sized to what is drawn: meshFillPanScene Radeon 1.7 -> 0.94 ms a draw, Chrome's GPU process 438 -> 66 ms/s; a scene row costs the bench's",
+      "verdict": "kept",
+      "text": "An agent found it on opt/e477 (876b86f2 the tools: meshFillGpuBench ways colIdx and colDyn and --channel, glFrameRecorder's vao# and indices a draw, meshFillPanScene ?repaint=, meshUploadStressScene reading its query on the page; a4fdf8b5 vertex buffers sized to what is drawn; 74607b67 the collider fill's STATIC hint on WebGL), merged to main.\n- **What the scene added was ANGLE (Direct3D 11) buffer handling the bench never triggered, not a state change.** ANGLE binds only STATIC buffers directly; it promotes a DYNAMIC one by the vertices a draw reads (VertexDataManager::PromoteDynamicAttribs counts vertices, not instances): 3 for these instanced triangles, so the collider fill's buffer was never promoted and every row was streamed at every draw, also with no upload. The bench reproduces it: colDyn against col 5.298 against 0.701 ms (GTX 1650 at 1785 MHz), 2.236 median (up to 7.4) against 1.455 (Radeon (Vega, Ryzen 7 4800H)). An index buffer [0, 1, 2] changes nothing (colIdx 0.701 / 1.410).\n- **meshFillPanScene, 312 000 still rows** (glFrameRecorder --gpu-draws): Radeon 1.726, 1.635 -> 0.945, 0.923 ms (under a 1 px scissor 1.362 -> 0.814: vertex work); GTX 1650 4.066, 4.230 at 1020/900 MHz -> 2.822, 2.844 at 555/480 MHz (it drops to P8); Chrome's GPU process 438.6, 405.4 -> 65.9, 73.2 ms/s. A scene row now costs the bench's on the Radeon: 3.0 ns (0.94 ms for 312 000 against 1.455 for 486 408). meshFillMovingScene Radeon 1.375 -> 1.258; GTX 4.067 at 930 MHz -> 2.363 at 360. meshApiStressScene's fill GTX 0.130 -> 0.073-0.099.\n- **A STATIC buffer's change is copied whole, at the layer's capacity** (every layer's batch was sized to the whole mesh budget): buffers sized to the records in use (grow by half, never shrink): meshUploadStressScene's movers draw GTX 2.822, 2.585 -> 0.051, 0.057 ms; its still-layer draw on the Radeon 1.150, 1.123 -> 0.599, 0.685.\n- **Trade-off:** a layer whose rows all go up every frame (meshFillPanScene ?repaint=100, 18 MB a frame): the draw Radeon 1.673 -> 1.982 (+18 %), GTX 4.296 -> 4.438 (+3 %), Chrome's GPU process 552.5, 489.2 -> 208.1, 197.7 ms/s (-60 %). Kept: still rows win, the cost is only in that case. WebGL only; WebGPU unchanged. The renderer's STEP_MS not measured (the saving is GPU and Chrome's GPU process; the CPU change is a buffer view).\n- **Pictures** --vs main: meshFillStaticScene, meshLayerOrderScene tris=20000 (WebGL and WebGPU), volumeStressScene still=1 dayMinutes=0 (deterministic this way), dxCaptureScene, sunMeshParityScene: 0 pixels. Tests: node 3719/0, demos 149/0; tests/node/meshUploadRanges.test.js (the view length, the hint per backend).\n- Open (filed E-565): other instanced buffers with the DYNAMIC hint, streamed by ANGLE at every draw: instancedSpriteBatch.js (keyed and statics rows drawn in several passes, likely the biggest), gpuParticleBatch.js, shadowMaps.js columns slots, decalTiles.js; E-466's remainder (a partial change to a full STATIC buffer copied whole: meshUploadStressScene movers=one about 3.3 ms GTX, 0.7 Radeon); a paint change re-uploads every row of the layer (customLayers.js); many stress scenes read location.search in workers.",
+      "commits": [
+        "876b86f2",
+        "a4fdf8b5",
+        "74607b67",
+        "285b8f82"
+      ]
+    },
+    {
+      "id": "R-2067",
+      "date": "2026-11-28",
+      "time": "08:47",
+      "timeFrom": "recorded",
+      "title": "Next step: the built-ins' texels kept (the barrio's faces on _white reach the binary-frame passes, its edge pass -12 % on the Radeon); the nearest-first opaque draw built and parked (strict identity keeps it off in the barrio; chunkFacesScene -32/-38 %)",
+      "verdict": "kept",
+      "text": "An agent built E-378's next step on opt/e378 (aedcbc5b Pixi's State bit for a depth test passing on equal, buildPixi.mjs and the vendor rebuilt, pixiDepthLessEqual.test.js; fd13f9e2 houseLightScene ?nearest=1; 49fd4a17 the nearest-first draw; 9c09ecb3 the built-ins' texels).\n- **The nearest-first draw:** on a qualifying frame the faces' vertex-depth twin draws its instances without heights nearest first instead of in painter order, from a per-frame order stream built in JS (last painter slot first; each row the twin geometry's instance data for that slot plus the slot as aInstPainter, so pixelDepthSlotVertex / pixelDepthSlotWgsl at @location(10) compute the same z the painter-order draw does); a depth test less-or-equal (STATE_DEPTH_LESS_EQUAL: depthFunc on WebGL, depthCompare and the pipeline key on WebGPU) gives ties to the painter's first instance. No scene-graph change (the twin's shader, geometry and state swapped per frame, restored at the next upload). Strict identity: it runs only where every opaque pixel of an instance without heights has alpha exactly 1 (a nearest atlas without mipmaps; no drawn instance without heights with an alpha byte 128 or more that is under 255 or on a frame with half texels, never scanned, or additive). Covers keyed by row (WebGL), keyed by pose (WebGPU), indexed and split. Tests: instancedSpriteFrontToBack.test.js on real batches.\n- **Where it runs:** chunkFacesScene group=0 on both backends (captures 0 pixels); not in houseLight nearest=1 (a face frame with half texels), faceLight (no height frames, no twin), Predator (a linear atlas), nor the barrio: of its 11 660 rows, 447 graffiti draw at tint alpha 181-224 and about 300 use frames with half texels. An upper bound letting those through (not kept): the barrio's twin draw 0.829 -> 0.640 ms on the Radeon (Vega, Ryzen 7 4800H), level on the GTX 1650: worth at most about 0.2 ms there.\n- **GPU** (glFrameRecorder --gpu-draws, one round a side, main a8dde874 against the branch): chunkFacesScene group=0 all draws GTX 1650 (360 MHz both) 1.474 -> 1.006 ms (-32 %), Radeon 0.717 -> 0.442 (-38 %), the edge pass 0.476 -> 0.005 and 0.227 -> 0.008; the barrio by night on the Radeon all draws 6.353 -> 6.061, the edge pass 0.214 -> 0.189 (the built-ins' fix); guards on the GTX 1650 neutral: Predator crowd 2.5 5.660 -> 5.561, Predator light3d crowd 2.5 hour 22 5.730 -> 5.792, boids 0.718 -> 0.738, bunnyMark 5.017 -> 5.008.\n- **Kept now: the built-ins' texels alone** (cherry-picked as 2905b701): the atlas packs its built-ins without a scan, so _white and _empty read as never scanned, and the barrio's 5 474 faces on _white were left out of every binary-frame pass (the edge pass's plain cull and early discard, E-448). frameBase.js BUILTIN_FRAME_TEXELS gives their bases the texels a scan would (_white 64 solid of 8 x 8, _empty none); the gradients and circles stay unscanned. Pictures against main before it (25cac518), headless, WebGL and WebGPU: houseLightScene (default, hour=22), faceLightScene, dxCaptureScene hour=22, chunkFacesScene group=0, depthPairScene: 0 of 921 600 pixels in all 12. Test tests/node/builtinFrameTexels.test.js; node 3723/0, demos 149/0, bundles 372/0 each.\n- **Parked on opt/e378 (worktree weed-e378):** the State bit and the nearest-first draw: much code for scenes with all-binary faces; the barrio needs the owner's word on a relaxed rule (opaque nearest first, then the translucent rows in painter order: a translucent pixel in front of a solid one the painter draws later would show the solid one instead of the layer before it, fixing an artifact; about 0.2 ms on the Radeon).\n- Plan left by the agent: rows built in wasm (like opaque_keyed_rows); E-500's partition through the same order stream; E-463's G-buffer pass (unblended, so its order never changes its pixels) nearest first with no per-frame check; faces with no height frames (no twin); the new WebGPU pipelines in weedPipelineAhead.",
+      "commits": [
+        "9c09ecb3",
+        "2905b701",
+        "aedcbc5b",
+        "49fd4a17"
+      ]
+    },
+    {
+      "id": "R-2068",
+      "date": "2026-11-28",
+      "time": "09:20",
+      "timeFrom": "recorded",
+      "title": "Part 1 kept: the shadow columns' slots and the GPU particle fallback's ring STATIC on WebGL (columns -2.7 to -8 % a draw on the GTX 1650; the fallback 35 -> 60 fps at 1M records); decals left (ANGLE already binds them); the sprite batch is part 2",
+      "verdict": "kept",
+      "text": "An agent did E-565's first part on opt/e565 (77eb9c6f the tools: gpuProcessTrace --channel, webglParticleUploadKernel's hint knob; 5c30e822 shadow columns; e4309247 GPU particles), merged to main.\n- **When the hint matters** (ANGLE's own D3D11 source read): ANGLE switches a DYNAMIC buffer to direct binding by itself when its draws read more than three times its size in vertices between two writes, and keeps it so until the next bufferData (Pixi's later updates are bufferSubData). So the hint only changes buffers ANGLE never switches.\n- **Shadow columns' ring slots** (src/render/pixi/shadowMaps.js): every row changes at each use; a slot drawn once (sun) or twice (lamps, ceiling). ANGLE switched slots of up to 512 rows (sun) or 2 048 (lamps) at first use; bigger ones streamed every draw. STATIC on WebGL: sunShadowMapStress, 2 573 rows, GTX 1650 6.557, 6.535 / 6.555, 6.555 -> 6.362, 6.401 / 6.334, 6.397 ms (-2.7 %, 1785 MHz P0 both), Radeon (Vega, Ryzen 7 4800H) level (15.57-15.61 -> 15.54-15.57); ?lamps=256&hour=22, 3 840 rows, map and ceiling draws GTX 8.21/6.87, 8.26/6.93 -> 7.68/6.34, 7.68/6.35 (-6.6 %, -8.1 %), Radeon level; ?lamps=16 (240 rows, already switched) level. Predator light3d crowd 2.5 makes no column draw. Chrome's GPU process level (the cost was the discrete GPU reading streamed rows).\n- **GPU particle ring buffer** (src/render/gpuParticleBatch.js): only in the instance-attribute fallback (a ring too big for MAX_TEXTURE_SIZE, or no record texture; WebGL normally uses the record texture, E-157). Kernel at 1M records, synced frame ms, no upload / 3 500 a frame: DYNAMIC 51.0/51.0 (GTX), 51.7/53.4 (Radeon); STATIC 5.4/21.1, 10.4/17.9; STATIC with every row each frame 43.0, 41.4; record texture 5.5/7.1, 12.4/12.4. With the fallback forced: gpuGalaxyScene particles=1048576 GTX 107, 106 -> 180, 180 frames in 3 s (about 35 -> 60 fps), Radeon 112, 117 -> 181, 181; its GPU process GTX 954.5, 925.6 -> 575.1, 601.7 ms/s, Radeon 935.7, 928.3 -> 141.0, 138.2; the cost: the frame's first particle draw on the GTX 0.148, 0.144 -> 0.248, 0.237 ms (the ring's copy). The texture path unchanged.\n- **Decal instances** (src/render/pixi/decalTiles.js): left DYNAMIC: ANGLE switches it after about 97 unchanged draws and keeps it; Predator level either way.\n- **Pictures** --vs main: dxCaptureScene (default, hour=22), light3dCompareScene still=1, particleCaptureScene, both backends: 0 pixels (dxCaptureScene hour=22 WebGL headless is nondeterministic on main itself, 4 pixels at delta 1); GPU particles in lockstep (galaxy, stress sort 1 and 0, both backends, and the forced fallback on WebGL): 0 pixels. Tests: node 3723/0, demos 149/0; hints per backend checked in sunShadowMap.test.js and gpuParticleBatch.test.js.\n- Open: the sun columns' draw is vertex work (2 573 rows x 2 304 vertices, about 5.9 M vertex runs a frame: 6.4 ms GTX, 15.5 Radeon in sunShadowMapStressScene; SUN_MAP_COLUMNS = 24), E-461's twin for the sun; the sprite batch's buffers are part 2.",
+      "commits": [
+        "77eb9c6f",
+        "5c30e822",
+        "e4309247",
+        "8e74106b"
+      ]
+    },
+    {
+      "id": "R-2069",
+      "date": "2026-11-28",
+      "time": "11:04",
+      "timeFrom": "recorded",
+      "title": "Part 2 not kept: the sprite batch's instanced streams stay DYNAMIC (STATIC made the GTX 1650's Predator light3d draws 6.2 -> 7.2 ms a frame and bunnyMark's colour draw +23 %; the streams change every frame); glFrameRecorder now names draws by buffer",
+      "verdict": "dropped",
+      "text": "An agent did E-565's second part on opt/e565 (main 8e74106b merged in): the sprite batch's instanced streams (src/render/instancedSpriteBatch.js) with the STATIC hint, each ring slot STATIC with a view of the records drawn. Not kept: src unchanged; kept only 70862402, glFrameRecorder naming each draw's and each upload's Pixi buffers by label (merged c775c3c6).\n- **How each stream is used** (labelled recordings): a quad draw reads 4 vertices, so ANGLE needs about 0.75 x capacity unchanged draws to switch a DYNAMIC buffer. Entity rows (4 bytes a sprite, pose frames 16) change every frame and are read by 3-7 draws (Predator 3-4, light3d about 6, barrio about 7, bunnyMark 1): never switched. Slots change every frame except in the barrio (switched there after tens of seconds). G-buffer words never re-sent in Predator (E-455), every frame in the barrio. bunnyMark's opaque keyed rows 3 MB a frame, one draw. Caster rows: both ring slots rewritten every frame.\n- **Every stream STATIC against main** (ABBA, ms a draw), GTX 1650 at 1785 MHz P0: Predator light3d crowd 2.5 lamp cards' first draw 0.512, 0.531 -> 1.086, 1.076; sun shadow layer 0.463, 0.458 -> 0.987, 0.969; G-buffer pass 0.538, 0.539 -> 0.640, 0.634; entity colour draws level (1.059, 1.052 -> 1.037, 1.037); draws a frame 6.14, 6.28 -> 7.26, 7.22; Chrome's GPU process level (236.7, 204.0 -> 208.0, 239.2 ms/s). bunnyMark colour draw 2.434, 2.432 -> 3.001, 3.000, opaque draw 2.564 -> 2.823, 2.805, GPU process 185.9, 176.7 -> 142.9, 147.6 ms/s. Radeon (Vega, Ryzen 7 4800H): Predator light3d entity colour draws 4.229, 4.131 -> 4.082, 4.015 but the sun shadow layer 1.609, 1.573 -> 1.820, 1.636; barrio and bunnyMark level, Chrome's PutChanged 10-32 % lower.\n- **Each stream alone** (8 cells a GPU): GTX bunnyMark rows 2.428 -> 2.836 (+17 %), slots 2.436 -> 2.533; light3d G-buffer words (never change) level; Radeon every cell level.\n- **Why:** these streams change almost every frame, so STATIC copies them whole from staging each frame (a PCIe copy on the GTX's timeline: +0.55 ms for the lamp cards' 1 MB of stamp rows, about +0.6 ms for bunnyMark's 5 MB), while a DYNAMIC sprite stream is read about once an instance (the columns' instances are read 2 304 times, E-477's mesh rows never changed). The unchanged streams are small and ANGLE switches them by itself.\n- Open: the GPU process drops 10-30 % with STATIC where several draws share a stream, but no scene is bound by it. Sending less on a discrete GPU would be new work (only the changed range, E-466's remainder; the caster rows once for sun and lamps). Suites on the tool commit: node 3724/0, demos 149/0.",
+      "commits": [
+        "70862402",
+        "c775c3c6"
+      ]
+    },
+    {
+      "id": "R-2070",
+      "date": "2026-11-28",
+      "time": "11:24",
+      "timeFrom": "recorded",
+      "title": "Kept: the keyed pack marks its changed rows in a bitmap and reads them in queue order (Predator crowd 2.5 light3d 3.2 -> 1.6 ms a call on WebGL, 3.6 -> 2.2 on WebGPU; scene sittings below the floor or load-diverged, no regression that holds)",
+      "verdict": "kept",
+      "text": "An agent re-measured E-193 and E-185 on main 3266fd20 (branch opt/e193: b97c522f and 821ac307 the tools, tests/bench/keyedPackProbe.mjs and gpuPackKeyedMicrobench --particles; 502f8d89 the change; 90799b4f the bitmap region last), merged b5414074.\n- **Premise** (CPU traces, headed, Predator crowd 2.5): the keyed pack was the Pixi worker's biggest function: WebGL by night at zoom 1 71.5 ms/s (17 % of Pixi busy), light3d 234 ms/s (33 %); WebGPU 83 and 243. In the scene (the probe) a call cost 0.23-0.43 ms by night and 2.6-3.25 ms in light3d on WebGL (3.5-4.3 on WebGPU) for about 41 000 rows, against 0.14 and 0.74 for its kernel alone in cache: 3-4 times the kernel, not 10. Since E-492 every CPU particle is keyed and marked every frame (light3d about 6 200 rows marked whole, 3 300 for their texture), and the pack gathered each marked row's eleven statics columns and its held words in painter order: a light3d call 3.25 ms, again on the same frame 2.33, with the marks cleared 0.30.\n- **The change** (wasm/gpuPack.c pack_keyed): the first loop still runs in draw order but only sets a marked row's bit in a bitmap; a second loop reads the marked rows in queue order, so the columns and held words are read in order. The update list holds the rows without a key first, then the marked rows by queue row; the texture comes out the same. The bitmap has its own region after every other one (src/util/renderQueueMemory.js; a test fails on the old layout, which moved every later region by 18.7 KB); packKeyedRowsWasm refuses a frame without it. engine.wasm 369 872 -> 382 596 bytes (+1.7 KB gzipped).\n- **Before -> after**, the pack a call in the scene (probe, 2 runs a side), Predator crowd 2.5: light3d WebGL 3.23, 2.63 -> 1.63, 1.60 ms; light3d WebGPU 3.80, 3.47 -> 2.22, 2.21; zoom 1 hour 22 WebGL 0.41, 0.23 -> 0.18, 0.19; WebGPU 0.31, 0.32 -> 0.24, 0.24. WebGPU light3d's whole keyed upload 5.14, 5.45 -> 4.21, 4.14 ms a frame. Kernel in cache (Chrome, 3 runs a side): night 0.140/0.145/0.125 -> 0.125/0.115/0.110 ms, light3d 0.68/0.79/0.75 -> 0.63/0.59/0.56. CPU traces after: WebGL light3d 234 -> 98 ms/s, night 71.5 -> 33; WebGPU 243 -> 158, 83 -> 58.\n- **Scene sittings can't judge it** (runPredatorAbab, 4 pairs, --owner renderer, 821ac307 against 90799b4f): from the save (about 10 CPU particles, so few rows marked) the renderer sits below the 6 ms floor: crowd 2.5 light3d WebGL 3.16 -> 3.63, WebGPU 5.87 -> 6.47 (pairs -16 to +36 %); the agent's default-query sittings 2.91 -> 3.06, 5.08 -> 4.41. Fresh battles diverge: light3d WebGL 4.42 -> 3.85 (below floor; preRender 8.31 -> 7.33, -10.6 %, worse 0/4), WebGPU FAIL (load: ACTIVE_PARTICLES 1 049 -> 1 755, +67 %; renderer 6.84 -> 7.24 with the busier side); the agent's fresh default-query WebGL 3.91 -> 3.45, WebGPU 5.24 -> 4.80. No sitting shows a regression that holds: pre-render (which never runs this kernel) read -10.6, -5, +1.3, +6.6 (load-failed) and the agent's +5.4, +4.6, +4.8, -4.5 %, inside its A/A spread (R-1046). Kept on the in-scene probe (the pack halved where it is a third of the worker).\n- **E-185 done by E-492:** keyedScatterProbe in count mode: no row of any kind goes up when the texture holds it (\"same\" 0 a frame for every kind, by night at zoom 1 and in light3d); rows without a key about 10 a frame by night, 121 in light3d, about 40 of them only \"moved\" (same statics at another slot), about 2.6 KB a frame.\n- Pictures (compareCaptures against b97c522f, headless, on 502f8d89): dxCaptureScene default and hour=22, depthPairScene, faceLightScene pack=pixi, particleCaptureScene, WebGL and WebGPU: 0 pixels (one depthPairScene WebGL run at 4 pixels delta 1, 0 in two reruns and an A/A). Tests on 90799b4f: node 3720/0, demos 149/0.\n- Open: the pack still costs 1.6 ms on WebGL light3d against 0.6 for its kernel: about 4 000 particles a frame are compared and found unchanged because every particle is marked (wasm/preRenderEmit.c marks them all); a change flag per slot from the particle worker would drop them. WebGPU has no by-row path (instancedSpriteBatch's !useWebGpu), so it still gathers 16 bytes of pose a row in draw order (2.2 ms against WebGL's 1.6). The ASan harness has the bitmap but was not run.",
+      "commits": [
+        "502f8d89",
+        "90799b4f",
+        "b5414074"
+      ]
+    },
+    {
+      "id": "R-2071",
+      "date": "2026-11-28",
+      "time": "11:24",
+      "timeFrom": "recorded",
+      "title": "Done by E-492: no row of any kind goes up when the texture holds it; rows without a key 10 a frame by night, 121 in light3d (about 2.6 KB moved)",
+      "verdict": "superseded",
+      "text": "The E-193 agent's count (keyedScatterProbe in count mode, Predator crowd 2.5, main 3266fd20): 'same' 0 a frame for every kind by night at zoom 1 and in light3d; rows without a key (glows, bullets, trails) about 10 a frame by night and 121 in light3d, about 40 of those only 'moved' (the same statics at another slot), about 2.6 KB a frame. Not worth more work. Full numbers with E-193's record."
+    },
+    {
+      "id": "R-2072",
+      "date": "2026-11-28",
+      "time": "11:24",
+      "timeFrom": "recorded",
+      "title": "Dropped at the premise: the in-pass encoding a bundle replaces is 0.16 ms a frame in Predator light3d on WebGPU (GTX 1650), no pass has more than 3 instanced draws; encoders and submits cost 0.67 ms (E-464's next step)",
+      "verdict": "dropped",
+      "text": "An agent measured E-516's premise on main a37e7565 (no code; branch opt/e516 left clean and renamed for E-464's next step).\n- **Encoder calls a frame** (webgpuFrameRecorder --gpu-passes, installed Chrome, GTX 1650, WebGPU, 3 s after 15 s): Predator crowd 2.5 light3d 244.7 WebGPU calls, 8.9 render passes, 19.8 draws, 9.9 submits; the in-pass calls a bundle would replace 132.6 (setBindGroup 57.4, setVertexBuffer 24.7, setPipeline 19.8, drawIndexed 19.8, setIndexBuffer 10.9); setStencilReference 16.8 and setViewport 8.9 stay outside. Draws by pass: canvas 9.9 (mostly Pixi's 2D batcher, changing every frame), unshadedMask 3, lamp map 2 + 1 volumes, G-buffer 1, light 1, sun maps 0.6 + 0.4: no instanced pass has more than 3 draws. By night at zoom 1: 159 calls, 5.5 passes, 10.7 draws, 6.5 submits, 85.4 in-pass.\n- **CPU** (integrated runner --headed --trace-cpu --src, same GPU, 8 s after 12 s; every sample whose stack holds one of Pixi's in-pass encoder functions, uniform syncs and uploads under them counted apart because a bundle still runs them), ms a frame of the Pixi worker, light3d / night zoom 1: busy 13.43 / 10.69; all of Pixi's render calls 1.40 / 1.14; the in-pass encoding a bundle replaces 0.163 / 0.166; uniform syncs under it 0.098 / 0.089; uploads 0.009 / 0.016; beginning and ending passes 0.207 / 0.123; command encoders, finish and submit 0.665 / 0.559.\n- **Verdict:** at most 0.16 ms a frame (about 1.2 % of a 13.7 ms renderer) before the replay's own costs (executeBundles, indirect writes, structure checks), about 0.1 ms realistic; the biggest instanced pass alone 0.02-0.05 ms. Under the 3 % bar (0.41 ms). No ABAB, captures or suites: nothing changed.\n- Open: Pixi's per-render-call overhead is about four times the in-pass encoding (beginRenderPass about 0.19 ms a frame, finish and submit 0.21, createCommandEncoder 0.09; in light3d the render-target bind inside the global-uniforms push 0.34 ms, mostly starting the render pass): E-464's next step (one encoder and one submit a frame) reaches it. Bundles may pay in a scene with many draws a pass; none of the engine's passes is like that today."
+    },
+    {
+      "id": "R-2073",
+      "date": "2026-11-28",
+      "time": "12:49",
+      "timeFrom": "recorded",
+      "title": "Decided 2026-11-28 (the owner left it to me): the relaxed rule not taken; the nearest-first draw stays parked on opt/e378; next, the G-buffer pass nearest first (unblended, so its pixels never change), premise first",
+      "verdict": "note",
+      "text": "The relaxed rule (opaque rows nearest first, then the translucent ones in painter order) would let the barrio use the nearest-first draw: at most 0.83 -> 0.64 ms on the Radeon (Vega, Ryzen 7 4800H), level on the GTX 1650, for a Pixi State bit on both backends, a per-frame order stream and new pipelines, and a picture that changes where a translucent row stands in front of a solid one the painter draws later (that one is today's artifact: the floor shows through the graffiti instead of the solid behind it). Not worth its code for 0.2 ms on one GPU in one scene. Next (the agent's plan): the G-buffer pass drawn nearest first, which blends nothing, so no per-frame check; premise first: the pass's ms and how many of its instances have vertex depth (frames without heights, where early depth can reject) in the barrio and Predator light3d."
+    },
+    {
+      "id": "R-2074",
+      "date": "2026-11-28",
+      "time": "12:49",
+      "timeFrom": "recorded",
+      "title": "Decided 2026-11-28 (the owner left it to me): built as the last lights item, the sprite programs' discard measured in flat scenes and kept to where the mark is needed",
+      "verdict": "note",
+      "text": "N-299 stays a 4-6 h fix (R-1904): the entities mark the stencil from their colour draw (always, replace 1) through a marked Pixi patch on both backends, the sprite programs discard their transparent texels, lightEdges.js reads the mark in a flat view. Done after the lights items with bigger reach (E-566, E-519's merge, E-464's next step, DX-VOLRECEIVE's check). The discard can cost fill in flat scenes: measured there (glFrameRecorder --gpu-draws), and enabled only in a flat view with walls and lighting.resolution under 1 if it costs."
+    },
+    {
+      "id": "R-2075",
+      "date": "2026-11-28",
+      "time": "13:09",
+      "timeFrom": "recorded",
+      "title": "Kept: every map kind supported and lit right on both backends; a sheet of normal maps alone packs in 2 bytes a texel by default (same picture, 0.77 -> 0.38 MB); the half-size formats' WebGL G-buffer texel fixed; assets.twinFormat's values are words",
+      "verdict": "kept",
+      "text": "An agent did E-519 on opt/e519 from main a37e7565, merged 21707e5e (d529a4db and 15f74041 the scene knobs ?flipAndRotate=1 and ?twinFormat=; f9c60545 the G-buffer's twin texel; 64b8aee5 the normal-only format; 2b91e1db the height-only and half-normal formats read without A's bytes, the Sobel by rows; 545fb43d 'auto' the default; 37985b1b the values as words).\n- **Support:** spriteMapsStressScene still=1 with ?flipAndRotate=1, headless, 600 shapes and 60 shapes with 8 lamps, ?maps=height|normal|both|relief on WebGL and WebGPU: each kind lit from its lamp's side, mirrored and rotated sprites too (N-258 holds); WebGL against WebGPU at most 5-8 luma levels apart, as with no maps. Frames with a normal or relief map alone stand as a card (N-257) and one sphere by a pillar shows a small dark wedge, as with the default format: not the packing's.\n- **Bug fixed (f9c60545):** on WebGL the G-buffer shader read the twin page with a raw texelFetch at the full-resolution coordinate, so the half-size formats read the wrong texel: that was E-497's \"B changes 57 % of the pixels\". heightAndNormal against heightOnly before the fix 538 643 px apart, max 199; after 19 947 px, max 4/255 (WebGL), 19 936, max 4 (WebGPU).\n- **Per kind** (compareCaptures headless; the twin page with twinPack; glFrameRecorder --gpu-draws WebGL 1920 x 1080, 4 rounds ABBA, ms a frame): normal maps alone, heightAndNormal against normalOnly: 0 px on both backends, 198 x 1016 0.77 MB -> 99 x 1016 0.38 MB, pack 11.9 against 12.0 ms; Radeon (Vega, Ryzen 7 4800H) frame 4.816 -> 4.774 (-0.9 %, 4/4), G-buffer 0.574 -> 0.583 (3/4); GTX 1650 at about 820 MHz frame 4.010 -> 3.924, G-buffer 0.456 -> 0.459. Height alone, heightOnly: 19 947 px max 4, 0.77 -> 0.38 MB (the barrio 15.16 -> 7.58 MB), but the G-buffer GTX 1650 at 1785 MHz 0.202 -> 0.241 (+19 %; +37 % before 2b91e1db), Radeon 0.564 -> 0.687 (+22 %, 4/4), frame 10.050 -> 10.275 (+2.2 %). Relief alone 2 519 px max 2, Radeon G-buffer 0.576 -> 0.692, frame 4.900 -> 5.029. Both maps stay heightAndNormal.\n- **Kept:** assets.twinFormat 'auto' (default): normalOnly where every sheet with maps brings a normal map alone, heightAndNormal otherwise; heightOnly and heightAndHalfNormal stay opt-in (half the memory, a G-buffer about 20 % dearer). 'auto' against the commit before it: 0 px for normal, height and both on both backends. The values are words now ('auto', 'heightAndNormal', 'heightOnly', 'heightAndHalfNormal', 'normalOnly'; the letters A, B, C gone, an old letter warns and falls back to heightAndNormal; TWIN_FORMATS in spriteMaps.js holds the list once); the words against the letters 0 of 921 600 px in all 16 comparisons.\n- Tests: node 3725/0 and demos 149/0 on 37985b1b. The bench helpers twinPack.mjs, twinPackBarrio.mjs and timingRevs.mjs were left uncommitted.",
+      "commits": [
+        "f9c60545",
+        "64b8aee5",
+        "2b91e1db",
+        "545fb43d",
+        "37985b1b",
+        "21707e5e"
+      ]
+    },
+    {
+      "id": "R-2076",
+      "date": "2026-11-28",
+      "time": "13:09",
+      "timeFrom": "recorded",
+      "title": "Stopped: the maps' own work in the colour pass is about 0.05 ms on the Radeon (the rest is pixel depth, E-378); kept the guard that skips the twin page for frames without heights (normal or relief alone -3 to -4 % of colour sprites on the Radeon)",
+      "verdict": "kept",
+      "text": "The E-519 agent re-measured E-422 on opt/e519 (38e3f8f0 angleHlslDump --program sprite; 3cb88fee d3dShaderStats counts the instructions outside every block; 18a4e390 then 30b599dc the colour pass's guard), merged 21707e5e.\n- **Today's cost**, spriteMapsStressScene maps=both (glFrameRecorder --gpu-draws, WebGL): GTX 1650 at 1785 MHz colour pass 0.870 ms (R-1961's 0.859 holds), its pixel-depth opaque draw 0.425, edge draw 0.253; Radeon (Vega, Ryzen 7 4800H) 1.979, 0.969, 0.501.\n- **The maps' own work there is about 0.05 ms on the Radeon:** one read of the twin page a pixel and one texture-size lookup (the compiled HLSL reads the atlas once, its two reads merged). The rest of the pass is pixel depth itself (maps=0 turns pixel depth off: one program, no edge pass, 0.646 against 1.474 ms of colour sprites on the Radeon), E-378's and E-429's.\n- **Kept, the guard (30b599dc):** frames without heights (a normal or relief map alone) no longer read the twin page in the colour pass; the first version (18a4e390) nested the test and cost frames with heights +1.8 % on the Radeon, so 30b599dc tests the heights mark alone. Colour sprites against 3cb88fee: Radeon normal 1.492 -> 1.447 (-3.0 %), relief 1.482 -> 1.421 (-4.1 %), height 1.477 -> 1.476; GTX 1650 height 0.679 -> 0.678. Pictures 0 px on both backends.\n- **Real scenes:** Predator light3d crowd 2.5 hour 22 colour pass GTX 1650 2.511 ms (pixel-depth draws 1.053 + 0.893), Radeon 6.116 (2.591 + 2.041); the map read serves only the farm's frames there: about 0.06 ms (GTX) and 0.14 (Radeon) at most by the stress scene's share. Stopped: nothing real spends more on the maps.",
+      "commits": [
+        "30b599dc",
+        "21707e5e"
+      ]
+    },
+    {
+      "id": "R-2077",
+      "date": "2026-11-28",
+      "time": "13:55",
+      "timeFrom": "recorded",
+      "title": "Closed: with lighting.shadowsEnabled the sun map already darkens a sprite in a volume's shadow, as high as it reaches, on both backends (DX-SHADOW3D, E-531); the volumeShadows layer alone is floor-only by design",
+      "verdict": "superseded",
+      "text": "An agent did DX-VOLRECEIVE's step 0 on dx/volreceive from main dead08c0 (404be702 tests/bench/stressScenes/volumeReceiveScene.js: one setBox house drawn as a card and four people casting nothing, in the sun, deep in the shadow, at its far end, just past it; knobs ?shadows=map|layer, ?maps=1, ?pitch=, ?box=0, ?hour=, ?zoom=, ?backend=webgpu; b1b6bdff the guide's line on what a volume's shadow falls on, bible_of_weed_js.md and LAYER_ROUTING.md, whose example config has no shadowsEnabled), merged 9c064937. No engine code, no API.\n- **Captures** (16 h, headless Chrome on the GTX 1650; WebGPU confirmed, WebGL and WebGPU byte-identical in every pair), the person in the shadow's head/torso grey against the sun's 70/118: the map mode (lighting.shadowsEnabled), pitch 47, 31/54 on WebGL and WebGPU; with height maps (the 3D light) 36/63 on both; no pitch, no maps 31/54 (WebGL). The layer mode (shadowsEnabled false) with or without maps or pitch: not darkened, 69/119, both backends. A person half in is darkened as high as the shadow reaches (with height maps the line crosses the chest pixel by pixel); one just past the edge stays lit though its body overlaps the shadow on screen; the house's own box never darkens its sprite.\n- **Why no foot sample in the layer mode:** a house's or a car's foot sits on its box's front edge, and with the default sun (shadowAngleOffset pi) the floor just in front of every house is inside its own shadow: one sample there darkens every sprite with a volume and flickers as the camera moves. The map mode avoids it with the entity id each sprite carries (the G-buffer words) and each map texel's caster id. A correct layer-mode receive would need the G-buffer words in that mode (an upload a frame, E-448's opaque pass off on WebGL), a target holding each shadow texel's caster, and the foot sample in every colour program of the sprite batch and its WGSL twin (about 1.5-2 days), would darken a whole sprite from one floor point, and goes against E-531's one shadow path.\n- **Closed:** done by the sun map (DX-SHADOW3D, E-531); the layer mode floor-only by design. Captures (not kept in the repo): tests/results/volreceive-captures/side_by_side_layer_vs_map_webgl.png and its heightmaps and nopitch twins.\n- **Side finding filed as N-468:** under an oblique camera the two modes throw different shadow lengths (at 16 h, pitch 47, the map's about 1.2 times the layer's; without a pitch they nearly agree): the layer's projection ignores heightScaleY, the map divides by it; the map's shadow is also darker (it removes the sun's light; the layer's alpha follows Sun.shadowOpacity). Tests on b1b6bdff: node 3726/0, demos 149/0.",
+      "commits": [
+        "404be702",
+        "b1b6bdff",
+        "9c064937"
+      ]
+    },
+    {
+      "id": "R-2078",
+      "date": "2026-11-28",
+      "time": "14:04",
+      "timeFrom": "recorded",
+      "title": "Not kept: a particle row marked only when its statics changed works (marks 1-2x the rows sent, pictures identical) but the pack gains 0.01-0.04 ms a call by night and nothing seen in light3d; an unchanged particle row costs about 10-15 ns; the probe kept",
+      "verdict": "dropped",
+      "text": "An agent did E-566 on opt/e566 from main 440fe78d (87933d31 and f60617c4 the probe: marked against sent particle rows, a warm call with the unchanged particles' marks cleared, the GPU named, and --mode alternate: in one battle every other keyed frame with every particle row marked again, first calls on the same frames; 11d8976c the change), the probe merged 94bc72d1, the change not.\n- **Premise** (keyedPackProbe on 87933d31, Predator crowd 2.5, fresh battles, Playwright's Chromium on the Radeon (Vega, Ryzen 7 4800H); R-2070's probe numbers were on that GPU too, not the GTX 1650): marked particle rows a call / sent / unchanged, the pack's cold call: light3d WebGL 9 207 / 2 921 / 6 286, 3.23 ms; light3d WebGPU 9 574 / 2 593 / 6 980, 4.36 ms; night zoom 1 WebGL 3 559 / 553 / 3 006, 0.52 ms; WebGPU 4 472 / 727 / 3 745, 0.83 ms. The warm repeat suggested 0.43, 0.69, 0.18, 0.24 ms saved: an artifact of the calls' order. From the sittings' saves light3d holds 43-91 CPU particles and the night none.\n- **The change** (11d8976c, wasm/preRenderEmit.c): each keyed particle slot keeps a 32-byte record (scale, alpha, tint, texture, epoch, change frames); particle_key compares the row's statics against it; particle_mark keeps a change marked until Pixi draws past it, marks a particle entering the view (N-238) and every key while Pixi has no keyed frame; the records in a region after every other one (renderQueueMemory.js); engine.wasm 382 596 -> 383 806 bytes. Tests: each static alone, and Pixi's statics texture replayed over 120 random frames with skipped frames and particles leaving and re-entering the view (three broken kernels each fail them). Marks a call, light3d WebGL 4 862, 6 412 -> 3 799, 2 354 (sent 1 006, 1 368 -> 2 108, 1 294); night 3 238, 2 425 -> 449, 352.\n- **The pack** (--mode alternate on the change, Radeon, ms a call, every particle marked -> as marked): night WebGL 0.656 -> 0.615, 0.398 -> 0.384; night WebGPU 0.472 -> 0.444, 0.363 -> 0.333; light3d WebGL 2.927 -> 2.875, 2.226 -> 2.332; light3d WebGPU 3.697 -> 3.811, 2.897 -> 2.923; the method's A/A on the base +0.145 (WebGL) and -0.006 ms (WebGPU): light3d inside its noise. An unchanged particle row costs the pack about 10-15 ns.\n- **Not kept:** 0.01-0.04 ms a call by night, nothing seen in light3d, and pre-render takes a 32-byte record read a particle row (about 9 000 in light3d) for it. Pictures were 0 px (particleCaptureScene, dxCaptureScene default and hour=22, both backends); node 3727/0, demos 149/0.\n- **Found on the way, filed as N-469:** the decorations' and LiquidFun's rule (change_mark) moves a key's change frame forward on every repeated mark, so with Pixi a frame behind the emit a key that changed once stays marked every later frame (the change's first build: 5 569 marked, 1 296 sent).\n- Open: the pack's gap to its kernel in light3d is not the particles: with every mark cleared the warm call is 0.58 ms on WebGL and 2.0 on WebGPU (of 2.84 and 3.72 with marks); the rest is about 7 000 marked sprite rows (about 4 000 texture-only) and, on WebGPU, the poses gathered in draw order (E-567).",
+      "commits": [
+        "87933d31",
+        "f60617c4",
+        "11d8976c",
+        "94bc72d1"
+      ]
+    },
+    {
+      "id": "R-2079",
+      "date": "2026-11-28",
+      "time": "14:47",
+      "timeFrom": "recorded",
+      "title": "Part 2 kept: one command encoder a frame on WebGPU, submitted every 4 passes and at the frame's end (light3d 10 -> 3 submits; GTX 1650 GPU process -30 %, GPU span 9-10 -> 7.2 ms; Radeon drawn frames level, the GPU done earlier); the single submit cost the Radeon 2 % of its drawn frames",
+      "verdict": "kept-hygiene",
+      "text": "An agent did E-464's next step on opt/e464b from main a37e7565 (4f80385a the tool: webgpuFrameRecorder counts what one encoder a frame would have to submit early; a87cbdd2 the change; fffa2f6a the early-submit policy), merged f5893c8b. All on WebGPU; light3d is Predator crowd=2.5&light3d=1.\n- **Premise, corrected:** E-516's 0.665 ms of encoders, finish and submit held the render-target bind (0.35 ms): 0.31 ms a frame in light3d, 0.27 by night. The renderer untraced is 4.3 ms from the save and 5.7 fresh in light3d, 2.3 by night: under the floor. A plain page of 10 tiny passes (Chrome 158, GTX 1650): an encoder and a submit a pass 69-72 us, one submit 52-53, one encoder 44 (about 2.6 us a render call). On the old code one encoder would have had to submit early 4 times a frame in light3d (3 from Pixi's uniform batch, rewritten from offset 0 in every render call; 1 the lamp tiles written again by lampMap._drawVolumes after the keyed lamp map read them), 2.2 by night.\n- **The change:** src/render/webgpu/frameEncoder.js: pixiWorker.update() opens a frame, every render call records into one encoder; a queue write, destroy or map of something an earlier call used submits first (between passes the encoder as it stands; inside a pass it ends the pass, submits, begins it again loading its contents and sets pipeline, buffers, bind groups and stencil again); a small uniform write repeating the buffer's bytes is dropped. The statics scatter's compute pass records into the frame's encoder (staticsScatterGpu.js). Pixi patched (scripts/buildPixi.mjs patchPixiFrameEncoder: the encoder system, the batch adaptor's texture group, the uniform batch keeping its offsets for the frame, uploading only what each call added, twice as big). Tests: tests/node/frameEncoder.test.js on Pixi's real encoder system and uniform batch.\n- **Single submit at the frame's end (a87cbdd2):** light3d 10 -> 2 submits a frame, 248 -> 221 WebGPU calls; by night 6.1 -> 1, 151 -> 131. Chrome's GPU process (CrGpuMain, gpuProcessTrace ABAB) GTX 1650 light3d 328, 246, 413, 294 -> 233, 179, 211, 207 ms/s (median -33 %), by night 270.5, 201.2 -> 120.5, 123.5; Radeon (Vega, Ryzen 7 4800H) light3d 490.1 -> 464.4 median (-5.3 %, 3 of 4), PutChanged a third lower but Present 162, 185, 164, 122 -> 227, 214, 219, 235 ms/s. The Radeon's drawn fps (runPredatorAbab --owner presented, from the save) 54.29, 54.19, 52.98, 53.48 -> 52.99, 53.73, 52.09, 52.26 (-2.0 %, fewer in 4 of 4): not kept this way.\n- **Kept, the policy (fffa2f6a):** after a render call the frame's encoder is submitted once it holds 4 passes (SUBMIT_AFTER_PASSES, an internal constant): light3d 3 submits a frame, by night 2. Radeon drawn 53.58, 52.49, 53.79, 53.79 -> 53.79, 52.98, 53.58, 52.69 (paired +0.0 %), presented 60; frame start to GPU done 55.5, 46.6, 47.6, 45.8 -> 44.9, 44.8, 44.9, 45.3 ms (earlier in 4 of 4); GTX 1650 drawn 59.99, 59.79 -> 59.99, 59.89. The GTX 1650's GPU span (webgpuFrameRecorder --gpu-passes, first pass begin to last end) 10.04, 8.96 -> 7.20, 7.27 ms with the passes summed level (6.65, 6.63 -> 6.61, 6.67): the gaps between submits gone. CrGpuMain light3d GTX 1650 -34.0, -26.4, -11.6, -49.8 % (257.3 -> 181.2 median, -29.6 %); Radeon +3.0, -1.8, +3.0, -4.7 % (508.6 -> 509.9): PutChanged about 279 -> 184, Present about 120 -> 225 (likely waiting).\n- **The renderer's STEP_MS - WAIT_MS** (ABAB, GTX 1650, below the floor in every sitting, NEUTRAL): light3d from the save 4.28 -> 3.75, fresh 5.73 -> 5.88 (ACTIVE_PARTICLES 645 -> 825), night fresh 2.33 -> 1.93. The frame encoder's own JS about 0.09 ms a frame; encoders, finish and submit 0.30 -> 0.14.\n- Pictures (compareCaptures --vs 4f80385a --headless, WebGPU): dxCaptureScene default and hour=22, faceLightScene, particleCaptureScene, light3dCompareScene still=1, houseLightScene hour=22: 0 of 921 600 px; WebGL dxCaptureScene default and hour=22 0. The barrio (buenosAiresScene) in lockstep (lockstepVisual, 90 injected steps, dayMinutes=0): change against base 3 933 px by day where base against base reads 3 935 (a fountain and the panel's figures), 65 849 against 65 630 at hour 22. Tests on fffa2f6a: node 3733/0, demos 149/0.\n- Open: the lamp tiles cost light3d one early submit a frame (double-buffering that texture in lampMap.js removes it); a submit from another encoder while a pass is open goes through unflushed (counted: 0 in Predator).",
+      "commits": [
+        "4f80385a",
+        "a87cbdd2",
+        "fffa2f6a",
+        "f5893c8b"
+      ]
+    },
+    {
+      "id": "R-2080",
+      "date": "2026-11-28",
+      "time": "16:42",
+      "timeFrom": "recorded",
+      "title": "Fixed: change_mark keeps a key's change frame unless its statics change or it enters the view; decoFixedStressScene's keyed decorations marked 4 400-6 500 -> about 450 a call, the pack 0.43-0.70 -> 0.15-0.17 ms on the Radeon",
+      "verdict": "kept",
+      "text": "The E-566 agent fixed N-469 on fix/n469 from main 38b84db4 (30079d76 decoFixedStressScene ?pack=pixi, Pixi packing and sorting so frames and decorations go keyed, with an off-screen sprite keyed frames need, and ?backend=webgpu; 4cb09055 that knob read through WEED.params, since location.search inside a worker is the worker script's URL; b23bae74 the fix), merged to main.\n- **The fix** (wasm/preRenderEmit.c change_mark): a key's change frame moves only when its statics change or it enters the view, as the sprites' rule; it is still marked on its first row of every frame until Pixi draws past that frame, and every key is marked while Pixi has no keyed frame yet. engine.wasm 382 596 -> 382 666 bytes. Tests (preRenderEmitWasm.test.js): with Pixi a frame behind, a decoration and a LiquidFun particle that change once are marked that frame and the next, then not (the old kernel fails it); with Pixi stalled before a change the key stays marked until Pixi draws past; Pixi's statics copy replayed over 100 frames, three seeds, random changes, Pixi 0-3 frames behind and skipping, keys leaving and entering the view.\n- **Before -> after** (keyedPackProbe --mode time, 4cb09055 against b23bae74, 2 runs a side alternating, Playwright's Chromium on the Radeon (Vega, Ryzen 7 4800H); deterministic scenes, same rows both sides): decoFixedStressScene1W ?pack=pixi&pan=1&zoom=0.75 (12 490 decoration rows a call, decorations entering the view every frame) WebGL decorations marked 4 407, 6 456 -> 451, 457, the pack 0.539, 0.682 -> 0.148, 0.147 ms a call; WebGPU 6 266, 3 973 -> 450, 447, 0.695, 0.433 -> 0.164, 0.174. liquidFunQueryStressScene (19 659 keyed LiquidFun rows, the fluid in view, statics never changing): 0 rows marked on either side, the pack 0.081, 0.103 -> 0.096, 0.116 (WebGL), 0.151, 0.167 -> 0.158, 0.128 (WebGPU). liquidFunStressScene and liquidFunBodyCouple don't key their particles; no scene has keyed LiquidFun particles changing or entering the view: that side is proven by the tests only. Predator's keyed decorations are never marked (its camera holds still).\n- Pre-render: the same reads and writes as the old rule minus one conditional store; no sitting. Pictures (compareCaptures --vs 4cb09055 --headless): particleCaptureScene, dxCaptureScene default and hour=22, both backends: 0 px (LiquidFun moves: an A/A differs as much as base against fix). Tests on b23bae74: node 3728/0, demos 149/0, buildWasm --check clean.\n- The window the owner saw during the run (renderer: \"entity classes not loaded: DecoFixedSprite\") was the scene knob reading location.search in a worker (fixed in 4cb09055). Tool idea: keyedPackProbe could stop at the first page error instead of waiting 90 s.",
+      "commits": [
+        "30079d76",
+        "4cb09055",
+        "b23bae74",
+        "e90812f9"
+      ]
+    },
+    {
+      "id": "R-2081",
+      "date": "2026-11-28",
+      "time": "16:42",
+      "timeFrom": "recorded",
+      "title": "Fixed with the Sun's one shadow model: a sunProjected layer's shadow takes the map's length (1/tan elevation capped by shadowMaxLengthRatio, the camera's heightScaleY) and darkness (the sun's share of the floor's light); shadowMinLengthRatio and shadowStretchAlphaFactor retired; sunStreetScene's sun up to 70 degrees (the owner's choice)",
+      "verdict": "kept",
+      "text": "Two agents did N-468 on fix/n468 (weed-volreceive) from main 1e98b78f: 55862001 volumeReceiveScene places its people where the map lands the roof; 073cd5d7 the layer's projection made the map's (sunProjectedShift in src/render/sunShadowMap.js from towardsSunInFloor and volumeShiftFromTerms, customLayers.js feeds setSunShadow; sunProjectedShift.test.js compares the real layer code with the real map code at every quarter hour from 5 to 19 h under 5 cameras); e9bd8bf9 docs; then the owner's \"usá tu criterio\" on the Sun's shadow knobs: 6d2aeda8 volumeReceiveScene ?maxElevation=; 2f9bb033 Sun.shadowOpacity = shadowAlpha x the sun's share of the floor's light (the sun's intensity x its colour's luminance against baseAmbient and the night light; lamps left out; the scene writes lighting.baseAmbient into the Sun's buffer, a new word BASE_AMBIENT, F32 22 from the reserved words); fe4ecb0a Sun.shadowLengthRatio = the map's length (1/tan elevation capped by shadowMaxLengthRatio, sunMapTerms' float32 steps; matches the light pass to 1e-6 at every hour); e1c08f1c shadowMinLengthRatio and shadowStretchAlphaFactor removed (RETIRED_CONFIG_KEYS with what to do instead; their buffer words left free, no field moves; dropped from Predator, lightBenchScene, sunStreetScene, checkScene and two stress scenes, all drawn with the map, which read neither); db83979d shadowOpacity works from the floor as drawn (the light pass clamps each channel at 1), and the map's gate reads Sun.shadowAlpha > 0. 7e6a66d4 sunStreetScene's sun up to 70 degrees (a noon shadow 0.36 of a caster's height; every shadow of the day longer, houses 1.98 heights against 1.46 at 16.5 h): the owner chose it on the pictures, merged with the rest as 8273db82.\n- **Cause:** the layer moved a vertex by h x Sun.shadowLengthRatio x (shadowDirX, shadowDirY), a straight line between the two ratios over the elevation that ignored the camera; the map reads h screen px as h / heightScaleY px of height and lands it along 1/tan(elevation) capped at shadowMaxLengthRatio. The layer was about 1.2 x short at pitch 47 and 1.10 x long at 45 degrees without a pitch, much too short at 17 h.\n- **Length** (volumeReceiveScene, the shadow's far end from the wall, screen px, before / after / map): pitch 47 16 h 229 / 276 / 277; pitch 0 16 h 229 / 208 / 209; pitch 47 17 h 352 / 410 / 411; pitch 0 17 h 264 / 312 / 313.\n- **Darkness** (the floor in shadow as a share of the sunlit floor, WebGL and WebGPU alike, layer before / after / map): 9 h 0.620 / 0.447 / 0.446; noon (maxElevation 70) 0.537 / 0.502 / 0.498; 16 h 0.690 / 0.454 / 0.456; 17 h 0.754 / 0.492 / 0.493; 18.5 h 0.835 / 0.599 / 0.601. volumeStressScene 9 h 0.675 -> 0.627. A black layer keeps the sun's tint inside the shadow, the map the ambient's colour. At dusk near a lamp the layer is darker (it darkens the lamp's light too: at 19 h, ambient 0.2 and a lamp adding 0.5, the layer takes 34 %, the map about 15 %).\n- **Pictures** (compareCaptures --vs e9bd8bf9 --headless, both backends): 0 px in dxCaptureScene default and hour=22, light3dCompareScene still=1, houseLightScene hour=22, faceLightScene, sunMeshParityScene bar=volume, and volumeReceiveScene's map mode at 9, 12, 16, 17, 18.5 h; on purpose: volumeReceiveScene layer 22 821 to 102 294 px by hour, volumeStressScene api=volume and api=mesh 915 546 px (max delta 12). Captures (not committed): tests/results/n468-captures/ and tests/results/sunapi-captures/.\n- Tests on 7e6a66d4: node 3733/0, demos 149/0. Notes: old save files restore 0 into BASE_AMBIENT, so a layer shadow restored from an older save is slightly darker until the scene loads again; Sun.shadowMaxLengthRatio reads 1.0 without a buffer where the config's default is 2; tests/bench/falseSharingAudit.mjs points at sun.js by line number (stale before this work).",
+      "commits": [
+        "073cd5d7",
+        "2f9bb033",
+        "fe4ecb0a",
+        "e1c08f1c",
+        "db83979d",
+        "7e6a66d4",
+        "8273db82"
+      ]
+    },
+    {
+      "id": "R-2082",
+      "date": "2026-11-28",
+      "time": "17:03",
+      "timeFrom": "recorded",
+      "title": "Measured: WebGL wins or ties on the GTX 1650 in every owner scene and on the Radeon in the fill-heavy ones (bunnyMark -38 %/-30 % drawn frames on WebGPU, gpuGalaxy -25 % on the Radeon); WebGPU wins Predator on the Radeon (+3..+17 % frames); recommend default 'webgl', the owner decides",
+      "verdict": "note",
+      "text": "An agent measured WebGL against WebGPU on main 3d3790e0 (after E-464 part 2) for DX-BACKENDDEFAULT; tools on bench/backenddefault (858da18a ?backend=webgpu for Boids and liquidFunStressScene, WebGL still their default; fdb29d0d --channel chrome|chromium for webgpuFrameRecorder and loadWaterfall). Integrated runner --src --headed, 10 s warm-up and 10 s window at 1920 x 1080, WebGL then WebGPU back to back, 2 rounds a side (4 for Predator); glFrameRecorder --gpu-draws (the draws summed) for WebGL, webgpuFrameRecorder --gpu-passes (passes summed, the frame's span) for WebGPU; gpuProcessTrace; loadWaterfall 2 cold runs. Medians (ranges in tables.md in the scratchpad's backend/).\n- **GTX 1650 (installed Chrome), renderer ms WebGL / WebGPU, drawn fps:** Predator day 3.81 / 4.52, 60.0 / 59.8; Predator light3d night 4.03 / 5.89 (WebGPU dearer +36..+61 % in 4 of 4 pairs), 60.0 / 59.8, GPU 5.77 draws / 6.08 passes at 1785 MHz; barrio night 1.62 / 2.09; Boids 0.44 / 1.00; bunnyMark 4.53 / 5.25, drawn 60.0 / 37.2 (GPU 38 % against 99 % busy; passes 15.61 over a 25.12 ms span); gpuGalaxy 1.02 / 1.26, drawn 60.0 / 57.4; LiquidFun 0.49 / 1.04. WebGPU's renderer dearer in 13 of 16 pairs.\n- **Radeon (Vega, Ryzen 7 4800H; Playwright's Chromium):** Predator day renderer 6.23 / 5.02, drawn 55.2 / 58.3, GPU process 663 / 439 ms/s; Predator light3d night 13.17 / 11.54, drawn 31.0 / 34.5 (WebGPU cheaper in 8 of 8 pairs, -3..-31 %, more frames in 8 of 8, +3..+17 %); barrio 1.12 / 1.32; Boids 0.30 / 0.33; bunnyMark drawn 20.7 / 14.5 (passes 27.33 over a 65.07 ms span); gpuGalaxy drawn 31.0 / 23.3 (GPU work 15.93 draws / 16.18 passes, span 39.58); LiquidFun level.\n- **First frame** (2 cold runs): WebGPU 1.3-1.5 s sooner in the barrio, 0.4 s in gpuGalaxy, 0.6 s later in Predator day on the GTX, others within 0.2 s.\n- **Pictures:** nothing failed or rendered wrong on either backend; run screenshots agree within about 1 % in mean and top-tenth brightness; still scenes WebGL against WebGPU (GTX, headless): dxCaptureScene 22 h 75 px (max 49), 12 h 74 (max 95), houseLightScene 22 h 1 127 (max 18), light3dCompareScene still=1 371 383 px mostly 1-3 levels (413 at 16 or more; mean 14.55 against 14.56).\n- **Recommendation (the agent's, mine too): default renderer.backend 'webgl', WebGPU where a scene needs compute.** Fill-heavy scenes lose a lot on WebGPU on both GPUs (bunnyMark -38 % frames on the GTX, -30 % on the Radeon; gpuGalaxy -25 % on the Radeon), WebGL is never worse for the player on the GTX, and choosing by adapter fails (the Radeon that wins Predator on WebGPU loses 25-30 % of frames in bunnyMark and gpuGalaxy). Predator, the barrio, bunnyMark, Boids and LiquidFun pin 'webgl' already; gpuGalaxy is the owner scene on the default. A default change is API: the owner's call.\n- **Found:** WebGPU leaves the GPU idle inside its frames in GPU-bound scenes (the spans above): filed as E-568.",
+      "commits": [
+        "858da18a",
+        "fdb29d0d"
+      ]
+    },
+    {
+      "id": "R-2083",
+      "date": "2026-11-28",
+      "time": "18:21",
+      "timeFrom": "recorded",
+      "title": "Done (the owner's OK on R-2082): renderer.backend unset draws with WebGL, or WebGPU where the scene needs it (a compute layer, a WGSL-only look) with one console line; 'webgl', 'webgpu', 'auto' unchanged; gpuGalaxyScene takes the default",
+      "verdict": "kept",
+      "text": "An agent built it on dx/backenddefault from main cd8b719d (71f9bd42 the change: normalizeRendererBackend returns null for unset; resolveDefaultRendererBackend gives 'webgl', or 'webgpu' when a layer has shader.compute or a look with only a WGSL version, by the same detection as 'auto' (lookHasWgsl became lookVersions {wgsl, glsl}, 'auto' unchanged), with one console.info line saying why; scene.init resolves it right after 'auto', before bootSceneWorkers; RENDERER_DEFAULTS.backend null keeps the key known to the config check and keeps an explicit 'webgl' + compute an error; types, bible_of_weed_js.md, COMPUTE_LAYERS.md, README; tests/node/rendererBackendDefault.test.js on real code including Scene.init with stub workers; 1271cf90 gpuGalaxyScene leaves the backend unset unless ?backend= is given). Scenes that relied on the default: colliderRotationScene and parentStressScene (WebGPU -> WebGL), gpuGalaxy (by 1271cf90); captures on both backends look the same, no page errors; BurningBoxes with its backend removed went WebGPU (layer \"fire\" has a compute shader), BadPiggies went WebGPU (layer \"water\"'s look shader has only a WGSL version). Tests: node 3751/0, demos 149/0, bundles 373/0 each. Re-measure the default if E-568 (WebGPU frames leaving the GPU idle) changes WebGPU's numbers.",
+      "commits": [
+        "71f9bd42",
+        "1271cf90",
+        "05485fb6"
+      ]
+    },
+    {
+      "id": "R-2084",
+      "date": "2026-11-28",
+      "time": "18:25",
+      "timeFrom": "recorded",
+      "title": "Premise wrong (R-2082 compared ms a tick with ms a drawn frame): per drawn frame the passes fill 90-95 % of the GPU period; the idle sits before each frame's first pass; 3 frames in flight closes most of it but costs the renderer +18.5 % and every worker about +20 % on the Radeon: not kept; WebGPU's real losses are GPU work (E-569, E-570)",
+      "verdict": "dropped",
+      "text": "An agent worked E-568 on opt/e568 from main cd8b719d. Kept: the tool, ebecb804 (webgpuFrameRecorder prints a drawn frame's GPU timeline; the per-tick figure is labelled as one). The fix it tried, three WebGPU frames in flight (6ddfbe5d, left on opt/e568-fl3), is not kept. All WebGPU; GTX 1650 = installed Chrome 158, Radeon = Vega in the Ryzen 7 4800H, Playwright's Chromium 151.\n\n- **Premise, corrected.** R-2082 set \"passes\" (ms a tick: the ticks the frame pacer skips count too) against the span (ms a drawn frame). For a drawn frame, bunnyMark and gpuGalaxy draw one pass, and that pass is the whole span: bunnyMark 24.8-25.2 ms on the GTX 1650 and 64-70 on the Radeon, gpuGalaxy 39.6-39.9 on the Radeon. Predator crowd=2.5&light3d=1&hour=22 on the Radeon: 20.2-24.7 ms of passes in a 21.4-25.8 ms span, with 0.8-1.1 ms of gaps between its 2.6-3 submits and 0.1 inside command buffers.\n- **Where the GPU does wait:** before each frame's first pass, measured from the previous frame's last pass. bunnyMark on the GTX: a steady 1.2 ms (the 4.9 MB of instance copies queued before the submit); the GPU spends 93-95 % of its period in passes. bunnyMark on the Radeon: median 3.1-3.2 ms, mean 5-7 ms, 91-93 %. gpuGalaxy on the Radeon: median 2.2-2.3, mean 3.3-4.4, 90-92 %. Predator on the Radeon: median 1.6-3.2, mean 6.7-9.7 with a long tail, 69-76 %. From the frame before last's onSubmittedWorkDone to the next frame's first submit, the worker takes a median of 14 ms (bunnyMark, GTX), 16-17 ms (bunnyMark, Radeon), 10-11 ms (gpuGalaxy, Radeon) and 20-23 ms (Predator, Radeon), mostly waiting for the next display tick. Chrome's CrGpuMain sits mostly blocked in DXGISwapChainImageBacking::Present: 412 of 498 ms/s for bunnyMark on the GTX, 723 of 780 on the Radeon, 299 of 541 for Predator on the Radeon. The GPU process's \"ms/s\" in R-2082 is mostly that wait, not work.\n- **Where WebGPU's frames really lose:** in the GPU work itself. bunnyMark has no E-448 opaque pass on WebGPU (it is WebGL-only): one blended pass of 25 ms against WebGL's 5.0 ms of draws on the GTX. gpuGalaxy's eight additive draws cost 9.3-10.8 ns an instance on the Radeon against WebGL's 7.5-8.5 ns, 40.7 against 30.7 ms a drawn frame (--split-passes: the clear and the pass ends are about 0, so the cost is in the draws).\n- **Tried, not kept: WEBGPU_FRAMES_IN_FLIGHT = 3.** Timeline: the GPU's period in passes rose from 93-95 to 95 % (bunnyMark, GTX), 91-93 to 95 % (bunnyMark, Radeon), 90-92 to 94 % (gpuGalaxy, Radeon) and 69-76 to 80-81 % (Predator, Radeon). runPredatorAbab --owner presented, --vs ebecb804 --hyp-rev 6ddfbe5d, 3 pairs:\n  - bunnyMark, Radeon: drawn 14.1 -> 14.9 fps (+5.7 %, 3/3). Renderer 6.375 -> 7.571 ms (+18.5 %, 3/3 worse). Presented 32.2 -> 26.5 fps.\n  - gpuGalaxy, Radeon: drawn 23.0 -> 24.3 fps (+5.7 %, 3/3). Presented 55.5 -> 45.6 fps.\n  - Predator light3d night, Radeon (from the save): drawn 50.9 -> 55.7 fps (+8.3 %, 3/3). Spatial +22.9 %, physics +19.8 %, preRender +24.3 % (3/3 each; about 0 against the other workers, so every worker slowed alike: the APU's CPU slows when its GPU works more). Renderer 4.14 -> 5.92 ms.\n  - bunnyMark, GTX: drawn 37.8 -> 38.4 fps (+1.3 %). gpuGalaxy, GTX (2 pairs): 59.7 -> 60.0 fps.\n  - CrGpuMain blocked in Present: 412 -> 869 ms/s (bunnyMark, GTX), 723 -> 872 (bunnyMark, Radeon), 299 -> 390 (Predator, Radeon).\n- **Suites on ebecb804:** node 3745/0, demos 149/0. **Pictures:** not captured. The kept commit changes only tests/bench and one node test, so it cannot change a picture.\n- **Open:**\n  - E-448's opaque pass on WebGPU (bunnyMark: 25 against 5 ms of GPU a frame on the GTX).\n  - The per-instance cost of gpuGalaxy's WebGPU particle draw on the Radeon (+24-35 %).\n  - Drawing a paced frame as soon as the frame before last reports done, instead of at the next tick. This keeps two frames in flight; untested, and on the APU it would likely meet the same CPU slowdown.\n  - bunnyMark's 4.9 MB a frame of writeBuffer through a mapped staging buffer (E-488's route), to save the CPU side.",
+      "commits": [
+        "ebecb804",
+        "6ddfbe5d"
+      ]
+    },
+    {
+      "id": "R-2085",
+      "date": "2026-11-28",
+      "time": "19:08",
+      "timeFrom": "recorded",
+      "title": "Design B kept: the keyed pack keeps the texture word in a dense array, one word a key (Predator crowd 2.5 light3d -0.38 ms a call on WebGL on the Radeon; WebGPU level, bound by its pose gather); the frame computed on the GPU (design A) parked: it changes when animations advance",
+      "verdict": "kept",
+      "text": "An agent did E-361 on opt/e361 from main e90812f9 (23bb7788 and c70a20b1 keyedPackProbe: stop at the first page error or the engine's fatal overlay; sprite rows by mark and what each sent; --mode texalternate rotating frames as marked, with texture-only marks cleared (their words sent as the pack would) and with the same keys rewritten unchanged, since the clearing pass itself warms the key lines; 4ff78dc6 gpuPackKeyedMicrobench --evict and a dense texture-word array; 41dc5c4f texalternate through the dense array; e4e5f53d the change), merged to main.\n- **Step 0** (Predator crowd 2.5, Playwright's Chromium on the Radeon (Vega, Ryzen 7 4800H), a call about a frame): light3d fresh WebGL 43 950-46 871 rows, 3 608-3 773 texture-only marks (1 870-2 117 sent), full marks 5-6 sent whole and 1 027-1 346 texture word only, texture-only marks' cost 0.375 and 0.327 ms of 2.5-3.0 ms calls; WebGPU 0.490 and 0.339; by night 0.011-0.086 ms; from the save light3d 0.208 / 0.096. A row's position never marks its key: animation drives almost every sprite mark; only 5-7 rows a frame need anything else; about half the texture-only marks send nothing (a change re-marked while Pixi lags). Each costs about 90-130 ns, one cache miss: the held words (Pixi's copy of its statics texture) are 48 bytes a key over about 11 MB (about 237 000 keys).\n- **Design A (the frame computed in the vertex shader) parked:** the CPU's clock advances a sprite only while it is drawn and at most a frame a pre-render frame, so a closed form changes when animations advance (off screen, long frames); Predator's walkers set a new speed every tick (N-170), each a full 64-byte statics update; the CPU clock stays anyway (onAnimationEnd, frames of different sizes re-cull); the statics row's 12 words are full.\n- **Design B kept (e4e5f53d):** wasm/gpuPack.c pack_keyed keeps the texture word in a dense array, one 32-bit word a key (renderQueueMemory region pixiKeyHeldTex after every other one, about 950 KB at 237 000 keys): a texture-only mark reads one word; a full mark compares its other 11 words against the held row and its texture word against the array; byte 0 keeps the old rule. gpuPackClient.js passes it, pixiWorker.js and two lines of instancedSpriteBatch.js wire it. engine.wasm 382 666 -> 384 230 bytes. Tests: the E-492 model also with the dense array; 40 random frames packed both ways must give the same updates, texture updates, slots and held words (dropping the dense write or the texture updates' writes fails them); the region's place, zeroing and reservation.\n- **Before -> after** (41dc5c4f against e4e5f53d, alternating, fresh battles, Radeon): texture-only marks' share of a call WebGL 0.580, 0.456 -> 0.338, 0.143 ms; WebGPU median 0.462 -> 0.307 (5 runs a side); the whole call WebGL (texalternate) 3.304, 3.224 -> 2.880, 2.799, (--mode time) 3.115, 3.157 -> 2.843, 2.546; WebGPU 3.474, 2.893, 2.139, 3.082, 2.507 -> 3.375, 3.236, 2.503, 2.384, 2.602. Fitted to rows and full marks with the change as a term: WebGL -0.38 ms (8 runs, residual 0.08), WebGPU -0.01 ms (20 runs, residual 0.10): WebGPU's call is bound by gathering poses in draw order (E-567). By night 0.04-0.12 ms on both sides. The renderer's STEP_MS is under the floor in Predator: judged by the probe. The microbench (Chrome 158, 44 000 rows, caches evicted or not) shows no difference either way: it does not reproduce the scene's held rows.\n- Pictures (compareCaptures --vs 41dc5c4f --headless): particleCaptureScene, dxCaptureScene default and hour=22, both backends: 0 px. Tests on e4e5f53d: node 3738/0, demos 149/0, buildWasm --check clean.",
+      "commits": [
+        "23bb7788",
+        "c70a20b1",
+        "4ff78dc6",
+        "41dc5c4f",
+        "e4e5f53d",
+        "171b6908"
+      ]
+    },
+    {
+      "id": "R-2086",
+      "date": "2026-11-28",
+      "time": "19:51",
+      "timeFrom": "recorded",
+      "title": "Step 0 again: the screen's pass is 2.25-2.81 ms on the GTX 1650 (was 5.87) and 3.24-3.57 on the Radeon in Predator crowd 2.5, mostly pixels; E-448's opaque pass is off under pixel depth; leads filed as E-571, E-572, E-573",
+      "verdict": "note",
+      "text": "An agent re-measured E-400 on main 171b6908 (e5297521 and dfdc94c9: glFrameRecorder --overdraw, sampling pre-render's queue and summing each row's quad on screen by row type, the frame's full size and the trimmed rectangle the sprite programs draw, from Pixi's texture LUT). glFrameRecorder --gpu-draws at 1920 x 1080, 4 s after 15 s; the GTX 1650 sat at P3 (420-810 MHz, 24-38 % busy) in every run; the Radeon (Vega, Ryzen 7 4800H) through Playwright's Chromium; each run repeated with the screen's draws under a 1-px scissor (the difference is the pixels' cost).\n- **The screen's pass today** (by day): Predator crowd 2.5 at its default zoom 0.216 GTX 2.25-2.81 ms (86 % pixels), Radeon 3.24-3.57 (89 %), all draws a frame 4.6-5.5 / 6.7-7.1; at zoom 1 2.99 / 2.66 (95 %), all draws 5.5 / 5.4; the barrio at 13 h 1.79 (71 %) / 2.13 (84 %), all draws 3.6 / 4.4. The row's 5.87 ms of 2026-11-16 is now 2.25-2.81 on the GTX.\n- **Where it goes:** Predator at 0.216: the people, one draw of 35 000 instances, 1.63 (GTX) / 1.86 ms (Radeon), 82-83 % pixels; their quads cover 3.96 screens, the trimmed rectangles drawn 2.15, solid texels 0.77 (E-448's count); the cached floor's copy 0.17 / 0.35, the light composite 0.15 / 0.47, the unshaded composite 0.17 / 0.20, decal tiles 0.12 / 0.36. At zoom 1 the people 2.14 / 1.39 (4.51 screens), decal tiles 0.22 / 0.39. The barrio: decorations and people 0.67 / 0.81 (6.66 screens of decorations), the floor 0.27 / 0.26, the light-edge composite five full-screen draws 0.63 / 0.72 (the stencil mark 0.06, the floor's light 0.19-0.24, the entities' light 0.19-0.22, two unshaded halves 0.08-0.11 each). Quads a screen pixel: 2.5 (Predator 0.216), 7.3 (zoom 1), 6.9 (barrio).\n- **E-448's opaque pass takes nothing here:** it is off wherever pixel depth or the G-buffer is on (instancedSpriteBatch's _opWanted needs no pixel depth and no gbuf), which covers Predator and the barrio. An opaque front-to-back pass under pixel depth is E-378's parked colour work: about -25 % of the people's draw at zoom 1 (-0.5 ms GTX at its low clock, -0.35 Radeon), nothing at 0.216 (0.77 screens of solid texels over 35 000 rows).\n- **Filed:** E-573 the barrio's light-edge composite in one quad (about -0.3 ms both GPUs, lightEdges.js), E-571 tighter outlines for people's frames (only 36 % of the drawn rectangle is solid; speculative), E-572 decal tiles folded into the cached floor while they don't change (up to -0.36 to -0.39 ms on the Radeon; needs the change rate). Nothing else left blended could go opaque: the other screen draws are full-screen composites, bandwidth-bound.",
+      "commits": [
+        "e5297521",
+        "dfdc94c9"
+      ]
+    },
+    {
+      "id": "R-2087",
+      "date": "2026-11-28",
+      "time": "20:05",
+      "timeFrom": "recorded",
+      "title": "G-buffer step kept: with pixel depth the pass draws frames without heights with their vertex's depth where instances are few and large (1024 texels an instance and up), the original program elsewhere; houseLight -18.5 % on the Radeon, about -30 % on the GTX 1650; Predator and the barrio unchanged; step 2 (nearest first) not kept",
+      "verdict": "kept",
+      "text": "An agent did E-378's G-buffer step (R-2073's next) on opt/e378-gbuf, then a clean branch opt/e378-gsplit from main fef78154 (8bcf308a compareCaptures --gbuf, reading the face map and ids map back byte for byte on both backends; 1696a993 step 1; f7fc38e2 the pay rule), merged b5c0897d. opt/e378-gbuf (with step 2 and the parked colour-pass work) and opt/e378 stay parked.\n- **Finding:** with pixel depth the G-buffer pass had no vertex-depth twin: it wrote gl_FragDepth for every fragment (gbufDepthFragment/gbufDepthWgsl through _makeAux AUX_GBUF), so no fragment got early depth whatever the order.\n- **Premise** (main, painter order, glFrameRecorder --gpu-draws, WebGL; fill = the pass minus the same draw under a 1-px scissor): Predator crowd=2.5&light3d=1&hour=22 GTX 1650 0.525 / 0.31 ms (1785 MHz), Radeon (Vega, Ryzen 7 4800H) about 2.0 / 1.5; barrio hour=22 GTX 0.300 / 0.19 (840 MHz), Radeon 0.696 / 0.59; houseLight hour=22 0.866 / 0.85 (765 MHz), 0.865 / 0.86. Slots without heights: Predator 33 465 of 35 253 (no faces, 59 % of fragments), barrio 10 319 of 11 665 (95 %), houseLight 171 of 177 (96 %).\n- **Step 1 (kept):** the pass as two programs: frames without heights take their depth from the vertex (AUX_GBUF_VDEPTH), the rest keep per-pixel depth; each program drops the other's instances at the start of its vertex shader. houseLight GTX 0.84 -> 0.51-0.56, Radeon 0.92 -> 0.72-0.81; Predator GTX 0.53 -> 0.56-0.60 (worse: its 33 000 small vertex-depth sprites are vertex-bound and the second program costs a vertex pass); barrio Radeon level to +15 % (noisy).\n- **The pay rule (kept, internal):** the two programs only from 1024 G-buffer texels per instance this frame, off below 768 (the last answer kept between); otherwise AUX_GBUF_WHOLE, the original program; lighting.js passes the target's texels. houseLight about 11 700 texels an instance (on), the barrio 44 and Predator 15 (off). A scene is judged by its average, so small sprites in front of big walls take the original program.\n- **Step 2 (not kept):** the vertex-depth draw nearest first from a per-frame JS stream with a depth test passing on equal: houseLight a further -4.0 % on the Radeon (0.702-0.706 -> 0.673-0.682, 5 of 5) and -4 to -5 % on the GTX at matched clocks, but 0.02-0.03 ms for about 250 lines; its stream costs the Pixi worker 0.33 ms (GTX) / 1.04 ms (Radeon) a frame in Predator.\n- **Kept version against main:** houseLight hour=22 Radeon 0.865-0.867 -> 0.702-0.710 ms (-18.5 %, 3 of 3); on the GTX 0.841 / 0.863 -> 0.508 / 0.602 (690-960 MHz). Predator and the barrio draw main's program: the program each tree builds compared as source and render state, 16 of 16 identical (GLSL plain, indexed, by row; WGSL plain, indexed; faces on and off); in the running scenes Predator 360 of 360 frames and the barrio 360 of 360 drew it, houseLight the two programs in 360 of 360.\n- Pictures (compareCaptures --vs fef78154 --headless --gbuf, WebGL and WebGPU: dxCaptureScene default and hour=22, houseLightScene hour=22, faceLightScene, light3dCompareScene still=1, chunkFacesScene group=0): 0 canvas pixels and 0 face/ids texels in all 12. Tests on f7fc38e2: node 3756/0, demos 149/0.\n- Open: the thresholds come from three scenes; check one with large surfaces and many instances (the barrio zoomed in); the new WebGPU pipelines are not pre-warmed (weedPipelineAhead).",
+      "commits": [
+        "8bcf308a",
+        "1696a993",
+        "f7fc38e2",
+        "b5c0897d"
+      ]
+    },
+    {
+      "id": "R-2088",
+      "date": "2026-11-28",
+      "time": "20:50",
+      "timeFrom": "recorded",
+      "title": "Fixed: GPU particles on WebGPU read their records from a storage buffer and the WGSL ease is an if chain; per particle the Radeon 9.9 -> 7.7 ns (WebGL 7.6), the GTX 1650 2.95 -> 2.66 (WebGL 2.8); gpuGalaxy drawn fps +24 % on the Radeon, +10 % on the GTX at 8 M",
+      "verdict": "kept",
+      "text": "An agent worked E-570 on opt/e570 from main 8a2c59c7: dcda50ba (the WGSL ease as an if chain, the lookups without signed division) and 5dff617c (WebGPU reads the particle records from a storage buffer). gpuGalaxy, ?backend=webgpu unless WebGL; GTX 1650 = installed Chrome 158, Radeon = Vega of the Ryzen 7 4800H in Playwright's Chromium 151. Per-draw figures come from webgpuFrameRecorder --split-passes and glFrameRecorder --gpu-draws, as the particle draws' ns a particle.\n\n- **Where the cost was:** in the vertex stage. Zero-size quads (uGpuParticles.w, always 0, times the size) measure the vertex work alone:\n\n  | | WebGPU | WebGL |\n  |---|---|---|\n  | Radeon, vertex stage alone | 9.19 ns | 6.24 ns |\n  | GTX 1650, vertex stage alone | 2.69 ns | 1.33 ns |\n  | Radeon, whole draw | 9.8 ns | 7.5 ns |\n  | GTX 1650, whole draw | 2.9 ns | 2.8 ns |\n\n  - With the texture sample taken out, nothing changed on either backend.\n  - Dawn's robustness off, FXC against DXC: no change.\n  - **Radeon:** easeOf's `switch` cost the most. As the GLSL's if chain the vertex stage went 9.19 -> 6.92 ns; the four signed divisions of the lookups cost about 0.6 ns more.\n  - **GTX 1650:** the fetch of the seven instance attributes cost the most. A bare shader (the fetches and the clip position only) read 2.69 ns, the same as the whole vertex stage; WebGL's texel fetch read 1.37. From a storage buffer the vertex stage took 1.49 ns.\n- **The change:**\n  - dcda50ba, gpuParticle.wgsl: the ease is an if chain. The anim lookup is read by a mask and a shift (GPU_ANIM_LUT_WIDTH 64, tested). The atlas lookup's row comes from one unsigned division; textureLutFold.test.js accepts that form.\n  - 5dff617c, gpuParticleBatch.js: gpuParticleStorageWgsl derives the storage form of the WGSL (group 2, binding 5, read by instance_index: the time first, the rest after the not-alive exit). A layer whose rings pass maxStorageBufferBindingSize keeps the attributes, with a warning. Tests cover the transform and both paths.\n  - The GLSL is unchanged: the same lookup rewrite read 7.51 -> 7.35 and 7.50 ns there, noise.\n- **Per draw, base -> final, two runs a side:**\n\n  | | WebGPU | WebGL |\n  |---|---|---|\n  | GTX 1650 | 2.95, 2.95 -> 2.66, 2.66 ns | 2.78 -> 2.80 ns |\n  | Radeon | 9.87, 9.91 -> 7.61, 7.79 ns | 7.70 -> 7.61 ns |\n\n  For a drawn frame of 4.08 M particles that is, on WebGPU, 12.0 -> 10.8 ms on the GTX (WebGL 11.4) and 40.4 -> 31.4 ms on the Radeon (WebGL 31.2).\n- **Drawn frames** (runPredatorAbab --owner presented, --vs 8a2c59c7 --hyp-rev of the change, 3 pairs):\n\n  | | drawn fps | other |\n  |---|---|---|\n  | Radeon, 4 M particles | 22.6 -> 28.5 (+23.9 %, 3/3) | presented 54.4 -> 58.0 fps; WebGL drew 31.0 in R-2082 |\n  | GTX 1650, 8 388 608 particles | 32.9 -> 36.1 (+9.7 %, 3/3) | |\n  | GTX 1650, 4 M particles | 59.8 -> 59.7 | held by vsync |\n\n  The renderer stayed under the 6 ms floor and moved down on every side: 2.00 -> 1.77 ms, 1.59 -> 1.50, 1.02 -> 0.83.\n- **Pictures:**\n  - particleCaptureScene, compareCaptures --vs 8a2c59c7 --headless: 0 px on WebGPU and on WebGL.\n  - gpuParticleLockstepCompare against the base tree (galaxy, stressSort1 and stressSort0; WebGL and WebGPU; GTX): 0 px each, A against A 0.\n- **Suites:** in suites2.txt in the scratch folder.\n\n- The switch lead checked: no other engine WGSL has a switch. The four-evaluations lead filed as E-574.",
+      "commits": [
+        "dcda50ba",
+        "5dff617c",
+        "c65b081a"
+      ]
+    },
+    {
+      "id": "R-2089",
+      "date": "2026-11-28",
+      "time": "20:50",
+      "timeFrom": "recorded",
+      "title": "assets.twinFormat's 'heightAndHalfNormal' removed (the owner's OK: E-497's format C, unused); an old value warns and packs as 'heightAndNormal'; pictures identical",
+      "verdict": "note",
+      "text": "The E-378 agent removed it on dx/twin-no-halfnormal (8a1e7fa0), merged 6d3c4318: TWIN_FORMATS, twinPageInFormat, twinPageTexel (spriteMaps.js), twinTexel.js's GLSL and WGSL branches, the atlas inspector's page size, atlasBuild.js, configDefaults, types/weed.d.ts (twinFormat and mapsFormat), the guide, NEXT_RELEASE. An old 'heightAndHalfNormal' in a config gets the unknown-value warning and packs as 'heightAndNormal'; an atlas json naming it reads as 'heightAndNormal'. compareCaptures --vs b5c0897d --headless, both backends: spriteMapsStressScene still=1&flipAndRotate=1 maps=normal and maps=height with each remaining value (16), dxCaptureScene default and hour=22 (4): 0 px. Tests on 8a1e7fa0: node 3756/0, demos 149/0.",
+      "commits": [
+        "8a1e7fa0",
+        "6d3c4318"
+      ]
+    },
+    {
+      "id": "R-2090",
+      "date": "2026-11-28",
+      "time": "21:10",
+      "timeFrom": "recorded",
+      "title": "Both premises no-go: decal tiles change in 35-53 % of a fight's frames (E-572); a hull leaves out only 16-23 % of the drawn rectangles and its vertices eat the fill saved (E-571, net 0-0.1 ms)",
+      "verdict": "dropped",
+      "text": "The E-378 agent measured both premises on bench/e571-e572 (efc2944c tests/bench/decalDirtyProbe.mjs: decal tiles dirty and uploaded frame by frame in the Pixi worker, --from-save; 2c17a2b2 tests/bench/spriteHullProbe.mjs: for every frame a scene draws, weighted by draws, its rectangle, covered and solid texels, convex hull and the smallest 8-gon and 6-gon clipped to the rectangle), merged to main. No engine change.\n- **E-572 (decal tiles folded into the cached floor): no-go.** Predator crowd=2.5, 60 s (3 600 frames), 800 tiles: by day from the first frames 65.4 % of frames with no tile dirty, clean runs median 1 / p90 4 / longest 1 434 frames, tiles dirty when stamping median 2 / p90 92; light3d hour=22 46.8 %, runs 1 / 5 / 104, 2 / 90; from a save after 60 s by day 100 % (no uploads), light3d 93.3 % (2 / 9 / 2 618, 1 / 2). The barrio (hour=22) has decals off. The decal layer's draw: Predator by day GTX 1650 0.137 ms (525 MHz, P3), Radeon (Vega, Ryzen 7 4800H) 0.416; light3d night 0.095 (1 755 MHz), 0.346. In a fight 35-53 % of frames stamp and clean stretches are 1-5 frames: the cache would be redrawn every few frames (floor plus decals, up to about 90 tiles at once); at most 0.09-0.27 ms a frame by day, less than the redraws; it pays only in calm stretches and gives nothing in the barrio.\n- **E-571 (hull outlines for sprites): no-go.** Left out of the drawn rectangles (Predator 204 distinct frames, about 34 800 instances a frame; barrio 1 249 frames, about 11 700): Predator weighted by draws covered 58 %, solid 53 %, the convex hull leaves out 22.8 %, an 8-gon 22.2 %, a 6-gon 20.8 % (unweighted 17.7 / 16.8 / 15.7 %); barrio weighted covered 70 %, 16.8 / 16.4 / 15.9 %. R-2086's 36 % \"solid\" counted alpha 255 only. The people's draw by day 1.07-1.08 ms on the GTX 1650 (525 MHz), 0.94-0.95 on the Radeon; at the 82-83 % pixel share the fill saved is at most about 21 % of the pixel cost (about 0.19 ms GTX, 0.16 Radeon), while 6-8 vertices an instance multiply the 17-18 % vertex part by 1.5-3 (+0.1-0.2 ms GTX, +0.08-0.16 Radeon): net about 0 to 0.1 ms, and the light3d passes (Predator's G-buffer pass 42 % vertex work on the GTX) would need the hull too.",
+      "commits": [
+        "efc2944c",
+        "2c17a2b2"
+      ]
+    },
+    {
+      "id": "R-2091",
+      "date": "2026-11-28",
+      "time": "21:10",
+      "timeFrom": "recorded",
+      "title": "Closed: phases 0 and 1 built (0.14.0); phase 2 (the DX-SUNMASK prototype), 3 (point lights, DX-VOLLIGHTS) and 4 (shadowMode 'light') are done another way by DX-LIGHT3D and E-531: volumes cast in the sun's and the lamps' shadow maps, a shadow removes only the sun's light, sprites receive it (DX-VOLRECEIVE, R-2077)",
+      "verdict": "superseded",
+      "text": "DX_VOLUME_DESIGN.md's phases 2-4 asked for the sun's shadow inside the light sum (phase 2's prototype, phase 4's shadowMode 'light': a lamp lights a house's shadow, crossings count once) and for point lights' volume shadows (phase 3, worked out as DX-VOLLIGHTS, itself superseded 2026-11-17). Since DX-LIGHT3D (2026-11-15) and E-531 (the classic shadow layer removed, maps only), volumes draw into the sun's map and the lamps' map, a shadow takes out shadowAlpha of the sun's light only (lamps keep lighting it), and a sprite in a volume's shadow is darkened as high as it reaches (R-2077). The volumeShadows layer stays the cheap floor-only path without shadowsEnabled, with the map's length and darkness since N-468 (R-2081)."
+    },
+    {
+      "id": "R-2092",
+      "date": "2026-11-28",
+      "time": "22:18",
+      "timeFrom": "recorded",
+      "title": "Not kept: a compute pre-pass evaluating each GPU particle once costs about 50 % more GPU a particle on both GPUs (memory-bound: 176 bytes a particle), where the four corners' math was nearly free; parked on opt/e574-eval",
+      "verdict": "dropped",
+      "text": "The E-570 agent tried E-574 on WebGPU from main c65b081a; not kept, parked on opt/e574-eval (3da062b4).\n- **Premise** (webgpuFrameRecorder --split-passes, gpuGalaxy, ns a particle, two runs a side; \"vertex stage alone\" = zero-size quads; \"stub\" = a vertex stage that only reads a precomputed record and expands the corner, zero-size quads): GTX 1650 whole draw 2.60, vertex stage 1.37, stub 1.22 (at most 0.15 ns of 2.6 to save); Radeon (Vega, Ryzen 7 4800H) 7.63, 6.68, 2.93 (up to about 3.7 ns before the pass's own cost): built for the Radeon.\n- **Prototype:** src/render/webgpu/gpuParticleEval.js, a compute pass recorded in the frame's encoder after the ring uploads, evaluating each record of every ring's live window once with gpuParticle.wgsl's own vertex text (a cornerWorld function), writing 64 bytes a slot (four corners, the uv rect, the colour); the draw reads the record's time first, then its corner from that buffer. WebGL unchanged; no API change. Lockstep pictures (galaxy, stressSort1, stressSort0, WebGL and WebGPU, GTX): 0 px, A against A 0.\n- **Measured** (WebGPU, ns a particle, two runs a side): GTX draws 2.62 -> 2.57 plus the compute pass 1.29: 3.87 (+48 %); Radeon draws 7.70 -> 5.47 plus 6.12: 11.60 (+51 %). The pass is memory-bound: 176 bytes a particle (the 112-byte record read, 64 written), about 136 GB/s on the GTX and 29 GB/s on the Radeon, each memory's rate; the old draw's four corners read the record from memory once, so its extra math was nearly free. Even a smaller output loses: on the Radeon reading the record a second time (about 3.9 ns) costs more than the 2.2 ns the draw saved; on the GTX the draw is bound by fill. No drawn-fps sitting: with 50 % more GPU a particle in a GPU-bound scene fps can only fall.\n- Open (no item): sharing one particle's evaluation across its four vertices with subgroup operations, ALU only, portability doubtful.",
+      "commits": [
+        "3da062b4"
+      ]
+    },
+    {
+      "id": "R-2093",
+      "date": "2026-11-28",
+      "time": "22:38",
+      "timeFrom": "recorded",
+      "title": "Not kept: one quad can't tell floor from entity (the split lives in depth and stencil, which WebGL can't read); the variants in reach win 0.02-0.10 ms in the barrio but lose 0.10-0.32 ms in Predator light3d on the Radeon and break WebGPU; a draw-order test kept; dual-source blending filed as E-575",
+      "verdict": "dropped",
+      "text": "An agent tried E-573 on opt/e573 from main 39f76d61; not kept; 9ce0cf02 (a header note in lightEdges.js on why the mark stays a draw of its own, and a test pinning each host's draw order on both backends that fails when anything writing colour is drawn while the stencil is in MASK_ADD) merged 43ce5f2f.\n- **Why one quad can't be built:** the floor/entity split exists only in the canvas's depth and stencil, which a WebGL program cannot read; a full-resolution mask costs a full-screen pass, which is what the mark is.\n- **Premise** (main, WebGL, the composite's five draws ms a frame, 4 rounds): barrio 13 h GTX 1650 0.569, Radeon (Vega, Ryzen 7 4800H) 0.711; barrio 22 h 0.525 / 0.690; Predator crowd 2.5 light3d 22 h 0.378 / 0.999; houseLight 22 h at lighting resolution 0.5 (at 1 it draws no edges) 0.837 (0.76-0.92) / 0.521. GTX by day: mark 0.05, light halves 0.19 / 0.18, unshaded halves 0.10 / 0.08. GTX clocks P3/P5 (420-870 MHz) in the barrio and houseLight, P0 in Predator. Ceiling of any one-quad composite (one quad each, no mask read, wrong picture): GTX 0.458 / 0.414 / 0.235 / 0.652, Radeon 0.523 / 0.498 / 0.581 / 0.449: -0.08 to -0.19 ms before paying for a mask, not the -0.3 expected.\n- **Variants within reach** (WebGL ms a frame, main / fold (the mark folded into the floor's half, MASK_ADD plus the depth test) / fold2 (also the unshaded floor half by depth) / gt (every half by the depth test)): barrio 13 h Radeon 0.711 / 0.675 / 0.674 / 0.609; barrio 22 h Radeon 0.690 / 0.654 / 0.654 / 0.588; houseLight 0.5 Radeon 0.521 / 0.500 / 0.501 / 0.496; Predator light3d Radeon 0.999 / 1.125 / 1.239 / 1.316 (repeats at crowd 1 and over 8 s); barrio 13 h GTX 0.569 / 0.535 / 0.517 / 0.528; 22 h 0.525 / 0.456 / 0.469 / 0.464; houseLight 0.5 GTX 0.837 / 0.697 / 0.739 / 0.649; Predator GTX 0.378 / 0.359 / 0.362 / 0.353. On the Radeon in Predator every depth-tested half that writes colour costs 0.07-0.10 ms more than the stencil-tested half it replaces (that GPU is saturated there). The fold also breaks WebGPU: Pixi writes no colour under RENDERING_MASK_ADD (writeMask 0), so the floor went unlit (the barrio's floor up to +98 in shade). Fold on WebGL: byte-identical in every still scene.\n- Open, filed as E-575: dual-source blending folding each unshaded half into its light half (5 draws to 3, about 0.17-0.29 ms, ±1 where an unshaded colour is added). Unexplored: why depth-tested colour draws cost the Radeon more in Predator light3d. N-299 must not mark the stencil under RENDERING_MASK_ADD on WebGPU (its planned \"always, replace\" mode is new, fine). Tests on 9ce0cf02: node 3757/0, demos 149/0.",
+      "commits": [
+        "9ce0cf02",
+        "43ce5f2f"
+      ]
+    },
+    {
+      "id": "R-2094",
+      "date": "2026-11-28",
+      "time": "22:46",
+      "timeFrom": "recorded",
+      "title": "Premise measured: a BC7 atlas takes 11-38 % off the people's draw (most zoomed out; 0-7 % of the GTX 1650's frame draws, 4-16 % of the Radeon's) and 4 x less memory (-24 to -61 MB a scene); the twin page must stay RGBA8; building it (offline encode, a transcoder in the bundle, lossy) is the owner's call",
+      "verdict": "note",
+      "text": "An agent measured E-522's premise on bench/e522 (4d5eae32 glFrameRecorder exports recordInWorker and reads the GTX's memory clock; 4b976c2c tests/bench/atlasFormatProbe.mjs: in a live scene's Pixi worker the atlas and twin page read back and rebuilt as stand-ins with the same layout, bound under the same Pixi source so every program samples them with the same UVs: rgba8 (control), bc7 (EXT_texture_compression_bptc, 8 bits a texel, the bytes of ASTC 4x4 and ETC2 RGBA), bc1 (4 bits), half (RGBA8 at a quarter of the texels), bc7maps (the twin page in BC7 too); 4 rounds a scene ABC then CBA in one boot, glFrameRecorder per-draw timers, 0 stale binds), 2026-11-28 22:19-22:41, GTX 1650 (installed Chrome, ANGLE D3D11) and Radeon (Vega, Ryzen 7 4800H; Playwright's Chromium). Mips on in Predator by day and zoom 1 (12 levels, bias -1) and light3d (13), off in the barrio (nearest); twin pages nearest without mips.\n- **Speed (BC7 against today's, medians of 4):** Predator crowd 2.5 by day zoom 0.216 the people's draw GTX 2.50 -> 1.55 ms (-35 %, -44 % clock-free) at P3 345-510 MHz, unpaced at P0 1.07 -> 0.76 (-27 %); Radeon 1.58 -> 1.19 (-26 %); all draws a frame -7 % (5.30 -> 4.70) / -16 % (5.03 -> 4.27). Zoom 1: GTX unpaced 1.05 -> 1.02 (-5 %), Radeon 1.36 -> 1.19 (-11 %); frame about 0 / -5 %. Light3d hour 22: colour pass GTX 1.92 -> 1.69 (-12 %, P0), Radeon 4.42 -> 3.85 (-15 %); frame -1 % (5.80 -> 5.66) / -4 % (14.77 -> 14.51). Barrio 13 h: GTX about -13 % clock-free, Radeon 0.65 -> 0.55 (-14 %), frame Radeon -6 % (4.00 -> 3.76). BC1 about equals BC7 (the gain stops at 8 bits a texel); the twin page in BC7 adds nothing; the G-buffer, lamp-map and shadow passes barely move. \"Clock-free\": the draw over the frame's draws that read no atlas (the GTX drops its clock with its load).\n- **Memory (RGBA8 with mips -> BC7/ASTC 4x4, BC1):** Predator by day 4094 x 1562, 12 levels: 32.5 -> 8.2 MB (4.1); light3d 8190 x 1955, 13 levels: 81.4 -> 20.4 (10.2) plus the twin page 5546 x 1240 26.2 MB, kept RGBA8: 107.6 -> 46.6 MB; barrio 3658 x 4094 without mips 57.1 -> 14.3 (7.1) plus twin 970 x 4096 15.2 MB: 72.3 -> 29.4. The twin page must stay RGBA8 (in BC7 0.3-1.3 % of its texels crossed the 0.5 alpha line and light3d's houses drew wrong). Load today (loadWaterfall, source build, GTX, warm): Predator by day decode 73 ms and read 120 in the atlas worker, upload about 26; light3d cache hit to bitmaps 83 ms, upload with mips about 113 (cold pack about 1.2 s); barrio upload about 140 (cold pack 1.27 s); the atlas is the last asset branch in all three; an encode at load would add seconds (it needs SST-6's cache).\n- **Verdict:** speed conditional go, low priority (11-38 % off the people's draw, most zoomed out; 0-7 % of the GTX's frame draws, 4-16 % of the Radeon's; light3d night saves 0.26 ms; the GPU is not Predator's long pole); memory go for the colour atlas (4 x less, -24 to -61 MB a scene; the case is phones and low-end machines). Building it is big (an offline UASTC/BC7 encode cached with SST-6, a transcoder in a worker in the bundle, a per-device target) and lossy (colours shift): the owner's call.\n- Side finding: Pixi's own atlas texture samples 4-22 % faster than the same texels re-uploaded as raw data (by day and in the barrio, both GPUs, not with light3d); unexplained (perhaps the ImageBitmap upload's layout). The probe's BC7 encoder is crude (one mode): fine for timing, not quality; stand-ins resampled to block-aligned sizes.",
+      "commits": [
+        "4d5eae32",
+        "4b976c2c"
       ]
     }
   ],

@@ -1807,8 +1807,9 @@ class PreRenderWorker extends AbstractWorker {
         // and modulates point light shadow visibility (uses static Sun class)
         this.sunEnabled = false;
 
-        // Sun shadow values are now computed centrally in Sun class
-        // Workers just read: Sun.shadowDirX, Sun.shadowDirY, Sun.shadowLengthRatio, Sun.shadowAngle
+        // Sun shadow values are computed centrally in the Sun class. This worker reads the shadows' direction
+        // (Sun.shadowDirX, Sun.shadowDirY: a caster row's turn towards the sun); their length is the sun map's, from
+        // Sun.elevation and Sun.shadowMaxLengthRatio (Sun.shadowLengthRatio reports it).
 
         // One-shot cap warnings. These are only checked on truncation paths.
         this._warnedVisibleLightsCap = false;
@@ -4935,7 +4936,7 @@ class PreRenderWorker extends AbstractWorker {
     /**
      * E-191 step 2: whether Pixi's statics texture holds a queue frame near enough to the one being written
      * (KEYED_CASTERS_LAG) for keyed caster rows: Pixi stores the frame of each keyed upload in the keyed header's LIVE
-     * word once it draws such rows. A pause, WebGPU or a scene not keyed leaves the word stale or zero.
+     * word once it draws such rows. A pause or a scene not keyed leaves the word stale or zero.
      */
     _keyedCastersLive() {
         if (!this._keyedFrames || this._keyedKeyBase <= 0 || !this._keyedCastersAllowed || this._shadowFramesOn) return false;

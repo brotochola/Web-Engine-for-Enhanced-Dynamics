@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { GpuFramePacer } from '../../src/render/gpuFramePacer.js';
+import { FrameEncoder } from '../../src/render/webgpu/frameEncoder.js';
 
 // pixiWorker.js registers its instance on `self` rather than exporting it, and
 // it reads `self` at module scope. Stub first, import, then read the prototype.
@@ -76,6 +77,8 @@ function makeContext({ sync, gpuLive, presenting = true, backpressure = true }) 
     _injectedDeltaTime: 0,
     _framePacer: new GpuFramePacer(),
     _pacedTick: false,
+    // Unbound (no WebGPU renderer): its frame is a no-op, as on WebGL.
+    _frameEncoder: new FrameEncoder(),
     _gpuLive: () => gpuLive,
     presentationIsActive() {
       return true;

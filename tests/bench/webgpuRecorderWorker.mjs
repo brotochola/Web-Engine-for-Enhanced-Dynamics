@@ -17,6 +17,8 @@ export function installCreationHooks() {
     views: new WeakMap(),
     canvas: new WeakSet(),
     bindGroups: new WeakMap(),
+    // E-464b: every buffer and texture a bind group holds (bindGroups keeps its textures, for names).
+    bindGroupRes: new WeakMap(),
     installedAt: performance.now(),
     deviceAt: 0,
     requestedFeatures: null,
@@ -97,15 +99,24 @@ export function installCreationHooks() {
   if (typeof GPUCanvasContext !== 'undefined') hook(GPUCanvasContext.prototype, 'getCurrentTexture', (t) => meta.canvas.add(t));
   hook(GPUDevice.prototype, 'createBindGroup', (bg, [desc]) => {
     const tex = [];
+    const res = [];
     for (const e of desc?.entries || []) {
       const r = e?.resource;
       if (!r) continue;
       if (r instanceof GPUTextureView) {
         const t = meta.views.get(r);
-        if (t) tex.push(t);
-      } else if (r instanceof GPUTexture) tex.push(r);
+        if (t) {
+          tex.push(t);
+          res.push(t);
+        }
+      } else if (r instanceof GPUTexture) {
+        tex.push(r);
+        res.push(r);
+      } else if (r.buffer instanceof GPUBuffer) res.push(r.buffer);
+      else if (r instanceof GPUBuffer) res.push(r);
     }
     meta.bindGroups.set(bg, tex);
+    meta.bindGroupRes.set(bg, res);
     meta.made.bindGroups++;
   });
   hook(GPUAdapter.prototype, 'requestDevice', (pr, [desc]) => {
@@ -277,6 +288,79 @@ export async function recordInWorker({ ms, mode }) {
     return [size.width | 0, (size.height ?? 1) | 0, (size.depthOrArrayLayers ?? 1) | 0];
   };
 
+  // E-464b, one command encoder a frame: what a frame would have to submit early if all of Pixi's render calls recorded
+  // into one encoder submitted at the frame's end. A queue write lands before the next submit's commands, so a write to
+  // a buffer or texture that Pixi's commands submitted earlier in the frame use would, under one encoder, land before
+  // them (a hazard). That write, an encoder that is not Pixi's submitted after Pixi's commands, a destroy or a map of
+  // what they use: each needs the frame's commands submitted first (a flush, which starts the set again). A write whose
+  // bytes equal the last ones written to that range could be dropped instead (no flush). Rows by target.
+  const encRes = new WeakMap(); // command encoder -> the buffers and textures its commands use
+  const cbRes = new WeakMap(); // command buffer -> the same
+  const pixiCbs = new WeakSet(); // command buffers Pixi's encoder system finished
+  const lastBytes = new WeakMap(); // buffer -> Map('offset:size' -> the bytes last written there)
+  const merge = {
+    frame: px.frameNumber | 0, sealed: new Set(), flushes: 0, byKind: Object.create(null), identical: 0, rows: new Map(),
+    pixiSubmits: 0, foreignSubmits: 0,
+  };
+  const mergeFrame = () => {
+    const f = px.frameNumber | 0;
+    if (f === merge.frame) return;
+    merge.frame = f;
+    merge.sealed.clear();
+  };
+  const resOf = (enc) => {
+    let s = encRes.get(enc);
+    if (!s) encRes.set(enc, (s = new Set()));
+    return s;
+  };
+  const useAll = (enc, list) => {
+    if (!enc || !list) return;
+    const s = resOf(enc);
+    for (const r of list) if (r) s.add(r);
+  };
+  const passOpen = () => Boolean(renderer.encoder?.renderPassEncoder);
+  const mergeRow = (key) => {
+    let r = merge.rows.get(key);
+    if (!r) merge.rows.set(key, (r = { key, flushes: 0, midPass: 0, identical: 0 }));
+    return r;
+  };
+  const mergeFlush = (kind, key) => {
+    const r = mergeRow(key);
+    r.flushes++;
+    if (passOpen()) r.midPass++;
+    merge.flushes++;
+    merge.byKind[kind] = (merge.byKind[kind] || 0) + 1;
+    merge.sealed.clear();
+  };
+  // A write's bytes, kept for writes of up to 4 KB (uniform blocks): true when they equal the last ones written there.
+  const sameBytes = (buffer, offset, data, dataOffset, bytes) => {
+    if (!(bytes > 0 && bytes <= 4096) || !data) return false;
+    const el = data.BYTES_PER_ELEMENT || 1;
+    const src = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset + (dataOffset || 0) * el, bytes) : new Uint8Array(data, dataOffset || 0, bytes);
+    let m = lastBytes.get(buffer);
+    if (!m) lastBytes.set(buffer, (m = new Map()));
+    const k = `${offset || 0}:${bytes}`;
+    const last = m.get(k);
+    let same = Boolean(last);
+    if (same) for (let i = 0; i < bytes; i++) if (last[i] !== src[i]) { same = false; break; }
+    if (!same) m.set(k, src.slice());
+    return same;
+  };
+  const onWrite = (target, key, same) => {
+    mergeFrame();
+    if (!merge.sealed.has(target)) return;
+    if (same) {
+      mergeRow(key).identical++;
+      merge.identical++;
+      return;
+    }
+    mergeFlush('write', key);
+  };
+  const onUse = (kind, target, key) => {
+    mergeFrame();
+    if (merge.sealed.has(target)) mergeFlush(kind, key);
+  };
+
   // Timestamp slots: a query set, the buffer it resolves into and the copy that is mapped. A slot goes back to the
   // pool only once its copy has been read, so no query set is written again with a map pending.
   const Q = 1024;
@@ -306,7 +390,7 @@ export async function recordInWorker({ ms, mode }) {
   const jobOf = (enc) => {
     let j = jobs.get(enc);
     if (!j) {
-      j = { slots: [], cur: null, passes: [], frame: px.frameNumber | 0, dead: false };
+      j = { slots: [], cur: null, passes: [], frame: px.frameNumber | 0, dead: false, seq: -1 };
       jobs.set(enc, j);
     }
     return j;
@@ -335,6 +419,27 @@ export async function recordInWorker({ ms, mode }) {
   const passRows = new Map(); // pass label -> { ns, n, draws, instances, pre, post, drawNs }
   const drawRows = new Map(); // draw label -> { ns, n, instances, pass }
   const frameSpan = new Map(); // frame -> { min, max, sum }
+  // E-568: each drawn frame's passes on the GPU in the order they were submitted, each with its command buffer's place
+  // among the window's submits, for the gaps: between passes of one command buffer, between the frame's submits, and
+  // before its first pass (from the last pass of the frame drawn before it, when no other timed submit came between).
+  // A tick the frame pacer skips draws nothing: these are a drawn frame's figures, where the rows' ms a frame are a
+  // tick's (the drawn and the skipped ones).
+  const timeline = new Map(); // frame -> [{ seq, i, b, e, key }]
+  const frameJobs = new Map(); // frame -> { submitted, read, bad }
+  const drawnFrames = new Set(); // frames that began a pass in the window, timed or not
+  let submitSeq = 0;
+  let bytesAtSubmit = 0;
+  const seqBytes = new Map(); // a timed submit's place -> bytes written to buffers and textures since the submit before it
+  // The worker's side: each frame's first and last submit (performance.now), and each onSubmittedWorkDone asked (by the
+  // frame pacer after a drawn frame) with the frame it was asked in and when it resolved. The pacer lets a tick draw
+  // once the frame before last is done: a drawn frame's reaction is its first submit less that frame's resolution.
+  const cpuSubmits = new Map(); // frame -> { first, last }
+  const doneCalls = []; // { frame, at }
+  const jobsOf = (frame) => {
+    let f = frameJobs.get(frame);
+    if (!f) frameJobs.set(frame, (f = { submitted: 0, read: 0, bad: false }));
+    return f;
+  };
   let invalid = 0;
   // Chrome quantizes timestamps unless its WebGPU developer features are on: to 2^16 ns in Chrome 157 (to 100 us before).
   let quantizedDurations = 0;
@@ -412,15 +517,24 @@ export async function recordInWorker({ ms, mode }) {
       if (ns > 0 && (ns % 65536 === 0 || ns % 100000 === 0)) quantizedDurations++;
       return ns;
     };
+    jobsOf(j.frame).read++;
     for (const ps of j.passes) {
       if (ps.split) {
+        // Each draw in a pass of its own is not the frame the scene draws: no timeline.
+        jobsOf(ps.frame).bad = true;
         collectSplit(ps, ts, dur);
         continue;
       }
-      if (ps.h < 0) continue;
+      if (ps.h < 0) {
+        jobsOf(ps.frame).bad = true;
+        continue;
+      }
       const key = `${ps.kind} ${ps.label} | first ${ps.first || 'no draw'}`;
       const ns = dur(ps.h, ps.h + 1);
-      if (ns < 0) continue;
+      if (ns < 0) {
+        jobsOf(ps.frame).bad = true;
+        continue;
+      }
       const row = addRow(passRows, key, ns);
       row.draws += ps.nDraws;
       row.instances += ps.inst;
@@ -430,6 +544,9 @@ export async function recordInWorker({ ms, mode }) {
       if (ts(ps.h + 1) > f.max) f.max = ts(ps.h + 1);
       f.sum += ns;
       f.passes++;
+      let tl = timeline.get(ps.frame);
+      if (!tl) timeline.set(ps.frame, (tl = []));
+      tl.push({ seq: j.seq, i: tl.length, b: ts(ps.h), e: ts(ps.h + 1), key });
       if (!perDraw) continue;
       if (!ps.items.length) {
         addRow(drawRows, `${ps.kind} ${ps.label} | ${ps.kind === 'render' ? `no draw (${ps.load})` : 'no dispatch'}`, ns, { pass: key });
@@ -467,10 +584,23 @@ export async function recordInWorker({ ms, mode }) {
   const passes = new WeakMap(); // pass encoder -> its record
   const newPass = (kind, label, load, h, j) => ({
     kind, label, load, h, job: j, items: [], groups: [], pipeline: null, first: '', nDraws: 0, inst: 0, frame: px.frameNumber | 0,
-    vb: [], ib: null, state: Object.create(null), split: false, preH: -1, postH: -1, calH: -1,
+    vb: [], ib: null, state: Object.create(null), split: false, preH: -1, postH: -1, calH: -1, enc: null,
   });
+  // A render pass's attachments are used by its encoder's commands (E-464b).
+  const useAttachments = (enc, desc) => {
+    const tex = (v) => (v ? meta?.views.get(v) || pixiViews.get(v) : null);
+    const list = [];
+    for (const a of desc?.colorAttachments || []) {
+      if (!a) continue;
+      list.push(tex(a.view), tex(a.resolveTarget));
+    }
+    if (desc?.depthStencilAttachment) list.push(tex(desc.depthStencilAttachment.view));
+    useAll(enc, list);
+  };
   const beginPass = (kind) => (orig) => function (desc) {
     count(kind === 'render' ? 'beginRenderPass' : 'beginComputePass');
+    if (kind === 'render') useAttachments(this, desc);
+    drawnFrames.add(px.frameNumber | 0);
     const j = timing ? jobOf(this) : null;
     const load = kind === 'render'
       ? (desc?.colorAttachments?.[0]?.loadOp || desc?.depthStencilAttachment?.depthLoadOp || 'load')
@@ -479,6 +609,7 @@ export async function recordInWorker({ ms, mode }) {
     if (split && j && !desc?.timestampWrites) {
       const ps = newPass(kind, label, load, -1, j);
       ps.split = true;
+      ps.enc = this;
       j.passes.push(ps);
       return standIn(kind, this, desc || {}, ps, j);
     }
@@ -489,8 +620,11 @@ export async function recordInWorker({ ms, mode }) {
       h = alloc2(j);
       if (h >= 0) d = { ...(desc || {}), timestampWrites: { querySet: qsOf(j, h), beginningOfPassWriteIndex: h % Q, endOfPassWriteIndex: (h % Q) + 1 } };
     }
+    // A pass not timed leaves its frame out of the timeline.
+    if (j && h < 0) jobsOf(px.frameNumber | 0).bad = true;
     const pe = orig.call(this, d);
     const ps = newPass(kind, label, load, h, j);
+    ps.enc = this;
     passes.set(pe, ps);
     if (j && h >= 0) j.passes.push(ps);
     return pe;
@@ -509,11 +643,19 @@ export async function recordInWorker({ ms, mode }) {
     const cb = orig.apply(this, a);
     if (j && j.slots.length) cbJobs.set(cb, j);
     jobs.delete(this);
+    const used = encRes.get(this);
+    if (used) cbRes.set(cb, used);
+    // Pixi's: the one its encoder system holds (a renderer without one, as in the node test: every encoder).
+    if (!renderer.encoder || renderer.encoder.commandEncoder === this) pixiCbs.add(cb);
     return cb;
   });
   for (const n of ['copyBufferToBuffer', 'copyBufferToTexture', 'copyTextureToBuffer', 'copyTextureToTexture', 'clearBuffer', 'resolveQuerySet']) {
     patch(CE, n, (orig) => function (...a) {
       count(n);
+      if (n === 'copyBufferToBuffer') useAll(this, [a[0], a[2]]);
+      else if (n === 'clearBuffer') useAll(this, [a[0]]);
+      else if (n === 'resolveQuerySet') useAll(this, [a[3]]);
+      else useAll(this, [a[0]?.texture || a[0]?.buffer, a[1]?.texture || a[1]?.buffer]);
       if (n === 'copyTextureToTexture' || n === 'copyBufferToTexture') {
         const [w, hgt, dd] = extent(a[2]);
         const t = a[1]?.texture;
@@ -537,15 +679,39 @@ export async function recordInWorker({ ms, mode }) {
   patch(GPUTexture.prototype, 'createView', (orig) => function (...a) { count('createView'); return orig.apply(this, a); });
   patch(QU, 'submit', (orig) => function (cbs) {
     count('submit');
+    mergeFrame();
+    for (const cb of cbs || []) {
+      if (pixiCbs.has(cb)) {
+        merge.pixiSubmits++;
+        for (const x of cbRes.get(cb) || []) merge.sealed.add(x);
+        continue;
+      }
+      merge.foreignSubmits++;
+      if (merge.sealed.size) mergeFlush('foreign submit', 'an encoder not Pixi\'s, after Pixi\'s commands');
+    }
+    // E-568: the frame's first and last submit on the worker's clock.
+    const now = performance.now();
+    const frameNow = px.frameNumber | 0;
+    const cpu = cpuSubmits.get(frameNow);
+    if (cpu === undefined) cpuSubmits.set(frameNow, { first: now, last: now });
+    else cpu.last = now;
+    // The queue's writes since the last submit go to the GPU before this one's command buffers.
+    let written = bytesBuffer + bytesTexture - bytesAtSubmit;
+    bytesAtSubmit = bytesBuffer + bytesTexture;
     const r = orig.call(this, cbs);
     for (const cb of cbs || []) {
       const j = cbJobs.get(cb);
       if (!j) continue;
       cbJobs.delete(cb);
+      j.seq = submitSeq++;
+      seqBytes.set(j.seq, written);
+      written = 0;
+      jobsOf(j.frame).submitted++;
       pending.add(j);
       Promise.allSettled(j.slots.map((s) => rawMap.call(s.read, GPUMapMode.READ, 0, s.used * 8))).then((res) => {
         pending.delete(j);
         if (res.some((x) => x.status !== 'fulfilled')) {
+          jobsOf(j.frame).bad = true;
           mapFailures++;
           j.slots.forEach((s, i) => { if (res[i].status === 'fulfilled') rawUnmap.call(s.read); });
           return;
@@ -566,7 +732,9 @@ export async function recordInWorker({ ms, mode }) {
     const el = data?.BYTES_PER_ELEMENT || 1;
     const b = size !== undefined ? size * el : (data?.byteLength || 0) - (dataOffset || 0) * el;
     bytesBuffer += b;
-    note(`writeBuffer buffer#${idOf(buffer)} (${buffer?.size} B${buffer?.label ? ` ${short(buffer.label, 28)}` : ''})`, b);
+    const name = `buffer#${idOf(buffer)} (${buffer?.size} B${buffer?.label ? ` ${short(buffer.label, 28)}` : ''})`;
+    note(`writeBuffer ${name}`, b);
+    onWrite(buffer, `writeBuffer ${name}`, sameBytes(buffer, offset, data, dataOffset, b));
     return orig.apply(this, arguments);
   });
   patch(QU, 'writeTexture', (orig) => function (dest, data, layout, size) {
@@ -576,6 +744,7 @@ export async function recordInWorker({ ms, mode }) {
     const b = w * hgt * dd * texelBytes(t?.format);
     bytesTexture += b;
     note(`writeTexture ${t ? texName(t) : '?'} ${w}x${hgt}${dd > 1 ? `x${dd}` : ''}`, b);
+    if (t) onWrite(t, `writeTexture ${texName(t)}`, false);
     return orig.apply(this, arguments);
   });
   patch(QU, 'copyExternalImageToTexture', (orig) => function (src, dest, size) {
@@ -583,10 +752,31 @@ export async function recordInWorker({ ms, mode }) {
     const [w, hgt] = extent(size);
     bytesTexture += w * hgt * 4;
     note(`copyExternalImageToTexture ${dest?.texture ? texName(dest.texture) : '?'} ${w}x${hgt}`, w * hgt * 4);
+    if (dest?.texture) onWrite(dest.texture, `copyExternalImageToTexture ${texName(dest.texture)}`, false);
     return orig.apply(this, arguments);
   });
-  patch(QU, 'onSubmittedWorkDone', (orig) => function (...a) { count('onSubmittedWorkDone'); return orig.apply(this, a); });
-  patch(BU, 'mapAsync', (orig) => function (...a) { count('mapAsync'); return orig.apply(this, a); });
+  patch(QU, 'onSubmittedWorkDone', (orig) => function (...a) {
+    count('onSubmittedWorkDone');
+    const p = orig.apply(this, a);
+    // E-568: when the worker hears that a frame's work is done (the frame pacer asks after each drawn frame).
+    const rec = { frame: px.frameNumber | 0, at: NaN };
+    doneCalls.push(rec);
+    p?.then?.(() => { rec.at = performance.now(); }, () => {});
+    return p;
+  });
+  patch(BU, 'mapAsync', (orig) => function (...a) {
+    count('mapAsync');
+    onUse('map', this, `mapAsync buffer#${idOf(this)} (${this?.size} B${this?.label ? ` ${short(this.label, 28)}` : ''})`);
+    return orig.apply(this, a);
+  });
+  patch(BU, 'destroy', (orig) => function (...a) {
+    onUse('destroy', this, `destroy buffer#${idOf(this)} (${this?.size} B${this?.label ? ` ${short(this.label, 28)}` : ''})`);
+    return orig.apply(this, a);
+  });
+  patch(GPUTexture.prototype, 'destroy', (orig) => function (...a) {
+    onUse('destroy', this, `destroy ${texName(this)}`);
+    return orig.apply(this, a);
+  });
 
   // The pass's state calls, counted with what each repeats of the pass's state: the prototype wrappers and the split
   // stand-ins both go through these.
@@ -599,12 +789,14 @@ export async function recordInWorker({ ms, mode }) {
   const onBindGroup = (ps, i, bg, rest) => {
     count('setBindGroup');
     if (!ps) return;
+    useAll(ps.enc, meta?.bindGroupRes.get(bg));
     if (ps.groups[i] === bg && !rest.length) redo('setBindGroup');
     ps.groups[i] = bg;
   };
   const onVertexBuffer = (ps, slot, buffer, offset, size) => {
     count('setVertexBuffer');
     if (!ps) return;
+    useAll(ps.enc, [buffer]);
     const k = `${idOf(buffer)}:${offset || 0}:${size ?? ''}`;
     if (ps.vb[slot] === k) redo('setVertexBuffer');
     ps.vb[slot] = k;
@@ -612,6 +804,7 @@ export async function recordInWorker({ ms, mode }) {
   const onIndexBuffer = (ps, buffer, format, offset, size) => {
     count('setIndexBuffer');
     if (!ps) return;
+    useAll(ps.enc, [buffer]);
     const k = `${idOf(buffer)}:${format}:${offset || 0}:${size ?? ''}`;
     if (ps.ib === k) redo('setIndexBuffer');
     ps.ib = k;
@@ -871,6 +1064,117 @@ export async function recordInWorker({ ms, mode }) {
         instances: r.instances,
       }));
     }
+    // E-568: the drawn frames whose every submit was read, their passes in submission order. A gap is the GPU between
+    // two passes (a negative one, passes that overlapped, is counted apart): inside one command buffer, before another
+    // submit of the frame, or before the frame's first pass from the last pass of the frame drawn before it (the GPU's
+    // period runs from one frame's first pass to the next one's). Means a drawn frame: passes + gaps - overlap = span.
+    const tl = [...timeline.entries()]
+      .filter(([f]) => {
+        const fj = frameJobs.get(f);
+        return fj !== undefined && !fj.bad && fj.submitted > 0 && fj.read === fj.submitted;
+      })
+      .map(([f, list]) => ({ f, list: list.sort((x, y) => x.seq - y.seq || x.i - y.i) }))
+      .sort((x, y) => x.f - y.f);
+    const sum = { passes: 0, inside: 0, between: 0, overlap: 0, span: 0, submits: 0 };
+    const spansMs = [];
+    const periodsMs = [];
+    const beforeMs = [];
+    const beforeKb = [];
+    let pairedPassesNs = 0;
+    let pairedPeriodNs = 0;
+    const bySubmit = []; // the frame's k-th submit (k from 1) -> the gaps before it and the KB written before it
+    const gapBefore = new Map(); // pass -> the gaps before it inside its frame
+    let prev = null;
+    for (const { list } of tl) {
+      let passesNs = Number(list[0].e - list[0].b);
+      let end = list[0].e;
+      let k = 0;
+      for (let i = 1; i < list.length; i++) {
+        const p = list[i];
+        passesNs += Number(p.e - p.b);
+        const gap = Number(p.b - end);
+        const newSubmit = p.seq !== list[i - 1].seq;
+        if (gap < 0) sum.overlap -= gap;
+        else if (newSubmit) sum.between += gap;
+        else sum.inside += gap;
+        if (newSubmit) {
+          k++;
+          if (!bySubmit[k]) bySubmit[k] = { gaps: [], kb: [] };
+          bySubmit[k].gaps.push(Math.max(0, gap) / 1e6);
+          bySubmit[k].kb.push((seqBytes.get(p.seq) || 0) / 1024);
+        }
+        if (gap > 0) {
+          let g = gapBefore.get(p.key);
+          if (!g) gapBefore.set(p.key, (g = { ns: 0, n: 0 }));
+          g.ns += gap;
+          g.n++;
+        }
+        if (p.e > end) end = p.e;
+      }
+      const first = list[0].b;
+      sum.passes += passesNs;
+      sum.span += Number(end - first);
+      sum.submits += k + 1;
+      spansMs.push(Number(end - first) / 1e6);
+      // The frame drawn before it, when no other timed submit came between the two.
+      if (prev !== null && list[0].seq === prev.lastSeq + 1) {
+        beforeMs.push(Number(first - prev.end) / 1e6);
+        beforeKb.push((seqBytes.get(list[0].seq) || 0) / 1024);
+        periodsMs.push(Number(first - prev.first) / 1e6);
+        pairedPeriodNs += Number(first - prev.first);
+        pairedPassesNs += prev.passesNs;
+      }
+      prev = { first, end, passesNs, lastSeq: list[list.length - 1].seq };
+    }
+    const n = Math.max(1, tl.length);
+    const mean = (ns) => ns / 1e6 / n;
+    const quantiles = (xs) => {
+      const v = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
+      return v.length ? [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1].map((q) => v[Math.min(v.length - 1, Math.floor(q * v.length))]) : [];
+    };
+    // The worker's side of the drawn frames (any, timed or not): from the frame before last's work reported done to the
+    // frame's first submit (the pacer's reaction), and from its first submit to its last.
+    const drawnList = [...drawnFrames].sort((a, b) => a - b);
+    const doneAt = new Map();
+    for (const d of doneCalls) if (!doneAt.has(d.frame)) doneAt.set(d.frame, d.at);
+    const reactMs = [];
+    const recordMs = [];
+    for (let i = 0; i < drawnList.length; i++) {
+      const c = cpuSubmits.get(drawnList[i]);
+      if (c === undefined) continue;
+      recordMs.push(c.last - c.first);
+      if (i >= 2) {
+        const at = doneAt.get(drawnList[i - 2]);
+        if (at !== undefined && Number.isFinite(at)) reactMs.push(c.first - at);
+      }
+    }
+    gpu.timeline = {
+      ticks: frames,
+      drawnFrames: drawnFrames.size,
+      framesTimed: tl.length,
+      passesMs: mean(sum.passes),
+      insideMs: mean(sum.inside),
+      betweenMs: mean(sum.between),
+      overlapMs: mean(sum.overlap),
+      spanMs: mean(sum.span),
+      spanMsMedian: median(spansMs),
+      submits: sum.submits / n,
+      pairs: periodsMs.length,
+      beforeMsMedian: median(beforeMs),
+      beforeMsMean: beforeMs.length ? beforeMs.reduce((s, x) => s + x, 0) / beforeMs.length : NaN,
+      beforeMsQuantiles: quantiles(beforeMs), // min, 10 %, 25 %, median, 75 %, 90 %, max
+      beforeKbMedian: median(beforeKb),
+      reactMsQuantiles: quantiles(reactMs),
+      reactMsMean: reactMs.length ? reactMs.reduce((s, x) => s + x, 0) / reactMs.length : NaN,
+      recordMsMedian: median(recordMs),
+      periodMsMedian: median(periodsMs),
+      // The passes' share of the GPU's time from one drawn frame's first pass to the next one's.
+      busyShare: pairedPeriodNs > 0 ? pairedPassesNs / pairedPeriodNs : NaN,
+      bySubmit: bySubmit.slice(1).map((s, i) => ({ submit: i + 2, frames: s.gaps.length, gapMsMean: s.gaps.reduce((t, x) => t + x, 0) / s.gaps.length,
+        kbMedian: median(s.kb) })),
+      gapsBefore: [...gapBefore].map(([key, g]) => ({ key, msPerDrawnFrame: g.ns / 1e6 / n, n: g.n }))
+        .sort((x, y) => y.msPerDrawnFrame - x.msPerDrawnFrame).slice(0, 12),
+    };
   }
   const info = renderer.gpu.adapter?.info;
   const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([name, n]) => ({ name, perFrame: per(n), redundantPerFrame: per(redundant[name] || 0) }));
@@ -897,6 +1201,18 @@ export async function recordInWorker({ ms, mode }) {
       submits: per(counts.submit || 0),
     },
     top,
+    // E-464b: Pixi's command buffers a frame today against one encoder a frame (its end, and a flush before each
+    // hazard, foreign submit, destroy or map of what the frame's commands use); identical writes would be dropped.
+    oneEncoder: {
+      pixiSubmitsPerFrame: rate(merge.pixiSubmits),
+      foreignSubmitsPerFrame: rate(merge.foreignSubmits),
+      flushesPerFrame: rate(merge.flushes),
+      byKindPerFrame: Object.fromEntries(Object.entries(merge.byKind).map(([k, n]) => [k, rate(n)])),
+      identicalPerFrame: rate(merge.identical),
+      rows: [...merge.rows.values()].sort((x, y) => y.flushes - x.flushes || y.identical - x.identical).map((r) => ({
+        key: r.key, flushesPerFrame: rate(r.flushes), midPassPerFrame: rate(r.midPass), identicalPerFrame: rate(r.identical),
+      })),
+    },
     detail: [...detail]
       .map(([key, d]) => ({ key, perFrame: per(d.calls), kbPerFrame: Math.round((d.bytes / 1024 / fr) * 10) / 10 }))
       .sort((x, y) => y.kbPerFrame - x.kbPerFrame || y.perFrame - x.perFrame),

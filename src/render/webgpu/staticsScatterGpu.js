@@ -3,7 +3,8 @@
 // texture updates (KEYED_TEX_WORDS: a key's row, then its texture's float bits); the indexed sprite program reads the
 // buffer as array<vec4<u32>>, three a key (spriteIndexed.js spriteIndexedWgsl). WebGL draws the updates into its
 // statics texture (staticsScatterGl.js); here two compute dispatches write them, the rows first and then the texture
-// words (S1.z, the row's word 6), in one pass submitted at once, so it lands before the frame's render submit. A key's
+// words (S1.z, the row's word 6), in one pass submitted at once, so it lands before the frame's render submit, or
+// recorded into the frame's one encoder (E-464b) ahead of the passes that read the statics. A key's
 // updates in one frame carry the same statics (a key has one statics row on the GPU), so the dispatch's order among
 // them does not matter.
 //
@@ -77,6 +78,8 @@ export function createStaticsScatterGpu(device) {
     groupStatics: null,
     count: new Uint32Array(4),
     submit: [null],
+    // E-464b: what the pass reads and writes, for a frame's encoder (scatterStaticsGpu's `frame`).
+    uses: [null, null, null, null, null],
   };
 }
 
@@ -91,15 +94,17 @@ function grow(state, current, bytes, label) {
 
 /**
  * `count` full updates (GPU_KEYED_ROW_WORDS u32 each) and `texCount` texture updates (GPU_KEYED_TEX_WORDS u32 each)
- * into `statics` (a GPUBuffer of three vec4<u32> a key), submitted now.
+ * into `statics` (a GPUBuffer of three vec4<u32> a key), submitted now, or recorded into the open frame's encoder
+ * (E-464b, frameEncoder.js) where the frame's passes that read the statics follow it.
  * @param {ReturnType<typeof createStaticsScatterGpu>} state
  * @param {GPUBuffer} statics
  * @param {Uint32Array} updates
  * @param {number} count
  * @param {Uint32Array|null} texUpdates
  * @param {number} texCount
+ * @param {{ encoderFor(resources: GPUBuffer[]): GPUCommandEncoder|null }|null} [frame]
  */
-export function scatterStaticsGpu(state, statics, updates, count, texUpdates = null, texCount = 0) {
+export function scatterStaticsGpu(state, statics, updates, count, texUpdates = null, texCount = 0, frame = null) {
   const n = count > 0 ? count | 0 : 0;
   const nt = texUpdates !== null && texCount > 0 ? texCount | 0 : 0;
   if (n === 0 && nt === 0) return;
@@ -137,7 +142,17 @@ export function scatterStaticsGpu(state, statics, updates, count, texUpdates = n
     c[0] = nt;
     queue.writeBuffer(state.texParams, 0, c.buffer, 0, 16);
   }
-  const encoder = device.createCommandEncoder({ label: 'weed-statics-scatter' });
+  let shared = null;
+  if (frame !== null) {
+    const uses = state.uses;
+    uses[0] = statics;
+    uses[1] = state.rowUpdates;
+    uses[2] = state.rowParams;
+    uses[3] = state.texUpdates;
+    uses[4] = state.texParams;
+    shared = frame.encoderFor(uses);
+  }
+  const encoder = shared !== null ? shared : device.createCommandEncoder({ label: 'weed-statics-scatter' });
   const pass = encoder.beginComputePass({ label: 'weed-statics-scatter' });
   if (n > 0) {
     pass.setPipeline(state.rows);
@@ -150,6 +165,7 @@ export function scatterStaticsGpu(state, statics, updates, count, texUpdates = n
     pass.dispatchWorkgroups(Math.ceil(nt / WORKGROUP));
   }
   pass.end();
+  if (shared !== null) return;
   state.submit[0] = encoder.finish();
   queue.submit(state.submit);
   state.submit[0] = null;

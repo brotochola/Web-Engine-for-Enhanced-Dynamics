@@ -79,6 +79,7 @@ import {
 import { LF_SPLAT_STRIDE, LiquidFunDensitySplat } from '../liquidFunDensitySplat.js';
 import { packParticleLights } from '../particleLightSplat.js';
 import { layerIsVisible } from '../pixi/layerHelpers.js';
+import { towardsSunInFloor } from '../sunShadowMap.js';
 import {
   UNSHADED_COMPOSITE_FRAG,
   UNSHADED_COMPOSITE_VERT,
@@ -343,6 +344,7 @@ export class PixiLighting {
     }
     if (this.worker._selfShadowOn && facesOn) {
       // A step of 4 floor px, 6 steps, 3 px of bias (plus a quarter of the distance): src/shaders/lightingBasic.frag.glsl.
+      // E-423: the DDA (lighting.selfShadowMarch 'dda') walks to the same reach, 4 x (6 + 1), with the same bias.
       lightingResources.uniforms.uSelfShadow = { value: new Float32Array([4, 6, 3, 0]), type: 'vec4<f32>' };
     }
     if (this.worker._lampMapOn) {
@@ -396,6 +398,7 @@ export class PixiLighting {
       faces: facesOn,
       sunMap: this.worker._sunMapOn,
       selfShadow: this.worker._selfShadowOn,
+      selfShadowMarch: this.worker._selfShadowMarch,
       lampMap: this.worker._lampMapOn,
       ids: this.faceIdsOn,
       pixelArt: this.worker._pixelArtLight,
@@ -885,16 +888,8 @@ export class PixiLighting {
 
   /** DX-FACES: towards the sun in the floor's space, from the shadows' direction on the screen and its elevation. */
   writeFaceSun() {
-    const a = (Sun.elevation * Math.PI) / 180;
-    const sinE = Math.sin(a);
-    const cosE = Math.cos(a);
-    const dirX = Sun.shadowDirX;
-    const dirY = Sun.shadowDirY / (this.worker._groundScaleY || 1);
-    const len = Math.sqrt(dirX * dirX + dirY * dirY) || 1;
     const sun = this.faceSun;
-    sun[0] = (-dirX / len) * cosE;
-    sun[1] = (-dirY / len) * cosE;
-    sun[2] = sinE;
+    const sinE = towardsSunInFloor(Sun.elevation, Sun.shadowDirX, Sun.shadowDirY, this.worker._groundScaleY, sun);
     sun[3] = 1 / (sinE > 0.25 ? sinE : 0.25);
     // DX-BARRIOS: the sun's share that follows where a face looks; the rest is its sky (Sun.skyLight), on every face.
     this.faceLight[3] = 1 - Sun.skyLight;
@@ -1293,8 +1288,9 @@ export class PixiLighting {
     opts.frame = this.faceRtFrame;
     const mrt = this.worker._gbufMrt && this.faceIdsRT !== null ? this.ensureGbufTarget() : null;
     if (mrt !== null) {
-      // DX-GBUF (lighting.gbuffer 'mrt'): both targets in this one pass.
-      const both = batch !== null ? batch.gbufMesh(this.worker._heightScaleY, this.worker._groundScaleY || 1, maps) : null;
+      // DX-GBUF (lighting.gbuffer 'mrt'): both targets in this one pass. E-378: its texels decide its programs.
+      const texels = this.faceRT.source.pixelWidth * this.faceRT.source.pixelHeight;
+      const both = batch !== null ? batch.gbufMesh(this.worker._heightScaleY, this.worker._groundScaleY || 1, maps, texels) : null;
       opts.container = both !== null && batch.mesh.visible ? both : this.worker._rtEmptyContainer;
       opts.target = mrt;
       this.worker._submitRender(opts);

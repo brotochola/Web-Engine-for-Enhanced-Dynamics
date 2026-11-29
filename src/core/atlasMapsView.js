@@ -10,14 +10,12 @@ import { twinPageTexel } from '../render/spriteMaps.js';
 export const ATLAS_MAP_MODES = Object.freeze(['colour', 'height', 'normals', 'relief', 'marks']);
 
 /**
- * The twin page's size at full resolution: formats B and C keep two texels to one, and C's last third of rows holds the
- * normals at half resolution.
+ * The twin page's size at full resolution: heightOnly and normalOnly keep two texels to one.
  * @param {{ width: number, height: number }} page
  * @param {string} format
  */
 export function twinFullSize(page, format) {
-  if (format === 'B') return { w: page.width * 2, h: page.height };
-  if (format === 'C') return { w: page.width * 2, h: (page.height * 2) / 3 };
+  if (format === 'heightOnly' || format === 'normalOnly') return { w: page.width * 2, h: page.height };
   return { w: page.width, h: page.height };
 }
 
@@ -108,7 +106,7 @@ function paintTexel(t, mode, marks, scale, rgba, at) {
 /**
  * The maps in `mode` as an RGBA image of the atlas's size:
  * - height: each texel's height above the floor, a ramp from 0 (blue) to the page's highest (white);
- * - normals: the stored normal as 0.5 + 0.5·n (format B keeps none: grey where there is a map);
+ * - normals: the stored normal as 0.5 + 0.5·n (heightOnly keeps none: grey where there is a map);
  * - relief: as height, for the frames of a relief sheet only; the other mapped texels grey;
  * - marks: where a frame has a map, grey a window, blue a height map, orange a relief map; magenta an unshaded frame.
  * Texels with no map, and the rest of the atlas, stay clear.
@@ -121,7 +119,7 @@ export function atlasMapsImage(page, json, mode) {
   const width = json.meta.size.w;
   const height = json.meta.size.h;
   const rgba = new Uint8ClampedArray(width * height * 4);
-  const format = json.meta.mapsFormat || 'A';
+  const format = json.meta.mapsFormat || 'heightAndNormal';
   const full = twinFullSize(page, format);
   const atlasLayout = isAtlasLayout(json, full);
   const frames = [];
@@ -190,7 +188,7 @@ export function atlasMapsImage(page, json, mode) {
 export function frameMapsImage(page, json, frameName, mode) {
   const data = json?.frames?.[frameName];
   if (!data) return null;
-  const format = json.meta?.mapsFormat || 'A';
+  const format = json.meta?.mapsFormat || 'heightAndNormal';
   const full = twinFullSize(page, format);
   const win = frameWindow(data, isAtlasLayout(json, full));
   if (win === null) return null;
@@ -228,7 +226,7 @@ export function frameMapsImage(page, json, frameName, mode) {
  * @param {number} y
  */
 export function atlasMapsAt(page, json, x, y) {
-  const format = json?.meta?.mapsFormat || 'A';
+  const format = json?.meta?.mapsFormat || 'heightAndNormal';
   const full = page ? twinFullSize(page, format) : null;
   const atlasLayout = page ? isAtlasLayout(json, full) : false;
   for (const name in json.frames) {

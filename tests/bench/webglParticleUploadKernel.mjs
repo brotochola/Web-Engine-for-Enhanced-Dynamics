@@ -21,7 +21,10 @@
  * RGBA32F texture, seven texels each, read with texelFetch by gl_InstanceID; static and ranged modes only).
  * E-158: `tri` draws each record as one triangle of three vertices that holds the quad (the fragments outside it
  * discarded) instead of four vertices and two triangles; `heavy` gives each vertex the engine's kind of work (six
- * eases, a rotation, a drag curve) so the vertex count weighs as it does there.
+ * eases, a rotation, a drag curve) so the vertex count weighs as it does there. E-565: `hint` the records buffer's
+ * usage, 'dynamic' (default, Pixi's for a buffer without BufferUsage.STATIC) or 'static': ANGLE's Direct3D 11 binds
+ * only a STATIC buffer directly and streams a DYNAMIC one's instances at every draw (it promotes one by the vertices a
+ * draw reads, 4 here), while a STATIC one that changed is copied whole from its staging copy before the draw.
  * Reports per mode the frames presented per second (requestAnimationFrame, vsync caps it at the display rate)
  * and the median of frames timed through a 1-pixel readPixels (CPU and GPU, synchronous).
  */
@@ -125,7 +128,7 @@ const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
 export async function run({
   n = 1048576, fresh = 3500, seconds = 4, rounds = 3, modes, width = 1280, height = 720,
-  attrs = 7, strip = false, size = 1, blend = true, layout = 'attributes', tri = false, heavy = false,
+  attrs = 7, strip = false, size = 1, blend = true, layout = 'attributes', tri = false, heavy = false, hint = 'dynamic',
 } = {}) {
   const list = modes || ['static', 'ranged', 'staging', 'twoRanges', 'whole'];
   const canvas = document.createElement('canvas');
@@ -170,7 +173,7 @@ export async function run({
   for (let i = 0; i < n; i++) writeRecord(records, i, -rand() * 5000, rand, width, height);
   const buf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-  gl.bufferData(gl.ARRAY_BUFFER, records, gl.DYNAMIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, records, hint === 'static' ? gl.STATIC_DRAW : gl.DYNAMIC_DRAW);
   const locs = ATTRS.map((name) => gl.getAttribLocation(prog, name));
   const point = (firstInstance) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -296,5 +299,5 @@ export async function run({
   gl.readPixels(0, height >> 1, width, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
   let lit = 0;
   for (let k = 0; k < 64; k++) if (row[((k * width) >> 6) * 4] > 0) lit++;
-  return { renderer, n, fresh, seconds, rounds, attrs, strip, size, blend, layout, tri, heavy, glError: error, litOf64: lit, summary };
+  return { renderer, n, fresh, seconds, rounds, attrs, strip, size, blend, layout, tri, heavy, hint, glError: error, litOf64: lit, summary };
 }

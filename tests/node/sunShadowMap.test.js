@@ -3,7 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SUN_MAP_ZMAX, sunMapMargins, sunMapTerms, sunMapVertex } from '../../src/render/sunShadowMap.js';
+import { SUN_MAP_ZMAX, sunMapColumnGrid, sunMapColumnIndex, sunMapMargins, sunMapTerms, sunMapVertex } from '../../src/render/sunShadowMap.js';
+import { GPU_CASTER_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { PixiShadowMaps } from '../../src/render/pixi/shadowMaps.js';
+import { Buffer, BufferUsage, State } from '../../src/vendor/pixi.min.js';
 import { sunMapLanding } from '../reference/lightMapsJs.mjs';
 import { shaderWithFlag } from '../../src/render/faceMap.js';
 import { HEIGHT_PER_ROW_CODES, HEIGHT_PER_ROW_STEPS } from '../../src/render/frameBase.js';
@@ -303,4 +306,49 @@ test('the sun map margins: below at noon by the tallest point rise, above for lo
   // Nothing tall, no margin.
   assert.deepEqual([...sunMapMargins([0.3, -0.4], 0, hs, g, s, out)], [0, 0, 0, 0]);
   assert.ok(SUN_MAP_ZMAX >= 512, 'the tallest height a margin takes is the map cap');
+});
+
+// E-565: a columns pass's ring slots hold rows that all change at each use, drawn once (the sun) or twice (the lamps, with
+// the ceiling). On WebGL they are STATIC: ANGLE (Direct3D 11) binds only a STATIC buffer directly, and never promoted a
+// DYNAMIC slot of 1 024 rows or more, streaming its rows at every draw. WebGPU's buffers take no such hint.
+test("a columns pass's ring slots are STATIC buffers on WebGL, plain ones on WebGPU", () => {
+  const casterLayout = {
+    aQuad: { format: 'float32x2', stride: 8, offset: 0 },
+    aInstXY: { format: 'float32x2', stride: GPU_CASTER_FLOATS * 4, offset: 0 },
+    aInstLight: { format: 'float32x4', stride: GPU_CASTER_FLOATS * 4, offset: 72 },
+  };
+  const batch = { mesh: { geometry: { attributes: casterLayout } } };
+  for (const useWebGpu of [false, true]) {
+    const maps = new PixiShadowMaps({ _useWebGpu: useWebGpu });
+    for (const ceiling of [false, true]) {
+      const columns = {
+        // The programs stand in: a slot only hands them to its meshes.
+        shader: { label: 'columns' },
+        ...(ceiling ? { shaderCeil: { label: 'columns-ceiling' } } : {}),
+        grid: new Buffer({ data: sunMapColumnGrid(), usage: BufferUsage.VERTEX }),
+        index: sunMapColumnIndex(),
+        state: new State(),
+        blendMode: 'none',
+        rows: new Float32Array(64 * GPU_CASTER_FLOATS),
+        blocks: new Float32Array(64 * 4),
+        slots: [],
+        ring: 0,
+        label: ceiling ? 'lamp-map-columns' : 'sun-map-columns',
+      };
+      const slot = maps._columnsSlot(batch, columns, 0);
+      for (const buffer of [slot.rowBuffer, slot.blockBuffer]) {
+        assert.equal((buffer.descriptor.usage & BufferUsage.STATIC) !== 0, !useWebGpu, `${buffer.label}, WebGPU ${useWebGpu}`);
+        assert.ok((buffer.descriptor.usage & BufferUsage.VERTEX) !== 0 && (buffer.descriptor.usage & BufferUsage.COPY_DST) !== 0);
+      }
+      const attrs = slot.mesh.geometry.attributes;
+      assert.equal(attrs.aBlock.buffer, slot.blockBuffer);
+      assert.equal(attrs.aInstXY.buffer, slot.rowBuffer);
+      assert.equal(attrs.aInstLight.buffer, slot.rowBuffer);
+      assert.equal(attrs.aQuad, undefined, 'the grid, not the card quad');
+      assert.equal(attrs.aCell.buffer, columns.grid);
+      assert.equal(slot.host.children.length, ceiling ? 2 : 1);
+      if (ceiling) assert.equal(slot.host.children[1].geometry, slot.mesh.geometry, 'the ceiling draws the same slot');
+      slot.dispose();
+    }
+  }
 });
