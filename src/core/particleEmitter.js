@@ -144,7 +144,7 @@ const ROW_SLOTS = ROW_NAMES.length;
 /** What the emit derives from its row once, for the batches: after the row in EMIT_ROW. */
 const DERIVED_NAMES = [
   'VEL_MODE', 'ROT_MODE', 'MASK', 'EASE_ID', 'EASE_IDS', 'TEXTURE_ID', 'CHOICES', 'FRAMES_ON', 'FRAMES_N',
-  'FRAMES_CYCLE', 'SUB_MASK', 'LIGHT_DRAW', 'ANGLE_C', 'ANGLE_S', 'DRAWS',
+  'FRAMES_CYCLE', 'SUB_MASK', 'SUB_FEEDS', 'LIGHT_DRAW', 'ANGLE_C', 'ANGLE_S', 'DRAWS',
 ];
 /** Slot indices by name (the row's, then the derived ones). */
 const R = Object.freeze(Object.fromEntries(
@@ -607,6 +607,7 @@ function writeBatch(batch, got) {
   const framesN = T[R.FRAMES_N];
   const framesCycle = T[R.FRAMES_CYCLE];
   const subMask = T[R.SUB_MASK];
+  const subFeeds = T[R.SUB_FEEDS];
 
   const active = pc.active;
   const x = pc.x;
@@ -896,7 +897,8 @@ function writeBatch(batch, got) {
     blendMode[i] = blendValue;
     if (layerMask) {
       layerMask[i] = subMask;
-      syncParticleFeed(i, 0, subMask);
+      // Only when a layer it joins keeps a feed list (SUB_FEEDS): with none the call did nothing.
+      if (subFeeds !== 0) syncParticleFeed(i, 0, subMask);
     }
 
     flat[i] = flatMode;
@@ -1337,6 +1339,13 @@ export class ParticleEmitter extends SharedAtomicPool {
     const framesRandom = framesN > 1 && spec.anim === 'random';
 
     const subMask = Layer.resolveSubscriptions(spec);
+    // Whether a layer the particles join keeps a feed list, which syncParticleFeed adds each one to; the entities layer
+    // and the others keep none, and then the batch skips the call.
+    let subFeeds = 0;
+    const feedLists = Layer._particleFeedIndices;
+    for (let m = subMask & 0xffff; m !== 0; m &= m - 1) {
+      if (feedLists[31 - Math.clz32(m & -m)]) subFeeds = 1;
+    }
     if (!ParticleComponent.flat || !ParticleComponent.viewMode) {
       console.error(
         'ParticleEmitter._emitRow: ParticleComponent schema missing — hard-reload after schema change'
@@ -1440,6 +1449,7 @@ export class ParticleEmitter extends SharedAtomicPool {
     T[R.FRAMES_N] = framesN;
     T[R.FRAMES_CYCLE] = framesCycle ? 1 : 0;
     T[R.SUB_MASK] = subMask;
+    T[R.SUB_FEEDS] = subFeeds;
     T[R.LIGHT_DRAW] = lightDraw;
     T[R.DRAWS] = draws;
 
