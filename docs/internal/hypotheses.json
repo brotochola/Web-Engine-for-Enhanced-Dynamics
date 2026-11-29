@@ -26860,13 +26860,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2170"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "E-584",
       "title": "Box2D's scalar b2Min / b2Max compile to wasm's f32.min / f32.max, which V8 runs as a branchy sequence: the tree's median split paid it four times a center (E-580); other hot loops may too",
-      "status": "open",
+      "status": "screened",
       "kind": "speed",
       "area": "physics",
       "statusText": "Lead 2026-11-29 from the E-580 agent (R-2168): Emscripten maps scalar min/max to f32.min/f32.max (NaN-propagating), slow in V8",
@@ -46743,6 +46745,15 @@
         "15e3ae83",
         "639b1101"
       ]
+    },
+    {
+      "id": "R-2170",
+      "date": "2026-11-29",
+      "time": "09:51",
+      "timeFrom": "recorded",
+      "title": "Screened: Box2D's other scalar min/max are not hot at 38 000 walkers; every one made branch-free in a scratch copy moved the crowd harness +0.4 % against an A/A of -1.8 % (only E-580's bounds pass paid)",
+      "verdict": "screened",
+      "text": "The E-580 agent screened E-584 (no commits). The crowd harness linked with function names at fork e1b5aee, f32.min / f32.max counted per function in the wasm and joined with a CPU profile of the stepping thread at 38 000 walkers: b2ExecuteBlock (25.5 % of the thread) 1 (the wide solver's b2MinW, b2MaxW, b2SymClampW already SSE2 compare and select); b2CollideTask (10.7 %) 6; b2FinalizeBodiesTask (6.9 %) 2 (the two b2MaxFloat a body for sleep and motion); b2World_Step (4.0 %) 14; b2ExportBodyState and b2WeedExportAwakeBody (3.3 + 1.9 %) 2 each (b2Atan2); b2ComputeFatShapeAABB (2.6 %) 9; step_world (1.1 %) 33. The functions with more of them (b2CollidePolygons 29, b2SolveJoint 32, b2ComputeHull, b2SolveContinuous) are at 0 % in this scene; the partition's are gone since E-580.\n- **The upper bound, tested:** in a scratch copy b2MinFloat and b2MaxFloat (so b2Min, b2Max, b2AABB_Union) made branch-free under Emscripten with the same results as f32.min / f32.max, a zero's sign included (a plain select a < b ? a : b does not stay one: with -ffast-math clang folds it to llvm.minnum, f32.min again; the trial used integer selects on the bit patterns, OR of the bits on equality for min, AND for max). Every f32.min / f32.max left the hot functions but b2ComputeFatShapeAABB's 9. Crowd harness (weed mode, fine-profile builds, 6 rounds): step +0.4 % (3/6; finalize +0.2 %, collide +0.1 %, solve -1.4 %) against an A/A arm of -1.8 % (5/6); the tree kernel +0.4 % (2/4) against A/A -1.5 %; weedHash, poseHash and tree hashes unchanged. Nothing outside the noise: no scene sitting, no module.\n- V8's slow f32.min / f32.max only hurt where they run millions of times on dependent chains (E-580's bounds pass); a polygon- or joint-heavy scene could differ."
     }
   ],
   "leads": [
