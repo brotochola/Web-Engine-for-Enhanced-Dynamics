@@ -173,3 +173,38 @@ test('a worker answers the barrier with its list updates; logic0 queues them fro
     delete self.Walker;
   }
 });
+
+test('logic0 sets up each create() spawn with its own extra keys, its class by the ring\'s type (SST-20)', { concurrency: false }, async () => {
+  const worker = await loadWorker('logicWorker.js', 'logicWorker');
+  bindWalkers();
+  const configs = [];
+  Walker.onSpawned = (i, config) => {
+    configs[i] = config.hp ?? 0;
+  };
+  worker.workerIndex = 0;
+  worker.totalLogicWorkers = 1;
+  worker._entityClassByType[1] = Walker;
+  const queued = worker._spawnN;
+  const { scene } = pageScene({ batchOpen: true });
+  const spawn = (config) => Scene.prototype._spawnFromPage.call(scene, Walker, config);
+  const a = spawn({ x: 1, y: 2, hp: 7 });
+  const b = spawn({ x: 3, y: 4 });
+  const c = spawn({ x: 5, y: 6, hp: 9 });
+  assert.equal(scene._createSpawnExtras.length, 2, 'the x/y-only spawn has no extra');
+
+  const flush = worker.processListUpdates;
+  worker.processListUpdates = () => {};
+  try {
+    // No self.Walker: the class comes from the ring's type, as logic0's table holds it.
+    worker.handleCustomMessage({ msg: 'drainSpawnCommands', extras: scene._createSpawnExtras });
+  } finally {
+    worker.processListUpdates = flush;
+    delete Walker.onSpawned;
+  }
+  assert.deepEqual([a, b, c].map((i) => Transform.active[i]), [1, 1, 1], 'all three set up');
+  assert.deepEqual([a, b, c].map((i) => configs[i]), [7, 0, 9], 'each extra on its own index');
+  assert.equal(worker._pendingDrainExtras, null);
+  assert.ok(worker._drainExtraAt.every((v) => v === 0), 'no position left for a later drain');
+  worker._spawnN = queued;
+  bindSpawnCommandRing(null);
+});
