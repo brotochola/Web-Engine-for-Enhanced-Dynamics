@@ -14,6 +14,9 @@
  * `--headed` opens a window (where the bench's windows open, benchWindow.mjs) instead of running headless: a visible
  * page tiers as the game does, and draws on the GPU (WebGPU scenes need it). Sound is muted either way.
  *
+ * `--callers N`: each site's callers as the chain of its N nearest (caller < its caller < …), not the caller alone, for
+ * a site reached through a library's shared code (Pixi's event emitter, its bind calls).
+ *
  * From Git Bash set MSYS_NO_PATHCONV=1, as for the benchmark runner. Prints, per
  * worker, the top allocating functions in KB/s and their callers. Sampling, so a
  * site is accurate to about samplingInterval (1 KB) per sample; compare totals
@@ -87,7 +90,7 @@ function readFrameTotals(page) {
 
 const args = parseArgs(process.argv.slice(2));
 if (!args.scene || !args['scene-export'] || !args.workers) {
-  console.error('usage: heapSampleWorkers.mjs --scene <module> --scene-export <Class> --workers <a,b> [--query k=v] [--warmup-ms N] [--sample-ms N] [--root dir] [--headed] [--output file]');
+  console.error('usage: heapSampleWorkers.mjs --scene <module> --scene-export <Class> --workers <a,b> [--query k=v] [--warmup-ms N] [--sample-ms N] [--root dir] [--headed] [--callers N] [--output file]');
   process.exit(2);
 }
 const sceneModule = args.scene;
@@ -197,19 +200,25 @@ try {
     const { profile } = stops[k].value;
     const rows = new Map();
     let total = 0;
-    const walk = (node, parent) => {
+    // The callers a row names: its caller, or with --callers N the chain of its N nearest (caller < its caller < …).
+    const callerDepth = Math.max(1, Number(args.callers) || 1);
+    const chain = [];
+    const walk = (node) => {
       const f = node.callFrame;
       const key = `${f.functionName || '(anonymous)'} ${f.url.replace(/^.*?\/(src|tests|demos)\//, '$1/').replace(/\?.*$/, '')}:${f.lineNumber + 1}`;
       if (node.selfSize > 0) {
         const r = rows.get(key) || { bytes: 0, from: new Map() };
         r.bytes += node.selfSize;
-        r.from.set(parent, (r.from.get(parent) || 0) + node.selfSize);
+        const via = chain.slice(-callerDepth).reverse().join(' < ');
+        r.from.set(via, (r.from.get(via) || 0) + node.selfSize);
         rows.set(key, r);
         total += node.selfSize;
       }
-      for (const c of node.children || []) walk(c, key);
+      chain.push(key);
+      for (const c of node.children || []) walk(c);
+      chain.pop();
     };
-    walk(profile.head, '');
+    walk(profile.head);
     const id = ids.get(sid) || null;
     // A scene with one pre-render names it 'preRender' (workerBenchmarkMetrics.js), not 'preRender0'.
     const key = id === 'preRender0' && framesAtStart && !(id in framesAtStart) ? 'preRender' : id;
