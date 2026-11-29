@@ -61,6 +61,11 @@ import { GpuUniformBatchPipe } from '../node_modules/pixi.js/lib/rendering/rende
 import { GlShaderSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gl/shader/GlShaderSystem.mjs';
 // N-299's stencil mark (patchPixiStencilMark) on WebGL, for tests/node/pixiStencilMark.test.js.
 import { GlStencilSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gl/GlStencilSystem.mjs';
+// N-158's per-pass and per-draw paths (patchPixiPassGarbage, patchPixiDrawGarbage), for tests/node/pixiPassGarbage.test.js.
+import { GlStateSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gl/state/GlStateSystem.mjs';
+import { GlMeshAdaptor } from '../node_modules/pixi.js/lib/scene/mesh/gl/GlMeshAdaptor.mjs';
+import { GlobalUniformSystem } from '../node_modules/pixi.js/lib/rendering/renderers/shared/renderTarget/GlobalUniformSystem.mjs';
+import { updateRenderGroupTransforms } from '../node_modules/pixi.js/lib/scene/container/utils/updateRenderGroupTransforms.mjs';
 
 export {
   extensions,
@@ -99,4 +104,8 @@ export {
   GpuUniformBatchPipe,
   GlShaderSystem,
   GlStencilSystem,
+  GlStateSystem,
+  GlMeshAdaptor,
+  GlobalUniformSystem,
+  updateRenderGroupTransforms,
 };
