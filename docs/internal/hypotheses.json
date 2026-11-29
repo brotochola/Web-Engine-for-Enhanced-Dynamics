@@ -14722,7 +14722,7 @@
     {
       "id": "E-287",
       "title": "b2SolverTask's own time: the solver's stage barrier between blocks (ballsHeavy 7.7 % of physics' threads, gearChain 4.6 %)",
-      "status": "open",
+      "status": "screened",
       "statusText": "proposed 2026-11-13 from Box2D by name, not tested",
       "date": "2026-11-13",
       "area": "physics",
@@ -14741,7 +14741,8 @@
       "records": [
         "R-0981",
         "R-1041",
-        "R-1806"
+        "R-1806",
+        "R-2156"
       ]
     },
     {
@@ -23198,7 +23199,8 @@
       "refs": [],
       "records": [
         "R-1904",
-        "R-2074"
+        "R-2074",
+        "R-2154"
       ],
       "date": "2026-11-18",
       "aliases": [
@@ -23206,12 +23208,12 @@
         "light edges flat view",
         "light spill pitch 90"
       ],
-      "result": "",
+      "result": "Rim pixels round walls 747 -> 261 (dxCaptureScene propWalls, hour 22, light at 0.5); 0.17-0.24 ms GPU in flat scenes with walls only (fb2254ba)",
       "next": "A mark of the entities' pixels at the canvas's size that does not order them (the painter's own depth from an opaque pass, as E-448's rows hold it, or a stencil mark), read by lightEdges.js in a flat view. Until then lighting.resolution 1 has no rim. Forcing renderer.pixelDepth there reorders overlapping sprites by their foot (the landing scene's letters changed).",
       "id": "N-299",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "title": "A flat view (pitch 90 or 0) with walls and the light under the canvas's size: a lit wall's light spills a light texel or two onto the dark floor round its outline, since nothing writes entity depth there and the light's edges stay off",
       "statusText": "read 2026-11-23 (R-1904): a stencil mark from the entities' colour draw (\"always, replace\"), a Pixi patch on both backends and discards in the sprite programs, about 4-6 h; resolution 1 has no rim; the owner's call at the end of the backlog"
     },
@@ -26666,13 +26668,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2157"
+      ],
       "refs": [],
-      "result": "",
+      "result": "bunnyMark 250 000 on WebGL, Radeon: 20 -> 33 drawn fps (GPU 47-56 -> 28 ms); GTX 1650 level (ada19a2b, c0c5f404)",
       "date": "2026-11-29",
       "id": "E-577",
       "title": "WebGL's opaque pass discards too: on the integrated Radeon the discard is most of bunnyMark's GPU time (about 35 of 48 ms a frame at 250 000), so E-576's solid rectangles could serve WebGL",
-      "status": "open",
+      "status": "kept",
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-29 by the E-576 agent (R-2105): a standalone page, the same draws on WebGL, Radeon (Vega, Ryzen 7 4800H): discard 35.1 ms, without 11.3; GTX 1650 WebGL 2.57 + 2.44 ms (D24S8 there, early depth kept)",
@@ -26700,13 +26704,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2158"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "N-472",
       "title": "WebGPU's opaque pass's pays decision is optimistic on the integrated Radeon: keyedPackStressScene (20 000 at scale 1) draws 4.2 ms with the pass and 3.4 with it off",
-      "status": "open",
+      "status": "kept-hygiene",
       "kind": "bug",
       "area": "render",
       "statusText": "Found 2026-11-29 by the E-576 agent (R-2105); the decision was calibrated on the GTX 1650 with WebGL",
@@ -26716,13 +26722,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2155"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "E-579",
       "title": "Box2D's finalize writes a 32-byte b2BodyMoveEvent for every awake body, while WeedJS's glue reads them only for bodies that fell asleep (or for all with LiquidFun)",
-      "status": "open",
+      "status": "dropped",
       "kind": "speed",
       "area": "physics",
       "statusText": "Lead from the E-323 agent (R-2104), read in the code, not measured",
@@ -26730,6 +26738,40 @@
       "aliases": [
         "body move events",
         "finalize move events"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "N-473",
+      "title": "On WebGL with a SCREEN layer, the oblique pixel-depth light edges may have no stencil in the scene target, so both light halves would draw every pixel (to verify)",
+      "status": "open",
+      "kind": "bug",
+      "area": "render",
+      "statusText": "Noted 2026-11-29 by the N-299 agent (R-2154), read in screenLayers.js, not tested: before N-299 only WebGPU with pixel depth gave the scene target its depth and stencil",
+      "next": "A capture: an oblique scene with walls, lighting.resolution 0.5 and a SCREEN layer on WebGL against the same without the layer (houseLightScene with a screen pass); if the halves double, the scene target takes its stencil whenever the light edges read one.",
+      "aliases": [
+        "screen layer light edges webgl",
+        "scene target stencil"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "E-580",
+      "title": "Box2D's BVH rebuild task (b2UpdateTreesTask) holds one of physics' 4 threads 6.4-6.7 ms a step at 38 000 walkers: the collide and about 80 % of the solve run on 3 threads, and it ends about 1 ms before the solver",
+      "status": "open",
+      "kind": "speed",
+      "area": "physics",
+      "statusText": "Found 2026-11-29 by the E-579 agent (R-2156) with a counted build of the crowd harness (weed mode, 4 workers)",
+      "next": "Where the rebuild's time goes (the moved proxies, the tree's rebuild, the static tree), then a parallel or incremental rebuild (split by tree or by subtree), or fewer proxies moved (enlarged AABBs' margin); the harness's step and the solver's start, then Predator crowd 2.5 fresh; SIMD and no-SIMD, LiquidFun gates, bit-identical.",
+      "aliases": [
+        "bvh rebuild task",
+        "b2UpdateTreesTask"
       ]
     }
   ],
@@ -46396,6 +46438,69 @@
       "title": "E-438 read in passing: processImpacts takes no sample; the contact callbacks 22 cross-core fill samples and 0.13 ms a frame over both logic workers, a ceiling of 1-2 % of one",
       "verdict": "note",
       "text": "**Read in passing (E-438 stays open; game code, not touched).** The same capture as E-440's record.\n\n- processImpacts (impacts routed by targetId % workers): no sample, neither fills nor time.\n- The contact callbacks (_processBox2dCollisionCallbacks, _applyContactBegin, _applyContactEnd; pairs routed by minE % workers, the game's handlers inlined): 22 fill samples (about 900 fills a frame, 0.2 % of Chrome's), 62 ms of timer samples in 8 s (0.13 ms a frame over both logic workers: about 1 % of each, 2 % if it all fell on one), 0.2 % of Chrome's instructions, 0.9 to 1.5 fills an instruction against the process's 1.\n\nSo they are logic's most memory-bound code, but the whole of them, the true sharing with physics' contact payload included, is under the 3 % bar: a ceiling of 1 to 2 % of a logic worker for any routing change."
+    },
+    {
+      "id": "R-2154",
+      "date": "2026-11-29",
+      "time": "05:59",
+      "timeFrom": "recorded",
+      "title": "Fixed: in a flat view with walls and the light under the canvas's size, the entities mark the stencil in a draw of their own and the light's edges read it (rim pixels round walls 747 -> 261 on both GPUs and backends; the mark 0.17-0.24 ms of GPU where it draws; every other picture identical)",
+      "verdict": "kept-hygiene",
+      "text": "An agent fixed N-299 on fix/n299 from main afe6242e (56aa105e dxCaptureScene ?propWalls=1 makes every prop a wall, ?lightRes= sets lighting.resolution; 69935a59 Pixi: stencil mode 6, always with replace, on both backends, patchPixiStencilMark, one entry in GpuStencilModesToPixi, renderStep.js names it STENCIL_MARK; 464b09c3 the fix), merged fb2254ba. No API change (lightEdges' doc comment says what it now covers).\n- **Not R-1904's mark from the colour draw:** marking there (transparent texels discarded) also marks soft pixels (alpha under 0.5), and every outline took the wall's light as a 1 px bright line over its own shadow: 1 366 rim pixels against 747 before. Built instead: the entities batch draws its own mark after its colour draws (stencilMark option inside the renderer: same instances and vertex shaders, colour writes off), a texel marking where it is solid by the G-buffer's cut (alpha >= 0.5, tint not additive); colour programs, states and draw order unchanged, the painter's chunks keep it drawn. lightEdges.js draws no mark quad there and takes the floor where the stencil is 0. On only where wallEdgesWanted holds (walls, resolution under 1, lightEdges on) and pixel depth is off (a flat view, or pixelDepth forced false). SCREEN layers' scene target gets a stencil then.\n- **Rim** (dxCaptureScene ?propWalls=1&hour=22&lightRes=0.5): pixels more than 12 levels brighter than at resolution 1 within 6 px of the walls 747 -> 261, the same on both GPUs and both backends; about 7 000 pixels change by more than 1 level; on the Radeon (Vega, Ryzen 7 4800H) another 140 000 floor pixels move by exactly 1 level (filter rounding, as DX-LIGHTEDGES does in oblique scenes).\n- **Identical pictures** (against afe6242e, GTX 1650 and Radeon, WebGL and WebGPU, 0 px): dxCaptureScene flat without walls, with walls at resolution 1, houseLightScene ?resolution=0.5&hour=22 (oblique, pixel depth's edges), lightGalleryScene ?walls=1; ?screen=1 matches the fixed picture byte for byte. A side-by-side film of flashlightStressScene: nothing flickers in motion.\n- **GPU cost** (flashlightStressScene 1920 x 1080, the canvas pass, median of 3 alternated runs a side): WebGL GTX 1650 0.79 -> 0.98 ms, WebGL Radeon 0.82 -> 1.06, WebGPU GTX 0.72 -> 0.89, WebGPU Radeon 0.89 -> 1.13; the mark draw costs about the entities' own colour draw (0.21-0.27 ms), the edge halves about what the stretched light plus the unshaded composite did. Frame totals within noise except WebGL Radeon 4.31 -> 4.71 ms and landingScene WebGPU Radeon 10.94 -> 11.06 (the GTX ran at about 830-990 MHz in the flashlight scene). Tests: node 3 798/0, demos 149/0.\n- Open: probably older (not tested): on WebGL with a SCREEN layer the oblique pixel-depth edges have no stencil in the scene target, so both light halves may draw everywhere. The mark's WebGPU pipelines compile at their first draw, not ahead (SST-7). Flat views with faces or maps but no walls still have no edges.",
+      "commits": [
+        "56aa105e",
+        "69935a59",
+        "464b09c3",
+        "fb2254ba"
+      ]
+    },
+    {
+      "id": "R-2155",
+      "date": "2026-11-29",
+      "time": "05:59",
+      "timeFrom": "recorded",
+      "title": "Not kept: Box2D's step writes no body move events unless LiquidFun reads them (finalize -2.6 to -4.7 % in the harness, inside its A/A noise; Predator crowd 2.5 fresh physics paired -0.5 %, worse 2/4, NEUTRAL)",
+      "verdict": "tie",
+      "text": "An agent built E-579 (fork worktree box2d-e579, branch opt/e579 from 9472ddd: b514b89 \"World: b2World_EnableBodyMoveEvents, and the WeedJS glue has the step write move events only while LiquidFun reads them\", default on, the moved count from the glue's own entries cleared at the step's start, a body that falls asleep exported from its slot's body id and its sim's pose; WeedJS opt/e579 c9194e1a the SIMD module). Not kept: the gain is inside the noise, for a new fork API and a second export path for sleeping bodies. Branches kept.\n- **Harness** (crowd harness, weed mode, fine-profile builds, 38 000 walkers, 4 workers, reorder -30, churn 100, 6 rounds each): sitting 1 the finalize 1.931 -> 1.839 ms (-4.7 %, 6/6), the step +2.2 % (1/6, all in solver stages the change does not touch); sitting 2 with an A/A arm (base again, the same wasm): finalize -2.6 % (5/6) against A/A +4.0 %, step -0.3 % (4/6) against A/A +0.2 %. The writes cost about 0.05-0.09 ms a step, at most 1 % of it, inside the A/A noise.\n- **Scene** (runPredatorAbab --vs 676b39b2, Predator crowd 2.5 fresh battles, physics owner, 4 pairs): physics 9.167 -> 9.363 ms, paired -0.5 %, worse 2/4, cv 6/12 % (NEUTRAL); below the floor: logic 4.504 -> 4.752, spatial 5.938 -> 6.314, renderer 2.591 -> 2.743, particle 0.473 -> 0.461, pre-render 5.689 -> 5.812. LiquidFun gates (early stop, 2 pairs): liquidFunStress water=1.5 6.728 -> 6.735 (+0.1 %), liquidFunBodyCouple 6.097 -> 6.054 (-0.7 %).\n- Determinism: weedHash and poseHash equal in every round, also with idle 30 (8 479 bodies fell asleep) and fast 50 (bullets); DeterminismTest passes on base, SIMD and no-SIMD; no-SIMD builds, the SSE2 scalar check passes. Tests: node 3 790/0, demos 149/0.\n- Found: weedjs/build_for_weed.bat ran %WASM_OPT% without call, so with a wasm-opt.cmd shim (every worktree build, E-323's included) the batch ended right after wasm-opt and skipped the glue checks and the no-SIMD SSE2 check in silence (E-323's module came out byte-identical when rebuilt with a copy of wasm-opt.exe). Fixed in the fork's main folder 2026-11-29 (call \"%WASM_OPT%\"; the file is untracked, weedjs/ is ignored).",
+      "commits": [
+        "b514b89",
+        "c9194e1a"
+      ]
+    },
+    {
+      "id": "R-2156",
+      "date": "2026-11-29",
+      "time": "05:59",
+      "timeFrom": "recorded",
+      "title": "Screened: the solver's stage barrier waits 0.31 ms a step (3.0 % of the step at 38 000 walkers); 8 blocks a worker and small colours on the main thread both inside the A/A noise",
+      "verdict": "screened",
+      "text": "The E-579 agent measured E-287's premise with a counted scratch build on the crowd harness (weed mode, 38 000 walkers, 4 workers): main's solver task 4.77 ms a step, 4.42 ms its own blocks and 0.31 ms waiting at the stage barrier (6.6 % of the task, 3.0 % of the 10.3 ms step); 111.6 stages a step; 9.35 colours with wide-constraint counts 2705, 2068, 1441, 727, 276, 53, 4, 29, 622, 336; pool workers spin 0.37-0.41 ms. Two trials, scratch only: 8 blocks per worker (barrier wait 0.31 -> 0.14 ms, task -0.2 ms; step +0.1 %, 3/6); colours of 64 wide constraints or fewer without joints run as one block on the main thread (25 fewer barriers, wait 0.27 ms; step +0.2 %, 3/6); the sitting's A/A arm -1.0 % (5/6): neither is told from noise. Screened: the barrier is too small to pay at this size.\n- Found, filed as E-580: Box2D's BVH rebuild task (b2UpdateTreesTask) holds one of the 4 threads 6.4-6.7 ms a step at 38 000 walkers; it starts 2.5 ms before the solver and ends 3.9-4.0 ms into it, so the collide and about 80 % of the solve run on 3 threads, and it ends only about 1 ms before the solver (near the critical path)."
+    },
+    {
+      "id": "R-2157",
+      "date": "2026-11-29",
+      "time": "06:00",
+      "timeFrom": "recorded",
+      "title": "Kept: WebGL's opaque pass draws each frame's largest solid rectangle without a discard (bunnyMark 250 000 WebGL Radeon GPU a drawn frame 47.4-56.3 -> 27.9-28.5 ms, drawn 20 -> 33 fps; GTX 1650 level; pictures identical)",
+      "verdict": "kept",
+      "text": "The E-576 agent did E-577 on opt/e577 from afe6242e (ada19a2b; N-472 in ea932ca8 apart). No API change.\n- **The change:** opaqueInnerGlsl (opaquePass.js), _makeOpaqueInnerGl and the rectangles' upload (instancedSpriteBatch.js): as on WebGPU (E-576), each row's quad shrunk to its frame's solidRect (inset half an atlas texel plus 1/64), no discard; the draw sits a hair behind the row's depth (+2^-22 in clip space, two 24-bit steps), so the blended pass redraws the row's pixel exactly as before. The rectangles go up in an RGBA32UI record texture, 1024 texels a row. The same rows are skipped (tiled, tint not opaque, mip level); the mip bias is read in the fragment shader (GLSL ES cannot count mip levels, so the level check always applies). Nearest atlases, old bakes without rectangles and batches over 2^21 rows keep the discard program (WebGL's painter depths are two steps apart: half as many rows). The pays rule stays WebGPU's (solid texels of the frames with a rectangle): the new draw costs what the discard draw did on the GTX 1650 and much less on the Radeon.\n- **bunnyMark 250 000 WebGL, afe6242e against the branch, alternated, 3/3 (glFrameRecorder --gpu-draws, a drawn frame):** Radeon (Vega, Ryzen 7 4800H) GPU 47.4-56.3 -> 27.9-28.5 ms, opaque draw 32.3-38.9 -> 11.7-11.8, blended 15.2-17.4 -> 16.2-16.7, drawn 20.0-20.3 -> 33.0-33.5 fps, renderer 5.91-6.08 -> 5.20-5.28; GTX 1650 level: 4.98-5.00 -> 4.94-4.95 ms (opaque 2.56 -> 1.83, blended 2.43 -> 3.11: it redraws the front row's pixels; discard was cheap there with WebGL's 24-bit depth), 60 fps both, renderer 4.35-4.44 -> 4.28-4.61.\n- **Guards (WebGL):** keyedPackStressScene (20 000 at scale 1) GPU a frame Radeon 5.89-6.18 -> 4.52-4.53 ms, GTX 1.59-4.77 -> 1.39-2.29 (clocks at P3-P5), renderer under the floor on both; Predator crowd 2.5 by day (the pass does not draw: G-buffer words) renderer GTX 2.64/2.72 -> 2.69/2.65, Radeon 2.75/2.95 -> 2.77/2.80 (the first GTX pair, disturbed by load outside the lock, rerun).\n- **Pictures** (compareCaptures --vs afe6242e): 20 headless stills 0 px (WebGL and WebGPU: bunnyMark 20 000 and 250 000, keyedPack keyed, bands, split, dxCapture default and hour=22, houseLight hour=22, faceLight, light3dCompare); 27 of 28 headed stills 0 px on both GPUs and both APIs (bunnyMark, keyedPack keyed, bands, split, scale 0.72 and 0.75); keyedPack at scale 0.72 on the Radeon's WebGL 2 px off by 1/255, where the old discard pass is the same 2 px off its own pass-off picture and the branch matches the pass-off picture (as E-576 found on WebGPU). Tests: node 3 791/0, demos 149/0 (with N-472: 3 792/0, 149/0).\n- **Re-baking Predator's and littleCity's atlases would not pay:** Predator's batch carries G-buffer words, so the opaque pass never draws on either API; littleCity (WebGL, no lighting) draws no opaque pass at all (only the blended draw, 1.04 ms a frame on the GTX, 0.47 on the Radeon).",
+      "commits": [
+        "ada19a2b",
+        "c0c5f404"
+      ]
+    },
+    {
+      "id": "R-2158",
+      "date": "2026-11-29",
+      "time": "06:00",
+      "timeFrom": "recorded",
+      "title": "Fixed: the opaque pass pays by 6 fragments kept a covered pixel on AMD's integrated GPUs (keyedPack 20 000 at scale 1 on the Radeon draws with the pass off, 4.25-4.53 -> 3.43-3.45 ms WebGL; bunnyMark still draws it)",
+      "verdict": "kept-hygiene",
+      "text": "The E-576 agent fixed N-472 on opt/e577 (ea932ca8): opaqueFragmentsKept, on AMD's integrated GPUs the opaque pass's pays rule counts 6 fragments kept a covered pixel instead of 2.4; the Pixi worker passes it to the batch (setOpaqueKept). No API change.\n- **Evidence** (keyedPackStressScene, 20 000 bunnies, the pass on against off, both APIs): Radeon (Vega, Ryzen 7 4800H) the pass loses at scale 1 (5.5 screens: 4.25-4.53 ms against 3.43-3.49 off) and wins from scale 1.5 up (3.96-5.00 against 6.4-28.6 off); break-even at about 7.4 screens, so 5.9 fragments kept a pixel. GTX 1650: the pass wins at every scale (scale 1: 1.7-1.9 against 3.5), its rule unchanged.\n- **After:** on the Radeon keyedPack at scale 1 draws with the pass off, 3.43-3.45 ms WebGL, 3.37-3.40 WebGPU; at scale 1.5 the pass still draws; bunnyMark 250 000 still draws it (29.0 ms WebGL, 27.1 WebGPU). Pictures: the rule only decides whether the pass draws, and pass-on equals pass-off on this branch (keyedPack scale 0.72). Tests: node 3 792/0, demos 149/0.\n- Open: the fit rests on one row count (20 000) on one AMD integrated GPU; other AMD integrated GPUs get the same count unmeasured.",
+      "commits": [
+        "ea932ca8",
+        "c0c5f404"
+      ]
     }
   ],
   "leads": [
