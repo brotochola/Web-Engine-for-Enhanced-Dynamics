@@ -453,12 +453,16 @@ export class PixiLampMap {
     }
     this.worker._lampTileSize = size;
     const layout = { perRow: this.planPerRow, width: this.planWidth, height: this.planHeight, size };
-    // The light pass lets go of the old map before it goes (Pixi warns of a source destroyed while bound).
+    // The light pass lets go of the old map before it goes (Pixi warns of a source destroyed while bound), and so does a
+    // render view showing it (N-477, DBG-5: the next present binds the new one).
     const old = this.worker.lighting.lampMapRT;
     this.worker.lighting.lampMapRT = PIXI.RenderTexture.create({ width: layout.width, height: layout.height, scaleMode: 'nearest' });
     const bound = this.worker.lighting.lightingShader?.resources;
     if (bound) bound.uLampMap = this.worker.lighting.lampMapRT.source;
-    if (old) old.destroy(true);
+    if (old) {
+      this.worker._unbindRenderView();
+      old.destroy(true);
+    }
     // DX-GBUF: its programs keep the highest caster point by a depth test, as the sun's.
     this.worker._ensureTargetDepth(this.worker.lighting.lampMapRT);
     this.lights = lights;
