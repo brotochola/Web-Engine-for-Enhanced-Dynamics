@@ -18463,7 +18463,8 @@
         "R-1236",
         "R-1954",
         "R-2032",
-        "R-2086"
+        "R-2086",
+        "R-2174"
       ],
       "rank": 14
     },
@@ -26880,6 +26881,23 @@
       "aliases": [
         "f32.min slow",
         "b2Min b2Max wasm"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "E-585",
+      "title": "The lamps' shadow map costs the integrated Radeon 4.3 ms a frame in Predator crowd 2.5 by night (floor half 3.16, ceiling half 1.21), 90 % of it pixels: its casters discard and write depth, so nothing is rejected early",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-29 by the E-400 agent (R-2174): Radeon (Vega, Ryzen 7 4800H) WebGL 4.34 ms of a 25.1 ms frame; GTX 1650 0.82 ms; WebGPU on the Radeon 1.69 + 0.36",
+      "next": "E-576's way for the lamps' map: each caster's solid rectangle drawn first without a discard (depth only), then the edges with the discard, so the map's depth is the same and early depth rejects the hidden texels; or casters sorted near to far per lamp. The map's texels identical (a readback compare), GPU per draw on both GPUs and both APIs, Predator and the barrio by night.",
+      "aliases": [
+        "lamp shadow map fill",
+        "lamps map discard"
       ]
     }
   ],
@@ -46791,6 +46809,18 @@
       "title": "Parked, the owner's call: no compressed atlas (BC7 crops of the barrio looked ugly: the leaves lose their speckle, the fountain's cyan washes out); revisit only for phones or low memory if he asks",
       "verdict": "note",
       "text": "Decided 2026-11-29 by the owner (relayed by the supervisor session): the compressed atlas is not built; E-522 is parked. He looked at zoomed crops of R-2094's probe shots of the barrio (the original, the RGBA8 stand-in, BC7) and found the compression ugly: the leaves lose their dark speckle and the fountain's cyan washes out. The probe's encoder was BC7 mode 6 only, so a full BC7 or UASTC encoder would do better, but pixel art with many colours a block still suffers. Revisit only for phones or low memory, if the owner asks (E-524's phone sitting)."
+    },
+    {
+      "id": "R-2174",
+      "date": "2026-11-29",
+      "time": "11:42",
+      "timeFrom": "recorded",
+      "title": "Predator's GPU frame per draw on both GPUs (Radeon night 25.1 ms: people 4.63 + 3.94, light 4.37, lamps' map 4.34, unshaded 3.07, G-buffer 2.14; 72-92 % pixels); the opaque pass cannot draw there; kept: the unshaded mask's early exit (0.32-0.37 -> 0.21-0.23 ms on the Radeon, exact)",
+      "verdict": "kept-hygiene",
+      "text": "An agent read Predator's GPU frame per draw for E-400 on opt/e400 from 17d37528 (9b17ad87 \"the unshaded mask sends an instance that cannot be unshaded away right after its texture id is read\", merged). Exact: the kept instances computed as before.\n- **Per draw, Predator crowd 2.5, ms a drawn frame (base):** Radeon (Vega, Ryzen 7 4800H) WebGL light3d=1 hour=22: 25.1 ms, 36 fps: people opaque 4.63, light pass 4.37, lamps' map 4.34 (floor half 3.16, ceiling half 1.21), people edge 3.94, unshaded pass 3.07 (mask 0.44, mesh 1.39, edge 1.24), G-buffer 2.14, light-edge composites 1.21, decal tiles 0.61, floor copy 0.53; the share that is pixels (1 px scissor probe): people 91-92 %, lamps' map 90 %, G-buffer 77 %, unshaded mesh and edge 72-74 %. Radeon WebGPU night (each draw its own pass, from a save): people 3.37 + 2.74, light 2.78, lamps 1.69 + 0.36, G-buffer 1.37, unshaded 0.89 + 0.82 + mask 0.28, about 41 fps. GTX 1650 night (P0, 60 fps): WebGL 5.74 ms (people 1.07 + 0.92, light 1.04, lamps 0.82, unshaded 0.67, G-buffer 0.54), WebGPU about 6.06 (people 1.21 + 1.13, light 0.94). By day without light3d: Radeon WebGL 6.68 ms at 60 fps (people 1.97, light 0.95, floor copy 0.85, unshaded 0.84).\n- **Why not the opaque pass:** by day (G-buffer words) the opaque programs could be built from the colour sources before the words are added, but at zoom 0.216 the pays rule refuses the pass (solid texels cover 0.77 screens) and Predator's baked atlas has no rectangles: it would draw nothing. With light3d every colour fragment writes gl_FragDepth, so nothing after an opaque pre-pass is rejected early; splitting the passes by frames with and without heights reorders blending where soft rims overlap (pictures change). Tried and dropped: 16 px tiles culling unshaded-pass instances away from the halos (mesh 1.39 -> 1.34 ms, edge 1.24 -> 1.24, tiles pass +0.19: the Radeon already rejects them by stencil); a mask cut to texels with alpha (0.08 ms).\n- **Kept, the mask's early exit:** mask draw Radeon WebGL night 0.324 / 0.347 / 0.371 -> 0.207 / 0.220 / 0.228 ms (3/3), by day 0.237 / 0.286 / 0.319 -> 0.149 / 0.194 / 0.183, Radeon WebGPU night 0.281 -> 0.191, GTX 0.025 -> 0.015. Frame totals and fps inside fresh-battle noise. STEP_MS (runPredatorAbab, light3d night, from a save, 4 pairs): NEUTRAL on both, all under the floor (GTX renderer 2.78 -> 2.75, pre-render 5.18 -> 5.09; Radeon renderer 5.10 -> 5.18, pre-render -3.1 %, drawn 47.1 -> 47.7 fps).\n- **Pictures** (compareCaptures --vs 17d37528, both GPUs, both APIs, headless and headed: unshadedStress still=1, dxCapture default and hour=22, houseLight, faceLight, light3dCompare): 45 of 48 at 0 px; the 3 others are flakes (dxCapture hour=22 GTX headless WebGL 4 px by 1/255, 0 on 2 reruns and an A/A; unshadedStress still=1 flips between two pictures whatever the code, the base against itself once 224 854 px). Tests: node 3 811/0, demos 149/0.\n- Open: the lamps' map 3.9 ms of fill on the Radeon (it discards and writes depth: no early rejection); the people's draws (8.6 ms on the Radeon at night, 91 % pixels at zoom 0.216: the atlas has no mipmaps, a route that changes pictures); the light pass 4.4 ms.",
+      "commits": [
+        "9b17ad87"
+      ]
     }
   ],
   "leads": [
