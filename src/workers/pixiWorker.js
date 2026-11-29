@@ -195,7 +195,9 @@ import { createStaticsScatterGpu, scatterStaticsGpu } from '../render/webgpu/sta
 import { createPrivateArena } from '../render/sharedCopy.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
 import { FrameEncoder } from '../render/webgpu/frameEncoder.js';
-import { OPAQUE_POSE_TEXELS, opaqueFragmentsKept, opaquePassOn } from '../render/opaquePass.js';
+import {
+  OPAQUE_INNER_DEPTH16_PAST, OPAQUE_INNER_DEPTH_PAST, OPAQUE_POSE_TEXELS, opaqueCanvasDepth16, opaqueFragmentsKept, opaquePassOn,
+} from '../render/opaquePass.js';
 import {
   GPU_UNKNOWN, gpuClassOf, gpuVendorOf, offscreenWebglRendererName, webglRendererName, webgpuGpu,
 } from '../render/gpuClass.js';
@@ -2144,6 +2146,10 @@ class PixiRenderer extends AbstractWorker {
         plainEdge: this.atlasScaleMode === 'nearest' && this.autoGenerateMipmaps !== true,
       }
       : null;
+    // E-578: on WebGPU a canvas depth of 16 bits where the batch's rows fit and nothing needs its stencil.
+    const depth16 = opaqueCanvasDepth16({
+      webgpu: this._useWebGpu, rows: maxItems, lighting: this.config?.lighting?.enabled === true, pixelDepth: pixelDepth !== null,
+    });
     this.entitiesBatch = new InstancedSpriteBatch({
       capacity: maxItems,
       label: 'entities-instanced',
@@ -2193,7 +2199,10 @@ class PixiRenderer extends AbstractWorker {
       opaquePass: pixelDepth !== null
         ? null
         : this._useWebGpu
-          ? { maxStorageBytes: this.pixiApp?.renderer?.gpu?.device?.limits?.maxStorageBufferBindingSize ?? WEBGPU_DEFAULT_STORAGE_BINDING }
+          ? {
+            maxStorageBytes: this.pixiApp?.renderer?.gpu?.device?.limits?.maxStorageBufferBindingSize ?? WEBGPU_DEFAULT_STORAGE_BINDING,
+            depthPast: depth16 ? OPAQUE_INNER_DEPTH16_PAST : OPAQUE_INNER_DEPTH_PAST,
+          }
           : this._gpuRecordTexture(),
       // W30: room for its two streams (15 floats a row), and an indexed frame's slot
       // stream and statics rows; a keyed one's slot stream, updates (its statics are scattered on the GPU) and, E-191, the
@@ -2208,6 +2217,7 @@ class PixiRenderer extends AbstractWorker {
     });
     // N-472: the opaque pass pays by this GPU's costs.
     this.entitiesBatch.setOpaqueKept(opaqueFragmentsKept(this._gpuClass, this._gpuVendor));
+    if (depth16 && this.entitiesBatch.opaqueOn) this._canvasDepth16();
     this.spriteMesh = this.entitiesBatch.mesh;
 
     if (!this._lightGlowAdd) {
@@ -3023,6 +3033,30 @@ class PixiRenderer extends AbstractWorker {
     this._pixiPresent = original.bind(app);
     if (app.ticker) app.ticker.remove(original, app);
     app.render = () => this._presentStage();
+  }
+
+  /**
+   * E-578 (opaquePass.js opaqueCanvasDepth16): the canvas's render target takes a depth16unorm depth texture of its size
+   * (no stencil) in place of the depth24plus-stencil8 one Pixi makes on its first pass; the target resizes it with itself.
+   */
+  _canvasDepth16() {
+    const renderer = this.pixiApp?.renderer;
+    const root = renderer?.view?.renderTarget ?? null;
+    const target = root && renderer.renderTarget && typeof renderer.renderTarget.getRenderTarget === 'function'
+      ? renderer.renderTarget.getRenderTarget(root)
+      : null;
+    if (!target || !target.sizeSource) return;
+    const size = target.sizeSource;
+    const texture = new PIXI.TextureSource({
+      width: size.width, height: size.height, resolution: size._resolution, format: 'depth16unorm', autoGenerateMipmaps: false,
+      antialias: false, mipLevelCount: 1, label: 'weed-canvas-depth16',
+    });
+    texture.resize(size.width, size.height, size._resolution);
+    const old = target.depthStencilAttachment?.texture ?? null;
+    target.depthStencilAttachment = { texture };
+    target._managedDepthStencilTexture = true;
+    target.dirtyId++;
+    if (old) old.destroy();
   }
 
   /**

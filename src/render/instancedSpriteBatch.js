@@ -49,10 +49,10 @@ import {
 } from './faceMap.js';
 import { FRAME_UNSCANNED, TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW, TEX_LUT_SOFT_OR_GLOW, lutBaseFloats } from './frameBase.js';
 import {
-  OPAQUE_FRAGMENTS_KEPT, OPAQUE_FRAME_MASK, OPAQUE_INNER_GL_MAX_ROWS, OPAQUE_KEYED_ROW_FLOATS, OPAQUE_MAX_ROWS, OPAQUE_POSE_TEXELS, OPAQUE_RECT_FLOATS,
-  OPAQUE_ROW_FLOATS, OPAQUE_SLOT_FLOATS, buildOpaqueRows, opaqueFragment, opaqueFragmentWgsl, opaqueInnerGlsl, opaqueInnerWgsl,
-  opaqueKeyedDepthWgsl, opaquePassPays, opaquePoseTextureRows, opaqueRowVertex, opaqueSlotsVertexWgsl, opaqueVertex,
-  opaqueVertexWgsl,
+  OPAQUE_FRAGMENTS_KEPT, OPAQUE_FRAME_MASK, OPAQUE_INNER_DEPTH_PAST, OPAQUE_INNER_GL_MAX_ROWS, OPAQUE_KEYED_ROW_FLOATS,
+  OPAQUE_MAX_ROWS, OPAQUE_POSE_TEXELS, OPAQUE_RECT_FLOATS, OPAQUE_ROW_FLOATS, OPAQUE_SLOT_FLOATS, buildOpaqueRows,
+  opaqueFragment, opaqueFragmentWgsl, opaqueInnerGlsl, opaqueInnerWgsl, opaqueKeyedDepthWgsl, opaquePassPays,
+  opaquePoseTextureRows, opaqueRowVertex, opaqueSlotsVertexWgsl, opaqueVertex, opaqueVertexWgsl,
 } from './opaquePass.js';
 import {
   GBUF_SPLIT_NONE, GBUF_SPLIT_PIXEL, GBUF_SPLIT_VERTEX, gbufDepthFragment, gbufDepthVertex, gbufDepthWgsl, pixelDepthFragment,
@@ -467,8 +467,9 @@ export class InstancedSpriteBatch {
    * @param {object|null} [opts.opaquePass] - E-448 (opaquePass.js): the instances whose frames are binary drawn first,
    *   nearest first, unblended, writing depth (opaqueHost, which the caller puts right before the batch's own mesh), and
    *   the batch's own mesh testing it: on WebGL the record texture helper its pose texture is made with and copied into
-   *   (pixiWorker._gpuRecordTexture: `make`, `fromBuffer`), on WebGPU (E-569) `{ maxStorageBytes }`, the device's storage
-   *   binding size, which the pose and slot streams it reads as storage must fit; null: none. Only a split batch with
+   *   (pixiWorker._gpuRecordTexture: `make`, `fromBuffer`), on WebGPU (E-569) `{ maxStorageBytes, depthPast }`, the device's
+   *   storage binding size, which the pose and slot streams it reads as storage must fit, and (E-578) the inner draw's depth
+   *   past its row's for the canvas's depth format (opaqueInnerWgsl; OPAQUE_INNER_DEPTH_PAST without it); null: none. Only a split batch with
    *   normal premultiplied blending, without pixel depth or G-buffer words, takes it (opaqueOn), on its split frames and
    *   its keyed frames (drawn by queue row on WebGL, by their pose stream on WebGPU), not its indexed ones; its target
    *   needs a depth buffer
@@ -612,6 +613,9 @@ export class InstancedSpriteBatch {
       && (useWebGpu
         ? opaquePass.maxStorageBytes >= this.data.byteLength && opaquePass.maxStorageBytes >= slotFloats * 4
         : typeof opaquePass?.make === 'function' && typeof opaquePass.fromBuffer === 'function');
+    // E-578: on WebGPU, the inner draw's depth past its row's (opaquePass.js opaqueInnerWgsl), the helper's for its canvas's
+    // depth format (OPAQUE_INNER_DEPTH16_PAST over depth16unorm).
+    this._opDepthPast = useWebGpu && opaquePass !== null && opaquePass.depthPast > 0 ? +opaquePass.depthPast : OPAQUE_INNER_DEPTH_PAST;
     // E-569: the streams WebGPU's opaque pass reads as storage (the pose stream; a keyed frame's slots) are made so.
     const storageUsage = this._vertexUsage | BufferUsage.STORAGE;
     this._poseUsage = this._opWanted && useWebGpu ? storageUsage : this._vertexUsage;
@@ -1909,7 +1913,7 @@ export class InstancedSpriteBatch {
       resources: { uTexture: r.uTexture, uSampler: r.uSampler, uTexLut: r.uTexLut, uniforms: r.uniforms, uOpPoses: this._buffers[0] },
     });
     // E-576: the inner draw's programs over the same sources, the frames' solid rectangles beside (setFrameTexels fills them).
-    const innerSplit = opaqueInnerWgsl(splitSource);
+    const innerSplit = opaqueInnerWgsl(splitSource, { depthPast: this._opDepthPast });
     if (innerSplit !== null) {
       this._opRectBuffer = new Buffer({ data: this._opRects, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, label: `${name}-opaque-rects` });
       this._opInnerShader = new Shader({
@@ -1937,7 +1941,7 @@ export class InstancedSpriteBatch {
         gpuProgram: instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(vertex), label, { keyed: true, poses: rows }),
         resources,
       });
-      const inner = this._opRectBuffer !== null ? opaqueInnerWgsl(vertex) : null;
+      const inner = this._opRectBuffer !== null ? opaqueInnerWgsl(vertex, { depthPast: this._opDepthPast }) : null;
       if (inner !== null) {
         this._opInnerRowShader = new Shader({
           gpuProgram: instancedSpriteOpaqueGpuProgram(GpuProgram, inner, `${label}-inner`, { keyed: true, poses: rows, inner: true }),
