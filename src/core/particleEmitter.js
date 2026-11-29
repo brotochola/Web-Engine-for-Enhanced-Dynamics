@@ -144,7 +144,7 @@ const ROW_SLOTS = ROW_NAMES.length;
 /** What the emit derives from its row once, for the batches: after the row in EMIT_ROW. */
 const DERIVED_NAMES = [
   'VEL_MODE', 'ROT_MODE', 'MASK', 'EASE_ID', 'EASE_IDS', 'TEXTURE_ID', 'CHOICES', 'FRAMES_ON', 'FRAMES_N',
-  'FRAMES_CYCLE', 'SUB_MASK', 'LIGHT_DRAW', 'ANGLE_C', 'ANGLE_S', 'DRAWS',
+  'FRAMES_CYCLE', 'SUB_MASK', 'SUB_FEEDS', 'LIGHT_DRAW', 'ANGLE_C', 'ANGLE_S', 'DRAWS',
 ];
 /** Slot indices by name (the row's, then the derived ones). */
 const R = Object.freeze(Object.fromEntries(
@@ -220,6 +220,30 @@ const RND = scratch64(BATCH * MAX_DRAWS);
 /** The texture list's ids and the frame list's ids, resolved once per emit. */
 const CHOICE_IDS = new Int32Array(MAX_TEXTURE_CHOICES);
 const FRAME_IDS = new Int32Array(MAX_TEXTURE_CHOICES);
+
+// E-589: the sine and cosine of an angle a particle draws (its spread, its angleXY, its rotation), written out in
+// writeBatch at each of the three places: Math.sin and Math.cos were two C calls a particle there, 45 % of writeBatch's
+// time in Predator's fight. One Cody-Waite step by pi/2 (musl's __rem_pio2f: pi/2 in 25 + 53 bits, exact to |angle| of
+// about 4e8), the rounding to the nearest quarter turn by adding and taking away 1.5 * 2^52, then musl's float kernels
+// (__sindf, __cosdf, minimax on [-pi/4, pi/4]) in double, and the quarter turn from a table, with no branch:
+// sin(q pi/2 + y) = sin y QUARTER_C[q] + cos y QUARTER_S[q], cos(q pi/2 + y) = cos y QUARTER_C[q] - sin y QUARTER_S[q].
+// Within 5.4e-11 of Math.sin and Math.cos; the columns are float32, where 0.03 % of the values come out one ulp apart.
+const INV_PIO2 = 6.36619772367581382433e-1;
+const PIO2_HI = 1.5707963109016418;
+const PIO2_LO = 1.5893254773528196e-8;
+const TO_INT = 6755399441055744;
+const SIN_S1 = -0.16666666641626524;
+const SIN_S2 = 0.008333329385889463;
+const SIN_S3 = -0.00019839334836096632;
+const SIN_S4 = 0.000002718311493989822;
+const COS_C0 = -0.499999997251031;
+const COS_C1 = 0.04166662332373906;
+const COS_C2 = -0.001388676377460993;
+const COS_C3 = 0.00002439044879627741;
+const QUARTER_C = scratch64(4);
+const QUARTER_S = scratch64(4);
+QUARTER_C.set([1, 0, -1, 0]);
+QUARTER_S.set([0, 1, 0, -1]);
 
 /**
  * The next `n` numbers of the seeded generator into RND, as `n` rng() calls would return them. rngFill needs a
@@ -427,6 +451,11 @@ function compileEmit(T, o, cfg, mode) {
 // ---------------------------------------------------------------------------------------------------------------------
 
 let presetRows = new Float64Array(ROW_SLOTS * 16);
+/**
+ * Per preset: a view of its row in presetRows (made again when presetRows grows), which its emit copies into EMIT_ROW
+ * with one set(): a memmove, where an element-by-element loop was half of _emitRow's own time (E-589).
+ */
+const presetRowViews = [];
 let presetCount = 0;
 /** Per preset: { texture, spritesheet, animation, frame, anim, layer, layers } (copied, frozen). */
 const presetSpecs = [];
@@ -453,11 +482,13 @@ function definePreset(config, mode, name) {
     const grown = new Float64Array(presetRows.length * 2);
     grown.set(presetRows);
     presetRows = grown;
+    for (let k = 0; k < id; k++) presetRowViews[k] = presetRows.subarray(k * ROW_SLOTS, (k + 1) * ROW_SLOTS);
     const checked = new Uint8Array(presetChecked.length * 2);
     checked.set(presetChecked);
     presetChecked = checked;
   }
   compileEmit(presetRows, id * ROW_SLOTS, config, mode);
+  presetRowViews.push(presetRows.subarray(id * ROW_SLOTS, (id + 1) * ROW_SLOTS));
   const texture = config.texture;
   const frame = config.frame;
   const layers = config.layers;
@@ -583,6 +614,7 @@ function writeBatch(batch, got) {
   const framesN = T[R.FRAMES_N];
   const framesCycle = T[R.FRAMES_CYCLE];
   const subMask = T[R.SUB_MASK];
+  const subFeeds = T[R.SUB_FEEDS];
 
   const active = pc.active;
   const x = pc.x;
@@ -638,6 +670,8 @@ function writeBatch(batch, got) {
   const renderOnly = pc.renderOnly;
   const renderOnlyLive = pc.renderOnlyLive;
   const lightSqrt = pc.lightSqrt;
+  const quarterC = QUARTER_C;
+  const quarterS = QUARTER_S;
 
   let r = 0;
   for (let b = 0; b < got; b++) {
@@ -667,8 +701,19 @@ function writeBatch(batch, got) {
             ? (RND[r++] * 2 - 1) * spreadLo
             : spreadK !== 0 ? spreadLo + RND[r++] * spreadSpan : spreadLo;
         if (ang !== 0) {
-          const sc = Math.cos(ang);
-          const ss = Math.sin(ang);
+          // Its sine and cosine (E-589: see INV_PIO2).
+          const fn = ang * INV_PIO2 + TO_INT - TO_INT;
+          const q = fn & 3;
+          const ty = ang - fn * PIO2_HI - fn * PIO2_LO;
+          const tz = ty * ty;
+          const tw = tz * tz;
+          const tzy = tz * ty;
+          const ks = ty + tzy * (SIN_S1 + tz * SIN_S2) + tzy * tw * (SIN_S3 + tz * SIN_S4);
+          const kc = 1 + tz * COS_C0 + tw * COS_C1 + tw * tz * (COS_C2 + tz * COS_C3);
+          const qc = quarterC[q];
+          const qs = quarterS[q];
+          const ss = ks * qc + kc * qs;
+          const sc = kc * qc - ks * qs;
           const rdx = dx * sc - dy * ss;
           const rdy = dx * ss + dy * sc;
           dx = rdx;
@@ -684,8 +729,19 @@ function writeBatch(batch, got) {
       let s = angleS;
       if (angleK !== 0) {
         const angleRad = ((angleLo + RND[r++] * angleSpan) * Math.PI) / 180;
-        c = Math.cos(angleRad);
-        s = Math.sin(angleRad);
+        // Its sine and cosine (E-589: see INV_PIO2).
+        const fn = angleRad * INV_PIO2 + TO_INT - TO_INT;
+        const q = fn & 3;
+        const ty = angleRad - fn * PIO2_HI - fn * PIO2_LO;
+        const tz = ty * ty;
+        const tw = tz * tz;
+        const tzy = tz * ty;
+        const ks = ty + tzy * (SIN_S1 + tz * SIN_S2) + tzy * tw * (SIN_S3 + tz * SIN_S4);
+        const kc = 1 + tz * COS_C0 + tw * COS_C1 + tw * tz * (COS_C2 + tz * COS_C3);
+        const qc = quarterC[q];
+        const qs = quarterS[q];
+        s = ks * qc + kc * qs;
+        c = kc * qc - ks * qs;
       }
       const speed = speedK !== 0 ? speedLo + RND[r++] * speedSpan : speedLo;
       pvx = speed * c;
@@ -774,8 +830,19 @@ function writeBatch(batch, got) {
       const toRad = (to * Math.PI) / 180;
       rotFrom[i] = fromRad;
       rotTo[i] = toRad;
-      rotCArr[i] = Math.cos(fromRad);
-      rotSArr[i] = Math.sin(fromRad);
+      // Its sine and cosine (E-589: see INV_PIO2).
+      const fn = fromRad * INV_PIO2 + TO_INT - TO_INT;
+      const q = fn & 3;
+      const ty = fromRad - fn * PIO2_HI - fn * PIO2_LO;
+      const tz = ty * ty;
+      const tw = tz * tz;
+      const tzy = tz * ty;
+      const ks = ty + tzy * (SIN_S1 + tz * SIN_S2) + tzy * tw * (SIN_S3 + tz * SIN_S4);
+      const kc = 1 + tz * COS_C0 + tw * COS_C1 + tw * tz * (COS_C2 + tz * COS_C3);
+      const qc = quarterC[q];
+      const qs = quarterS[q];
+      rotCArr[i] = kc * qc - ks * qs;
+      rotSArr[i] = ks * qc + kc * qs;
     }
 
     if (spinSet !== 0) {
@@ -837,7 +904,8 @@ function writeBatch(batch, got) {
     blendMode[i] = blendValue;
     if (layerMask) {
       layerMask[i] = subMask;
-      syncParticleFeed(i, 0, subMask);
+      // Only when a layer it joins keeps a feed list (SUB_FEEDS): with none the call did nothing.
+      if (subFeeds !== 0) syncParticleFeed(i, 0, subMask);
     }
 
     flat[i] = flatMode;
@@ -1147,9 +1215,7 @@ export class ParticleEmitter extends SharedAtomicPool {
         clearEmitArgs();
         return 0;
       }
-      const rows = presetRows;
-      const o = preset * ROW_SLOTS;
-      for (let k = 0; k < ROW_SLOTS; k++) T[k] = rows[o + k];
+      T.set(presetRowViews[preset]);
       spec = presetSpecs[preset];
     }
     const argX = a[ARG_X];
@@ -1278,6 +1344,13 @@ export class ParticleEmitter extends SharedAtomicPool {
     const framesRandom = framesN > 1 && spec.anim === 'random';
 
     const subMask = Layer.resolveSubscriptions(spec);
+    // Whether a layer the particles join keeps a feed list, which syncParticleFeed adds each one to; the entities layer
+    // and the others keep none, and then the batch skips the call.
+    let subFeeds = 0;
+    const feedLists = Layer._particleFeedIndices;
+    for (let m = subMask & 0xffff; m !== 0; m &= m - 1) {
+      if (feedLists[31 - Math.clz32(m & -m)]) subFeeds = 1;
+    }
     if (!ParticleComponent.flat || !ParticleComponent.viewMode) {
       console.error(
         'ParticleEmitter._emitRow: ParticleComponent schema missing — hard-reload after schema change'
@@ -1381,6 +1454,7 @@ export class ParticleEmitter extends SharedAtomicPool {
     T[R.FRAMES_N] = framesN;
     T[R.FRAMES_CYCLE] = framesCycle ? 1 : 0;
     T[R.SUB_MASK] = subMask;
+    T[R.SUB_FEEDS] = subFeeds;
     T[R.LIGHT_DRAW] = lightDraw;
     T[R.DRAWS] = draws;
 
