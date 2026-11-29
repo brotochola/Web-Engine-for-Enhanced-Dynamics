@@ -17,6 +17,8 @@
  * `--callers N`: each site's callers as the chain of its N nearest (caller < its caller < …), not the caller alone, for
  * a site reached through a library's shared code (Pixi's event emitter, its bind calls).
  *
+ * `main-thread` among --workers samples the page's own thread too (the scene's loop and input), reported as `main`.
+ *
  * From Git Bash set MSYS_NO_PATHCONV=1, as for the benchmark runner. Prints, per
  * worker, the top allocating functions in KB/s and their callers. Sampling, so a
  * site is accurate to about samplingInterval (1 KB) per sample; compare totals
@@ -125,7 +127,10 @@ try {
     if (m.error) p.reject(new Error(m.error.message));
     else p.resolve(m.result);
   });
+  // `main-thread` in --workers: the page's own thread too (the scene's loop, input), through the page's session.
+  const MAIN = 'main-thread';
   const sendTo = (sessionId, method, params = {}) => {
+    if (sessionId === MAIN) return cdp.send(method, params);
     const id = nextId++;
     return new Promise((resolve, reject) => {
       pending.set(id, { resolve, reject });
@@ -163,6 +168,7 @@ try {
   run.catch(() => {});
 
   await new Promise((r) => setTimeout(r, warmupMs));
+  if (wanted.includes(MAIN)) sessions.set(MAIN, 'main');
   // Which benchmark worker each session is (logic0, physics, …), for its frame totals.
   const ids = new Map();
   for (const [sid, file] of sessions) {
