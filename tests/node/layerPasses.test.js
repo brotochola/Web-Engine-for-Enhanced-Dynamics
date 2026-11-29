@@ -222,3 +222,26 @@ test('re-initializing the layers destroys the earlier passes of the scene before
   await quietly(() => px.customLayers.initialize({ config: px.config, layerData: Layer.getSerializableData(), customLayerRenderQueues: {} }));
   assert.ok(released.includes(target));
 });
+
+test("N-473: the frame's target under a SCREEN layer takes a depth-stencil wherever the light's edges read the stencil, on WebGL too", async () => {
+  const cases = [
+    // [backend, pixel depth, the entities' stencil mark, the light's edges, whether the target takes one]
+    ['webgl', true, false, true, true],
+    ['webgl', false, true, true, true],
+    ['webgl', true, false, false, false],
+    ['webgl', false, false, false, false],
+    ['webgpu', true, false, false, true],
+  ];
+  for (const [backend, pixelDepthOn, stencilMarkOn, edges, wanted] of cases) {
+    const { px, draws } = await pixiWith({ grade: { kind: LAYER_KIND.SCREEN, zIndex: 100, shader: { fragment: 'rows' } } }, { grade: [ROWS] });
+    px._useWebGpu = backend === 'webgpu';
+    px.entitiesBatch = { pixelDepthOn, stencilMarkOn, dropOpaquePass() {} };
+    px.lighting.lightEdges = edges ? { host: null, meshes: [] } : null;
+    const ensured = [];
+    px._ensureTargetDepth = (rt) => ensured.push(rt);
+    px.screenLayers.present();
+    px.screenLayers.present();
+    const label = `${backend}, pixel depth ${pixelDepthOn}, mark ${stencilMarkOn}, edges ${edges}`;
+    assert.deepEqual(ensured.map((rt) => rt.source), wanted ? [draws[0].into] : [], label);
+  }
+});
