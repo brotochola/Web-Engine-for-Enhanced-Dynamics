@@ -30,14 +30,18 @@
  *   - E-361: the keyed sprite rows (type 0) unmarked, texture-only marks (sent as a texture update, or held already),
  *     full marks (sent whole, sent as their texture word alone, or held already), and the updates and texture updates a
  *     call. A row's pose never marks it: the pose goes up for every drawn row.
+ *   - E-567: the whole keyed upload's time a call (the batch's _uploadKeyed: the pack, the copies out of the render-queue
+ *     memory, the statics' scatter, a by-row frame's pose columns and their writes; not the streams Pixi writes when it
+ *     binds them), and how many were drawn by queue row. In a mode other than time it holds the probe's own extra calls.
  * Each wrapped export takes the tree's arguments as they come (a tree whose exports take more passes them on too).
  *
  *   node tests/bench/keyedPackProbe.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene \
  *     --query crowd=2.5 --query zoom=1 --query hour=22 [--query backend=webgpu] [--mode time|repeat|touch|alternate|texalternate]
- *     [--skip-ms 10000] [--record-ms 8000] [--output path.json]
+ *     [--skip-ms 10000] [--record-ms 8000] [--output path.json] [--channel chromium|chrome]
  * From Git Bash set MSYS_NO_PATHCONV=1. A probe, not a sitting: its times are the worker's own, for a split of the
  * pack's cost, not a STEP_MS. A scene that breaks (an uncaught page error, the engine's fatal overlay) stops the run at
- * once with what it said, exit 1.
+ * once with what it said, exit 1. E-567: --channel chromium (the default) is Playwright's Chromium, chrome the installed
+ * Chrome (on the owner's PC the Radeon and the GTX 1650: the report names the GPU).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -74,6 +78,8 @@ function installInWorker({ mode }) {
     spr: { unmarked: 0, texMarked: 0, texSent: 0, fullMarked: 0, fullSentFull: 0, fullSentTex: 0, updates: 0, texUpdates: 0 },
     // E-361 --mode texalternate: [as marked, texture-only marks cleared, the same rows' keys rewritten unchanged].
     tex: { frame: 0, calls: [0, 0, 0], rows: [0, 0, 0], ms: [0, 0, 0], marks: [0, 0, 0] },
+    // E-567: the keyed uploads while recording (those that drew their frame keyed), their time, those drawn by queue row.
+    uploads: 0, uploadMs: 0, uploadsByRow: 0,
   };
   const texBits = new Float32Array(1);
   const texBitsU = new Uint32Array(texBits.buffer);
@@ -81,7 +87,16 @@ function installInWorker({ mode }) {
   const origUpload = b._uploadKeyed;
   b._uploadKeyed = function probeUploadKeyed(q, ctx) {
     P.q = q;
-    return origUpload.call(this, q, ctx);
+    if (!P.recording) return origUpload.call(this, q, ctx);
+    const t0 = performance.now();
+    const out = origUpload.call(this, q, ctx);
+    const ms = performance.now() - t0;
+    if (out >= 0) {
+      P.uploads++;
+      P.uploadMs += ms;
+      if (this.mesh.shader === this._rowShader && this._rowShader) P.uploadsByRow++;
+    }
+    return out;
   };
   const wrap = (name) => {
     const fn = g[name];
@@ -361,6 +376,10 @@ function readInWorker() {
     particleRowsPerCall: { marked: per(P.particleMarked), sent: per(P.particleSent), unchanged: per(P.particleMarked - P.particleSent) },
     markedKeysAscending: P.markedRuns > 0 ? +(P.markedAscending / P.markedRuns).toFixed(3) : null,
     touchMsPerCall: P.mode === 'touch' ? per(P.touchMs) : null,
+    // E-567: the whole keyed upload a keyed frame, and the keyed frames drawn by queue row.
+    uploads: P.uploads,
+    uploadMsPerFrame: P.uploads > 0 ? +(P.uploadMs / P.uploads).toFixed(4) : null,
+    uploadsByRow: P.uploadsByRow,
     // E-566 --mode alternate: the frames as pre-render marked them, and every other one with every particle marked.
     alternate: P.mode === 'alternate'
       ? Object.fromEntries(['asMarked', 'allParticlesMarked'].map((k, s) => {
@@ -399,7 +418,7 @@ function readInWorker() {
 
 async function main() {
   const argv = process.argv.slice(2);
-  const opts = { query: [], mode: 'time', skipMs: 10000, recordMs: 8000, output: null, headless: false };
+  const opts = { query: [], mode: 'time', skipMs: 10000, recordMs: 8000, output: null, headless: false, channel: 'chromium' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--scene') opts.scene = argv[++i];
@@ -410,11 +429,15 @@ async function main() {
     else if (a === '--record-ms') opts.recordMs = Number(argv[++i]);
     else if (a === '--output') opts.output = argv[++i];
     else if (a === '--headless') opts.headless = true;
+    else if (a === '--channel') opts.channel = argv[++i];
   }
   if (!opts.scene || !opts.sceneExport) throw new Error('usage: --scene <path> --scene-export <Class> [--query k=v]');
   if (!['time', 'repeat', 'touch', 'alternate', 'texalternate'].includes(opts.mode)) throw new Error(`--mode ${opts.mode}: time, repeat, touch, alternate or texalternate`);
+  if (!['chromium', 'chrome'].includes(opts.channel)) throw new Error(`--channel ${opts.channel}: chromium or chrome`);
   const server = await createStaticBenchmarkServer(repoRoot);
-  const browser = await chromium.launch({ headless: opts.headless, args: ['--mute-audio'] });
+  const browser = await chromium.launch({
+    headless: opts.headless, args: ['--mute-audio'], ...(opts.channel === 'chrome' ? { channel: 'chrome' } : {}),
+  });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     const errors = [];
@@ -499,7 +522,10 @@ async function main() {
     await waitChecked(opts.recordMs);
     await ask(pixi, setRecording, { on: false });
     const result = await ask(pixi, readInWorker);
-    const report = { scene: opts.sceneExport, query: opts.query, mode: opts.mode, skipMs: opts.skipMs, recordMs: opts.recordMs, gpu, result, errors: errors.slice(0, 10) };
+    const report = {
+      scene: opts.sceneExport, query: opts.query, mode: opts.mode, skipMs: opts.skipMs, recordMs: opts.recordMs, channel: opts.channel, gpu,
+      result, errors: errors.slice(0, 10),
+    };
     const text = JSON.stringify(report, null, 1);
     if (opts.output) fs.writeFileSync(opts.output, text);
     console.log(text);
