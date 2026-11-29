@@ -20035,7 +20035,7 @@
     {
       "id": "E-463",
       "title": "light3d's face map and ids (the G-buffer MRT at 960 x 540) shade every sprite's quad back to front with no depth test: 1.315 ms a frame by night at Predator crowd 2.5 (38 706 instances), the frame's third costliest draw after DX-DEPTH's two passes; R-1205 found it all fill (0.52 -> 0.044 ms under a 1 px scissor at zoom 0.3), so it grows with the crowd's overdraw",
-      "status": "open",
+      "status": "dropped",
       "statusText": "proposed 2026-11-16 from Predator's re-trace draw by draw on main 7e8fe900 (glFrameRecorder --gpu-draws, GTX 1650 at P0)",
       "date": "2026-11-16",
       "area": "render",
@@ -20051,7 +20051,8 @@
         "R-1212",
         "R-1214",
         "R-2037",
-        "R-2051"
+        "R-2051",
+        "R-2165"
       ]
     },
     {
@@ -26692,13 +26693,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2166"
+      ],
       "refs": [],
-      "result": "",
+      "result": "Fill-heavy WebGPU scenes on NVIDIA: GPU about -45 % (keyedPack scale 10 10.5 -> 5.85 ms); Radeon level (d969154e)",
       "date": "2026-11-29",
       "id": "E-578",
       "title": "WebGPU's depth is a 32-bit float on D3D (Dawn maps depth24plus to D32F): NVIDIA's blended draw costs 3.37 ms instead of 2.48 with packed D24S8; depth16unorm could serve batches up to 32 767 rows",
-      "status": "open",
+      "status": "kept",
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-29 by the E-576 agent (R-2105), standalone page, GTX 1650, bunnyMark 250 000 blended draw",
@@ -46600,6 +46603,27 @@
       "title": "Screened: no wait enters the 0.5-1 ms band at 60 Hz in Predator crowd 2.5 (pre-render budget about 6.9 ms, Pixi 12.5, physics 0.4 below the threshold), and the waits sleep in Chrome 158",
       "verdict": "screened",
       "text": "The E-341 agent screened E-442 (no code): at 60 Hz in Predator crowd 2.5 the budgets are pre-render about 6.9 ms and Pixi about 12.5 ms (their own steps 5.8 / 3.2 ms), so neither enters the 0.5-1 ms band; physics' budget (about 0.4 ms) sits at the 0.5 ms threshold and waits 0.013-0.028 ms a frame in all. A WPR CSwitch capture shows all three waits sleep in Chrome 158 (they do not spin): the wait's CPU is about 0. Open: 120 and 144 Hz screens move the bands; the risk there is overrun (E-581), not CPU."
+    },
+    {
+      "id": "R-2165",
+      "date": "2026-11-29",
+      "time": "08:57",
+      "timeFrom": "recorded",
+      "title": "Dropped at premise: since N-274 the G-buffer pass already tests and writes depth; it costs 0.52-0.59 ms on the GTX 1650 and 1.6-1.8 on the Radeon at Predator crowd 2.5 by night, and no cut keeps the light's picture (height maps need per-pixel depth, people too small for rectangles, E-378's extra pass +5-15 %)",
+      "verdict": "screened",
+      "text": "The E-576 agent read E-463 again (no code): the row is out of date. Since N-274 the pass already tests and writes depth (the colour pass's per-pixel depth, the gbufWhole program), and E-378 measured the early-depth variant at this scene: it does not pay.\n- **What the pass costs today** (Predator crowd=2.5 light3d=1 hour=22, zoom 0.216, the 960 x 540 MRT, about 35 000 instances, a drawn frame): GTX 1650 WebGL 0.524 ms of 5.61 ms of draws, WebGPU 0.591 of 6.15; Radeon (Vega, Ryzen 7 4800H) about 1.8 of 23 (WebGL), 1.6 of 21 (WebGPU). The queue covers 4.8 screens with sprite quads, 2.5 with their trimmed rectangles.\n- **Why the overdraw can't be cut there:** the farm renders (houses, trees) have height maps, so per-pixel depth, no early depth; the people get vertex depth but are about 5 x 10 px at half resolution (their solid rectangles a few pixels), and E-378 measured the extra vertex pass at Predator's 15 target px an instance at +5 to +15 % on both GPUs; the G-buffer keeps the nearest pixel, so every pixel at alpha 0.5 or more must still write depth with its discard (no early rejection on WebGPU's float depth and on the Radeon); the pass draws back to front, and front to back would change how depth ties resolve unless the painter step came from the slot; reusing the colour pass's ids would change the light's picture (full resolution against half).\n- Re-baking changes nothing: with light3d=1 Predator packs its atlas on load, so its frames already have rectangles."
+    },
+    {
+      "id": "R-2166",
+      "date": "2026-11-29",
+      "time": "08:57",
+      "timeFrom": "recorded",
+      "title": "Kept: WebGPU's canvas depth is depth16unorm where the entities' rows fit 16 bits and nothing uses the stencil (keyedPack 30 000 at scale 10 GPU a drawn frame GTX 1650 10.5 -> 5.85 ms; Radeon small or level; pictures identical)",
+      "verdict": "kept",
+      "text": "The E-576 agent built E-578 on opt/e463 from 0a209c56 (d969154e \"WebGPU's canvas depth is depth16unorm where the entities' rows fit 16 bits and nothing uses the stencil\"), merged. No API change.\n- **The change:** on WebGPU the canvas gets a depth16unorm depth (no stencil) instead of Pixi's depth24plus-stencil8 (a 32-bit float on D3D under Dawn), only when the entities batch has the opaque pass on, at most 32 767 rows, no pixel depth and lighting off (the light edges and the stencil marks use the canvas stencil). The inner draw sits 1.5 sixteen-bit steps past its row's depth there (any step past keeps the picture identical). opaqueCanvasDepth16, OPAQUE_DEPTH16_MAX_ROWS and opaqueInnerWgsl's depth step (opaquePass.js), opaquePass.depthPast in the batch, _canvasDepth16 (pixiWorker.js). WebGL and every other WebGPU scene keep their depth.\n- **WebGPU, 0a209c56 against the branch, alternated, 3/3, GPU a drawn frame:** GTX 1650 keyedPack 30 000 at scale 10 (full clock both sides) 10.48-10.51 -> 5.85 ms (blended draw 7.34 -> 4.00, inner draw 3.18 -> 1.86); at scale 6 5.20-5.22 -> 4.93-4.99 ms with the GPU at 1020-1035 MHz against 1530-1545 (the same frame in about a third fewer cycles); lighter frames leave the GPU at P3-P5 clocks, where ms follow the clock. Radeon (Vega, Ryzen 7 4800H): small or none (bunnyMark 30 000 4.77-4.92 -> 4.57-4.61; keyedPack 30 000 scale 2 5.11-5.15 -> 5.01-5.04; scales 3 and 10 level; keyedPack 20 000 scale 1 unchanged, N-472 turns the pass off there). Renderer STEP_MS level everywhere, under the floor.\n- **Guards (WebGPU):** bunnyMark 250 000 (too many rows, unchanged) GTX 4.41 -> 4.41 ms; Predator crowd 2.5 by day (lighting on, unchanged) renderer GTX 3.72/3.20 -> 3.39/2.97, Radeon 2.86/3.04 -> 2.64/3.01.\n- **Pictures** (compareCaptures --vs 0a209c56): 0 px in 12 headless stills (WebGPU bunnyMark 20 000 and 250 000, keyedPack keyed, bands, split, dxCapture default and hour=22, houseLight hour=22, faceLight, light3dCompare; WebGL bunnyMark 20 000, keyedPack) and 18 headed stills on both GPUs (bunnyMark 20 000 and 30 000, keyedPack keyed, bands, split, scales 0.72 and 1.5, 30 000 at scales 6 and 10). Tests: node 3 802/0, demos 149/0.\n- Open: the win is NVIDIA's and mainly in fill-heavy scenes (light scenes save GPU clock, not ms); batches over 32 767 rows and scenes with lighting keep the float depth.",
+      "commits": [
+        "d969154e"
+      ]
     }
   ],
   "leads": [

@@ -89,6 +89,10 @@ Since v0.16.0:
   of 20 (the GPU's time a frame 47-56 to 28 ms); a GTX 1650 draws as before. On AMD's integrated GPUs the pass now draws
   only where it pays (a crowd that covers the screen fewer than about 7 times draws faster without it). Pictures are the
   same.
+- **WebGPU's canvas depth takes 16 bits where it can** (E-578): with the opaque pass drawing, no lighting and at most
+  32 767 sprites in the batch, the canvas's depth is 16-bit instead of Chrome's 32-bit float on D3D, which NVIDIA reads
+  and writes more slowly. A crowd that covers the screen many times (30 000 sprites at 10 screens) on a GTX 1650: the
+  GPU's time a frame 10.5 to 5.85 ms. Integrated Radeon: about the same. Pictures are the same.
 - **Fixed: in a flat view with walls, the light no longer spills round them** (N-299): with `lighting.walls`, the camera
   straight down or flat, and `lighting.resolution` under 1, a lit wall's light spread a texel or two onto the dark floor
   round its outline. The entities now mark the canvas in a draw of their own and the light's edges read it (about 0.2 ms
