@@ -320,9 +320,32 @@ class TypePlan {
     this.methodOnSpawned = methodOnSpawned;
     this.methodOnDespawned = methodOnDespawned;
     this.has = has;
+    // SST-20: the FSM components of the class's component map (fsmComponentsOf), and the map they were read from.
+    this.fsmMap = null;
+    this.fsms = [];
   }
 }
 const typePlans = [];
+const NO_COMPONENTS = {};
+
+/**
+ * SST-20: EntityClass's FSM components, in its component map's order: what a spawn initializes. Read once a map (a
+ * for-in over the map per spawn was about 2 ms of the barrio's start).
+ * @param {TypePlan} plan
+ * @param {Function} EntityClass
+ */
+function fsmComponentsOf(plan, EntityClass) {
+  const map = EntityClass._componentClassMap || NO_COMPONENTS;
+  if (plan.fsmMap === map) return plan.fsms;
+  const fsms = [];
+  for (const name in map) {
+    const ComponentClass = map[name];
+    if (ComponentClass && ComponentClass.isFSM) fsms.push(ComponentClass);
+  }
+  plan.fsmMap = map;
+  plan.fsms = fsms;
+  return fsms;
+}
 
 /** EntityClass's plan (its type's, made now when the type has none or another class's). */
 function typePlanOf(EntityClass) {
@@ -3580,13 +3603,8 @@ export class GameObject {
       }
       applySpawnLayers(i, has, spawnConfig);
 
-      const entityComponentMap = EntityClass._componentClassMap || {};
-      for (const name in entityComponentMap) {
-        const ComponentClass = entityComponentMap[name];
-        if (ComponentClass && ComponentClass.isFSM) {
-          ComponentClass.initializeEntity(i);
-        }
-      }
+      const fsms = fsmComponentsOf(plan, EntityClass);
+      for (let k = 0; k < fsms.length; k++) fsms[k].initializeEntity(i);
 
       if (spawnConfig && spawnConfig._saveRestore) {
         // N-186: the save writes the columns directly; the sprite's counters follow what they now hold.
