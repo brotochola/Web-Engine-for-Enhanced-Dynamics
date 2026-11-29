@@ -72,9 +72,11 @@ const BEACON_BLUE = 0x2f5bff;
 const BEACON_SIDE = 0.4;
 /** A lamp's spark and the flash round it (px round them), and their alpha with the beam away from the camera and facing it. */
 const BEACON_SPARK_RADIUS = 8;
-const BEACON_SPARK_ALPHA = [0.55, 1];
+const BEACON_SPARK_ALPHA_AWAY = 0.55;
+const BEACON_SPARK_ALPHA_FACING = 1;
 const BEACON_FLASH_RADIUS = 30;
-const BEACON_FLASH_ALPHA = [0, 0.9];
+const BEACON_FLASH_ALPHA_AWAY = 0;
+const BEACON_FLASH_ALPHA_FACING = 0.9;
 /** As HALO_IN_FRONT, for the lamps on the roof: they stand on the floor this far in front of the one under them. */
 const BEACON_IN_FRONT = 12;
 
@@ -107,7 +109,32 @@ const _floor = { x: 0, y: 0 };
 const _target = { x: 0, y: 0 };
 const _offset = { ahead: 0, side: 0 };
 const _offsetSoon = { ahead: 0, side: 0 };
-const _steer = { value: 0 };
+
+/**
+ * What drive() worked out this frame for the car it drives, for the checks it calls, and their answers: those checks
+ * take and return integers only. drive() is too big for TurboFan to inline them all, and a double passed to a method it
+ * leaves out, or returned from one, is boxed: a heap number a car a call, every frame (E-590).
+ */
+const DRIVING = new Float64Array(10);
+/** The car's heading, a unit vector (Transform.rotC, rotS). */
+const HEADING_X = 0;
+const HEADING_Y = 1;
+/** Floor metres a world px covers along that heading. */
+const METRES_PER_PX = 2;
+/** Its speed, m/s. */
+const SPEED = 3;
+/** The frame's seconds. */
+const SECONDS = 4;
+/** speedAllowedByPeople's answer: the highest speed the people in its lane allow, m/s. */
+const ALLOWED_FOR_PEOPLE = 5;
+/** brakeForCarsAhead's answers: how hard to brake (0 to 1), and which way to steer round the car ahead. */
+const CAR_BRAKE = 6;
+const STEER_ROUND = 7;
+/** What drive() decided: throttle and steering, −1 to 1 (applyForces). */
+const THROTTLE = 8;
+const STEERING = 9;
+/** Infinity from a module constant (ENGINE_CODE_RULES: the global, in a branch that never ran, boxed the doubles beside it). */
+const INF = Infinity;
 
 /** A headlight's cone: forward (direction 0 is where its entity faces), `height` px of height, off until the car turns it on. */
 function aimHeadlight(light, height) {
@@ -180,10 +207,14 @@ export class Baliza extends GameObject {
     // How much the beam looks at the camera (down the screen), on the floor: its own turn and the car's heading.
     const facing = Math.sin(angle) * Transform.rotC[index] + Math.cos(angle) * Transform.rotS[index];
     const shine = facing > 0 ? facing * facing : 0;
-    const [sparkAway, sparkFacing] = BEACON_SPARK_ALPHA;
-    const [flashAway, flashFacing] = BEACON_FLASH_ALPHA;
-    fadeDecoration((blue ? AutoState.beaconSparkRight[car] : AutoState.beaconSparkLeft[car]) - 1, sparkAway + (sparkFacing - sparkAway) * shine);
-    fadeDecoration((blue ? AutoState.beaconFlashRight[car] : AutoState.beaconFlashLeft[car]) - 1, flashAway + (flashFacing - flashAway) * shine);
+    fadeDecoration(
+      (blue ? AutoState.beaconSparkRight[car] : AutoState.beaconSparkLeft[car]) - 1,
+      BEACON_SPARK_ALPHA_AWAY + (BEACON_SPARK_ALPHA_FACING - BEACON_SPARK_ALPHA_AWAY) * shine,
+    );
+    fadeDecoration(
+      (blue ? AutoState.beaconFlashRight[car] : AutoState.beaconFlashLeft[car]) - 1,
+      BEACON_FLASH_ALPHA_AWAY + (BEACON_FLASH_ALPHA_FACING - BEACON_FLASH_ALPHA_AWAY) * shine,
+    );
   }
 }
 
@@ -354,10 +385,10 @@ export class Auto extends GameObject {
       this.addDecoration('_lightHalo', 0, 0, radius / 100, radius / 100, innerZ, {
         tint: color, alpha, anchorX: 0.5, anchorY: 0.5 + lift / (2 * radius), inheritParentRotation: false,
       }) + 1;
-    state.beaconFlashLeft = addGlow(BEACON_RED, BEACON_FLASH_RADIUS, BEACON_FLASH_ALPHA[0], 2);
-    state.beaconFlashRight = addGlow(BEACON_BLUE, BEACON_FLASH_RADIUS, BEACON_FLASH_ALPHA[0], 2);
-    state.beaconSparkLeft = addGlow(BEACON_RED, BEACON_SPARK_RADIUS, BEACON_SPARK_ALPHA[0], 3);
-    state.beaconSparkRight = addGlow(BEACON_BLUE, BEACON_SPARK_RADIUS, BEACON_SPARK_ALPHA[0], 3);
+    state.beaconFlashLeft = addGlow(BEACON_RED, BEACON_FLASH_RADIUS, BEACON_FLASH_ALPHA_AWAY, 2);
+    state.beaconFlashRight = addGlow(BEACON_BLUE, BEACON_FLASH_RADIUS, BEACON_FLASH_ALPHA_AWAY, 2);
+    state.beaconSparkLeft = addGlow(BEACON_RED, BEACON_SPARK_RADIUS, BEACON_SPARK_ALPHA_AWAY, 3);
+    state.beaconSparkRight = addGlow(BEACON_BLUE, BEACON_SPARK_RADIUS, BEACON_SPARK_ALPHA_AWAY, 3);
     this.placeBeaconGlows();
   }
 
@@ -491,14 +522,20 @@ export class AutoIA extends Auto {
     super.tick();
     if (!Transform.active[this.index]) return;
     this.keepGrip();
-    this.drive(dtRatio || 1, (deltaTime || 16) / 1000);
+    // The frame's numbers as the engine passed them: worked out here, they would be boxed on the way into drive().
+    this.drive(dtRatio, deltaTime);
   }
 
-  /** One frame of driving: follow the lane, obey the law, never hit a person, keep under the limit. */
-  drive(dtRatio, seconds) {
+  /**
+   * One frame of driving: follow the lane, obey the law, never hit a person, keep under the limit. The numbers its checks
+   * need, and their answers, go through DRIVING.
+   */
+  drive(dtRatio, deltaTime) {
     const index = this.index;
+    const frames = dtRatio || 1;
+    const seconds = (deltaTime || 16) / 1000;
     if (isOff(OFF.CARS)) {
-      this.brakeBy(Math.pow(0.86, dtRatio));
+      this.brakeBy(Math.pow(0.86, frames));
       return;
     }
     if (AutoState.haltTime[index] > 0) {
@@ -519,46 +556,58 @@ export class AutoIA extends Auto {
     // Steer towards the lane; off its heading, only creep forward, so it can turn.
     let turn = Math.max(-1, Math.min(1, cross * 2)) * 0.8;
     let forward = alignment > 0.15 ? 1 : RigidBody.speed[index] < 30 ? 0.25 : 0;
-    this.countStuckTime(seconds);
+    DRIVING[SECONDS] = seconds;
+    this.countStuckTime();
     if (this.goHomeIfLost()) return;
 
     const metresPerPx = metresPerWorldPx(META, headingX, headingY);
     const speed = RigidBody.speed[index] * metresPerPx; // m/s
+    DRIVING[HEADING_X] = headingX;
+    DRIVING[HEADING_Y] = headingY;
+    DRIVING[METRES_PER_PX] = metresPerPx;
+    DRIVING[SPEED] = speed;
     const lookAhead = AutoState.halfLength[index] + 10;
     const code = trafficCodeAt(Traffic.grid, TRAFFIC.W | 0, TRAFFIC.H | 0, META, this.x + headingX * lookAhead, this.y + headingY * lookAhead);
     const zone = crossingZone(code);
 
     // People first: whatever else happens, the car never runs into someone in its lane.
-    const allowedForPeople = this.speedAllowedByPeople(headingX, headingY, metresPerPx, speed, zone);
+    this.speedAllowedByPeople(zone);
+    const allowedForPeople = DRIVING[ALLOWED_FOR_PEOPLE];
     if (allowedForPeople === 0) {
       this.stopDead();
       return;
     }
     // Then the cars ahead (the game's following: brake, and steer round a car that stands).
-    const carBrake = AutoState.ignoreCarsTime[index] > 0 ? 0 : this.brakeForCarsAhead(headingX, headingY);
+    let carBrake = 0;
+    if (!(AutoState.ignoreCarsTime[index] > 0)) {
+      this.brakeForCarsAhead();
+      carBrake = DRIVING[CAR_BRAKE];
+    }
     if (carBrake > 0) {
-      turn = Math.max(-1, Math.min(1, turn * (1 - carBrake * 0.6) + Math.max(-1, Math.min(1, _steer.value)) * 0.8));
+      turn = Math.max(-1, Math.min(1, turn * (1 - carBrake * 0.6) + Math.max(-1, Math.min(1, DRIVING[STEER_ROUND])) * 0.8));
       forward *= 1 - carBrake;
       if (carBrake > 0.6) this.brakeBy(1 - (carBrake - 0.6) * 0.25);
     }
     // The law at the crossing ahead, and the speed limit of the street (art. 51) at this driver's pace.
-    const waits = zone === ZONE.BEFORE_CROSSING && this.mustWaitAtCrossing(crossingIdOf(code), headingX, headingY, metresPerPx, seconds);
+    const waits = zone === ZONE.BEFORE_CROSSING && this.mustWaitAtCrossing(crossingIdOf(code));
     if (zone !== ZONE.BEFORE_CROSSING) AutoState.waitedForRight[index] = 0;
     const limit = (speedLimitKmh(code) / 3.6) * AutoState.pace[index];
     const target = Math.min(limit, allowedForPeople);
     if (waits) {
       forward = 0;
-      this.brakeBy(Math.pow(0.86, dtRatio));
+      this.brakeBy(Math.pow(0.86, frames));
     } else if (speed > target) {
       forward = 0;
       // For a person it brakes as hard as it must; over the limit alone, gently (3 % a frame past 6 % over).
-      if (allowedForPeople < limit) this.slowTowards(allowedForPeople, speed, EMERGENCY_BRAKE_MS2, seconds);
-      else if (speed > limit * 1.06) this.brakeBy(Math.pow(0.97, dtRatio));
+      if (allowedForPeople < limit) this.slowForPeople();
+      else if (speed > limit * 1.06) this.brakeBy(Math.pow(0.97, frames));
     } else {
       // Less throttle near the target speed, so it settles under it.
       forward *= Math.max(0.2, Math.min(1, (target - speed) / (target * 0.3)));
     }
-    this.applyForces(forward, turn);
+    DRIVING[THROTTLE] = forward;
+    DRIVING[STEERING] = turn;
+    this.applyForces();
   }
 
   // ---- the lane ----
@@ -619,8 +668,17 @@ export class AutoIA extends Auto {
       return;
     }
     if (distance >= ROUNDABOUT.re + 1) return;
+    this.headForTheExit();
+  }
+
+  /**
+   * On the roundabout's road (its floor point in _floor): the exit it takes, and its exit lane once that exit is near.
+   * Its own method, so the calls that take doubles are hot where TurboFan compiles them (most cars never come here).
+   */
+  headForTheExit() {
+    const index = this.index;
     const exits = ROUNDABOUT.sal;
-    const angle = Math.atan2(dy, dx);
+    const angle = Math.atan2(_floor.y - ROUNDABOUT.my, _floor.x - ROUNDABOUT.mx);
     if (AutoState.roundaboutExit[index] < 0) AutoState.roundaboutExit[index] = chooseExit(exits, angle, rng());
     const exit = exits[AutoState.roundaboutExit[index]];
     if (!readyToExit(Math.atan2(exit[1], exit[0]), angle)) return;
@@ -629,8 +687,9 @@ export class AutoIA extends Auto {
   }
 
   /** Slower than STOPPED_SPEED for over 5 s (two cars waiting for each other): it ignores other cars for 3 s (never people). */
-  countStuckTime(seconds) {
+  countStuckTime() {
     const index = this.index;
+    const seconds = DRIVING[SECONDS];
     if (RigidBody.speed[index] < STOPPED_SPEED) {
       AutoState.stuckTime[index] += seconds;
       AutoState.stoppedTime[index] += seconds;
@@ -663,38 +722,43 @@ export class AutoIA extends Auto {
   // ---- people ----
 
   /**
-   * The highest speed (m/s) the people in its lane allow: Infinity for none, 0 when it must stop dead now. Every person
-   * counts, standing or walking (the game braked only for walking people, and gently, so it could push someone who stood
-   * or stepped in), where they are and where they will be in PERSON_LOOKAHEAD_S. The nearer one is, the slower the car
-   * goes: from the speed it keeps it can still stop SAFETY_GAP_M short of them (traffic.js safeSpeedForPerson); when even
-   * full braking would not, it stops dead (mustStopDead). At a corner the lane it watches is wider: people cross there.
+   * The highest speed (m/s) the people in its lane allow, into DRIVING[ALLOWED_FOR_PEOPLE]: Infinity for none, 0 when it
+   * must stop dead now. Every person counts, standing or walking (the game braked only for walking people, and gently,
+   * so it could push someone who stood or stepped in), where they are and where they will be in PERSON_LOOKAHEAD_S. The
+   * nearer one is, the slower the car goes: from the speed it keeps it can still stop SAFETY_GAP_M short of them
+   * (traffic.js safeSpeedForPerson); when even full braking would not, it stops dead (mustStopDead). At a corner the lane
+   * it watches is wider: people cross there.
    */
-  speedAllowedByPeople(headingX, headingY, metresPerPx, speed, zone) {
+  speedAllowedByPeople(zone) {
     const index = this.index;
+    const metresPerPx = DRIVING[METRES_PER_PX];
+    const speed = DRIVING[SPEED];
     const halfLength = AutoState.halfLength[index];
     const laneHalfWidth = AutoState.halfWidth[index] + PERSON_RADIUS + (zone === ZONE.OPEN_ROAD ? LANE_MARGIN_PX : CORNER_MARGIN_PX);
-    let allowed = Infinity;
+    // The nearest person in the lane decides: both rules only grow stricter as the gap shrinks, so the answer for the
+    // nearest is the strictest of everyone's, and the rules run once a car instead of once a person.
+    let nearestGapMetres = INF;
     for (let n = 0; n < this.neighborCount; n++) {
       const other = this.getNeighbor(n);
       if (PersonaState.person[other] !== 1 || !Transform.active[other]) continue;
-      const ahead = this.personAheadInLane(other, headingX, headingY, halfLength, laneHalfWidth);
-      if (ahead === Infinity) continue;
-      const gapMetres = Math.max(0, ahead - halfLength - PERSON_RADIUS) * metresPerPx;
-      if (mustStopDead(gapMetres, speed)) return 0;
-      allowed = Math.min(allowed, safeSpeedForPerson(gapMetres));
+      const ahead = this.personAheadInLane(other, halfLength, laneHalfWidth);
+      if (ahead === INF) continue;
+      nearestGapMetres = Math.min(nearestGapMetres, Math.max(0, ahead - halfLength - PERSON_RADIUS) * metresPerPx);
     }
-    return allowed;
+    DRIVING[ALLOWED_FOR_PEOPLE] = mustStopDead(nearestGapMetres, speed) ? 0 : safeSpeedForPerson(nearestGapMetres);
   }
 
   /** How far ahead of its centre (px) a person is in its lane, now or soon; Infinity when neither (or behind the car). */
-  personAheadInLane(other, headingX, headingY, halfLength, laneHalfWidth) {
+  personAheadInLane(other, halfLength, laneHalfWidth) {
+    const headingX = DRIVING[HEADING_X];
+    const headingY = DRIVING[HEADING_Y];
     const dx = Transform.x[other] - this.x;
     const dy = Transform.y[other] - this.y;
     offsetInCarFrame(dx, dy, headingX, headingY, _offset);
     const soonX = dx + RigidBody.vx[other] * PERSON_LOOKAHEAD_S;
     const soonY = dy + RigidBody.vy[other] * PERSON_LOOKAHEAD_S;
     offsetInCarFrame(soonX, soonY, headingX, headingY, _offsetSoon);
-    let ahead = Infinity;
+    let ahead = INF;
     if (_offset.ahead > -halfLength && Math.abs(_offset.side) < laneHalfWidth) ahead = _offset.ahead;
     if (_offsetSoon.ahead > -halfLength && Math.abs(_offsetSoon.side) < laneHalfWidth) ahead = Math.min(ahead, _offsetSoon.ahead);
     return ahead;
@@ -718,11 +782,14 @@ export class AutoIA extends Auto {
   // ---- other cars ----
 
   /**
-   * How hard to brake (0 to 1) for the cars ahead in its lane, and which way to steer round one (into _steer). Its reach
-   * and its lane grow with both cars' sizes (about 95 and 22 px for two small cars), so a bus keeps a bus's distance.
+   * How hard to brake (0 to 1) for the cars ahead in its lane, and which way to steer round one: into DRIVING[CAR_BRAKE]
+   * and DRIVING[STEER_ROUND]. Its reach and its lane grow with both cars' sizes (about 95 and 22 px for two small cars),
+   * so a bus keeps a bus's distance.
    */
-  brakeForCarsAhead(headingX, headingY) {
+  brakeForCarsAhead() {
     const index = this.index;
+    const headingX = DRIVING[HEADING_X];
+    const headingY = DRIVING[HEADING_Y];
     const halfLength = AutoState.halfLength[index];
     const halfWidth = AutoState.halfWidth[index];
     let brake = 0;
@@ -743,8 +810,8 @@ export class AutoIA extends Auto {
       if (urgency > brake) brake = urgency;
       steer += (_offset.side >= 0 ? -1 : 1) * urgency;
     }
-    _steer.value = steer;
-    return brake;
+    DRIVING[CAR_BRAKE] = brake;
+    DRIVING[STEER_ROUND] = steer;
   }
 
   // ---- the crossing ahead ----
@@ -754,18 +821,18 @@ export class AutoIA extends Auto {
    * lights, a car comes from its right (art. 41); or the car ahead stands on the far side, and going on would leave it in
    * the middle of the crossing.
    */
-  mustWaitAtCrossing(crossingId, headingX, headingY, metresPerPx, seconds) {
+  mustWaitAtCrossing(crossingId) {
     if (crossingId < 0 || crossingId >= (TRAFFIC.n | 0)) return false;
     const base = crossingId * CROSSING_STRIDE;
     const crossings = Traffic.crossings;
     if (crossings[base + 2] > 0) {
       // Its street is the crossing's first (0) when it runs along that street's heading.
-      const street = Math.abs(headingX * crossings[base + 3] + headingY * crossings[base + 4]) > 0.7 ? 0 : 1;
+      const street = Math.abs(DRIVING[HEADING_X] * crossings[base + 3] + DRIVING[HEADING_Y] * crossings[base + 4]) > 0.7 ? 0 : 1;
       if (lightPhase(Date.now() / 1000, crossings[base + 5], street) !== LIGHT.GREEN) return true;
-    } else if (this.givesWayToTheRight(crossingId, headingX, headingY, seconds)) {
+    } else if (this.givesWayToTheRight(crossingId)) {
       return true;
     }
-    return this.crossingBlockedAhead(headingX, headingY, metresPerPx);
+    return this.crossingBlockedAhead();
   }
 
   /**
@@ -773,8 +840,10 @@ export class AutoIA extends Auto {
    * crossing, not yet past its middle. After RIGHT_OF_WAY_PATIENCE_S of waiting it goes anyway (if every car waited for
    * its right, a full crossing would never move).
    */
-  givesWayToTheRight(crossingId, headingX, headingY, seconds) {
+  givesWayToTheRight(crossingId) {
     const index = this.index;
+    const headingX = DRIVING[HEADING_X];
+    const headingY = DRIVING[HEADING_Y];
     const crossingX = Traffic.crossings[crossingId * CROSSING_STRIDE];
     const crossingY = Traffic.crossings[crossingId * CROSSING_STRIDE + 1];
     let waits = false;
@@ -798,14 +867,16 @@ export class AutoIA extends Auto {
       AutoState.waitedForRight[index] = 0;
       return false;
     }
-    AutoState.waitedForRight[index] += seconds;
+    AutoState.waitedForRight[index] += DRIVING[SECONDS];
     return AutoState.waitedForRight[index] <= RIGHT_OF_WAY_PATIENCE_S;
   }
 
   /** Whether a driving car stands still in its lane just past the crossing (22 m ahead at most): then it waits before it. */
-  crossingBlockedAhead(headingX, headingY, metresPerPx) {
+  crossingBlockedAhead() {
     const index = this.index;
-    const reach = 22 / metresPerPx;
+    const headingX = DRIVING[HEADING_X];
+    const headingY = DRIVING[HEADING_Y];
+    const reach = 22 / DRIVING[METRES_PER_PX];
     for (let n = 0; n < this.neighborCount; n++) {
       const other = this.getNeighbor(n);
       if (other === index || AutoState.drives[other] !== 1 || !Transform.active[other] || RigidBody.speed[other] > 12) continue;
@@ -828,9 +899,14 @@ export class AutoIA extends Auto {
     RigidBody.ay[index] -= _heading.rightY * sideways * grip;
   }
 
-  /** Throttle (forward, −1 to 1) and steering (turn, −1 to 1): it steers less when slow, and not at all when stopped. */
-  applyForces(forward, turn) {
+  /**
+   * Throttle (DRIVING[THROTTLE], −1 to 1) and steering (DRIVING[STEERING], −1 to 1): it steers less when slow, and not at
+   * all when stopped.
+   */
+  applyForces() {
     const index = this.index;
+    const forward = DRIVING[THROTTLE];
+    const turn = DRIVING[STEERING];
     GameObject.getHeadingAxes(index, _heading);
     const speedAlong = dot2(RigidBody.vx[index], RigidBody.vy[index], _heading.frontX, _heading.frontY);
     if (forward) {
@@ -855,10 +931,12 @@ export class AutoIA extends Auto {
     RigidBody.vy[this.index] *= factor;
   }
 
-  /** Brakes towards `target` m/s, losing at most `deceleration` m/s² this frame. */
-  slowTowards(target, speed, deceleration, seconds) {
+  /** Brakes towards the speed the people in its lane allow, losing at most EMERGENCY_BRAKE_MS2 m/s² this frame. */
+  slowForPeople() {
+    const target = DRIVING[ALLOWED_FOR_PEOPLE];
+    const speed = DRIVING[SPEED];
     if (!(speed > target) || speed <= 0) return;
-    this.brakeBy(Math.max(target, speed - deceleration * seconds) / speed);
+    this.brakeBy(Math.max(target, speed - EMERGENCY_BRAKE_MS2 * DRIVING[SECONDS]) / speed);
   }
 
   stopDead() {

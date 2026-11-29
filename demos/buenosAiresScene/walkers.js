@@ -73,25 +73,37 @@ export class Persona extends GameObject {
     this.personaState.person = 0;
   }
 
+  /**
+   * Rest a while, walk a while along a field, pick another field: a person on an errand, then on another.
+   *
+   * Written for V8 (E-590: these ticks made 57 KB of garbage a frame a logic worker). A double passed to a method that
+   * TurboFan did not inline is boxed, a heap number a person a call; TurboFan leaves out a call it saw rarely while it
+   * compiled, and it compiles these early, when most people still rest. So each call that takes doubles sits in a method
+   * that makes it every time it runs (walk, not rest; walkingLook, not animate), and the methods get the frame's
+   * deltaTime as the engine passed it, not the seconds worked out of it.
+   */
   tick(dtRatio, deltaTime) {
-    const seconds = (deltaTime || 33) / 1000;
     if (isOff(OFF.PEOPLE)) this.standStill();
-    else this.walk(seconds);
+    else if (PersonaState.walking[this.index] === 0) this.rest(deltaTime);
+    else this.walk(deltaTime);
     this.keepApart();
     this.animate();
   }
 
-  /** Walk a while along a field, rest a while, pick another field: a person on an errand, then on another. */
-  walk(seconds) {
+  /** A rest: when it is over, a walk of 15 to 60 s. */
+  rest(deltaTime) {
     const index = this.index;
-    PersonaState.timer[index] -= seconds;
-    if (PersonaState.walking[index] === 0) {
-      if (PersonaState.timer[index] <= 0) {
-        PersonaState.walking[index] = 1;
-        PersonaState.timer[index] = 15 + rng() * 45;
-      }
-      return;
+    PersonaState.timer[index] -= (deltaTime || 33) / 1000;
+    if (PersonaState.timer[index] <= 0) {
+      PersonaState.walking[index] = 1;
+      PersonaState.timer[index] = 15 + rng() * 45;
     }
+  }
+
+  /** A walk along its field, until it gets there or tires of it: then a rest of 1 to 8 s, and another field. */
+  walk(deltaTime) {
+    const index = this.index;
+    PersonaState.timer[index] -= (deltaTime || 33) / 1000;
     NavGrid.requestVectorFromStaticFlowfield(WALK_FIELDS[PersonaState.field[index]], this.x, this.y, _way);
     const arrived = _way.x === 0 && _way.y === 0;
     if (arrived || PersonaState.timer[index] <= 0) {
@@ -170,26 +182,33 @@ export class Persona extends GameObject {
     if (pushX || pushY) this.addAcceleration(pushX * 120, pushY * 120);
   }
 
-  /**
-   * Walk or stand, facing the way it goes on the floor: the floor is drawn SYN as tall as it is wide, so a screen px down
-   * is 1 / SYN px on the floor.
-   */
+  /** Walk or stand. */
   animate() {
     const index = this.index;
     const vx = RigidBody.vx[index];
     const vy = RigidBody.vy[index];
-    const speedSquared = vx * vx + vy * vy;
-    if (speedSquared > 16) {
-      this.directionalSprite.facing = Math.atan2(vy / META.SYN, vx);
-      if (this.animation !== 1) {
-        this.animation = 1;
-        this.setAnimation('walk');
-      }
-      this.setAnimationSpeed(Math.sqrt(speedSquared) * 0.0045);
+    if (vx * vx + vy * vy > 16) {
+      this.walkingLook();
     } else if (this.animation !== 0) {
       this.animation = 0;
       this.setAnimation('idle');
       this.setAnimationSpeed(0.03);
     }
+  }
+
+  /**
+   * The walk, as fast as it goes, facing the way it goes on the floor: the floor is drawn SYN as tall as it is wide, so a
+   * screen px down is 1 / SYN px on the floor.
+   */
+  walkingLook() {
+    const index = this.index;
+    const vx = RigidBody.vx[index];
+    const vy = RigidBody.vy[index];
+    this.directionalSprite.facing = Math.atan2(vy / META.SYN, vx);
+    if (this.animation !== 1) {
+      this.animation = 1;
+      this.setAnimation('walk');
+    }
+    this.setAnimationSpeed(Math.sqrt(vx * vx + vy * vy) * 0.0045);
   }
 }
