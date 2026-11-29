@@ -314,6 +314,31 @@ export const OPAQUE_RECTS_BINDING = 8;
 /** E-576: the floats of a textureId's solid rectangle: x, y, width and height in its frame's 0..1 (frameBase.js frameSolidRect). */
 export const OPAQUE_RECT_FLOATS = 4;
 
+/** E-576: the inner draw's depth past its row's on WebGPU's 24-bit or float depth: 2^-23 (opaqueInnerWgsl). */
+export const OPAQUE_INNER_DEPTH_PAST = 2 ** -23;
+
+/**
+ * E-578: the most rows a WebGPU batch draws over a depth16unorm canvas (opaqueCanvasDepth16): their painter depths
+ * 1 - (k + 1) / denom two 16-bit steps apart (denom at most 2^15), so each rounds to its own step.
+ */
+export const OPAQUE_DEPTH16_MAX_ROWS = (1 << 15) - 1;
+
+/** E-578: the inner draw's depth past its row's on depth16unorm: a step and a half, past the row's own step after rounding. */
+export const OPAQUE_INNER_DEPTH16_PAST = 1.5 / 65535;
+
+/**
+ * E-578: whether WebGPU's canvas takes a depth16unorm depth (no stencil) instead of Pixi's depth24plus-stencil8, which
+ * Dawn makes a 32-bit float on D3D, where NVIDIA's depth-tested draws are slower (the GTX 1650 in E-576's page, bunnyMark's
+ * blended draw: 3.37 ms over D32F, 2.48 over D24S8 by Dawn's toggle, 2.48 over depth16unorm): an entities batch whose rows
+ * fit (OPAQUE_DEPTH16_MAX_ROWS), without pixel depth (its 23 bits) and without lighting (the light's edges and the
+ * stencil marks use the canvas's stencil).
+ * @param {{ webgpu: boolean, rows: number, lighting: boolean, pixelDepth: boolean }} opts
+ * @returns {boolean}
+ */
+export function opaqueCanvasDepth16({ webgpu, rows, lighting, pixelDepth }) {
+  return webgpu === true && rows > 0 && rows <= OPAQUE_DEPTH16_MAX_ROWS && !lighting && !pixelDepth;
+}
+
 /** E-576: how many levels under level 0 a row's texture read must stay to draw in the inner draw (the GPU's LOD is approximate). */
 const INNER_LOD_MARGIN = 0.5;
 
@@ -341,10 +366,14 @@ const TILE_UNIFORMS = '@group(2) @binding(3) var<uniform> uniforms: TileUniforms
  * The source is an opaque program's (opaqueVertexWgsl, opaqueSlotsVertexWgsl) without opaqueFragmentWgsl: its mainFrag
  * gives the blend's colour. Null for a sprite source on the pixel grid (pixelSnap.js: its corners move with the grid, so a
  * shrunk quad's pixels would not read what the whole quad's do): that batch keeps the opaque program.
+ * E-578: `depthPast`, the depth past the row's (OPAQUE_INNER_DEPTH_PAST; OPAQUE_INNER_DEPTH16_PAST on a depth16unorm
+ * canvas). Any step past the row's own keeps the picture (a row behind that the blend lets through is wiped by the row's
+ * own replacing colour); a small one keeps the rows behind rejected.
  * @param {string} source
+ * @param {{ depthPast?: number }} [opts]
  * @returns {string|null}
  */
-export function opaqueInnerWgsl(source) {
+export function opaqueInnerWgsl(source, { depthPast = OPAQUE_INNER_DEPTH_PAST } = {}) {
   if (source.includes('fn weedSnapXY(')) return null;
   const read = BIAS_READ.exec(source);
   const bias = read ? Number(read[1]) : 0;
@@ -380,7 +409,7 @@ export function opaqueInnerWgsl(source) {
     `    || max(dot(weedDx, weedDx), dot(weedDy, weedDy)) <= ${limit} * weedDet * weedDet;\n` +
     '  let weedInner = weedSize.x > 0.0 && weedSize.y > 0.0 && all(aInstTileInv == vec2<f32>(0.0)) && out.vColor.a >= 1.0\n' +
     '    && weedLevel0;\n' +
-    '  out.position.z = out.position.z + 1.1920929e-7;\n' +
+    `  out.position.z = out.position.z + ${Number(depthPast).toExponential(8)};\n` +
     '  if (!weedInner) { out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0); }';
   return out.slice(0, at) + guard + out.slice(at);
 }
