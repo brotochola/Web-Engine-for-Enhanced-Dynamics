@@ -77,6 +77,34 @@ test('mergeSortedIntoActiveList merges into existing and dedups', () => {
   assert.deepEqual(Array.from(list.subarray(1, 7)), [1, 2, 6, 8, 10, 12]);
 });
 
+test('N-466: mergeSortedIntoActiveList is the sorted union whichever side runs out first', () => {
+  let seed = 7;
+  const rand = (k) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return (seed / 4294967296) * k;
+  };
+  const sortedSample = (count, span, offset) => {
+    const set = new Set();
+    while (set.size < count) set.add(offset + ((rand(span)) | 0));
+    return Array.from(set).sort((a, b) => a - b);
+  };
+  for (let round = 0; round < 300; round++) {
+    // The incoming batch all below the list, all above it, or across it (some ids in both).
+    const oldCount = (rand(40) | 0) + (round % 3 === 0 ? 0 : 1);
+    const n = 1 + (rand(30) | 0);
+    const mode = round % 4;
+    const old = sortedSample(oldCount, 200, 100);
+    const incoming = sortedSample(n, mode === 0 ? 90 : mode === 1 ? 200 : 300, mode === 0 ? 0 : mode === 1 ? 310 : 0);
+    const want = Array.from(new Set([...old, ...incoming])).sort((a, b) => a - b);
+    const list = new Int32Array(1 + oldCount + n);
+    list[0] = oldCount;
+    list.set(old, 1);
+    mergeSortedIntoActiveList(list, Int32Array.from(incoming), n, new Int32Array(1 + oldCount + n));
+    assert.equal(list[0], want.length);
+    assert.deepEqual(Array.from(list.subarray(1, 1 + want.length)), want);
+  }
+});
+
 test('drain 3 spawn then processListUpdates merge', () => {
   const sab = createSpawnCommandRingSab(8);
   bindSpawnCommandRing(sab);
