@@ -3596,7 +3596,8 @@ export class GameObject {
         }
       }
       // DX-GUARDS E2 (debug build): what the instance holds now is its shape; a field first written later is named.
-      if (instance !== null) noteSpawned(instance);
+      // N-471: and a plain field the spawn set, when another logic worker may tick the entity.
+      if (instance !== null) noteSpawned(instance, forcedLogicWorker, totalLogic);
 
       if (has.RigidBody && RigidBody.active[i]) {
         RigidBody.syncMassFromCollider(i, true);
