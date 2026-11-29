@@ -513,6 +513,18 @@
     return denseCount * 4 >= slots * 3 || (denseCount * 4 >= slots && denseRuns * RUN_WALK_MIN <= denseCount);
   }
 
+  /**
+   * E-587: after a respawn, the slot walk also with half the slots or more holding a body, in runs however short: the
+   * dense list's generation check (an Atomics.load and a read of each body's two generations, in the order despawns and
+   * respawns shuffle) costs three to four times the walk's plain reads in order. Predator's fight leaves about 41 000
+   * bodies in 61 600 slots in up to 7 500 runs and respawns every frame: there publishPose took the dense list and cost
+   * 1.9-2.8 ms a step. Without a respawn the dense list's plain copy stays: with random holes and a list near slot order
+   * it beats the walk (publishPoseMicrobench at 55 % of the slots: 312-344 against 482-517 us).
+   */
+  function slotsHalfBodies() {
+    return densePositions !== null && denseCount * 2 >= densePositions.length;
+  }
+
   /** Snapshot prev pose before world.step. Live bodies only (denseList). */
   function snapshotPrevPose(entityCount) {
     if (!views.px) return;
@@ -621,7 +633,7 @@
     // E-246: nobody respawned, so every body publishes: by slot when most slots hold one. After a respawn (a crowd
     // that dies and respawns does every frame) each body's generation is checked, in slot order too.
     if (epochSame && slotsMostlyBodies()) publishPoseBySlot(x, y, rotC, rotS, outX, outY, outC, outS, since);
-    else if (!epochSame && bodyGeneration && seenBodyGeneration && slotsMostlyBodies()) {
+    else if (!epochSame && bodyGeneration && seenBodyGeneration && (slotsMostlyBodies() || slotsHalfBodies())) {
       skipped = publishPoseBySlotChecked(x, y, rotC, rotS, outX, outY, outC, outS, since);
     } else for (let d = 0; d < n; d++) {
       const i = list[d];
