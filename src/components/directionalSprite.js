@@ -147,7 +147,10 @@ export class DirectionalSprite extends Component {
     return DirectionalSprite.facing[i];
   }
   set facing(radians) {
-    DirectionalSprite.setFacing(this.index, radians);
+    // N-158: setFacing's two lines, not a call to it: through the class's static the radians were a heap number at
+    // every set (the barrio's walkers face where they go each frame).
+    SETTER_ARGS[0] = radians;
+    setFacingFromArgs(this.index);
   }
 
   /**
