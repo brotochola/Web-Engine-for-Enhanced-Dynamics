@@ -14921,7 +14921,7 @@
     {
       "id": "E-295",
       "title": "Spatial's gather_batch and publish_batch take 19 % of Chrome's memory refills in Predator (2.4 and 2.1 times the average per instruction)",
-      "status": "open",
+      "status": "screened",
       "statusText": "proposed 2026-11-13 from the hardware-counter and trace harvest, not tested",
       "date": "2026-11-13",
       "area": "spatial",
@@ -14940,7 +14940,8 @@
         "R-0997",
         "R-1000",
         "R-1009",
-        "R-2169"
+        "R-2169",
+        "R-2175"
       ]
     },
     {
@@ -26662,7 +26663,8 @@
     },
     {
       "records": [
-        "R-2106"
+        "R-2106",
+        "R-2176"
       ],
       "refs": [],
       "result": "The documented rule (plain fields are per worker; state goes in components); test 206fb08b; a debug warning awaits the owner",
@@ -26898,6 +26900,23 @@
       "aliases": [
         "lamp shadow map fill",
         "lamps map discard"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "E-586",
+      "title": "Two spatial workers search overlapping rows (blocks of 2 rows against a 2-3 cell radius: 60 % of a worker's searched rows are the other's); bigger blocks cut spatial's CPU 6-18 % but unbalance the workers where entities cluster, so the slowest worker gains nothing",
+      "status": "open",
+      "kind": "speed",
+      "area": "spatial",
+      "statusText": "Found 2026-11-29 in E-295's full sitting (R-2175): rowsPerBlock 20 in Boids, mean of the two workers -6.5 % but the slowest -2.9 % (skew 11 %); Predator NEUTRAL past its A/A",
+      "next": "Blocks well over 2 R with their edges re-placed now and then (every N frames, from the owned or rebuilt counts) so each worker gets half the entities or half the rebuilds; internal, no config change. The slowest worker's STEP_MS in Boids 60 000, Predator crowd 2.5 fresh and from the save, stationarySpatialWide, with an A/A arm; the lists identical.",
+      "aliases": [
+        "spatial load balance blocks",
+        "rows per block balance"
       ]
     }
   ],
@@ -46821,6 +46840,27 @@
       "commits": [
         "9b17ad87"
       ]
+    },
+    {
+      "id": "R-2175",
+      "date": "2026-11-29",
+      "time": "12:16",
+      "timeFrom": "recorded",
+      "title": "rowsPerBlock's default stays 2: no value is 3 % better past the A/A on the slowest spatial worker (Predator fresh NEUTRAL, Boids 20: mean -6.5 % but slowest -2.9 % with 11 % skew); bigger blocks unbalance the workers where entities cluster (E-586 filed)",
+      "verdict": "tie",
+      "text": "The E-295 agent ran the full rowsPerBlock sitting (opt/e295; 6d4c2638 Boids and stationarySpatialWide ?rowsPerBlock= sets spatial.rowsPerBlock, merged; only the scene knob changes between arms, one build a sitting, on AC). The gain does not hold: no default change proposed. \"Spatial\" = the slowest spatial worker's STEP_MS - WAIT_MS; paired medians, pairs worse.\n- **Predator crowd 2.5 fresh** (multi-arm, 8 rounds, A/A arm = rowsPerBlock=2 given explicitly): base spatial 6.37 ms (mean of the two 6.28), logic 4.67, physics 9.67, pre-render 6.14, renderer 2.78, particle 0.48, load keys within 0.1 %. A/A -0.4 % (4/8; the A/A limit for 8 pairs +-9.7 %, +-3.0 % against the other workers); 5 +0.9 % (5/8); 10 -5.4 % (2/8) but -1.3 % against the other workers; 20 -4.1 % (1/8), +0.4 % against the others, physics -8.2 % (1/8), pre-render -5.5 %. Re-judged with the A/A limits: all NEUTRAL (the other workers moved with spatial). Every arm skews 1-2 % in step; spatial0 always owns 5-7 % more entities.\n- **Predator crowd 2.5 from the save** (ABAB, 8 pairs each; spatial about 5 ms, below the floor; a noisy machine: the A/A moved every worker together +-15 % a pair, A/A +5.6 %, 5/8): 20 +11.2 % (6/8), every worker up together; the crowd sits mostly in one half there: spatial0 rebuilt 20-35 % more lists, step skew 9 %; 10 -0.5 % (4/8), skew 7 %.\n- **Boids 60 000** (2 workers, 200 rows, search radius about 6 cells; multi-arm, 8 rounds; base spatial 7.63 ms): A/A +0.5 % (4/8), skew 1 %; 10 -0.5 % slowest (4/8), mean of the two -2.9 %, step skew 5 %, owned skew 8-15 %; 20 -2.9 % (2/8), mean -6.5 %, skew 11 %, owned 12-32 %; 100 (halves) -2.4 % (2/8), mean -6.3 %, skew 10 %, owned 16-18 %. The flock's knots load one worker: the imbalance eats the CPU saved. The runner reads FAIL (load) on every arm, the A/A too (VISIBLE_ENTITIES +-36 %; spatial's own load the same, 60 000 entities).\n- **stationarySpatialWide 110 000** (4 rounds, base 6.33 ms): A/A +1.3 % (3/4), 20 +2.3 % (3/4): NEUTRAL, skew 2 %.\n- **Curve:** the share of a worker's searched rows in the other worker's block is R(R+1) / (B(2R+1)) for radius R and block B rows: for Predator (R = 2) 60 % at 2, 24 % at 5, 12 % at 10, 6 % at 20; most of the overlap goes by B = 4-5 R. A radius rule would not beat a fixed number (Predator's 10, about 5 R, no clearer than 20; in Boids blocks over about 3 R already unbalance the knots). What could keep the CPU saving: blocks well over 2 R with their edges re-placed now and then so each worker gets half the entities (filed as E-586). Tests: node 3 802/0, demos 149/0.",
+      "commits": [
+        "6d4c2638"
+      ]
+    },
+    {
+      "id": "R-2176",
+      "date": "2026-11-29",
+      "time": "12:16",
+      "timeFrom": "recorded",
+      "title": "The owner's call: yes to the debug-build warning for plain fields onSpawned writes (unpinned, pool over 1, 2+ logic workers; nothing in production); being built",
+      "verdict": "note",
+      "text": "Decided 2026-11-29 by the owner (relayed by the supervisor session -ed): yes to R-2106's debug-build warning. At a class's first spawn on a worker, compare its own primitive fields after onSpawned with a fresh instance; warn once when the class is unpinned, its pool holds more than 1 and there are 2 or more logic workers; nothing in production; with a test, and the demos checked quiet. Being built on dx/n471-warning."
     }
   ],
   "leads": [
