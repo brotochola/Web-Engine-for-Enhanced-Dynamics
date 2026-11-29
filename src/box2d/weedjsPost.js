@@ -265,6 +265,7 @@
   let commandOverflowWarned = false;
   let contactRingWarned = false;
   let eventCapWarned = false;
+  let jointEventCapWarned = false;
 
   function bindWeedViews(desc) {
     // Pose/vel/sleeping are HEAP-only (bound in bindStateChannels). The host's component columns supply the rest.
@@ -2501,6 +2502,16 @@
       destroyJointAt(idx);
       removeWeedJoint(idx);
       publishJointBreak(idx, entityA, entityB, entityGen(entityA), entityGen(entityB));
+    }
+    // N-476: the glue's joint event buffer grows to a step's events while Box2D's memory keeps as much again free (it
+    // held 256 and dropped the rest, uncounted); what it still had no room for is counted, and said once.
+    if (!jointEventCapWarned && (hdr[EVENT_HEADER.JOINT_DROPPED_COUNT] | 0) > 0) {
+      jointEventCapWarned = true;
+      console.warn(
+        '[weedjs-box2d] Box2D\'s memory had no room for all of one step\'s joint events: the joints past the room did ' +
+          'not break in that step (nor reach onJointBreak), and break later only if still pulled past their threshold. ' +
+          'Raise physics.wasmMemoryMB in the scene config.',
+      );
     }
   }
 
