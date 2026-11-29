@@ -354,6 +354,8 @@ async function main() {
     channel: typeof args.channel === 'string' ? args.channel : 'chrome',
     headless: !headed,
     args: [
+      // A scene's sounds stay off the owner's speakers (the audio worklet still starts and runs).
+      '--mute-audio',
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
       '--disable-backgrounding-occluded-windows',
