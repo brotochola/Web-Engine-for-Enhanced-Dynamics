@@ -26497,13 +26497,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2093"
+      ],
       "refs": [],
-      "result": "",
+      "result": "Ceiling of a one-quad composite -0.08 to -0.19 ms before a mask; fold/gt variants: barrio Radeon 0.711 -> 0.609-0.675, Predator light3d Radeon 0.999 -> 1.125-1.316 (43ce5f2f keeps the test)",
       "date": "2026-11-28",
       "id": "E-573",
       "title": "The barrio's light-edge composite is five full-screen draws (a stencil mark, the floor's light, the entities' light, two unshaded halves: 0.63 ms on the GTX 1650, 0.72 on the Radeon): one quad choosing floor or entity per pixel from a mask would drop the mark and half the four-texel reads",
-      "status": "open",
+      "status": "dropped",
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-28 by E-400's step 0 (R-2086); expected about -0.3 ms on both GPUs",
@@ -26567,6 +26569,23 @@
       "aliases": [
         "particle compute prepass",
         "gpu particles once per particle"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-28",
+      "id": "E-575",
+      "title": "The light-edge composite draws each unshaded half after its light half: dual-source blending would fold them into one draw each (5 draws to 3), saving about the unshaded halves' 0.17-0.29 ms a frame in the barrio, at ±1 a channel where an unshaded colour is added (one rounding instead of two)",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Found 2026-11-28 by the E-573 agent (R-2093); WEBGL_blend_func_extended is offered by both Chromes here; WebGPU needs its 'dual-source-blending' feature and a Pixi blend patch; the owner accepts tolerance gates for speed (memory: speed over exactness)",
+      "next": "Build it where the extension/feature exists (the current two draws elsewhere); a tolerance gate in compareCaptures (±1 a channel at the composite's pixels, 0 elsewhere); per draw on both GPUs in the barrio by day and night, houseLight at resolution 0.5, Predator light3d night as a guard (the Radeon is saturated there).",
+      "aliases": [
+        "dual source blending light edges",
+        "light edges 3 draws"
       ]
     }
   ],
@@ -46001,6 +46020,19 @@
       "text": "The E-570 agent tried E-574 on WebGPU from main c65b081a; not kept, parked on opt/e574-eval (3da062b4).\n- **Premise** (webgpuFrameRecorder --split-passes, gpuGalaxy, ns a particle, two runs a side; \"vertex stage alone\" = zero-size quads; \"stub\" = a vertex stage that only reads a precomputed record and expands the corner, zero-size quads): GTX 1650 whole draw 2.60, vertex stage 1.37, stub 1.22 (at most 0.15 ns of 2.6 to save); Radeon (Vega, Ryzen 7 4800H) 7.63, 6.68, 2.93 (up to about 3.7 ns before the pass's own cost): built for the Radeon.\n- **Prototype:** src/render/webgpu/gpuParticleEval.js, a compute pass recorded in the frame's encoder after the ring uploads, evaluating each record of every ring's live window once with gpuParticle.wgsl's own vertex text (a cornerWorld function), writing 64 bytes a slot (four corners, the uv rect, the colour); the draw reads the record's time first, then its corner from that buffer. WebGL unchanged; no API change. Lockstep pictures (galaxy, stressSort1, stressSort0, WebGL and WebGPU, GTX): 0 px, A against A 0.\n- **Measured** (WebGPU, ns a particle, two runs a side): GTX draws 2.62 -> 2.57 plus the compute pass 1.29: 3.87 (+48 %); Radeon draws 7.70 -> 5.47 plus 6.12: 11.60 (+51 %). The pass is memory-bound: 176 bytes a particle (the 112-byte record read, 64 written), about 136 GB/s on the GTX and 29 GB/s on the Radeon, each memory's rate; the old draw's four corners read the record from memory once, so its extra math was nearly free. Even a smaller output loses: on the Radeon reading the record a second time (about 3.9 ns) costs more than the 2.2 ns the draw saved; on the GTX the draw is bound by fill. No drawn-fps sitting: with 50 % more GPU a particle in a GPU-bound scene fps can only fall.\n- Open (no item): sharing one particle's evaluation across its four vertices with subgroup operations, ALU only, portability doubtful.",
       "commits": [
         "3da062b4"
+      ]
+    },
+    {
+      "id": "R-2093",
+      "date": "2026-11-28",
+      "time": "22:38",
+      "timeFrom": "recorded",
+      "title": "Not kept: one quad can't tell floor from entity (the split lives in depth and stencil, which WebGL can't read); the variants in reach win 0.02-0.10 ms in the barrio but lose 0.10-0.32 ms in Predator light3d on the Radeon and break WebGPU; a draw-order test kept; dual-source blending filed as E-575",
+      "verdict": "dropped",
+      "text": "An agent tried E-573 on opt/e573 from main 39f76d61; not kept; 9ce0cf02 (a header note in lightEdges.js on why the mark stays a draw of its own, and a test pinning each host's draw order on both backends that fails when anything writing colour is drawn while the stencil is in MASK_ADD) merged 43ce5f2f.\n- **Why one quad can't be built:** the floor/entity split exists only in the canvas's depth and stencil, which a WebGL program cannot read; a full-resolution mask costs a full-screen pass, which is what the mark is.\n- **Premise** (main, WebGL, the composite's five draws ms a frame, 4 rounds): barrio 13 h GTX 1650 0.569, Radeon (Vega, Ryzen 7 4800H) 0.711; barrio 22 h 0.525 / 0.690; Predator crowd 2.5 light3d 22 h 0.378 / 0.999; houseLight 22 h at lighting resolution 0.5 (at 1 it draws no edges) 0.837 (0.76-0.92) / 0.521. GTX by day: mark 0.05, light halves 0.19 / 0.18, unshaded halves 0.10 / 0.08. GTX clocks P3/P5 (420-870 MHz) in the barrio and houseLight, P0 in Predator. Ceiling of any one-quad composite (one quad each, no mask read, wrong picture): GTX 0.458 / 0.414 / 0.235 / 0.652, Radeon 0.523 / 0.498 / 0.581 / 0.449: -0.08 to -0.19 ms before paying for a mask, not the -0.3 expected.\n- **Variants within reach** (WebGL ms a frame, main / fold (the mark folded into the floor's half, MASK_ADD plus the depth test) / fold2 (also the unshaded floor half by depth) / gt (every half by the depth test)): barrio 13 h Radeon 0.711 / 0.675 / 0.674 / 0.609; barrio 22 h Radeon 0.690 / 0.654 / 0.654 / 0.588; houseLight 0.5 Radeon 0.521 / 0.500 / 0.501 / 0.496; Predator light3d Radeon 0.999 / 1.125 / 1.239 / 1.316 (repeats at crowd 1 and over 8 s); barrio 13 h GTX 0.569 / 0.535 / 0.517 / 0.528; 22 h 0.525 / 0.456 / 0.469 / 0.464; houseLight 0.5 GTX 0.837 / 0.697 / 0.739 / 0.649; Predator GTX 0.378 / 0.359 / 0.362 / 0.353. On the Radeon in Predator every depth-tested half that writes colour costs 0.07-0.10 ms more than the stencil-tested half it replaces (that GPU is saturated there). The fold also breaks WebGPU: Pixi writes no colour under RENDERING_MASK_ADD (writeMask 0), so the floor went unlit (the barrio's floor up to +98 in shade). Fold on WebGL: byte-identical in every still scene.\n- Open, filed as E-575: dual-source blending folding each unshaded half into its light half (5 draws to 3, about 0.17-0.29 ms, ±1 where an unshaded colour is added). Unexplored: why depth-tested colour draws cost the Radeon more in Predator light3d. N-299 must not mark the stencil under RENDERING_MASK_ADD on WebGPU (its planned \"always, replace\" mode is new, fine). Tests on 9ce0cf02: node 3757/0, demos 149/0.",
+      "commits": [
+        "9ce0cf02",
+        "43ce5f2f"
       ]
     }
   ],
