@@ -25153,12 +25153,13 @@
       "records": [
         "R-1839",
         "R-1890",
-        "R-2042"
+        "R-2042",
+        "R-2177"
       ],
       "refs": [],
       "id": "N-331",
       "title": "With the debug checks on, four demos still warn: Predator's battle start overflows its grid cells and fills its Flash and particle pools, Buenos Aires' neighbour lists reach maxNeighbors 48, Boids and zenithal touch their caps once",
-      "status": "open",
+      "status": "kept-hygiene",
       "kind": "bug",
       "area": "demo",
       "date": "2026-11-22",
@@ -26917,6 +26918,23 @@
       "aliases": [
         "spatial load balance blocks",
         "rows per block balance"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "N-475",
+      "title": "Predator and Buenos Aires log a PixiJS warning '[BindGroup] textureSource destroyed' in the debug sweep: a bind group still holds a texture source the engine or Pixi destroyed",
+      "status": "open",
+      "kind": "bug",
+      "area": "pixi",
+      "statusText": "Seen 2026-11-29 by the N-331 agent (R-2177) in demoWarnings --dev-checks (Chromium on the Radeon); not in the other six scenes swept",
+      "next": "Which texture source is destroyed while a bind group holds it (a render target resized or released: look layers, screen targets, E-525's shared targets, the floor cache, N-465's layer targets), on which backend, and whether a frame draws from it (a picture compare around the warning); then the release order fixed so no bind group outlives its source.",
+      "aliases": [
+        "bindgroup texturesource destroyed",
+        "pixi destroyed texture warning"
       ]
     }
   ],
@@ -46861,6 +46879,20 @@
       "title": "The owner's call: yes to the debug-build warning for plain fields onSpawned writes (unpinned, pool over 1, 2+ logic workers; nothing in production); being built",
       "verdict": "note",
       "text": "Decided 2026-11-29 by the owner (relayed by the supervisor session -ed): yes to R-2106's debug-build warning. At a class's first spawn on a worker, compare its own primitive fields after onSpawned with a fresh instance; warn once when the class is unpinned, its pool holds more than 1 and there are 2 or more logic workers; nothing in production; with a test, and the demos checked quiet. Being built on dx/n471-warning."
+    },
+    {
+      "id": "R-2177",
+      "date": "2026-11-29",
+      "time": "12:23",
+      "timeFrom": "recorded",
+      "title": "Fixed: Predator's Flash, light and particle pools grow with the crowd and its cells hold 128, so its battle start warns no more; fresh battles at crowd 2.5 now carry their full load (ACTIVE_PARTICLES 176 -> 1 380, pre-render +15 %): fresh-battle history is not comparable across this merge",
+      "verdict": "kept-hygiene",
+      "text": "An agent finished N-331 on fix/n331 (b30b27ee, 668d4097, 7741223d, 74fd021d from 2026-11-23, the last three already on main as cherry-picks; 2a564159 main merged in; 6682feda Predator's pools grow with the crowd and 128 cells; 68dd05b1 a comment), merged.\n- **Predator's caps now:** maxEntitiesPerCell 128 (at 96 crowd 2.5's start still had 4 entries past the cap); the Flash pool 1 024 a crowd unit in steps of 256 (1 024 at crowd 1, 2 560 at 2.5, 5 120 at 5); maxLights the Flash pool plus its 256; maxParticles 16 000 a crowd unit, at least 32 000 (40 000 at 2.5, 80 000 at 5). With pools too big to fill, flashes peaked at about 630 / 1 700 / 4 200 and particles at about 24 000 / 32 000 / 54 000 (crowd 1 / 2.5 / 5); the fixed 1 024 filled at crowd 2.5. Main's crowd-scaled pools, Box2D memory, command ring and knobs untouched. Side effect: 32-bit entity ids past crowd 2.8 instead of 3; crowd 2.5 has 60 161 entities instead of 57 633.\n- **demoWarnings --dev-checks** (8 scenes, 12 s each): Predator quiet of N-331's warnings at crowd 1 and 2.5 (crowd 2.5 hit maxImpactsPerFrame once); zenithal, meshGallery, gearChain, balls quiet; Boids warns as documented (lists at 128, cells at 20); littleCity one entry past 128 cells (new, left); Predator and Buenos Aires show a PixiJS \"[BindGroup] textureSource destroyed\" warning (engine or Pixi, filed as N-475); every scene shows the integrated-GPU note (Chromium on the Radeon). Crowd 5 still fills its Flash pool at moments, bullets 2 048, maxImpactsPerFrame 512 and Box2D's 10 000 contact events (N-474).\n- **Predator gate, crowd 2.5** (75e95474 against 6682feda, --full-rev, STEP - WAIT): from the save, 4 pairs, NEUTRAL, load keys within 0.3 %: logic 4.37 -> 4.27, spatial 5.65 -> 5.69, physics 6.92 -> 7.23 (+2.0 %, 4/4), renderer 2.37 -> 2.43, particle 0.50 -> 0.48, pre-render 5.06 -> 5.27. Fresh, 2 pairs, FAIL on load: logic 5.09 -> 6.00, spatial 6.44 -> 6.76 (+5.2 %, 2/2), physics 9.95 -> 10.23 (+3.3 %, 1/2), renderer 2.79 -> 3.24, particle 0.52 -> 0.73, pre-render 6.07 -> 6.96 (+15.0 %, 2/2); ACTIVE_PARTICLES 176 -> 1 380 (+684 %), DECAL_TILES_DIRTY 1.8 -> 9.3, GPU_SHADOW_LIGHTS 31.5 -> 37.5, RENDER_QUEUE_SIZE +3.8 %. **Fresh-battle numbers before and after this merge are not comparable: the battle now carries the flashes and particles the full pools dropped.** E-546's capacity (crowd 2.6, R-2167) was measured with the old pools. Tests: node 3 813/0, demos 149/0.",
+      "commits": [
+        "b30b27ee",
+        "6682feda",
+        "68dd05b1"
+      ]
     }
   ],
   "leads": [
