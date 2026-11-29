@@ -367,7 +367,7 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    * moves more than one level). Default false: on an Intel HD 620 it cost about 4 % of the drawn frames.
    */
   dither?: boolean;
-  /** DX-LIGHTEDGES: the light at a share of the canvas shown without crossing the floor's edges where the entities write depth (default true). */
+  /** DX-LIGHTEDGES: the light at a share of the canvas shown without crossing the floor's edges where the entities write depth, or in a flat view with walls mark the stencil (default true). */
   lightEdges?: boolean;
   /**
    * A render with footprints in its sheet's json (meta.footprints) casts its solid swept north to them at each cell's own

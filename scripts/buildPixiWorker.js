@@ -59,6 +59,8 @@ import { GpuEncoderSystem } from '../node_modules/pixi.js/lib/rendering/renderer
 import { GpuUniformBatchPipe } from '../node_modules/pixi.js/lib/rendering/renderers/gpu/GpuUniformBatchPipe.mjs';
 // The WebGL shader system scripts/buildPixi.mjs patches (patchPixiParallelLinks), for tests/node/pixiParallelLinks.test.js.
 import { GlShaderSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gl/shader/GlShaderSystem.mjs';
+// N-299's stencil mark (patchPixiStencilMark) on WebGL, for tests/node/pixiStencilMark.test.js.
+import { GlStencilSystem } from '../node_modules/pixi.js/lib/rendering/renderers/gl/GlStencilSystem.mjs';
 
 export {
   extensions,
@@ -96,4 +98,5 @@ export {
   GpuEncoderSystem,
   GpuUniformBatchPipe,
   GlShaderSystem,
+  GlStencilSystem,
 };

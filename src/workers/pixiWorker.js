@@ -2181,6 +2181,9 @@ class PixiRenderer extends AbstractWorker {
       mapsTable: this.assets.mapsTableSourceOrEmpty(),
       // E-500: whether some frame of that table has heights (after it, which builds the table).
       heightFrames: this.assets.mapsTableHeights,
+      // N-299: walls whose light is drawn under the canvas's size, where the entities write no depth (a flat view): they
+      // mark the stencil in a draw of their own instead, for the light's edges (lightEdges.js).
+      stencilMark: wallsDepth && pixelDepth === null,
       // DX-GBUF (plan §6.4): each instance's G-buffer words (gbufWord.js), where the G-buffer pass runs (faces, a sheet
       // with maps, a shadow map: gbufWanted, as pre-render decides it).
       gbuf: gbufWanted(this.config, { maps: this.assets.atlasMapsSource !== null, unshaded: this.assets.atlasUnshaded }),
@@ -2519,7 +2522,9 @@ class PixiRenderer extends AbstractWorker {
     const dualSource = this._useWebGpu
       ? renderer?.gpu?.device?.features?.has('dual-source-blending') === true
       : renderer?.state?.blendModesMap?.[LIGHT_EDGES_DUAL_BLEND] !== undefined;
-    return { GpuProgram, GlProgram: PIXI.GlProgram, useWebGpu: this._useWebGpu, dualSource };
+    // N-299: the entities marked the stencil themselves (a flat view: InstancedSpriteBatch.markHost): no mark quad.
+    const entityMark = this.entitiesBatch?.stencilMarkOn === true;
+    return { GpuProgram, GlProgram: PIXI.GlProgram, useWebGpu: this._useWebGpu, dualSource, entityMark };
   }
 
   /**
@@ -4234,6 +4239,8 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       // DX-DEPTH (F5 v2): with pixel depth, the batch's edge pass right after its opaque one; DX-FACEDEPTH: its vertex-depth
       // opaque program right before.
       this._placeDepthMeshes();
+      // N-299: the entities' stencil mark after their colour draws (lightEdges.js), where they write no depth.
+      if (this.entitiesBatch.markHost !== null) this._entitiesRoot.addChild(this.entitiesBatch.markHost);
       this._registerLayerDisplayObject('entities', this._entitiesRoot);
       this.pixiApp.stage.addChild(this._entitiesRoot);
       if (this.spriteGlowMesh) {

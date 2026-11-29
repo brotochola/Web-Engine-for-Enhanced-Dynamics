@@ -22,6 +22,8 @@ export class DxCaptureProp extends GameObject {
     if (alpha !== null && alpha !== undefined) this.spriteRenderer.alpha = Number(alpha);
     const shadow = WEED.params?.get('propShadow');
     if (shadow) this.shadowCaster.setSprite({ frame: shadow });
+    // N-299: `?propWalls=1` makes it a wall (the scene turns lighting.walls on with it): the lamps stop at its outline.
+    if (WEED.params?.get('propWalls') === '1') this.shadowCaster.setWall();
   }
 }
 
