@@ -11302,7 +11302,8 @@
         "R-0898",
         "R-1890",
         "R-2054",
-        "R-2101"
+        "R-2101",
+        "R-2200"
       ]
     },
     {
@@ -18466,7 +18467,8 @@
         "R-1954",
         "R-2032",
         "R-2086",
-        "R-2174"
+        "R-2174",
+        "R-2199"
       ],
       "rank": 14
     },
@@ -21341,8 +21343,10 @@
       "aliases": [
         "floor normals"
       ],
-      "next": "",
-      "records": []
+      "next": "Option A (the owner's call 2026-11-29): normalMap or heightMap on assets.tilemaps.<name> (the sprites' names), normalFragment on a floor layer's shader for shader floors (the barrio); no switch, on when a floor layer brings maps; the barrio's floor normal shader and a height map for Predator's tileset; GPU cost per the design (light pass +0.03-0.15 ms, camera moving +0.1-1.0 ms). The agent's design of 2026-11-28 is kept at D:/claude/notes/floornormals-design-2026-11-28.txt.",
+      "records": [
+        "R-2197"
+      ]
     },
     {
       "id": "DX-CURBS",
@@ -23801,7 +23805,9 @@
         "lighting update interval",
         "light decimation"
       ],
-      "records": [],
+      "records": [
+        "R-2198"
+      ],
       "result": "",
       "next": "Design: which passes the knob covers and what a skipped frame reuses (see the plan row); then measure on the main PC: the barrio and Predator ?light3d=1 at interval 1 and 2 (GPU per pass, drawn frames, every worker), and look at moving lights (headlights, flashlights) in motion.",
       "id": "DX-LIGHTTICK",
@@ -23810,7 +23816,7 @@
       "status": "open",
       "date": "2026-11-18",
       "title": "A tick interval for the whole lighting system (a dev knob): the light pass, the shadow maps and the shading recomputed every N frames (30 fps at N = 2) while everything else draws at 60; today only the sprites' cast shadows have one (lighting.shadowUpdateInterval)",
-      "statusText": "the owner's idea, 2026-11-18; not designed or built"
+      "statusText": "Approved by the owner 2026-11-29: the new config key (lighting.updateInterval) is his OK; design as in REVIEW_PLAN.md#DX-LIGHTTICK"
     },
     {
       "id": "DX-GBUFSHADER",
@@ -26896,18 +26902,19 @@
     },
     {
       "records": [
-        "R-2179"
+        "R-2179",
+        "R-2195"
       ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "E-585",
       "title": "The lamps' shadow map costs the integrated Radeon 4.3 ms a frame in Predator crowd 2.5 by night (floor half 3.16, ceiling half 1.21), 90 % of it pixels: its casters discard and write depth, so nothing is rejected early",
-      "status": "dropped",
+      "status": "open",
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-29 by the E-400 agent (R-2174): Radeon (Vega, Ryzen 7 4800H) WebGL 4.34 ms of a 25.1 ms frame; GTX 1650 0.82 ms; WebGPU on the Radeon 1.69 + 0.36",
-      "next": "E-576's way for the lamps' map: each caster's solid rectangle drawn first without a discard (depth only), then the edges with the discard, so the map's depth is the same and early depth rejects the hidden texels; or casters sorted near to far per lamp. The map's texels identical (a readback compare), GPU per draw on both GPUs and both APIs, Predator and the barrio by night.",
+      "next": "With a tolerance gate (the map equal up to rounding, lampMapParity with a tolerance): (a) geometry hugging each caster sprite's visible pixels (fewer fragments a card), (b) a 16-bit map depth on WebGPU (early rejection back on the GTX; casters within about 0.14 px of height tie); keep what pays on both GPUs.",
       "aliases": [
         "lamp shadow map fill",
         "lamps map discard"
@@ -26953,7 +26960,8 @@
     },
     {
       "records": [
-        "R-2185"
+        "R-2185",
+        "R-2194"
       ],
       "refs": [],
       "result": "",
@@ -27010,7 +27018,8 @@
     },
     {
       "records": [
-        "R-2186"
+        "R-2186",
+        "R-2193"
       ],
       "refs": [],
       "result": "Predator's opening fight logic -48 to -50 % (683decad, ced5ac60)",
@@ -27029,7 +27038,8 @@
     },
     {
       "records": [
-        "R-2190"
+        "R-2190",
+        "R-2196"
       ],
       "refs": [],
       "result": "Emit trig inline: the fight's logic -12 %, the emit stress -20 % (685a5b50)",
@@ -27082,6 +27092,38 @@
       "aliases": [
         "contact state loop serial",
         "pair creation cost"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "N-478",
+      "title": "physics.contactRingCapacity's default is sized from the body pools instead of a fixed 65 536 (90 % full at Predator crowd 2.5, out near 2.7)",
+      "status": "open",
+      "kind": "feature",
+      "area": "physics",
+      "statusText": "Approved by the owner 2026-11-29 (a default and API change, his OK): from N-476 (R-2185)",
+      "next": "The default derived from the scene's body pools (and the contact listeners) with a margin and a floor, an explicit value still wins; the guide, types/weed.d.ts and a test; Predator's own sizing (7834d55b) dropped in favour of the default if it matches; crowd 2.5 and 5 quiet.",
+      "aliases": [
+        "contact ring default from pools"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "N-479",
+      "title": "ParticleEmitter skips the tween columns for sparks without a tween (14 of about 50 stores a spark); ParticleComponent's tween columns hold meaning only for tweened particles",
+      "status": "open",
+      "kind": "speed",
+      "area": "particle",
+      "statusText": "Approved by the owner 2026-11-29: from E-589 (R-2190)",
+      "next": "writeBatch's untweened path writes no tween column; the docs (guide and types) say the tween columns are meaningful only for tweened particles; the parity test adjusted; particleEmitStress shots and Predator's fight.",
+      "aliases": [
+        "untweened sparks tween columns"
       ]
     }
   ],
@@ -47247,6 +47289,78 @@
         "281ed1b8",
         "c17be099"
       ]
+    },
+    {
+      "id": "R-2193",
+      "date": "2026-11-29",
+      "time": "20:17",
+      "timeFrom": "recorded",
+      "title": "The owner's call: keep the soldiers' 200 ms sight cache",
+      "verdict": "note",
+      "text": "The owner's call, 2026-11-29 about 20:20 (relayed by the supervisor session -ed, \"sí a todo\" to the eight questions, each read as the recommendation he saw): keep the 200 ms sight answer and idle rescan (R-2186). Nothing to do."
+    },
+    {
+      "id": "R-2194",
+      "date": "2026-11-29",
+      "time": "20:17",
+      "timeFrom": "recorded",
+      "title": "The owner's call: the engine sizes physics.contactRingCapacity from the body pools by default (filed N-478)",
+      "verdict": "note",
+      "text": "The owner's call, 2026-11-29 about 20:20 (relayed by the supervisor session -ed, \"sí a todo\" to the eight questions, each read as the recommendation he saw): the default contact ring is sized from the body pools instead of a fixed 65 536; his OK for the default and API change; guide, types and a test as usual. Filed as N-478."
+    },
+    {
+      "id": "R-2195",
+      "date": "2026-11-29",
+      "time": "20:17",
+      "timeFrom": "recorded",
+      "title": "The owner's call: trade the lamps' map exactness for speed under a tolerance gate; try hugging geometry and a 16-bit map depth on WebGPU",
+      "verdict": "note",
+      "text": "The owner's call, 2026-11-29 about 20:20 (relayed by the supervisor session -ed, \"sí a todo\" to the eight questions, each read as the recommendation he saw): exactness may be traded for speed with a tolerance gate (the map equal up to rounding): try (a) geometry hugging each sprite's visible pixels and (b) 16-bit map depth on WebGPU; keep what pays. Reopened."
+    },
+    {
+      "id": "R-2196",
+      "date": "2026-11-29",
+      "time": "20:17",
+      "timeFrom": "recorded",
+      "title": "The owner's call: skip the tween columns for untweened sparks and document their meaning (filed N-479)",
+      "verdict": "note",
+      "text": "The owner's call, 2026-11-29 about 20:20 (relayed by the supervisor session -ed, \"sí a todo\" to the eight questions, each read as the recommendation he saw): skip ParticleComponent's tween columns for untweened sparks; document that they hold meaning only for tweened particles. Filed as N-479."
+    },
+    {
+      "id": "R-2197",
+      "date": "2026-11-29",
+      "time": "20:17",
+      "timeFrom": "recorded",
+      "title": "The owner's call: yes, option A (tileset normalMap/heightMap, a floor layer's normalFragment; about 20 h engine + 10 h demos)",
+      "verdict": "note",
+      "text": "The owner's call, 2026-11-29 about 20:20 (relayed by the supervisor session -ed, \"sí a todo\" to the eight questions, each read as the recommendation he saw): yes, option A as proposed on 2026-11-28: the maps on assets.tilemaps.<name> (normalMap, or heightMap { png, gray }), normalFragment on a floor layer's shader for shader floors, no switch (on when a floor layer brings maps); about 20 h of engine and 10 h of demos (the barrio's floor normal shader, a height map for Predator's tileset). The design is kept at D:/claude/notes/floornormals-design-2026-11-28.txt."
+    },
+    {
+      "id": "R-2198",
+      "date": "2026-11-29",
+      "time": "20:17",
+      "timeFrom": "recorded",
+      "title": "The owner's call: yes, the new config key is approved; design as in the plan row",
+      "verdict": "note",
+      "text": "The owner's call, 2026-11-29 about 20:20 (relayed by the supervisor session -ed, \"sí a todo\" to the eight questions, each read as the recommendation he saw): yes; the new config key (lighting.updateInterval) is approved; design as in REVIEW_PLAN.md#DX-LIGHTTICK (which passes it covers, moving lights, halves of the work, shadowUpdateInterval folded in), measured on the barrio and Predator light3d at N = 1 and 2."
+    },
+    {
+      "id": "R-2199",
+      "date": "2026-11-29",
+      "time": "20:17",
+      "timeFrom": "recorded",
+      "title": "The owner's call: mipmaps for Predator's people, with before/after captures (near and far, night) sent to him before merging",
+      "verdict": "note",
+      "text": "The owner's call, 2026-11-29 about 20:20 (relayed by the supervisor session -ed, \"sí a todo\" to the eight questions, each read as the recommendation he saw): yes to atlas mipmaps for Predator's people (8.6 ms of the Radeon's night frame, mostly distant sprites read at full size); before merging, before/after captures near and far by night go to him so he sees the look change."
+    },
+    {
+      "id": "R-2200",
+      "date": "2026-11-29",
+      "time": "20:17",
+      "timeFrom": "recorded",
+      "title": "The owner's call: keep Boids' new flock look with E-199's two-frame-old neighbours",
+      "verdict": "note",
+      "text": "The owner's call, 2026-11-29 about 20:20 (relayed by the supervisor session -ed, \"sí a todo\" to the eight questions, each read as the recommendation he saw): keep the new flock look (R-2101); nothing to do."
     }
   ],
   "leads": [
