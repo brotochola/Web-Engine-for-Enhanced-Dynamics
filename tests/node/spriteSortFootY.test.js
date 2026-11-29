@@ -21,41 +21,33 @@ function src(n, over = {}) {
 const W = 90;
 const H = 40;
 
-// The sort line of a pose with y `poseY` and rotation (rotC, rotS): spriteSortFootY takes the pose's array and stores
-// the line (N-158).
-const OUT = new Float64Array(1);
-function footY(s, index, poseY, rotC, rotS, w, h) {
-  spriteSortFootY(s, index, Float64Array.of(0, poseY, rotC, rotS), w, h, OUT, 0);
-  return OUT[0];
-}
-
 test('feet-anchored sprite sorts on the pose, no frame needed', () => {
   const s = src(2);
   s.anchorY[0] = 1.0;
-  assert.equal(footY(s,0, 500, 1, 0, W, H), 500);
+  assert.equal(spriteSortFootY(s, 0, 500, 1, 0, W, H), 500);
   // Rotated or not, a feet anchor is its own sort line.
-  assert.equal(footY(s,0, 500, 0, 1, W, H), 500);
+  assert.equal(spriteSortFootY(s, 0, 500, 0, 1, W, H), 500);
 });
 
 test('unknown frame collapses the offset to the pose', () => {
   const s = src(1);
-  assert.equal(footY(s,0, 500, 1, 0, 0, 0), 500);
+  assert.equal(spriteSortFootY(s, 0, 500, 1, 0, 0, 0), 500);
 });
 
 test('identity rotation: y + (1 - anchorY) * height * scaleY', () => {
   const s = src(1);
-  assert.equal(footY(s,0, 500, 1, 0, W, H), 500 + 20);
+  assert.equal(spriteSortFootY(s, 0, 500, 1, 0, W, H), 500 + 20);
   s.scaleY[0] = -2;
-  assert.equal(footY(s,0, 500, 1, 0, W, H), 500 + 40, 'at anchorY 0.5 a flip lands on the same line');
+  assert.equal(spriteSortFootY(s, 0, 500, 1, 0, W, H), 500 + 40, 'at anchorY 0.5 a flip lands on the same line');
 });
 
 test('body rotation is used when the sprite inherits it', () => {
   const s = src(1);
   // 90 degrees: rotC = 0, rotS = 1. ox is 0 (anchorX 0.5), oy is 20.
-  assert.equal(footY(s,0, 500, 0, 1, W, H), 500);
+  assert.equal(spriteSortFootY(s, 0, 500, 0, 1, W, H), 500);
   // Off-centre anchor so ox has something to do too.
   s.anchorX[0] = 0;
-  assert.equal(footY(s,0, 500, 0, 1, W, H), 500 + 45);
+  assert.equal(spriteSortFootY(s, 0, 500, 0, 1, W, H), 500 + 45);
 });
 
 test('inheritTransformRotation = 0 sorts on the sprite own facing, not the pose', () => {
@@ -64,12 +56,12 @@ test('inheritTransformRotation = 0 sorts on the sprite own facing, not the pose'
   // Body is rotated 90 degrees, sprite is drawn unrotated.
   s.spriteRotC[0] = 1;
   s.spriteRotS[0] = 0;
-  assert.equal(footY(s,0, 500, 0, 1, W, H), 500 + 20, 'must ignore the 90 degree body rotation');
+  assert.equal(spriteSortFootY(s, 0, 500, 0, 1, W, H), 500 + 20, 'must ignore the 90 degree body rotation');
 
   // Same entity, sprite now facing 90 degrees: the sort line has to move.
   s.spriteRotC[0] = 0;
   s.spriteRotS[0] = 1;
-  assert.equal(footY(s,0, 500, 0, 1, W, H), 500, 'sprite rotation must reach the sort line');
+  assert.equal(spriteSortFootY(s, 0, 500, 0, 1, W, H), 500, 'sprite rotation must reach the sort line');
 });
 
 test('a turning sprite moves its sort line only when it carries its own rotation', () => {
@@ -81,7 +73,7 @@ test('a turning sprite moves its sort line only when it carries its own rotation
   const at = (s, bodyRotC, bodyRotS, spriteRotC, spriteRotS) => {
     s.spriteRotC[0] = spriteRotC;
     s.spriteRotS[0] = spriteRotS;
-    return footY(s,0, 500, bodyRotC, bodyRotS, W, H);
+    return spriteSortFootY(s, 0, 500, bodyRotC, bodyRotS, W, H);
   };
 
   // Body spins, sprite inherits it: the sort line tracks the body.
@@ -99,15 +91,15 @@ test('a turning sprite moves its sort line only when it carries its own rotation
 test('a missing component array falls back to the pose', () => {
   const s = src(1);
   s.anchorY = null;
-  assert.equal(footY(s,0, 500, 0, 1, W, H), 500);
-  assert.equal(footY(null, 0, 500, 0, 1, W, H), 500);
+  assert.equal(spriteSortFootY(s, 0, 500, 0, 1, W, H), 500);
+  assert.equal(spriteSortFootY(null, 0, 500, 0, 1, W, H), 500);
 });
 
 test('spriteSortFootY feeds spriteYSortKey without losing sub-pixel stability', () => {
   const s = src(1);
-  const key = footY(s,0, 500.4, 1, 0, W, H);
+  const key = spriteSortFootY(s, 0, 500.4, 1, 0, W, H);
   assert.equal(spriteYSortKey(key, 128), spriteYSortKey(520.4, 128));
-  assert.equal(spriteYSortKey(footY(s,0, 500.2, 1, 0, W, H), 128), spriteYSortKey(key, 128));
+  assert.equal(spriteYSortKey(spriteSortFootY(s, 0, 500.2, 1, 0, W, H), 128), spriteYSortKey(key, 128));
 });
 
 // B29 (flipped-sprite sort line). The shader places local y at
@@ -117,9 +109,9 @@ test('spriteSortFootY feeds spriteYSortKey without losing sub-pixel stability', 
 test('a vertically flipped sprite sorts on the edge that is drawn lowest', () => {
   const s = src(1);
   s.anchorY[0] = 0.25;
-  assert.equal(footY(s,0, 500, 1, 0, W, H), 500 + 0.75 * H, 'upright');
+  assert.equal(spriteSortFootY(s, 0, 500, 1, 0, W, H), 500 + 0.75 * H, 'upright');
   s.scaleY[0] = -2;
-  assert.equal(footY(s,0, 500, 1, 0, W, H), 500 + 0.25 * H * 2, 'flipped');
+  assert.equal(spriteSortFootY(s, 0, 500, 1, 0, W, H), 500 + 0.25 * H * 2, 'flipped');
   // Shader corners for v in {0, 1}: the max local y must equal the line.
   const corner = (v) => (v - 0.25) * H * -2;
   assert.equal(Math.max(corner(0), corner(1)), 0.25 * H * 2);

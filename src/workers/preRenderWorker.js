@@ -1388,9 +1388,6 @@ const PARENT_SORT_KEY = new Float64Array(2);
 // E-520: the parent whose key PARENT_SORT_KEY holds while the decoration collect's kernel path hands decorations back
 // (-1: none yet), kept here rather than on the worker so its shape is the one it had.
 const DECO_LAST_PARENT = new Float64Array(1);
-// N-158: a sprite's sort line from spriteSortFootY, which stores it (the caller is past its inlining budget, where a
-// returned double was a heap number).
-const SORT_LINE = new Float64Array(1);
 /**
  * PreRenderWorker - Handles all visual pre-calculations before rendering
  *
@@ -3755,6 +3752,7 @@ class PreRenderWorker extends AbstractWorker {
      * double was boxed: a heap number per drawn entity per frame (E-66).
      */
     _storeEntitySortY(type, index, pose, dst, at) {
+        let y = pose[1];
         if (type !== 6) {
             const src = this._spriteSortSrc();
             // The helper's own fast path, before the frame lookup: feet-anchored
@@ -3767,12 +3765,10 @@ class PreRenderWorker extends AbstractWorker {
                     w = this.frameWidth[textureId] || 0;
                     h = this.frameHeight[textureId] || 0;
                 }
-                spriteSortFootY(src, index, pose, w, h, SORT_LINE, 0);
-                dst[at] = spriteYSortKey(SORT_LINE[0], Y_SORT_K);
-                return;
+                y = spriteSortFootY(src, index, y, pose[2], pose[3], w, h);
             }
         }
-        dst[at] = spriteYSortKey(pose[1], Y_SORT_K);
+        dst[at] = spriteYSortKey(y, Y_SORT_K);
     }
 
     /**
@@ -3780,6 +3776,7 @@ class PreRenderWorker extends AbstractWorker {
      * picture's lower edge when it is not feet-anchored (spriteSortFootY).
      */
     _storeEntitySortLine(index, pose, dst, at) {
+        let y = pose[1];
         const src = this._spriteSortSrc();
         if (!(src.anchorX[index] === 0.5 && src.anchorY[index] === 1.0)) {
             const textureId = this._entityTextureIdOrResolve(index);
@@ -3789,10 +3786,9 @@ class PreRenderWorker extends AbstractWorker {
                 w = this.frameWidth[textureId] || 0;
                 h = this.frameHeight[textureId] || 0;
             }
-            spriteSortFootY(src, index, pose, w, h, dst, at);
-            return;
+            y = spriteSortFootY(src, index, y, pose[2], pose[3], w, h);
         }
-        dst[at] = pose[1];
+        dst[at] = y;
     }
 
     /**
