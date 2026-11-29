@@ -12,6 +12,7 @@
  * --allow <text>[,<text>]: messages holding one of these are listed apart and do not fail the run.
  * --scene <url> --export <Class>: that one scene instead of the start page's (a stress or probe scene, say).
  * --dev-checks: with the debug checks on (config.debug.checks, DX-GUARDS), which the bench page leaves off.
+ * --query <k=v[&k=v]>: the page's parameters, which the scenes read (backend=webgpu, in the scenes that take it).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,7 +36,7 @@ export function menuScenes(root = repoRoot) {
 /** Chrome's own notes, not the engine's or the demo's. */
 const BROWSER_NOISE = [/GPU stall due to ReadPixels/, /Automatic fallback to software WebGL/, /\[\.WebGL-/];
 
-async function runDemo(browser, port, { file, exportName }, seconds, devChecks = false) {
+async function runDemo(browser, port, { file, exportName }, seconds, devChecks = false, query = '') {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   const found = [];
   page.on('pageerror', (e) => found.push(`[page error] ${String(e).slice(0, 300)}`));
@@ -47,7 +48,7 @@ async function runDemo(browser, port, { file, exportName }, seconds, devChecks =
     found.push(`[${type}] ${text.slice(0, 300)}`);
   });
   try {
-    await page.goto(`http://127.0.0.1:${port}/tests/bench/integratedWorkerBenchmark.html?src=1`, { waitUntil: 'networkidle' });
+    await page.goto(`http://127.0.0.1:${port}/tests/bench/integratedWorkerBenchmark.html?src=1${query ? `&${query}` : ''}`, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => Boolean(window.__WEED_BENCHMARK__), undefined, { timeout: 30000 });
     await page.evaluate((a) => window.__WEED_BENCHMARK__.prepare({
       warmupMs: 600000, durationMs: 1000, sampleIntervalMs: 100, sceneModule: a.file, sceneExport: a.exportName,
@@ -81,7 +82,7 @@ async function main() {
   try {
     for (const scene of files) {
       const name = path.basename(scene.file, '.js');
-      const all = await runDemo(browser, server.port, scene, seconds, Boolean(args['dev-checks']));
+      const all = await runDemo(browser, server.port, scene, seconds, Boolean(args['dev-checks']), args.query ? String(args.query) : '');
       const allowed = all.filter((t) => allow.some((a) => t.includes(a)));
       const bad = all.filter((t) => !allowed.includes(t));
       if (bad.length) failing++;
