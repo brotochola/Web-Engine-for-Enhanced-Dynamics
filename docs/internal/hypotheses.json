@@ -11301,7 +11301,8 @@
         "R-0854",
         "R-0898",
         "R-1890",
-        "R-2054"
+        "R-2054",
+        "R-2101"
       ]
     },
     {
@@ -26314,13 +26315,15 @@
       "statusText": "proposed 2026-11-28 by the owner (a worker of its own, in parallel with pre-render, taking work off both); the plan is a reading of the code and the register, nothing measured for it yet"
     },
     {
-      "records": [],
+      "records": [
+        "R-2101"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-28",
       "id": "E-564",
       "title": "Neighbour aggregates (E-199) computed in each logic worker for its own entities, not in the spatial publish: Boids' spatial worker is 17 to 24 % slower since E-199 (measure:all, v0.16.0 against faaec883) while logic fell 73 %",
-      "status": "open",
+      "status": "dropped",
       "kind": "speed",
       "area": "logic",
       "statusText": "Proposed 2026-11-28 (the owner: keep the API, compute it in the logic workers; after the lights, shading and shadows)",
@@ -46174,6 +46177,19 @@
       "commits": [
         "5537e5bd",
         "a9c7b7a9"
+      ]
+    },
+    {
+      "id": "R-2101",
+      "date": "2026-11-29",
+      "time": "01:25",
+      "timeFrom": "recorded",
+      "title": "E-564 not kept: the aggregates in the logic workers cost Boids more than in the spatial publish (steer=0, same flock: logic +2.4 ms a worker, physics +12 %, spatial no better); and E-199's Boids gains mixed speed with a different flock (VISIBLE_ENTITIES about 67 000 -> 25 000 with the lists' older positions)",
+      "verdict": "dropped",
+      "text": "An agent built E-564 on opt/e564 from main 4db05f09 (0fd16ec7 tests/bench/neighborAggregatesMicrobench.mjs, merged as a tool; 02055ce8 the change, not kept): wasm/neighborAggregates.c aggregate_batch (+ _u32), one call per type over the ids a tick loop is about to tick, reading the published rows, Transform.x/y and RigidBody.vx/vy in place; src/workers/neighborAggregatesClient.js (a JS fallback with the same arithmetic when poses aren't in the publish memory or the kernel hasn't loaded); the logic worker calls it before every tick path for exactly the entities that path ticks; the spatial publish back to plain publish_batch (spatialPublish.c byte for byte its pre-E-199 file); one division per pushing neighbour. Parity: kernel and fallback equal tests/reference/neighborAggregates.mjs to the bit (9 mixes, both id widths, full and short rows, with and without velocity); on the same rows and positions the new kernel equals E-199's publish_batch_agg to the bit; the only real difference is the inputs' frame (the tick's positions, not the list's).\n- **Kernel** (Node, one thread, a frame's work, Boids 100 000, 3 333 boids ticking a frame, rows up to 128): E-199's publish plain 1.83 -> with aggregates 4.88 ms (+3.04); the logic kernel 4.41 (4.59 rerun); branchless 6.05; f64x2 pairs 5.07; cell order first -6 % on Boids, +14 % on the Predator preset; interleaved positions no change. Predator preset 0.25 ms in the publish against 1.11 in logic (the publish skipped rows it did not publish again: 869 a frame; logic sums every ticked entity: 2 709).\n- **Boids 100 000, ABAB, 4 pairs, --full-rev, 4db05f09 -> 02055ce8:** with steering FAIL (load): VISIBLE_ENTITIES 27 657 -> 64 598 (E-199's own sitting showed 67 606 -> 25 388: E-199 changed the flock, E-564 restores the pre-E-199 one): spatial 16.24 -> 15.02 ms, logic a worker 0.85 -> 3.99, physics 11.24 -> 12.46 (+10.2 %, 4/4 worse), pre-render 4.28 -> 7.41, renderer 1.43 -> 2.00. steer=0 (the same flock both sides, VISIBLE 3 013 -> 3 023) REGRESSION: spatial 13.64 -> 15.27 (paired +2.4 %, worse 2/4), logic a worker 0.63 -> 3.06, physics 9.58 -> 11.09 (+12.1 %, 4/4 worse), pre-render 3.01 -> 3.94. Outside the publish the sums lose the position the publish has loaded: a separate pass over four columns physics writes every step, about 22 ns a neighbour in the scene (11 in Node); logic's extra busy time (about +10 ms of CPU a frame across 4 workers) slows physics and spatial on this laptop. Predator crowd 2.5 --early guard neutral (its types don't ask).\n- **Not kept.** Tests were green (node 3 763/0, demos 149/0, buildWasm --check clean).\n- **Correction to R-2054 (E-199):** its Boids gains (logic -81 %, pre-render -45 %, physics -18.5 %) mixed the speed-up with a load change: with the lists' two-frame-old positions the flock steers differently and far fewer boids are on screen (VISIBLE_ENTITIES about 67 000 -> 25 000). measure:all's spatial +17-24 % on Boids may be partly the flock too. The release notes say so now.",
+      "commits": [
+        "0fd16ec7",
+        "02055ce8"
       ]
     }
   ],
