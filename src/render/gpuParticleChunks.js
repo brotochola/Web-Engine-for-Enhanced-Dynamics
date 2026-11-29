@@ -429,9 +429,12 @@ export class EntityChunks {
     const own = this.batch.mesh;
     const ownEdge = this.batch.edgeMesh || null;
     const ownVdepth = this.batch.vdepthMesh || null;
+    // N-299: the batch's stencil mark (markHost) stays drawn, wherever the swaps left it: it marks every instance once and
+    // writes no colour, so its place among the draws does not matter.
+    const ownMark = this.batch.markHost || null;
     for (let i = 0; i < kids.length; i++) {
       const m = kids[i];
-      if (m !== own && m !== ownEdge && m !== ownVdepth && m.visible) m.visible = false;
+      if (m !== own && m !== ownEdge && m !== ownVdepth && m !== ownMark && m.visible) m.visible = false;
     }
     if (own.parent === root) {
       if (ownVdepth !== null && ownVdepth.parent === root) {
@@ -463,6 +466,8 @@ export class EntityChunks {
     const own = this.batch.mesh;
     const ownEdge = this.batch.edgeMesh || null;
     const ownVdepth = this.batch.vdepthMesh || null;
+    // N-299: the stencil mark draws on over all the instances (clear's note).
+    const ownMark = this.batch.markHost || null;
     if (own.renderable) own.renderable = false;
     if (ownEdge !== null && ownEdge.renderable) ownEdge.renderable = false;
     if (ownVdepth !== null && ownVdepth.renderable) ownVdepth.renderable = false;
@@ -477,7 +482,7 @@ export class EntityChunks {
     }
     for (let i = n; i < kids.length; i++) {
       const m = kids[i];
-      if (m !== own && m !== ownEdge && m !== ownVdepth && m.visible) m.visible = false;
+      if (m !== own && m !== ownEdge && m !== ownVdepth && m !== ownMark && m.visible) m.visible = false;
     }
   }
 
