@@ -26817,13 +26817,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2184"
+      ],
       "refs": [],
-      "result": "",
+      "result": "The 32-bit cost was the demo's neighbour walks; logic -63 % (9206dd9b)",
       "date": "2026-11-29",
       "id": "E-582",
       "title": "32-bit entity ids cost logic 13-18 % and spatial 6-8 % against 16-bit at Predator crowd 2.5 (the same battle both ways): every scene past 65 535 entities pays it",
-      "status": "open",
+      "status": "kept",
       "kind": "speed",
       "area": "logic",
       "statusText": "Found 2026-11-29 by the E-546 agent (R-2167): runPredatorAbab --query-a entityIdWidth=32, fresh battles and from a save; the agent's guess: the double Cantor pair keys (at crowd 5 logic took 133 ms with 101 000 pairs)",
@@ -26835,13 +26837,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2183"
+      ],
       "refs": [],
-      "result": "",
+      "result": "Ray line of sight 2x; the fierce battle's logic -37 %; physics now sets Predator's capacity (a5532c2c)",
       "date": "2026-11-29",
       "id": "E-583",
       "title": "Predator's capacity is set by its fierce battles: logic's tail (p95 24-33 ms against a mean of 8.5-12) and physics' p99 break at crowd 2.65-3 when the battle fights (2 000+ particles), not when it is calm",
-      "status": "open",
+      "status": "kept",
       "kind": "speed",
       "area": "capacity",
       "statusText": "Found 2026-11-29 by the E-546 agent (R-2167): capacity crowd 2.6 (59 233 entities); the 9-19 s window is bimodal (about 100 particles calm, 2 000+ fierce)",
@@ -47001,6 +47005,32 @@
       "text": "The E-295 agent built E-586 on opt/e586 from 9891b52c (557a1701 \"Spatial workers own one range of rows each, its edges moved to split the load\", left on the branch, not merged). Internal only: no config key or default changed.\n- **What it does:** with two or more spatial workers, an ownership buffer (src/util/spatialOwnership.js): each worker owns one contiguous range of rows, rowsPerBlock the edge granularity. Every 30 frames worker 0 weighs each row's load (its cells' counts squared, written by the row's owner after its rebuild) and proposes new edges when the largest share is more than 5 % over the mean and the new map takes 2 % or more off it. Hand-over: a worker gives up its lost rows at frame start and says so; it takes a gained row only after the old owner released it (a row between owners keeps its cells and lists for 1-2 frames; the taker rewrites the cell counts and re-latches the grid). tests/node/spatialOwnership.test.js (2 and 3 workers): no row owned twice, every row owned once settled, a corner crowd split.\n- **Lists** (kernel, 20 000 entities, 2 workers in one thread, 90 frames): against main 12.0 % of lists a frame differ as sets (6.8 % once settled), 2.5 % only in order; main against itself with the two workers' update order swapped: 19.3 % and 4.3 %: the change moves lists less than the scheduling nondeterminism main already has (truncated lists can change set; Boids hits its cap).\n- **Sittings** against 9891b52c (one-build multi-arm with an A/A arm, main in a second directory; the save ABAB), slowest spatial worker STEP_MS - WAIT_MS, paired median, pairs worse: Boids 60 000, 8 rounds (base 7.91 ms): -3.9 %, 1/8, A/A -2.3 %, limit +-4.9 %: NEUTRAL, step skew 1.0 -> 1.9 % (rowsPerBlock 20 was 11 %), owned skew 4 %. Predator crowd 2.5 fresh, 8 rounds (base 6.62): -5.9 %, 3/8, A/A +1.2 %, limit +-11.1 %: NEUTRAL (-2.7 % against the other workers, limit +-5.8 %; physics -5.2 %), skew 2.4 -> 1.9 %. Predator from the save, ABAB 8 pairs (about 5.3 ms, below the floor): -2.2 %, 4/8, A/A +3.2 % (6/8) with physics +9.7 % 8/8: noisy; skew 2.2 -> 8.8 % (spatial0 rebuilt 13-26 % more lists: counts squared miss that rebuilds gather where the fight is). stationarySpatialWide 110 000, 4 rounds (base 6.33): +2.3 %, 3/4, A/A -0.1 %: NEUTRAL, skew 1.0 -> 4.5 % (its imbalance under the 5 % trigger).\n- **Parked:** balancing works where the counts track the work (Boids skew 11 % -> 2 %), but the slowest worker gains 2-6 %, inside these scenes' A/A noise (+-5-11 % at 8 pairs). A better signal would balance rebuilt lists or measured time, but the ceiling (the two workers' mean at big blocks, about -6 %) is near the bar: settling it needs 16-32 pairs a scene. Revisit when spatial is on the critical path in a quieter scene. Tests at the parent: node 3 816/0, demos 149/0.",
       "commits": [
         "557a1701"
+      ]
+    },
+    {
+      "id": "R-2183",
+      "date": "2026-11-29",
+      "time": "15:08",
+      "timeFrom": "recorded",
+      "title": "Kept: Ray.hasLineOfSight stops at the first blocker (rays 0.55 -> 1.13 million a second; the opening fight's logic at crowd 2.75 37.5 -> 23.7 ms, -37 %, 0/4 worse, logic0 p99 62 -> 45); capacity stays crowd 2.6, now set by physics",
+      "verdict": "kept",
+      "text": "An agent did E-583 on opt/e583 from 95363732 (23c42a30 the bench runner's --series-ms; 2c0e509a tests/bench/rayLosCrowdMicrobench.mjs; a5532c2c \"Ray.hasLineOfSight stops at the first blocker instead of finding the closest one\"), merged. No API change.\n- **Premise** (CPU trace, crowd 2.75 fresh, logic frames of 20 ms or more): the soldiers' line-of-sight rays (Ray.hasLineOfSight) 43 % (62 of 144 ms), their scan's neighbour walk 21 %. Both logic workers show the same profile and the same tail (p95 23.7 / 23.5): not logic0's alone. The \"fierce battle\" is the opening fight (civilians spawned inside the squad, 0 to about 10 s, about 9 000 particles); the capacity window (9-19 s) caught its tail or missed it: the bimodality. A fresh run with a 2 s warm-up and a 6 s window pins it.\n- **Kernel:** 0.552 -> 1.127 million rays a second (+104 %, 25/25 rounds), the same checksum. rayLineOfSight.test.js and a brute-force check of 24 000 rays: answers identical to linecastBetweenEntities.\n- **Opening fight** (against 9206dd9b, --fresh, crowd 2.75, 4 pairs, STEP - WAIT): logic 37.48 -> 23.65 ms (-37.3 %, 0/4 worse), logic0 p95 54.4 -> 40.2, p99 62.2 -> 44.9; spatial 14.99 -> 13.75 (-8.6 %), physics 22.55 -> 21.00 (-7.0 %), pre-render 15.37 -> 14.69, renderer 7.13 -> 6.89, particle 3.18 -> 3.27. The load check failed on GPU_SHADOW_LIGHTS +7.4 %: the cheaper side fires more shots a second (its fight runs ahead).\n- **Capacity at the tip:** still crowd 2.6, now set by physics: crowd 2.75 PASS then FAIL (physics p99 16.12, 18.37; logic0 p99 6.0 / 6.1, was 32.3); 2.65 PASS then FAIL (physics 14.83, 26.01); 3 FAIL (physics p99 36.1; logic0 p95 19.7, p99 30.3, was 32.5 / 39.1, the window caught the fight's tail). Tests: node 3 814/0, demos 151/0.\n- Open: the fight's logic is still 24 ms (rays 35 %, the scan walk 26 %); the walk could stop reading collider offsets persons never have (identical results); LOS_CACHE_FRAMES and IDLE_RESCAN_FRAMES (4) are below tickInterval 6, so neither ever acts; in the fight every shot asks the full Flash pool for a flash and each failed spawn pays shared-memory atomics.",
+      "commits": [
+        "23c42a30",
+        "2c0e509a",
+        "a5532c2c"
+      ]
+    },
+    {
+      "id": "R-2184",
+      "date": "2026-11-29",
+      "time": "15:08",
+      "timeFrom": "recorded",
+      "title": "Predator's people with none of the other side in their neighbour list skip reading it (demo, NeighborAggregates): logic -63 % at crowd 2.5 with one logic worker on 32- and 16-bit ids, physics -13 %; the 32-bit gap in logic about 0.4 ms; spatial's 32-bit cost left",
+      "verdict": "kept",
+      "text": "The E-583 agent read E-582 on opt/e583 (9206dd9b \"Predator: a civilian or soldier with none of the other side in its neighbour list skips reading the list\", demo only, through the public NeighborAggregates API; merged).\n- **Premise** (CPU trace, crowd 2.5 from one save, 32- against 16-bit ids): the cost is in the demo's neighbour walks reading rows twice as wide (civilians IDLE +24 %, PANIC +22 %, the soldiers' scan +8 %); the collision pair keys read -15 % (not the cost); a single-threaded micro shows no width cost: memory traffic between cores, not compiled code.\n- **Sittings** (against 95363732, --full-rev, crowd 2.5, logicWorkers=1 since two logic workers sit under the floor, 4 pairs, STEP - WAIT): 32-bit ids: logic 9.25 -> 3.31 ms (-63.7 %, 0/4 worse; p99 14.0 -> 5.7), spatial 6.65 -> 6.24, physics 9.14 -> 8.08 (-12.9 %), pre-render 6.09 -> 5.53, renderer 2.75 -> 2.58, particle 0.48 -> 0.48. 16-bit ids: logic 7.68 -> 2.90 (-62.8 %, 0/4), spatial 5.82 -> 5.41, physics 7.22 -> 6.47 (-13.7 %), pre-render 5.34 -> 4.91, renderer 2.50 -> 2.64, particle 0.48 -> 0.45. The remaining 32-bit gap in logic is about 0.4 ms. Physics moves 7-15 % fewer bodies on the cheaper side (the decisions match: likely thread timing).\n- **Determinism:** predatorSightSkip.test.js runs the real states with and without the skip, every write equal; a browser diagnostic compared the published counts with every civilian's and soldier's row 15 times (crowd 2.5 at both widths, the crowd 2.75 fight): 0 missed, 0 extra.\n- **Predator's logic load drops by about two thirds with this demo change:** logic history before and after this merge is not comparable. Spatial's 32-bit cost is untouched (open).",
+      "commits": [
+        "9206dd9b"
       ]
     }
   ],

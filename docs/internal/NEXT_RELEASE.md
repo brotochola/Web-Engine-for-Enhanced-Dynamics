@@ -104,6 +104,8 @@ Since v0.16.0:
 - **Spawning costs logic less** (E-487, SST-20): a spawn publishes its body's marks in one write instead of several
   (spawnStorm at 6 000 spawns: logic 6.10 to 5.90 ms a frame), and the scene's first spawns find their class and state
   machines faster (Predator's world ready 82 to 76 ms after the start). The world is the same.
+- **Line-of-sight rays cost half** (E-583): `Ray.hasLineOfSight` stops at the first thing in the way instead of finding
+  the nearest one; the answer is the same. In Predator's opening fight at crowd 2.75, logic 37.5 to 23.7 ms a frame.
 - **No contact or trigger event is lost in a busy step** (N-474): past 10 000 contact begins (or ends, or sensor events)
   in one physics step, or past 128 hits, the rest were dropped (with a count and a warning, except hits). The buffers now
   grow to the step's events while Box2D's memory has room; what still does not fit is counted and warned as before.
