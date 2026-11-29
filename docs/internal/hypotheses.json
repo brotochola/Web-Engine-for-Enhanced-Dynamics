@@ -26983,6 +26983,40 @@
         "lamp tiles stale binding",
         "uLampTiles keyed meshes"
       ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "E-587",
+      "title": "Physics now sets Predator's capacity: at crowd 2.65-3 its p99 reaches 15-36 ms (the opening fight at 2.75: physics 21 ms a step against logic 23.7) once logic's rays were halved (E-583)",
+      "status": "open",
+      "kind": "speed",
+      "area": "physics",
+      "statusText": "Found 2026-11-29 by the E-583 agent (R-2183): runCapacity at the tip, crowd 2.65 PASS then FAIL (physics p99 14.83, 26.01), 2.75 PASS then FAIL (16.12, 18.37), 3 FAIL (36.1)",
+      "next": "What physics does in its slow steps at crowd 2.75's opening fight (a counted Box2D build or the step's own stats over the spikes: contacts begun, islands woken, the solver's colours, the finalize, the tree rebuild E-580), whether the spikes follow the fight's bursts of contacts and bodies, then the cut; runCapacity pinned to the fight (a fresh run, 2 s warm-up, 6 s window).",
+      "aliases": [
+        "physics sets capacity",
+        "physics p99 fight"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "E-588",
+      "title": "Predator's fight leads after E-583: logic still 24 ms in the opening fight (rays 35 %, the scan walk 26 %); the walk reads collider offsets persons never have; LOS_CACHE_FRAMES and IDLE_RESCAN_FRAMES (4) sit below tickInterval 6 so neither acts; every shot asks the full Flash pool and each failed spawn pays shared atomics",
+      "status": "open",
+      "kind": "speed",
+      "area": "logic",
+      "statusText": "Leads 2026-11-29 from the E-583 agent (R-2183); the first three are demo code, the Flash pool one is the engine (a failed spawn on a full pool)",
+      "next": "Demo: the walk without the collider offsets (identical results), the caches' frames set at or past tickInterval (behaviour may change: say how), measured in the opening fight at crowd 2.75 (fresh, 2 s warm-up, 6 s window). Engine: a spawn on a full pool fails without atomics (a free-count read first), a test; then the fight again.",
+      "aliases": [
+        "predator fight logic",
+        "los cache frames"
+      ]
     }
   ],
   "records": [
