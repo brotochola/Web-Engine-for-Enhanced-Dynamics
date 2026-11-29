@@ -285,6 +285,86 @@ export function opaqueSlotsVertexWgsl(source, { poseBlock = 0 } = {}) {
 }
 
 /**
+ * E-576: the group-2 binding of the frames' solid rectangles (uOpRects) in the inner draw's programs: past every binding
+ * the opaque programs have (the keyed one's pose columns at POSES_BINDING).
+ */
+export const OPAQUE_RECTS_BINDING = 8;
+
+/** E-576: the floats of a textureId's solid rectangle: x, y, width and height in its frame's 0..1 (frameBase.js frameSolidRect). */
+export const OPAQUE_RECT_FLOATS = 4;
+
+/** E-576: how many levels under level 0 a row's texture read must stay to draw in the inner draw (the GPU's LOD is approximate). */
+const INNER_LOD_MARGIN = 0.5;
+
+/** The atlas read of the sprite WGSL's fragment entries with the bias mipmapBias.js gives it (none: a bias of 0). */
+const BIAS_READ = /textureSampleBias\(uTexture, uSampler, [^;]*?, (-?\d+(?:\.\d+)?)\)/;
+
+/** The group-2 uniform binding every sprite WGSL has, after which the inner draw declares its rectangles. */
+const TILE_UNIFORMS = '@group(2) @binding(3) var<uniform> uniforms: TileUniforms;\n';
+
+/**
+ * E-576: the inner draw, WebGPU's opaque pass. On Dawn a draw that writes depth and may discard gets no early depth
+ * rejection on the GTX 1650 (Dawn's depth formats are floats there: depth24plus is D32_FLOAT; WebGL's D24S8 keeps it) nor
+ * on the Radeon (either API): every fragment of the opaque program ran, hidden or not. This program has no discard: each
+ * row's quad shrunk to its frame's largest solid rectangle (uOpRects, frameBase.js frameSolidRect) inset half an atlas
+ * texel and a 64th, where a bilinear read at level 0 takes solid texels only, so every pixel it covers is one the opaque
+ * program would have drawn (alpha 1). It writes the row's painter depth plus 2^-23: half the closest rows' spacing
+ * (OPAQUE_MAX_ROWS rows over 0..1), a step or more of a 24-bit or float depth buffer from both rows. The batch's own mesh,
+ * testing the depth (less) without writing it, then draws the row's own fragment there again in painter order: its alpha
+ * is 1, so it replaces the colour with the one the blend gives (the inner draw's colour never stays), the rows behind are
+ * rejected and the rows in front blend over it: every pixel ends as the painter's.
+ * A row draws nothing (its corners on one point) unless its rectangle is wider and taller than the insets, it is untiled,
+ * its colour opaque (not an additive frame's), and its read stays INNER_LOD_MARGIN levels under level 0 (or the texture has
+ * one level): its texels a pixel, from the corner's derivatives (the frame's texels across the quad, the quad's pixels
+ * through the mvp and the target's size), at most 2^(-bias - margin), the bias the fragment's read takes (mipmapBias.js).
+ * The source is an opaque program's (opaqueVertexWgsl, opaqueSlotsVertexWgsl) without opaqueFragmentWgsl: its mainFrag
+ * gives the blend's colour. Null for a sprite source on the pixel grid (pixelSnap.js: its corners move with the grid, so a
+ * shrunk quad's pixels would not read what the whole quad's do): that batch keeps the opaque program.
+ * @param {string} source
+ * @returns {string|null}
+ */
+export function opaqueInnerWgsl(source) {
+  if (source.includes('fn weedSnapXY(')) return null;
+  const read = BIAS_READ.exec(source);
+  const bias = read ? Number(read[1]) : 0;
+  const limit = (4 ** (-bias - INNER_LOD_MARGIN)).toFixed(6);
+  let out = replaceOnce(source, TILE_UNIFORMS, `${TILE_UNIFORMS}// E-576: each textureId's solid rectangle in its frame's 0..1 ` +
+    `(opaqueInnerWgsl).\n@group(2) @binding(${OPAQUE_RECTS_BINDING}) var<storage, read> uOpRects: array<vec4<f32>>;\n`, OPAQUE_WGSL);
+  out = replaceOnce(out, '  let content = aInstTrim.xy + aQuad * aInstTrim.zw;\n',
+    '  // E-576: the corner on the frame\'s solid rectangle, half an atlas texel and a 64th inside it (opaqueInnerWgsl).\n' +
+    '  var weedRect = vec4<f32>(0.0);\n' +
+    '  if (tid >= 0 && u32(tid) < arrayLength(&uOpRects)) { weedRect = uOpRects[u32(tid)]; }\n' +
+    '  let weedTexels = abs(aInstUV.zw - aInstUV.xy) * vec2<f32>(textureDimensions(uTexture));\n' +
+    '  let weedInset = 0.515625 / max(weedTexels, vec2<f32>(1.0));\n' +
+    '  let weedSize = weedRect.zw - 2.0 * weedInset;\n' +
+    '  let weedQ = weedRect.xy + weedInset + aQuad * max(weedSize, vec2<f32>(0.0));\n' +
+    '  let content = aInstTrim.xy + weedQ * aInstTrim.zw;\n', OPAQUE_WGSL);
+  out = replaceOnce(out, '  out.vLocal = aQuad;\n', '  out.vLocal = weedQ;\n', OPAQUE_WGSL);
+  const vert = out.indexOf('fn mainVert(');
+  const end = '\n  return out;\n}\n';
+  const at = vert < 0 ? -1 : out.indexOf(end, vert);
+  if (at < 0) throw new Error(`WeedJS: ${OPAQUE_WGSL} needs mainVert to end in "return out;"`);
+  const guard =
+    '\n  // E-576: drawn only where its pixels read solid texels at level 0 alone (opaqueInnerWgsl): the texels a pixel from\n' +
+    '  // the corner\'s derivatives, d(texel)/d(px) = T * inverse(J), T the frame\'s texels across the quad, J its pixels.\n' +
+    '  let weedAx = select(vec2<f32>(c, s), vec2<f32>(1.0, ky), isShear) * (aInstTrim.z * aInstScale.x);\n' +
+    '  let weedAy = select(vec2<f32>(-s, c), vec2<f32>(s, 1.0), isShear) * (aInstTrim.w * aInstScale.y);\n' +
+    '  let weedHalf = 0.5 * globalUniforms.uResolution;\n' +
+    '  let weedJx = (mvp * vec3<f32>(weedAx, 0.0)).xy * weedHalf;\n' +
+    '  let weedJy = (mvp * vec3<f32>(weedAy, 0.0)).xy * weedHalf;\n' +
+    '  let weedDet = weedJx.x * weedJy.y - weedJx.y * weedJy.x;\n' +
+    '  let weedDx = vec2<f32>(weedTexels.x * weedJy.y, weedTexels.y * weedJx.y);\n' +
+    '  let weedDy = vec2<f32>(weedTexels.x * weedJy.x, weedTexels.y * weedJx.x);\n' +
+    '  let weedLevel0 = textureNumLevels(uTexture) <= 1u\n' +
+    `    || max(dot(weedDx, weedDx), dot(weedDy, weedDy)) <= ${limit} * weedDet * weedDet;\n` +
+    '  let weedInner = weedSize.x > 0.0 && weedSize.y > 0.0 && all(aInstTileInv == vec2<f32>(0.0)) && out.vColor.a >= 1.0\n' +
+    '    && weedLevel0;\n' +
+    '  out.position.z = out.position.z + 1.1920929e-7;\n' +
+    '  if (!weedInner) { out.position = vec4<f32>(0.0, 0.0, -1.0, 1.0); }';
+  return out.slice(0, at) + guard + out.slice(at);
+}
+
+/**
  * The opaque rows of `n` painter slots' statics (`statics`, `floats` a slot, its u32 view `staticsU32`): the slots whose
  * tint is opaque and whose frame (texels[texture]) has none of OPAQUE_FRAME_MASK, nearest first (the last painter slot
  * first), `floats` + 1 words a row: the slot's statics, copied as words (a tint's bits can be a NaN pattern, an opaque

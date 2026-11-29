@@ -104,6 +104,7 @@ import {
   BATCH_DEPTH,
   TEX_LUT_FLOATS,
   textureLutSolid,
+  textureLutSolidRects,
   textureLutTexels,
 } from '../render/instancedSpriteBatch.js';
 import { bindPainterRadix, createWasmPainterState, painterSlotList } from '../render/painterRadixClient.js';
@@ -1682,8 +1683,9 @@ class PixiRenderer extends AbstractWorker {
     const src = this.assets.resolveAtlasSource();
     if (this.entitiesBatch) {
       this.entitiesBatch.setAtlasSource(src);
-      // E-448: which frames the opaque pass may draw.
-      this.entitiesBatch.setFrameTexels(textureLutTexels(this.assets.texLut), textureLutSolid(this.assets.texLut));
+      // E-448: which frames the opaque pass may draw; E-576: their solid rectangles (WebGPU's inner draw).
+      const lut = this.assets.texLut;
+      this.entitiesBatch.setFrameTexels(textureLutTexels(lut), textureLutSolid(lut), textureLutSolidRects(lut));
       // E-549: which frames a keyed row's columns can come from (the keyed statics' copy keeps only those slots).
       const columns = keyedColumnTextures(this.assets.texLut, TEX_LUT_FLOATS);
       this.entitiesBatch.setColumnTextures(columns.flags, columns.count);
