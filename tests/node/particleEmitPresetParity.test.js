@@ -4,6 +4,9 @@
 // generator must stand at the same number after it (the same draws, in the same order), and the same count must come
 // back. Then a preset (define + emitPreset) against the old literal emit of the same config, its per-emit arguments and
 // its with* overrides against the old emit of the config they stand for.
+// E-589: the emit's sines and cosines are its own (no Math.sin and Math.cos), so the four columns they reach (vx, vy,
+// rotC, rotS) are held within two float32 ulps instead of bit for bit (particleEmitTrig.test.js counts how often they
+// differ at all).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -72,13 +75,26 @@ function liveSlots() {
   return out;
 }
 
+/** The columns the emit's own sine and cosine reach (E-589): within TRIG_ULPS float32 ulps of the old emit's. */
+const TRIG_COLUMNS = new Set(['vx', 'vy', 'rotC', 'rotS']);
+const TRIG_ULPS = 2;
+
+/** A float32 ulp at the larger of |a|, |b| and 1 (a value near 0 is held to the ulp at 1: it can come of a cancel). */
+function ulp32(a, b) {
+  const m = Math.max(Math.abs(a), Math.abs(b), 1);
+  return 2 ** (Math.floor(Math.log2(m)) - 23);
+}
+
 function assertSame(a, b, label) {
   assert.equal(b.returned, a.returned, `${label}: particles spawned`);
   for (const key of COLUMNS) {
     const x = a.columns[key];
     const y = b.columns[key];
+    const trig = TRIG_COLUMNS.has(key);
     for (let i = 0; i < x.length; i++) {
-      if (!Object.is(x[i], y[i])) assert.fail(`${label}: ${key}[${i}] ${y[i]} where the old emit wrote ${x[i]}`);
+      if (Object.is(x[i], y[i])) continue;
+      if (trig && Math.abs(x[i] - y[i]) <= TRIG_ULPS * ulp32(x[i], y[i])) continue;
+      assert.fail(`${label}: ${key}[${i}] ${y[i]} where the old emit wrote ${x[i]}`);
     }
   }
   assert.equal(b.live, a.live, `${label}: renderOnlyLive`);
