@@ -77,16 +77,19 @@ const PREDATOR_SOLDIER_POOL = Math.max(10000, Math.ceil(6000 * predatorCrowd()))
 
 /**
  * E-546: Box2D's own memory (physics.wasmMemoryMB) for the crowd, or 0 for the engine's default (128 MB) up to crowd
- * 1.5. At crowd 2.5 its heap peaked at about 136 MB of the 256 it has (the high water of 549 MB less the 413 MB engine
- * block it holds, R-1823's runs), and the bodies and their contacts grow with the crowd: past 2.5 the 256 grows with it,
- * in steps of 64 MB, to 512 at crowd 5. The engine block (render queues and spatial rows: 1 057 MB at crowd 5) comes on
- * top, and the two must fit the 2 GB Box2D's memory can take.
+ * 1.5. Its heap peaked at about 136 MB at crowd 2.5 (the high water of 549 MB less the 413 MB engine block it holds,
+ * R-1823's runs) and 355 MB at crowd 5 (1 412 MB less 1 057), about 88 MB more a crowd unit as the bodies and their
+ * contacts grow. Up to 2.5 it keeps the 256 MB it had; past 2.5 it gets twice the heap expected, in steps of 64 MB: 384
+ * at crowd 3, 768 at crowd 5. Less is not safe: 512 at crowd 5 left Box2D 91 % full (its warning counts the block), and
+ * running out stops physics. The block comes on top, and the two must fit the 2 GB Box2D's memory can take (1 825 MB at
+ * crowd 5).
  */
 function predatorBox2dMemoryMB() {
   const crowd = predatorCrowd();
   if (crowd <= 1.5) return 0;
   if (crowd <= 2.5) return 256;
-  return Math.ceil((256 * crowd) / 2.5 / 64) * 64;
+  const expectedHeapMB = 136 + 88 * (crowd - 2.5);
+  return Math.ceil((2 * expectedHeapMB) / 64) * 64;
 }
 const PREDATOR_BOX2D_MEMORY_MB = predatorBox2dMemoryMB();
 
