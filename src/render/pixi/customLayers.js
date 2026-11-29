@@ -127,6 +127,7 @@ export class PixiCustomLayers {
       if (old && old.worldRt) {
         old.displaySprite?.destroy();
         old.worldHolder?.destroy({ children: false });
+        this.worker._releaseTextureBindGroups(old.worldRt);
         old.worldRt.destroy(true);
       }
       if (old && old.gpu) old.gpu.destroy();
@@ -1334,6 +1335,8 @@ export class PixiCustomLayers {
       const old = cl.worldRt;
       cl.worldRt = PIXI.RenderTexture.create({ width: w, height: h });
       cl.displaySprite.texture = cl.worldRt;
+      // N-475: the sprite's batch bind groups (WebGPU) let go of the old target before it goes.
+      this.worker._releaseTextureBindGroups(old);
       old.destroy(true);
     }
     this.worker._placeWorldCamera(cl.worldPaintMesh, zoom, x, y, rot);
@@ -1370,7 +1373,10 @@ export class PixiCustomLayers {
     if (cl.worldPaintMesh) cl.worldPaintMesh.destroy(false);
     if (cl.displaySprite) cl.displaySprite.destroy();
     if (holder) holder.destroy({ children: false });
-    if (cl.worldRt) cl.worldRt.destroy(true);
+    if (cl.worldRt) {
+      this.worker._releaseTextureBindGroups(cl.worldRt);
+      cl.worldRt.destroy(true);
+    }
     cl.worldRt = null;
     cl.worldPaintMesh = null;
     cl.worldRoot = null;

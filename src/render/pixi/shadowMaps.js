@@ -308,12 +308,19 @@ export class PixiShadowMaps {
 
   /** DX-SHADOW3D: the sun's shadow map, the screen at lighting.shadowResolution and N-317's margins, bound to the light pass. */
   createSunMap(width, height) {
-    if (this.worker.sunMapRT) this.worker.sunMapRT.destroy(true);
+    // N-475: the light pass binds the new map before the old one goes (a refit as the sun moves, a resize), and a render
+    // view showing it lets go (DBG-5: the next present binds the new one): destroyed while bound, Pixi warned of it on
+    // every refit.
+    const old = this.worker.sunMapRT;
     this.worker.sunMapRT = PIXI.RenderTexture.create({ width, height, scaleMode: 'nearest' });
     // DX-GBUF: its programs keep the highest caster point by a depth test (sunShadowMap.frag.glsl).
     this.worker._ensureTargetDepth(this.worker.sunMapRT);
     const res = this.worker.lighting.lightingShader?.resources;
     if (res) res.uSunMap = this.worker.sunMapRT.source;
+    if (old) {
+      this.worker._unbindRenderView();
+      old.destroy(true);
+    }
   }
 
   /**
