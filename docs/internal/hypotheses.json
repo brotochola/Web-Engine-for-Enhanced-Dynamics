@@ -26852,13 +26852,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2181"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "N-474",
       "title": "Box2D drops contact events past 10 000 a step (MAX_CONTACT_EVENTS, a constant of the build): a scene with more begin/end touches in one step loses the rest in silence",
-      "status": "open",
+      "status": "kept-hygiene",
       "kind": "bug",
       "area": "physics",
       "statusText": "Seen 2026-11-29 by the E-546 agent (R-2167) at Predator crowd 5",
@@ -26888,13 +26890,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2179"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "E-585",
       "title": "The lamps' shadow map costs the integrated Radeon 4.3 ms a frame in Predator crowd 2.5 by night (floor half 3.16, ceiling half 1.21), 90 % of it pixels: its casters discard and write depth, so nothing is rejected early",
-      "status": "open",
+      "status": "dropped",
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-29 by the E-400 agent (R-2174): Radeon (Vega, Ryzen 7 4800H) WebGL 4.34 ms of a 25.1 ms frame; GTX 1650 0.82 ms; WebGPU on the Radeon 1.69 + 0.36",
@@ -26905,13 +26909,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2182"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "E-586",
       "title": "Two spatial workers search overlapping rows (blocks of 2 rows against a 2-3 cell radius: 60 % of a worker's searched rows are the other's); bigger blocks cut spatial's CPU 6-18 % but unbalance the workers where entities cluster, so the slowest worker gains nothing",
-      "status": "open",
+      "status": "parked",
       "kind": "speed",
       "area": "spatial",
       "statusText": "Found 2026-11-29 in E-295's full sitting (R-2175): rowsPerBlock 20 in Boids, mean of the two workers -6.5 % but the slowest -2.9 % (skew 11 %); Predator NEUTRAL past its A/A",
@@ -26922,13 +26928,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2180"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "N-475",
       "title": "Predator and Buenos Aires log a PixiJS warning '[BindGroup] textureSource destroyed' in the debug sweep: a bind group still holds a texture source the engine or Pixi destroyed",
-      "status": "open",
+      "status": "kept-hygiene",
       "kind": "bug",
       "area": "pixi",
       "statusText": "Seen 2026-11-29 by the N-331 agent (R-2177) in demoWarnings --dev-checks (Chromium on the Radeon); not in the other six scenes swept",
@@ -26936,6 +26944,40 @@
       "aliases": [
         "bindgroup texturesource destroyed",
         "pixi destroyed texture warning"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "N-476",
+      "title": "Box2D's glue drops joint events past 256 a step in silence (no count, no warning): joints breaking in a burst past that never reach the game",
+      "status": "open",
+      "kind": "bug",
+      "area": "physics",
+      "statusText": "Found 2026-11-29 by the N-474 agent (N-474's record); being fixed the same way (the buffer grows, the rest counted)",
+      "next": "The joint event buffer grows like N-474's contact buffers; what still does not fit is counted; a test with more than 256 joint events in one step reaching logic.",
+      "aliases": [
+        "joint events cap",
+        "joint break events 256"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "N-477",
+      "title": "The lamps' map may keep stale bindings: _pointTilePrograms does not re-point the keyed lamp meshes' uLampTiles, and lampMap.js _ensureMap keeps a debug render view of a released map (N-475's case)",
+      "status": "open",
+      "kind": "bug",
+      "area": "render",
+      "statusText": "Noted 2026-11-29 by the E-585 agent (R-2179) and the N-475 agent (R-2180), read in the code, not reproduced",
+      "next": "A lamp scene whose tile texture is remade (more lamps than its first size, a resize) with keyed lamp meshes: does their uLampTiles point at the new texture (a picture against a fresh start, lampMapParity)? The DBG-5 render view released before the map like c16d3b81 did for the sun's map; a test on the real Pixi worker.",
+      "aliases": [
+        "lamp tiles stale binding",
+        "uLampTiles keyed meshes"
       ]
     }
   ],
@@ -46906,6 +46948,59 @@
       "commits": [
         "ead1edf8",
         "8a6da96e"
+      ]
+    },
+    {
+      "id": "R-2179",
+      "date": "2026-11-29",
+      "time": "15:02",
+      "timeFrom": "recorded",
+      "title": "Not kept: a depth-only pre-fill of the casters' solid rectangles keeps the lamps' map exact but costs more (Radeon WebGL 2.36-2.47 -> 2.62-2.74 ms, GTX 0.61-0.64 -> 0.70-0.74): the Radeon runs every fragment of a discarding depth draw, the GTX on WebGL already rejects early; lampMapParity kept",
+      "verdict": "dropped",
+      "text": "An agent tried E-585 on opt/e585 from d1877c90 (f5c4eb7f tests/bench/lampMapParity.mjs and compareCaptures --lamp-map: the map drawn twice in one frame and compared, its own A/A 0 texels on WebGL and WebGPU; e10bcca4 the tool takes --switch <field> or --aa; both merged as tools). The pre-fill itself not kept; no src change, no API change.\n- **Premise per draw** (Predator crowd 2.5 light3d=1 hour=22 from its save, ms a drawn frame): Radeon (Vega, Ryzen 7 4800H) WebGL map 2.36-2.52 (floor half 1.86-1.99, ceiling 0.42-0.45, volumes 0.08); Radeon WebGPU (split passes) floor 1.69-1.79, ceiling 0.37; GTX 1650 WebGL (P0) 0.61-0.65 (floor 0.44-0.48); GTX WebGPU 0.50. Load matters: R-2174's 4.34 ms was a fresh battle; fresh runs read 4.7-11.6 ms on the Radeon WebGL at 9 600-18 000 stamp rows against 8 400 from the save. The ceiling of any no-discard lever (the discard removed, inexact): Radeon WebGL 2.45 -> 1.93, Radeon WebGPU floor 1.69 -> 1.40, GTX WebGL 0.63 -> 0.54, GTX WebGPU 0.50 -> 0.43: the discard is 15-23 % of the map.\n- **Tried:** before the cards, each frame's largest solid rectangle drawn depth-only without a discard inside the reach's projective band, its depth behind the card's by the depth plane's gradient (1/(63 k d) a texel) over 1/32 texel; WebGL's atlas has 13 mip levels, so the rectangle shrunk by the level the card reads at (candA) or the pre-fill testing alpha 1 itself (candB). 3/3 alternated from the save, the lamps' map ms a drawn frame: Radeon WebGL base 2.47 / 2.45 / 2.36, candA 2.74 / 2.62 / 2.65, candB 3.14 / 3.18 / 3.09; GTX WebGL base 0.63 / 0.64 / 0.61, candA 0.74 / 0.73 / 0.70, candB 0.77 / 0.76 / 0.76; WebGPU one run a side (both halves pre-filled): Radeon 4.14 -> 4.63 (fresh), GTX 0.77 -> 0.83. The map identical: 0 texels apart in every frame compared (both GPUs on WebGL, from the save and fresh, and the Radeon's WebGPU, 1.3-4.2 million texels a frame).\n- **Why it loses:** the Radeon on both APIs and the GTX on WebGPU (Dawn's float depth on D3D) run every fragment of a draw that discards and writes depth whatever depth is already there (the Radeon's cards stayed at 1.95 ms with the pre-fill); the GTX on WebGL already rejects hidden fragments early (its cards 0.45 -> 0.40 against 0.14-0.20 ms for the pre-fill). Sorting casters near to far cannot help (no early rejection on the Radeon; reordering changes which caster wins an exact depth tie). Tests: node 3 813/0, demos 149/0.\n- Open (the owner's tolerance call, both): fewer fragments a card (new geometry hugging the trimmed frame, the map then equal up to interpolation rounding); a depth16unorm map depth on WebGPU (early rejection back on the GTX, but 16 bits tie casters within about 0.14 px of height). The tile-edge discard never fires (removing it -0.04 ms on the GTX WebGL, noise on the Radeon). glFrameRecorder --probe-scissor 4096x1536 matched no lamp-map draw (match by sampler names instead). Possibly a stale binding: _pointTilePrograms does not re-point the keyed lamp meshes' uLampTiles (filed N-477).",
+      "commits": [
+        "f5c4eb7f",
+        "e10bcca4"
+      ]
+    },
+    {
+      "id": "R-2180",
+      "date": "2026-11-29",
+      "time": "15:02",
+      "timeFrom": "recorded",
+      "title": "Fixed: the sun's shadow map binds its new target before releasing the old one, and the floor caches release their bind groups first (Pixi's 'textureSource destroyed' warnings gone in every demo on both backends; nothing drew wrong; pictures identical)",
+      "verdict": "kept-hygiene",
+      "text": "An agent fixed N-475 on fix/n475 from 4d8623ea (5caac789 demoWarnings takes --query, so the sweep can run on WebGPU; c16d3b81 createSunMap binds the new map first, then releases the old one, and a DBG-5 render view showing the map lets go too; dab7d43f the floor caches call _releaseTextureBindGroups before destroying a target, on resize and at teardown; tests/node/boundTargetRelease.test.js on the real Pixi worker, all 3 fail without the fixes), merged. No API change.\n- **Cause 1, the sun's shadow map (both backends):** PixiShadowMaps.createSunMap destroyed the old sunMapRT and only then bound the new one, while the light pass's bind group (WebGL slot 3 of 7, WebGPU slot 5, made in lighting.js createLightingSystem) still held the old map. A remake happens at every refit as the sun moves (_fitSunMap, N-317's margins) and at every resize; Predator and Buenos Aires are the swept scenes with a moving sun and shadows (one refit warning about 8 s in on both backends).\n- **Cause 2, the floor caches (WebGPU, at a resize):** the tilemap cache (E-400) and the worldRect cache (E-504) destroyed their old target while WebGPU's cached 32-texture sprite batch group still held its source and sampler (two warnings in Buenos Aires on WebGPU).\n- **Nothing drew wrong:** the light pass's slot was set to the new map within the same call, before any draw; the batch group was keyed to the destroyed texture, so never reused.\n- **Sweep after** (--dev-checks, 12 s each, Chromium on the Radeon): no BindGroup warning in the 36 demos on WebGL nor the 9 with a backend knob on WebGPU; a probe with resizes clean on both backends. **Pictures** (compareCaptures --vs 4d8623ea): 0 of 921 600 px in 20 runs (dxCaptureScene noon and hour 22, faceLight, houseLight hour 22, light3dCompare still=1, on the GTX 1650 and the Radeon, WebGL and WebGPU); Predator and Buenos Aires move, their main-against-fix difference within their main-against-main noise. Tests: node 3 816/0, demos 149/0.\n- Open: lampMap.js _ensureMap has the same render-view case (debug views only), left while E-585 holds that file.",
+      "commits": [
+        "5caac789",
+        "c16d3b81",
+        "dab7d43f"
+      ]
+    },
+    {
+      "id": "R-2181",
+      "date": "2026-11-29",
+      "time": "15:02",
+      "timeFrom": "recorded",
+      "title": "Fixed: the glue's contact, sensor and hit event buffers grow to a step's events instead of dropping past 10 000 of a kind and 128 hits (a test with 10 500 of each; bit-identical; Predator and LiquidFun gates neutral on reruns)",
+      "verdict": "kept-hygiene",
+      "text": "The E-580 agent fixed N-474 (fork e7b97ed \"Glue: the contact, sensor and hit event buffers grow to a step's events instead of dropping past 10 000 of a kind and 128 hits\", merged into the fork; WeedJS d6815de3 \"Box2D: contact, sensor and hit events past 10 000 of a kind in a step reach logic; the glue's buffers grow and physicsApi rebinds its views\", merged). No public API change.\n- **Where the cap was:** in the glue (wasm_wrapper.c), not in Box2D nor the JS ring: each step's begin and end events copied into fixed buffers, MAX_CONTACT_EVENTS 10 000 contact begin and 10 000 end, MAX_SENSOR_EVENTS 10 000 sensor begin and 10 000 end, 128 hit events (hits past 128 cut and not counted); joint events stop at 256, also silent (left, filed N-476). A game lost onCollision begin/end and the trigger callbacks past 10 000 a step and every hit past 128. Not fully silent: the dropped counts went into the physics stats (CONTACT_DROPPED, SENSOR_DROPPED) and a one-time DX-CONFIGCHECK warning fired.\n- **Test** (tests/node/contactEventsPastCap.wasm.test.js): 10 500 circle pairs spawned touching plus 10 500 sensor overlaps begin in one step, then all teleported apart end in the next; every event checked out of the glue and through the contact ring logic drains. Old module: 10 000 of each kind arrived, 1 000 dropped (both tests fail); with the fix both pass.\n- **Fix:** the buffers start at the old sizes and grow to 1.5 x a step's count, only while Box2D's heap keeps as much again free (a failed malloc aborts this build); what still does not fit is dropped and counted as before, hits included. A twelfth event header word holds a buffer generation; the capacity getters return the current room. physicsApi.js binds the event views apart and rebinds them after a step or prime that moved the buffers; EVENT_HEADER (internal) gains EVENT_BUFFER_GENERATION. The existing one-time warning's text now names the only cause left (Box2D's memory) and points to physics.wasmMemoryMB.\n- **Judged:** the crowd harness's weedHash and poseHash equal to base (Box2D's core unchanged); harness step +1.9 % (1/4) against an A/A of -0.3 %, the glue's own time +0.004 ms. SIMD and no-SIMD built, the SSE2 check passes, the shipped module rebuilt. Predator crowd 2.5 fresh against 95363732: a first sitting read REGRESSION (physics 9.638 -> 10.094, +5.1 %, 3/4, with spatial and pre-render about +4 %), the rerun NEUTRAL (physics 9.163 -> 9.027, -2.5 %, 2/4; spatial +1.3 %). LiquidFun gates: liquidFunStress water=1.5 7.299 -> 7.220 (paired +2.3 %, NEUTRAL); liquidFunBodyCouple first +5.7 % (4/4, both sides about 15 % slower than earlier that day), rerun +0.7 % NEUTRAL; split: the module alone +2.0 %, the JS alone -5.8 %: sittings swing about +-6 %, the two bad first sittings read as machine load. Crowd 5, one pair: the base printed the 10 000-cap warning, the fix did not. Kept as a fix. Tests: node 3 813/0, demos 149/0.\n- Open: at crowd 5 the loss moves to the contact ring (\"a logic worker fell a whole contact ring behind ... raise physics.contactRingCapacity\"; physics about 66 ms a step there): sizing the ring from the scene would change a default (the owner's call); Predator can set the key itself. The ready payload's event base indices go stale after a growth (nothing reads them today).",
+      "commits": [
+        "e7b97ed",
+        "1f913e8",
+        "d6815de3"
+      ]
+    },
+    {
+      "id": "R-2182",
+      "date": "2026-11-29",
+      "time": "15:02",
+      "timeFrom": "recorded",
+      "title": "Parked: row ranges re-balanced every 30 frames by cells' counts squared balance the workers (Boids skew 11 -> 2 %) but the slowest spatial worker gains 2-6 %, inside the A/A noise (Boids NEUTRAL, Predator fresh NEUTRAL); branch opt/e586 kept",
+      "verdict": "tie",
+      "text": "The E-295 agent built E-586 on opt/e586 from 9891b52c (557a1701 \"Spatial workers own one range of rows each, its edges moved to split the load\", left on the branch, not merged). Internal only: no config key or default changed.\n- **What it does:** with two or more spatial workers, an ownership buffer (src/util/spatialOwnership.js): each worker owns one contiguous range of rows, rowsPerBlock the edge granularity. Every 30 frames worker 0 weighs each row's load (its cells' counts squared, written by the row's owner after its rebuild) and proposes new edges when the largest share is more than 5 % over the mean and the new map takes 2 % or more off it. Hand-over: a worker gives up its lost rows at frame start and says so; it takes a gained row only after the old owner released it (a row between owners keeps its cells and lists for 1-2 frames; the taker rewrites the cell counts and re-latches the grid). tests/node/spatialOwnership.test.js (2 and 3 workers): no row owned twice, every row owned once settled, a corner crowd split.\n- **Lists** (kernel, 20 000 entities, 2 workers in one thread, 90 frames): against main 12.0 % of lists a frame differ as sets (6.8 % once settled), 2.5 % only in order; main against itself with the two workers' update order swapped: 19.3 % and 4.3 %: the change moves lists less than the scheduling nondeterminism main already has (truncated lists can change set; Boids hits its cap).\n- **Sittings** against 9891b52c (one-build multi-arm with an A/A arm, main in a second directory; the save ABAB), slowest spatial worker STEP_MS - WAIT_MS, paired median, pairs worse: Boids 60 000, 8 rounds (base 7.91 ms): -3.9 %, 1/8, A/A -2.3 %, limit +-4.9 %: NEUTRAL, step skew 1.0 -> 1.9 % (rowsPerBlock 20 was 11 %), owned skew 4 %. Predator crowd 2.5 fresh, 8 rounds (base 6.62): -5.9 %, 3/8, A/A +1.2 %, limit +-11.1 %: NEUTRAL (-2.7 % against the other workers, limit +-5.8 %; physics -5.2 %), skew 2.4 -> 1.9 %. Predator from the save, ABAB 8 pairs (about 5.3 ms, below the floor): -2.2 %, 4/8, A/A +3.2 % (6/8) with physics +9.7 % 8/8: noisy; skew 2.2 -> 8.8 % (spatial0 rebuilt 13-26 % more lists: counts squared miss that rebuilds gather where the fight is). stationarySpatialWide 110 000, 4 rounds (base 6.33): +2.3 %, 3/4, A/A -0.1 %: NEUTRAL, skew 1.0 -> 4.5 % (its imbalance under the 5 % trigger).\n- **Parked:** balancing works where the counts track the work (Boids skew 11 % -> 2 %), but the slowest worker gains 2-6 %, inside these scenes' A/A noise (+-5-11 % at 8 pairs). A better signal would balance rebuilt lists or measured time, but the ceiling (the two workers' mean at big blocks, about -6 %) is near the bar: settling it needs 16-32 pairs a scene. Revisit when spatial is on the critical path in a quieter scene. Tests at the parent: node 3 816/0, demos 149/0.",
+      "commits": [
+        "557a1701"
       ]
     }
   ],

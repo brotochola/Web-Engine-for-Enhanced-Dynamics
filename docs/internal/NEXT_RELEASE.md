@@ -104,6 +104,12 @@ Since v0.16.0:
 - **Spawning costs logic less** (E-487, SST-20): a spawn publishes its body's marks in one write instead of several
   (spawnStorm at 6 000 spawns: logic 6.10 to 5.90 ms a frame), and the scene's first spawns find their class and state
   machines faster (Predator's world ready 82 to 76 ms after the start). The world is the same.
+- **No contact or trigger event is lost in a busy step** (N-474): past 10 000 contact begins (or ends, or sensor events)
+  in one physics step, or past 128 hits, the rest were dropped (with a count and a warning, except hits). The buffers now
+  grow to the step's events while Box2D's memory has room; what still does not fit is counted and warned as before.
+- **Fixed: Pixi's "textureSource destroyed" warnings** (N-475): the sun's shadow map, when it moved or the canvas was
+  resized, and the floor caches on WebGPU, let go of a texture while a bind group still held it. Nothing drew wrong;
+  the warning is gone.
 - **Box2D rebuilds its tree of moving shapes faster** (E-580): the rebuild's bounds use SSE2, about a fifth less time
   for it at 38 000 moving bodies (a step 1.4 % shorter). The simulation is bit-identical.
 - **Box2D's step finishes faster with many awake bodies** (E-323): a body that keeps its island awake no longer reads
