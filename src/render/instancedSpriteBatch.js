@@ -36,7 +36,8 @@ import {
   GPU_GBUF_FLOATS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS,
   GPU_INDEXED_TEX_WORD, GPU_POSE_FLOATS, GPU_STATIC_FLOATS, gpuIndexedStaticRows, gpuIndexedUpdateRows, makePackContext,
 } from './gpuQueueLayout.js';
-import { RenderStep, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF, stencilStep } from './renderStep.js';
+import { RenderStep, STENCIL_MARK, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF, stencilStep } from './renderStep.js';
+import { ENTITY_MARK_ENTRY, entityMarkGlsl, entityMarkWgsl } from './lightEdges.js';
 import {
   opaqueKeyedRowsWasm, opaqueKeyedSlotsWasm,
   GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS, packInstancedRowsWasm, packKeyedRowsByRowWasm, packKeyedRowsWasm,
@@ -476,6 +477,10 @@ export class InstancedSpriteBatch {
    *   each frame's window in the twin page, which every program that reads the twin page reads (pixel depth, the passes
    *   for the light); setMapsTable changes it
    * @param {boolean} [opts.heightFrames=true] - E-500: whether some frame of the maps table has heights (setHeightFrames)
+   * @param {boolean} [opts.stencilMark=false] - N-299 (lightEdges.js): where the entities write no depth, they mark the
+   *   target's stencil in a draw of their own (markHost, which the caller puts after the batch's mesh): the same instances
+   *   and vertex shaders, the colour off, the solid texels marked 'always, replace with 1'; a premultiplied batch without
+   *   pixel depth only (stencilMarkOn)
    */
   constructor({
     capacity,
@@ -502,8 +507,11 @@ export class InstancedSpriteBatch {
     mapsTable = null,
     depthFaces = false,
     heightFrames = true,
+    stencilMark = false,
   }) {
     this.capacity = Math.max(1, capacity | 0);
+    // N-299: whether the batch marks the stencil (the option, for a premultiplied batch without pixel depth).
+    this.stencilMarkOn = stencilMark === true && premultiplyAlpha !== false && !(pixelDepth && pixelDepth.maps) && !shadowCast;
     this._vertexUsage = BufferUsage.VERTEX | BufferUsage.COPY_DST;
     this.shadowCast = !!shadowCast;
     this.split = !!split && !this.shadowCast;
@@ -801,6 +809,13 @@ export class InstancedSpriteBatch {
     this._edgeIndexedShader = null;
     this._edgeRowShader = null;
     this.edgeMesh = null;
+    // N-299 (lightEdges.js): with the stencil mark, each colour program's mark twin (plain, indexed, by row: its vertex
+    // shader, the solid texels kept, nothing written: _markTwin), and their mesh between two stencil steps (markHost).
+    this._markShader = null;
+    this._markIndexedShader = null;
+    this._markRowShader = null;
+    this.markMesh = null;
+    this.markHost = null;
     // E-448: the colour program's sources on WebGL (_makeSpriteShader) and the by-row one's before its depth
     // (_makeRowShader), which the opaque pass's programs are made from (whether the batch takes it: _opWanted, above).
     this._colorVertex = '';
@@ -906,6 +921,7 @@ export class InstancedSpriteBatch {
     }
     // DX-FACEDEPTH: with faces from the start, the opaque pass's vertex-depth mesh (setDepthFaces makes it later).
     if (this._vdepthShader !== null) this.vdepthMesh = this._depthTwinMesh(this._vdepthShader, true, 'vdepth');
+    if (this._markShader !== null) this._makeMarkHost(labelName);
     // E-448 (opaquePass.js): the opaque pass: its host (the pose step and its mesh), its rows (each one's statics and painter
     // slot, nearest first: OPAQUE_ROW_FLOATS) and their count, their version and each ring slot's GPU copy's (-1: none), the
     // pose texture this frame's poses are copied into and its rows, the frames' texels the rows are chosen by
@@ -1250,7 +1266,17 @@ export class InstancedSpriteBatch {
       });
       this._vdepthRowShader = this._vdepthTwin(rowSource, color, shader, this._staticsSource, `${name}-rows-vdepth`);
     }
+    this._markRowShader = this._markTwinGl(shader, rowVertex, color, this._staticsSource, `${name}-rows-mark`);
     return shader;
+  }
+
+  /**
+   * N-299: a WebGL colour program's mark twin: its vertex shader, the mark's fragment (lightEdges.js entityMarkGlsl), over
+   * its resources (`statics`: the statics, and the poses of a by-row one); null without the stencil mark.
+   */
+  _markTwinGl(shader, vertex, color, statics, name) {
+    if (!this.stencilMarkOn || !vertex || !color) return null;
+    return new Shader({ glProgram: glProgramFrom(GlProgram, vertex, entityMarkGlsl(color), name), resources: this._edgeResources(shader, statics) });
   }
 
   /**
@@ -1553,6 +1579,13 @@ export class InstancedSpriteBatch {
             })
           : null;
       }
+      // N-299: the mark's twin, the mark's entry over the same module (lightEdges.js entityMarkWgsl).
+      if (this.stencilMarkOn && !depth && source) {
+        this._markShader = new Shader({
+          gpuProgram: instancedSpriteGpuProgram(GpuProgram, entityMarkWgsl(source), ENTITY_MARK_ENTRY, `${name}-mark`),
+          resources: this._edgeResources(shader, null),
+        });
+      }
       return shader;
     }
     let vert = vertSource;
@@ -1586,6 +1619,8 @@ export class InstancedSpriteBatch {
         resources: this._edgeResources(shader, null),
       });
       this._vdepthShader = this._vdepthTwin(baseVert, color, shader, null, `${name}-vdepth`);
+    } else {
+      this._markShader = this._markTwinGl(shader, vert, color, null, `${name}-mark`);
     }
     return shader;
   }
@@ -1652,6 +1687,7 @@ export class InstancedSpriteBatch {
       });
       this._vdepthIndexedShader = this._vdepthTwin(indexedBase, color, shader, this._staticsSource, `${name}-indexed-vdepth`);
     }
+    this._markIndexedShader = this._markTwinGl(shader, indexedVertex, color, this._staticsSource, `${name}-indexed-mark`);
     return shader;
   }
 
@@ -1743,6 +1779,15 @@ export class InstancedSpriteBatch {
         this._edgeIndexedShader = edge;
         this._vdepthIndexedShader = vdepth;
       }
+    } else if (this.stencilMarkOn && program) {
+      // N-299: the mark's twin over the same module (lightEdges.js entityMarkWgsl).
+      const mark = new Shader({
+        gpuProgram: instancedSpriteIndexedGpuProgram(GpuProgram, byRow(entityMarkWgsl(program)), ENTITY_MARK_ENTRY,
+          `${name}-${kind}-mark`, { poses: rows }),
+        resources: this._edgeResources(shader, this._staticsSource),
+      });
+      if (rows) this._markRowShader = mark;
+      else this._markIndexedShader = mark;
     }
     return shader;
   }
@@ -2159,6 +2204,7 @@ export class InstancedSpriteBatch {
   _show(on) {
     this.mesh.visible = on;
     if (this.edgeMesh !== null) this.edgeMesh.visible = on;
+    if (this.markMesh !== null) this.markMesh.visible = on;
     if (this.vdepthMesh !== null) this.vdepthMesh.visible = on && this.vdepthShaderFor(this.mesh.shader) !== null;
     if (!on) this.dropOpaquePass();
   }
@@ -2177,6 +2223,42 @@ export class InstancedSpriteBatch {
     if (shader === this._rowShader && this._rowShader !== null) return this._edgeRowShader;
     if (shader === this._indexedShader && this._indexedShader !== null) return this._edgeIndexedShader;
     return this._edgeShader;
+  }
+
+  /** N-299: the mark's twin of one of this batch's colour programs, or null without the stencil mark. */
+  markShaderFor(shader) {
+    if (shader === this._rowShader && this._rowShader !== null) return this._markRowShader;
+    if (shader === this._indexedShader && this._indexedShader !== null) return this._markIndexedShader;
+    return this._markShader;
+  }
+
+  /**
+   * N-299 (lightEdges.js): the mark's mesh over the batch's geometry, unblended, without depth, between the steps that set
+   * the stencil mark (always, replace with 1) with the colour off and then turn the stencil off and the colour back on.
+   * The caller puts the host after the batch's mesh: the mark draws every instance once, wherever the colour draws were
+   * (the painter's chunks among them), and changes no pixel.
+   */
+  _makeMarkHost(name) {
+    const state = new State();
+    state.blend = false;
+    state.depthTest = false;
+    state.depthMask = false;
+    state.culling = false;
+    this.markMesh = new Mesh({ geometry: this.geometry, shader: this._markShader, state, label: `${name}-mark` });
+    this.markMesh.cullable = false;
+    this.markHost = new Container();
+    this.markHost.label = `${name}-mark`;
+    this.markHost.addChild(stencilStep('weed-entity-mark', STENCIL_MARK, 1, 0));
+    this.markHost.addChild(this.markMesh);
+    this.markHost.addChild(stencilStep('weed-entity-mark', STENCIL_OFF, 0, 15));
+  }
+
+  /** N-299: the mark's mesh on the twin of the batch's mesh's program and on its geometry. */
+  _pointMarkTwin() {
+    const mark = this.markMesh;
+    const shader = this.markShaderFor(this.mesh.shader);
+    if (shader !== null && mark.shader !== shader) mark.shader = shader;
+    if (mark.geometry !== this.mesh.geometry) mark.geometry = this.mesh.geometry;
   }
 
   /** DX-FACEDEPTH: the vertex-depth twin of one of this batch's colour programs, or null without faces. */
@@ -2205,7 +2287,8 @@ export class InstancedSpriteBatch {
       this._rowShader.resources.uSampler = source.style;
     }
     for (const edge of [this._edgeShader, this._edgeIndexedShader, this._edgeRowShader, this._opShader, this._opRowShader,
-      this._vdepthShader, this._vdepthIndexedShader, this._vdepthRowShader]) {
+      this._vdepthShader, this._vdepthIndexedShader, this._vdepthRowShader, this._markShader, this._markIndexedShader,
+      this._markRowShader]) {
       if (edge !== null) {
         edge.resources.uTexture = source;
         edge.resources.uSampler = source.style;
@@ -2227,7 +2310,8 @@ export class InstancedSpriteBatch {
     for (let i = 0; i < aux.length; i++) aux[i].resources.uTexLut = source;
     if (this._rowShader !== null) this._rowShader.resources.uTexLut = source;
     for (const edge of [this._edgeShader, this._edgeIndexedShader, this._edgeRowShader, this._opShader, this._opRowShader,
-      this._vdepthShader, this._vdepthIndexedShader, this._vdepthRowShader]) {
+      this._vdepthShader, this._vdepthIndexedShader, this._vdepthRowShader, this._markShader, this._markIndexedShader,
+      this._markRowShader]) {
       if (edge !== null) edge.resources.uTexLut = source;
     }
   }
@@ -2338,6 +2422,7 @@ export class InstancedSpriteBatch {
     this.buffer = this._buffers[ring];
     this.mesh.geometry = geometry;
     if (this.edgeMesh !== null || this.vdepthMesh !== null) this._pointDepthTwins();
+    if (this.markMesh !== null) this._pointMarkTwin();
     return out;
   }
 
