@@ -27024,6 +27024,40 @@
         "predator fight logic",
         "los cache frames"
       ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "E-589",
+      "title": "A shot's particle emits are now logic's top cost in Predator's opening fight: ParticleEmitter's writeBatch 17 % self (a sin and a cos per spark), Person.shoot 30 % inclusive",
+      "status": "open",
+      "kind": "speed",
+      "area": "particle",
+      "statusText": "Found 2026-11-29 by the E-588 agent (R-2186), CPU trace of the fight at crowd 2.75 after E-583 and E-588",
+      "next": "The emit's per-spark angles without a sin and a cos each (a rotation step from one sin/cos pair, a small table, or the angle spread kept as a direction pair), the same sparks within float tolerance (speed over exactness: a parity test with a tolerance), then the fight at crowd 2.75 (fresh, 2 s warm-up, 6 s window) and particleEmitStress; logic's p95/p99.",
+      "aliases": [
+        "emit sin cos per spark",
+        "writeBatch cost"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "E-590",
+      "title": "The barrio's logic makes about 57 KB of garbage a frame a worker (walkers.js walk/tick, cars.js): 60-145 scavenges and 25-43 ms of GC a minute a logic worker, plus a 3-9 ms major GC a minute",
+      "status": "open",
+      "kind": "speed",
+      "area": "demos",
+      "statusText": "Found 2026-11-29 by the N-158 agent (R-2188), heapSampleWorkers on the barrio hour=22 with the clock stopped; demo code, not the engine",
+      "next": "The walkers' and cars' per-frame allocations (heapSampleWorkers --callers, logic workers) moved to columns, typed scratch and reused objects, as ENGINE_CODE_RULES asks of engine code; the demo's behaviour the same (a worldSnapshot of the start and a few seconds in); bytes a frame and GC a minute before and after, logic STEP_MS.",
+      "aliases": [
+        "barrio logic garbage",
+        "walkers cars allocations"
+      ]
     }
   ],
   "records": [
