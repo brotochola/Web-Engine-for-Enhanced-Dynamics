@@ -1854,6 +1854,23 @@ class PixiRenderer extends AbstractWorker {
     );
   }
 
+  /**
+   * E-567: a keyed batch's pose columns drawn by queue row on WebGPU: the first `rows` floats of each of the four blocks of
+   * `block` floats in `data` into the same places of its storage buffer `source`, written on the device's queue now, ahead
+   * of the frame's passes (Pixi's Buffer.update sends one range).
+   */
+  _writeBlocksGpu(source, data, block, rows) {
+    const renderer = this.pixiApp?.renderer;
+    const device = renderer?.gpu?.device;
+    if (!device || !renderer.buffer || rows <= 0) return;
+    const gpuBuffer = renderer.buffer.getGPUBuffer(source);
+    const bytes = rows * 4;
+    for (let b = 0; b < 4; b++) {
+      const at = b * block * 4;
+      device.queue.writeBuffer(gpuBuffer, at, data.buffer, data.byteOffset + at, bytes);
+    }
+  }
+
   /** Every frame: new GPU particle records up, each ring's live window and clock set. */
   updateGpuParticleLayers() {
     const batches = this._gpuParticleBatches;
@@ -2142,7 +2159,7 @@ class PixiRenderer extends AbstractWorker {
       split: true,
       // E-162: with the queue's indexed frames (renderer.indexedSprites), where their statics go: a texture through the
       // record texture helper (WebGL), or a storage buffer within the device's binding size (WebGPU), which a keyed
-      // batch's compute pass scatters into (E-187).
+      // batch's compute pass scatters into (E-187). E-567: on WebGPU it also writes a by-row batch's pose columns.
       statics: !indexed
         ? null
         : this._useWebGpu
@@ -2150,9 +2167,11 @@ class PixiRenderer extends AbstractWorker {
               maxStorageBytes: this.pixiApp?.renderer?.gpu?.device?.limits?.maxStorageBufferBindingSize ?? WEBGPU_DEFAULT_STORAGE_BINDING,
               scatter: (source, updates, count, width, height, texUpdates, texCount) =>
                 this._scatterStaticsGpu(source, updates, count, texUpdates, texCount),
+              writeBlocks: (source, data, block, rows) => this._writeBlocksGpu(source, data, block, rows),
             }
           : this._gpuRecordTexture(),
       keyed,
+      // E-201: its keyed frames drawn by queue row (renderer.keyedPosesByRow; E-567: on WebGPU too).
       posesByRow: this._keyedPosesByRow,
       pixelDepth,
       depthFaces: facesDepth,
