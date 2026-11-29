@@ -27004,13 +27004,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2186"
+      ],
       "refs": [],
-      "result": "",
+      "result": "Predator's opening fight logic -48 to -50 % (683decad, ced5ac60)",
       "date": "2026-11-29",
       "id": "E-588",
       "title": "Predator's fight leads after E-583: logic still 24 ms in the opening fight (rays 35 %, the scan walk 26 %); the walk reads collider offsets persons never have; LOS_CACHE_FRAMES and IDLE_RESCAN_FRAMES (4) sit below tickInterval 6 so neither acts; every shot asks the full Flash pool and each failed spawn pays shared atomics",
-      "status": "open",
+      "status": "kept",
       "kind": "speed",
       "area": "logic",
       "statusText": "Leads 2026-11-29 from the E-583 agent (R-2183); the first three are demo code, the Flash pool one is the engine (a failed spawn on a full pool)",
@@ -47083,6 +47085,20 @@
         "0a319578",
         "3319d56c",
         "7834d55b"
+      ]
+    },
+    {
+      "id": "R-2186",
+      "date": "2026-11-29",
+      "time": "17:09",
+      "timeFrom": "recorded",
+      "title": "Kept: Predator's scans read no collider offsets (logic -17 %, identical), a soldier's sight answer and idle rescan last two ticks (logic -38 to -40 % more; a behaviour change: sight re-checked every 200 ms instead of 100, the fight's shots and deaths within 5 %), a pool's warned flag read first (hygiene); the opening fight's logic 44 -> 22 ms",
+      "verdict": "kept",
+      "text": "An agent worked E-588 on opt/e588 from b51368cb (683decad, ced5ac60, 553412d8), merged. No public API change. The fight: runMultiArm, crowd 2.75, fresh, 2 s warm-up, 6 s window, 4 rounds, STEP - WAIT; base logic 44.3 / 42.1 ms a worker (not R-2183's 23.7 in the same scene and window: R-2183's number is not comparable).\n- **Lead 1, 683decad (demo): the scans no longer read collider offsets.** Premise (CPU trace at b51368cb): the scan walk 24 % of logic, the x+offset and y+offset lines 39 % of the walk. The scans read positions only, from columns hoisted into locals. logic0 44.3 -> 37.4 ms (-17.1 %, 4/4; p95 66.9 -> 55.9, p99 73.0 -> 64.1), logic1 42.1 -> 34.7 (-17.6 %, 4/4; p95 63.0 -> 54.7, p99 71.2 -> 61.7). Identical results: demos/tests/predatorScanOffsets.test.js runs the real IDLE and GOING_TO_ENEMY states against the old scans (every target and squared distance equal; a control shows offsets would change the result); in the browser 0 living people had an offset.\n- **Lead 2, ced5ac60 (demo, a behaviour change): a soldier's sight answer and its idle rescan wait last 2 ticks (were 4 frames, below tickInterval 6, so they never acted).** Premise (browser counts at base): at crowd 1, 87 % of rays came from idle scans that found nobody; at crowd 2.75 60 %, and 12 % of rays repeated the scan's own ray in the shot check. One sight answer a soldier and target lasts its tick plus the next, shared by the scan and the shot check (sightTo); an idle soldier whose scan found nobody skips one tick. **Behaviour:** a soldier re-checks sight to its target every 200 ms instead of 100 (a shot may use an answer 100 ms old); an idle soldier with no target rescans every 200 ms instead of 100 (entering IDLE still scans at once). The fight still looks right: at crowd 1 (60 fps both sides, 3 runs each, the first 10 s) shots -1.8 %, civilian deaths +2.4 %, soldier deaths -4.2 %, rays -51 %. Against lead 1's arm: logic0 37.4 -> 23.3 (-37.6 %, 4/4; p95 41.3, p99 51.7), logic1 34.7 -> 20.8 (-40.2 %; p95 40.0, p99 49.7); against base -47.8 / -49.9 %. demos/tests/predatorSoldierCaches.test.js counts rays tick by tick.\n- **Lead 3, 553412d8 (engine hygiene): a pool's warned flag is read before the compare-exchange.** Premise not met: at crowd 2.75 the Flash pool (2 816) never filled in 6 of 8 probe runs (72 and 331 dropped in the other two), live flashes peaked near 1 600; the trace has no samples in the failure path (successful Flash spawns 2.6 % of logic). Reading the free count first was rejected (it trails the list head, so it could fail a spawn that would succeed). Fight 0.0 / +0.3 %. tests/node/poolExhaustion.test.js sees one exchange for 301 failed spawns and an exact dropped count.\n- **Load keys:** the fight failed on ACTIVE_PARTICLES +10 / +13 %, GPU_SHADOW_LIGHTS +20 % (cv 13-14 %) and BODY_COUNT -4 % (logic runs about twice the frames a second: more shots a second). Gate at crowd 2.5 (--fresh --full-rev, 4 pairs): failed only on GPU_SHADOW_LIGHTS -6.7 % (the fight ends sooner); nothing worse: physics 9.16 -> 7.22 (-24.6 %, 4/4), pre-render -12.9 %, spatial -6.5 %, logic 2.75 -> 2.03 (under the floor). Tests: node 3 827/0, demos 156/0.\n- Open: logic's top cost is now the shot's particle emits (writeBatch 17 % self with sin/cos per spark; Person.shoot 30 % inclusive); rays still 25 %, the scan walk 13 %.",
+      "commits": [
+        "683decad",
+        "ced5ac60",
+        "553412d8"
       ]
     }
   ],
