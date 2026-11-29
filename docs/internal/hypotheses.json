@@ -19314,19 +19314,20 @@
     {
       "id": "E-437",
       "title": "The particle and bullet free lists hand out slots with interleave 1, so concurrent emits of logic0 and logic1 write adjacent slots of every column, and the particle worker integrates and frees on the same lines: an estimated 780 line transfers a frame",
-      "status": "open",
+      "status": "screened",
       "statusText": "proposed 2026-11-16 from falseSharingAudit.mjs on Predator crowd 2.5 (an estimate from the real layouts and a writer map read from the code: nothing measured)",
       "date": "2026-11-16",
       "area": "logic",
       "kind": "speed",
-      "result": "Candidate 7: sceneSharedBuffers.js (resetFreeList(..., 1) for particles and bullets; entity pools use 8), atomicFreeList.js, particleEmitter.js, particleIntegrateClient.js, bulletPool.js; about 378 lines written by both logic workers a frame (10 bursts of 10, 10 shots).",
+      "result": "Predator crowd 2.5 fresh, WPR: writeBatch, _emitRow, _spawnIn, popIndicesU16, pushU16, integrate_batch_f32x4 2 fill samples (about 80 fills a frame), 0.02 ms a frame over logic and particle at 26 emits a frame, not 110 (R-2152). Lead: emits cost about 0.3 us and 5 cross-core fills a particle (ParticleEmitStressScene3W), for a game emitting thousands a frame from several logic workers.",
       "next": "A line-aligned run of slots per pop for each logic worker (a per-worker slot cache), or free lists interleaved by a line (16 f32 slots); the particle worker pushes the frame's dead as one chain (one CAS a frame instead of one per particle).",
       "refs": [],
       "aliases": [
         "free list interleave"
       ],
       "records": [
-        "R-1188"
+        "R-1188",
+        "R-2152"
       ]
     },
     {
@@ -19344,43 +19345,46 @@
         "hit routing false sharing"
       ],
       "records": [
-        "R-1188"
+        "R-1188",
+        "R-2153"
       ]
     },
     {
       "id": "E-439",
       "title": "Box2D's command ring keeps WRITE (a CAS by each producer) and READ (physics) in one header line, its 32-byte records start at byte 16 and straddle lines, and logic0's and logic1's records interleave: an estimated 100 line transfers a frame",
-      "status": "open",
+      "status": "screened",
       "statusText": "proposed 2026-11-16 from falseSharingAudit.mjs on Predator crowd 2.5 (an estimate from the real layouts and a writer map read from the code: nothing measured)",
       "date": "2026-11-16",
       "area": "physics",
       "kind": "speed",
-      "result": "Candidate 9: box2dCommandRingImpl.js (header and claims), person.js (the commands).",
+      "result": "Predator crowd 2.5 fresh, WPR: drainCommandRing 1 fill sample (about 40 fills a frame), 0.008 ms a frame (0.09 % of physics); enqueue no sample in time or instructions; the audit's 100 transfers at most 0.011 ms (R-2151).",
       "next": "A command ring per producer (as listUpdateRings and navRequestRings), or a line of records claimed per CAS; WRITE and READ on separate lines.",
       "refs": [],
       "aliases": [
         "command ring header line"
       ],
       "records": [
-        "R-1188"
+        "R-1188",
+        "R-2151"
       ]
     },
     {
       "id": "E-440",
       "title": "The workers' small control words share cache lines: frameClock's 32-byte slots (two workers a line), the published lists' published and reading words in one 8 bytes, poseSync's and renderQueueSync's consumedFrame beside the producer's readyFrame, frameChain's three words, the contact ring's header, and small SharedArrayBuffers the allocator may pack together: an estimated 70 line transfers a frame in all",
-      "status": "open",
+      "status": "screened",
       "statusText": "proposed 2026-11-16 from falseSharingAudit.mjs on Predator crowd 2.5 (an estimate from the real layouts and a writer map read from the code: nothing measured)",
       "date": "2026-11-16",
       "area": "workers",
       "kind": "speed",
-      "result": "Candidates 11 to 20: frameClock.js (SLOT_BYTES 32; frameTotals.js already uses 64), publishedList.js, poseSync and renderQueueSync (weedjsPost.js, preRenderWorker.js, pixiWorker.js), frameChain (logicWorker.js, scene.js), box2dContactRingImpl.js, sceneSharedBuffers.js (PartitionAlloc packing: a model, not verified in Chrome); columns aligned only to their element size (component.js), 3 region boundaries inside a line with different writers.",
+      "result": "Predator crowd 2.5 fresh, WPR DCRefillFromSystemShared (fills from another core or the L3, checked on cacheLineTransferMicrobench): stampStep, readGen, drainContactRing, readPublishedQuerySnapshot 0 fill samples, 0.03 ms a frame of time over all workers; a transfer 52-113 ns; the audit's 70 a frame at most 0.008 ms (R-2150).",
       "next": "One control SharedArrayBuffer of 64-byte slots for every sync word (each worker's word on its own line), frameClock SLOT_BYTES 64, consumer words on their own line, columns rounded to 64 bytes; small each, so one batch measured once (DCRefill per function, every worker's STEP_MS).",
       "refs": [],
       "aliases": [
         "control words share lines"
       ],
       "records": [
-        "R-1188"
+        "R-1188",
+        "R-2150"
       ]
     },
     {
@@ -46234,6 +46238,51 @@
         "4bf7e3d1",
         "41fc910f"
       ]
+    },
+    {
+      "id": "R-2150",
+      "date": "2026-11-29",
+      "time": "03:52",
+      "timeFrom": "recorded",
+      "title": "E-440 screened: the control words' code takes no cross-core fill sample in Predator crowd 2.5 and 0.03 ms a frame over every worker; a line moves in 50-110 ns here, so the audit's 70 a frame are under 0.01 ms",
+      "verdict": "screened",
+      "text": "**Screened, no change: the control words cost nothing the counters can see.**\n\nThe sitting: a worktree of main afe6242e (opt/e440-sharing), Predator crowd=2.5, a fresh battle, `--src`, headed, 6 s warm-up, an 8 s WPR window (about 480 frames at 60 fps), 2026-11-29 03:26 to 03:30. STEP_MS of the fill capture (V8's code log on): spatial 6.5 / 6.4 ms, physics 9.3, logic 6.1 / 5.8, pre-render 7.6, renderer 8.4, particle 0.6. A second capture of the same scene (TotalIssues) gave each function's instructions.\n\nThe counter: DCRefillFromSystemShared, Zen 2's fills from another core's cache or the L3 (DCRefillFromSystem counts the L2's too). Checked on cacheLineTransferMicrobench (f5040f40): handoff 8 500 samples a thread in 8 s at interval 20 000, apart 59 in the whole process. Chrome took 10 537 samples, about 440 000 fills a frame: spatial's gather_batch 19 %, publish_batch 9.5 %, Box2D's wasm about 35 %.\n\nWhat a transfer costs here: cacheLineTransferMicrobench handoff 52 to 113 ns (median 61 over 5 rounds; 89.6 ns over one 26 s round), Atomics.add on a shared line 30.7 ns against 10.2 ns apart.\n\n- E-440's code: frameClock's stampStep and readGen, drainContactRing (the contact ring's header), readPublishedQuerySnapshot (a published list): 0 fill samples (each under about 42 fills a frame), 16 ms of timer samples in 8 s over every worker (0.03 ms a frame, summed). poseSync's and renderQueueSync's waits took no sample.\n- The audit's 70 transfers a frame at 50 to 110 ns each are at most 0.008 ms a frame, spread over six workers: under 0.1 % of any.\n\nWhy: each word moves a few times a frame and a move costs about 0.1 us here, so no batch of pads can reach 3 % of a worker.",
+      "commits": [
+        "f5040f40"
+      ]
+    },
+    {
+      "id": "R-2151",
+      "date": "2026-11-29",
+      "time": "03:52",
+      "timeFrom": "recorded",
+      "title": "E-439 screened: Predator crowd 2.5's command drain is 0.008 ms a frame (0.09 % of physics) with one cross-core fill sample, and enqueue takes no sample at all",
+      "verdict": "screened",
+      "text": "**Screened, no change: Predator's command ring is too quiet for its sharing to cost.**\n\nThe sitting: a worktree of main afe6242e (opt/e440-sharing), Predator crowd=2.5, a fresh battle, `--src`, headed, 6 s warm-up, an 8 s WPR window (about 480 frames at 60 fps), 2026-11-29 03:26 to 03:30. STEP_MS of the fill capture (V8's code log on): spatial 6.5 / 6.4 ms, physics 9.3, logic 6.1 / 5.8, pre-render 7.6, renderer 8.4, particle 0.6. A second capture of the same scene (TotalIssues) gave each function's instructions.\n\nThe counter: DCRefillFromSystemShared, Zen 2's fills from another core's cache or the L3 (DCRefillFromSystem counts the L2's too). Checked on cacheLineTransferMicrobench (f5040f40): handoff 8 500 samples a thread in 8 s at interval 20 000, apart 59 in the whole process. Chrome took 10 537 samples, about 440 000 fills a frame: spatial's gather_batch 19 %, publish_batch 9.5 %, Box2D's wasm about 35 %.\n\nWhat a transfer costs here: cacheLineTransferMicrobench handoff 52 to 113 ns (median 61 over 5 rounds; 89.6 ns over one 26 s round), Atomics.add on a shared line 30.7 ns against 10.2 ns apart.\n\n- drainCommandRing (physics): 1 fill sample (about 40 fills a frame), 4 ms of timer samples in 8 s (0.008 ms a frame, 0.09 % of physics), 0.02 % of Chrome's instructions. The producers' enqueue took no sample, neither in time nor among Chrome's 5.8 million instruction samples.\n- The audit's 100 transfers a frame at 50 to 110 ns each are at most 0.011 ms a frame.\n\nWhy: a ring per producer, or WRITE and READ on lines of their own, has under 0.1 % of physics to win at Predator's command rate. R-0617 put SpawnStorm's drain (10 % of physics there) in the ring protocol's atomics; whether any of that is sharing is a DCRefillFromSystemShared reading of drainCommandRing in that scene, if the spawn-heavy regime matters.",
+      "commits": [
+        "f5040f40"
+      ]
+    },
+    {
+      "id": "R-2152",
+      "date": "2026-11-29",
+      "time": "03:52",
+      "timeFrom": "recorded",
+      "title": "E-437 screened: Predator crowd 2.5's emits and the free list take 2 cross-core fill samples and 0.02 ms a frame (writeBatch about 0.1 % of a logic worker) at 26 emits a frame",
+      "verdict": "screened",
+      "text": "**Screened, no change: the emits are too small a part of logic for their sharing to cost.**\n\nThe sitting: a worktree of main afe6242e (opt/e440-sharing), Predator crowd=2.5, a fresh battle, `--src`, headed, 6 s warm-up, an 8 s WPR window (about 480 frames at 60 fps), 2026-11-29 03:26 to 03:30. STEP_MS of the fill capture (V8's code log on): spatial 6.5 / 6.4 ms, physics 9.3, logic 6.1 / 5.8, pre-render 7.6, renderer 8.4, particle 0.6. A second capture of the same scene (TotalIssues) gave each function's instructions.\n\nThe counter: DCRefillFromSystemShared, Zen 2's fills from another core's cache or the L3 (DCRefillFromSystem counts the L2's too). Checked on cacheLineTransferMicrobench (f5040f40): handoff 8 500 samples a thread in 8 s at interval 20 000, apart 59 in the whole process. Chrome took 10 537 samples, about 440 000 fills a frame: spatial's gather_batch 19 %, publish_batch 9.5 %, Box2D's wasm about 35 %.\n\nWhat a transfer costs here: cacheLineTransferMicrobench handoff 52 to 113 ns (median 61 over 5 rounds; 89.6 ns over one 26 s round), Atomics.add on a shared line 30.7 ns against 10.2 ns apart.\n\n- E-437's code: writeBatch and _emitRow (particle emits), BulletPool's _spawnIn, the free list's popIndicesU16 and pushU16, and integrate_batch_f32x4 (the particle worker): 2 fill samples in all (about 80 fills a frame), 10 ms of timer samples in 8 s (0.02 ms a frame over both logic workers and the particle worker; writeBatch 5 ms, 0.01 ms a frame, about 0.1 % of a logic worker), 0.015 % of Chrome's instructions. The free list's pops and pushes took no sample.\n- The load was lighter than the audit assumed: 1 513 particles alive, 8 bullets, 26 particles dying a frame (PARTICLES_STAMPED), so about 26 emits a frame against 10 bursts of 10 and 10 shots. A burst already pops its run with one CAS (acquireIndices), and once the pool has turned over the chain is the particle worker's dead list, so the reset's interleave orders only the first lap.\n- Where emits are the work (ParticleEmitStressScene3W: three logic workers, four bursts of 32 a tick, same 8 s window, 04:15): writeBatch 16 fill samples and 18 ms in 8 s, about 5 cross-core fills and 0.3 us a particle, the most fill-bound code of that run (0.9 fill samples a millisecond against Predator's Chrome-wide 0.3); the particle worker's returnToPool (one CAS a dead particle) 7 ms with no fill sample, popIndicesU16 2 ms. The fills mix logic workers' runs meeting on a line with the particle worker's lines (true sharing), which this capture cannot tell apart.\n\nWhy: the whole emit, sharing and all, is about 0.1 % of a logic worker in Predator; a slot cache per worker or a line-interleaved free list can't reach 3 % there. A game emitting thousands of particles a frame from several logic workers would pay about 0.3 us a particle, partly in shared lines: the lead if such a scene appears (a kernel with the real free list, one emitter against two, would split logic-logic sharing from the particle worker's).",
+      "commits": [
+        "f5040f40"
+      ]
+    },
+    {
+      "id": "R-2153",
+      "date": "2026-11-29",
+      "time": "03:52",
+      "timeFrom": "recorded",
+      "title": "E-438 read in passing: processImpacts takes no sample; the contact callbacks 22 cross-core fill samples and 0.13 ms a frame over both logic workers, a ceiling of 1-2 % of one",
+      "verdict": "note",
+      "text": "**Read in passing (E-438 stays open; game code, not touched).** The same capture as E-440's record.\n\n- processImpacts (impacts routed by targetId % workers): no sample, neither fills nor time.\n- The contact callbacks (_processBox2dCollisionCallbacks, _applyContactBegin, _applyContactEnd; pairs routed by minE % workers, the game's handlers inlined): 22 fill samples (about 900 fills a frame, 0.2 % of Chrome's), 62 ms of timer samples in 8 s (0.13 ms a frame over both logic workers: about 1 % of each, 2 % if it all fell on one), 0.2 % of Chrome's instructions, 0.9 to 1.5 fills an instruction against the process's 1.\n\nSo they are logic's most memory-bound code, but the whole of them, the true sharing with physics' contact payload included, is under the 3 % bar: a ceiling of 1 to 2 % of a logic worker for any routing change."
     }
   ],
   "leads": [
