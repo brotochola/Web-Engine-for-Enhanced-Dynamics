@@ -212,22 +212,26 @@ void main() {
 /**
  * E-457: which instances the unshaded mask draws (GLSL, in faceMapVertex's main with words): one whose word is unshaded
  * (gbufWord.js GBUF_UNSHADED_BIT) or whose frame's sheet is (DX-UNSHADED: the maps table's mark). Any other goes off the
- * target, so the mask fills the unshaded instances' quads alone.
+ * target, so the mask fills the unshaded instances' quads alone. E-400: as soon as its texture is known, first thing in
+ * the vertex after it (most of the batch: the rest of its work is not done).
  */
-const UNSHADED_MASK_CUT_GLSL = `  if (((uint(aInstGbuf.x + 0.5) >> 21u) & 1u) == 0u && !twinUnshaded(twinWindow(int(aInstTexId + 0.5)))) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+const UNSHADED_MASK_CUT_GLSL = `  if (((uint(aInstGbuf.x + 0.5) >> 21u) & 1u) == 0u && !twinUnshaded(twinWindow(int(aInstTexId + 0.5)))) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
 `;
 
 /**
  * E-457: faceMapVertex's output (with words) as the unshaded mask's vertex shader: the instances that cannot be unshaded
- * go off the target (UNSHADED_MASK_CUT_GLSL). Their place is computed as the unshaded pass's, so the mask covers the
+ * go off the target (UNSHADED_MASK_CUT_GLSL). The others' place is computed as the unshaded pass's, so the mask covers the
  * pixels it draws.
  * @param {string} source faceMapVertex(..., { gbuf: true })
  * @returns {string}
  */
 export function unshadedMaskVertex(source) {
-  const end = 'vTileOff = aInstTileOff;\n';
-  if (!hasOnce(source, end)) throw new Error('WeedJS: the unshaded mask needs one vTileOff in the sprite vertex shader');
-  return source.replace(end, () => end + UNSHADED_MASK_CUT_GLSL);
+  const tid = '  int tid = int(aInstTexId + 0.5);\n';
+  if (!hasOnce(source, tid)) throw new Error('WeedJS: the unshaded mask needs one tid in the sprite vertex shader');
+  return source.replace(tid, () => tid + UNSHADED_MASK_CUT_GLSL);
 }
 
 /**
@@ -472,6 +476,8 @@ export function faceVertexWgsl(source, { gbuf = false, unshadedMask = false } = 
         : ''),
   );
   if (gbuf) out = gbufAttributeWgsl(out);
+  // E-457, E-400: the unshaded mask's cut, as soon as the instance's texture is known.
+  if (gbuf && unshadedMask) out = once(out, '  let tid = i32(aInstTexId + 0.5);\n', UNSHADED_MASK_CUT_WGSL);
   const gbufOut = gbuf
     ? `  out.vGbuf = aInstGbuf.xy;
   // N-275: a decoration that is part of an entity stands on the entity's foot (the words' z: faceMapVertex).
@@ -488,7 +494,6 @@ export function faceVertexWgsl(source, { gbuf = false, unshadedMask = false } = 
     out,
     '  out.vTileOff = aInstTileOff;\n',
     gbufOut +
-      (gbuf && unshadedMask ? UNSHADED_MASK_CUT_WGSL : '') +
       `  let faceCode = u32(aInstTileOff.x * ${FACE_CODE_SCALE}.0 + 0.5);
   out.vFaceOct = vec2<f32>(0.0);
   out.vFaceZ = 0.0;
@@ -521,8 +526,12 @@ export function faceVertexWgsl(source, { gbuf = false, unshadedMask = false } = 
   return out;
 }
 
-/** E-457: UNSHADED_MASK_CUT_GLSL in WGSL (faceVertexWgsl's unshadedMask). */
-const UNSHADED_MASK_CUT_WGSL = `  if (((u32(aInstGbuf.x + 0.5) >> 21u) & 1u) == 0u && !twinUnshaded(twinWindow(tid))) { out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0); }
+/** E-457: UNSHADED_MASK_CUT_GLSL in WGSL (faceVertexWgsl's unshadedMask), right after its tid (E-400). */
+const UNSHADED_MASK_CUT_WGSL = `  if (((u32(aInstGbuf.x + 0.5) >> 21u) & 1u) == 0u && !twinUnshaded(twinWindow(tid))) {
+    var weedMaskOff: VertexOut;
+    weedMaskOff.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    return weedMaskOff;
+  }
 `;
 
 /** DX-GBUF's WGSL helper (faceMap.frag.glsl heightNormal): normals 'height', the heights' Sobel. */
