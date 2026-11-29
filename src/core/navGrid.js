@@ -143,6 +143,9 @@ import {
   staticFlowfieldFromJSON,
 } from './staticFlowfieldFile.js';
 
+/** N-158: the world position requestVectorFromStaticFlowfield samples, [x, y] (a double passed to a call is boxed). */
+const STATIC_AT = new Float64Array(2);
+
 /**
  * SST-10: a static flowfield's cells in shared memory, copied there once on the page. Every worker's init message then
  * shares them instead of carrying its own copy: the barrio's fields cost each of its ten init messages about 11 ms to
@@ -458,6 +461,16 @@ export class NavGrid {
    * @param {Object} outVec - Output vector {x, y} to fill (float values in [-1, 1])
    */
   static requestVectorFromStaticFlowfield(name, worldX, worldY, outVec) {
+    // N-158: the position goes through STATIC_AT, and the work is _staticVectorAt's, which takes no double: this stays
+    // small enough for V8 to inline into an entity's tick past its budget (setterBytecodeSize.test.js says why). Called
+    // with its doubles from a tick out of budget (the barrio's walkers, every frame), it boxed both at every call.
+    STATIC_AT[0] = worldX;
+    STATIC_AT[1] = worldY;
+    this._staticVectorAt(name, outVec);
+  }
+
+  /** requestVectorFromStaticFlowfield's work, at the position in STATIC_AT. */
+  static _staticVectorAt(name, outVec) {
     const ff = this._staticFlowfields.get(name);
     if (!ff) {
       outVec.x = 0;
@@ -465,8 +478,8 @@ export class NavGrid {
       return;
     }
 
-    const cellX = Math.floor(worldX / ff.cellSize);
-    const cellY = Math.floor(worldY / ff.cellSize);
+    const cellX = Math.floor(STATIC_AT[0] / ff.cellSize);
+    const cellY = Math.floor(STATIC_AT[1] / ff.cellSize);
 
     if (cellX < 0 || cellX >= ff.gridWidth || cellY < 0 || cellY >= ff.gridHeight) {
       outVec.x = 0;
