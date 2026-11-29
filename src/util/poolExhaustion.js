@@ -9,8 +9,9 @@
  *   [2 * T]        warned flag for the joint pool (T = entity type count)
  *   [2 * T + 1]    joint creations that found it empty
  *
- * Only the failure path touches it: two Atomics ops, no allocation after the
- * first warning's message string.
+ * Only the failure path touches it: the count's add and a load of the flag once
+ * it is set (an exchange only until then), no allocation after the first
+ * warning's message string.
  */
 
 let view = new Int32Array(0);
@@ -43,6 +44,9 @@ function firstToWarn(slot, key) {
     return true;
   }
   Atomics.add(view, slot + 1, 1);
+  // Once one thread warned, a load says so: the exchange, bound to fail, would still take the flag's cache line from
+  // every other thread on each failed spawn (E-588: a fight's muzzle flashes into a full pool).
+  if (Atomics.load(view, slot) !== 0) return false;
   return Atomics.compareExchange(view, slot, 0, 1) === 0;
 }
 
