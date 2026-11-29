@@ -6,6 +6,43 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 29 November 2026 — Draw the Middle First
+
+**A sprite's solid middle no longer pays for its soft edges.** bunnyMark on WebGPU spent most of its GPU time in the
+opaque pass, and the reason was not the pass but the depth buffer under it: Chrome's WebGPU keeps depth as a 32-bit float
+on Windows, and a draw that discards pixels loses the GPU's early depth test on a float buffer. So now every frame's
+largest solid rectangle is found when the atlas is built, and the opaque pass draws just that rectangle with no discard,
+while the blended pass draws the soft edges over it as before. WebGPU on a GTX 1650 went from 9.5 to 4.4 ms of GPU a
+frame at 250 000 bunnies, and from 19 to 29 frames a second on an integrated Radeon (E-576). The same trick on WebGL
+took the Radeon from 20 to 33 frames a second, because that GPU pays for every discard no matter the depth format
+(E-577). Where the sprites fit 16 bits, WebGPU's canvas now uses a 16-bit depth, which NVIDIA reads and writes faster:
+a crowd covering the screen ten times went from 10.5 to 5.9 ms on the GTX (E-578). Every picture stayed the same, pixel
+for pixel, on both GPUs and both backends.
+
+**How many people fit.** Predator's crowd knob used to stop at 2.5, where its 57 600 entities still fit 16-bit ids, and
+it passed every rule there, so the real limit was unknown. The knob now goes to 5, with 32-bit ids, Box2D's memory and
+its command ring growing with the crowd. The answer is 2.6: about 59 000 entities at 60 frames a second, every worker
+inside its budget. Past that, it is not the average that breaks but the fierce battles: when the soldiers really fight,
+logic's slow frames reach 24 to 33 ms (E-546, E-583). Two things fell out of the search: 32-bit ids cost logic 13 to
+18 % against 16-bit ones in the same battle (E-582), and Box2D quietly drops contact events past 10 000 a step (N-474).
+
+**Box2D, again.** The step's finish stopped reading an island for every body that keeps its island awake, and the
+fields of a shape the finish touches now sit together in one cache line: physics -7 % in a big fresh battle,
+bit-identical (E-323). The tree of moving shapes rebuilds a fifth faster after I learned that wasm's float min and max
+run as little branchy sequences in V8; four of them per shape on a dependent chain was most of the partition (E-580).
+
+**Bugs the lights still had.** In a flat view with walls and the light drawn below the canvas's size, a lit wall's
+light spilled a texel or two onto the dark floor round it; the entities now mark the canvas's stencil in a draw of their
+own, and the light's edges read it (N-299). A screen pass on WebGL drew both halves of the light on every pixel in
+oblique scenes, so the scene came out much darker than without the pass (N-473).
+
+**Things I believed that were not true.** Sub-millisecond waits in Chrome sleep; they do not spin, and a wait of a
+millisecond or more ends half a millisecond late, not fifteen: that was Node (E-581). A function stuck below V8's top
+compiler in Predator was not a V8 problem but a function that runs only in a battle's first seconds (E-292). Plain fields
+a game sets in `onSpawned` live on one logic worker's object only, and the worker that ticks an entity changes as
+entities come and go; the docs said so, but nothing warned. Now the debug build does (N-471). And the cache lines I
+suspected two workers of fighting over cost less than 0.03 ms a frame each (E-437, E-439, E-440).
+
 ## Saturday 28 November 2026 (afternoon) — One Sun, and WebGL by Default
 
 **The sun has one shadow model now.** A volume's shadow on the cheap shadow layer was shorter than the same shadow in
