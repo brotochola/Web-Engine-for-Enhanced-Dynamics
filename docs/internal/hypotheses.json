@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-28",
+  "updated": "2026-11-29",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -26576,13 +26576,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2097"
+      ],
       "refs": [],
-      "result": "",
+      "result": "Light-edge composite five draws to three with dual-source blending (a marked Pixi blend patch); faster in every scene on both GPUs and backends; byte-identical",
       "date": "2026-11-28",
       "id": "E-575",
       "title": "The light-edge composite draws each unshaded half after its light half: dual-source blending would fold them into one draw each (5 draws to 3), saving about the unshaded halves' 0.17-0.29 ms a frame in the barrio, at ±1 a channel where an unshaded colour is added (one rounding instead of two)",
-      "status": "open",
+      "status": "kept",
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-28 by the E-573 agent (R-2093); WEBGL_blend_func_extended is offered by both Chromes here; WebGPU needs its 'dual-source-blending' feature and a Pixi blend patch; the owner accepts tolerance gates for speed (memory: speed over exactness)",
@@ -46112,6 +46114,20 @@
         "c3511aa2",
         "1792d9d7",
         "7e810172"
+      ]
+    },
+    {
+      "id": "R-2097",
+      "date": "2026-11-29",
+      "time": "00:29",
+      "timeFrom": "recorded",
+      "title": "Kept: each light half draws its unshaded half with it where the backend blends with two sources, five draws to three; the barrio's composite 0.72 -> 0.59 ms (Radeon), 0.66 -> 0.51 (GTX 1650), Predator light3d 1.01 -> 0.78 (Radeon); pictures identical (the ±1 gate never needed)",
+      "verdict": "kept",
+      "text": "The E-573 agent built E-575 on opt/e575 from main 3ded9ad1 (71a68e79 compareCaptures --tolerance-at unshaded: side A's unshaded target read back, differences up to --tolerance allowed only where it holds colour; eccebc9f a marked Pixi patch in scripts/buildPixi.mjs (patchPixiDualSource): a 'weed-multiply-add' blend (colour = src0 + dst x src1, alpha = src0), in WebGL's map where WEBGL_blend_func_extended exists and always in WebGPU's table, State id 11 so WebGPU pipeline keys don't collide; insertVersion moves #extension lines after #version, programs without one byte for byte as before; requestGpuDevice.js asks for 'dual-source-blending' where the adapter has it; 38428dcf the composite: each light half has a hidden twin (lightUnshadedFloor, lightUnshadedEntity) drawn instead of it while the unshaded layer is drawn and the lighting layer multiplies, the unshaded host hidden: five draws to three; without dual-source blending or with another blend on the lighting layer the two-draw path; a step after the twins puts WebGL's blend function back to normal), merged. No API change.\n- **Found and fixed on the way:** Pixi sets a blend function only for draws that blend, so the twins' SRC1 factors stayed in the GL context and the next frame's two-target G-buffer passes broke under EXT_blend_func_extended's draw-buffer limit (houseLight 0.5 entity pixels off by 1-8, the barrio's roofs gained sun shadows); the reset step and its test.\n- **Pictures** (compareCaptures --vs 3ded9ad1 --headless --tolerance 1 --tolerance-at unshaded, WebGL and WebGPU): unshadedStressScene still=1 (335 965 / 329 636 unshaded pixels) byte-identical on both backends; houseLight 22 h at 0.5 identical; houseLight 22 h and faceLight at 1, faceLight 0.5, light3dCompare still=1, dxCapture default and 22 h identical; the barrio (13 h, 22 h, dayMinutes=0&people=0) right by eye on both backends, its counts at main-against-main noise. The twins draw in unshadedStress, houseLight 0.5 and the barrio on both backends.\n- **The composite's draws, ms a frame, twins off -> on (same tree), ABBA, 2 rounds a side:** WebGL (glFrameRecorder --gpu-draws) GTX 1650 (390-885 MHz, P0 in Predator) / Radeon (Vega, Ryzen 7 4800H): barrio 13 h 0.663 -> 0.506 / 0.722 -> 0.585; barrio 22 h 0.497 -> 0.424 / 0.706 -> 0.573; houseLight 22 h res 0.5 0.770 -> 0.692 / 0.534 -> 0.406; Predator crowd 2.5 light3d 22 h 0.376 -> 0.257 / 1.007 -> 0.783; unshadedStressScene 0.684 -> 0.396 / 1.090 -> 0.754. WebGPU (webgpuFrameRecorder --split-passes): unshadedStress 0.649 -> 0.389 / 1.187 -> 0.785; houseLight 0.5 0.728 -> 0.686 (clock-noisy) / 0.590 -> 0.509. Predator's Radeon frame GPU total 15.59 -> 15.53 ms.\n- Tests on 38428dcf: node 3762/0, demos 149/0. Found: the barrio throws on WebGPU on main (N-470). N-299 is not made harder (the twins sit under the same stencil steps as the halves).",
+      "commits": [
+        "71a68e79",
+        "eccebc9f",
+        "38428dcf"
       ]
     }
   ],
