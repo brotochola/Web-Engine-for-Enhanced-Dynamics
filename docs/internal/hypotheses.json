@@ -26387,13 +26387,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2098"
+      ],
       "refs": [],
-      "result": "",
+      "result": "WebGPU keyed pack by row: light3d Radeon 3.00/3.13 -> 1.76/1.69 ms, GTX 1650 1.55/1.20 -> 0.91/0.67; pictures identical in 13 stills",
       "date": "2026-11-28",
       "id": "E-567",
       "title": "The keyed pack has no by-row path on WebGPU: it gathers 16 bytes of pose a row in draw order (Predator light3d 2.2 ms a call against WebGL's 1.6)",
-      "status": "open",
+      "status": "kept",
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-28 by the E-193 agent (R-2070): instancedSpriteBatch.js takes the by-row keyed path only when !useWebGpu",
@@ -46128,6 +46130,20 @@
         "71a68e79",
         "eccebc9f",
         "38428dcf"
+      ]
+    },
+    {
+      "id": "R-2098",
+      "date": "2026-11-29",
+      "time": "00:54",
+      "timeFrom": "recorded",
+      "title": "Kept: WebGPU draws keyed frames by queue row as WebGL does (Predator crowd 2.5 light3d keyed pack Radeon 3.0 -> 1.7 ms a call, GTX 1650 1.4 -> 0.8; now under WebGL's); bunnyMark's frames without a painter's list pay +0.27 ms of renderer on the Radeon (under the floor)",
+      "verdict": "kept",
+      "text": "An agent did E-567 on opt/e567 from main 7e810172 (34913574 keyedPackProbe times the whole keyed upload and counts frames drawn by row, --channel chrome; 1623c2b0 bunnyMark ?posesByRow=0; aa294e17 the change), merged. No wasm, no API change.\n- **Why it was WebGL-only:** WebGL drew by row through a pose texture filled by the statics helper's make and upload; WebGPU had no storage equivalent, no WGSL by-row programs, and E-569's opaque pass read only the pose-stream layout, so instancedSpriteBatch gated by-row on !useWebGpu. Nothing in the hardware stopped it (E-569 already binds the batch's streams as storage).\n- **The change:** the queue's pose columns copied into four blocks as on WebGL and written into one storage buffer (a statics-helper hook writeBlocks, pixiWorker._writeBlocksGpu: four queue.writeBuffer ranges); spriteRowsWgsl (spriteIndexed.js) rewrites any indexed WGSL after its other edits (input aInstRow, the pose from uPoses at group 2 binding 7, POSES_BINDING) for the colour program, the edge and vertex-depth twins and every light pass; opaqueSlotsVertexWgsl reads each draw slot's row from the row stream then the pose at that row; instancedSpriteIndexedGpuProgram and instancedSpriteOpaqueGpuProgram take a poses option; a by-row batch on WebGPU draws one keyed layout with the opaque pass; renderer.keyedPosesByRow's comment now covers both backends. Tests: N-202's stale-pose check, the G-buffer split rule and the Pixi keyed G-buffer test also on WebGPU by row; WGSL, layout and opaque-pass tests in opaquePassWebgpu.test.js. All 69 distinct WGSL modules a WebGPU keyed batch can build compile in Chrome's WebGPU on the GTX 1650 (22 by row).\n- **Before -> after** (keyedPackProbe, Predator crowd 2.5, fresh battles, WebGPU, alternated in one tree, before = ?posesByRow=0): light3d Radeon (Vega, Ryzen 7 4800H) the pack a call 3.00, 3.13 -> 1.76, 1.69 ms, the whole keyed upload a frame 6.93, 7.36 -> 5.50, 5.40; texalternate as marked 2.77, 3.53 -> 1.76, 2.17, texture-only marks cleared 2.42, 3.18 -> 1.38, 1.71; light3d GTX 1650 the pack 1.55, 1.20 -> 0.91, 0.67, upload 3.94, 3.24 -> 3.46, 2.36; night zoom 1 Radeon 0.256, 0.255 -> 0.116, 0.352 (the second a busier frame, 10 700 rows against 8 000), texalternate 0.290, 0.243 -> 0.117, 0.221; GTX 0.134, 0.265 -> 0.075, 0.073. Every by-row run drew all its keyed frames by row. WebGL today on the Radeon in light3d: 2.67 ms a call (about 48 000 rows), upload 8.3 ms.\n- **Renderer sitting** (runPredatorAbab --vs HEAD --query \"crowd=2.5&light3d=1&backend=webgpu\" --query-a posesByRow=0 --owner renderer, 4 pairs, from the save, GTX 1650): NEUTRAL, renderer 4.333 -> 4.073 ms (under the floor), pre-render 5.76 -> 5.12, physics 7.20 -> 6.41 (worse 1/4), load keys level: judged by the probe.\n- **bunnyMark 250 000, WebGPU** (no painter's list, nothing to save, 1 MB more written a frame): GTX 1650 GPU 9.48 -> 9.50 ms, 60 fps both, renderer 5.34, 5.57 -> 5.35, 5.46; Radeon GPU 45.2, 45.4 -> 45.5, 45.7, drawn 19.3, 19.2 -> 19.3, 19.5, renderer 4.28, 4.24 -> 4.52, 4.54 (+0.27 ms, under the floor).\n- Pictures (compareCaptures --vs 7e810172 --headless): 13 stills 0 px (WebGPU dxCapture default and hour=22, houseLight hour=22, faceLight, light3dCompare still=1, particleCapture, keyedPackStress keyed and bands=1, bunnyMark still 20 000 and 250 000; WebGL dxCapture, keyedPackStress keyed, bunnyMark 250 000). Tests: node 3774/0, demos 149/0.\n- Open: frames with no painter's list (bunnyMark) pay a little by row on both backends (the row stream 0..n-1 re-sent every frame plus the pose columns' copy): skip the row stream's upload when unchanged, or read the row from the instance index there.",
+      "commits": [
+        "34913574",
+        "1623c2b0",
+        "aa294e17"
       ]
     }
   ],
