@@ -56,7 +56,7 @@ import { SPATIAL_DEFAULTS } from '../util/configDefaults.js';
 import { EntityIdArray, SPATIAL_STAMP_FRAME_MASK } from '../util/entityIdWidth.js';
 import { bindSpatialGather, bindSpatialPublish } from './spatialPublishClient.js';
 import { SPATIAL_MAX_CELL_RADIUS } from '../util/spatialPublishMemory.js';
-import { getColliderBounds as getColliderBoundsImport, getCellRange as getCellRangeImport, _boundsResult as _boundsResultImport, _cellRangeResult as _cellRangeResultImport, SHAPE_CIRCLE as SHAPE_CIRCLEImport, SHAPE_BOX as SHAPE_BOXImport } from '../util/colliderUtils.js';
+import { getColliderBounds as getColliderBoundsImport, _boundsResult as _boundsResultImport, SHAPE_CIRCLE as SHAPE_CIRCLEImport, SHAPE_BOX as SHAPE_BOXImport } from '../util/colliderUtils.js';
 import { readMovedBodiesHeader, copyMovedBodies } from '../box2d/box2dMovedBodies.js';
 import { tickBucketPhase } from '../util/logicOwner.js';
 import { addWaitMs, noteWaitEnd } from '../util/waitMeter.js';
@@ -73,9 +73,7 @@ const SpriteRenderer = SpriteRendererImport;
 const LightEmitter = LightEmitterImport;
 const Grid = GridImport;
 const getColliderBounds = getColliderBoundsImport;
-const getCellRange = getCellRangeImport;
 const _boundsResult = _boundsResultImport;
-const _cellRangeResult = _cellRangeResultImport;
 const SHAPE_CIRCLE = SHAPE_CIRCLEImport;
 const SHAPE_BOX = SHAPE_BOXImport;
 
@@ -1391,11 +1389,16 @@ class SpatialWorker extends AbstractWorker {
         s |= MV_OWNED;
       }
 
-      getCellRange(posX, posY, halfW, halfH, invCellSize, maxCol, maxRow, _cellRangeResult);
-      const minCol = _cellRangeResult.minCol;
-      const maxColBB = _cellRangeResult.maxCol;
-      const minRow = _cellRangeResult.minRow;
-      const maxRowBB = _cellRangeResult.maxRow;
+      // getCellRange's arithmetic in locals, as rebuildOwnedRows has it (E-471). N-158: the call, which TurboFan leaves
+      // out of this loop, boxed its four doubles at every entity.
+      const c0 = ((posX - halfW) * invCellSize) | 0;
+      const c1 = ((posX + halfW) * invCellSize) | 0;
+      const r0 = ((posY - halfH) * invCellSize) | 0;
+      const r1 = ((posY + halfH) * invCellSize) | 0;
+      const minCol = c0 < 0 ? 0 : c0 > maxCol ? maxCol : c0;
+      const maxColBB = c1 < 0 ? 0 : c1 > maxCol ? maxCol : c1;
+      const minRow = r0 < 0 ? 0 : r0 > maxRow ? maxRow : r0;
+      const maxRowBB = r1 < 0 ? 0 : r1 > maxRow ? maxRow : r1;
       const r4 = i * 4;
       range[r4] = minCol;
       range[r4 + 1] = maxColBB;
@@ -1766,11 +1769,15 @@ class SpatialWorker extends AbstractWorker {
             let homeRow = (Math.fround(posY) * invCellSize) | 0;
             homeRow = homeRow < 0 ? 0 : homeRow > maxRow ? maxRow : homeRow;
             if (rowOwnership[homeRow] === workerId) ns |= MV_OWNED;
-            getCellRange(posX, posY, halfW, halfH, invCellSize, maxCol, maxRow, _cellRangeResult);
-            minCol = _cellRangeResult.minCol;
-            maxColBB = _cellRangeResult.maxCol;
-            minRow = _cellRangeResult.minRow;
-            maxRowBB = _cellRangeResult.maxRow;
+            // getCellRange's arithmetic, as above (N-158: the call boxed its four doubles at every changed entity).
+            const c0 = ((posX - halfW) * invCellSize) | 0;
+            const c1 = ((posX + halfW) * invCellSize) | 0;
+            const r0 = ((posY - halfH) * invCellSize) | 0;
+            const r1 = ((posY + halfH) * invCellSize) | 0;
+            minCol = c0 < 0 ? 0 : c0 > maxCol ? maxCol : c0;
+            maxColBB = c1 < 0 ? 0 : c1 > maxCol ? maxCol : c1;
+            minRow = r0 < 0 ? 0 : r0 > maxRow ? maxRow : r0;
+            maxRowBB = r1 < 0 ? 0 : r1 > maxRow ? maxRow : r1;
             for (let row = minRow; row <= maxRowBB; row++) {
               if (rowOwnership[row] !== workerId) continue;
               // E-136, as in rebuildOwnedRows (the field at once: a spent state returns early).

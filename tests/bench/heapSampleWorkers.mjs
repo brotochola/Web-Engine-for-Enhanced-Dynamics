@@ -11,6 +11,14 @@
  * `--root <dir>` serves another checkout (a worktree, which has no node_modules of its own), so one script samples
  * both sides of a change, base and branch, with the same scene and flags.
  *
+ * `--headed` opens a window (where the bench's windows open, benchWindow.mjs) instead of running headless: a visible
+ * page tiers as the game does, and draws on the GPU (WebGPU scenes need it). Sound is muted either way.
+ *
+ * `--callers N`: each site's callers as the chain of its N nearest (caller < its caller < …), not the caller alone, for
+ * a site reached through a library's shared code (Pixi's event emitter, its bind calls).
+ *
+ * `main-thread` among --workers samples the page's own thread too (the scene's loop and input), reported as `main`.
+ *
  * From Git Bash set MSYS_NO_PATHCONV=1, as for the benchmark runner. Prints, per
  * worker, the top allocating functions in KB/s and their callers. Sampling, so a
  * site is accurate to about samplingInterval (1 KB) per sample; compare totals
@@ -30,6 +38,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
+import { benchWindowArgs } from './benchWindow.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -83,7 +92,7 @@ function readFrameTotals(page) {
 
 const args = parseArgs(process.argv.slice(2));
 if (!args.scene || !args['scene-export'] || !args.workers) {
-  console.error('usage: heapSampleWorkers.mjs --scene <module> --scene-export <Class> --workers <a,b> [--query k=v] [--warmup-ms N] [--sample-ms N] [--root dir] [--output file]');
+  console.error('usage: heapSampleWorkers.mjs --scene <module> --scene-export <Class> --workers <a,b> [--query k=v] [--warmup-ms N] [--sample-ms N] [--root dir] [--headed] [--callers N] [--output file]');
   process.exit(2);
 }
 const sceneModule = args.scene;
@@ -95,9 +104,11 @@ const sampleMs = Number(args['sample-ms'] ?? 8000);
 // --root: the tree whose src/ and scenes are served (default this checkout).
 const serveRoot = typeof args.root === 'string' ? path.resolve(args.root) : repoRoot;
 const server = await createStaticBenchmarkServer(serveRoot);
-const launchArgs = ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'];
+const headed = Boolean(args.headed);
+const launchArgs = ['--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'];
 if (os.platform() === 'win32') launchArgs.push('--disable-features=CalculateNativeWinOcclusion');
-const browser = await chromium.launch({ channel: 'chrome', headless: true, args: launchArgs });
+if (headed) launchArgs.push(...benchWindowArgs());
+const browser = await chromium.launch({ channel: 'chrome', headless: !headed, args: launchArgs });
 try {
   const page = await browser.newPage();
   page.on('pageerror', (e) => console.error('[page error]', e.message));
@@ -116,7 +127,10 @@ try {
     if (m.error) p.reject(new Error(m.error.message));
     else p.resolve(m.result);
   });
+  // `main-thread` in --workers: the page's own thread too (the scene's loop, input), through the page's session.
+  const MAIN = 'main-thread';
   const sendTo = (sessionId, method, params = {}) => {
+    if (sessionId === MAIN) return cdp.send(method, params);
     const id = nextId++;
     return new Promise((resolve, reject) => {
       pending.set(id, { resolve, reject });
@@ -154,6 +168,7 @@ try {
   run.catch(() => {});
 
   await new Promise((r) => setTimeout(r, warmupMs));
+  if (wanted.includes(MAIN)) sessions.set(MAIN, 'main');
   // Which benchmark worker each session is (logic0, physics, …), for its frame totals.
   const ids = new Map();
   for (const [sid, file] of sessions) {
@@ -191,19 +206,25 @@ try {
     const { profile } = stops[k].value;
     const rows = new Map();
     let total = 0;
-    const walk = (node, parent) => {
+    // The callers a row names: its caller, or with --callers N the chain of its N nearest (caller < its caller < …).
+    const callerDepth = Math.max(1, Number(args.callers) || 1);
+    const chain = [];
+    const walk = (node) => {
       const f = node.callFrame;
       const key = `${f.functionName || '(anonymous)'} ${f.url.replace(/^.*?\/(src|tests|demos)\//, '$1/').replace(/\?.*$/, '')}:${f.lineNumber + 1}`;
       if (node.selfSize > 0) {
         const r = rows.get(key) || { bytes: 0, from: new Map() };
         r.bytes += node.selfSize;
-        r.from.set(parent, (r.from.get(parent) || 0) + node.selfSize);
+        const via = chain.slice(-callerDepth).reverse().join(' < ');
+        r.from.set(via, (r.from.get(via) || 0) + node.selfSize);
         rows.set(key, r);
         total += node.selfSize;
       }
-      for (const c of node.children || []) walk(c, key);
+      chain.push(key);
+      for (const c of node.children || []) walk(c);
+      chain.pop();
     };
-    walk(profile.head, '');
+    walk(profile.head);
     const id = ids.get(sid) || null;
     // A scene with one pre-render names it 'preRender' (workerBenchmarkMetrics.js), not 'preRender0'.
     const key = id === 'preRender0' && framesAtStart && !(id in framesAtStart) ? 'preRender' : id;
