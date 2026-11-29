@@ -72,6 +72,44 @@ test('the sun map made again (a refit as the sun moves, a resize): the light pas
   assert.equal(view.uTex, px.sunMapRT.source, 'the next present shows the new map');
 });
 
+test("the lamps' map made again (a plan of another size): the light pass and a render view showing it let go of the old one first", () => {
+  const px = cloneWorker(shared);
+  const lightPass = new Shader({
+    glProgram: GlProgram.from({ vertex: 'void main() {}', fragment: 'void main() { /* n477 light */ }', name: 'n477-light' }),
+    resources: { uLampMap: Texture.EMPTY.source },
+  });
+  px.lighting.lightingShader = lightPass;
+  px.lighting.lampMapRT = null;
+  px.lighting.lampAtlas = new Float32Array(4);
+  // DBG-5: the lamps' map's render view shows it too.
+  px.pixiApp = { stage: new Container() };
+  px._renderViewMesh = null;
+  const lm = px.lampMap;
+  /** _planLayout's (or _planPacked's) plan for this frame: the atlas's size and a tile's side. */
+  const plan = (width, height) => Object.assign(lm, { planLights: 4, planSize: 64, planPerRow: 1, planWidth: width, planHeight: height });
+  let first = null;
+  let view = null;
+  const warnings = pixiWarnings(() => {
+    plan(256, 64);
+    assert.equal(lm._ensureMap(null), true);
+    first = px.lighting.lampMapRT.source;
+    assert.equal(lightPass.resources.uLampMap, first);
+    px._setRenderView(RENDER_VIEW.LAMP_MAP, 1);
+    px._syncRenderView();
+    view = px._renderViewMesh.shader.resources;
+    assert.equal(view.uTex, first);
+    plan(512, 128);
+    assert.equal(lm._ensureMap(null), true);
+  });
+  assert.deepEqual(warnings, []);
+  assert.equal(first.destroyed, true, 'the old map is destroyed');
+  assert.equal(px.lighting.lampMapRT.width, 512);
+  assert.equal(lightPass.resources.uLampMap, px.lighting.lampMapRT.source);
+  assert.equal(px.lighting.lampMapRT.source.destroyed, false);
+  px._syncRenderView();
+  assert.equal(view.uTex, px.lighting.lampMapRT.source, 'the next present shows the new map');
+});
+
 test("a cached tilemap's target made again at a new canvas size: its sprite's batch groups let go of the old one first", () => {
   const px = cloneWorker(shared);
   px.canvasWidth = 64;
