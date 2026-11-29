@@ -47,9 +47,11 @@ function predatorNumberParam(name, fallback) {
 }
 
 // E-191: `?crowd=<f>` scales the civilians and soldiers spawned (1 by default), so the workers can be loaded past their
-// floors. Their pools hold crowd 1.5's spawn, and grow with the crowd above it (scaling runs, E-224) up to 2.5, where
-// the scene's 57 600 entities still fit 16-bit ids.
-const PREDATOR_CROWD_MAX = 2.5;
+// floors. Their pools hold crowd 1.5's spawn, and grow with the crowd above it (scaling runs, E-224) up to 5: 80 000
+// civilians and soldiers, 97 633 entities. Below crowd 3 the pools fit 16-bit entity ids; from crowd 3 the engine's
+// 'auto' width takes 32-bit ones (E-546), which double the spatial rows: at crowd 5 they and the gather's candidate
+// lists take 770 MB (1 + maxNeighbors ids an entity, each), in the block of Box2D's memory with the render queues.
+const PREDATOR_CROWD_MAX = 5;
 function predatorCrowd() {
   const f = predatorNumberParam('crowd', 1);
   return f > 0 ? Math.min(f, PREDATOR_CROWD_MAX) : 1;
@@ -72,6 +74,24 @@ function predatorSpatialWorkers() {
 const PREDATOR_MIXED_CROWD = predatorSearchParam('mix') === '1';
 const PREDATOR_CIVILIAN_POOL = Math.max(15000, Math.ceil(10000 * predatorCrowd()));
 const PREDATOR_SOLDIER_POOL = Math.max(10000, Math.ceil(6000 * predatorCrowd()));
+
+/**
+ * E-546: Box2D's own memory (physics.wasmMemoryMB) for the crowd, or 0 for the engine's default (128 MB) up to crowd
+ * 1.5. Its heap peaked at about 136 MB at crowd 2.5 (the high water of 549 MB less the 413 MB engine block it holds,
+ * R-1823's runs) and 355 MB at crowd 5 (1 412 MB less 1 057), about 88 MB more a crowd unit as the bodies and their
+ * contacts grow. Up to 2.5 it keeps the 256 MB it had; past 2.5 it gets twice the heap expected, in steps of 64 MB: 384
+ * at crowd 3, 768 at crowd 5. Less is not safe: 512 at crowd 5 left Box2D 91 % full (its warning counts the block), and
+ * running out stops physics. The block comes on top, and the two must fit the 2 GB Box2D's memory can take (1 825 MB at
+ * crowd 5).
+ */
+function predatorBox2dMemoryMB() {
+  const crowd = predatorCrowd();
+  if (crowd <= 1.5) return 0;
+  if (crowd <= 2.5) return 256;
+  const expectedHeapMB = 136 + 88 * (crowd - 2.5);
+  return Math.ceil((2 * expectedHeapMB) / 64) * 64;
+}
+const PREDATOR_BOX2D_MEMORY_MB = predatorBox2dMemoryMB();
 
 function predatorHourPin() {
   const q = predatorSearchParam('hour');
@@ -127,6 +147,9 @@ export class PredatorScene extends WEED.Scene {
     worldWidth: 10000,
     worldHeight: 5000,
     seed: 123456,
+    // E-546: `?entityIdWidth=32` runs the scene on 32-bit entity ids at a crowd whose pools still fit 16-bit ones, to weigh
+    // what the wider ids cost in the same battle; without it the engine's 'auto' takes 32 only once the pools pass 65 535.
+    ...(predatorSearchParam('entityIdWidth') === '32' ? { entityIdWidth: 32 } : {}),
 
     debug: {
       maxDebugDrawEntries: 30192,
@@ -139,6 +162,9 @@ export class PredatorScene extends WEED.Scene {
       // N-325: `?cellSize=<px>` and `?maxEntitiesPerCell=<n>` weigh the grid against the crowds (a cell past its cap
       // leaves the rest of its entities out of every neighbour list; spatial's CELL_OVERFLOW counts them).
       cellSize: Math.trunc(predatorPositiveParam('cellSize', 128)),
+      // E-546: a soldier inside the squad has about 630 entities within its 250 px sight at the spawn, up to 730 (the
+      // squad packs its bodies of radius 10 at one density at any crowd: its radius grows with the root of its count), so
+      // 768 would cut the densest lists at the start; 1024 keeps every one whole.
       maxNeighbors: 1024,
       // Very important: a 128 px cell must hold the densest crowd. At 32 the squad's and the crowd's packed cells
       // overflowed even at crowd 1 (about 2 900 entries a frame left out of every neighbour list, 7 600 at crowd 2.5),
@@ -225,8 +251,10 @@ export class PredatorScene extends WEED.Scene {
     physics: {
       subStepCount: 0,
       // The spawn burst queued about 52 700 commands at once (32 bytes each); since SST-20 its spawns send no SET_TRANSFORM
-      // and it queues about 16 200 (the fixed rotations). 65 536 leaves room for a bigger crowd.
-      commandRingCapacity: 65536,
+      // and it queues about 16 200 (the fixed rotations). 65 536 leaves room for a bigger crowd, up to 2.5: at crowd 5 it
+      // overflowed (E-546: forces and body changes lost, physics at 15 steps a second behind the logic's commands), so
+      // past 2.5 the ring is twice as big (4 MB).
+      commandRingCapacity: predatorCrowd() > 2.5 ? 131072 : 65536,
       // E-319: `?physicsWorkers=<n>` (1 to 8) sets Box2D's thread count, to weigh 3, 4 or more at crowd 2.5.
       numberOfPhysicsWorkers: Math.min(8, Math.max(1, Math.trunc(predatorNumberParam('physicsWorkers', 4)))),
       // E-322: `?awakeReorder=<n>` puts Box2D's awake bodies back in body id order every n steps (0: never); without it,
@@ -235,8 +263,8 @@ export class PredatorScene extends WEED.Scene {
         ? { awakeReorderInterval: Math.max(0, Math.trunc(predatorNumberParam('awakeReorder', 30))) }
         : {}),
       noLimitFPS: predatorNoLimitFPS,
-      // A crowd past 1.5 (scaling runs) needs more than Box2D's default memory for its bodies.
-      ...(predatorCrowd() > 1.5 ? { wasmMemoryMB: 256 } : {}),
+      // A crowd past 1.5 (scaling runs) needs more than Box2D's default memory for its bodies (predatorBox2dMemoryMB).
+      ...(PREDATOR_BOX2D_MEMORY_MB > 0 ? { wasmMemoryMB: PREDATOR_BOX2D_MEMORY_MB } : {}),
 
       gravity: { x: 0, y: 0 },
     },
