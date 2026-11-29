@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { loadPost } from '../bench/publishPoseMicrobench.mjs';
 
 // E-246: publishPose and snapshotPrevPose walk the slots in order and copy runs of bodies with set() when at least 3/4 of
-// the slots hold a body; otherwise they follow the dense list. Either way a slot with a body gets its pose and a slot
-// without one is left alone; a respawn (the epoch moved) still goes through the dense list's generation checks.
+// the slots hold a body (or a quarter in long runs); otherwise they follow the dense list. E-587: after a respawn (the
+// epoch moved) publishPose walks the slots from half of them on, short runs too. Either way a slot with a body gets its
+// pose and a slot without one is left alone, and after a respawn a slot whose body changed is skipped.
 
 const N = 1200;
 const SENTINEL = -7;
@@ -99,6 +100,21 @@ test('E-246: publishPose with few bodies follows the dense list, same result', (
 
 test('E-246: after a respawn the dense list skips a slot whose body changed', () => {
   checkPublished(world(mostly, { epochMoved: true, staleSlot: 12 }), 12);
+});
+
+// E-587: two thirds of the slots with a hole every third one (400 runs of two, as a fight's despawns leave a pool).
+const scattered = (i) => i % 3 !== 1;
+// A third of the slots in runs of one: the dense list's path, after a respawn too.
+const third = (i) => i % 3 === 0;
+
+test('E-587: after a respawn the slot walk over half the slots or more, in short runs, skips a slot whose body changed', () => {
+  checkPublished(world(scattered, { epochMoved: true, staleSlot: 12 }), 12);
+  checkPublished(world(half, { epochMoved: true, staleSlot: 12 }), 12);
+  checkPublished(world(third, { epochMoved: true, staleSlot: 12 }), 12);
+});
+
+test('E-587: without a respawn, short runs over half the slots keep the dense list, same result', () => {
+  checkPublished(world(scattered));
 });
 
 test('E-246: snapshotPrevPose by slot and by list copies x and y of every body only', () => {
