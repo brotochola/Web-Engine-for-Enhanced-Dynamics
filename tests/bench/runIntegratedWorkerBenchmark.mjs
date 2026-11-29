@@ -41,7 +41,13 @@ function formatWorkerConsoleLine(worker) {
       (ex.extraMs > 0 ? ` query wake ${ex.extraMs.toFixed(3)}` : '') +
       ` p50 ${formatHistMs(ex.p50Ms)} p95 ${formatHistMs(ex.p95Ms)}` +
       (ex.p99Ms != null ? ` p99 ${formatHistMs(ex.p99Ms)} max ${formatHistMs(ex.maxMs)}` : '') +
-      (ex.longFrames > 0 ? ` long ${ex.longFrames}` : '');
+      (ex.longFrames > 0 ? ` long ${ex.longFrames}` : '') +
+      // E-581: the bounded waits that blocked in the window, those that ended past their budget, by how much on
+      // average, and those 1 ms or more past it.
+      (ex.waits > 0
+        ? ` | waits ${ex.waits} late ${ex.overruns}` +
+          (ex.overruns > 0 ? ` (mean +${ex.overrunMeanMs.toFixed(2)} ms, ${ex.bigOverruns} by 1 ms or more)` : '')
+        : '');
   }
   if (worker.type === 'preRender' || worker.id === 'preRender' || String(worker.id || '').startsWith('preRender')) {
     if (avg.COLLECT_MS != null) line += ` | COLLECT_MS ${Number(avg.COLLECT_MS).toFixed(3)}`;

@@ -61,3 +61,44 @@ export function waitMeterMs() {
 
 /** The global the IIFE query files add to; tests check both sides agree on it. */
 export const WAIT_METER_GLOBAL_KEY = GLOBAL_KEY;
+
+// E-581: how often a bounded wait (logic's input wait, pre-render's pose wait, Pixi's queue wait, spatial's and physics'
+// waits for logic) ends past its budget, and by how much. In Chrome 158 a sub-millisecond Atomics.wait sleeps, so a
+// wait nobody ends in time runs to the OS timer. Running totals since the worker started, a Float64Array on the global
+// (the physics worker's classic scripts write the same one): [WAIT_TOTAL_WAITS] waits that blocked,
+// [WAIT_TOTAL_OVERRUNS] those that ended more than WAIT_OVERRUN_SLACK_MS past the budget, [WAIT_TOTAL_OVER_MS] the time
+// past it summed over those, [WAIT_TOTAL_BIG] those 1 ms or more past it. Each worker's frame meters copy them to its
+// frame totals slot (frameTotals.js setWaitTotals).
+const TOTALS_KEY = '__weedWaitTotals';
+export const WAIT_TOTAL_WAITS = 0;
+export const WAIT_TOTAL_OVERRUNS = 1;
+export const WAIT_TOTAL_OVER_MS = 2;
+export const WAIT_TOTAL_BIG = 3;
+/** A wait that ends this little past its budget ended on time (the clock read after it, a spin's last turn). */
+export const WAIT_OVERRUN_SLACK_MS = 0.05;
+
+/** This thread's running wait totals (see above). */
+export function waitTotals() {
+  const g = typeof globalThis !== 'undefined' ? globalThis : self;
+  let t = g[TOTALS_KEY];
+  if (!t) {
+    t = new Float64Array(4);
+    g[TOTALS_KEY] = t;
+  }
+  return t;
+}
+
+/** A bounded wait that blocked ended `waitedMs` after it began, against `budgetMs` (E-581). */
+export function noteWaitEnd(waitedMs, budgetMs) {
+  const t = waitTotals();
+  t[WAIT_TOTAL_WAITS] += 1;
+  const over = waitedMs - budgetMs;
+  if (over > WAIT_OVERRUN_SLACK_MS) {
+    t[WAIT_TOTAL_OVERRUNS] += 1;
+    t[WAIT_TOTAL_OVER_MS] += over;
+    if (over >= 1) t[WAIT_TOTAL_BIG] += 1;
+  }
+}
+
+/** The global the physics worker's classic scripts keep their wait totals on (tests check both agree). */
+export const WAIT_TOTALS_GLOBAL_KEY = TOTALS_KEY;
