@@ -24,6 +24,7 @@
  * --gbuf: the light's G-buffer targets too (the face map and the entity ids map, read back from the Pixi worker byte for
  * byte, WebGL or WebGPU), each compared as the canvas is: the texels that differ, the most a channel moves and where
  * (their bounding box). The light pass shows only some of their bits, so a change there can leave the canvas as it was.
+ * --lamp-map: the lamps' shadow map too (E-585: lighting.lampMapRT, its colour texels), compared as --gbuf's targets are.
  * Exit 0 on the verdict asked for, 1 otherwise.
  */
 import fs from 'node:fs';
@@ -59,6 +60,7 @@ function parseCli(argv) {
     else if (arg === '--chrome-arg') opts.chromeArgs.push(next());
     else if (arg === '--channel') opts.channel = next();
     else if (arg === '--gbuf') opts.gbuf = true;
+    else if (arg === '--lamp-map') opts.lampMap = true;
     else if (arg === '--tolerance-at') opts.toleranceAt = next();
     else throw new Error(`compareCaptures: unknown argument ${arg}`);
   }
@@ -106,8 +108,9 @@ async function capture(browser, root, opts, sideQuery) {
     const png = await captureCanvasPng(page);
     let gbuf = null;
     let unshaded = null;
-    const worker = opts.gbuf || opts.toleranceAt ? page.workers().find((w) => w.url().includes('pixiWorker')) : null;
-    if (opts.gbuf) gbuf = worker ? await worker.evaluate(readGbufInWorker, ['face', 'ids']) : { error: 'no Pixi worker' };
+    const worker = opts.gbuf || opts.lampMap || opts.toleranceAt ? page.workers().find((w) => w.url().includes('pixiWorker')) : null;
+    const targets = [...(opts.gbuf ? ['face', 'ids'] : []), ...(opts.lampMap ? ['lamp'] : [])];
+    if (targets.length) gbuf = worker ? await worker.evaluate(readGbufInWorker, targets) : { error: 'no Pixi worker' };
     if (opts.toleranceAt === 'unshaded') {
       const read = worker ? await worker.evaluate(readGbufInWorker, ['unshaded']) : { error: 'no Pixi worker' };
       unshaded = read.error ? read : (read.unshaded ?? null);
@@ -121,8 +124,9 @@ async function capture(browser, root, opts, sideQuery) {
 
 /**
  * Runs in the Pixi worker: the light's targets named (--gbuf: 'face' and 'ids', the G-buffer; --tolerance-at: 'unshaded',
- * the unshaded pass's) as they stand (the last frame's), each RGBA8 texel's bytes in base64, read back exactly: a
- * framebuffer over the texture and readPixels on WebGL, a copy to a mapped buffer on WebGPU.
+ * the unshaded pass's; --lamp-map: 'lamp', the lamps' shadow map) as they stand (the last frame's), each RGBA8 texel's
+ * bytes in base64, read back exactly: a framebuffer over the texture and readPixels on WebGL, a copy to a mapped buffer
+ * on WebGPU.
  * @param {string[]} names
  */
 async function readGbufInWorker(names) {
@@ -131,7 +135,7 @@ async function readGbufInWorker(names) {
   const lighting = px?.lighting;
   if (!r || !lighting) return { error: 'no renderer or lighting in the Pixi worker' };
   const out = {};
-  const targets = { face: lighting.faceRT, ids: lighting.faceIdsRT, unshaded: lighting.unshadedRT };
+  const targets = { face: lighting.faceRT, ids: lighting.faceIdsRT, unshaded: lighting.unshadedRT, lamp: lighting.lampMapRT };
   for (const name of names) {
     const rt = targets[name];
     if (!rt) continue;
@@ -289,7 +293,7 @@ async function main() {
     fs.writeFileSync(path.join(opts.save, 'b.png'), b.png);
   }
   const errors = [...a.errors, ...b.errors];
-  const gbuf = opts.gbuf ? diffGbuf(a.gbuf, b.gbuf) : [];
+  const gbuf = opts.gbuf || opts.lampMap ? diffGbuf(a.gbuf, b.gbuf) : [];
   for (const row of gbuf) if (row.error) errors.push(`G-buffer ${row.name}: ${row.error}`);
   if (opts.toleranceAt === 'unshaded') {
     if (a.unshaded?.error) errors.push(`unshaded target: ${a.unshaded.error}`);
@@ -303,7 +307,8 @@ async function main() {
   const ok = errors.length === 0 && same !== opts.expectDiff;
   const gbufText = gbuf
     .filter((row) => !row.error)
-    .map((row) => `; G-buffer ${row.name}: ${row.differing} of ${row.texels} texels differ (${row.written} written on side A), max delta ${row.maxDelta}` +
+    .map((row) => `; ${row.name === 'lamp' ? 'lamps\' map' : `G-buffer ${row.name}`}: ${row.differing} of ${row.texels} texels differ ` +
+      `(${row.written} written on side A), max delta ${row.maxDelta}` +
       (row.box ? ` in [${row.box.join(', ')}]` : ''))
     .join('');
   const maskText = atMask && !atMask.error
