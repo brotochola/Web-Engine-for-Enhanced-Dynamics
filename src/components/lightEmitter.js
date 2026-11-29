@@ -206,10 +206,7 @@ export class LightEmitter extends Component {
   }
 
   set direction(angle) {
-    // N-158: setDirection's two lines, not a call to it: through the class's static the angle was a heap number at
-    // every set (the flashlight scene's walkers aim each frame: about 12 B a walker a frame).
-    SETTER_ARGS64[0] = angle;
-    setDirectionFromArgs(this.index);
+    LightEmitter.setDirection(this.index, angle);
   }
 
   /**
