@@ -118,6 +118,8 @@
         devChecks: Boolean(options.devChecks),
         // --camera-zoom: min (Camera.minZoom) or a zoom, set once the scene has been created.
         cameraZoom: options.cameraZoom === 'min' || Number(options.cameraZoom) > 0 ? options.cameraZoom : null,
+        // --series-ms: every worker's exact window over each slice of that many ms, from the scene's start (0: none).
+        seriesMs: normalizePositiveInteger(options.seriesMs, 0),
       };
     }
 
@@ -130,6 +132,8 @@
      *   startSnapshot: unknown,
      *   sampleSnapshots: unknown[],
      *   sampleTimer: ReturnType<typeof setInterval> | null,
+     *   seriesSnapshots: unknown[],
+     *   seriesTimer: ReturnType<typeof setInterval> | null,
      * }} */
     let session = null;
 
@@ -143,6 +147,41 @@
       if (!session?.sampleTimer) return;
       clearInterval(session.sampleTimer);
       session.sampleTimer = null;
+    }
+
+    function stopSeries() {
+      if (!session?.seriesTimer) return;
+      clearInterval(session.seriesTimer);
+      session.seriesTimer = null;
+    }
+
+    /**
+     * --series-ms: the run as slices, warm-up included, each with every worker's exact window over it (frames, mean
+     * work, p95, longest, frames of 16 ms or more) and the particle worker's ACTIVE_PARTICLES at the slice's end: where
+     * an emergent scene's load and tails were over time (E-583: Predator's opening fight). t is the slice's end, ms
+     * from the scene's start. Null without the totals or without the option.
+     */
+    function seriesFromSnapshots(snaps, totalsWindow) {
+      if (!totalsWindow || !snaps || snaps.length < 2) return null;
+      const t0 = snaps[0].takenAtMs;
+      const r2 = (x) => (Number.isFinite(x) ? Math.round(x * 100) / 100 : null);
+      const out = [];
+      for (let s = 1; s < snaps.length; s++) {
+        const prev = snaps[s - 1];
+        const cur = snaps[s];
+        const workers = {};
+        let activeParticles = null;
+        for (const w of cur.workers) {
+          const before = prev.workers.find((p) => p.id === w.id);
+          const ex = totalsWindow(before?.totals, w.totals);
+          if (ex) workers[w.id] = [ex.frames, r2(ex.workMs), r2(ex.p95Ms), r2(ex.maxMs), ex.longFrames];
+          if (w.type === 'particle' && w.stats && Number.isFinite(w.stats.ACTIVE_PARTICLES)) {
+            activeParticles = Math.round(w.stats.ACTIVE_PARTICLES);
+          }
+        }
+        out.push({ t: Math.round(cur.takenAtMs - t0), activeParticles, workers });
+      }
+      return { columns: ['frames', 'workMs', 'p95Ms', 'maxMs', 'longFrames'], slices: out };
     }
 
     async function loadModules(sceneModule, sceneExport) {
@@ -304,6 +343,7 @@
      */
     async function prepareIntegratedWorkerBenchmark(options = {}) {
       stopSampling();
+      stopSeries();
       session = null;
 
       const config = normalizeConfig(options);
@@ -434,7 +474,16 @@
         startSnapshot: null,
         sampleSnapshots: [],
         sampleTimer: null,
+        seriesSnapshots: [],
+        seriesTimer: null,
       };
+      if (config.seriesMs > 0 && reader.totalsWindow) {
+        session.seriesSnapshots.push(reader.snapshot(performance.now(), { totals: true }));
+        session.seriesTimer = setInterval(() => {
+          if (!session) return;
+          session.seriesSnapshots.push(session.reader.snapshot(performance.now(), { totals: true }));
+        }, config.seriesMs);
+      }
 
       return {
         ok: true,
@@ -465,6 +514,7 @@
         throw new Error('Benchmark session not prepared');
       }
       stopSampling();
+      stopSeries();
 
       const endSnapshot = session.reader.snapshot(performance.now(), { totals: true });
       const startSnapshot = session.startSnapshot || endSnapshot;
@@ -476,6 +526,9 @@
         session.SceneClass,
         session.scene
       );
+      if (session.config.seriesMs > 0) {
+        result.series = seriesFromSnapshots([...session.seriesSnapshots, endSnapshot], session.reader.totalsWindow);
+      }
 
       globalThis.__WEED_LAST_BENCHMARK__ = result;
       session = null;

@@ -15,7 +15,9 @@ import { PersonComponent } from '../components/personComponent.js';
 
 import { LootableComponent } from '../components/lootableComponent.js';
 
-const { distanceSq2D, Ray, DebugDraw, FSM, FSMState, Transform, GameObject, Collider, NavGrid, Grid, RigidBody } = WEED;
+const {
+  distanceSq2D, Ray, DebugDraw, FSM, FSMState, Transform, GameObject, Collider, NavGrid, Grid, NeighborAggregates, RigidBody,
+} = WEED;
 
 // ==========================================
 // REUSABLE OBJECTS - Zero allocation
@@ -82,8 +84,20 @@ function soldierClassOf(i) {
 // HELPER: Find closest civilian in neighbors
 // ==========================================
 
+/**
+ * Whether soldier i's neighbour list holds a civilian: the spatial publish counts the nearest one it found
+ * (MySoldier.neighborAggregates). Without one, a scan of the list finds nobody.
+ */
+function civilianInSight(i) {
+  return NeighborAggregates.nearestCount[i] !== 0;
+}
+
 /** The closest living civilian among the soldier's neighbours, or -1; its squared distance in TARGET_DIST_SQ[0]. */
 function findClosestCivilian(i) {
+  if (!civilianInSight(i)) {
+    TARGET_DIST_SQ[0] = INF;
+    return -1;
+  }
   const civilianType = Civilian.entityType;
   let bestIndex = -1;
   let bestDistSq = INF;
@@ -120,6 +134,7 @@ function findClosestCivilian(i) {
 
 /** The closest living civilian in line of sight (of the K nearest), or -1; its squared distance in TARGET_DIST_SQ[0]. */
 function findACivilianToShoot(i) {
+  if (!civilianInSight(i)) return -1;
   const civilianType = Civilian.entityType;
   const ownerX = Transform.x[i] + (Collider.offsetX[i] || 0);
   const ownerY = Transform.y[i] + (Collider.offsetY[i] || 0);
