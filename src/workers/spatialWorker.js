@@ -967,18 +967,26 @@ class SpatialWorker extends AbstractWorker {
 
           if (!wroteEntityPos) {
             const baseIdx = i * 4;
-            // E-136: one pose that changed is enough to move the generation this frame.
-            if (
-              !poseChanged &&
-              (entityPosData[baseIdx] !== Math.fround(posX) ||
-                entityPosData[baseIdx + 1] !== Math.fround(posY) ||
-                entityPosData[baseIdx + 2] !== Math.fround(maxHalfExtent))
-            ) {
+            // E-295: the pose is stored only when its bytes change (E-136's generation moves with its value). The pose
+            // lines are shared, four entities a line from either spatial worker's rows, and the other worker's gather
+            // and publish read them: a store of the same value still took the line from that worker's cache.
+            const sx = entityPosData[baseIdx];
+            const sy = entityPosData[baseIdx + 1];
+            const sh = entityPosData[baseIdx + 2];
+            const fx = Math.fround(posX);
+            const fy = Math.fround(posY);
+            const fh = Math.fround(maxHalfExtent);
+            if (sx !== fx || sy !== fy || sh !== fh) {
               poseChanged = true;
+              entityPosData[baseIdx] = fx;
+              entityPosData[baseIdx + 1] = fy;
+              entityPosData[baseIdx + 2] = fh;
+            } else if ((fx === 0 && 1 / fx !== 1 / sx) || (fy === 0 && 1 / fy !== 1 / sy) || (fh === 0 && 1 / fh !== 1 / sh)) {
+              // A zero of the other sign: the same pose, other bytes (stored as before; the rewrite tells them apart).
+              entityPosData[baseIdx] = fx;
+              entityPosData[baseIdx + 1] = fy;
+              entityPosData[baseIdx + 2] = fh;
             }
-            entityPosData[baseIdx] = posX;
-            entityPosData[baseIdx + 1] = posY;
-            entityPosData[baseIdx + 2] = maxHalfExtent;
             wroteEntityPos = true;
           }
 
@@ -989,7 +997,10 @@ class SpatialWorker extends AbstractWorker {
             const localCount = localCounts[cellIndex];
 
             if (localCount < maxPerCell) {
-              gridEntities[cellIndex * cellStride + cellHeader + localCount] = i;
+              // E-295: an id is stored only when the slot holds another, so a cell whose list stayed the same stays in
+              // the cache of the other worker, whose gather reads it across a block's edge.
+              const at = cellIndex * cellStride + cellHeader + localCount;
+              if (gridEntities[at] !== i) gridEntities[at] = i;
               localCounts[cellIndex] = localCount + 1;
             } else {
               overflow++;
@@ -1408,18 +1419,23 @@ class SpatialWorker extends AbstractWorker {
 
         if (!wroteEntityPos) {
           const baseIdx = i * 4;
-          // E-136, as in rebuildOwnedRows.
-          if (
-            !poseChanged &&
-            (entityPosData[baseIdx] !== Math.fround(posX) ||
-              entityPosData[baseIdx + 1] !== Math.fround(posY) ||
-              entityPosData[baseIdx + 2] !== Math.fround(maxHalfExtent))
-          ) {
+          // E-136 and E-295, as in rebuildOwnedRows: stored only when its bytes change.
+          const sx = entityPosData[baseIdx];
+          const sy = entityPosData[baseIdx + 1];
+          const sh = entityPosData[baseIdx + 2];
+          const fx = Math.fround(posX);
+          const fy = Math.fround(posY);
+          const fh = Math.fround(maxHalfExtent);
+          if (sx !== fx || sy !== fy || sh !== fh) {
             poseChanged = true;
+            entityPosData[baseIdx] = fx;
+            entityPosData[baseIdx + 1] = fy;
+            entityPosData[baseIdx + 2] = fh;
+          } else if ((fx === 0 && 1 / fx !== 1 / sx) || (fy === 0 && 1 / fy !== 1 / sy) || (fh === 0 && 1 / fh !== 1 / sh)) {
+            entityPosData[baseIdx] = fx;
+            entityPosData[baseIdx + 1] = fy;
+            entityPosData[baseIdx + 2] = fh;
           }
-          entityPosData[baseIdx] = posX;
-          entityPosData[baseIdx + 1] = posY;
-          entityPosData[baseIdx + 2] = maxHalfExtent;
           wroteEntityPos = true;
         }
 
@@ -1431,7 +1447,9 @@ class SpatialWorker extends AbstractWorker {
           trueCount[cellIndex]++;
 
           if (localCount < Grid.maxEntitiesPerCell) {
-            gridEntities[cellIndex * cellStride + cellHeader + localCount] = i;
+            // E-295, as in rebuildOwnedRows.
+            const at = cellIndex * cellStride + cellHeader + localCount;
+            if (gridEntities[at] !== i) gridEntities[at] = i;
             localCounts[cellIndex] = localCount + 1;
           } else {
             overflow++;
@@ -1772,19 +1790,25 @@ class SpatialWorker extends AbstractWorker {
             maxRowBB = _cellRangeResult.maxRow;
             for (let row = minRow; row <= maxRowBB; row++) {
               if (rowOwnership[row] !== workerId) continue;
-              // E-136, as in rebuildOwnedRows (the field at once: a spent state returns early).
-              if (
-                !poseChanged &&
-                (entityPosData[r4] !== Math.fround(posX) ||
-                  entityPosData[r4 + 1] !== Math.fround(posY) ||
-                  entityPosData[r4 + 2] !== Math.fround(maxHalfExtent))
-              ) {
+              // E-136 and E-295, as in rebuildOwnedRows: stored only when its bytes change (the field at once: a
+              // spent state returns early).
+              const sx = entityPosData[r4];
+              const sy = entityPosData[r4 + 1];
+              const sh = entityPosData[r4 + 2];
+              const fx = Math.fround(posX);
+              const fy = Math.fround(posY);
+              const fh = Math.fround(maxHalfExtent);
+              if (sx !== fx || sy !== fy || sh !== fh) {
                 poseChanged = true;
                 this._poseChanged = true;
+                entityPosData[r4] = fx;
+                entityPosData[r4 + 1] = fy;
+                entityPosData[r4 + 2] = fh;
+              } else if ((fx === 0 && 1 / fx !== 1 / sx) || (fy === 0 && 1 / fy !== 1 / sy) || (fh === 0 && 1 / fh !== 1 / sh)) {
+                entityPosData[r4] = fx;
+                entityPosData[r4 + 1] = fy;
+                entityPosData[r4 + 2] = fh;
               }
-              entityPosData[r4] = posX;
-              entityPosData[r4 + 1] = posY;
-              entityPosData[r4 + 2] = maxHalfExtent;
               break;
             }
           }
