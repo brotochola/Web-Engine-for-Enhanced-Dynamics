@@ -288,31 +288,36 @@ test('the G-buffer in one pass (MRT) writes the face texel at location 0 and the
 // mark in the maps table) and marks only the pixels where they add colour; every other pass keeps its vertices.
 test('the unshaded mask leaves out the instances that cannot be unshaded, in every sprite form and both languages', async () => {
   const { faceUnshadedMaskFragment, unshadedMaskVertex } = await import('../../src/render/faceMap.js');
-  const cut = /& 1u\) == 0u && !twinUnshaded\(twinWindow\(int\(aInstTexId \+ 0\.5\)\)\)\) gl_Position = vec4\(2\.0, 2\.0, 2\.0, 1\.0\);/;
+  const cut = /& 1u\) == 0u && !twinUnshaded\(twinWindow\(int\(aInstTexId \+ 0\.5\)\)\)\) \{\n {4}gl_Position = vec4\(2\.0, 2\.0, 2\.0, 1\.0\);\n {4}return;\n {2}\}/;
   for (const name of ['instancedSprite.vert.glsl']) {
     const plain = faceMapVertex(shader(name), { gbuf: true });
     assert.doesNotMatch(plain, /2\.0, 2\.0, 2\.0, 1\.0/, name);
     const mask = unshadedMaskVertex(plain);
     assert.match(mask, cut, name);
     assert.ok(mask.indexOf('bool twinUnshaded(vec4 win)') < mask.indexOf('void main()'), 'the marks before main');
-    // The cut comes after the place is computed, so the mask covers what the unshaded pass draws.
-    assert.ok(mask.indexOf('gl_Position = vec4(2.0') > mask.indexOf('gl_Position = vec4(clip.xy'), name);
+    // E-400: the cut comes as soon as the texture is known (a cut instance's other work is not done); the others' place is
+    // computed as the unshaded pass's, so the mask covers what it draws.
+    const tid = mask.indexOf('int tid = int(aInstTexId + 0.5);');
+    assert.ok(tid > 0 && mask.indexOf('gl_Position = vec4(2.0') > tid, name);
+    assert.ok(mask.indexOf('gl_Position = vec4(2.0') < mask.indexOf('gl_Position = vec4(clip.xy'), name);
   }
   const vert = faceMapVertex(shader('instancedSprite.vert.glsl'), { gbuf: true });
   assert.match(spriteIndexedVertex(unshadedMaskVertex(vert)), cut, 'indexed');
   assert.match(spriteIndexedVertex(unshadedMaskVertex(vert), { poseBlock: 1024 }), cut, 'by row');
-  assert.throws(() => unshadedMaskVertex('void main() {\n}\n'), /vTileOff/);
+  assert.throws(() => unshadedMaskVertex('void main() {\n}\n'), /tid/);
   // A whole quad, no work a pixel: no discard and no texture read.
   const frag = faceUnshadedMaskFragment();
   assert.doesNotMatch(frag, /discard|texture\(/);
   for (const name of ['instancedSprite.wgsl']) {
     assert.doesNotMatch(faceMapWgsl(shader(name), { gbuf: true, unshaded: true }), /vec4<f32>\(2\.0, 2\.0, 2\.0, 1\.0\)/, name);
     const w = faceMapWgsl(shader(name), { gbuf: true, unshaded: true, unshadedMask: true });
-    assert.match(w, /& 1u\) == 0u && !twinUnshaded\(twinWindow\(tid\)\)\) \{ out\.position = vec4<f32>\(2\.0, 2\.0, 2\.0, 1\.0\); \}/, name);
+    assert.match(w, /& 1u\) == 0u && !twinUnshaded\(twinWindow\(tid\)\)\) \{\n {4}var weedMaskOff: VertexOut;\n {4}weedMaskOff\.position = vec4<f32>\(2\.0, 2\.0, 2\.0, 1\.0\);\n {4}return weedMaskOff;\n {2}\}/, name);
     assert.match(w, /fn mainFragUnshadedMask\(in: VertexOut\)/, name);
-    assert.ok(w.indexOf('out.position = vec4<f32>(2.0') > w.indexOf('out.position = vec4<f32>(clip.xy'), name);
+    const wtid = w.indexOf('let tid = i32(aInstTexId + 0.5);');
+    assert.ok(wtid > 0 && w.indexOf('position = vec4<f32>(2.0') > wtid, name);
+    assert.ok(w.indexOf('position = vec4<f32>(2.0') < w.indexOf('out.position = vec4<f32>(clip.xy'), name);
   }
-  const wcut = /out\.position = vec4<f32>\(2\.0, 2\.0, 2\.0, 1\.0\)/;
+  const wcut = /weedMaskOff\.position = vec4<f32>\(2\.0, 2\.0, 2\.0, 1\.0\)/;
   assert.match(spriteIndexedWgsl(faceMapWgsl(shader('instancedSprite.wgsl'), { gbuf: true, unshadedMask: true })), wcut);
   assert.doesNotMatch(faceMapWgsl(shader('instancedSprite.wgsl'), { unshadedMask: true }), wcut, 'no words, no mask');
 });
