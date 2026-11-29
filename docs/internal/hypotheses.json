@@ -26970,13 +26970,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2187"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "N-477",
       "title": "The lamps' map may keep stale bindings: _pointTilePrograms does not re-point the keyed lamp meshes' uLampTiles, and lampMap.js _ensureMap keeps a debug render view of a released map (N-475's case)",
-      "status": "open",
+      "status": "kept-hygiene",
       "kind": "bug",
       "area": "render",
       "statusText": "Noted 2026-11-29 by the E-585 agent (R-2179) and the N-475 agent (R-2180), read in the code, not reproduced",
@@ -47099,6 +47101,18 @@
         "683decad",
         "ced5ac60",
         "553412d8"
+      ]
+    },
+    {
+      "id": "R-2187",
+      "date": "2026-11-29",
+      "time": "17:59",
+      "timeFrom": "recorded",
+      "title": "Half real: the keyed lamp meshes' uLampTiles cannot go stale (the tile texture is made once at its final size); the DBG-5 render view of a remade lamps' map warned, fixed by releasing the view first (debug views only; pictures identical)",
+      "verdict": "kept-hygiene",
+      "text": "An agent checked N-477 on fix/n477 from ed28c552 (71e742ab, merged). No API change.\n- **Suspect 1 (keyed lamp meshes keep a stale uLampTiles): not real.** The tile texture is made once and never remade: its width is gpu.stampLightIds.length = caps.maxStampLights, fixed in the shared buffer at init; readTiles grows tileData to that size on the first frame, in drawFrameLights before drawFrameShadows, so the texture has its final size before any lamp-map mesh, full or keyed, exists; more lamps remake lampMapRT (E-551's plan), not the tile texture; a resize rebuilds the light pass, not the tiles. A probe on the real worker in Chrome (Predator light3d=1 hour=22, WebGL and WebGPU, about 1 750 keyed draws): the tile texture kept its uid and width 48 through two resizes and three map remakes, every binding on the live texture. _pointTilePrograms still leaves the keyed meshes and lampMapKeyedColumns out, but nothing reaches that today (unchanged).\n- **Suspect 2 (the DBG-5 render view on a released map): real**, debug views only: with the lamp-map view on and the map remade, the warning came from _ensureMap (Node harness 1 BindGroup warning; Chrome Predator 1 on WebGL, textureSource, 2 on WebGPU, textureSource and textureSampler); nothing drew wrong (the next present binds the new map). Fix: _ensureMap binds the new map, calls _unbindRenderView(), then destroys the old one, as c16d3b81 does (with no view on the call returns at once); a test in tests/node/boundTargetRelease.test.js fails without it.\n- **Pictures** (compareCaptures --vs ed28c552, GTX 1650 and Radeon, WebGL and WebGPU): houseLight hour=22 and lampShadowStress still=1 0 px and 0 lamp-map texels in all 8 runs; Predator and the barrio move, main-against-fix within fix-against-fix. demoWarnings --dev-checks on the four scenes, both APIs: no BindGroup warning. Tests: node 3 824/0, demos 149/0.",
+      "commits": [
+        "71e742ab"
       ]
     }
   ],
