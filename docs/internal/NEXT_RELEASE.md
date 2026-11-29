@@ -84,6 +84,15 @@ Since v0.16.0:
   is built, and WebGPU's opaque pass draws that rectangle without a discard. bunnyMark at 250 000 on WebGPU: the GPU's
   time a frame 9.5 to 4.4 ms on a GTX 1650, 45.7 to 27.2 on an integrated Radeon (19 to 29 frames a second). Pictures are
   the same. An atlas baked before this release has no rectangles and draws as before until it is baked again.
+- **Opaque sprites on WebGL skip the discard too** (E-577, N-472): WebGL's opaque pass draws each frame's solid rectangle
+  without a discard, as WebGPU's does. bunnyMark at 250 000 on WebGL on an integrated Radeon: 33 frames a second instead
+  of 20 (the GPU's time a frame 47-56 to 28 ms); a GTX 1650 draws as before. On AMD's integrated GPUs the pass now draws
+  only where it pays (a crowd that covers the screen fewer than about 7 times draws faster without it). Pictures are the
+  same.
+- **Fixed: in a flat view with walls, the light no longer spills round them** (N-299): with `lighting.walls`, the camera
+  straight down or flat, and `lighting.resolution` under 1, a lit wall's light spread a texel or two onto the dark floor
+  round its outline. The entities now mark the canvas in a draw of their own and the light's edges read it (about 0.2 ms
+  of GPU a frame, in those scenes only). Elsewhere pictures are the same.
 - **Box2D's step finishes faster with many awake bodies** (E-323): a body that keeps its island awake no longer reads
   that island, and a shape's fields that the step reads come first. Predator's crowd with fresh battles (about 15 000
   awake bodies): physics 9.6 to 8.8 ms a step. The simulation is bit-identical.
