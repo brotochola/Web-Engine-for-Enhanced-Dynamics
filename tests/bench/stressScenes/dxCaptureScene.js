@@ -10,7 +10,7 @@ const { Scene, Camera, Sun, Decoration, LAYER_KIND, BLEND_MODES } = WEED;
  * the view's centre. A revision without a knob ignores its key, so the defaults compare
  * across revisions, and a knob compares against its own absence.
  *
- * `?posesByRow=0` (renderer.keyedPosesByRow off, E-201). `?hour=` (default 12), `?lights=` (default 8), `?backend=webgpu`, `?walls=1` (lighting.walls: every light sweeps for walls, and none is there to stop it), `?propWalls=1` (N-299: every prop a wall, lighting.walls on), `?lightRes=` (lighting.resolution, default 1), `?night=1` (lighting.sun.night),
+ * `?posesByRow=0` (renderer.keyedPosesByRow off, E-201). `?hour=` (default 12), `?lights=` (default 8), `?backend=webgpu`, `?walls=1` (lighting.walls: every light sweeps for walls, and none is there to stop it), `?propWalls=1` (N-299: every prop a wall, lighting.walls on), `?lightRes=` (lighting.resolution, default 1), `?pitch=` (N-473: camera.pitch, an oblique camera under 90), `?night=1` (lighting.sun.night),
  * `?colors=1` (lighting.sun.colors), `?propSprite=`, `?propAlpha=` and `?propShadow=` (a frame of its own: setSprite({ frame })). `?shade=1`: overlapping black squares on a MESH layer, `?shadeLook=1` with a look
  * shader that passes its RT through, `?shadeAlpha=` (default 1) the layer's alpha, `?shadeMeshAlpha=` (default 1) each
  * mesh's, `?shadeSun=` its alphaBySun (shadow, night, or ramp for { from: 0.1, to: 0.4 }). `?deco=1`: decorations on a
@@ -46,6 +46,8 @@ export const WALLS = queryNumber('walls', 0) === 1;
 export const PROP_WALLS = queryNumber('propWalls', 0) === 1;
 /** N-299: `?lightRes=` lighting.resolution (default 1): under 1, the light drawn at that share of the canvas, stretched. */
 export const LIGHT_RES = queryNumber('lightRes', 1);
+/** N-473: `?pitch=` camera.pitch in degrees (left out: the engine's flat view); under 90 an oblique camera. */
+export const PITCH = queryNumber('pitch', NaN);
 /** E-395: `?fullRows=1` lighting.keyedCasters false, pre-render's full caster rows always (the keyed rows' control). */
 export const FULL_ROWS = queryNumber('fullRows', 0) === 1;
 export const NIGHT = queryNumber('night', 0) === 1;
@@ -102,6 +104,7 @@ export const stressSceneConfig = {
     walls: WALLS ? 1 : 0,
     propWalls: PROP_WALLS ? 1 : 0,
     lightRes: LIGHT_RES,
+    pitch: Number.isFinite(PITCH) ? PITCH : 'flat',
     night: NIGHT ? 1 : 0,
     colors: COLORS ? 1 : 0,
     shade: SHADE ? 1 : 0,
@@ -120,6 +123,7 @@ export class DxCaptureScene extends Scene {
     worldWidth: WORLD_W,
     worldHeight: WORLD_H,
     seed: SEED,
+    ...(Number.isFinite(PITCH) ? { camera: { pitch: PITCH } } : {}),
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 64, maxEntitiesPerCell: 255, noLimitFPS: false },
     logic: { noLimitFPS: false, numberOfLogicWorkers: 1, staggeredUpdates: false },
     physics: { subStepCount: 1, noLimitFPS: false, gravity: { x: 0, y: 0 } },
