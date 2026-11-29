@@ -24411,7 +24411,8 @@
     },
     {
       "records": [
-        "R-1515"
+        "R-1515",
+        "R-2103"
       ],
       "refs": [],
       "id": "SST-20",
@@ -26636,6 +26637,23 @@
       "aliases": [
         "barrio webgpu buffer undefined",
         "instanceRangeDraw setGeometry"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "N-471",
+      "title": "Plain instance fields a game sets in onSpawned for the scene's start spawns live only on logic0's object: an entity ticked by another logic worker may not have them (to verify)",
+      "status": "open",
+      "kind": "bug",
+      "area": "logic",
+      "statusText": "Noted 2026-11-29 by the SST-20 agent (R-2103): before the first frame unpinned scene spawns run onSpawned on logic0; the worker that ticks the entity later has its own JS object",
+      "next": "A test on the real logic workers: a type that sets this.foo in onSpawned (a plain field, not a component column), spawned by the scene before the first frame, ticked on logic1: does tick() see foo? If not: how fields reach the ticking worker today for spawns made later (do they?), what DX-GUARDS warns, and the fix (run the start's onSpawned on the ticking worker, as SST-20's split did, with an rng stream per entity so the world stays the same for any worker count; or carry instance fields to the owner).",
+      "aliases": [
+        "onSpawned fields other worker",
+        "instance fields start spawns"
       ]
     }
   ],
@@ -46201,6 +46219,21 @@
       "title": "Closed, solved by E-322: the awake set is in body-id (slot) order, so the finalize's four threads share at most about 700 lines a step in Predator crowd 2.5 (under 0.05 ms), not the audit's 819-39 400",
       "verdict": "superseded",
       "text": "The E-323 agent measured the premise in a live Predator crowd 2.5 (16 snapshots of the moved list, entity slots in awake order, fresh battle, 15 s warm-up, main 912cc149): about 7 250 moved bodies a step; 99.1 % of consecutive entries climb in slot order, 0.74 % of random pairs out of order (body-id order is slot order in Predator); lines shared between the finalize's 32 blocks median 89 (35-152) against 25 fully sorted; times 8 channels at most about 700 line transfers a step against the audit's 819 to 39 400: under about 0.05 ms. Probe: scratchpad e433/awakeOrderProbe.mjs (not kept)."
+    },
+    {
+      "id": "R-2103",
+      "date": "2026-11-29",
+      "time": "03:13",
+      "timeFrom": "recorded",
+      "title": "Split built, not kept: the start's spawns set up by their owners shorten the world phase 15-30 % (Predator 80 -> 68 ms, barrio 279 -> 195) but every rng-drawn value changes (each worker draws from its own stream); tools kept; identical-world cuts listed",
+      "verdict": "dropped",
+      "text": "An agent built SST-20 on opt/sst20 from main a461ac29 (cd235b17 loadWaterfall launches Chrome with --mute-audio; f90a989d tests/bench/worldSnapshot.mjs: a scene's world hashed at 'world' and 'start', every component column, the lists, pins, free lists, every shared buffer and an in-memory save of every entity, two trees compared name by name; both merged as tools 3d389fd9; 4bf7e3d1 and 41fc910f the split, not kept).\n- **Premise** (source, 3 cold runs, world phase = 'new game' -> 'world'): Predator by night 102 ms on Chrome/GTX 1650 (2.7 % of the first frame), 117 on Chromium/Radeon (2.3 %); by day (light3d=1&hour=12) 93 / 102 ms; the barrio (hour=22, 3 logic workers) 337 / 335 ms (6.9 % / 3.5 %). logic0's CPU trace (Predator by night): 100 ms in the drain, about 45 game code (onSpawned, the FSMs' onEnter), about 55 engine (_spawnAt itself 22 ms, the ring visitor 12.5 ms, 10 of it on the _spawnAt call line, unexplained; mass sync, the shadow-caster row reset, body dirty marks). The barrio's drain 294 ms, mostly game onSpawned (setHull -> convexHull3D 64 ms, attachDecorations 38).\n- **The split** (each spawn handed to the worker that ticks it, set up in ring order there, list updates through each worker's list-update ring, logic0 consuming the range; fallbacks for a range with a despawn or one worker): world phase Predator by night 80 -> 68 ms (Chrome), 95 -> 78 (Chromium); by day 83 -> 67, 100 -> 79; the barrio 279 -> 195, 285 -> 204; first frame within run-to-run noise (barrio 75 / 69 ms sooner, Predator 0-21). Each worker's share costs 1.3-1.5 x per spawn (contention on shared counters: the body-generation epoch's Atomics.add per spawn alone 4.8 ms). Guard (runPredatorAbab --early crowd=2.5, from a save that doesn't go through the split): NEUTRAL. Tests: node 3 792/0, demos 149/0.\n- **Not kept: the world isn't identical.** worldSnapshot, main against the branch: entity ids, active and type lists, pins, free lists, positions identical; every rng()-drawn column differs (each worker has its own rng stream): Predator's civilian sheets, tints, scales, bounds, collider radius (so mass and inertia), light colours, fire flips; the barrio's cars' darkness, pace, beacon phase, people's walk speed and timers. Order: before the first frame, unpinned scene spawns ran on logic0 in call order, pinned ones on their worker; the split keeps the order within each owner, not across owners. A small gain for a behaviour change.\n- Found: the barrio's start already differs between two runs of main (decorations, the cars' light children, the mesh arena, poses). Duplicate SET_TRANSFORMs inside a spawn have been gone since 09e6c553 (R-1515). The agent noted that plain fields set in onSpawned at the start live on logic0's object, so a worker that ticks the entity later doesn't have them: filed as N-471 to verify.\n- Cuts that keep the world identical (if a faster start is wanted): the spawn's class from its ring type id instead of self[className] (about 5 ms in the barrio), extras without a Map (2-3 ms), each class's FSM list once instead of a for-in per spawn (about 2 ms); the 10-20 ms on the _spawnAt call line unexplained.",
+      "commits": [
+        "cd235b17",
+        "f90a989d",
+        "4bf7e3d1",
+        "41fc910f"
+      ]
     }
   ],
   "leads": [
