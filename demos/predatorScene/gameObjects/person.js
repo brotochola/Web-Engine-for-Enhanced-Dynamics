@@ -358,8 +358,9 @@ export class Person extends Lootable {
     }
 
     // Two muzzle sprites facing the shot (its direction turns them: no degree→trig round-trip), and the muzzle's flash.
-    ParticleEmitter.emitPreset(MUZZLE_SPRITE, muzzleX, muzzleY + 1, muzzleHeightPx, 1, shotDirX, shotDirY);
-    ParticleEmitter.emitPreset(MUZZLE_SPRITE, muzzleX, muzzleY + 1, muzzleHeightPx, 1, shotDirX, shotDirY);
+    // One emit of two: the same two sprites as two emits of one (each draws its texture, scales and alpha in turn, into
+    // the next free slot), for one emit's fixed work (E-589).
+    ParticleEmitter.emitPreset(MUZZLE_SPRITE, muzzleX, muzzleY + 1, muzzleHeightPx, 2, shotDirX, shotDirY);
     Flash.spawnPreset(MUZZLE_FLASH, muzzleX, muzzleY, -muzzleHeightPx);
 
     this.shootingSparks(shotDirX, shotDirY, muzzleX, muzzleY, muzzleHeightPx);
