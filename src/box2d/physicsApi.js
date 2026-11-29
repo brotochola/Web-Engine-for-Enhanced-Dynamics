@@ -172,9 +172,9 @@ function createPhysicsApi(Module) {
   const EVENT_BUFFER_GENERATION = 11;
 
   /**
-   * The contact, sensor and hit event views. N-474: the glue grows those buffers to a step's events (they held 10 000 of
-   * a kind, 128 hits, and dropped the rest), so a step that moved them changes the header's buffer generation and the
-   * views are made again here (refreshEventViews, after each step and prime).
+   * The contact, sensor, hit and joint event views. N-474: the glue grows those buffers to a step's events (they held
+   * 10 000 of a kind, 128 hits, and dropped the rest; N-476: 256 joint events), so a step that moved them changes the
+   * header's buffer generation and the views are made again here (refreshEventViews, after each step and prime).
    */
   function bindEventViews(world) {
     const sab = Module.HEAPF32.buffer;
@@ -216,6 +216,11 @@ function createPhysicsApi(Module) {
       sab,
       getSensorEndByteOffset(),
       sensorEventCapacity * contactPairStride,
+    );
+    world._jointEvents = new Int32Array(
+      sab,
+      getJointEventsByteOffset(),
+      getJointEventCapacity(),
     );
   }
 
@@ -280,11 +285,6 @@ function createPhysicsApi(Module) {
     // Stashed so callers can decode world._contactHit / _queryHits without re-querying WASM.
     world._contactHitStride = queryHitStride;
     world._queryHitStride = queryHitStride;
-    world._jointEvents = new Int32Array(
-      sab,
-      getJointEventsByteOffset(),
-      getJointEventCapacity(),
-    );
   }
 
   class JointHandle {
