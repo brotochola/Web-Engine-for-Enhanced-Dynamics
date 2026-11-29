@@ -48,9 +48,10 @@ import {
 } from './faceMap.js';
 import { FRAME_UNSCANNED, TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW, TEX_LUT_SOFT_OR_GLOW, lutBaseFloats } from './frameBase.js';
 import {
-  OPAQUE_FRAME_MASK, OPAQUE_KEYED_ROW_FLOATS, OPAQUE_MAX_ROWS, OPAQUE_POSE_TEXELS, OPAQUE_RECT_FLOATS, OPAQUE_ROW_FLOATS,
-  OPAQUE_SLOT_FLOATS, buildOpaqueRows, opaqueFragment, opaqueFragmentWgsl, opaqueInnerWgsl, opaqueKeyedDepthWgsl, opaquePassPays,
-  opaquePoseTextureRows, opaqueRowVertex, opaqueSlotsVertexWgsl, opaqueVertex, opaqueVertexWgsl,
+  OPAQUE_FRAME_MASK, OPAQUE_INNER_GL_MAX_ROWS, OPAQUE_KEYED_ROW_FLOATS, OPAQUE_MAX_ROWS, OPAQUE_POSE_TEXELS, OPAQUE_RECT_FLOATS,
+  OPAQUE_ROW_FLOATS, OPAQUE_SLOT_FLOATS, buildOpaqueRows, opaqueFragment, opaqueFragmentWgsl, opaqueInnerGlsl, opaqueInnerWgsl,
+  opaqueKeyedDepthWgsl, opaquePassPays, opaquePoseTextureRows, opaqueRowVertex, opaqueSlotsVertexWgsl, opaqueVertex,
+  opaqueVertexWgsl,
 } from './opaquePass.js';
 import {
   GBUF_SPLIT_NONE, GBUF_SPLIT_PIXEL, GBUF_SPLIT_VERTEX, gbufDepthFragment, gbufDepthVertex, gbufDepthWgsl, pixelDepthFragment,
@@ -934,14 +935,19 @@ export class InstancedSpriteBatch {
     this._opKeyedBuffers = null;
     this._opKeyedGeometries = null;
     this._opRowShader = null;
-    // E-576 (opaquePass.js opaqueInnerWgsl): WebGPU's inner draw, the opaque pass without a discard over each frame's solid
-    // rectangle: its programs (split, keyed; null where the sprite source cannot take it), the frames' rectangles a
-    // textureId (setFrameTexels) and the storage buffer they go up in, whether some frame has one (the pass draws the inner
-    // programs then, and its cover counts only the frames they draw), and the frames' solid texels.
+    // E-576 (opaquePass.js opaqueInnerWgsl; E-577 on WebGL, opaqueInnerGlsl): the inner draw, the opaque pass without a
+    // discard over each frame's solid rectangle: its programs (split, keyed; null where the sprite source cannot take
+    // it), the frames' rectangles a textureId (setFrameTexels) and WebGPU's storage buffer they go up in, whether some
+    // frame has one (the pass draws the inner programs then, and its cover counts only the frames they draw), and the
+    // frames' solid texels.
     this._opInnerShader = null;
     this._opInnerRowShader = null;
     this._opRects = new Float32Array(OPAQUE_RECT_FLOATS);
     this._opRectBuffer = null;
+    // E-577: on WebGL the rectangles' record texture (OPAQUE_POSE_TEXELS texels a row), its rows and its label.
+    this._opRectSource = null;
+    this._opRectRows = 0;
+    this._opRectLabel = '';
     this._opInner = false;
     this._opSolid = new Float32Array(0);
     this._opKind = OPAQUE_KIND_POSE;
@@ -1781,7 +1787,62 @@ export class InstancedSpriteBatch {
         },
       });
     }
+    this._makeOpaqueInnerGl(name, textures);
     this._makeOpaqueMeshes(name, true);
+  }
+
+  /**
+   * E-577: the inner draw on WebGL (opaquePass.js opaqueInnerGlsl): the split and by-row programs over the opaque ones'
+   * vertex shaders and the batch's blending fragment shader, their resources and the frames' rectangles' record texture
+   * (setFrameTexels fills it); none on the pixel grid, or with more rows than its depth step leaves room for.
+   */
+  _makeOpaqueInnerGl(name, textures) {
+    const color = this._colorFragment;
+    const split = this.capacity <= OPAQUE_INNER_GL_MAX_ROWS ? opaqueInnerGlsl(opaqueVertex(this._colorVertex), color) : null;
+    if (split === null) return;
+    const r = this.shader.resources;
+    this._opRectLabel = `${name}-opaque-rects`;
+    this._opRectRows = 1;
+    this._opRectSource = textures.make(new Uint32Array(OPAQUE_POSE_TEXELS * 4), OPAQUE_POSE_TEXELS, 1, this._opRectLabel);
+    this._opInnerShader = new Shader({
+      glProgram: glProgramFrom(GlProgram, split, color, `${name}-opaque-inner`),
+      resources: {
+        uTexture: r.uTexture, uSampler: r.uSampler, uTexLut: r.uTexLut, uniforms: r.uniforms, uOpPoses: this._opPoseSource,
+        uOpRects: this._opRectSource,
+      },
+    });
+    const rows = this._opRowShader !== null ? opaqueInnerGlsl(opaqueRowVertex(this._colorRowVertex, true), color) : null;
+    if (rows !== null) {
+      const rr = this._rowShader.resources;
+      this._opInnerRowShader = new Shader({
+        glProgram: glProgramFrom(GlProgram, rows, color, `${name}-opaque-rows-inner`),
+        resources: {
+          uTexture: rr.uTexture, uSampler: rr.uSampler, uTexLut: rr.uTexLut, uniforms: rr.uniforms, uStatics: rr.uStatics, uPoses: rr.uPoses,
+          uOpRects: this._opRectSource,
+        },
+      });
+    }
+  }
+
+  /**
+   * E-577: the frames' rectangles into WebGL's record texture, OPAQUE_POSE_TEXELS a row (a texel each: the floats' bits),
+   * a new texture where they need more rows than it has.
+   * @param {Float32Array} rects
+   */
+  _uploadOpaqueRectsGl(rects) {
+    const width = OPAQUE_POSE_TEXELS;
+    const rows = Math.max(1, Math.ceil(rects.length / (OPAQUE_RECT_FLOATS * width)));
+    const bits = new Uint32Array(rows * width * 4);
+    bits.set(new Uint32Array(rects.buffer, rects.byteOffset, rects.length));
+    const textures = this._opTextures;
+    if (rows !== this._opRectRows || typeof textures.upload !== 'function') {
+      this._opRectRows = rows;
+      this._opRectSource = textures.make(bits, width, rows, this._opRectLabel);
+      this._opInnerShader.resources.uOpRects = this._opRectSource;
+      if (this._opInnerRowShader !== null) this._opInnerRowShader.resources.uOpRects = this._opRectSource;
+    } else {
+      textures.upload(this._opRectSource, bits, width, rows, 0, rows);
+    }
   }
 
   /**
@@ -1928,11 +1989,11 @@ export class InstancedSpriteBatch {
    * E-448: what each textureId's frame's texels hold (textureLutTexels of the LUT this batch draws with), which the opaque
    * pass reads to choose its rows; an empty table (or none) keeps every row out. With `solid` (textureLutSolid), each
    * frame's solid texels, by which a frame's rows say whether the pass pays (setOpaqueView). E-576: with `rects`
-   * (textureLutSolidRects), each frame's largest solid rectangle: where some frame has one, WebGPU's pass draws its inner
-   * programs over them (opaquePass.js opaqueInnerWgsl), and the cover counts the solid texels of the frames it draws (a
-   * rectangle past its insets), as the pass's cost was measured by them (opaquePassPays); counted by the rectangles'
-   * areas, a third smaller in bunnyMark's frame, keyedPackStressScene (20 000 at scale 1) refused the pass and drew 3.30 ms
-   * a frame on the GTX 1650 instead of 1.89 with it.
+   * (textureLutSolidRects), each frame's largest solid rectangle: where some frame has one, the pass draws its inner
+   * programs over them (opaquePass.js opaqueInnerWgsl, E-577 on WebGL opaqueInnerGlsl), and the cover counts the solid
+   * texels of the frames it draws (a rectangle past its insets), as the pass's cost was measured by them (opaquePassPays);
+   * counted by the rectangles' areas, a third smaller in bunnyMark's frame, keyedPackStressScene (20 000 at scale 1) refused
+   * the pass and drew 3.30 ms a frame on the GTX 1650 instead of 1.89 with it.
    * @param {Uint8Array|null} texels
    * @param {Float32Array|null} [solid]
    * @param {{ rects: Float32Array, area: Float32Array }|null} [rects]
@@ -1942,11 +2003,12 @@ export class InstancedSpriteBatch {
     this._opSolid = solid instanceof Float32Array ? solid : new Float32Array(0);
     // E-576: with the inner draw's programs and some frame's solid rectangle, the pass draws them, over the rectangles.
     const area = rects !== null && rects.area instanceof Float32Array ? rects.area : null;
-    this._opInner = this._opRectBuffer !== null && area !== null && rects.rects instanceof Float32Array && area.some((a) => a > 0);
+    this._opInner = this._opInnerShader !== null && area !== null && rects.rects instanceof Float32Array && area.some((a) => a > 0);
     this._opArea = this._opSolid;
     if (this._opInner) {
       this._opRects = rects.rects;
-      this._opRectBuffer.data = this._opRects;
+      if (this._opRectBuffer !== null) this._opRectBuffer.data = this._opRects;
+      else this._uploadOpaqueRectsGl(this._opRects);
       if (this._opSolid.length > 0) {
         const solid = this._opSolid;
         const cover = new Float32Array(solid.length);
