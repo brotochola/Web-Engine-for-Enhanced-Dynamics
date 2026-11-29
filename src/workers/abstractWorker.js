@@ -39,14 +39,14 @@ import { TileMap } from '../core/tileMap.js';
 import { Ray } from '../core/ray.js';
 import { LiquidFun } from '../core/liquidFun.js';
 import { setAssertRotCSUnit } from '../box2d/box2dCommandRing.js';
-import { resetWaitMeter, waitMeterMs } from '../util/waitMeter.js';
+import { resetWaitMeter, waitMeterMs, waitTotals } from '../util/waitMeter.js';
 import { bindFrameClock, stampStep, TIME_ORIGIN } from '../util/frameClock.js';
 
 /** A frame's two ends for stampStep (N-158: in a Float64Array, not as arguments). */
 const FRAME_STAMP = new Float64Array(2);
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
 import { useEngineWasmModule } from '../util/wasmKernel.js';
-import { addFrame, bindFrameTotals } from '../util/frameTotals.js';
+import { addFrame, bindFrameTotals, setWaitTotals } from '../util/frameTotals.js';
 import { SharedResource } from '../core/sharedResource.js';
 import { DebugDraw } from '../core/debug/debugDraw.js';
 import { Grid } from '../core/grid.js';
@@ -367,7 +367,11 @@ export class AbstractWorker {
     stats[schema.IDLE_MS] = this.idleTimeThisFrame;
     stats[schema.WAIT_MS] = waitMs;
     // Every frame that publishes meters, so the bench reads a window exactly instead of sampling it.
-    if (this._frameTotals) addFrame(this._frameTotals, this._frameClockSlot, this.stepTimeThisFrame, waitMs, 0);
+    if (this._frameTotals) {
+      addFrame(this._frameTotals, this._frameClockSlot, this.stepTimeThisFrame, waitMs, 0);
+      // E-581: this thread's bounded-wait totals (waitMeter.js), no field of its own (the worker's shape stays).
+      setWaitTotals(this._frameTotals, this._frameClockSlot, waitTotals());
+    }
   }
 
   reportLog(message) {

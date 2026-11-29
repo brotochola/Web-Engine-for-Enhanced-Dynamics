@@ -3270,9 +3270,11 @@
         let bell = Atomics.load(chainI32, 2);
         serviceChainQueries();
         cur = Atomics.load(chainI32, 0);
+        let blocked = false;
         while (cur < target) {
           const left = end - performance.now();
           if (!(left > 0)) break;
+          blocked = true;
           Atomics.wait(chainI32, 2, bell, left);
           bell = Atomics.load(chainI32, 2);
           serviceChainQueries();
@@ -3284,6 +3286,18 @@
         chainWaited = performance.now() - now;
         const meter = globalThis.__weedWaitMeter || (globalThis.__weedWaitMeter = { ms: 0 });
         meter.ms += chainWaited;
+        // E-581: waitMeter.js noteWaitEnd, by hand (this classic script cannot import it): a wait that blocked, and
+        // whether it ended past its budget (by more than 0.05 ms), by how much, and by 1 ms or more.
+        if (blocked) {
+          const t = globalThis.__weedWaitTotals || (globalThis.__weedWaitTotals = new Float64Array(4));
+          t[0] += 1;
+          const over = chainWaited - budget;
+          if (over > 0.05) {
+            t[1] += 1;
+            t[2] += over;
+            if (over >= 1) t[3] += 1;
+          }
+        }
       }
     }
     chainSeen = cur;

@@ -244,7 +244,7 @@ import {
 import { EntityChunks, RegionQuads } from '../render/gpuParticleChunks.js';
 import { texRecordRangeGl } from '../render/gpuParticleBatch.js';
 import { LagMeter, stampNow } from '../util/latencyStamp.js';
-import { addWaitMs, waitMeterMs } from '../util/waitMeter.js';
+import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
 import { withShaderChunks } from '../render/shaderChunks.js';
 
 // Import PixiJS 8 library (ES6 module with named exports)
@@ -2278,8 +2278,11 @@ class PixiRenderer extends AbstractWorker {
     const step = this._queueWaitStepMs === this._queueWaitStepMs ? this._queueWaitStepMs : period;
     const budget = period - step - 1;
     if (!(budget > 0.5)) return readyFrame;
-    const r = Atomics.wait(this.renderQueueSync, 0, readyFrame, budget > period * 0.75 ? period * 0.75 : budget);
-    addWaitMs(performance.now() - now);
+    const timeout = budget > period * 0.75 ? period * 0.75 : budget;
+    const r = Atomics.wait(this.renderQueueSync, 0, readyFrame, timeout);
+    const waited = performance.now() - now;
+    addWaitMs(waited);
+    noteWaitEnd(waited, timeout);
     // Only a timeout turns the waits off. Windows rounds a wait of a millisecond or more up to its timer period (about
     // 15 ms), so a queue a little past the budget is taken: turning the waits off for it cost liquidFunQueryStressScene
     // its chain (N-146: input lag 35 -> 50 ms, the frames presented the same).

@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 
+import { waitTotals } from '../../src/util/waitMeter.js';
+
 // N-146: physics's wait for the logic workers' frame (E-198, weedjsPost's waitForLogic), run as shipped. It waited in
 // 0.25 ms slices, answering sync queries between them, and below 1 ms V8's Atomics.wait spins on Windows: physics
 // burned a core as long as it waited. It now sleeps on the frame chain's bell ([2]), which a logic worker rings at
@@ -94,10 +96,18 @@ test('no logic frame within the budget turns the waits off for 120 steps', () =>
   let services = 0;
   // A 2 ms budget (period 40, own step 32, 6 for pre-render and Pixi).
   const w = loadWait()({ chainI32: chain, chainLogicWorkers: 1, stepMs: 32, periodMs: 40, service: () => { services++; } });
+  // E-581: the hand copy of noteWaitEnd adds to the totals waitMeter.js reads (the same global).
+  const totals = waitTotals();
+  const waitsBefore = totals[0];
+  const overBefore = totals[2];
   const out = w.wait();
   assert.ok(out.waited >= 2, `it waited out the budget (${out.waited.toFixed(2)} ms)`);
   assert.equal(out.offUntil, out.steps + 120);
   assert.ok(services <= 3, `no ring, no pass but the first (${services})`);
+  assert.equal(totals[0], waitsBefore + 1, 'one bounded wait counted');
+  // Whatever the OS timer did, the time past the budget counted is the time waited past 2 ms (0 if it ended on time).
+  const past = out.waited - 2;
+  assert.ok(Math.abs(totals[2] - overBefore - (past > 0.05 ? past : 0)) < 0.2, `${totals[2] - overBefore} vs ${past}`);
 });
 
 test('the wait answers queries as the idle wake does: bursts end on the short spin', () => {

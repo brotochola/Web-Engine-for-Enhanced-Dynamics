@@ -156,7 +156,7 @@ import { Messages, MESSAGE_ANIMATION_END } from '../core/messages.js';
 import { staticSceneryGen } from '../core/staticScenery.js';
 import { StaticSceneryGrid } from '../render/staticSceneryGrid.js';
 import { bindMeshPoseList, writeMeshPoseList } from '../util/meshPoseList.js';
-import { addWaitMs, waitMeterMs } from '../util/waitMeter.js';
+import { addWaitMs, noteWaitEnd, waitMeterMs } from '../util/waitMeter.js';
 import { devChecksOn, staticsAfterEmit, staticsBeforeEmit } from '../core/debug/devChecks.js';
 import { memoryFence } from '../util/memoryFence.js';
 
@@ -2696,7 +2696,9 @@ class PreRenderWorker extends AbstractWorker {
         // _latchPose(true) would, or physics holds its publish and this wait runs out.
         if (Atomics.load(sync, 1) < ready) Atomics.store(sync, 1, ready);
         const r = Atomics.wait(sync, 0, ready, budget);
-        addWaitMs(performance.now() - now);
+        const waited = performance.now() - now;
+        addWaitMs(waited);
+        noteWaitEnd(waited, budget);
         // Only a timeout turns the waits off. Windows rounds a wait of a millisecond or more up to its timer period
         // (about 15 ms), so a pose a little past the budget is taken: turning the waits off for it cost
         // liquidFunQueryStressScene its chain (N-146: input lag 35 -> 50 ms, the frames presented the same).
