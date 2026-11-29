@@ -6,6 +6,7 @@
  *   weed.bundle.esm.min.js
  * Each one gzips its workers, Box2D, the shaders and the debug CSS inside, base64-embedded, inflated once at the first
  * scene (DecompressionStream): the file itself small, as the owner asked (2026-11-24, 11-28). The debug UMD is gone.
+ * The production bundles' GLSL and WGSL carry no comments, indentation or blank lines (E-560, scripts/shaderStrip.js).
  *
  * Workers share one worker_common chunk (AbstractWorker graph). Box2D WASM is
  * gzip'd then base64-embedded in every artifact.
@@ -21,6 +22,7 @@ import path from 'path';
 import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import { BUILD_INPUTS_FILE, bundleInputsHash } from './distVersion.js';
+import { stripBundleShaders } from './shaderStrip.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -334,6 +336,31 @@ export function readEngineShaders() {
         shaders['/src/shaders/' + name] = fs.readFileSync(path.join(dir, name), 'utf8');
     }
     return shaders;
+}
+
+/**
+ * E-560: the production build's shaders without their comments, indentation and blank lines (scripts/shaderStrip.js):
+ * the shader literals of webpack's worker files, rewritten in place before the single-file bundle and the file mode read
+ * them, and the engine shader files. The debug build keeps them as written, so its shader errors say what the files say.
+ * @param {Record<string, string>} engineShaders readEngineShaders()
+ * @returns {Record<string, string>} the shader files stripped
+ */
+function stripProdShaders(engineShaders) {
+    const scripts = {};
+    for (const name of [...WORKER_NAMES, 'worker_common']) {
+        const filePath = path.join(workersDir, `${name}.min.js`);
+        if (fs.existsSync(filePath)) scripts[name] = fs.readFileSync(filePath, 'utf8');
+    }
+    const { scripts: stripped, files, stats } = stripBundleShaders({ scripts, files: engineShaders });
+    for (const [name, code] of Object.entries(stripped)) {
+        if (code !== scripts[name]) fs.writeFileSync(path.join(workersDir, `${name}.min.js`), code);
+    }
+    console.log(
+        `   shaders stripped: ${stats.files} files ${kb(stats.fileBytes)} → ${kb(stats.fileStripped)}, ` +
+        `${stats.literals} JS literals ${kb(stats.literalBytes)} → ${kb(stats.literalStripped)} ` +
+        `(${stats.leftAlone.length} left as written)`,
+    );
+    return files;
 }
 
 function readWorkerArtifacts() {
@@ -860,14 +887,15 @@ function buildProdAxis({ prod, box2dWorkerSource, box2dFileSource, audioWorkletS
     console.log('📦 Step 1: Building workers...');
     runWebpack('webpack.config.js', env);
 
+    let engineShaders = readEngineShaders();
+    if (prod) engineShaders = stripProdShaders(engineShaders);
+
     console.log('\n📝 Step 2: Reading compiled workers...');
     const { workers, workerCommon, engineWasmSpan, sizes } = readWorkerArtifacts();
 
     const debugUICSS = prod
         ? ''
         : fs.readFileSync(path.join(rootDir, 'src', 'core', 'debug', 'debugUi.css'), 'utf8');
-
-    const engineShaders = readEngineShaders();
 
     printSizeBreakdown(label, sizes, Buffer.byteLength(box2dWorkerSource, 'utf8'));
 
