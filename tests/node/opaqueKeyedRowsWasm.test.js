@@ -3,9 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { opaqueKeyedRowsWasm } from '../../src/render/gpuPackClient.js';
+import { opaqueKeyedRowsWasm, opaqueKeyedSlotsWasm } from '../../src/render/gpuPackClient.js';
 import { OPAQUE_FRAME_MASK } from '../../src/render/opaquePass.js';
-import { runOpaqueRowsJs, setupOpaqueRows } from '../bench/opaqueKeyedRowsMicrobench.mjs';
+import { runOpaqueRowsJs, runOpaqueSlotsJs, setupOpaqueRows } from '../bench/opaqueKeyedRowsMicrobench.mjs';
 
 const bits = (a, n) => Array.from(new Uint32Array(a.buffer, a.byteOffset, n));
 
@@ -76,4 +76,71 @@ test('views outside the memory and tables that do not fit are refused, nothing w
   assert.equal(call({ tables: s.tables.subarray(0, s.area.length) }), -1);
   assert.ok(s.outShared.every((v) => v === -7));
   assert.equal(call({}), 32);
+});
+
+// E-569: a keyed frame drawn by its pose stream (WebGPU): its rows are the draw slots alone (gpuPack.c opaque_keyed_slots),
+// the queue rows read through the pack's index list or, without one, slot k as row k.
+
+/** Both builders of the slot rows on `s`'s first `n` slots: the same count and rows; the covers as `same`'s. */
+function sameSlots(s, n, what) {
+  const m = runOpaqueSlotsJs(s, n);
+  const cover = s.cover[0];
+  const rows = bits(s.out, m);
+  const indexByte = s.indices !== null ? s.indices.byteOffset : 0;
+  for (const asked of [s.cover, null]) {
+    s.slotsShared.fill(-7);
+    s.cover[0] = -1;
+    const got = opaqueKeyedSlotsWasm(s.pack, s.q, indexByte, n, s.texels, s.area, OPAQUE_FRAME_MASK, s.tables, s.slotsShared, asked);
+    assert.equal(got, m, `${what}: rows`);
+    assert.deepEqual(bits(s.slotsShared, m), rows, `${what}: the rows`);
+    if (asked !== null) assert.ok(Math.abs(s.cover[0] - cover) <= 1e-6 * Math.max(1, cover), `${what}: cover ${s.cover[0]} against ${cover}`);
+    else assert.equal(s.cover[0], -1, `${what}: no cover asked`);
+  }
+  return m;
+}
+
+test('the slot rows are the by-row rows\' slots, with an index list or without, at every count of slots', async () => {
+  for (const kind of ['bunny', 'mixed', 'none']) {
+    const s = await setupOpaqueRows({ n: 2000, kind, seed: 0x569 });
+    for (const n of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 63, 64, 65, 1999, 2000]) {
+      const m = sameSlots(s, n, `${kind} ${n}`);
+      // The by-row kernel over the same queue rows takes the same slots, in the same order.
+      const byRow = runOpaqueRowsJs(s, n);
+      assert.equal(byRow, m, `${kind} ${n}: as many as by row`);
+      for (let e = 0; e < m; e++) assert.equal(s.slotsShared[e], s.out[e * 3 + 2], `${kind} ${n}: row ${e}`);
+    }
+  }
+  // Bunny's frame has no index list; the mixed one's painter order does.
+  assert.equal((await setupOpaqueRows({ n: 8, kind: 'bunny' })).indices, null);
+  assert.ok((await setupOpaqueRows({ n: 8, kind: 'mixed' })).indices instanceof Uint32Array);
+});
+
+test('the slot rows at the packed 255 line, a texture past the frames and a short area table', async () => {
+  const s = await setupOpaqueRows({ n: 500, kind: 'mixed', seed: 13, frames: 40 });
+  const values = [254.5 / 255, Math.fround(254.5 / 255), 0.998, 1, 1.5, -1, NaN, Infinity, 254 / 255];
+  for (let t = 0; t < 40; t++) s.texels[t] = t % 16;
+  for (let i = 0; i < 500; i++) {
+    s.q.alpha[i] = values[i % values.length];
+    s.q.textureId[i] = i % 7 === 0 ? 65535 : i % 45;
+    s.q.scaleX[i] = (i % 5) - 2;
+  }
+  s.area = s.area.subarray(0, 20);
+  assert.ok(sameSlots(s, 500, 'mixed') > 0);
+  const b = await setupOpaqueRows({ n: 500, kind: 'bunny', seed: 13, frames: 40 });
+  for (let i = 0; i < 500; i++) b.q.alpha[i] = values[i % values.length];
+  assert.ok(sameSlots(b, 500, 'bunny') > 0);
+});
+
+test('slot rows outside the memory, an index list past it and tables that do not fit are refused, nothing written', async () => {
+  const s = await setupOpaqueRows({ n: 32, kind: 'mixed', seed: 5 });
+  const call = (o) => opaqueKeyedSlotsWasm(s.pack, s.q, o.indexByte ?? s.indices.byteOffset, 32, s.texels, s.area,
+    OPAQUE_FRAME_MASK, o.tables ?? s.tables, o.out ?? s.slotsShared, null);
+  s.slotsShared.fill(-7);
+  assert.equal(call({ out: new Float32Array(32) }), -1);
+  assert.equal(call({ out: s.slotsShared.subarray(0, 31) }), -1);
+  assert.equal(call({ tables: s.tables.subarray(0, s.area.length) }), -1);
+  assert.equal(call({ indexByte: s.pack.buffer.byteLength - 64 }), -1);
+  assert.equal(call({ indexByte: -1 }), -1);
+  assert.ok(s.slotsShared.every((v) => v === -7));
+  assert.ok(call({}) > 0);
 });

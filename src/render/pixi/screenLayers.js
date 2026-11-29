@@ -247,7 +247,8 @@ export class PixiScreenLayers {
     if (last < 0) return false;
     const app = this.worker.pixiApp;
     if (!app?.renderer || !app.stage) return false;
-    // E-448: the stage's target here has no depth buffer on WebGL, which the opaque pass draws with.
+    // E-448: the stage's target here has no depth buffer (WebGL; WebGPU's only with pixel depth), which the opaque pass
+    // draws with.
     if (this.worker.entitiesBatch !== null) this.worker.entitiesBatch.dropOpaquePass();
     const width = this.worker.canvasWidth;
     const height = this.worker.canvasHeight;
