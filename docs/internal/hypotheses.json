@@ -26951,13 +26951,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2185"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "N-476",
       "title": "Box2D's glue drops joint events past 256 a step in silence (no count, no warning): joints breaking in a burst past that never reach the game",
-      "status": "open",
+      "status": "kept-hygiene",
       "kind": "bug",
       "area": "physics",
       "statusText": "Found 2026-11-29 by the N-474 agent (N-474's record); being fixed the same way (the buffer grows, the rest counted)",
@@ -47065,6 +47067,22 @@
       "text": "The E-583 agent read E-582 on opt/e583 (9206dd9b \"Predator: a civilian or soldier with none of the other side in its neighbour list skips reading the list\", demo only, through the public NeighborAggregates API; merged).\n- **Premise** (CPU trace, crowd 2.5 from one save, 32- against 16-bit ids): the cost is in the demo's neighbour walks reading rows twice as wide (civilians IDLE +24 %, PANIC +22 %, the soldiers' scan +8 %); the collision pair keys read -15 % (not the cost); a single-threaded micro shows no width cost: memory traffic between cores, not compiled code.\n- **Sittings** (against 95363732, --full-rev, crowd 2.5, logicWorkers=1 since two logic workers sit under the floor, 4 pairs, STEP - WAIT): 32-bit ids: logic 9.25 -> 3.31 ms (-63.7 %, 0/4 worse; p99 14.0 -> 5.7), spatial 6.65 -> 6.24, physics 9.14 -> 8.08 (-12.9 %), pre-render 6.09 -> 5.53, renderer 2.75 -> 2.58, particle 0.48 -> 0.48. 16-bit ids: logic 7.68 -> 2.90 (-62.8 %, 0/4), spatial 5.82 -> 5.41, physics 7.22 -> 6.47 (-13.7 %), pre-render 5.34 -> 4.91, renderer 2.50 -> 2.64, particle 0.48 -> 0.45. The remaining 32-bit gap in logic is about 0.4 ms. Physics moves 7-15 % fewer bodies on the cheaper side (the decisions match: likely thread timing).\n- **Determinism:** predatorSightSkip.test.js runs the real states with and without the skip, every write equal; a browser diagnostic compared the published counts with every civilian's and soldier's row 15 times (crowd 2.5 at both widths, the crowd 2.75 fight): 0 missed, 0 extra.\n- **Predator's logic load drops by about two thirds with this demo change:** logic history before and after this merge is not comparable. Spatial's 32-bit cost is untouched (open).",
       "commits": [
         "9206dd9b"
+      ]
+    },
+    {
+      "id": "R-2185",
+      "date": "2026-11-29",
+      "time": "16:51",
+      "timeFrom": "recorded",
+      "title": "Fixed: joint events past 256 a step reach logic (the glue's buffer grows, the break ring holds max(1 024, maxJoints)); Predator sizes its contact ring past crowd 2.5 (the default 65 536 runs out at crowd 2.7); bit-identical",
+      "verdict": "kept-hygiene",
+      "text": "The N-474 agent fixed N-476 (fork 97a4607, merged as b38ecd2 and pushed; WeedJS 0a319578 the joint break ring holds max(1 024, maxJoints), 3319d56c the new module, physicsApi rebinds _jointEvents with the other event views, EVENT_HEADER.JOINT_DROPPED_COUNT and a one-time warning when joint events are still dropped (Box2D's memory full, beside N-474's contact one), 7834d55b Predator sets contactRingCapacity past crowd 2.5; merged). No public API change (one internal header constant).\n- **What was dropped:** the glue (wasm_wrapper.c export_joint_events) dropped joint events past 256 a step with no count: those joints did not break that step and onJointBreak never heard of them. The joint break ring (physicsHostImpl.js) was fixed at 1 024 (the old glue's 4 steps x 256): with the glue unbounded, more than 1 024 joints breaking at once would overrun it. The contact ring at a fresh Predator start: logic's first drain found 58 974 events at crowd 2.5, 75 484 at 3, 93 967 at 3.5, 113 875 at 4, 135 361 at 4.5, 158 951 at 5: the default 65 536 runs out at about crowd 2.7 (90 % full at 2.5).\n- **Fix:** the joint buffer grows like N-474's (starts at 256), what still does not fit goes in a 13th header word; Predator past crowd 2.5 sets contactRingCapacity to twice the expected burst (32 000 a crowd unit) in steps of 65 536 (196 608 at crowd 3, 327 680 at 5).\n- **Tests** (jointEventsPastCap.wasm.test.js): 1 500 joints pass their threshold in one step, all come out of the glue with none dropped and all reach a real logic worker's onJointBreak at both ends (old module: 256 out, no drop counted); the ring sizing, the old 1 024 ring overrunning, the buffer view following its growth. Determinism: the crowd harness's weed-mode hashes equal 1f913e8's; DeterminismTest passes SIMD and no-SIMD; both builds pass their checks.\n- **Gates** (against d6815de3, --full-rev): Predator crowd 2.5 fresh, 4 pairs: physics +7.2 % (3/4), two B runs dropped frames, every worker rose together (against the others physics -1.0 %); rerun 8 pairs: physics -1.1 % (4/8), -3.1 % against the others; the REGRESSION label from pre-render +4.2 % and spatial +2.8 % (both 6/8), all workers moving together within pairs by -9 % to +44 %; nothing changed runs on crowd 2.5's path (Predator has no joints and keeps the default ring there). liquidFunStress water=1.5 +0.3 %, liquidFunBodyCouple -6.6 % (0/4 worse). Crowd 5: no [weedjs-box2d] warning of any kind (burst 158 951 against 327 680; crowd 3 75 484 against 196 608). Tests: node 3 817/0, demos 149/0.\n- Open: logic now does the start's work it used to lose (single runs, logic at crowd 3 15.0 -> 23.7 ms): E-546's numbers above crowd 2.7 were measured while those contacts were lost. The hit and joint rings count overruns but never warn. No test covers the drop-count path when the heap is full. The engine's default contact ring (65 536) is 90 % full at Predator crowd 2.5: resizing it (or sizing it from the pools) is the owner's call.",
+      "commits": [
+        "97a4607",
+        "b38ecd2",
+        "0a319578",
+        "3319d56c",
+        "7834d55b"
       ]
     }
   ],
