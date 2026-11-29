@@ -94,7 +94,11 @@ test('readAtlasPixels: decals per frame when the bake has texels, the whole atla
       assert.deepEqual(decalHashes(read.decals), decalHashes(want), `seed ${seed} texels ${texels}`);
       assert.equal(read.texels === null, texels, 'texels read only for a bake without them');
       const filled = structuredClone(json);
-      for (const [name, [t, solid]] of Object.entries(read.texels || {})) filled.frames[name].base = { ...(filled.frames[name].base || {}), texels: t, solidTexels: solid };
+      for (const [name, [t, solid, rect]] of Object.entries(read.texels || {})) {
+        filled.frames[name].base = { ...(filled.frames[name].base || {}), texels: t, solidTexels: solid };
+        // E-576: each frame's largest solid rectangle, where its scan found one.
+        if (Array.isArray(rect)) filled.frames[name].base.solidRect = rect;
+      }
       assert.equal(hashJson(filled), hashJson(wantJson), 'the same texels fillFrameTexels wrote');
     }
   }

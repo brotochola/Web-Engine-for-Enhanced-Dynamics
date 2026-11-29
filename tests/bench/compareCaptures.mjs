@@ -18,6 +18,8 @@
  * the unshaded pixels there, read back from the Pixi worker as --gbuf's targets are); a pixel anywhere else must be
  * the same byte for byte. Prints the differing pixels inside and outside, and the most a channel moves in each.
  * --wait-ms (default 3000), --headless (a real GPU needs headed Chrome), --save <dir>: keep both PNGs.
+ * --channel chrome|chromium (chrome): the installed Chrome (the discrete GPU here) or Playwright's Chromium (the integrated
+ * one), as glFrameRecorder's.
  * --chrome-arg <flag> (repeatable): a Chromium flag for both sides' browsers (--disable-gpu: Chromium without a GPU).
  * --gbuf: the light's G-buffer targets too (the face map and the entity ids map, read back from the Pixi worker byte for
  * byte, WebGL or WebGPU), each compared as the canvas is: the texels that differ, the most a channel moves and where
@@ -55,6 +57,7 @@ function parseCli(argv) {
     else if (arg === '--full-rev') opts.fullRev = true;
     else if (arg === '--save') opts.save = next();
     else if (arg === '--chrome-arg') opts.chromeArgs.push(next());
+    else if (arg === '--channel') opts.channel = next();
     else if (arg === '--gbuf') opts.gbuf = true;
     else if (arg === '--tolerance-at') opts.toleranceAt = next();
     else throw new Error(`compareCaptures: unknown argument ${arg}`);
@@ -251,7 +254,7 @@ async function diffPngsAtMask(page, pngA, pngB, mask) {
 async function withBrowser(opts, use) {
   const browser = await chromium.launch({
     headless: opts.headless,
-    channel: 'chrome',
+    channel: opts.channel ?? 'chrome',
     args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--enable-unsafe-webgpu', ...opts.chromeArgs],
   });
   try {
