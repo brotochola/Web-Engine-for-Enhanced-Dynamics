@@ -14939,7 +14939,8 @@
       "records": [
         "R-0997",
         "R-1000",
-        "R-1009"
+        "R-1009",
+        "R-2169"
       ]
     },
     {
@@ -25293,17 +25294,19 @@
     },
     {
       "records": [
-        "R-1823"
+        "R-1823",
+        "R-2167"
       ],
       "refs": [],
       "id": "E-546",
       "title": "Predator's capacity past its knob: crowd 2.5 (57 633 entities, 16-bit ids) now passes every rule (R-1823), so the real limit is unknown; a crowd past 2.5 needs 32-bit ids, and at maxNeighbors 1024 the spatial rows alone grow to about 740 MB at 90 000 entities",
-      "status": "open",
+      "status": "answered",
       "kind": "speed",
       "area": "capacity",
       "date": "2026-11-22",
       "statusText": "Filed 2026-11-22 from R-1823: the capacity search ended at the knob's top (PREDATOR_CROWD_MAX 2.5).",
-      "next": "A crowd cap past 2.5 with entityIdWidth 'auto' going to 32; first the memory bill (spatial rows at maxNeighbors 1024, Box2D's wasmMemoryMB past 256, the render queue), maybe a smaller maxNeighbors for the soldiers' 250 px sight; then runCapacity to the new top, and the 16- against 32-bit cost at crowd 2.5 (the same scene both ways)."
+      "next": "A crowd cap past 2.5 with entityIdWidth 'auto' going to 32; first the memory bill (spatial rows at maxNeighbors 1024, Box2D's wasmMemoryMB past 256, the render queue), maybe a smaller maxNeighbors for the soldiers' 250 px sight; then runCapacity to the new top, and the 16- against 32-bit cost at crowd 2.5 (the same scene both ways).",
+      "result": "Capacity crowd 2.6 (59 233 entities); the fierce battle sets the limit (E-583); 32-bit ids cost E-582"
     },
     {
       "records": [
@@ -26768,13 +26771,15 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2168"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "E-580",
       "title": "Box2D's BVH rebuild task (b2UpdateTreesTask) holds one of physics' 4 threads 6.4-6.7 ms a step at 38 000 walkers: the collide and about 80 % of the solve run on 3 threads, and it ends about 1 ms before the solver",
-      "status": "open",
+      "status": "kept-kernel",
       "kind": "speed",
       "area": "physics",
       "statusText": "Found 2026-11-29 by the E-579 agent (R-2156) with a counted build of the crowd harness (weed mode, 4 workers)",
@@ -26800,6 +26805,75 @@
         "sub-ms wait sleeps",
         "atomics wait overrun",
         "chrome 158 wait"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "E-582",
+      "title": "32-bit entity ids cost logic 13-18 % and spatial 6-8 % against 16-bit at Predator crowd 2.5 (the same battle both ways): every scene past 65 535 entities pays it",
+      "status": "open",
+      "kind": "speed",
+      "area": "logic",
+      "statusText": "Found 2026-11-29 by the E-546 agent (R-2167): runPredatorAbab --query-a entityIdWidth=32, fresh battles and from a save; the agent's guess: the double Cantor pair keys (at crowd 5 logic took 133 ms with 101 000 pairs)",
+      "next": "A CPU profile of logic and spatial at crowd 2.5 with ?entityIdWidth=32 against 16, per function: which reads and keys widen (pair keys, neighbour rows, lists); then the fix where it is (64-bit-free pair keys, rows kept 16-bit relative to a base, or the hot loops' 32-bit copies), the same A/B.",
+      "aliases": [
+        "32-bit ids cost",
+        "entity id width cost",
+        "cantor pair keys"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "E-583",
+      "title": "Predator's capacity is set by its fierce battles: logic's tail (p95 24-33 ms against a mean of 8.5-12) and physics' p99 break at crowd 2.65-3 when the battle fights (2 000+ particles), not when it is calm",
+      "status": "open",
+      "kind": "speed",
+      "area": "capacity",
+      "statusText": "Found 2026-11-29 by the E-546 agent (R-2167): capacity crowd 2.6 (59 233 entities); the 9-19 s window is bimodal (about 100 particles calm, 2 000+ fierce)",
+      "next": "What logic does in its slow frames during a fierce battle (a CPU profile over the spikes only: the bullets, the impacts, the particle emits, the deaths and despawns, the FSM transitions), whether the spikes are one worker's (the ids routed to logic0) or both, then the cut; runCapacity's window pinned to a fierce battle (a seed or a knob) so the search is not bimodal.",
+      "aliases": [
+        "fierce battle tail",
+        "capacity bimodal battle"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "N-474",
+      "title": "Box2D drops contact events past 10 000 a step (MAX_CONTACT_EVENTS, a constant of the build): a scene with more begin/end touches in one step loses the rest in silence",
+      "status": "open",
+      "kind": "bug",
+      "area": "physics",
+      "statusText": "Seen 2026-11-29 by the E-546 agent (R-2167) at Predator crowd 5",
+      "next": "Whether the loss is silent (a counter or a warning when the cap is hit), what a game loses (collision callbacks, triggers), and the fix: a cap from the config or the pools (bodies with CollisionListener), or the events streamed in chunks; a test with more than 10 000 touches in one step.",
+      "aliases": [
+        "contact events cap",
+        "MAX_CONTACT_EVENTS"
+      ]
+    },
+    {
+      "records": [],
+      "refs": [],
+      "result": "",
+      "date": "2026-11-29",
+      "id": "E-584",
+      "title": "Box2D's scalar b2Min / b2Max compile to wasm's f32.min / f32.max, which V8 runs as a branchy sequence: the tree's median split paid it four times a center (E-580); other hot loops may too",
+      "status": "open",
+      "kind": "speed",
+      "area": "physics",
+      "statusText": "Lead 2026-11-29 from the E-580 agent (R-2168): Emscripten maps scalar min/max to f32.min/f32.max (NaN-propagating), slow in V8",
+      "next": "Grep the fork's hot paths for b2Min/b2Max/b2MinFloat/b2MaxFloat on floats (AABB unions, contact solver clamps, manifold functions, the finalize's enlarge), count each by the counted build's calls, then a select (a < b ? a : b, which wasm keeps branch-free) or SSE2 where NaN cannot occur; bit-identical, SIMD and no-SIMD, the harness then Predator crowd 2.5 fresh.",
+      "aliases": [
+        "f32.min slow",
+        "b2Min b2Max wasm"
       ]
     }
   ],
@@ -46623,6 +46697,51 @@
       "text": "The E-576 agent built E-578 on opt/e463 from 0a209c56 (d969154e \"WebGPU's canvas depth is depth16unorm where the entities' rows fit 16 bits and nothing uses the stencil\"), merged. No API change.\n- **The change:** on WebGPU the canvas gets a depth16unorm depth (no stencil) instead of Pixi's depth24plus-stencil8 (a 32-bit float on D3D under Dawn), only when the entities batch has the opaque pass on, at most 32 767 rows, no pixel depth and lighting off (the light edges and the stencil marks use the canvas stencil). The inner draw sits 1.5 sixteen-bit steps past its row's depth there (any step past keeps the picture identical). opaqueCanvasDepth16, OPAQUE_DEPTH16_MAX_ROWS and opaqueInnerWgsl's depth step (opaquePass.js), opaquePass.depthPast in the batch, _canvasDepth16 (pixiWorker.js). WebGL and every other WebGPU scene keep their depth.\n- **WebGPU, 0a209c56 against the branch, alternated, 3/3, GPU a drawn frame:** GTX 1650 keyedPack 30 000 at scale 10 (full clock both sides) 10.48-10.51 -> 5.85 ms (blended draw 7.34 -> 4.00, inner draw 3.18 -> 1.86); at scale 6 5.20-5.22 -> 4.93-4.99 ms with the GPU at 1020-1035 MHz against 1530-1545 (the same frame in about a third fewer cycles); lighter frames leave the GPU at P3-P5 clocks, where ms follow the clock. Radeon (Vega, Ryzen 7 4800H): small or none (bunnyMark 30 000 4.77-4.92 -> 4.57-4.61; keyedPack 30 000 scale 2 5.11-5.15 -> 5.01-5.04; scales 3 and 10 level; keyedPack 20 000 scale 1 unchanged, N-472 turns the pass off there). Renderer STEP_MS level everywhere, under the floor.\n- **Guards (WebGPU):** bunnyMark 250 000 (too many rows, unchanged) GTX 4.41 -> 4.41 ms; Predator crowd 2.5 by day (lighting on, unchanged) renderer GTX 3.72/3.20 -> 3.39/2.97, Radeon 2.86/3.04 -> 2.64/3.01.\n- **Pictures** (compareCaptures --vs 0a209c56): 0 px in 12 headless stills (WebGPU bunnyMark 20 000 and 250 000, keyedPack keyed, bands, split, dxCapture default and hour=22, houseLight hour=22, faceLight, light3dCompare; WebGL bunnyMark 20 000, keyedPack) and 18 headed stills on both GPUs (bunnyMark 20 000 and 30 000, keyedPack keyed, bands, split, scales 0.72 and 1.5, 30 000 at scales 6 and 10). Tests: node 3 802/0, demos 149/0.\n- Open: the win is NVIDIA's and mainly in fill-heavy scenes (light scenes save GPU clock, not ms); batches over 32 767 rows and scenes with lighting keep the float depth.",
       "commits": [
         "d969154e"
+      ]
+    },
+    {
+      "id": "R-2167",
+      "date": "2026-11-29",
+      "time": "09:19",
+      "timeFrom": "recorded",
+      "title": "Predator's capacity past its knob: crowd 2.6 (59 233 entities, 16-bit ids, +4 % over R-1823); 2.65, 2.75 and 3 fail on fierce battles (logic0's tail, physics' p99); the knob now reaches 5; 32-bit ids cost logic 13-18 %",
+      "verdict": "answered",
+      "text": "An agent measured E-546 on cap/e546 from main dc090487 (demo and tooling only, no src/ change; merged): 3d355888 Predator ?entityIdWidth=32 runs the scene on 32-bit entity ids at any crowd; 3ad8478f runCapacity searches Predator's crowd up to 5; 96dd22c4 a soldier's target index is an Int32 column (civilian indices pass 32 767 from crowd 3.05 and read back as no target); 732cb161 the crowd cap 2.5 -> 5 and Box2D's memory grows with the crowd; 885503be Box2D's memory past 2.5 is twice the expected heap (768 MB at crowd 5; 512 left it 91 % full); cddf1c38 the command ring 131 072 past 2.5 (65 536 overflowed at crowd 5).\n- **Memory bill** (the real PredatorScene built in Node, the engine's layout functions, maxNeighbors 1024): crowd 2.5 (57 633 entities, 16-bit ids) spatial rows and candidate lists 225 MB, render queue 188, component columns 38, Box2D 256 + engine block 416 of 2 048 MB; crowd 3 (65 633, 32-bit) 513 / 208 / 43 / 384 + 726; crowd 4 (81 633) 638 / 247 / 54 / 576 + 891; crowd 5 (97 633) 764 / 287 / 64 / 768 + 1 057 = 1 825 MB. 'auto' takes 32-bit ids from crowd 3. Box2D's own heap measured 140 MB at crowd 2.6, 188 at 3, 355 at 5. maxNeighbors stays 1024: a soldier inside the squad has about 630 entities in range at the spawn, up to 730, at any crowd (768 would cut the densest lists).\n- **16- against 32-bit ids at crowd 2.5** (runPredatorAbab --vs HEAD --query-a entityIdWidth=32, STEP - WAIT): fresh battles, 4 pairs: logic0 4.46 -> 5.19 ms (+17.6 %, 4/4), logic1 4.19 -> 4.81 (+13.0 %, 4/4), spatial0 6.14 -> 6.55 (+7.1 %, 3/4), spatial1 6.02 -> 6.35 (+7.0 %, 4/4), physics 9.26 -> 9.18 (-1.1 %), pre-render -2.0 %, renderer +1.1 %, particle -2.5 %, 60 fps both; from one save, 4 pairs: logic +16 / +14 %, spatial +8 / +6 % (under the floor). A second fresh sitting failed the load check (fresh battles at 2.5 are bimodal: ACTIVE_PARTICLES cv 101 %).\n- **Capacity** (runCapacity --scene predator at cddf1c38, headed Chrome, on AC, one crowd a lock turn; history in D:/claude/weed-capacity-history.jsonl): crowd 3 FAIL (logic0 p99 39.1 ms, p95 32.5; 59.99 / 59.79 fps), 2.75 FAIL (logic0 p99 32.3, p95 23.7), 2.6 PASS (physics p99 15.25, p95 13.5; 59.99 / 59.99), 2.6 again PASS (physics p99 15.37), 2.65 FAIL (physics p99 18.38, p95 15.31); a crowd 5 probe before the last two commits FAIL (logic0 >= 127.9 ms, physics 109.8). **Capacity: crowd 2.6**, 41 600 civilians and soldiers, 59 233 entities, 16-bit ids: +4 % over R-1823.\n- **Engine limits seen** (nothing in src/ blocked crowd 5): Box2D drops contact events past 10 000 a step (MAX_CONTACT_EVENTS, a build constant), hit at crowd 5; Box2D's memory plus the block cap at 2 GB (about crowd 6 at maxNeighbors 1024). Tests: node 3 810/0, demos 149/0.\n- Open: the battle in the 9-19 s window is bimodal (about 100 particles calm, 2 000+ fierce: 2.75 and 3 fought, 2.6 stayed calm), and the fierce mode breaks logic's tail (p95 24-33 ms against a mean of 8.5-12) and physics' p99: it sets the limit. Logic's +15 % on 32-bit ids, probably the double Cantor pair keys (at crowd 5 logic took 133 ms with 101 000 pairs). At crowd 5, 3 700-4 000 entries a frame pass maxEntitiesPerCell 64 (none at crowd 3). Three spatial workers at large crowds untried.",
+      "commits": [
+        "3d355888",
+        "3ad8478f",
+        "96dd22c4",
+        "732cb161",
+        "885503be",
+        "cddf1c38"
+      ]
+    },
+    {
+      "id": "R-2168",
+      "date": "2026-11-29",
+      "time": "09:19",
+      "timeFrom": "recorded",
+      "title": "Kept (kernel): Box2D's dynamic tree rebuild computes its center bounds with SSE2 min and max (rebuild -21.8 % in a tree kernel; crowd harness step -1.4 %, 6/6 past its A/A; Predator crowd 2.5 fresh physics -2.1 %, neutral; bit-identical)",
+      "verdict": "kept-kernel",
+      "text": "The E-579 agent did E-580 (fork a241526 \"Tree: the median split's center bounds with SSE2 min and max, two centers a vector\", merged into the fork as e1b5aee and pushed; WeedJS 657d3612 the rebuilt SIMD module, merged). The no-SIMD build keeps the scalar loop. No JS or API change.\n- **Premise** (counted scratch build, crowd harness, 38 000 walkers): b2UpdateTreesTask 6.2 ms a step (gathering the leaves 0.79, building 5.42; 4.4 ms alone on one thread, the rest contention); each step rebuilds 24 016 build leaves of 38 000 proxies, 5 698 unchanged subtrees copied (28 000 nodes); the kinematic tree costs nothing. The rebuild run inline instead showed what the borrowed thread costs: collide 2.27 -> 1.75 ms, solve 6.88 -> 5.76 (about 1.6 ms of step). The partition alone 2.4 ms; a Node profile of a tree kernel put it at 31 % and the rest of the rebuild at 31 %. Its bounds pass was the main cost: Emscripten turns scalar min/max into wasm's f32.min / f32.max, which V8 runs as a branchy sequence, four per center on dependent chains.\n- **Tried and dropped** (identical trees): a branch-free Hoare partition (kernel +6.1 %, 0/4; harness step +5.2 %); the children's bounds gathered during the parent's partition (no gain).\n- **Kernel** (a tree kernel: 38 000 walking circles, the finalize's margin test, refit, rebuild timed; one thread in Node; 6 rounds with an A/A arm): rebuild mean 4.62 -> 3.60 ms (-21.8 %, 6/6; A/A +5.4 %), median 5.33 -> 3.98; every rebuilt tree's hash equal to base. **Harness** (weed mode, fine-profile builds, 6 rounds with A/A): step -1.4 % (6/6; A/A -0.2 %), solve -2.5 % (6/6), finalize -3.0 % (5/6).\n- **Scene** (Predator crowd 2.5 fresh, 4 pairs against fb2254ba): NEUTRAL: physics 9.246 -> 8.797 ms (paired -2.1 %, worse 2/4, cv 12/12 %), spatial 6.045 -> 5.914 (-1.1 %, 2/4); below the floor logic 4.662 -> 4.458, renderer 2.708 -> 2.624, particle 0.493 -> 0.478, pre-render 5.590 -> 5.166. LiquidFun gates (early stop, 2 pairs): liquidFunStress water=1.5 6.786 -> 6.858 (+1.1 %), liquidFunBodyCouple 6.049 -> 6.126 (+1.3 %), within +-2 % (3 and 103 bodies).\n- Determinism: weedHash and poseHash equal in every harness round, tree hashes equal; DeterminismTest passes SIMD and no-SIMD; the other unit tests as on base; no-SIMD built, the SSE2 check passes. Tests: node 3 799/0, demos 149/0. Kept as a kernel win (the product did not move past its noise; nothing worse).\n- Open: the rest of the rebuild alone (about 1.7 ms of Hoare scans, about 2 ms of gather, placement and subtree copies): exact-output savings look small; a structural fix (rebuilding less often, another tree shape) changes the order of query, sensor and LiquidFun results (not bit-identical); splitting the rebuild across threads does not cut its work. Other scalar b2Min / b2Max loops on hot paths hit the same slow f32.min / f32.max (filed as E-584).",
+      "commits": [
+        "a241526",
+        "e1b5aee",
+        "657d3612"
+      ]
+    },
+    {
+      "id": "R-2169",
+      "date": "2026-11-29",
+      "time": "09:19",
+      "timeFrom": "recorded",
+      "title": "Stores only on change not kept (Predator and stationarySpatialWide neutral); the overlap of the two spatial workers' searches is the lever: rowsPerBlock 20 gathers -18 % and publishes -12 % of CPU, a ceiling sitting spatial -4.6 % (not clear); a full sitting before the owner decides the default",
+      "verdict": "tie",
+      "text": "The false-sharing agent worked E-295 on opt/e295 from fe6f6600 (e3ce6c94 \"Spatial stores a pose and a grid id only when it changed\", 15e3ae83 its revert, not kept; 639b1101 predatorScene ?rowsPerBlock= sets spatial.rowsPerBlock, merged).\n- **Counters** (checked on a probe that chases L2, L3 and DRAM lines and hands one line between two cores; each counts one per demand fill): DCRefillFromSystemInvalid = L2, DCRefillFromSystemShared = L3 or another core, DCRefillFromSystemOwner = DRAM, DCL1DTLBMissL2DTLBMiss = page walks (1.1 a load over 512 MB, 0 over 2 MB).\n- **Split** (Predator crowd 2.5 fresh, a frame over both spatial workers, about 1 000 lists gathered and 2 160 rows published): gather 5.95 ms of CPU, 6.0 us a list, per list 80.4 L3-or-core fills, 30.5 DRAM fills, 1.9 page walks; publish 3.20 ms, 1.5 us a row (DRAM about 1.1 us of it), per row 18.5 + 9.8 fills, 2.4 walks. One spatial worker doing the same work: gather 49.7 + 32.1, publish 10.2 + 10.7; gather plus publish 7.19 ms against 9.15: the second worker adds about 31 and 8 L3-level fills (about 49 000 a frame), DRAM unchanged. Few are lines moving between cores: storing a pose or grid id only when it changed cut them only 80.4 -> 77.1 and 18.5 -> 17.9. Most of the excess is the two workers' searches overlapping (blocks of 2 rows against a 2-3 cell radius): with ?rowsPerBlock=20 gather 63.5 + 21.1 a list, publish 12.9 + 8.5 a row, CPU gather -18 %, publish -12 %.\n- **Built and not kept:** pose and grid ids stored only when their bytes change (zero sign kept); a parity probe matched over 45 frames (rows in order, poses, grid). Sittings against fe6f6600, 4 pairs: Predator crowd 2.5 fresh spatial 5.94 -> 6.18 ms (below the floor; pairs +5, -9, 0, +2 %), physics -2.0 % (1/4 worse): NEUTRAL; stationarySpatialWide 4.14 -> 4.10 (pairs +7, +7, -5, -5 %): NEUTRAL. Reverted.\n- **Not built:** the publish writing only changed rows (the store is about 1 line of some 12 misses a row; the cost sits in the 2 KB-stride candidate and neighbour rows, DRAM and walks); packed rows (Grid.neighborStride and neighborData are public types: an API change).\n- **rowsPerBlock** (public config, default 2: the owner's decision): a ceiling sitting with --query-b rowsPerBlock=20, Predator crowd 2.5 fresh, 4 pairs: spatial 6.00 -> 5.67 ms (paired -4.6 %, 0/4 worse, pairs 0, -8.7, -0.5, -16.6 %: not clear), physics -5.4 % (1/4 worse), 60 fps. A full sitting (8 pairs, A/A, a clustered scene, other values) was asked of the agent before the default is put to the owner. Tests: node 3 802/0, demos 149/0.\n- Open: the DRAM part (R-1009's cell-ordered pose copy); page walks (1.9 a list, 2.4 a row).",
+      "commits": [
+        "e3ce6c94",
+        "15e3ae83",
+        "639b1101"
       ]
     }
   ],
