@@ -104,6 +104,10 @@ Since v0.16.0:
 - **Spawning costs logic less** (E-487, SST-20): a spawn publishes its body's marks in one write instead of several
   (spawnStorm at 6 000 spawns: logic 6.10 to 5.90 ms a frame), and the scene's first spawns find their class and state
   machines faster (Predator's world ready 82 to 76 ms after the start). The world is the same.
+- **The renderer and spatial make far less garbage** (N-158): Pixi's render passes (small marked patches), WebGPU's frame
+  encoder and spatial's rebuilds stop allocating every frame. Predator at crowd 2.5 by night: the renderer 244 to 67 KB a
+  second, spatial 69 to 23; the barrio's spatial 636 to 22. The renderer's garbage collections fall from about 20 to 6.5
+  a minute. Pictures are the same.
 - **Line-of-sight rays cost half** (E-583): `Ray.hasLineOfSight` stops at the first thing in the way instead of finding
   the nearest one; the answer is the same. In Predator's opening fight at crowd 2.75, logic 37.5 to 23.7 ms a frame.
 - **No contact or trigger event is lost in a busy step** (N-474): past 10 000 contact begins (or ends, or sensor events)
