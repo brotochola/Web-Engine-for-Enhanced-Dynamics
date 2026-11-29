@@ -167,34 +167,31 @@ function createPhysicsApi(Module) {
     }
   }
 
-  function bindQueryViews(world) {
+  // N-474: the event header word that changes whenever the glue moves its event buffers (wasm_wrapper.c
+  // b2_event_buffer_generation; box2dConstantsImpl.js EVENT_HEADER.EVENT_BUFFER_GENERATION).
+  const EVENT_BUFFER_GENERATION = 11;
+
+  /**
+   * The contact, sensor and hit event views. N-474: the glue grows those buffers to a step's events (they held 10 000 of
+   * a kind, 128 hits, and dropped the rest), so a step that moved them changes the header's buffer generation and the
+   * views are made again here (refreshEventViews, after each step and prime).
+   */
+  function bindEventViews(world) {
     const sab = Module.HEAPF32.buffer;
-    const queryCapacity = getQueryCapacity();
-    const rayHitCapacity = getRayHitCapacity();
     const queryHitStride = getQueryHitFloatStride();
     const contactEventCapacity = getContactEventCapacity();
     const sensorEventCapacity = getSensorEventCapacity();
     const contactHitCapacity = getContactHitCapacity();
-    const moverPlaneCapacity = getMoverPlaneCapacity();
-    const moverPlaneStride = getMoverPlaneFloatStride();
     const contactPairStride = getContactPairIntStride();
     const eventHeaderCount = getEventHeaderIntCount();
 
-    world._querySlots = new Int32Array(
-      sab,
-      getQuerySlotsByteOffset(),
-      queryCapacity,
-    );
-    world._queryHits = new Float32Array(
-      sab,
-      getQueryHitsByteOffset(),
-      rayHitCapacity * queryHitStride,
-    );
     world._eventHeader = new Int32Array(
       sab,
       getEventHeaderByteOffset(),
       eventHeaderCount,
     );
+    world._eventBufferGeneration =
+      eventHeaderCount > EVENT_BUFFER_GENERATION ? world._eventHeader[EVENT_BUFFER_GENERATION] | 0 : 0;
     world._contactBegin = new Int32Array(
       sab,
       getContactBeginByteOffset(),
@@ -220,6 +217,36 @@ function createPhysicsApi(Module) {
       getSensorEndByteOffset(),
       sensorEventCapacity * contactPairStride,
     );
+  }
+
+  /** N-474: the event views again when the glue moved its event buffers in the step or prime that just ran. */
+  function refreshEventViews(world) {
+    const header = world._eventHeader;
+    if (header && header.length > EVENT_BUFFER_GENERATION &&
+        (header[EVENT_BUFFER_GENERATION] | 0) !== world._eventBufferGeneration) {
+      bindEventViews(world);
+    }
+  }
+
+  function bindQueryViews(world) {
+    const sab = Module.HEAPF32.buffer;
+    const queryCapacity = getQueryCapacity();
+    const rayHitCapacity = getRayHitCapacity();
+    const queryHitStride = getQueryHitFloatStride();
+    const moverPlaneCapacity = getMoverPlaneCapacity();
+    const moverPlaneStride = getMoverPlaneFloatStride();
+
+    world._querySlots = new Int32Array(
+      sab,
+      getQuerySlotsByteOffset(),
+      queryCapacity,
+    );
+    world._queryHits = new Float32Array(
+      sab,
+      getQueryHitsByteOffset(),
+      rayHitCapacity * queryHitStride,
+    );
+    bindEventViews(world);
     world._moverPlanes = new Float32Array(
       sab,
       getMoverPlanesByteOffset(),
@@ -603,6 +630,7 @@ function createPhysicsApi(Module) {
 
     step(dt, subSteps = 2) {
       stepWorld(this.worldId, dt, subSteps);
+      refreshEventViews(this);
     }
 
     /**
@@ -612,6 +640,7 @@ function createPhysicsApi(Module) {
      */
     collide() {
       collideWorld(this.worldId);
+      refreshEventViews(this);
     }
 
     getSharedBuffer() {
