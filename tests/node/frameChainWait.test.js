@@ -108,6 +108,40 @@ test('no budget (Pixi\'s own step fills the frame): no wait', () => {
   assert.equal(waitMeterMs(), 0);
 });
 
+/**
+ * N-171: the period a wait budgets from, after a frame gap of `gap` ms on a period of `period`, read from `wait` (the
+ * worker's wait, its waits off so it returns before waiting: the period moves first).
+ */
+function periodAfterGap(target, field, lastField, period, gap, wait) {
+  target[field] = period;
+  target[lastField] = performance.now() - gap;
+  wait();
+  return target[field];
+}
+
+test('a frame gap of two or three vsyncs keeps Pixi\'s and pre-render\'s wait period at one vsync (N-171)', async () => {
+  const r = pixi();
+  r._queueWaitOffUntil = r.frameNumber + 10;
+  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  pre.poseSync = new Int32Array(new SharedArrayBuffer(16));
+  pre.frameNumber = 3;
+  pre._poseWaitLatched = 0; // no pose latched yet: the wait returns before waiting
+  const P = 1000 / 60;
+  for (const [name, read] of [
+    ['Pixi', (gap) => periodAfterGap(r, '_queueWaitPeriodMs', '_queueWaitLastStart', P, gap, () => r._waitForQueue(0))],
+    ['pre-render', (gap) => periodAfterGap(pre, '_poseWaitPeriodMs', '_poseWaitLastStart', P, gap, () => pre._waitForPose())],
+  ]) {
+    // A lost frame (two vsyncs) or two: averaged whole, the period read 18.3 or 20 ms and the budget grew with it.
+    for (const vsyncs of [1, 2, 3]) {
+      const got = read(vsyncs * P);
+      assert.ok(Math.abs(got - P) < 0.3, `${name}: a ${vsyncs}-vsync gap leaves the period at ${got.toFixed(2)} ms`);
+    }
+    // A faster display than the estimate (120 Hz on a 60 Hz guess): the period still moves toward the gap.
+    const got = read(P / 2);
+    assert.ok(got < P - 0.5, `${name}: a half-period gap moves the period down (${got.toFixed(2)} ms)`);
+  }
+});
+
 test('pre-render waits for this vsync\'s pose, marking the one out consumed so physics may publish', async () => {
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   let waited = 0;

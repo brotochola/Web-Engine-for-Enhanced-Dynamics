@@ -59,7 +59,7 @@ import { SPATIAL_MAX_CELL_RADIUS } from '../util/spatialPublishMemory.js';
 import { getColliderBounds as getColliderBoundsImport, getCellRange as getCellRangeImport, _boundsResult as _boundsResultImport, _cellRangeResult as _cellRangeResultImport, SHAPE_CIRCLE as SHAPE_CIRCLEImport, SHAPE_BOX as SHAPE_BOXImport } from '../util/colliderUtils.js';
 import { readMovedBodiesHeader, copyMovedBodies } from '../box2d/box2dMovedBodies.js';
 import { tickBucketPhase } from '../util/logicOwner.js';
-import { addWaitMs } from '../util/waitMeter.js';
+import { addWaitMs, noteWaitEnd } from '../util/waitMeter.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
 import { HEADER_BYTES, LOGIC_SLOT0, MAX_LOGIC, SLOT_BYTES, TIME_ORIGIN } from '../util/frameClock.js';
 
@@ -671,6 +671,7 @@ class SpatialWorker extends AbstractWorker {
     const waited = after - now;
     this._logicWaitMs = waited;
     addWaitMs(waited);
+    noteWaitEnd(waited, budget);
     // A miss is a start past the deadline, whether logic's ring or the timeout ended the wait (Windows may end a timed
     // wait only at its timer period, so a logic later than the budget is usually waited for in full).
     if (after <= end) {
