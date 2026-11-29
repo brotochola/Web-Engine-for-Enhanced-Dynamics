@@ -199,7 +199,8 @@ function assertWords(label, got, n, order, keys, flags, self, z) {
   return { words, bands };
 }
 
-for (const [backend, byRow] of [['webgl', false], ['webgl', true], ['webgpu', false]]) {
+// E-567: WebGPU draws keyed frames by queue row too (the pose buffer written by Pixi's block writes).
+for (const [backend, byRow] of [['webgl', false], ['webgl', true], ['webgpu', false], ['webgpu', true]]) {
   test(`Pixi's keyed frames commit the pack's G-buffer words, a frame drawn split writes the same (${backend}${byRow ? ', by row' : ''})`, async () => {
     const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
     const scene = await quietly(() => pixiScene(backend));

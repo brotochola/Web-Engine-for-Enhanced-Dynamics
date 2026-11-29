@@ -27,6 +27,7 @@ import { FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED } from './frameBase
 import { GPU_INTEGRATED, GPU_TILED, GPU_VENDOR_INTEL } from './gpuClass.js';
 import { GPU_STATIC_FLOATS } from './gpuQueueLayout.js';
 import { replaceOnce } from './shaderEdit.js';
+import { POSES_BINDING } from './spriteIndexed.js';
 
 /** The frame texels (frameBase.js FRAME_*) that keep a frame out of the opaque pass: any alpha but 0 and 255, glow, unknown. */
 export const OPAQUE_FRAME_MASK = FRAME_SOFT | FRAME_HALF | FRAME_GLOW | FRAME_UNSCANNED;
@@ -251,11 +252,15 @@ export function opaqueKeyedDepthWgsl(source, painter) {
  * E-569: the opaque pass's vertex shader for a keyed frame drawn by its pose stream, from its indexed program
  * (opaqueKeyedDepthWgsl's painter form): its one input is the row's draw slot (aInstPainter), and the slot's key and pose
  * are read first at that slot from the batch's slot and pose streams bound as storage (uOpSlots, uOpPoses), before the
- * program reads the statics by the key as the batch's own does.
+ * program reads the statics by the key as the batch's own does. E-567: with `poseBlock` (a keyed frame drawn by queue row,
+ * spriteIndexed.js spriteRowsWgsl), the pose stream holds each slot's queue row (a float), and the pose is read at that row
+ * from the queue's pose columns (uPoses: four blocks of `poseBlock` floats) as the batch's by-row program reads it.
  * @param {string} source
+ * @param {{ poseBlock?: number }} [opts]
  * @returns {string}
  */
-export function opaqueSlotsVertexWgsl(source) {
+export function opaqueSlotsVertexWgsl(source, { poseBlock = 0 } = {}) {
+  const block = poseBlock | 0;
   let out = replaceOnce(source, '  @location(1) aInstXY: vec2<f32>,\n', '', OPAQUE_WGSL);
   out = replaceOnce(out, '  @location(4) aInstRotCS: vec2<f32>,\n', '', OPAQUE_WGSL);
   out = replaceOnce(out, '  @location(2) aInstSlot: f32,\n', '', OPAQUE_WGSL);
@@ -263,11 +268,19 @@ export function opaqueSlotsVertexWgsl(source) {
     OPAQUE_WGSL);
   const statics = '@group(2) @binding(4) var<storage, read> uStatics: array<vec4<u32>>;\n';
   out = replaceOnce(out, statics, `${statics}// E-569: the batch's pose and slot streams, read at each row's draw slot.\n` +
-    '@group(2) @binding(5) var<storage, read> uOpPoses: array<vec4<f32>>;\n' +
-    '@group(2) @binding(6) var<storage, read> uOpSlots: array<f32>;\n', OPAQUE_WGSL);
+    `@group(2) @binding(5) var<storage, read> uOpPoses: ${block > 0 ? 'array<f32>' : 'array<vec4<f32>>'};\n` +
+    '@group(2) @binding(6) var<storage, read> uOpSlots: array<f32>;\n' +
+    (block > 0
+      ? `// E-567: the queue's pose columns (x, y, rotC, rotS), four blocks of ${block} floats.\n` +
+        `@group(2) @binding(${POSES_BINDING}) var<storage, read> uPoses: array<f32>;\n`
+      : ''), OPAQUE_WGSL);
   const row = '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n';
-  return replaceOnce(out, row, '  let weedOpSlot = u32(aInstPainter + 0.5);\n  let aInstSlot = uOpSlots[weedOpSlot];\n' +
-    '  let weedOpPose = uOpPoses[weedOpSlot];\n  let aInstXY = weedOpPose.xy;\n  let aInstRotCS = weedOpPose.zw;\n' + row,
+  const pose = block > 0
+    ? '  let weedPr = u32(uOpPoses[weedOpSlot] + 0.5);\n' +
+      `  let aInstXY = vec2<f32>(uPoses[weedPr], uPoses[weedPr + ${block}u]);\n` +
+      `  let aInstRotCS = vec2<f32>(uPoses[weedPr + ${2 * block}u], uPoses[weedPr + ${3 * block}u]);\n`
+    : '  let weedOpPose = uOpPoses[weedOpSlot];\n  let aInstXY = weedOpPose.xy;\n  let aInstRotCS = weedOpPose.zw;\n';
+  return replaceOnce(out, row, `  let weedOpSlot = u32(aInstPainter + 0.5);\n  let aInstSlot = uOpSlots[weedOpSlot];\n${pose}${row}`,
     OPAQUE_WGSL);
 }
 
