@@ -96,3 +96,6 @@ export class Spawner extends GameObject {
     }
   }
 }
+
+/** Every class a test may register, which each worker's realm finds by name (the scene module's exports on self). */
+export const WORLD_CLASSES = { Tagger, Spawner, TagState };
