@@ -451,6 +451,11 @@ function compileEmit(T, o, cfg, mode) {
 // ---------------------------------------------------------------------------------------------------------------------
 
 let presetRows = new Float64Array(ROW_SLOTS * 16);
+/**
+ * Per preset: a view of its row in presetRows (made again when presetRows grows), which its emit copies into EMIT_ROW
+ * with one set(): a memmove, where an element-by-element loop was half of _emitRow's own time (E-589).
+ */
+const presetRowViews = [];
 let presetCount = 0;
 /** Per preset: { texture, spritesheet, animation, frame, anim, layer, layers } (copied, frozen). */
 const presetSpecs = [];
@@ -477,11 +482,13 @@ function definePreset(config, mode, name) {
     const grown = new Float64Array(presetRows.length * 2);
     grown.set(presetRows);
     presetRows = grown;
+    for (let k = 0; k < id; k++) presetRowViews[k] = presetRows.subarray(k * ROW_SLOTS, (k + 1) * ROW_SLOTS);
     const checked = new Uint8Array(presetChecked.length * 2);
     checked.set(presetChecked);
     presetChecked = checked;
   }
   compileEmit(presetRows, id * ROW_SLOTS, config, mode);
+  presetRowViews.push(presetRows.subarray(id * ROW_SLOTS, (id + 1) * ROW_SLOTS));
   const texture = config.texture;
   const frame = config.frame;
   const layers = config.layers;
@@ -1208,9 +1215,7 @@ export class ParticleEmitter extends SharedAtomicPool {
         clearEmitArgs();
         return 0;
       }
-      const rows = presetRows;
-      const o = preset * ROW_SLOTS;
-      for (let k = 0; k < ROW_SLOTS; k++) T[k] = rows[o + k];
+      T.set(presetRowViews[preset]);
       spec = presetSpecs[preset];
     }
     const argX = a[ARG_X];
