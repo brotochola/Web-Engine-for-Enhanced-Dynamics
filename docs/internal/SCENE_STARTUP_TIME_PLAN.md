@@ -299,8 +299,9 @@ again, and A must match a fresh load (state, image). Measured on menu → scene 
 
 ### SST-10 — What the waterfall shows is left
 
-- [ ] in progress: 5ad53c8d (the decal textures' pixels no longer go to every worker), R-1457; dd8f11e8 (the static
-  flowfields' cells in shared memory, one copy for every worker: the barrio's init messages 205 -> 53 ms, R-1479)
+- [ ] open: a first part, 5ad53c8d (the decal textures' pixels no longer go to every worker), R-1457; dd8f11e8 (the
+  static flowfields' cells in shared memory, one copy for every worker: the barrio's init messages 205 -> 53 ms,
+  R-1479); the rest each only if SST-0 shows it
 
 The smaller repeats, each only if SST-0 shows it:
 - circle patterns computed once, not by every spatial worker;
@@ -461,7 +462,10 @@ prime, as it does beside logic's spawns during play.
 
 ### SST-20 — logic0 spawning the world alone
 
-- [ ] first cut 09e6c553 (R-1515): no SET_TRANSFORM from a setter inside its entity's spawn (36 496 fewer at Predator's start)
+- [ ] open: first cut 09e6c553 (R-1515): no SET_TRANSFORM from a setter inside its entity's spawn (36 496 fewer at
+  Predator's start); the split by owner dropped 2026-11-29 (R-2103: Predator by night's world phase 80 -> 68 ms, but
+  every rng-drawn value changes); two cuts that keep the world identical kept 2026-11-29 (R-2162: Predator by night's
+  world phase 82 -> 76 ms); left: the _spawnAt call line (9.1 ms of logic0's drain, unexplained)
 
 logic0 sets up every x/y spawn the page flushes, 114 to 144 ms of Predator by night's start: _spawnAt's per-component
 resets, the game's onSpawned, first-use instances. Left: the setup split by owner over the logic workers.

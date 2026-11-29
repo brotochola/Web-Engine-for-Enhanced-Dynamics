@@ -3581,6 +3581,9 @@ weighted by 1/d²) and the centroid within a radius, and the nearest neighbour o
 velocity needs vx and vy copied into the kernel's memory: a second step. Game code reads one row instead of n
 neighbours. Kernel: the publish with and without the aggregates, then the demos' ticks rewritten on them (demo code).
 Owner: logic in Predator and Boids; spatial must not get 3 % worse.
+**Result:** kept 2026-11-28 (R-2054): Boids at 100 000, logic 4.53 → 0.87 ms a worker; corrected 2026-11-29 (R-2101):
+that gain mixed speed with a different flock (VISIBLE_ENTITIES about 67 000 → 25 000), and E-564 (the sums in the logic
+workers) was not kept (logic +2.4 ms a worker with the same flock).
 
 ### E-200 Neighbour lists refreshed with each entity's tick bucket
 
@@ -4573,6 +4576,8 @@ threads: b2ExecuteBlock 25.6 % (the solver's blocks, stage functions inlined), b
 likely the workers polling the stage's sync bits between blocks.
 **Plan:** a counted build first (spins per stage, stage lengths, blocks per worker); then fewer workers on small islands,
 bigger blocks, or the main thread alone under a size; both builds (SIMD, no-SIMD); ballsHeavy's physics. Owner: physics.
+**Screened 2026-11-29 (R-2156):** the stage barrier waits 0.31 ms a step (3.0 % of the step at 38 000 walkers); 8 blocks
+a worker and small colours on the main thread both inside the A/A noise.
 
 ### E-288 Logic's accelerations reach Box2D one public call per body
 
@@ -4624,6 +4629,8 @@ with the code log: an estimate). That flag cannot test the delay.
 **Plan:** the code pass over the owner scenes lists the hot functions (≥ 1 % self) that end below TurboFan; for engine
 ones find why (OSR from Maglev, deopts, size), for demo loops whether the per-entity body as its own function tiers up
 sooner; then a kernel or scene for the largest. Owner: logic.
+**Answered 2026-11-29 (R-2159):** the call count: the Fleeing state runs only in a battle's opening (0 calls at the
+sittings' moment), and no engine code is held below TurboFan in a visible page; nothing to build.
 
 ### E-293 Spatial runs V8's DeoptimizeCode once a frame in Predator
 
@@ -4651,6 +4658,9 @@ spritePackStress and Predator. Owner: renderer.
 of it is the hand-off itself. **Plan:** split the refills between the gather's reads and the publish's writes (a kernel
 with the scene's layout), then write only rows that changed or pack the published fields; spatial's STEP_MS on
 stationarySpatialWide and Predator. Owner: spatial.
+**Screened (R-1009); ties 2026-11-29 (R-2169, R-2175):** stores only on change neutral in Predator and
+stationarySpatialWide, reverted; `rowsPerBlock` 20 cuts the gather's CPU 18 %, but no value is 3 % better past the A/A
+on the slowest spatial worker, so the default stays 2 (E-586, blocks re-balanced by their entities, filed).
 
 ### E-296 Spawning paths deopt in steady state: _processSpawnSoA without type feedback
 
@@ -5181,6 +5191,9 @@ finalize -15 to -25 %, physics STEP -2 to -4 %. **Plan:** b2Shape: {type, bools,
 material scalars, aabb} first, then the union, padded to 320 bytes; b2Body: the finalize's and E-288's fields in its first
 40 bytes, padded to 128; the awake-island bit set by island id (islandCount is in g_counters[4]). Node harness A/B;
 B2_SNAP_VERSION; about 15 % more memory for these structs. Owner: physics.
+**Result (R-2104, kept):** no b2Island read for a body that keeps its island awake, b2Shape's finalize fields first
+(Box2D 9472ddd, WeedJS 1b407e4d): Predator crowd 2.5 fresh battles physics 9.59 -> 8.75 ms (-7.2 %, 0/4 worse); the
+finalize -20.8 % in the crowd harness; bit-identical.
 ### E-324 Box2D's refit owns the moved flags, in parallel
 
 **Premise (R-1101):** Read (R-1101): ~19 000 moved leaves each do an i32.atomic.rmw.or whose result is used (a lock cmpxchg
@@ -5319,6 +5332,8 @@ verified), which may delay main's notify and the pool's wakes at the same vsync.
 frame of spinning freed. **Plan:** Run the input-free work first, then the edge flags; if main is still not out, spin on
 Atomics.load with Atomics.pause. First a Node two-thread kernel measuring notify latency while one thread loops
 Atomics.wait(..., 0.9). Collision callbacks then see input edges a frame late: check the games. Owner: logic.
+**Result (R-2163, dropped):** the reorder made logic slower (Predator crowd 2.5, 8 pairs: +9.4 %, 6/8 worse; +6.3 %
+fitted at equal load), and the wait sleeps in Chrome 158, it does not spin; reverted.
 ### E-342 Tick phases by blocks of ids
 
 **Premise (R-1104):** Read (R-1104): logic streams whole arrays; (id >> 6) % T would touch 1/T of the lines. The three
