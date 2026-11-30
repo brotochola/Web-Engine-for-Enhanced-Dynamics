@@ -27155,7 +27155,8 @@
       "refs": [],
       "records": [
         "R-2201",
-        "R-2203"
+        "R-2203",
+        "R-2205"
       ],
       "statusText": "Reverted 2026-11-30 (24ef38f2) the same day: the light-edge composite cannot tell a soft edge's pixel from an opaque one near the outline, so any rule on the four light texels alone (the darker of the two kinds, or a softer bilinear form) darkens opaque pixels up to a light texel inside every outline where the floor is the darker: small sprites at light resolution 0.25 lose most of their light, lit walls and faces get a dark line. The depth's cut at 0.9 instead (no composite rule) let the unshaded layer show through people's soft edges (+215). Open: which pixels are part sprite must reach the composite.",
       "result": "Light at 0.5, night: edge pixels brighter than each share lit by its own surface 11.4 %; the darker-in-doubt rule 1.5 % but light3dCompare 60 421 px darker (mean 9.4, up to 161), dxCapture propWalls up to -130, faceLight a -72 line; the bilinear form 6.5 % with 23 905 / -13 / -66; depth cut 0.9 1.6 % but unshadedStress 51 764 px brighter (up to +215)",
@@ -27192,7 +27193,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2204"
+        "R-2204",
+        "R-2205"
       ],
       "statusText": "The owner's rule (2026-11-30): a decoration has no light or shadow of its own; it takes the floor's light where it stands, shadows included (a thing with its own is an entity). The face map already writes such a row as the floor (0). Tried the same day and set aside: sending the row to the edge pass (no depth) gave the grass the floor's light (decorationLightCheck: 1 030 grass pixels brighter than their floor by 31.7 levels -> 0, at light 0.5 and 1) but changed the draw order: what is in front of a decoration blends its soft edge over whatever was drawn before the opaque pass (faceLight's floor is a decoration: a 10 px dark bevel round every face; houseLight's trees and houses), branch fix/deco-floor-light.",
       "result": "Measured: base 0.3 % of the grass over the floor brighter than its floor (1 030 px, +31.7), 0 at light 1; the edge-pass attempt 0, but faceLight 21 329 px changed (A/A 0), houseLight 15 633 (A/A 0), unshadedStress on WebGPU 271 175 (A/A 0)",
@@ -47476,6 +47478,15 @@
       "title": "N-482: decorations to the edge pass gave the grass its floor light but broke the draw order; set aside",
       "verdict": "dropped",
       "text": "**dropped (not merged; branch fix/deco-floor-light, b6748150).** The rule: a row of no entity (word id 0) that is no face, has no maps and is not unshaded writes no depth (the vertex marks its word's copy with bit 24, gbufWord.js GBUF_FLOOR_LIT; the opaque pass leaves it, the edge pass draws it). A first build left plain frames' solid pixels to neither pass: its not-plain test compared vDepthWord.x > 16777215.5, which a float32 rounds to 2^24 (fixed to >= 16777216.0).\n\ndecorationLightCheck (new: spriteEdgeLightScene ?grass=400 lit, as drawn, and lit without grass; a grass pixel over the floor should read its colour times the floor's light there), WebGL, installed Chrome, GTX 1650: base 1 030 px brighter than the floor's light by > 8 (mean 31.7) at light 0.5, 0 at light 1 (the owner's own reading of lightingRes=1); the attempt 0 and 0, the grass's cover over the floor the same (373 131 px).\n\ncompareCaptures base f3a74e5a vs the attempt, WebGL and WebGPU, captureLumaDiff: spriteEdge without grass, light3dCompare still, dxCapture deco=1 and propWalls identical; spriteEdge with grass 35 947 px (both backends alike: the WGSL works); faceLight 0.5 21 329 px, houseLight 22 h 0.5 15 633 px, unshadedStress still on WebGPU 271 175 px (WebGL identical), each with an A/A of 0; the barrio 22 h is no still scene (A/A 89 480 px WebGL, 176 622 WebGPU). faceLight's floor is a decoration: drawn by the edge pass after every opaque pixel, the faces' soft rims (a scaled _white) blended over the canvas's black and wrote depth, a 10 px dark bevel round each face (also at light 1). The same holds for anything in front of a grass tuft: its soft edge blends over the floor layer, not the grass.\n\nNext: the colour pass untouched, the decorations' visible pixels marked as the floor's in the stencil by a draw of their own (N-299's mark, depth-tested), or Predator light3d at lighting.resolution 1 (cost to measure)."
+    },
+    {
+      "id": "R-2205",
+      "date": "2026-11-30",
+      "time": "14:17",
+      "timeFrom": "recorded",
+      "title": "lighting.resolution 1 in Predator light3d: GTX 1650 +8.1 ms of GPU a frame (7.6 -> 15.7, 97 % busy), Radeon +1.0",
+      "verdict": "answered",
+      "text": "**answered.** What Predator light3d at lighting.resolution 1 costs (the owner saw N-480's lines and N-482's grass right\nthere). Predator ?light3d=1&hour=22, default crowd, the squad camera, the same tree, only `lightingRes` changed (0.5, the\nscene's, against 1); glFrameRecorder --gpu-draws (a timer query a draw), 4 s after 15 s, ABBA, WebGL.\n\n- GTX 1650 (installed Chrome, 855 MHz): every draw 7.61 / 7.58 ms a frame at 0.5, 15.60 / 15.74 at 1 (+8.1 ms); the\n  light pass 1.86 -> 5.86 ms; the GPU 67 % -> 97 % busy. 60 fps both (240 frames in 4 s), with no room left at 1.\n- Radeon (Vega, Playwright's Chromium, 450-705 MHz, 33 % busy): every draw 15.10 / 14.98 -> 15.99 / 16.05 ms (+1.0);\n  the light pass 4.09 -> 8.36 ms.\n\nNot a free fix: on the GTX it doubles the frame's GPU time. The lines want the light's edges to know which pixels are part\nsprite (N-480) and which a decoration's (N-482): a stencil mark in a draw of its own, to build and measure."
     }
   ],
   "leads": [
