@@ -27222,7 +27222,8 @@
         "lpc characters"
       ],
       "records": [
-        "R-2207"
+        "R-2207",
+        "R-2208"
       ]
     }
   ],
@@ -47528,6 +47529,15 @@
       "title": "DX-GPUANIM filed and started: every animation frame on the GPU, Adobe and .lpc pieces expanded on the GPU (owner's GTX 1650 fork bench: 20 000 characters CPU 24.2 -> 0.7 ms, upload 31.7 MB -> 310 KB)",
       "verdict": "note",
       "text": "**DX-GPUANIM filed and started (owner, 2026-11-30): every animation frame picked on the GPU, Adobe Animate and the owner's `.lpc` characters expanded on the GPU. Plan: `GPU_ANIMATION_PLAN.md`.**\n\n**Premise, from the owner's fork** (Universal-LPC-Spritesheet-Character-Generator-extended, `scripts/profile/gpu-crowd.ts`), its benchmark run by the owner on the GTX 1650 (Chrome 158, D3D11, 1280×720, 20 000 characters of one `.lpc`, 13 layers at most, moving, one run of 120 frames, timer queries):\n\n| mode | CPU a frame | GPU a frame | upload a frame |\n|---|---:|---:|---:|\n| layered (Pixi 8.6, a particle per piece) | 24.2 ms (30 fps) | 5.0 ms | 31.7 MB |\n| baked (Pixi, the whole 64×64 cell) | 2.1 ms | 4.4 ms | 1.2 MB |\n| gpu (16 B a character on the GPU, frame from a LUT in the vertex shader) | 0.7 ms | 1.8 ms | 310 KB |\n| gpu-cpuframe (the CPU picks the frame) | 1.2 ms | 2.2 ms | 388 KB |\n\n- The win is expanding the pieces on the GPU. Picking the frame there adds about 0.5 ms of CPU at 20 000.\n- 20 000 did not reach the GPU's ceiling: everything but `layered` held 60 fps. GPU medians at 5 000 and 10 000 jump around (the card downclocks under low load).\n- The page was not cross-origin isolated: CPU times are in 0.1 ms steps.\n\n**Decided with the owner (2026-11-28..30):**\n- The engine plays animated sprites, not clothes.\n- Adobe and `.lpc` share one runtime (tables, clock, shader) but keep two components.\n- A clock: off-screen animations do no work and one-shots end off screen.\n- A new animation restarts at frame 0; a DirectionalSprite turn keeps the phase.\n- Adobe frame labels become events.\n- No animated decorations; the fork-style crowd layer is the last phase.\n- The final `.lpc` format: `meta.camera` (`yIsHeight`, no pitch), `ground` once per action and direction, `maps` with card-space normals and relief, `parts` for engine particles.\n\n**The plan was reviewed against the code** (a review agent on main 63636696):\n- The record goes in the keyed statics row's words 4 and 6 instead of widening it.\n- The frame is resolved in the indexed programs, not in the base shader's `tid` anchor line.\n- The CPU keeps picking each row's frame for its other readers, stamped with the queue frame's sim time.\n- The instance model for pieces: u32 rows, an instance capacity, a row → instance prefix for proxies, the root's foot for pixel depth.\n- `onAnimationEnd` moves to a SAB column scanned under the Messages rule.\n\n**What a sprite-only scene like Predator light3d gains is small:** phase 4's 0.14–0.34 ms per Pixi pack call on WebGL (R-2085), minus the walkers' rate re-anchors that phase 0 counts.\n\n**Register:** E-145 superseded (built as phase 6); E-361's design A reopened as phase 4."
+    },
+    {
+      "id": "R-2208",
+      "date": "2026-11-30",
+      "time": "17:17",
+      "timeFrom": "recorded",
+      "title": "Phase 0: Predator crowd 2.5 light3d would re-anchor 1 170 animation rates a frame at a 1/64 step (625 at 1/16), against 3 600-3 800 texture-only marks animation makes today: phase 4's premise holds",
+      "verdict": "note",
+      "text": "**DX-GPUANIM phase 0: how many animation-rate re-anchors a frame Predator would make with a clock. Fewer than the texture-only marks animation makes today, so phase 4's premise holds.**\n\n**Run.** `tests/bench/animRateProbe.mjs` (new; counts, no timing). Predator `crowd=2.5 light3d=1`, headed Playwright Chromium, main 37b9be6a + the probe, 2026-11-30 about 17:20. The probe wraps pre-render's update: before each frame it compares every active animated sprite's `animationSpeed` with the value it read the frame before. It skips 10 s and records 8 s, about 481 frames.\n\n| step | animated sprites | speed changed | f16 changed | re-anchors (f16 changed and \\|Δ\\|/rate ≥ step) |\n|---|---:|---:|---:|---:|\n| 1/64 | 33 923 (median 33 882) | 1 585 (p95 1 941) | 1 574 | **1 170** (median 1 128, p95 1 542, max 2 510) |\n| 1/16 | 33 853 | 1 435 | 1 425 | **625** (median 569, p95 1 045, max 1 551) |\n\nThe speed changes come from `personAnimationFsm.js`: walk and run set `RigidBody.speed × multiplier` every update.\n\n**Against today.** Animation makes 3 600–3 800 texture-only keyed marks a frame at crowd 2.5 light3d (R-2085).\n- With a clock, a sprite's frame never marks a key. Only these re-anchors write the record, as one anim-only update each.\n- That is about 1 170 a frame at 1/64, or 625 at 1/16: a third or a sixth of today's marks. Each update is 12–16 B instead of 8 B.\n- Phase 4's net gain stays positive at either step. The step stays a constant at 1/64 unless phase 4's measurement asks for 1/16."
     }
   ],
   "leads": [
