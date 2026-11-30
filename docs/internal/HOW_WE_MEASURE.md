@@ -556,7 +556,10 @@ A timing whose picture changed without being meant to does not exist, as a timin
   canvas (M14, open: Pixi's WebGPU `add` blend wrote half WebGL's alpha into transparent targets from Pixi 8's first
   commit until 8.23).
 - **A formula has its own check with a stated tolerance,** in the browser: `normalLightCheck.mjs`,
-  `shadowOutlineCheck.mjs`, `depthSortCheck.mjs`, `lampSeparationCheck.mjs`.
+  `shadowOutlineCheck.mjs`, `depthSortCheck.mjs`, `lampSeparationCheck.mjs`, `spriteEdgeLightCheck.mjs` (a sprite's
+  soft edge against each share lit by its own surface, N-480).
+- **A spot of a gameplay scene, by eye:** `predatorLampCapture.mjs` pins Predator's free camera (`?cam=x,y`,
+  `scene.pinFreeCamera`) on the lamp with the most people round it, at night, and captures it.
 - **A still does not prove motion.** `runLockstepVisual.mjs` (`npm run test:visual`, run by hand) steps catalog
   scenes frame by frame and compares; a feature that moves is filmed, and the owner sees old against new at each
   visible step.
