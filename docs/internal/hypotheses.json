@@ -27225,7 +27225,8 @@
         "R-2207",
         "R-2208",
         "R-2209",
-        "R-2210"
+        "R-2210",
+        "R-2211"
       ]
     }
   ],
@@ -47565,6 +47566,19 @@
       "commits": [
         "4614c1da",
         "a4606771"
+      ]
+    },
+    {
+      "id": "R-2211",
+      "date": "2026-11-30",
+      "time": "19:06",
+      "timeFrom": "recorded",
+      "title": "DX-GPUANIM phase 3: Adobe clips on the clock, adobe_advance gone; adobeAnimateScene pre-render -14.7 %",
+      "verdict": "kept",
+      "text": "**DX-GPUANIM phase 3 on `dx/gpuanim` (3f2ba9e9, docs 453b0e67): Adobe Animate clips on the animation clock; `adobe_advance` gone; clip ends on the logic workers. KEPT (product): adobeAnimateScene pre-render −14.7 %.**\n\n**What it is.**\n- `AdobeAnimComponent` holds the clock anchor, as SpriteRenderer does: `animationStart`, `animationRate` (frame rate × `playbackRate` as an f16, 0 while paused), `animationEndSeen`.\n  - `time` is gone; `playing` means \"not paused\".\n  - `play`, `setAsset`, `gotoAndStop`/`gotoAndPlay`, `pause`/`resume` and the new `setPlaybackRate` (also the facade's `playbackRate` setter) keep the anchor, through `clockRetimeRaw` with the 1/64 skip.\n- `preRenderEmit.c`: `adobe_frame` takes the frame from `clock_units` and `sprite_frame`.\n  - Gone: `adobe_advance`, its list region `emitAdobeList`, the worker's advance and `js_fmod`/`js_toint32`.\n- Ends:\n  - phase 2's scan takes Adobe types (`_adobeEndAt`, entries with `adobe: true`);\n  - `MESSAGE_ANIMATION_END` and `Messages.sendSystem` are gone;\n  - the inboxes exist for `onMessage` only.\n- The Adobe cull: `sqrt(halfW² + halfH²) × max(|scaleX|, |scaleY|)` round the pivot. It ignored scale and rotation.\n- `ADOBE_MS` keeps its fixed slot and now times the Adobe cull and collect, nested in `COLLECT_MS`.\n\n**Sitting.**\n- Setup: adobeAnimateScene (20 000 characters), `--camera-zoom min`, `runPredatorAbab.mjs --vs e13c73ac --hyp-rev 3f2ba9e9 --pairs 4 --owner preRender --pool`. Chrome headed on the GTX 1650, source, detailed stats off, fresh scene. On AC.\n  - The pools checked: A's `src/` still had `adobe_advance`, B's did not.\n- **Pre-render (`STEP_MS − WAIT_MS`): 8.775 → 7.371 ms, −14.7 %, worse 0/4, cv 3/4 %.**\n- The queue rows fell 4.7 %: RENDER_QUEUE_SIZE 234 383 → 223 309, VISIBLE_ENTITIES 17 907 → 17 061.\n  - The cull now scales, and the demo draws its characters smaller than their bounds, so about 850 out-of-view characters are no longer expanded.\n  - Per row the step is still −11.8 % (37.4 → 33.0 µs per 1 000 rows).\n  - The load moved within the 5 % rule.\n- Other workers: all below the 6 ms floor; the renderer read 3.486 → 2.814 ms.\n- Presented 60 → 60 fps.\n\n**Tests.**\n- node 3865/0, demos 156/0.\n- Adobe emit parity: the JS reference against the kernel, with clocks started ahead of the frame, inside and past the clip, or frozen.\n- ASan: every group passes.\n- The Adobe microbench's JS and WASM checksums agree (2351851077).\n- `animationEnd.test.js`:\n  - a clip's end with no pre-render, once a play, a pause delaying it, a rate change not repeating it;\n  - a one-frame clip, a clip without a frame rate;\n  - delivery by name.\n- `adobeAnimStatics.test.js`: `currentFrame` from the clock; `gotoAndStop`/`gotoAndPlay`, `pause`/`resume` and `playbackRate` through it.\n\n**API, for the owner's OK before the merge to main.**\n- New columns `AdobeAnimComponent.animationStart`, `animationRate` and `animationEndSeen`; `time` removed.\n- New static `AdobeAnimComponent.setPlaybackRate(i, rate)`.\n- Behaviour:\n  - a negative playback rate holds the frame (it played backwards);\n  - a column write to `playbackRate` no longer changes the speed;\n  - `playing` stays 1 when a play-once clip ends;\n  - an old save's clips hold their first frame until played again.",
+      "commits": [
+        "3f2ba9e9",
+        "453b0e67"
       ]
     }
   ],
