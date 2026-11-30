@@ -101,13 +101,6 @@ Since v0.16.0:
   `lighting.resolution` under 1 and a `LAYER_KIND.SCREEN` layer, WebGL drew both halves of the light on every pixel, so
   the scene came out much darker than without the layer. The layer's scene target now has the depth and stencil the
   light's edges need (on WebGPU it already had them).
-- **Fixed: no bright line round a sprite standing in front of its own shadow** (N-480): with the light's edges on
-  (pixel depth and `lighting.resolution` under 1, as in Predator `?light3d=1`), a sprite's soft edge (a linear atlas at a
-  scale that is not whole is part sprite, part floor) took the sprite's light, so the floor's share of it showed lit
-  over the shade beside it: a one-pixel line round each person by a lamp at night, and by day in front of their sun
-  shadow. A pixel whose light texels belong to both the sprite and the floor now takes the darker of the two: the
-  sprite's outermost pixels may read a little darker where its shade is beside it. At `lighting.resolution` 1 the line
-  stays.
 - **Spawning costs logic less** (E-487, SST-20): a spawn publishes its body's marks in one write instead of several
   (spawnStorm at 6 000 spawns: logic 6.10 to 5.90 ms a frame), and the scene's first spawns find their class and state
   machines faster (Predator's world ready 82 to 76 ms after the start). The world is the same.

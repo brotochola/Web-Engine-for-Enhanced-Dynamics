@@ -558,6 +558,10 @@ A timing whose picture changed without being meant to does not exist, as a timin
 - **A formula has its own check with a stated tolerance,** in the browser: `normalLightCheck.mjs`,
   `shadowOutlineCheck.mjs`, `depthSortCheck.mjs`, `lampSeparationCheck.mjs`, `spriteEdgeLightCheck.mjs` (a sprite's
   soft edge against each share lit by its own surface, N-480).
+- **A change that may only darken (or only brighten) says which way each pixel moved:** `captureLumaDiff.mjs a.png b.png`
+  on compareCaptures' `--save` pair counts the pixels brighter and darker by luminance and how far the darker ones lie
+  from an edge of the old picture, with a marked copy. N-480's first rule passed on the scene it was built on and darkened
+  whole small sprites in light3dCompare: check a light change on several scenes, small sprites and walls among them.
 - **A spot of a gameplay scene, by eye:** `predatorLampCapture.mjs` pins Predator's free camera (`?cam=x,y`,
   `scene.pinFreeCamera`) on the lamp with the most people round it, at night, and captures it.
 - **A still does not prove motion.** `runLockstepVisual.mjs` (`npm run test:visual`, run by hand) steps catalog
