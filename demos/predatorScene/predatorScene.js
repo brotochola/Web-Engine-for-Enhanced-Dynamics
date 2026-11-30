@@ -136,6 +136,16 @@ function predatorPositiveParam(name, fallback) {
 
 const pinHour = predatorHourPin();
 
+/**
+ * `?cam=x,y`: the free camera from the start, looking at world point (x, y) (WASD and the arrows still pan it, the
+ * button gives the squad camera back). For looking at one spot (a lamp, a house) and capturing it. null without it.
+ */
+function predatorCameraPin() {
+  const parts = (predatorSearchParam('cam') || '').split(',').map(Number);
+  return parts.length === 2 && parts.every(Number.isFinite) ? { x: parts[0], y: parts[1] } : null;
+}
+const cameraPin = predatorCameraPin();
+
 const {
   Camera,
   Decoration,
@@ -321,7 +331,9 @@ export class PredatorScene extends WEED.Scene {
       // ?light3d=1 (light3d.js): each entity pixel's place on the floor corrects the painter where it has a height map.
       // `?pixelDepth=0` turns it off (it comes on by itself with an oblique camera and maps), to weigh its cost.
       ...(predatorSearchParam('pixelDepth') === '0' ? { pixelDepth: false } : LIGHT3D ? { pixelDepth: true } : {}),
-      // atlasScaleMode: 'linear',
+      // `?atlas=nearest`: the atlas sampled nearest (the engine's default is linear, with mip levels): pixel art without
+      // the soft edges a scale that is not whole gives it.
+      ...(predatorSearchParam('atlas') === 'nearest' ? { atlasScaleMode: 'nearest' } : {}),
     },
     // ?light3d=1 packs the atlas on load (the baked one lacks the farm's renders): room for the barn's 32 views.
     ...(LIGHT3D ? { assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 } } : {}),
@@ -617,6 +629,7 @@ export class PredatorScene extends WEED.Scene {
     // this.cloudsLayer = Layer.get('clouds');
     this._freeCam = false;
     this._createFreeCamButton();
+    if (cameraPin) this.pinFreeCamera(cameraPin.x, cameraPin.y);
     this.spawnGrass(20000);
     if (this._pinHour != null && Sun.isInitialized) Sun.setTimeOfDay(this._pinHour);
   }
@@ -773,6 +786,17 @@ export class PredatorScene extends WEED.Scene {
     });
     document.body.appendChild(btn);
     this._freeCamButton = btn;
+    this._refreshFreeCamButton();
+  }
+
+  /**
+   * The free camera, looking at world point (x, y): what `?cam=x,y` does at the start, and what a capture script calls
+   * to look somewhere (window.scene.pinFreeCamera(x, y)).
+   */
+  pinFreeCamera(x, y) {
+    this._freeCam = true;
+    Camera.setFree(true, { panSpeed: 14, zoomSensitivity: 0.001, maxZoom: 2, arrows: true });
+    Camera.setFreeTarget(x, y);
     this._refreshFreeCamButton();
   }
 
