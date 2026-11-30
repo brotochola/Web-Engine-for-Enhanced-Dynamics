@@ -249,6 +249,10 @@ export const PRE_RENDER_STATS = Object.freeze({
   /** Shadow instance rows only (sun, stamp). Sprite rows are SPRITE_PACK_MS. */
   SHADOW_Q_MS: 13,
   VISIBILITY_MS: 14,
+  /**
+   * The Adobe Animate characters' cull and collect (collectVisibleAdobeAnimations), a part of COLLECT_MS. Until
+   * DX-GPUANIM phase 3 it timed their clocks' advance, which the clock made unneeded.
+   */
   ADOBE_MS: 15,
   /**
    * Wall ms blocked on Pixi inside the step.
@@ -539,6 +543,8 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
       LOAD_STAT,
       { key: 'FPS', label: 'Fps', format: fmtFps },
       { key: 'COLLECT_MS', label: 'Collect', format: fmtMs, kind: STAT_KIND.TIME },
+      // DX-GPUANIM phase 3: a sub-timer of COLLECT_MS (the Adobe characters' cull and collect), not a peer.
+      { key: 'ADOBE_MS', label: 'AdobeCollect', format: fmtMs, kind: STAT_KIND.NESTED },
       { key: 'SORT_MS', label: 'Sort', format: fmtMs, kind: STAT_KIND.TIME },
       { key: 'EMIT_MS', label: 'Emit', format: fmtMs, kind: STAT_KIND.TIME },
       { key: 'CUSTOM_LAYER_MS', label: 'Custom', format: fmtMs, kind: STAT_KIND.TIME },
@@ -553,7 +559,6 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
       // CUSTOM_LAYER_MS and VISIBILITY_MS rather than inside either.
       { key: 'VISIBLE_LIGHTS_MS', label: 'VisLights', format: fmtMs, kind: STAT_KIND.TIME },
       { key: 'VISIBILITY_MS', label: 'Vis', format: fmtMs, kind: STAT_KIND.TIME },
-      { key: 'ADOBE_MS', label: 'Adobe', format: fmtMs, kind: STAT_KIND.TIME },
       { key: 'WAIT_MS', label: 'Wait', format: fmtMs, kind: STAT_KIND.TIME },
       { key: 'IDLE_MS', label: 'Idle', format: fmtMs, kind: STAT_KIND.OUTSIDE },
       REST_STAT,

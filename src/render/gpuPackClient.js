@@ -17,7 +17,12 @@ export const SCATTER_MIN_ROWS = 4096;
 export const GPU_PACK_COLUMNS = [
   'x', 'y', 'scaleX', 'scaleY', 'rotC', 'rotS', 'alpha', 'tint', 'textureId', 'anchorX', 'anchorY',
   'tileMulX', 'tileMulY', 'tileOffsetU', 'tileOffsetV', 'shadowH', 'shadowOffX', 'shadowOffY',
+  // DX-GPUANIM phase 4: the keyed queue's animation records (renderQueueLayout's animStart, animWord), optional: a
+  // queue without them packs its textures.
+  'animStart', 'animWord',
 ];
+/** DX-GPUANIM phase 4: the columns a queue may lack (its table slot then 0). */
+const OPTIONAL_COLUMNS = new Set(['animStart', 'animWord']);
 
 /**
  * E-372: the sun frames' region (renderQueueMemory.js `keyedSun`), where the keyed caster scan reads what it needs to
@@ -297,14 +302,21 @@ function tableFor(b, q) {
   const ref = new Array(cols.length);
   for (let c = 0; c < cols.length; c++) {
     const v = q[cols[c]];
-    if (!v || v.buffer !== b.buffer) return -1;
+    if (!v || v.buffer !== b.buffer) {
+      // DX-GPUANIM phase 4: an optional column the queue lacks (or keeps elsewhere) is 0 in the table.
+      if (OPTIONAL_COLUMNS.has(cols[c])) {
+        ref[c] = undefined;
+        continue;
+      }
+      return -1;
+    }
     ref[c] = v;
   }
   if (b.used < b.tableSlots) {
     at = b.tableByte + b.used * cols.length * 4;
     b.used++;
     const base = at >> 2;
-    for (let c = 0; c < cols.length; c++) b.u32[base + c] = ref[c].byteOffset;
+    for (let c = 0; c < cols.length; c++) b.u32[base + c] = ref[c] ? ref[c].byteOffset : 0;
   }
   b.tables.set(q.x, { at, cols: ref });
   return at;
@@ -519,8 +531,13 @@ export const GPU_KEYED_KEY_WORD = 12;
 export const GPU_KEYED_CHANGED = 0x80000000;
 /** E-189: with GPU_KEYED_CHANGED, the bit that says the texture alone changed (preRenderEmit.c KEY_TEX_ONLY). */
 export const GPU_KEYED_TEX_ONLY = 0x40000000;
-/** E-189: a texture update's u32 words (gpuPack.c KEYED_TEX_WORDS): the statics row, then the texture's float bits. */
-export const GPU_KEYED_TEX_WORDS = 2;
+/**
+ * E-189: a texture update's u32 words (gpuPack.c KEYED_TEX_WORDS): the statics row, then its words 4 and 6 (DX-GPUANIM
+ * phase 4: an animation record's start and word, else the depth term 0 and the texture's float bits).
+ */
+export const GPU_KEYED_TEX_WORDS = 3;
+/** DX-GPUANIM phase 4: the held words kept apart for each key (`keyed.heldTexByte`): words 6 and 4 of its statics. */
+export const GPU_KEYED_HELD_TEX_WORDS = 2;
 /** E-492: a key's held words (gpuPack.c KEYED_HELD_WORDS): the statics row the renderer's statics hold for it. */
 export const GPU_KEYED_HELD_WORDS = 12;
 
@@ -537,7 +554,9 @@ export const GPU_KEYED_HELD_WORDS = 12;
 export function resetKeyedHeld(buffer, keyed, unknown = false) {
   if (!(keyed.heldByte > 0) || !(keyed.heldKeys > 0)) return;
   new Uint32Array(buffer, keyed.heldByte, keyed.heldKeys * GPU_KEYED_HELD_WORDS).fill(unknown ? 0xffffffff : 0);
-  if (keyed.heldTexByte > 0) new Uint32Array(buffer, keyed.heldTexByte, keyed.heldKeys).fill(unknown ? 0xffffffff : 0);
+  if (keyed.heldTexByte > 0) {
+    new Uint32Array(buffer, keyed.heldTexByte, keyed.heldKeys * GPU_KEYED_HELD_TEX_WORDS).fill(unknown ? 0xffffffff : 0);
+  }
 }
 
 /**
@@ -636,6 +655,9 @@ function splitGbufByte(b, gbuf, n, rows) {
  * E-361: `keyed.heldTexByte` (in the memory; 0: none) holds the texture word of each of those keys apart (a u32 a key):
  * every texture word the pack compares or sends is there, and the held words' own texture word goes stale. A
  * texture-only mark then reads one word of a dense array instead of a held row (48 bytes a key apart).
+ * DX-GPUANIM phase 4: `keyed.recordKeys` (0: none), the keys below it (the entities') whose rows may carry an animation
+ * record (the queue's animStart and animWord), which goes up as the row's words 4 and 6; any other row's slot may hold a
+ * stale one, which the pack leaves.
  * E-193: `keyed.marksByte` (in the memory; 0: none, and the call is declined) has room for a bit a queue row of
  * `keyed.markRows` rows (keyedMarksBytes): scratch, in which the pack marks the rows whose statics it reads, to read them
  * in the queue's order. So the updates list the rows without a key first (in draw order), then the marked rows by queue
@@ -684,7 +706,9 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   // E-361: the held texture words (a u32 a key, as many keys as the held words) where the caller keeps them apart (0:
   // the held words keep them), the texture word every compare reads.
   const heldTexByte = keyed.heldTexByte > 0 ? keyed.heldTexByte : 0;
-  if (heldTexByte > 0 && heldTexByte + (keyed.heldKeys >>> 0) * 4 > b.buffer.byteLength) return -1;
+  if (heldTexByte > 0 && heldTexByte + (keyed.heldKeys >>> 0) * 4 * GPU_KEYED_HELD_TEX_WORDS > b.buffer.byteLength) return -1;
+  // DX-GPUANIM phase 4: the keys whose rows may carry an animation record (the entities'; 0: none).
+  const recordKeys = keyed.recordKeys >>> 0;
   const queueRows = q.count;
   const markRows = typeof queueRows === 'number' && queueRows >= 0 && queueRows < markCap ? queueRows | 0 : markCap;
   const indexByte = indexByteFor(b, ctx, count, capacity);
@@ -702,10 +726,10 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   const out = gbufByte > 0
     ? (inStatics ? packGbufStatics : packGbuf)(table, key.byteOffset, indexByte, count, capacity | 0, invDepthDenom, at.byteOffset,
       slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows,
-      gbufByte, heldTexByte)
+      gbufByte, heldTexByte, recordKeys)
     : pack(table, key.byteOffset, indexByte, count, capacity | 0, invDepthDenom, at.byteOffset,
       slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows,
-      heldTexByte);
+      heldTexByte, recordKeys);
   keyed.gbufWritten = gbufByte > 0 && !inStatics;
   keyed.gbufInStatics = inStatics;
   const r = b.particlesByte >> 2;

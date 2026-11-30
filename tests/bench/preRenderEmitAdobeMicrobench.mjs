@@ -7,16 +7,16 @@
  * (createRenderQueueMemory with the emit's Adobe regions, as sceneSharedBuffers lays it out).
  *
  *   emit     emitSpriteQueue as buildRenderQueue calls it (the persist check misses on the first Adobe root):
- *            every root expanded into its pieces, about 14 queue rows each
- *   advance  advanceAdobeAnimations over the same 10 000 clocks (looping clips, playback rates 1 to 2)
+ *            every root expanded into its pieces, about 14 queue rows each, its frame from its clock (DX-GPUANIM
+ *            phase 3: looping clips, playback rates 1 to 2; nothing advances them)
  *
  *   js    the shipped methods with no kernel bound (emitSpriteQueue's loop and _emitAdobePieces)
  *   wasm  the same with the kernel bound, as initialize binds it; a frame the kernel declines runs the JS
  *         (kernelFrames in the report counts the frames it took)
  *
  * The asset is the demo's (demos/fla/willian/willian2), compiled by AdobeAnimCompiler as the scene compiles it,
- * with texture ids of its own (no atlas here). The checksum covers every queue column of every written row and
- * AdobeAnimComponent's clocks after each of 45 frames (an advance then an emit).
+ * with texture ids of its own (no atlas here). The checksum covers every queue column of every written row after each
+ * of 45 frames (the clock a frame on, then an emit).
  *
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/preRenderEmitAdobeMicrobench.mjs --variants js,wasm --rounds 5
  *   node tests/bench/preRenderEmitAdobeMicrobench.mjs --variant wasm [--scale 0.1] [--output path]
@@ -37,6 +37,7 @@ import { isCli, mulberry32, parseArgs, timeIt, warmNormalCompile, writeReport } 
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker, quietly } from './workerHarness.mjs';
 import { machineState, warmWasm } from './wasmKernelHelpers.mjs';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
+import { CLOCK_MASK, clockRateOf, clockRawFps } from '../../src/util/animationClock.js';
 
 const repoRoot = path.resolve(import.meta.dirname, '../..');
 const ARGS = parseArgs();
@@ -49,6 +50,8 @@ const WORLD_W = 20600;
 const WORLD_H = 15000;
 const DT = 1000 / 60;
 const FRAMES = 45;
+/** DX-GPUANIM: the clock time of the first frame (any 30-bit ms). */
+const CLOCK0 = 987654;
 const ASSET = 'willian';
 const CLIP = 'Argen1_Piel2';
 
@@ -148,10 +151,13 @@ export async function setupAdobeEmit(seed = 0xad0be) {
     a.active[i] = 1;
     a.assetId[i] = assetId;
     a.clipId[i] = clipId;
-    a.time[i] = rng() * duration;
+    const into = rng() * duration;
     a.playbackRate[i] = 1 + i * 0.001;
     a.loop[i] = 1;
     a.playing[i] = 1;
+    // DX-GPUANIM: its clock started `into` seconds of the clip before CLOCK0, at its rate.
+    a.animationRate[i] = clockRateOf(clockRawFps(asset.clipFrameRate[clipId], a.playbackRate[i]));
+    a.animationStart[i] = (CLOCK0 - Math.round((into * 1000) / a.playbackRate[i])) & CLOCK_MASK;
     a.scaleX[i] = 0.25;
     a.scaleY[i] = 0.25;
     a.anchorX[i] = 0.5;
@@ -179,9 +185,10 @@ export async function setupAdobeEmit(seed = 0xad0be) {
 
   const use = (kernel) => { worker._emitWasm = kernel ? bound : null; };
   const emit = (rows = CHARACTERS) => worker.emitSpriteQueue(DT, source(rows));
-  const advance = (rows = CHARACTERS) => {
-    worker._frameAdobeEntities = rows === CHARACTERS ? ids : ids.subarray(0, rows);
-    worker.advanceAdobeAnimations(DT);
+  // The frame's clock time, DT on from the last (the stamp pre-render's update takes).
+  let frames = 0;
+  const tick = () => {
+    worker._clockNow = (CLOCK0 + Math.floor(frames++ * DT)) & CLOCK_MASK;
   };
   const columns = [
     'renderQueueX', 'renderQueueY', 'renderQueueScaleX', 'renderQueueScaleY', 'renderQueueRotC', 'renderQueueRotS',
@@ -193,17 +200,15 @@ export async function setupAdobeEmit(seed = 0xad0be) {
       const v = worker[c];
       h = hashBytes(h, new Uint8Array(v.buffer, v.byteOffset, written * v.BYTES_PER_ELEMENT));
     }
-    for (const v of [a.time, a.playing]) h = hashBytes(h, new Uint8Array(v.buffer, v.byteOffset, CHARACTERS * v.BYTES_PER_ELEMENT));
     return h;
   };
   // The state both variants start from, put back before each run.
-  const clocks = { time: a.time.slice(), playing: a.playing.slice() };
   const reset = () => {
-    a.time.set(clocks.time);
-    a.playing.set(clocks.playing);
+    frames = 0;
+    worker._clockNow = CLOCK0;
     worker._persistCount = [0, 0];
   };
-  return { worker, bound, use, emit, advance, hashFrame, reset, pieces: asset.pieceX.length };
+  return { worker, bound, use, emit, tick, hashFrame, reset, pieces: asset.pieceX.length };
 }
 
 function hashBytes(h, bytes) {
@@ -217,7 +222,7 @@ async function main() {
   const k = await quietly(() => setupAdobeEmit(Number(ARGS.seed ?? 0xad0be)));
   k.use(variant === 'wasm');
 
-  // 45 frames from the fixture's state, each an advance then an emit; the frames the kernel took, counted.
+  // 45 frames from the fixture's state, each the clock a frame on then an emit; the frames the kernel took, counted.
   let kernelFrames = 0;
   const realRows = k.bound.emitRows;
   k.bound.emitRows = (...args) => {
@@ -228,7 +233,7 @@ async function main() {
   let checksum = 2166136261;
   let written = 0;
   for (let f = 0; f < FRAMES; f++) {
-    k.advance();
+    k.tick();
     written = k.emit();
     checksum = Math.imul(checksum ^ written, 16777619) >>> 0;
     checksum = k.hashFrame(checksum, written);
@@ -240,22 +245,17 @@ async function main() {
   let tier = null;
   if (variant === 'wasm') {
     tier = await warmWasm(k.bound.emitRows, () => k.emit(64));
-    if (typeof k.bound.adobeAdvance === 'function') await warmWasm(k.bound.adobeAdvance, () => k.advance(64));
-    else warmNormalCompile(() => k.advance(64));
   } else {
     warmNormalCompile(() => k.emit(64));
-    warmNormalCompile(() => k.advance(64));
   }
   k.reset();
   const cases = {
     emit: timeIt(`preRender Adobe emit ${variant} (${written} rows)`, () => k.emit(), { iterations: 20, warmup: 10 }),
-    advance: timeIt(`preRender Adobe advance ${variant}`, () => k.advance(), { iterations: 200, warmup: 50 }),
   };
   const report = {
     feature: 'preRender-emit-adobe',
     variant,
-    functions: ['PreRenderWorker.emitSpriteQueue', 'PreRenderWorker._emitAdobePieces', 'PreRenderWorker.advanceAdobeAnimations',
-      'preRenderEmit.emit_rows', 'preRenderEmit.adobe_advance'],
+    functions: ['PreRenderWorker.emitSpriteQueue', 'PreRenderWorker._emitAdobePieces', 'preRenderEmit.emit_rows'],
     characters: CHARACTERS,
     rows: written,
     pieces: k.pieces,

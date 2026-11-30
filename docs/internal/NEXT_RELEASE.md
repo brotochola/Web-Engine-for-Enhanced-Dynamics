@@ -5,6 +5,49 @@ empties it.
 
 Since v0.16.0:
 
+- **Sprite animations follow a clock** (DX-GPUANIM phase 1). A sprite's frame comes from the sim time since its
+  animation started (`SpriteRenderer.animationStart`) at its rate (`animationRate`, frames a ms).
+  - `setAnimation` to another animation starts it at frame 0. It used to go on from the frame number the last one
+    showed; the same animation again, or a loop flag alone, still keeps it.
+  - A DirectionalSprite's turn keeps its cycle.
+  - A sprite out of view is where the time says when it comes back, not where it stopped.
+  - A sprite in two sprite layers no longer runs twice as fast; a slow frame no longer slows an animation.
+  - `setAnimationSpeed` and `this.spriteRenderer.animationSpeed = x` keep the frame where it is and ignore changes under
+    1/64. Writing the column (`SpriteRenderer.animationSpeed[i] = x`) no longer changes how fast the animation plays:
+    call the setter, or write `animationRate` too.
+  - Saves hold the two new columns. One made with an earlier version loads with the schema warning, and its animations
+    play at the default rate from the load until their speed is set again.
+
+- **`onAnimationEnd` comes on time, drawn or not** (DX-GPUANIM phase 2). A sprite's play-once animation ends when its
+  clock passes its last frame, found by the logic workers, not by pre-render's emit.
+  - An off-screen sprite's end comes when it ends, not when the sprite is next drawn.
+  - It runs on the logic worker that ticks the entity, after that frame's ticks (it came the frame after, before the
+    ticks, on the worker `entity % workers`).
+  - Once a play: `SpriteRenderer.animationEndSeen` holds the start of the play it told (saved with the others). A speed
+    change moves the end and never tells it twice.
+  - A looping animation set to play once (`setAnimation` with the animation it plays and `false`, or
+    `setAnimationLoop(false)`) finishes the cycle it is in, then ends. With phase 1's clock it would have jumped to its
+    last frame and ended at once.
+
+- **Adobe Animate clips follow the same clock** (DX-GPUANIM phase 3). A clip's frame is the time since it started at
+  its frame rate times `playbackRate` (`AdobeAnimComponent.animationStart`, `animationRate`); pre-render no longer
+  advances every clip each frame.
+  - `AdobeAnimComponent.time` is gone. `currentFrame` reads the clock; `gotoAndStop`, `gotoAndPlay`, `pause` and
+    `resume` set it.
+  - `this.adobeAnimComponent.playbackRate = x` and the new `AdobeAnimComponent.setPlaybackRate(i, x)` keep the frame
+    where it is and ignore changes under 1/64. Writing the column (`AdobeAnimComponent.playbackRate[i] = x`) no longer
+    changes the speed.
+  - A playback rate of 0 or less holds the frame: a negative rate no longer plays a clip backwards.
+  - `playing` means "not paused": a clip played once that ended stays 1 (it went to 0).
+  - `onAnimationEnd` for a clip comes like a sprite's: on time, on screen or off, on the logic worker that ticks the
+    entity, after its ticks (`AdobeAnimComponent.animationEndSeen`). A paused clip's end waits for `resume`.
+  - A type with only `onAnimationEnd` no longer creates the message inboxes; they exist for `onMessage`.
+  - A character drawn larger than its clip (`scaleX`, `scaleY` over 1) or turned is culled by its scaled, turned
+    bounds: it no longer disappears near the screen's edge while part of it shows.
+  - Saves hold the new columns. One made before loads with the schema warning, and its clips hold their first frame
+    until the game plays them again (`play`, `setAsset`, `gotoAndPlay`).
+  - The pre-render panel's "Adobe" time is now the Adobe characters' cull and collect (inside "Collect").
+
 - **Neighbour aggregates from the spatial grid** (E-199): a class sets `static neighborAggregates` (`separation`,
   `cohesion` with an optional average velocity, `nearest` up to 16, each filtered by `ofType`) and reads the results as
   columns on `NeighborAggregates` (separation, centroid, average velocity, the nearest neighbours and their distances),

@@ -10,8 +10,8 @@
 // entity queue's persist path, on the same table with the rows each queue buffer last held
 // (writePersistColumns); persist_take_dirty takes the sprites' renderDirty before a full emit (N-408).
 // W27: with the Adobe regions, emit_rows also expands Adobe Animate roots into their pieces, from
-// AdobeAnimComponent (writeEmitAdobeColumns) and a copy of the registry's assets (writeEmitAdobeAssets), and
-// adobe_advance advances their clips (advanceAdobeAnimations).
+// AdobeAnimComponent (writeEmitAdobeColumns) and a copy of the registry's assets (writeEmitAdobeAssets); a root's
+// frame comes from its clock (DX-GPUANIM phase 3), which nothing advances.
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import {
@@ -26,19 +26,19 @@ export const EMIT_SLOTS = [
   'cType', 'cIndex', 'cY', 'stashX', 'stashY', 'stashRc', 'stashRs',
   'sScaleX', 'sScaleY', 'sAlpha', 'sTint', 'sAnchorX', 'sAnchorY', 'sInherit', 'sRotC', 'sRotS',
   'sRepeatX', 'sRepeatY', 'sTileMode', 'sTileOffU', 'sTileOffV', 'sHalfW', 'sHalfH',
-  'sSheet', 'sAnim', 'sAnimated', 'sSpeed', 'sLoop', 'sZ',
+  'sSheet', 'sAnim', 'sAnimated', 'sRate', 'sLoop', 'sZ',
   'scActive', 'scH', 'scOffX', 'scOffY',
   'dScaleX', 'dScaleY', 'dAlpha', 'dTint', 'dTexture', 'dAnchorX', 'dAnchorY',
-  'aFrame', 'aAccum', 'aLastTex',
+  'aFrame', 'aLastTex',
   'tProxy', 'tSheets', 'tFrameCount', 'tFrameStart', 'tAnims', 'tFrameW', 'tFrameH', 'tFrames',
   'qX', 'qY', 'qScaleX', 'qScaleY', 'qRotC', 'qRotS', 'qAlpha', 'qTint', 'qTexture', 'qAnchorX', 'qAnchorY',
   'qType', 'qSortKey', 'qRepeatX', 'qRepeatY', 'qTileMode', 'qTileOffU', 'qTileOffV', 'qTileMulX',
   'qTileMulY', 'qShadowH', 'qShadowOffX', 'qShadowOffY',
-  'rEnds', 'rWarns', 'rForeign', 'rCounts',
+  'rWarns', 'rForeign', 'rCounts',
   'sDirty', 'pType', 'pEntity', 'pFrame', 'pAnim', 'aEntities',
-  'aaActive', 'aaPlaying', 'aaRate', 'aaTime', 'aaLoop', 'aaAsset', 'aaClip',
+  'aaActive', 'aaStart', 'aaRate', 'aaLoop', 'aaAsset', 'aaClip',
   'aaScaleX', 'aaScaleY', 'aaAnchorX', 'aaAnchorY', 'aaRotC', 'aaRotS', 'aaAlpha', 'aaTint',
-  'adDir', 'adAssets', 'adList',
+  'adDir', 'adAssets',
   'bActive', 'bX', 'bY', 'bStartX', 'bStartY', 'bOffsetY', 'bScale', 'bAlpha', 'bTint', 'bTexture',
   'bSpriteRotC', 'bSpriteRotS', 'bRotC', 'bRotS', 'bTrailWidth', 'bAnchorX', 'bAnchorY', 'bTrailTexture',
   'lColor', 'lBrightness', 'lRadius', 'lGlowOffset', 'lGlow', 'tX', 'tY', 'lGlowTexture',
@@ -71,6 +71,10 @@ export const EMIT_SLOTS = [
   'dDepthFoot',
   // E-492: the key of particle slot 0 and how many particle slots are keyed (values; 0: particle rows keyless).
   'pKeyBase', 'pKeyedCount',
+  // DX-GPUANIM: the sprites' clock starts (SpriteRenderer.animationStart; sRate above is animationRate) and the frame's
+  // clock time (a value: the worker's _clockNow). Phase 4: the keyed queue's animation records (renderQueueLayout's
+  // animStart and animWord), 0 where Pixi does not pick the frames.
+  'sStart', 'clockNow', 'qAnimStart', 'qAnimWord',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -108,7 +112,8 @@ export const EMIT_SPRITE_COLUMNS = [
   ['sAnchorY', 'anchorY'], ['sInherit', 'inheritTransformRotation'], ['sRotC', 'spriteRotC'], ['sRotS', 'spriteRotS'],
   ['sRepeatX', 'repeatX'], ['sRepeatY', 'repeatY'], ['sTileMode', 'tileMode'], ['sTileOffU', 'tileOffsetU'],
   ['sTileOffV', 'tileOffsetV'], ['sHalfW', 'boundsHalfW'], ['sHalfH', 'boundsHalfH'], ['sSheet', 'spritesheetId'],
-  ['sAnim', 'animationState'], ['sAnimated', 'isAnimated'], ['sSpeed', 'animationSpeed'], ['sLoop', 'loop'],
+  ['sAnim', 'animationState'], ['sAnimated', 'isAnimated'], ['sRate', 'animationRate'], ['sLoop', 'loop'],
+  ['sStart', 'animationStart'],
 ];
 export const EMIT_CASTER_COLUMNS = [['scActive', 'active'], ['scH', 'heightMultiplier'], ['scOffX', 'anchorOffsetX'], ['scOffY', 'anchorOffsetY']];
 export const EMIT_DECORATION_COLUMNS = [
@@ -121,9 +126,9 @@ export const EMIT_QUEUE_COLUMNS = [
   ['qRotC', 'renderQueueRotC'], ['qRotS', 'renderQueueRotS'], ['qAlpha', 'renderQueueAlpha'], ['qTint', 'renderQueueTint'],
   ['qTexture', 'renderQueueTextureId'], ['qAnchorX', 'renderQueueAnchorX'], ['qAnchorY', 'renderQueueAnchorY'],
 ];
-/** W27: AdobeAnimComponent's columns the kernel reads (and adobe_advance writes), by slot. */
+/** W27: AdobeAnimComponent's columns the kernel reads, by slot (DX-GPUANIM: the clock's start and rate). */
 export const EMIT_ADOBE_COLUMNS = [
-  ['aaActive', 'active'], ['aaPlaying', 'playing'], ['aaRate', 'playbackRate'], ['aaTime', 'time'], ['aaLoop', 'loop'],
+  ['aaActive', 'active'], ['aaStart', 'animationStart'], ['aaRate', 'animationRate'], ['aaLoop', 'loop'],
   ['aaAsset', 'assetId'], ['aaClip', 'clipId'], ['aaScaleX', 'scaleX'], ['aaScaleY', 'scaleY'], ['aaAnchorX', 'anchorX'],
   ['aaAnchorY', 'anchorY'], ['aaRotC', 'rotC'], ['aaRotS', 'rotS'], ['aaAlpha', 'alpha'], ['aaTint', 'tint'],
 ];
@@ -178,10 +183,9 @@ export const EMIT_OPTIONAL_QUEUE_COLUMNS = [
  * @param {Record<string, number>} emit createRenderQueueMemory's layout.emit
  */
 export async function bindPreRenderEmit(memory, emit) {
-  const k = await loadWasmKernel('preRenderEmit', engineWasmUrl, memory, ['emit_rows', 'persist_frame', 'persist_take_dirty', 'persist_remember', 'persist_seen', 'adobe_advance']);
+  const k = await loadWasmKernel('preRenderEmit', engineWasmUrl, memory, ['emit_rows', 'persist_frame', 'persist_take_dirty', 'persist_remember', 'persist_seen']);
   const buffer = memory.buffer;
   const table = new Uint32Array(buffer, emit.tableByte, EMIT_SLOTS.length);
-  table[SLOT.rEnds] = emit.endsByte;
   table[SLOT.rWarns] = emit.warnsByte;
   table[SLOT.rForeign] = emit.foreignByte;
   table[SLOT.rCounts] = emit.resultsByte;
@@ -198,7 +202,6 @@ export async function bindPreRenderEmit(memory, emit) {
     persistTakeDirty: k.persist_take_dirty,
     persistRemember: k.persist_remember,
     persistSeen: k.persist_seen,
-    adobeAdvance: k.adobe_advance,
     layout: emit,
     table,
     tableByte: emit.tableByte,
@@ -208,7 +211,6 @@ export async function bindPreRenderEmit(memory, emit) {
     results: new Uint32Array(buffer, emit.resultsByte, 8),
     // The lists are read by index up to the counts in results.
     u32: new Uint32Array(buffer),
-    endsAt: emit.endsByte >> 2,
     warnsAt: emit.warnsByte >> 2,
     foreignAt: emit.foreignByte >> 2,
     // E-177: the scene keys its main queue's frames (the resync header laid out): the emit writes the key column there.
@@ -239,6 +241,9 @@ export async function bindPreRenderEmit(memory, emit) {
     lfChangeByte: emit.keyHeaderByte >= 0 && emit.lfChangeByte >= 0 ? emit.lfChangeByte : -1,
     keyFrame: 0,
     keySince: 0,
+    // DX-GPUANIM phase 4: the keyed queue carries its animated sprites' records, which Pixi's keyed frames draw
+    // (setEmitGpuFrames turns it off).
+    gpuFrames: emit.keyHeaderByte >= 0,
     keySkip: 0,
     texturesReady: false,
     // The frame sizes' length in the kernel's copy (frameWidthByte, frameHeightByte), once written.
@@ -250,9 +255,6 @@ export async function bindPreRenderEmit(memory, emit) {
     adobeFrom: null,
     adobeAssets: 0,
     adobeDirByte: 0,
-    // The frame's Adobe entities for adobe_advance (u32), which lists the ended clips' entities there after.
-    adobeList: new Uint32Array(0),
-    adobeListCap: 0,
   };
 }
 
@@ -262,11 +264,8 @@ export async function bindPreRenderEmit(memory, emit) {
  * @returns {boolean} whether the layout has them
  */
 export function bindEmitAdobe(b, emit) {
-  if (!(emit.adobeAssetsByte >= 0) || !(emit.adobeListByte >= 0)) return false;
+  if (!(emit.adobeAssetsByte >= 0)) return false;
   b.adobe = true;
-  b.table[SLOT.adList] = emit.adobeListByte;
-  b.adobeList = new Uint32Array(b.buffer, emit.adobeListByte, emit.entities);
-  b.adobeListCap = emit.entities;
   return true;
 }
 
@@ -488,8 +487,9 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   if (!putSlot(b, 'dFaceZ', w._faces ? DecorationComponent.faceZ : null, true)) return false;
   // N-450: where the camera may draw pixel depth, each decoration row that is no face carries its depth foot code.
   if (!putSlot(b, 'dDepthFoot', w._depthFeet ? DecorationComponent.depthFootDy : null, true)) return false;
-  if (!putSlot(b, 'aFrame', w.entityFrameIndex) || !putSlot(b, 'aAccum', w.entityFrameAccumulator)) return false;
+  if (!putSlot(b, 'aFrame', w.entityFrameIndex)) return false;
   b.table[SLOT.aEntities] = w.entityFrameIndex.length;
+  b.table[SLOT.clockNow] = w._clockNow >>> 0;
   if (!putSlot(b, 'aLastTex', w.entityLastTextureId, true)) return false;
   // E-177: for the main queue of a scene that keys its frames (source.persist marks it; a custom layer's queue is not
   // keyed), the sprites' keyed flags and the key column, whose changed bit the flags and a moved frame set.
@@ -502,6 +502,10 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
     if (!putSlot(b, EMIT_OPTIONAL_QUEUE_COLUMNS[k][0], w[EMIT_OPTIONAL_QUEUE_COLUMNS[k][1]], true)) return false;
   }
   if (!putSlot(b, 'qKey', keyed ? w.renderQueueKey : null, true)) return false;
+  // DX-GPUANIM phase 4: where Pixi picks keyed sprites' frames on the GPU (b.gpuFrames), their records.
+  const records = keyed && b.gpuFrames;
+  if (!putSlot(b, 'qAnimStart', records ? w.renderQueueAnimStart : null, true)) return false;
+  if (!putSlot(b, 'qAnimWord', records ? w.renderQueueAnimWord : null, true)) return false;
   // E-188: the main queue's decoration rows keyed by pool slot, where the scene laid out their records.
   const decoKeyed = keyed && b.decoKeyedByte >= 0;
   b.table[SLOT.dKeyed] = decoKeyed ? b.decoKeyedByte : 0;
@@ -526,6 +530,15 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   b.table[SLOT.kSince] = keyed ? b.keySince >>> 0 : 0;
   b.table[SLOT.kSkip] = keyed && b.keySince > 0 ? b.keySkip & 1 : 0;
   return true;
+}
+
+/**
+ * DX-GPUANIM phase 4: whether the keyed queue carries its animated sprites' records (Pixi picks their frames on the GPU),
+ * from the next emit on.
+ * @param {boolean} on
+ */
+export function setEmitGpuFrames(b, on) {
+  b.gpuFrames = !!on;
 }
 
 /**

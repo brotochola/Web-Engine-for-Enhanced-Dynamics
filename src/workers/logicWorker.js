@@ -10,7 +10,7 @@ self.postMessage({
 import { GameObject, bindLogicWorkerRef, childOrphaned, relinkRestoredChild, emptyInstanceTable } from '../core/gameObject.js';
 import { debugWorkerLog } from '../util/debugLog.js';
 import { reportWorkerError } from '../util/errorReport.js';
-import { Messages, MESSAGE_ANIMATION_END } from '../core/messages.js';
+import { Messages } from '../core/messages.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
 import { drainMessages } from '../util/messageRing.js';
@@ -44,6 +44,7 @@ import { CollisionListener } from '../components/collisionListener.js';
 import { JointBreakListener } from '../components/jointBreakListener.js';
 
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
+import { clockNow, clockUnits } from '../util/animationClock.js';
 
 import { AbstractWorker } from './abstractWorker.js';
 import {
@@ -411,6 +412,9 @@ class LogicWorker extends AbstractWorker {
     this.tickAllBucketTypes = [];
     // DX-DIRSPRITE: the types with a DirectionalSprite, resolved after the ticks (_resolveDirections).
     this.directionalTypes = [];
+    // DX-GPUANIM: the types that define onAnimationEnd, with a SpriteRenderer or an AdobeAnimComponent (`adobe`), whose
+    // play-once ends the logic workers find (_scanAnimationEnds).
+    this.animEndTypes = [];
     // E-528: the types without tick() that list CameraInOutListener; their screen hooks run after the ticks
     // (_runScreenTypes), a tickAll type's too.
     this.screenTypes = [];
@@ -721,7 +725,11 @@ class LogicWorker extends AbstractWorker {
         let needsJointBreakCallbacks = false;
         let hasRigidBody = false;
         let hasDirectional = false;
+        let hasSprite = false;
+        let hasAdobe = false;
         for (const ComponentClass of components) {
+          if (ComponentClass === SpriteRenderer) hasSprite = true;
+          if (ComponentClass === AdobeAnimComponent) hasAdobe = true;
           if (ComponentClass === CameraInOutListener) hasCameraListener = true;
           if (ComponentClass === CollisionListener) needsCollisionCallbacks = true;
           if (ComponentClass === JointBreakListener) needsJointBreakCallbacks = true;
@@ -750,8 +758,19 @@ class LogicWorker extends AbstractWorker {
         if (definesHook(EntityClass, GameObject, 'onMessage')) {
           this.messageListenerByType[entityType] = 1;
         }
+        let animEndEntry = null;
+        let adobeEndEntry = null;
         if (definesHook(EntityClass, GameObject, 'onAnimationEnd')) {
           this.animEndListenerByType[entityType] = 1;
+          // decimated: as directionalEntry's (its entities' ends are found on their tick frames).
+          if (hasSprite && poolSize > 0) {
+            animEndEntry = { activeList: EntityClass._activeList, entityType, decimated: null, adobe: false };
+            this.animEndTypes.push(animEndEntry);
+          }
+          if (hasAdobe && poolSize > 0) {
+            adobeEndEntry = { activeList: EntityClass._activeList, entityType, decimated: null, adobe: true };
+            this.animEndTypes.push(adobeEndEntry);
+          }
         }
         if (EntityClass.reportMarkActive) {
           this.markActiveTypes.push(EntityClass);
@@ -862,6 +881,8 @@ class LogicWorker extends AbstractWorker {
               };
               this.decimatedTypes.push(decimated);
               if (directionalEntry !== null) directionalEntry.decimated = decimated;
+              if (animEndEntry !== null) animEndEntry.decimated = decimated;
+              if (adobeEndEntry !== null) adobeEndEntry.decimated = decimated;
             } else {
               this.nonDecimatedTypes.push({
                 EntityClass,
@@ -1648,6 +1669,7 @@ class LogicWorker extends AbstractWorker {
     }
     if (this.screenTypes.length > 0) activeCount += this._runScreenTypes(transformActive);
     if (this.directionalTypes.length > 0) this._resolveDirections(frameNum);
+    if (this.animEndTypes.length > 0) this._scanAnimationEnds(frameNum);
     // E-140: the entities the paths above processed, counted once rather than written on `this` per entity.
     this.entitiesProcessedThisFrame += activeCount;
 
@@ -2460,10 +2482,6 @@ class LogicWorker extends AbstractWorker {
   /** One inbox message: dropped if its target despawned since it was sent. */
   _onMessageEvent(target, from, nameId, gen, a, b, c, d) {
     if (Transform.active[target] === 0 || Messages.spawnGen[target] !== gen) return;
-    if (nameId === MESSAGE_ANIMATION_END) {
-      this._deliverAnimationEnd(target, a, b);
-      return;
-    }
     const type = Transform.entityType[target];
     if (this.messageListenerByType[type] !== 1) return;
     // E-528: the type's static form, with no instance, else the instance's method.
@@ -2590,7 +2608,168 @@ class LogicWorker extends AbstractWorker {
     }
   }
 
-  /** kind 0: sprite animation `id`; kind 1: Adobe clip `id`. Delivered by name. */
+  /**
+   * DX-GPUANIM: a sprite animation or an Adobe clip played once ends when its clock passes its last frame
+   * (src/util/animationClock.js), drawn or not: onAnimationEnd once a play. After the ticks and the directions, split among the workers as the ticks
+   * are (an entity forced onto a worker is that worker's; a type that ticks every N frames, the entities it ticked this
+   * frame), so the worker that ticked an entity tells it. Its animationEndSeen takes the play's start + 1 through a
+   * compare-exchange, so one worker tells a play once even if the lists moved it; another play (setAnimation, a sheet,
+   * a spawn) has another start. Not through the message inboxes: the active lists split the work, where the inboxes'
+   * rule (entity % workers) would have every worker walk every list.
+   * @param {number} frameNum the frame update() ticked
+   */
+  _scanAnimationEnds(frameNum) {
+    const types = this.animEndTypes;
+    const totalWorkers = this.totalLogicWorkers;
+    const myIndex = this.workerIndex;
+    const forced = GameObject.forceProcessOnLogicWorker;
+    const typeHasForced = GameObject.entityTypeHasForcedLogicWorker;
+    const now = clockNow();
+    for (let t = 0; t < types.length; t++) {
+      const info = types[t];
+      const decimated = info.decimated;
+      if (decimated !== null && decimated._bucketFrame === frameNum) {
+        const phase = frameNum % decimated.tickInterval;
+        const nAll = decimated._bucketCounts[phase];
+        let from = 0;
+        let to = nAll;
+        if (totalWorkers > 1) {
+          const range = logicBlockRange(nAll, myIndex, totalWorkers);
+          from = range.start;
+          to = range.end;
+        }
+        if (info.adobe) this._scanBucketAdobeEnds(decimated._buckets[phase], from, to, now);
+        else this._scanBucketAnimationEnds(decimated._buckets[phase], from, to, now);
+        continue;
+      }
+      const list = info.activeList;
+      const count = Math.min(list[0], list.length - 1);
+      if (totalWorkers > 1 && forced && typeHasForced && typeHasForced[info.entityType]) {
+        if (info.adobe) this._scanForcedAdobeEnds(list, count, forced, now);
+        else this._scanForcedAnimationEnds(list, count, forced, now);
+        continue;
+      }
+      let from = 0;
+      let to = count;
+      if (totalWorkers > 1) {
+        const range = logicBlockRange(count, myIndex, totalWorkers);
+        from = range.start;
+        to = range.end;
+      }
+      if (info.adobe) this._scanListAdobeEnds(list, from, to, now);
+      else this._scanListAnimationEnds(list, from, to, now);
+    }
+  }
+
+  /** A decimated type's bucket this frame, entities from..to (_scanAnimationEnds). */
+  _scanBucketAnimationEnds(bucket, from, to, now) {
+    const active = Transform.active;
+    const loop = SpriteRenderer.loop;
+    const animated = SpriteRenderer.isAnimated;
+    for (let k = from; k < to; k++) {
+      const e = bucket[k];
+      if (active[e] === 0 || loop[e] === 1 || animated[e] === 0) continue;
+      this._animationEndAt(e, now);
+    }
+  }
+
+  /** A type's active list, entries from..to (_scanAnimationEnds): looping and static sprites leave at once. */
+  _scanListAnimationEnds(list, from, to, now) {
+    const active = Transform.active;
+    const loop = SpriteRenderer.loop;
+    const animated = SpriteRenderer.isAnimated;
+    for (let idx = from; idx < to; idx++) {
+      const e = list[1 + idx];
+      if (active[e] === 0 || loop[e] === 1 || animated[e] === 0) continue;
+      this._animationEndAt(e, now);
+    }
+  }
+
+  /** A type with entities forced onto workers: this worker's share of its active list (_scanAnimationEnds). */
+  _scanForcedAnimationEnds(list, count, forced, now) {
+    const totalWorkers = this.totalLogicWorkers;
+    const myIndex = this.workerIndex;
+    const active = Transform.active;
+    const loop = SpriteRenderer.loop;
+    const animated = SpriteRenderer.isAnimated;
+    for (let idx = 0; idx < count; idx++) {
+      const e = list[1 + idx];
+      if (active[e] === 0 || loop[e] === 1 || animated[e] === 0) continue;
+      if (logicWorkerThatShouldTick(idx, e, totalWorkers, forced) !== myIndex) continue;
+      this._animationEndAt(e, now);
+    }
+  }
+
+  /** Entity e's play-once animation: told once when its clock is past its last frame (a frozen clock never ends). */
+  _animationEndAt(e, now) {
+    const rate = SpriteRenderer.animationRate[e];
+    if (!(rate > 0)) return;
+    const start = SpriteRenderer.animationStart[e];
+    const seen = SpriteRenderer.animationEndSeen;
+    const told = seen[e];
+    if (told === start + 1) return;
+    const state = SpriteRenderer.animationState[e];
+    const frames = SpriteSheetRegistry.frameCountOf(SpriteRenderer.spritesheetId[e], state);
+    if (frames <= 1 || clockUnits(now, start, rate) < frames) return;
+    if (Atomics.compareExchange(seen, e, told, start + 1) !== told) return;
+    this._deliverAnimationEnd(e, 0, state);
+  }
+
+  /** An Adobe type's bucket this frame, entities from..to (_scanAnimationEnds; _scanBucketAnimationEnds' copy). */
+  _scanBucketAdobeEnds(bucket, from, to, now) {
+    const active = Transform.active;
+    const adobe = AdobeAnimComponent.active;
+    const loop = AdobeAnimComponent.loop;
+    for (let k = from; k < to; k++) {
+      const e = bucket[k];
+      if (active[e] === 0 || adobe[e] === 0 || loop[e] !== 0) continue;
+      this._adobeEndAt(e, now);
+    }
+  }
+
+  /** An Adobe type's active list, entries from..to (_scanAnimationEnds): looping clips leave at once. */
+  _scanListAdobeEnds(list, from, to, now) {
+    const active = Transform.active;
+    const adobe = AdobeAnimComponent.active;
+    const loop = AdobeAnimComponent.loop;
+    for (let idx = from; idx < to; idx++) {
+      const e = list[1 + idx];
+      if (active[e] === 0 || adobe[e] === 0 || loop[e] !== 0) continue;
+      this._adobeEndAt(e, now);
+    }
+  }
+
+  /** An Adobe type with entities forced onto workers: this worker's share of its active list (_scanAnimationEnds). */
+  _scanForcedAdobeEnds(list, count, forced, now) {
+    const totalWorkers = this.totalLogicWorkers;
+    const myIndex = this.workerIndex;
+    const active = Transform.active;
+    const adobe = AdobeAnimComponent.active;
+    const loop = AdobeAnimComponent.loop;
+    for (let idx = 0; idx < count; idx++) {
+      const e = list[1 + idx];
+      if (active[e] === 0 || adobe[e] === 0 || loop[e] !== 0) continue;
+      if (logicWorkerThatShouldTick(idx, e, totalWorkers, forced) !== myIndex) continue;
+      this._adobeEndAt(e, now);
+    }
+  }
+
+  /** Entity e's Adobe clip played once: told once when its clock is past its last frame (paused, it never ends). */
+  _adobeEndAt(e, now) {
+    const rate = AdobeAnimComponent.animationRate[e];
+    if (!(rate > 0)) return;
+    const start = AdobeAnimComponent.animationStart[e];
+    const seen = AdobeAnimComponent.animationEndSeen;
+    const told = seen[e];
+    if (told === start + 1) return;
+    const clip = AdobeAnimComponent.clipId[e];
+    const frames = AdobeAnimRegistry.getClipFrameCount(AdobeAnimComponent.assetId[e], clip);
+    if (frames <= 0 || clockUnits(now, start, rate) < frames) return;
+    if (Atomics.compareExchange(seen, e, told, start + 1) !== told) return;
+    this._deliverAnimationEnd(e, 1, clip);
+  }
+
+  /** kind 0: sprite animation `id` (_animationEndAt); kind 1: Adobe clip `id` (_adobeEndAt). Delivered by name. */
   _deliverAnimationEnd(target, kind, id) {
     const type = Transform.entityType[target];
     if (this.animEndListenerByType[type] !== 1) return;

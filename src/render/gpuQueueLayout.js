@@ -188,7 +188,8 @@ export function computeGpuQueueBufferSize(caps) {
 
 /** E-514: the words of an indexed statics update and of a texture update (gpuPackClient's GPU_KEYED_ROW_WORDS, _TEX_WORDS). */
 const GPU_IXUP_ROW_WORDS = 16;
-const GPU_IXUP_TEX_WORDS = 2;
+// DX-GPUANIM phase 4: a texture update carries words 4 and 6 (its row, then both).
+const GPU_IXUP_TEX_WORDS = 3;
 
 function regionF32(sab, offset, count) {
   const n = count | 0;

@@ -135,8 +135,12 @@ async function setup(ctx, S, o) {
   const gpuQueueBytes = S.gql.computeGpuQueueBufferSize(caps);
   const product = S.rqm.createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emitSpec, null, null, false, collect);
   const tableBytes = S.rqm.GPU_PACK_TABLE_SLOTS * S.pack.GPU_PACK_COLUMNS.length * 4;
-  const map = S.map.renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, tableBytes, emitSpec, null, null, 0, collect, null,
-    pixiExtraSpec(S, emitSpec, maxItems));
+  // The product's whole map (its keyed marks and held textures too); a revision older than renderQueueMemoryMap, the
+  // wasmMemoryMap regions alone.
+  const map = S.rqm.renderQueueMemoryMap
+    ? S.rqm.renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emitSpec, null, null, false, collect)
+    : S.map.renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, tableBytes, emitSpec, null, null, 0, collect, null,
+      pixiExtraSpec(S, emitSpec, maxItems));
   if (map.regions.queueB.byte !== product.layout.queueBByte || map.regions.emitTable.byte !== product.layout.emit.tableByte) {
     throw new Error('preRenderEmit: the region map and createRenderQueueMemory disagree');
   }
@@ -246,13 +250,16 @@ async function setup(ctx, S, o) {
     sr.animationState[i] = sr.spritesheetId[i] === 4 ? (i & 1) : i % 4;
     sr.isAnimated[i] = i % 7 === 0 ? 0 : 1;
     sr.animationSpeed[i] = 0.1 + r() * 0.9;
+    // DX-GPUANIM: the clock rate in frames a ms (not rounded to an f16: the kernel takes any).
+    sr.animationRate[i] = Math.fround(sr.animationSpeed[i] * 0.06);
     sr.loop[i] = i % 11 === 0 ? 0 : 1;
     ShadowCaster.active[i] = i % 4 === 0 ? 0 : 1;
     ShadowCaster.heightMultiplier[i] = i % 13 === 0 ? NaN : i % 19 === 0 ? -0 : r() * 2;
     ShadowCaster.anchorOffsetX[i] = i % 9 === 0 ? -0 : r();
     ShadowCaster.anchorOffsetY[i] = i % 10 === 0 ? NaN : r();
     worker.entityFrameIndex[i] = (i * 7) % 15;
-    worker.entityFrameAccumulator[i] = r() * 0.2;
+    // DX-GPUANIM: a stamp up to 4 s back (the draw the old clock's phase took); anchors made on the first frame.
+    sr.animationStart[i] = (987654 - ((r() * 4000) | 0)) & 0x3fffffff;
   }
   for (let d = 0; d < DECOS; d++) {
     DecorationComponent.scaleX[d] = r();
@@ -454,6 +461,8 @@ function emitCase(S, opts, frames) {
     for (let f = 0; f < frames; f++) {
       b.testKeyFrame = (b.testKeyFrame | 0) + 1;
       C.setEmitKeyFrames(b, b.testKeyFrame, b.testKeyFrame - 1);
+      // DX-GPUANIM: each frame 1/60 s later on the sprites' clock.
+      worker._clockNow = (987654 + Math.floor(f * DT)) & 0x3fffffff;
       if (!C.writeEmitColumns(b, worker, S.SpriteRenderer, S.ShadowCaster, S.DecorationComponent, kernelSource)) {
         return { calls: K.counter.n, rows, mismatch: `frame ${f}: a column is not in the memory` };
       }
@@ -485,7 +494,7 @@ function persistSchedule(S, k, { inQueue, seed }) {
   const cIndex = worker._renderableIndex;
   const sprites = [];
   for (let r = 0; r < count; r++) if (cType[r] === 0) sprites.push(r);
-  for (const r of sprites.slice(0, 60)) if (SR.isAnimated[cIndex[r]]) SR.animationSpeed[cIndex[r]] = NaN;
+  for (const r of sprites.slice(0, 60)) if (SR.isAnimated[cIndex[r]]) SR.animationRate[cIndex[r]] = NaN;
   const animatedRow = sprites.find((r) => SR.isAnimated[cIndex[r]] && SR.spritesheetId[cIndex[r]] === 2 && SR.animationState[cIndex[r]] === 3);
   return (f) => {
     const buf = f & 1;
@@ -560,6 +569,7 @@ function persistCase(S, opts, frames) {
         const source = worker._fillEmitSource(count, maxItems, cY, cType, cIndex, st.x, st.y, st.rc, st.rs, true, true, opts.ySort);
         b.testKeyFrame = (b.testKeyFrame | 0) + 1;
         C.setEmitKeyFrames(b, b.testKeyFrame, b.testKeyFrame - 1);
+        worker._clockNow = (987654 + Math.floor(f * DT)) & 0x3fffffff;
         if (!C.writeEmitColumns(b, worker, SR, S.ShadowCaster, S.DecorationComponent, source) || !C.writePersistColumns(b, worker, SR, buf)) {
           return { calls: K.counter.n, rows, mismatch: `frame ${f}: a column is not in the memory` };
         }
@@ -631,7 +641,7 @@ const PERSIST_CASES = [
 export default {
   name: 'preRenderEmit',
   sources: ['wasm/preRenderEmit.c'],
-  exports: ['emit_rows', 'persist_frame', 'persist_take_dirty', 'persist_remember', 'adobe_advance'],
+  exports: ['emit_rows', 'persist_frame', 'persist_take_dirty', 'persist_remember'],
 
   async groups(ctx) {
     const S = await imports(ctx);
