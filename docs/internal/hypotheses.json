@@ -27224,7 +27224,8 @@
       "records": [
         "R-2207",
         "R-2208",
-        "R-2209"
+        "R-2209",
+        "R-2210"
       ]
     }
   ],
@@ -47551,6 +47552,19 @@
       "commits": [
         "70df43c5",
         "0351d74c"
+      ]
+    },
+    {
+      "id": "R-2210",
+      "date": "2026-11-30",
+      "time": "18:44",
+      "timeFrom": "recorded",
+      "title": "DX-GPUANIM phase 2: sprite ends found by the logic workers from the clock",
+      "verdict": "kept",
+      "text": "**DX-GPUANIM phase 2 on `dx/gpuanim` (4614c1da, docs a4606771): a sprite's play-once end is the logic workers', from its clock, drawn or not. Kept as a behaviour fix; no sitting.**\n\n**What it is.**\n- `SpriteRenderer.animationEndSeen` (u32, saved): the play whose end was told, as its `animationStart` + 1.\n  - A play is its start: another animation, sheet, group or a spawn restarts the clock, so no serial is needed.\n  - `retimeAnimationAt` carries it to the new start, so a speed change never tells an end twice.\n- `logicWorker._scanAnimationEnds`, after the ticks and `_resolveDirections`, for the sprite types that define `onAnimationEnd`.\n  - Split as the ticks are: block ranges of the active list, the forced rule for pinned entities, this frame's bucket for a type that ticks every N frames. The hook runs on the worker that ticked the entity.\n  - Not the inboxes' rule (`entity % workers`), which would have every worker walk every list.\n  - End = `clockUnits(now, start, rate) >= SpriteSheetRegistry.frameCountOf(sheet, anim)` (a numeric table filled on first use); a frozen clock, a loop, one frame or no animation never end.\n  - Told once through `Atomics.compareExchange` on the column (two workers that both see an entity agree).\n- Gone from pre-render: the kernel's end list (`R_ENDS`, region `emitEnds`), the worker's end loops, `_spriteAnimationEnded` and its two per-entity arrays. Adobe's end stays on pre-render's message until phase 3.\n- A looping animation set to play once (`setAnimation` with the animation it plays, `setAnimationLoop(false)`) finishes the cycle it is in (`clockCycleStart`). With phase 1's clock it jumped to its last frame and ended at once.\n\n**Why no sitting.** The change takes code out of the emit (the end push) and adds a scan only for types that define `onAnimationEnd`; no demo or bench scene defines one, so Predator and the stress scenes run no new code. A sitting could not change the verdict.\n\n**Tests.** node 3866/0, demos 156/0, buildWasm --check identical; ASan: the non-keyed and persist groups pass, the keyed ones fail before any call as in R-2209 (the harness bug). `tests/node/animationEnd.test.js`: an end with no pre-render, once a play, another play ends again; a speed change moves the end and does not repeat it; a loop set to play once; DirectionalSprite's group name through a turn; the block split, the forced rule and a decimated type's bucket; two workers seeing one entity; inactive entity, type without the hook. `animationClock.test.js`: `clockCycleStart`, `frameCountOf`. Emit parity tests lose their end lists. Save golden 17 206 → 17 398 bytes (the new column).\n\n**API, for the owner's OK before the merge to main.** New column `SpriteRenderer.animationEndSeen` (types/weed.d.ts). Behaviour: `onAnimationEnd` for a sprite comes on time, on screen or off, on the logic worker that ticks the entity, after that frame's ticks (it came the frame after, before the ticks, on worker `entity % workers`).",
+      "commits": [
+        "4614c1da",
+        "a4606771"
       ]
     }
   ],
