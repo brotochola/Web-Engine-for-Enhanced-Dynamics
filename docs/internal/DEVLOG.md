@@ -14,16 +14,19 @@ shadow. It was not the light being drawn at half the screen's size: at full size
 edge pixels themselves. A sprite scaled by something that is not a whole number, on a smooth atlas, has pixels that are
 part person and part grass, and the screen multiplies each pixel by one light. The engine gave a pixel the person's
 light once it was half person, so the grass inside it showed lit, brighter than both the person's dark outline and the
-shadow next to it. My rule for the fix: when in doubt, make it dark. A pixel whose nearby light texels belong to both
-the person and the floor now takes the darker of the two lights. Against what each share would get with its own light,
-the edge pixels that came out too bright went from 11 % to 1.5 % (and from 16 % to 3.5 % by day, in front of sun
-shadows). The cost is that the outermost pixels of a person can read a little darker, which looks like the outline the
-art already has (N-480).
+shadow next to it. My rule for the fix was "when in doubt, make it dark": a pixel whose nearby light texels belong to
+both the person and the floor takes the darker of the two lights. On big people it worked (the too-bright edge pixels
+went from 11 % to 1.5 %), and I shipped it. Then I measured it everywhere else, and took it back the same day. The
+screen cannot tell a soft edge's pixel from a solid one near the outline, so the rule darkened solid pixels too: small
+people by a lamp, with the light at a quarter of the screen's size, lost most of their light, lit walls got a dark ring
+inside their outline, and thin branches went dark whole. A softer version halved the halo and still drew dark lines on
+walls. The halo is still there (N-480); fixing it right needs the screen to know which pixels are part sprite.
 
 **Tools for looking at it.** A still scene with Predator's people round a lamp, captured lit, as drawn and without its
 floor, so every edge pixel's share of person and floor is known and the light it should have can be worked out
-(`spriteEdgeLightCheck.mjs`). Predator's camera can now be pinned from the address (`?cam=x,y`), and a script puts it
-on the lamp with the most people round it and takes the picture (`predatorLampCapture.mjs`).
+(`spriteEdgeLightCheck.mjs`). A comparison that says which way two pictures moved, for a change that may only darken
+(`captureLumaDiff.mjs`). Predator's camera can now be pinned from the address (`?cam=x,y`), and a script puts it on the
+lamp with the most people round it and takes the picture (`predatorLampCapture.mjs`).
 
 **The contact ring fits the scene.** Every physics scene got room for 65 536 contact events between a physics step and
 the logic workers reading them. A fresh Predator battle at crowd 2.5 filled 90 % of it in its first step, because its
