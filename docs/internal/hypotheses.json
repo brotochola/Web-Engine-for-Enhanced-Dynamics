@@ -27230,6 +27230,26 @@
         "R-2211",
         "R-2212"
       ]
+    },
+    {
+      "id": "DX-ONEPATH",
+      "title": "Clean up multiple paths and multiple ways to do the same thing, review each",
+      "status": "open",
+      "statusText": "filed 2026-11-30 by the owner; nothing reviewed yet",
+      "date": "2026-11-30",
+      "area": "render",
+      "kind": "cleanup",
+      "result": "",
+      "next": "Review each path in ONE_PATH_REVIEW.md, sprites first (keyed frames as the only sprite path?): an inventory, then measure keyed as the default on the scoreboard scenes. Removing config keys needs the owner's OK.",
+      "refs": [
+        "ONE_PATH_REVIEW.md#DX-ONEPATH"
+      ],
+      "aliases": [
+        "one path",
+        "cleanup paths",
+        "duplicate paths"
+      ],
+      "records": []
     }
   ],
   "records": [
