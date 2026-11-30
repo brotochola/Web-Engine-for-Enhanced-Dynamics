@@ -5,9 +5,10 @@
 // other types around the roots (those after a root move down). The mix: synthetic assets with and without
 // prebaked piece rotations, clip bounds shorter than the clips (the asset bounds then, doubles), empty frames,
 // clips with no frames or no frame rate, unregistered asset ids; roots flipped on one axis or both, turned,
-// zero-scaled, with clocks before, inside and past their clip, looping or not; shadow casters on the roots, a
-// tiled sprite (the tile columns dirty after it), sort keys with and without an order, Y-sort on and off, a
-// queue that overflows in the middle of a root. The demo's own asset (willian) is one of them.
+// zero-scaled, with clocks (DX-GPUANIM) started ahead of the frame, inside and past their clip, or frozen, looping
+// or not; shadow casters on the roots, a tiled sprite (the tile columns dirty after it), sort keys with and without
+// an order, Y-sort on and off, a queue that overflows in the middle of a root. The demo's own asset (willian) is one
+// of them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -35,7 +36,7 @@ import { EMIT_ADOBE_IN, EMIT_ADOBE_NONE, EMIT_DECLINED, EMIT_PRESORTED } from '.
 import { bindPainterRadix, createWasmPainterState } from '../../src/render/painterRadixClient.js';
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
-import { CLOCK_MASK, clockRate } from '../../src/util/animationClock.js';
+import { CLOCK_MASK, clockRate, clockRateOf, clockRawFps } from '../../src/util/animationClock.js';
 import { radixSortIndicesBySortKey } from '../reference/painterJs.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -333,13 +334,18 @@ async function setup({
     // Every clip, and now and then one past the last (no frames).
     a.clipId[i] = i % 23 === 0 ? clips + 1 : i % clips;
     const frames = AdobeAnimRegistry.getClipFrameCount(a.assetId[i], a.clipId[i]);
-    const rate = AdobeAnimRegistry.getClipFrameRate(a.assetId[i], a.clipId[i]);
-    const duration = rate > 0 ? frames / rate : 1;
-    // Before, inside and past the clip.
-    a.time[i] = i % 19 === 0 ? -0.3 : i % 17 === 0 ? duration * 2.5 : r() * duration;
+    const fps = AdobeAnimRegistry.getClipFrameRate(a.assetId[i], a.clipId[i]);
+    const durationMs = fps > 0 ? (frames / fps) * 1000 : 1000;
+    // DX-GPUANIM: how far into the clip its clock started (ms of the clip): ahead of the frame's time (an elapsed time
+    // that wraps), inside the clip, and past it (the same draws as the old clip times).
+    const back = i % 19 === 0 ? -300 : i % 17 === 0 ? durationMs * 2.5 : r() * durationMs;
     a.loop[i] = i % 4 === 0 ? 0 : 1;
     a.playing[i] = 1;
     a.playbackRate[i] = 0.5 + r();
+    // Its anchor: the rate a playing clip takes, its start that far back at it; now and then frozen at a frame.
+    const frozen = i % 13 === 0;
+    a.animationRate[i] = frozen ? 0 : clockRateOf(clockRawFps(fps, a.playbackRate[i]));
+    a.animationStart[i] = frozen ? i % 7 : (CLOCK0 - Math.round(back / a.playbackRate[i])) & CLOCK_MASK;
     // Flipped on one axis (the mirror sign), on both, zero-scaled; turned by AdobeAnimComponent's rotation.
     const sx = 0.2 + r() * 0.5;
     const sy = 0.2 + r() * 0.5;
@@ -401,14 +407,13 @@ async function setup({
       stash.rc[q] = Math.cos(turn);
       stash.rs[q] = Math.sin(turn);
     }
-    for (let i = 0; i < ROOTS; i++) a.time[i] += (DT / 1000) * a.playbackRate[i];
   };
 
   const queueBytes = new Uint8Array(m.buffer, m.layout.queueAByte, computeBufferSize(maxItems));
   // What either side may write, and what neither may: the collector, its stash, the persist rows.
   const state = [
     worker.entityFrameIndex, worker.entityLastTextureId, SpriteRenderer.boundsHalfW, SpriteRenderer.boundsHalfH,
-    a.time, a.playing,
+    a.animationStart, a.animationRate,
     worker._renderableType, worker._renderableIndex, worker._renderableY, stash.x, stash.y, stash.rc, stash.rs,
     ...worker._persistType, ...worker._persistEntity, ...worker._persistFrame, ...worker._persistAnim,
   ];
@@ -610,86 +615,10 @@ test('a LiquidFun row still declines the frame', async () => {
   assert.equal(b.emitRows(b.tableByte, k.count, k.maxItems, 0, DT / 1000, 1, k.worker._zBand), EMIT_DECLINED);
 });
 
-/**
- * advanceAdobeAnimations through adobe_advance and through its JS loop, from the same clocks: AdobeAnimComponent's
- * time and playing flags after every frame, and the ended clips in the order the JS reports them.
- */
-function compareAdvance(k, frames, aroundJs = null) {
-  const { worker } = k;
-  const a = AdobeAnimComponent;
-  const bound = worker._emitWasm;
-  const ids = Uint16Array.from({ length: ROOTS }, (_, i) => (i * 7) % ROOTS);
-  const start = { time: a.time.slice(), playing: a.playing.slice() };
-  const realEnded = worker._adobeAnimationEnded;
-  const calls = [];
-  const realAdvance = bound.adobeAdvance;
-  bound.adobeAdvance = (...args) => {
-    const got = realAdvance(...args);
-    calls.push(got);
-    return got;
-  };
-  const run = (kernel) => {
-    a.time.set(start.time);
-    a.playing.set(start.playing);
-    worker._emitWasm = kernel ? bound : null;
-    const out = [];
-    for (let f = 0; f < frames; f++) {
-      const ended = [];
-      worker._adobeAnimationEnded = (i) => ended.push(i);
-      worker._frameAdobeEntities = ids;
-      // Long and short frames, and one with no time at all (the JS returns before its loop).
-      worker.advanceAdobeAnimations(f % 9 === 4 ? 0 : DT * (f % 5 === 2 ? 7 : 1));
-      // A copy of the clocks' bytes (Buffer.from of a typed array copies; of its buffer it would be a view).
-      out.push({ time: Buffer.from(new Uint8Array(a.time.buffer, a.time.byteOffset, a.time.byteLength)), playing: [...a.playing], ended });
-    }
-    worker._adobeAnimationEnded = realEnded;
-    return out;
-  };
-  aroundJs?.(true);
-  const js = run(false);
-  aroundJs?.(false);
-  calls.length = 0;
-  const wasm = run(true);
-  bound.adobeAdvance = realAdvance;
-  worker._emitWasm = bound;
-  for (let f = 0; f < frames; f++) {
-    assert.deepEqual(wasm[f].time, js[f].time, `frame ${f}: the clocks`);
-    assert.deepEqual(wasm[f].playing, js[f].playing, `frame ${f}: playing`);
-    assert.deepEqual(wasm[f].ended, js[f].ended, `frame ${f}: the clips that ended, in order`);
-  }
-  return { calls, ended: js.reduce((s, x) => s + x.ended.length, 0) };
-}
-
-test('adobe_advance advances the clips as advanceAdobeAnimations does, the ended ones in order', async (t) => {
-  const k = await setup({ seed: 0xadc });
-  const a = AdobeAnimComponent;
-  for (let i = 0; i < ROOTS; i++) {
-    // Backwards now and then (a play-once clip then ends at 0), paused, inactive.
-    if (i % 9 === 0) a.playbackRate[i] = -(0.5 + (i % 4));
-    if (i % 13 === 0) a.playing[i] = 0;
-    if (i % 31 === 0) a.active[i] = 0;
-  }
-  const { calls, ended } = compareAdvance(k, 40);
-  assert.ok(calls.length > 0 && calls.every((c) => c !== EMIT_DECLINED), `the kernel took the frames (${calls.length})`);
-  assert.ok(ended > 5, `clips ended (${ended})`);
-  t.diagnostic(`${calls.length} frames through the kernel, ${ended} clips ended`);
-});
-
-test('adobe_advance takes the plain asset\'s clocks, and leaves an asset with no room standing', async () => {
-  const k = await setup({ seed: 0xadd, plain: true });
-  const { calls } = compareAdvance(k, 6);
-  assert.ok(calls.length > 0 && calls.every((c) => c !== EMIT_DECLINED));
-  // No room for the demo's asset: its clocks do not move, as the JS leaves those of an asset the registry lacks.
-  const small = await setup({ seed: 0xade, tablesBytes: 4096 });
-  const again = compareAdvance(small, 6, withoutLeftOut(small));
-  assert.ok(again.calls.length > 0 && again.calls.every((c) => c !== EMIT_DECLINED));
-});
-
 // E-138. Pre-render may sort the collector by the keys the emit writes before the emit (_sortCollectorByKey), so the
 // queue comes out in painter order: that must be the queue the emit writes from the collector as it was, sorted by
 // key with a stable sort (a root's pieces stay together, equal keys in collector order), every column of every row,
-// frame after frame, with and without Y-sort. The play-once ends and the missing textures are the same sets (their
-// order follows the rows'). A row leaves some columns as its queue slot held them (a hidden bullet, trail or glow its
+// frame after frame, with and without Y-sort. The missing textures are the same set (their order follows the rows'). A row leaves some columns as its queue slot held them (a hidden bullet, trail or glow its
 // rotation, tint, texture and anchors; an untiled sprite its tile mode and offsets), invisible there and moved to
 // another slot by the sort, so every frame of both runs starts from the same uniform queue.
 test('E-138: the collector sorted by key before the emit gives the queue a stable sort by key after it', async () => {

@@ -117,7 +117,6 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * - adobeAnim: the AdobeAnimComponent block (Component.initializeArrays at the region's byte, as above);
  * - emitStashX, emitStashY, emitStashRotC, emitStashRotS: the collector's pose stash (f32 per row), where the
  *   collect writes the poses when a frame has Adobe roots (the queue's own columns otherwise, E-98d);
- * - emitAdobeList: the frame's active Adobe entities, copied from their query for the clock advance (u32);
  * - emitAdobeAssets: the Adobe assets' tables, a directory of EMIT_ADOBE_MAX_ASSETS records
  *   (EMIT_ADOBE_ASSET_BYTES each, preRenderEmitClient.js writes them) and the clip, frame and piece arrays
  *   after it (`emit.adobe.tableBytes`, preRender.adobeTablesMB); an asset that does not fit is not drawn (one error).
@@ -240,7 +239,6 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
         { name: 'emitStashY', owner: 'pre-render', bytes: n * 4 },
         { name: 'emitStashRotC', owner: 'pre-render', bytes: n * 4 },
         { name: 'emitStashRotS', owner: 'pre-render', bytes: n * 4 },
-        { name: 'emitAdobeList', owner: 'pre-render', bytes: e * 4 },
         { name: 'emitAdobeAssets', owner: 'pre-render', bytes: EMIT_ADOBE_MAX_ASSETS * EMIT_ADOBE_ASSET_BYTES + (emit.adobe.tableBytes | 0) },
       );
     }

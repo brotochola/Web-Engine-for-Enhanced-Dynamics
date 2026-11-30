@@ -1,14 +1,15 @@
-// DX-GPUANIM (docs/internal/GPU_ANIMATION_PLAN.md): the clock every sprite animation's frame comes from. A sprite plays
-// from its anchor, two SpriteRenderer columns: animationStart (the sim ms its animation started, 30 bits; its frozen
-// frames when the rate is 0) and animationRate (frames a ms, from animationSpeed, rounded to an f16 as the GPU record will
+// DX-GPUANIM (docs/internal/GPU_ANIMATION_PLAN.md): the clock every animation's frame comes from, a sprite's and an Adobe
+// Animate clip's. An animation plays from its anchor, two columns of its component (SpriteRenderer, AdobeAnimComponent):
+// animationStart (the sim ms it started, 30 bits; its frozen frames when the rate is 0) and animationRate (frames a ms,
+// from a sprite's animationSpeed or a clip's frame rate times its playbackRate, rounded to an f16 as the GPU record will
 // hold it). Its frame at a time is the frames run since the start, wrapped when it loops, held on its last frame when it
 // plays once. Nothing advances per frame: an animation nobody draws costs nothing, and one that ended while out of view
 // shows its last frame when it comes back.
 //
-// The logic side keeps the anchor (spriteRenderer.js: startAnimationAt, retimeAnimationAt): a new animation restarts it at
-// frame 0 now; a speed change of 1/CLOCK_RESTEP or more re-anchors it so the frame it shows stays where it is; a smaller
-// one keeps the old rate, drawn within 1/64 of the asked one; speed 0 freezes it. Pre-render's emit only reads it
-// (wasm/preRenderEmit.c clock_units, sprite_frame): keeping the anchor there cost the emit 9 to 14 %.
+// The logic side keeps the anchor (spriteRenderer.js startAnimationAt, retimeAnimationAt; adobeAnimComponent.js): a new
+// animation restarts it at frame 0 now; a rate change of 1/CLOCK_RESTEP or more re-anchors it so the frame it shows
+// stays where it is; a smaller one keeps the old rate, drawn within 1/64 of the asked one; rate 0 freezes it. Pre-render's
+// emit only reads it (wasm/preRenderEmit.c clock_units, sprite_frame): keeping the anchor there cost the emit 9 to 14 %.
 //
 // Every operation here is the kernel's, float for float: the GPU record, the C emit and this module give the same frame
 // for the same anchor and time.
@@ -23,6 +24,8 @@ export const CLOCK_RESTEP = 64;
 export const CLOCK_RATE_MAX = 1;
 /** animationSpeed's unit, frames per 1/60 s, in frames a ms: the f32 the rate is multiplied from. */
 export const SPEED_TO_RATE = Math.fround(0.06);
+/** An Adobe clip's unit, frames a second, in frames a ms. */
+export const FPS_TO_RATE = Math.fround(0.001);
 /** Past this a float count of frames does not fit a u32 (the kernel clamps the same way). */
 const UNITS_MAX = 1073741824;
 
@@ -75,15 +78,34 @@ export function fromHalf(h) {
 }
 
 /**
- * The clock's rate for an animationSpeed (frames per 1/60 s): frames a ms, at most CLOCK_RATE_MAX, rounded to an f16;
- * 0 (the frame holds) for 0, a negative speed or NaN.
+ * The clock's rate for `raw` frames a ms: at most CLOCK_RATE_MAX, rounded to an f16; 0 (the frame holds) for 0, a
+ * negative rate or NaN.
+ * @param {number} raw
+ * @returns {number}
+ */
+export function clockRateOf(raw) {
+  const r = Math.fround(raw);
+  if (!(r > 0)) return 0;
+  return fromHalf(toHalf(r < CLOCK_RATE_MAX ? r : CLOCK_RATE_MAX));
+}
+
+/**
+ * The clock's rate for an animationSpeed (frames per 1/60 s), as clockRateOf rounds it.
  * @param {number} speed
  * @returns {number}
  */
 export function clockRate(speed) {
-  const r = Math.fround(Math.fround(speed) * SPEED_TO_RATE);
-  if (!(r > 0)) return 0;
-  return fromHalf(toHalf(r < CLOCK_RATE_MAX ? r : CLOCK_RATE_MAX));
+  return clockRateOf(Math.fround(speed) * SPEED_TO_RATE);
+}
+
+/**
+ * The raw rate (frames a ms, clockRateOf's argument) of an Adobe clip of `fps` frames a second played at `playbackRate`.
+ * @param {number} fps
+ * @param {number} playbackRate
+ * @returns {number}
+ */
+export function clockRawFps(fps, playbackRate) {
+  return Math.fround(Math.fround(Math.fround(fps) * Math.fround(playbackRate)) * FPS_TO_RATE);
 }
 
 /**
@@ -159,19 +181,31 @@ export function clockCycleStart(start, rate, fc) {
 }
 
 /**
- * The anchor after a speed change (spriteRenderer.js retimeAnimationAt), from the old start and rate: RETIME[0] the start,
- * RETIME[1] the rate. False when the anchor stands: the same rate, or one within 1/CLOCK_RESTEP of it (both positive).
+ * The anchor after a sprite's speed change (spriteRenderer.js retimeAnimationAt): clockRetimeRaw at the speed's rate.
  * @param {number} start
  * @param {number} oldRate
  * @param {number} speed the new animationSpeed
  * @returns {boolean}
  */
 export function clockRetime(start, oldRate, speed) {
-  const raw = Math.fround(Math.fround(speed) * SPEED_TO_RATE);
-  const target = raw > 0 ? raw : 0;
+  return clockRetimeRaw(start, oldRate, Math.fround(Math.fround(speed) * SPEED_TO_RATE));
+}
+
+/**
+ * The anchor after a rate change, from the old start and rate and the new raw rate (frames a ms, clockRateOf's
+ * argument; 0 pauses): RETIME[0] the start, RETIME[1] the rate. False when the anchor stands: the same rate, or one
+ * within 1/CLOCK_RESTEP of it (both positive).
+ * @param {number} start
+ * @param {number} oldRate
+ * @param {number} raw
+ * @returns {boolean}
+ */
+export function clockRetimeRaw(start, oldRate, raw) {
+  const r = Math.fround(raw);
+  const target = r > 0 ? r : 0;
   if (target === oldRate) return false;
   if (oldRate > 0 && target > 0 && Math.fround(Math.abs(target - oldRate)) * CLOCK_RESTEP < oldRate) return false;
-  const rate = clockRate(speed);
+  const rate = clockRateOf(r);
   if (rate === oldRate) return false;
   const now = clockNow();
   const t = clockUnits(now, start, oldRate);

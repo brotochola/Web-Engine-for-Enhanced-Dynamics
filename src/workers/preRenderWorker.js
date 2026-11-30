@@ -153,7 +153,6 @@ import { packSpriteLayer } from '../render/packSpriteLayer.js';
 import { bindLiquidFunRender } from '../render/liquidFunRender.js';
 import { LiquidFun } from '../core/liquidFun.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
-import { Messages, MESSAGE_ANIMATION_END } from '../core/messages.js';
 import { staticSceneryGen } from '../core/staticScenery.js';
 import { StaticSceneryGrid } from '../render/staticSceneryGrid.js';
 import { bindMeshPoseList, writeMeshPoseList } from '../util/meshPoseList.js';
@@ -1685,8 +1684,6 @@ class PreRenderWorker extends AbstractWorker {
         this.entityFrameIndex = null;
         this._clockNow = 0;
         this._clockSim = new Float64Array(1);
-        // onAnimationEnd: types that define it (an Adobe clip's end; a sprite's is the logic worker's, DX-GPUANIM).
-        this._animEndByType = new Uint8Array(0);
         // DX-STATICSGEN (debug checks on): sprite statics written without their marks, named by the entity's class.
         this._staticsCheck = false;
         this._registeredClassList = [];
@@ -2218,7 +2215,6 @@ class PreRenderWorker extends AbstractWorker {
             if (this.globalEntityCount > 0) {
                 this.entityFrameIndex = new Uint16Array(emitBuffer, emitLayout.frameByte, this.globalEntityCount);
             }
-            this._bindAnimationEndTypes(data.registeredClasses);
             this._staticGrid.bindTypes(data.registeredClasses, this.globalEntityCount);
             this._registeredClassList = data.registeredClasses || [];
             this._staticsCheck = devChecksOn();
@@ -2826,15 +2822,15 @@ class PreRenderWorker extends AbstractWorker {
         const detail = this.collectDetailedStats;
         let started = 0;
         if (detail) started = performance.now();
-        this.advanceAdobeAnimations(deltaTime);
-        if (detail) this.adobeTimeThisFrame = performance.now() - started;
-
-        if (detail) started = performance.now();
         this.collectVisibleParticles();
         this.collectVisibleLiquidFun();
         const meshPoseFrom = this._renderableCount;
         this.collectVisibleEntities();
+        // ADOBE_MS: the Adobe characters' cull and collect, a part of COLLECT_MS.
+        let adobeStarted = 0;
+        if (detail) adobeStarted = performance.now();
         this.collectVisibleAdobeAnimations();
+        if (detail) this.adobeTimeThisFrame = performance.now() - adobeStarted;
         if (this._meshPoseLists.length !== 0) this._writeMeshPoses(meshPoseFrom);
         this.collectVisibleDecorations();
         this.collectVisibleBullets();
@@ -3249,56 +3245,11 @@ class PreRenderWorker extends AbstractWorker {
         return 'An entity';
     }
 
-    /** Types whose class defines onAnimationEnd (main computed it per registered class). */
-    _bindAnimationEndTypes(registeredClasses) {
-        const list = registeredClasses || [];
-        let maxType = -1;
-        for (let r = 0; r < list.length; r++) if (list[r].entityType > maxType) maxType = list[r].entityType;
-        this._animEndByType = new Uint8Array(maxType + 1);
-        for (let r = 0; r < list.length; r++) {
-            if (list[r].animationEnd) this._animEndByType[list[r].entityType] = 1;
-        }
-    }
-
-    /** A play-once Adobe clip reached its end (playing went 0, so this runs once per play). */
-    _adobeAnimationEnded(i) {
-        if (this._animEndByType[Transform.entityType[i]] !== 1) return;
-        Messages.sendSystem(i, MESSAGE_ANIMATION_END, 1, AdobeAnimComponent.clipId[i]);
-    }
-
-    /** The frame's Adobe clocks, in preRenderEmit.wasm (adobe_advance, W27); the JS loop is tests/reference/preRenderEmitJs.mjs. */
-    advanceAdobeAnimations(deltaTime) {
-        // No render queue (nothing to draw): no kernel, and nothing to advance for.
-        if (!AdobeAnimComponent.active || this._emitWasm === null) return;
-        const deltaSeconds = deltaTime / 1000;
-        if (deltaSeconds <= 0) return;
-        const adobeEntities = this._frameAdobeEntities;
-        if (!adobeEntities || adobeEntities.length === 0) return;
-        if (!this._emitWasm.adobe || !this._advanceAdobeWasm(adobeEntities, deltaSeconds)) {
-            this._emitRefused("the Adobe clocks (AdobeAnimComponent outside the memory, or no asset tables)");
-        }
-    }
-
     /**
-     * W27. advanceAdobeAnimations' loop in preRenderEmit.wasm (adobe_advance), on the frame's Adobe entities copied
-     * into its list; the ended play-once clips come back in order and get their end message here. False when the
-     * kernel cannot take the frame (AdobeAnimComponent or an asset a playing clock reads not in its tables): the JS
-     * loop runs it.
+     * The Adobe characters to draw: on screen by their clip's bounds (the union over its frames, applyClipBounds) at their
+     * scale and any rotation (DX-GPUANIM phase 3: the bounds alone, unscaled, culled a character drawn larger while it
+     * still showed). Their clips' frames come from their clocks when the emit expands them; nothing advances them here.
      */
-    _advanceAdobeWasm(adobeEntities, deltaSeconds) {
-        const b = this._emitWasm;
-        const assets = AdobeAnimRegistry.assetById;
-        if (assets !== b.adobeFrom || assets.length !== b.adobeAssets) this._copyEmitAdobeAssets();
-        const n = adobeEntities.length;
-        if (n > b.adobeListCap || !writeEmitAdobeColumns(b, AdobeAnimComponent, true)) return false;
-        const list = b.adobeList;
-        list.set(adobeEntities);
-        const ended = b.adobeAdvance(b.tableByte, n, deltaSeconds);
-        if (ended === EMIT_DECLINED) return false;
-        for (let k = 0; k < ended; k++) this._adobeAnimationEnded(list[k]);
-        return true;
-    }
-
     collectVisibleAdobeAnimations() {
         if (this.globalEntityCount === 0 || !AdobeAnimComponent.active || !this._frameCameraBoundsValid) return;
 
@@ -3311,6 +3262,8 @@ class PreRenderWorker extends AbstractWorker {
         const renderVisible = AdobeAnimComponent.renderVisible;
         const halfW = AdobeAnimComponent.boundsHalfW;
         const halfH = AdobeAnimComponent.boundsHalfH;
+        const scaleX = AdobeAnimComponent.scaleX;
+        const scaleY = AdobeAnimComponent.scaleY;
 
         const camZoom = cameraBounds.zoom;
         const cameraOffsetX = cameraBounds.cameraOffsetX;
@@ -3331,7 +3284,12 @@ class PreRenderWorker extends AbstractWorker {
                 const sx = x[i] * camZoom - cameraOffsetX;
                 const sy = y[i] * camZoom - cameraOffsetY;
 
-                const extent = (halfW[i] > halfH[i] ? halfW[i] : halfH[i]) * camZoom;
+                // The bounds' radius round the pivot (any rotation) at the larger scale, on screen.
+                const hw = halfW[i];
+                const hh = halfH[i];
+                const sx0 = Math.abs(scaleX[i]);
+                const sy0 = Math.abs(scaleY[i]);
+                const extent = Math.sqrt(hw * hw + hh * hh) * (sx0 > sy0 ? sx0 : sy0) * camZoom;
                 const onScreen =
                     sx >= screenMinX - extent &&
                     sx <= screenMaxX + extent &&

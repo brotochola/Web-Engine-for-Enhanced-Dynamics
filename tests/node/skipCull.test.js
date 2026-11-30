@@ -46,12 +46,12 @@ test('entity collect uses a per-frame skipCull branch; default still AABBs; B sk
   assert.match(body, /const turned = rot && !this\.skipCull;/);
   // The glow collector hoists too, including the static-array lookups that were
   // a property chain per light.
-  // Slice by the method DEFINITION, not a bare name: `advanceAdobeAnimations(` also
-  // matches an earlier call site, and indexOf would then return an index before
+  // Slice by the method DEFINITION, not a bare name: `collectVisibleAdobeAnimations(`
+  // also matches an earlier call site, and indexOf would then return an index before
   // the start, producing an empty slice rather than a useful failure.
   const glow = preRender.slice(
     preRender.indexOf('_collectEntityGlow('),
-    preRender.indexOf('advanceAdobeAnimations(deltaTime) {'),
+    preRender.indexOf('collectVisibleAdobeAnimations() {'),
   );
   assert.ok(glow.length > 0, 'glow collector slice must not be empty');
   assert.match(glow, /const skipCull = this\.skipCull;/);

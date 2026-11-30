@@ -142,7 +142,7 @@ export const ENTITY_HOOKS = Object.freeze([
     name: 'onAnimationEnd',
     params: [['name', 'string']],
     gate: null,
-    runs: 'for a sprite, on the logic worker that ticks it, after the ticks; for an Adobe clip, the frame after, before the ticks',
+    runs: 'on the logic worker that ticks it, after the ticks',
     summary:
       'A play-once animation (setAnimation(name, false)) or an Adobe clip played without loop finished, on screen or ' +
       'off.',

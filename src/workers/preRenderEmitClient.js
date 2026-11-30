@@ -10,8 +10,8 @@
 // entity queue's persist path, on the same table with the rows each queue buffer last held
 // (writePersistColumns); persist_take_dirty takes the sprites' renderDirty before a full emit (N-408).
 // W27: with the Adobe regions, emit_rows also expands Adobe Animate roots into their pieces, from
-// AdobeAnimComponent (writeEmitAdobeColumns) and a copy of the registry's assets (writeEmitAdobeAssets), and
-// adobe_advance advances their clips (advanceAdobeAnimations).
+// AdobeAnimComponent (writeEmitAdobeColumns) and a copy of the registry's assets (writeEmitAdobeAssets); a root's
+// frame comes from its clock (DX-GPUANIM phase 3), which nothing advances.
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import {
@@ -36,9 +36,9 @@ export const EMIT_SLOTS = [
   'qTileMulY', 'qShadowH', 'qShadowOffX', 'qShadowOffY',
   'rWarns', 'rForeign', 'rCounts',
   'sDirty', 'pType', 'pEntity', 'pFrame', 'pAnim', 'aEntities',
-  'aaActive', 'aaPlaying', 'aaRate', 'aaTime', 'aaLoop', 'aaAsset', 'aaClip',
+  'aaActive', 'aaStart', 'aaRate', 'aaLoop', 'aaAsset', 'aaClip',
   'aaScaleX', 'aaScaleY', 'aaAnchorX', 'aaAnchorY', 'aaRotC', 'aaRotS', 'aaAlpha', 'aaTint',
-  'adDir', 'adAssets', 'adList',
+  'adDir', 'adAssets',
   'bActive', 'bX', 'bY', 'bStartX', 'bStartY', 'bOffsetY', 'bScale', 'bAlpha', 'bTint', 'bTexture',
   'bSpriteRotC', 'bSpriteRotS', 'bRotC', 'bRotS', 'bTrailWidth', 'bAnchorX', 'bAnchorY', 'bTrailTexture',
   'lColor', 'lBrightness', 'lRadius', 'lGlowOffset', 'lGlow', 'tX', 'tY', 'lGlowTexture',
@@ -125,9 +125,9 @@ export const EMIT_QUEUE_COLUMNS = [
   ['qRotC', 'renderQueueRotC'], ['qRotS', 'renderQueueRotS'], ['qAlpha', 'renderQueueAlpha'], ['qTint', 'renderQueueTint'],
   ['qTexture', 'renderQueueTextureId'], ['qAnchorX', 'renderQueueAnchorX'], ['qAnchorY', 'renderQueueAnchorY'],
 ];
-/** W27: AdobeAnimComponent's columns the kernel reads (and adobe_advance writes), by slot. */
+/** W27: AdobeAnimComponent's columns the kernel reads, by slot (DX-GPUANIM: the clock's start and rate). */
 export const EMIT_ADOBE_COLUMNS = [
-  ['aaActive', 'active'], ['aaPlaying', 'playing'], ['aaRate', 'playbackRate'], ['aaTime', 'time'], ['aaLoop', 'loop'],
+  ['aaActive', 'active'], ['aaStart', 'animationStart'], ['aaRate', 'animationRate'], ['aaLoop', 'loop'],
   ['aaAsset', 'assetId'], ['aaClip', 'clipId'], ['aaScaleX', 'scaleX'], ['aaScaleY', 'scaleY'], ['aaAnchorX', 'anchorX'],
   ['aaAnchorY', 'anchorY'], ['aaRotC', 'rotC'], ['aaRotS', 'rotS'], ['aaAlpha', 'alpha'], ['aaTint', 'tint'],
 ];
@@ -182,7 +182,7 @@ export const EMIT_OPTIONAL_QUEUE_COLUMNS = [
  * @param {Record<string, number>} emit createRenderQueueMemory's layout.emit
  */
 export async function bindPreRenderEmit(memory, emit) {
-  const k = await loadWasmKernel('preRenderEmit', engineWasmUrl, memory, ['emit_rows', 'persist_frame', 'persist_take_dirty', 'persist_remember', 'persist_seen', 'adobe_advance']);
+  const k = await loadWasmKernel('preRenderEmit', engineWasmUrl, memory, ['emit_rows', 'persist_frame', 'persist_take_dirty', 'persist_remember', 'persist_seen']);
   const buffer = memory.buffer;
   const table = new Uint32Array(buffer, emit.tableByte, EMIT_SLOTS.length);
   table[SLOT.rWarns] = emit.warnsByte;
@@ -201,7 +201,6 @@ export async function bindPreRenderEmit(memory, emit) {
     persistTakeDirty: k.persist_take_dirty,
     persistRemember: k.persist_remember,
     persistSeen: k.persist_seen,
-    adobeAdvance: k.adobe_advance,
     layout: emit,
     table,
     tableByte: emit.tableByte,
@@ -252,9 +251,6 @@ export async function bindPreRenderEmit(memory, emit) {
     adobeFrom: null,
     adobeAssets: 0,
     adobeDirByte: 0,
-    // The frame's Adobe entities for adobe_advance (u32), which lists the ended clips' entities there after.
-    adobeList: new Uint32Array(0),
-    adobeListCap: 0,
   };
 }
 
@@ -264,11 +260,8 @@ export async function bindPreRenderEmit(memory, emit) {
  * @returns {boolean} whether the layout has them
  */
 export function bindEmitAdobe(b, emit) {
-  if (!(emit.adobeAssetsByte >= 0) || !(emit.adobeListByte >= 0)) return false;
+  if (!(emit.adobeAssetsByte >= 0)) return false;
   b.adobe = true;
-  b.table[SLOT.adList] = emit.adobeListByte;
-  b.adobeList = new Uint32Array(b.buffer, emit.adobeListByte, emit.entities);
-  b.adobeListCap = emit.entities;
   return true;
 }
 

@@ -641,7 +641,7 @@ const PERSIST_CASES = [
 export default {
   name: 'preRenderEmit',
   sources: ['wasm/preRenderEmit.c'],
-  exports: ['emit_rows', 'persist_frame', 'persist_take_dirty', 'persist_remember', 'adobe_advance'],
+  exports: ['emit_rows', 'persist_frame', 'persist_take_dirty', 'persist_remember'],
 
   async groups(ctx) {
     const S = await imports(ctx);

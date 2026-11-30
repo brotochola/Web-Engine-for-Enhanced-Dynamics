@@ -1,5 +1,8 @@
 import { Component } from '../core/component.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
+import {
+  CLOCK_MASK, RETIME, clockFrame, clockMsFor, clockNow, clockRateOf, clockRawFps, clockRetimeRaw, clockUnits,
+} from '../util/animationClock.js';
 
 /** Adobe Animate timeline on an entity (clip playback, SoA pose/tint/layerMask). */
 export class AdobeAnimComponent extends Component {
@@ -9,10 +12,19 @@ export class AdobeAnimComponent extends Component {
     active: Uint8Array,
     assetId: Uint16Array,
     clipId: Uint16Array,
-    time: Float32Array,
+    // The clip's speed: 1 plays it at its own frame rate. Set it through adobeAnimComponent.playbackRate or
+    // setPlaybackRate, which re-anchor the clock (a column write alone does not change how fast it plays).
     playbackRate: Float32Array,
     loop: Uint8Array,
+    // 0 while paused (pause, gotoAndStop): the clock is frozen. A play-once clip that ended stays 1.
     playing: Uint8Array,
+    // DX-GPUANIM: the clip's clock anchor, as SpriteRenderer's (src/util/animationClock.js): animationStart the sim ms
+    // (30 bits) its frame 0 was shown at, its frozen frames while the rate is 0; animationRate its frames a ms (frame
+    // rate × playbackRate, an f16), 0 while paused; animationEndSeen the play whose end onAnimationEnd told, its start
+    // + 1 (the logic workers', logicWorker.js _scanAnimationEnds).
+    animationStart: Uint32Array,
+    animationRate: Float32Array,
+    animationEndSeen: Uint32Array,
     scaleX: Float32Array,
     scaleY: Float32Array,
     anchorX: Float32Array,
@@ -108,12 +120,22 @@ export class AdobeAnimComponent extends Component {
 
   /** Entity i's clip holds its frame (adobeAnimComponent.pause). */
   static pause(i) {
-    AdobeAnimComponent.playing[i] = 0;
+    pauseAt(i);
   }
 
   /** Entity i's clip plays on (adobeAnimComponent.resume). */
   static resume(i) {
-    AdobeAnimComponent.playing[i] = 1;
+    resumeAt(i);
+  }
+
+  /**
+   * Entity i's clip plays at `playbackRate` times its frame rate from the frame it shows (adobeAnimComponent.playbackRate =
+   * rate). A change under 1/64 keeps the clock; 0 or less holds the frame.
+   * @param {number} i
+   * @param {number} playbackRate
+   */
+  static setPlaybackRate(i, playbackRate) {
+    setPlaybackRateAt(i, playbackRate);
   }
 
   /**
@@ -154,6 +176,14 @@ export class AdobeAnimComponent extends Component {
     return currentFrameAt(this.index);
   }
 
+  get playbackRate() {
+    return AdobeAnimComponent.playbackRate[this.index];
+  }
+  /** DX-GPUANIM: through setPlaybackRate, so the clip's clock re-anchors where it is. */
+  set playbackRate(value) {
+    setPlaybackRateAt(this.index, value);
+  }
+
   get anchorX() {
     return AdobeAnimComponent.anchorX[this.index];
   }
@@ -191,12 +221,12 @@ export class AdobeAnimComponent extends Component {
   }
 
   pause() {
-    AdobeAnimComponent.playing[this.index] = 0;
+    pauseAt(this.index);
     return this;
   }
 
   resume() {
-    AdobeAnimComponent.playing[this.index] = 1;
+    resumeAt(this.index);
     return this;
   }
 
@@ -235,7 +265,55 @@ function frameCountAt(i) {
   return counts ? counts[AdobeAnimComponent.clipId[i]] ?? 0 : 0;
 }
 
-/** currentFrame: the 1-based frame entity i's clip shows at its time, 0 without a clip. */
+/** The frame rate of entity i's clip (frames a second), 0 without an asset or a clip. */
+function frameRateAt(i) {
+  const asset = assetAt(i);
+  if (asset === null) return 0;
+  const rates = asset.clipFrameRate;
+  return rates ? rates[AdobeAnimComponent.clipId[i]] ?? 0 : 0;
+}
+
+/** DX-GPUANIM: the raw clock rate entity i's clip plays at (clockRawFps): 0 while paused or without a frame rate. */
+function rawRateAt(i) {
+  if (AdobeAnimComponent.playing[i] === 0) return 0;
+  return clockRawFps(frameRateAt(i), AdobeAnimComponent.playbackRate[i]);
+}
+
+/** DX-GPUANIM: entity i's clip plays from frame `frame` (0-based) now, or holds it while it does not play. */
+function startClipAt(i, frame) {
+  const rate = clockRateOf(rawRateAt(i));
+  AdobeAnimComponent.animationRate[i] = rate;
+  AdobeAnimComponent.animationStart[i] = rate > 0 ? ((clockNow() - clockMsFor(frame, rate)) & CLOCK_MASK) >>> 0 : frame;
+}
+
+/** DX-GPUANIM: entity i's clock after its rate became `raw` (clockRetimeRaw): re-anchored where it is; the end told carried. */
+function retimeClipAt(i, raw) {
+  const start = AdobeAnimComponent.animationStart[i];
+  if (!clockRetimeRaw(start, AdobeAnimComponent.animationRate[i], raw)) return;
+  if (AdobeAnimComponent.animationEndSeen[i] === start + 1) AdobeAnimComponent.animationEndSeen[i] = RETIME[0] + 1;
+  AdobeAnimComponent.animationStart[i] = RETIME[0];
+  AdobeAnimComponent.animationRate[i] = RETIME[1];
+}
+
+/** pause: the clock frozen at the frame it shows. */
+function pauseAt(i) {
+  AdobeAnimComponent.playing[i] = 0;
+  retimeClipAt(i, 0);
+}
+
+/** resume: the clock on from the frame it holds. */
+function resumeAt(i) {
+  AdobeAnimComponent.playing[i] = 1;
+  retimeClipAt(i, rawRateAt(i));
+}
+
+/** setPlaybackRate: the rate kept; the clock re-anchored to it while the clip plays. */
+function setPlaybackRateAt(i, playbackRate) {
+  AdobeAnimComponent.playbackRate[i] = playbackRate;
+  retimeClipAt(i, rawRateAt(i));
+}
+
+/** currentFrame: the 1-based frame entity i's clip shows now (its clock, wrapped or held), 0 without a clip. */
 function currentFrameAt(i) {
   const asset = assetAt(i);
   if (asset === null) return 0;
@@ -245,28 +323,11 @@ function currentFrameAt(i) {
   const frameCount = counts ? counts[clipId] ?? 0 : 0;
   const frameRate = rates ? rates[clipId] ?? 0 : 0;
   if (frameCount <= 0 || frameRate <= 0) return 0;
-  const duration = frameCount / frameRate;
-
-  let time = AdobeAnimComponent.time[i];
-  if (duration > 0) {
-    if (AdobeAnimComponent.loop[i]) {
-      time = ((time % duration) + duration) % duration;
-    } else if (time >= duration) {
-      time = duration;
-    } else if (time < 0) {
-      time = 0;
-    }
-  } else {
-    time = 0;
-  }
-
-  let frameIndex = frameCount > 1 ? (time * frameRate) | 0 : 0;
-  if (frameIndex >= frameCount) frameIndex = frameCount - 1;
-  if (frameIndex < 0) frameIndex = 0;
-  return frameIndex + 1;
+  const units = clockUnits(clockNow(), AdobeAnimComponent.animationStart[i], AdobeAnimComponent.animationRate[i]);
+  return clockFrame(units, AdobeAnimComponent.loop[i] !== 0, frameCount) + 1;
 }
 
-/** gotoAndStop (playing 0) and gotoAndPlay (1): the time of frame `frameNum`, clamped to the clip; no clip, no change. */
+/** gotoAndStop (playing 0) and gotoAndPlay (1): frame `frameNum`, clamped to the clip, held or played on; no clip, no change. */
 function gotoFrameAt(i, frameNum, playing) {
   const asset = assetAt(i);
   if (asset === null) return;
@@ -278,17 +339,17 @@ function gotoFrameAt(i, frameNum, playing) {
   if (frameCount <= 0 || frameRate <= 0) return;
   const requestedFrame = Number.isFinite(frameNum) ? Math.floor(frameNum) : 1;
   const clampedFrame = Math.min(frameCount, Math.max(1, requestedFrame));
-  AdobeAnimComponent.time[i] = (clampedFrame - 1) / frameRate;
   AdobeAnimComponent.playing[i] = playing;
+  startClipAt(i, clampedFrame - 1);
 }
 
 /** play: clip `clipName` of entity i's asset from its start. */
 function playAt(i, clipName, loop) {
   const assetId = AdobeAnimComponent.assetId[i];
   AdobeAnimComponent.clipId[i] = AdobeAnimRegistry.getClipId(assetId, clipName);
-  AdobeAnimComponent.time[i] = 0;
   AdobeAnimComponent.loop[i] = loop ? 1 : 0;
   AdobeAnimComponent.playing[i] = 1;
+  startClipAt(i, 0);
   AdobeAnimComponent.applyClipBounds(i);
 }
 
@@ -297,7 +358,6 @@ function setAssetAt(i, assetName, clipName, options) {
   const o = options || AdobeAnimComponent._emptyOptions;
   const assetId = AdobeAnimRegistry.getAssetId(assetName);
   AdobeAnimComponent.assetId[i] = assetId;
-  AdobeAnimComponent.time[i] = 0;
   AdobeAnimComponent.playbackRate[i] = o.playbackRate ?? 1;
   AdobeAnimComponent.loop[i] = o.loop === false ? 0 : 1;
   AdobeAnimComponent.playing[i] = o.playing === false ? 0 : 1;
@@ -323,5 +383,6 @@ function setAssetAt(i, assetName, clipName, options) {
   AdobeAnimComponent.layerMask[i] = o.layerMask ?? AdobeAnimComponent.layerMask[i] ?? 0;
 
   AdobeAnimComponent.clipId[i] = clipName ? AdobeAnimRegistry.getClipId(assetId, clipName) : 0;
+  startClipAt(i, 0);
   AdobeAnimComponent.applyClipBounds(i);
 }
