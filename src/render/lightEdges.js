@@ -31,18 +31,6 @@
  * outline took the entity's light, a pixel-wide bright line over its own shadow (1366 pixels brighter than the light at
  * the canvas's size by more than 12 levels round dxCaptureScene's walls, against 747 for the stretched light's rim).
  *
- * N-480: a pixel whose four texels hold both kinds is in doubt: on a sprite's soft edge (a linear atlas at a scale that is
- * not whole) it is part sprite, part floor, and one light multiplies both shares. Its own kind's light gave the floor's
- * share of a lit person's edge their light, over the shade of their own shadow: a line of lit floor round each person
- * by a lamp at night (Predator ?light3d=1), at any light resolution, since the cut that sorts a pixel (alpha 0.5) puts
- * most of the edge on the entity's side (at resolution 1 the light is not drawn through these halves, and the line
- * stays). Such a pixel takes the darker (by luminance) of the two kinds' lights, both
- * halves alike: the edge goes dark against the shade, as the art's own outline is, and the floor beside a shaded person
- * on lit ground takes the person's. Checked by tests/bench/spriteEdgeLightCheck.mjs against each share lit by its own
- * surface: edge pixels brighter than that by more than 8 levels 11.4 % -> 1.5 % at light resolution 0.5 (Predator
- * light3d's), 11.0 % -> 0.8 % at 0.25, 16.2 % -> 3.5 % by day; the cost, the outline's own pixels within 2 px darker than
- * the sprite inside, 0.2 % -> 2.1 % (0.5) and 11 % (0.25), by 16 to 22 levels.
- *
  * A pixel none of whose four texels is of its kind (a thin thing smaller than a texel) takes all four, as before. Each
  * mesh is a variant with its kind baked in (no uniform buffer of its own on WebGPU). Pixi compares depth with less only
  * (both backends), hence the stencil for the entities' half. Two quads more than the plain stretch, four texel reads a
@@ -182,10 +170,7 @@ void main() {
 `;
 }
 
-/**
- * GLSL: the light at vUV from the four texels round it of kind KIND (all four when none is); where the four hold both
- * kinds, the darker of the two kinds' lights (N-480).
- */
+/** GLSL: the light at vUV from the four texels round it of kind KIND (all four when none is). */
 function edgeLightGlsl(kindValue) {
   return `vec3 edgeLight(vec2 uv) {
   ivec2 size = textureSize(uLight, 0);
@@ -205,15 +190,7 @@ function edgeLightGlsl(kindValue) {
     own = w;
     sum = 1.0;
   }
-  vec3 light = (t00.rgb * own.x + t10.rgb * own.y + t01.rgb * own.z + t11.rgb * own.w) / sum;
-  // N-480: both kinds round the pixel, the darker.
-  vec4 other = w - own;
-  float otherSum = other.x + other.y + other.z + other.w;
-  if (otherSum > 1e-5) {
-    vec3 otherLight = (t00.rgb * other.x + t10.rgb * other.y + t01.rgb * other.z + t11.rgb * other.w) / otherSum;
-    if (dot(otherLight, vec3(0.299, 0.587, 0.114)) < dot(light, vec3(0.299, 0.587, 0.114))) light = otherLight;
-  }
-  return light;
+  return (t00.rgb * own.x + t10.rgb * own.y + t01.rgb * own.z + t11.rgb * own.w) / sum;
 }
 `;
 }
@@ -326,14 +303,7 @@ ${readsUnshaded(kind) ? '@group(2) @binding(1) var uUnshaded: texture_2d<f32>;\n
     own = w;
     sum = 1.0;
   }
-  var light = (t00.rgb * own.x + t10.rgb * own.y + t01.rgb * own.z + t11.rgb * own.w) / sum;
-  // N-480: both kinds round the pixel, the darker.
-  let other = w - own;
-  let otherSum = other.x + other.y + other.z + other.w;
-  if (otherSum > 1e-5) {
-    let otherLight = (t00.rgb * other.x + t10.rgb * other.y + t01.rgb * other.z + t11.rgb * other.w) / otherSum;
-    if (dot(otherLight, vec3<f32>(0.299, 0.587, 0.114)) < dot(light, vec3<f32>(0.299, 0.587, 0.114))) { light = otherLight; }
-  }
+  let light = (t00.rgb * own.x + t10.rgb * own.y + t01.rgb * own.z + t11.rgb * own.w) / sum;
 ${result}`;
   // E-575: the dual-source outputs, both at location 0: blend_src(1) is the blend's src1.
   const fragOut = dual
