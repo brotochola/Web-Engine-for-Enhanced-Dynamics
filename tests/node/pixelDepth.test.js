@@ -4,12 +4,14 @@ import assert from 'node:assert/strict';
 
 import {
   PIXEL_DEPTH_MARGIN,
+  WHOLE_PIXEL_TEXEL_PX,
   pixelDepthFragment,
   pixelDepthTerms,
   pixelDepthVertex,
   pixelDepthWgsl,
 } from '../../src/render/pixelDepth.js';
 import { pixelDepthValue } from '../reference/renderMathJs.mjs';
+import { additiveFragGlsl } from '../../src/render/shaderVariants.js';
 import { spriteIndexedWgsl } from '../../src/render/spriteIndexed.js';
 import { readEngineShader } from './engineShaderSources.mjs';
 
@@ -76,6 +78,47 @@ test('H-EDGE: each pass leaves before the twin page and the depth for the pixels
   assert.match(wgsl, /o\.color = mainFragColor\(in\);\n  let d = weedPixelDepth\(in, true\);/);
 });
 
+// N-480: the opaque pass's pixels write depth, so the light composite lights them as the entity; each is drawn whole
+// (the texture's alpha out of its colour, the tint's kept), so an edge pixel carries none of the floor under it, where a
+// texel covers at most WHOLE_PIXEL_TEXEL_PX screen px (the uv's rate, read before any discard). The edge pass, the
+// additive variant and an additive instance (alpha 0 out) keep their colour.
+test('N-480: the opaque pass draws each pixel whole, the edge pass blends, in both languages', () => {
+  const frag = shader('instancedSprite.frag.glsl');
+  const whole = 'finalColor = vec4(finalColor.rgb * (abs(vColor.a) / finalColor.a), abs(vColor.a));';
+  const rate = 'vec2 weedTexelRate = fwidth(weedUv() * vec2(textureSize(uTexture, 0)));';
+  assert.equal(WHOLE_PIXEL_TEXEL_PX, 4);
+  for (const gbuf of [false, true]) {
+    for (const faces of [false, true]) {
+      const opaque = pixelDepthFragment(frag, { gbuf, faces });
+      assert.ok(opaque.indexOf(whole) > opaque.indexOf('finalColor = vec4(t.rgb * vColor.rgb * ia, a);'), 'after the colour');
+      assert.match(opaque, /if \(finalColor\.a > 0\.0 && max\(weedTexelRate\.x, weedTexelRate\.y\) >= 0\.2500\) \{/);
+      // The rate first in main, before the depth body's discards (derivatives in uniform control flow).
+      const main = opaque.indexOf('void main() {');
+      assert.ok(opaque.indexOf(rate) > main && opaque.indexOf(rate) < opaque.indexOf('discard;', main), 'the rate first');
+      assert.ok(!pixelDepthFragment(frag, { gbuf, faces, edge: true }).includes(whole), 'the edge pass blends');
+    }
+    const vd = pixelDepthFragment(frag, { gbuf, vertexDepth: true });
+    assert.ok(vd.includes(whole) && vd.indexOf(rate) < vd.indexOf('discard;', vd.indexOf('void main() {')), 'the vertex-depth program too');
+  }
+  const additive = additiveFragGlsl(frag);
+  assert.ok(!pixelDepthFragment(additive).includes(whole) && !pixelDepthFragment(additive).includes(rate), 'the additive variant as it was');
+  for (const cull of ['none', 'flat']) {
+    const w = pixelDepthWgsl(shader('instancedSprite.wgsl'), { gbuf: true, faces: cull === 'flat', cull });
+    assert.match(w, /fn mainFrag\(in: VertexOut\) -> WeedDepthOut \{\n  var o: WeedDepthOut;\n  o\.color = weedWholePixel\(mainFragColor\(in\), in\);/);
+    assert.match(w, /fn mainFragEdge\(in: VertexOut\) -> WeedDepthOut \{\n  var o: WeedDepthOut;\n  o\.color = mainFragColor\(in\);/);
+    assert.match(w, /let rate = fwidth\(weedUv\([^)]*\) \* vec2<f32>\(textureDimensions\(uTexture\)\)\);\n  if \(c\.a <= 0\.0 \|\| max\(rate\.x, rate\.y\) < 0\.2500\) \{ return c; \}/);
+  }
+  // The arithmetic (both languages'): a premultiplied edge pixel of texture alpha t and tint alpha k comes out the
+  // texture's colour at alpha k; an additive one (alpha 0) as it was.
+  const wholePixel = ([r, g, b, a], tint) => (a > 0 ? [r * (Math.abs(tint) / a), g * (Math.abs(tint) / a), b * (Math.abs(tint) / a), Math.abs(tint)] : [r, g, b, a]);
+  const sprite = (rgb, t, k) => [...rgb.map((c) => c * t * k), t * k];
+  for (const [t, k] of [[0.6, 1], [0.75, 0.8], [1, 0.7]]) {
+    const out = wholePixel(sprite([0.2, 0.5, 0.9], t, k), k);
+    [0.2 * k, 0.5 * k, 0.9 * k, k].forEach((v, i) => assert.ok(Math.abs(out[i] - v) < 1e-12, `t ${t}, k ${k}`));
+  }
+  assert.deepEqual(wholePixel([0.3, 0.2, 0.1, 0], -1), [0.3, 0.2, 0.1, 0]);
+});
+
 // E-378: with a nearest atlas (no mipmaps) a plain frame's texel alphas are 0 or 128/255 and up, so at a tint alpha of 1
 // every pixel is the opaque pass's or nothing: the edge pass leaves those instances out in the vertex, before any pixel.
 // Under 1, a texel of 128 to 254 (FRAME_HALF) falls under 0.5 and is the edge pass's: those instances stay.
@@ -133,7 +176,7 @@ test('faces: the plane depth comes from the vertex, innerZ breaks ties, and only
     assert.match(w, /fn mainFragEdge\(in: VertexOut\) -> WeedDepthOut/, name);
     const wd = pixelDepthWgsl(shader(name), { gbuf: true, faces: true, cull: 'heights' });
     assert.match(wd, /out\.position\.z = /, name);
-    assert.match(wd, /fn mainFrag\(in: VertexOut\) -> @location\(0\) vec4<f32> \{\n  let c = mainFragColor\(in\);\n  if \(!weedVertexDepthKeep\(in\)\) \{ discard; \}/, name);
+    assert.match(wd, /fn mainFrag\(in: VertexOut\) -> @location\(0\) vec4<f32> \{\n  let c = weedWholePixel\(mainFragColor\(in\), in\);\n  if \(!weedVertexDepthKeep\(in\)\) \{ discard; \}/, name);
     assert.doesNotMatch(wd, /fn mainFragEdge/, name);
     const out = w.slice(w.indexOf('struct VertexOut {'), w.indexOf('}', w.indexOf('struct VertexOut {')));
     const locs = [...out.matchAll(/@location\((\d+)\)/g)].map((m) => +m[1]);
