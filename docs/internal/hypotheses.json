@@ -27144,7 +27144,7 @@
       "id": "N-480",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-11-30",
       "title": "A sprite's soft edge over its own shadow showed a line of lit floor: with the light's edges on, an edge pixel (part sprite, part floor, a linear atlas at a scale that is not whole) took the sprite's light once half sprite, so its floor share showed lit (Predator ?light3d=1 at night: a one-pixel line round each person by a lamp)",
       "aliases": [
@@ -27156,11 +27156,12 @@
       "records": [
         "R-2201",
         "R-2203",
-        "R-2205"
+        "R-2205",
+        "R-2206"
       ],
-      "statusText": "Reverted 2026-11-30 (24ef38f2) the same day: the light-edge composite cannot tell a soft edge's pixel from an opaque one near the outline, so any rule on the four light texels alone (the darker of the two kinds, or a softer bilinear form) darkens opaque pixels up to a light texel inside every outline where the floor is the darker: small sprites at light resolution 0.25 lose most of their light, lit walls and faces get a dark line. The depth's cut at 0.9 instead (no composite rule) let the unshaded layer show through people's soft edges (+215). Open: which pixels are part sprite must reach the composite.",
-      "result": "Light at 0.5, night: edge pixels brighter than each share lit by its own surface 11.4 %; the darker-in-doubt rule 1.5 % but light3dCompare 60 421 px darker (mean 9.4, up to 161), dxCapture propWalls up to -130, faceLight a -72 line; the bilinear form 6.5 % with 23 905 / -13 / -66; depth cut 0.9 1.6 % but unshadedStress 51 764 px brighter (up to +215)",
-      "next": "Choose with the owner: (a) Predator light3d on a nearest atlas (no soft edge, no halo: 0 edge pixels in spriteEdgeLightScene), after N-481; (b) the entities mark their soft pixels (0 < alpha < 1) in the stencil in a draw of their own, as N-299's mark, and the composite gives those alone the darker light in a third half (exact; an entity draw and a full-screen draw more, GPU cost to measure); (c) leave it."
+      "statusText": "Fixed by drawing the opaque pass's pixels whole (pixelDepth.js WHOLE_PIXEL_GLSL): a pixel of alpha 0.5 and up writes depth and takes the entity's light, so it now carries none of the floor under it (the texture's alpha out of its colour, the tint's kept), where a texel covers at most 4 screen px (WHOLE_PIXEL_TEXEL_PX: a wide soft edge, a stretched texture, keeps its fade). The rest of the owner's circles were N-482's grass.",
+      "result": "spriteEdgeLightCheck night 0.5 grass=400 (WebGL, GTX 1650): edge pixels brighter than the ideal by > 8: 5.3 % -> 0.8 % (whole pixels alone), the outline ring darkened 2.1 -> 2.3 %; faceLight identical with the 4 px limit",
+      "next": ""
     },
     {
       "id": "N-481",
@@ -27183,7 +27184,7 @@
       "id": "N-482",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-11-30",
       "title": "A decoration shines with a lit entity's light: with the light's edges on (Predator ?light3d=1 at 0.5), a decoration's pixel writes depth (alpha 0.5 and up), so the composite counts it an entity's and gives it the entity texels round it: Predator's tall grass glowed among the squad at night (the owner's circles)",
       "aliases": [
@@ -27194,11 +27195,12 @@
       "refs": [],
       "records": [
         "R-2204",
-        "R-2205"
+        "R-2205",
+        "R-2206"
       ],
-      "statusText": "The owner's rule (2026-11-30): a decoration has no light or shadow of its own; it takes the floor's light where it stands, shadows included (a thing with its own is an entity). The face map already writes such a row as the floor (0). Tried the same day and set aside: sending the row to the edge pass (no depth) gave the grass the floor's light (decorationLightCheck: 1 030 grass pixels brighter than their floor by 31.7 levels -> 0, at light 0.5 and 1) but changed the draw order: what is in front of a decoration blends its soft edge over whatever was drawn before the opaque pass (faceLight's floor is a decoration: a 10 px dark bevel round every face; houseLight's trees and houses), branch fix/deco-floor-light.",
-      "result": "Measured: base 0.3 % of the grass over the floor brighter than its floor (1 030 px, +31.7), 0 at light 1; the edge-pass attempt 0, but faceLight 21 329 px changed (A/A 0), houseLight 15 633 (A/A 0), unshadedStress on WebGPU 271 175 (A/A 0)",
-      "next": "Leave the colour pass as it is and mark the decorations' visible pixels as the floor's in the canvas's stencil, in a draw of their own after the entities' (N-299's mark, depth-tested, for the floor-lit rows alone), so the light's edges light them as the floor; or Predator light3d at lighting.resolution 1, where the owner saw it right (its GPU cost to measure first)."
+      "statusText": "Fixed in two parts. The floor mark (pixelDepth.js FLOOR_MARK_BIAS, InstancedSpriteBatch floorMarkOn): a draw of its own after the entities' marks the stencil as the floor's where a row lit as the floor (no entity id, no face, no maps, not unshaded) is the pixel on the canvas, depth tested a hair nearer than its own depth, so the light's edges light it as the floor. And the face map stands such a row on the line the painter sorts it at (faceMap.js FOOT_SORT_GLSL, pixel depth's foot): a pixel above it has its height over it, which the light pass lights as the floor at that line (a tuft in front of a person takes the light where it grows); a floor sheet hung from the north edge (houseLight's, faceLight's) has every pixel below its line and is lit as before. Lighting each pixel at the bottom of its quad instead (measured first) put houseLight's and faceLight's floors out (573 311 and 786 848 px).",
+      "result": "The grass beside a lit person: 116 -> 3 (its own floor's light); grass in front of a person lit where it grows. GPU: GTX 1650 every draw 7.583 -> 7.587 ms a frame (the mark 0.052; per pixel it was 0.455, every draw 7.514 -> 8.009), Radeon 13.987 -> 14.014 (per pixel 14.080 -> 14.648)",
+      "next": ""
     }
   ],
   "records": [
@@ -47487,6 +47489,13 @@
       "title": "lighting.resolution 1 in Predator light3d: GTX 1650 +8.1 ms of GPU a frame (7.6 -> 15.7, 97 % busy), Radeon +1.0",
       "verdict": "answered",
       "text": "**answered.** What Predator light3d at lighting.resolution 1 costs (the owner saw N-480's lines and N-482's grass right\nthere). Predator ?light3d=1&hour=22, default crowd, the squad camera, the same tree, only `lightingRes` changed (0.5, the\nscene's, against 1); glFrameRecorder --gpu-draws (a timer query a draw), 4 s after 15 s, ABBA, WebGL.\n\n- GTX 1650 (installed Chrome, 855 MHz): every draw 7.61 / 7.58 ms a frame at 0.5, 15.60 / 15.74 at 1 (+8.1 ms); the\n  light pass 1.86 -> 5.86 ms; the GPU 67 % -> 97 % busy. 60 fps both (240 frames in 4 s), with no room left at 1.\n- Radeon (Vega, Playwright's Chromium, 450-705 MHz, 33 % busy): every draw 15.10 / 14.98 -> 15.99 / 16.05 ms (+1.0);\n  the light pass 4.09 -> 8.36 ms.\n\nNot a free fix: on the GTX it doubles the frame's GPU time. The lines want the light's edges to know which pixels are part\nsprite (N-480) and which a decoration's (N-482): a stencil mark in a draw of its own, to build and measure."
+    },
+    {
+      "id": "R-2206",
+      "date": "2026-11-30",
+      "title": "N-480 and N-482 fixed: whole opaque pixels, the floor mark, decorations lit at their sort foot",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene.** The owner's halo at night in Predator ?light3d=1 (a light line round the squad over their own shadows; grass glowing beside them) was three things, two fixed here.\n\n1. **N-480, the sprite's own edge.** A pixel of alpha 0.5 and up writes depth and takes the entity's light, but was drawn blended, so it carried up to half of the floor under it, lit as the entity. The opaque pass now draws each of its pixels whole (pixelDepth.js WHOLE_PIXEL_GLSL / weedWholePixel: the texture's alpha out of the premultiplied colour, the tint's alpha kept), where a texel covers at most 4 screen px (WHOLE_PIXEL_TEXEL_PX, the uv's rate read before any discard): a texture stretched far (faceLight's floor, a white 8 px square over the room) keeps its fade. spriteEdgeLightCheck night 0.5 grass=400 (WebGL, GTX 1650): edge pixels brighter than the ideal by > 8 levels 5.3 % -> 0.8 %; a head's outline pixel 75 -> 30.\n2. **N-482, the grass beside a person.** The pixels that stayed bright were grass next to the person: grass writes depth, so the composite counted it an entity's and gave it the person's light (116 levels where its floor reads 3). The floor mark: after the entities' draws, a draw of its own (InstancedSpriteBatch floorMarkOn, N-299's mark host, depth tested) marks the stencil as the floor's where a row lit as the floor (no entity id, not unshaded, no maps, no face: what the face map already writes as the floor) is the pixel on the canvas, at its depth less FLOOR_MARK_BIAS (3 steps of a 24-bit depth). The vertex writes that depth (such a row has no heights: one depth an instance) and sends every other row away, so the early depth test holds (commit 83fd2977; N-480 dc6fb522).\n3. **N-482, grass in front of a person.** Lit as the floor under each pixel, a tuft in front of a person took the shadowed floor drawn behind them (black blades over a lit chest). The face map now stands such a row on the line the painter sorts it at (faceMap.js FOOT_SORT_GLSL, pixel depth's foot: its y plus its depth foot code, depthFootTerms.js), its pixels above it holding their height over it, and the light pass lights a no-face texel as the floor at its foot (lightingBasic's floor path, faceHeight). A floor sheet hung from the north edge (houseLight's, faceLight's) has every pixel below its line and is lit as before (bfda9313). Taking the bottom of the quad instead (tried first) put both floors out: houseLight 573 311 px, faceLight 786 848 px darker (up to -180).\n\nPictures (compareCaptures --vs HEAD, captureLumaDiff, WebGL and WebGPU alike): no lit still without pixel depth changed (dxCapture propWalls, pitch 47, deco: 0 px); faceLight 0 px; spriteEdge without grass 18 717 px (outline pixels darker, the floor no longer mixed in); by day 19 024 px (outlines crisp: up to -90, the bright floor out of them); houseLight 17 362 px (the trees' light rim gone, the dark ring on the floor round each person gone: the floor there is a decoration); unshadedStress still 47 087 px on WebGL (soft edges over the flames, mostly under 6 levels), 237 116 on WebGPU where HEAD against itself already differs by 211 847 (that still is not still on WebGPU); light3dCompare 91 325 px (edges). spriteEdgeLightCheck with the whole change reads 2.1 % (its ideal lights the floor's share of an edge pixel where it is drawn; a tuft now takes its root's light). The owner looked at spriteEdgeLightScene grass=400 and Predator at their lamp and called it perfect. Suites: node 3 848/0, demos 156/0.\n\nGPU (Predator ?light3d=1&hour=22, glFrameRecorder --gpu-draws, ABBA, the owner's working tree with lighting.pixelArt on): GTX 1650 every draw 7.583 -> 7.587 ms a frame (the mark 0.052; per pixel it was 0.455, every draw 7.514 -> 8.009), Radeon 13.987 -> 14.014 (per pixel 14.080 -> 14.648). The mark drawn per pixel first (its own depth in gl_FragDepth, every row rasterized and discarded) cost 0.455 ms of the GTX 1650 and 0.57 of the Radeon's frame; from the vertex, 0.052 and 0.13.\n\ndecorationLightCheck's premise (a grass pixel reads the floor's light under it) no longer holds, so the tool is removed (23636062): a tuft above its root reads its root's light (5.1 % of the grass over the floor differs from the floor's light at its own place, by design). N-481 (a nearest atlas's one-side line) stays open.\n"
     }
   ],
   "leads": [

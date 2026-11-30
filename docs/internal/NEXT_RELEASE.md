@@ -195,6 +195,14 @@ In v0.16.0:
   with 5 000 in view: pre-render 1.36 to 1.19 ms a frame.
 - **Torn reads on ARM are gone** (N-452): a worker could read half of a camera's or a clock's write on ARM processors
   (phones, ARM laptops). x86 never did.
+- **No light line round sprites at night** (N-480, N-482), with pixel depth (an oblique camera with maps, faces or walls):
+  a sprite's pixels of alpha 0.5 and up are drawn solid, its own colour (the tint's alpha still applies; the softer rim is
+  blended as before), where a texel covers up to 4 screen px: edges look a touch crisper, and by day no longer wash with
+  the floor. A decoration or particle with no face and no maps is lit as the floor at the line it is sorted at (a tuft of
+  grass by its root): it no longer takes the light of a person next to it, and one in front of a person no longer takes
+  the shadow drawn behind them. A decoration whose sort line is above it (a floor sheet hung from the north edge) is lit
+  as the floor under each pixel, as before. In a SCREEN pass, `uGbufFace` with no face (0 0) may now hold a height: the
+  pixel's height over that line. GPU: about 0.05 ms a frame more on a GTX 1650 in Predator light3d.
 
 Before it:
 
