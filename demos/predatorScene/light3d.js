@@ -32,10 +32,11 @@ export function farmSheet(name) {
 }
 
 /**
- * The barn: the bench's granero at half its size (the bench's drew it far too big next to the LPC people) and every other
- * view of its 32, so view k is the model turned k sixteenths of a turn counter-clockwise on the floor. Its colour was
- * resampled by area, its heights (px of its own picture) halved with it, its normals averaged and renormalized; its json's
- * frames, footprints, box, hull and tallest point are the bench's halved.
+ * The barn: the bench's granero at half its resolution (half the atlas space and video memory) and every other view of its
+ * 32, so view k is the model turned k sixteenths of a turn counter-clockwise on the floor; drawn at twice the scale
+ * (HOUSE_SCALE), so it stands as big as the bench's did. Its colour was resampled by area, its heights (px of its own
+ * picture) halved with it, its normals averaged and renormalized; its json's frames, footprints, box, hull and tallest
+ * point are the bench's halved.
  */
 const BARN_FILES = '/demos/predatorScene/assets/granero16';
 export const BARN_SHEET = {
@@ -56,7 +57,8 @@ export const BARN = {
   zmax: 114.15,
   box: [-73.35, 73.35, -78.1, 78.15, 114.15],
 };
-export const HOUSE_SCALE = 0.6;
+/** The barn's scale: the bench's 0.6 times 2, its picture being half the bench's. */
+export const HOUSE_SCALE = 1.2;
 
 /** The bench's trees: their anchor. */
 export const FARM_TREES = BENCH_ASSETS.arboles;
