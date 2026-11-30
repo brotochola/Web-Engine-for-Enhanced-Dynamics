@@ -418,6 +418,11 @@ export async function setupEmitKernel(opts = {}) {
     SpriteRenderer.keyedDirty = moved(buffer, regions, 'sKeyedDirty', new Uint8Array(N).fill(1), N);
     at('sKeyedDirty', regions.sKeyedDirty.byte);
     at('qKey', worker.renderQueueKey.byteOffset);
+    // DX-GPUANIM phase 4: the keyed queue's animation records, where this tree writes them (as the scene's keyed frames do).
+    if (SLOTS.includes('qAnimWord') && worker.renderQueueAnimWord && worker.renderQueueAnimWord.buffer === buffer) {
+      at('qAnimStart', worker.renderQueueAnimStart.byteOffset);
+      at('qAnimWord', worker.renderQueueAnimWord.byteOffset);
+    }
   }
   // E-312: the change frames, and the frames each call writes and counts its marks from.
   let keyFrame = 0;
@@ -471,6 +476,8 @@ export async function setupEmitKernel(opts = {}) {
   const hashed = [
     ...Object.values(QUEUE_COLUMNS).map((f) => worker[f]).filter(Boolean),
     ...(opts.keyed ? [worker.renderQueueKey] : []),
+    ...(opts.keyed && worker.renderQueueAnimWord && worker.renderQueueAnimWord.length > 0
+      ? [worker.renderQueueAnimStart, worker.renderQueueAnimWord] : []),
   ];
   const state = [frameIndex, worker.entityLastTextureId, sr.boundsHalfW, sr.boundsHalfH];
   function hashFrame(h, written) {
