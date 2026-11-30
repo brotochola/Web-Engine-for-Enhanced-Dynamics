@@ -92,8 +92,8 @@ export class KeyedStaticsProbeScene extends Scene {
   ];
 
   create() {
-    // The grid: a decoration a cell, its texture by cell, about 32 px tall.
-    const sizes = [141, 54, 78, 230, 209, 199, 207, 203];
+    // The grid: a decoration a cell, its texture by cell, 32 px tall (sizes: the grass PNGs' heights).
+    const sizes = [28, 11, 16, 46, 42, 40, 41, 41];
     this._decos = [];
     this._frame = 0;
     for (let r = 0; r < GRID.rows; r++) {
@@ -131,7 +131,7 @@ export class KeyedStaticsProbeScene extends Scene {
     };
     for (let i = 0; i < FILL; i++) {
       const t = Math.floor(rng() * 8);
-      const s = 0.2 + rng() * 0.1;
+      const s = 1 + rng() * 0.5; // as big as Predator's grass was (the PNGs are a fifth of their old size)
       Decoration.spawn({
         x: rng() < 0.5 ? 40 + rng() * 900 : 3060 + rng() * 900,
         y: 40 + rng() * 2920,
