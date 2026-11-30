@@ -282,18 +282,22 @@ export function pixelDepthVertex(source, { gbuf = false, faces = false, cull = '
   const words = gbuf
     ? `${source.includes('in vec3 aInstGbuf;') ? '' : 'in vec3 aInstGbuf;\n'}flat out vec2 vDepthWord;\n`
     : '';
-  const facesDecl = faces ? `out float vDepthFloor;\n${MAPS_MARKS_GLSL}` : '';
+  // N-482: the floor mark's cull reads the frame's marks with or without faces, and the words.
+  const floorMark = cull === 'floorMark';
+  if (floorMark && !gbuf) throw new Error('WeedJS: the floor mark (N-482) needs the words');
+  const facesDecl = faces ? `out float vDepthFloor;\n${MAPS_MARKS_GLSL}` : floorMark ? MAPS_MARKS_GLSL : '';
   // N-194: vPainter's y is the sprite's |scale y|, by which its twin's heights (frame px) become world heights.
+  // N-482: vFootFloor flat (one an instance), so the floor mark's vertex and the opaque pass's pixel read the same.
   return source
     .replace(
       decl,
-      () => `${decl}out float vFootFloor;\nflat out float vFootRy;\nflat out vec2 vPainter;\nflat out float vPlain;\nflat out vec4 vMapsWin;\nuniform vec4 uDepth;\n${firstInstanceDecl(source)}${words}${MAPS_TABLE_GLSL}${facesDecl}`,
+      () => `${decl}flat out float vFootFloor;\nflat out float vFootRy;\nflat out vec2 vPainter;\nflat out float vPlain;\nflat out vec4 vMapsWin;\nuniform vec4 uDepth;\n${firstInstanceDecl(source)}${words}${MAPS_TABLE_GLSL}${facesDecl}`,
     )
     .replace(
       pos,
       () => `${pos}${DEPTH_FOOT_GLSL}\n  vFootFloor = depthFootY * uDepth.x;\n${FOOT_RY_GLSL}\n  vPainter = vec2(${PAINTER_STEP_GLSL}, abs(aInstScale.y));\n  vMapsWin = twinWindow(tid);` +
         (gbuf ? '\n  vDepthWord = aInstGbuf.xy;' : '') + plainGlsl(gbuf) + plainEdgeCull +
-        (faces ? facesDepthGlsl(gbuf) + cullGlsl(cull, gbuf) : ''),
+        (faces ? facesDepthGlsl(gbuf) + (floorMark ? '' : cullGlsl(cull, gbuf)) : '') + (floorMark ? floorMarkGlsl(faces) : ''),
     );
 }
 
@@ -337,6 +341,63 @@ if (!GBUF_FOOT_RY_GLSL.includes('gbufFootRy = footBase')) throw new Error('WeedJ
  * stage's vPlain: no soft texel, no unshaded sheet or word) never does.
  */
 const EARLY_DISCARD = (edge, plain = 'vPlain') => (edge ? `ad <= 0.0 || (ad >= 0.5 && ${plain} > 0.5)` : 'ad < 0.5');
+
+/**
+ * N-482: the floor mark (lightEdges.js), a draw of its own after the entities': the opaque pixels of each row lit as the
+ * floor under it, which the face map writes as the floor (faceMap.frag.glsl: no entity id, no face, no maps, not
+ * unshaded: a decoration, a particle), mark the canvas's stencil as the floor's where they are the pixel on the canvas.
+ * They wrote depth (so they hide what stands behind them) and the light's composite took them for an entity's: at night
+ * a tuft of grass beside a lit person took the person's light. The mark draws each such row at its own depth less
+ * FLOOR_MARK_BIAS, tested (less) and not written: it passes where the pixel itself is on the canvas, not where
+ * something nearer covers it. Such a row has no heights, so its depth is one an instance: the vertex writes it
+ * (floorMarkGlsl, floorMarkWgsl) and sends every other row off the screen, and the pixel only cuts at alpha 0.5 (no depth
+ * written there, so the early depth test holds: per pixel, the mark cost 0.46 ms a frame of the GTX 1650's 7.5 in
+ * Predator light3d). The bias is three steps of a 24-bit depth (1.5 of the painter's, 2^-23 each): more than the
+ * vertex's rounding (WebGL takes the depth through clip space; about one step), under the two painter steps a thing in
+ * front at the same floor place stands nearer by.
+ */
+export const FLOOR_MARK_BIAS = 3 / 16777216;
+
+/**
+ * N-482: the floor mark's vertex (GLSL, after the sprite's place and, with `faces`, facesDepthGlsl): a row lit as the floor
+ * (no entity id, not unshaded, no maps, no face) at its depth less FLOOR_MARK_BIAS, any other off the screen. Its depth
+ * is the opaque pass's for it: with faces the plane formula on its vertex's floor place (the vertex-depth program's),
+ * without them its foot's (the pixel's, whose floor place is the flat vFootFloor).
+ */
+function floorMarkGlsl(faces) {
+  return `
+  {
+    // N-482: the floor mark (pixelDepth.js FLOOR_MARK_BIAS): a row lit as the floor, a hair nearer than its depth.
+    uint fmWord = uint(aInstGbuf.x + 0.5);
+    if ((fmWord & 65535u) != 0u || ((fmWord >> 21u) & 1u) != 0u || twinHas(vMapsWin) || twinUnshaded(vMapsWin)
+      || (aInstTileInv == vec2(0.0) && aInstTileOff.x != 0.0)) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    } else {
+      float band = min(aInstGbuf.y, ${PIXEL_DEPTH_BANDS - 1}.0);
+      float u = clamp((${faces ? 'depthFloor' : 'vFootFloor'} - uDepth.z) * uDepth.w, 0.0, 1.0);
+      float painter = ${faces ? 'depthPainter' : 'vPainter.x'};
+      gl_Position.z = ((${faces ? DEPTH_FORMULA_FACES : DEPTH_FORMULA}) - ${FLOOR_MARK_BIAS.toExponential(17)}) * 2.0 - 1.0;
+    }
+  }`;
+}
+
+/** floorMarkGlsl in WGSL (after out.vMapsWin and out.vDepthFoot and, with `faces`, facesDepthCoreWgsl). */
+function floorMarkWgsl(faces) {
+  return `  {
+    // N-482: the floor mark (pixelDepth.js FLOOR_MARK_BIAS): a row lit as the floor, a hair nearer than its depth.
+    let fmWord = u32(aInstGbuf.x + 0.5);
+    if ((fmWord & 65535u) != 0u || ((fmWord >> 21u) & 1u) != 0u || twinHas(out.vMapsWin) || twinUnshaded(out.vMapsWin)
+      || (all(aInstTileInv == vec2<f32>(0.0)) && aInstTileOff.x != 0.0)) {
+      out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    } else {
+      let band = min(aInstGbuf.y, ${PIXEL_DEPTH_BANDS - 1}.0);
+      let u = clamp((${faces ? 'depthFloor' : 'out.vDepthFoot.x'} - uniforms.uDepth.z) * uniforms.uDepth.w, 0.0, 1.0);
+      let painter = ${faces ? 'depthPainter' : 'out.vDepthFoot.y'};
+      out.position.z = (${faces ? DEPTH_FORMULA_FACES : DEPTH_FORMULA}) - ${FLOOR_MARK_BIAS.toExponential(17)};
+    }
+  }
+`;
+}
 
 /**
  * The fragment's depth body (GLSL): the floor place, the depth, and the pass's pixels: `edge` false (the opaque pass)
@@ -429,21 +490,28 @@ function wholePixelGlsl(source, main) {
  * A sprite fragment shader writing that depth (gl_FragDepth, first thing, so every path that draws writes it) and keeping
  * its pass's pixels: `edge` false, the opaque pass (alpha 0.5 and up, not glowing, each drawn whole: WHOLE_PIXEL_GLSL);
  * true, the edge pass (the others). DX-FACEDEPTH: `faces` reads the vertex's floor place; `vertexDepth` is the opaque
- * program whose depth the vertex wrote (cull 'heights'), without gl_FragDepth.
+ * program whose depth the vertex wrote (cull 'heights'), without gl_FragDepth. N-482: `floorMark`, the floor mark's
+ * (its vertex cull 'floorMark' wrote the depth and kept the rows lit as the floor): the opaque pass's cut alone, no
+ * gl_FragDepth (the early depth test holds); its colour is not written (the mark's host turns the colour off).
  * @param {string} source
- * @param {{ edge?: boolean, gbuf?: boolean, faces?: boolean, vertexDepth?: boolean }} [opts]
+ * @param {{ edge?: boolean, gbuf?: boolean, faces?: boolean, vertexDepth?: boolean, floorMark?: boolean }} [opts]
  */
-export function pixelDepthFragment(source, { edge = false, gbuf = false, faces = false, vertexDepth = false } = {}) {
+export function pixelDepthFragment(source, { edge = false, gbuf = false, faces = false, vertexDepth = false, floorMark = false } = {}) {
   const decl = 'uniform sampler2D uTexture;\n';
   const main = 'void main() {\n';
   requireMarks(source, [decl, main], `pixel depth needs the sprite fragment shader`);
+  if (floorMark) {
+    if (edge || vertexDepth) throw new Error('WeedJS: the floor mark (N-482) is a pass of its own');
+    return source.replace(main, () => `${main}  // N-482: the floor mark (pixelDepth.js FLOOR_MARK_BIAS): the opaque pass's pixels.\n`
+      + '  if (texture(uTexture, weedUv()).a * abs(vColor.a) < 0.5) discard;\n');
+  }
   // N-480: the opaque pass's pixels drawn whole, the rate read before the depth body's discards (inserted last, first).
   if (vertexDepth) {
     return wholePixelGlsl(source
       .replace(decl, () => `${decl}uniform sampler2D uMaps;\n${gbuf ? 'flat in vec2 vDepthWord;\n' : ''}flat in vec4 vMapsWin;\n${twinGlsl()}`)
       .replace(main, () => `${main}${vertexDepthBodyGlsl(gbuf)}`), main);
   }
-  const inputs = `uniform sampler2D uMaps;\nuniform vec4 uDepth;\nin float vFootFloor;\nflat in float vFootRy;\n${faces ? 'in float vDepthFloor;\n' : ''}flat in vec2 vPainter;\n`
+  const inputs = `uniform sampler2D uMaps;\nuniform vec4 uDepth;\nflat in float vFootFloor;\nflat in float vFootRy;\n${faces ? 'in float vDepthFloor;\n' : ''}flat in vec2 vPainter;\n`
     + `${edge ? 'flat in float vPlain;\n' : ''}${gbuf ? 'flat in vec2 vDepthWord;\n' : ''}flat in vec4 vMapsWin;\n`;
   const out = source
     .replace(decl, () => `${decl}${inputs}${twinGlsl()}`)
@@ -591,12 +659,16 @@ function facesDepthCoreWgsl(gbuf) {
  * DX-FACEDEPTH: `faces` and `cull` as pixelDepthVertex's (vDepthFloor at location 6); with cull 'heights' each entry is
  * the vertex-depth opaque program's, writing no depth of its own (no `<name>Edge`). E-378: `plainEdge` as
  * pixelDepthVertex's, for a module only the edge pass's program uses (one vertex entry serves every entry of a module).
+ * N-482: cull 'floorMark' (with `gbuf`), the floor mark's module: its vertex keeps the rows lit as the floor at their depth
+ * less FLOOR_MARK_BIAS (floorMarkWgsl), and each entry is `<name>FloorMark`, the opaque pass's cut alone.
  * @param {string} source
- * @param {{ gbuf?: boolean, faces?: boolean, cull?: 'none'|'flat'|'heights', plainEdge?: boolean }} [opts]
+ * @param {{ gbuf?: boolean, faces?: boolean, cull?: 'none'|'flat'|'heights'|'floorMark', plainEdge?: boolean }} [opts]
  *   `gbuf`: the source takes aInstGbuf
  * @returns {string}
  */
 export function pixelDepthWgsl(source, { gbuf = false, faces = false, cull = 'none', plainEdge = false } = {}) {
+  const floorMark = cull === 'floorMark';
+  if (floorMark && !gbuf) throw new Error('WeedJS: the floor mark (N-482) needs the words');
   const once = (text, find, add, what) => {
     if (!hasOnce(text, find)) throw new Error(`WeedJS: pixel depth needs the sprite WGSL (${what})`);
     return text.replace(find, () => find + add);
@@ -624,7 +696,7 @@ export function pixelDepthWgsl(source, { gbuf = false, faces = false, cull = 'no
     // N-194: z, the sprite's |scale y|, by which its twin's heights (frame px) become world heights.
     `${DEPTH_FOOT_WGSL}${FOOT_RY_WGSL}  out.vDepthFoot = vec4<f32>(depthFootY * uniforms.uDepth.x, f32(weedInstance & ${PIXEL_DEPTH_PAINTER_STEPS - 1}u), abs(aInstScale.y), footRy);\n` +
       (gbuf ? '  out.vDepthWord = aInstGbuf.xy;\n' : '') + '  out.vMapsWin = twinWindow(tid);\n' + plainWgsl(gbuf) +
-      plainEdgeCull + (faces ? facesDepthWgsl(gbuf, cull) : ''),
+      plainEdgeCull + (faces ? facesDepthWgsl(gbuf, floorMark ? 'none' : cull) : '') + (floorMark ? floorMarkWgsl(faces) : ''),
     'out.position',
   );
   const entries = [];
@@ -635,6 +707,21 @@ export function pixelDepthWgsl(source, { gbuf = false, faces = false, cull = 'no
   if (entries.length === 0) throw new Error('WeedJS: pixel depth needs the sprite WGSL (a fragment entry)');
   let wrappers = '';
   for (const name of entries) {
+    if (floorMark) {
+      // N-482: the floor mark's entry: the opaque pass's cut alone (its vertex wrote the depth and kept the rows lit as the
+      // floor), its colour not written. The colour first, in uniform control flow.
+      wrappers += `
+@fragment
+fn ${name}FloorMark(in: VertexOut) -> @location(0) vec4<f32> {
+  let c = ${name}Color(in);
+  if (textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff)).a * abs(in.vColor.a) < 0.5) {
+    discard;
+  }
+  return c;
+}
+`;
+      continue;
+    }
     if (faces && cull === 'heights') {
       // The colour first: its textureSample comes before the discard, in uniform control flow.
       wrappers += `

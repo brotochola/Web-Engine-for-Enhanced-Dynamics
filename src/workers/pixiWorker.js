@@ -2190,6 +2190,10 @@ class PixiRenderer extends AbstractWorker {
       // N-299: walls whose light is drawn under the canvas's size, where the entities write no depth (a flat view): they
       // mark the stencil in a draw of their own instead, for the light's edges (lightEdges.js).
       stencilMark: wallsDepth && pixelDepth === null,
+      // N-482: with pixel depth and the light's edges (lighting.js lightEdgesOn, as it will decide it), the rows lit as the
+      // floor mark the stencil as the floor's (pixelDepth.js FLOOR_MARK_BIAS), so the edges light them as the floor.
+      floorMark: pixelDepth !== null && this.config?.lighting?.enabled === true && this.config.lighting.lightEdges !== false
+        && (Number(this.config.lighting.resolution) || 1) < 1,
       // DX-GBUF (plan §6.4): each instance's G-buffer words (gbufWord.js), where the G-buffer pass runs (faces, a sheet
       // with maps, a shadow map: gbufWanted, as pre-render decides it).
       gbuf: gbufWanted(this.config, { maps: this.assets.atlasMapsSource !== null, unshaded: this.assets.atlasUnshaded }),

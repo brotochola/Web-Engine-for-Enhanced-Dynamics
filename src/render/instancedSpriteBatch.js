@@ -483,6 +483,10 @@ export class InstancedSpriteBatch {
    *   target's stencil in a draw of their own (markHost, which the caller puts after the batch's mesh): the same instances
    *   and vertex shaders, the colour off, the solid texels marked 'always, replace with 1'; a premultiplied batch without
    *   pixel depth only (stencilMarkOn)
+   * @param {boolean} [opts.floorMark=false] - N-482 (lightEdges.js, pixelDepth.js FLOOR_MARK_BIAS): with pixel depth and the
+   *   words, the rows lit as the floor (a decoration or particle with no face and no maps) mark the stencil as the floor's
+   *   where they are the pixel on the canvas, in the same draw of their own (markHost, depth tested), so the light's edges
+   *   light them as the floor; a premultiplied batch with pixel depth from the start only (floorMarkOn)
    */
   constructor({
     capacity,
@@ -510,10 +514,15 @@ export class InstancedSpriteBatch {
     depthFaces = false,
     heightFrames = true,
     stencilMark = false,
+    floorMark = false,
   }) {
     this.capacity = Math.max(1, capacity | 0);
     // N-299: whether the batch marks the stencil (the option, for a premultiplied batch without pixel depth).
     this.stencilMarkOn = stencilMark === true && premultiplyAlpha !== false && !(pixelDepth && pixelDepth.maps) && !shadowCast;
+    // N-482: whether its rows lit as the floor mark the stencil (the option, for a premultiplied batch with pixel depth and
+    // the words). The mark's programs, mesh and host are N-299's (markHost), the depth tested.
+    this.floorMarkOn = floorMark === true && premultiplyAlpha !== false && !!(pixelDepth && pixelDepth.maps) && gbuf === true
+      && !shadowCast && !this.stencilMarkOn;
     this._vertexUsage = BufferUsage.VERTEX | BufferUsage.COPY_DST;
     this.shadowCast = !!shadowCast;
     this.split = !!split && !this.shadowCast;
@@ -1278,15 +1287,25 @@ export class InstancedSpriteBatch {
       });
       this._vdepthRowShader = this._vdepthTwin(rowSource, color, shader, this._staticsSource, `${name}-rows-vdepth`);
     }
-    this._markRowShader = this._markTwinGl(shader, rowVertex, color, this._staticsSource, `${name}-rows-mark`);
+    this._markRowShader = this._markTwinGl(shader, rowVertex, color, this._staticsSource, `${name}-rows-mark`, rowSource);
     return shader;
   }
 
   /**
    * N-299: a WebGL colour program's mark twin: its vertex shader, the mark's fragment (lightEdges.js entityMarkGlsl), over
-   * its resources (`statics`: the statics, and the poses of a by-row one); null without the stencil mark.
+   * its resources (`statics`: the statics, and the poses of a by-row one); null without the stencil mark. N-482: with the
+   * floor mark, its vertex shader before the depth (`base`) with the floor mark's cull (the rows lit as the floor, their
+   * depth written by the vertex: pixelDepth.js FLOOR_MARK_BIAS) and the floor mark's fragment (the opaque pass's cut).
    */
-  _markTwinGl(shader, vertex, color, statics, name) {
+  _markTwinGl(shader, vertex, color, statics, name, base = null) {
+    if (this.floorMarkOn && this._pixelDepth !== null) {
+      if (!base || !color) return null;
+      return new Shader({
+        glProgram: glProgramFrom(GlProgram, pixelDepthVertex(base, { gbuf: this.gbuf, faces: this._depthFaces, cull: 'floorMark' }),
+          pixelDepthFragment(color, { floorMark: true }), name),
+        resources: this._edgeResources(shader, statics),
+      });
+    }
     if (!this.stencilMarkOn || !vertex || !color) return null;
     return new Shader({ glProgram: glProgramFrom(GlProgram, vertex, entityMarkGlsl(color), name), resources: this._edgeResources(shader, statics) });
   }
@@ -1430,6 +1449,8 @@ export class InstancedSpriteBatch {
     if (this.edgeMesh === null && this._edgeShader !== null) this.edgeMesh = this._depthTwinMesh(this._edgeShader, false, 'edge');
     if (this.vdepthMesh === null && this._vdepthShader !== null) this.vdepthMesh = this._depthTwinMesh(this._vdepthShader, true, 'vdepth');
     this._pointDepthTwins();
+    // N-482: the floor mark on its new twin (its programs follow the faces and the frames with heights too).
+    if (this.markMesh !== null) this._pointMarkTwin();
   }
 
   /**
@@ -1598,6 +1619,13 @@ export class InstancedSpriteBatch {
           resources: this._edgeResources(shader, null),
         });
       }
+      // N-482: the floor mark, its entry over a module of its own (the floor mark's cull: pixelDepth.js FLOOR_MARK_BIAS).
+      if (this.floorMarkOn && depth) {
+        this._markShader = new Shader({
+          gpuProgram: instancedSpriteGpuProgram(GpuProgram, depthOf('floorMark'), `${fragEntry}FloorMark`, `${name}-mark`, { maps: true }),
+          resources: this._edgeResources(shader, null),
+        });
+      }
       return shader;
     }
     let vert = vertSource;
@@ -1631,9 +1659,9 @@ export class InstancedSpriteBatch {
         resources: this._edgeResources(shader, null),
       });
       this._vdepthShader = this._vdepthTwin(baseVert, color, shader, null, `${name}-vdepth`);
-    } else {
-      this._markShader = this._markTwinGl(shader, vert, color, null, `${name}-mark`);
     }
+    // N-299's mark, or (pixel depth) N-482's floor mark.
+    this._markShader = this._markTwinGl(shader, vert, color, null, `${name}-mark`, baseVert);
     return shader;
   }
 
@@ -1699,7 +1727,7 @@ export class InstancedSpriteBatch {
       });
       this._vdepthIndexedShader = this._vdepthTwin(indexedBase, color, shader, this._staticsSource, `${name}-indexed-vdepth`);
     }
-    this._markIndexedShader = this._markTwinGl(shader, indexedVertex, color, this._staticsSource, `${name}-indexed-mark`);
+    this._markIndexedShader = this._markTwinGl(shader, indexedVertex, color, this._staticsSource, `${name}-indexed-mark`, indexedBase);
     return shader;
   }
 
@@ -1784,12 +1812,22 @@ export class InstancedSpriteBatch {
             resources: this._edgeResources(shader, this._staticsSource),
           })
         : null;
+      // N-482: the floor mark (as the plain program's).
+      const mark = this.floorMarkOn
+        ? new Shader({
+            gpuProgram: instancedSpriteIndexedGpuProgram(GpuProgram, byRow(depthOf('floorMark')),
+              `${entry}FloorMark`, `${name}-${kind}-mark`, { maps: true, poses: rows }),
+            resources: this._edgeResources(shader, this._staticsSource),
+          })
+        : null;
       if (rows) {
         this._edgeRowShader = edge;
         this._vdepthRowShader = vdepth;
+        this._markRowShader = mark;
       } else {
         this._edgeIndexedShader = edge;
         this._vdepthIndexedShader = vdepth;
+        this._markIndexedShader = mark;
       }
     } else if (this.stencilMarkOn && program) {
       // N-299: the mark's twin over the same module (lightEdges.js entityMarkWgsl).
@@ -2318,7 +2356,8 @@ export class InstancedSpriteBatch {
   _makeMarkHost(name) {
     const state = new State();
     state.blend = false;
-    state.depthTest = false;
+    // N-482: the floor mark tests the depth (its pixels a hair nearer than their own: pixelDepth.js FLOOR_MARK_BIAS).
+    state.depthTest = this.floorMarkOn;
     state.depthMask = false;
     state.culling = false;
     this.markMesh = new Mesh({ geometry: this.geometry, shader: this._markShader, state, label: `${name}-mark` });
@@ -2402,7 +2441,8 @@ export class InstancedSpriteBatch {
     if (!source || source === this._mapsTable) return;
     this._mapsTable = source;
     const list = [this.shader, this._indexedShader, this._rowShader, this._edgeShader, this._edgeIndexedShader, this._edgeRowShader,
-      this._vdepthShader, this._vdepthIndexedShader, this._vdepthRowShader];
+      this._vdepthShader, this._vdepthIndexedShader, this._vdepthRowShader, this._markShader, this._markIndexedShader,
+      this._markRowShader];
     for (let i = 0; i < list.length; i++) {
       const sh = list[i];
       if (sh && sh.resources.uMapsLut !== undefined) sh.resources.uMapsLut = source;
