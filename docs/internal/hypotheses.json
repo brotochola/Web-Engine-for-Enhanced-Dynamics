@@ -27138,6 +27138,43 @@
         "untweened sparks tween columns"
       ],
       "rank": 3
+    },
+    {
+      "id": "N-480",
+      "kind": "bug",
+      "area": "render",
+      "status": "kept-hygiene",
+      "date": "2026-11-30",
+      "title": "A sprite's soft edge over its own shadow showed a line of lit floor: with the light's edges on, an edge pixel (part sprite, part floor, a linear atlas at a scale that is not whole) took the sprite's light once half sprite, so its floor share showed lit (Predator ?light3d=1 at night: a one-pixel line round each person by a lamp)",
+      "aliases": [
+        "light rim sprite edge",
+        "bright outline own shadow",
+        "halo round people at night"
+      ],
+      "refs": [],
+      "records": [
+        "R-2201"
+      ],
+      "statusText": "Fixed 2026-11-30 by the owner's rule, in doubt dark: lightEdges.js takes the darker (by luminance) of the two kinds' lights where a pixel's four light texels hold both. Not the light's resolution: at resolution 1 the line was the same (11.6 %). A depth cut of 0.9 instead of 0.5 did as well at night but not by day and changes what writes depth; with it, no better than the rule alone.",
+      "result": "Edge pixels brighter than each share lit by its own surface by > 8 levels (spriteEdgeLightCheck): 11.4 -> 1.5 % at light resolution 0.5, 11.0 -> 0.8 % at 0.25, 16.2 -> 3.5 % by day; the outline's own pixels within 2 px darker than the sprite inside 0.2 -> 2.1 % (0.5), 0.2 -> 11 % (0.25), by 16-22 levels",
+      "next": "At lighting.resolution 1 the light is not drawn through lightEdges' halves and the line stays (there the G-buffer's cut, alpha 0.5, decides an edge pixel's light)."
+    },
+    {
+      "id": "N-481",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "date": "2026-11-30",
+      "title": "With a nearest atlas and the light at a share of the canvas, the floor pixel along one side of a sprite takes the sprite's light: a one-pixel lit line (spriteEdgeLightScene ?nearest=1: 225 floor pixels brighter than the floor round them, by 45 levels; 65, by 16, with the light at the canvas's size)",
+      "aliases": [
+        "nearest atlas light line one side"
+      ],
+      "refs": [],
+      "records": [
+        "R-2201"
+      ],
+      "statusText": "Found 2026-11-30 while trying N-480's first option (a nearest atlas). The G-buffer at the light's size samples the nearest atlas at a canvas pixel boundary and covers one canvas px more on one side, so that floor pixel's four light texels are all the entity's and lightEdges' fallback (none of its kind: all four) gives it the entity's light. Predator's default atlas is linear: it does not show there.",
+      "next": "lightEdges' fallback for a floor pixel with no floor texel among its four: read the next ring for the floor's texels, or take the darker of the four (N-480's rule)."
     }
   ],
   "records": [
@@ -47374,6 +47411,19 @@
       "title": "The owner's call: keep Boids' new flock look with E-199's two-frame-old neighbours",
       "verdict": "note",
       "text": "The owner's call, 2026-11-29 about 20:20 (relayed by the supervisor session -ed, \"sí a todo\" to the eight questions, each read as the recommendation he saw): keep the new flock look (R-2101); nothing to do."
+    },
+    {
+      "id": "R-2201",
+      "date": "2026-11-30",
+      "title": "N-480 fixed: at the light's edges a pixel in doubt takes the darker light; N-481 found",
+      "verdict": "kept-hygiene",
+      "text": "**kept-hygiene.** Predator ?light3d=1 at night: a one-pixel line of lit floor round each person standing in front of their own lamp shadow (the owner's capture). The cause: a sprite's edge pixel is part sprite, part floor (linear atlas, mip levels, scale 0.9-1.1), the canvas multiplies it by one light, and lightEdges.js gave it its own kind's, the entity's once alpha >= 0.5 (the depth's cut).\n\nMeasured with spriteEdgeLightCheck.mjs (new: checks/spriteEdgeLightScene.js, 44 LPC people round a TallLight, captured lit, as drawn on white and on black, so each pixel's sprite share is known; error = lit minus each share lit by its own surface's light; WebGL, the installed Chrome on the GTX 1650): edge pixels brighter by > 8 levels 11.4 % (mean +20.4) at light resolution 0.5; 11.6 % at resolution 1 (not the light's resolution); 0 edge pixels with a nearest atlas (but N-481); WebGPU 11.3 %.\n\nTried: the depth's cut at 0.75 / 0.9 / 0.99: 3.5 / 1.6 / 1.4 % brighter, 2.5 / 3.9 / 4.8 % darker (mean |error| 1.9 / 1.8 / 1.9 against 3.5); by day 0.9 gave 3.8 % brighter, 10.7 % darker. Kept instead, the owner's rule (in doubt, dark): where a pixel's four light texels hold both kinds, the darker by luminance of the two kinds' lights, both halves: 1.5 % brighter, 3.9 % darker, mean |error| 1.7 at 0.5; 0.8 % / 1.2 %, mean 0.9 at 0.25 (the engine's default); by day (16 h, sun shadows) 16.2 -> 3.5 % brighter, mean 5.4 -> 2.6. The cut 0.9 with the rule read the same as the rule alone, so depth is untouched. Its cost: the outline's own pixels within 2 px darker than the sprite inside by > 8 levels, 0.2 -> 2.1 % (mean 16) at 0.5, 0.2 -> 11 % (mean 22) at 0.25, 0.0 -> 3.2 % by day: they read as the art's outline.\n\nGPU cost not measured: a few ALU operations a pixel in the two halves, no texel read added (the four were read already). Tools: Predator ?cam=x,y and ?atlas=nearest, predatorLampCapture.mjs (the lamp with the most people, captured; by eye, Predator moves).",
+      "commits": [
+        "ca69bd0a",
+        "0c5f949c",
+        "21233e47",
+        "cc66f340"
+      ]
     }
   ],
   "leads": [
