@@ -396,10 +396,40 @@ function vertexDepthBodyGlsl(gbuf) {
 }
 
 /**
+ * N-480: the opaque pass draws each of its pixels whole. A pixel of alpha 0.5 and up is the opaque pass's: it writes depth,
+ * so the light composite counts it the entity's and lights it with the entity's light. Blended, a linear atlas's edge
+ * pixel (alpha 0.5 to 0.99) carried that much of the floor under it, lit as the entity: at night a light ring round each
+ * person over their own dark shadow. Drawn whole (the texture's colour without its alpha, the tint's alpha kept: an entity
+ * drawn see-through on purpose stays so), it is all sprite, as its depth says; the soft rim under 0.5 is the edge pass's,
+ * lit as the floor. The colour is the sprite's premultiplied output (instancedSprite.frag.glsl: the texture's alpha times
+ * the tint's), so dividing by its alpha and multiplying by the tint's takes the texture's alpha out. An additive colour
+ * (alpha 0 out) stays as it was. After the sprite's own output line; a source without it (the additive variant) keeps
+ * its colour.
+ *
+ * Only where a texel of the atlas covers at most WHOLE_PIXEL_TEXEL_PX px of the screen (the uv's rate, read at the top of
+ * the shader in uniform control flow): a linear atlas's edge is then a ramp of a px or two, the line the light got wrong.
+ * A texture drawn much larger (a 4 px white square stretched into a room's floor: faceLight) has a wide soft edge, which
+ * drawn whole lost half its fade.
+ */
+export const WHOLE_PIXEL_TEXEL_PX = 4;
+const SPRITE_OUT_GLSL = '  finalColor = vec4(t.rgb * vColor.rgb * ia, a);\n';
+const WHOLE_RATE_GLSL = '  // N-480: the atlas texels a screen px here (pixelDepth.js WHOLE_PIXEL_TEXEL_PX), before any discard.\n'
+  + '  vec2 weedTexelRate = fwidth(weedUv() * vec2(textureSize(uTexture, 0)));\n';
+const WHOLE_PIXEL_GLSL = '  // N-480: drawn whole (pixelDepth.js SPRITE_OUT_GLSL).\n'
+  + `  if (finalColor.a > 0.0 && max(weedTexelRate.x, weedTexelRate.y) >= ${(1 / WHOLE_PIXEL_TEXEL_PX).toFixed(4)}) {\n`
+  + '    finalColor = vec4(finalColor.rgb * (abs(vColor.a) / finalColor.a), abs(vColor.a));\n  }\n';
+
+/** WHOLE_PIXEL_GLSL after the sprite's output line, once, when the source has it (its rate then read first: `main`). */
+function wholePixelGlsl(source, main) {
+  if (!hasOnce(source, SPRITE_OUT_GLSL)) return source;
+  return source.replace(SPRITE_OUT_GLSL, () => SPRITE_OUT_GLSL + WHOLE_PIXEL_GLSL).replace(main, () => main + WHOLE_RATE_GLSL);
+}
+
+/**
  * A sprite fragment shader writing that depth (gl_FragDepth, first thing, so every path that draws writes it) and keeping
- * its pass's pixels: `edge` false, the opaque pass (alpha 0.5 and up, not glowing); true, the edge pass (the others).
- * DX-FACEDEPTH: `faces` reads the vertex's floor place; `vertexDepth` is the opaque program whose depth the vertex wrote
- * (cull 'heights'), without gl_FragDepth.
+ * its pass's pixels: `edge` false, the opaque pass (alpha 0.5 and up, not glowing, each drawn whole: WHOLE_PIXEL_GLSL);
+ * true, the edge pass (the others). DX-FACEDEPTH: `faces` reads the vertex's floor place; `vertexDepth` is the opaque
+ * program whose depth the vertex wrote (cull 'heights'), without gl_FragDepth.
  * @param {string} source
  * @param {{ edge?: boolean, gbuf?: boolean, faces?: boolean, vertexDepth?: boolean }} [opts]
  */
@@ -407,16 +437,18 @@ export function pixelDepthFragment(source, { edge = false, gbuf = false, faces =
   const decl = 'uniform sampler2D uTexture;\n';
   const main = 'void main() {\n';
   requireMarks(source, [decl, main], `pixel depth needs the sprite fragment shader`);
+  // N-480: the opaque pass's pixels drawn whole, the rate read before the depth body's discards (inserted last, first).
   if (vertexDepth) {
-    return source
+    return wholePixelGlsl(source
       .replace(decl, () => `${decl}uniform sampler2D uMaps;\n${gbuf ? 'flat in vec2 vDepthWord;\n' : ''}flat in vec4 vMapsWin;\n${twinGlsl()}`)
-      .replace(main, () => `${main}${vertexDepthBodyGlsl(gbuf)}`);
+      .replace(main, () => `${main}${vertexDepthBodyGlsl(gbuf)}`), main);
   }
   const inputs = `uniform sampler2D uMaps;\nuniform vec4 uDepth;\nin float vFootFloor;\nflat in float vFootRy;\n${faces ? 'in float vDepthFloor;\n' : ''}flat in vec2 vPainter;\n`
     + `${edge ? 'flat in float vPlain;\n' : ''}${gbuf ? 'flat in vec2 vDepthWord;\n' : ''}flat in vec4 vMapsWin;\n`;
-  return source
+  const out = source
     .replace(decl, () => `${decl}${inputs}${twinGlsl()}`)
     .replace(main, () => `${main}${depthBodyGlsl({ edge, gbuf, faces })}`);
+  return edge ? out : wholePixelGlsl(out, main);
 }
 
 // DX-DEPTH: the depth body in WGSL, a function of the fragment's inputs (vDepthFoot: the foot's floor y, the painter step;
@@ -461,6 +493,16 @@ ${faces ? '' : '  if ((dw & 65535u) != 0u && ((dw >> 18u) & 1u) != 0u) { floorY 
   var painter = in.vDepthFoot.y;
 ${GLOW_IN_FRONT_WGSL}  let depth = (${faces ? DEPTH_FORMULA_FACES : DEPTH_FORMULA});
   return vec2<f32>(depth, select(0.0, 1.0, ad >= 0.5 && !glow));
+}
+
+// N-480: the opaque pass's pixel drawn whole: the sprite's premultiplied colour without its texture's alpha, the tint's
+// kept, where a texel covers at most WHOLE_PIXEL_TEXEL_PX screen px; an additive colour (alpha 0) as it was
+// (pixelDepth.js WHOLE_PIXEL_GLSL's twin). Called first in an entry, in uniform control flow (fwidth).
+fn weedWholePixel(c: vec4<f32>, in: VertexOut) -> vec4<f32> {
+  let rate = fwidth(weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff) * vec2<f32>(textureDimensions(uTexture)));
+  if (c.a <= 0.0 || max(rate.x, rate.y) < ${(1 / WHOLE_PIXEL_TEXEL_PX).toFixed(4)}) { return c; }
+  let ia = abs(in.vColor.a);
+  return vec4<f32>(c.rgb * (ia / c.a), ia);
 }
 
 // DX-FACEDEPTH (E-378): whether a pixel of an instance whose depth the vertex wrote is the opaque pass's: opaque, and not
@@ -598,7 +640,7 @@ export function pixelDepthWgsl(source, { gbuf = false, faces = false, cull = 'no
       wrappers += `
 @fragment
 fn ${name}(in: VertexOut) -> @location(0) vec4<f32> {
-  let c = ${name}Color(in);
+  let c = weedWholePixel(${name}Color(in), in);
   if (!weedVertexDepthKeep(in)) { discard; }
   return c;
 }
@@ -606,12 +648,13 @@ fn ${name}(in: VertexOut) -> @location(0) vec4<f32> {
       continue;
     }
     for (const [entry, keep, edge] of [[name, 'd.y < 0.5', false], [`${name}Edge`, 'd.y > 0.5', true]]) {
-      // The colour first: its textureSample comes before the discard, in uniform control flow.
+      // The colour first: its textureSample comes before the discard, in uniform control flow. N-480: the opaque pass's
+      // drawn whole.
       wrappers += `
 @fragment
 fn ${entry}(in: VertexOut) -> WeedDepthOut {
   var o: WeedDepthOut;
-  o.color = ${name}Color(in);
+  o.color = ${edge ? `${name}Color(in)` : `weedWholePixel(${name}Color(in), in)`};
   let d = weedPixelDepth(in, ${edge});
   if (${keep}) { discard; }
   o.depth = d.x;
