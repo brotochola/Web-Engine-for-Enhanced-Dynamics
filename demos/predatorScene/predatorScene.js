@@ -944,8 +944,13 @@ export class PredatorScene extends WEED.Scene {
         y = this.rng() * this.config.worldHeight;
       }
 
-      const scale = 0.2 + this.rng() * 0.1;
-      const grassType = Math.floor(this.rng() * 8) + 1; // grass1 to grass9
+      // ?light3d=1 loads the grass PNGs, which are at their real size next to the LPC people: drawn at 0.8 to 1.2 of
+      // it. The default draws from the baked bigAtlas (demos/img/baked/PredatorScene), which still holds the old grass
+      // frames, five times as big: today's 0.2 to 0.3 of them, so the regression guard draws and costs what it did. A
+      // re-bake of that atlas must switch the default to the light3d scale in the same commit. One draw of the stream
+      // either way, so the rest of the scene's random numbers stay the same.
+      const scale = LIGHT3D ? 0.8 + this.rng() * 0.4 : 0.2 + this.rng() * 0.1;
+      const grassType = Math.floor(this.rng() * 8) + 1; // grass1 to grass8
       Decoration.spawn({
         x,
         y,

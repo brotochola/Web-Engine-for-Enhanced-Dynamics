@@ -424,8 +424,9 @@ export class BichosScene extends WEED.Scene {
         y = this.rng() * this.config.worldHeight;
       }
 
-      const scale = 0.2 + this.rng() * 0.1;
-      const grassType = Math.floor(this.rng() * 8) + 1; // grass1 to grass9
+      // The grass PNGs are a fifth of the size they were: 1 to 1.5 of it draws them as big as before.
+      const scale = 1 + this.rng() * 0.5;
+      const grassType = Math.floor(this.rng() * 8) + 1; // grass1 to grass8
       Decoration.spawn({
         x,
         y,
