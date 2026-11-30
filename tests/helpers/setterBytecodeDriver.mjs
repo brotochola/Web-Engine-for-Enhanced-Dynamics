@@ -17,7 +17,9 @@ Transform.entityType = new Uint8Array(N);
 RigidBody.vx = new Float32Array(N);
 RigidBody.vy = new Float32Array(N);
 RigidBody.angularVelocity = new Float32Array(N);
-for (const k of ['alpha', 'animationSpeed', 'scaleX', 'scaleY']) SpriteRenderer[k] = new Float32Array(N);
+for (const k of ['alpha', 'animationSpeed', 'scaleX', 'scaleY', 'animationRate']) SpriteRenderer[k] = new Float32Array(N);
+// DX-GPUANIM: the animation clock's start, which setAnimationSpeed keeps with the rate.
+SpriteRenderer.animationStart = new Uint32Array(N);
 for (const k of ['renderDirty', 'keyedDirty', 'flip']) SpriteRenderer[k] = new Uint8Array(N);
 SpriteRenderer.updateBounds = () => {};
 for (const k of ['alpha', 'scaleX', 'scaleY']) AdobeAnimComponent[k] = new Float32Array(N);

@@ -30,6 +30,7 @@ import { Collider } from '../components/collider.js';
 import {
   SpriteRenderer,
   DEFAULT_ANIMATION_SPEED,
+  DEFAULT_ANIMATION_RATE,
   markDirtyAt,
   alphaAt,
   tintAt,
@@ -3472,7 +3473,8 @@ export class GameObject {
       SpriteRenderer.spritesheetId[i] = 0;
       SpriteRenderer.loop[i] = 1; // Default: animations loop
       SpriteRenderer.animationSpeed[i] = DEFAULT_ANIMATION_SPEED;
-      // DX-GPUANIM: its clock starts at the spawn (a pooled slot keeps no last owner's frame).
+      // DX-GPUANIM: its clock starts at the spawn, at the default speed's rate (a pooled slot keeps no last owner's frame).
+      SpriteRenderer.animationRate[i] = DEFAULT_ANIMATION_RATE;
       SpriteRenderer.animationStart[i] = clockNow();
       SpriteRenderer.renderDirty[i] = 1;
       SpriteRenderer.keyedDirty[i] = 1;

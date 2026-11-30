@@ -1,16 +1,16 @@
 // DX-GPUANIM phase 1 (docs/internal/GPU_ANIMATION_PLAN.md): every sprite animation's frame comes from a clock
-// (src/util/animationClock.js, and wasm/preRenderEmit.c sprite_clock float for float): the halves the GPU record will
-// hold, the rate, the units an anchor has run, the anchor's restart, its kept and re-anchored rate changes and its
-// freeze; the setters that stamp a new animation, and the turns that keep it; and pre-render taking the frame from the
-// clock, the same however often it emits.
+// (src/util/animationClock.js, and wasm/preRenderEmit.c clock_units and sprite_frame float for float): the halves the
+// GPU record will hold, the rate, the units an anchor has run, the frame rule; the setters that keep the anchor (a new
+// animation restarts it, a speed change re-anchors it where it is or keeps it within 1/64, speed 0 freezes it, a turn
+// keeps it); and pre-render taking the frame from the clock, the same however often it emits.
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  CLOCK_ANCHORED,
+  CLOCK_ENDED,
   CLOCK_MASK,
   CLOCK_RATE_MAX,
-  clockAnchor,
+  clockFrame,
   clockMsFor,
   clockNow,
   clockRate,
@@ -20,7 +20,14 @@ import {
   toHalf,
 } from '../../src/util/animationClock.js';
 import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
-import { SpriteRenderer, setAnimationAt } from '../../src/components/spriteRenderer.js';
+import { SETTER_ARGS } from '../../src/core/setterArgs.js';
+import {
+  DEFAULT_ANIMATION_RATE,
+  DEFAULT_ANIMATION_SPEED,
+  SpriteRenderer,
+  setAnimationAt,
+  setAnimationSpeedAt,
+} from '../../src/components/spriteRenderer.js';
 import { DirectionalSprite, FACING_FROM } from '../../src/components/directionalSprite.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { Transform } from '../../src/components/transform.js';
@@ -44,6 +51,7 @@ test('every finite half reads back as itself, and a float rounds to its nearest 
 test("the rate: frames a ms from animationSpeed's frames per 1/60 s, an f16, 0 for a speed that holds the frame", () => {
   assert.equal(clockRate(0.2), fromHalf(toHalf(Math.fround(Math.fround(0.2) * Math.fround(0.06)))));
   assert.ok(Math.abs(clockRate(0.2) - 0.012) < 0.012 / 1024, 'within half an f16 step of 12 frames a second');
+  assert.equal(DEFAULT_ANIMATION_RATE, clockRate(DEFAULT_ANIMATION_SPEED));
   for (const held of [0, -0, -1, NaN]) assert.equal(clockRate(held), 0, `speed ${held}`);
   assert.equal(clockRate(1e9), CLOCK_RATE_MAX, 'the fastest clock');
   assert.equal(clockRate(Infinity), CLOCK_RATE_MAX);
@@ -53,9 +61,11 @@ test('the units an anchor has run: elapsed ms in 30 bits times its rate, its fro
   const rate = clockRate(0.25); // 15 frames a second
   assert.equal(clockUnits(1000, 1000, rate), 0);
   assert.equal(clockUnits(2000, 1000, rate), Math.trunc(Math.fround(1000 * rate)));
-  // A stamp just before the clock's wrap: the elapsed time runs on across it.
+  // A start just before the clock's wrap: the elapsed time runs on across it.
   assert.equal(clockUnits(500, CLOCK_MASK - 499, rate), Math.trunc(Math.fround(1000 * rate)));
   assert.equal(clockUnits(123456, 7, 0), 7, 'frozen');
+  assert.equal(clockUnits(123456, 7, NaN), 7, 'a NaN rate written by hand holds too');
+  assert.equal(clockUnits(123456, 7, -1), 7, 'and a negative one');
   assert.equal(clockTime(-1), CLOCK_MASK, 'a time wraps into 30 bits');
   assert.equal(clockTime(2 ** 30 + 5.9), 5);
   // A re-anchor that far back shows the frame it showed, or the next.
@@ -66,36 +76,15 @@ test('the units an anchor has run: elapsed ms in 30 bits times its rate, its fro
   }
 });
 
-test('an anchor restarts at its stamp, keeps a rate within 1/64, re-anchors past it where it is, and freezes', () => {
-  const start = new Uint32Array(1);
-  const rate = new Float32Array(1);
-  const play = new Uint32Array(1);
-  const run = (stamp, speed, now) => clockAnchor(start, rate, play, 0, stamp, speed, now);
-  // A new stamp: frame 0 at it, 12 frames a second after.
-  assert.equal(run(5000, 0.2, 5000), 0);
-  assert.equal(play[0], (5000 | CLOCK_ANCHORED) >>> 0);
-  const atSecond = run(5000, 0.2, 6000);
-  assert.ok(atSecond === 11 || atSecond === 12, `a second at 12 fps: ${atSecond}`);
-  // A change under 1/64: the anchor keeps its rate (drawn within 1/64 of the asked one).
-  const kept = rate[0];
-  run(5000, 0.2 * 1.01, 6000);
-  assert.equal(rate[0], kept, 'the rate kept');
-  // Twice as fast: re-anchored where it is, then on at the new rate.
-  const before = run(5000, 0.2 * 1.01, 7000);
-  const after = run(5000, 0.4, 7000);
-  assert.notEqual(rate[0], kept, 'the rate taken');
-  assert.ok(after === before || after === before + 1, `re-anchored at ${before}: ${after}`);
-  const later = run(5000, 0.4, 8000);
-  assert.ok(Math.abs(later - after - 24) <= 1, `24 frames a second on: ${later - after}`);
-  // Speed 0 holds the frame; a speed again goes on from it.
-  const held = run(5000, 0, 8000);
-  assert.equal(held, later);
-  assert.equal(run(5000, 0, 99000), held, 'frozen');
-  assert.equal(rate[0], 0);
-  const resumed = run(5000, 0.2, 99000);
-  assert.ok(resumed === held || resumed === held + 1, `resumed at ${held}: ${resumed}`);
-  // A new stamp at speed 0: frame 0, held.
-  assert.equal(run(120000, 0, 130000), 0);
+test('the frame: wrapped when it loops, held on its last when it plays once, its end said while its clock runs', () => {
+  assert.equal(clockFrame(13, true, 5, 0.01), 3);
+  assert.equal(CLOCK_ENDED[0], 0);
+  assert.equal(clockFrame(2, false, 4, 0.01), 2, 'before its end');
+  assert.equal(CLOCK_ENDED[0], 0);
+  assert.equal(clockFrame(13, false, 4, 0.01), 3, 'past its end');
+  assert.equal(CLOCK_ENDED[0], 1);
+  assert.equal(clockFrame(13, false, 4, 0), 3);
+  assert.equal(CLOCK_ENDED[0], 0, 'a frozen clock says no end');
 });
 
 // ── The setters ──
@@ -113,6 +102,9 @@ function bind() {
   Transform.rotC.fill(1);
   LightEmitter.clearArrays();
   DirectionalSprite._tables = [];
+  // As a spawn leaves a sprite: the default speed and its rate.
+  SpriteRenderer.animationSpeed.fill(DEFAULT_ANIMATION_SPEED);
+  SpriteRenderer.animationRate.fill(DEFAULT_ANIMATION_RATE);
 }
 
 function sheet(name, animations) {
@@ -133,6 +125,14 @@ function clockAt(ms) {
   Time._setSimNow(ms);
 }
 
+/** Entity i's frames run at `now`, from its anchor. */
+const unitsOf = (i, now) => clockUnits(now, SpriteRenderer.animationStart[i], SpriteRenderer.animationRate[i]);
+
+function speed(i, value) {
+  SETTER_ARGS[0] = value;
+  setAnimationSpeedAt(i, HAS_SPRITE);
+}
+
 beforeEach(() => {
   SpriteSheetRegistry.clearForSceneUnload();
   resetWarnOnce();
@@ -144,7 +144,7 @@ afterEach(() => {
   Time.unbind();
 });
 
-test('setAnimation stamps another animation, not the same one nor a loop flag alone', () => {
+test('setAnimation restarts the clock for another animation, not for the same one nor for a loop flag alone', () => {
   const id = sheet('plain', ['run', 'jump', 'fall']);
   SpriteRenderer.spritesheetId[0] = id;
   SpriteRenderer.animationState[0] = 255;
@@ -159,6 +159,42 @@ test('setAnimation stamps another animation, not the same one nor a loop flag al
   assert.equal(SpriteRenderer.animationStart[0], 1000, 'a loop flag alone keeps the clock');
   setAnimationAt(0, HAS_SPRITE, 'jump', false);
   assert.equal(SpriteRenderer.animationStart[0], 2500, 'another animation starts at its frame 0');
+  assert.equal(unitsOf(0, 2500), 0);
+});
+
+test('a speed change re-anchors where the animation is, keeps a rate within 1/64, and 0 freezes it', () => {
+  clockAt(5000);
+  SpriteRenderer.animationStart[0] = 5000;
+  // 12 frames a second for a second.
+  clockAt(6000);
+  const before = unitsOf(0, 6000);
+  assert.ok(before === 11 || before === 12, `a second at 12 fps: ${before}`);
+  // Within 1/64: the rate and the start stand (Predator's walkers set a speed every tick).
+  speed(0, DEFAULT_ANIMATION_SPEED * 1.01);
+  assert.equal(SpriteRenderer.animationRate[0], DEFAULT_ANIMATION_RATE, 'the rate kept');
+  assert.equal(SpriteRenderer.animationStart[0], 5000, 'no re-anchor');
+  // Twice as fast: re-anchored where it is, then on at the new rate.
+  speed(0, 0.4);
+  assert.equal(SpriteRenderer.animationRate[0], clockRate(0.4));
+  const after = unitsOf(0, 6000);
+  assert.ok(after === before || after === before + 1, `re-anchored at ${before}: ${after}`);
+  const later = unitsOf(0, 7000);
+  assert.ok(Math.abs(later - after - 24) <= 1, `24 frames a second on: ${later - after}`);
+  // Speed 0 holds the frame; a speed again goes on from it.
+  clockAt(7000);
+  speed(0, 0);
+  assert.equal(SpriteRenderer.animationRate[0], 0);
+  assert.equal(unitsOf(0, 99000), later, 'frozen where it was');
+  clockAt(99000);
+  speed(0, 0.2);
+  const resumed = unitsOf(0, 99000);
+  assert.ok(resumed === later || resumed === later + 1, `resumed at ${later}: ${resumed}`);
+  // The facade's speed goes through the setter (a demo writes this.spriteRenderer.animationSpeed).
+  const facade = Object.create(SpriteRenderer.prototype);
+  Object.defineProperty(facade, 'index', { value: 0 });
+  facade.animationSpeed = 0.8;
+  assert.equal(SpriteRenderer.animationRate[0], clockRate(0.8), 'the facade re-anchors too');
+  assert.equal(facade.animationSpeed, Math.fround(0.8));
 });
 
 test('a DirectionalSprite keeps its clock through a turn; another group or a pinned animation restarts it', () => {
@@ -192,7 +228,7 @@ test('a DirectionalSprite keeps its clock through a turn; another group or a pin
 
 // ── Pre-render ──
 
-test("pre-render takes the frame from the clock: again at the same time, the same frame; a new stamp's frame 0", async () => {
+test("pre-render takes the frame from the clock: again at the same time, the same frame; a new start's frame 0", async () => {
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
   try {
@@ -207,6 +243,7 @@ test("pre-render takes the frame from the clock: again at the same time, the sam
     SpriteRenderer.isAnimated[0] = 1;
     SpriteRenderer.loop[0] = 1;
     SpriteRenderer.animationSpeed[0] = 0.25; // 15 frames a second
+    SpriteRenderer.animationRate[0] = clockRate(0.25);
     SpriteRenderer.animationStart[0] = 10000;
     SpriteRenderer.scaleX[0] = 1;
     SpriteRenderer.scaleY[0] = 1;
@@ -220,7 +257,7 @@ test("pre-render takes the frame from the clock: again at the same time, the sam
       w._queueBuf ^= 1;
       return w.entityFrameIndex[0];
     };
-    assert.equal(emitAt(10000), 0, 'the stamp: frame 0');
+    assert.equal(emitAt(10000), 0, 'the start: frame 0');
     const at = emitAt(10400);
     assert.equal(at, Math.trunc(Math.fround(400 * clockRate(0.25))) % 8, '400 ms at 15 frames a second');
     // The same time again (a second queue, a frame that emits twice): the same frame, not one more.
@@ -228,7 +265,7 @@ test("pre-render takes the frame from the clock: again at the same time, the sam
     assert.equal(emitAt(10400), at);
     // A frame skipped: the clock jumps with the time (a frame per emit no longer caps it).
     assert.equal(emitAt(12000), Math.trunc(Math.fround(2000 * clockRate(0.25))) % 8);
-    // A new stamp (setAnimation, setSpritesheet, a spawn): its frame 0.
+    // A new start (setAnimation, setSpritesheet, a spawn): its frame 0.
     SpriteRenderer.animationStart[0] = 12000;
     assert.equal(emitAt(12000), 0);
     assert.equal(w.renderQueueTextureId[0], 0, 'the queue shows it');

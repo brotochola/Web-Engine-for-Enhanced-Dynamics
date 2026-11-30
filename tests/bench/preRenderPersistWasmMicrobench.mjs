@@ -37,6 +37,10 @@ import { isCli, mulberry32, parseArgs, timeIt, warmNormalCompile, writeReport } 
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from './workerHarness.mjs';
 import { machineState, warmWasm } from './wasmKernelHelpers.mjs';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
+import { clockRate } from '../../src/util/animationClock.js';
+
+/** DX-GPUANIM: the clock rate of animationSpeed 1 (60 frames a second). */
+const SPEED_1_RATE = clockRate(1);
 
 // --scale shrinks the population (a cache-resident one, a diagnostic; the verdict is at 1).
 const ARGS = parseArgs();
@@ -140,6 +144,7 @@ export async function setupPersistKernel(opts = {}) {
     sr.animationState[i] = 0;
     sr.isAnimated[i] = 0;
     sr.animationSpeed[i] = 1;
+    sr.animationRate[i] = SPEED_1_RATE;
     sr.loop[i] = 1;
   }
 
@@ -232,8 +237,7 @@ export async function setupPersistKernel(opts = {}) {
   const hashed = [
     new Uint8Array(m.buffer, m.layout.queueAByte, queueBytes),
     new Uint8Array(m.buffer, m.layout.queueBByte, queueBytes),
-    ...[worker.entityFrameIndex, worker.entityAnchorRate, worker.entityAnchorStart, worker.entityAnchorPlay,
-      worker.entityLastTextureId, sr.boundsHalfW, sr.boundsHalfH,
+    ...[worker.entityFrameIndex, worker.entityLastTextureId, sr.boundsHalfW, sr.boundsHalfH,
       sr.renderDirty, ...worker._persistType, ...worker._persistEntity, ...worker._persistFrame, ...worker._persistAnim]
       .map((a) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength)),
   ];

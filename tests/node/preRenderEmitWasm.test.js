@@ -57,7 +57,7 @@ import {
 } from '../../src/workers/preRenderEmitClient.js';
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
-import { CLOCK_ANCHORED, CLOCK_MASK, clockRate } from '../../src/util/animationClock.js';
+import { CLOCK_MASK, clockRate } from '../../src/util/animationClock.js';
 
 const N = 700;
 const DECOS = 300;
@@ -252,7 +252,7 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
   worker._animEndByType = new Uint8Array(256).fill(1);
 
   const r = rng(seed);
-  // DX-GPUANIM: the sprites' clock stamps and anchors.
+  // DX-GPUANIM: the frozen sprites' frames.
   const rc = rng(seed ^ 0xc10c);
   const sr = SpriteRenderer;
   for (let i = 0; i < N; i++) {
@@ -286,19 +286,13 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     ShadowCaster.anchorOffsetX[i] = i % 9 === 0 ? -0 : r();
     ShadowCaster.anchorOffsetY[i] = i % 10 === 0 ? NaN : r();
     worker.entityFrameIndex[i] = (i * 7) % 15;
-    // DX-GPUANIM: stamps up to 4 s back (some ahead, a wrapped elapsed time), a NaN speed, and anchors of every kind:
-    // none yet, the stamp's at the same rate, a rate off by less than 1/64 (kept) or more (re-anchored), frozen, and an
-    // older stamp's (restarted).
-    // The stamp takes the one draw of r() the old clock took, the rest their own generator: the rows the rest of the case
-    // draws stay the ones it always drew.
-    if (i % 31 === 0) sr.animationSpeed[i] = NaN;
+    // DX-GPUANIM: the clock's anchor as the setters keep it: a start up to 4 s back (some ahead, a wrapped elapsed time)
+    // at the speed's rate; frozen (rate 0, the start its frames); and a rate written by hand that is NaN or negative.
+    // The start takes the one draw of r() the old clock took: the rows the rest of the case draws stay the ones it drew.
     const back = (r() * 4000) | 0;
-    sr.animationStart[i] = (CLOCK0 - (i % 43 === 0 ? -500 : back)) & CLOCK_MASK;
     const kind = i % 6;
-    const rate = clockRate(sr.animationSpeed[i]);
-    worker.entityAnchorPlay[i] = kind === 0 ? 0 : ((((kind === 5 ? sr.animationStart[i] - 777 : sr.animationStart[i]) & CLOCK_MASK) | CLOCK_ANCHORED) >>> 0);
-    worker.entityAnchorStart[i] = kind === 4 ? (rc() * 40) | 0 : (sr.animationStart[i] + ((rc() * 200) | 0)) & CLOCK_MASK;
-    worker.entityAnchorRate[i] = kind === 4 ? 0 : kind === 2 ? rate * (1 + 1 / 200) : kind === 3 ? rate * 1.5 + 0.001 : rate;
+    sr.animationRate[i] = kind === 4 ? 0 : i % 31 === 0 ? NaN : i % 37 === 0 ? -0.01 : clockRate(sr.animationSpeed[i]);
+    sr.animationStart[i] = kind === 4 ? (rc() * 40) | 0 : (CLOCK0 - (i % 43 === 0 ? -500 : back)) & CLOCK_MASK;
   }
   worker._clockNow = clockAt(0);
   const meta2 = meta;
@@ -460,8 +454,7 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
 
   // Everything either side writes, to put back between the two runs.
   const state = [
-    worker.entityFrameIndex, worker.entityAnchorRate, worker.entityAnchorStart, worker.entityAnchorPlay,
-    worker.entityLastTextureId, SpriteRenderer.boundsHalfW, SpriteRenderer.boundsHalfH,
+    worker.entityFrameIndex, worker.entityLastTextureId, SpriteRenderer.boundsHalfW, SpriteRenderer.boundsHalfH,
   ];
   const queueBytes = new Uint8Array(m.buffer, m.layout.queueAByte, computeBufferSize(maxItems));
   const snapshot = () => ({
@@ -1632,8 +1625,7 @@ function persistRegions(m, maxItems) {
   return [
     ['queueA', L.queueAByte, q], ['queueB', L.queueBByte, q],
     ['spriteRenderer', e.spriteRendererByte, SpriteRenderer.getBufferSize(N)],
-    ['frame', e.frameByte, N * 2], ['anchorRate', e.anchorRateByte, N * 4], ['anchorStart', e.anchorStartByte, N * 4],
-    ['anchorPlay', e.anchorPlayByte, N * 4], ['lastTexture', e.lastTextureByte, N * 2],
+    ['frame', e.frameByte, N * 2], ['lastTexture', e.lastTextureByte, N * 2],
     ['persistType', e.persistTypeByte, 2 * n], ['persistEntity', e.persistEntityByte, 8 * n],
     ['persistFrame', e.persistFrameByte, 4 * n], ['persistAnim', e.persistAnimByte, 4 * n],
   ];
@@ -1670,7 +1662,8 @@ function persistSchedule(k, { inQueue, seed, adobe, casters = true }) {
   const cIndex = worker._renderableIndex;
   const sprites = [];
   for (let r = 0; r < count; r++) if (cType[r] === 0) sprites.push(r);
-  for (const r of sprites.slice(0, 60)) if (SpriteRenderer.isAnimated[cIndex[r]]) SpriteRenderer.animationSpeed[cIndex[r]] = NaN;
+  // N-65: a NaN speed holds the frame (DX-GPUANIM: its rate, written by hand).
+  for (const r of sprites.slice(0, 60)) if (SpriteRenderer.isAnimated[cIndex[r]]) SpriteRenderer.animationRate[cIndex[r]] = NaN;
   const animatedRow = sprites.find((r) => SpriteRenderer.isAnimated[cIndex[r]] && SpriteRenderer.spritesheetId[cIndex[r]] === 2
     && SpriteRenderer.animationState[cIndex[r]] === 3);
   assert.ok(animatedRow !== undefined, 'a sprite with a 13-frame animation');

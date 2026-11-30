@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { bootEmitWorker, countPersistHits, oneAnimationMetadata } from '../helpers/preRenderEmitBoot.mjs';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
+import { clockRate } from '../../src/util/animationClock.js';
 import { Transform } from '../../src/components/transform.js';
 import { Layer } from '../../src/core/layer.js';
 
@@ -31,6 +32,7 @@ test('an animated sprite keeps animating in a scene where nothing else changes',
     SpriteRenderer.isAnimated[0] = 1;
     SpriteRenderer.loop[0] = 1;
     SpriteRenderer.animationSpeed[0] = 0.25; // a frame every 4 ticks of 1/60 s
+    SpriteRenderer.animationRate[0] = clockRate(0.25); // DX-GPUANIM: the clock the setter would keep
     SpriteRenderer.scaleX[0] = 1;
     SpriteRenderer.scaleY[0] = 1;
     SpriteRenderer.alpha[0] = 1;
@@ -171,10 +173,13 @@ test('both queue buffers show the current frame, and an animated scene keeps its
     }
     SpriteRenderer.animationSpeed[0] = 0.25; // a frame every 4 ticks
     SpriteRenderer.animationSpeed[1] = 1 / 3; // every 3: the two change on different ticks
+    SpriteRenderer.animationRate[0] = clockRate(0.25);
+    SpriteRenderer.animationRate[1] = clockRate(1 / 3);
 
     const persist = countPersistHits(w);
     const shown = [[-1, -1], [-1, -1]]; // per buffer, the texture each row last showed
     for (let f = 0; f < 60; f++) {
+      w._clockNow = Math.floor((f * 1000) / 60); // DX-GPUANIM: the clock, a tick later each frame
       const buf = w._queueBuf;
       w.selectWriteBuffers();
       const gen = w._staticGen;
