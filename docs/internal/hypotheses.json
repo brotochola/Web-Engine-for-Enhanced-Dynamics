@@ -27144,7 +27144,7 @@
       "id": "N-480",
       "kind": "bug",
       "area": "render",
-      "status": "kept-hygiene",
+      "status": "open",
       "date": "2026-11-30",
       "title": "A sprite's soft edge over its own shadow showed a line of lit floor: with the light's edges on, an edge pixel (part sprite, part floor, a linear atlas at a scale that is not whole) took the sprite's light once half sprite, so its floor share showed lit (Predator ?light3d=1 at night: a one-pixel line round each person by a lamp)",
       "aliases": [
@@ -27154,11 +27154,12 @@
       ],
       "refs": [],
       "records": [
-        "R-2201"
+        "R-2201",
+        "R-2203"
       ],
-      "statusText": "Fixed 2026-11-30 by the owner's rule, in doubt dark: lightEdges.js takes the darker (by luminance) of the two kinds' lights where a pixel's four light texels hold both. Not the light's resolution: at resolution 1 the line was the same (11.6 %). A depth cut of 0.9 instead of 0.5 did as well at night but not by day and changes what writes depth; with it, no better than the rule alone.",
-      "result": "Edge pixels brighter than each share lit by its own surface by > 8 levels (spriteEdgeLightCheck): 11.4 -> 1.5 % at light resolution 0.5, 11.0 -> 0.8 % at 0.25, 16.2 -> 3.5 % by day; the outline's own pixels within 2 px darker than the sprite inside 0.2 -> 2.1 % (0.5), 0.2 -> 11 % (0.25), by 16-22 levels",
-      "next": "At lighting.resolution 1 the light is not drawn through lightEdges' halves and the line stays (there the G-buffer's cut, alpha 0.5, decides an edge pixel's light)."
+      "statusText": "Reverted 2026-11-30 (24ef38f2) the same day: the light-edge composite cannot tell a soft edge's pixel from an opaque one near the outline, so any rule on the four light texels alone (the darker of the two kinds, or a softer bilinear form) darkens opaque pixels up to a light texel inside every outline where the floor is the darker: small sprites at light resolution 0.25 lose most of their light, lit walls and faces get a dark line. The depth's cut at 0.9 instead (no composite rule) let the unshaded layer show through people's soft edges (+215). Open: which pixels are part sprite must reach the composite.",
+      "result": "Light at 0.5, night: edge pixels brighter than each share lit by its own surface 11.4 %; the darker-in-doubt rule 1.5 % but light3dCompare 60 421 px darker (mean 9.4, up to 161), dxCapture propWalls up to -130, faceLight a -72 line; the bilinear form 6.5 % with 23 905 / -13 / -66; depth cut 0.9 1.6 % but unshadedStress 51 764 px brighter (up to +215)",
+      "next": "Choose with the owner: (a) Predator light3d on a nearest atlas (no soft edge, no halo: 0 edge pixels in spriteEdgeLightScene), after N-481; (b) the entities mark their soft pixels (0 < alpha < 1) in the stencil in a draw of their own, as N-299's mark, and the composite gives those alone the darker light in a third half (exact; an entity draw and a full-screen draw more, GPU cost to measure); (c) leave it."
     },
     {
       "id": "N-481",
@@ -47437,6 +47438,16 @@
       "commits": [
         "181b6e81",
         "aec049be"
+      ]
+    },
+    {
+      "id": "R-2203",
+      "date": "2026-11-30",
+      "title": "N-480's darker-in-doubt rule reverted: it darkened opaque pixels near every outline; the variants measured",
+      "verdict": "dropped",
+      "text": "**dropped (reverted 24ef38f2).** Asked by the owner to measure 21233e47 for regressions. Pictures (compareCaptures --vs 0c5f949c --hyp-rev 21233e47 --headless, WebGL and WebGPU alike, so the WGSL compiles and draws the same; captureLumaDiff: which way each pixel moved, by luminance): no pixel brighter but unshaded flames' soft edges (+3 to +9, the unshaded share weighs more where the light dropped, as designed). Darker: unshadedStress still 16 585 px (mean 7.8); houseLight 22 h at 0.5 11 589 (mean 10.6, the trees' halos gone but their thin branches dark whole); faceLight 0.5 2 015 (a -72 line along a lit panel's top); light3dCompare still all=1 22 h (0.25) 60 421 (mean 9.4, up to 161: small people by a lamp lost most of their light); dxCapture propWalls 0.5 22 h 3 791 (mean 34, up to 130: a dark ring inside a lit wall's outline); dxCapture pitch=47 identical (no edges there).\n\nWhy: the composite knows a pixel's kind (the canvas's depth) and its four light texels' kinds, not how much of it the sprite covers; near every outline, up to a light texel in (4 px at 0.25), opaque pixels have the floor's texels round them too.\n\nVariants (branch exp/n480-*, against the light's edges before N-480 on main abf61745; spriteEdgeLightCheck night 0.5 / night 0.25 / day, edge pixels brighter by > 8; outline pixels darker): base 11.4 / 11.0 / 16.2 %, 0.2 %. The rule (main): 1.5 / 0.8 / 3.5 %, 2.1 % (11 % at 0.25). Soft (the four texels' bilinear mix where darker, ec1a3601): 6.5 / 5.4 / 12.0 %, 0.2 % (1.4 % at 0.25); pictures: unshadedStress 6 007 darker (mean 5.0), houseLight 7 352 (8.5), faceLight 1 224 (-66 line kept), light3dCompare 23 905 (5.7, up to 85), propWalls 2 636 (13.2, up to 80). Depth cut 0.9 alone (f216f571: the opaque pass and N-299's mark at 0.9, binary frames alone plain): 1.6 % at night, 3.8 % by day, but unshadedStress 264 913 px changed, 51 764 brighter (up to +215): people's soft edges no longer hide the unshaded flames behind them, which the composite then adds whole.\n\nGPU cost not measured (the rule is gone). Tools kept: spriteEdgeLightCheck.mjs, captureLumaDiff.mjs, predatorLampCapture.mjs, Predator ?cam= and ?atlas=nearest.",
+      "commits": [
+        "24ef38f2"
       ]
     }
   ],
