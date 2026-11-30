@@ -6,6 +6,34 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 30 November 2026 (evening) — The Halo Was Three Things
+
+**A person's edge is all person.** The line round each person at night came first from their own outline. A pixel that
+is at least half person writes depth, so the light gives it the person's light, but it was drawn half see-through, with
+the floor behind it showing, and that floor got the person's light too. Now those pixels are drawn solid, the person's
+own colour, so the light they take is right. The soft rim under half is still drawn soft, and lit as the floor. Only
+where a texel of the picture covers a few screen pixels: a small picture stretched over a whole room keeps its long
+fade. The bright edge pixels went from 5.3 % to under 1 %, and by day the outlines are crisp instead of washed with the
+floor (N-480).
+
+**Grass next to a person is grass.** What still shone was not the person: it was the grass beside them. Grass writes
+depth, so the light took it for a person and gave it the person's light. Now, after the people are drawn, the grass
+marks itself as floor in a draw of its own, only where it is the thing you see, and the light gives it the floor's.
+That draw costs almost nothing: it throws away everything that is not floor-like before a single pixel is drawn, and
+the GPU skips the hidden ones (0.05 ms of a 7.6 ms frame on the GTX 1650, the whole frame the same on the Radeon;
+drawn pixel by pixel, the first version took 0.46 ms).
+
+**Grass in front of a person grows from its root.** Lit as the floor under each of its pixels, a tuft standing in front
+of someone took the light of the ground drawn behind them, which is their shadow: black blades across a lit chest. Now
+a decoration stands on the line it is sorted at, the same line the depth already used, and each pixel above that line
+is lit like the ground at that line. A tuft in a shadow goes dark whole; one in the light stays lit, whoever stands
+behind it. A floor sheet hung from the top of the world has all of itself below its line, so it is lit as before. My
+first try took the bottom of the picture as the foot, and two test floors lost their lamps' light (N-482).
+
+**Predator's shadows follow the art's pixels.** Predator now lights each pixel of the art whole (`lighting.pixelArt`):
+shadow edges step with the LPC sprites' pixels instead of being soft and blocky, and the shadow maps are read once a
+pixel instead of five times. It does not change the halo; it just looks like the rest of the art.
+
 ## Monday 30 November 2026 — No Halo in the Dark
 
 **People by a lamp at night had a thin lit line round them.** In Predator with the 3D lights, each person standing in
