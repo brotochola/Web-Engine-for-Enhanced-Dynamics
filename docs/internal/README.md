@@ -4,6 +4,31 @@ These files are for the people building WeedJS: how a speed claim is kept or dro
 tried, what is planned, and the journal of building the engine. They are not the API; the user guide is
 [`../guide/`](../guide/README.md).
 
+## Current priorities (as of 2026-11-30)
+
+The active work order lives in [`hypotheses.json`](./hypotheses.json) as `rank` (`1..14`, also shown at the top of
+[`hypotheses.html`](./hypotheses.html)'s Backlog view). When starting a new session, pick from the ranked queue in
+order unless the owner asks for something specific:
+
+1. **Etapa 1 — Immediate close-out (in progress):** `E-591` (Box2D narrow-phase read-ahead on `opt/e591`), `N-478`
+   (size `physics.contactRingCapacity` default from body pools), `N-479` (skip untweened columns in
+   `ParticleEmitter`), `N-187` (preserve G-buffer words when queue rows expand, e.g. Adobe Animate).
+2. **Etapa 2 — Approved GPU / lighting wins:** `E-400` (atlas mipmaps for Predator people, with before/after captures
+   for the owner), `E-585` (lamp shadow map under tolerance: trimmed-frame geometry & `depth16unorm` on WebGPU),
+   `DX-LIGHTTICK` (`lighting.updateInterval`).
+3. **Etapa 3 — Features for demos / next game:** `DX-FLOORNORMALS` (Option A: tileset height/normal maps and
+   `normalFragment` on floor shaders), then `DX-CURBS` / `DX-BARRIOSTREETS` / `DX-PARENTTREE` / `DX-KINEMATIC` as
+   product priorities dictate.
+4. **Etapa 4 — Release & repo hygiene:** cut the next release from [`NEXT_RELEASE.md`](./NEXT_RELEASE.md), then
+   `N-164` (stop committing `dist/` to git) and `N-165` (clean unused repo assets / history), plus preventive checks
+   from [`REVIEW_PLAN.md`](./REVIEW_PLAN.md) (`M15` bit-packing, `M17` shader reserved words, `M16` soak test).
+
+**Explicitly deferred (do not start unasked):** `E-563` (lighting worker, wait until `DX-LIGHTTICK` is measured),
+`N-256` `PW-11`/`PW-12` (backend seam & `preRenderWorker.js` split), `N-303` remaining cold cleanups (`CR-17`/`CR-39`),
+`E-500` (batch split), `E-427`, `E-470`, `DX-ELASTIC`, `DX-AUTOQUALITY`, `DX-AGENTEVAL`, `E-145`/`E-203`/`E-206`/`E-521`/`E-522`,
+`SST-9`/`SST-10`/`SST-14`/`SST-20`, and the five `blocked` items (`DX-PARTICLEOPTIONS`, `DX-GPCLEAR`, `DX-GPFOLLOW`,
+`DX-GPWIND`, `DX-ADDBOX`).
+
 ## The register
 
 | File | Use it for |

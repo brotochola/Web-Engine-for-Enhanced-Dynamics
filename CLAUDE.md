@@ -26,7 +26,9 @@ is in the files it points to (`docs/internal/README.md` indexes them all).
 - **Plans and open items:** `docs/internal/EXECUTION_PLAN.md` (speed, E-xx), `WASM_HYPOTHESES.md`,
   `REVIEW_PLAN.md` (review items B/M/D/R/G/V/N/DOC). New findings go there; finished campaigns are in
   `docs/internal/reports/`. A row's status and the order of the open work (`rank`) are the register's: a
-  plan's heading can be behind.
+  plan's heading or checkbox can be behind. **Start here for priorities:** check the ranked queue in
+  `docs/internal/hypotheses.json` (`rank` 1..N) and the summary in `docs/internal/README.md` ("Current
+  priorities") before picking up unranked work or large refactors.
 
 ## Commands
 
