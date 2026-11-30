@@ -34,6 +34,7 @@
  * WebGL (pixelDepthVertex, pixelDepthFragment) and WebGPU (pixelDepthWgsl).
  */
 
+import { DEPTH_FOOT_BIAS, DEPTH_FOOT_MAX, DEPTH_FOOT_UNITS } from './depthFootTerms.js';
 import { TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW } from './frameBase.js';
 import { FACE_CODE_SCALE, FACE_INNER_Z_SHIFT, FACE_OCT_HALF, FACE_OCT_MID, FACE_ROW_Z_UNITS, FACE_Z_HEIGHT_MAX_CODE } from './faceMap.js';
 import { MAPS_MARKS_GLSL, MAPS_TABLE_GLSL, MAPS_TABLE_WGSL, twinGlsl, twinWgsl } from './twinTexel.js';
@@ -55,18 +56,8 @@ export const PIXEL_DEPTH_PAINTER_STEPS = 128;
 export const FACE_INNER_Z_TIE = 0.25;
 
 /**
- * N-450: the depth foot code, which pre-render's emit writes in the V tile offset of each decoration row that is no face
- * (its U 0, untiled: wasm/preRenderEmit.c depth_foot_code, this function's twin), where the camera may draw pixel depth:
- * how far below its drawn y (world px) the painter sorts it, DEPTH_FOOT_BIAS + that · DEPTH_FOOT_UNITS rounded half up,
- * within 24 bits (the GPU reads the offset as code / 65536, exact in a float32). 0: none, the foot is the drawn y. The
- * depth programs add it to the instance's y (DEPTH_FOOT_GLSL, DEPTH_FOOT_WGSL).
- */
-export const DEPTH_FOOT_UNITS = 256;
-export const DEPTH_FOOT_BIAS = 8388608;
-export const DEPTH_FOOT_MAX = 16777215;
-
-/**
- * The code of a foot `dy` world px below the drawn y (a float32, as DecorationComponent.depthFootDy holds it); 0 when it
+ * N-450: the depth foot code (depthFootTerms.js; wasm/preRenderEmit.c depth_foot_code is this function's twin) of a
+ * foot `dy` world px below the drawn y (a float32, as DecorationComponent.depthFootDy holds it); 0 when it
  * rounds to 0 or is not a number.
  * @param {number} dy
  * @returns {number}

@@ -373,13 +373,13 @@ fn lampVisibilityFloor(p: vec2<f32>, l: vec2<f32>, e: f32, tag: f32, li: i32) ->
 // #endif LAMPMAP
 
 // #if FACES
-// #if SELFSHADOW
-// DX-SELFSHADOW: steps towards the sun over the face map's heights (lightingBasic.frag.glsl's selfShadow): a surface
-// that rises above the ray shades this pixel from the sun.
 // A face map texel's height (px): 15 bits in eighths of a px, the top bit a sprite's own normal (faceMap.js FACE_K_BIT).
 fn faceHeight(face: vec4<f32>) -> f32 {
   return ((floor(face.b * 255.0 + 0.5) * 256.0 + floor(face.a * 255.0 + 0.5)) % 32768.0) / 8.0;
 }
+// #if SELFSHADOW
+// DX-SELFSHADOW: steps towards the sun over the face map's heights (lightingBasic.frag.glsl's selfShadow): a surface
+// that rises above the ray shades this pixel from the sun.
 
 // #if !SELFSHADOW_DDA
 // lighting.selfShadowMarch 'steps'. Towards unit direction l, no further than reach (a lamp's distance; the sun's is
@@ -689,6 +689,8 @@ fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
 // #endif IDS
     return vec4<f32>(weedDither(min(faceLight(fragWorld, face, selfId, selfOn), vec3<f32>(1.0)), ditherAt), 1.0);
   }
+  // N-482: a decoration's pixel is lit as the floor at its foot (lightingBasic.frag.glsl says why).
+  fragWorld.y += faceHeight(face) * uniforms.uFaceLight.x;
 // #endif FACES
   fragWorld.y *= uniforms.uGroundInvScaleY;
   var totalLight = vec3<f32>(uniforms.uBaseAmbient);

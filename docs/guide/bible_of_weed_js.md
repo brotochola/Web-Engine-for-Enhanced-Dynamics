@@ -993,7 +993,9 @@ whose look names `uGbufFace` or `uGbufIds` reads this frame's:
   an id, and the light pass takes them for one: where they overlap, one's shadow leaves the other lit; `B` its flags (1: it shades itself); `A` 1 where written.
 - **`uGbufFace`**, the surface, RGBA8: `R` and `G` the normal, octahedral (`(rg * 255 - 127) / 126`; 0 0 no face,
   254 254 a flat card); `B * 256 + A` the height code: its bit 15 says the normal is the sprite's own, and the rest
-  divided by 8 is the height in px above the floor.
+  divided by 8 is the height in px above the floor. With no face (0 0) the height is a decoration's pixel above the line
+  it is sorted at (a tuft of grass over its root), which the light pass lights as the floor at that line; 0 is the floor
+  itself.
 - **`uGbufSize`**, an engine look uniform: the G-buffer's size in texels, 0 0 in a scene that draws none (both textures
   are then 1 x 1 and empty).
 
