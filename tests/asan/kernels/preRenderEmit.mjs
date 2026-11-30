@@ -252,7 +252,8 @@ async function setup(ctx, S, o) {
     ShadowCaster.anchorOffsetX[i] = i % 9 === 0 ? -0 : r();
     ShadowCaster.anchorOffsetY[i] = i % 10 === 0 ? NaN : r();
     worker.entityFrameIndex[i] = (i * 7) % 15;
-    worker.entityFrameAccumulator[i] = r() * 0.2;
+    // DX-GPUANIM: a stamp up to 4 s back (the draw the old clock's phase took); anchors made on the first frame.
+    sr.animationStart[i] = (987654 - ((r() * 4000) | 0)) & 0x3fffffff;
   }
   for (let d = 0; d < DECOS; d++) {
     DecorationComponent.scaleX[d] = r();
@@ -454,6 +455,8 @@ function emitCase(S, opts, frames) {
     for (let f = 0; f < frames; f++) {
       b.testKeyFrame = (b.testKeyFrame | 0) + 1;
       C.setEmitKeyFrames(b, b.testKeyFrame, b.testKeyFrame - 1);
+      // DX-GPUANIM: each frame 1/60 s later on the sprites' clock.
+      worker._clockNow = (987654 + Math.floor(f * DT)) & 0x3fffffff;
       if (!C.writeEmitColumns(b, worker, S.SpriteRenderer, S.ShadowCaster, S.DecorationComponent, kernelSource)) {
         return { calls: K.counter.n, rows, mismatch: `frame ${f}: a column is not in the memory` };
       }
@@ -560,6 +563,7 @@ function persistCase(S, opts, frames) {
         const source = worker._fillEmitSource(count, maxItems, cY, cType, cIndex, st.x, st.y, st.rc, st.rs, true, true, opts.ySort);
         b.testKeyFrame = (b.testKeyFrame | 0) + 1;
         C.setEmitKeyFrames(b, b.testKeyFrame, b.testKeyFrame - 1);
+        worker._clockNow = (987654 + Math.floor(f * DT)) & 0x3fffffff;
         if (!C.writeEmitColumns(b, worker, SR, S.ShadowCaster, S.DecorationComponent, source) || !C.writePersistColumns(b, worker, SR, buf)) {
           return { calls: K.counter.n, rows, mismatch: `frame ${f}: a column is not in the memory` };
         }

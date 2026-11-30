@@ -165,6 +165,8 @@ export async function setupPersistKernel(opts = {}) {
   let frame = 0;
   /** Pre-render's next frame: the other queue buffer, its emit source as buildRenderQueue fills it. */
   const nextFrame = () => {
+    // DX-GPUANIM: each frame 1/60 s later on the sprites' clock.
+    worker._clockNow = (424242 + Math.floor(frame * DT)) & 0x3fffffff;
     const buf = frame++ & 1;
     worker._queueBuf = buf;
     worker._setWriteBuffer(buf);
@@ -230,7 +232,8 @@ export async function setupPersistKernel(opts = {}) {
   const hashed = [
     new Uint8Array(m.buffer, m.layout.queueAByte, queueBytes),
     new Uint8Array(m.buffer, m.layout.queueBByte, queueBytes),
-    ...[worker.entityFrameIndex, worker.entityFrameAccumulator, worker.entityLastTextureId, sr.boundsHalfW, sr.boundsHalfH,
+    ...[worker.entityFrameIndex, worker.entityAnchorRate, worker.entityAnchorStart, worker.entityAnchorPlay,
+      worker.entityLastTextureId, sr.boundsHalfW, sr.boundsHalfH,
       sr.renderDirty, ...worker._persistType, ...worker._persistEntity, ...worker._persistFrame, ...worker._persistAnim]
       .map((a) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength)),
   ];

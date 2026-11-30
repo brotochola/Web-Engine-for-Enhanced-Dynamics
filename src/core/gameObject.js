@@ -75,6 +75,7 @@ import { ShapeType, SPRITE_TILE_MODE, LAYER_SUBSCRIBE_KIND, LAYER_FEEDER_KIND } 
 import { collectComponents, collisionPairKey, distanceSq2D, debugWorkerLog } from '../util/utils.js';
 import { entityIdBytes, EntityIdArray, entityIdNone } from '../util/entityIdWidth.js';
 import { warnOnce } from '../util/dxWarn.js';
+import { clockNow } from '../util/animationClock.js';
 import {
   resetEntity,
   popEntity,
@@ -3471,6 +3472,8 @@ export class GameObject {
       SpriteRenderer.spritesheetId[i] = 0;
       SpriteRenderer.loop[i] = 1; // Default: animations loop
       SpriteRenderer.animationSpeed[i] = DEFAULT_ANIMATION_SPEED;
+      // DX-GPUANIM: its clock starts at the spawn (a pooled slot keeps no last owner's frame).
+      SpriteRenderer.animationStart[i] = clockNow();
       SpriteRenderer.renderDirty[i] = 1;
       SpriteRenderer.keyedDirty[i] = 1;
       SpriteRenderer.layerMask[i] = 0;

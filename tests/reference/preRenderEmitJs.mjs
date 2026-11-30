@@ -15,6 +15,7 @@ import { Transform } from '../../src/components/transform.js';
 import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
 import { depthFootCode } from '../../src/render/pixelDepth.js';
 import { CAMERA_TYPES, SPRITE_TILE_MODE } from '../../src/util/configDefaults.js';
+import { clockAnchor } from '../../src/util/animationClock.js';
 import { LIGHT_GLOW_COMPACT_SPAN, LIGHT_GRADIENT_TEXTURE_RADIUS, lightGlowScale } from '../../src/util/utils.js';
 
 // As in preRenderWorker.js (that module installs its worker when it is imported, so it is not imported here).
@@ -26,8 +27,6 @@ const ANIM_LABEL_TAG = Object.freeze({
     DECORATION: 2,
     BULLET: 3,
 });
-// The frame's step in seconds for _advancePersistFrame, written once per persist frame.
-const PERSIST_DT = new Float64Array(1);
 
 /** Stretch / skip tiling on non-entity queue rows (particles, adobe pieces, …). */
 function clearTileFields(ref, out) {
@@ -125,6 +124,7 @@ function emitSpriteQueue(deltaTime, source) {
     const srAnimState = SpriteRenderer.animationState;
     const srSpritesheetId = SpriteRenderer.spritesheetId;
     const srAnimSpeed = SpriteRenderer.animationSpeed;
+    const srAnimStart = SpriteRenderer.animationStart;
     const srLoop = SpriteRenderer.loop;
     const srIsAnimated = SpriteRenderer.isAnimated;
     const srInheritTransformRotation = SpriteRenderer.inheritTransformRotation;
@@ -202,8 +202,6 @@ function emitSpriteQueue(deltaTime, source) {
     const BULLET_TRAIL_MIN_LENGTH_SQ = 0.01;
 
     const frameIndex = this.entityFrameIndex;
-    const frameAccum = this.entityFrameAccumulator;
-    const deltaSeconds = deltaTime / 1000;
     const ref = this._emitRef;
     ref.x = rqX; ref.y = rqY; ref.scaleX = rqScaleX; ref.scaleY = rqScaleY;
     ref.rotC = rqRotC; ref.rotS = rqRotS; ref.alpha = rqAlpha; ref.tint = rqTint;
@@ -367,40 +365,37 @@ function emitSpriteQueue(deltaTime, source) {
 
             if (globalAnimIdx !== undefined) {
                 const animFrameCount = this.animationFrameCount?.[globalAnimIdx] ?? 1;
-                if (frameIndex[idx] >= animFrameCount) {
-                    frameIndex[idx] = 0;
-                }
-
                 if (srIsAnimated[idx] && animFrameCount > 1) {
-                    frameAccum[idx] += deltaSeconds;
-                    const frameDuration = 1 / (srAnimSpeed[idx] * 60);
-
-                    if (frameAccum[idx] >= frameDuration) {
-                        frameAccum[idx] -= frameDuration;
-
-                        const currentFrame = frameIndex[idx];
-                        const isLastFrame = currentFrame >= animFrameCount - 1;
-                        const shouldLoop = srLoop[idx] === 1;
-
-                        if (!shouldLoop && isLastFrame) {
-                            // The last frame of a play-once animation finished showing.
-                            if (this._animEndByType[Transform.entityType[idx]] === 1) {
-                                this._spriteAnimationEnded(idx, animState);
-                            }
-                        } else {
-                            frameIndex[idx] = (currentFrame + 1) % animFrameCount;
-                            // Bounds may change (variable frame sizes)
-                            if (this.frameWidth && this.frameHeight && SpriteRenderer.boundsHalfW && SpriteRenderer.boundsHalfH) {
-                                const texId = (this.animationFrameStart?.[globalAnimIdx] ?? 0) + frameIndex[idx];
-                                const origW = this.frameWidth[texId] || 0;
-                                const origH = this.frameHeight[texId] || 0;
-                                const sx = Math.abs(srScaleX[idx]) || 1; // flip = negative scale
-                                const sy = Math.abs(srScaleY[idx]) || 1;
-                                SpriteRenderer.boundsHalfW[idx] = (origW * sx) * 0.5;
-                                SpriteRenderer.boundsHalfH[idx] = (origH * sy) * 0.5;
-                            }
+                    // DX-GPUANIM: the frame the clock shows now (the kernel's sprite_clock and frame rule); a play-once
+                    // animation holds its last frame and, while its clock runs on, reports its end each emit.
+                    const units = clockAnchor(this.entityAnchorStart, this.entityAnchorRate, this.entityAnchorPlay, idx,
+                        srAnimStart[idx], srAnimSpeed[idx], this._clockNow);
+                    let frame;
+                    if (srLoop[idx] === 1) {
+                        frame = units % animFrameCount;
+                    } else if (units >= animFrameCount) {
+                        frame = animFrameCount - 1;
+                        if (this.entityAnchorRate[idx] > 0 && this._animEndByType[Transform.entityType[idx]] === 1) {
+                            this._spriteAnimationEnded(idx, animState);
+                        }
+                    } else {
+                        frame = units;
+                    }
+                    if (frame !== frameIndex[idx]) {
+                        frameIndex[idx] = frame;
+                        // Bounds may change (variable frame sizes)
+                        if (this.frameWidth && this.frameHeight && SpriteRenderer.boundsHalfW && SpriteRenderer.boundsHalfH) {
+                            const texId = (this.animationFrameStart?.[globalAnimIdx] ?? 0) + frame;
+                            const origW = this.frameWidth[texId] || 0;
+                            const origH = this.frameHeight[texId] || 0;
+                            const sx = Math.abs(srScaleX[idx]) || 1; // flip = negative scale
+                            const sy = Math.abs(srScaleY[idx]) || 1;
+                            SpriteRenderer.boundsHalfW[idx] = (origW * sx) * 0.5;
+                            SpriteRenderer.boundsHalfH[idx] = (origH * sy) * 0.5;
                         }
                     }
+                } else if (frameIndex[idx] >= animFrameCount) {
+                    frameIndex[idx] = 0;
                 }
 
                 const animStart = this.animationFrameStart?.[globalAnimIdx];
@@ -818,7 +813,6 @@ function _writeType0PosesOnly(count, collectorType, collectorIndex, collectorY, 
     // Animations advance here too, not only in the full emit: a persist frame skips the
     // sprite rows there, so in a scene whose rows held still every animation froze.
     const animated = SpriteRenderer.isAnimated || null;
-    PERSIST_DT[0] = deltaTime / 1000;
     let others = 0;
     let moved = 0;
     if (stashPx === rqX) {
@@ -877,20 +871,22 @@ function _advancePersistFrame(i, idx) {
     const animFrameCount = this.animationFrameCount?.[globalAnimIdx] ?? 1;
     if (animFrameCount <= 1) return 0;
     const frameIndex = this.entityFrameIndex;
-    const frameAccum = this.entityFrameAccumulator;
-    frameAccum[idx] += PERSIST_DT[0];
-    const frameDuration = 1 / (SpriteRenderer.animationSpeed[idx] * 60);
-    if (!(frameAccum[idx] >= frameDuration)) return 0; // the full emit's test: a NaN clock never advances (N-65)
-    frameAccum[idx] -= frameDuration;
-    const currentFrame = frameIndex[idx];
-    if (SpriteRenderer.loop[idx] !== 1 && currentFrame >= animFrameCount - 1) {
-        // The last frame of a play-once animation finished showing.
-        if (this._animEndByType[Transform.entityType[idx]] === 1) {
+    // DX-GPUANIM: the full emit's clock and frame rule (a NaN speed holds the frame, N-65).
+    const units = clockAnchor(this.entityAnchorStart, this.entityAnchorRate, this.entityAnchorPlay, idx,
+        SpriteRenderer.animationStart[idx], SpriteRenderer.animationSpeed[idx], this._clockNow);
+    let frame;
+    if (SpriteRenderer.loop[idx] === 1) {
+        frame = units % animFrameCount;
+    } else if (units >= animFrameCount) {
+        frame = animFrameCount - 1;
+        if (this.entityAnchorRate[idx] > 0 && this._animEndByType[Transform.entityType[idx]] === 1) {
             this._spriteAnimationEnded(idx, animState);
         }
-        return 0;
+    } else {
+        frame = units;
     }
-    frameIndex[idx] = (currentFrame + 1) % animFrameCount;
+    if (frame === frameIndex[idx]) return 0;
+    frameIndex[idx] = frame;
     const animStart = this.animationFrameStart?.[globalAnimIdx];
     if (animStart === undefined) return 0;
     const tex = animStart + frameIndex[idx];

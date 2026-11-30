@@ -96,8 +96,10 @@ const SPRITE_COLUMNS = {
   sInherit: 'inheritTransformRotation', sRotC: 'spriteRotC', sRotS: 'spriteRotS', sRepeatX: 'repeatX',
   sRepeatY: 'repeatY', sTileMode: 'tileMode', sTileOffU: 'tileOffsetU', sTileOffV: 'tileOffsetV',
   sHalfW: 'boundsHalfW', sHalfH: 'boundsHalfH', sSheet: 'spritesheetId', sAnim: 'animationState',
-  sAnimated: 'isAnimated', sSpeed: 'animationSpeed', sLoop: 'loop', sZ: 'zIndex',
+  sAnimated: 'isAnimated', sSpeed: 'animationSpeed', sLoop: 'loop', sZ: 'zIndex', sPlay: 'animationStart',
 };
+/** DX-GPUANIM: the clock time of the first emit call; each call after it is a 1/60 s frame later. */
+const CLOCK0 = 777777;
 const CASTER_COLUMNS = { scActive: 'active', scH: 'heightMultiplier', scOffX: 'anchorOffsetX', scOffY: 'anchorOffsetY' };
 const DECO_COLUMNS = {
   dScaleX: 'scaleX', dScaleY: 'scaleY', dAlpha: 'alpha', dTint: 'tint', dTexture: 'textureId', dAnchorX: 'anchorX',
@@ -178,7 +180,9 @@ function regionList(tex) {
   for (const [slot, f] of Object.entries(CASTER_COLUMNS)) col(slot, ShadowCaster.ARRAY_SCHEMA[f], N);
   for (const [slot, f] of Object.entries(DECO_COLUMNS)) col(slot, DecorationComponent.ARRAY_SCHEMA[f], DECOS);
   col('aFrame', Uint16Array, N);
-  col('aAccum', Float32Array, N);
+  col('aRate', Float32Array, N);
+  col('aStart', Uint32Array, N);
+  col('aPlay', Uint32Array, N);
   col('aLastTex', Uint16Array, N);
   col('cType', Uint8Array, MAX_ITEMS);
   col('cIndex', Int32Array, MAX_ITEMS);
@@ -268,7 +272,9 @@ export async function setupEmitKernel(opts = {}) {
   for (const [slot, f] of Object.entries(CASTER_COLUMNS)) ShadowCaster[f] = moved(buffer, regions, slot, ShadowCaster[f], N);
   for (const [slot, f] of Object.entries(DECO_COLUMNS)) DecorationComponent[f] = moved(buffer, regions, slot, DecorationComponent[f], DECOS);
   worker.entityFrameIndex = moved(buffer, regions, 'aFrame', worker.entityFrameIndex, N);
-  worker.entityFrameAccumulator = moved(buffer, regions, 'aAccum', worker.entityFrameAccumulator, N);
+  worker.entityAnchorRate = moved(buffer, regions, 'aRate', worker.entityAnchorRate, N);
+  worker.entityAnchorStart = moved(buffer, regions, 'aStart', worker.entityAnchorStart, N);
+  worker.entityAnchorPlay = moved(buffer, regions, 'aPlay', worker.entityAnchorPlay, N);
   worker.entityLastTextureId = moved(buffer, regions, 'aLastTex', worker.entityLastTextureId, N);
   worker._renderableType = moved(buffer, regions, 'cType', worker._renderableType, MAX_ITEMS);
   worker._renderableIndex = moved(buffer, regions, 'cIndex', worker._renderableIndex, MAX_ITEMS);
@@ -282,7 +288,6 @@ export async function setupEmitKernel(opts = {}) {
   const idle = ['idle_up', 'idle_left', 'idle_down', 'idle_right'].map((a) => tex.names.indexOf(a));
   const hurt = tex.names.indexOf('hurt');
   const frameIndex = worker.entityFrameIndex;
-  const frameAccum = worker.entityFrameAccumulator;
   for (let i = 0; i < N; i++) {
     const person = i < PEOPLE;
     Transform.x[i] = 8 + rng() * (WORLD_W - 16);
@@ -312,7 +317,8 @@ export async function setupEmitKernel(opts = {}) {
       sr.loop[i] = playOnce ? 0 : 1;
       const frames = tex.meta.animationFrameCount[tex.meta.proxyToGlobalAnim[sr.spritesheetId[i]][anim]];
       frameIndex[i] = Math.floor(rng() * frames);
-      frameAccum[i] = rng() * 0.1;
+      // DX-GPUANIM: a stamp up to 4 s back (the draw the old clock's phase took).
+      sr.animationStart[i] = (CLOCK0 - Math.floor(rng() * 4000)) & 0x3fffffff;
     } else {
       sr.spritesheetId[i] = tex.propSheet;
       sr.animationState[i] = i % PROPS.length;
@@ -395,7 +401,7 @@ export async function setupEmitKernel(opts = {}) {
     if (k < 0) throw new Error(`no slot ${slot}`);
     t[k] = value;
   };
-  for (const name of ['cType', 'cIndex', 'cY', 'aFrame', 'aAccum', 'aLastTex', 'tProxy', 'tFrameCount', 'tFrameStart',
+  for (const name of ['cType', 'cIndex', 'cY', 'aFrame', 'aRate', 'aStart', 'aPlay', 'aLastTex', 'tProxy', 'tFrameCount', 'tFrameStart',
     'tFrameW', 'tFrameH', 'rEnds', 'rWarns', 'rForeign', 'rCounts', ...Object.keys(SPRITE_COLUMNS), ...Object.keys(CASTER_COLUMNS),
     ...Object.keys(DECO_COLUMNS)]) {
     at(name, regions[name].byte);
@@ -433,7 +439,18 @@ export async function setupEmitKernel(opts = {}) {
 
   const source = () => worker._fillEmitSource(count, MAX_ITEMS, cY, cType, cIndex, qX, qY, qRotC, qRotS, false, true, true);
   source();
-  const emitJs = () => worker.emitSpriteQueue(DT, worker._emitSource);
+  // DX-GPUANIM: each emit call a frame later on the clock, the same sequence for every variant.
+  let calls = 0;
+  const tick = () => {
+    const now = (CLOCK0 + Math.floor(calls++ * DT)) & 0x3fffffff;
+    worker._clockNow = now;
+    at('clockNow', now);
+  };
+  const emitJsRaw = () => worker.emitSpriteQueue(DT, worker._emitSource);
+  const emitJs = () => {
+    tick();
+    return emitJsRaw();
+  };
 
   const { emit_rows: emitRows } = await loadWasmKernel('preRenderEmit', KERNEL_URL, memory, ['emit_rows']);
   const ends = new Uint32Array(buffer, regions.rEnds.byte, 2 * MAX_ITEMS);
@@ -444,10 +461,11 @@ export async function setupEmitKernel(opts = {}) {
   /** What a product wrapper does around the kernel: the JS emit when declined, then the ends and warnings. */
   const emitWasm = (rows = count) => {
     if (opts.keyFrames) nextKeyFrame();
+    tick();
     const written = emitRows(regions.table.byte, rows, MAX_ITEMS, flags(), DT / 1000, worker._decorationZoomAlpha, worker._zBand) >>> 0;
     if (written === DECLINED) {
       declined++;
-      return emitJs();
+      return emitJsRaw();
     }
     const endsCount = results[0];
     for (let k = 0; k < endsCount; k++) {
@@ -464,7 +482,8 @@ export async function setupEmitKernel(opts = {}) {
     ...Object.values(QUEUE_COLUMNS).map((f) => worker[f]).filter(Boolean),
     ...(opts.keyed ? [worker.renderQueueKey] : []),
   ];
-  const state = [frameIndex, frameAccum, worker.entityLastTextureId, sr.boundsHalfW, sr.boundsHalfH];
+  const state = [frameIndex, worker.entityAnchorRate, worker.entityAnchorStart, worker.entityAnchorPlay,
+    worker.entityLastTextureId, sr.boundsHalfW, sr.boundsHalfH];
   function hashFrame(h, written) {
     for (const c of hashed) h = hashBytes(h, new Uint8Array(c.buffer, c.byteOffset, written * c.BYTES_PER_ELEMENT));
     for (const a of state) h = hashBytes(h, new Uint8Array(a.buffer, a.byteOffset, a.byteLength));
