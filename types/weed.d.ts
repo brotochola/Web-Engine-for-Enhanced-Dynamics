@@ -1917,8 +1917,9 @@ export declare class GameObject {
   onMessage(name: string, from: number, a: number, b: number, c: number, d: number): void;
   static onMessage?(entityIndex: number, name: string, from: number, a: number, b: number, c: number, d: number): void;
   /**
-   * A play-once animation (setAnimation(name, false)) or an Adobe clip played without loop finished. Animations advance
-   * while drawn, so an off-screen one waits. Runs on a logic worker, the frame after, before the ticks.
+   * A play-once animation (setAnimation(name, false)) or an Adobe clip played without loop finished, on screen or off.
+   * Runs for a sprite, on the logic worker that ticks it, after the ticks; for an Adobe clip, the frame after, before
+   * the ticks.
    */
   onAnimationEnd(name: string): void;
   static onAnimationEnd?(entityIndex: number, name: string): void;
@@ -4398,6 +4399,7 @@ export declare class SpriteRenderer extends Component {
     loop: typeof Uint8Array;
     animationStart: typeof Uint32Array;
     animationRate: typeof Float32Array;
+    animationEndSeen: typeof Uint32Array;
     tint: typeof Uint32Array;
     baseTint: typeof Uint32Array;
     alpha: typeof Float32Array;
@@ -4441,6 +4443,11 @@ export declare class SpriteRenderer extends Component {
    * 1/64 or more re-anchors the clock where the animation is); a raw animationSpeed[i] write does not.
    */
   static animationRate: Float32Array;
+  /**
+   * The play-once animation whose end onAnimationEnd told, as its animationStart + 1 (0: none). The logic workers write
+   * it when its clock passes its last frame, drawn or not; one end a play.
+   */
+  static animationEndSeen: Uint32Array;
   static tint: Uint32Array;
   static baseTint: Uint32Array;
   static alpha: Float32Array;

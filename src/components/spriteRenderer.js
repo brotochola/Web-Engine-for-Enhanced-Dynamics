@@ -7,7 +7,7 @@ import { SPRITE_TILE_MODE } from '../util/configDefaults.js';
 import { staticSceneryChangedAt as staticSceneryChangedAtImport } from '../core/staticScenery.js';
 import { GBUF_FLAGS, SPRITE_NORMALS, SPRITE_NORMALS_NAMES } from '../render/gbufWord.js';
 import { SETTER_ARGS as SETTER_ARGSImport } from '../core/setterArgs.js';
-import { RETIME, clockNow, clockRate, clockRetime } from '../util/animationClock.js';
+import { RETIME, clockCycleStart, clockNow, clockRate, clockRetime } from '../util/animationClock.js';
 import {
   HAS_SPRITE as HAS_SPRITEImport,
   HAS_MESH as HAS_MESHImport,
@@ -101,6 +101,9 @@ export class SpriteRenderer extends Component {
     // frames a ms, animationSpeed's as an f16; a speed change of 1/64 or more re-anchors it where it is.
     animationStart: Uint32Array,
     animationRate: Float32Array,
+    // DX-GPUANIM: the play-once animation whose end onAnimationEnd told, as its animationStart + 1 (0: none). The logic
+    // worker writes it (logicWorker.js _scanAnimationEnds), once a play; a re-anchor carries it to the new start.
+    animationEndSeen: Uint32Array,
 
     // Visual effects
     tint: Uint32Array, // Color tint (0xFFFFFF = white/normal) - modified by lighting
@@ -1131,15 +1134,26 @@ export function startAnimationAt(i) {
  * @param {number} speed
  */
 export function retimeAnimationAt(i, speed) {
-  if (!clockRetime(SpriteRenderer.animationStart[i], SpriteRenderer.animationRate[i], speed)) return;
+  const start = SpriteRenderer.animationStart[i];
+  if (!clockRetime(start, SpriteRenderer.animationRate[i], speed)) return;
+  // The same play: an end already told stays told.
+  if (SpriteRenderer.animationEndSeen[i] === start + 1) SpriteRenderer.animationEndSeen[i] = RETIME[0] + 1;
   SpriteRenderer.animationStart[i] = RETIME[0];
   SpriteRenderer.animationRate[i] = RETIME[1];
+}
+
+/** DX-GPUANIM: entity i's looping animation, now played once, finishes the cycle it is in (clockCycleStart). */
+function finishCycleAt(i) {
+  const fc = SpriteSheetRegistry.frameCountOf(SpriteRenderer.spritesheetId[i], SpriteRenderer.animationState[i]);
+  SpriteRenderer.animationStart[i] = clockCycleStart(SpriteRenderer.animationStart[i], SpriteRenderer.animationRate[i], fc);
 }
 
 /** setAnimationLoop. */
 export function setAnimationLoopAt(i, bits, loop) {
   if ((bits & HAS_SPRITE) === 0) return;
-  SpriteRenderer.loop[i] = loop ? 1 : 0;
+  const loopFlag = loop ? 1 : 0;
+  if (SpriteRenderer.loop[i] === 1 && loopFlag === 0) finishCycleAt(i);
+  SpriteRenderer.loop[i] = loopFlag;
 }
 
 /** setSpritesheet: an animated sprite from the sheet (a proxy sheet such as civil1), its animations by setAnimation. */
@@ -1253,15 +1267,20 @@ export function setAnimationAt(i, bits, animationName, loop) {
   const loopFlag = loop ? 1 : 0;
   if (SpriteRenderer.animationState[i] === animIndex && SpriteRenderer.loop[i] === loopFlag) return;
 
-  // DX-GPUANIM: another animation starts at its frame 0 (a loop flag alone changed keeps the clock).
+  // DX-GPUANIM: another animation starts at its frame 0; the same one keeps its clock (a loop played once from now
+  // finishes the cycle it is in).
   if (SpriteRenderer.animationState[i] !== animIndex) startAnimationAt(i);
+  else if (SpriteRenderer.loop[i] === 1 && loopFlag === 0) finishCycleAt(i);
   setAnimationStateAt(i, bits, animIndex);
   SpriteRenderer.loop[i] = loopFlag;
 }
 
 /** setAnimation on an entity with a DirectionalSprite: its directionless animation, or a plain one pinned. */
 function setDirectionalAnimation(i, spritesheetId, animationName, loop) {
-  SpriteRenderer.loop[i] = loop ? 1 : 0;
+  const loopFlag = loop ? 1 : 0;
+  // Another group or a pin restarts the clock after this; the same group keeps it (setAnimationAt's rule).
+  if (SpriteRenderer.loop[i] === 1 && loopFlag === 0) finishCycleAt(i);
+  SpriteRenderer.loop[i] = loopFlag;
   if (DirectionalSprite.setGroup(i, animationName)) return;
   if (!SpriteSheetRegistry.hasAnimation(SpriteSheetRegistry.getSpritesheetName(spritesheetId), animationName)) {
     DirectionalSprite.warnNoGroup(nameOf(i), i, animationName);

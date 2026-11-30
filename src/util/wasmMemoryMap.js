@@ -108,7 +108,7 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * - emitCollectorType, emitCollectorIndex, emitCollectorY: the main collector's rows (u8, i32, f32);
  * - emitProxy, emitFrameCount, emitFrameStart, emitFrameWidth, emitFrameHeight: the texture metadata as
  *   flat tables, written when it arrives (i32 per sheet and state, i32 and u16 per animation and frame);
- * - emitEnds, emitWarns: [entity, value] u32 pairs the kernel hands back; emitForeign: the rows it
+ * - emitWarns: [entity, value] u32 pairs the kernel hands back; emitForeign: the rows it
  *   leaves to the JS ([collector row, queue row] u32 pairs: rows after an Adobe root move down, W27);
  *   emitResults: its counts; emitTable: its column table (u32 byte offsets);
  * - emitPersistType, emitPersistEntity, emitPersistFrame, emitPersistAnim: the rows each queue buffer last
@@ -189,7 +189,6 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'emitFrameStart', owner: 'pre-render', bytes: EMIT_MAX_ANIMATIONS * 4 },
       { name: 'emitFrameWidth', owner: 'pre-render', bytes: EMIT_MAX_FRAMES * 2 },
       { name: 'emitFrameHeight', owner: 'pre-render', bytes: EMIT_MAX_FRAMES * 2 },
-      { name: 'emitEnds', owner: 'pre-render', bytes: n * 8 },
       { name: 'emitWarns', owner: 'pre-render', bytes: n * 8 },
       { name: 'emitForeign', owner: 'pre-render', bytes: n * 8 },
       { name: 'emitResults', owner: 'pre-render', bytes: 32 },

@@ -270,7 +270,6 @@ function emitLayout(r, entities, rows, customLayers, keyedParticles) {
     frameStartByte: r.emitFrameStart.byte,
     frameWidthByte: r.emitFrameWidth.byte,
     frameHeightByte: r.emitFrameHeight.byte,
-    endsByte: r.emitEnds.byte,
     warnsByte: r.emitWarns.byte,
     foreignByte: r.emitForeign.byte,
     resultsByte: r.emitResults.byte,

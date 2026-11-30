@@ -2,14 +2,16 @@
 // (src/util/animationClock.js, and wasm/preRenderEmit.c clock_units and sprite_frame float for float): the halves the
 // GPU record will hold, the rate, the units an anchor has run, the frame rule; the setters that keep the anchor (a new
 // animation restarts it, a speed change re-anchors it where it is or keeps it within 1/64, speed 0 freezes it, a turn
-// keeps it); and pre-render taking the frame from the clock, the same however often it emits.
+// keeps it, a loop played once from now finishes its cycle); the registry's frame counts the logic worker ends
+// animations by (phase 2, tests/node/animationEnd.test.js); and pre-render taking the frame from the clock, the same
+// however often it emits.
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  CLOCK_ENDED,
   CLOCK_MASK,
   CLOCK_RATE_MAX,
+  clockCycleStart,
   clockFrame,
   clockMsFor,
   clockNow,
@@ -76,15 +78,27 @@ test('the units an anchor has run: elapsed ms in 30 bits times its rate, its fro
   }
 });
 
-test('the frame: wrapped when it loops, held on its last when it plays once, its end said while its clock runs', () => {
-  assert.equal(clockFrame(13, true, 5, 0.01), 3);
-  assert.equal(CLOCK_ENDED[0], 0);
-  assert.equal(clockFrame(2, false, 4, 0.01), 2, 'before its end');
-  assert.equal(CLOCK_ENDED[0], 0);
-  assert.equal(clockFrame(13, false, 4, 0.01), 3, 'past its end');
-  assert.equal(CLOCK_ENDED[0], 1);
-  assert.equal(clockFrame(13, false, 4, 0), 3);
-  assert.equal(CLOCK_ENDED[0], 0, 'a frozen clock says no end');
+test('the frame: wrapped when it loops, held on its last when it plays once', () => {
+  assert.equal(clockFrame(13, true, 5), 3);
+  assert.equal(clockFrame(2, false, 4), 2, 'before its end');
+  assert.equal(clockFrame(13, false, 4), 3, 'past its end');
+});
+
+test('a loop played once from now: the start that finishes the cycle it is in, from the frame it shows', () => {
+  Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
+  try {
+    const rate = clockRate(0.2);
+    Time._setSimNow(1100);
+    // 13 frames run: frame 1 of a cycle of 4 shows, and still shows (or the next) from the new start.
+    const start = clockCycleStart(0, rate, 4);
+    assert.equal(clockUnits(1100, start, rate) % 4, clockUnits(1100, 0, rate) % 4);
+    assert.ok(clockUnits(1100, start, rate) < 4, 'in its first cycle again');
+    assert.equal(clockCycleStart(1000, rate, 4), 1000, 'in its first cycle: the clock stands');
+    assert.equal(clockCycleStart(13, 0, 4), 1, 'frozen: its units within one cycle');
+    assert.equal(clockCycleStart(777, rate, 1), 777, 'one frame: nothing to finish');
+  } finally {
+    Time.unbind();
+  }
 });
 
 // ── The setters ──
@@ -160,6 +174,27 @@ test('setAnimation restarts the clock for another animation, not for the same on
   setAnimationAt(0, HAS_SPRITE, 'jump', false);
   assert.equal(SpriteRenderer.animationStart[0], 2500, 'another animation starts at its frame 0');
   assert.equal(unitsOf(0, 2500), 0);
+});
+
+test("the registry's frame counts: a proxy's from its bigAtlas animation, 0 unknown, looked up again when sheets change", () => {
+  SpriteSheetRegistry.register('bigAtlas', { animations: { hero_run: ['a', 'b', 'c'], rock: ['rock'] } });
+  const bigAtlas = SpriteSheetRegistry.getSpritesheetId('bigAtlas');
+  const proxy = (frames) => {
+    SpriteSheetRegistry.registerProxy('hero', {
+      isProxy: true, targetSheet: 'bigAtlas', prefix: 'hero_', indexToName: { 0: 'run', 1: 'gone' },
+      animations: { run: { originalName: 'run', prefixedName: frames, index: 0 }, gone: { originalName: 'gone', prefixedName: 'hero_gone', index: 1 } },
+    });
+    return SpriteSheetRegistry.getSpritesheetId('hero');
+  };
+  const hero = proxy('hero_run');
+  assert.equal(SpriteSheetRegistry.frameCountOf(hero, 0), 3);
+  assert.equal(SpriteSheetRegistry.frameCountOf(hero, 0), 3, 'from the table');
+  assert.equal(SpriteSheetRegistry.frameCountOf(hero, 1), 0, 'no such bigAtlas animation');
+  assert.equal(SpriteSheetRegistry.frameCountOf(hero, 7), 0, 'no such animation');
+  assert.equal(SpriteSheetRegistry.frameCountOf(0, 0), 0, 'no sheet');
+  assert.equal(SpriteSheetRegistry.frameCountOf(bigAtlas, 1), 1, 'bigAtlas itself');
+  proxy('rock');
+  assert.equal(SpriteSheetRegistry.frameCountOf(hero, 0), 1, 'the sheet changed: looked up again');
 });
 
 test('a speed change re-anchors where the animation is, keeps a rate within 1/64, and 0 freezes it', () => {

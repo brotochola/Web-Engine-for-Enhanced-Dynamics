@@ -15,7 +15,7 @@ import { Transform } from '../../src/components/transform.js';
 import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
 import { depthFootCode } from '../../src/render/pixelDepth.js';
 import { CAMERA_TYPES, SPRITE_TILE_MODE } from '../../src/util/configDefaults.js';
-import { CLOCK_ENDED, clockFrame, clockUnits } from '../../src/util/animationClock.js';
+import { clockFrame, clockUnits } from '../../src/util/animationClock.js';
 import { LIGHT_GLOW_COMPACT_SPAN, LIGHT_GRADIENT_TEXTURE_RADIUS, lightGlowScale } from '../../src/util/utils.js';
 
 // As in preRenderWorker.js (that module installs its worker when it is imported, so it is not imported here).
@@ -366,14 +366,10 @@ function emitSpriteQueue(deltaTime, source) {
             if (globalAnimIdx !== undefined) {
                 const animFrameCount = this.animationFrameCount?.[globalAnimIdx] ?? 1;
                 if (srIsAnimated[idx] && animFrameCount > 1) {
-                    // DX-GPUANIM: the frame the clock shows now (the kernel's sprite_clock and frame rule); a play-once
-                    // animation holds its last frame and, while its clock runs on, reports its end each emit.
-                    const rate = srAnimRate[idx];
-                    const units = clockUnits(this._clockNow, srAnimStart[idx], rate);
-                    const frame = clockFrame(units, srLoop[idx] === 1, animFrameCount, rate);
-                    if (CLOCK_ENDED[0] === 1 && this._animEndByType[Transform.entityType[idx]] === 1) {
-                        this._spriteAnimationEnded(idx, animState);
-                    }
+                    // DX-GPUANIM: the frame the clock shows now (the kernel's clock_units and sprite_frame); a play-once
+                    // animation holds its last frame.
+                    const units = clockUnits(this._clockNow, srAnimStart[idx], srAnimRate[idx]);
+                    const frame = clockFrame(units, srLoop[idx] === 1, animFrameCount);
                     if (frame !== frameIndex[idx]) {
                         frameIndex[idx] = frame;
                         // Bounds may change (variable frame sizes)
@@ -865,12 +861,8 @@ function _advancePersistFrame(i, idx) {
     if (animFrameCount <= 1) return 0;
     const frameIndex = this.entityFrameIndex;
     // DX-GPUANIM: the full emit's clock and frame rule (a NaN speed holds the frame, N-65).
-    const rate = SpriteRenderer.animationRate[idx];
-    const units = clockUnits(this._clockNow, SpriteRenderer.animationStart[idx], rate);
-    const frame = clockFrame(units, SpriteRenderer.loop[idx] === 1, animFrameCount, rate);
-    if (CLOCK_ENDED[0] === 1 && this._animEndByType[Transform.entityType[idx]] === 1) {
-        this._spriteAnimationEnded(idx, animState);
-    }
+    const units = clockUnits(this._clockNow, SpriteRenderer.animationStart[idx], SpriteRenderer.animationRate[idx]);
+    const frame = clockFrame(units, SpriteRenderer.loop[idx] === 1, animFrameCount);
     if (frame === frameIndex[idx]) return 0;
     frameIndex[idx] = frame;
     const animStart = this.animationFrameStart?.[globalAnimIdx];

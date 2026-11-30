@@ -1685,11 +1685,8 @@ class PreRenderWorker extends AbstractWorker {
         this.entityFrameIndex = null;
         this._clockNow = 0;
         this._clockSim = new Float64Array(1);
-        // onAnimationEnd: types that define it, and the last (animation + 1,
-        // spawn generation) reported per entity, so a held last frame reports once.
+        // onAnimationEnd: types that define it (an Adobe clip's end; a sprite's is the logic worker's, DX-GPUANIM).
         this._animEndByType = new Uint8Array(0);
-        this._animEndAnim = new Uint16Array(0);
-        this._animEndGen = new Uint16Array(0);
         // DX-STATICSGEN (debug checks on): sprite statics written without their marks, named by the entity's class.
         this._staticsCheck = false;
         this._registeredClassList = [];
@@ -3258,27 +3255,9 @@ class PreRenderWorker extends AbstractWorker {
         let maxType = -1;
         for (let r = 0; r < list.length; r++) if (list[r].entityType > maxType) maxType = list[r].entityType;
         this._animEndByType = new Uint8Array(maxType + 1);
-        let any = false;
         for (let r = 0; r < list.length; r++) {
-            if (list[r].animationEnd) {
-                this._animEndByType[list[r].entityType] = 1;
-                any = true;
-            }
+            if (list[r].animationEnd) this._animEndByType[list[r].entityType] = 1;
         }
-        const n = any ? this.globalEntityCount | 0 : 0;
-        this._animEndAnim = new Uint16Array(n);
-        this._animEndGen = new Uint16Array(n);
-    }
-
-    /** Report once per (animation, spawn): the last frame is held, so this runs again every frame duration. */
-    _spriteAnimationEnded(idx, animState) {
-        if (idx >= this._animEndAnim.length) return;
-        const anim = (animState + 1) & 0xffff;
-        const gen = idx < Messages.spawnGen.length ? Messages.spawnGen[idx] : 0;
-        if (this._animEndAnim[idx] === anim && this._animEndGen[idx] === gen) return;
-        this._animEndAnim[idx] = anim;
-        this._animEndGen[idx] = gen;
-        Messages.sendSystem(idx, MESSAGE_ANIMATION_END, 0, animState);
     }
 
     /** A play-once Adobe clip reached its end (playing went 0, so this runs once per play). */
@@ -4532,12 +4511,6 @@ class PreRenderWorker extends AbstractWorker {
         const results = b.results;
         this._persistFramesMoved = results[1];
         this._persistFramesRepaired = results[2];
-        const ends = results[0];
-        const u32 = b.u32;
-        for (let k = 0, at = b.endsAt; k < ends; k++, at += 2) {
-            const idx = u32[at];
-            if (this._animEndByType[Transform.entityType[idx]] === 1) this._spriteAnimationEnded(idx, u32[at + 1]);
-        }
         return others;
     }
 
@@ -4611,11 +4584,6 @@ class PreRenderWorker extends AbstractWorker {
         const u32 = b.u32;
         // Rows the kernel lists are of a type whose columns are outside the memory: nothing would write them.
         if (results[3] > 0) return -1;
-        const ends = results[0];
-        for (let k = 0, at = b.endsAt; k < ends; k++, at += 2) {
-            const idx = u32[at];
-            if (this._animEndByType[Transform.entityType[idx]] === 1) this._spriteAnimationEnded(idx, u32[at + 1]);
-        }
         const warns = results[1];
         for (let k = 0, at = b.warnsAt; k < warns; k++, at += 2) this._emitWarn(u32[at], u32[at + 1]);
         this._emitTiledRows = results[2] !== 0;

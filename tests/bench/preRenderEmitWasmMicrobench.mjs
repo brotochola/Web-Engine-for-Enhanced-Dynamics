@@ -191,7 +191,6 @@ function regionList(tex) {
   col('tFrameStart', Int32Array, nAnims);
   col('tFrameW', Uint16Array, tex.meta.totalFrames);
   col('tFrameH', Uint16Array, tex.meta.totalFrames);
-  col('rEnds', Uint32Array, 2 * MAX_ITEMS);
   col('rWarns', Uint32Array, 2 * MAX_ITEMS);
   // [collector row, queue row] pairs (W27), and the kernel's eight counts.
   col('rForeign', Uint32Array, 2 * MAX_ITEMS);
@@ -399,7 +398,7 @@ export async function setupEmitKernel(opts = {}) {
     t[k] = value;
   };
   for (const name of ['cType', 'cIndex', 'cY', 'aFrame', 'aLastTex', 'tProxy', 'tFrameCount', 'tFrameStart',
-    'tFrameW', 'tFrameH', 'rEnds', 'rWarns', 'rForeign', 'rCounts', ...Object.keys(SPRITE_COLUMNS), ...Object.keys(CASTER_COLUMNS),
+    'tFrameW', 'tFrameH', 'rWarns', 'rForeign', 'rCounts', ...Object.keys(SPRITE_COLUMNS), ...Object.keys(CASTER_COLUMNS),
     ...Object.keys(DECO_COLUMNS)]) {
     at(name, regions[name].byte);
   }
@@ -450,12 +449,11 @@ export async function setupEmitKernel(opts = {}) {
   };
 
   const { emit_rows: emitRows } = await loadWasmKernel('preRenderEmit', KERNEL_URL, memory, ['emit_rows']);
-  const ends = new Uint32Array(buffer, regions.rEnds.byte, 2 * MAX_ITEMS);
   const results = new Uint32Array(buffer, regions.rCounts.byte, 4);
   const flags = () => F_SORT_KEY | F_Y_SORT | F_BOUNDS
     | (worker.renderQueueTileMode !== null && worker._tiledTileColumns.has(worker.renderQueueTileMode) ? F_TILES_DIRTY : 0);
   let declined = 0;
-  /** What a product wrapper does around the kernel: the JS emit when declined, then the ends and warnings. */
+  /** What a product wrapper does around the kernel: the JS emit when declined, then the warnings. */
   const emitWasm = (rows = count) => {
     if (opts.keyFrames) nextKeyFrame();
     tick();
@@ -463,11 +461,6 @@ export async function setupEmitKernel(opts = {}) {
     if (written === DECLINED) {
       declined++;
       return emitJsRaw();
-    }
-    const endsCount = results[0];
-    for (let k = 0; k < endsCount; k++) {
-      const idx = ends[2 * k];
-      if (worker._animEndByType[Transform.entityType[idx]] === 1) worker._spriteAnimationEnded(idx, ends[2 * k + 1]);
     }
     if (results[1] > 0) throw new Error(`${results[1]} missing textures in a fixture that has them all`);
     if (results[2] && worker.renderQueueTileMode !== null) worker._tiledTileColumns.add(worker.renderQueueTileMode);

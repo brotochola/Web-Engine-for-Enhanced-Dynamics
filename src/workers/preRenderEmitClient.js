@@ -34,7 +34,7 @@ export const EMIT_SLOTS = [
   'qX', 'qY', 'qScaleX', 'qScaleY', 'qRotC', 'qRotS', 'qAlpha', 'qTint', 'qTexture', 'qAnchorX', 'qAnchorY',
   'qType', 'qSortKey', 'qRepeatX', 'qRepeatY', 'qTileMode', 'qTileOffU', 'qTileOffV', 'qTileMulX',
   'qTileMulY', 'qShadowH', 'qShadowOffX', 'qShadowOffY',
-  'rEnds', 'rWarns', 'rForeign', 'rCounts',
+  'rWarns', 'rForeign', 'rCounts',
   'sDirty', 'pType', 'pEntity', 'pFrame', 'pAnim', 'aEntities',
   'aaActive', 'aaPlaying', 'aaRate', 'aaTime', 'aaLoop', 'aaAsset', 'aaClip',
   'aaScaleX', 'aaScaleY', 'aaAnchorX', 'aaAnchorY', 'aaRotC', 'aaRotS', 'aaAlpha', 'aaTint',
@@ -185,7 +185,6 @@ export async function bindPreRenderEmit(memory, emit) {
   const k = await loadWasmKernel('preRenderEmit', engineWasmUrl, memory, ['emit_rows', 'persist_frame', 'persist_take_dirty', 'persist_remember', 'persist_seen', 'adobe_advance']);
   const buffer = memory.buffer;
   const table = new Uint32Array(buffer, emit.tableByte, EMIT_SLOTS.length);
-  table[SLOT.rEnds] = emit.endsByte;
   table[SLOT.rWarns] = emit.warnsByte;
   table[SLOT.rForeign] = emit.foreignByte;
   table[SLOT.rCounts] = emit.resultsByte;
@@ -212,7 +211,6 @@ export async function bindPreRenderEmit(memory, emit) {
     results: new Uint32Array(buffer, emit.resultsByte, 8),
     // The lists are read by index up to the counts in results.
     u32: new Uint32Array(buffer),
-    endsAt: emit.endsByte >> 2,
     warnsAt: emit.warnsByte >> 2,
     foreignAt: emit.foreignByte >> 2,
     // E-177: the scene keys its main queue's frames (the resync header laid out): the emit writes the key column there.

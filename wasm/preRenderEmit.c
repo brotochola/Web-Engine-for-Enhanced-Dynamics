@@ -8,9 +8,8 @@
    ParticleComponent is (the particle memory, a region of this one); LiquidFun rows (type 7) when its render buffer
    is. Rows of other types (bullets, glows or particles whose component is elsewhere) are listed with the queue row
    they go to and left for the JS to write; a frame with a LiquidFun row whose buffer is elsewhere is declined
-   (0xffffffff) before anything is written. Play-once ends and missing animations come back as
-   lists too:
-   the end message, its entity-type filter and the warnings stay JS.
+   (0xffffffff) before anything is written. Missing animations come back as a list too: the warnings stay JS.
+   (DX-GPUANIM phase 2: a play-once end is the logic side's to hear, from the sprite's clock.)
    W27: an Adobe Animate root (type 6) expands into its pieces as _emitAdobePieces expands it, the frame
    resolved as _resolveAdobeFrameIndex resolves it, from AdobeAnimComponent and the asset directory the JS
    copies the registry's assets into (AdobeAsset); rows after it move down. Without those tables the frame is
@@ -42,7 +41,7 @@ enum {
   Q_X, Q_Y, Q_SCALE_X, Q_SCALE_Y, Q_ROT_C, Q_ROT_S, Q_ALPHA, Q_TINT, Q_TEXTURE, Q_ANCHOR_X, Q_ANCHOR_Y,
   Q_TYPE, Q_SORT_KEY, Q_REPEAT_X, Q_REPEAT_Y, Q_TILE_MODE, Q_TILE_OFF_U, Q_TILE_OFF_V, Q_TILE_MUL_X,
   Q_TILE_MUL_Y, Q_SHADOW_H, Q_SHADOW_OFF_X, Q_SHADOW_OFF_Y,
-  R_ENDS, R_WARNS, R_FOREIGN, R_COUNTS,
+  R_WARNS, R_FOREIGN, R_COUNTS,
   /* W4c: the sprites' dirty flags, the rows of the queue buffer being written as it last held them
      (type, entity, frame, animation state) and the length of the frame column (a value, not an offset). */
   S_DIRTY, P_TYPE, P_ENTITY, P_FRAME, P_ANIM, A_ENTITIES,
@@ -298,16 +297,13 @@ INLINE uint32_t clock_units(uint32_t now, uint32_t start, float rate) {
   return u < CLOCK_UNITS_MAX ? (uint32_t)u : (uint32_t)CLOCK_UNITS_MAX;
 }
 
-/* sprite_frame's answer for a play-once animation past its last frame while its clock runs (its end), or-ed in. */
-#define FRAME_ENDED 0x80000000u
-
-/* The frame of an animation of `fc` frames whose clock has run `units` (animationClock.js clockFrame), with FRAME_ENDED
-   for a play-once animation past its last frame while its clock runs. */
-INLINE uint32_t sprite_frame(uint32_t units, int loop, uint32_t fc, float rate) {
+/* The frame of an animation of `fc` frames whose clock has run `units` (animationClock.js clockFrame): wrapped when it
+   loops, held on its last frame when it plays once. Its end is the logic side's to hear (DX-GPUANIM phase 2: the logic
+   worker that ticks a sprite compares its clock with its frame count). */
+INLINE uint32_t sprite_frame(uint32_t units, int loop, uint32_t fc) {
   /* An i32.rem_u: through a double division and back (exact here) the emit was 16 % slower in Chrome. */
   if (loop) return units % fc;
-  if (units < fc) return units;
-  return (fc - 1u) | (rate > 0.0f ? FRAME_ENDED : 0u);
+  return units < fc ? units : fc - 1u;
 }
 
 /* Everything emit_rows reads, loaded from the table once (the stores may alias the table as far as the
@@ -371,7 +367,7 @@ typedef struct {
   /* E-312: the change frames (0 when the scene has none: this frame's changes alone mark a key) and the frames. */
   uint32_t *kChange, *dChange, *lfChange;
   uint32_t kFrame, kSince, kAll, kSkip;
-  uint32_t *ends, *warns;
+  uint32_t *warns;
   const uint16_t *aaAsset, *aaClip;
   const float *aaTime;
   const uint8_t *aaLoop;
@@ -404,7 +400,7 @@ typedef struct {
   double poseAlpha;
   int sortKey, ySort, tilesDirty, bounds;
   double deltaSeconds, zoomAlpha, band;
-  uint32_t nEnds, nWarns, tiled;
+  uint32_t nWarns, tiled;
 } Emit;
 
 INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSeconds, double zoomAlpha, double band) {
@@ -505,7 +501,6 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->kSince = t[K_SINCE];
   e->kAll = e->kSince == 0;
   e->kSkip = t[K_SKIP];
-  e->ends = PTR(uint32_t, R_ENDS);
   e->warns = PTR(uint32_t, R_WARNS);
   e->aaAsset = PTR(const uint16_t, AA_ASSET);
   e->aaClip = PTR(const uint16_t, AA_CLIP);
@@ -601,7 +596,6 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->deltaSeconds = deltaSeconds;
   e->zoomAlpha = zoomAlpha;
   e->band = band;
-  e->nEnds = 0;
   e->nWarns = 0;
   e->tiled = 0;
 }
@@ -747,17 +741,9 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
     const int known = (uint32_t)g < e->nAnims;
     const int32_t fc = known ? e->frameCount[g] : 1;
     if (e->sAnimated[idx] && fc > 1) {
-      /* DX-GPUANIM: the frame the clock shows now (clock_units, sprite_frame); a play-once animation holds its last frame
-         and, while its clock runs on, reports its end each emit (the JS sends it once per animation and spawn). */
-      const float rate = e->sRate[idx];
-      const uint32_t units = clock_units(e->clockNow, e->sStart[idx], rate);
-      const uint32_t taken = sprite_frame(units, e->sLoop[idx] == 1, (uint32_t)fc, rate);
-      const uint32_t frame = taken & ~FRAME_ENDED;
-      if (taken & FRAME_ENDED) {
-        e->ends[2 * e->nEnds] = (uint32_t)idx;
-        e->ends[2 * e->nEnds + 1] = anim;
-        e->nEnds++;
-      }
+      /* DX-GPUANIM: the frame the clock shows now (clock_units, sprite_frame). */
+      const uint32_t units = clock_units(e->clockNow, e->sStart[idx], e->sRate[idx]);
+      const uint32_t frame = sprite_frame(units, e->sLoop[idx] == 1, (uint32_t)fc);
       if (frame != e->aFrame[idx]) {
         e->aFrame[idx] = (uint16_t)frame;
         texMoved = 1;
@@ -1444,7 +1430,7 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
       w++;
     }
   }
-  counts[0] = e.nEnds;
+  counts[0] = 0; /* was the play-once ends' count: DX-GPUANIM phase 2 gave the ends to the logic side */
   counts[1] = e.nWarns;
   counts[2] = e.tiled;
   counts[3] = nForeign;
@@ -1521,8 +1507,8 @@ INLINE int32_t global_anim(const int32_t *proxy, uint32_t nSheets, uint32_t shee
    E-557: on a keyed queue a hit then writes the sprites' keys and marks. With F_SEEN and no F_MARKS, a frame whose
    sprites carry no keyed flag leaves them: this buffer's keys stand without a mark, and each sprite's last emitted frame
    (K_CHANGE's third word) stays behind until persist_seen or the next pass over the keys.
-   Returns PERSIST_MISS or the rows of other types; R_COUNTS gets [play-once ends ([entity, state] pairs in
-   R_ENDS), sprites whose frame moved, repairs, whether the keys were written, the rows marked, whether a flag was
+   Returns PERSIST_MISS or the rows of other types; R_COUNTS gets [0 (the play-once ends' slot, DX-GPUANIM phase 2),
+   sprites whose frame moved, repairs, whether the keys were written, the rows marked, whether a flag was
    taken]. */
 /* `keyed` a constant, a copy of the walk each: its test in the row loop cost the frames without keys 6 to 16 % (E-557). */
 INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t flags, double deltaSeconds,
@@ -1579,7 +1565,6 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   const int32_t *pEntity = PTR(const int32_t, P_ENTITY);
   uint16_t *pFrame = PTR(uint16_t, P_FRAME);
   const uint16_t *pAnim = PTR(const uint16_t, P_ANIM);
-  uint32_t *ends = PTR(uint32_t, R_ENDS);
   uint32_t *animated = PTR(uint32_t, R_FOREIGN);
   uint32_t *counts = PTR(uint32_t, R_COUNTS);
 
@@ -1661,7 +1646,6 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
 
   /* Every row passed: the clocks' frames, in row order. */
   uint32_t moved = 0;
-  uint32_t nEnds = 0;
   for (uint32_t a = 0; a < nAnimated; a++) {
     const uint32_t i = animated[a];
     const int32_t idx = cIndex[i];
@@ -1671,15 +1655,8 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
     const int32_t fc = (uint32_t)g < nAnims ? frameCount[g] : 1;
     if (fc <= 1) continue;
     /* DX-GPUANIM: the full emit's clock (clock_units, sprite_frame). */
-    const float rate = sRate[idx];
-    const uint32_t units = clock_units(clockNow, sStart[idx], rate);
-    const uint32_t taken = sprite_frame(units, sLoop[idx] == 1, (uint32_t)fc, rate);
-    const uint32_t frame = taken & ~FRAME_ENDED;
-    if (taken & FRAME_ENDED) {
-      ends[2 * nEnds] = (uint32_t)idx;
-      ends[2 * nEnds + 1] = anim;
-      nEnds++;
-    }
+    const uint32_t units = clock_units(clockNow, sStart[idx], sRate[idx]);
+    const uint32_t frame = sprite_frame(units, sLoop[idx] == 1, (uint32_t)fc);
     if (frame == aFrame[idx]) continue;
     aFrame[idx] = (uint16_t)frame;
     const int32_t tex = frameStart[g] + (int32_t)frame;
@@ -1741,7 +1718,7 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
       qKey[i] = (uint32_t)idx | (c << 31) | (texOnly ? (KEY_CHANGED | KEY_TEX_ONLY) : 0u);
     }
   }
-  counts[0] = nEnds;
+  counts[0] = 0; /* was the play-once ends' count: DX-GPUANIM phase 2 gave the ends to the logic side */
   counts[1] = moved;
   counts[2] = repaired;
   counts[3] = (uint32_t)keys;

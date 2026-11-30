@@ -108,7 +108,6 @@ test('with the emit spec, the component blocks and the emit state are regions ap
     ['frameStart', e.frameStartByte, EMIT_MAX_ANIMATIONS * 4],
     ['frameWidth', e.frameWidthByte, EMIT_MAX_FRAMES * 2],
     ['frameHeight', e.frameHeightByte, EMIT_MAX_FRAMES * 2],
-    ['ends', e.endsByte, MAX * 8],
     ['warns', e.warnsByte, MAX * 8],
     ['foreign', e.foreignByte, MAX * 4],
     ['results', e.resultsByte, 16],
