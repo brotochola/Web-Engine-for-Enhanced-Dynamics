@@ -154,6 +154,9 @@ function makeBatchViews() {
     // E-82: the queue's staticGen column, or null (a queue whose statics are not counted).
     staticGen: null,
     key: null,
+    // DX-GPUANIM phase 4: the keyed queue's animation records (null: a queue without them packs its textures).
+    animStart: null,
+    animWord: null,
   };
 }
 
@@ -191,6 +194,7 @@ import { packSpriteLayer } from '../render/packSpriteLayer.js';
 import { GPU_KEYED_ROW_WORDS, bindGpuPack } from '../render/gpuPackClient.js';
 import { createStaticsScatterGl, scatterStaticsGl } from '../render/webgl/staticsScatterGl.js';
 import { poseBlockFloats } from '../render/spriteIndexed.js';
+import { AnimClipTable } from '../render/animClipTable.js';
 import { createStaticsScatterGpu, scatterStaticsGpu } from '../render/webgpu/staticsScatterGpu.js';
 import { createPrivateArena } from '../render/sharedCopy.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
@@ -411,6 +415,9 @@ class PixiRenderer extends AbstractWorker {
     this._gpuParticleBatches = [];
     // WebGL: the rings' record textures, made and filled here (E-157); null until the first GPU particle layer.
     this._gpuRecordTextureOps = null;
+    // DX-GPUANIM phase 4: the clip table the sprite programs read keyed sprites' animation records with (animClipTable.js),
+    // made with the entities batch.
+    this._animClips = null;
     // GPU particle groups among the entities (gpuParticleProxies.js): the sortWithEntities layers by id, as
     // { layerId, cl, batch, regions }, the entities batch in chunks, and the frame's entries. Pre-render's split
     // halves when it packs the entities; Pixi's own half and collector when Pixi packs them.
@@ -519,6 +526,9 @@ class PixiRenderer extends AbstractWorker {
     this.renderQueuePoseReadyBuffers = [null, null];
     // E-197: each queue buffer's latency stamp, the one of the queue drawn, and the meter.
     this.renderQueueStampBuffers = [null, null];
+    // DX-GPUANIM phase 4: each queue slot's animation clock, and the one of the frame read (_setReadBuffer).
+    this.renderQueueAnimClockBuffers = [null, null];
+    this._queueAnimClock = 0;
     this._queueStamp = 0;
     this._lagMeter = new LagMeter();
 
@@ -767,6 +777,9 @@ class PixiRenderer extends AbstractWorker {
     this.renderQueueStaticGen = null;
     // E-177: the rows' statics keys (renderQueueLayout's key), which the keyed frames pack by.
     this.renderQueueKey = null;
+    // DX-GPUANIM phase 4: the keyed queue's animation records (renderQueueLayout's animStart, animWord).
+    this.renderQueueAnimStart = null;
+    this.renderQueueAnimWord = null;
     this._loggedSwapchainBind = false;
     this._renderQueueBindSrc = null;
     this._pixiLayerPack = null;
@@ -818,6 +831,8 @@ class PixiRenderer extends AbstractWorker {
     this.renderQueueShadowOffY = buffer.shadowOffY;
     this.renderQueueStaticGen = buffer.staticGen || null;
     this.renderQueueKey = buffer.key || null;
+    this.renderQueueAnimStart = buffer.animStart || null;
+    this.renderQueueAnimWord = buffer.animWord || null;
     this.renderQueueType = buffer.type;
     this.renderQueueSortKey = buffer.sortKey;
     this._sortKeyU32 = this._sortKeyU32ByBuf[bufferIdx];
@@ -825,6 +840,10 @@ class PixiRenderer extends AbstractWorker {
     this.renderQueuePoseReady = this.renderQueuePoseReadyBuffers[bufferIdx];
     const stampView = this.renderQueueStampBuffers[bufferIdx];
     this._queueStamp = stampView ? stampView[0] : 0;
+    const clockView = this.renderQueueAnimClockBuffers[bufferIdx];
+    this._queueAnimClock = clockView ? clockView[0] : 0;
+    // DX-GPUANIM phase 4: the GPU picks keyed sprites' frames at the clock this frame's were picked at.
+    if (this._animClips !== null) this._animClips.setNow(this._queueAnimClock);
     this._gpuQueueRead = this.gpuQueueBuffers ? this.gpuQueueBuffers[bufferIdx] : null;
   }
 
@@ -1213,6 +1232,8 @@ class PixiRenderer extends AbstractWorker {
     q.shadowOffY = src.shadowOffY || null;
     q.staticGen = src.staticGen || null;
     q.key = src.key || null;
+    q.animStart = src.animStart || null;
+    q.animWord = src.animWord || null;
   }
 
   _bindRenderQueueTo(q, count) {
@@ -1243,6 +1264,8 @@ class PixiRenderer extends AbstractWorker {
     src.shadowOffY = this.renderQueueShadowOffY;
     src.staticGen = this.renderQueueStaticGen;
     src.key = this.renderQueueKey;
+    src.animStart = this.renderQueueAnimStart;
+    src.animWord = this.renderQueueAnimWord;
     this._bindSpriteQueue(q, src, count);
   }
 
@@ -1682,6 +1705,8 @@ class PixiRenderer extends AbstractWorker {
   /** After the atlas loads: the texture tables rebuilt (assets.rebuildTextureLut), and every batch pointed at them. */
   rebuildInstancedTextureLut() {
     this.assets.rebuildTextureLut();
+    // DX-GPUANIM phase 4: the atlas's clips in the clip table.
+    if (this._animClips !== null) this._animClips.setClips(this.assets.animationFrameStart, this.assets.animationFrameCount);
     const src = this.assets.resolveAtlasSource();
     if (this.entitiesBatch) {
       this.entitiesBatch.setAtlasSource(src);
@@ -1710,6 +1735,35 @@ class PixiRenderer extends AbstractWorker {
    * WebGL's GPU particle record textures (E-157): RGBA32UI, seven texels a record, filled with raw GL as the lookups
    * are. Pixi only binds them: their upload method is 'unknown', so it never sends or reallocates them itself.
    */
+  /**
+   * DX-GPUANIM phase 4: the clip table (animClipTable.js), made on first use with the atlas's clips: on WebGL an RGBA32UI
+   * texture through the record textures' helper and the clock as a uniform group; on WebGPU a storage buffer. A grown table re-points the entities batch's programs.
+   * @returns {AnimClipTable}
+   */
+  _animClipTable() {
+    if (this._animClips !== null) return this._animClips;
+    const ops = this._useWebGpu
+      ? {
+          webgpu: true,
+          makeBuffer: (bits, label) => {
+            const buffer = new Buffer({ data: bits, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, label });
+            buffer.autoGarbageCollect = false;
+            return buffer;
+          },
+        }
+      : {
+          webgpu: false,
+          make: (bits, width, rows, label) => this._gpuRecordTexture().make(bits, width, rows, label),
+          upload: (source, bits, width, rows) => this._gpuRecordRowsGl(source, bits, width, rows, 0, -1),
+          clock: new UniformGroup({ uAnimNowMs: { value: 0, type: 'i32' } }),
+        };
+    this._animClips = new AnimClipTable(ops, (source) => {
+      if (this.entitiesBatch) this.entitiesBatch.setAnimClips(source);
+    });
+    if (this.assets.animationFrameStart) this._animClips.setClips(this.assets.animationFrameStart, this.assets.animationFrameCount);
+    return this._animClips;
+  }
+
   _gpuRecordTexture() {
     if (this._gpuRecordTextureOps !== null) return this._gpuRecordTextureOps;
     const gl = this.pixiApp?.renderer?.gl;
@@ -2185,6 +2239,9 @@ class PixiRenderer extends AbstractWorker {
       depthFaces: facesDepth,
       // E-496: each frame's window in the twin page, for every program of the batch that reads it.
       mapsTable: this.assets.mapsTableSourceOrEmpty(),
+      // DX-GPUANIM phase 4: the clip table, for every program of the batch that reads the statics.
+      animClips: indexed ? this._animClipTable().source : null,
+      animClock: indexed ? this._animClipTable().clock : null,
       // E-500: whether some frame of that table has heights (after it, which builds the table).
       heightFrames: this.assets.mapsTableHeights,
       // N-299: walls whose light is drawn under the canvas's size, where the entities write no depth (a flat view): they
@@ -4217,6 +4274,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         this.renderQueueCameraBuffers[bufIdx] = camViews ? camViews.camera : null;
         this.renderQueuePoseReadyBuffers[bufIdx] = camViews ? camViews.poseReady : null;
         this.renderQueueStampBuffers[bufIdx] = camViews ? camViews.stamp : null;
+        this.renderQueueAnimClockBuffers[bufIdx] = camViews ? camViews.animClock : null;
       }
 
       // Set initial read buffer (frame 0 uses buffer 0)

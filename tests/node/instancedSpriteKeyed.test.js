@@ -173,10 +173,12 @@ async function setup(seed) {
         const at = u * GPU_KEYED_ROW_WORDS;
         tex.texels.set(updates.subarray(at, at + GPU_INDEXED_STATIC_FLOATS), updates[at + GPU_KEYED_KEY_WORD] * GPU_INDEXED_STATIC_FLOATS);
       }
-      // E-189: a texture update writes its row's texture word alone (the second texel's blue channel).
+      // E-189: a texture update writes its row's words 4 and 6 alone (the second texel's red and blue channels;
+      // DX-GPUANIM phase 4: an animation record or the depth term and the texture).
       for (let u = 0; u < texCount; u++) {
         const at = u * GPU_KEYED_TEX_WORDS;
-        tex.texels[texUpdates[at] * GPU_INDEXED_STATIC_FLOATS + TEX_WORD] = texUpdates[at + 1];
+        tex.texels[texUpdates[at] * GPU_INDEXED_STATIC_FLOATS + 4] = texUpdates[at + 1];
+        tex.texels[texUpdates[at] * GPU_INDEXED_STATIC_FLOATS + TEX_WORD] = texUpdates[at + 2];
       }
       tex.scatters.push(count + texCount);
       tex.texScattered += texCount;

@@ -154,7 +154,7 @@ test('E-378: with pixel depth the G-buffer pass is two programs, each sending th
     assert.equal(count(pixel, 'gl_Position.z'), 0);
     // The indexed form fetches its statics before the cull reads its texture.
     const indexed = spriteIndexedVertex(vertex);
-    assert.ok(indexed.indexOf('aInstTexId = uintBitsToFloat(weedS1.z);') < indexed.indexOf('bool gbufVertex'));
+    assert.ok(indexed.indexOf('aInstTexId = weedAnimTex(weedS1);') < indexed.indexOf('bool gbufVertex'));
     // WGSL: the vertex program's module writes position.z and no frag_depth; the per-pixel one keeps frag_depth.
     for (const source of [faceMapWgsl(words, { gbuf: true, unshaded: true }), spriteIndexedWgsl(faceMapWgsl(words, { gbuf: true }))]) {
       const wv = gbufDepthWgsl(source, { faces, split: GBUF_SPLIT_VERTEX });

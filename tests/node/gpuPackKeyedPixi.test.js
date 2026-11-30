@@ -126,6 +126,8 @@ async function bindPixi(px, scene, webgpu) {
   px._gpuRecordTexture = () => ({
     maxSize: 16384,
     make(bits, width, height, label) {
+      // DX-GPUANIM phase 4: the clip table (animClipTable.js) is made here too; this fake follows the statics.
+      if (label === 'weed-anim-clips') return new TextureSource({ width, height, label });
       tex.made.push({ width, height, label });
       tex.texels = Uint32Array.from(bits.subarray(0, width * height * 4));
       return new TextureSource({ width, height, label });

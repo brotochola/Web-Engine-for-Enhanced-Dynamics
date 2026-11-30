@@ -112,8 +112,9 @@ async function setup(seed) {
   const held = alloc(Uint32Array, HELD_KEYS * GPU_KEYED_HELD_WORDS);
   // E-193: the pack's marks, a bit a queue row.
   const marks = alloc(Uint32Array, keyedMarksBytes(N) / 4);
-  // E-361: the held texture words apart (a u32 a key), for the tests that give the pack them (keyed.heldTexByte).
-  const heldTex = alloc(Uint32Array, HELD_KEYS);
+  // E-361: the held texture words apart (DX-GPUANIM phase 4: two u32 a key, words 6 and 4), for the tests that give the
+  // pack them (keyed.heldTexByte).
+  const heldTex = alloc(Uint32Array, 2 * HELD_KEYS);
   const tableByte = (top = (top + 63) & ~63);
   top += 4 * 32 * 4;
   const indexByte = (top = (top + 63) & ~63);
@@ -195,10 +196,10 @@ function checkPack(s, label, opts, cap) {
     const keyless = ((raw & ~KEY_FLAGS) >>> 0) >= KEY_BASE;
     const slot = slotOf(k);
     if (texOn && !keyless && (raw & GPU_KEYED_TEX_ONLY) !== 0) {
-      // Its row and its texture's float bits, as the split pack packs the texture.
+      // Its row, its word 4 (the depth term 0: no record here) and its texture's float bits, as the split pack packs it.
       const rec = s.texUpdates.subarray(tu * GPU_KEYED_TEX_WORDS, (tu + 1) * GPU_KEYED_TEX_WORDS);
       if (rec[0] !== slot) assert.fail(`${label}: slot ${k}'s texture update row ${rec[0]}, not ${slot}`);
-      if (rec[1] !== ss[k * GPU_STATIC_FLOATS + TEX]) assert.fail(`${label}: slot ${k}'s texture update`);
+      if (rec[1] !== 0 || rec[2] !== ss[k * GPU_STATIC_FLOATS + TEX]) assert.fail(`${label}: slot ${k}'s texture update`);
       tu++;
       continue;
     }
@@ -478,7 +479,7 @@ function heldFrame(s, opts, cap, texOn, held) {
       send = true;
     } else if (send && texOn && (raw & GPU_KEYED_TEX_ONLY) !== 0) {
       const w = ss[k * GPU_STATIC_FLOATS + TEX];
-      if (held[key * GPU_KEYED_HELD_WORDS + TEX] !== w) texs.push(key, w);
+      if (held[key * GPU_KEYED_HELD_WORDS + TEX] !== w || held[key * GPU_KEYED_HELD_WORDS + DEPTH] !== 0) texs.push(key, 0, w);
       send = false;
     }
     if (!send) continue;
@@ -486,14 +487,18 @@ function heldFrame(s, opts, cap, texOn, held) {
     for (let j = 0; j < GPU_STATIC_FLOATS; j++) w[j] = j === DEPTH ? 0 : ss[k * GPU_STATIC_FLOATS + j];
     let diff = 0;
     for (let j = 0; j < GPU_KEYED_HELD_WORDS; j++) if (w[j] !== held[key * GPU_KEYED_HELD_WORDS + j]) diff |= 1 << j;
-    if (texOn && diff === 1 << TEX) {
-      texs.push(key, w[TEX]);
+    // DX-GPUANIM phase 4: words 4 and 6 alone differ: a texture update of both.
+    if (texOn && diff !== 0 && (diff & ~((1 << TEX) | (1 << DEPTH))) === 0) {
+      texs.push(key, w[DEPTH], w[TEX]);
     } else if (diff !== 0) {
       ups.push(...w, key, 0, 0, 0);
       held.set(w, key * GPU_KEYED_HELD_WORDS);
     }
   }
-  for (let t = 0; t < texs.length; t += 2) held[texs[t] * GPU_KEYED_HELD_WORDS + TEX] = texs[t + 1];
+  for (let t = 0; t < texs.length; t += GPU_KEYED_TEX_WORDS) {
+    held[texs[t] * GPU_KEYED_HELD_WORDS + DEPTH] = texs[t + 1];
+    held[texs[t] * GPU_KEYED_HELD_WORDS + TEX] = texs[t + 2];
+  }
   return { n, ups: Uint32Array.from(ups), texs: Uint32Array.from(texs) };
 }
 
@@ -503,7 +508,12 @@ function heldFrame(s, opts, cap, texOn, held) {
  */
 function heldAsOne(s) {
   const h = Uint32Array.from(s.held);
-  if (s.keyed.heldTexByte > 0) for (let k = 0; k < HELD_KEYS; k++) h[k * GPU_KEYED_HELD_WORDS + TEX] = s.heldTex[k];
+  if (s.keyed.heldTexByte > 0) {
+    for (let k = 0; k < HELD_KEYS; k++) {
+      h[k * GPU_KEYED_HELD_WORDS + TEX] = s.heldTex[2 * k];
+      h[k * GPU_KEYED_HELD_WORDS + DEPTH] = s.heldTex[2 * k + 1];
+    }
+  }
   return h;
 }
 

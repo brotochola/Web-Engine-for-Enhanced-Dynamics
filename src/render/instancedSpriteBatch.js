@@ -62,6 +62,7 @@ import {
   GBUF_STATICS_MARK, POSE_ROW_FLOATS, POSE_TEX_TEXELS, STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW, poseBlockFloats,
   spriteIndexedVertex, spriteIndexedWgsl, spriteRowsWgsl, staticsTextureHeight,
 } from './spriteIndexed.js';
+import { ANIM_RECORD } from './animRecord.js';
 import { GBUF_FOOT_NONE } from './gbufWord.js';
 import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../util/wasmMemoryMap.js';
 
@@ -511,6 +512,8 @@ export class InstancedSpriteBatch {
     gbuf = false,
     opaquePass = null,
     mapsTable = null,
+    animClips = null,
+    animClock = null,
     depthFaces = false,
     heightFrames = true,
     stencilMark = false,
@@ -796,6 +799,14 @@ export class InstancedSpriteBatch {
     this.pixelDepthOn = this._pixelDepth !== null;
     // E-496: the maps table every reader of the twin page binds (uMapsLut); an empty texture reads as no maps.
     this._mapsTable = mapsTable || Texture.EMPTY.source;
+    // DX-GPUANIM phase 4: the clip table (animClipTable.js) every program that reads the statics binds (uAnimClips): the
+    // GPU picks a keyed sprite's frame from its animation record with it. The keyed rows' shaders made for the shadow maps
+    // (makeKeyedRowsShader), which setAnimClips re-points with the batch's own.
+    this._animClips = animClips;
+    this._animClock = animClock;
+    // The resources the statics' readers add: the table, and on WebGL the clock's uniform group.
+    this._animRes = animClips ? (animClock ? { uAnimClips: animClips, animClock } : { uAnimClips: animClips }) : {};
+    this._keyedRowsShaders = [];
     // DX-FACEDEPTH: whether the depth programs read faces (setDepthFaces): a face's plane depth from its vertices, the
     // depth continuous, and the opaque pass in two programs (E-378): the frames with heights write gl_FragDepth, the
     // vertex-depth twins (plain, indexed, by row) and their mesh (vdepthMesh, right before the batch's own) the others.
@@ -1272,6 +1283,7 @@ export class InstancedSpriteBatch {
       uTexLut: r.uTexLut,
       uniforms: r.uniforms,
       uStatics: this._staticsSource,
+      ...this._animRes,
       uPoses: this._poseSource,
     };
     if (this._pixelDepth) {
@@ -1678,6 +1690,7 @@ export class InstancedSpriteBatch {
     }
     if (statics !== null) {
       out.uStatics = statics;
+      Object.assign(out, this._animRes);
       if (r.uPoses) out.uPoses = r.uPoses;
     }
     return out;
@@ -1714,6 +1727,7 @@ export class InstancedSpriteBatch {
       uTexLut: r.uTexLut,
       uniforms: r.uniforms,
       uStatics: this._staticsSource,
+      ...this._animRes,
     };
     if (this._pixelDepth) {
       resources.uMaps = this._pixelDepth.maps;
@@ -1792,6 +1806,7 @@ export class InstancedSpriteBatch {
       uTexLut: r.uTexLut,
       uniforms: r.uniforms,
       uStatics: this._staticsSource,
+      ...this._animRes,
     };
     if (rows) resources.uPoses = this._poseSource;
     if (depth) {
@@ -1872,7 +1887,7 @@ export class InstancedSpriteBatch {
         glProgram: glProgramFrom(GlProgram, opaqueRowVertex(this._colorRowVertex, true), opaqueFragment(this._colorFragment),
           `${name}-opaque-rows`),
         resources: {
-          uTexture: rr.uTexture, uSampler: rr.uSampler, uTexLut: rr.uTexLut, uniforms: rr.uniforms, uStatics: rr.uStatics, uPoses: rr.uPoses,
+          uTexture: rr.uTexture, uSampler: rr.uSampler, uTexLut: rr.uTexLut, uniforms: rr.uniforms, uStatics: rr.uStatics, ...this._animRes, uPoses: rr.uPoses,
         },
       });
     }
@@ -1906,7 +1921,7 @@ export class InstancedSpriteBatch {
       this._opInnerRowShader = new Shader({
         glProgram: glProgramFrom(GlProgram, rows, color, `${name}-opaque-rows-inner`),
         resources: {
-          uTexture: rr.uTexture, uSampler: rr.uSampler, uTexLut: rr.uTexLut, uniforms: rr.uniforms, uStatics: rr.uStatics, uPoses: rr.uPoses,
+          uTexture: rr.uTexture, uSampler: rr.uSampler, uTexLut: rr.uTexLut, uniforms: rr.uniforms, uStatics: rr.uStatics, ...this._animRes, uPoses: rr.uPoses,
           uOpRects: this._opRectSource,
         },
       });
@@ -1970,7 +1985,7 @@ export class InstancedSpriteBatch {
       const rows = this.posesByRow;
       const vertex = opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(this._colorIndexedWgsl, true), { poseBlock: rows ? this._poseBlock : 0 });
       const resources = {
-        uTexture: ir.uTexture, uSampler: ir.uSampler, uTexLut: ir.uTexLut, uniforms: ir.uniforms, uStatics: ir.uStatics,
+        uTexture: ir.uTexture, uSampler: ir.uSampler, uTexLut: ir.uTexLut, uniforms: ir.uniforms, uStatics: ir.uStatics, ...this._animRes,
         uOpPoses: this._buffers[0], uOpSlots: this._slotBuffers[0],
       };
       if (rows) resources.uPoses = this._poseSource;
@@ -2933,7 +2948,7 @@ export class InstancedSpriteBatch {
     const group = aux.shader.resources.uniforms;
     if (group && typeof group.update === 'function' && !this._faceGroups.includes(group)) this._faceGroups.push(group);
     if (this._indexedShader !== null) {
-      const indexedResources = { ...resources, uStatics: this._indexedShader.resources.uStatics };
+      const indexedResources = { ...resources, uStatics: this._indexedShader.resources.uStatics, ...this._animRes };
       const indexedName = `${name}-indexed`;
       aux.indexed = new Shader(
         this._useWebGpu
@@ -2955,7 +2970,7 @@ export class InstancedSpriteBatch {
     }
     if (this._rowShader !== null) {
       // E-201: over a by-row keyed frame; E-567: on WebGPU the indexed program's WGSL drawn by queue row.
-      const rowResources = { ...resources, uStatics: this._staticsSource, uPoses: this._poseSource };
+      const rowResources = { ...resources, uStatics: this._staticsSource, ...this._animRes, uPoses: this._poseSource };
       aux.row = new Shader(
         this._useWebGpu
           ? {
@@ -3101,6 +3116,15 @@ export class InstancedSpriteBatch {
       const at = k * GPU_KEYED_ROW_WORDS;
       const s = U[at + GPU_KEYED_KEY_WORD];
       if (s >= max) continue;
+      // DX-GPUANIM phase 4: an animation record: the keyed caster rows carry its frame (gpuPack.c casters_keyed_scan), so
+      // the copy keeps its scale and no texture (-1), and the slot stays a candidate for columns.
+      if ((U[at + 6] & ANIM_RECORD) !== 0) {
+        if (!all) S[s] = 1;
+        M[s * 3] = -1;
+        M[s * 3 + 1] = UF[at];
+        M[s * 3 + 2] = UF[at + 1];
+        continue;
+      }
       const tex = UF[at + 6];
       if (!all) {
         const t = tex | 0;
@@ -3115,9 +3139,14 @@ export class InstancedSpriteBatch {
     const T = this._keyTexUpdates;
     const TF = this._keyTexUpdatesF;
     for (let k = 0; k < nt; k++) {
-      const s = T[2 * k];
+      const s = T[k * GPU_KEYED_TEX_WORDS];
       if (s >= max) continue;
-      const tex = TF[2 * k + 1];
+      if ((T[k * GPU_KEYED_TEX_WORDS + 2] & ANIM_RECORD) !== 0) {
+        if (!all) S[s] = 1;
+        M[s * 3] = -1;
+        continue;
+      }
+      const tex = TF[k * GPU_KEYED_TEX_WORDS + 2];
       if (!all) {
         const t = tex | 0;
         const c = t >= 0 && t < ids ? C[t] : 0;
@@ -3137,7 +3166,31 @@ export class InstancedSpriteBatch {
    */
   makeKeyedRowsShader(program, resources) {
     if (!this.keyed || !program) return null;
-    return new Shader({ ...program, resources: { ...resources, uStatics: this._staticsSource } });
+    const shader = new Shader({ ...program, resources: { ...resources, uStatics: this._staticsSource, ...this._animRes } });
+    this._keyedRowsShaders.push(shader);
+    return shader;
+  }
+
+  /**
+   * DX-GPUANIM phase 4: a new clip table (animClipTable.js: it grew) for every program of the batch that reads the statics,
+   * and the shadow maps' keyed rows shaders it made.
+   * @param {object} source
+   */
+  setAnimClips(source) {
+    if (!source || source === this._animClips) return;
+    this._animClips = source;
+    this._animRes = this._animClock ? { uAnimClips: source, animClock: this._animClock } : { uAnimClips: source };
+    const list = [this.shader, this._indexedShader, this._rowShader, this._edgeShader, this._edgeIndexedShader, this._edgeRowShader,
+      this._vdepthShader, this._vdepthIndexedShader, this._vdepthRowShader, this._markShader, this._markIndexedShader,
+      this._markRowShader, this._opRowShader, ...this._keyedRowsShaders];
+    for (let i = 0; i < list.length; i++) {
+      const sh = list[i];
+      if (sh && sh.resources.uAnimClips !== undefined) sh.resources.uAnimClips = source;
+    }
+    const aux = this._auxShaders();
+    for (let i = 0; i < aux.length; i++) {
+      if (aux[i].resources.uAnimClips !== undefined) aux[i].resources.uAnimClips = source;
+    }
   }
 
   /** E-191 step 2: a ring slot's geometry for keyed caster rows (the stamps' with `light`), made on first use. */
@@ -3310,7 +3363,13 @@ export class InstancedSpriteBatch {
       const to = U[at + GPU_KEYED_KEY_WORD] * GPU_INDEXED_STATIC_FLOATS;
       for (let w = 0; w < GPU_INDEXED_STATIC_FLOATS; w++) S[to + w] = U[at + w];
     }
-    for (let k = 0; k < nt; k++) S[T[2 * k] * GPU_INDEXED_STATIC_FLOATS + GPU_INDEXED_TEX_WORD] = T[2 * k + 1];
+    // DX-GPUANIM phase 4: a texture update carries words 4 and 6.
+    for (let k = 0; k < nt; k++) {
+      const at = k * GPU_KEYED_TEX_WORDS;
+      const to = T[at] * GPU_INDEXED_STATIC_FLOATS;
+      S[to + 4] = T[at + 1];
+      S[to + GPU_INDEXED_TEX_WORD] = T[at + 2];
+    }
     if (n > 0 || nt > 0) {
       this._statics.scatter(this._staticsSource, U, n, STATICS_TEX_ROW * STATICS_TEXELS_PER_ROW, this._staticsHeight, T, nt);
     }

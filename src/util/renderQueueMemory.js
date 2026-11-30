@@ -13,7 +13,7 @@
 import {
   alignToLine, EMIT_DECO_KEYED_BYTES, painterStateLayout, renderQueueMemoryRegions, SWAY_LIST_CAP, WASM_PAGE_BYTES,
 } from './wasmMemoryMap.js';
-import { GPU_PACK_COLUMNS, keyedMarksBytes, keyedSunRegionBytes } from '../render/gpuPackClient.js';
+import { GPU_KEYED_HELD_TEX_WORDS, GPU_PACK_COLUMNS, keyedMarksBytes, keyedSunRegionBytes } from '../render/gpuPackClient.js';
 import { gpuIndexedStaticRows } from '../render/gpuQueueLayout.js';
 
 // The module's import accepts up to 32768 pages (2 GB): wasm/modules.json maxMemoryPages.
@@ -93,7 +93,8 @@ function withKeyedMarksRegion(map, pixiExtra, rows) {
  * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
  */
 function withKeyedHeldTexRegion(map, pixiExtra) {
-  const bytes = pixiExtra && (pixiExtra.keyRows | 0) > 0 ? (pixiExtra.keyRows | 0) * 4 : 0;
+  // DX-GPUANIM phase 4: two words a key (words 6 and 4, the texture's or the animation record's).
+  const bytes = pixiExtra && (pixiExtra.keyRows | 0) > 0 ? (pixiExtra.keyRows | 0) * 4 * GPU_KEYED_HELD_TEX_WORDS : 0;
   const byte = alignToLine(map.bytes);
   const end = bytes > 0 ? alignToLine(byte + bytes) : map.bytes;
   return {

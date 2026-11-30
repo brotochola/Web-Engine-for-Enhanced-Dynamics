@@ -1470,6 +1470,9 @@ class PreRenderWorker extends AbstractWorker {
         // E-197: each queue buffer's latency stamp, and the one being written.
         this.renderQueueStampBuffers = [null, null];
         this.renderQueueStamp = null;
+        // DX-GPUANIM phase 4: each queue slot's animation clock (renderQueueLayout's RENDER_QUEUE_ANIM_CLOCK_OFFSET).
+        this.renderQueueAnimClockBuffers = [null, null];
+        this.renderQueueAnimClock = null;
 
         // Sync buffer for coordination: [readyFrame, consumedFrame]
         this.renderQueueSync = null;
@@ -1493,6 +1496,9 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueAnchorY = EMPTY_F32;
         // E-177: the rows' statics keys (renderQueueLayout's key).
         this.renderQueueKey = EMPTY_U32;
+        // DX-GPUANIM phase 4: the keyed queue's animation records (renderQueueLayout's animStart, animWord).
+        this.renderQueueAnimStart = EMPTY_U32;
+        this.renderQueueAnimWord = EMPTY_U32;
         /** The main queue's staticGen column (renderQueueLayout.js), and the count written there. */
         this.renderQueueStaticGen = EMPTY_U32;
         this._staticGen = 1;
@@ -2183,6 +2189,7 @@ class PreRenderWorker extends AbstractWorker {
                 this.renderQueueCameraBuffers[bufIdx] = camViews ? camViews.camera : null;
                 this.renderQueuePoseReadyBuffers[bufIdx] = camViews ? camViews.poseReady : null;
                 this.renderQueueStampBuffers[bufIdx] = camViews ? camViews.stamp : null;
+                this.renderQueueAnimClockBuffers[bufIdx] = camViews ? camViews.animClock : null;
             }
 
             // Set initial write buffer (will be updated each frame)
@@ -2636,6 +2643,8 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueAnchorX = buffer.anchorX;
         this.renderQueueAnchorY = buffer.anchorY;
         this.renderQueueKey = buffer.key || EMPTY_U32;
+        this.renderQueueAnimStart = buffer.animStart || EMPTY_U32;
+        this.renderQueueAnimWord = buffer.animWord || EMPTY_U32;
         this.renderQueueType = buffer.type;
         this.renderQueueSortKey = buffer.sortKey;
         this.renderQueueSortKeyU32 = buffer.sortKeyU32;
@@ -2649,6 +2658,7 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueCamera = this.renderQueueCameraBuffers[bufferIdx];
         this.renderQueuePoseReady = this.renderQueuePoseReadyBuffers[bufferIdx];
         this.renderQueueStamp = this.renderQueueStampBuffers[bufferIdx];
+        this.renderQueueAnimClock = this.renderQueueAnimClockBuffers[bufferIdx];
 
         // Swap custom layer write buffers in sync
         const entries = this._customLayerEntries;
@@ -2814,6 +2824,8 @@ class PreRenderWorker extends AbstractWorker {
         // DX-GPUANIM: the clock time this frame's sprite frames are taken at (one read; every emit of the frame shares it).
         Time.readSimNowInto(this._clockSim, 0);
         this._clockNow = clockTime(this._clockSim[0]);
+        // DX-GPUANIM phase 4: with the queue frame, so the GPU picks keyed sprites' frames at the same time.
+        if (this.renderQueueAnimClock !== null) this.renderQueueAnimClock[0] = this._clockNow;
         this._frameAdobeEntities = AdobeAnimComponent.active
             ? Query.queryActiveEntities(this._queryAdobeAnim || [AdobeAnimComponent])
             : (this._emptyAdobeEntities || (this._emptyAdobeEntities = []));
@@ -2879,6 +2891,8 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueAnchorX = views.anchorX;
         this.renderQueueAnchorY = views.anchorY;
         this.renderQueueKey = views.key || EMPTY_U32;
+        this.renderQueueAnimStart = views.animStart || EMPTY_U32;
+        this.renderQueueAnimWord = views.animWord || EMPTY_U32;
         this.renderQueueType = views.type;
         this.renderQueueSortKey = views.sortKey;
         this.renderQueueSortKeyU32 = views.sortKeyU32;
@@ -2909,6 +2923,8 @@ class PreRenderWorker extends AbstractWorker {
         saved.anchorX = this.renderQueueAnchorX;
         saved.anchorY = this.renderQueueAnchorY;
         saved.key = this.renderQueueKey;
+        saved.animStart = this.renderQueueAnimStart;
+        saved.animWord = this.renderQueueAnimWord;
         saved.type = this.renderQueueType;
         saved.sortKey = this.renderQueueSortKey;
         saved.sortKeyU32 = this.renderQueueSortKeyU32;
@@ -4663,6 +4679,9 @@ class PreRenderWorker extends AbstractWorker {
         q.type = views.type;
         // E-191 step 2: the main queue's keys (the keyed caster rows read them), undefined for a queue without.
         q.key = views.key;
+        // DX-GPUANIM phase 4: and its animation records (a record row's caster row takes its own frame).
+        q.animStart = views.animStart;
+        q.animWord = views.animWord;
         return q;
     }
 
@@ -4693,6 +4712,8 @@ class PreRenderWorker extends AbstractWorker {
         v.shadowOffY = this.renderQueueShadowOffY;
         v.type = this.renderQueueType;
         v.key = this.renderQueueKey;
+        v.animStart = this.renderQueueAnimStart;
+        v.animWord = this.renderQueueAnimWord;
         return this._gpuSoAFromViews(v);
     }
 

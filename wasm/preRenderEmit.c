@@ -122,6 +122,10 @@ enum {
   /* DX-GPUANIM: the sprites' clock starts (SpriteRenderer.animationStart; S_RATE above is animationRate) and the frame's
      clock time (a value). */
   S_START, CLOCK_NOW,
+  /* DX-GPUANIM phase 4: the keyed queue's animation records (0 in every other queue): a sprite whose frame the GPU picks
+     carries its clock there instead of its frame (Q_ANIM_START: start | loop << 30; Q_ANIM_WORD: ANIM_RECORD | clip << 16
+     | rate as an f16; 0 for a row that shows its texture). */
+  Q_ANIM_START, Q_ANIM_WORD,
   SLOT_COUNT
 };
 
@@ -240,6 +244,32 @@ INLINE uint32_t sprite_frame(uint32_t units, int loop, uint32_t fc) {
   return units < fc ? units : fc - 1u;
 }
 
+/* DX-GPUANIM phase 4: a keyed sprite's animation record, the statics' words 4 and 6 (src/render/animRecord.js): the GPU
+   picks its frame from it, at the queue frame's clock, with the clip table's first frame and frame count of clip `g`
+   (a global animation). ANIM_RECORD marks word 6 as a record (a texture word is a positive float: its sign bit is free);
+   a clip past ANIM_CLIP_MAX keeps its texture. */
+#define ANIM_RECORD 0x80000000u
+#define ANIM_LOOP 0x40000000u
+#define ANIM_CLIP_MAX 0x7fffu
+
+/* The f16 bits of a rate the setters rounded to an f16 (animationClock.js toHalf; exact for those), 0 for no positive
+   number; a subnormal half truncated. */
+INLINE uint32_t half_bits(float v) {
+  if (!(v > 0.0f)) return 0u;
+  uint32_t x;
+  __builtin_memcpy(&x, &v, 4);
+  const int32_t ex = (int32_t)((x >> 23) & 0xffu) - 127 + 15;
+  const uint32_t m = x & 0x7fffffu;
+  if (ex >= 31) return 0x7bffu;
+  if (ex <= 0) return ex < -10 ? 0u : (m | 0x800000u) >> (uint32_t)(14 - ex);
+  return ((uint32_t)ex << 10) | (m >> 13);
+}
+
+/* Word 4: the start (its frozen frames at rate 0, held under 2^30) and the loop bit. */
+INLINE uint32_t anim_start_word(uint32_t start, int loop) {
+  return (start < CLOCK_MASK ? start : CLOCK_MASK) | (loop ? ANIM_LOOP : 0u);
+}
+
 /* Everything emit_rows reads, loaded from the table once (the stores may alias the table as far as the
    compiler knows); the row writers below are inlined into each of its loops. */
 typedef struct {
@@ -271,6 +301,8 @@ typedef struct {
   /* DX-GPUANIM: the sprites' clock starts (sRate above: their rates) and the frame's clock time. */
   const uint32_t *sStart;
   uint32_t clockNow;
+  /* DX-GPUANIM phase 4: the keyed queue's record columns (0 elsewhere). */
+  uint32_t *qAnimStart, *qAnimWord;
   uint16_t *aLastTex;
   const int32_t *proxy;
   uint32_t nSheets;
@@ -385,6 +417,8 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->aFrame = PTR(uint16_t, A_FRAME);
   e->sStart = PTR(const uint32_t, S_START);
   e->clockNow = t[CLOCK_NOW];
+  e->qAnimStart = PTR(uint32_t, Q_ANIM_START);
+  e->qAnimWord = PTR(uint32_t, Q_ANIM_WORD);
   e->aLastTex = PTR(uint16_t, A_LAST_TEX);
   e->proxy = PTR(const int32_t, T_PROXY);
   e->nSheets = t[T_SHEETS];
@@ -590,12 +624,15 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
      moving its frame; or its texture not the last one this emit wrote for it (frame tables rewritten, an animation or a
      sheet written without a setter), read before the clock writes it. */
   uint32_t changed = 0;
-  /* E-189: whether the texture alone changed (the clock, a wrapped frame, the texture the emit before wrote). */
+  /* E-189: whether the texture alone changed (the clock, a wrapped frame, the texture the emit before wrote). DX-GPUANIM
+     phase 4: texSet, the setters' part of it (a clock restarted or re-anchored), which alone marks a record. */
   uint32_t texMoved = 0;
+  uint32_t texSet = 0;
   if (HAS(e->sKeyedDirty) && e->sKeyedDirty[idx]) {
     const uint32_t d = __atomic_exchange_n(&e->sKeyedDirty[idx], (uint8_t)0, __ATOMIC_SEQ_CST);
     changed = (d & (KEYED_DIRTY_STATICS | KEYED_DIRTY_LATE)) != 0;
-    texMoved = (d & KEYED_DIRTY_TEXTURE) != 0;
+    texSet = (d & KEYED_DIRTY_TEXTURE) != 0;
+    texMoved = texSet;
   }
   /* E-312: the frame this sprite's statics changed in, now; its key is marked for a change after K_SINCE. N-238: the
      frame it enters the view in too (missing from the queue frame before). */
@@ -719,6 +756,25 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
     }
   }
   e->qTexture[out] = (uint16_t)tex;
+  /* DX-GPUANIM phase 4: on the keyed queue, an animated sprite of a known clip carries its record, and the GPU picks its
+     frame: the clock moving it marks nothing, a setter's restart or re-anchor (texSet) marks the record, and so does a
+     clip written without a setter (the texture this emit wrote last is not one of the clip's frames). A repeating sprite
+     keeps its texture (its tile multiplier follows its frame's size, which the CPU's frame gives). */
+  uint32_t record = 0;
+  uint32_t clipMoved = 0;
+  if (HAS(e->qAnimWord)) {
+    uint32_t word = 0;
+    uint32_t startWord = 0;
+    if (g >= 0 && (uint32_t)g <= ANIM_CLIP_MAX && (uint32_t)g < e->nAnims && e->sAnimated[idx] && e->frameCount[g] > 1
+        && rx == 0 && ry == 0) {
+      word = ANIM_RECORD | ((uint32_t)g << 16) | half_bits(e->sRate[idx]);
+      startWord = anim_start_word(e->sStart[idx], e->sLoop[idx] == 1);
+      record = 1;
+      clipMoved = HAS(e->aLastTex) && (uint32_t)((int32_t)lastTex - e->frameStart[g]) >= (uint32_t)e->frameCount[g];
+    }
+    e->qAnimWord[out] = word;
+    e->qAnimStart[out] = startWord;
+  }
   /* A repeating sprite is always flagged: its local tile multiplier follows the frame size the clock changes for the
      next frame. */
   if (HAS(e->qKey)) {
@@ -726,9 +782,10 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
     /* E-189: a repeating sprite's tile multiplier follows its frame's size, so it always sends every static. E-312: a
        change after the frame Pixi last drew keyed marks the key, the texture's alone the texture word. */
     uint32_t full = changed | (rx != 0) | (ry != 0);
-    uint32_t texOnly = !full && (texMoved | moved);
+    const uint32_t texMark = record ? (texSet | clipMoved) : (texMoved | moved);
+    uint32_t texOnly = !full && texMark;
     if (HAS(kc)) {
-      if (texMoved | moved) kc[1] = e->kFrame;
+      if (texMark) kc[1] = e->kFrame;
       full |= e->kAll | (kc[0] > e->kSince);
       texOnly = !full && (kc[1] > e->kSince);
     }
@@ -1456,6 +1513,10 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   /* E-177: with keyed frames, a repaired or advanced texture flags its sprite (the walk may miss after a repair, and the
      full emit then flags it), and a hit rewrites the sprites' keys below. */
   uint32_t *qKey = PTR(uint32_t, Q_KEY);
+  /* DX-GPUANIM phase 4: the keyed queue's records, which a hit rewrites from the clocks (a setter's change reached them
+     through its flag, a sprite that turned into a record or out of one through a miss). */
+  uint32_t *qAnimStart = PTR(uint32_t, Q_ANIM_START);
+  uint32_t *qAnimWord = PTR(uint32_t, Q_ANIM_WORD);
   /* N-238: a sprite missing from the queue frame before (the other buffer's) enters the view in this one, and its mark
      sends the statics its row holds, which this buffer's last emit may have left unwritten (K_SKIP): a miss, so the full
      emit writes them. */
@@ -1536,11 +1597,17 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
     /* DX-GPUANIM: the full emit's clock (clock_units, sprite_frame). */
     const uint32_t units = clock_units(clockNow, sStart[idx], sRate[idx]);
     const uint32_t frame = sprite_frame(units, sLoop[idx] == 1, (uint32_t)fc);
+    /* DX-GPUANIM phase 4: a record row's record from its clock; its frame is the GPU's, so a move flags nothing. */
+    const uint32_t record = qAnimWord && qAnimWord[i] != 0;
+    if (record) {
+      qAnimWord[i] = ANIM_RECORD | ((uint32_t)g << 16) | half_bits(sRate[idx]);
+      qAnimStart[i] = anim_start_word(sStart[idx], sLoop[idx] == 1);
+    }
     if (frame == aFrame[idx]) continue;
     aFrame[idx] = (uint16_t)frame;
     const int32_t tex = frameStart[g] + (int32_t)frame;
     qTexture[i] = (uint16_t)tex;
-    if (keyed) __atomic_fetch_or(&sKeyedDirty[idx], (uint8_t)KEYED_DIRTY_TEXTURE, __ATOMIC_SEQ_CST);
+    if (keyed && !record) __atomic_fetch_or(&sKeyedDirty[idx], (uint8_t)KEYED_DIRTY_TEXTURE, __ATOMIC_SEQ_CST);
     if (aLastTex) aLastTex[idx] = (uint16_t)tex;
     /* This buffer now shows the new frame: its next check needs no repair (E-98g). */
     pFrame[i] = (uint16_t)frame;
