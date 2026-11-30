@@ -149,8 +149,16 @@ GCD LUT.
 
 - Fallback, only if 32 768 clips or f16 rates prove short: one dense texel per key appended to the same statics
   texture or buffer. It needs no new binding, but costs capacity.
-- **Component columns** hold the same values: `SpriteRenderer` for sheets and DirectionalSprite; `AdobeAnimComponent`,
-  where they replace `time` and `playing`; the `.lpc` component.
+- **Component columns** hold the same values. For sheets and DirectionalSprite (built in phase 1):
+  `SpriteRenderer.animationStart` (u32) and `SpriteRenderer.animationRate` (f32 holding the f16 value). Later
+  `AdobeAnimComponent`, where they replace `time` and `playing`, and the `.lpc` component.
+- **The logic side owns the anchor; the emit only reads it** (phase 1, measured).
+  - The setters keep the two columns. Pre-render never writes them.
+  - Keeping the anchor in pre-render's emit cost the kernel 9–14 % on Predator's mix, even on frames where no anchor
+    moved: the rare path's code in the row loops was enough.
+  - With the setters owning it, the emit reads two columns per sprite, as the old accumulator did: −3.4 % in the kernel.
+  - The facade's `animationSpeed` goes through the setter. A raw `SpriteRenderer.animationSpeed[i] = x` does not
+    re-anchor: write `animationRate` too, or call the setter.
 - **New queue columns** carry them to the pack (`COL_TEXTURE` is u16).
 
 **The frame rule** is identical on the CPU and the GPU:
@@ -371,11 +379,15 @@ numbers.
   moving, with knobs `?count` and `?zoom`. It first runs on phase 5's CPU path.
 
 ### Phase 1 — the frame rule on the CPU for sheets and DirectionalSprite (2a)
-- Record columns on `SpriteRenderer`. Setters in `src/components/spriteRenderer.js`: `setAnimationAt` (a new animation
-  sets `start = now`), `setAnimationSpeedAt` (re-anchor), `setAnimationLoopAt`, `setSpritesheetAt`.
+**Built on `dx/gpuanim`** (70df43c5, 0351d74c).
+- Anchor columns on `SpriteRenderer` (`animationStart`, `animationRate`), kept by the setters in
+  `src/components/spriteRenderer.js`:
+  - `startAnimationAt`: a new animation, `setSpritesheetAt`, a DirectionalSprite group or pin, and a spawn restart it;
+  - `retimeAnimationAt`: `setAnimationSpeedAt` and the facade re-anchor it;
+  - the rule's arithmetic is in `src/util/animationClock.js`.
 - `src/components/directionalSprite.js` `resolve`: a turn changes the clip and keeps `start`.
-- `wasm/preRenderEmit.c` `sprite_row` / `persist_walk` compute `aFrame` / `qTexture` from the rule. Every reader stays
-  unchanged. Pre-render stamps the queue frame's sim time.
+- `wasm/preRenderEmit.c` `sprite_row` / `persist_walk` compute `aFrame` / `qTexture` from the rule (`clock_units`,
+  `sprite_frame`). Every reader stays unchanged. Pre-render reads the clock once a frame (`_clockNow`).
 - Follow up in `tests/reference/preRenderEmitJs.mjs`.
 - Effects: off-screen sprites cost nothing; the double advance in two queues is gone; a new animation starts at frame 0.
 - Tests:

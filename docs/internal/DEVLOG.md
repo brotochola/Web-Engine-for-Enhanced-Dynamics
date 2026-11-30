@@ -6,6 +6,29 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 30 November 2026 (night) — Animations on a Clock
+
+**The plan.** The LPC generator fork I keep for my characters grew a GPU mode in its benchmark: 16 bytes a character
+on the GPU, one clock uniform a frame, and the vertex shader picks each character's frame and lays out its pieces. On
+the GTX 1650, 20 000 characters cost the CPU 0.7 ms a frame against 24 ms for Pixi with a particle per piece. WeedJS
+gets the same idea in phases (`GPU_ANIMATION_PLAN.md`, DX-GPUANIM): one clock for every animation, then the frame
+picked on the GPU, then Adobe Animate and `.lpc` characters expanded on the GPU.
+
+**Phase 1: a sprite's frame is a time, not a counter.** Until now pre-render kept a little accumulator per sprite and
+moved it one frame at most each time it drew that sprite. A sprite off screen stood still, a play-once animation that
+ended off screen never ended, and a sprite in two layers ran twice as fast. Now each sprite has a start and a rate,
+and its frame is how many frames fit in the time since the start. Nothing advances: the frame is worked out when
+something draws it. `setAnimation` to another animation starts it at frame 0; a DirectionalSprite turning keeps its
+walk cycle where it was; `setAnimationSpeed` moves the start so the frame on screen does not jump, and ignores changes
+under 1/64, which Predator's walkers make every tick.
+
+**Where the start lives mattered more than the arithmetic.** My first version kept the start in pre-render, which
+checked each frame whether the animation or the speed had changed: the emit kernel got 14 % slower. Packing it in one
+cache line a sprite, moving the rare path out of line, caching the frame: still 7 to 12 % slower, even when nothing
+changed, because the code for the rare case sat in the hot loop. So the setters keep the start and the rate, and the
+emit only reads two columns, as the old accumulator did: 3.4 % slower in the kernel, 1.7 % on pre-render in the scene
+of 100 000 animated sprites. It also means the two numbers the GPU will need are already sitting in the component.
+
 ## Monday 30 November 2026 (evening) — The Halo Was Three Things
 
 **A person's edge is all person.** The line round each person at night came first from their own outline. A pixel that
