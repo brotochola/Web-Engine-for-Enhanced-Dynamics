@@ -4,7 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { LPC_DIRECTIONS, clipFrameAt, clipTiming, indexAt } from '../../src/core/animationClips.js';
+import {
+  CLIP_TIMING_WORDS, LPC_CLIP_FPS, LPC_DIRECTIONS, clipFrameAt, clipTiming, indexAt, lpcPieceAsset, pieceClipFrame,
+  pieceSheetJson,
+} from '../../src/core/animationClips.js';
 import { decodeLpc } from '../../src/core/lpcFile.js';
 
 const FIXTURE = new URL('../fixtures/lpc/character_male.lpc', import.meta.url);
@@ -59,4 +62,106 @@ test('the rule: GCD slots, loopFrom, one-shots hold, a 0 ms loop holds, zero dur
   assert.equal(e.q, 1);
   assert.equal(clipFrameAt(e, 7), 1);
   assert.throws(() => clipTiming([], true), /at least one frame/);
+});
+
+test('lpcPieceAsset: a clip per action and direction, its pieces placed as the fork places a layer, relative to the ground', async () => {
+  const { doc } = await decodeLpc(fs.readFileSync(FIXTURE));
+  const a = lpcPieceAsset('male', doc);
+  let clips = 0;
+  let frames = 0;
+  let layers = 0;
+  for (const [name, action] of Object.entries(doc.actions)) {
+    LPC_DIRECTIONS.forEach((dir, d) => {
+      const fr = action.directions[dir];
+      const id = a.lpcClips[name][d];
+      if (!fr || fr.length === 0) return assert.equal(id, -1);
+      assert.equal(a.clipNameToId[`${name}/${dir}`], id);
+      assert.equal(a.clipFrameCount[id], fr.length);
+      assert.equal(a.clipFrameRate[id], LPC_CLIP_FPS);
+      const ground = action.ground[dir];
+      const T = a.clipTiming.subarray(id * CLIP_TIMING_WORDS, (id + 1) * CLIP_TIMING_WORDS);
+      assert.deepEqual([...new Float32Array(T.slice(4, 6).buffer)], ground, `${name}/${dir}: the ground`);
+      clips++;
+      fr.forEach((frame, f) => {
+        const af = a.clipFrameStart[id] + f;
+        assert.equal(a.framePieceCount[af], frame.layers.length);
+        frames++;
+        frame.layers.forEach((layer, k) => {
+          const p = a.framePieceStart[af] + k;
+          const pc = doc.pieces[layer.p];
+          const [, , w, h] = pc.rect;
+          // The fork's integer placement (gpu-crowd-pack.ts packLayer): U = M·(1,0), V = M·(0,1), origin = P - M·pivot.
+          const r = layer.r ?? 0;
+          const k4 = (((r / 90) % 4) + 4) % 4;
+          const sx = layer.sx ?? 1;
+          const sy = layer.sy ?? 1;
+          const ux = [1, 0, -1, 0][k4] * sx;
+          const uy = [0, 1, 0, -1][k4] * sx;
+          const vx = -[0, 1, 0, -1][k4] * sy;
+          const vy = [1, 0, -1, 0][k4] * sy;
+          const Px = pc.at[0] + (layer.x ?? 0) + pc.pivot[0];
+          const Py = pc.at[1] + (layer.y ?? 0) + pc.pivot[1];
+          const ox = Px - (ux * pc.pivot[0] + vx * pc.pivot[1]);
+          const oy = Py - (uy * pc.pivot[0] + vy * pc.pivot[1]);
+          for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+            const fx = ox + ux * cx * w + vx * cy * h - ground[0];
+            const fy = oy + uy * cx * w + vy * cy * h - ground[1];
+            // The asset as a sprite draws it: (x, y) + R·((c - anchor)·size·scale).
+            const lx = (cx - a.pieceAnchorX[p]) * w * a.pieceScaleX[p];
+            const ly = (cy - a.pieceAnchorY[p]) * h * a.pieceScaleY[p];
+            const gx = a.pieceX[p] + lx * a.pieceRotC[p] - ly * a.pieceRotS[p];
+            const gy = a.pieceY[p] + lx * a.pieceRotS[p] + ly * a.pieceRotC[p];
+            if (Math.abs(gx - fx) > 1e-3 || Math.abs(gy - fy) > 1e-3) {
+              assert.fail(`${name}/${dir} frame ${f} layer ${k} corner ${cx},${cy}: ${gx},${gy} vs the fork's ${fx},${fy}`);
+            }
+            const lo = 1e-3;
+            assert.ok(gx >= a.clipBoundsMinX[id] - lo && gx <= a.clipBoundsMaxX[id] + lo && gy >= a.clipBoundsMinY[id] - lo
+              && gy <= a.clipBoundsMaxY[id] + lo, `${name}/${dir}: the bounds hold every corner`);
+          }
+          layers++;
+        });
+      });
+    });
+  }
+  assert.equal(a.clipNames.length, clips);
+  assert.equal(a.framePieceStart.length, frames);
+  assert.equal(a.pieceX.length, layers);
+  // The sheet: a frame and a 1-frame animation per distinct rect, every piece's sprite among them.
+  const sheet = pieceSheetJson(a, doc.meta.size);
+  const names = Object.keys(sheet.frames);
+  assert.equal(names.length, a.rectSprites.length);
+  assert.ok(names.length < layers / 2, `${names.length} distinct rects for ${layers} layers`);
+  for (const s of new Set(a.pieceSpriteNames)) assert.ok(sheet.frames[s] && sheet.animations[s][0] === s, s);
+});
+
+test('lpcPieceAsset: events as bits a frame, points relative to the ground, the frame rule through the timing rows', async () => {
+  const { doc } = await decodeLpc(fs.readFileSync(FIXTURE));
+  const a = lpcPieceAsset('male', doc);
+  const id = a.clipNameToId['shotgun_walk/down'];
+  const f0 = a.clipFrameStart[id];
+  const muzzle = a.pointNames.indexOf('muzzle');
+  const ground = doc.actions.shotgun_walk.ground.down;
+  const want = doc.actions.shotgun_walk.directions.down[0].points.muzzle;
+  const P = a.pointNames.length;
+  assert.deepEqual([a.framePoints[(f0 * P + muzzle) * 2], a.framePoints[(f0 * P + muzzle) * 2 + 1]], [want[0] - ground[0], want[1] - ground[1]]);
+  // Every frame's events, as bits.
+  for (const [name, action] of Object.entries(doc.actions)) {
+    LPC_DIRECTIONS.forEach((dir, d) => {
+      const c = a.lpcClips[name][d];
+      if (c < 0) return;
+      action.directions[dir].forEach((frame, f) => {
+        const bits = a.frameEvents[a.clipFrameStart[c] + f];
+        const names = a.eventNames.filter((_, i) => (bits >>> i) & 1);
+        assert.deepEqual(names.sort(), [...(frame.events || [])].sort(), `${name}/${dir} frame ${f}`);
+      });
+      // The timing rows' rule equals the clip's timing, looping as the action does.
+      const t = clipTiming(action.directions[dir].map((fr) => fr.t), action.loop, action.loopFrom);
+      for (let ms = 0; ms < t.duration * 2; ms += 7) assert.equal(pieceClipFrame(a, c, ms, action.loop), clipFrameAt(t, ms));
+    });
+  }
+  // A clip without timing rows (an Adobe clip): uniform frames.
+  const adobe = { clipFrameCount: Uint16Array.of(4) };
+  assert.deepEqual([0, 3, 4, 9].map((u) => pieceClipFrame(adobe, 0, u, true)), [0, 3, 0, 1]);
+  assert.deepEqual([0, 3, 4, 9].map((u) => pieceClipFrame(adobe, 0, u, false)), [0, 3, 3, 3]);
+  assert.equal(pieceClipFrame(adobe, 1, 0, true), -1);
 });

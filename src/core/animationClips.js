@@ -12,6 +12,8 @@
  *   otherwise t = min(t, duration); frame = lut[floor(t / q)] (the table's last slot holds the last frame).
  */
 
+import { clockFrame } from '../util/animationClock.js';
+
 /** The `.lpc` clip unit: milliseconds, as frames at 1000 fps (an Adobe clip's frame rate slot). */
 export const LPC_CLIP_FPS = 1000;
 /** The directions of a `.lpc` action, in the fork's order (a clip per action and direction). */
@@ -86,6 +88,272 @@ export function clipTiming(durations, loop, loopFrom = 0) {
   for (let s = 0; s < slots; s++) lut[s] = indexAt(ends, false, 0, s * q);
   lut[slots] = n - 1;
   return { ends, duration, loop: loops, loopStart: loops ? loopStart : 0, q, lut };
+}
+
+/** A clip's timing row in a piece asset: LUT base, q | loop flag, duration, loop start, ground x and y (f32 bits). */
+export const CLIP_TIMING_WORDS = 6;
+/** The loop flag in a timing row's second word (q is its low 16 bits). */
+export const CLIP_TIMING_LOOP = 0x10000;
+/** A clip without a timing row (uniform frames: an Adobe clip): its LUT base. */
+export const CLIP_UNIFORM = 0xffffffff;
+
+const QUARTER_COS = [1, 0, -1, 0];
+const QUARTER_SIN = [0, 1, 0, -1];
+const F32 = new Float32Array(1);
+const F32_BITS = new Uint32Array(F32.buffer);
+const f32Bits = (v) => {
+  F32[0] = v;
+  return F32_BITS[0];
+};
+
+/**
+ * A `.lpc` document (src/core/lpcFile.js decodeLpc's `doc`) as a piece asset: the shape AdobeAnimCompiler.compile
+ * returns, so Adobe's CPU path draws it (one queue row per layer), plus what a `.lpc` clip has that an Adobe one lacks:
+ * - a clip per action and direction (`LPC_DIRECTIONS` order), named `action/direction`, at `LPC_CLIP_FPS` (its unit is
+ *   one millisecond); `lpcClips[action]` holds its four clip ids (-1 for a missing direction);
+ * - `clipTiming`, `CLIP_TIMING_WORDS` a clip: the LUT base, q | loop, duration, loop start and the clip's ground (the
+ *   entity's position: the pieces are placed from it), and `lut`, each slot's frame within its clip;
+ * - per frame (the frame arrays' index): `frameEvents`, a bit per name in `eventNames` (fired as the frame starts), and
+ *   `framePoints`, x and y per name in `pointNames` relative to the ground (NaN where the frame has none).
+ * Pieces are placed as Pixi places a layer (the fork's format.ts): anchor = pivot / rect size, position = at + (x, y) +
+ * pivot, rotation r degrees clockwise, scale (sx, sy); here relative to the clip's ground. Pieces sharing a rect share
+ * a sprite (`rectSprite`), one atlas frame. `pieceTextureId` is zero until finalizeTextureIds resolves the sprites.
+ * @param {string} name the asset's name (its atlas frames are `${name}_${sprite}`)
+ * @param {object} doc the extended document
+ * @returns {object} the asset
+ */
+export function lpcPieceAsset(name, doc) {
+  const pieces = doc.pieces || {};
+  const actions = doc.actions || {};
+  const spriteOf = new Map();
+  const sprites = [];
+  const rectSprite = (rect) => {
+    const key = `${rect[0]}_${rect[1]}_${rect[2]}_${rect[3]}`;
+    let s = spriteOf.get(key);
+    if (s === undefined) {
+      s = `r${key}`;
+      spriteOf.set(key, s);
+      sprites.push({ name: s, rect });
+    }
+    return s;
+  };
+  const eventNames = [];
+  const pointNames = [];
+  const nameIndex = (list, n) => {
+    let i = list.indexOf(n);
+    if (i < 0) {
+      i = list.length;
+      list.push(n);
+    }
+    return i;
+  };
+  // A first pass for the names (events, points), so the frame arrays know their widths.
+  for (const action of Object.values(actions)) {
+    for (const dir of LPC_DIRECTIONS) {
+      for (const frame of action.directions?.[dir] || []) {
+        for (const ev of frame.events || []) nameIndex(eventNames, ev);
+        for (const p of Object.keys(frame.points || {})) nameIndex(pointNames, p);
+      }
+    }
+  }
+  if (eventNames.length > 32) throw new Error(`WeedJS: .lpc ${name} has ${eventNames.length} event names (at most 32)`);
+
+  const clipNames = [];
+  const clipNameToId = {};
+  const lpcClips = {};
+  const clipFrameStart = [];
+  const clipFrameCount = [];
+  const bounds = [];
+  const timing = [];
+  const lut = [];
+  const framePieceStart = [];
+  const framePieceCount = [];
+  const frameEvents = [];
+  const framePoints = [];
+  const piece = { sprite: [], x: [], y: [], rot: [], c: [], s: [], sx: [], sy: [], alpha: [], ax: [], ay: [], z: [] };
+  for (const [actionName, action] of Object.entries(actions)) {
+    const ids = [-1, -1, -1, -1];
+    LPC_DIRECTIONS.forEach((dir, d) => {
+      const frames = action.directions?.[dir];
+      if (!frames || frames.length === 0) return;
+      const clip = clipNames.length;
+      ids[d] = clip;
+      const clipName = `${actionName}/${dir}`;
+      clipNames.push(clipName);
+      clipNameToId[clipName] = clip;
+      const ground = action.ground?.[dir] ?? [32, 62];
+      const gx = +ground[0];
+      const gy = +ground[1];
+      clipFrameStart.push(framePieceStart.length);
+      clipFrameCount.push(frames.length);
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const frame of frames) {
+        framePieceStart.push(piece.x.length);
+        let bits = 0;
+        for (const ev of frame.events || []) bits |= 1 << eventNames.indexOf(ev);
+        frameEvents.push(bits >>> 0);
+        for (let k = 0; k < pointNames.length; k++) {
+          const p = frame.points?.[pointNames[k]];
+          framePoints.push(p ? p[0] - gx : NaN, p ? p[1] - gy : NaN);
+        }
+        let count = 0;
+        frame.layers.forEach((layer, k) => {
+          const pc = pieces[layer.p];
+          if (!pc) return;
+          const [, , w, h] = pc.rect;
+          const r = +(layer.r ?? 0);
+          const sx = +(layer.sx ?? 1);
+          const sy = +(layer.sy ?? 1);
+          const quarter = r / 90;
+          const exact = Number.isInteger(quarter);
+          const qi = exact ? ((quarter % 4) + 4) % 4 : 0;
+          const rad = (r * Math.PI) / 180;
+          const cos = exact ? QUARTER_COS[qi] : Math.cos(rad);
+          const sin = exact ? QUARTER_SIN[qi] : Math.sin(rad);
+          const px = pc.at[0] + (layer.x ?? 0) + pc.pivot[0] - gx;
+          const py = pc.at[1] + (layer.y ?? 0) + pc.pivot[1] - gy;
+          piece.sprite.push(rectSprite(pc.rect));
+          piece.x.push(px);
+          piece.y.push(py);
+          piece.rot.push(rad);
+          piece.c.push(cos);
+          piece.s.push(sin);
+          piece.sx.push(sx);
+          piece.sy.push(sy);
+          piece.alpha.push(Math.min(Math.max(+(layer.a ?? 1), 0), 1));
+          piece.ax.push(w > 0 ? pc.pivot[0] / w : 0);
+          piece.ay.push(h > 0 ? pc.pivot[1] / h : 0);
+          piece.z.push(k);
+          // The quad's corners, relative to the ground: P + R·S·(corner - pivot).
+          for (let cy = 0; cy <= 1; cy++) {
+            for (let cx = 0; cx <= 1; cx++) {
+              const lx = (cx * w - pc.pivot[0]) * sx;
+              const ly = (cy * h - pc.pivot[1]) * sy;
+              const x = px + lx * cos - ly * sin;
+              const y = py + lx * sin + ly * cos;
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+          count++;
+        });
+        if (count > 0xffff) throw new Error(`WeedJS: a .lpc frame of ${count} layers`);
+        framePieceCount.push(count);
+      }
+      if (!(minX <= maxX)) minX = maxX = minY = maxY = 0;
+      bounds.push([minX, minY, maxX, maxY]);
+      const t = clipTiming(frames.map((f) => f.t), !!action.loop, action.loopFrom);
+      timing.push(lut.length, t.q | (t.loop ? CLIP_TIMING_LOOP : 0), t.duration, t.loopStart, f32Bits(gx), f32Bits(gy));
+      for (let s = 0; s < t.lut.length; s++) lut.push(t.lut[s]);
+    });
+    lpcClips[actionName] = ids;
+  }
+  const clips = clipNames.length;
+  if (clips > 0xffff) throw new Error(`WeedJS: .lpc ${name} has ${clips} clips (at most 65535)`);
+  const f32 = (a) => Float32Array.from(a);
+  const col = (k) => Float32Array.from(bounds, (b) => b[k]);
+  const minX = col(0);
+  const minY = col(1);
+  const maxX = col(2);
+  const maxY = col(3);
+  const fold = (a, f, seed) => a.reduce((m, v) => f(m, v), seed);
+  return {
+    name,
+    kind: 'lpc',
+    clipNames,
+    clipNameToId,
+    lpcClips,
+    clipFrameStart: Uint32Array.from(clipFrameStart),
+    clipFrameCount: Uint16Array.from(clipFrameCount),
+    clipFrameRate: new Float32Array(clips).fill(LPC_CLIP_FPS),
+    clipBoundsMinX: minX,
+    clipBoundsMinY: minY,
+    clipBoundsMaxX: maxX,
+    clipBoundsMaxY: maxY,
+    // Around the ground (the entity's position): the farthest edge on each axis.
+    clipBoundsHalfW: Float32Array.from(bounds, (b) => Math.max(Math.abs(b[0]), Math.abs(b[2]))),
+    clipBoundsHalfH: Float32Array.from(bounds, (b) => Math.max(Math.abs(b[1]), Math.abs(b[3]))),
+    assetBoundsMinX: clips ? fold(minX, Math.min, Infinity) : 0,
+    assetBoundsMinY: clips ? fold(minY, Math.min, Infinity) : 0,
+    assetBoundsMaxX: clips ? fold(maxX, Math.max, -Infinity) : 0,
+    assetBoundsMaxY: clips ? fold(maxY, Math.max, -Infinity) : 0,
+    framePieceStart: Uint32Array.from(framePieceStart),
+    framePieceCount: Uint16Array.from(framePieceCount),
+    pieceSpriteNames: piece.sprite,
+    pieceTextureId: new Uint16Array(piece.x.length),
+    pieceX: f32(piece.x),
+    pieceY: f32(piece.y),
+    pieceRotation: f32(piece.rot),
+    pieceRotC: f32(piece.c),
+    pieceRotS: f32(piece.s),
+    pieceScaleX: f32(piece.sx),
+    pieceScaleY: f32(piece.sy),
+    pieceAlpha: f32(piece.alpha),
+    pieceAnchorX: f32(piece.ax),
+    pieceAnchorY: f32(piece.ay),
+    pieceInnerZ: Int16Array.from(piece.z),
+    clipTiming: Uint32Array.from(timing),
+    lut: Uint16Array.from(lut),
+    eventNames,
+    frameEvents: Uint32Array.from(frameEvents),
+    pointNames,
+    framePoints: Float32Array.from(framePoints),
+    rectSprites: sprites,
+  };
+}
+
+/**
+ * The sprite sheet JSON of a piece asset's atlas (AdobeAnimCompiler.buildAtlasSpritesheetJson's shape): one frame and
+ * one 1-frame animation per distinct piece rect, untrimmed (the atlas trims them; anchors stay against the full rect).
+ * @param {{ rectSprites: { name: string, rect: number[] }[] }} asset
+ * @param {{ w: number, h: number }} size the atlas image's size
+ * @returns {object}
+ */
+export function pieceSheetJson(asset, size) {
+  const frames = {};
+  const animations = {};
+  for (const { name, rect } of asset.rectSprites) {
+    const [x, y, w, h] = rect;
+    frames[name] = {
+      frame: { x, y, w, h },
+      rotated: false,
+      trimmed: false,
+      spriteSourceSize: { x: 0, y: 0, w, h },
+      sourceSize: { w, h },
+    };
+    animations[name] = [name];
+  }
+  return { frames, animations, meta: { size: { w: size.w, h: size.h }, scale: '1' } };
+}
+
+/**
+ * The frame (within the clip) a piece asset's clip shows after `units` of its clock: the timing row's LUT for a clip
+ * that has one (a `.lpc` clip), else uniform frames (an Adobe clip: animationClock.js clockFrame). `loop` is the
+ * entity's (a `.lpc` component starts it from the action's); a clip that does not loop by itself loops from 0.
+ * @param {object} asset
+ * @param {number} clip
+ * @param {number} units
+ * @param {boolean} loop
+ * @returns {number} the frame index, or -1 for a clip the asset does not have
+ */
+export function pieceClipFrame(asset, clip, units, loop) {
+  const count = clip >= 0 && clip < asset.clipFrameCount.length ? asset.clipFrameCount[clip] : 0;
+  if (count === 0) return -1;
+  const T = asset.clipTiming;
+  if (!T || (clip + 1) * CLIP_TIMING_WORDS > T.length) return clockFrame(units >>> 0, loop, count);
+  const at = clip * CLIP_TIMING_WORDS;
+  const q = T[at + 1] & 0xffff;
+  const duration = T[at + 2];
+  const loopStart = T[at + 3];
+  let t = units >>> 0;
+  if (loop && t >= duration && duration > loopStart) t = loopStart + ((t - loopStart) % (duration - loopStart));
+  else if (t > duration) t = duration;
+  return asset.lut[T[at] + Math.floor(t / q)];
 }
 
 /**
