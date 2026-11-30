@@ -452,8 +452,10 @@ typedef struct {
   const float *SX, *SY, *AX, *AY, *A, *TMX, *TMY;
   const uint32_t *TINT, *TOU, *TOV;
   const uint16_t *TEX;
-  /* DX-GPUANIM phase 4: the record columns (0: a queue without them). */
+  /* DX-GPUANIM phase 4: the record columns (0: a queue without them), and the keys that may carry one (the entities':
+     the emit writes a record on a marked sprite row alone, so any other row's slot may hold a stale one). */
   const uint32_t *AS, *AW;
+  uint32_t recordKeys;
   const uint8_t *GF, *GS;
   uint32_t selfN, entities;
   uint32_t *updates, *texUpdates, *held;
@@ -472,8 +474,8 @@ typedef struct {
    form that has them, so the texture holds each slot's current word whatever form drew it last; else a zero. */
 /* DX-GPUANIM phase 4: row i's words 4 and 6, its record's where it has one (out[0], out[1]), else 0 and its texture's
    float bits. */
-INLINE void record_words(const KeyedSends *c, uint32_t i, uint32_t *out) {
-  const uint32_t aw = c->AW ? c->AW[i] : 0u;
+INLINE void record_words(const KeyedSends *c, uint32_t i, uint32_t s, uint32_t *out) {
+  const uint32_t aw = c->AW && s < c->recordKeys ? c->AW[i] : 0u;
   if (aw) {
     out[0] = c->AS[i];
     out[1] = aw;
@@ -494,7 +496,7 @@ INLINE void keyed_send(KeyedSends *c, uint32_t i, uint32_t raw, uint32_t s, cons
     }
   }
   uint32_t rec[2];
-  record_words(c, i, rec);
+  record_words(c, i, s, rec);
   const v128_t s0 = wasm_f32x4_make(c->SX[i], c->SY[i], c->AX[i], c->AY[i]);
   const v128_t s1 = wasm_i32x4_make((int32_t)rec[0], (int32_t)packed_tint((double)c->A[i], c->TINT[i]), (int32_t)rec[1],
                                     (int32_t)wasm_i32x4_extract_lane(wasm_f32x4_splat(c->TMX[i]), 0));
@@ -535,7 +537,7 @@ INLINE void keyed_send_marked(KeyedSends *c, uint32_t i, uint32_t raw, uint32_t 
   if (c->texUpdates && (raw & KEY_TEX_ONLY)) {
     /* DX-GPUANIM phase 4: a record's words, or the texture's (word 4 then 0). */
     uint32_t rec[2];
-    record_words(c, i, rec);
+    record_words(c, i, s, rec);
     if (c->heldTex[s * c->texStride] != rec[1] || c->heldW4[s * c->texStride] != rec[0]) {
       uint32_t *tx = c->texUpdates + c->tu * KEYED_TEX_WORDS;
       tx[0] = s;
@@ -563,7 +565,7 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
                            double invDepthDenom, float *pose, float *slots, uint32_t keyBase, uint32_t *updates,
                            uint32_t *results, uint32_t *texUpdates, uint32_t *held, uint32_t *heldTex, uint32_t *marks,
                            uint32_t markRows, float *rows, const int byRow, const uint32_t *G, const int withGbuf,
-                           const int withBands, const int gbufStatics) {
+                           const int withBands, const int gbufStatics, uint32_t recordKeys) {
   float *GW = withGbuf ? (float *)(uintptr_t)G[GB_DST] : 0;
   const uint8_t *GF = withGbuf ? (const uint8_t *)(uintptr_t)G[GB_FLAGS] : 0;
   const uint8_t *GS = withGbuf ? (const uint8_t *)(uintptr_t)G[GB_SELF] : 0;
@@ -588,6 +590,7 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
   c.TEX = U16(t, COL_TEXTURE);
   c.AS = t[COL_ANIM_START] ? U32(t, COL_ANIM_START) : 0;
   c.AW = t[COL_ANIM_WORD] && t[COL_ANIM_START] ? U32(t, COL_ANIM_WORD) : 0;
+  c.recordKeys = recordKeys;
   c.GF = GF;
   c.GS = GS;
   c.selfN = selfN;
@@ -674,9 +677,9 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
 INLINE uint32_t pack_keyed_forms(const uint32_t *t, const uint32_t *key, uint32_t indices, uint32_t count, uint32_t cap,
                                  double invDepthDenom, float *pose, float *slots, uint32_t keyBase, uint32_t *updates,
                                  uint32_t *results, uint32_t *texUpdates, uint32_t *held, uint32_t *heldTex,
-                                 uint32_t *marks, uint32_t markRows, float *rows, const int byRow) {
+                                 uint32_t *marks, uint32_t markRows, float *rows, const int byRow, uint32_t recordKeys) {
   return pack_keyed(t, key, indices, count, cap, invDepthDenom, pose, slots, keyBase, updates, results, texUpdates, held,
-                    heldTex, marks, markRows, rows, byRow, 0, 0, 0, 0);
+                    heldTex, marks, markRows, rows, byRow, 0, 0, 0, 0, recordKeys);
 }
 
 /* E-387: the keyed pack's forms with the G-buffer words (the block at G), each a copy of its own: with the words' bands
@@ -686,13 +689,13 @@ INLINE uint32_t pack_keyed_gbuf_forms(const uint32_t *t, const uint32_t *key, ui
                                       uint32_t cap, double invDepthDenom, float *pose, float *slots, uint32_t keyBase,
                                       uint32_t *updates, uint32_t *results, uint32_t *texUpdates, uint32_t *held,
                                       uint32_t *heldTex, uint32_t *marks, uint32_t markRows, float *rows,
-                                      const int byRow, const uint32_t *G, const int gbufStatics) {
+                                      const int byRow, const uint32_t *G, const int gbufStatics, uint32_t recordKeys) {
   if (G[GB_ZINDEX]) {
     return pack_keyed(t, key, indices, count, cap, invDepthDenom, pose, slots, keyBase, updates, results, texUpdates,
-                      held, heldTex, marks, markRows, rows, byRow, G, 1, 1, 0);
+                      held, heldTex, marks, markRows, rows, byRow, G, 1, 1, 0, recordKeys);
   }
   return pack_keyed(t, key, indices, count, cap, invDepthDenom, pose, slots, keyBase, updates, results, texUpdates, held,
-                    heldTex, marks, markRows, rows, byRow, G, 1, 0, gbufStatics);
+                    heldTex, marks, markRows, rows, byRow, G, 1, 0, gbufStatics, recordKeys);
 }
 
 __attribute__((export_name("pack_sprites")))
@@ -907,12 +910,13 @@ __attribute__((export_name("pack_sprites_keyed")))
 uint32_t pack_sprites_keyed(uint32_t table, uint32_t keyByte, uint32_t indices, uint32_t count, uint32_t cap,
                             double invDepthDenom, uint32_t dstPose, uint32_t dstSlots, uint32_t keyBase,
                             uint32_t updatesByte, uint32_t resultsByte, uint32_t texUpdatesByte, uint32_t heldByte,
-                            uint32_t marksByte, uint32_t markRows, uint32_t heldTexByte) {
+                            uint32_t marksByte, uint32_t markRows, uint32_t heldTexByte,
+                            uint32_t recordKeys) {
   return pack_keyed_forms((const uint32_t *)(uintptr_t)table, (const uint32_t *)(uintptr_t)keyByte, indices, count, cap,
                           invDepthDenom, (float *)(uintptr_t)dstPose, (float *)(uintptr_t)dstSlots, keyBase,
                           (uint32_t *)(uintptr_t)updatesByte, (uint32_t *)(uintptr_t)resultsByte,
                           (uint32_t *)(uintptr_t)texUpdatesByte, (uint32_t *)(uintptr_t)heldByte, (uint32_t *)(uintptr_t)heldTexByte,
-                          (uint32_t *)(uintptr_t)marksByte, markRows, 0, 0);
+                          (uint32_t *)(uintptr_t)marksByte, markRows, 0, 0, recordKeys);
 }
 
 /* E-387: pack_sprites_keyed with each drawn instance's G-buffer words too, the block at gbufByte (GB_WORDS u32). */
@@ -920,12 +924,13 @@ __attribute__((export_name("pack_sprites_keyed_gbuf")))
 uint32_t pack_sprites_keyed_gbuf(uint32_t table, uint32_t keyByte, uint32_t indices, uint32_t count, uint32_t cap,
                                  double invDepthDenom, uint32_t dstPose, uint32_t dstSlots, uint32_t keyBase,
                                  uint32_t updatesByte, uint32_t resultsByte, uint32_t texUpdatesByte, uint32_t heldByte,
-                                 uint32_t marksByte, uint32_t markRows, uint32_t gbufByte, uint32_t heldTexByte) {
+                                 uint32_t marksByte, uint32_t markRows, uint32_t gbufByte, uint32_t heldTexByte,
+                            uint32_t recordKeys) {
   return pack_keyed_gbuf_forms((const uint32_t *)(uintptr_t)table, (const uint32_t *)(uintptr_t)keyByte, indices, count,
                                cap, invDepthDenom, (float *)(uintptr_t)dstPose, (float *)(uintptr_t)dstSlots, keyBase,
                                (uint32_t *)(uintptr_t)updatesByte, (uint32_t *)(uintptr_t)resultsByte,
                                (uint32_t *)(uintptr_t)texUpdatesByte, (uint32_t *)(uintptr_t)heldByte, (uint32_t *)(uintptr_t)heldTexByte,
-                               (uint32_t *)(uintptr_t)marksByte, markRows, 0, 0, (const uint32_t *)(uintptr_t)gbufByte, 0);
+                               (uint32_t *)(uintptr_t)marksByte, markRows, 0, 0, (const uint32_t *)(uintptr_t)gbufByte, 0, recordKeys);
 }
 
 /* E-201: pack_sprites_keyed with each drawn instance's queue row at dstRows (a float) instead of its pose. */
@@ -933,12 +938,13 @@ __attribute__((export_name("pack_sprites_keyed_rows")))
 uint32_t pack_sprites_keyed_rows(uint32_t table, uint32_t keyByte, uint32_t indices, uint32_t count, uint32_t cap,
                                  double invDepthDenom, uint32_t dstRows, uint32_t dstSlots, uint32_t keyBase,
                                  uint32_t updatesByte, uint32_t resultsByte, uint32_t texUpdatesByte, uint32_t heldByte,
-                                 uint32_t marksByte, uint32_t markRows, uint32_t heldTexByte) {
+                                 uint32_t marksByte, uint32_t markRows, uint32_t heldTexByte,
+                            uint32_t recordKeys) {
   return pack_keyed_forms((const uint32_t *)(uintptr_t)table, (const uint32_t *)(uintptr_t)keyByte, indices, count, cap,
                           invDepthDenom, 0, (float *)(uintptr_t)dstSlots, keyBase, (uint32_t *)(uintptr_t)updatesByte,
                           (uint32_t *)(uintptr_t)resultsByte, (uint32_t *)(uintptr_t)texUpdatesByte,
                           (uint32_t *)(uintptr_t)heldByte, (uint32_t *)(uintptr_t)heldTexByte, (uint32_t *)(uintptr_t)marksByte, markRows,
-                          (float *)(uintptr_t)dstRows, 1);
+                          (float *)(uintptr_t)dstRows, 1, recordKeys);
 }
 
 /* E-387: pack_sprites_keyed_rows with each drawn instance's G-buffer words too, the block at gbufByte. */
@@ -946,13 +952,14 @@ __attribute__((export_name("pack_sprites_keyed_rows_gbuf")))
 uint32_t pack_sprites_keyed_rows_gbuf(uint32_t table, uint32_t keyByte, uint32_t indices, uint32_t count, uint32_t cap,
                                       double invDepthDenom, uint32_t dstRows, uint32_t dstSlots, uint32_t keyBase,
                                       uint32_t updatesByte, uint32_t resultsByte, uint32_t texUpdatesByte,
-                                      uint32_t heldByte, uint32_t marksByte, uint32_t markRows, uint32_t gbufByte, uint32_t heldTexByte) {
+                                      uint32_t heldByte, uint32_t marksByte, uint32_t markRows, uint32_t gbufByte, uint32_t heldTexByte,
+                            uint32_t recordKeys) {
   return pack_keyed_gbuf_forms((const uint32_t *)(uintptr_t)table, (const uint32_t *)(uintptr_t)keyByte, indices, count,
                                cap, invDepthDenom, 0, (float *)(uintptr_t)dstSlots, keyBase,
                                (uint32_t *)(uintptr_t)updatesByte, (uint32_t *)(uintptr_t)resultsByte,
                                (uint32_t *)(uintptr_t)texUpdatesByte, (uint32_t *)(uintptr_t)heldByte, (uint32_t *)(uintptr_t)heldTexByte,
                                (uint32_t *)(uintptr_t)marksByte, markRows, (float *)(uintptr_t)dstRows, 1,
-                               (const uint32_t *)(uintptr_t)gbufByte, 0);
+                               (const uint32_t *)(uintptr_t)gbufByte, 0, recordKeys);
 }
 
 /* E-455 step 3: pack_sprites_keyed_gbuf with each slot's word in its statics update (the third texel's last lane) and
@@ -961,12 +968,13 @@ __attribute__((export_name("pack_sprites_keyed_gbuf_statics")))
 uint32_t pack_sprites_keyed_gbuf_statics(uint32_t table, uint32_t keyByte, uint32_t indices, uint32_t count, uint32_t cap,
                                          double invDepthDenom, uint32_t dstPose, uint32_t dstSlots, uint32_t keyBase,
                                          uint32_t updatesByte, uint32_t resultsByte, uint32_t texUpdatesByte,
-                                         uint32_t heldByte, uint32_t marksByte, uint32_t markRows, uint32_t gbufByte, uint32_t heldTexByte) {
+                                         uint32_t heldByte, uint32_t marksByte, uint32_t markRows, uint32_t gbufByte, uint32_t heldTexByte,
+                            uint32_t recordKeys) {
   return pack_keyed_gbuf_forms((const uint32_t *)(uintptr_t)table, (const uint32_t *)(uintptr_t)keyByte, indices, count,
                                cap, invDepthDenom, (float *)(uintptr_t)dstPose, (float *)(uintptr_t)dstSlots, keyBase,
                                (uint32_t *)(uintptr_t)updatesByte, (uint32_t *)(uintptr_t)resultsByte,
                                (uint32_t *)(uintptr_t)texUpdatesByte, (uint32_t *)(uintptr_t)heldByte, (uint32_t *)(uintptr_t)heldTexByte,
-                               (uint32_t *)(uintptr_t)marksByte, markRows, 0, 0, (const uint32_t *)(uintptr_t)gbufByte, 1);
+                               (uint32_t *)(uintptr_t)marksByte, markRows, 0, 0, (const uint32_t *)(uintptr_t)gbufByte, 1, recordKeys);
 }
 
 /* E-455 step 3: pack_sprites_keyed_rows_gbuf with each slot's word in its statics update, as
@@ -976,13 +984,14 @@ uint32_t pack_sprites_keyed_rows_gbuf_statics(uint32_t table, uint32_t keyByte, 
                                               uint32_t cap, double invDepthDenom, uint32_t dstRows, uint32_t dstSlots,
                                               uint32_t keyBase, uint32_t updatesByte, uint32_t resultsByte,
                                               uint32_t texUpdatesByte, uint32_t heldByte, uint32_t marksByte,
-                                              uint32_t markRows, uint32_t gbufByte, uint32_t heldTexByte) {
+                                              uint32_t markRows, uint32_t gbufByte, uint32_t heldTexByte,
+                            uint32_t recordKeys) {
   return pack_keyed_gbuf_forms((const uint32_t *)(uintptr_t)table, (const uint32_t *)(uintptr_t)keyByte, indices, count,
                                cap, invDepthDenom, 0, (float *)(uintptr_t)dstSlots, keyBase,
                                (uint32_t *)(uintptr_t)updatesByte, (uint32_t *)(uintptr_t)resultsByte,
                                (uint32_t *)(uintptr_t)texUpdatesByte, (uint32_t *)(uintptr_t)heldByte, (uint32_t *)(uintptr_t)heldTexByte,
                                (uint32_t *)(uintptr_t)marksByte, markRows, (float *)(uintptr_t)dstRows, 1,
-                               (const uint32_t *)(uintptr_t)gbufByte, 1);
+                               (const uint32_t *)(uintptr_t)gbufByte, 1, recordKeys);
 }
 
 /* E-479: the opaque pass's rows of a by-row keyed frame (opaquePass.js), nearest first: of its n draw slots, from the last,
@@ -1273,15 +1282,14 @@ INLINE int32_t keyed_sun_frame(uint32_t e, uint32_t entities, const uint8_t *act
    too): also each row's x and y into xs and ys, and at bounds the six doubles the shadow stamp's grid build would work
    out of the rows (wasm/shadowStamp.c, grid_from_xy): minX, minY, maxX, maxY over the x and y as doubles (its
    comparisons, in its order: a NaN takes no part), 1 when an x or y is NaN (else 0), and the row count. Written only
-   when the scan returns its rows. DX-GPUANIM phase 4: a row whose statics hold an animation record and no sun frame
-   gets its own frame, the one the emit picked at the queue frame's clock (the texture column), signed as its scale's x
-   (the frame's sign mirrors the card): the shadow maps and their columns read a frame, never a record. */
+   when the scan returns its rows. DX-GPUANIM phase 4: a row with no sun frame gets its own frame, the one the emit
+   picked at the queue frame's clock (the texture column), signed as its scale's x (the frame's sign mirrors the card),
+   whether its statics hold that texture or an animation record: the shadow maps and their columns read a frame. */
 INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const uint8_t *type, uint32_t count,
                                    uint32_t cap, float *d, uint32_t keyBase, uint32_t *S, const int framed, float *xs,
                                    float *ys, double *bounds, const int xy) {
   const float *X = F32(t, COL_X), *Y = F32(t, COL_Y);
   const float *SH = F32(t, COL_SHADOW_H), *SOX = F32(t, COL_SHADOW_OFF_X), *SOY = F32(t, COL_SHADOW_OFF_Y);
-  const uint32_t *AW = t[COL_ANIM_WORD] && t[COL_ANIM_START] ? U32(t, COL_ANIM_WORD) : 0;
   const uint16_t *TEX = U16(t, COL_TEXTURE);
   const float *SX = F32(t, COL_SCALE_X);
   const uint8_t *rowType = framed ? (const uint8_t *)(uintptr_t)S[KS_TYPES] : 0;
@@ -1334,7 +1342,7 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
         v = 0;
       }
     }
-    if (v == 0 && AW && AW[i] != 0) {
+    if (v == 0) {
       v = (int32_t)TEX[i] + 1;
       if (SX[i] < 0.0f) v = -v;
     }

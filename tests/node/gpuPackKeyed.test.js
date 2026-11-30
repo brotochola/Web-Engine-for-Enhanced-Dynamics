@@ -378,7 +378,12 @@ test('pack_casters_keyed_scan writes the compaction\'s keyed rows, and declines 
     assert.equal(packKeyedCastersWasm(b, qq, idx, n, want, KEY_BASE, cap), n, `${label}: the compaction's rows`);
     assert.equal(packKeyedCastersScanWasm(b, qq, count, got, KEY_BASE, cap), n, `${label}: as many`);
     for (let w = 0; w < n * GPU_KEYED_CASTER_FLOATS; w++) {
-      if (!Object.is(got[w], want[w])) assert.fail(`${label}: float ${w}`);
+      // DX-GPUANIM phase 4: the scan gives every row its own frame (the texture column + 1, signed as its scale's x), so
+      // the shadow maps never read an animation record; the compaction's packer (tests and benches only) writes none.
+      const c = Math.floor(w / GPU_KEYED_CASTER_FLOATS);
+      const frame = (q.textureId[idx[c]] + 1) * (q.scaleX[idx[c]] < 0 ? -1 : 1);
+      const expected = w % GPU_KEYED_CASTER_FLOATS === 3 ? frame : want[w];
+      if (!Object.is(got[w], expected)) assert.fail(`${label}: float ${w}`);
     }
     if (type) assert.ok(q.type.subarray(0, count).includes(3), `${label}: glow rows among them`);
   }

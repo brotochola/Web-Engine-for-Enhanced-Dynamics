@@ -655,6 +655,9 @@ function splitGbufByte(b, gbuf, n, rows) {
  * E-361: `keyed.heldTexByte` (in the memory; 0: none) holds the texture word of each of those keys apart (a u32 a key):
  * every texture word the pack compares or sends is there, and the held words' own texture word goes stale. A
  * texture-only mark then reads one word of a dense array instead of a held row (48 bytes a key apart).
+ * DX-GPUANIM phase 4: `keyed.recordKeys` (0: none), the keys below it (the entities') whose rows may carry an animation
+ * record (the queue's animStart and animWord), which goes up as the row's words 4 and 6; any other row's slot may hold a
+ * stale one, which the pack leaves.
  * E-193: `keyed.marksByte` (in the memory; 0: none, and the call is declined) has room for a bit a queue row of
  * `keyed.markRows` rows (keyedMarksBytes): scratch, in which the pack marks the rows whose statics it reads, to read them
  * in the queue's order. So the updates list the rows without a key first (in draw order), then the marked rows by queue
@@ -703,7 +706,9 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   // E-361: the held texture words (a u32 a key, as many keys as the held words) where the caller keeps them apart (0:
   // the held words keep them), the texture word every compare reads.
   const heldTexByte = keyed.heldTexByte > 0 ? keyed.heldTexByte : 0;
-  if (heldTexByte > 0 && heldTexByte + (keyed.heldKeys >>> 0) * 4 > b.buffer.byteLength) return -1;
+  if (heldTexByte > 0 && heldTexByte + (keyed.heldKeys >>> 0) * 4 * GPU_KEYED_HELD_TEX_WORDS > b.buffer.byteLength) return -1;
+  // DX-GPUANIM phase 4: the keys whose rows may carry an animation record (the entities'; 0: none).
+  const recordKeys = keyed.recordKeys >>> 0;
   const queueRows = q.count;
   const markRows = typeof queueRows === 'number' && queueRows >= 0 && queueRows < markCap ? queueRows | 0 : markCap;
   const indexByte = indexByteFor(b, ctx, count, capacity);
@@ -721,10 +726,10 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   const out = gbufByte > 0
     ? (inStatics ? packGbufStatics : packGbuf)(table, key.byteOffset, indexByte, count, capacity | 0, invDepthDenom, at.byteOffset,
       slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows,
-      gbufByte, heldTexByte)
+      gbufByte, heldTexByte, recordKeys)
     : pack(table, key.byteOffset, indexByte, count, capacity | 0, invDepthDenom, at.byteOffset,
       slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows,
-      heldTexByte);
+      heldTexByte, recordKeys);
   keyed.gbufWritten = gbufByte > 0 && !inStatics;
   keyed.gbufInStatics = inStatics;
   const r = b.particlesByte >> 2;

@@ -474,8 +474,43 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
   return { worker, m, b, source, types, indices, count, maxItems, snapshot, restore, ySort, bullets, lights, particles, liquidFun, interpolate, customLayer, keyed };
 }
 
-/** E-177: queue row r's statics as gpuPack.c packs them for an indexed frame (depth 0, a zero after). */
-function rowStatics(w, r) {
+/** DX-GPUANIM phase 4: preRenderEmit.c half_bits (a positive float's f16 bits, the mantissa truncated; 0 otherwise). */
+const HALF_F32 = new Float32Array(1);
+const HALF_U32 = new Uint32Array(HALF_F32.buffer);
+function halfBits(v) {
+  if (!(v > 0)) return 0;
+  HALF_F32[0] = v;
+  const x = HALF_U32[0];
+  const ex = ((x >>> 23) & 0xff) - 127 + 15;
+  const m = x & 0x7fffff;
+  if (ex >= 31) return 0x7bff;
+  if (ex <= 0) return ex < -10 ? 0 : ((m | 0x800000) >>> (14 - ex));
+  return (ex << 10) | (m >>> 13);
+}
+
+/**
+ * DX-GPUANIM phase 4: the record the emit gives sprite row r on a keyed queue with records (sprite_row's rule: an animated
+ * sprite of a known clip of more than one frame that does not repeat its texture), as [word 4, word 6], or null. The
+ * kernel writes it with a mark only; this is what the statics hold for the row however long it went unmarked.
+ */
+function recordOf(w, r, on) {
+  if (!on || !w.renderQueueAnimWord || w.renderQueueAnimWord.length === 0) return null;
+  const idx = w._renderableIndex[r];
+  const g = w.proxyToGlobalAnim?.[SpriteRenderer.spritesheetId[idx]]?.[SpriteRenderer.animationState[idx]];
+  if (g === undefined || g < 0 || g > 0x7fff || g >= w.animationFrameCount.length) return null;
+  if (!SpriteRenderer.isAnimated[idx] || !(w.animationFrameCount[g] > 1)) return null;
+  if (w.renderQueueRepeatX[r] !== 0 || w.renderQueueRepeatY[r] !== 0) return null;
+  const start = SpriteRenderer.animationStart[idx];
+  const word4 = ((start < 0x3fffffff ? start : 0x3fffffff) | (SpriteRenderer.loop[idx] === 1 ? 0x40000000 : 0)) >>> 0;
+  const word6 = (0x80000000 | (g << 16) | halfBits(SpriteRenderer.animationRate[idx])) >>> 0;
+  return [word4, word6];
+}
+
+/**
+ * E-177: queue row r's statics as gpuPack.c packs them for an indexed frame (depth 0, a zero after). DX-GPUANIM phase 4:
+ * with `records` (the kernel's gpuFrames), a record row's words 4 and 6 are its record.
+ */
+function rowStatics(w, r, records = false) {
   const f = new Float32Array(12);
   const u = new Uint32Array(f.buffer);
   f[0] = w.renderQueueScaleX[r];
@@ -487,10 +522,10 @@ function rowStatics(w, r) {
   else if (a > 1) a = 1;
   u[5] = ((((a * 255 + 0.5) | 0) & 255) << 24 | (w.renderQueueTint[r] & 0xffffff)) >>> 0;
   // DX-GPUANIM phase 4: a record row's words 4 and 6 are its animation record (the keyed pack's record_words).
-  const record = w.renderQueueAnimWord && r < w.renderQueueAnimWord.length ? w.renderQueueAnimWord[r] : 0;
-  if (record !== 0) {
-    u[4] = w.renderQueueAnimStart[r];
-    u[6] = record;
+  const record = recordOf(w, r, records);
+  if (record !== null) {
+    u[4] = record[0];
+    u[6] = record[1];
   } else {
     f[6] = w.renderQueueTextureId[r];
   }
@@ -526,38 +561,44 @@ const TEX_WORD = 6;
  */
 function checkKeys(k, n, label, st) {
   const w = k.worker;
+  // DX-GPUANIM phase 4: whether this queue carries records (the kernel binding's gpuFrames).
+  const records = !!(k.b && k.b.gpuFrames);
   const keys = w.renderQueueKey;
   let sprites = 0;
   let marked = 0;
   let texOnly = 0;
   for (let r = 0; r < n; r++) {
-    // DX-GPUANIM phase 4: a row that is no sprite carries no record (a slot a sprite held before would draw its animation).
-    if (w._renderableType[r] !== 0 && w.renderQueueAnimWord && r < w.renderQueueAnimWord.length && w.renderQueueAnimWord[r] !== 0) {
-      assert.fail(`${label}: row ${r} (type ${w._renderableType[r]}) carries a record ${w.renderQueueAnimWord[r]}`);
-    }
     if (w._renderableType[r] !== 0) continue;
     sprites++;
     const raw = keys[r];
     const e = (raw & ~KEY_FLAGS) >>> 0;
     if (e !== w._renderableIndex[r]) assert.fail(`${label}: row ${r}'s key ${raw} is not its entity ${w._renderableIndex[r]}`);
     if ((raw & KEY_TEX_ONLY) !== 0 && raw < KEY_CHANGED) assert.fail(`${label}: row ${r}'s texture-only bit without the changed one`);
-    // DX-GPUANIM phase 4: a record shows, on the GPU, the frame the CPU picked at the queue frame's clock.
-    const record = w.renderQueueAnimWord && r < w.renderQueueAnimWord.length ? w.renderQueueAnimWord[r] : 0;
-    if (record !== 0) {
+    // DX-GPUANIM phase 4: a record shows, on the GPU, the frame the CPU picked at the queue frame's clock; a marked row
+    // carries it in the queue (the record words the kernel wrote), an unmarked one leaves its slot as it was.
+    const record = recordOf(w, r, records);
+    if (record !== null) {
       st.records = (st.records | 0) + 1;
-      const tex = animRecordTexture(w.renderQueueAnimStart[r], record, w._clockNow, w.animationFrameStart, w.animationFrameCount);
+      const tex = animRecordTexture(record[0], record[1], w._clockNow, w.animationFrameStart, w.animationFrameCount);
       if (tex !== w.renderQueueTextureId[r]) {
         assert.fail(`${label}: row ${r}'s record shows texture ${tex}, the CPU picked ${w.renderQueueTextureId[r]}`);
       }
     }
+    if (raw >= KEY_CHANGED && records) {
+      const qw = [w.renderQueueAnimStart[r], w.renderQueueAnimWord[r]];
+      const want = record ?? [0, 0];
+      if (qw[0] !== want[0] || qw[1] !== want[1]) {
+        assert.fail(`${label}: marked row ${r}'s record words ${qw} in the queue, not ${want}`);
+      }
+    }
     if (raw >= KEY_CHANGED) {
       if ((raw & KEY_TEX_ONLY) !== 0) {
-        const words = rowStatics(w, r);
+        const words = rowStatics(w, r, records);
         st.tex[e * 12 + TEX_WORD] = words[TEX_WORD];
         st.tex[e * 12 + 4] = words[4];
         texOnly++;
       } else {
-        st.tex.set(rowStatics(w, r), e * 12);
+        st.tex.set(rowStatics(w, r, records), e * 12);
       }
       marked++;
     }
@@ -565,7 +606,7 @@ function checkKeys(k, n, label, st) {
   for (let r = 0; r < n; r++) {
     if (w._renderableType[r] !== 0) continue;
     const e = (keys[r] & ~KEY_FLAGS) >>> 0;
-    const want = rowStatics(w, r);
+    const want = rowStatics(w, r, records);
     for (let j = 0; j < 12; j++) {
       if (st.tex[e * 12 + j] !== want[j]) {
         assert.fail(`${label}: row ${r}'s entity ${e} (${keys[r] >= KEY_CHANGED ? 'marked' : 'not marked'}), statics word ${j}: ${st.tex[e * 12 + j]} vs ${want[j]}`);
@@ -941,14 +982,18 @@ test('E-312 step 2: with K_SKIP the emit writes the statics of marked keyed rows
     if (full) {
       assert.ok(!untouched, `row ${r}: marked, its statics written`);
       assert.equal(w.renderQueueAlpha[r], SpriteRenderer.alpha[e], `row ${r}: its alpha`);
-      st.tex.set(rowStatics(w, r), e * 12);
+      st.tex.set(rowStatics(w, r, !!b.gpuFrames), e * 12);
       written++;
     } else {
       for (const c of skipped) {
         const want = c === 'renderQueueTint' ? 0xdeadbeef : -12345.5;
         if (w[c][r] !== want) assert.fail(`row ${r}: unmarked, ${c} written`);
       }
-      if ((keys[r] & KEY_TEX_ONLY) !== 0) st.tex[e * 12 + TEX_WORD] = rowStatics(w, r)[TEX_WORD];
+      if ((keys[r] & KEY_TEX_ONLY) !== 0) {
+        const words = rowStatics(w, r, !!b.gpuFrames);
+        st.tex[e * 12 + 4] = words[4];
+        st.tex[e * 12 + TEX_WORD] = words[TEX_WORD];
+      }
       kept++;
     }
   }
@@ -1088,12 +1133,12 @@ test('N-238: a decoration slot or LiquidFun particle out of view in the frame Pi
     const marked = new Set();
     for (let r = 0; drawn && r < n; r++) {
       if (!ours(r) || w.renderQueueKey[r] < KEY_CHANGED) continue;
-      copy.set(rowStatics(w, r), keyOf(r) * 12);
+      copy.set(rowStatics(w, r, !!b.gpuFrames), keyOf(r) * 12);
       marked.add(keyOf(r));
     }
     for (let r = 0; drawn && r < n; r++) {
       if (!ours(r)) continue;
-      const want = rowStatics(w, r);
+      const want = rowStatics(w, r, !!b.gpuFrames);
       for (let j = 0; j < 12; j++) {
         if (copy[keyOf(r) * 12 + j] !== want[j]) {
           assert.fail(`frame ${frame}: row ${r}'s ${cType[r] === 2 ? 'decoration' : 'particle'} ${cIndex[r]}, statics word ${j}: ${copy[keyOf(r) * 12 + j]} vs ${want[j]}`);
@@ -1181,11 +1226,11 @@ async function keyedDecoLfScene() {
       const key = keyOf(r);
       if (!marked.has(key)) marked.set(key, raw >= KEY_CHANGED);
       else assert.ok(raw < KEY_CHANGED, `frame ${frame} row ${r}: key ${key}'s later row is not marked again`);
-      if (drawn && raw >= KEY_CHANGED) copy.set(rowStatics(w, r), key * 12);
+      if (drawn && raw >= KEY_CHANGED) copy.set(rowStatics(w, r, !!b.gpuFrames), key * 12);
     }
     for (let r = 0; drawn && r < n; r++) {
       if (!ours(r)) continue;
-      const want = rowStatics(w, r);
+      const want = rowStatics(w, r, !!b.gpuFrames);
       const key = keyOf(r);
       for (let j = 0; j < 12; j++) {
         if (copy[key * 12 + j] !== want[j]) {
@@ -1739,7 +1784,11 @@ async function persistFrames(t, k, { ySort, inQueue, seed }) {
   // queues' key columns out; checkKeys judges what they do.
   if (k.keyed) SpriteRenderer.keyedDirty.fill(1);
   const dirtyAt = SpriteRenderer.keyedDirty.byteOffset - m.layout.emit.spriteRendererByte;
-  const keyAt = createViews(m.buffer, maxItems, m.layout.queueAByte).key.byteOffset - m.layout.queueAByte;
+  const queueViews = createViews(m.buffer, maxItems, m.layout.queueAByte);
+  const keyAt = queueViews.key.byteOffset - m.layout.queueAByte;
+  // DX-GPUANIM phase 4: the record words go with the marks (the JS persist path writes neither; checkKeys checks them).
+  const animStartAt = queueViews.animStart.byteOffset - m.layout.queueAByte;
+  const animWordAt = queueViews.animWord.byteOffset - m.layout.queueAByte;
   const start = all.slice();
 
   /** This frame's column table, its flags, and the full emit a miss leads to. */
@@ -1762,7 +1811,11 @@ async function persistFrames(t, k, { ySort, inQueue, seed }) {
     mem: regions.map(([name, at, bytes]) => {
       const copy = all.slice(at, at + bytes);
       if (k.keyed && name === 'spriteRenderer') copy.fill(0, dirtyAt, dirtyAt + N);
-      if (k.keyed && (name === 'queueA' || name === 'queueB')) copy.fill(0, keyAt, keyAt + 4 * maxItems);
+      if (k.keyed && (name === 'queueA' || name === 'queueB')) {
+        copy.fill(0, keyAt, keyAt + 4 * maxItems);
+        copy.fill(0, animStartAt, animStartAt + 4 * maxItems);
+        copy.fill(0, animWordAt, animWordAt + 4 * maxItems);
+      }
       return copy;
     }),
   });
@@ -2140,12 +2193,12 @@ test('E-194: the emit keys a LiquidFun particle by its index past the keyed deco
       assert.equal(raw & KEY_TEX_ONLY, 0, `row ${r}: a LiquidFun mark is never the texture alone`);
       if (!marked.has(p)) marked.set(p, raw >= KEY_CHANGED);
       else assert.ok(raw < KEY_CHANGED, `row ${r}: particle ${p}'s later row is not marked again`);
-      if (raw >= KEY_CHANGED) copy.set(rowStatics(w, r), p * 12);
+      if (raw >= KEY_CHANGED) copy.set(rowStatics(w, r, !!b.gpuFrames), p * 12);
     }
     for (let r = 0; check && r < n; r++) {
       if (w._renderableType[r] !== 7) continue;
       const p = w._renderableIndex[r];
-      const want = rowStatics(w, r);
+      const want = rowStatics(w, r, !!b.gpuFrames);
       for (let j = 0; j < 12; j++) {
         if (copy[p * 12 + j] !== want[j]) assert.fail(`row ${r}: particle ${p}'s statics word ${j} is stale in the copy`);
       }

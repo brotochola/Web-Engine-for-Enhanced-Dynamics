@@ -672,6 +672,8 @@ export class InstancedSpriteBatch {
       : new Float32Array(0);
     this._keyedPack = {
       keyBase: k ? k.keyBase | 0 : 0,
+      // DX-GPUANIM phase 4: the keys whose rows may carry an animation record (the entities'; 0: none).
+      recordKeys: k ? k.recordKeys | 0 : 0,
       updatesByte: k ? k.updatesByte | 0 : 0,
       updates: 0,
       // E-189: the texture updates' byte (0: none, the texture-only rows go up whole) and the last pack's count.
