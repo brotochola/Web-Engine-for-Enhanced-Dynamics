@@ -1,0 +1,504 @@
+# DX-GPUANIM — animation frames picked on the GPU: sheets, DirectionalSprite, Adobe Animate and `.lpc` characters
+
+Written 2026-11-30 from main at 41a8aff8 and the owner's fork at 8a9d357 (the `.lpc` format as the owner fixed it
+that evening), after three code reads and a review of the draft against the code. Register row `DX-GPUANIM`; the owner
+started it on 2026-11-30. It supersedes E-145's note (`ADOBE_GPU_PLAN.md`) and reopens E-361's design A.
+
+## Context
+
+- **The fork.** The owner's LPC generator fork exports characters as piece animations (`.lpc`):
+  - an atlas of pieces;
+  - per frame, a list of layers (piece, x, y, r, sx, sy, a), plus per-frame durations, events and points.
+- **Its GPU mode.** The benchmark's raw WebGL2 mode:
+  - keeps 16 B per character on the GPU and sends one clock uniform a frame;
+  - the vertex shader picks the frame through a LUT and expands the pieces (instance = layer k of character c);
+  - it is pixel-identical to the Pixi reader.
+- **The owner's GTX 1650 run** (Chrome 158, 20 000 characters, 13 layers max, one run of 120 frames):
+
+  | mode | CPU/frame | GPU/frame | upload/frame |
+  |---|---:|---:|---:|
+  | layered (Pixi, one particle per piece) | 24.2 ms (30 fps) | 5.0 ms | 31.7 MB |
+  | baked (Pixi, the whole 64×64 cell) | 2.1 ms | 4.4 ms | 1.2 MB |
+  | **gpu** | **0.7 ms** | **1.8 ms** | **310 KB** |
+  | gpu-cpuframe (the CPU picks the frame) | 1.2 ms | 2.2 ms | 388 KB |
+
+  - The big win is **expanding the pieces on the GPU**. Picking the frame on the GPU adds only about 0.5 ms of CPU at
+    20 000 characters.
+  - 20 000 did not reach the GPU's ceiling. GPU times at 5k and 10k are noisy (the card downclocks under low load).
+- **WeedJS today — sprite frames.** They advance in pre-render's emit (`wasm/preRenderEmit.c`, `sprite_row`,
+  `persist_walk`):
+  - an accumulator per entity, at most one frame per pre-render frame;
+  - only rows in a queue advance, so off-screen sprites are frozen and off-screen one-shots never end;
+  - a sprite in two queues advances twice;
+  - in keyed mode every frame change is a texture-only mark: 3 600–3 800 a frame at Predator crowd 2.5. Since E-361
+    design B that costs 0.14–0.34 ms a call on WebGL (R-2085).
+- **WeedJS today — Adobe Animate.**
+  - Characters expand on the CPU into one queue row per piece (`adobe_root`). At adobeAnimateScene's minimum zoom,
+    pre-render spent 696 ms/s (`emit_rows` 44 %, pack 28 %) and Pixi copied about 15 MB a frame (R-0645).
+  - Any type-6 row turns off persist, keyed frames, G-buffer words and shadow textures for that frame (N-187).
+  - `adobe_advance` steps every active character, visible or not.
+  - The cull ignores the character's scale and rotation.
+- **What this plan supersedes.**
+  - It replaces E-145's design note (`docs/internal/ADOBE_GPU_PLAN.md`).
+  - It reopens E-361 design A (parked 2026-11-28) and answers its four objections (section "E-361's objections").
+
+### The owner's decisions (2026-11-28 to 2026-11-30)
+
+- The engine plays "animated sprites", not clothes: the generator builds the characters and the `.lpc` format stays.
+  Maximum entities is the goal.
+- **One runtime, two components.** Adobe and `.lpc` share one piece-animation runtime (tables, clock, shader) but keep
+  two components: `AdobeAnimComponent` stays, and a new component plays `.lpc`.
+- **An animation that is not seen does no work.** With a clock nothing advances: the frame is computed from the time,
+  only when something draws or asks.
+- **`setAnimation` to a different animation restarts at frame 0.** A DirectionalSprite turn (same group, other
+  direction) keeps the phase, as today.
+- **Adobe frame labels become events**, like the `.lpc` frame events.
+- **Height and normal maps for `.lpc`** come from the fork, inside the file (phase F). The engine only reads them.
+- **In and out of scope.** The fork-style crowd layer is in scope as the last phase. Animated decorations are not.
+- **Public names.** Every new public name (component, methods, hooks, the `static assets` key, config keys) is
+  approved by the owner before the merge that exposes it.
+
+## Reference material
+
+### The fork
+
+`https://github.com/brotochola/Universal-LPC-Spritesheet-Character-Generator-extended`, read at 8a9d357.
+
+Read-only sparse clone, from Git Bash, in its own empty folder:
+
+```
+MSYS_NO_PATHCONV=1 git clone --depth 1 --filter=blob:none --sparse <url> lpcx && cd lpcx && \
+MSYS_NO_PATHCONV=1 git sparse-checkout set --no-cone '/sources/extended/' '/scripts/profile/' '/tests/profile/' \
+  '/tests/node/scripts/profile/' '/tools/extended/' '/tools/extended-viewer/'
+```
+
+| Fork file | What to take |
+|---|---|
+| `scripts/profile/gpu-crowd-pack.ts` | **The table format** (see the list below). |
+| `scripts/profile/gpu-crowd.ts` | **The shader and the passes** (see the list below). |
+| `scripts/profile/gpu-crowd-compare.ts`, `tests/profile/gpu-crowd_spec.ts` | The correctness bar: pixel-identical to the reader for every action × direction × 13 times. Also a synthetic character with 30°/12.5° turns, ×2/×0.5 scales, alpha, soft pieces, a missing piece, `loopFrom` and a one-shot. Port that character as a WeedJS fixture. |
+| `tests/node/scripts/profile/gpu-crowd-pack_spec.ts` | Byte tests of the tables. Port them to `tests/node/`. |
+| `tools/extended-viewer/index.html` | The reference reader: `ExtendedSheet` (anchor = pivot / size, rest position at + pivot), `ExtendedClip` (`ends`, `loopStart`, `indexAt`), `readLpc`, `ExtendedCharacter.play` / `update` (events and points per frame). |
+| `sources/extended/format.ts` | `ExtendedDocument`, `ExportedPiece` (`rect`, `at`, `pivot`), `ExtendedLayer` (p, x, y, r, sx, sy, a), `ExtendedFrame` (`t` ms, `layers`, `points`, `events`), `ExtendedAction` (`loop`, `loopFrom`, directions up/left/down/right). |
+| `sources/extended/lpc-file.ts`, `sources/extended/pack2.ts` | The `.lpc` container: `"LPC"`, version 1, gzip of a Pack2 document `{format: "lpc", version, doc, png, character}`. `decodeLpc` reads it through `Pack2.decodeCompressed`. |
+| `sources/extended/atlas.ts` | Why standard frames are 2–5 pieces: split by layer group, deduplicated, checked pixel by pixel. |
+| `tools/extended/README.md` | The format spec. Its "GPU crowd renderer (WebGL2)" section has the table sizes (male character: 97 actions, 388 clips, 12 043 layers, atlas 2.8 MB, tables 260 KB) and the limits. |
+| `scripts/profile/viewer-bench*.ts`, `viewer-bench.html` | The benchmark: modes, the action set (`shotgun_walk`, `shotgun_shoot`, `revolver_aim_walk`, `die_shot_knockback`, `walk`), seeding, movement. The model for the WeedJS crowd scene. |
+
+What to take from `gpu-crowd-pack.ts`:
+- `packLayer`: the 16 B layer word.
+  - Quarter turns and ±1 mirrors become 2-bit U/V codes with an integer origin in 1/16 px.
+  - Anything else is `LAYER_GENERAL`, with a 32 B side row.
+- `frameWord`: the first layer in 24 bits, the layer count in 8 bits.
+- `packCharacter`: the clip table and the LUT.
+  - Each LUT slot lasts `q` ms, where `q` is the GCD of the clip's frame durations, so every frame boundary is a slot
+    boundary.
+  - One extra slot holds the last frame of a one-shot.
+- `lutFrame` / `indexAt`: the frame rule, in integers.
+- `writeAnim` / `readAnim`: the 8 B record (start u32 ms, clip u16, rate f16).
+- `elapsedMs` (wrap-safe), `hasPartialAlpha`, `depthBits` / `depthKey`, `dirtyRuns`.
+
+What to take from `gpu-crowd.ts`:
+- `VERTEX`: elapsed → loop, `loopFrom` or hold → LUT → frame word → layer k → integer or GENERAL placement. A layer the
+  frame lacks, or one that belongs to the other pass, collapses to a degenerate quad.
+- `FRAGMENT`: pass 0 alpha-tests, pass 1 blends premultiplied.
+- `GpuStage.render`: two passes.
+- `GpuCrowd`: the records, the dirty runs and `frameAt`.
+
+### Engine precedents to reuse
+- GPU particles' record fetch by instance: `gpuParticleTextureVertex` (E-157), and WebGPU storage indexed by
+  `instance_index` (E-570).
+- `packAnimStartLookup` / `uAnimStart` (animation index → first texture id; `src/render/pixi/assets.js`).
+- E-189's texture-only keyed update and E-361 design B's dense held array (`pack_keyed` / `keyed_send_marked` in
+  `wasm/gpuPack.c`; region `pixiKeyHeldTex`).
+- The keyed scatters: `src/render/webgl/staticsScatterGl.js`, `src/render/webgpu/staticsScatterGpu.js`.
+- `uMapsLut`'s pattern for a per-program table resource (E-496).
+- `Time.simNowMs` / `readSimNowInto` (`src/core/timeScale.js`).
+
+## The design
+
+### One model: clips
+
+Everything animated is a **clip**: a run of frames played against a clock. A frame is one texture id, or a list of
+**layers**. A layer is a texture id (a bigAtlas frame, the row of `uTexLut`) placed in the clip's space.
+
+| Source | Clips | Frame | Time unit, rate |
+|---|---|---|---|
+| Sheet animation | today's animations; no new table: `tid = animationFrameStart[g] + frame` | 1 texture id, uniform durations | unit = one frame; rate = `animationSpeed × 60 / 1000` frames a ms (today's meaning) |
+| DirectionalSprite | the direction table's animations (group × direction) | as sheets | as sheets; a turn changes the animation and keeps `start` |
+| Adobe Animate | one per compiled clip (`AdobeAnimCompiler.compile` already flattens every frame) | 1–28 layers, mostly GENERAL | unit = one Adobe frame (uniform); rate = fps / 1000 × `playbackRate` |
+| `.lpc` | one per action × direction | 1–13 layers, integer codes (RotSprite pre-turns other angles) | unit = ms (`t`, varies by frame: LUT by GCD); rate = playback multiplier |
+
+**Uniform clips** (sheets, DirectionalSprite, Adobe) need no LUT: the frame is `t` itself. Only `.lpc` clips use the
+GCD LUT.
+
+### The record and the clock
+
+**Keyed path: the record lives in words 4 and 6 of the keyed statics row.** The row stays 12 words.
+- Word 4 is unused today: `sprite_static` writes 0 there, no shader reads it, and `resetKeyedHeld` uses it as a
+  sentinel (update that).
+- Word 6 holds the texture as float bits.
+
+| Word | Bits | Content |
+|---|---|---|
+| 4 | 0–29 | `start`: sim ms, wrapping at 2^30 (`elapsed = (now − start) & 0x3fffffff`) |
+| 4 | 30–31 | loop mode: the clip's own, forced loop, forced once |
+| 6 | 31 | "animated" mark (a texture word is a positive float, so its sign bit is free) |
+| 6 | 16–30 | clip: an animation index for sheets, or a piece-clip id (32 768 ids) |
+| 6 | 0–15 | `rate` as f16, in clip units per ms; 0 means frozen, and `start` then holds the frozen time in units |
+
+- Fallback, only if 32 768 clips or f16 rates prove short: one dense texel per key appended to the same statics
+  texture or buffer. It needs no new binding, but costs capacity.
+- **Component columns** hold the same values: `SpriteRenderer` for sheets and DirectionalSprite; `AdobeAnimComponent`,
+  where they replace `time` and `playing`; the `.lpc` component.
+- **New queue columns** carry them to the pack (`COL_TEXTURE` is u16).
+
+**The frame rule** is identical on the CPU and the GPU:
+1. `t = frozen ? start : uint(float(elapsed) × rate)`. The rate is quantised to f16 on both sides (one helper,
+   tested).
+2. Loop: `t = loopStart + (t − loopStart) % (duration − loopStart)`. Otherwise `t = min(t, duration)`.
+3. Uniform clip: `frame = t`. `.lpc` clip: `word = LUT[lutBase + t / q]`.
+4. Precision: exact while `elapsed < 2^24` ms (4.6 h) at rate ≠ 1; past that, ±1 unit. `play` re-anchors `start`.
+
+**One clock per picture.**
+- Pre-render stamps each queue frame with the sim time it picked its CPU frames at.
+- Pixi sets `uAnimNowMs` from that stamp, so the CPU (`qTexture`, split fallback, opaque selection, mirror) and the GPU
+  pick the same frame.
+- The clock is `Time.simNowMs`: `Time.scale` freezes every animation on pause or hitstop. A main-thread stall past its
+  100 ms hold stalls animations, as it does GPU particles.
+
+**Writes.**
+- `setAnimation` to a new animation sets `start = now` (frame 0).
+- A DirectionalSprite turn changes only the clip.
+- `setAnimationSpeed` re-anchors `start = now − t / rate'` so `t` stays continuous. It is skipped when the f16 rate does
+  not change, or when `|Δrate| / rate < 1/64`.
+  - Phase 0 counts how many re-anchors Predator's walkers (N-170) would still make, because they set a speed every
+    tick and could cancel phase 4's gain.
+- Start and rate can tear between two writes. The re-mark (`keyedDirty`) settles it on the next frame.
+- Spawn (`resetRow`) and save/load include the record.
+
+**The CPU keeps picking the frame for every queued row.** It is one rule evaluation and writes `qTexture` / `aFrame` as
+today, because several readers need it:
+- split frames: keyed frames pause for 30 s after the loss check, or the kernel declines a frame;
+- persist;
+- the y-sort foot line;
+- opaque selection;
+- `_mirrorKeyedStatics` / `staticsMirror`;
+- sun and lamp frames.
+
+What the GPU path removes is the marks and updates: in keyed mode, animation never marks a key.
+
+### What replaces each CPU consumer of the frame
+
+| Consumer | Today | Instead |
+|---|---|---|
+| `onAnimationEnd` | pre-render `R_ENDS` → `_spriteAnimationEnded` / `_adobeAnimationEnded` → `Messages.sendSystem` → `logicWorker._deliverAnimationEnd` | **Logic** (see the steps below). Fires off screen too. |
+| Events and points | none today | `onAnimationEvent(name)`: logic fires every frame crossed since the last tick, wraps included. `.lpc` frame events and Adobe labels compile to per-frame event bits. `getAnimationPoint(name, out)` reads the current frame's point through pose, scale and flip. |
+| Cull extents | `updateBounds` uses the first frame; Adobe's `applyClipBounds` ignores scale and rotation | Clip bounds (the union over frames) × scale, as a rotated extent |
+| Foot line | `entityLastTextureId`, `_storeEntitySortY` | The rule's frame (`aFrame` / `qTexture` keep being written) |
+| Sun and lamp frames | `keyed_sun_frame` / `sun_cols KS_FRAME`, `sunFrameFor`, `applySunFramesFor`, `applyLampFramesInto` read `aFrame` | Unchanged while the rule writes `aFrame`. With GPU pieces (phase 6), casters place the frame's shadow layer. |
+| `_mirrorKeyedStatics`, column passes | read word 6 as a texture id | Decode the record, or read the row's `qTexture` |
+| Opaque selection | `opaque_keyed_rows` reads `COL_TEXTURE` | Unchanged for sheets. For pieces, per-layer opacity from the tables. |
+
+How logic replaces `onAnimationEnd`:
+1. A per-entity SAB column holds the end and a serial.
+2. Each logic worker scans the hook types it owns under the Messages rule (`pins[t] ?? t % W`), not the tick split,
+   because the active lists compact and `play` may run anywhere.
+3. It recomputes the end at check time, since rate re-anchors move it.
+4. It fires once through a CAS on the serial, checks `Messages.spawnGen` and that the clip is unchanged, and resolves
+   `DirectionalSprite` group names when firing.
+
+### The GPU side
+
+**Where it applies.**
+- GPU frames live where keys live: keyed frames (`rendererBackend.keyedSpritesEnabled`, which needs `indexedSprites` and
+  `packGpuSprites: 'pixi'`).
+- Predator uses keyed frames. The engine default does not, and this plan does not change the default.
+- Split, indexed and plain frames, custom layers and render-target layers use the CPU frame (and, for pieces, CPU
+  expansion), reading the same tables.
+
+**Resolve the texture in the indexed programs, not in the base shader.**
+- `aInstTexId` is resolved inside `spriteIndexedVertex` / `spriteIndexedWgsl` (`src/render/spriteIndexed.js`), where
+  `weedS1` is decoded: if word 6 is animated, it becomes the rule's texture id.
+- The base `instancedSprite.vert.glsl` and its `int tid = int(aInstTexId + 0.5);` line stay untouched. They are exact
+  `replaceOnce` anchors for `faceMap` (`unshadedMaskVertex`, `faceMapVertex`), `pixelDepth` and the shadow shader,
+  which also reads `fract(aInstTexId)`.
+
+**The anim table.**
+- One u32 table with sections: clips, LUT, frames, layers, and side rows stored as float bits.
+- WebGPU: storage at group 2 binding 9. The vertex stage uses at most 5 of its 8 storage buffers.
+- WebGL: a `usampler2D` that follows `uMapsLut`'s per-program pattern. About 6 of 16 vertex texture units are in use.
+- Every layout that binds `uStatics` adds it: `instancedSpriteIndexedGpuProgram`, the keyed opaque program,
+  `sunShadowGpuProgram` (statics), and the lamp and volume programs.
+- No new vertex attribute.
+
+**The anim-only update.**
+- E-189's texture-only update grows to carry words 4 and 6: the key plus two words.
+- E-361's dense held array becomes 2 words a key.
+- Pre-render stops marking `KEY_TEX_ONLY` for animation in keyed mode.
+
+### Pieces on the GPU (phase 6): the instance model
+
+**Pre-render** keeps one row per piece character: it collects, culls by clip bounds and sorts, with no expansion. The
+keyed pack expands each such row into `L_clip` instances (the clip's maximum layer count, 3–5 for an LPC walk, about 14
+for Adobe willian). Consequences:
+- The by-row stream becomes **u32** (`row | k << 24`; as a float it is not exact above 2^24). This touches `aInstRow`,
+  `spriteRowsWgsl` and `opaque_keyed_rows`.
+- `pack_keyed` gets an **instance counter and capacity** separate from rows. The arena and the G-buffer region are sized
+  by instances. The painter depth denominator becomes the instance capacity (`opts.depthDenom`); `OPAQUE_MAX_ROWS`
+  counts instances.
+- Keyless keys come from a row ordinal (`keyBase + rowOrdinal`), not from the draw slot.
+- E-193 marks are set once per row.
+- **Proxies and chunks:** the pack writes a row → first-instance prefix array. `upperBoundByKey` (over queue rows in
+  `pixiWorker._applyLocalProxies`) maps its row bound through it.
+- **Pixel depth:** the painter step comes from the row ordinal, not the instance's low bits (the N-462 class of bug).
+  Pieces are placed in local space and keep the root's position and foot (`DEPTH_FOOT_GLSL`, the face map's `vFootY`).
+- **Opaque pass:** per-layer opacity from the tables (`LAYER_TRANSLUCENT`, soft pieces). An opaque-pass instance whose
+  layer is translucent collapses; the blended pass draws every layer in painter order.
+- **Casters and `staticsMirror`:** casters expand like the colour pass (`L_clip` instances): every layer casts, standing
+  on the clip's `ground`. Measure whether one layer would be enough before cutting it down. Adobe today casts only the
+  piece with the largest y.
+
+### Ground, altitude and maps (the fork's final `.lpc` format)
+
+- **One camera, declared once.** The `.lpc` says `meta.camera = { "view": "lpc", "yIsHeight": true }`.
+  - Everything is drawn with LPC's fixed 3/4 camera.
+  - Inside the cell, the y above the ground point is height above the floor, in every frame.
+  - Nothing tilts per frame, piece, layer or animation. A body lying down is always drawn side-on (falling backwards
+    also ends side-on), so the rule always holds.
+- **Ground: once per action and direction.** `ground` is the feet's point in the cell, constant for the clip:
+  - about [32, 62] facing the camera or away;
+  - about [34, 62] facing left and [30, 62] facing right (35 and 29 for the female body).
+
+  The clip table carries it. It is the clip's pivot for placement, the foot for the y-sort and pixel depth, and the base
+  of the shadow cards. The entity's world position is that point.
+- **The trap it avoids.** The engine measures each frame's base from its lowest opaque rows when the atlas is packed
+  (`src/render/frameBase.js`, written into `uTexLut` by `lutBaseFloats`). Pieces never use their own frame's base: a
+  flying head would stand on its chin. They use the clip's `ground`.
+- **Altitude.** A pixel's height above the floor is `ground.y − pixel.y` in the cell, scaled by the engine's projection,
+  plus the height map's relief. A body drawn higher (a jump, a blast) is already in the air, and its sun shadow lands
+  away from it.
+- **The projection (a, b) is the engine's** (the scene's camera). The `.lpc` does not define it.
+- **No sliding inside the cell.** Characters never move across the floor within the cell. Knockback and blast travel
+  are game code, with the distances in the fork's README ("Blast knock-back in a game").
+- **Maps.** The `.lpc` brings `maps: { normal, height }`: two PNGs with the same rects as the colour atlas, with
+  `meta.maps = { heightScale: 16, space: "card" }`.
+  - Normal in card space: x across the sprite, y up, z towards the camera.
+  - Height: relief, how far the pixel stands out of its card, in px × 16.
+  - Pre-turned pieces bring their maps already turned. The engine turns the normals by each layer's own `r` and mirror
+    (the U/V codes, or the GENERAL side row) when it shades.
+  - Both maps go into the twin page at the pieces' rects (`assets.twinFormat` `'heightAndNormal'`). The relief is read
+    through `heightScale`.
+- **Flying pieces are particles.** `die_blown` is no longer an animation: the engine's particle system throws the
+  pieces. The cut-outs (head, arms, torso, legs) come in the document's `parts`, with their maps. The importer
+  registers each part as a named texture particles can use, because particles cannot pick sheet frames.
+- **Adobe** uses the clip pivot (the entity's foot) as its ground.
+- **Both paths.** The CPU path (type-6 rows) follows the same rules.
+- **The keyed pose-stream form** (not by row) declines frames with piece roots.
+- **Fallback.** Split frames cannot draw unexpanded roots, so:
+  - the loss check never pauses keyed frames while roots are queued;
+  - on a frame the kernel declines, pre-render expands roots on the CPU (type 6, reading the same tables). The pack's
+    decline flag must reach pre-render one frame ahead, or that frame draws roots as nothing: define and test which.
+- **Placement:** the LUT trim gives `trim.xy + quad · trim.zw`; then the layer transform (integer U/V or GENERAL);
+  then the root, `(p − clipPivot) · scale` (sign = flip), rotated, plus the pose. Use the clip pivot, not
+  `anchor × size`.
+
+### Atlas and limits
+
+- `.lpc` pieces enter the bigAtlas as **anonymous frames**, one per distinct rect. They do not become one-frame
+  animations: those make chunk sheets per 256 (`addBigAtlasChunks`), and `spritesheetId` caps at 255.
+- They keep `at` and `pivot` through trimming.
+- Their measured frame base (`frameBase.js`) is not used for shadows or depth: the clip's `ground` is (section
+  "Ground, altitude and maps").
+- Load-time checks with clear errors:
+  - u16 texture ids (`COL_TEXTURE`, `aLastTex`, `pieceTextureId`);
+  - the single atlas page (`assets.maxAtlasWidth` / `maxAtlasHeight`);
+  - the baked-atlas path;
+  - 32 768 clip ids.
+- `.lpc` clips (388 per character) never go through `SpriteRenderer.animationState`, which is u8: the `.lpc` component
+  has its own clip column.
+
+### E-361's objections, answered
+
+1. **"The CPU clock advances only while drawn."** Off-screen work is what the owner does not want. A clock gives none,
+   with no state, and fixes off-screen one-shot ends.
+2. **"Walkers set a new speed every tick."** Re-anchor with the f16 and 1/64 skip, as an anim-only update. Phase 0
+   counts how many remain.
+3. **"The CPU clock is needed for ends and culling."** Ends move to logic; culling uses clip bounds; the CPU still picks
+   the frame for its other readers.
+4. **"The statics row is full."** Words 4 and 6 carry the record.
+
+The LUT by GCD adds what E-361 lacked: frames of different durations in one fetch.
+
+### What each kind of scene gains (set expectations before measuring)
+
+- **Adobe or `.lpc` characters:** the large win. Phase 6 turns 13–28 queue rows per character (60 B each, plus the
+  pack and Pixi's copy) into one row plus 8 B per piece instance. The fork's GTX 1650 run puts the order of magnitude at
+  CPU 24 → 0.7 ms and upload 31.7 MB → 310 KB at 20 000 characters, on its own renderer.
+- **Sprites and DirectionalSprite only, like Predator light3d:** small.
+  - Phases 1–3 keep pre-render's work about the same: the CPU still picks every queued row's frame for its readers.
+    They fix behaviour: off-screen one-shots end, the double advance in two queues goes, a new animation starts at
+    frame 0.
+  - Phase 4 removes the animation's keyed marks: 0.14–0.34 ms per Pixi pack call on WebGL (Radeon, R-2085), about
+    nothing on WebGPU (bound by its pose gather, E-567), less whatever phase 0's re-anchor count takes back.
+  - Predator's real loads are elsewhere. Pre-render (R-1100, crowd 2.5): `emit_rows` 28 %, lights
+    (`stamp_light_range`) 27 %, `collect_sprites` 16 %, the order 12 %. Pixi: half waiting, the keyed pack 8 %.
+  - Do not sell this plan as a Predator speed-up.
+
+## Phases
+
+Each phase is its own branch, merge, register record (same day) and DEVLOG entry. Performance commits carry their
+numbers.
+
+**Start conditions:**
+- The owner lifts the hold (2026-11-29).
+- The agent working now has finished, and its work is on main.
+
+**Before starting:**
+- Read `docs/internal/HOW_WE_MEASURE.md`, `ENGINE_CODE_RULES.md` and `ADOBE_GPU_PLAN.md`.
+- Partition files before using parallel agents.
+
+### Phase 0 — bookkeeping and tools (docs, then tools commits)
+- Copy this plan into `docs/internal/GPU_ANIMATION_PLAN.md`.
+- File `DX-GPUANIM` and point E-145, E-361, E-203 and N-187 at it (`node scripts/hypotheses.mjs record …`). The owner
+  ranks it.
+- A counter in `keyedPackProbe`: rate re-anchors a frame that would pass the f16 and 1/64 skip, at Predator crowd 2.5.
+  Marks by cause are already on record (R-2085).
+- Test assets:
+  - one `.lpc` exported by the owner, with an LPC credits file as in `demos/img/objetos/credits/`;
+  - the fork's synthetic character as a fixture.
+- `tests/bench/stressScenes/lpcCrowdScene.js`: N characters of one `.lpc` playing the fork bench's actions, seeded and
+  moving, with knobs `?count` and `?zoom`. It first runs on phase 5's CPU path.
+
+### Phase 1 — the frame rule on the CPU for sheets and DirectionalSprite (2a)
+- Record columns on `SpriteRenderer`. Setters in `src/components/spriteRenderer.js`: `setAnimationAt` (a new animation
+  sets `start = now`), `setAnimationSpeedAt` (re-anchor), `setAnimationLoopAt`, `setSpritesheetAt`.
+- `src/components/directionalSprite.js` `resolve`: a turn changes the clip and keeps `start`.
+- `wasm/preRenderEmit.c` `sprite_row` / `persist_walk` compute `aFrame` / `qTexture` from the rule. Every reader stays
+  unchanged. Pre-render stamps the queue frame's sim time.
+- Follow up in `tests/reference/preRenderEmitJs.mjs`.
+- Effects: off-screen sprites cost nothing; the double advance in two queues is gone; a new animation starts at frame 0.
+- Tests:
+  - `tests/node/directionalSprite.test.js`: phase kept across a turn;
+  - restart on a new animation;
+  - two queues advance once;
+  - the persist path's parity.
+- Measure: the emit kernel microbench, then the Predator gate (ABAB). This is a hygiene change: it stays unless a
+  primary worker gets 3 % or more worse.
+
+### Phase 2 — ends move to logic (2b)
+- SAB end and serial columns. The owner-worker scan in `src/workers/logicWorker.js`, beside `_deliverAnimationEnd`.
+- Remove `R_ENDS` and `_spriteAnimationEnded`.
+- Tests: the animationEnd suite, plus:
+  - an off-screen one-shot ends;
+  - a re-anchor moves the end;
+  - a spawn generation change drops the end;
+  - DirectionalSprite group names;
+  - pinned and migrated entities.
+
+### Phase 3 — Adobe on the rule (2c), then delete the emit's clock
+- The `AdobeAnimComponent` record replaces `time` and `playing`. `currentFrame`, `gotoAndStop` (frozen), `pause` and
+  `resume` map to it.
+- `adobe_advance` goes. `adobe_root` takes the frame from the rule.
+- The cull uses clip bounds × scale (`collectVisibleAdobeAnimations`).
+- Ends go through phase 2's path.
+- Then delete the accumulator regions (`emitFrame`, `emitAccum`, `emitLastTexture` in `src/util/renderQueueMemory.js`)
+  once nothing reads them.
+- Tests: `preRenderEmitAdobe.test.js` against the updated reference, plus `adobeAnimStatics`.
+- Measure: adobeAnimateScene at `--camera-zoom min` (pre-render `STEP_MS`, with the advance gone).
+
+### Phase 4 — GPU frames for sheets and DirectionalSprite (keyed) = E-361 design A
+- The record in words 4 and 6, and the new queue columns.
+- Anim-only updates and the 2-word held array.
+- `uAnimNowMs` from the queue stamp.
+- `aInstTexId` resolved in `spriteIndexedVertex` / `spriteIndexedWgsl`.
+- The anim table binding, for the uniform-clip section only.
+- `_mirrorKeyedStatics`, `resetKeyedHeld` and the scatters updated.
+- No `KEY_TEX_ONLY` for animation.
+- Premise: R-2085 (0.14–0.34 ms a call, WebGL, Radeon), net of phase 0's re-anchor count.
+- Measure:
+  - `keyedPackProbe` and `gpuPackKeyedMicrobench`;
+  - Pixi `STEP_MS` at Predator crowd 2.5 light3d;
+  - `compareCaptures` on both GPUs and backends;
+  - a film in motion.
+
+### Phase 5 — clip tables and `.lpc` on the CPU path
+- **New modules:**
+  - `src/core/animationClips.js`: a port of `gpu-crowd-pack.ts`, with layers naming texture ids and global indices;
+  - `src/core/lpcFile.js`: `decodeLpc`. Vendor Pack2's decoder under `src/vendor/` with a header naming its source,
+    since scene files cannot import URLs.
+- **Importers:**
+  - Adobe: from `compile` and `finalizeTextureIds`, with labels compiled to events;
+  - `.lpc`: pieces as anonymous bigAtlas frames in `Scene._startAssetLoads` / `_packBigAtlas`; actions × directions as
+    clips with their `ground`; `loopFrom`, events, points; `maps` into the twin page; `parts` as named textures for
+    particles.
+- **Tables:** a SAB copy for logic and pre-render; the Pixi upload next to `rebuildTextureLut`.
+- `adobe_root` and the `.lpc` CPU expansion read these tables. The `AdobeAsset` directory and
+  `preRender.adobeTablesMB` go if nothing else needs them.
+- **The `.lpc` component** (names approved by the owner before the merge): `play(action, direction)`, rate, loop. It
+  drives DirectionalSprite, because an action's four directions are a direction group.
+- **Events and points:** `onAnimationEvent`, `getAnimationPoint`, through phase 2's scan.
+- **Tests:**
+  - the fork's pack spec, ported;
+  - the rule against `indexAt` for every clip of the fixture at every ms;
+  - Adobe willian's expansion equals today's rows within tolerance;
+  - events crossed with wraps;
+  - points through flip.
+- **Measure:** `preRenderEmitAdobeMicrobench` (no slower), and lpcCrowdScene on the CPU path (the baseline for phase 6).
+
+### Phase 6 — pieces on the GPU (keyed) = E-145 + `.lpc`
+- The instance model above. The full anim table (LUT, frames, layers, side rows). Two passes as in E-448. The fallback
+  defined and tested.
+- Premise: R-0645's 696 ms/s, and lpcCrowdScene's CPU-path numbers from phase 5.
+- Measure:
+  - adobeAnimateScene at min zoom: pre-render `emit_rows` and pack shares, Pixi copy bytes, drawn frames;
+  - lpcCrowdScene at 5k, 10k, 20k, 50k and 100k on the GTX 1650 and the Radeon (`glFrameRecorder --gpu-draws`,
+    `webgpuFrameRecorder`);
+  - pictures against the CPU path (`compareCaptures`, both backends), and the fixture's pixel test.
+
+### Phase 7 — guide, demo, release
+- `types/weed.d.ts`, `src/index.js`, `docs/guide/` (examples must run), NEXT_RELEASE.
+- A demo with `.lpc` characters (the owner picks which), lit once phase F's maps exist.
+
+### Phase 8 — the crowd layer (owner: yes, last)
+- The fork's model inside WeedJS, for scripted crowds without physics:
+  - records resident on the GPU, written only on change (`GpuCrowd.flush`'s dirty runs);
+  - no pre-render rows;
+  - order from a depth key from the ground y (`depthKey`), with an alpha test and nearest filtering;
+  - a second pass for translucent layers.
+- A layer kind next to `LAYER_KIND.GPU_PARTICLES`, ordered against the entity queue the way GPU particle groups are
+  (`src/render/gpuParticleChunks.js`).
+- Fix the fork's limits:
+  - the 4 character-index bits of the depth key;
+  - no cull (cull by tiles of records);
+  - one global L (use `L_clip` buckets: in a depth-ordered pass, the order between draws does not matter).
+- Measure at 50k–200k on both GPUs against phase 6.
+
+### Phase F — the fork's final `.lpc` format (the owner's repo; what the engine reads)
+- `meta.camera = { "view": "lpc", "yIsHeight": true }`: LPC's fixed 3/4 camera, y above the ground is height.
+- `ground` once per action and direction (`ExtendedAction.ground`, from `groundPoint()` in
+  `sources/extended/format.ts`), constant: the feet's point in the cell.
+- `maps: { normal, height }` in the `.lpc` container (`sources/extended/lpc-file.ts`): PNG bytes with the atlas's rects.
+  `meta.maps = { heightScale: 16, space: "card" }`. Pre-turned pieces carry turned maps.
+- `parts` (`ExtendedParts`): the cut-outs, per direction, by name (head, arms, torso, legs), in `pieces` and in the
+  maps like any other piece. The engine's particles throw them; `die_blown` is not an animation.
+- The projection is the engine's: the `.lpc` carries no pitch.
+
+## Risks
+- **Keyed frames are opt-in.** Whether they should become the default is its own measurement after phase 6.
+- **A 30 s pause of keyed frames** after the loss check must never strand piece roots (phase 6's fallback).
+- **Phase 0's re-anchor count may show** that walkers that change speed every tick cancel phase 4's gain. Then phase 4
+  ships for sheets with steady speeds, and N-170's walkers get a coarser step (owner OK).
+- **f16 rate and 15-bit clip limits.** The dense-texel fallback is ready if either bites.
+- **Behaviour changes** (the owner accepted them): a new animation starts at frame 0; one-shots end off screen;
+  `onAnimationEnd` arrives on time instead of when the sprite is next drawn.
+
+## Verification
+- **Suites.** `npm run test:node` and `npm run test:demos` are green at every merge. Also the ASan harness for changed
+  kernels (`tests/asan/kernels/preRenderEmit.mjs`, gpuPack) and `buildWasm --check`.
+- **The fork's bar in WeedJS.** The fixture character drawn by the GPU path and by the CPU path, every clip × direction
+  × 13 times: pixel-identical with nearest filtering, or within `compareCaptures` tolerance with linear.
+- **Pictures and films.** adobeAnimateScene, lpcCrowdScene and Predator light3d, before and after, on the GTX 1650 and
+  the Radeon, WebGL and WebGPU (`compareCaptures.mjs`, CDP screencast).
+- **Speed.** Each phase's numbers go in its register record and commit message: `STEP_MS − WAIT_MS` of the owning
+  worker, and GPU ms named by GPU and backend.

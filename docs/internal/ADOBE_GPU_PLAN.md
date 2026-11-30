@@ -1,5 +1,8 @@
 # E-145: Adobe Animate pieces expanded on the GPU
 
+**Superseded 2026-11-30 by [`GPU_ANIMATION_PLAN.md`](./GPU_ANIMATION_PLAN.md) (DX-GPUANIM)**: the frame chosen on the
+GPU too, one table format for Adobe and `.lpc`, pieces expanded by the keyed pack. This note stays for its measurements.
+
 The design note EXECUTION_PLAN's E-145 asks for before a prototype. Written 2026-10-28 from a read of the code at
 04e6c1f8. No sitting yet.
 
