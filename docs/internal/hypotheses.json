@@ -18151,7 +18151,8 @@
         "R-1100",
         "R-1424",
         "R-2085",
-        "R-2207"
+        "R-2207",
+        "R-2212"
       ]
     },
     {
@@ -27226,7 +27227,8 @@
         "R-2208",
         "R-2209",
         "R-2210",
-        "R-2211"
+        "R-2211",
+        "R-2212"
       ]
     }
   ],
@@ -47579,6 +47581,23 @@
       "commits": [
         "3f2ba9e9",
         "453b0e67"
+      ]
+    },
+    {
+      "id": "R-2212",
+      "date": "2026-11-30",
+      "time": "20:31",
+      "timeFrom": "recorded",
+      "title": "DX-GPUANIM phase 4 kept: the GPU picks keyed sprites' frames from a record (E-361 design A); WebGL keyed marks -54 %, upload -0.30 ms (Radeon); emit 3-5 % slower, about 1 % of pre-render",
+      "verdict": "kept",
+      "text": "**DX-GPUANIM phase 4 on `dx/gpuanim` (666e8a30 knob, 1e7043fb code, 5c8844b1 fix, 6e226a46 bench, 5e001c08 ASan harness, 2c001c2e redesign): the GPU picks keyed sprites' frames from an animation record (E-361 design A). Kept: Pixi's keyed marks and texture updates halved on WebGL, the emit 3–5 % slower (about 1 % of pre-render, under the hygiene bar).**\n\n**What it is** (the design as built: GPU_ANIMATION_PLAN.md, phase 4).\n- **The record.** A keyed sprite's statics words 4 and 6 hold `src/render/animRecord.js`'s record:\n  - word 4: start | loop << 30;\n  - word 6: a mark bit | clip (15 bits) << 16 | rate as an f16.\n- **The emit** (`wasm/preRenderEmit.c`) writes it on the keyed queue (renderQueueLayout's `animStart`, `animWord`),\n  on marked rows only (2c001c2e: written on every row it cost the emit kernel 13.5 %).\n  - The clock moving a frame no longer marks the key. A setter's restart, re-anchor or loop change marks the record\n    words alone, and so does a clip written without a setter.\n- **The pack** (`wasm/gpuPack.c`):\n  - sends the record as words 4 and 6, for the entities' keys only (`recordKeys`): another slot's stale record is\n    ignored (the stretched shots the owner saw, first fixed by zeroing in 5c8844b1);\n  - texture updates are three words;\n  - the dense held array is two words a key;\n  - the keyed caster scan gives every row its own frame.\n- **The shaders** (`spriteIndexed.js` `weedAnimTex`, GLSL and WGSL) pick the frame from the clip table\n  (`animClipTable.js`).\n  - The table: WebGL a texture, with the clock a uniform; WebGPU a storage buffer at binding 9, with the clock in its\n    first texel.\n  - The clock comes from pre-render's per-slot stamp.\n\n**Pictures** (`compareCaptures`, phase 3 e7d27385 against phase 4):\n- `dxCaptureScene ?animated=1` (24 civil1 sprites held on frames, looping or not, mirrored, casting): 0 of 921 600\n  pixels differ on the GTX 1650 and the Radeon, WebGL and WebGPU.\n- With the decode broken by a frame: 76 308 pixels differ, so the path runs.\n- The default scene, `hour=22` and the particle scene: 0 pixels.\n- Films side by side (`?animated=2`, both backends; Predator light3d): the sprites animate as on phase 3.\n\n**Probe** (`keyedPackProbe`, Predator crowd 2.5 light3d, Playwright Chromium on the Radeon, phase 3 against phase 4):\n- WebGL: texture-only marks −54 %, texture updates −55 %, keyed upload −0.30 ms median a frame.\n- WebGPU: keyed upload −9 to −11 % in two pairs (the third pair's base side crashed).\n\n**Emit kernel** (`preRenderEmitWasmMicrobench`, e7d27385 against 2c001c2e, 5 alternating rounds, 25 pairs, Node):\n- keyed v2: B/A 0.953 (B faster in 9/25); keyed: 0.971 (11/25); without keys: 0.981 (6/25).\n- emit_rows is 28 % of pre-render at Predator crowd 2.5 (R-1100): about 1 % of its `STEP_MS`.\n\n**Tests.** node 3873/3873, demos 156/156, `buildWasm --check`, ASan for preRenderEmit and gpuPack (5e001c08\nfixed the gpuPack edge cases, which had called no kernel since E-492 and E-193). The emit tests check every marked\nrow's record words against a model of the rule and that every record decodes to the CPU's frame;\n`gpuPackRecords.test.js` covers `recordKeys`.",
+      "commits": [
+        "666e8a30",
+        "1e7043fb",
+        "5c8844b1",
+        "6e226a46",
+        "5e001c08",
+        "2c001c2e"
       ]
     }
   ],
