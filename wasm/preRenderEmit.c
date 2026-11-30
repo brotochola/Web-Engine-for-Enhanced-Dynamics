@@ -13,8 +13,8 @@
    W27: an Adobe Animate root (type 6) expands into its pieces as _emitAdobePieces expands it, the frame
    resolved as _resolveAdobeFrameIndex resolves it, from AdobeAnimComponent and the asset directory the JS
    copies the registry's assets into (AdobeAsset); rows after it move down. Without those tables the frame is
-   declined; a root whose asset they do not hold (no room, malformed: the client says so) draws nothing.
-   adobe_advance is advanceAdobeAnimations.
+   declined; a root whose asset they do not hold (no room, malformed: the client says so) draws nothing. Its frame
+   comes from its clock as a sprite's does (DX-GPUANIM phase 3): nothing advances it.
    W4c: the persist path of the entity queue, from the same table. persist_frame is _type0PersistHit (with
    _repairPersistFrame) and _writeType0PosesOnly (with _writeQueueShadow and _advancePersistFrame) in one
    walk (E-116), persist_remember is _rememberType0Set; the rows a queue buffer last held are the P_
@@ -45,11 +45,11 @@ enum {
   /* W4c: the sprites' dirty flags, the rows of the queue buffer being written as it last held them
      (type, entity, frame, animation state) and the length of the frame column (a value, not an offset). */
   S_DIRTY, P_TYPE, P_ENTITY, P_FRAME, P_ANIM, A_ENTITIES,
-  /* W27: AdobeAnimComponent's columns; the asset directory (0: no Adobe tables this frame, so a frame with a
-     root is declined) and its records (a value); the frame's Adobe entities for adobe_advance. */
-  AA_ACTIVE, AA_PLAYING, AA_RATE, AA_TIME, AA_LOOP, AA_ASSET, AA_CLIP,
+  /* W27: AdobeAnimComponent's columns (DX-GPUANIM: its clock's start and rate); the asset directory (0: no Adobe
+     tables this frame, so a frame with a root is declined) and its records (a value). */
+  AA_ACTIVE, AA_START, AA_RATE, AA_LOOP, AA_ASSET, AA_CLIP,
   AA_SCALE_X, AA_SCALE_Y, AA_ANCHOR_X, AA_ANCHOR_Y, AA_ROT_C, AA_ROT_S, AA_ALPHA, AA_TINT,
-  AD_DIR, AD_ASSETS, AD_LIST,
+  AD_DIR, AD_ASSETS,
   /* W4d: BulletComponent's columns (B_ACTIVE 0: not in the memory, so bullet and trail rows are listed for
      the JS) and the trail's texture (a value: _resolveBuiltinTextureId('_bulletTrail')). */
   B_ACTIVE, B_X, B_Y, B_START_X, B_START_Y, B_OFFSET_Y, B_SCALE, B_ALPHA, B_TINT, B_TEXTURE,
@@ -213,72 +213,6 @@ INLINE double fabs_d(double v) { return __builtin_fabs(v); }
 INLINE double js_min1(double v) { return v != v ? v : v < 1.0 ? v : 1.0; }
 INLINE double js_max0(double v) { return v != v ? v : v > 0.0 ? v : 0.0; }
 
-/* JS `x % y` on doubles: the exact remainder, the sign of x (musl's fmod, the normalisation by count). */
-static double js_fmod(double x, double y) {
-  union { double f; uint64_t i; } ux = {x}, uy = {y};
-  int ex = (int)(ux.i >> 52 & 0x7ff);
-  int ey = (int)(uy.i >> 52 & 0x7ff);
-  const uint64_t sx = ux.i >> 63;
-  uint64_t i;
-  uint64_t uxi = ux.i;
-  if (uy.i << 1 == 0 || y != y || ex == 0x7ff) return (x * y) / (x * y);
-  if (uxi << 1 <= uy.i << 1) {
-    if (uxi << 1 == uy.i << 1) return 0 * x;
-    return x;
-  }
-  if (!ex) {
-    for (i = uxi << 12; i >> 63 == 0; ex--, i <<= 1) {}
-    uxi <<= -ex + 1;
-  } else {
-    uxi &= -1ULL >> 12;
-    uxi |= 1ULL << 52;
-  }
-  if (!ey) {
-    for (i = uy.i << 12; i >> 63 == 0; ey--, i <<= 1) {}
-    uy.i <<= -ey + 1;
-  } else {
-    uy.i &= -1ULL >> 12;
-    uy.i |= 1ULL << 52;
-  }
-  for (; ex > ey; ex--) {
-    i = uxi - uy.i;
-    if (i >> 63 == 0) {
-      if (i == 0) return 0 * x;
-      uxi = i;
-    }
-    uxi <<= 1;
-  }
-  i = uxi - uy.i;
-  if (i >> 63 == 0) {
-    if (i == 0) return 0 * x;
-    uxi = i;
-  }
-  {
-    const int sh = __builtin_clzll(uxi) - 11;
-    uxi <<= sh;
-    ex -= sh;
-  }
-  if (ex > 0) {
-    uxi -= 1ULL << 52;
-    uxi |= (uint64_t)ex << 52;
-  } else {
-    uxi >>= -ex + 1;
-  }
-  uxi |= sx << 63;
-  ux.i = uxi;
-  return ux.f;
-}
-
-/* JS `v | 0`: NaN and the infinities are 0, the rest truncated and wrapped to 32 bits. */
-INLINE int32_t js_toint32(double v) {
-  if (v != v || v - v != 0.0) return 0;
-  const double r = __builtin_trunc(v);
-  if (r >= -2147483648.0 && r <= 2147483647.0) return (int32_t)r;
-  double m = js_fmod(r, 4294967296.0);
-  if (m < 0.0) m += 4294967296.0;
-  return (int32_t)(uint32_t)m;
-}
-
 /* DX-GPUANIM (docs/internal/GPU_ANIMATION_PLAN.md): every sprite animation's frame comes from a clock, as
    src/util/animationClock.js counts it, float for float. A sprite plays from its anchor: SpriteRenderer.animationStart
    (the sim ms its animation started, 30 bits; its frozen frames when the rate is 0) and animationRate (frames a ms, an
@@ -369,7 +303,8 @@ typedef struct {
   uint32_t kFrame, kSince, kAll, kSkip;
   uint32_t *warns;
   const uint16_t *aaAsset, *aaClip;
-  const float *aaTime;
+  const uint32_t *aaStart;
+  const float *aaRate;
   const uint8_t *aaLoop;
   const float *aaScaleX, *aaScaleY, *aaAnchorX, *aaAnchorY, *aaRotC, *aaRotS, *aaAlpha;
   const uint32_t *aaTint;
@@ -504,7 +439,8 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->warns = PTR(uint32_t, R_WARNS);
   e->aaAsset = PTR(const uint16_t, AA_ASSET);
   e->aaClip = PTR(const uint16_t, AA_CLIP);
-  e->aaTime = PTR(const float, AA_TIME);
+  e->aaStart = PTR(const uint32_t, AA_START);
+  e->aaRate = PTR(const float, AA_RATE);
   e->aaLoop = PTR(const uint8_t, AA_LOOP);
   e->aaScaleX = PTR(const float, AA_SCALE_X);
   e->aaScaleY = PTR(const float, AA_SCALE_Y);
@@ -1204,24 +1140,13 @@ INLINE void lf_row(Emit *e, uint32_t i, uint32_t out) {
   if (e->qKey) e->qKey[out] = e->lfKeyed ? lf_key(e, idx, out) : KEY_NONE;
 }
 
-/* _resolveAdobeFrameIndex for an asset in the tables: the clip's frame at this time, or -1 when the root
-   draws nothing (no frames, no frame rate). */
-INLINE int32_t adobe_frame(const AdobeAsset *as, uint32_t clip, double time, int loop) {
+/* _resolveAdobeFrameIndex for an asset in the tables: the clip's frame after `units` frames of its clock (sprite_frame),
+   or -1 when the root draws nothing (no frames, no frame rate). */
+INLINE int32_t adobe_frame(const AdobeAsset *as, uint32_t clip, uint32_t units, int loop) {
   const int32_t frameCount = clip < as->clipCountLen ? (int32_t)AT(uint16_t, as->clipCount)[clip] : 0;
-  const double frameRate = clip < as->clipRateLen ? (double)AT(float, as->clipRate)[clip] : 0.0;
-  if (frameCount <= 0 || frameRate <= 0.0) return -1;
-  const double duration = (double)frameCount / frameRate;
-  if (duration > 0.0) {
-    if (loop) time = js_fmod(js_fmod(time, duration) + duration, duration);
-    else if (time >= duration) time = duration;
-    else if (time < 0.0) time = 0.0;
-  } else {
-    time = 0.0;
-  }
-  int32_t frameIndex = frameCount > 1 ? js_toint32(time * frameRate) : 0;
-  if (frameIndex >= frameCount) frameIndex = frameCount - 1;
-  if (frameIndex < 0) frameIndex = 0;
-  return frameIndex;
+  const float frameRate = clip < as->clipRateLen ? AT(float, as->clipRate)[clip] : 0.0f;
+  if (frameCount <= 0 || !(frameRate > 0.0f)) return -1;
+  return (int32_t)sprite_frame(units, loop, (uint32_t)frameCount);
 }
 
 /* _emitAdobePieces: root collector row i, its pieces from queue row w while the queue has room (cap).
@@ -1233,7 +1158,8 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double
   const AdobeAsset *as = &e->dir[id];
   if (as->kind != ASSET_IN) return w;
   const uint32_t clip = e->aaClip[idx];
-  const int32_t frameIndex = adobe_frame(as, clip, (double)e->aaTime[idx], e->aaLoop[idx] != 0);
+  const uint32_t units = clock_units(e->clockNow, e->aaStart[idx], e->aaRate[idx]);
+  const int32_t frameIndex = adobe_frame(as, clip, units, e->aaLoop[idx] != 0);
   if (frameIndex < 0) return w;
 
   const double rootX = (double)e->stX[i];
@@ -1436,53 +1362,6 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
   counts[3] = nForeign;
   counts[4] = overflow;
   return w;
-}
-
-/* advanceAdobeAnimations: the clocks of the frame's Adobe entities (AD_LIST, listCount of them). Returns how
-   many play-once clips ended, their entities listed in order at the start of the same list (for the JS's end
-   message), or DECLINED without the tables; a clock whose asset they do not hold does not move. */
-__attribute__((export_name("adobe_advance")))
-uint32_t adobe_advance(uint32_t table, uint32_t listCount, double deltaSeconds) {
-  const uint32_t *t = (const uint32_t *)(uintptr_t)table;
-  const AdobeAsset *dir = PTR(const AdobeAsset, AD_DIR);
-  const uint32_t nAssets = t[AD_ASSETS];
-  uint32_t *list = PTR(uint32_t, AD_LIST);
-  const uint8_t *active = PTR(const uint8_t, AA_ACTIVE);
-  uint8_t *playing = PTR(uint8_t, AA_PLAYING);
-  const float *rate = PTR(const float, AA_RATE);
-  float *time = PTR(float, AA_TIME);
-  const uint8_t *loop = PTR(const uint8_t, AA_LOOP);
-  const uint16_t *asset = PTR(const uint16_t, AA_ASSET);
-  const uint16_t *clip = PTR(const uint16_t, AA_CLIP);
-  if (!dir) return DECLINED;
-  uint32_t ended = 0;
-  for (uint32_t k = 0; k < listCount; k++) {
-    const uint32_t i = list[k];
-    if (!active[i] || !playing[i]) continue;
-    const uint32_t id = asset[i];
-    if (id >= nAssets || dir[id].kind != ASSET_IN) continue;
-    const AdobeAsset *as = &dir[id];
-    const uint32_t c = clip[i];
-    const int32_t frameCount = c < as->clipCountLen ? (int32_t)AT(uint16_t, as->clipCount)[c] : 0;
-    const double frameRate = c < as->clipRateLen ? (double)AT(float, as->clipRate)[c] : 0.0;
-    if (frameCount <= 0 || frameRate <= 0.0) continue;
-    const double duration = (double)frameCount / frameRate;
-    const double nextTime = (double)time[i] + deltaSeconds * (double)rate[i];
-    if (loop[i]) {
-      time[i] = (float)(duration > 0.0 ? js_fmod(js_fmod(nextTime, duration) + duration, duration) : 0.0);
-    } else if (nextTime >= duration) {
-      time[i] = (float)duration;
-      playing[i] = 0;
-      list[ended++] = i;
-    } else if (nextTime <= 0.0) {
-      time[i] = 0.0f;
-      playing[i] = 0;
-      list[ended++] = i;
-    } else {
-      time[i] = (float)nextTime;
-    }
-  }
-  return ended;
 }
 
 /* What persist_check returns when the rows are not the ones this buffer last held. */

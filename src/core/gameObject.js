@@ -2987,9 +2987,9 @@ export class GameObject {
 
   /**
    * A play-once animation finished, on screen or off: a spritesheet animation
-   * (setAnimation(name, false)) once its last frame has had its time, on the logic worker
-   * that ticks the entity, after the ticks; or an Adobe clip played without loop, on the
-   * logic worker that owns the entity, the frame after. Override it.
+   * (setAnimation(name, false)) or an Adobe clip played without loop, once its last frame
+   * has had its time. Runs on the logic worker that ticks the entity, after the ticks.
+   * Override it.
    * @param {string} name - animation or clip name
    */
   onAnimationEnd(name) {}
@@ -3491,10 +3491,13 @@ export class GameObject {
       AdobeAnimComponent.active[i] = 1;
       AdobeAnimComponent.assetId[i] = 0;
       AdobeAnimComponent.clipId[i] = 0;
-      AdobeAnimComponent.time[i] = 0;
       AdobeAnimComponent.playbackRate[i] = 1;
       AdobeAnimComponent.loop[i] = 1;
       AdobeAnimComponent.playing[i] = 1;
+      // DX-GPUANIM: no clip, no clock yet (setAsset and play start it); no end told.
+      AdobeAnimComponent.animationStart[i] = 0;
+      AdobeAnimComponent.animationRate[i] = 0;
+      AdobeAnimComponent.animationEndSeen[i] = 0;
       AdobeAnimComponent.scaleX[i] = 1;
       AdobeAnimComponent.scaleY[i] = 1;
       AdobeAnimComponent.flip[i] = 0;

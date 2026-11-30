@@ -117,7 +117,7 @@ test('AdobeAnimComponent, the pose stash and the Adobe tables are in the render-
   assert.equal(on.buffers.componentDataByte.AdobeAnimComponent, e.adobeAnimByte);
   assert.equal(AdobeAnimComponent.active.buffer, rqm.buffer, 'the main thread binds it there');
   assert.equal(AdobeAnimComponent.active.byteOffset, e.adobeAnimByte);
-  for (const k of ['stashXByte', 'stashYByte', 'stashRotCByte', 'stashRotSByte', 'adobeListByte', 'adobeAssetsByte']) {
+  for (const k of ['stashXByte', 'stashYByte', 'stashRotCByte', 'stashRotSByte', 'adobeAssetsByte']) {
     assert.ok(e[k] > 0 && e[k] % 64 === 0, `${k} on a line`);
   }
   assert.equal(e.stashYByte - e.stashXByte, 100 * 4 + 48, 'a stash row per queue row, from a line');

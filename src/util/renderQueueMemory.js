@@ -304,7 +304,6 @@ function emitLayout(r, entities, rows, customLayers, keyedParticles) {
     stashYByte: r.emitStashY ? r.emitStashY.byte : -1,
     stashRotCByte: r.emitStashRotC ? r.emitStashRotC.byte : -1,
     stashRotSByte: r.emitStashRotS ? r.emitStashRotS.byte : -1,
-    adobeListByte: r.emitAdobeList ? r.emitAdobeList.byte : -1,
     adobeAssetsByte: r.emitAdobeAssets ? r.emitAdobeAssets.byte : -1,
     adobeAssetsBytes: r.emitAdobeAssets ? r.emitAdobeAssets.bytes : 0,
   };

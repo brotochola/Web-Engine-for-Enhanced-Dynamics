@@ -89,7 +89,6 @@
         "persist_take_dirty",
         "persist_remember",
         "persist_seen",
-        "adobe_advance",
         "stamp_light_range",
         "sway_decorations",
         "sway_decorations_f32x4",
@@ -282,8 +281,7 @@
         "persist_frame",
         "persist_take_dirty",
         "persist_remember",
-        "persist_seen",
-        "adobe_advance"
+        "persist_seen"
       ],
       "maxMemoryPages": 32768,
       "test": true,

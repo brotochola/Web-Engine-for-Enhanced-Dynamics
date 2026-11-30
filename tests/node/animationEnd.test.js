@@ -2,9 +2,6 @@ import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { loadWorker, cloneWorker } from '../bench/workerHarness.mjs';
-import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
-import { Messages, MESSAGE_ANIMATION_END } from '../../src/core/messages.js';
-import { drainMessages } from '../../src/util/messageRing.js';
 import { Transform } from '../../src/components/transform.js';
 import {
   DEFAULT_ANIMATION_RATE,
@@ -24,9 +21,8 @@ import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { SETTER_ARGS } from '../../src/core/setterArgs.js';
 import { HAS_DIRECTIONAL, HAS_SPRITE } from '../../src/core/entityTypes.js';
 
-// DX 4.3: a play-once animation's end reaches the game as onAnimationEnd(name). DX-GPUANIM phase 2: a sprite's end is
-// the logic workers' (logicWorker.js _scanAnimationEnds), from its clock, drawn or not; an Adobe clip's is still
-// pre-render's, through the message inboxes.
+// DX 4.3: a play-once animation's end reaches the game as onAnimationEnd(name). DX-GPUANIM phases 2 and 3: a sprite's
+// end and an Adobe clip's are the logic workers' (logicWorker.js _scanAnimationEnds), from their clocks, drawn or not.
 
 const N = 8;
 
@@ -283,48 +279,83 @@ test('an inactive entity and a type without the hook are not told', async () => 
   assert.deepEqual(heard, [], 'entity 1 despawned; entity 3 is of type 1, which does not listen');
 });
 
-function sent() {
-  const out = [];
-  drainMessages(Messages.inboxI32[0], Messages.inboxF64[0], (t, f, id, g, a, b) => out.push([t, id, a, b]));
-  return out;
+/** An Adobe asset 'hero': clip 'kick' of 10 frames at 10 fps (one second), 'stand' of 1 frame. */
+function registerHero() {
+  AdobeAnimRegistry.clearForSceneUnload();
+  const clips = 2;
+  const bounds = (v) => Float32Array.from({ length: clips }, () => v);
+  AdobeAnimRegistry.register('hero', {
+    clipNames: ['kick', 'stand'],
+    clipNameToId: { kick: 0, stand: 1 },
+    clipFrameCount: Uint16Array.of(10, 1),
+    clipFrameRate: Float32Array.of(10, 10),
+    clipBoundsMinX: bounds(-10), clipBoundsMinY: bounds(-20), clipBoundsMaxX: bounds(10), clipBoundsMaxY: bounds(5),
+    clipBoundsHalfW: bounds(10), clipBoundsHalfH: bounds(12.5),
+    assetBoundsMinX: -10, assetBoundsMinY: -20, assetBoundsMaxX: 10, assetBoundsMaxY: 5,
+  });
 }
 
-test('an Adobe clip played without loop reports its end once, only for listening types', async () => {
-  const pr = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  // The clocks through the JS the kernel replaced (tests/reference): this test mocks the registry's clip lengths,
-  // which the kernel reads from its own tables. The end message and its type filter are pre-render's.
-  installEmitJs(pr);
-  pr._emitWasm = null;
-  pr.globalEntityCount = N;
-  pr._bindAnimationEndTypes([
-    { entityType: 0, animationEnd: true },
-    { entityType: 1, animationEnd: false },
-  ]);
-  const realCount = AdobeAnimRegistry.getClipFrameCount;
-  const realRate = AdobeAnimRegistry.getClipFrameRate;
-  AdobeAnimRegistry.getClipFrameCount = () => 10;
-  AdobeAnimRegistry.getClipFrameRate = () => 10; // a one-second clip
-  Messages.bind(Messages.createBuffers(1, 32, N), []);
-  try {
-    for (const i of [2, 3]) {
-      AdobeAnimComponent.active[i] = 1;
-      AdobeAnimComponent.playing[i] = 1;
-      AdobeAnimComponent.playbackRate[i] = 1;
-      AdobeAnimComponent.loop[i] = 0;
-      AdobeAnimComponent.clipId[i] = 5;
-    }
-    pr._frameAdobeEntities = [2, 3];
-    pr.advanceAdobeAnimations(600);
-    assert.deepEqual(sent(), []);
-    pr.advanceAdobeAnimations(600);
-    pr.advanceAdobeAnimations(600);
-    assert.deepEqual(sent(), [[2, MESSAGE_ANIMATION_END, 1, 5]], 'entity 3 is a type without the hook');
-    assert.equal(AdobeAnimComponent.playing[2], 0);
-  } finally {
-    AdobeAnimRegistry.getClipFrameCount = realCount;
-    AdobeAnimRegistry.getClipFrameRate = realRate;
-    Messages.unbind();
+/** A logic worker whose type 0 listens, scanning `list` for Adobe ends. */
+async function adobeLogic(list) {
+  const got = await logic(list);
+  got.w.animEndTypes = [{ activeList: list, entityType: 0, decimated: null, adobe: true }];
+  return got;
+}
+
+test('an Adobe clip played once ends on the logic worker from its clock, once a play; paused, it waits', async () => {
+  registerHero();
+  for (const i of [1, 2, 3]) {
+    Transform.active[i] = 1;
+    AdobeAnimComponent.active[i] = 1;
   }
+  const { w, heard } = await adobeLogic(Uint32Array.of(3, 1, 2, 3));
+  Time._setSimNow(1000);
+  AdobeAnimComponent.setAsset(1, 'hero', 'kick', { loop: false });
+  AdobeAnimComponent.setAsset(2, 'hero', 'kick'); // loops: never ends
+  AdobeAnimComponent.setAsset(3, 'hero', 'kick', { loop: false }); // type 1: no hook
+  scanAt(w, 1990);
+  assert.deepEqual(heard, []);
+  scanAt(w, 2010);
+  assert.deepEqual(heard, ['1:kick'], 'a second: its 10 frames at 10 fps; nothing drew it');
+  scanAt(w, 5000);
+  assert.deepEqual(heard, ['1:kick'], 'its last frame held, told once');
+  // Another play, paused half way: it ends a pause later.
+  Time._setSimNow(5000);
+  AdobeAnimComponent.play(1, 'kick', false);
+  Time._setSimNow(5500);
+  AdobeAnimComponent.pause(1);
+  scanAt(w, 9000);
+  assert.deepEqual(heard, ['1:kick'], 'paused at frame 6');
+  Time._setSimNow(9000);
+  AdobeAnimComponent.resume(1);
+  scanAt(w, 9490);
+  assert.deepEqual(heard, ['1:kick']);
+  scanAt(w, 9510);
+  assert.deepEqual(heard, ['1:kick', '1:kick'], 'the other half after the pause');
+  // A playback rate change moves the end and never tells it again.
+  Time._setSimNow(9600);
+  AdobeAnimComponent.setPlaybackRate(1, 3);
+  scanAt(w, 9700);
+  assert.deepEqual(heard, ['1:kick', '1:kick']);
+});
+
+test('an Adobe clip of one frame ends after it; one without a frame rate never does', async () => {
+  registerHero();
+  Transform.active[1] = 1;
+  AdobeAnimComponent.active[1] = 1;
+  const { w, heard } = await adobeLogic(Uint32Array.of(1, 1));
+  Time._setSimNow(0);
+  AdobeAnimComponent.setAsset(1, 'hero', 'stand', { loop: false });
+  scanAt(w, 90);
+  assert.deepEqual(heard, []);
+  scanAt(w, 110);
+  assert.deepEqual(heard, ['1:stand'], 'its one frame lasts 100 ms');
+  AdobeAnimRegistry.getAsset('hero').clipFrameRate[0] = 0;
+  Time._setSimNow(200);
+  AdobeAnimComponent.play(1, 'kick', false);
+  assert.equal(AdobeAnimComponent.animationRate[1], 0, 'no frame rate: a frozen clock');
+  scanAt(w, 99999);
+  assert.deepEqual(heard, ['1:stand']);
 });
 
 test('the logic worker calls onAnimationEnd with the animation name', async () => {
@@ -332,21 +363,20 @@ test('the logic worker calls onAnimationEnd with the animation name', async () =
   const heard = [];
   w.gameObjects = [null, { onAnimationEnd: (name) => heard.push(name) }];
   w.animEndListenerByType = Uint8Array.of(1, 0);
-  w.messageListenerByType = Uint8Array.of(0, 0);
   Transform.active[1] = 1;
   SpriteRenderer.spritesheetId[1] = 3;
   const realName = SpriteSheetRegistry.getSpritesheetName;
   const realAnim = SpriteSheetRegistry.getAnimationName;
   SpriteSheetRegistry.getSpritesheetName = (id) => (id === 3 ? 'civil1' : null);
   SpriteSheetRegistry.getAnimationName = (sheet, i) => (sheet === 'civil1' && i === 7 ? 'hurt' : undefined);
-  Messages.bind(Messages.createBuffers(1, 32, N), []);
+  registerHero();
+  AdobeAnimComponent.assetId[1] = AdobeAnimRegistry.getAssetId('hero');
   try {
-    Messages.sendSystem(1, MESSAGE_ANIMATION_END, 0, 7);
-    drainMessages(Messages.inboxI32[0], Messages.inboxF64[0], w._onMessageEvent);
+    w._deliverAnimationEnd(1, 0, 7);
+    w._deliverAnimationEnd(1, 1, 1);
   } finally {
     SpriteSheetRegistry.getSpritesheetName = realName;
     SpriteSheetRegistry.getAnimationName = realAnim;
-    Messages.unbind();
   }
-  assert.deepEqual(heard, ['hurt']);
+  assert.deepEqual(heard, ['hurt', 'stand'], 'a sprite animation by its sheet name, an Adobe clip by its clip name');
 });

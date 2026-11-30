@@ -8,10 +8,11 @@ import inspector from 'node:inspector/promises';
 
 import { AdobeAnimComponent } from '../../src/components/adobeAnimComponent.js';
 import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
+import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
+import { clockRateOf, clockRawFps } from '../../src/util/animationClock.js';
 
 const N = 8;
 const A = AdobeAnimComponent;
-const f = Math.fround;
 
 /** An asset of three clips: 10 frames at 24 fps, 1 frame at 30, 12 at 12 (a whole-second clip). */
 function registerAsset() {
@@ -36,9 +37,12 @@ function registerAsset() {
   });
 }
 
-function bind() {
+/** The columns, the asset, and the sim clock stopped at `now` (DX-GPUANIM: a clip's frame comes from it). */
+function bind(now = 1000) {
   A.initializeArrays(new SharedArrayBuffer(A.getBufferSize(N)), N);
   registerAsset();
+  Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
+  Time._setSimNow(now);
 }
 
 /** Every column of row i, by name. */
@@ -64,6 +68,7 @@ const STEPS = [
   ['gotoAndStop not a number', (c) => c.gotoAndStop(NaN), (i) => A.gotoAndStop(i, NaN)],
   ['pause', (c) => c.pause(), (i) => A.pause(i)],
   ['resume', (c) => c.resume(), (i) => A.resume(i)],
+  ['playbackRate', (c) => { c.playbackRate = 2.5; }, (i) => A.setPlaybackRate(i, 2.5)],
   ['play an unknown clip', (c) => c.play('nope'), (i) => A.play(i, 'nope')],
   ['setAsset of an unknown asset', (c) => c.setAsset('missing', 'walk'), (i) => A.setAsset(i, 'missing', 'walk')],
   ['gotoAndStop without a clip: no-op', (c) => c.gotoAndStop(2), (i) => A.gotoAndStop(i, 2)],
@@ -75,7 +80,8 @@ test('E-537: each AdobeAnimComponent static writes the columns its method writes
   const b = 2;
   const clip = new A(a);
   for (const [label, viaMethod, viaStatic] of STEPS) {
-    assert.equal(viaMethod(clip), clip, `${label}: the method chains`);
+    const chained = viaMethod(clip);
+    if (label !== 'playbackRate') assert.equal(chained, clip, `${label}: the method chains`);
     assert.equal(viaStatic(b), undefined, `${label}: the static returns nothing`);
     assert.deepEqual(rowOf(b), rowOf(a), label);
     assert.equal(A.frameCount(b), clip.frameCount, `${label}: frameCount`);
@@ -83,21 +89,40 @@ test('E-537: each AdobeAnimComponent static writes the columns its method writes
   }
 });
 
-test('E-537: frameCount and currentFrame as before: the clip\'s frames, the frame its time shows (looped or held)', () => {
-  bind();
+test('E-537, DX-GPUANIM: frameCount, and currentFrame from the clip\'s clock (looped or held)', () => {
+  bind(1000);
   const c = new A(3);
   c.setAsset('hero', 'walk');
   assert.equal(c.frameCount, 10);
-  for (const [time, loop, frame] of [[0, 1, 1], [0.2, 1, 5], [0.5, 1, 2], [-0.1, 1, 8], [0.2, 0, 5], [5, 0, 10], [-3, 0, 1]]) {
-    A.time[3] = time;
+  // 24 fps: 0.024 frames a ms as an f16 (0.0240021); a looped clip wraps its 10 frames, one played once holds the last.
+  assert.equal(A.animationRate[3], clockRateOf(clockRawFps(24, 1)));
+  assert.equal(A.animationStart[3], 1000);
+  for (const [ms, loop, frame] of [[0, 1, 1], [200, 1, 5], [500, 1, 3], [5000, 1, 1], [200, 0, 5], [5000, 0, 10]]) {
+    Time._setSimNow(1000 + ms);
     A.loop[3] = loop;
-    // 24 fps, 10 frames: duration 10/24 s; a looped time wraps into it, a held one stops at its ends.
-    assert.equal(c.currentFrame, frame, `time ${time} loop ${loop}`);
+    assert.equal(c.currentFrame, frame, `${ms} ms, loop ${loop}`);
     assert.equal(A.currentFrame(3), frame);
   }
+  A.loop[3] = 1;
   c.gotoAndStop(4);
-  assert.equal(A.time[3], f(3 / 24));
+  assert.equal(A.animationRate[3], 0, 'stopped: the clock frozen');
+  assert.equal(A.animationStart[3], 3, 'at frame 4 (0-based 3)');
+  Time._setSimNow(99000);
   assert.equal(c.currentFrame, 4);
+  c.gotoAndPlay(4);
+  assert.equal(c.currentFrame, 4, 'played on from it');
+  Time._setSimNow(99000 + 125);
+  assert.equal(c.currentFrame, 7, '125 ms later, 3 frames on');
+  c.pause();
+  Time._setSimNow(200000);
+  assert.equal(c.currentFrame, 7, 'paused where it was');
+  c.resume();
+  Time._setSimNow(200000 + 125);
+  assert.equal(c.currentFrame, 10, 'resumed from it');
+  c.playbackRate = 0.5;
+  Time._setSimNow(200000 + 125 + 250);
+  assert.equal(c.currentFrame, 3, 'at half the rate from frame 10: 3 frames in 250 ms, wrapped');
+  assert.equal(A.playbackRate[3], 0.5);
   c.play('pose');
   assert.equal(A.frameCount(3), 1);
   assert.equal(A.currentFrame(3), 1, 'one frame: always the first');
@@ -142,9 +167,10 @@ test('E-537: frameCount and currentFrame make no object per read, as statics and
   bind();
   for (const i of [5, 6]) {
     A.setAsset(i, 'hero', 'walk');
-    A.time[i] = 0.3;
     A.loop[i] = i === 5 ? 1 : 0;
   }
+  // 300 ms on at 24 fps: 7 frames run, frame 8 shows.
+  Time._setSimNow(1300);
   const clip = new A(6);
   // Cold, frameCount reads ints only, so nothing it does is boxed: what is left is the clip object the old getter made
   // every read below TurboFan (the interpreter, Sparkplug; 258 KB for 2000 reads in Node 22). currentFrame computes

@@ -7,9 +7,6 @@
 
 import { createMessageInbox, pushMessage, MESSAGE_HDR_OVERFLOW } from '../util/messageRing.js';
 
-/** System message id: pre-render reports a finished non-looping Adobe clip (a = 1, b = clip id); a sprite's end is the logic worker's. */
-export const MESSAGE_ANIMATION_END = 0xffff;
-
 export class Messages {
   /** Int32 / Float64 views of each logic worker's inbox. */
   static inboxI32 = [];
@@ -102,12 +99,6 @@ export class Messages {
   static sendId(target, id, from, a) {
     if (this.inboxI32.length === 0) return false;
     return this._push(target, from, id, a, 0, 0, 0);
-  }
-
-  /** Engine messages (animation end, …): id outside the scene's names. */
-  static sendSystem(target, id, a, b) {
-    if (this.inboxI32.length === 0) return false;
-    return this._push(target, -1, id, a, b, 0, 0);
   }
 
   static _push(target, from, id, a, b, c, d) {
