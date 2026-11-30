@@ -27,7 +27,7 @@ import { Civilian } from './gameObjects/civilian.js';
 import { resetSquadCameraHold, updateSquadCamera } from './gameObjects/cameraController.js';
 import { Trash } from './gameObjects/trash.js';
 import { Bonfire } from './gameObjects/bonfire.js';
-import { ART_FLOOR_SCALE_Y, ART_HEIGHT_SCALE_Y, LIGHT3D, LIGHT3D_PITCH, farmSheet } from './light3d.js';
+import { ART_FLOOR_SCALE_Y, ART_HEIGHT_SCALE_Y, BARN_SHEET, LIGHT3D, LIGHT3D_PITCH, farmSheet } from './light3d.js';
 // import { Cloud } from './gameObjects/cloud.js';
 
 function predatorSearchParam(name) {
@@ -314,7 +314,7 @@ export class PredatorScene extends WEED.Scene {
       // the soft edges a scale that is not whole gives it.
       ...(predatorSearchParam('atlas') === 'nearest' ? { atlasScaleMode: 'nearest' } : {}),
     },
-    // ?light3d=1 packs the atlas on load (the baked one lacks the farm's renders): room for the barn's 32 views.
+    // ?light3d=1 packs the atlas on load (the baked one lacks the farm's renders): room for the barn's 16 views and the trees.
     ...(LIGHT3D ? { assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 } } : {}),
     preRender: {
       noLimitFPS: predatorNoLimitFPS,
@@ -527,8 +527,9 @@ export class PredatorScene extends WEED.Scene {
         json: '/demos/img/explosions/explosions.json',
         png: '/demos/img/explosions/explosions.png',
       },
-      // ?light3d=1: the light bench's barn (each house) and trees, with their height and normal maps.
-      ...(LIGHT3D ? { granero: farmSheet('granero'), arboles: farmSheet('arboles') } : {}),
+      // ?light3d=1: the barn (each house: Predator's half-size copy of the light bench's) and the bench's trees, with their
+      // height and normal maps.
+      ...(LIGHT3D ? { granero: BARN_SHEET, arboles: farmSheet('arboles') } : {}),
     },
     tilemaps: {
       myTilemap: {

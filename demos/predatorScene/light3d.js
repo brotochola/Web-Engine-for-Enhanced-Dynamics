@@ -1,6 +1,7 @@
 // Predator with DX-LIGHT3D's pieces on: ?light3d=1 (DX_LIGHT3D_PLAN.md F11). An oblique camera (camera.pitch), the sun's and
-// the lamps' shadow maps, self-shadow and pixel depth; the light bench's barn as each house (a box for its shadow) and its
-// trees with their height and normal maps (their silhouettes), borrowed by path from demos/lightBenchScene/assets/; lamp
+// the lamps' shadow maps, self-shadow and pixel depth; the light bench's barn as each house, Predator's own copy at half size
+// with 16 views (assets/granero16*), each house turned at random (a box for its shadow), and the bench's trees, borrowed by
+// path from demos/lightBenchScene/assets/, all with their height and normal maps (the trees cast their silhouettes); lamp
 // posts that cast the sun's shadow; fires and bonfires no light touches (spriteRenderer.unshaded). People are DirectionalSprites
 // already: each light sees its own view of them. ?light3d=1&hour=22 pins the hour (no day cycle): night, with the lamps.
 //
@@ -30,8 +31,31 @@ export function farmSheet(name) {
   };
 }
 
-/** The barn (the bench's granero): its cell's anchor, its box (x0, x1, y0, y1, height; floor px, unturned) and its scale here. */
-export const BARN = BENCH_ASSETS.granero;
+/**
+ * The barn: the bench's granero at half its size (the bench's drew it far too big next to the LPC people) and every other
+ * view of its 32, so view k is the model turned k sixteenths of a turn counter-clockwise on the floor. Its colour was
+ * resampled by area, its heights (px of its own picture) halved with it, its normals averaged and renormalized; its json's
+ * frames, footprints, box, hull and tallest point are the bench's halved.
+ */
+const BARN_FILES = '/demos/predatorScene/assets/granero16';
+export const BARN_SHEET = {
+  json: `${BARN_FILES}.json`,
+  png: `${BARN_FILES}.png`,
+  heightMap: `${BARN_FILES}_h.png`,
+  normalMap: `${BARN_FILES}_n.png`,
+};
+
+/**
+ * The barn's cell anchor (every view's foot there), its views, its tallest point (px), its box (x0, x1, y0, y1, height;
+ * floor px, unturned: the bench's halved) and its scale here.
+ */
+export const BARN = {
+  anchorX: 0.5,
+  anchorY: 0.651584,
+  views: 16,
+  zmax: 114.15,
+  box: [-73.35, 73.35, -78.1, 78.15, 114.15],
+};
 export const HOUSE_SCALE = 0.6;
 
 /** The bench's trees: their anchor. */
