@@ -16,7 +16,8 @@ const { ShapeType } = enums;
  * Knobs: `?albedo=1` (baseAmbient 1: the light multiplies every pixel by 1), `?floor=0` (no floor: the canvas's black),
  * `?nearest=1` (renderer.atlasScaleMode 'nearest'), `?lightRes=` and `?shadowRes=` (0.5), `?zoom=` (2), `?hour=` (22:
  * night; 12 with `?lamp=0`, the sun's shadows by day, as Predator's lamps are off then), `?lamp=0` (no lamp),
- * `?grass=N` (N of Predator's tall grass decorations among the people, still), `?backend=webgpu`.
+ * `?grass=N` (N of Predator's tall grass decorations among the people, still), `?pixelArt=1` (lighting.pixelArt),
+ * `?backend=webgpu`.
  */
 
 const ALBEDO = param('albedo') === '1';
@@ -88,6 +89,8 @@ const config = checkConfig({
     resolution: num('lightRes', 0.5),
     shadowResolution: num('shadowRes', 0.5),
     selfShadow: true,
+    // ?pixelArt=1: lighting.pixelArt (each world pixel lit whole, the shadow maps read with one tap).
+    pixelArt: param('pixelArt') === '1',
     maxShadowCastingLights: 4,
     sun: {
       enabled: true,
