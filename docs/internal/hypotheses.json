@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-29",
+  "updated": "2026-11-30",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -8441,7 +8441,7 @@
       "area": "pre-render",
       "kind": "gpu",
       "result": "Wave 7 sweep (R-0645): at the minimum zoom emit_rows is 44 % and pack_sprites_split 28 % of a 696 ms/s pre-render, and W27b showed the expansion bound by its stores. One row per character, with the piece tables on the GPU, writes far fewer bytes and drops most of Pixi's 15 MB copy (W30).",
-      "next": "The prototype in ADOBE_GPU_PLAN.md's order: the piece table texture, the record writer, the Adobe batch in Pixi, the sitting on adobeAnimateScene."
+      "next": "Deferred (large GPU project): only start if a target game is bound by Adobe Animate expansion."
     },
     {
       "aliases": [],
@@ -11389,7 +11389,7 @@
       "statusText": "open: filed 2026-11-10 from a code review (R-0854), not measured",
       "date": "2026-11-10",
       "result": "",
-      "next": "Sway is amp·sin(t·freq + phase) and an impulse the same with a t0: closed forms. The row carries them, the shader computes the facing, decorations become static keyed rows and decorationSway.wasm goes (about 23 % of Predator's particle worker by the review). Attached ones (E-196) are a step of their own. Owner: Predator's particle worker. From Phaser 4 (R-1424): SpriteGPULayer's encoding, a vec4 a property (base, amplitude, duration, ease and delay) evaluated at uTime - t0; since E-505 and E-506 the gain is 0.3 to 1 ms of the particle worker plus the swaying rows, not 23 %.",
+      "next": "Deferred (large GPU project): only start if decoration sway becomes a bottleneck.",
       "area": "particle",
       "kind": "gpu",
       "refs": [
@@ -11471,7 +11471,7 @@
       "statusText": "open: filed 2026-11-10 from a code review (R-0854), not measured",
       "date": "2026-11-10",
       "result": "",
-      "next": "Step 0: segments × lights per frame in Predator and the compound-occluder scenes. Then segments rasterised into a 512-bin row per light (nearest hit), sampled by the light pass, instead of the CPU sweep. A big bet. Owner: pre-render where the sweep is largest.",
+      "next": "Deferred (large GPU project): only start if polar visibility becomes a bottleneck.",
       "area": "pre-render",
       "kind": "gpu",
       "refs": [
@@ -11597,7 +11597,7 @@
       "statusText": "An idea from a code review (R-0854), not built",
       "date": "2026-11-10",
       "result": "",
-      "next": "Rules: no allocation in a tick, fields declared in the constructor, no Math.hypot, named exports. Game code is where garbage comes from (painterMoveStressScene's tick, 21 MB/s, the E-85 lead).",
+      "next": "Deferred (nice to have): eslint-plugin-weed for external games.",
       "area": "tools",
       "kind": "dx",
       "refs": [
@@ -11619,7 +11619,7 @@
       "statusText": "built 2026-11-22 except the end-of-session advisor (R-1839, R-1846)",
       "date": "2026-11-10",
       "result": "",
-      "next": "Left: the suggested config at the end of a session (each cap's peak against its setting: cells, neighbours, rings, pools, impacts). Unknown keys, tickInterval, cell and neighbour caps (debug build) and every silent loss (always on) are said (R-1839, R-1846).",
+      "next": "Deferred (nice to have): session-end config advisor; silent drop warnings already landed.",
       "area": "engine",
       "kind": "dx",
       "refs": [
@@ -11644,7 +11644,7 @@
       "statusText": "An idea from a code review (R-0854), not built",
       "date": "2026-11-10",
       "result": "",
-      "next": "src/ reads neither hardwareConcurrency nor devicePixelRatio and renders at DPR 1. Worker counts from hardwareConcurrency, a DPR option, and a governor that moves light resolution, shadow interval and DPR from STEP_MS.",
+      "next": "Deferred (nice to have): wait until release/product polish.",
       "area": "engine",
       "kind": "dx",
       "refs": [
@@ -11709,7 +11709,7 @@
       "statusText": "Nice to have (owner, 2026-11-17); a pseudo-plan in ELASTIC_WORKERS_PLAN.md; left for the end of the backlog (owner, 2026-11-23, R-1890)",
       "date": "2026-11-17",
       "result": "",
-      "next": "If scheduled: a per-frame saturation signal, then park and wake Box2D's pool threads from it behind a switch (A/B with A/A on the ASUS and the main PC), then logic, then spatial.",
+      "next": "Deferred (nice to have): wait until game/release workloads require dynamic worker parking.",
       "area": "engine",
       "kind": "dx",
       "refs": [
@@ -12954,7 +12954,7 @@
       "area": "build",
       "kind": "dx",
       "result": "dist/ is 20.7 MB at HEAD, and 105 commits on main touched it: about 90 MB of the 330 MB of history a fresh clone downloads (compressed blob sizes). What reads dist/ from git: index.html (the landing page imports ./dist/weed.prod.bundle.esm.min.js), the import map of demos/index.html below the site root (GitHub Pages), tests/bench/lockstepVisual.html, and scripts/release.mjs, which stages dist in the release commit. The README's CDN links read npm (jsdelivr /npm/), not git; vercel.json only sets headers; there are no GitHub Actions.",
-      "next": "dist/ in .gitignore and `git rm -r --cached dist`. release.mjs keeps make_bundle, check:dist and the smokes and publishes without committing dist. Vercel builds on deploy (`npm run make_bundle` as its build command); GitHub Pages is dropped for Vercel or gets a build Action. The rule that every merge to main ships bundles goes (CLAUDE.md, Commits). N-165's history rewrite then drops the old versions.",
+      "next": "Etapa 4 (after cutting v0.17.0 release): stop committing dist/ to git; build at release and deploy (Vercel/Action).",
       "refs": [
         "REVIEW_PLAN.md#N-164"
       ],
@@ -12968,7 +12968,8 @@
       ],
       "records": [
         "R-1890"
-      ]
+      ],
+      "rank": 13
     },
     {
       "id": "N-165",
@@ -12979,7 +12980,7 @@
       "area": "build",
       "kind": "dx",
       "result": "git clone of GitHub main (fa59073a): 330 MB of .git and 271 MB of checkout. trailer2.mp4 (70.2 MB, referenced by nothing) came in with d18ddb55 (\"ok\", 2026-10-06); 038b2fde put it in .gitignore the same day, which does not untrack a tracked file. Referenced by nothing either: _extra/ (7 logos, 4.9 MB) and screenshot2.jpg (0.6 MB); demos/fla/*.fla are Adobe Animate sources (1 MB). 150.7 MB of the pack are blobs no longer at HEAD: the dist versions (N-164), an older screen-capture.gif (15.5 MB; the README shows the current 13.9 MB one), a committed node_modules (typescript, a rollup binary: 9.4 MB), engine_trace.json, js_docs. package-lock.json is gitignored while pnpm-lock.yaml (last changed 2026-09-30) is committed, so every clone's npm i resolves new versions (the clone got playwright-core 1.65.0; this machine has 1.62.1).",
-      "next": "trailer2.mp4 stays tracked, at HEAD and in the history (owner 2026-11-13: the public repo serves it). Lockfile done (R-0993). Next: _extra/, screenshot2.jpg and the unused littleCity layers export out, once the owner says nothing outside uses them; a lighter README GIF; a node test that fails on a new tracked file over ~10 MB that is not on an allowlist. Then, once N-164 is in and no session has a branch or worktree open, one history rewrite (no git filter-repo here: a portable Python on D: or BFG on the installed Java) that drops the history of dist/, node_modules/, engine_trace.json, js_docs/ and the old README GIFs, keeps trailer2.mp4, rewrites the commit hashes the register and the docs cite through the commit map, and force-pushes after the owner says so; the friend clones again.",
+      "next": "Etapa 4 (after N-164, when no branches are active): remove unused static files (_extra, screenshot2.jpg, etc.; keep trailer2.mp4) and optionally rewrite git history.",
       "refs": [
         "REVIEW_PLAN.md#N-165"
       ],
@@ -12996,7 +12997,8 @@
       "records": [
         "R-0993",
         "R-1890"
-      ]
+      ],
+      "rank": 14
     },
     {
       "id": "N-166",
@@ -15894,7 +15896,7 @@
       "area": "render",
       "kind": "bug",
       "result": "Read 2026-11-15: _writeGbufWords returns false when q.count differs from the collected rows (Adobe roots expanded into more rows), the frame goes without GPU_FLAG_GBUF and Pixi's commitGbuf(null) zeroes the words (not the last frame's, as first reported). Each such frame lights every sprite as before round 2: id 0 (a caster's own shadow paints it in map mode), no glow of its own, no self-shadow flag. A scene with Adobe animated entities expands roots every frame, so there the words never reach Pixi.",
-      "next": "The emit kernel (wasm/preRenderEmit.c adobe_root and emit_rows, tests/reference/preRenderEmitJs.mjs) writes where each collector row starts in the queue (a u32 per collector row in the queue memory), or a G-buffer entity column beside the key; _writeGbufWords then gives every queue row its collector row's entity (a piece its root's) whatever the count. C/JS parity in preRenderEmitAdobe.test.js, scripts/buildWasm.mjs, an adobeAnimateScene capture with lighting.gbuffer and a sun map. About 2-3 h.",
+      "next": "Etapa 1 (now): fix G-buffer words dropped when GPU queue count differs from collected rows (e.g. Adobe roots expanding); expanded rows inherit root entity id/flags, with test and capture.",
       "refs": [
         "REVIEW_PLAN.md#N-187"
       ],
@@ -15903,7 +15905,8 @@
       ],
       "records": [
         "R-1890"
-      ]
+      ],
+      "rank": 4
     },
     {
       "id": "N-188",
@@ -18455,7 +18458,7 @@
       "area": "render",
       "kind": "speed",
       "result": "plain zoom 0.3: 3.421 ms by day, 2.696 at night (21 draws, 14 200 instances); light3d 4.672 (day), 5.031 (night); crowd 2.5 zoom 0.216: 5.868 ms (23 draws, 38 634 instances).",
-      "next": "Overdraw and fill rate (E-204: the tiles under the sprites, alpha-blended quads at 1920 x 1080), a depth pre-pass or early-z for opaque sprites, E-378 for pixel depth; the recorder per pass.",
+      "next": "Etapa 2 (owner OK R-2199): enable atlas mipmaps for Predator people; send before/after captures (near and far, night, both backends/GPUs) to owner before merging.",
       "refs": [],
       "aliases": [
         "colour pass gpu",
@@ -18470,7 +18473,7 @@
         "R-2174",
         "R-2199"
       ],
-      "rank": 14
+      "rank": 5
     },
     {
       "id": "E-401",
@@ -19110,7 +19113,7 @@
       "area": "engine",
       "kind": "speed",
       "result": "CCX moves a second: physics 28, pool threads 45 to 50, logic 33 and 33, spatial and pre-render 31 and 29, Pixi 47; moves overall 73 to 128 a second a thread.",
-      "next": "Not set from JavaScript (no affinity): fewer runnable threads (the previous row), longer runs between waits, or a thread count that fits one complex; read the moves again after each.",
+      "next": "Deferred / not actionable from JS: browsers cannot pin worker threads to Ryzen CCX complexes.",
       "refs": [],
       "aliases": [
         "ccx migrations"
@@ -20210,7 +20213,7 @@
       "area": "engine",
       "kind": "speed",
       "result": "measured 2026-11-16 by the E-459 agent (opt/setter-inline), in d8 16, Node 22 and Chrome 157",
-      "next": "After N-234's bundle check (or a terser setting that keeps them under 75 bytes): the compare-inline forms, d8 16's frame and Chrome's logic CPU per function.",
+      "next": "Deferred (low ROI, fragile to minifier 75-byte inline limit).",
       "refs": [],
       "aliases": [
         "compare-inline velocity setters"
@@ -21121,7 +21124,7 @@
       "area": "pixi",
       "kind": "refactor",
       "result": "Not started. The plan: whole subsystems as classes (not mixins), pure moves, the shape rules in every class, hot paths kept with their data, one phase at a time with Pixi frozen meanwhile; items PW-1 to PW-12.",
-      "next": "Phase 3: PW-9 (the glow layer, then the face map and G-buffer targets with PW-6), PW-6 (2D lighting), PW-8 (the 3D shadow maps); PW-7 is gone (DX-ONELIGHT removed the self-lit batch). Then PW-10 (presentation, decals) and the look shaders out of customLayers.js (1 694 lines, over the 1 500 the plan allows). One Pixi-owner sitting a batch.",
+      "next": "Deferred (low priority): PW-1..PW-10 done 2026-11-22 (pixiWorker.js 11 481 -> 4 519 lines). PW-11 (backend seam) and PW-12 (preRenderWorker split) wait unless parallel work is blocked.",
       "refs": [
         "PIXI_WORKER_SPLIT_PLAN.md"
       ],
@@ -21343,10 +21346,11 @@
       "aliases": [
         "floor normals"
       ],
-      "next": "Option A (the owner's call 2026-11-29): normalMap or heightMap on assets.tilemaps.<name> (the sprites' names), normalFragment on a floor layer's shader for shader floors (the barrio); no switch, on when a floor layer brings maps; the barrio's floor normal shader and a height map for Predator's tileset; GPU cost per the design (light pass +0.03-0.15 ms, camera moving +0.1-1.0 ms). The agent's design of 2026-11-28 is kept at D:/claude/notes/floornormals-design-2026-11-28.txt.",
+      "next": "Etapa 3 (owner OK R-2197, Option A): tileset normalMap/heightMap and floor layer normalFragment (~20 h engine + 10 h demos).",
       "records": [
         "R-2197"
-      ]
+      ],
+      "rank": 8
     },
     {
       "id": "DX-CURBS",
@@ -21362,10 +21366,11 @@
         "curb shadow",
         "cobble relief"
       ],
-      "next": "",
+      "next": "Etapa 3 (if city/barrio focus continues): curb shadow strip and cobbles relief in floor shader via Layer.setUniform (no engine change).",
       "records": [
         "R-1890"
-      ]
+      ],
+      "rank": 9
     },
     {
       "id": "DX-KINEMATIC",
@@ -21380,8 +21385,9 @@
       "aliases": [
         "kinematic rigid body"
       ],
-      "next": "",
-      "records": []
+      "next": "Etapa 3 (pairs with DX-PARENTTREE): expose Box2D kinematic bodies in RigidBody so body-bearing children can follow a parent.",
+      "records": [],
+      "rank": 12
     },
     {
       "id": "N-259",
@@ -21664,7 +21670,7 @@
       "statusText": "Planned 2026-11-17 (DX-STARTUP), not started; approved 2026-11-23 (owner): faster scene changes; the engine resets its own state (A, B, A equals a fresh A); a game's own globals and statics are the game's business, and the guide says so",
       "date": "2026-11-17",
       "result": "",
-      "next": "Tests load A, B, then A, which must match a fresh load; measured on menu to scene and level to level. What a game may rely on at teardown is settled with the owner first.",
+      "next": "Deferred until scene-to-scene transitions (menu -> levels) become a focus.",
       "area": "load",
       "kind": "speed",
       "refs": [
@@ -21686,7 +21692,7 @@
       "statusText": "a first part 2026-11-18 (R-1457); the flowfields shared (R-1479); the rest each only if SST-0 shows it",
       "date": "2026-11-17",
       "result": "",
-      "next": "Each only if SST-0 shows it.",
+      "next": "Deferred unless SST-0 waterfall shows a startup bottleneck in a target game.",
       "area": "load",
       "kind": "speed",
       "refs": [
@@ -21828,14 +21834,15 @@
         "R-1890"
       ],
       "result": "",
-      "next": "",
+      "next": "Etapa 3 (if city/barrio focus continues): Barrio Editor lays streets aligned to standard car 30 deg angles.",
       "id": "DX-BARRIOSTREETS",
       "kind": "feature",
       "area": "demo",
       "status": "open",
       "date": "2026-11-17",
       "title": "The Editor de Barrios lays streets only in the directions the standard cars are drawn in (their frames' screen angles at 30 deg, no shear), so a car always lines up with its street",
-      "statusText": "the owner's rule 2026-11-17 (not an engine change: the assets are as they are, the editor adapts); Parque Chas' real streets are in real_*.js (snapped to the old K=0.16 headings); left for the end of the backlog (owner, 2026-11-23, R-1890)"
+      "statusText": "the owner's rule 2026-11-17 (not an engine change: the assets are as they are, the editor adapts); Parque Chas' real streets are in real_*.js (snapped to the old K=0.16 headings); left for the end of the backlog (owner, 2026-11-23, R-1890)",
+      "rank": 10
     },
     {
       "refs": [],
@@ -21862,14 +21869,15 @@
         "R-1890"
       ],
       "result": "",
-      "next": "Design first: who writes a body-less parent's pose (logic, before physics publishes) and a deep child's (one pass in depth order after the step, or pre-render's composition); the link lists by depth; despawn of a subtree; save remap; the cost of an entity with no link stays one read. Then DX-PARENTBENCH decides.",
+      "next": "Etapa 3 (when a game needs multi-level parent-child hierarchies): design pose composition down entity trees before coding.",
       "id": "DX-PARENTTREE",
       "kind": "feature",
       "area": "core",
       "status": "open",
       "date": "2026-11-17",
       "title": "Entity hierarchies as a game engine has them: an entity with N children, children with children to any depth, parents with or without a body; each pose composed down the tree once a frame (parents before children)",
-      "statusText": "approved by the owner 2026-11-17 for the backlog, not now: \"the best version of this feature\", tested and measured to the end (DX-PARENTBENCH). v1 (DX-PARENT) has one level: the parent needs a body, the child has none, so a child is never a parent; designed 2026-11-23 (owner left it to e8): the tree composed in physics after the step and before the pose is published (writeChildPoses), a depth-ordered walk with body-less parents; a child with a body uses DX-KINEMATIC; to WASM or the pool threads if DX-PARENTBENCH shows big trees costing the step"
+      "statusText": "approved by the owner 2026-11-17 for the backlog, not now: \"the best version of this feature\", tested and measured to the end (DX-PARENTBENCH). v1 (DX-PARENT) has one level: the parent needs a body, the child has none, so a child is never a parent; designed 2026-11-23 (owner left it to e8): the tree composed in physics after the step and before the pose is published (writeChildPoses), a depth-ordered walk with body-less parents; a child with a body uses DX-KINEMATIC; to WASM or the pool threads if DX-PARENTBENCH shows big trees costing the step",
+      "rank": 11
     },
     {
       "refs": [],
@@ -21995,7 +22003,7 @@
         "R-2050"
       ],
       "result": "Partly kept 2026-11-28 (0fed1cbe): one opaque program when no frame has heights; the by-kind partition needs a painter-slot order stream (E-378's mechanism), 1-2 days for 0.1-0.3 ms in the barrio",
-      "next": "R-1291: the vertex-depth draw is the flat instances' colour, not an extra pass; what costs is both draws running the vertex shader over every instance (faceLightScene town=80000: +2.1 ms of GPU). Partition the instances by kind when packed (flat, then heights), each draw over its own range (an instance offset per draw); byte-identical pictures; glFrameRecorder on faceLightScene town=80000 and the barrio.",
+      "next": "Deferred (low ROI): estimated 1-2 days for 0.1-0.3 ms in the barrio.",
       "id": "E-500",
       "kind": "gpu",
       "area": "render",
@@ -22503,7 +22511,7 @@
       "statusText": "Nice to have, no rush (owner, 2026-11-17); Pixi took the same class of fix in 8.22 and 8.23 (E-152's and N-95's patches now upstream); left for the end of the backlog (owner, 2026-11-23, R-1890)",
       "date": "2026-11-17",
       "result": "",
-      "next": "If scheduled: one pull request per patch to pixijs/pixijs, each with Pixi's own test and the engine's numbers (E-475: the first frames' link waits; the pass garbage: heap samples per render call; E-148: garbage per WebGL draw).",
+      "next": "Deferred (nice to have): upstream Pixi 8.23 patches when convenient.",
       "area": "pixi",
       "kind": "dx",
       "refs": [
@@ -22549,7 +22557,7 @@
       "statusText": "Nice to have, no rush (owner, 2026-11-17); from PixiJS 3D's creation-evals (its docs/skills.md: a recipe-style skill cut the cost per working result from $0.23 to $0.14 and the steps from 11.6 to 6.5); left for the end of the backlog (owner, 2026-11-23, R-1890)",
       "date": "2026-11-17",
       "result": "",
-      "next": "If scheduled: five to ten tasks (a top-down scene with lamps, particles, a physics toy, a tilemap level), three trials each, with and without the skill; the guide's and the skill's code blocks checked to run; then decide whether the guide and the skill move to complete recipes with the silent pitfalls in their first 150 lines.",
+      "next": "Deferred (nice to have): tooling eval, not blocking engine or demos.",
       "area": "tools",
       "kind": "tools",
       "refs": [
@@ -23786,7 +23794,7 @@
         "R-2046"
       ],
       "result": "Parked 2026-11-28 (R-2046): soft and half face texels blend in painter order, a cache changes it; full design ~0.6 ms Radeon, ~0 GTX 1650; the G-buffer pass split (E-463) is exact and cheaper",
-      "next": "Follow E-504's adaptive policy (cached after held frames, drawn live while the view keeps changing). The G-buffer half is the intermediate idea of 2026-11-18 (height and normal maps made from the faces, kept for the houses in view): the face map the light pass reads, cached instead of redrawn. Measure on the main PC: GPU per pass and pre-render in the barrio, still and panning.",
+      "next": "Deferred (large GPU project): cached house layer only if a town scene needs it.",
       "id": "E-521",
       "kind": "speed",
       "area": "render",
@@ -23809,14 +23817,15 @@
         "R-2198"
       ],
       "result": "",
-      "next": "Design: which passes the knob covers and what a skipped frame reuses (see the plan row); then measure on the main PC: the barrio and Predator ?light3d=1 at interval 1 and 2 (GPU per pass, drawn frames, every worker), and look at moving lights (headlights, flashlights) in motion.",
+      "next": "Etapa 2 (owner OK R-2198): implement lighting.updateInterval (fold shadowUpdateInterval in), handle moving lights, measure barrio and Predator light3d at N=1 and N=2.",
       "id": "DX-LIGHTTICK",
       "kind": "feature",
       "area": "render",
       "status": "open",
       "date": "2026-11-18",
       "title": "A tick interval for the whole lighting system (a dev knob): the light pass, the shadow maps and the shading recomputed every N frames (30 fps at N = 2) while everything else draws at 60; today only the sprites' cast shadows have one (lighting.shadowUpdateInterval)",
-      "statusText": "Approved by the owner 2026-11-29: the new config key (lighting.updateInterval) is his OK; design as in REVIEW_PLAN.md#DX-LIGHTTICK"
+      "statusText": "Approved by the owner 2026-11-29: the new config key (lighting.updateInterval) is his OK; design as in REVIEW_PLAN.md#DX-LIGHTTICK",
+      "rank": 7
     },
     {
       "id": "DX-GBUFSHADER",
@@ -24028,7 +24037,7 @@
       "statusText": "proposed 2026-11-18 from three.js's KTX2Loader (R-1422, R-1428); not measured; requestGpuDevice.js already requests texture-compression-bc, -astc and -etc2 and nothing uses them",
       "date": "2026-11-18",
       "result": "",
-      "next": "Step 0 is E-204's: the colour pass's GPU time in Predator at zoom 0.216 to 0.3 (E-400: 5.9 ms at crowd 2.5 zoom 0.216) and at zoom 1, with the atlas mipmapped and not (mipmaps need gutters of 2^levels px between frames, or frames bleed into each other); E-405 reads the pixel shaders waiting on fetch latency, which mipmaps and block compression both shorten. If it pays: UASTC (or ETC1S) KTX2 written where SST-6 caches the atlas, transcoded in a worker (three.js's KTX2Loader: the Basis transcoder in a WorkerPool, the buffer transferred), the target picked per device (UASTC: ASTC, then BC7, then ETC2; ETC1S: ETC2, then BC7, then BC1/BC3; RGBA8 last), ASTC and ETC off on Linux other than Android (Mesa emulates them on the CPU, on the main thread: three.js #31871, #33697). Compressed data cannot be flipped or premultiplied at upload, so the bake does both. Expected, an estimate: VRAM 4x (8 bpp) to 8x (4 bpp) less, sure; the colour pass zoomed out 0 to 30 % on desktop, unknown; more on phones (E-524).",
+      "next": "Parked / deferred by owner call R-2173 (no compressed BC7 atlas for now).",
       "area": "render",
       "kind": "gpu",
       "refs": [],
@@ -24182,7 +24191,7 @@
       "area": "engine",
       "kind": "refactor",
       "result": "Phases A to D but the items left (R-1816 to R-1905), each batch through Predator, NEUTRAL; engine.wasm 356 323 -> 329 082 B with CR-11. src/ read 103 551 code lines at CR-0's baseline (2026-11-22) and 101 747 on 2026-11-25, with the features merged between",
-      "next": "CR-17 subsystem by subsystem as N-256 left them; CR-5's particle and pre-render part (particleWorker's REBUILD message is still there), CR-12's computeSunFramesInto, CR-21's pre-render pieces; CR-39 apart (it changes how physics loads).",
+      "next": "Deferred (low priority): 35 of 40 items done 2026-11-23. Remaining CR-17/CR-39 have low ROI vs regression risk; do not resume unasked.",
       "refs": [
         "CODE_REDUCTION_PLAN.md",
         "REVIEW_PLAN.md#N-303"
@@ -24338,7 +24347,7 @@
       "area": "load",
       "date": "2026-11-18",
       "statusText": "the debug overlay off the workers' graph 2026-11-19 (072915a0, R-1513); Scene.init's page-only imports left",
-      "next": "Load DebugUI's panels, canvas renderers and tools when the UI opens (page-only, never needed by the first frames); time logic's boot scripts phase with loadWaterfall; then see whether Scene.init's page-only imports can be skipped in workers without delaying the page."
+      "next": "Deferred unless source-mode startup time hurts dev iteration."
     },
     {
       "records": [
@@ -24447,7 +24456,7 @@
       "area": "load",
       "date": "2026-11-19",
       "statusText": "first cut 2026-11-19 (09e6c553, R-1515): no SET_TRANSFORM inside a spawn; the split by owner left",
-      "next": "Left after R-2162: the _spawnAt call line in logic0's start drain (9.1 ms in Predator by night, not its frame): V8's runtime call stats on logic0 during the drain (tier-up or interrupt work at _spawnAt's entry). The split across workers stays not kept (R-2103: rng streams change the world)."
+      "next": "Deferred (only 9.1 ms left in _spawnAt at Predator start)."
     },
     {
       "records": [
@@ -26335,7 +26344,7 @@
       ],
       "records": [],
       "result": "",
-      "next": "LW-0 before any code: Predator crowd 2.5 light3d by night and by day, and plain, with detailed stats (pre-render's COLLECT_MS, EMIT_MS, SPRITE_PACK_MS, SHADOW_Q_MS, VISIBILITY_MS, VISIBLE_LIGHTS_MS; Pixi's LIGHTS_MS, SHADOWS_MS, QUEUE_MS, WAIT_MS), a CPU trace of the light functions in both workers, runFramePhase, and one run of each light stress scene. Build when the work the worker would take is at least 2 ms a frame or Pixi often draws the previous vsync's queue; else park it with the numbers.",
+      "next": "Deferred until DX-LIGHTTICK (lighting.updateInterval) is implemented and measured. If still needed later, run LW-0 (LIGHTING_WORKER_PLAN.md) before any code.",
       "id": "E-563",
       "kind": "speed",
       "area": "render",
@@ -26914,11 +26923,12 @@
       "kind": "speed",
       "area": "render",
       "statusText": "Found 2026-11-29 by the E-400 agent (R-2174): Radeon (Vega, Ryzen 7 4800H) WebGL 4.34 ms of a 25.1 ms frame; GTX 1650 0.82 ms; WebGPU on the Radeon 1.69 + 0.36",
-      "next": "With a tolerance gate (the map equal up to rounding, lampMapParity with a tolerance): (a) geometry hugging each caster sprite's visible pixels (fewer fragments a card), (b) a 16-bit map depth on WebGPU (early rejection back on the GTX; casters within about 0.14 px of height tie); keep what pays on both GPUs.",
+      "next": "Etapa 2 (owner OK R-2195): under tolerance gate (lampMapParity), test (a) geometry hugging trimmed sprite pixels and (b) depth16unorm lamp map depth on WebGPU.",
       "aliases": [
         "lamp shadow map fill",
         "lamps map discard"
-      ]
+      ],
+      "rank": 6
     },
     {
       "records": [
@@ -27084,15 +27094,16 @@
       "date": "2026-11-29",
       "id": "E-591",
       "title": "Box2D's serial contact-state loop and pair creation take 3.3 ms of a 28.7 ms step in Predator's opening fight (11.5 %, about 370 begins, 310 ends and 915 disjoint contacts a step), growing with contact churn; the narrow phase 8.2 ms with 94 % of 90 300 awake contacts recycled",
-      "status": "parked",
+      "status": "running",
       "kind": "speed",
       "area": "physics",
       "statusText": "Found 2026-11-29 by the E-587 agent (R-2189) with a counted Box2D build at crowd 2.75 fresh",
-      "next": "Where the serial loop's time goes (the contact begin/end bookkeeping, the island links, the constraint graph's add and remove, the sensor and event writes), what of it can run in the parallel phase or in bulk, and the narrow phase's per-recycled-contact work (manifold reuse, the AABB overlap recheck); bit-identical, SIMD and no-SIMD, the crowd harness then the fight at crowd 2.75 (fresh, 2 s warm-up, 6 s window) with an A/A arm.",
+      "next": "Etapa 1 (now): run the parked sittings in tests/bench/e591-sitting/s1.sh (opening fight crowd 2.75, Predator crowd 2.5, LiquidFun gates) from opt/e591 (281ed1b8 vs a1f43a0b) and merge or drop.",
       "aliases": [
         "contact state loop serial",
         "pair creation cost"
-      ]
+      ],
+      "rank": 1
     },
     {
       "records": [],
@@ -27105,10 +27116,11 @@
       "kind": "feature",
       "area": "physics",
       "statusText": "Approved by the owner 2026-11-29 (a default and API change, his OK): from N-476 (R-2185)",
-      "next": "The default derived from the scene's body pools (and the contact listeners) with a margin and a floor, an explicit value still wins; the guide, types/weed.d.ts and a test; Predator's own sizing (7834d55b) dropped in favour of the default if it matches; crowd 2.5 and 5 quiet.",
+      "next": "Etapa 1 (now, owner OK R-2194): derive physics.contactRingCapacity default from body pools (and contact listeners) instead of fixed 65 536; update guide, types, and add test.",
       "aliases": [
         "contact ring default from pools"
-      ]
+      ],
+      "rank": 2
     },
     {
       "records": [],
@@ -27121,10 +27133,11 @@
       "kind": "speed",
       "area": "particle",
       "statusText": "Approved by the owner 2026-11-29: from E-589 (R-2190)",
-      "next": "writeBatch's untweened path writes no tween column; the docs (guide and types) say the tween columns are meaningful only for tweened particles; the parity test adjusted; particleEmitStress shots and Predator's fight.",
+      "next": "Etapa 1 (now, owner OK R-2196): ParticleEmitter skips tween columns for untweened sparks; document ParticleComponent tween columns meaning; verify kernel/scene/tests.",
       "aliases": [
         "untweened sparks tween columns"
-      ]
+      ],
+      "rank": 3
     }
   ],
   "records": [
