@@ -1336,6 +1336,15 @@ INLINE uint32_t rows_in_place(Emit *e, uint32_t n, uint32_t *foreign, int others
   }
   if (e->dDepthFoot) deco_feet(cType, e->cIndex, e->dFaceOct, e->dFaceZ, e->dDepthFoot, e->qTileOffU, e->qTileOffV, n);
   else if (e->dFaceOct) deco_faces(cType, e->cIndex, e->dFaceOct, e->dFaceZ, e->qTileOffU, e->qTileOffV, n);
+  /* DX-GPUANIM phase 4: a row that is no sprite carries no record (its slot held a sprite's in an earlier frame, which
+     the GPU would draw as an animation over the row: bullets' trails stretched into sprites). A pass of its own, so the
+     row loops above keep no test of the keyed queue. */
+  if (HAS(e->qAnimWord)) {
+    uint32_t *aw = e->qAnimWord;
+    for (uint32_t i = 0; i < n; i++) {
+      if (cType[i] != 0) aw[i] = 0;
+    }
+  }
   return nForeign;
 }
 
@@ -1386,7 +1395,12 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
       const uint8_t ty = cType[i];
       if (ty == 6) {
         const double sk = e.sortKey ? order_key(&e, i, e.cIndex[i]) : (double)e.cY[i];
+        const uint32_t w0 = w;
         w = adobe_root(&e, i, w, maxItems, sk, &overflow);
+        /* DX-GPUANIM phase 4: the root's pieces carry no record (rows_in_place says why). */
+        if (e.qAnimWord) {
+          for (uint32_t r = w0; r < w; r++) e.qAnimWord[r] = 0;
+        }
         continue;
       }
       if (ty == 0) {
@@ -1410,6 +1424,8 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
         foreign[2 * nForeign + 1] = w;
         nForeign++;
       }
+      /* DX-GPUANIM phase 4: a row that is no sprite carries no record (rows_in_place says why). */
+      if (ty != 0 && e.qAnimWord) e.qAnimWord[w] = 0;
       w++;
     }
   }

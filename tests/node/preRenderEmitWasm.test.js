@@ -531,6 +531,10 @@ function checkKeys(k, n, label, st) {
   let marked = 0;
   let texOnly = 0;
   for (let r = 0; r < n; r++) {
+    // DX-GPUANIM phase 4: a row that is no sprite carries no record (a slot a sprite held before would draw its animation).
+    if (w._renderableType[r] !== 0 && w.renderQueueAnimWord && r < w.renderQueueAnimWord.length && w.renderQueueAnimWord[r] !== 0) {
+      assert.fail(`${label}: row ${r} (type ${w._renderableType[r]}) carries a record ${w.renderQueueAnimWord[r]}`);
+    }
     if (w._renderableType[r] !== 0) continue;
     sprites++;
     const raw = keys[r];
