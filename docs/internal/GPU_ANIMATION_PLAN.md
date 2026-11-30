@@ -505,6 +505,31 @@ session on a new branch from main:
   need the owner's OK before the merge.
 - Token budget: Sonnet agents for mechanical reads and test-fake updates; verify by risk (suites always, pictures only
   for what draws differently); short docs.
+
+**As designed (2026-11-30, after a map of the Adobe pipeline).** The CPU path reuses Adobe's, which works and is
+measured, instead of new tables:
+- **One clip model.** A `.lpc` clip is a clip "at 1000 fps": its clock unit is a millisecond, and its frames of
+  different durations come from a LUT by the GCD (`src/core/animationClips.js`, built: `clipTiming`, `clipFrameAt`,
+  tested against the fork's `indexAt` on every clip of the owner's file). Adobe clips keep uniform frames (no LUT).
+- **Done:** `src/core/lpcFile.js` reads the zip (version 2); the owner's export is `tests/fixtures/lpc/character_male.lpc`.
+- **The asset** (`animationClips.js`, next): a `.lpc` document becomes the shape `AdobeAnimCompiler.compile` returns
+  (clipFrameStart/Count/Rate, clip bounds, framePieceStart/Count, pieceX/Y relative to the clip's `ground`,
+  pieceRotation/RotC/RotS, pieceScaleX/Y, pieceAlpha, pieceAnchorX/Y = pivot / rect size) plus per clip a timing row
+  (LUT base, q | loop, duration, loopStart, ground x, y) and the LUT, plus per frame event bits and points. The fixture
+  has only quarter turns and `sx -1`, no alpha, no per-frame ground.
+- **The atlas:** a `.lpc` becomes a sprite sheet config like Adobe's (`buildAtlasSpritesheetJson`: one frame and one
+  1-frame animation per distinct piece rect), with its normal and height PNGs as the sheet's `normalMap`/`heightMap`,
+  so the twin page takes them the way sheets do (Adobe's sheets carry no maps). `finalizeTextureIds` resolves the
+  pieces. Each 256 pieces take a proxy sheet id of the 255 (as Adobe's do).
+- **The registry and the directory:** `.lpc` assets register in `AdobeAnimRegistry` (one runtime). The directory
+  record (`EMIT_ADOBE_ASSET_BYTES`, struct `AdobeAsset`) grows by the timing rows and the LUT; `adobe_frame` reads the
+  LUT when the clip has a timing row, and `adobe_root` pivots on its ground.
+- **The component** (names for the owner): columns like `AdobeAnimComponent`'s, bound to their own emit slots; its
+  roots are type 6, so persist, keyed frames and the rest treat them as Adobe roots (N-187); the root picks its
+  columns by which component is active. `play(action, direction)`, a turn keeps the phase.
+- **Logic:** the end scan reads a LUT clip's duration; events and points (`onAnimationEvent`, `getAnimationPoint`)
+  from the per-frame tables, frames crossed since the last tick, wraps included.
+- **The JS reference** (`tests/reference/preRenderEmitJs.mjs`) follows the kernel.
 - **New modules:**
   - `src/core/animationClips.js`: a port of `gpu-crowd-pack.ts`, with layers naming texture ids and global indices;
   - `src/core/lpcFile.js`: `decodeLpc`: read the zip's central directory, inflate each entry with
