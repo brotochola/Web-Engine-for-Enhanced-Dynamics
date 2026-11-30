@@ -585,6 +585,14 @@ export type SceneConfig = Record<string, unknown> & {
      */
     awakeReorderInterval?: number;
     /**
+     * SPMC contact/sensor/hit event ring capacity. `'auto'` (default, N-478) derives it from the
+     * scene's body pools (`4×` bodies, rounded up, floor `8192`) when any entity has
+     * `CollisionListener`, or `256` without one. An explicit number is clamped to at least `256`.
+     */
+    contactRingCapacity?: number | 'auto';
+    /** MPSC transform/velocity/rotation command ring capacity (boot-time only; default `4096`). */
+    commandRingCapacity?: number;
+    /**
      * Whether Box2D's pool threads spin through a step instead of sleeping between its phases (E-298, E-426): 'auto'
      * (the default) spins where every engine thread has a logical CPU of its own; true or false forces it. A spinner
      * saves the ~1.5 ms a wake takes on Windows and holds its CPU meanwhile.

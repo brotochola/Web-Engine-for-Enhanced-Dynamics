@@ -6,6 +6,9 @@
 (function (global) {
   /** Box2D B2_MAX_WORKERS. */
   var BOX2D_MAX_WORKERS = 32;
+  /** Standalone fallback when validatePhysicsConfig runs outside a Scene. */
+  var CONTACT_RING_FALLBACK_CAPACITY = 65536;
+  var CONTACT_RING_MIN_CAPACITY = 256;
 
   /**
    * What the physics worker simulates with. configDefaults.js PHYSICS_DEFAULTS
@@ -20,7 +23,7 @@
     contactSpeed: 1000,
     maximumLinearSpeed: 50000,
     numberOfPhysicsWorkers: 4,
-    contactRingCapacity: 65536,
+    contactRingCapacity: 'auto',
     commandRingCapacity: 4096,
     sleeping: true,
     hitEventThreshold: 0,
@@ -120,6 +123,30 @@
   }
 
   /**
+   * N-478: what physics.contactRingCapacity 'auto' becomes, from the scene's body pools (the pool slots of the types
+   * with RigidBody or Collider) and whether any registered type has CollisionListener. Without one, weedjsPost
+   * publishes nothing into the contact or hit ring (publishContactRing is false), so both get the minimum. With one,
+   * 4 events a body slot: a fresh Predator battle, its bodies spawned touching, put 1.0 (crowd 2.5) to 1.6 (crowd 5)
+   * events a slot in the ring before logic's first drain (R-2185), so 4 leaves 2.5x that at the densest. Rounded up in
+   * steps of 4 096 to 65 536 and of 65 536 past it, at least 8 192.
+   */
+  function defaultContactRingCapacity(bodyPoolCount, hasCollisionListener) {
+    if (!hasCollisionListener) return CONTACT_RING_MIN_CAPACITY;
+    var bodies = bodyPoolCount > 0 ? bodyPoolCount | 0 : 0;
+    var target = Math.max(8192, bodies * 4);
+    var step = target <= 65536 ? 4096 : 65536;
+    return Math.ceil(target / step) * step;
+  }
+
+  function resolveContactRingCapacity(v, fallback) {
+    if (v === 'auto' || v == null) return fallback;
+    if (typeof v === 'number' && isFinite(v)) {
+      return Math.max(CONTACT_RING_MIN_CAPACITY, v | 0);
+    }
+    return fallback;
+  }
+
+  /**
    * Merge `next` over `current` (or the defaults) and clamp each value to what
    * Box2D accepts. A key missing from both falls back to the default.
    */
@@ -129,6 +156,7 @@
     var n = next || {};
     var g = n.gravity || {};
     var bg = base.gravity || d.gravity;
+    var ringFallback = resolveContactRingCapacity(base.contactRingCapacity, CONTACT_RING_FALLBACK_CAPACITY);
     return {
       subStepCount: Math.max(1, pick(n.subStepCount, base.subStepCount, d.subStepCount) | 0),
       contactHertz: Math.max(0, num(pick(n.contactHertz, base.contactHertz, d.contactHertz), d.contactHertz)),
@@ -147,7 +175,10 @@
         num(pick(n.maximumLinearSpeed, base.maximumLinearSpeed, d.maximumLinearSpeed), d.maximumLinearSpeed),
       ),
       numberOfPhysicsWorkers: physicsWorkerCount(n, base),
-      contactRingCapacity: Math.max(256, pick(n.contactRingCapacity, base.contactRingCapacity, d.contactRingCapacity) | 0),
+      contactRingCapacity: resolveContactRingCapacity(
+        pick(n.contactRingCapacity, base.contactRingCapacity, d.contactRingCapacity),
+        ringFallback,
+      ),
       commandRingCapacity: Math.max(64, pick(n.commandRingCapacity, base.commandRingCapacity, d.commandRingCapacity) | 0),
       sleeping: !!pick(n.sleeping, base.sleeping, d.sleeping),
       hitEventThreshold: Math.max(
@@ -190,6 +221,7 @@
   global.WeedPhysicsConfig = Object.freeze({
     BOX2D_MAX_WORKERS: BOX2D_MAX_WORKERS,
     PHYSICS_SIM_DEFAULTS: PHYSICS_SIM_DEFAULTS,
+    defaultContactRingCapacity: defaultContactRingCapacity,
     physicsWorkerCount: physicsWorkerCount,
     stepSpinPays: stepSpinPays,
     stepSpinSetting: stepSpinSetting,

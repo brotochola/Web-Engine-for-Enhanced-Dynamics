@@ -371,7 +371,10 @@ export const PHYSICS_DEFAULTS = Object.freeze({
   maximumLinearSpeed: SIM.maximumLinearSpeed,
   /** Box2D solver workers, including the physics worker. Clamped to BOX2D_MAX_WORKERS. */
   numberOfPhysicsWorkers: SIM.numberOfPhysicsWorkers,
-  /** SPMC contact/sensor event ring capacity (begin+end). Dense spawns need large. */
+  /**
+   * SPMC contact/sensor/hit event ring capacity. 'auto' (default, N-478) sizes it from the scene's
+   * body pools (4x bodies, rounded up, 8192 floor) when any entity has CollisionListener, or 256 without one.
+   */
   contactRingCapacity: SIM.contactRingCapacity,
   /** MPSC SET_TRANSFORM/VEL/ROT ring. Boot-time only; dense teleports need large. */
   commandRingCapacity: SIM.commandRingCapacity,
