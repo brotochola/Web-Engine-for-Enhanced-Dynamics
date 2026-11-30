@@ -66,7 +66,7 @@ What follows from that:
 - **An empty `tick() {}` still counts.** The logic worker visits every entity of the type each frame. Leave `tick` out of entities that do nothing per frame.
 - **A spawn from the scene is live next frame.** `Enemy.spawn(…)` returns the Enemy at once, but a logic worker sets it up (`onSpawned`) on its next frame and overwrites what you wrote to it before. Pass the setup in the config, which `onSpawned(config)` receives: `Enemy.spawn({ x, y, hp: 3 })`. The same holds for a class pinned to another logic worker.
 - **Animation speed is frames per 1/60 s.** A spawn plays at `0.2` (12 fps); `setAnimationSpeed(fps / 60)` changes it, and `0` holds the current frame.
-- **Animations advance while drawn.** An off-screen animation waits, and so does its `onAnimationEnd`.
+- **Animations follow the clock, drawn or not.** A frame is the time since the animation started at its speed, so an off-screen one-shot still ends, and `onAnimationEnd` comes on time.
 - **Forces hold until the next `tick`.** `addAcceleration` and `applyForce` are for pushes that last; a jump or a hit is `addVelocity` or `applyImpulse`, applied once.
 - **Units are pixels and seconds.** Velocity is px/s, acceleration px/s². Mass comes from the collider area unless you set `this.rigidBody.mass`.
 - **The page needs two headers** for `SharedArrayBuffer`. `npm run dev` sends them; for hosting see [DEPLOY.md](./DEPLOY.md).

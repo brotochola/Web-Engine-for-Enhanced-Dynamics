@@ -15,7 +15,7 @@ const N = 4;
 export const STATIC_TYPE = 1;
 const TRANSFORM_KEYS = ['x', 'y', 'rotation', 'rotC', 'rotS', 'entityType'];
 const BODY_KEYS = ['vx', 'vy', 'angularVelocity'];
-const SPRITE_KEYS = ['alpha', 'scaleX', 'scaleY', 'animationSpeed', 'animationStart', 'animationRate', 'flip', 'renderDirty', 'keyedDirty', 'updateBounds'];
+const SPRITE_KEYS = ['alpha', 'scaleX', 'scaleY', 'animationSpeed', 'animationStart', 'animationRate', 'animationEndSeen', 'flip', 'renderDirty', 'keyedDirty', 'updateBounds'];
 const MESH_KEYS = ['alpha', 'renderDirty'];
 const ADOBE_KEYS = ['alpha', 'scaleX', 'scaleY', 'flip', 'applyClipBounds'];
 
@@ -59,9 +59,10 @@ export function withWorld(fn) {
   SpriteRenderer.scaleX = new Float32Array(N).fill(1);
   SpriteRenderer.scaleY = new Float32Array(N).fill(1);
   SpriteRenderer.animationSpeed = new Float32Array(N);
-  // DX-GPUANIM: the animation clock's anchor, which setAnimationSpeed keeps.
+  // DX-GPUANIM: the animation clock's anchor, which setAnimationSpeed keeps (and the end it told, which it carries).
   SpriteRenderer.animationStart = new Uint32Array(N);
   SpriteRenderer.animationRate = new Float32Array(N);
+  SpriteRenderer.animationEndSeen = new Uint32Array(N);
   SpriteRenderer.flip = new Uint8Array(N);
   SpriteRenderer.renderDirty = new Uint8Array(N);
   SpriteRenderer.keyedDirty = new Uint8Array(N);

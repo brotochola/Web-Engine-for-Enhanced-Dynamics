@@ -44,6 +44,7 @@ import { CollisionListener } from '../components/collisionListener.js';
 import { JointBreakListener } from '../components/jointBreakListener.js';
 
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
+import { clockNow, clockUnits } from '../util/animationClock.js';
 
 import { AbstractWorker } from './abstractWorker.js';
 import {
@@ -411,6 +412,9 @@ class LogicWorker extends AbstractWorker {
     this.tickAllBucketTypes = [];
     // DX-DIRSPRITE: the types with a DirectionalSprite, resolved after the ticks (_resolveDirections).
     this.directionalTypes = [];
+    // DX-GPUANIM: the sprite types that define onAnimationEnd, whose play-once ends the logic workers find
+    // (_scanAnimationEnds).
+    this.animEndTypes = [];
     // E-528: the types without tick() that list CameraInOutListener; their screen hooks run after the ticks
     // (_runScreenTypes), a tickAll type's too.
     this.screenTypes = [];
@@ -721,7 +725,9 @@ class LogicWorker extends AbstractWorker {
         let needsJointBreakCallbacks = false;
         let hasRigidBody = false;
         let hasDirectional = false;
+        let hasSprite = false;
         for (const ComponentClass of components) {
+          if (ComponentClass === SpriteRenderer) hasSprite = true;
           if (ComponentClass === CameraInOutListener) hasCameraListener = true;
           if (ComponentClass === CollisionListener) needsCollisionCallbacks = true;
           if (ComponentClass === JointBreakListener) needsJointBreakCallbacks = true;
@@ -750,8 +756,14 @@ class LogicWorker extends AbstractWorker {
         if (definesHook(EntityClass, GameObject, 'onMessage')) {
           this.messageListenerByType[entityType] = 1;
         }
+        let animEndEntry = null;
         if (definesHook(EntityClass, GameObject, 'onAnimationEnd')) {
           this.animEndListenerByType[entityType] = 1;
+          if (hasSprite && poolSize > 0) {
+            // decimated: as directionalEntry's (its entities' ends are found on their tick frames).
+            animEndEntry = { activeList: EntityClass._activeList, entityType, decimated: null };
+            this.animEndTypes.push(animEndEntry);
+          }
         }
         if (EntityClass.reportMarkActive) {
           this.markActiveTypes.push(EntityClass);
@@ -862,6 +874,7 @@ class LogicWorker extends AbstractWorker {
               };
               this.decimatedTypes.push(decimated);
               if (directionalEntry !== null) directionalEntry.decimated = decimated;
+              if (animEndEntry !== null) animEndEntry.decimated = decimated;
             } else {
               this.nonDecimatedTypes.push({
                 EntityClass,
@@ -1648,6 +1661,7 @@ class LogicWorker extends AbstractWorker {
     }
     if (this.screenTypes.length > 0) activeCount += this._runScreenTypes(transformActive);
     if (this.directionalTypes.length > 0) this._resolveDirections(frameNum);
+    if (this.animEndTypes.length > 0) this._scanAnimationEnds(frameNum);
     // E-140: the entities the paths above processed, counted once rather than written on `this` per entity.
     this.entitiesProcessedThisFrame += activeCount;
 
@@ -2590,7 +2604,111 @@ class LogicWorker extends AbstractWorker {
     }
   }
 
-  /** kind 0: sprite animation `id`; kind 1: Adobe clip `id`. Delivered by name. */
+  /**
+   * DX-GPUANIM: a sprite animation played once ends when its clock passes its last frame (src/util/animationClock.js),
+   * drawn or not: onAnimationEnd once a play. After the ticks and the directions, split among the workers as the ticks
+   * are (an entity forced onto a worker is that worker's; a type that ticks every N frames, the entities it ticked this
+   * frame), so the worker that ticked an entity tells it. Its animationEndSeen takes the play's start + 1 through a
+   * compare-exchange, so one worker tells a play once even if the lists moved it; another play (setAnimation, a sheet,
+   * a spawn) has another start. Not through the message inboxes: the active lists split the work, where the inboxes'
+   * rule (entity % workers) would have every worker walk every list.
+   * @param {number} frameNum the frame update() ticked
+   */
+  _scanAnimationEnds(frameNum) {
+    const types = this.animEndTypes;
+    const totalWorkers = this.totalLogicWorkers;
+    const myIndex = this.workerIndex;
+    const forced = GameObject.forceProcessOnLogicWorker;
+    const typeHasForced = GameObject.entityTypeHasForcedLogicWorker;
+    const now = clockNow();
+    for (let t = 0; t < types.length; t++) {
+      const info = types[t];
+      const decimated = info.decimated;
+      if (decimated !== null && decimated._bucketFrame === frameNum) {
+        const phase = frameNum % decimated.tickInterval;
+        const nAll = decimated._bucketCounts[phase];
+        let from = 0;
+        let to = nAll;
+        if (totalWorkers > 1) {
+          const range = logicBlockRange(nAll, myIndex, totalWorkers);
+          from = range.start;
+          to = range.end;
+        }
+        this._scanBucketAnimationEnds(decimated._buckets[phase], from, to, now);
+        continue;
+      }
+      const list = info.activeList;
+      const count = Math.min(list[0], list.length - 1);
+      if (totalWorkers > 1 && forced && typeHasForced && typeHasForced[info.entityType]) {
+        this._scanForcedAnimationEnds(list, count, forced, now);
+        continue;
+      }
+      let from = 0;
+      let to = count;
+      if (totalWorkers > 1) {
+        const range = logicBlockRange(count, myIndex, totalWorkers);
+        from = range.start;
+        to = range.end;
+      }
+      this._scanListAnimationEnds(list, from, to, now);
+    }
+  }
+
+  /** A decimated type's bucket this frame, entities from..to (_scanAnimationEnds). */
+  _scanBucketAnimationEnds(bucket, from, to, now) {
+    const active = Transform.active;
+    const loop = SpriteRenderer.loop;
+    const animated = SpriteRenderer.isAnimated;
+    for (let k = from; k < to; k++) {
+      const e = bucket[k];
+      if (active[e] === 0 || loop[e] === 1 || animated[e] === 0) continue;
+      this._animationEndAt(e, now);
+    }
+  }
+
+  /** A type's active list, entries from..to (_scanAnimationEnds): looping and static sprites leave at once. */
+  _scanListAnimationEnds(list, from, to, now) {
+    const active = Transform.active;
+    const loop = SpriteRenderer.loop;
+    const animated = SpriteRenderer.isAnimated;
+    for (let idx = from; idx < to; idx++) {
+      const e = list[1 + idx];
+      if (active[e] === 0 || loop[e] === 1 || animated[e] === 0) continue;
+      this._animationEndAt(e, now);
+    }
+  }
+
+  /** A type with entities forced onto workers: this worker's share of its active list (_scanAnimationEnds). */
+  _scanForcedAnimationEnds(list, count, forced, now) {
+    const totalWorkers = this.totalLogicWorkers;
+    const myIndex = this.workerIndex;
+    const active = Transform.active;
+    const loop = SpriteRenderer.loop;
+    const animated = SpriteRenderer.isAnimated;
+    for (let idx = 0; idx < count; idx++) {
+      const e = list[1 + idx];
+      if (active[e] === 0 || loop[e] === 1 || animated[e] === 0) continue;
+      if (logicWorkerThatShouldTick(idx, e, totalWorkers, forced) !== myIndex) continue;
+      this._animationEndAt(e, now);
+    }
+  }
+
+  /** Entity e's play-once animation: told once when its clock is past its last frame (a frozen clock never ends). */
+  _animationEndAt(e, now) {
+    const rate = SpriteRenderer.animationRate[e];
+    if (!(rate > 0)) return;
+    const start = SpriteRenderer.animationStart[e];
+    const seen = SpriteRenderer.animationEndSeen;
+    const told = seen[e];
+    if (told === start + 1) return;
+    const state = SpriteRenderer.animationState[e];
+    const frames = SpriteSheetRegistry.frameCountOf(SpriteRenderer.spritesheetId[e], state);
+    if (frames <= 1 || clockUnits(now, start, rate) < frames) return;
+    if (Atomics.compareExchange(seen, e, told, start + 1) !== told) return;
+    this._deliverAnimationEnd(e, 0, state);
+  }
+
+  /** kind 0: sprite animation `id` (_animationEndAt); kind 1: Adobe clip `id` (pre-render's message). Delivered by name. */
   _deliverAnimationEnd(target, kind, id) {
     const type = Transform.entityType[target];
     if (this.animEndListenerByType[type] !== 1) return;

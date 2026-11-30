@@ -7,7 +7,7 @@
 
 import { createMessageInbox, pushMessage, MESSAGE_HDR_OVERFLOW } from '../util/messageRing.js';
 
-/** System message id: pre-render reports a finished non-looping animation (a = 0 sprite, 1 Adobe; b = anim/clip id). */
+/** System message id: pre-render reports a finished non-looping Adobe clip (a = 1, b = clip id); a sprite's end is the logic worker's. */
 export const MESSAGE_ANIMATION_END = 0xffff;
 
 export class Messages {

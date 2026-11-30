@@ -127,25 +127,35 @@ export function clockMsFor(units, rate) {
   return ms >>> 0;
 }
 
-/** clockFrame's second answer: whether a play-once animation is past its last frame while its clock runs (its end). */
-export const CLOCK_ENDED = new Uint8Array(1);
-
 /**
  * The frame of an animation of `fc` frames whose clock has run `units` (the kernel's sprite_frame): wrapped when it
- * loops, held on its last frame when it plays once; CLOCK_ENDED[0] says whether that one is past its end while its clock
- * runs (`rate` positive).
+ * loops, held on its last frame when it plays once. Its end is the logic worker's (logicWorker.js _scanAnimationEnds).
  * @param {number} units
  * @param {boolean} loop
  * @param {number} fc
- * @param {number} rate
  * @returns {number}
  */
-export function clockFrame(units, loop, fc, rate) {
-  CLOCK_ENDED[0] = 0;
+export function clockFrame(units, loop, fc) {
   if (loop) return units % fc;
-  if (units < fc) return units;
-  CLOCK_ENDED[0] = rate > 0 ? 1 : 0;
-  return fc - 1;
+  return units < fc ? units : fc - 1;
+}
+
+/**
+ * The start at which a looping animation set to play once finishes the cycle it is in: the frame it shows stays (or the
+ * next, clockMsFor), so it plays on to its last frame and ends there rather than standing past its end at once. `start`
+ * itself while it is in its first cycle; its frozen units within one cycle while its rate is 0.
+ * @param {number} start
+ * @param {number} rate
+ * @param {number} fc the animation's frames
+ * @returns {number}
+ */
+export function clockCycleStart(start, rate, fc) {
+  if (!(fc > 1)) return start;
+  if (!(rate > 0)) return start % fc;
+  const now = clockNow();
+  const t = clockUnits(now, start, rate);
+  if (t < fc) return start;
+  return ((now - clockMsFor(t % fc, rate)) & CLOCK_MASK) >>> 0;
 }
 
 /**

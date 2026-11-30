@@ -431,7 +431,6 @@ function compare(k, frames = FRAMES, aroundJs = null) {
   const { worker } = k;
   const bound = worker._emitWasm;
   const start = k.snapshot();
-  const realEnded = worker._spriteAnimationEnded;
   const realMissing = worker._warnMissingTexture;
   const realWarn = console.warn;
   const calls = [];
@@ -449,18 +448,15 @@ function compare(k, frames = FRAMES, aroundJs = null) {
     console.warn = (msg) => warned.push(String(msg));
     for (let f = 0; f < frames; f++) {
       k.prepare(f);
-      const ends = [];
       const missing = [];
-      worker._spriteAnimationEnded = (idx, anim) => ends.push(`${idx}:${anim}`);
       worker._warnMissingTexture = (key) => missing.push(key);
       const written = worker.emitSpriteQueue(DT, k.source());
       out.push({
-        written, snap: k.snapshot(), ends, missing: missing.sort(), tiled: worker._tiledTileColumns.size,
+        written, snap: k.snapshot(), missing: missing.sort(), tiled: worker._tiledTileColumns.size,
         counts: [...worker._persistCount], gen: worker._staticGen,
       });
     }
     console.warn = realWarn;
-    worker._spriteAnimationEnded = realEnded;
     worker._warnMissingTexture = realMissing;
     return { out, warned };
   };
@@ -483,7 +479,6 @@ function compare(k, frames = FRAMES, aroundJs = null) {
       assert.deepEqual(Buffer.from(v.buffer, v.byteOffset, v.byteLength),
         Buffer.from(want.snap.state[s].buffer, want.snap.state[s].byteOffset, want.snap.state[s].byteLength), `frame ${f}: state ${s}`);
     });
-    assert.deepEqual(got.ends, want.ends, `frame ${f}: play-once ends, in order`);
     assert.deepEqual(got.missing, want.missing, `frame ${f}: missing textures`);
     assert.deepEqual({ tiled: got.tiled, counts: got.counts, gen: got.gen }, { tiled: want.tiled, counts: want.counts, gen: want.gen }, `frame ${f}`);
   }
@@ -720,21 +715,17 @@ test('E-138: the collector sorted by key before the emit gives the queue a stabl
     const views = worker.renderQueueBuffers[0];
     const columns = Object.entries(views).filter(([name, v]) => ArrayBuffer.isView(v) && v.length === maxItems && name !== 'sortKeyU32');
     const bytesOf = (v) => new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
-    const realEnded = worker._spriteAnimationEnded;
     const realMissing = worker._warnMissingTexture;
     const queueBytes = new Uint8Array(k.m.buffer, k.m.layout.queueAByte, computeBufferSize(maxItems));
     const frame = (f, presort) => {
       queueBytes.fill(0x5a);
       k.prepare(f);
       if (presort) worker._sortCollectorByKey(k.count, ySort);
-      const ends = [];
       const missing = [];
-      worker._spriteAnimationEnded = (idx, anim) => ends.push(`${idx}:${anim}`);
       worker._warnMissingTexture = (key) => missing.push(key);
       const written = worker.emitSpriteQueue(DT, k.source());
-      worker._spriteAnimationEnded = realEnded;
       worker._warnMissingTexture = realMissing;
-      return { written, rows: columns.map(([, v]) => bytesOf(v).slice()), ends: ends.sort(), missing: missing.sort() };
+      return { written, rows: columns.map(([, v]) => bytesOf(v).slice()), missing: missing.sort() };
     };
     let moved = 0;
     // The queue's tile columns once a repeating sprite wrote them (E-102b), carried from frame to frame as the worker
@@ -769,7 +760,6 @@ test('E-138: the collector sorted by key before the emit gives the queue a stabl
           }
         }
       });
-      assert.deepEqual(sorted.ends, plain.ends, `frame ${f}: play-once ends`);
       assert.deepEqual(sorted.missing, plain.missing, `frame ${f}: missing textures`);
       // On from the plain run's state, the collector as the collect wrote it.
       k.restore(after);

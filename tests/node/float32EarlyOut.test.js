@@ -28,7 +28,7 @@ function entity(index, components) {
 function withColumns(fn) {
   const savedT = { x: Transform.x, y: Transform.y, rotation: Transform.rotation, rotC: Transform.rotC, rotS: Transform.rotS };
   const savedRb = { vx: RigidBody.vx, vy: RigidBody.vy, angularVelocity: RigidBody.angularVelocity };
-  const spriteKeys = ['alpha', 'renderDirty', 'keyedDirty', 'scaleX', 'scaleY', 'flip', 'animationSpeed', 'animationStart', 'animationRate'];
+  const spriteKeys = ['alpha', 'renderDirty', 'keyedDirty', 'scaleX', 'scaleY', 'flip', 'animationSpeed', 'animationStart', 'animationRate', 'animationEndSeen'];
   const meshKeys = ['alpha', 'renderDirty', 'visualOutset', 'paintEpoch', 'outsetEpoch'];
   const savedS = Object.fromEntries(spriteKeys.map((k) => [k, SpriteRenderer[k]]));
   const savedM = Object.fromEntries(meshKeys.map((k) => [k, MeshRenderer[k]]));
@@ -49,9 +49,10 @@ function withColumns(fn) {
   SpriteRenderer.scaleY = new Float32Array(4).fill(1);
   SpriteRenderer.flip = new Uint8Array(4);
   SpriteRenderer.animationSpeed = new Float32Array(4);
-  // DX-GPUANIM: the animation clock's anchor, which setAnimationSpeed keeps.
+  // DX-GPUANIM: the animation clock's anchor, which setAnimationSpeed keeps (and the end it told, which it carries).
   SpriteRenderer.animationStart = new Uint32Array(4);
   SpriteRenderer.animationRate = new Float32Array(4);
+  SpriteRenderer.animationEndSeen = new Uint32Array(4);
   SpriteRenderer.updateBounds = () => {
     bounds.calls++;
   };

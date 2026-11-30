@@ -1,10 +1,10 @@
 // E-112 (W4a): the emit kernel (preRenderEmit.wasm, through preRenderEmitClient.js) against the shipped
 // PreRenderWorker.emitSpriteQueue on a real worker, every column in the render-queue memory as the scene
 // lays it out. Both sides start from the same state and run 30 frames; for every frame the kernel's sprite
-// and decoration rows, the animation state (frame, clock, last texture, bounds), the play-once ends and
-// the missing-texture warnings must be what the JS made, and the rows of other types must be listed and
-// left alone. The mix covers what the kernel copies from the JS: tiled sprites (world and local) and the
-// tiles-dirty frames after them, sprites without an animation or a first frame, play-once ends, zIndex,
+// and decoration rows, the animation state (frame, last texture, bounds) and the missing-texture warnings
+// must be what the JS made, and the rows of other types must be listed and left alone. The mix covers what
+// the kernel copies from the JS: tiled sprites (world and local) and the tiles-dirty frames after them,
+// sprites without an animation or a first frame, play-once animations held on their last frame, zIndex,
 // Y-sort on and off, NaN and -0 shadow terms, decorations with and without a texture, and a collector
 // longer than the queue. W4d: with BulletComponent in the memory, the bullet and trail rows too (hidden,
 // short and -0 trails, offsets, a bullet without a first frame). With LightEmitter and Transform there, the glow rows
@@ -635,18 +635,14 @@ async function runCase(t, opts) {
   }
   const start = k.snapshot();
 
-  // The JS: 30 frames, the queue and the state after each, the ends and warnings it made. The worker
+  // The JS: 30 frames, the queue and the state after each, the warnings it made. The worker
   // bound the kernel at init; unbound, emitSpriteQueue is the JS loop.
   worker._emitWasm = null;
   const jsFrames = [];
-  const ends = [];
   const warns = [];
-  const realEnded = worker._spriteAnimationEnded;
   const realWarn = worker._warnMissingTexture;
-  worker._spriteAnimationEnded = (idx, anim) => ends.push(`${idx}:${anim}`);
   worker._warnMissingTexture = (key) => warns.push(key);
   for (let f = 0; f < FRAMES; f++) {
-    ends.length = 0;
     warns.length = 0;
     worker._clockNow = clockAt(f);
     const written = worker.emitSpriteQueue(DT, source);
@@ -654,9 +650,8 @@ async function runCase(t, opts) {
     // The kernel's warnings: not the builtin lookups, nor a bullet's when the bullet rows are left to the JS.
     const kernelWarn = (w) => !w.startsWith('name:') && (k.bullets || !w.startsWith('frameStart:bullet:'))
       && (k.particles || !w.startsWith('frameStart:particle:')) && (k.liquidFun || !w.startsWith('frameStart:liquidFun:'));
-    jsFrames.push({ snap: k.snapshot(), ends: [...ends].sort(), warns: warns.filter(kernelWarn).sort() });
+    jsFrames.push({ snap: k.snapshot(), warns: warns.filter(kernelWarn).sort() });
   }
-  worker._spriteAnimationEnded = realEnded;
   worker._warnMissingTexture = realWarn;
 
   // The kernel from the same start. Rows of other types hold a marker it must not change.
@@ -762,10 +757,7 @@ async function runCase(t, opts) {
         }
       }
     }
-    // Ends and warnings: the JS's, from the kernel's lists.
-    const kEnds = [];
-    for (let r = 0; r < results[0]; r++) kEnds.push(`${b.u32[b.endsAt + 2 * r]}:${b.u32[b.endsAt + 2 * r + 1]}`);
-    assert.deepEqual(kEnds.sort(), js.ends, `frame ${f}: play-once ends`);
+    // Warnings: the JS's, from the kernel's list.
     const kWarns = [];
     for (let r = 0; r < results[1]; r++) {
       const idx = b.u32[b.warnsAt + 2 * r];
@@ -778,7 +770,7 @@ async function runCase(t, opts) {
     const at = bytes.findIndex((x) => x !== 0xa5);
     assert.equal(at, -1, `the kernel wrote ${name} (byte ${at})`);
   }
-  t.diagnostic(`${n} rows, ${jsFrames.reduce((s, x) => s + x.ends.length, 0)} ends, ${jsFrames[0].warns.length} warnings a frame`);
+  t.diagnostic(`${n} rows, ${jsFrames[0].warns.length} warnings a frame`);
   if (k.keyed) {
     // The first frame marks every sprite (every flag set); after it, the ones whose frame or texture moved and the
     // repeating ones.
@@ -1395,7 +1387,7 @@ test('the emit kernel writes the LiquidFun rows emitSpriteQueue writes, its rend
 // Close-out group B. A custom sprite layer's queue goes through the same emit (buildCustomLayerQueues): its collector
 // keeps a pose stash written at the collect, as the entities' does (E-98d), and with the collector and both queue
 // buffers in the memory the kernel writes the layer's rows. 30 frames of the layer through buildCustomLayerQueues,
-// the JS loop against the kernel, from the same start: the layer's queue, the animation state and the ends.
+// the JS loop against the kernel, from the same start: the layer's queue and the animation state.
 test('a custom layer\'s queue through the emit kernel is the one the JS writes', async (t) => {
   for (const ySort of [true, false]) {
     const k = await setup({ ySort, bullets: true, lights: true, particles: true, liquidFun: true, customLayer: true, seed: ySort ? 0xc1a1 : 0xc1a2 });
@@ -1429,7 +1421,6 @@ test('a custom layer\'s queue through the emit kernel is the one the JS writes',
       kernelCalls++;
       return realRows(...args);
     };
-    const realEnded = worker._spriteAnimationEnded;
     const run = (kernel) => {
       k.restore(start.main);
       layerQueue.set(start.layer);
@@ -1437,14 +1428,11 @@ test('a custom layer\'s queue through the emit kernel is the one the JS writes',
       worker._setWriteBuffer(0);
       const frames = [];
       for (let f = 0; f < FRAMES; f++) {
-        const ends = [];
-        worker._spriteAnimationEnded = (idx, anim) => ends.push(`${idx}:${anim}`);
         c.count = rows;
         worker._clockNow = clockAt(f);
         worker.buildCustomLayerQueues(DT);
-        frames.push({ queue: layerQueue.slice(), count: entry.ref.count[0], state: k.snapshot().state, ends });
+        frames.push({ queue: layerQueue.slice(), count: entry.ref.count[0], state: k.snapshot().state });
       }
-      worker._spriteAnimationEnded = realEnded;
       return frames;
     };
     const js = run(null);
@@ -1459,7 +1447,6 @@ test('a custom layer\'s queue through the emit kernel is the one the JS writes',
       wasm[f].state.forEach((v, s2) => {
         assert.deepEqual(Buffer.from(v.buffer, v.byteOffset, v.byteLength), Buffer.from(js[f].state[s2].buffer, js[f].state[s2].byteOffset, js[f].state[s2].byteLength), `frame ${f}: state ${s2}`);
       });
-      assert.deepEqual(wasm[f].ends, js[f].ends, `frame ${f}: play-once ends, in order`);
     }
     t.diagnostic(`ySort ${ySort}: ${js[0].count} rows in the layer, ${new Set(k.types.slice(0, rows)).size} row types`);
   }
@@ -1568,21 +1555,17 @@ test('emitSpriteQueue through the kernel writes every row the JS loop writes, ot
       return realRows(...args);
     };
     const start = k.snapshot();
-    const realEnded = worker._spriteAnimationEnded;
     const realWarn = worker._warnMissingTexture;
     const run = (kernel) => {
       worker._emitWasm = kernel;
       const frames = [];
       for (let f = 0; f < FRAMES; f++) {
-        const ends = [];
         const warns = [];
-        worker._spriteAnimationEnded = (idx, anim) => ends.push(`${idx}:${anim}`);
         worker._warnMissingTexture = (key) => warns.push(key);
         worker._clockNow = clockAt(f);
         const written = worker.emitSpriteQueue(DT, source);
-        frames.push({ written, snap: k.snapshot(), ends, warns: warns.sort() });
+        frames.push({ written, snap: k.snapshot(), warns: warns.sort() });
       }
-      worker._spriteAnimationEnded = realEnded;
       worker._warnMissingTexture = realWarn;
       return frames;
     };
@@ -1600,7 +1583,6 @@ test('emitSpriteQueue through the kernel writes every row the JS loop writes, ot
         assert.deepEqual(Buffer.from(v.buffer, v.byteOffset, v.byteLength), Buffer.from(js[f].snap.state[s2].buffer, js[f].snap.state[s2].byteOffset, js[f].snap.state[s2].byteLength), `frame ${f}: state ${s2}`);
       });
       assert.deepEqual([...wasm[f].snap.tiled], [...js[f].snap.tiled], `frame ${f}: tiled columns`);
-      assert.deepEqual(wasm[f].ends, js[f].ends, `frame ${f}: play-once ends, in order`);
       assert.deepEqual(wasm[f].warns, js[f].warns, `frame ${f}: warnings`);
     }
     t.diagnostic(`ySort ${ySort}, LiquidFun ${liquidFun}: ${js[0].written} rows, ${k.types.filter((x) => x !== 0 && x !== 2).length} of other types`);
@@ -1734,7 +1716,7 @@ async function persistFrames(t, k, { ySort, inQueue, seed }) {
   const keyAt = createViews(m.buffer, maxItems, m.layout.queueAByte).key.byteOffset - m.layout.queueAByte;
   const start = all.slice();
 
-  /** This frame's column table, its flags, and the full emit a miss leads to (with its ends). */
+  /** This frame's column table, its flags, and the full emit a miss leads to. */
   const frameTable = (buf, st) => {
     const source = worker._fillEmitSource(count, maxItems, cY, cType, cIndex, st.x, st.y, st.rc, st.rs, true, true, ySort);
     assert.ok(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, DecorationComponent, source), 'every column is in the memory');
@@ -1742,21 +1724,15 @@ async function persistFrames(t, k, { ySort, inQueue, seed }) {
     const sort = !!(worker.renderQueueSortKey && worker._queueHasOrder());
     return (sort ? EMIT_SORT_KEY : 0) | (sort && worker._entityYSort() ? EMIT_Y_SORT : 0) | EMIT_BOUNDS;
   };
-  const listEnds = (ends) => {
-    for (let e = 0, at = b.endsAt; e < b.results[0]; e++, at += 2) {
-      if (worker._animEndByType[Transform.entityType[b.u32[at]]] === 1) ends.push(`${b.u32[at]}:${b.u32[at + 1]}`);
-    }
-  };
-  const fullEmit = (flags, ends) => {
+  const fullEmit = (flags) => {
     const tilesDirty = worker.renderQueueTileMode !== null && worker._tiledTileColumns.has(worker.renderQueueTileMode);
     const written = b.emitRows(b.tableByte, count, maxItems, flags | (tilesDirty ? EMIT_TILES_DIRTY : 0), DT / 1000,
       worker._decorationZoomAlpha, worker._zBand);
     assert.notEqual(written, EMIT_DECLINED);
     if (b.results[2] && worker.renderQueueTileMode !== null) worker._tiledTileColumns.add(worker.renderQueueTileMode);
-    listEnds(ends);
   };
-  const record = (hit, others, moved, repaired, ends) => ({
-    hit, others, moved, repaired, ends, counts: [...worker._persistCount],
+  const record = (hit, others, moved, repaired) => ({
+    hit, others, moved, repaired, counts: [...worker._persistCount],
     mem: regions.map(([name, at, bytes]) => {
       const copy = all.slice(at, at + bytes);
       if (k.keyed && name === 'spriteRenderer') copy.fill(0, dirtyAt, dirtyAt + N);
@@ -1766,29 +1742,25 @@ async function persistFrames(t, k, { ySort, inQueue, seed }) {
   });
 
   // The JS persist path.
-  const realEnded = worker._spriteAnimationEnded;
   const js = [];
   for (let f = 0; f < PERSIST_FRAMES; f++) {
     const { buf, st } = prepare(f);
-    const ends = [];
-    worker._spriteAnimationEnded = (idx, anim) => ends.push(`${idx}:${anim}`);
     worker._clockNow = clockAt(f);
     const flags = frameTable(buf, st);
     const hit = worker._type0PersistHit(buf, count, cType, cIndex);
     const others = hit ? worker._writeType0PosesOnly(count, cType, cIndex, cY, st.x, st.y, st.rc, st.rs, DT) : 0;
     if (!hit) {
-      fullEmit(flags, ends);
+      fullEmit(flags);
       worker._rememberType0Set(buf, count, cType, cIndex);
     }
-    js.push(record(hit, others, hit ? worker._persistFramesMoved : 0, hit ? worker._persistFramesRepaired : 0, ends));
+    js.push(record(hit, others, hit ? worker._persistFramesMoved : 0, hit ? worker._persistFramesRepaired : 0));
   }
-  worker._spriteAnimationEnded = realEnded;
 
   // The kernel, from the same start.
   all.set(start);
   worker._persistCount = [0, 0];
   worker._tiledTileColumns = new Set();
-  const kinds = { hit: 0, repaired: 0, moved: 0, ends: 0 };
+  const kinds = { hit: 0, repaired: 0, moved: 0 };
   // E-177: Pixi's statics texture as the keys build it, after each frame, persist frames among them (a persisted sprite's
   // statics move only with a repaired or advanced texture, or a flag).
   const keySt = { tex: new Uint32Array(N * 12) };
@@ -1800,7 +1772,6 @@ async function persistFrames(t, k, { ySort, inQueue, seed }) {
     let others = 0;
     let moved = 0;
     let repaired = 0;
-    const ends = [];
     if (worker._persistCount[buf] === count) {
       const got = b.persistFrame(b.tableByte, count, maxItems, flags, DT / 1000, worker._zBand);
       hit = got !== EMIT_PERSIST_MISS;
@@ -1808,22 +1779,20 @@ async function persistFrames(t, k, { ySort, inQueue, seed }) {
         others = got;
         moved = b.results[1];
         repaired = b.results[2];
-        listEnds(ends);
       }
     }
     if (!hit) {
       const cleared = b.persistTakeDirty(b.tableByte, count, maxItems);
-      fullEmit(flags, ends);
+      fullEmit(flags);
       b.persistRemember(b.tableByte, count, maxItems);
       worker._persistCount[buf] = count;
       if (cleared) worker._persistCount[buf ^ 1] = -1;
     }
     if (k.keyed) checkKeys(k, Math.min(count, maxItems), `frame ${f} (${hit ? 'persist' : 'full'})`, keySt);
-    const got = record(hit, others, moved, repaired, ends);
+    const got = record(hit, others, moved, repaired);
     const want = js[f];
     assert.deepEqual({ hit: got.hit, others: got.others, moved: got.moved, repaired: got.repaired, counts: got.counts },
       { hit: want.hit, others: want.others, moved: want.moved, repaired: want.repaired, counts: want.counts }, `frame ${f}`);
-    assert.deepEqual(got.ends, want.ends, `frame ${f}: play-once ends, in order`);
     regions.forEach(([name], r) => {
       const at = got.mem[r].findIndex((x, i) => x !== want.mem[r][i]);
       assert.equal(at, -1, `frame ${f}: ${name} differs at byte ${at}`);
@@ -1831,12 +1800,11 @@ async function persistFrames(t, k, { ySort, inQueue, seed }) {
     if (hit) kinds.hit++;
     kinds.repaired += repaired;
     kinds.moved += moved;
-    kinds.ends += ends.length;
   }
   // The schedule must have reached every branch it is there for.
   assert.ok(kinds.hit >= 10 && kinds.hit <= PERSIST_FRAMES - 10, `hits ${kinds.hit}`);
-  assert.ok(kinds.repaired > 0 && kinds.moved > 0 && kinds.ends > 0, JSON.stringify(kinds));
-  t.diagnostic(`${count} rows: ${kinds.hit} persist frames of ${PERSIST_FRAMES}, ${kinds.repaired} repaired, ${kinds.moved} moved, ${kinds.ends} ends`);
+  assert.ok(kinds.repaired > 0 && kinds.moved > 0, JSON.stringify(kinds));
+  t.diagnostic(`${count} rows: ${kinds.hit} persist frames of ${PERSIST_FRAMES}, ${kinds.repaired} repaired, ${kinds.moved} moved`);
 }
 
 test('the persist path in the kernel does what the JS persist path does, Y-sorted', async (t) => {
@@ -1906,7 +1874,6 @@ async function runWiredPersist(t, cases, casters) {
       const prepare = persistSchedule(k, { inQueue: true, seed, adobe: false, casters });
       const start = all.slice();
       const startGen = worker._staticGen;
-      const realEnded = worker._spriteAnimationEnded;
       const realWarn = worker._warnMissingTexture;
       const run = (kernel) => {
         all.set(start);
@@ -1917,9 +1884,7 @@ async function runWiredPersist(t, cases, casters) {
         const frames = [];
         for (let f = 0; f < PERSIST_FRAMES; f++) {
           const { st } = prepare(f);
-          const ends = [];
           const warns = [];
-          worker._spriteAnimationEnded = (idx, anim) => ends.push(`${idx}:${anim}`);
           worker._warnMissingTexture = (key) => warns.push(key);
           const hasOrder = worker._queueHasOrder();
           const source = worker._fillEmitSource(count, maxItems, worker._renderableY, worker._renderableType,
@@ -1927,11 +1892,10 @@ async function runWiredPersist(t, cases, casters) {
           worker._clockNow = clockAt(f);
           const written = worker.emitSpriteQueue(DT, source);
           frames.push({
-            written, ends, warns: warns.sort(), counts: [...worker._persistCount], gen: worker._staticGen,
+            written, warns: warns.sort(), counts: [...worker._persistCount], gen: worker._staticGen,
             tiled: [...worker._tiledTileColumns].length, mem: regions.map(([, at, bytes]) => all.slice(at, at + bytes)),
           });
         }
-        worker._spriteAnimationEnded = realEnded;
         worker._warnMissingTexture = realWarn;
         return frames;
       };
@@ -1943,7 +1907,6 @@ async function runWiredPersist(t, cases, casters) {
         const want = js[f];
         assert.deepEqual({ written: got.written, counts: got.counts, gen: got.gen, tiled: got.tiled },
           { written: want.written, counts: want.counts, gen: want.gen, tiled: want.tiled }, `frame ${f}`);
-        assert.deepEqual(got.ends, want.ends, `frame ${f}: play-once ends, in order`);
         assert.deepEqual(got.warns, want.warns, `frame ${f}: warnings`);
         regions.forEach(([name], r) => {
           const at = got.mem[r].findIndex((x, i) => x !== want.mem[r][i]);

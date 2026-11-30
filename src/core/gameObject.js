@@ -2986,10 +2986,10 @@ export class GameObject {
   onMessage(name, from, a, b, c, d) {}
 
   /**
-   * A play-once animation finished: a spritesheet animation (setAnimation(name, false))
-   * after its last frame has shown, or an Adobe clip played without loop. Override
-   * it; runs on the logic worker that owns the entity, the frame after. Animations
-   * advance while the sprite is drawn, so an off-screen one waits.
+   * A play-once animation finished, on screen or off: a spritesheet animation
+   * (setAnimation(name, false)) once its last frame has had its time, on the logic worker
+   * that ticks the entity, after the ticks; or an Adobe clip played without loop, on the
+   * logic worker that owns the entity, the frame after. Override it.
    * @param {string} name - animation or clip name
    */
   onAnimationEnd(name) {}
@@ -3476,6 +3476,7 @@ export class GameObject {
       // DX-GPUANIM: its clock starts at the spawn, at the default speed's rate (a pooled slot keeps no last owner's frame).
       SpriteRenderer.animationRate[i] = DEFAULT_ANIMATION_RATE;
       SpriteRenderer.animationStart[i] = clockNow();
+      SpriteRenderer.animationEndSeen[i] = 0;
       SpriteRenderer.renderDirty[i] = 1;
       SpriteRenderer.keyedDirty[i] = 1;
       SpriteRenderer.layerMask[i] = 0;
