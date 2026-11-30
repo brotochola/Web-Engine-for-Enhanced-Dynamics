@@ -58,6 +58,7 @@ import {
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
 import { CLOCK_MASK, clockRate } from '../../src/util/animationClock.js';
+import { animRecordTexture } from '../../src/render/animRecord.js';
 
 const N = 700;
 const DECOS = 300;
@@ -485,7 +486,14 @@ function rowStatics(w, r) {
   if (!(a >= 0)) a = 0;
   else if (a > 1) a = 1;
   u[5] = ((((a * 255 + 0.5) | 0) & 255) << 24 | (w.renderQueueTint[r] & 0xffffff)) >>> 0;
-  f[6] = w.renderQueueTextureId[r];
+  // DX-GPUANIM phase 4: a record row's words 4 and 6 are its animation record (the keyed pack's record_words).
+  const record = w.renderQueueAnimWord && r < w.renderQueueAnimWord.length ? w.renderQueueAnimWord[r] : 0;
+  if (record !== 0) {
+    u[4] = w.renderQueueAnimStart[r];
+    u[6] = record;
+  } else {
+    f[6] = w.renderQueueTextureId[r];
+  }
   f[7] = w.renderQueueTileMulX ? w.renderQueueTileMulX[r] : 0;
   f[8] = w.renderQueueTileMulY ? w.renderQueueTileMulY[r] : 0;
   f[9] = (w.renderQueueTileOffsetU ? w.renderQueueTileOffsetU[r] : 0) * (1 / 65535);
@@ -529,9 +537,20 @@ function checkKeys(k, n, label, st) {
     const e = (raw & ~KEY_FLAGS) >>> 0;
     if (e !== w._renderableIndex[r]) assert.fail(`${label}: row ${r}'s key ${raw} is not its entity ${w._renderableIndex[r]}`);
     if ((raw & KEY_TEX_ONLY) !== 0 && raw < KEY_CHANGED) assert.fail(`${label}: row ${r}'s texture-only bit without the changed one`);
+    // DX-GPUANIM phase 4: a record shows, on the GPU, the frame the CPU picked at the queue frame's clock.
+    const record = w.renderQueueAnimWord && r < w.renderQueueAnimWord.length ? w.renderQueueAnimWord[r] : 0;
+    if (record !== 0) {
+      st.records = (st.records | 0) + 1;
+      const tex = animRecordTexture(w.renderQueueAnimStart[r], record, w._clockNow, w.animationFrameStart, w.animationFrameCount);
+      if (tex !== w.renderQueueTextureId[r]) {
+        assert.fail(`${label}: row ${r}'s record shows texture ${tex}, the CPU picked ${w.renderQueueTextureId[r]}`);
+      }
+    }
     if (raw >= KEY_CHANGED) {
       if ((raw & KEY_TEX_ONLY) !== 0) {
-        st.tex[e * 12 + TEX_WORD] = rowStatics(w, r)[TEX_WORD];
+        const words = rowStatics(w, r);
+        st.tex[e * 12 + TEX_WORD] = words[TEX_WORD];
+        st.tex[e * 12 + 4] = words[4];
         texOnly++;
       } else {
         st.tex.set(rowStatics(w, r), e * 12);
@@ -777,8 +796,11 @@ async function runCase(t, opts) {
     assert.equal(keyMarks[0].marked, keyMarks[0].sprites, 'the first frame marks every sprite');
     assert.ok(keyMarks.slice(1).some((x) => x.marked > 0), 'later frames mark the animated sprites');
     assert.ok(keyMarks.slice(1).every((x) => x.marked < x.sprites), 'later frames mark fewer than all');
-    // E-189: an animation's step changes the texture alone, and goes up as such.
-    assert.ok(keyMarks.slice(1).some((x) => x.texOnly > 0), 'later frames mark sprites for their texture alone');
+    // E-189: an animation's step changes the texture alone, and goes up as such; DX-GPUANIM phase 4: unless the row
+    // carries its animation record, whose frame the GPU picks (its step marks nothing; checkKeys checks the record shows
+    // the CPU's frame).
+    assert.ok(keyMarks.slice(1).some((x) => x.texOnly > 0) || keySt.records > 0, 'later frames mark sprites for their texture alone, or carry records');
+    assert.ok(keySt.records > 0, 'the keyed queue carries animation records');
     t.diagnostic(`marked a frame: ${keyMarks.map((x) => `${x.marked} (${x.texOnly} texture alone)`).join(' ')}`);
   }
 }

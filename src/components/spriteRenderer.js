@@ -1125,7 +1125,15 @@ export function setAnimationSpeedAt(i, bits) {
  */
 export function startAnimationAt(i) {
   SpriteRenderer.animationStart[i] = SpriteRenderer.animationRate[i] > 0 ? clockNow() : 0;
+  SpriteRenderer.keyedDirty[i] |= KEYED_DIRTY_RECORD;
 }
+
+/**
+ * DX-GPUANIM phase 4: the keyed flag of a sprite whose animation record changed (its clock's start, rate or loop): the
+ * emit's KEYED_DIRTY_TEXTURE (wasm/preRenderEmit.c), which marks the record's words alone where the GPU picks the frame,
+ * else the texture's.
+ */
+const KEYED_DIRTY_RECORD = 2;
 
 /**
  * DX-GPUANIM: entity i's clock after its animationSpeed became `speed`: re-anchored where it is (the frame it shows stays)
@@ -1140,6 +1148,7 @@ export function retimeAnimationAt(i, speed) {
   if (SpriteRenderer.animationEndSeen[i] === start + 1) SpriteRenderer.animationEndSeen[i] = RETIME[0] + 1;
   SpriteRenderer.animationStart[i] = RETIME[0];
   SpriteRenderer.animationRate[i] = RETIME[1];
+  SpriteRenderer.keyedDirty[i] |= KEYED_DIRTY_RECORD;
 }
 
 /** DX-GPUANIM: entity i's looping animation, now played once, finishes the cycle it is in (clockCycleStart). */
@@ -1152,8 +1161,11 @@ function finishCycleAt(i) {
 export function setAnimationLoopAt(i, bits, loop) {
   if ((bits & HAS_SPRITE) === 0) return;
   const loopFlag = loop ? 1 : 0;
-  if (SpriteRenderer.loop[i] === 1 && loopFlag === 0) finishCycleAt(i);
+  if (SpriteRenderer.loop[i] === loopFlag) return;
+  if (loopFlag === 0) finishCycleAt(i);
   SpriteRenderer.loop[i] = loopFlag;
+  // DX-GPUANIM phase 4: the loop bit is in the record.
+  SpriteRenderer.keyedDirty[i] |= KEYED_DIRTY_RECORD;
 }
 
 /** setSpritesheet: an animated sprite from the sheet (a proxy sheet such as civil1), its animations by setAnimation. */
@@ -1272,15 +1284,23 @@ export function setAnimationAt(i, bits, animationName, loop) {
   if (SpriteRenderer.animationState[i] !== animIndex) startAnimationAt(i);
   else if (SpriteRenderer.loop[i] === 1 && loopFlag === 0) finishCycleAt(i);
   setAnimationStateAt(i, bits, animIndex);
-  SpriteRenderer.loop[i] = loopFlag;
+  if (SpriteRenderer.loop[i] !== loopFlag) {
+    SpriteRenderer.loop[i] = loopFlag;
+    // DX-GPUANIM phase 4: the loop bit is in the record.
+    SpriteRenderer.keyedDirty[i] |= KEYED_DIRTY_RECORD;
+  }
 }
 
 /** setAnimation on an entity with a DirectionalSprite: its directionless animation, or a plain one pinned. */
 function setDirectionalAnimation(i, spritesheetId, animationName, loop) {
   const loopFlag = loop ? 1 : 0;
   // Another group or a pin restarts the clock after this; the same group keeps it (setAnimationAt's rule).
-  if (SpriteRenderer.loop[i] === 1 && loopFlag === 0) finishCycleAt(i);
-  SpriteRenderer.loop[i] = loopFlag;
+  if (SpriteRenderer.loop[i] !== loopFlag) {
+    if (loopFlag === 0) finishCycleAt(i);
+    SpriteRenderer.loop[i] = loopFlag;
+    // DX-GPUANIM phase 4: the loop bit is in the record.
+    SpriteRenderer.keyedDirty[i] |= KEYED_DIRTY_RECORD;
+  }
   if (DirectionalSprite.setGroup(i, animationName)) return;
   if (!SpriteSheetRegistry.hasAnimation(SpriteSheetRegistry.getSpritesheetName(spritesheetId), animationName)) {
     DirectionalSprite.warnNoGroup(nameOf(i), i, animationName);

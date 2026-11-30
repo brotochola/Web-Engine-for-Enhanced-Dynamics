@@ -1,9 +1,9 @@
 // E-187: a keyed sprite batch's changed statics into its statics storage buffer on WebGPU. The keyed pack lists them as
 // updates (gpuPack.c pack_sprites_keyed: three vec4<u32> of words, then the key, GPU_KEYED_ROW_WORDS u32 each) and its
-// texture updates (KEYED_TEX_WORDS: a key's row, then its texture's float bits); the indexed sprite program reads the
-// buffer as array<vec4<u32>>, three a key (spriteIndexed.js spriteIndexedWgsl). WebGL draws the updates into its
-// statics texture (staticsScatterGl.js); here two compute dispatches write them, the rows first and then the texture
-// words (S1.z, the row's word 6), in one pass submitted at once, so it lands before the frame's render submit, or
+// texture updates (KEYED_TEX_WORDS: a key's row, then its words 4 and 6, DX-GPUANIM phase 4's animation record or the
+// depth term and the texture's float bits); the indexed sprite program reads the buffer as array<vec4<u32>>, three a key
+// (spriteIndexed.js spriteIndexedWgsl). WebGL draws the updates into its statics texture (staticsScatterGl.js); here two
+// compute dispatches write them, the rows first and then the words 4 and 6 (S1.x and S1.z), in one pass submitted at once, so it lands before the frame's render submit, or
 // recorded into the frame's one encoder (E-464b) ahead of the passes that read the statics. A key's
 // updates in one frame carry the same statics (a key has one statics row on the GPU), so the dispatch's order among
 // them does not matter.
@@ -35,14 +35,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 const TEX_WGSL = /* wgsl */ `
 struct Params { count: u32, pad0: u32, pad1: u32, pad2: u32 };
 @group(0) @binding(0) var<storage, read_write> words: array<u32>;
-@group(0) @binding(1) var<storage, read> tex: array<vec2<u32>>;
+@group(0) @binding(1) var<storage, read> tex: array<u32>;
 @group(0) @binding(2) var<uniform> params: Params;
 @compute @workgroup_size(${WORKGROUP})
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = id.x;
   if (i >= params.count) { return; }
-  let t = tex[i];
-  words[t.x * 12u + 6u] = t.y;
+  let at = i * ${GPU_KEYED_TEX_WORDS}u;
+  let row = tex[at] * 12u;
+  words[row + 4u] = tex[at + 1u];
+  words[row + 6u] = tex[at + 2u];
 }
 `;
 

@@ -72,8 +72,9 @@ export const EMIT_SLOTS = [
   // E-492: the key of particle slot 0 and how many particle slots are keyed (values; 0: particle rows keyless).
   'pKeyBase', 'pKeyedCount',
   // DX-GPUANIM: the sprites' clock starts (SpriteRenderer.animationStart; sRate above is animationRate) and the frame's
-  // clock time (a value: the worker's _clockNow).
-  'sStart', 'clockNow',
+  // clock time (a value: the worker's _clockNow). Phase 4: the keyed queue's animation records (renderQueueLayout's
+  // animStart and animWord), 0 where Pixi does not pick the frames.
+  'sStart', 'clockNow', 'qAnimStart', 'qAnimWord',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -240,6 +241,9 @@ export async function bindPreRenderEmit(memory, emit) {
     lfChangeByte: emit.keyHeaderByte >= 0 && emit.lfChangeByte >= 0 ? emit.lfChangeByte : -1,
     keyFrame: 0,
     keySince: 0,
+    // DX-GPUANIM phase 4: the keyed queue carries its animated sprites' records, which Pixi's keyed frames draw
+    // (setEmitGpuFrames turns it off).
+    gpuFrames: emit.keyHeaderByte >= 0,
     keySkip: 0,
     texturesReady: false,
     // The frame sizes' length in the kernel's copy (frameWidthByte, frameHeightByte), once written.
@@ -498,6 +502,10 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
     if (!putSlot(b, EMIT_OPTIONAL_QUEUE_COLUMNS[k][0], w[EMIT_OPTIONAL_QUEUE_COLUMNS[k][1]], true)) return false;
   }
   if (!putSlot(b, 'qKey', keyed ? w.renderQueueKey : null, true)) return false;
+  // DX-GPUANIM phase 4: where Pixi picks keyed sprites' frames on the GPU (b.gpuFrames), their records.
+  const records = keyed && b.gpuFrames;
+  if (!putSlot(b, 'qAnimStart', records ? w.renderQueueAnimStart : null, true)) return false;
+  if (!putSlot(b, 'qAnimWord', records ? w.renderQueueAnimWord : null, true)) return false;
   // E-188: the main queue's decoration rows keyed by pool slot, where the scene laid out their records.
   const decoKeyed = keyed && b.decoKeyedByte >= 0;
   b.table[SLOT.dKeyed] = decoKeyed ? b.decoKeyedByte : 0;
@@ -522,6 +530,15 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   b.table[SLOT.kSince] = keyed ? b.keySince >>> 0 : 0;
   b.table[SLOT.kSkip] = keyed && b.keySince > 0 ? b.keySkip & 1 : 0;
   return true;
+}
+
+/**
+ * DX-GPUANIM phase 4: whether the keyed queue carries its animated sprites' records (Pixi picks their frames on the GPU),
+ * from the next emit on.
+ * @param {boolean} on
+ */
+export function setEmitGpuFrames(b, on) {
+  b.gpuFrames = !!on;
 }
 
 /**

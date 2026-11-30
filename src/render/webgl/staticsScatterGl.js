@@ -7,9 +7,9 @@
 // them (the viewport and the framebuffer too). The color mask and the viewport come from Pixi's caches, not from GL:
 // Chrome answers either query with a round trip to the GPU process, and the first query of a frame waits there for
 // every command queued before it (1.1 ms a frame in Predator).
-// E-189: the texture updates (gpuPack.c KEYED_TEX_WORDS: a key's row, then its texture's float bits) are a second draw,
-// a 1 x 1 rectangle at the row's second texel with only its blue channel written (the texture's word, spriteIndexed.js
-// weedS1.z): an animated sprite's new frame sends 8 bytes instead of 64.
+// E-189: the texture updates (gpuPack.c KEYED_TEX_WORDS: a key's row, then its words 4 and 6) are a second draw, a
+// 1 x 1 rectangle at the row's second texel with only its red and blue channels written (spriteIndexed.js weedS1.x and
+// weedS1.z: DX-GPUANIM phase 4's animation record, or the depth term and the texture's word): 12 bytes instead of 64.
 
 import { GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS } from '../gpuPackClient.js';
 import { STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW, STATICS_TEX_ROW_SHIFT } from '../spriteIndexed.js';
@@ -57,27 +57,27 @@ void main() {
 const TEX_VERTEX = `#version 300 es
 precision highp float;
 precision highp int;
-layout(location = 0) in uvec2 aTex;
+layout(location = 0) in uvec3 aTex;
 layout(location = 1) in vec2 aCorner;
 uniform vec2 uSize;
-flat out uint vTex;
+flat out uvec2 vWords;
 void main() {
   int row = int(aTex.x);
   int x0 = (row & ${STATICS_TEX_ROW - 1}) * ${STATICS_TEXELS_PER_ROW} + 1;
   int y0 = row >> ${STATICS_TEX_ROW_SHIFT};
   vec2 p = vec2(float(x0), float(y0)) + aCorner;
   gl_Position = vec4(p / uSize * 2.0 - 1.0, 0.0, 1.0);
-  vTex = aTex.y;
+  vWords = aTex.yz;
 }
 `;
 
 const TEX_FRAGMENT = `#version 300 es
 precision highp float;
 precision highp int;
-flat in uint vTex;
+flat in uvec2 vWords;
 out uvec4 outValue;
 void main() {
-  outValue = uvec4(0u, 0u, vTex, 0u);
+  outValue = uvec4(vWords.x, 0u, vWords.y, 0u);
 }
 `;
 
@@ -143,7 +143,7 @@ export function createStaticsScatterGl(gl) {
   gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 8, 0);
   gl.bindBuffer(gl.ARRAY_BUFFER, texBuffer);
   gl.enableVertexAttribArray(0);
-  gl.vertexAttribIPointer(0, 2, gl.UNSIGNED_INT, GPU_KEYED_TEX_WORDS * 4, 0);
+  gl.vertexAttribIPointer(0, 3, gl.UNSIGNED_INT, GPU_KEYED_TEX_WORDS * 4, 0);
   gl.vertexAttribDivisor(0, 1);
   gl.bindVertexArray(prevVao);
   gl.bindBuffer(gl.ARRAY_BUFFER, prevBuffer);
@@ -240,9 +240,9 @@ export function scatterStaticsGl(s, renderer, texture, updates, count, width, he
       s.texHeight = height;
     }
     gl.bindVertexArray(s.texVao);
-    // The blue channel alone: the rest of the texel is the row's own. GL's mask goes back to all four (what Pixi's
-    // cache holds here) below.
-    gl.colorMask(false, false, true, false);
+    // The red and blue channels alone (words 4 and 6): the rest of the texel is the row's own. GL's mask goes back to all
+    // four (what Pixi's cache holds here) below.
+    gl.colorMask(true, false, true, false);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, texCount);
     gl.colorMask(true, true, true, true);
   }

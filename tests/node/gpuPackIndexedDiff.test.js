@@ -145,7 +145,9 @@ function pixiBatch() {
       }
       for (let u = 0; u < texCount; u++) {
         const at = u * GPU_KEYED_TEX_WORDS;
-        tex.texels[texUpdates[at] * W + GPU_INDEXED_TEX_WORD] = texUpdates[at + 1];
+        // DX-GPUANIM phase 4: words 4 and 6 (the depth term and the texture here).
+        tex.texels[texUpdates[at] * W + 4] = texUpdates[at + 1];
+        tex.texels[texUpdates[at] * W + GPU_INDEXED_TEX_WORD] = texUpdates[at + 2];
       }
       tex.scatters++;
       tex.updates += count;
