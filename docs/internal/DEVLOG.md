@@ -6,6 +6,20 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 30 November 2026 (late night) — An Ending Nobody Has to Watch
+
+**Phase 2: the logic workers notice when an animation ends.** A play-once animation used to end when pre-render drew
+its last frame, so a soldier who died off screen finished dying only when the camera came back to him. With the clock
+from phase 1 the end is just a time: the logic worker that ticks the entity checks, after the ticks, whether the
+animation's clock is past its last frame, and calls `onAnimationEnd` then, drawn or not. Pre-render no longer keeps a
+list of ends, nor a table per entity to avoid telling one twice.
+
+**Once, and only once.** Each sprite keeps the start of the play whose end it already told. Another animation means
+another start, so it ends again; a speed change moves the start but carries that mark with it, so a soldier whose walk
+speed changes every tick hears his end one time. Two workers that both see an entity (a list moved it between their
+reads) agree through a compare-and-swap. One surprise from the clock: a looping walk set to play once had already run
+for a long time, so it jumped to its last frame and ended at once. Now it finishes the cycle it is in.
+
 ## Monday 30 November 2026 (night) — Animations on a Clock
 
 **The plan.** The LPC generator fork I keep for my characters grew a GPU mode in its benchmark: 16 bytes a character

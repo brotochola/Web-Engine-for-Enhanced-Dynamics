@@ -208,13 +208,19 @@ What the GPU path removes is the marks and updates: in keyed mode, animation nev
 | `_mirrorKeyedStatics`, column passes | read word 6 as a texture id | Decode the record, or read the row's `qTexture` |
 | Opaque selection | `opaque_keyed_rows` reads `COL_TEXTURE` | Unchanged for sheets. For pieces, per-layer opacity from the tables. |
 
-How logic replaces `onAnimationEnd`:
-1. A per-entity SAB column holds the end and a serial.
-2. Each logic worker scans the hook types it owns under the Messages rule (`pins[t] ?? t % W`), not the tick split,
-   because the active lists compact and `play` may run anywhere.
-3. It recomputes the end at check time, since rate re-anchors move it.
-4. It fires once through a CAS on the serial, checks `Messages.spawnGen` and that the clip is unchanged, and resolves
-   `DirectionalSprite` group names when firing.
+How logic replaces `onAnimationEnd` (built in phase 2 for sprites):
+1. One per-entity SAB column, `SpriteRenderer.animationEndSeen`: the play whose end was told, as its start + 1. A play
+   is its start: another animation, a sheet, a group or a spawn restarts the clock, so a new play needs no serial. A
+   re-anchor carries the column to the new start (the same play).
+2. Each logic worker scans the hook types after the ticks and the directions, split as the ticks are: block ranges of
+   the active list, the forced rule for pinned entities, this frame's bucket for a type that ticks every N frames. Not
+   the Messages rule (`pins[t] ?? t % W`): that would have every worker walk every list. The hook runs on the worker
+   that ticked the entity.
+3. It recomputes the end at check time (`clockUnits` against `SpriteSheetRegistry.frameCountOf`), since rate
+   re-anchors move it.
+4. It fires once through a compare-exchange on the column, so two workers that both see an entity (a list moved it
+   between their reads) tell it once. An inactive entity is skipped, and `DirectionalSprite` group names resolve when
+   firing.
 
 ### The GPU side
 
@@ -399,14 +405,18 @@ numbers.
   primary worker gets 3 % or more worse.
 
 ### Phase 2 — ends move to logic (2b)
-- SAB end and serial columns. The owner-worker scan in `src/workers/logicWorker.js`, beside `_deliverAnimationEnd`.
-- Remove `R_ENDS` and `_spriteAnimationEnded`.
-- Tests: the animationEnd suite, plus:
-  - an off-screen one-shot ends;
-  - a re-anchor moves the end;
-  - a spawn generation change drops the end;
-  - DirectionalSprite group names;
-  - pinned and migrated entities.
+**Built on `dx/gpuanim`.**
+- `SpriteRenderer.animationEndSeen` (steps above). The scan is `_scanAnimationEnds` in `src/workers/logicWorker.js`,
+  beside `_deliverAnimationEnd`; frame counts by number from `SpriteSheetRegistry.frameCountOf` (a table filled on
+  first use).
+- `R_ENDS`, the kernel's end list and its region (`emitEnds`), `_spriteAnimationEnded` and its per-entity
+  memory are gone. Adobe's ends stay on pre-render's message until phase 3.
+- A looping animation set to play once (`setAnimation` with the animation it plays, `setAnimationLoop(false)`)
+  finishes the cycle it is in (`clockCycleStart`). With phase 1's clock it jumped to its last frame and ended at once.
+- Tests (`tests/node/animationEnd.test.js`): an end with no pre-render, once a play, another play ends again; a
+  re-anchor moves the end and does not repeat a told one; a loop set to play once; DirectionalSprite group names
+  through a turn; the block split, the forced rule and a decimated type's bucket; two workers seeing one entity; an
+  inactive entity and a type without the hook.
 
 ### Phase 3 — Adobe on the rule (2c), then delete the emit's clock
 - The `AdobeAnimComponent` record replaces `time` and `playing`. `currentFrame`, `gotoAndStop` (frozen), `pause` and
