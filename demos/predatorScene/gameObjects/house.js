@@ -110,15 +110,14 @@ export class House extends GameObject {
     ShadowCaster.setBox(i, (x1 - x0) * s, (y1 - y0) * s, height * s * ART_HEIGHT_SCALE_Y);
 
     // The lamp over its door, 8 px in front of the front wall, turned with it: an offset in the entity's frame, which its
-    // rotation turns (as the collider). In an oblique scene elevation is the bulb's real height: over the door, half the
-    // 45 px it was over the bench's full-size barn's (at 45 it lit this barn's door from above its wall, too steep to see).
+    // rotation turns (as the collider). In an oblique scene elevation is the bulb's real height: 45 px, over the door.
     const door = y1 * s + 8 / f;
     const lampX = -door * turnSin;
     const lampY = f * door * turnCos;
     LightEmitter.color[i] = 0xffffaa;
     LightEmitter.offsetX[i] = lampX * rotCos + lampY * rotSin;
     LightEmitter.offsetY[i] = -lampX * rotSin + lampY * rotCos;
-    LightEmitter.elevation[i] = 22.5;
+    LightEmitter.elevation[i] = 45;
     LightEmitter.radius[i] = 632;
     LightEmitter.active[i] = 1;
     LightEmitter.shadowRange[i] = 300;
