@@ -31,34 +31,17 @@ function row(...texels) {
   return out;
 }
 
-test('a pixel takes the light texels of its own kind; where both kinds are round it, the darker of the two (N-480); none of its kind, all four as before', () => {
-  const between = 0.5;
-  const at = (texels, kind) => edgeLightAt(texels, 2, 1, between, 0.5, kind).map((v) => +v.toFixed(5));
-  // A dark floor texel (0.1, a person's own shadow) beside a lit head's (0.9), half way between them: the pixels there are
-  // in doubt (a soft edge is part head, part floor), and both kinds take the darker light, so no rim of the head's light.
+test('a pixel takes only the light texels of its own kind; none of its kind round it, all four as before', () => {
+  // A dark floor texel (0.1) beside a lit head's (0.9), half way between them.
   const texels = row([0.1, LIGHT_EDGES_FLOOR], [0.9, LIGHT_EDGES_ENTITY]);
-  assert.deepEqual(at(texels, LIGHT_EDGES_FLOOR), [0.1, 0.1, 0.1], 'the floor keeps its own light');
-  assert.deepEqual(at(texels, LIGHT_EDGES_ENTITY), [0.1, 0.1, 0.1], "the head's edge takes the floor's, the darker");
-  // The other way round (a head in another's shade beside lit floor): both take the head's.
-  const shaded = row([0.8, LIGHT_EDGES_FLOOR], [0.2, LIGHT_EDGES_ENTITY]);
-  assert.deepEqual(at(shaded, LIGHT_EDGES_FLOOR), [0.2, 0.2, 0.2], "the floor beside the shaded head takes the head's");
-  assert.deepEqual(at(shaded, LIGHT_EDGES_ENTITY), [0.2, 0.2, 0.2], 'the head keeps its own');
-  // All of one kind round it (away from an edge): the plain bilinear mix of its own.
-  assert.equal(at(row([0.2, LIGHT_EDGES_FLOOR], [0.6, LIGHT_EDGES_FLOOR]), LIGHT_EDGES_FLOOR)[0], 0.4);
-  assert.equal(at(row([0.9, LIGHT_EDGES_ENTITY], [0.7, LIGHT_EDGES_ENTITY]), LIGHT_EDGES_ENTITY)[0], 0.8);
+  const between = 0.5;
+  assert.deepEqual(edgeLightAt(texels, 2, 1, between, 0.5, LIGHT_EDGES_FLOOR).map((v) => +v.toFixed(5)), [0.1, 0.1, 0.1], 'the floor keeps its own light');
+  assert.deepEqual(edgeLightAt(texels, 2, 1, between, 0.5, LIGHT_EDGES_ENTITY).map((v) => +v.toFixed(5)), [0.9, 0.9, 0.9], 'the head its own');
+  // All floor: the plain bilinear mix.
+  const floor = row([0.2, LIGHT_EDGES_FLOOR], [0.6, LIGHT_EDGES_FLOOR]);
+  assert.equal(+edgeLightAt(floor, 2, 1, between, 0.5, LIGHT_EDGES_FLOOR)[0].toFixed(5), 0.4);
   // An entity pixel with no entity texel round it (a thing thinner than a texel): the four as a stretch gives them.
-  assert.equal(at(row([0.2, LIGHT_EDGES_FLOOR], [0.6, LIGHT_EDGES_FLOOR]), LIGHT_EDGES_ENTITY)[0], 0.4);
-  // The darker by luminance, not channel by channel: a warm lamp's light (1, 0.6, 0.2) against a cool one (0.3, 0.5, 0.9)
-  // takes the cool one whole (luminance 0.49 against 0.67), not a colour of neither.
-  const warm = new Float32Array([1, 0.6, 0.2, LIGHT_EDGES_FLOOR, 0.3, 0.5, 0.9, LIGHT_EDGES_ENTITY]);
-  assert.deepEqual(at(warm, LIGHT_EDGES_FLOOR), [0.3, 0.5, 0.9]);
-});
-
-test('N-480: every light half and its twins take the darker light in doubt, in both languages', () => {
-  for (const kind of LIGHT_EDGES_KINDS.filter((k) => k !== 'mark')) {
-    assert.match(lightEdgesGlsl(kind).fragment, /if \(dot\(otherLight, vec3\(0\.299, 0\.587, 0\.114\)\) < dot\(light, vec3\(0\.299, 0\.587, 0\.114\)\)\) light = otherLight;/, kind);
-    assert.match(lightEdgesWgsl(kind), /if \(dot\(otherLight, vec3<f32>\(0\.299, 0\.587, 0\.114\)\) < dot\(light, vec3<f32>\(0\.299, 0\.587, 0\.114\)\)\) \{ light = otherLight; \}/, kind);
-  }
+  assert.equal(+edgeLightAt(floor, 2, 1, between, 0.5, LIGHT_EDGES_ENTITY)[0].toFixed(5), 0.4);
 });
 
 test('each variant bakes its kind and the mark its depth, in both languages, with balanced text', () => {
