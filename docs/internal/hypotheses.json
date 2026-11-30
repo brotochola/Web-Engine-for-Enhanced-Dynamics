@@ -27106,21 +27106,22 @@
       "rank": 1
     },
     {
-      "records": [],
+      "records": [
+        "R-2202"
+      ],
       "refs": [],
-      "result": "",
+      "result": "physics.contactRingCapacity 'auto' (default): max(8 192, 4 x body pool slots) rounded up with a CollisionListener, 256 without; explicit numbers win",
       "date": "2026-11-29",
       "id": "N-478",
       "title": "physics.contactRingCapacity's default is sized from the body pools instead of a fixed 65 536 (90 % full at Predator crowd 2.5, out near 2.7)",
-      "status": "open",
+      "status": "kept-hygiene",
       "kind": "feature",
       "area": "physics",
       "statusText": "Approved by the owner 2026-11-29 (a default and API change, his OK): from N-476 (R-2185)",
       "next": "Etapa 1 (now, owner OK R-2194): derive physics.contactRingCapacity default from body pools (and contact listeners) instead of fixed 65 536; update guide, types, and add test.",
       "aliases": [
         "contact ring default from pools"
-      ],
-      "rank": 2
+      ]
     },
     {
       "records": [],
@@ -47423,6 +47424,19 @@
         "0c5f949c",
         "21233e47",
         "cc66f340"
+      ]
+    },
+    {
+      "id": "R-2202",
+      "date": "2026-11-30",
+      "time": "12:12",
+      "timeFrom": "recorded",
+      "title": "Done: physics.contactRingCapacity defaults to 'auto', 4 events a body slot with a CollisionListener (196 608 at Predator crowd 1, 393 216 at 5), 256 without one; Predator's own sizing removed",
+      "verdict": "kept-hygiene",
+      "text": "Done in the main folder (181b6e81 engine, aec049be Predator), finishing the plan an earlier session left uncommitted. The default and API change has the owner's OK (R-2194).\n- **What changed:** physics.contactRingCapacity defaults to 'auto' (PHYSICS_SIM_DEFAULTS, so PHYSICS_DEFAULTS too). The Scene resolves it right after registering its entity classes (registration happens only in the constructor): with any CollisionListener, defaultContactRingCapacity(body slots, true) = max(8 192, 4 x the pool slots of types with RigidBody or Collider), rounded up in steps of 4 096 to 65 536 and of 65 536 past it; without one, 256 (publishContactRing is already false then: weedjsPost writes nothing into the contact or hit ring). An explicit number wins (at least 256). validatePhysicsConfig with no scene reads 'auto' as 65 536 (the old default); a partial update keeps the settled size. The rings index by modulo, so a size that is not a power of two is fine. types/weed.d.ts declares contactRingCapacity (number | 'auto') and commandRingCapacity; PHYSICS.md, the bible's limits table and NEXT_RELEASE say the new default.\n- **Why 4 a slot:** R-2185's fresh-start counts against Predator's body slots (civilians max(15 000, 10 000 x crowd), soldiers max(10 000, 6 000 x crowd), 17 601 other slots with a body or collider): 58 974 events / 57 601 slots at crowd 2.5 (1.0 a slot), 158 951 / 97 601 at 5 (1.6). 4 leaves 2.5x the densest. The plan's own figures (41 200 slots at 2.5, 81 200 at 5) were wrong; the real sizes are 196 608 at crowd 1, 262 144 at 2.5, 327 680 at 3, 393 216 at 5 (both rings 64 B an event: 12 MiB at crowd 1, was 4 MiB; 24 MiB at 5, was 20 MiB with Predator's own sizing). Predator's predatorContactRingCapacity is removed: the engine gives as much or more at every crowd.\n- **Not measured for speed:** the capacity only sizes a SharedArrayBuffer at boot; publish and drain do not depend on it.\n- **Tests:** tests/node/contactRingDefault.test.js (the sizing, a scene without CollisionListener at 256 with 30 000 bodies, a scene that counts only body pools, an explicit number winning) and physicsWorkerCount.test.js (the validator, classic and ESM alike, on 'auto'). Node 3 847/0, demos 156/0, check:types.",
+      "commits": [
+        "181b6e81",
+        "aec049be"
       ]
     }
   ],
