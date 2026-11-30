@@ -40,7 +40,8 @@ export function turnFrameNormal(n, c, s, sx, sy, out) {
 
 /**
  * JS twin of edgeLight, for the tests: the light at a canvas point `(u, v)` (0..1) from `texels` (RGBA floats, row-major,
- * `width` x `height`), the texels of kind `kind` only (all four when none is).
+ * `width` x `height`), the texels of kind `kind` only (all four when none is). N-480: where the four hold both kinds,
+ * the darker (by luminance) of the two kinds' lights.
  */
 export function edgeLightAt(texels, width, height, u, v, kind) {
   const px = u * width - 0.5;
@@ -63,11 +64,20 @@ export function edgeLightAt(texels, width, height, u, v, kind) {
   });
   const weights = sum < 1e-5 ? taps.map((t) => t[2]) : own;
   const total = sum < 1e-5 ? 1 : sum;
-  const out = [0, 0, 0];
-  taps.forEach(([x, y], k) => {
-    for (let c = 0; c < 3; c++) out[c] += (texels[at(x, y) + c] * weights[k]) / total;
-  });
-  return out;
+  const mix = (ws, n) => {
+    const out = [0, 0, 0];
+    taps.forEach(([x, y], k) => {
+      for (let c = 0; c < 3; c++) out[c] += (texels[at(x, y) + c] * ws[k]) / n;
+    });
+    return out;
+  };
+  const light = mix(weights, total);
+  const other = taps.map((t, k) => t[2] - weights[k]);
+  const otherSum = other.reduce((a, b) => a + b, 0);
+  if (otherSum <= 1e-5) return light;
+  const otherLight = mix(other, otherSum);
+  const luma = (l) => 0.299 * l[0] + 0.587 * l[1] + 0.114 * l[2];
+  return luma(otherLight) < luma(light) ? otherLight : light;
 }
 
 /** Read back a packed light (for tests / debug). Writes into `out` and returns it. */
