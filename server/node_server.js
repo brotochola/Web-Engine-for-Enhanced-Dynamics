@@ -32,18 +32,53 @@ const ISOLATION_HEADERS = SW_MODE
   };
 
 // Hot reload: a change under the served folder pings /__weed/reload (Server-Sent
-// Events). The engine's debug build puts a changed game script into the running
-// game; other changes reload the page and restore the scene.
-// WEED_HOT_RELOAD=0 turns it off.
+// Events), on the streams of the pages it can matter to (changeReachesPage). The
+// engine's debug build puts a changed game script into the running game; other
+// changes reload the page and restore the scene. WEED_HOT_RELOAD=0 turns it off.
 const HOT_RELOAD = process.env.WEED_HOT_RELOAD !== '0';
 // A page of the demos asks for hundreds of modules: by default only failures are logged, so the
 // banner stays readable. WEED_LOG_REQUESTS=1 logs every request.
 const LOG_REQUESTS = process.env.WEED_LOG_REQUESTS === '1';
-const reloadClients = new Set();
+/** Each open stream, and the top folder of the page that opened it (see changeReachesPage). */
+const reloadClients = new Map();
 const WATCHED_EXT = new Set(['.js', '.mjs', '.json', '.frag', '.vert', '.glsl', '.wgsl', '.png', '.jpg', '.css', '.html']);
 const IGNORED = /(^|[\\/])(node_modules|\.git|dist|scratch|\.claude)([\\/]|$)|(^|[\\/])tests[\\/]results([\\/]|$)/;
 let reloadTimer = null;
-let reloadFile = '';
+/** The files changed in the current burst, in order. */
+const burstFiles = [];
+
+/**
+ * The top folder of the page behind a stream ('' for a page at the site root), from the request's Referer;
+ * null when the browser sent none.
+ * @param {string|undefined} referer
+ * @returns {string|null}
+ */
+function pageTopFolder(referer) {
+  if (!referer) return null;
+  let pathname;
+  try {
+    pathname = new URL(referer).pathname;
+  } catch {
+    return null;
+  }
+  const parts = decodeURIComponent(pathname).split('/').filter(Boolean);
+  return parts.length > 1 ? parts[0] : '';
+}
+
+/**
+ * Whether a change can matter to a page: the engine (src/) is everyone's, any other file only its own top
+ * folder's (demos/ for a demo, docs/ for the register page). So the docs, the tests, the scripts and the
+ * files at the root (package.json, which every commit bumps) leave the games alone. A page whose top folder is
+ * unknown hears every change.
+ * @param {string} file relative to the served folder, with '/'
+ * @param {string|null} pageTop
+ */
+function changeReachesPage(file, pageTop) {
+  if (pageTop === null) return true;
+  const slash = file.indexOf('/');
+  const fileTop = slash === -1 ? '' : file.slice(0, slash);
+  return fileTop === 'src' || fileTop === pageTop;
+}
 
 // Serving a file reads it, and on Windows a read is reported as a change (its
 // last-access time moves, at most once an hour per file): a ping per event
@@ -71,13 +106,21 @@ function watchForReload() {
     fs.watch('.', { recursive: true }, (event, file) => {
       if (!file || IGNORED.test(file) || !WATCHED_EXT.has(path.extname(file).toLowerCase())) return;
       if (!contentChanged(file)) return;
-      reloadFile = file;
-      // Editors write a file in several steps: one ping per burst.
+      burstFiles.push(file.replace(/\\/g, '/'));
+      // Editors write a file in several steps: one ping per burst and page, naming the burst's last file
+      // that page cares about.
       clearTimeout(reloadTimer);
       reloadTimer = setTimeout(() => {
-        const msg = 'data: ' + JSON.stringify({ file: reloadFile.replace(/\\/g, '/') }) + '\n\n';
-        for (const res of reloadClients) res.write(msg);
-        if (reloadClients.size) console.log('♻️  ' + reloadFile + ' changed: hot reload (' + reloadClients.size + ' page(s))');
+        const files = burstFiles.splice(0);
+        const told = new Map();
+        for (const [res, pageTop] of reloadClients) {
+          let last = '';
+          for (const f of files) if (changeReachesPage(f, pageTop)) last = f;
+          if (!last) continue;
+          res.write('data: ' + JSON.stringify({ file: last }) + '\n\n');
+          told.set(last, (told.get(last) || 0) + 1);
+        }
+        for (const [f, pages] of told) console.log('♻️  ' + f + ' changed: hot reload (' + pages + ' page(s))');
       }, 150);
     });
   } catch (err) {
@@ -103,7 +146,7 @@ const handleRequest = (req, res) => {
       ...ISOLATION_HEADERS,
     });
     res.write(': hot reload\n\n');
-    reloadClients.add(res);
+    reloadClients.set(res, pageTopFolder(req.headers.referer));
     req.on('close', () => reloadClients.delete(res));
     return;
   }

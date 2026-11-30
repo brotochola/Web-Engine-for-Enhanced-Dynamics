@@ -131,7 +131,8 @@ export function devBanner({ port, host = '127.0.0.1', swMode, hotReload, logRequ
   if (hotReload) {
     row('Hot reload',
       'on, for pages that ask for it (hotReload: true, as the demos do): a changed scene script',
-      'swaps into the running game; any other change reloads the page and restores the scene.');
+      'swaps into the running game; any other change reloads the page and restores the scene.',
+      'A page hears only src/ and its own top folder: docs, tests and root files leave it alone.');
   } else {
     row('Hot reload', 'off (WEED_HOT_RELOAD=0).');
   }

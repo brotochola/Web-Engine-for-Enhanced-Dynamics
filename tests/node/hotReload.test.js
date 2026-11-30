@@ -38,9 +38,9 @@ function stopServer(child) {
   });
 }
 
-function get(port, urlPath, onData) {
+function get(port, urlPath, onData, headers = {}) {
   return new Promise((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port, path: urlPath }, (res) => {
+    const req = http.get({ host: '127.0.0.1', port, path: urlPath, headers }, (res) => {
       res.setEncoding('utf8');
       res.on('data', (chunk) => onData && onData(chunk));
       resolve({ res, req });
@@ -68,6 +68,44 @@ test('the dev server streams a change event to /__weed/reload', async () => {
     assert.match(text, /data: \{"file":"game\.js"\}/);
     req.destroy();
   } finally {
+    await stopServer(child);
+    rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
+
+test('a page hears the engine and its own top folder, not the docs, the tests or the root', async () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'weed-hot-'));
+  for (const dir of ['src', 'demos/game', 'docs/internal', 'tests/node']) mkdirSync(path.join(root, dir), { recursive: true });
+  const port = 20000 + Math.floor(Math.random() * 1000);
+  const child = await startServer(root, port);
+  const pageAt = (pagePath) => ({ referer: `http://127.0.0.1:${port}${pagePath}` });
+  const streams = [];
+  try {
+    let demo = '';
+    let register = '';
+    streams.push((await get(port, '/__weed/reload', (c) => (demo += c), pageAt('/demos/game/index.html'))).req);
+    streams.push((await get(port, '/__weed/reload', (c) => (register += c), pageAt('/docs/internal/hypotheses.html'))).req);
+    // One file per burst (the server sends the burst's last file a page cares about).
+    const write = async (file, until) => {
+      writeFileSync(path.join(root, file), 'export const a = 1;');
+      const deadline = Date.now() + 4000;
+      while (!until() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, 300));
+    };
+    await write('docs/internal/hypotheses.json', () => register.includes('hypotheses.json'));
+    await write('package.json', () => false);
+    await write('tests/node/a.test.js', () => false);
+    await write('demos/game/scene.js', () => demo.includes('scene.js'));
+    await write('src/engine.js', () => demo.includes('engine.js') && register.includes('engine.js'));
+
+    assert.match(register, /data: \{"file":"docs\/internal\/hypotheses\.json"\}/);
+    assert.match(demo, /data: \{"file":"demos\/game\/scene\.js"\}/);
+    assert.match(demo, /data: \{"file":"src\/engine\.js"\}/);
+    assert.match(register, /data: \{"file":"src\/engine\.js"\}/);
+    assert.doesNotMatch(demo, /hypotheses|package\.json|a\.test\.js/, 'the demo page did not hear the docs, the root or the tests');
+    assert.doesNotMatch(register, /scene\.js|package\.json|a\.test\.js/);
+  } finally {
+    for (const req of streams) req.destroy();
     await stopServer(child);
     rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
