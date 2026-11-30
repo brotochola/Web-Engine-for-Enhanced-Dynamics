@@ -11,9 +11,9 @@ import assert from 'node:assert/strict';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
 import { Transform } from '../../src/components/transform.js';
 import { decorationNoParent } from '../../src/core/decorationPool.js';
+import { DEPTH_FOOT_BIAS, DEPTH_FOOT_MAX, DEPTH_FOOT_UNITS } from '../../src/render/depthFootTerms.js';
 import {
-  DEPTH_FOOT_BIAS, DEPTH_FOOT_MAX, DEPTH_FOOT_UNITS, depthFootCode, depthFootY, gbufDepthVertex, gbufDepthWgsl,
-  pixelDepthVertex, pixelDepthWgsl,
+  depthFootCode, depthFootY, gbufDepthVertex, gbufDepthWgsl, pixelDepthVertex, pixelDepthWgsl,
 } from '../../src/render/pixelDepth.js';
 import { faceMapVertex, faceMapWgsl, gbufAttributeWgsl } from '../../src/render/faceMap.js';
 import { spriteIndexedVertex, spriteIndexedWgsl } from '../../src/render/spriteIndexed.js';

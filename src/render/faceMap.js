@@ -20,6 +20,7 @@
  */
 
 import { resolveHeightScaleY } from '../util/cameraView.js';
+import { DEPTH_FOOT_BIAS, DEPTH_FOOT_UNITS } from './depthFootTerms.js';
 import { MAPS_MARKS_GLSL, MAPS_TABLE_GLSL, MAPS_TABLE_WGSL, twinGlsl, twinWgsl, withTwinGlsl } from './twinTexel.js';
 import { hasOnce, requireMarks } from './shaderEdit.js';
 import { WEED_UV_GLSL } from './shaderChunks.js';
@@ -316,7 +317,7 @@ export function faceMapVertex(source, { gbuf = false } = {}) {
   // N-275: a decoration that is part of an entity stands on the entity's foot (the words' z), as a card rising from it.
   vFootY = aInstGbuf.z > -1.0e29 ? aInstGbuf.z
     : world.y - (isShear ? sheared.y : spun.y) + (aInstTrim.y + aInstTrim.w - aInstAnchor.y * aInstSize.y) * abs(aInstScale.y);
-  vRender = 0.0;
+${FOOT_SORT_GLSL}  vRender = 0.0;
   {
     int gbufTid = int(aInstTexId + 0.5);
     ivec2 gbufLut = textureSize(uTexLut, 0);
@@ -483,7 +484,7 @@ export function faceVertexWgsl(source, { gbuf = false, unshadedMask = false } = 
   // N-275: a decoration that is part of an entity stands on the entity's foot (the words' z: faceMapVertex).
   out.vFootY = select(world.y - select(spun, sheared, isShear).y
     + (aInstTrim.y + aInstTrim.w - aInstAnchor.y * aInstSize.y) * abs(aInstScale.y), aInstGbuf.z, aInstGbuf.z > -1.0e29);
-  // A render (its base a contact: faceMapVertex says why).
+${FOOT_SORT_WGSL}  // A render (its base a contact: faceMapVertex says why).
   out.vRender = 0.0;
   if (tid >= 0 && tid < lutPerRow * i32(lutSize.y)) {
     out.vRender = select(0.0, 1.0, textureLoad(uTexLut, vec2<i32>(3 * (tid % lutPerRow) + 2, tid / lutPerRow), 0).z < 0.0);
@@ -547,6 +548,43 @@ fn faceHeightNormal(c: vec2<i32>, z: f32) -> vec3<f32> {
   return normalize(vec3<f32>(-gx, gy, 1.0));
 }
 `;
+
+/**
+ * N-482 (the face map's vertex, GLSL): a row of no entity (word id 0) and no owner's foot stands on the line the painter
+ * sorts it at, the foot pixel depth stands it on (pixelDepth.js DEPTH_FOOT_GLSL: its y plus its depth foot code), not the
+ * bottom of its quad: a tuft of grass on its root; a floor sheet hung from the world's north edge (houseLight's,
+ * faceLight's: sorted behind everything) has every pixel below that line, so none rises over it and each is lit as the
+ * floor under it (faceMap.frag.glsl).
+ */
+const FOOT_SORT_GLSL = `  // N-482: a row of no entity stands on the line the painter sorts it at (faceMap.js FOOT_SORT_GLSL).
+  if ((uint(aInstGbuf.x + 0.5) & 65535u) == 0u && aInstGbuf.z <= -1.0e29) {
+    vFootY = aInstXY.y;
+    uint sortFoot = uint(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
+    if (sortFoot != 0u && aInstTileOff.x == 0.0 && aInstTileInv == vec2(0.0)) {
+      vFootY += (float(sortFoot) - ${DEPTH_FOOT_BIAS}.0) / ${DEPTH_FOOT_UNITS}.0;
+    }
+  }
+`;
+
+/** FOOT_SORT_GLSL in WGSL. */
+const FOOT_SORT_WGSL = `  // N-482: a row of no entity stands on the line the painter sorts it at (faceMap.js FOOT_SORT_GLSL).
+  if ((u32(aInstGbuf.x + 0.5) & 65535u) == 0u && aInstGbuf.z <= -1.0e29) {
+    out.vFootY = aInstXY.y;
+    let sortFoot = u32(aInstTileOff.y * ${FACE_CODE_SCALE}.0 + 0.5);
+    if (sortFoot != 0u && aInstTileOff.x == 0.0 && all(aInstTileInv == vec2<f32>(0.0))) {
+      out.vFootY += (f32(sortFoot) - ${DEPTH_FOOT_BIAS}.0) / ${DEPTH_FOOT_UNITS}.0;
+    }
+  }
+`;
+
+/**
+ * N-482 (WGSL; faceMap.frag.glsl's twin): a row of no entity without maps (a decoration, a particle) is no face and stands
+ * on its foot (FOOT_SORT_WGSL): its height over that foot, which the light pass lights as the floor there (lightingBasic's
+ * floor path).
+ */
+const FLOOR_FOOT_WGSL = ` else if (noFace && !twinHas(in.vMapsWin) && uniforms.uFaceSpace.x > 0.0) {
+    z = max(in.vFootY - in.vWorld.y, 0.0) / uniforms.uFaceSpace.x;
+  }`;
 
 /**
  * The face map's fragment functions in WGSL (faceMap.frag.glsl): the twin page's binding (group 2, binding 5: the indexed
@@ -646,11 +684,12 @@ ${gbufBlock}  if (noFace && twinPresent(m)) {
     oct = faceOctEncode(vec3<f32>(n.x, n.z * sc.y - n.y * sc.x, n.y * sc.y + n.z * sc.x));
     // N-257: without words a frame without heights lies on the floor (faceMap.frag.glsl).
     z = select(0.0, twinZ(m) * in.vMapScale, twinHeights(in.vMapsWin));
-  }
+  }${gbuf ? `${FLOOR_FOOT_WGSL}` : ''}
   return faceTexel(oct, z, false);
 }
 `;
 }
+
 
 /** A shader source with its `// #if NAME` ... `// #endif NAME` blocks kept (on) or cut (off). */
 export function shaderWithFlag(source, name, on) {

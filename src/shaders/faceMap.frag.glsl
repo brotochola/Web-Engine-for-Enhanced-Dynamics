@@ -144,6 +144,13 @@ void main() {
       // N-257: without words a frame without heights lies on the floor, as a decoration without maps does.
       z = twinHeights(vMapsWin) ? twinZ(m) * vMapScale : 0.0;
     }
+// #if GBUF
+    // N-482: a row of no entity without maps (a decoration, a particle) is no face and stands on its foot: its height over
+    // its foot, which the light pass lights as the floor there (lightingBasic.frag.glsl's floor path), so a tuft in front
+    // of a person takes the light where it grows, not that of the floor drawn behind it.
+    else if (!twinHas(vMapsWin) && uFaceSpace.x > 0.0) z = max(vFootY - vWorld.y, 0.0) / uFaceSpace.x;
+// #endif GBUF
+
   }
   finalColor = faceTexel(oct, z, false);
 }

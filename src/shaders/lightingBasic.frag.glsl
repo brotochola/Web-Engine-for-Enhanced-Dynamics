@@ -373,15 +373,14 @@ uniform vec4 uFaceSun; // towards the sun in the floor's space; w: 1 / its heigh
 // DX-GBUF (plan §6.4): the G-buffer's entity ids (faceMap.js FACE_IDS_SELF), drawn with the face map.
 uniform sampler2D uFaceIds;
 // #endif IDS
-// #if SELFSHADOW
-// DX-SELFSHADOW: steps towards the sun over the face map's heights (screen space, as the light bench's relief did): a
-// surface that rises above the ray shades this pixel from the sun. x: a step's length (floor px), y: steps, z: bias (px).
-uniform vec4 uSelfShadow;
-
 // A face map texel's height (px): 15 bits in eighths of a px, the top bit a sprite's own normal (faceMap.js FACE_K_BIT).
 float faceHeight(vec4 face) {
   return mod(floor(face.b * 255.0 + 0.5) * 256.0 + floor(face.a * 255.0 + 0.5), 32768.0) / 8.0;
 }
+// #if SELFSHADOW
+// DX-SELFSHADOW: steps towards the sun over the face map's heights (screen space, as the light bench's relief did): a
+// surface that rises above the ray shades this pixel from the sun. x: a step's length (floor px), y: steps, z: bias (px).
+uniform vec4 uSelfShadow;
 
 // #if !SELFSHADOW_DDA
 // lighting.selfShadowMarch 'steps': the first step skips the pixel's own neighbours, and the bias grows with the distance:
@@ -711,6 +710,10 @@ void main() {
     finalColor = vec4(weedDither(min(faceLight(fragWorld, face, selfId, selfOn), vec3(1.0)), ditherAt), 1.0);
     return;
   }
+  // N-482: a decoration's pixel (no face; its height over its foot in the height code, faceMap.frag.glsl) is lit as the
+  // floor at its foot: a tuft in front of a person takes the light where it grows, not that of the floor drawn behind it.
+  // The floor's own texels hold 0.
+  fragWorld.y += faceHeight(face) * uFaceLight.x;
 // #endif FACES
   fragWorld.y *= uGroundInvScaleY;
   vec3 totalLight = vec3(uBaseAmbient);
