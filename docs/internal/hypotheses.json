@@ -27177,6 +27177,26 @@
       ],
       "statusText": "Found 2026-11-30 while trying N-480's first option (a nearest atlas). The G-buffer at the light's size samples the nearest atlas at a canvas pixel boundary and covers one canvas px more on one side, so that floor pixel's four light texels are all the entity's and lightEdges' fallback (none of its kind: all four) gives it the entity's light. Predator's default atlas is linear: it does not show there.",
       "next": "lightEdges' fallback for a floor pixel with no floor texel among its four: read the next ring for the floor's texels, or take the darker of the four (N-480's rule)."
+    },
+    {
+      "id": "N-482",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "date": "2026-11-30",
+      "title": "A decoration shines with a lit entity's light: with the light's edges on (Predator ?light3d=1 at 0.5), a decoration's pixel writes depth (alpha 0.5 and up), so the composite counts it an entity's and gives it the entity texels round it: Predator's tall grass glowed among the squad at night (the owner's circles)",
+      "aliases": [
+        "grass glow night",
+        "decoration lit as floor",
+        "grass halo squad"
+      ],
+      "refs": [],
+      "records": [
+        "R-2204"
+      ],
+      "statusText": "The owner's rule (2026-11-30): a decoration has no light or shadow of its own; it takes the floor's light where it stands, shadows included (a thing with its own is an entity). The face map already writes such a row as the floor (0). Tried the same day and set aside: sending the row to the edge pass (no depth) gave the grass the floor's light (decorationLightCheck: 1 030 grass pixels brighter than their floor by 31.7 levels -> 0, at light 0.5 and 1) but changed the draw order: what is in front of a decoration blends its soft edge over whatever was drawn before the opaque pass (faceLight's floor is a decoration: a 10 px dark bevel round every face; houseLight's trees and houses), branch fix/deco-floor-light.",
+      "result": "Measured: base 0.3 % of the grass over the floor brighter than its floor (1 030 px, +31.7), 0 at light 1; the edge-pass attempt 0, but faceLight 21 329 px changed (A/A 0), houseLight 15 633 (A/A 0), unshadedStress on WebGPU 271 175 (A/A 0)",
+      "next": "Leave the colour pass as it is and mark the decorations' visible pixels as the floor's in the canvas's stencil, in a draw of their own after the entities' (N-299's mark, depth-tested, for the floor-lit rows alone), so the light's edges light them as the floor; or Predator light3d at lighting.resolution 1, where the owner saw it right (its GPU cost to measure first)."
     }
   ],
   "records": [
@@ -47449,6 +47469,13 @@
       "commits": [
         "24ef38f2"
       ]
+    },
+    {
+      "id": "R-2204",
+      "date": "2026-11-30",
+      "title": "N-482: decorations to the edge pass gave the grass its floor light but broke the draw order; set aside",
+      "verdict": "dropped",
+      "text": "**dropped (not merged; branch fix/deco-floor-light, b6748150).** The rule: a row of no entity (word id 0) that is no face, has no maps and is not unshaded writes no depth (the vertex marks its word's copy with bit 24, gbufWord.js GBUF_FLOOR_LIT; the opaque pass leaves it, the edge pass draws it). A first build left plain frames' solid pixels to neither pass: its not-plain test compared vDepthWord.x > 16777215.5, which a float32 rounds to 2^24 (fixed to >= 16777216.0).\n\ndecorationLightCheck (new: spriteEdgeLightScene ?grass=400 lit, as drawn, and lit without grass; a grass pixel over the floor should read its colour times the floor's light there), WebGL, installed Chrome, GTX 1650: base 1 030 px brighter than the floor's light by > 8 (mean 31.7) at light 0.5, 0 at light 1 (the owner's own reading of lightingRes=1); the attempt 0 and 0, the grass's cover over the floor the same (373 131 px).\n\ncompareCaptures base f3a74e5a vs the attempt, WebGL and WebGPU, captureLumaDiff: spriteEdge without grass, light3dCompare still, dxCapture deco=1 and propWalls identical; spriteEdge with grass 35 947 px (both backends alike: the WGSL works); faceLight 0.5 21 329 px, houseLight 22 h 0.5 15 633 px, unshadedStress still on WebGPU 271 175 px (WebGL identical), each with an A/A of 0; the barrio 22 h is no still scene (A/A 89 480 px WebGL, 176 622 WebGPU). faceLight's floor is a decoration: drawn by the edge pass after every opaque pixel, the faces' soft rims (a scaled _white) blended over the canvas's black and wrote depth, a 10 px dark bevel round each face (also at light 1). The same holds for anything in front of a grass tuft: its soft edge blends over the floor layer, not the grass.\n\nNext: the colour pass untouched, the decorations' visible pixels marked as the floor's in the stencil by a draw of their own (N-299's mark, depth-tested), or Predator light3d at lighting.resolution 1 (cost to measure)."
     }
   ],
   "leads": [
