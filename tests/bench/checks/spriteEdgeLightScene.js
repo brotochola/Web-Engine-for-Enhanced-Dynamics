@@ -2,7 +2,7 @@ import WEED from '/src/index.js';
 import { ART_FLOOR_SCALE_Y, ART_HEIGHT_SCALE_Y, LIGHT3D_PITCH, farmSheet } from '../../../demos/predatorScene/light3d.js';
 import { checkConfig, num, param } from './checkScene.js';
 
-const { Scene, Camera, Sun, GameObject, Collider, LightEmitter, SpriteRenderer, ShadowCaster, enums } = WEED;
+const { Scene, Camera, Sun, Decoration, GameObject, Collider, LightEmitter, SpriteRenderer, ShadowCaster, enums } = WEED;
 const { ShapeType } = enums;
 
 /**
@@ -16,7 +16,7 @@ const { ShapeType } = enums;
  * Knobs: `?albedo=1` (baseAmbient 1: the light multiplies every pixel by 1), `?floor=0` (no floor: the canvas's black),
  * `?nearest=1` (renderer.atlasScaleMode 'nearest'), `?lightRes=` and `?shadowRes=` (0.5), `?zoom=` (2), `?hour=` (22:
  * night; 12 with `?lamp=0`, the sun's shadows by day, as Predator's lamps are off then), `?lamp=0` (no lamp),
- * `?backend=webgpu`.
+ * `?grass=N` (N of Predator's tall grass decorations among the people, still), `?backend=webgpu`.
  */
 
 const ALBEDO = param('albedo') === '1';
@@ -25,6 +25,7 @@ const NEAREST = param('nearest') === '1';
 const ZOOM = num('zoom', 2);
 const HOUR = num('hour', 22);
 const LAMP_ON = param('lamp') !== '0';
+const GRASS = Math.max(0, Math.floor(num('grass', 0)));
 
 /** Where the lamp stands and where the camera looks (world px). */
 export const LAMP = { x: 640, y: 400 };
@@ -102,6 +103,7 @@ const config = checkConfig({
 });
 config.camera = { pitch: LIGHT3D_PITCH, floorScaleY: ART_FLOOR_SCALE_Y, heightScaleY: ART_HEIGHT_SCALE_Y };
 if (!FLOOR) delete config.layers.ground;
+if (GRASS > 0) config.decoration = { maxDecorations: GRASS };
 
 export class SpriteEdgeLightScene extends Scene {
   static config = config;
@@ -112,7 +114,8 @@ export class SpriteEdgeLightScene extends Scene {
       // Not drawn: its height and normal maps give the atlas its maps page, which turns pixel depth on (Predator's trees).
       arboles: farmSheet('arboles'),
     },
-    textures: {},
+    // Predator's tall grass, for ?grass=N.
+    textures: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`grass${n}`, `/demos/img/g${n}.png`])),
   };
 
   static entities = [[EdgePerson, ROWS.length * COLUMNS], [EdgeLamp, 1]];
@@ -129,6 +132,20 @@ export class SpriteEdgeLightScene extends Scene {
       }
     }
     if (LAMP_ON) EdgeLamp.spawn({ x: LAMP.x, y: LAMP.y });
+    // ?grass=N: Predator light3d's tall grass (its textures at their size, scale 0.8 to 1.2, alpha 0.7 to 1, standing on
+    // its foot) among the people, still (no sway), so the captures stay byte for byte.
+    for (let g = 0; g < GRASS; g++) {
+      Decoration.spawn({
+        x: LAMP.x + (hash01(g, 0x51a7) - 0.5) * COLUMNS * SPACING,
+        y: ROWS[0] - 30 + hash01(g, 0x7f4a) * (ROWS[ROWS.length - 1] - ROWS[0] + 60),
+        texture: `grass${1 + Math.floor(hash01(g, 0x2c1b) * 8)}`,
+        scaleX: 0.8 + hash01(g, 0x6d2e) * 0.4,
+        scaleY: 0.8 + hash01(g, 0x6d2e) * 0.4,
+        alpha: 0.7 + hash01(g, 0x3b9f) * 0.3,
+        anchorX: 0.5,
+        anchorY: 1.0,
+      });
+    }
     Camera.setZoom(ZOOM);
     Camera.centerOn(VIEW.x, VIEW.y);
   }
