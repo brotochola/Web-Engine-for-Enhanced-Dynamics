@@ -8431,17 +8431,18 @@
       ],
       "records": [
         "R-0645",
-        "R-1890"
+        "R-1890",
+        "R-2207"
       ],
       "id": "E-145",
       "title": "Adobe Animate pieces expanded on the GPU",
-      "status": "open",
-      "statusText": "open: design note written 2026-10-28 (ADOBE_GPU_PLAN.md), no prototype yet; the owner keeps Adobe out for now (2026-10-29); left for the end of the backlog (owner, 2026-11-23, R-1890)",
+      "status": "superseded",
+      "statusText": "superseded 2026-11-30 by DX-GPUANIM (GPU_ANIMATION_PLAN.md phase 6: pieces expanded by the keyed pack, frame on the GPU)",
       "date": "2026-10-26",
       "area": "pre-render",
       "kind": "gpu",
       "result": "Wave 7 sweep (R-0645): at the minimum zoom emit_rows is 44 % and pack_sprites_split 28 % of a 696 ms/s pre-render, and W27b showed the expansion bound by its stores. One row per character, with the piece tables on the GPU, writes far fewer bytes and drops most of Pixi's 15 MB copy (W30).",
-      "next": "Deferred (large GPU project): only start if a target game is bound by Adobe Animate expansion."
+      "next": "Built as DX-GPUANIM phase 6."
     },
     {
       "aliases": [],
@@ -18138,7 +18139,7 @@
       "area": "render",
       "kind": "gpu",
       "result": "Animation drives almost every sprite mark (texture-only marks 0.33-0.49 ms a call in light3d, about 100 ns each, a cache miss in the 48-byte held rows); with one word a key the WebGL call -0.38 ms (fit over 8 runs), texture-only marks 0.58/0.46 -> 0.34/0.14 ms (171b6908)",
-      "next": "Count marked keys a frame by cause (animation, pose, statics) at crowd 2.5; if animation leads, frame = base + floor((t - t0) x speed) mod count in the vertex shader, with t0, speed and count in the row's statics. From Phaser 4 (R-1424): the same encoding for the frame; it pays only for speeds that hold.",
+      "next": "Design A reopened as DX-GPUANIM phase 4 (GPU_ANIMATION_PLAN.md): a clock and a LUT by GCD answer its four objections.",
       "refs": [
         "EXECUTION_PLAN.md#E-361"
       ],
@@ -18149,7 +18150,8 @@
       "records": [
         "R-1100",
         "R-1424",
-        "R-2085"
+        "R-2085",
+        "R-2207"
       ]
     },
     {
@@ -27201,6 +27203,27 @@
       "statusText": "Fixed in two parts. The floor mark (pixelDepth.js FLOOR_MARK_BIAS, InstancedSpriteBatch floorMarkOn): a draw of its own after the entities' marks the stencil as the floor's where a row lit as the floor (no entity id, no face, no maps, not unshaded) is the pixel on the canvas, depth tested a hair nearer than its own depth, so the light's edges light it as the floor. And the face map stands such a row on the line the painter sorts it at (faceMap.js FOOT_SORT_GLSL, pixel depth's foot): a pixel above it has its height over it, which the light pass lights as the floor at that line (a tuft in front of a person takes the light where it grows); a floor sheet hung from the north edge (houseLight's, faceLight's) has every pixel below its line and is lit as before. Lighting each pixel at the bottom of its quad instead (measured first) put houseLight's and faceLight's floors out (573 311 and 786 848 px).",
       "result": "The grass beside a lit person: 116 -> 3 (its own floor's light); grass in front of a person lit where it grows. GPU: GTX 1650 every draw 7.583 -> 7.587 ms a frame (the mark 0.052; per pixel it was 0.455, every draw 7.514 -> 8.009), Radeon 13.987 -> 14.014 (per pixel 14.080 -> 14.648)",
       "next": ""
+    },
+    {
+      "id": "DX-GPUANIM",
+      "title": "Every animation frame picked on the GPU (sheets, DirectionalSprite, Adobe Animate, .lpc characters), multi-piece characters expanded on the GPU",
+      "status": "running",
+      "statusText": "started 2026-11-30 by the owner; plan GPU_ANIMATION_PLAN.md, phase 0",
+      "date": "2026-11-30",
+      "area": "render",
+      "kind": "gpu",
+      "result": "Premise: the owner's LPC fork GPU crowd mode on the GTX 1650 (20 000 characters): CPU 24.2 -> 0.7 ms, upload 31.7 MB -> 310 KB a frame against one Pixi particle per piece; picking the frame on the GPU adds only ~0.5 ms of CPU at 20 000.",
+      "next": "Phase 0: the re-anchor counter, the .lpc test assets and lpcCrowdScene; then phase 1 (the frame rule on the CPU for sheets and DirectionalSprite).",
+      "refs": [
+        "GPU_ANIMATION_PLAN.md#DX-GPUANIM"
+      ],
+      "aliases": [
+        "GPU animation",
+        "lpc characters"
+      ],
+      "records": [
+        "R-2207"
+      ]
     }
   ],
   "records": [
@@ -47496,6 +47519,15 @@
       "title": "N-480 and N-482 fixed: whole opaque pixels, the floor mark, decorations lit at their sort foot",
       "verdict": "kept-hygiene",
       "text": "**kept-hygiene.** The owner's halo at night in Predator ?light3d=1 (a light line round the squad over their own shadows; grass glowing beside them) was three things, two fixed here.\n\n1. **N-480, the sprite's own edge.** A pixel of alpha 0.5 and up writes depth and takes the entity's light, but was drawn blended, so it carried up to half of the floor under it, lit as the entity. The opaque pass now draws each of its pixels whole (pixelDepth.js WHOLE_PIXEL_GLSL / weedWholePixel: the texture's alpha out of the premultiplied colour, the tint's alpha kept), where a texel covers at most 4 screen px (WHOLE_PIXEL_TEXEL_PX, the uv's rate read before any discard): a texture stretched far (faceLight's floor, a white 8 px square over the room) keeps its fade. spriteEdgeLightCheck night 0.5 grass=400 (WebGL, GTX 1650): edge pixels brighter than the ideal by > 8 levels 5.3 % -> 0.8 %; a head's outline pixel 75 -> 30.\n2. **N-482, the grass beside a person.** The pixels that stayed bright were grass next to the person: grass writes depth, so the composite counted it an entity's and gave it the person's light (116 levels where its floor reads 3). The floor mark: after the entities' draws, a draw of its own (InstancedSpriteBatch floorMarkOn, N-299's mark host, depth tested) marks the stencil as the floor's where a row lit as the floor (no entity id, not unshaded, no maps, no face: what the face map already writes as the floor) is the pixel on the canvas, at its depth less FLOOR_MARK_BIAS (3 steps of a 24-bit depth). The vertex writes that depth (such a row has no heights: one depth an instance) and sends every other row away, so the early depth test holds (commit 83fd2977; N-480 dc6fb522).\n3. **N-482, grass in front of a person.** Lit as the floor under each pixel, a tuft in front of a person took the shadowed floor drawn behind them (black blades over a lit chest). The face map now stands such a row on the line the painter sorts it at (faceMap.js FOOT_SORT_GLSL, pixel depth's foot: its y plus its depth foot code, depthFootTerms.js), its pixels above it holding their height over it, and the light pass lights a no-face texel as the floor at its foot (lightingBasic's floor path, faceHeight). A floor sheet hung from the north edge (houseLight's, faceLight's) has every pixel below its line and is lit as before (bfda9313). Taking the bottom of the quad instead (tried first) put both floors out: houseLight 573 311 px, faceLight 786 848 px darker (up to -180).\n\nPictures (compareCaptures --vs HEAD, captureLumaDiff, WebGL and WebGPU alike): no lit still without pixel depth changed (dxCapture propWalls, pitch 47, deco: 0 px); faceLight 0 px; spriteEdge without grass 18 717 px (outline pixels darker, the floor no longer mixed in); by day 19 024 px (outlines crisp: up to -90, the bright floor out of them); houseLight 17 362 px (the trees' light rim gone, the dark ring on the floor round each person gone: the floor there is a decoration); unshadedStress still 47 087 px on WebGL (soft edges over the flames, mostly under 6 levels), 237 116 on WebGPU where HEAD against itself already differs by 211 847 (that still is not still on WebGPU); light3dCompare 91 325 px (edges). spriteEdgeLightCheck with the whole change reads 2.1 % (its ideal lights the floor's share of an edge pixel where it is drawn; a tuft now takes its root's light). The owner looked at spriteEdgeLightScene grass=400 and Predator at their lamp and called it perfect. Suites: node 3 848/0, demos 156/0.\n\nGPU (Predator ?light3d=1&hour=22, glFrameRecorder --gpu-draws, ABBA, the owner's working tree with lighting.pixelArt on): GTX 1650 every draw 7.583 -> 7.587 ms a frame (the mark 0.052; per pixel it was 0.455, every draw 7.514 -> 8.009), Radeon 13.987 -> 14.014 (per pixel 14.080 -> 14.648). The mark drawn per pixel first (its own depth in gl_FragDepth, every row rasterized and discarded) cost 0.455 ms of the GTX 1650 and 0.57 of the Radeon's frame; from the vertex, 0.052 and 0.13.\n\ndecorationLightCheck's premise (a grass pixel reads the floor's light under it) no longer holds, so the tool is removed (23636062): a tuft above its root reads its root's light (5.1 % of the grass over the floor differs from the floor's light at its own place, by design). N-481 (a nearest atlas's one-side line) stays open.\n"
+    },
+    {
+      "id": "R-2207",
+      "date": "2026-11-30",
+      "time": "17:13",
+      "timeFrom": "recorded",
+      "title": "DX-GPUANIM filed and started: every animation frame on the GPU, Adobe and .lpc pieces expanded on the GPU (owner's GTX 1650 fork bench: 20 000 characters CPU 24.2 -> 0.7 ms, upload 31.7 MB -> 310 KB)",
+      "verdict": "note",
+      "text": "**DX-GPUANIM filed and started (owner, 2026-11-30): every animation frame picked on the GPU, Adobe Animate and the owner's `.lpc` characters expanded on the GPU. Plan: `GPU_ANIMATION_PLAN.md`.**\n\n**Premise, from the owner's fork** (Universal-LPC-Spritesheet-Character-Generator-extended, `scripts/profile/gpu-crowd.ts`), its benchmark run by the owner on the GTX 1650 (Chrome 158, D3D11, 1280×720, 20 000 characters of one `.lpc`, 13 layers at most, moving, one run of 120 frames, timer queries):\n\n| mode | CPU a frame | GPU a frame | upload a frame |\n|---|---:|---:|---:|\n| layered (Pixi 8.6, a particle per piece) | 24.2 ms (30 fps) | 5.0 ms | 31.7 MB |\n| baked (Pixi, the whole 64×64 cell) | 2.1 ms | 4.4 ms | 1.2 MB |\n| gpu (16 B a character on the GPU, frame from a LUT in the vertex shader) | 0.7 ms | 1.8 ms | 310 KB |\n| gpu-cpuframe (the CPU picks the frame) | 1.2 ms | 2.2 ms | 388 KB |\n\n- The win is expanding the pieces on the GPU. Picking the frame there adds about 0.5 ms of CPU at 20 000.\n- 20 000 did not reach the GPU's ceiling: everything but `layered` held 60 fps. GPU medians at 5 000 and 10 000 jump around (the card downclocks under low load).\n- The page was not cross-origin isolated: CPU times are in 0.1 ms steps.\n\n**Decided with the owner (2026-11-28..30):**\n- The engine plays animated sprites, not clothes.\n- Adobe and `.lpc` share one runtime (tables, clock, shader) but keep two components.\n- A clock: off-screen animations do no work and one-shots end off screen.\n- A new animation restarts at frame 0; a DirectionalSprite turn keeps the phase.\n- Adobe frame labels become events.\n- No animated decorations; the fork-style crowd layer is the last phase.\n- The final `.lpc` format: `meta.camera` (`yIsHeight`, no pitch), `ground` once per action and direction, `maps` with card-space normals and relief, `parts` for engine particles.\n\n**The plan was reviewed against the code** (a review agent on main 63636696):\n- The record goes in the keyed statics row's words 4 and 6 instead of widening it.\n- The frame is resolved in the indexed programs, not in the base shader's `tid` anchor line.\n- The CPU keeps picking each row's frame for its other readers, stamped with the queue frame's sim time.\n- The instance model for pieces: u32 rows, an instance capacity, a row → instance prefix for proxies, the root's foot for pixel depth.\n- `onAnimationEnd` moves to a SAB column scanned under the Messages rule.\n\n**What a sprite-only scene like Predator light3d gains is small:** phase 4's 0.14–0.34 ms per Pixi pack call on WebGL (R-2085), minus the walkers' rate re-anchors that phase 0 counts.\n\n**Register:** E-145 superseded (built as phase 6); E-361's design A reopened as phase 4."
     }
   ],
   "leads": [
