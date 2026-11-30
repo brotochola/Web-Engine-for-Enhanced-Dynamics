@@ -2157,6 +2157,8 @@ class PixiRenderer extends AbstractWorker {
     this._pixiKeyed = (layout.pixiKeyRows | 0) > 0 && layout.pixiKeyHeaderByte >= 0
       ? {
           keyBase: layout.pixiKeyBase | 0,
+          // DX-GPUANIM phase 4: the keys whose rows may carry an animation record: the entities'.
+          recordKeys: layout.emit ? layout.emit.entities | 0 : 0,
           keyRows: layout.pixiKeyRows | 0,
           updatesByte: layout.pixiKeyUpdatesByte,
           headerByte: layout.pixiKeyHeaderByte,

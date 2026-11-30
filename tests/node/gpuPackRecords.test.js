@@ -5,7 +5,9 @@
 //   statics already hold them (the held words, E-492, with the dense pair a key, E-361);
 // - a full mark whose words 4 and 6 alone differ goes up as a texture update too;
 // - a row without a record sends 0 and its texture, as before;
-// - the keyed caster scan gives a record row its own frame (the texture column + 1, signed as its scale's x), so the
+// - only the keys under `recordKeys` (the entities') carry records: the emit writes a row's record words with its mark
+//   only, so any other row's slot may hold a stale one, which the pack ignores;
+// - the keyed caster scan gives every row its own frame (the texture column + 1, signed as its scale's x), so the
 //   shadow maps never read a record.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -76,6 +78,8 @@ async function setup() {
   const keyed = {
     keyBase: KEY_BASE, updatesByte: updates.byteOffset, updates: 0, texUpdatesByte: texUpdates.byteOffset, texUpdates: 0,
     heldByte: held.byteOffset, heldKeys: HELD_KEYS, heldTexByte: heldTex.byteOffset, marksByte: marks.byteOffset, markRows: N,
+    // The entities' keys carry records (row i's key is i, all under it).
+    recordKeys: KEY_BASE,
   };
   resetKeyedHeld(b.buffer, keyed);
   const pack = () => packKeyedRowsWasm(b, q, makePackContext(q, {}, N, {}), pose, slots, keyed, N);
@@ -129,7 +133,31 @@ test('DX-GPUANIM phase 4: a record that changed goes up as its words 4 and 6 alo
   assert.deepEqual([...s.texUpdates.subarray(0, 3)], [6, 4242, s.q.animWord[6]]);
 });
 
-test('DX-GPUANIM phase 4: the keyed caster scan gives a record row its own frame, signed as its scale\'s x', async () => {
+test('DX-GPUANIM phase 4: a key at or past recordKeys sends 0 and its texture, whatever its record words hold', async () => {
+  const s = await setup();
+  s.keyed.recordKeys = 32;
+  assert.equal(s.pack(), N);
+  assert.equal(s.keyed.updates, N);
+  for (let u = 0; u < N; u++) {
+    const at = u * GPU_KEYED_ROW_WORDS;
+    const i = s.updates[at + GPU_KEYED_KEY_WORD];
+    const record = i % 2 === 0 && i < 32;
+    assert.equal(s.updates[at + 4], record ? s.q.animStart[i] : 0, `row ${i}: word 4`);
+    assert.equal(s.updates[at + 6], record ? s.q.animWord[i] : texBits(100 + i), `row ${i}: word 6`);
+  }
+  // No record keys at all: every row its texture.
+  resetKeyedHeld(s.b.buffer, s.keyed);
+  s.keyed.recordKeys = 0;
+  s.pack();
+  for (let u = 0; u < N; u++) {
+    const at = u * GPU_KEYED_ROW_WORDS;
+    const i = s.updates[at + GPU_KEYED_KEY_WORD];
+    assert.equal(s.updates[at + 4], 0, `row ${i}: word 4`);
+    assert.equal(s.updates[at + 6], texBits(100 + i), `row ${i}: word 6`);
+  }
+});
+
+test('DX-GPUANIM phase 4: the keyed caster scan gives every row its own frame, signed as its scale\'s x', async () => {
   const s = await setup();
   for (let i = 0; i < N; i++) s.q.key[i] = i;
   s.q.key[N - 1] = KEY_NONE >>> 0;
@@ -139,7 +167,7 @@ test('DX-GPUANIM phase 4: the keyed caster scan gives a record row its own frame
   for (let c = 0; c < n; c++) {
     const i = s.casters[c * GPU_KEYED_CASTER_FLOATS + 2];
     const frame = s.casters[c * GPU_KEYED_CASTER_FLOATS + 3];
-    const want = i % 2 === 0 ? (100 + i + 1) * (s.q.scaleX[i] < 0 ? -1 : 1) : 0;
+    const want = (100 + i + 1) * (s.q.scaleX[i] < 0 ? -1 : 1);
     assert.equal(frame, want, `caster row of entity ${i}`);
   }
 });

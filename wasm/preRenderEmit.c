@@ -614,6 +614,14 @@ INLINE int all_columns(const Emit *e) {
          && e->qRepeatX && e->qRepeatY && e->qTileMode && e->qTileOffU && e->qTileOffV && e->qTileMulX && e->qTileMulY;
 }
 
+/* DX-GPUANIM phase 4: whether sprite idx, of global animation g and repeat counts rx/ry, carries an animation record on
+   a keyed queue with records: an animated sprite of a known clip of more than one frame that does not repeat its
+   texture. */
+INLINE uint32_t sprite_record(const Emit *e, int32_t g, int32_t idx, uint32_t rx, uint32_t ry) {
+  return e->qAnimWord != 0 && (uint32_t)g <= ANIM_CLIP_MAX && (uint32_t)g < e->nAnims && e->sAnimated[idx]
+         && e->frameCount[g] > 1 && rx == 0 && ry == 0;
+}
+
 /* emitSpriteQueue's sprite branch: collector row i at queue row out. E-320: with `inq` (a constant) the stash is this
    queue's pose columns and out is i (E-98d), so the pose is already in the row: only a rotation of the sprite's own is
    written. */
@@ -756,25 +764,6 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
     }
   }
   e->qTexture[out] = (uint16_t)tex;
-  /* DX-GPUANIM phase 4: on the keyed queue, an animated sprite of a known clip carries its record, and the GPU picks its
-     frame: the clock moving it marks nothing, a setter's restart or re-anchor (texSet) marks the record, and so does a
-     clip written without a setter (the texture this emit wrote last is not one of the clip's frames). A repeating sprite
-     keeps its texture (its tile multiplier follows its frame's size, which the CPU's frame gives). */
-  uint32_t record = 0;
-  uint32_t clipMoved = 0;
-  if (HAS(e->qAnimWord)) {
-    uint32_t word = 0;
-    uint32_t startWord = 0;
-    if (g >= 0 && (uint32_t)g <= ANIM_CLIP_MAX && (uint32_t)g < e->nAnims && e->sAnimated[idx] && e->frameCount[g] > 1
-        && rx == 0 && ry == 0) {
-      word = ANIM_RECORD | ((uint32_t)g << 16) | half_bits(e->sRate[idx]);
-      startWord = anim_start_word(e->sStart[idx], e->sLoop[idx] == 1);
-      record = 1;
-      clipMoved = HAS(e->aLastTex) && (uint32_t)((int32_t)lastTex - e->frameStart[g]) >= (uint32_t)e->frameCount[g];
-    }
-    e->qAnimWord[out] = word;
-    e->qAnimStart[out] = startWord;
-  }
   /* A repeating sprite is always flagged: its local tile multiplier follows the frame size the clock changes for the
      next frame. */
   if (HAS(e->qKey)) {
@@ -782,7 +771,18 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
     /* E-189: a repeating sprite's tile multiplier follows its frame's size, so it always sends every static. E-312: a
        change after the frame Pixi last drew keyed marks the key, the texture's alone the texture word. */
     uint32_t full = changed | (rx != 0) | (ry != 0);
-    const uint32_t texMark = record ? (texSet | clipMoved) : (texMoved | moved);
+    /* DX-GPUANIM phase 4: on the keyed queue, an animated sprite of a known clip carries its record, and the GPU picks its
+       frame: the clock moving it marks nothing, a setter's restart or re-anchor (texSet) marks the record, and so does a
+       clip written without a setter (the texture this emit wrote last is not one of the clip's frames, which moves the
+       texture too). A repeating sprite keeps its texture (its tile multiplier follows its frame's size, which the CPU's
+       frame gives). Decided only for a row whose texture moved or that is written: most rows are neither. */
+    uint32_t record = 2;
+    uint32_t texMark = 0;
+    if (texMoved | moved | texSet) {
+      record = sprite_record(e, g, idx, rx, ry);
+      texMark = record ? (texSet | (moved && (uint32_t)((int32_t)lastTex - e->frameStart[g]) >= (uint32_t)e->frameCount[g]))
+                       : (texMoved | moved);
+    }
     uint32_t texOnly = !full && texMark;
     if (HAS(kc)) {
       if (texMark) kc[1] = e->kFrame;
@@ -790,6 +790,14 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
       texOnly = !full && (kc[1] > e->kSince);
     }
     e->qKey[out] = (uint32_t)idx | (full << 31) | (texOnly ? (KEY_CHANGED | KEY_TEX_ONLY) : 0u);
+    /* DX-GPUANIM phase 4: the record goes with a mark only. Pixi's keyed pack reads it for the rows it sends (a marked
+       key), and takes it from entities' keys alone; written on every row, its two columns cost the emit 13 % (it is
+       bound by its stores). */
+    if (HAS(e->qAnimWord) && (full | texOnly)) {
+      if (record == 2) record = sprite_record(e, g, idx, rx, ry);
+      e->qAnimWord[out] = record ? ANIM_RECORD | ((uint32_t)g << 16) | half_bits(e->sRate[idx]) : 0u;
+      e->qAnimStart[out] = record ? anim_start_word(e->sStart[idx], e->sLoop[idx] == 1) : 0u;
+    }
   }
 }
 
@@ -1336,15 +1344,6 @@ INLINE uint32_t rows_in_place(Emit *e, uint32_t n, uint32_t *foreign, int others
   }
   if (e->dDepthFoot) deco_feet(cType, e->cIndex, e->dFaceOct, e->dFaceZ, e->dDepthFoot, e->qTileOffU, e->qTileOffV, n);
   else if (e->dFaceOct) deco_faces(cType, e->cIndex, e->dFaceOct, e->dFaceZ, e->qTileOffU, e->qTileOffV, n);
-  /* DX-GPUANIM phase 4: a row that is no sprite carries no record (its slot held a sprite's in an earlier frame, which
-     the GPU would draw as an animation over the row: bullets' trails stretched into sprites). A pass of its own, so the
-     row loops above keep no test of the keyed queue. */
-  if (HAS(e->qAnimWord)) {
-    uint32_t *aw = e->qAnimWord;
-    for (uint32_t i = 0; i < n; i++) {
-      if (cType[i] != 0) aw[i] = 0;
-    }
-  }
   return nForeign;
 }
 
@@ -1395,12 +1394,7 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
       const uint8_t ty = cType[i];
       if (ty == 6) {
         const double sk = e.sortKey ? order_key(&e, i, e.cIndex[i]) : (double)e.cY[i];
-        const uint32_t w0 = w;
         w = adobe_root(&e, i, w, maxItems, sk, &overflow);
-        /* DX-GPUANIM phase 4: the root's pieces carry no record (rows_in_place says why). */
-        if (e.qAnimWord) {
-          for (uint32_t r = w0; r < w; r++) e.qAnimWord[r] = 0;
-        }
         continue;
       }
       if (ty == 0) {
@@ -1424,8 +1418,6 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
         foreign[2 * nForeign + 1] = w;
         nForeign++;
       }
-      /* DX-GPUANIM phase 4: a row that is no sprite carries no record (rows_in_place says why). */
-      if (ty != 0 && e.qAnimWord) e.qAnimWord[w] = 0;
       w++;
     }
   }
@@ -1533,6 +1525,8 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
      through its flag, a sprite that turned into a record or out of one through a miss). */
   uint32_t *qAnimStart = PTR(uint32_t, Q_ANIM_START);
   uint32_t *qAnimWord = PTR(uint32_t, Q_ANIM_WORD);
+  const uint16_t *qRepeatX0 = PTR(const uint16_t, Q_REPEAT_X);
+  const uint16_t *qRepeatY0 = PTR(const uint16_t, Q_REPEAT_Y);
   /* N-238: a sprite missing from the queue frame before (the other buffer's) enters the view in this one, and its mark
      sends the statics its row holds, which this buffer's last emit may have left unwritten (K_SKIP): a miss, so the full
      emit writes them. */
@@ -1613,12 +1607,10 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
     /* DX-GPUANIM: the full emit's clock (clock_units, sprite_frame). */
     const uint32_t units = clock_units(clockNow, sStart[idx], sRate[idx]);
     const uint32_t frame = sprite_frame(units, sLoop[idx] == 1, (uint32_t)fc);
-    /* DX-GPUANIM phase 4: a record row's record from its clock; its frame is the GPU's, so a move flags nothing. */
-    const uint32_t record = qAnimWord && qAnimWord[i] != 0;
-    if (record) {
-      qAnimWord[i] = ANIM_RECORD | ((uint32_t)g << 16) | half_bits(sRate[idx]);
-      qAnimStart[i] = anim_start_word(sStart[idx], sLoop[idx] == 1);
-    }
+    /* DX-GPUANIM phase 4: a record row's frame is the GPU's, so a move flags nothing (sprite_row's rule; a repeating
+       sprite keeps its texture). Its record goes with its marks, below. */
+    const uint32_t record = qAnimWord && (uint32_t)g <= ANIM_CLIP_MAX
+                            && !(qRepeatX0 && qRepeatX0[i] != 0) && !(qRepeatY0 && qRepeatY0[i] != 0);
     if (frame == aFrame[idx]) continue;
     aFrame[idx] = (uint16_t)frame;
     const int32_t tex = frameStart[g] + (int32_t)frame;
@@ -1678,6 +1670,14 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
       }
       marked += c | texOnly;
       qKey[i] = (uint32_t)idx | (c << 31) | (texOnly ? (KEY_CHANGED | KEY_TEX_ONLY) : 0u);
+      /* DX-GPUANIM phase 4: a marked row's record (sprite_row's rule), or 0 for one that shows its texture. */
+      if (qAnimWord && (c | texOnly)) {
+        const int32_t g = global_anim(proxy, nSheets, sSheet[idx], sAnim[idx]);
+        const uint32_t rec = g >= 0 && (uint32_t)g <= ANIM_CLIP_MAX && (uint32_t)g < nAnims && sAnimated[idx]
+                             && frameCount[g] > 1 && !(qRepeatX && qRepeatX[i] != 0) && !(qRepeatY && qRepeatY[i] != 0);
+        qAnimWord[i] = rec ? ANIM_RECORD | ((uint32_t)g << 16) | half_bits(sRate[idx]) : 0u;
+        qAnimStart[i] = rec ? anim_start_word(sStart[idx], sLoop[idx] == 1) : 0u;
+      }
     }
   }
   counts[0] = 0; /* was the play-once ends' count: DX-GPUANIM phase 2 gave the ends to the logic side */
