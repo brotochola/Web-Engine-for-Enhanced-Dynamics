@@ -1680,12 +1680,9 @@ class PreRenderWorker extends AbstractWorker {
         // its zIndex (orderSortKey), so its sort line is not computed.
         this._entitySortY = false;
 
-        // Animation frame tracking. DX-GPUANIM: each sprite's clock anchor (src/util/animationClock.js) and the clock
-        // time of this frame's emits (Time.simNowMs as clockTime counts it), read once a frame.
+        // Animation frame tracking. DX-GPUANIM: the clock time this frame's sprite frames are taken at (Time.simNowMs as
+        // src/util/animationClock.js clockTime counts it), read once a frame.
         this.entityFrameIndex = null;
-        this.entityAnchorRate = null;
-        this.entityAnchorStart = null;
-        this.entityAnchorPlay = null;
         this._clockNow = 0;
         this._clockSim = new Float64Array(1);
         // onAnimationEnd: types that define it, and the last (animation + 1,
@@ -2223,9 +2220,6 @@ class PreRenderWorker extends AbstractWorker {
             // Animation state buffers
             if (this.globalEntityCount > 0) {
                 this.entityFrameIndex = new Uint16Array(emitBuffer, emitLayout.frameByte, this.globalEntityCount);
-                this.entityAnchorRate = new Float32Array(emitBuffer, emitLayout.anchorRateByte, this.globalEntityCount);
-                this.entityAnchorStart = new Uint32Array(emitBuffer, emitLayout.anchorStartByte, this.globalEntityCount);
-                this.entityAnchorPlay = new Uint32Array(emitBuffer, emitLayout.anchorPlayByte, this.globalEntityCount);
             }
             this._bindAnimationEndTypes(data.registeredClasses);
             this._staticGrid.bindTypes(data.registeredClasses, this.globalEntityCount);

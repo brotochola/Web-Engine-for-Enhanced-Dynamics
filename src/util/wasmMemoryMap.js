@@ -102,8 +102,8 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * With `emit` (E-112, the emit kernel `preRenderEmit.wasm`), what pre-render's emit reads and writes:
  * - spriteRenderer, shadowCaster, decorations: those components' blocks (Component.initializeArrays at
  *   the region's byte, in every worker and on the main thread); 0 bytes when the scene has none;
- * - emitFrame: pre-render's animation frame (u16) per entity; emitAnchorRate, emitAnchorStart, emitAnchorPlay: its
- *   clock anchor (DX-GPUANIM, src/util/animationClock.js: frames a ms f32, start u32, the stamp it took u32);
+ * - emitFrame: pre-render's animation frame (u16) per entity (DX-GPUANIM: taken from the sprite's clock,
+ *   src/util/animationClock.js);
  * - emitLastTexture: the texture each entity last drew (u16), pre-render writes it, Pixi reads it;
  * - emitCollectorType, emitCollectorIndex, emitCollectorY: the main collector's rows (u8, i32, f32);
  * - emitProxy, emitFrameCount, emitFrameStart, emitFrameWidth, emitFrameHeight: the texture metadata as
@@ -180,9 +180,6 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'liquidFunRender', owner: 'physics writes; pre-render reads (liquidFunRender.js)', bytes: emit.liquidFun ? emit.liquidFun.renderBytes | 0 : 0 },
       { name: 'emitLfPrev', owner: 'pre-render', bytes: emit.liquidFun ? (emit.liquidFun.maxCount | 0) * 8 : 0 },
       { name: 'emitFrame', owner: 'pre-render', bytes: e * 2 },
-      { name: 'emitAnchorRate', owner: 'pre-render', bytes: e * 4 },
-      { name: 'emitAnchorStart', owner: 'pre-render', bytes: e * 4 },
-      { name: 'emitAnchorPlay', owner: 'pre-render', bytes: e * 4 },
       { name: 'emitLastTexture', owner: 'pre-render writes; Pixi reads', bytes: e * 2 },
       { name: 'emitCollectorType', owner: 'pre-render', bytes: n },
       { name: 'emitCollectorIndex', owner: 'pre-render', bytes: n * 4 },

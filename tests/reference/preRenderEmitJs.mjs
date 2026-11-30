@@ -15,7 +15,7 @@ import { Transform } from '../../src/components/transform.js';
 import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
 import { depthFootCode } from '../../src/render/pixelDepth.js';
 import { CAMERA_TYPES, SPRITE_TILE_MODE } from '../../src/util/configDefaults.js';
-import { clockAnchor } from '../../src/util/animationClock.js';
+import { CLOCK_ENDED, clockFrame, clockUnits } from '../../src/util/animationClock.js';
 import { LIGHT_GLOW_COMPACT_SPAN, LIGHT_GRADIENT_TEXTURE_RADIUS, lightGlowScale } from '../../src/util/utils.js';
 
 // As in preRenderWorker.js (that module installs its worker when it is imported, so it is not imported here).
@@ -123,7 +123,7 @@ function emitSpriteQueue(deltaTime, source) {
     const srAnchorY = SpriteRenderer.anchorY;
     const srAnimState = SpriteRenderer.animationState;
     const srSpritesheetId = SpriteRenderer.spritesheetId;
-    const srAnimSpeed = SpriteRenderer.animationSpeed;
+    const srAnimRate = SpriteRenderer.animationRate;
     const srAnimStart = SpriteRenderer.animationStart;
     const srLoop = SpriteRenderer.loop;
     const srIsAnimated = SpriteRenderer.isAnimated;
@@ -368,18 +368,11 @@ function emitSpriteQueue(deltaTime, source) {
                 if (srIsAnimated[idx] && animFrameCount > 1) {
                     // DX-GPUANIM: the frame the clock shows now (the kernel's sprite_clock and frame rule); a play-once
                     // animation holds its last frame and, while its clock runs on, reports its end each emit.
-                    const units = clockAnchor(this.entityAnchorStart, this.entityAnchorRate, this.entityAnchorPlay, idx,
-                        srAnimStart[idx], srAnimSpeed[idx], this._clockNow);
-                    let frame;
-                    if (srLoop[idx] === 1) {
-                        frame = units % animFrameCount;
-                    } else if (units >= animFrameCount) {
-                        frame = animFrameCount - 1;
-                        if (this.entityAnchorRate[idx] > 0 && this._animEndByType[Transform.entityType[idx]] === 1) {
-                            this._spriteAnimationEnded(idx, animState);
-                        }
-                    } else {
-                        frame = units;
+                    const rate = srAnimRate[idx];
+                    const units = clockUnits(this._clockNow, srAnimStart[idx], rate);
+                    const frame = clockFrame(units, srLoop[idx] === 1, animFrameCount, rate);
+                    if (CLOCK_ENDED[0] === 1 && this._animEndByType[Transform.entityType[idx]] === 1) {
+                        this._spriteAnimationEnded(idx, animState);
                     }
                     if (frame !== frameIndex[idx]) {
                         frameIndex[idx] = frame;
@@ -872,18 +865,11 @@ function _advancePersistFrame(i, idx) {
     if (animFrameCount <= 1) return 0;
     const frameIndex = this.entityFrameIndex;
     // DX-GPUANIM: the full emit's clock and frame rule (a NaN speed holds the frame, N-65).
-    const units = clockAnchor(this.entityAnchorStart, this.entityAnchorRate, this.entityAnchorPlay, idx,
-        SpriteRenderer.animationStart[idx], SpriteRenderer.animationSpeed[idx], this._clockNow);
-    let frame;
-    if (SpriteRenderer.loop[idx] === 1) {
-        frame = units % animFrameCount;
-    } else if (units >= animFrameCount) {
-        frame = animFrameCount - 1;
-        if (this.entityAnchorRate[idx] > 0 && this._animEndByType[Transform.entityType[idx]] === 1) {
-            this._spriteAnimationEnded(idx, animState);
-        }
-    } else {
-        frame = units;
+    const rate = SpriteRenderer.animationRate[idx];
+    const units = clockUnits(this._clockNow, SpriteRenderer.animationStart[idx], rate);
+    const frame = clockFrame(units, SpriteRenderer.loop[idx] === 1, animFrameCount, rate);
+    if (CLOCK_ENDED[0] === 1 && this._animEndByType[Transform.entityType[idx]] === 1) {
+        this._spriteAnimationEnded(idx, animState);
     }
     if (frame === frameIndex[idx]) return 0;
     frameIndex[idx] = frame;

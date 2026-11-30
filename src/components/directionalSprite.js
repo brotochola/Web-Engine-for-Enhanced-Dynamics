@@ -13,10 +13,9 @@ import { SETTER_ARGS, SETTER_ARGS64 } from '../core/setterArgs.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
 import { PICK_ARGS, angleDistance, pickDirectionArgs, wrapAngle } from '../core/spriteDirections.js';
 import { warnOnce } from '../util/dxWarn.js';
-import { clockNow } from '../util/animationClock.js';
 import { LightEmitter } from './lightEmitter.js';
 import { RigidBody } from './rigidBody.js';
-import { SpriteRenderer } from './spriteRenderer.js';
+import { SpriteRenderer, startAnimationAt } from './spriteRenderer.js';
 import { Transform } from './transform.js';
 
 /** Where `facing` comes from, each frame. */
@@ -277,7 +276,7 @@ export class DirectionalSprite extends Component {
     DirectionalSprite.mode[i] = MODE_GROUP;
     DirectionalSprite.animation[i] = g;
     // DX-GPUANIM: another group starts at its frame 0; a turn within it (resolve) keeps the clock.
-    SpriteRenderer.animationStart[i] = clockNow();
+    startAnimationAt(i);
     DirectionalSprite.resolve(i);
     return true;
   }
@@ -295,7 +294,7 @@ export class DirectionalSprite extends Component {
     DirectionalSprite.mode[i] = MODE_PINNED;
     DirectionalSprite.animation[i] = animIndex;
     // DX-GPUANIM: a pinned animation starts at its frame 0.
-    SpriteRenderer.animationStart[i] = clockNow();
+    startAnimationAt(i);
     DirectionalSprite.resolve(i);
   }
 

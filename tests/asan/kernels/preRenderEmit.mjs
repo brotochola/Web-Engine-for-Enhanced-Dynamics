@@ -246,6 +246,8 @@ async function setup(ctx, S, o) {
     sr.animationState[i] = sr.spritesheetId[i] === 4 ? (i & 1) : i % 4;
     sr.isAnimated[i] = i % 7 === 0 ? 0 : 1;
     sr.animationSpeed[i] = 0.1 + r() * 0.9;
+    // DX-GPUANIM: the clock rate in frames a ms (not rounded to an f16: the kernel takes any).
+    sr.animationRate[i] = Math.fround(sr.animationSpeed[i] * 0.06);
     sr.loop[i] = i % 11 === 0 ? 0 : 1;
     ShadowCaster.active[i] = i % 4 === 0 ? 0 : 1;
     ShadowCaster.heightMultiplier[i] = i % 13 === 0 ? NaN : i % 19 === 0 ? -0 : r() * 2;
@@ -488,7 +490,7 @@ function persistSchedule(S, k, { inQueue, seed }) {
   const cIndex = worker._renderableIndex;
   const sprites = [];
   for (let r = 0; r < count; r++) if (cType[r] === 0) sprites.push(r);
-  for (const r of sprites.slice(0, 60)) if (SR.isAnimated[cIndex[r]]) SR.animationSpeed[cIndex[r]] = NaN;
+  for (const r of sprites.slice(0, 60)) if (SR.isAnimated[cIndex[r]]) SR.animationRate[cIndex[r]] = NaN;
   const animatedRow = sprites.find((r) => SR.isAnimated[cIndex[r]] && SR.spritesheetId[cIndex[r]] === 2 && SR.animationState[cIndex[r]] === 3);
   return (f) => {
     const buf = f & 1;

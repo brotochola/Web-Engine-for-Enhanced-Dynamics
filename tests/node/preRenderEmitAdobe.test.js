@@ -35,7 +35,7 @@ import { EMIT_ADOBE_IN, EMIT_ADOBE_NONE, EMIT_DECLINED, EMIT_PRESORTED } from '.
 import { bindPainterRadix, createWasmPainterState } from '../../src/render/painterRadixClient.js';
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
-import { CLOCK_MASK } from '../../src/util/animationClock.js';
+import { CLOCK_MASK, clockRate } from '../../src/util/animationClock.js';
 import { radixSortIndicesBySortKey } from '../reference/painterJs.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -315,6 +315,7 @@ async function setup({
     sr.animationState[i] = i % 3;
     sr.isAnimated[i] = 1;
     sr.animationSpeed[i] = 0.2 + r() * 0.8;
+    sr.animationRate[i] = clockRate(sr.animationSpeed[i]);
     sr.loop[i] = i % 13 === 0 ? 0 : 1;
     worker.entityFrameIndex[i] = i % 8;
     // DX-GPUANIM: each sprite's clock from a stamp up to 2 s back; its anchor is made on the first frame.
@@ -406,8 +407,8 @@ async function setup({
   const queueBytes = new Uint8Array(m.buffer, m.layout.queueAByte, computeBufferSize(maxItems));
   // What either side may write, and what neither may: the collector, its stash, the persist rows.
   const state = [
-    worker.entityFrameIndex, worker.entityAnchorRate, worker.entityAnchorStart, worker.entityAnchorPlay,
-    worker.entityLastTextureId, SpriteRenderer.boundsHalfW, SpriteRenderer.boundsHalfH, a.time, a.playing,
+    worker.entityFrameIndex, worker.entityLastTextureId, SpriteRenderer.boundsHalfW, SpriteRenderer.boundsHalfH,
+    a.time, a.playing,
     worker._renderableType, worker._renderableIndex, worker._renderableY, stash.x, stash.y, stash.rc, stash.rs,
     ...worker._persistType, ...worker._persistEntity, ...worker._persistFrame, ...worker._persistAnim,
   ];
