@@ -663,11 +663,17 @@ function edgeGroup(S) {
     const updates = session.alloc(Uint32Array, n * S.client.GPU_KEYED_ROW_WORDS, 'updates');
     const texUpdates = session.alloc(Uint32Array, n * S.client.GPU_KEYED_TEX_WORDS, 'texture updates');
     const gbufOut = session.alloc(Float32Array, n * G.GPU_GBUF_FLOATS, 'G-buffer words');
-    const outs = [['pose', first], ['slots', slots], ['updates', updates], ['texture updates', texUpdates], ['G-buffer words', gbufOut]];
+    // E-492 and E-193: the held words (keyBase and a slot a row) and the marks, which the client asks for since; without
+    // them it declined every case here and called no kernel.
+    const held = heldWords(session, S, keyBase + n);
+    const marks = markWords(session, rows);
+    const outs = [['pose', first], ['slots', slots], ['updates', updates], ['texture updates', texUpdates], ['G-buffer words', gbufOut],
+      ['held words', held]];
     let mismatch = dual(session, P, outs, () => {
       const keyed = {
         keyBase, updatesByte: updates.byteOffset, updates: 0,
         texUpdatesByte: texUpdates.byteOffset, texUpdates: 0, gbufOut, gbufFlags: flags, gbufSelf: self, gbufZ: z,
+        heldByte: held.byteOffset, heldKeys: keyBase + n, marksByte: marks.byteOffset, markRows: rows,
       };
       const c = G.makePackContext(q, opts, cap, {});
       const pack = byRow ? S.client.packKeyedRowsByRowWasm : S.client.packKeyedRowsWasm;
