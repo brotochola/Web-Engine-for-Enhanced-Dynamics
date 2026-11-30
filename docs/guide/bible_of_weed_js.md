@@ -14,7 +14,7 @@ Engine-focused notes for the current `src/` architecture.
 | Spatial grid cells | No 65535 cap. The neighbor-cell cache is `Uint16` until `totalCells > 65535`, then `Uint32` |
 | Default max neighbors/entity | `128` (raise via `spatial.maxNeighbors` for dense flocks) |
 | Max entities/cell | `255` hard cap (`Uint8` count), `64` default |
-| Contact ring | `65536` events (`physics.contactRingCapacity`). Overrun drops contacts; it is not a pair cap of 10000 |
+| Contact ring | `'auto'` default (`physics.contactRingCapacity`, N-478): `4×` body pools rounded up (`8192` floor) when any entity has `CollisionListener`, `256` without one. Overrun drops contacts; it is not a pair cap of 10000 |
 | Joint entity ids | Width 16 packs `(entityA << 16) \| entityB`. Width 32 stores `entityA` and `entityB` as two `Uint32` columns. The joint **slot** stack stays `Uint16` |
 | Collision layers | `32` (Uint32 bitmask) |
 | Audio mixer slots | `128` default (`audio.maxSlots`) |

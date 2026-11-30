@@ -75,6 +75,23 @@ test('the host and the main side share one validator and one set of defaults', a
   assert.doesNotMatch(host, /function validatePhysicsConfig|var PHYSICS_DEFAULTS = \{/);
 });
 
+// N-478. physics.contactRingCapacity defaults to 'auto': a Scene sizes it from its body pools before the physics
+// worker starts. The validator alone (no scene) reads 'auto' as the old fixed 65 536; a number passes, at least 256.
+test("the validator reads contactRingCapacity 'auto' as 65 536 without a scene and keeps a number", () => {
+  const classic = classicPhysicsConfig();
+  for (const validate of [validatePhysicsConfig, classic.validatePhysicsConfig]) {
+    assert.equal(validate(null, {}).contactRingCapacity, 65536);
+    assert.equal(validate(null, { contactRingCapacity: 'auto' }).contactRingCapacity, 65536);
+    assert.equal(validate(null, { contactRingCapacity: 196608 }).contactRingCapacity, 196608);
+    assert.equal(validate(null, { contactRingCapacity: 10 }).contactRingCapacity, 256);
+    // A later partial update keeps the size the first one settled.
+    const settled = validate(null, { contactRingCapacity: 40960 });
+    assert.equal(validate(settled, { subStepCount: 8 }).contactRingCapacity, 40960);
+  }
+  assert.equal(classic.defaultContactRingCapacity(41200, true), 196608);
+  assert.equal(classic.defaultContactRingCapacity(41200, false), 256);
+});
+
 test('the main-side validator takes the old key too', () => {
   assert.equal(validatePhysicsConfig(null, { box2dWorkerCount: 2 }).numberOfPhysicsWorkers, 2);
   assert.equal(validatePhysicsConfig(null, { box2dWorkerCount: 99 }).numberOfPhysicsWorkers, BOX2D_MAX_WORKERS);

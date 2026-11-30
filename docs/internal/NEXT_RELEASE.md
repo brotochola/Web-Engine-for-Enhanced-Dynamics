@@ -125,6 +125,11 @@ Since v0.16.0:
 - **Physics publishes poses faster after many deaths** (E-587): when despawns leave the body slots full of holes,
   publishing the poses walks the slots in order instead of a shuffled list (Predator's opening fight: 1.1-1.75 to
   0.55-0.7 ms a step). Poses are the same.
+- **`physics.contactRingCapacity` defaults to `'auto'` (sized from the scene's body pools)** (N-478): instead of a
+  fixed `65 536` for every physics scene (90 % full at Predator crowd 2.5, overflowing near 2.7), a scene with any
+  `CollisionListener` sizes its contact and hit rings to `4×` its `RigidBody`/`Collider` pools (rounded up, `8 192`
+  floor); a scene without `CollisionListener` publishes no contacts, so both rings get `256` (about 4 MB saved). An
+  explicit number still overrides it.
 - **No contact or trigger event is lost in a busy step** (N-474): past 10 000 contact begins (or ends, or sensor events)
   in one physics step, or past 128 hits, the rest were dropped (with a count and a warning, except hits). The buffers now
   grow to the step's events while Box2D's memory has room; what still does not fit is counted and warned as before.

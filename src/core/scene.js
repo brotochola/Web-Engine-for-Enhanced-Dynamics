@@ -23,6 +23,7 @@ import { bindLiquidFunQuerySab } from '../box2d/liquidFunQuery.js';
 import { bindLiquidFunExtractSab } from '../box2d/liquidFunExtract.js';
 import { bindLiquidFunUserDataListSab } from '../box2d/liquidFunUserDataList.js';
 import { bindMovedBodies } from '../box2d/box2dMovedBodies.js';
+import { defaultContactRingCapacity } from '../box2d/physicsConfig.js';
 import { SpriteRenderer } from '../components/spriteRenderer.js';
 import { MeshRenderer } from '../components/meshRenderer.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
@@ -643,6 +644,17 @@ class Scene {
     // Register entities from static declaration
     for (const [EntityClass, poolSize] of this.constructor.entities) {
       this.registerEntityClass(EntityClass, poolSize);
+    }
+    // N-478: size physics.contactRingCapacity from the scene's body pools and contact listeners when unset or 'auto'.
+    if (this.config.physics.contactRingCapacity === 'auto' || this.config.physics.contactRingCapacity == null) {
+      let bodyPoolCount = 0;
+      for (let i = 0; i < this.registeredClasses.length; i++) {
+        const r = this.registeredClasses[i];
+        if (r.count > 0 && (r.components.includes(RigidBody) || r.components.includes(Collider))) {
+          bodyPoolCount += r.count;
+        }
+      }
+      this.config.physics.contactRingCapacity = defaultContactRingCapacity(bodyPoolCount, this._anyCollisionListener);
     }
     // A hook without its tag never runs, silently: say so once, here.
     warnMissingListenerTags(this.registeredClasses, GameObject);
