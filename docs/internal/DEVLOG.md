@@ -6,6 +6,28 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 30 November 2026 (towards midnight) — The Graphics Card Counts the Frames
+
+**Phase 4: the GPU picks the frame.** On the fast path (keyed frames), each sprite's settings live on the graphics
+card and only changes go up. Until now an animation's step was such a change: a few thousand sprites a frame in
+Predator sent their new frame number to the card. Now the card gets the animation itself once (when it started, how
+fast, which clip, whether it loops) and works out the frame on its own, at the same time the CPU used for that picture.
+Only a restart or a real speed change goes up. In Predator's big battle that halved what the pack marks and sends: 2 200
+marks a frame instead of 4 800, and the whole upload of the keyed sprites 0.3 to 0.5 ms quicker a frame on the Radeon,
+on WebGL and WebGPU alike. Pictures of held frames came out identical to the CPU's, pixel for pixel, on both graphics
+cards and both backends.
+
+**The bug the owner caught.** Watching the measurement, the owner saw shots turn into long stretched sprites. Only
+sprite rows wrote the new animation column; a bullet's trail that landed in a slot a sprite had used kept that sprite's
+animation, and the card drew a civilian stretched along the trail. My test scenes had no shots, and my own film of the
+battle showed the shapes, which I took for police cars tumbling. The pack now reads the animation only for the
+entities' slots, whatever another slot holds.
+
+**Writing less.** Writing the animation on every row made the pre-render's emit 13 % slower: that loop is bound by its
+writes to memory. The card only needs a sprite's animation when the sprite's settings go up anyway, so the emit now
+writes it only then, a few thousand rows out of 37 000. The emit's cost fell to 3–5 %, about 1 % of pre-render's frame
+in Predator.
+
 ## Monday 30 November 2026 (later still) — Twenty Thousand Clips Nobody Winds
 
 **Phase 3: Adobe Animate characters on the same clock.** Every Adobe character kept a clip time that pre-render pushed

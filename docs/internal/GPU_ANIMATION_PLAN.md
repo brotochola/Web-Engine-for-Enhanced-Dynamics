@@ -80,7 +80,7 @@ MSYS_NO_PATHCONV=1 git sparse-checkout set --no-cone '/sources/extended/' '/scri
 | `tests/node/scripts/profile/gpu-crowd-pack_spec.ts` | Byte tests of the tables. Port them to `tests/node/`. |
 | `tools/extended-viewer/index.html` | The reference reader: `ExtendedSheet` (anchor = pivot / size, rest position at + pivot), `ExtendedClip` (`ends`, `loopStart`, `indexAt`), `readLpc`, `ExtendedCharacter.play` / `update` (events and points per frame). |
 | `sources/extended/format.ts` | `ExtendedDocument`, `ExportedPiece` (`rect`, `at`, `pivot`), `ExtendedLayer` (p, x, y, r, sx, sy, a), `ExtendedFrame` (`t` ms, `layers`, `points`, `events`), `ExtendedAction` (`loop`, `loopFrom`, directions up/left/down/right). |
-| `sources/extended/lpc-file.ts`, `sources/extended/pack2.ts` | The `.lpc` container: `"LPC"`, version 1, gzip of a Pack2 document `{format: "lpc", version, doc, png, character}`. `decodeLpc` reads it through `Pack2.decodeCompressed`. |
+| `sources/extended/lpc-file.ts` | The `.lpc` container (version 2, owner 2026-11-30; Pack2 is gone): a renamed zip, entries deflated (the browser's `CompressionStream`). `lpc.json` = `{format: "lpc", version: 2, doc, character}` names the document (`character-extended.json`, `format: "lpc-extended"`, version 2) and the generator's `character.json`; the document's `meta.image` and `meta.maps.normal` / `meta.maps.height` name the PNGs; `credits.txt` and `credits.csv` ride along. |
 | `sources/extended/atlas.ts` | Why standard frames are 2–5 pieces: split by layer group, deduplicated, checked pixel by pixel. |
 | `tools/extended/README.md` | The format spec. Its "GPU crowd renderer (WebGL2)" section has the table sizes (male character: 97 actions, 388 clips, 12 043 layers, atlas 2.8 MB, tables 260 KB) and the limits. |
 | `scripts/profile/viewer-bench*.ts`, `viewer-bench.html` | The benchmark: modes, the action set (`shotgun_walk`, `shotgun_shoot`, `revolver_aim_walk`, `die_shot_knockback`, `walk`), seeding, movement. The model for the WeedJS crowd scene. |
@@ -379,7 +379,7 @@ numbers.
 - A counter in `keyedPackProbe`: rate re-anchors a frame that would pass the f16 and 1/64 skip, at Predator crowd 2.5.
   Marks by cause are already on record (R-2085).
 - Test assets:
-  - one `.lpc` exported by the owner, with an LPC credits file as in `demos/img/objetos/credits/`;
+  - one `.lpc` exported by the owner (received 2026-11-30: `character_male`, 1.7 MB, its credits inside the zip);
   - the fork's synthetic character as a fixture.
 - `tests/bench/stressScenes/lpcCrowdScene.js`: N characters of one `.lpc` playing the fork bench's actions, seeded and
   moving, with knobs `?count` and `?zoom`. It first runs on phase 5's CPU path.
@@ -445,25 +445,61 @@ numbers.
 - Measure: adobeAnimateScene at `--camera-zoom min` (pre-render `STEP_MS`, with the advance gone).
 
 ### Phase 4 — GPU frames for sheets and DirectionalSprite (keyed) = E-361 design A
-- The record in words 4 and 6, and the new queue columns.
-- Anim-only updates and the 2-word held array.
-- `uAnimNowMs` from the queue stamp.
-- `aInstTexId` resolved in `spriteIndexedVertex` / `spriteIndexedWgsl`.
-- The anim table binding, for the uniform-clip section only.
-- `_mirrorKeyedStatics`, `resetKeyedHeld` and the scatters updated.
-- No `KEY_TEX_ONLY` for animation.
-- Premise: R-2085 (0.14–0.34 ms a call, WebGL, Radeon), net of phase 0's re-anchor count.
-- Measure:
-  - `keyedPackProbe` and `gpuPackKeyedMicrobench`;
-  - Pixi `STEP_MS` at Predator crowd 2.5 light3d;
-  - `compareCaptures` on both GPUs and backends;
-  - a film in motion.
+**Built on `dx/gpuanim`.** As built (the record's format: `src/render/animRecord.js`):
+- **The record.** Word 4: start (30 bits) | loop << 30. Word 6: `ANIM_RECORD` (bit 31) | clip (15 bits: the global
+  animation) << 16 | rate as an f16. A clip's first frame and frame count come from the clip table, so no forced-loop
+  modes were needed.
+- **Emit** (`wasm/preRenderEmit.c`): on the keyed queue only (slots `Q_ANIM_START`, `Q_ANIM_WORD`; renderQueueLayout's
+  `animStart`, `animWord`), an animated sprite of a known clip that does not repeat its texture carries its record.
+  - The clock moving its frame marks nothing.
+  - A setter's restart, re-anchor or loop change (`KEYED_DIRTY_TEXTURE`, which spriteRenderer.js now sets) marks the
+    record words alone, and so does a clip written without a setter (the last texture is outside the clip's range).
+  - The record words are written with a mark only (`sprite_row`, and `persist_walk`'s keys loop), and whether a row is a
+    record is decided only for a row whose texture moved or that is written. Written on every row they cost the emit
+    kernel 13.5 % (it is bound by its stores); now 3–5 % (keyed microbenches).
+  - The persist walk no longer flags record rows' frame moves.
+  - The CPU still picks every frame (`qTexture`, `aFrame`) for its readers.
+- **Pack** (`wasm/gpuPack.c`): `COL_ANIM_START`, `COL_ANIM_WORD` (optional columns: a queue without them packs
+  textures).
+  - `record_words` gives words 4 and 6 to `keyed_send` and `keyed_send_marked`, for keys under `recordKeys` (the
+    entities') only: another row's slot may hold a stale record, which the pack ignores (a sprite's record left in a
+    slot a shot's trail took drew it stretched along the trail).
+  - A texture update is three words (row, word 4, word 6) for every form, `diff_indexed_statics` too.
+  - The dense held array is two words a key (words 6 and 4).
+  - The keyed caster scan writes every row's own frame (texture + 1, signed as its scale's x) into its caster row, so
+    the shadow maps and the columns read a frame. The JS fallback that rewrites those frames can still write 0; the
+    shadow programs decode records too.
+- **Scatters**: WebGL writes the red and blue channels of the row's second texel; WebGPU's compute writes words 4 and 6.
+- **Shaders** (`spriteIndexed.js`): `weedAnimTex(weedS1)` in GLSL and WGSL, injected into every program that reads the
+  statics (the sprite, depth, edge, mark and opaque programs, the keyed shadow maps). It reads the clip table, `uAnimClips`:
+  - WebGL: an RGBA32UI texture, the clock as the uniform `uAnimNowMs` in the uniform group `animClock`, so no
+    per-frame texture upload;
+  - WebGPU: a storage buffer at group 2's binding 9, the clock in its first texel (16 bytes a frame).
+- **Clock**: pre-render stamps `_clockNow` into each queue slot's camera buffer (`RENDER_QUEUE_ANIM_CLOCK_OFFSET`, the
+  buffer now 28 bytes). Pixi reads it with the frame (`_setReadBuffer`) into the table (`animClipTable.js`), which
+  `rebuildInstancedTextureLut` fills with the atlas's clips.
+- **Mirror** (`_mirrorKeyedStatics`): a record slot keeps its scale, texture -1, and stays a column candidate (its caster
+  rows carry the frame).
+- **Checks**:
+  - the emit tests check that every record decodes (`animRecordTexture`) to the texture the CPU picked;
+  - `gpuPackRecords.test.js`, `animRecord.test.js`, and a mirror case;
+  - `compareCaptures` of `dxCaptureScene ?animated=1` (24 civil1 sprites held on frames, looping or not, mirrored,
+    casting) against phase 3: 0 pixels differ on the GTX 1650 and the Radeon, WebGL and WebGPU; with the decode broken
+    by a frame, 76 308 pixels differ on either backend (the path runs);
+  - the default scene, `hour=22` and the particle scene: 0 pixels;
+  - films in motion (`?animated=2`, Predator light3d with shots), both backends.
+- **Measured** (premise R-2085: 0.14–0.34 ms a pack call, WebGL, Radeon):
+  - `keyedPackProbe`, Predator crowd 2.5 light3d, Radeon: WebGL texture-only marks −54 %, texture updates −55 %, keyed
+    upload −0.30 ms median; WebGPU upload −9 to −11 % in two pairs.
+  - The emit kernel against phase 3 (25 pairs): keyed v2 −4.7 %, keyed −2.9 %, without keys −1.9 %. emit_rows is 28 % of
+    pre-render at Predator (R-1100): about 1 % of its `STEP_MS`, under the 3 % hygiene bar.
 
 ### Phase 5 — clip tables and `.lpc` on the CPU path
 - **New modules:**
   - `src/core/animationClips.js`: a port of `gpu-crowd-pack.ts`, with layers naming texture ids and global indices;
-  - `src/core/lpcFile.js`: `decodeLpc`. Vendor Pack2's decoder under `src/vendor/` with a header naming its source,
-    since scene files cannot import URLs.
+  - `src/core/lpcFile.js`: `decodeLpc`: read the zip's central directory, inflate each entry with
+    `DecompressionStream('deflate-raw')` (browsers and Node 22 both have it), parse `lpc.json` and the document, decode
+    the PNGs. No vendored decoder.
 - **Importers:**
   - Adobe: from `compile` and `finalizeTextureIds`, with labels compiled to events;
   - `.lpc`: pieces as anonymous bigAtlas frames in `Scene._startAssetLoads` / `_packBigAtlas`; actions × directions as
@@ -515,8 +551,8 @@ numbers.
 - `meta.camera = { "view": "lpc", "yIsHeight": true }`: LPC's fixed 3/4 camera, y above the ground is height.
 - `ground` once per action and direction (`ExtendedAction.ground`, from `groundPoint()` in
   `sources/extended/format.ts`), constant: the feet's point in the cell.
-- `maps: { normal, height }` in the `.lpc` container (`sources/extended/lpc-file.ts`): PNG bytes with the atlas's rects.
-  `meta.maps = { heightScale: 16, space: "card" }`. Pre-turned pieces carry turned maps.
+- The maps are PNG entries of the `.lpc` zip with the atlas's rects, named by
+  `meta.maps = { normal, height, heightScale: 16, space: "card" }`. Pre-turned pieces carry turned maps.
 - `parts` (`ExtendedParts`): the cut-outs, per direction, by name (head, arms, torso, legs), in `pieces` and in the
   maps like any other piece. The engine's particles throw them; `die_blown` is not an animation.
 - The projection is the engine's: the `.lpc` carries no pitch.
