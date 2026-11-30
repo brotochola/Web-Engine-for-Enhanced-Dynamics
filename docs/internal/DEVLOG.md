@@ -28,6 +28,19 @@ floor, so every edge pixel's share of person and floor is known and the light it
 (`captureLumaDiff.mjs`). Predator's camera can now be pinned from the address (`?cam=x,y`), and a script puts it on the
 lamp with the most people round it and takes the picture (`predatorLampCapture.mjs`).
 
+**Grass is part of the floor.** The other glow at night was the tall grass among the squad. A decoration should have no
+light or shadow of its own: it takes the light of the floor it stands on, and a person's shadow falls on it as on the
+floor; a thing with its own light is an entity. The grass already gave the light pass the floor, but it wrote depth, so
+the screen counted it a person and lit it with the soldiers next to it. Letting it skip the depth took the glow away
+(no blade brighter than its floor, against a thousand before), and broke something else: things are then drawn in a
+different order, and a soft edge in front of a decoration blends with whatever was drawn before it. A test scene whose
+floor is one big decoration got a dark bevel round every wall. The way that keeps the picture is to mark the
+decorations as floor for the light only, in a draw of their own, which is still to do (N-482).
+
+**Grass and barns at the people's scale.** The grass pictures were five times too big for the LPC people, so they are a
+fifth of the size now and Predator draws them at about the people's waist. The barn was a giant: Predator has its own
+copy at half the size with half the views, and every barn is turned its own way, its shadow and its walls turned with it.
+
 **The contact ring fits the scene.** Every physics scene got room for 65 536 contact events between a physics step and
 the logic workers reading them. A fresh Predator battle at crowd 2.5 filled 90 % of it in its first step, because its
 bodies are spawned already touching, and past crowd 2.7 contacts were lost: `onCollision` never heard them begin. Predator
