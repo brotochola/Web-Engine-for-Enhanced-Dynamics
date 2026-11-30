@@ -102,12 +102,13 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * With `emit` (E-112, the emit kernel `preRenderEmit.wasm`), what pre-render's emit reads and writes:
  * - spriteRenderer, shadowCaster, decorations: those components' blocks (Component.initializeArrays at
  *   the region's byte, in every worker and on the main thread); 0 bytes when the scene has none;
- * - emitFrame, emitAccum: pre-render's animation frame (u16) and clock (f32) per entity;
+ * - emitFrame: pre-render's animation frame (u16) per entity (DX-GPUANIM: taken from the sprite's clock,
+ *   src/util/animationClock.js);
  * - emitLastTexture: the texture each entity last drew (u16), pre-render writes it, Pixi reads it;
  * - emitCollectorType, emitCollectorIndex, emitCollectorY: the main collector's rows (u8, i32, f32);
  * - emitProxy, emitFrameCount, emitFrameStart, emitFrameWidth, emitFrameHeight: the texture metadata as
  *   flat tables, written when it arrives (i32 per sheet and state, i32 and u16 per animation and frame);
- * - emitEnds, emitWarns: [entity, value] u32 pairs the kernel hands back; emitForeign: the rows it
+ * - emitWarns: [entity, value] u32 pairs the kernel hands back; emitForeign: the rows it
  *   leaves to the JS ([collector row, queue row] u32 pairs: rows after an Adobe root move down, W27);
  *   emitResults: its counts; emitTable: its column table (u32 byte offsets);
  * - emitPersistType, emitPersistEntity, emitPersistFrame, emitPersistAnim: the rows each queue buffer last
@@ -116,7 +117,6 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * - adobeAnim: the AdobeAnimComponent block (Component.initializeArrays at the region's byte, as above);
  * - emitStashX, emitStashY, emitStashRotC, emitStashRotS: the collector's pose stash (f32 per row), where the
  *   collect writes the poses when a frame has Adobe roots (the queue's own columns otherwise, E-98d);
- * - emitAdobeList: the frame's active Adobe entities, copied from their query for the clock advance (u32);
  * - emitAdobeAssets: the Adobe assets' tables, a directory of EMIT_ADOBE_MAX_ASSETS records
  *   (EMIT_ADOBE_ASSET_BYTES each, preRenderEmitClient.js writes them) and the clip, frame and piece arrays
  *   after it (`emit.adobe.tableBytes`, preRender.adobeTablesMB); an asset that does not fit is not drawn (one error).
@@ -179,7 +179,6 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'liquidFunRender', owner: 'physics writes; pre-render reads (liquidFunRender.js)', bytes: emit.liquidFun ? emit.liquidFun.renderBytes | 0 : 0 },
       { name: 'emitLfPrev', owner: 'pre-render', bytes: emit.liquidFun ? (emit.liquidFun.maxCount | 0) * 8 : 0 },
       { name: 'emitFrame', owner: 'pre-render', bytes: e * 2 },
-      { name: 'emitAccum', owner: 'pre-render', bytes: e * 4 },
       { name: 'emitLastTexture', owner: 'pre-render writes; Pixi reads', bytes: e * 2 },
       { name: 'emitCollectorType', owner: 'pre-render', bytes: n },
       { name: 'emitCollectorIndex', owner: 'pre-render', bytes: n * 4 },
@@ -189,7 +188,6 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'emitFrameStart', owner: 'pre-render', bytes: EMIT_MAX_ANIMATIONS * 4 },
       { name: 'emitFrameWidth', owner: 'pre-render', bytes: EMIT_MAX_FRAMES * 2 },
       { name: 'emitFrameHeight', owner: 'pre-render', bytes: EMIT_MAX_FRAMES * 2 },
-      { name: 'emitEnds', owner: 'pre-render', bytes: n * 8 },
       { name: 'emitWarns', owner: 'pre-render', bytes: n * 8 },
       { name: 'emitForeign', owner: 'pre-render', bytes: n * 8 },
       { name: 'emitResults', owner: 'pre-render', bytes: 32 },
@@ -241,7 +239,6 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
         { name: 'emitStashY', owner: 'pre-render', bytes: n * 4 },
         { name: 'emitStashRotC', owner: 'pre-render', bytes: n * 4 },
         { name: 'emitStashRotS', owner: 'pre-render', bytes: n * 4 },
-        { name: 'emitAdobeList', owner: 'pre-render', bytes: e * 4 },
         { name: 'emitAdobeAssets', owner: 'pre-render', bytes: EMIT_ADOBE_MAX_ASSETS * EMIT_ADOBE_ASSET_BYTES + (emit.adobe.tableBytes | 0) },
       );
     }
@@ -477,8 +474,11 @@ export const PIXI_KEYED_ROW_BYTES = 64;
 /** E-188: the bytes of a keyed decoration's record (preRenderEmit.c DECO_KEYED_WORDS u32). */
 export const EMIT_DECO_KEYED_BYTES = 32;
 
-/** E-189: a keyed frame's texture update (gpuPack.c KEYED_TEX_WORDS u32: the statics row, the texture's float bits). */
-export const PIXI_KEYED_TEX_BYTES = 8;
+/**
+ * E-189: a keyed frame's texture update (gpuPack.c KEYED_TEX_WORDS u32: the statics row, then its words 4 and 6, DX-GPUANIM
+ * phase 4's animation record or the depth term and the texture's float bits).
+ */
+export const PIXI_KEYED_TEX_BYTES = 12;
 
 /** E-492: a key's held words, what the renderer's statics hold for it (gpuPack.c KEYED_HELD_WORDS u32). */
 export const PIXI_KEYED_HELD_BYTES = 48;

@@ -99,7 +99,6 @@ test('with the emit spec, the component blocks and the emit state are regions ap
     ['spriteRenderer', e.spriteRendererByte, spriteBytes],
     ['decorations', e.decorationByte, decorationBytes],
     ['frame', e.frameByte, entities * 2],
-    ['accum', e.accumByte, entities * 4],
     ['lastTexture', e.lastTextureByte, entities * 2],
     ['collectorType', e.collectorTypeByte, MAX],
     ['collectorIndex', e.collectorIndexByte, MAX * 4],
@@ -109,7 +108,6 @@ test('with the emit spec, the component blocks and the emit state are regions ap
     ['frameStart', e.frameStartByte, EMIT_MAX_ANIMATIONS * 4],
     ['frameWidth', e.frameWidthByte, EMIT_MAX_FRAMES * 2],
     ['frameHeight', e.frameHeightByte, EMIT_MAX_FRAMES * 2],
-    ['ends', e.endsByte, MAX * 8],
     ['warns', e.warnsByte, MAX * 8],
     ['foreign', e.foreignByte, MAX * 4],
     ['results', e.resultsByte, 16],
@@ -380,13 +378,14 @@ test('E-193, E-361: the keyed pack\'s marks, then its held texture words, come a
   walk(L, '');
   assert.ok(bytes.some(([k]) => k.startsWith('pixiPainter.')), 'the painter states are in the layout');
   for (const [k, v] of bytes) assert.ok(v < L.pixiKeyMarksByte, `${k} comes before the marks`);
-  // E-361: the held texture words, past the marks, a word a key, zeroed, the reserved bytes ending with them.
+  // E-361: the held texture words, past the marks, two words a key (DX-GPUANIM phase 4: words 6 and 4), zeroed, the
+  // reserved bytes ending with them.
   const texAt = L.pixiKeyHeldTexByte;
   assert.ok(texAt >= L.pixiKeyMarksByte + keyedMarksBytes(L.indexCap), 'the held texture words come after the marks');
   assert.equal(texAt % 64, 0, 'on a line');
-  assert.ok(new Uint32Array(m.buffer, texAt, L.pixiKeyRows).every((x) => x === 0), 'a zero for each key');
+  assert.ok(new Uint32Array(m.buffer, texAt, 2 * L.pixiKeyRows).every((x) => x === 0), 'two zeros for each key');
   assert.equal(renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, emit, null, null, true, null, { preRender: true, pixi: true }),
-    Math.ceil((texAt + L.pixiKeyRows * 4) / 64) * 64, 'the reserved bytes end with them');
+    Math.ceil((texAt + L.pixiKeyRows * 8) / 64) * 64, 'the reserved bytes end with them');
   const unkeyed = createRenderQueueMemory(MAX, queueBytes, gpuBytes, { ...emit, pixiKeyed: false }, null, null, true).layout;
   assert.equal(unkeyed.pixiKeyHeldTexByte, -1, 'no keyed frames, none');
 });

@@ -30,6 +30,7 @@ import { Collider } from '../components/collider.js';
 import {
   SpriteRenderer,
   DEFAULT_ANIMATION_SPEED,
+  DEFAULT_ANIMATION_RATE,
   markDirtyAt,
   alphaAt,
   tintAt,
@@ -75,6 +76,7 @@ import { ShapeType, SPRITE_TILE_MODE, LAYER_SUBSCRIBE_KIND, LAYER_FEEDER_KIND } 
 import { collectComponents, collisionPairKey, distanceSq2D, debugWorkerLog } from '../util/utils.js';
 import { entityIdBytes, EntityIdArray, entityIdNone } from '../util/entityIdWidth.js';
 import { warnOnce } from '../util/dxWarn.js';
+import { clockNow } from '../util/animationClock.js';
 import {
   resetEntity,
   popEntity,
@@ -2984,10 +2986,10 @@ export class GameObject {
   onMessage(name, from, a, b, c, d) {}
 
   /**
-   * A play-once animation finished: a spritesheet animation (setAnimation(name, false))
-   * after its last frame has shown, or an Adobe clip played without loop. Override
-   * it; runs on the logic worker that owns the entity, the frame after. Animations
-   * advance while the sprite is drawn, so an off-screen one waits.
+   * A play-once animation finished, on screen or off: a spritesheet animation
+   * (setAnimation(name, false)) or an Adobe clip played without loop, once its last frame
+   * has had its time. Runs on the logic worker that ticks the entity, after the ticks.
+   * Override it.
    * @param {string} name - animation or clip name
    */
   onAnimationEnd(name) {}
@@ -3471,6 +3473,10 @@ export class GameObject {
       SpriteRenderer.spritesheetId[i] = 0;
       SpriteRenderer.loop[i] = 1; // Default: animations loop
       SpriteRenderer.animationSpeed[i] = DEFAULT_ANIMATION_SPEED;
+      // DX-GPUANIM: its clock starts at the spawn, at the default speed's rate (a pooled slot keeps no last owner's frame).
+      SpriteRenderer.animationRate[i] = DEFAULT_ANIMATION_RATE;
+      SpriteRenderer.animationStart[i] = clockNow();
+      SpriteRenderer.animationEndSeen[i] = 0;
       SpriteRenderer.renderDirty[i] = 1;
       SpriteRenderer.keyedDirty[i] = 1;
       SpriteRenderer.layerMask[i] = 0;
@@ -3485,10 +3491,13 @@ export class GameObject {
       AdobeAnimComponent.active[i] = 1;
       AdobeAnimComponent.assetId[i] = 0;
       AdobeAnimComponent.clipId[i] = 0;
-      AdobeAnimComponent.time[i] = 0;
       AdobeAnimComponent.playbackRate[i] = 1;
       AdobeAnimComponent.loop[i] = 1;
       AdobeAnimComponent.playing[i] = 1;
+      // DX-GPUANIM: no clip, no clock yet (setAsset and play start it); no end told.
+      AdobeAnimComponent.animationStart[i] = 0;
+      AdobeAnimComponent.animationRate[i] = 0;
+      AdobeAnimComponent.animationEndSeen[i] = 0;
       AdobeAnimComponent.scaleX[i] = 1;
       AdobeAnimComponent.scaleY[i] = 1;
       AdobeAnimComponent.flip[i] = 0;

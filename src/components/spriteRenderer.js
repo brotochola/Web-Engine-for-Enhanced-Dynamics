@@ -7,6 +7,7 @@ import { SPRITE_TILE_MODE } from '../util/configDefaults.js';
 import { staticSceneryChangedAt as staticSceneryChangedAtImport } from '../core/staticScenery.js';
 import { GBUF_FLAGS, SPRITE_NORMALS, SPRITE_NORMALS_NAMES } from '../render/gbufWord.js';
 import { SETTER_ARGS as SETTER_ARGSImport } from '../core/setterArgs.js';
+import { RETIME, clockCycleStart, clockNow, clockRate, clockRetime } from '../util/animationClock.js';
 import {
   HAS_SPRITE as HAS_SPRITEImport,
   HAS_MESH as HAS_MESHImport,
@@ -66,6 +67,8 @@ export function packTileOffset01(u) {
  * Not 0: setAnimation alone plays, instead of showing one frozen frame.
  */
 export const DEFAULT_ANIMATION_SPEED = 0.2;
+/** DX-GPUANIM: the clock rate (frames a ms, an f16) of DEFAULT_ANIMATION_SPEED: what a spawn starts with. */
+export const DEFAULT_ANIMATION_RATE = clockRate(DEFAULT_ANIMATION_SPEED);
 
 export function unpackTileOffset01(u16) {
   return (u16 & 65535) / 65535;
@@ -92,6 +95,15 @@ export class SpriteRenderer extends Component {
     animationFrame: Uint16Array, // Current frame within the animation
     animationSpeed: Float32Array, // Frames per 1/60 s (0.2 = 12 fps, 1 = 60 fps); spawn sets DEFAULT_ANIMATION_SPEED
     loop: Uint8Array, // 0 = no loop, 1 = loop
+    // DX-GPUANIM: the animation's clock anchor (src/util/animationClock.js), which the setters keep and pre-render's emit
+    // only reads. animationStart: the sim ms (30 bits) it plays from, its frozen frames while the rate is 0; setAnimation
+    // (another animation), setSpritesheet and spawn restart it, a DirectionalSprite's turn keeps it. animationRate: its
+    // frames a ms, animationSpeed's as an f16; a speed change of 1/64 or more re-anchors it where it is.
+    animationStart: Uint32Array,
+    animationRate: Float32Array,
+    // DX-GPUANIM: the play-once animation whose end onAnimationEnd told, as its animationStart + 1 (0: none). The logic
+    // worker writes it (logicWorker.js _scanAnimationEnds), once a play; a re-anchor carries it to the new start.
+    animationEndSeen: Uint32Array,
 
     // Visual effects
     tint: Uint32Array, // Color tint (0xFFFFFF = white/normal) - modified by lighting
@@ -449,6 +461,15 @@ export class SpriteRenderer extends Component {
   static setSpriteRotation(i, radians) {
     SpriteRenderer.spriteRotC[i] = Math.cos(radians);
     SpriteRenderer.spriteRotS[i] = Math.sin(radians);
+  }
+
+  get animationSpeed() {
+    return SpriteRenderer.animationSpeed[this.index];
+  }
+  /** DX-GPUANIM: through setAnimationSpeed, so the animation clock re-anchors where it is (src/util/animationClock.js). */
+  set animationSpeed(speed) {
+    SETTER_ARGS[0] = speed;
+    setAnimationSpeedAt(this.index, HAS_SPRITE);
   }
 
   get repeatX() {
@@ -1093,13 +1114,58 @@ export function setAnimationSpeedAt(i, bits) {
     // The clock's rate, not the statics (a frame it moves is a texture the emit sees move). Games set it every tick
     // (Predator's walkers, from their speed): a keyed flag here rewrote thousands of store rows a frame (E-177).
     SpriteRenderer.renderDirty[i] = 1;
+    retimeAnimationAt(i, speed);
   }
+}
+
+/**
+ * DX-GPUANIM: entity i's animation clock starts again now (src/util/animationClock.js): frame 0 now, or frame 0 held while
+ * its rate is 0.
+ * @param {number} i
+ */
+export function startAnimationAt(i) {
+  SpriteRenderer.animationStart[i] = SpriteRenderer.animationRate[i] > 0 ? clockNow() : 0;
+  SpriteRenderer.keyedDirty[i] |= KEYED_DIRTY_RECORD;
+}
+
+/**
+ * DX-GPUANIM phase 4: the keyed flag of a sprite whose animation record changed (its clock's start, rate or loop): the
+ * emit's KEYED_DIRTY_TEXTURE (wasm/preRenderEmit.c), which marks the record's words alone where the GPU picks the frame,
+ * else the texture's.
+ */
+const KEYED_DIRTY_RECORD = 2;
+
+/**
+ * DX-GPUANIM: entity i's clock after its animationSpeed became `speed`: re-anchored where it is (the frame it shows stays)
+ * when the rate moved by 1/64 or more, else left (animationClock.js clockRetime).
+ * @param {number} i
+ * @param {number} speed
+ */
+export function retimeAnimationAt(i, speed) {
+  const start = SpriteRenderer.animationStart[i];
+  if (!clockRetime(start, SpriteRenderer.animationRate[i], speed)) return;
+  // The same play: an end already told stays told.
+  if (SpriteRenderer.animationEndSeen[i] === start + 1) SpriteRenderer.animationEndSeen[i] = RETIME[0] + 1;
+  SpriteRenderer.animationStart[i] = RETIME[0];
+  SpriteRenderer.animationRate[i] = RETIME[1];
+  SpriteRenderer.keyedDirty[i] |= KEYED_DIRTY_RECORD;
+}
+
+/** DX-GPUANIM: entity i's looping animation, now played once, finishes the cycle it is in (clockCycleStart). */
+function finishCycleAt(i) {
+  const fc = SpriteSheetRegistry.frameCountOf(SpriteRenderer.spritesheetId[i], SpriteRenderer.animationState[i]);
+  SpriteRenderer.animationStart[i] = clockCycleStart(SpriteRenderer.animationStart[i], SpriteRenderer.animationRate[i], fc);
 }
 
 /** setAnimationLoop. */
 export function setAnimationLoopAt(i, bits, loop) {
   if ((bits & HAS_SPRITE) === 0) return;
-  SpriteRenderer.loop[i] = loop ? 1 : 0;
+  const loopFlag = loop ? 1 : 0;
+  if (SpriteRenderer.loop[i] === loopFlag) return;
+  if (loopFlag === 0) finishCycleAt(i);
+  SpriteRenderer.loop[i] = loopFlag;
+  // DX-GPUANIM phase 4: the loop bit is in the record.
+  SpriteRenderer.keyedDirty[i] |= KEYED_DIRTY_RECORD;
 }
 
 /** setSpritesheet: an animated sprite from the sheet (a proxy sheet such as civil1), its animations by setAnimation. */
@@ -1120,6 +1186,8 @@ export function setSpritesheetAt(i, bits, spritesheetName) {
     return;
   }
   SpriteRenderer.spritesheetId[i] = spritesheetId;
+  // DX-GPUANIM: a sheet's animation starts at its frame 0.
+  startAnimationAt(i);
   // DX-DIRSPRITE: the animation it asked for, from the new sheet's table.
   if ((bits & HAS_DIRECTIONAL) !== 0) DirectionalSprite.resolve(i);
 
@@ -1211,13 +1279,28 @@ export function setAnimationAt(i, bits, animationName, loop) {
   const loopFlag = loop ? 1 : 0;
   if (SpriteRenderer.animationState[i] === animIndex && SpriteRenderer.loop[i] === loopFlag) return;
 
+  // DX-GPUANIM: another animation starts at its frame 0; the same one keeps its clock (a loop played once from now
+  // finishes the cycle it is in).
+  if (SpriteRenderer.animationState[i] !== animIndex) startAnimationAt(i);
+  else if (SpriteRenderer.loop[i] === 1 && loopFlag === 0) finishCycleAt(i);
   setAnimationStateAt(i, bits, animIndex);
-  SpriteRenderer.loop[i] = loopFlag;
+  if (SpriteRenderer.loop[i] !== loopFlag) {
+    SpriteRenderer.loop[i] = loopFlag;
+    // DX-GPUANIM phase 4: the loop bit is in the record.
+    SpriteRenderer.keyedDirty[i] |= KEYED_DIRTY_RECORD;
+  }
 }
 
 /** setAnimation on an entity with a DirectionalSprite: its directionless animation, or a plain one pinned. */
 function setDirectionalAnimation(i, spritesheetId, animationName, loop) {
-  SpriteRenderer.loop[i] = loop ? 1 : 0;
+  const loopFlag = loop ? 1 : 0;
+  // Another group or a pin restarts the clock after this; the same group keeps it (setAnimationAt's rule).
+  if (SpriteRenderer.loop[i] !== loopFlag) {
+    if (loopFlag === 0) finishCycleAt(i);
+    SpriteRenderer.loop[i] = loopFlag;
+    // DX-GPUANIM phase 4: the loop bit is in the record.
+    SpriteRenderer.keyedDirty[i] |= KEYED_DIRTY_RECORD;
+  }
   if (DirectionalSprite.setGroup(i, animationName)) return;
   if (!SpriteSheetRegistry.hasAnimation(SpriteSheetRegistry.getSpritesheetName(spritesheetId), animationName)) {
     DirectionalSprite.warnNoGroup(nameOf(i), i, animationName);

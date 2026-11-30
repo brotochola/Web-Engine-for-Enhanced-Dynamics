@@ -10,7 +10,7 @@ import { Camera } from '../../src/core/camera.js';
 import { CollisionListener } from '../../src/components/collisionListener.js';
 import { JointBreakListener } from '../../src/components/jointBreakListener.js';
 import { DirectionalSprite } from '../../src/components/directionalSprite.js';
-import { Messages, MESSAGE_ANIMATION_END } from '../../src/core/messages.js';
+import { Messages } from '../../src/core/messages.js';
 import { drainMessages } from '../../src/util/messageRing.js';
 import { EntityIdArray } from '../../src/util/entityIdWidth.js';
 import { popFreeIndex, resetFreeList } from '../../src/util/atomicFreeList.js';
@@ -154,8 +154,9 @@ test('a type with only static hooks gets each one with its index first and its c
   Messages.bind(Messages.createBuffers(1, 32, PER_TYPE), ['hit']);
   try {
     Messages.send(7, 'hit', 2, 1.5, 0, 0, 0);
-    Messages.sendSystem(7, MESSAGE_ANIMATION_END, 0, 3);
     drainMessages(Messages.inboxI32[0], Messages.inboxF64[0], lw._onMessageEvent);
+    // DX-GPUANIM: an end is the logic worker's own scan's (_scanAnimationEnds), told through _deliverAnimationEnd.
+    lw._deliverAnimationEnd(7, 0, 3);
   } finally {
     Messages.unbind();
   }

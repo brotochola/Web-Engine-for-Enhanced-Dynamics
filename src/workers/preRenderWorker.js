@@ -73,6 +73,7 @@ import { viewWorldBounds } from '../util/viewBounds.js';
 import { PRE_RENDER_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
 import { orderSortKey, spriteYSortKey, spriteSortFootY, zSortBand } from '../util/sortIndexByKey.js';
 import { Time } from '../core/timeScale.js';
+import { clockTime } from '../util/animationClock.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import { PROXY_CAMERA, PROXY_MAX_ENTRIES, ProxyCollector, bindProxyHalves, proxyView } from '../render/gpuParticleProxies.js';
 import {
@@ -152,7 +153,6 @@ import { packSpriteLayer } from '../render/packSpriteLayer.js';
 import { bindLiquidFunRender } from '../render/liquidFunRender.js';
 import { LiquidFun } from '../core/liquidFun.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
-import { Messages, MESSAGE_ANIMATION_END } from '../core/messages.js';
 import { staticSceneryGen } from '../core/staticScenery.js';
 import { StaticSceneryGrid } from '../render/staticSceneryGrid.js';
 import { bindMeshPoseList, writeMeshPoseList } from '../util/meshPoseList.js';
@@ -1470,6 +1470,9 @@ class PreRenderWorker extends AbstractWorker {
         // E-197: each queue buffer's latency stamp, and the one being written.
         this.renderQueueStampBuffers = [null, null];
         this.renderQueueStamp = null;
+        // DX-GPUANIM phase 4: each queue slot's animation clock (renderQueueLayout's RENDER_QUEUE_ANIM_CLOCK_OFFSET).
+        this.renderQueueAnimClockBuffers = [null, null];
+        this.renderQueueAnimClock = null;
 
         // Sync buffer for coordination: [readyFrame, consumedFrame]
         this.renderQueueSync = null;
@@ -1493,6 +1496,9 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueAnchorY = EMPTY_F32;
         // E-177: the rows' statics keys (renderQueueLayout's key).
         this.renderQueueKey = EMPTY_U32;
+        // DX-GPUANIM phase 4: the keyed queue's animation records (renderQueueLayout's animStart, animWord).
+        this.renderQueueAnimStart = EMPTY_U32;
+        this.renderQueueAnimWord = EMPTY_U32;
         /** The main queue's staticGen column (renderQueueLayout.js), and the count written there. */
         this.renderQueueStaticGen = EMPTY_U32;
         this._staticGen = 1;
@@ -1679,14 +1685,11 @@ class PreRenderWorker extends AbstractWorker {
         // its zIndex (orderSortKey), so its sort line is not computed.
         this._entitySortY = false;
 
-        // Animation frame tracking
+        // Animation frame tracking. DX-GPUANIM: the clock time this frame's sprite frames are taken at (Time.simNowMs as
+        // src/util/animationClock.js clockTime counts it), read once a frame.
         this.entityFrameIndex = null;
-        this.entityFrameAccumulator = null;
-        // onAnimationEnd: types that define it, and the last (animation + 1,
-        // spawn generation) reported per entity, so a held last frame reports once.
-        this._animEndByType = new Uint8Array(0);
-        this._animEndAnim = new Uint16Array(0);
-        this._animEndGen = new Uint16Array(0);
+        this._clockNow = 0;
+        this._clockSim = new Float64Array(1);
         // DX-STATICSGEN (debug checks on): sprite statics written without their marks, named by the entity's class.
         this._staticsCheck = false;
         this._registeredClassList = [];
@@ -2186,6 +2189,7 @@ class PreRenderWorker extends AbstractWorker {
                 this.renderQueueCameraBuffers[bufIdx] = camViews ? camViews.camera : null;
                 this.renderQueuePoseReadyBuffers[bufIdx] = camViews ? camViews.poseReady : null;
                 this.renderQueueStampBuffers[bufIdx] = camViews ? camViews.stamp : null;
+                this.renderQueueAnimClockBuffers[bufIdx] = camViews ? camViews.animClock : null;
             }
 
             // Set initial write buffer (will be updated each frame)
@@ -2217,9 +2221,7 @@ class PreRenderWorker extends AbstractWorker {
             // Animation state buffers
             if (this.globalEntityCount > 0) {
                 this.entityFrameIndex = new Uint16Array(emitBuffer, emitLayout.frameByte, this.globalEntityCount);
-                this.entityFrameAccumulator = new Float32Array(emitBuffer, emitLayout.accumByte, this.globalEntityCount);
             }
-            this._bindAnimationEndTypes(data.registeredClasses);
             this._staticGrid.bindTypes(data.registeredClasses, this.globalEntityCount);
             this._registeredClassList = data.registeredClasses || [];
             this._staticsCheck = devChecksOn();
@@ -2641,6 +2643,8 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueAnchorX = buffer.anchorX;
         this.renderQueueAnchorY = buffer.anchorY;
         this.renderQueueKey = buffer.key || EMPTY_U32;
+        this.renderQueueAnimStart = buffer.animStart || EMPTY_U32;
+        this.renderQueueAnimWord = buffer.animWord || EMPTY_U32;
         this.renderQueueType = buffer.type;
         this.renderQueueSortKey = buffer.sortKey;
         this.renderQueueSortKeyU32 = buffer.sortKeyU32;
@@ -2654,6 +2658,7 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueCamera = this.renderQueueCameraBuffers[bufferIdx];
         this.renderQueuePoseReady = this.renderQueuePoseReadyBuffers[bufferIdx];
         this.renderQueueStamp = this.renderQueueStampBuffers[bufferIdx];
+        this.renderQueueAnimClock = this.renderQueueAnimClockBuffers[bufferIdx];
 
         // Swap custom layer write buffers in sync
         const entries = this._customLayerEntries;
@@ -2816,6 +2821,11 @@ class PreRenderWorker extends AbstractWorker {
         this.latchPhysicsPose();
         this.latchCamera(deltaTime);
         this.resetFrameCounters();
+        // DX-GPUANIM: the clock time this frame's sprite frames are taken at (one read; every emit of the frame shares it).
+        Time.readSimNowInto(this._clockSim, 0);
+        this._clockNow = clockTime(this._clockSim[0]);
+        // DX-GPUANIM phase 4: with the queue frame, so the GPU picks keyed sprites' frames at the same time.
+        if (this.renderQueueAnimClock !== null) this.renderQueueAnimClock[0] = this._clockNow;
         this._frameAdobeEntities = AdobeAnimComponent.active
             ? Query.queryActiveEntities(this._queryAdobeAnim || [AdobeAnimComponent])
             : (this._emptyAdobeEntities || (this._emptyAdobeEntities = []));
@@ -2824,15 +2834,15 @@ class PreRenderWorker extends AbstractWorker {
         const detail = this.collectDetailedStats;
         let started = 0;
         if (detail) started = performance.now();
-        this.advanceAdobeAnimations(deltaTime);
-        if (detail) this.adobeTimeThisFrame = performance.now() - started;
-
-        if (detail) started = performance.now();
         this.collectVisibleParticles();
         this.collectVisibleLiquidFun();
         const meshPoseFrom = this._renderableCount;
         this.collectVisibleEntities();
+        // ADOBE_MS: the Adobe characters' cull and collect, a part of COLLECT_MS.
+        let adobeStarted = 0;
+        if (detail) adobeStarted = performance.now();
         this.collectVisibleAdobeAnimations();
+        if (detail) this.adobeTimeThisFrame = performance.now() - adobeStarted;
         if (this._meshPoseLists.length !== 0) this._writeMeshPoses(meshPoseFrom);
         this.collectVisibleDecorations();
         this.collectVisibleBullets();
@@ -2881,6 +2891,8 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueAnchorX = views.anchorX;
         this.renderQueueAnchorY = views.anchorY;
         this.renderQueueKey = views.key || EMPTY_U32;
+        this.renderQueueAnimStart = views.animStart || EMPTY_U32;
+        this.renderQueueAnimWord = views.animWord || EMPTY_U32;
         this.renderQueueType = views.type;
         this.renderQueueSortKey = views.sortKey;
         this.renderQueueSortKeyU32 = views.sortKeyU32;
@@ -2911,6 +2923,8 @@ class PreRenderWorker extends AbstractWorker {
         saved.anchorX = this.renderQueueAnchorX;
         saved.anchorY = this.renderQueueAnchorY;
         saved.key = this.renderQueueKey;
+        saved.animStart = this.renderQueueAnimStart;
+        saved.animWord = this.renderQueueAnimWord;
         saved.type = this.renderQueueType;
         saved.sortKey = this.renderQueueSortKey;
         saved.sortKeyU32 = this.renderQueueSortKeyU32;
@@ -3247,74 +3261,11 @@ class PreRenderWorker extends AbstractWorker {
         return 'An entity';
     }
 
-    /** Types whose class defines onAnimationEnd (main computed it per registered class). */
-    _bindAnimationEndTypes(registeredClasses) {
-        const list = registeredClasses || [];
-        let maxType = -1;
-        for (let r = 0; r < list.length; r++) if (list[r].entityType > maxType) maxType = list[r].entityType;
-        this._animEndByType = new Uint8Array(maxType + 1);
-        let any = false;
-        for (let r = 0; r < list.length; r++) {
-            if (list[r].animationEnd) {
-                this._animEndByType[list[r].entityType] = 1;
-                any = true;
-            }
-        }
-        const n = any ? this.globalEntityCount | 0 : 0;
-        this._animEndAnim = new Uint16Array(n);
-        this._animEndGen = new Uint16Array(n);
-    }
-
-    /** Report once per (animation, spawn): the last frame is held, so this runs again every frame duration. */
-    _spriteAnimationEnded(idx, animState) {
-        if (idx >= this._animEndAnim.length) return;
-        const anim = (animState + 1) & 0xffff;
-        const gen = idx < Messages.spawnGen.length ? Messages.spawnGen[idx] : 0;
-        if (this._animEndAnim[idx] === anim && this._animEndGen[idx] === gen) return;
-        this._animEndAnim[idx] = anim;
-        this._animEndGen[idx] = gen;
-        Messages.sendSystem(idx, MESSAGE_ANIMATION_END, 0, animState);
-    }
-
-    /** A play-once Adobe clip reached its end (playing went 0, so this runs once per play). */
-    _adobeAnimationEnded(i) {
-        if (this._animEndByType[Transform.entityType[i]] !== 1) return;
-        Messages.sendSystem(i, MESSAGE_ANIMATION_END, 1, AdobeAnimComponent.clipId[i]);
-    }
-
-    /** The frame's Adobe clocks, in preRenderEmit.wasm (adobe_advance, W27); the JS loop is tests/reference/preRenderEmitJs.mjs. */
-    advanceAdobeAnimations(deltaTime) {
-        // No render queue (nothing to draw): no kernel, and nothing to advance for.
-        if (!AdobeAnimComponent.active || this._emitWasm === null) return;
-        const deltaSeconds = deltaTime / 1000;
-        if (deltaSeconds <= 0) return;
-        const adobeEntities = this._frameAdobeEntities;
-        if (!adobeEntities || adobeEntities.length === 0) return;
-        if (!this._emitWasm.adobe || !this._advanceAdobeWasm(adobeEntities, deltaSeconds)) {
-            this._emitRefused("the Adobe clocks (AdobeAnimComponent outside the memory, or no asset tables)");
-        }
-    }
-
     /**
-     * W27. advanceAdobeAnimations' loop in preRenderEmit.wasm (adobe_advance), on the frame's Adobe entities copied
-     * into its list; the ended play-once clips come back in order and get their end message here. False when the
-     * kernel cannot take the frame (AdobeAnimComponent or an asset a playing clock reads not in its tables): the JS
-     * loop runs it.
+     * The Adobe characters to draw: on screen by their clip's bounds (the union over its frames, applyClipBounds) at their
+     * scale and any rotation (DX-GPUANIM phase 3: the bounds alone, unscaled, culled a character drawn larger while it
+     * still showed). Their clips' frames come from their clocks when the emit expands them; nothing advances them here.
      */
-    _advanceAdobeWasm(adobeEntities, deltaSeconds) {
-        const b = this._emitWasm;
-        const assets = AdobeAnimRegistry.assetById;
-        if (assets !== b.adobeFrom || assets.length !== b.adobeAssets) this._copyEmitAdobeAssets();
-        const n = adobeEntities.length;
-        if (n > b.adobeListCap || !writeEmitAdobeColumns(b, AdobeAnimComponent, true)) return false;
-        const list = b.adobeList;
-        list.set(adobeEntities);
-        const ended = b.adobeAdvance(b.tableByte, n, deltaSeconds);
-        if (ended === EMIT_DECLINED) return false;
-        for (let k = 0; k < ended; k++) this._adobeAnimationEnded(list[k]);
-        return true;
-    }
-
     collectVisibleAdobeAnimations() {
         if (this.globalEntityCount === 0 || !AdobeAnimComponent.active || !this._frameCameraBoundsValid) return;
 
@@ -3327,6 +3278,8 @@ class PreRenderWorker extends AbstractWorker {
         const renderVisible = AdobeAnimComponent.renderVisible;
         const halfW = AdobeAnimComponent.boundsHalfW;
         const halfH = AdobeAnimComponent.boundsHalfH;
+        const scaleX = AdobeAnimComponent.scaleX;
+        const scaleY = AdobeAnimComponent.scaleY;
 
         const camZoom = cameraBounds.zoom;
         const cameraOffsetX = cameraBounds.cameraOffsetX;
@@ -3347,7 +3300,12 @@ class PreRenderWorker extends AbstractWorker {
                 const sx = x[i] * camZoom - cameraOffsetX;
                 const sy = y[i] * camZoom - cameraOffsetY;
 
-                const extent = (halfW[i] > halfH[i] ? halfW[i] : halfH[i]) * camZoom;
+                // The bounds' radius round the pivot (any rotation) at the larger scale, on screen.
+                const hw = halfW[i];
+                const hh = halfH[i];
+                const sx0 = Math.abs(scaleX[i]);
+                const sy0 = Math.abs(scaleY[i]);
+                const extent = Math.sqrt(hw * hw + hh * hh) * (sx0 > sy0 ? sx0 : sy0) * camZoom;
                 const onScreen =
                     sx >= screenMinX - extent &&
                     sx <= screenMaxX + extent &&
@@ -4527,12 +4485,6 @@ class PreRenderWorker extends AbstractWorker {
         const results = b.results;
         this._persistFramesMoved = results[1];
         this._persistFramesRepaired = results[2];
-        const ends = results[0];
-        const u32 = b.u32;
-        for (let k = 0, at = b.endsAt; k < ends; k++, at += 2) {
-            const idx = u32[at];
-            if (this._animEndByType[Transform.entityType[idx]] === 1) this._spriteAnimationEnded(idx, u32[at + 1]);
-        }
         return others;
     }
 
@@ -4606,11 +4558,6 @@ class PreRenderWorker extends AbstractWorker {
         const u32 = b.u32;
         // Rows the kernel lists are of a type whose columns are outside the memory: nothing would write them.
         if (results[3] > 0) return -1;
-        const ends = results[0];
-        for (let k = 0, at = b.endsAt; k < ends; k++, at += 2) {
-            const idx = u32[at];
-            if (this._animEndByType[Transform.entityType[idx]] === 1) this._spriteAnimationEnded(idx, u32[at + 1]);
-        }
         const warns = results[1];
         for (let k = 0, at = b.warnsAt; k < warns; k++, at += 2) this._emitWarn(u32[at], u32[at + 1]);
         this._emitTiledRows = results[2] !== 0;
@@ -4732,6 +4679,9 @@ class PreRenderWorker extends AbstractWorker {
         q.type = views.type;
         // E-191 step 2: the main queue's keys (the keyed caster rows read them), undefined for a queue without.
         q.key = views.key;
+        // DX-GPUANIM phase 4: and its animation records (a record row's caster row takes its own frame).
+        q.animStart = views.animStart;
+        q.animWord = views.animWord;
         return q;
     }
 
@@ -4762,6 +4712,8 @@ class PreRenderWorker extends AbstractWorker {
         v.shadowOffY = this.renderQueueShadowOffY;
         v.type = this.renderQueueType;
         v.key = this.renderQueueKey;
+        v.animStart = this.renderQueueAnimStart;
+        v.animWord = this.renderQueueAnimWord;
         return this._gpuSoAFromViews(v);
     }
 

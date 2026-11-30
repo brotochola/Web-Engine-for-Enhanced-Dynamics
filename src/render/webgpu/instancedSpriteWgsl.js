@@ -1,5 +1,5 @@
 import { gpuStageF, gpuStageVF, pixiGroupsGpuLayout, pixiGroupsLayout } from './pixiMeshWgsl.js';
-import { POSES_BINDING, gbufWordFromStaticsWgsl } from '../spriteIndexed.js';
+import { ANIM_CLIPS_BINDING, POSES_BINDING, gbufWordFromStaticsWgsl } from '../spriteIndexed.js';
 import { MAPS_TABLE_BINDING } from '../twinTexel.js';
 import { OPAQUE_RECTS_BINDING } from '../opaquePass.js';
 
@@ -54,7 +54,11 @@ export function sunShadowGpuProgram(GpuProgram, source, fragEntry, name, { maps 
     group2.uMapsLut = MAPS_TABLE_BINDING;
   }
   if (lampTiles) group2.uLampTiles = 6;
-  if (statics) group2.uStatics = 4;
+  if (statics) {
+    group2.uStatics = 4;
+    // DX-GPUANIM phase 4: the clip table the statics' animation records are read with (spriteIndexed.js weedAnimTex).
+    group2.uAnimClips = ANIM_CLIPS_BINDING;
+  }
   return GpuProgram.from({
     name,
     vertex: { source, entryPoint: 'mainVert' },
@@ -82,9 +86,15 @@ export function sunShadowGpuProgram(GpuProgram, source, fragEntry, name, { maps 
           ? [{ binding: 7, visibility: vf, texture: { sampleType: 'unfilterable-float', viewDimension: '2d', multisampled: false } }]
           : []),
         ...(maps ? [mapsTableBinding(vf)] : []),
+        ...(statics ? [animClipsBinding(vf)] : []),
       ],
     ],
   });
+}
+
+/** DX-GPUANIM phase 4: the clip table as group 2's ANIM_CLIPS_BINDING, read in the vertex stage (spriteIndexed.js). */
+function animClipsBinding(vf) {
+  return { binding: ANIM_CLIPS_BINDING, visibility: vf, buffer: { type: 'read-only-storage' } };
 }
 
 /** DX-MAPS: the atlas's twin page as group 2's binding 5, read by textureLoad in the fragment (the face pass). */
@@ -157,6 +167,7 @@ export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { keye
   const rows = keyed && poses;
   if (rows) group2.uPoses = POSES_BINDING;
   if (inner) group2.uOpRects = OPAQUE_RECTS_BINDING;
+  if (keyed) group2.uAnimClips = ANIM_CLIPS_BINDING;
   const storage = (binding) => ({ binding, visibility: vf, buffer: { type: 'read-only-storage' } });
   return GpuProgram.from({
     name,
@@ -177,6 +188,7 @@ export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { keye
         ...(keyed ? [storage(4), storage(5), storage(6)] : [storage(4)]),
         ...(rows ? [storage(POSES_BINDING)] : []),
         ...(inner ? [storage(OPAQUE_RECTS_BINDING)] : []),
+        ...(keyed ? [storage(ANIM_CLIPS_BINDING)] : []),
       ],
     ],
   });
@@ -196,7 +208,7 @@ export function instancedSpriteIndexedGpuProgram(GpuProgram, source, fragEntry, 
   source = gbufWordFromStaticsWgsl(source);
   const vf = gpuStageVF();
   const f = gpuStageF();
-  const group2 = { uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uStatics: 4 };
+  const group2 = { uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uStatics: 4, uAnimClips: ANIM_CLIPS_BINDING };
   if (maps) {
     group2.uMaps = 5;
     group2.uMapsLut = MAPS_TABLE_BINDING;
@@ -221,6 +233,7 @@ export function instancedSpriteIndexedGpuProgram(GpuProgram, source, fragEntry, 
         { binding: 4, visibility: vf, buffer: { type: 'read-only-storage' } },
         ...(maps ? [mapsBinding(f), mapsTableBinding(vf)] : []),
         ...(poses ? [{ binding: POSES_BINDING, visibility: vf, buffer: { type: 'read-only-storage' } }] : []),
+        animClipsBinding(vf),
       ],
     ],
   });

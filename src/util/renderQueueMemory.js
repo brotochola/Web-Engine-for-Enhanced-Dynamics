@@ -13,7 +13,7 @@
 import {
   alignToLine, EMIT_DECO_KEYED_BYTES, painterStateLayout, renderQueueMemoryRegions, SWAY_LIST_CAP, WASM_PAGE_BYTES,
 } from './wasmMemoryMap.js';
-import { GPU_PACK_COLUMNS, keyedMarksBytes, keyedSunRegionBytes } from '../render/gpuPackClient.js';
+import { GPU_KEYED_HELD_TEX_WORDS, GPU_PACK_COLUMNS, keyedMarksBytes, keyedSunRegionBytes } from '../render/gpuPackClient.js';
 import { gpuIndexedStaticRows } from '../render/gpuQueueLayout.js';
 
 // The module's import accepts up to 32768 pages (2 GB): wasm/modules.json maxMemoryPages.
@@ -93,7 +93,8 @@ function withKeyedMarksRegion(map, pixiExtra, rows) {
  * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
  */
 function withKeyedHeldTexRegion(map, pixiExtra) {
-  const bytes = pixiExtra && (pixiExtra.keyRows | 0) > 0 ? (pixiExtra.keyRows | 0) * 4 : 0;
+  // DX-GPUANIM phase 4: two words a key (words 6 and 4, the texture's or the animation record's).
+  const bytes = pixiExtra && (pixiExtra.keyRows | 0) > 0 ? (pixiExtra.keyRows | 0) * 4 * GPU_KEYED_HELD_TEX_WORDS : 0;
   const byte = alignToLine(map.bytes);
   const end = bytes > 0 ? alignToLine(byte + bytes) : map.bytes;
   return {
@@ -128,10 +129,9 @@ function withKeyedHeldTexRegion(map, pixiExtra) {
 export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emit = null, stamp = null, sway = null, pixiPack = false, collect = null, painter = null, place = null) {
   const n = maxItems | 0;
   if (n <= 0) return null;
-  const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   const pixiRows = pixiPack ? n : 0;
   const pixiExtra = pixiExtraSpec(emit, n);
-  const map = withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiRows, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra);
+  const map = renderQueueMemoryMap(n, queueBytes, gpuQueueBytes, emit, stamp, sway, pixiPack, collect, painter);
   const base = place ? place.baseByte | 0 : 0;
   if (place) {
     if ((base & 63) !== 0 || base + map.bytes > place.memory.buffer.byteLength) return null;
@@ -261,7 +261,6 @@ function emitLayout(r, entities, rows, customLayers, keyedParticles) {
     lfPrevByte: block(r.emitLfPrev),
     lfMaxCount: r.emitLfPrev.bytes / 8,
     frameByte: r.emitFrame.byte,
-    accumByte: r.emitAccum.byte,
     lastTextureByte: r.emitLastTexture.byte,
     collectorTypeByte: r.emitCollectorType.byte,
     collectorIndexByte: r.emitCollectorIndex.byte,
@@ -271,7 +270,6 @@ function emitLayout(r, entities, rows, customLayers, keyedParticles) {
     frameStartByte: r.emitFrameStart.byte,
     frameWidthByte: r.emitFrameWidth.byte,
     frameHeightByte: r.emitFrameHeight.byte,
-    endsByte: r.emitEnds.byte,
     warnsByte: r.emitWarns.byte,
     foreignByte: r.emitForeign.byte,
     resultsByte: r.emitResults.byte,
@@ -307,7 +305,6 @@ function emitLayout(r, entities, rows, customLayers, keyedParticles) {
     stashYByte: r.emitStashY ? r.emitStashY.byte : -1,
     stashRotCByte: r.emitStashRotC ? r.emitStashRotC.byte : -1,
     stashRotSByte: r.emitStashRotS ? r.emitStashRotS.byte : -1,
-    adobeListByte: r.emitAdobeList ? r.emitAdobeList.byte : -1,
     adobeAssetsByte: r.emitAdobeAssets ? r.emitAdobeAssets.byte : -1,
     adobeAssetsBytes: r.emitAdobeAssets ? r.emitAdobeAssets.bytes : 0,
   };
@@ -364,11 +361,21 @@ function collectLayout(r, collect) {
 
 /** The bytes createRenderQueueMemory's regions take, for a block reserved before the memory is made (Phase 4). */
 export function renderQueueMemoryBytes(maxItems, queueBytes, gpuQueueBytes, emit = null, stamp = null, sway = null, pixiPack = false, collect = null, painter = null) {
+  if ((maxItems | 0) <= 0) return 0;
+  return renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emit, stamp, sway, pixiPack, collect, painter).bytes;
+}
+
+/**
+ * Every region createRenderQueueMemory lays out, from byte 0: wasmMemoryMap's renderQueueMemoryRegions and the regions
+ * added after them (sun frames, the decoration list, E-193's keyed marks, E-361's held textures). The ASan cases place
+ * a memory's regions one by one from it (tests/asan/kernels/preRenderEmit.mjs).
+ * @returns {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }}
+ */
+export function renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emit = null, stamp = null, sway = null, pixiPack = false, collect = null, painter = null) {
   const n = maxItems | 0;
-  if (n <= 0) return 0;
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   const pixiExtra = pixiExtraSpec(emit, n);
-  return withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra).bytes;
+  return withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra);
 }
 
 function stampLayout(r, stamp) {

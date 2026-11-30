@@ -1,6 +1,6 @@
 import WEED from '/src/index.js';
 import { mulberry32 } from '../benchMath.js';
-import { DxCaptureLamp, DxCaptureProp, DxCaptureShade } from './dxCapture/dxCaptureEntities.js';
+import { DxCaptureLamp, DxCaptureProp, DxCaptureShade, DxCaptureWalker } from './dxCapture/dxCaptureEntities.js';
 
 const { Scene, Camera, Sun, Decoration, LAYER_KIND, BLEND_MODES } = WEED;
 
@@ -57,6 +57,12 @@ export const SHADE_LOOK = queryNumber('shadeLook', 0) === 1;
 export const SHADE_ALPHA = queryNumber('shadeAlpha', 1);
 export const SHADE_MESH_ALPHA = queryNumber('shadeMeshAlpha', 1);
 export const DECO = queryNumber('deco', 0) === 1;
+/**
+ * DX-GPUANIM phase 4: `?animated=1` adds 24 animated sprites held on frames of their animations (DxCaptureWalker): the
+ * keyed frames' GPU must draw the frames the CPU picks. `?animated=2` plays them at speeds of their own (a film's).
+ */
+export const ANIMATED = queryNumber('animated', 0) >= 1;
+const ANIMATED_PLAYING = queryNumber('animated', 0) === 2;
 export const DECO_ALPHA = queryNumber('decoAlpha', 1);
 export const DECO_LOOK = queryNumber('decoLook', 0) === 1;
 /** The scene's looks as ?lookPasses= copies (DX-LAYERPASSES): the layer's picture must come out the same. */
@@ -202,6 +208,7 @@ export class DxCaptureScene extends Scene {
       ground: '/demos/img/box_100_100.png',
       barrel1: '/demos/img/bola.png',
     },
+    ...(ANIMATED ? { spritesheets: { civil1: { json: '/demos/img/civil1.json', png: '/demos/img/civil1.png' } } } : {}),
     shaders: {
       dxPass: { webgl: '/tests/bench/stressScenes/shaders/dxPass.frag', webgpu: '/tests/bench/stressScenes/shaders/dxPass.wgsl' },
       dxVignette: { webgl: '/tests/bench/stressScenes/shaders/dxVignette.frag', webgpu: '/tests/bench/stressScenes/shaders/dxVignette.wgsl' },
@@ -213,6 +220,7 @@ export class DxCaptureScene extends Scene {
     [DxCaptureProp, PROPS],
     [DxCaptureLamp, 64],
     [DxCaptureShade, 8],
+    [DxCaptureWalker, 24],
   ];
 
   create() {
@@ -223,6 +231,17 @@ export class DxCaptureScene extends Scene {
     }
     for (let i = 0; i < LIGHTS; i++) {
       DxCaptureLamp.spawn({ x: 80 + rng() * (WORLD_W - 160), y: 80 + rng() * (WORLD_H - 160) + LAMP_SHIFT });
+    }
+    if (ANIMATED) {
+      // Each kind of hold: frames inside the animation, past its end looping (wrapped) and once (held on the last).
+      const animations = ['walk_down', 'slash_left', 'thrust_right', 'spellcast_up', 'shoot_down', 'walk_right'];
+      for (let i = 0; i < 24; i++) {
+        DxCaptureWalker.spawn({
+          x: 60 + (i % 8) * 150, y: 120 + Math.floor(i / 8) * 220,
+          animation: animations[i % animations.length], frame: (i * 5) % 17, loop: i % 3 !== 0, flip: i % 4 === 1,
+          speed: ANIMATED_PLAYING ? 0.1 + 0.05 * (i % 5) : 0,
+        });
+      }
     }
     if (DECO) {
       for (let i = 0; i < 4; i++) {

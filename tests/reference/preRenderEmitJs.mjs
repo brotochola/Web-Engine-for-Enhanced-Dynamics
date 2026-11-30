@@ -1,9 +1,9 @@
 // The JS emit pre-render ran before preRenderEmit.wasm took every queue (E-112, W4a-W4d, W27; close-out group B): the
 // row loop of emitSpriteQueue for every row type, the entities queue's persist path (W4c: the check, the poses-only pass,
-// the remember), the Adobe expansion (_emitAdobePieces) and
-// clocks (advanceAdobeAnimations), as they were in src/workers/preRenderWorker.js. The kernel's parity tests compare it
-// with them: installEmitJs puts it on a pre-render worker, which then emits through this JS while its _emitWasm is null
-// and through its kernel (its own emitSpriteQueue and advanceAdobeAnimations) otherwise.
+// the remember) and the Adobe expansion (_emitAdobePieces), as they were in src/workers/preRenderWorker.js, the frames
+// on DX-GPUANIM's clocks. The kernel's parity tests compare it with them: installEmitJs puts it on a pre-render worker,
+// which then emits through this JS while its _emitWasm is null and through its kernel (its own emitSpriteQueue)
+// otherwise.
 import { AdobeAnimComponent } from '../../src/components/adobeAnimComponent.js';
 import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
@@ -15,6 +15,7 @@ import { Transform } from '../../src/components/transform.js';
 import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
 import { depthFootCode } from '../../src/render/pixelDepth.js';
 import { CAMERA_TYPES, SPRITE_TILE_MODE } from '../../src/util/configDefaults.js';
+import { clockFrame, clockUnits } from '../../src/util/animationClock.js';
 import { LIGHT_GLOW_COMPACT_SPAN, LIGHT_GRADIENT_TEXTURE_RADIUS, lightGlowScale } from '../../src/util/utils.js';
 
 // As in preRenderWorker.js (that module installs its worker when it is imported, so it is not imported here).
@@ -26,8 +27,6 @@ const ANIM_LABEL_TAG = Object.freeze({
     DECORATION: 2,
     BULLET: 3,
 });
-// The frame's step in seconds for _advancePersistFrame, written once per persist frame.
-const PERSIST_DT = new Float64Array(1);
 
 /** Stretch / skip tiling on non-entity queue rows (particles, adobe pieces, …). */
 function clearTileFields(ref, out) {
@@ -124,7 +123,8 @@ function emitSpriteQueue(deltaTime, source) {
     const srAnchorY = SpriteRenderer.anchorY;
     const srAnimState = SpriteRenderer.animationState;
     const srSpritesheetId = SpriteRenderer.spritesheetId;
-    const srAnimSpeed = SpriteRenderer.animationSpeed;
+    const srAnimRate = SpriteRenderer.animationRate;
+    const srAnimStart = SpriteRenderer.animationStart;
     const srLoop = SpriteRenderer.loop;
     const srIsAnimated = SpriteRenderer.isAnimated;
     const srInheritTransformRotation = SpriteRenderer.inheritTransformRotation;
@@ -202,8 +202,6 @@ function emitSpriteQueue(deltaTime, source) {
     const BULLET_TRAIL_MIN_LENGTH_SQ = 0.01;
 
     const frameIndex = this.entityFrameIndex;
-    const frameAccum = this.entityFrameAccumulator;
-    const deltaSeconds = deltaTime / 1000;
     const ref = this._emitRef;
     ref.x = rqX; ref.y = rqY; ref.scaleX = rqScaleX; ref.scaleY = rqScaleY;
     ref.rotC = rqRotC; ref.rotS = rqRotS; ref.alpha = rqAlpha; ref.tint = rqTint;
@@ -367,40 +365,26 @@ function emitSpriteQueue(deltaTime, source) {
 
             if (globalAnimIdx !== undefined) {
                 const animFrameCount = this.animationFrameCount?.[globalAnimIdx] ?? 1;
-                if (frameIndex[idx] >= animFrameCount) {
-                    frameIndex[idx] = 0;
-                }
-
                 if (srIsAnimated[idx] && animFrameCount > 1) {
-                    frameAccum[idx] += deltaSeconds;
-                    const frameDuration = 1 / (srAnimSpeed[idx] * 60);
-
-                    if (frameAccum[idx] >= frameDuration) {
-                        frameAccum[idx] -= frameDuration;
-
-                        const currentFrame = frameIndex[idx];
-                        const isLastFrame = currentFrame >= animFrameCount - 1;
-                        const shouldLoop = srLoop[idx] === 1;
-
-                        if (!shouldLoop && isLastFrame) {
-                            // The last frame of a play-once animation finished showing.
-                            if (this._animEndByType[Transform.entityType[idx]] === 1) {
-                                this._spriteAnimationEnded(idx, animState);
-                            }
-                        } else {
-                            frameIndex[idx] = (currentFrame + 1) % animFrameCount;
-                            // Bounds may change (variable frame sizes)
-                            if (this.frameWidth && this.frameHeight && SpriteRenderer.boundsHalfW && SpriteRenderer.boundsHalfH) {
-                                const texId = (this.animationFrameStart?.[globalAnimIdx] ?? 0) + frameIndex[idx];
-                                const origW = this.frameWidth[texId] || 0;
-                                const origH = this.frameHeight[texId] || 0;
-                                const sx = Math.abs(srScaleX[idx]) || 1; // flip = negative scale
-                                const sy = Math.abs(srScaleY[idx]) || 1;
-                                SpriteRenderer.boundsHalfW[idx] = (origW * sx) * 0.5;
-                                SpriteRenderer.boundsHalfH[idx] = (origH * sy) * 0.5;
-                            }
+                    // DX-GPUANIM: the frame the clock shows now (the kernel's clock_units and sprite_frame); a play-once
+                    // animation holds its last frame.
+                    const units = clockUnits(this._clockNow, srAnimStart[idx], srAnimRate[idx]);
+                    const frame = clockFrame(units, srLoop[idx] === 1, animFrameCount);
+                    if (frame !== frameIndex[idx]) {
+                        frameIndex[idx] = frame;
+                        // Bounds may change (variable frame sizes)
+                        if (this.frameWidth && this.frameHeight && SpriteRenderer.boundsHalfW && SpriteRenderer.boundsHalfH) {
+                            const texId = (this.animationFrameStart?.[globalAnimIdx] ?? 0) + frame;
+                            const origW = this.frameWidth[texId] || 0;
+                            const origH = this.frameHeight[texId] || 0;
+                            const sx = Math.abs(srScaleX[idx]) || 1; // flip = negative scale
+                            const sy = Math.abs(srScaleY[idx]) || 1;
+                            SpriteRenderer.boundsHalfW[idx] = (origW * sx) * 0.5;
+                            SpriteRenderer.boundsHalfH[idx] = (origH * sy) * 0.5;
                         }
                     }
+                } else if (frameIndex[idx] >= animFrameCount) {
+                    frameIndex[idx] = 0;
                 }
 
                 const animStart = this.animationFrameStart?.[globalAnimIdx];
@@ -655,50 +639,6 @@ function emitSpriteQueue(deltaTime, source) {
     return writeCount;
 }
 
-function advanceAdobeAnimations(deltaTime) {
-    if (!AdobeAnimComponent.active) return;
-
-    const deltaSeconds = deltaTime / 1000;
-    if (deltaSeconds <= 0) return;
-
-    const active = AdobeAnimComponent.active;
-    const playing = AdobeAnimComponent.playing;
-    const playbackRate = AdobeAnimComponent.playbackRate;
-    const assetId = AdobeAnimComponent.assetId;
-    const clipId = AdobeAnimComponent.clipId;
-    const time = AdobeAnimComponent.time;
-    const loop = AdobeAnimComponent.loop;
-
-    const adobeEntities = this._frameAdobeEntities;
-    if (!adobeEntities || adobeEntities.length === 0) return;
-
-    for (let n = 0; n < adobeEntities.length; n++) {
-        const i = adobeEntities[n];
-        if (!active[i] || !playing[i]) continue;
-
-        const frameCount = AdobeAnimRegistry.getClipFrameCount(assetId[i], clipId[i]);
-        const frameRate = AdobeAnimRegistry.getClipFrameRate(assetId[i], clipId[i]);
-        if (frameCount <= 0 || frameRate <= 0) continue;
-
-        const duration = frameCount / frameRate;
-        const nextTime = time[i] + deltaSeconds * playbackRate[i];
-
-        if (loop[i]) {
-            time[i] = duration > 0 ? ((nextTime % duration) + duration) % duration : 0;
-        } else if (nextTime >= duration) {
-            time[i] = duration;
-            playing[i] = 0;
-            this._adobeAnimationEnded(i);
-        } else if (nextTime <= 0) {
-            time[i] = 0;
-            playing[i] = 0;
-            this._adobeAnimationEnded(i);
-        } else {
-            time[i] = nextTime;
-        }
-    }
-}
-
 function _setQueueType(ref, out, type, idx) {
     if (ref.type) ref.type[out] = type;
     // E-177: a sprite row's statics key is its entity; every other row's has none.
@@ -818,7 +758,6 @@ function _writeType0PosesOnly(count, collectorType, collectorIndex, collectorY, 
     // Animations advance here too, not only in the full emit: a persist frame skips the
     // sprite rows there, so in a scene whose rows held still every animation froze.
     const animated = SpriteRenderer.isAnimated || null;
-    PERSIST_DT[0] = deltaTime / 1000;
     let others = 0;
     let moved = 0;
     if (stashPx === rqX) {
@@ -877,20 +816,11 @@ function _advancePersistFrame(i, idx) {
     const animFrameCount = this.animationFrameCount?.[globalAnimIdx] ?? 1;
     if (animFrameCount <= 1) return 0;
     const frameIndex = this.entityFrameIndex;
-    const frameAccum = this.entityFrameAccumulator;
-    frameAccum[idx] += PERSIST_DT[0];
-    const frameDuration = 1 / (SpriteRenderer.animationSpeed[idx] * 60);
-    if (!(frameAccum[idx] >= frameDuration)) return 0; // the full emit's test: a NaN clock never advances (N-65)
-    frameAccum[idx] -= frameDuration;
-    const currentFrame = frameIndex[idx];
-    if (SpriteRenderer.loop[idx] !== 1 && currentFrame >= animFrameCount - 1) {
-        // The last frame of a play-once animation finished showing.
-        if (this._animEndByType[Transform.entityType[idx]] === 1) {
-            this._spriteAnimationEnded(idx, animState);
-        }
-        return 0;
-    }
-    frameIndex[idx] = (currentFrame + 1) % animFrameCount;
+    // DX-GPUANIM: the full emit's clock and frame rule (a NaN speed holds the frame, N-65).
+    const units = clockUnits(this._clockNow, SpriteRenderer.animationStart[idx], SpriteRenderer.animationRate[idx]);
+    const frame = clockFrame(units, SpriteRenderer.loop[idx] === 1, animFrameCount);
+    if (frame === frameIndex[idx]) return 0;
+    frameIndex[idx] = frame;
     const animStart = this.animationFrameStart?.[globalAnimIdx];
     if (animStart === undefined) return 0;
     const tex = animStart + frameIndex[idx];
@@ -916,7 +846,7 @@ function _resolveAdobeFrameIndex(entityIndex) {
     const frameCount = AdobeAnimRegistry.getClipFrameCount(assetId, clipId);
     const frameRate = AdobeAnimRegistry.getClipFrameRate(assetId, clipId);
 
-    if (frameCount <= 0 || frameRate <= 0) {
+    if (frameCount <= 0 || !(frameRate > 0)) {
         r.asset = null; r.clipId = 0; r.frameIndex = 0;
         return r;
     }
@@ -927,23 +857,9 @@ function _resolveAdobeFrameIndex(entityIndex) {
         return r;
     }
 
-    const duration = frameCount / frameRate;
-    let time = AdobeAnimComponent.time[entityIndex];
-    if (duration > 0) {
-        if (AdobeAnimComponent.loop[entityIndex]) {
-            time = ((time % duration) + duration) % duration;
-        } else if (time >= duration) {
-            time = duration;
-        } else if (time < 0) {
-            time = 0;
-        }
-    } else {
-        time = 0;
-    }
-
-    let frameIndex = frameCount > 1 ? (time * frameRate) | 0 : 0;
-    if (frameIndex >= frameCount) frameIndex = frameCount - 1;
-    if (frameIndex < 0) frameIndex = 0;
+    // DX-GPUANIM phase 3: the frame its clock shows now (the kernel's adobe_frame, through clock_units and sprite_frame).
+    const units = clockUnits(this._clockNow, AdobeAnimComponent.animationStart[entityIndex], AdobeAnimComponent.animationRate[entityIndex]);
+    const frameIndex = clockFrame(units, AdobeAnimComponent.loop[entityIndex] !== 0, frameCount);
 
     r.asset = asset; r.clipId = clipId; r.frameIndex = frameIndex;
     return r;
@@ -1080,7 +996,6 @@ const JS_METHODS = { _setQueueType, _type0PersistHit, _repairPersistFrame, _reme
 /** Put the JS emit on a pre-render worker: it emits through it while its _emitWasm is null, through its kernel otherwise. */
 export function installEmitJs(worker) {
     const kernelEmit = Object.getPrototypeOf(worker).emitSpriteQueue;
-    const kernelAdvance = Object.getPrototypeOf(worker).advanceAdobeAnimations;
     Object.assign(worker, JS_METHODS);
     // The objects the JS reused frame after frame (pre-render's constructor made them).
     worker._adobeFrameResult = { asset: null, clipId: 0, frameIndex: 0 };
@@ -1099,9 +1014,6 @@ export function installEmitJs(worker) {
     };
     worker.emitSpriteQueue = function emitSpriteQueueEither(deltaTime, source) {
         return this._emitWasm === null ? emitSpriteQueue.call(this, deltaTime, source) : kernelEmit.call(this, deltaTime, source);
-    };
-    worker.advanceAdobeAnimations = function advanceAdobeAnimationsEither(deltaTime) {
-        return this._emitWasm === null ? advanceAdobeAnimations.call(this, deltaTime) : kernelAdvance.call(this, deltaTime);
     };
     return worker;
 }

@@ -27,6 +27,29 @@ export class DxCaptureProp extends GameObject {
   }
 }
 
+/**
+ * DX-GPUANIM phase 4 (`?animated=1`): an animated sprite (civil1) held on frame `frame` of its animation (speed 0: its
+ * clock's start holds the frames run, wrapped when it loops, held on the last when not), mirrored with `flip`, casting a
+ * shadow. On the keyed frames the GPU picks its frame from its record; on a revision before, the CPU's texture. With a
+ * `speed` it plays instead (`?animated=2`, for films), from `frame` frames in.
+ */
+export class DxCaptureWalker extends GameObject {
+  static components = [Collider, SpriteRenderer, ShadowCaster];
+
+  onSpawned(config = {}) {
+    this.collider.shapeType = ShapeType.Circle;
+    this.collider.radius = 12;
+    this.collider.visualRange = 64;
+    this.setSpritesheet('civil1');
+    this.setAnimation(config.animation || 'walk_down', config.loop !== false);
+    this.setScale(config.scale || 2);
+    if (config.flip) this.flipX = true;
+    this.setAnimationSpeed(0);
+    SpriteRenderer.animationStart[this.index] = config.frame | 0;
+    if (config.speed > 0) this.setAnimationSpeed(config.speed);
+  }
+}
+
 /** A black square on the 'shade' MESH layer. Squares overlap: a darker overlap means alpha went per mesh. */
 export class DxCaptureShade extends GameObject {
   static components = [MeshRenderer];

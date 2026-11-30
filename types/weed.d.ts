@@ -1917,8 +1917,8 @@ export declare class GameObject {
   onMessage(name: string, from: number, a: number, b: number, c: number, d: number): void;
   static onMessage?(entityIndex: number, name: string, from: number, a: number, b: number, c: number, d: number): void;
   /**
-   * A play-once animation (setAnimation(name, false)) or an Adobe clip played without loop finished. Animations advance
-   * while drawn, so an off-screen one waits. Runs on a logic worker, the frame after, before the ticks.
+   * A play-once animation (setAnimation(name, false)) or an Adobe clip played without loop finished, on screen or off.
+   * Runs on the logic worker that ticks it, after the ticks.
    */
   onAnimationEnd(name: string): void;
   static onAnimationEnd?(entityIndex: number, name: string): void;
@@ -4396,6 +4396,9 @@ export declare class SpriteRenderer extends Component {
     animationFrame: typeof Uint16Array;
     animationSpeed: typeof Float32Array;
     loop: typeof Uint8Array;
+    animationStart: typeof Uint32Array;
+    animationRate: typeof Float32Array;
+    animationEndSeen: typeof Uint32Array;
     tint: typeof Uint32Array;
     baseTint: typeof Uint32Array;
     alpha: typeof Float32Array;
@@ -4429,6 +4432,21 @@ export declare class SpriteRenderer extends Component {
   static animationFrame: Uint16Array;
   static animationSpeed: Float32Array;
   static loop: Uint8Array;
+  /**
+   * The animation clock's start: the sim ms (30 bits) its frame 0 was shown at, its frozen frames while animationRate is 0.
+   * setAnimation (another animation), setSpritesheet and a spawn restart it; a DirectionalSprite's turn keeps it.
+   */
+  static animationStart: Uint32Array;
+  /**
+   * The animation clock's rate: frames a ms, animationSpeed's rounded to an f16. setAnimationSpeed keeps it (a change of
+   * 1/64 or more re-anchors the clock where the animation is); a raw animationSpeed[i] write does not.
+   */
+  static animationRate: Float32Array;
+  /**
+   * The play-once animation whose end onAnimationEnd told, as its animationStart + 1 (0: none). The logic workers write
+   * it when its clock passes its last frame, drawn or not; one end a play.
+   */
+  static animationEndSeen: Uint32Array;
   static tint: Uint32Array;
   static baseTint: Uint32Array;
   static alpha: Float32Array;
@@ -4551,10 +4569,12 @@ export declare class AdobeAnimComponent extends Component {
     active: typeof Uint8Array;
     assetId: typeof Uint16Array;
     clipId: typeof Uint16Array;
-    time: typeof Float32Array;
     playbackRate: typeof Float32Array;
     loop: typeof Uint8Array;
     playing: typeof Uint8Array;
+    animationStart: typeof Uint32Array;
+    animationRate: typeof Float32Array;
+    animationEndSeen: typeof Uint32Array;
     scaleX: typeof Float32Array;
     scaleY: typeof Float32Array;
     anchorX: typeof Float32Array;
@@ -4574,10 +4594,26 @@ export declare class AdobeAnimComponent extends Component {
   static active: Uint8Array;
   static assetId: Uint16Array;
   static clipId: Uint16Array;
-  static time: Float32Array;
+  /**
+   * The clip's speed: 1 plays it at its own frame rate. Set it with setPlaybackRate or adobeAnimComponent.playbackRate,
+   * which keep the frame where it is; a write to this column alone does not change how fast it plays.
+   */
   static playbackRate: Float32Array;
   static loop: Uint8Array;
+  /** 0 while paused (pause, gotoAndStop). A clip played once that ended stays 1. */
   static playing: Uint8Array;
+  /**
+   * The clip's clock start: the sim ms (30 bits) its frame 1 was shown at, its frozen frames while animationRate is 0.
+   * play, setAsset and gotoAndPlay set it; pause, resume and a playback rate change move it so the frame stays.
+   */
+  static animationStart: Uint32Array;
+  /** The clip's clock rate: frames a ms (frame rate × playbackRate, rounded to an f16), 0 while paused. */
+  static animationRate: Float32Array;
+  /**
+   * The clip played once whose end onAnimationEnd told, as its animationStart + 1 (0: none). The logic workers write
+   * it when its clock passes its last frame, drawn or not; one end a play.
+   */
+  static animationEndSeen: Uint32Array;
   static scaleX: Float32Array;
   static scaleY: Float32Array;
   /** bit 0 flipX, bit 1 flipY; the flip is the sign of scaleX / scaleY. Use GameObject.flipX / flipY. */
@@ -4609,14 +4645,19 @@ export declare class AdobeAnimComponent extends Component {
   static gotoAndPlay(index: number, frameNum: number): void;
   static pause(index: number): void;
   static resume(index: number): void;
+  /** Play at playbackRate times the clip's frame rate from the frame it shows (a change under 1/64 keeps the clock). */
+  static setPlaybackRate(index: number, playbackRate: number): void;
   /** The clip's frames, 0 without one. */
   static frameCount(index: number): number;
-  /** The 1-based frame its time shows (wrapped when it loops, held at its ends when not); 0 without a clip. */
+  /** The 1-based frame its clock shows now (wrapped when it loops, held on the last when not); 0 without a clip. */
   static currentFrame(index: number): number;
   get assetName(): string;
   get clipName(): string;
   get frameCount(): number;
   get currentFrame(): number;
+  /** The clip's speed; setting it is setPlaybackRate. */
+  get playbackRate(): number;
+  set playbackRate(value: number);
   get anchorX(): number;
   set anchorX(value: number);
   get anchorY(): number;

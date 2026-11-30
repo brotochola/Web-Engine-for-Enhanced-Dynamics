@@ -150,7 +150,7 @@ test('the shadow WGSL forms read the statics by key and keep what each pass stre
     assert.equal(/^  let aInstLight = /m.test(out), form !== 'stampRows', `${form}: the light`);
     // DX-SHADOW3D (plan §17.2): a caster row's frame, when it carries one, replaces the sprite's and mirrors it.
     const rows = form !== 'sun';
-    assert.equal(out.includes('let aInstTexId = select(bitcast<f32>(weedS1.z), abs(aInstFrame) - 1.0, aInstFrame != 0.0);'), rows, `${form}: the row's frame`);
+    assert.equal(out.includes('let aInstTexId = select(weedAnimTex(weedS1), abs(aInstFrame) - 1.0, aInstFrame != 0.0);'), rows, `${form}: the row's frame`);
     assert.equal(out.includes('select(abs(weedScale.x), -abs(weedScale.x), aInstFrame < 0.0)'), rows, `${form}: its mirror`);
   }
   assert.throws(() => spriteIndexedWgsl(shippedShadowWgsl), /TileUniforms|tintBits/, 'the sprite form refuses the shadow WGSL');

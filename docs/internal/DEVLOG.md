@@ -6,6 +6,80 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 30 November 2026 (towards midnight) — The Graphics Card Counts the Frames
+
+**Phase 4: the GPU picks the frame.** On the fast path (keyed frames), each sprite's settings live on the graphics
+card and only changes go up. Until now an animation's step was such a change: a few thousand sprites a frame in
+Predator sent their new frame number to the card. Now the card gets the animation itself once (when it started, how
+fast, which clip, whether it loops) and works out the frame on its own, at the same time the CPU used for that picture.
+Only a restart or a real speed change goes up. In Predator's big battle that halved what the pack marks and sends: 2 200
+marks a frame instead of 4 800, and the whole upload of the keyed sprites 0.3 to 0.5 ms quicker a frame on the Radeon,
+on WebGL and WebGPU alike. Pictures of held frames came out identical to the CPU's, pixel for pixel, on both graphics
+cards and both backends.
+
+**The bug the owner caught.** Watching the measurement, the owner saw shots turn into long stretched sprites. Only
+sprite rows wrote the new animation column; a bullet's trail that landed in a slot a sprite had used kept that sprite's
+animation, and the card drew a civilian stretched along the trail. My test scenes had no shots, and my own film of the
+battle showed the shapes, which I took for police cars tumbling. The pack now reads the animation only for the
+entities' slots, whatever another slot holds.
+
+**Writing less.** Writing the animation on every row made the pre-render's emit 13 % slower: that loop is bound by its
+writes to memory. The card only needs a sprite's animation when the sprite's settings go up anyway, so the emit now
+writes it only then, a few thousand rows out of 37 000. The emit's cost fell to 3–5 %, about 1 % of pre-render's frame
+in Predator.
+
+## Monday 30 November 2026 (later still) — Twenty Thousand Clips Nobody Winds
+
+**Phase 3: Adobe Animate characters on the same clock.** Every Adobe character kept a clip time that pre-render pushed
+forward each frame, all 20 000 of them in the Adobe demo, on screen or not. Now a clip has a start and a rate like any
+sprite, and its frame is worked out only when its pieces are laid out for drawing. Pause, resume, `gotoAndStop` and
+the playback rate move the start so the picture does not jump; a game that sets the rate every tick (the digger in
+mamushka, the platformer's player) only moves it when the rate really changes. The clip's end is found by the logic
+workers, like a sprite's, so the engine's special "animation ended" message is gone.
+
+**A cull that knew the size.** The Adobe characters were culled by their clip's bounds without their scale. In the demo
+they are drawn smaller than their bounds, so about 850 of them out of view were still laid out every frame; one drawn
+larger could vanish at the screen's edge while part of it showed. The cull now uses the bounds' radius at the
+character's scale, which also covers any rotation. Pre-render in the demo at its widest zoom went from 8.8 to 7.4 ms a
+frame (−14.7 %), −11.8 % per queue row once the 4.7 % fewer rows are taken out.
+
+## Monday 30 November 2026 (late night) — An Ending Nobody Has to Watch
+
+**Phase 2: the logic workers notice when an animation ends.** A play-once animation used to end when pre-render drew
+its last frame, so a soldier who died off screen finished dying only when the camera came back to him. With the clock
+from phase 1 the end is just a time: the logic worker that ticks the entity checks, after the ticks, whether the
+animation's clock is past its last frame, and calls `onAnimationEnd` then, drawn or not. Pre-render no longer keeps a
+list of ends, nor a table per entity to avoid telling one twice.
+
+**Once, and only once.** Each sprite keeps the start of the play whose end it already told. Another animation means
+another start, so it ends again; a speed change moves the start but carries that mark with it, so a soldier whose walk
+speed changes every tick hears his end one time. Two workers that both see an entity (a list moved it between their
+reads) agree through a compare-and-swap. One surprise from the clock: a looping walk set to play once had already run
+for a long time, so it jumped to its last frame and ended at once. Now it finishes the cycle it is in.
+
+## Monday 30 November 2026 (night) — Animations on a Clock
+
+**The plan.** The LPC generator fork I keep for my characters grew a GPU mode in its benchmark: 16 bytes a character
+on the GPU, one clock uniform a frame, and the vertex shader picks each character's frame and lays out its pieces. On
+the GTX 1650, 20 000 characters cost the CPU 0.7 ms a frame against 24 ms for Pixi with a particle per piece. WeedJS
+gets the same idea in phases (`GPU_ANIMATION_PLAN.md`, DX-GPUANIM): one clock for every animation, then the frame
+picked on the GPU, then Adobe Animate and `.lpc` characters expanded on the GPU.
+
+**Phase 1: a sprite's frame is a time, not a counter.** Until now pre-render kept a little accumulator per sprite and
+moved it one frame at most each time it drew that sprite. A sprite off screen stood still, a play-once animation that
+ended off screen never ended, and a sprite in two layers ran twice as fast. Now each sprite has a start and a rate,
+and its frame is how many frames fit in the time since the start. Nothing advances: the frame is worked out when
+something draws it. `setAnimation` to another animation starts it at frame 0; a DirectionalSprite turning keeps its
+walk cycle where it was; `setAnimationSpeed` moves the start so the frame on screen does not jump, and ignores changes
+under 1/64, which Predator's walkers make every tick.
+
+**Where the start lives mattered more than the arithmetic.** My first version kept the start in pre-render, which
+checked each frame whether the animation or the speed had changed: the emit kernel got 14 % slower. Packing it in one
+cache line a sprite, moving the rare path out of line, caching the frame: still 7 to 12 % slower, even when nothing
+changed, because the code for the rare case sat in the hot loop. So the setters keep the start and the rate, and the
+emit only reads two columns, as the old accumulator did: 3.4 % slower in the kernel, 1.7 % on pre-render in the scene
+of 100 000 animated sprites. It also means the two numbers the GPU will need are already sitting in the component.
+
 ## Monday 30 November 2026 (evening) — The Halo Was Three Things
 
 **A person's edge is all person.** The line round each person at night came first from their own outline. A pixel that

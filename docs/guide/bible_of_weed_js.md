@@ -218,7 +218,7 @@ Each hook has two forms. The method runs on the entity's instance (`this`). The 
 | `onScreenExit()` | `static onScreenExit(entityIndex)` | `CameraInOutListener` | The camera's view no longer holds it. Runs on a logic worker, after its tick (after the ticks for a type without tick()). |
 | `onGotShot(damage, hitX, hitY, ownerId, shooterEntityType)` | `static onGotShot(entityIndex, damage, hitX, hitY, ownerId, shooterEntityType)` |  | A BulletPool bullet hit this entity: the damage, where, the shooter and its entity type. Runs on a logic worker, at the start of its frame. |
 | `onMessage(name, from, a, b, c, d)` | `static onMessage(entityIndex, name, from, a, b, c, d)` |  | A message from sendTo or scene.sendToEntity (the scene lists its name in static messages); from is the sender's index, -1 for the scene. Runs on a logic worker, the frame after it was sent, before the ticks. |
-| `onAnimationEnd(name)` | `static onAnimationEnd(entityIndex, name)` |  | A play-once animation (setAnimation(name, false)) or an Adobe clip played without loop finished. Animations advance while drawn, so an off-screen one waits. Runs on a logic worker, the frame after, before the ticks. |
+| `onAnimationEnd(name)` | `static onAnimationEnd(entityIndex, name)` |  | A play-once animation (setAnimation(name, false)) or an Adobe clip played without loop finished, on screen or off. Runs on the logic worker that ticks it, after the ticks. |
 | `onDirectionChanged(direction)` | `static onDirectionChanged(entityIndex, direction)` | `DirectionalSprite` | The direction its DirectionalSprite draws changed (and once when it draws its first): the sheet's name of it. Runs on a logic worker, after the ticks. |
 <!-- END entity hooks -->
 
@@ -704,7 +704,7 @@ scene.sendToEntity(heroIndex, 'heal', 25);          // from the scene: from = -1
 - Names must be in the scene's `static messages` (every worker maps them to the same id); an unknown name throws and says what to add. A class with `onMessage` in a scene without `static messages` gets a warning at load.
 - Payload: up to four numbers. Nothing is allocated to send or deliver. Each logic worker's inbox holds `logic.maxMessages` (default 4096) between two frames; a full inbox warns once and drops.
 - A message to an entity that despawns before delivery is dropped, even if a new entity took its index.
-- The inboxes exist only when some type defines `onMessage` (or `onAnimationEnd`); otherwise `sendTo` warns once and does nothing.
+- The inboxes exist only when some type defines `onMessage`; otherwise `sendTo` warns once and does nothing.
 - `emit(name, data)` goes to the main thread by `postMessage` (`data` is structured-cloned): for rare events (died, level won), not every frame. `scene.on` returns a function that removes the listener.
 - By index, with no instance: `GameObject.sendTo(from, to, name, a, b, c, d)`, `GameObject.emit(i, name, data)` and `GameObject.sendMessageToScene(i, data)` send what the methods send (the listener gets entity `i` and its class's name).
 
@@ -721,7 +721,7 @@ onAnimationEnd(name) {
 }
 ```
 
-Spritesheet animations call it after their last frame has shown; an Adobe clip played without loop (`adobeAnimComponent.play(name, false)`) when it reaches its end. It runs on the logic worker that owns the entity, the frame after, once per play. Animations advance while the sprite is drawn, so an off-screen one ends when it is back on screen. It travels on the same inboxes as `sendTo` (they exist when a type defines `onMessage` or `onAnimationEnd`); `static messages` is not needed for it.
+Spritesheet animations and Adobe clips played without loop (`adobeAnimComponent.play(name, false)`) call it once their last frame has had its time, on screen or off (a frame comes from the time since the animation started, at its speed): on the logic worker that ticks the entity, after that frame's ticks, once per play. A speed change (`setAnimationSpeed`, `adobeAnimComponent.playbackRate`) moves the end, and a paused clip waits; a looping sprite animation set to play once (`setAnimation` with the animation it plays and `false`, or `setAnimationLoop(false)`) finishes the cycle it is in first. `static messages` is not needed for it.
 
 ### Sprites drawn from several directions (`DirectionalSprite`)
 
