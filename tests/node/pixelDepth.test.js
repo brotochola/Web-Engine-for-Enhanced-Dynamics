@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  FLOOR_MARK_BIAS,
   PIXEL_DEPTH_MARGIN,
   WHOLE_PIXEL_TEXEL_PX,
   pixelDepthFragment,
@@ -117,6 +118,47 @@ test('N-480: the opaque pass draws each pixel whole, the edge pass blends, in bo
     [0.2 * k, 0.5 * k, 0.9 * k, k].forEach((v, i) => assert.ok(Math.abs(out[i] - v) < 1e-12, `t ${t}, k ${k}`));
   }
   assert.deepEqual(wholePixel([0.3, 0.2, 0.1, 0], -1), [0.3, 0.2, 0.1, 0]);
+});
+
+// N-482: the floor mark's program (lightEdges.js): the rows the face map writes as the floor (no entity id, not unshaded,
+// no maps, no face) at the opaque pass's depth for them less FLOOR_MARK_BIAS: more than a 24-bit depth's step (so the
+// pixel itself passes a less test against its own depth), under two painter steps (so what stands in front at the same
+// floor place does not). Such a row has no heights, so the vertex writes that depth (its formula the pixel's, on the flat
+// vFootFloor, or with faces the vertex-depth program's) and sends every other row away; the pixel only cuts at 0.5 and
+// writes no depth, so the early depth test holds. Both languages; it needs the words.
+test('N-482: the floor mark keeps the rows lit as the floor, the vertex writing their depth less a hair, in both languages', () => {
+  const vert = shader('instancedSprite.vert.glsl');
+  const frag = shader('instancedSprite.frag.glsl');
+  assert.ok(FLOOR_MARK_BIAS > 1 / 16777215 && FLOOR_MARK_BIAS < 2 / 8388608, 'between a depth step and two painter steps');
+  assert.match(pixelDepthVertex(vert, { gbuf: true }), /flat out float vFootFloor;/);
+  for (const faces of [false, true]) {
+    const v = pixelDepthVertex(vert, { gbuf: true, faces, cull: 'floorMark' });
+    assert.match(v, /if \(\(fmWord & 65535u\) != 0u \|\| \(\(fmWord >> 21u\) & 1u\) != 0u \|\| twinHas\(vMapsWin\) \|\| twinUnshaded\(vMapsWin\)\n\s*\|\| \(aInstTileInv == vec2\(0\.0\) && aInstTileOff\.x != 0\.0\)\) \{\n\s*gl_Position = vec4\(2\.0, 2\.0, 2\.0, 1\.0\);/);
+    assert.ok(v.includes('bool twinHas(vec4 win)'), 'the frame\'s marks declared');
+    // The opaque pass's own formula for the row (its pixel's: gl_FragDepth), less the bias, through clip space.
+    const opaque = pixelDepthFragment(frag, { gbuf: true, faces });
+    assert.match(opaque, /flat in float vFootFloor;/);
+    const formula = /gl_FragDepth = \(([\s\S]*?)\);\n/.exec(opaque)[1];
+    assert.ok(v.includes(`gl_Position.z = ((${formula}) - 1.78813934326171875e-7) * 2.0 - 1.0;`), `faces ${faces}: the pixel's formula`);
+    assert.ok(v.includes(`float u = clamp((${faces ? 'depthFloor' : 'vFootFloor'} - uDepth.z) * uDepth.w, 0.0, 1.0);`));
+    assert.ok(!v.includes('if (!twinHeights(vMapsWin)) gl_Position'), 'no other cull');
+    assertBalanced(v, `floor mark vertex faces ${faces}`);
+  }
+  const mark = pixelDepthFragment(frag, { floorMark: true });
+  assert.ok(mark.includes('if (texture(uTexture, weedUv()).a * abs(vColor.a) < 0.5) discard;'));
+  assert.ok(!mark.includes('gl_FragDepth') && !mark.includes('weedTexelRate'), 'no depth of its own, its colour not written');
+  assert.throws(() => pixelDepthFragment(frag, { floorMark: true, edge: true }), /floor mark/);
+  assert.throws(() => pixelDepthVertex(vert, { cull: 'floorMark' }), /floor mark/);
+  for (const faces of [false, true]) {
+    const w = pixelDepthWgsl(shader('instancedSprite.wgsl'), { gbuf: true, faces, cull: 'floorMark' });
+    assert.match(w, /\|\| \(all\(aInstTileInv == vec2<f32>\(0\.0\)\) && aInstTileOff\.x != 0\.0\)\) \{\n\s*out\.position = vec4<f32>\(2\.0, 2\.0, 2\.0, 1\.0\);/);
+    assert.match(w, /out\.position\.z = \([\s\S]*?\) - 1\.78813934326171875e-7;/);
+    assert.match(w, /fn mainFragFloorMark\(in: VertexOut\) -> @location\(0\) vec4<f32> \{\n  let c = mainFragColor\(in\);/);
+    assert.ok(!/fn mainFrag\(in: VertexOut\)|fn mainFragEdge\(/.test(w), 'the mark\'s entries alone');
+    assertBalanced(w, `floor mark WGSL faces ${faces}`);
+  }
+  assert.ok(!pixelDepthWgsl(shader('instancedSprite.wgsl'), { gbuf: true }).includes('FloorMark'), 'none without the cull');
+  assert.throws(() => pixelDepthWgsl(shader('instancedSprite.wgsl'), { cull: 'floorMark' }), /floor mark/);
 });
 
 // E-378: with a nearest atlas (no mipmaps) a plain frame's texel alphas are 0 or 128/255 and up, so at a tint alpha of 1
