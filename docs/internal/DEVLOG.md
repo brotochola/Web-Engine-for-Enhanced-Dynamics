@@ -38,8 +38,9 @@ floor is one big decoration got a dark bevel round every wall. The way that keep
 decorations as floor for the light only, in a draw of their own, which is still to do (N-482).
 
 **Grass and barns at the people's scale.** The grass pictures were five times too big for the LPC people, so they are a
-fifth of the size now and Predator draws them at about the people's waist. The barn was a giant: Predator has its own
-copy at half the size with half the views, and every barn is turned its own way, its shadow and its walls turned with it.
+fifth of the size now and Predator draws them at about the people's waist. The barn stays as big as it was, but its
+picture is at half the resolution, drawn twice as large, with half the views: a quarter of the atlas space and video
+memory. Every barn is turned its own way, its shadow and its walls turned with it.
 
 **The contact ring fits the scene.** Every physics scene got room for 65 536 contact events between a physics step and
 the logic workers reading them. A fresh Predator battle at crowd 2.5 filled 90 % of it in its first step, because its
