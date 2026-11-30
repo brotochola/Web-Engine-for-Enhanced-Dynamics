@@ -495,6 +495,16 @@ numbers.
     pre-render at Predator (R-1100): about 1 % of its `STEP_MS`, under the 3 % hygiene bar.
 
 ### Phase 5 — clip tables and `.lpc` on the CPU path
+**Handoff (2026-11-30).** Phases 1–4 are on main (merge f39b261f; records R-2208 to R-2212). Start phase 5 in a fresh
+session on a new branch from main:
+- The owner's export: `d:\temp\character_male_2026-11-30T23-14-02.lpc` (zip version 2, see "Reference material"; 97
+  actions expected). Copy it under `tests/fixtures/` with its credits, as the fixture.
+- Read first: this phase, "The design" (clips, record, clock), "Ground, altitude and maps", and the fork files in
+  "Reference material" (sparse clone command there). Skip phases 1–4's details: they are built.
+- New public names (the `.lpc` component, `play`, `onAnimationEvent`, `getAnimationPoint`, the `static assets` key)
+  need the owner's OK before the merge.
+- Token budget: Sonnet agents for mechanical reads and test-fake updates; verify by risk (suites always, pictures only
+  for what draws differently); short docs.
 - **New modules:**
   - `src/core/animationClips.js`: a port of `gpu-crowd-pack.ts`, with layers naming texture ids and global indices;
   - `src/core/lpcFile.js`: `decodeLpc`: read the zip's central directory, inflate each entry with
