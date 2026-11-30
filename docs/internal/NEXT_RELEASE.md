@@ -22,12 +22,31 @@ Since v0.16.0:
   clock passes its last frame, found by the logic workers, not by pre-render's emit.
   - An off-screen sprite's end comes when it ends, not when the sprite is next drawn.
   - It runs on the logic worker that ticks the entity, after that frame's ticks (it came the frame after, before the
-    ticks, on the worker `entity % workers`). An Adobe clip's end is unchanged until phase 3.
+    ticks, on the worker `entity % workers`).
   - Once a play: `SpriteRenderer.animationEndSeen` holds the start of the play it told (saved with the others). A speed
     change moves the end and never tells it twice.
   - A looping animation set to play once (`setAnimation` with the animation it plays and `false`, or
     `setAnimationLoop(false)`) finishes the cycle it is in, then ends. With phase 1's clock it would have jumped to its
     last frame and ended at once.
+
+- **Adobe Animate clips follow the same clock** (DX-GPUANIM phase 3). A clip's frame is the time since it started at
+  its frame rate times `playbackRate` (`AdobeAnimComponent.animationStart`, `animationRate`); pre-render no longer
+  advances every clip each frame.
+  - `AdobeAnimComponent.time` is gone. `currentFrame` reads the clock; `gotoAndStop`, `gotoAndPlay`, `pause` and
+    `resume` set it.
+  - `this.adobeAnimComponent.playbackRate = x` and the new `AdobeAnimComponent.setPlaybackRate(i, x)` keep the frame
+    where it is and ignore changes under 1/64. Writing the column (`AdobeAnimComponent.playbackRate[i] = x`) no longer
+    changes the speed.
+  - A playback rate of 0 or less holds the frame: a negative rate no longer plays a clip backwards.
+  - `playing` means "not paused": a clip played once that ended stays 1 (it went to 0).
+  - `onAnimationEnd` for a clip comes like a sprite's: on time, on screen or off, on the logic worker that ticks the
+    entity, after its ticks (`AdobeAnimComponent.animationEndSeen`). A paused clip's end waits for `resume`.
+  - A type with only `onAnimationEnd` no longer creates the message inboxes; they exist for `onMessage`.
+  - A character drawn larger than its clip (`scaleX`, `scaleY` over 1) or turned is culled by its scaled, turned
+    bounds: it no longer disappears near the screen's edge while part of it shows.
+  - Saves hold the new columns. One made before loads with the schema warning, and its clips hold their first frame
+    until the game plays them again (`play`, `setAsset`, `gotoAndPlay`).
+  - The pre-render panel's "Adobe" time is now the Adobe characters' cull and collect (inside "Collect").
 
 - **Neighbour aggregates from the spatial grid** (E-199): a class sets `static neighborAggregates` (`separation`,
   `cohesion` with an optional average velocity, `nearest` up to 16, each filtered by `ofType`) and reads the results as

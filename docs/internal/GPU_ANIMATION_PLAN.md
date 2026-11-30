@@ -419,6 +419,21 @@ numbers.
   inactive entity and a type without the hook.
 
 ### Phase 3 — Adobe on the rule (2c), then delete the emit's clock
+**Built on `dx/gpuanim`.**
+- `AdobeAnimComponent` holds the anchor (`animationStart`, `animationRate`, `animationEndSeen`); `time` is gone and
+  `playing` means "not paused" (the rate is 0 while it is 0). `play`, `setAsset`, `gotoAndStop`/`gotoAndPlay`,
+  `pause`/`resume` and the new `setPlaybackRate` (and the facade's `playbackRate` setter) keep it, through
+  `clockRetimeRaw` (the 1/64 skip). The rate is `clockRawFps(frameRate, playbackRate)` as an f16.
+- `adobe_advance`, its list region (`emitAdobeList`), the JS advance and the kernel's `js_fmod`/`js_toint32` are gone;
+  `adobe_frame` takes the frame from `clock_units` and `sprite_frame`.
+- The cull: `sqrt(halfW² + halfH²) × max(|scaleX|, |scaleY|)` round the pivot.
+- Ends: `_adobeEndAt` in phase 2's scan (types with an `AdobeAnimComponent` get entries with `adobe: true`).
+  `MESSAGE_ANIMATION_END` and `Messages.sendSystem` are gone; the inboxes exist for `onMessage` only.
+- `ADOBE_MS` (its slot is fixed) now times the Adobe cull and collect, nested in `COLLECT_MS`.
+- The accumulator regions `emitFrame` and `emitLastTexture` stay: the sprites' frame readers (persist, sun and lamp
+  frames, the foot line) read them.
+- Measured (R-2211): adobeAnimateScene at the minimum zoom, phase 2 against phase 3, 4 pairs, Chrome on the GTX 1650:
+  pre-render 8.775 → 7.371 ms (−14.7 %, 0/4 worse); 4.7 % fewer queue rows (the cull now scales), −11.8 % a row.
 - The `AdobeAnimComponent` record replaces `time` and `playing`. `currentFrame`, `gotoAndStop` (frozen), `pause` and
   `resume` map to it.
 - `adobe_advance` goes. `adobe_root` takes the frame from the rule.

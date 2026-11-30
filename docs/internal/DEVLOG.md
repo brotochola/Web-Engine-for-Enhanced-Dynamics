@@ -6,6 +6,21 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 30 November 2026 (later still) — Twenty Thousand Clips Nobody Winds
+
+**Phase 3: Adobe Animate characters on the same clock.** Every Adobe character kept a clip time that pre-render pushed
+forward each frame, all 20 000 of them in the Adobe demo, on screen or not. Now a clip has a start and a rate like any
+sprite, and its frame is worked out only when its pieces are laid out for drawing. Pause, resume, `gotoAndStop` and
+the playback rate move the start so the picture does not jump; a game that sets the rate every tick (the digger in
+mamushka, the platformer's player) only moves it when the rate really changes. The clip's end is found by the logic
+workers, like a sprite's, so the engine's special "animation ended" message is gone.
+
+**A cull that knew the size.** The Adobe characters were culled by their clip's bounds without their scale. In the demo
+they are drawn smaller than their bounds, so about 850 of them out of view were still laid out every frame; one drawn
+larger could vanish at the screen's edge while part of it showed. The cull now uses the bounds' radius at the
+character's scale, which also covers any rotation. Pre-render in the demo at its widest zoom went from 8.8 to 7.4 ms a
+frame (−14.7 %), −11.8 % per queue row once the 4.7 % fewer rows are taken out.
+
 ## Monday 30 November 2026 (late night) — An Ending Nobody Has to Watch
 
 **Phase 2: the logic workers notice when an animation ends.** A play-once animation used to end when pre-render drew
