@@ -41,6 +41,8 @@ test('an animated sprite keeps animating in a scene where nothing else changes',
     let frame = w.entityFrameIndex[0];
     let gen = w._staticGen;
     for (let f = 0; f < 60; f++) {
+      // DX-GPUANIM: the frames come from the clock (update() reads it from Time.simNowMs; here it is set by hand).
+      w._clockNow = Math.floor((f * 1000) / 60);
       w._renderableCount = 0;
       w._bindCollectPoses();
       w.collectRenderable(0, 0);

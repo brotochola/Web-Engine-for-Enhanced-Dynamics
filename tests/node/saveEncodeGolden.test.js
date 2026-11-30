@@ -12,6 +12,8 @@ import { entityTable, tableField } from '../helpers/saveTable.mjs';
 // (format 5: every value an f64 behind its field's name, entity by entity) to 16 988; size and hash re-taken. N-303
 // CR-33 (format 9) dropped META's layout hint nothing read: 16 988 -> 16 982; size and hash re-taken. E-353:
 // RigidBody.speed left ARRAY_SCHEMA (Box2D's state channel, derived, not saved): 16 982 -> 16 822; size and hash re-taken.
+// DX-GPUANIM: SpriteRenderer.animationStart, each sprite's animation stamp on the sim clock (a load goes on from the
+// saved time, so the stamp keeps its meaning): 16 822 -> 17 014; size and hash re-taken.
 
 function payloadOf(entities) {
   return {
@@ -27,10 +29,10 @@ function payloadOf(entities) {
 test('a fixed population saves to the same bytes as before', () => {
   const entities = collectSerializableEntities(savePopulation(24, 0x5a7e));
   const bytes = encodeBinarySaveBody(payloadOf(entities));
-  assert.equal(bytes.length, 16822);
+  assert.equal(bytes.length, 17014);
   assert.equal(
     createHash('sha256').update(bytes).digest('hex'),
-    'f45dbe7cceb81e0fb41a159105b5d5f0b36f51148e88227f6458ba6887dec6db',
+    'f2ed1bad62ed9362898445e4390b2a2541a630432f77d9ab2e2b3b3cb1fb9a99',
   );
 });
 

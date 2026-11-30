@@ -35,6 +35,7 @@ import { EMIT_ADOBE_IN, EMIT_ADOBE_NONE, EMIT_DECLINED, EMIT_PRESORTED } from '.
 import { bindPainterRadix, createWasmPainterState } from '../../src/render/painterRadixClient.js';
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
+import { CLOCK_MASK } from '../../src/util/animationClock.js';
 import { radixSortIndicesBySortKey } from '../reference/painterJs.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -43,6 +44,8 @@ const ROOTS = 200; // entities 0 … 199 carry AdobeAnimComponent, the rest spri
 const DECOS = 120;
 const POOL = 64;
 const DT = 1000 / 60;
+/** DX-GPUANIM: the sprite clock's time at frame 0. */
+const CLOCK0 = 424242;
 const FRAMES = 12;
 
 function rng(seed) {
@@ -314,8 +317,10 @@ async function setup({
     sr.animationSpeed[i] = 0.2 + r() * 0.8;
     sr.loop[i] = i % 13 === 0 ? 0 : 1;
     worker.entityFrameIndex[i] = i % 8;
-    worker.entityFrameAccumulator[i] = r() * 0.1;
+    // DX-GPUANIM: each sprite's clock from a stamp up to 2 s back; its anchor is made on the first frame.
+    sr.animationStart[i] = (CLOCK0 - ((r() * 2000) | 0)) & CLOCK_MASK;
   }
+  worker._clockNow = CLOCK0;
   const a = AdobeAnimComponent;
   for (let i = 0; i < ROOTS; i++) {
     a.active[i] = 1;
@@ -385,6 +390,8 @@ async function setup({
 
   /** Frame f's poses and clocks, the same calls on both runs. */
   const prepare = (f) => {
+    // DX-GPUANIM: frame f's clock time, the same for both sides.
+    worker._clockNow = (CLOCK0 + Math.floor(f * DT)) & CLOCK_MASK;
     const fr = rng(seed * 1000 + f);
     for (let q = 0; q < count; q++) {
       stash.x[q] = fr() * 4000;
@@ -399,8 +406,8 @@ async function setup({
   const queueBytes = new Uint8Array(m.buffer, m.layout.queueAByte, computeBufferSize(maxItems));
   // What either side may write, and what neither may: the collector, its stash, the persist rows.
   const state = [
-    worker.entityFrameIndex, worker.entityFrameAccumulator, worker.entityLastTextureId,
-    SpriteRenderer.boundsHalfW, SpriteRenderer.boundsHalfH, a.time, a.playing,
+    worker.entityFrameIndex, worker.entityAnchorRate, worker.entityAnchorStart, worker.entityAnchorPlay,
+    worker.entityLastTextureId, SpriteRenderer.boundsHalfW, SpriteRenderer.boundsHalfH, a.time, a.playing,
     worker._renderableType, worker._renderableIndex, worker._renderableY, stash.x, stash.y, stash.rc, stash.rs,
     ...worker._persistType, ...worker._persistEntity, ...worker._persistFrame, ...worker._persistAnim,
   ];

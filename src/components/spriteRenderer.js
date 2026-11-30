@@ -7,6 +7,7 @@ import { SPRITE_TILE_MODE } from '../util/configDefaults.js';
 import { staticSceneryChangedAt as staticSceneryChangedAtImport } from '../core/staticScenery.js';
 import { GBUF_FLAGS, SPRITE_NORMALS, SPRITE_NORMALS_NAMES } from '../render/gbufWord.js';
 import { SETTER_ARGS as SETTER_ARGSImport } from '../core/setterArgs.js';
+import { clockNow } from '../util/animationClock.js';
 import {
   HAS_SPRITE as HAS_SPRITEImport,
   HAS_MESH as HAS_MESHImport,
@@ -92,6 +93,10 @@ export class SpriteRenderer extends Component {
     animationFrame: Uint16Array, // Current frame within the animation
     animationSpeed: Float32Array, // Frames per 1/60 s (0.2 = 12 fps, 1 = 60 fps); spawn sets DEFAULT_ANIMATION_SPEED
     loop: Uint8Array, // 0 = no loop, 1 = loop
+    // DX-GPUANIM: when its animation started, on the sim clock (src/util/animationClock.js clockNow: ms in 30 bits).
+    // setAnimation (a new animation), setSpritesheet and spawn stamp it; a DirectionalSprite's turn keeps it. Pre-render's
+    // clock takes the frames from it: frame 0 at the stamp, then animationSpeed's frames a second.
+    animationStart: Uint32Array,
 
     // Visual effects
     tint: Uint32Array, // Color tint (0xFFFFFF = white/normal) - modified by lighting
@@ -1120,6 +1125,8 @@ export function setSpritesheetAt(i, bits, spritesheetName) {
     return;
   }
   SpriteRenderer.spritesheetId[i] = spritesheetId;
+  // DX-GPUANIM: a sheet's animation starts at its frame 0.
+  SpriteRenderer.animationStart[i] = clockNow();
   // DX-DIRSPRITE: the animation it asked for, from the new sheet's table.
   if ((bits & HAS_DIRECTIONAL) !== 0) DirectionalSprite.resolve(i);
 
@@ -1211,6 +1218,8 @@ export function setAnimationAt(i, bits, animationName, loop) {
   const loopFlag = loop ? 1 : 0;
   if (SpriteRenderer.animationState[i] === animIndex && SpriteRenderer.loop[i] === loopFlag) return;
 
+  // DX-GPUANIM: another animation starts at its frame 0 (a loop flag alone changed keeps the clock).
+  if (SpriteRenderer.animationState[i] !== animIndex) SpriteRenderer.animationStart[i] = clockNow();
   setAnimationStateAt(i, bits, animIndex);
   SpriteRenderer.loop[i] = loopFlag;
 }

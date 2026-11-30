@@ -73,6 +73,7 @@ import { viewWorldBounds } from '../util/viewBounds.js';
 import { PRE_RENDER_STATS, createMultiWorkerStatsWriter } from '../util/workersUtils.js';
 import { orderSortKey, spriteYSortKey, spriteSortFootY, zSortBand } from '../util/sortIndexByKey.js';
 import { Time } from '../core/timeScale.js';
+import { clockTime } from '../util/animationClock.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import { PROXY_CAMERA, PROXY_MAX_ENTRIES, ProxyCollector, bindProxyHalves, proxyView } from '../render/gpuParticleProxies.js';
 import {
@@ -1679,9 +1680,14 @@ class PreRenderWorker extends AbstractWorker {
         // its zIndex (orderSortKey), so its sort line is not computed.
         this._entitySortY = false;
 
-        // Animation frame tracking
+        // Animation frame tracking. DX-GPUANIM: each sprite's clock anchor (src/util/animationClock.js) and the clock
+        // time of this frame's emits (Time.simNowMs as clockTime counts it), read once a frame.
         this.entityFrameIndex = null;
-        this.entityFrameAccumulator = null;
+        this.entityAnchorRate = null;
+        this.entityAnchorStart = null;
+        this.entityAnchorPlay = null;
+        this._clockNow = 0;
+        this._clockSim = new Float64Array(1);
         // onAnimationEnd: types that define it, and the last (animation + 1,
         // spawn generation) reported per entity, so a held last frame reports once.
         this._animEndByType = new Uint8Array(0);
@@ -2217,7 +2223,9 @@ class PreRenderWorker extends AbstractWorker {
             // Animation state buffers
             if (this.globalEntityCount > 0) {
                 this.entityFrameIndex = new Uint16Array(emitBuffer, emitLayout.frameByte, this.globalEntityCount);
-                this.entityFrameAccumulator = new Float32Array(emitBuffer, emitLayout.accumByte, this.globalEntityCount);
+                this.entityAnchorRate = new Float32Array(emitBuffer, emitLayout.anchorRateByte, this.globalEntityCount);
+                this.entityAnchorStart = new Uint32Array(emitBuffer, emitLayout.anchorStartByte, this.globalEntityCount);
+                this.entityAnchorPlay = new Uint32Array(emitBuffer, emitLayout.anchorPlayByte, this.globalEntityCount);
             }
             this._bindAnimationEndTypes(data.registeredClasses);
             this._staticGrid.bindTypes(data.registeredClasses, this.globalEntityCount);
@@ -2816,6 +2824,9 @@ class PreRenderWorker extends AbstractWorker {
         this.latchPhysicsPose();
         this.latchCamera(deltaTime);
         this.resetFrameCounters();
+        // DX-GPUANIM: the clock time this frame's sprite frames are taken at (one read; every emit of the frame shares it).
+        Time.readSimNowInto(this._clockSim, 0);
+        this._clockNow = clockTime(this._clockSim[0]);
         this._frameAdobeEntities = AdobeAnimComponent.active
             ? Query.queryActiveEntities(this._queryAdobeAnim || [AdobeAnimComponent])
             : (this._emptyAdobeEntities || (this._emptyAdobeEntities = []));

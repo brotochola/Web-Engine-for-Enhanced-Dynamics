@@ -13,6 +13,7 @@ import { SETTER_ARGS, SETTER_ARGS64 } from '../core/setterArgs.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
 import { PICK_ARGS, angleDistance, pickDirectionArgs, wrapAngle } from '../core/spriteDirections.js';
 import { warnOnce } from '../util/dxWarn.js';
+import { clockNow } from '../util/animationClock.js';
 import { LightEmitter } from './lightEmitter.js';
 import { RigidBody } from './rigidBody.js';
 import { SpriteRenderer } from './spriteRenderer.js';
@@ -275,6 +276,8 @@ export class DirectionalSprite extends Component {
     if (DirectionalSprite.mode[i] === MODE_GROUP && DirectionalSprite.animation[i] === g) return true;
     DirectionalSprite.mode[i] = MODE_GROUP;
     DirectionalSprite.animation[i] = g;
+    // DX-GPUANIM: another group starts at its frame 0; a turn within it (resolve) keeps the clock.
+    SpriteRenderer.animationStart[i] = clockNow();
     DirectionalSprite.resolve(i);
     return true;
   }
@@ -291,6 +294,8 @@ export class DirectionalSprite extends Component {
     }
     DirectionalSprite.mode[i] = MODE_PINNED;
     DirectionalSprite.animation[i] = animIndex;
+    // DX-GPUANIM: a pinned animation starts at its frame 0.
+    SpriteRenderer.animationStart[i] = clockNow();
     DirectionalSprite.resolve(i);
   }
 

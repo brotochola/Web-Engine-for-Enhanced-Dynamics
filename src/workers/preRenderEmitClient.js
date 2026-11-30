@@ -29,7 +29,7 @@ export const EMIT_SLOTS = [
   'sSheet', 'sAnim', 'sAnimated', 'sSpeed', 'sLoop', 'sZ',
   'scActive', 'scH', 'scOffX', 'scOffY',
   'dScaleX', 'dScaleY', 'dAlpha', 'dTint', 'dTexture', 'dAnchorX', 'dAnchorY',
-  'aFrame', 'aAccum', 'aLastTex',
+  'aFrame', 'aRate', 'aLastTex',
   'tProxy', 'tSheets', 'tFrameCount', 'tFrameStart', 'tAnims', 'tFrameW', 'tFrameH', 'tFrames',
   'qX', 'qY', 'qScaleX', 'qScaleY', 'qRotC', 'qRotS', 'qAlpha', 'qTint', 'qTexture', 'qAnchorX', 'qAnchorY',
   'qType', 'qSortKey', 'qRepeatX', 'qRepeatY', 'qTileMode', 'qTileOffU', 'qTileOffV', 'qTileMulX',
@@ -71,6 +71,9 @@ export const EMIT_SLOTS = [
   'dDepthFoot',
   // E-492: the key of particle slot 0 and how many particle slots are keyed (values; 0: particle rows keyless).
   'pKeyBase', 'pKeyedCount',
+  // DX-GPUANIM: the sprites' clock anchors (aRate above: frames a ms; aStart, aPlay), their stamps
+  // (SpriteRenderer.animationStart) and the frame's clock time (a value: the worker's _clockNow).
+  'aStart', 'aPlay', 'sPlay', 'clockNow',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -109,6 +112,7 @@ export const EMIT_SPRITE_COLUMNS = [
   ['sRepeatX', 'repeatX'], ['sRepeatY', 'repeatY'], ['sTileMode', 'tileMode'], ['sTileOffU', 'tileOffsetU'],
   ['sTileOffV', 'tileOffsetV'], ['sHalfW', 'boundsHalfW'], ['sHalfH', 'boundsHalfH'], ['sSheet', 'spritesheetId'],
   ['sAnim', 'animationState'], ['sAnimated', 'isAnimated'], ['sSpeed', 'animationSpeed'], ['sLoop', 'loop'],
+  ['sPlay', 'animationStart'],
 ];
 export const EMIT_CASTER_COLUMNS = [['scActive', 'active'], ['scH', 'heightMultiplier'], ['scOffX', 'anchorOffsetX'], ['scOffY', 'anchorOffsetY']];
 export const EMIT_DECORATION_COLUMNS = [
@@ -488,8 +492,10 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   if (!putSlot(b, 'dFaceZ', w._faces ? DecorationComponent.faceZ : null, true)) return false;
   // N-450: where the camera may draw pixel depth, each decoration row that is no face carries its depth foot code.
   if (!putSlot(b, 'dDepthFoot', w._depthFeet ? DecorationComponent.depthFootDy : null, true)) return false;
-  if (!putSlot(b, 'aFrame', w.entityFrameIndex) || !putSlot(b, 'aAccum', w.entityFrameAccumulator)) return false;
+  if (!putSlot(b, 'aFrame', w.entityFrameIndex) || !putSlot(b, 'aRate', w.entityAnchorRate)) return false;
+  if (!putSlot(b, 'aStart', w.entityAnchorStart) || !putSlot(b, 'aPlay', w.entityAnchorPlay)) return false;
   b.table[SLOT.aEntities] = w.entityFrameIndex.length;
+  b.table[SLOT.clockNow] = w._clockNow >>> 0;
   if (!putSlot(b, 'aLastTex', w.entityLastTextureId, true)) return false;
   // E-177: for the main queue of a scene that keys its frames (source.persist marks it; a custom layer's queue is not
   // keyed), the sprites' keyed flags and the key column, whose changed bit the flags and a moved frame set.

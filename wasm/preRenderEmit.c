@@ -2,8 +2,8 @@
    (src/workers/preRenderWorker.js) for sprite rows (type 0) and decoration rows (type 2), poses taken from
    the collector's stash, on a frame the persist check missed. Every column is a byte offset into the
    render-queue memory (src/workers/preRenderEmitClient.js writes the table); 0 marks a column the worker
-   does not have. Arithmetic as the JS does it: the sort key and the animation clock in double, each value
-   stored as the typed array would store it. W4d: bullet and trail rows (types 4 and 5) too, when
+   does not have. Arithmetic as the JS does it: the sort key in double, the animation clock in float as
+   src/util/animationClock.js counts it (DX-GPUANIM), each value stored as the typed array would store it. W4d: bullet and trail rows (types 4 and 5) too, when
    BulletComponent is in the memory; glow rows (type 3) when LightEmitter is; particle rows (type 1) when
    ParticleComponent is (the particle memory, a region of this one); LiquidFun rows (type 7) when its render buffer
    is. Rows of other types (bullets, glows or particles whose component is elsewhere) are listed with the queue row
@@ -37,7 +37,7 @@ enum {
   S_SHEET, S_ANIM, S_ANIMATED, S_SPEED, S_LOOP, S_Z,
   SC_ACTIVE, SC_H, SC_OFF_X, SC_OFF_Y,
   D_SCALE_X, D_SCALE_Y, D_ALPHA, D_TINT, D_TEXTURE, D_ANCHOR_X, D_ANCHOR_Y,
-  A_FRAME, A_ACCUM, A_LAST_TEX,
+  A_FRAME, A_RATE, A_LAST_TEX,
   T_PROXY, T_SHEETS, T_FRAME_COUNT, T_FRAME_START, T_ANIMS, T_FRAME_W, T_FRAME_H, T_FRAMES,
   Q_X, Q_Y, Q_SCALE_X, Q_SCALE_Y, Q_ROT_C, Q_ROT_S, Q_ALPHA, Q_TINT, Q_TEXTURE, Q_ANCHOR_X, Q_ANCHOR_Y,
   Q_TYPE, Q_SORT_KEY, Q_REPEAT_X, Q_REPEAT_Y, Q_TILE_MODE, Q_TILE_OFF_U, Q_TILE_OFF_V, Q_TILE_MUL_X,
@@ -120,6 +120,10 @@ enum {
      where they differ from what its texture holds for the key (gpuPack.c's held words), so a particle that holds still
      sends nothing however the draw order moves it. */
   P_KEY_BASE, P_KEYED_COUNT,
+  /* DX-GPUANIM: each sprite's clock anchor, pre-render's (A_START: the clock time it plays from, or its frozen frames at
+     rate 0; A_RATE above: frames a ms; A_PLAY: the stamp it was anchored from, with CLOCK_ANCHORED), the sprites' stamps
+     (SpriteRenderer.animationStart) and the frame's clock time (a value). */
+  A_START, A_PLAY, S_PLAY, CLOCK_NOW,
   SLOT_COUNT
 };
 
@@ -277,6 +281,99 @@ INLINE int32_t js_toint32(double v) {
   return (int32_t)(uint32_t)m;
 }
 
+/* DX-GPUANIM (docs/internal/GPU_ANIMATION_PLAN.md): every sprite animation's frame comes from a clock, as
+   src/util/animationClock.js computes it, float for float. A sprite plays from a stamp (SpriteRenderer.animationStart:
+   the sim ms its animation started) at a rate (frames a ms from animationSpeed, rounded to an f16 as the GPU record will
+   hold it): its frame is the frames elapsed since the stamp, wrapped when it loops, held on its last when it plays once.
+   Nothing advances per frame. Pre-render owns each sprite's anchor (sprite_clock): a new stamp restarts it at frame 0, a
+   rate change of 1/CLOCK_RESTEP or more re-anchors it where it is, a smaller one keeps the old rate. */
+#define CLOCK_MASK 0x3fffffffu
+#define CLOCK_ANCHORED 0x80000000u
+#define CLOCK_RESTEP 64.0f
+#define CLOCK_RATE_MAX 1.0f
+#define CLOCK_UNITS_MAX 1073741824.0f
+
+/* IEEE 754 half bits of v, rounded to nearest even (animationClock.js toHalf). */
+INLINE uint32_t to_half(float v) {
+  uint32_t x;
+  __builtin_memcpy(&x, &v, 4);
+  const uint32_t sign = (x >> 16) & 0x8000u;
+  const uint32_t exp = (x >> 23) & 0xffu;
+  uint32_t mant = x & 0x7fffffu;
+  if (exp == 0xffu) return sign | 0x7c00u | (mant ? 0x200u : 0u);
+  const int32_t e = (int32_t)exp - 127 + 15;
+  if (e >= 0x1f) return sign | 0x7c00u;
+  if (e <= 0) {
+    if (e < -10) return sign;
+    mant |= 0x800000u;
+    const uint32_t shift = (uint32_t)(14 - e);
+    uint32_t half = mant >> shift;
+    const uint32_t rest = mant & ((1u << shift) - 1u);
+    const uint32_t mid = 1u << (shift - 1u);
+    if (rest > mid || (rest == mid && (half & 1u))) half++;
+    return sign | half;
+  }
+  uint32_t half = ((uint32_t)e << 10) | (mant >> 13);
+  const uint32_t rest = mant & 0x1fffu;
+  if (rest > 0x1000u || (rest == 0x1000u && (half & 1u))) half++;
+  return sign | half;
+}
+
+/* The float a positive, finite half stands for (animationClock.js fromHalf: exact either way). */
+INLINE float from_half(uint32_t h) {
+  const uint32_t exp = (h >> 10) & 0x1fu;
+  const uint32_t mant = h & 0x3ffu;
+  if (exp == 0) return (float)mant * 5.9604644775390625e-8f; /* mant · 2^-24 */
+  const uint32_t bits = ((exp - 15u + 127u) << 23) | (mant << 13);
+  float f;
+  __builtin_memcpy(&f, &bits, 4);
+  return f;
+}
+
+/* The clock's rate for an animationSpeed (frames per 1/60 s): frames a ms, at most CLOCK_RATE_MAX, rounded to an f16; 0
+   (the frame holds) for 0, a negative speed or NaN. */
+INLINE float clock_rate(float speed) {
+  const float r = speed * 0.06f;
+  if (!(r > 0.0f)) return 0.0f;
+  return from_half(to_half(r < CLOCK_RATE_MAX ? r : CLOCK_RATE_MAX));
+}
+
+/* The frames an anchor has run at `now`; its frozen frames at rate 0. */
+INLINE uint32_t clock_units(uint32_t now, uint32_t start, float rate) {
+  if (rate == 0.0f) return start;
+  const float u = (float)((now - start) & CLOCK_MASK) * rate;
+  return u < CLOCK_UNITS_MAX ? (uint32_t)u : (uint32_t)CLOCK_UNITS_MAX;
+}
+
+/* The ms `units` frames take at `rate`, rounded up: a re-anchor that far back shows the frame it showed, or the next. */
+INLINE uint32_t clock_ms_for(uint32_t units, float rate) {
+  const float d = (float)units / rate;
+  uint32_t ms = d < CLOCK_UNITS_MAX ? (uint32_t)d : CLOCK_MASK;
+  if ((float)ms < d) ms++;
+  return ms;
+}
+
+/* Sprite idx's anchor brought up to its stamp `play` and its speed at `now` (animationClock.js clockAnchor); returns the
+   frames it has run. */
+INLINE uint32_t sprite_clock(uint32_t *aStart, float *aRate, uint32_t *aPlay, int32_t idx, uint32_t play, float speed,
+                             uint32_t now) {
+  const float rate = clock_rate(speed);
+  const uint32_t stamp = (play & CLOCK_MASK) | CLOCK_ANCHORED;
+  if (aPlay[idx] != stamp) {
+    aPlay[idx] = stamp;
+    aStart[idx] = rate == 0.0f ? 0u : (play & CLOCK_MASK);
+    aRate[idx] = rate;
+  } else {
+    const float old = aRate[idx];
+    if (rate != old && (old == 0.0f || rate == 0.0f || __builtin_fabsf(rate - old) * CLOCK_RESTEP >= old)) {
+      const uint32_t t = clock_units(now, aStart[idx], old);
+      aStart[idx] = rate == 0.0f ? t : ((now - clock_ms_for(t, rate)) & CLOCK_MASK);
+      aRate[idx] = rate;
+    }
+  }
+  return clock_units(now, aStart[idx], aRate[idx]);
+}
+
 /* Everything emit_rows reads, loaded from the table once (the stores may alias the table as far as the
    compiler knows); the row writers below are inlined into each of its loops. */
 typedef struct {
@@ -305,7 +402,11 @@ typedef struct {
   const uint16_t *dTexture;
   const float *dAnchorX, *dAnchorY;
   uint16_t *aFrame;
-  float *aAccum;
+  /* DX-GPUANIM: the sprites' clock anchors, their stamps and the frame's clock time. */
+  float *aRate;
+  uint32_t *aStart, *aPlay;
+  const uint32_t *sPlay;
+  uint32_t clockNow;
   uint16_t *aLastTex;
   const int32_t *proxy;
   uint32_t nSheets;
@@ -417,7 +518,11 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->dAnchorX = PTR(const float, D_ANCHOR_X);
   e->dAnchorY = PTR(const float, D_ANCHOR_Y);
   e->aFrame = PTR(uint16_t, A_FRAME);
-  e->aAccum = PTR(float, A_ACCUM);
+  e->aRate = PTR(float, A_RATE);
+  e->aStart = PTR(uint32_t, A_START);
+  e->aPlay = PTR(uint32_t, A_PLAY);
+  e->sPlay = PTR(const uint32_t, S_PLAY);
+  e->clockNow = t[CLOCK_NOW];
   e->aLastTex = PTR(uint16_t, A_LAST_TEX);
   e->proxy = PTR(const int32_t, T_PROXY);
   e->nSheets = t[T_SHEETS];
@@ -710,40 +815,43 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
   if (g >= 0) {
     const int known = (uint32_t)g < e->nAnims;
     const int32_t fc = known ? e->frameCount[g] : 1;
-    if ((int32_t)e->aFrame[idx] >= fc) {
-      e->aFrame[idx] = 0;
-      texMoved = 1;
-    }
     if (e->sAnimated[idx] && fc > 1) {
-      const float acc = (float)((double)e->aAccum[idx] + e->deltaSeconds);
-      e->aAccum[idx] = acc;
-      const double duration = 1.0 / ((double)e->sSpeed[idx] * 60.0);
-      if ((double)acc >= duration) {
-        e->aAccum[idx] = (float)((double)acc - duration);
-        const int32_t cur = e->aFrame[idx];
-        if (e->sLoop[idx] != 1 && cur >= fc - 1) {
-          /* The last frame of a play-once animation finished showing. */
+      /* DX-GPUANIM: the frame the clock shows now (sprite_clock); a play-once animation holds its last frame and, while
+         it runs on, reports its end each emit (the JS sends it once per animation and spawn). */
+      const uint32_t units = sprite_clock(e->aStart, e->aRate, e->aPlay, idx, e->sPlay[idx], e->sSpeed[idx], e->clockNow);
+      uint32_t frame;
+      if (e->sLoop[idx] == 1) {
+        frame = units % (uint32_t)fc;
+      } else if (units >= (uint32_t)fc) {
+        frame = (uint32_t)fc - 1u;
+        if (e->aRate[idx] > 0.0f) {
           e->ends[2 * e->nEnds] = (uint32_t)idx;
           e->ends[2 * e->nEnds + 1] = anim;
           e->nEnds++;
-        } else {
-          e->aFrame[idx] = (uint16_t)((cur + 1) % fc);
-          texMoved = 1;
-          if (e->bounds) {
-            /* Bounds may change (variable frame sizes). */
-            const int32_t texId = (known ? e->frameStart[g] : 0) + (int32_t)e->aFrame[idx];
-            const int inRange = texId >= 0 && (uint32_t)texId < e->nFrames;
-            const double w = inRange ? (double)e->frameW[texId] : 0.0;
-            const double h = inRange ? (double)e->frameH[texId] : 0.0;
-            double ax = fabs_d((double)e->sScaleX[idx]);
-            double ay = fabs_d((double)e->sScaleY[idx]);
-            if (ax == 0.0 || ax != ax) ax = 1.0;
-            if (ay == 0.0 || ay != ay) ay = 1.0;
-            e->sHalfW[idx] = (float)((w * ax) * 0.5);
-            e->sHalfH[idx] = (float)((h * ay) * 0.5);
-          }
+        }
+      } else {
+        frame = units;
+      }
+      if (frame != e->aFrame[idx]) {
+        e->aFrame[idx] = (uint16_t)frame;
+        texMoved = 1;
+        if (e->bounds) {
+          /* Bounds may change (variable frame sizes). */
+          const int32_t texId = (known ? e->frameStart[g] : 0) + (int32_t)frame;
+          const int inRange = texId >= 0 && (uint32_t)texId < e->nFrames;
+          const double w = inRange ? (double)e->frameW[texId] : 0.0;
+          const double h = inRange ? (double)e->frameH[texId] : 0.0;
+          double ax = fabs_d((double)e->sScaleX[idx]);
+          double ay = fabs_d((double)e->sScaleY[idx]);
+          if (ax == 0.0 || ax != ax) ax = 1.0;
+          if (ay == 0.0 || ay != ay) ay = 1.0;
+          e->sHalfW[idx] = (float)((w * ax) * 0.5);
+          e->sHalfH[idx] = (float)((h * ay) * 0.5);
         }
       }
+    } else if ((int32_t)e->aFrame[idx] >= fc) {
+      e->aFrame[idx] = 0;
+      texMoved = 1;
     }
     if (known) {
       tex = (uint32_t)(e->frameStart[g] + (int32_t)e->aFrame[idx]);
@@ -1480,10 +1588,10 @@ INLINE int32_t global_anim(const int32_t *proxy, uint32_t nSheets, uint32_t shee
    a sprite it writes what _writeType0PosesOnly writes but the clock: the rotation of a sprite drawn with
    its own facing (the pose too when the collect did not write it into the queue), the sort key and the
    shadow terms (_writeQueueShadow; not with F_NO_CASTERS, E-117). On a miss the full emit that follows rewrites every one of those, so
-   the frame ends as the two JS passes leave it. The clocks, which that full emit would advance a second
-   time, wait until every row has passed: the animated sprites' rows are listed in R_FOREIGN (unused on a
-   persist frame) and advanced in row order after it (_advancePersistFrame, which advances on
-   clock >= duration, as the full emit does: a NaN speed or clock advances on neither, N-65).
+   the frame ends as the two JS passes leave it. The clocks, whose anchors that full emit would move again,
+   wait until every row has passed: the animated sprites' rows are listed in R_FOREIGN (unused on a
+   persist frame) and their frames taken from the clock in row order after it (_advancePersistFrame; DX-GPUANIM:
+   sprite_clock and the full emit's frame rule; a NaN speed holds its frame, N-65). deltaSeconds is unused since.
    E-557: on a keyed queue a hit then writes the sprites' keys and marks. With F_SEEN and no F_MARKS, a frame whose
    sprites carry no keyed flag leaves them: this buffer's keys stand without a mark, and each sprite's last emitted frame
    (K_CHANGE's third word) stays behind until persist_seen or the next pass over the keys.
@@ -1521,7 +1629,11 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   const float *scOx = PTR(const float, SC_OFF_X);
   const float *scOy = PTR(const float, SC_OFF_Y);
   uint16_t *aFrame = PTR(uint16_t, A_FRAME);
-  float *aAccum = PTR(float, A_ACCUM);
+  float *aRate = PTR(float, A_RATE);
+  uint32_t *aStart = PTR(uint32_t, A_START);
+  uint32_t *aPlay = PTR(uint32_t, A_PLAY);
+  const uint32_t *sPlay = PTR(const uint32_t, S_PLAY);
+  const uint32_t clockNow = t[CLOCK_NOW];
   uint16_t *aLastTex = PTR(uint16_t, A_LAST_TEX);
   const int32_t *proxy = PTR(const int32_t, T_PROXY);
   const uint32_t nSheets = t[T_SHEETS];
@@ -1624,7 +1736,7 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
     if (sAnimated[idx]) animated[nAnimated++] = i;
   }
 
-  /* Every row passed: the clocks, in row order. */
+  /* Every row passed: the clocks' frames, in row order. */
   uint32_t moved = 0;
   uint32_t nEnds = 0;
   for (uint32_t a = 0; a < nAnimated; a++) {
@@ -1635,21 +1747,23 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
     if (g < 0) continue;
     const int32_t fc = (uint32_t)g < nAnims ? frameCount[g] : 1;
     if (fc <= 1) continue;
-    const float acc = (float)((double)aAccum[idx] + deltaSeconds);
-    aAccum[idx] = acc;
-    const double duration = 1.0 / ((double)sSpeed[idx] * 60.0);
-    if (!((double)acc >= duration)) continue; /* the full emit's test: a NaN clock never advances (N-65) */
-    aAccum[idx] = (float)((double)acc - duration);
-    const int32_t cur = aFrame[idx];
-    if (sLoop[idx] != 1 && cur >= fc - 1) {
-      /* The last frame of a play-once animation finished showing. */
-      ends[2 * nEnds] = (uint32_t)idx;
-      ends[2 * nEnds + 1] = anim;
-      nEnds++;
-      continue;
+    /* DX-GPUANIM: the full emit's clock (sprite_clock and the same frame rule). */
+    const uint32_t units = sprite_clock(aStart, aRate, aPlay, idx, sPlay[idx], sSpeed[idx], clockNow);
+    uint32_t frame;
+    if (sLoop[idx] == 1) {
+      frame = units % (uint32_t)fc;
+    } else if (units >= (uint32_t)fc) {
+      frame = (uint32_t)fc - 1u;
+      if (aRate[idx] > 0.0f) {
+        ends[2 * nEnds] = (uint32_t)idx;
+        ends[2 * nEnds + 1] = anim;
+        nEnds++;
+      }
+    } else {
+      frame = units;
     }
-    aFrame[idx] = (uint16_t)((cur + 1) % fc);
-    const uint32_t frame = aFrame[idx];
+    if (frame == aFrame[idx]) continue;
+    aFrame[idx] = (uint16_t)frame;
     const int32_t tex = frameStart[g] + (int32_t)frame;
     qTexture[i] = (uint16_t)tex;
     if (keyed) __atomic_fetch_or(&sKeyedDirty[idx], (uint8_t)KEYED_DIRTY_TEXTURE, __ATOMIC_SEQ_CST);

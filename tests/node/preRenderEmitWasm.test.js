@@ -57,6 +57,7 @@ import {
 } from '../../src/workers/preRenderEmitClient.js';
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
+import { CLOCK_ANCHORED, CLOCK_MASK, clockRate } from '../../src/util/animationClock.js';
 
 const N = 700;
 const DECOS = 300;
@@ -66,6 +67,9 @@ const FRAMES = 30;
 const POOL = 64;
 /** LiquidFun particles in the render buffer. */
 const LFN = 96;
+/** DX-GPUANIM: the clock time of frame 0, and frame f's (both runs of a case take the same clock frame by frame). */
+const CLOCK0 = 987654;
+const clockAt = (f) => (CLOCK0 + Math.floor(f * DT)) & CLOCK_MASK;
 /** A custom sprite layer's id and rows (its queue and collector in the memory). */
 const CL = 9;
 const CLMAX = 500;
@@ -248,6 +252,8 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
   worker._animEndByType = new Uint8Array(256).fill(1);
 
   const r = rng(seed);
+  // DX-GPUANIM: the sprites' clock stamps and anchors.
+  const rc = rng(seed ^ 0xc10c);
   const sr = SpriteRenderer;
   for (let i = 0; i < N; i++) {
     sr.active[i] = 1;
@@ -280,8 +286,21 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     ShadowCaster.anchorOffsetX[i] = i % 9 === 0 ? -0 : r();
     ShadowCaster.anchorOffsetY[i] = i % 10 === 0 ? NaN : r();
     worker.entityFrameIndex[i] = (i * 7) % 15;
-    worker.entityFrameAccumulator[i] = r() * 0.2;
+    // DX-GPUANIM: stamps up to 4 s back (some ahead, a wrapped elapsed time), a NaN speed, and anchors of every kind:
+    // none yet, the stamp's at the same rate, a rate off by less than 1/64 (kept) or more (re-anchored), frozen, and an
+    // older stamp's (restarted).
+    // The stamp takes the one draw of r() the old clock took, the rest their own generator: the rows the rest of the case
+    // draws stay the ones it always drew.
+    if (i % 31 === 0) sr.animationSpeed[i] = NaN;
+    const back = (r() * 4000) | 0;
+    sr.animationStart[i] = (CLOCK0 - (i % 43 === 0 ? -500 : back)) & CLOCK_MASK;
+    const kind = i % 6;
+    const rate = clockRate(sr.animationSpeed[i]);
+    worker.entityAnchorPlay[i] = kind === 0 ? 0 : ((((kind === 5 ? sr.animationStart[i] - 777 : sr.animationStart[i]) & CLOCK_MASK) | CLOCK_ANCHORED) >>> 0);
+    worker.entityAnchorStart[i] = kind === 4 ? (rc() * 40) | 0 : (sr.animationStart[i] + ((rc() * 200) | 0)) & CLOCK_MASK;
+    worker.entityAnchorRate[i] = kind === 4 ? 0 : kind === 2 ? rate * (1 + 1 / 200) : kind === 3 ? rate * 1.5 + 0.001 : rate;
   }
+  worker._clockNow = clockAt(0);
   const meta2 = meta;
   for (let d = 0; d < DECOS; d++) {
     DecorationComponent.scaleX[d] = r();
@@ -441,8 +460,8 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
 
   // Everything either side writes, to put back between the two runs.
   const state = [
-    worker.entityFrameIndex, worker.entityFrameAccumulator, worker.entityLastTextureId,
-    SpriteRenderer.boundsHalfW, SpriteRenderer.boundsHalfH,
+    worker.entityFrameIndex, worker.entityAnchorRate, worker.entityAnchorStart, worker.entityAnchorPlay,
+    worker.entityLastTextureId, SpriteRenderer.boundsHalfW, SpriteRenderer.boundsHalfH,
   ];
   const queueBytes = new Uint8Array(m.buffer, m.layout.queueAByte, computeBufferSize(maxItems));
   const snapshot = () => ({
@@ -636,6 +655,7 @@ async function runCase(t, opts) {
   for (let f = 0; f < FRAMES; f++) {
     ends.length = 0;
     warns.length = 0;
+    worker._clockNow = clockAt(f);
     const written = worker.emitSpriteQueue(DT, source);
     assert.equal(written, n);
     // The kernel's warnings: not the builtin lookups, nor a bullet's when the bullet rows are left to the JS.
@@ -673,6 +693,7 @@ async function runCase(t, opts) {
   const kernelSource = k.keyed ? { ...source, persist: true } : source;
   if (k.keyed) SpriteRenderer.keyedDirty.fill(1);
   for (let f = 0; f < FRAMES; f++) {
+    worker._clockNow = clockAt(f);
     assert.ok(writeEmitColumnsNext(b, worker, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource), 'every column is in the memory');
     assert.equal(writeEmitBulletColumns(b, BulletComponent, worker._resolveBuiltinTextureId('_bulletTrail')), k.bullets, 'the bullet columns');
     assert.equal(writeEmitGlowColumns(b, LightEmitter, Transform, worker._resolveBuiltinTextureId('_lightHalo')), k.lights, 'the glow columns');
@@ -823,6 +844,7 @@ test('E-312: after a queue frame Pixi did not draw, the next emit marks the chan
   SpriteRenderer.keyedDirty.fill(1);
   const st = { tex: new Uint32Array(N * 12) };
   const emitAt = (frame, since) => {
+    w._clockNow = clockAt(frame);
     setEmitKeyFrames(b, frame, since);
     assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
     const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS;
@@ -868,6 +890,7 @@ test('E-312 step 2: with K_SKIP the emit writes the statics of marked keyed rows
   SpriteRenderer.keyedDirty.fill(1);
   const st = { tex: new Uint32Array(N * 12) };
   const emitAt = (frame, since, skip) => {
+    w._clockNow = clockAt(frame);
     setEmitKeyFrames(b, frame, since, skip);
     assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
     const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS;
@@ -942,6 +965,7 @@ test('N-238: a sprite out of view in the frame Pixi drew keyed is marked as it c
   const st = { tex: new Uint32Array(N * 12) };
   const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS;
   const emitAt = (frame, since) => {
+    w._clockNow = clockAt(frame);
     setEmitKeyFrames(b, frame, since);
     assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
     assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
@@ -1003,6 +1027,7 @@ test('N-238: a sprite out of view in the frame Pixi drew keyed is marked as it c
   // A persist frame: buffer 0 and buffer 1 hold their rows (each frame's full emit and its remember), then buffer 0's
   // rows again with a sprite that was out of view in buffer 1's frame: a miss (a hit would leave it unmarked).
   const persistAt = (frame, buf) => {
+    w._clockNow = clockAt(frame);
     w._queueBuf = buf;
     w._setWriteBuffer(buf);
     setEmitKeyFrames(b, frame, frame - 1);
@@ -1043,6 +1068,7 @@ test('N-238: a decoration slot or LiquidFun particle out of view in the frame Pi
   const ours = (r) => cType[r] === 2 || cType[r] === 7;
   const keyOf = (r) => (cType[r] === 2 ? cIndex[r] : DECOS + cIndex[r]);
   const emitAt = (frame, since, drawn) => {
+    w._clockNow = clockAt(frame);
     setEmitKeyFrames(b, frame, since);
     assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
     assert.ok(writeEmitLiquidFunColumns(b, lf, w._prevLfX, w._prevLfY, 0, w._poseAlpha, white));
@@ -1131,6 +1157,7 @@ async function keyedDecoLfScene() {
   const ours = (r) => cType[r] === 2 || cType[r] === 7;
   const keyOf = (r) => (cType[r] === 2 ? cIndex[r] : DECOS + cIndex[r]);
   const emitAt = (frame, since, drawn) => {
+    w._clockNow = clockAt(frame);
     setEmitKeyFrames(b, frame, since);
     assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
     assert.ok(writeEmitLiquidFunColumns(b, lf, w._prevLfX, w._prevLfY, 0, w._poseAlpha, white));
@@ -1302,6 +1329,7 @@ test('E-320, E-330: the emit with the poses already in the queue writes what it 
       if (!inQueue) Object.assign(src, { stashX: B.x, stashY: B.y, stashRotC: B.rotC, stashRotS: B.rotS });
       const frames = [];
       for (let f = 0; f < 12; f++) {
+        w._clockNow = clockAt(f);
         if (!inQueue) {
           B.x.set(A.x.subarray(0, n));
           B.y.set(A.y.subarray(0, n));
@@ -1419,6 +1447,7 @@ test('a custom layer\'s queue through the emit kernel is the one the JS writes',
         const ends = [];
         worker._spriteAnimationEnded = (idx, anim) => ends.push(`${idx}:${anim}`);
         c.count = rows;
+        worker._clockNow = clockAt(f);
         worker.buildCustomLayerQueues(DT);
         frames.push({ queue: layerQueue.slice(), count: entry.ref.count[0], state: k.snapshot().state, ends });
       }
@@ -1556,6 +1585,7 @@ test('emitSpriteQueue through the kernel writes every row the JS loop writes, ot
         const warns = [];
         worker._spriteAnimationEnded = (idx, anim) => ends.push(`${idx}:${anim}`);
         worker._warnMissingTexture = (key) => warns.push(key);
+        worker._clockNow = clockAt(f);
         const written = worker.emitSpriteQueue(DT, source);
         frames.push({ written, snap: k.snapshot(), ends, warns: warns.sort() });
       }
@@ -1602,7 +1632,8 @@ function persistRegions(m, maxItems) {
   return [
     ['queueA', L.queueAByte, q], ['queueB', L.queueBByte, q],
     ['spriteRenderer', e.spriteRendererByte, SpriteRenderer.getBufferSize(N)],
-    ['frame', e.frameByte, N * 2], ['accum', e.accumByte, N * 4], ['lastTexture', e.lastTextureByte, N * 2],
+    ['frame', e.frameByte, N * 2], ['anchorRate', e.anchorRateByte, N * 4], ['anchorStart', e.anchorStartByte, N * 4],
+    ['anchorPlay', e.anchorPlayByte, N * 4], ['lastTexture', e.lastTextureByte, N * 2],
     ['persistType', e.persistTypeByte, 2 * n], ['persistEntity', e.persistEntityByte, 8 * n],
     ['persistFrame', e.persistFrameByte, 4 * n], ['persistAnim', e.persistAnimByte, 4 * n],
   ];
@@ -1748,6 +1779,7 @@ async function persistFrames(t, k, { ySort, inQueue, seed }) {
     const { buf, st } = prepare(f);
     const ends = [];
     worker._spriteAnimationEnded = (idx, anim) => ends.push(`${idx}:${anim}`);
+    worker._clockNow = clockAt(f);
     const flags = frameTable(buf, st);
     const hit = worker._type0PersistHit(buf, count, cType, cIndex);
     const others = hit ? worker._writeType0PosesOnly(count, cType, cIndex, cY, st.x, st.y, st.rc, st.rs, DT) : 0;
@@ -1769,6 +1801,7 @@ async function persistFrames(t, k, { ySort, inQueue, seed }) {
   const keySt = { tex: new Uint32Array(N * 12) };
   for (let f = 0; f < PERSIST_FRAMES; f++) {
     const { buf, st } = prepare(f);
+    worker._clockNow = clockAt(f);
     const flags = frameTable(buf, st);
     let hit = false;
     let others = 0;
@@ -1898,6 +1931,7 @@ async function runWiredPersist(t, cases, casters) {
           const hasOrder = worker._queueHasOrder();
           const source = worker._fillEmitSource(count, maxItems, worker._renderableY, worker._renderableType,
             worker._renderableIndex, st.x, st.y, st.rc, st.rs, true, hasOrder, hasOrder && worker._entityYSort());
+          worker._clockNow = clockAt(f);
           const written = worker.emitSpriteQueue(DT, source);
           frames.push({
             written, ends, warns: warns.sort(), counts: [...worker._persistCount], gen: worker._staticGen,
@@ -2195,6 +2229,7 @@ test('E-492: the emit keys a particle by its slot past the keyed LiquidFun parti
     const kernelSource = { ...source, persist: true };
     SpriteRenderer.keyedDirty.fill(1);
     for (let f = 0; f < 3; f++) {
+      w._clockNow = clockAt(f);
       assert.ok(writeEmitColumnsNext(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
       assert.ok(writeEmitParticleColumns(b, ParticleComponent, w._resolveBuiltinTextureId('_whiteCircle'),
         w.zenithalMaxHeight, w.zenithalScaleFactor, w.zenithalAlphaFade));

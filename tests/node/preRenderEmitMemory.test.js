@@ -66,7 +66,9 @@ test('pre-render views its collector, animation state and texture cache in the e
     ['collector index', worker._renderableIndex, e.collectorIndexByte],
     ['collector y', worker._renderableY, e.collectorYByte],
     ['frame', worker.entityFrameIndex, e.frameByte],
-    ['clock', worker.entityFrameAccumulator, e.accumByte],
+    ['clock rate', worker.entityAnchorRate, e.anchorRateByte],
+    ['clock start', worker.entityAnchorStart, e.anchorStartByte],
+    ['clock stamp', worker.entityAnchorPlay, e.anchorPlayByte],
     ['last texture', worker.entityLastTextureId, e.lastTextureByte],
   ]) {
     assert.equal(view.buffer, m.buffer, `${name} in the memory`);
