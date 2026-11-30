@@ -4396,6 +4396,8 @@ export declare class SpriteRenderer extends Component {
     animationFrame: typeof Uint16Array;
     animationSpeed: typeof Float32Array;
     loop: typeof Uint8Array;
+    animationStart: typeof Uint32Array;
+    animationRate: typeof Float32Array;
     tint: typeof Uint32Array;
     baseTint: typeof Uint32Array;
     alpha: typeof Float32Array;
@@ -4429,6 +4431,16 @@ export declare class SpriteRenderer extends Component {
   static animationFrame: Uint16Array;
   static animationSpeed: Float32Array;
   static loop: Uint8Array;
+  /**
+   * The animation clock's start: the sim ms (30 bits) its frame 0 was shown at, its frozen frames while animationRate is 0.
+   * setAnimation (another animation), setSpritesheet and a spawn restart it; a DirectionalSprite's turn keeps it.
+   */
+  static animationStart: Uint32Array;
+  /**
+   * The animation clock's rate: frames a ms, animationSpeed's rounded to an f16. setAnimationSpeed keeps it (a change of
+   * 1/64 or more re-anchors the clock where the animation is); a raw animationSpeed[i] write does not.
+   */
+  static animationRate: Float32Array;
   static tint: Uint32Array;
   static baseTint: Uint32Array;
   static alpha: Float32Array;

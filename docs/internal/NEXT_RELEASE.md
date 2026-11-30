@@ -5,6 +5,20 @@ empties it.
 
 Since v0.16.0:
 
+- **Sprite animations follow a clock** (DX-GPUANIM phase 1). A sprite's frame comes from the sim time since its
+  animation started (`SpriteRenderer.animationStart`) at its rate (`animationRate`, frames a ms).
+  - `setAnimation` to another animation starts it at frame 0. It used to go on from the frame number the last one
+    showed; the same animation again, or a loop flag alone, still keeps it.
+  - A DirectionalSprite's turn keeps its cycle.
+  - A sprite out of view is where the time says when it comes back, not where it stopped. A play-once animation ends
+    whether drawn or not, though `onAnimationEnd` still comes only for a drawn sprite until phase 2.
+  - A sprite in two sprite layers no longer runs twice as fast; a slow frame no longer slows an animation.
+  - `setAnimationSpeed` and `this.spriteRenderer.animationSpeed = x` keep the frame where it is and ignore changes under
+    1/64. Writing the column (`SpriteRenderer.animationSpeed[i] = x`) no longer changes how fast the animation plays:
+    call the setter, or write `animationRate` too.
+  - Saves hold the two new columns. One made with an earlier version loads with the schema warning, and its animations
+    play at the default rate from the load until their speed is set again.
+
 - **Neighbour aggregates from the spatial grid** (E-199): a class sets `static neighborAggregates` (`separation`,
   `cohesion` with an optional average velocity, `nearest` up to 16, each filtered by `ofType`) and reads the results as
   columns on `NeighborAggregates` (separation, centroid, average velocity, the nearest neighbours and their distances),
