@@ -25,6 +25,14 @@ floor, so every edge pixel's share of person and floor is known and the light it
 (`spriteEdgeLightCheck.mjs`). Predator's camera can now be pinned from the address (`?cam=x,y`), and a script puts it
 on the lamp with the most people round it and takes the picture (`predatorLampCapture.mjs`).
 
+**The contact ring fits the scene.** Every physics scene got room for 65 536 contact events between a physics step and
+the logic workers reading them. A fresh Predator battle at crowd 2.5 filled 90 % of it in its first step, because its
+bodies are spawned already touching, and past crowd 2.7 contacts were lost: `onCollision` never heard them begin. Predator
+had patched that with its own size. Now the engine sizes the ring itself (`physics.contactRingCapacity: 'auto'`, the new
+default): four events for every pool slot of a type with a body or collider, which gives Predator 196 608 at crowd 1 and
+393 216 at crowd 5, two and a half times the worst start measured. A scene with no `CollisionListener` gets 256, because
+nothing is ever written into it, and saves 4 MB. A number in the config still wins (N-478).
+
 ## Sunday 29 November 2026 — Draw the Middle First
 
 **A sprite's solid middle no longer pays for its soft edges.** bunnyMark on WebGPU spent most of its GPU time in the
