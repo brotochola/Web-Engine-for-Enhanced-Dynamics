@@ -16,6 +16,7 @@ import {
 import { ROW_LAYER_SHIFT } from '../../src/render/spriteIndexed.js';
 import { ANIM_PIECE, ANIM_RECORD } from '../../src/render/animRecord.js';
 import { PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
+import { PROXY, ProxyCollector, localProxyHalf } from '../../src/render/gpuParticleProxies.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
@@ -184,6 +185,46 @@ test('a root whose layers pass the capacity is not drawn, the rows after it are,
   } finally {
     console.warn = warn;
   }
+});
+
+// Step 6: GPU particle groups among the entities take their place in the painter's order over the packed rows; a frame
+// whose roots went as their layers maps that place to its row's first instance (instanceStarts, from the instances' row
+// words: a root dropped for room has none), which is where the entities' chunks split. Another frame says none.
+test('step 6: each packed row\'s first instance, a dropped root\'s none, and a group\'s entry placed there', async () => {
+  const s = await setup({ capacity: 8 });
+  const layout = [0, 4, 0, 5, 0, -1];
+  writeQueue(s, layout);
+  s.header[PIXI_KEYED_HEADER.ROOTS0] = 9;
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    assert.equal(upload(s, 1, layout.length), 8);
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(s.batch.pieceFrameRows, layout.length, 'a frame of roots as their layers: its rows');
+  const starts = s.batch.instanceStarts(null, layout.length, new Uint32Array(0));
+  assert.deepEqual(Array.from(starts.subarray(0, layout.length + 1)), [0, 1, 5, 6, 6, 7, 8], 'row 3, dropped, has none');
+  // Through a list too: the rows in another order, as the painter gives them.
+  const order = Uint32Array.of(0, 1, 2, 3, 4, 5);
+  assert.deepEqual(Array.from(s.batch.instanceStarts(order, 6, starts).subarray(0, 7)), [0, 1, 5, 6, 6, 7, 8]);
+  // A group whose key falls after row 1 (keys by row: 10, 20, ...): its entry at row 2's first instance, 5, not 2.
+  const keys = Float32Array.from({ length: 8 }, (_, i) => 10 * (i + 1));
+  const collector = new ProxyCollector();
+  collector._grow(1);
+  collector.n = 1;
+  collector.keys[0] = 25;
+  collector.layer[0] = 3;
+  const half = localProxyHalf();
+  assert.equal(collector.write(half, keys, null, layout.length, starts), 1);
+  assert.equal(half.ints[PROXY.INDEX], 5);
+  assert.equal(collector.write(half, keys, null, layout.length), 1);
+  assert.equal(half.ints[PROXY.INDEX], 2, 'without the starts: the row place, as before');
+  // A frame of a row an instance says so.
+  s.header[PIXI_KEYED_HEADER.ROOTS0] = 0;
+  writeQueue(s, [0, 0, -1]);
+  upload(s, 2, 3);
+  assert.equal(s.batch.pieceFrameRows, 0);
 });
 
 test('step 8: a frame with roots draws keyed in a pause; one the batch cannot draw keyed keeps the frame before', async () => {
