@@ -14,7 +14,7 @@ import {
   alignToLine, EMIT_DECO_KEYED_BYTES, painterStateLayout, renderQueueMemoryRegions, SWAY_LIST_CAP, WASM_PAGE_BYTES,
 } from './wasmMemoryMap.js';
 import {
-  GPU_KEYED_EXTRA_WORDS, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_POSE_RECORD_WORDS, GPU_PACK_COLUMNS, keyedMarksBytes,
+  GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_POSE_RECORD_WORDS, GPU_PACK_COLUMNS, keyedExtraWords, keyedMarksBytes,
   keyedSunRegionBytes,
 } from '../render/gpuPackClient.js';
 import { gpuIndexedStaticRows } from '../render/gpuQueueLayout.js';
@@ -113,15 +113,15 @@ function withKeyedHeldTexRegion(map, pixiExtra) {
  * of it the regions of the keyed frames drawn by queue row that send their poses as they change: the poses the renderer
  * holds (pixiKeyPoses: the queue's pose columns as four blocks of poseBlockFloats(rows) floats, spriteIndexed.js), the
  * pose diff's records (pixiKeyPoseRecords: a quad of rows each, GPU_KEYED_POSE_RECORD_WORDS u32, room for every quad of
- * `rows`) and the keyed pack's and the pose diff's results (pixiKeyExtra, GPU_KEYED_EXTRA_WORDS u32), so no other region
- * moves for them. Empty regions at the map's end otherwise.
+ * `rows`) and the keyed pack's and the pose diff's results with the statics' stale rows (pixiKeyExtra,
+ * keyedExtraWords(keyRows) u32), so no other region moves for them. Empty regions at the map's end otherwise.
  * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
  */
 function withKeyedPoseRegions(map, pixiExtra, rows) {
   const on = !!pixiExtra && (pixiExtra.keyRows | 0) > 0;
   const posesBytes = on ? poseBlockFloats(rows) * 16 : 0;
   const recordsBytes = on ? keyedPoseRecordCap(rows) * GPU_KEYED_POSE_RECORD_WORDS * 4 : 0;
-  const extraBytes = on ? GPU_KEYED_EXTRA_WORDS * 4 : 0;
+  const extraBytes = on ? keyedExtraWords(pixiExtra.keyRows) * 4 : 0;
   const posesByte = alignToLine(map.bytes);
   const recordsByte = alignToLine(posesByte + posesBytes);
   const extraByte = alignToLine(recordsByte + recordsBytes);

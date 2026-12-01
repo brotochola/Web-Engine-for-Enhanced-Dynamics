@@ -16,8 +16,8 @@ import { TextureSource } from '../../src/vendor/pixi.min.js';
 import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch, KEYED_SCATTER_COST } from '../../src/render/instancedSpriteBatch.js';
 import { GPU_INDEXED_STATIC_FLOATS, gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import {
-  GPU_KEYED_CHANGED, GPU_KEYED_EXTRA_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
-  GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedMarksBytes,
+  GPU_KEYED_CHANGED, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
+  GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedExtraWords, keyedMarksBytes,
 } from '../../src/render/gpuPackClient.js';
 import { poseBlockFloats } from '../../src/render/spriteIndexed.js';
 import { keyedPoseRecordCap } from '../../src/util/renderQueueMemory.js';
@@ -114,7 +114,7 @@ async function setup(webgpu) {
     posesBlock: block,
     poseRecordsByte: alloc(Uint32Array, keyedPoseRecordCap(N) * GPU_KEYED_POSE_RECORD_WORDS).byteOffset,
     poseRecordCap: keyedPoseRecordCap(N),
-    extraByte: alloc(Uint32Array, GPU_KEYED_EXTRA_WORDS).byteOffset,
+    extraByte: alloc(Uint32Array, keyedExtraWords(KEY_ROWS)).byteOffset,
   };
   const tableByte = (top = (top + 63) & ~63);
   top += 4 * 32 * 4;
@@ -270,15 +270,16 @@ function takeMarks(w, view) {
 }
 
 /** Uploads the queue's rows in `list` (the painter's order) as frame s.frame + 1; returns what went up. */
-function draw(s, list) {
+function draw(s, list, dense = false) {
   s.frame++;
   for (const k of Object.keys(s.sent)) s.sent[k] = 0;
   s.batch.keyedFrame = s.frame;
   s.batch.keyedBuffer = (s.frame - 1) & 1;
   s.list = list;
+  // `dense`: the queue's rows in order with no list (Pixi's entity pack without a painter: the indices null).
   const n = s.batch.upload(s.q, {
-    space: BATCH_SPACE.WORLD, type: s.q.type, indices: list, indexCount: list.length, depthDenom: N, includeType: -1,
-    excludeType0: -1, excludeType1: -1,
+    space: BATCH_SPACE.WORLD, type: s.q.type, indices: dense ? null : list, indexCount: dense ? 0 : list.length,
+    depthDenom: N, includeType: -1, excludeType0: -1, excludeType1: -1,
   });
   return { n, ...s.sent };
 }
@@ -406,6 +407,9 @@ for (const webgpu of [false, true]) {
     const twin = await setup(webgpu);
     // The twin always scatters.
     twin.batch._denseStatics = false;
+    // An atlas without a texture that casts columns (as the bunny's): nothing reads the statics' CPU copy, so the pack may
+    // stop listing records once a frame must go dense.
+    for (const t of [dense, twin]) t.batch.setColumnTextures(new Uint8Array(512), 0);
     const worlds = [makeWorld(13), makeWorld(13)];
     const view = Array.from({ length: 6000 }, (_, i) => 3000 + i);
     const list = identity(6000 + 300);
@@ -438,19 +442,44 @@ for (const webgpu of [false, true]) {
         `frame ${f}: the same statics for every key`);
     }
     assert.ok(dense.batch.keyedCounts.staticsDense >= 7, `dense frames (${JSON.stringify(dense.batch.keyedCounts)})`);
+    // After the first dense frame the pack lists no more records than the next would need: the rest went into the held
+    // words alone (and the statics still equal the twin's, above).
+    assert.ok(dense.batch._keyedPack.over > 0 || dense.batch._staticsRecordHint < 4294967295, 'the records stop past the hint');
     assert.equal(twin.batch.keyedCounts.staticsDense, 0);
-    // A frame of one change scatters (one record against a texture row).
+    // A frame of two changes far apart: on WebGL each record is cheaper than the texture rows they span (scattered); on
+    // WebGPU too, against the keys between them. One change: on WebGL a record against a texture row (scattered); on
+    // WebGPU one key's 48 bytes written (dense).
     const w = worlds[0];
-    w.tint[100 + 3000] ^= 1;
-    w.mark[100 + 3000] = GPU_KEYED_CHANGED;
+    for (const [changes, label] of [[[3100, 8900], 'two far apart'], [[3100], 'one']]) {
+      for (const e of changes) {
+        w.tint[e] ^= 1;
+        w.mark[e] = GPU_KEYED_CHANGED;
+      }
+      writeQueue(dense, w, view, 300, 7);
+      takeMarks(w, view);
+      const before = { ...dense.batch.keyedCounts };
+      const got = draw(dense, list);
+      checkDrawn(dense, label);
+      const scatter = changes.length > 1 || !webgpu;
+      assert.equal(dense.batch.keyedCounts.staticsScattered - before.staticsScattered, scatter ? 1 : 0, `${label}: scattered`);
+      assert.equal(dense.batch.keyedCounts.staticsDense - before.staticsDense, scatter ? 0 : 1, `${label}: dense`);
+      assert.equal(got.statics, scatter ? 0 : 1);
+    }
+    assert.ok(1 * KEYED_SCATTER_COST < 1024, 'one record is cheaper than a texture row');
+    // Fifty changes spread over the view, the records stopped at ten (as a hint left from a dense frame would): the frame
+    // goes dense, the forty sent into the held words alone with the rest.
+    for (let e = 3000; e < 9000; e += 120) {
+      w.tint[e] ^= 1;
+      w.mark[e] = GPU_KEYED_CHANGED;
+    }
     writeQueue(dense, w, view, 300, 7);
     takeMarks(w, view);
-    const before = dense.batch.keyedCounts.staticsScattered;
-    const got = draw(dense, list);
-    checkDrawn(dense, 'one change');
-    assert.equal(dense.batch.keyedCounts.staticsScattered, before + 1);
-    assert.equal(got.statics, 0);
-    assert.ok(1 * KEYED_SCATTER_COST < 1024, 'one record is cheaper than a texture row');
+    dense.batch._staticsRecordHint = 10;
+    const before = dense.batch.keyedCounts.staticsDense;
+    draw(dense, list);
+    checkDrawn(dense, 'past the records');
+    assert.deepEqual([dense.batch._keyedPack.updates, dense.batch._keyedPack.over], [10, 40]);
+    assert.equal(dense.batch.keyedCounts.staticsDense, before + 1, 'dense');
   });
 
   test(`a pan, a sprite hidden and shown, a view change and a split frame between keyed ones (${backend})`, async () => {
@@ -489,6 +518,7 @@ for (const webgpu of [false, true]) {
       takeMarks(w, view);
       checkDrawn(s, `pan frame ${f}${hidden >= 0 ? ' (one hidden)' : ''}`);
     }
+    assert.ok(s.batch.keyedCounts.posesTaken > 0, `a pan's shifted rows taken, not compared (${JSON.stringify(s.batch.keyedCounts)})`);
     // A view change (a resize): another part of the world, then back.
     for (const at of [12000, from]) {
       const view = viewAt(at, 5000);
@@ -525,5 +555,34 @@ for (const webgpu of [false, true]) {
       assert.deepEqual(Array.from(words.subarray(0, 6)), [0, 1 << 24, 2 << 24, 3 << 24, 1, 2], `frame ${f}: the row words`);
       if (f >= 3) assert.deepEqual([got.rings, got.poses, got.poseScatters, got.statics, got.staticsScatters], [0, 0, 0, 0, 0]);
     }
+  });
+}
+
+for (const webgpu of [false, true]) {
+  const backend = webgpu ? 'WebGPU' : 'WebGL';
+
+  test(`a lone mover's quad is scattered, not a texture row of each block; clustered movers with it too (${backend})`, async () => {
+    const s = await setup(webgpu);
+    const w = makeWorld(17);
+    const view = Array.from({ length: N }, (_, i) => i);
+    const list = identity(N);
+    writeQueue(s, w, view);
+    takeMarks(w, view);
+    draw(s, list, true);
+    checkDrawn(s, 'frame 1');
+    // One walker.
+    w.x[8000] += 1;
+    writeQueue(s, w, view);
+    let got = draw(s, list, true);
+    checkDrawn(s, 'one walker');
+    // WebGL: one record against a texture row of 1024 quads; WebGPU: one quad's 64 bytes a block written, no dispatch.
+    assert.deepEqual([got.poseScatters, got.poses], webgpu ? [0, 4] : [1, 0]);
+    // A cluster of 400 rows (100 quads) and the walker again: few for the texture rows (or quads) they span.
+    for (let e = 0; e < 400; e++) w.y[e] += 1;
+    w.x[8000] += 1;
+    writeQueue(s, w, view);
+    got = draw(s, list, true);
+    checkDrawn(s, 'a cluster and a walker');
+    assert.deepEqual([got.poseScatters, got.poses], [1, 0]);
   });
 }
