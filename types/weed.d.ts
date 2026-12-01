@@ -336,11 +336,6 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    */
   lampShadowTile?: number | 'auto';
   /**
-   * A lamp that stays still draws the volumes' shadows (VolumeShadowCaster) into its tile once,
-   * into a cache, and copies them each frame until it or a volume moves (default true). false draws them every frame.
-   */
-  lampMapCache?: boolean;
-  /**
    * Pixel-art lighting: each world pixel is lit whole, at its centre, and the sun's and the lamps' maps are read with one
    * tap, so light and shadows fall crisply on the art's pixel grid. Best with lighting.resolution 1 and
    * renderer.atlasScaleMode 'nearest'. Default false.
@@ -418,11 +413,6 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    * wall's shadow a third as bright as the light beside it). 0: a wall's shadow keeps nothing of that lamp.
    */
   lightBehindWalls?: number;
-  /**
-   * With `walls`, a lamp's walls kept from frame to frame (default true): a lamp whose walls did not move, and that did
-   * not move itself, is not swept again. false sweeps every lamp every frame.
-   */
-  wallCache?: boolean;
   /**
    * DX-UNSHADED: spriteRenderer.unshaded works in this scene even without a sheet with maps, an unshaded sheet,
    * `lightGlow: 'sorted'`, a shadow map or `walls` (which give the sprites their G-buffer words by themselves; faces do not).

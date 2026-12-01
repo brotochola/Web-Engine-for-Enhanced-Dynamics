@@ -133,7 +133,7 @@ function bounce(x0, v, t, lo, hi) {
  * The worker, initialized for `scene` with `wasm` (merged over the defaults the worker reads: a switch left
  * out is on). `maxVerts` is lighting.maxPolygonVertices; `maxNeighbors` the neighbour rows' width;
  * `fixtureSlack` fixtures past the scene's in the pool; `fixtures: false` no fixture pool at all; `walls: false` a
- * scene that asks for no walls (no rows, no kernel); `wallCache` is lighting.wallCache. `ref` in what it returns are
+ * scene that asks for no walls (no rows, no kernel); `wallCache: false` switches the worker's row cache off (its `_wallCacheOn`). `ref` in what it returns are
  * the JS light loop's buffers (runFrameJs).
  */
 export async function bootPreRender(scene, {
@@ -173,7 +173,7 @@ export async function bootPreRender(scene, {
     config: {
       worldWidth: WORLD_W,
       worldHeight: WORLD_H,
-      lighting: { enabled: true, walls, maxLights, maxPolygonVertices: maxVerts, shadowsEnabled: false, wallCache },
+      lighting: { enabled: true, walls, maxLights, maxPolygonVertices: maxVerts, shadowsEnabled: false },
       physics: { maxFixturePoolSize: withPool ? fixturePool : 0 },
       wasm,
     },
@@ -183,6 +183,7 @@ export async function bootPreRender(scene, {
     extra: { visibilityPolygons: walls ? vp : null, fixtures: withPool ? fixtures : null },
   });
   bindPoseColumns(N);
+  if (!wallCache) pre._wallCacheOn = false;
   return { pre, scene, maxVerts, maxNeighbors, ref: referenceBuffers(maxLights, maxVerts, maxNeighbors, N) };
 }
 
@@ -286,7 +287,7 @@ export async function bootPreRenderGather(scene, {
     config: {
       worldWidth: WORLD_W,
       worldHeight: WORLD_H,
-      lighting: { enabled: true, walls: true, maxLights, maxPolygonVertices: maxVerts, shadowsEnabled: false, wallCache },
+      lighting: { enabled: true, walls: true, maxLights, maxPolygonVertices: maxVerts, shadowsEnabled: false },
       camera: { floorScaleY: groundScaleY },
       physics: { maxFixturePoolSize: withPool ? fixturePool : 0 },
       wasm: { ...wasm },
@@ -321,6 +322,7 @@ export async function bootPreRenderGather(scene, {
   LightOccluder.initializeArrays(memory.buffer, N, at.lightOccluder);
   ['x', 'y', 'rotC', 'rotS'].forEach((k, c) => { Transform[k] = new Float32Array(memory.buffer, at.pose + c * N * 4, N); });
   bindPoseColumns(N);
+  if (!wallCache) pre._wallCacheOn = false;
   return { pre, scene, maxVerts, maxNeighbors, memory, ref: referenceBuffers(maxLights, maxVerts, maxNeighbors, N) };
 }
 

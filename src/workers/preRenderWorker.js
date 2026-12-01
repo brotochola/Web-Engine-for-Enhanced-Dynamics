@@ -1884,7 +1884,7 @@ class PreRenderWorker extends AbstractWorker {
         this._wallCodes = EMPTY_F32;
         this._wallOccCode = EMPTY_I32;
         this._vpOutOcc = EMPTY_I32;
-        // OL-9 (lighting.wallCache): a lamp's row kept while what goes into its sweep is the same. The visibility
+        // OL-9 (the wall cache, always on; tests switch _wallCacheOn off): a lamp's row kept while what goes into its sweep is the same. The visibility
         // memory as words and the polar bins' owners (the signature reads them), each lamp's place and reach the frame
         // before (a lamp that moved needs no signature), and how many rows this frame kept.
         this._wallCacheOn = false;
@@ -2576,7 +2576,7 @@ class PreRenderWorker extends AbstractWorker {
                     lampAt: new Int32Array(rows.lights).fill(-1),
                 };
             }
-            this._wallCacheOn = this.config?.lighting?.wallCache !== false;
+            this._wallCacheOn = true;
             this._wallSignatureAt = rows.signatureAt;
             this._vpWords = bindWallSignature(vm);
             this._vpPolarOwner = vm.polarOwner;
@@ -6072,7 +6072,7 @@ class PreRenderWorker extends AbstractWorker {
         if (rowsBuf === null) return;
         // OL-10: the frame's signature, for Pixi: its lamps in order and the signature each row was written from. Two
         // frames that sign alike hold the same rows, and Pixi sends the second nowhere. A row written without a
-        // signature (its lamp moved, or lighting.wallCache is off) leaves the frame unsigned: a count, second word 0.
+        // signature (its lamp moved, or the cache is off in a test) leaves the frame unsigned: a count, second word 0.
         const signatureAt = this._wallSignatureAt;
         let frameLo = 0x243f6a88;
         let frameHi = 0x13198a2e;

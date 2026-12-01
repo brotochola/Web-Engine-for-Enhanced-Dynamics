@@ -1157,7 +1157,7 @@ export class PixiLighting {
     const entities = Transform.x ? Transform.x.length : 0;
     // OL-10: pre-render signs a frame's rows (its lamps in order, each row's inputs). The same signature as the rows
     // last sent up: the same lamps hold the same rows, the texture has them and the lamps' tags stand. A second word
-    // of 0 is no signature (a lamp moved, or lighting.wallCache is off).
+    // of 0 is no signature (a lamp moved).
     const sigLo = buf.header[this.wallSignatureAt];
     const sigHi = buf.header[this.wallSignatureAt + 1];
     if (sigHi !== 0 && sigLo === this.wallSentLo && sigHi === this.wallSentHi && this.wallRowOf.length === entities) {
