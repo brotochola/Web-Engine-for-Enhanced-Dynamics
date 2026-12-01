@@ -5,6 +5,8 @@
 //   ?zoom=<z>    the camera's zoom (default 1)
 //   ?seed=<n>    the layout's seed (default 1)
 //   ?walk=0      the walkers play their walks standing
+//   ?keyed=1     Pixi packs and sorts the sprites (preRender.packGpuSprites 'pixi'), so its frames go keyed: the mode
+//                phase 6 expands the pieces on the GPU in
 import WEED from '/src/index.js';
 import { LPC_CROWD_ACTIONS, LpcCrowdCharacter } from './lpcCrowd/lpcCrowdEntities.js';
 
@@ -13,6 +15,7 @@ const { Scene, Camera, seededRandom } = WEED;
 const COUNT = Math.min(Math.max(parseInt(WEED.params?.get('characters') ?? '', 10) || 2000, 1), 200000);
 const ZOOM = Number(WEED.params?.get('zoom') ?? 1) || 1;
 const SEED = (parseInt(WEED.params?.get('seed') ?? '', 10) || 1) >>> 0;
+const KEYED = WEED.params?.get('keyed') === '1';
 /** A character every 48 px of a 16:9 grid in a 16:9 world with a margin: zoomed out as far as the world allows (the
  * camera stops at its edges), a 16:9 view shows every character. */
 const COLS = Math.ceil(Math.sqrt((COUNT * 16) / 9));
@@ -21,7 +24,7 @@ const WORLD_W = Math.max(2000, COLS * 48 + 400, Math.ceil(((ROWS * 48 + 400) * 1
 const WORLD_H = Math.ceil((WORLD_W * 9) / 16);
 
 export const stressSceneConfig = {
-  requested: { characters: COUNT, zoom: ZOOM, seed: SEED },
+  requested: { characters: COUNT, zoom: ZOOM, seed: SEED, keyed: KEYED ? 1 : 0 },
 };
 
 export class LpcCrowdScene extends Scene {
@@ -32,6 +35,7 @@ export class LpcCrowdScene extends Scene {
     particle: { maxParticles: 0, decals: false },
     renderer: { ySort: true },
     lighting: { enabled: false },
+    ...(KEYED ? { preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi' } } : {}),
   };
 
   static assets = {
