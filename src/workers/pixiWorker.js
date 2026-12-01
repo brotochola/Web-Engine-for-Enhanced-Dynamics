@@ -157,6 +157,8 @@ function makeBatchViews() {
     // DX-GPUANIM phase 4: the keyed queue's animation records (null: a queue without them packs its textures).
     animStart: null,
     animWord: null,
+    // DX-GPUANIM phase 6: the instances of its rows the GPU expands (null: none; written only in a frame with roots).
+    pieces: null,
   };
 }
 
@@ -195,6 +197,7 @@ import { GPU_KEYED_ROW_WORDS, bindGpuPack } from '../render/gpuPackClient.js';
 import { createStaticsScatterGl, scatterStaticsGl } from '../render/webgl/staticsScatterGl.js';
 import { poseBlockFloats } from '../render/spriteIndexed.js';
 import { AnimClipTable } from '../render/animClipTable.js';
+import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { createStaticsScatterGpu, scatterStaticsGpu } from '../render/webgpu/staticsScatterGpu.js';
 import { createPrivateArena } from '../render/sharedCopy.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
@@ -428,6 +431,8 @@ class PixiRenderer extends AbstractWorker {
     this._proxyReadHalf = 0;
     this._proxyLocal = null;
     this._proxyCollector = null;
+    // DX-GPUANIM phase 6 step 6: each packed row's first instance in a frame whose piece roots went as their layers.
+    this._proxyStarts = new Uint32Array(0);
     // The proxies' camera and culled view (gpuParticleProxies.js proxyView), and the sim clock: typed arrays, so
     // no double crosses a call.
     this._proxyCamera = new Float64Array(6);
@@ -780,6 +785,8 @@ class PixiRenderer extends AbstractWorker {
     // DX-GPUANIM phase 4: the keyed queue's animation records (renderQueueLayout's animStart, animWord).
     this.renderQueueAnimStart = null;
     this.renderQueueAnimWord = null;
+    // DX-GPUANIM phase 6: the instances of its rows the GPU expands (renderQueueLayout's pieces).
+    this.renderQueuePieces = null;
     this._loggedSwapchainBind = false;
     this._renderQueueBindSrc = null;
     this._pixiLayerPack = null;
@@ -833,6 +840,7 @@ class PixiRenderer extends AbstractWorker {
     this.renderQueueKey = buffer.key || null;
     this.renderQueueAnimStart = buffer.animStart || null;
     this.renderQueueAnimWord = buffer.animWord || null;
+    this.renderQueuePieces = buffer.pieces || null;
     this.renderQueueType = buffer.type;
     this.renderQueueSortKey = buffer.sortKey;
     this._sortKeyU32 = this._sortKeyU32ByBuf[bufferIdx];
@@ -1234,6 +1242,7 @@ class PixiRenderer extends AbstractWorker {
     q.key = src.key || null;
     q.animStart = src.animStart || null;
     q.animWord = src.animWord || null;
+    q.pieces = src.pieces || null;
   }
 
   _bindRenderQueueTo(q, count) {
@@ -1266,6 +1275,7 @@ class PixiRenderer extends AbstractWorker {
     src.key = this.renderQueueKey;
     src.animStart = this.renderQueueAnimStart;
     src.animWord = this.renderQueueAnimWord;
+    src.pieces = this.renderQueuePieces;
     this._bindSpriteQueue(q, src, count);
   }
 
@@ -1291,6 +1301,9 @@ class PixiRenderer extends AbstractWorker {
       // E-177: a keyed batch takes the queue frame it draws (its changed marks are that frame's) and its buffer.
       this.entitiesBatch.keyedFrame = this.lastReadFrame;
       this.entitiesBatch.keyedBuffer = (this.lastReadFrame - 1) & 1;
+      // DX-GPUANIM phase 6: the piece clips its clip table holds, while the batch may expand piece roots (step 6: GPU
+      // particle groups among the entities find their instance through the rows' first instances, _applyLocalProxies).
+      this.entitiesBatch.setPieceClips(this._animClips === null ? 0 : this._animClips.pieceClips);
       // E-387: and the columns its keyed pack writes the instances' G-buffer words from (_commitPixiGbuf takes them).
       if (this.entitiesBatch.gbuf && this.entitiesBatch.keyed) {
         this.entitiesBatch.setGbufColumns(SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
@@ -1706,7 +1719,7 @@ class PixiRenderer extends AbstractWorker {
   rebuildInstancedTextureLut() {
     this.assets.rebuildTextureLut();
     // DX-GPUANIM phase 4: the atlas's clips in the clip table.
-    if (this._animClips !== null) this._animClips.setClips(this.assets.animationFrameStart, this.assets.animationFrameCount);
+    if (this._animClips !== null) this._setAnimClips();
     const src = this.assets.resolveAtlasSource();
     if (this.entitiesBatch) {
       this.entitiesBatch.setAtlasSource(src);
@@ -1735,6 +1748,11 @@ class PixiRenderer extends AbstractWorker {
    * WebGL's GPU particle record textures (E-157): RGBA32UI, seven texels a record, filled with raw GL as the lookups
    * are. Pixi only binds them: their upload method is 'unknown', so it never sends or reallocates them itself.
    */
+  /** The clip table's contents: the atlas's clips and, phase 6, the registry's piece assets. */
+  _setAnimClips() {
+    this._animClips.setClips(this.assets.animationFrameStart, this.assets.animationFrameCount, AdobeAnimRegistry.assetById);
+  }
+
   /**
    * DX-GPUANIM phase 4: the clip table (animClipTable.js), made on first use with the atlas's clips: on WebGL an RGBA32UI
    * texture through the record textures' helper and the clock as a uniform group; on WebGPU a storage buffer. A grown table re-points the entities batch's programs.
@@ -1760,7 +1778,7 @@ class PixiRenderer extends AbstractWorker {
     this._animClips = new AnimClipTable(ops, (source) => {
       if (this.entitiesBatch) this.entitiesBatch.setAnimClips(source);
     });
-    if (this.assets.animationFrameStart) this._animClips.setClips(this.assets.animationFrameStart, this.assets.animationFrameCount);
+    if (this.assets.animationFrameStart) this._setAnimClips();
     return this._animClips;
   }
 
@@ -2029,8 +2047,18 @@ class PixiRenderer extends AbstractWorker {
     const n = this._painter !== null
       ? collector.collect(GpuParticles.layers, this._gpuClock, proxyView(this._proxyView, cam))
       : 0;
-    if (n > 0) collector.write(half, this.renderQueueSortKey, order, packedCount | 0);
-    else Atomics.store(half.header, 0, 0);
+    // DX-GPUANIM phase 6 step 6: a frame whose piece roots went as their layers counts the painter's places over its
+    // rows and takes each one's first instance (instanceStarts); one that kept the frame before's instances draws its
+    // groups after them all.
+    const rows = n > 0 ? this.entitiesBatch.pieceFrameRows : 0;
+    if (rows > 0) {
+      this._proxyStarts = this.entitiesBatch.instanceStarts(order, rows, this._proxyStarts);
+      collector.write(half, this.renderQueueSortKey, order, rows, this._proxyStarts);
+    } else if (rows < 0) {
+      collector.write(half, null, order, this.entitiesBatch.mesh.geometry.instanceCount | 0);
+    } else if (n > 0) {
+      collector.write(half, this.renderQueueSortKey, order, packedCount | 0);
+    } else Atomics.store(half.header, 0, 0);
     this._applyProxies(half);
   }
 

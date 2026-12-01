@@ -746,6 +746,24 @@ function _writeQueueShadow(out, entityIndex, ref) {
     if (offY) offY[out] = cast ? (scOy ? (scOy[i] || 0) : 0) : 0;
 }
 
+/**
+ * DX-GPUANIM phase 6 (preRenderEmit.c piece_casters): an expanded root's rows [first, end) cast standing on its ground
+ * (rootX, rootY): the first with the root's height, the rest with it negated (pre-render casts them, the character counts
+ * once), each with its offset from the ground; all 0 when the root does not cast.
+ */
+function writePieceCasters(ref, entityIndex, first, end, rootX, rootY) {
+    const i = entityIndex | 0;
+    const scActive = ref.scActive || ShadowCaster.active;
+    const scH = ref.scH || ShadowCaster.heightMultiplier;
+    const h = scActive && scActive[i] && scH ? Math.fround(scH[i] || 0) : 0;
+    const cast = h > 0 && end > first;
+    for (let r = first; r < end; r++) {
+        ref.shadowH[r] = cast ? (r === first ? h : -h) : 0;
+        if (ref.shadowOffX) ref.shadowOffX[r] = cast ? ref.x[r] - rootX : 0;
+        if (ref.shadowOffY) ref.shadowOffY[r] = cast ? ref.y[r] - rootY : 0;
+    }
+}
+
 function _writeType0PosesOnly(count, collectorType, collectorIndex, collectorY, stashPx, stashPy, stashRc, stashRs, deltaTime) {
     const rqX = this.renderQueueX;
     const rqY = this.renderQueueY;
@@ -956,8 +974,7 @@ function _emitAdobePieces(ref, writeIndex, entityIndex, sortKey = 0, stashedPose
     // appear mirrored to the wrong side after a horizontal flip.
     const mirrorSign = ((rootScaleX < 0) !== (rootScaleY < 0)) ? -1 : 1;
 
-    let feetSlot = -1;
-    let feetY = 0;
+    const firstRow = writeIndex;
     let p = start;
     for (; p < end && writeIndex < maxItems; p++) {
         const localX = (pieceX[p] - pivotX) * rootScaleX;
@@ -984,20 +1001,10 @@ function _emitAdobePieces(ref, writeIndex, entityIndex, sortKey = 0, stashedPose
             clearTileFields(ref, writeIndex);
         }
         if (ref.sortKey) ref.sortKey[writeIndex] = sortKey;
-        if (ref.shadowH) {
-            ref.shadowH[writeIndex] = 0;
-            if (ref.shadowOffX) ref.shadowOffX[writeIndex] = 0;
-            if (ref.shadowOffY) ref.shadowOffY[writeIndex] = 0;
-        }
-        const pieceWorldY = ref.y[writeIndex];
-        if (feetSlot < 0 || pieceWorldY >= feetY) {
-            feetY = pieceWorldY;
-            feetSlot = writeIndex;
-        }
         writeIndex++;
     }
 
-    if (feetSlot >= 0) this._writeQueueShadow(feetSlot, entityIndex, ref);
+    if (ref.shadowH) writePieceCasters(ref, entityIndex, firstRow, writeIndex, rootX, rootY);
 
     if (p < end && !this._adobeRenderQueueOverflowWarned) {
         this._adobeRenderQueueOverflowWarned = true;

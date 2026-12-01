@@ -323,7 +323,7 @@ const lampTileGlsl = (extra) => `  // DX-SHADOW3D (F7): this row's lamp (lampSha
 // 1 the ceiling; DX-LAMPPANO: a tile is 2S x S and a landing goes into its half by lampPanoUv), drawn with w = 1 / its
 // stretch: the lamp's rays make a projective map, and with w the picture (and the height between its rows) spreads over
 // its shadow as they carry it. vTileUvW keeps the half's own coordinates for the fragment's clip, read as screen-linear.
-const LAMP_OUT_GLSL = `  vec2 tuv = lampPanoUv(land - lamp.xy, lamp.w);
+const LAMP_OUT_BODY_GLSL = `  vec2 tuv = lampPanoUv(land - lamp.xy, lamp.w);
   // E-551: the tile's rect (the tiles' texture's row 1: x0, y0, the half's side), in this pass's half (uTileWorld.z).
   vec4 lampRect = texelFetch(uLampTiles, ivec2(tile, 1), 0);
   vec2 px = (vec2(lampRect.y / lampRect.w + uTileWorld.z, lampRect.z / lampRect.w) + tuv) * lampRect.w;
@@ -341,7 +341,48 @@ const LAMP_OUT_GLSL = `  vec2 tuv = lampPanoUv(land - lamp.xy, lamp.w);
   vAtlasUV = aInstUV;
   vTileInv = aInstTileInv;
   vTileOff = aInstTileOff;
-}
+`;
+const LAMP_OUT_GLSL = `${LAMP_OUT_BODY_GLSL}}
+`;
+
+/**
+ * DX-GPUANIM phase 6 step 7: a keyed source whose rows cast piece roots' layers (spriteIndexed.js PIECE_CAST_GLSL). Such a
+ * layer is part of the whole character's card, which stands on its clip's ground (the row's x, y) facing its lamp: each
+ * column of the layer's strip (aQuad.x) runs from its top (v 0) to its bottom (v 1), its three rows take the heights the
+ * cards' rows take (lampRowsGlsl: the band's base, its cut at the reach, its top) within the band of heights the column
+ * spans, and each the layer's point at that height on the column, its x across the lamp. A turned layer's rows are lines of
+ * one height, so the strip lands as its own picture; a column of one height (a layer laid flat) lands as a line.
+ */
+const lampPieceGlsl = () => `  if (weedPiece) {
+    float wpK = height / uSunK.w;
+    vec2 wpTop = weedPiecePoint(vec2(aQuad.x, 0.0), aInstTrim, aInstSize);
+    vec2 wpBot = weedPiecePoint(vec2(aQuad.x, 1.0), aInstTrim, aInstSize);
+    float wpZT = -wpTop.y * wpK;
+    float wpZB = -wpBot.y * wpK;
+    float wpLo = max(min(wpZT, wpZB), 0.0);
+    float wpHi = max(max(wpZT, wpZB), wpLo);
+    vec2 foot = vec2(aInstXY.x, aInstXY.y * uGroundInvScaleY);
+    vec2 toLamp = lamp.xy - foot;
+    float dl = length(toLamp);
+    vec2 dir = dl > 1e-3 ? toLamp / dl : vec2(0.0, -1.0);
+    vec2 across = vec2(dir.y, -dir.x);
+    // This half's band of the column's heights: the floor's from its base to its top or near the lamp; the ceiling's, the
+    // part above the lamp mirrored (z' = 2E - z). A band the half lacks is one height, its strip a line.
+    bool lampCeil = uTileWorld.z > 0.5;
+    float lampNear = lamp.z * ${(1 - 1 / LAMP_MAP_MAX_STRETCH).toFixed(6)};
+    float zB = lampCeil ? min(2.0 * lamp.z - wpLo, lampNear) : min(wpHi, lampNear);
+    float zA = min(lampCeil ? 2.0 * lamp.z - wpHi : wpLo, zB);
+    float zR = clamp(lamp.z * (1.0 - length(foot + wpBot.x * across - lamp.xy) / lamp.w), zA, zB);
+    float zm = aQuad.y < 0.25 ? zA : (aQuad.y < 0.75 ? zR : zB);
+    float zReal = lampCeil ? 2.0 * lamp.z - zm : zm;
+    float w = max(lamp.z - zm, lamp.z / ${LAMP_MAP_MAX_STRETCH.toFixed(1)}) / lamp.z;
+    float wpV = abs(wpZT - wpZB) > 1e-4 ? clamp((wpZT - zReal) / (wpZT - wpZB), 0.0, 1.0) : aQuad.y;
+    vec2 wpPt = weedPiecePoint(vec2(aQuad.x, wpV), aInstTrim, aInstSize);
+    vec2 lampQuad = vec2(aQuad.x, wpV);
+    vec2 land = lamp.xy + (foot + wpPt.x * across - lamp.xy) / w;
+    vSunZ = zReal;
+${LAMP_OUT_BODY_GLSL}    return;
+  }
 `;
 
 /** The source's head up to its anchor, with the lamp map's declarations and the outputs' defaults. */
@@ -368,8 +409,12 @@ function lampHeadGlsl(source, what) {
  * @param {string} source instancedSpriteShadow.vert.glsl
  */
 export function lampMapVertex(source) {
-  return `${lampHeadGlsl(source, 'the lamps\' shadow map')}  float zPerRow = aInstTrim.w * abs(aInstScale.y) / uSunK.w * height;
-${lampTileGlsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBase.x < 0.0 && !${MAPLESS}) || (uTileWorld.z > 0.5 && zPerRow <= lamp.z)`)}  vec2 content = aInstTrim.xy + vec2(aQuad.x, 1.0) * aInstTrim.zw;
+  // DX-GPUANIM phase 6 step 7: a keyed source's piece layers (lampPieceGlsl), their card's height the layer's top; or a
+  // full one's pieces the CPU expanded (spriteIndexed.js spriteShadowRowPieces).
+  const pieces = source.includes('vec2 weedPiecePoint(');
+  const zPerRow = 'aInstTrim.w * abs(aInstScale.y) / uSunK.w * height';
+  return `${lampHeadGlsl(source, 'the lamps\' shadow map')}  float zPerRow = ${pieces ? `weedPiece ? weedPieceTop(aInstTrim, aInstSize) * height / uSunK.w : ${zPerRow}` : zPerRow};
+${lampTileGlsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBase.x < 0.0 && !${MAPLESS}) || (uTileWorld.z > 0.5 && zPerRow <= lamp.z)`)}${pieces ? lampPieceGlsl() : ''}  vec2 content = aInstTrim.xy + vec2(aQuad.x, 1.0) * aInstTrim.zw;
   float bottom = aInstTrim.y + aInstTrim.w;
   // The picture's column at the card's foot, and the foot: under the lowest row, or the base's edge towards the lamp.
   float art = 1.0;
@@ -517,7 +562,7 @@ const lampTileWgsl = (extra) => `  // DX-SHADOW3D (F7): this row's lamp (lampMap
   }
 `;
 
-const LAMP_OUT_WGSL = `  let tuv = lampPanoUv(land - lamp.xy, lamp.w);
+const LAMP_OUT_BODY_WGSL = `  let tuv = lampPanoUv(land - lamp.xy, lamp.w);
   // E-551: the tile's rect (the tiles' texture's row 1: x0, y0, the half's side), in this pass's half (uTileWorld.z).
   let lampRect = textureLoad(uLampTiles, vec2<i32>(tile, 1), 0);
   let px = (vec2<f32>(lampRect.y / lampRect.w + uniforms.uTileWorld.z, lampRect.z / lampRect.w) + tuv) * lampRect.w;
@@ -537,7 +582,41 @@ const LAMP_OUT_WGSL = `  let tuv = lampPanoUv(land - lamp.xy, lamp.w);
   out.vTileInv = aInstTileInv;
   out.vTileOff = aInstTileOff;
   return out;
-}
+`;
+const LAMP_OUT_WGSL = `${LAMP_OUT_BODY_WGSL}}
+`;
+
+/** lampPieceGlsl in WGSL (spriteIndexed.js PIECE_CAST_WGSL's weedCast). */
+const lampPieceWgsl = () => `  if (weedCast.on) {
+    let wpK = height / uniforms.uSunK.w;
+    let wpTop = weedPiecePoint(weedCast, vec2<f32>(aQuad.x, 0.0), aInstTrim, aInstSize);
+    let wpBot = weedPiecePoint(weedCast, vec2<f32>(aQuad.x, 1.0), aInstTrim, aInstSize);
+    let wpZT = -wpTop.y * wpK;
+    let wpZB = -wpBot.y * wpK;
+    let wpLo = max(min(wpZT, wpZB), 0.0);
+    let wpHi = max(max(wpZT, wpZB), wpLo);
+    let foot = vec2<f32>(aInstXY.x, aInstXY.y * uniforms.uGroundInvScaleY);
+    let toLamp = lamp.xy - foot;
+    let dl = length(toLamp);
+    var dir = vec2<f32>(0.0, -1.0);
+    if (dl > 1e-3) { dir = toLamp / dl; }
+    let across = vec2<f32>(dir.y, -dir.x);
+    // This half's band of the column's heights (lampPieceGlsl says how).
+    let lampCeil = uniforms.uTileWorld.z > 0.5;
+    let lampNear = lamp.z * ${(1 - 1 / LAMP_MAP_MAX_STRETCH).toFixed(6)};
+    let zB = select(min(wpHi, lampNear), min(2.0 * lamp.z - wpLo, lampNear), lampCeil);
+    let zA = min(select(wpLo, 2.0 * lamp.z - wpHi, lampCeil), zB);
+    let zR = clamp(lamp.z * (1.0 - length(foot + wpBot.x * across - lamp.xy) / lamp.w), zA, zB);
+    let zm = select(select(zB, zR, aQuad.y < 0.75), zA, aQuad.y < 0.25);
+    let zReal = select(zm, 2.0 * lamp.z - zm, lampCeil);
+    let w = max(lamp.z - zm, lamp.z / ${LAMP_MAP_MAX_STRETCH.toFixed(1)}) / lamp.z;
+    var wpV = aQuad.y;
+    if (abs(wpZT - wpZB) > 1e-4) { wpV = clamp((wpZT - zReal) / (wpZT - wpZB), 0.0, 1.0); }
+    let wpPt = weedPiecePoint(weedCast, vec2<f32>(aQuad.x, wpV), aInstTrim, aInstSize);
+    let lampQuad = vec2<f32>(aQuad.x, wpV);
+    let land = lamp.xy + (foot + wpPt.x * across - lamp.xy) / w;
+    out.vSunZ = zReal;
+${LAMP_OUT_BODY_WGSL}  }
 `;
 
 /** The WGSL source split around mainVert's body: its head to the anchor (lamp outputs and binding in), and its rest. */
@@ -568,8 +647,12 @@ function lampPartsWgsl(source, what) {
  */
 export function lampMapWgsl(source) {
   const { head, rest } = lampPartsWgsl(source, 'the lamps\' shadow map');
-  return `${head}  let zPerRow = aInstTrim.w * abs(aInstScale.y) / uniforms.uSunK.w * height;
-${lampTileWgsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBase.x < 0.0 && !${MAPLESS}) || (uniforms.uTileWorld.z > 0.5 && zPerRow <= lamp.z)`)}  let content = aInstTrim.xy + vec2<f32>(aQuad.x, 1.0) * aInstTrim.zw;
+  // DX-GPUANIM phase 6 step 7: a keyed source's piece layers (lampPieceWgsl), their card's height the layer's top; or a
+  // full one's pieces the CPU expanded (spriteIndexed.js spriteShadowRowPiecesWgsl).
+  const pieces = source.includes('fn weedPiecePoint(');
+  const zPerRow = 'aInstTrim.w * abs(aInstScale.y) / uniforms.uSunK.w * height';
+  return `${head}${pieces ? `  var zPerRow = ${zPerRow};\n  if (weedCast.on) { zPerRow = weedPieceTop(weedCast, aInstTrim, aInstSize) * height / uniforms.uSunK.w; }` : `  let zPerRow = ${zPerRow};`}
+${lampTileWgsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBase.x < 0.0 && !${MAPLESS}) || (uniforms.uTileWorld.z > 0.5 && zPerRow <= lamp.z)`)}${pieces ? lampPieceWgsl() : ''}  let content = aInstTrim.xy + vec2<f32>(aQuad.x, 1.0) * aInstTrim.zw;
   let bottom = aInstTrim.y + aInstTrim.w;
   var art = 1.0;
   var footCol = anchor.x * aInstSize.x;

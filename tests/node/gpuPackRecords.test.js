@@ -12,7 +12,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_INDEXED_SLOT_FLOATS, GPU_KEYED_CASTER_FLOATS, GPU_POSE_FLOATS, makePackContext } from '../../src/render/gpuQueueLayout.js';
+import {
+  GPU_INDEXED_SLOT_FLOATS, GPU_KEYED_CASTER_FLOATS, GPU_POSE_FLOATS, PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, makePackContext,
+} from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS,
   GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedMarksBytes, packKeyedCastersScanWasm, packKeyedRowsWasm,
@@ -43,6 +45,8 @@ async function setup() {
     tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
     shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, N), key: alloc(Uint32Array, N),
     animStart: alloc(Uint32Array, N), animWord: alloc(Uint32Array, N),
+    // DX-GPUANIM phase 6: a piece root's layers (0 for the plain rows).
+    pieces: alloc(Uint8Array, N),
   };
   for (let i = 0; i < N; i++) {
     q.scaleX[i] = i % 5 === 0 ? -1.5 : 1.5;
@@ -170,4 +174,51 @@ test('DX-GPUANIM phase 4: the keyed caster scan gives every row its own frame, s
     const want = (100 + i + 1) * (s.q.scaleX[i] < 0 ? -1 : 1);
     assert.equal(frame, want, `caster row of entity ${i}`);
   }
+});
+
+// DX-GPUANIM phase 6 step 7: a piece root the GPU expands (its texture PIECE_ROOT_TEXTURE, its pieces byte L > 0) is one
+// caster row, so the caps count characters; its frame float is the root code PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP · L
+// whatever its scale's sign, which Pixi expands. A row with that texture and no layers keeps the frame it had (no layer to
+// cast), and the pieces byte of any other row is not read (a frame without roots leaves the column stale).
+test('DX-GPUANIM phase 6: the keyed caster scan sends a piece root as one row with its layers in the root code', async () => {
+  const s = await setup();
+  for (let i = 0; i < N; i++) {
+    s.q.key[i] = i;
+    s.q.pieces[i] = 9; // stale on the plain rows
+    s.q.rotC[i] = Math.cos(i);
+    s.q.rotS[i] = Math.sin(i);
+    s.q.shadowOffX[i] = 0.25;
+    s.q.shadowOffY[i] = -0.5;
+  }
+  const roots = { 3: 14, 10: 5, 15: 255 };
+  for (const [i, layers] of Object.entries(roots)) {
+    s.q.textureId[i] = 0xffff;
+    s.q.pieces[i] = layers;
+  }
+  s.q.textureId[20] = 0xffff;
+  s.q.pieces[20] = 0;
+  const n = packKeyedCastersScanWasm(s.b, s.q, N, s.casters, KEY_BASE, N);
+  assert.equal(n, N, 'a row a caster, roots included');
+  for (let c = 0; c < n; c++) {
+    const i = s.casters[c * GPU_KEYED_CASTER_FLOATS + 2];
+    const frame = s.casters[c * GPU_KEYED_CASTER_FLOATS + 3];
+    const sign = s.q.scaleX[i] < 0 ? -1 : 1;
+    const last = [...s.casters.subarray(c * GPU_KEYED_CASTER_FLOATS + 5, (c + 1) * GPU_KEYED_CASTER_FLOATS)];
+    if (roots[i] !== undefined) {
+      assert.equal(frame, PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP * roots[i], `root ${i}: its code (scale x ${s.q.scaleX[i]})`);
+      assert.deepEqual(last, [s.q.rotC[i], s.q.rotS[i]], `root ${i}: its turn where the shadow offsets go`);
+      continue;
+    }
+    assert.deepEqual(last, [0.25, -0.5], `row ${i}: its shadow offsets`);
+    if (i === 20) {
+      assert.equal(frame, 0x10000 * sign, 'no layers: the texture\'s frame as before');
+    } else {
+      assert.equal(frame, (100 + i + 1) * sign, `plain row ${i}: its frame, the stale pieces byte unread`);
+    }
+  }
+  // Without the pieces column (a queue that lacks it) a root's texture gives its frame as before.
+  s.q.pieces = undefined;
+  packKeyedCastersScanWasm(s.b, s.q, N, s.casters, KEY_BASE, N);
+  const c3 = [...Array(N).keys()].find((c) => s.casters[c * GPU_KEYED_CASTER_FLOATS + 2] === 3);
+  assert.equal(s.casters[c3 * GPU_KEYED_CASTER_FLOATS + 3], 0x10000 * (s.q.scaleX[3] < 0 ? -1 : 1));
 });

@@ -1,50 +1,67 @@
 // DX-GPUANIM phase 4 (docs/internal/GPU_ANIMATION_PLAN.md): the clip table the sprite programs read where the GPU picks
 // a keyed sprite's frame from its animation record (animRecord.js, spriteIndexed.js weedAnimTex). One table a renderer:
 //
-//   texel 0       the queue frame's clock (x: animationClock.js clockTime), the clip count (y)
+//   texel 0       the queue frame's clock (x: animationClock.js clockTime), the clip count (y), the piece clips'
+//                 first texel (z) and their count (w)
 //   texel 1 + k   clips 2k and 2k + 1: each its first frame (a texture id) and its frame count
+//   after them    DX-GPUANIM phase 6: the piece assets' sections (pieceClipTable.js: their clips, steps, LUTs and
+//                 layers), when the scene has piece assets
 //
 // ANIM_TABLE_TEXELS texels a row. WebGL holds it as an RGBA32UI texture (the record textures' helper) and the clock as
 // the uniform uAnimNowMs (a uniform group: no texture upload a frame), WebGPU as a storage buffer of vec4<u32>. The clips are the atlas's global animations (assets.js animationFrameStart and
-// animationFrameCount); a new atlas rewrites them, and each frame writes texel 0 alone.
+// animationFrameCount) and the registry's piece assets; a new atlas rewrites them, and each frame writes texel 0 alone.
 
 import { ANIM_CLIP_MAX } from './animRecord.js';
 import { ANIM_TABLE_TEXELS } from './spriteIndexed.js';
+import { planPieceSections, writePieceSections } from './pieceClipTable.js';
 
 /** The u32 words of a table texel. */
 const TEXEL_WORDS = 4;
 
+/** The texels the header and `clips` sheet clips take: two clips a texel. */
+const sheetTexels = (clips) => 1 + Math.ceil(Math.max(0, clips | 0) / 2);
+
+/** The rows (of ANIM_TABLE_TEXELS texels) that `texels` texels take. */
+const texelRows = (texels) => Math.max(1, Math.ceil(texels / ANIM_TABLE_TEXELS));
+
 /**
- * The rows (of ANIM_TABLE_TEXELS texels) a table of `clips` clips takes: its header texel and two clips a texel.
+ * The rows a table of `clips` sheet clips takes (no piece assets).
  * @param {number} clips
  * @returns {number}
  */
 export function animTableRows(clips) {
-  const texels = 1 + Math.ceil(Math.max(0, clips | 0) / 2);
-  return Math.max(1, Math.ceil(texels / ANIM_TABLE_TEXELS));
+  return texelRows(sheetTexels(clips));
 }
 
 /**
- * The table's words for the clips `frameStart`, `frameCount` (by global animation, at most ANIM_CLIP_MAX + 1 of them),
- * into `out` when it has the size (its clock kept), else a new array.
+ * The table's words for the clips `frameStart`, `frameCount` (by global animation, at most ANIM_CLIP_MAX + 1 of them)
+ * and the piece assets, into `out` when it has the size (its clock kept), else a new array.
  * @param {ArrayLike<number>} frameStart
  * @param {ArrayLike<number>} frameCount
  * @param {Uint32Array|null} [out]
- * @returns {{ data: Uint32Array, rows: number, clips: number }}
+ * @param {ArrayLike<object|null|undefined>|null} [pieceAssets] by asset id (AdobeAnimRegistry.assetById)
+ * @returns {{ data: Uint32Array, rows: number, clips: number, pieceClips: number }}
  */
-export function packAnimClips(frameStart, frameCount, out = null) {
+export function packAnimClips(frameStart, frameCount, out = null, pieceAssets = null) {
   const clips = Math.min(frameStart.length, frameCount.length, ANIM_CLIP_MAX + 1);
-  const rows = animTableRows(clips);
+  const pieceAt = sheetTexels(clips);
+  const pieces = planPieceSections(pieceAssets, pieceAt);
+  const rows = texelRows(pieces.end);
   const words = rows * ANIM_TABLE_TEXELS * TEXEL_WORDS;
   const data = out && out.length === words ? out : new Uint32Array(words);
   data.fill(0, 1);
   data[1] = clips;
+  if (pieces.clips > 0) {
+    data[2] = pieceAt;
+    data[3] = pieces.clips;
+    writePieceSections(data, pieceAt, pieces);
+  }
   for (let g = 0; g < clips; g++) {
     const at = TEXEL_WORDS + 2 * g;
     data[at] = frameStart[g] >>> 0;
     data[at + 1] = frameCount[g] >>> 0;
   }
-  return { data, rows, clips };
+  return { data, rows, clips, pieceClips: pieces.clips };
 }
 
 /**
@@ -65,6 +82,8 @@ export class AnimClipTable {
     this.data = new Uint32Array(ANIM_TABLE_TEXELS * TEXEL_WORDS);
     this.rows = 1;
     this.clips = 0;
+    /** DX-GPUANIM phase 6: the piece clips its piece sections hold (pieceClipTable.js), 0 for none. */
+    this.pieceClips = 0;
     this.source = null;
     /** WebGL: the uniform group of the clock (the programs' `animClock`); null on WebGPU. */
     this.clock = ops.webgpu ? null : ops.clock || null;
@@ -84,17 +103,19 @@ export class AnimClipTable {
   }
 
   /**
-   * The atlas's clips (a new atlas, or its animations rebuilt).
+   * The atlas's clips and the piece assets (a new atlas, or its animations rebuilt).
    * @param {ArrayLike<number>} frameStart
    * @param {ArrayLike<number>} frameCount
+   * @param {ArrayLike<object|null|undefined>|null} [pieceAssets] by asset id
    */
-  setClips(frameStart, frameCount) {
-    const packed = packAnimClips(frameStart || [], frameCount || [], this.data);
+  setClips(frameStart, frameCount, pieceAssets = null) {
+    const packed = packAnimClips(frameStart || [], frameCount || [], this.data, pieceAssets);
     const grew = packed.data !== this.data;
     packed.data[0] = this._now >= 0 ? this._now : 0;
     this.data = packed.data;
     this.rows = packed.rows;
     this.clips = packed.clips;
+    this.pieceClips = packed.pieceClips;
     if (grew) {
       this._make();
       return;

@@ -112,8 +112,8 @@ test('a keyed frame drawn by row takes the painter depth from its draw slot, the
 
 test('a keyed frame\'s opaque rows: the slots of binary frames whose packed alpha is 255, nearest first', () => {
   const n = 6;
-  // Draw slot k reads queue row 10 + k, key 100 + k.
-  const rows = Float32Array.from({ length: n }, (_, k) => 10 + k);
+  // Draw slot k reads queue row 10 + k, key 100 + k (DX-GPUANIM phase 6: row words, a layer above slot 5's row).
+  const rows = Uint32Array.from({ length: n }, (_, k) => 10 + k + (k === 5 ? 3 << 24 : 0));
   const keys = Float32Array.from({ length: n }, (_, k) => 100 + k);
   const alpha = new Float32Array(20).fill(1);
   const texture = new Uint16Array(20);
@@ -129,7 +129,10 @@ test('a keyed frame\'s opaque rows: the slots of binary frames whose packed alph
   const cover = new Float64Array(1);
   const m = buildOpaqueKeyedRows(rows, keys, n, alpha, texture, scaleX, scaleY, texels, new Float32Array([50, 70]), out, cover);
   assert.equal(m, 3);
-  assert.deepEqual(Array.from(out.subarray(0, m * OPAQUE_KEYED_ROW_FLOATS)), [14, 104, 4, 12, 102, 2, 10, 100, 0]);
+  // The row words' bits, the keys, the slots (slot 5's row has a soft frame: out).
+  const got = Array.from(out.subarray(0, m * OPAQUE_KEYED_ROW_FLOATS));
+  for (let e = 0; e < m; e++) got[e * OPAQUE_KEYED_ROW_FLOATS] = new Uint32Array(out.buffer)[e * OPAQUE_KEYED_ROW_FLOATS];
+  assert.deepEqual(got, [14, 104, 4, 12, 102, 2, 10, 100, 0]);
   // Three rows of frame 0 (50 px) at |2 x -3|.
   assert.equal(cover[0], 3 * 50 * 6);
 });
@@ -478,7 +481,10 @@ test('a keyed batch draws its frames by queue row with the opaque pass, at the p
   assert.equal(batch.opaqueMesh.geometry.instanceCount, want.length);
   for (let e = 0; e < want.length; e++) {
     const k = want[e];
-    assert.deepEqual(Array.from(batch._opKeyedRows.subarray(e * R, e * R + R)), [k, batch._slotData[k], k], `row ${e}`);
+    // DX-GPUANIM phase 6: the row word's bits (row | layer << 24, the layer 0 here), then the key and the slot.
+    const at = e * R;
+    assert.deepEqual([new Uint32Array(batch._opKeyedRows.buffer, batch._opKeyedRows.byteOffset)[at], batch._opKeyedRows[at + 1],
+      batch._opKeyedRows[at + 2]], [k, batch._slotData[k], k], `row ${e}`);
   }
   assert.equal(batch.shader.resources.uniforms.uniforms.uOpDepth, 1 / (K + 1));
   // No pose copy for a frame drawn by row: its poses are the queue's.

@@ -9,6 +9,7 @@ import {
 } from '../../src/render/instancedSpriteBatch.js';
 import {
   GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, gpuIndexedStaticRows,
+  PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP,
 } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack,
@@ -565,4 +566,54 @@ test('keyed casters: a keyed frame stores its queue frame in LIVE, and the caste
   assert.equal(g2.attributes.aInstXY.stride, GPU_KEYED_CASTER_FLOATS * 4);
   assert.notEqual(g2.attributes.aInstXY.buffer, g.attributes.aInstXY.buffer, 'the other ring slot');
   assert.equal(s.split.commitKeyedCasterRows(rows, 0, GPU_KEYED_CASTER_FLOATS), null, 'none');
+});
+
+// DX-GPUANIM phase 6 step 7: with `pieces`, a piece root's caster row (its frame float the root code with its layers L)
+// goes up as L rows, layer j's frame float PIECE_CAST_LAYER0 + j, the rest of each copy as sent (a stamp row's lamp tile
+// too), and every other row as it is; the rows grow past the batch's capacity, which counts the rows sent; the columns pass
+// reads what the commit wrote (keyedCasterRowsData).
+test('keyed casters: a piece root\'s row goes up as a row a layer, the others as they are', async () => {
+  const s = await setup(192);
+  const b = s.split;
+  const f = GPU_KEYED_STAMP_FLOATS;
+  const sent = 6;
+  const rows = new Float32Array(sent * f).map((_, i) => i + 0.25);
+  const code = (layers) => PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP * layers;
+  rows[1 * f + 3] = code(3);
+  rows[2 * f + 3] = -42; // a mirrored frame
+  rows[4 * f + 3] = code(255);
+  const tiles = Uint16Array.of(4, 4, 7, 7, 9, 9);
+  const g = b.commitKeyedCasterRows(rows, sent, f, tiles, true);
+  const total = 4 + 3 + 255;
+  assert.equal(g.instanceCount, total, 'the plain rows and every layer');
+  assert.ok(total > b.capacity || b._pieceCasterData.length >= total * f);
+  assert.equal(b.keyedCasterRowsData, b._pieceCasterData, 'the columns pass reads the expanded rows');
+  assert.equal(g.attributes.aInstXY.stride, f * 4);
+  assert.deepEqual(Object.keys(g.attributes).sort(), ['aInstFrame', 'aInstLight', 'aInstShadow', 'aInstSlot', 'aInstXY', 'aQuad']);
+  const out = b.keyedCasterRowsData;
+  const want = [];
+  for (let k = 0; k < sent; k++) {
+    const c = rows[k * f + 3];
+    const layers = c > code(1) - 1 ? (c - PIECE_CAST_LAYER0) / PIECE_CAST_ROOT_STEP : 0;
+    for (let j = 0; j < Math.max(layers, 1); j++) {
+      const row = Array.from(rows.subarray(k * f, (k + 1) * f));
+      if (layers > 0) row[3] = PIECE_CAST_LAYER0 + j;
+      row[GPU_KEYED_CASTER_FLOATS + 2] = tiles[k] + 1;
+      want.push(...row);
+    }
+  }
+  assert.deepEqual(Array.from(out.subarray(0, total * f)), want);
+  // The sun's rows next, through the other ring slot, the arrays kept while they hold them.
+  const sun = new Float32Array(2 * GPU_KEYED_CASTER_FLOATS);
+  sun[3] = code(2);
+  sun[GPU_KEYED_CASTER_FLOATS + 3] = 5;
+  const g2 = b.commitKeyedCasterRows(sun, 2, GPU_KEYED_CASTER_FLOATS, null, true);
+  assert.equal(g2.instanceCount, 3);
+  assert.notEqual(g2.attributes.aInstXY.buffer, g.attributes.aInstXY.buffer, 'the other ring slot');
+  assert.deepEqual(Array.from(out.subarray(0, 3)), [0, 0, 0], 'the first root\'s x, y and key as sent');
+  assert.deepEqual([out[3], out[GPU_KEYED_CASTER_FLOATS + 3], out[2 * GPU_KEYED_CASTER_FLOATS + 3]], [PIECE_CAST_LAYER0, PIECE_CAST_LAYER0 + 1, 5]);
+  // Without the flag the rows go up as before, the batch's own.
+  const g3 = b.commitKeyedCasterRows(rows, 2, f);
+  assert.equal(g3.instanceCount, 2);
+  assert.equal(b.keyedCasterRowsData, b.data);
 });

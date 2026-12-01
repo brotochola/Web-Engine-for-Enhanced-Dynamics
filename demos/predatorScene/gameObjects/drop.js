@@ -47,7 +47,8 @@ export class Drop extends GameObject {
     // slot early, as the 1 s timer each spawn used to start did.
     DropComponent.triggerAtMs[i] = Time.simNowMs + this.solidAfterSpawnMs;
 
-    SpriteRenderer.setScale(i, 0.2, 0.2);
+    // The drop PNGs are the size they are drawn at (a fifth of the old ones, which this drew at 0.2).
+    SpriteRenderer.setScale(i, 1, 1);
     SpriteRenderer.setSprite(i, this.spriteName);
   }
 

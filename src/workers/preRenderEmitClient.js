@@ -14,6 +14,7 @@
 // frame comes from its clock (DX-GPUANIM phase 3), which nothing advances.
 
 import { CLIP_TIMING_WORDS } from '../core/animationClips.js';
+import { pieceClipBases, pieceClipMaxLayers } from '../render/pieceClipTable.js';
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import {
   EMIT_ADOBE_ASSET_BYTES, EMIT_ADOBE_MAX_ASSETS, EMIT_PROXY_SHEETS, EMIT_PROXY_STATES, EMIT_MAX_ANIMATIONS, EMIT_MAX_FRAMES,
@@ -79,6 +80,9 @@ export const EMIT_SLOTS = [
   // DX-GPUANIM phase 5: LpcAnimComponent's columns (EMIT_LPC_COLUMNS), in the Adobe ones' order.
   'lpActive', 'lpStart', 'lpRate', 'lpLoop', 'lpAsset', 'lpClip',
   'lpScaleX', 'lpScaleY', 'lpAnchorX', 'lpAnchorY', 'lpRotC', 'lpRotS', 'lpAlpha', 'lpTint',
+  // DX-GPUANIM phase 6: the instance counts of a keyed queue whose piece roots the GPU expands, SpriteRenderer.active and
+  // the roots' last emitted records.
+  'qPieces', 'sActive', 'rootKeyed',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -175,6 +179,8 @@ const REC = {
   frames: 15, frameStart: 16, frameCount: 17, pieces: 18,
   px: 19, py: 20, psx: 21, psy: 22, prc: 23, prs: 24, palpha: 25, pax: 26, pay: 27, ptex: 28,
   timingLen: 40, timing: 41, lutLen: 42, lut: 43,
+  // DX-GPUANIM phase 6: the struct's pad words.
+  pieceBase: 29, maxLayersLen: 30, maxLayers: 31,
 };
 const REC_WORDS = EMIT_ADOBE_ASSET_BYTES / 4;
 const REC_BOUNDS_DOUBLE = 16;
@@ -217,7 +223,8 @@ export async function bindPreRenderEmit(memory, emit) {
     tableByte: emit.tableByte,
     // The emit's doubles (E_PARAMS), written with the particle columns.
     params: new Float64Array(buffer, emit.paramsByte, EMIT_PARAM_DOUBLES),
-    // [ends, warnings, a tiled sprite, rows left to the JS, an Adobe expansion past the queue's end].
+    // [piece instances (DX-GPUANIM phase 6: the roots the GPU expands), warnings, a tiled sprite, rows left to the JS,
+    // an Adobe expansion past the queue's end].
     results: new Uint32Array(buffer, emit.resultsByte, 8),
     // The lists are read by index up to the counts in results.
     u32: new Uint32Array(buffer),
@@ -254,6 +261,10 @@ export async function bindPreRenderEmit(memory, emit) {
     // DX-GPUANIM phase 4: the keyed queue carries its animated sprites' records, which Pixi's keyed frames draw
     // (setEmitGpuFrames turns it off).
     gpuFrames: emit.keyHeaderByte >= 0,
+    // DX-GPUANIM phase 6: piece roots as one row each (setEmitGpuPieces turns it on), and their records (-1: none, a
+    // scene without keyed frames or without piece components).
+    gpuPieces: false,
+    rootKeyedByte: emit.keyHeaderByte >= 0 && emit.rootKeyedByte >= 0 ? emit.rootKeyedByte : -1,
     keySkip: 0,
     texturesReady: false,
     // The frame sizes' length in the kernel's copy (frameWidthByte, frameHeightByte), once written.
@@ -361,7 +372,7 @@ function planAsset(asset) {
   const clips = line(L.clipStart * 4) + line(L.clipCount * 2) + line(L.clipRate * 4)
     + line(L.minX * 4) + line(L.minY * 4) + line(L.maxX * 4) + line(L.maxY * 4);
   const bytes = clips + line(frames * 4) + line(frames * 2) + 7 * line(pieces * 4) + 2 * pieces * 8 + line(pieces * 2)
-    + line(L.timing * 4) + line(L.lut * 2);
+    + line(L.timing * 4) + line(L.lut * 2) + line(L.clipCount * 2);
   return { L, frames, pieces, bounds, bytes };
 }
 
@@ -388,6 +399,8 @@ export function writeEmitAdobeAssets(b, assets) {
   b.table[SLOT.adDir] = 0;
   b.table[SLOT.adAssets] = 0;
   const skipped = [];
+  // DX-GPUANIM phase 6: the global piece clips, counted as the clip table Pixi packs counts them.
+  const { base: bases } = pieceClipBases(assets);
   const ids = Math.min(assets.length, EMIT_ADOBE_MAX_ASSETS);
   if (assets.length > EMIT_ADOBE_MAX_ASSETS) {
     skipped.push({ name: `${assets.length - EMIT_ADOBE_MAX_ASSETS} assets past id ${EMIT_ADOBE_MAX_ASSETS - 1}`, bytes: 0, reason: 'ids' });
@@ -462,6 +475,9 @@ export function writeEmitAdobeAssets(b, assets) {
     words[r + REC.timing] = put(Uint32Array, asset.clipTiming, n.timing);
     words[r + REC.lutLen] = n.lut;
     words[r + REC.lut] = put(Uint16Array, asset.lut, n.lut);
+    words[r + REC.pieceBase] = bases[id];
+    words[r + REC.maxLayersLen] = n.clipCount;
+    words[r + REC.maxLayers] = put(Uint16Array, pieceClipMaxLayers(asset), n.clipCount);
     doubles.set(plan.bounds, r / 2 + REC_BOUNDS_DOUBLE);
     words[r + REC.kind] = EMIT_ADOBE_IN;
   }
@@ -534,6 +550,11 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   if (!putSlot(b, 'qKey', keyed ? w.renderQueueKey : null, true)) return false;
   // DX-GPUANIM phase 4: where Pixi picks keyed sprites' frames on the GPU (b.gpuFrames), their records.
   const records = keyed && b.gpuFrames;
+  // DX-GPUANIM phase 6: and where it expands piece roots (b.gpuPieces), one row a root, with its instance count.
+  const pieces = records && b.gpuPieces && b.rootKeyedByte >= 0;
+  if (!putSlot(b, 'qPieces', pieces ? w.renderQueuePieces : null, true)) return false;
+  if (!putSlot(b, 'sActive', pieces ? SpriteRenderer.active : null, true)) return false;
+  b.table[SLOT.rootKeyed] = pieces ? b.rootKeyedByte : 0;
   if (!putSlot(b, 'qAnimStart', records ? w.renderQueueAnimStart : null, true)) return false;
   if (!putSlot(b, 'qAnimWord', records ? w.renderQueueAnimWord : null, true)) return false;
   // E-188: the main queue's decoration rows keyed by pool slot, where the scene laid out their records.
@@ -569,6 +590,15 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
  */
 export function setEmitGpuFrames(b, on) {
   b.gpuFrames = !!on;
+}
+
+/**
+ * DX-GPUANIM phase 6: whether the keyed queue with records carries a piece root as one row that Pixi expands on the GPU,
+ * from the next emit on. Off, the emit expands it into a row a layer.
+ * @param {boolean} on
+ */
+export function setEmitGpuPieces(b, on) {
+  b.gpuPieces = !!on;
 }
 
 /**
