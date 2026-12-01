@@ -821,7 +821,7 @@ export const LIGHTING_DEFAULTS = Object.freeze({
   selfShadow: false,
   /**
    * E-423: how the self-shadow walks towards a light over the heights, out to 28 floor px. 'steps' reads them at 6 fixed
-   * steps of 4 px from 8 px on (an edge thinner than a step can fall between two, the first 8 px are not read); 'dda' reads
+   * steps of 4 px from 8 px on (an edge thinner than a step can fall between two, the first 8 px are not read); 'everyCell' reads
    * every cell the ray crosses, in order, its own skipped (Pixel Art Parallax's walk): a world px of the picture plane, or a
    * light texel where that is coarser (lighting.resolution under 1 at zoom 1), so its reads grow with the resolution
    * (about 9 at 0.25, 17 at 0.5, 34 at 1); two cells under the ray in a row shade, so a lone spike casts no freckle. It
@@ -955,16 +955,16 @@ export function shadowSamplesOf(lighting) {
 }
 
 /** E-423: lighting.selfShadowMarch's walks. */
-export const SELF_SHADOW_MARCHES = Object.freeze(['steps', 'dda']);
+export const SELF_SHADOW_MARCHES = Object.freeze(['steps', 'everyCell']);
 
 /**
- * A scene's lighting.selfShadowMarch: 'steps' or 'dda' (SELF_SHADOW_MARCHES); the default's for anything else.
+ * A scene's lighting.selfShadowMarch: 'steps' or 'everyCell' (SELF_SHADOW_MARCHES); the default's for anything else.
  * @param {object|undefined} lighting config.lighting
- * @returns {'steps' | 'dda'}
+ * @returns {'steps' | 'everyCell'}
  */
 export function selfShadowMarchOf(lighting) {
   const v = lighting?.selfShadowMarch;
-  return v === 'steps' || v === 'dda' ? v : LIGHTING_DEFAULTS.selfShadowMarch;
+  return v === 'steps' || v === 'everyCell' ? v : LIGHTING_DEFAULTS.selfShadowMarch;
 }
 
 /** The most a normalShading strength is taken as (a slope: past it a threshold is a step already). */

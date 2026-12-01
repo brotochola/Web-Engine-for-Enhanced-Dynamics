@@ -645,7 +645,7 @@ class PixiRenderer extends AbstractWorker {
     /** DX-PIXELSHADOW: lighting.pixelArt (each world pixel lit whole, the maps read with one tap). */
     this._pixelArtLight = false;
     this._selfShadowOn = false; // DX-SELFSHADOW: lighting.selfShadow, WebGL for now
-    /** E-423: lighting.selfShadowMarch, the self-shadow's walk: 'steps' or 'dda' (selfShadowMarchOf). */
+    /** E-423: lighting.selfShadowMarch, the self-shadow's walk: 'steps' or 'everyCell' (selfShadowMarchOf). */
     this._selfShadowMarch = LIGHTING_DEFAULTS.selfShadowMarch;
     this.sunMapRT = null;
     // N-317: the sun map reaches past the screen so a pixel near its edge finds its ray's landing (sunMapMargins): the
