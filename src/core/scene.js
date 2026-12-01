@@ -957,13 +957,8 @@ class Scene {
     this.config.preRender.packGpuSprites = spritePipe.packGpuSprites;
     this.config.preRender.sortSprites = spritePipe.sortSprites;
 
-    // lighting: sun, dayCycle and particleLights nested, not shallow-replaced
+    // lighting: sun and dayCycle nested, not shallow-replaced
     const userSun = userLightingConfig.sun || {};
-    const userParticleLights = userLightingConfig.particleLights || {};
-    this.config.lighting.particleLights = {
-      ...LIGHTING_DEFAULTS.particleLights,
-      ...userParticleLights,
-    };
     this.config.lighting.sun = {
       ...SUN_DEFAULTS,
       ...userSun,

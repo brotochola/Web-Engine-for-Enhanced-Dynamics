@@ -86,7 +86,6 @@ export const SCENE_CONFIG_SCHEMA = Object.freeze({
   lighting: {
     // directionalCasters: the scene sets it (sceneWorkerBootstrap), from its classes.
     ...keys(LIGHTING_DEFAULTS, ['directionalCasters']),
-    particleLights: keys(LIGHTING_DEFAULTS.particleLights),
     normalShading: {
       sun: keys(LIGHTING_DEFAULTS.normalShading.sun),
       lamps: keys(LIGHTING_DEFAULTS.normalShading.lamps),

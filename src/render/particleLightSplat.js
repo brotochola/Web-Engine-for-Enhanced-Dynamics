@@ -3,7 +3,7 @@
  * float32 x, y, radius + packed unorm8x4 RGBA. No allocation.
  */
 
-import { CAMERA_TYPES, LIGHTING_DEFAULTS } from '../util/configDefaults.js';
+import { CAMERA_TYPES } from '../util/configDefaults.js';
 import { MAX_POOL_SLOTS } from '../util/poolSlotWidth.js';
 import { LIGHT_INFLUENCE_RADIUS_SCALE } from '../util/utils.js';
 
@@ -11,13 +11,11 @@ export const PARTICLE_LIGHT_FLOATS = 4;
 
 /**
  * Whether particle lights run, and their cap.
- * @param {{ enabled?: boolean, max?: number }|undefined} particleLights lighting.particleLights
+ * @param {number|undefined} maxParticleLights lighting.maxParticleLights (0 or unset: off)
  * @returns {{ enabled: boolean, max: number, warning: string|null }}
  */
-export function resolveParticleLights(particleLights) {
-  const cfg = particleLights || LIGHTING_DEFAULTS.particleLights;
-  if (!cfg.enabled) return { enabled: false, max: 0, warning: null };
-  const max = cfg.max != null ? cfg.max | 0 : LIGHTING_DEFAULTS.particleLights.max;
+export function resolveParticleLights(maxParticleLights) {
+  const max = maxParticleLights != null ? maxParticleLights | 0 : 0;
   if (!(max > 0)) return { enabled: false, max: 0, warning: null };
   // The splat allocates max instances up front (16 bytes each); cap it like
   // LiquidFun's maxCount instead of letting a typo allocate gigabytes.
@@ -25,14 +23,14 @@ export function resolveParticleLights(particleLights) {
     return {
       enabled: true,
       max: PARTICLE_LIGHT_MAX,
-      warning: `lighting.particleLights.max ${max} is above ${PARTICLE_LIGHT_MAX}; capped`,
+      warning: `lighting.maxParticleLights ${max} is above ${PARTICLE_LIGHT_MAX}; capped`,
     };
   }
   return { enabled: true, max, warning: null };
 }
 
 /**
- * Upper bound for lighting.particleLights.max: the particle pool's own ceiling (MAX_POOL_SLOTS: 1 048 575 slots,
+ * Upper bound for lighting.maxParticleLights: the particle pool's own ceiling (MAX_POOL_SLOTS: 1 048 575 slots,
  * 16 MB of instances at that size), so a pool past 65 535 can light every particle; it was LiquidFun's 65 535.
  */
 export const PARTICLE_LIGHT_MAX = MAX_POOL_SLOTS;
