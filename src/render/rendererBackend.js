@@ -204,99 +204,150 @@ export async function resolveDefaultRendererBackend(config, shaderAssets = {}, e
   return RENDERER_BACKEND_WEBGPU;
 }
 
-/** WebGPU's default maxStorageBufferBindingSize: every device binds this much. */
+/** WebGPU's default maxStorageBufferBindingSize: every device binds at least this much. */
 export const WEBGPU_DEFAULT_STORAGE_BINDING = 134217728;
+/** The largest texture side WebGL2 GPUs the engine draws on all allow, which it counted on before it asked the GPU. */
+export const WEBGL_DEFAULT_TEXTURE_SIDE = 4096;
+
+/** A statics row's texels a texture row holds: GPU_INDEXED_TEX_ROW rows of three RGBA32UI texels (3 072 texels wide). */
+const STATICS_TEXTURE_WIDTH = GPU_INDEXED_TEX_ROW * (GPU_INDEXED_STATIC_FLOATS / 4);
+const STATICS_ROW_BYTES = GPU_INDEXED_STATIC_FLOATS * 4;
 
 /**
- * E-162: the most queue rows indexed frames take, where every GPU the engine draws on holds their statics: on WebGPU
- * the rows of the default storage binding (2 796 202), on WebGL a texture of 4 096 rows of GPU_INDEXED_TEX_ROW statics
- * rows each, 3 072 texels wide (4 194 304; WebGL2 GPUs allow 4 096 texels a side and more). Past it the frames go split.
+ * E-162: the most statics rows indexed and keyed frames take on a GPU with only the portable limits (what the engine
+ * assumed before it asked the GPU; keyedStaticsMax gives a real GPU's): on WebGPU the whole texture rows of the default
+ * storage binding (2 795 520), on WebGL a texture of 4 096 rows of GPU_INDEXED_TEX_ROW statics rows each, 3 072 texels
+ * wide (4 194 304).
  */
-export const INDEXED_SPRITES_MAX_WEBGPU = Math.floor(WEBGPU_DEFAULT_STORAGE_BINDING / (GPU_INDEXED_STATIC_FLOATS * 4));
-export const INDEXED_SPRITES_MAX_WEBGL = 4096 * GPU_INDEXED_TEX_ROW;
+export const INDEXED_SPRITES_MAX_WEBGPU =
+  Math.floor(WEBGPU_DEFAULT_STORAGE_BINDING / STATICS_ROW_BYTES / GPU_INDEXED_TEX_ROW) * GPU_INDEXED_TEX_ROW;
+export const INDEXED_SPRITES_MAX_WEBGL = WEBGL_DEFAULT_TEXTURE_SIDE * GPU_INDEXED_TEX_ROW;
 
-/**
- * E-162: whether the main sprites go to the renderer as indexed frames when the painter's order moved: unless
- * renderer.indexedSprites is false, for a queue of `maxSprites` rows the backend surely holds.
- * @param {object} [renderer] config.renderer
- * @param {number} maxSprites the queue's rows (maxVisibleRenderables)
- * @returns {boolean}
- */
-export function indexedSpritesEnabled(renderer, maxSprites) {
-  if (!renderer || renderer.indexedSprites === false) return false;
-  const webgpu = normalizeRendererBackend(renderer.backend) === RENDERER_BACKEND_WEBGPU;
-  return (maxSprites | 0) <= (webgpu ? INDEXED_SPRITES_MAX_WEBGPU : INDEXED_SPRITES_MAX_WEBGL);
+const positive = (v) => (typeof v === 'number' && v > 0 ? v : 0);
+
+/** A count with its thousands apart ("1 048 575"), for a message. */
+function spaced(n) {
+  return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 }
 
 /**
- * E-187: the most keys a keyed batch's statics hold on the scene's backend (INDEXED_SPRITES_MAX_*: the rows every GPU
- * of that backend holds).
+ * E-187: the most statics rows (whole texture rows of GPU_INDEXED_TEX_ROW) the scene's backend holds, from the GPU's own
+ * limits (gpuLimits.js: { maxStorageBytes, maxBufferBytes, maxTextureSize }; a field it lacks, or no limits at all,
+ * counts the portable ones). WebGPU: the storage binding, within the buffer size, over a row's bytes. WebGL: the texture's
+ * rows, MAX_TEXTURE_SIZE of them, when the texture's width fits it (0 when it does not).
  * @param {object} [config] the scene's config
+ * @param {object|null} [limits] the GPU's limits
  * @returns {number}
  */
-export function keyedStaticsMax(config) {
-  return normalizeRendererBackend(config?.renderer?.backend) === RENDERER_BACKEND_WEBGPU
-    ? INDEXED_SPRITES_MAX_WEBGPU
-    : INDEXED_SPRITES_MAX_WEBGL;
+export function keyedStaticsMax(config, limits = null) {
+  if (normalizeRendererBackend(config?.renderer?.backend) === RENDERER_BACKEND_WEBGPU) {
+    const binding = positive(limits?.maxStorageBytes) || WEBGPU_DEFAULT_STORAGE_BINDING;
+    const buffer = positive(limits?.maxBufferBytes);
+    const bytes = buffer > 0 ? Math.min(binding, buffer) : binding;
+    return Math.floor(bytes / STATICS_ROW_BYTES / GPU_INDEXED_TEX_ROW) * GPU_INDEXED_TEX_ROW;
+  }
+  const side = positive(limits?.maxTextureSize) || WEBGL_DEFAULT_TEXTURE_SIDE;
+  return side >= STATICS_TEXTURE_WIDTH ? side * GPU_INDEXED_TEX_ROW : 0;
+}
+
+/** What holds the statics, for a message: the limit the rows come from, and whose it is. */
+function staticsLimitText(config, limits) {
+  const whose = limits ? 'this GPU' : "the portable limits (the GPU's own could not be read)";
+  if (normalizeRendererBackend(config?.renderer?.backend) === RENDERER_BACKEND_WEBGPU) {
+    const binding = positive(limits?.maxStorageBytes) || WEBGPU_DEFAULT_STORAGE_BINDING;
+    const buffer = positive(limits?.maxBufferBytes);
+    const bytes = buffer > 0 ? Math.min(binding, buffer) : binding;
+    return `WebGPU's storage binding on ${whose} (${spaced(bytes)} bytes, ${STATICS_ROW_BYTES} a row)`;
+  }
+  const side = positive(limits?.maxTextureSize) || WEBGL_DEFAULT_TEXTURE_SIDE;
+  return `WebGL's texture on ${whose} (MAX_TEXTURE_SIZE ${spaced(side)}, ${spaced(STATICS_TEXTURE_WIDTH)} texels wide)`;
+}
+
+/**
+ * E-177, E-188, E-194, E-492: the rows the keyed statics table needs: a key for each entity, decoration slot, LiquidFun
+ * particle and particle slot, then one slot for each row of the queue (a row without a key).
+ * @param {{ entities: number, decorations?: number, liquidFun?: number, particles?: number, maxSprites: number }} parts
+ * @returns {number}
+ */
+export function keyedStaticsNeed(parts) {
+  return (parts.entities | 0) + (parts.decorations | 0) + (parts.liquidFun | 0) + (parts.particles | 0) + (parts.maxSprites | 0);
+}
+
+/**
+ * The load error for a scene whose keyed statics table does not fit the GPU (no frame goes split for it), or null: what
+ * it needs (each part), what the GPU holds, and what to lower.
+ * @param {object} config the scene's config
+ * @param {{ entities: number, decorations?: number, liquidFun?: number, particles?: number, maxSprites: number }} parts
+ * @param {object|null} [limits] the GPU's limits (gpuLimits.js)
+ * @returns {string|null}
+ */
+export function keyedStaticsError(config, parts, limits = null) {
+  const need = keyedStaticsNeed(parts);
+  const max = keyedStaticsMax(config, limits);
+  if (need <= max) return null;
+  const list = [
+    [parts.entities, 'entities'], [parts.decorations, 'decoration slots'], [parts.liquidFun, 'LiquidFun particles'],
+    [parts.particles, 'particle slots'], [parts.maxSprites, 'queue rows (renderer.maxVisibleRenderables)'],
+  ].filter(([n]) => (n | 0) > 0).map(([n, what]) => `${spaced(n)} ${what}`).join(' + ');
+  return `WeedJS: the scene's sprites need ${spaced(need)} rows in the keyed statics table (${list}), but ${staticsLimitText(config, limits)} holds `
+    + `${spaced(max)}. Lower the entity pools, decoration.maxDecorations, particle.maxParticles, physics.liquidFun.maxCount or `
+    + 'renderer.maxVisibleRenderables.';
+}
+
+/** keyedStaticsError, thrown. */
+export function assertKeyedStaticsFit(config, parts, limits = null) {
+  const why = keyedStaticsError(config, parts, limits);
+  if (why !== null) throw new Error(why);
+}
+
+/**
+ * The load error for a keyed table of `keyRows` rows the device Pixi drew with cannot hold (the page asked a GPU that
+ * is not the one the renderer got), or null.
+ * @param {boolean} webgpu
+ * @param {number} keyRows
+ * @param {object|null} limits the device's limits (gpuLimits.js limitsOfRenderer)
+ * @returns {string|null}
+ */
+export function keyedRowsDeviceError(webgpu, keyRows, limits) {
+  const config = { renderer: { backend: webgpu ? RENDERER_BACKEND_WEBGPU : RENDERER_BACKEND_WEBGL } };
+  const max = keyedStaticsMax(config, limits);
+  if ((keyRows | 0) <= max) return null;
+  return `WeedJS: the keyed statics table has ${spaced(keyRows)} rows, but ${staticsLimitText(config, limits)} holds ${spaced(max)}. `
+    + 'Lower the entity pools, decoration.maxDecorations, particle.maxParticles, physics.liquidFun.maxCount or renderer.maxVisibleRenderables.';
+}
+
+/**
+ * E-162: whether the main sprites go to the renderer as indexed frames when the painter's order moved: unless
+ * renderer.indexedSprites is false. A queue of `maxSprites` rows the backend does not hold is a load error.
+ * @param {object} [renderer] config.renderer
+ * @param {number} maxSprites the queue's rows (maxVisibleRenderables)
+ * @param {object|null} [limits] the GPU's limits (gpuLimits.js)
+ * @returns {boolean}
+ */
+export function indexedSpritesEnabled(renderer, maxSprites, limits = null) {
+  if (!renderer || renderer.indexedSprites === false) return false;
+  const config = { renderer };
+  const max = keyedStaticsMax(config, limits);
+  if ((maxSprites | 0) > max) {
+    throw new Error(`WeedJS: the indexed sprite frames need ${spaced(maxSprites)} statics rows (renderer.maxVisibleRenderables), but `
+      + `${staticsLimitText(config, limits)} holds ${spaced(max)}. Lower the entity pools, decoration.maxDecorations, particle.maxParticles `
+      + 'or renderer.maxVisibleRenderables.');
+  }
+  return true;
 }
 
 /**
  * E-177: whether Pixi draws the main sprites as keyed frames (their statics kept by entity on the GPU, the changed
  * ones scattered there: a draw into a texture on WebGL, a compute pass over a storage buffer on WebGPU, E-187): where
- * Pixi packs them (preRender.packGpuSprites 'pixi'), unless renderer.indexedSprites is false,
- * and when the backend's statics hold a row for every entity and every queue row (keyedStaticsMax).
+ * Pixi packs them (preRender.packGpuSprites 'pixi'), unless renderer.indexedSprites is false. The table's size is a load
+ * error when it does not fit (assertKeyedStaticsFit), never a reason to draw split.
  * @param {object} [config] the scene's config
- * @param {number} entities the scene's entities
- * @param {number} maxSprites the queue's rows (maxVisibleRenderables)
  * @returns {boolean}
  */
-export function keyedSpritesEnabled(config, entities, maxSprites) {
+export function keyedSpritesEnabled(config) {
   const renderer = config?.renderer;
   if (!renderer || renderer.indexedSprites === false) return false;
-  if (config.preRender?.packGpuSprites !== 'pixi') return false;
-  return (entities | 0) + (maxSprites | 0) <= keyedStaticsMax(config);
-}
-
-/**
- * E-188: whether a scene whose sprites go keyed (keyedSpritesEnabled) keys its decorations too, by pool slot past the
- * entities: when the statics also hold a row for every decoration slot.
- * @param {number} entities the scene's entities
- * @param {number} decorations decoration.maxDecorations
- * @param {number} maxSprites the queue's rows (maxVisibleRenderables)
- * @param {number} [max] the backend's keys (keyedStaticsMax; WebGL's by default)
- * @returns {boolean}
- */
-export function keyedDecorationsFit(entities, decorations, maxSprites, max = INDEXED_SPRITES_MAX_WEBGL) {
-  return (decorations | 0) > 0 && (entities | 0) + (decorations | 0) + (maxSprites | 0) <= max;
-}
-
-/**
- * E-194: whether a keyed scene keys its LiquidFun particles too, by particle index past the keyed decorations: when the
- * statics also hold a row for every particle LiquidFun may have.
- * @param {number} entities the scene's entities
- * @param {number} keyedDecorations the decoration slots keyed before them (0: none)
- * @param {number} liquidFun physics.liquidFun.maxCount
- * @param {number} maxSprites the queue's rows (maxVisibleRenderables)
- * @param {number} [max] the backend's keys (keyedStaticsMax; WebGL's by default)
- * @returns {boolean}
- */
-export function keyedLiquidFunFit(entities, keyedDecorations, liquidFun, maxSprites, max = INDEXED_SPRITES_MAX_WEBGL) {
-  return (liquidFun | 0) > 0
-    && (entities | 0) + (keyedDecorations | 0) + (liquidFun | 0) + (maxSprites | 0) <= max;
-}
-
-/**
- * E-492: whether a keyed scene keys its particles too, by particle slot past the keyed decorations and LiquidFun
- * particles: when the statics also hold a row for every particle slot.
- * @param {number} entities the scene's entities
- * @param {number} keyedBefore the decoration slots and LiquidFun particles keyed before them (0: none)
- * @param {number} particles particle.maxParticles
- * @param {number} maxSprites the queue's rows (maxVisibleRenderables)
- * @param {number} [max] the backend's keys (keyedStaticsMax; WebGL's by default)
- * @returns {boolean}
- */
-export function keyedParticlesFit(entities, keyedBefore, particles, maxSprites, max = INDEXED_SPRITES_MAX_WEBGL) {
-  return (particles | 0) > 0 && (entities | 0) + (keyedBefore | 0) + (particles | 0) + (maxSprites | 0) <= max;
+  return config.preRender?.packGpuSprites === 'pixi';
 }
 
 export function pixiRendererTypeName(type, RendererType) {
