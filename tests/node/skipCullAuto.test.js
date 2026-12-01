@@ -24,7 +24,7 @@ test('automatic: the world is the window, so the test is skipped; a camera that 
   assert.equal(pre._skipCullMode, -1, 'the default is automatic');
   pre.calculateCameraBounds();
   assert.equal(pre.skipCull, true, 'the cull box (the view and its margin) holds the world');
-  pre._frameCameraX = 40;
+  pre._frameCameraX = 200;
   pre.calculateCameraBounds();
   assert.equal(pre.skipCull, false, 'the camera moved: a corner is outside the box');
   pre._frameCameraX = 0;

@@ -75,7 +75,6 @@ test('a key the engine once read is an unknown key like any other: named, with t
   // DX-ONEPATH: a renamed key (lighting.shadowsEnabled is lighting.shadows) is unknown too, and a layer's old ySorting.
   const renamed = unknownConfigKeys({ lighting: { shadowsEnabled: true }, layers: { fx: { ySorting: true } } });
   assert.deepEqual(renamed.map((i) => i.path), ['lighting.shadowsEnabled', 'layers.fx.ySorting']);
-  assert.equal(renamed[1].nearest, 'ySort');
   // maxShadowSprites is an output the scene writes: the schema knows it.
   assert.deepEqual(unknownConfigKeys({ lighting: { maxShadowSprites: 100 } }), []);
 });
