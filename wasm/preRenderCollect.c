@@ -226,9 +226,30 @@ INLINE double foot_y(const cols_t *k, uint32_t i, double poseY, double rc, doubl
   return poseY + ox * rs + oy * rc;
 }
 
+/* DX-ONEPATH: collector row n's pose, its four words compared with the ones they overwrite, the bits that differ into
+   *differs (by bits; the walk writes R_RESULTS[3] |= 1 where any did when it stops). Where the collect writes the poses into the queue buffer itself (E-98d), those are the poses that
+   buffer held two queue frames ago, so a frame whose rows and poses are all the same says so (pre-render then tells
+   Pixi, which may keep its frame: instancedSpriteBatch.js). The old word is in the line the store writes. */
+INLINE uint32_t pose_word_differs(const float *at, float v) {
+  uint32_t a, b;
+  __builtin_memcpy(&a, at, 4);
+  __builtin_memcpy(&b, &v, 4);
+  return a ^ b;
+}
+
+INLINE void put_pose(const cols_t *k, int32_t n, float x, float y, float c, float s, uint32_t *differs) {
+  const uint32_t d = pose_word_differs(k->oX + n, x) | pose_word_differs(k->oPy + n, y) | pose_word_differs(k->oRc + n, c)
+                     | pose_word_differs(k->oRs + n, s);
+  k->oX[n] = x;
+  k->oPy[n] = y;
+  k->oRc[n] = c;
+  k->oRs[n] = s;
+  *differs |= d;
+}
+
 /* The shared tail: queue an on-screen sprite. Returns 0 when it must go through collectRenderable instead. */
 INLINE int queue_sprite(const cols_t *k, uint32_t i, float keyY, uint32_t maxItems, double alpha, double sortK,
-                        int bodies, int sortY) {
+                        int bodies, int sortY, uint32_t *differs) {
   if (!k->sVisible[i] || !k->sSheet || !k->sSheet[i]) return 1;
   if (k->sMask && k->sMask[i] != 0) return 0;
   int32_t *res = k->res;
@@ -248,15 +269,9 @@ INLINE int queue_sprite(const cols_t *k, uint32_t i, float keyY, uint32_t maxIte
         }
         key = (float)(js_round(footY) * sortK);
       }
-      k->oX[n] = (float)p.x;
-      k->oPy[n] = (float)p.y;
-      k->oRc[n] = (float)p.c;
-      k->oRs[n] = (float)p.s;
+      put_pose(k, n, (float)p.x, (float)p.y, (float)p.c, (float)p.s, differs);
     } else {
-      k->oX[n] = k->x[i];
-      k->oPy[n] = k->y[i];
-      k->oRc[n] = k->rotC ? k->rotC[i] : 1.0f;
-      k->oRs[n] = k->rotS ? or0(k->rotS[i]) : 0.0f;
+      put_pose(k, n, k->x[i], k->y[i], k->rotC ? k->rotC[i] : 1.0f, k->rotS ? or0(k->rotS[i]) : 0.0f, differs);
     }
     k->oY[n] = key;
     k->oType[n] = 0;
@@ -278,6 +293,8 @@ INLINE uint32_t walk(uint32_t table, uint32_t from, uint32_t count, uint32_t max
   const cols_t k = columns(table);
   const float keyY = (float)keyYd;
   const double zoom2 = zoom * zoom;
+  /* DX-ONEPATH: the bits of the poses written that differ from the words they overwrote (put_pose). */
+  uint32_t differs = 0;
   const v128_t lo = wasm_f64x2_make(minX, minY);
   const v128_t hi = wasm_f64x2_make(maxX, maxY);
   const v128_t zero = wasm_f64x2_splat(0.0);
@@ -296,8 +313,12 @@ INLINE uint32_t walk(uint32_t table, uint32_t from, uint32_t count, uint32_t max
         if (!wasm_i64x2_all_true(wasm_f64x2_le(wasm_f64x2_mul(d, d), wasm_f64x2_splat(extent2)))) continue;
       }
     }
-    if (!queue_sprite(&k, i, keyY, maxItems, alpha, sortK, bodies, sortY)) return idx;
+    if (!queue_sprite(&k, i, keyY, maxItems, alpha, sortK, bodies, sortY, &differs)) {
+      k.res[3] |= (int32_t)(differs != 0u);
+      return idx;
+    }
   }
+  k.res[3] |= (int32_t)(differs != 0u);
   return count;
 }
 
@@ -310,6 +331,7 @@ INLINE uint32_t walk_turned(uint32_t table, uint32_t from, uint32_t count, uint3
   const cols_t k = columns(table);
   const float keyY = (float)keyYd;
   const double zoom2 = zoom * zoom;
+  uint32_t differs = 0;
   const v128_t lim = wasm_f64x2_make(limW, limH);
   const v128_t zero = wasm_f64x2_splat(0.0);
   for (uint32_t idx = from; idx < count; idx++) {
@@ -325,8 +347,12 @@ INLINE uint32_t walk_turned(uint32_t table, uint32_t from, uint32_t count, uint3
       const double extent2 = half_extent2(&k, i) * zoom2;
       if (wasm_v128_any_true(wasm_f64x2_gt(wasm_f64x2_mul(past, past), wasm_f64x2_splat(extent2)))) continue;
     }
-    if (!queue_sprite(&k, i, keyY, maxItems, alpha, sortK, bodies, sortY)) return idx;
+    if (!queue_sprite(&k, i, keyY, maxItems, alpha, sortK, bodies, sortY, &differs)) {
+      k.res[3] |= (int32_t)(differs != 0u);
+      return idx;
+    }
   }
+  k.res[3] |= (int32_t)(differs != 0u);
   return count;
 }
 
