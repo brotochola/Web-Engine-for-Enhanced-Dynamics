@@ -848,6 +848,15 @@ export class Layer {
     }
 
     static initializeFromConfig(layersConfig = {}, builtInLayers = {}) {
+        // More layers than the tables hold is a load error: a layer past them used to be left out with a console message.
+        const builtIn = Object.keys(builtInLayers).length;
+        const custom = Object.keys(layersConfig).length;
+        if (builtIn + custom > this.MAX_LAYERS) {
+            throw new Error(
+                `WeedJS: the scene has ${builtIn + custom} layers (${custom} in config.layers plus the engine's own ${builtIn}), `
+                + `more than the ${this.MAX_LAYERS} the engine holds. Merge layers or remove some from config.layers.`,
+            );
+        }
         this._clearRegistry();
 
         // Allocate config SAB
@@ -1551,8 +1560,7 @@ export class Layer {
 
     static _register(name, config = {}) {
         if (this.count >= this.MAX_LAYERS) {
-            console.error(`Layer: MAX_LAYERS (${this.MAX_LAYERS}) exceeded, cannot register "${name}"`);
-            return null;
+            throw new Error(`WeedJS: more than the ${this.MAX_LAYERS} layers the engine holds: cannot register "${name}".`);
         }
 
         if (isAllCapsName(name)) {

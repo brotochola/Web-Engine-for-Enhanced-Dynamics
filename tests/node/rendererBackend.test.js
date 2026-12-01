@@ -236,32 +236,68 @@ test('fetch failure message names the asset and HTTP status', () => {
 });
 
 test('E-177: keyed sprite frames where Pixi packs, unless indexedSprites is off', async () => {
-  const { keyedSpritesEnabled, keyedStaticsMax, keyedDecorationsFit, keyedLiquidFunFit, keyedParticlesFit,
-    INDEXED_SPRITES_MAX_WEBGL, INDEXED_SPRITES_MAX_WEBGPU } = await import('../../src/render/rendererBackend.js');
+  const { keyedSpritesEnabled } = await import('../../src/render/rendererBackend.js');
   const config = (renderer, packGpuSprites = 'pixi') => ({ renderer, preRender: { packGpuSprites } });
-  assert.equal(keyedSpritesEnabled(config({ backend: 'webgl' }), 40000, 20000), true);
+  assert.equal(keyedSpritesEnabled(config({ backend: 'webgl' })), true);
   // E-187: on WebGPU too, the scatter a compute pass over the statics storage buffer.
-  assert.equal(keyedSpritesEnabled(config({ backend: 'webgpu' }), 40000, 20000), true, 'WebGPU too (E-187)');
-  assert.equal(keyedSpritesEnabled(config({}), 40000, 20000), true, 'unset: WebGL\'s keys');
-  assert.equal(keyedStaticsMax(config({})), INDEXED_SPRITES_MAX_WEBGL);
-  assert.equal(keyedStaticsMax(config({ backend: 'webgl' })), INDEXED_SPRITES_MAX_WEBGL);
-  assert.equal(keyedSpritesEnabled(config({ backend: 'webgpu' }), INDEXED_SPRITES_MAX_WEBGPU, 1), false, 'past the binding');
-  assert.equal(keyedSpritesEnabled(config({ backend: 'webgpu' }), INDEXED_SPRITES_MAX_WEBGPU - 1, 1), true, 'up to it');
-  assert.equal(keyedSpritesEnabled(config({ backend: 'webgl' }), INDEXED_SPRITES_MAX_WEBGPU, 1), true, 'WebGL holds more');
-  assert.equal(keyedDecorationsFit(INDEXED_SPRITES_MAX_WEBGPU, 10, 1), true, 'WebGL\'s keys by default');
-  assert.equal(keyedDecorationsFit(INDEXED_SPRITES_MAX_WEBGPU, 10, 1, INDEXED_SPRITES_MAX_WEBGPU), false, 'the backend\'s');
-  assert.equal(keyedLiquidFunFit(INDEXED_SPRITES_MAX_WEBGPU, 0, 10, 1), true);
-  assert.equal(keyedLiquidFunFit(INDEXED_SPRITES_MAX_WEBGPU, 0, 10, 1, INDEXED_SPRITES_MAX_WEBGPU), false);
-  // E-492: the particle slots past the keyed decorations and LiquidFun particles, when the backend's keys hold them all.
-  assert.equal(keyedParticlesFit(INDEXED_SPRITES_MAX_WEBGPU, 0, 10, 1), true);
-  assert.equal(keyedParticlesFit(INDEXED_SPRITES_MAX_WEBGPU, 0, 10, 1, INDEXED_SPRITES_MAX_WEBGPU), false);
-  assert.equal(keyedParticlesFit(1000, 500, 0, 1), false, 'no particles, none keyed');
-  assert.equal(keyedParticlesFit(1000, 500, 100, INDEXED_SPRITES_MAX_WEBGL - 1600), true, 'up to the keys');
-  assert.equal(keyedParticlesFit(1000, 500, 100, INDEXED_SPRITES_MAX_WEBGL - 1599), false, 'one past them');
-  assert.equal(keyedSpritesEnabled(config({ backend: 'webgl' }, 'prerender'), 40000, 20000), false, 'pre-render packs');
-  assert.equal(keyedSpritesEnabled(config({ backend: 'webgl', indexedSprites: false }), 40000, 20000), false, 'switched off');
-  assert.equal(keyedSpritesEnabled(config({ backend: 'webgl' }), INDEXED_SPRITES_MAX_WEBGL, 1), false, 'past the texture');
-  assert.equal(keyedSpritesEnabled(null, 1, 1), false);
+  assert.equal(keyedSpritesEnabled(config({ backend: 'webgpu' })), true, 'WebGPU too (E-187)');
+  assert.equal(keyedSpritesEnabled(config({})), true, 'unset: WebGL');
+  assert.equal(keyedSpritesEnabled(config({ backend: 'webgl' }, 'prerender')), false, 'pre-render packs');
+  assert.equal(keyedSpritesEnabled(config({ backend: 'webgl', indexedSprites: false })), false, 'switched off');
+  assert.equal(keyedSpritesEnabled(null), false);
+});
+
+test('the keyed statics table holds what the GPU holds (WebGPU: storage binding within the buffer; WebGL: the texture)', async () => {
+  const { keyedStaticsMax, INDEXED_SPRITES_MAX_WEBGL, INDEXED_SPRITES_MAX_WEBGPU } = await import('../../src/render/rendererBackend.js');
+  const config = (backend) => ({ renderer: { backend } });
+  const MIB = 1024 * 1024;
+  // No limits (a page that could not ask): the portable ones.
+  assert.equal(keyedStaticsMax(config(undefined)), INDEXED_SPRITES_MAX_WEBGL);
+  assert.equal(keyedStaticsMax(config('webgl')), INDEXED_SPRITES_MAX_WEBGL);
+  assert.equal(keyedStaticsMax(config('webgpu')), INDEXED_SPRITES_MAX_WEBGPU);
+  assert.equal(INDEXED_SPRITES_MAX_WEBGPU % 1024, 0, 'whole texture rows, which the table rounds up to');
+  assert.ok(INDEXED_SPRITES_MAX_WEBGPU * 48 <= 128 * MIB);
+  // A real GPU's: Chrome's desktop adapter binds 1 GiB or more (4 GiB buffers).
+  const gtx = { maxStorageBytes: 1024 * MIB, maxBufferBytes: 4096 * MIB, maxTextureSize: 16384 };
+  assert.equal(keyedStaticsMax(config('webgpu'), gtx), Math.floor(1024 * MIB / 48 / 1024) * 1024);
+  assert.equal(keyedStaticsMax(config('webgl'), gtx), 16384 * 1024, 'WebGL: MAX_TEXTURE_SIZE rows of 1 024');
+  // The buffer's own size bounds a binding that is larger.
+  assert.equal(keyedStaticsMax(config('webgpu'), { maxStorageBytes: 1024 * MIB, maxBufferBytes: 256 * MIB }), Math.floor(256 * MIB / 48 / 1024) * 1024);
+  // A limit the GPU does not report counts the portable one; a texture narrower than the table's 3 072 texels holds none.
+  assert.equal(keyedStaticsMax(config('webgpu'), { maxStorageBytes: 0, maxBufferBytes: 0, maxTextureSize: 16384 }), INDEXED_SPRITES_MAX_WEBGPU);
+  assert.equal(keyedStaticsMax(config('webgl'), { maxStorageBytes: 0, maxBufferBytes: 0, maxTextureSize: 2048 }), 0);
+});
+
+test('a scene whose keyed statics do not fit the GPU is a load error naming the numbers, never split frames', async () => {
+  const { assertKeyedStaticsFit, keyedStaticsError, keyedStaticsNeed, keyedRowsDeviceError, INDEXED_SPRITES_MAX_WEBGPU } =
+    await import('../../src/render/rendererBackend.js');
+  const webgpu = { renderer: { backend: 'webgpu' } };
+  const parts = { entities: 1048575, decorations: 200000, liquidFun: 0, particles: 500000, maxSprites: 1048575 };
+  assert.equal(keyedStaticsNeed(parts), 1048575 + 200000 + 500000 + 1048575);
+  // The portable binding holds 2 795 520; this scene needs 2 797 150: one entity pool less and it fits.
+  assert.throws(() => assertKeyedStaticsFit(webgpu, parts), (e) => {
+    assert.match(e.message, /need 2 797 150 rows in the keyed statics table/);
+    assert.match(e.message, /1 048 575 entities \+ 200 000 decoration slots \+ 500 000 particle slots \+ 1 048 575 queue rows/);
+    assert.match(e.message, /storage binding on the portable limits.*134 217 728 bytes, 48 a row.*holds 2 795 520/);
+    assert.match(e.message, /Lower the entity pools, decoration\.maxDecorations, particle\.maxParticles/);
+    return true;
+  });
+  assert.equal(keyedStaticsError(webgpu, { ...parts, entities: 1000000 }), null);
+  // The same scene on a GPU that binds 1 GiB loads, and the message says whose limit it was.
+  const gtx = { maxStorageBytes: 1073741824, maxBufferBytes: 4294967296, maxTextureSize: 16384 };
+  assert.equal(keyedStaticsError(webgpu, parts, gtx), null);
+  const tooBig = { entities: 1048575, decorations: 1048575, liquidFun: 1048575, particles: 1048575, maxSprites: 20000000 };
+  assert.match(keyedStaticsError(webgpu, tooBig, gtx), /storage binding on this GPU \(1 073 741 824 bytes/);
+  // WebGL: 4 096 rows of 1 024 by default (4 194 304).
+  const webgl = { renderer: { backend: 'webgl' } };
+  assert.match(keyedStaticsError(webgl, { entities: 3000000, maxSprites: 1200000 }), /holds 4 194 304/);
+  assert.equal(keyedStaticsError(webgl, { entities: 3000000, maxSprites: 1200000 }, { maxTextureSize: 8192 }), null);
+  assert.match(keyedStaticsError(webgl, { entities: 10, maxSprites: 10 }, { maxTextureSize: 2048 }), /MAX_TEXTURE_SIZE 2 048/);
+  // The device Pixi drew with must hold the table the page sized: the same text.
+  assert.equal(keyedRowsDeviceError(true, INDEXED_SPRITES_MAX_WEBGPU, null), null);
+  assert.match(keyedRowsDeviceError(true, INDEXED_SPRITES_MAX_WEBGPU + 1024, null), /the keyed statics table has 2 796 544 rows/);
+  assert.equal(keyedRowsDeviceError(false, 5000000, { maxTextureSize: 8192 }), null);
+  assert.match(keyedRowsDeviceError(false, 5000000, { maxTextureSize: 4096 }), /MAX_TEXTURE_SIZE 4 096.*holds 4 194 304/);
 });
 
 test('a string shader.fragment that names no asset is a load error (no path is read)', () => {

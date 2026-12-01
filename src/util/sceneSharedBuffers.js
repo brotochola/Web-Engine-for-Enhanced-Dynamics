@@ -55,9 +55,7 @@ import { TileMap } from '../core/tileMap.js';
 import { computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../render/gpuQueueLayout.js';
 import {
-  SORT_SPRITES_PIXI, SORT_SPRITES_PRERENDER, indexedSpritesEnabled, keyedDecorationsFit, keyedLiquidFunFit, keyedParticlesFit,
-  keyedSpritesEnabled,
-  keyedStaticsMax,
+  SORT_SPRITES_PIXI, SORT_SPRITES_PRERENDER, assertKeyedStaticsFit, indexedSpritesEnabled, keyedSpritesEnabled, keyedStaticsNeed,
   ySortEnabled,
 } from '../render/rendererBackend.js';
 import { resetFreeList, resetEntity } from './atomicFreeList.js';
@@ -500,7 +498,8 @@ function maxFramePieces(asset, max) {
 
 /**
  * Never-overflow floor for the main ENTITIES render queue:
- * entities + particles + decorations + bullets×2 (+ trails) + glow worst-case + Adobe piece expansion.
+ * entities + particles + decorations + bullets×2 (+ trails) + the glow rows (an entity a LightEmitter class holds) + Adobe
+ * piece expansion.
  * Shadows / custom layers use their own queues and are not included.
  */
 export function computeAutoMaxVisibleRenderables(scene) {
@@ -512,7 +511,6 @@ export function computeAutoMaxVisibleRenderables(scene) {
     : 0;
   const maxDecorations = config.decoration?.maxDecorations | 0;
   const maxBullets = config.bullet?.maxBullets | 0;
-  const lightingEnabled = !!config.lighting?.enabled;
 
   let maxPieces = 1;
   for (const asset of AdobeAnimRegistry.assets.values()) maxPieces = maxFramePieces(asset, maxPieces);
@@ -522,15 +520,19 @@ export function computeAutoMaxVisibleRenderables(scene) {
   if (prepared) for (const asset of Object.values(prepared)) maxPieces = maxFramePieces(asset, maxPieces);
 
   let adobePieceBonus = 0;
+  // A glow row (type 3) is made for an entity whose LightEmitter glows (pre-render's _collectEntityGlow, the emit's
+  // glow_row): at most one an entity of a class that lists LightEmitter (the Flash pool does, with lighting).
+  let glowSlots = 0;
   const registered = scene.registeredClasses || [];
   for (let i = 0; i < registered.length; i++) {
     const reg = registered[i];
     const components = reg.components;
-    if (!components || (components.indexOf(AdobeAnimComponent) < 0 && components.indexOf(LpcAnimComponent) < 0)) continue;
+    if (!components) continue;
+    if (components.indexOf(LightEmitter) >= 0) glowSlots += reg.count | 0;
+    if (components.indexOf(AdobeAnimComponent) < 0 && components.indexOf(LpcAnimComponent) < 0) continue;
     adobePieceBonus += (reg.count | 0) * (maxPieces - 1);
   }
 
-  const glowSlots = lightingEnabled ? totalEntityCount : 0;
   return (
     totalEntityCount +
     maxParticles +
@@ -540,6 +542,29 @@ export function computeAutoMaxVisibleRenderables(scene) {
     glowSlots +
     adobePieceBonus
   );
+}
+
+/**
+ * The most statics rows the scene's sprite frames need: the keyed table (an entity's key, a decoration, LiquidFun and
+ * particle slot's, then a slot a queue row) where Pixi packs, or the indexed frames' rows (the queue's) where pre-render
+ * sorts; 0 when neither. Scene.init asks the GPU only when this passes the portable limits.
+ */
+export function staticsRowsNeeded(scene) {
+  const { config } = scene;
+  const maxSprites = resolveMaxVisibleRenderables(scene);
+  let rows = 0;
+  if (Boolean((scene.componentPools || {}).SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config)) {
+    rows = keyedStaticsNeed({
+      entities: scene.totalEntityCount,
+      decorations: config.decoration?.maxDecorations | 0,
+      liquidFun: config.physics?.liquidFun?.enabled ? config.physics.liquidFun.maxCount | 0 : 0,
+      particles: config.particle?.maxParticles | 0,
+      maxSprites,
+    });
+  }
+  const indexed = ySortEnabled(config.renderer?.ySort) && config.preRender?.sortSprites === SORT_SPRITES_PRERENDER
+    && config.renderer?.indexedSprites !== false;
+  return indexed ? Math.max(rows, maxSprites) : rows;
 }
 
 export function resolveMaxVisibleRenderables(scene) {
@@ -578,7 +603,7 @@ export function renderQueueMemorySpec(scene) {
   const maxVisibleRenderables = resolveMaxVisibleRenderables(scene);
   // E-162: room for indexed frames where pre-render sorts the sprites (the painter whose order they follow).
   const indexed = ySortEnabled(config.renderer?.ySort) && config.preRender?.sortSprites === SORT_SPRITES_PRERENDER
-    && indexedSpritesEnabled(config.renderer, maxVisibleRenderables);
+    && indexedSpritesEnabled(config.renderer, maxVisibleRenderables, scene.gpuLimits ?? null);
   const gpuCaps = gpuQueueCaps(maxVisibleRenderables, config.lighting, indexed);
   const emit = emitBlocks(scene);
   // E-114: the shadow stamp's scratch, sized by the sun casters' cap and the lighting config.
@@ -833,10 +858,15 @@ function emitBlocks(scene) {
   // DX-GPUANIM phase 5: .lpc characters go through the Adobe emit (its asset tables, its stash) with their own component.
   const lpcOn = Boolean(pools.LpcAnimComponent?.ComponentClass);
   const maxSprites = resolveMaxVisibleRenderables(scene);
-  const pixiKeyed = Boolean(pools.SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config, n, maxSprites);
-  const keyMax = keyedStaticsMax(config);
-  const keyedDecorations = pixiKeyed && keyedDecorationsFit(n, maxDecorations, maxSprites, keyMax) ? maxDecorations : 0;
-  const keyedLiquidFun = pixiKeyed && keyedLiquidFunFit(n, keyedDecorations, lfMax, maxSprites, keyMax) ? lfMax : 0;
+  const pixiKeyed = Boolean(pools.SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config);
+  // Every keyed group takes its keys, or the scene does not load: no group is left to plain rows for want of room.
+  if (pixiKeyed) {
+    assertKeyedStaticsFit(config, {
+      entities: n, decorations: maxDecorations, liquidFun: lfMax, particles: maxParticles, maxSprites,
+    }, scene.gpuLimits ?? null);
+  }
+  const keyedDecorations = pixiKeyed ? maxDecorations : 0;
+  const keyedLiquidFun = pixiKeyed ? lfMax : 0;
   return {
     entities: n,
     spriteBytes: pools.SpriteRenderer?.ComponentClass ? SpriteRenderer.getBufferSize(n) : 0,
@@ -869,8 +899,7 @@ function emitBlocks(scene) {
     // E-194: and its LiquidFun particles, keyed by particle index past the decorations, where the texture holds them.
     keyedLiquidFun,
     // E-492: and its particles, keyed by slot past the LiquidFun particles, so a particle that holds still sends nothing.
-    keyedParticles: pixiKeyed && keyedParticlesFit(n, keyedDecorations + keyedLiquidFun, maxParticles, maxSprites, keyMax)
-      ? maxParticles : 0,
+    keyedParticles: pixiKeyed ? maxParticles : 0,
   };
 }
 

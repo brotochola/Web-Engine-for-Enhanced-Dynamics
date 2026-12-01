@@ -172,7 +172,9 @@ import {
   PACK_GPU_SPRITES_PIXI,
   SORT_SPRITES_NONE,
   WEBGPU_DEFAULT_STORAGE_BINDING,
+  keyedRowsDeviceError,
 } from '../render/rendererBackend.js';
+import { limitsOfRenderer } from '../render/gpuLimits.js';
 import { requestWeedGpu } from '../render/webgpu/requestGpuDevice.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
 import { PixiAssets } from '../render/pixi/assets.js';
@@ -2202,6 +2204,9 @@ class PixiRenderer extends AbstractWorker {
     // E-177: keyed frames where Pixi packs into the render-queue memory and the scene laid out their regions (on WebGPU
     // too since E-187: the scatter a compute pass).
     const keyed = this._pixiKeyed !== null && this._pixiInstanceRows !== null ? this._pixiKeyed : null;
+    // The page sized the table from its read of the GPU; the device this renderer drew with must hold it too.
+    const keyedFit = keyed !== null ? keyedRowsDeviceError(this._useWebGpu, keyed.keyRows, limitsOfRenderer(this.pixiApp?.renderer, this._useWebGpu)) : null;
+    if (keyedFit !== null) throw new Error(keyedFit);
     const indexed = !!(gpuCaps && gpuCaps.indexedSprites) || keyed !== null;
     // DX-DEPTH (F5): an oblique camera with a maps page, faces or walls: each pixel's floor depth corrects the painter, on WebGL and
     // WebGPU (renderer.pixelDepth true or false forces it). WebGPU tests it in the canvas's depth, or the SCREEN passes'
