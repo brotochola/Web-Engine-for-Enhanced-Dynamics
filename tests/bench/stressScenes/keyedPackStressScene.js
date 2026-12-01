@@ -1,5 +1,5 @@
 import WEED from '/src/index.js';
-import { PackChurner, PackMover, PackStill, VIEW } from './keyedPack/keyedPackEntities.js';
+import { PackChurner, PackMover, PackStill, PAN, SHADOWS, VIEW, WORLD } from './keyedPack/keyedPackEntities.js';
 
 const { Scene, Camera } = WEED;
 
@@ -30,13 +30,18 @@ export const SCALE = queryNumber('scale', 0.25);
  * pre-render's split pack and, with ?gbuf=1, its G-buffer words (E-444); no keyed frame is drawn then. Default 'pixi'.
  */
 export const PACK = WEED.params?.get('pack') === 'preRender' ? 'preRender' : 'pixi';
+/** `?ysort=1`: renderer.ySort on, so the painter (pre-render's with ?pack=preRender, Pixi's otherwise) orders the rows by y. */
+export const YSORT = queryNumber('ysort', 0) === 1;
 
 const MOVERS = Math.floor(N * MOVING);
 const CHURNERS = Math.floor(N * CHURN);
 const STILLS = Math.max(0, N - MOVERS - CHURNERS);
 
 export const stressSceneConfig = {
-  requested: { n: N, moving: MOVING, churn: CHURN, gbuf: GBUF ? 1 : 0, bands: BANDS ? 1 : 0, scale: SCALE, pack: PACK },
+  requested: {
+    n: N, moving: MOVING, churn: CHURN, gbuf: GBUF ? 1 : 0, bands: BANDS ? 1 : 0, scale: SCALE, pack: PACK,
+    ysort: YSORT ? 1 : 0, pan: PAN ? 1 : 0, shadows: SHADOWS ? 1 : 0,
+  },
 };
 
 /**
@@ -47,8 +52,8 @@ export const stressSceneConfig = {
  */
 export class KeyedPackStressScene extends Scene {
   static config = {
-    worldWidth: VIEW.w,
-    worldHeight: VIEW.h,
+    worldWidth: WORLD.w,
+    worldHeight: WORLD.h,
     seed: 0x4b5e,
     entityIdWidth: 32,
     spatial: { numberOfSpatialWorkers: 0, cellSize: 1024, maxNeighbors: 0, noLimitFPS: false },
@@ -58,14 +63,20 @@ export class KeyedPackStressScene extends Scene {
     renderer: {
       backend: WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl',
       noLimitFPS: false,
-      ySort: false,
+      ySort: YSORT,
       maxVisibleRenderables: N,
     },
     // N-223: Pixi packs (keyed frames run only where Pixi packs into the render-queue memory: pixiWorker.js E-177); with
     // the default ('preRender') this scene measured pre-render's pack and never drew a keyed frame. ?pack=preRender
     // brings that pack back (E-444's measurement).
-    preRender: { skipCull: true, noLimitFPS: false, packGpuSprites: PACK, sortSprites: PACK },
-    lighting: GBUF ? { enabled: true, unshaded: true, ambient: 0.8 } : { enabled: false },
+    // ?pan=1 culls (the rows in view change as the camera pans); otherwise every sprite is in view and the cull is skipped.
+    preRender: { skipCull: !PAN, noLimitFPS: false, packGpuSprites: PACK, sortSprites: PACK },
+    lighting: SHADOWS
+      ? {
+          enabled: true, shadowsEnabled: true, baseAmbient: 0.5, ...(GBUF ? { unshaded: true } : {}),
+          sun: { enabled: true, angle: 0.6, elevation: 0.5, intensity: 0.5, shadowAlpha: 0.6, dayCycle: { enabled: false } },
+        }
+      : GBUF ? { enabled: true, unshaded: true, ambient: 0.8 } : { enabled: false },
   };
 
   static assets = {
@@ -80,15 +91,23 @@ export class KeyedPackStressScene extends Scene {
 
   create() {
     Camera.setZoom(1);
-    Camera.centerOn(VIEW.w / 2, VIEW.h / 2);
+    Camera.centerOn(WORLD.w / 2, WORLD.h / 2);
     const rng = globalThis.rng;
     const spawn = (Type, count) => {
       for (let i = 0; i < count; i++) {
-        Type.spawn({ x: VIEW.w * rng(), y: VIEW.h * rng(), scale: SCALE, z: BANDS ? (i & 3) : 0 });
+        Type.spawn({ x: WORLD.w * rng(), y: WORLD.h * rng(), scale: SCALE, z: BANDS ? (i & 3) : 0 });
       }
     };
     spawn(PackStill, STILLS);
     spawn(PackMover, MOVERS);
     spawn(PackChurner, CHURNERS);
+    this._panT = 0;
+  }
+
+  /** `?pan=1`: the camera circles the world's middle, a view and a half out, about once every 20 s at 60 fps. */
+  update() {
+    if (!PAN) return;
+    this._panT += 0.005;
+    Camera.centerOn(WORLD.w / 2 + VIEW.w * Math.cos(this._panT), WORLD.h / 2 + VIEW.h * Math.sin(this._panT));
   }
 }
