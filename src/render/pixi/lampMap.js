@@ -518,7 +518,7 @@ export class PixiLampMap {
    * light's z, which the lamps' programs do not read, carries the tile + 1 (stampLightIdx).
    * @returns {boolean} whether it drew
    */
-  draw(batch, gpu, stampN, keyedRows = false) {
+  draw(batch, gpu, stampN, keyedRows = false, pieceRows = false) {
     const shaders = this.worker._engineShaders;
     if (!(this.worker._useWebGpu ? shaders?.shadowWgsl : shaders?.shadowVert && shaders?.sunMapFrag)) return false;
     if (!gpu.stampLightIdx || !this._ensureMap(gpu)) return false;
@@ -589,7 +589,7 @@ export class PixiLampMap {
       };
     }
     // E-395: keyed stamp rows (11 floats, the statics by key) through the keyed cards; full rows as below.
-    if (keyedRows) return this._drawKeyed(gpu, stampN);
+    if (keyedRows) return this._drawKeyed(gpu, stampN, pieceRows);
     // The stamp rows, their light's z the tile + 1.
     const n = stampN | 0;
     const cap = batch.capacity | 0;
@@ -659,7 +659,7 @@ export class PixiLampMap {
    * No columns: keyed rows are sent only while no render casts them (_ensureKeyedCasters).
    * @returns {boolean} whether it drew
    */
-  _drawKeyed(gpu, stampN) {
+  _drawKeyed(gpu, stampN, pieceRows = false) {
     const entities = this.worker.entitiesBatch;
     const casters = this.worker.gpuCasterBatch;
     if (!entities || !entities.keyed || !casters) return false;
@@ -687,7 +687,8 @@ export class PixiLampMap {
       this.keyedHost.addChild(this.keyedMesh);
       this.keyedHost.addChild(this.keyedMeshCeil);
     }
-    const rows = casters.commitKeyedCasterRows(gpu.stamp, stampN, GPU_KEYED_STAMP_FLOATS, gpu.stampLightIdx);
+    // DX-GPUANIM phase 6 step 7: piece roots' rows expanded into their layers' (pieceRows).
+    const rows = casters.commitKeyedCasterRows(gpu.stamp, stampN, GPU_KEYED_STAMP_FLOATS, gpu.stampLightIdx, pieceRows);
     if (rows === null) return false;
     const keep = rows.instanceCount | 0;
     const strip = this._keyedStripFor(rows);

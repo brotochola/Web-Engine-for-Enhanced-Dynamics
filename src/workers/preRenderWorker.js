@@ -146,6 +146,7 @@ import {
     GPU_FLAG_KEYED_CASTERS,
     GPU_FLAG_GBUF,
     GPU_FLAG_CASTER_OWN,
+    GPU_FLAG_PIECE_CASTERS,
     GPU_GBUF_FLOATS,
     createGpuQueueViews,
     clearGpuQueueHeader,
@@ -1203,6 +1204,9 @@ const EMPTY_OWNED_IDS = new Uint32Array(0);
  * texture that far behind draws those frames' shadows from the statics it holds.
  */
 const KEYED_CASTERS_LAG = 2;
+/** DX-GPUANIM phase 6 step 7: the frames piece roots expand on the CPU after their shadows could not go keyed, first and most. */
+const PIECE_CAST_BACKOFF_MIN = 60;
+const PIECE_CAST_BACKOFF_MAX = 3840;
 // Placeholders for render-queue columns until initialize() binds the real views.
 const EMPTY_F32 = new Float32Array(0);
 const EMPTY_U8 = new Uint8Array(0);
@@ -1660,6 +1664,14 @@ class PreRenderWorker extends AbstractWorker {
          * at most a record's), set with the emit's asset tables; piece roots go as one row while Pixi's PIECES says the same.
          */
         this._emitPieceClips = 0;
+        /** DX-GPUANIM phase 6 step 7: the piece instances the entities queue's last emit left to the GPU (0: none). */
+        this._emitPieceInstances = 0;
+        /**
+         * DX-GPUANIM phase 6 step 7: frames left in which piece roots expand on the CPU after a frame whose roots went to
+         * the GPU and whose sun rows went full (which cannot cast a root), and how many the next such frame waits.
+         */
+        this._pieceCastWait = 0;
+        this._pieceCastBackoff = PIECE_CAST_BACKOFF_MIN;
         this._gpuSunKeyed = false;
         /** E-331: whether this frame's keyed caster scan also wrote the casters' x, y and bounds for the stamp. */
         this._gpuSunScanXY = false;
@@ -4337,6 +4349,8 @@ class PreRenderWorker extends AbstractWorker {
         const detail = source.persist && this.collectDetailedStats;
         if (detail) this.sortTimeThisFrame = 0;
         const tEmit = detail ? performance.now() : 0;
+        // DX-GPUANIM phase 6 step 7: set again below when this, the entities queue, leaves piece roots to the GPU.
+        if (source.persist) this._emitPieceInstances = 0;
         const rqTileMode = this.renderQueueTileMode;
         // DX-FACES: faces have no switch: once a decoration carries a normal (one atomic read a frame), decoration rows
         // write their face in the tile offsets, so every other row must clear what a face left in its slot.
@@ -4375,10 +4389,10 @@ class PreRenderWorker extends AbstractWorker {
             setEmitKeyFrames(this._emitWasm, keyFrame, keySince, keySkip);
             // DX-GPUANIM phase 6: a piece root goes as one row that Pixi expands while its entity batch can (PIECES: its clip
             // table holds this registry's piece clips) and it has not asked for every row's statics (FULL: a pause, a frame
-            // it could not draw keyed), and no shadow reads the queue's rows (a root casts from its layers: step 7). Else
-            // the emit expands it, a row a layer.
+            // it could not draw keyed), and its shadows can be cast from its layers (step 7: _piecesCastKeyed). Else the
+            // emit expands it, a row a layer.
             const pieceClips = this._emitPieceClips;
-            setEmitGpuPieces(this._emitWasm, pieceClips > 0 && !this.shadowsEnabled
+            setEmitGpuPieces(this._emitWasm, pieceClips > 0 && this._piecesCastKeyed()
                 && Atomics.load(keyHeader, PIXI_KEYED_HEADER.PIECES) === pieceClips
                 && Atomics.load(keyHeader, PIXI_KEYED_HEADER.FULL) === 0);
         }
@@ -4443,6 +4457,7 @@ class PreRenderWorker extends AbstractWorker {
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.COMPLETE0 + this._queueBuf, this._keyedComplete[this._queueBuf]);
             // DX-GPUANIM phase 6: whether this buffer's pieces column is written, and its roots' instances.
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.ROOTS0 + this._queueBuf, pieceInstances);
+            this._emitPieceInstances = pieceInstances;
         }
         return writeCount;
     }
@@ -4728,6 +4743,8 @@ class PreRenderWorker extends AbstractWorker {
         // DX-GPUANIM phase 4: and its animation records (a record row's caster row takes its own frame).
         q.animStart = views.animStart;
         q.animWord = views.animWord;
+        // DX-GPUANIM phase 6 step 7: and its piece roots' layers (the keyed caster scan reads a GPU root's).
+        q.pieces = views.pieces;
         return q;
     }
 
@@ -4760,6 +4777,7 @@ class PreRenderWorker extends AbstractWorker {
         v.key = this.renderQueueKey;
         v.animStart = this.renderQueueAnimStart;
         v.animWord = this.renderQueueAnimWord;
+        v.pieces = this.renderQueuePieces;
         return this._gpuSoAFromViews(v);
     }
 
@@ -4947,6 +4965,34 @@ class PreRenderWorker extends AbstractWorker {
         if (!this._keyedFrames || this._keyedKeyBase <= 0 || !this._keyedCastersAllowed || this._shadowFramesOn) return false;
         const live = Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.LIVE);
         return live !== 0 && ((this.renderQueueFrame + 1 - live) >>> 0) <= KEYED_CASTERS_LAG;
+    }
+
+    /**
+     * DX-GPUANIM phase 6 step 7: whether this frame's piece roots may go to the GPU as far as the shadows go: no shadow reads
+     * the queue's rows, or the sun's rows will be keyed caster rows (_packGpuSun tries the keyed scan, which sends a root as
+     * its root code; Pixi casts its layers). The full rows cannot cast a root: a frame whose rows still went full with roots
+     * in them (a caster with no key, a caster's own way turned on) keeps last frame's shadows and leaves the roots to the
+     * CPU for a while (_pieceCastMissed), then tries again. Called once a frame, by the entities queue's emit.
+     */
+    _piecesCastKeyed() {
+        const caps = this.gpuQueueCaps;
+        if (!this.shadowsEnabled || !caps || !(caps.maxSun > 0)) return true;
+        if (this._pieceCastWait > 0) {
+            this._pieceCastWait--;
+            return false;
+        }
+        return !this._casterKindsOn && this._keyedCastersLive();
+    }
+
+    /**
+     * DX-GPUANIM phase 6 step 7: a frame with roots on the GPU whose sun rows went full: the roots expand on the CPU for the
+     * next PIECE_CAST_BACKOFF_MIN frames, twice that after another such frame, up to PIECE_CAST_BACKOFF_MAX (a scene whose
+     * caster with no key stays keeps last frame's shadows once in that many frames). A keyed frame with roots resets it.
+     */
+    _pieceCastMissed() {
+        this._pieceCastWait = this._pieceCastBackoff;
+        const next = this._pieceCastBackoff * 2;
+        this._pieceCastBackoff = next < PIECE_CAST_BACKOFF_MAX ? next : PIECE_CAST_BACKOFF_MAX;
     }
 
     _packGpuSun(dst, q) {
@@ -5357,11 +5403,13 @@ class PreRenderWorker extends AbstractWorker {
 
     _packGpuShadows(dst, q) {
         const caps = this.gpuQueueCaps;
-        const res = this._gpuShadowsResult || (this._gpuShadowsResult = { sun: 0, stamp: 0, keyed: false, stampLights: 0 });
+        const res = this._gpuShadowsResult
+            || (this._gpuShadowsResult = { sun: 0, stamp: 0, keyed: false, pieces: false, stampLights: 0 });
         if (!this.shadowsEnabled || !caps || !(caps.maxSun > 0)) {
             res.sun = 0;
             res.stamp = 0;
             res.keyed = false;
+            res.pieces = false;
             res.stampLights = 0;
             return res;
         }
@@ -5374,6 +5422,16 @@ class PreRenderWorker extends AbstractWorker {
             return res;
         }
         const sunN = this._packGpuSun(dst, q);
+        // DX-GPUANIM phase 6 step 7: piece roots left to the GPU cast only from keyed rows (a root's code, which Pixi
+        // expands into its layers' rows); full rows would draw them as nothing: last frame's shadows stand, and the roots
+        // expand on the CPU for a while (_piecesCastKeyed).
+        const roots = this._emitPieceInstances > 0;
+        if (roots && sunN > 0 && !this._gpuSunKeyed) {
+            this._pieceCastMissed();
+            this._republishGpuShadows(dst, res);
+            return res;
+        }
+        if (roots && this._gpuSunKeyed) this._pieceCastBackoff = PIECE_CAST_BACKOFF_MIN;
         // E-312 step 2: a caster without an entity key makes the rows full, and they read statics this frame's emit left
         // unwritten for unmarked rows: last frame's shadows stand (the next emit writes every row's, the sun not keyed).
         if (sunN > 0 && !this._gpuSunKeyed && this._emitSkippedStatics) {
@@ -5396,6 +5454,8 @@ class PreRenderWorker extends AbstractWorker {
         res.sun = sunN;
         res.stamp = stamp;
         res.keyed = this._gpuSunKeyed;
+        // DX-GPUANIM phase 6 step 7: the rows hold piece roots' codes (GPU_FLAG_PIECE_CASTERS: Pixi expands them).
+        res.pieces = roots && this._gpuSunKeyed;
         res.stampLights = this._writeStampLightIds(dst, stamp);
         this._gpuShadowsFrom = dst;
         return res;
@@ -5749,7 +5809,7 @@ class PreRenderWorker extends AbstractWorker {
         // N-188: rows with casters' own ways tell Pixi to draw them (not the entity batch's keyed instances).
         const own = this._casterKindsOn || this._shadowFramesOn || !this._keyedCastersAllowed;
         counts.flags = (sprites.flags | 0) | (shadows.keyed ? GPU_FLAG_KEYED_CASTERS : 0) | (gbuf ? GPU_FLAG_GBUF : 0) |
-            (own ? GPU_FLAG_CASTER_OWN : 0);
+            (own ? GPU_FLAG_CASTER_OWN : 0) | (shadows.keyed && shadows.pieces ? GPU_FLAG_PIECE_CASTERS : 0);
         counts.staticGen = sprites.staticGen | 0;
         counts.indexedRows = sprites.indexedRows | 0;
         counts.slotsGen = sprites.slotsGen | 0;

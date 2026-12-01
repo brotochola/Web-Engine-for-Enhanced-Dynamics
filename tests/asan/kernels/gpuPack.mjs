@@ -498,10 +498,19 @@ function castersCase(S, seed, what) {
         if (r() < 0.03) q.y[i] = odd[(r() * odd.length) | 0];
       }
     }
+    if (what.roots) {
+      // DX-GPUANIM phase 6 step 7: piece roots (PIECE_ROOT_TEXTURE, 0 to 255 layers) among rows whose pieces byte is
+      // stale: the scan reads the byte at a root's row only.
+      for (let i = 0; i < N; i++) {
+        q.pieces[i] = (r() * 256) | 0;
+        if (r() < 0.2) q.textureId[i] = 0xffff;
+      }
+    }
     const count = what.count ?? N;
     const cap = what.cap ?? N;
     const typed = !what.noType;
-    const qq = typed ? q : { ...q, type: null };
+    const base = what.noPieces ? { ...q, pieces: undefined } : q;
+    const qq = typed ? base : { ...base, type: null };
     // Exactly as many rows as the scan writes (every caster of the rows, at most cap).
     const n = Math.min(castersOf(q, count, typed).length, cap);
     const dst = session.alloc(Float32Array, n * KF, 'keyed caster rows');
@@ -541,6 +550,10 @@ function castersGroup(S) {
   add('the scan, capacity 0', { cap: 0 });
   add('the scan, capacity 1', { cap: 1 });
   add('the scan, one row', { count: 1 });
+  add('the scan, piece roots among stale pieces bytes', { roots: true });
+  add('the scan, piece roots, a cap under the casters', { roots: true, cap: 777 });
+  add('the scan, piece roots, a queue without the pieces column', { roots: true, noPieces: true });
+  add('the scan with x and y, piece roots', { roots: true, xy: true });
   return { label: 'pack_casters_keyed and the keyed caster scan', cases };
 }
 
