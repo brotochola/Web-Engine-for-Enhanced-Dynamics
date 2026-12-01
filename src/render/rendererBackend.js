@@ -12,19 +12,18 @@ import { pointwiseProblem } from './pointwisePass.js';
 export const RENDERER_BACKEND_WEBGL = 'webgl';
 export const RENDERER_BACKEND_WEBGPU = 'webgpu';
 export function errorYSortInvalid(value) {
-  return `WeedJS: config.renderer.ySort must be true or false. Got ${JSON.stringify(value)}. Using false.`;
+  return `WeedJS: config.renderer.ySort must be true or false. Got ${JSON.stringify(value)}.`;
 }
 
 /**
- * The painter (by foot Y) when on.
+ * The painter (by foot Y) when on. Anything but true and false (unset is false) throws.
  * @param {unknown} value
  * @returns {boolean}
  */
 export function normalizeYSort(value) {
   if (value === undefined || value === null || value === '' || value === false) return false;
   if (value === true) return true;
-  console.error(errorYSortInvalid(value));
-  return false;
+  throw new Error(errorYSortInvalid(value));
 }
 
 export function ySortEnabled(mode) {

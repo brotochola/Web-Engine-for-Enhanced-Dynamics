@@ -100,6 +100,7 @@ import {
   PHYSICS_DEFAULTS,
   SPATIAL_DEFAULTS,
   WASM_DEFAULTS,
+  SELF_SHADOW_MARCHES,
   PARTICLE_DEFAULTS,
   DECORATION_DEFAULTS,
   BULLET_DEFAULTS,
@@ -948,6 +949,17 @@ class Scene {
     this.config.decoration.maxAttachedDecorationsPerEntity = ma < 1 ? 1 : ma > 255 ? 255 : ma;
 
     this.config.renderer.backend = assertSceneRendererConfig(this.config);
+    // DX-ONEPATH: the values that went are errors, not defaults.
+    const interpolation = this.config.preRender.interpolation;
+    if (interpolation != null && typeof interpolation !== 'boolean') {
+      throw new Error(`WeedJS: config.preRender.interpolation must be true or false. Got ${JSON.stringify(interpolation)}.`);
+    }
+    const march = this.config.lighting.selfShadowMarch;
+    if (march != null && !SELF_SHADOW_MARCHES.includes(march)) {
+      throw new Error(
+        `WeedJS: config.lighting.selfShadowMarch must be ${SELF_SHADOW_MARCHES.map((m) => `'${m}'`).join(' or ')}. Got ${JSON.stringify(march)}.`
+      );
+    }
 
     const spritePipe = resolveSpritePipeline({
       ySort: this.config.renderer.ySort,

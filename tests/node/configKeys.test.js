@@ -143,3 +143,20 @@ test('a scene names each unknown key once, at load, and a right config is silent
   }
   assert.deepEqual(warningsOf(() => new Fine({})), []);
 });
+
+// DX-ONEPATH: a value that went is an error at load, not a default with a line in the console.
+test('the values removed in step 0 throw when the scene is made', () => {
+  const cases = [
+    [{ renderer: { ySort: 'cpu' } }, /config\.renderer\.ySort must be true or false\. Got "cpu"/],
+    [{ preRender: { interpolation: { mode: 'interpolate' } } }, /config\.preRender\.interpolation must be true or false/],
+    [{ lighting: { selfShadowMarch: 'dda' } }, /config\.lighting\.selfShadowMarch must be 'steps' or 'everyCell'\. Got "dda"/],
+    [{ renderer: { backend: 'auto' } }, /config\.renderer\.backend must be "webgl" or "webgpu"/],
+  ];
+  for (const [extra, text] of cases) {
+    class Old extends Scene {
+      static entities = [[Crate, 4]];
+      static config = { worldWidth: 2000, worldHeight: 2000, ...extra };
+    }
+    assert.throws(() => new Old({}), text);
+  }
+});
