@@ -10,8 +10,11 @@
 //
 // The statics buffer is Pixi's (renderer.buffer.getGPUBuffer); Pixi must never write it again from its CPU copy, which
 // a keyed batch leaves at zeros (instancedSpriteBatch.js: no update(), autoGarbageCollect off).
+// DX-ONEPATH: a by-row keyed batch's pose buffer (the queue's x, y, rotC and rotS columns as four blocks of floats,
+// spriteIndexed.js spriteRowsWgsl) takes the quads of rows whose poses changed (gpuPack.c keyed_pose_diff's records: the
+// quad, then its four words of each block) by a third dispatch (scatterPosesGpu): a record's four vec4<u32>, one a block.
 
-import { GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS } from '../gpuPackClient.js';
+import { GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS } from '../gpuPackClient.js';
 
 const WORKGROUP = 64;
 
@@ -48,6 +51,26 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 `;
 
+// A record's vec4<u32> (the quad, then a block's words each), and a block's in the pose buffer (block / 4).
+const POSES_WGSL = /* wgsl */ `
+struct Params { count: u32, quarterBlock: u32, pad1: u32, pad2: u32 };
+@group(0) @binding(0) var<storage, read_write> poses: array<vec4<u32>>;
+@group(0) @binding(1) var<storage, read> records: array<vec4<u32>>;
+@group(0) @binding(2) var<uniform> params: Params;
+@compute @workgroup_size(${WORKGROUP})
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+  let i = id.x;
+  if (i >= params.count) { return; }
+  let r = i * ${GPU_KEYED_POSE_RECORD_WORDS / 4}u;
+  let q = records[r].x;
+  let b = params.quarterBlock;
+  poses[q] = records[r + 1u];
+  poses[b + q] = records[r + 2u];
+  poses[2u * b + q] = records[r + 3u];
+  poses[3u * b + q] = records[r + 4u];
+}
+`;
+
 /** WebGPU's usage flags (the global is absent outside a WebGPU-capable realm). */
 const USAGE = {
   STORAGE: 0x80,
@@ -74,6 +97,14 @@ export function createStaticsScatterGpu(device) {
     texParams: params('weed-statics-scatter-tex-params'),
     rowUpdates: null,
     texUpdates: null,
+    // DX-ONEPATH: the pose scatter's pipeline, parameters, records' buffer and bind group (for the pose buffer it was
+    // made over), and what its pass reads and writes for a frame's encoder.
+    poses: pipeline(POSES_WGSL, 'weed-poses-scatter'),
+    poseParams: params('weed-poses-scatter-params'),
+    poseRecords: null,
+    poseGroup: null,
+    groupPoses: null,
+    poseUses: [null, null, null],
     // The bind groups, for the statics buffer and update buffers they were made over.
     rowGroup: null,
     texGroup: null,
@@ -91,7 +122,64 @@ function grow(state, current, bytes, label) {
   let size = 256;
   while (size < bytes) size *= 2;
   state.groupStatics = null;
+  state.groupPoses = null;
   return state.device.createBuffer({ label, size, usage: USAGE.STORAGE | USAGE.COPY_DST });
+}
+
+/**
+ * DX-ONEPATH: `count` pose records (gpuPack.c keyed_pose_diff's, GPU_KEYED_POSE_RECORD_WORDS u32 each) into `poses` (a
+ * GPUBuffer of four blocks of `block` floats: a by-row keyed batch's pose buffer), submitted now, or recorded into the
+ * open frame's encoder (E-464b) where the frame's passes that read the poses follow it. A quad is listed once a frame,
+ * so the dispatch's order among the records does not matter.
+ * @param {ReturnType<typeof createStaticsScatterGpu>} state
+ * @param {GPUBuffer} poses
+ * @param {Uint32Array} records
+ * @param {number} count
+ * @param {number} block
+ * @param {{ encoderFor(resources: GPUBuffer[]): GPUCommandEncoder|null }|null} [frame]
+ */
+export function scatterPosesGpu(state, poses, records, count, block, frame = null) {
+  const n = count > 0 ? count | 0 : 0;
+  if (n === 0) return;
+  const { device } = state;
+  const queue = device.queue;
+  state.poseRecords = grow(state, state.poseRecords, n * GPU_KEYED_POSE_RECORD_WORDS * 4, 'weed-poses-records');
+  if (state.groupPoses !== poses) {
+    state.groupPoses = poses;
+    state.poseGroup = device.createBindGroup({
+      layout: state.poses.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: poses } },
+        { binding: 1, resource: { buffer: state.poseRecords } },
+        { binding: 2, resource: { buffer: state.poseParams } },
+      ],
+    });
+  }
+  queue.writeBuffer(state.poseRecords, 0, records.buffer, records.byteOffset, n * GPU_KEYED_POSE_RECORD_WORDS * 4);
+  const c = state.count;
+  c[0] = n;
+  c[1] = (block >>> 2) >>> 0;
+  c[2] = 0;
+  c[3] = 0;
+  queue.writeBuffer(state.poseParams, 0, c.buffer, 0, 16);
+  let shared = null;
+  if (frame !== null) {
+    const uses = state.poseUses;
+    uses[0] = poses;
+    uses[1] = state.poseRecords;
+    uses[2] = state.poseParams;
+    shared = frame.encoderFor(uses);
+  }
+  const encoder = shared !== null ? shared : device.createCommandEncoder({ label: 'weed-poses-scatter' });
+  const pass = encoder.beginComputePass({ label: 'weed-poses-scatter' });
+  pass.setPipeline(state.poses);
+  pass.setBindGroup(0, state.poseGroup);
+  pass.dispatchWorkgroups(Math.ceil(n / WORKGROUP));
+  pass.end();
+  if (shared !== null) return;
+  state.submit[0] = encoder.finish();
+  queue.submit(state.submit);
+  state.submit[0] = null;
 }
 
 /**

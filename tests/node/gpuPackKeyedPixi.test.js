@@ -100,11 +100,17 @@ function pixiScene(backend, renderer = {}) {
   return scene;
 }
 
-/** Pixi bound to the scene's render queues as its init binds them; on WebGL a statics texture that keeps its texels. */
-async function bindPixi(px, scene, webgpu) {
+/**
+ * Pixi bound to the scene's render queues as its init binds them; on WebGL a statics texture that keeps its texels.
+ * `byRow`: its keyed frames drawn by queue row (renderer.keyedPosesByRow, which init reads from the config).
+ */
+async function bindPixi(px, scene, webgpu, { byRow = false } = {}) {
   const m = scene.renderQueueMemory;
   const data = { renderQueueMemory: m.memory, renderQueueLayout: m.layout };
   px.config = scene.config;
+  px._keyedPosesByRow = byRow;
+  // As init keeps it (_initCastedShadows): the batches' arenas copy out of it (W30); the by-row case looks at its arena.
+  if (byRow) px._renderQueueMemory = m.memory;
   px._ySort = true;
   px._packGpuSpritesOn = 'pixi';
   px._queueInterp = false;
@@ -122,17 +128,26 @@ async function bindPixi(px, scene, webgpu) {
     px.renderQueueCameraBuffers[b] = null;
     px.renderQueuePoseReadyBuffers[b] = null;
   }
-  const tex = { made: [], texels: null, scattered: 0, uploads: 0 };
+  const tex = { made: [], texels: null, scattered: 0, uploads: 0, poses: null, poseUploads: 0 };
   px._gpuRecordTexture = () => ({
     maxSize: 16384,
     make(bits, width, height, label) {
-      // DX-GPUANIM phase 4: the clip table (animClipTable.js) is made here too; this fake follows the statics.
+      // DX-GPUANIM phase 4: the clip table (animClipTable.js) is made here too; this fake follows the statics. E-201: so
+      // is a by-row batch's pose texture, which it keeps apart.
       if (label === 'weed-anim-clips') return new TextureSource({ width, height, label });
+      if (/-poses$/.test(label)) {
+        tex.poses = new TextureSource({ width, height, label });
+        return tex.poses;
+      }
       tex.made.push({ width, height, label });
       tex.texels = Uint32Array.from(bits.subarray(0, width * height * 4));
       return new TextureSource({ width, height, label });
     },
     upload(source, bits, width, height, y0, rows) {
+      if (source === tex.poses) {
+        tex.poseUploads++;
+        return;
+      }
       tex.texels.set(bits.subarray(y0 * width * 4, (y0 + rows) * width * 4), y0 * width * 4);
       tex.uploads++;
     },
@@ -145,6 +160,8 @@ async function bindPixi(px, scene, webgpu) {
       for (let u = 0; u < (texCount | 0); u++) tex.texels[texUpdates[2 * u] * GPU_INDEXED_STATIC_FLOATS + 6] = texUpdates[2 * u + 1];
       tex.scattered += count + (texCount | 0);
     },
+    // DX-ONEPATH: a by-row batch's changed pose quads (the wiring test below looks at what the batch was given alone).
+    scatterPoses() {},
   });
   if (webgpu) {
     // E-187: the storage buffer's compute pass, as the shader writes it (staticsScatterGpu.js), into a copy of the buffer.
@@ -158,6 +175,18 @@ async function bindPixi(px, scene, webgpu) {
       }
       for (let u = 0; u < (texCount | 0); u++) tex.texels[texUpdates[2 * u] * GPU_INDEXED_STATIC_FLOATS + 6] = texUpdates[2 * u + 1];
       tex.scattered += count + (texCount | 0);
+    };
+    // DX-ONEPATH: a dense rewrite of a range of a buffer (writeBuffer from the batch's copy): the statics' into the same
+    // copy, a by-row batch's poses' counted.
+    px._writeRangeGpu = (source, from, byteOffset, bytes) => {
+      if (source !== px.entitiesBatch._staticsSource) {
+        tex.poseUploads++;
+        return;
+      }
+      tex.source = source;
+      tex.texels ||= new Uint32Array(source.data.length);
+      tex.texels.set(new Uint32Array(from.buffer, from.byteOffset + byteOffset, bytes / 4), byteOffset / 4);
+      tex.uploads++;
     };
   }
   await px._bindPixiGpuPack(data);
@@ -315,11 +344,14 @@ for (const backend of ['webgl', 'webgpu']) test(`Pixi draws a scene's sprites as
     }
   }
   // The first frame sends every row; the others the rows without a key and the sprites whose statics changed after the
-  // frame Pixi last drew (a twentieth a frame; frame 10, after the frame Pixi skipped, two frames' worth).
+  // frame Pixi last drew (a twentieth a frame; frame 10, after the frame Pixi skipped, two frames' worth). DX-ONEPATH:
+  // every row is many for the texture rows they span, so the first frame's go up densely, in one upload; the others are
+  // few for theirs, scattered.
   const h = new Uint32Array(scene.renderQueueMemory.buffer, layout.pixiKeyHeaderByte, PIXI_KEYED_HEADER_WORDS);
   assert.equal(Atomics.load(h, H.DRAWN), 12, 'Pixi\'s last keyed frame');
-  assert.equal(tex.uploads, 0, 'the texture takes scatters only');
-  assert.equal(scattered[1], MAX - 100, 'frame 1: every row');
+  assert.equal(tex.uploads, 1, 'the first frame\'s statics in one upload, the rest scattered');
+  assert.equal(batch.keyedCounts.staticsDense, 1);
+  assert.equal(scattered[1], 0, 'frame 1: every row, densely');
   for (const f of [2, 3, 4, 5, 6, 7, 8, 11, 12]) assert.ok(scattered[f] < MAX / 5, `frame ${f}: ${scattered[f]} scattered`);
   assert.ok(scattered[10] > scattered[11] && scattered[10] < (2 * MAX) / 5, `frame 10: ${scattered[10]} scattered (two frames)`);
 });
@@ -365,4 +397,36 @@ for (const backend of ['webgl', 'webgpu']) test(`a keyed batch keeps the statics
     checked++;
   }
   assert.ok(checked > MAX / 2, `${checked} keys checked`);
+});
+
+// DX-ONEPATH: the scene lays out the regions a by-row keyed batch sends its poses as they change with (the poses the GPU
+// holds, the pose diff's records, the keyed results), Pixi hands them to its entity batch with helpers that scatter poses
+// and send ranges, and the batch's arena holds the copies those go up from (the statics' staging of a dense rewrite, the
+// pose records), so they copy out of the render-queue memory as memory.copy.
+for (const backend of ['webgl', 'webgpu']) test(`a by-row keyed batch sends its poses as they change, its copies in its arena (${backend})`, async () => {
+  const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
+  const scene = await quietly(() => pixiScene(backend));
+  const layout = scene.renderQueueMemory.layout;
+  assert.ok(layout.pixiKeyPosesByte > 0 && layout.pixiKeyPoseRecordsByte > 0 && layout.pixiKeyExtraByte > 0, 'the regions');
+  await quietly(() => bindPixi(px, scene, backend === 'webgpu', { byRow: true }));
+  const batch = px.entitiesBatch;
+  assert.equal(batch.posesByRow, true, 'drawn by queue row');
+  assert.equal(batch._keyPoses.on, true, 'its poses go up as they change');
+  assert.equal(batch._keyPoses.heldByte, layout.pixiKeyPosesByte);
+  assert.equal(batch._keyPoses.recordCap, layout.pixiKeyPoseRecordCap);
+  assert.equal(batch._denseStatics, true, 'its statics may go up densely');
+  assert.ok(batch._arenaBuffer !== null, 'an arena (multi-memory)');
+  for (const name of ['_rowStatics', '_poseRecords', '_poseRows', '_slotData']) {
+    assert.equal(batch[name].buffer, batch._arenaBuffer, `${name} in the arena`);
+  }
+  // A frame of the scene's sprites, drawn by queue row: every pose and every statics row goes up (from zeros), densely.
+  const r = rng(201);
+  const world = makeWorld(r);
+  const b = emitFrame(px, scene.renderQueueMemory, world, new Uint32Array(MAX).fill(1), 1, MAX - 100, r);
+  px.lastReadFrame = 1;
+  px._setReadBuffer(b);
+  px.updateSpritesFromRenderQueue();
+  assert.equal(px.visibleEntityCount, MAX - 100);
+  assert.equal(batch.mesh.shader, batch._rowShader, 'drawn keyed by queue row');
+  assert.deepEqual([batch.keyedCounts.posesDense, batch.keyedCounts.staticsDense], [1, 1]);
 });

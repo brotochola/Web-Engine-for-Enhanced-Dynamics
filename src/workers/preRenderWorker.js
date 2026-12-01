@@ -1682,6 +1682,12 @@ class PreRenderWorker extends AbstractWorker {
         this._gpuSunScanXY = false;
         /** The sprite collect kernel (W4b), bound when a scene without physics keeps Transform in that memory. */
         this._collectWasm = null;
+        /**
+         * DX-ONEPATH: this frame's sprite collect wrote every row's pose into the queue buffer itself (E-98d), through the
+         * kernel alone, each the word that buffer held (preRenderCollect.c put_pose): with the persist walk's own words the
+         * same, the buffer holds what it held two queue frames ago (the keyed header's SAME, emitSpriteQueue).
+         */
+        this._collectSame = false;
         /** N-138: per queue buffer, the poses of the sprites whose entity has a mesh (empty when no class has both). */
         this._meshPoseLists = [];
         /** The shadow stamp kernel (E-114), on its regions of the render-queue memory (with shadows and sun casters). */
@@ -3116,6 +3122,7 @@ class PreRenderWorker extends AbstractWorker {
      * (_collectRefused). The JS loops it replaced are tests/reference/preRenderCollectJs.mjs.
      */
     collectVisibleEntities() {
+        this._collectSame = false;
         if (this.globalEntityCount === 0 || !SpriteRenderer.active || !this.cameraData || !this.renderQueueEnabled) return;
         if (this._collectWasm === null) {
             this._collectRefused('the render-queue memory has no collect regions');
@@ -3156,6 +3163,8 @@ class PreRenderWorker extends AbstractWorker {
         res[0] = this._renderableCount;
         res[1] = 0;
         res[2] = 0;
+        // DX-ONEPATH: whether a pose the kernel wrote differs from the word it overwrote.
+        res[3] = 0;
         const maxItems = this.renderQueueMaxItems;
         // A sprite has no collector key of its own: under Y-sort its sort line (the kernel writes it), else unread (the
         // emit's depth is its zIndex): 0.
@@ -3195,6 +3204,9 @@ class PreRenderWorker extends AbstractWorker {
             visible++;
             from = stop + 1;
         }
+        // DX-ONEPATH: every pose written by the kernel into the queue itself, none of them changed (a sprite the JS collected
+        // was not compared).
+        this._collectSame = res[3] === 0 && visible === 0 && this._collectPx === this.renderQueueX;
         this._renderableCount = res[0];
         if (res[2]) this._collectorFull();
         this.visibleEntitiesCount += visible + res[1];
@@ -4484,6 +4496,14 @@ class PreRenderWorker extends AbstractWorker {
         // stand as this buffer's last full emit wrote them). Pixi draws a frame split only from such a buffer.
         if (keyHeader !== null) {
             if (!persistHit) this._keyedComplete[this._queueBuf] = keySkip ? 0 : 1;
+            // DX-ONEPATH: the frame two before this one when this buffer holds exactly what it held then: a persist hit of
+            // sprites alone in which no sprite moved its frame, none was marked or flagged, and every word the collect and the
+            // walk wrote was the one there (b.results[6], this._collectSame), else 0. Pixi then keeps its keyed frame.
+            const keyFrame = (this.renderQueueFrame + 1) >>> 0;
+            const same = persistHit && persistOthers === 0 && this._persistFramesMoved === 0
+                && this._persistFramesRepaired === 0 && b.results[4] === 0 && b.results[5] === 0 && b.results[6] === 0
+                && this._collectSame && keyFrame > 2;
+            Atomics.store(keyHeader, PIXI_KEYED_HEADER.SAME0 + this._queueBuf, same ? keyFrame - 2 : 0);
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SINCE0 + this._queueBuf, keySince);
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.COMPLETE0 + this._queueBuf, this._keyedComplete[this._queueBuf]);
             // DX-GPUANIM phase 6: whether this buffer's pieces column is written, and its roots' instances.

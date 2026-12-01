@@ -191,12 +191,12 @@ import { PixiDecalTiles } from '../render/pixi/decalTiles.js';
 import { PixiScreenLayers } from '../render/pixi/screenLayers.js';
 import { layerIsVisible } from '../render/pixi/layerHelpers.js';
 import { packSpriteLayer } from '../render/packSpriteLayer.js';
-import { GPU_KEYED_ROW_WORDS, bindGpuPack } from '../render/gpuPackClient.js';
-import { createStaticsScatterGl, scatterStaticsGl } from '../render/webgl/staticsScatterGl.js';
+import { GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, bindGpuPack } from '../render/gpuPackClient.js';
+import { createStaticsScatterGl, scatterPosesGl, scatterStaticsGl } from '../render/webgl/staticsScatterGl.js';
 import { poseBlockFloats } from '../render/spriteIndexed.js';
 import { AnimClipTable } from '../render/animClipTable.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
-import { createStaticsScatterGpu, scatterStaticsGpu } from '../render/webgpu/staticsScatterGpu.js';
+import { createStaticsScatterGpu, scatterPosesGpu, scatterStaticsGpu } from '../render/webgpu/staticsScatterGpu.js';
 import { createPrivateArena } from '../render/sharedCopy.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
 import { FrameEncoder } from '../render/webgpu/frameEncoder.js';
@@ -1809,6 +1809,8 @@ class PixiRenderer extends AbstractWorker {
       // E-189: and its texture updates.
       scatter: (source, updates, count, width, height, texUpdates, texCount) =>
         this._scatterStaticsGl(source, updates, count, width, height, texUpdates, texCount),
+      // DX-ONEPATH: a by-row keyed batch's changed pose quads into its pose texture (four blocks of `block` floats).
+      scatterPoses: (source, records, count, block) => this._scatterPosesGl(source, records, count, block),
     };
     return this._gpuRecordTextureOps;
   }
@@ -1904,6 +1906,48 @@ class PixiRenderer extends AbstractWorker {
     if (this._staticsScatterGl === null || this._staticsScatterGl.gl !== gl) this._staticsScatterGl = createStaticsScatterGl(gl);
     const texture = texSys.getGlSource(source).texture;
     scatterStaticsGl(this._staticsScatterGl, renderer, texture, updates, count, width, height, texUpdates, texCount);
+  }
+
+  /**
+   * DX-ONEPATH: `count` pose records (GPU_KEYED_POSE_RECORD_WORDS u32 each: a quad of queue rows and its four rows' words
+   * of each pose block) of a by-row keyed batch into its pose texture, four blocks of `block` floats (spriteIndexed.js
+   * POSE_TEX_TEXELS wide), by staticsScatterGl.js scatterPosesGl, its GL objects made with the statics scatter's.
+   */
+  _scatterPosesGl(source, records, count, block) {
+    const renderer = this.pixiApp?.renderer;
+    const gl = renderer?.gl;
+    const texSys = renderer?.texture;
+    if (!gl || !texSys || count <= 0) return;
+    if (this._staticsScatterGl === null || this._staticsScatterGl.gl !== gl) this._staticsScatterGl = createStaticsScatterGl(gl);
+    const texture = texSys.getGlSource(source).texture;
+    scatterPosesGl(this._staticsScatterGl, renderer, texture, records, count, block);
+  }
+
+  /**
+   * DX-ONEPATH: `count` pose records of a by-row keyed batch into its pose buffer on WebGPU (four blocks of `block` floats):
+   * staticsScatterGpu.js scatterPosesGpu, a compute pass in the frame's encoder ahead of the passes that read the poses.
+   */
+  _scatterPosesGpu(source, records, count, block) {
+    const renderer = this.pixiApp?.renderer;
+    const device = renderer?.gpu?.device;
+    if (!device || !renderer.buffer || count <= 0) return;
+    if (this._staticsScatterGpu === null || this._staticsScatterGpu.device !== device) {
+      this._staticsScatterGpu = createStaticsScatterGpu(device);
+    }
+    scatterPosesGpu(this._staticsScatterGpu, renderer.buffer.getGPUBuffer(source), records, count, block, this._frameEncoder);
+  }
+
+  /**
+   * DX-ONEPATH: bytes [byteOffset, byteOffset + bytes) of a storage buffer `source` from the same bytes of `data` (its CPU
+   * copy), on the device's queue now, ahead of the frame's passes: a keyed batch's dense rewrite of its statics or poses
+   * (Pixi's Buffer.update sends one range from the start).
+   */
+  _writeRangeGpu(source, data, byteOffset, bytes) {
+    const renderer = this.pixiApp?.renderer;
+    const device = renderer?.gpu?.device;
+    if (!device || !renderer.buffer || bytes <= 0) return;
+    const gpuBuffer = renderer.buffer.getGPUBuffer(source);
+    device.queue.writeBuffer(gpuBuffer, byteOffset, data.buffer, data.byteOffset + byteOffset, bytes);
   }
 
   /**
@@ -2191,6 +2235,13 @@ class PixiRenderer extends AbstractWorker {
           // E-193: the keyed pack's marks, a bit a queue row (indexCap rows).
           marksByte: layout.pixiKeyMarksByte ?? -1,
           markRows: layout.pixiKeyMarksByte > 0 ? layout.indexCap | 0 : 0,
+          // DX-ONEPATH: the poses its by-row frames' pose texture or buffer holds (four blocks of posesBlock floats), the
+          // pose diff's records (poseRecordCap of them) and the keyed results' words (the stream's change, the keys sent).
+          posesByte: layout.pixiKeyPosesByte ?? -1,
+          posesBlock: layout.pixiKeyPoseBlock | 0,
+          poseRecordsByte: layout.pixiKeyPoseRecordsByte ?? -1,
+          poseRecordCap: layout.pixiKeyPoseRecordCap | 0,
+          extraByte: layout.pixiKeyExtraByte ?? -1,
         }
       : null;
   }
@@ -2256,6 +2307,10 @@ class PixiRenderer extends AbstractWorker {
               scatter: (source, updates, count, width, height, texUpdates, texCount) =>
                 this._scatterStaticsGpu(source, updates, count, texUpdates, texCount),
               writeBlocks: (source, data, block, rows) => this._writeBlocksGpu(source, data, block, rows),
+              // DX-ONEPATH: a by-row batch's changed pose quads into its pose buffer, and a range of a buffer from its data
+              // (a dense rewrite of the statics or the poses).
+              scatterPoses: (source, records, count, block) => this._scatterPosesGpu(source, records, count, block),
+              writeRange: (source, data, byteOffset, bytes) => this._writeRangeGpu(source, data, byteOffset, bytes),
             }
           : this._gpuRecordTexture(),
       keyed,
@@ -2300,7 +2355,11 @@ class PixiRenderer extends AbstractWorker {
           ? maxItems * (GPU_INDEXED_SLOT_FLOATS + GPU_KEYED_ROW_WORDS + 3)
           : indexed ? maxItems * GPU_INDEXED_SLOT_FLOATS + gpuIndexedStaticRows(maxItems) * GPU_INDEXED_STATIC_FLOATS : 0)
         // E-201: a by-row keyed batch's pose texture data (four blocks).
-        + (keyed !== null && this._keyedPosesByRow ? poseBlockFloats(maxItems) * 4 : 0)),
+        + (keyed !== null && this._keyedPosesByRow ? poseBlockFloats(maxItems) * 4 : 0)
+        // DX-ONEPATH: a keyed batch's statics as the GPU holds them, staged for a dense rewrite (a row a key), and a by-row
+        // one's pose records' copy for the scatter.
+        + (keyed !== null ? (keyed.keyRows | 0) * GPU_INDEXED_STATIC_FLOATS : 0)
+        + (keyed !== null && this._keyedPosesByRow ? (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS : 0)),
     });
     // N-472: the opaque pass pays by this GPU's costs.
     this.entitiesBatch.setOpaqueKept(opaqueFragmentsKept(this._gpuClass, this._gpuVendor));
