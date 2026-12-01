@@ -195,7 +195,7 @@ export class PixiCustomLayers {
       const resolution = layerObj.resolution;
       const hasShader = layerObj.hasShader;
       const containerBlend = layerObj.containerBlendMode;
-      const layerYSort = !!layerObj.ySorting;
+      const layerYSort = !!layerObj.ySort;
       const splatCfg = config.splat || Layer._normalizeSplat({ splat: {} }, LAYER_DENSITY_SOURCE.LIQUID_FUN);
 
       let buffers = null;
@@ -315,7 +315,7 @@ export class PixiCustomLayers {
         layerId,
         layerName,
         maxItems,
-        ySorting: layerYSort,
+        ySort: layerYSort,
         baseResolution: resolution,
         resolution,
         buffers,
@@ -714,7 +714,7 @@ export class PixiCustomLayers {
           opts.cameraY = 0;
           opts.resolution = 1;
         }
-        // DBG-4: the layer's flag can change at run time (Layer#ySorting): unsorted, pre-render writes no sort keys and
+        // DBG-4: the layer's flag can change at run time (Layer#ySort): unsorted, pre-render writes no sort keys and
         // the rows go in queue order.
         const painter = Layer._ySorting[cl.layerId] === 1 ? cl.painter : null;
         this.worker._uploadSortedSprites(cl.batch, q, opts, painter, cl.sortKeyU32, null, count);

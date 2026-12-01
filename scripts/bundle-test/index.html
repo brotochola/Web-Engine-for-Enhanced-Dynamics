@@ -233,7 +233,7 @@ export class Floor extends GameObject {
         renderer: applyFixedFps({
           noLimitFPS: false,
           backend: 'webgl',
-          ...(manualStep ? { ySorting: false } : {}),
+          ...(manualStep ? { ySort: false } : {}),
         }),
         lighting: { enabled: false },
         debug: { collectDetailedStats: true },

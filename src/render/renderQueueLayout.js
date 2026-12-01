@@ -8,7 +8,7 @@
 // SHADER LAYER (two-RT) PIPELINE:
 //   1. pre_render_worker collects visible entities assigned to the layer
 //   2. Resolves textures/animation, writes composite sortKey + pose to layer SAB
-//   3. pixi_worker uploads InstancedSpriteBatch (CPU painter order when layer.ySorting)
+//   3. pixi_worker uploads InstancedSpriteBatch (CPU painter order when layer.ySort)
 //   4. Shader layers: instanced Mesh → raw density RT → fullscreen look pass → output RT
 //   5. Output RT (or mesh) displayed on stage at the layer's zIndex
 //

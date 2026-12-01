@@ -97,8 +97,8 @@ export class SunStreetScene extends Scene {
       sidewalk: { kind: LAYER_KIND.MESH, zIndex: 0.45 },
       street: { kind: LAYER_KIND.MESH, zIndex: 0.5 },
       flags: { kind: LAYER_KIND.MESH, zIndex: 3 },
-      clouds: { zIndex: 4, ySorting: false, alpha: CLOUD_ALPHA, alphaBySun: { from: 0.15, to: 0.5 } },
-      nightGlows: { zIndex: 5.6, ySorting: false, blendMode: BLEND_MODES.ADD, alphaBySun: 'night' },
+      clouds: { zIndex: 4, ySort: false, alpha: CLOUD_ALPHA, alphaBySun: { from: 0.15, to: 0.5 } },
+      nightGlows: { zIndex: 5.6, ySort: false, blendMode: BLEND_MODES.ADD, alphaBySun: 'night' },
       // Over everything, each on the frame drawn under it. Both only map a pixel's colour (pointwise), so the engine draws
       // them in one full-screen pass.
       grade: {

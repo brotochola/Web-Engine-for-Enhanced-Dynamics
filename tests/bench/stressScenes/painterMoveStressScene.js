@@ -1,7 +1,7 @@
 /**
  * Moving Y-sort painter. Not the catalog row.
  * 10% of sprites cross a neighbor every swing. Physics off (Box2D cap).
- * skipCull so Pixi sees N. ySorting uses reinsert.
+ * skipCull so Pixi sees N. ySort uses reinsert.
  * ?indexed=1 or 0: renderer.indexedSprites (E-162) on or off; without it the engine's default.
  */
 import WEED from '/src/index.js';

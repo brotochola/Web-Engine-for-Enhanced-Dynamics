@@ -419,7 +419,7 @@ export class PredatorScene extends WEED.Scene {
       //   blendMode: BLEND_MODES.MULTIPLY,     // Final display blend of the post-processed sprite
       //   resolution: 0.25,         // Half-res RT for performance
       //   maxItems: 100,
-      //   ySorting: false, // clouds don't need Y order among themselves
+      //   ySort: false, // clouds don't need Y order among themselves
       // },
     },
   };

@@ -822,7 +822,7 @@ static config = {
       resolution: 0.33,                 // RT resolution multiplier (lower = cheaper)
       // scaleMode: LAYER_SCALE_MODE.LINEAR, // default; NEAREST = blocky upsample (not MSAA)
       maxItems: 5000,                   // render queue capacity for this layer
-      ySorting: false,                  // disable Y-sort if order doesn't matter
+      ySort: false,                  // disable Y-sort if order doesn't matter
       shader: {
         fragment: 'metaball',                    // shader asset name (not a path!)
         containerBlend: BLEND_MODES.ADD,         // blend for the density pass
@@ -851,7 +851,7 @@ static config = {
 
 A string `fragment` names an entry of `assets.shaders`; a file path as a string is not accepted (the `{ webgl, webgpu }` map holds the paths itself).
 
-Layers **without** a `shader` block are one instanced sprite batch at their own zIndex. With `ySorting`, they share ENTITIES' CPU painter (`orderPainterSlots` + one blend). Layers **with** a `shader` use the two-RT pipeline (density pass + fragment shader post-process).
+Layers **without** a `shader` block are one instanced sprite batch at their own zIndex. With `ySort`, they share ENTITIES' CPU painter (`orderPainterSlots` + one blend). Layers **with** a `shader` use the two-RT pipeline (density pass + fragment shader post-process).
 
 Which blend a layer draws with depends on how many passes it takes. `blendMode` is always the blend of what lands on the screen:
 
@@ -1069,7 +1069,7 @@ layers: {
     resolution: 0.25,
     scaleMode: LAYER_SCALE_MODE.LINEAR, // soft RT upsample; NEAREST = pixelated
     maxItems: 0, // unused for LIQUID_FUN density (no sprite queue)
-    ySorting: false,
+    ySort: false,
     shader: {
       fragment: 'dulceDeLeche',
       containerBlend: BLEND_MODES.ADD,
@@ -1372,9 +1372,9 @@ import { BLEND_MODES } from '/src/util/configDefaults.js';
 // (Pixi's advanced modes, overlay, darken and the rest, are not registered and are not offered).
 Layer.fx.blendMode = 'add'            // any worker, by name; containerBlendMode and zIndex the same way
 
-// Y-sort at run time: only a layer that started sorted (config ySorting: true; renderer.ySort for entities), since
+// Y-sort at run time: only a layer that started sorted (config ySort: true; renderer.ySort for entities), since
 // the scene reserves its painter at load. Layer.trees.ySortable says so; turning another on throws.
-Layer.trees.ySorting = false
+Layer.trees.ySort = false
 ```
 
 ### Two-RT Shader Pipeline (How It Works)
@@ -1382,7 +1382,7 @@ Layer.trees.ySorting = false
 ```
   Entities assigned to layer (e.g. water balls)
           │
-          │ write SoA render queue (pre_render_worker); CPU painter if ySorting
+          │ write SoA render queue (pre_render_worker); CPU painter if ySort
           ▼
   Instanced sprite batch (one blend)
           │
@@ -1411,7 +1411,7 @@ Layer.trees.ySorting = false
 
 - Set `maxItems` to a realistic cap. If exceeded, a console warning fires once.
 - Lower `resolution` for expensive shader layers (0.25-0.5 is usually fine for soft effects). Pair with `scaleMode: LAYER_SCALE_MODE.LINEAR` (default) for soft upsample; `NEAREST` looks blocky. Neither is MSAA — the RT is just smaller then stretched.
-- Disable `ySorting` if visual order within the layer doesn't matter.
+- Disable `ySort` if visual order within the layer doesn't matter.
 - `getUniform()` returns a number for a scalar uniform (no allocation). For a vec/mat uniform it returns a new `Float32Array.subarray()` view on every call, so read it once and keep the view, or write with `setUniform`; do not call it per entity per frame.
 - The layer system uses the same `renderQueueLayout.js` as the main queue. One definition, no drift.
 
@@ -2468,7 +2468,7 @@ Recommended `<head>` meta tags (add these to your HTML — the engine can't inje
 - Logic: `staggeredUpdates = false`
 - Renderer: `maxVisibleRenderables` defaults to auto (pool sum + particles/decorations/bullets/glows + Adobe piece expansion); set explicitly only to cap below that floor
 - Renderer: `indexedSprites = true`. Where pre-render y-sorts the sprites, a frame whose draw order moved sends each sprite's position and row (24 bytes) instead of everything it draws with in the new order (60); the shader reads the rest from a texture (WebGL) or a storage buffer (WebGPU). `false` sends every frame in draw order
-- Layers: `maxItems = 5000`, `resolution = 1.0`, `ySorting = false` (built-in), `blendMode = BLEND_MODES.NORMAL` (0)
+- Layers: `maxItems = 5000`, `resolution = 1.0`, `ySort = false` (built-in), `blendMode = BLEND_MODES.NORMAL` (0)
 - Audio: `maxSlots = 128`, `mixGain = 0.5`, `masterVolume = 1.0`, one bus named `main` unless `audio.channels` says otherwise
 - Navigation: `enabled = false` by default
 - Logging: a game's `console.log` prints from every worker (`tick`, callbacks, module top level). The engine's own worker chatter stays off unless `debug.verboseWorkers: true`

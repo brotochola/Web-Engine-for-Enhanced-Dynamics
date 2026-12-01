@@ -2411,7 +2411,7 @@ class PreRenderWorker extends AbstractWorker {
                         stashRotS: f32(5),
                         count: 0,
                         maxItems: layerMax,
-                        ySorting: Layer.getById(layerId)?.ySorting !== false,
+                        ySort: Layer.getById(layerId)?.ySort !== false,
                         _overflowWarned: false,
                     };
                     this._customLayerCollectors[layerId] = collector;

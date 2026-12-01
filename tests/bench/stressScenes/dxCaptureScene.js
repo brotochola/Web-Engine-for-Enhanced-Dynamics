@@ -162,7 +162,7 @@ export class DxCaptureScene extends Scene {
         : {}),
       overlay: {
         zIndex: 1.6,
-        ySorting: false,
+        ySort: false,
         alpha: DECO_ALPHA,
         ...(DECO_LOOK ? { shader: { ...copyLook(), containerBlend: BLEND_MODES.NORMAL } } : {}),
         ...(sunSpec('decoSun') ? { alphaBySun: sunSpec('decoSun') } : {}),

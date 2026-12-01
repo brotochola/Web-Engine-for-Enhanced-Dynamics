@@ -93,7 +93,7 @@ export class LightGalleryScene extends Scene {
     preRender: { noLimitFPS: false },
     layers: {
       ground: { kind: LAYER_KIND.TILING, texture: 'ground', tileScale: 1, parallax: 1, zIndex: 0 },
-      glows: { zIndex: 4, blendMode: BLEND_MODES.ADD, ySorting: false },
+      glows: { zIndex: 4, blendMode: BLEND_MODES.ADD, ySort: false },
       // ?outline=1 (DX-GBUFSHADER): a SCREEN pass that draws each entity's outline from the G-buffer's ids map.
       ...(OUTLINE ? { outline: { kind: LAYER_KIND.SCREEN, zIndex: 100, shader: { fragment: 'galleryOutline' } } } : {}),
     },

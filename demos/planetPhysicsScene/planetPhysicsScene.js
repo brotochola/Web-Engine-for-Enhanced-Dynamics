@@ -148,7 +148,7 @@ export class PlanetPhysicsScene extends Scene {
         resolution: 1,
         scaleMode: LAYER_SCALE_MODE.LINEAR,
         maxItems: 0,
-        ySorting: false,
+        ySort: false,
         shader: {
           fragment: 'planetWater',
           containerBlend: BLEND_MODES.ADD,
@@ -172,7 +172,7 @@ export class PlanetPhysicsScene extends Scene {
         zIndex: 4.5,
         blendMode: BLEND_MODES.ADD,
         maxItems: 4000,
-        ySorting: false,
+        ySort: false,
       },
     },
 

@@ -169,7 +169,7 @@ preRenderWorker:
 
 pixiWorker:
   updateSpritesFromRenderQueue()  --> main SAB. Sprite zIndex is the coarse key. With renderer.ySort, Y orders inside that band and the painter reinserts. Emit order when ySort is off and every zIndex is 0. Particles and decorations share that list. Glow stays a later ADD batch, sorted by the same key.
-  updateCustomLayers()            --> each layer SAB. Same CPU painter + one blend as ENTITIES when that layer has ySorting.
+  updateCustomLayers()            --> each layer SAB. Same CPU painter + one blend as ENTITIES when that layer has ySort.
 ```
 
 ### SAB Cost

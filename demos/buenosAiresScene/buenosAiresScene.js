@@ -284,12 +284,12 @@ export class BuenosAiresScene extends Scene {
         },
       },
       // Lines painted on the floor: over it, under the shadows.
-      stains: { zIndex: 1.4, ySorting: false, maxItems: Math.max(1000, count('nLineas') + 100) },
+      stains: { zIndex: 1.4, ySort: false, maxItems: Math.max(1000, count('nLineas') + 100) },
       // The objects' drawn shadows fade with the sun: 0 at intensity 0.143, 1 at 0.857.
-      bakedShadows: { zIndex: 1.6, ySorting: false, maxItems: Math.max(2000, OBJECTS_PLACED), alphaBySun: { from: 0.143, to: 0.857 } },
+      bakedShadows: { zIndex: 1.6, ySort: false, maxItems: Math.max(2000, OBJECTS_PLACED), alphaBySun: { from: 0.143, to: 0.857 } },
       // The fountain's water: GPU particles over the entities (its jet is over 3 m up: what passes in front stays under it).
       water: { kind: LAYER_KIND.GPU_PARTICLES, zIndex: 3.4, maxParticles: 4096, gpuRings: { main: 0, logic: 1, particle: 0 }, pixelSnap: true },
-      cables: { zIndex: 3.5, ySorting: false, maxItems: Math.max(1000, count('nCables') + 100) },
+      cables: { zIndex: 3.5, ySort: false, maxItems: Math.max(1000, count('nCables') + 100) },
     },
   };
 
