@@ -1541,6 +1541,74 @@ uint32_t pack_casters_keyed_scan_xy(uint32_t table, uint32_t keyByte, uint32_t t
   return casters_keyed_scan(t, key, type, count, cap, d, keyBase, 0, 0, xs, ys, bounds, 1);
 }
 
+/* DX-GPUANIM phase 6: a piece the CPU expanded casts as the GPU path casts a root's layer, standing on its root's ground
+   (preRenderEmit.c piece_casters). Its full caster row carries DX-CASTER's code (-(code + 1) in the depth float) with
+   CAST_PIECE set and full opacity (its kinds the sheet's); x and y are the ground, the shadow offsets the piece's position
+   less that ground (pre-render's queue gives the ground offset), the rotation its own, and the shadow programs cast every
+   point of its frame from that ground (spriteIndexed.js ROW_PIECE_GLSL). gpuQueueLayout.js CAST_CODE_PIECE. */
+#define CAST_PIECE (1u << 21)
+#define PIECE_CAST_CODE (CAST_PIECE | (255u << 7))
+#define CASTER_FLOATS 22
+
+INLINE void piece_caster_row(float *d) {
+  d[0] -= d[16];
+  d[1] -= d[17];
+  d[8] = -(float)(PIECE_CAST_CODE + 1u);
+}
+
+/* DX-GPUANIM phase 6: the full sun rows' pieces, after pack or pack_scatter wrote `count` caster rows at dst from the
+   queue rows listed at indices (or rows 0 to count - 1). A listed type-6 row that is no GPU root's is the first caster of
+   a character the emit expanded (its height above 0: the caster lists took it, the character counted once); the rows
+   after it in the queue that carry its height negated (piece_casters) are the character's other pieces. Each listed piece
+   stands on its ground (piece_caster_row), and its character's other pieces are packed after the `count` rows, in the
+   queue's order, until `cap` rows, each standing on the ground with its height made positive. The first row then names
+   them in its tile offsets (a piece repeats no texture, and the shadow programs read no tile term of a piece): the first
+   row they take (as a float), and how many. Pixi expands a lamp's stamp row of it into them (lampMap.js). A piece whose
+   alpha byte is 0 (a hidden layer: an Adobe asset keeps alternatives at alpha 0) casts nothing, as the GPU path skips
+   such a layer: the listed one keeps its row (its character's caster for the limits) with no size, the others are not
+   packed. Returns how many rows it packed after the `count`. */
+__attribute__((export_name("pack_piece_casters")))
+uint32_t pack_piece_casters(uint32_t table, uint32_t indices, uint32_t count, uint32_t cap, uint32_t dst, uint32_t typeByte,
+                            uint32_t rowCount) {
+  const uint32_t *t = (const uint32_t *)(uintptr_t)table;
+  const uint32_t *idx = (const uint32_t *)(uintptr_t)indices;
+  const uint8_t *type = (const uint8_t *)(uintptr_t)typeByte;
+  const float *SH = F32(t, COL_SHADOW_H), *SOX = F32(t, COL_SHADOW_OFF_X), *SOY = F32(t, COL_SHADOW_OFF_Y);
+  const uint16_t *TEX = U16(t, COL_TEXTURE);
+  const float *A = F32(t, COL_ALPHA);
+  float *rows = (float *)(uintptr_t)dst;
+  const uint32_t n = count < cap ? count : cap;
+  uint32_t out = n;
+  for (uint32_t k = 0; k < n; k++) {
+    const uint32_t i = idx ? idx[k] : k;
+    if (type[i] != 6 || TEX[i] == PIECE_ROOT_TEXTURE) continue;
+    float *d = rows + k * CASTER_FLOATS;
+    piece_caster_row(d);
+    if ((packed_tint((double)A[i], 0) >> 24) == 0) {
+      d[2] = 0.0f;
+      d[3] = 0.0f;
+    }
+    const uint32_t from = out;
+    for (uint32_t r = i + 1; r < rowCount && out < cap && type[r] == 6 && SH[r] < 0.0f; r++) {
+      if ((packed_tint((double)A[r], 0) >> 24) == 0) continue;
+      float *c = rows + out * CASTER_FLOATS;
+      out++;
+      sprite_row(t, r, c, 0.0);
+      c[15] = -SH[r];
+      c[16] = SOX[r];
+      c[17] = SOY[r];
+      c[18] = 0.0f;
+      c[19] = 0.0f;
+      c[20] = 0.0f;
+      c[21] = 0.0f;
+      piece_caster_row(c);
+    }
+    d[13] = (float)from;
+    d[14] = (float)(out - from);
+  }
+  return out - n;
+}
+
 /* E-394: the full caster rows' sun frames in the pack (pack and pack_scatter framed), from the block at S (KS_*, as the
    keyed scan reads it): each row's entity in its tint float as pre-render's applySunFramesFor writes it (-1 for a row
    that is not an entity's sprite) and, for a DirectionalSprite, the frame the sun sees (keyed_sun_frame): its texture

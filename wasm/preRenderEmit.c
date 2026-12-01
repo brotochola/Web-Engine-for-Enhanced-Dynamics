@@ -357,6 +357,8 @@ typedef struct {
   const uint8_t *sActive;
   uint32_t *rootKeyed;
   uint32_t pieceInstances;
+  /* DX-GPUANIM phase 6: the rows of the roots this emit expanded that cast (adobe_root's piece_casters). */
+  uint32_t pieceCasters;
   uint16_t *aLastTex;
   const int32_t *proxy;
   uint32_t nSheets;
@@ -472,6 +474,7 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->sActive = PTR(uint8_t, S_ACTIVE);
   e->rootKeyed = PTR(uint32_t, ROOT_KEYED);
   e->pieceInstances = 0;
+  e->pieceCasters = 0;
   e->aLastTex = PTR(uint16_t, A_LAST_TEX);
   e->proxy = PTR(const int32_t, T_PROXY);
   e->nSheets = t[T_SHEETS];
@@ -1326,6 +1329,30 @@ INLINE uint32_t root_key(const Emit *e, int32_t idx, uint32_t out) {
   return (uint32_t)idx | (full << 31) | (recordOnly ? (KEY_CHANGED | KEY_TEX_ONLY) : 0u);
 }
 
+/* DX-GPUANIM phase 6: the shadow terms of entity idx's expanded rows [first, end), as the GPU path casts a root's layers
+   (spriteIndexed.js PIECE_CAST_GLSL): every piece casts, standing on the root's ground (its position, rootX and rootY:
+   never a piece's own frame base, or a flying head would stand on its chin), and the character counts once for the
+   casters' limits (maxSun, a lamp's maxShadowsPerLight). The first row casts with the root's height, as a sprite's row
+   does, so the caster lists and the stamp take it as the character's one caster; the rows after it carry the height
+   negated, which no caster list takes, and pre-render casts them with it (gpuPack.c pack_piece_casters). Each row's
+   shadow offsets are its position less the ground (the ShadowCaster's offsets are fractions of a frame, of no use to a
+   composite). A root that does not cast leaves every row at 0. In a function of its own after the piece loop, with a loop
+   a column: each extra live value in that loop cost TurboFan's register allocation (ac0d402a). */
+INLINE void piece_casters(Emit *e, int32_t idx, uint32_t first, uint32_t end, double rootX, double rootY) {
+  const float h = e->scActive && e->scActive[idx] && e->scH ? or0(e->scH[idx]) : 0.0f;
+  if (!(h > 0.0f) || end <= first) {
+    for (uint32_t r = first; r < end; r++) e->qShadowH[r] = 0.0f;
+    if (e->qShadowOffX) for (uint32_t r = first; r < end; r++) e->qShadowOffX[r] = 0.0f;
+    if (e->qShadowOffY) for (uint32_t r = first; r < end; r++) e->qShadowOffY[r] = 0.0f;
+    return;
+  }
+  e->qShadowH[first] = h;
+  for (uint32_t r = first + 1; r < end; r++) e->qShadowH[r] = -h;
+  if (e->qShadowOffX) for (uint32_t r = first; r < end; r++) e->qShadowOffX[r] = (float)((double)e->qX[r] - rootX);
+  if (e->qShadowOffY) for (uint32_t r = first; r < end; r++) e->qShadowOffY[r] = (float)((double)e->qY[r] - rootY);
+  e->pieceCasters += end - first;
+}
+
 /* _emitAdobePieces: root collector row i, its pieces from queue row w while the queue has room (cap).
    Returns the next free row; *overflow is set when pieces did not fit. */
 INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double sortKey, uint32_t *overflow) {
@@ -1431,15 +1458,12 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double
   const float sk = (float)sortKey;
 
   const uint32_t firstRow = w;
-  int64_t feetSlot = -1;
-  float feetY = 0.0f;
   uint32_t p = start;
   for (; p < end && w < cap; p++) {
     const double localX = ((double)pieceX[p] - pivotX) * rootScaleX;
     const double localY = ((double)pieceY[p] - pivotY) * rootScaleY;
-    const float y = (float)(rootY + rootS * localX + rootC * localY);
     e->qX[w] = (float)(rootX + rootC * localX - rootS * localY);
-    e->qY[w] = y;
+    e->qY[w] = (float)(rootY + rootS * localX + rootC * localY);
     e->qScaleX[w] = (float)((double)pieceScaleX[p] * rootScaleX);
     e->qScaleY[w] = (float)((double)pieceScaleY[p] * rootScaleY);
     const double pc = pieceRotC[p];
@@ -1451,11 +1475,6 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double
     e->qTexture[w] = textureIds[p];
     e->qAnchorX[w] = pieceAnchorX[p];
     e->qAnchorY[w] = pieceAnchorY[p];
-    /* The lowest piece on screen carries the root's shadow. */
-    if (feetSlot < 0 || y >= feetY) {
-      feetY = y;
-      feetSlot = w;
-    }
     w++;
   }
   /* The rows' optional columns, the same for every piece, each in a loop of its own: in the one above each took a live
@@ -1467,13 +1486,8 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double
   if (e->qKey) for (uint32_t r = firstRow; r < w; r++) e->qKey[r] = KEY_NONE;
   if (e->tilesDirty) for (uint32_t r = firstRow; r < w; r++) clear_tiles(e, r);
   if (e->qSortKey) for (uint32_t r = firstRow; r < w; r++) e->qSortKey[r] = sk;
-  if (e->qShadowH) {
-    for (uint32_t r = firstRow; r < w; r++) e->qShadowH[r] = 0.0f;
-    if (e->qShadowOffX) for (uint32_t r = firstRow; r < w; r++) e->qShadowOffX[r] = 0.0f;
-    if (e->qShadowOffY) for (uint32_t r = firstRow; r < w; r++) e->qShadowOffY[r] = 0.0f;
-  }
+  if (e->qShadowH) piece_casters(e, idx, firstRow, w, rootX, rootY);
   if (e->qPieces && w > firstRow) __builtin_memset(e->qPieces + firstRow, 0, w - firstRow);
-  if (feetSlot >= 0) queue_shadow(e, (uint32_t)feetSlot, idx);
   if (p < end) *overflow = 1;
   return w;
 }
@@ -1595,6 +1609,8 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
   counts[2] = e.tiled;
   counts[3] = nForeign;
   counts[4] = overflow;
+  /* The expanded roots' rows that cast (piece_casters): pre-render stands them on their grounds (gpuPack.c). */
+  counts[5] = e.pieceCasters;
   return w;
 }
 

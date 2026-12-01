@@ -114,7 +114,7 @@ export async function bindGpuPack(memory, layout) {
     'pack_sprites_keyed_rows', 'pack_sprites_keyed_gbuf', 'pack_sprites_keyed_rows_gbuf', 'lamp_frames',
     'pack_casters_framed', 'pack_casters_scatter_framed', 'pack_sprites_split_gbuf', 'pack_sprites_split_scatter_gbuf',
     'pack_sprites_indexed_scatter_gbuf', 'diff_indexed_statics', 'pack_sprites_keyed_gbuf_statics',
-    'pack_sprites_keyed_rows_gbuf_statics', 'opaque_keyed_rows', 'opaque_keyed_slots',
+    'pack_sprites_keyed_rows_gbuf_statics', 'opaque_keyed_rows', 'opaque_keyed_slots', 'pack_piece_casters',
   ]);
   return {
     buffer: memory.buffer,
@@ -159,6 +159,8 @@ export async function bindGpuPack(memory, layout) {
     castersKeyedScanXy: k.pack_casters_keyed_scan_xy,
     // E-393: the lamps' frames of directional casters in the stamp rows.
     lampFrames: k.lamp_frames,
+    // DX-GPUANIM phase 6: the full sun rows' pieces the emit expanded, on their grounds, their characters' other pieces after.
+    pieceCasters: k.pack_piece_casters,
     // Close-out group B: packInstancedRows' slow path (a type filter, screen space, pixel snap), its parameters 16
     // bytes into the results region (GENERAL_PARAMS doubles).
     spritesGeneral: k.pack_sprites_general,
@@ -411,6 +413,24 @@ export function packInstancedRowsWasm(b, q, ctx, dst, floatsPer, capacity, shado
   }
   ctx.particleCount = b.u32[b.particlesByte >> 2];
   return out;
+}
+
+/**
+ * DX-GPUANIM phase 6: pack_piece_casters over the `count` full caster rows packInstancedRowsWasm wrote at `dst` for
+ * `ctx` (the same list): the pieces the emit expanded (preRenderEmit.c piece_casters) stand on their roots' grounds, and
+ * their characters' other pieces are packed after those rows, up to `capacity` rows in all.
+ * @returns {number} the rows packed after `count`, or -1 when this call is not one the kernel takes
+ */
+export function packPieceCastersWasm(b, q, ctx, dst, count, capacity) {
+  if (!b || !b.pieceCasters || !q || !dst || !ctx || ctx.useScreen || ctx.filterTypes) return -1;
+  const typeArr = ctx.typeArr;
+  if (!typeArr || typeArr.buffer !== b.buffer || dst.buffer !== b.buffer) return -1;
+  const table = tableFor(b, q);
+  if (table < 0) return -1;
+  const n = count | 0;
+  const indexByte = indexByteFor(b, ctx, n, capacity);
+  if (indexByte < 0) return -1;
+  return b.pieceCasters(table, indexByte, n, capacity | 0, dst.byteOffset, typeArr.byteOffset, q.count | 0) >>> 0;
 }
 
 /**

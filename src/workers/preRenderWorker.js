@@ -92,7 +92,7 @@ import { ySortEnabled, resolveSpritePipeline, PACK_GPU_SPRITES_PRERENDER, SORT_S
 import { Layer } from '../core/layer.js';
 import { createViews as createRenderQueueViews, createRenderQueueCameraViews } from '../render/renderQueueLayout.js';
 import {
-    bindGpuPack, diffIndexedStaticsWasm, lampFramesWasm, packIndexedRowsWasm, packInstancedRowsWasm, packKeyedCastersScanWasm, packSplitRowsWasm,
+    bindGpuPack, diffIndexedStaticsWasm, lampFramesWasm, packIndexedRowsWasm, packInstancedRowsWasm, packKeyedCastersScanWasm, packPieceCastersWasm, packSplitRowsWasm,
     KEYED_SUN_CONTACT, KEYED_SUN_DEFER, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEETS, KEYED_SUN_SHEET_WORDS,
     KEYED_SUN_SOLID, KEYED_SUN_TABLE, KEYED_SUN_UNIFORM,
 } from '../render/gpuPackClient.js';
@@ -1666,6 +1666,13 @@ class PreRenderWorker extends AbstractWorker {
         this._emitPieceClips = 0;
         /** DX-GPUANIM phase 6 step 7: the piece instances the entities queue's last emit left to the GPU (0: none). */
         this._emitPieceInstances = 0;
+        /**
+         * DX-GPUANIM phase 6: the rows of the roots the entities queue's last emit expanded that cast (preRenderEmit.c
+         * piece_casters; 0: none), and the sun rows this frame's full pack added for their characters' other pieces
+         * (_packGpuSun: the stamp takes the rows before them, one a character).
+         */
+        this._emitPieceCasters = 0;
+        this._gpuSunPieceRows = 0;
         /**
          * DX-GPUANIM phase 6 step 7: frames left in which piece roots expand on the CPU after a frame whose roots went to
          * the GPU and whose sun rows went full (which cannot cast a root), and how many the next such frame waits.
@@ -4349,8 +4356,12 @@ class PreRenderWorker extends AbstractWorker {
         const detail = source.persist && this.collectDetailedStats;
         if (detail) this.sortTimeThisFrame = 0;
         const tEmit = detail ? performance.now() : 0;
-        // DX-GPUANIM phase 6 step 7: set again below when this, the entities queue, leaves piece roots to the GPU.
-        if (source.persist) this._emitPieceInstances = 0;
+        // DX-GPUANIM phase 6 step 7: set again below when this, the entities queue, leaves piece roots to the GPU (or casts
+        // the roots it expands: _emitPieceCasters).
+        if (source.persist) {
+            this._emitPieceInstances = 0;
+            this._emitPieceCasters = 0;
+        }
         const rqTileMode = this.renderQueueTileMode;
         // DX-FACES: faces have no switch: once a decoration carries a normal (one atomic read a frame), decoration rows
         // write their face in the tile offsets, so every other row must clear what a face left in its slot.
@@ -4433,6 +4444,7 @@ class PreRenderWorker extends AbstractWorker {
             if (written < 0) return this._emitRefused('the kernel declined a frame');
             writeCount = written;
             pieceInstances = b.results[0];
+            if (source.persist) this._emitPieceCasters = b.results[5];
             tiledRows = this._emitTiledRows;
         }
 
@@ -4998,6 +5010,7 @@ class PreRenderWorker extends AbstractWorker {
     _packGpuSun(dst, q) {
         this._gpuSunKeyed = false;
         this._gpuSunScanXY = false;
+        this._gpuSunPieceRows = 0;
         const caps = this.gpuQueueCaps;
         if (!this.shadowsEnabled || !caps || !(caps.maxSun > 0)) return 0;
         const opts = this._gpuPackOpts;
@@ -5066,6 +5079,13 @@ class PreRenderWorker extends AbstractWorker {
             if (this._casterKindsOn && sunN > 0) this._tagCasterRows(q, dst.sun, sunN);
             // The rows' entities: the lamps' frames and their own entities' stamps read them.
             if (sunN > 0 && !tagged) this._tagCasterEntities(q, dst.sun, sunN);
+            // DX-GPUANIM phase 6: the roots the emit expanded cast as the GPU path casts them, every piece standing on its
+            // root's ground: the rows listed (one a character, its first piece) on their grounds, and the characters' other
+            // pieces after them, which the stamp does not see (a lamp's stamp row of a character is expanded by Pixi).
+            if (sunN > 0 && this._emitPieceCasters > 0 && sctx) {
+                const more = packPieceCastersWasm(this._gpuPackWasm, q, sctx, dst.sun, sunN, caps.maxSun);
+                if (more > 0) this._gpuSunPieceRows = more;
+            }
         }
         return sunN;
     }
@@ -5451,11 +5471,13 @@ class PreRenderWorker extends AbstractWorker {
                 else dropOwnStampsInto(dst.stamp, stamp, dst.stampLightIdx, this._stampLights);
             }
         }
-        res.sun = sunN;
+        // DX-GPUANIM phase 6: the full rows' pieces the emit expanded (_packGpuSun) are sun rows too, after the stamp's.
+        res.sun = sunN + this._gpuSunPieceRows;
         res.stamp = stamp;
         res.keyed = this._gpuSunKeyed;
-        // DX-GPUANIM phase 6 step 7: the rows hold piece roots' codes (GPU_FLAG_PIECE_CASTERS: Pixi expands them).
-        res.pieces = roots && this._gpuSunKeyed;
+        // DX-GPUANIM phase 6 step 7: the rows hold piece roots' codes (GPU_FLAG_PIECE_CASTERS: Pixi expands them); on full
+        // rows, characters whose other pieces follow the sun rows (Pixi expands their stamp rows).
+        res.pieces = (roots && this._gpuSunKeyed) || this._gpuSunPieceRows > 0;
         res.stampLights = this._writeStampLightIds(dst, stamp);
         this._gpuShadowsFrom = dst;
         return res;
@@ -5809,7 +5831,7 @@ class PreRenderWorker extends AbstractWorker {
         // N-188: rows with casters' own ways tell Pixi to draw them (not the entity batch's keyed instances).
         const own = this._casterKindsOn || this._shadowFramesOn || !this._keyedCastersAllowed;
         counts.flags = (sprites.flags | 0) | (shadows.keyed ? GPU_FLAG_KEYED_CASTERS : 0) | (gbuf ? GPU_FLAG_GBUF : 0) |
-            (own ? GPU_FLAG_CASTER_OWN : 0) | (shadows.keyed && shadows.pieces ? GPU_FLAG_PIECE_CASTERS : 0);
+            (own ? GPU_FLAG_CASTER_OWN : 0) | (shadows.pieces ? GPU_FLAG_PIECE_CASTERS : 0);
         counts.staticGen = sprites.staticGen | 0;
         counts.indexedRows = sprites.indexedRows | 0;
         counts.slotsGen = sprites.slotsGen | 0;

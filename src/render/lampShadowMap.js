@@ -409,8 +409,9 @@ function lampHeadGlsl(source, what) {
  * @param {string} source instancedSpriteShadow.vert.glsl
  */
 export function lampMapVertex(source) {
-  // DX-GPUANIM phase 6 step 7: a keyed source's piece layers (lampPieceGlsl), their card's height the layer's top.
-  const pieces = source.includes('void weedPieceCast(');
+  // DX-GPUANIM phase 6 step 7: a keyed source's piece layers (lampPieceGlsl), their card's height the layer's top; or a
+  // full one's pieces the CPU expanded (spriteIndexed.js spriteShadowRowPieces).
+  const pieces = source.includes('vec2 weedPiecePoint(');
   const zPerRow = 'aInstTrim.w * abs(aInstScale.y) / uSunK.w * height';
   return `${lampHeadGlsl(source, 'the lamps\' shadow map')}  float zPerRow = ${pieces ? `weedPiece ? weedPieceTop(aInstTrim, aInstSize) * height / uSunK.w : ${zPerRow}` : zPerRow};
 ${lampTileGlsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBase.x < 0.0 && !${MAPLESS}) || (uTileWorld.z > 0.5 && zPerRow <= lamp.z)`)}${pieces ? lampPieceGlsl() : ''}  vec2 content = aInstTrim.xy + vec2(aQuad.x, 1.0) * aInstTrim.zw;
@@ -646,8 +647,9 @@ function lampPartsWgsl(source, what) {
  */
 export function lampMapWgsl(source) {
   const { head, rest } = lampPartsWgsl(source, 'the lamps\' shadow map');
-  // DX-GPUANIM phase 6 step 7: a keyed source's piece layers (lampPieceWgsl), their card's height the layer's top.
-  const pieces = source.includes('fn weedPieceCast(');
+  // DX-GPUANIM phase 6 step 7: a keyed source's piece layers (lampPieceWgsl), their card's height the layer's top; or a
+  // full one's pieces the CPU expanded (spriteIndexed.js spriteShadowRowPiecesWgsl).
+  const pieces = source.includes('fn weedPiecePoint(');
   const zPerRow = 'aInstTrim.w * abs(aInstScale.y) / uniforms.uSunK.w * height';
   return `${head}${pieces ? `  var zPerRow = ${zPerRow};\n  if (weedCast.on) { zPerRow = weedPieceTop(weedCast, aInstTrim, aInstSize) * height / uniforms.uSunK.w; }` : `  let zPerRow = ${zPerRow};`}
 ${lampTileWgsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBase.x < 0.0 && !${MAPLESS}) || (uniforms.uTileWorld.z > 0.5 && zPerRow <= lamp.z)`)}${pieces ? lampPieceWgsl() : ''}  let content = aInstTrim.xy + vec2<f32>(aQuad.x, 1.0) * aInstTrim.zw;

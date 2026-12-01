@@ -3566,4 +3566,13 @@ export class InstancedSpriteBatch {
     }
   }
 
+  /** copyIn at float offsets: dst[at..at + floats) = src[from..from + floats). */
+  copyInAt(dst, at, src, from, floats) {
+    if (this._copy !== null && dst.buffer === this._arenaBuffer && src.buffer === this._copySource) {
+      this._copy(dst.byteOffset + at * 4, src.byteOffset + from * 4, floats * 4);
+    } else {
+      dst.set(src.subarray(from, from + floats), at);
+    }
+  }
+
 }
