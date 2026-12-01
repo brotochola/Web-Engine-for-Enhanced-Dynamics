@@ -281,13 +281,17 @@ test('E-162: indexed frames unless turned off, for a queue every GPU of the back
   assert.equal(indexedSpritesEnabled({}, 300000), true);
   assert.equal(indexedSpritesEnabled({ indexedSprites: false, backend: 'webgl' }, 300000), false, 'off when asked');
   assert.equal(indexedSpritesEnabled(undefined, 300000), false);
-  // WebGPU's default storage binding holds 2 796 202 statics rows; WebGL's texture 4 096 rows of 1 024.
+  // WebGPU's default storage binding holds 2 795 520 statics rows (whole texture rows); WebGL's texture 4 096 rows of 1 024.
   assert.equal(INDEXED_SPRITES_MAX_WEBGPU * GPU_INDEXED_STATIC_FLOATS * 4 <= 134217728, true);
   assert.equal(INDEXED_SPRITES_MAX_WEBGL, 4096 * GPU_INDEXED_TEX_ROW);
   assert.equal(indexedSpritesEnabled({ backend: 'webgpu' }, INDEXED_SPRITES_MAX_WEBGPU), true);
-  assert.equal(indexedSpritesEnabled({ backend: 'webgpu' }, INDEXED_SPRITES_MAX_WEBGPU + 1), false);
+  // Past what the GPU holds is a load error, not split frames.
+  assert.throws(() => indexedSpritesEnabled({ backend: 'webgpu' }, INDEXED_SPRITES_MAX_WEBGPU + 1),
+    /indexed sprite frames need 2 795 521 statics rows.*holds 2 795 520/);
   assert.equal(indexedSpritesEnabled({ backend: 'webgl' }, INDEXED_SPRITES_MAX_WEBGPU + 1), true);
-  assert.equal(indexedSpritesEnabled({ backend: 'webgl' }, INDEXED_SPRITES_MAX_WEBGL + 1), false);
+  assert.throws(() => indexedSpritesEnabled({ backend: 'webgl' }, INDEXED_SPRITES_MAX_WEBGL + 1), /holds 4 194 304/);
+  // The GPU's own limits move the ceiling (WebGL 16 384 a side).
+  assert.equal(indexedSpritesEnabled({ backend: 'webgl' }, INDEXED_SPRITES_MAX_WEBGL + 1, { maxTextureSize: 16384 }), true);
 });
 
 // E-271: the identity fill writes only past the rows an earlier identity fill left, and a filtered fill of the same

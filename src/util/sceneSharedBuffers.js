@@ -55,10 +55,7 @@ import { TileMap } from '../core/tileMap.js';
 import { computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../render/gpuQueueLayout.js';
 import {
-  SORT_SPRITES_PIXI, SORT_SPRITES_PRERENDER, indexedSpritesEnabled, keyedDecorationsFit, keyedLiquidFunFit, keyedParticlesFit,
-  keyedSpritesEnabled,
-  keyedStaticsMax,
-  ySortEnabled,
+  SORT_SPRITES_PIXI, SORT_SPRITES_PRERENDER, assertKeyedStaticsFit, indexedSpritesEnabled, keyedSpritesEnabled, ySortEnabled,
 } from '../render/rendererBackend.js';
 import { resetFreeList, resetEntity } from './atomicFreeList.js';
 import { NavGrid } from '../core/navGrid.js';
@@ -582,7 +579,7 @@ export function renderQueueMemorySpec(scene) {
   const maxVisibleRenderables = resolveMaxVisibleRenderables(scene);
   // E-162: room for indexed frames where pre-render sorts the sprites (the painter whose order they follow).
   const indexed = ySortEnabled(config.renderer?.ySort) && config.preRender?.sortSprites === SORT_SPRITES_PRERENDER
-    && indexedSpritesEnabled(config.renderer, maxVisibleRenderables);
+    && indexedSpritesEnabled(config.renderer, maxVisibleRenderables, scene.gpuLimits ?? null);
   const gpuCaps = gpuQueueCaps(maxVisibleRenderables, config.lighting, indexed);
   const emit = emitBlocks(scene);
   // E-114: the shadow stamp's scratch, sized by the sun casters' cap and the lighting config.
@@ -837,10 +834,15 @@ function emitBlocks(scene) {
   // DX-GPUANIM phase 5: .lpc characters go through the Adobe emit (its asset tables, its stash) with their own component.
   const lpcOn = Boolean(pools.LpcAnimComponent?.ComponentClass);
   const maxSprites = resolveMaxVisibleRenderables(scene);
-  const pixiKeyed = Boolean(pools.SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config, n, maxSprites);
-  const keyMax = keyedStaticsMax(config);
-  const keyedDecorations = pixiKeyed && keyedDecorationsFit(n, maxDecorations, maxSprites, keyMax) ? maxDecorations : 0;
-  const keyedLiquidFun = pixiKeyed && keyedLiquidFunFit(n, keyedDecorations, lfMax, maxSprites, keyMax) ? lfMax : 0;
+  const pixiKeyed = Boolean(pools.SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config);
+  // Every keyed group takes its keys, or the scene does not load: no group is left to plain rows for want of room.
+  if (pixiKeyed) {
+    assertKeyedStaticsFit(config, {
+      entities: n, decorations: maxDecorations, liquidFun: lfMax, particles: maxParticles, maxSprites,
+    }, scene.gpuLimits ?? null);
+  }
+  const keyedDecorations = pixiKeyed ? maxDecorations : 0;
+  const keyedLiquidFun = pixiKeyed ? lfMax : 0;
   return {
     entities: n,
     spriteBytes: pools.SpriteRenderer?.ComponentClass ? SpriteRenderer.getBufferSize(n) : 0,
@@ -873,8 +875,7 @@ function emitBlocks(scene) {
     // E-194: and its LiquidFun particles, keyed by particle index past the decorations, where the texture holds them.
     keyedLiquidFun,
     // E-492: and its particles, keyed by slot past the LiquidFun particles, so a particle that holds still sends nothing.
-    keyedParticles: pixiKeyed && keyedParticlesFit(n, keyedDecorations + keyedLiquidFun, maxParticles, maxSprites, keyMax)
-      ? maxParticles : 0,
+    keyedParticles: pixiKeyed ? maxParticles : 0,
   };
 }
 

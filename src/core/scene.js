@@ -158,6 +158,7 @@ import {
   resolveSpritePipeline,
   resolveDefaultRendererBackend,
 } from '../render/rendererBackend.js';
+import { probeGpuLimits } from '../render/gpuLimits.js';
 import { lookPassesOf } from '../render/lookPassConfig.js';
 import { isXyOnlySpawnConfig, ringCarriesSpawnConfig } from '../util/createSpawnBatch.js';
 import { warnMissingListenerTags } from '../util/listenerTags.js';
@@ -275,6 +276,8 @@ class Scene {
     this.imageUrls = { ...this.constructor.assets };
     /** The Adobe Animate assets init fetched and compiled (prepareAdobeAnimateAssets), until preloadAssets takes them. */
     this._preparedAdobeAssets = null;
+    /** The renderer's GPU limits (gpuLimits.js), asked in init before the queue is sized; null: not asked (the portable ones). */
+    this.gpuLimits = null;
     /** SST-4: the asset loads init started at its top (_startAssetLoads), until preloadAssets takes them; null else. */
     this._assetLoads = null;
     this.audioUrls = this.constructor.audios || [];
@@ -1204,6 +1207,9 @@ class Scene {
     const workersBooted = bootSceneWorkers(this);
     // Awaited before the init messages; a failure is reported there.
     workersBooted.catch(() => {});
+    // The keyed statics table is as big as the GPU holds (rendererBackend.js keyedStaticsMax): asked here, answered
+    // before the render queue is sized.
+    const gpuLimits = probeGpuLimits(this.config.renderer.backend === 'webgpu');
 
     // N-73: the Adobe Animate assets are fetched and compiled from here, alongside the audio and the scripts, and
     // awaited before the render queue is sized: its auto size counts each character's largest frame of pieces.
@@ -1235,6 +1241,7 @@ class Scene {
     this._loadStep('scripts');
 
     this._preparedAdobeAssets = await adobePrepare;
+    this.gpuLimits = await gpuLimits;
 
     // N-145: a scene with no entity types (a menu, LiquidFun or decorations alone) keeps one entity slot no type
     // owns and nothing spawns, so every per-entity buffer is made: with none, the spatial publish memory and physics's
