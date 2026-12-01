@@ -76,6 +76,9 @@ export const EMIT_SLOTS = [
   // clock time (a value: the worker's _clockNow). Phase 4: the keyed queue's animation records (renderQueueLayout's
   // animStart and animWord), 0 where Pixi does not pick the frames.
   'sStart', 'clockNow', 'qAnimStart', 'qAnimWord',
+  // DX-GPUANIM phase 5: LpcAnimComponent's columns (EMIT_LPC_COLUMNS), in the Adobe ones' order.
+  'lpActive', 'lpStart', 'lpRate', 'lpLoop', 'lpAsset', 'lpClip',
+  'lpScaleX', 'lpScaleY', 'lpAnchorX', 'lpAnchorY', 'lpRotC', 'lpRotS', 'lpAlpha', 'lpTint',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -133,6 +136,8 @@ export const EMIT_ADOBE_COLUMNS = [
   ['aaAsset', 'assetId'], ['aaClip', 'clipId'], ['aaScaleX', 'scaleX'], ['aaScaleY', 'scaleY'], ['aaAnchorX', 'anchorX'],
   ['aaAnchorY', 'anchorY'], ['aaRotC', 'rotC'], ['aaRotS', 'rotS'], ['aaAlpha', 'alpha'], ['aaTint', 'tint'],
 ];
+/** DX-GPUANIM phase 5: LpcAnimComponent's, by slot: a .lpc character's root reads them instead (preRenderEmit.c PieceCols). */
+export const EMIT_LPC_COLUMNS = EMIT_ADOBE_COLUMNS.map(([slot, column]) => [`lp${slot.slice(2)}`, column]);
 /** W4d: BulletComponent's columns the bullet and trail rows read, by slot (a trail starts at startX, startY). */
 export const EMIT_BULLET_COLUMNS = [
   ['bActive', 'active'], ['bX', 'x'], ['bY', 'y'], ['bStartX', 'startX'], ['bStartY', 'startY'], ['bOffsetY', 'offsetY'],
@@ -279,10 +284,17 @@ export function bindEmitAdobe(b, emit) {
  * (the caller's own conditions); else the directory slot is 0 and the kernel declines a frame with an Adobe root.
  * @returns {boolean} whether the kernel can expand roots this frame
  */
-export function writeEmitAdobeColumns(b, AdobeAnimComponent, ok) {
+export function writeEmitAdobeColumns(b, AdobeAnimComponent, ok, LpcAnimComponent = null) {
   let ready = ok && b.adobeReady;
+  // DX-GPUANIM phase 5: each piece component's columns where the scene pools it (0 slots where not), one at least.
+  const adobe = !!(AdobeAnimComponent && AdobeAnimComponent.active && AdobeAnimComponent.active.length > 0);
+  const lpc = !!(LpcAnimComponent && LpcAnimComponent.active && LpcAnimComponent.active.length > 0);
+  if (!adobe && !lpc) ready = false;
   for (let k = 0; k < EMIT_ADOBE_COLUMNS.length; k++) {
-    if (!putSlot(b, EMIT_ADOBE_COLUMNS[k][0], AdobeAnimComponent[EMIT_ADOBE_COLUMNS[k][1]])) ready = false;
+    if (!putSlot(b, EMIT_ADOBE_COLUMNS[k][0], adobe ? AdobeAnimComponent[EMIT_ADOBE_COLUMNS[k][1]] : null, !adobe)) ready = false;
+  }
+  for (let k = 0; k < EMIT_LPC_COLUMNS.length; k++) {
+    if (!putSlot(b, EMIT_LPC_COLUMNS[k][0], lpc ? LpcAnimComponent[EMIT_LPC_COLUMNS[k][1]] : null, !lpc)) ready = false;
   }
   b.table[SLOT.adDir] = ready ? b.adobeDirByte : 0;
   return ready;

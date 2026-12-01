@@ -27,6 +27,7 @@ import { defaultContactRingCapacity } from '../box2d/physicsConfig.js';
 import { SpriteRenderer } from '../components/spriteRenderer.js';
 import { MeshRenderer } from '../components/meshRenderer.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
+import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { ParticleComponent } from '../components/particleComponent.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { BulletComponent } from '../components/bulletComponent.js';
@@ -487,6 +488,8 @@ class Scene {
     // Clear stale IDs/views from a previous scene (realloc only if pooled again)
     AdobeAnimComponent.componentId = null;
     AdobeAnimComponent.clearArrays();
+    LpcAnimComponent.componentId = null;
+    LpcAnimComponent.clearArrays();
     LightEmitter.componentId = null;
     LightEmitter.clearArrays();
     ShadowCaster.componentId = null;

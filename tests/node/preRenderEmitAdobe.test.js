@@ -39,6 +39,7 @@ import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
 import { CLOCK_MASK, clockRate, clockRateOf, clockRawFps } from '../../src/util/animationClock.js';
 import { CLIP_TIMING_WORDS, lpcPieceAsset } from '../../src/core/animationClips.js';
 import { lpcFixtureDocV3 } from '../helpers/lpcFixture.mjs';
+import { LpcAnimComponent } from '../../src/components/lpcAnimComponent.js';
 import { radixSortIndicesBySortKey } from '../reference/painterJs.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -214,7 +215,7 @@ async function setup({
     spriteBytes: SpriteRenderer.getBufferSize(N),
     casterBytes: ShadowCaster.getBufferSize(N),
     decorationBytes: DecorationComponent.getBufferSize(DECOS),
-    adobe: { animBytes: AdobeAnimComponent.getBufferSize(N), tableBytes: tablesBytes },
+    adobe: { animBytes: AdobeAnimComponent.getBufferSize(N), lpcAnimBytes: LpcAnimComponent.getBufferSize(N), tableBytes: tablesBytes },
     // Every other row type's component where the scene lays it (close-out group B): LightEmitter, the particle memory
     // and BulletComponent among the emit's blocks, Transform's pose in the collect's.
     lightBytes: LightEmitter.getBufferSize(N),
@@ -232,17 +233,18 @@ async function setup({
       ShadowCaster: m.buffer,
       DecorationComponent: m.buffer,
       AdobeAnimComponent: m.buffer,
+      LpcAnimComponent: m.buffer,
       LightEmitter: m.buffer,
       ParticleComponent: m.buffer,
       BulletComponent: m.buffer,
     },
     componentDataByte: {
       SpriteRenderer: e.spriteRendererByte, ShadowCaster: e.shadowCasterByte, DecorationComponent: e.decorationByte,
-      AdobeAnimComponent: e.adobeAnimByte, LightEmitter: e.lightEmitterByte, ParticleComponent: pm.layout.componentByte,
+      AdobeAnimComponent: e.adobeAnimByte, LpcAnimComponent: e.lpcAnimByte, LightEmitter: e.lightEmitterByte, ParticleComponent: pm.layout.componentByte,
       BulletComponent: e.bulletComponentByte,
     },
   };
-  for (const C of [SpriteRenderer, ShadowCaster, DecorationComponent, AdobeAnimComponent, LightEmitter]) C.clearArrays();
+  for (const C of [SpriteRenderer, ShadowCaster, DecorationComponent, AdobeAnimComponent, LpcAnimComponent, LightEmitter]) C.clearArrays();
   const meta = textureMetadata();
   const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   // The JS emit the kernel replaced, for the runs with _emitWasm null (tests/reference).
@@ -292,6 +294,7 @@ async function setup({
   Transform.rotS = new Float32Array(m.buffer, m.layout.collect.poseByte + 16 * N, N);
   for (const C of [LightEmitter, ParticleComponent, BulletComponent]) assert.equal(Object.values(C).find(ArrayBuffer.isView)?.buffer, m.buffer, `${C.name} is in the memory`);
   assert.equal(AdobeAnimComponent.scaleX.buffer, m.buffer, 'AdobeAnimComponent is in the memory');
+  assert.equal(LpcAnimComponent.scaleX.buffer, m.buffer, 'LpcAnimComponent is in the memory');
   assert.equal(worker._renderablePx.buffer, m.buffer, 'the pose stash is in the memory');
   assert.ok(worker._emitWasm, 'the worker bound the kernel');
   worker._decorationZoomAlpha = 0.6;
@@ -373,6 +376,17 @@ async function setup({
     a.rotS[i] = Math.sin(turn);
     a.alpha[i] = r();
     a.tint[i] = (r() * 0xffffff) >>> 0;
+  }
+  // DX-GPUANIM phase 5: every other .lpc root on LpcAnimComponent, its own columns; its Adobe ones another asset's
+  // (a root that read them would draw that asset).
+  const L = LpcAnimComponent;
+  for (let i = 0; i < ROOTS; i++) {
+    if (a.assetId[i] !== lpcId || i % 2 !== 0) continue;
+    for (const k of ['assetId', 'clipId', 'loop', 'playing', 'playbackRate', 'animationRate', 'animationStart', 'scaleX',
+      'scaleY', 'anchorX', 'anchorY', 'rotC', 'rotS', 'alpha', 'tint', 'renderVisible', 'layerMask']) L[k][i] = a[k][i];
+    L.active[i] = 1;
+    a.assetId[i] = 1;
+    a.clipId[i] = 0;
   }
   for (let d = 0; d < DECOS; d++) {
     DecorationComponent.scaleX[d] = r();
