@@ -377,6 +377,24 @@ function planAsset(asset) {
 }
 
 /**
+ * The bytes of tables the emit kernel needs for these compiled assets (the `compiledAssets` of Scene.prepareAdobeAnimateAssets,
+ * Adobe Animate characters and .lpc ones, before finalizeTextureIds gives them their texture ids): what writeEmitAdobeAssets
+ * lays after the directory, exactly. An asset planAsset turns down needs none (it is not drawn, and pre-render says so).
+ * @param {Record<string, object> | Array<object>} compiledAssets
+ * @returns {number}
+ */
+export function emitAdobeTablesBytes(compiledAssets) {
+  let bytes = 0;
+  for (const asset of Object.values(compiledAssets || {})) {
+    if (!asset) continue;
+    // The texture ids are one per piece sprite name (finalizeTextureIds): their bytes are the same whatever the ids.
+    const plan = planAsset(asset.pieceTextureId ? asset : { ...asset, pieceTextureId: new Uint16Array(Math.max(0, arrayLength(asset.pieceSpriteNames))) });
+    if (plan) bytes += plan.bytes;
+  }
+  return bytes;
+}
+
+/**
  * W27. Copy the registry's assets (AdobeAnimRegistry.assetById) into the asset directory and the tables after
  * it, every array as the kernel reads it: the piece rotations as doubles (an asset without pieceRotC/pieceRotS
  * gets Math.cos/Math.sin of pieceRotation, as the JS emit computes them). An asset that does not fit, that

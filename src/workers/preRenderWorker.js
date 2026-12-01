@@ -4518,10 +4518,9 @@ class PreRenderWorker extends AbstractWorker {
         for (let k = 0; k < skipped.length; k++) {
             const s = skipped[k];
             if (s.reason === 'room') {
-                const mb = this.config?.preRender?.adobeTablesMB ?? PRE_RENDER_DEFAULTS.adobeTablesMB;
-                console.error(`[PRE_RENDER] Adobe Animate asset "${s.name}" needs ${s.bytes} bytes of tables in the render-queue `
-                    + `memory and preRender.adobeTablesMB (${mb} MB) has no room left: its characters are not drawn. `
-                    + 'Raise preRender.adobeTablesMB.');
+                console.error(`[PRE_RENDER] Piece-animation asset "${s.name}" (Adobe Animate or .lpc) needs ${s.bytes} bytes of tables in the `
+                    + 'render-queue memory and it has no room left: its characters are not drawn. The memory is sized from the assets '
+                    + 'compiled at load, so this is an engine bug: report it.');
             } else if (s.reason === 'ids') {
                 console.error(`[PRE_RENDER] ${s.name}: the emit's asset directory holds ids 0 to 255, their characters are not drawn.`);
             } else {

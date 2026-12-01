@@ -121,10 +121,8 @@ test('AdobeAnimComponent, the pose stash and the Adobe tables are in the render-
     assert.ok(e[k] > 0 && e[k] % 64 === 0, `${k} on a line`);
   }
   assert.equal(e.stashYByte - e.stashXByte, 100 * 4 + 48, 'a stash row per queue row, from a line');
-  assert.equal(e.adobeAssetsBytes, EMIT_ADOBE_MAX_ASSETS * EMIT_ADOBE_ASSET_BYTES + 4 * 1048576, 'the directory and 4 MB by default');
-  const nine = buildScene({}, null, { preRender: { adobeTablesMB: 9 } }, [AdobeAnimComponent]).renderQueueMemory.layout.emit;
-  assert.equal(nine.adobeAssetsBytes, EMIT_ADOBE_MAX_ASSETS * EMIT_ADOBE_ASSET_BYTES + 9 * 1048576, 'preRender.adobeTablesMB');
-  assert.throws(() => buildScene({}, null, { preRender: { adobeTablesMB: 2.5 } }, [AdobeAnimComponent]), /preRender\.adobeTablesMB/);
+  // The tables are sized from the assets compiled at load (adobeTablesFit.test.js): none here, the directory alone.
+  assert.equal(e.adobeAssetsBytes, EMIT_ADOBE_MAX_ASSETS * EMIT_ADOBE_ASSET_BYTES, 'the directory, and no tables for no assets');
 
   const none = buildScene({}).renderQueueMemory.layout.emit;
   assert.equal(none.adobeAnimByte, -1, 'no Adobe character in the scene: no Adobe regions');

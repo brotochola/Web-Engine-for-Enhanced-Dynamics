@@ -591,13 +591,8 @@ export type SceneConfig = Record<string, unknown> & {
      */
     opaquePass?: boolean | 'auto';
   };
-  preRender?: Record<string, unknown> & {
-    /**
-     * Room in MB, whole, 0..1024 (default 4), for the Adobe Animate assets' tables in the render-queue memory
-     * (the emit kernel's). A piece takes 46 bytes; an asset that does not fit is not drawn, and an error names this key.
-     */
-    adobeTablesMB?: number;
-  };
+  /** Pre-render worker keys (src/util/configDefaults.js PRE_RENDER_DEFAULTS). */
+  preRender?: Record<string, unknown>;
 };
 
 export interface DebugFlagConstants {
