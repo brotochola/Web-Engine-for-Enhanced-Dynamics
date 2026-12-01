@@ -40,7 +40,7 @@ import { rtPixelSize } from '../gpuShadowCasters.js';
 import { InstancedSpriteBatch, TEX_LUT_FLOATS } from '../instancedSpriteBatch.js';
 import { lampMapColumnsVertex, lampMapColumnsWgsl, lampMapFragment } from '../lampShadowMap.js';
 import { layerIsVisible } from '../pixi/layerHelpers.js';
-import { spriteIndexedVertex, spriteIndexedWgsl } from '../spriteIndexed.js';
+import { spriteIndexedVertex, spriteIndexedWgsl, spriteShadowRowPieces, spriteShadowRowPiecesWgsl } from '../spriteIndexed.js';
 import {
   SUN_MAP_COLUMNS,
   SUN_MAP_MARGIN_MAX,
@@ -215,8 +215,9 @@ export class PixiShadowMaps {
     // E-191 step 2: pre-render's sun and stamp rows are keyed caster rows (a pose, a key, the shadow terms; a stamp's
     // light) when it found Pixi's statics recent.
     const keyedRows = gpu && gpu.header ? ((gpu.header[GPU_HDR_FLAGS] | 0) & GPU_FLAG_KEYED_CASTERS) !== 0 : false;
-    // DX-GPUANIM phase 6 step 7: and piece roots among them, which the keyed commit expands into their layers' rows.
-    const pieceRows = keyedRows && ((gpu.header[GPU_HDR_FLAGS] | 0) & GPU_FLAG_PIECE_CASTERS) !== 0;
+    // DX-GPUANIM phase 6 step 7: and piece roots among them, which the keyed commit expands into their layers' rows. On full
+    // rows: characters the emit expanded, whose other pieces follow the sun rows the stamp took (lampMap.js expands them).
+    const pieceRows = gpu && gpu.header ? ((gpu.header[GPU_HDR_FLAGS] | 0) & GPU_FLAG_PIECE_CASTERS) !== 0 : false;
     this.worker._gpuCastersThisFrame = sunN;
 
     const screenScale = (this.worker._renderZoom || 1) * this.worker.lighting.shadowPixelScale();
@@ -516,7 +517,8 @@ export class PixiShadowMaps {
   /**
    * DX-SHADOW3D: a sun map pass's program as a Shader's options: 'map' (the map's cards, with their heights) or
    * 'mapColumns' (a render's columns into the map). GLSL on WebGL (sunMapVertex / sunMapColumnsVertex), WGSL on WebGPU
-   * (sunMapWgsl / sunMapColumnsWgsl).
+   * (sunMapWgsl / sunMapColumnsWgsl). DX-GPUANIM phase 6: the cards cast the pieces the CPU expanded from their roots'
+   * grounds (spriteShadowRowPieces); a piece casts no column.
    * @param {'map'|'mapColumns'} kind
    */
   sunShadowProgram(kind) {
@@ -524,10 +526,10 @@ export class PixiShadowMaps {
     const columns = kind === 'mapColumns';
     const name = columns ? 'sun-map-columns' : 'sun-map';
     if (this.worker._useWebGpu) {
-      const source = columns ? sunMapColumnsWgsl(shaders.shadowWgsl, SUN_MAP_COLUMNS) : sunMapWgsl(shaders.shadowWgsl);
+      const source = columns ? sunMapColumnsWgsl(shaders.shadowWgsl, SUN_MAP_COLUMNS) : sunMapWgsl(spriteShadowRowPiecesWgsl(shaders.shadowWgsl));
       return { gpuProgram: sunShadowGpuProgram(GpuProgram, source, 'mainFragMap', name, { maps: columns }) };
     }
-    const vertex = columns ? sunMapColumnsVertex(shaders.shadowVert, SUN_MAP_COLUMNS) : sunMapVertex(shaders.shadowVert);
+    const vertex = columns ? sunMapColumnsVertex(shaders.shadowVert, SUN_MAP_COLUMNS) : sunMapVertex(spriteShadowRowPieces(shaders.shadowVert));
     return { glProgram: glProgramFrom(PIXI.GlProgram, vertex, shaders.sunMapFrag, name) };
   }
 

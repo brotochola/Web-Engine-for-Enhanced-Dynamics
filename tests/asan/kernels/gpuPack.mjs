@@ -28,6 +28,10 @@
  * pieces column (roots of 0 to 255 layers, the instances' streams in blocks of exactly what the expansion writes, capacities
  * under, at and over the instances so the drop path runs), and opaque_keyed_rows / opaque_keyed_slots over u32 row words
  * (row | layer << 24), an index list and no list.
+ * DX-GPUANIM phase 6: pack_piece_casters after the full caster pack (pieceCasters.test.js's rows): characters of 1 to 20
+ * pieces among random rows, some running to the queue's last row, GPU roots and characters that cast nothing among them,
+ * the list in the memory or copied into the scratch, the sun rows a block of exactly the capacity, capacities that cut
+ * the pieces after the listed rows or leave them no room, a one-row queue.
  */
 import { bytesOf, firstDifference, rng, snapshot } from '../asanCases.mjs';
 
@@ -64,6 +68,8 @@ const FNS = {
   castersKeyedScanXy: 'pack_casters_keyed_scan_xy',
   // E-393: the lamps' frames of the stamp rows.
   lampFrames: 'lamp_frames',
+  // DX-GPUANIM phase 6: the full sun rows' pieces the emit expanded.
+  pieceCasters: 'pack_piece_casters',
 };
 const KEY_NONE = 0xffffffff;
 const U16_COLUMNS = new Set(['textureId']);
@@ -1952,6 +1958,80 @@ function opaqueGroup(S, quick) {
   return { label: 'DX-GPUANIM phase 6: opaque_keyed_rows and opaque_keyed_slots (u32 row words, index list, no list)', cases };
 }
 
+// --- DX-GPUANIM phase 6: pack_piece_casters ------------------------------------------------------------------------------
+
+/**
+ * A queue of random rows with characters the emit expanded planted in it (a run of type-6 rows: the first with a height
+ * above 0, the rest with it negated, as preRenderEmit.c piece_casters writes them), then the full caster pack and
+ * pack_piece_casters over its list, both in one dual call.
+ */
+function pieceCastersCase(S, seed, o) {
+  return async (ctx) => {
+    const { session } = ctx;
+    const N = o.rows ?? 3000;
+    const r = rng(seed);
+    const q = queueColumns(session, S, N);
+    fillQueue(q, r, { entities: 4000, keyBase: 4000, decorations: 0 });
+    for (let i = 0; i < N; i++) if (q.type[i] === 6) q.type[i] = 0;
+    let at = (r() * 5) | 0;
+    while (at < N) {
+      const len = Math.min(N - at, 1 + ((r() * 20) | 0));
+      const kind = r();
+      const h = kind < 0.15 ? 0 : 0.25 + r() * 2;
+      for (let j = 0; j < len; j++) {
+        q.type[at + j] = 6;
+        q.shadowH[at + j] = h > 0 ? (j === 0 ? h : -h) : 0;
+      }
+      // Now and then a GPU root after it (one row, its own texture), a row of its own.
+      if (kind > 0.9 && at + len < N) {
+        q.type[at + len] = 6;
+        q.textureId[at + len] = 0xffff;
+      }
+      at += len + 1 + ((r() * 6) | 0);
+    }
+    if (o.tail) {
+      // A character running to the queue's last row.
+      const from = Math.max(0, N - 7);
+      for (let i = from; i < N; i++) {
+        q.type[i] = 6;
+        q.textureId[i] = 10;
+        q.shadowH[i] = i === from ? 1.5 : -1.5;
+      }
+    }
+    const P = await bindPack(session, S, { rows: N, indexCap: N });
+    const F = S.gql.GPU_CASTER_FLOATS;
+    const listed = castersOf(q, N, true);
+    const inMemory = session.alloc(Uint32Array, Math.max(1, listed.length), 'caster list');
+    inMemory.set(listed);
+    const list = o.outside ? Uint32Array.from(listed) : inMemory;
+    const cap = o.cap === 'list' ? listed.length : o.cap ?? N;
+    const dst = session.alloc(Float32Array, Math.max(1, cap) * F, 'sun rows');
+    const mismatch = dual(session, P, [['sun rows', dst]], () => {
+      const pctx = S.gql.makePackContext(q, { indices: list, indexCount: listed.length, type: q.type, depthDenom: N }, cap, {});
+      const n = S.client.packInstancedRowsWasm(P.b, q, pctx, dst, F, cap, true);
+      return [n, n > 0 ? S.client.packPieceCastersWasm(P.b, q, pctx, dst, n, cap) : -2];
+    }) || ranExports(P, ['pieceCasters']);
+    return { calls: P.counter.n, rows: listed.length, mismatch };
+  };
+}
+
+function pieceCastersGroup(S, quick) {
+  const cases = [];
+  let seed = 0x9c47;
+  const add = (label, o) => cases.push({ label, run: pieceCastersCase(S, seed++, o) });
+  add('every row, the list in the memory', {});
+  add('the list copied into the index scratch', { outside: true });
+  add('a character running to the queue\'s last row', { tail: true });
+  add('a capacity that cuts the pieces after the listed rows', { cap: 1400 });
+  add('a capacity of the listed rows alone', { cap: 'list' });
+  add('a one-row queue', { rows: 1, tail: true });
+  if (!quick) {
+    add('a long queue', { rows: 20000, tail: true });
+    add('a long queue, a capacity that cuts', { rows: 20000, cap: 9000 });
+  }
+  return { label: 'DX-GPUANIM phase 6: pack_piece_casters after the full caster pack', cases };
+}
+
 export default {
   name: 'gpuPack',
   sources: ['wasm/gpuPack.c'],
@@ -1974,6 +2054,7 @@ export default {
     // DX-GPUANIM phase 6 (a revision without the pieces column or the slots' kernel has no such cases).
     if (S.client.GPU_PACK_COLUMNS.includes('pieces')) groups.push(onFreshModule(piecesGroup(S, ctx.quick)));
     if (typeof S.client.opaqueKeyedSlotsWasm === 'function') groups.push(onFreshModule(opaqueGroup(S, ctx.quick)));
+    if (typeof S.client.packPieceCastersWasm === 'function') groups.push(onFreshModule(pieceCastersGroup(S, ctx.quick)));
     return groups;
   },
 };

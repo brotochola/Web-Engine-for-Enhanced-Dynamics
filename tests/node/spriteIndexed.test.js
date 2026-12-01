@@ -1,13 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_INDEXED_STATIC_FLOATS, GPU_STATIC_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { CAST_CODE_PIECE, GPU_INDEXED_STATIC_FLOATS, GPU_STATIC_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { lampMapVertex, lampMapWgsl } from '../../src/render/lampShadowMap.js';
+import { sunMapVertex, sunMapWgsl } from '../../src/render/sunShadowMap.js';
 import {
   STATICS_TEXELS_PER_ROW,
   STATICS_TEX_ROW,
   STATICS_TEX_ROW_SHIFT,
   spriteIndexedVertex,
   spriteIndexedWgsl,
+  spriteShadowRowPieces,
+  spriteShadowRowPiecesWgsl,
   staticsTextureHeight,
 } from '../../src/render/spriteIndexed.js';
 import { readEngineShader } from './engineShaderSources.mjs';
@@ -160,4 +164,33 @@ test('the shadow WGSL forms read the statics by key and keep what each pass stre
     assert.equal(out.includes('select(abs(weedScale.x), -abs(weedScale.x), aInstFrame < 0.0)'), rows, `${form}: its mirror`);
   }
   assert.throws(() => spriteIndexedWgsl(shippedShadowWgsl), /TileUniforms|tintBits/, 'the sprite form refuses the shadow WGSL');
+});
+
+// DX-GPUANIM phase 6: the full caster rows' cards cast a piece the CPU expanded (CAST_CODE_PIECE in its row's code) as the
+// keyed rows cast a root's layer: its terms from the row (the shadow offsets its offset from the ground, the row's x, y),
+// set before weed:afterAnchor (the lamps' programs keep the source's head up to it), the sun card's landing before
+// weed:sunOut, and the lamps' strip of a piece (lampMapVertex finds weedPiecePoint). The rows without the code cast as
+// before; the browser compiles every form (tests/bench/compareCaptures.mjs fails on a page error).
+test('the full rows\' piece form: the cast terms from the row, the sun card and the lamps\' strip of a piece', () => {
+  const glsl = spriteShadowRowPieces(shippedShadow);
+  const set = `  weedPiece = (castCode & ${CAST_CODE_PIECE}) != 0;\n`;
+  assert.ok(glsl.includes(set), 'the piece from the row\'s code');
+  for (const line of ['weedPieceOff = aInstShadow.yz;', 'weedPieceRot = aInstRotCS;', 'weedPieceScale = aInstScale;', 'aInstBase = vec2(0.0);']) {
+    const at = glsl.indexOf(line, glsl.indexOf(set));
+    assert.ok(at > glsl.indexOf(set) && at < glsl.indexOf('// weed:afterAnchor'), `${line} before the anchor mark`);
+  }
+  const land = glsl.indexOf('      sunZ = max(-wpPt.y, 0.0) * height / uSunK.w;');
+  assert.ok(land > glsl.indexOf('float sunZ = rows * rowHeight;') && land < glsl.indexOf('// weed:sunOut'), 'the card lands each point');
+  const sun = sunMapVertex(glsl);
+  assert.ok(sun.indexOf('vSunZ = sunZ;') > sun.indexOf('      sunZ = max(-wpPt.y'), 'the map keeps the piece\'s height');
+  assert.ok(lampMapVertex(glsl).includes('vec2 wpTop = weedPiecePoint(vec2(aQuad.x, 0.0), aInstTrim, aInstSize);'), 'the lamps\' strip');
+  assert.ok(!lampMapVertex(shippedShadow).includes('weedPiece'), 'a source without the form: no piece');
+
+  const wgsl = spriteShadowRowPiecesWgsl(shippedShadowWgsl);
+  assert.ok(wgsl.includes(`  let weedCast = WeedCast((castCode & ${CAST_CODE_PIECE}) != 0, aInstShadow.yz, aInstRotCS, aInstScale, aInstAnchor, aInstTexId);\n`));
+  assert.ok(wgsl.indexOf('let weedCast = ') < wgsl.indexOf('// weed:afterAnchor'));
+  assert.ok(wgsl.includes('    var sunZ = rows * rowHeight;\n'), 'the card\'s height can be the piece\'s');
+  assert.ok(sunMapWgsl(wgsl).includes('      sunZ = max(-wpPt.y, 0.0) * height / uniforms.uSunK.w;'));
+  assert.ok(lampMapWgsl(wgsl).includes('let wpTop = weedPiecePoint(weedCast, vec2<f32>(aQuad.x, 0.0), aInstTrim, aInstSize);'));
+  assert.ok(!lampMapWgsl(shippedShadowWgsl).includes('weedCast'));
 });

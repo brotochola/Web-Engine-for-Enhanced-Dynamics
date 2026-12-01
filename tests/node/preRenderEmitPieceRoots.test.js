@@ -7,12 +7,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
+import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { AdobeAnimComponent } from '../../src/components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../../src/components/lpcAnimComponent.js';
 import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
 import { lpcPieceAsset, pieceClipFrame } from '../../src/core/animationClips.js';
 import { computeBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
+import { compactShadowCasterIndices } from '../../src/render/gpuShadowCasters.js';
 import { ANIM_LOOP, ANIM_PIECE, ANIM_RECORD } from '../../src/render/animRecord.js';
 import { pieceClipBases, pieceClipMaxLayers } from '../../src/render/pieceClipTable.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
@@ -72,26 +74,35 @@ const ROOTS = [
 ];
 const SPRITE = 9;
 
-/** A pre-render worker on a keyed render-queue memory with both piece components in it, as a scene lays it out. */
-async function boot() {
+/**
+ * A pre-render worker on a keyed render-queue memory with both piece components in it, as a scene lays it out; with
+ * `casters`, ShadowCaster too (no entity casts until a test says so).
+ */
+async function boot({ casters = false } = {}) {
   const caps = gpuQueueCaps(MAX, { enabled: false });
   const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), {
     entities: N,
     spriteBytes: SpriteRenderer.getBufferSize(N),
-    casterBytes: 0,
+    casterBytes: casters ? ShadowCaster.getBufferSize(N) : 0,
     decorationBytes: 0,
     adobe: { animBytes: AdobeAnimComponent.getBufferSize(N), lpcAnimBytes: LpcAnimComponent.getBufferSize(N), tableBytes: 1 << 20 },
     pixiKeyed: true,
   });
   const e = m.layout.emit;
-  for (const C of [SpriteRenderer, AdobeAnimComponent, LpcAnimComponent]) C.clearArrays();
+  for (const C of [SpriteRenderer, AdobeAnimComponent, LpcAnimComponent, ShadowCaster]) C.clearArrays();
   const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   await initWorker(worker, {
     config: { worldWidth: 1000, worldHeight: 1000, preRender: { interpolation: false } },
     globalEntityCount: N,
     buffers: {
-      componentData: { ...coreComponentData(N), SpriteRenderer: m.buffer, AdobeAnimComponent: m.buffer, LpcAnimComponent: m.buffer },
-      componentDataByte: { SpriteRenderer: e.spriteRendererByte, AdobeAnimComponent: e.adobeAnimByte, LpcAnimComponent: e.lpcAnimByte },
+      componentData: {
+        ...coreComponentData(N), SpriteRenderer: m.buffer, AdobeAnimComponent: m.buffer, LpcAnimComponent: m.buffer,
+        ...(casters ? { ShadowCaster: m.buffer } : {}),
+      },
+      componentDataByte: {
+        SpriteRenderer: e.spriteRendererByte, AdobeAnimComponent: e.adobeAnimByte, LpcAnimComponent: e.lpcAnimByte,
+        ...(casters ? { ShadowCaster: e.shadowCasterByte } : {}),
+      },
     },
     extra: {
       textureMetadata: oneAnimationMetadata(1),
@@ -167,13 +178,13 @@ async function boot() {
     assert.ok(worker._writeEmitTable(source, 0), 'the kernel takes the columns');
     const rows = b.emitRows(b.tableByte, entities.length, capacity, EMIT_BOUNDS, 1 / 60, 1, worker._zBand);
     assert.ok(rows >= 0, 'the kernel took the frame');
-    return { rows, instances: b.results[0], overflow: b.results[4] };
+    return { rows, instances: b.results[0], overflow: b.results[4], casters: b.results[5] };
   };
   return { worker, pose, emit };
 }
 
-async function bootGpuPieces() {
-  const k = await boot();
+async function bootGpuPieces(opts) {
+  const k = await boot(opts);
   setEmitGpuPieces(k.worker._emitWasm, true);
   return k;
 }
@@ -457,6 +468,70 @@ test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIE
 // Step 7: a frame whose roots went to the GPU casts them only from keyed rows. Its sun rows gone full (a caster with no
 // key, a caster's own way) would draw the roots as nothing: last frame's shadows stand and the roots expand on the CPU for
 // a while, twice as long after each such frame; a keyed frame with roots flags its rows for Pixi's expansion and resets it.
+/**
+ * The ShadowCasters of the cases: the first and the last root cast (heights 1.75 and 0.5, offsets of their own, which a
+ * composite of pieces does not use), the middle one does not.
+ */
+function castFirstAndLast() {
+  const [a, b, c] = ROOTS;
+  assert.equal(ShadowCaster.active.buffer, AdobeAnimComponent.active.buffer, 'ShadowCaster is in the memory');
+  for (const [root, active, h] of [[a, 1, 1.75], [b, 0, 2], [c, 1, 0.5]]) {
+    ShadowCaster.active[root.entity] = active;
+    ShadowCaster.heightMultiplier[root.entity] = h;
+    ShadowCaster.anchorOffsetX[root.entity] = 0.3;
+    ShadowCaster.anchorOffsetY[root.entity] = -0.2;
+  }
+  return [1.75, 0, 0.5];
+}
+
+test('the CPU path casts every piece from its root\'s ground, and the character once', async () => {
+  const { worker: w, pose, emit } = await boot({ casters: true });
+  const heights = castFirstAndLast();
+  const layers = ROOTS.map(layersNow);
+  assert.ok(layers.every((n) => n > 1), 'characters of several pieces');
+  w.renderQueueShadowH.fill(9);
+  const got = emit();
+  assert.equal(got.rows, layers.reduce((a, b) => a + b, 0), 'a row a piece');
+  let row = 0;
+  ROOTS.forEach((root, k) => {
+    const h = heights[k];
+    const gx = pose.x[k];
+    const gy = pose.y[k];
+    for (let j = 0; j < layers[k]; j++, row++) {
+      const label = `root ${k}, piece ${j}`;
+      // The first piece casts with the root's height (the caster lists count it), the others with it negated.
+      assert.equal(w.renderQueueShadowH[row], h > 0 ? Math.fround(j === 0 ? h : -h) : 0, `${label}: height`);
+      // Every piece's offset from the root's ground, its position (never a piece's own frame base).
+      assert.equal(w.renderQueueShadowOffX[row], h > 0 ? Math.fround(w.renderQueueX[row] - gx) : 0, `${label}: offset x`);
+      assert.equal(w.renderQueueShadowOffY[row], h > 0 ? Math.fround(w.renderQueueY[row] - gy) : 0, `${label}: offset y`);
+    }
+  });
+  assert.equal(got.casters, layers[0] + layers[2], 'results word 5: the rows that cast');
+  const idx = new Uint32Array(MAX);
+  const n = compactShadowCasterIndices(w.renderQueueShadowH, w.renderQueueType, got.rows, idx);
+  assert.deepEqual([...idx.subarray(0, n)], [0, layers[0] + layers[1]], 'one caster a character, its first piece');
+});
+
+test('a root the GPU expands casts from its one row as before, and only the CPU\'s pieces count in word 5', async () => {
+  const { worker: w, emit } = await bootGpuPieces({ casters: true });
+  const heights = castFirstAndLast();
+  const got = emit();
+  assert.equal(got.rows, ROOTS.length);
+  assert.equal(got.casters, 0);
+  ROOTS.forEach((root, row) => {
+    assert.equal(w.renderQueueShadowH[row], Math.fround(heights[row]), `root ${row}: the ShadowCaster's height`);
+    assert.equal(w.renderQueueShadowOffX[row], heights[row] > 0 ? Math.fround(0.3) : 0, `root ${row}: its offsets`);
+  });
+  // The last root's entity draws a sprite too: it expands on the CPU, a caster a character there.
+  const last = ROOTS[2];
+  SpriteRenderer.active[last.entity] = 1;
+  const mixed = emit({ frame: 2 });
+  assert.equal(mixed.rows, 2 + layersNow(last));
+  assert.equal(mixed.casters, layersNow(last));
+  assert.equal(w.renderQueueShadowH[2], Math.fround(0.5));
+  assert.ok([...w.renderQueueShadowH.subarray(3, mixed.rows)].every((v) => v === Math.fround(-0.5)));
+});
+
 test('step 7: a frame with GPU roots whose sun rows went full keeps last frame\'s shadows and backs off', async () => {
   const { worker: w } = await boot();
   w.shadowsEnabled = true;
