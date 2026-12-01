@@ -696,7 +696,18 @@ draw and cast on the GPU in keyed frames, on both backends, with shadows on and 
   maps a row to its first instance from the instances' row words (`instanceStarts`); `ProxyCollector.write` takes those
   starts, so the groups split the chunks between characters, and `setPieceClips` no longer waits for the proxies to be
   off. No scene draws GPU particles among piece characters: no picture.
-- **Open:** the CPU path in a scene (adobeAnimateScene, pre-render STEP_MS) before the merge; the clock path with a
+- **The CPU path's casters (f6c4db56, R-2219):** the owner's decision, the CPU path casts as the GPU path: every piece
+  stands on its root's ground, one caster a character. The emit gives a casting character's first row the height and
+  the rest the height negated (the caster lists and the stamp take one row a character), each row its offset from the
+  ground; `pack_piece_casters` stands the listed pieces on the ground (DX-CASTER code bit 21) and packs the characters'
+  other pieces after the sun rows; the full rows' cards cast them with the keyed form's code; Pixi expands a lamp's
+  stamp row of a character. A piece of alpha 0 casts nothing, as on the GPU. Maps against the GPU path (height and
+  opacity): lpc 0 texels, Adobe 1 to 6, both backends. Cost on lit CPU-path scenes: pre-render +13 % (Adobe 2 000) and
+  +21 % (lpc 10 000), Pixi +77 % and +83 % (a full caster row a piece).
+- **Open:** the CPU path in a scene (adobeAnimateScene, pre-render STEP_MS) before the merge; the CPU path's G-buffer in
+  frames with expanded roots (no G-buffer words: the face map draws nothing, the ids map is off, and its piece casters
+  carry no entity, so a character's own shadow paints it and its pixels shade flat: the canvases differ from the GPU
+  path's there, lpc 0.18 M and Adobe 0.46 M pixels, R-2219); the clock path with a
   running rate is `weedAnimTex`'s, checked only by held clips here: film a moving crowd on both backends before the
   merge; the Radeon. Shadows: an Adobe root's ground is its clip pivot, which willian at anchor (0.5, 1) puts about
   73 px right of and 25 px below its feet (screen px at scale 0.5), so its shadow starts there (the .lpc format's ground
