@@ -166,7 +166,8 @@ function stalePoses(s, n) {
   const cols = [q.x, q.y, q.rotC, q.rotS];
   const stale = [];
   for (let k = 0; k < n; k++) {
-    const row = batch.data[k];
+    // DX-GPUANIM phase 6: the row word (row | layer << 24), no piece layer here.
+    const row = batch.dataU32[k];
     assert.ok(Number.isInteger(row) && row >= 0 && row < N, `instance ${k}: a queue row (${row})`);
     for (let b = 0; b < 4; b++) {
       if (!Object.is(f[b * block + row], cols[b][row])) {
@@ -187,7 +188,7 @@ for (const webgpu of [false, true]) {
       // E-567: the program reads each instance's row and slot, its pose from the pose buffer (storage) at that row.
       const program = s.batch._rowShader.gpuProgram;
       const source = program.vertex.source;
-      assert.match(source, /@location\(1\) aInstRow: f32,/);
+      assert.match(source, /@location\(1\) aInstRow: u32,/);
       assert.doesNotMatch(source, /@location\(\d+\) aInstXY:|@location\(\d+\) aInstRotCS:/);
       assert.match(source, new RegExp(`@group\\(2\\) @binding\\(${POSES_BINDING}\\) var<storage, read> uPoses: array<f32>;`));
       assert.equal(program.layout[2].uPoses, POSES_BINDING);

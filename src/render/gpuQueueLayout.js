@@ -71,6 +71,27 @@ export const GPU_FLAG_GBUF = 16;
  * Pixi draws pre-render's rows, not the entity batch's keyed instances, which hold the sprites' own statics only.
  */
 export const GPU_FLAG_CASTER_OWN = 32;
+/**
+ * DX-GPUANIM phase 6 step 7: the keyed caster rows hold piece roots the GPU expands (gpuPack.c casters_keyed_scan): a
+ * root's row has PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP · L in its frame float (L its clip's most layers), and Pixi
+ * writes it as L rows, layer j's frame float PIECE_CAST_LAYER0 + j (instancedSpriteBatch.js commitKeyedCasterRows), which
+ * the shadow programs draw as that layer of its clip standing on the clip's ground (spriteIndexed.js PIECE_CAST_GLSL).
+ * The codes are past any frame (±(textureId + 1), at most 65 536), so a sprite's statics with one draw nothing. A root's
+ * row carries its turn (rotC, rotS) in its last two floats, where a sprite's has its shadow offsets.
+ */
+export const GPU_FLAG_PIECE_CASTERS = 64;
+export const PIECE_CAST_LAYER0 = 65537;
+export const PIECE_CAST_ROOT_STEP = 256;
+/**
+ * DX-GPUANIM phase 6: the bit of DX-CASTER's code (a full caster row's depth float, -(code + 1)) that makes the row a
+ * piece the CPU expanded, cast as the GPU path casts a root's layer (gpuPack.c pack_piece_casters): x and y its root's
+ * ground, its shadow offsets its position less that ground, the rotation its own. A character's first such row names its
+ * other pieces' sun rows in its tile offsets (PIECE_ROW_FIRST: the first, PIECE_ROW_COUNT: how many), and with
+ * GPU_FLAG_PIECE_CASTERS on full rows Pixi expands a lamp's stamp row of it into them (lampMap.js).
+ */
+export const CAST_CODE_PIECE = 1 << 21;
+export const PIECE_ROW_FIRST = 13;
+export const PIECE_ROW_COUNT = 14;
 export const GPU_GBUF_FLOATS = 3;
 export const GPU_KEYED_CASTER_FLOATS = 7;
 export const GPU_KEYED_STAMP_FLOATS = GPU_KEYED_CASTER_FLOATS + 4;

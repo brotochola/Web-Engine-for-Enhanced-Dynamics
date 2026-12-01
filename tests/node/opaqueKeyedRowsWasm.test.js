@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { opaqueKeyedRowsWasm, opaqueKeyedSlotsWasm } from '../../src/render/gpuPackClient.js';
 import { OPAQUE_FRAME_MASK } from '../../src/render/opaquePass.js';
 import { runOpaqueRowsJs, runOpaqueSlotsJs, setupOpaqueRows } from '../bench/opaqueKeyedRowsMicrobench.mjs';
+import { buildOpaqueKeyedSlots } from '../reference/opaqueKeyedRowsJs.mjs';
 
 const bits = (a, n) => Array.from(new Uint32Array(a.buffer, a.byteOffset, n));
 
@@ -129,6 +130,32 @@ test('the slot rows at the packed 255 line, a texture past the frames and a shor
   const b = await setupOpaqueRows({ n: 500, kind: 'bunny', seed: 13, frames: 40 });
   for (let i = 0; i < 500; i++) b.q.alpha[i] = values[i % values.length];
   assert.ok(sameSlots(b, 500, 'bunny') > 0);
+});
+
+test("DX-GPUANIM phase 6: by row, each slot's queue row comes from its row word, the layer above it left out", async () => {
+  for (const kind of ['bunny', 'mixed', 'none']) {
+    const s = await setupOpaqueRows({ n: 2000, kind, seed: 0x606, frames: 40 });
+    // A piece root's row: no frame (preRenderEmit.c PIECE_ROOT_TEXTURE), so none of its instances is opaque.
+    for (let i = 0; i < 2000; i += 11) s.q.textureId[i] = 0xffff;
+    assert.equal(kind === 'mixed', s.ownRows.some((w) => w >>> 24 !== 0), `${kind}: layers above some rows`);
+    const rows = Uint32Array.from(s.ownRows, (w) => w & 0xffffff);
+    const q = s.q;
+    for (const n of [0, 1, 3, 4, 5, 64, 65, 1999, 2000]) {
+      const m = buildOpaqueKeyedSlots(rows, n, q.alpha, q.textureId, q.scaleX, q.scaleY, s.texels, s.area, s.out, s.cover);
+      const cover = s.cover[0];
+      const want = bits(s.out, m);
+      s.slotsShared.fill(-7);
+      s.cover[0] = -1;
+      const got = opaqueKeyedSlotsWasm(s.pack, q, 0, n, s.texels, s.area, OPAQUE_FRAME_MASK, s.tables, s.slotsShared, s.cover, s.rows);
+      assert.equal(got, m, `${kind} ${n}: rows`);
+      assert.deepEqual(bits(s.slotsShared, m), want, `${kind} ${n}: the rows`);
+      assert.ok(Math.abs(s.cover[0] - cover) <= 1e-6 * Math.max(1, cover), `${kind} ${n}: cover`);
+      // The by-row kernel takes the same slots from the same words.
+      assert.equal(runOpaqueRowsJs(s, n), m, `${kind} ${n}: as many as by row`);
+    }
+    assert.equal(opaqueKeyedSlotsWasm(s.pack, q, 0, 8, s.texels, s.area, OPAQUE_FRAME_MASK, s.tables, s.slotsShared, null,
+      new Float32Array(8)), -1, 'row words outside the memory');
+  }
 });
 
 test('slot rows outside the memory, an index list past it and tables that do not fit are refused, nothing written', async () => {

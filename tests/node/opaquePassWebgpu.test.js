@@ -90,15 +90,16 @@ test('E-567: a keyed frame drawn by queue row on WebGPU: the rows\' program read
   // The batch's own: its row and slot in, its pose from the queue's columns at the row, before the statics by the slot.
   const own = spriteRowsWgsl(opaqueKeyedDepthWgsl(indexed, false), block);
   assert.deepEqual(vertexInputs(own), [
-    'location(0) aQuad: vec2<f32>', 'builtin(instance_index) weedInstance: u32', 'location(1) aInstRow: f32', 'location(2) aInstSlot: f32',
+    'location(0) aQuad: vec2<f32>', 'builtin(instance_index) weedInstance: u32', 'location(1) aInstRow: u32', 'location(2) aInstSlot: f32',
   ]);
-  assert.match(own, /let weedPr = u32\(aInstRow \+ 0\.5\);\n {2}let aInstXY = vec2<f32>\(uPoses\[weedPr\], uPoses\[weedPr \+ 4096u\]\);\n {2}let aInstRotCS = vec2<f32>\(uPoses\[weedPr \+ 8192u\], uPoses\[weedPr \+ 12288u\]\);\n {2}let weedRow = u32\(aInstSlot \+ 0\.5\) \* 3u;/);
+  // DX-GPUANIM phase 6: the row word is row | layer << 24; the pose terms are vars a piece layer sets again.
+  assert.match(own, /let weedPr = aInstRow & 0xffffffu;\n {2}var aInstXY = vec2<f32>\(uPoses\[weedPr\], uPoses\[weedPr \+ 4096u\]\);\n {2}var aInstRotCS = vec2<f32>\(uPoses\[weedPr \+ 8192u\], uPoses\[weedPr \+ 12288u\]\);\n {2}let weedRow = u32\(aInstSlot \+ 0\.5\) \* 3u;/);
   assert.deepEqual([declared(own).get('uStatics'), declared(own).get('uPoses')], ['2:4', `2:${POSES_BINDING}`]);
   // The opaque pass's: the draw slot in; the slot's key, then its row from the pose stream, then the pose at that row.
   const twin = opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(indexed, true), { poseBlock: block });
   assert.deepEqual(vertexInputs(twin), ['location(0) aQuad: vec2<f32>', 'location(1) aInstPainter: f32']);
-  assert.match(twin, /let aInstSlot = uOpSlots\[weedOpSlot\];\n {2}let weedPr = u32\(uOpPoses\[weedOpSlot\] \+ 0\.5\);\n {2}let aInstXY = vec2<f32>\(uPoses\[weedPr\], uPoses\[weedPr \+ 4096u\]\);/);
-  assert.match(twin, /var<storage, read> uOpPoses: array<f32>;/);
+  assert.match(twin, /let aInstSlot = uOpSlots\[weedOpSlot\];\n {2}let weedPr = uOpPoses\[weedOpSlot\] & 0xffffffu;\n {2}let aInstXY = vec2<f32>\(uPoses\[weedPr\], uPoses\[weedPr \+ 4096u\]\);/);
+  assert.match(twin, /var<storage, read> uOpPoses: array<u32>;/);
   const at = declared(twin);
   assert.deepEqual([at.get('uStatics'), at.get('uOpPoses'), at.get('uOpSlots'), at.get('uPoses')], ['2:4', '2:5', '2:6', `2:${POSES_BINDING}`]);
   const GpuProgram = { from: (o) => o };
@@ -297,7 +298,7 @@ test('E-567: a keyed batch on WebGPU drawn by queue row takes the opaque pass, i
   // The batch's by-row program at the painter's depth of its draw slot; the rows' at the slot each carries, both reading the
   // pose buffer, the statics and the uniforms the indexed program reads.
   assert.match(batch._rowShader.gpuProgram.vertex.source, /aInstDepth = 1\.0 - \(f32\(weedInstance\) \+ 1\.0\) \* uniforms\.uOpDepth;/);
-  assert.match(batch._opRowShader.gpuProgram.vertex.source, /let weedPr = u32\(uOpPoses\[weedOpSlot\] \+ 0\.5\);/);
+  assert.match(batch._opRowShader.gpuProgram.vertex.source, /let weedPr = uOpPoses\[weedOpSlot\] & 0xffffffu;/);
   for (const shader of [batch._rowShader, batch._opRowShader]) {
     assert.equal(shader.resources.uPoses, batch._poseSource);
     assert.equal(shader.resources.uStatics, batch._indexedShader.resources.uStatics);
@@ -316,7 +317,8 @@ test('E-567: a keyed batch on WebGPU drawn by queue row takes the opaque pass, i
     assert.equal(batch.mesh.shader, batch._rowShader, 'drawn by queue row');
     // Each draw slot's queue row in the pose stream; every queue row's pose went up.
     const rowOf = listed ? (k) => order[k] : (k) => k;
-    for (let k = 0; k < N; k += 97) assert.equal(batch.data[k], rowOf(k), `frame ${frame}: slot ${k}'s row`);
+    // DX-GPUANIM phase 6: as a row word (row | layer << 24, no layer here).
+    for (let k = 0; k < N; k += 97) assert.equal(batch.dataU32[k], rowOf(k), `frame ${frame}: slot ${k}'s row`);
     assert.equal(poseWrites.at(-1), N);
     assert.equal(poseWrites.length, frame);
     const want = eligibleRows(q, texels, rowOf);

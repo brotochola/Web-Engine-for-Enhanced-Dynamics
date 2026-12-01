@@ -29,6 +29,7 @@ import {
 import {
   GPU_CASTER_FLOATS,
   GPU_FLAG_KEYED_CASTERS,
+  GPU_FLAG_PIECE_CASTERS,
   GPU_HDR_FLAGS,
   GPU_HDR_STAMP,
   GPU_HDR_SUN,
@@ -39,7 +40,7 @@ import { rtPixelSize } from '../gpuShadowCasters.js';
 import { InstancedSpriteBatch, TEX_LUT_FLOATS } from '../instancedSpriteBatch.js';
 import { lampMapColumnsVertex, lampMapColumnsWgsl, lampMapFragment } from '../lampShadowMap.js';
 import { layerIsVisible } from '../pixi/layerHelpers.js';
-import { spriteIndexedVertex, spriteIndexedWgsl } from '../spriteIndexed.js';
+import { spriteIndexedVertex, spriteIndexedWgsl, spriteShadowRowPieces, spriteShadowRowPiecesWgsl } from '../spriteIndexed.js';
 import {
   SUN_MAP_COLUMNS,
   SUN_MAP_MARGIN_MAX,
@@ -214,6 +215,9 @@ export class PixiShadowMaps {
     // E-191 step 2: pre-render's sun and stamp rows are keyed caster rows (a pose, a key, the shadow terms; a stamp's
     // light) when it found Pixi's statics recent.
     const keyedRows = gpu && gpu.header ? ((gpu.header[GPU_HDR_FLAGS] | 0) & GPU_FLAG_KEYED_CASTERS) !== 0 : false;
+    // DX-GPUANIM phase 6 step 7: and piece roots among them, which the keyed commit expands into their layers' rows. On full
+    // rows: characters the emit expanded, whose other pieces follow the sun rows the stamp took (lampMap.js expands them).
+    const pieceRows = gpu && gpu.header ? ((gpu.header[GPU_HDR_FLAGS] | 0) & GPU_FLAG_PIECE_CASTERS) !== 0 : false;
     this.worker._gpuCastersThisFrame = sunN;
 
     const screenScale = (this.worker._renderZoom || 1) * this.worker.lighting.shadowPixelScale();
@@ -223,7 +227,7 @@ export class PixiShadowMaps {
     batch.setTargetSpace(false, 0, 0, 1);
     this.sunMapDrew = false;
     if (this.worker._sunMapOn) {
-      if (sunOn && (sunN > 0 || this._volumesCast()) && this._drawSunMap(batch, gpu, sunN, screenScale, keyedRows)) {
+      if (sunOn && (sunN > 0 || this._volumesCast()) && this._drawSunMap(batch, gpu, sunN, screenScale, keyedRows, pieceRows)) {
         this.sunMapDrew = true;
       }
       this._clearSunMapIfEmpty();
@@ -235,7 +239,7 @@ export class PixiShadowMaps {
       if (stampN > 0) {
         // DX-SHADOW3D (F7): each lamp's casters into its tile of the lamps' map; the light pass takes each lamp out alone.
         // E-395: keyed stamp rows too.
-        lampMap.mapDrew = lampMap.draw(batch, gpu, stampN, keyedRows);
+        lampMap.mapDrew = lampMap.draw(batch, gpu, stampN, keyedRows, pieceRows);
       } else if ((lampMap.tileCount | 0) > 0) {
         // OL-5: lamps with tiles and no stamp row (no sprite caster in any lamp's reach): the volumes alone.
         lampMap.mapDrew = lampMap.drawVolumes(gpu);
@@ -328,7 +332,7 @@ export class PixiShadowMaps {
    * program (instancedSpriteShadow.vert.glsl turned by sunMapVertex), made on first use.
    * @returns {boolean} whether it drew
    */
-  _drawSunMap(batch, gpu, sunN, screenScale, keyedRows = false) {
+  _drawSunMap(batch, gpu, sunN, screenScale, keyedRows = false, pieceRows = false) {
     const shaders = this.worker._engineShaders;
     if (!(this.worker._useWebGpu ? shaders?.shadowWgsl : shaders?.shadowVert && shaders?.sunMapFrag)) return false;
     // Made here, to the margins the sun asks for now.
@@ -394,7 +398,9 @@ export class PixiShadowMaps {
     if (keyedRows && keyedMesh === null) return false;
     let rows = 0;
     if (keyedMesh !== null) {
-      const geometry = sunN > 0 ? this.worker.gpuCasterBatch.commitKeyedCasterRows(gpu.sun, sunN, GPU_KEYED_CASTER_FLOATS) : null;
+      const geometry = sunN > 0
+        ? this.worker.gpuCasterBatch.commitKeyedCasterRows(gpu.sun, sunN, GPU_KEYED_CASTER_FLOATS, null, pieceRows)
+        : null;
       if (geometry !== null) {
         keyedMesh.geometry = geometry;
         rows = geometry.instanceCount | 0;
@@ -511,7 +517,8 @@ export class PixiShadowMaps {
   /**
    * DX-SHADOW3D: a sun map pass's program as a Shader's options: 'map' (the map's cards, with their heights) or
    * 'mapColumns' (a render's columns into the map). GLSL on WebGL (sunMapVertex / sunMapColumnsVertex), WGSL on WebGPU
-   * (sunMapWgsl / sunMapColumnsWgsl).
+   * (sunMapWgsl / sunMapColumnsWgsl). DX-GPUANIM phase 6: the cards cast the pieces the CPU expanded from their roots'
+   * grounds (spriteShadowRowPieces); a piece casts no column.
    * @param {'map'|'mapColumns'} kind
    */
   sunShadowProgram(kind) {
@@ -519,10 +526,10 @@ export class PixiShadowMaps {
     const columns = kind === 'mapColumns';
     const name = columns ? 'sun-map-columns' : 'sun-map';
     if (this.worker._useWebGpu) {
-      const source = columns ? sunMapColumnsWgsl(shaders.shadowWgsl, SUN_MAP_COLUMNS) : sunMapWgsl(shaders.shadowWgsl);
+      const source = columns ? sunMapColumnsWgsl(shaders.shadowWgsl, SUN_MAP_COLUMNS) : sunMapWgsl(spriteShadowRowPiecesWgsl(shaders.shadowWgsl));
       return { gpuProgram: sunShadowGpuProgram(GpuProgram, source, 'mainFragMap', name, { maps: columns }) };
     }
-    const vertex = columns ? sunMapColumnsVertex(shaders.shadowVert, SUN_MAP_COLUMNS) : sunMapVertex(shaders.shadowVert);
+    const vertex = columns ? sunMapColumnsVertex(shaders.shadowVert, SUN_MAP_COLUMNS) : sunMapVertex(spriteShadowRowPieces(shaders.shadowVert));
     return { glProgram: glProgramFrom(PIXI.GlProgram, vertex, shaders.sunMapFrag, name) };
   }
 
@@ -700,7 +707,8 @@ export class PixiShadowMaps {
     const lut = this.worker.assets.texLut;
     const b = this.worker.entitiesBatch;
     const statics = b ? b.staticsMirror : null;
-    const src = this.worker.gpuCasterBatch ? this.worker.gpuCasterBatch.data : null;
+    // DX-GPUANIM phase 6 step 7: the rows the keyed commit wrote (piece roots' expanded into their layers').
+    const src = this.worker.gpuCasterBatch ? this.worker.gpuCasterBatch.keyedCasterRowsData : null;
     // E-549: an atlas without a frame that casts columns from a keyed row: no row to find.
     if (columns === null || !lut || !statics || !src || rows <= 0 || b.columnTextureCount === 0) return null;
     const F = columns.floats;

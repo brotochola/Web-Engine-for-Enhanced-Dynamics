@@ -297,6 +297,8 @@ function emitLayout(r, entities, rows, customLayers, keyedParticles) {
     lfCheckedByte: r.emitLfChecked.bytes > 0 ? r.emitLfChecked.byte : -1,
     // E-312: the change frames of the entities, keyed decorations and LiquidFun particles (-1: none).
     keyChangeByte: r.emitKeyChange.bytes > 0 ? r.emitKeyChange.byte : -1,
+    // DX-GPUANIM phase 6: the keyed piece roots' records (-1: none).
+    rootKeyedByte: r.emitRootKeyed.bytes > 0 ? r.emitRootKeyed.byte : -1,
     decoChangeByte: r.emitDecoChange.bytes > 0 ? r.emitDecoChange.byte : -1,
     lfChangeByte: r.emitLfChange.bytes > 0 ? r.emitLfChange.byte : -1,
     // W27: the Adobe emit's regions, -1 without them (no AdobeAnimComponent).

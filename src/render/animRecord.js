@@ -14,6 +14,9 @@
 
 import { clockFrame, clockUnits, fromHalf } from '../util/animationClock.js';
 
+/** Word 4's bit of a piece root's record (DX-GPUANIM phase 6): word 6's clip is then a global piece clip
+ * (pieceClipTable.js), whose layers the GPU expands. A sprite's start stays under 2^30. */
+export const ANIM_PIECE = 0x80000000;
 export const ANIM_RECORD = 0x80000000;
 export const ANIM_LOOP = 0x40000000;
 export const ANIM_START_MASK = 0x3fffffff;

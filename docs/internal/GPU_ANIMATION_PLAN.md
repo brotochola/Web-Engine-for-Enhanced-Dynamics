@@ -273,7 +273,9 @@ for Adobe willian). Consequences:
   layer is translucent collapses; the blended pass draws every layer in painter order.
 - **Casters and `staticsMirror`:** casters expand like the colour pass (`L_clip` instances): every layer casts, standing
   on the clip's `ground`. Measure whether one layer would be enough before cutting it down. Adobe today casts only the
-  piece with the largest y.
+  piece with the largest y. Built (phase 6 step 7): every layer casts, expanded by Pixi after the caps, which count
+  characters; one layer would not do for Adobe, and every layer cost +0.39 ms of the GTX 1650's shadow passes at 2 000
+  willians (R-2217).
 
 ### Ground, altitude and maps (the fork's final `.lpc` format)
 
@@ -597,6 +599,124 @@ measured, instead of new tables:
 - **Measure:** `preRenderEmitAdobeMicrobench` (no slower), and lpcCrowdScene on the CPU path (the baseline for phase 6).
 
 ### Phase 6 — pieces on the GPU (keyed) = E-145 + `.lpc`
+**In progress (2026-12-01, branch `dx/gpuanim-p6`).** Every step is committed: 1 and 3 (4980b911, 19d315e2, 9158a596),
+2, 4, 5 and 8 (c631af4e), 7 (570ed8d7) and 6 (d9d91cdf); the lit capture knobs ecaeed47; the record R-2217. Piece roots
+draw and cast on the GPU in keyed frames, on both backends, with shadows on and with GPU particle groups among them.
+- **The table** (`src/render/pieceClipTable.js`, its header is the layout): sections of the clip table every program
+  already binds (`uAnimClips`: no new binding), after the sheet clips; the header texel's z and w are the piece clips'
+  first texel and their count; indices are absolute. Piece clips 3 texels (timing words; first step, step count, most
+  layers; pivot box, zeros for `.lpc`), steps 2 a texel (first layer, count; steps that reuse a frame share layers), LUT
+  8 u16 a texel, layers 1 texel (texture | alpha u8 | form | GENERAL; P as i16 in 1/16 px or a side row; the anchor's
+  f32 bits), side rows 2 texels (A, P, alpha). rati.lpc: 272 KB; all its positions are on 1/16 px, 415 of 11 807 layers
+  are GENERAL.
+- **Step 1 (emit):** the root row's pose holds the root's position and body × component rotation, its statics the
+  root's scale, anchor, alpha and tint, its texture `PIECE_ROOT_TEXTURE` (0xffff, no frame: whatever reads the texture
+  and not the record draws nothing for it, and the opaque pass leaves its instances out); word 4 = start | loop |
+  `ANIM_PIECE` (bit 31), word 6 = `ANIM_RECORD` | global piece clip (`pieceClipBases`) | f16 rate; `qPieces` (u8) = the
+  clip's most layers; the emit's first result = the frame's piece instances (0: `qPieces` is stale). Marks: the emit
+  compares each root with what it last emitted (36 B an entity) and keeps the frame it was last one row in apart from
+  `K_CHANGE`'s (tests: `preRenderEmitPieceRoots.test.js`). CPU expansion stays for an entity that also draws a sprite, a
+  clip past 15 bits, one of more than 255 layers.
+- **Step 2 (the keyed pack, `gpuPack.c` `pack_keyed`'s `pieces` form):** the by-row stream is a **u32** a instance,
+  `row | layer << 24` (`spriteIndexed.js ROW_LAYER_SHIFT`), in every by-row frame. With `pieces` (the by-row exports'
+  last argument; the queue's optional `pieces` column, `GPU_PACK_COLUMNS`' last), a row whose pieces byte is L > 0 is L
+  instances (layers 0 to L - 1), each with the row's key and G-buffer words; a compile-time copy of the loop, so the
+  plain frames keep their code. **Instance capacity = the rows' capacity** (the slot stream, the G-buffer words, the
+  painter's depth denominator and `OPAQUE_MAX_ROWS` are sized by it already, so no memory moved): a root whose instances
+  do not fit is not drawn, bit 31 of the return says so, the batch warns once ("raise renderer.maxVisibleRenderables"),
+  its key still goes. Keyless keys stay keyBase + row ordinal; E-193 marks once a row. gpuPack.wasm 64 140 → 81 804 B
+  (five more copies of the pack), engine.wasm 395 033 → 412 699 B.
+- **Step 4 (shaders, `spriteIndexed.js` `PIECE_GLSL` / `PIECE_WGSL`):** in every by-row colour program
+  (`spriteIndexedVertex` with `poseBlock`, `spriteRowsWgsl`; the aux and opaque programs derive from them) a statics row
+  with `ANIM_PIECE` draws layer `aInstRow >> 24` of its clip: the clock as `weedAnimTex`, the frame by `clockFrame` or the
+  timing row and LUT, the step's layers, the layer's texture, alpha (times the root's byte), anchor and A (compact form or
+  side row); M = diag(sign s) A diag(|s|) is written as the base shader's turn times scale (A = R diag, so M is a turn
+  times a diagonal: its first column's length and direction), the offset (P − pivot box point)·s turned by the root's
+  pose. A clip the table lacks, no steps, or a layer past the step's count: no texture and no size, no quad. The base
+  `instancedSprite.vert.glsl` is untouched.
+- **Step 5:** the opaque kernels read the u32 row words (`opaque_keyed_rows` masks the row and copies the word;
+  `opaque_keyed_slots` takes the row words on a by-row frame, `rowsByte`, instead of the pack's index list, whose order is
+  rows, not instances); a root's instances fail its texture test, so they draw in the blended pass. The depth step needs
+  no change (instances ≤ capacity < denominator). The WebGPU opaque by-row program reads `array<u32>`.
+- **Step 8 (the handshake and the fallback), internal, no new public name:** three words of the keyed header
+  (`PIXI_KEYED_HEADER` in `wasmMemoryMap.js`, 7 → 10 words): `PIECES`, Pixi's piece clips while its entity batch can
+  expand roots (keyed by queue row, no GPU particle proxies: `setPieceClips`), and `ROOTS0`/`ROOTS1`, pre-render's piece
+  instances of the frame in that buffer. Pre-render calls `setEmitGpuPieces` each frame: on while `PIECES` equals its own
+  registry's count (`_emitPieceClips`), `FULL` is 0 and shadows are off (step 7). Pixi's `_uploadKeyed`: a frame with
+  roots draws keyed even in a pause; one it cannot draw keyed (a miss, a declined pack, not by row) keeps the frame before
+  on screen (`_keepKeyedFrame`: nothing uploaded, the last G-buffer word forms kept) and sets `FULL`, so pre-render
+  expands on the CPU until a keyed frame. The statics mirror: a piece record is no column candidate.
+- **Checked:** test:node 3911/3911, test:demos 156/156, `buildWasm --check` identical, ASan `gpuPack` (12 groups, new:
+  53 by-row pieces cases, 7 opaque cases) and `preRenderEmit` (new group: 9 cases, GPU pieces on/off/alternating,
+  overflow, a root with a sprite, bad clips) clean. New tests: `instancedSpriteKeyedPieces.test.js` (expansion, keys,
+  records, the drop, step 8's pause and kept frame, `setPieceClips`), the worker's handshake in
+  `preRenderEmitPieceRoots.test.js`, the by-row slots in `opaqueKeyedRowsWasm.test.js`.
+- **Pictures** (`compareCaptures --vs 9158a596`, the installed Chrome on the GTX 1650; the HEAD side is the CPU path):
+  lpcCrowdScene `characters=2000&keyed=1&still=1` **0 of 921 600 pixels differ** on WebGL and on WebGPU (pre-render's
+  queue 2 000 rows, Pixi 11 654 instances: the GPU path ran); `adobePieceCaptureScene` (new: willian and blue_character,
+  mirrored, stretched, turned and translucent roots, held frames) 404 (WebGL) and 478 (WebGPU) of 921 600 differ, at
+  most 2 of 255, on the stretched and turned willians: float32 rounding of the decomposed M on linearly filtered edges.
+  Bench knobs added: lpcCrowdScene `?still=1` (held clips, no walking) and `?backend=webgpu` (until then a WebGPU query
+  ran WebGL).
+- **Measured** (lpcCrowdScene `characters=N&zoom=0.05&keyed=1`, runPredatorAbab `--scene … --vs 9158a596 --fresh`, 3
+  pairs each, GTX 1650, STEP_MS − WAIT_MS, CPU path → GPU pieces):
+
+  | characters | queue rows | Pixi | pre-render | logic | drawn fps |
+  |---:|---:|---:|---:|---:|---:|
+  | 2 000 | 11 897 → 2 000 | 0.78 → 0.38 | 0.74 → 0.52 | 0.18 → 0.17 | 60.0 → 60.0 |
+  | 10 000 | 59 516 → 10 000 | 3.43 → 0.71 | 2.29 → 1.43 | 0.92 → 0.84 | 60.0 → 60.0 |
+  | 20 000 | 118 617 → 20 000 | 8.12 → 1.44 (−82 %, 3/3) | 4.03 → 2.58 | 1.09 → 1.10 | 59.6 → 60.1 |
+
+  The runner's verdict reads "FAIL (load)": the queue-size load key moves −83 %, which is the change itself.
+  preRenderEmitAdobeMicrobench (10 000 willians on the CPU path, wasm), main 5d88bd25 against this tree, 8 interleaved
+  pairs: 37.4 → 41.7 ms (**+12 %, 8/8**, the same checksum). It is step 1's (9158a596 against this tree, 4 pairs: 41.4
+  → 41.5 ms), and not its loop-invariant test: a build with the roots loop copied per mode (no GPU test in the CPU copy)
+  read +16 % (6/6), so it was reverted. Code layout is the suspect (phase 5 read this bench −8 % unexplained).
+- **Fixed (R-2216, ac0d402a):** that +12 % was TurboFan's register allocation, not code layout: the piece loop's wasm
+  is the same in both builds, but in emit_rows (~80 KB of machine code) step 1's live values moved the allocator's
+  choices and the loop went from 54 to 62 stack-slot loads a row. The pieces' optional columns (type, key, tiles, sort
+  key, shadow) now go in loops of their own after the piece loop (28 slot loads a row): 37.15 → 41.80 → 37.15 ms, a tie
+  with main (8 rounds, same checksum); Predator's sprite emit unchanged.
+- **Step 7 (casters, 570ed8d7):** `casters_keyed_scan` sends a GPU root (texture `PIECE_ROOT_TEXTURE`, pieces byte L)
+  as one keyed caster row, frame float `PIECE_CAST_LAYER0 + 256 L` and its turn (rotC, rotS) where a sprite's row has
+  its shadow offsets, so maxSun and a lamp's `maxShadowsPerLight` count characters, as the CPU path's one casting piece
+  did. With the header's `GPU_FLAG_PIECE_CASTERS`, Pixi's `commitKeyedCasterRows` writes it as L rows (layer j:
+  `PIECE_CAST_LAYER0 + j`) in growable rows of its own. The keyed caster programs (`PIECE_CAST_GLSL`/`WGSL`, sharing
+  the colour branch's clip-table read) cast every layer standing on the clip's ground (the root's position), turned with
+  the root: the sun's card lands each point by its x across the sun and its height above that ground; the lamps' card
+  strip takes, on each column, the rows at the heights the cards' rows take and the layer's point at each. Pre-render
+  leaves roots to the GPU with shadows on while the sun rows go keyed (`_piecesCastKeyed`); a frame whose rows still went
+  full (a caster with no key, a caster's own way) keeps last frame's shadows and backs off (60 frames, doubling to 3 840).
+  One layer would not do for Adobe (a piece is a part of the body); every layer costs the GTX 1650's shadow passes
+  +0.39 ms at 2 000 willians (sun map 1 989 → 37 118 instances, 0.222 → 0.556 ms; lamps 0.041 → 0.097 ms), and the
+  expanded caster rows 0.9 MB a frame more of uploads. Measured (R-2217, 3 pairs each, 3/3): Adobe lit 2 000, pre-render
+  1.721 → 0.639 ms, Pixi 1.822 → 1.236 ms; lpcCrowd lit 10 000, pre-render 3.034 → 1.603 ms, Pixi 2.256 → 1.724 ms.
+  Pictures: dxCaptureScene and particleCaptureScene 0 pixels on both backends; the lit scenes cast whole characters.
+- **Step 6 (proxies, d9d91cdf):** the entities batch records a frame's rows when its roots went as their layers and
+  maps a row to its first instance from the instances' row words (`instanceStarts`); `ProxyCollector.write` takes those
+  starts, so the groups split the chunks between characters, and `setPieceClips` no longer waits for the proxies to be
+  off. No scene draws GPU particles among piece characters: no picture.
+- **The CPU path's casters (f6c4db56, R-2219):** the owner's decision, the CPU path casts as the GPU path: every piece
+  stands on its root's ground, one caster a character. The emit gives a casting character's first row the height and
+  the rest the height negated (the caster lists and the stamp take one row a character), each row its offset from the
+  ground; `pack_piece_casters` stands the listed pieces on the ground (DX-CASTER code bit 21) and packs the characters'
+  other pieces after the sun rows; the full rows' cards cast them with the keyed form's code; Pixi expands a lamp's
+  stamp row of a character. A piece of alpha 0 casts nothing, as on the GPU. Maps against the GPU path (height and
+  opacity): lpc 0 texels, Adobe 1 to 6, both backends. Cost on lit CPU-path scenes: pre-render +13 % (Adobe 2 000) and
+  +21 % (lpc 10 000), Pixi +77 % and +83 % (a full caster row a piece).
+- **Open:** the CPU path in a scene (adobeAnimateScene, pre-render STEP_MS) before the merge; the CPU path's G-buffer in
+  frames with expanded roots (no G-buffer words: the face map draws nothing, the ids map is off, and its piece casters
+  carry no entity, so a character's own shadow paints it and its pixels shade flat: the canvases differ from the GPU
+  path's there, lpc 0.18 M and Adobe 0.46 M pixels, R-2219); the clock path with a
+  running rate is `weedAnimTex`'s, checked only by held clips here: film a moving crowd on both backends before the
+  merge; the Radeon. Shadows: an Adobe root's ground is its clip pivot, which willian at anchor (0.5, 1) puts about
+  73 px right of and 25 px below its feet (screen px at scale 0.5), so its shadow starts there (the .lpc format's ground
+  is the feet): the owner's call (a per-asset ground, or scenes anchoring at the feet). The expanded caster rows' upload
+  (a row a layer) could become a per-root row the shadow programs expand themselves; .lpc could cast its body layer
+  alone if the GPU time matters there.
+- **Handoff:** next is the owner's look at the lit pictures (`adobePieceCaptureScene ?lit=1`, `lpcCrowdScene
+  ?keyed=1&lit=1`, against f3523309) and the ground question above, then the open items.
+
 **Refined design (2026-11-30, after a map of the keyed pipeline).** What the code does today, and the order to build in:
 - **Today, in keyed frames:** a piece root's pieces are type-6 rows with `KEY_NONE`, so the keyed pack sends each as a
   keyless row (slot `keyBase + k`): every piece's statics go up every frame, diffed against whatever that slot held.

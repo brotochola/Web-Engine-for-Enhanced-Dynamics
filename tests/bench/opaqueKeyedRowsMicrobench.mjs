@@ -71,7 +71,9 @@ export async function setupOpaqueRows({ n = 250000, kind = 'bunny', frames = FRA
   const pose = alloc(Float32Array, n * 4);
   const slots = alloc(Float32Array, n);
   const tables = alloc(Float32Array, frames * 2 + 4);
-  pose.set(order);
+  // DX-GPUANIM phase 6: each slot's row word (row | layer << 24); a mixed frame has piece layers above some of its rows.
+  const rowWords = new Uint32Array(pose.buffer, pose.byteOffset, n);
+  for (let k = 0; k < n; k++) rowWords[k] = order[k] | (kind === 'mixed' && k % 13 === 0 ? (k % 5) << 24 : 0);
   for (let k = 0; k < n; k++) slots[k] = (order[k] * 7) % n;
   // E-569: the same order as the keyed pack's index list (u32), and room for the slot rows.
   const indices = alloc(Uint32Array, n);
@@ -85,7 +87,7 @@ export async function setupOpaqueRows({ n = 250000, kind = 'bunny', frames = FRA
   const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: 4, particlesByte, inverseByte: 0 });
   return {
     n, q, pack, texels, area, rows: pose.subarray(0, n), slots, outShared: pose.subarray(n, n * 4), tables,
-    ownRows: pose.slice(0, n), ownSlots: slots.slice(), out: new Float32Array(n * 3), cover: new Float64Array(1),
+    ownRows: rowWords.slice(), ownSlots: slots.slice(), out: new Float32Array(n * 3), cover: new Float64Array(1),
     // E-569: a bunny frame has no index list (slot k is queue row k), the others the painter's.
     indices: kind === 'bunny' ? null : indices, ownIndices: kind === 'bunny' ? null : indices.slice(), slotsShared,
   };

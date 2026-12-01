@@ -274,7 +274,7 @@ export function opaqueKeyedDepthWgsl(source, painter) {
  * (opaqueKeyedDepthWgsl's painter form): its one input is the row's draw slot (aInstPainter), and the slot's key and pose
  * are read first at that slot from the batch's slot and pose streams bound as storage (uOpSlots, uOpPoses), before the
  * program reads the statics by the key as the batch's own does. E-567: with `poseBlock` (a keyed frame drawn by queue row,
- * spriteIndexed.js spriteRowsWgsl), the pose stream holds each slot's queue row (a float), and the pose is read at that row
+ * spriteIndexed.js spriteRowsWgsl), the pose stream holds each slot's row word (a u32), and the pose is read at its row
  * from the queue's pose columns (uPoses: four blocks of `poseBlock` floats) as the batch's by-row program reads it.
  * @param {string} source
  * @param {{ poseBlock?: number }} [opts]
@@ -289,15 +289,17 @@ export function opaqueSlotsVertexWgsl(source, { poseBlock = 0 } = {}) {
     OPAQUE_WGSL);
   const statics = '@group(2) @binding(4) var<storage, read> uStatics: array<vec4<u32>>;\n';
   out = replaceOnce(out, statics, `${statics}// E-569: the batch's pose and slot streams, read at each row's draw slot.\n` +
-    `@group(2) @binding(5) var<storage, read> uOpPoses: ${block > 0 ? 'array<f32>' : 'array<vec4<f32>>'};\n` +
+    `@group(2) @binding(5) var<storage, read> uOpPoses: ${block > 0 ? 'array<u32>' : 'array<vec4<f32>>'};\n` +
     '@group(2) @binding(6) var<storage, read> uOpSlots: array<f32>;\n' +
     (block > 0
       ? `// E-567: the queue's pose columns (x, y, rotC, rotS), four blocks of ${block} floats.\n` +
         `@group(2) @binding(${POSES_BINDING}) var<storage, read> uPoses: array<f32>;\n`
       : ''), OPAQUE_WGSL);
   const row = '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n';
+  // DX-GPUANIM phase 6: a by-row slot's word is row | layer << 24 (spriteIndexed.js ROW_LAYER_SHIFT); the pass draws no
+  // piece layer (gpuPack.c leaves a root's instances out), so the row alone.
   const pose = block > 0
-    ? '  let weedPr = u32(uOpPoses[weedOpSlot] + 0.5);\n' +
+    ? '  let weedPr = uOpPoses[weedOpSlot] & 0xffffffu;\n' +
       `  let aInstXY = vec2<f32>(uPoses[weedPr], uPoses[weedPr + ${block}u]);\n` +
       `  let aInstRotCS = vec2<f32>(uPoses[weedPr + ${2 * block}u], uPoses[weedPr + ${3 * block}u]);\n`
     : '  let weedOpPose = uOpPoses[weedOpSlot];\n  let aInstXY = weedOpPose.xy;\n  let aInstRotCS = weedOpPose.zw;\n';

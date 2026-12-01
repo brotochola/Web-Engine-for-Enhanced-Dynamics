@@ -132,7 +132,7 @@ for (const [useWebGpu, byRow] of [[false, true], [true, false], [true, true]]) {
     // E-567: drawn by queue row, every pass's program reads the instance's row, its pose from the pose buffer.
     for (const mesh of [whole, ...entry.host.children]) {
       const program = useWebGpu ? mesh.shader.gpuProgram.vertex.source : mesh.shader.glProgram.vertex;
-      assert.equal(program.includes(useWebGpu ? '@location(1) aInstRow: f32,' : 'in float aInstRow;'), byRow, mesh.label);
+      assert.equal(program.includes(useWebGpu ? '@location(1) aInstRow: u32,' : 'in uint aInstRow;'), byRow, mesh.label);
       if (useWebGpu && byRow) assert.equal(mesh.shader.gpuProgram.layout[2].uPoses, 7, `${mesh.label}: the poses' binding`);
       assert.equal(mesh.shader.resources.uPoses === batch._poseSource, byRow, `${mesh.label}: the pose buffer`);
     }
