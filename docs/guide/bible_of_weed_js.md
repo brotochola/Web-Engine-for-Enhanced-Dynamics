@@ -2213,7 +2213,7 @@ static config = {
       enabled: true,
       dayCycle: { enabled: true, dayDurationMinutes: 8 },
       skyLight: 0.4,        // the sun's share that comes from the sky, the same on every face. Default 0.4.
-      shadowAngleOffset: 0, // the sun on the camera's side: with the default a camera only ever sees walls against the light
+      shadowAngleOffset: 0, // degrees; the sun on the camera's side: with the default (180) a camera only ever sees walls against the light
       maxElevation: 60,     // degrees at noon on a day cycle. Default 90: overhead, and no wall gets any sun then.
     },
   },

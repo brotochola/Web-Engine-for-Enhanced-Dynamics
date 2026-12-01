@@ -213,7 +213,7 @@ export function sceneCode(s) {
   out.push('');
   out.push('create() {');
   if (s.sunHeight !== 90) out.push(line(2, `Sun.maxElevation = ${num(s.sunHeight, 0)};`, 'how high the sun climbs at noon'));
-  if (s.sunTurn !== 0) out.push(line(2, `Sun.shadowAngleOffset = Math.PI + ${num(s.sunTurn * Math.PI / 180, 3)};`, 'its path turned'));
+  if (s.sunTurn !== 0) out.push(line(2, `Sun.shadowAngleOffset = ${num(180 + s.sunTurn, 3)};`, 'its path turned'));
   out.push(line(2, `Sun.setTimeOfDay(${num(s.hour)});`, 'direction, height, intensity and colour'));
   if (s.intensity !== 1) out.push(line(2, `Sun.intensity *= ${num(s.intensity)};`));
   out.push('}');

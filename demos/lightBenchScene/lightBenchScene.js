@@ -470,7 +470,7 @@ export class LightBenchScene extends Scene {
   /** Sun.setTimeOfDay for the hour, on the path the panel turned and raised, its intensity scaled. */
   _applySun() {
     Sun.maxElevation = this._sunHeight;
-    Sun.shadowAngleOffset = Math.PI + this._sunTurn * DEG;
+    Sun.shadowAngleOffset = 180 + this._sunTurn;
     Sun.setTimeOfDay(this._hour);
     if (this._intensity !== 1) Sun.intensity = Sun.intensity * this._intensity;
   }

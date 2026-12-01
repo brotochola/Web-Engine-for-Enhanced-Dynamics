@@ -3228,6 +3228,10 @@ export interface SunInitConfig {
    * it faces; the rest depends on where the surface looks. 0 to 1, default 0.4 ({@link Sun.skyLight}).
    */
   skyLight?: number;
+  /**
+   * Degrees the sun's path is turned about the vertical, any number (continuous, like `angle` and `elevation`). Default 180:
+   * the southern hemisphere's path; 0 puts the sun on the camera's side ({@link Sun.shadowAngleOffset}).
+   */
   shadowAngleOffset?: number;
   /**
    * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
@@ -3279,6 +3283,7 @@ export declare class Sun {
    */
   static get skyLight(): number;
   static set skyLight(value: number);
+  /** The sun's path turned about the vertical, in degrees, any number: 180 by default (lighting.sun.shadowAngleOffset); 0 puts the sun on the camera's side. */
   static get shadowAngleOffset(): number;
   static set shadowAngleOffset(value: number);
   /**
