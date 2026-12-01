@@ -44,7 +44,7 @@ import { GpuParticles } from '../core/gpuParticles.js';
 import { Tween, tweenBufferBytes } from '../core/tween.js';
 import {
   SUN_DEFAULTS,
-  LAYER_DEFAULTS,
+  DEFAULT_MAX_ITEMS_PER_LAYER,
   DEFAULT_LAYERS,
   LIGHTING_DEFAULTS,
   PRE_RENDER_DEFAULTS,
@@ -811,7 +811,7 @@ export function customLayerQueueSpecs() {
     if (!meta || meta.builtIn || !meta.hasRenderQueue || meta.id === Layer.entitiesId) continue;
     if (!Layer.getById(meta.id)) continue;
     // ySort: Pixi sorts the layer's rows by their keys (its painter state is laid out with its queues).
-    out.push({ layerId: meta.id, maxItems: meta.maxItems || LAYER_DEFAULTS.maxItemsPerLayer, ySort: meta.ySorting === true });
+    out.push({ layerId: meta.id, maxItems: meta.maxItems || DEFAULT_MAX_ITEMS_PER_LAYER, ySort: meta.ySorting === true });
   }
   return out;
 }

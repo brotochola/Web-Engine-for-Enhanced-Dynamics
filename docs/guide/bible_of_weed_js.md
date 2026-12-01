@@ -849,7 +849,7 @@ static config = {
 };
 ```
 
-If `fragment` contains `/` or `.` it's treated as a direct URL (backward compat), but prefer named assets.
+A string `fragment` names an entry of `assets.shaders`; a file path as a string is not accepted (the `{ webgl, webgpu }` map holds the paths itself).
 
 Layers **without** a `shader` block are one instanced sprite batch at their own zIndex. With `ySorting`, they share ENTITIES' CPU painter (`orderPainterSlots` + one blend). Layers **with** a `shader` use the two-RT pipeline (density pass + fragment shader post-process).
 

@@ -14,26 +14,24 @@ export const RENDERER_BACKEND_WEBGPU = 'webgpu';
 /** DX-BACKENDAUTO: WebGPU where it works, WebGL where it does not (resolveAutoRendererBackend, before the workers start). */
 export const RENDERER_BACKEND_AUTO = 'auto';
 
-export const Y_SORT_CPU = 'cpu';
-
 export function errorYSortInvalid(value) {
-  return `WeedJS: config.renderer.ySort must be true, "cpu", or false. Got ${JSON.stringify(value)}. Using false.`;
+  return `WeedJS: config.renderer.ySort must be true or false. Got ${JSON.stringify(value)}. Using false.`;
 }
 
 /**
- * CPU painter when on.
+ * The painter (by foot Y) when on.
  * @param {unknown} value
- * @returns {false|'cpu'}
+ * @returns {boolean}
  */
 export function normalizeYSort(value) {
   if (value === undefined || value === null || value === '' || value === false) return false;
-  if (value === true || value === Y_SORT_CPU) return Y_SORT_CPU;
+  if (value === true) return true;
   console.error(errorYSortInvalid(value));
   return false;
 }
 
 export function ySortEnabled(mode) {
-  return mode === Y_SORT_CPU || mode === true;
+  return mode === true;
 }
 
 export const PACK_GPU_SPRITES_PRERENDER = 'preRender';

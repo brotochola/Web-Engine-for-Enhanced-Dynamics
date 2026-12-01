@@ -80,7 +80,6 @@ import { PROXY_CAMERA, PROXY_MAX_ENTRIES, ProxyCollector, bindProxyHalves, proxy
 import {
     PRE_RENDER_DEFAULTS,
     LIGHTING_DEFAULTS,
-    resolvePreRenderInterpolation,
     CAMERA_TYPES,
     DECORATION_Y_SORT_SCALE,
     ENTITY_GLOW_SORT_BIAS,
@@ -2141,7 +2140,7 @@ class PreRenderWorker extends AbstractWorker {
         const interpRaw = preRenderConfig.interpolation !== undefined
             ? preRenderConfig.interpolation
             : PRE_RENDER_DEFAULTS.interpolation;
-        this.interpolatePhysicsPose = resolvePreRenderInterpolation(interpRaw);
+        this.interpolatePhysicsPose = interpRaw === true;
         this.skipCull = preRenderConfig.skipCull === true;
 
         // Store counts

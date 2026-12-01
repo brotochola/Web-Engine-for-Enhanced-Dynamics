@@ -1017,8 +1017,10 @@ export const CAMERA_DEFAULTS = Object.freeze({
 // LAYER DEFAULTS
 // ============================================================================
 
+/** A custom layer's render queue rows when its config sets no maxItems. */
+export const DEFAULT_MAX_ITEMS_PER_LAYER = 5000;
+
 export const LAYER_DEFAULTS = Object.freeze({
-  maxItemsPerLayer: 5000,
   resolution: 1.0,
   alpha: 1.0,             // mutable at runtime via layer.alpha = v (SAB + Atomics)
   blendMode: BLEND_MODES.NORMAL,
@@ -1084,13 +1086,6 @@ export const PRE_RENDER_DEFAULTS = Object.freeze({
    */
   adobeTablesMB: 4,
 });
-
-/** @param {boolean|null|undefined} value */
-export function resolvePreRenderInterpolation(value) {
-  if (value === true) return true;
-  if (value && typeof value === 'object') return value.mode === 'interpolate';
-  return false;
-}
 
 // ============================================================================
 // NAVIGATION DEFAULTS
