@@ -186,13 +186,13 @@ All three branches are committed, their suites green (test:node and test:demos, 
   the owner's corrections: no backwards compatibility and no fallbacks (RETIRED_CONFIG_KEYS deleted, the G-buffer
   pass-per-target path deleted, removed values throw at load), `preRender.skipCull` kept as an override (null =
   automatic: skip while the unturned camera's cull box holds the world; true/false force), the inline
-  `{ webgl, webgpu }` shader map kept. **Waits for the owner's OK on the key list before any merge** (asked
-  2026-12-01; he answered "ok!" to the summary: confirm it is the key list's OK). Decided by the owner (2026-12-01):
+  `{ webgl, webgpu }` shader map kept. **The owner OK'd the key list (2026-12-01: "sí a todo"),
+  maxLights's proposal below included**: step0 and step1d may merge once their suites run green on the merged tree. Decided by the owner (2026-12-01):
   `sun.shadowAngleOffset` stays continuous, in degrees like every other angle (default 180; not `hemisphere`, since the
-  light bench and checkScene turn it freely): to do on step0. Open: `lighting.maxLights` counts the lights visible in
+  light bench and checkScene turn it freely): to do on step0. Decided too, to do on step0: `lighting.maxLights` counts the lights visible in
   one frame, not the scene's; today any value up to the light-data texture's width (one column a light: 8192 or 16384)
   works, and what grows with it is memory (the wall rows, maxLights × maxPolygonVertices: about 11 MB at bichosScene's
-  3 748), not per-frame work (the loops walk live lights). Proposed now: automatic = LightEmitter pool + maxFlashes
+  3 748), not per-frame work (the loops walk live lights). So: automatic = LightEmitter pool + maxFlashes
   with no cap but the GPU's texture, the key an override to save memory (the 256 cap proposed first was wrong: the owner
   wants no hard limit that stops a test of the most lights).
 - **`dx/onepath-step1d`** (off step0's tip, 8 commits): keyed never falls to split frames because of capacity. Glow rows
@@ -211,7 +211,9 @@ All three branches are committed, their suites green (test:node and test:demos, 
 **Next, in order:**
 1. A fresh review of step1a's round 2 (the SAME chain is correctness-sensitive), a film of a moving keyed scene on both
    backends, and a trace of typical to find round 2's +0.2-0.35 ms; pan's +0.1 ms.
-2. Merge step1a into dx/onepath-sprites (no API change); step0 and step1d after the owner's OK on the key list.
+2. On step0: `shadowAngleOffset` in degrees and `maxLights` automatic (both decided above); then merge step0, step1d
+   and step1a into dx/onepath-sprites (the owner OK'd the API), suites green on the merged tree; the first sitting on
+   it watches step1d's load checks in a real browser.
 3. Step 1's third bullet: one keyed kernel, run by pre-render or Pixi as `packGpuSprites` / `sortSprites` choose
    (defaults Pixi), on top of step1a (it touches the same files: never in parallel with step1a's fixes). Measure: the
    same sitting with A = `?pack=preRender` now meaning pre-render running the keyed kernel.
