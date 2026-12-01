@@ -2996,10 +2996,9 @@ class Scene {
     const dayCycleConfig = this.config.lighting?.sun?.dayCycle;
     if (!dayCycleConfig?.enabled) return;
 
-    const speed = dayCycleConfig.speed || 1;
     const dayDurationMinutes = dayCycleConfig.dayDurationMinutes || 1440;
 
-    Sun.advanceTime(deltaTime, speed, dayDurationMinutes);
+    Sun.advanceTime(deltaTime, 1, dayDurationMinutes);
   }
 
   createKeyIndexMap() {

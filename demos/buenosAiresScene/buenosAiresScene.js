@@ -254,7 +254,7 @@ export class BuenosAiresScene extends Scene {
       sun: {
         enabled: true, angle: 135, elevation: 40, intensity: 1, color: 0xfff4e0, shadowAlpha: 0.5, startHour: START_HOUR,
         shadowAngleOffset: 0, maxElevation: 60, skyLight: 0.5,
-        dayCycle: { enabled: DAY_MINUTES > 0, speed: 1, dayDurationMinutes: DAY_MINUTES || 8 },
+        dayCycle: { enabled: DAY_MINUTES > 0, dayDurationMinutes: DAY_MINUTES || 8 },
         night: { intensity: 0, color: 0x5473f2, from: 0.4, to: 0.1 },
       },
     },
