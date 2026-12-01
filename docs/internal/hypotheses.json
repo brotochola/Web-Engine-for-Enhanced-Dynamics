@@ -27232,7 +27232,8 @@
         "R-2214",
         "R-2215",
         "R-2216",
-        "R-2217"
+        "R-2217",
+        "R-2218"
       ]
     },
     {
@@ -47713,6 +47714,15 @@
       "title": "DX-GPUANIM phase 6 steps 7 and 6: piece roots cast their layers' shadows on the GPU (pre-render -44 to -66 %, Pixi -22 to -36 %, 3/3) and GPU particle groups find their instance",
       "verdict": "kept",
       "text": "DX-GPUANIM phase 6 steps 7 and 6 (570ed8d7, d9d91cdf; tools ecaeed47). Piece roots now cast on the GPU: the keyed caster scan sends a root as one row (its root code with its layer count, its turn in the last two floats), so maxSun and a lamp's maxShadowsPerLight count characters; Pixi's keyed caster commit expands it into a row a layer; the sun and lamp map programs cast every layer standing on the clip's ground (the root's position), turned with the root. Pre-render leaves roots to the GPU with shadows on while the sun rows go keyed; a frame whose rows still went full keeps last frame's shadows and backs off (60 frames, doubling to 3 840). Step 6: GPU particle groups among the entities take their row's first instance, so Pixi expands roots with proxies on too.\n\nNumbers (f3523309, the CPU path, against this tree; runPredatorAbab --fresh, 3 pairs, installed Chrome on the GTX 1650, STEP_MS - WAIT_MS):\n- adobePieceCaptureScene lit=1&characters=2000&zoom=0.18: pre-render 1.721 -> 0.639 ms (-58 to -66 %, 3/3), Pixi 1.822 -> 1.236 ms (-25 to -36 %, 3/3), queue 36 237 -> 2 000.\n- lpcCrowdScene keyed=1&lit=1&characters=10000&zoom=0.05: pre-render 3.034 -> 1.603 ms (-44 to -49 %, 3/3), Pixi 2.256 -> 1.724 ms (-22 to -26 %, 3/3), queue 54 808 -> 10 000.\n- GPU, glFrameRecorder --gpu-draws (the Adobe scene; keyedCasters=0 the CPU side): sun map 1 989 -> 37 118 instances, 0.222 -> 0.556 ms; lamps' map 179 -> 3 174, 0.041 -> 0.097 ms; all draws 3.670 -> 4.043 ms a frame; buffer uploads 460 -> 1 373 KB a frame (the expanded caster rows).\n\nOne layer would not be enough for Adobe (a piece is a part of the body; the CPU path's feet piece showed only the feet), and every layer costs +0.39 ms of the GTX 1650's shadow passes at 2 000 willians against -1.08 ms pre-render and -0.59 ms Pixi: kept every layer. For .lpc, layer 0 (the body) alone would carry the silhouette: a possible cut-down if the GPU time matters there.\n\nPictures (compareCaptures --vs f3523309): dxCaptureScene (default, animated=1, hour=22, with the lamps' map) and particleCaptureScene 0 pixels differ on WebGL and WebGPU. The lit piece scenes cast whole characters where the CPU path cast one piece, the same picture on both backends. With the Adobe willian at anchor (0.5, 1) the clip's ground (the box's bottom centre) lies about 73 px right of and 25 px below its feet (screen px at scale 0.5), so its shadow starts that far from the feet: the plan's ground is the pivot, which this anchor does not put under the feet (the .lpc format's ground is the feet). A turned root casts its layers turned; parts turned below the ground line flatten onto it.\n\nVerdict: kept. Why: the CPU path's rows go (-82 to -94 % queue) and both CPU workers drop 22-66 % in every pair, for 0.4 ms of GPU shadow passes."
+    },
+    {
+      "id": "R-2218",
+      "date": "2026-12-01",
+      "time": "02:47",
+      "timeFrom": "recorded",
+      "title": "Phase 6 pre-merge verification: films, Radeon pictures, CPU-path and Predator guards",
+      "verdict": "passed",
+      "text": "Pre-merge verification of phase 6 (GPU piece expansion and GPU piece shadows) on dx/gpuanim-p6, HEAD 5663417e.\n\nFilms (filmScene, side by side, left CPU path 9158a596, right this tree, GTX 1650 Chrome, muted): lpcCrowdScene characters=2000 keyed=1 walking, WebGL and WebGPU, and characters=150 zoom=3. Mean luma per frame matches (31.95 vs 31.96; maxFrameDelta 0.18 of 255 against 0.21 on the CPU side): no flicker, no missing frames, pieces attached. adobeAnimateScene has no keyed knob (packGpuSprites is commented out in its config), so its keyed path is covered by adobePieceCaptureScene stills only.\n\nRadeon (compareCaptures --channel chromium, WebGL and WebGPU): lpcCrowdScene still=1 keyed=1 vs 9158a596 0 of 921600 pixels (both); dxCaptureScene and particleCaptureScene vs 5d88bd25 0 pixels (both); adobePieceCaptureScene vs 9158a596 414 (WebGL) and 402 (WebGPU) pixels, max delta 2 (the GTX 1650 read 404 and 478, same float32 rounding on edges). Lit scenes differ by design (whole characters cast shadows, was one blob each): lpc lit 619290 / 622177, adobe lit 710962 / 713153 pixels.\n\nGuards, 5d88bd25 vs HEAD, 4 pairs, headed Chrome, AC power: adobeAnimateScene (default, CPU path, adobeCharacters=20000, --camera-zoom min) pre-render STEP_MS - WAIT_MS 7.248 -> 7.200 ms (+0.0 %, 2/4 worse, cv 3/2 %), Pixi 2.836 -> 2.816 ms, NEUTRAL. Predator (keyed, 16 380 bodies) pre-render 1.653 -> 1.622, Pixi 1.051 -> 0.976, all workers below the 6 ms floor, NEUTRAL, presented 60.0 -> 60.0."
     }
   ],
   "leads": [
