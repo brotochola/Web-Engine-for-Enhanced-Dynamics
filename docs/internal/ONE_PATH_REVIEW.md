@@ -150,10 +150,22 @@ The newcomer's review of every rendering knob: RENDER_KNOBS_REVIEW.md#DX-ONEPATH
    G-buffer item of DX-GPUANIM phase 6), their tests and kernel exports.
 4. **API (the owner's OK at the merge):** `renderer.indexedSprites` and `renderer.keyedPosesByRow` go;
    `packGpuSprites` and `sortSprites` stay as worker choices (above). Load errors (owner, 2026-12-01): more than 255 layers
-   in a frame, more than 32 768 piece clips, an entity with both a sprite and a piece character (a child GameObject
+   in a frame (a clip frame's piece layers; the scene's own layers stop at `Layer.MAX_LAYERS`, 16, also a load error
+   since step 1 — the owner: "255 of anything is more than enough"), more than 32 768 piece clips, an entity with both a sprite and a piece character (a child GameObject
    instead); at most 1 048 575 entities (keyed statics hold entities + queue rows: 2.8 M on WebGPU, 4.2 M on WebGL).
-5. **A big cast** (lpcCrowdScene `?variety=N`, 2026-12-01): 29 different `.lpc` characters draw at 60 fps; past about
-   38 the scene registers more than 255 spritesheets (an 8-bit id; each `.lpc` registers several); 81 do not fit an
-   8192 atlas. The 32 768 piece clips limit never bites first. Next: why an `.lpc` takes several sheet ids, wider ids or
-   several atlas pages, and the largest atlas each GPU takes (16384 a side: 1 GB RGBA8 before mips and the twin maps).
+5. **A big cast** (lpcCrowdScene `?variety=N`, R-2221, 2026-12-01): 20 000 characters of 38 kinds draw at 60 fps on both
+   GPUs. The walls, in order: `adobeTablesMB` (about 7 kinds; sized by itself since step 0), a 4096 atlas (about 20), 255
+   sheet ids (about 34: an `.lpc` registers about 7.6, 6.6 of them the bigAtlas's chunk sheets), the 16-bit global frame
+   id (about 38: an `.lpc` brings about 1 700 piece frames; past 65 535 it is a load error since step 1, no longer a
+   silent wrap). By pixels alone (maps shared): about 80 kinds in an 8192 atlas, about 320 in 16384 (about 1.4 GiB of
+   VRAM with mips; WebGL takes 16384 on both GPUs, WebGPU since step 1 asks `maxTextureDimension2D`). Unbaked, packing
+   is the start-up's wall (78 of 86 s at 38 kinds; lpcCrowdScene `?baked=1` loads in about 8 s).
+   **The owner's decision (2026-12-01): do both, after the steps above:**
+   - **one sheet id per `.lpc`**: the bigAtlas's chunks are not registered as sheets of their own; the sheet id stays 8
+     bits (255 sheets then hold about 250 kinds);
+   - **wider frame ids**: the global frame id grows past 16 bits (the four places: `pieceTextureId` Uint16Array, the
+     piece-layer word's bits 0-15, preRenderEmit's `ptex`, the keyed codes in gpuQueueLayout; and the sprites' texture
+     ids, which share the 65 535 error), so the atlas's size is the only wall left.
+   Not wanted: wider sheet ids, paged atlases (several atlas pages). Packing each `.lpc` as one block (one rect, not
+   about 1 700) goes with the first item if the start-up still matters unbaked.
 6. Then the other doubles above, one by one.
