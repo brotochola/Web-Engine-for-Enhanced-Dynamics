@@ -114,14 +114,28 @@ packed and uploaded though nothing moved), +2.2 to +2.9 ms when half the rows ch
 frame) and +3.4 to +3.7 ms with y-sort (Pixi's painter); and churn costs the GPU 18 to 32 % more. Those three are
 fixed inside keyed before anything is deleted.
 
-### The plan (proposal: the owner decides)
+### The plan (the owner said yes to this order, 2026-12-01)
+
+**The owner's rule for knobs (2026-12-01):** a knob that chooses *who runs* the same code is good (one wasm kernel,
+imported by pre-render or by Pixi: a dev whose Pixi is busy with shaders moves the pack or the sort to pre-render); a
+knob that chooses a slower or older *format* goes. `packGpuSprites` and `sortSprites` stay as worker choices, both
+producing keyed frames from one kernel; the defaults stay on Pixi (after keyed, pre-render is still the slowest worker
+in every case: ysort 6.56 against 4.58 ms, churn 6.09 against 4.38, still 2.83 against 1.87, GTX).
+The newcomer's review of every rendering knob: RENDER_KNOBS_REVIEW.md#DX-ONEPATH.
+
+0. **Quick cleanups** (RENDER_KNOBS_REVIEW.md, items 1-4): the format and diagnostic switches, dead keys, aliases and
+   renames; then `preRender.adobeTablesMB` sized from the compiled assets (today's 4 MB holds about 7 `.lpc`
+   characters and the rest silently do not draw), and the capacity knobs that can size themselves.
 
 1. **Keyed with no worse case** (internal, no API change):
    - still: a frame whose rows and poses are the frame before's reuses Pixi's last pack and upload, and only moved
      poses go up (the poses keyed like the statics);
    - churn: past the share of changed rows where the scatter costs more, the statics table is rewritten by key range
      (one contiguous upload) instead of scattered: still keyed, no CPU fallback;
-   - ysort: pre-render sorts (as its painter did) and hands Pixi the order, so the sort leaves Pixi's thread.
+   - one keyed kernel either worker runs: `packGpuSprites` and `sortSprites` choose the worker (the packer must know what
+     the GPU holds: Pixi's DRAWN/SINCE handshake already tells pre-render), defaults on Pixi;
+   - keyed never falls to split frames silently: count glow rows from the LightEmitter pool, ask the GPU its limits
+     (maxStorageBufferBindingSize, MAX_TEXTURE_SIZE), and an overflow is a load error.
 2. **The CPU's remaining reasons, inside keyed:**
    - custom and render-target layers: their rows carry their entity's key and read the same statics table (a by-row
      batch per layer, screen space for render targets; the 'add' glow batch the same);
@@ -134,8 +148,12 @@ fixed inside keyed before anything is deleted.
 3. **Delete**, one commit a path: the pre-render pack and painter, split frames, indexed frames without keys, the
    pose-stream keyed form, plain sprite rows (after 2's layers), the CPU piece expansion (with it the CPU path's
    G-buffer item of DX-GPUANIM phase 6), their tests and kernel exports.
-4. **API (the owner's OK):** `preRender.packGpuSprites`, `preRender.sortSprites` (ySort alone decides),
-   `renderer.indexedSprites` and `renderer.keyedPosesByRow` go. Load errors (owner, 2026-12-01): more than 255 layers
+4. **API (the owner's OK at the merge):** `renderer.indexedSprites` and `renderer.keyedPosesByRow` go;
+   `packGpuSprites` and `sortSprites` stay as worker choices (above). Load errors (owner, 2026-12-01): more than 255 layers
    in a frame, more than 32 768 piece clips, an entity with both a sprite and a piece character (a child GameObject
    instead); at most 1 048 575 entities (keyed statics hold entities + queue rows: 2.8 M on WebGPU, 4.2 M on WebGL).
-5. Then the other doubles above, one by one.
+5. **A big cast** (lpcCrowdScene `?variety=N`, 2026-12-01): 29 different `.lpc` characters draw at 60 fps; past about
+   38 the scene registers more than 255 spritesheets (an 8-bit id; each `.lpc` registers several); 81 do not fit an
+   8192 atlas. The 32 768 piece clips limit never bites first. Next: why an `.lpc` takes several sheet ids, wider ids or
+   several atlas pages, and the largest atlas each GPU takes (16384 a side: 1 GB RGBA8 before mips and the twin maps).
+6. Then the other doubles above, one by one.
