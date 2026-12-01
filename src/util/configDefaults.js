@@ -611,7 +611,7 @@ export const LOGIC_DEFAULTS = Object.freeze({
 
 export const RENDERER_DEFAULTS = Object.freeze({
   /**
-   * 'webgl', 'webgpu' or 'auto' (WebGPU where the browser gives an adapter and every look has a WGSL version). null
+   * 'webgl' or 'webgpu'. null
    * (unset, DX-BACKENDDEFAULT): WebGL, or WebGPU when the scene needs it (a layer with a compute shader, or a look shader
    * with only a WGSL version), said in one console line; the scene's init decides (resolveDefaultRendererBackend). Compute
    * layers require WebGPU: 'webgl' with one throws.

@@ -11,9 +11,6 @@ import { pointwiseProblem } from './pointwisePass.js';
 
 export const RENDERER_BACKEND_WEBGL = 'webgl';
 export const RENDERER_BACKEND_WEBGPU = 'webgpu';
-/** DX-BACKENDAUTO: WebGPU where it works, WebGL where it does not (resolveAutoRendererBackend, before the workers start). */
-export const RENDERER_BACKEND_AUTO = 'auto';
-
 export function errorYSortInvalid(value) {
   return `WeedJS: config.renderer.ySort must be true or false. Got ${JSON.stringify(value)}. Using false.`;
 }
@@ -120,18 +117,18 @@ export function detectShaderDialectFromSource(source) {
 
 /**
  * @param {unknown} value
- * @returns {'webgl'|'webgpu'|'auto'|null} 'auto', and null for unset (undefined, null or ''), until the scene's init
- *   resolves them (resolveAutoRendererBackend, resolveDefaultRendererBackend); a check that meets null takes WebGL's side
+ * @returns {'webgl'|'webgpu'|null} null for unset (undefined, null or ''), until the scene's init resolves it
+ *   (resolveDefaultRendererBackend); a check that meets null takes WebGL's side
  */
 export function normalizeRendererBackend(value) {
   if (value === undefined || value === null || value === '') {
     return null;
   }
-  if (value === RENDERER_BACKEND_WEBGL || value === RENDERER_BACKEND_WEBGPU || value === RENDERER_BACKEND_AUTO) {
+  if (value === RENDERER_BACKEND_WEBGL || value === RENDERER_BACKEND_WEBGPU) {
     return value;
   }
   throw new Error(
-    `WeedJS: config.renderer.backend must be "webgl", "webgpu" or "auto". Got "${value}". Set renderer.backend on the scene.`
+    `WeedJS: config.renderer.backend must be "webgl" or "webgpu" (or unset). Got "${value}". Set renderer.backend on the scene.`
   );
 }
 
@@ -139,7 +136,7 @@ const LOOK_BOTH = Object.freeze({ wgsl: true, glsl: true });
 const LOOK_NEITHER = Object.freeze({ wgsl: false, glsl: false });
 
 /**
- * DX-BACKENDAUTO, DX-BACKENDDEFAULT: the versions a layer's look shader (its shader.fragment: an asset name, a path, or
+ * DX-BACKENDDEFAULT: the versions a layer's look shader (its shader.fragment: an asset name, a path, or
  * { webgl, webgpu }) comes in: a map's webgpu and webgl entries, or a path's by its end (.wgsl; .frag, .vert, .glsl); a
  * path that says neither is read and told by its source (neither when it cannot be fetched). No look: both.
  * @returns {Promise<{ wgsl: boolean, glsl: boolean }>}
@@ -175,58 +172,9 @@ async function fetchShaderText(path) {
 }
 
 /**
- * DX-BACKENDAUTO: renderer.backend 'auto' resolved before the workers start (the renderer's GPU is theirs): 'webgpu' when
- * the browser gives a WebGPU adapter and every layer's look shader has a WGSL version, else 'webgl' with one console
- * warning that says why. A compute layer requires WebGPU: without it the scene fails naming that layer.
- * @param {object} config the scene's config (renderer.backend 'auto')
- * @param {object} [shaderAssets] the scene's shader assets (static assets.shaders: a path or { webgl, webgpu } a name)
- * @param {{ gpu?: object|null, fetchText?: (path: string) => Promise<string>, warn?: (message: string) => void }} [env]
- *   navigator.gpu, a fetch of a shader's text and the warning's sink (tests pass their own)
- * @returns {Promise<'webgl'|'webgpu'>}
- */
-export async function resolveAutoRendererBackend(config, shaderAssets = {}, env = {}) {
-  const gpu = 'gpu' in env ? env.gpu : globalThis.navigator?.gpu;
-  const fetchText = env.fetchText ?? fetchShaderText;
-  const warn = env.warn ?? ((message) => console.warn(message));
-  const layers = config?.layers || {};
-  const names = Object.keys(layers);
-  let why = null;
-  if (!gpu || typeof gpu.requestAdapter !== 'function') {
-    why = 'this browser has no WebGPU';
-  } else {
-    let adapter = null;
-    try {
-      adapter = await gpu.requestAdapter();
-    } catch {
-      adapter = null;
-    }
-    if (!adapter) why = 'the browser gave no WebGPU adapter';
-  }
-  if (why === null) {
-    for (const name of names) {
-      for (const pass of lookPassesOf(layers[name]?.shader)) {
-        if ((await lookVersions(pass.fragment, shaderAssets, fetchText)).wgsl) continue;
-        why = `layer "${name}"'s look shader has no WGSL version`;
-        break;
-      }
-      if (why !== null) break;
-    }
-  }
-  if (why === null) return RENDERER_BACKEND_WEBGPU;
-  const compute = names.find((name) => layers[name]?.shader?.compute);
-  if (compute !== undefined) {
-    throw new Error(
-      `WeedJS: Layer "${compute}" uses a compute shader, which requires WebGPU, and renderer.backend "auto" cannot draw with WebGPU here: ${why}.`
-    );
-  }
-  warn(`WeedJS: renderer.backend "auto" draws with WebGL: ${why}.`);
-  return RENDERER_BACKEND_WEBGL;
-}
-
-/**
  * DX-BACKENDDEFAULT: renderer.backend left unset resolved before the workers start (the renderer's GPU is theirs):
  * 'webgl', unless the scene needs WebGPU: a layer with a compute shader, or a layer's look shader with a WGSL version and
- * no GLSL one (told by path, then by source, as 'auto' tells them). Then 'webgpu', with one console line that says why.
+ * no GLSL one (told by path, then by source). Then 'webgpu', with one console line that says why.
  * WebGL draws as fast or faster in the owner scenes on a GTX 1650, and in the fill-heavy ones on a Radeon iGPU (R-2082).
  * No adapter is asked for: a scene that needs WebGPU fails without it as one that sets 'webgpu' does.
  * @param {object} config the scene's config (renderer.backend unset)
@@ -525,9 +473,9 @@ export function collectComputeAssetNames(shader) {
 }
 
 /**
- * The scene's backend checked at construction: 'webgl' with a compute layer throws; 'auto' and unset (null) pass, the
- * scene's init resolves them.
- * @returns {'webgl'|'webgpu'|'auto'|null}
+ * The scene's backend checked at construction: 'webgl' with a compute layer throws; unset (null) passes, the scene's
+ * init resolves it.
+ * @returns {'webgl'|'webgpu'|null}
  */
 export function assertSceneRendererConfig(config) {
   const backend = normalizeRendererBackend(config?.renderer?.backend);

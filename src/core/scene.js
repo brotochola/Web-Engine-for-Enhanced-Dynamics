@@ -147,7 +147,6 @@ import { SoundManager } from './soundManager.js';
 import { SharedResource } from './sharedResource.js';
 import { Decoration } from './decoration.js';
 import {
-  RENDERER_BACKEND_AUTO,
   assertSceneRendererConfig,
   assertLoadedShadersCompatible,
   collectComputeAssetNames,
@@ -156,7 +155,6 @@ import {
   shaderFragmentKey,
   shaderSourceLf,
   resolveSpritePipeline,
-  resolveAutoRendererBackend,
   resolveDefaultRendererBackend,
 } from '../render/rendererBackend.js';
 import { lookPassesOf } from '../render/lookPassConfig.js';
@@ -1193,11 +1191,9 @@ class Scene {
     // (GameEngine.loadScene, SST-2).
     // SST-1: the engine workers, each booted at once (sceneWorkerBootstrap.js bootSceneWorkers): their own start
     // (modules, game scripts, engine.wasm, the renderer's GPU) runs while this thread loads the assets.
-    // DX-BACKENDAUTO, DX-BACKENDDEFAULT: renderer.backend 'auto' or unset (null: WebGL, or WebGPU where the scene needs
-    // it) decided before the workers start, since the renderer's GPU is theirs.
-    if (this.config.renderer.backend === RENDERER_BACKEND_AUTO) {
-      this.config.renderer.backend = await resolveAutoRendererBackend(this.config, this.imageUrls?.shaders || {});
-    } else if (this.config.renderer.backend === null) {
+    // DX-BACKENDDEFAULT: renderer.backend unset (null: WebGL, or WebGPU where the scene needs it) decided before the
+    // workers start, since the renderer's GPU is theirs.
+    if (this.config.renderer.backend === null) {
       this.config.renderer.backend = await resolveDefaultRendererBackend(this.config, this.imageUrls?.shaders || {});
     }
     const workersBooted = bootSceneWorkers(this);
