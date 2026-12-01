@@ -43,3 +43,5 @@ ci-out/
 
 # Random .lpc characters for lpcCrowdScene ?variety= (scripts/lpcRandomCharacters.mjs downloads them)
 tests/fixtures/lpc/crowd/
+# lpcCrowdScene ?baked=1's atlas for rati alone (bakeCrowdAtlases.mjs writes it; a generated copy, not committed)
+tests/fixtures/lpc/baked/
