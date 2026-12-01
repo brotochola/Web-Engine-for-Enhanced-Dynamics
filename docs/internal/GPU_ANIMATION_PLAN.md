@@ -597,6 +597,45 @@ measured, instead of new tables:
 - **Measure:** `preRenderEmitAdobeMicrobench` (no slower), and lpcCrowdScene on the CPU path (the baseline for phase 6).
 
 ### Phase 6 — pieces on the GPU (keyed) = E-145 + `.lpc`
+**Refined design (2026-11-30, after a map of the keyed pipeline).** What the code does today, and the order to build in:
+- **Today, in keyed frames:** a piece root's pieces are type-6 rows with `KEY_NONE`, so the keyed pack sends each as a
+  keyless row (slot `keyBase + k`): every piece's statics go up every frame, diffed against whatever that slot held.
+  Nothing declines keyed frames for type-6 rows (the N-187 sentence above is about persist, G-buffer words and shadow
+  textures: persist misses on a root, `_writeGbufWords` and the shadow textures step out when the queue count is not the
+  collector's). The root's feet piece casts with `KEY_NONE`, so the keyed caster scan falls back to full rows.
+- **The keyed pipeline is one instance a queue row:** the pose stream (4 floats) or the by-row stream (the row as an f32,
+  exact to 2^24), the slot stream (the key), painter order (instance k is the pack's k-th row), the opaque pass's depth
+  (`1 - (k + 1) / depthDenom`, `depthDenom = renderQueueMaxItems + 1`), proxies (`upperBoundByKey` over the packed order,
+  `PROXY.INDEX` the instance index) and the arena (capacity = the queue's rows).
+- **Step 1, pre-render:** on a keyed queue with records, a piece root writes one row: its entity's key, its pose, its
+  statics (scale with flips, tint and alpha) and a piece record in words 4 and 6 (start | loop; a PIECE flag, a global
+  clip id over every piece asset, the rate), plus its instance count in a new queue column (`qPieces`: the clip's
+  largest layer count, 0 for sprites). Elsewhere (split, indexed, plain frames) roots expand on the CPU as today.
+- **Step 2, the keyed pack:** a row with `qPieces = L` writes L instances (by-row form only): the row L times, the key L
+  times, and a third stream, the layer index (an f32, or the row | layer << 24 as a u32 once the stream is integer).
+  An instance counter and capacity apart from the rows (`capacity` stays rows; the instance arena grows by the pieces);
+  the pack returns both and a row -> first-instance prefix for the proxies.
+- **Step 3, the tables on the GPU:** one table beside the clip table (`animClipTable.js`): per global clip its timing row
+  (LUT base, q | loop, duration, loop start) and its frame base; the LUT (step per slot); per step its frame's first layer
+  and count; per layer its texture id, alpha and placement (integer U/V codes and an origin in 1/16 px, or GENERAL with a
+  side row: pivot position, pivot, r, sx, sy). WebGL a texture, WebGPU a storage buffer, as the clip table is bound.
+- **Step 4, the vertex shaders** (`spriteIndexedVertex` / `spriteRowsWgsl`, a piece branch on the record's flag): units
+  from the clock -> step (LUT) -> frame word -> layer j (j >= count: a degenerate quad) -> the layer's texture and its
+  quad in the clip's space -> the root's scale (flips), rotation (pose x component) and position. The same rule as
+  `pieceClipFrame` and `adobe_root` (a parity test against the CPU path: compareCaptures, both backends, both GPUs).
+- **Step 5, depth and the opaque pass:** the opaque pass leaves piece instances out (they draw in the blended pass); the
+  painter's depth denominator counts instances. Pixel depth (light3d) after the colour pass works.
+- **Step 6, proxies and chunks:** `_applyLocalProxies` maps row bounds through the prefix; `EntityChunks` ranges are
+  instance ranges.
+- **Step 7, casters:** a root casts from its record (the caster pack expands it like the colour pass, or one layer: the
+  plan's open question), not through the full-row fallback.
+- **Step 8, the fallback:** pre-render reads the keyed header (Pixi's pause, FULL) and expands roots on the CPU while
+  keyed frames are paused; a frame Pixi declines with unexpanded roots keeps the frame before (one frame late, never
+  empty). A test drives both.
+- **Who gains:** only scenes in keyed frames (`preRender.packGpuSprites: 'pixi'`, not the default). lpcCrowdScene and
+  adobeAnimateScene need it set to measure; DX-ONEPATH (keyed frames as the only sprite path) would give it to every
+  scene.
+
 - The instance model above. The full anim table (LUT, frames, layers, side rows). Two passes as in E-448. The fallback
   defined and tested.
 - Premise: R-0645's 696 ms/s, and lpcCrowdScene's CPU-path numbers from phase 5.
