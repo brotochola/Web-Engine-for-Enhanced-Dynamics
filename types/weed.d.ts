@@ -728,6 +728,7 @@ export interface QuerySystemPrecomputeComponentMap {
   SpriteRenderer: typeof SpriteRenderer;
   MeshRenderer: typeof MeshRenderer;
   AdobeAnimComponent: typeof AdobeAnimComponent;
+  LpcAnimComponent: typeof LpcAnimComponent;
   LightEmitter: typeof LightEmitter;
   ShadowCaster: typeof ShadowCaster;
   CAST_KIND: typeof CAST_KIND;
@@ -1788,6 +1789,7 @@ export declare class GameObject {
   get spriteRenderer(): SpriteRenderer | null;
   get meshRenderer(): MeshRenderer | null;
   get adobeAnimComponent(): AdobeAnimComponent | null;
+  get lpcAnimComponent(): LpcAnimComponent | null;
   get lightEmitter(): LightEmitter | null;
   get flashComponent(): FlashComponent | null;
   get shadowCaster(): ShadowCaster | null;
@@ -5344,6 +5346,75 @@ export interface Collider extends ComponentFields<(typeof Collider)['ARRAY_SCHEM
 export interface MeshRenderer extends ComponentFields<(typeof MeshRenderer)['ARRAY_SCHEMA']> {}
 export interface SpriteRenderer extends ComponentFields<(typeof SpriteRenderer)['ARRAY_SCHEMA']> {}
 export interface AdobeAnimComponent extends ComponentFields<(typeof AdobeAnimComponent)['ARRAY_SCHEMA']> {}
+
+/** A direction of a .lpc character: a name or its index (0 up, 1 left, 2 down, 3 right). */
+export type LpcDirection = 'up' | 'left' | 'down' | 'right' | 0 | 1 | 2 | 3;
+
+/**
+ * DX-GPUANIM phase 5: a character of the LPC generator fork (a .lpc file) on an entity, playing an action in one of four
+ * directions. The entity's position is the action's ground point. Another action starts at its first frame; the same
+ * action in another direction keeps its phase.
+ */
+export declare class LpcAnimComponent extends Component {
+  static readonly ARRAY_SCHEMA: {
+    active: typeof Uint8Array;
+    assetId: typeof Uint16Array;
+    clipId: typeof Uint16Array;
+    actionId: typeof Uint16Array;
+    direction: typeof Uint8Array;
+    playbackRate: typeof Float32Array;
+    loop: typeof Uint8Array;
+    playing: typeof Uint8Array;
+    animationStart: typeof Uint32Array;
+    animationRate: typeof Float32Array;
+    animationEndSeen: typeof Uint32Array;
+    scaleX: typeof Float32Array;
+    scaleY: typeof Float32Array;
+    anchorX: typeof Float32Array;
+    anchorY: typeof Float32Array;
+    rotC: typeof Float32Array;
+    rotS: typeof Float32Array;
+    alpha: typeof Float32Array;
+    tint: typeof Uint32Array;
+    layerMask: typeof Uint16Array;
+    renderVisible: typeof Uint8Array;
+    isItOnScreen: typeof Uint8Array;
+    boundsHalfW: typeof Float32Array;
+    boundsHalfH: typeof Float32Array;
+    screenX: typeof Float32Array;
+    screenY: typeof Float32Array;
+    flip: typeof Uint8Array;
+  };
+  static applyClipBounds(i: number): void;
+  /** Entity i shows character `assetName` playing `action` facing `direction` from its first frame. */
+  static setAsset(i: number, assetName: string, action: string, direction?: LpcDirection, options?: {
+    playbackRate?: number; loop?: boolean; playing?: boolean; scaleX?: number; scaleY?: number; rotation?: number;
+    alpha?: number; tint?: number; layerMask?: number; visible?: boolean;
+  }): void;
+  /** Entity i plays `action` (another action from its first frame; the same one turns keeping its phase). */
+  static play(i: number, action: string, direction?: LpcDirection, loop?: boolean): void;
+  static setDirection(i: number, direction: LpcDirection): void;
+  static pause(i: number): void;
+  static resume(i: number): void;
+  static setPlaybackRate(i: number, playbackRate: number): void;
+  static frameCount(i: number): number;
+  static currentFrame(i: number): number;
+  /** The current frame's named point relative to the entity, through scale, flips and rotations; false without it. */
+  static getAnimationPoint(i: number, name: string, out: number[] | Float32Array | Float64Array): boolean;
+  readonly assetName: string;
+  readonly action: string;
+  direction: 'up' | 'left' | 'down' | 'right';
+  readonly frameCount: number;
+  readonly currentFrame: number;
+  playbackRate: number;
+  rotation: number;
+  setAsset(assetName: string, action: string, direction?: LpcDirection, options?: Parameters<typeof LpcAnimComponent.setAsset>[4]): this;
+  play(action: string, direction?: LpcDirection, loop?: boolean): this;
+  pause(): this;
+  resume(): this;
+  getAnimationPoint(name: string, out: number[] | Float32Array | Float64Array): boolean;
+}
+export interface LpcAnimComponent extends ComponentFields<(typeof LpcAnimComponent)['ARRAY_SCHEMA']> {}
 export interface ParticleComponent extends ComponentFields<(typeof ParticleComponent)['ARRAY_SCHEMA']> {}
 export interface DecorationComponent extends ComponentFields<(typeof DecorationComponent)['ARRAY_SCHEMA']> {}
 export interface LightEmitter extends ComponentFields<(typeof LightEmitter)['ARRAY_SCHEMA']> {}
@@ -5950,6 +6021,7 @@ export interface WeedNamespace extends WeedEnums {
   SpriteRenderer: typeof SpriteRenderer;
   MeshRenderer: typeof MeshRenderer;
   AdobeAnimComponent: typeof AdobeAnimComponent;
+  LpcAnimComponent: typeof LpcAnimComponent;
   ParticleComponent: typeof ParticleComponent;
   LightEmitter: typeof LightEmitter;
   ShadowCaster: typeof ShadowCaster;

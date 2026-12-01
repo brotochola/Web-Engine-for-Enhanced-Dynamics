@@ -15,6 +15,7 @@ import { Collider } from '../components/collider.js';
 import { SpriteRenderer } from '../components/spriteRenderer.js';
 import { MeshRenderer } from '../components/meshRenderer.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
+import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { ParticleComponent } from '../components/particleComponent.js';
 import { DecorationComponent } from '../components/decorationComponent.js';
 import { BulletComponent } from '../components/bulletComponent.js';
@@ -525,7 +526,7 @@ export function computeAutoMaxVisibleRenderables(scene) {
   for (let i = 0; i < registered.length; i++) {
     const reg = registered[i];
     const components = reg.components;
-    if (!components || components.indexOf(AdobeAnimComponent) < 0) continue;
+    if (!components || (components.indexOf(AdobeAnimComponent) < 0 && components.indexOf(LpcAnimComponent) < 0)) continue;
     adobePieceBonus += (reg.count | 0) * (maxPieces - 1);
   }
 
@@ -770,6 +771,7 @@ function initializeRenderQueueMemory(scene) {
   if (e.decorationByte >= 0) buffers.componentDataByte.DecorationComponent = e.decorationByte;
   if (e.lightEmitterByte >= 0) buffers.componentDataByte.LightEmitter = e.lightEmitterByte;
   if (e.adobeAnimByte >= 0) buffers.componentDataByte.AdobeAnimComponent = e.adobeAnimByte;
+  if (e.lpcAnimByte >= 0) buffers.componentDataByte.LpcAnimComponent = e.lpcAnimByte;
   if (e.directionalSpriteByte >= 0) buffers.componentDataByte.DirectionalSprite = e.directionalSpriteByte;
 }
 
@@ -828,8 +830,10 @@ function emitBlocks(scene) {
   const maxParticles = config.particle?.maxParticles | 0;
   const lfMax = config.physics?.liquidFun?.enabled ? config.physics.liquidFun.maxCount | 0 : 0;
   const adobeOn = Boolean(pools.AdobeAnimComponent?.ComponentClass);
+  // DX-GPUANIM phase 5: .lpc characters go through the Adobe emit (its asset tables, its stash) with their own component.
+  const lpcOn = Boolean(pools.LpcAnimComponent?.ComponentClass);
   const tablesMB = config.preRender?.adobeTablesMB ?? PRE_RENDER_DEFAULTS.adobeTablesMB;
-  if (adobeOn) assertIntegerInRange('preRender.adobeTablesMB', tablesMB, 0, 1024);
+  if (adobeOn || lpcOn) assertIntegerInRange('preRender.adobeTablesMB', tablesMB, 0, 1024);
   const maxSprites = resolveMaxVisibleRenderables(scene);
   const pixiKeyed = Boolean(pools.SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config, n, maxSprites);
   const keyMax = keyedStaticsMax(config);
@@ -855,7 +859,11 @@ function emitBlocks(scene) {
     pixiGlowRows: config.preRender?.packGpuSprites === 'pixi'
       && (config.lighting?.lightGlow ?? LIGHTING_DEFAULTS.lightGlow) !== 'sorted'
       ? resolveMaxVisibleRenderables(scene) : 0,
-    adobe: adobeOn ? { animBytes: AdobeAnimComponent.getBufferSize(n), tableBytes: tablesMB * 1048576 } : null,
+    adobe: adobeOn || lpcOn ? {
+      animBytes: adobeOn ? AdobeAnimComponent.getBufferSize(n) : 0,
+      lpcAnimBytes: lpcOn ? LpcAnimComponent.getBufferSize(n) : 0,
+      tableBytes: tablesMB * 1048576,
+    } : null,
     // E-177: the entity batch's keyed frames' table and updates, for a scene with sprites whose frames go keyed.
     pixiKeyed,
     // E-188: and its decorations, keyed by pool slot past the entities, where the statics texture holds them.
@@ -1044,6 +1052,7 @@ function initializeNavigationAndQueryBuffers(scene) {
     SpriteRenderer,
     MeshRenderer,
     AdobeAnimComponent,
+    LpcAnimComponent,
     LightEmitter,
     ShadowCaster,
     FlashComponent,
@@ -1574,7 +1583,7 @@ export function teardownSceneSharedState(scene) {
   // N-75: the components' views go with the scene. Transform's pose, RigidBody and the neighbour rows view Box2D's
   // memory (the engine block), the rest the scene's other memories, so a page that destroys the engine keeps none
   // of them alive. The next scene binds its own (scene.js clears the views of a component it does not pool).
-  for (const C of [Transform, RigidBody, Collider, SpriteRenderer, MeshRenderer, AdobeAnimComponent, ParticleComponent,
+  for (const C of [Transform, RigidBody, Collider, SpriteRenderer, MeshRenderer, AdobeAnimComponent, LpcAnimComponent, ParticleComponent,
     DecorationComponent, BulletComponent, ShadowCaster, VolumeShadowCaster, DirectionalSprite, FlashComponent, LightEmitter, LightOccluder]) {
     C.clearArrays();
   }
