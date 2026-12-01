@@ -368,11 +368,6 @@ export interface SceneLightingConfig extends Record<string, unknown> {
   /** DX-LIGHTEDGES: the light at a share of the canvas shown without crossing the floor's edges where the entities write depth, or in a flat view with walls mark the stencil (default true). */
   lightEdges?: boolean;
   /**
-   * A render with footprints in its sheet's json (meta.footprints) casts its solid swept north to them at each cell's own
-   * height (light under a table) instead of columns down to the floor. Default true; false keeps the columns.
-   */
-  footprintSolids?: boolean;
-  /**
    * DX-SELFSHADOW: faces and sprites with height maps shade themselves and each other from the sun (steps towards it over
    * the heights in the light pass), and from each lamp with a tile when shadows are on. Default false.
    */
@@ -1130,7 +1125,7 @@ export interface SceneSpritesheetAsset extends Record<string, unknown> {
    * `meta`: `unshaded: true`, `artCamera: { floorScaleY, heightScaleY }` (as {@link artCamera}; the assets entry's wins),
    * `shadowCast: { sun: 'sprite' }` (or `light3d: { cast: { sun: 'sprite' } }`, as the light bench's converter writes it:
    * its renders cast their card for the sun instead of their solid) and `footprints` (or `light3d.footprints`: a floor
-   * polygon a frame, for `lighting.footprintSolids`).
+   * polygon a frame: its render casts its solid swept north to it, each cell at its own height).
    */
   json?: string;
   png?: string;

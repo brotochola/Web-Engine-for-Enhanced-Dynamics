@@ -2107,7 +2107,7 @@ More in "Walls: which ones stop a light", below.
 
 The old members warn once, saying what replaces them, and do nothing; `lighting.raycasted` and `lighting.maxOccluderSelfLit` are named as retired keys.
 
-A render whose json carries a floor polygon a frame around its anchor (`meta.footprints`, or `meta.light3d.footprints`) casts its solid swept north to it, each cell at its own height, as a 3D object does (light passes under a table). It is on by default; `lighting.footprintSolids: false` turns it off.
+A render whose json carries a floor polygon a frame around its anchor (`meta.footprints`, or `meta.light3d.footprints`) casts its solid swept north to it, each cell at its own height, as a 3D object does (light passes under a table). A sheet without footprints keeps its columns down to the floor; the sheet's data decides, there is no switch.
 
 ### The lamps' shadows
 

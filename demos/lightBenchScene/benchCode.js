@@ -180,7 +180,7 @@ export function lampCode(lamp) {
  * The scene's code: its config and the sun.
  * @param {object} s the bench's settings: pitch, floorScaleY and heightScaleY (null: from the pitch), backend, depth
  *   (null|true|false), ambient, resolution, walls, sunNormalStrength, sunNormalSubtract,
- *   lampNormalStrength, lampNormalSubtract, self, sweep, maps, hour, sunHeight, sunTurn, intensity, cycle
+ *   lampNormalStrength, lampNormalSubtract, self, maps, hour, sunHeight, sunTurn, intensity, cycle
  */
 export function sceneCode(s) {
   const out = [];
@@ -207,7 +207,6 @@ export function sceneCode(s) {
     out.push(line(4, '},'));
   }
   out.push(line(4, `selfShadow: ${s.self},`, 'what has height shades itself'));
-  if (!s.sweep) out.push(line(4, 'footprintSolids: false,', 'solids as columns down to the floor'));
   out.push(line(4, 'sun: { enabled: true, shadowAlpha: 0.7 },'));
   out.push('  },');
   out.push('};');
