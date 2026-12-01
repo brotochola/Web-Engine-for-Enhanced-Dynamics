@@ -431,6 +431,8 @@ class PixiRenderer extends AbstractWorker {
     this._proxyReadHalf = 0;
     this._proxyLocal = null;
     this._proxyCollector = null;
+    // DX-GPUANIM phase 6 step 6: each packed row's first instance in a frame whose piece roots went as their layers.
+    this._proxyStarts = new Uint32Array(0);
     // The proxies' camera and culled view (gpuParticleProxies.js proxyView), and the sim clock: typed arrays, so
     // no double crosses a call.
     this._proxyCamera = new Float64Array(6);
@@ -1299,9 +1301,9 @@ class PixiRenderer extends AbstractWorker {
       // E-177: a keyed batch takes the queue frame it draws (its changed marks are that frame's) and its buffer.
       this.entitiesBatch.keyedFrame = this.lastReadFrame;
       this.entitiesBatch.keyedBuffer = (this.lastReadFrame - 1) & 1;
-      // DX-GPUANIM phase 6: the piece clips its clip table holds, while the batch may expand piece roots: not while GPU
-      // particle groups draw among the entities (their proxies and chunks count rows, not instances).
-      this.entitiesBatch.setPieceClips(this._proxiesOn || this._animClips === null ? 0 : this._animClips.pieceClips);
+      // DX-GPUANIM phase 6: the piece clips its clip table holds, while the batch may expand piece roots (step 6: GPU
+      // particle groups among the entities find their instance through the rows' first instances, _applyLocalProxies).
+      this.entitiesBatch.setPieceClips(this._animClips === null ? 0 : this._animClips.pieceClips);
       // E-387: and the columns its keyed pack writes the instances' G-buffer words from (_commitPixiGbuf takes them).
       if (this.entitiesBatch.gbuf && this.entitiesBatch.keyed) {
         this.entitiesBatch.setGbufColumns(SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
@@ -2045,8 +2047,18 @@ class PixiRenderer extends AbstractWorker {
     const n = this._painter !== null
       ? collector.collect(GpuParticles.layers, this._gpuClock, proxyView(this._proxyView, cam))
       : 0;
-    if (n > 0) collector.write(half, this.renderQueueSortKey, order, packedCount | 0);
-    else Atomics.store(half.header, 0, 0);
+    // DX-GPUANIM phase 6 step 6: a frame whose piece roots went as their layers counts the painter's places over its
+    // rows and takes each one's first instance (instanceStarts); one that kept the frame before's instances draws its
+    // groups after them all.
+    const rows = n > 0 ? this.entitiesBatch.pieceFrameRows : 0;
+    if (rows > 0) {
+      this._proxyStarts = this.entitiesBatch.instanceStarts(order, rows, this._proxyStarts);
+      collector.write(half, this.renderQueueSortKey, order, rows, this._proxyStarts);
+    } else if (rows < 0) {
+      collector.write(half, null, order, this.entitiesBatch.mesh.geometry.instanceCount | 0);
+    } else if (n > 0) {
+      collector.write(half, this.renderQueueSortKey, order, packedCount | 0);
+    } else Atomics.store(half.header, 0, 0);
     this._applyProxies(half);
   }
 

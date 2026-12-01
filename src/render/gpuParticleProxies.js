@@ -266,9 +266,12 @@ export class ProxyCollector {
    * @param {Float32Array} keys the queue's sortKey column
    * @param {Uint32Array|null} order the packed instances' queue rows (null: row k)
    * @param {number} count packed instances
+   * @param {Uint32Array|null} [starts] DX-GPUANIM phase 6 step 6: with piece roots drawn as their layers, `order` and
+   *   `count` are the packed rows, and starts[k] row k's first instance (instancedSpriteBatch.js instanceStarts): an
+   *   entry's place over the rows becomes the instance index there
    * @returns {number} entries written
    */
-  write(half, keys, order, count) {
+  write(half, keys, order, count, starts = null) {
     const n = this.n;
     const sorted = this.order;
     let e = 0;
@@ -285,7 +288,8 @@ export class ProxyCollector {
         continue;
       }
       const w = e * PROXY_ENTRY_WORDS;
-      ints[w + PROXY.INDEX] = keys ? upperBoundByKey(keys, order, count, this.keys, i) : count;
+      const at = keys ? upperBoundByKey(keys, order, count, this.keys, i) : count;
+      ints[w + PROXY.INDEX] = starts !== null ? starts[at] : at;
       ints[w + PROXY.KIND_LAYER] = ((this.look[i] ? PROXY_KIND.REGION : PROXY_KIND.GROUP) << 8) | this.layer[i];
       ints[w + PROXY.RING] = this.ring[i];
       ints[w + PROXY.GROUP] = this.group[i];

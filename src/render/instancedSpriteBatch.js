@@ -779,6 +779,9 @@ export class InstancedSpriteBatch {
     this._pieceCasterRing = 0;
     // The rows the last keyed commit wrote (`data`, or the expanded rows), which the keyed columns pass reads.
     this.keyedCasterRowsData = this.data;
+    // DX-GPUANIM phase 6 step 6: this frame's packed rows when it drew piece roots as their layers (instanceStarts), 0
+    // for a frame of a row an instance, -1 for one that kept the frame before's instances.
+    this.pieceFrameRows = 0;
     this._ixGen = 0;
     this._ixRows = -1;
     // The slot pairs' generation and slots the CPU copy holds, its version, and each ring slot's GPU copy's (-1: none).
@@ -2616,6 +2619,7 @@ export class InstancedSpriteBatch {
   upload(q, opts) {
     this.gbufPacked = false;
     this.gbufInStatics = false;
+    this.pieceFrameRows = 0;
     if (this.split) return this._uploadSplit(q, opts);
     const ctx = this._beginUpload(q, opts);
     if (!ctx) return 0;
@@ -2721,6 +2725,8 @@ export class InstancedSpriteBatch {
       ? packKeyedRowsByRowWasm(this._gpuPack, q, ctx, this._sharedPose, this._sharedSlots, k, this.capacity)
       : packKeyedRowsWasm(this._gpuPack, q, ctx, this._sharedPose, this._sharedSlots, k, this.capacity);
     if (out < 0) return roots !== 0 ? this._keepKeyedFrame(H) : this._keyedMiss(H);
+    // DX-GPUANIM phase 6 step 6: the rows of a frame whose roots went as their layers (instanceStarts maps them).
+    this.pieceFrameRows = k.pieces ? ctx.scanCount | 0 : 0;
     if (k.piecesDropped && !this._piecesDroppedWarned) {
       this._piecesDroppedWarned = true;
       console.warn(`[WeedJS] Piece characters' layers passed the ${this.capacity} instances a frame holds: some were not `
@@ -2798,6 +2804,33 @@ export class InstancedSpriteBatch {
   }
 
   /**
+   * DX-GPUANIM phase 6 step 6: each of this frame's packed rows' first instance, into `out` (rows + 1 entries, the last
+   * the instances drawn), for a frame whose roots went as their layers (pieceFrameRows > 0): such a frame draws a row as
+   * 0 to 255 instances, in the rows' order, each instance's word its queue row | layer << 24 (the by-row stream, here in
+   * `data`), so a place in the painter's order over the rows (upperBoundByKey over `order`) is, as an instance index, its
+   * row's first instance. A root the frame had no room for has none. `order` maps packed row k to its queue row (null:
+   * row k).
+   * @param {Uint32Array|null} order
+   * @param {number} rows
+   * @param {Uint32Array} out
+   * @returns {Uint32Array} `out`, or a longer one when it was short
+   */
+  instanceStarts(order, rows, out) {
+    const n = rows | 0;
+    const starts = out.length > n ? out : new Uint32Array(Math.max(n + 1, out.length * 2));
+    const words = this.dataU32;
+    const total = this.mesh.geometry.instanceCount | 0;
+    let i = 0;
+    for (let k = 0; k < n; k++) {
+      starts[k] = i;
+      const row = order !== null ? order[k] : k;
+      while (i < total && (words[i] & 0xffffff) === row) i++;
+    }
+    starts[n] = total;
+    return starts;
+  }
+
+  /**
    * DX-GPUANIM phase 6: tells pre-render (the keyed header's PIECES) how many piece clips the clip table holds while this
    * batch can expand piece roots on the GPU (it draws keyed frames by queue row), 0 while it cannot: pre-render sends a
    * root as one row only while that is its own count. `clips` 0: the caller cannot (no table, or a reason of its own).
@@ -2819,6 +2852,8 @@ export class InstancedSpriteBatch {
    */
   _keepKeyedFrame(H) {
     this._keyedMiss(H);
+    // Its instances are the frame before's, not this frame's rows': no row of this frame maps to them.
+    this.pieceFrameRows = -1;
     this.gbufPacked = this._keyGbufPacked;
     this.gbufInStatics = this._keyGbufInStatics;
     return this.geometry.instanceCount | 0;
