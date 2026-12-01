@@ -713,7 +713,11 @@ export const SUN_DEFAULTS = Object.freeze({
    * faces (faces, sprites with normals); the rest depends on where a surface looks. 0 to 1.
    */
   skyLight: 0.4,
-  shadowAngleOffset: Math.PI,
+  /**
+   * Degrees the sun's path is turned about the vertical (any number, like the sun's other angles). 180: the southern
+   * hemisphere's path; 0: the sun on the camera's side.
+   */
+  shadowAngleOffset: 180,
   /**
    * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
    * the sun's elevation (Sun.shadowLengthRatio).

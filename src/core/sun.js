@@ -35,7 +35,7 @@ export class Sun {
         SHADOW_ALPHA: 20, // Float32 (0-1, base shadow darkness from sun)
         HOUR: 24, // Float32 (0-24, current time of day)
         // Shadow config (set once from config)
-        SHADOW_ANGLE_OFFSET: 28, // Float32 (radians, π for southern hemisphere)
+        SHADOW_ANGLE_OFFSET: 28, // Float32 (degrees, 180 for the southern hemisphere)
         // free: 32 (shadowMinLengthRatio's until N-468; a save holds the words by index, so none moves)
         SHADOW_MAX_LENGTH_RATIO: 36, // Float32 (the longest shadow, in heights of what casts it)
         // free: 40 (shadowStretchAlphaFactor's until N-468)
@@ -393,9 +393,9 @@ export class Sun {
 
     // ============ Shadow Config (set once from config) ============
 
-    /** Shadow angle offset in radians (π for southern hemisphere, 0 for northern) */
+    /** The sun's path turned about the vertical, in degrees (any number): 180 for the southern hemisphere, 0 puts the sun on the camera's side */
     static get shadowAngleOffset() {
-        return this._float32 ? this._float32[Sun.F32.SHADOW_ANGLE_OFFSET] : Math.PI;
+        return this._float32 ? this._float32[Sun.F32.SHADOW_ANGLE_OFFSET] : 180;
     }
     static set shadowAngleOffset(v) {
         if (this._float32) {
@@ -561,7 +561,7 @@ export class Sun {
 
         // Sun bearing in turns [0,1); shadow = sun + 0.5 turns + offset
         const sunTurns = this.angle / 360;
-        const offsetTurns = this.shadowAngleOffset / (Math.PI * 2);
+        const offsetTurns = this.shadowAngleOffset / 360;
         const shadowTurns = sunTurns + 0.5 + offsetTurns;
         const shadowAngle = shadowTurns * Math.PI * 2;
 
