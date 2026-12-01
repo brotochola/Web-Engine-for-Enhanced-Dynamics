@@ -389,7 +389,6 @@ export class PredatorScene extends WEED.Scene {
           // Auto-advance time of day; ?light3d=1&hour= pins the hour (day or night stays, for looking and captures).
           // `?dayCycle=0` stops it in either mode (the classic one with `hour` starts there and goes on, as it did).
           enabled: !(LIGHT3D && pinHour != null) && predatorSearchParam('dayCycle') !== '0',
-          speed: 1, // Multiplier (1 = real time, 60 = 1 minute = 1 hour)
           dayDurationMinutes: 1, // Real minutes for full day (1440 = 24 real hours)
         },
       },
