@@ -27250,6 +27250,26 @@
         "duplicate paths"
       ],
       "records": []
+    },
+    {
+      "id": "DX-ATLASDEDUP",
+      "title": "The bigAtlas packs identical pictures once: frames of several sheets (or images) with the same pixels share one rectangle",
+      "status": "open",
+      "statusText": "filed 2026-11-30 by the owner; plan ATLAS_DEDUP_PLAN.md, nothing built or measured",
+      "date": "2026-11-30",
+      "area": "load",
+      "kind": "feature",
+      "result": "",
+      "next": "Premise first: count identical frames (exact RGBA of the trimmed rectangle) in the demos' and weed-games' assets and the atlas area they take. Then in buildBigAtlas: hash the pixels the trim already reads, confirm hits byte by byte, pack the first of each group and give the rest its rectangle (every frame keeps its own json entry, ids and indices unchanged), no compose draw for an alias; no config key. Report atlas size before -> after, cold build time on Buenos Aires (4 386 frames), pixel-identical captures.",
+      "refs": [
+        "ATLAS_DEDUP_PLAN.md#DX-ATLASDEDUP"
+      ],
+      "aliases": [
+        "atlas dedup",
+        "duplicate frames",
+        "repeated sprites"
+      ],
+      "records": []
     }
   ],
   "records": [
