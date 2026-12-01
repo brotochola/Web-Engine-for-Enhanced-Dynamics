@@ -733,17 +733,16 @@ class ParticleWorker extends AbstractWorker {
       const slotBytes = ParticleSlots.BYTES_PER_ELEMENT;
       this._activeIndexViews = this.activeParticlesCopies.map((c) => new ParticleSlots(c.buffer, c.byteOffset + slotBytes, this.maxParticles));
       // E-79: the integrate in WASM on the particle memory; its stamp list is a view of it.
-      // wasm.particleIntegrateF32 (default on) takes the kernel's float32 integrate, chosen once here.
+      // The kernel's float32 integrate (the double one is a test oracle: bind it with { f32: false }).
       kernelBinds.push(bindParticleIntegrate(data.particleMemory, data.particleLayout, ParticleComponent, this.maxParticles, {
-        f32: this.config?.wasm?.particleIntegrateF32 !== false,
+        f32: true,
       }).then((integrate) => {
         this._wasmIntegrate = integrate;
         this.particlesToStamp = integrate.stamp;
       }));
-      // E-80: the active and visible lists built in WASM; wasm.particleListsF32 (default on) takes the
-      // kernel's float32 screen test, chosen once here.
+      // E-80: the active and visible lists built in WASM, with the kernel's float32 screen test.
       kernelBinds.push(bindParticleLists(data.particleMemory, data.particleLayout, ParticleComponent, {
-        f32: this.config?.wasm?.particleListsF32 !== false,
+        f32: true,
       }).then((lists) => {
         this._wasmLists = lists;
       }));
@@ -798,9 +797,9 @@ class ParticleWorker extends AbstractWorker {
         this._swayBucketCacheK = this._swayBuckets;
       }
       if (swayLayout) {
-        // wasm.decorationSwayF32 (default on) takes the kernel's float32 sway, chosen once here.
+        // The kernel's float32 sway.
         kernelBinds.push(bindDecorationSway(data.renderQueueMemory, swayLayout, {
-          f32: this.config?.wasm?.decorationSwayF32 !== false,
+          f32: true,
         }).then((sway) => {
           this._swayWasm = sway;
         }));

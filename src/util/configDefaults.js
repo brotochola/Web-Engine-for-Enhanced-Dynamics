@@ -459,45 +459,11 @@ export const SPATIAL_DEFAULTS = Object.freeze({
 /**
  * WebAssembly kernels (E-76). The engine's kernels run only in WebAssembly: their JavaScript copies left src/
  * (close-out group B; tests/reference/ keeps them for the parity tests), except where a kernel cannot take a
- * configuration (the bullet tick and the visibility gather when the spatial grid is not in the engine block). Each
- * switch here picks between two exports of one kernel: the float32 pass, faster within its stated tolerance, or the
- * double one. Benches flip a switch with `?wasmOff=<name>` to time both in one build.
+ * configuration (the bullet tick and the visibility gather when the spatial grid is not in the engine block). No
+ * kernel has a switch left: the float32 passes always run (the double exports stay for the parity tests), the row
+ * writer and the rest too. A key set under `config.wasm` is named once and ignored (Scene._applyConfigDefaults).
  */
-export const WASM_DEFAULTS = Object.freeze({
-  /**
-   * The particle integrate (the particleIntegrate kernel, E-79, ParticleComponent in a WebAssembly.Memory) in float32, four particles per f32x4 where the loop allows it (`integrate_batch_f32x4`, the
-   * float32 pass): positions, velocities, the alpha, scale and tint lerps and the sine and cosine of a turning
-   * particle in float32, within a stated tolerance; lifetimes, deaths and the free list exact. false: the double
-   * integrate (`integrate_batch`), the state of the JS integrate it replaced bit for bit.
-   */
-  particleIntegrateF32: true,
-  /**
-   * The particle list build's (the particleLists kernel, E-80: the active and visible lists in that memory) screen test
-   * in float32, four particles per f32x4 (`build_lists_f32x4`, the float32 pass):
-   * a particle within a few float32 steps of the culling box's edge (which has the cull margin around the view)
-   * can land on the other side. false: the double test (`build_lists`), the flags of the JS build it replaced bit
-   * for bit.
-   */
-  particleListsF32: true,
-  /**
-   * The sway in float32, four skew decorations per f32x4 (`sway_decorations_f32x4`, the float32 pass): a sway
-   * rotation within 2^-21 · (1 + |amplitude|) · (1 + |base rotation|) of the double one (1.2e-6 for Predator's
-   * grass); buckets, impulse phases and modes exact. false: the double sway (`sway_decorations`), the JS
-   * sway's bits.
-   */
-  decorationSwayF32: true,
-  /**
-   * The sweep's float32 export (Chrome's pick: edge terms and box tests in float32, within 1e-4 of each
-   * vertex's distance from the light); false runs its double SIMD export instead.
-   */
-  visibilitySweepF32: true,
-  /**
-   * OL-11: with lighting.walls, a lamp's row for the light pass written by the sweep's kernel from the polygon it just
-   * left (the same row bit for bit, a quarter of the time); false writes every row in JavaScript, as a lamp with a
-   * compound solid in reach always is.
-   */
-  wallRow: true,
-});
+export const WASM_DEFAULTS = Object.freeze({});
 
 // ============================================================================
 // PARTICLE DEFAULTS

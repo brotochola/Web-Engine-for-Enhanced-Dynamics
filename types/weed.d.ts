@@ -588,33 +588,6 @@ export type SceneConfig = Record<string, unknown> & {
      */
     adobeTablesMB?: number;
   };
-  /**
-   * WebAssembly kernels' float32 passes (each default true). The kernels always run in WebAssembly; false
-   * takes the same kernel's double export instead, slower and exact.
-   */
-  wasm?: {
-    /**
-     * The particle integrate (lifetime, tweens, motion, floor; WebAssembly) in float32 (default true): faster; positions, tweens and turning particles' rotations
-     * within a float32 rounding or so of the double step (lifetimes and deaths exact). false: the double step, the
-     * JavaScript integrate's results exactly.
-     */
-    particleIntegrateF32?: boolean;
-    /**
-     * The particle active and visible lists' (the per-frame sweep of the pool; WebAssembly) screen test in float32 (default true): faster; a particle within a float32 rounding of
-     * the culling box's edge (off the canvas, inside the cull margin) can land on the other side. false: the
-     * double test, the JavaScript build's flags exactly.
-     */
-    particleListsF32?: boolean;
-    /** The sweep in float32 (default) or, false, in double precision. */
-    visibilitySweepF32?: boolean;
-    /** With lighting.walls, each lamp's row written by the sweep's kernel (default) or, false, in JavaScript: the same row. */
-    wallRow?: boolean;
-    /**
-     * The decoration sway in float32 (default true): faster; a sway rotation within a float32 rounding or so of the
-     * double one. false: the double sway, the JavaScript sway's results exactly.
-     */
-    decorationSwayF32?: boolean;
-  };
 };
 
 export interface DebugFlagConstants {

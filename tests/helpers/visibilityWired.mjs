@@ -1,6 +1,6 @@
 // Pre-render's visibility pass on a real worker (tests/bench/workerHarness.mjs), for the wired tests of the
 // visibility kernels (E-76 W2a, W1) and of the walls' rows (OL-4): the worker initialized through its own init path
-// with walls (lighting.walls) and a config's wasm switches, a scene of lights, boxes, circles, convex polygons and
+// with walls (lighting.walls), a scene of lights, boxes, circles, convex polygons and
 // compound rings (the fixture pool) written into the component arrays and the neighbour rows, one
 // buildVisibilityPolygons, and what it published: the rows the light pass reads (lampWallRow.js), one for each lamp
 // with something in its reach. makeScene's `ringSegments` may be a list (one entry per ring, cycled).
@@ -23,6 +23,9 @@ import { gbufEntityId } from '../../src/render/gbufWord.js';
 import { MAX_POLYGON_VERTICES } from '../../src/util/configDefaults.js';
 import { visibilityMemoryBytes, visibilityMemoryOpts } from '../../src/util/visibilityMemory.js';
 import { POLAR_BINS } from '../../src/render/visibility/angularSweep.js';
+import { SWEEP_EXPORTS } from '../../src/render/visibility/visibilitySweepClient.js';
+import { loadWasmKernel } from '../../src/util/wasmKernel.js';
+import { engineWasmUrl } from '../../src/wasm/engine.js';
 import { WALL_VERT0, wallEdgeCode, wallRowsLayout } from '../../src/render/visibility/lampWallRow.js';
 import { mulberry32 } from '../bench/benchMath.js';
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker, spatialBuffers } from '../bench/workerHarness.mjs';
@@ -130,19 +133,31 @@ function bounce(x0, v, t, lo, hi) {
 }
 
 /**
- * The worker, initialized for `scene` with `wasm` (merged over the defaults the worker reads: a switch left
- * out is on). `maxVerts` is lighting.maxPolygonVertices; `maxNeighbors` the neighbour rows' width;
+ * The kernels the worker binds are the float32 sweep and the wall-row writer. `doubleSweep` binds the double SIMD sweep in
+ * the float32 one's place (a parity oracle), `wallRow: false` has every row written in JavaScript (`_wallRowKernelOn`).
+ */
+async function chooseKernels(pre, { doubleSweep, wallRow }) {
+  if (doubleSweep && pre._visSweep) {
+    const k = await loadWasmKernel('visibilitySweep', engineWasmUrl, pre._visMemory, [SWEEP_EXPORTS.simd]);
+    pre._visSweep.sweep = k[SWEEP_EXPORTS.simd];
+    pre._visSweep.variant = 'simd';
+  }
+  if (!wallRow) pre._wallRowKernelOn = false;
+}
+
+/**
+ * The worker, initialized for `scene`, with the kernel choices of chooseKernels. `maxVerts` is lighting.maxPolygonVertices; `maxNeighbors` the neighbour rows' width;
  * `fixtureSlack` fixtures past the scene's in the pool; `fixtures: false` no fixture pool at all; `walls: false` a
  * scene that asks for no walls (no rows, no kernel); `wallCache: false` switches the worker's row cache off (its `_wallCacheOn`). `ref` in what it returns are
  * the JS light loop's buffers (runFrameJs).
  */
 export async function bootPreRender(scene, {
-  wasm = {}, maxVerts = 512, maxNeighbors = 256, walls = true, fixtureSlack = 16, fixtures: withPool = true,
+  doubleSweep = false, wallRow = true, maxVerts = 512, maxNeighbors = 256, walls = true, fixtureSlack = 16, fixtures: withPool = true,
   wallCache = true,
 } = {}) {
   // CR-38: with walls the engine lays the gather out in its block, and pre-render has no other gather: the walls'
   // boot is bootPreRenderGather's. Without walls nothing is gathered, and the columns stay in buffers of their own.
-  if (walls) return bootPreRenderGather(scene, { wasm, maxVerts, maxNeighbors, fixtureSlack, fixtures: withPool, wallCache });
+  if (walls) return bootPreRenderGather(scene, { doubleSweep, wallRow, maxVerts, maxNeighbors, fixtureSlack, fixtures: withPool, wallCache });
   const N = scene.entities;
   const maxLights = Math.max(1, scene.lights);
   const fixturePool = Math.max(16, scene.fixtures + fixtureSlack);
@@ -175,7 +190,6 @@ export async function bootPreRender(scene, {
       worldHeight: WORLD_H,
       lighting: { enabled: true, walls, maxLights, maxPolygonVertices: maxVerts, shadowsEnabled: false },
       physics: { maxFixturePoolSize: withPool ? fixturePool : 0 },
-      wasm,
     },
     globalEntityCount: N,
     buffers,
@@ -228,7 +242,7 @@ function referenceBuffers(maxLights, maxVerts, maxNeighbors, entities) {
  * camera.floorScaleY.
  */
 export async function bootPreRenderGather(scene, {
-  wasm = {}, maxVerts = 512, maxNeighbors = 256, fixtureSlack = 16, fixtures: withPool = true,
+  doubleSweep = false, wallRow = true, maxVerts = 512, maxNeighbors = 256, fixtureSlack = 16, fixtures: withPool = true,
   groundScaleY = 1, wallCache = true,
 } = {}) {
   const N = scene.entities;
@@ -290,7 +304,6 @@ export async function bootPreRenderGather(scene, {
       lighting: { enabled: true, walls: true, maxLights, maxPolygonVertices: maxVerts, shadowsEnabled: false },
       camera: { floorScaleY: groundScaleY },
       physics: { maxFixturePoolSize: withPool ? fixturePool : 0 },
-      wasm: { ...wasm },
     },
     globalEntityCount: N,
     buffers,
@@ -323,6 +336,7 @@ export async function bootPreRenderGather(scene, {
   ['x', 'y', 'rotC', 'rotS'].forEach((k, c) => { Transform[k] = new Float32Array(memory.buffer, at.pose + c * N * 4, N); });
   bindPoseColumns(N);
   if (!wallCache) pre._wallCacheOn = false;
+  await chooseKernels(pre, { doubleSweep, wallRow });
   return { pre, scene, maxVerts, maxNeighbors, memory, ref: referenceBuffers(maxLights, maxVerts, maxNeighbors, N) };
 }
 
