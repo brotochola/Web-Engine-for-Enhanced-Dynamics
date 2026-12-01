@@ -118,7 +118,8 @@ const f32Bits = (v) => {
  * Indexed by unique frame: each frame of the document (`frames`) has one block of pieces (one per ground, for a frame
  * clips of two grounds use), placed relative to the ground; Adobe's frame arrays are one entry a step (clipFrameStart +
  * the step's index), each pointing at its frame's block, so steps that reuse a frame share it. Per step: `frameEvents`
- * (a bit per name in `eventNames`, fired as the step starts) and `stepFrame` (its frame, an index in `frameNames`). Per
+ * (a bit per name in `eventNames`, fired as the step starts), `stepTime` (where it starts in its clip, ms) and
+ * `stepFrame` (its frame, an index in `frameNames`). Per
  * frame: `framePoints`, x and y per name in `pointNames` in the cell (NaN where it has none; the clip's ground is
  * subtracted where they are read).
  * Pieces are placed as Pixi places a layer (the fork's format.ts): anchor = pivot / rect size, position = at + (x, y) +
@@ -234,6 +235,7 @@ export function lpcPieceAsset(name, doc) {
   const framePieceCount = [];
   const frameEvents = [];
   const stepFrame = [];
+  const stepTime = [];
   for (const [actionName, action] of Object.entries(actions)) {
     const ids = [-1, -1, -1, -1];
     LPC_DIRECTIONS.forEach((dir, d) => {
@@ -249,6 +251,7 @@ export function lpcPieceAsset(name, doc) {
       const gy = +ground[1];
       clipFrameStart.push(framePieceStart.length);
       clipFrameCount.push(steps.length);
+      let at = 0;
       let minX = Infinity;
       let minY = Infinity;
       let maxX = -Infinity;
@@ -264,6 +267,8 @@ export function lpcPieceAsset(name, doc) {
           frameNames.push(step.f);
         }
         const b = blockOf(step.f, gx, gy);
+        stepTime.push(at);
+        at += clipMs(step.t);
         framePieceStart.push(b.start);
         framePieceCount.push(b.count);
         stepFrame.push(f);
@@ -354,6 +359,8 @@ export function lpcPieceAsset(name, doc) {
     frameEvents: Uint32Array.from(frameEvents),
     frameNames,
     stepFrame: Uint32Array.from(stepFrame),
+    // Where each step starts in its clip (ms): its events fire as the clock passes it.
+    stepTime: Uint32Array.from(stepTime),
     pointNames,
     framePoints,
     rectSprites: sprites,

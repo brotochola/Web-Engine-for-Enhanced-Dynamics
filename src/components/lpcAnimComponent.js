@@ -37,6 +37,10 @@ export class LpcAnimComponent extends Component {
     animationStart: Uint32Array,
     animationRate: Float32Array,
     animationEndSeen: Uint32Array,
+    // onAnimationEvent's state (logicWorker.js _lpcEventsAt): the play the events told belong to (its start + 1, carried
+    // by a re-anchor) and the clock unit up to which they were told (the next one not told).
+    eventStart: Uint32Array,
+    eventUnits: Uint32Array,
     scaleX: Float32Array,
     scaleY: Float32Array,
     // Read by the root expansion for clips placed by bounds (Adobe's); a .lpc clip is placed from its ground.
@@ -249,6 +253,7 @@ function retimeClipAt(i, raw) {
   const start = LpcAnimComponent.animationStart[i];
   if (!clockRetimeRaw(start, LpcAnimComponent.animationRate[i], raw)) return;
   if (LpcAnimComponent.animationEndSeen[i] === start + 1) LpcAnimComponent.animationEndSeen[i] = RETIME[0] + 1;
+  if (LpcAnimComponent.eventStart[i] === start + 1) LpcAnimComponent.eventStart[i] = RETIME[0] + 1;
   LpcAnimComponent.animationStart[i] = RETIME[0];
   LpcAnimComponent.animationRate[i] = RETIME[1];
 }

@@ -13,6 +13,8 @@ import { reportWorkerError } from '../util/errorReport.js';
 import { Messages } from '../core/messages.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
+import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
+import { CLIP_TIMING_WORDS } from '../core/animationClips.js';
 import { drainMessages } from '../util/messageRing.js';
 import {
   clearStaticHookTables,
@@ -727,9 +729,11 @@ class LogicWorker extends AbstractWorker {
         let hasDirectional = false;
         let hasSprite = false;
         let hasAdobe = false;
+        let hasLpc = false;
         for (const ComponentClass of components) {
           if (ComponentClass === SpriteRenderer) hasSprite = true;
           if (ComponentClass === AdobeAnimComponent) hasAdobe = true;
+          if (ComponentClass === LpcAnimComponent) hasLpc = true;
           if (ComponentClass === CameraInOutListener) hasCameraListener = true;
           if (ComponentClass === CollisionListener) needsCollisionCallbacks = true;
           if (ComponentClass === JointBreakListener) needsJointBreakCallbacks = true;
@@ -760,17 +764,25 @@ class LogicWorker extends AbstractWorker {
         }
         let animEndEntry = null;
         let adobeEndEntry = null;
-        if (definesHook(EntityClass, GameObject, 'onAnimationEnd')) {
+        let lpcEntry = null;
+        const listensEnd = definesHook(EntityClass, GameObject, 'onAnimationEnd');
+        if (listensEnd) {
           this.animEndListenerByType[entityType] = 1;
           // decimated: as directionalEntry's (its entities' ends are found on their tick frames).
           if (hasSprite && poolSize > 0) {
-            animEndEntry = { activeList: EntityClass._activeList, entityType, decimated: null, adobe: false };
+            animEndEntry = { activeList: EntityClass._activeList, entityType, decimated: null, adobe: false, lpc: false, end: true, events: false };
             this.animEndTypes.push(animEndEntry);
           }
           if (hasAdobe && poolSize > 0) {
-            adobeEndEntry = { activeList: EntityClass._activeList, entityType, decimated: null, adobe: true };
+            adobeEndEntry = { activeList: EntityClass._activeList, entityType, decimated: null, adobe: true, lpc: false, end: true, events: false };
             this.animEndTypes.push(adobeEndEntry);
           }
+        }
+        // DX-GPUANIM phase 5: a .lpc character's ends and its steps' events, in one entry.
+        const listensEvents = definesHook(EntityClass, GameObject, 'onAnimationEvent');
+        if (hasLpc && poolSize > 0 && (listensEnd || listensEvents)) {
+          lpcEntry = { activeList: EntityClass._activeList, entityType, decimated: null, adobe: false, lpc: true, end: listensEnd, events: listensEvents };
+          this.animEndTypes.push(lpcEntry);
         }
         if (EntityClass.reportMarkActive) {
           this.markActiveTypes.push(EntityClass);
@@ -883,6 +895,7 @@ class LogicWorker extends AbstractWorker {
               if (directionalEntry !== null) directionalEntry.decimated = decimated;
               if (animEndEntry !== null) animEndEntry.decimated = decimated;
               if (adobeEndEntry !== null) adobeEndEntry.decimated = decimated;
+              if (lpcEntry !== null) lpcEntry.decimated = decimated;
             } else {
               this.nonDecimatedTypes.push({
                 EntityClass,
@@ -2638,14 +2651,20 @@ class LogicWorker extends AbstractWorker {
           from = range.start;
           to = range.end;
         }
-        if (info.adobe) this._scanBucketAdobeEnds(decimated._buckets[phase], from, to, now);
+        if (info.lpc) {
+          if (info.events) this._scanBucketLpcEvents(decimated._buckets[phase], from, to, now);
+          if (info.end) this._scanBucketLpcEnds(decimated._buckets[phase], from, to, now);
+        } else if (info.adobe) this._scanBucketAdobeEnds(decimated._buckets[phase], from, to, now);
         else this._scanBucketAnimationEnds(decimated._buckets[phase], from, to, now);
         continue;
       }
       const list = info.activeList;
       const count = Math.min(list[0], list.length - 1);
       if (totalWorkers > 1 && forced && typeHasForced && typeHasForced[info.entityType]) {
-        if (info.adobe) this._scanForcedAdobeEnds(list, count, forced, now);
+        if (info.lpc) {
+          if (info.events) this._scanForcedLpcEvents(list, count, forced, now);
+          if (info.end) this._scanForcedLpcEnds(list, count, forced, now);
+        } else if (info.adobe) this._scanForcedAdobeEnds(list, count, forced, now);
         else this._scanForcedAnimationEnds(list, count, forced, now);
         continue;
       }
@@ -2656,7 +2675,10 @@ class LogicWorker extends AbstractWorker {
         from = range.start;
         to = range.end;
       }
-      if (info.adobe) this._scanListAdobeEnds(list, from, to, now);
+      if (info.lpc) {
+        if (info.events) this._scanListLpcEvents(list, from, to, now);
+        if (info.end) this._scanListLpcEnds(list, from, to, now);
+      } else if (info.adobe) this._scanListAdobeEnds(list, from, to, now);
       else this._scanListAnimationEnds(list, from, to, now);
     }
   }
@@ -2769,7 +2791,180 @@ class LogicWorker extends AbstractWorker {
     this._deliverAnimationEnd(e, 1, clip);
   }
 
-  /** kind 0: sprite animation `id` (_animationEndAt); kind 1: Adobe clip `id` (_adobeEndAt). Delivered by name. */
+  // DX-GPUANIM phase 5: the .lpc characters' (LpcAnimComponent) ends and step events: the Adobe scans' copies.
+
+  /** A .lpc type's bucket this frame, entities from..to: its play-once actions' ends. */
+  _scanBucketLpcEnds(bucket, from, to, now) {
+    const active = Transform.active;
+    const lpc = LpcAnimComponent.active;
+    const loop = LpcAnimComponent.loop;
+    for (let k = from; k < to; k++) {
+      const e = bucket[k];
+      if (active[e] === 0 || lpc[e] === 0 || loop[e] !== 0) continue;
+      this._lpcEndAt(e, now);
+    }
+  }
+
+  /** A .lpc type's active list, entries from..to: looping actions leave at once. */
+  _scanListLpcEnds(list, from, to, now) {
+    const active = Transform.active;
+    const lpc = LpcAnimComponent.active;
+    const loop = LpcAnimComponent.loop;
+    for (let idx = from; idx < to; idx++) {
+      const e = list[1 + idx];
+      if (active[e] === 0 || lpc[e] === 0 || loop[e] !== 0) continue;
+      this._lpcEndAt(e, now);
+    }
+  }
+
+  /** A .lpc type with entities forced onto workers: this worker's share of its active list. */
+  _scanForcedLpcEnds(list, count, forced, now) {
+    const totalWorkers = this.totalLogicWorkers;
+    const myIndex = this.workerIndex;
+    const active = Transform.active;
+    const lpc = LpcAnimComponent.active;
+    const loop = LpcAnimComponent.loop;
+    for (let idx = 0; idx < count; idx++) {
+      const e = list[1 + idx];
+      if (active[e] === 0 || lpc[e] === 0 || loop[e] !== 0) continue;
+      if (logicWorkerThatShouldTick(idx, e, totalWorkers, forced) !== myIndex) continue;
+      this._lpcEndAt(e, now);
+    }
+  }
+
+  /** Entity e's .lpc action played once: told once when its clock passes the clip's duration (paused, it never ends). */
+  _lpcEndAt(e, now) {
+    const rate = LpcAnimComponent.animationRate[e];
+    if (!(rate > 0)) return;
+    const start = LpcAnimComponent.animationStart[e];
+    const seen = LpcAnimComponent.animationEndSeen;
+    const told = seen[e];
+    if (told === start + 1) return;
+    const asset = AdobeAnimRegistry.getAsset(LpcAnimComponent.assetId[e]);
+    if (asset === null || !asset.clipTiming) return;
+    const at = LpcAnimComponent.clipId[e] * CLIP_TIMING_WORDS + 2;
+    if (at >= asset.clipTiming.length || clockUnits(now, start, rate) < asset.clipTiming[at]) return;
+    if (Atomics.compareExchange(seen, e, told, start + 1) !== told) return;
+    this._deliverAnimationEnd(e, 2, LpcAnimComponent.actionId[e]);
+  }
+
+  /** A .lpc type's bucket this frame, entities from..to: its steps' events. */
+  _scanBucketLpcEvents(bucket, from, to, now) {
+    const active = Transform.active;
+    const lpc = LpcAnimComponent.active;
+    const rate = LpcAnimComponent.animationRate;
+    for (let k = from; k < to; k++) {
+      const e = bucket[k];
+      if (active[e] === 0 || lpc[e] === 0 || !(rate[e] > 0)) continue;
+      this._lpcEventsAt(e, now);
+    }
+  }
+
+  /** A .lpc type's active list, entries from..to: paused actions tell nothing. */
+  _scanListLpcEvents(list, from, to, now) {
+    const active = Transform.active;
+    const lpc = LpcAnimComponent.active;
+    const rate = LpcAnimComponent.animationRate;
+    for (let idx = from; idx < to; idx++) {
+      const e = list[1 + idx];
+      if (active[e] === 0 || lpc[e] === 0 || !(rate[e] > 0)) continue;
+      this._lpcEventsAt(e, now);
+    }
+  }
+
+  /** A .lpc type with entities forced onto workers: this worker's share of its active list. */
+  _scanForcedLpcEvents(list, count, forced, now) {
+    const totalWorkers = this.totalLogicWorkers;
+    const myIndex = this.workerIndex;
+    const active = Transform.active;
+    const lpc = LpcAnimComponent.active;
+    const rate = LpcAnimComponent.animationRate;
+    for (let idx = 0; idx < count; idx++) {
+      const e = list[1 + idx];
+      if (active[e] === 0 || lpc[e] === 0 || !(rate[e] > 0)) continue;
+      if (logicWorkerThatShouldTick(idx, e, totalWorkers, forced) !== myIndex) continue;
+      this._lpcEventsAt(e, now);
+    }
+  }
+
+  /**
+   * Entity e's .lpc action: the events of every step its clock passed since the last scan, in order. The clock runs
+   * through the clip once, then (a loop) through its looping part again and again: a step starts at its stepTime on the
+   * first pass, at duration + (k - 1) · (duration - loopStart) + (stepTime - loopStart) on pass k. A play's first scan
+   * tells from unit 0 (its first step); a re-anchor carries the state (LpcAnimComponent eventStart). After a long gap
+   * (more than a pass), the last two passes' events alone.
+   */
+  _lpcEventsAt(e, now) {
+    const L = LpcAnimComponent;
+    const asset = AdobeAnimRegistry.getAsset(L.assetId[e]);
+    if (asset === null || !asset.stepTime || !asset.clipTiming) return;
+    const start = L.animationStart[e];
+    const units = clockUnits(now, start, L.animationRate[e]);
+    const fresh = L.eventStart[e] !== start + 1;
+    const from = fresh ? 0 : L.eventUnits[e];
+    if (units < from) return;
+    const told = L.eventUnits[e];
+    if (Atomics.compareExchange(L.eventUnits, e, told, units + 1) !== told) return;
+    if (fresh) L.eventStart[e] = start + 1;
+    const clip = L.clipId[e];
+    const at = clip * CLIP_TIMING_WORDS;
+    if (at + CLIP_TIMING_WORDS > asset.clipTiming.length) return;
+    const duration = asset.clipTiming[at + 2];
+    const loopStart = asset.clipTiming[at + 3];
+    const s0 = asset.clipFrameStart[clip];
+    const n = asset.clipFrameCount[clip];
+    const stepTime = asset.stepTime;
+    const bits = asset.frameEvents;
+    // The first pass.
+    if (from <= duration) {
+      for (let i = 0; i < n; i++) {
+        const t = stepTime[s0 + i];
+        if (t >= from && t <= units && bits[s0 + i] !== 0) this._tellLpcEvents(e, asset, bits[s0 + i]);
+      }
+    }
+    if (L.loop[e] === 0 || duration <= loopStart || units < duration) return;
+    // The looping part's passes (k from 1).
+    const period = duration - loopStart;
+    let k0 = from <= duration ? 1 : 1 + Math.floor((from - duration) / period);
+    const k1 = 1 + Math.floor((units - duration) / period);
+    if (k1 - k0 > 1) k0 = k1 - 1;
+    for (let k = k0; k <= k1; k++) {
+      const base = duration + (k - 1) * period - loopStart;
+      for (let i = 0; i < n; i++) {
+        const st = stepTime[s0 + i];
+        if (st < loopStart || bits[s0 + i] === 0) continue;
+        const t = base + st;
+        if (t >= from && t <= units) this._tellLpcEvents(e, asset, bits[s0 + i]);
+      }
+    }
+  }
+
+  /** A step's events (a bit per name in the asset's eventNames), in their names' order. */
+  _tellLpcEvents(e, asset, bits) {
+    const names = asset.eventNames;
+    for (let b = 0; b < names.length; b++) if ((bits >>> b) & 1) this._deliverAnimationEvent(e, names[b]);
+  }
+
+  /** onAnimationEvent(name) on entity `target`: its type's static form, else its instance's method. */
+  _deliverAnimationEvent(target, name) {
+    const type = Transform.entityType[target];
+    const onAnimationEvent = this.staticHooks.onAnimationEvent[type];
+    try {
+      if (onAnimationEvent !== null) {
+        onAnimationEvent.call(this._entityClassByType[type], target, name);
+      } else {
+        const obj = this.gameObjects[target] ?? this._makeInstance(target);
+        if (obj) obj.onAnimationEvent(name);
+      }
+    } catch (error) {
+      this._entityThrew(error, target, 'onAnimationEvent');
+    }
+  }
+
+  /**
+   * kind 0: sprite animation `id` (_animationEndAt); kind 1: Adobe clip `id` (_adobeEndAt); kind 2: a .lpc action,
+   * `id` its index (_lpcEndAt). Delivered by name.
+   */
   _deliverAnimationEnd(target, kind, id) {
     const type = Transform.entityType[target];
     if (this.animEndListenerByType[type] !== 1) return;
@@ -2779,8 +2974,12 @@ class LogicWorker extends AbstractWorker {
       const group = DirectionalSprite.active && DirectionalSprite.active[target] ? DirectionalSprite.groupOf(target, id) : null;
       const sheet = SpriteSheetRegistry.getSpritesheetName(SpriteRenderer.spritesheetId[target]);
       name = group !== null ? group : sheet ? SpriteSheetRegistry.getAnimationName(sheet, id) : undefined;
-    } else {
+    } else if (kind === 1) {
       name = AdobeAnimRegistry.getClipName(AdobeAnimComponent.assetId[target], id);
+    } else {
+      // A .lpc character hears its action ('shoot', not 'shoot/down').
+      const asset = AdobeAnimRegistry.getAsset(LpcAnimComponent.assetId[target]);
+      name = asset !== null && asset.lpcActions ? asset.lpcActions[id] : undefined;
     }
     if (name === undefined || name === null) name = '';
     // E-528: the type's static form, with no instance, else the instance's method.

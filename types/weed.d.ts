@@ -1925,6 +1925,13 @@ export declare class GameObject {
   onAnimationEnd(name: string): void;
   static onAnimationEnd?(entityIndex: number, name: string): void;
   /**
+   * Needs LpcAnimComponent. A step of its .lpc action that names an event (the file's step events: fire, hit, land...)
+   * started: every one its clock passed since the frame before, loops included, on screen or off. Runs on the logic
+   * worker that ticks it, after the ticks.
+   */
+  onAnimationEvent(name: string): void;
+  static onAnimationEvent?(entityIndex: number, name: string): void;
+  /**
    * Needs DirectionalSprite. The direction its DirectionalSprite draws changed (and once when it draws its first): the
    * sheet's name of it. Runs on a logic worker, after the ticks.
    */
@@ -5368,6 +5375,8 @@ export declare class LpcAnimComponent extends Component {
     animationStart: typeof Uint32Array;
     animationRate: typeof Float32Array;
     animationEndSeen: typeof Uint32Array;
+    eventStart: typeof Uint32Array;
+    eventUnits: typeof Uint32Array;
     scaleX: typeof Float32Array;
     scaleY: typeof Float32Array;
     anchorX: typeof Float32Array;
