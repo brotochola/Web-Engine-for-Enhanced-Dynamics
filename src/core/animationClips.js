@@ -296,6 +296,34 @@ export function lpcPieceAsset(name, doc) {
   lpcActions.forEach((a, k) => {
     lpcActionIndex[a] = k;
   });
+  // The loose pieces no action plays (`parts`: 'blown', the character cut into fragments for a particle system): each
+  // piece an atlas frame of its own name, `${name}_part_<set>_<dir>_<fragment>` (a second piece of a fragment adds _1),
+  // and where it rests, its centre from the ground of the direction's walk (the frame the fragments were cut from).
+  const lpcParts = {};
+  const partSprites = [];
+  for (const [set, dirs] of Object.entries(doc.parts || {})) {
+    lpcParts[set] = {};
+    for (const dir of LPC_DIRECTIONS) {
+      const fragments = dirs?.[dir];
+      if (!fragments) continue;
+      const ground = actions.walk?.ground?.[dir] ?? [32, 62];
+      lpcParts[set][dir] = {};
+      for (const [fragment, list] of Object.entries(fragments)) {
+        lpcParts[set][dir][fragment] = [];
+        list.forEach((pieceName, k) => {
+          const pc = pieces[pieceName];
+          if (!pc) return;
+          const alias = `part_${set}_${dir}_${fragment}${k > 0 ? `_${k}` : ''}`;
+          partSprites.push({ name: alias, sprite: rectSprite(pc.rect) });
+          lpcParts[set][dir][fragment].push({
+            texture: `${name}_${alias}`,
+            x: pc.at[0] + pc.rect[2] * 0.5 - +ground[0],
+            y: pc.at[1] + pc.rect[3] * 0.5 - +ground[1],
+          });
+        });
+      }
+    }
+  }
   const framePoints = new Float32Array(frameNames.length * pointNames.length * 2).fill(NaN);
   frameNames.forEach((id, f) => {
     const points = docFrames[id].points || {};
@@ -364,6 +392,10 @@ export function lpcPieceAsset(name, doc) {
     pointNames,
     framePoints,
     rectSprites: sprites,
+    // The parts' named frames (pieceSheetJson's extra animations) and, by set, direction and fragment, each piece's
+    // texture name (the atlas's) and rest position from the ground.
+    partSprites,
+    lpcParts,
   };
 }
 
@@ -388,6 +420,8 @@ export function pieceSheetJson(asset, size) {
     };
     animations[name] = [name];
   }
+  // The parts: an animation of their own name on their piece's frame (a particle names its texture by animation).
+  for (const { name, sprite } of asset.partSprites || []) animations[name] = [sprite];
   return { frames, animations, meta: { size: { w: size.w, h: size.h }, scale: '1' } };
 }
 
