@@ -65,7 +65,7 @@ export const FACE_Z_MAX_CODE = FACE_K_BIT - 1;
  * DX-GBUF (plan §6.4): the G-buffer's second target, the entity ids map (RGBA8, the face map's size). R·256 + G: the
  * entity whose sprite covers the pixel (gbufWord.js gbufEntityId), 0 where none does (the floor, a decoration, a face);
  * B: its flags (FACE_IDS_SELF: it shades itself, DX-SELFSHADOW); A: 1 where written. Written in painter order with the
- * face map's coverage (alpha 0.5 and up), by a pass of its own (lighting.gbuffer 'pass') or in the face map's (MRT). The
+ * face map's coverage (alpha 0.5 and up), by a pass of its own (the fallback where the MRT target cannot be made) or in the face map's (MRT). The
  * light pass reads it for a pixel's self-shadow (its own heights alone) and to skip its own entity's shadow in the maps,
  * which keep their highest caster's id: a caster's own shadow never paints its own sprite.
  */
@@ -236,7 +236,7 @@ export function unshadedMaskVertex(source) {
 }
 
 /**
- * DX-GBUF (plan §6.4, lighting.gbuffer 'mrt'): faceMap.frag.glsl writing the face map and the entity ids map in one pass,
+ * DX-GBUF (plan §6.4, MRT): faceMap.frag.glsl writing the face map and the entity ids map in one pass,
  * two colour targets (WebGL 2's draw buffers): the face texel at location 0 as faceMap.frag.glsl writes it, the ids texel
  * at 1 (faceIdsFragment's), for the same coverage.
  * @param {string} faceFrag faceMap.frag.glsl
@@ -436,7 +436,7 @@ fn mainFragIds(in: VertexOut) -> @location(0) vec4<f32> {
   return idsTexel(in.vGbuf, in.vRender > 0.5);
 }
 
-// DX-GBUF (lighting.gbuffer 'mrt'): the face map and the ids map in one pass, two colour targets (faceGbufFragment).
+// DX-GBUF (MRT): the face map and the ids map in one pass, two colour targets (faceGbufFragment).
 struct WeedGbufOut {
   @location(0) face: vec4<f32>,
   @location(1) ids: vec4<f32>,

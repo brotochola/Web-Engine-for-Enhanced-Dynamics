@@ -942,13 +942,6 @@ export const LIGHTING_DEFAULTS = Object.freeze({
    */
   wallCache: true,
   /**
-   * DX-GBUF: how the G-buffer passes draw. 'mrt' (default): the face map and the entity ids map in one pass with two
-   * colour targets (WebGL2 drawBuffers, WebGPU two targets); 'pass': a pass each. Same picture; one pass costs about a
-   * third less (E-377: 0.51 against 0.80 ms at the light's resolution 0.5, 1.65 against 2.46 at 1, GTX 1650, WebGL; the
-   * same on WebGPU). Where the two-target render target cannot be made, the engine draws a pass each.
-   */
-  gbuffer: 'mrt',
-  /**
    * DX-UNSHADED: spriteRenderer.unshaded works in this scene: the sprites carry their G-buffer words even without maps
    * or a shadow map (which turn them on by themselves, as an unshaded sheet does; faces do not). Off, a scene pays nothing.
    */

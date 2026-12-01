@@ -610,8 +610,8 @@ class PixiRenderer extends AbstractWorker {
     this.maxLights = 128; // Light-data texture width / capacity (config.lighting.maxLights)
     this.maxShadowCastingLights = LIGHTING_DEFAULTS.maxShadowCastingLights;
     this.lightingResolution = 1.0; // Resolution multiplier for lighting (e.g. 0.5 for half res)
-    // DX-GBUF (plan §6.4): lighting.gbuffer 'mrt': the face map and the ids map drawn in one pass, a render target with both
-    // as colour targets (made once they are, remade with them); 'pass' (default): a pass each.
+    // DX-GBUF (plan §6.4): the face map and the ids map drawn in one pass, a render target with both as colour targets
+    // (made once they are, remade with them); a pass each where that target cannot be made (the lighting block below).
     this._gbufMrt = false;
     // DBG-5 (renderViews.js): the debug UI's render view, 0 the final picture: the only per-frame cost while it is 0. The
     // view's quad, its uniforms and its vertex buffer are made on first use and released when the view goes back to 0.
@@ -4440,12 +4440,9 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       if (lightingConfig.lightCullingTileSize !== undefined && lightingConfig.lightCullingTileSize !== this._lightCullingTileSize) {
         console.warn(`WeedJS: lighting.lightCullingTileSize is a whole number of px from ${LIGHT_CULLING_TILE_SIZE_MIN} to ${LIGHT_CULLING_TILE_SIZE_MAX}, not ${JSON.stringify(lightingConfig.lightCullingTileSize)}: the light's tiles take ${this._lightCullingTileSize}`);
       }
-      // DX-GBUF (plan §6.4): the G-buffer's targets in one pass (MRT, the default: E-377) or a pass each.
-      const gbufMode = lightingConfig.gbuffer ?? 'mrt';
-      if (gbufMode !== 'pass' && gbufMode !== 'mrt') {
-        console.warn(`WeedJS: lighting.gbuffer is 'pass' or 'mrt', not ${JSON.stringify(gbufMode)}: the G-buffer draws a pass a target`);
-      }
-      this._gbufMrt = gbufMode === 'mrt';
+      // DX-GBUF (plan §6.4): the G-buffer's targets in one pass (MRT: E-377); lighting.js falls back to a pass each where
+      // the two-target render target cannot be made.
+      this._gbufMrt = true;
       // DX-SHADOW3D (F7), E-531: a map a lamp, each lamp's own light alone.
       if (shadowsOn) {
         this._lampMapOn = true;

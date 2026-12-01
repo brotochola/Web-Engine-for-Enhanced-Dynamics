@@ -2873,7 +2873,7 @@ export class InstancedSpriteBatch {
 
   /**
    * DX-GBUF (plan §6.4): this batch's instances for the entity ids map (faceMap.js FACE_IDS_SELF), the G-buffer's second
-   * target, drawn as faceMesh draws the face map (lighting.gbuffer 'pass'). Needs the batch's words.
+   * target, drawn as faceMesh draws the face map (the fallback where the MRT target cannot be made). Needs the batch's words.
    * @returns {Mesh|null}
    */
   idsMesh(heightScaleY, groundScaleY, maps) {
@@ -2881,7 +2881,7 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * DX-GBUF (plan §6.4, lighting.gbuffer 'mrt'): this batch's instances for the face map and the entity ids map in one
+   * DX-GBUF (plan §6.4, MRT): this batch's instances for the face map and the entity ids map in one
    * pass, two colour targets (faceMap.js faceGbufFragment; the caller's render target holds both). Needs the batch's words.
    * E-378: `targetPixels`, the target's texels, decide where the pass's two programs pay (_gbufSplitPays); 0: as last.
    * @returns {Container|Mesh|null}

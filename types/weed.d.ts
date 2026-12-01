@@ -429,11 +429,6 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    */
   wallCache?: boolean;
   /**
-   * DX-GBUF: 'mrt' (default) draws the face map and the entity ids map in one pass with two colour targets; 'pass' a
-   * pass each. Same picture; one pass costs about a third less.
-   */
-  gbuffer?: 'pass' | 'mrt';
-  /**
    * DX-UNSHADED: spriteRenderer.unshaded works in this scene even without a sheet with maps, an unshaded sheet,
    * `lightGlow: 'sorted'`, a shadow map or `walls` (which give the sprites their G-buffer words by themselves; faces do not).
    * Default false: a scene without them pays nothing.

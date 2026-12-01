@@ -1266,7 +1266,7 @@ export class PixiLighting {
 
   /**
    * DX-FACES: what each pixel of this frame is, in painter order, for the light pass. DX-GBUF: and, with the ids map, what
-   * entity covers it, in a pass of its own over the same instances (lighting.gbuffer 'pass').
+   * entity covers it, in a pass of its own over the same instances (the fallback where the MRT target cannot be made).
    */
   _renderFaceMap() {
     const batch = this.worker.entitiesBatch;
@@ -1296,7 +1296,7 @@ export class PixiLighting {
     opts.frame = this.faceRtFrame;
     const mrt = this.worker._gbufMrt && this.faceIdsRT !== null ? this.ensureGbufTarget() : null;
     if (mrt !== null) {
-      // DX-GBUF (lighting.gbuffer 'mrt'): both targets in this one pass. E-378: its texels decide its programs.
+      // DX-GBUF (MRT): both targets in this one pass. E-378: its texels decide its programs.
       const texels = this.faceRT.source.pixelWidth * this.faceRT.source.pixelHeight;
       const both = batch !== null ? batch.gbufMesh(this.worker._heightScaleY, this.worker._groundScaleY || 1, maps, texels) : null;
       opts.container = both !== null && batch.mesh.visible ? both : this.worker._rtEmptyContainer;
@@ -1336,7 +1336,7 @@ export class PixiLighting {
   }
 
   /**
-   * DX-GBUF (lighting.gbuffer 'mrt'): the render target whose colour targets are the face map and the entity ids map (Pixi's
+   * DX-GBUF (MRT): the render target whose colour targets are the face map and the entity ids map (Pixi's
    * RenderTarget, its class the canvas's target's: the bundle exports none), for the G-buffer's one pass; null where it
    * cannot be made (the passes then draw a target each).
    */
