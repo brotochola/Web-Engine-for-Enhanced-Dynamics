@@ -6,28 +6,62 @@
 //   ?characters=<n>   the characters (default 120)
 //   ?backend=webgpu   the renderer's backend (default webgl)
 //   ?keyed=0          Pixi does not pack the sprites (the default packs them: keyed frames, where the GPU expands)
+//   ?lit=1            lit and still: a fixed low sun and 4 lamps cast the characters' shadows (each root a ShadowCaster)
+//                     over a grass floor; without it the lighting is off, as before
+//   ?keyedCasters=0   with ?lit=1: lighting.keyedCasters off, full caster rows (piece roots then expand on the CPU)
+//   ?zoom=<z>         the camera's zoom (default 1); the world grows with a grid wider than 4000 x 2250, so a timed
+//                     run of thousands of characters at a far zoom keeps each one on screen
 import WEED from '/src/index.js';
 
-const { Scene, Camera, GameObject, AdobeAnimComponent } = WEED;
+const { Scene, Camera, Sun, GameObject, AdobeAnimComponent, ShadowCaster, LightEmitter, LAYER_KIND } = WEED;
 
 const COUNT = Math.min(Math.max(parseInt(WEED.params?.get('characters') ?? '', 10) || 120, 1), 5000);
 const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 const KEYED = WEED.params?.get('keyed') !== '0';
+const LIT = WEED.params?.get('lit') === '1';
+const KEYED_CASTERS = WEED.params?.get('keyedCasters') !== '0';
+const ZOOM = Math.min(Math.max(parseFloat(WEED.params?.get('zoom') ?? '') || 1, 0.02), 4);
 const COLS = Math.ceil(Math.sqrt((COUNT * 16) / 9));
 const SPACING = 110;
+/** The world: 4000 x 2250, or the grid and a margin when it is larger; the grid sits at its centre. */
+const WORLD_W = Math.max(4000, COLS * SPACING + 1000);
+const WORLD_H = Math.max(2250, Math.ceil(COUNT / COLS) * SPACING + 1000);
+/** ?lit=1: the sun's fixed direction (degrees: 0 east, 90 south) and elevation, low so the shadows are long. */
+const SUN_ANGLE = 135;
+const SUN_ELEVATION = 28;
+/** ?lit=1: the lamps' height over the floor and reach (px), their places in fractions of the grid's width and height. */
+const LAMP_ELEVATION = 160;
+const LAMP_RADIUS = 300;
+const LAMP_AT = [[0.25, 0.3], [0.75, 0.3], [0.25, 0.75], [0.75, 0.75]];
 
 /** Root scales, turns and alphas the characters cycle through: plain, mirrored in x, in y, both, stretched. */
 const SCALES = [[1, 1], [-1, 1], [1, -1], [-1.3, -1.3], [1.6, 0.8], [0.7, 1.4], [-0.9, 1.2]];
 const TURNS = [0, 0.35, -0.8, Math.PI, 1.9];
 const ALPHAS = [1, 1, 0.55];
 
-export const stressSceneConfig = { requested: { characters: COUNT, backend: BACKEND, keyed: KEYED ? 1 : 0 } };
+export const stressSceneConfig = { requested: { characters: COUNT, backend: BACKEND, keyed: KEYED ? 1 : 0, lit: LIT ? 1 : 0, zoom: ZOOM } };
+
+/** ?lit=1: a lamp over the grid, warm, casting shadows. */
+class GridLamp extends GameObject {
+  static components = [LightEmitter];
+
+  onSpawned() {
+    const light = this.lightEmitter;
+    light.radius = LAMP_RADIUS;
+    light.color = 0xffd08a;
+    light.brightness = 2;
+    light.elevation = LAMP_ELEVATION;
+    light.castShadows = 1;
+  }
+}
 
 /** One held character; `spawnConfig` says its asset, root scale, turn, alpha and the frame it holds (1-based). */
 class HeldAdobeCharacter extends GameObject {
-  static components = [AdobeAnimComponent];
+  static components = LIT ? [AdobeAnimComponent, ShadowCaster] : [AdobeAnimComponent];
 
   onSpawned(spawnConfig = {}) {
+    // ?lit=1: the root casts its own silhouette (the normal ShadowCaster path), for the sun and for the lamps.
+    if (LIT) this.shadowCaster.setSprite({ heightScale: 1 });
     this.adobeAnimComponent.setAsset(spawnConfig.asset, null, {
       loop: true,
       scaleX: spawnConfig.scaleX,
@@ -45,12 +79,30 @@ class HeldAdobeCharacter extends GameObject {
 
 export class AdobePieceCaptureScene extends Scene {
   static config = {
-    worldWidth: 4000,
-    worldHeight: 2250,
+    worldWidth: WORLD_W,
+    worldHeight: WORLD_H,
     physics: { gravity: { x: 0, y: 0 } },
     particle: { maxParticles: 0, decals: false },
     renderer: { ySort: true, backend: BACKEND, maxVisibleRenderables: 60000 },
-    lighting: { enabled: false },
+    ...(LIT
+      ? {
+          // The floor the shadows fall on (the light pass multiplies it).
+          layers: { ground: { kind: LAYER_KIND.TILING, texture: 'pasto', tileScale: 1, parallax: 1, zIndex: 0 } },
+          lighting: {
+            enabled: true,
+            baseAmbient: 0.12,
+            shadowsEnabled: true,
+            maxLights: 16,
+            maxShadowCastingLights: 8,
+            maxShadowsPerLight: 64,
+            ...(KEYED_CASTERS ? {} : { keyedCasters: false }),
+            sun: {
+              enabled: true, angle: SUN_ANGLE, elevation: SUN_ELEVATION, intensity: 0.45, color: 0xfff4e0,
+              shadowAlpha: 0.75, dayCycle: { enabled: false },
+            },
+          },
+        }
+      : { lighting: { enabled: false } }),
     ...(KEYED ? { preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi' } } : {}),
   };
 
@@ -67,14 +119,15 @@ export class AdobePieceCaptureScene extends Scene {
         png: '/demos/fla/willian/willian2/spritemap1.png',
       },
     },
+    ...(LIT ? { textures: { pasto: '/demos/lightBenchScene/assets/pasto.png' } } : {}),
   };
 
-  static entities = [[HeldAdobeCharacter, COUNT]];
+  static entities = LIT ? [[HeldAdobeCharacter, COUNT], [GridLamp, LAMP_AT.length]] : [[HeldAdobeCharacter, COUNT]];
 
   create() {
     const rows = Math.ceil(COUNT / COLS);
-    const startX = 2000 - ((COLS - 1) * SPACING) / 2;
-    const startY = 1125 - ((rows - 1) * SPACING) / 2 + 50;
+    const startX = WORLD_W / 2 - ((COLS - 1) * SPACING) / 2;
+    const startY = WORLD_H / 2 - ((rows - 1) * SPACING) / 2 + 50;
     for (let i = 0; i < COUNT; i++) {
       const [scaleX, scaleY] = SCALES[i % SCALES.length];
       HeldAdobeCharacter.spawn({
@@ -88,8 +141,15 @@ export class AdobePieceCaptureScene extends Scene {
         frame: (i * 7) % 97,
       });
     }
+    if (LIT) {
+      Sun.angle = SUN_ANGLE;
+      Sun.elevation = SUN_ELEVATION;
+      const gridW = (COLS - 1) * SPACING;
+      const gridH = (rows - 1) * SPACING;
+      for (const [fx, fy] of LAMP_AT) GridLamp.spawn({ x: startX + fx * gridW, y: startY + fy * gridH });
+    }
     // A still camera on the grid's centre.
-    Camera.centerOn(2000, 1125);
-    Camera.setZoom(1);
+    Camera.centerOn(WORLD_W / 2, WORLD_H / 2);
+    Camera.setZoom(ZOOM);
   }
 }

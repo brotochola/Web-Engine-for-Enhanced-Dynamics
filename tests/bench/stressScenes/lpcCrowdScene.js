@@ -2,7 +2,7 @@
 // actions (three walks, a shot, a death) at a seeded rate; the walkers go back and forth and turn. Phase 5 draws them on
 // the CPU path (one queue row per layer); phase 6 will on the GPU.
 //   ?characters=<n>   the characters (default 2000, at most 200 000; the bench runner takes ?count for itself)
-//   ?zoom=<z>    the camera's zoom (default 1)
+//   ?zoom=<z>    the camera's zoom (default 1; 2 with ?lit=1, whose small crowd would be tiny)
 //   ?seed=<n>    the layout's seed (default 1)
 //   ?walk=0      the walkers play their walks standing
 //   ?keyed=1     Pixi packs and sorts the sprites (preRender.packGpuSprites 'pixi'), so its frames go keyed: the mode
@@ -10,16 +10,19 @@
 //   ?backend=webgpu   the renderer's backend (default webgl)
 //   ?still=1     a still crowd for captures (compareCaptures): nobody walks, and each action is held at a seeded point
 //                of its clock
+//   ?lit=1       lit and still: a fixed low sun and 4 lamps cast every character's shadow (each root a ShadowCaster) over
+//                a grass floor; implies ?still=1, and ?characters defaults to 60 instead of 2000 (lighting is off without it)
 import WEED from '/src/index.js';
-import { LPC_CROWD_ACTIONS, LpcCrowdCharacter } from './lpcCrowd/lpcCrowdEntities.js';
+import { LPC_CROWD_ACTIONS, LpcCrowdCharacter, LpcCrowdLamp } from './lpcCrowd/lpcCrowdEntities.js';
 
-const { Scene, Camera, seededRandom } = WEED;
+const { Scene, Camera, Sun, seededRandom, LAYER_KIND } = WEED;
 
-const COUNT = Math.min(Math.max(parseInt(WEED.params?.get('characters') ?? '', 10) || 2000, 1), 200000);
-const ZOOM = Number(WEED.params?.get('zoom') ?? 1) || 1;
+const LIT = WEED.params?.get('lit') === '1';
+const COUNT = Math.min(Math.max(parseInt(WEED.params?.get('characters') ?? '', 10) || (LIT ? 60 : 2000), 1), 200000);
+const ZOOM = Number(WEED.params?.get('zoom') ?? (LIT ? 2 : 1)) || 1;
 const SEED = (parseInt(WEED.params?.get('seed') ?? '', 10) || 1) >>> 0;
 const KEYED = WEED.params?.get('keyed') === '1';
-const STILL = WEED.params?.get('still') === '1';
+const STILL = LIT || WEED.params?.get('still') === '1';
 const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 /** A character every 48 px of a 16:9 grid in a 16:9 world with a margin: zoomed out as far as the world allows (the
  * camera stops at its edges), a 16:9 view shows every character. */
@@ -27,9 +30,16 @@ const COLS = Math.ceil(Math.sqrt((COUNT * 16) / 9));
 const ROWS = Math.ceil(COUNT / COLS);
 const WORLD_W = Math.max(2000, COLS * 48 + 400, Math.ceil(((ROWS * 48 + 400) * 16) / 9));
 const WORLD_H = Math.ceil((WORLD_W * 9) / 16);
+/** ?lit=1: the sun's fixed direction (degrees: 0 east, 90 south) and elevation, low so the shadows are long. */
+const SUN_ANGLE = 135;
+const SUN_ELEVATION = 28;
+/** ?lit=1: the lamps' height over the floor and reach (px), their places in fractions of the crowd's width and height. */
+const LAMP_ELEVATION = 110;
+const LAMP_RADIUS = 200;
+const LAMP_AT = [[0.2, 0.3], [0.8, 0.3], [0.2, 0.8], [0.8, 0.8]];
 
 export const stressSceneConfig = {
-  requested: { characters: COUNT, zoom: ZOOM, seed: SEED, keyed: KEYED ? 1 : 0, still: STILL ? 1 : 0, backend: BACKEND },
+  requested: { characters: COUNT, zoom: ZOOM, seed: SEED, keyed: KEYED ? 1 : 0, still: STILL ? 1 : 0, backend: BACKEND, lit: LIT ? 1 : 0 },
 };
 
 export class LpcCrowdScene extends Scene {
@@ -39,15 +49,33 @@ export class LpcCrowdScene extends Scene {
     physics: { gravity: { x: 0, y: 0 } },
     particle: { maxParticles: 0, decals: false },
     renderer: { ySort: true, backend: BACKEND },
-    lighting: { enabled: false },
+    ...(LIT
+      ? {
+          // The floor the shadows fall on (the light pass multiplies it).
+          layers: { ground: { kind: LAYER_KIND.TILING, texture: 'pasto', tileScale: 1, parallax: 1, zIndex: 0 } },
+          lighting: {
+            enabled: true,
+            baseAmbient: 0.12,
+            shadowsEnabled: true,
+            maxLights: 16,
+            maxShadowCastingLights: 8,
+            maxShadowsPerLight: 64,
+            sun: {
+              enabled: true, angle: SUN_ANGLE, elevation: SUN_ELEVATION, intensity: 0.45, color: 0xfff4e0,
+              shadowAlpha: 0.75, dayCycle: { enabled: false },
+            },
+          },
+        }
+      : { lighting: { enabled: false } }),
     ...(KEYED ? { preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi' } } : {}),
   };
 
   static assets = {
     LpcCharacters: { rati: '/tests/fixtures/lpc/rati.lpc' },
+    ...(LIT ? { textures: { pasto: '/demos/lightBenchScene/assets/pasto.png' } } : {}),
   };
 
-  static entities = [[LpcCrowdCharacter, COUNT]];
+  static entities = LIT ? [[LpcCrowdCharacter, COUNT], [LpcCrowdLamp, LAMP_AT.length]] : [[LpcCrowdCharacter, COUNT]];
 
   create() {
     // The layout's numbers, the same every run of a seed.
@@ -70,8 +98,17 @@ export class LpcCrowdScene extends Scene {
         ...(STILL ? { stillUnits: Math.floor(rng() * 3000) } : {}),
       });
     }
+    if (LIT) {
+      Sun.angle = SUN_ANGLE;
+      Sun.elevation = SUN_ELEVATION;
+      for (const [fx, fy] of LAMP_AT) {
+        LpcCrowdLamp.spawn({ x: startX + fx * COLS * 48, y: startY + fy * ROWS * 48, radius: LAMP_RADIUS, elevation: LAMP_ELEVATION });
+      }
+    }
     // A still camera on the crowd's centre (a free one eases in from the origin: captures would catch it on its way).
     Camera.centerOn(WORLD_W * 0.5, WORLD_H * 0.5);
     Camera.setZoom(ZOOM);
+    // The zoom moves the view off its centre (a still camera is set again once zoomed).
+    if (LIT) Camera.centerOn(WORLD_W * 0.5, WORLD_H * 0.5);
   }
 }

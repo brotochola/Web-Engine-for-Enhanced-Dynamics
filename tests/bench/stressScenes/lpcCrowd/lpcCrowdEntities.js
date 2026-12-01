@@ -1,6 +1,6 @@
 import WEED from '/src/index.js';
 
-const { GameObject, LpcAnimComponent } = WEED;
+const { GameObject, LpcAnimComponent, ShadowCaster, LightEmitter } = WEED;
 
 /** The LPC fork bench's actions (scripts/profile/viewer-bench.ts): three walks, a shot and a death. */
 export const LPC_CROWD_ACTIONS = Object.freeze(['walk', 'shotgun_walk', 'revolver_aim_walk', 'shotgun_shoot', 'die_shot_knockback']);
@@ -8,6 +8,8 @@ export const LPC_CROWD_ACTIONS = Object.freeze(['walk', 'shotgun_walk', 'revolve
 const WANDER = 160;
 /** `?walk=0`: the walkers play their walks standing (no motion, no turns). */
 const WALK = WEED.params?.get('walk') !== '0';
+/** `?lit=1` (lpcCrowdScene): every character casts its shadow, for the sun and for the lamps. */
+const LIT = WEED.params?.get('lit') === '1';
 
 /** The direction a velocity faces (LPC_DIRECTIONS' index: 0 up, 1 left, 2 down, 3 right), by its larger axis. */
 function directionOf(vx, vy) {
@@ -17,7 +19,7 @@ function directionOf(vx, vy) {
 
 /** A character of the owner's rati.lpc playing one action; the walks move, the shot and the death stand. */
 export class LpcCrowdCharacter extends GameObject {
-  static components = [LpcAnimComponent];
+  static components = LIT ? [LpcAnimComponent, ShadowCaster] : [LpcAnimComponent];
 
   walkVx = 0;
   walkVy = 0;
@@ -25,6 +27,8 @@ export class LpcCrowdCharacter extends GameObject {
   originY = 0;
 
   onSpawned(spawnConfig = {}) {
+    // `?lit=1`: the root casts its own silhouette (the normal ShadowCaster path).
+    if (LIT) this.shadowCaster.setSprite({ heightScale: 1 });
     const action = spawnConfig.action ?? 'walk';
     const walks = WALK && action.endsWith('walk');
     this.walkVx = walks ? spawnConfig.walkVx ?? 0 : 0;
@@ -50,5 +54,19 @@ export class LpcCrowdCharacter extends GameObject {
     if (Math.abs(this.y - this.originY) > WANDER) this.walkVy = -this.walkVy;
     const d = directionOf(this.walkVx, this.walkVy);
     if (d !== LpcAnimComponent.direction[this.index]) LpcAnimComponent.setDirection(this.index, d);
+  }
+}
+
+/** `?lit=1`: a warm lamp over the crowd, casting shadows (`spawnConfig`: radius, elevation). */
+export class LpcCrowdLamp extends GameObject {
+  static components = [LightEmitter];
+
+  onSpawned(spawnConfig = {}) {
+    const light = this.lightEmitter;
+    light.radius = spawnConfig.radius ?? 200;
+    light.color = 0xffd08a;
+    light.brightness = 2;
+    light.elevation = spawnConfig.elevation ?? 110;
+    light.castShadows = 1;
   }
 }
