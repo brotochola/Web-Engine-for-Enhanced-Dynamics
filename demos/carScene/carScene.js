@@ -86,7 +86,6 @@ export class CarScene extends WEED.Scene {
             noLimitFPS: false,
             ySort: true,
             // fixedFps: 60,
-            // backpressure: false
         },
 
         preRender: {

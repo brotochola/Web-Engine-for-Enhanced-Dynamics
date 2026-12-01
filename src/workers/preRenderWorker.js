@@ -2134,7 +2134,7 @@ class PreRenderWorker extends AbstractWorker {
         }
 
         // preRender.fixedFps and noLimitFPS: AbstractWorker reads them (its 'prerender' key alias).
-        this.backpressure = preRenderConfig.backpressure !== false;
+        this.backpressure = this.config.debug?.preRenderBackpressure !== false;
 
         // Physics-pose blend while packing. preRender.interpolation is a boolean.
         const interpRaw = preRenderConfig.interpolation !== undefined

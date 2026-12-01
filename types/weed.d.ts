@@ -574,6 +574,12 @@ export type SceneConfig = Record<string, unknown> & {
      */
     gpuTimestampsInsidePasses?: boolean;
     /**
+     * Pre-render skips packing a frame while it is more than one frame ahead of Pixi (default true, the game's setting).
+     * false (a bench's switch) lets it do every frame's work however slowly Pixi draws, so its step is measured over every
+     * frame of the window.
+     */
+    preRenderBackpressure?: boolean;
+    /**
      * The opaque pass for binary sprites: their solid pixels drawn first, nearest first, with the depth test, wherever
      * it spares more fill than it costs. 'auto' (default) draws it on every GPU but Intel's integrated ones and
      * tile-based ones (Apple, mobile), read from the renderer's name: those draw slower with it. true draws it on every
