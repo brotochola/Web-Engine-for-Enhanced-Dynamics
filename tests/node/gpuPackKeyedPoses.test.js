@@ -1,0 +1,328 @@
+// DX-ONEPATH step 1 (docs/internal/ONE_PATH_REVIEW.md, "The plan"): what the keyed kernels tell Pixi so a still frame
+// sends nothing and a churn frame rewrites its statics densely. Checked on the real kernel (gpuPack.wasm):
+// - keyed_pose_diff: the queue's pose columns against the poses the GPU holds (four blocks of a pose block's floats), by
+//   bits a quad of four rows at a time: the quads that changed taken into the held poses and listed as records (the
+//   quad, then its four rows' words of each block), their least and greatest, the records stopping at the limit while the
+//   held poses take every change; a last quad's rows past the count keep their held words;
+// - the by-row keyed pack's extra results: whether the row words and slots it wrote differ from the ones their places
+//   held (the pack before's), and the least and greatest key it sent; the pose form always says changed;
+// - keyed_held_merge: the held words' texture words put back from the held texture words over a range.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { GPU_INDEXED_SLOT_FLOATS, makePackContext } from '../../src/render/gpuQueueLayout.js';
+import {
+  GPU_KEYED_CHANGED, GPU_KEYED_EXTRA_POSES_WORD, GPU_KEYED_EXTRA_STALE_WORD, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD,
+  GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedExtraWords,
+  keyedHeldMergeWasm, keyedMarksBytes, keyedPoseDiffWasm, keyedPoseTakeWasm, packKeyedRowsByRowWasm, packKeyedRowsWasm,
+  resetKeyedHeld,
+} from '../../src/render/gpuPackClient.js';
+import { POSE_ROW_FLOATS, poseBlockFloats } from '../../src/render/spriteIndexed.js';
+
+const N = 4097 * 2 + 1; // past two texture rows of a block, its last quad three rows
+const ENTITIES = 20000;
+const KEY_BASE = ENTITIES;
+const HELD_KEYS = KEY_BASE + N;
+const KEY_NONE = 0xffffffff;
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+async function setup(seed) {
+  const memory = new WebAssembly.Memory({ initial: 256, maximum: 8192, shared: true });
+  const buf = memory.buffer;
+  let top = 64;
+  const alloc = (Ctor, n) => {
+    top = (top + 63) & ~63;
+    const v = new Ctor(buf, top, n);
+    top += n * Ctor.BYTES_PER_ELEMENT;
+    return v;
+  };
+  const rng = mulberry32(seed);
+  const f32 = () => alloc(Float32Array, N);
+  const q = {
+    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
+    tint: alloc(Uint32Array, N), textureId: alloc(Uint16Array, N), anchorX: f32(), anchorY: f32(),
+    repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMulX: f32(), tileMulY: f32(),
+    tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
+    shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, N), key: alloc(Uint32Array, N),
+  };
+  for (let i = 0; i < N; i++) {
+    q.x[i] = (rng() - 0.5) * 9000;
+    q.y[i] = (rng() - 0.5) * 9000;
+    const a = rng() * 6.283;
+    q.rotC[i] = Math.cos(a);
+    q.rotS[i] = Math.sin(a);
+    q.scaleX[i] = q.scaleY[i] = 1 + rng();
+    q.alpha[i] = 1;
+    q.tint[i] = (rng() * 0xffffff) >>> 0;
+    q.textureId[i] = (rng() * 400) | 0;
+    q.anchorX[i] = q.anchorY[i] = 0.5;
+    // Sprites keyed by entity (distinct), a twentieth without a key.
+    q.key[i] = rng() < 0.05 ? KEY_NONE : i * 2;
+  }
+  const block = poseBlockFloats(N);
+  const heldPoses = alloc(Float32Array, block * 4);
+  const records = alloc(Uint32Array, ((N + 3) >>> 2) * GPU_KEYED_POSE_RECORD_WORDS);
+  const extra = alloc(Uint32Array, keyedExtraWords(HELD_KEYS));
+  const rows = alloc(Uint32Array, N);
+  const slots = alloc(Float32Array, N * GPU_INDEXED_SLOT_FLOATS);
+  const pose = alloc(Float32Array, N * 4);
+  const updates = alloc(Uint32Array, N * GPU_KEYED_ROW_WORDS);
+  const texUpdates = alloc(Uint32Array, N * GPU_KEYED_TEX_WORDS);
+  const held = alloc(Uint32Array, HELD_KEYS * GPU_KEYED_HELD_WORDS);
+  const heldTex = alloc(Uint32Array, HELD_KEYS * 2);
+  const marks = alloc(Uint32Array, keyedMarksBytes(N) / 4);
+  const order = alloc(Uint32Array, N);
+  for (let i = 0; i < N; i++) order[i] = i;
+  const tableByte = (top = (top + 63) & ~63);
+  top += 4 * 32 * 4;
+  const indexByte = (top = (top + 63) & ~63);
+  top += N * 4;
+  const particlesByte = (top = (top + 63) & ~63);
+  top += 16 + 16 * 8;
+  if (top > buf.byteLength) throw new Error('the test memory is too small');
+  const b = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
+  const poses = {
+    heldByte: heldPoses.byteOffset, block, recordsByte: records.byteOffset, recordCap: (N + 3) >>> 2,
+    outByte: extra.byteOffset + GPU_KEYED_EXTRA_POSES_WORD * 4, changed: 0, quadMin: 4294967295, quadMax: 0, written: 0,
+  };
+  const keyed = {
+    keyBase: KEY_BASE, updatesByte: updates.byteOffset, updates: 0, texUpdatesByte: texUpdates.byteOffset, texUpdates: 0,
+    heldByte: held.byteOffset, heldKeys: HELD_KEYS, heldTexByte: heldTex.byteOffset, marksByte: marks.byteOffset,
+    markRows: N, extraByte: extra.byteOffset, recordLimit: 4294967295,
+  };
+  return { rng, q, b, block, heldPoses, records, extra, poses, rows, slots, pose, updates, texUpdates, held, heldTex, order, keyed };
+}
+
+const bitsOf = (f) => new Uint32Array(new Float32Array([f]).buffer)[0];
+
+/** The held poses' words of row i in block b. */
+function heldWord(s, b, i) {
+  return new Uint32Array(s.heldPoses.buffer, s.heldPoses.byteOffset, s.block * 4)[b * s.block + i];
+}
+
+const COLUMNS = ['x', 'y', 'rotC', 'rotS'];
+
+test('keyed_pose_diff: every quad from zeros, then none, then only the quads whose rows moved, in order', async () => {
+  const s = await setup(1);
+  assert.equal(s.block % POSE_ROW_FLOATS, 0, 'a block is whole texture rows');
+  assert.ok(keyedPoseDiffWasm(s.b, s.q, N, s.poses, 1 << 30));
+  const quads = (N + 3) >>> 2;
+  assert.equal(s.poses.changed, quads, 'from zeros every quad differs');
+  assert.equal(s.poses.written, quads);
+  assert.deepEqual([s.poses.quadMin, s.poses.quadMax], [0, quads - 1]);
+  for (let i = 0; i < N; i++) {
+    for (let c = 0; c < 4; c++) {
+      if (heldWord(s, c, i) !== bitsOf(s.q[COLUMNS[c]][i])) assert.fail(`row ${i}: held ${COLUMNS[c]} is not the queue's`);
+    }
+  }
+  // The last quad's rows past N keep their held words (zeros).
+  for (let i = N; i < quads * 4; i++) for (let c = 0; c < 4; c++) assert.equal(heldWord(s, c, i), 0, `row ${i} past the count`);
+  // Each record: its quad, three zeros, then each block's four words.
+  for (let r = 0; r < quads; r++) {
+    const w = s.records.subarray(r * GPU_KEYED_POSE_RECORD_WORDS, (r + 1) * GPU_KEYED_POSE_RECORD_WORDS);
+    assert.deepEqual([w[0], w[1], w[2], w[3]], [r, 0, 0, 0], `record ${r}: its quad`);
+    for (let c = 0; c < 4; c++) {
+      for (let j = 0; j < 4; j++) {
+        const i = r * 4 + j;
+        if (w[4 + c * 4 + j] !== heldWord(s, c, i)) assert.fail(`record ${r}: block ${c} row ${i}`);
+      }
+    }
+  }
+  // Nothing moved: nothing changed.
+  assert.ok(keyedPoseDiffWasm(s.b, s.q, N, s.poses, 1 << 30));
+  assert.deepEqual([s.poses.changed, s.poses.written], [0, 0]);
+  assert.ok(s.poses.quadMin > s.poses.quadMax, 'no quad');
+  // A few rows move (one of them past the second texture row, the last one in the last quad).
+  const moved = [5, 6, 400, 4100, N - 1];
+  for (const i of moved) s.q.y[i] += 1;
+  s.q.rotS[4100] = -s.q.rotS[4100];
+  assert.ok(keyedPoseDiffWasm(s.b, s.q, N, s.poses, 1 << 30));
+  const want = [...new Set(moved.map((i) => i >> 2))].sort((a, b) => a - b);
+  assert.equal(s.poses.changed, want.length);
+  assert.deepEqual(Array.from({ length: s.poses.written }, (_, r) => s.records[r * GPU_KEYED_POSE_RECORD_WORDS]), want);
+  assert.deepEqual([s.poses.quadMin, s.poses.quadMax], [want[0], want[want.length - 1]]);
+  for (const i of moved) assert.equal(heldWord(s, 1, i), bitsOf(s.q.y[i]), `row ${i}: its new y held`);
+});
+
+test('keyed_pose_diff compares bits: -0 against 0 changes, a NaN that stays does not; the records stop at the limit', async () => {
+  const s = await setup(2);
+  s.q.x[8] = 0;
+  s.q.y[12] = NaN;
+  keyedPoseDiffWasm(s.b, s.q, N, s.poses, 1 << 30);
+  keyedPoseDiffWasm(s.b, s.q, N, s.poses, 1 << 30);
+  assert.equal(s.poses.changed, 0, 'a NaN the queue keeps is held as its bits');
+  s.q.x[8] = -0;
+  keyedPoseDiffWasm(s.b, s.q, N, s.poses, 1 << 30);
+  assert.deepEqual([s.poses.changed, s.records[0]], [1, 2], '-0 is not 0 to the GPU');
+  // Ten quads move, three records: every move held all the same.
+  for (let r = 0; r < 10; r++) s.q.x[r * 40] += 3;
+  keyedPoseDiffWasm(s.b, s.q, N, s.poses, 3);
+  assert.deepEqual([s.poses.changed, s.poses.written, s.poses.quadMin, s.poses.quadMax], [10, 3, 0, 90]);
+  for (let r = 0; r < 10; r++) assert.equal(heldWord(s, 0, r * 40), bitsOf(s.q.x[r * 40]));
+});
+
+/** A by-row keyed pack of the queue in `order`'s first n rows (the extra results in s.keyed). */
+function packByRow(s, n, byRow = true) {
+  const opts = { space: 0, indices: s.order, indexCount: n, depthDenom: N, includeType: -1, excludeType0: -1, excludeType1: -1 };
+  const ctx = makePackContext(s.q, opts, N, {});
+  return byRow
+    ? packKeyedRowsByRowWasm(s.b, s.q, ctx, s.rows, s.slots, s.keyed, N)
+    : packKeyedRowsWasm(s.b, s.q, ctx, s.pose, s.slots, s.keyed, N);
+}
+
+test('the by-row keyed pack says whether its row words and slots changed, and the keys it sent', async () => {
+  const s = await setup(3);
+  resetKeyedHeld(s.b.buffer, s.keyed);
+  // Every sprite marked (as the emit marks a new one): every row's statics go up from zeros.
+  const FLAGS = (GPU_KEYED_CHANGED | GPU_KEYED_TEX_ONLY) >>> 0;
+  for (let i = 0; i < N; i++) if (s.q.key[i] !== KEY_NONE) s.q.key[i] = (s.q.key[i] | GPU_KEYED_CHANGED) >>> 0;
+  assert.equal(packByRow(s, N), N);
+  for (let i = 0; i < N; i++) if (s.q.key[i] !== KEY_NONE) s.q.key[i] = (s.q.key[i] & ~FLAGS) >>> 0;
+  // The keys' extremes are the lists'.
+  let lo = 0xffffffff;
+  let hi = 0;
+  for (let u = 0; u < s.keyed.updates; u++) {
+    const key = s.updates[u * GPU_KEYED_ROW_WORDS + GPU_KEYED_KEY_WORD];
+    lo = Math.min(lo, key);
+    hi = Math.max(hi, key);
+  }
+  assert.ok(s.keyed.updates > N * 0.9);
+  assert.deepEqual([s.keyed.keyMin, s.keyed.keyMax], [lo, hi]);
+  // The same queue again: the stream is the one its places hold, and nothing was sent.
+  assert.equal(packByRow(s, N), N);
+  assert.equal(s.keyed.streamChanged, false, 'the same rows and slots');
+  assert.equal(s.keyed.updates, 0);
+  assert.ok(s.keyed.keyMin > s.keyed.keyMax, 'no key sent');
+  // A texture-only mark on a sprite: one texture update, its key the range.
+  let r = 77;
+  while (s.q.key[r] === KEY_NONE) r++;
+  s.q.key[r] = (s.q.key[r] | GPU_KEYED_CHANGED | GPU_KEYED_TEX_ONLY) >>> 0;
+  s.q.textureId[r] = 401;
+  packByRow(s, N);
+  assert.equal(s.keyed.streamChanged, false, 'a mark is not the stream');
+  assert.deepEqual([s.keyed.updates, s.keyed.texUpdates, s.keyed.keyMin, s.keyed.keyMax], [0, 1, r * 2, r * 2]);
+  // Two rows swap places in the order: the stream changed.
+  s.order[10] = 11;
+  s.order[11] = 10;
+  packByRow(s, N);
+  assert.equal(s.keyed.streamChanged, true, 'the row words moved');
+  packByRow(s, N);
+  assert.equal(s.keyed.streamChanged, false);
+  // A row takes another key: its slot changed.
+  s.q.key[300] = 7;
+  packByRow(s, N);
+  assert.equal(s.keyed.streamChanged, true, 'a slot moved');
+  // The pose form says changed always (its poses are the stream).
+  packByRow(s, N, false);
+  assert.equal(s.keyed.streamChanged, true);
+  packByRow(s, N, false);
+  assert.equal(s.keyed.streamChanged, true);
+  // Without the results' region it says nothing: changed, every key.
+  s.keyed.extraByte = 0;
+  packByRow(s, N);
+  assert.deepEqual([s.keyed.streamChanged, s.keyed.keyMin, s.keyed.keyMax], [true, 0, HELD_KEYS - 1]);
+});
+
+test('keyed_held_merge puts the held texture words back over a range, and only there', async () => {
+  const s = await setup(4);
+  const rng = mulberry32(44);
+  for (let i = 0; i < s.held.length; i++) s.held[i] = (rng() * 0xffffffff) >>> 0;
+  for (let i = 0; i < s.heldTex.length; i++) s.heldTex[i] = (rng() * 0xffffffff) >>> 0;
+  const before = Uint32Array.from(s.held);
+  // Without the stale rows (no results' region): every key of the range.
+  keyedHeldMergeWasm(s.b, { ...s.keyed, extraByte: 0 }, 1024, 3072);
+  for (let k = 0; k < HELD_KEYS; k++) {
+    for (let w = 0; w < GPU_KEYED_HELD_WORDS; w++) {
+      const inRange = k >= 1024 && k < 3072;
+      const want = inRange && w === 6 ? s.heldTex[k * 2] : inRange && w === 4 ? s.heldTex[k * 2 + 1] : before[k * GPU_KEYED_HELD_WORDS + w];
+      if (s.held[k * GPU_KEYED_HELD_WORDS + w] !== want) assert.fail(`key ${k} word ${w}`);
+    }
+  }
+  // Without held texture words there is nothing to put back.
+  const kept = Uint32Array.from(s.held);
+  keyedHeldMergeWasm(s.b, { ...s.keyed, heldTexByte: 0 }, 0, HELD_KEYS);
+  assert.deepEqual(s.held, kept);
+});
+
+test('keyed_held_merge with the stale rows merges only the texture rows a texture word went stale in, and clears them', async () => {
+  const s = await setup(5);
+  const rng = mulberry32(55);
+  for (let i = 0; i < s.held.length; i++) s.held[i] = (rng() * 0xffffffff) >>> 0;
+  for (let i = 0; i < s.heldTex.length; i++) s.heldTex[i] = (rng() * 0xffffffff) >>> 0;
+  const before = Uint32Array.from(s.held);
+  const stale = s.extra.subarray(GPU_KEYED_EXTRA_STALE_WORD);
+  stale.fill(0);
+  stale[0] = 1 << 2; // texture row 2: keys 2048..3071
+  keyedHeldMergeWasm(s.b, s.keyed, 0, 4096);
+  for (let key = 0; key < 4096; key++) {
+    const inRow = key >= 2048 && key < 3072;
+    for (let w = 0; w < GPU_KEYED_HELD_WORDS; w++) {
+      const want = inRow && w === 6 ? s.heldTex[key * 2] : inRow && w === 4 ? s.heldTex[key * 2 + 1] : before[key * GPU_KEYED_HELD_WORDS + w];
+      if (s.held[key * GPU_KEYED_HELD_WORDS + w] !== want) assert.fail(`key ${key} word ${w}`);
+    }
+  }
+  assert.equal(stale[0], 0, 'the row is no longer stale');
+});
+
+test('the keyed pack lists records up to its limit, sends the rest into the held words alone, and marks stale rows', async () => {
+  const s = await setup(6);
+  resetKeyedHeld(s.b.buffer, s.keyed);
+  s.extra.fill(0);
+  const FLAGS = (GPU_KEYED_CHANGED | GPU_KEYED_TEX_ONLY) >>> 0;
+  for (let i = 0; i < N; i++) if (s.q.key[i] !== KEY_NONE) s.q.key[i] = (s.q.key[i] | GPU_KEYED_CHANGED) >>> 0;
+  // Every row sends (from zeros); the records stop at 100.
+  s.keyed.recordLimit = 100;
+  packByRow(s, N);
+  assert.equal(s.keyed.updates + s.keyed.texUpdates, 100, 'the records listed');
+  assert.ok(s.keyed.over > N * 0.9, `the rest past them (${s.keyed.over})`);
+  // The held words hold every row's statics all the same: the same pack again, unlimited, sends nothing.
+  for (let i = 0; i < N; i++) if (s.q.key[i] !== KEY_NONE) s.q.key[i] = (s.q.key[i] & ~FLAGS) >>> 0;
+  s.keyed.recordLimit = 4294967295;
+  packByRow(s, N);
+  assert.deepEqual([s.keyed.updates, s.keyed.texUpdates, s.keyed.over], [0, 0, 0], 'the held words took every send');
+  // Texture-only marks: listed ones and one past the limit go stale in their rows; a full update does not.
+  const stale = s.extra.subarray(GPU_KEYED_EXTRA_STALE_WORD);
+  stale.fill(0);
+  const sprites = [];
+  for (let i = 0; i < N && sprites.length < 3; i += 997) {
+    if (s.q.key[i] === KEY_NONE) continue;
+    sprites.push(i);
+    s.q.key[i] = (s.q.key[i] | FLAGS) >>> 0;
+    s.q.textureId[i] = 500 + sprites.length;
+  }
+  s.keyed.recordLimit = 2;
+  packByRow(s, N);
+  assert.deepEqual([s.keyed.texUpdates, s.keyed.over], [2, 1], 'two listed, one past the limit');
+  const rowsOf = sprites.map((i) => (s.q.key[i] & ~FLAGS) >>> 10);
+  for (const r of rowsOf) assert.equal((stale[r >> 5] >>> (r & 31)) & 1, 1, `row ${r} stale`);
+  // Merged, the held words carry the new texture words.
+  keyedHeldMergeWasm(s.b, s.keyed, 0, HELD_KEYS & ~1023);
+  for (const i of sprites) {
+    const key = (s.q.key[i] & ~FLAGS) >>> 0;
+    assert.equal(s.held[key * GPU_KEYED_HELD_WORDS + 6], bitsOf(s.q.textureId[i]), `key ${key}'s texture word`);
+  }
+});
+
+test('keyed_pose_take copies the queue\'s poses into the held poses and reports every quad', async () => {
+  const s = await setup(7);
+  assert.ok(keyedPoseTakeWasm(s.b, s.q, N, s.poses));
+  const quads = (N + 3) >>> 2;
+  assert.deepEqual([s.poses.changed, s.poses.quadMin, s.poses.quadMax, s.poses.written], [quads, 0, quads - 1, 0]);
+  for (let i = 0; i < N; i++) {
+    for (let c = 0; c < 4; c++) {
+      if (heldWord(s, c, i) !== bitsOf(s.q[COLUMNS[c]][i])) assert.fail(`row ${i}: held ${COLUMNS[c]}`);
+    }
+  }
+  // The diff after it finds nothing.
+  keyedPoseDiffWasm(s.b, s.q, N, s.poses, 1 << 30);
+  assert.equal(s.poses.changed, 0);
+});

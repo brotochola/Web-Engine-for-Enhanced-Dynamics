@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 
 import { computeBufferSize, createViews } from '../../src/render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
-import { createRenderQueueMemory, renderQueueMemoryBytes } from '../../src/util/renderQueueMemory.js';
-import { GPU_PACK_COLUMNS, keyedMarksBytes, keyedSunRegionBytes } from '../../src/render/gpuPackClient.js';
+import { createRenderQueueMemory, keyedPoseRecordCap, renderQueueMemoryBytes } from '../../src/util/renderQueueMemory.js';
+import {
+  GPU_KEYED_POSE_RECORD_WORDS, GPU_PACK_COLUMNS, keyedExtraWords, keyedMarksBytes, keyedSunRegionBytes,
+} from '../../src/render/gpuPackClient.js';
+import { poseBlockFloats } from '../../src/render/spriteIndexed.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { DirectionalSprite } from '../../src/components/directionalSprite.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
@@ -355,8 +358,9 @@ test("E-177: with emit.pixiKeyed, the keyed frames' resync header and Pixi's upd
 
 // E-193: the keyed pack's marks (a bit a queue row) lie past every other region, so the regions laid after Pixi's (the
 // painter states here, pre-render's collect blocks in a scene) stay where they were without them. E-361: then the held
-// texture words (a u32 a key of the held words' keys), past the marks, zeroed (as the statics start).
-test('E-193, E-361: the keyed pack\'s marks, then its held texture words, come after every other region', () => {
+// texture words (a u32 a key of the held words' keys), past the marks, zeroed (as the statics start). DX-ONEPATH: then the
+// poses the GPU holds (four blocks of a pose block), the pose diff's records (a quad of rows each) and the keyed results.
+test('E-193, E-361, DX-ONEPATH: the keyed pack\'s marks, its held texture words, then its pose regions come after every other region', () => {
   const caps = gpuQueueCaps(MAX, { enabled: true });
   const queueBytes = computeBufferSize(MAX);
   const gpuBytes = computeGpuQueueBufferSize(caps);
@@ -367,7 +371,7 @@ test('E-193, E-361: the keyed pack\'s marks, then its held texture words, come a
   assert.equal(L.pixiKeyMarksByte % 64, 0, 'the marks start on a line');
   assert.ok(L.pixiKeyMarksByte + keyedMarksBytes(L.indexCap) <= m.buffer.byteLength, 'the marks fit');
   assert.ok(L.indexCap >= MAX, 'a bit for each queue row');
-  const late = ['pixiKeyMarksByte', 'pixiKeyHeldTexByte'];
+  const late = ['pixiKeyMarksByte', 'pixiKeyHeldTexByte', 'pixiKeyPosesByte', 'pixiKeyPoseRecordsByte', 'pixiKeyExtraByte'];
   const bytes = [];
   const walk = (o, at) => {
     for (const [k, v] of Object.entries(o)) {
@@ -384,10 +388,22 @@ test('E-193, E-361: the keyed pack\'s marks, then its held texture words, come a
   assert.ok(texAt >= L.pixiKeyMarksByte + keyedMarksBytes(L.indexCap), 'the held texture words come after the marks');
   assert.equal(texAt % 64, 0, 'on a line');
   assert.ok(new Uint32Array(m.buffer, texAt, 2 * L.pixiKeyRows).every((x) => x === 0), 'two zeros for each key');
+  // DX-ONEPATH: past them the held poses (four blocks of the pose block, zeros as the GPU's start), the pose records (a
+  // quad of the queue's rows each) and the keyed results, each on a line, the reserved bytes ending with the results.
+  assert.equal(L.pixiKeyPoseBlock, poseBlockFloats(MAX));
+  assert.ok(L.pixiKeyPosesByte >= texAt + L.pixiKeyRows * 8 && L.pixiKeyPosesByte % 64 === 0, 'the poses after them, on a line');
+  assert.ok(new Float32Array(m.buffer, L.pixiKeyPosesByte, 4 * L.pixiKeyPoseBlock).every((x) => Object.is(x, 0)), 'zeros');
+  assert.equal(L.pixiKeyPoseRecordCap, keyedPoseRecordCap(MAX));
+  assert.equal(L.pixiKeyPoseRecordCap, Math.ceil(MAX / 4));
+  assert.ok(L.pixiKeyPoseRecordsByte >= L.pixiKeyPosesByte + 16 * L.pixiKeyPoseBlock && L.pixiKeyPoseRecordsByte % 64 === 0);
+  const recordsEnd = L.pixiKeyPoseRecordsByte + L.pixiKeyPoseRecordCap * GPU_KEYED_POSE_RECORD_WORDS * 4;
+  assert.ok(L.pixiKeyExtraByte >= recordsEnd && L.pixiKeyExtraByte % 64 === 0);
   assert.equal(renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, emit, null, null, true, null, { preRender: true, pixi: true }),
-    Math.ceil((texAt + L.pixiKeyRows * 8) / 64) * 64, 'the reserved bytes end with them');
+    Math.ceil((L.pixiKeyExtraByte + keyedExtraWords(L.pixiKeyRows) * 4) / 64) * 64, 'the reserved bytes end with the results');
   const unkeyed = createRenderQueueMemory(MAX, queueBytes, gpuBytes, { ...emit, pixiKeyed: false }, null, null, true).layout;
   assert.equal(unkeyed.pixiKeyHeldTexByte, -1, 'no keyed frames, none');
+  assert.deepEqual([unkeyed.pixiKeyPosesByte, unkeyed.pixiKeyPoseRecordsByte, unkeyed.pixiKeyExtraByte], [-1, -1, -1]);
+  assert.deepEqual([unkeyed.pixiKeyPoseBlock, unkeyed.pixiKeyPoseRecordCap], [0, 0]);
 });
 
 // E-188: with emit.keyedDecorations the decorations' slots follow the entities in the keyed texture (the slots of rows

@@ -268,3 +268,46 @@ test('a frame the collect kernel cannot take collects no sprite, and says so onc
     Layer.reset();
   }
 });
+
+// DX-ONEPATH: the kernel compares each pose it writes with the word it overwrites (preRenderCollect.c put_pose), and the
+// worker says a frame wrote every row's pose into the queue itself, through the kernel alone, each the word there
+// (_collectSame): the collect's half of the keyed header's SAME (preRenderWorker.js emitSpriteQueue).
+test('DX-ONEPATH: the collect says when every pose it wrote into the queue was the word there', async () => {
+  Layer.reset();
+  Layer.initializeFromConfig({ fx: {} }, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
+  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  try {
+    const m = collectMemory(pre, N, N, {});
+    const fx = Layer.get('fx').id;
+    fill(m, 77, { masked: null });
+    camera(pre, { skipCull: true, rot: 0 });
+    const kernel = await bindCollect(m);
+    // The poses go into the queue itself (E-98d): the collector's pose columns are the queue's.
+    pre.renderQueueX = pre._collectPx;
+    const frame = () => {
+      pre._renderableCount = 0;
+      pre.visibleEntitiesCount = 0;
+      pre._customLayerCollectors = { [fx]: customLayerCollector(N) };
+      pre._collectWasm = kernel;
+      pre.collectVisibleEntities();
+      pre._collectWasm = null;
+      return pre._collectSame;
+    };
+    assert.equal(pre._collectPx, m.views.oX, 'the collector\'s x column');
+    assert.equal(frame(), false, 'the first frame writes poses over zeros');
+    assert.equal(frame(), true, 'the same poses again');
+    m.views.x[17] += 0.5;
+    m.views.tActive[17] = 1;
+    assert.equal(frame(), false, 'a sprite moved');
+    assert.equal(frame(), true, 'and stayed');
+    m.views.rotS[40] = -m.views.rotS[40] || 0.25;
+    m.views.tActive[40] = 1;
+    assert.equal(frame(), false, 'a sprite turned');
+    // Poses into a stash (a frame with piece roots): no word of the queue's compared.
+    frame();
+    pre.renderQueueX = new Float32Array(1);
+    assert.equal(frame(), false, 'not the queue\'s columns');
+  } finally {
+    Layer.reset();
+  }
+});
