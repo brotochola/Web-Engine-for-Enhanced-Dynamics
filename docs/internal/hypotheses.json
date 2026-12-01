@@ -27228,7 +27228,8 @@
         "R-2209",
         "R-2210",
         "R-2211",
-        "R-2212"
+        "R-2212",
+        "R-2214"
       ]
     },
     {
@@ -27250,6 +27251,45 @@
         "duplicate paths"
       ],
       "records": []
+    },
+    {
+      "id": "DX-ATLASDEDUP",
+      "title": "The bigAtlas packs identical pictures once: frames of several sheets (or images) with the same pixels share one rectangle",
+      "status": "open",
+      "statusText": "filed 2026-11-30 by the owner; plan ATLAS_DEDUP_PLAN.md, nothing built or measured",
+      "date": "2026-11-30",
+      "area": "load",
+      "kind": "feature",
+      "result": "",
+      "next": "Premise first: count identical frames (exact RGBA of the trimmed rectangle) in the demos' and weed-games' assets and the atlas area they take. Then in buildBigAtlas: hash the pixels the trim already reads, confirm hits byte by byte, pack the first of each group and give the rest its rectangle (every frame keeps its own json entry, ids and indices unchanged), no compose draw for an alias; no config key. Report atlas size before -> after, cold build time on Buenos Aires (4 386 frames), pixel-identical captures.",
+      "refs": [
+        "ATLAS_DEDUP_PLAN.md#DX-ATLASDEDUP"
+      ],
+      "aliases": [
+        "atlas dedup",
+        "duplicate frames",
+        "repeated sprites"
+      ],
+      "records": []
+    },
+    {
+      "id": "N-483",
+      "title": "The atlas packer spreads many small frames over its large bin: lpcCrowdScene's atlas came out 788 x 2332, 35 % full",
+      "status": "kept",
+      "statusText": "found 2026-11-30 by the owner (the inspector showed short pieces with tall gaps)",
+      "date": "2026-11-30",
+      "area": "render",
+      "kind": "bug",
+      "result": "",
+      "next": "Pack again into a bin sized to the frames when the first pack is loose.",
+      "refs": [],
+      "aliases": [
+        "atlas packing",
+        "loose atlas"
+      ],
+      "records": [
+        "R-2213"
+      ]
     }
   ],
   "records": [
@@ -47619,6 +47659,27 @@
         "5e001c08",
         "2c001c2e"
       ]
+    },
+    {
+      "id": "R-2213",
+      "date": "2026-11-30",
+      "time": "22:12",
+      "timeFrom": "recorded",
+      "title": "N-483 fixed: a loose atlas packed again into a bin sized to its frames; lpcCrowdScene 788 x 2332 -> 982 x 982 (-48 % texels), Buenos Aires unchanged",
+      "verdict": "kept",
+      "text": "**N-483 fixed (a commit on dx/gpuanim-p5): an atlas whose first pack fills under 70 % of its bounding box is packed\nagain into a square bin sized to its frames (1.25 times their padded area, grown 5 % until all fit); the smaller kept.**\n\n- Cause: MaxRectsPacker (best-short-side) in the configured 4096 x 4096 bin spread rati.lpc's 1 350 small piece frames\n  (median 18 x 17 px) into a staircase, short pieces in gaps cut for tall ones. The fork's rects are tight (alpha > 0\n  boxes = 100 % of their area, the indexed PNG decoded with its tRNS), so the trim had nothing to take.\n- lpcCrowdScene in Chrome (headless, Playwright's Chromium): 788 x 2332 (1.84 M px) -> 982 x 982 (0.96 M px), -48 %\n  texels; 1 344 of 1 350 pieces packed at their rect's size, 6 lose one transparent column (as the Node decode said).\n- Node, rati's rects alone: 714 x 2028 -> 900 x 900 (-44 %), +28 ms (one more pack).\n- Buenos Aires (4 386 frames): 83 % full, so packed once; placements unchanged (golden checksum 3981242099).\n- Tests: atlasPack.test.js (Buenos Aires unchanged, rati under 60 % of the texels, growth and the maximum, too-large\n  frames still throw). Suites: node 3884/3884, demos 156/156.",
+      "commits": [
+        "a8cae6e7"
+      ]
+    },
+    {
+      "id": "R-2214",
+      "date": "2026-11-30",
+      "time": "22:32",
+      "timeFrom": "recorded",
+      "title": "DX-GPUANIM phase 5 (CPU path): .lpc version 3 read, compiled and drawn by the piece expansion; LpcAnimComponent, onAnimationEnd/onAnimationEvent, parts; Adobe emit not slower; lpcCrowdScene ~1 640 characters pre-render 1.3-1.5 ms",
+      "verdict": "note",
+      "text": "**DX-GPUANIM phase 5, the .lpc on the CPU path (branch dx/gpuanim-p5, not merged: the public names wait for the\nowner).** The owner's .lpc files (document version 3 only) drawn by Adobe's root expansion, one queue row per piece.\n\n- Reader and asset: src/core/lpcFile.js (the zip, DecompressionStream); src/core/animationClips.js (a clip per action\n  and direction at 1000 fps, frames of different durations through a LUT by the GCD, tested against the fork's indexAt\n  on every clip; each frame's pieces once, steps pointing at them; event bits per step, points per frame; parts as\n  named frames). Placement equals the fork's on every corner of every layer, any angle.\n- Kernel: the directory carries the clips' timing rows and the LUT (records 160 -> 176 B); LpcAnimComponent's columns\n  in their own slots (EMIT_TABLE_SLOTS 256), a root reading the active component's.\n- Scene: static assets LpcCharacters; pre-render collects .lpc roots (and a pose bug fixed: poses went into the queue's\n  columns when no Adobe root was active).\n- Logic: onAnimationEnd (the action's name) and onAnimationEvent; the clock's fastest rate 1 -> 4.\n- Measured: preRenderEmitAdobeMicrobench main vs branch, 25 pairs: not slower (+8 %, same checksum, unexplained).\n  lpcCrowdScene (Playwright Chromium, Radeon): about 1 640 characters, 9 600 rows on screen: pre-render STEP_MS\n  1.30-1.50 ms, Pixi 1.42-1.90 ms. Open: the scene shows about 1 640 whatever ?count and ?zoom (to find before\n  phase 6's premise).\n- Suites: node 3887/3887, demos 156/156; ASan preRenderEmit and gpuPack pass."
     }
   ],
   "leads": [

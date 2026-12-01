@@ -86,6 +86,7 @@ import { SpriteRenderer } from '../components/spriteRenderer.js';
 import { MeshRenderer } from '../components/meshRenderer.js';
 import { MeshGeometry } from '../core/meshGeometry.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
+import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { LightEmitter } from '../components/lightEmitter.js';
 import { ShadowCaster } from '../components/shadowCaster.js';
 import { VolumeShadowCaster } from '../components/volumeShadowCaster.js';
@@ -1198,6 +1199,7 @@ export class AbstractWorker {
     // Optional SoA: connect when allocated, else drop stale views from a prior scene
     const optionalComponents = [
       AdobeAnimComponent,
+      LpcAnimComponent,
       LightEmitter,
       ShadowCaster,
       VolumeShadowCaster,

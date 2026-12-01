@@ -14,6 +14,7 @@ export const HAS_COLLIDER = 1 << 4;
 export const HAS_LIGHT = 1 << 5; // LightEmitter
 export const HAS_SHADOW = 1 << 6; // ShadowCaster
 export const HAS_DIRECTIONAL = 1 << 7; // DirectionalSprite
+export const HAS_LPC = 1 << 8; // LpcAnimComponent (DX-GPUANIM phase 5)
 
 /** Set in every bits word a type's registration wrote, so a type with none of the components above is not 0. */
 const KNOWN = 1 << 30;
@@ -27,6 +28,7 @@ const BIT_BY_COMPONENT_NAME = {
   LightEmitter: HAS_LIGHT,
   ShadowCaster: HAS_SHADOW,
   DirectionalSprite: HAS_DIRECTIONAL,
+  LpcAnimComponent: HAS_LPC,
 };
 
 let typeBits = new Uint32Array(64);
@@ -60,6 +62,7 @@ export function bitsOfFlags(flags) {
   if (!flags) return bits;
   for (const name in BIT_BY_COMPONENT_NAME) if (flags[name] === true) bits |= BIT_BY_COMPONENT_NAME[name];
   if (flags.adobeAnimComponent === true) bits |= HAS_ADOBE;
+  if (flags.lpcAnimComponent === true) bits |= HAS_LPC;
   return bits;
 }
 

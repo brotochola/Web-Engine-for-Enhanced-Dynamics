@@ -55,6 +55,7 @@ import {
 } from '../components/spriteRenderer.js';
 import { MeshRenderer, MESH_NO_TEXTURE } from '../components/meshRenderer.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
+import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { LightEmitter } from '../components/lightEmitter.js';
 import { ShadowCaster, resetCasterWall, restoreCasterWall } from '../components/shadowCaster.js';
 import { VolumeShadowCaster, holdsVolume } from '../components/volumeShadowCaster.js';
@@ -159,6 +160,7 @@ function applyLayerMaskAt(i, has, mask) {
       SpriteRenderer.renderDirty[i] = 1;
     }
   }
+  if (has.lpcAnimComponent && LpcAnimComponent.layerMask) LpcAnimComponent.layerMask[i] = m;
   if (has.adobeAnimComponent && AdobeAnimComponent.layerMask) {
     AdobeAnimComponent.layerMask[i] = m;
   }
@@ -803,7 +805,8 @@ function resetLightEmitterRow(i) {
 // DX-SPOT: whether entity i is flipped left-right, for LightEmitter's followFlip (it does not import the sprite modules).
 LightEmitter.isFlippedX = (i) =>
   ((SpriteRenderer.flip ? SpriteRenderer.flip[i] : 0) & 1) !== 0 ||
-  ((AdobeAnimComponent.flip ? AdobeAnimComponent.flip[i] : 0) & 1) !== 0;
+  ((AdobeAnimComponent.flip ? AdobeAnimComponent.flip[i] : 0) & 1) !== 0 ||
+  ((LpcAnimComponent.flip ? LpcAnimComponent.flip[i] : 0) & 1) !== 0;
 
 export class GameObject {
   // Entity class metadata (for spawning system)
@@ -1824,6 +1827,7 @@ export class GameObject {
   get alpha() {
     if (this._hasComponents.SpriteRenderer) return SpriteRenderer.alpha[this.index];
     if (this._hasComponents.adobeAnimComponent) return AdobeAnimComponent.alpha[this.index];
+    if (this._hasComponents.lpcAnimComponent) return LpcAnimComponent.alpha[this.index];
     if (this._hasComponents.MeshRenderer) return MeshRenderer.alpha[this.index];
     return 1;
   }
@@ -1836,6 +1840,7 @@ export class GameObject {
   get tint() {
     if (this._hasComponents.SpriteRenderer) return SpriteRenderer.baseTint[this.index]; // Return user-facing RGB value
     if (this._hasComponents.adobeAnimComponent) return AdobeAnimComponent.tint[this.index];
+    if (this._hasComponents.lpcAnimComponent) return LpcAnimComponent.tint[this.index];
     if (this._hasComponents.MeshRenderer) return MeshRenderer.tint[this.index] >>> 0;
     return 0xffffff;
   }
@@ -1847,6 +1852,7 @@ export class GameObject {
   get visible() {
     if (this._hasComponents.SpriteRenderer) return SpriteRenderer.renderVisible[this.index] === 1;
     if (this._hasComponents.adobeAnimComponent) return AdobeAnimComponent.renderVisible[this.index] === 1;
+    if (this._hasComponents.lpcAnimComponent) return LpcAnimComponent.renderVisible[this.index] === 1;
     if (this._hasComponents.MeshRenderer) return MeshRenderer.renderVisible[this.index] === 1;
     return false;
   }
@@ -1869,6 +1875,10 @@ export class GameObject {
       const v = AdobeAnimComponent.scaleX[this.index];
       return AdobeAnimComponent.flip[this.index] & 1 ? -v : v;
     }
+    if (this._hasComponents.lpcAnimComponent) {
+      const v = LpcAnimComponent.scaleX[this.index];
+      return LpcAnimComponent.flip[this.index] & 1 ? -v : v;
+    }
     return 1;
   }
   set scaleX(value) {
@@ -1886,6 +1896,10 @@ export class GameObject {
       const v = AdobeAnimComponent.scaleY[this.index];
       return AdobeAnimComponent.flip[this.index] & 2 ? -v : v;
     }
+    if (this._hasComponents.lpcAnimComponent) {
+      const v = LpcAnimComponent.scaleY[this.index];
+      return LpcAnimComponent.flip[this.index] & 2 ? -v : v;
+    }
     return 1;
   }
   set scaleY(value) {
@@ -1897,6 +1911,7 @@ export class GameObject {
   get flipX() {
     if (this._hasComponents.SpriteRenderer) return (SpriteRenderer.flip[this.index] & 1) !== 0;
     if (this._hasComponents.adobeAnimComponent) return (AdobeAnimComponent.flip[this.index] & 1) !== 0;
+    if (this._hasComponents.lpcAnimComponent) return (LpcAnimComponent.flip[this.index] & 1) !== 0;
     return false;
   }
   set flipX(on) {
@@ -1907,6 +1922,7 @@ export class GameObject {
   get flipY() {
     if (this._hasComponents.SpriteRenderer) return (SpriteRenderer.flip[this.index] & 2) !== 0;
     if (this._hasComponents.adobeAnimComponent) return (AdobeAnimComponent.flip[this.index] & 2) !== 0;
+    if (this._hasComponents.lpcAnimComponent) return (LpcAnimComponent.flip[this.index] & 2) !== 0;
     return false;
   }
   set flipY(on) {
@@ -2995,6 +3011,14 @@ export class GameObject {
   onAnimationEnd(name) {}
 
   /**
+   * DX-GPUANIM phase 5: a step of its .lpc action (LpcAnimComponent) that names an event started ('fire', 'hit',
+   * 'land'...): once for every such step its clock passed since the frame before, loops included, on screen or off.
+   * Runs on the logic worker that ticks the entity, after the ticks. Override it.
+   * @param {string} name - the event's name, as the .lpc file writes it
+   */
+  onAnimationEvent(name) {}
+
+  /**
    * DX-DIRSPRITE: the direction a DirectionalSprite draws changed (and once when it draws its first). Runs on a logic
    * worker after the ticks of the frame it changed in. Override it for what follows a direction: a collider, an anchor,
    * a light on the front.
@@ -3514,6 +3538,38 @@ export class GameObject {
       AdobeAnimComponent.boundsHalfH[i] = 0;
       AdobeAnimComponent.screenX[i] = 0;
       AdobeAnimComponent.screenY[i] = 0;
+    }
+
+    // DX-GPUANIM phase 5: a .lpc character, no action yet (setAsset and play start it).
+    if (has.lpcAnimComponent) {
+      const L = LpcAnimComponent;
+      L.active[i] = 1;
+      L.assetId[i] = 0;
+      L.clipId[i] = 0;
+      L.actionId[i] = 0xffff;
+      L.direction[i] = 2;
+      L.playbackRate[i] = 1;
+      L.loop[i] = 1;
+      L.playing[i] = 1;
+      L.animationStart[i] = 0;
+      L.animationRate[i] = 0;
+      L.animationEndSeen[i] = 0;
+      L.scaleX[i] = 1;
+      L.scaleY[i] = 1;
+      L.flip[i] = 0;
+      L.anchorX[i] = 0;
+      L.anchorY[i] = 0;
+      L.rotC[i] = 1;
+      L.rotS[i] = 0;
+      L.alpha[i] = 1;
+      L.tint[i] = 0xffffff;
+      L.layerMask[i] = 0;
+      L.renderVisible[i] = 1;
+      L.isItOnScreen[i] = 0;
+      L.boundsHalfW[i] = 0;
+      L.boundsHalfH[i] = 0;
+      L.screenX[i] = 0;
+      L.screenY[i] = 0;
     }
 
     // Save markBodyDirty from setters/onSpawned. Physics must not

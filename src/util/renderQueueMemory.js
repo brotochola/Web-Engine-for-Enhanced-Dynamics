@@ -301,6 +301,8 @@ function emitLayout(r, entities, rows, customLayers, keyedParticles) {
     lfChangeByte: r.emitLfChange.bytes > 0 ? r.emitLfChange.byte : -1,
     // W27: the Adobe emit's regions, -1 without them (no AdobeAnimComponent).
     adobeAnimByte: r.adobeAnim ? block(r.adobeAnim) : -1,
+    // DX-GPUANIM phase 5: the LpcAnimComponent block, -1 without one (the .lpc characters share the Adobe emit's regions).
+    lpcAnimByte: r.lpcAnim ? block(r.lpcAnim) : -1,
     stashXByte: r.emitStashX ? r.emitStashX.byte : -1,
     stashYByte: r.emitStashY ? r.emitStashY.byte : -1,
     stashRotCByte: r.emitStashRotC ? r.emitStashRotC.byte : -1,

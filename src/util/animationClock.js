@@ -20,8 +20,12 @@ import { Time } from '../core/timeScale.js';
 export const CLOCK_MASK = 0x3fffffff;
 /** A speed change smaller than 1 / CLOCK_RESTEP of the anchor's rate keeps the anchor (no re-anchor, no record write). */
 export const CLOCK_RESTEP = 64;
-/** The fastest clock, frames a ms (1000 fps): it keeps a frame count in 32 bits for the 30-bit elapsed time. */
-export const CLOCK_RATE_MAX = 1;
+/**
+ * The fastest clock, units a ms. DX-GPUANIM phase 5: 4, so a .lpc character (whose unit is a millisecond) plays up to 4
+ * times its speed; a clock left that fast reaches the kernel's count limit (UNITS_MAX, 2^30) after 3 days of play
+ * without a re-anchor (it held 12 at 1). Sprites and Adobe clips count frames, far slower.
+ */
+export const CLOCK_RATE_MAX = 4;
 /** animationSpeed's unit, frames per 1/60 s, in frames a ms: the f32 the rate is multiplied from. */
 export const SPEED_TO_RATE = Math.fround(0.06);
 /** An Adobe clip's unit, frames a second, in frames a ms. */

@@ -15,6 +15,7 @@ import { ColliderFixture } from '../core/colliderFixture.js';
 import { LightEmitter as LightEmitterImport } from '../components/lightEmitter.js';
 import { SpriteRenderer as SpriteRendererImport } from '../components/spriteRenderer.js';
 import { AdobeAnimComponent as AdobeAnimComponentImport } from '../components/adobeAnimComponent.js';
+import { LpcAnimComponent as LpcAnimComponentImport } from '../components/lpcAnimComponent.js';
 import { ShadowCaster as ShadowCasterImport } from '../components/shadowCaster.js';
 import { DirectionalSprite } from '../components/directionalSprite.js';
 import { PICK_ARGS, pickDirection, pickDirectionArgs, wrapAngle } from '../core/spriteDirections.js';
@@ -172,6 +173,7 @@ const Collider = ColliderImport;
 const LightEmitter = LightEmitterImport;
 const SpriteRenderer = SpriteRendererImport;
 const AdobeAnimComponent = AdobeAnimComponentImport;
+const LpcAnimComponent = LpcAnimComponentImport;
 const ShadowCaster = ShadowCasterImport;
 
 /** DX-SHADOW3D: the direction tables the scene sent (by sheet id), as _applySunFrames reads them; null when none. */
@@ -1764,9 +1766,11 @@ class PreRenderWorker extends AbstractWorker {
         // E-127. The static scenery's grid; empty without static types.
         this._staticGrid = new StaticSceneryGrid();
         this._queryAdobeAnim = null;
+        this._queryLpcAnim = null;
 
         // Per-frame cached query results (avoids duplicate queryActiveEntities calls)
         this._frameAdobeEntities = null;
+        this._frameLpcEntities = null;
         // _emitRefused said its reason.
         this._emitRefusedWarned = false;
         // _collectRefused said its reason.
@@ -2303,6 +2307,7 @@ class PreRenderWorker extends AbstractWorker {
             this._queryLightEmitter = [LightEmitter];
             this._querySpriteRenderer = [SpriteRenderer];
             this._queryAdobeAnim = [AdobeAnimComponent];
+            this._queryLpcAnim = [LpcAnimComponent];
 
             if (data.gpuQueue && data.gpuQueue.dataA && data.gpuQueue.dataB && data.gpuQueue.caps) {
                 const caps = data.gpuQueue.caps;
@@ -2829,6 +2834,10 @@ class PreRenderWorker extends AbstractWorker {
         this._frameAdobeEntities = AdobeAnimComponent.active
             ? Query.queryActiveEntities(this._queryAdobeAnim || [AdobeAnimComponent])
             : (this._emptyAdobeEntities || (this._emptyAdobeEntities = []));
+        // DX-GPUANIM phase 5: the .lpc characters, roots like Adobe's (type 6).
+        this._frameLpcEntities = LpcAnimComponent.active
+            ? Query.queryActiveEntities(this._queryLpcAnim || [LpcAnimComponent])
+            : (this._emptyAdobeEntities || (this._emptyAdobeEntities = []));
         this._bindCollectPoses();
 
         const detail = this.collectDetailedStats;
@@ -3267,19 +3276,25 @@ class PreRenderWorker extends AbstractWorker {
      * still showed). Their clips' frames come from their clocks when the emit expands them; nothing advances them here.
      */
     collectVisibleAdobeAnimations() {
-        if (this.globalEntityCount === 0 || !AdobeAnimComponent.active || !this._frameCameraBoundsValid) return;
+        if (this.globalEntityCount === 0 || !this._frameCameraBoundsValid) return;
+        // DX-GPUANIM phase 5: Adobe Animate characters, then the .lpc ones (the same root rows, type 6).
+        if (AdobeAnimComponent.active) this._collectPieceRoots(AdobeAnimComponent, this._frameAdobeEntities);
+        if (LpcAnimComponent.active) this._collectPieceRoots(LpcAnimComponent, this._frameLpcEntities);
+    }
 
+    /** A piece component's visible roots (C: AdobeAnimComponent or LpcAnimComponent; entities: its active ones). */
+    _collectPieceRoots(C, entities) {
         const cameraBounds = this._cameraBounds;
 
         const x = Transform.x;
         const y = Transform.y;
         const active = Transform.active;
-        const adobeActive = AdobeAnimComponent.active;
-        const renderVisible = AdobeAnimComponent.renderVisible;
-        const halfW = AdobeAnimComponent.boundsHalfW;
-        const halfH = AdobeAnimComponent.boundsHalfH;
-        const scaleX = AdobeAnimComponent.scaleX;
-        const scaleY = AdobeAnimComponent.scaleY;
+        const adobeActive = C.active;
+        const renderVisible = C.renderVisible;
+        const halfW = C.boundsHalfW;
+        const halfH = C.boundsHalfH;
+        const scaleX = C.scaleX;
+        const scaleY = C.scaleY;
 
         const camZoom = cameraBounds.zoom;
         const cameraOffsetX = cameraBounds.cameraOffsetX;
@@ -3289,7 +3304,7 @@ class PreRenderWorker extends AbstractWorker {
         const screenMinY = cameraBounds.minY;
         const screenMaxY = cameraBounds.maxY;
 
-        const adobeEntities = this._frameAdobeEntities;
+        const adobeEntities = entities;
         if (!adobeEntities || adobeEntities.length === 0) return;
 
         for (let idx = 0; idx < adobeEntities.length; idx++) {
@@ -3642,7 +3657,8 @@ class PreRenderWorker extends AbstractWorker {
         } else if (type === 4 || type === 5) {
             mask = BulletComponent.layerMask ? BulletComponent.layerMask[index] | 0 : 0;
         } else if (type === 6) {
-            mask = AdobeAnimComponent.layerMask ? AdobeAnimComponent.layerMask[index] | 0 : 0;
+            const P = LpcAnimComponent.active && LpcAnimComponent.active[index] ? LpcAnimComponent : AdobeAnimComponent;
+            mask = P.layerMask ? P.layerMask[index] | 0 : 0;
         }
 
         const isParticle = type === 1 || type === 7;
@@ -3689,9 +3705,12 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     _bindCollectPoses() {
+        // Poses straight into the queue's pose columns only in a frame without piece roots (Adobe's or, DX-GPUANIM phase 5,
+        // the .lpc characters'): a root's pieces write those columns past its row, over the poses of the roots after it.
         const adobe = this._frameAdobeEntities;
-        const inQueue = (adobe === null || adobe.length === 0) && this._renderablePx !== null
-            && this.renderQueueX.length >= this._renderablePx.length;
+        const lpc = this._frameLpcEntities;
+        const inQueue = (adobe === null || adobe.length === 0) && (lpc === null || lpc.length === 0)
+            && this._renderablePx !== null && this.renderQueueX.length >= this._renderablePx.length;
         this._collectPx = inQueue ? this.renderQueueX : (this._renderablePx || EMPTY_F32);
         this._collectPy = inQueue ? this.renderQueueY : (this._renderablePy || EMPTY_F32);
         this._collectRotC = inQueue ? this.renderQueueRotC : (this._renderableRotC || EMPTY_F32);
@@ -4434,7 +4453,7 @@ class PreRenderWorker extends AbstractWorker {
         if (b.adobe) {
             const assets = AdobeAnimRegistry.assetById;
             if (assets !== b.adobeFrom || assets.length !== b.adobeAssets) this._copyEmitAdobeAssets();
-            writeEmitAdobeColumns(b, AdobeAnimComponent, this.renderQueueTextureId.length === source.maxItems);
+            writeEmitAdobeColumns(b, AdobeAnimComponent, this.renderQueueTextureId.length === source.maxItems, LpcAnimComponent);
         }
         return true;
     }

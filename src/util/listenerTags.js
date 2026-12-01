@@ -2,9 +2,10 @@ import { CollisionListener } from '../components/collisionListener.js';
 import { CameraInOutListener } from '../components/cameraInOutListener.js';
 import { JointBreakListener } from '../components/jointBreakListener.js';
 import { DirectionalSprite } from '../components/directionalSprite.js';
+import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { ENTITY_HOOKS, definesHook } from '../core/entityHooks.js';
 
-const GATES = { CollisionListener, CameraInOutListener, JointBreakListener, DirectionalSprite };
+const GATES = { CollisionListener, CameraInOutListener, JointBreakListener, DirectionalSprite, LpcAnimComponent };
 
 /**
  * Callbacks that only run when the entity type lists a component (the hook table's gates): [hook, component].

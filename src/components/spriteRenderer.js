@@ -12,6 +12,7 @@ import {
   HAS_SPRITE as HAS_SPRITEImport,
   HAS_MESH as HAS_MESHImport,
   HAS_ADOBE as HAS_ADOBEImport,
+  HAS_LPC as HAS_LPCImport,
   HAS_LIGHT as HAS_LIGHTImport,
   HAS_SHADOW as HAS_SHADOWImport,
   HAS_DIRECTIONAL as HAS_DIRECTIONALImport,
@@ -20,6 +21,7 @@ import {
 } from '../core/entityTypes.js';
 import { Transform as TransformImport } from './transform.js';
 import { AdobeAnimComponent as AdobeAnimComponentImport } from './adobeAnimComponent.js';
+import { LpcAnimComponent as LpcAnimComponentImport } from './lpcAnimComponent.js';
 // In this module's import cycle (each imports this one, or a module that does): read where they are used, never at load.
 import { MeshRenderer } from './meshRenderer.js';
 import { VolumeShadowCaster } from './volumeShadowCaster.js';
@@ -33,12 +35,14 @@ const SETTER_ARGS = SETTER_ARGSImport;
 const HAS_SPRITE = HAS_SPRITEImport;
 const HAS_MESH = HAS_MESHImport;
 const HAS_ADOBE = HAS_ADOBEImport;
+const HAS_LPC = HAS_LPCImport;
 const HAS_LIGHT = HAS_LIGHTImport;
 const HAS_SHADOW = HAS_SHADOWImport;
 const HAS_DIRECTIONAL = HAS_DIRECTIONALImport;
 const typeBitsOf = typeBitsOfImport;
 const Transform = TransformImport;
 const AdobeAnimComponent = AdobeAnimComponentImport;
+const LpcAnimComponent = LpcAnimComponentImport;
 const staticSceneryChangedAt = staticSceneryChangedAtImport;
 
 /** Each wrong value said once. */
@@ -809,13 +813,14 @@ export function alphaAt(i, bits) {
   }
   // An Adobe clip, a mesh row or a shadow volume's row: in a function of its own, so a sprite's caller pays its inlining
   // budget for the sprite alone.
-  if ((bits & (HAS_ADOBE | HAS_MESH | HAS_SHADOW)) !== 0) otherAlphaAt(i, bits);
+  if ((bits & (HAS_ADOBE | HAS_LPC | HAS_MESH | HAS_SHADOW)) !== 0) otherAlphaAt(i, bits);
 }
 
 /** alphaAt's Adobe clip and mesh row, the alpha still in SETTER_ARGS[0]. */
 function otherAlphaAt(i, bits) {
   const a = SETTER_ARGS[0];
   if ((bits & HAS_ADOBE) !== 0) AdobeAnimComponent.alpha[i] = a;
+  if ((bits & HAS_LPC) !== 0) LpcAnimComponent.alpha[i] = a;
   if (meshRowFollows(bits) && MeshRenderer.alpha[i] !== a) {
     MeshRenderer.alpha[i] = a;
     MeshRenderer.renderDirty[i] = 1;
@@ -833,6 +838,7 @@ export function tintAt(i, bits, value) {
     }
   }
   if ((bits & HAS_ADOBE) !== 0) AdobeAnimComponent.tint[i] = value;
+  if ((bits & HAS_LPC) !== 0) LpcAnimComponent.tint[i] = value;
   if ((bits & HAS_MESH) !== 0 && MeshRenderer.tint[i] !== value >>> 0) {
     MeshRenderer.tint[i] = value >>> 0;
     MeshRenderer.renderDirty[i] = 1;
@@ -848,6 +854,7 @@ export function visibleAt(i, bits, value) {
     SpriteRenderer.renderDirty[i] = 1;
   }
   if ((bits & HAS_ADOBE) !== 0) AdobeAnimComponent.renderVisible[i] = v;
+  if ((bits & HAS_LPC) !== 0) LpcAnimComponent.renderVisible[i] = v;
   if (meshRowFollows(bits) && MeshRenderer.renderVisible[i] !== v) {
     MeshRenderer.renderVisible[i] = v;
     MeshRenderer.renderDirty[i] = 1;
@@ -884,6 +891,11 @@ export function setScaleAt(i, bits) {
     AdobeAnimComponent.scaleY[i] = flip & 2 ? -y : y;
     AdobeAnimComponent.applyClipBounds(i);
   }
+  if ((bits & HAS_LPC) !== 0) {
+    const flip = LpcAnimComponent.flip[i];
+    LpcAnimComponent.scaleX[i] = flip & 1 ? -x : x;
+    LpcAnimComponent.scaleY[i] = flip & 2 ? -y : y;
+  }
 }
 
 /** set scaleX: the scale as set (the flip is its sign in the column), in SETTER_ARGS[0]. */
@@ -899,6 +911,7 @@ export function scaleXAt(i, bits) {
       SpriteRenderer.keyedDirty[i] = 1;
     }
   }
+  if ((bits & HAS_LPC) !== 0) LpcAnimComponent.scaleX[i] = LpcAnimComponent.flip[i] & 1 ? -value : value;
   if ((bits & HAS_ADOBE) !== 0) {
     const v = AdobeAnimComponent.flip[i] & 1 ? -value : value;
     if (AdobeAnimComponent.scaleX[i] !== v) {
@@ -920,6 +933,7 @@ export function scaleYAt(i, bits) {
       SpriteRenderer.keyedDirty[i] = 1;
     }
   }
+  if ((bits & HAS_LPC) !== 0) LpcAnimComponent.scaleY[i] = LpcAnimComponent.flip[i] & 2 ? -value : value;
   if ((bits & HAS_ADOBE) !== 0) {
     const v = AdobeAnimComponent.flip[i] & 2 ? -value : value;
     if (AdobeAnimComponent.scaleY[i] !== v) {
@@ -943,6 +957,11 @@ export function flipBitAt(i, bits, bit, on) {
     SpriteRenderer.updateBounds(i);
     SpriteRenderer.renderDirty[i] = 1;
     SpriteRenderer.keyedDirty[i] = 1;
+  }
+  if ((bits & HAS_LPC) !== 0 && ((LpcAnimComponent.flip[i] & bit) !== 0) !== on) {
+    LpcAnimComponent.flip[i] ^= bit;
+    if (bit === 1) LpcAnimComponent.scaleX[i] = -LpcAnimComponent.scaleX[i];
+    else LpcAnimComponent.scaleY[i] = -LpcAnimComponent.scaleY[i];
   }
   if ((bits & HAS_ADOBE) !== 0 && ((AdobeAnimComponent.flip[i] & bit) !== 0) !== on) {
     AdobeAnimComponent.flip[i] ^= bit;

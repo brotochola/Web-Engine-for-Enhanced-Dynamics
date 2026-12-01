@@ -235,6 +235,8 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
     if (emit.adobe) {
       regions.push(
         { name: 'adobeAnim', owner: 'every worker (AdobeAnimComponent)', bytes: emit.adobe.animBytes | 0 },
+        // DX-GPUANIM phase 5: the .lpc characters' component, beside Adobe's (they share the asset tables and the stash).
+        ...((emit.adobe.lpcAnimBytes | 0) > 0 ? [{ name: 'lpcAnim', owner: 'every worker (LpcAnimComponent)', bytes: emit.adobe.lpcAnimBytes | 0 }] : []),
         { name: 'emitStashX', owner: 'pre-render', bytes: n * 4 },
         { name: 'emitStashY', owner: 'pre-render', bytes: n * 4 },
         { name: 'emitStashRotC', owner: 'pre-render', bytes: n * 4 },
@@ -460,14 +462,14 @@ export const EMIT_PROXY_STATES = 256;
 export const EMIT_MAX_ANIMATIONS = 65536;
 export const EMIT_MAX_FRAMES = 65536;
 /** Room for the emit kernel's column table (preRenderEmitClient.js EMIT_SLOTS). */
-export const EMIT_TABLE_SLOTS = 192;
+export const EMIT_TABLE_SLOTS = 256;
 /** The emit's doubles block (preRenderEmit.c E_PARAMS). */
 export const EMIT_PARAM_DOUBLES = 8;
 /** A custom layer collector's bytes per row: y, index, stash x, y, rotC, rotS (4 bytes each), type (1). */
 export const CUSTOM_COLLECTOR_ROW_BYTES = 25;
 /** W27: the Adobe assets the emit kernel's directory holds (asset ids 0 … 255), and the bytes of a record. */
 export const EMIT_ADOBE_MAX_ASSETS = 256;
-export const EMIT_ADOBE_ASSET_BYTES = 160;
+export const EMIT_ADOBE_ASSET_BYTES = 176;
 /** E-177: the bytes of a keyed frame's update (gpuPack.c KEYED_ROW_WORDS u32). */
 export const PIXI_KEYED_ROW_BYTES = 64;
 

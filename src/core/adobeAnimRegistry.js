@@ -127,6 +127,25 @@ export class AdobeAnimRegistry {
         pieceAnchorY: asset.pieceAnchorY,
         pieceInnerZ: asset.pieceInnerZ,
       };
+      // DX-GPUANIM phase 5: a .lpc character's (animationClips.js lpcPieceAsset): its clips' timing rows and LUT, its
+      // actions, its frames' events and points.
+      if (asset.kind === 'lpc') {
+        Object.assign(serializedAssets[name], {
+          kind: asset.kind,
+          clipTiming: asset.clipTiming,
+          lut: asset.lut,
+          lpcActions: asset.lpcActions,
+          lpcActionClips: asset.lpcActionClips,
+          lpcActionIndex: asset.lpcActionIndex,
+          eventNames: asset.eventNames,
+          frameEvents: asset.frameEvents,
+          stepFrame: asset.stepFrame,
+          stepTime: asset.stepTime,
+          lpcParts: asset.lpcParts,
+          pointNames: asset.pointNames,
+          framePoints: asset.framePoints,
+        });
+      }
     }
 
     return {

@@ -37,6 +37,9 @@ import { bindPainterRadix, createWasmPainterState } from '../../src/render/paint
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
 import { CLOCK_MASK, clockRate, clockRateOf, clockRawFps } from '../../src/util/animationClock.js';
+import { CLIP_TIMING_WORDS, lpcPieceAsset } from '../../src/core/animationClips.js';
+import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
+import { LpcAnimComponent } from '../../src/components/lpcAnimComponent.js';
 import { radixSortIndicesBySortKey } from '../reference/painterJs.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -176,7 +179,15 @@ function willian() {
   return willianAsset;
 }
 
-/** The registry the cases use: ids 1, 2 synthetic (prebaked, not), 3 the demo's, 4 synthetic with plain arrays. */
+/** DX-GPUANIM phase 5: the owner's .lpc character as a piece asset (its clips through timing rows and the LUT). */
+const lpcAsset = lpcPieceAsset('lpc', await lpcFixtureDoc());
+for (let q = 0; q < lpcAsset.pieceTextureId.length; q++) lpcAsset.pieceTextureId[q] = 1 + ((q * 7) % 900);
+let lpcId = 0;
+
+/**
+ * The registry the cases use: ids 1, 2 synthetic (prebaked, not), 3 the demo's, 4 synthetic with plain arrays (when
+ * asked), then the .lpc character.
+ */
 function registerAssets({ plain = false } = {}) {
   AdobeAnimRegistry.clearForSceneUnload();
   const clips = [[12, 24], [1, 30], [0, 24], [5, 0], [7, 12.5], [9, 60]];
@@ -190,6 +201,7 @@ function registerAssets({ plain = false } = {}) {
     for (const k of Object.keys(a)) if (ArrayBuffer.isView(a[k])) a[k] = Array.from(a[k]);
     AdobeAnimRegistry.register('plain', a);
   }
+  lpcId = AdobeAnimRegistry.register('lpc', lpcAsset);
 }
 
 async function setup({
@@ -203,7 +215,7 @@ async function setup({
     spriteBytes: SpriteRenderer.getBufferSize(N),
     casterBytes: ShadowCaster.getBufferSize(N),
     decorationBytes: DecorationComponent.getBufferSize(DECOS),
-    adobe: { animBytes: AdobeAnimComponent.getBufferSize(N), tableBytes: tablesBytes },
+    adobe: { animBytes: AdobeAnimComponent.getBufferSize(N), lpcAnimBytes: LpcAnimComponent.getBufferSize(N), tableBytes: tablesBytes },
     // Every other row type's component where the scene lays it (close-out group B): LightEmitter, the particle memory
     // and BulletComponent among the emit's blocks, Transform's pose in the collect's.
     lightBytes: LightEmitter.getBufferSize(N),
@@ -221,17 +233,18 @@ async function setup({
       ShadowCaster: m.buffer,
       DecorationComponent: m.buffer,
       AdobeAnimComponent: m.buffer,
+      LpcAnimComponent: m.buffer,
       LightEmitter: m.buffer,
       ParticleComponent: m.buffer,
       BulletComponent: m.buffer,
     },
     componentDataByte: {
       SpriteRenderer: e.spriteRendererByte, ShadowCaster: e.shadowCasterByte, DecorationComponent: e.decorationByte,
-      AdobeAnimComponent: e.adobeAnimByte, LightEmitter: e.lightEmitterByte, ParticleComponent: pm.layout.componentByte,
+      AdobeAnimComponent: e.adobeAnimByte, LpcAnimComponent: e.lpcAnimByte, LightEmitter: e.lightEmitterByte, ParticleComponent: pm.layout.componentByte,
       BulletComponent: e.bulletComponentByte,
     },
   };
-  for (const C of [SpriteRenderer, ShadowCaster, DecorationComponent, AdobeAnimComponent, LightEmitter]) C.clearArrays();
+  for (const C of [SpriteRenderer, ShadowCaster, DecorationComponent, AdobeAnimComponent, LpcAnimComponent, LightEmitter]) C.clearArrays();
   const meta = textureMetadata();
   const worker = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   // The JS emit the kernel replaced, for the runs with _emitWasm null (tests/reference).
@@ -281,6 +294,7 @@ async function setup({
   Transform.rotS = new Float32Array(m.buffer, m.layout.collect.poseByte + 16 * N, N);
   for (const C of [LightEmitter, ParticleComponent, BulletComponent]) assert.equal(Object.values(C).find(ArrayBuffer.isView)?.buffer, m.buffer, `${C.name} is in the memory`);
   assert.equal(AdobeAnimComponent.scaleX.buffer, m.buffer, 'AdobeAnimComponent is in the memory');
+  assert.equal(LpcAnimComponent.scaleX.buffer, m.buffer, 'LpcAnimComponent is in the memory');
   assert.equal(worker._renderablePx.buffer, m.buffer, 'the pose stash is in the memory');
   assert.ok(worker._emitWasm, 'the worker bound the kernel');
   worker._decorationZoomAlpha = 0.6;
@@ -328,14 +342,17 @@ async function setup({
     a.active[i] = 1;
     // Mostly the three assets, some with no asset (0), an id nothing registered (7), and with plain, id 4.
     const pick = i % 10;
-    a.assetId[i] = pick < 3 ? 1 : pick < 6 ? 2 : pick < 8 ? 3 : pick === 8 ? (plain && i % 20 === 8 ? 4 : 0) : 7;
+    // DX-GPUANIM phase 5: most of the rest the .lpc character.
+    a.assetId[i] = pick < 3 ? 1 : pick < 6 ? 2 : pick < 8 ? 3 : pick === 8 ? (plain && i % 20 === 8 ? 4 : i % 20 === 18 ? 0 : lpcId) : i % 20 === 9 ? 7 : lpcId;
     const asset = AdobeAnimRegistry.getAsset(a.assetId[i]);
     const clips = asset ? asset.clipNames.length : 1;
     // Every clip, and now and then one past the last (no frames).
     a.clipId[i] = i % 23 === 0 ? clips + 1 : i % clips;
     const frames = AdobeAnimRegistry.getClipFrameCount(a.assetId[i], a.clipId[i]);
     const fps = AdobeAnimRegistry.getClipFrameRate(a.assetId[i], a.clipId[i]);
-    const durationMs = fps > 0 ? (frames / fps) * 1000 : 1000;
+    // A .lpc clip's length is its timing row's (its frames last different times).
+    const timed = asset && asset.clipTiming && (a.clipId[i] + 1) * CLIP_TIMING_WORDS <= asset.clipTiming.length;
+    const durationMs = timed ? asset.clipTiming[a.clipId[i] * CLIP_TIMING_WORDS + 2] : fps > 0 ? (frames / fps) * 1000 : 1000;
     // DX-GPUANIM: how far into the clip its clock started (ms of the clip): ahead of the frame's time (an elapsed time
     // that wraps), inside the clip, and past it (the same draws as the old clip times).
     const back = i % 19 === 0 ? -300 : i % 17 === 0 ? durationMs * 2.5 : r() * durationMs;
@@ -359,6 +376,17 @@ async function setup({
     a.rotS[i] = Math.sin(turn);
     a.alpha[i] = r();
     a.tint[i] = (r() * 0xffffff) >>> 0;
+  }
+  // DX-GPUANIM phase 5: every other .lpc root on LpcAnimComponent, its own columns; its Adobe ones another asset's
+  // (a root that read them would draw that asset).
+  const L = LpcAnimComponent;
+  for (let i = 0; i < ROOTS; i++) {
+    if (a.assetId[i] !== lpcId || i % 2 !== 0) continue;
+    for (const k of ['assetId', 'clipId', 'loop', 'playing', 'playbackRate', 'animationRate', 'animationStart', 'scaleX',
+      'scaleY', 'anchorX', 'anchorY', 'rotC', 'rotS', 'alpha', 'tint', 'renderVisible', 'layerMask']) L[k][i] = a[k][i];
+    L.active[i] = 1;
+    a.assetId[i] = 1;
+    a.clipId[i] = 0;
   }
   for (let d = 0; d < DECOS; d++) {
     DecorationComponent.scaleX[d] = r();
@@ -605,6 +633,22 @@ test('frames without a root after the asset tables keep row i at queue row i', a
   }
   const { calls } = compare(k, 4);
   assert.ok(calls.every((c) => c === k.count), 'one queue row per collector row');
+});
+
+// DX-GPUANIM phase 5: the collector put its poses straight into the queue's pose columns in a frame with no Adobe
+// character, though .lpc ones had roots: their pieces wrote those columns over the later roots' poses, and every
+// character was drawn where the first ones stood.
+test('a frame with .lpc roots and no Adobe one collects its poses apart from the queue', async () => {
+  const k = await setup({ seed: 0xadb });
+  const w = k.worker;
+  w._frameAdobeEntities = [];
+  w._frameLpcEntities = [];
+  w._bindCollectPoses();
+  assert.equal(w._collectPx, w.renderQueueX, 'no piece roots: the poses go straight into the queue');
+  w._frameLpcEntities = [0, 1, 2];
+  w._bindCollectPoses();
+  assert.notEqual(w._collectPx, w.renderQueueX, '.lpc roots: the poses go to the stash');
+  assert.equal(w._collectPx, w._renderablePx);
 });
 
 test('a LiquidFun row still declines the frame', async () => {
