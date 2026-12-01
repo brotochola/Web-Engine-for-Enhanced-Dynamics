@@ -92,7 +92,7 @@ export class SunMeshStressScene extends Scene {
     lighting: {
       enabled: true,
       baseAmbient: 0.3,
-      sun: { enabled: true, startHour: 8, shadowAlpha: 0.6, dayCycle: { enabled: true, speed: 1, dayDurationMinutes: 1 } },
+      sun: { enabled: true, startHour: 8, shadowAlpha: 0.6, dayCycle: { enabled: true, dayDurationMinutes: 1 } },
     },
   };
   static assets = { textures: { ground: '/demos/img/box_100_100.png' } };

@@ -427,7 +427,7 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    */
   lightGlowResolution?: number;
   /** The sun and the day (src/util/configDefaults.js SUN_DEFAULTS). */
-  sun?: SunInitConfig & { dayCycle?: { enabled?: boolean; speed?: number; dayDurationMinutes?: number } };
+  sun?: SunInitConfig & { dayCycle?: { enabled?: boolean; dayDurationMinutes?: number } };
 }
 
 /** `config.renderer`: the keys this file types (the rest are in RENDERER_DEFAULTS, src/util/configDefaults.js). */

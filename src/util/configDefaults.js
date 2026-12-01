@@ -721,7 +721,6 @@ export const SUN_DEFAULTS = Object.freeze({
   shadowMaxLengthRatio: 2.0,
   dayCycle: Object.freeze({
     enabled: false,
-    speed: 1,
     dayDurationMinutes: 5,
   }),
   /**

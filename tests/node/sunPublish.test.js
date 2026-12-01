@@ -10,7 +10,7 @@ import { Scene } from '../../src/core/scene.js';
 import { applySunGlobals, readSunGlobals } from '../../src/core/save/entitySaveSnapshot.js';
 import { SUN_DEFAULTS } from '../../src/util/configDefaults.js';
 
-const CYCLE = { enabled: true, speed: 1, dayDurationMinutes: 1 };
+const CYCLE = { enabled: true, dayDurationMinutes: 1 };
 
 /** The SAB as a worker sees it. */
 function workerView(sab) {
