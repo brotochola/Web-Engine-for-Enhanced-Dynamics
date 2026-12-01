@@ -78,11 +78,10 @@ const PACK_REFILL_START = 1.25;
  * @param {number} maxWidth
  * @param {number} maxHeight
  * @param {number} padding
- * @param {string} heuristic
  * @returns {{ rects: Array<{ x: number, y: number, width: number, height: number }>, width: number, height: number }}
  */
-export function packAtlasImages(images, maxWidth, maxHeight, padding, heuristic) {
-  const first = placeAtlasImages(images, maxWidth, maxHeight, padding, heuristic);
+export function packAtlasImages(images, maxWidth, maxHeight, padding) {
+  const first = placeAtlasImages(images, maxWidth, maxHeight, padding);
   if (first.failed >= 0) {
     throw new Error(`Could not fit "${images[first.failed].name}" into atlas. Try increasing maxWidth/maxHeight.`);
   }
@@ -99,7 +98,7 @@ export function packAtlasImages(images, maxWidth, maxHeight, padding, heuristic)
   for (;;) {
     const w = Math.min(maxWidth, Math.max(side, widest + padding));
     const h = Math.min(maxHeight, Math.max(side, tallest + padding));
-    const next = placeAtlasImages(images, w, h, padding, heuristic);
+    const next = placeAtlasImages(images, w, h, padding);
     if (next.failed < 0) return next.width * next.height < first.width * first.height ? next : first;
     if (w === maxWidth && h === maxHeight) return first;
     side = Math.ceil(side * 1.05);
@@ -107,14 +106,14 @@ export function packAtlasImages(images, maxWidth, maxHeight, padding, heuristic)
 }
 
 /** Every image into a binW × binH bin, in order: the rectangles and their bounding box, or the first that did not fit. */
-function placeAtlasImages(images, binW, binH, padding, heuristic) {
+function placeAtlasImages(images, binW, binH, padding) {
   const packer = new MaxRectsPacker(binW, binH, padding);
   const rects = new Array(images.length);
   let width = 0;
   let height = 0;
   for (let k = 0; k < images.length; k++) {
     const d = images[k];
-    const rect = packer.insert(d.width, d.height, heuristic);
+    const rect = packer.insert(d.width, d.height);
     if (!rect) return { rects, width, height, failed: k };
     rects[k] = rect;
     if (rect.x + rect.width > width) width = rect.x + rect.width;
@@ -134,12 +133,11 @@ function placeAtlasImages(images, binW, binH, padding, heuristic) {
  * @param {number} options.atlasPadding - Padding between sprites (default: 2)
  * @param {boolean} options.trimImages - Trim transparent pixels from individual images (default: true)
  * @param {number} options.trimAlphaThreshold - Alpha threshold for trimming (default: 0)
- * @param {string} options.heuristic - Packing heuristic (default: 'best-short-side')
  * @param {boolean} [options.keepMapsTexels] - DX-MAPS: also return the twin page's texels as they are (`mapsTexels`),
  *   for the bake: its canvas stores premultiplied alpha, which loses a height under a low A (default: false)
  * @param {'auto'|'heightAndNormal'|'heightOnly'|'normalOnly'} [options.twinFormat] - E-497,
- *   E-519: the twin page's format (twinTexel.js; assets.twinFormat, default 'auto': by the maps the sheets bring,
- *   twinFormatFor)
+ *   E-519: the twin page's format (twinTexel.js; not a scene's key: 'auto', by the maps the sheets bring, is what a
+ *   scene gets; the others are for tests, twinFormatFor)
  * @param {number} [options.sceneHeightScaleY] - DX-MAPCAMERA: the scene camera's heightScaleY (cameraView.js
  *   resolveHeightScaleY of config.camera): a sheet drawn for another camera (its artCamera) has its heights scaled to it
  *   (spriteMaps.js artCameraHeightScale); NaN (no camera), none is
@@ -165,10 +163,9 @@ export async function buildBigAtlas(
     atlasPadding = ASSETS_DEFAULTS.atlasPadding,
     trimImages = ASSETS_DEFAULTS.trimImages,
     trimAlphaThreshold = ASSETS_DEFAULTS.trimAlphaThreshold,
-    heuristic = ASSETS_DEFAULTS.heuristic,
     keepMapsTexels = false,
     sceneHeightScaleY = NaN,
-    twinFormat = ASSETS_DEFAULTS.twinFormat,
+    twinFormat = 'auto',
     builtins = [],
     decals = false,
     mapsCanvas: wantMapsCanvas = true,
@@ -496,7 +493,7 @@ export async function buildBigAtlas(
   loadMark('atlas pack');
 
   // Pack all images (packAtlasImages: a second, content-sized bin when the first packs them loosely).
-  const placement = packAtlasImages(imagesToPack, maxWidth, maxHeight, padding, heuristic);
+  const placement = packAtlasImages(imagesToPack, maxWidth, maxHeight, padding);
   const actualWidth = placement.width;
   const actualHeight = placement.height;
   let totalTrimmed = 0;
@@ -852,11 +849,11 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
 const heightsAlone = (maps) => !maps.normalImg && !maps.heightImg !== !maps.reliefImg;
 const normalsAlone = (maps) => !!maps.normalImg && !maps.heightImg && !maps.reliefImg;
 
-/** assets.twinFormat's values (spriteMaps.js TWIN_FORMATS, and 'auto'). */
+/** The twin format's values (spriteMaps.js TWIN_FORMATS, and 'auto'). */
 const TWIN_FORMAT_VALUES = ['auto', ...TWIN_FORMATS];
 
 /**
- * E-497: the twin page's format for an atlas: the one asked for (assets.twinFormat), but 'heightAndNormal' where it is no
+ * E-497: the twin page's format for an atlas: the one asked for (createBigAtlas's twinFormat), but 'heightAndNormal' where it is no
  * format, or where the sheets' maps do not fit it, said once: 'heightOnly' keeps one height a texel (a sheet with a normal
  * map, or with both a height and a relief map, needs more), 'normalOnly' one normal (E-519: a sheet with a height or relief
  * map needs more). E-519's 'auto' packs by the maps the sheets bring: 'normalOnly' where every frame with maps fits it (the
@@ -875,16 +872,16 @@ export function twinFormatFor(asked, imagesToPack) {
   }
   if (!TWIN_FORMATS.includes(asked)) {
     if (asked !== undefined && asked !== null) {
-      console.warn(`WeedJS: assets.twinFormat is one of ${TWIN_FORMAT_VALUES.map((v) => `'${v}'`).join(', ')}, not ${JSON.stringify(asked)}: the twin page is 'heightAndNormal'`);
+      console.warn(`WeedJS: the twin format is one of ${TWIN_FORMAT_VALUES.map((v) => `'${v}'`).join(', ')}, not ${JSON.stringify(asked)}: the twin page is 'heightAndNormal'`);
     }
     return 'heightAndNormal';
   }
   if (asked === 'heightOnly' && imagesToPack.some((d) => d.maps && !heightsAlone(d.maps))) {
-    console.warn("WeedJS: assets.twinFormat 'heightOnly' keeps a height map or a relief map alone, and a sheet brings more: the twin page is 'heightAndNormal'");
+    console.warn("WeedJS: the twin format 'heightOnly' keeps a height map or a relief map alone, and a sheet brings more: the twin page is 'heightAndNormal'");
     return 'heightAndNormal';
   }
   if (asked === 'normalOnly' && imagesToPack.some((d) => d.maps && !normalsAlone(d.maps))) {
-    console.warn("WeedJS: assets.twinFormat 'normalOnly' keeps a normal map alone, and a sheet brings a height or relief map: the twin page is 'heightAndNormal'");
+    console.warn("WeedJS: the twin format 'normalOnly' keeps a normal map alone, and a sheet brings a height or relief map: the twin page is 'heightAndNormal'");
     return 'heightAndNormal';
   }
   return asked;

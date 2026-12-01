@@ -297,7 +297,7 @@ test('a sheet drawn for another camera has its heights scaled to the scene\'s, i
   assert.equal(SpriteSheetRegistry.artCameraOf('nothing-here'), null);
 });
 
-// E-497: the twin page's format (assets.twinFormat). heightOnly keeps heights alone (2 bytes a texel, code + 1 marks a
+// E-497: the twin page's format. heightOnly keeps heights alone (2 bytes a texel, code + 1 marks a
 // map, so a height-0 opaque pixel counts), and reads back heightAndNormal's heights and presence at full resolution, as
 // the shaders do. The half-resolution normals' format ('heightAndHalfNormal', the old 'C') is gone: an unknown value.
 test('the twin page in heightOnly reads back the same heights and keeps no normals; heightAndHalfNormal is an unknown format', async () => {

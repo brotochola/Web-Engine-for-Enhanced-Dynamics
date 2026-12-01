@@ -16,7 +16,7 @@ import {
   MemCacheStorage, MemCanvas, decalHashes, hashBytes, memPng, packScene, randomImage, rng, withFetch, withMemCanvas,
 } from './startupAtlasFixtures.mjs';
 
-const OPTIONS = { maxAtlasWidth: 512, maxAtlasHeight: 512, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0, heuristic: 'best-short-side' };
+const OPTIONS = { maxAtlasWidth: 512, maxAtlasHeight: 512, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0 };
 const packOptions = (extra = {}) => ({ ...OPTIONS, keepMapsTexels: true, mapsCanvas: false, sceneHeightScaleY: NaN, decals: true, ...extra });
 
 /** The fetch withFetch installed, for the key's hashing (a bundle's key: no code to fetch). */
@@ -60,7 +60,7 @@ test('the key\'s text: the format, version, code, assets, resolved options and s
   assert.equal(text.code, 'c0de');
   assert.deepEqual(text.options, {
     maxAtlasWidth: 4096, maxAtlasHeight: 4096, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0,
-    heuristic: 'best-short-side', twinFormat: 'auto', sceneHeightScaleY: null, builtins: [['_lightGlow', true]],
+    twinFormat: 'auto', sceneHeightScaleY: null, builtins: [['_lightGlow', true]],
   });
   assert.deepEqual(atlasCacheSources({ b: '/b.png', a: '/a.png', spritesheets: { s: { json: '/s.json', png: '/s.png', heightMap: { png: '/h.png' }, reliefMap: '/r.png' } } }),
     ['/a.png', '/b.png', '/h.png', '/r.png', '/s.json', '/s.png']);
