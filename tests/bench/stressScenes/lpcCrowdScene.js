@@ -15,6 +15,9 @@
 //                side × (side - 3600) in it, never drawn, so the atlas is about side × side whatever the characters need
 //                (tests/fixtures/lpc/crowd/atlas-fill-<side>.png, made by lpcCrowd/atlasFillPng.mjs): what a GPU does with
 //                a 16384² atlas. With ?variety=38 the characters fill the band left under the filler
+//   ?baked=1     the atlas is a bake of this ?variety= and ?atlas= (lpcCrowd/bakeCrowdAtlases.mjs) instead of packed at
+//                boot (38 characters: about 78 s of packing); the .lpc files are still read, for their piece tables.
+//                Errors, naming the command, when the bake is missing. Not with ?lit=1 (its floor is not in the bake)
 //   ?backend=webgpu   the renderer's backend (default webgl)
 //   ?still=1     a still crowd for captures (compareCaptures): nobody walks, and each action is held at a seeded point
 //                of its clock
@@ -36,7 +39,18 @@ const CHARACTERS = ['rati', ...Array.from({ length: VARIETY - 1 }, (_, k) => `${
 /** ?atlas=: the atlas's largest side, and its filler's size (a band of 3600 rows left for the characters). */
 const ATLAS_SIDE = Math.min(Math.max(parseInt(WEED.params?.get('atlas') ?? '', 10) || 0, 0), 16384);
 const ATLAS_FILL = ATLAS_SIDE > 0 ? { w: ATLAS_SIDE - 8, h: ATLAS_SIDE - 3600 } : null;
-const PACK_PRERENDER = WEED.params?.get('pack') === 'preRender';
+/** ?baked=1: where bakeCrowdAtlases.mjs wrote this variety's atlas (rati alone is in git, the others beside the characters). */
+const BAKED = WEED.params?.get('baked') === '1';
+const BAKED_DIR = VARIETY === 1 && ATLAS_SIDE === 0
+  ? '/tests/fixtures/lpc/baked/v1'
+  : `/tests/fixtures/lpc/crowd/baked/v${VARIETY}${ATLAS_SIDE > 0 ? `-a${ATLAS_SIDE}` : ''}`;
+if (BAKED) {
+  const found = await fetch(`${BAKED_DIR}/bigAtlas.json`, { method: 'HEAD' }).then((r) => r.ok, () => false);
+  if (!found) {
+    throw new Error(`lpcCrowdScene ?baked=1: no baked atlas in ${BAKED_DIR}. Run: node tests/bench/stressScenes/lpcCrowd/bakeCrowdAtlases.mjs --sets ${VARIETY}${ATLAS_SIDE > 0 ? `a${ATLAS_SIDE}` : ''}`);
+  }
+}
+const PACK_PRERENDER =WEED.params?.get('pack') === 'preRender';
 const STILL = LIT || WEED.params?.get('still') === '1';
 const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 /** A character every 48 px of a 16:9 grid in a 16:9 world with a margin: zoomed out as far as the world allows (the
@@ -56,7 +70,7 @@ const LAMP_AT = [[0.2, 0.3], [0.8, 0.3], [0.2, 0.8], [0.8, 0.8]];
 export const stressSceneConfig = {
   requested: {
     characters: COUNT, zoom: ZOOM, seed: SEED, keyed: KEYED ? 1 : 0, still: STILL ? 1 : 0, backend: BACKEND, lit: LIT ? 1 : 0,
-    variety: VARIETY, atlas: ATLAS_SIDE,
+    variety: VARIETY, atlas: ATLAS_SIDE, baked: BAKED ? 1 : 0,
   },
 };
 
@@ -103,7 +117,10 @@ export class LpcCrowdScene extends Scene {
       name, name === 'rati' ? '/tests/fixtures/lpc/rati.lpc' : `/tests/fixtures/lpc/crowd/${name}.lpc`,
     ])),
     ...(LIT ? { textures: { pasto: '/demos/lightBenchScene/assets/pasto.png' } } : {}),
-    ...(ATLAS_FILL ? { textures: { atlasFill: `/tests/fixtures/lpc/crowd/atlas-fill-${ATLAS_SIDE}.png` } } : {}),
+    // The bake has the filler already (and the scene's textures are not read beside a baked atlas).
+    ...(BAKED
+      ? { bigAtlas: { json: `${BAKED_DIR}/bigAtlas.json`, png: `${BAKED_DIR}/bigAtlas.png` } }
+      : ATLAS_FILL ? { textures: { atlasFill: `/tests/fixtures/lpc/crowd/atlas-fill-${ATLAS_SIDE}.png` } } : {}),
   };
 
   static entities = LIT ? [[LpcCrowdCharacter, COUNT], [LpcCrowdLamp, LAMP_AT.length]] : [[LpcCrowdCharacter, COUNT]];
