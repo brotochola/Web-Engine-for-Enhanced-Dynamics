@@ -89,7 +89,6 @@ export class RenderQueueHighRejectStressScene extends Scene {
     ...RenderQueueStressScene.config,
     preRender: {
       noLimitFPS: false,
-      skipCull: false,
     },
   };
   static assets = RenderQueueStressScene.assets;
@@ -106,7 +105,6 @@ export class RenderQueueHighRejectSkipCullScene extends Scene {
     ...RenderQueueStressScene.config,
     preRender: {
       noLimitFPS: false,
-      skipCull: true,
     },
   };
   static assets = RenderQueueStressScene.assets;

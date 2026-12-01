@@ -41,7 +41,7 @@ export class DirectionalSpriteStressScene extends Scene {
     physics: { enabled: false, gravity: { x: 0, y: 0 }, noLimitFPS: false },
     particle: { maxParticles: 0, decals: false },
     renderer: { backend: WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl', noLimitFPS: false, ySort: false, maxVisibleRenderables: N },
-    preRender: { skipCull: true, noLimitFPS: false },
+    preRender: { noLimitFPS: false },
     lighting: { enabled: false },
   };
 

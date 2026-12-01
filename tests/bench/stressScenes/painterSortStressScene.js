@@ -65,7 +65,6 @@ export class PainterSortStressScene extends Scene {
     },
     preRender: {
       noLimitFPS: false,
-      skipCull: true,
     },
     lighting: {
       enabled: false,

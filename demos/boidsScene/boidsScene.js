@@ -74,7 +74,6 @@ export class BoidsScene extends Scene {
       ySort: false,
     },
     preRender: {
-      // skipCull: false,
       // fixedFps: 30,
       interpolation: true,
     },

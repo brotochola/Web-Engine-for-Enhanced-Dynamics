@@ -91,6 +91,7 @@ function camera(pre, { skipCull, rot }) {
   pre.canvasWidth = 1280;
   pre.canvasHeight = 720;
   pre.cullingRatio = 0.05;
+  pre._skipCullMode = skipCull ? 1 : 0;
   pre.skipCull = skipCull;
   pre._frameCameraZoom = 0.8;
   pre._frameCameraX = 600;

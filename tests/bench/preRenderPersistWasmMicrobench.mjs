@@ -90,7 +90,7 @@ export async function setupPersistKernel(opts = {}) {
       worldHeight: 1080,
       canvasWidth: 1920,
       canvasHeight: 1080,
-      preRender: { interpolation: false, skipCull: true },
+      preRender: { interpolation: false },
       renderer: { ySort: false },
       debug: { collectDetailedStats: false },
     },
@@ -118,6 +118,7 @@ export async function setupPersistKernel(opts = {}) {
     },
   });
   bindPoseColumns(N);
+  worker._skipCullMode = 1; // every bunny queued, as BunnyMark does (the cull box holds its world)
   const b = worker._emitWasm;
   if (!b || !b.texturesReady) throw new Error('the worker did not bind the emit kernel');
   if (SpriteRenderer.scaleX.buffer !== m.buffer) throw new Error('SpriteRenderer is not in the memory');
