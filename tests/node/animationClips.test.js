@@ -7,10 +7,10 @@ import {
   CLIP_TIMING_WORDS, LPC_CLIP_FPS, LPC_DIRECTIONS, clipFrameAt, clipTiming, indexAt, lpcPieceAsset, pieceClipFrame,
   pieceSheetJson,
 } from '../../src/core/animationClips.js';
-import { lpcFixtureDocV3 } from '../helpers/lpcFixture.mjs';
+import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
 
 test('every clip of the owner\'s .lpc picks the reader\'s frame at every ms of two cycles and past them', async () => {
-  const doc = await lpcFixtureDocV3();
+  const doc = await lpcFixtureDoc();
   let clips = 0;
   let checks = 0;
   for (const [name, action] of Object.entries(doc.actions)) {
@@ -62,7 +62,7 @@ test('the rule: GCD slots, loopFrom, one-shots hold, a 0 ms loop holds, zero dur
 });
 
 test('lpcPieceAsset: a clip per action and direction, each step its frame\'s pieces placed as the fork places a layer, relative to the ground', async () => {
-  const doc = await lpcFixtureDocV3();
+  const doc = await lpcFixtureDoc();
   const a = lpcPieceAsset('male', doc);
   let clips = 0;
   let frames = 0;
@@ -89,15 +89,19 @@ test('lpcPieceAsset: a clip per action and direction, each step its frame\'s pie
           const p = a.framePieceStart[af] + k;
           const pc = doc.pieces[layer.p];
           const [, , w, h] = pc.rect;
-          // The fork's integer placement (gpu-crowd-pack.ts packLayer): U = M·(1,0), V = M·(0,1), origin = P - M·pivot.
+          // The fork's placement (gpu-crowd-pack.ts packLayer): U = M·(1,0), V = M·(0,1), origin = P - M·pivot, with
+          // M = rotate(r)·scale(sx, sy); exact for quarter turns, Math.cos/sin for the rest (its GENERAL layers).
           const r = layer.r ?? 0;
-          const k4 = (((r / 90) % 4) + 4) % 4;
+          const quarter = Number.isInteger(r / 90);
+          const k4 = quarter ? (((r / 90) % 4) + 4) % 4 : 0;
+          const cos = quarter ? [1, 0, -1, 0][k4] : Math.cos((r * Math.PI) / 180);
+          const sin = quarter ? [0, 1, 0, -1][k4] : Math.sin((r * Math.PI) / 180);
           const sx = layer.sx ?? 1;
           const sy = layer.sy ?? 1;
-          const ux = [1, 0, -1, 0][k4] * sx;
-          const uy = [0, 1, 0, -1][k4] * sx;
-          const vx = -[0, 1, 0, -1][k4] * sy;
-          const vy = [1, 0, -1, 0][k4] * sy;
+          const ux = cos * sx;
+          const uy = sin * sx;
+          const vx = -sin * sy;
+          const vy = cos * sy;
           const Px = pc.at[0] + (layer.x ?? 0) + pc.pivot[0];
           const Py = pc.at[1] + (layer.y ?? 0) + pc.pivot[1];
           const ox = Px - (ux * pc.pivot[0] + vx * pc.pivot[1]);
@@ -135,11 +139,20 @@ test('lpcPieceAsset: a clip per action and direction, each step its frame\'s pie
 });
 
 test('lpcPieceAsset: events as bits a step, points a frame, the frame rule through the timing rows', async () => {
-  const doc = await lpcFixtureDocV3();
+  const doc = await lpcFixtureDoc();
   const a = lpcPieceAsset('male', doc);
-  const id = a.clipNameToId['shotgun_walk/down'];
-  const step0 = doc.actions.shotgun_walk.directions.down[0];
-  const f = a.stepFrame[a.clipFrameStart[id]];
+  // The first step whose frame has a muzzle.
+  let id = -1;
+  let s0 = -1;
+  for (let c = 0; c < a.clipNames.length && id < 0; c++) {
+    const [action, dir] = a.clipNames[c].split('/');
+    const k = doc.actions[action].directions[dir].findIndex((st) => doc.frames[st.f].points?.muzzle);
+    if (k >= 0) [id, s0] = [c, k];
+  }
+  assert.ok(id >= 0, 'a step with a muzzle');
+  const [action0, dir0] = a.clipNames[id].split('/');
+  const step0 = doc.actions[action0].directions[dir0][s0];
+  const f = a.stepFrame[a.clipFrameStart[id] + s0];
   const muzzle = a.pointNames.indexOf('muzzle');
   const want = doc.frames[step0.f].points.muzzle;
   const P = a.pointNames.length;
