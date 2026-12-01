@@ -216,11 +216,11 @@ export function emitSpriteBuffers(m) {
 }
 
 /** A custom layer's collector as pre-render makes one (its pose stash included), of `n` rows. */
-export function customLayerCollector(n, ySorting = false) {
+export function customLayerCollector(n, ySort = false) {
   return {
     y: new Float32Array(n), type: new Uint8Array(n), index: new Int32Array(n),
     stashX: new Float32Array(n), stashY: new Float32Array(n), stashRotC: new Float32Array(n), stashRotS: new Float32Array(n),
-    count: 0, maxItems: n, ySorting, _overflowWarned: false,
+    count: 0, maxItems: n, ySort, _overflowWarned: false,
   };
 }
 

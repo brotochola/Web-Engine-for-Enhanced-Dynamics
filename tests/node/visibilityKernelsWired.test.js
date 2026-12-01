@@ -5,8 +5,8 @@
 // OL-15: the worker publishes a row a lamp for the light pass (lampWallRow.js) and no polygon. A row is the sweep's
 // polygon as offsets from its lamp, so each row is held to the JS loop's polygon of that light (the helper's
 // compareFrames). The gate is the sweep kernel's (tests/node/visibilitySweepWasm.test.js, comparePolygons): the
-// same vertex count and every vertex within H-06's 1e-4 world units plus a float32 ulp (wasm.visibilitySweepF32
-// false, the double SIMD sweep) or 1e-4 of its distance from the light plus that ulp (the float32 sweep, the
+// same vertex count and every vertex within H-06's 1e-4 world units plus a float32 ulp (the double SIMD sweep,
+// bound in its place) or 1e-4 of its distance from the light plus that ulp (the float32 sweep, the
 // default). A lamp with no row (nothing in its reach, or it casts no shadow) must be a light whose JS polygon shows
 // no wall, and the rows come in the lights' order. The walls a row's edges name stand where the self-lit list stood
 // (N-19 solids, N-39 simple occluders): each must be one the JS loop saw from that light, and the row must name
@@ -184,7 +184,6 @@ test('a scene without walls binds no visibility kernel, and the bins go back to 
 
 test('the scratch, the bins and the row\'s scratch are views on the visibility memory (W2a, no switch)', async () => {
   assert.equal(Object.hasOwn(WASM_DEFAULTS, 'visibilitySweep'), false, 'no switch');
-  assert.equal(WASM_DEFAULTS.visibilitySweepF32, true);
   const scene = makeScene(0x5eed, { lights: 4, boxes: 10, circles: 4, polygons: 2, rings: 1 });
   const { pre } = await bootPreRender(scene);
   const k = pre._visSweep;
@@ -205,17 +204,17 @@ test('the scratch, the bins and the row\'s scratch are views on the visibility m
   const bins = polarBinArrays();
   assert.ok(!bins.own && bins.dist.buffer === buffer && bins.owner.buffer === buffer, 'the polar bins are in the memory');
 
-  const simd = await bootPreRender(scene, { wasm: { visibilitySweepF32: false } });
-  assert.equal(simd.pre._visSweep.variant, 'simd', 'visibilitySweepF32 false: the double SIMD export');
+  const simd = await bootPreRender(scene, { doubleSweep: true });
+  assert.equal(simd.pre._visSweep.variant, 'simd', 'doubleSweep: the double SIMD export');
 });
 
 for (const [name, wasm, relative] of [
   ['the float32 sweep (default)', {}, true],
-  ['the double SIMD sweep (visibilitySweepF32 false)', { visibilitySweepF32: false }, false],
+  ['the double SIMD sweep (bound in its place)', { doubleSweep: true }, false],
 ]) {
   test(`${name}: every lamp's row is the JS's polygon and names walls the JS saw, frame after frame`, async (t) => {
     const scene = makeScene(0x2a2a);
-    const boot = await bootPreRender(scene, { wasm });
+    const boot = await bootPreRender(scene, wasm);
     const js = framesOf(boot, true);
     const calls = countCalls(boot.pre);
     const k = framesOf(boot);

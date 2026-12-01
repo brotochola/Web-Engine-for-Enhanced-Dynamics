@@ -81,7 +81,7 @@ export class UnshadedStressScene extends Scene {
       baseAmbient: 0.07,
       maxLights: Math.max(8, LIGHTS + 4),
       resolution: 0.5,
-      shadowsEnabled: false,
+      shadows: false,
       sun: { enabled: false },
     },
   };

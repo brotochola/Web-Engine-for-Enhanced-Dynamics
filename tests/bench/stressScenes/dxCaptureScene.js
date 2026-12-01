@@ -48,8 +48,6 @@ export const PROP_WALLS = queryNumber('propWalls', 0) === 1;
 export const LIGHT_RES = queryNumber('lightRes', 1);
 /** N-473: `?pitch=` camera.pitch in degrees (left out: the engine's flat view); under 90 an oblique camera. */
 export const PITCH = queryNumber('pitch', NaN);
-/** E-395: `?fullRows=1` lighting.keyedCasters false, pre-render's full caster rows always (the keyed rows' control). */
-export const FULL_ROWS = queryNumber('fullRows', 0) === 1;
 export const NIGHT = queryNumber('night', 0) === 1;
 export const COLORS = queryNumber('colors', 0) === 1;
 export const SHADE = queryNumber('shade', 0) === 1;
@@ -164,7 +162,7 @@ export class DxCaptureScene extends Scene {
         : {}),
       overlay: {
         zIndex: 1.6,
-        ySorting: false,
+        ySort: false,
         alpha: DECO_ALPHA,
         ...(DECO_LOOK ? { shader: { ...copyLook(), containerBlend: BLEND_MODES.NORMAL } } : {}),
         ...(sunSpec('decoSun') ? { alphaBySun: sunSpec('decoSun') } : {}),
@@ -185,10 +183,9 @@ export class DxCaptureScene extends Scene {
       // ?walls=1: the walls' sweep and the light pass's walls path on, with no wall to stop a light (no prop calls
       // setWall): a capture of that path against the scene without it.
       ...(WALLS || PROP_WALLS ? { walls: true } : {}),
-      ...(FULL_ROWS ? { keyedCasters: false } : {}),
       baseAmbient: 0.1,
       maxLights: 32,
-      shadowsEnabled: true,
+      shadows: true,
       maxShadowCastingLights: 8,
       maxShadowsPerLight: 32,
       resolution: LIGHT_RES,

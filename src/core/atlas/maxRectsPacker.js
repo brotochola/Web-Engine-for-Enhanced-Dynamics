@@ -17,7 +17,7 @@ export class MaxRectsPacker {
     this._freshKeep = new Uint8Array(64);
   }
 
-  insert(width, height, heuristic = 'best-short-side') {
+  insert(width, height) {
     width += this.padding * 2;
     height += this.padding * 2;
 
@@ -27,22 +27,9 @@ export class MaxRectsPacker {
 
     for (let freeRect of this.freeRects) {
       if (freeRect.width >= width && freeRect.height >= height) {
-        let score, secondaryScore;
-
-        if (heuristic === 'best-short-side') {
-          score = Math.min(freeRect.width - width, freeRect.height - height);
-          secondaryScore = Math.max(freeRect.width - width, freeRect.height - height);
-        } else if (heuristic === 'best-long-side') {
-          score = Math.max(freeRect.width - width, freeRect.height - height);
-          secondaryScore = Math.min(freeRect.width - width, freeRect.height - height);
-        } else if (heuristic === 'best-area') {
-          score = freeRect.width * freeRect.height - width * height;
-          secondaryScore = Math.min(freeRect.width - width, freeRect.height - height);
-        } else {
-          // bottom-left
-          score = freeRect.y;
-          secondaryScore = freeRect.x;
-        }
+        // Best short side fit: the smaller leftover of the two, then the larger.
+        const score = Math.min(freeRect.width - width, freeRect.height - height);
+        const secondaryScore = Math.max(freeRect.width - width, freeRect.height - height);
 
         if (score < bestScore || (score === bestScore && secondaryScore < bestSecondaryScore)) {
           bestRect = { x: freeRect.x, y: freeRect.y, width, height };

@@ -114,6 +114,7 @@ test('N-150: a light whose entity is off screen still has its glow collected whe
     await withLights([0, 1], async () => {
       pre._queryLightEmitter = 1;
       pre.config = { lighting: { lightGlow: 'add' } };
+      pre._skipCullMode = 0;
       pre.skipCull = false;
       pre.collectRenderable = (type, i) => collected.push([type, i]);
       pre._collectEntityGlowRows(Transform.x, Transform.y, 1, 0, 0, 0, 800, 0, 600);

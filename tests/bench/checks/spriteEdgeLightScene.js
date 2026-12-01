@@ -85,7 +85,7 @@ const config = checkConfig({
   renderer: { pixelDepth: true, ...(NEAREST ? { atlasScaleMode: 'nearest' } : {}) },
   lighting: {
     baseAmbient: ALBEDO ? 1 : 0,
-    shadowsEnabled: true,
+    shadows: true,
     resolution: num('lightRes', 0.5),
     shadowResolution: num('shadowRes', 0.5),
     selfShadow: true,

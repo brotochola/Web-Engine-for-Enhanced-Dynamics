@@ -300,7 +300,7 @@ export class PredatorScene extends WEED.Scene {
       // E-187: `?backend=webgpu` draws on WebGPU (the scene's own backend is WebGL).
       backend: predatorSearchParam('backend') === 'webgpu' ? 'webgpu' : 'webgl',
       // E-204: `?mipmaps=0` takes the atlas's mip levels away (the engine's default gives them to a linear atlas).
-      autoGenerateMipmaps: predatorSearchParam('mipmaps') === '0' ? false : null,
+      mipmaps: predatorSearchParam('mipmaps') === '0' ? false : null,
       noLimitFPS: predatorNoLimitFPS,
       ySort: true,
       // E-177: `?indexedSprites=0` draws the entities as split frames, without E-162's indexed and E-177's keyed ones.
@@ -320,7 +320,6 @@ export class PredatorScene extends WEED.Scene {
       noLimitFPS: predatorNoLimitFPS,
       packGpuSprites: predatorSearchParam('packGpuSprites') || 'pixi',
       sortSprites: predatorSearchParam('sortSprites') || 'pixi',
-      backpressure: true,
       skipCull: false,
       interpolation: false,
       cullingRatio: 0.33,
@@ -345,7 +344,7 @@ export class PredatorScene extends WEED.Scene {
       lightGlow: predatorSearchParam('lightGlow') === 'add' ? 'add' : 'sorted',
       enabled: true,
       baseAmbient: 0, // Minimum light at night (pitch black without lights)
-      shadowsEnabled: true,
+      shadows: true,
       // Each pixel of the art lit or shaded whole, so the shadows' edges follow the LPC art's pixel grid.
       pixelArt: true,
       maxShadowCastingLights: predatorNumberParam('shadowLights', 48),
@@ -354,7 +353,6 @@ export class PredatorScene extends WEED.Scene {
       // Every live flash is a light in view (Flash spawns only on screen): the list holds the whole Flash pool and the
       // 256 the lamps and fires had. 256 alone was full at the battle's start (N-331).
       maxLights: PREDATOR_FLASH_POOL + 256,
-      maxShadowSprites: 30000,
       // 32 was full at once at the battle's start and dropped about 1 800 spawns a second; the pool grows with the crowd
       // (N-331, PREDATOR_FLASH_POOL: 1 024 up to crowd 1, 2 560 at 2.5, 5 120 at 5).
       maxFlashes: PREDATOR_FLASH_POOL,
@@ -362,17 +360,13 @@ export class PredatorScene extends WEED.Scene {
       resolution: predatorPositiveParam('lightingRes', LIGHT3D ? 0.5 : 0.25),
       shadowResolution: predatorPositiveParam('shadowRes', LIGHT3D ? 0.5 : 0.25),
       shadowUpdateInterval: predatorPositiveParam('shadowInterval', 1),
-      // `?shadowSamples=<1..9>` (how soft the shadow maps' edges are) and `?lightCullingTileSize=<px>` (the light pass's
-      // culling tiles), to compare their cost; without them the engine's defaults.
+      // `?shadowSamples=<1..9>` (how soft the shadow maps' edges are), to compare its cost; without it the engine's default.
       ...(predatorSearchParam('shadowSamples') != null ? { shadowSamples: predatorNumberParam('shadowSamples', 5) } : {}),
       // `?lampTile=<px>`: the lamps' map's half tile fixed at that many texels (lighting.lampShadowTile), against the engine's
       // 'auto' without it (E-551: what the map costs by its texels).
       ...(predatorSearchParam('lampTile') != null ? { lampShadowTile: predatorNumberParam('lampTile', 256) } : {}),
       // `?lampShadowAlpha=<0..1>`: how much of a lamp's light its shadows take out (1, the engine's, without it).
       ...(predatorSearchParam('lampShadowAlpha') != null ? { lampShadowAlpha: predatorNumberParam('lampShadowAlpha', 1) } : {}),
-      ...(predatorSearchParam('lightCullingTileSize') != null
-        ? { lightCullingTileSize: predatorNumberParam('lightCullingTileSize', 16) }
-        : {}),
       // ?light3d=1: self-shadow. maxVolumes: the houses' boxes (shadowCaster.setBox) need their room, one a house of the
       // pool. `?selfShadow=0` takes self-shadow out, to weigh it.
       ...(LIGHT3D ? { selfShadow: true, maxVolumes: 2000 } : {}),
@@ -396,7 +390,6 @@ export class PredatorScene extends WEED.Scene {
           // Auto-advance time of day; ?light3d=1&hour= pins the hour (day or night stays, for looking and captures).
           // `?dayCycle=0` stops it in either mode (the classic one with `hour` starts there and goes on, as it did).
           enabled: !(LIGHT3D && pinHour != null) && predatorSearchParam('dayCycle') !== '0',
-          speed: 1, // Multiplier (1 = real time, 60 = 1 minute = 1 hour)
           dayDurationMinutes: 1, // Real minutes for full day (1440 = 24 real hours)
         },
       },
@@ -424,7 +417,7 @@ export class PredatorScene extends WEED.Scene {
       //   blendMode: BLEND_MODES.MULTIPLY,     // Final display blend of the post-processed sprite
       //   resolution: 0.25,         // Half-res RT for performance
       //   maxItems: 100,
-      //   ySorting: false, // clouds don't need Y order among themselves
+      //   ySort: false, // clouds don't need Y order among themselves
       // },
     },
   };

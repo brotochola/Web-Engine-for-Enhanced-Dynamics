@@ -3,7 +3,7 @@
 // {from,to[,ease]} (+ start/end aliases) = over-life tween; endpoints may be nested {min,max}
 // Expo easings use a 256-sample LUT + linear lerp (Math.pow is too expensive per particle).
 
-import { PARTICLE_DEFAULTS, PARTICLE_EASE } from './configDefaults.js';
+import { EXPO_LUT_SIZE, PARTICLE_EASE } from './configDefaults.js';
 import { randomRange, randomColor } from './utils.js';
 
 /** @typedef {{ from: number, to: number, tween: boolean, ease: number }} ParticleTweenResult */
@@ -28,9 +28,6 @@ export const PARTICLE_EASE_SHIFT = Object.freeze({
   ROT: 16,
   ANGULAR_VELOCITY: 20,
 });
-
-/** From PARTICLE_DEFAULTS — LUT built once at module load (scene override does not rebuild). */
-const EXPO_LUT_SIZE = PARTICLE_DEFAULTS.expoLutSize | 0;
 
 /**
  * @param {(t: number) => number} fn

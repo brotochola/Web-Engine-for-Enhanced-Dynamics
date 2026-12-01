@@ -127,7 +127,7 @@ export function explosionLayers({ pixelZoom, palette }) {
       scaleMode: LAYER_SCALE_MODE.NEAREST,
       blendMode: BLEND_MODES.NORMAL,
       maxItems: 20000,
-      ySorting: false,
+      ySort: false,
       shader: { fragment: 'crispPixels', containerBlend: BLEND_MODES.NORMAL },
     },
   };

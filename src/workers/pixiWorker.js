@@ -37,11 +37,7 @@ import {
   RENDERER_DEFAULTS,
   LIGHTING_DEFAULTS,
   LAYER_FEEDER_KIND,
-  LIGHT_CULLING_TILE_SIZE_MAX,
-  LIGHT_CULLING_TILE_SIZE_MIN,
   SHADOW_SAMPLES_MAX,
-  SELF_SHADOW_MARCHES,
-  lightCullingTileSizeOf,
   selfShadowMarchOf,
   shadowSamplesOf,
 } from '../util/configDefaults.js';
@@ -449,7 +445,7 @@ class PixiRenderer extends AbstractWorker {
     // N-256 PW-5: the scenery layers (static, cover, tiling, tilemap) and their camera (src/render/pixi/scenery.js).
     this.scenery = new PixiScenery(this);
 
-    /** From renderer.autoGenerateMipmaps at boot (null: on with a linear atlas) — applied at ImageSource create */
+    /** From renderer.mipmaps at boot (null: on with a linear atlas) — applied at ImageSource create */
     this.autoGenerateMipmaps = false;
     /** From renderer.atlasScaleMode. bigAtlas + loose textures. Both sprite passes share it. */
     this.atlasScaleMode = RENDERER_DEFAULTS.atlasScaleMode;
@@ -610,9 +606,6 @@ class PixiRenderer extends AbstractWorker {
     this.maxLights = 128; // Light-data texture width / capacity (config.lighting.maxLights)
     this.maxShadowCastingLights = LIGHTING_DEFAULTS.maxShadowCastingLights;
     this.lightingResolution = 1.0; // Resolution multiplier for lighting (e.g. 0.5 for half res)
-    // DX-GBUF (plan §6.4): lighting.gbuffer 'mrt': the face map and the ids map drawn in one pass, a render target with both
-    // as colour targets (made once they are, remade with them); 'pass' (default): a pass each.
-    this._gbufMrt = false;
     // DBG-5 (renderViews.js): the debug UI's render view, 0 the final picture: the only per-frame cost while it is 0. The
     // view's quad, its uniforms and its vertex buffer are made on first use and released when the view goes back to 0.
     this._renderView = 0;
@@ -637,7 +630,7 @@ class PixiRenderer extends AbstractWorker {
     this._sunMapOn = false;
     // DX-SHADOW3D (F7), E-531: with shadows on, a shadow map a lamp (lampShadowMap.js), tiles in an atlas.
     this._lampMapOn = false;
-    // E-508: the lamps' volumes' cache (lampVolumeCache.js): lighting.lampMapCache; the volumes' program into its two
+    // E-508: the lamps' volumes' cache (lampVolumeCache.js; a still lamp's volumes drawn once and copied each frame, E-508; on unless the cache's target cannot be made); the volumes' program into its two
     // colours; its plan; its target (two colour textures, a slot a still lamp's floor half, and a depth buffer), its
     // slots and their layout; the copy's mesh into the lamps' map; the volumes' epoch (it moves when a volume, the
     // volumes' layers or their scales move) and what it was taken from.
@@ -648,7 +641,7 @@ class PixiRenderer extends AbstractWorker {
     /** DX-PIXELSHADOW: lighting.pixelArt (each world pixel lit whole, the maps read with one tap). */
     this._pixelArtLight = false;
     this._selfShadowOn = false; // DX-SELFSHADOW: lighting.selfShadow, WebGL for now
-    /** E-423: lighting.selfShadowMarch, the self-shadow's walk: 'steps' or 'dda' (selfShadowMarchOf). */
+    /** E-423: lighting.selfShadowMarch, the self-shadow's walk: 'steps' or 'everyCell' (selfShadowMarchOf). */
     this._selfShadowMarch = LIGHTING_DEFAULTS.selfShadowMarch;
     this.sunMapRT = null;
     // N-317: the sun map reaches past the screen so a pixel near its edge finds its ray's landing (sunMapMargins): the
@@ -665,8 +658,6 @@ class PixiRenderer extends AbstractWorker {
     this._facesUsed = false;
     this._facesWatch = false;
     this._heightScaleY = NaN;
-    /** lighting.lightCullingTileSize: the tiles' side asked for, px of the light pass's target (lightCullingTileSizeOf). */
-    this._lightCullingTileSize = LIGHTING_DEFAULTS.lightCullingTileSize;
     /** lighting.shadowSamples: the shadow maps' taps a light pixel averages, 1 to 9 (shadowSamplesOf). */
     this._shadowSamples = LIGHTING_DEFAULTS.shadowSamples;
     // E-259: each float data source's GL texture once allocated, and its size: later uploads are a texSubImage2D on it.
@@ -684,7 +675,7 @@ class PixiRenderer extends AbstractWorker {
     // Reads from SharedArrayBuffer via static Sun class (initialized by AbstractWorker)
     this.sunEnabled = false;
 
-    // Shadows on (lighting.shadowsEnabled): the sun's and the lamps' maps (shadowMaps.js), at lighting.shadowResolution.
+    // Shadows on (lighting.shadows): the sun's and the lamps' maps (shadowMaps.js), at lighting.shadowResolution.
     this.shadowsEnabled = false;
     this.shadowResolution = LIGHTING_DEFAULTS.shadowResolution;
 
@@ -1369,7 +1360,7 @@ class PixiRenderer extends AbstractWorker {
 
   /**
    * Upload main render queue SoA into ENTITIES (one blend, CPU Y-order when
-   * ySorting) + glow (add). Particles, decorations, bullets, adobe pieces, and
+   * ySort) + glow (add). Particles, decorations, bullets, adobe pieces, and
    * liquid share the entity list — same painter as a custom sprite layer.
    * Type 3 = light glow (_lightGlow) — separate ADD batch avoids gray halos.
    */
@@ -3602,7 +3593,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     this.pixelSnapCorners = rendererConfig.pixelSnapCorners !== false;
     // At boot too: the atlas's source may be made before the init (SST-19).
     // E-204: null (the default) is on with a linear atlas, off with a nearest one.
-    const mipmaps = rendererConfig.autoGenerateMipmaps ?? RENDERER_DEFAULTS.autoGenerateMipmaps;
+    const mipmaps = rendererConfig.mipmaps ?? RENDERER_DEFAULTS.mipmaps;
     this.autoGenerateMipmaps = mipmaps === null ? this.atlasScaleMode === 'linear' : !!mipmaps;
 
     const shadersFetched = this._fetchEngineShaders().then(() => loadMark('shaders fetched'));
@@ -3780,12 +3771,12 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       const heightScaleY = this._heightScaleY;
       const groundScaleY = this._groundScaleY || 1;
       if (this.lighting.faceRT !== null) {
-        const mrt = this._gbufMrt && this.lighting.faceIdsRT !== null ? this.lighting.ensureGbufTarget() : null;
-        if (mrt !== null) {
+        // DX-GBUF (plan §6.4): the face map and the ids map in one pass, a render target with both as colour targets.
+        if (this.lighting.faceIdsRT !== null) {
+          this.lighting.ensureGbufTarget();
           batch.gbufMesh(heightScaleY, groundScaleY, maps);
         } else {
           batch.faceMesh(heightScaleY, groundScaleY, maps);
-          if (this.lighting.faceIdsRT !== null) batch.idsMesh(heightScaleY, groundScaleY, maps);
         }
       }
       // Drawn while a sheet or a sprite is unshaded: a sprite can turn so while the game runs.
@@ -4129,7 +4120,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     this._ySortMode = rendererConfig.ySort;
     this._ySort = ySortEnabled(this._ySortMode);
     const preCfg = this.config.preRender || {};
-    this._queueBackpressure = preCfg.backpressure !== false;
+    this._queueBackpressure = this.config.debug?.preRenderBackpressure !== false;
     this._queueWait = rendererConfig.waitForQueue !== false;
     const spritePipe = resolveSpritePipeline({
       ySort: this._ySortMode,
@@ -4146,7 +4137,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     }
     this._lightGlowAdd = lightGlow !== 'sorted';
 
-    // autoGenerateMipmaps, atlasScaleMode and N-271's pixel snap: read at boot, before any program or atlas source was made.
+    // mipmaps, atlasScaleMode and N-271's pixel snap: read at boot, before any program or atlas source was made.
 
     const maxDecalUploads = rendererConfig.maxDecalTileUploadsPerFrame;
     this.maxDecalTileUploadsPerFrame =
@@ -4425,27 +4416,14 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       if (lightingConfig.selfShadow === true) this._selfShadowOn = true;
       // E-423: its walk, fixed steps or every cell the ray crosses; anything else takes the default and says so once.
       this._selfShadowMarch = selfShadowMarchOf(lightingConfig);
-      if (lightingConfig.selfShadowMarch !== undefined && lightingConfig.selfShadowMarch !== this._selfShadowMarch) {
-        console.warn(`WeedJS: lighting.selfShadowMarch is ${SELF_SHADOW_MARCHES.map((m) => `'${m}'`).join(' or ')}, not ${JSON.stringify(lightingConfig.selfShadowMarch)}: the self-shadow takes '${this._selfShadowMarch}'`);
-      }
       // DX-PIXELSHADOW: each world pixel lit whole, the maps read with one tap (lighting.pixelArt).
       this._pixelArtLight = lightingConfig.pixelArt === true;
-      // lighting.shadowSamples and lighting.lightCullingTileSize: a number outside their range is clamped, anything else
+      // lighting.shadowSamples: a number outside its range is clamped, anything else
       // not a number takes the default, and either says so once.
       this._shadowSamples = shadowSamplesOf(lightingConfig);
       if (lightingConfig.shadowSamples !== undefined && lightingConfig.shadowSamples !== this._shadowSamples) {
         console.warn(`WeedJS: lighting.shadowSamples is a whole number from 1 to ${SHADOW_SAMPLES_MAX}, not ${JSON.stringify(lightingConfig.shadowSamples)}: the shadows take ${this._shadowSamples}`);
       }
-      this._lightCullingTileSize = lightCullingTileSizeOf(lightingConfig);
-      if (lightingConfig.lightCullingTileSize !== undefined && lightingConfig.lightCullingTileSize !== this._lightCullingTileSize) {
-        console.warn(`WeedJS: lighting.lightCullingTileSize is a whole number of px from ${LIGHT_CULLING_TILE_SIZE_MIN} to ${LIGHT_CULLING_TILE_SIZE_MAX}, not ${JSON.stringify(lightingConfig.lightCullingTileSize)}: the light's tiles take ${this._lightCullingTileSize}`);
-      }
-      // DX-GBUF (plan §6.4): the G-buffer's targets in one pass (MRT, the default: E-377) or a pass each.
-      const gbufMode = lightingConfig.gbuffer ?? 'mrt';
-      if (gbufMode !== 'pass' && gbufMode !== 'mrt') {
-        console.warn(`WeedJS: lighting.gbuffer is 'pass' or 'mrt', not ${JSON.stringify(gbufMode)}: the G-buffer draws a pass a target`);
-      }
-      this._gbufMrt = gbufMode === 'mrt';
       // DX-SHADOW3D (F7), E-531: a map a lamp, each lamp's own light alone.
       if (shadowsOn) {
         this._lampMapOn = true;
@@ -4454,8 +4432,6 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         this._lampTileAuto = tile === undefined || tile === null || tile === 'auto';
         // E-551: a fixed tile in whole steps of LAMP_RECT_UNIT (16 texels), as a tile's rect is carried (lampRectCode).
         this._lampTileSize = this._lampTileAuto ? 256 : Math.ceil(Math.max(32, Math.min(1024, (tile | 0) || 256)) / 16) * 16;
-        // E-508: a still lamp's volumes drawn once into a cache and copied each frame (default on).
-        this._lampCacheOn = lightingConfig.lampMapCache !== false;
       }
       // DX-MAPS: a sprite with height and normal maps is lit as the surface they say, through the faces' pass. DX-GBUF: so
       // is every entity's in the shadow maps' modes (a card standing on its foot, plan §5.4): the maps keep their highest
@@ -4481,7 +4457,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
           ? lightingConfig.maxShadowCastingLights
           : LIGHTING_DEFAULTS.maxShadowCastingLights;
       this.liquidFunMaxCount = data.liquidFunMaxCount | 0;
-      const particleLights = resolveParticleLights(lightingConfig.particleLights);
+      const particleLights = resolveParticleLights(lightingConfig.maxParticleLights);
       if (particleLights.warning) console.warn(`PIXI WORKER: ${particleLights.warning}`);
       this._particleLightsEnabled = particleLights.enabled;
       this._particleLightMax = particleLights.max;

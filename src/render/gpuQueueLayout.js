@@ -158,7 +158,7 @@ function align4(n) {
 export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false) {
   const sprites = Math.max(1, maxSprites | 0);
   const lightsOn = !!(lighting && lighting.enabled);
-  const shadowOn = !!(lighting && lighting.shadowsEnabled);
+  const shadowOn = !!(lighting && lighting.shadows);
   const maxLights = Math.max(1, (lighting && lighting.maxLights) | 0 || 1);
   const castLights = shadowOn
     ? Math.max(1, (lighting.maxShadowCastingLights | 0) || maxLights)

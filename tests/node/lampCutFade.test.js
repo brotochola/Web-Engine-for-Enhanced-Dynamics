@@ -37,7 +37,7 @@ function world() {
 }
 
 test('N-212: the GPU queue holds a fade a stamp light, after every other region', () => {
-  const caps = gpuQueueCaps(64, { enabled: true, shadowsEnabled: true, maxLights: 16, maxShadowCastingLights: 8 });
+  const caps = gpuQueueCaps(64, { enabled: true, shadows: true, maxLights: 16, maxShadowCastingLights: 8 });
   const bytes = computeGpuQueueBufferSize(caps);
   const views = createGpuQueueViews(new SharedArrayBuffer(bytes), caps);
   assert.equal(views.stampLightFade.length, 8);
@@ -55,7 +55,7 @@ test('N-212: Pixi writes a lamp\'s fade in its fourth row, 1 for a light without
   px.maxLights = MAX_LIGHTS;
   px.lighting.faceIdsOn = false;
   // Pre-render's stamp lights this frame: light 1 has tile 0 and fades at 0.25.
-  const caps = gpuQueueCaps(64, { enabled: true, shadowsEnabled: true, maxLights: 16, maxShadowCastingLights: 4 });
+  const caps = gpuQueueCaps(64, { enabled: true, shadows: true, maxLights: 16, maxShadowCastingLights: 4 });
   const gpu = createGpuQueueViews(new SharedArrayBuffer(computeGpuQueueBufferSize(caps)), caps);
   gpu.stampLightIds[0] = 1;
   gpu.stampLightFade[0] = 0.25;
@@ -114,7 +114,7 @@ test('N-212: Pixi writes a lamp\'s fade in its fourth row, 1 for a light without
 test('N-212: a light that loses its tile goes back to fade 1', async () => {
   world();
   const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
-  const caps = gpuQueueCaps(64, { enabled: true, shadowsEnabled: true, maxLights: 16, maxShadowCastingLights: 4 });
+  const caps = gpuQueueCaps(64, { enabled: true, shadows: true, maxLights: 16, maxShadowCastingLights: 4 });
   const gpu = createGpuQueueViews(new SharedArrayBuffer(computeGpuQueueBufferSize(caps)), caps);
   gpu.stampLightIds[0] = 1;
   gpu.stampLightFade[0] = 0.5;

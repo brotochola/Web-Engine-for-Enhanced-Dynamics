@@ -1,5 +1,5 @@
 // E-423: lighting.selfShadowMarch picks the self-shadow's walk: 'steps' (6 fixed steps of 4 floor px from 8 px on) or
-// 'dda' (every cell the ray crosses, in order, the pixel's own skipped). Each backend's light pass keeps exactly one of the
+// 'everyCell' (every cell the ray crosses, in order, the pixel's own skipped). Each backend's light pass keeps exactly one of the
 // two selfShadowToward bodies, with the ids filter inside it when the ids map is on.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,8 +25,8 @@ function march(source, head) {
 }
 
 for (const [name, source, head, stepsLoop, ddaIds] of BACKENDS) {
-  test(`E-423 (${name}): 'dda' keeps the cell walk alone, with its ids filter`, () => {
-    const out = lightingSource(source, { ...FLAGS, selfShadowMarch: 'dda' });
+  test(`E-423 (${name}): 'everyCell' keeps the cell walk alone, with its ids filter`, () => {
+    const out = lightingSource(source, { ...FLAGS, selfShadowMarch: 'everyCell' });
     const body = march(out, head);
     assert.ok(body.includes('step(tNext, tNext.yx)'), 'the next cell is the nearer edge\'s');
     assert.ok(body.includes('SELF_DDA_CELLS'), 'a fixed bound with a break');
@@ -46,7 +46,7 @@ for (const [name, source, head, stepsLoop, ddaIds] of BACKENDS) {
   });
 
   test(`E-423 (${name}): without self-shadow neither walk is in the pass, whatever the march`, () => {
-    const off = lightingSource(source, { ...FLAGS, selfShadow: false, selfShadowMarch: 'dda' });
+    const off = lightingSource(source, { ...FLAGS, selfShadow: false, selfShadowMarch: 'everyCell' });
     assert.ok(!off.includes('selfShadowToward') && !off.includes('SELF_DDA_CELLS'));
     assert.doesNotMatch(off, /#(if|endif) !?SELFSHADOW/);
   });
@@ -54,8 +54,8 @@ for (const [name, source, head, stepsLoop, ddaIds] of BACKENDS) {
 
 test('E-423: lighting.selfShadowMarch reads \'steps\' or \'dda\', anything else the default (\'steps\')', () => {
   assert.equal(LIGHTING_DEFAULTS.selfShadowMarch, 'steps');
-  assert.deepEqual([...SELF_SHADOW_MARCHES], ['steps', 'dda']);
-  assert.equal(selfShadowMarchOf({ selfShadowMarch: 'dda' }), 'dda');
+  assert.deepEqual([...SELF_SHADOW_MARCHES], ['steps', 'everyCell']);
+  assert.equal(selfShadowMarchOf({ selfShadowMarch: 'everyCell' }), 'everyCell');
   assert.equal(selfShadowMarchOf({ selfShadowMarch: 'steps' }), 'steps');
   for (const v of [undefined, 'DDA', true, 1, null]) assert.equal(selfShadowMarchOf({ selfShadowMarch: v }), 'steps', String(v));
   assert.equal(selfShadowMarchOf(undefined), 'steps');

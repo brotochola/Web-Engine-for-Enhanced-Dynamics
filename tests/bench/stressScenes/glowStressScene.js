@@ -107,7 +107,7 @@ export class GlowStressScene extends Scene {
       lightGlow: GLOW_MODE,
       baseAmbient: 0.05,
       maxLights: Math.max(64, LAMPS + 16),
-      shadowsEnabled: false,
+      shadows: false,
       resolution: RESOLUTION,
       sun: { enabled: true, intensity: 0, startHour: 22 },
     },

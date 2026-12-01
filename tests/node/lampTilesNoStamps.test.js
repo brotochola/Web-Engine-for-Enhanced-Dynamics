@@ -38,7 +38,7 @@ function world() {
 }
 
 function queue() {
-  const caps = gpuQueueCaps(64, { enabled: true, shadowsEnabled: true, maxLights: 16, maxShadowCastingLights: CAST_LIGHTS });
+  const caps = gpuQueueCaps(64, { enabled: true, shadows: true, maxLights: 16, maxShadowCastingLights: CAST_LIGHTS });
   return { caps, views: createGpuQueueViews(new SharedArrayBuffer(computeGpuQueueBufferSize(caps)), caps) };
 }
 

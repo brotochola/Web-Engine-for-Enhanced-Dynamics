@@ -119,7 +119,7 @@ export class WallShadowScene extends Scene {
       baseAmbient: 0.04,
       maxLights: 8,
       resolution: 1,
-      shadowsEnabled: true,
+      shadows: true,
       selfShadow: true,
       maxShadowCastingLights: 16,
       maxShadowsPerLight: 64,

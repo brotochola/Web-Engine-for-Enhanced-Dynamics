@@ -45,7 +45,7 @@ import {
   packSplitRowsWasm, resetKeyedHeld,
 } from './gpuPackClient.js';
 import {
-  faceFragmentGlsl, faceGbufFragment, faceIdsFragment, faceMapVertex, faceMapWgsl, faceUnshadedFragment,
+  faceFragmentGlsl, faceGbufFragment, faceMapVertex, faceMapWgsl, faceUnshadedFragment,
   faceUnshadedMaskFragment, gbufAttributeGlsl, gbufAttributeWgsl, unshadedMaskVertex,
 } from './faceMap.js';
 import { FRAME_UNSCANNED, TEX_LUT_FLAG_BITS, TEX_LUT_FLAGS_PER_ROW, TEX_LUT_SOFT_OR_GLOW, lutBaseFloats } from './frameBase.js';
@@ -87,29 +87,28 @@ export const BATCH_DEPTH = Object.freeze({ INDEX: 0 });
  * (WGSL).
  */
 export const AUX_FACE = 0;
-export const AUX_IDS = 1;
-export const AUX_GBUF = 2;
-export const AUX_UNSHADED = 3;
+export const AUX_GBUF = 1;
+export const AUX_UNSHADED = 2;
 /** E-457: the unshaded mask, the quads of the instances that can be unshaded in the stencil, where the unshaded pass draws. */
-export const AUX_UNSHADED_MASK = 4;
+export const AUX_UNSHADED_MASK = 3;
 /**
  * N-266: with pixel depth the unshaded pass is two, as the canvas's colour is: AUX_UNSHADED the solid pixels that are not
  * unshaded (black, writing the depth), this one the soft and the unshaded ones (testing it).
  */
-export const AUX_UNSHADED_EDGE = 5;
+export const AUX_UNSHADED_EDGE = 4;
 /**
  * E-378: with pixel depth the G-buffer's one pass is two programs (pixelDepth.js GBUF_SPLIT_*): this one the instances
  * whose depth is their vertices' (early depth on), drawn first; AUX_GBUF the instances whose depth is per pixel.
  */
-export const AUX_GBUF_VDEPTH = 6;
+export const AUX_GBUF_VDEPTH = 5;
 /**
  * E-378: the G-buffer's one program with pixel depth as N-274 made it (every fragment writes its depth), for the frames
  * where the two programs do not pay (_gbufSplitPays).
  */
-export const AUX_GBUF_WHOLE = 7;
-const AUX_NAMES = ['face', 'ids', 'gbuf', 'unshaded', 'unshadedMask', 'unshadedEdge', 'gbufVdepth', 'gbufWhole'];
+export const AUX_GBUF_WHOLE = 6;
+const AUX_NAMES = ['face', 'gbuf', 'unshaded', 'unshadedMask', 'unshadedEdge', 'gbufVdepth', 'gbufWhole'];
 const AUX_ENTRIES = [
-  'mainFragFace', 'mainFragIds', 'mainFragGbuf', 'mainFragUnshaded', 'mainFragUnshadedMask', 'mainFragUnshadedEdge', 'mainFragGbuf',
+  'mainFragFace', 'mainFragGbuf', 'mainFragUnshaded', 'mainFragUnshadedMask', 'mainFragUnshadedEdge', 'mainFragGbuf',
   'mainFragGbuf',
 ];
 /**
@@ -753,8 +752,8 @@ export class InstancedSpriteBatch {
     // frame in the header's LIVE word, and pre-render writes such rows while it is recent. On a caster batch, its
     // geometries over each ring slot for those rows (commitKeyedCasterRows: the sun's, then the stamps').
     this.keyedCasters = false;
-    // DX-FACES, DX-GBUF: the batch's passes over its own instances for the light (AUX_FACE: the face map; AUX_IDS: the
-    // entity ids map; AUX_GBUF: both in one pass, MRT; AUX_UNSHADED: the unshaded colour; AUX_UNSHADED_MASK: where it is,
+    // DX-FACES, DX-GBUF: the batch's passes over its own instances for the light (AUX_FACE: the face map; AUX_GBUF: it and the
+    // entity ids map in one pass, MRT; AUX_UNSHADED: the unshaded colour; AUX_UNSHADED_MASK: where it is,
     // E-457): each kind's programs (plain, indexed, by row), its state and a mesh per geometry this batch draws (_auxMesh).
     this._aux = AUX_NAMES.map(() => ({ meshes: [], state: null, shader: null, indexed: null, row: null }));
     this._auxShaderList = [];
@@ -2872,16 +2871,7 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * DX-GBUF (plan §6.4): this batch's instances for the entity ids map (faceMap.js FACE_IDS_SELF), the G-buffer's second
-   * target, drawn as faceMesh draws the face map (lighting.gbuffer 'pass'). Needs the batch's words.
-   * @returns {Mesh|null}
-   */
-  idsMesh(heightScaleY, groundScaleY, maps) {
-    return this.gbuf ? this._auxMesh(AUX_IDS, heightScaleY, groundScaleY, maps) : null;
-  }
-
-  /**
-   * DX-GBUF (plan §6.4, lighting.gbuffer 'mrt'): this batch's instances for the face map and the entity ids map in one
+   * DX-GBUF (plan §6.4, MRT): this batch's instances for the face map and the entity ids map in one
    * pass, two colour targets (faceMap.js faceGbufFragment; the caller's render target holds both). Needs the batch's words.
    * E-378: `targetPixels`, the target's texels, decide where the pass's two programs pay (_gbufSplitPays); 0: as last.
    * @returns {Container|Mesh|null}
@@ -2975,7 +2965,7 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * DX-GBUF: one of the batch's passes over its own instances for the light (AUX_FACE, AUX_IDS, ...), over this frame's
+   * DX-GBUF: one of the batch's passes over its own instances for the light (AUX_FACE, AUX_GBUF, ...), over this frame's
    * geometry: one mesh a geometry the batch draws from, none swapped (the ring swaps the geometry every frame, and Mesh's
    * setter makes garbage), the program that reads that geometry's layout (plain, indexed, by row). The programs are made on
    * the kind's first use, their uniforms the face map's group (uTileWorld, uFaceSpace).
@@ -3114,7 +3104,6 @@ export class InstancedSpriteBatch {
   _auxFragment(kind, depth) {
     const shaders = this._engineShaders;
     const unshaded = this.unshadedOn;
-    if (kind === AUX_IDS) return faceIdsFragment({ unshaded });
     if (kind === AUX_GBUF || kind === AUX_GBUF_VDEPTH || kind === AUX_GBUF_WHOLE) return faceGbufFragment(shaders.faceFrag, { unshaded });
     if (kind === AUX_UNSHADED) return faceUnshadedFragment({ depth });
     if (kind === AUX_UNSHADED_EDGE) return faceUnshadedFragment({ depth: true, edge: true });

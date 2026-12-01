@@ -4,14 +4,16 @@
 // drives the stress scene's seeded emits under a camera that changes every few frames (none yet,
 // plain, turned, zoomed out), runs the worker's own list build and integrate each frame and posts
 // every frame's checksum of both published lists, every isItOnScreen byte and the particle state
-// (`sums`), and of the active list and the particle state alone (`activeSums`). `f32` is
-// wasm.particleListsF32, left out of the config when undefined (the scene's default). Each thread has
+// (`sums`), and of the active list and the particle state alone (`activeSums`). `f32` false binds the double
+// build (build_lists) in the float32 one's place; left out, the worker's own (float32) stays. Each thread has
 // its own component statics.
 import { parentPort, workerData } from 'node:worker_threads';
 
 import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { Camera } from '../../src/core/camera.js';
 import { ParticleEmitter } from '../../src/core/particleEmitter.js';
+import { bindParticleIntegrate } from '../../src/workers/particleIntegrateClient.js';
+import { bindParticleLists } from '../../src/workers/particleListsClient.js';
 import { createParticleMemory } from '../../src/util/particleMemory.js';
 import { poolFreeListTopBytes, poolSlotBytes } from '../../src/util/poolSlotWidth.js';
 import { seededRandom } from '../../src/util/utils.js';
@@ -37,11 +39,6 @@ const listBuffers = {
 await initWorker(worker, {
   config: {
     particle: { maxParticles: n },
-    wasm: {
-      // The double integrate: its state is the JS integrate's bit for bit, so the lists alone decide the sums.
-      particleIntegrateF32: false,
-      ...(f32 === undefined ? {} : { particleListsF32: f32 }),
-    },
   },
   globalEntityCount: 16,
   buffers: { componentData: { ParticleComponent: mem.buffer } },
@@ -55,6 +52,10 @@ await initWorker(worker, {
     ...listBuffers,
   },
 });
+// The double integrate: its state is the JS integrate's bit for bit, so the lists alone decide the sums.
+worker._wasmIntegrate = await bindParticleIntegrate(mem.memory, mem.layout, ParticleComponent, n, { f32: false });
+worker.particlesToStamp = worker._wasmIntegrate.stamp;
+if (f32 === false) worker._wasmLists = await bindParticleLists(mem.memory, mem.layout, ParticleComponent, { f32: false });
 if (!lists || !integrate) installParticleJs(worker, { integrate: !integrate, lists: !lists });
 
 function camera(spec) {

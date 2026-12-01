@@ -575,7 +575,6 @@ export class AbstractWorker {
 
     // Fine worker subtimers + SAB detail fields (config.debug.collectDetailedStats)
     this.collectDetailedStats = !!(this.config.debug?.collectDetailedStats);
-    this.collectGpuStats = !!(this.config.debug?.collectGpuStats);
     setVerboseWorkers(!!this.config.debug?.verboseWorkers);
     // Read where a worker asks for its WebGPU device (the Pixi worker's initialize, after this).
     setGpuTimestampsInsidePasses(!!this.config.debug?.gpuTimestampsInsidePasses);

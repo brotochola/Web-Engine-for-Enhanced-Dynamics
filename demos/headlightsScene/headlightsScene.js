@@ -92,7 +92,7 @@ export class HeadlightsScene extends Scene {
       baseAmbient: 0.05,
       maxLights: 32, // 7 lamps and up to 25 cars in view
       maxVolumes: HOUSES + CARS, // each house's box and each car's body and cabin
-      shadowsEnabled: true, // the sun's shadows (the volumes), and the lamps' shadow maps
+      shadows: true, // the sun's shadows (the volumes), and the lamps' shadow maps
       sun: {
         enabled: true,
         dayCycle: { enabled: false }, // the hour only moves with N (create sets it)

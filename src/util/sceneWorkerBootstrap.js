@@ -559,7 +559,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad) {
           memoryLayout: scene.decalMemory ? scene.decalMemory.layout : null,
         }
       : null,
-    shadows: scene.config.lighting.shadowsEnabled
+    shadows: scene.config.lighting.shadows
       ? {
           enabled: true,
           maxShadowCastingLights: scene.config.lighting.maxShadowCastingLights,

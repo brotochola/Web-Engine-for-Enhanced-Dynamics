@@ -44,7 +44,7 @@ export function waterLayer() {
     resolution: 1,
     scaleMode: LAYER_SCALE_MODE.LINEAR,
     maxItems: 0,
-    ySorting: false,
+    ySort: false,
     shader: {
       fragment: 'landingWater',
       containerBlend: BLEND_MODES.ADD,

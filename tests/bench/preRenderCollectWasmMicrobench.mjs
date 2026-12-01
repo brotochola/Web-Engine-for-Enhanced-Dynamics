@@ -68,6 +68,7 @@ export async function setupCollectKernel(caseName, seed = 0xb0b) {
   pre.canvasWidth = 1920;
   pre.canvasHeight = 1080;
   pre.cullingRatio = 0.05;
+  pre._skipCullMode = c.skipCull ? 1 : 0;
   pre.skipCull = c.skipCull;
   pre._frameCameraZoom = c.zoom;
   pre._frameCameraX = w / 2;

@@ -1,5 +1,5 @@
 /**
- * E-204: the atlas's mip levels read sharper. With renderer.autoGenerateMipmaps a sprite zoomed out reads a small level
+ * E-204: the atlas's mip levels read sharper. With renderer.mipmaps a sprite zoomed out reads a small level
  * instead of level 0 scattered (Predator's people at crowd 2.5 on a Radeon iGPU: 3.73 ms of GPU a frame without them),
  * but the level the GPU picks blurs it (1.26 ms, the trees' leaves gone soft). A bias of -1 reads one level up: 1.94 ms,
  * the picture close to no mip levels at all. renderer.mipmapBias sets it (0: the GPU's own level).

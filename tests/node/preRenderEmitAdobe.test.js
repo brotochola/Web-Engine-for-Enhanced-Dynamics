@@ -611,12 +611,11 @@ test('an asset with plain arrays goes in the tables; one with no room is not dra
   const one = compare(plain, 3);
   assert.ok(one.calls.every((c) => c !== EMIT_DECLINED), 'the kernel takes the frames with its roots');
 
-  // No room for the demo's asset (the synthetic ones fit): one error naming the config key when the tables are
-  // written; its roots draw nothing, which is what the JS draws for an asset the registry does not have.
+  // No room for the demo's asset (the synthetic ones fit): one error when the tables are written; its roots draw nothing, which is what the JS draws for an asset the registry does not have.
   const small = await setup({ seed: 0xad8, tablesBytes: 4096 });
   const said = small.warnedAtInit.filter((w) => w.includes('"willian"'));
   assert.equal(said.length, 1, small.warnedAtInit.join('\n'));
-  assert.match(said[0], /preRender\.adobeTablesMB/);
+  assert.match(said[0], /Piece-animation asset "willian" \(Adobe Animate or \.lpc\) needs \d+ bytes of tables/);
   const smallWords = new Uint32Array(small.m.buffer, small.m.layout.emit.adobeAssetsByte, (4 * EMIT_ADOBE_ASSET_BYTES) / 4);
   assert.equal(smallWords[(3 * EMIT_ADOBE_ASSET_BYTES) / 4], EMIT_ADOBE_NONE, 'left out');
   const two = compare(small, 3, withoutLeftOut(small));

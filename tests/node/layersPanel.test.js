@@ -59,7 +59,7 @@ class El {
 
 const BUILT_INS = {
   ...DEFAULT_LAYERS,
-  entities: { ...DEFAULT_LAYERS.entities, ySorting: true },
+  entities: { ...DEFAULT_LAYERS.entities, ySort: true },
 };
 
 // One layer of each kind the panel used to miss or mislabel: an engine-made MESH (Scene._applyVolumeConfig's
@@ -67,7 +67,7 @@ const BUILT_INS = {
 const LAYERS = {
   volumeShadows: { zIndex: 1.5, kind: LAYER_KIND.MESH, sunProjected: true, volumeFloor: true },
   props: { zIndex: 3.2 },
-  trees: { zIndex: 3.5, ySorting: true },
+  trees: { zIndex: 3.5, ySort: true },
   sparks: { zIndex: 6, kind: LAYER_KIND.GPU_PARTICLES, sortWithEntities: true },
   water: { zIndex: 7, shader: { fragment: 'void main() {}' } },
   crt: { zIndex: 20, kind: LAYER_KIND.SCREEN, shader: { fragment: 'void main() {}' } },
@@ -82,7 +82,7 @@ function setup({ sources = {} } = {}) {
   Layer.initializeFromConfig(LAYERS, BUILT_INS);
   const debugUI = {
     scene: {
-      config: { lighting: { enabled: true, shadowsEnabled: true }, particle: { decals: true } },
+      config: { lighting: { enabled: true, shadows: true }, particle: { decals: true } },
       _loadedShaderSources: sources,
     },
   };
@@ -188,25 +188,25 @@ test('a z set by game code moves the row; a z typed in the panel moves it once t
 test('Y-Sort goes through the Layer setter, only where the scene reserved a painter', () => {
   const panel = setup();
   try {
-    const trees = controls(panel, 'trees').ySorting;
+    const trees = controls(panel, 'trees').ySort;
     assert.equal(trees.disabled, false);
     assert.equal(trees.checked, true);
     trees.checked = false;
     trees.onchange();
-    assert.equal(Layer.get('trees').ySorting, false);
-    Layer.get('trees').ySorting = true;
+    assert.equal(Layer.get('trees').ySort, false);
+    Layer.get('trees').ySort = true;
     panel.update();
     assert.equal(trees.checked, true);
 
-    assert.equal(controls(panel, 'entities').ySorting.disabled, false, 'renderer.ySort reserved the entities\' painter');
-    const props = controls(panel, 'props').ySorting;
+    assert.equal(controls(panel, 'entities').ySort.disabled, false, 'renderer.ySort reserved the entities\' painter');
+    const props = controls(panel, 'props').ySort;
     assert.equal(props.disabled, true);
     assert.match(props.title, /started unsorted/);
-    assert.match(controls(panel, 'volumeShadows').ySorting.title, /no sprite queue/);
-    assert.throws(() => { Layer.get('props').ySorting = true; }, /"props" cannot sort by y at run time: it started unsorted/);
-    assert.throws(() => { Layer.get('sparks').ySorting = true; }, /it has no sprite queue/);
-    Layer.get('props').ySorting = false;
-    assert.equal(Layer.get('props').ySorting, false, 'turning an unsorted layer off is allowed');
+    assert.match(controls(panel, 'volumeShadows').ySort.title, /no sprite queue/);
+    assert.throws(() => { Layer.get('props').ySort = true; }, /"props" cannot sort by y at run time: it started unsorted/);
+    assert.throws(() => { Layer.get('sparks').ySort = true; }, /it has no sprite queue/);
+    Layer.get('props').ySort = false;
+    assert.equal(Layer.get('props').ySort, false, 'turning an unsorted layer off is allowed');
   } finally {
     Layer.reset();
   }

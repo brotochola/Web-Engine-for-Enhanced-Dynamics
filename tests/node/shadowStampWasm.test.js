@@ -66,7 +66,7 @@ test('pre-render binds the stamp kernel and its stamp is the one the JS made', a
   const { ShadowCaster } = await import('../../src/components/shadowCaster.js');
   const { coreComponentData, emitSpec, emitSpriteBuffers, initWorker, loadWorker } = await import('../bench/workerHarness.mjs');
   const N = 2000;
-  const lighting = { enabled: true, shadowsEnabled: true, maxShadowCastingLights: LIGHTS, maxShadowsPerLight: 64, maxShadowsPerEntity: PER_ENTITY, maxLights: 64 };
+  const lighting = { enabled: true, shadows: true, maxShadowCastingLights: LIGHTS, maxShadowsPerLight: 64, maxShadowsPerEntity: PER_ENTITY, maxLights: 64 };
   const caps = gpuQueueCaps(MAX, lighting);
   const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), emitSpec(N),
     { maxSun: caps.maxSun, maxPerEntity: PER_ENTITY, maxLights: LIGHTS });

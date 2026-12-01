@@ -346,7 +346,7 @@ One SAB, allocated during `Layer.initializeFromConfig()`. Holds properties for u
 | `zIndex`             | Float32 | MAX_LAYERS | Display order (lower = further back)        |
 | `blendModeId`        | Uint8   | MAX_LAYERS | 0=normal, 1=add, 2=multiply, 3=screen       |
 | `hasShader`          | Uint8   | MAX_LAYERS | 1 if layer has a custom fragment shader     |
-| `ySorting`           | Uint8   | MAX_LAYERS | 1 if Y-sort is enabled for this layer       |
+| `ySort`           | Uint8   | MAX_LAYERS | 1 if Y-sort is enabled for this layer       |
 | _(4-byte align pad)_ |         |            |                                             |
 | `resolution`         | Float32 | MAX_LAYERS | RT resolution multiplier (default 1.0)      |
 | `alpha`              | Float32 | MAX_LAYERS | Layer opacity 0..1 (**mutable** after init) |

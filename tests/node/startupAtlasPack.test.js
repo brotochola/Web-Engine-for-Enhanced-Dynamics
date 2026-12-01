@@ -15,27 +15,27 @@ import {
   withFetch, withMemCanvas,
 } from './startupAtlasFixtures.mjs';
 
-const OPTIONS = { maxAtlasWidth: 512, maxAtlasHeight: 512, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0, heuristic: 'best-short-side' };
+const OPTIONS = { maxAtlasWidth: 512, maxAtlasHeight: 512, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0 };
 
 /** The page's pack (createBigAtlas, on this thread) and its decal textures as Scene.extractDecalTextures read them. */
-async function pagePack(assets, { unshadedGlows, twinFormat }) {
-  const packed = await SpriteSheetRegistry.createBigAtlas(assets, { ...OPTIONS, keepMapsTexels: true, unshadedGlows, twinFormat, camera: null });
+async function pagePack(assets, { unshadedGlows }) {
+  const packed = await SpriteSheetRegistry.createBigAtlas(assets, { ...OPTIONS, keepMapsTexels: true, unshadedGlows, camera: null });
   return { packed, decals: extractDecalTexturesReference(packed.canvas, packed.json) };
 }
 
 test('the worker\'s pack job: the page\'s json, pixels, twin page and decal textures', async () => {
   for (const seed of [1, 2, 3]) {
-    for (const [unshadedGlows, twinFormat] of [[false, 'heightAndNormal'], [true, 'heightOnly']]) {
+    for (const unshadedGlows of [false, true]) {
       const { files, assets } = packScene(seed);
       await withMemCanvas(() => withFetch(files, async () => {
-        const { packed, decals } = await pagePack(assets, { unshadedGlows, twinFormat });
+        const { packed, decals } = await pagePack(assets, { unshadedGlows });
         const builtins = drawBuiltinTextures({ unshadedGlows });
         const bitmaps = await Promise.all(builtins.map((b) => createImageBitmap(b.canvas)));
         const { message, transfer } = await runAtlasJob({
           id: 3,
           job: 'pack',
           assets,
-          options: { ...OPTIONS, twinFormat, keepMapsTexels: true, mapsCanvas: false, sceneHeightScaleY: NaN, decals: true },
+          options: { ...OPTIONS, keepMapsTexels: true, mapsCanvas: false, sceneHeightScaleY: NaN, decals: true },
           builtins: builtins.map((b, i) => ({ name: b.name, image: bitmaps[i], unshaded: b.unshaded })),
         });
         assert.equal(message.ok, true, message.error?.message);

@@ -1,6 +1,6 @@
 // cameraSection.js — DBG-9: the camera in the Scene tab. What the logic camera is doing (zoom, place, turn, what it
 // follows, free camera), controls over Camera's own setters, and the projection the scene's config.camera resolves to
-// (pitch, yaw, the floor's and heights' scales, flat or oblique). Main thread only: no worker change.
+// (pitch, the floor's and heights' scales, flat or oblique). Main thread only: no worker change.
 
 import { createRow, createStat, createButton } from '../ui/debugDom.js';
 import { Camera } from '../../camera.js';
@@ -25,7 +25,7 @@ export function cameraProjectionText(cameraConfig) {
   let view = c.oblique ? 'oblique: the floor foreshortened, heights shown' : 'flat';
   if (!c.oblique && (c.pitch === 90 || c.pitch === 0)) view = `flat (pitch ${c.pitch}): lit as any other view`;
   else if (!c.oblique && c.pitch === null && c.heightScaleY > 0) view = 'classic: the floor as drawn, heights as measured';
-  return `pitch ${pitch} · yaw ${c.yaw}° · floorScaleY ${c.floorScaleY.toFixed(3)} · heightScaleY ${c.heightScaleY.toFixed(3)} · ${view}`;
+  return `pitch ${pitch} · floorScaleY ${c.floorScaleY.toFixed(3)} · heightScaleY ${c.heightScaleY.toFixed(3)} · ${view}`;
 }
 
 /** Slider position (0..1000) for a zoom, on a log scale between the camera's min and max zoom, and back. */

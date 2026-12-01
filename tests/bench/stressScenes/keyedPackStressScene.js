@@ -73,7 +73,7 @@ export class KeyedPackStressScene extends Scene {
     preRender: { skipCull: !PAN, noLimitFPS: false, packGpuSprites: PACK, sortSprites: PACK },
     lighting: SHADOWS
       ? {
-          enabled: true, shadowsEnabled: true, baseAmbient: 0.5, ...(GBUF ? { unshaded: true } : {}),
+          enabled: true, shadows: true, baseAmbient: 0.5, ...(GBUF ? { unshaded: true } : {}),
           sun: { enabled: true, angle: 0.6, elevation: 0.5, intensity: 0.5, shadowAlpha: 0.6, dayCycle: { enabled: false } },
         }
       : GBUF ? { enabled: true, unshaded: true, ambient: 0.8 } : { enabled: false },

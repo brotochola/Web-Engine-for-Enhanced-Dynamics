@@ -80,7 +80,6 @@ import { PROXY_CAMERA, PROXY_MAX_ENTRIES, ProxyCollector, bindProxyHalves, proxy
 import {
     PRE_RENDER_DEFAULTS,
     LIGHTING_DEFAULTS,
-    resolvePreRenderInterpolation,
     CAMERA_TYPES,
     DECORATION_Y_SORT_SCALE,
     ENTITY_GLOW_SORT_BIAS,
@@ -1574,7 +1573,6 @@ class PreRenderWorker extends AbstractWorker {
         this._emitWasm = null;
         /** E-177: the scene keys its main queue's frames (the resync header laid out): the emit writes the key column. */
         this._keyedFrames = false;
-        this._keyedCastersAllowed = true; // config.lighting.keyedCasters (false: the full rows always, a diagnostic)
         this._shadowFramesOn = false; // N-188: a caster casts a frame of its own (its scan, every 30 frames)
         // DX-SHADOW3D: a directional sprite's sun shadow shows the frame the sun sees (directionTables, by sheet id).
         this._sunFrameTables = null;
@@ -1750,7 +1748,10 @@ class PreRenderWorker extends AbstractWorker {
         // timing, no cross-worker config needed. Computed once per tick in
         // _latchPose(), consumed per-entity in _displayPose()/LiquidFun collect.
         this.interpolatePhysicsPose = false;
+        // The viewport test is skipped while the cull box holds the whole world (calculateCameraBounds, each frame).
         this.skipCull = false;
+        // preRender.skipCull: -1 by the world and the box (null), 1 always skip (true), 0 always cull (false).
+        this._skipCullMode = -1;
         this._poseLastSeenReadyFrame = 0;
         // E-198: whether pre-render waits for this vsync's pose (preRender.waitForPose), the frame it may wait again from
         // after a timeout, its own step without the wait and the wall time between its frames (averages), and the pose
@@ -1885,7 +1886,7 @@ class PreRenderWorker extends AbstractWorker {
         this._wallCodes = EMPTY_F32;
         this._wallOccCode = EMPTY_I32;
         this._vpOutOcc = EMPTY_I32;
-        // OL-9 (lighting.wallCache): a lamp's row kept while what goes into its sweep is the same. The visibility
+        // OL-9 (the wall cache, always on; tests switch _wallCacheOn off): a lamp's row kept while what goes into its sweep is the same. The visibility
         // memory as words and the polar bins' owners (the signature reads them), each lamp's place and reach the frame
         // before (a lamp that moved needs no signature), and how many rows this frame kept.
         this._wallCacheOn = false;
@@ -2136,14 +2137,16 @@ class PreRenderWorker extends AbstractWorker {
         }
 
         // preRender.fixedFps and noLimitFPS: AbstractWorker reads them (its 'prerender' key alias).
-        this.backpressure = preRenderConfig.backpressure !== false;
+        this.backpressure = this.config.debug?.preRenderBackpressure !== false;
 
         // Physics-pose blend while packing. preRender.interpolation is a boolean.
         const interpRaw = preRenderConfig.interpolation !== undefined
             ? preRenderConfig.interpolation
             : PRE_RENDER_DEFAULTS.interpolation;
-        this.interpolatePhysicsPose = resolvePreRenderInterpolation(interpRaw);
-        this.skipCull = preRenderConfig.skipCull === true;
+        this.interpolatePhysicsPose = interpRaw === true;
+        // preRender.skipCull: null (the default) tests by the world and the box, true never culls, false always does.
+        this._skipCullMode = preRenderConfig.skipCull == null ? -1 : preRenderConfig.skipCull ? 1 : 0;
+        this.skipCull = this._skipCullMode === 1;
 
         // Store counts
         this.globalEntityCount = data.globalEntityCount || 0;
@@ -2413,7 +2416,7 @@ class PreRenderWorker extends AbstractWorker {
                         stashRotS: f32(5),
                         count: 0,
                         maxItems: layerMax,
-                        ySorting: Layer.getById(layerId)?.ySorting !== false,
+                        ySort: Layer.getById(layerId)?.ySort !== false,
                         _overflowWarned: false,
                     };
                     this._customLayerCollectors[layerId] = collector;
@@ -2467,7 +2470,6 @@ class PreRenderWorker extends AbstractWorker {
             data.buffers?.componentData?.ShadowCaster
         ) {
             this.shadowsEnabled = true;
-            this._keyedCastersAllowed = this.config?.lighting?.keyedCasters !== false;
             this._sunFrameTables = sunFrameTables(data.directionTables);
             this.maxShadowCastingLights = data.shadows.maxShadowCastingLights;
             this.maxShadowsPerLight = data.shadows.maxShadowsPerLight;
@@ -2578,7 +2580,7 @@ class PreRenderWorker extends AbstractWorker {
                     lampAt: new Int32Array(rows.lights).fill(-1),
                 };
             }
-            this._wallCacheOn = this.config?.lighting?.wallCache !== false;
+            this._wallCacheOn = true;
             this._wallSignatureAt = rows.signatureAt;
             this._vpWords = bindWallSignature(vm);
             this._vpPolarOwner = vm.polarOwner;
@@ -2593,7 +2595,7 @@ class PreRenderWorker extends AbstractWorker {
             // up to a row's own width (a copy takes the shortest that holds the row, never past a row's floats).
             this._wallOccCode = vm.occCode;
             this._wallOccCodeByte = vm.occCode.byteOffset;
-            this._wallRowKernelOn = this.config?.wasm?.wallRow !== false;
+            this._wallRowKernelOn = true; // tests switch it off to compare with the JS row writer
             this._wallRowCopies = [];
             for (let verts = 16; verts < rows.rowVerts; verts *= 2) {
                 this._wallRowCopies.push(new Float32Array(vm.rowOut.buffer, vm.rowOut.byteOffset, 4 * (WALL_VERT0 + verts + 1)));
@@ -2604,8 +2606,8 @@ class PreRenderWorker extends AbstractWorker {
 
     /**
      * W2a. Make the visibility memory (src/util/visibilityMemory.js: the light's gather and polygon, the polar
-     * bins, the seen stamps, the sweep's scratch) and bind visibilitySweep.wasm on it (wasm.visibilitySweepF32
-     * picks the float32 sweep or the double SIMD one). Returns the views the scratch binds to; a memory that cannot
+     * bins, the seen stamps, the sweep's scratch) and bind visibilitySweep.wasm on it (the float32 sweep; the
+     * double SIMD export is a test oracle). Returns the views the scratch binds to; a memory that cannot
      * be made or a kernel that does not load is an error.
      * W1: with a fixture pool the memory also holds the compound solids' outlines, and solidSegments.wasm rasters
      * them into its bins.
@@ -2640,7 +2642,7 @@ class PreRenderWorker extends AbstractWorker {
         // SST-2: the sweep, the solids' raster and the gather bound side by side (none needs another's); their errors
         // name the kernel (N-303 CR-21).
         const [sweep, solid, gather] = await Promise.all([
-            bindVisibilitySweep(vm, { maxVerts, f32: this.config?.wasm?.visibilitySweepF32 !== false }),
+            bindVisibilitySweep(vm, { maxVerts, f32: true }),
             vm.layout.solidBytes > 0 ? bindSolidSegments(vm) : null,
             place ? bindVisibilityGather(memory, v, vm) : null,
         ]);
@@ -2988,7 +2990,7 @@ class PreRenderWorker extends AbstractWorker {
         const cameraX = this._frameCameraX;
         const cameraY = this._frameCameraY;
 
-        return calculateCameraScreenBounds(
+        const bounds = calculateCameraScreenBounds(
             zoom,
             cameraX,
             cameraY,
@@ -2998,6 +3000,23 @@ class PreRenderWorker extends AbstractWorker {
             this._cameraBounds,
             this._frameCameraRot
         );
+        this.skipCull = this._skipCullMode < 0 ? this._cullBoxHoldsWorld(bounds) : this._skipCullMode === 1;
+        return bounds;
+    }
+
+    /**
+     * Whether the cull box (the view and its margin, unturned) holds the world's four corners: then every sprite in the
+     * world passes the viewport test, and it is skipped (BunnyMark: the world is the window). A turned camera tests.
+     */
+    _cullBoxHoldsWorld(b) {
+        if (this._frameCameraRot) return false;
+        const config = this.config;
+        const worldW = config ? config.worldWidth : 0;
+        const worldH = config ? config.worldHeight : 0;
+        if (!(worldW > 0) || !(worldH > 0)) return false;
+        const zoom = b.zoom;
+        return -b.cameraOffsetX >= b.minX && worldW * zoom - b.cameraOffsetX <= b.maxX
+            && -b.cameraOffsetY >= b.minY && worldH * zoom - b.cameraOffsetY <= b.maxY;
     }
 
     /**
@@ -4521,10 +4540,9 @@ class PreRenderWorker extends AbstractWorker {
         for (let k = 0; k < skipped.length; k++) {
             const s = skipped[k];
             if (s.reason === 'room') {
-                const mb = this.config?.preRender?.adobeTablesMB ?? PRE_RENDER_DEFAULTS.adobeTablesMB;
-                console.error(`[PRE_RENDER] Adobe Animate asset "${s.name}" needs ${s.bytes} bytes of tables in the render-queue `
-                    + `memory and preRender.adobeTablesMB (${mb} MB) has no room left: its characters are not drawn. `
-                    + 'Raise preRender.adobeTablesMB.');
+                console.error(`[PRE_RENDER] Piece-animation asset "${s.name}" (Adobe Animate or .lpc) needs ${s.bytes} bytes of tables in the `
+                    + 'render-queue memory and it has no room left: its characters are not drawn. The memory is sized from the assets '
+                    + 'compiled at load, so this is an engine bug: report it.');
             } else if (s.reason === 'ids') {
                 console.error(`[PRE_RENDER] ${s.name}: the emit's asset directory holds ids 0 to 255, their characters are not drawn.`);
             } else {
@@ -4974,7 +4992,7 @@ class PreRenderWorker extends AbstractWorker {
      * word once it draws such rows. A pause or a scene not keyed leaves the word stale or zero.
      */
     _keyedCastersLive() {
-        if (!this._keyedFrames || this._keyedKeyBase <= 0 || !this._keyedCastersAllowed || this._shadowFramesOn) return false;
+        if (!this._keyedFrames || this._keyedKeyBase <= 0 || this._shadowFramesOn) return false;
         const live = Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.LIVE);
         return live !== 0 && ((this.renderQueueFrame + 1 - live) >>> 0) <= KEYED_CASTERS_LAG;
     }
@@ -5829,7 +5847,7 @@ class PreRenderWorker extends AbstractWorker {
         counts.stamp = shadows.stamp | 0;
         counts.stampLights = shadows.stampLights | 0;
         // N-188: rows with casters' own ways tell Pixi to draw them (not the entity batch's keyed instances).
-        const own = this._casterKindsOn || this._shadowFramesOn || !this._keyedCastersAllowed;
+        const own = this._casterKindsOn || this._shadowFramesOn;
         counts.flags = (sprites.flags | 0) | (shadows.keyed ? GPU_FLAG_KEYED_CASTERS : 0) | (gbuf ? GPU_FLAG_GBUF : 0) |
             (own ? GPU_FLAG_CASTER_OWN : 0) | (shadows.pieces ? GPU_FLAG_PIECE_CASTERS : 0);
         counts.staticGen = sprites.staticGen | 0;
@@ -6074,7 +6092,7 @@ class PreRenderWorker extends AbstractWorker {
         if (rowsBuf === null) return;
         // OL-10: the frame's signature, for Pixi: its lamps in order and the signature each row was written from. Two
         // frames that sign alike hold the same rows, and Pixi sends the second nowhere. A row written without a
-        // signature (its lamp moved, or lighting.wallCache is off) leaves the frame unsigned: a count, second word 0.
+        // signature (its lamp moved, or the cache is off in a test) leaves the frame unsigned: a count, second word 0.
         const signatureAt = this._wallSignatureAt;
         let frameLo = 0x243f6a88;
         let frameHi = 0x13198a2e;

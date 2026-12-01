@@ -34,7 +34,7 @@ test('every SUN_DEFAULTS key drives a Sun control in the Light tab or has a reas
 });
 
 test('every CAMERA_DEFAULTS key shows in the camera section\'s projection line', () => {
-  const text = cameraProjectionText({ pitch: 30, yaw: 45, floorScaleY: 0.5, heightScaleY: 0.75 });
+  const text = cameraProjectionText({ pitch: 30, floorScaleY: 0.5, heightScaleY: 0.75 });
   for (const key of Object.keys(CAMERA_DEFAULTS)) {
     assert.ok(text.includes(key) || NOT_SHOWN.camera[key], `camera.${key}`);
   }

@@ -44,10 +44,9 @@ import { GpuParticles } from '../core/gpuParticles.js';
 import { Tween, tweenBufferBytes } from '../core/tween.js';
 import {
   SUN_DEFAULTS,
-  LAYER_DEFAULTS,
+  DEFAULT_MAX_ITEMS_PER_LAYER,
   DEFAULT_LAYERS,
   LIGHTING_DEFAULTS,
-  PRE_RENDER_DEFAULTS,
   lightGlowResolutionOf,
 } from './configDefaults.js';
 import { Sun } from '../core/sun.js';
@@ -111,6 +110,7 @@ import { impactRingBytes } from './impactRing.js';
 import { createPublishedList } from './publishedList.js';
 import { visibilityMemoryBytes, visibilityMemoryOpts } from './visibilityMemory.js';
 import { wallRowsLayout } from '../render/visibility/lampWallRow.js';
+import { emitAdobeTablesBytes } from '../workers/preRenderEmitClient.js';
 import { Messages } from '../core/messages.js';
 import { bindInputStamp, createLatencyStampBuffer } from './latencyStamp.js';
 
@@ -583,7 +583,7 @@ export function renderQueueMemorySpec(scene) {
   const emit = emitBlocks(scene);
   // E-114: the shadow stamp's scratch, sized by the sun casters' cap and the lighting config.
   const lighting = config.lighting || {};
-  const stamp = lighting.shadowsEnabled && (gpuCaps.maxSun | 0) > 0
+  const stamp = lighting.shadows && (gpuCaps.maxSun | 0) > 0
     ? {
         maxSun: gpuCaps.maxSun | 0,
         maxPerEntity: lighting.maxShadowsPerEntity | 0,
@@ -790,7 +790,7 @@ export function initializeSceneLayers(scene) {
     if (name === 'lightGlows' && glowAsSprite) continue;
     builtInLayers[name] = {
       ...defaults,
-      ySorting: name === 'entities' ? defaultYSorting : defaults.ySorting,
+      ySort: name === 'entities' ? defaultYSorting : defaults.ySort,
     };
   }
   // E-404: the glows' target, a share of the canvas (lighting.lightGlowResolution; the layer's resolution at run time).
@@ -811,7 +811,7 @@ export function customLayerQueueSpecs() {
     if (!meta || meta.builtIn || !meta.hasRenderQueue || meta.id === Layer.entitiesId) continue;
     if (!Layer.getById(meta.id)) continue;
     // ySort: Pixi sorts the layer's rows by their keys (its painter state is laid out with its queues).
-    out.push({ layerId: meta.id, maxItems: meta.maxItems || LAYER_DEFAULTS.maxItemsPerLayer, ySort: meta.ySorting === true });
+    out.push({ layerId: meta.id, maxItems: meta.maxItems || DEFAULT_MAX_ITEMS_PER_LAYER, ySort: meta.ySort === true });
   }
   return out;
 }
@@ -819,8 +819,8 @@ export function customLayerQueueSpecs() {
 /**
  * The component blocks the emit memory holds: the scene's SpriteRenderer, ShadowCaster, decorations, LightEmitter,
  * DirectionalSprite (E-372), the particle memory and the LiquidFun render buffer; with
- * Adobe Animate characters (W27), AdobeAnimComponent and room for the assets' tables
- * (preRender.adobeTablesMB: the assets load after this memory is made, so their size is not known yet).
+ * Adobe Animate characters (W27), AdobeAnimComponent and room for the assets' tables, sized exactly from the assets
+ * Scene.init fetched and compiled before this memory is made (_preparedAdobeAssets; emitAdobeTablesBytes).
  */
 function emitBlocks(scene) {
   const { config } = scene;
@@ -832,8 +832,6 @@ function emitBlocks(scene) {
   const adobeOn = Boolean(pools.AdobeAnimComponent?.ComponentClass);
   // DX-GPUANIM phase 5: .lpc characters go through the Adobe emit (its asset tables, its stash) with their own component.
   const lpcOn = Boolean(pools.LpcAnimComponent?.ComponentClass);
-  const tablesMB = config.preRender?.adobeTablesMB ?? PRE_RENDER_DEFAULTS.adobeTablesMB;
-  if (adobeOn || lpcOn) assertIntegerInRange('preRender.adobeTablesMB', tablesMB, 0, 1024);
   const maxSprites = resolveMaxVisibleRenderables(scene);
   const pixiKeyed = Boolean(pools.SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config, n, maxSprites);
   const keyMax = keyedStaticsMax(config);
@@ -862,7 +860,7 @@ function emitBlocks(scene) {
     adobe: adobeOn || lpcOn ? {
       animBytes: adobeOn ? AdobeAnimComponent.getBufferSize(n) : 0,
       lpcAnimBytes: lpcOn ? LpcAnimComponent.getBufferSize(n) : 0,
-      tableBytes: tablesMB * 1048576,
+      tableBytes: emitAdobeTablesBytes(scene._preparedAdobeAssets?.compiledAssets),
     } : null,
     // E-177: the entity batch's keyed frames' table and updates, for a scene with sprites whose frames go keyed.
     pixiKeyed,
@@ -887,7 +885,7 @@ function initializeLightingAndRenderBuffers(scene) {
 
   const maxShadowSprites = config.lighting.maxShadowSprites;
   const maxLights = config.lighting.maxLights || 128;
-  if (config.lighting.shadowsEnabled && maxShadowSprites > 0) {
+  if (config.lighting.shadows && maxShadowSprites > 0) {
     scene.maxShadowRenderItems = maxShadowSprites + maxLights;
   }
 

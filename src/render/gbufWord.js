@@ -62,7 +62,7 @@ export function gbufWanted(config, atlas) {
   if (!lighting || !lighting.enabled) return false;
   const atlasMaps = atlas === true || (atlas !== null && typeof atlas === 'object' && (atlas.maps === true || atlas.unshaded === true));
   // DX-BARRIOS: faces need no words (a decoration is no entity); they turn the G-buffer pass on by themselves.
-  return atlasMaps || lighting.shadowsEnabled === true || lighting.unshaded === true
+  return atlasMaps || lighting.shadows === true || lighting.unshaded === true
     || lighting.walls === true;
 }
 

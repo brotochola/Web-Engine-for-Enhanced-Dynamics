@@ -255,7 +255,7 @@ game.loadScene('/game/menu.js', { params: { level: 3 } }); // instead of the pag
 | `visibleBulletsData`       | Read           | From particle worker                                                                  |
 | `activeEntitiesData`       | Read           | Entity list                                                                           |
 | All component SABs         | Read           | Positions, sprites, animation state                                                   |
-| `Layer._configSAB`         | Read           | Layer properties (hasRenderQueue, ySorting, etc.)                                     |
+| `Layer._configSAB`         | Read           | Layer properties (hasRenderQueue, ySort, etc.)                                     |
 | `cameraData`               | Read           | Live camera state (used to latch a per-frame snapshot)                                |
 | `sunData`                  | Read           | Lighting/shadow config                                                                |
 | `preRenderStats`           | **Write**      | FPS, visible counts, queue size                                                       |

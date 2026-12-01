@@ -23,8 +23,6 @@ export class PlanetScene extends Scene {
     debug: {
 
       collectDetailedStats: true,
-
-      collectGpuStats: true,
     },
     spatial: {
       numberOfSpatialWorkers: 1,
@@ -90,7 +88,7 @@ export class PlanetScene extends Scene {
         blendMode: BLEND_MODES.NORMAL,
         resolution: 1,
         maxItems: 2000,
-        ySorting: false,
+        ySort: false,
         shader: {
           fragment: 'planetWater',
           containerBlend: BLEND_MODES.ADD,

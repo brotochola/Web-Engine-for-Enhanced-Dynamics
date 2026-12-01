@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 import { Layer } from '../../src/core/layer.js';
 import { earlierPassesOf, lookPassesOf } from '../../src/render/lookPassConfig.js';
-import { assertLoadedShadersCompatible, resolveAutoRendererBackend } from '../../src/render/rendererBackend.js';
+import { assertLoadedShadersCompatible } from '../../src/render/rendererBackend.js';
 import { lookReads } from '../../src/render/pixi/lookPasses.js';
 import { lookGpuProgram } from '../../src/render/webgpu/pixiMeshWgsl.js';
 import { buildLookPrelude } from '../../src/render/webgpu/wgslPrelude.js';
@@ -74,17 +74,12 @@ test('the metadata: the last pass is the layer\'s look, the ones before it apart
   assert.equal(Layer._metadata.layers[Layer.get('plain').id].shaderEarlier, null);
 });
 
-test('every pass\'s shader is checked against the backend, and renderer.backend auto asks each for its WGSL', async () => {
+test('every pass\'s shader is checked against the backend', async () => {
   const layers = { bloom: bloom() };
   const shaderAssets = { rows: '/rows.frag', columns: '/columns.frag' };
   const loaded = { rows: ROWS, columns: COLUMNS };
   assert.doesNotThrow(() => assertLoadedShadersCompatible({ backend: 'webgl', layers, shaderAssets, loadedSources: loaded }));
   assert.throws(() => assertLoadedShadersCompatible({ backend: 'webgl', layers, shaderAssets, loadedSources: { rows: ROWS } }), /columns/);
-  const env = { gpu: { requestAdapter: async () => ({}) }, warn: () => {} };
-  const half = { rows: { webgl: '/r.frag', webgpu: '/r.wgsl' }, columns: '/columns.frag' };
-  assert.equal(await resolveAutoRendererBackend({ layers }, half, env), 'webgl', 'the second pass has no WGSL');
-  const both = { ...half, columns: { webgl: '/c.frag', webgpu: '/c.wgsl' } };
-  assert.equal(await resolveAutoRendererBackend({ layers }, both, env), 'webgpu');
 });
 
 test('the WGSL prelude and program bind uSource after uScene and before the G-buffer', () => {

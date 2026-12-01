@@ -731,8 +731,8 @@ class SpriteSheetRegistry {
   }
 
   /** atlasBuild.js twinFormatFor (tests). */
-  static _twinFormatFor(asked, imagesToPack) {
-    return twinFormatFor(asked, imagesToPack);
+  static _twinFormatFor(imagesToPack) {
+    return twinFormatFor(imagesToPack);
   }
 
   /** atlasBuild.js markFrameTexels (tests). */

@@ -22,7 +22,7 @@ export class LampSeparationScene extends Scene {
   static config = checkConfig({
     lighting: {
       baseAmbient: L.ambient,
-      shadowsEnabled: true,
+      shadows: true,
       // The box casts a volume: lighting.maxVolumes is its room (0, the default, makes none).
       maxVolumes: 4,
       selfShadow: false,
