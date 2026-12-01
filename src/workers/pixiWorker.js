@@ -2360,7 +2360,9 @@ class PixiRenderer extends AbstractWorker {
           : indexed ? maxItems * GPU_INDEXED_SLOT_FLOATS + gpuIndexedStaticRows(maxItems) * GPU_INDEXED_STATIC_FLOATS : 0)
         // E-201: a by-row keyed batch's pose texture data (four blocks).
         + (keyed !== null && this._keyedPosesByRow ? poseBlockFloats(maxItems) * 4 : 0)
-        // DX-ONEPATH: a by-row keyed batch's pose records' copy for the scatter.
+        // DX-ONEPATH: a keyed batch's statics as the GPU holds them, staged for a dense rewrite (a row a key), and a by-row
+        // one's pose records' copy for the scatter.
+        + (keyed !== null ? (keyed.keyRows | 0) * GPU_INDEXED_STATIC_FLOATS : 0)
         + (keyed !== null && this._keyedPosesByRow ? (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS : 0)),
     });
     // N-472: the opaque pass pays by this GPU's costs.
