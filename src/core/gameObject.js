@@ -3011,6 +3011,14 @@ export class GameObject {
   onAnimationEnd(name) {}
 
   /**
+   * DX-GPUANIM phase 5: a step of its .lpc action (LpcAnimComponent) that names an event started ('fire', 'hit',
+   * 'land'...): once for every such step its clock passed since the frame before, loops included, on screen or off.
+   * Runs on the logic worker that ticks the entity, after the ticks. Override it.
+   * @param {string} name - the event's name, as the .lpc file writes it
+   */
+  onAnimationEvent(name) {}
+
+  /**
    * DX-DIRSPRITE: the direction a DirectionalSprite draws changed (and once when it draws its first). Runs on a logic
    * worker after the ticks of the frame it changed in. Override it for what follows a direction: a collider, an anchor,
    * a light on the front.
