@@ -536,9 +536,15 @@ measured, instead of new tables:
 - **Measured:** preRenderEmitAdobeMicrobench, main against the branch, 25 pairs: not slower (the branch 8 % faster, the
   same checksum; unexplained, likely code layout). lpcCrowdScene CPU path (Playwright Chromium, Radeon): about 1 640
   characters on screen (about 9 600 queue rows): pre-render `STEP_MS` 1.30-1.50 ms, Pixi 1.42-1.90 ms.
-- **Open, first thing in phase 6:** lpcCrowdScene shows about 1 640 characters whatever `?count` (2 000, 10 000, 20 000)
-  and `?zoom` (0.15 or 1 give 1 640 and 1 328): the view or the cull caps it; phase 6's premise needs every character
-  on screen.
+- **Phase 6's premise, the CPU path** (lpcCrowdScene `--query "characters=N&zoom=0.05"`, every character on screen,
+  the runner's installed Chrome on the GTX 1650; the knob was `?count`, which the bench runner takes for itself, and the
+  runner keeps one `--query`: pass them joined with `&`):
+
+  | characters | queue rows | pre-render STEP_MS | Pixi STEP_MS | logic STEP_MS |
+  |---:|---:|---:|---:|---:|
+  | 2 000 | 11 912 | 1.49 | 1.94 | 0.57 |
+  | 10 000 | 59 482 | 4.30 | 5.50 | 1.21 |
+  | 20 000 | 118 589 | 6.77 | 8.74 | 1.14 |
 - **Open for the owner:** the public names (`LpcAnimComponent`, its methods, `LpcCharacters`, `onAnimationEvent`,
   `getAnimationPoint`, `setDirection`) before the merge; the Adobe importer onto the same tables (labels as events)
   stays for phase 6's tables.
