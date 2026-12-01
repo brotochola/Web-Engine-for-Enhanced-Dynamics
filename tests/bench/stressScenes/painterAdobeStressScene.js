@@ -76,6 +76,7 @@ function painterAdobeConfig() {
     },
     preRender: {
       noLimitFPS: false,
+      skipCull: true,
     },
     lighting: {
       enabled: false,

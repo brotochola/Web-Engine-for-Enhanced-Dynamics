@@ -65,6 +65,7 @@ export class BunnyMarkScene extends Scene {
             ...(bunnySearchParam('posesByRow') === '0' ? { keyedPosesByRow: false } : {}),
         },
         preRender: {
+            skipCull: true,
             interpolation: false,
             packGpuSprites: "pixi",// bunnySearchParam('packGpuSprites') || 'pixi',
         },

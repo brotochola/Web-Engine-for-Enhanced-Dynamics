@@ -594,7 +594,14 @@ export type SceneConfig = Record<string, unknown> & {
     opaquePass?: boolean | 'auto';
   };
   /** Pre-render worker keys (src/util/configDefaults.js PRE_RENDER_DEFAULTS). */
-  preRender?: Record<string, unknown>;
+  preRender?: Record<string, unknown> & {
+    /**
+     * The sprites' viewport test. null (the default): automatic, skipped while the unturned camera's cull box (the view and
+     * its margin) holds the whole world, so every sprite in it is queued (BunnyMark: the world is the window). true: never
+     * cull, every sprite is queued, off-screen too. false: always cull. Particles, decorations, bullets and lights cull anyway.
+     */
+    skipCull?: boolean | null;
+  };
 };
 
 export interface DebugFlagConstants {

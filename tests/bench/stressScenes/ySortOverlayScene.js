@@ -71,6 +71,7 @@ export class YSortOverlayScene extends Scene {
       backend: overlayBackend(),
       ySort: overlayYSort(),
     },
+    preRender: { skipCull: true },
     lighting: { enabled: false },
   };
 

@@ -1046,6 +1046,14 @@ export const PRE_RENDER_DEFAULTS = Object.freeze({
   noLimitFPS: false,
   fixedFps: 0,
   /**
+   * Skip entity viewport AABB and screenX/Y. null (the default): automatic, the test is skipped while the unturned camera's
+   * cull box (the view and its margin) holds the world's four corners, so every sprite in the world is queued (BunnyMark:
+   * the world is the window); a turned camera tests. true: always skip, every active renderVisible sprite (and adobe) is
+   * queued, off-screen too (CameraInOutListener / isOnScreen treat them as on camera; off-screen worlds grow
+   * RENDER_QUEUE_SIZE and pixi). false: always cull. Particles, decorations, bullets, lights, and shadow gather still cull.
+   */
+  skipCull: null,
+  /**
    * Blend the last two published physics poses while packing the render queue.
    * true lags display by up to one physics frame. Does not guess ahead
    * (no extrapolation).
