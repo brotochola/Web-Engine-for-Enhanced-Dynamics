@@ -87,7 +87,7 @@ export class FlippedTreesSunScene extends Scene {
     lighting: {
       enabled: true,
       baseAmbient: 0.15,
-      shadowsEnabled: true,
+      shadows: true,
       pixelArt: true,
       resolution: 0.5,
       shadowResolution: 0.5,
@@ -98,7 +98,7 @@ export class FlippedTreesSunScene extends Scene {
         color: 0xffffff,
         shadowAlpha: 0.6,
         startHour: START_HOUR,
-        dayCycle: { enabled: PINNED_HOUR === null, speed: 1, dayDurationMinutes: DAY_MINUTES },
+        dayCycle: { enabled: PINNED_HOUR === null, dayDurationMinutes: DAY_MINUTES },
       },
     },
   };
