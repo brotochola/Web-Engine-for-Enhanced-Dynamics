@@ -349,7 +349,7 @@ export class PixiLighting {
     }
     if (this.worker._selfShadowOn && facesOn) {
       // A step of 4 floor px, 6 steps, 3 px of bias (plus a quarter of the distance): src/shaders/lightingBasic.frag.glsl.
-      // E-423: the DDA (lighting.selfShadowMarch 'dda') walks to the same reach, 4 x (6 + 1), with the same bias.
+      // E-423: the DDA (lighting.selfShadowMarch 'everyCell') walks to the same reach, 4 x (6 + 1), with the same bias.
       lightingResources.uniforms.uSelfShadow = { value: new Float32Array([4, 6, 3, 0]), type: 'vec4<f32>' };
     }
     if (this.worker._lampMapOn) {
