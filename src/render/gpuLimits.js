@@ -1,7 +1,8 @@
 /**
  * The GPU's own limits that size a scene (the keyed statics table: rendererBackend.js keyedStaticsMax), read where they
- * are known: on the page before the queue is sized (probeGpuLimits: the renderer's GPU lives in a worker that starts
- * with the page's load), and at the renderer's device once it exists (limitsOfRenderer, which checks the page's read).
+ * are known: on the page before the queue is sized, only for a scene past the portable limits (gpuLimitsForRows; the
+ * renderer's GPU lives in a worker that starts with the page's load), and at the renderer's device once it exists
+ * (limitsOfRenderer, which checks the page's read).
  * The shape is { maxStorageBytes, maxBufferBytes, maxTextureSize }; a field the GPU does not report is 0.
  */
 
@@ -29,6 +30,20 @@ export function limitsOfGl(gl) {
  */
 export function limitsOfRenderer(renderer, webgpu) {
   return webgpu ? limitsOfWebGpu(renderer?.gpu?.device?.limits) : limitsOfGl(renderer?.gl);
+}
+
+import { keyedStaticsMax, RENDERER_BACKEND_WEBGPU, normalizeRendererBackend } from './rendererBackend.js';
+
+/**
+ * The GPU's limits for a scene that needs `rows` statics rows: null while the portable limits hold them (the GPU is not
+ * asked: a context or an adapter request on every load costs the start-up), else what the page's probe reads.
+ * @param {object} config the scene's config
+ * @param {number} rows the statics rows the scene needs (sceneSharedBuffers.js staticsRowsNeeded)
+ * @param {(webgpu: boolean) => Promise<object|null>} [probe] probeGpuLimits (a test's counts its calls)
+ */
+export async function gpuLimitsForRows(config, rows, probe = probeGpuLimits) {
+  if (rows <= keyedStaticsMax(config, null)) return null;
+  return probe(normalizeRendererBackend(config?.renderer?.backend) === RENDERER_BACKEND_WEBGPU);
 }
 
 /**
