@@ -1,0 +1,228 @@
+// DX-GPUANIM phase 6 (docs/internal/GPU_ANIMATION_PLAN.md): the piece sections of the clip table (animClipTable.js),
+// what the GPU expands a piece root's animation record with. They follow the sheet clips in the same u32 table, so every
+// program that reads sheet records already binds them. All indices are absolute: a texel of the table (4 words), a step
+// (2 words) or a LUT slot (a u16), counted from the table's first word.
+//
+//   piece clips   PIECE_CLIP_TEXELS texels a global piece clip (pieceClipBases), from the header's word 2:
+//                   [0] LUT base (CLIP_UNIFORM: uniform frames), q | loop, duration, loop start  (a timing row's words)
+//                   [1] first step, step count, the most layers of a step (the root's instance count), 0
+//                   [2] the pivot box as f32 bits: minX, minY, maxX, maxY (the root's anchor picks the pivot in it;
+//                       zeros for a clip with a timing row, whose layers are placed from its ground)
+//   then a block an asset:
+//   steps         two a texel: the step's first layer, its layer count (steps that reuse a frame share its layers)
+//   LUT           eight u16 a texel: the step within its clip that each q-long slot shows
+//   side rows     two texels a GENERAL layer: [A00, A01, A10, A11], [Px, Py, alpha, 0] (f32 bits)
+//   layers        one texel each: [0] texture id | alpha u8 << 16 | form << 24 | PIECE_LAYER_GENERAL
+//                   [1] compact: Px | Py << 16, i16 in 1/16 px; GENERAL: its side row's texel
+//                   [2], [3] the layer's anchor as f32 bits (the pivot in its frame is anchor * the frame's size)
+//
+// A layer's P is its pivot's place in the clip's space and A = R(rotation) * diag(scale) its own transform: a corner c
+// of its frame is at P + A (c - pivot). A compact layer's A is a signed permutation (quarter turns and mirrors), named
+// by `form`: bit 0 swaps the axes, bits 1 and 2 negate the entry of column 0 and of column 1.
+//
+// Under a root of scale (sx, sy), as the CPU path places the pieces (preRenderEmit.c adobe_root), a corner is
+//   (P - pivot box point) * (sx, sy) + M (c - pivot),   M[i][j] = sign(s_i) * |s_j| * A[i][j]
+// (diag(s) A where |sx| = |sy|), then the root's rotation and position.
+
+import { ANIM_CLIP_MAX } from './animRecord.js';
+import { CLIP_TIMING_WORDS, CLIP_UNIFORM } from '../core/animationClips.js';
+
+export const PIECE_CLIP_TEXELS = 3;
+/** A layer texel's word 0: the layer has a side row. */
+export const PIECE_LAYER_GENERAL = 0x80000000;
+export const PIECE_LAYER_ALPHA_SHIFT = 16;
+export const PIECE_LAYER_FORM_SHIFT = 24;
+/** A compact layer's position: i16 in 1/16 px. */
+export const PIECE_POSITION_SCALE = 16;
+
+const TEXEL_WORDS = 4;
+const STEPS_PER_TEXEL = 2;
+const SLOTS_PER_TEXEL = TEXEL_WORDS * 2;
+const SIDE_TEXELS = 2;
+
+const F32 = new Float32Array(1);
+const F32_BITS = new Uint32Array(F32.buffer);
+const f32Bits = (v) => {
+  F32[0] = v;
+  return F32_BITS[0];
+};
+
+/**
+ * The global piece clip ids: each asset of the registry, in id order, takes as many ids as it has clips. Pre-render
+ * (which writes them into the records) and the table's packer count them from the same registry. An id past
+ * ANIM_CLIP_MAX does not fit a record: its root expands on the CPU.
+ * @param {ArrayLike<object|null|undefined>} assets by asset id (AdobeAnimRegistry.assetById)
+ * @returns {{ base: Int32Array, clips: number }} by asset id its first global clip (-1: no asset), and the ids given out
+ */
+export function pieceClipBases(assets) {
+  const n = assets ? assets.length : 0;
+  const base = new Int32Array(n).fill(-1);
+  let clips = 0;
+  for (let id = 0; id < n; id++) {
+    const asset = assets[id];
+    if (!asset || !asset.clipFrameCount) continue;
+    base[id] = clips;
+    clips += asset.clipFrameCount.length;
+  }
+  return { base, clips };
+}
+
+/**
+ * The most layers a step of each clip draws: the instances a root of that clip takes, whatever its frame; 0 for a clip
+ * that draws nothing (no frames or no frame rate).
+ * @param {object} asset
+ * @returns {Uint16Array} by clip
+ */
+export function pieceClipMaxLayers(asset) {
+  const clips = asset.clipFrameCount.length;
+  const max = new Uint16Array(clips);
+  const steps = asset.framePieceCount?.length ?? 0;
+  for (let c = 0; c < clips; c++) {
+    if (!(asset.clipFrameRate?.[c] > 0)) continue;
+    const first = asset.clipFrameStart?.[c] ?? 0;
+    const end = Math.min(first + asset.clipFrameCount[c], steps);
+    for (let s = first; s < end; s++) if (asset.framePieceCount[s] > max[c]) max[c] = asset.framePieceCount[s];
+  }
+  return max;
+}
+
+/** The layers an asset's steps name: one past the last one. */
+function layerCount(asset) {
+  let n = 0;
+  const steps = asset.framePieceCount?.length ?? 0;
+  for (let s = 0; s < steps; s++) {
+    const end = asset.framePieceStart[s] + asset.framePieceCount[s];
+    if (end > n) n = end;
+  }
+  return n;
+}
+
+/** The compact form of A (f32 entries), or -1 when A is no signed permutation. */
+function layerForm(a00, a01, a10, a11) {
+  const unit = (v) => v === 1 || v === -1;
+  if (unit(a00) && unit(a11) && a01 === 0 && a10 === 0) return (a00 < 0 ? 2 : 0) | (a11 < 0 ? 4 : 0);
+  if (unit(a01) && unit(a10) && a00 === 0 && a11 === 0) return 1 | (a10 < 0 ? 2 : 0) | (a01 < 0 ? 4 : 0);
+  return -1;
+}
+
+const fitsPosition = (v) => {
+  const u = v * PIECE_POSITION_SCALE;
+  return Number.isInteger(u) && u >= -32768 && u <= 32767;
+};
+
+/** Each layer of an asset: A, P, alpha, and whether it fits the compact form. */
+function readLayers(asset) {
+  const n = layerCount(asset);
+  const out = new Array(n);
+  for (let p = 0; p < n; p++) {
+    const c = asset.pieceRotC ? asset.pieceRotC[p] : Math.cos(asset.pieceRotation[p]);
+    const s = asset.pieceRotS ? asset.pieceRotS[p] : Math.sin(asset.pieceRotation[p]);
+    const sx = asset.pieceScaleX[p];
+    const sy = asset.pieceScaleY[p];
+    const a = [Math.fround(c * sx), Math.fround(-s * sy), Math.fround(s * sx), Math.fround(c * sy)];
+    const x = asset.pieceX[p];
+    const y = asset.pieceY[p];
+    const alpha = Math.fround(asset.pieceAlpha[p]);
+    const alpha8 = Math.min(Math.max(Math.round(alpha * 255), 0), 255);
+    const form = layerForm(a[0], a[1], a[2], a[3]);
+    const compact = form >= 0 && fitsPosition(x) && fitsPosition(y) && Math.fround(alpha8 / 255) === alpha;
+    out[p] = { a, x, y, alpha, alpha8, form, compact };
+  }
+  return out;
+}
+
+/**
+ * The size of the piece sections of `assets` placed from texel `at`, and what writing them needs.
+ * @param {ArrayLike<object|null|undefined>} assets by asset id
+ * @param {number} at the sections' first texel
+ * @returns {{ clips: number, end: number, blocks: object[] }} the clips (at most ANIM_CLIP_MAX + 1) and one past the
+ *   sections' last texel
+ */
+export function planPieceSections(assets, at) {
+  const { base, clips: given } = pieceClipBases(assets);
+  const clips = Math.min(given, ANIM_CLIP_MAX + 1);
+  const blocks = [];
+  let texel = at + clips * PIECE_CLIP_TEXELS;
+  for (let id = 0; id < base.length; id++) {
+    if (base[id] < 0 || base[id] >= clips) continue;
+    const asset = assets[id];
+    const layers = readLayers(asset);
+    const steps = asset.framePieceCount?.length ?? 0;
+    const block = { asset, base: base[id], layers, steps };
+    block.stepTexel = texel;
+    texel += Math.ceil(steps / STEPS_PER_TEXEL);
+    block.lutTexel = texel;
+    texel += Math.ceil((asset.lut?.length ?? 0) / SLOTS_PER_TEXEL);
+    block.sideTexel = texel;
+    for (const layer of layers) if (!layer.compact) texel += SIDE_TEXELS;
+    block.layerTexel = texel;
+    texel += layers.length;
+    blocks.push(block);
+  }
+  return { clips, end: clips > 0 ? texel : at, blocks };
+}
+
+/**
+ * Write the piece sections `plan` into `data` (zeroed there), its clip rows from texel `at`.
+ * @param {Uint32Array} data
+ * @param {number} at the texel planPieceSections placed them from
+ * @param {ReturnType<typeof planPieceSections>} plan
+ */
+export function writePieceSections(data, at, plan) {
+  const slots = new Uint16Array(data.buffer, data.byteOffset, data.length * 2);
+  for (const block of plan.blocks) {
+    const { asset, layers, steps } = block;
+    const clips = Math.min(asset.clipFrameCount.length, plan.clips - block.base);
+    const max = pieceClipMaxLayers(asset);
+    const T = asset.clipTiming;
+    for (let c = 0; c < clips; c++) {
+      const row = (at + (block.base + c) * PIECE_CLIP_TEXELS) * TEXEL_WORDS;
+      const timed = !!T && (c + 1) * CLIP_TIMING_WORDS <= T.length;
+      const t = c * CLIP_TIMING_WORDS;
+      data[row] = timed ? block.lutTexel * SLOTS_PER_TEXEL + T[t] : CLIP_UNIFORM;
+      if (timed) {
+        data[row + 1] = T[t + 1];
+        data[row + 2] = T[t + 2];
+        data[row + 3] = T[t + 3];
+      }
+      // A clip with no frame rate draws nothing (adobe_frame), so it has no steps here.
+      const count = asset.clipFrameRate?.[c] > 0 ? asset.clipFrameCount[c] : 0;
+      data[row + 4] = block.stepTexel * STEPS_PER_TEXEL + (asset.clipFrameStart?.[c] ?? 0);
+      data[row + 5] = count;
+      data[row + 6] = count > 0 ? max[c] : 0;
+      if (!timed) {
+        data[row + 8] = f32Bits(asset.clipBoundsMinX?.[c] ?? asset.assetBoundsMinX ?? 0);
+        data[row + 9] = f32Bits(asset.clipBoundsMinY?.[c] ?? asset.assetBoundsMinY ?? 0);
+        data[row + 10] = f32Bits(asset.clipBoundsMaxX?.[c] ?? asset.assetBoundsMaxX ?? 0);
+        data[row + 11] = f32Bits(asset.clipBoundsMaxY?.[c] ?? asset.assetBoundsMaxY ?? 0);
+      }
+    }
+    for (let s = 0; s < steps; s++) {
+      const word = block.stepTexel * TEXEL_WORDS + 2 * s;
+      data[word] = block.layerTexel + asset.framePieceStart[s];
+      data[word + 1] = asset.framePieceCount[s];
+    }
+    if (asset.lut) slots.set(asset.lut, block.lutTexel * SLOTS_PER_TEXEL);
+    let side = block.sideTexel;
+    for (let p = 0; p < layers.length; p++) {
+      const layer = layers[p];
+      const word = (block.layerTexel + p) * TEXEL_WORDS;
+      const texture = asset.pieceTextureId[p] & 0xffff;
+      if (layer.compact) {
+        data[word] = texture | (layer.alpha8 << PIECE_LAYER_ALPHA_SHIFT) | (layer.form << PIECE_LAYER_FORM_SHIFT);
+        data[word + 1] = ((layer.x * PIECE_POSITION_SCALE) & 0xffff) | ((layer.y * PIECE_POSITION_SCALE) << 16);
+      } else {
+        data[word] = texture | PIECE_LAYER_GENERAL;
+        data[word + 1] = side;
+        const sw = side * TEXEL_WORDS;
+        for (let k = 0; k < 4; k++) data[sw + k] = f32Bits(layer.a[k]);
+        data[sw + 4] = f32Bits(layer.x);
+        data[sw + 5] = f32Bits(layer.y);
+        data[sw + 6] = f32Bits(layer.alpha);
+        side += SIDE_TEXELS;
+      }
+      data[word + 2] = f32Bits(asset.pieceAnchorX[p]);
+      data[word + 3] = f32Bits(asset.pieceAnchorY[p]);
+    }
+  }
+}
