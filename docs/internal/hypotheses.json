@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-30",
+  "updated": "2026-12-01",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -27229,7 +27229,8 @@
         "R-2210",
         "R-2211",
         "R-2212",
-        "R-2214"
+        "R-2214",
+        "R-2215"
       ]
     },
     {
@@ -47680,6 +47681,15 @@
       "title": "DX-GPUANIM phase 5 (CPU path): .lpc version 3 read, compiled and drawn by the piece expansion; LpcAnimComponent, onAnimationEnd/onAnimationEvent, parts; Adobe emit not slower; lpcCrowdScene ~1 640 characters pre-render 1.3-1.5 ms",
       "verdict": "note",
       "text": "**DX-GPUANIM phase 5, the .lpc on the CPU path (branch dx/gpuanim-p5, not merged: the public names wait for the\nowner).** The owner's .lpc files (document version 3 only) drawn by Adobe's root expansion, one queue row per piece.\n\n- Reader and asset: src/core/lpcFile.js (the zip, DecompressionStream); src/core/animationClips.js (a clip per action\n  and direction at 1000 fps, frames of different durations through a LUT by the GCD, tested against the fork's indexAt\n  on every clip; each frame's pieces once, steps pointing at them; event bits per step, points per frame; parts as\n  named frames). Placement equals the fork's on every corner of every layer, any angle.\n- Kernel: the directory carries the clips' timing rows and the LUT (records 160 -> 176 B); LpcAnimComponent's columns\n  in their own slots (EMIT_TABLE_SLOTS 256), a root reading the active component's.\n- Scene: static assets LpcCharacters; pre-render collects .lpc roots (and a pose bug fixed: poses went into the queue's\n  columns when no Adobe root was active).\n- Logic: onAnimationEnd (the action's name) and onAnimationEvent; the clock's fastest rate 1 -> 4.\n- Measured: preRenderEmitAdobeMicrobench main vs branch, 25 pairs: not slower (+8 %, same checksum, unexplained).\n  lpcCrowdScene (Playwright Chromium, Radeon): about 1 640 characters, 9 600 rows on screen: pre-render STEP_MS\n  1.30-1.50 ms, Pixi 1.42-1.90 ms. Open: the scene shows about 1 640 whatever ?count and ?zoom (to find before\n  phase 6's premise).\n- Suites: node 3887/3887, demos 156/156; ASan preRenderEmit and gpuPack pass."
+    },
+    {
+      "id": "R-2215",
+      "date": "2026-12-01",
+      "time": "00:58",
+      "timeFrom": "recorded",
+      "title": "DX-GPUANIM phase 6: piece roots expanded on the GPU in keyed frames; lpcCrowdScene 20k Pixi 8.12 -> 1.44 ms, pre-render 4.03 -> 2.58 ms; CPU-path microbench 12 % slower since step 1 (open)",
+      "verdict": "kept",
+      "text": "DX-GPUANIM phase 6, steps 1 to 5 and 8 on branch dx/gpuanim-p6 (9158a596 step 1, c631af4e steps 2, 4, 5, 8): in keyed\nframes a piece root (Adobe or .lpc) is one queue row, and Pixi's keyed pack and the sprite shaders expand it into its\nclip's layers from the clip table's piece sections (pieceClipTable.js). Kept for keyed frames without shadows; lit scenes\nkeep the CPU path until step 7 (casters).\n\nlpcCrowdScene ?keyed=1, installed Chrome on the GTX 1650, WebGL, 3 pairs, STEP_MS - WAIT_MS, CPU path -> GPU path:\n\n| characters | Pixi | pre-render | drawn fps |\n|---:|---:|---:|---:|\n| 2 000 | 0.78 -> 0.38 | 0.74 -> 0.52 | 60 -> 60 |\n| 10 000 | 3.43 -> 0.71 | 2.29 -> 1.43 | 60 -> 60 |\n| 20 000 | 8.12 -> 1.44 (3/3) | 4.03 -> 2.58 | 59.6 -> 60.1 |\n\nThe queue shrinks about 83 % (a row a character instead of a row a layer), so the runner's load keys differ by design.\nPictures (compareCaptures --vs 9158a596, GTX 1650): lpcCrowdScene ?still=1 0 of 921 600 pixels differ on WebGL and\nWebGPU; adobePieceCaptureScene (mirrored, stretched, turned, translucent roots) 404 and 478 pixels at most 2/255 on the\nstretched roots' filtered edges; dxCaptureScene and particleCaptureScene (keyed, no pieces: the u32 row stream) 0 pixels\non both backends.\n\nAgainst: preRenderEmitAdobeMicrobench (the CPU path, what non-keyed scenes run) 37.4 -> 41.7 ms, 12 % slower than main\nin 8 of 8 pairs, same checksum, since step 1; a copied loop for the per-root test made it 16 % worse. Open before the\nmerge, with steps 6 (proxies: Pixi reports 0 piece clips while GPU-particle proxies are on) and 7 (casters), a film of a\nmoving crowd, adobeAnimateScene keyed, and the Radeon."
     }
   ],
   "leads": [
