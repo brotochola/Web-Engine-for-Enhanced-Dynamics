@@ -99,7 +99,7 @@ export class Light3dCompareScene extends Scene {
     lighting: {
       enabled: true,
       baseAmbient: 0.06,
-      shadowsEnabled: true,
+      shadows: true,
       maxLights: Math.max(64, LAMPS + 8),
       maxShadowCastingLights: Math.max(1, LAMPS),
       maxShadowsPerLight: 512,

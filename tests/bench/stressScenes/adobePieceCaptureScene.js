@@ -89,7 +89,7 @@ export class AdobePieceCaptureScene extends Scene {
           lighting: {
             enabled: true,
             baseAmbient: 0.12,
-            shadowsEnabled: true,
+            shadows: true,
             maxLights: 16,
             maxShadowCastingLights: 8,
             maxShadowsPerLight: 64,

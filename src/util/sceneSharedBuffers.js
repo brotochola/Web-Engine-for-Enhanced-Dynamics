@@ -583,7 +583,7 @@ export function renderQueueMemorySpec(scene) {
   const emit = emitBlocks(scene);
   // E-114: the shadow stamp's scratch, sized by the sun casters' cap and the lighting config.
   const lighting = config.lighting || {};
-  const stamp = lighting.shadowsEnabled && (gpuCaps.maxSun | 0) > 0
+  const stamp = lighting.shadows && (gpuCaps.maxSun | 0) > 0
     ? {
         maxSun: gpuCaps.maxSun | 0,
         maxPerEntity: lighting.maxShadowsPerEntity | 0,
@@ -887,7 +887,7 @@ function initializeLightingAndRenderBuffers(scene) {
 
   const maxShadowSprites = config.lighting.maxShadowSprites;
   const maxLights = config.lighting.maxLights || 128;
-  if (config.lighting.shadowsEnabled && maxShadowSprites > 0) {
+  if (config.lighting.shadows && maxShadowSprites > 0) {
     scene.maxShadowRenderItems = maxShadowSprites + maxLights;
   }
 

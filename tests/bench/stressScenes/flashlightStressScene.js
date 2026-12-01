@@ -65,7 +65,7 @@ export class FlashlightStressScene extends Scene {
       // OL-4: the crates are walls (shadowCaster.setWall): each light sweeps the ones in its reach.
       walls: true,
       baseAmbient: 0.05,
-      shadowsEnabled: false,
+      shadows: false,
       maxLights: LIGHTS,
       maxPolygonVertices: 5000,
       ...(Number.isFinite(GLOW_RES) ? { lightGlowResolution: GLOW_RES } : {}),

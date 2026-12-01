@@ -754,7 +754,7 @@ test('E-370: _packGpuSun on the real worker (the pack stood in for): the full su
     const config = {};
     Object.assign(pre, {
       config,
-      shadowsEnabled: true,
+      shadows: true,
       gpuQueueCaps: { maxSun: cap },
       _gpuPackOpts: {},
       _gpuPackCtx: {},
@@ -1083,7 +1083,7 @@ test('E-370: _packGpuShadows on the real worker (sun pack and stamp stood in for
     const refTables = refSunFrameTables(s.sources);
     Object.assign(pre, {
       config,
-      shadowsEnabled: true,
+      shadows: true,
       gpuQueueCaps: { maxSun: 8, maxStamp: stampN },
       shadowUpdateInterval: 1,
       visibilityPolygonsEnabled: false,
@@ -1457,7 +1457,7 @@ test('E-372: _packGpuSun keyed on the real worker, the scan writing the frames: 
     const config = { camera: { pitch: 50 } };
     Object.assign(pre, {
       config,
-      shadowsEnabled: true,
+      shadows: true,
       gpuQueueCaps: { maxSun: cap },
       _gpuPackOpts: {},
       _gpuPackWasm: b,
@@ -1864,7 +1864,7 @@ test('E-393: _packGpuShadows on the real worker, the lamp frames through lamp_fr
       if (k.region === false) lm.b.keyedSun = null;
       Object.assign(pre, {
         config,
-        shadowsEnabled: true,
+        shadows: true,
         gpuQueueCaps: { maxSun: 8, maxStamp: stampN },
         shadowUpdateInterval: 1,
         visibilityPolygonsEnabled: false,
@@ -2177,7 +2177,7 @@ test('E-394: _packGpuSun full rows on the real worker, the pack writing the fram
     const config = { camera: { pitch: 50 } };
     Object.assign(pre, {
       config,
-      shadowsEnabled: true,
+      shadows: true,
       gpuQueueCaps: { maxSun: cap },
       _gpuPackOpts: {},
       _gpuPackCtx: {},

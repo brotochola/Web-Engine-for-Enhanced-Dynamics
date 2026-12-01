@@ -47,7 +47,7 @@ function buildScene(wasm, lightingOverride = null, configOverride = {}, extraCom
         bullet: { maxBullets: 0 },
         physics: { maxJoints: 0 },
         spatial: { cellSize: 100, maxNeighbors: 32, maxEntitiesPerCell: 64, rowsPerBlock: 2, numberOfSpatialWorkers: 2 },
-        lighting: { enabled: false, maxLights: 10, shadowsEnabled: false, maxFlashes: 0, ...lightingOverride },
+        lighting: { enabled: false, maxLights: 10, shadows: false, maxFlashes: 0, ...lightingOverride },
         logic: { staggeredUpdates: false },
         debug: { maxDebugDrawEntries: 1 },
         navigation: { enabled: false },
@@ -133,7 +133,7 @@ test('AdobeAnimComponent, the pose stash and the Adobe tables are in the render-
 
 test('with shadows the stamp scratch is in the render-queue memory (the stamp has no switch)', () => {
   assert.equal(Object.hasOwn(WASM_DEFAULTS, 'shadowStamp'), false);
-  const shadows = { enabled: true, shadowsEnabled: true, maxShadowCastingLights: 12, maxShadowsPerEntity: 3, maxShadowsPerLight: 64 };
+  const shadows = { enabled: true, shadows: true, maxShadowCastingLights: 12, maxShadowsPerEntity: 3, maxShadowsPerLight: 64 };
   const on = buildScene({}, shadows);
   const s = on.renderQueueMemory?.layout.stamp;
   assert.ok(s, 'the stamp regions');

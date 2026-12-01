@@ -98,7 +98,7 @@ export class CompoundVisPolyStressScene extends Scene {
       walls: true,
       baseAmbient: 0.15,
       maxLights: 32,
-      shadowsEnabled: false,
+      shadows: false,
       maxPolygonVertices: 5000,
     },
   };

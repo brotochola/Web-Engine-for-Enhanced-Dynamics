@@ -188,7 +188,7 @@ export async function bootPreRender(scene, {
     config: {
       worldWidth: WORLD_W,
       worldHeight: WORLD_H,
-      lighting: { enabled: true, walls, maxLights, maxPolygonVertices: maxVerts, shadowsEnabled: false },
+      lighting: { enabled: true, walls, maxLights, maxPolygonVertices: maxVerts, shadows: false },
       physics: { maxFixturePoolSize: withPool ? fixturePool : 0 },
     },
     globalEntityCount: N,
@@ -301,7 +301,7 @@ export async function bootPreRenderGather(scene, {
     config: {
       worldWidth: WORLD_W,
       worldHeight: WORLD_H,
-      lighting: { enabled: true, walls: true, maxLights, maxPolygonVertices: maxVerts, shadowsEnabled: false },
+      lighting: { enabled: true, walls: true, maxLights, maxPolygonVertices: maxVerts, shadows: false },
       camera: { floorScaleY: groundScaleY },
       physics: { maxFixturePoolSize: withPool ? fixturePool : 0 },
     },

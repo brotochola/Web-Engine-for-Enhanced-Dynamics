@@ -118,7 +118,7 @@ export class SunStreetScene extends Scene {
       walls: WALLS,
       baseAmbient: 0.06,
       maxLights: 32,
-      shadowsEnabled: true,
+      shadows: true,
       maxVolumes: HOUSES + CARS, // each house's box and tank, each car's body and cabin
       maxShadowCastingLights: 8,
       maxShadowsPerLight: 24,

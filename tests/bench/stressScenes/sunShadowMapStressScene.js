@@ -88,7 +88,7 @@ const lighting = {
   // The light pass at half the canvas; the map's own size is the knob.
   resolution: 0.5,
   shadowResolution: MAP_RES,
-  shadowsEnabled: true,
+  shadows: true,
   // Shadows as dark as the light bench's (the owner approved them): a strong alpha.
   sun: {
     enabled: true,

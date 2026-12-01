@@ -237,7 +237,7 @@ layers: {
 }
 ```
 
-- `'shadow'` is `Sun.shadowOpacity`: what the sun's shadow map (`lighting.shadowsEnabled`) takes out of the floor, so a layer drawn in opaque black at this alpha leaves the floor as dark. The map takes out `Sun.shadowAlpha` of the sun's light; the floor also gets `lighting.baseAmbient` and the night light, and is drawn no brighter than white. So it is `shadowAlpha` times the sun's share of the floor's light, a little less where a strong sun saturates the floor, and 0 when the sun casts none. A layer darkens every light under it, though, the lamps' too, where a lamp still lights the floor inside the map's shadow: near a lamp at dusk the layer's shadow is the darker.
+- `'shadow'` is `Sun.shadowOpacity`: what the sun's shadow map (`lighting.shadows`) takes out of the floor, so a layer drawn in opaque black at this alpha leaves the floor as dark. The map takes out `Sun.shadowAlpha` of the sun's light; the floor also gets `lighting.baseAmbient` and the night light, and is drawn no brighter than white. So it is `shadowAlpha` times the sun's share of the floor's light, a little less where a strong sun saturates the floor, and 0 when the sun casts none. A layer darkens every light under it, though, the lamps' too, where a lamp still lights the floor inside the map's shadow: near a lamp at dusk the layer's shadow is the darker.
 - `'night'` is `Sun.nightFactor` (`lighting.sun.night`).
 - `{ from, to }` is a ramp on `Sun.intensity`, 0 at `from` and 1 at `to`.
 
@@ -283,7 +283,7 @@ this.shadowCaster.addLevel(CABIN, 13, 27, ROOF);
 The rest takes care of itself:
 
 - **The layer.** A scene with `lighting.maxVolumes` above 0 (and a class that lists `ShadowCaster`) gets a `volumeShadows` layer at `zIndex` 1.5, composed once with `alphaBySun: 'shadow'`, so two shadows that cross do not darken twice. `layers: { volumeShadows: { zIndex: 2.5 } }` moves it. `setLayer` moves the entity's sprite, not its volume. A scene with `maxVolumes` 0 (the default) has no such layer and pays nothing; a volume setter there warns once.
-- **What it falls on.** The layer is the floor's: a person who walks into a house's shadow stays in full sun. With `lighting.shadowsEnabled` the volumes cast into the sun's shadow map instead (the layer shows nothing), so their shadow falls on sprites too, as high up each as it reaches, and never on the volume's own sprite.
+- **What it falls on.** The layer is the floor's: a person who walks into a house's shadow stays in full sun. With `lighting.shadows` the volumes cast into the sun's shadow map instead (the layer shows nothing), so their shadow falls on sprites too, as high up each as it reaches, and never on the volume's own sprite.
 - **The room.** The scene keeps `lighting.maxVolumeVerts` vertices (default 16) for each of `lighting.maxVolumes`, on top of `renderer.maxMeshVerts`. A box takes 8, a body with a cabin 16, and a hull as many as its corners. It is a share of one arena, so one volume may take more if another takes less; when it is full, a volume warns, naming both keys: a box or a hull that does not fit draws nothing, and a level that does not fit leaves the volume as it was.
 - **Its entity's paint.** The shadow is black whatever `tint` the entity has. `alpha` and `visible` reach it, so a car that fades takes its shadow along.
 - **The cost.** A volume draws what the mesh it replaces would, and a turn rewrites nothing. On a town of 20 000 houses and 200 cars, as many frames as meshes written by hand, and 5 % less of the renderer's time.
@@ -304,14 +304,14 @@ this.meshRenderer.setMesh(corners, triangles);   // floor and roof corners, in t
 this.meshRenderer.setHeights(heights);           // 0 on the floor, the box's height in screen px on the roof
 ```
 
-The sun moves a vertex to where its ray lands that point on the floor, as the sun's shadow map does: `h` screen px are `h / camera.heightScaleY` px of height, carried along `(Sun.shadowDirX, Sun.shadowDirY)` by the sun's real elevation (no further than `Sun.shadowMaxLengthRatio` a px of height), the floor's y drawn `camera.floorScaleY` tall. So a shadow is as long on the layer as with `lighting.shadowsEnabled`, under any camera, and houses, people and trees agree. Heights share the mesh's UV column, so such a mesh has no texture coordinates; `setMesh` without UVs drops them.
+The sun moves a vertex to where its ray lands that point on the floor, as the sun's shadow map does: `h` screen px are `h / camera.heightScaleY` px of height, carried along `(Sun.shadowDirX, Sun.shadowDirY)` by the sun's real elevation (no further than `Sun.shadowMaxLengthRatio` a px of height), the floor's y drawn `camera.floorScaleY` tall. So a shadow is as long on the layer as with `lighting.shadows`, under any camera, and houses, people and trees agree. Heights share the mesh's UV column, so such a mesh has no texture coordinates; `setMesh` without UVs drops them.
 
 ### A shadow with its own texture
 
 A `ShadowCaster` casts its entity's sprite. When the sprite is only a piece of what you see (a tree's trunk, its branches decorations that sway), give it the whole silhouette to cast:
 
 ```javascript
-static config = { lighting: { shadowsEnabled: true } };
+static config = { lighting: { shadows: true } };
 
 onSpawned() {
   this.setSprite('trunk');

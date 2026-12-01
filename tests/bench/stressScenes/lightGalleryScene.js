@@ -104,7 +104,7 @@ export class LightGalleryScene extends Scene {
       walls: WALLS,
       baseAmbient: AMBIENT,
       maxLights: 32,
-      shadowsEnabled: true,
+      shadows: true,
       lightGlow: GLOW_MODE,
       ...(Number.isFinite(GLOW_RES) ? { lightGlowResolution: GLOW_RES } : {}),
       maxShadowCastingLights: 16,

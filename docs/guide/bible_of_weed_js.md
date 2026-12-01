@@ -1712,7 +1712,7 @@ Scene lighting is `config.lighting` (`enabled`, `baseAmbient`, `sun`, …), and 
 | A render with a height map cast pixel by pixel | `this.shadowCaster.setHeightMap()` |
 | No shadow | `this.shadowCaster.clear()` |
 | Particles or liquid that light the floor | `lightRadius` on an emit (`lighting.particleLights`), or on `LiquidFun.emit` |
-| Shadows that fall on sprites and leave the other lights lit | `lighting.shadowsEnabled: true` (the sun's and the lamps' shadow maps, below), a lamp's `elevation` above 0 |
+| Shadows that fall on sprites and leave the other lights lit | `lighting.shadows: true` (the sun's and the lamps' shadow maps, below), a lamp's `elevation` above 0 |
 | A sprite lit as the surface it shows | `heightMap` / `normalMap` on its sheet, or `reliefMap` (a bump map from a 2D tool) |
 | A sheet drawn for another camera than the scene's | `artCamera: { floorScaleY, heightScaleY }` on its sheet (or in its json's `meta`) |
 | Walls and roofs that light as the faces of a volume | decorations with `faceNormalX`, `faceNormalY`, `faceNormalZ` and `faceHeight` (no switch) |
@@ -1806,7 +1806,7 @@ With an oblique camera, sheets that bring a height map, and the two shadow maps,
 | The camera | `config.camera.pitch` (or `floorScaleY` and `heightScaleY`), above |
 | Sprites lit as the surfaces they show | `heightMap` / `normalMap` / `reliefMap` on a sheet |
 | Walls and roofs lit as the faces of a volume | decorations with a face's normal (`faceNormalX`…): no switch |
-| The sun's shadows on everything that has height | `lighting.shadowsEnabled: true` |
+| The sun's shadows on everything that has height | `lighting.shadows: true` |
 | Each lamp's own shadows | the same, and the lamp's `elevation` |
 | A surface's self-shadow | `lighting.selfShadow: true` |
 | Depth that corrects the painter | on by itself with an oblique camera and maps, faces or walls (`renderer.pixelDepth`) |
@@ -1883,7 +1883,7 @@ export class FarmScene extends Scene {
       baseAmbient: 0.12,
       resolution: 1, // the light pass and the shadows at the canvas's size: sharp edges
       shadowResolution: 1,
-      shadowsEnabled: true,
+      shadows: true,
       selfShadow: true,
       sun: { enabled: true, angle: 215, elevation: 45, intensity: 1, startHour: 16, shadowAlpha: 0.7 },
     },
@@ -1981,7 +1981,7 @@ static assets = {
 
 ### The sun's shadows
 
-With `lighting.shadowsEnabled` the sun draws its casters into a shadow map, and the light pass looks each pixel up in it:
+With `lighting.shadows` the sun draws its casters into a shadow map, and the light pass looks each pixel up in it:
 
 - the sun's shadow takes out the sun alone: a lamp still lights the ground inside it;
 - it falls on what has height where that is: the shadow of a pillar climbs a crate's front and stops at its lid, if the crate is a face or has a height map;
@@ -1994,7 +1994,7 @@ static config = {
   camera: { pitch: 45 },
   lighting: {
     enabled: true,
-    shadowsEnabled: true,
+    shadows: true,
     sun: { enabled: true, shadowAlpha: 0.7 },
   },
 };
@@ -2053,7 +2053,7 @@ class Hedge extends GameObject {
 **A volume.** A house or a car seen from an angle is a volume more than a picture: say what it is, and the engine works out its shadow, for the sun and, in the shadow maps, for the lamps. It moves and turns with the entity, with no second entity, no layer and no mesh code; the volume replaces the silhouette, and a later setter that casts something else clears it.
 
 ```javascript
-static config = { lighting: { enabled: true, shadowsEnabled: true, maxVolumes: 40 } }; // the entities holding a volume at once
+static config = { lighting: { enabled: true, shadows: true, maxVolumes: 40 } }; // the entities holding a volume at once
 
 // In a house's onSpawned:
 this.shadowCaster.setBox(176, 72, 104, { offsetY: -36 }); // width, depth, height, and its centre on the entity
@@ -2068,7 +2068,7 @@ this.shadowCaster.addLevel(CABIN, 13, 27, ROOF);
 - `floorScaleY` (default `config.camera.floorScaleY`) is how tall the floor is drawn against its width: a car whose pictures flatten the floor to 0.7 says so on a floor of 0.5. The shader applies it, so a car that turns rewrites no vertex.
 - **The room**: `lighting.maxVolumes` (default 0) is how many entities hold a volume at once. Above 0 the scene gets a `volumeShadows` layer (zIndex 1.5, composed once, so two shadows that cross do not darken twice; `layers: { volumeShadows: { zIndex: 2.5 } }` moves it) and `maxVolumes × lighting.maxVolumeVerts` (16 by default) vertices of the mesh arena. A box takes 8, a body with a cabin 16, a hull as many as its corners; it is a share, so one may take more if another takes less. With 0, the scene pays nothing for volumes and a volume setter warns; when the room is full, a volume warns, a box or hull that does not fit draws nothing, and a level that does not fit leaves the volume as it was.
 - The volume takes the entity's `alpha` and `visible`, so a car that fades takes its shadow along; its `tint` does not reach it. An entity holding a volume has no mesh of its own: its `MeshRenderer`, if it has one, refuses `setMesh` and the like with a warning.
-- **What the shadow falls on.** With `lighting.shadowsEnabled` the volumes cast into the sun's shadow map (the `volumeShadows` layer then shows nothing): the shadow falls on sprites as on the floor, as high up each as it reaches (a person at its far end keeps the sun on the head), and never on the volume's own entity. Without it the shadow is that layer's alone, under the entities: the floor darkens, and a person who walks into a house's shadow stays in full sun.
+- **What the shadow falls on.** With `lighting.shadows` the volumes cast into the sun's shadow map (the `volumeShadows` layer then shows nothing): the shadow falls on sprites as on the floor, as high up each as it reaches (a person at its far end keeps the sun on the head), and never on the volume's own entity. Without it the shadow is that layer's alone, under the entities: the floor darkens, and a person who walks into a house's shadow stays in full sun.
 - A call that cannot make a volume warns once for each kind of mistake and leaves the volume as it was.
 
 **A wall.** A wall stops lamps and headlights (point and cone lights) at its outline, with any camera: top-down, from the side, oblique, or no `config.camera` at all. A scene asks for walls, and each wall is an entity with a `Collider`:
@@ -2110,12 +2110,12 @@ A render whose json carries a floor polygon a frame around its anchor (`meta.foo
 
 ### The lamps' shadows
 
-With `lighting.shadowsEnabled` each lamp that casts gets a shadow map of its own, a square tile in an atlas, and the light pass takes out that lamp's light alone where something stands between it and the pixel: two lamps light each other's shadows, the sun's shadow does not dim a lamp, and a lamp's shadow falls on what has height.
+With `lighting.shadows` each lamp that casts gets a shadow map of its own, a square tile in an atlas, and the light pass takes out that lamp's light alone where something stands between it and the pixel: two lamps light each other's shadows, the sun's shadow does not dim a lamp, and a lamp's shadow falls on what has height.
 
 ```javascript
 static config = {
   camera: { pitch: 47 },
-  lighting: { enabled: true, shadowsEnabled: true },
+  lighting: { enabled: true, shadows: true },
 };
 
 // In a lamp's onSpawned: the bulb 75 px above the floor.

@@ -185,7 +185,7 @@ export class DxCaptureScene extends Scene {
       ...(WALLS || PROP_WALLS ? { walls: true } : {}),
       baseAmbient: 0.1,
       maxLights: 32,
-      shadowsEnabled: true,
+      shadows: true,
       maxShadowCastingLights: 8,
       maxShadowsPerLight: 32,
       resolution: LIGHT_RES,

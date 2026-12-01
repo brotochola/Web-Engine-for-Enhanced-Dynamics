@@ -55,7 +55,7 @@ test('ensureOptionalComponentPools only seeds from the lighting, flash and walls
     lighting: {
       enabled: false,
       maxFlashes: 0,
-      shadowsEnabled: false,
+      shadows: false,
       walls: false,
     },
   };
@@ -71,7 +71,7 @@ test('ensureOptionalComponentPools only seeds from the lighting, flash and walls
   assert.equal(scene.componentPools.ShadowCaster, undefined);
   assert.equal(scene.componentPools.LightOccluder, undefined, 'no walls, no walls\' columns');
 
-  scene.config.lighting.shadowsEnabled = true;
+  scene.config.lighting.shadows = true;
   scene.config.lighting.maxFlashes = 8;
   // OL-4: lighting.walls as Scene._applyConfigDefaults resolves it (asked for, with lighting on).
   scene.config.lighting.walls = true;
@@ -138,7 +138,7 @@ test('Balls-like scene allocates dense cores only (no optional lighting/Adobe SA
         lighting: {
           enabled: false,
           maxLights: 10,
-          shadowsEnabled: false,
+          shadows: false,
           maxFlashes: 0,
           walls: false,
         },
@@ -230,7 +230,7 @@ test('entity-listed ShadowCaster/LightEmitter allocate when lighting flags off',
         lighting: {
           enabled: false,
           maxLights: 10,
-          shadowsEnabled: false,
+          shadows: false,
           maxFlashes: 0,
           walls: false,
         },

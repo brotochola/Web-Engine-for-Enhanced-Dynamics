@@ -308,7 +308,7 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    * volume (setBox, setHull) casts into both. A picture of one view casts its card, a render with a height map its solid
    * (the sheet and the entity can say otherwise: ShadowCaster). WebGL and WebGPU.
    */
-  shadowsEnabled?: boolean;
+  shadows?: boolean;
   /** The lights with castShadows nearest the camera that cast shadows, one tile each in the lamps' map (default 20). */
   maxShadowCastingLights?: number;
   /** At most this many casters in range for each of those lights (default 15). */
@@ -5081,7 +5081,7 @@ export interface ShadowCasterLightSide {
  * Casts the entity's shadow from the sun and from the lamps that cast (LightEmitter.castShadows), each light its own way
  * (DX-CASTER): by default its sheet's (CAST_KIND.AUTO), else what the setters say for every light, or for the sun or the
  * lamps alone (`sun`, `lamps`); the last setter wins. A DirectionalSprite casts the frame each light sees, and a lamp is
- * not shaded by its own entity, into the sun's and the lamps' shadow maps (lighting.shadowsEnabled).
+ * not shaded by its own entity, into the sun's and the lamps' shadow maps (lighting.shadows).
  */
 export declare class ShadowCaster extends Component {
   // E-533: everything the instance's methods do, by index (they call these), for code that holds an index.

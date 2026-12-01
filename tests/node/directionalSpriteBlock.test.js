@@ -35,7 +35,7 @@ function scene(pools) {
         rowsPerBlock: 2,
         numberOfSpatialWorkers: 1,
       },
-      lighting: { enabled: true, maxLights: 10, shadowsEnabled: true },
+      lighting: { enabled: true, maxLights: 10, shadows: true },
       logic: { staggeredUpdates: false },
       debug: { maxDebugDrawEntries: 1 },
       navigation: { enabled: false },

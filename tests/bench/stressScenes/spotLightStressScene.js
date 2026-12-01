@@ -82,7 +82,7 @@ export class SpotLightStressScene extends Scene {
       enabled: true,
       baseAmbient: AMBIENT,
       maxLights: CARS,
-      shadowsEnabled: true,
+      shadows: true,
       maxShadowCastingLights: Math.min(CARS, SHADOW_LIGHTS),
       maxShadowsPerLight: 64,
       sun: { enabled: false },

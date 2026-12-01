@@ -50,7 +50,7 @@ function scene(pack, layers = {}) {
       physics: { maxJoints: 0 },
       spatial: { cellSize: 100, maxNeighbors: 8, maxEntitiesPerCell: 64, rowsPerBlock: 2, numberOfSpatialWorkers: 1 },
       // The glow rows in the glow batch: 'add' (Pixi's _lightGlowAdd below).
-      lighting: { enabled: true, lightGlow: 'add', maxLights: 10, shadowsEnabled: false, maxFlashes: 0 },
+      lighting: { enabled: true, lightGlow: 'add', maxLights: 10, shadows: false, maxFlashes: 0 },
       logic: { staggeredUpdates: false },
       debug: { maxDebugDrawEntries: 1 },
       navigation: { enabled: false },

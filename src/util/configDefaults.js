@@ -747,7 +747,7 @@ export const LIGHTING_DEFAULTS = Object.freeze({
   enabled: false,
   baseAmbient: 0.05,
   maxLights: 10,
-  shadowsEnabled: false,
+  shadows: false,
   /** The N lights nearest the view's centre that cast shadows, a tile each in the lamps' shadow map. Distinct from maxLights. */
   maxShadowCastingLights: 20,
   /** Each of those lights draws at most N in-range casters (compact order). */
