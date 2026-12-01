@@ -58,13 +58,14 @@ export function errorSortSpritesInvalid(value) {
 export function resolveSpritePipeline(opts) {
   const o = opts || {};
   const yOn = ySortEnabled(o.ySort);
-  const defaultSort = yOn ? SORT_SPRITES_PRERENDER : SORT_SPRITES_NONE;
 
   let pack = o.packGpuSprites;
-  if (pack === undefined || pack === null || pack === '') pack = PACK_GPU_SPRITES_PRERENDER;
+  if (pack === undefined || pack === null || pack === '') pack = PACK_GPU_SPRITES_PIXI;
   if (pack !== PACK_GPU_SPRITES_PRERENDER && pack !== PACK_GPU_SPRITES_PIXI) {
     throw new Error(errorPackGpuSpritesInvalid(pack));
   }
+  // The painter goes where the pack is when the scene names no sorter.
+  const defaultSort = !yOn ? SORT_SPRITES_NONE : pack === PACK_GPU_SPRITES_PIXI ? SORT_SPRITES_PIXI : SORT_SPRITES_PRERENDER;
 
   let sort = o.sortSprites;
   if (sort === undefined || sort === null || sort === '') sort = defaultSort;

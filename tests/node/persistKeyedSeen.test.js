@@ -23,7 +23,9 @@ async function run(seed, shortcuts) {
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
   const { worker: w } = await bootEmitWorker(N, {
-    keyed: true, maxItems: N, textureMetadata: oneAnimationMetadata(4), config: { debug: { checks: false } },
+    keyed: true, maxItems: N, textureMetadata: oneAnimationMetadata(4),
+    // Pre-render packs, as when this test was written: every row's statics written (no E-312 skip).
+    config: { debug: { checks: false }, preRender: { interpolation: false, packGpuSprites: 'preRender', sortSprites: 'preRender' } },
   });
   // The harness keeps one worker a process: what its last scene left.
   w._keyedComplete.fill(0);

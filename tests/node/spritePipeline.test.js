@@ -22,10 +22,12 @@ test('resolveSpritePipeline: ySort off forces sort none', () => {
   assert.equal(pipe.packGpuSprites, PACK_GPU_SPRITES_PRERENDER);
 });
 
-test('resolveSpritePipeline: ySort on defaults to preRender pack and sort', () => {
+test('resolveSpritePipeline: ySort on defaults to pixi pack and sort (keyed frames)', () => {
   const pipe = resolveSpritePipeline({ ySort: 'cpu' });
-  assert.equal(pipe.packGpuSprites, PACK_GPU_SPRITES_PRERENDER);
-  assert.equal(pipe.sortSprites, SORT_SPRITES_PRERENDER);
+  assert.equal(pipe.packGpuSprites, PACK_GPU_SPRITES_PIXI);
+  assert.equal(pipe.sortSprites, SORT_SPRITES_PIXI);
+  const pre = resolveSpritePipeline({ ySort: 'cpu', packGpuSprites: PACK_GPU_SPRITES_PRERENDER });
+  assert.equal(pre.sortSprites, SORT_SPRITES_PRERENDER);
 });
 
 test('resolveSpritePipeline: retired preRenderMerge throws', () => {
@@ -46,9 +48,9 @@ test('resolveSpritePipeline: pixi sort with preRender pack throws', () => {
   );
 });
 
-test('PRE_RENDER_DEFAULTS: pack and sort stay on preRender', () => {
-  assert.equal(PRE_RENDER_DEFAULTS.packGpuSprites, PACK_GPU_SPRITES_PRERENDER);
-  assert.equal(PRE_RENDER_DEFAULTS.sortSprites, SORT_SPRITES_PRERENDER);
+test('PRE_RENDER_DEFAULTS: pack and sort on pixi (keyed frames)', () => {
+  assert.equal(PRE_RENDER_DEFAULTS.packGpuSprites, PACK_GPU_SPRITES_PIXI);
+  assert.equal(PRE_RENDER_DEFAULTS.sortSprites, SORT_SPRITES_PIXI);
   assert.equal(PRE_RENDER_DEFAULTS.numberOfPreRenderWorkers, undefined);
   assert.equal(PRE_RENDER_DEFAULTS.renderGrid, undefined);
 });
