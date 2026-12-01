@@ -17,9 +17,9 @@ function queryParam(name) {
 
 function overlayYSort() {
   const q = queryParam('ySort');
-  if (q === 'cpu' || q === 'true') return 'cpu';
+  if (q === 'true') return true;
   if (q === '0' || q === 'false') return false;
-  return 'cpu';
+  return true;
 }
 
 function overlayBackend() {
