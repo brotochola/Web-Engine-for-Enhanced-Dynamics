@@ -39,15 +39,13 @@ export const HOUR = queryNumber('hour', 22);
 const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 /** `?selfShadow=1`: lighting.selfShadow (DX-SELFSHADOW). */
 export const SELF_SHADOW = WEED.params?.get('selfShadow') === '1';
-/** `?gbuffer=pass|mrt`: lighting.gbuffer (the face map and the entity ids map a pass each, or both in one); left out, the default. */
-export const GBUFFER = ['pass', 'mrt'].includes(WEED.params?.get('gbuffer')) ? WEED.params.get('gbuffer') : null;
 const W = 1600;
 const H = 1000;
 const SHAPES = ['sphere', 'pillar', 'crate'];
 
 export const stressSceneConfig = {
   requested: {
-    maps: MAPS, n: N, lights: LIGHTS, res: RES, hour: HOUR, backend: BACKEND, selfShadow: SELF_SHADOW ? 1 : 0, gbuffer: GBUFFER ?? 'default',
+    maps: MAPS, n: N, lights: LIGHTS, res: RES, hour: HOUR, backend: BACKEND, selfShadow: SELF_SHADOW ? 1 : 0,
     twinFormat: TWIN_FORMAT ?? 'default', flipAndRotate: FLIP_AND_ROTATE ? 1 : 0,
   },
 };
@@ -125,7 +123,6 @@ export class SpriteMapsStressScene extends Scene {
       resolution: RES,
       shadowsEnabled: true,
       selfShadow: SELF_SHADOW,
-      ...(GBUFFER ? { gbuffer: GBUFFER } : {}),
       sun: { enabled: true, angle: 135, elevation: 40, intensity: 1, startHour: HOUR, dayCycle: { enabled: false } },
     },
   };
