@@ -170,8 +170,8 @@ The newcomer's review of every rendering knob: RENDER_KNOBS_REVIEW.md#DX-ONEPATH
      (owner, 2026-12-01): `.lpc` characters made with the generator share bodies, heads and many pieces, so it may be
      the biggest lever on kinds per atlas. First count the repeats over the `.lpc` fixtures.
    - **Pages by size, only if they pay** (owner, 2026-12-01): one atlas per scene while it fits, as now; never a page
-     per character; past a maximum size, pages made automatically (bigAtlas0, bigAtlas1, …). Proposal, not decided:
-     one texture array (TEXTURE_2D_ARRAY / `texture_2d_array`, as the decal tiles already use), a page a layer, the
+     per character; past a maximum size, pages made automatically (bigAtlas0, bigAtlas1, …). **The owner said yes
+     (2026-12-01) to this proposal:** one texture array (TEXTURE_2D_ARRAY / `texture_2d_array`, as the decal tiles already use), a page a layer, the
      frame's page in the frame table, so one bind and one draw as today; always an array (one path) once a GPU
      measurement on both GPUs shows a one-layer array costs nothing; pages of 8192 by default. It pays on GPUs whose
      limit is 8192 (WebGPU's guaranteed minimum: about 80 kinds there) and in memory (no 16384² texture half empty).
@@ -180,16 +180,21 @@ The newcomer's review of every rendering knob: RENDER_KNOBS_REVIEW.md#DX-ONEPATH
 
 ## State at the end of 2026-12-01 (steps 0 and 1, three branches, none merged)
 
-All three branches are committed, their suites green (test:node and test:demos, `# fail 0`), nothing pushed.
+All three branches are committed, their suites green (test:node and test:demos, `# fail 0`), pushed to origin.
 
 - **`dx/onepath-step0`** (off e5d810c6, 31 commits): the knob cleanups (RENDER_KNOBS_REVIEW.md items 1-4 and 6), with
   the owner's corrections: no backwards compatibility and no fallbacks (RETIRED_CONFIG_KEYS deleted, the G-buffer
   pass-per-target path deleted, removed values throw at load), `preRender.skipCull` kept as an override (null =
   automatic: skip while the unturned camera's cull box holds the world; true/false force), the inline
-  `{ webgl, webgpu }` shader map kept. **Waits for the owner's OK on the key list before any merge.** Open with the
-  owner: `sun.shadowAngleOffset` (proposed: degrees, continuous; not `hemisphere`, since the light bench and checkScene
-  turn it freely) and `lighting.maxLights` (proposed: automatic = LightEmitter pool + maxFlashes, capped at 256, the key
-  an override).
+  `{ webgl, webgpu }` shader map kept. **Waits for the owner's OK on the key list before any merge** (asked
+  2026-12-01; he answered "ok!" to the summary: confirm it is the key list's OK). Decided by the owner (2026-12-01):
+  `sun.shadowAngleOffset` stays continuous, in degrees like every other angle (default 180; not `hemisphere`, since the
+  light bench and checkScene turn it freely): to do on step0. Open: `lighting.maxLights` counts the lights visible in
+  one frame, not the scene's; today any value up to the light-data texture's width (one column a light: 8192 or 16384)
+  works, and what grows with it is memory (the wall rows, maxLights × maxPolygonVertices: about 11 MB at bichosScene's
+  3 748), not per-frame work (the loops walk live lights). Proposed now: automatic = LightEmitter pool + maxFlashes
+  with no cap but the GPU's texture, the key an override to save memory (the 256 cap proposed first was wrong: the owner
+  wants no hard limit that stops a test of the most lights).
 - **`dx/onepath-step1d`** (off step0's tip, 8 commits): keyed never falls to split frames because of capacity. Glow rows
   counted from the LightEmitter classes (Predator's queue 143 346 → 103 245 rows); the keyed statics capacity from the
   GPU's real limits, read only when a scene passes the portable ones (2 795 520 rows WebGPU, 4 194 304 WebGL); past
