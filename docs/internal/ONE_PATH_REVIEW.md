@@ -166,6 +166,53 @@ The newcomer's review of every rendering knob: RENDER_KNOBS_REVIEW.md#DX-ONEPATH
    - **wider frame ids**: the global frame id grows past 16 bits (the four places: `pieceTextureId` Uint16Array, the
      piece-layer word's bits 0-15, preRenderEmit's `ptex`, the keyed codes in gpuQueueLayout; and the sprites' texture
      ids, which share the 65 535 error), so the atlas's size is the only wall left.
-   Not wanted: wider sheet ids, paged atlases (several atlas pages). Packing each `.lpc` as one block (one rect, not
-   about 1 700) goes with the first item if the start-up still matters unbaked.
+   - **DX-ATLASDEDUP** (ATLAS_DEDUP_PLAN.md#DX-ATLASDEDUP: identical pictures packed once, no id changes) joins this step
+     (owner, 2026-12-01): `.lpc` characters made with the generator share bodies, heads and many pieces, so it may be
+     the biggest lever on kinds per atlas. First count the repeats over the `.lpc` fixtures.
+   - **Pages by size, only if they pay** (owner, 2026-12-01): one atlas per scene while it fits, as now; never a page
+     per character; past a maximum size, pages made automatically (bigAtlas0, bigAtlas1, …). Proposal, not decided:
+     one texture array (TEXTURE_2D_ARRAY / `texture_2d_array`, as the decal tiles already use), a page a layer, the
+     frame's page in the frame table, so one bind and one draw as today; always an array (one path) once a GPU
+     measurement on both GPUs shows a one-layer array costs nothing; pages of 8192 by default. It pays on GPUs whose
+     limit is 8192 (WebGPU's guaranteed minimum: about 80 kinds there) and in memory (no 16384² texture half empty).
+   Not wanted: wider sheet ids. Start-up packing time does not matter (games ship a baked bigAtlas).
 6. Then the other doubles above, one by one.
+
+## State at the end of 2026-12-01 (steps 0 and 1, three branches, none merged)
+
+All three branches are committed, their suites green (test:node and test:demos, `# fail 0`), nothing pushed.
+
+- **`dx/onepath-step0`** (off e5d810c6, 31 commits): the knob cleanups (RENDER_KNOBS_REVIEW.md items 1-4 and 6), with
+  the owner's corrections: no backwards compatibility and no fallbacks (RETIRED_CONFIG_KEYS deleted, the G-buffer
+  pass-per-target path deleted, removed values throw at load), `preRender.skipCull` kept as an override (null =
+  automatic: skip while the unturned camera's cull box holds the world; true/false force), the inline
+  `{ webgl, webgpu }` shader map kept. **Waits for the owner's OK on the key list before any merge.** Open with the
+  owner: `sun.shadowAngleOffset` (proposed: degrees, continuous; not `hemisphere`, since the light bench and checkScene
+  turn it freely) and `lighting.maxLights` (proposed: automatic = LightEmitter pool + maxFlashes, capped at 256, the key
+  an override).
+- **`dx/onepath-step1d`** (off step0's tip, 8 commits): keyed never falls to split frames because of capacity. Glow rows
+  counted from the LightEmitter classes (Predator's queue 143 346 → 103 245 rows); the keyed statics capacity from the
+  GPU's real limits, read only when a scene passes the portable ones (2 795 520 rows WebGPU, 4 194 304 WebGL); past
+  them a load error; WebGPU asks `maxTextureDimension2D`; load errors for > 1 048 575 entities, a sprite and a piece
+  character on one class, > 32 768 piece clips, a clip frame of > 255 piece layers, > 16 scene layers
+  (`Layer.MAX_LAYERS`, unchanged), > 65 535 atlas frames (pieces and sprites). No scene of 170 fails at load. Nothing
+  of it has run in a browser yet: the first sitting on it must watch the page's probe and the Pixi worker's check.
+- **`dx/onepath-step1a`** (off e5d810c6, 7 commits): step 1 bullets 1-2 (still and churn). Measured (R-2222):
+  still fixed (keyed Pixi 0.27 / 0.26 ms against pre-render's pack 0.69 /
+  0.67, GTX / Radeon); churn 3.83 / 3.38 against 2.14 / 2.17 (the pack's own work: the worker choice answers it);
+  typical +0.2-0.35 ms from round 2 against round 1 (c7fa9ee5 or 0b8a54eb: find which); pan +0.1-0.15 ms against A.
+  Round 2 (0b8a54eb, c7fa9ee5) has not had a fresh review yet.
+
+**Next, in order:**
+1. A fresh review of step1a's round 2 (the SAME chain is correctness-sensitive), a film of a moving keyed scene on both
+   backends, and a trace of typical to find round 2's +0.2-0.35 ms; pan's +0.1 ms.
+2. Merge step1a into dx/onepath-sprites (no API change); step0 and step1d after the owner's OK on the key list.
+3. Step 1's third bullet: one keyed kernel, run by pre-render or Pixi as `packGpuSprites` / `sortSprites` choose
+   (defaults Pixi), on top of step1a (it touches the same files: never in parallel with step1a's fixes). Measure: the
+   same sitting with A = `?pack=preRender` now meaning pre-render running the keyed kernel.
+4. Steps 2-6 as above; step 5 with DX-ATLASDEDUP and the pages question.
+Measuring tools for these sittings: one build a side pair with `--vs <branch> --full-rev --pool --pairs 2` (the runner
+refuses a branch whose scenes differ from the working tree without `--full-rev`); keyedPackStressScene's queries as in
+R-2220 (typical `n=150000`, still `&moving=0&churn=0`, churn `&churn=0.5`, ysort `&ysort=1`, pan `&pan=1`, lit
+`n=60000&shadows=1&gbuf=1`), pieces `lpcCrowdScene characters=20000&zoom=0.05`. Pictures: dxCaptureScene with
+compareCaptures `--gbuf` (keyedPackStressScene's draw order of overlapping sprites changes between runs).
