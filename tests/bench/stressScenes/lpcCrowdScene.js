@@ -6,7 +6,8 @@
 //   ?seed=<n>    the layout's seed (default 1)
 //   ?walk=0      the walkers play their walks standing
 //   ?keyed=1     Pixi packs and sorts the sprites (preRender.packGpuSprites 'pixi'), so its frames go keyed: the mode
-//                phase 6 expands the pieces on the GPU in
+//                phase 6 expands the pieces on the GPU in (the engine's default since DX-ONEPATH)
+//   ?pack=preRender   pre-render packs and sorts the sprites (no keyed frames: the pieces expand on the CPU)
 //   ?backend=webgpu   the renderer's backend (default webgl)
 //   ?still=1     a still crowd for captures (compareCaptures): nobody walks, and each action is held at a seeded point
 //                of its clock
@@ -22,6 +23,7 @@ const COUNT = Math.min(Math.max(parseInt(WEED.params?.get('characters') ?? '', 1
 const ZOOM = Number(WEED.params?.get('zoom') ?? (LIT ? 2 : 1)) || 1;
 const SEED = (parseInt(WEED.params?.get('seed') ?? '', 10) || 1) >>> 0;
 const KEYED = WEED.params?.get('keyed') === '1';
+const PACK_PRERENDER = WEED.params?.get('pack') === 'preRender';
 const STILL = LIT || WEED.params?.get('still') === '1';
 const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 /** A character every 48 px of a 16:9 grid in a 16:9 world with a margin: zoomed out as far as the world allows (the
@@ -68,6 +70,7 @@ export class LpcCrowdScene extends Scene {
         }
       : { lighting: { enabled: false } }),
     ...(KEYED ? { preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi' } } : {}),
+    ...(PACK_PRERENDER ? { preRender: { packGpuSprites: 'preRender', sortSprites: 'preRender' } } : {}),
   };
 
   static assets = {
