@@ -85,7 +85,7 @@ export const SCENE_CONFIG_SCHEMA = Object.freeze({
   preRender: keys(PRE_RENDER_DEFAULTS),
   lighting: {
     // directionalCasters and maxShadowSprites: outputs, the scene sets them (sceneWorkerBootstrap, from its classes; the
-    // shadow queue's rows from maxShadowCastingLights x maxShadowsPerLight). A game that sets maxShadowSprites is told it is retired.
+    // shadow queue's rows from maxShadowCastingLights x maxShadowsPerLight).
     ...keys(LIGHTING_DEFAULTS, ['directionalCasters', 'maxShadowSprites']),
     normalShading: {
       sun: keys(LIGHTING_DEFAULTS.normalShading.sun),
@@ -102,56 +102,6 @@ export const SCENE_CONFIG_SCHEMA = Object.freeze({
   navigation: keys(NAVIGATION_DEFAULTS),
   debug: keys(DEBUG_DEFAULTS),
   layers: { [NAMED]: LAYER },
-});
-
-/**
- * Keys the engine read once and no longer does: path → why. A layer's keys are under `layers.*` (any layer's name).
- * DX-ONEPATH: the format and diagnostic switches that went (each path is the one it always takes now), the renames
- * (the new key is named), and the capacity keys that size themselves.
- */
-export const RETIRED_CONFIG_KEYS = Object.freeze({
-  'lighting.keyedCasters': 'the caster rows are always keyed (a frame whose casters ask for their own way takes full rows by itself)',
-  'lighting.gbuffer': 'the G-buffer is always drawn in one pass with two targets (a pass each where that target cannot be made)',
-  'lighting.footprintSolids': 'the sheet footprints decide: a render with them casts its solid swept to them',
-  'lighting.wallCache': 'a still lamp among still walls always keeps its row',
-  'lighting.lampMapCache': 'a still lamp always keeps the shadows of its volumes in a cache',
-  'lighting.lightCullingTileSize': 'the light screen tiles are 16 px',
-  'lighting.maxShadowSprites': 'it is maxShadowCastingLights x maxShadowsPerLight, always',
-  'lighting.particleLights': 'it is lighting.maxParticleLights now: the most particle lights a frame draws, 0 off',
-  'lighting.shadowsEnabled': 'it is lighting.shadows now',
-  'lighting.sun.dayCycle.speed': 'dayDurationMinutes says how long a day is',
-  'assets.twinFormat': 'the format of the twin page follows the maps the sheets bring',
-  'assets.heuristic': 'the atlas packs with best-short-side',
-  'debug.collectGpuStats': 'it did nothing: the engine has no GPU clock',
-  'camera.yaw': 'nothing read it',
-  'particle.expoLutSize': 'the table has 256 entries, made when the engine loads',
-  'preRender.backpressure': 'it is debug.preRenderBackpressure now (a switch for benches; a game keeps the default)',
-  'preRender.adobeTablesMB': 'the Adobe and .lpc tables are sized from the assets compiled at load',
-  'preRender.skipCull': 'the viewport test skips itself while the camera cull box holds the whole world',
-  'renderer.autoGenerateMipmaps': 'it is renderer.mipmaps now',
-  'layers.*.ySorting': 'it is ySort now, as renderer.ySort is for the entities layer',
-  'layers.*.maxItemsPerLayer': 'the rows of a layer are its maxItems (5000 when it sets none)',
-  'renderer.tilemapCull': 'tilemaps upload once, there is no chunk stream',
-  'preRender.numberOfPreRenderWorkers': 'there is one pre-render worker',
-  'lighting.groundScaleY': 'the floor\'s foreshortening is config.camera.floorScaleY now, or camera.pitch (DX-CAMERA)',
-  'lighting.faces':
-    'faces turn on by themselves when a decoration carries a normal (Decoration.spawn\'s faceNormalX...); the sun\'s share ' +
-    'from the sky is config.lighting.sun.skyLight (1 - sunDirect), and a px of height rises config.camera.heightScaleY ' +
-    '(DX-BARRIOS)',
-  'lighting.emissive': 'it is config.lighting.unshaded now, yes or no (DX-UNSHADED)',
-  'lighting.raycasted':
-    'walls are config.lighting.walls now: a scene asks for them, whatever its camera\'s pitch, and the one light pass reads ' +
-    'them (OL-4)',
-  'lighting.maxOccluderSelfLit':
-    'it capped the fills the old raycast pass drew over its walls; the light pass lights a wall\'s own pixels itself now, ' +
-    'and every wall a light reaches is named, without a cap (OL-15)',
-  'physics.maxFixtures': 'it is physics.maxFixturePoolSize, the scene\'s one pool of extra shapes (N-303 CR-34)',
-  'lighting.sun.shadowMinLengthRatio':
-    'a shadow is as long as the sun\'s elevation makes it, up to lighting.sun.shadowMaxLengthRatio; a sun overhead casts ' +
-    'none past its caster\'s foot, so lighting.sun.maxElevation under 90 keeps one at noon (N-468)',
-  'lighting.sun.shadowStretchAlphaFactor':
-    'a long shadow is as dark as a short one: the sun\'s map takes out lighting.sun.shadowAlpha of the sun whatever the ' +
-    'length, and a layer\'s shadow (Sun.shadowOpacity) is made as dark as the map\'s (N-468)',
 });
 
 /** Optimal string alignment distance, letters compared without case. */
@@ -205,12 +155,6 @@ function walk(value, node, path, section, out) {
   for (const key of Object.keys(value)) {
     if (key.startsWith('_')) continue;
     const at = path ? `${path}.${key}` : key;
-    // A layer's key is looked up under layers.* (the layer's name is the game's).
-    const retiredAt = at.startsWith('layers.') ? `layers.*.${at.split('.').slice(2).join('.')}` : at;
-    if (Object.hasOwn(RETIRED_CONFIG_KEYS, retiredAt)) {
-      out.push({ path: at, retired: RETIRED_CONFIG_KEYS[retiredAt] });
-      continue;
-    }
     const child = Object.hasOwn(node, key) ? node[key] : node[NAMED];
     if (child === undefined) {
       const known = Object.keys(node);
@@ -225,7 +169,7 @@ function walk(value, node, path, section, out) {
 /**
  * The keys of a scene's own config (before the defaults) that the engine does not read.
  * @param {object} config
- * @returns {{ path: string, nearest?: string|null, elsewhere?: string|null, retired?: string, known?: string[] }[]}
+ * @returns {{ path: string, nearest?: string|null, elsewhere?: string|null, known?: string[] }[]}
  */
 export function unknownConfigKeys(config) {
   const out = [];
@@ -248,7 +192,6 @@ export function unknownConfigKeys(config) {
 /** The warning's line for one unknown key, without `WeedJS: `. */
 export function unknownConfigKeyText(sceneName, item) {
   const where = `${sceneName}.config.${item.path}`;
-  if (item.retired) return `${where} does nothing any more (${item.retired}). Remove it.`;
   const parent = item.path.includes('.') ? item.path.slice(0, item.path.lastIndexOf('.')) : '';
   if (item.nearest) {
     return `${where} is not a config key, so it does nothing. Did you mean ${parent ? `${parent}.` : ''}${item.nearest}?`;
