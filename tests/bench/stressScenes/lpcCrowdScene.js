@@ -11,6 +11,10 @@
 //   ?variety=<n> n different characters dealt round the crowd: rati, then tests/fixtures/lpc/crowd's m01, w01, m02, w02...
 //                (random men and women from the owner's generator: scripts/lpcRandomCharacters.mjs downloads them, out of
 //                git); the atlas may grow to 8192 a side. Default 1 (rati alone)
+//   ?atlas=<side>     the atlas's largest side (default 4096, 8192 with ?variety=), and an opaque filler picture of about
+//                side × (side - 3600) in it, never drawn, so the atlas is about side × side whatever the characters need
+//                (tests/fixtures/lpc/crowd/atlas-fill-<side>.png, made by lpcCrowd/atlasFillPng.mjs): what a GPU does with
+//                a 16384² atlas. With ?variety=38 the characters fill the band left under the filler
 //   ?backend=webgpu   the renderer's backend (default webgl)
 //   ?still=1     a still crowd for captures (compareCaptures): nobody walks, and each action is held at a seeded point
 //                of its clock
@@ -29,6 +33,9 @@ const KEYED = WEED.params?.get('keyed') === '1';
 const VARIETY = Math.min(Math.max(parseInt(WEED.params?.get('variety') ?? '', 10) || 1, 1), 81);
 /** The characters' asset names: rati, then the downloaded ones, a man and a woman in turn (m01, w01, m02, ...). */
 const CHARACTERS = ['rati', ...Array.from({ length: VARIETY - 1 }, (_, k) => `${k % 2 ? 'w' : 'm'}${String((k >> 1) + 1).padStart(2, '0')}`)];
+/** ?atlas=: the atlas's largest side, and its filler's size (a band of 3600 rows left for the characters). */
+const ATLAS_SIDE = Math.min(Math.max(parseInt(WEED.params?.get('atlas') ?? '', 10) || 0, 0), 16384);
+const ATLAS_FILL = ATLAS_SIDE > 0 ? { w: ATLAS_SIDE - 8, h: ATLAS_SIDE - 3600 } : null;
 const PACK_PRERENDER = WEED.params?.get('pack') === 'preRender';
 const STILL = LIT || WEED.params?.get('still') === '1';
 const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
@@ -47,7 +54,10 @@ const LAMP_RADIUS = 200;
 const LAMP_AT = [[0.2, 0.3], [0.8, 0.3], [0.2, 0.8], [0.8, 0.8]];
 
 export const stressSceneConfig = {
-  requested: { characters: COUNT, zoom: ZOOM, seed: SEED, keyed: KEYED ? 1 : 0, still: STILL ? 1 : 0, backend: BACKEND, lit: LIT ? 1 : 0 },
+  requested: {
+    characters: COUNT, zoom: ZOOM, seed: SEED, keyed: KEYED ? 1 : 0, still: STILL ? 1 : 0, backend: BACKEND, lit: LIT ? 1 : 0,
+    variety: VARIETY, atlas: ATLAS_SIDE,
+  },
 };
 
 export class LpcCrowdScene extends Scene {
@@ -58,7 +68,9 @@ export class LpcCrowdScene extends Scene {
     particle: { maxParticles: 0, decals: false },
     renderer: { ySort: true, backend: BACKEND },
     // ?variety=: about 0.8 M atlas px a character (its pieces packed), so more than about 20 need more than 4096 a side.
-    ...(VARIETY > 1 ? { assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 } } : {}),
+    ...(ATLAS_SIDE > 0
+      ? { assets: { maxAtlasWidth: ATLAS_SIDE, maxAtlasHeight: ATLAS_SIDE } }
+      : VARIETY > 1 ? { assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 } } : {}),
     ...(LIT
       ? {
           // The floor the shadows fall on (the light pass multiplies it).
@@ -91,6 +103,7 @@ export class LpcCrowdScene extends Scene {
       name, name === 'rati' ? '/tests/fixtures/lpc/rati.lpc' : `/tests/fixtures/lpc/crowd/${name}.lpc`,
     ])),
     ...(LIT ? { textures: { pasto: '/demos/lightBenchScene/assets/pasto.png' } } : {}),
+    ...(ATLAS_FILL ? { textures: { atlasFill: `/tests/fixtures/lpc/crowd/atlas-fill-${ATLAS_SIDE}.png` } } : {}),
   };
 
   static entities = LIT ? [[LpcCrowdCharacter, COUNT], [LpcCrowdLamp, LAMP_AT.length]] : [[LpcCrowdCharacter, COUNT]];
