@@ -1831,6 +1831,20 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
     uint32_t *kChange = PTR(uint32_t, K_CHANGE);
     const uint32_t kFrame = t[K_FRAME];
     const uint32_t kSince = t[K_SINCE];
+    /* E-312 step 2: a full emit under K_SKIP left an unmarked row's statics unwritten, and a mark here (a flag alone, a
+       change after K_SINCE, every row while K_SINCE is 0) sends them: a row marked here gets them from the sprite first,
+       as sprite_row writes them (Pixi's keyed pack scatters the words the row holds). */
+    const uint32_t kSkip = kChange != 0 && t[K_SKIP] != 0;
+    const float *sAlpha = PTR(const float, S_ALPHA);
+    const uint32_t *sTint = PTR(const uint32_t, S_TINT);
+    const float *sAnchorX = PTR(const float, S_ANCHOR_X);
+    const float *sAnchorY = PTR(const float, S_ANCHOR_Y);
+    float *qAlpha = PTR(float, Q_ALPHA);
+    float *qScaleX = PTR(float, Q_SCALE_X);
+    float *qScaleY = PTR(float, Q_SCALE_Y);
+    uint32_t *qTint = PTR(uint32_t, Q_TINT);
+    float *qAnchorX = PTR(float, Q_ANCHOR_X);
+    float *qAnchorY = PTR(float, Q_ANCHOR_Y);
     for (uint32_t i = 0; i < n; i++) {
       if (cType[i] != 0) continue;
       const int32_t idx = cIndex[i];
@@ -1852,6 +1866,14 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
         if (d & KEYED_DIRTY_TEXTURE) kc[1] = kFrame;
         c |= (kSince == 0) | (kc[0] > kSince);
         texOnly = !c && (kc[1] > kSince);
+        if (c & kSkip) {
+          qAlpha[i] = sAlpha[idx];
+          qScaleX[i] = sScaleX[idx];
+          qScaleY[i] = sScaleY[idx];
+          qTint[i] = sTint[idx];
+          qAnchorX[i] = sAnchorX[idx];
+          qAnchorY[i] = sAnchorY[idx];
+        }
       }
       marked += c | texOnly;
       qKey[i] = (uint32_t)idx | (c << 31) | (texOnly ? (KEY_CHANGED | KEY_TEX_ONLY) : 0u);
