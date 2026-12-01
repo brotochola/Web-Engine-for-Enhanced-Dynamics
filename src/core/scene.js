@@ -165,7 +165,9 @@ import { warnMissingListenerTags } from '../util/listenerTags.js';
 import { definesHook } from './entityHooks.js';
 import { unknownConfigKeys, unknownConfigKeyText } from '../util/configKeys.js';
 import { warnOnce } from '../util/dxWarn.js';
-import { fetchAssetJson } from '../util/fetchAsset.js';
+import { fetchAssetJson, fetchAssetRead } from '../util/fetchAsset.js';
+import { decodeLpc } from './lpcFile.js';
+import { lpcPieceAsset, pieceSheetJson } from './animationClips.js';
 import { duplicateEntityClassText, warnEntityClassMistakes } from '../util/classGuards.js';
 import { darkLightingText, smallWorldText } from '../util/sceneGuards.js';
 import { checkFirstInstance, setDevChecks } from './debug/devChecks.js';
@@ -1204,7 +1206,7 @@ class Scene {
 
     // N-73: the Adobe Animate assets are fetched and compiled from here, alongside the audio and the scripts, and
     // awaited before the render queue is sized: its auto size counts each character's largest frame of pieces.
-    const adobePrepare = this.prepareAdobeAnimateAssets(this.imageUrls?.AdobeAnimateAnimations || {});
+    const adobePrepare = this.prepareAdobeAnimateAssets(this.imageUrls?.AdobeAnimateAnimations || {}, this.imageUrls?.LpcCharacters || {});
 
     // Initialize AudioWorklet mixer and autoplay gate
     const audioConfig = this.config.audio || {};
@@ -1702,12 +1704,34 @@ class Scene {
     }
   }
 
-  async prepareAdobeAnimateAssets(adobeConfigs = {}) {
+  /**
+   * The piece-animation assets, fetched and compiled: Adobe Animate characters (`adobeConfigs`: name to { atlas,
+   * animation, png }) and, DX-GPUANIM phase 5, the LPC generator fork's `.lpc` characters (`lpcConfigs`: name to the
+   * file's url). Each becomes a compiled asset (AdobeAnimRegistry's shape) and a sprite sheet of its pieces for the atlas.
+   * @returns {Promise<{ compiledAssets: object, spritesheetConfigs: object }>}
+   */
+  async prepareAdobeAnimateAssets(adobeConfigs = {}, lpcConfigs = {}) {
     const compiledAssets = {};
     const spritesheetConfigs = {};
 
-    await Promise.all(
-      Object.entries(adobeConfigs).map(async ([assetName, config]) => {
+    const lpcLoads = Object.entries(lpcConfigs).map(async ([assetName, url]) => {
+      try {
+        const { body } = await fetchAssetRead(url, `.lpc character "${assetName}"`, (r) => r.arrayBuffer());
+        const lpc = await decodeLpc(body);
+        const asset = lpcPieceAsset(assetName, lpc.doc);
+        const img = await createImageBitmap(new Blob([lpc.png], { type: 'image/png' }));
+        // The atlas takes its colour; the lighting maps (relief out of each piece's card, not height above the floor)
+        // wait for their own step.
+        spritesheetConfigs[assetName] = { jsonData: pieceSheetJson(asset, { w: img.width, h: img.height }), img };
+        compiledAssets[assetName] = asset;
+      } catch (error) {
+        console.error(`❌ Failed to prepare .lpc character "${assetName}":`, error);
+      }
+    });
+
+    await Promise.all([
+      ...lpcLoads,
+      ...Object.entries(adobeConfigs).map(async ([assetName, config]) => {
         try {
           const [atlasData, animationData, image] = await Promise.all([
             fetchAssetJson(config.atlas, `Adobe asset "${assetName}" atlas JSON`),
@@ -1727,8 +1751,8 @@ class Scene {
         } catch (error) {
           console.error(`❌ Failed to prepare Adobe Animate asset "${assetName}":`, error);
         }
-      })
-    );
+      }),
+    ]);
 
     return { compiledAssets, spritesheetConfigs };
   }
@@ -1997,7 +2021,7 @@ class Scene {
       // Prepared in init (N-73), else here.
       const adobePrepare = this._preparedAdobeAssets
         ? Promise.resolve(this._preparedAdobeAssets)
-        : this.prepareAdobeAnimateAssets(imageUrls?.AdobeAnimateAnimations || {});
+        : this.prepareAdobeAnimateAssets(imageUrls?.AdobeAnimateAnimations || {}, imageUrls?.LpcCharacters || {});
       loads = this._startAssetLoads(imageUrls, audioManifest, adobePrepare, Promise.resolve());
     }
     const { atlas, audioNames, preparedAdobeAssets } = await loads;
