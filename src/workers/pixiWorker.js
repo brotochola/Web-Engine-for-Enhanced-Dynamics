@@ -4123,6 +4123,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
 
     this._ySortMode = rendererConfig.ySort;
     this._ySort = ySortEnabled(this._ySortMode);
+    const preCfg = this.config.preRender || {};
     this._queueBackpressure = this.config.debug?.preRenderBackpressure !== false;
     this._queueWait = rendererConfig.waitForQueue !== false;
     const spritePipe = resolveSpritePipeline({

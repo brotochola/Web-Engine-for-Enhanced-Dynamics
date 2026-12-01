@@ -358,8 +358,8 @@ test('the twin page in heightOnly reads back the same heights and keeps no norma
     console.warn = warn;
   }
   assert.equal(said.length, 4);
-  assert.match(said[2], /assets\.twinFormat is one of 'auto', 'heightAndNormal', 'heightOnly', 'normalOnly', not "B"/);
-  assert.match(said[3], /assets\.twinFormat is one of 'auto', 'heightAndNormal', 'heightOnly', 'normalOnly', not "heightAndHalfNormal": the twin page is 'heightAndNormal'/);
+  assert.match(said[2], /the twin format is one of 'auto', 'heightAndNormal', 'heightOnly', 'normalOnly', not "B"/);
+  assert.match(said[3], /the twin format is one of 'auto', 'heightAndNormal', 'heightOnly', 'normalOnly', not "heightAndHalfNormal": the twin page is 'heightAndNormal'/);
 });
 
 // E-519: a normal map alone packed in 2 bytes a texel (normalOnly): the same presence and normals as heightAndNormal, no
