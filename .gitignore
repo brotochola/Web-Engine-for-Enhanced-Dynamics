@@ -40,3 +40,6 @@ tests/bench/checks/art/
 
 # Results of a CI request on its VM (tests/bench/ci/runJob.mjs)
 ci-out/
+
+# Random .lpc characters for lpcCrowdScene ?variety= (scripts/lpcRandomCharacters.mjs downloads them)
+tests/fixtures/lpc/crowd/

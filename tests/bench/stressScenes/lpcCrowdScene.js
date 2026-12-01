@@ -8,6 +8,9 @@
 //   ?keyed=1     Pixi packs and sorts the sprites (preRender.packGpuSprites 'pixi'), so its frames go keyed: the mode
 //                phase 6 expands the pieces on the GPU in (the engine's default since DX-ONEPATH)
 //   ?pack=preRender   pre-render packs and sorts the sprites (no keyed frames: the pieces expand on the CPU)
+//   ?variety=<n> n different characters dealt round the crowd: rati, then tests/fixtures/lpc/crowd's m01, w01, m02, w02...
+//                (random men and women from the owner's generator: scripts/lpcRandomCharacters.mjs downloads them, out of
+//                git); the atlas may grow to 8192 a side. Default 1 (rati alone)
 //   ?backend=webgpu   the renderer's backend (default webgl)
 //   ?still=1     a still crowd for captures (compareCaptures): nobody walks, and each action is held at a seeded point
 //                of its clock
@@ -23,6 +26,9 @@ const COUNT = Math.min(Math.max(parseInt(WEED.params?.get('characters') ?? '', 1
 const ZOOM = Number(WEED.params?.get('zoom') ?? (LIT ? 2 : 1)) || 1;
 const SEED = (parseInt(WEED.params?.get('seed') ?? '', 10) || 1) >>> 0;
 const KEYED = WEED.params?.get('keyed') === '1';
+const VARIETY = Math.min(Math.max(parseInt(WEED.params?.get('variety') ?? '', 10) || 1, 1), 81);
+/** The characters' asset names: rati, then the downloaded ones, a man and a woman in turn (m01, w01, m02, ...). */
+const CHARACTERS = ['rati', ...Array.from({ length: VARIETY - 1 }, (_, k) => `${k % 2 ? 'w' : 'm'}${String((k >> 1) + 1).padStart(2, '0')}`)];
 const PACK_PRERENDER = WEED.params?.get('pack') === 'preRender';
 const STILL = LIT || WEED.params?.get('still') === '1';
 const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
@@ -51,6 +57,8 @@ export class LpcCrowdScene extends Scene {
     physics: { gravity: { x: 0, y: 0 } },
     particle: { maxParticles: 0, decals: false },
     renderer: { ySort: true, backend: BACKEND },
+    // ?variety=: about 0.8 M atlas px a character (its pieces packed), so more than about 20 need more than 4096 a side.
+    ...(VARIETY > 1 ? { assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 } } : {}),
     ...(LIT
       ? {
           // The floor the shadows fall on (the light pass multiplies it).
@@ -69,12 +77,19 @@ export class LpcCrowdScene extends Scene {
           },
         }
       : { lighting: { enabled: false } }),
-    ...(KEYED ? { preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi' } } : {}),
-    ...(PACK_PRERENDER ? { preRender: { packGpuSprites: 'preRender', sortSprites: 'preRender' } } : {}),
+    preRender: {
+      ...(KEYED ? { packGpuSprites: 'pixi', sortSprites: 'pixi' } : {}),
+      ...(PACK_PRERENDER ? { packGpuSprites: 'preRender', sortSprites: 'preRender' } : {}),
+      // ?variety=: a character's piece tables take about 0.53 to 0.63 MB of the render-queue memory (the 4 MB default
+      // holds about 7 characters).
+      ...(VARIETY > 1 ? { adobeTablesMB: Math.ceil(VARIETY * 0.7) + 2 } : {}),
+    },
   };
 
   static assets = {
-    LpcCharacters: { rati: '/tests/fixtures/lpc/rati.lpc' },
+    LpcCharacters: Object.fromEntries(CHARACTERS.map((name) => [
+      name, name === 'rati' ? '/tests/fixtures/lpc/rati.lpc' : `/tests/fixtures/lpc/crowd/${name}.lpc`,
+    ])),
     ...(LIT ? { textures: { pasto: '/demos/lightBenchScene/assets/pasto.png' } } : {}),
   };
 
@@ -93,6 +108,7 @@ export class LpcCrowdScene extends Scene {
         x: startX + (i % COLS) * 48 + 24,
         y: startY + Math.floor(i / COLS) * 48 + 48,
         action,
+        asset: CHARACTERS[i % CHARACTERS.length],
         direction: (rng() * 4) | 0,
         rate: 0.8 + rng() * 0.4,
         walkVx: STILL ? 0 : Math.cos(angle) * speed,
