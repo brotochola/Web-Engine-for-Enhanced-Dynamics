@@ -38,7 +38,7 @@ import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../b
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
 import { CLOCK_MASK, clockRate, clockRateOf, clockRawFps } from '../../src/util/animationClock.js';
 import { CLIP_TIMING_WORDS, lpcPieceAsset } from '../../src/core/animationClips.js';
-import { lpcFixtureDocV3 } from '../helpers/lpcFixture.mjs';
+import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
 import { LpcAnimComponent } from '../../src/components/lpcAnimComponent.js';
 import { radixSortIndicesBySortKey } from '../reference/painterJs.mjs';
 
@@ -180,7 +180,7 @@ function willian() {
 }
 
 /** DX-GPUANIM phase 5: the owner's .lpc character as a piece asset (its clips through timing rows and the LUT). */
-const lpcAsset = lpcPieceAsset('lpc', await lpcFixtureDocV3());
+const lpcAsset = lpcPieceAsset('lpc', await lpcFixtureDoc());
 for (let q = 0; q < lpcAsset.pieceTextureId.length; q++) lpcAsset.pieceTextureId[q] = 1 + ((q * 7) % 900);
 let lpcId = 0;
 
