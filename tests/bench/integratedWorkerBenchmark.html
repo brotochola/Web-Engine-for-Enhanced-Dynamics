@@ -385,7 +385,6 @@
         debug: {
           ...(SceneClass.config.debug || {}),
           collectDetailedStats: config.collectDetailedStats,
-          collectGpuStats: config.collectGpuStats,
           ...(config.gpuTimestampsInsidePasses ? { gpuTimestampsInsidePasses: true } : {}),
           ...(opaquePassSetting !== null ? { opaquePass: opaquePassSetting } : {}),
           checks: config.devChecks,

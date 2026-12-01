@@ -8,13 +8,13 @@
 // the layout is the 16-bit one it always was. The integrate and the list build run only in WebAssembly, so a scene
 // with particles always has one: past the 2 GB cap, or refused by the browser, it is an error that names its size.
 
-import { PARTICLE_DEFAULTS } from './configDefaults.js';
+import { EXPO_LUT_SIZE } from './configDefaults.js';
 import { MAX_POOL_SLOTS, poolSlotBytes } from './poolSlotWidth.js';
 import { initPublishedList, publishedListCopyByte } from './publishedList.js';
 import { createWasmMemory, particleMemoryRegions } from './wasmMemoryMap.js';
 
-/** Entries in each EXPO ease table (particleTween.js builds three of expoLutSize + 1). */
-export const PARTICLE_LUT_ENTRIES = (PARTICLE_DEFAULTS.expoLutSize | 0) + 1;
+/** Entries in each EXPO ease table (particleTween.js builds three of EXPO_LUT_SIZE + 1). */
+export const PARTICLE_LUT_ENTRIES = EXPO_LUT_SIZE + 1;
 
 /**
  * The bytes the particle memory's regions take, for a region reserved before it is made (the render-queue memory's).

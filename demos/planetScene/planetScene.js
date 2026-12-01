@@ -23,8 +23,6 @@ export class PlanetScene extends Scene {
     debug: {
 
       collectDetailedStats: true,
-
-      collectGpuStats: true,
     },
     spatial: {
       numberOfSpatialWorkers: 1,

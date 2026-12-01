@@ -491,6 +491,9 @@ export const PARTICLE_EASE = Object.freeze({
   BOUNCE_OUT: 13,
 });
 
+/** Expo ease LUT samples (built once at module load in particleTween; particleMemory sizes its tables by it). 256 ≈ 1e-4 error. */
+export const EXPO_LUT_SIZE = 256;
+
 export const PARTICLE_DEFAULTS = Object.freeze({
   maxParticles: 0,
   noLimitFPS: false,
@@ -498,8 +501,6 @@ export const PARTICLE_DEFAULTS = Object.freeze({
   decals: false,
   decalsTileSize: 256,
   decalsResolution: 0.5,
-  /** Expo ease LUT samples (built once at module load in particleTween). 256 ≈ 1e-4 error. */
-  expoLutSize: 256,
   /** Grass sway: 0 keeps Math.sin per decoration. 32 or 100 uses the frequency grid. */
   swayFrequencyBuckets: 0,
   /** Zenithal projection curve (scene-level). Used when viewMode === ZENITHAL. */
@@ -1005,11 +1006,9 @@ export function normalShadingOf(lighting) {
  *   top-down view, 0.5 = 2:1 isometric. Point, particle and LiquidFun lights, cones, point-light shadows and
  *   the default floorScaleY of a ShadowCaster's volume read it.
  * - heightScaleY: screen px that a px of height rises (faces, height maps, volumes).
- * - yaw: degrees the view turns about the vertical (45 for an isometric diamond). Read by nothing yet.
  */
 export const CAMERA_DEFAULTS = Object.freeze({
   pitch: null,
-  yaw: 0,
   floorScaleY: null,
   heightScaleY: null,
 });
@@ -1121,11 +1120,6 @@ export const DEBUG_DEFAULTS = Object.freeze({
    * Opt in per scene: debug: { collectDetailedStats: true }.
    */
   collectDetailedStats: false,
-  /**
-   * Ignored. A GPU clock (timestamp queries or onSubmittedWorkDone) wedges Chrome's
-   * GPU process, and WebGL timer queries come back empty. The debug GPU row is counts only.
-   */
-  collectGpuStats: false,
   /**
    * For GPU profilers (WebGPU): the device also requests 'chromium-experimental-timestamp-query-inside-passes' when the
    * adapter has it (Chrome exposes it behind flags), so a timestamp can be written around each draw. The engine writes
