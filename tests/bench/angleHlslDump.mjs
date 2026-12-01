@@ -61,7 +61,7 @@ async function spriteVariants() {
   const color = read('src/shaders/instancedSprite.frag.glsl');
   const face = read('src/shaders/faceMap.frag.glsl');
   const out = { spriteColour: color };
-  for (const format of ['heightAndNormal', 'heightOnly', 'normalOnly']) {
+  for (const format of ['heightAndNormal', 'normalOnly']) {
     setTwinFormat(format);
     out[`opaque-${format}`] = pixelDepthFragment(color, { gbuf: true });
     out[`edge-${format}`] = pixelDepthFragment(color, { gbuf: true, edge: true });
