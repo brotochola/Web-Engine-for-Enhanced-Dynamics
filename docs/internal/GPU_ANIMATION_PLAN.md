@@ -597,6 +597,39 @@ measured, instead of new tables:
 - **Measure:** `preRenderEmitAdobeMicrobench` (no slower), and lpcCrowdScene on the CPU path (the baseline for phase 6).
 
 ### Phase 6 — pieces on the GPU (keyed) = E-145 + `.lpc`
+**In progress (2026-11-30, branch `dx/gpuanim-p6`).** Steps 1 and 3 (CPU side); the shaders wait for the owner's OK on
+the table.
+- **The table** (`src/render/pieceClipTable.js`, its header is the layout): sections of the clip table every program
+  already binds (`uAnimClips`: no new binding), after the sheet clips; the header texel's z and w are the piece clips'
+  first texel and their count; indices are absolute. Piece clips 3 texels (timing words; first step, step count, most
+  layers; pivot box, zeros for `.lpc`), steps 2 a texel (first layer, count; steps that reuse a frame share layers), LUT
+  8 u16 a texel, layers 1 texel (texture | alpha u8 | form | GENERAL; P as i16 in 1/16 px or a side row; the anchor's
+  f32 bits), side rows 2 texels (A, P, alpha). rati.lpc: 272 KB; all its positions are on 1/16 px, 415 of 11 807 layers
+  are GENERAL.
+- **Placement in the shader:** corner = (P − pivot box point)·(sx, sy) + M·(c − anchor·size), M[i][j] = sign(s_i)·|s_j|·
+  A[i][j]: the CPU path's, under mirrored and stretched roots too (`tests/node/pieceClipTable.test.js` reads the table
+  as the shaders will and compares).
+- **Step 1, as built:** the root row's pose holds the root's position and body × component rotation, its statics the
+  root's scale, anchor, alpha and tint, its texture 0; word 4 = start | loop | `ANIM_PIECE` (bit 31, free: a start is
+  under 2^30), word 6 = `ANIM_RECORD` | global piece clip (`pieceClipBases`) | f16 rate; `qPieces` (u8) = the clip's
+  most layers; the emit's first result = the frame's piece instances (0: `qPieces` is stale). Marks: the components
+  write columns without keyed flags (`play`), so the emit compares each root with what it last emitted (36 B an entity,
+  scenes with piece components only), and keeps the frame it was last one row in apart from `K_CHANGE`'s: a slot
+  passed between a root and a sprite of its entity (either way, a root that becomes a corpse sprite included) goes in
+  full in the frame it changes hands, with no setter's flag (tests: `preRenderEmitPieceRoots.test.js`). CPU expansion
+  stays for: an entity that also draws a sprite, a clip past 15 bits, one of more than 255 layers.
+- **Off until steps 2 to 8:** `setEmitGpuPieces` (internal), which the worker does not call yet. Every reader of keyed
+  records (shaders, the statics mirror, casters, the opaque pass) still takes word 6 for a sheet clip.
+- **Checked:** test:node 3902/3902, test:demos 156/156, ASan on the emit kernel, `buildWasm --check`, lpcCrowdScene
+  `?keyed=1` draws as before (pieces off).
+- **Open:** an ASan case with piece roots (the harness has none); `preRenderEmitAdobeMicrobench` against main before the
+  merge (the CPU piece loop gained a loop-invariant test).
+- **Handoff:** next is the owner's OK on the table, then step 2 (the keyed pack) with step 4 (shaders): neither draws
+  without the other. Nothing was committed in the first session (its harness refused `git commit`): commit the knob
+  (`lpcCrowdScene`), the table (`pieceClipTable.js`, `animClipTable.js`, `pixiWorker.js`, `pieceClipTable.test.js`),
+  then step 1 (the rest, this section included; `pieceClipTable.js` and `animRecord.js` carry its small edits). The
+  `demos/menu.js` and `package-lock.json` changes were there before.
+
 **Refined design (2026-11-30, after a map of the keyed pipeline).** What the code does today, and the order to build in:
 - **Today, in keyed frames:** a piece root's pieces are type-6 rows with `KEY_NONE`, so the keyed pack sends each as a
   keyless row (slot `keyBase + k`): every piece's statics go up every frame, diffed against whatever that slot held.
