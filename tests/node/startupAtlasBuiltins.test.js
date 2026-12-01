@@ -1,4 +1,4 @@
-// A baked atlas from before a built-in texture (Predator's and littleCity's lack E-498's _lightGlow and the metaball)
+// A baked atlas from before a built-in texture (littleCity's lacks E-498's _lightGlow)
 // gets the ones it lacks at load: drawn where its frames leave room (or on rows below
 // it), a frame and a one-frame animation each after the atlas's own, in the renderer's bitmap and in the decal textures,
 // so pre-render finds them (demoWarnings: "animationNameToIndex missing _lightGlow") without baking the demos again.
@@ -21,7 +21,7 @@ test('the built-ins: createBigAtlas\'s order, and the ones a json lacks (never _
   assert.deepEqual(BUILTIN_TEXTURES.map((b) => b.name), [
     '_empty', '_lightGradient', '_lightGlow', '_lightHalo', '_metaball', '_bulletTrail', '_white', '_whiteCircle', '_whiteCircle_64x64',
   ]);
-  // Predator's bake (demos/img/baked/PredatorScene/bigAtlas.json) holds these five.
+  // An old bake's built-ins (Predator's held these until its re-bake of 2026-12-01).
   const predator = { animations: Object.fromEntries(['_empty', '_lightGradient', '_bulletTrail', '_white', '_whiteCircle', '_whiteCircle_64x64'].map((n) => [n, [n]])) };
   assert.deepEqual(missingBuiltins(predator), ['_lightGlow', '_lightHalo', '_metaball']);
   assert.deepEqual(missingBuiltins({ animations: {} }).includes('_empty'), false);
