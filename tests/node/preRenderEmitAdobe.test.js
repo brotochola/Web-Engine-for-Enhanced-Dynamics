@@ -37,6 +37,8 @@ import { bindPainterRadix, createWasmPainterState } from '../../src/render/paint
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
 import { CLOCK_MASK, clockRate, clockRateOf, clockRawFps } from '../../src/util/animationClock.js';
+import { CLIP_TIMING_WORDS, lpcPieceAsset } from '../../src/core/animationClips.js';
+import { decodeLpc } from '../../src/core/lpcFile.js';
 import { radixSortIndicesBySortKey } from '../reference/painterJs.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -176,7 +178,15 @@ function willian() {
   return willianAsset;
 }
 
-/** The registry the cases use: ids 1, 2 synthetic (prebaked, not), 3 the demo's, 4 synthetic with plain arrays. */
+/** DX-GPUANIM phase 5: the owner's .lpc character as a piece asset (its clips through timing rows and the LUT). */
+const lpcAsset = lpcPieceAsset('lpc', (await decodeLpc(fs.readFileSync(path.join(repoRoot, 'tests/fixtures/lpc/character_male.lpc')))).doc);
+for (let q = 0; q < lpcAsset.pieceTextureId.length; q++) lpcAsset.pieceTextureId[q] = 1 + ((q * 7) % 900);
+let lpcId = 0;
+
+/**
+ * The registry the cases use: ids 1, 2 synthetic (prebaked, not), 3 the demo's, 4 synthetic with plain arrays (when
+ * asked), then the .lpc character.
+ */
 function registerAssets({ plain = false } = {}) {
   AdobeAnimRegistry.clearForSceneUnload();
   const clips = [[12, 24], [1, 30], [0, 24], [5, 0], [7, 12.5], [9, 60]];
@@ -190,6 +200,7 @@ function registerAssets({ plain = false } = {}) {
     for (const k of Object.keys(a)) if (ArrayBuffer.isView(a[k])) a[k] = Array.from(a[k]);
     AdobeAnimRegistry.register('plain', a);
   }
+  lpcId = AdobeAnimRegistry.register('lpc', lpcAsset);
 }
 
 async function setup({
@@ -328,14 +339,17 @@ async function setup({
     a.active[i] = 1;
     // Mostly the three assets, some with no asset (0), an id nothing registered (7), and with plain, id 4.
     const pick = i % 10;
-    a.assetId[i] = pick < 3 ? 1 : pick < 6 ? 2 : pick < 8 ? 3 : pick === 8 ? (plain && i % 20 === 8 ? 4 : 0) : 7;
+    // DX-GPUANIM phase 5: most of the rest the .lpc character.
+    a.assetId[i] = pick < 3 ? 1 : pick < 6 ? 2 : pick < 8 ? 3 : pick === 8 ? (plain && i % 20 === 8 ? 4 : i % 20 === 18 ? 0 : lpcId) : i % 20 === 9 ? 7 : lpcId;
     const asset = AdobeAnimRegistry.getAsset(a.assetId[i]);
     const clips = asset ? asset.clipNames.length : 1;
     // Every clip, and now and then one past the last (no frames).
     a.clipId[i] = i % 23 === 0 ? clips + 1 : i % clips;
     const frames = AdobeAnimRegistry.getClipFrameCount(a.assetId[i], a.clipId[i]);
     const fps = AdobeAnimRegistry.getClipFrameRate(a.assetId[i], a.clipId[i]);
-    const durationMs = fps > 0 ? (frames / fps) * 1000 : 1000;
+    // A .lpc clip's length is its timing row's (its frames last different times).
+    const timed = asset && asset.clipTiming && (a.clipId[i] + 1) * CLIP_TIMING_WORDS <= asset.clipTiming.length;
+    const durationMs = timed ? asset.clipTiming[a.clipId[i] * CLIP_TIMING_WORDS + 2] : fps > 0 ? (frames / fps) * 1000 : 1000;
     // DX-GPUANIM: how far into the clip its clock started (ms of the clip): ahead of the frame's time (an elapsed time
     // that wraps), inside the clip, and past it (the same draws as the old clip times).
     const back = i % 19 === 0 ? -300 : i % 17 === 0 ? durationMs * 2.5 : r() * durationMs;

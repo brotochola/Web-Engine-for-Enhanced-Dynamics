@@ -204,8 +204,13 @@ typedef struct {
   uint32_t px, py, psx, psy, prc, prs, palpha, pax, pay, ptex; /* f32 x4, f64 x2, f32 x3, u16 */
   uint32_t pad[3];
   double assetMinX, assetMinY, assetMaxX, assetMaxY; /* assetBounds* ?? 0 */
+  /* DX-GPUANIM phase 5: a .lpc asset's clip timing rows (CLIP_TIMING_WORDS a clip: LUT base, q | loop, duration, loop
+     start, ground x and y as f32) and its LUT (u16, a slot's frame within its clip); 0 lengths for an Adobe asset. */
+  uint32_t timingLen, timing, lutLen, lut;
 } AdobeAsset;
-_Static_assert(sizeof(AdobeAsset) == 160, "EMIT_ADOBE_ASSET_BYTES");
+_Static_assert(sizeof(AdobeAsset) == 176, "EMIT_ADOBE_ASSET_BYTES");
+/* animationClips.js CLIP_TIMING_WORDS: a clip's timing row. */
+#define CLIP_TIMING_WORDS 6u
 
 #define PTR(T, c) ((T *)(uintptr_t)t[c])
 #define AT(T, byte) ((const T *)(uintptr_t)(byte))
@@ -1211,6 +1216,19 @@ INLINE int32_t adobe_frame(const AdobeAsset *as, uint32_t clip, uint32_t units, 
   const int32_t frameCount = clip < as->clipCountLen ? (int32_t)AT(uint16_t, as->clipCount)[clip] : 0;
   const float frameRate = clip < as->clipRateLen ? AT(float, as->clipRate)[clip] : 0.0f;
   if (frameCount <= 0 || !(frameRate > 0.0f)) return -1;
+  /* DX-GPUANIM phase 5: a clip with a timing row (a .lpc clip: its unit a millisecond, its frames of different
+     durations) picks its frame from the LUT (animationClips.js pieceClipFrame). */
+  if ((uint64_t)clip * CLIP_TIMING_WORDS + CLIP_TIMING_WORDS <= as->timingLen) {
+    const uint32_t *T = AT(uint32_t, as->timing) + clip * CLIP_TIMING_WORDS;
+    const uint32_t q = T[1] & 0xffffu;
+    const uint32_t duration = T[2];
+    const uint32_t loopStart = T[3];
+    uint32_t t = units;
+    if (loop && t >= duration && duration > loopStart) t = loopStart + (t - loopStart) % (duration - loopStart);
+    else if (t > duration) t = duration;
+    const uint32_t slot = T[0] + t / (q ? q : 1u);
+    return slot < as->lutLen ? (int32_t)AT(uint16_t, as->lut)[slot] : -1;
+  }
   return (int32_t)sprite_frame(units, loop, (uint32_t)frameCount);
 }
 
@@ -1255,8 +1273,10 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double
   const double minY = clip < as->minYLen ? (double)AT(float, as->minY)[clip] : as->assetMinY;
   const double maxX = clip < as->maxXLen ? (double)AT(float, as->maxX)[clip] : as->assetMaxX;
   const double maxY = clip < as->maxYLen ? (double)AT(float, as->maxY)[clip] : as->assetMaxY;
-  const double pivotX = minX + (maxX - minX) * rootAnchorX;
-  const double pivotY = minY + (maxY - minY) * rootAnchorY;
+  /* DX-GPUANIM phase 5: a clip with a timing row has its pieces placed from its ground, the entity's position. */
+  const int grounded = (uint64_t)clip * CLIP_TIMING_WORDS + CLIP_TIMING_WORDS <= as->timingLen;
+  const double pivotX = grounded ? 0.0 : minX + (maxX - minX) * rootAnchorX;
+  const double pivotY = grounded ? 0.0 : minY + (maxY - minY) * rootAnchorY;
   /* -1 when exactly one of the root's scales is negative (a reflection): the pieces' rotations flip. */
   const double mirrorSign = ((rootScaleX < 0.0) != (rootScaleY < 0.0)) ? -1.0 : 1.0;
 
