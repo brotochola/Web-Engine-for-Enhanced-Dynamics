@@ -64,7 +64,7 @@ export class KeyedPackStressScene extends Scene {
     // N-223: Pixi packs (keyed frames run only where Pixi packs into the render-queue memory: pixiWorker.js E-177); with
     // the default ('preRender') this scene measured pre-render's pack and never drew a keyed frame. ?pack=preRender
     // brings that pack back (E-444's measurement).
-    preRender: { skipCull: true, noLimitFPS: false, packGpuSprites: PACK },
+    preRender: { skipCull: true, noLimitFPS: false, packGpuSprites: PACK, sortSprites: PACK },
     lighting: GBUF ? { enabled: true, unshaded: true, ambient: 0.8 } : { enabled: false },
   };
 
