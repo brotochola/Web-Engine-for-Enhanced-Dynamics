@@ -37,11 +37,8 @@ import {
   RENDERER_DEFAULTS,
   LIGHTING_DEFAULTS,
   LAYER_FEEDER_KIND,
-  LIGHT_CULLING_TILE_SIZE_MAX,
-  LIGHT_CULLING_TILE_SIZE_MIN,
   SHADOW_SAMPLES_MAX,
   SELF_SHADOW_MARCHES,
-  lightCullingTileSizeOf,
   selfShadowMarchOf,
   shadowSamplesOf,
 } from '../util/configDefaults.js';
@@ -665,8 +662,6 @@ class PixiRenderer extends AbstractWorker {
     this._facesUsed = false;
     this._facesWatch = false;
     this._heightScaleY = NaN;
-    /** lighting.lightCullingTileSize: the tiles' side asked for, px of the light pass's target (lightCullingTileSizeOf). */
-    this._lightCullingTileSize = LIGHTING_DEFAULTS.lightCullingTileSize;
     /** lighting.shadowSamples: the shadow maps' taps a light pixel averages, 1 to 9 (shadowSamplesOf). */
     this._shadowSamples = LIGHTING_DEFAULTS.shadowSamples;
     // E-259: each float data source's GL texture once allocated, and its size: later uploads are a texSubImage2D on it.
@@ -4430,15 +4425,11 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       }
       // DX-PIXELSHADOW: each world pixel lit whole, the maps read with one tap (lighting.pixelArt).
       this._pixelArtLight = lightingConfig.pixelArt === true;
-      // lighting.shadowSamples and lighting.lightCullingTileSize: a number outside their range is clamped, anything else
+      // lighting.shadowSamples: a number outside its range is clamped, anything else
       // not a number takes the default, and either says so once.
       this._shadowSamples = shadowSamplesOf(lightingConfig);
       if (lightingConfig.shadowSamples !== undefined && lightingConfig.shadowSamples !== this._shadowSamples) {
         console.warn(`WeedJS: lighting.shadowSamples is a whole number from 1 to ${SHADOW_SAMPLES_MAX}, not ${JSON.stringify(lightingConfig.shadowSamples)}: the shadows take ${this._shadowSamples}`);
-      }
-      this._lightCullingTileSize = lightCullingTileSizeOf(lightingConfig);
-      if (lightingConfig.lightCullingTileSize !== undefined && lightingConfig.lightCullingTileSize !== this._lightCullingTileSize) {
-        console.warn(`WeedJS: lighting.lightCullingTileSize is a whole number of px from ${LIGHT_CULLING_TILE_SIZE_MIN} to ${LIGHT_CULLING_TILE_SIZE_MAX}, not ${JSON.stringify(lightingConfig.lightCullingTileSize)}: the light's tiles take ${this._lightCullingTileSize}`);
       }
       // DX-GBUF (plan §6.4): the G-buffer's targets in one pass (MRT: E-377); lighting.js falls back to a pass each where
       // the two-target render target cannot be made.
