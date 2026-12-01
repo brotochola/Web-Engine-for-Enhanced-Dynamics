@@ -513,14 +513,16 @@ measured, instead of new tables:
 - **One clip model.** A `.lpc` clip is a clip "at 1000 fps": its clock unit is a millisecond, and its frames of
   different durations come from a LUT by the GCD (`src/core/animationClips.js`, built: `clipTiming`, `clipFrameAt`,
   tested against the fork's `indexAt` on every clip of the owner's file). Adobe clips keep uniform frames (no LUT).
-- **Done:** `src/core/lpcFile.js` reads the zip; the owner's export is `tests/fixtures/lpc/character_male.lpc`
-  (document version 2). Next: the reader takes document version 3 (Phase F below), and the fixture is replaced by a
-  version 3 export when the owner has one.
+- **Done:** `src/core/lpcFile.js` reads the zip, document version 3 only; the fixture is the owner's
+  `tests/fixtures/lpc/rati.lpc` (version 3, female, `rotation: "nearest"`: layers turned by any angle, so GENERAL
+  layers for phase 6; 92 actions, 2061 frames, 2355 steps, about 300 steps reusing a frame).
+- **Done:** `LpcAnimComponent` (names for the owner) wired end to end on the CPU path: its roots are type 6 and read
+  their own columns in the kernel; tested against the JS reference.
 - **The asset** (`animationClips.js`): a `.lpc` document becomes the shape `AdobeAnimCompiler.compile` returns
   (clipFrameStart/Count/Rate, clip bounds, framePieceStart/Count, pieceX/Y relative to the clip's `ground`,
   pieceRotation/RotC/RotS, pieceScaleX/Y, pieceAlpha, pieceAnchorX/Y = pivot / rect size) plus per clip a timing row
-  (LUT base, q | loop, duration, loopStart, ground x, y) and the LUT. The fixture has only quarter turns and `sx -1`,
-  no alpha, no per-frame ground. With document version 3, indexed by unique frame:
+  (LUT base, q | loop, duration, loopStart, ground x, y) and the LUT. No alpha and no per-frame ground in the
+  owner's files. With document version 3, indexed by unique frame:
   - pieces: one block per unique frame of the document (`frames`), placed relative to the ground of the clip that uses
     it (a frame used by clips of two different grounds gets a block per ground);
   - Adobe's "frame" arrays stay one entry per **step** (clipFrameStart + step index, as `adobe_root` reads them), each
