@@ -1168,15 +1168,15 @@ export const PRE_RENDER_DEFAULTS = Object.freeze({
   interpolation: false,
   /**
    * Who writes GPU sprite instance rows (16-float AoS).
-   * `preRender` = this worker packs. `pixi` = SoA only; pixi packs.
+   * `preRender` = this worker packs. `pixi` = SoA only; pixi packs (keyed frames, E-177).
    */
-  packGpuSprites: 'preRender',
+  packGpuSprites: 'pixi',
   /**
    * Who runs the CPU painter (ySort / zIndex).
    * `none` = emit order. `preRender` = this worker paints. `pixi` = pixi paints the SoA.
    * Forced to `none` when renderer.ySort is off.
    */
-  sortSprites: 'preRender',
+  sortSprites: 'pixi',
   /** Viewport AABB margin as a fraction of canvas (pre-render + particle cull). */
   cullingRatio: 0.1,
   startFadingDecorationsAtZoom: 0.5,

@@ -257,7 +257,7 @@ async function setup({
   try {
     await initWorker(worker, {
       config: {
-        worldWidth: 4000, worldHeight: 3000, preRender: { interpolation: false }, renderer: { ySort },
+        worldWidth: 4000, worldHeight: 3000, preRender: { interpolation: false, packGpuSprites: 'preRender', sortSprites: 'preRender' }, renderer: { ySort },
       },
       globalEntityCount: N,
       buffers,
