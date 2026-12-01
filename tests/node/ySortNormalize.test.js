@@ -7,12 +7,11 @@ import {
   errorYSortInvalid,
 } from '../../src/render/rendererBackend.js';
 
-test('normalizeYSort: false / true / cpu', () => {
+test('normalizeYSort: false / true', () => {
   assert.equal(normalizeYSort(false), false);
   assert.equal(normalizeYSort(undefined), false);
   assert.equal(normalizeYSort(''), false);
-  assert.equal(normalizeYSort(true), 'cpu');
-  assert.equal(normalizeYSort('cpu'), 'cpu');
+  assert.equal(normalizeYSort(true), true);
 });
 
 test('normalizeYSort: garbage logs WeedJS error and falls back to false', () => {
@@ -21,13 +20,13 @@ test('normalizeYSort: garbage logs WeedJS error and falls back to false', () => 
   console.error = (m) => { errs.push(String(m)); };
   try {
     assert.equal(normalizeYSort('radix'), false);
-    assert.equal(normalizeYSort('bitonic'), false);
+    assert.equal(normalizeYSort('cpu'), false);
   } finally {
     console.error = orig;
   }
   assert.equal(errs.length, 2);
   assert.equal(errs[0], errorYSortInvalid('radix'));
-  assert.equal(errs[1], errorYSortInvalid('bitonic'));
+  assert.equal(errs[1], errorYSortInvalid('cpu'));
 });
 
 test('normalizeYSort: unknown names are off', () => {
@@ -46,12 +45,12 @@ test('normalizeYSort: unknown names are off', () => {
 test('ySortEnabled', () => {
   assert.equal(ySortEnabled(false), false);
   assert.equal(ySortEnabled(true), true);
-  assert.equal(ySortEnabled('cpu'), true);
+  assert.equal(ySortEnabled('cpu'), false);
   assert.equal(ySortEnabled('bitonic'), false);
 });
 
 test('assertSceneRendererConfig writes resolved ySort', () => {
-  const cfg = { renderer: { backend: 'webgl', ySort: 'cpu' } };
+  const cfg = { renderer: { backend: 'webgl', ySort: true } };
   assert.equal(assertSceneRendererConfig(cfg), 'webgl');
-  assert.equal(cfg.renderer.ySort, 'cpu');
+  assert.equal(cfg.renderer.ySort, true);
 });

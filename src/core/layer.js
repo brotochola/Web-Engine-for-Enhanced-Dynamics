@@ -21,6 +21,7 @@
 
 import {
     LAYER_DEFAULTS,
+    DEFAULT_MAX_ITEMS_PER_LAYER,
     LAYER_DENSITY_SOURCE,
     LAYER_SPLAT_FALLOFF,
     LAYER_SCALE_MODE,
@@ -1724,7 +1725,7 @@ export class Layer {
                     || hasSharedPictures(config)
                     || isSceneryKind(layer._kind)
                     ? 0
-                    : (config.maxItems || LAYER_DEFAULTS.maxItemsPerLayer),
+                    : (config.maxItems || DEFAULT_MAX_ITEMS_PER_LAYER),
                 uniformMap: this._uniformMaps[layer.id] || null,
                 // DX-LAYERPASSES: the last pass's (the one that draws the layer), with the passes before it or null.
                 shaderFragment: lookPassesOf(config.shader).at(-1)?.fragment || null,

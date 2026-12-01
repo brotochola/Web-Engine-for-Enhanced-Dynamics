@@ -1981,6 +1981,8 @@ class Scene {
       const inlinePromises = [];
       for (const layerConfig of Object.values(this.config.layers)) {
         for (const pass of lookPassesOf(layerConfig.shader)) {
+          // A string names an assets.shaders entry (loaded above); a { webgl, webgpu } map holds the paths itself.
+          if (typeof pass.fragment !== 'object') continue;
           const fragRef = shaderFragmentKey(pass.fragment, backend);
           if (!fragRef || this._loadedShaderSources[fragRef]) continue;
           if (fragRef.includes('/') || fragRef.includes('.')) {
