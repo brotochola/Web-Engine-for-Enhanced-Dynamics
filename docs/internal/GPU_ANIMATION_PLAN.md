@@ -670,8 +670,12 @@ on both backends, the same picture as the CPU path.
   pairs: 37.4 → 41.7 ms (**+12 %, 8/8**, the same checksum). It is step 1's (9158a596 against this tree, 4 pairs: 41.4
   → 41.5 ms), and not its loop-invariant test: a build with the roots loop copied per mode (no GPU test in the CPU copy)
   read +16 % (6/6), so it was reverted. Code layout is the suspect (phase 5 read this bench −8 % unexplained).
-- **Open:** step 1's +12 % in preRenderEmitAdobeMicrobench (above): look with the PMC / d8 tools and check the CPU path
-  in a scene (adobeAnimateScene, pre-render STEP_MS) before the merge; step 6 (proxies and chunks: `_applyLocalProxies`
+- **Fixed (R-2216, ac0d402a):** that +12 % was TurboFan's register allocation, not code layout: the piece loop's wasm
+  is the same in both builds, but in emit_rows (~80 KB of machine code) step 1's live values moved the allocator's
+  choices and the loop went from 54 to 62 stack-slot loads a row. The pieces' optional columns (type, key, tiles, sort
+  key, shadow) now go in loops of their own after the piece loop (28 slot loads a row): 37.15 → 41.80 → 37.15 ms, a tie
+  with main (8 rounds, same checksum); Predator's sprite emit unchanged.
+- **Open:** the CPU path in a scene (adobeAnimateScene, pre-render STEP_MS) before the merge; step 6 (proxies and chunks: `_applyLocalProxies`
   maps row bounds through a row → first-instance prefix the pack would write; `EntityChunks` ranges become instance
   ranges; until then Pixi says 0 pieces while GPU particle groups draw among the entities); step 7 (casters: the caster scan and `pack_casters_keyed*` expand a root like the colour
   pass or cast one layer; the sun and lamp shadow programs need the piece branch; until then shadows keep the CPU path);
