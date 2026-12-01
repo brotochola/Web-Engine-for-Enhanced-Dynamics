@@ -976,11 +976,9 @@ class Scene {
         ...(userSun.night || {}),
       },
     };
-    // Compute maxShadowSprites unless the scene explicitly provides a global cap.
-    if (userLightingConfig.maxShadowSprites == null) {
-      this.config.lighting.maxShadowSprites =
-        this.config.lighting.maxShadowCastingLights * this.config.lighting.maxShadowsPerLight;
-    }
+    // The shadow queue's rows: each casting light draws at most maxShadowsPerLight casters (an output, not a key).
+    this.config.lighting.maxShadowSprites =
+      this.config.lighting.maxShadowCastingLights * this.config.lighting.maxShadowsPerLight;
     // DX-GUARDS C8: lighting on, the default ambient and no sun: what no light reaches is almost black.
     const dark = darkLightingText(sceneName, this.constructor.config);
     if (dark) warnOnce(sceneName, 'dark-lighting', dark);

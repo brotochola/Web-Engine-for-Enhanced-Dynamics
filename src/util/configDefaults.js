@@ -753,7 +753,6 @@ export const LIGHTING_DEFAULTS = Object.freeze({
   maxShadowsPerLight: 15,
   /** A caster keeps the N lights closest to it (0 = every light in range). */
   maxShadowsPerEntity: 0,
-  maxShadowSprites: 1000,
   maxFlashes: 0,
   /**
    * DX-CASTER: the ShadowCasters that hold a volume at once (shadowCaster.setBox, addLevel, setHull). Above 0, and with a class
