@@ -1,17 +1,19 @@
 // DX-ONEPATH step 1 (docs/internal/ONE_PATH_REVIEW.md, "The plan"): keyed frames drawn by queue row send only what
 // changed. A frame whose rows and slots are the frame before's keeps the instance stream the GPU holds (no copy, no
 // upload once both ring slots hold it); the poses go up as the quads of rows that moved, scattered when they are few for
-// the texture rows they span, else those rows whole from the poses the GPU holds (KEYED_SCATTER_COST). Checked on a real
-// batch and the real kernel against stand-ins of the GPU that apply every upload, write, scatter and buffer update as
-// the GPU would: after each frame, each drawn instance's row word and slot in the ring slot the geometry draws, its pose
-// in the pose texture or buffer and its statics in the statics texture or buffer are the queue's, on WebGL and WebGPU,
-// over still frames, sparse and dense moves, a pan (rows enter and leave), a sprite hidden and shown, a frame drawn
-// split between keyed ones, a view change and piece roots.
+// the texture rows they span, else those rows whole from the poses the GPU holds (KEYED_SCATTER_COST); the statics the
+// same way: scattered, or past the cost the texture rows the sent keys span rewritten densely from the held words. Checked
+// on a real batch and the real kernel against stand-ins of the GPU that apply every upload, write, scatter and buffer
+// update as the GPU would: after each frame, each drawn instance's row word and slot in the ring slot the geometry draws,
+// its pose in the pose texture or buffer and its statics in the statics texture or buffer are the queue's, on WebGL and
+// WebGPU, over still frames, sparse and dense moves, churn (with texture-only changes), a pan (rows enter and leave),
+// a sprite hidden and shown, a frame drawn split between keyed ones, a view change and piece roots. A churn run against
+// a twin that always scatters leaves the same statics for every key.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { TextureSource } from '../../src/vendor/pixi.min.js';
-import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
+import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch, KEYED_SCATTER_COST } from '../../src/render/instancedSpriteBatch.js';
 import { GPU_INDEXED_STATIC_FLOATS, gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_EXTRA_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
@@ -199,6 +201,7 @@ async function setup(webgpu) {
   });
   assert.equal(batch.posesByRow, true, 'drawn by queue row');
   assert.equal(batch._keyPoses.on, true, 'the poses go up as they change');
+  assert.equal(batch._denseStatics, true, 'the statics may go up densely');
   if (webgpu) {
     poseSource = batch._poseSource;
     // The buffers as made: their CPU copies' words (zeros).
@@ -339,7 +342,7 @@ for (const webgpu of [false, true]) {
     let got = draw(s, list);
     assert.equal(got.n, list.length);
     checkDrawn(s, 'frame 1');
-    assert.ok(got.poses > 0 && got.staticsScatters === 1, 'the first frame sends every pose (densely) and every statics row');
+    assert.ok(got.poses > 0 && got.statics > 0, 'the first frame sends the poses and the statics (densely: every key sent)');
     for (let f = 2; f <= 6; f++) {
       writeQueue(s, w, view, 500);
       got = draw(s, list);
@@ -396,6 +399,58 @@ for (const webgpu of [false, true]) {
     assert.deepEqual([got.poseScatters, got.poses], [0, 4]);
     assert.ok(s.batch.keyedCounts.streamKept >= 3, 'the rows and slots never moved');
     assert.deepEqual([s.batch.keyedCounts.posesScattered, s.batch.keyedCounts.posesDense], [1, 3]);
+  });
+
+  test(`churn: past the cost the statics go up densely, and every key holds what a scatter leaves (${backend})`, async () => {
+    const dense = await setup(webgpu);
+    const twin = await setup(webgpu);
+    // The twin always scatters.
+    twin.batch._denseStatics = false;
+    const worlds = [makeWorld(13), makeWorld(13)];
+    const view = Array.from({ length: 6000 }, (_, i) => 3000 + i);
+    const list = identity(6000 + 300);
+    for (let f = 1; f <= 8; f++) {
+      for (let t = 0; t < 2; t++) {
+        const w = worlds[t];
+        if (f > 1) {
+          // Half the sprites (the last 3 000 of the view: a run of keys) flip their tint; a few elsewhere change their
+          // texture alone (an animation's frame: texture updates), and a few others something else.
+          for (let e = 6000; e < 9000; e++) {
+            w.tint[e] = w.tint[e] === 0xffffff ? 0xeeddcc : 0xffffff;
+            w.mark[e] = GPU_KEYED_CHANGED;
+          }
+          for (let e = 3000 + f; e < 6000; e += 97) {
+            w.texture[e] = (w.texture[e] + 1) % 400;
+            w.mark[e] = FLAGS;
+          }
+          for (let e = 3500 + f; e < 6000; e += 301) {
+            w.scale[e] += 0.25;
+            w.mark[e] = GPU_KEYED_CHANGED;
+          }
+        }
+        const s = t === 0 ? dense : twin;
+        writeQueue(s, w, view, 300, 7 + (f & 1));
+        takeMarks(w, view);
+        draw(s, list);
+        checkDrawn(s, `${t === 0 ? 'dense' : 'scatter'} frame ${f}`);
+      }
+      assert.deepEqual(dense.gpu.get(dense.batch._staticsSource), twin.gpu.get(twin.batch._staticsSource),
+        `frame ${f}: the same statics for every key`);
+    }
+    assert.ok(dense.batch.keyedCounts.staticsDense >= 7, `dense frames (${JSON.stringify(dense.batch.keyedCounts)})`);
+    assert.equal(twin.batch.keyedCounts.staticsDense, 0);
+    // A frame of one change scatters (one record against a texture row).
+    const w = worlds[0];
+    w.tint[100 + 3000] ^= 1;
+    w.mark[100 + 3000] = GPU_KEYED_CHANGED;
+    writeQueue(dense, w, view, 300, 7);
+    takeMarks(w, view);
+    const before = dense.batch.keyedCounts.staticsScattered;
+    const got = draw(dense, list);
+    checkDrawn(dense, 'one change');
+    assert.equal(dense.batch.keyedCounts.staticsScattered, before + 1);
+    assert.equal(got.statics, 0);
+    assert.ok(1 * KEYED_SCATTER_COST < 1024, 'one record is cheaper than a texture row');
   });
 
   test(`a pan, a sprite hidden and shown, a view change and a split frame between keyed ones (${backend})`, async () => {

@@ -344,11 +344,14 @@ for (const backend of ['webgl', 'webgpu']) test(`Pixi draws a scene's sprites as
     }
   }
   // The first frame sends every row; the others the rows without a key and the sprites whose statics changed after the
-  // frame Pixi last drew (a twentieth a frame; frame 10, after the frame Pixi skipped, two frames' worth).
+  // frame Pixi last drew (a twentieth a frame; frame 10, after the frame Pixi skipped, two frames' worth). DX-ONEPATH:
+  // every row is many for the texture rows they span, so the first frame's go up densely, in one upload; the others are
+  // few for theirs, scattered.
   const h = new Uint32Array(scene.renderQueueMemory.buffer, layout.pixiKeyHeaderByte, PIXI_KEYED_HEADER_WORDS);
   assert.equal(Atomics.load(h, H.DRAWN), 12, 'Pixi\'s last keyed frame');
-  assert.equal(tex.uploads, 0, 'the texture takes scatters only');
-  assert.equal(scattered[1], MAX - 100, 'frame 1: every row');
+  assert.equal(tex.uploads, 1, 'the first frame\'s statics in one upload, the rest scattered');
+  assert.equal(batch.keyedCounts.staticsDense, 1);
+  assert.equal(scattered[1], 0, 'frame 1: every row, densely');
   for (const f of [2, 3, 4, 5, 6, 7, 8, 11, 12]) assert.ok(scattered[f] < MAX / 5, `frame ${f}: ${scattered[f]} scattered`);
   assert.ok(scattered[10] > scattered[11] && scattered[10] < (2 * MAX) / 5, `frame 10: ${scattered[10]} scattered (two frames)`);
 });
@@ -411,11 +414,12 @@ for (const backend of ['webgl', 'webgpu']) test(`a by-row keyed batch sends its 
   assert.equal(batch._keyPoses.on, true, 'its poses go up as they change');
   assert.equal(batch._keyPoses.heldByte, layout.pixiKeyPosesByte);
   assert.equal(batch._keyPoses.recordCap, layout.pixiKeyPoseRecordCap);
+  assert.equal(batch._denseStatics, true, 'its statics may go up densely');
   assert.ok(batch._arenaBuffer !== null, 'an arena (multi-memory)');
-  for (const name of ['_poseRecords', '_poseRows', '_slotData']) {
+  for (const name of ['_rowStatics', '_poseRecords', '_poseRows', '_slotData']) {
     assert.equal(batch[name].buffer, batch._arenaBuffer, `${name} in the arena`);
   }
-  // A frame of the scene's sprites, drawn by queue row: every pose goes up (from zeros), densely.
+  // A frame of the scene's sprites, drawn by queue row: every pose and every statics row goes up (from zeros), densely.
   const r = rng(201);
   const world = makeWorld(r);
   const b = emitFrame(px, scene.renderQueueMemory, world, new Uint32Array(MAX).fill(1), 1, MAX - 100, r);
@@ -424,5 +428,5 @@ for (const backend of ['webgl', 'webgpu']) test(`a by-row keyed batch sends its 
   px.updateSpritesFromRenderQueue();
   assert.equal(px.visibleEntityCount, MAX - 100);
   assert.equal(batch.mesh.shader, batch._rowShader, 'drawn keyed by queue row');
-  assert.equal(batch.keyedCounts.posesDense, 1);
+  assert.deepEqual([batch.keyedCounts.posesDense, batch.keyedCounts.staticsDense], [1, 1]);
 });
