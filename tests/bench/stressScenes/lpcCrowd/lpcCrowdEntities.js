@@ -33,6 +33,12 @@ export class LpcCrowdCharacter extends GameObject {
     this.originY = this.y;
     const direction = walks ? directionOf(this.walkVx, this.walkVy) : spawnConfig.direction ?? 2;
     this.lpcAnimComponent.setAsset('rati', action, direction, { playbackRate: spawnConfig.rate ?? 1 });
+    // `stillUnits` (lpcCrowdScene's ?still=1): the action held at that point of its clock (a held clip's start word is
+    // the units it shows), so two runs draw the same picture whenever they are captured.
+    if (spawnConfig.stillUnits !== undefined) {
+      this.lpcAnimComponent.pause();
+      LpcAnimComponent.animationStart[this.index] = spawnConfig.stillUnits >>> 0;
+    }
   }
 
   tick(dtRatio) {

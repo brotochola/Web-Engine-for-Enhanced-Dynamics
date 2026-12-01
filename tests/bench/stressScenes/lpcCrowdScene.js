@@ -7,6 +7,9 @@
 //   ?walk=0      the walkers play their walks standing
 //   ?keyed=1     Pixi packs and sorts the sprites (preRender.packGpuSprites 'pixi'), so its frames go keyed: the mode
 //                phase 6 expands the pieces on the GPU in
+//   ?backend=webgpu   the renderer's backend (default webgl)
+//   ?still=1     a still crowd for captures (compareCaptures): nobody walks, and each action is held at a seeded point
+//                of its clock
 import WEED from '/src/index.js';
 import { LPC_CROWD_ACTIONS, LpcCrowdCharacter } from './lpcCrowd/lpcCrowdEntities.js';
 
@@ -16,6 +19,8 @@ const COUNT = Math.min(Math.max(parseInt(WEED.params?.get('characters') ?? '', 1
 const ZOOM = Number(WEED.params?.get('zoom') ?? 1) || 1;
 const SEED = (parseInt(WEED.params?.get('seed') ?? '', 10) || 1) >>> 0;
 const KEYED = WEED.params?.get('keyed') === '1';
+const STILL = WEED.params?.get('still') === '1';
+const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 /** A character every 48 px of a 16:9 grid in a 16:9 world with a margin: zoomed out as far as the world allows (the
  * camera stops at its edges), a 16:9 view shows every character. */
 const COLS = Math.ceil(Math.sqrt((COUNT * 16) / 9));
@@ -24,7 +29,7 @@ const WORLD_W = Math.max(2000, COLS * 48 + 400, Math.ceil(((ROWS * 48 + 400) * 1
 const WORLD_H = Math.ceil((WORLD_W * 9) / 16);
 
 export const stressSceneConfig = {
-  requested: { characters: COUNT, zoom: ZOOM, seed: SEED, keyed: KEYED ? 1 : 0 },
+  requested: { characters: COUNT, zoom: ZOOM, seed: SEED, keyed: KEYED ? 1 : 0, still: STILL ? 1 : 0, backend: BACKEND },
 };
 
 export class LpcCrowdScene extends Scene {
@@ -33,7 +38,7 @@ export class LpcCrowdScene extends Scene {
     worldHeight: WORLD_H,
     physics: { gravity: { x: 0, y: 0 } },
     particle: { maxParticles: 0, decals: false },
-    renderer: { ySort: true },
+    renderer: { ySort: true, backend: BACKEND },
     lighting: { enabled: false },
     ...(KEYED ? { preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi' } } : {}),
   };
@@ -59,8 +64,10 @@ export class LpcCrowdScene extends Scene {
         action,
         direction: (rng() * 4) | 0,
         rate: 0.8 + rng() * 0.4,
-        walkVx: Math.cos(angle) * speed,
-        walkVy: Math.sin(angle) * speed,
+        walkVx: STILL ? 0 : Math.cos(angle) * speed,
+        walkVy: STILL ? 0 : Math.sin(angle) * speed,
+        // One more draw of the seed a character: a still crowd's layout is its own.
+        ...(STILL ? { stillUnits: Math.floor(rng() * 3000) } : {}),
       });
     }
     // A still camera on the crowd's centre (a free one eases in from the origin: captures would catch it on its way).
