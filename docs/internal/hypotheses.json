@@ -27240,7 +27240,7 @@
     {
       "id": "DX-ONEPATH",
       "title": "Clean up multiple paths and multiple ways to do the same thing, review each",
-      "status": "open",
+      "status": "running",
       "statusText": "filed 2026-11-30 by the owner; nothing reviewed yet",
       "date": "2026-11-30",
       "area": "render",
@@ -27255,7 +27255,9 @@
         "cleanup paths",
         "duplicate paths"
       ],
-      "records": []
+      "records": [
+        "R-2220"
+      ]
     },
     {
       "id": "DX-ATLASDEDUP",
@@ -47733,6 +47735,15 @@
       "title": "DX-GPUANIM phase 6: the CPU path casts every piece from its root's ground, one caster a character (maps match the GPU path: lpc 0 texels, Adobe 1-6, in height and opacity; lit CPU path pre-render +13 to +21 %, Pixi +77 to +83 %)",
       "verdict": "kept",
       "text": "DX-GPUANIM phase 6, the owner's decision: the CPU path (adobe_root's piece loop: default non-keyed scenes, custom layers, the frames keyed declines) casts as the GPU path does since 570ed8d7: every piece of a character, standing on its root's ground (never a piece's own frame base), one caster per character for the limits, sun and lamps, WebGL and WebGPU. Commits a3f7ba27 (tool: compareCaptures --sun-map, per-channel deltas, --save of the read-back targets) and f6c4db56 (the change).\n\nHow: preRenderEmit.c piece_casters (loops of their own after the piece loop, whose feet-slot tracking is gone): the first row of a casting character gets the ShadowCaster's height, the rest the height negated, every row its offset from the root's position; the caster lists and the stamp take rows of height above 0, so one row a character. gpuPack.c pack_piece_casters (pre-render's full sun rows, in frames whose emit cast pieces): each listed piece on the ground with DX-CASTER's code bit 21 (CAST_CODE_PIECE), its character's other pieces packed after the listed rows (which the stamp does not see), named in the first's tile offsets; a piece whose alpha byte is 0 casts nothing, as the GPU skips such a layer (blue_character keeps 4 135 of 11 084 pieces at alpha 0). spriteIndexed.js spriteShadowRowPieces(Wgsl): the full rows' sun and lamp cards cast such a row with the keyed form's code (PIECE_SUN_GLSL, the lamps' strip); the keyed programs' text unchanged byte for byte. lampMap.js: a lamp's stamp row of a character takes its other pieces' sun rows (expandPieceStampRows).\n\nPictures (compareCaptures, installed Chrome, GTX 1650, lit=1, the CPU path keyed=0 against the GPU path, --sun-map --lamp-map; per channel):\n- lpcCrowdScene: sun and lamp maps identical in height and opacity on WebGL and WebGPU (0 texels); only the caster-id byte differs (sun 88 939 of 529 920, lamps 9 310 / 9 651 of 131 072, max 60): a CPU piece row carries no entity.\n- adobePieceCaptureScene: sun map 2 (WebGL) and 1 (WebGPU) of 494 592 texels differ in height or opacity, lamps' map 5 and 6 of 294 912; keyedCasters=0 (keyed frames, roots on the CPU) the same. Before the alpha-0 rule the hidden pieces cast too (most of the difference: 297 874 sun texels).\n- The canvases still differ on the characters' own pixels: lpc 180 696 to 188 894 of 921 600 (max 108), Adobe 459 238 to 460 925 (max 132). Frames with CPU-expanded roots write no G-buffer words (_writeGbufWords: queue rows are not the collector's): the face map draws nothing and the ids map is 13 112 texels off, the same 13 112 at 6b000fce; with the casters' ids missing too, a character's own shadow paints it there and its pixels shade flat. The floor (the shadows) matches.\n- The CPU path against 6b000fce: lpc 618 135 (WebGL) / 620 683 (WebGPU), Adobe 621 385 / 621 018 pixels. The GPU path (lpc, Adobe on both backends), dxCaptureScene (default; animated=1 hour=22) and particleCaptureScene: 0 pixels on both backends.\n\nCost:\n- preRenderEmitAdobeMicrobench (10 000 willians, no casters, same checksum) against 6b000fce, 8 interleaved pairs: 1.92 -> 1.69 ms an emit (-12 %, 8/8): the piece loop lost its feet-slot tracking.\n- adobePieceCaptureScene lit=1&keyed=0&characters=2000&zoom=0.18, runPredatorAbab --vs 6b000fce --hyp-rev f6c4db56 --fresh, 3 pairs, GTX 1650, STEP_MS - WAIT_MS: pre-render 2.805 -> 3.166 ms (+20.2, +5.1, +18.4 %), Pixi 0.690 -> 1.221 ms (+114, +64, +89 %); casters 2 000 -> 30 339 rows (every piece), the queue 36 237 rows on both. Most of Pixi's is the full caster rows' upload (88 B a row).\n- lpcCrowdScene lit=1&keyed=0&characters=10000&zoom=0.05, the same way: pre-render 4.149 -> 5.021 ms (+17.5, +25.6, +19.8 %), Pixi 0.901 -> 1.650 ms (+88, +83, +78 %); casters 10 000 -> 54 808 rows, the queue 54 808 on both. Drawn 60 fps on both, in both scenes. The CPU path now pays for casting every piece as a full caster row (pre-render's pack, Pixi's upload); the GPU path's root rows do not.\n\nChecked: test:node 3923/3923, test:demos 156/156, buildWasm --check identical, ASan preRenderEmit and gpuPack (a new group for pack_piece_casters). Open: the CPU path's G-buffer in frames with expanded roots (words, face map, ids, and its casters' entity) is the remaining difference from the GPU path's pictures."
+    },
+    {
+      "id": "R-2220",
+      "date": "2026-12-01",
+      "time": "12:42",
+      "timeFrom": "recorded",
+      "title": "Sprites: keyed frames against pre-render's pack, seven stress cases, both GPUs",
+      "verdict": "mixed",
+      "text": "Keyed frames (the default since bc792b2e) against pre-render's pack, case by case, one build (a6705d10: `?pack=preRender`\nis side A), runPredatorAbab 2 pairs, STEP_MS − WAIT_MS medians, GTX 1650 (installed Chrome) / Radeon (Chromium).\nkeyedPackStressScene 150 000 sprites: typical pre-render 6.88 → 5.71 / 7.95 → 5.72, Pixi 2.18 → 2.10 / 2.28 → 2.13;\nstill pre-render −10 % / −5 %, Pixi 0.73 → 1.87 / 0.66 → 1.99; churn (half change tint) pre-render −17 % / −3 %, Pixi\n2.23 → 4.38 / 2.69 → 5.62; ysort pre-render 12.36 → 6.56 / 12.78 → 6.83, Pixi 1.19 → 4.58 / 1.28 → 5.02; pan a tie; lit\n(60 000, sun, G-buffer) pre-render −41 % / −51 %, Pixi −32 % / −51 % (Radeon 44.5 → 60 fps). lpcCrowd 20 000 (pieces):\npre-render −54 % / −55 %, Pixi −11 % / −9 %. GPU (one run a side; GTX as ms × MHz): typical −33 % / +12 % (GTX WebGL /\nWebGPU), −19 % / −15 % (Radeon); churn +23 % / +18 %, +32 % / +3 %; lit −22 % / −11 %, −34 % / −3 %.\nMixed: the slowest worker drops or ties everywhere, but the pack and the painter move to Pixi (still +1.1–1.3 ms, churn\n+2.2–2.9 ms, ysort +3.4–3.7 ms) and churn costs the GPU 18–32 %: those three get fixed inside keyed before the deletion\n(plan: ONE_PATH_REVIEW.md#DX-ONEPATH)."
     }
   ],
   "leads": [
