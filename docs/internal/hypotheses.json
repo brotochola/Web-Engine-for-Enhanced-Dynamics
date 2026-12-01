@@ -27270,6 +27270,25 @@
         "repeated sprites"
       ],
       "records": []
+    },
+    {
+      "id": "N-483",
+      "title": "The atlas packer spreads many small frames over its large bin: lpcCrowdScene's atlas came out 788 x 2332, 35 % full",
+      "status": "kept",
+      "statusText": "found 2026-11-30 by the owner (the inspector showed short pieces with tall gaps)",
+      "date": "2026-11-30",
+      "area": "render",
+      "kind": "bug",
+      "result": "",
+      "next": "Pack again into a bin sized to the frames when the first pack is loose.",
+      "refs": [],
+      "aliases": [
+        "atlas packing",
+        "loose atlas"
+      ],
+      "records": [
+        "R-2213"
+      ]
     }
   ],
   "records": [
@@ -47638,6 +47657,18 @@
         "6e226a46",
         "5e001c08",
         "2c001c2e"
+      ]
+    },
+    {
+      "id": "R-2213",
+      "date": "2026-11-30",
+      "time": "22:12",
+      "timeFrom": "recorded",
+      "title": "N-483 fixed: a loose atlas packed again into a bin sized to its frames; lpcCrowdScene 788 x 2332 -> 982 x 982 (-48 % texels), Buenos Aires unchanged",
+      "verdict": "kept",
+      "text": "**N-483 fixed (a commit on dx/gpuanim-p5): an atlas whose first pack fills under 70 % of its bounding box is packed\nagain into a square bin sized to its frames (1.25 times their padded area, grown 5 % until all fit); the smaller kept.**\n\n- Cause: MaxRectsPacker (best-short-side) in the configured 4096 x 4096 bin spread rati.lpc's 1 350 small piece frames\n  (median 18 x 17 px) into a staircase, short pieces in gaps cut for tall ones. The fork's rects are tight (alpha > 0\n  boxes = 100 % of their area, the indexed PNG decoded with its tRNS), so the trim had nothing to take.\n- lpcCrowdScene in Chrome (headless, Playwright's Chromium): 788 x 2332 (1.84 M px) -> 982 x 982 (0.96 M px), -48 %\n  texels; 1 344 of 1 350 pieces packed at their rect's size, 6 lose one transparent column (as the Node decode said).\n- Node, rati's rects alone: 714 x 2028 -> 900 x 900 (-44 %), +28 ms (one more pack).\n- Buenos Aires (4 386 frames): 83 % full, so packed once; placements unchanged (golden checksum 3981242099).\n- Tests: atlasPack.test.js (Buenos Aires unchanged, rati under 60 % of the texels, growth and the maximum, too-large\n  frames still throw). Suites: node 3884/3884, demos 156/156.",
+      "commits": [
+        "a8cae6e7"
       ]
     }
   ],
