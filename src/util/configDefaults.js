@@ -818,12 +818,6 @@ export const LIGHTING_DEFAULTS = Object.freeze({
   /** With lighting.walls: the most vertices of a light's visibility polygon (what its sweep of the walls leaves). */
   maxPolygonVertices: 128,
   /**
-   * E-191's keyed caster paths (the casters' rows by key, read from the sprites' statics). A frame whose casters ask for
-   * their own way (setSprite({ frame }), a kind) takes the full rows by itself (N-188); false sends the full rows always,
-   * a diagnostic to compare the two (the same picture, more work).
-   */
-  keyedCasters: true,
-  /**
    * DX-SHADOW3D: a render with a footprint in its sheet's json (meta.footprints) casts its solid swept north to it at
    * each cell's own height, as the light bench's heightmap did (light under a table), instead of columns down to the
    * floor. A sheet without footprints keeps its columns.

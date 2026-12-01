@@ -330,8 +330,6 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    * (default 128). Above 512 the light pass keeps one vertex in every few.
    */
   maxPolygonVertices?: number;
-  /** shadowCaster.setSprite({ frame }) works (default false): a pass over the caster rows each frame, the keyed caster paths off. */
-  keyedCasters?: boolean;
   /**
    * Texels a side of a lamp's tile in the lamps' map, 32 to 1024, the same for every lamp; 'auto' (the default): each lamp's
    * own, by how far its shadows reach and `shadowResolution`. A tile spans twice that reach.

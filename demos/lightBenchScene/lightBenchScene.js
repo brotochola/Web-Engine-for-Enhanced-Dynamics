@@ -18,7 +18,6 @@
 //   ?zoom= ?cx= ?cy=  the camera (default: the whole farm); ?panel=0 hides the panel and the marks (captures)
 //   ?only=hatch_rojo,arboles,civil7  only those things (none: the grass alone); ?lamps=0 no lamps (captures, checks)
 //   ?backend=webgpu
-//   ?fullRows=1   the shadows from pre-render's full caster rows (lighting.keyedCasters false: the keyed paths off), to compare
 //   ?sweep=0      the heightmap casters' solids as columns down to the floor, not swept north to their footprints
 //   ?pitch= ?floor= ?height=  camera.pitch, floorScaleY, heightScaleY (default 47, 0.736, 0.752, the art's; floor=auto
 //                 and height=auto leave them to the pitch: sin and cos)
@@ -88,7 +87,6 @@ const CY = Number(param('cy')) || 0;
 const ONLY = param('only') === null ? null : new Set(param('only').split(','));
 const LAMPS = param('lamps') !== '0';
 const BACKEND = param('backend') === 'webgpu' ? 'webgpu' : 'webgl';
-const FULL_ROWS = param('fullRows') === '1';
 // ?sweep=0: lighting.footprintSolids off, the heightmap casters' solids as columns down to the floor.
 const SWEEP = param('sweep') !== '0';
 // ?walls=1: lighting.walls, so an element whose lamps' kind is 'wall' stops the lamps (without it setWall only warns).
@@ -369,7 +367,6 @@ export class LightBenchScene extends Scene {
       selfShadow: SELF,
       // Each world pixel lit whole, the maps read with one tap: the shadows crisp on the art's pixels, as the prototype's.
       pixelArt: PIXEL_ART,
-      keyedCasters: !FULL_ROWS,
       // Shadows as dark as the light bench prototype's (about 60 % darker than the sunlit floor at 16 h): a strong shadow
       // alpha.
       sun: {
@@ -911,11 +908,6 @@ export class LightBenchScene extends Scene {
       note: 'lighting.footprintSolids: a render with footprints casts its solid at each cell\'s height (light under a ' +
         'table), not columns down to the floor.',
       onChange: (v) => this._reload('sweep', v ? '1' : '0'),
-    });
-    scene.toggle({
-      label: 'Full caster rows', value: FULL_ROWS,
-      note: 'lighting.keyedCasters false: the keyed caster rows off, to compare (the same picture, more work).',
-      onChange: (v) => this._reload('fullRows', v ? '1' : '0'),
     });
     scene.select({
       label: 'Backend', value: BACKEND, options: [['webgl', 'WebGL'], ['webgpu', 'WebGPU']],

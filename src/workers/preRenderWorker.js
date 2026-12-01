@@ -1574,7 +1574,6 @@ class PreRenderWorker extends AbstractWorker {
         this._emitWasm = null;
         /** E-177: the scene keys its main queue's frames (the resync header laid out): the emit writes the key column. */
         this._keyedFrames = false;
-        this._keyedCastersAllowed = true; // config.lighting.keyedCasters (false: the full rows always, a diagnostic)
         this._shadowFramesOn = false; // N-188: a caster casts a frame of its own (its scan, every 30 frames)
         // DX-SHADOW3D: a directional sprite's sun shadow shows the frame the sun sees (directionTables, by sheet id).
         this._sunFrameTables = null;
@@ -2467,7 +2466,6 @@ class PreRenderWorker extends AbstractWorker {
             data.buffers?.componentData?.ShadowCaster
         ) {
             this.shadowsEnabled = true;
-            this._keyedCastersAllowed = this.config?.lighting?.keyedCasters !== false;
             this._sunFrameTables = sunFrameTables(data.directionTables);
             this.maxShadowCastingLights = data.shadows.maxShadowCastingLights;
             this.maxShadowsPerLight = data.shadows.maxShadowsPerLight;
@@ -4974,7 +4972,7 @@ class PreRenderWorker extends AbstractWorker {
      * word once it draws such rows. A pause or a scene not keyed leaves the word stale or zero.
      */
     _keyedCastersLive() {
-        if (!this._keyedFrames || this._keyedKeyBase <= 0 || !this._keyedCastersAllowed || this._shadowFramesOn) return false;
+        if (!this._keyedFrames || this._keyedKeyBase <= 0 || this._shadowFramesOn) return false;
         const live = Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.LIVE);
         return live !== 0 && ((this.renderQueueFrame + 1 - live) >>> 0) <= KEYED_CASTERS_LAG;
     }
@@ -5829,7 +5827,7 @@ class PreRenderWorker extends AbstractWorker {
         counts.stamp = shadows.stamp | 0;
         counts.stampLights = shadows.stampLights | 0;
         // N-188: rows with casters' own ways tell Pixi to draw them (not the entity batch's keyed instances).
-        const own = this._casterKindsOn || this._shadowFramesOn || !this._keyedCastersAllowed;
+        const own = this._casterKindsOn || this._shadowFramesOn;
         counts.flags = (sprites.flags | 0) | (shadows.keyed ? GPU_FLAG_KEYED_CASTERS : 0) | (gbuf ? GPU_FLAG_GBUF : 0) |
             (own ? GPU_FLAG_CASTER_OWN : 0) | (shadows.pieces ? GPU_FLAG_PIECE_CASTERS : 0);
         counts.staticGen = sprites.staticGen | 0;

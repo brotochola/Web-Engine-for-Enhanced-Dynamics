@@ -99,9 +99,6 @@ test('the keyed caster paths stay off in a scene with shadow textures', async ()
   pre._shadowFramesOn = true;
   assert.equal(pre._keyedCastersLive(), false, 'a caster with a frame of its own: the full rows');
   pre._shadowFramesOn = false;
-  pre._keyedCastersAllowed = false;
-  assert.equal(pre._keyedCastersLive(), false, 'lighting.keyedCasters false: the full rows always');
-  pre._keyedCastersAllowed = true;
   pre._keyedFrames = false;
 });
 
