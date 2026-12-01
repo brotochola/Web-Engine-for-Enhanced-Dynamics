@@ -93,45 +93,6 @@ const UNSHADED_OF_GLSL = `float unshadedOf(vec2 gbuf) {
 }`;
 
 /**
- * The ids map's fragment shader (WebGL): over faceMapVertex's outputs with words, the face map's coverage, the ids texel.
- * With `unshaded` (DX-UNSHADED, the unshaded pass on) an unshaded pixel writes nothing, as in the face map: what is behind
- * it is lit.
- * @param {{ unshaded?: boolean }} [opts]
- * @returns {string}
- */
-export function faceIdsFragment({ unshaded = false } = {}) {
-  return `#version 300 es
-precision highp float;
-in vec2 vLocal;
-in vec4 vColor;
-in vec2 vWorld;
-in vec4 vAtlasUV;
-in vec2 vTileInv;
-in vec2 vTileOff;
-flat in vec2 vGbuf;
-flat in float vRender;
-flat in vec4 vMapsWin;
-uniform sampler2D uTexture;
-uniform sampler2D uMaps;
-out vec4 finalColor;
-
-${WEED_UV_GLSL}
-
-${twinGlsl()}
-${IDS_TEXEL_GLSL}
-
-${UNSHADED_OF_GLSL}
-
-// DX-GBUF: the entity ids map (faceMap.js FACE_IDS_SELF): what entity covers this pixel, in painter order.
-void main() {
-  vec2 uv = weedUv();
-  if (texture(uTexture, uv).a * vColor.a < 0.5) discard;
-${unshaded ? '  if (unshadedOf(vGbuf) > 0.0) discard;\n' : ''}  finalColor = idsTexel(vGbuf, vRender > 0.5);
-}
-`;
-}
-
-/**
  * faceMap.frag.glsl with its blocks for a batch's options: GBUF (the words: normals and surface) and UNSHADED / !UNSHADED
  * (DX-UNSHADED: an unshaded pixel writes nothing, the unshaded pass draws it; without the pass, the face map's code), and
  * the twin texel's helpers (twinTexel.js) at its "// weed:twin" line.
@@ -238,7 +199,7 @@ export function unshadedMaskVertex(source) {
 /**
  * DX-GBUF (plan §6.4, MRT): faceMap.frag.glsl writing the face map and the entity ids map in one pass,
  * two colour targets (WebGL 2's draw buffers): the face texel at location 0 as faceMap.frag.glsl writes it, the ids texel
- * at 1 (faceIdsFragment's), for the same coverage.
+ * at 1 (the ids texel), for the same coverage.
  * @param {string} faceFrag faceMap.frag.glsl
  * @returns {string}
  */
@@ -388,7 +349,7 @@ ${gbuf ? faceIdsEntryWgsl({ unshaded }) : ''}`;
 }
 
 /**
- * DX-GBUF: the ids map's texel and its fragment entry (faceIdsFragment's WGSL), the one pass's entry (MRT) and the
+ * DX-GBUF: the ids map's texel and its helper (idsTexel, the one pass's entry's), the one pass's entry (MRT) and the
  * unshaded pass's (faceUnshadedFragment's), in a face module with words.
  */
 const faceIdsEntryWgsl = ({ unshaded }) => `
@@ -426,14 +387,6 @@ fn idsTexel(gbuf: vec2<f32>, isRender: bool) -> vec4<f32> {
   let selfMode = (word >> 22u) & 3u;
   let selfOn = id != 0u && (selfMode == 1u || (selfMode == 0u && isRender));
   return vec4<f32>(f32(id >> 8u) / 255.0, f32(id & 255u) / 255.0, select(0.0, ${FACE_IDS_SELF}.0 / 255.0, selfOn), 1.0);
-}
-
-// DX-GBUF: the entity ids map (faceIdsFragment): what entity covers this pixel, in painter order.
-@fragment
-fn mainFragIds(in: VertexOut) -> @location(0) vec4<f32> {
-  let t = textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff));
-  if (t.a * in.vColor.a < 0.5) { discard; }
-  return idsTexel(in.vGbuf, in.vRender > 0.5);
 }
 
 // DX-GBUF (MRT): the face map and the ids map in one pass, two colour targets (faceGbufFragment).
