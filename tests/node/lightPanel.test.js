@@ -72,7 +72,7 @@ test('every sun slider is a Sun property with a setter, and moving one sets it',
   Sun.initialize(new SharedArrayBuffer(Sun.BYTE_LENGTH));
   try {
     withDom(() => {
-      const panel = new LightPanel({ scene: { config: { lighting: { enabled: true, sun: { dayCycle: { enabled: false, speed: 1 } } } } } });
+      const panel = new LightPanel({ scene: { config: { lighting: { enabled: true, sun: { dayCycle: { enabled: false, dayDurationMinutes: 5 } } } } } });
       panel.create();
       const angle = panel.sliders.find((s) => s.spec.key === 'angle');
       angle.input.value = '135';

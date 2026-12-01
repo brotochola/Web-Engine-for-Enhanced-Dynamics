@@ -1,4 +1,4 @@
-// OL-9: a lamp's row kept from frame to frame (lighting.wallCache). A row (lampWallRow.js) is a function of what goes
+// OL-9: a lamp's row kept from frame to frame. A row (lampWallRow.js) is a function of what goes
 // into the lamp's sweep: the lamp's place and reach, the floor's scale, the walls gathered for it (each one's shape where
 // the frame shows it and its code: its entity and its opacity) and, with a compound solid in reach, the polar bins its
 // outline was drawn into. Pre-render gathers those every frame; this takes their signature, two 32-bit words. A row

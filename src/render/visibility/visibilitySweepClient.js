@@ -49,7 +49,7 @@ export const SWEEP_R_SEEN_VALID = SWEEP_RESULTS.indexOf('seenValid');
 export const SWEEP_R_EVENT_OVERFLOW = SWEEP_RESULTS.indexOf('eventOverflow');
 export const SWEEP_R_OWNERS_MARKED = SWEEP_RESULTS.indexOf('ownersMarked');
 
-/** wasm.visibilitySweepF32 -> the export: float32 edge terms (Chrome's pick) or the double SIMD sweep. */
+/** The variant -> the export: float32 edge terms (Chrome's pick) or the double SIMD sweep. */
 export const SWEEP_EXPORTS = Object.freeze({ f32: 'sweep_light_f32', simd: 'sweep_light_simd' });
 
 /**

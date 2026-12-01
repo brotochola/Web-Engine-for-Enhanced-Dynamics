@@ -2,7 +2,7 @@
 // runs updateParticlePhysicsBuffers' work in it. What JS did around the loop stays here: the dead
 // list goes back to the pool in the order JS returned it (the free list's order decides later
 // allocations), and an angle past fdlibm's medium reduction gets Math.cos / Math.sin. With `f32`
-// (wasm.particleIntegrateF32, the particle worker's default) the kernel's float32 integrate,
+// (the particle worker's choice) the kernel's float32 integrate,
 // integrate_batch_f32x4, is bound in integrate_batch's place, once; the call and the JS around it are the
 // same. E-129: a pool past 65 535 slots (layout.slotBytes 4) binds the _u32 export, on u32 lists.
 

@@ -20,13 +20,14 @@ test('sun casters pack from sprite shadowH, not a fused CPU queue', () => {
   assert.match(preRender, /_packGpuShadows\(/);
 });
 
-test('skipCull defaults false; the render-queue catalog scene leaves it off', () => {
-  assert.equal(PRE_RENDER_DEFAULTS.skipCull, false);
+test('skipCull defaults null (automatic: by the world and the cull box); the render-queue catalog scene leaves it off', () => {
+  assert.equal(PRE_RENDER_DEFAULTS.skipCull, null);
   assert.doesNotMatch(catalogRenderQueue, /skipCull:\s*true/);
 });
 
 test('entity collect uses a per-frame skipCull branch; default still AABBs; B skips screenXY', () => {
-  assert.match(preRender, /this\.skipCull = preRenderConfig\.skipCull === true/);
+  assert.match(preRender, /this\._skipCullMode = preRenderConfig\.skipCull == null \? -1 : preRenderConfig\.skipCull \? 1 : 0;/);
+  assert.match(preRender, /this\.skipCull = this\._skipCullMode < 0 \? this\._cullBoxHoldsWorld\(bounds\) : this\._skipCullMode === 1;/);
   const collect = preRender.indexOf('collectVisibleEntities() {');
   const adobe = preRender.indexOf('collectVisibleAdobeAnimations() {');
   const adobeEnd = preRender.indexOf('collectVisibleDecorations() {');

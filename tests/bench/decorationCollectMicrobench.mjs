@@ -126,7 +126,7 @@ export async function setupDecorationCollect(opts = {}) {
   const rng = mulberry32(opts.seed ?? 0xdec0c0);
 
   Layer.reset();
-  Layer.initializeFromConfig(opts.customLayers ?? {}, { decals: {}, castedShadows: {}, entities: { ySorting: ySort }, lighting: {} }, true);
+  Layer.initializeFromConfig(opts.customLayers ?? {}, { decals: {}, castedShadows: {}, entities: { ySort: ySort }, lighting: {} }, true);
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
 
   if (kernel) {

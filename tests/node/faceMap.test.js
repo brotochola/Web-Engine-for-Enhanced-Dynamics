@@ -374,7 +374,7 @@ test('a sprite\'s normals mirror with a negative scale and turn with its rotatio
   assert.match(vert, /vNormalTurn = vec4\(isShear \? 1\.0 : c, isShear \? 0\.0 : s, aInstScale\.x < 0\.0 \? -1\.0 : 1\.0, aInstScale\.y < 0\.0 \? -1\.0 : 1\.0\);/);
   const frag = faceFragmentGlsl(shader('faceMap.frag.glsl'), { gbuf: true });
   assert.match(frag, /vec3 n = turnNormal\(sobel \? heightNormal\(tc, zm\) : twinStoredNormal\(m, tc\)\);/, 'the map\'s normal and the Sobel\'s alike');
-  assert.match(frag, /vec3 n = turnNormal\(TWIN_NORMALS \? twinStoredNormal\(m, tc\) : heightNormal\(tc, twinZ\(m\)\)\);/, 'without words too');
+  assert.match(frag, /vec3 n = turnNormal\(twinStoredNormal\(m, tc\)\);/, 'without words too');
   for (const name of ['instancedSprite.wgsl']) {
     const w = faceMapWgsl(shader(name), { gbuf: true });
     assert.match(w, /@location\(13\) @interpolate\(flat\) vNormalTurn: vec4<f32>,/, name);
@@ -417,7 +417,7 @@ test('a frame without heights takes its surface\'s height in the G-buffer, depth
     assert.equal(w.split('/ uniforms.uFaceSpace.x').length - 1, 3, `${name}: no other card height that divides by heightScaleY`);
     assert.ok(!faceMapWgsl(shader(name), { gbuf: false }).includes('in.vFootY - in.vWorld.y'), `${name}: without words, as it was`);
   }
-  assert.match(frag, /bool sobel = \(normals == 2u \|\| !TWIN_NORMALS\) && \(twinHeights\(vMapsWin\) \|\| twinRelief\(vMapsWin\)\);/);
+  assert.match(frag, /bool sobel = normals == 2u && \(twinHeights\(vMapsWin\) \|\| twinRelief\(vMapsWin\)\);/);
   const depth = pixelDepthFragment(shader('instancedSprite.frag.glsl'), { gbuf: true });
   assert.match(depth, /if \(twinPresent\(md\) && twinHeights\(vMapsWin\) && !glow\) \{\s*floorY = /);
   assert.match(pixelDepthWgsl(shader('instancedSprite.wgsl'), { gbuf: true }), /if \(twinPresent\(md\) && twinHeights\(in\.vMapsWin\) && !glow\)/);

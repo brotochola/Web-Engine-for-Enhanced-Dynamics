@@ -22,7 +22,7 @@ import { SWAY_IMPULSE, SWAY_LOOP } from '../../src/util/decorationSway.js';
 import { MAX_POOL_SLOTS } from '../../src/util/poolSlotWidth.js';
 import { publishedListBytes } from '../../src/util/publishedList.js';
 import { alignToLine, SWAY_LIST_CAP } from '../../src/util/wasmMemoryMap.js';
-import { TRIG_IMPULSE, TRIG_IMPULSE_U32 } from '../../src/workers/decorationSwayClient.js';
+import { bindDecorationSway, TRIG_IMPULSE, TRIG_IMPULSE_U32 } from '../../src/workers/decorationSwayClient.js';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { buildPoolScene } from '../helpers/poolScene.mjs';
@@ -32,12 +32,12 @@ const D = DecorationComponent;
 const K = 100;
 
 /** A particle worker on the scene's decoration buffers, as sceneWorkerBootstrap hands them over. */
-async function bootWorker(scene, wasm = {}) {
+async function bootWorker(scene, double = false) {
   const b = scene.buffers;
   const n = scene.config.decoration.maxDecorations;
   const worker = await loadWorker('particleWorker.js', 'particleWorker');
   await initWorker(worker, {
-    config: { ...scene.config, wasm: { ...scene.config.wasm, ...wasm } },
+    config: { ...scene.config },
     globalEntityCount: scene.totalEntityCount,
     buffers: {
       componentData: { DecorationComponent: b.componentData.DecorationComponent },
@@ -57,6 +57,8 @@ async function bootWorker(scene, wasm = {}) {
       renderQueueLayout: scene.renderQueueMemory.layout,
     },
   });
+  // The double sway (the JS sway's bits) bound in the float32 one's place, as the oracle.
+  if (double) worker._swayWasm = await bindDecorationSway(scene.renderQueueMemory.memory, scene.renderQueueMemory.layout.sway, { f32: false });
   return worker;
 }
 
@@ -144,7 +146,7 @@ test('200 000 decorations: 32-bit slots through the pool, the hash, attachments,
   for (let i = 0; i < n; i++) assert.equal(inList[i], i % 3 === 0 || i === far ? 0 : 1, `slot ${i} in the active list`);
 
   // The particle worker on these buffers: 32-bit views, a visible list past 65 535, the _u32 sway.
-  const worker = await bootWorker(scene, { decorationSwayF32: false });
+  const worker = await bootWorker(scene, true);
   assert.ok(worker._activeDecorationSnapshot instanceof Uint32Array);
   assert.ok(worker.visibleDecorationsData instanceof Uint32Array && worker.activeDecorationsData instanceof Uint32Array);
   const bound = worker._swayWasm;

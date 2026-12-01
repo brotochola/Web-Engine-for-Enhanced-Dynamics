@@ -30,7 +30,7 @@ test('Sun.angle turns the shadows: their direction is the sun bearing turned hal
   for (const angle of [0, 45, 90, 200, 315]) {
     Sun.angle = angle;
     Sun.publish();
-    const t = (angle / 360) * Math.PI * 2 + Sun.shadowAngleOffset;
+    const t = (angle / 360) * Math.PI * 2 + (Sun.shadowAngleOffset * Math.PI) / 180;
     assert.ok(Math.abs(w.dirX() + Math.cos(t)) < 1e-5, `dir x at ${angle}`);
     assert.ok(Math.abs(w.dirY() + Math.sin(t)) < 1e-5, `dir y at ${angle}`);
   }
@@ -56,22 +56,34 @@ test('Sun.elevation and shadowMaxLengthRatio set the shadows\' length: 1 / tan(e
   assert.ok(Math.abs(w.ratio() - Math.sqrt(3)) < 1e-6, 'the cap\'s setter recomputes it');
 });
 
-test('Sun.shadowAngleOffset turns the shadows too', () => {
+test('Sun.shadowAngleOffset is in degrees: 180 and 0 give the shadows π and 0 radians gave, 90 turns them a quarter turn', () => {
   const w = boot();
+  assert.equal(SUN_DEFAULTS.shadowAngleOffset, 180, 'the default is the southern path');
+  assert.equal(Sun.shadowAngleOffset, 180);
   Sun.angle = 90;
-  Sun.shadowAngleOffset = 0;
-  Sun.publish();
-  const x0 = w.dirX();
-  const y0 = w.dirY();
-  Sun.shadowAngleOffset = Math.PI;
-  Sun.publish();
-  assert.ok(Math.abs(w.dirX() + x0) < 1e-5 && Math.abs(w.dirY() + y0) < 1e-5, 'a half turn of offset flips the shadows');
+  const shadows = (offset) => {
+    Sun.shadowAngleOffset = offset;
+    Sun.publish();
+    return [w.dirX(), w.dirY()];
+  };
+  const bearing = (Math.PI * 2 * 90) / 360;
+  // Shadow direction = -(cos, sin) of the sun's bearing turned by the offset: what an offset of 0 and of π radians gave.
+  const [x0, y0] = shadows(0);
+  assert.ok(Math.abs(x0 + Math.cos(bearing)) < 1e-5 && Math.abs(y0 + Math.sin(bearing)) < 1e-5, '0: the sun on the camera side');
+  const [x180, y180] = shadows(180);
+  assert.ok(Math.abs(x180 + Math.cos(bearing + Math.PI)) < 1e-5 && Math.abs(y180 + Math.sin(bearing + Math.PI)) < 1e-5, '180: half a turn');
+  assert.ok(Math.abs(x180 + x0) < 1e-5 && Math.abs(y180 + y0) < 1e-5, 'a half turn flips the shadows');
+  const [x90, y90] = shadows(90);
+  // A quarter turn of the offset turns the shadows a quarter turn: (x, y) -> (-y, x).
+  assert.ok(Math.abs(x90 + y0) < 1e-5 && Math.abs(y90 - x0) < 1e-5, '90: a quarter turn');
+  const [x450, y450] = shadows(450);
+  assert.ok(Math.abs(x450 - x90) < 1e-5 && Math.abs(y450 - y90) < 1e-5, 'continuous: any number, a full turn more is the same');
 });
 
 test('setTimeOfDay still derives the same shadows as before (angle, elevation, then one update)', () => {
   const w = boot(15);
   const angle = ((15 / 24 - 0.25) * 360 + 360) % 360;
-  const t = (angle / 360) * Math.PI * 2 + Sun.shadowAngleOffset;
+  const t = (angle / 360) * Math.PI * 2 + (Sun.shadowAngleOffset * Math.PI) / 180;
   assert.ok(Math.abs(Sun.angle - angle) < 1e-4);
   assert.ok(Math.abs(w.dirX() + Math.cos(t)) < 1e-5);
   assert.ok(Math.abs(w.dirY() + Math.sin(t)) < 1e-5);

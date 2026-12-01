@@ -33,8 +33,7 @@ function queryNumber(key, fallback) {
 
 export const WALLS = queryNumber('walls', 0) === 1;
 export const GROUND_SCALE_Y = queryNumber('groundScaleY', 1);
-// `?backend=auto` (DX-BACKENDAUTO): WebGPU where the browser gives an adapter, WebGL otherwise.
-export const BACKEND = ['webgpu', 'auto'].includes(query('backend')) ? query('backend') : 'webgl';
+export const BACKEND = query('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 export const GLOW_MODE = query('glowMode') === 'add' ? 'add' : 'sorted';
 export const AMBIENT = queryNumber('ambient', 0.05);
 export const OUTLINE = query('outline') === '1';
@@ -93,7 +92,7 @@ export class LightGalleryScene extends Scene {
     preRender: { noLimitFPS: false },
     layers: {
       ground: { kind: LAYER_KIND.TILING, texture: 'ground', tileScale: 1, parallax: 1, zIndex: 0 },
-      glows: { zIndex: 4, blendMode: BLEND_MODES.ADD, ySorting: false },
+      glows: { zIndex: 4, blendMode: BLEND_MODES.ADD, ySort: false },
       // ?outline=1 (DX-GBUFSHADER): a SCREEN pass that draws each entity's outline from the G-buffer's ids map.
       ...(OUTLINE ? { outline: { kind: LAYER_KIND.SCREEN, zIndex: 100, shader: { fragment: 'galleryOutline' } } } : {}),
     },
@@ -104,7 +103,7 @@ export class LightGalleryScene extends Scene {
       walls: WALLS,
       baseAmbient: AMBIENT,
       maxLights: 32,
-      shadowsEnabled: true,
+      shadows: true,
       lightGlow: GLOW_MODE,
       ...(Number.isFinite(GLOW_RES) ? { lightGlowResolution: GLOW_RES } : {}),
       maxShadowCastingLights: 16,

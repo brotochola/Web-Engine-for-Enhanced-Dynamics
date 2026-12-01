@@ -186,7 +186,7 @@ export class BlastforgeScene extends Scene {
     layers: {
       [GROUND_LAYER]: groundLayer({ worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT }),
       ...explosionLayers({ pixelZoom: PIXEL_ZOOM, palette: PRESET_LIST[0].palette }),
-      [GUIDE_LAYER]: { zIndex: 5, maxItems: 1, ySorting: false },
+      [GUIDE_LAYER]: { zIndex: 5, maxItems: 1, ySort: false },
     },
   };
 

@@ -92,7 +92,7 @@ export class LpcCrowdScene extends Scene {
           lighting: {
             enabled: true,
             baseAmbient: 0.12,
-            shadowsEnabled: true,
+            shadows: true,
             maxLights: 16,
             maxShadowCastingLights: 8,
             maxShadowsPerLight: 64,
@@ -106,9 +106,6 @@ export class LpcCrowdScene extends Scene {
     preRender: {
       ...(KEYED ? { packGpuSprites: 'pixi', sortSprites: 'pixi' } : {}),
       ...(PACK_PRERENDER ? { packGpuSprites: 'preRender', sortSprites: 'preRender' } : {}),
-      // ?variety=: a character's piece tables take about 0.53 to 0.63 MB of the render-queue memory (the 4 MB default
-      // holds about 7 characters).
-      ...(VARIETY > 1 ? { adobeTablesMB: Math.ceil(VARIETY * 0.7) + 2 } : {}),
     },
   };
 

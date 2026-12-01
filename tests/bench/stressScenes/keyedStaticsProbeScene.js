@@ -61,11 +61,11 @@ export class KeyedStaticsProbeScene extends Scene {
       backend: 'webgl',
       noLimitFPS: false,
       ySort: true,
-      autoGenerateMipmaps: false,
+      mipmaps: false,
       ...(INDEXED ? {} : { indexedSprites: false }),
       ...(POSES_BY_ROW ? {} : { keyedPosesByRow: false }),
     },
-    preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi', backpressure: true },
+    preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi' },
     lighting: { enabled: false },
   };
 

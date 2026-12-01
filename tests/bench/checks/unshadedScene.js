@@ -36,7 +36,7 @@ export class UnshadedScene extends Scene {
   static config = checkConfig({
     lighting: {
       baseAmbient: L.ambient,
-      shadowsEnabled: false,
+      shadows: false,
       // spriteRenderer.unshaded works where the sprites carry their G-buffer words: no maps or shadow maps here.
       unshaded: true,
       sun: { enabled: false },

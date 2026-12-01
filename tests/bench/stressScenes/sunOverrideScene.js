@@ -51,7 +51,7 @@ export class SunOverrideScene extends Scene {
       sun: {
         enabled: true,
         startHour: HOUR,
-        dayCycle: { enabled: true, speed: 1, dayDurationMinutes: 1440 },
+        dayCycle: { enabled: true, dayDurationMinutes: 1440 },
       },
     },
   };

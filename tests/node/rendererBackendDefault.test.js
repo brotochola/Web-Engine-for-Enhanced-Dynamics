@@ -39,14 +39,14 @@ test('unset is null in the defaults and through the config check, a compute laye
   assert.equal(assertSceneRendererConfig({ renderer: { backend: null }, layers: { fire: { shader: { compute: 'sim' } } } }), null);
 });
 
-test('explicit values keep their meanings: webgl with a compute layer throws, webgpu and auto pass', () => {
+test('explicit values keep their meanings: webgl with a compute layer throws, and webgpu pass', () => {
   const compute = { fire: { shader: { fragment: 'fireLook', compute: 'fireSim' } } };
   assert.throws(() => assertSceneRendererConfig({ renderer: { backend: 'webgl' }, layers: compute }),
     /Layer "fire" uses a compute shader, which requires WebGPU/);
   assert.equal(assertSceneRendererConfig({ renderer: { backend: 'webgpu' }, layers: compute }), 'webgpu');
-  assert.equal(assertSceneRendererConfig({ renderer: { backend: 'auto' }, layers: compute }), 'auto');
+  assert.throws(() => normalizeRendererBackend('auto'), /must be "webgl" or "webgpu"/);
   assert.equal(assertSceneRendererConfig({ renderer: { backend: 'webgl' } }), 'webgl');
-  assert.throws(() => normalizeRendererBackend('opengl'), /must be "webgl", "webgpu" or "auto"/);
+  assert.throws(() => normalizeRendererBackend('opengl'), /must be "webgl" or "webgpu"/);
 });
 
 test('unset without a compute layer or a WGSL-only look: WebGL, nothing said', async () => {
@@ -56,10 +56,10 @@ test('unset without a compute layer or a WGSL-only look: WebGL, nothing said', a
   const looks = {
     water: { shader: { fragment: 'waterLook' } },
     glow: { shader: { fragment: { webgl: '/a.frag', webgpu: '/a.wgsl' } } },
-    fog: { shader: { fragment: '/fog.frag' } },
+    fog: { shader: { fragment: 'fogLook' } },
     bloom: { shader: { passes: [{ fragment: 'rows' }, { fragment: 'columns' }] } },
   };
-  const assets = { waterLook: { webgl: '/w.frag', webgpu: '/w.wgsl' }, rows: '/rows.frag', columns: { webgl: '/c.frag', webgpu: '/c.wgsl' } };
+  const assets = { waterLook: { webgl: '/w.frag', webgpu: '/w.wgsl' }, fogLook: '/fog.frag', rows: '/rows.frag', columns: { webgl: '/c.frag', webgpu: '/c.wgsl' } };
   assert.equal(await resolveDefaultRendererBackend({ layers: looks }, assets, e), 'webgl', 'looks with a GLSL version');
   assert.deepEqual(lines, []);
 });
@@ -74,12 +74,12 @@ test('unset with a compute layer: WebGPU, one line naming the layer', async () =
 test('unset with a WGSL-only look: WebGPU, one line naming the layer; by path, by map, by source', async () => {
   const cases = [
     [{ heat: { shader: { fragment: 'heatLook' } } }, { heatLook: '/heat.wgsl' }, {}],
-    [{ heat: { shader: { fragment: '/heat.wgsl?v=2' } } }, {}, {}],
+    [{ heat: { shader: { fragment: 'heatLook' } } }, { heatLook: '/heat.wgsl?v=2' }, {}],
     [{ heat: { shader: { fragment: 'heatLook' } } }, { heatLook: { webgpu: '/heat.wgsl' } }, {}],
     [{ heat: { shader: { fragment: { webgpu: '/heat.wgsl' } } } }, {}, {}],
-    [{ heat: { shader: { fragment: '/heat' } } }, {}, { '/heat': WGSL_LOOK }],
-    [{ fog: { shader: { fragment: '/fog.frag' } }, heat: { shader: { passes: [{ fragment: 'rows' }, { fragment: '/heat.wgsl' }] } } },
-      { rows: '/rows.frag' }, {}],
+    [{ heat: { shader: { fragment: 'heatLook' } } }, { heatLook: '/heat' }, { '/heat': WGSL_LOOK }],
+    [{ fog: { shader: { fragment: 'fogLook' } }, heat: { shader: { passes: [{ fragment: 'rows' }, { fragment: 'heatLook' }] } } },
+      { rows: '/rows.frag', fogLook: '/fog.frag', heatLook: '/heat.wgsl' }, {}],
   ];
   for (const [layers, assets, sources] of cases) {
     const { env: e, lines } = env(sources);
@@ -88,15 +88,18 @@ test('unset with a WGSL-only look: WebGPU, one line naming the layer; by path, b
   }
 });
 
-test('a look path that names no dialect is told by its source: GLSL, or one that cannot be read, stays on WebGL', async () => {
+test('an asset whose path names no dialect is told by its source: GLSL, or one that cannot be read, stays on WebGL', async () => {
   const { env: e, lines, fetched } = env({ '/look': GLSL_LOOK });
-  assert.equal(await resolveDefaultRendererBackend({ layers: { a: { shader: { fragment: '/look' } } } }, {}, e), 'webgl');
+  assert.equal(await resolveDefaultRendererBackend({ layers: { a: { shader: { fragment: 'look' } } } }, { look: '/look' }, e), 'webgl');
   assert.deepEqual(fetched, ['/look']);
-  assert.equal(await resolveDefaultRendererBackend({ layers: { a: { shader: { fragment: '/missing' } } } }, {}, e), 'webgl',
+  assert.equal(await resolveDefaultRendererBackend({ layers: { a: { shader: { fragment: 'missing' } } } }, { missing: '/missing' }, e), 'webgl',
     'the load names the missing shader later');
+  // A string that names no asset is not read at all: the load fails naming it (errorLookMissing).
+  assert.equal(await resolveDefaultRendererBackend({ layers: { a: { shader: { fragment: '/not-an-asset.wgsl' } } } }, {}, e), 'webgl');
+  assert.deepEqual(fetched, ['/look', '/missing']);
   assert.deepEqual(lines, []);
   const { env: paths, fetched: none } = env();
-  await resolveDefaultRendererBackend({ layers: { a: { shader: { fragment: '/a.wgsl' } }, b: { shader: { fragment: '/b.frag' } } } }, {}, paths);
+  await resolveDefaultRendererBackend({ layers: { a: { shader: { fragment: 'a' } }, b: { shader: { fragment: 'b' } } } }, { a: '/a.wgsl', b: '/b.frag' }, paths);
   assert.deepEqual(none, [], 'a path that names its dialect is not fetched');
 });
 

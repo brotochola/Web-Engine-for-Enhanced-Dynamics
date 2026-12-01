@@ -21,7 +21,7 @@ const FIXTURE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../f
 export function loadAtlasRects(rects = Infinity) {
   const d = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
   const n = Math.min(d.sizes.length >> 1, rects);
-  return { width: d.width, height: d.height, padding: d.padding, heuristic: d.heuristic, sizes: d.sizes.slice(0, n * 2), count: n };
+  return { width: d.width, height: d.height, padding: d.padding, sizes: d.sizes.slice(0, n * 2), count: n };
 }
 
 /** Packs `data` with `Packer`; returns placements [x, y, …] (-1 where a rectangle did not fit) and the free list's peak. */
@@ -30,7 +30,7 @@ export function packAtlasRects(Packer, data, count = data.count) {
   const placed = new Int32Array(count * 2);
   let peak = 0;
   for (let i = 0; i < count; i++) {
-    const r = packer.insert(data.sizes[2 * i], data.sizes[2 * i + 1], data.heuristic);
+    const r = packer.insert(data.sizes[2 * i], data.sizes[2 * i + 1]);
     placed[2 * i] = r ? r.x : -1;
     placed[2 * i + 1] = r ? r.y : -1;
     if (packer.freeRects.length > peak) peak = packer.freeRects.length;

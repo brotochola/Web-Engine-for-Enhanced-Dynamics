@@ -8,7 +8,6 @@
 //   ?keyed=0          Pixi does not pack the sprites (the default packs them: keyed frames, where the GPU expands)
 //   ?lit=1            lit and still: a fixed low sun and 4 lamps cast the characters' shadows (each root a ShadowCaster)
 //                     over a grass floor; without it the lighting is off, as before
-//   ?keyedCasters=0   with ?lit=1: lighting.keyedCasters off, full caster rows (piece roots then expand on the CPU)
 //   ?zoom=<z>         the camera's zoom (default 1); the world grows with a grid wider than 4000 x 2250, so a timed
 //                     run of thousands of characters at a far zoom keeps each one on screen
 import WEED from '/src/index.js';
@@ -19,7 +18,6 @@ const COUNT = Math.min(Math.max(parseInt(WEED.params?.get('characters') ?? '', 1
 const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 const KEYED = WEED.params?.get('keyed') !== '0';
 const LIT = WEED.params?.get('lit') === '1';
-const KEYED_CASTERS = WEED.params?.get('keyedCasters') !== '0';
 const ZOOM = Math.min(Math.max(parseFloat(WEED.params?.get('zoom') ?? '') || 1, 0.02), 4);
 const COLS = Math.ceil(Math.sqrt((COUNT * 16) / 9));
 const SPACING = 110;
@@ -91,11 +89,10 @@ export class AdobePieceCaptureScene extends Scene {
           lighting: {
             enabled: true,
             baseAmbient: 0.12,
-            shadowsEnabled: true,
+            shadows: true,
             maxLights: 16,
             maxShadowCastingLights: 8,
             maxShadowsPerLight: 64,
-            ...(KEYED_CASTERS ? {} : { keyedCasters: false }),
             sun: {
               enabled: true, angle: SUN_ANGLE, elevation: SUN_ELEVATION, intensity: 0.45, color: 0xfff4e0,
               shadowAlpha: 0.75, dayCycle: { enabled: false },

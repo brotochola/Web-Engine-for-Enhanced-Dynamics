@@ -126,7 +126,7 @@ export class BadPiggiesScene extends Scene {
         resolution: 0.5,
         scaleMode: LAYER_SCALE_MODE.LINEAR,
         maxItems: 8000,
-        ySorting: false,
+        ySort: false,
         // shader: {
         //   // fragment: 'metaball',
         //   containerBlend: BLEND_MODES.ADD,
@@ -146,7 +146,7 @@ export class BadPiggiesScene extends Scene {
         resolution: 1,
         scaleMode: LAYER_SCALE_MODE.LINEAR,
         maxItems: 0,
-        ySorting: false,
+        ySort: false,
         shader: {
           fragment: 'dulceDeLeche',
           containerBlend: BLEND_MODES.ADD,
@@ -172,7 +172,7 @@ export class BadPiggiesScene extends Scene {
         resolution: 0.5,
         scaleMode: LAYER_SCALE_MODE.LINEAR,
         maxItems: 8000,
-        ySorting: false,
+        ySort: false,
         shader: {
           fragment: 'fireBlob',
           containerBlend: BLEND_MODES.ADD,

@@ -349,7 +349,7 @@ export class PixiLighting {
     }
     if (this.worker._selfShadowOn && facesOn) {
       // A step of 4 floor px, 6 steps, 3 px of bias (plus a quarter of the distance): src/shaders/lightingBasic.frag.glsl.
-      // E-423: the DDA (lighting.selfShadowMarch 'dda') walks to the same reach, 4 x (6 + 1), with the same bias.
+      // E-423: the DDA (lighting.selfShadowMarch 'everyCell') walks to the same reach, 4 x (6 + 1), with the same bias.
       lightingResources.uniforms.uSelfShadow = { value: new Float32Array([4, 6, 3, 0]), type: 'vec4<f32>' };
     }
     if (this.worker._lampMapOn) {
@@ -834,8 +834,7 @@ export class PixiLighting {
   _updateLightTiles(u, count) {
     const t = this.lightTiles;
     const rowAlign = this.worker._useWebGpu ? 64 : 1;
-    const tile = this.worker._lightCullingTileSize;
-    if (layoutLightTiles(t, u.uViewport[0] | 0, u.uViewport[1] | 0, this.worker.maxLights | 0, rowAlign, tile)) {
+    if (layoutLightTiles(t, u.uViewport[0] | 0, u.uViewport[1] | 0, this.worker.maxLights | 0, rowAlign)) {
       this.lightTilesMade = false;
     }
     const cam = t.cam;
@@ -1157,7 +1156,7 @@ export class PixiLighting {
     const entities = Transform.x ? Transform.x.length : 0;
     // OL-10: pre-render signs a frame's rows (its lamps in order, each row's inputs). The same signature as the rows
     // last sent up: the same lamps hold the same rows, the texture has them and the lamps' tags stand. A second word
-    // of 0 is no signature (a lamp moved, or lighting.wallCache is off).
+    // of 0 is no signature (a lamp moved).
     const sigLo = buf.header[this.wallSignatureAt];
     const sigHi = buf.header[this.wallSignatureAt + 1];
     if (sigHi !== 0 && sigLo === this.wallSentLo && sigHi === this.wallSentHi && this.wallRowOf.length === entities) {
@@ -1266,7 +1265,7 @@ export class PixiLighting {
 
   /**
    * DX-FACES: what each pixel of this frame is, in painter order, for the light pass. DX-GBUF: and, with the ids map, what
-   * entity covers it, in a pass of its own over the same instances (lighting.gbuffer 'pass').
+   * entity covers it, both in one pass with two colour targets (ensureGbufTarget).
    */
   _renderFaceMap() {
     const batch = this.worker.entitiesBatch;
@@ -1294,9 +1293,9 @@ export class PixiLighting {
     opts.transform = this.faceRtTransform;
     // N-272: drawn inside the edge ring (the clear still clears the whole target, the ring with it).
     opts.frame = this.faceRtFrame;
-    const mrt = this.worker._gbufMrt && this.faceIdsRT !== null ? this.ensureGbufTarget() : null;
-    if (mrt !== null) {
-      // DX-GBUF (lighting.gbuffer 'mrt'): both targets in this one pass. E-378: its texels decide its programs.
+    if (this.faceIdsRT !== null) {
+      const mrt = this.ensureGbufTarget();
+      // DX-GBUF (MRT): both targets in this one pass. E-378: its texels decide its programs.
       const texels = this.faceRT.source.pixelWidth * this.faceRT.source.pixelHeight;
       const both = batch !== null ? batch.gbufMesh(this.worker._heightScaleY, this.worker._groundScaleY || 1, maps, texels) : null;
       opts.container = both !== null && batch.mesh.visible ? both : this.worker._rtEmptyContainer;
@@ -1307,13 +1306,6 @@ export class PixiLighting {
       return;
     }
     this.worker._submitRender(opts);
-    if (this.faceIdsRT !== null) {
-      const ids = batch !== null ? batch.idsMesh(this.worker._heightScaleY, this.worker._groundScaleY || 1, maps) : null;
-      opts.container = ids !== null && batch.mesh.visible ? ids : this.worker._rtEmptyContainer;
-      opts.target = this.faceIdsRT;
-      this.worker._submitRender(opts);
-      this.worker._gpuPassesThisFrame++;
-    }
     opts.transform = null;
     opts.frame = null;
   }
@@ -1336,9 +1328,14 @@ export class PixiLighting {
   }
 
   /**
-   * DX-GBUF (lighting.gbuffer 'mrt'): the render target whose colour targets are the face map and the entity ids map (Pixi's
-   * RenderTarget, its class the canvas's target's: the bundle exports none), for the G-buffer's one pass; null where it
-   * cannot be made (the passes then draw a target each).
+   * DX-GBUF (MRT): the render target whose colour targets are the face map and the entity ids map (Pixi's
+   * RenderTarget, its class the canvas's target's: the bundle exports none), for the G-buffer's one pass. There is no pass
+   * a target: where the renderer cannot make it the scene fails, naming what is missing. On WebGL 2 that needs drawBuffers
+   * (core: MAX_DRAW_BUFFERS is at least 4) and two RGBA8 colour attachments of one size (colour-renderable in the core
+   * spec; faceRT and faceIdsRT are made together at the light pass's size); on WebGPU maxColorAttachments (at least 8)
+   * and rgba8unorm, renderable everywhere. No GPU the engine runs on lacks them: only a renderer that does not expose
+   * Pixi's RenderTarget class (a Pixi that is not the bundled one) can fail here.
+   * @returns {object}
    */
   ensureGbufTarget() {
     // N-274: with pixel depth the one pass tests and writes depth: a target with a depth attachment, made again if that changed.
@@ -1347,8 +1344,11 @@ export class PixiLighting {
     if (this.gbufTarget !== null) this.releaseGbufTarget();
     const RenderTargetClass = this.worker.pixiApp?.renderer?.view?.renderTarget?.constructor;
     if (typeof RenderTargetClass !== 'function' || this.faceRT === null || this.faceIdsRT === null) {
-      this.worker._gbufMrt = false;
-      return null;
+      throw new Error(
+        'WeedJS: the light pass draws the face map and the entity ids map in one pass with two colour targets (WebGL 2 '
+        + 'drawBuffers, or two WebGPU colour attachments), and this renderer cannot make a render target with two colour '
+        + 'textures: Pixi\'s RenderTarget class is not reachable from the canvas\'s target (or the two maps are not made).'
+      );
     }
     this.gbufTarget = new RenderTargetClass({
       colorTextures: [this.faceRT, this.faceIdsRT], depthStencilTexture: depth, label: 'weed-gbuffer',

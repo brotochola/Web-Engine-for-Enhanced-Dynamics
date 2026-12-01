@@ -18,7 +18,7 @@ import {
 import { packInstancedRows } from '../reference/gpuPackJs.mjs';
 
 test('gpuQueue SAB views round-trip header and packed rows', () => {
-  const lighting = { enabled: true, shadowsEnabled: true, maxLights: 4, maxShadowCastingLights: 2, maxShadowsPerLight: 3, maxShadowsPerEntity: 1 };
+  const lighting = { enabled: true, shadows: true, maxLights: 4, maxShadowCastingLights: 2, maxShadowsPerLight: 3, maxShadowsPerEntity: 1 };
   const caps = gpuQueueCaps(8, lighting);
   assert.equal(caps.maxSprites, 8);
   assert.ok(caps.maxStamp >= 2);

@@ -2,14 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { applyParticleEase } from '../../src/util/particleTween.js';
-import { PARTICLE_DEFAULTS, PARTICLE_EASE } from '../../src/util/configDefaults.js';
+import { EXPO_LUT_SIZE, PARTICLE_EASE } from '../../src/util/configDefaults.js';
 
 // E-59. applyParticleEase was split so TurboFan can inline it (its front now
 // uses literal case labels). This is the single-switch version it replaced,
 // written with the PARTICLE_EASE names: every id, in and out of range, must
 // give the same double, bit for bit.
 
-const EXPO_LUT_SIZE = PARTICLE_DEFAULTS.expoLutSize | 0;
 function buildExpoLut(fn) {
   const lut = new Float32Array(EXPO_LUT_SIZE + 1);
   for (let i = 0; i <= EXPO_LUT_SIZE; i++) lut[i] = fn(i / EXPO_LUT_SIZE);

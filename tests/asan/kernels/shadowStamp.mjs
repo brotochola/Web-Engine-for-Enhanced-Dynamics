@@ -533,7 +533,7 @@ export default {
   async groups(ctx) {
     const S = await imports(ctx);
     const quick = ctx.quick;
-    const lighting = { enabled: true, shadowsEnabled: true, maxShadowCastingLights: LIGHTS, maxShadowsPerLight: 64, maxShadowsPerEntity: PER_ENTITY, maxLights: 64 };
+    const lighting = { enabled: true, shadows: true, maxShadowCastingLights: LIGHTS, maxShadowsPerLight: 64, maxShadowsPerEntity: PER_ENTITY, maxLights: 64 };
     const caps = S.gql.gpuQueueCaps(MAX, lighting);
     const allCaps = S.gql.gpuQueueCaps(MAX, { ...lighting, maxShadowsPerLight: 0, maxShadowsPerEntity: 0 });
     const groups = [];

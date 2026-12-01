@@ -38,12 +38,12 @@ export const RENDER_VIEWS = Object.freeze([
   { id: RENDER_VIEW.FINAL, label: 'Final', needs: '' },
   { id: RENDER_VIEW.NORMALS, label: 'G-buffer normals', needs: 'a decoration with a normal, or sprites with normal or height maps' },
   { id: RENDER_VIEW.HEIGHT, label: 'G-buffer height', needs: 'a decoration with a normal, or sprites with height maps' },
-  { id: RENDER_VIEW.IDS, label: 'Entity ids', needs: 'the G-buffer, with lighting.selfShadow, lighting.shadowsEnabled or lighting.walls' },
+  { id: RENDER_VIEW.IDS, label: 'Entity ids', needs: 'the G-buffer, with lighting.selfShadow, lighting.shadows or lighting.walls' },
   { id: RENDER_VIEW.FLAGS, label: 'G-buffer flags', needs: 'the G-buffer (as the normals view)' },
   { id: RENDER_VIEW.LIGHT, label: 'Light buffer', needs: 'lighting.enabled' },
   { id: RENDER_VIEW.UNSHADED, label: 'Unshaded', needs: 'lighting.unshaded (or an unshaded sprite)' },
-  { id: RENDER_VIEW.SUN_MAP, label: 'Sun shadow map', needs: 'lighting.shadowsEnabled and a sun' },
-  { id: RENDER_VIEW.LAMP_MAP, label: 'Lamp shadow atlas', needs: 'lighting.shadowsEnabled and a lamp with castShadows' },
+  { id: RENDER_VIEW.SUN_MAP, label: 'Sun shadow map', needs: 'lighting.shadows and a sun' },
+  { id: RENDER_VIEW.LAMP_MAP, label: 'Lamp shadow atlas', needs: 'lighting.shadows and a lamp with castShadows' },
   { id: RENDER_VIEW.LIGHT_TILES, label: 'Light tiles', needs: 'the light pass by tiles (lighting.enabled; E-205)' },
 ]);
 
