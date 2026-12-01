@@ -193,7 +193,7 @@ import { PixiDecalTiles } from '../render/pixi/decalTiles.js';
 import { PixiScreenLayers } from '../render/pixi/screenLayers.js';
 import { layerIsVisible } from '../render/pixi/layerHelpers.js';
 import { packSpriteLayer } from '../render/packSpriteLayer.js';
-import { GPU_KEYED_ROW_WORDS, bindGpuPack } from '../render/gpuPackClient.js';
+import { GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, bindGpuPack } from '../render/gpuPackClient.js';
 import { createStaticsScatterGl, scatterPosesGl, scatterStaticsGl } from '../render/webgl/staticsScatterGl.js';
 import { poseBlockFloats } from '../render/spriteIndexed.js';
 import { AnimClipTable } from '../render/animClipTable.js';
@@ -2359,7 +2359,9 @@ class PixiRenderer extends AbstractWorker {
           ? maxItems * (GPU_INDEXED_SLOT_FLOATS + GPU_KEYED_ROW_WORDS + 3)
           : indexed ? maxItems * GPU_INDEXED_SLOT_FLOATS + gpuIndexedStaticRows(maxItems) * GPU_INDEXED_STATIC_FLOATS : 0)
         // E-201: a by-row keyed batch's pose texture data (four blocks).
-        + (keyed !== null && this._keyedPosesByRow ? poseBlockFloats(maxItems) * 4 : 0)),
+        + (keyed !== null && this._keyedPosesByRow ? poseBlockFloats(maxItems) * 4 : 0)
+        // DX-ONEPATH: a by-row keyed batch's pose records' copy for the scatter.
+        + (keyed !== null && this._keyedPosesByRow ? (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS : 0)),
     });
     // N-472: the opaque pass pays by this GPU's costs.
     this.entitiesBatch.setOpaqueKept(opaqueFragmentsKept(this._gpuClass, this._gpuVendor));
