@@ -57,6 +57,10 @@ const FIELDS = [
     // tint, alpha, texture, tile terms, row set and order). Unchanged across frames that only moved
     // poses, so Pixi can keep the statics it uploaded. 0: unknown (a layer queue), always rewrite.
     ['staticGen',   Uint32Array,            4,   1],
+    // Last: a u8 column anywhere past textureId would put two columns in one L1 set (E-113).
+    // DX-GPUANIM phase 6: the instances a keyed row the GPU expands takes (a piece root's: its clip's most layers), 0
+    // for a plain row. Written by the emit in a frame with piece roots expanded on the GPU, stale in any other.
+    ['pieces',      Uint8Array,             1,   0],
 ];
 
 /**

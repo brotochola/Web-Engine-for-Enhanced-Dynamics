@@ -129,6 +129,9 @@ enum {
   /* DX-GPUANIM phase 5: LpcAnimComponent's columns, in AA_ACTIVE..AA_TINT's order (0 without the component). */
   LP_ACTIVE, LP_START, LP_RATE, LP_LOOP, LP_ASSET, LP_CLIP,
   LP_SCALE_X, LP_SCALE_Y, LP_ANCHOR_X, LP_ANCHOR_Y, LP_ROT_C, LP_ROT_S, LP_ALPHA, LP_TINT,
+  /* DX-GPUANIM phase 6: the keyed queue's instance counts (0 unless the GPU expands piece roots), SpriteRenderer.active
+     and the roots' last emitted records. */
+  Q_PIECES, S_ACTIVE, ROOT_KEYED,
   SLOT_COUNT
 };
 
@@ -211,6 +214,11 @@ typedef struct {
      start, ground x and y as f32) and its LUT (u16, a slot's frame within its clip); 0 lengths for an Adobe asset. */
   uint32_t timingLen, timing, lutLen, lut;
 } AdobeAsset;
+/* DX-GPUANIM phase 6: the AdobeAsset words that were padding (its pad): the asset's first global piece clip
+   (pieceClipTable.js pieceClipBases) and its clips' most layers (u16, pieceClipMaxLayers). */
+#define PIECE_BASE 0
+#define MAX_LAYERS_LEN 1
+#define MAX_LAYERS 2
 _Static_assert(sizeof(AdobeAsset) == 176, "EMIT_ADOBE_ASSET_BYTES");
 /* animationClips.js CLIP_TIMING_WORDS: a clip's timing row. */
 #define CLIP_TIMING_WORDS 6u
@@ -343,6 +351,12 @@ typedef struct {
   uint32_t clockNow;
   /* DX-GPUANIM phase 4: the keyed queue's record columns (0 elsewhere). */
   uint32_t *qAnimStart, *qAnimWord;
+  /* DX-GPUANIM phase 6: with qPieces, a piece root is one row (adobe_root) and qPieces holds each row's instances
+     (0: a plain row); rootKeyed, ROOT_KEYED_WORDS u32 an entity; pieceInstances, the roots' instances this emit. */
+  uint8_t *qPieces;
+  const uint8_t *sActive;
+  uint32_t *rootKeyed;
+  uint32_t pieceInstances;
   uint16_t *aLastTex;
   const int32_t *proxy;
   uint32_t nSheets;
@@ -454,6 +468,10 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->clockNow = t[CLOCK_NOW];
   e->qAnimStart = PTR(uint32_t, Q_ANIM_START);
   e->qAnimWord = PTR(uint32_t, Q_ANIM_WORD);
+  e->qPieces = PTR(uint8_t, Q_PIECES);
+  e->sActive = PTR(uint8_t, S_ACTIVE);
+  e->rootKeyed = PTR(uint32_t, ROOT_KEYED);
+  e->pieceInstances = 0;
   e->aLastTex = PTR(uint16_t, A_LAST_TEX);
   e->proxy = PTR(const int32_t, T_PROXY);
   e->nSheets = t[T_SHEETS];
@@ -504,6 +522,7 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->kFrame = t[K_FRAME];
   e->kSince = t[K_SINCE];
   e->kAll = e->kSince == 0;
+  if (!e->qKey || !e->qAnimStart || !e->qAnimWord || !e->rootKeyed) e->qPieces = 0;
   e->kSkip = t[K_SKIP];
   e->warns = PTR(uint32_t, R_WARNS);
   piece_cols(&e->aa, t, AA_ACTIVE);
@@ -1251,6 +1270,58 @@ INLINE int32_t adobe_frame(const AdobeAsset *as, uint32_t clip, uint32_t units, 
   return (int32_t)sprite_frame(units, loop, (uint32_t)frameCount);
 }
 
+/* DX-GPUANIM phase 6: the bit of a record's word 4 that makes it a piece root's (animRecord.js ANIM_PIECE: a sprite's
+   start stays under 2^30), the most instances a root row takes (qPieces is a u8), and a root's record of what it last
+   emitted: its two record words, its scale, alpha, tint and anchor, and the queue frame it was last emitted in as one
+   row. That frame is the root's own, not K_CHANGE's third word: a sprite row of the entity reads that one to see its
+   slot held something else (it enters the view), and a root row reads this one, so a slot passed between a root and a
+   sprite goes in full either way, in the frame it changes hands. */
+#define ANIM_PIECE 0x80000000u
+#define PIECE_ROOT_MAX_LAYERS 255u
+#define ROOT_KEYED_WORDS 9
+
+/* The key of root row `out` of entity idx (its statics written), with its marks. A root's component columns change
+   without a keyed flag (play, a column written directly), so its statics and record are compared with the last ones
+   emitted; SpriteRenderer's flags, which its setters raise, are taken too. A record that alone changed marks its words
+   (E-189's texture update); sprite_row's rules otherwise. */
+INLINE uint32_t root_key(const Emit *e, int32_t idx, uint32_t out) {
+  uint32_t changed = 0;
+  uint32_t recordMoved = 0;
+  if (e->sKeyedDirty && e->sKeyedDirty[idx]) {
+    const uint32_t d = __atomic_exchange_n(&e->sKeyedDirty[idx], (uint8_t)0, __ATOMIC_SEQ_CST);
+    changed = (d & (KEYED_DIRTY_STATICS | KEYED_DIRTY_LATE)) != 0;
+    recordMoved = (d & KEYED_DIRTY_TEXTURE) != 0;
+  }
+  union { float f; uint32_t u; } sx = {e->qScaleX[out]}, sy = {e->qScaleY[out]}, al = {e->qAlpha[out]},
+                                 ax = {e->qAnchorX[out]}, ay = {e->qAnchorY[out]};
+  uint32_t *r = e->rootKeyed + (uint32_t)idx * ROOT_KEYED_WORDS;
+  const uint32_t w4 = e->qAnimStart[out];
+  const uint32_t w6 = e->qAnimWord[out];
+  const uint32_t tint = e->qTint[out];
+  recordMoved |= (r[0] != w4) | (r[1] != w6);
+  changed |= (r[1] == 0u) | (r[2] != sx.u) | (r[3] != sy.u) | (r[4] != al.u) | (r[5] != tint) | (r[6] != ax.u) | (r[7] != ay.u);
+  r[0] = w4;
+  r[1] = w6;
+  r[2] = sx.u;
+  r[3] = sy.u;
+  r[4] = al.u;
+  r[5] = tint;
+  r[6] = ax.u;
+  r[7] = ay.u;
+  const uint32_t seen = r[8];
+  r[8] = e->kFrame;
+  uint32_t full = changed;
+  uint32_t recordOnly = !full && recordMoved;
+  uint32_t *kc = e->kChange ? e->kChange + K_CHANGE_WORDS * (uint32_t)idx : 0;
+  if (kc) {
+    if (changed | (e->kFrame - seen > 1u)) kc[0] = e->kFrame;
+    if (recordMoved) kc[1] = e->kFrame;
+    full |= e->kAll | (kc[0] > e->kSince);
+    recordOnly = !full && (kc[1] > e->kSince);
+  }
+  return (uint32_t)idx | (full << 31) | (recordOnly ? (KEY_CHANGED | KEY_TEX_ONLY) : 0u);
+}
+
 /* _emitAdobePieces: root collector row i, its pieces from queue row w while the queue has room (cap).
    Returns the next free row; *overflow is set when pieces did not fit. */
 INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double sortKey, uint32_t *overflow) {
@@ -1284,6 +1355,44 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double
   const double rootAnchorY = (double)PC(anchorY)[idx];
   const double rootAlpha = (double)PC(alpha)[idx];
   const uint32_t rootTint = PC(tint)[idx];
+
+  /* DX-GPUANIM phase 6: one row that the GPU expands: its pose (the root's position, and the body's rotation with the
+     component's), its statics (the root's scale, anchor, alpha and tint) and its record, which names the global piece
+     clip. The instances are the clip's most layers, whatever the frame. Not for an entity that also draws a sprite (the
+     two rows would share its key), a clip past the record's 15 bits or one of more layers than qPieces counts. */
+  if (e->qPieces && !(e->sActive && e->sActive[idx]) && clip < as->pad[MAX_LAYERS_LEN]
+      && as->pad[PIECE_BASE] + clip <= ANIM_CLIP_MAX) {
+    const uint32_t layers = AT(uint16_t, as->pad[MAX_LAYERS])[clip];
+    if (layers == 0) return w;
+    if (layers <= PIECE_ROOT_MAX_LAYERS) {
+      e->qX[w] = (float)rootX;
+      e->qY[w] = (float)rootY;
+      e->qRotC[w] = (float)rootC;
+      e->qRotS[w] = (float)rootS;
+      e->qScaleX[w] = (float)rootScaleX;
+      e->qScaleY[w] = (float)rootScaleY;
+      e->qAnchorX[w] = (float)rootAnchorX;
+      e->qAnchorY[w] = (float)rootAnchorY;
+      e->qAlpha[w] = (float)rootAlpha;
+      e->qTint[w] = rootTint;
+      e->qTexture[w] = 0;
+      if (e->qType) e->qType[w] = 6;
+      e->qAnimStart[w] = anim_start_word(PC(start)[idx], PC(loop)[idx] != 0) | ANIM_PIECE;
+      e->qAnimWord[w] = ANIM_RECORD | ((as->pad[PIECE_BASE] + clip) << 16) | half_bits(PC(rate)[idx]);
+      e->qPieces[w] = (uint8_t)layers;
+      e->pieceInstances += layers;
+      e->qKey[w] = root_key(e, idx, w);
+      if (e->tilesDirty) clear_tiles(e, w);
+      if (e->qSortKey) e->qSortKey[w] = (float)sortKey;
+      if (e->qShadowH) {
+        e->qShadowH[w] = 0.0f;
+        if (e->qShadowOffX) e->qShadowOffX[w] = 0.0f;
+        if (e->qShadowOffY) e->qShadowOffY[w] = 0.0f;
+      }
+      queue_shadow(e, w, idx);
+      return w + 1;
+    }
+  }
 #undef PC
 
   const uint64_t absoluteFrame = (uint64_t)(clip < as->clipStartLen ? AT(uint32_t, as->clipStart)[clip] : 0u)
@@ -1317,6 +1426,7 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double
   const uint16_t *textureIds = AT(uint16_t, as->ptex);
   const float sk = (float)sortKey;
 
+  const uint32_t firstRow = w;
   int64_t feetSlot = -1;
   float feetY = 0.0f;
   uint32_t p = start;
@@ -1353,6 +1463,7 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double
     }
     w++;
   }
+  if (e->qPieces && w > firstRow) __builtin_memset(e->qPieces + firstRow, 0, w - firstRow);
   if (feetSlot >= 0) queue_shadow(e, (uint32_t)feetSlot, idx);
   if (p < end) *overflow = 1;
   return w;
@@ -1463,10 +1574,12 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
         foreign[2 * nForeign + 1] = w;
         nForeign++;
       }
+      if (e.qPieces) e.qPieces[w] = 0;
       w++;
     }
   }
-  counts[0] = 0; /* was the play-once ends' count: DX-GPUANIM phase 2 gave the ends to the logic side */
+  /* DX-GPUANIM phase 6: the piece roots' instances; 0: no row of this emit is a piece root's, and qPieces may be stale. */
+  counts[0] = e.pieceInstances;
   counts[1] = e.nWarns;
   counts[2] = e.tiled;
   counts[3] = nForeign;

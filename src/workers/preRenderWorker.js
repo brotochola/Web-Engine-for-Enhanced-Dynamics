@@ -1501,6 +1501,8 @@ class PreRenderWorker extends AbstractWorker {
         // DX-GPUANIM phase 4: the keyed queue's animation records (renderQueueLayout's animStart, animWord).
         this.renderQueueAnimStart = EMPTY_U32;
         this.renderQueueAnimWord = EMPTY_U32;
+        /** DX-GPUANIM phase 6: and the instances of its rows the GPU expands (renderQueueLayout's pieces). */
+        this.renderQueuePieces = EMPTY_U8;
         /** The main queue's staticGen column (renderQueueLayout.js), and the count written there. */
         this.renderQueueStaticGen = EMPTY_U32;
         this._staticGen = 1;
@@ -2650,6 +2652,7 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueKey = buffer.key || EMPTY_U32;
         this.renderQueueAnimStart = buffer.animStart || EMPTY_U32;
         this.renderQueueAnimWord = buffer.animWord || EMPTY_U32;
+        this.renderQueuePieces = buffer.pieces || EMPTY_U8;
         this.renderQueueType = buffer.type;
         this.renderQueueSortKey = buffer.sortKey;
         this.renderQueueSortKeyU32 = buffer.sortKeyU32;
@@ -2902,6 +2905,7 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueKey = views.key || EMPTY_U32;
         this.renderQueueAnimStart = views.animStart || EMPTY_U32;
         this.renderQueueAnimWord = views.animWord || EMPTY_U32;
+        this.renderQueuePieces = views.pieces || EMPTY_U8;
         this.renderQueueType = views.type;
         this.renderQueueSortKey = views.sortKey;
         this.renderQueueSortKeyU32 = views.sortKeyU32;
@@ -2934,6 +2938,7 @@ class PreRenderWorker extends AbstractWorker {
         saved.key = this.renderQueueKey;
         saved.animStart = this.renderQueueAnimStart;
         saved.animWord = this.renderQueueAnimWord;
+        saved.pieces = this.renderQueuePieces;
         saved.type = this.renderQueueType;
         saved.sortKey = this.renderQueueSortKey;
         saved.sortKeyU32 = this.renderQueueSortKeyU32;
