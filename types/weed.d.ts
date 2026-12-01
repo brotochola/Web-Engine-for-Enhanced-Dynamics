@@ -485,7 +485,7 @@ export type SceneConfig = Record<string, unknown> & {
    * were drawn for another camera says so ({@link SceneSpritesheetAsset.artCamera}): its heights are scaled to this one
    * at load.
    */
-  camera?: { pitch?: number; yaw?: number; floorScaleY?: number; heightScaleY?: number };
+  camera?: { pitch?: number; floorScaleY?: number; heightScaleY?: number };
   /**
    * How the scene's atlas is packed (the rest of the keys are in ASSETS_DEFAULTS, src/util/configDefaults.js). Not the
    * scene's `static assets`, which lists the files.

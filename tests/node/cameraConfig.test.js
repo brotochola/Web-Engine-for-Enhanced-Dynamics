@@ -78,14 +78,15 @@ test('floorScaleY and heightScaleY win over pitch: pictures that do not follow t
 
 test('values out of range are clamped, and a value that is no number is ignored, each named', () => {
   const problems = [];
-  const c = resolveCamera({ pitch: 120, floorScaleY: 3, heightScaleY: -1, yaw: 'x' }, problems);
+  const c = resolveCamera({ pitch: 120, floorScaleY: 3, heightScaleY: -1 }, problems);
   assert.equal(c.pitch, 90);
   assert.equal(c.floorScaleY, 1);
   assert.equal(c.heightScaleY, 0);
-  assert.equal(c.yaw, 0);
-  assert.equal(problems.length, 4);
+  assert.equal(problems.length, 3);
   assert.match(problems.join('\n'), /camera\.pitch 120 is outside 0\.\.90: clamped/);
-  assert.match(problems.join('\n'), /camera\.yaw is x, not a number: ignored/);
+  const nan = [];
+  resolveCamera({ heightScaleY: 'x' }, nan);
+  assert.match(nan.join('\n'), /camera\.heightScaleY is x, not a number: ignored/);
 });
 
 test('the old keys say where they went', () => {
@@ -95,7 +96,7 @@ test('the old keys say where they went', () => {
   assert.match(unknownConfigKeyText('Town', items[1]), /lighting\.sun\.skyLight/);
   assert.match(unknownConfigKeyText('Town', items[0]), /config\.camera\.floorScaleY/);
   assert.match(unknownConfigKeyText('Town', items[1]), /config\.camera\.heightScaleY/);
-  assert.deepEqual(unknownConfigKeys({ camera: { pitch: 47, yaw: 0, floorScaleY: 0.7, heightScaleY: 0.7 } }), []);
+  assert.deepEqual(unknownConfigKeys({ camera: { pitch: 47, floorScaleY: 0.7, heightScaleY: 0.7 } }), []);
 });
 
 test('faces take the camera\'s heightScaleY', () => {
