@@ -56,3 +56,29 @@ test('an animation of no frames counts one, as the ids do', () => {
   const out = AdobeAnimCompiler.finalizeTextureIds(asset(['a']), 's', reg);
   assert.deepEqual([...out.pieceTextureId], [0]);
 });
+
+// The same id on the sprite side: a scene without a piece character wrapped it too.
+test('registering a big atlas of 65 536 frames is a load error naming the sheets, whatever the scene draws', async () => {
+  const { SpriteSheetRegistry } = await import('../../src/core/spriteSheetRegistry.js');
+  const frames = (n) => Array.from({ length: n }, (_, i) => `f${i}`);
+  const json = (crowd, hero) => ({
+    frames: {},
+    animations: { crowd_walk: frames(crowd), hero_idle: frames(hero) },
+    meta: { proxySheets: {
+      crowd: { isProxy: true, animations: { walk: { prefixedName: 'crowd_walk' } } },
+      hero: { isProxy: true, animations: { idle: { prefixedName: 'hero_idle' } } },
+    } },
+  });
+  try {
+    assert.doesNotThrow(() => SpriteSheetRegistry.register('bigAtlas', json(60000, 5535)), '65 535 frames');
+    assert.throws(() => SpriteSheetRegistry.register('bigAtlas', json(60000, 5536)), (e) => {
+      assert.match(e.message, /the atlas holds 65536 frames \(crowd: 60000, hero: 5536\)/);
+      assert.match(e.message, /more than the 65535 a frame id of 16 bits names: a sprite would draw another frame/);
+      return true;
+    });
+    // Another sheet's own registration is not the atlas.
+    assert.doesNotThrow(() => SpriteSheetRegistry.register('lpc', json(60000, 5536)));
+  } finally {
+    SpriteSheetRegistry.spritesheets.clear();
+  }
+});
