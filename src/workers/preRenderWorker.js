@@ -1750,7 +1750,7 @@ class PreRenderWorker extends AbstractWorker {
         this.interpolatePhysicsPose = false;
         // The viewport test is skipped while the cull box holds the whole world (calculateCameraBounds, each frame).
         this.skipCull = false;
-        // -1: by the world and the box; 0 or 1: the test forced off or on (the tests' lever).
+        // preRender.skipCull: -1 by the world and the box (null), 1 always skip (true), 0 always cull (false).
         this._skipCullMode = -1;
         this._poseLastSeenReadyFrame = 0;
         // E-198: whether pre-render waits for this vsync's pose (preRender.waitForPose), the frame it may wait again from
@@ -2144,6 +2144,9 @@ class PreRenderWorker extends AbstractWorker {
             ? preRenderConfig.interpolation
             : PRE_RENDER_DEFAULTS.interpolation;
         this.interpolatePhysicsPose = interpRaw === true;
+        // preRender.skipCull: null (the default) tests by the world and the box, true never culls, false always does.
+        this._skipCullMode = preRenderConfig.skipCull == null ? -1 : preRenderConfig.skipCull ? 1 : 0;
+        this.skipCull = this._skipCullMode === 1;
 
         // Store counts
         this.globalEntityCount = data.globalEntityCount || 0;

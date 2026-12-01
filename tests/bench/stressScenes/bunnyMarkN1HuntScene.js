@@ -31,6 +31,7 @@ export class BunnyMarkN1HuntScene extends Scene {
       maxVisibleRenderables: N,
     },
     preRender: {
+      skipCull: true,
       packGpuSprites: 'pixi',
       interpolation: false,
     },

@@ -70,7 +70,7 @@ export class KeyedPackStressScene extends Scene {
     // the default ('preRender') this scene measured pre-render's pack and never drew a keyed frame. ?pack=preRender
     // brings that pack back (E-444's measurement).
     // ?pan=1 culls (the rows in view change as the camera pans); otherwise every sprite is in view and the cull is skipped.
-    preRender: { noLimitFPS: false, packGpuSprites: PACK, sortSprites: PACK },
+    preRender: { skipCull: !PAN, noLimitFPS: false, packGpuSprites: PACK, sortSprites: PACK },
     lighting: SHADOWS
       ? {
           enabled: true, shadows: true, baseAmbient: 0.5, ...(GBUF ? { unshaded: true } : {}),

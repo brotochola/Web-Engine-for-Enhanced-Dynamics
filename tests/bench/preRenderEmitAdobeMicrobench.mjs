@@ -98,7 +98,7 @@ export async function setupAdobeEmit(seed = 0xad0be) {
       worldHeight: WORLD_H,
       canvasWidth: 1920,
       canvasHeight: 1080,
-      preRender: { interpolation: false },
+      preRender: { interpolation: false, skipCull: false },
       renderer: { ySort: true },
       debug: { collectDetailedStats: false },
     },

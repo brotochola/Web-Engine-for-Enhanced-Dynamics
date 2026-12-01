@@ -320,6 +320,7 @@ export class PredatorScene extends WEED.Scene {
       noLimitFPS: predatorNoLimitFPS,
       packGpuSprites: predatorSearchParam('packGpuSprites') || 'pixi',
       sortSprites: predatorSearchParam('sortSprites') || 'pixi',
+      skipCull: false,
       interpolation: false,
       cullingRatio: 0.33,
       startFadingDecorationsAtZoom: 1,
