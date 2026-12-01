@@ -607,9 +607,6 @@ class PixiRenderer extends AbstractWorker {
     this.maxLights = 128; // Light-data texture width / capacity (config.lighting.maxLights)
     this.maxShadowCastingLights = LIGHTING_DEFAULTS.maxShadowCastingLights;
     this.lightingResolution = 1.0; // Resolution multiplier for lighting (e.g. 0.5 for half res)
-    // DX-GBUF (plan §6.4): the face map and the ids map drawn in one pass, a render target with both as colour targets
-    // (made once they are, remade with them); a pass each where that target cannot be made (the lighting block below).
-    this._gbufMrt = false;
     // DBG-5 (renderViews.js): the debug UI's render view, 0 the final picture: the only per-frame cost while it is 0. The
     // view's quad, its uniforms and its vertex buffer are made on first use and released when the view goes back to 0.
     this._renderView = 0;
@@ -3775,12 +3772,12 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       const heightScaleY = this._heightScaleY;
       const groundScaleY = this._groundScaleY || 1;
       if (this.lighting.faceRT !== null) {
-        const mrt = this._gbufMrt && this.lighting.faceIdsRT !== null ? this.lighting.ensureGbufTarget() : null;
-        if (mrt !== null) {
+        // DX-GBUF (plan §6.4): the face map and the ids map in one pass, a render target with both as colour targets.
+        if (this.lighting.faceIdsRT !== null) {
+          this.lighting.ensureGbufTarget();
           batch.gbufMesh(heightScaleY, groundScaleY, maps);
         } else {
           batch.faceMesh(heightScaleY, groundScaleY, maps);
-          if (this.lighting.faceIdsRT !== null) batch.idsMesh(heightScaleY, groundScaleY, maps);
         }
       }
       // Drawn while a sheet or a sprite is unshaded: a sprite can turn so while the game runs.
@@ -4431,9 +4428,6 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       if (lightingConfig.shadowSamples !== undefined && lightingConfig.shadowSamples !== this._shadowSamples) {
         console.warn(`WeedJS: lighting.shadowSamples is a whole number from 1 to ${SHADOW_SAMPLES_MAX}, not ${JSON.stringify(lightingConfig.shadowSamples)}: the shadows take ${this._shadowSamples}`);
       }
-      // DX-GBUF (plan §6.4): the G-buffer's targets in one pass (MRT: E-377); lighting.js falls back to a pass each where
-      // the two-target render target cannot be made.
-      this._gbufMrt = true;
       // DX-SHADOW3D (F7), E-531: a map a lamp, each lamp's own light alone.
       if (shadowsOn) {
         this._lampMapOn = true;
