@@ -62,7 +62,7 @@ import {
   GBUF_STATICS_MARK, POSE_ROW_FLOATS, POSE_TEX_TEXELS, STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW, poseBlockFloats,
   spriteIndexedVertex, spriteIndexedWgsl, spriteRowsWgsl, staticsTextureHeight,
 } from './spriteIndexed.js';
-import { ANIM_RECORD } from './animRecord.js';
+import { ANIM_PIECE, ANIM_RECORD } from './animRecord.js';
 import { GBUF_FOOT_NONE } from './gbufWord.js';
 import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../util/wasmMemoryMap.js';
 
@@ -699,6 +699,10 @@ export class InstancedSpriteBatch {
       gbufChanged: true,
       // E-569: the index list the last pack read its rows by (0: none, slot k row k), for the opaque rows after it.
       indexByte: 0,
+      // DX-GPUANIM phase 6: whether the frame's pieces column is written (pre-render's ROOTS for its buffer), so the by-row
+      // pack expands piece roots, and whether the last pack left a root out (its instances past the capacity).
+      pieces: false,
+      piecesDropped: false,
     };
     // E-492: the statics start at zeros (made from them below), and so do the words the pack takes them to hold.
     if (k) resetKeyedHeld(buf, this._keyedPack);
@@ -737,6 +741,13 @@ export class InstancedSpriteBatch {
     this._keyPause = 0;
     // E-312 step 2: whether the header's FULL asks pre-render for every row's statics (a pause, a frame not packed keyed).
     this._keyFull = false;
+    // DX-GPUANIM phase 6: the last keyed frame's G-buffer word forms (a frame kept from before draws with them again), and
+    // whether a root left out of a frame was warned.
+    this._keyGbufPacked = false;
+    this._keyGbufInStatics = false;
+    this._piecesDroppedWarned = false;
+    // The piece clips the keyed header's PIECES last said (setPieceClips).
+    this._pieceClips = 0;
     // E-191 step 2: once the caller draws keyed caster rows (the shadow maps, E-531), each keyed upload stores its queue
     // frame in the header's LIVE word, and pre-render writes such rows while it is recent. On a caster batch, its
     // geometries over each ring slot for those rows (commitKeyedCasterRows: the sun's, then the stamps').
@@ -1246,12 +1257,15 @@ export class InstancedSpriteBatch {
     return geometry;
   }
 
-  /** E-201: a by-row keyed frame's geometry: each instance's queue row (aInstRow) and slot (aInstSlot). */
+  /**
+   * E-201: a by-row keyed frame's geometry: each instance's queue row (aInstRow: DX-GPUANIM phase 6, a u32, row | layer
+   * << 24) and slot (aInstSlot).
+   */
   _rowGeometryFor(buf, slotBuf) {
     const geometry = new Geometry({
       attributes: {
         aQuad: { buffer: this._quad, format: 'float32x2' },
-        aInstRow: { buffer: buf, format: 'float32', stride: 4, offset: 0, instance: true },
+        aInstRow: { buffer: buf, format: 'uint32', stride: 4, offset: 0, instance: true },
         aInstSlot: { buffer: slotBuf, format: 'float32', stride: GPU_INDEXED_SLOT_FLOATS * 4, offset: 0, instance: true },
       },
       indexBuffer: this._index,
@@ -2048,7 +2062,8 @@ export class InstancedSpriteBatch {
       const attributes = floats === OPAQUE_KEYED_ROW_FLOATS
         ? {
             aQuad: { buffer: this._quad, format: 'float32x2' },
-            aInstRow: { buffer: buf, format: 'float32', stride: ks, offset: 0, instance: true },
+            // DX-GPUANIM phase 6: the row word as the by-row stream holds it (gpuPack.c opaque_keyed_rows copies it).
+            aInstRow: { buffer: buf, format: 'uint32', stride: ks, offset: 0, instance: true },
             aInstSlot: { buffer: buf, format: 'float32', stride: ks, offset: 4, instance: true },
             aInstPainter: { buffer: buf, format: 'float32', stride: ks, offset: 8, instance: true },
           }
@@ -2252,12 +2267,14 @@ export class InstancedSpriteBatch {
    * _sharedSlots: its key; `q`: the queue, whose alpha and texture columns choose the rows), built by the kernel (E-479)
    * and uploaded every frame (the painter's order moves), at the painter's depth step of `ctx`. E-569: on WebGPU, over a
    * keyed frame drawn by its pose stream (the rows the draw slots alone, the queue rows read through the pack's index
-   * list), whose program reads that ring slot's slot and pose streams.
+   * list), whose program reads that ring slot's slot and pose streams. DX-GPUANIM phase 6: on WebGPU a by-row frame's
+   * slots name their queue rows in the row stream (`byRow`), whose slots are instances (a piece root's are left out).
    * @param {number} n
    * @param {object} q
    * @param {object} ctx
+   * @param {boolean} [byRow]
    */
-  _commitOpaqueRows(n, q, ctx) {
+  _commitOpaqueRows(n, q, ctx, byRow = false) {
     if (n <= 0 || !this._opAllowed || this.mesh.blendMode !== 'normal' || this._opRowShader === null) {
       this.dropOpaquePass();
       return;
@@ -2269,7 +2286,7 @@ export class InstancedSpriteBatch {
     const gpu = this._useWebGpu;
     const m = gpu
       ? opaqueKeyedSlotsWasm(this._gpuPack, q, this._keyedPack.indexByte, n, this._opTexels, this._opArea, OPAQUE_FRAME_MASK,
-        this._sharedTables, this._sharedOpaque, recheck ? this._opCover : null)
+        this._sharedTables, this._sharedOpaque, recheck ? this._opCover : null, byRow ? this._sharedPose : null)
       : opaqueKeyedRowsWasm(this._gpuPack, q, this._sharedPose, this._sharedSlots, n, this._opTexels, this._opArea,
         OPAQUE_FRAME_MASK, this._sharedTables, this._sharedOpaque, recheck ? this._opCover : null);
     if (recheck) {
@@ -2666,31 +2683,44 @@ export class InstancedSpriteBatch {
    * split. Frames whose updates outweigh their saving pause the keyed frames (KEYED_LOSS_FRAMES). Step 2: pre-render
    * leaves an unmarked row's statics unwritten while this batch draws keyed, so a buffer says whether it holds every
    * row's (COMPLETE); a pause draws split only from one that does (keyed from any other), and asks for them (FULL).
+   * DX-GPUANIM phase 6: a frame whose piece roots pre-render left to the GPU (the header's ROOTS for its buffer) draws
+   * keyed by queue row, its roots expanded, or not at all: a pause draws it keyed, and a frame that cannot be drawn so
+   * (a miss, a declined pack) keeps the frame before on screen (_keepKeyedFrame) and asks for every row's statics (FULL),
+   * which has pre-render expand the roots itself until this batch draws keyed again.
    * Returns -1 for a frame drawn split.
    */
   _uploadKeyed(q, ctx) {
     const H = this._keyHeader;
     const buf = this.keyedBuffer & 1;
+    // E-201: by queue row when the batch draws so and the queue has its pose columns here.
+    const byRow = this.posesByRow && !!q.x && !!q.y && !!q.rotC && !!q.rotS;
+    const roots = this.posesByRow ? Atomics.load(H, PIXI_KEYED_HEADER.ROOTS0 + buf) : 0;
     if (this._keyPause > 0) {
       this._keyPause--;
-      if (Atomics.load(H, PIXI_KEYED_HEADER.COMPLETE0 + buf) !== 0) return -1;
+      if (roots === 0 && Atomics.load(H, PIXI_KEYED_HEADER.COMPLETE0 + buf) !== 0) return -1;
     }
     const frame = this.keyedFrame >>> 0;
     // E-312: the frame this buffer's marks count from, against the frame the texture holds.
     const since = Atomics.load(H, PIXI_KEYED_HEADER.SINCE0 + buf) >>> 0;
-    if (since > this._keyDrawn) return this._keyedMiss(H);
+    if (since > this._keyDrawn || (roots !== 0 && !byRow)) return roots !== 0 ? this._keepKeyedFrame(H) : this._keyedMiss(H);
     const k = this._keyedPack;
-    // E-201: by queue row when the batch draws so and the queue has its pose columns here.
-    const byRow = this.posesByRow && !!q.x && !!q.y && !!q.rotC && !!q.rotS;
     // E-455 step 3: the words in the slots' statics where the pack can (no bands): its programs read them there.
     k.gbufStatics = this.gbuf;
+    k.pieces = roots !== 0;
     const out = byRow
       ? packKeyedRowsByRowWasm(this._gpuPack, q, ctx, this._sharedPose, this._sharedSlots, k, this.capacity)
       : packKeyedRowsWasm(this._gpuPack, q, ctx, this._sharedPose, this._sharedSlots, k, this.capacity);
-    if (out < 0) return this._keyedMiss(H);
+    if (out < 0) return roots !== 0 ? this._keepKeyedFrame(H) : this._keyedMiss(H);
+    if (k.piecesDropped && !this._piecesDroppedWarned) {
+      this._piecesDroppedWarned = true;
+      console.warn(`[WeedJS] Piece characters' layers passed the ${this.capacity} instances a frame holds: some were not `
+        + 'drawn. Raise renderer.maxVisibleRenderables.');
+    }
     // E-387: the words too, when it had their columns; E-455 step 3: or in the slots' statics.
     this.gbufPacked = k.gbufWritten;
     this.gbufInStatics = k.gbufInStatics === true;
+    this._keyGbufPacked = this.gbufPacked;
+    this._keyGbufInStatics = this.gbufInStatics;
     // E-312 step 2: drawn keyed again after a pause or a miss, so pre-render may skip unmarked rows' statics again.
     if (this._keyFull && this._keyPause === 0) {
       this._keyFull = false;
@@ -2739,7 +2769,7 @@ export class InstancedSpriteBatch {
     const drawn = byRow ? this._finishUpload(out, 4, 'rows') : this._finishUpload(out, SPLIT_POSE_FLOATS * 4, true);
     // E-448: a frame drawn by queue row takes the opaque pass; a keyed frame drawn by its pose stream does on WebGPU
     // (E-569) in a batch that draws none by row (E-567: the pass's keyed program reads one layout), not on WebGL.
-    if (this.opaqueOn && (byRow || (this._useWebGpu && !this.posesByRow))) this._commitOpaqueRows(drawn, q, ctx);
+    if (this.opaqueOn && (byRow || (this._useWebGpu && !this.posesByRow))) this._commitOpaqueRows(drawn, q, ctx, byRow);
     else this.dropOpaquePass();
     return drawn;
   }
@@ -2755,6 +2785,33 @@ export class InstancedSpriteBatch {
       Atomics.store(H, PIXI_KEYED_HEADER.FULL, 1);
     }
     return -1;
+  }
+
+  /**
+   * DX-GPUANIM phase 6: tells pre-render (the keyed header's PIECES) how many piece clips the clip table holds while this
+   * batch can expand piece roots on the GPU (it draws keyed frames by queue row), 0 while it cannot: pre-render sends a
+   * root as one row only while that is its own count. `clips` 0: the caller cannot (no table, or a reason of its own).
+   * @param {number} clips
+   */
+  setPieceClips(clips) {
+    const n = this.posesByRow ? clips >>> 0 : 0;
+    if (n === this._pieceClips) return;
+    this._pieceClips = n;
+    Atomics.store(this._keyHeader, PIXI_KEYED_HEADER.PIECES, n);
+  }
+
+  /**
+   * DX-GPUANIM phase 6: a frame with piece roots left to the GPU that this batch cannot draw keyed (_keyedMiss's cases):
+   * drawn split it would show each root as a row of no frame, so nothing is uploaded and the frame before stays on
+   * screen (its geometry, streams and poses; the clock moves on), one frame late rather than without its characters.
+   * Asks for every row's statics as a miss does: pre-render then expands the roots itself until a keyed frame.
+   * Returns the instances drawn, the frame before's.
+   */
+  _keepKeyedFrame(H) {
+    this._keyedMiss(H);
+    this.gbufPacked = this._keyGbufPacked;
+    this.gbufInStatics = this._keyGbufInStatics;
+    return this.geometry.instanceCount | 0;
   }
 
   /**
@@ -3119,9 +3176,10 @@ export class InstancedSpriteBatch {
       const s = U[at + GPU_KEYED_KEY_WORD];
       if (s >= max) continue;
       // DX-GPUANIM phase 4: an animation record: the keyed caster rows carry its frame (gpuPack.c casters_keyed_scan), so
-      // the copy keeps its scale and no texture (-1), and the slot stays a candidate for columns.
+      // the copy keeps its scale and no texture (-1), and the slot stays a candidate for columns. DX-GPUANIM phase 6: a
+      // piece root's record (word 4's ANIM_PIECE) is none: its frames are its layers', which no caster row carries.
       if ((U[at + 6] & ANIM_RECORD) !== 0) {
-        if (!all) S[s] = 1;
+        if (!all) S[s] = (U[at + 4] & ANIM_PIECE) !== 0 ? 0 : 1;
         M[s * 3] = -1;
         M[s * 3 + 1] = UF[at];
         M[s * 3 + 2] = UF[at + 1];
@@ -3144,7 +3202,7 @@ export class InstancedSpriteBatch {
       const s = T[k * GPU_KEYED_TEX_WORDS];
       if (s >= max) continue;
       if ((T[k * GPU_KEYED_TEX_WORDS + 2] & ANIM_RECORD) !== 0) {
-        if (!all) S[s] = 1;
+        if (!all) S[s] = (T[k * GPU_KEYED_TEX_WORDS + 1] & ANIM_PIECE) !== 0 ? 0 : 1;
         M[s * 3] = -1;
         continue;
       }

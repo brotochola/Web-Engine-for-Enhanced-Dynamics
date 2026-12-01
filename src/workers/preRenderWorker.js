@@ -103,6 +103,7 @@ import {
     bindEmitAdobe,
     bindPreRenderEmit,
     bumpEmitDecorationEpoch,
+    setEmitGpuPieces,
     setEmitKeyFrames,
     writeEmitAdobeAssets,
     writeEmitAdobeColumns,
@@ -130,6 +131,8 @@ import {
     EMIT_WARN_NO_START,
     EMIT_Y_SORT,
 } from './preRenderEmitClient.js';
+import { pieceClipBases } from '../render/pieceClipTable.js';
+import { ANIM_CLIP_MAX } from '../render/animRecord.js';
 import {
     GPU_SPRITE_FLOATS,
     GPU_CASTER_FLOATS,
@@ -1652,6 +1655,11 @@ class PreRenderWorker extends AbstractWorker {
         this._keyedMarks = new Uint8Array(2).fill(1);
         this._keyedChangeFrame = 0;
         this._emitSkippedStatics = false;
+        /**
+         * DX-GPUANIM phase 6: the registry's piece clips (pieceClipTable.js pieceClipBases, as Pixi's clip table counts them,
+         * at most a record's), set with the emit's asset tables; piece roots go as one row while Pixi's PIECES says the same.
+         */
+        this._emitPieceClips = 0;
         this._gpuSunKeyed = false;
         /** E-331: whether this frame's keyed caster scan also wrote the casters' x, y and bounds for the stamp. */
         this._gpuSunScanXY = false;
@@ -4365,6 +4373,14 @@ class PreRenderWorker extends AbstractWorker {
             // A buffer that skipped some holds every row's statics again only after a full emit that skips none.
             if (!keySkip && this._keyedComplete[this._queueBuf] === 0) persistBuf = -1;
             setEmitKeyFrames(this._emitWasm, keyFrame, keySince, keySkip);
+            // DX-GPUANIM phase 6: a piece root goes as one row that Pixi expands while its entity batch can (PIECES: its clip
+            // table holds this registry's piece clips) and it has not asked for every row's statics (FULL: a pause, a frame
+            // it could not draw keyed), and no shadow reads the queue's rows (a root casts from its layers: step 7). Else
+            // the emit expands it, a row a layer.
+            const pieceClips = this._emitPieceClips;
+            setEmitGpuPieces(this._emitWasm, pieceClips > 0 && !this.shadowsEnabled
+                && Atomics.load(keyHeader, PIXI_KEYED_HEADER.PIECES) === pieceClips
+                && Atomics.load(keyHeader, PIXI_KEYED_HEADER.FULL) === 0);
         }
         // E-557: what this frame's persist walk need not read or write (_persistKeyedHit keeps it).
         const keyFlags = keyHeader === null ? 0
@@ -4376,6 +4392,8 @@ class PreRenderWorker extends AbstractWorker {
         const persistWasm = persistBuf >= 0 && writePersistColumns(this._emitWasm, this, SpriteRenderer, persistBuf);
         let writeCount = 0;
         let persistHit = false;
+        // DX-GPUANIM phase 6: the piece instances of this frame's roots left to the GPU (the full emit's first result).
+        let pieceInstances = 0;
         // Rows other than sprites are rewritten in full on a persist frame too (E-82 staticGen).
         let persistOthers = 0;
         if (persistWasm) {
@@ -4400,6 +4418,7 @@ class PreRenderWorker extends AbstractWorker {
             const written = this._emitRowsWasm(deltaTime, source, writeSortKey, ySort, tilesDirty, persistHit);
             if (written < 0) return this._emitRefused('the kernel declined a frame');
             writeCount = written;
+            pieceInstances = b.results[0];
             tiledRows = this._emitTiledRows;
         }
 
@@ -4422,6 +4441,8 @@ class PreRenderWorker extends AbstractWorker {
             if (!persistHit) this._keyedComplete[this._queueBuf] = keySkip ? 0 : 1;
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SINCE0 + this._queueBuf, keySince);
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.COMPLETE0 + this._queueBuf, this._keyedComplete[this._queueBuf]);
+            // DX-GPUANIM phase 6: whether this buffer's pieces column is written, and its roots' instances.
+            Atomics.store(keyHeader, PIXI_KEYED_HEADER.ROOTS0 + this._queueBuf, pieceInstances);
         }
         return writeCount;
     }
@@ -4469,6 +4490,7 @@ class PreRenderWorker extends AbstractWorker {
      */
     _copyEmitAdobeAssets() {
         const skipped = writeEmitAdobeAssets(this._emitWasm, AdobeAnimRegistry.assetById);
+        this._emitPieceClips = Math.min(pieceClipBases(AdobeAnimRegistry.assetById).clips, ANIM_CLIP_MAX + 1);
         for (let k = 0; k < skipped.length; k++) {
             const s = skipped[k];
             if (s.reason === 'room') {

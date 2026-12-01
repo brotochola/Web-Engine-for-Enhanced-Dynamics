@@ -82,6 +82,8 @@ export class AnimClipTable {
     this.data = new Uint32Array(ANIM_TABLE_TEXELS * TEXEL_WORDS);
     this.rows = 1;
     this.clips = 0;
+    /** DX-GPUANIM phase 6: the piece clips its piece sections hold (pieceClipTable.js), 0 for none. */
+    this.pieceClips = 0;
     this.source = null;
     /** WebGL: the uniform group of the clock (the programs' `animClock`); null on WebGPU. */
     this.clock = ops.webgpu ? null : ops.clock || null;
@@ -113,6 +115,7 @@ export class AnimClipTable {
     this.data = packed.data;
     this.rows = packed.rows;
     this.clips = packed.clips;
+    this.pieceClips = packed.pieceClips;
     if (grew) {
       this._make();
       return;

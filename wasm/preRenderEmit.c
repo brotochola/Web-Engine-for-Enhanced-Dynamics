@@ -1278,6 +1278,10 @@ INLINE int32_t adobe_frame(const AdobeAsset *as, uint32_t clip, uint32_t units, 
    sprite goes in full either way, in the frame it changes hands. */
 #define ANIM_PIECE 0x80000000u
 #define PIECE_ROOT_MAX_LAYERS 255u
+/* A root row's texture: no frame (a texture id is under the atlas's frames), so whatever reads the row's texture and not
+   its record draws nothing for it (an unexpanded row's quad has no size) and the opaque pass leaves its instances out
+   (gpuPack.c opaque_keyed_rows). */
+#define PIECE_ROOT_TEXTURE 0xffffu
 #define ROOT_KEYED_WORDS 9
 
 /* The key of root row `out` of entity idx (its statics written), with its marks. A root's component columns change
@@ -1375,7 +1379,7 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double
       e->qAnchorY[w] = (float)rootAnchorY;
       e->qAlpha[w] = (float)rootAlpha;
       e->qTint[w] = rootTint;
-      e->qTexture[w] = 0;
+      e->qTexture[w] = PIECE_ROOT_TEXTURE;
       if (e->qType) e->qType[w] = 6;
       e->qAnimStart[w] = anim_start_word(PC(start)[idx], PC(loop)[idx] != 0) | ANIM_PIECE;
       e->qAnimWord[w] = ANIM_RECORD | ((as->pad[PIECE_BASE] + clip) << 16) | half_bits(PC(rate)[idx]);

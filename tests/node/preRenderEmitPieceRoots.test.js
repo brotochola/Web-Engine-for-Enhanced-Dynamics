@@ -16,6 +16,7 @@ import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQue
 import { ANIM_LOOP, ANIM_PIECE, ANIM_RECORD } from '../../src/render/animRecord.js';
 import { pieceClipBases, pieceClipMaxLayers } from '../../src/render/pieceClipTable.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
+import { PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
 import { CLOCK_MASK, clockRateOf, clockUnits, toHalf } from '../../src/util/animationClock.js';
 import { EMIT_BOUNDS, setEmitGpuPieces, setEmitKeyFrames } from '../../src/workers/preRenderEmitClient.js';
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
@@ -224,7 +225,8 @@ test('a piece root is one row: its pose, statics, record, instance count and key
     const i = root.entity;
     const label = `row ${row}`;
     assert.equal(w.renderQueueType[row], 6, `${label}: type`);
-    assert.equal(w.renderQueueTextureId[row], 0, `${label}: textureId`);
+    // No frame (preRenderEmit.c PIECE_ROOT_TEXTURE): what reads the texture and not the record draws nothing for it.
+    assert.equal(w.renderQueueTextureId[row], 0xffff, `${label}: textureId`);
     assert.equal(w.renderQueueX[row], pose.x[row], `${label}: x`);
     assert.equal(w.renderQueueY[row], pose.y[row], `${label}: y`);
     const rc = pose.rc[row] * C.rotC[i] - pose.rs[row] * C.rotS[i];
@@ -390,4 +392,46 @@ test('a root back to one row after its entity drew a sprite too is marked in ful
   SpriteRenderer.keyedDirty.fill(0);
   emit({ frame: 4 });
   assert.deepEqual(marks(w), [UNMARKED, FULL, UNMARKED]);
+});
+
+test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIECES) and has not asked for every row (FULL)', async () => {
+  const { worker: w, pose } = await boot();
+  assert.equal(w._keyedFrames, true, 'keyed frames');
+  const H = w._keyedHeader;
+  const entities = ROOTS.map((r) => r.entity);
+  const run = () => {
+    entities.forEach((entity, i) => {
+      w._renderableType[i] = 6;
+      w._renderableIndex[i] = entity;
+      w._renderableY[i] = 0;
+      pose.x[i] = 100 + entity;
+      pose.y[i] = 200 + entity;
+      pose.rc[i] = 1;
+      pose.rs[i] = 0;
+    });
+    const source = w._fillEmitSource(entities.length, MAX, w._renderableY, w._renderableType, w._renderableIndex,
+      pose.x, pose.y, pose.rc, pose.rs, true, false, false);
+    const rows = w.emitSpriteQueue(16, source);
+    return { rows, roots: H[PIXI_KEYED_HEADER.ROOTS0 + w._queueBuf], gpu: w._emitWasm.gpuPieces };
+  };
+  const cpuRows = ROOTS.reduce((sum, root) => sum + layersNow(root), 0);
+  const instances = ROOTS.reduce((sum, root) => sum + maxLayersOf(root), 0);
+  // The first frame copies the registry into the emit's tables, and with them its piece clips.
+  H[PIXI_KEYED_HEADER.ROOTS0 + w._queueBuf] = 0xdead;
+  assert.deepEqual(run(), { rows: cpuRows, roots: 0, gpu: false }, 'Pixi has said nothing: a row a layer');
+  const clips = pieceClipBases(AdobeAnimRegistry.assetById).clips;
+  assert.ok(clips > 0);
+  assert.equal(w._emitPieceClips, clips);
+  H[PIXI_KEYED_HEADER.PIECES] = clips;
+  assert.deepEqual(run(), { rows: ROOTS.length, roots: instances, gpu: true }, 'Pixi expands them: a row a root');
+  H[PIXI_KEYED_HEADER.FULL] = 1;
+  assert.deepEqual(run(), { rows: cpuRows, roots: 0, gpu: false }, 'a pause or a frame Pixi could not draw keyed');
+  H[PIXI_KEYED_HEADER.FULL] = 0;
+  H[PIXI_KEYED_HEADER.PIECES] = clips + 1;
+  assert.deepEqual(run(), { rows: cpuRows, roots: 0, gpu: false }, 'a clip table of another registry');
+  H[PIXI_KEYED_HEADER.PIECES] = clips;
+  w.shadowsEnabled = true;
+  assert.deepEqual(run(), { rows: cpuRows, roots: 0, gpu: false }, 'shadows read the rows (step 7)');
+  w.shadowsEnabled = false;
+  assert.deepEqual(run(), { rows: ROOTS.length, roots: instances, gpu: true });
 });

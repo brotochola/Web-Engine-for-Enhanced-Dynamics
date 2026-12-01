@@ -157,6 +157,8 @@ function makeBatchViews() {
     // DX-GPUANIM phase 4: the keyed queue's animation records (null: a queue without them packs its textures).
     animStart: null,
     animWord: null,
+    // DX-GPUANIM phase 6: the instances of its rows the GPU expands (null: none; written only in a frame with roots).
+    pieces: null,
   };
 }
 
@@ -781,6 +783,8 @@ class PixiRenderer extends AbstractWorker {
     // DX-GPUANIM phase 4: the keyed queue's animation records (renderQueueLayout's animStart, animWord).
     this.renderQueueAnimStart = null;
     this.renderQueueAnimWord = null;
+    // DX-GPUANIM phase 6: the instances of its rows the GPU expands (renderQueueLayout's pieces).
+    this.renderQueuePieces = null;
     this._loggedSwapchainBind = false;
     this._renderQueueBindSrc = null;
     this._pixiLayerPack = null;
@@ -834,6 +838,7 @@ class PixiRenderer extends AbstractWorker {
     this.renderQueueKey = buffer.key || null;
     this.renderQueueAnimStart = buffer.animStart || null;
     this.renderQueueAnimWord = buffer.animWord || null;
+    this.renderQueuePieces = buffer.pieces || null;
     this.renderQueueType = buffer.type;
     this.renderQueueSortKey = buffer.sortKey;
     this._sortKeyU32 = this._sortKeyU32ByBuf[bufferIdx];
@@ -1235,6 +1240,7 @@ class PixiRenderer extends AbstractWorker {
     q.key = src.key || null;
     q.animStart = src.animStart || null;
     q.animWord = src.animWord || null;
+    q.pieces = src.pieces || null;
   }
 
   _bindRenderQueueTo(q, count) {
@@ -1267,6 +1273,7 @@ class PixiRenderer extends AbstractWorker {
     src.key = this.renderQueueKey;
     src.animStart = this.renderQueueAnimStart;
     src.animWord = this.renderQueueAnimWord;
+    src.pieces = this.renderQueuePieces;
     this._bindSpriteQueue(q, src, count);
   }
 
@@ -1292,6 +1299,9 @@ class PixiRenderer extends AbstractWorker {
       // E-177: a keyed batch takes the queue frame it draws (its changed marks are that frame's) and its buffer.
       this.entitiesBatch.keyedFrame = this.lastReadFrame;
       this.entitiesBatch.keyedBuffer = (this.lastReadFrame - 1) & 1;
+      // DX-GPUANIM phase 6: the piece clips its clip table holds, while the batch may expand piece roots: not while GPU
+      // particle groups draw among the entities (their proxies and chunks count rows, not instances).
+      this.entitiesBatch.setPieceClips(this._proxiesOn || this._animClips === null ? 0 : this._animClips.pieceClips);
       // E-387: and the columns its keyed pack writes the instances' G-buffer words from (_commitPixiGbuf takes them).
       if (this.entitiesBatch.gbuf && this.entitiesBatch.keyed) {
         this.entitiesBatch.setGbufColumns(SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
