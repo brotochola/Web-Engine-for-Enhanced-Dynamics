@@ -61,7 +61,7 @@ export class WeldBreakScene extends WEED.Scene {
         zIndex: 3.5,
         blendMode: BLEND_MODES.NORMAL,
         maxItems: 2000,
-        ySorting: false,
+        ySort: false,
       },
     },
   };

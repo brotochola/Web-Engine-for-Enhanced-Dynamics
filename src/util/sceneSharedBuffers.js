@@ -790,7 +790,7 @@ export function initializeSceneLayers(scene) {
     if (name === 'lightGlows' && glowAsSprite) continue;
     builtInLayers[name] = {
       ...defaults,
-      ySorting: name === 'entities' ? defaultYSorting : defaults.ySorting,
+      ySort: name === 'entities' ? defaultYSorting : defaults.ySort,
     };
   }
   // E-404: the glows' target, a share of the canvas (lighting.lightGlowResolution; the layer's resolution at run time).
@@ -811,7 +811,7 @@ export function customLayerQueueSpecs() {
     if (!meta || meta.builtIn || !meta.hasRenderQueue || meta.id === Layer.entitiesId) continue;
     if (!Layer.getById(meta.id)) continue;
     // ySort: Pixi sorts the layer's rows by their keys (its painter state is laid out with its queues).
-    out.push({ layerId: meta.id, maxItems: meta.maxItems || DEFAULT_MAX_ITEMS_PER_LAYER, ySort: meta.ySorting === true });
+    out.push({ layerId: meta.id, maxItems: meta.maxItems || DEFAULT_MAX_ITEMS_PER_LAYER, ySort: meta.ySort === true });
   }
   return out;
 }

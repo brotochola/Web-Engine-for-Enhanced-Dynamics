@@ -88,7 +88,7 @@ export class PlanetScene extends Scene {
         blendMode: BLEND_MODES.NORMAL,
         resolution: 1,
         maxItems: 2000,
-        ySorting: false,
+        ySort: false,
         shader: {
           fragment: 'planetWater',
           containerBlend: BLEND_MODES.ADD,

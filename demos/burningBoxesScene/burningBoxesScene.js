@@ -82,7 +82,7 @@ export class BurningBoxesScene extends WEED.Scene {
         resolution: 1,
         scaleMode: LAYER_SCALE_MODE.LINEAR,
         maxItems: 0,
-        ySorting: false,
+        ySort: false,
         shader: {
           fragment: 'dulceDeLeche',
           containerBlend: BLEND_MODES.ADD,

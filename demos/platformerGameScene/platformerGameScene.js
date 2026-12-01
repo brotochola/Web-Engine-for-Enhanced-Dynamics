@@ -57,7 +57,7 @@ export class PlatformerGameScene extends Scene {
         blendMode: BLEND_MODES.NORMAL,
         resolution: BLOOM_RESOLUTION,
         maxItems: 2048,
-        ySorting: false,
+        ySort: false,
         shader: {
           // Two passes: the bright parts blurred along x at half size, then along y and added to the layer's picture.
           passes: [{ fragment: 'bloomRows', resolution: 0.5 }, { fragment: 'bloomColumns' }],

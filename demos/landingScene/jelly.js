@@ -48,7 +48,7 @@ export function jellyLayer(radius) {
     resolution: 1,
     scaleMode: LAYER_SCALE_MODE.LINEAR,
     maxItems: 0,
-    ySorting: false,
+    ySort: false,
     shader: {
       fragment: 'landingJelly',
       containerBlend: BLEND_MODES.ADD,

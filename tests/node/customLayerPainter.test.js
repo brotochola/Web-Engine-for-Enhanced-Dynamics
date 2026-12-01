@@ -57,7 +57,7 @@ function scene(wasm = {}, sortSprites = 'none') {
       navigation: { enabled: false },
       renderer: { maxVisibleRenderables: MAX, ySort: sortSprites !== 'none' },
       preRender: { packGpuSprites: 'pixi', sortSprites },
-      layers: { ys: { ySorting: true, maxItems: YS_ROWS }, flat: { maxItems: 300 } },
+      layers: { ys: { ySort: true, maxItems: YS_ROWS }, flat: { maxItems: 300 } },
       wasm: { ...WASM_DEFAULTS, ...wasm },
     },
     buffers: { componentData: {} },

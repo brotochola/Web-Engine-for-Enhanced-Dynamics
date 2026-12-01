@@ -271,7 +271,7 @@ test('a piece above an off-screen parent is culled at its centre: on screen, col
     // Pre-render collects what the particle worker listed, the entities layer y-sorting: the piece's key is its sort
     // point's, 300 px below its parent and off screen, and it is drawn where it was culled.
     Layer.reset();
-    Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: { ySorting: true }, lighting: {} }, true);
+    Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: { ySort: true }, lighting: {} }, true);
     const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
     pre.maxDecorations = n;
     pre.visibleDecorationsData = visible;

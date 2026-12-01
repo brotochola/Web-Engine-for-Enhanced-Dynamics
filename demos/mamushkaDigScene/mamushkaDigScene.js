@@ -74,7 +74,7 @@ export class MamushkaDigScene extends WEED.Scene {
         blendMode: BLEND_MODES.NORMAL,
         resolution: 1,
         maxItems: BOX_POOL,
-        ySorting: false,
+        ySort: false,
         shader: {
           fragment: 'rockContour',
           containerBlend: BLEND_MODES.NORMAL,
@@ -92,7 +92,7 @@ export class MamushkaDigScene extends WEED.Scene {
         resolution: 1,
         scaleMode: LAYER_SCALE_MODE.LINEAR,
         maxItems: 0,
-        ySorting: false,
+        ySort: false,
         // shader: {
         //   fragment: 'dulceDeLeche',
         //   containerBlend: BLEND_MODES.ADD,
@@ -116,7 +116,7 @@ export class MamushkaDigScene extends WEED.Scene {
         zIndex: 4.5,
         blendMode: BLEND_MODES.ADD,
         maxItems: 4000,
-        ySorting: false,
+        ySort: false,
       },
     },
   };

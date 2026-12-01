@@ -205,7 +205,7 @@ export const SPRITE_TILE_MODE = Object.freeze({
 
 /**
  * Built-in pipeline layers. Same shape as scene config.layers entries.
- * ySorting is false for all built-in layers; entities gets overridden
+ * ySort is false for all built-in layers; entities gets overridden
  * at runtime by the scene's renderer.ySort config.
  * Scenery (cover / tiling / tilemap) is scene-owned — not listed here.
  * @readonly
@@ -214,32 +214,32 @@ export const DEFAULT_LAYERS = Object.freeze({
   decals: {
     zIndex: 1,
     blendMode: BLEND_MODES.NORMAL,
-    ySorting: false,
+    ySort: false,
     kind: LAYER_KIND.DECALS,
   },
   castedShadows: {
     zIndex: 2,
     blendMode: BLEND_MODES.MULTIPLY,
-    ySorting: false,
+    ySort: false,
     kind: LAYER_KIND.SHADOWS,
   },
   entities: {
     zIndex: 3,
     blendMode: BLEND_MODES.NORMAL,
-    ySorting: false,
+    ySort: false,
     kind: LAYER_KIND.SPRITES,
   },
   lighting: {
     zIndex: 4,
     blendMode: BLEND_MODES.MULTIPLY,
-    ySorting: false,
+    ySort: false,
     kind: LAYER_KIND.LIGHTING,
   },
   // ADD bloom mesh. Not a sprite queue. z starts above lighting so multiply does not crush it.
   lightGlows: {
     zIndex: 5,
     blendMode: BLEND_MODES.ADD,
-    ySorting: false,
+    ySort: false,
     kind: LAYER_KIND.LIGHTING,
   },
 });
@@ -1027,11 +1027,11 @@ export const LAYER_DEFAULTS = Object.freeze({
   /** Pixi scaleMode for custom shader RT upsample. */
   scaleMode: LAYER_SCALE_MODE.LINEAR,
   /**
-   * Custom layers sort by foot Y only when they set ySorting: true.
+   * Custom layers sort by foot Y only when they set ySort: true.
    * Omitted means false. The entities layer is the exception: scene setup
    * copies renderer.ySort onto it.
    */
-  ySorting: false,
+  ySort: false,
 });
 
 // ============================================================================

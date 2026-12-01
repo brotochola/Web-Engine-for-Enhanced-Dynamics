@@ -120,7 +120,7 @@ export type LayerScaleMode =
 export interface DefaultLayerEntry {
   zIndex: number;
   blendMode: number;
-  ySorting: boolean;
+  ySort: boolean;
   layerType: string;
 }
 
@@ -3362,7 +3362,7 @@ export interface LayerSceneConfigEntry {
   sortWithEntities?: boolean;
   /** `kind: LAYER_KIND.GPU_PARTICLES`: snap each particle's center to the pixel grid. */
   pixelSnap?: boolean;
-  ySorting?: boolean;
+  ySort?: boolean;
   /**
    * The layer's render target against the canvas (default 1). A shader layer draws its picture at it. A GPU_PARTICLES
    * layer under 1, with blend normal or add and not `sortWithEntities`, is drawn into a target that size and composed once
@@ -3439,7 +3439,7 @@ export interface LayerLookPass {
 export interface LayerBuiltInConfigEntry {
   zIndex?: number;
   blendMode?: number;
-  ySorting?: boolean;
+  ySort?: boolean;
   layerType?: string;
   resolution?: number;
   alpha?: number;
@@ -3470,7 +3470,7 @@ export interface LayerSerializableLayerMeta {
   blendMode: string;
   containerBlendMode: string;
   hasShader: boolean;
-  ySorting: boolean;
+  ySort: boolean;
   resolution: number;
   scaleMode: LayerScaleMode;
   alpha: number;
@@ -3536,13 +3536,13 @@ export declare class Layer {
   get visible(): boolean;
   set visible(value: boolean);
   get hasShader(): boolean;
-  get ySorting(): boolean;
+  get ySort(): boolean;
   /**
    * Whether the layer's sprites draw in y order. Any worker, for a layer that is `ySortable`; turning another on throws.
    */
-  set ySorting(value: boolean);
+  set ySort(value: boolean);
   /**
-   * Whether `ySorting` can change at run time: a layer with a sprite queue that started sorted (its config's ySorting,
+   * Whether `ySort` can change at run time: a layer with a sprite queue that started sorted (its config's ySort,
    * renderer.ySort for entities), so the scene reserved its painter at load.
    */
   get ySortable(): boolean;
