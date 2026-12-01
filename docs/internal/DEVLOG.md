@@ -6,6 +6,25 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 30 November 2026 (late night) — Characters Made of Pieces
+
+**Phase 5: the owner's .lpc characters in the engine.** The LPC generator fork exports a character as one file: a zip
+with an atlas of pieces and a document that builds every action, in four directions, out of those pieces. The engine
+now reads it (version 3: each frame defined once, each action a list of steps that point at frames, with their
+durations and events), turns it into the same kind of asset Adobe Animate characters use, and draws it the way it
+draws those: one row of the render queue per piece. A scene declares a character by name and url, and an entity with
+the new LpcAnimComponent plays an action facing a direction; turning keeps the step it was on, another action starts
+from its first frame. The logic workers tell `onAnimationEnd` when an action played once is over and
+`onAnimationEvent('fire')` when a step that fires starts, on screen or off. The pieces the generator cuts for blowing a
+character apart come as named textures for particles.
+
+**Two bugs on the way.** The crowd scene first drew all its characters on one spot: pre-render wrote positions into
+the queue straight away whenever no Adobe character was active, and the new characters' pieces then overwrote the
+positions of the ones after them. And the owner saw an atlas mostly empty: the packer spread 1 350 small pieces over a
+4096 px square in a long staircase. It now packs again into a square sized to the pieces when the first try fills
+less than 70 % of its box: 788 x 2332 became 982 x 982, and scenes whose atlas was already tight (Buenos Aires) are
+packed once, exactly as before.
+
 ## Monday 30 November 2026 (towards midnight) — The Graphics Card Counts the Frames
 
 **Phase 4: the GPU picks the frame.** On the fast path (keyed frames), each sprite's settings live on the graphics
