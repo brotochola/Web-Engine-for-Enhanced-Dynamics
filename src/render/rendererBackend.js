@@ -135,7 +135,7 @@ const LOOK_BOTH = Object.freeze({ wgsl: true, glsl: true });
 const LOOK_NEITHER = Object.freeze({ wgsl: false, glsl: false });
 
 /**
- * DX-BACKENDDEFAULT: the versions a layer's look shader (its shader.fragment: an asset name, a path, or
+ * DX-BACKENDDEFAULT: the versions a layer's look shader (its shader.fragment: an asset name, or
  * { webgl, webgpu }) comes in: a map's webgpu and webgl entries, or a path's by its end (.wgsl; .frag, .vert, .glsl); a
  * path that says neither is read and told by its source (neither when it cannot be fetched). No look: both.
  * @returns {Promise<{ wgsl: boolean, glsl: boolean }>}
@@ -143,7 +143,9 @@ const LOOK_NEITHER = Object.freeze({ wgsl: false, glsl: false });
 async function lookVersions(fragment, shaderAssets, fetchText) {
   if (!fragment) return LOOK_BOTH;
   let entry = fragment;
-  if (typeof fragment === 'string' && shaderAssets && Object.prototype.hasOwnProperty.call(shaderAssets, fragment)) {
+  if (typeof fragment === 'string') {
+    // A string names an assets.shaders entry; one that names none is not loaded, and the load says so (errorLookMissing).
+    if (!shaderAssets || !Object.prototype.hasOwnProperty.call(shaderAssets, fragment)) return LOOK_NEITHER;
     entry = shaderAssets[fragment];
   }
   if (entry && typeof entry === 'object') {

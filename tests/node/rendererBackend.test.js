@@ -263,3 +263,15 @@ test('E-177: keyed sprite frames where Pixi packs, unless indexedSprites is off'
   assert.equal(keyedSpritesEnabled(config({ backend: 'webgl' }), INDEXED_SPRITES_MAX_WEBGL, 1), false, 'past the texture');
   assert.equal(keyedSpritesEnabled(null, 1, 1), false);
 });
+
+test('a string shader.fragment that names no asset is a load error (no path is read)', () => {
+  assert.throws(
+    () => assertLoadedShadersCompatible({
+      backend: 'webgl',
+      layers: { fog: { shader: { fragment: '/fog.frag' } } },
+      shaderAssets: {},
+      loadedSources: {},
+    }),
+    /Layer "fog" look shader "\/fog\.frag" was not loaded\. Add it to static\.assets\.shaders\./
+  );
+});
