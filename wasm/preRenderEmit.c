@@ -1451,21 +1451,26 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double
     e->qTexture[w] = textureIds[p];
     e->qAnchorX[w] = pieceAnchorX[p];
     e->qAnchorY[w] = pieceAnchorY[p];
-    if (e->qType) e->qType[w] = 6;
-    if (e->qKey) e->qKey[w] = KEY_NONE;
-    if (e->tilesDirty) clear_tiles(e, w);
-    if (e->qSortKey) e->qSortKey[w] = sk;
-    if (e->qShadowH) {
-      e->qShadowH[w] = 0.0f;
-      if (e->qShadowOffX) e->qShadowOffX[w] = 0.0f;
-      if (e->qShadowOffY) e->qShadowOffY[w] = 0.0f;
-    }
     /* The lowest piece on screen carries the root's shadow. */
     if (feetSlot < 0 || y >= feetY) {
       feetY = y;
       feetSlot = w;
     }
     w++;
+  }
+  /* The rows' optional columns, the same for every piece, each in a loop of its own: in the one above each took a live
+     pointer and a test, and TurboFan reloaded spilled values after the tests (this function is ~80 KB of machine code:
+     DX-GPUANIM phase 6's step 1 left the loop's wasm as it was and made it 11 % slower). One loop for all of them is no
+     better: clang gives it an induction variable a column, more than the registers. emit_rows' no_builtin keeps these
+     from memory.fill. */
+  if (e->qType) for (uint32_t r = firstRow; r < w; r++) e->qType[r] = 6;
+  if (e->qKey) for (uint32_t r = firstRow; r < w; r++) e->qKey[r] = KEY_NONE;
+  if (e->tilesDirty) for (uint32_t r = firstRow; r < w; r++) clear_tiles(e, r);
+  if (e->qSortKey) for (uint32_t r = firstRow; r < w; r++) e->qSortKey[r] = sk;
+  if (e->qShadowH) {
+    for (uint32_t r = firstRow; r < w; r++) e->qShadowH[r] = 0.0f;
+    if (e->qShadowOffX) for (uint32_t r = firstRow; r < w; r++) e->qShadowOffX[r] = 0.0f;
+    if (e->qShadowOffY) for (uint32_t r = firstRow; r < w; r++) e->qShadowOffY[r] = 0.0f;
   }
   if (e->qPieces && w > firstRow) __builtin_memset(e->qPieces + firstRow, 0, w - firstRow);
   if (feetSlot >= 0) queue_shadow(e, (uint32_t)feetSlot, idx);
@@ -1507,7 +1512,9 @@ INLINE uint32_t rows_in_place(Emit *e, uint32_t n, uint32_t *foreign, int others
   return nForeign;
 }
 
-__attribute__((export_name("emit_rows")))
+/* no_builtin("memset"): clang would turn short column fills (adobe_root's, ~14 rows a root) into memory.fill, a C call
+   in V8; __builtin_memset still makes one where it is meant. */
+__attribute__((export_name("emit_rows"), no_builtin("memset")))
 uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t flags,
                    double deltaSeconds, double zoomAlpha, double band) {
   const uint32_t *t = (const uint32_t *)(uintptr_t)table;
