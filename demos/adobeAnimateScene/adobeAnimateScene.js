@@ -27,8 +27,12 @@ const CHARACTERS = (() => {
   }
 })();
 
+// `?keyed=1`: Pixi packs and sorts the sprites (preRender.packGpuSprites / sortSprites 'pixi'), so the frames go keyed, as in the
+// lpcCrowdScene stress scene. Off by default: pre-render packs and sorts on the CPU.
+const KEYED = WEED.params?.get('keyed') === '1';
+
 export const stressSceneConfig = {
-  requested: { adobeCharacters: CHARACTERS },
+  requested: { adobeCharacters: CHARACTERS, keyed: KEYED ? 1 : 0 },
 };
 
 export class AdobeAnimateScene extends Scene {
@@ -65,8 +69,7 @@ export class AdobeAnimateScene extends Scene {
       enabled: false,
     },
     preRender: {
-      // packGpuSprites: 'pixi',
-      // sortSprites: 'pixi',
+      ...(KEYED ? { packGpuSprites: 'pixi', sortSprites: 'pixi' } : {}),
       ...(TABLES_MB === undefined ? {} : { adobeTablesMB: TABLES_MB }),
     }
   };
