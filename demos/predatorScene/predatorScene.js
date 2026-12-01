@@ -353,7 +353,6 @@ export class PredatorScene extends WEED.Scene {
       // Every live flash is a light in view (Flash spawns only on screen): the list holds the whole Flash pool and the
       // 256 the lamps and fires had. 256 alone was full at the battle's start (N-331).
       maxLights: PREDATOR_FLASH_POOL + 256,
-      maxShadowSprites: 30000,
       // 32 was full at once at the battle's start and dropped about 1 800 spawns a second; the pool grows with the crowd
       // (N-331, PREDATOR_FLASH_POOL: 1 024 up to crowd 1, 2 560 at 2.5, 5 120 at 5).
       maxFlashes: PREDATOR_FLASH_POOL,

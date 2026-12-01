@@ -49,7 +49,6 @@ export class ZenithalParticleTestScene extends Scene {
       shadows: true,
       maxShadowCastingLights: 5,
       maxShadowsPerLight: 10,
-      maxShadowSprites: 200,
       resolution: 0.5,
       // shadowResolution: 0.5,
       maxPolygonVertices: 5000,
