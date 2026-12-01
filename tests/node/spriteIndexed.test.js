@@ -142,7 +142,12 @@ test('the shadow WGSL forms read the statics by key and keep what each pass stre
     const locations = names.map((m) => m[1]);
     assert.equal(new Set(locations).size, locations.length, `${form}: one input a location (${locations})`);
     assert.match(out, /^@group\(2\) @binding\(4\) var<storage, read> uStatics: array<vec4<u32>>;/m, form);
-    for (const name of STATICS) assert.match(out, new RegExp(`^  let ${name} = `, 'm'), `${form}: ${name} is a let`);
+    // DX-GPUANIM phase 6 step 7: a caster row's piece layer sets its scale, anchor and texture (PIECE_CAST_WGSL).
+    const set = form === 'sun' ? [] : ['aInstScale', 'aInstAnchor', 'aInstTexId'];
+    for (const name of STATICS) {
+      const kind = set.includes(name) ? 'var' : 'let';
+      assert.match(out, new RegExp(`^  ${kind} ${name} = `, 'm'), `${form}: ${name} is a ${kind}`);
+    }
     // E-395: a keyed caster row's tint float holds its entity (its key), which the shadow maps keep; the instances' none.
     if (form === 'sun') assert.match(out, /^  let aInstTintBits = 0\.0;/m, `${form}: the tint read nowhere`);
     else assert.match(out, /^  let aInstTintBits = aInstSlot;/m, `${form}: the row's entity, its key`);
@@ -150,7 +155,8 @@ test('the shadow WGSL forms read the statics by key and keep what each pass stre
     assert.equal(/^  let aInstLight = /m.test(out), form !== 'stampRows', `${form}: the light`);
     // DX-SHADOW3D (plan §17.2): a caster row's frame, when it carries one, replaces the sprite's and mirrors it.
     const rows = form !== 'sun';
-    assert.equal(out.includes('let aInstTexId = select(weedAnimTex(weedS1), abs(aInstFrame) - 1.0, aInstFrame != 0.0);'), rows, `${form}: the row's frame`);
+    assert.equal(out.includes('var aInstTexId = select(weedAnimTex(weedS1), abs(aInstFrame) - 1.0, aInstFrame != 0.0);'), rows, `${form}: the row's frame`);
+    assert.equal(out.includes('weedCast = weedPieceCast(weedS0, weedS1, aInstFrame, aInstShadow.yz);'), rows, `${form}: a piece root's layer`);
     assert.equal(out.includes('select(abs(weedScale.x), -abs(weedScale.x), aInstFrame < 0.0)'), rows, `${form}: its mirror`);
   }
   assert.throws(() => spriteIndexedWgsl(shippedShadowWgsl), /TileUniforms|tintBits/, 'the sprite form refuses the shadow WGSL');

@@ -71,6 +71,17 @@ export const GPU_FLAG_GBUF = 16;
  * Pixi draws pre-render's rows, not the entity batch's keyed instances, which hold the sprites' own statics only.
  */
 export const GPU_FLAG_CASTER_OWN = 32;
+/**
+ * DX-GPUANIM phase 6 step 7: the keyed caster rows hold piece roots the GPU expands (gpuPack.c casters_keyed_scan): a
+ * root's row has PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP · L in its frame float (L its clip's most layers), and Pixi
+ * writes it as L rows, layer j's frame float PIECE_CAST_LAYER0 + j (instancedSpriteBatch.js commitKeyedCasterRows), which
+ * the shadow programs draw as that layer of its clip standing on the clip's ground (spriteIndexed.js PIECE_CAST_GLSL).
+ * The codes are past any frame (±(textureId + 1), at most 65 536), so a sprite's statics with one draw nothing. A root's
+ * row carries its turn (rotC, rotS) in its last two floats, where a sprite's has its shadow offsets.
+ */
+export const GPU_FLAG_PIECE_CASTERS = 64;
+export const PIECE_CAST_LAYER0 = 65537;
+export const PIECE_CAST_ROOT_STEP = 256;
 export const GPU_GBUF_FLOATS = 3;
 export const GPU_KEYED_CASTER_FLOATS = 7;
 export const GPU_KEYED_STAMP_FLOATS = GPU_KEYED_CASTER_FLOATS + 4;

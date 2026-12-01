@@ -1396,7 +1396,16 @@ INLINE int32_t keyed_sun_frame(uint32_t e, uint32_t entities, const uint8_t *act
    comparisons, in its order: a NaN takes no part), 1 when an x or y is NaN (else 0), and the row count. Written only
    when the scan returns its rows. DX-GPUANIM phase 4: a row with no sun frame gets its own frame, the one the emit
    picked at the queue frame's clock (the texture column), signed as its scale's x (the frame's sign mirrors the card),
-   whether its statics hold that texture or an animation record: the shadow maps and their columns read a frame. */
+   whether its statics hold that texture or an animation record: the shadow maps and their columns read a frame.
+   DX-GPUANIM phase 6: a piece root the GPU expands (its texture PIECE_ROOT_TEXTURE, its pieces byte L > 0) is one row,
+   so the caps (maxSun, a lamp's casters) count characters as the CPU path's one casting piece did; its frame float is
+   PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP * L (gpuQueueLayout.js), which Pixi expands into its L layers' rows
+   (instancedSpriteBatch.js commitKeyedCasterRows), and no shadow program draws unexpanded. Its last two floats carry
+   its turn (rotC, rotS: the body's with the component's) instead of the shadow offsets, which a composite of pieces has
+   no use for (they are fractions of a frame's size): its layers are cast turned as they are drawn. */
+#define PIECE_ROOT_TEXTURE 0xffffu
+#define PIECE_CAST_LAYER0 65537
+#define PIECE_CAST_ROOT_STEP 256
 INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const uint8_t *type, uint32_t count,
                                    uint32_t cap, float *d, uint32_t keyBase, uint32_t *S, const int framed, float *xs,
                                    float *ys, double *bounds, const int xy) {
@@ -1404,6 +1413,9 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
   const float *SH = F32(t, COL_SHADOW_H), *SOX = F32(t, COL_SHADOW_OFF_X), *SOY = F32(t, COL_SHADOW_OFF_Y);
   const uint16_t *TEX = U16(t, COL_TEXTURE);
   const float *SX = F32(t, COL_SCALE_X);
+  /* Read only at a root's row (its texture says so): a frame without roots may leave the column stale or absent. */
+  const uint8_t *P = U8(t, COL_PIECES);
+  const float *RC = F32(t, COL_ROT_C), *RS = F32(t, COL_ROT_S);
   const uint8_t *rowType = framed ? (const uint8_t *)(uintptr_t)S[KS_TYPES] : 0;
   const int32_t *rowEntity = framed ? (const int32_t *)(uintptr_t)S[KS_ENTITIES] : 0;
   const uint32_t entities = framed ? S[KS_ENTITY_COUNT] : 0;
@@ -1454,14 +1466,23 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
         v = 0;
       }
     }
+    float o5 = SOX[i];
+    float o6 = SOY[i];
     if (v == 0) {
-      v = (int32_t)TEX[i] + 1;
-      if (SX[i] < 0.0f) v = -v;
+      const uint32_t tex = TEX[i];
+      if (tex == PIECE_ROOT_TEXTURE && P && P[i] > 0) {
+        v = PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP * (int32_t)P[i];
+        o5 = RC[i];
+        o6 = RS[i];
+      } else {
+        v = (int32_t)tex + 1;
+        if (SX[i] < 0.0f) v = -v;
+      }
     }
     r[3] = (float)v;
     r[4] = sh;
-    r[5] = SOX[i];
-    r[6] = SOY[i];
+    r[5] = o5;
+    r[6] = o6;
     if (xy) {
       xs[n] = fx;
       ys[n] = fy;

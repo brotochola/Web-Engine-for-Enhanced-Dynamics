@@ -35,6 +35,7 @@ import { pickInstancedSpriteFragmentGlsl } from './webgl/instancedSpriteGlsl.js'
 import {
   GPU_GBUF_FLOATS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS,
   GPU_INDEXED_TEX_WORD, GPU_POSE_FLOATS, GPU_STATIC_FLOATS, gpuIndexedStaticRows, gpuIndexedUpdateRows, makePackContext,
+  PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP,
 } from './gpuQueueLayout.js';
 import { RenderStep, STENCIL_MARK, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF, stencilStep } from './renderStep.js';
 import { ENTITY_MARK_ENTRY, entityMarkGlsl, entityMarkWgsl } from './lightEdges.js';
@@ -769,6 +770,15 @@ export class InstancedSpriteBatch {
     // false: the face map's code for them. Set by the caller before a light pass is first drawn.
     this.unshadedOn = false;
     this._keyedCasterGeometries = null;
+    // DX-GPUANIM phase 6 step 7: keyed caster rows with piece roots expanded into their layers' rows
+    // (_commitPieceCasterRows): a CPU array that grows as the layers ask, two ring buffers over it and their geometries
+    // (sun rows', stamp rows'), made on first use.
+    this._pieceCasterData = new Float32Array(0);
+    this._pieceCasterBuffers = [];
+    this._pieceCasterGeometries = [];
+    this._pieceCasterRing = 0;
+    // The rows the last keyed commit wrote (`data`, or the expanded rows), which the keyed columns pass reads.
+    this.keyedCasterRowsData = this.data;
     this._ixGen = 0;
     this._ixRows = -1;
     // The slot pairs' generation and slots the CPU copy holds, its version, and each ring slot's GPU copy's (-1: none).
@@ -3094,14 +3104,17 @@ export class InstancedSpriteBatch {
    * E-191 step 2: `count` keyed caster rows of `floats` floats (GPU_KEYED_CASTER_FLOATS, or GPU_KEYED_STAMP_FLOATS with
    * the light) from `src` into this batch's next ring slot, and their geometry (the maps' keyed programs' attributes over
    * them), or null for none or more than the batch holds. The batch's own mesh and geometry stay as they were.
+   * DX-GPUANIM phase 6 step 7: `pieces` (the header's GPU_FLAG_PIECE_CASTERS) when piece roots' rows are among them.
    * @returns {Geometry|null}
    */
-  commitKeyedCasterRows(src, count, floats, tiles = null) {
+  commitKeyedCasterRows(src, count, floats, tiles = null, pieces = false) {
+    if (pieces) return this._commitPieceCasterRows(src, count, floats, tiles);
     const f = floats | 0;
     const n = count | 0;
     const keep = n > this.capacity ? this.capacity : n;
     if (keep <= 0 || !src || keep * f > this.data.length) return null;
     this.copyIn(this.data, src, keep * f);
+    this.keyedCasterRowsData = this.data;
     // E-395: the lamps' map's stamp rows carry their lamp's tile + 1 in the light's z, which its programs read as the tile.
     if (tiles !== null) {
       const data = this.data;
@@ -3113,6 +3126,76 @@ export class InstancedSpriteBatch {
     const geometry = this.keyedCasterGeometry(f > GPU_KEYED_CASTER_FLOATS, ring);
     geometry.instanceCount = keep;
     return geometry;
+  }
+
+  /**
+   * DX-GPUANIM phase 6 step 7: commitKeyedCasterRows for rows among which are piece roots the GPU expands (gpuPack.c
+   * casters_keyed_scan): a root's row (frame float PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP · L) goes as L rows, layer j's
+   * frame float PIECE_CAST_LAYER0 + j, every other row as it is, so the shadow programs cast each layer (spriteIndexed.js
+   * PIECE_CAST_GLSL). This batch's capacity counts the rows pre-render sent (characters, as maxSun and a lamp's casters
+   * do); the layers go into rows of their own, which grow as they ask, with geometries of their own.
+   * @returns {Geometry|null}
+   */
+  _commitPieceCasterRows(src, count, floats, tiles) {
+    const f = floats | 0;
+    const n = count | 0;
+    const keep = n > this.capacity ? this.capacity : n;
+    if (keep <= 0 || !src || keep * f > src.length) return null;
+    const rootMin = PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP - 0.5;
+    let rows = 0;
+    for (let k = 0, at = 3; k < keep; k++, at += f) {
+      const code = src[at];
+      rows += code >= rootMin ? ((code - PIECE_CAST_LAYER0) / PIECE_CAST_ROOT_STEP) | 0 : 1;
+    }
+    if (rows <= 0) return null;
+    this._ensurePieceCasterRows(rows * f);
+    const data = this._pieceCasterData;
+    const tileAt = GPU_KEYED_CASTER_FLOATS + 2;
+    let w = 0;
+    for (let k = 0; k < keep; k++) {
+      const at = k * f;
+      const code = src[at + 3];
+      const layers = code >= rootMin ? ((code - PIECE_CAST_LAYER0) / PIECE_CAST_ROOT_STEP) | 0 : 0;
+      if (layers === 0) {
+        for (let i = 0; i < f; i++) data[w + i] = src[at + i];
+        // E-395: a stamp row's light z, its lamp's tile + 1.
+        if (tiles !== null) data[w + tileAt] = tiles[k] + 1;
+        w += f;
+        continue;
+      }
+      for (let j = 0; j < layers; j++) {
+        for (let i = 0; i < f; i++) data[w + i] = src[at + i];
+        data[w + 3] = PIECE_CAST_LAYER0 + j;
+        if (tiles !== null) data[w + tileAt] = tiles[k] + 1;
+        w += f;
+      }
+    }
+    this.keyedCasterRowsData = data;
+    const ring = this._pieceCasterRing;
+    this._pieceCasterRing = ring ^ 1;
+    this._pieceCasterBuffers[ring].update(w * 4);
+    const geometry = this._pieceCasterGeometries[ring][f > GPU_KEYED_CASTER_FLOATS ? 1 : 0];
+    geometry.instanceCount = rows;
+    return geometry;
+  }
+
+  /** DX-GPUANIM phase 6 step 7: room for `floats` floats of expanded caster rows, the ring and its geometries made once. */
+  _ensurePieceCasterRows(floats) {
+    if (this._pieceCasterData.length >= floats) return;
+    // Grown by half again at least, whole stamp rows: a frame or two of growth, not one a frame.
+    const want = Math.max(floats, Math.ceil(this._pieceCasterData.length * 1.5), 64 * GPU_KEYED_STAMP_FLOATS);
+    this._pieceCasterData = new Float32Array(Math.ceil(want / GPU_KEYED_STAMP_FLOATS) * GPU_KEYED_STAMP_FLOATS);
+    if (this._pieceCasterBuffers.length === 0) {
+      const label = `${this._label}-piece-casters`;
+      this._pieceCasterBuffers = this._ringBuffers(this._pieceCasterData, label);
+      this._pieceCasterGeometries = this._pieceCasterBuffers.map((buf) => [
+        this._keyedCasterGeometryFor(buf, GPU_KEYED_CASTER_FLOATS, false),
+        this._keyedCasterGeometryFor(buf, GPU_KEYED_STAMP_FLOATS, true),
+      ]);
+      return;
+    }
+    // A larger array: Pixi makes each buffer's GPU copy again, and the geometries over them stay.
+    for (let r = 0; r < this._pieceCasterBuffers.length; r++) this._pieceCasterBuffers[r].data = this._pieceCasterData;
   }
 
   /**
