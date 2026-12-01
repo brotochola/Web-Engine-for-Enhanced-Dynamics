@@ -1,7 +1,7 @@
 # DX-ONEPATH — clean up multiple paths and multiple ways to do the same thing, review each
 
-Filed 2026-11-30 at the owner's request. Nothing reviewed or measured yet: this note holds what was known when it was
-filed, from the DX-GPUANIM work, so the review starts from it. Each path below gets reviewed on its own: who uses it,
+Filed 2026-11-30 at the owner's request. The sprites were measured on 2026-12-01 ("Sprites: keyed as the default"
+below); the rest holds what was known when it was filed, from the DX-GPUANIM work. Each path below gets reviewed on its own: who uses it,
 whether it is still faster anywhere, what deleting it takes. Removing a config key or value is an API change: the
 owner's OK before the merge.
 
@@ -60,15 +60,82 @@ Not counted in lines yet. The non-keyed paths are about half of the pack kernel 
   tables if nothing else needs them.
 - WebGL and WebGPU sides of every GPU path: necessary, not a double.
 
-## A first proposal (to review, not decided)
+## Sprites: keyed as the default (2026-12-01, branch `dx/onepath-sprites`)
 
-1. Measure keyed frames as the default on the scoreboard scenes (`npm run bench:scoreboard`), still-camera and small
-   scenes first. If none is 3 % or more worse, keyed becomes the only sprite path.
-2. Delete the pre-render pack (`packGpuSprites`), indexed frames without keys, the plain pack, and the slower of the
-   keyed pose forms.
-3. Shrink split frames to the least fallback, or remove them by fixing why keyed frames fall back (the 30 s pause, the
-   declined frames, custom layers and render targets).
-4. Then the other doubles, one by one.
+- **bc792b2e** makes keyed frames the default (`packGpuSprites` and `sortSprites` 'pixi'; the sorter follows the pack
+  when a scene names none). Scenes that named neither (most demos) now draw keyed.
+- **The inventory** (a Sonnet read, the gist): the Pixi entity batch draws keyed when `keyedSpritesEnabled`, else split
+  (plain entity rows are refused). Custom and render-target layers were never keyed (their emit has no keys; plain rows,
+  `pack_sprites_general`). Keyed leaves for: the loss check (`updates·64 + texUpdates·12 > instances·40` 10 frames: a
+  1 800-frame pause, `FULL`, so roots expand on the CPU and statics go full); a miss, a declined pack or a frame not by
+  row (`_keepKeyedFrame` with roots; no production trigger of a miss was found); the first frames of piece roots (until
+  `PIECES` matches and, with shadows, `LIVE`); `keyedPosesByRow: false`; keyless rows. Deleting the non-keyed paths
+  removes about 650 lines (pre-render pack and painter), 280 (split), 360 (indexed without keys), 250 (the pose-stream
+  keyed form), the CPU piece expansion (`adobe_root`'s loop, `pack_piece_casters`, the handshake's back-off, the presort)
+  and about 2 500 test lines; gpuPack.c's exports 5-11, 12, 13, 16, 20, 23 (and 1, 3, 27 once custom and render-target
+  layers are keyed) of its 28.
+- **A keyed bug found on the way** (the E-557 test with the 'pixi' pack): under E-312's skip, a persist frame could mark
+  a row whose statics its buffer never wrote (a sprite whose `.normals`/`.surface`/`.unshaded` changed in a quiet
+  stretch, or a setter racing the walk): the sprite drew with alpha 0 and scale 0, or another sprite's statics, until
+  its next real change. Fixed in `persist_walk` (the row it marks gets its statics written first).
 
-A cheap first step: an inventory (which scenes and options use each path, who falls back to split and why, the lines
-each deletion removes), read by a Sonnet agent.
+### Measured: keyed against pre-render's pack, case by case
+
+One build (a6705d10), A = `?pack=preRender`, B = keyed; runPredatorAbab, 2 pairs a case, 5 s warm-up and 6 s windows,
+STEP_MS − WAIT_MS medians (ms). keyedPackStressScene, 150 000 sprites unless named; lpcCrowdScene for the pieces. GTX
+1650 = the installed Chrome, Radeon = Playwright's Chromium. The GTX's typical, still, churn and ysort rows are re-runs
+(the first ones overlapped a wasm build and the owner's exports).
+
+| case | GTX pre-render | GTX Pixi | Radeon pre-render | Radeon Pixi |
+|---|---|---|---|---|
+| typical (25 % move, 1 % change tint) | 6.88 → 5.71 (−17 %) | 2.18 → 2.10 (−4 %) | 7.95 → 5.72 (−28 %) | 2.28 → 2.13 (−6 %) |
+| still (nothing changes) | 3.12 → 2.83 (−10 %) | 0.73 → **1.87** | 3.11 → 2.94 (−5 %) | 0.66 → **1.99** |
+| churn (half change tint every frame) | 7.30 → 6.09 (−17 %) | 2.23 → **4.38** | 7.97 → 7.73 (−3 %) | 2.69 → **5.62** |
+| ysort | 12.36 → 6.56 (−47 %) | 1.19 → **4.58** | 12.78 → 6.83 (−47 %) | 1.28 → **5.02** |
+| pan (the camera circles, ~23 600 rows in view) | 3.24 → 3.09 | 0.60 → 0.61 | 3.31 → 3.45 | 0.60 → 0.65 |
+| lit (60 000, sun shadows, G-buffer) | 6.49 → 3.84 (−41 %) | 2.38 → 1.61 (−32 %) | 7.91 → 3.83 (−51 %) | 3.38 → 1.62 (−51 %) |
+| pieces (lpcCrowd 20 000; queue 118 544 → 20 000 rows) | 5.60 → 2.57 (−54 %) | 1.77 → 1.58 (−11 %) | 5.59 → 2.50 (−55 %) | 1.76 → 1.60 (−9 %) |
+
+Lit on the Radeon also went from 44.5 to 60 drawn fps. GPU, one run a side (a first reading; the GTX's clock moved
+between sides, so its rows are ms × median MHz):
+
+| case | GTX WebGL | GTX WebGPU | Radeon WebGL | Radeon WebGPU |
+|---|---|---|---|---|
+| typical | −33 % (2.99 ms @ 855 MHz → 4.59 @ 375) | +12 % | 6.85 → 5.54 ms (−19 %) | 5.97 → 5.10 (−15 %) |
+| churn | +23 % | +18 % | 6.03 → 7.96 (+32 %) | 5.80 → 5.97 (+3 %) |
+| lit | −22 % | −11 % | 11.20 → 7.41 (−34 %) | 7.18 → 6.99 (−3 %) |
+
+Uploads a frame (typical): 8.8 MB → 1.3 MB of buffers and 2.4 MB of texture on WebGL (the pose texture: every row's
+pose, every frame).
+
+**Reading.** The frame's slowest worker drops or ties in every case on both GPUs. What keyed costs is where the work
+goes: the pack and the painter move to Pixi's thread, so Pixi reads +1.1 to +1.3 ms in a still scene (every row's pose
+packed and uploaded though nothing moved), +2.2 to +2.9 ms when half the rows change (75 000 statics scattered a
+frame) and +3.4 to +3.7 ms with y-sort (Pixi's painter); and churn costs the GPU 18 to 32 % more. Those three are
+fixed inside keyed before anything is deleted.
+
+### The plan (proposal: the owner decides)
+
+1. **Keyed with no worse case** (internal, no API change):
+   - still: a frame whose rows and poses are the frame before's reuses Pixi's last pack and upload, and only moved
+     poses go up (the poses keyed like the statics);
+   - churn: past the share of changed rows where the scatter costs more, the statics table is rewritten by key range
+     (one contiguous upload) instead of scattered: still keyed, no CPU fallback;
+   - ysort: pre-render sorts (as its painter did) and hands Pixi the order, so the sort leaves Pixi's thread.
+2. **The CPU's remaining reasons, inside keyed:**
+   - custom and render-target layers: their rows carry their entity's key and read the same statics table (a by-row
+     batch per layer, screen space for render targets; the 'add' glow batch the same);
+   - the loss check's 30 s pause goes (step 1's dense rewrite answers many changes);
+   - `FULL`, a miss or a declined pack: Pixi keeps the frame before and asks for an all-marked keyed frame (every
+     row's statics with its key), never a split frame or expanded roots; a declined pack warns and grows at the next
+     resize;
+   - first frames: Pixi registers the piece clips and the keyed casters at load, before the first frame; until then
+     pre-render holds roots back instead of expanding them.
+3. **Delete**, one commit a path: the pre-render pack and painter, split frames, indexed frames without keys, the
+   pose-stream keyed form, plain sprite rows (after 2's layers), the CPU piece expansion (with it the CPU path's
+   G-buffer item of DX-GPUANIM phase 6), their tests and kernel exports.
+4. **API (the owner's OK):** `preRender.packGpuSprites`, `preRender.sortSprites` (ySort alone decides),
+   `renderer.indexedSprites` and `renderer.keyedPosesByRow` go. Load errors (owner, 2026-12-01): more than 255 layers
+   in a frame, more than 32 768 piece clips, an entity with both a sprite and a piece character (a child GameObject
+   instead); at most 1 048 575 entities (keyed statics hold entities + queue rows: 2.8 M on WebGPU, 4.2 M on WebGL).
+5. Then the other doubles above, one by one.
