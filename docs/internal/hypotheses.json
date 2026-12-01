@@ -27230,7 +27230,8 @@
         "R-2211",
         "R-2212",
         "R-2214",
-        "R-2215"
+        "R-2215",
+        "R-2216"
       ]
     },
     {
@@ -47690,6 +47691,18 @@
       "title": "DX-GPUANIM phase 6: piece roots expanded on the GPU in keyed frames; lpcCrowdScene 20k Pixi 8.12 -> 1.44 ms, pre-render 4.03 -> 2.58 ms; CPU-path microbench 12 % slower since step 1 (open)",
       "verdict": "kept",
       "text": "DX-GPUANIM phase 6, steps 1 to 5 and 8 on branch dx/gpuanim-p6 (9158a596 step 1, c631af4e steps 2, 4, 5, 8): in keyed\nframes a piece root (Adobe or .lpc) is one queue row, and Pixi's keyed pack and the sprite shaders expand it into its\nclip's layers from the clip table's piece sections (pieceClipTable.js). Kept for keyed frames without shadows; lit scenes\nkeep the CPU path until step 7 (casters).\n\nlpcCrowdScene ?keyed=1, installed Chrome on the GTX 1650, WebGL, 3 pairs, STEP_MS - WAIT_MS, CPU path -> GPU path:\n\n| characters | Pixi | pre-render | drawn fps |\n|---:|---:|---:|---:|\n| 2 000 | 0.78 -> 0.38 | 0.74 -> 0.52 | 60 -> 60 |\n| 10 000 | 3.43 -> 0.71 | 2.29 -> 1.43 | 60 -> 60 |\n| 20 000 | 8.12 -> 1.44 (3/3) | 4.03 -> 2.58 | 59.6 -> 60.1 |\n\nThe queue shrinks about 83 % (a row a character instead of a row a layer), so the runner's load keys differ by design.\nPictures (compareCaptures --vs 9158a596, GTX 1650): lpcCrowdScene ?still=1 0 of 921 600 pixels differ on WebGL and\nWebGPU; adobePieceCaptureScene (mirrored, stretched, turned, translucent roots) 404 and 478 pixels at most 2/255 on the\nstretched roots' filtered edges; dxCaptureScene and particleCaptureScene (keyed, no pieces: the u32 row stream) 0 pixels\non both backends.\n\nAgainst: preRenderEmitAdobeMicrobench (the CPU path, what non-keyed scenes run) 37.4 -> 41.7 ms, 12 % slower than main\nin 8 of 8 pairs, same checksum, since step 1; a copied loop for the per-root test made it 16 % worse. Open before the\nmerge, with steps 6 (proxies: Pixi reports 0 piece clips while GPU-particle proxies are on) and 7 (casters), a film of a\nmoving crowd, adobeAnimateScene keyed, and the Radeon."
+    },
+    {
+      "id": "R-2216",
+      "date": "2026-12-01",
+      "time": "01:14",
+      "timeFrom": "recorded",
+      "title": "DX-GPUANIM phase 6: the CPU path's +12 % (preRenderEmitAdobeMicrobench) fixed: the piece loop's optional columns in loops of their own; 37.15 -> 41.80 -> 37.15 ms, a tie with main",
+      "verdict": "kept-kernel",
+      "text": "**kept-kernel: the CPU path's +12 % since DX-GPUANIM phase 6 step 1 is gone (37.15 -> 41.80 -> 37.15 ms), commit\nac0d402a on dx/gpuanim-p6.** Why in one sentence: TurboFan's register allocation of emit_rows (~80 KB of machine code)\ngot worse in adobe_root's piece loop when step 1 added live values around it, and the fix moves the loop's optional\ncolumns into loops of their own so the piece loop needs about half the registers.\n\nEvidence (preRenderEmitAdobeMicrobench --variant wasm, 10 000 willians, Node 22):\n- 2 x 2 swap of tree (JS, memory layout) and engine.wasm: main's wasm reads main's speed in either tree, the branch's\n  reads +11 % in either: the kernel, not the JS or the queue's new u8 column.\n- The wasm of the piece loop is identical in both builds (local and block numbers aside); adobe_root and root_key stay\n  inlined, emit_rows has no call, no global and 284 vs 285 locals: no shadow stack, no lost inlining.\n- TurboFan's code (--print-wasm-code): the piece loop went from 228 instructions a row with 54 stack-slot loads and 22\n  slot stores (main) to 232 / 62 / 23 (branch), two spilled values reloaded after every conditional store (qType, qKey,\n  clear_tiles, qSortKey, qShadowH...).\n- Tried and dropped: the roots loop copied per mode with main's code in the CPU copy, 41.9-44.1 ms (no better: the\n  allocator's choices are the whole function's); one loop for all the optional columns, 41.3-42.0 ms (LLVM gives it an\n  induction variable a column: 104 instructions, 21 slot loads, 23 slot stores a row).\n- Kept: the eleven columns every piece writes and the feet piece in the piece loop (124 instructions, 28 slot loads, 7\n  slot stores a row), a loop a column for the optional ones (18 instructions per 4 rows, no stack traffic), and\n  no_builtin(\"memset\") on emit_rows so the fills are not memory.fill (a C call in V8; the module's count stays 17).\n\nSitting, 8 interleaved rounds, each side from its own tree (main 5d88bd25 and the branch before in worktrees), AC power,\nCPU idle: main 37.15 ms, branch before 41.80 ms (+12.5 %), fixed 37.15 ms (0.0 % vs main, faster or equal in 5 of 8: a\ntie; -11.1 % vs before, 8 of 8). Checksum 719281569 on every run. Guard preRenderEmitWasmMicrobench (Predator's sprites),\n4 rounds: wasm 8.7 / 8.8 / 8.85 ms, wasmKeyedSkip 8.3 / 8.2 / 8.1 ms, same checksums.\n\nSuites: test:node 3911/3911, test:demos 156/156, ASan preRenderEmit every group (the phase 6 piece cases among them),\nbuildWasm --check identical. engine.wasm 412 699 -> 413 460 B. Open: the CPU path in a scene (adobeAnimateScene,\npre-render STEP_MS) before the merge, as the plan says.",
+      "commits": [
+        "ac0d402a"
+      ]
     }
   ],
   "leads": [
