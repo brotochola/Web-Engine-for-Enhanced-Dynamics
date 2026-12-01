@@ -62,11 +62,6 @@ const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
  */
 const FLOOR_CACHE = WEED.params?.get('floorCache') !== '0';
 /**
- * The street lamps' shadows of the houses are drawn once and kept while the lamps and the houses hold (E-508, the
- * engine's default: lighting.lampMapCache). `?lampCache=0` draws them every frame, to compare.
- */
-const LAMP_CACHE = WEED.params?.get('lampCache') !== '0';
-/**
  * A lid's shadow on its own box, an arm's on its body (lighting.selfShadow): the light pass walks each pixel's ray toward
  * the sun and every lamp over the faces' heights. `?selfShadow=0` turns it off, to weigh it.
  */
@@ -248,7 +243,6 @@ export class BuenosAiresScene extends Scene {
       // Every house holds a volume (its hull) for the shadow maps.
       maxVolumes: HOUSES + 16,
       shadowsEnabled: true,
-      ...(LAMP_CACHE ? {} : { lampMapCache: false }),
       selfShadow: SELF_SHADOW,
       maxShadowCastingLights: 32,
       maxShadowsPerLight: 64,

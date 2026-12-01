@@ -825,12 +825,6 @@ export const LIGHTING_DEFAULTS = Object.freeze({
    */
   lampShadowTile: 'auto',
   /**
-   * E-508: a lamp that stays still (a street lamp) draws its volumes (VolumeShadowCaster) into its
-   * tile once, into a cache, and copies them each frame, until it or a volume moves; a moving one (a car's headlights)
-   * draws them every frame. The volumes' draw ran every vertex of every volume once a lamp each frame.
-   */
-  lampMapCache: true,
-  /**
    * DX-PIXELSHADOW: pixel-art lighting. The light pass shades each world pixel whole, at its centre, and reads the sun's and
    * the lamps' maps with one tap, so light and shadows fall crisply on the art's pixel grid (as a pixel-art picture scaled
    * up with nearest is) instead of smoothly at the screen's. Best with lighting.resolution 1 and an atlas drawn 'nearest'.
@@ -928,13 +922,6 @@ export const LIGHTING_DEFAULTS = Object.freeze({
    * under 1 lets that much more of the rest through. lightBehindWallsOf reads it.
    */
   lightBehindWalls: 0.33,
-  /**
-   * OL-9: with lighting.walls, a lamp's walls kept from frame to frame. Pre-render gathers each lamp's walls every
-   * frame; where the lamp, the walls in its reach and their opacity are what they were (a street lamp among houses),
-   * it keeps the row the light pass reads and sweeps nothing. false sweeps every lamp every frame (to measure, or to
-   * rule the cache out of a wrong shadow).
-   */
-  wallCache: true,
   /**
    * DX-UNSHADED: spriteRenderer.unshaded works in this scene: the sprites carry their G-buffer words even without maps
    * or a shadow map (which turn them on by themselves, as an unshaded sheet does; faces do not). Off, a scene pays nothing.

@@ -637,7 +637,7 @@ class PixiRenderer extends AbstractWorker {
     this._sunMapOn = false;
     // DX-SHADOW3D (F7), E-531: with shadows on, a shadow map a lamp (lampShadowMap.js), tiles in an atlas.
     this._lampMapOn = false;
-    // E-508: the lamps' volumes' cache (lampVolumeCache.js): lighting.lampMapCache; the volumes' program into its two
+    // E-508: the lamps' volumes' cache (lampVolumeCache.js; a still lamp's volumes drawn once and copied each frame, E-508; on unless the cache's target cannot be made); the volumes' program into its two
     // colours; its plan; its target (two colour textures, a slot a still lamp's floor half, and a depth buffer), its
     // slots and their layout; the copy's mesh into the lamps' map; the volumes' epoch (it moves when a volume, the
     // volumes' layers or their scales move) and what it was taken from.
@@ -4451,8 +4451,6 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         this._lampTileAuto = tile === undefined || tile === null || tile === 'auto';
         // E-551: a fixed tile in whole steps of LAMP_RECT_UNIT (16 texels), as a tile's rect is carried (lampRectCode).
         this._lampTileSize = this._lampTileAuto ? 256 : Math.ceil(Math.max(32, Math.min(1024, (tile | 0) || 256)) / 16) * 16;
-        // E-508: a still lamp's volumes drawn once into a cache and copied each frame (default on).
-        this._lampCacheOn = lightingConfig.lampMapCache !== false;
       }
       // DX-MAPS: a sprite with height and normal maps is lit as the surface they say, through the faces' pass. DX-GBUF: so
       // is every entity's in the shadow maps' modes (a card standing on its foot, plan §5.4): the maps keep their highest
