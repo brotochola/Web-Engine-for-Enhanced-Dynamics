@@ -504,10 +504,15 @@ export const PIXI_KEYED_HELD_BYTES = 48;
 // it read in SINCE0 / SINCE1 for that queue buffer, so Pixi draws a buffer keyed when SINCE is not past its own last
 // keyed frame, whatever frames it skipped. E-191: LIVE, the frame of Pixi's last keyed upload once it draws keyed
 // caster rows. FULL and COMPLETE0 / COMPLETE1 (E-312 step 2): Pixi asks for every row's statics, and pre-render says
-// which buffer holds them.
-export const PIXI_KEYED_HEADER = Object.freeze({ LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, FULL: 4, COMPLETE0: 5, COMPLETE1: 6 });
+// which buffer holds them. DX-GPUANIM phase 6: PIECES, Pixi's piece clips (its clip table's count, pieceClipTable.js)
+// while its entity batch can expand piece roots on the GPU, 0 while it cannot; pre-render sends a root as one row only
+// while that is its own registry's count and FULL is 0. ROOTS0 / ROOTS1: the piece instances of the frame in that queue
+// buffer (0: none, its pieces column stale), which Pixi's keyed pack expands.
+export const PIXI_KEYED_HEADER = Object.freeze({
+  LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, FULL: 4, COMPLETE0: 5, COMPLETE1: 6, PIECES: 7, ROOTS0: 8, ROOTS1: 9,
+});
 /** The header's words, the view each worker takes of its line. */
-export const PIXI_KEYED_HEADER_WORDS = 7;
+export const PIXI_KEYED_HEADER_WORDS = 10;
 
 /**
  * The navigation memory (W14 `navFlowfield.wasm`, created by navigationMemory.js). NavGrid reads its

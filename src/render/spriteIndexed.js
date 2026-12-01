@@ -82,6 +82,180 @@ const ANIM_TEX_WGSL =
   '  return f32(c.x + frame);\n' +
   '}\n';
 
+/**
+ * DX-GPUANIM phase 6: a by-row instance's word (aInstRow, a u32): its queue row in the low 24 bits, its layer above (a
+ * piece root's instance, gpuPack.c pack_keyed's pieces form; 0 for any other row).
+ */
+export const ROW_LAYER_SHIFT = 24;
+
+/**
+ * DX-GPUANIM phase 6: a piece root's layer, the by-row programs' piece branch. A statics row whose word 4 has ANIM_PIECE
+ * (animRecord.js) is a root's: word 6 names its global piece clip, and instance `j` (the row word's layer) draws layer j
+ * of the step its clock shows, read from the clip table's piece sections as tests/node/pieceClipTable.test.js readLayer
+ * reads them, and placed as the CPU path places it (preRenderEmit.c adobe_root; that test's tableCorner):
+ *   corner = (P - pivot box point) * s + M (c - anchor * size),   M = diag(sign s) A diag(|s|)
+ * written as the base shader's rotation times scale (A = R diag: M is a turn times a diagonal, its first column's length
+ * and direction), then the root's rotation and position (its pose). The root's alpha times the layer's. A clip the
+ * table lacks, one with no steps or a j past the step's layers: no texture and no size, so no quad.
+ */
+const PIECE_GLSL =
+  'uint weedTintBits; // the tint word: the statics row\'s, or a piece layer\'s (DX-GPUANIM phase 6)\n' +
+  'uvec4 weedClipTexel(uint at) {\n' +
+  `  return texelFetch(uAnimClips, ivec2(int(at & ${ANIM_TABLE_TEXELS - 1}u), int(at >> ${ANIM_TABLE_SHIFT}u)), 0);\n` +
+  '}\n' +
+  'void weedPieceLayer(uvec4 s0, uvec4 s1, uint j) {\n' +
+  '  aInstScale = vec2(0.0);\n' +
+  '  aInstTexId = -1.0;\n' +
+  '  uvec4 wpHead = weedClipTexel(0u);\n' +
+  '  uint wpClip = (s1.z >> 16u) & 0x7fffu;\n' +
+  '  if (wpClip >= wpHead.w) return;\n' +
+  '  uint wpAt = wpHead.z + wpClip * 3u;\n' +
+  '  uvec4 wpTiming = weedClipTexel(wpAt);\n' +
+  '  uvec4 wpSteps = weedClipTexel(wpAt + 1u);\n' +
+  '  if (wpSteps.y == 0u) return;\n' +
+  '  float wpRate = unpackHalf2x16(s1.z & 0xffffu).x;\n' +
+  '  uint wpStart = s1.x & 0x3fffffffu;\n' +
+  '  uint wpUnits = wpStart;\n' +
+  '  if (wpRate > 0.0) {\n' +
+  '    float u = float((uint(uAnimNowMs) - wpStart) & 0x3fffffffu) * wpRate;\n' +
+  '    wpUnits = u < 1073741824.0 ? uint(u) : 1073741824u;\n' +
+  '  }\n' +
+  '  bool wpLoop = (s1.x & 0x40000000u) != 0u;\n' +
+  '  uint wpFrame;\n' +
+  '  if (wpTiming.x == 0xffffffffu) {\n' +
+  '    wpFrame = wpLoop ? wpUnits % wpSteps.y : min(wpUnits, wpSteps.y - 1u);\n' +
+  '  } else {\n' +
+  '    uint t = wpUnits;\n' +
+  '    if (wpLoop && t >= wpTiming.z && wpTiming.z > wpTiming.w) t = wpTiming.w + (t - wpTiming.w) % (wpTiming.z - wpTiming.w);\n' +
+  '    else if (t > wpTiming.z) t = wpTiming.z;\n' +
+  '    uint wpSlot = wpTiming.x + t / max(wpTiming.y & 0xffffu, 1u);\n' +
+  '    uvec4 wpLut = weedClipTexel(wpSlot >> 3u);\n' +
+  '    uint wpWord = wpLut[(wpSlot >> 1u) & 3u];\n' +
+  '    wpFrame = (wpSlot & 1u) == 0u ? wpWord & 0xffffu : wpWord >> 16u;\n' +
+  '  }\n' +
+  '  uint wpStep = wpSteps.x + wpFrame;\n' +
+  '  uvec4 wpPair = weedClipTexel(wpStep >> 1u);\n' +
+  '  uvec2 wpLayers = (wpStep & 1u) == 0u ? wpPair.xy : wpPair.zw;\n' +
+  '  if (j >= wpLayers.y) return;\n' +
+  '  uvec4 wpLayer = weedClipTexel(wpLayers.x + j);\n' +
+  '  vec4 wpA;\n' +
+  '  vec2 wpP;\n' +
+  '  float wpAlpha;\n' +
+  '  if ((wpLayer.x & 0x80000000u) != 0u) {\n' +
+  '    wpA = uintBitsToFloat(weedClipTexel(wpLayer.y));\n' +
+  '    vec4 wpSide = uintBitsToFloat(weedClipTexel(wpLayer.y + 1u));\n' +
+  '    wpP = wpSide.xy;\n' +
+  '    wpAlpha = wpSide.z;\n' +
+  '  } else {\n' +
+  '    uint wpForm = (wpLayer.x >> 24u) & 7u;\n' +
+  '    float wpC0 = (wpForm & 2u) != 0u ? -1.0 : 1.0;\n' +
+  '    float wpC1 = (wpForm & 4u) != 0u ? -1.0 : 1.0;\n' +
+  '    wpA = (wpForm & 1u) != 0u ? vec4(0.0, wpC1, wpC0, 0.0) : vec4(wpC0, 0.0, 0.0, wpC1);\n' +
+  '    wpP = vec2(float(int(wpLayer.y << 16u) >> 16), float(int(wpLayer.y) >> 16)) * 0.0625;\n' +
+  '    wpAlpha = float((wpLayer.x >> 16u) & 0xffu) / 255.0;\n' +
+  '  }\n' +
+  '  vec2 wpS = uintBitsToFloat(s0.xy);\n' +
+  '  vec4 wpBox = uintBitsToFloat(weedClipTexel(wpAt + 2u));\n' +
+  '  vec2 wpPivot = wpBox.xy + (wpBox.zw - wpBox.xy) * uintBitsToFloat(s0.zw);\n' +
+  '  vec2 wpSign = sign(wpS);\n' +
+  '  vec2 wpMag = abs(wpS);\n' +
+  '  float wpM00 = wpSign.x * wpMag.x * wpA.x;\n' +
+  '  float wpM01 = wpSign.x * wpMag.y * wpA.y;\n' +
+  '  float wpM10 = wpSign.y * wpMag.x * wpA.z;\n' +
+  '  float wpM11 = wpSign.y * wpMag.y * wpA.w;\n' +
+  '  float wpSx = sqrt(wpM00 * wpM00 + wpM10 * wpM10);\n' +
+  '  vec2 wpCs = wpSx > 0.0 ? vec2(wpM00, wpM10) / wpSx : vec2(1.0, 0.0);\n' +
+  '  vec2 wpOff = (wpP - wpPivot) * wpS;\n' +
+  '  vec2 wpR = aInstRotCS;\n' +
+  '  aInstXY += vec2(wpR.x * wpOff.x - wpR.y * wpOff.y, wpR.y * wpOff.x + wpR.x * wpOff.y);\n' +
+  '  aInstRotCS = vec2(wpR.x * wpCs.x - wpR.y * wpCs.y, wpR.y * wpCs.x + wpR.x * wpCs.y);\n' +
+  '  aInstScale = vec2(wpSx, wpCs.x * wpM11 - wpCs.y * wpM01);\n' +
+  '  aInstAnchor = uintBitsToFloat(wpLayer.zw);\n' +
+  '  aInstTexId = float(wpLayer.x & 0xffffu);\n' +
+  '  uint wpA8 = min(uint(float(s1.y >> 24u) * wpAlpha + 0.5), 255u);\n' +
+  '  weedTintBits = (s1.y & 0xffffffu) | (wpA8 << 24u);\n' +
+  '}\n\n';
+
+/** PIECE_GLSL in WGSL: the layer's terms come back in a WeedPiece (the inputs are lets there). */
+const PIECE_WGSL =
+  'struct WeedPiece {\n' +
+  '  xy: vec2<f32>,\n  rot: vec2<f32>,\n  scale: vec2<f32>,\n  anchor: vec2<f32>,\n  tex: f32,\n  tint: u32,\n' +
+  '}\n' +
+  '// DX-GPUANIM phase 6: a piece root\'s layer j (spriteIndexed.js PIECE_GLSL says how).\n' +
+  'fn weedPieceLayer(s0: vec4<u32>, s1: vec4<u32>, j: u32, xy: vec2<f32>, rot: vec2<f32>) -> WeedPiece {\n' +
+  '  var wp = WeedPiece(xy, rot, vec2<f32>(0.0), vec2<f32>(0.0), -1.0, s1.y);\n' +
+  '  let wpHead = uAnimClips[0];\n' +
+  '  let wpClip = (s1.z >> 16u) & 0x7fffu;\n' +
+  '  if (wpClip >= wpHead.w) { return wp; }\n' +
+  '  let wpAt = wpHead.z + wpClip * 3u;\n' +
+  '  let wpTiming = uAnimClips[wpAt];\n' +
+  '  let wpSteps = uAnimClips[wpAt + 1u];\n' +
+  '  if (wpSteps.y == 0u) { return wp; }\n' +
+  '  let wpRate = unpack2x16float(s1.z & 0xffffu).x;\n' +
+  '  let wpStart = s1.x & 0x3fffffffu;\n' +
+  '  var wpUnits = wpStart;\n' +
+  '  if (wpRate > 0.0) {\n' +
+  '    let u = f32((wpHead.x - wpStart) & 0x3fffffffu) * wpRate;\n' +
+  '    wpUnits = select(1073741824u, u32(u), u < 1073741824.0);\n' +
+  '  }\n' +
+  '  let wpLoop = (s1.x & 0x40000000u) != 0u;\n' +
+  '  var wpFrame = 0u;\n' +
+  '  if (wpTiming.x == 0xffffffffu) {\n' +
+  '    wpFrame = select(min(wpUnits, wpSteps.y - 1u), wpUnits % wpSteps.y, wpLoop);\n' +
+  '  } else {\n' +
+  '    var t = wpUnits;\n' +
+  '    if (wpLoop && t >= wpTiming.z && wpTiming.z > wpTiming.w) {\n' +
+  '      t = wpTiming.w + (t - wpTiming.w) % (wpTiming.z - wpTiming.w);\n' +
+  '    } else if (t > wpTiming.z) {\n' +
+  '      t = wpTiming.z;\n' +
+  '    }\n' +
+  '    let wpSlot = wpTiming.x + t / max(wpTiming.y & 0xffffu, 1u);\n' +
+  '    let wpWord = uAnimClips[wpSlot >> 3u][(wpSlot >> 1u) & 3u];\n' +
+  '    wpFrame = select(wpWord >> 16u, wpWord & 0xffffu, (wpSlot & 1u) == 0u);\n' +
+  '  }\n' +
+  '  let wpStep = wpSteps.x + wpFrame;\n' +
+  '  let wpPair = uAnimClips[wpStep >> 1u];\n' +
+  '  let wpLayers = select(wpPair.zw, wpPair.xy, (wpStep & 1u) == 0u);\n' +
+  '  if (j >= wpLayers.y) { return wp; }\n' +
+  '  let wpLayer = uAnimClips[wpLayers.x + j];\n' +
+  '  var wpA: vec4<f32>;\n' +
+  '  var wpP: vec2<f32>;\n' +
+  '  var wpAlpha: f32;\n' +
+  '  if ((wpLayer.x & 0x80000000u) != 0u) {\n' +
+  '    wpA = bitcast<vec4<f32>>(uAnimClips[wpLayer.y]);\n' +
+  '    let wpSide = bitcast<vec4<f32>>(uAnimClips[wpLayer.y + 1u]);\n' +
+  '    wpP = wpSide.xy;\n' +
+  '    wpAlpha = wpSide.z;\n' +
+  '  } else {\n' +
+  '    let wpForm = (wpLayer.x >> 24u) & 7u;\n' +
+  '    let wpC0 = select(1.0, -1.0, (wpForm & 2u) != 0u);\n' +
+  '    let wpC1 = select(1.0, -1.0, (wpForm & 4u) != 0u);\n' +
+  '    wpA = select(vec4<f32>(wpC0, 0.0, 0.0, wpC1), vec4<f32>(0.0, wpC1, wpC0, 0.0), (wpForm & 1u) != 0u);\n' +
+  '    wpP = vec2<f32>(f32(bitcast<i32>(wpLayer.y << 16u) >> 16u), f32(bitcast<i32>(wpLayer.y) >> 16u)) * 0.0625;\n' +
+  '    wpAlpha = f32((wpLayer.x >> 16u) & 0xffu) / 255.0;\n' +
+  '  }\n' +
+  '  let wpS = bitcast<vec2<f32>>(s0.xy);\n' +
+  '  let wpBox = bitcast<vec4<f32>>(uAnimClips[wpAt + 2u]);\n' +
+  '  let wpPivot = wpBox.xy + (wpBox.zw - wpBox.xy) * bitcast<vec2<f32>>(s0.zw);\n' +
+  '  let wpSign = sign(wpS);\n' +
+  '  let wpMag = abs(wpS);\n' +
+  '  let wpM00 = wpSign.x * wpMag.x * wpA.x;\n' +
+  '  let wpM01 = wpSign.x * wpMag.y * wpA.y;\n' +
+  '  let wpM10 = wpSign.y * wpMag.x * wpA.z;\n' +
+  '  let wpM11 = wpSign.y * wpMag.y * wpA.w;\n' +
+  '  let wpSx = sqrt(wpM00 * wpM00 + wpM10 * wpM10);\n' +
+  '  let wpCs = select(vec2<f32>(1.0, 0.0), vec2<f32>(wpM00, wpM10) / max(wpSx, 1e-30), wpSx > 0.0);\n' +
+  '  let wpOff = (wpP - wpPivot) * wpS;\n' +
+  '  wp.xy = xy + vec2<f32>(rot.x * wpOff.x - rot.y * wpOff.y, rot.y * wpOff.x + rot.x * wpOff.y);\n' +
+  '  wp.rot = vec2<f32>(rot.x * wpCs.x - rot.y * wpCs.y, rot.y * wpCs.x + rot.x * wpCs.y);\n' +
+  '  wp.scale = vec2<f32>(wpSx, wpCs.x * wpM11 - wpCs.y * wpM01);\n' +
+  '  wp.anchor = bitcast<vec2<f32>>(wpLayer.zw);\n' +
+  '  wp.tex = f32(wpLayer.x & 0xffffu);\n' +
+  '  let wpA8 = min(u32(f32(s1.y >> 24u) * wpAlpha + 0.5), 255u);\n' +
+  '  wp.tint = (s1.y & 0xffffffu) | (wpA8 << 24u);\n' +
+  '  return wp;\n' +
+  '}\n';
+
 /** E-201: the floats a pose block holds for `capacity` rows (whole texture rows), and the texture's rows. */
 export function poseBlockFloats(capacity) {
   return Math.max(1, Math.ceil(Math.max(1, capacity | 0) / POSE_ROW_FLOATS)) * POSE_ROW_FLOATS;
@@ -120,7 +294,9 @@ const STATIC_ATTRIBUTES = [
  * E-191 step 2: `casterRows` (with `shadow`) for keyed caster rows, which carry no rotation (a shadow's angle is the
  * sun's or the light's): aInstRotCS a constant; `light` keeps the row's own light attribute (a stamp row's).
  * E-201: `poseBlock` (the floats of a pose block, poseBlockFloats) draws a keyed frame by queue row: the pose
- * attributes become globals filled from `uPoses` (the queue's pose columns, four blocks) by `aInstRow`.
+ * attributes become globals filled from `uPoses` (the queue's pose columns, four blocks) by `aInstRow`. DX-GPUANIM phase
+ * 6: `aInstRow` is a u32, the row and the instance's layer (ROW_LAYER_SHIFT), and a statics row of a piece root draws
+ * that layer of its clip (PIECE_GLSL) in the colour forms (not `shadow`).
  * @param {string} source instancedSprite.vert.glsl (instancedSpriteShadow.vert.glsl with `shadow`)
  * @param {{ shadow?: boolean, casterRows?: boolean, light?: boolean, poseBlock?: number }} [opts]
  * @returns {string}
@@ -128,6 +304,7 @@ const STATIC_ATTRIBUTES = [
 export function spriteIndexedVertex(source, { shadow = false, casterRows = false, light = false, poseBlock = 0 } = {}) {
   let out = source;
   const byRow = poseBlock > 0;
+  const pieces = byRow && !shadow;
   if (byRow) {
     out = replaceOnce(out, 'in vec2 aInstXY;', 'vec2 aInstXY;', 'the sprite vertex shader');
     if (!(shadow && casterRows)) out = replaceOnce(out, 'in vec2 aInstRotCS;', 'vec2 aInstRotCS;', 'the sprite vertex shader');
@@ -138,7 +315,8 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
     out = out.replace(declaration, `${type} ${name};`);
   }
   if (!shadow) {
-    out = replaceOnce(out, 'uint tintBits = floatBitsToUint(aInstTintBits);', 'uint tintBits = weedS1.y;', 'the sprite vertex shader');
+    out = replaceOnce(out, 'uint tintBits = floatBitsToUint(aInstTintBits);',
+      pieces ? 'uint tintBits = weedTintBits;' : 'uint tintBits = weedS1.y;', 'the sprite vertex shader');
   } else if (!light) {
     out = replaceOnce(out, 'in vec4 aInstLight;', 'const vec4 aInstLight = vec4(0.0);', 'the sprite shadow vertex shader');
   }
@@ -158,13 +336,14 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
     "uniform highp usampler2D uStatics; // the statics in the queue's row order, three texels a row\n\n" +
     ANIM_TEX_GLSL +
     (byRow
-      ? "in float aInstRow; // E-201: this instance's queue row, whose pose uPoses holds\n" +
+      ? "in uint aInstRow; // E-201: this instance's queue row, whose pose uPoses holds (DX-GPUANIM phase 6: | its layer << 24)\n" +
         "uniform highp usampler2D uPoses; // the queue's pose columns, four blocks, a float's bits a channel\n" +
         `float weedPose(int i) {\n  uvec4 t = texelFetch(uPoses, ivec2((i >> 2) & ${POSE_TEX_TEXELS - 1}, i >> ${POSE_ROW_SHIFT}), 0);\n  return uintBitsToFloat(t[i & 3]);\n}\n\n`
       : '') +
+    (pieces ? PIECE_GLSL : '') +
     main +
     (byRow
-      ? `  int weedPr = int(aInstRow + 0.5);\n  aInstXY = vec2(weedPose(weedPr), weedPose(weedPr + ${poseBlock}));\n` +
+      ? `  int weedPr = int(aInstRow & 0xffffffu);\n  aInstXY = vec2(weedPose(weedPr), weedPose(weedPr + ${poseBlock}));\n` +
         (shadow && casterRows ? '' : `  aInstRotCS = vec2(weedPose(weedPr + ${2 * poseBlock}), weedPose(weedPr + ${3 * poseBlock}));\n`)
       : '') +
     '  aInstDepth = 0.0;\n' +
@@ -186,6 +365,10 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
         '    aInstTexId = abs(aInstFrame) - 1.0;\n' +
         '    aInstScale.x = aInstFrame < 0.0 ? -abs(aInstScale.x) : abs(aInstScale.x);\n' +
         '  }\n'
+      : '') +
+    (pieces
+      ? '  weedTintBits = weedS1.y;\n' +
+        `  if ((weedS1.x & 0x80000000u) != 0u) weedPieceLayer(weedS0, weedS1, aInstRow >> ${ROW_LAYER_SHIFT}u);\n`
       : '') +
     out.slice(at + main.length)
   );
@@ -286,7 +469,9 @@ const STATICS_WGSL = '@group(2) @binding(4) var<storage, read> uStatics: array<v
  * over it: pixel depth, the face map, the G-buffer's depth, the opaque pass's depth) that draws a keyed frame by queue
  * row: its pose inputs give way to the instance's queue row (aInstRow, at aInstXY's location), and the pose comes first
  * from uPoses, the queue's pose columns (x, y, rotC, rotS: four blocks of `poseBlock` floats) bound as storage at
- * POSES_BINDING. The rest of the program is the indexed one's, so its draws are the same.
+ * POSES_BINDING. The rest of the program is the indexed one's, so its draws are the same. DX-GPUANIM phase 6: aInstRow is
+ * a u32, the row and the instance's layer (ROW_LAYER_SHIFT), and a statics row of a piece root draws that layer of its
+ * clip (PIECE_WGSL): the inputs it places become vars, set again after the statics are read.
  * @param {string} source
  * @param {number} poseBlock the floats of a pose block (poseBlockFloats)
  * @returns {string}
@@ -295,15 +480,34 @@ export function spriteRowsWgsl(source, poseBlock) {
   const block = poseBlock | 0;
   if (!(block > 0)) throw new Error('WeedJS: a sprite WGSL drawn by queue row needs its pose block');
   const what = 'the indexed sprite WGSL';
-  let out = replaceOnce(source, '  @location(1) aInstXY: vec2<f32>,\n', '  @location(1) aInstRow: f32,\n', what);
+  let out = replaceOnce(source, '  @location(1) aInstXY: vec2<f32>,\n', '  @location(1) aInstRow: u32,\n', what);
   out = replaceOnce(out, '  @location(4) aInstRotCS: vec2<f32>,\n', '', what);
   out = replaceOnce(out, STATICS_WGSL, `${STATICS_WGSL}// E-567: the queue's pose columns (x, y, rotC, rotS), four blocks of ${block} floats.\n` +
-    `@group(2) @binding(${POSES_BINDING}) var<storage, read> uPoses: array<f32>;\n`, what);
-  return replaceOnce(out, '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n',
-    '  let weedPr = u32(aInstRow + 0.5);\n' +
-    `  let aInstXY = vec2<f32>(uPoses[weedPr], uPoses[weedPr + ${block}u]);\n` +
-    `  let aInstRotCS = vec2<f32>(uPoses[weedPr + ${2 * block}u], uPoses[weedPr + ${3 * block}u]);\n` +
+    `@group(2) @binding(${POSES_BINDING}) var<storage, read> uPoses: array<f32>;\n${PIECE_WGSL}`, what);
+  out = replaceOnce(out, '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n',
+    `  let weedPr = aInstRow & 0xffffffu;\n` +
+    `  var aInstXY = vec2<f32>(uPoses[weedPr], uPoses[weedPr + ${block}u]);\n` +
+    `  var aInstRotCS = vec2<f32>(uPoses[weedPr + ${2 * block}u], uPoses[weedPr + ${3 * block}u]);\n` +
     '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n', what);
+  // DX-GPUANIM phase 6: the terms a piece layer sets, then its branch once the statics are read.
+  for (const name of ['aInstScale', 'aInstAnchor', 'aInstTexId']) {
+    out = replaceOnce(out, `  let ${name} = `, `  var ${name} = `, what);
+  }
+  out = replaceOnce(out, '  let aInstTileOff = bitcast<vec2<f32>>(weedS2.yz);\n',
+    '  let aInstTileOff = bitcast<vec2<f32>>(weedS2.yz);\n' +
+    '  var weedTint = weedS1.y;\n' +
+    '  if ((weedS1.x & 0x80000000u) != 0u) {\n' +
+    `    let weedPiece = weedPieceLayer(weedS0, weedS1, aInstRow >> ${ROW_LAYER_SHIFT}u, aInstXY, aInstRotCS);\n` +
+    '    aInstXY = weedPiece.xy;\n' +
+    '    aInstRotCS = weedPiece.rot;\n' +
+    '    aInstScale = weedPiece.scale;\n' +
+    '    aInstAnchor = weedPiece.anchor;\n' +
+    '    aInstTexId = weedPiece.tex;\n' +
+    '    weedTint = weedPiece.tint;\n' +
+    '  }\n', what);
+  // The tint's word where the program reads it (a program that reads none, as the face map, has no such line).
+  const tint = '  let tintBits = weedS1.y;\n';
+  return out.includes(tint) ? replaceOnce(out, tint, '  let tintBits = weedTint;\n', what) : out;
 }
 
 /**

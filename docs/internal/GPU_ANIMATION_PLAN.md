@@ -597,8 +597,9 @@ measured, instead of new tables:
 - **Measure:** `preRenderEmitAdobeMicrobench` (no slower), and lpcCrowdScene on the CPU path (the baseline for phase 6).
 
 ### Phase 6 — pieces on the GPU (keyed) = E-145 + `.lpc`
-**In progress (2026-11-30, branch `dx/gpuanim-p6`).** Steps 1 and 3 (CPU side); the shaders wait for the owner's OK on
-the table.
+**In progress (2026-12-01, branch `dx/gpuanim-p6`).** Steps 1 and 3 are committed (4980b911, 19d315e2, 9158a596). Steps
+2, 4, 5 and 8 are built and checked, uncommitted (the coordinator commits): piece roots draw on the GPU in keyed frames,
+on both backends, the same picture as the CPU path.
 - **The table** (`src/render/pieceClipTable.js`, its header is the layout): sections of the clip table every program
   already binds (`uAnimClips`: no new binding), after the sheet clips; the header texel's z and w are the piece clips'
   first texel and their count; indices are absolute. Piece clips 3 texels (timing words; first step, step count, most
@@ -606,29 +607,81 @@ the table.
   8 u16 a texel, layers 1 texel (texture | alpha u8 | form | GENERAL; P as i16 in 1/16 px or a side row; the anchor's
   f32 bits), side rows 2 texels (A, P, alpha). rati.lpc: 272 KB; all its positions are on 1/16 px, 415 of 11 807 layers
   are GENERAL.
-- **Placement in the shader:** corner = (P − pivot box point)·(sx, sy) + M·(c − anchor·size), M[i][j] = sign(s_i)·|s_j|·
-  A[i][j]: the CPU path's, under mirrored and stretched roots too (`tests/node/pieceClipTable.test.js` reads the table
-  as the shaders will and compares).
-- **Step 1, as built:** the root row's pose holds the root's position and body × component rotation, its statics the
-  root's scale, anchor, alpha and tint, its texture 0; word 4 = start | loop | `ANIM_PIECE` (bit 31, free: a start is
-  under 2^30), word 6 = `ANIM_RECORD` | global piece clip (`pieceClipBases`) | f16 rate; `qPieces` (u8) = the clip's
-  most layers; the emit's first result = the frame's piece instances (0: `qPieces` is stale). Marks: the components
-  write columns without keyed flags (`play`), so the emit compares each root with what it last emitted (36 B an entity,
-  scenes with piece components only), and keeps the frame it was last one row in apart from `K_CHANGE`'s: a slot
-  passed between a root and a sprite of its entity (either way, a root that becomes a corpse sprite included) goes in
-  full in the frame it changes hands, with no setter's flag (tests: `preRenderEmitPieceRoots.test.js`). CPU expansion
-  stays for: an entity that also draws a sprite, a clip past 15 bits, one of more than 255 layers.
-- **Off until steps 2 to 8:** `setEmitGpuPieces` (internal), which the worker does not call yet. Every reader of keyed
-  records (shaders, the statics mirror, casters, the opaque pass) still takes word 6 for a sheet clip.
-- **Checked:** test:node 3902/3902, test:demos 156/156, ASan on the emit kernel, `buildWasm --check`, lpcCrowdScene
-  `?keyed=1` draws as before (pieces off).
-- **Open:** an ASan case with piece roots (the harness has none); `preRenderEmitAdobeMicrobench` against main before the
-  merge (the CPU piece loop gained a loop-invariant test).
-- **Handoff:** next is the owner's OK on the table, then step 2 (the keyed pack) with step 4 (shaders): neither draws
-  without the other. Nothing was committed in the first session (its harness refused `git commit`): commit the knob
-  (`lpcCrowdScene`), the table (`pieceClipTable.js`, `animClipTable.js`, `pixiWorker.js`, `pieceClipTable.test.js`),
-  then step 1 (the rest, this section included; `pieceClipTable.js` and `animRecord.js` carry its small edits). The
-  `demos/menu.js` and `package-lock.json` changes were there before.
+- **Step 1 (emit):** the root row's pose holds the root's position and body × component rotation, its statics the
+  root's scale, anchor, alpha and tint, its texture `PIECE_ROOT_TEXTURE` (0xffff, no frame: whatever reads the texture
+  and not the record draws nothing for it, and the opaque pass leaves its instances out); word 4 = start | loop |
+  `ANIM_PIECE` (bit 31), word 6 = `ANIM_RECORD` | global piece clip (`pieceClipBases`) | f16 rate; `qPieces` (u8) = the
+  clip's most layers; the emit's first result = the frame's piece instances (0: `qPieces` is stale). Marks: the emit
+  compares each root with what it last emitted (36 B an entity) and keeps the frame it was last one row in apart from
+  `K_CHANGE`'s (tests: `preRenderEmitPieceRoots.test.js`). CPU expansion stays for an entity that also draws a sprite, a
+  clip past 15 bits, one of more than 255 layers.
+- **Step 2 (the keyed pack, `gpuPack.c` `pack_keyed`'s `pieces` form):** the by-row stream is a **u32** a instance,
+  `row | layer << 24` (`spriteIndexed.js ROW_LAYER_SHIFT`), in every by-row frame. With `pieces` (the by-row exports'
+  last argument; the queue's optional `pieces` column, `GPU_PACK_COLUMNS`' last), a row whose pieces byte is L > 0 is L
+  instances (layers 0 to L - 1), each with the row's key and G-buffer words; a compile-time copy of the loop, so the
+  plain frames keep their code. **Instance capacity = the rows' capacity** (the slot stream, the G-buffer words, the
+  painter's depth denominator and `OPAQUE_MAX_ROWS` are sized by it already, so no memory moved): a root whose instances
+  do not fit is not drawn, bit 31 of the return says so, the batch warns once ("raise renderer.maxVisibleRenderables"),
+  its key still goes. Keyless keys stay keyBase + row ordinal; E-193 marks once a row. gpuPack.wasm 64 140 → 81 804 B
+  (five more copies of the pack), engine.wasm 395 033 → 412 699 B.
+- **Step 4 (shaders, `spriteIndexed.js` `PIECE_GLSL` / `PIECE_WGSL`):** in every by-row colour program
+  (`spriteIndexedVertex` with `poseBlock`, `spriteRowsWgsl`; the aux and opaque programs derive from them) a statics row
+  with `ANIM_PIECE` draws layer `aInstRow >> 24` of its clip: the clock as `weedAnimTex`, the frame by `clockFrame` or the
+  timing row and LUT, the step's layers, the layer's texture, alpha (times the root's byte), anchor and A (compact form or
+  side row); M = diag(sign s) A diag(|s|) is written as the base shader's turn times scale (A = R diag, so M is a turn
+  times a diagonal: its first column's length and direction), the offset (P − pivot box point)·s turned by the root's
+  pose. A clip the table lacks, no steps, or a layer past the step's count: no texture and no size, no quad. The base
+  `instancedSprite.vert.glsl` is untouched.
+- **Step 5:** the opaque kernels read the u32 row words (`opaque_keyed_rows` masks the row and copies the word;
+  `opaque_keyed_slots` takes the row words on a by-row frame, `rowsByte`, instead of the pack's index list, whose order is
+  rows, not instances); a root's instances fail its texture test, so they draw in the blended pass. The depth step needs
+  no change (instances ≤ capacity < denominator). The WebGPU opaque by-row program reads `array<u32>`.
+- **Step 8 (the handshake and the fallback), internal, no new public name:** three words of the keyed header
+  (`PIXI_KEYED_HEADER` in `wasmMemoryMap.js`, 7 → 10 words): `PIECES`, Pixi's piece clips while its entity batch can
+  expand roots (keyed by queue row, no GPU particle proxies: `setPieceClips`), and `ROOTS0`/`ROOTS1`, pre-render's piece
+  instances of the frame in that buffer. Pre-render calls `setEmitGpuPieces` each frame: on while `PIECES` equals its own
+  registry's count (`_emitPieceClips`), `FULL` is 0 and shadows are off (step 7). Pixi's `_uploadKeyed`: a frame with
+  roots draws keyed even in a pause; one it cannot draw keyed (a miss, a declined pack, not by row) keeps the frame before
+  on screen (`_keepKeyedFrame`: nothing uploaded, the last G-buffer word forms kept) and sets `FULL`, so pre-render
+  expands on the CPU until a keyed frame. The statics mirror: a piece record is no column candidate.
+- **Checked:** test:node 3911/3911, test:demos 156/156, `buildWasm --check` identical, ASan `gpuPack` (12 groups, new:
+  53 by-row pieces cases, 7 opaque cases) and `preRenderEmit` (new group: 9 cases, GPU pieces on/off/alternating,
+  overflow, a root with a sprite, bad clips) clean. New tests: `instancedSpriteKeyedPieces.test.js` (expansion, keys,
+  records, the drop, step 8's pause and kept frame, `setPieceClips`), the worker's handshake in
+  `preRenderEmitPieceRoots.test.js`, the by-row slots in `opaqueKeyedRowsWasm.test.js`.
+- **Pictures** (`compareCaptures --vs 9158a596`, the installed Chrome on the GTX 1650; the HEAD side is the CPU path):
+  lpcCrowdScene `characters=2000&keyed=1&still=1` **0 of 921 600 pixels differ** on WebGL and on WebGPU (pre-render's
+  queue 2 000 rows, Pixi 11 654 instances: the GPU path ran); `adobePieceCaptureScene` (new: willian and blue_character,
+  mirrored, stretched, turned and translucent roots, held frames) 404 (WebGL) and 478 (WebGPU) of 921 600 differ, at
+  most 2 of 255, on the stretched and turned willians: float32 rounding of the decomposed M on linearly filtered edges.
+  Bench knobs added: lpcCrowdScene `?still=1` (held clips, no walking) and `?backend=webgpu` (until then a WebGPU query
+  ran WebGL).
+- **Measured** (lpcCrowdScene `characters=N&zoom=0.05&keyed=1`, runPredatorAbab `--scene … --vs 9158a596 --fresh`, 3
+  pairs each, GTX 1650, STEP_MS − WAIT_MS, CPU path → GPU pieces):
+
+  | characters | queue rows | Pixi | pre-render | logic | drawn fps |
+  |---:|---:|---:|---:|---:|---:|
+  | 2 000 | 11 897 → 2 000 | 0.78 → 0.38 | 0.74 → 0.52 | 0.18 → 0.17 | 60.0 → 60.0 |
+  | 10 000 | 59 516 → 10 000 | 3.43 → 0.71 | 2.29 → 1.43 | 0.92 → 0.84 | 60.0 → 60.0 |
+  | 20 000 | 118 617 → 20 000 | 8.12 → 1.44 (−82 %, 3/3) | 4.03 → 2.58 | 1.09 → 1.10 | 59.6 → 60.1 |
+
+  The runner's verdict reads "FAIL (load)": the queue-size load key moves −83 %, which is the change itself.
+  preRenderEmitAdobeMicrobench (10 000 willians on the CPU path, wasm), main 5d88bd25 against this tree, 8 interleaved
+  pairs: 37.4 → 41.7 ms (**+12 %, 8/8**, the same checksum). It is step 1's (9158a596 against this tree, 4 pairs: 41.4
+  → 41.5 ms), and not its loop-invariant test: a build with the roots loop copied per mode (no GPU test in the CPU copy)
+  read +16 % (6/6), so it was reverted. Code layout is the suspect (phase 5 read this bench −8 % unexplained).
+- **Open:** step 1's +12 % in preRenderEmitAdobeMicrobench (above): look with the PMC / d8 tools and check the CPU path
+  in a scene (adobeAnimateScene, pre-render STEP_MS) before the merge; step 6 (proxies and chunks: `_applyLocalProxies`
+  maps row bounds through a row → first-instance prefix the pack would write; `EntityChunks` ranges become instance
+  ranges; until then Pixi says 0 pieces while GPU particle groups draw among the entities); step 7 (casters: the caster scan and `pack_casters_keyed*` expand a root like the colour
+  pass or cast one layer; the sun and lamp shadow programs need the piece branch; until then shadows keep the CPU path);
+  the clock path with a running rate is `weedAnimTex`'s, checked only by held clips here: film a moving crowd on both
+  backends before the merge; adobeAnimateScene keyed (`packGpuSprites: 'pixi'` is commented out there) and the Radeon.
+- **Handoff:** next is the owner's look at the pictures and numbers, then step 7 (shadows) and step 6 (GPU particle
+  groups); the record for the measurements (`scripts/hypotheses.mjs record`). Commit order: the two bench knobs and the
+  capture scene (measurement tools: `lpcCrowdScene.js`, `lpcCrowdEntities.js`, `adobePieceCaptureScene.js`), the ASan
+  cases (`tests/asan/kernels/gpuPack.mjs`, `preRenderEmit.mjs`) with the change, then steps 2, 4, 5, 8 together (they
+  draw only together: the kernels and binaries, the JS, the tests), this section with them.
 
 **Refined design (2026-11-30, after a map of the keyed pipeline).** What the code does today, and the order to build in:
 - **Today, in keyed frames:** a piece root's pieces are type-6 rows with `KEY_NONE`, so the keyed pack sends each as a

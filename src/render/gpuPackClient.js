@@ -20,9 +20,12 @@ export const GPU_PACK_COLUMNS = [
   // DX-GPUANIM phase 4: the keyed queue's animation records (renderQueueLayout's animStart, animWord), optional: a
   // queue without them packs its textures.
   'animStart', 'animWord',
+  // DX-GPUANIM phase 6: the instances of a row the GPU expands (renderQueueLayout's pieces), optional: the by-row keyed
+  // pack reads it only in a frame whose emit wrote it (keyed.pieces).
+  'pieces',
 ];
 /** DX-GPUANIM phase 4: the columns a queue may lack (its table slot then 0). */
-const OPTIONAL_COLUMNS = new Set(['animStart', 'animWord']);
+const OPTIONAL_COLUMNS = new Set(['animStart', 'animWord', 'pieces']);
 
 /**
  * E-372: the sun frames' region (renderQueueMemory.js `keyedSun`), where the keyed caster scan reads what it needs to
@@ -246,7 +249,8 @@ export function opaqueKeyedRowsWasm(b, q, rows, slots, n, texels, area, mask, ta
  * WebGPU draws them): the slots opaqueKeyedRowsWasm takes, nearest first, each slot as a float into `out` (the vertex
  * shader reads its key and pose from the batch's streams), and with `cover` their cover in cover[0]. Draw slot k's queue
  * row is the pack's: at `indexByte` the index list it read (keyed.indexByte), or k with 0. `tables` as there. -1, nothing
- * written, when a view is outside the memory or a table does not fit.
+ * written, when a view is outside the memory or a table does not fit. DX-GPUANIM phase 6: `rows` (null: none), a by-row
+ * frame's row words (packKeyedRowsByRowWasm's, its slots its instances), which name each slot's queue row instead.
  * @param {object} b bindGpuPack's
  * @param {object} q the queue
  * @param {number} indexByte
@@ -257,19 +261,21 @@ export function opaqueKeyedRowsWasm(b, q, rows, slots, n, texels, area, mask, ta
  * @param {Float32Array} tables
  * @param {Float32Array} out
  * @param {Float64Array|null} cover null: not worked out
+ * @param {Float32Array|null} [rows]
  * @returns {number} the rows written, or -1
  */
-export function opaqueKeyedSlotsWasm(b, q, indexByte, n, texels, area, mask, tables, out, cover) {
+export function opaqueKeyedSlotsWasm(b, q, indexByte, n, texels, area, mask, tables, out, cover, rows = null) {
   if (!b.opaqueKeyedSlots || out.buffer !== b.buffer || tables.buffer !== b.buffer) return -1;
   const areas = area.length;
   const frames = texels.length;
   if (out.length < n || (areas + ((frames + 3) >> 2)) > tables.length) return -1;
   if (indexByte < 0 || (indexByte > 0 && indexByte + n * 4 > b.buffer.byteLength)) return -1;
+  if (rows !== null && (rows.buffer !== b.buffer || rows.length < n)) return -1;
   const table = tableFor(b, q);
   if (table < 0) return -1;
   const texelsByte = opaqueTables(b, tables, area, texels);
   const m = b.opaqueKeyedSlots(table, indexByte, n, texelsByte, frames, tables.byteOffset, areas, mask, out.byteOffset,
-    cover !== null ? b.paramsByte : 0);
+    cover !== null ? b.paramsByte : 0, rows !== null ? rows.byteOffset : 0);
   if (cover !== null) cover[0] = b.params[0];
   return m;
 }
@@ -670,10 +676,13 @@ export function packKeyedRowsWasm(b, q, ctx, pose, slots, keyed, capacity) {
 }
 
 /**
- * E-201: packKeyedRowsWasm with each drawn instance's queue row (a float) at `rows` instead of its pose: the keyed
- * program fetches the pose from the queue's own pose columns by that row. The rest as packKeyedRowsWasm (E-387: the
- * G-buffer words too).
- * @returns {number} the rows written, or -1 when this call is not one the kernel packs
+ * E-201: packKeyedRowsWasm with each drawn instance's queue row at `rows` instead of its pose: the keyed program fetches
+ * the pose from the queue's own pose columns by that row. The rest as packKeyedRowsWasm (E-387: the G-buffer words too).
+ * DX-GPUANIM phase 6: each instance's word is a u32 (`rows`' bits), row | layer << 24. With `keyed.pieces` (the queue's
+ * pieces column written this frame: pre-render's emit expanded no piece root), a row whose pieces byte is L > 0 is L
+ * instances, layers 0 to L - 1, each with the row's key; `capacity` bounds the instances, and `keyed.piecesDropped` says
+ * whether a root's did not fit (that root is not drawn).
+ * @returns {number} the instances written, or -1 when this call is not one the kernel packs
  */
 export function packKeyedRowsByRowWasm(b, q, ctx, rows, slots, keyed, capacity) {
   if (!b || !b.spritesKeyedRows) return -1;
@@ -723,13 +732,18 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   // E-455 step 3: with keyed.gbufStatics and no bands, the words ride in the slots' statics (every gbuf form writes them
   // there), none a drawn instance: keyed.gbufInStatics says so.
   const inStatics = gbufByte > 0 && keyed.gbufStatics === true && !(keyed.gbufZ && keyed.gbufZ.length > 0) && !!packGbufStatics;
-  const out = gbufByte > 0
+  // DX-GPUANIM phase 6: the by-row kernels expand piece roots when told (the pose ones take no such argument).
+  const pieces = keyed.pieces === true ? 1 : 0;
+  let out = gbufByte > 0
     ? (inStatics ? packGbufStatics : packGbuf)(table, key.byteOffset, indexByte, count, capacity | 0, invDepthDenom, at.byteOffset,
       slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows,
-      gbufByte, heldTexByte, recordKeys)
+      gbufByte, heldTexByte, recordKeys, pieces)
     : pack(table, key.byteOffset, indexByte, count, capacity | 0, invDepthDenom, at.byteOffset,
       slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows,
-      heldTexByte, recordKeys);
+      heldTexByte, recordKeys, pieces);
+  // Bit 31 (a negative i32 here): a piece root's instances did not fit.
+  keyed.piecesDropped = out < 0;
+  if (out < 0) out &= 0x7fffffff;
   keyed.gbufWritten = gbufByte > 0 && !inStatics;
   keyed.gbufInStatics = inStatics;
   const r = b.particlesByte >> 2;
