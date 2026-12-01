@@ -635,6 +635,22 @@ test('frames without a root after the asset tables keep row i at queue row i', a
   assert.ok(calls.every((c) => c === k.count), 'one queue row per collector row');
 });
 
+// DX-GPUANIM phase 5: the collector put its poses straight into the queue's pose columns in a frame with no Adobe
+// character, though .lpc ones had roots: their pieces wrote those columns over the later roots' poses, and every
+// character was drawn where the first ones stood.
+test('a frame with .lpc roots and no Adobe one collects its poses apart from the queue', async () => {
+  const k = await setup({ seed: 0xadb });
+  const w = k.worker;
+  w._frameAdobeEntities = [];
+  w._frameLpcEntities = [];
+  w._bindCollectPoses();
+  assert.equal(w._collectPx, w.renderQueueX, 'no piece roots: the poses go straight into the queue');
+  w._frameLpcEntities = [0, 1, 2];
+  w._bindCollectPoses();
+  assert.notEqual(w._collectPx, w.renderQueueX, '.lpc roots: the poses go to the stash');
+  assert.equal(w._collectPx, w._renderablePx);
+});
+
 test('a LiquidFun row still declines the frame', async () => {
   const k = await setup({ seed: 0xadb });
   const b = k.worker._emitWasm;

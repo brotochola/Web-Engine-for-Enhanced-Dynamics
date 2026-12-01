@@ -3705,9 +3705,12 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     _bindCollectPoses() {
+        // Poses straight into the queue's pose columns only in a frame without piece roots (Adobe's or, DX-GPUANIM phase 5,
+        // the .lpc characters'): a root's pieces write those columns past its row, over the poses of the roots after it.
         const adobe = this._frameAdobeEntities;
-        const inQueue = (adobe === null || adobe.length === 0) && this._renderablePx !== null
-            && this.renderQueueX.length >= this._renderablePx.length;
+        const lpc = this._frameLpcEntities;
+        const inQueue = (adobe === null || adobe.length === 0) && (lpc === null || lpc.length === 0)
+            && this._renderablePx !== null && this.renderQueueX.length >= this._renderablePx.length;
         this._collectPx = inQueue ? this.renderQueueX : (this._renderablePx || EMPTY_F32);
         this._collectPy = inQueue ? this.renderQueueY : (this._renderablePy || EMPTY_F32);
         this._collectRotC = inQueue ? this.renderQueueRotC : (this._renderableRotC || EMPTY_F32);
