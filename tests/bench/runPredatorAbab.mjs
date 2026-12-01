@@ -59,8 +59,8 @@
  *
  * --query-a <q>, --query-b <q>: scene parameters for one side only, on top of --query (a key the side names
  * replaces the shared one). Without --hyp-rev, both sides then run the --vs worktree: one build, one
- * directory, the runtime switch the only difference (`--vs HEAD --query-a wasmOff=particleIntegrateF32` times the
- * double integrate against the float32 one).
+ * directory, the runtime switch the only difference (`--vs HEAD --query-a pixelDepth=0` times the scene without
+ * pixel depth against with it).
  *
  * --js-flags-a <flags>, --js-flags-b <flags>: V8 flags for one side (E-243: `--vs HEAD --js-flags-b --no-maglev` times
  * the same code with and without Maglev). Both sides then run the installed Chrome (the bench runs a side with V8 flags
@@ -399,7 +399,7 @@ export function sideQuery(shared, side) {
   if (!side) return base;
   const out = new URLSearchParams(base);
   for (const [k, v] of new URLSearchParams(String(side).replace(/^\?/, ''))) out.set(k, v);
-  // Lists stay readable (wasmOff=a,b); the page's URLSearchParams reads either form.
+  // Lists stay readable (a=x,y); the page's URLSearchParams reads either form.
   return out.toString().replace(/%2C/gi, ',');
 }
 

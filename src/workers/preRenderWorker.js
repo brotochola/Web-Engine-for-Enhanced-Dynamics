@@ -2591,7 +2591,7 @@ class PreRenderWorker extends AbstractWorker {
             // up to a row's own width (a copy takes the shortest that holds the row, never past a row's floats).
             this._wallOccCode = vm.occCode;
             this._wallOccCodeByte = vm.occCode.byteOffset;
-            this._wallRowKernelOn = this.config?.wasm?.wallRow !== false;
+            this._wallRowKernelOn = true; // tests switch it off to compare with the JS row writer
             this._wallRowCopies = [];
             for (let verts = 16; verts < rows.rowVerts; verts *= 2) {
                 this._wallRowCopies.push(new Float32Array(vm.rowOut.buffer, vm.rowOut.byteOffset, 4 * (WALL_VERT0 + verts + 1)));
@@ -2602,8 +2602,8 @@ class PreRenderWorker extends AbstractWorker {
 
     /**
      * W2a. Make the visibility memory (src/util/visibilityMemory.js: the light's gather and polygon, the polar
-     * bins, the seen stamps, the sweep's scratch) and bind visibilitySweep.wasm on it (wasm.visibilitySweepF32
-     * picks the float32 sweep or the double SIMD one). Returns the views the scratch binds to; a memory that cannot
+     * bins, the seen stamps, the sweep's scratch) and bind visibilitySweep.wasm on it (the float32 sweep; the
+     * double SIMD export is a test oracle). Returns the views the scratch binds to; a memory that cannot
      * be made or a kernel that does not load is an error.
      * W1: with a fixture pool the memory also holds the compound solids' outlines, and solidSegments.wasm rasters
      * them into its bins.
@@ -2638,7 +2638,7 @@ class PreRenderWorker extends AbstractWorker {
         // SST-2: the sweep, the solids' raster and the gather bound side by side (none needs another's); their errors
         // name the kernel (N-303 CR-21).
         const [sweep, solid, gather] = await Promise.all([
-            bindVisibilitySweep(vm, { maxVerts, f32: this.config?.wasm?.visibilitySweepF32 !== false }),
+            bindVisibilitySweep(vm, { maxVerts, f32: true }),
             vm.layout.solidBytes > 0 ? bindSolidSegments(vm) : null,
             place ? bindVisibilityGather(memory, v, vm) : null,
         ]);

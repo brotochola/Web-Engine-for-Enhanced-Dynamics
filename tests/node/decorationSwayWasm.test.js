@@ -197,14 +197,14 @@ test('the sway kernel writes what _updateDecorationSwayBuckets writes, frame aft
  * A particle worker booted on a render-queue memory with the sway regions (as the scene makes it: the
  * decorations block, then the sway arrays), with `wasm` as its config's wasm block.
  */
-async function bootWired(k, wasm) {
+async function bootWired(k, double = false) {
   const caps = gpuQueueCaps(64, { enabled: false });
   const m = createRenderQueueMemory(64, computeBufferSize(64), computeGpuQueueBufferSize(caps),
     { entities: 16, spriteBytes: 0, casterBytes: 0, decorationBytes: DecorationComponent.getBufferSize(N) }, null,
     { decorations: N, buckets: k });
   const worker = await loadWorker('particleWorker.js', 'particleWorker');
   await initWorker(worker, {
-    config: { particle: { swayFrequencyBuckets: k }, decoration: { maxDecorations: N }, ...(wasm ? { wasm } : {}) },
+    config: { particle: { swayFrequencyBuckets: k }, decoration: { maxDecorations: N } },
     globalEntityCount: 16,
     buffers: {
       componentData: { DecorationComponent: m.buffer },
@@ -220,20 +220,22 @@ async function bootWired(k, wasm) {
       renderQueueLayout: m.layout,
     },
   });
+  // The worker binds the float32 sway; the double one (sway_decorations, the JS sway's bits) is bound here, as the oracle.
+  if (double) worker._swayWasm = await bindDecorationSway(m.memory, m.layout.sway, { f32: false });
   return { m, worker };
 }
 
 // W22 wired: the worker binds the kernel itself and keeps its sway arrays in the memory.
 // updateDecorationSway with the kernel and without it must leave the same bytes, frame after frame, on the
 // random frames above: the worker's own path (writeSwayColumns, sway_decorations, sway_trig), with
-// wasm.decorationSwayF32 off (the double sway). The rotations of the decorations sway_trig finishes are held to
+// the double sway bound in the float32 one's place. The rotations of the decorations sway_trig finishes are held to
 // SWAY_TRIG_TOL; every other byte is exact.
 test('updateDecorationSway through the kernel the worker binds writes what the JS writes', async (t) => {
   const k = 100;
-  const { m, worker } = await bootWired(k, { decorationSwayF32: false });
+  const { m, worker } = await bootWired(k, true);
   const bound = worker._swayWasm;
   assert.ok(bound, 'the worker bound the kernel at init');
-  assert.equal(bound.f32, false, 'wasm.decorationSwayF32 false binds sway_decorations');
+  assert.equal(bound.f32, false, 'the double sway binds sway_decorations');
   for (const name of ['_activeDecorationSnapshot', '_phaseSin', '_phaseCos', '_bucketSin', '_bucketCos', '_swayBucketOf', '_swayBucketFreq']) {
     assert.equal(worker[name].buffer, m.buffer, `${name} is in the memory`);
   }
@@ -288,7 +290,7 @@ function beforeColumns() {
 // sway_free and the whole loop runs in the kernel, every sine in it. updateDecorationSway with the kernel and
 // without it, on the random frames above: every byte exact but the rotations, which are held to SWAY_TRIG_TOL.
 test('updateDecorationSway without a frequency grid runs sway_free, within its tolerance of the JS', async (t) => {
-  const { m, worker } = await bootWired(0, { decorationSwayF32: false });
+  const { m, worker } = await bootWired(0, true);
   const bound = worker._swayWasm;
   assert.ok(bound, 'the worker bound the kernel without a grid');
   assert.equal(worker._swayBuckets, 0);
