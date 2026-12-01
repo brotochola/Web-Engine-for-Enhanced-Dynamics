@@ -1,7 +1,7 @@
 // DX-GPUANIM: N characters of the owner's rati.lpc (tests/fixtures/lpc), each playing one of the LPC fork bench's
 // actions (three walks, a shot, a death) at a seeded rate; the walkers go back and forth and turn. Phase 5 draws them on
 // the CPU path (one queue row per layer); phase 6 will on the GPU.
-//   ?count=<n>   the characters (default 2000, at most 200 000)
+//   ?characters=<n>   the characters (default 2000, at most 200 000; the bench runner takes ?count for itself)
 //   ?zoom=<z>    the camera's zoom (default 1)
 //   ?seed=<n>    the layout's seed (default 1)
 //   ?walk=0      the walkers play their walks standing
@@ -10,20 +10,24 @@ import { LPC_CROWD_ACTIONS, LpcCrowdCharacter } from './lpcCrowd/lpcCrowdEntitie
 
 const { Scene, Camera, seededRandom } = WEED;
 
-const COUNT = Math.min(Math.max(parseInt(WEED.params?.get('count') ?? '', 10) || 2000, 1), 200000);
+const COUNT = Math.min(Math.max(parseInt(WEED.params?.get('characters') ?? '', 10) || 2000, 1), 200000);
 const ZOOM = Number(WEED.params?.get('zoom') ?? 1) || 1;
 const SEED = (parseInt(WEED.params?.get('seed') ?? '', 10) || 1) >>> 0;
-/** A character every 48 px of a square, with a margin. */
-const SIDE = Math.max(2000, Math.ceil(Math.sqrt(COUNT)) * 48 + 400);
+/** A character every 48 px of a 16:9 grid in a 16:9 world with a margin: zoomed out as far as the world allows (the
+ * camera stops at its edges), a 16:9 view shows every character. */
+const COLS = Math.ceil(Math.sqrt((COUNT * 16) / 9));
+const ROWS = Math.ceil(COUNT / COLS);
+const WORLD_W = Math.max(2000, COLS * 48 + 400, Math.ceil(((ROWS * 48 + 400) * 16) / 9));
+const WORLD_H = Math.ceil((WORLD_W * 9) / 16);
 
 export const stressSceneConfig = {
-  requested: { count: COUNT, zoom: ZOOM, seed: SEED },
+  requested: { characters: COUNT, zoom: ZOOM, seed: SEED },
 };
 
 export class LpcCrowdScene extends Scene {
   static config = {
-    worldWidth: SIDE,
-    worldHeight: SIDE,
+    worldWidth: WORLD_W,
+    worldHeight: WORLD_H,
     physics: { gravity: { x: 0, y: 0 } },
     particle: { maxParticles: 0, decals: false },
     renderer: { ySort: true },
@@ -39,15 +43,15 @@ export class LpcCrowdScene extends Scene {
   create() {
     // The layout's numbers, the same every run of a seed.
     const rng = seededRandom(SEED);
-    const cols = Math.ceil(Math.sqrt(COUNT));
-    const start = (SIDE - cols * 48) * 0.5;
+    const startX = (WORLD_W - COLS * 48) * 0.5;
+    const startY = (WORLD_H - ROWS * 48) * 0.5;
     for (let i = 0; i < COUNT; i++) {
       const action = LPC_CROWD_ACTIONS[(rng() * LPC_CROWD_ACTIONS.length) | 0];
       const angle = rng() * Math.PI * 2;
       const speed = 0.6 + rng() * 0.6;
       LpcCrowdCharacter.spawn({
-        x: start + (i % cols) * 48 + 24,
-        y: start + Math.floor(i / cols) * 48 + 48,
+        x: startX + (i % COLS) * 48 + 24,
+        y: startY + Math.floor(i / COLS) * 48 + 48,
         action,
         direction: (rng() * 4) | 0,
         rate: 0.8 + rng() * 0.4,
@@ -56,8 +60,7 @@ export class LpcCrowdScene extends Scene {
       });
     }
     // A still camera on the crowd's centre (a free one eases in from the origin: captures would catch it on its way).
-    const c = SIDE * 0.5;
-    Camera.centerOn(c, c);
+    Camera.centerOn(WORLD_W * 0.5, WORLD_H * 0.5);
     Camera.setZoom(ZOOM);
   }
 }
