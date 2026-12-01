@@ -1047,8 +1047,6 @@ export const PRE_RENDER_DEFAULTS = Object.freeze({
   waitForPose: true,
   noLimitFPS: false,
   fixedFps: 0,
-  /** When true, skip packing if >1 frame ahead of pixi (Atomics sync). */
-  backpressure: true,
   /**
    * Skip entity viewport AABB and screenX/Y. Every active renderVisible
    * sprite (and adobe) is queued; CameraInOutListener / isOnScreen treat
@@ -1128,6 +1126,12 @@ export const DEBUG_DEFAULTS = Object.freeze({
    * draws it on every GPU, false on none: benches time a GPU with and without it.
    */
   opaquePass: 'auto',
+  /**
+   * Pre-render skips packing a frame while it is more than one frame ahead of Pixi (and Pixi then takes the oldest
+   * queue, not the newest). false (a bench's switch) lets pre-render do every frame's work however slowly Pixi draws,
+   * so its step is measured over every frame of the window (SwiftShader draws a few frames a second); a game keeps true.
+   */
+  preRenderBackpressure: true,
   /**
    * Init / worker console.log spam (Scene bootstrap, pool init, atlas bake).
    * Independent of collectDetailedStats. Default off.
