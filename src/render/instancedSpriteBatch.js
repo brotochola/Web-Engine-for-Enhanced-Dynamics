@@ -789,10 +789,16 @@ export class InstancedSpriteBatch {
     this._ringRowsVersion = new Int32Array([-1, -1]);
     this._keyStreamValid = false;
     this._keyStreamCount = -1;
+    // DX-ONEPATH: the queue frames known to hold what the GPU holds now: the last one and a bit for each of the 31 before it
+    // (bit 0 that one), so a frame pre-render says is the same as one of them (the keyed header's SAME) is kept whole.
+    this._sameLast = 0;
+    this._sameMask = 0;
+    // The scan count of the last frame packed (a kept frame must have the same).
+    this._keyStreamScan = -1;
     // DX-ONEPATH: how the keyed frames went up (tests and probes read them): frames whose stream the GPU held, whose poses
     // it held, scattered or took densely, and whose statics it scattered or took densely.
     this.keyedCounts = {
-      streamKept: 0, posesKept: 0, posesScattered: 0, posesDense: 0, staticsScattered: 0, staticsDense: 0,
+      streamKept: 0, posesKept: 0, posesScattered: 0, posesDense: 0, staticsScattered: 0, staticsDense: 0, framesKept: 0,
       posesTaken: 0,
     };
     this._sharedSlots = k ? this._sharedStatic.subarray(0, this.capacity * GPU_INDEXED_SLOT_FLOATS) : new Float32Array(0);
@@ -2650,9 +2656,11 @@ export class InstancedSpriteBatch {
     const geometry = byRow ? this._rowGeometries[ring] : indexed ? this._indexedGeometries[ring] : this._geometries[ring];
     if (!byRow) {
       this._buffers[ring].update(out * stride);
-      // DX-ONEPATH: this ring slot and this.data hold another kind of frame's rows, and the shared rows may too.
+      // DX-ONEPATH: this ring slot and this.data hold another kind of frame's rows, and the shared rows may too; and the
+      // frames known to hold the GPU's keyed state are none.
       this._ringRowsVersion[ring] = -1;
       this._keyStreamValid = false;
+      this._sameMask = 0;
     } else if (this._ringRowsVersion[ring] !== this._rowsVersion) {
       // DX-ONEPATH: a by-row keyed frame's row stream goes up when this ring slot's copy is older than this.data's.
       this._buffers[ring].update(out * stride);
@@ -2808,12 +2816,22 @@ export class InstancedSpriteBatch {
     const roots = this.posesByRow ? Atomics.load(H, PIXI_KEYED_HEADER.ROOTS0 + buf) : 0;
     if (this._keyPause > 0) {
       this._keyPause--;
-      if (roots === 0 && Atomics.load(H, PIXI_KEYED_HEADER.COMPLETE0 + buf) !== 0) return -1;
+      if (roots === 0 && Atomics.load(H, PIXI_KEYED_HEADER.COMPLETE0 + buf) !== 0) {
+        this._sameMask = 0;
+        return -1;
+      }
     }
     const frame = this.keyedFrame >>> 0;
     // E-312: the frame this buffer's marks count from, against the frame the texture holds.
     const since = Atomics.load(H, PIXI_KEYED_HEADER.SINCE0 + buf) >>> 0;
     if (since > this._keyDrawn || (roots !== 0 && !byRow)) return roots !== 0 ? this._keepKeyedFrame(H) : this._keyedMiss(H);
+    // DX-ONEPATH: a frame pre-render says holds what the frame two before it held, when that one holds what the GPU holds
+    // now, is kept whole: no pack, no pose diff, nothing up.
+    if (byRow && roots === 0 && this._sameMask !== 0 && !ctx.useIndices && (ctx.scanCount | 0) === this._keyStreamScan
+      && this._keyPause === 0 && !this._keyFull && this._keyStreamValid && this._keyStreamCount > 0) {
+      const same = Atomics.load(H, PIXI_KEYED_HEADER.SAME0 + buf) >>> 0;
+      if (same !== 0 && same === frame - 2 && this._holdsFrame(same)) return this._keepSameFrame(H, frame, q, ctx);
+    }
     const k = this._keyedPack;
     // DX-ONEPATH: past the records the last dense frame would have needed its statics go dense anyway, so the pack lists no
     // more (none kept back where the statics' CPU copy reads every update, or where the statics never go dense).
@@ -2867,6 +2885,7 @@ export class InstancedSpriteBatch {
     // DX-ONEPATH: a by-row frame whose rows and slots are the last by-row frame's, as many: this.data, the slot copy and
     // the ring slots that took them hold them already (a still scene: nothing goes up).
     const kept = byRow && this._keyStreamValid && !k.streamChanged && out === this._keyStreamCount;
+    let posesHeld = true;
     if (out > 0) {
       if (kept) {
         this.keyedCounts.streamKept++;
@@ -2878,14 +2897,70 @@ export class InstancedSpriteBatch {
       }
       // N-202: a list's rows reach past its length (Pixi's entity list leaves out the glow rows, which sit before the
       // decorations' and bullets'), so the poses of every queue row go up, not of as many rows as the list holds.
-      if (byRow) this._commitPoseRows(q, ctx.useIndices ? q.count | 0 : ctx.scanCount | 0, !kept);
+      if (byRow) posesHeld = this._commitPoseRows(q, ctx.useIndices ? q.count | 0 : ctx.scanCount | 0, !kept);
     }
+    // DX-ONEPATH: the frames known to hold what the GPU holds: this one's pack changed nothing the GPU holds (the stream,
+    // the poses, the statics, the G-buffer words), so the ones before it still do; else this one alone.
+    const unchanged = kept && posesHeld && n === 0 && nt === 0 && k.over === 0 && roots === 0
+      && !(this.gbufPacked && k.gbufChanged);
+    this._noteHeldFrame(frame, byRow && unchanged);
+    if (!byRow || roots !== 0) this._sameMask = 0;
     this._keyStreamValid = byRow;
     this._keyStreamCount = out;
+    this._keyStreamScan = ctx.scanCount | 0;
     const drawn = byRow ? this._finishUpload(out, 4, 'rows') : this._finishUpload(out, SPLIT_POSE_FLOATS * 4, true);
     // E-448: a frame drawn by queue row takes the opaque pass; a keyed frame drawn by its pose stream does on WebGPU
     // (E-569) in a batch that draws none by row (E-567: the pass's keyed program reads one layout), not on WebGL.
     if (this.opaqueOn && (byRow || (this._useWebGpu && !this.posesByRow))) this._commitOpaqueRows(drawn, q, ctx, byRow);
+    else this.dropOpaquePass();
+    return drawn;
+  }
+
+  /**
+   * DX-ONEPATH: whether queue frame `f` is one of those known to hold what the GPU holds now (_noteHeldFrame).
+   * @param {number} f
+   */
+  _holdsFrame(f) {
+    const back = this._sameLast - f;
+    return back >= 0 && back < 32 && ((this._sameMask >>> back) & 1) === 1;
+  }
+
+  /**
+   * DX-ONEPATH: queue frame `f` holds what the GPU holds now: with `stillHeld`, so do the ones known before it (the frame
+   * changed nothing the GPU holds); else it alone.
+   */
+  _noteHeldFrame(f, stillHeld) {
+    const step = f - this._sameLast;
+    this._sameMask = stillHeld && step > 0 && step < 32 && this._sameMask !== 0 ? ((this._sameMask << step) | 1) >>> 0 : 1;
+    this._sameLast = f;
+  }
+
+  /**
+   * DX-ONEPATH: frame `frame`, which pre-render says holds what queue frame `frame - 2` held, one the GPU's state is known
+   * to hold (_holdsFrame): the pack and the pose diff would find nothing to send, so neither runs, and the frame draws
+   * the instances, poses and statics the GPU holds (the ring slots take the stream once each, as for any still frame).
+   * The header's bookkeeping is a keyed frame's: DRAWN and LIVE move on.
+   */
+  _keepSameFrame(H, frame, q, ctx) {
+    const k = this._keyedPack;
+    if (frame > this._keyDrawn) {
+      this._keyDrawn = frame;
+      Atomics.store(H, PIXI_KEYED_HEADER.DRAWN, frame);
+    }
+    if (this.keyedCasters) Atomics.store(H, PIXI_KEYED_HEADER.LIVE, frame >>> 0);
+    this._keyLosses = 0;
+    this.pieceFrameRows = 0;
+    // The G-buffer words the pack wrote last, unchanged (commitGbuf then copies nothing).
+    this.gbufPacked = this._keyGbufPacked;
+    this.gbufInStatics = this._keyGbufInStatics;
+    k.gbufChanged = false;
+    k.updates = 0;
+    k.texUpdates = 0;
+    k.over = 0;
+    this._noteHeldFrame(frame, true);
+    this.keyedCounts.framesKept++;
+    const drawn = this._finishUpload(this._keyStreamCount, 4, 'rows');
+    if (this.opaqueOn) this._commitOpaqueRows(drawn, q, ctx, true);
     else this.dropOpaquePass();
     return drawn;
   }
@@ -3017,6 +3092,8 @@ export class InstancedSpriteBatch {
    * drawing keyed) shows those rows' last statics in that buffer for the frame or two before pre-render writes them.
    */
   _keyedMiss(H) {
+    // DX-ONEPATH: the GPU's keyed state is no longer known to be any queue frame's.
+    this._sameMask = 0;
     if (!this._keyFull) {
       this._keyFull = true;
       Atomics.store(H, PIXI_KEYED_HEADER.FULL, 1);

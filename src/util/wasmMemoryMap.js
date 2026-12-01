@@ -507,12 +507,16 @@ export const PIXI_KEYED_HELD_BYTES = 48;
 // which buffer holds them. DX-GPUANIM phase 6: PIECES, Pixi's piece clips (its clip table's count, pieceClipTable.js)
 // while its entity batch can expand piece roots on the GPU, 0 while it cannot; pre-render sends a root as one row only
 // while that is its own registry's count and FULL is 0. ROOTS0 / ROOTS1: the piece instances of the frame in that queue
-// buffer (0: none, its pieces column stale), which Pixi's keyed pack expands.
+// buffer (0: none, its pieces column stale), which Pixi's keyed pack expands. DX-ONEPATH: SAME0 / SAME1, the queue frame
+// two before the one in that buffer when the buffer holds exactly what it held then (its rows, their order, poses, keys
+// and the other words Pixi's keyed pack reads: pre-render's collect and persist walk compare each word they write), else
+// 0; Pixi keeps its keyed frame (no pack, no pose diff) when it knows that frame's content is the one its GPU holds.
 export const PIXI_KEYED_HEADER = Object.freeze({
-  LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, FULL: 4, COMPLETE0: 5, COMPLETE1: 6, PIECES: 7, ROOTS0: 8, ROOTS1: 9,
+  LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, FULL: 4, COMPLETE0: 5, COMPLETE1: 6, PIECES: 7, ROOTS0: 8, ROOTS1: 9, SAME0: 10,
+  SAME1: 11,
 });
 /** The header's words, the view each worker takes of its line. */
-export const PIXI_KEYED_HEADER_WORDS = 10;
+export const PIXI_KEYED_HEADER_WORDS = 12;
 
 /**
  * The navigation memory (W14 `navFlowfield.wasm`, created by navigationMemory.js). NavGrid reads its

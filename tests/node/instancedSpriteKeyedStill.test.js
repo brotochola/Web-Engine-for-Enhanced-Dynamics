@@ -585,4 +585,88 @@ for (const webgpu of [false, true]) {
     checkDrawn(s, 'a cluster and a walker');
     assert.deepEqual([got.poseScatters, got.poses], [1, 0]);
   });
+
+  test(`a frame pre-render says holds what the frame two before held is kept whole while the GPU holds that one; every other kind of frame breaks the chain (${backend})`, async () => {
+    const s = await setup(webgpu);
+    const w = makeWorld(18);
+    const pack = s.batch._gpuPack;
+    const real = pack.spritesKeyedRows;
+    let packs = 0;
+    pack.spritesKeyedRows = (...a) => {
+      packs++;
+      return real(...a);
+    };
+    const view = Array.from({ length: 3000 }, (_, i) => i * 5);
+    const rows = view.length;
+    const rng = mulberry32(1818);
+    // What each queue frame held (the words Pixi's keyed pack reads), so SAME is set as pre-render's compares set it.
+    const held = [];
+    const snapshot = () => {
+      const cols = [s.q.x, s.q.y, s.q.rotC, s.q.rotS, s.q.key, s.q.pieces, s.q.tint, s.q.scaleX];
+      return cols.map((c) => Buffer.from(c.buffer, c.byteOffset, s.q.count * c.BYTES_PER_ELEMENT).toString('base64')).join('|');
+    };
+    let kept = 0;
+    let broke = 0;
+    let lastKind = '';
+    // A blink: a sprite steps aside for one frame and back the next, so that frame holds what the frame two before held
+    // while the GPU holds the step: it must be packed (the chain says the GPU holds the step's frame alone).
+    let blinked = -1;
+    let blinks = 0;
+    for (let f = 1; f <= 160; f++) {
+      const r = rng();
+      let kind = f <= 4 ? 'still' : r < 0.5 ? 'still' : r < 0.58 ? 'move' : r < 0.66 ? 'tint' : r < 0.74 ? 'split'
+        : r < 0.82 ? 'list' : r < 0.9 ? 'blink' : 'roots';
+      if (blinked >= 0) {
+        w.x[blinked] -= 1;
+        blinked = -1;
+        kind = 'back';
+        blinks++;
+      } else if (kind === 'blink') {
+        blinked = view[(rng() * rows) | 0];
+        w.x[blinked] += 1;
+      }
+      if (kind === 'move') w.x[view[(rng() * rows) | 0]] += 1;
+      if (kind === 'tint') {
+        const e = view[(rng() * rows) | 0];
+        w.tint[e] ^= 1;
+        w.mark[e] = GPU_KEYED_CHANGED;
+      }
+      writeQueue(s, w, view);
+      if (kind === 'roots') s.q.pieces[0] = 2;
+      held[f] = snapshot();
+      const buf = (f - 1) & 1;
+      Atomics.store(s.header, PIXI_KEYED_HEADER.SAME0 + buf, f > 2 && held[f - 2] === held[f] ? f - 2 : 0);
+      Atomics.store(s.header, PIXI_KEYED_HEADER.SINCE0 + buf, kind === 'split' ? 0xffffff : 0);
+      Atomics.store(s.header, PIXI_KEYED_HEADER.ROOTS0 + buf, kind === 'roots' ? 2 : 0);
+      const before = { packs, kept: s.batch.keyedCounts.framesKept };
+      const got = draw(s, identity(rows), kind !== 'list');
+      if (kind === 'split') {
+        // E-312: the marks stay until a keyed frame takes them.
+        assert.notEqual(s.batch.mesh.shader, s.batch._rowShader, `frame ${f}: split`);
+        lastKind = kind;
+        continue;
+      }
+      takeMarks(w, view);
+      if (kind === 'roots') {
+        assert.equal(got.n, rows + 1, `frame ${f}: a root's two layers`);
+      } else {
+        checkDrawn(s, `frame ${f} (${kind})`);
+      }
+      const wasKept = s.batch.keyedCounts.framesKept > before.kept;
+      if (wasKept) {
+        kept++;
+        assert.equal(packs, before.packs, `frame ${f}: kept, no pack`);
+        assert.deepEqual([got.poses, got.poseScatters, got.statics, got.staticsScatters], [0, 0, 0, 0], `frame ${f}: nothing up`);
+        assert.ok(kind === 'still', `frame ${f}: only a still frame is kept (${kind})`);
+        assert.ok(lastKind !== 'split' && lastKind !== 'roots', `frame ${f}: not right after a frame that breaks the chain`);
+      } else if (kind === 'still' && held[f - 2] === held[f]) {
+        broke++;
+      }
+      lastKind = kind;
+    }
+    assert.ok(kept > 20, `frames kept (${kept}, ${JSON.stringify(s.batch.keyedCounts)})`);
+    assert.ok(broke > 3, `flagged frames packed again after a break (${broke})`);
+    assert.ok(blinks > 3, `blinks (${blinks})`);
+    pack.spritesKeyedRows = real;
+  });
 }

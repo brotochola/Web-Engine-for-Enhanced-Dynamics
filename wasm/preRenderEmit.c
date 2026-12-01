@@ -1638,7 +1638,18 @@ INLINE int32_t global_anim(const int32_t *proxy, uint32_t nSheets, uint32_t shee
    (K_CHANGE's third word) stays behind until persist_seen or the next pass over the keys.
    Returns PERSIST_MISS or the rows of other types; R_COUNTS gets [0 (the play-once ends' slot, DX-GPUANIM phase 2),
    sprites whose frame moved, repairs, whether the keys were written, the rows marked, whether a flag was
-   taken]. */
+   taken, DX-ONEPATH's word]. DX-ONEPATH: counts[6] is 0 when every word the walk wrote (the poses it copies, the sort
+   keys, the shadow terms, the keys) is the one it overwrote, by bits; bit 1 where one differed, bit 2 where a sprite drawn
+   with its own facing had its rotation written over the collect's (which compared it with another word). With the
+   collect's word (preRenderCollect.c put_pose) and nothing else written, this buffer holds what it held two queue
+   frames ago, which pre-render tells Pixi (preRenderWorker.js emitSpriteQueue). */
+/* DX-ONEPATH: whether float or u32 word `*at` differs from `v`'s bits (read through memcpy: the columns' own types). */
+INLINE uint32_t word_differs(const void *at, const void *v) {
+  uint32_t a, b;
+  __builtin_memcpy(&a, at, 4);
+  __builtin_memcpy(&b, v, 4);
+  return a ^ b;
+}
 /* `keyed` a constant, a copy of the walk each: its test in the row loop cost the frames without keys 6 to 16 % (E-557). */
 INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t flags, double deltaSeconds,
                              double band, const int keyed) {
@@ -1718,6 +1729,9 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   const uint32_t *kSeen = keyed && (flags & F_SEEN) == 0 ? PTR(const uint32_t, K_CHANGE) : 0;
   const uint32_t kNow = t[K_FRAME];
   uint32_t flagged = 0;
+  /* DX-ONEPATH: the bits of the words written that differ from the ones overwritten, and a sprite with its own facing. */
+  uint32_t differs = 0;
+  uint32_t ownFacing = 0;
   /* Rows past the buffer pass the check (the JS reads undefined on both sides of each comparison there)
      and count as other types (their type reads undefined). */
   const uint32_t n = count < maxItems ? count : maxItems;
@@ -1754,27 +1768,39 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
       if (!sInherit[idx]) {
         qRotC[i] = sRotC[idx];
         qRotS[i] = sRotS[idx];
+        ownFacing = 1;
       }
     } else {
+      const float rc = sInherit[idx] ? stRc[i] : sRotC[idx];
+      const float rs = sInherit[idx] ? stRs[i] : sRotS[idx];
+      differs |= word_differs(qX + i, stX + i) | word_differs(qY + i, stY + i) | word_differs(qRotC + i, &rc)
+                 | word_differs(qRotS + i, &rs);
       qX[i] = stX[i];
       qY[i] = stY[i];
-      if (sInherit[idx]) {
-        qRotC[i] = stRc[i];
-        qRotS[i] = stRs[i];
-      } else {
-        qRotC[i] = sRotC[idx];
-        qRotS[i] = sRotS[idx];
-      }
+      qRotC[i] = rc;
+      qRotS[i] = rs;
     }
     if (sortKey) {
       const double z = sZ ? (double)sZ[idx] : 0.0;
-      qSortKey[i] = (float)(ySort ? z * band + (double)cY[i] : z);
+      const float key = (float)(ySort ? z * band + (double)cY[i] : z);
+      differs |= word_differs(qSortKey + i, &key);
+      qSortKey[i] = key;
     }
     if (shadows) {
       const int cast = scActive && scActive[idx];
-      qShadowH[i] = cast ? (scH ? or0(scH[idx]) : 0.0f) : 0.0f;
-      if (qShadowOffX) qShadowOffX[i] = cast ? (scOx ? or0(scOx[idx]) : 0.0f) : 0.0f;
-      if (qShadowOffY) qShadowOffY[i] = cast ? (scOy ? or0(scOy[idx]) : 0.0f) : 0.0f;
+      const float h = cast ? (scH ? or0(scH[idx]) : 0.0f) : 0.0f;
+      differs |= word_differs(qShadowH + i, &h);
+      qShadowH[i] = h;
+      if (qShadowOffX) {
+        const float ox = cast ? (scOx ? or0(scOx[idx]) : 0.0f) : 0.0f;
+        differs |= word_differs(qShadowOffX + i, &ox);
+        qShadowOffX[i] = ox;
+      }
+      if (qShadowOffY) {
+        const float oy = cast ? (scOy ? or0(scOy[idx]) : 0.0f) : 0.0f;
+        differs |= word_differs(qShadowOffY + i, &oy);
+        qShadowOffY[i] = oy;
+      }
     }
     if (sAnimated[idx]) animated[nAnimated++] = i;
   }
@@ -1876,7 +1902,9 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
         }
       }
       marked += c | texOnly;
-      qKey[i] = (uint32_t)idx | (c << 31) | (texOnly ? (KEY_CHANGED | KEY_TEX_ONLY) : 0u);
+      const uint32_t keyWord = (uint32_t)idx | (c << 31) | (texOnly ? (KEY_CHANGED | KEY_TEX_ONLY) : 0u);
+      differs |= qKey[i] ^ keyWord;
+      qKey[i] = keyWord;
       /* DX-GPUANIM phase 4: a marked row's record (sprite_row's rule), or 0 for one that shows its texture. */
       if (qAnimWord && (c | texOnly)) {
         const int32_t g = global_anim(proxy, nSheets, sSheet[idx], sAnim[idx]);
@@ -1893,6 +1921,7 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   counts[3] = (uint32_t)keys;
   counts[4] = marked;
   counts[5] = taken;
+  counts[6] = (differs != 0u ? 1u : 0u) | (ownFacing << 1);
   return others;
 }
 
