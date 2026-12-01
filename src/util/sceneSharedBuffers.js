@@ -500,7 +500,8 @@ function maxFramePieces(asset, max) {
 
 /**
  * Never-overflow floor for the main ENTITIES render queue:
- * entities + particles + decorations + bullets×2 (+ trails) + glow worst-case + Adobe piece expansion.
+ * entities + particles + decorations + bullets×2 (+ trails) + the glow rows (an entity a LightEmitter class holds) + Adobe
+ * piece expansion.
  * Shadows / custom layers use their own queues and are not included.
  */
 export function computeAutoMaxVisibleRenderables(scene) {
@@ -512,7 +513,6 @@ export function computeAutoMaxVisibleRenderables(scene) {
     : 0;
   const maxDecorations = config.decoration?.maxDecorations | 0;
   const maxBullets = config.bullet?.maxBullets | 0;
-  const lightingEnabled = !!config.lighting?.enabled;
 
   let maxPieces = 1;
   for (const asset of AdobeAnimRegistry.assets.values()) maxPieces = maxFramePieces(asset, maxPieces);
@@ -522,15 +522,19 @@ export function computeAutoMaxVisibleRenderables(scene) {
   if (prepared) for (const asset of Object.values(prepared)) maxPieces = maxFramePieces(asset, maxPieces);
 
   let adobePieceBonus = 0;
+  // A glow row (type 3) is made for an entity whose LightEmitter glows (pre-render's _collectEntityGlow, the emit's
+  // glow_row): at most one an entity of a class that lists LightEmitter (the Flash pool does, with lighting).
+  let glowSlots = 0;
   const registered = scene.registeredClasses || [];
   for (let i = 0; i < registered.length; i++) {
     const reg = registered[i];
     const components = reg.components;
-    if (!components || (components.indexOf(AdobeAnimComponent) < 0 && components.indexOf(LpcAnimComponent) < 0)) continue;
+    if (!components) continue;
+    if (components.indexOf(LightEmitter) >= 0) glowSlots += reg.count | 0;
+    if (components.indexOf(AdobeAnimComponent) < 0 && components.indexOf(LpcAnimComponent) < 0) continue;
     adobePieceBonus += (reg.count | 0) * (maxPieces - 1);
   }
 
-  const glowSlots = lightingEnabled ? totalEntityCount : 0;
   return (
     totalEntityCount +
     maxParticles +
