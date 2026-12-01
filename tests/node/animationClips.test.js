@@ -2,18 +2,15 @@
 // every clip of the owner's .lpc at every millisecond of two cycles, and the edge cases of the rule.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import {
   CLIP_TIMING_WORDS, LPC_CLIP_FPS, LPC_DIRECTIONS, clipFrameAt, clipTiming, indexAt, lpcPieceAsset, pieceClipFrame,
   pieceSheetJson,
 } from '../../src/core/animationClips.js';
-import { decodeLpc } from '../../src/core/lpcFile.js';
-
-const FIXTURE = new URL('../fixtures/lpc/character_male.lpc', import.meta.url);
+import { lpcFixtureDocV3 } from '../helpers/lpcFixture.mjs';
 
 test('every clip of the owner\'s .lpc picks the reader\'s frame at every ms of two cycles and past them', async () => {
-  const { doc } = await decodeLpc(fs.readFileSync(FIXTURE));
+  const doc = await lpcFixtureDocV3();
   let clips = 0;
   let checks = 0;
   for (const [name, action] of Object.entries(doc.actions)) {
@@ -64,8 +61,8 @@ test('the rule: GCD slots, loopFrom, one-shots hold, a 0 ms loop holds, zero dur
   assert.throws(() => clipTiming([], true), /at least one frame/);
 });
 
-test('lpcPieceAsset: a clip per action and direction, its pieces placed as the fork places a layer, relative to the ground', async () => {
-  const { doc } = await decodeLpc(fs.readFileSync(FIXTURE));
+test('lpcPieceAsset: a clip per action and direction, each step its frame\'s pieces placed as the fork places a layer, relative to the ground', async () => {
+  const doc = await lpcFixtureDocV3();
   const a = lpcPieceAsset('male', doc);
   let clips = 0;
   let frames = 0;
@@ -82,8 +79,10 @@ test('lpcPieceAsset: a clip per action and direction, its pieces placed as the f
       const T = a.clipTiming.subarray(id * CLIP_TIMING_WORDS, (id + 1) * CLIP_TIMING_WORDS);
       assert.deepEqual([...new Float32Array(T.slice(4, 6).buffer)], ground, `${name}/${dir}: the ground`);
       clips++;
-      fr.forEach((frame, f) => {
+      fr.forEach((step, f) => {
+        const frame = doc.frames[step.f];
         const af = a.clipFrameStart[id] + f;
+        assert.equal(a.frameNames[a.stepFrame[af]], step.f);
         assert.equal(a.framePieceCount[af], frame.layers.length);
         frames++;
         frame.layers.forEach((layer, k) => {
@@ -125,7 +124,8 @@ test('lpcPieceAsset: a clip per action and direction, its pieces placed as the f
   }
   assert.equal(a.clipNames.length, clips);
   assert.equal(a.framePieceStart.length, frames);
-  assert.equal(a.pieceX.length, layers);
+  // Indexed by unique frame: steps that reuse a frame share its pieces.
+  assert.ok(a.pieceX.length < layers, `${a.pieceX.length} pieces for ${layers} step layers`);
   // The sheet: a frame and a 1-frame animation per distinct rect, every piece's sprite among them.
   const sheet = pieceSheetJson(a, doc.meta.size);
   const names = Object.keys(sheet.frames);
@@ -134,25 +134,26 @@ test('lpcPieceAsset: a clip per action and direction, its pieces placed as the f
   for (const s of new Set(a.pieceSpriteNames)) assert.ok(sheet.frames[s] && sheet.animations[s][0] === s, s);
 });
 
-test('lpcPieceAsset: events as bits a frame, points relative to the ground, the frame rule through the timing rows', async () => {
-  const { doc } = await decodeLpc(fs.readFileSync(FIXTURE));
+test('lpcPieceAsset: events as bits a step, points a frame, the frame rule through the timing rows', async () => {
+  const doc = await lpcFixtureDocV3();
   const a = lpcPieceAsset('male', doc);
   const id = a.clipNameToId['shotgun_walk/down'];
-  const f0 = a.clipFrameStart[id];
+  const step0 = doc.actions.shotgun_walk.directions.down[0];
+  const f = a.stepFrame[a.clipFrameStart[id]];
   const muzzle = a.pointNames.indexOf('muzzle');
-  const ground = doc.actions.shotgun_walk.ground.down;
-  const want = doc.actions.shotgun_walk.directions.down[0].points.muzzle;
+  const want = doc.frames[step0.f].points.muzzle;
   const P = a.pointNames.length;
-  assert.deepEqual([a.framePoints[(f0 * P + muzzle) * 2], a.framePoints[(f0 * P + muzzle) * 2 + 1]], [want[0] - ground[0], want[1] - ground[1]]);
+  // In the cell (the clip's ground is subtracted where they are read).
+  assert.deepEqual([a.framePoints[(f * P + muzzle) * 2], a.framePoints[(f * P + muzzle) * 2 + 1]], want);
   // Every frame's events, as bits.
   for (const [name, action] of Object.entries(doc.actions)) {
     LPC_DIRECTIONS.forEach((dir, d) => {
       const c = a.lpcClips[name][d];
       if (c < 0) return;
-      action.directions[dir].forEach((frame, f) => {
-        const bits = a.frameEvents[a.clipFrameStart[c] + f];
+      action.directions[dir].forEach((step, s) => {
+        const bits = a.frameEvents[a.clipFrameStart[c] + s];
         const names = a.eventNames.filter((_, i) => (bits >>> i) & 1);
-        assert.deepEqual(names.sort(), [...(frame.events || [])].sort(), `${name}/${dir} frame ${f}`);
+        assert.deepEqual(names.sort(), [...(step.events || [])].sort(), `${name}/${dir} step ${s}`);
       });
       // The timing rows' rule equals the clip's timing, looping as the action does.
       const t = clipTiming(action.directions[dir].map((fr) => fr.t), action.loop, action.loopFrom);

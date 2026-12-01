@@ -1,10 +1,12 @@
-// DX-GPUANIM phase 5: src/core/lpcFile.js reads the owner's .lpc files (a renamed ZIP, version 2) and plain ZIPs.
+// DX-GPUANIM phase 5: src/core/lpcFile.js reads the owner's .lpc files (a renamed ZIP, document version 3) and plain
+// ZIPs. The fixture is a version 2 export: the reader turns it down, and lpcFixtureV3Bytes makes it version 3.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 
 import { LPC_DOC_FORMAT, decodeLpc, readZip } from '../../src/core/lpcFile.js';
+import { lpcFixtureV3Bytes } from '../helpers/lpcFixture.mjs';
 
 const FIXTURE = new URL('../fixtures/lpc/character_male.lpc', import.meta.url);
 const PNG = [0x89, 0x50, 0x4e, 0x47];
@@ -67,9 +69,9 @@ test('readZip reads stored and deflated entries, with sizes in the central direc
 });
 
 test('decodeLpc reads the owner\'s export: the document, the atlas, both maps, the configuration and the credits', async () => {
-  const lpc = await decodeLpc(fs.readFileSync(FIXTURE));
+  const lpc = await decodeLpc(await lpcFixtureV3Bytes());
   assert.equal(lpc.doc.format, LPC_DOC_FORMAT);
-  assert.equal(lpc.doc.version, 2);
+  assert.equal(lpc.doc.version, 3);
   assert.equal(lpc.doc.meta.cell, 64);
   assert.deepEqual(lpc.doc.meta.camera, { view: 'lpc', yIsHeight: true });
   assert.equal(lpc.doc.meta.maps.heightScale, 16);
@@ -82,7 +84,7 @@ test('decodeLpc reads the owner\'s export: the document, the atlas, both maps, t
 });
 
 test('decodeLpc: names from the document, no maps when the file has none, and clear errors', async () => {
-  const doc = { format: 'lpc-extended', version: 2, meta: { image: 'atlas.png' }, pieces: {}, frames: {}, actions: {} };
+  const doc = { format: 'lpc-extended', version: 3, meta: { image: 'atlas.png' }, pieces: {}, frames: {}, actions: {} };
   const png = new Uint8Array([...PNG, 1, 2, 3]);
   const lpc = await decodeLpc(makeZip({ 'lpc.json': JSON.stringify({ format: 'lpc', version: 2, doc: 'd.json' }), 'd.json': JSON.stringify(doc), 'atlas.png': png }));
   assert.deepEqual(lpc.png, png);
@@ -93,4 +95,6 @@ test('decodeLpc: names from the document, no maps when the file has none, and cl
   await assert.rejects(decodeLpc(makeZip({ 'lpc.json': '{"format":"lpc","version":3}' })), /version 3 is newer/);
   await assert.rejects(decodeLpc(makeZip({ 'character-extended.json': '{"format":"other"}' })), /not "lpc-extended"/);
   await assert.rejects(decodeLpc(makeZip({ 'character-extended.json': JSON.stringify({ ...doc, meta: {} }) })), /no atlas image/);
+  // A version 2 document (layers inline in each step) is not read.
+  await assert.rejects(decodeLpc(fs.readFileSync(FIXTURE)), /version 2: this reader takes version 3/);
 });

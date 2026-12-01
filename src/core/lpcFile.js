@@ -2,9 +2,9 @@
  * DX-GPUANIM phase 5: the `.lpc` character file of the owner's LPC generator fork
  * (Universal-LPC-Spritesheet-Character-Generator-extended, sources/extended/lpc-file.ts), version 2.
  *
- * A `.lpc` is a plain ZIP (DEFLATE) renamed:
+ * A `.lpc` is a plain ZIP (DEFLATE) renamed (the document version 3: frames defined once, actions as steps):
  *   lpc.json                       { format: 'lpc', version: 2, doc, character? }
- *   character-extended.json        the extended document (format 'lpc-extended', version 2; meta.image, meta.maps
+ *   character-extended.json        the extended document (format 'lpc-extended', version 3; meta.image, meta.maps
  *                                  name the PNGs)
  *   character-extended.png         the atlas of pieces
  *   character-extended-normal.png  } the lighting maps (meta.maps), the atlas's layout
@@ -17,9 +17,9 @@
 
 /** The ZIP layout's version this reader takes (lpc.json's `version`). */
 export const LPC_VERSION = 2;
-/** The extended document's format and version. */
+/** The extended document's format and the version this reader takes (version 3: `frames` the only table of frames). */
 export const LPC_DOC_FORMAT = 'lpc-extended';
-export const LPC_DOC_VERSION = 2;
+export const LPC_DOC_VERSION = 3;
 
 const MANIFEST = 'lpc.json';
 const DOC = 'character-extended.json';
@@ -128,8 +128,8 @@ export async function decodeLpc(bytes) {
   const doc = json(typeof m.doc === 'string' ? m.doc : DOC);
   if (!isRecord(doc)) throw new Error('WeedJS: malformed .lpc file (no extended document)');
   if (doc.format !== LPC_DOC_FORMAT) throw new Error(`WeedJS: .lpc document format ${JSON.stringify(doc.format)}, not "${LPC_DOC_FORMAT}"`);
-  if (typeof doc.version === 'number' && doc.version > LPC_DOC_VERSION) {
-    throw new Error(`WeedJS: .lpc document version ${doc.version} is newer than this reader (${LPC_DOC_VERSION})`);
+  if (doc.version !== LPC_DOC_VERSION) {
+    throw new Error(`WeedJS: .lpc document version ${JSON.stringify(doc.version)}: this reader takes version ${LPC_DOC_VERSION} (frames defined once, actions as steps); export it again from the generator`);
   }
   const meta = isRecord(doc.meta) ? doc.meta : {};
   const maps = isRecord(meta.maps) ? meta.maps : {};
