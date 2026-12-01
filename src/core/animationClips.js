@@ -107,24 +107,31 @@ const f32Bits = (v) => {
 };
 
 /**
- * A `.lpc` document (src/core/lpcFile.js decodeLpc's `doc`) as a piece asset: the shape AdobeAnimCompiler.compile
- * returns, so Adobe's CPU path draws it (one queue row per layer), plus what a `.lpc` clip has that an Adobe one lacks:
+ * A `.lpc` document, version 3 (src/core/lpcFile.js decodeLpc's `doc`), as a piece asset: the shape
+ * AdobeAnimCompiler.compile returns, so Adobe's CPU path draws it (one queue row per layer), plus what a `.lpc` clip
+ * has that an Adobe one lacks:
  * - a clip per action and direction (`LPC_DIRECTIONS` order), named `action/direction`, at `LPC_CLIP_FPS` (its unit is
- *   one millisecond); `lpcClips[action]` holds its four clip ids (-1 for a missing direction);
+ *   one millisecond); `lpcActions`, `lpcActionClips` (four clip ids an action, -1 for a missing direction) and
+ *   `lpcActionIndex`;
  * - `clipTiming`, `CLIP_TIMING_WORDS` a clip: the LUT base, q | loop, duration, loop start and the clip's ground (the
- *   entity's position: the pieces are placed from it), and `lut`, each slot's frame within its clip;
- * - per frame (the frame arrays' index): `frameEvents`, a bit per name in `eventNames` (fired as the frame starts), and
- *   `framePoints`, x and y per name in `pointNames` relative to the ground (NaN where the frame has none).
+ *   entity's position: the pieces are placed from it), and `lut`, each slot's step within its clip.
+ * Indexed by unique frame: each frame of the document (`frames`) has one block of pieces (one per ground, for a frame
+ * clips of two grounds use), placed relative to the ground; Adobe's frame arrays are one entry a step (clipFrameStart +
+ * the step's index), each pointing at its frame's block, so steps that reuse a frame share it. Per step: `frameEvents`
+ * (a bit per name in `eventNames`, fired as the step starts) and `stepFrame` (its frame, an index in `frameNames`). Per
+ * frame: `framePoints`, x and y per name in `pointNames` in the cell (NaN where it has none; the clip's ground is
+ * subtracted where they are read).
  * Pieces are placed as Pixi places a layer (the fork's format.ts): anchor = pivot / rect size, position = at + (x, y) +
- * pivot, rotation r degrees clockwise, scale (sx, sy); here relative to the clip's ground. Pieces sharing a rect share
- * a sprite (`rectSprite`), one atlas frame. `pieceTextureId` is zero until finalizeTextureIds resolves the sprites.
+ * pivot, rotation r degrees clockwise, scale (sx, sy). Pieces sharing a rect share a sprite (`rectSprites`), one atlas
+ * frame. `pieceTextureId` is zero until finalizeTextureIds resolves the sprites.
  * @param {string} name the asset's name (its atlas frames are `${name}_${sprite}`)
- * @param {object} doc the extended document
+ * @param {object} doc the extended document, version 3
  * @returns {object} the asset
  */
 export function lpcPieceAsset(name, doc) {
   const pieces = doc.pieces || {};
   const actions = doc.actions || {};
+  const docFrames = doc.frames || {};
   const spriteOf = new Map();
   const sprites = [];
   const rectSprite = (rect) => {
@@ -137,8 +144,6 @@ export function lpcPieceAsset(name, doc) {
     }
     return s;
   };
-  const eventNames = [];
-  const pointNames = [];
   const nameIndex = (list, n) => {
     let i = list.indexOf(n);
     if (i < 0) {
@@ -147,20 +152,79 @@ export function lpcPieceAsset(name, doc) {
     }
     return i;
   };
-  // A first pass for the names (events, points), so the frame arrays know their widths.
+  const eventNames = [];
+  const pointNames = [];
   for (const action of Object.values(actions)) {
     for (const dir of LPC_DIRECTIONS) {
-      for (const frame of action.directions?.[dir] || []) {
-        for (const ev of frame.events || []) nameIndex(eventNames, ev);
-        for (const p of Object.keys(frame.points || {})) nameIndex(pointNames, p);
-      }
+      for (const step of action.directions?.[dir] || []) for (const ev of step.events || []) nameIndex(eventNames, ev);
     }
   }
+  for (const frame of Object.values(docFrames)) for (const p of Object.keys(frame.points || {})) nameIndex(pointNames, p);
   if (eventNames.length > 32) throw new Error(`WeedJS: .lpc ${name} has ${eventNames.length} event names (at most 32)`);
+
+  const piece = { sprite: [], x: [], y: [], rot: [], c: [], s: [], sx: [], sy: [], alpha: [], ax: [], ay: [], z: [] };
+  // The frames the steps use, in the order they first appear (`frameNames`), and each one's piece block by ground.
+  const frameNames = [];
+  const frameIndex = new Map();
+  const blocks = new Map();
+  const blockOf = (frameId, gx, gy) => {
+    const key = `${frameId}|${gx}|${gy}`;
+    let b = blocks.get(key);
+    if (b !== undefined) return b;
+    const frame = docFrames[frameId];
+    b = { start: piece.x.length, count: 0, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+    (frame.layers || []).forEach((layer, k) => {
+      const pc = pieces[layer.p];
+      if (!pc) return;
+      const [, , w, h] = pc.rect;
+      const r = +(layer.r ?? 0);
+      const sx = +(layer.sx ?? 1);
+      const sy = +(layer.sy ?? 1);
+      const quarter = r / 90;
+      const exact = Number.isInteger(quarter);
+      const qi = exact ? ((quarter % 4) + 4) % 4 : 0;
+      const rad = (r * Math.PI) / 180;
+      const cos = exact ? QUARTER_COS[qi] : Math.cos(rad);
+      const sin = exact ? QUARTER_SIN[qi] : Math.sin(rad);
+      const px = pc.at[0] + (layer.x ?? 0) + pc.pivot[0] - gx;
+      const py = pc.at[1] + (layer.y ?? 0) + pc.pivot[1] - gy;
+      piece.sprite.push(rectSprite(pc.rect));
+      piece.x.push(px);
+      piece.y.push(py);
+      piece.rot.push(rad);
+      piece.c.push(cos);
+      piece.s.push(sin);
+      piece.sx.push(sx);
+      piece.sy.push(sy);
+      piece.alpha.push(Math.min(Math.max(+(layer.a ?? 1), 0), 1));
+      piece.ax.push(w > 0 ? pc.pivot[0] / w : 0);
+      piece.ay.push(h > 0 ? pc.pivot[1] / h : 0);
+      piece.z.push(k);
+      // The quad's corners, relative to the ground: P + R·S·(corner - pivot).
+      for (let cy = 0; cy <= 1; cy++) {
+        for (let cx = 0; cx <= 1; cx++) {
+          const lx = (cx * w - pc.pivot[0]) * sx;
+          const ly = (cy * h - pc.pivot[1]) * sy;
+          const x = px + lx * cos - ly * sin;
+          const y = py + lx * sin + ly * cos;
+          if (x < b.minX) b.minX = x;
+          if (x > b.maxX) b.maxX = x;
+          if (y < b.minY) b.minY = y;
+          if (y > b.maxY) b.maxY = y;
+        }
+      }
+      b.count++;
+    });
+    if (b.count > 0xffff) throw new Error(`WeedJS: .lpc ${name} frame ${frameId} has ${b.count} layers`);
+    blocks.set(key, b);
+    return b;
+  };
 
   const clipNames = [];
   const clipNameToId = {};
   const lpcClips = {};
+  const lpcActions = [];
+  const lpcActionClips = [];
   const clipFrameStart = [];
   const clipFrameCount = [];
   const bounds = [];
@@ -169,13 +233,12 @@ export function lpcPieceAsset(name, doc) {
   const framePieceStart = [];
   const framePieceCount = [];
   const frameEvents = [];
-  const framePoints = [];
-  const piece = { sprite: [], x: [], y: [], rot: [], c: [], s: [], sx: [], sy: [], alpha: [], ax: [], ay: [], z: [] };
+  const stepFrame = [];
   for (const [actionName, action] of Object.entries(actions)) {
     const ids = [-1, -1, -1, -1];
     LPC_DIRECTIONS.forEach((dir, d) => {
-      const frames = action.directions?.[dir];
-      if (!frames || frames.length === 0) return;
+      const steps = action.directions?.[dir];
+      if (!steps || steps.length === 0) return;
       const clip = clipNames.length;
       ids[d] = clip;
       const clipName = `${actionName}/${dir}`;
@@ -185,74 +248,59 @@ export function lpcPieceAsset(name, doc) {
       const gx = +ground[0];
       const gy = +ground[1];
       clipFrameStart.push(framePieceStart.length);
-      clipFrameCount.push(frames.length);
+      clipFrameCount.push(steps.length);
       let minX = Infinity;
       let minY = Infinity;
       let maxX = -Infinity;
       let maxY = -Infinity;
-      for (const frame of frames) {
-        framePieceStart.push(piece.x.length);
-        let bits = 0;
-        for (const ev of frame.events || []) bits |= 1 << eventNames.indexOf(ev);
-        frameEvents.push(bits >>> 0);
-        for (let k = 0; k < pointNames.length; k++) {
-          const p = frame.points?.[pointNames[k]];
-          framePoints.push(p ? p[0] - gx : NaN, p ? p[1] - gy : NaN);
+      steps.forEach((step, i) => {
+        if (!Object.prototype.hasOwnProperty.call(docFrames, step.f)) {
+          throw new Error(`WeedJS: .lpc ${name} action ${clipName} step ${i} names frame ${JSON.stringify(step.f)}, which the document lacks`);
         }
-        let count = 0;
-        frame.layers.forEach((layer, k) => {
-          const pc = pieces[layer.p];
-          if (!pc) return;
-          const [, , w, h] = pc.rect;
-          const r = +(layer.r ?? 0);
-          const sx = +(layer.sx ?? 1);
-          const sy = +(layer.sy ?? 1);
-          const quarter = r / 90;
-          const exact = Number.isInteger(quarter);
-          const qi = exact ? ((quarter % 4) + 4) % 4 : 0;
-          const rad = (r * Math.PI) / 180;
-          const cos = exact ? QUARTER_COS[qi] : Math.cos(rad);
-          const sin = exact ? QUARTER_SIN[qi] : Math.sin(rad);
-          const px = pc.at[0] + (layer.x ?? 0) + pc.pivot[0] - gx;
-          const py = pc.at[1] + (layer.y ?? 0) + pc.pivot[1] - gy;
-          piece.sprite.push(rectSprite(pc.rect));
-          piece.x.push(px);
-          piece.y.push(py);
-          piece.rot.push(rad);
-          piece.c.push(cos);
-          piece.s.push(sin);
-          piece.sx.push(sx);
-          piece.sy.push(sy);
-          piece.alpha.push(Math.min(Math.max(+(layer.a ?? 1), 0), 1));
-          piece.ax.push(w > 0 ? pc.pivot[0] / w : 0);
-          piece.ay.push(h > 0 ? pc.pivot[1] / h : 0);
-          piece.z.push(k);
-          // The quad's corners, relative to the ground: P + R·S·(corner - pivot).
-          for (let cy = 0; cy <= 1; cy++) {
-            for (let cx = 0; cx <= 1; cx++) {
-              const lx = (cx * w - pc.pivot[0]) * sx;
-              const ly = (cy * h - pc.pivot[1]) * sy;
-              const x = px + lx * cos - ly * sin;
-              const y = py + lx * sin + ly * cos;
-              if (x < minX) minX = x;
-              if (x > maxX) maxX = x;
-              if (y < minY) minY = y;
-              if (y > maxY) maxY = y;
-            }
-          }
-          count++;
-        });
-        if (count > 0xffff) throw new Error(`WeedJS: a .lpc frame of ${count} layers`);
-        framePieceCount.push(count);
-      }
+        let f = frameIndex.get(step.f);
+        if (f === undefined) {
+          f = frameNames.length;
+          frameIndex.set(step.f, f);
+          frameNames.push(step.f);
+        }
+        const b = blockOf(step.f, gx, gy);
+        framePieceStart.push(b.start);
+        framePieceCount.push(b.count);
+        stepFrame.push(f);
+        let bits = 0;
+        for (const ev of step.events || []) bits |= 1 << eventNames.indexOf(ev);
+        frameEvents.push(bits >>> 0);
+        if (b.count > 0) {
+          if (b.minX < minX) minX = b.minX;
+          if (b.maxX > maxX) maxX = b.maxX;
+          if (b.minY < minY) minY = b.minY;
+          if (b.maxY > maxY) maxY = b.maxY;
+        }
+      });
       if (!(minX <= maxX)) minX = maxX = minY = maxY = 0;
       bounds.push([minX, minY, maxX, maxY]);
-      const t = clipTiming(frames.map((f) => f.t), !!action.loop, action.loopFrom);
+      const t = clipTiming(steps.map((s) => s.t), !!action.loop, action.loopFrom);
       timing.push(lut.length, t.q | (t.loop ? CLIP_TIMING_LOOP : 0), t.duration, t.loopStart, f32Bits(gx), f32Bits(gy));
       for (let s = 0; s < t.lut.length; s++) lut.push(t.lut[s]);
     });
     lpcClips[actionName] = ids;
+    lpcActions.push(actionName);
+    lpcActionClips.push(...ids);
   }
+  const lpcActionIndex = {};
+  lpcActions.forEach((a, k) => {
+    lpcActionIndex[a] = k;
+  });
+  const framePoints = new Float32Array(frameNames.length * pointNames.length * 2).fill(NaN);
+  frameNames.forEach((id, f) => {
+    const points = docFrames[id].points || {};
+    pointNames.forEach((p, k) => {
+      const at = points[p];
+      if (!at) return;
+      framePoints[(f * pointNames.length + k) * 2] = +at[0];
+      framePoints[(f * pointNames.length + k) * 2 + 1] = +at[1];
+    });
+  });
   const clips = clipNames.length;
   if (clips > 0xffff) throw new Error(`WeedJS: .lpc ${name} has ${clips} clips (at most 65535)`);
   const f32 = (a) => Float32Array.from(a);
@@ -268,6 +316,9 @@ export function lpcPieceAsset(name, doc) {
     clipNames,
     clipNameToId,
     lpcClips,
+    lpcActions,
+    lpcActionClips: Int32Array.from(lpcActionClips),
+    lpcActionIndex,
     clipFrameStart: Uint32Array.from(clipFrameStart),
     clipFrameCount: Uint16Array.from(clipFrameCount),
     clipFrameRate: new Float32Array(clips).fill(LPC_CLIP_FPS),
@@ -301,8 +352,10 @@ export function lpcPieceAsset(name, doc) {
     lut: Uint16Array.from(lut),
     eventNames,
     frameEvents: Uint32Array.from(frameEvents),
+    frameNames,
+    stepFrame: Uint32Array.from(stepFrame),
     pointNames,
-    framePoints: Float32Array.from(framePoints),
+    framePoints,
     rectSprites: sprites,
   };
 }
