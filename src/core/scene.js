@@ -80,6 +80,7 @@ import {
   getSharedBufferSize as getSharedBufferSizeFromBuffers,
 } from '../util/sceneBufferMemory.js';
 import { createSceneSharedBuffers, sceneEntitySlots, teardownSceneSharedState } from '../util/sceneSharedBuffers.js';
+import { assertSceneLoadLimits } from '../util/sceneLoadLimits.js';
 import { bindEntityIdWidth, resolveEntityIdWidth, declaredEntityCount, EntityIdArray } from '../util/entityIdWidth.js';
 import { bootSceneWorkers, createSceneWorkers, reserveBox2dBlock } from '../util/sceneWorkerBootstrap.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
@@ -1247,6 +1248,9 @@ class Scene {
     // owns and nothing spawns, so every per-entity buffer is made: with none, the spatial publish memory and physics's
     // Transform, RigidBody and Collider views were missing and the load failed.
     this.totalEntityCount = sceneEntitySlots(this.totalEntityCount);
+    // A scene past a limit of the sprite pipeline (entities, piece clips and layers, a sprite that is also a piece
+    // character) does not load, before the memory for it is made.
+    assertSceneLoadLimits(this);
 
     // Phase 4: with physics, the physics worker starts here and reserves a block of Box2D's memory, so the
     // render-queue regions the shared buffers make are laid in it. Its size needs the entity count (the classes the
