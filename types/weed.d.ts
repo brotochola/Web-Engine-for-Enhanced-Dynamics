@@ -1030,8 +1030,6 @@ export interface SpriteSheetCreateBigAtlasOptions {
   trimAlphaThreshold?: number;
   /** DX-MAPS: also return the twin page's texels as they are (`mapsTexels`), for the bake. Default false. */
   keepMapsTexels?: boolean;
-  /** E-497: the twin page's format (tests; a scene gets 'auto'). Default 'auto'. */
-  twinFormat?: 'auto' | 'heightAndNormal' | 'heightOnly' | 'normalOnly';
   /** DX-MAPCAMERA: the scene's camera (config.camera): a sheet drawn for another one has its heights scaled to it. */
   camera?: { pitch?: number; floorScaleY?: number; heightScaleY?: number } | null;
   /** DX-GLOWRADIUS: the light gradient's frame is unshaded (a lit scene whose halos join the entities). Default false. */
