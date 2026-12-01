@@ -446,7 +446,7 @@ class PixiRenderer extends AbstractWorker {
     // N-256 PW-5: the scenery layers (static, cover, tiling, tilemap) and their camera (src/render/pixi/scenery.js).
     this.scenery = new PixiScenery(this);
 
-    /** From renderer.autoGenerateMipmaps at boot (null: on with a linear atlas) — applied at ImageSource create */
+    /** From renderer.mipmaps at boot (null: on with a linear atlas) — applied at ImageSource create */
     this.autoGenerateMipmaps = false;
     /** From renderer.atlasScaleMode. bigAtlas + loose textures. Both sprite passes share it. */
     this.atlasScaleMode = RENDERER_DEFAULTS.atlasScaleMode;
@@ -3597,7 +3597,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     this.pixelSnapCorners = rendererConfig.pixelSnapCorners !== false;
     // At boot too: the atlas's source may be made before the init (SST-19).
     // E-204: null (the default) is on with a linear atlas, off with a nearest one.
-    const mipmaps = rendererConfig.autoGenerateMipmaps ?? RENDERER_DEFAULTS.autoGenerateMipmaps;
+    const mipmaps = rendererConfig.mipmaps ?? RENDERER_DEFAULTS.mipmaps;
     this.autoGenerateMipmaps = mipmaps === null ? this.atlasScaleMode === 'linear' : !!mipmaps;
 
     const shadersFetched = this._fetchEngineShaders().then(() => loadMark('shaders fetched'));
@@ -4140,7 +4140,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     }
     this._lightGlowAdd = lightGlow !== 'sorted';
 
-    // autoGenerateMipmaps, atlasScaleMode and N-271's pixel snap: read at boot, before any program or atlas source was made.
+    // mipmaps, atlasScaleMode and N-271's pixel snap: read at boot, before any program or atlas source was made.
 
     const maxDecalUploads = rendererConfig.maxDecalTileUploadsPerFrame;
     this.maxDecalTileUploadsPerFrame =

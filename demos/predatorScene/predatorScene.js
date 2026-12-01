@@ -300,7 +300,7 @@ export class PredatorScene extends WEED.Scene {
       // E-187: `?backend=webgpu` draws on WebGPU (the scene's own backend is WebGL).
       backend: predatorSearchParam('backend') === 'webgpu' ? 'webgpu' : 'webgl',
       // E-204: `?mipmaps=0` takes the atlas's mip levels away (the engine's default gives them to a linear atlas).
-      autoGenerateMipmaps: predatorSearchParam('mipmaps') === '0' ? false : null,
+      mipmaps: predatorSearchParam('mipmaps') === '0' ? false : null,
       noLimitFPS: predatorNoLimitFPS,
       ySort: true,
       // E-177: `?indexedSprites=0` draws the entities as split frames, without E-162's indexed and E-177's keyed ones.

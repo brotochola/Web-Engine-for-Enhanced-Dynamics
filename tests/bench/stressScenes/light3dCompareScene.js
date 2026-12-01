@@ -88,7 +88,7 @@ export class Light3dCompareScene extends Scene {
       maxVisibleRenderables: Math.max(4000, WALKERS + PROPS + 512),
       ...(DEPTH ? { pixelDepth: true } : {}),
       // E-204: `?mipmaps=0` takes the atlas's mip levels away (the default gives them to a linear atlas).
-      ...(P?.get('mipmaps') === '0' ? { autoGenerateMipmaps: false } : {}),
+      ...(P?.get('mipmaps') === '0' ? { mipmaps: false } : {}),
     },
     preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi' },
     ...(PITCH > 0 ? { camera: { pitch: PITCH } } : {}),

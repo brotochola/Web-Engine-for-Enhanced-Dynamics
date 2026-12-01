@@ -442,6 +442,11 @@ export interface SceneRendererConfig extends Record<string, unknown> {
   /** The entities layer drawn in the painter's order, by their feet (default false). */
   ySort?: boolean;
   /**
+   * The atlas's and textures' mip chain. null (default): on with a linear atlas (a sprite zoomed out reads a small level), off
+   * with a nearest one (pixel art stays crisp). true or false forces it. The atlas takes a third more memory.
+   */
+  mipmaps?: boolean | null;
+  /**
    * DX-DEPTH: each entity pixel's place on the floor corrects the painter: a pixel with a height map at its own height,
    * a face (a decoration with a normal) at its plane's depth, every other pixel at its sprite's foot, the painter breaking
    * ties. Unset (the default), on with an oblique camera (floorScaleY under 1) when a sheet has maps (heightMap, normalMap

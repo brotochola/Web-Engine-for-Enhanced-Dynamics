@@ -636,7 +636,7 @@ export const RENDERER_DEFAULTS = Object.freeze({
    * a Radeon iGPU), off with a nearest one (pixel art stays crisp and keeps its plain edges, E-378). true or false forces
    * it. The atlas takes a third more memory.
    */
-  autoGenerateMipmaps: null,
+  mipmaps: null,
   /**
    * E-204: with mip levels, the level the atlas is read at, against the one the GPU picks: -1 reads one level sharper
    * (Predator's people at crowd 2.5 on a Radeon iGPU: 3.73 ms of GPU a frame without mip levels, 1.26 at the GPU's own
