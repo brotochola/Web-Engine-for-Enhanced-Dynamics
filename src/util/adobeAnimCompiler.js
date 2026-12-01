@@ -457,6 +457,24 @@ function flattenSymbolFrame(symbolName, frameIndex, symbolsByName, atlasSprites,
   }
 }
 
+/** The frames the big atlas may hold: a global frame id is 16 bits, and 0xffff names no frame (a piece root's texture). */
+export const ATLAS_FRAME_IDS_MAX = 65535;
+
+/** The load error for `frames` frames in the big atlas: how many, and the sheets that hold the most. */
+function atlasFramesError(frames, registry, bigAtlas) {
+  const sheets = [];
+  for (const [name, sheet] of registry.spritesheets || []) {
+    if (name === 'bigAtlas' || !sheet || !sheet.animations) continue;
+    let count = 0;
+    for (const animation of Object.values(sheet.animations)) count += bigAtlas.animations[animation?.prefixedName]?.frameCount || 0;
+    if (count > 0) sheets.push([name, count]);
+  }
+  sheets.sort((a, b) => b[1] - a[1]);
+  const most = sheets.slice(0, 5).map(([name, count]) => `${name}: ${count}`).join(', ');
+  return `WeedJS: the atlas holds ${frames} frames (${most || 'no sheet named'}), more than the ${ATLAS_FRAME_IDS_MAX} a frame id of 16 bits names: `
+    + 'a character would draw another frame\'s pieces. Load fewer or smaller spritesheets, or fewer .lpc and Adobe Animate characters.';
+}
+
 export class AdobeAnimCompiler {
   static buildAtlasSpritesheetJson(atlasData) {
     const frames = {};
@@ -712,6 +730,11 @@ export class AdobeAnimCompiler {
     };
   }
 
+  /**
+   * The pieces' texture ids: the first global frame of each piece sprite in the big atlas, a u16 in the piece tables and
+   * the rows. An atlas of ATLAS_FRAME_IDS_MAX + 1 frames or more does not fit it (the id would wrap and a character
+   * draw another's pieces): the scene does not load.
+   */
   static finalizeTextureIds(compiledAsset, sheetName, spriteSheetRegistry) {
     const result = compiledAsset;
     const bigAtlas = spriteSheetRegistry.spritesheets?.get('bigAtlas');
@@ -731,6 +754,7 @@ export class AdobeAnimCompiler {
       const animData = animName ? bigAtlas.animations[animName] : null;
       currentOffset += animData?.frameCount || 1;
     }
+    if (currentOffset > ATLAS_FRAME_IDS_MAX) throw new Error(atlasFramesError(currentOffset, spriteSheetRegistry, bigAtlas));
 
     for (let i = 0; i < result.pieceSpriteNames.length; i++) {
       const spriteName = result.pieceSpriteNames[i];
