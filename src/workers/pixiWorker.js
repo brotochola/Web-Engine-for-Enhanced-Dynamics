@@ -38,7 +38,6 @@ import {
   LIGHTING_DEFAULTS,
   LAYER_FEEDER_KIND,
   SHADOW_SAMPLES_MAX,
-  SELF_SHADOW_MARCHES,
   selfShadowMarchOf,
   shadowSamplesOf,
 } from '../util/configDefaults.js';
@@ -4417,9 +4416,6 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       if (lightingConfig.selfShadow === true) this._selfShadowOn = true;
       // E-423: its walk, fixed steps or every cell the ray crosses; anything else takes the default and says so once.
       this._selfShadowMarch = selfShadowMarchOf(lightingConfig);
-      if (lightingConfig.selfShadowMarch !== undefined && lightingConfig.selfShadowMarch !== this._selfShadowMarch) {
-        console.warn(`WeedJS: lighting.selfShadowMarch is ${SELF_SHADOW_MARCHES.map((m) => `'${m}'`).join(' or ')}, not ${JSON.stringify(lightingConfig.selfShadowMarch)}: the self-shadow takes '${this._selfShadowMarch}'`);
-      }
       // DX-PIXELSHADOW: each world pixel lit whole, the maps read with one tap (lighting.pixelArt).
       this._pixelArtLight = lightingConfig.pixelArt === true;
       // lighting.shadowSamples: a number outside its range is clamped, anything else

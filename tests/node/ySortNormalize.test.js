@@ -14,32 +14,10 @@ test('normalizeYSort: false / true', () => {
   assert.equal(normalizeYSort(true), true);
 });
 
-test('normalizeYSort: garbage logs WeedJS error and falls back to false', () => {
-  const errs = [];
-  const orig = console.error;
-  console.error = (m) => { errs.push(String(m)); };
-  try {
-    assert.equal(normalizeYSort('radix'), false);
-    assert.equal(normalizeYSort('cpu'), false);
-  } finally {
-    console.error = orig;
+test('normalizeYSort: anything but true and false throws the WeedJS error (the old "cpu" included)', () => {
+  for (const value of ['radix', 'cpu', 'bitonic', 'unknown', 1]) {
+    assert.throws(() => normalizeYSort(value), { message: errorYSortInvalid(value) });
   }
-  assert.equal(errs.length, 2);
-  assert.equal(errs[0], errorYSortInvalid('radix'));
-  assert.equal(errs[1], errorYSortInvalid('cpu'));
-});
-
-test('normalizeYSort: unknown names are off', () => {
-  const errs = [];
-  const orig = console.error;
-  console.error = (m) => { errs.push(String(m)); };
-  try {
-    assert.equal(normalizeYSort('bitonic'), false);
-    assert.equal(normalizeYSort('unknown'), false);
-  } finally {
-    console.error = orig;
-  }
-  assert.equal(errs.length, 2);
 });
 
 test('ySortEnabled', () => {
