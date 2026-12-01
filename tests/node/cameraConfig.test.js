@@ -89,13 +89,11 @@ test('values out of range are clamped, and a value that is no number is ignored,
   assert.match(nan.join('\n'), /camera\.heightScaleY is x, not a number: ignored/);
 });
 
-test('the old keys say where they went', () => {
+test('the old keys are unknown keys', () => {
   const items = unknownConfigKeys({ lighting: { groundScaleY: 0.7, faces: { enabled: true, heightScaleY: 0.8 } } });
-  // DX-BARRIOS: lighting.faces as a whole (its heightScaleY was DX-CAMERA's first), with where each piece went.
+  // DX-BARRIOS: lighting.faces as a whole (its heightScaleY was DX-CAMERA's first).
   assert.deepEqual(items.map((i) => i.path), ['lighting.groundScaleY', 'lighting.faces']);
-  assert.match(unknownConfigKeyText('Town', items[1]), /lighting\.sun\.skyLight/);
-  assert.match(unknownConfigKeyText('Town', items[0]), /config\.camera\.floorScaleY/);
-  assert.match(unknownConfigKeyText('Town', items[1]), /config\.camera\.heightScaleY/);
+  assert.match(unknownConfigKeyText('Town', items[0]), /^Town\.config\.lighting\.groundScaleY is not a config key, so it does nothing\./);
   assert.deepEqual(unknownConfigKeys({ camera: { pitch: 47, floorScaleY: 0.7, heightScaleY: 0.7 } }), []);
 });
 
@@ -176,12 +174,11 @@ test('walls are the scene\'s to ask for (lighting.walls), with lighting on, what
   assert.equal(wallsFor({ pitch: 47 }, { walls: 'yes' }).walls, false, 'true asks for them, nothing else does');
 });
 
-test('OL-15: a scene that still writes the old fan pass\'s keys is told so, and its walls are the light pass\'s', () => {
-  // The cap of the old pass's fills is retired with its reason; debug.lightFans, which asked for that pass, is no key.
+test('OL-15: a scene that still writes the old fan pass\'s keys is told they are no keys, and its walls are the light pass\'s', () => {
+  // The cap of the old pass's fills and debug.lightFans, which asked for that pass, are no keys.
   const items = unknownConfigKeys({ lighting: { walls: true, maxOccluderSelfLit: 512 }, debug: { lightFans: true } });
   assert.deepEqual(items.map((i) => i.path), ['lighting.maxOccluderSelfLit', 'debug.lightFans']);
-  assert.match(unknownConfigKeyText('Town', items[0]), /^Town\.config\.lighting\.maxOccluderSelfLit does nothing any more \(.+\)\. Remove it\.$/);
-  assert.equal(items[1].retired, undefined, 'no alias and no retired note: unknown, as any key the engine does not read');
+  assert.match(unknownConfigKeyText('Town', items[0]), /^Town\.config\.lighting\.maxOccluderSelfLit is not a config key, so it does nothing\./);
   assert.match(unknownConfigKeyText('Town', items[1]), /^Town\.config\.debug\.lightFans is not a config key, so it does nothing\./);
 
   class Old extends Scene {
@@ -199,14 +196,14 @@ test('OL-15: a scene that still writes the old fan pass\'s keys is told so, and 
     scene = new Old({});
   });
   assert.equal(lines.length, 2, lines.join(' | '));
-  assert.match(lines[0], /^WeedJS: Old\.config\.lighting\.maxOccluderSelfLit does nothing any more \(.+\)\. Remove it\.$/);
+  assert.match(lines[0], /^WeedJS: Old\.config\.lighting\.maxOccluderSelfLit is not a config key, so it does nothing\./);
   assert.match(lines[1], /^WeedJS: Old\.config\.debug\.lightFans is not a config key, so it does nothing\./);
   assert.equal(scene.config.lighting.walls, true, 'the walls it asked for');
   assert.equal(Object.hasOwn(scene.config.lighting, 'wallFans'), false, 'and no key derived for another pass');
   assert.ok(scene.componentPools.LightOccluder, 'the walls\' columns are pooled');
 });
 
-test('a scene that still writes lighting.raycasted is told it is retired, and it asks for no walls', () => {
+test('a scene that still writes lighting.raycasted is told it is no key, and it asks for no walls', () => {
   class Old extends Scene {
     static entities = [[Crate, 4]];
     static config = {
@@ -223,5 +220,5 @@ test('a scene that still writes lighting.raycasted is told it is retired, and it
   assert.equal(scene.config.lighting.walls, false, 'neither the old key nor a flat camera asks for walls');
   assert.equal(scene.componentPools.LightOccluder, undefined, 'no walls\' columns');
   assert.equal(lines.length, 1, lines.join(' | '));
-  assert.match(lines[0], /^WeedJS: Old\.config\.lighting\.raycasted does nothing any more \(walls are config\.lighting\.walls now.*\)\. Remove it\.$/);
+  assert.match(lines[0], /^WeedJS: Old\.config\.lighting\.raycasted is not a config key, so it does nothing\./);
 });
