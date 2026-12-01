@@ -1075,13 +1075,6 @@ export const PRE_RENDER_DEFAULTS = Object.freeze({
   cullingRatio: 0.1,
   startFadingDecorationsAtZoom: 0.5,
   hideDecorationsAtZoom: 0.25,
-  /**
-   * Room in MB (whole, 0..1024) for the Adobe Animate assets' clip, frame and piece tables in the render-queue
-   * memory, in a scene with Adobe characters. The memory is made before the assets
-   * load, so it cannot be sized from them: a piece takes 46 bytes. An asset that does not fit is not drawn, and
-   * pre-render logs one error naming it and this key.
-   */
-  adobeTablesMB: 4,
 });
 
 // ============================================================================
