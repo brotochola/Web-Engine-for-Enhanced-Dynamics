@@ -19,11 +19,7 @@ export const MAPS = ['0', 'height', 'normal', 'both', 'relief'].includes(WEED.pa
 export const N = Math.max(1, Math.floor(queryNumber('n', 600)));
 /** `?lights=`: lamps wandering among them (default 12). */
 export const LIGHTS = Math.max(0, Math.floor(queryNumber('lights', 12)));
-/**
- * `?twinFormat=`: assets.twinFormat, the twin page's format (twinTexel.js: E-497, E-519), passed on as given; left out,
- * the engine's default. `?still=1`: the lamps stay where they start (captures).
- */
-const TWIN_FORMAT = WEED.params?.get('twinFormat') || null;
+/** `?still=1`: the lamps stay where they start (captures). */
 const STILL = WEED.params?.get('still') === '1';
 /**
  * `?flipAndRotate=1` (N-258, E-519): of every four shapes one is drawn as it is, one mirrored (flipX), one rotated, one
@@ -46,7 +42,7 @@ const SHAPES = ['sphere', 'pillar', 'crate'];
 export const stressSceneConfig = {
   requested: {
     maps: MAPS, n: N, lights: LIGHTS, res: RES, hour: HOUR, backend: BACKEND, selfShadow: SELF_SHADOW ? 1 : 0,
-    twinFormat: TWIN_FORMAT ?? 'default', flipAndRotate: FLIP_AND_ROTATE ? 1 : 0,
+    flipAndRotate: FLIP_AND_ROTATE ? 1 : 0,
   },
 };
 
@@ -107,7 +103,6 @@ export class SpriteMapsStressScene extends Scene {
     worldWidth: W,
     worldHeight: H,
     seed: 0x3a95,
-    assets: TWIN_FORMAT ? { twinFormat: TWIN_FORMAT } : {},
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 16, maxEntitiesPerCell: 255, noLimitFPS: false },
     logic: { numberOfLogicWorkers: 1, noLimitFPS: false },
     physics: { subStepCount: 1, noLimitFPS: false, gravity: { x: 0, y: 0 } },

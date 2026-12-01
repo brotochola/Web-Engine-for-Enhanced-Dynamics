@@ -133,8 +133,7 @@ export function atlasCacheOptions(options = {}, builtins = []) {
     atlasPadding: pick('atlasPadding'),
     trimImages: pick('trimImages'),
     trimAlphaThreshold: pick('trimAlphaThreshold'),
-    heuristic: pick('heuristic'),
-    twinFormat: pick('twinFormat'),
+    twinFormat: options.twinFormat !== undefined ? options.twinFormat : 'auto',
     sceneHeightScaleY: Number.isFinite(h) ? h : null,
     builtins: builtins.map((b) => [b.name, b.unshaded === true]),
   };

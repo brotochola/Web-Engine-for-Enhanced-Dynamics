@@ -30,7 +30,7 @@ export const HEIGHT_MAX = 65535 / HEIGHT_UNITS;
 export const OUTLINE_STEP = 3;
 /** DX-RELIEF: how far a relief map's white bulges (px) when its sheet does not say (`reliefMap: { png, strength }`). */
 export const RELIEF_STRENGTH = 8;
-/** E-497, E-519: the twin page's formats (twinTexel.js says what each holds; assets.twinFormat also takes 'auto'). */
+/** E-497, E-519: the twin page's formats (twinTexel.js says what each holds; createBigAtlas also takes 'auto'). */
 export const TWIN_FORMATS = Object.freeze(['heightAndNormal', 'heightOnly', 'normalOnly']);
 
 /**

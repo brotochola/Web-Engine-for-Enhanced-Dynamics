@@ -491,16 +491,6 @@ export type SceneConfig = Record<string, unknown> & {
    * scene's `static assets`, which lists the files.
    */
   assets?: Record<string, unknown> & {
-    /**
-     * The format of the atlas's twin page (the page that holds the sheets' height and normal maps). 'auto' (default,
-     * E-519): by the maps the sheets bring, 'normalOnly' (2 bytes a texel, the same picture) where every sheet with maps
-     * brings a normalMap alone, else 'heightAndNormal'. To force one (E-497): 'heightAndNormal' RGBA8, a height and a
-     * normal a texel; 'heightOnly' heights alone, 2 bytes a texel, normals from the heights in the shader (a sheet with a
-     * normalMap keeps 'heightAndNormal', with a warning; the G-buffer pays for the Sobel); 'normalOnly' normals alone (a
-     * sheet with a heightMap or reliefMap keeps 'heightAndNormal', with a warning). Any other value is 'heightAndNormal',
-     * with a warning.
-     */
-    twinFormat?: 'auto' | 'heightAndNormal' | 'heightOnly' | 'normalOnly';
     /** The atlas's largest width in px (default 4096). */
     maxAtlasWidth?: number;
     /** The atlas's largest height in px (default 4096). */
@@ -1051,10 +1041,9 @@ export interface SpriteSheetCreateBigAtlasOptions {
   atlasPadding?: number;
   trimImages?: boolean;
   trimAlphaThreshold?: number;
-  heuristic?: 'best-short-side' | 'best-long-side' | 'best-area' | string;
   /** DX-MAPS: also return the twin page's texels as they are (`mapsTexels`), for the bake. Default false. */
   keepMapsTexels?: boolean;
-  /** E-497: the twin page's format (config.assets.twinFormat). Default 'auto'. */
+  /** E-497: the twin page's format (tests; a scene gets 'auto'). Default 'auto'. */
   twinFormat?: 'auto' | 'heightAndNormal' | 'heightOnly' | 'normalOnly';
   /** DX-MAPCAMERA: the scene's camera (config.camera): a sheet drawn for another one has its heights scaled to it. */
   camera?: { pitch?: number; floorScaleY?: number; heightScaleY?: number } | null;
@@ -3714,7 +3703,7 @@ export interface MaxRectsPackerApi {
   readonly width: number;
   readonly height: number;
   readonly padding: number;
-  insert(width: number, height: number, heuristic?: string): MaxRectsPackedRect | null;
+  insert(width: number, height: number): MaxRectsPackedRect | null;
 }
 
 export interface SoundManifestFileEntry {
