@@ -2198,6 +2198,13 @@ class PixiRenderer extends AbstractWorker {
           // E-193: the keyed pack's marks, a bit a queue row (indexCap rows).
           marksByte: layout.pixiKeyMarksByte ?? -1,
           markRows: layout.pixiKeyMarksByte > 0 ? layout.indexCap | 0 : 0,
+          // DX-ONEPATH: the poses its by-row frames' pose texture or buffer holds (four blocks of posesBlock floats), the
+          // pose diff's records (poseRecordCap of them) and the keyed results' words (the stream's change, the keys sent).
+          posesByte: layout.pixiKeyPosesByte ?? -1,
+          posesBlock: layout.pixiKeyPoseBlock | 0,
+          poseRecordsByte: layout.pixiKeyPoseRecordsByte ?? -1,
+          poseRecordCap: layout.pixiKeyPoseRecordCap | 0,
+          extraByte: layout.pixiKeyExtraByte ?? -1,
         }
       : null;
   }

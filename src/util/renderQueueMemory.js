@@ -13,8 +13,12 @@
 import {
   alignToLine, EMIT_DECO_KEYED_BYTES, painterStateLayout, renderQueueMemoryRegions, SWAY_LIST_CAP, WASM_PAGE_BYTES,
 } from './wasmMemoryMap.js';
-import { GPU_KEYED_HELD_TEX_WORDS, GPU_PACK_COLUMNS, keyedMarksBytes, keyedSunRegionBytes } from '../render/gpuPackClient.js';
+import {
+  GPU_KEYED_EXTRA_WORDS, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_POSE_RECORD_WORDS, GPU_PACK_COLUMNS, keyedMarksBytes,
+  keyedSunRegionBytes,
+} from '../render/gpuPackClient.js';
 import { gpuIndexedStaticRows } from '../render/gpuQueueLayout.js';
+import { poseBlockFloats } from '../render/spriteIndexed.js';
 
 // The module's import accepts up to 32768 pages (2 GB): wasm/modules.json maxMemoryPages.
 const WASM_MAX_PAGES = 32768;
@@ -102,6 +106,41 @@ function withKeyedHeldTexRegion(map, pixiExtra) {
     bytes: end,
     pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
   };
+}
+
+/**
+ * DX-ONEPATH: with keyed frames (`pixiExtra.keyRows`), the layout `map` (withKeyedHeldTexRegion's) and after every region
+ * of it the regions of the keyed frames drawn by queue row that send their poses as they change: the poses the renderer
+ * holds (pixiKeyPoses: the queue's pose columns as four blocks of poseBlockFloats(rows) floats, spriteIndexed.js), the
+ * pose diff's records (pixiKeyPoseRecords: a quad of rows each, GPU_KEYED_POSE_RECORD_WORDS u32, room for every quad of
+ * `rows`) and the keyed pack's and the pose diff's results (pixiKeyExtra, GPU_KEYED_EXTRA_WORDS u32), so no other region
+ * moves for them. Empty regions at the map's end otherwise.
+ * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
+ */
+function withKeyedPoseRegions(map, pixiExtra, rows) {
+  const on = !!pixiExtra && (pixiExtra.keyRows | 0) > 0;
+  const posesBytes = on ? poseBlockFloats(rows) * 16 : 0;
+  const recordsBytes = on ? keyedPoseRecordCap(rows) * GPU_KEYED_POSE_RECORD_WORDS * 4 : 0;
+  const extraBytes = on ? GPU_KEYED_EXTRA_WORDS * 4 : 0;
+  const posesByte = alignToLine(map.bytes);
+  const recordsByte = alignToLine(posesByte + posesBytes);
+  const extraByte = alignToLine(recordsByte + recordsBytes);
+  const end = on ? alignToLine(extraByte + extraBytes) : map.bytes;
+  return {
+    regions: {
+      ...map.regions,
+      pixiKeyPoses: { byte: posesByte, bytes: posesBytes, owner: 'Pixi' },
+      pixiKeyPoseRecords: { byte: recordsByte, bytes: recordsBytes, owner: 'Pixi' },
+      pixiKeyExtra: { byte: extraByte, bytes: extraBytes, owner: 'Pixi' },
+    },
+    bytes: end,
+    pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
+  };
+}
+
+/** DX-ONEPATH: the pose records a queue of `rows` rows can need (gpuPack.c keyed_pose_diff: one a quad of rows). */
+export function keyedPoseRecordCap(rows) {
+  return (Math.max(0, rows | 0) + 3) >>> 2;
 }
 
 /**
@@ -193,6 +232,13 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         pixiKeyMarksByte: keyed && r.pixiKeyMarks && r.pixiKeyMarks.bytes > 0 ? r.pixiKeyMarks.byte : -1,
         // E-361: the texture word its statics hold, a key's each (pixiKeyRows keys), -1 without keyed frames.
         pixiKeyHeldTexByte: keyed && r.pixiKeyHeldTex && r.pixiKeyHeldTex.bytes > 0 ? r.pixiKeyHeldTex.byte : -1,
+        // DX-ONEPATH: the poses its by-row frames' pose texture or buffer holds (four blocks of pixiKeyPoseBlock floats),
+        // the pose diff's records (pixiKeyPoseRecordCap of them) and the keyed results' words; -1 and 0 without keyed frames.
+        pixiKeyPosesByte: keyed && r.pixiKeyPoses && r.pixiKeyPoses.bytes > 0 ? r.pixiKeyPoses.byte : -1,
+        pixiKeyPoseBlock: keyed && r.pixiKeyPoses && r.pixiKeyPoses.bytes > 0 ? poseBlockFloats(n) : 0,
+        pixiKeyPoseRecordsByte: keyed && r.pixiKeyPoseRecords && r.pixiKeyPoseRecords.bytes > 0 ? r.pixiKeyPoseRecords.byte : -1,
+        pixiKeyPoseRecordCap: keyed && r.pixiKeyPoseRecords && r.pixiKeyPoseRecords.bytes > 0 ? keyedPoseRecordCap(n) : 0,
+        pixiKeyExtraByte: keyed && r.pixiKeyExtra && r.pixiKeyExtra.bytes > 0 ? r.pixiKeyExtra.byte : -1,
         // E-372: pre-render's sun frames' region (gpuPackClient.js keyedSunViews), -1 without DirectionalSprite.
         keyedSunByte: r.keyedSun ? r.keyedSun.byte : -1,
         // W10: each sorting worker's painter state (null: that worker sorts in JS on arrays of its own).
@@ -371,7 +417,8 @@ export function renderQueueMemoryBytes(maxItems, queueBytes, gpuQueueBytes, emit
 
 /**
  * Every region createRenderQueueMemory lays out, from byte 0: wasmMemoryMap's renderQueueMemoryRegions and the regions
- * added after them (sun frames, the decoration list, E-193's keyed marks, E-361's held textures). The ASan cases place
+ * added after them (sun frames, the decoration list, E-193's keyed marks, E-361's held textures, DX-ONEPATH's held
+ * poses, pose records and keyed results). The ASan cases place
  * a memory's regions one by one from it (tests/asan/kernels/preRenderEmit.mjs).
  * @returns {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }}
  */
@@ -379,7 +426,7 @@ export function renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emit =
   const n = maxItems | 0;
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   const pixiExtra = pixiExtraSpec(emit, n);
-  return withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra);
+  return withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra), pixiExtra, n);
 }
 
 function stampLayout(r, stamp) {
