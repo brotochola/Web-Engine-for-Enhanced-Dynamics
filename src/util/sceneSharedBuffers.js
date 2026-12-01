@@ -55,7 +55,8 @@ import { TileMap } from '../core/tileMap.js';
 import { computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../render/gpuQueueLayout.js';
 import {
-  SORT_SPRITES_PIXI, SORT_SPRITES_PRERENDER, assertKeyedStaticsFit, indexedSpritesEnabled, keyedSpritesEnabled, ySortEnabled,
+  SORT_SPRITES_PIXI, SORT_SPRITES_PRERENDER, assertKeyedStaticsFit, indexedSpritesEnabled, keyedSpritesEnabled, keyedStaticsNeed,
+  ySortEnabled,
 } from '../render/rendererBackend.js';
 import { resetFreeList, resetEntity } from './atomicFreeList.js';
 import { NavGrid } from '../core/navGrid.js';
@@ -541,6 +542,29 @@ export function computeAutoMaxVisibleRenderables(scene) {
     glowSlots +
     adobePieceBonus
   );
+}
+
+/**
+ * The most statics rows the scene's sprite frames need: the keyed table (an entity's key, a decoration, LiquidFun and
+ * particle slot's, then a slot a queue row) where Pixi packs, or the indexed frames' rows (the queue's) where pre-render
+ * sorts; 0 when neither. Scene.init asks the GPU only when this passes the portable limits.
+ */
+export function staticsRowsNeeded(scene) {
+  const { config } = scene;
+  const maxSprites = resolveMaxVisibleRenderables(scene);
+  let rows = 0;
+  if (Boolean((scene.componentPools || {}).SpriteRenderer?.ComponentClass) && keyedSpritesEnabled(config)) {
+    rows = keyedStaticsNeed({
+      entities: scene.totalEntityCount,
+      decorations: config.decoration?.maxDecorations | 0,
+      liquidFun: config.physics?.liquidFun?.enabled ? config.physics.liquidFun.maxCount | 0 : 0,
+      particles: config.particle?.maxParticles | 0,
+      maxSprites,
+    });
+  }
+  const indexed = ySortEnabled(config.renderer?.ySort) && config.preRender?.sortSprites === SORT_SPRITES_PRERENDER
+    && config.renderer?.indexedSprites !== false;
+  return indexed ? Math.max(rows, maxSprites) : rows;
 }
 
 export function resolveMaxVisibleRenderables(scene) {

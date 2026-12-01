@@ -103,3 +103,41 @@ test('a scene that does not key its sprites (pre-render packs) never needs the t
   s.config.preRender.packGpuSprites = 'preRender';
   assert.doesNotThrow(() => renderQueueMemorySpec(s));
 });
+
+test('a scene within the portable limits never asks the GPU; one past them asks, and its limits decide', async () => {
+  const { gpuLimitsForRows } = await import('../../src/render/gpuLimits.js');
+  const { staticsRowsNeeded } = await import('../../src/util/sceneSharedBuffers.js');
+  const calls = [];
+  const probe = async (webgpu) => {
+    calls.push(webgpu);
+    return { maxStorageBytes: 1 << 30, maxBufferBytes: 2 ** 32, maxTextureSize: 16384 };
+  };
+  // Predator-sized: 44 000 entities, 100 000 queue rows.
+  const small = scene({ entities: 44000 });
+  assert.equal(staticsRowsNeeded(small), 88000);
+  assert.equal(await gpuLimitsForRows(small.config, staticsRowsNeeded(small), probe), null);
+  const edge = scene({ entities: 1397760 });
+  assert.equal(staticsRowsNeeded(edge), 2795520, 'exactly the portable WebGPU rows');
+  assert.equal(await gpuLimitsForRows(edge.config, staticsRowsNeeded(edge), probe), null);
+  assert.deepEqual(calls, [], 'the probe was never called');
+  // One row more asks it (WebGPU), and the scene then loads on the limits it got.
+  const over = scene({ entities: 1397761 });
+  const limits = await gpuLimitsForRows(over.config, staticsRowsNeeded(over), probe);
+  assert.deepEqual(calls, [true]);
+  over.gpuLimits = limits;
+  assert.doesNotThrow(() => renderQueueMemorySpec(over));
+  // WebGL asks with false; a probe that cannot answer leaves the portable limits, and the load fails naming them.
+  const gl = scene({ entities: 2200000, backend: 'webgl' });
+  assert.equal(await gpuLimitsForRows(gl.config, staticsRowsNeeded(gl), async (webgpu) => { calls.push(webgpu); return null; }), null);
+  assert.deepEqual(calls, [true, false]);
+  assert.throws(() => renderQueueMemorySpec(gl), /portable limits/);
+  // Not keyed and not indexed: no rows, no probe.
+  const none = scene({ entities: 3000000 });
+  none.config.preRender.packGpuSprites = 'preRender';
+  assert.equal(staticsRowsNeeded(none), 0);
+  // Pre-render's indexed frames need the queue's rows alone.
+  const indexed = scene({ entities: 3000000 });
+  indexed.config.preRender = { packGpuSprites: 'preRender', sortSprites: 'preRender' };
+  indexed.config.renderer.ySort = true;
+  assert.equal(staticsRowsNeeded(indexed), 3000000);
+});
