@@ -5,7 +5,7 @@ import { computeBufferSize, createViews } from '../../src/render/renderQueueLayo
 import { computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import { createRenderQueueMemory, keyedPoseRecordCap, renderQueueMemoryBytes } from '../../src/util/renderQueueMemory.js';
 import {
-  GPU_KEYED_EXTRA_WORDS, GPU_KEYED_POSE_RECORD_WORDS, GPU_PACK_COLUMNS, keyedMarksBytes, keyedSunRegionBytes,
+  GPU_KEYED_POSE_RECORD_WORDS, GPU_PACK_COLUMNS, keyedExtraWords, keyedMarksBytes, keyedSunRegionBytes,
 } from '../../src/render/gpuPackClient.js';
 import { poseBlockFloats } from '../../src/render/spriteIndexed.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
@@ -399,7 +399,7 @@ test('E-193, E-361, DX-ONEPATH: the keyed pack\'s marks, its held texture words,
   const recordsEnd = L.pixiKeyPoseRecordsByte + L.pixiKeyPoseRecordCap * GPU_KEYED_POSE_RECORD_WORDS * 4;
   assert.ok(L.pixiKeyExtraByte >= recordsEnd && L.pixiKeyExtraByte % 64 === 0);
   assert.equal(renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, emit, null, null, true, null, { preRender: true, pixi: true }),
-    Math.ceil((L.pixiKeyExtraByte + GPU_KEYED_EXTRA_WORDS * 4) / 64) * 64, 'the reserved bytes end with the results');
+    Math.ceil((L.pixiKeyExtraByte + keyedExtraWords(L.pixiKeyRows) * 4) / 64) * 64, 'the reserved bytes end with the results');
   const unkeyed = createRenderQueueMemory(MAX, queueBytes, gpuBytes, { ...emit, pixiKeyed: false }, null, null, true).layout;
   assert.equal(unkeyed.pixiKeyHeldTexByte, -1, 'no keyed frames, none');
   assert.deepEqual([unkeyed.pixiKeyPosesByte, unkeyed.pixiKeyPoseRecordsByte, unkeyed.pixiKeyExtraByte], [-1, -1, -1]);

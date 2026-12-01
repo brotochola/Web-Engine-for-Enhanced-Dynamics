@@ -42,8 +42,8 @@ import { ENTITY_MARK_ENTRY, entityMarkGlsl, entityMarkWgsl } from './lightEdges.
 import {
   opaqueKeyedRowsWasm, opaqueKeyedSlotsWasm,
   GPU_KEYED_EXTRA_POSES_WORD, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
-  GPU_KEYED_TEX_WORDS, keyedHeldMergeWasm, keyedPoseDiffWasm, packInstancedRowsWasm, packKeyedRowsByRowWasm,
-  packKeyedRowsWasm, packSplitRowsWasm, resetKeyedHeld,
+  GPU_KEYED_TEX_WORDS, keyedExtraWords, keyedHeldMergeWasm, keyedPoseDiffWasm, keyedPoseTakeWasm, packInstancedRowsWasm,
+  packKeyedRowsByRowWasm, packKeyedRowsWasm, packSplitRowsWasm, resetKeyedHeld,
 } from './gpuPackClient.js';
 import {
   faceFragmentGlsl, faceGbufFragment, faceIdsFragment, faceMapVertex, faceMapWgsl, faceUnshadedFragment,
@@ -156,6 +156,13 @@ export const KEYED_PAUSE_FRAMES = 1800;
  * and the poses, to be tuned by measurement.
  */
 export const KEYED_SCATTER_COST = 8;
+
+/**
+ * DX-ONEPATH: the fewest records a keyed frame lists before its statics must go up densely, whatever span the dense frame
+ * before it had (a churn of tens of thousands of statics a frame lists an eighth of its span; a frame of a few changes
+ * after a small dense one lists them all).
+ */
+const KEYED_RECORDS_FLOOR = 4096;
 
 const EMPTY_UPLOAD_OPTS = Object.freeze({
   space: BATCH_SPACE.WORLD,
@@ -728,11 +735,17 @@ export class InstancedSpriteBatch {
       // and what it said last.
       extraByte: k && k.extraByte > 0 ? k.extraByte | 0 : 0,
       streamChanged: true,
-      keyMin: 0,
+      keyMin: 4294967295,
       keyMax: 0,
+      // DX-ONEPATH: the records the pack may list before the frame's statics must go up densely (4294967295: no limit),
+      // and how many sends it left out of them.
+      recordLimit: 4294967295,
+      over: 0,
     };
     // E-492: the statics start at zeros (made from them below), and so do the words the pack takes them to hold.
     if (k) resetKeyedHeld(buf, this._keyedPack);
+    // DX-ONEPATH: and the keyed results with them (no texture row's held words stale).
+    if (this._keyedPack.extraByte > 0) new Uint32Array(buf, this._keyedPack.extraByte, keyedExtraWords(this._keyedPack.heldKeys)).fill(0);
     // DX-ONEPATH: the held words as floats, which a dense rewrite of the statics copies out (_commitKeyedStatics); it runs
     // where the pack says which keys it sent and the helper can send a range of the statics.
     const heldWords = k && this._keyedPack.heldByte > 0 ? this._keyedPack.heldKeys * GPU_KEYED_HELD_WORDS : 0;
@@ -755,10 +768,15 @@ export class InstancedSpriteBatch {
       recordCap: poseRegions ? k.poseRecordCap | 0 : 0,
       outByte: poseRegions ? this._keyedPack.extraByte + GPU_KEYED_EXTRA_POSES_WORD * 4 : 0,
       changed: 0,
-      quadMin: 0,
+      quadMin: 4294967295,
       quadMax: 0,
       written: 0,
     };
+    // DX-ONEPATH: the last pose diff found most quads changed (a pan's rows shift): a frame whose stream changed then takes
+    // the queue's poses as they are (keyed_pose_take) instead of comparing them.
+    this._posesShifted = false;
+    // DX-ONEPATH: the records a frame of statics may list, from the last frame that went dense (4294967295: none).
+    this._staticsRecordHint = 4294967295;
     this._heldPoses = poseRegions ? new Float32Array(buf, k.posesByte, this._poseBlock * 4) : new Float32Array(0);
     this._heldPoses.fill(0);
     this._sharedPoseRecords = poseRegions ? new Uint32Array(buf, k.poseRecordsByte, recordWords) : new Uint32Array(0);
@@ -775,6 +793,7 @@ export class InstancedSpriteBatch {
     // it held, scattered or took densely, and whose statics it scattered or took densely.
     this.keyedCounts = {
       streamKept: 0, posesKept: 0, posesScattered: 0, posesDense: 0, staticsScattered: 0, staticsDense: 0,
+      posesTaken: 0,
     };
     this._sharedSlots = k ? this._sharedStatic.subarray(0, this.capacity * GPU_INDEXED_SLOT_FLOATS) : new Float32Array(0);
     // E-479: a by-row keyed frame's opaque rows, which the kernel writes where a pose stream would go on (a by-row frame
@@ -2796,6 +2815,10 @@ export class InstancedSpriteBatch {
     const since = Atomics.load(H, PIXI_KEYED_HEADER.SINCE0 + buf) >>> 0;
     if (since > this._keyDrawn || (roots !== 0 && !byRow)) return roots !== 0 ? this._keepKeyedFrame(H) : this._keyedMiss(H);
     const k = this._keyedPack;
+    // DX-ONEPATH: past the records the last dense frame would have needed its statics go dense anyway, so the pack lists no
+    // more (none kept back where the statics' CPU copy reads every update, or where the statics never go dense).
+    k.recordLimit = this._denseStatics && !(this._staticsMirror.length > 0 && this._columnTexCount !== 0)
+      ? this._staticsRecordHint : 4294967295;
     // E-455 step 3: the words in the slots' statics where the pack can (no bands): its programs read them there.
     k.gbufStatics = this.gbuf;
     k.pieces = roots !== 0;
@@ -2829,7 +2852,7 @@ export class InstancedSpriteBatch {
     const nt = k.texUpdates;
     if (this._keyPause > 0) {
       // A paused frame drawn keyed from a buffer that skipped statics: not counted.
-    } else if (n * (GPU_KEYED_ROW_WORDS * 4) + nt * (GPU_KEYED_TEX_WORDS * 4) <= out * KEYED_SAVED_BYTES) {
+    } else if ((n + k.over) * (GPU_KEYED_ROW_WORDS * 4) + nt * (GPU_KEYED_TEX_WORDS * 4) <= out * KEYED_SAVED_BYTES) {
       this._keyLosses = 0;
     } else if (++this._keyLosses >= KEYED_LOSS_FRAMES) {
       this._keyLosses = 0;
@@ -2837,7 +2860,8 @@ export class InstancedSpriteBatch {
       this._keyFull = true;
       Atomics.store(H, PIXI_KEYED_HEADER.FULL, 1);
     }
-    if (n > 0 || nt > 0) this._commitKeyedStatics(n, nt);
+    if (n > 0 || nt > 0 || k.over > 0) this._commitKeyedStatics(n, nt);
+    else this._staticsRecordHint = 4294967295;
     // E-191: the texture holds this queue frame's statics now; pre-render writes keyed caster rows while it is recent.
     if (this.keyedCasters) Atomics.store(H, PIXI_KEYED_HEADER.LIVE, frame >>> 0);
     // DX-ONEPATH: a by-row frame whose rows and slots are the last by-row frame's, as many: this.data, the slot copy and
@@ -2854,7 +2878,7 @@ export class InstancedSpriteBatch {
       }
       // N-202: a list's rows reach past its length (Pixi's entity list leaves out the glow rows, which sit before the
       // decorations' and bullets'), so the poses of every queue row go up, not of as many rows as the list holds.
-      if (byRow) this._commitPoseRows(q, ctx.useIndices ? q.count | 0 : ctx.scanCount | 0);
+      if (byRow) this._commitPoseRows(q, ctx.useIndices ? q.count | 0 : ctx.scanCount | 0, !kept);
     }
     this._keyStreamValid = byRow;
     this._keyStreamCount = out;
@@ -2868,21 +2892,27 @@ export class InstancedSpriteBatch {
 
   /**
    * DX-ONEPATH: a keyed frame's `n` updates and `nt` texture updates (the pack's, in the render-queue memory; the keys
-   * they span in the pack's keyMin and keyMax) into the statics. Scattered (a draw or a dispatch of a record each) unless
-   * they are many for the texture rows they span (KEYED_SCATTER_COST): then those rows go up whole from the held words,
-   * which the pack left as the statics will be after the scatter (their texture words put back first,
-   * keyedHeldMergeWasm), in one upload: texSubImage2D on WebGL, writeBuffer on WebGPU. The statics' CPU copy (E-395)
-   * takes the updates either way.
+   * they span in the pack's keyMin and keyMax; k.over more it sent into the held words alone, past the records it may
+   * list) into the statics. Scattered (a draw or a dispatch of a record each) unless they are many for the texture rows
+   * they span (KEYED_SCATTER_COST), or some were not listed: then those rows go up whole from the held words, which hold
+   * the statics as they will be (their texture words put back first where they went stale, keyedHeldMergeWasm), in one
+   * upload: texSubImage2D on WebGL (whole texture rows), writeBuffer on WebGPU (the keys sent). The statics' CPU copy
+   * (E-395) takes the updates either way (the pack lists them all where it reads them). A dense frame sets the next one's
+   * records' limit: what its span needed (_staticsRecordHint).
    */
   _commitKeyedStatics(n, nt) {
     const k = this._keyedPack;
     let dense = false;
+    this._staticsRecordHint = 4294967295;
     if (this._denseStatics && k.keyMin <= k.keyMax) {
-      const k0 = k.keyMin & ~(STATICS_TEX_ROW - 1);
-      const k1 = Math.min((k.keyMax | (STATICS_TEX_ROW - 1)) + 1, k.heldKeys);
-      dense = k1 > k0 && (n + nt) * KEYED_SCATTER_COST >= k1 - k0;
+      // The texture rows the sent keys span (a WebGL upload's), and on WebGPU the keys themselves.
+      const r0 = k.keyMin & ~(STATICS_TEX_ROW - 1);
+      const r1 = Math.min((k.keyMax | (STATICS_TEX_ROW - 1)) + 1, k.heldKeys);
+      const k0 = this._useWebGpu ? k.keyMin : r0;
+      const k1 = this._useWebGpu ? k.keyMax + 1 : r1;
+      dense = k1 > k0 && (k.over > 0 || (n + nt) * KEYED_SCATTER_COST >= k1 - k0);
       if (dense) {
-        keyedHeldMergeWasm(this._gpuPack, k, k0, k1);
+        keyedHeldMergeWasm(this._gpuPack, k, r0, r1);
         const words = GPU_INDEXED_STATIC_FLOATS;
         this.copyInAt(this._rowStatics, k0 * words, this._heldWords, k0 * words, (k1 - k0) * words);
         if (this._useWebGpu) {
@@ -2891,6 +2921,9 @@ export class InstancedSpriteBatch {
           this._statics.upload(this._staticsSource, this._rowStaticsU32, STATICS_TEX_ROW * STATICS_TEXELS_PER_ROW,
             this._staticsHeight, k0 / STATICS_TEX_ROW, (k1 - k0) / STATICS_TEX_ROW);
         }
+        // The next frame's records stop where this span would go dense, no lower than KEYED_RECORDS_FLOOR: a small dense
+        // frame leaves the next one free to scatter what it may.
+        this._staticsRecordHint = Math.max(Math.ceil((k1 - k0) / KEYED_SCATTER_COST), KEYED_RECORDS_FLOOR);
         this.keyedCounts.staticsDense++;
       }
     }
@@ -2911,53 +2944,71 @@ export class InstancedSpriteBatch {
   /**
    * DX-ONEPATH: a by-row keyed frame's poses: the queue's pose columns for its first `rows` rows against what the pose
    * texture or buffer holds (keyedPoseDiffWasm: the quads of four rows that changed, taken into the held poses and listed
-   * as records). None: nothing goes up (a still frame). Few for the texture rows they span (KEYED_SCATTER_COST): the
-   * records scattered (the helper's scatterPoses). Else the texture rows they span, of each block, from the held poses in
-   * one upload a block. Without the pose regions, every row's pose goes up (_uploadPoseRows).
+   * as records). None: nothing goes up (a still frame). Few for what a dense upload would send (KEYED_SCATTER_COST: on
+   * WebGL the texture rows they span, a texture row POSE_TEX_TEXELS quads of each block; on WebGPU the quads themselves):
+   * the records scattered (the helper's scatterPoses). Else that span of each block from the held poses, one upload a
+   * block. A frame whose stream changed (`shifted`) after a diff that found most quads changed (a pan: the queue's rows
+   * hold other sprites) takes the poses as they are, no compare (keyedPoseTakeWasm), and sends them densely. Without the
+   * pose regions, every row's pose goes up (_uploadPoseRows). Returns whether the GPU's poses were already these.
    */
-  _commitPoseRows(q, rows) {
+  _commitPoseRows(q, rows, shifted = false) {
     const kp = this._keyPoses;
     if (!kp.on) {
       this._uploadPoseRows(q, rows);
-      return;
+      return false;
     }
     const n = rows < this._poseBlock ? rows : this._poseBlock;
-    if (n <= 0) return;
-    // Past this many changed quads the upload of every quad costs less, wherever they are: the records stop there.
-    const limit = Math.ceil(((n + 3) >>> 2) / KEYED_SCATTER_COST);
-    if (!keyedPoseDiffWasm(this._gpuPack, q, n, kp, limit)) {
-      // Never after a pack that read the same columns; the held poses then go unused, and every row's pose goes up.
-      kp.on = false;
-      this._uploadPoseRows(q, rows);
-      return;
+    if (n <= 0) return true;
+    const quads = (n + 3) >>> 2;
+    const gl = !this._useWebGpu;
+    if (shifted && this._posesShifted) {
+      if (!keyedPoseTakeWasm(this._gpuPack, q, n, kp)) {
+        kp.on = false;
+        this._uploadPoseRows(q, rows);
+        return false;
+      }
+      this.keyedCounts.posesTaken++;
+    } else {
+      // Past this many changed quads a dense upload costs less wherever they are (it spans at most every quad's texture
+      // rows): the records stop there.
+      const most = gl ? Math.ceil(quads / POSE_TEX_TEXELS) * POSE_TEX_TEXELS : quads;
+      if (!keyedPoseDiffWasm(this._gpuPack, q, n, kp, Math.ceil(most / KEYED_SCATTER_COST))) {
+        // Never after a pack that read the same columns; the held poses then go unused, and every row's pose goes up.
+        kp.on = false;
+        this._uploadPoseRows(q, rows);
+        return false;
+      }
+      this._posesShifted = kp.changed * 2 >= quads;
     }
     const changed = kp.changed;
     if (changed === 0) {
       this.keyedCounts.posesKept++;
-      return;
-    }
-    if (changed === kp.written && changed * KEYED_SCATTER_COST < kp.quadMax - kp.quadMin + 1) {
-      this.copyIn(this._poseRecords, this._sharedPoseRecords, kp.written * GPU_KEYED_POSE_RECORD_WORDS);
-      this._statics.scatterPoses(this._poseSource, this._poseRecords, kp.written, this._poseBlock);
-      this.keyedCounts.posesScattered++;
-      return;
+      return true;
     }
     // The texture rows of each block the changed quads span (a texture row holds POSE_TEX_TEXELS quads of a block).
     const y0 = Math.floor(kp.quadMin / POSE_TEX_TEXELS);
     const texRows = Math.floor(kp.quadMax / POSE_TEX_TEXELS) - y0 + 1;
-    const from = y0 * POSE_ROW_FLOATS;
-    const floats = texRows * POSE_ROW_FLOATS;
+    const span = gl ? texRows * POSE_TEX_TEXELS : kp.quadMax - kp.quadMin + 1;
+    if (changed === kp.written && changed * KEYED_SCATTER_COST < span) {
+      this.copyIn(this._poseRecords, this._sharedPoseRecords, kp.written * GPU_KEYED_POSE_RECORD_WORDS);
+      this._statics.scatterPoses(this._poseSource, this._poseRecords, kp.written, this._poseBlock);
+      this.keyedCounts.posesScattered++;
+      return false;
+    }
+    const from = gl ? y0 * POSE_ROW_FLOATS : kp.quadMin * 4;
+    const floats = gl ? texRows * POSE_ROW_FLOATS : span * 4;
     const block = this._poseBlock;
     for (let b = 0; b < 4; b++) this.copyInAt(this._poseRows, b * block + from, this._heldPoses, b * block + from, floats);
-    if (this._useWebGpu) {
-      for (let b = 0; b < 4; b++) this._statics.writeRange(this._poseSource, this._poseRows, (b * block + from) * 4, floats * 4);
-    } else {
+    if (gl) {
       const tr = this._poseTexRows;
       for (let b = 0; b < 4; b++) {
         this._statics.upload(this._poseSource, this._poseRowsU32, POSE_TEX_TEXELS, tr * 4, b * tr + y0, texRows);
       }
+    } else {
+      for (let b = 0; b < 4; b++) this._statics.writeRange(this._poseSource, this._poseRows, (b * block + from) * 4, floats * 4);
     }
     this.keyedCounts.posesDense++;
+    return false;
   }
 
   /**

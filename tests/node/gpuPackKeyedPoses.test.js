@@ -12,9 +12,10 @@ import assert from 'node:assert/strict';
 
 import { GPU_INDEXED_SLOT_FLOATS, makePackContext } from '../../src/render/gpuQueueLayout.js';
 import {
-  GPU_KEYED_CHANGED, GPU_KEYED_EXTRA_WORDS, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS,
-  GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedHeldMergeWasm, keyedMarksBytes,
-  keyedPoseDiffWasm, packKeyedRowsByRowWasm, packKeyedRowsWasm, resetKeyedHeld,
+  GPU_KEYED_CHANGED, GPU_KEYED_EXTRA_POSES_WORD, GPU_KEYED_EXTRA_STALE_WORD, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD,
+  GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedExtraWords,
+  keyedHeldMergeWasm, keyedMarksBytes, keyedPoseDiffWasm, keyedPoseTakeWasm, packKeyedRowsByRowWasm, packKeyedRowsWasm,
+  resetKeyedHeld,
 } from '../../src/render/gpuPackClient.js';
 import { POSE_ROW_FLOATS, poseBlockFloats } from '../../src/render/spriteIndexed.js';
 
@@ -70,7 +71,7 @@ async function setup(seed) {
   const block = poseBlockFloats(N);
   const heldPoses = alloc(Float32Array, block * 4);
   const records = alloc(Uint32Array, ((N + 3) >>> 2) * GPU_KEYED_POSE_RECORD_WORDS);
-  const extra = alloc(Uint32Array, GPU_KEYED_EXTRA_WORDS);
+  const extra = alloc(Uint32Array, keyedExtraWords(HELD_KEYS));
   const rows = alloc(Uint32Array, N);
   const slots = alloc(Float32Array, N * GPU_INDEXED_SLOT_FLOATS);
   const pose = alloc(Float32Array, N * 4);
@@ -91,12 +92,12 @@ async function setup(seed) {
   const b = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
   const poses = {
     heldByte: heldPoses.byteOffset, block, recordsByte: records.byteOffset, recordCap: (N + 3) >>> 2,
-    outByte: extra.byteOffset + 16, changed: 0, quadMin: 0, quadMax: 0, written: 0,
+    outByte: extra.byteOffset + GPU_KEYED_EXTRA_POSES_WORD * 4, changed: 0, quadMin: 4294967295, quadMax: 0, written: 0,
   };
   const keyed = {
     keyBase: KEY_BASE, updatesByte: updates.byteOffset, updates: 0, texUpdatesByte: texUpdates.byteOffset, texUpdates: 0,
     heldByte: held.byteOffset, heldKeys: HELD_KEYS, heldTexByte: heldTex.byteOffset, marksByte: marks.byteOffset,
-    markRows: N, extraByte: extra.byteOffset,
+    markRows: N, extraByte: extra.byteOffset, recordLimit: 4294967295,
   };
   return { rng, q, b, block, heldPoses, records, extra, poses, rows, slots, pose, updates, texUpdates, held, heldTex, order, keyed };
 }
@@ -237,7 +238,8 @@ test('keyed_held_merge puts the held texture words back over a range, and only t
   for (let i = 0; i < s.held.length; i++) s.held[i] = (rng() * 0xffffffff) >>> 0;
   for (let i = 0; i < s.heldTex.length; i++) s.heldTex[i] = (rng() * 0xffffffff) >>> 0;
   const before = Uint32Array.from(s.held);
-  keyedHeldMergeWasm(s.b, s.keyed, 1024, 3072);
+  // Without the stale rows (no results' region): every key of the range.
+  keyedHeldMergeWasm(s.b, { ...s.keyed, extraByte: 0 }, 1024, 3072);
   for (let k = 0; k < HELD_KEYS; k++) {
     for (let w = 0; w < GPU_KEYED_HELD_WORDS; w++) {
       const inRange = k >= 1024 && k < 3072;
@@ -249,4 +251,78 @@ test('keyed_held_merge puts the held texture words back over a range, and only t
   const kept = Uint32Array.from(s.held);
   keyedHeldMergeWasm(s.b, { ...s.keyed, heldTexByte: 0 }, 0, HELD_KEYS);
   assert.deepEqual(s.held, kept);
+});
+
+test('keyed_held_merge with the stale rows merges only the texture rows a texture word went stale in, and clears them', async () => {
+  const s = await setup(5);
+  const rng = mulberry32(55);
+  for (let i = 0; i < s.held.length; i++) s.held[i] = (rng() * 0xffffffff) >>> 0;
+  for (let i = 0; i < s.heldTex.length; i++) s.heldTex[i] = (rng() * 0xffffffff) >>> 0;
+  const before = Uint32Array.from(s.held);
+  const stale = s.extra.subarray(GPU_KEYED_EXTRA_STALE_WORD);
+  stale.fill(0);
+  stale[0] = 1 << 2; // texture row 2: keys 2048..3071
+  keyedHeldMergeWasm(s.b, s.keyed, 0, 4096);
+  for (let key = 0; key < 4096; key++) {
+    const inRow = key >= 2048 && key < 3072;
+    for (let w = 0; w < GPU_KEYED_HELD_WORDS; w++) {
+      const want = inRow && w === 6 ? s.heldTex[key * 2] : inRow && w === 4 ? s.heldTex[key * 2 + 1] : before[key * GPU_KEYED_HELD_WORDS + w];
+      if (s.held[key * GPU_KEYED_HELD_WORDS + w] !== want) assert.fail(`key ${key} word ${w}`);
+    }
+  }
+  assert.equal(stale[0], 0, 'the row is no longer stale');
+});
+
+test('the keyed pack lists records up to its limit, sends the rest into the held words alone, and marks stale rows', async () => {
+  const s = await setup(6);
+  resetKeyedHeld(s.b.buffer, s.keyed);
+  s.extra.fill(0);
+  const FLAGS = (GPU_KEYED_CHANGED | GPU_KEYED_TEX_ONLY) >>> 0;
+  for (let i = 0; i < N; i++) if (s.q.key[i] !== KEY_NONE) s.q.key[i] = (s.q.key[i] | GPU_KEYED_CHANGED) >>> 0;
+  // Every row sends (from zeros); the records stop at 100.
+  s.keyed.recordLimit = 100;
+  packByRow(s, N);
+  assert.equal(s.keyed.updates + s.keyed.texUpdates, 100, 'the records listed');
+  assert.ok(s.keyed.over > N * 0.9, `the rest past them (${s.keyed.over})`);
+  // The held words hold every row's statics all the same: the same pack again, unlimited, sends nothing.
+  for (let i = 0; i < N; i++) if (s.q.key[i] !== KEY_NONE) s.q.key[i] = (s.q.key[i] & ~FLAGS) >>> 0;
+  s.keyed.recordLimit = 4294967295;
+  packByRow(s, N);
+  assert.deepEqual([s.keyed.updates, s.keyed.texUpdates, s.keyed.over], [0, 0, 0], 'the held words took every send');
+  // Texture-only marks: listed ones and one past the limit go stale in their rows; a full update does not.
+  const stale = s.extra.subarray(GPU_KEYED_EXTRA_STALE_WORD);
+  stale.fill(0);
+  const sprites = [];
+  for (let i = 0; i < N && sprites.length < 3; i += 997) {
+    if (s.q.key[i] === KEY_NONE) continue;
+    sprites.push(i);
+    s.q.key[i] = (s.q.key[i] | FLAGS) >>> 0;
+    s.q.textureId[i] = 500 + sprites.length;
+  }
+  s.keyed.recordLimit = 2;
+  packByRow(s, N);
+  assert.deepEqual([s.keyed.texUpdates, s.keyed.over], [2, 1], 'two listed, one past the limit');
+  const rowsOf = sprites.map((i) => (s.q.key[i] & ~FLAGS) >>> 10);
+  for (const r of rowsOf) assert.equal((stale[r >> 5] >>> (r & 31)) & 1, 1, `row ${r} stale`);
+  // Merged, the held words carry the new texture words.
+  keyedHeldMergeWasm(s.b, s.keyed, 0, HELD_KEYS & ~1023);
+  for (const i of sprites) {
+    const key = (s.q.key[i] & ~FLAGS) >>> 0;
+    assert.equal(s.held[key * GPU_KEYED_HELD_WORDS + 6], bitsOf(s.q.textureId[i]), `key ${key}'s texture word`);
+  }
+});
+
+test('keyed_pose_take copies the queue\'s poses into the held poses and reports every quad', async () => {
+  const s = await setup(7);
+  assert.ok(keyedPoseTakeWasm(s.b, s.q, N, s.poses));
+  const quads = (N + 3) >>> 2;
+  assert.deepEqual([s.poses.changed, s.poses.quadMin, s.poses.quadMax, s.poses.written], [quads, 0, quads - 1, 0]);
+  for (let i = 0; i < N; i++) {
+    for (let c = 0; c < 4; c++) {
+      if (heldWord(s, c, i) !== bitsOf(s.q[COLUMNS[c]][i])) assert.fail(`row ${i}: held ${COLUMNS[c]}`);
+    }
+  }
+  // The diff after it finds nothing.
+  keyedPoseDiffWasm(s.b, s.q, N, s.poses, 1 << 30);
+  assert.equal(s.poses.changed, 0);
 });

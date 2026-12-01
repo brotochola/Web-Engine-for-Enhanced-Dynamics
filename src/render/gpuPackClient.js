@@ -115,7 +115,7 @@ export async function bindGpuPack(memory, layout) {
     'pack_casters_framed', 'pack_casters_scatter_framed', 'pack_sprites_split_gbuf', 'pack_sprites_split_scatter_gbuf',
     'pack_sprites_indexed_scatter_gbuf', 'diff_indexed_statics', 'pack_sprites_keyed_gbuf_statics',
     'pack_sprites_keyed_rows_gbuf_statics', 'opaque_keyed_rows', 'opaque_keyed_slots', 'pack_piece_casters',
-    'keyed_pose_diff', 'keyed_held_merge',
+    'keyed_pose_diff', 'keyed_held_merge', 'keyed_pose_take',
   ]);
   return {
     buffer: memory.buffer,
@@ -156,6 +156,8 @@ export async function bindGpuPack(memory, layout) {
     // words' texture words put back over a range, for a dense rewrite of the statics.
     keyedPoseDiff: k.keyed_pose_diff,
     keyedHeldMerge: k.keyed_held_merge,
+    // DX-ONEPATH: the queue's poses taken into the held poses as they are (a frame whose rows shifted).
+    keyedPoseTake: k.keyed_pose_take,
     // E-191: keyed caster rows (a pose, a key, the shadow terms) of a list of queue rows.
     castersKeyed: k.pack_casters_keyed,
     // E-192: the same rows for the casters it finds in the queue itself.
@@ -572,13 +574,30 @@ export const GPU_KEYED_HELD_TEX_WORDS = 2;
 /** E-492: a key's held words (gpuPack.c KEYED_HELD_WORDS): the statics row the renderer's statics hold for it. */
 export const GPU_KEYED_HELD_WORDS = 12;
 /**
- * DX-ONEPATH: the u32 words of the keyed frames' results beyond the pack's own (`keyed.extraByte`): the keyed pack's (its
- * instance stream changed, the least and the greatest key it sent), then the pose diff's four (gpuPack.c keyed_pose_diff:
- * the quads that changed, the least and the greatest of them, the records written).
+ * DX-ONEPATH: the u32 words of the keyed frames' results beyond the pack's own (`keyed.extraByte`) before the stale rows:
+ * the keyed pack's (its instance stream changed, the least and the greatest key it sent, the sends past its records),
+ * the records it may list (in), three spare, then the pose diff's four (gpuPack.c keyed_pose_diff: the quads that
+ * changed, the least and the greatest of them, the records written) and four spare. From GPU_KEYED_EXTRA_STALE_WORD on,
+ * a bit a texture row of the statics (1024 keys) whose held words' texture words are stale (keyedExtraWords).
  */
-export const GPU_KEYED_EXTRA_WORDS = 8;
+export const GPU_KEYED_EXTRA_WORDS = 16;
 /** DX-ONEPATH: where the pose diff's results start among those words. */
-export const GPU_KEYED_EXTRA_POSES_WORD = 4;
+export const GPU_KEYED_EXTRA_POSES_WORD = 8;
+/** DX-ONEPATH: the word of those the keyed pack reads its records' limit from (gpuPack.c pack_keyed's extra[4]). */
+const KEYED_EXTRA_LIMIT_WORD = 4;
+/** DX-ONEPATH: the first word of the stale rows' bits (gpuPack.c EXTRA_STALE). */
+export const GPU_KEYED_EXTRA_STALE_WORD = 16;
+/** The keys of a texture row of the statics (spriteIndexed.js STATICS_TEX_ROW; gpuQueueLayout GPU_INDEXED_TEX_ROW). */
+const STATICS_ROW_KEYS = 1024;
+
+/**
+ * DX-ONEPATH: the keyed results' words for `keyRows` keys of statics: GPU_KEYED_EXTRA_WORDS, then a bit a texture row.
+ * @param {number} keyRows
+ * @returns {number}
+ */
+export function keyedExtraWords(keyRows) {
+  return GPU_KEYED_EXTRA_STALE_WORD + Math.ceil(Math.ceil(Math.max(0, keyRows | 0) / STATICS_ROW_KEYS) / 32);
+}
 /**
  * DX-ONEPATH: a pose record's u32 words (gpuPack.c POSE_RECORD_WORDS): a quad of queue rows (word 0, then three zeros),
  * then the x, y, rotC and rotS words of its four rows, one texel of each of the pose blocks.
@@ -776,7 +795,10 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   const pieces = keyed.pieces === true ? 1 : 0;
   // DX-ONEPATH: where the pack says whether the instance stream changed and which keys it sent (0: it says nothing, and
   // the stream counts as changed, the keys as spanning every key).
-  const extraByte = keyed.extraByte > 0 && keyed.extraByte + GPU_KEYED_EXTRA_WORDS * 4 <= b.buffer.byteLength ? keyed.extraByte : 0;
+  const extraByte = keyed.extraByte > 0 && keyed.extraByte + keyedExtraWords(keyed.heldKeys) * 4 <= b.buffer.byteLength
+    ? keyed.extraByte : 0;
+  // The records the pack may list (keyed.recordLimit; past them the frame's statics must go up densely).
+  if (extraByte > 0) b.u32[(extraByte >> 2) + KEYED_EXTRA_LIMIT_WORD] = keyed.recordLimit >>> 0;
   // The pose forms take no `pieces`: the results' byte goes where it would.
   const tail0 = byRow ? pieces : extraByte;
   const tail1 = byRow ? extraByte : 0;
@@ -803,10 +825,12 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
     keyed.streamChanged = b.u32[e] !== 0;
     keyed.keyMin = b.u32[e + 1];
     keyed.keyMax = b.u32[e + 2];
+    keyed.over = b.u32[e + 3];
   } else {
     keyed.streamChanged = true;
     keyed.keyMin = 0;
     keyed.keyMax = (keyed.heldKeys >>> 0) > 0 ? (keyed.heldKeys >>> 0) - 1 : 0;
+    keyed.over = 0;
   }
   return out;
 }
@@ -847,9 +871,10 @@ export function keyedPoseDiffWasm(b, q, count, poses, limit) {
 /**
  * DX-ONEPATH: keys [k0, k1)'s held words with their texture words put back (gpuPack.c keyed_held_merge): the statics the
  * renderer holds for them, word for word, for a dense rewrite of that range. Nothing to do where the held words keep
- * their texture words (`keyed.heldTexByte` 0).
+ * their texture words (`keyed.heldTexByte` 0). With `keyed.extraByte` (the pack's stale rows there), only the texture
+ * rows of the range a texture word went stale in, whole (k0 and k1 whole texture rows then).
  * @param {object} b
- * @param {{ heldByte: number, heldTexByte?: number, heldKeys: number }} keyed
+ * @param {{ heldByte: number, heldTexByte?: number, heldKeys: number, extraByte?: number }} keyed
  * @param {number} k0
  * @param {number} k1
  */
@@ -857,7 +882,31 @@ export function keyedHeldMergeWasm(b, keyed, k0, k1) {
   if (!b || !b.keyedHeldMerge || !(keyed.heldTexByte > 0) || !(keyed.heldByte > 0)) return;
   const end = Math.min(k1 >>> 0, keyed.heldKeys >>> 0);
   if ((k0 >>> 0) >= end) return;
-  b.keyedHeldMerge(keyed.heldByte, keyed.heldTexByte, k0 >>> 0, end);
+  const stale = keyed.extraByte > 0 && keyed.extraByte + keyedExtraWords(keyed.heldKeys) * 4 <= b.buffer.byteLength
+    ? keyed.extraByte + GPU_KEYED_EXTRA_STALE_WORD * 4 : 0;
+  b.keyedHeldMerge(keyed.heldByte, keyed.heldTexByte, k0 >>> 0, end, stale);
+}
+
+/**
+ * DX-ONEPATH: keyedPoseDiffWasm's outcome without the compare (gpuPack.c keyed_pose_take), for a frame whose rows shifted:
+ * the queue's poses for its rows [0, count) copied into `poses.heldByte` as they are, every quad of them reported changed
+ * (`poses.changed`, `quadMin` 0, `quadMax` the last, `written` 0). False, nothing taken, as keyedPoseDiffWasm declines.
+ * @returns {boolean}
+ */
+export function keyedPoseTakeWasm(b, q, count, poses) {
+  if (!b || !b.keyedPoseTake || !q) return false;
+  const block = poses.block >>> 0;
+  if (block === 0 || (block & 3) !== 0 || !(poses.heldByte > 0) || !(poses.outByte > 0)) return false;
+  if (poses.heldByte + block * 16 > b.buffer.byteLength || poses.outByte + 16 > b.buffer.byteLength) return false;
+  const table = tableFor(b, q);
+  if (table < 0) return false;
+  b.keyedPoseTake(table, count >>> 0, poses.heldByte, block, poses.outByte);
+  const o = poses.outByte >> 2;
+  poses.changed = b.u32[o];
+  poses.quadMin = b.u32[o + 1];
+  poses.quadMax = b.u32[o + 2];
+  poses.written = b.u32[o + 3];
+  return true;
 }
 
 /**
