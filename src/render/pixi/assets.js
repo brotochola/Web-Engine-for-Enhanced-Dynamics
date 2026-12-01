@@ -503,7 +503,7 @@ export class PixiAssets {
     let rows = 0;
     for (let i = 0; i < textures.length; i++) {
       const t = textures[i];
-      if (t && t.weedFootprint && t.weedBase && t.weedBase.contact >= 0 && this.worker.config?.lighting?.footprintSolids === true) t.weedFootSlot = rows++;
+      if (t && t.weedFootprint && t.weedBase && t.weedBase.contact >= 0) t.weedFootSlot = rows++;
     }
     const height = Math.max(1, rows);
     const data = new Float32Array(height * FOOTPRINT_TEXELS * 4);

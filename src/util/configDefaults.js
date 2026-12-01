@@ -818,12 +818,6 @@ export const LIGHTING_DEFAULTS = Object.freeze({
   /** With lighting.walls: the most vertices of a light's visibility polygon (what its sweep of the walls leaves). */
   maxPolygonVertices: 128,
   /**
-   * DX-SHADOW3D: a render with a footprint in its sheet's json (meta.footprints) casts its solid swept north to it at
-   * each cell's own height, as the light bench's heightmap did (light under a table), instead of columns down to the
-   * floor. A sheet without footprints keeps its columns.
-   */
-  footprintSolids: true,
-  /**
    * DX-SHADOW3D (F7): a lamp's tile in the lamps' shadow map, texels a side (32 to 1024, every lamp's), or 'auto' (N-196,
    * E-551): each lamp's own by its reach and shadowResolution, at most 2 floor px a texel at resolution 1, from 64 to the side
    * the widest casting lamp would take (a power of two, to 1024), while the map stays within 4096 x 2048 texels. A tile spans
