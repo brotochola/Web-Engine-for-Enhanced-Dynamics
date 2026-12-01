@@ -834,8 +834,7 @@ export class PixiLighting {
   _updateLightTiles(u, count) {
     const t = this.lightTiles;
     const rowAlign = this.worker._useWebGpu ? 64 : 1;
-    const tile = this.worker._lightCullingTileSize;
-    if (layoutLightTiles(t, u.uViewport[0] | 0, u.uViewport[1] | 0, this.worker.maxLights | 0, rowAlign, tile)) {
+    if (layoutLightTiles(t, u.uViewport[0] | 0, u.uViewport[1] | 0, this.worker.maxLights | 0, rowAlign)) {
       this.lightTilesMade = false;
     }
     const cam = t.cam;

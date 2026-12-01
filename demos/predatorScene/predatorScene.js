@@ -362,17 +362,13 @@ export class PredatorScene extends WEED.Scene {
       resolution: predatorPositiveParam('lightingRes', LIGHT3D ? 0.5 : 0.25),
       shadowResolution: predatorPositiveParam('shadowRes', LIGHT3D ? 0.5 : 0.25),
       shadowUpdateInterval: predatorPositiveParam('shadowInterval', 1),
-      // `?shadowSamples=<1..9>` (how soft the shadow maps' edges are) and `?lightCullingTileSize=<px>` (the light pass's
-      // culling tiles), to compare their cost; without them the engine's defaults.
+      // `?shadowSamples=<1..9>` (how soft the shadow maps' edges are), to compare its cost; without it the engine's default.
       ...(predatorSearchParam('shadowSamples') != null ? { shadowSamples: predatorNumberParam('shadowSamples', 5) } : {}),
       // `?lampTile=<px>`: the lamps' map's half tile fixed at that many texels (lighting.lampShadowTile), against the engine's
       // 'auto' without it (E-551: what the map costs by its texels).
       ...(predatorSearchParam('lampTile') != null ? { lampShadowTile: predatorNumberParam('lampTile', 256) } : {}),
       // `?lampShadowAlpha=<0..1>`: how much of a lamp's light its shadows take out (1, the engine's, without it).
       ...(predatorSearchParam('lampShadowAlpha') != null ? { lampShadowAlpha: predatorNumberParam('lampShadowAlpha', 1) } : {}),
-      ...(predatorSearchParam('lightCullingTileSize') != null
-        ? { lightCullingTileSize: predatorNumberParam('lightCullingTileSize', 16) }
-        : {}),
       // ?light3d=1: self-shadow. maxVolumes: the houses' boxes (shadowCaster.setBox) need their room, one a house of the
       // pool. `?selfShadow=0` takes self-shadow out, to weigh it.
       ...(LIGHT3D ? { selfShadow: true, maxVolumes: 2000 } : {}),

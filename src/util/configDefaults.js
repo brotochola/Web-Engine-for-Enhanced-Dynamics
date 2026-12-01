@@ -845,16 +845,6 @@ export const LIGHTING_DEFAULTS = Object.freeze({
    */
   lampShadowAlpha: 1,
   /**
-   * E-205, tiled light culling: the side, in px of the light pass's target, of the screen tiles whose lists of lights each
-   * pixel loops over, 4 to 256 (lightCullingTileSizeOf). Not a resolution: every tile lists every light that reaches it, so
-   * the picture is the same at any size; only the work moves. Smaller tiles follow the lights' reach closer (fewer lights a
-   * pixel) but the CPU bins and uploads more of them each frame; bigger, the other way. Doubled while the tiles' texture
-   * would pass 4096 rows. In Predator at night
-   * (GTX 1650) 8, 16 and 32 px drew the light pass alike; 8 px bins 200 lamps in 0.034 ms against 0.023 and its texture is
-   * 308 KB against 91. Read when the scene starts.
-   */
-  lightCullingTileSize: 16,
-  /**
    * N-277: dither the light by half an 8-bit step (a noise of each pixel, of each art pixel with pixelArt), so a lamp's dim
    * falloff does not band into rings on a plain dark surface; no pixel moves more than one level. Off by default: it is a
    * few operations a light pixel, but on an Intel HD 620 it cost about 4 % of the drawn frames.
@@ -995,9 +985,6 @@ export function lampShadowAlphaOf(lighting) {
 
 /** lighting.shadowSamples' range: the 3 x 3 texels around a point. */
 export const SHADOW_SAMPLES_MAX = 9;
-/** lighting.lightCullingTileSize's range in px. */
-export const LIGHT_CULLING_TILE_SIZE_MIN = 4;
-export const LIGHT_CULLING_TILE_SIZE_MAX = 256;
 
 /**
  * A scene's lighting.shadowSamples, an integer in 1..SHADOW_SAMPLES_MAX (a number outside clamped, a fraction rounded); the
@@ -1023,20 +1010,6 @@ export const SELF_SHADOW_MARCHES = Object.freeze(['steps', 'dda']);
 export function selfShadowMarchOf(lighting) {
   const v = lighting?.selfShadowMarch;
   return v === 'steps' || v === 'dda' ? v : LIGHTING_DEFAULTS.selfShadowMarch;
-}
-
-/**
- * A scene's lighting.lightCullingTileSize, an integer in LIGHT_CULLING_TILE_SIZE_MIN..LIGHT_CULLING_TILE_SIZE_MAX px (a
- * number outside clamped, a fraction rounded); the default's when it is missing or not a number.
- * @param {object|undefined} lighting config.lighting
- * @returns {number}
- */
-export function lightCullingTileSizeOf(lighting) {
-  const v = lighting?.lightCullingTileSize;
-  if (typeof v !== 'number' || !Number.isFinite(v)) return LIGHTING_DEFAULTS.lightCullingTileSize;
-  const n = Math.round(v);
-  if (n < LIGHT_CULLING_TILE_SIZE_MIN) return LIGHT_CULLING_TILE_SIZE_MIN;
-  return n > LIGHT_CULLING_TILE_SIZE_MAX ? LIGHT_CULLING_TILE_SIZE_MAX : n;
 }
 
 /** The most a normalShading strength is taken as (a slope: past it a threshold is a step already). */
