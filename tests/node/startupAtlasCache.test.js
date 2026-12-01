@@ -31,12 +31,9 @@ test('the key: the same inputs the same key; a changed byte, option, built-in ma
     assert.deepEqual(await keyOf(structuredClone(assets)), base, 'the same inputs');
     assert.notEqual((await keyOf(assets, { version: '1.0.1' })).key, base.key, 'a new engine version');
     assert.notEqual((await keyOf(assets, { options: packOptions({ atlasPadding: 3 }) })).key, base.key, 'a changed option');
-    assert.notEqual((await keyOf(assets, { options: packOptions({ twinFormat: 'heightOnly' }) })).key, base.key, 'a changed twin format');
     assert.notEqual((await keyOf(assets, { options: packOptions({ sceneHeightScaleY: 0.7 }) })).key, base.key, 'another camera');
     assert.notEqual((await keyOf(assets, { builtins: [{ name: '_lightGradient', unshaded: true }] })).key, base.key, 'unshaded glows');
     assert.equal((await keyOf(assets, { options: packOptions({ decals: false }) })).key, base.key, 'decals are not in the atlas');
-    // An option at its default is the default: the key resolves them.
-    assert.equal((await keyOf(assets, { options: packOptions({ twinFormat: 'auto' }) })).key, base.key);
     const sheet = { ...assets.spritesheets.walkerA, excludeAnimations: [] };
     const other = await keyOf({ ...assets, spritesheets: { ...assets.spritesheets, walkerA: sheet } });
     assert.notEqual(other.key, base.key, 'a changed assets entry');
@@ -60,7 +57,7 @@ test('the key\'s text: the format, version, code, assets, resolved options and s
   assert.equal(text.code, 'c0de');
   assert.deepEqual(text.options, {
     maxAtlasWidth: 4096, maxAtlasHeight: 4096, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0,
-    twinFormat: 'auto', sceneHeightScaleY: null, builtins: [['_lightGlow', true]],
+    sceneHeightScaleY: null, builtins: [['_lightGlow', true]],
   });
   assert.deepEqual(atlasCacheSources({ b: '/b.png', a: '/a.png', spritesheets: { s: { json: '/s.json', png: '/s.png', heightMap: { png: '/h.png' }, reliefMap: '/r.png' } } }),
     ['/a.png', '/b.png', '/h.png', '/r.png', '/s.json', '/s.png']);

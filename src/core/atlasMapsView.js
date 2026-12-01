@@ -10,12 +10,12 @@ import { twinPageTexel } from '../render/spriteMaps.js';
 export const ATLAS_MAP_MODES = Object.freeze(['colour', 'height', 'normals', 'relief', 'marks']);
 
 /**
- * The twin page's size at full resolution: heightOnly and normalOnly keep two texels to one.
+ * The twin page's size at full resolution: normalOnly keeps two texels to one.
  * @param {{ width: number, height: number }} page
  * @param {string} format
  */
 export function twinFullSize(page, format) {
-  if (format === 'heightOnly' || format === 'normalOnly') return { w: page.width * 2, h: page.height };
+  if (format === 'normalOnly') return { w: page.width * 2, h: page.height };
   return { w: page.width, h: page.height };
 }
 
@@ -106,7 +106,7 @@ function paintTexel(t, mode, marks, scale, rgba, at) {
 /**
  * The maps in `mode` as an RGBA image of the atlas's size:
  * - height: each texel's height above the floor, a ramp from 0 (blue) to the page's highest (white);
- * - normals: the stored normal as 0.5 + 0.5·n (heightOnly keeps none: grey where there is a map);
+ * - normals: the stored normal as 0.5 + 0.5·n (normalOnly keeps no height: a normal map alone);
  * - relief: as height, for the frames of a relief sheet only; the other mapped texels grey;
  * - marks: where a frame has a map, grey a window, blue a height map, orange a relief map; magenta an unshaded frame.
  * Texels with no map, and the rest of the atlas, stay clear.

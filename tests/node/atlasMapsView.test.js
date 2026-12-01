@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { atlasMapsAt, atlasMapsImage, frameMapsImage, frameWindow, twinFullSize } from '../../src/core/atlasMapsView.js';
+import { atlasMapsAt, atlasMapsImage, frameMapsImage, frameWindow } from '../../src/core/atlasMapsView.js';
 import { encodeOctahedral, HEIGHT_UNITS } from '../../src/render/spriteMaps.js';
 
 const px = (img, x, y) => Array.from(img.rgba.slice((y * img.width + x) * 4, (y * img.width + x) * 4 + 4));
@@ -54,23 +54,6 @@ test('marks: blue a height map, magenta an unshaded frame; relief greys a frame 
   assert.deepEqual(px(marks, 3, 0), [230, 40, 230, 255]);
   const relief = atlasMapsImage(page, json, 'relief');
   assert.deepEqual(px(relief, 0, 0), [70, 70, 70, 255]);
-});
-
-test('heightOnly: heights two to a texel (code + 1), no normals (grey)', () => {
-  const texels = new Uint8ClampedArray(4);
-  const c0 = Math.round(5 * HEIGHT_UNITS) + 1;
-  const c1 = Math.round(7 * HEIGHT_UNITS) + 1;
-  texels[0] = c0 >> 8;
-  texels[1] = c0 & 255;
-  texels[2] = c1 >> 8;
-  texels[3] = c1 & 255;
-  const pageB = { texels, width: 1, height: 1 };
-  const jsonB = { frames: { f: { frame: { x: 0, y: 0, w: 2, h: 1 }, maps: { x: 0, y: 0 } } }, meta: { size: { w: 2, h: 1 }, maps: true, mapsFormat: 'heightOnly' } };
-  assert.deepEqual(twinFullSize(pageB, 'heightOnly'), { w: 2, h: 1 });
-  const img = atlasMapsImage(pageB, jsonB, 'height');
-  assert.equal(img.maxZ, 7);
-  assert.deepEqual(px(img, 1, 0), [255, 255, 255, 255]);
-  assert.deepEqual(px(atlasMapsImage(pageB, jsonB, 'normals'), 0, 0), [128, 128, 128, 255]);
 });
 
 test('a bake from before E-496: no frame names a window, the page has the atlas\'s size, frames read their own texels', () => {
