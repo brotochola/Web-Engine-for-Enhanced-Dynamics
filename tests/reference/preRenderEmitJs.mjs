@@ -5,6 +5,7 @@
 // which then emits through this JS while its _emitWasm is null and through its kernel (its own emitSpriteQueue)
 // otherwise.
 import { AdobeAnimComponent } from '../../src/components/adobeAnimComponent.js';
+import { LpcAnimComponent } from '../../src/components/lpcAnimComponent.js';
 import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
@@ -13,6 +14,7 @@ import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Transform } from '../../src/components/transform.js';
 import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
+import { CLIP_TIMING_WORDS, pieceClipFrame } from '../../src/core/animationClips.js';
 import { depthFootCode } from '../../src/render/pixelDepth.js';
 import { CAMERA_TYPES, SPRITE_TILE_MODE } from '../../src/util/configDefaults.js';
 import { clockFrame, clockUnits } from '../../src/util/animationClock.js';
@@ -839,10 +841,16 @@ function _advancePersistFrame(i, idx) {
     return 1;
 }
 
+/** DX-GPUANIM phase 5: the root's component, LpcAnimComponent for a .lpc character (preRenderEmit.c PieceCols). */
+function pieceComponentOf(entityIndex) {
+    return LpcAnimComponent.active && LpcAnimComponent.active[entityIndex] ? LpcAnimComponent : AdobeAnimComponent;
+}
+
 function _resolveAdobeFrameIndex(entityIndex) {
     const r = this._adobeFrameResult;
-    const assetId = AdobeAnimComponent.assetId[entityIndex];
-    const clipId = AdobeAnimComponent.clipId[entityIndex];
+    const C = pieceComponentOf(entityIndex);
+    const assetId = C.assetId[entityIndex];
+    const clipId = C.clipId[entityIndex];
     const frameCount = AdobeAnimRegistry.getClipFrameCount(assetId, clipId);
     const frameRate = AdobeAnimRegistry.getClipFrameRate(assetId, clipId);
 
@@ -857,9 +865,14 @@ function _resolveAdobeFrameIndex(entityIndex) {
         return r;
     }
 
-    // DX-GPUANIM phase 3: the frame its clock shows now (the kernel's adobe_frame, through clock_units and sprite_frame).
-    const units = clockUnits(this._clockNow, AdobeAnimComponent.animationStart[entityIndex], AdobeAnimComponent.animationRate[entityIndex]);
-    const frameIndex = clockFrame(units, AdobeAnimComponent.loop[entityIndex] !== 0, frameCount);
+    // DX-GPUANIM phase 3: the frame its clock shows now (the kernel's adobe_frame, through clock_units and sprite_frame);
+    // phase 5: a .lpc clip's through its timing row and LUT.
+    const units = clockUnits(this._clockNow, C.animationStart[entityIndex], C.animationRate[entityIndex]);
+    const frameIndex = pieceClipFrame(asset, clipId, units, C.loop[entityIndex] !== 0);
+    if (frameIndex < 0) {
+        r.asset = null; r.clipId = 0; r.frameIndex = 0;
+        return r;
+    }
 
     r.asset = asset; r.clipId = clipId; r.frameIndex = frameIndex;
     return r;
@@ -867,6 +880,7 @@ function _resolveAdobeFrameIndex(entityIndex) {
 
 function _emitAdobePieces(ref, writeIndex, entityIndex, sortKey = 0, stashedPose = null) {
     const resolved = this._resolveAdobeFrameIndex(entityIndex);
+    const PC = pieceComponentOf(entityIndex);
     const asset = resolved.asset;
     if (!asset) return writeIndex;
 
@@ -909,16 +923,16 @@ function _emitAdobePieces(ref, writeIndex, entityIndex, sortKey = 0, stashedPose
         poseS = pose[3];
     }
     // body pose CS × AdobeAnimComponent CS (inline — hot piece loop)
-    const ac = AdobeAnimComponent.rotC[entityIndex];
-    const as = AdobeAnimComponent.rotS[entityIndex];
+    const ac = PC.rotC[entityIndex];
+    const as = PC.rotS[entityIndex];
     const rootC = poseC * ac - poseS * as;
     const rootS = poseS * ac + poseC * as;
-    const rootScaleX = AdobeAnimComponent.scaleX[entityIndex];
-    const rootScaleY = AdobeAnimComponent.scaleY[entityIndex];
-    const rootAnchorX = AdobeAnimComponent.anchorX[entityIndex];
-    const rootAnchorY = AdobeAnimComponent.anchorY[entityIndex];
-    const rootAlpha = AdobeAnimComponent.alpha[entityIndex];
-    const rootTint = AdobeAnimComponent.tint[entityIndex];
+    const rootScaleX = PC.scaleX[entityIndex];
+    const rootScaleY = PC.scaleY[entityIndex];
+    const rootAnchorX = PC.anchorX[entityIndex];
+    const rootAnchorY = PC.anchorY[entityIndex];
+    const rootAlpha = PC.alpha[entityIndex];
+    const rootTint = PC.tint[entityIndex];
 
     const frameIndex = resolved.frameIndex;
     const absoluteFrame = (clipFrameStart?.[clipId] ?? 0) + frameIndex;
@@ -930,8 +944,10 @@ function _emitAdobePieces(ref, writeIndex, entityIndex, sortKey = 0, stashedPose
     const minY = clipBoundsMinY?.[clipId] ?? assetBoundsMinY ?? 0;
     const maxX = clipBoundsMaxX?.[clipId] ?? assetBoundsMaxX ?? 0;
     const maxY = clipBoundsMaxY?.[clipId] ?? assetBoundsMaxY ?? 0;
-    const pivotX = minX + (maxX - minX) * rootAnchorX;
-    const pivotY = minY + (maxY - minY) * rootAnchorY;
+    // DX-GPUANIM phase 5: a clip with a timing row has its pieces placed from its ground (the entity's position).
+    const grounded = asset.clipTiming != null && (clipId + 1) * CLIP_TIMING_WORDS <= asset.clipTiming.length;
+    const pivotX = grounded ? 0 : minX + (maxX - minX) * rootAnchorX;
+    const pivotY = grounded ? 0 : minY + (maxY - minY) * rootAnchorY;
 
     // Mirror sign: -1 when exactly one of the parent scales is negative
     // (a reflection). Required because S(-1,1)*R(θ) = R(-θ)*S(-1,1), so a

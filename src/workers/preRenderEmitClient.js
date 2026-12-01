@@ -13,6 +13,7 @@
 // AdobeAnimComponent (writeEmitAdobeColumns) and a copy of the registry's assets (writeEmitAdobeAssets); a root's
 // frame comes from its clock (DX-GPUANIM phase 3), which nothing advances.
 
+import { CLIP_TIMING_WORDS } from '../core/animationClips.js';
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import {
   EMIT_ADOBE_ASSET_BYTES, EMIT_ADOBE_MAX_ASSETS, EMIT_PROXY_SHEETS, EMIT_PROXY_STATES, EMIT_MAX_ANIMATIONS, EMIT_MAX_FRAMES,
@@ -75,6 +76,9 @@ export const EMIT_SLOTS = [
   // clock time (a value: the worker's _clockNow). Phase 4: the keyed queue's animation records (renderQueueLayout's
   // animStart and animWord), 0 where Pixi does not pick the frames.
   'sStart', 'clockNow', 'qAnimStart', 'qAnimWord',
+  // DX-GPUANIM phase 5: LpcAnimComponent's columns (EMIT_LPC_COLUMNS), in the Adobe ones' order.
+  'lpActive', 'lpStart', 'lpRate', 'lpLoop', 'lpAsset', 'lpClip',
+  'lpScaleX', 'lpScaleY', 'lpAnchorX', 'lpAnchorY', 'lpRotC', 'lpRotS', 'lpAlpha', 'lpTint',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -132,6 +136,8 @@ export const EMIT_ADOBE_COLUMNS = [
   ['aaAsset', 'assetId'], ['aaClip', 'clipId'], ['aaScaleX', 'scaleX'], ['aaScaleY', 'scaleY'], ['aaAnchorX', 'anchorX'],
   ['aaAnchorY', 'anchorY'], ['aaRotC', 'rotC'], ['aaRotS', 'rotS'], ['aaAlpha', 'alpha'], ['aaTint', 'tint'],
 ];
+/** DX-GPUANIM phase 5: LpcAnimComponent's, by slot: a .lpc character's root reads them instead (preRenderEmit.c PieceCols). */
+export const EMIT_LPC_COLUMNS = EMIT_ADOBE_COLUMNS.map(([slot, column]) => [`lp${slot.slice(2)}`, column]);
 /** W4d: BulletComponent's columns the bullet and trail rows read, by slot (a trail starts at startX, startY). */
 export const EMIT_BULLET_COLUMNS = [
   ['bActive', 'active'], ['bX', 'x'], ['bY', 'y'], ['bStartX', 'startX'], ['bStartY', 'startY'], ['bOffsetY', 'offsetY'],
@@ -159,12 +165,16 @@ export const EMIT_LF_COLUMNS = [
 /** W27: what an asset directory record says of its asset (preRenderEmit.c ASSET_*): none (or one the tables could not take), in them. */
 export const EMIT_ADOBE_NONE = 0;
 export const EMIT_ADOBE_IN = 1;
-/** The record's u32 words (preRenderEmit.c AdobeAsset); its four doubles start at word 32. */
+/**
+ * The record's u32 words (preRenderEmit.c AdobeAsset); its four doubles start at word 32. DX-GPUANIM phase 5: words
+ * 40 to 43, a `.lpc` asset's clip timing rows (animationClips.js CLIP_TIMING_WORDS a clip) and its LUT (u16).
+ */
 const REC = {
   kind: 0, clipStartLen: 1, clipStart: 2, clipCountLen: 3, clipCount: 4, clipRateLen: 5, clipRate: 6,
   minXLen: 7, minX: 8, minYLen: 9, minY: 10, maxXLen: 11, maxX: 12, maxYLen: 13, maxY: 14,
   frames: 15, frameStart: 16, frameCount: 17, pieces: 18,
   px: 19, py: 20, psx: 21, psy: 22, prc: 23, prs: 24, palpha: 25, pax: 26, pay: 27, ptex: 28,
+  timingLen: 40, timing: 41, lutLen: 42, lut: 43,
 };
 const REC_WORDS = EMIT_ADOBE_ASSET_BYTES / 4;
 const REC_BOUNDS_DOUBLE = 16;
@@ -274,10 +284,17 @@ export function bindEmitAdobe(b, emit) {
  * (the caller's own conditions); else the directory slot is 0 and the kernel declines a frame with an Adobe root.
  * @returns {boolean} whether the kernel can expand roots this frame
  */
-export function writeEmitAdobeColumns(b, AdobeAnimComponent, ok) {
+export function writeEmitAdobeColumns(b, AdobeAnimComponent, ok, LpcAnimComponent = null) {
   let ready = ok && b.adobeReady;
+  // DX-GPUANIM phase 5: each piece component's columns where the scene pools it (0 slots where not), one at least.
+  const adobe = !!(AdobeAnimComponent && AdobeAnimComponent.active && AdobeAnimComponent.active.length > 0);
+  const lpc = !!(LpcAnimComponent && LpcAnimComponent.active && LpcAnimComponent.active.length > 0);
+  if (!adobe && !lpc) ready = false;
   for (let k = 0; k < EMIT_ADOBE_COLUMNS.length; k++) {
-    if (!putSlot(b, EMIT_ADOBE_COLUMNS[k][0], AdobeAnimComponent[EMIT_ADOBE_COLUMNS[k][1]])) ready = false;
+    if (!putSlot(b, EMIT_ADOBE_COLUMNS[k][0], adobe ? AdobeAnimComponent[EMIT_ADOBE_COLUMNS[k][1]] : null, !adobe)) ready = false;
+  }
+  for (let k = 0; k < EMIT_LPC_COLUMNS.length; k++) {
+    if (!putSlot(b, EMIT_LPC_COLUMNS[k][0], lpc ? LpcAnimComponent[EMIT_LPC_COLUMNS[k][1]] : null, !lpc)) ready = false;
   }
   b.table[SLOT.adDir] = ready ? b.adobeDirByte : 0;
   return ready;
@@ -309,8 +326,16 @@ function planAsset(asset) {
     maxY: arrayLength(asset.clipBoundsMaxY),
     frameStart: arrayLength(asset.framePieceStart),
     frameCount: arrayLength(asset.framePieceCount),
+    timing: arrayLength(asset.clipTiming),
+    lut: arrayLength(asset.lut),
   };
   for (const n of Object.values(L)) if (n < 0) return null;
+  // DX-GPUANIM phase 5: whole timing rows, each clip's slots (its held one included) inside the LUT.
+  if (L.timing % CLIP_TIMING_WORDS !== 0) return null;
+  for (let at = 0; at < L.timing; at += CLIP_TIMING_WORDS) {
+    const q = asset.clipTiming[at + 1] & 0xffff;
+    if (q === 0 || asset.clipTiming[at] + Math.floor(asset.clipTiming[at + 2] / q) >= L.lut) return null;
+  }
   // framePieceCount?.[f] ?? 0 and framePieceStart?.[f] ?? 0 are read apart in the JS: one length for both.
   const frames = L.frameCount;
   if (frames > 0 && L.frameStart !== frames) return null;
@@ -335,7 +360,8 @@ function planAsset(asset) {
   const line = (bytes) => Math.ceil(bytes / 8) * 8;
   const clips = line(L.clipStart * 4) + line(L.clipCount * 2) + line(L.clipRate * 4)
     + line(L.minX * 4) + line(L.minY * 4) + line(L.maxX * 4) + line(L.maxY * 4);
-  const bytes = clips + line(frames * 4) + line(frames * 2) + 7 * line(pieces * 4) + 2 * pieces * 8 + line(pieces * 2);
+  const bytes = clips + line(frames * 4) + line(frames * 2) + 7 * line(pieces * 4) + 2 * pieces * 8 + line(pieces * 2)
+    + line(L.timing * 4) + line(L.lut * 2);
   return { L, frames, pieces, bounds, bytes };
 }
 
@@ -432,6 +458,10 @@ export function writeEmitAdobeAssets(b, assets) {
     words[r + REC.pax] = put(Float32Array, asset.pieceAnchorX, pieces);
     words[r + REC.pay] = put(Float32Array, asset.pieceAnchorY, pieces);
     words[r + REC.ptex] = put(Uint16Array, asset.pieceTextureId, pieces);
+    words[r + REC.timingLen] = n.timing;
+    words[r + REC.timing] = put(Uint32Array, asset.clipTiming, n.timing);
+    words[r + REC.lutLen] = n.lut;
+    words[r + REC.lut] = put(Uint16Array, asset.lut, n.lut);
     doubles.set(plan.bounds, r / 2 + REC_BOUNDS_DOUBLE);
     words[r + REC.kind] = EMIT_ADOBE_IN;
   }

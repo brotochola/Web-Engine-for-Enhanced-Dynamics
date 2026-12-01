@@ -50,6 +50,7 @@ export { Collider } from './components/collider.js';
 export { SpriteRenderer } from './components/spriteRenderer.js';
 export { MeshRenderer } from './components/meshRenderer.js';
 export { AdobeAnimComponent } from './components/adobeAnimComponent.js';
+export { LpcAnimComponent } from './components/lpcAnimComponent.js';
 export { ParticleComponent } from './components/particleComponent.js';
 export { DecorationComponent } from './components/decorationComponent.js';
 export { LightEmitter } from './components/lightEmitter.js';

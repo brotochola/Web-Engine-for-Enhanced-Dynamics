@@ -14,6 +14,8 @@ import {
 import { DirectionalSprite, FACING_FROM } from '../../src/components/directionalSprite.js';
 import { AdobeAnimComponent } from '../../src/components/adobeAnimComponent.js';
 import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
+import { LpcAnimComponent } from '../../src/components/lpcAnimComponent.js';
+import { lpcPieceAsset } from '../../src/core/animationClips.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { buildDirectionTable } from '../../src/core/spriteDirections.js';
 import { GameObject } from '../../src/core/gameObject.js';
@@ -37,7 +39,7 @@ const ANIMS = {
 };
 
 function bindComponents() {
-  for (const C of [Transform, SpriteRenderer, AdobeAnimComponent, DirectionalSprite]) {
+  for (const C of [Transform, SpriteRenderer, AdobeAnimComponent, DirectionalSprite, LpcAnimComponent]) {
     C.initializeArrays(new SharedArrayBuffer(C.getBufferSize(N)), N);
   }
   Transform.entityType.fill(0);
@@ -379,4 +381,101 @@ test('the logic worker calls onAnimationEnd with the animation name', async () =
     SpriteSheetRegistry.getAnimationName = realAnim;
   }
   assert.deepEqual(heard, ['hurt', 'stand'], 'a sprite animation by its sheet name, an Adobe clip by its clip name');
+});
+
+/**
+ * DX-GPUANIM phase 5: a .lpc character 'mini' (document version 3): 'shoot' once, three steps (100, 50, 50 ms) firing
+ * 'fire' and 'eject'; 'walk' looping from step 1, three steps of 100 ms ('start', then 'step' twice), facing down or left.
+ */
+function registerMini() {
+  AdobeAnimRegistry.clearForSceneUnload();
+  const walk = [{ f: 'a', t: 100, events: ['start'] }, { f: 'b', t: 100, events: ['step'] }, { f: 'c', t: 100, events: ['step'] }];
+  return AdobeAnimRegistry.register('mini', lpcPieceAsset('mini', {
+    format: 'lpc-extended', version: 3, meta: {}, pieces: {},
+    frames: { a: { layers: [] }, b: { layers: [] }, c: { layers: [] } },
+    actions: {
+      shoot: { loop: false, ground: { down: [32, 62] }, directions: { down: [{ f: 'a', t: 100, events: ['fire'] }, { f: 'b', t: 50 }, { f: 'c', t: 50, events: ['eject'] }] } },
+      walk: { loop: true, loopFrom: 1, ground: { down: [32, 62], left: [34, 62] }, directions: { down: walk, left: walk } },
+    },
+  }));
+}
+
+/** A logic worker whose type 0 listens to a .lpc character's ends and events: what it heard, 'entity:name'. */
+async function lpcLogic(list) {
+  const got = await logic(list);
+  got.w.animEndTypes = [{ activeList: list, entityType: 0, decimated: null, adobe: false, lpc: true, end: true, events: true }];
+  for (let e = 0; e < N; e++) {
+    const obj = got.w.gameObjects[e];
+    obj.onAnimationEvent = (name) => got.heard.push(`${e}:${name}!`);
+  }
+  return got;
+}
+
+test('a .lpc action played once: its steps\' events as its clock passes them, then its end by the action\'s name', async () => {
+  registerMini();
+  Transform.active[1] = 1;
+  LpcAnimComponent.active[1] = 1;
+  const { w, heard } = await lpcLogic(Uint32Array.of(1, 1));
+  Time._setSimNow(1000);
+  LpcAnimComponent.setAsset(1, 'mini', 'shoot', 'down');
+  assert.equal(LpcAnimComponent.loop[1], 0, 'the action\'s own loop: once');
+  scanAt(w, 1000);
+  assert.deepEqual(heard, ['1:fire!'], 'its first step starts with the play');
+  scanAt(w, 1149);
+  assert.deepEqual(heard, ['1:fire!']);
+  scanAt(w, 1150);
+  assert.deepEqual(heard, ['1:fire!', '1:eject!'], 'the third step at 150 ms');
+  scanAt(w, 1199);
+  assert.deepEqual(heard, ['1:fire!', '1:eject!']);
+  scanAt(w, 1200);
+  assert.deepEqual(heard, ['1:fire!', '1:eject!', '1:shoot'], 'the end at its 200 ms, named by its action');
+  scanAt(w, 5000);
+  assert.equal(heard.length, 3, 'told once; its last step held');
+  // Another play tells again from its first step.
+  Time._setSimNow(5000);
+  LpcAnimComponent.setAsset(1, 'mini', 'shoot', 'down');
+  scanAt(w, 5300);
+  assert.deepEqual(heard.slice(3), ['1:fire!', '1:eject!', '1:shoot']);
+});
+
+test('a looping .lpc action: the loop\'s steps again each pass, a turn and a speed change tell nothing twice', async () => {
+  registerMini();
+  Transform.active[2] = 1;
+  LpcAnimComponent.active[2] = 1;
+  const { w, heard } = await lpcLogic(Uint32Array.of(1, 2));
+  Time._setSimNow(0);
+  LpcAnimComponent.setAsset(2, 'mini', 'walk', 'down');
+  scanAt(w, 0);
+  scanAt(w, 100);
+  scanAt(w, 250);
+  assert.deepEqual(heard, ['2:start!', '2:step!', '2:step!'], 'the steps at 0, 100 and 200 ms');
+  scanAt(w, 350);
+  assert.deepEqual(heard.slice(3), ['2:step!'], 'the loop restarts at step 1 (300 ms); step 0 plays once');
+  // A turn keeps the phase: step 2 of the loop at 400 ms, once.
+  Time._setSimNow(350);
+  LpcAnimComponent.setDirection(2, 'left');
+  assert.equal(LpcAnimComponent.clipId[2], AdobeAnimRegistry.getAsset('mini').lpcActionClips[1 * 4 + 1]);
+  scanAt(w, 400);
+  assert.deepEqual(heard.slice(4), ['2:step!']);
+  // Twice the speed from 400 ms: nothing told again, the next step 50 ms later (the loop's step 1 at 500 ms of the clock).
+  Time._setSimNow(400);
+  LpcAnimComponent.setPlaybackRate(2, 2);
+  scanAt(w, 400);
+  assert.equal(heard.length, 5, 'a re-anchor carries what was told');
+  scanAt(w, 449);
+  assert.equal(heard.length, 5);
+  scanAt(w, 451);
+  assert.deepEqual(heard.slice(5), ['2:step!']);
+  // Paused, nothing; long after, the last passes' steps alone (at most two passes of two steps).
+  LpcAnimComponent.setPlaybackRate(2, 1);
+  Time._setSimNow(600);
+  LpcAnimComponent.pause(2);
+  scanAt(w, 5000);
+  assert.equal(heard.length, 6, 'paused');
+  Time._setSimNow(5000);
+  LpcAnimComponent.resume(2);
+  scanAt(w, 60000);
+  const late = heard.length - 6;
+  assert.ok(late >= 1 && late <= 4, `${late} events after a long gap`);
+  assert.ok(heard.slice(6).every((h) => h === '2:step!'));
 });

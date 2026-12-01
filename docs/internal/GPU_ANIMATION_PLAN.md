@@ -8,7 +8,8 @@ started it on 2026-11-30. It supersedes E-145's note (`ADOBE_GPU_PLAN.md`) and r
 
 - **The fork.** The owner's LPC generator fork exports characters as piece animations (`.lpc`):
   - an atlas of pieces;
-  - per frame, a list of layers (piece, x, y, r, sx, sy, a), plus per-frame durations, events and points.
+  - document version 3 (owner, 2026-11-30): each frame defined once, a list of layers (piece, x, y, r, sx, sy, a) and
+    its points; each action a sequence of steps (a frame, a duration in ms, events).
 - **Its GPU mode.** The benchmark's raw WebGL2 mode:
   - keeps 16 B per character on the GPU and sends one clock uniform a frame;
   - the vertex shader picks the frame through a LUT and expands the pieces (instance = layer k of character c);
@@ -79,8 +80,8 @@ MSYS_NO_PATHCONV=1 git sparse-checkout set --no-cone '/sources/extended/' '/scri
 | `scripts/profile/gpu-crowd-compare.ts`, `tests/profile/gpu-crowd_spec.ts` | The correctness bar: pixel-identical to the reader for every action × direction × 13 times. Also a synthetic character with 30°/12.5° turns, ×2/×0.5 scales, alpha, soft pieces, a missing piece, `loopFrom` and a one-shot. Port that character as a WeedJS fixture. |
 | `tests/node/scripts/profile/gpu-crowd-pack_spec.ts` | Byte tests of the tables. Port them to `tests/node/`. |
 | `tools/extended-viewer/index.html` | The reference reader: `ExtendedSheet` (anchor = pivot / size, rest position at + pivot), `ExtendedClip` (`ends`, `loopStart`, `indexAt`), `readLpc`, `ExtendedCharacter.play` / `update` (events and points per frame). |
-| `sources/extended/format.ts` | `ExtendedDocument`, `ExportedPiece` (`rect`, `at`, `pivot`), `ExtendedLayer` (p, x, y, r, sx, sy, a), `ExtendedFrame` (`t` ms, `layers`, `points`, `events`), `ExtendedAction` (`loop`, `loopFrom`, directions up/left/down/right). |
-| `sources/extended/lpc-file.ts` | The `.lpc` container (version 2, owner 2026-11-30; Pack2 is gone): a renamed zip, entries deflated (the browser's `CompressionStream`). `lpc.json` = `{format: "lpc", version: 2, doc, character}` names the document (`character-extended.json`, `format: "lpc-extended"`, version 2) and the generator's `character.json`; the document's `meta.image` and `meta.maps.normal` / `meta.maps.height` name the PNGs; `credits.txt` and `credits.csv` ride along. |
+| `sources/extended/format.ts` | Document version 3 (owner, 2026-11-30; see "The `.lpc` document, version 3" below): `ExtendedDocument`, `ExportedPiece` (`rect`, `at`, `pivot`), `ExtendedLayer` (p, x, y, r, sx, sy, a), `frames` (the only table of frames: `layers`, `points`), `ExtendedAction` (`loop`, `loopFrom`, `source`, `ground`, directions up/left/down/right of steps `{ f, t, events }`). |
+| `sources/extended/lpc-file.ts` | The `.lpc` container (version 2, owner 2026-11-30; Pack2 is gone): a renamed zip, entries deflated (the browser's `CompressionStream`). `lpc.json` = `{format: "lpc", version: 2, doc, character}` names the document (`character-extended.json`, `format: "lpc-extended"`, version 3) and the generator's `character.json`; the document's `meta.image` and `meta.maps.normal` / `meta.maps.height` name the PNGs; `credits.txt` and `credits.csv` ride along. |
 | `sources/extended/atlas.ts` | Why standard frames are 2–5 pieces: split by layer group, deduplicated, checked pixel by pixel. |
 | `tools/extended/README.md` | The format spec. Its "GPU crowd renderer (WebGL2)" section has the table sizes (male character: 97 actions, 388 clips, 12 043 layers, atlas 2.8 MB, tables 260 KB) and the limits. |
 | `scripts/profile/viewer-bench*.ts`, `viewer-bench.html` | The benchmark: modes, the action set (`shotgun_walk`, `shotgun_shoot`, `revolver_aim_walk`, `die_shot_knockback`, `walk`), seeding, movement. The model for the WeedJS crowd scene. |
@@ -89,7 +90,8 @@ What to take from `gpu-crowd-pack.ts`:
 - `packLayer`: the 16 B layer word.
   - Quarter turns and ±1 mirrors become 2-bit U/V codes with an integer origin in 1/16 px.
   - Anything else is `LAYER_GENERAL`, with a 32 B side row.
-- `frameWord`: the first layer in 24 bits, the layer count in 8 bits.
+- `frameWord`: the first layer in 24 bits, the layer count in 8 bits. With document version 3, one frame word per
+  **unique frame** (its layer block packed once); several steps point to the same word.
 - `packCharacter`: the clip table and the LUT.
   - Each LUT slot lasts `q` ms, where `q` is the GCD of the clip's frame durations, so every frame boundary is a slot
     boundary.
@@ -201,7 +203,7 @@ What the GPU path removes is the marks and updates: in keyed mode, animation nev
 | Consumer | Today | Instead |
 |---|---|---|
 | `onAnimationEnd` | pre-render `R_ENDS` → `_spriteAnimationEnded` / `_adobeAnimationEnded` → `Messages.sendSystem` → `logicWorker._deliverAnimationEnd` | **Logic** (see the steps below). Fires off screen too. |
-| Events and points | none today | `onAnimationEvent(name)`: logic fires every frame crossed since the last tick, wraps included. `.lpc` frame events and Adobe labels compile to per-frame event bits. `getAnimationPoint(name, out)` reads the current frame's point through pose, scale and flip. |
+| Events and points | none today | `onAnimationEvent(name)`: logic fires every frame crossed since the last tick, wraps included. `.lpc` step events (version 3: on the step, not the frame) and Adobe labels compile to per-step event bits. `getAnimationPoint(name, out)` reads the current frame's point (on the frame) through pose, scale and flip. |
 | Cull extents | `updateBounds` uses the first frame; Adobe's `applyClipBounds` ignores scale and rotation | Clip bounds (the union over frames) × scale, as a rotated extent |
 | Foot line | `entityLastTextureId`, `_storeEntitySortY` | The rule's frame (`aFrame` / `qTexture` keep being written) |
 | Sun and lamp frames | `keyed_sun_frame` / `sun_cols KS_FRAME`, `sunFrameFor`, `applySunFramesFor`, `applyLampFramesInto` read `aFrame` | Unchanged while the rule writes `aFrame`. With GPU pieces (phase 6), casters place the frame's shadow layer. |
@@ -505,6 +507,65 @@ session on a new branch from main:
   need the owner's OK before the merge.
 - Token budget: Sonnet agents for mechanical reads and test-fake updates; verify by risk (suites always, pictures only
   for what draws differently); short docs.
+
+**As designed (2026-11-30, after a map of the Adobe pipeline).** The CPU path reuses Adobe's, which works and is
+measured, instead of new tables:
+- **One clip model.** A `.lpc` clip is a clip "at 1000 fps": its clock unit is a millisecond, and its frames of
+  different durations come from a LUT by the GCD (`src/core/animationClips.js`, built: `clipTiming`, `clipFrameAt`,
+  tested against the fork's `indexAt` on every clip of the owner's file). Adobe clips keep uniform frames (no LUT).
+- **Done:** `src/core/lpcFile.js` reads the zip, document version 3 only; the fixture is the owner's
+  `tests/fixtures/lpc/rati.lpc` (version 3, female, `rotation: "nearest"`: layers turned by any angle, so GENERAL
+  layers for phase 6; 92 actions, 2061 frames, 2355 steps, about 300 steps reusing a frame).
+- **Done:** `LpcAnimComponent` (names for the owner) wired end to end on the CPU path: its roots are type 6 and read
+  their own columns in the kernel; tested against the JS reference.
+- **Done (2026-11-30, branch `dx/gpuanim-p5`):**
+  - scenes load `.lpc` files (`static assets = { LpcCharacters: { name: url } }`): decoded, compiled, a sheet of their
+    pieces for the atlas, registered with the Adobe assets; the lighting maps are not loaded yet (relief out of each
+    piece's card, not height above the floor: a lighting step of its own);
+  - pre-render collected poses into the queue's columns when no Adobe root was active, so .lpc pieces overwrote later
+    roots' poses (every character drawn where the first ones stood): fixed, with a test;
+  - logic: `onAnimationEnd` for a play-once action (its name, not `action/dir`) and `onAnimationEvent(name)` for every
+    step event the clock passes (loops included, re-anchors carry the state, a long gap tells two passes at most);
+  - the clock's fastest rate 1 -> 4 units a ms (a .lpc character plays up to 4x);
+  - `parts` as atlas frames of their own names (`<asset>_part_<set>_<dir>_<fragment>`) with rest positions
+    (`asset.lpcParts`) for particles;
+  - `tests/bench/stressScenes/lpcCrowdScene.js` (`?count`, `?zoom`, `?seed`, `?walk=0`);
+  - N-483 found on the way (the atlas packer spread small frames over its bin): fixed, lpcCrowdScene's atlas 788 x 2332
+    -> 982 x 982;
+  - adobeAnimateScene's jump back to idle (it read the removed `time`) through `onAnimationEnd` and `play()`.
+- **Measured:** preRenderEmitAdobeMicrobench, main against the branch, 25 pairs: not slower (the branch 8 % faster, the
+  same checksum; unexplained, likely code layout). lpcCrowdScene CPU path (Playwright Chromium, Radeon): about 1 640
+  characters on screen (about 9 600 queue rows): pre-render `STEP_MS` 1.30-1.50 ms, Pixi 1.42-1.90 ms.
+- **Open, first thing in phase 6:** lpcCrowdScene shows about 1 640 characters whatever `?count` (2 000, 10 000, 20 000)
+  and `?zoom` (0.15 or 1 give 1 640 and 1 328): the view or the cull caps it; phase 6's premise needs every character
+  on screen.
+- **Open for the owner:** the public names (`LpcAnimComponent`, its methods, `LpcCharacters`, `onAnimationEvent`,
+  `getAnimationPoint`, `setDirection`) before the merge; the Adobe importer onto the same tables (labels as events)
+  stays for phase 6's tables.
+- **The asset** (`animationClips.js`): a `.lpc` document becomes the shape `AdobeAnimCompiler.compile` returns
+  (clipFrameStart/Count/Rate, clip bounds, framePieceStart/Count, pieceX/Y relative to the clip's `ground`,
+  pieceRotation/RotC/RotS, pieceScaleX/Y, pieceAlpha, pieceAnchorX/Y = pivot / rect size) plus per clip a timing row
+  (LUT base, q | loop, duration, loopStart, ground x, y) and the LUT. No alpha and no per-frame ground in the
+  owner's files. With document version 3, indexed by unique frame:
+  - pieces: one block per unique frame of the document (`frames`), placed relative to the ground of the clip that uses
+    it (a frame used by clips of two different grounds gets a block per ground);
+  - Adobe's "frame" arrays stay one entry per **step** (clipFrameStart + step index, as `adobe_root` reads them), each
+    pointing at its unique frame's piece block (`framePieceStart`/`framePieceCount`): steps that reuse a frame share
+    its block, so the pieces are not repeated;
+  - per step: the event bits (the step's `events`) and `stepFrame` (its unique frame); per unique frame: its points.
+- **The atlas:** a `.lpc` becomes a sprite sheet config like Adobe's (`buildAtlasSpritesheetJson`: one frame and one
+  1-frame animation per distinct piece rect), with its normal and height PNGs as the sheet's `normalMap`/`heightMap`,
+  so the twin page takes them the way sheets do (Adobe's sheets carry no maps). `finalizeTextureIds` resolves the
+  pieces. Each 256 pieces take a proxy sheet id of the 255 (as Adobe's do).
+- **The registry and the directory:** `.lpc` assets register in `AdobeAnimRegistry` (one runtime). The directory
+  record (`EMIT_ADOBE_ASSET_BYTES`, struct `AdobeAsset`) grows by the timing rows and the LUT; `adobe_frame` reads the
+  LUT when the clip has a timing row, and `adobe_root` pivots on its ground.
+- **The component** (names for the owner): columns like `AdobeAnimComponent`'s, bound to their own emit slots; its
+  roots are type 6, so persist, keyed frames and the rest treat them as Adobe roots (N-187); the root picks its
+  columns by which component is active. `play(action, direction)`, a turn keeps the phase.
+- **Logic:** the end scan reads a LUT clip's duration; events and points (`onAnimationEvent`, `getAnimationPoint`)
+  from the per-frame tables, frames crossed since the last tick, wraps included.
+- **The JS reference** (`tests/reference/preRenderEmitJs.mjs`) follows the kernel.
 - **New modules:**
   - `src/core/animationClips.js`: a port of `gpu-crowd-pack.ts`, with layers naming texture ids and global indices;
   - `src/core/lpcFile.js`: `decodeLpc`: read the zip's central directory, inflate each entry with
@@ -558,6 +619,24 @@ session on a new branch from main:
 - Measure at 50k–200k on both GPUs against phase 6.
 
 ### Phase F — the fork's final `.lpc` format (the owner's repo; what the engine reads)
+
+**The `.lpc` document, version 3** (owner, 2026-11-30):
+- `frames` is the only table of frames:
+  `frames: { "<id>": { "layers": [ { p, x, y, r, sx, sy, a }, ... ], "points"?: { "muzzle": [x, y], ... } } }`.
+  - LPC's standard frames keep their names (`walk_down_1`); new ones are `<action>_<dir>_<i>`.
+  - Identical frames (the same layers and points) are stored once and reused.
+  - Points belong to the frame: they are geometry.
+- Actions are sequences of steps only:
+  `actions: { "<id>": { label, loop, loopFrom?, source, ground, directions: { "up|left|down|right": [ { "f": "<frameId>",
+  "t": <ms>, "events"?: [...] } ] } } }`.
+  - Duration and events belong to the step, since they depend on the sequence: the same frame can fire `fire` in one
+    action and not in another.
+- Unchanged: `pieces` (rect, at, pivot), `parts`, `meta.camera`, `meta.maps`, `ground` by action and direction;
+  the container (a zip with the atlas, the JSON, the normal and height maps, `character.json`, `lpc.json`, the
+  credits).
+- The reader takes version 3 (steps whose `f` names a frame). Version 2 (layers inline in each step) is optional: the
+  engine reads version 3 only (one format, no legacy); the tests make a version 3 document from the version 2 fixture
+  until the owner exports a version 3 one.
 - `meta.camera = { "view": "lpc", "yIsHeight": true }`: LPC's fixed 3/4 camera, y above the ground is height.
 - `ground` once per action and direction (`ExtendedAction.ground`, from `groundPoint()` in
   `sources/extended/format.ts`), constant: the feet's point in the cell.

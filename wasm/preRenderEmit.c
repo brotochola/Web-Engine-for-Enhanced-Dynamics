@@ -126,6 +126,9 @@ enum {
      carries its clock there instead of its frame (Q_ANIM_START: start | loop << 30; Q_ANIM_WORD: ANIM_RECORD | clip << 16
      | rate as an f16; 0 for a row that shows its texture). */
   Q_ANIM_START, Q_ANIM_WORD,
+  /* DX-GPUANIM phase 5: LpcAnimComponent's columns, in AA_ACTIVE..AA_TINT's order (0 without the component). */
+  LP_ACTIVE, LP_START, LP_RATE, LP_LOOP, LP_ASSET, LP_CLIP,
+  LP_SCALE_X, LP_SCALE_Y, LP_ANCHOR_X, LP_ANCHOR_Y, LP_ROT_C, LP_ROT_S, LP_ALPHA, LP_TINT,
   SLOT_COUNT
 };
 
@@ -204,8 +207,13 @@ typedef struct {
   uint32_t px, py, psx, psy, prc, prs, palpha, pax, pay, ptex; /* f32 x4, f64 x2, f32 x3, u16 */
   uint32_t pad[3];
   double assetMinX, assetMinY, assetMaxX, assetMaxY; /* assetBounds* ?? 0 */
+  /* DX-GPUANIM phase 5: a .lpc asset's clip timing rows (CLIP_TIMING_WORDS a clip: LUT base, q | loop, duration, loop
+     start, ground x and y as f32) and its LUT (u16, a slot's frame within its clip); 0 lengths for an Adobe asset. */
+  uint32_t timingLen, timing, lutLen, lut;
 } AdobeAsset;
-_Static_assert(sizeof(AdobeAsset) == 160, "EMIT_ADOBE_ASSET_BYTES");
+_Static_assert(sizeof(AdobeAsset) == 176, "EMIT_ADOBE_ASSET_BYTES");
+/* animationClips.js CLIP_TIMING_WORDS: a clip's timing row. */
+#define CLIP_TIMING_WORDS 6u
 
 #define PTR(T, c) ((T *)(uintptr_t)t[c])
 #define AT(T, byte) ((const T *)(uintptr_t)(byte))
@@ -272,6 +280,38 @@ INLINE uint32_t anim_start_word(uint32_t start, int loop) {
 
 /* Everything emit_rows reads, loaded from the table once (the stores may alias the table as far as the
    compiler knows); the row writers below are inlined into each of its loops. */
+/* DX-GPUANIM phase 5: a piece-animation component's columns the root expansion reads (AdobeAnimComponent's, or
+   LpcAnimComponent's for a .lpc character: preRenderEmitClient.js EMIT_ADOBE_COLUMNS, EMIT_LPC_COLUMNS); 0 pointers for
+   a component the scene does not pool. */
+typedef struct {
+  const uint8_t *active;
+  const uint16_t *asset, *clip;
+  const uint32_t *start;
+  const float *rate;
+  const uint8_t *loop;
+  const float *scaleX, *scaleY, *anchorX, *anchorY, *rotC, *rotS, *alpha;
+  const uint32_t *tint;
+} PieceCols;
+
+/* A piece component's column pointers from the table, from its first slot (AA_ACTIVE or LP_ACTIVE; the rest follow in
+   that order). */
+INLINE void piece_cols(PieceCols *c, const uint32_t *t, uint32_t first) {
+  c->active = (const uint8_t *)(uintptr_t)t[first + 0];
+  c->start = (const uint32_t *)(uintptr_t)t[first + 1];
+  c->rate = (const float *)(uintptr_t)t[first + 2];
+  c->loop = (const uint8_t *)(uintptr_t)t[first + 3];
+  c->asset = (const uint16_t *)(uintptr_t)t[first + 4];
+  c->clip = (const uint16_t *)(uintptr_t)t[first + 5];
+  c->scaleX = (const float *)(uintptr_t)t[first + 6];
+  c->scaleY = (const float *)(uintptr_t)t[first + 7];
+  c->anchorX = (const float *)(uintptr_t)t[first + 8];
+  c->anchorY = (const float *)(uintptr_t)t[first + 9];
+  c->rotC = (const float *)(uintptr_t)t[first + 10];
+  c->rotS = (const float *)(uintptr_t)t[first + 11];
+  c->alpha = (const float *)(uintptr_t)t[first + 12];
+  c->tint = (const uint32_t *)(uintptr_t)t[first + 13];
+}
+
 typedef struct {
   const uint8_t *cType;
   const int32_t *cIndex;
@@ -334,12 +374,7 @@ typedef struct {
   uint32_t *kChange, *dChange, *lfChange;
   uint32_t kFrame, kSince, kAll, kSkip;
   uint32_t *warns;
-  const uint16_t *aaAsset, *aaClip;
-  const uint32_t *aaStart;
-  const float *aaRate;
-  const uint8_t *aaLoop;
-  const float *aaScaleX, *aaScaleY, *aaAnchorX, *aaAnchorY, *aaRotC, *aaRotS, *aaAlpha;
-  const uint32_t *aaTint;
+  PieceCols aa, lp;
   const AdobeAsset *dir;
   uint32_t nAssets;
   const uint8_t *bActive;
@@ -471,19 +506,8 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->kAll = e->kSince == 0;
   e->kSkip = t[K_SKIP];
   e->warns = PTR(uint32_t, R_WARNS);
-  e->aaAsset = PTR(const uint16_t, AA_ASSET);
-  e->aaClip = PTR(const uint16_t, AA_CLIP);
-  e->aaStart = PTR(const uint32_t, AA_START);
-  e->aaRate = PTR(const float, AA_RATE);
-  e->aaLoop = PTR(const uint8_t, AA_LOOP);
-  e->aaScaleX = PTR(const float, AA_SCALE_X);
-  e->aaScaleY = PTR(const float, AA_SCALE_Y);
-  e->aaAnchorX = PTR(const float, AA_ANCHOR_X);
-  e->aaAnchorY = PTR(const float, AA_ANCHOR_Y);
-  e->aaRotC = PTR(const float, AA_ROT_C);
-  e->aaRotS = PTR(const float, AA_ROT_S);
-  e->aaAlpha = PTR(const float, AA_ALPHA);
-  e->aaTint = PTR(const uint32_t, AA_TINT);
+  piece_cols(&e->aa, t, AA_ACTIVE);
+  piece_cols(&e->lp, t, LP_ACTIVE);
   e->dir = PTR(const AdobeAsset, AD_DIR);
   e->nAssets = t[AD_ASSETS];
   e->bActive = PTR(const uint8_t, B_ACTIVE);
@@ -1211,6 +1235,19 @@ INLINE int32_t adobe_frame(const AdobeAsset *as, uint32_t clip, uint32_t units, 
   const int32_t frameCount = clip < as->clipCountLen ? (int32_t)AT(uint16_t, as->clipCount)[clip] : 0;
   const float frameRate = clip < as->clipRateLen ? AT(float, as->clipRate)[clip] : 0.0f;
   if (frameCount <= 0 || !(frameRate > 0.0f)) return -1;
+  /* DX-GPUANIM phase 5: a clip with a timing row (a .lpc clip: its unit a millisecond, its frames of different
+     durations) picks its frame from the LUT (animationClips.js pieceClipFrame). */
+  if ((uint64_t)clip * CLIP_TIMING_WORDS + CLIP_TIMING_WORDS <= as->timingLen) {
+    const uint32_t *T = AT(uint32_t, as->timing) + clip * CLIP_TIMING_WORDS;
+    const uint32_t q = T[1] & 0xffffu;
+    const uint32_t duration = T[2];
+    const uint32_t loopStart = T[3];
+    uint32_t t = units;
+    if (loop && t >= duration && duration > loopStart) t = loopStart + (t - loopStart) % (duration - loopStart);
+    else if (t > duration) t = duration;
+    const uint32_t slot = T[0] + t / (q ? q : 1u);
+    return slot < as->lutLen ? (int32_t)AT(uint16_t, as->lut)[slot] : -1;
+  }
   return (int32_t)sprite_frame(units, loop, (uint32_t)frameCount);
 }
 
@@ -1218,13 +1255,18 @@ INLINE int32_t adobe_frame(const AdobeAsset *as, uint32_t clip, uint32_t units, 
    Returns the next free row; *overflow is set when pieces did not fit. */
 INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double sortKey, uint32_t *overflow) {
   const int32_t idx = e->cIndex[i];
-  const uint32_t id = e->aaAsset[idx];
+  /* DX-GPUANIM phase 5: a .lpc character's root reads LpcAnimComponent's columns, an Adobe one AdobeAnimComponent's
+     (field by field: a pointer to either struct would put the Emit on the shadow stack). */
+  const int lpc = e->lp.active != 0 && e->lp.active[idx] != 0;
+#define PC(f) (lpc ? e->lp.f : e->aa.f)
+  if (PC(asset) == 0) return w;
+  const uint32_t id = PC(asset)[idx];
   if (id >= e->nAssets) return w;
   const AdobeAsset *as = &e->dir[id];
   if (as->kind != ASSET_IN) return w;
-  const uint32_t clip = e->aaClip[idx];
-  const uint32_t units = clock_units(e->clockNow, e->aaStart[idx], e->aaRate[idx]);
-  const int32_t frameIndex = adobe_frame(as, clip, units, e->aaLoop[idx] != 0);
+  const uint32_t clip = PC(clip)[idx];
+  const uint32_t units = clock_units(e->clockNow, PC(start)[idx], PC(rate)[idx]);
+  const int32_t frameIndex = adobe_frame(as, clip, units, PC(loop)[idx] != 0);
   if (frameIndex < 0) return w;
 
   const double rootX = (double)e->stX[i];
@@ -1232,16 +1274,17 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double
   const double poseC = (double)e->stRc[i];
   const double poseS = (double)e->stRs[i];
   /* body pose CS x AdobeAnimComponent CS */
-  const double ac = (double)e->aaRotC[idx];
-  const double asn = (double)e->aaRotS[idx];
+  const double ac = (double)PC(rotC)[idx];
+  const double asn = (double)PC(rotS)[idx];
   const double rootC = poseC * ac - poseS * asn;
   const double rootS = poseS * ac + poseC * asn;
-  const double rootScaleX = (double)e->aaScaleX[idx];
-  const double rootScaleY = (double)e->aaScaleY[idx];
-  const double rootAnchorX = (double)e->aaAnchorX[idx];
-  const double rootAnchorY = (double)e->aaAnchorY[idx];
-  const double rootAlpha = (double)e->aaAlpha[idx];
-  const uint32_t rootTint = e->aaTint[idx];
+  const double rootScaleX = (double)PC(scaleX)[idx];
+  const double rootScaleY = (double)PC(scaleY)[idx];
+  const double rootAnchorX = (double)PC(anchorX)[idx];
+  const double rootAnchorY = (double)PC(anchorY)[idx];
+  const double rootAlpha = (double)PC(alpha)[idx];
+  const uint32_t rootTint = PC(tint)[idx];
+#undef PC
 
   const uint64_t absoluteFrame = (uint64_t)(clip < as->clipStartLen ? AT(uint32_t, as->clipStart)[clip] : 0u)
     + (uint64_t)frameIndex;
@@ -1255,8 +1298,10 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double
   const double minY = clip < as->minYLen ? (double)AT(float, as->minY)[clip] : as->assetMinY;
   const double maxX = clip < as->maxXLen ? (double)AT(float, as->maxX)[clip] : as->assetMaxX;
   const double maxY = clip < as->maxYLen ? (double)AT(float, as->maxY)[clip] : as->assetMaxY;
-  const double pivotX = minX + (maxX - minX) * rootAnchorX;
-  const double pivotY = minY + (maxY - minY) * rootAnchorY;
+  /* DX-GPUANIM phase 5: a clip with a timing row has its pieces placed from its ground, the entity's position. */
+  const int grounded = (uint64_t)clip * CLIP_TIMING_WORDS + CLIP_TIMING_WORDS <= as->timingLen;
+  const double pivotX = grounded ? 0.0 : minX + (maxX - minX) * rootAnchorX;
+  const double pivotY = grounded ? 0.0 : minY + (maxY - minY) * rootAnchorY;
   /* -1 when exactly one of the root's scales is negative (a reflection): the pieces' rotations flip. */
   const double mirrorSign = ((rootScaleX < 0.0) != (rootScaleY < 0.0)) ? -1.0 : 1.0;
 

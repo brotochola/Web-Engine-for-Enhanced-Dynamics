@@ -149,6 +149,16 @@ export const ENTITY_HOOKS = Object.freeze([
     presenceReadOnce: true,
   },
   {
+    name: 'onAnimationEvent',
+    params: [['name', 'string']],
+    gate: 'LpcAnimComponent',
+    runs: 'on the logic worker that ticks it, after the ticks',
+    summary:
+      'A step of its .lpc action that names an event (the file\'s step events: fire, hit, land...) started: every one ' +
+      'its clock passed since the frame before, loops included, on screen or off.',
+    presenceReadOnce: true,
+  },
+  {
     name: 'onDirectionChanged',
     params: [['direction', 'string']],
     gate: 'DirectionalSprite',
