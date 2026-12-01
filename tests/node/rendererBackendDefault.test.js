@@ -39,14 +39,14 @@ test('unset is null in the defaults and through the config check, a compute laye
   assert.equal(assertSceneRendererConfig({ renderer: { backend: null }, layers: { fire: { shader: { compute: 'sim' } } } }), null);
 });
 
-test('explicit values keep their meanings: webgl with a compute layer throws, webgpu and auto pass', () => {
+test('explicit values keep their meanings: webgl with a compute layer throws, and webgpu pass', () => {
   const compute = { fire: { shader: { fragment: 'fireLook', compute: 'fireSim' } } };
   assert.throws(() => assertSceneRendererConfig({ renderer: { backend: 'webgl' }, layers: compute }),
     /Layer "fire" uses a compute shader, which requires WebGPU/);
   assert.equal(assertSceneRendererConfig({ renderer: { backend: 'webgpu' }, layers: compute }), 'webgpu');
-  assert.equal(assertSceneRendererConfig({ renderer: { backend: 'auto' }, layers: compute }), 'auto');
+  assert.throws(() => normalizeRendererBackend('auto'), /must be "webgl" or "webgpu"/);
   assert.equal(assertSceneRendererConfig({ renderer: { backend: 'webgl' } }), 'webgl');
-  assert.throws(() => normalizeRendererBackend('opengl'), /must be "webgl", "webgpu" or "auto"/);
+  assert.throws(() => normalizeRendererBackend('opengl'), /must be "webgl" or "webgpu"/);
 });
 
 test('unset without a compute layer or a WGSL-only look: WebGL, nothing said', async () => {
