@@ -63,6 +63,66 @@ function reorderKeys(obj, order) {
   for (const key of Object.keys(copy)) if (!(key in obj)) obj[key] = copy[key];
 }
 
+/** Below this share of its bounding box filled by its frames (with their padding), an atlas is packed again (packAtlasImages). */
+const PACK_REFILL_FILL = 0.7;
+/** The second bin's first size: a square of this many times the frames' padded area. */
+const PACK_REFILL_START = 1.25;
+
+/**
+ * Places the atlas's images, in their order (largest first), with MaxRectsPacker: in the maxWidth × maxHeight bin; and,
+ * when the atlas that gives is under PACK_REFILL_FILL full (many small frames, which the packer spreads over a large bin:
+ * a .lpc character's 1 395 pieces came out 714 × 2 028 px, 45 % full), again in a square bin sized to them
+ * (PACK_REFILL_START times their padded area, grown 5 % until all fit, within the maximum). The one with fewer texels is
+ * kept. An atlas packed well the first time (the Buenos Aires demo's, 83 %) is packed once, as before.
+ * @param {Array<{ name: string, width: number, height: number }>} images
+ * @param {number} maxWidth
+ * @param {number} maxHeight
+ * @param {number} padding
+ * @param {string} heuristic
+ * @returns {{ rects: Array<{ x: number, y: number, width: number, height: number }>, width: number, height: number }}
+ */
+export function packAtlasImages(images, maxWidth, maxHeight, padding, heuristic) {
+  const first = placeAtlasImages(images, maxWidth, maxHeight, padding, heuristic);
+  if (first.failed >= 0) {
+    throw new Error(`Could not fit "${images[first.failed].name}" into atlas. Try increasing maxWidth/maxHeight.`);
+  }
+  let area = 0;
+  let widest = 0;
+  let tallest = 0;
+  for (const d of images) {
+    area += (d.width + padding) * (d.height + padding);
+    if (d.width > widest) widest = d.width;
+    if (d.height > tallest) tallest = d.height;
+  }
+  if (area >= PACK_REFILL_FILL * first.width * first.height) return first;
+  let side = Math.ceil(Math.sqrt(area * PACK_REFILL_START));
+  for (;;) {
+    const w = Math.min(maxWidth, Math.max(side, widest + padding));
+    const h = Math.min(maxHeight, Math.max(side, tallest + padding));
+    const next = placeAtlasImages(images, w, h, padding, heuristic);
+    if (next.failed < 0) return next.width * next.height < first.width * first.height ? next : first;
+    if (w === maxWidth && h === maxHeight) return first;
+    side = Math.ceil(side * 1.05);
+  }
+}
+
+/** Every image into a binW × binH bin, in order: the rectangles and their bounding box, or the first that did not fit. */
+function placeAtlasImages(images, binW, binH, padding, heuristic) {
+  const packer = new MaxRectsPacker(binW, binH, padding);
+  const rects = new Array(images.length);
+  let width = 0;
+  let height = 0;
+  for (let k = 0; k < images.length; k++) {
+    const d = images[k];
+    const rect = packer.insert(d.width, d.height, heuristic);
+    if (!rect) return { rects, width, height, failed: k };
+    rects[k] = rect;
+    if (rect.x + rect.width > width) width = rect.x + rect.width;
+    if (rect.y + rect.height > height) height = rect.y + rect.height;
+  }
+  return { rects, width, height, failed: -1 };
+}
+
 /**
  * Create a unified BigAtlas from individual images and spritesheets
  * This combines all textures into a single atlas for optimal rendering performance
@@ -122,7 +182,6 @@ export async function buildBigAtlas(
   const maxWidth = maxAtlasWidth;
   const maxHeight = maxAtlasHeight;
   const padding = atlasPadding;
-  const packer = new MaxRectsPacker(maxWidth, maxHeight, padding);
 
   const frames = {};
   const animations = {
@@ -436,20 +495,16 @@ export async function buildBigAtlas(
   debugWorkerLog(`🎨 Packing ${imagesToPack.length} images into atlas...`);
   loadMark('atlas pack');
 
-  // Pack all images
-  let actualWidth = 0;
-  let actualHeight = 0;
+  // Pack all images (packAtlasImages: a second, content-sized bin when the first packs them loosely).
+  const placement = packAtlasImages(imagesToPack, maxWidth, maxHeight, padding, heuristic);
+  const actualWidth = placement.width;
+  const actualHeight = placement.height;
   let totalTrimmed = 0;
   let totalPixelsSaved = 0;
 
-  for (const imgData of imagesToPack) {
-    const rect = packer.insert(imgData.width, imgData.height, heuristic);
-
-    if (!rect) {
-      throw new Error(
-        `Could not fit "${imgData.name}" into atlas. Try increasing maxWidth/maxHeight.`
-      );
-    }
+  for (let k = 0; k < imagesToPack.length; k++) {
+    const imgData = imagesToPack[k];
+    const rect = placement.rects[k];
 
     // Determine if this frame was trimmed (packed size differs from original size)
     const isTrimmed = imgData.width !== imgData.sourceWidth || imgData.height !== imgData.sourceHeight;
@@ -476,8 +531,6 @@ export async function buildBigAtlas(
     }
 
     imgData.rect = rect;
-    actualWidth = Math.max(actualWidth, rect.x + rect.width);
-    actualHeight = Math.max(actualHeight, rect.y + rect.height);
   }
 
   // An atlas past 4096 a side is only possible when the scene raised maxAtlasWidth/Height past it (the packer stays

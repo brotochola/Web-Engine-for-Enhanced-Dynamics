@@ -5,6 +5,8 @@ import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { MaxRectsPackerReference } from '../reference/maxRectsPacker.mjs';
 import { loadAtlasRects, packAtlasRects } from '../bench/atlasPackMicrobench.mjs';
 import { checksumInts } from '../bench/microbenchHelpers.mjs';
+import { packAtlasImages } from '../../src/core/atlas/atlasBuild.js';
+import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
 
 const Packer = SpriteSheetRegistry.MaxRectsPacker;
 
@@ -45,4 +47,82 @@ test('random packs: each rectangle where the reference puts it, and the same fre
       }
     }
   }
+});
+
+/** The images packAtlasImages takes, from width/height pairs. */
+const imagesOf = (sizes) => {
+  const out = [];
+  for (let i = 0; i < sizes.length; i += 2) out.push({ name: `f${i / 2}`, width: sizes[i], height: sizes[i + 1] });
+  return out;
+};
+
+/** Every rectangle inside the atlas, at its image's size, none overlapping another (with the padding between). */
+function assertPacked(images, got, padding) {
+  const cells = new Map();
+  got.rects.forEach((r, k) => {
+    assert.equal(r.width, images[k].width);
+    assert.equal(r.height, images[k].height);
+    assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.width <= got.width && r.y + r.height <= got.height, `${k} inside`);
+  });
+  // Pairwise, by a coarse grid of 64 px cells.
+  got.rects.forEach((r, k) => {
+    for (let cx = r.x >> 6; cx <= (r.x + r.width) >> 6; cx++) {
+      for (let cy = r.y >> 6; cy <= (r.y + r.height) >> 6; cy++) {
+        const key = cx * 65536 + cy;
+        const list = cells.get(key) ?? [];
+        for (const j of list) {
+          const o = got.rects[j];
+          const apart = r.x >= o.x + o.width + padding || o.x >= r.x + r.width + padding
+            || r.y >= o.y + o.height + padding || o.y >= r.y + r.height + padding;
+          assert.ok(apart, `${k} and ${j} overlap`);
+        }
+        list.push(k);
+        cells.set(key, list);
+      }
+    }
+  });
+}
+
+test('packAtlasImages: an atlas the first bin packs well (Buenos Aires, 83 % full) is the one pack it always was', () => {
+  const data = loadAtlasRects();
+  const images = imagesOf(data.sizes);
+  const got = packAtlasImages(images, data.width, data.height, data.padding, data.heuristic);
+  const placed = new Int32Array(images.length * 2);
+  got.rects.forEach((r, k) => {
+    placed[2 * k] = r.x;
+    placed[2 * k + 1] = r.y;
+  });
+  assert.equal(checksumInts(placed), 3981242099);
+});
+
+test('packAtlasImages: many small frames spread over a large bin are packed again into a bin sized to them', async () => {
+  const doc = await lpcFixtureDoc();
+  const seen = new Map();
+  for (const p of Object.values(doc.pieces)) seen.set(p.rect.join(','), p.rect);
+  const sizes = [...seen.values()].map(([, , w, h]) => [w, h]).sort((a, b) => Math.max(b[0], b[1]) - Math.max(a[0], a[1])).flat();
+  const images = imagesOf(sizes);
+  const once = new Packer(4096, 4096, 2);
+  let w = 0;
+  let h = 0;
+  for (const d of images) {
+    const r = once.insert(d.width, d.height, 'best-short-side');
+    w = Math.max(w, r.x + r.width);
+    h = Math.max(h, r.y + r.height);
+  }
+  const got = packAtlasImages(images, 4096, 4096, 2, 'best-short-side');
+  assertPacked(images, got, 2);
+  assert.ok(got.width * got.height < 0.6 * w * h, `${got.width} x ${got.height} against ${w} x ${h}`);
+});
+
+test('packAtlasImages: the second bin grows until all fit, stays within the maximum, and an image too large still throws', () => {
+  // A loose first pack: a few wide frames and many small ones in a large bin.
+  const sizes = [];
+  for (let i = 0; i < 6; i++) sizes.push(300, 20);
+  for (let i = 0; i < 400; i++) sizes.push(8 + (i % 13), 6 + (i % 7));
+  const images = imagesOf(sizes);
+  const got = packAtlasImages(images, 2048, 2048, 1, 'best-short-side');
+  assertPacked(images, got, 1);
+  assert.ok(got.width <= 2048 && got.height <= 2048);
+  assert.throws(() => packAtlasImages(imagesOf([5000, 10]), 2048, 2048, 1, 'best-short-side'), /Could not fit "f0"/);
+  assert.deepEqual(packAtlasImages([], 2048, 2048, 1, 'best-short-side'), { rects: [], width: 0, height: 0, failed: -1 });
 });
