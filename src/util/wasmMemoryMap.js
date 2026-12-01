@@ -467,7 +467,7 @@ export const EMIT_PARAM_DOUBLES = 8;
 export const CUSTOM_COLLECTOR_ROW_BYTES = 25;
 /** W27: the Adobe assets the emit kernel's directory holds (asset ids 0 … 255), and the bytes of a record. */
 export const EMIT_ADOBE_MAX_ASSETS = 256;
-export const EMIT_ADOBE_ASSET_BYTES = 160;
+export const EMIT_ADOBE_ASSET_BYTES = 176;
 /** E-177: the bytes of a keyed frame's update (gpuPack.c KEYED_ROW_WORDS u32). */
 export const PIXI_KEYED_ROW_BYTES = 64;
 

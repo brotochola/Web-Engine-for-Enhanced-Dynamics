@@ -13,6 +13,7 @@ import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Transform } from '../../src/components/transform.js';
 import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
+import { CLIP_TIMING_WORDS, pieceClipFrame } from '../../src/core/animationClips.js';
 import { depthFootCode } from '../../src/render/pixelDepth.js';
 import { CAMERA_TYPES, SPRITE_TILE_MODE } from '../../src/util/configDefaults.js';
 import { clockFrame, clockUnits } from '../../src/util/animationClock.js';
@@ -857,9 +858,14 @@ function _resolveAdobeFrameIndex(entityIndex) {
         return r;
     }
 
-    // DX-GPUANIM phase 3: the frame its clock shows now (the kernel's adobe_frame, through clock_units and sprite_frame).
+    // DX-GPUANIM phase 3: the frame its clock shows now (the kernel's adobe_frame, through clock_units and sprite_frame);
+    // phase 5: a .lpc clip's through its timing row and LUT.
     const units = clockUnits(this._clockNow, AdobeAnimComponent.animationStart[entityIndex], AdobeAnimComponent.animationRate[entityIndex]);
-    const frameIndex = clockFrame(units, AdobeAnimComponent.loop[entityIndex] !== 0, frameCount);
+    const frameIndex = pieceClipFrame(asset, clipId, units, AdobeAnimComponent.loop[entityIndex] !== 0);
+    if (frameIndex < 0) {
+        r.asset = null; r.clipId = 0; r.frameIndex = 0;
+        return r;
+    }
 
     r.asset = asset; r.clipId = clipId; r.frameIndex = frameIndex;
     return r;
@@ -930,8 +936,10 @@ function _emitAdobePieces(ref, writeIndex, entityIndex, sortKey = 0, stashedPose
     const minY = clipBoundsMinY?.[clipId] ?? assetBoundsMinY ?? 0;
     const maxX = clipBoundsMaxX?.[clipId] ?? assetBoundsMaxX ?? 0;
     const maxY = clipBoundsMaxY?.[clipId] ?? assetBoundsMaxY ?? 0;
-    const pivotX = minX + (maxX - minX) * rootAnchorX;
-    const pivotY = minY + (maxY - minY) * rootAnchorY;
+    // DX-GPUANIM phase 5: a clip with a timing row has its pieces placed from its ground (the entity's position).
+    const grounded = asset.clipTiming != null && (clipId + 1) * CLIP_TIMING_WORDS <= asset.clipTiming.length;
+    const pivotX = grounded ? 0 : minX + (maxX - minX) * rootAnchorX;
+    const pivotY = grounded ? 0 : minY + (maxY - minY) * rootAnchorY;
 
     // Mirror sign: -1 when exactly one of the parent scales is negative
     // (a reflection). Required because S(-1,1)*R(θ) = R(-θ)*S(-1,1), so a
