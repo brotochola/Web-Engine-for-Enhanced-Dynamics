@@ -1,0 +1,474 @@
+// DX-ONEPATH step 1 (docs/internal/ONE_PATH_REVIEW.md, "The plan"): keyed frames drawn by queue row send only what
+// changed. A frame whose rows and slots are the frame before's keeps the instance stream the GPU holds (no copy, no
+// upload once both ring slots hold it); the poses go up as the quads of rows that moved, scattered when they are few for
+// the texture rows they span, else those rows whole from the poses the GPU holds (KEYED_SCATTER_COST). Checked on a real
+// batch and the real kernel against stand-ins of the GPU that apply every upload, write, scatter and buffer update as
+// the GPU would: after each frame, each drawn instance's row word and slot in the ring slot the geometry draws, its pose
+// in the pose texture or buffer and its statics in the statics texture or buffer are the queue's, on WebGL and WebGPU,
+// over still frames, sparse and dense moves, a pan (rows enter and leave), a sprite hidden and shown, a frame drawn
+// split between keyed ones, a view change and piece roots.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { TextureSource } from '../../src/vendor/pixi.min.js';
+import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
+import { GPU_INDEXED_STATIC_FLOATS, gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
+import {
+  GPU_KEYED_CHANGED, GPU_KEYED_EXTRA_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
+  GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedMarksBytes,
+} from '../../src/render/gpuPackClient.js';
+import { poseBlockFloats } from '../../src/render/spriteIndexed.js';
+import { keyedPoseRecordCap } from '../../src/util/renderQueueMemory.js';
+import { PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
+import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
+
+// GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
+globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
+
+const N = 9000;
+const ENTITIES = 20000;
+const KEY_ROWS = gpuIndexedStaticRows(ENTITIES + N);
+const KEY_NONE = 0xffffffff;
+const FLAGS = (GPU_KEYED_CHANGED | GPU_KEYED_TEX_ONLY) >>> 0;
+const COLUMNS = ['x', 'y', 'rotC', 'rotS'];
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const F = new Float32Array(1);
+const U = new Uint32Array(F.buffer);
+const bits = (v) => {
+  F[0] = v;
+  return U[0];
+};
+
+/** The world: each entity's pose and statics, and the marks the emit would write for its next row. */
+function makeWorld(seed) {
+  const rng = mulberry32(seed);
+  const w = {
+    rng,
+    x: new Float32Array(ENTITIES), y: new Float32Array(ENTITIES), rotC: new Float32Array(ENTITIES),
+    rotS: new Float32Array(ENTITIES), scale: new Float32Array(ENTITIES), tint: new Uint32Array(ENTITIES),
+    texture: new Uint16Array(ENTITIES), mark: new Uint32Array(ENTITIES),
+  };
+  for (let e = 0; e < ENTITIES; e++) {
+    w.x[e] = (rng() - 0.5) * 9000;
+    w.y[e] = (rng() - 0.5) * 9000;
+    const a = rng() * 6.283;
+    w.rotC[e] = Math.cos(a);
+    w.rotS[e] = Math.sin(a);
+    w.scale[e] = 0.5 + rng();
+    w.tint[e] = (rng() * 0xffffff) >>> 0;
+    w.texture[e] = (rng() * 400) | 0;
+    // A new sprite's first row is marked (as the emit marks it).
+    w.mark[e] = GPU_KEYED_CHANGED;
+  }
+  return w;
+}
+
+async function setup(webgpu) {
+  const memory = new WebAssembly.Memory({ initial: 512, maximum: 8192, shared: true });
+  const buf = memory.buffer;
+  let top = 64;
+  const alloc = (Ctor, n) => {
+    top = (top + 63) & ~63;
+    const v = new Ctor(buf, top, n);
+    top += n * Ctor.BYTES_PER_ELEMENT;
+    return v;
+  };
+  const f32 = () => alloc(Float32Array, N);
+  const q = {
+    count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
+    tint: alloc(Uint32Array, N), textureId: alloc(Uint16Array, N), anchorX: f32(), anchorY: f32(),
+    repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMode: alloc(Uint8Array, N),
+    tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
+    shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, N), key: alloc(Uint32Array, N),
+    pieces: alloc(Uint8Array, N),
+  };
+  const rows = alloc(Float32Array, N * INSTANCED_SPRITE_FLOATS);
+  const header = alloc(Uint32Array, 16);
+  const block = poseBlockFloats(N);
+  const keyed = {
+    keyBase: ENTITIES,
+    keyRows: KEY_ROWS,
+    updatesByte: alloc(Uint32Array, N * GPU_KEYED_ROW_WORDS).byteOffset,
+    heldByte: alloc(Uint32Array, KEY_ROWS * 12).byteOffset,
+    // E-361: the held texture words apart, so a dense rewrite puts them back first.
+    heldTexByte: alloc(Uint32Array, KEY_ROWS * 2).byteOffset,
+    marksByte: alloc(Uint32Array, keyedMarksBytes(N) / 4).byteOffset,
+    markRows: N,
+    headerByte: header.byteOffset,
+    shadowByte: -1,
+    texUpdatesByte: alloc(Uint32Array, N * GPU_KEYED_TEX_WORDS).byteOffset,
+    // DX-ONEPATH's regions (renderQueueMemory.js pixiKeyPoses, pixiKeyPoseRecords, pixiKeyExtra).
+    posesByte: alloc(Float32Array, block * 4).byteOffset,
+    posesBlock: block,
+    poseRecordsByte: alloc(Uint32Array, keyedPoseRecordCap(N) * GPU_KEYED_POSE_RECORD_WORDS).byteOffset,
+    poseRecordCap: keyedPoseRecordCap(N),
+    extraByte: alloc(Uint32Array, GPU_KEYED_EXTRA_WORDS).byteOffset,
+  };
+  const tableByte = (top = (top + 63) & ~63);
+  top += 4 * 32 * 4;
+  const indexByte = (top = (top + 63) & ~63);
+  top += N * 4;
+  const particlesByte = (top = (top + 63) & ~63);
+  top += 16 + 16 * 8;
+  if (top > buf.byteLength) throw new Error('the test memory is too small');
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
+  // The GPU: each texture or storage buffer's words (by its source), each ring buffer's words as its last update sent
+  // them, and what went up this frame.
+  const gpu = new Map();
+  const sent = { rings: 0, poses: 0, poseScatters: 0, statics: 0, staticsScatters: 0 };
+  const applyUpdates = (data, updates, count, texUpdates, texCount) => {
+    for (let u = 0; u < count; u++) {
+      const at = u * GPU_KEYED_ROW_WORDS;
+      data.set(updates.subarray(at, at + GPU_INDEXED_STATIC_FLOATS), updates[at + GPU_KEYED_KEY_WORD] * GPU_INDEXED_STATIC_FLOATS);
+    }
+    for (let u = 0; u < texCount; u++) {
+      const at = u * GPU_KEYED_TEX_WORDS;
+      data[texUpdates[at] * GPU_INDEXED_STATIC_FLOATS + 4] = texUpdates[at + 1];
+      data[texUpdates[at] * GPU_INDEXED_STATIC_FLOATS + 6] = texUpdates[at + 2];
+    }
+  };
+  const applyPoses = (data, records, count, blk) => {
+    assert.ok(!(records.buffer instanceof SharedArrayBuffer), 'the scatter reads a private copy (E-123)');
+    for (let r = 0; r < count; r++) {
+      const at = r * GPU_KEYED_POSE_RECORD_WORDS;
+      const quad = records[at];
+      for (let b = 0; b < 4; b++) data.set(records.subarray(at + 4 + b * 4, at + 8 + b * 4), b * blk + quad * 4);
+    }
+  };
+  let poseSource = null;
+  const isPoses = (source) => source === poseSource;
+  const statics = webgpu
+    ? {
+        maxStorageBytes: 1 << 30,
+        scatter(source, updates, count, width, height, texUpdates, texCount) {
+          applyUpdates(gpu.get(source), updates, count, texUpdates, texCount);
+          sent.staticsScatters++;
+        },
+        writeBlocks() {
+          throw new Error('the poses go up as they change, not by block');
+        },
+        writeRange(source, data, byteOffset, bytes) {
+          assert.ok(!(data.buffer instanceof SharedArrayBuffer), 'a range goes up from a private copy');
+          assert.equal(byteOffset % 4, 0);
+          gpu.get(source).set(new Uint32Array(data.buffer, data.byteOffset + byteOffset, bytes / 4), byteOffset / 4);
+          if (isPoses(source)) sent.poses++;
+          else sent.statics++;
+        },
+        scatterPoses(source, records, count, blk) {
+          applyPoses(gpu.get(source), records, count, blk);
+          sent.poseScatters++;
+        },
+      }
+    : {
+        maxSize: 16384,
+        make(bitsIn, width, height, label) {
+          const source = new TextureSource({ width, height, label });
+          gpu.set(source, Uint32Array.from(bitsIn.subarray(0, width * height * 4)));
+          if (/poses/.test(label)) poseSource = source;
+          return source;
+        },
+        upload(source, bitsIn, width, height, y0, count) {
+          assert.ok(!(bitsIn.buffer instanceof SharedArrayBuffer), 'rows go up from a private copy');
+          const from = y0 * width * 4;
+          gpu.get(source).set(bitsIn.subarray(from, from + count * width * 4), from);
+          if (isPoses(source)) sent.poses++;
+          else sent.statics++;
+        },
+        scatter(source, updates, count, width, height, texUpdates, texCount) {
+          applyUpdates(gpu.get(source), updates, count, texUpdates, texCount);
+          sent.staticsScatters++;
+        },
+        scatterPoses(source, records, count, blk) {
+          applyPoses(gpu.get(source), records, count, blk);
+          sent.poseScatters++;
+        },
+      };
+  const batch = new InstancedSpriteBatch({
+    capacity: N, label: 'onepath', useWebGpu: webgpu, shaders: webgpu ? { sprite: readEngineShader('instancedSprite.wgsl') } : spriteGlslShaders(),
+    gpuPack: pack, split: true, data: rows, statics, keyed, posesByRow: true,
+  });
+  assert.equal(batch.posesByRow, true, 'drawn by queue row');
+  assert.equal(batch._keyPoses.on, true, 'the poses go up as they change');
+  if (webgpu) {
+    poseSource = batch._poseSource;
+    // The buffers as made: their CPU copies' words (zeros).
+    gpu.set(batch._staticsSource, Uint32Array.from(new Uint32Array(batch._rowStatics.buffer, batch._rowStatics.byteOffset, batch._rowStatics.length)));
+    gpu.set(batch._poseSource, new Uint32Array(batch._poseRows.length));
+    batch._staticsSource.update = () => assert.fail('a keyed batch never sends its statics buffer whole');
+  }
+  const ringCopies = new Map();
+  for (const x of [...batch._buffers, ...batch._slotBuffers]) {
+    x.update = (bytes) => {
+      ringCopies.set(x, Uint32Array.from(new Uint32Array(x.data.buffer, x.data.byteOffset, bytes / 4)));
+      sent.rings++;
+    };
+  }
+  for (const x of [...(batch._staticBuffers || []), ...(batch._gbufBuffers || [])]) x.update = () => {};
+  return { q, header, batch, gpu, ringCopies, sent, frame: 0, list: new Uint32Array(0) };
+}
+
+/**
+ * The queue as the emit writes it for `view` (entity ids, in the queue's order) and `particles` keyless rows (type 1,
+ * their statics from `seed`): each entity's row its pose and statics, its key marked as the world says; the marks taken.
+ */
+function writeQueue(s, w, view, particles = 0, seed = 7) {
+  const { q } = s;
+  let i = 0;
+  for (const e of view) {
+    q.x[i] = w.x[e];
+    q.y[i] = w.y[e];
+    q.rotC[i] = w.rotC[e];
+    q.rotS[i] = w.rotS[e];
+    q.scaleX[i] = q.scaleY[i] = w.scale[e];
+    q.alpha[i] = 1;
+    q.tint[i] = w.tint[e];
+    q.textureId[i] = w.texture[e];
+    q.anchorX[i] = q.anchorY[i] = 0.5;
+    q.tileMulX[i] = q.tileMulY[i] = 0;
+    q.tileOffsetU[i] = q.tileOffsetV[i] = 0;
+    q.type[i] = 0;
+    q.pieces[i] = 0;
+    q.key[i] = (e | w.mark[e]) >>> 0;
+    i++;
+  }
+  const rng = mulberry32(seed);
+  for (let p = 0; p < particles; p++, i++) {
+    q.x[i] = rng() * 100;
+    q.y[i] = rng() * 100;
+    q.rotC[i] = 1;
+    q.rotS[i] = 0;
+    q.scaleX[i] = q.scaleY[i] = 0.25;
+    q.alpha[i] = 1;
+    q.tint[i] = (rng() * 0xffffff) >>> 0;
+    q.textureId[i] = 3;
+    q.anchorX[i] = q.anchorY[i] = 0.5;
+    q.tileMulX[i] = q.tileMulY[i] = 0;
+    q.tileOffsetU[i] = q.tileOffsetV[i] = 0;
+    q.type[i] = 1;
+    q.pieces[i] = 0;
+    q.key[i] = KEY_NONE;
+  }
+  q.count = i;
+}
+
+/** Takes the marks the emit wrote (the next frame's rows carry none unless something changes again). */
+function takeMarks(w, view) {
+  for (const e of view) w.mark[e] = 0;
+}
+
+/** Uploads the queue's rows in `list` (the painter's order) as frame s.frame + 1; returns what went up. */
+function draw(s, list) {
+  s.frame++;
+  for (const k of Object.keys(s.sent)) s.sent[k] = 0;
+  s.batch.keyedFrame = s.frame;
+  s.batch.keyedBuffer = (s.frame - 1) & 1;
+  s.list = list;
+  const n = s.batch.upload(s.q, {
+    space: BATCH_SPACE.WORLD, type: s.q.type, indices: list, indexCount: list.length, depthDenom: N, includeType: -1,
+    excludeType0: -1, excludeType1: -1,
+  });
+  return { n, ...s.sent };
+}
+
+const identity = (n) => Uint32Array.from({ length: n }, (_, i) => i);
+
+/** The statics words of queue row i, as the keyed pack builds them (gpuPack.c keyed_send: no record, no G-buffer word). */
+function staticsOf(q, i) {
+  const a8 = Math.trunc(Math.min(1, Math.max(0, q.alpha[i])) * 255 + 0.5) & 255;
+  return [
+    bits(q.scaleX[i]), bits(q.scaleY[i]), bits(q.anchorX[i]), bits(q.anchorY[i]),
+    0, ((a8 << 24) | (q.tint[i] & 0xffffff)) >>> 0, bits(q.textureId[i]), bits(q.tileMulX[i]),
+    bits(q.tileMulY[i]), bits(q.tileOffsetU[i] / 65536), bits(q.tileOffsetV[i] / 65536), 0,
+  ];
+}
+
+/**
+ * What the GPU draws this frame is the queue's: each drawn instance's row word and slot in the ring slot the geometry
+ * draws from (as its last update sent it), its row's pose in the poses and its key's statics in the statics.
+ */
+function checkDrawn(s, label) {
+  const { batch, q, list } = s;
+  const n = list.length;
+  assert.equal(batch.mesh.shader, batch._rowShader, `${label}: drawn keyed by queue row`);
+  assert.equal(batch.mesh.geometry.instanceCount, n, `${label}: instances`);
+  const ring = batch._lastRing;
+  assert.equal(batch.mesh.geometry, batch._rowGeometries[ring], `${label}: the ring slot drawn`);
+  const rowWords = s.ringCopies.get(batch._buffers[ring]);
+  const slotWords = s.ringCopies.get(batch._slotBuffers[ring]);
+  assert.ok(rowWords && rowWords.length >= n && slotWords && slotWords.length >= n, `${label}: the ring slot holds the stream`);
+  const poses = s.gpu.get(batch._poseSource);
+  const statics = s.gpu.get(batch._staticsSource);
+  const block = batch._poseBlock;
+  const cols = COLUMNS.map((c) => q[c]);
+  for (let k = 0; k < n; k++) {
+    const i = list[k];
+    if (rowWords[k] !== i) assert.fail(`${label}: instance ${k} row word ${rowWords[k]}, not ${i}`);
+    const raw = (q.key[i] & ~FLAGS) >>> 0;
+    const slot = raw < ENTITIES ? raw : ENTITIES + k;
+    if (slotWords[k] !== bits(slot)) assert.fail(`${label}: instance ${k} slot`);
+    for (let c = 0; c < 4; c++) {
+      if (poses[c * block + i] !== bits(cols[c][i])) assert.fail(`${label}: row ${i} ${COLUMNS[c]} on the GPU is not the queue's`);
+    }
+    const want = staticsOf(q, i);
+    for (let wd = 0; wd < 12; wd++) {
+      if (statics[slot * 12 + wd] !== want[wd]) assert.fail(`${label}: instance ${k} (row ${i}, key ${slot}) statics word ${wd}`);
+    }
+  }
+}
+
+for (const webgpu of [false, true]) {
+  const backend = webgpu ? 'WebGPU' : 'WebGL';
+
+  test(`still frames send nothing once both ring slots hold the stream (${backend})`, async () => {
+    const s = await setup(webgpu);
+    const w = makeWorld(11);
+    const view = Array.from({ length: 8000 }, (_, i) => i * 2);
+    const list = identity(8000 + 500);
+    writeQueue(s, w, view, 500);
+    takeMarks(w, view);
+    let got = draw(s, list);
+    assert.equal(got.n, list.length);
+    checkDrawn(s, 'frame 1');
+    assert.ok(got.poses > 0 && got.staticsScatters === 1, 'the first frame sends every pose (densely) and every statics row');
+    for (let f = 2; f <= 6; f++) {
+      writeQueue(s, w, view, 500);
+      got = draw(s, list);
+      checkDrawn(s, `frame ${f}`);
+      // Frame 2 fills the other ring slot; from frame 3 nothing at all goes up.
+      const want = f === 2 ? 2 : 0;
+      assert.deepEqual([got.rings, got.poses, got.poseScatters, got.statics, got.staticsScatters], [want, 0, 0, 0, 0],
+        `frame ${f}: what went up`);
+    }
+    assert.equal(s.batch.keyedCounts.streamKept, 5);
+    assert.equal(s.batch.keyedCounts.posesKept, 5);
+    // A frame drawn split (a miss) between still keyed ones: its rows went up in the same ring slots and the same shared
+    // rows, so the keyed frame after it sends its stream again (and nothing else: the poses and statics held still).
+    Atomics.store(s.header, PIXI_KEYED_HEADER.SINCE0 + (s.frame & 1), 0xffffff);
+    writeQueue(s, w, view, 500);
+    draw(s, list);
+    assert.notEqual(s.batch.mesh.shader, s.batch._rowShader, 'drawn split');
+    Atomics.store(s.header, PIXI_KEYED_HEADER.SINCE0 + ((s.frame - 1) & 1), 0);
+    for (let f = 0; f < 3; f++) {
+      writeQueue(s, w, view, 500);
+      got = draw(s, list);
+      checkDrawn(s, `still after the split frame, ${f}`);
+      assert.deepEqual([got.poses, got.poseScatters, got.statics, got.staticsScatters], [0, 0, 0, 0]);
+      assert.equal(got.rings, f < 2 ? 2 : 0, 'the stream once into each ring slot again');
+    }
+  });
+
+  test(`moves: a few quads scattered, many sent as the texture rows they span; a stream kept all along (${backend})`, async () => {
+    const s = await setup(webgpu);
+    const w = makeWorld(12);
+    const view = Array.from({ length: N }, (_, i) => i);
+    const list = identity(N);
+    writeQueue(s, w, view);
+    takeMarks(w, view);
+    draw(s, list);
+    checkDrawn(s, 'frame 1');
+    // A handful move: fewer than a KEYED_SCATTER_COST-th of the quads they span.
+    for (const e of [3, 700, 4000, 8990]) w.x[e] += 2;
+    writeQueue(s, w, view);
+    let got = draw(s, list);
+    checkDrawn(s, 'sparse');
+    assert.deepEqual([got.poseScatters, got.poses], [1, 0], 'the four quads scattered');
+    // A run of rows moves: dense, the texture rows of the run alone (one of the blocks' three, each block).
+    for (let e = 4200; e < 6000; e++) w.y[e] -= 1;
+    writeQueue(s, w, view);
+    got = draw(s, list);
+    checkDrawn(s, 'a run');
+    assert.deepEqual([got.poseScatters, got.poses], [0, 4], 'one upload a block');
+    // Half of them, everywhere.
+    for (let e = 0; e < N; e += 2) w.rotS[e] = -w.rotS[e];
+    writeQueue(s, w, view);
+    got = draw(s, list);
+    checkDrawn(s, 'half');
+    assert.deepEqual([got.poseScatters, got.poses], [0, 4]);
+    assert.ok(s.batch.keyedCounts.streamKept >= 3, 'the rows and slots never moved');
+    assert.deepEqual([s.batch.keyedCounts.posesScattered, s.batch.keyedCounts.posesDense], [1, 3]);
+  });
+
+  test(`a pan, a sprite hidden and shown, a view change and a split frame between keyed ones (${backend})`, async () => {
+    const s = await setup(webgpu);
+    const w = makeWorld(14);
+    const viewAt = (from, n, hidden = -1) => {
+      const v = [];
+      for (let e = from; e < from + n; e++) if (e !== hidden) v.push(e);
+      return v;
+    };
+    const showFrom = (view) => {
+      // Rows entering the view are marked (N-238); the rest carry the marks the world left.
+      for (const e of view) if (!s.seen.has(e)) w.mark[e] |= GPU_KEYED_CHANGED;
+      s.seen = new Set(view);
+    };
+    s.seen = new Set();
+    let from = 1000;
+    for (let f = 1; f <= 12; f++) {
+      // The camera pans: 37 rows leave at one end and enter at the other; a quarter of the sprites move.
+      from += 37;
+      const hidden = f >= 4 && f <= 6 ? from + 500 : -1;
+      const view = viewAt(from, 7000, hidden);
+      for (let e = from; e < from + 7000; e += 4) w.x[e] += 0.5;
+      showFrom(view);
+      writeQueue(s, w, view, 200, 7);
+      // Frame 8 is drawn split (the keyed header says its marks count from a frame past the one the statics hold).
+      Atomics.store(s.header, PIXI_KEYED_HEADER.SINCE0 + ((f - 1) & 1), f === 8 ? 0xffffff : 0);
+      const list = identity(view.length + 200);
+      const got = draw(s, list);
+      assert.equal(got.n, list.length, `frame ${f}: every row drawn`);
+      if (f === 8) {
+        // E-312: the emit keeps marking what changed after the last frame drawn keyed: the marks stay for frame 9.
+        assert.notEqual(s.batch.mesh.shader, s.batch._rowShader, 'frame 8: drawn split');
+        continue;
+      }
+      takeMarks(w, view);
+      checkDrawn(s, `pan frame ${f}${hidden >= 0 ? ' (one hidden)' : ''}`);
+    }
+    // A view change (a resize): another part of the world, then back.
+    for (const at of [12000, from]) {
+      const view = viewAt(at, 5000);
+      showFrom(view);
+      writeQueue(s, w, view, 0);
+      draw(s, identity(view.length));
+      takeMarks(w, view);
+      checkDrawn(s, `the view at ${at}`);
+    }
+  });
+
+  test(`piece roots: their instances' row words, and a still frame of them sends nothing (${backend})`, async () => {
+    const s = await setup(webgpu);
+    const w = makeWorld(15);
+    const view = Array.from({ length: 2000 }, (_, i) => i * 3);
+    const list = identity(2000);
+    let roots = 0;
+    const write = () => {
+      writeQueue(s, w, view);
+      roots = 0;
+      for (let i = 0; i < 2000; i += 50) {
+        s.q.pieces[i] = 4;
+        roots += 4;
+      }
+    };
+    for (let f = 1; f <= 4; f++) {
+      write();
+      takeMarks(w, view);
+      Atomics.store(s.header, PIXI_KEYED_HEADER.ROOTS0 + (f & 1 ? 0 : 1), roots);
+      const got = draw(s, list);
+      assert.equal(got.n, 2000 + 40 * 3, `frame ${f}: a root's four layers`);
+      const ring = s.batch._lastRing;
+      const words = s.ringCopies.get(s.batch._buffers[ring]);
+      assert.deepEqual(Array.from(words.subarray(0, 6)), [0, 1 << 24, 2 << 24, 3 << 24, 1, 2], `frame ${f}: the row words`);
+      if (f >= 3) assert.deepEqual([got.rings, got.poses, got.poseScatters, got.statics, got.staticsScatters], [0, 0, 0, 0, 0]);
+    }
+  });
+}
