@@ -78,7 +78,7 @@ export class LightMotionScene extends Scene {
       baseAmbient: AMBIENT,
       maxLights: 32,
       maxFlashes: 16,
-      shadowsEnabled: true,
+      shadows: true,
       maxShadowCastingLights: 16,
       maxShadowsPerLight: 32,
       maxPolygonVertices: 2048,

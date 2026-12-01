@@ -197,7 +197,7 @@ test('with DirectionalSprite in the emit spec, its block and the sun frames\' re
 });
 
 test('with the stamp spec, the shadow stamp scratch and light table are regions apart from the rest', () => {
-  const caps = gpuQueueCaps(MAX, { enabled: true, shadowsEnabled: true });
+  const caps = gpuQueueCaps(MAX, { enabled: true, shadows: true });
   const queueBytes = computeBufferSize(MAX);
   const gpuBytes = computeGpuQueueBufferSize(caps);
   const stamp = { maxSun: MAX, maxPerEntity: 3, maxLights: 20 };

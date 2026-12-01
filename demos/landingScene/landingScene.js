@@ -114,7 +114,7 @@ export class LandingScene extends Scene {
       enabled: true,
       // Walls: the planks, the hung crates and the beam (ropes.js: shadowCaster.setWall) stop the lights.
       walls: true,
-      shadowsEnabled: false,
+      shadows: false,
       baseAmbient: 0,
       maxLights: 16,
       maxPolygonVertices: 4096,

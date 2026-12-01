@@ -195,7 +195,7 @@ export function sceneCode(s) {
   out.push(line(2, `renderer: { backend: '${s.backend}', ySort: true${depth} },`,
     s.depth === null ? 'pixel depth: on by itself (oblique, maps)' : s.depth ? 'depth corrects the painter' : 'the painter alone'));
   out.push('  lighting: {');
-  out.push(line(4, `enabled: true, shadowsEnabled: true, baseAmbient: ${num(s.ambient)},`, 'shadow maps: each takes out its own light'));
+  out.push(line(4, `enabled: true, shadows: true, baseAmbient: ${num(s.ambient)},`, 'shadow maps: each takes out its own light'));
   out.push(line(4, `resolution: ${num(s.resolution)}, shadowResolution: ${num(s.resolution)},`, 'the light pass and the shadows, × canvas'));
   if (s.walls) out.push(line(4, 'walls: true,', 'shadowCaster.setWall: walls stop the lamps'));
   // Written only where it is not the engine's default (the sun's strength 1 with 0.5 subtracted, the lamps' 1 with

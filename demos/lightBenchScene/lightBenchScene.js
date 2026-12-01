@@ -356,7 +356,7 @@ export class LightBenchScene extends Scene {
       // measured later).
       resolution: RES,
       shadowResolution: RES,
-      shadowsEnabled: true,
+      shadows: true,
       // ?walls=1: the 'wall' kind's walls stop the lamps (the walls' sweep, whatever the pitch).
       walls: WALLS,
       normalShading: NORMAL_SHADING,

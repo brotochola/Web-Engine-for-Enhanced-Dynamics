@@ -61,7 +61,7 @@ export class BurningBoxesScene extends WEED.Scene {
       walls: true,
       baseAmbient: 0,
       maxLights: 256,
-      shadowsEnabled: false,
+      shadows: false,
       maxPolygonVertices: 512,
       resolution: 0.5,
       sun: { enabled: false },

@@ -28,7 +28,7 @@ export function rng(seed) {
  *   caps of a scene without per-light or per-entity limits), so an uncapped call never fills it
  */
 export async function setup(opts = {}) {
-  const lighting = { enabled: true, shadowsEnabled: true, maxShadowCastingLights: LIGHTS, maxShadowsPerLight: 64, maxShadowsPerEntity: PER_ENTITY, maxLights: 64 };
+  const lighting = { enabled: true, shadows: true, maxShadowCastingLights: LIGHTS, maxShadowsPerLight: 64, maxShadowsPerEntity: PER_ENTITY, maxLights: 64 };
   const caps = gpuQueueCaps(MAX, opts.allPairs ? { ...lighting, maxShadowsPerLight: 0, maxShadowsPerEntity: 0 } : lighting);
   const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), null,
     { maxSun: caps.maxSun, maxPerEntity: PER_ENTITY, maxLights: LIGHTS });

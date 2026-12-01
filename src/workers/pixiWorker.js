@@ -679,7 +679,7 @@ class PixiRenderer extends AbstractWorker {
     // Reads from SharedArrayBuffer via static Sun class (initialized by AbstractWorker)
     this.sunEnabled = false;
 
-    // Shadows on (lighting.shadowsEnabled): the sun's and the lamps' maps (shadowMaps.js), at lighting.shadowResolution.
+    // Shadows on (lighting.shadows): the sun's and the lamps' maps (shadowMaps.js), at lighting.shadowResolution.
     this.shadowsEnabled = false;
     this.shadowResolution = LIGHTING_DEFAULTS.shadowResolution;
 

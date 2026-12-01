@@ -710,7 +710,7 @@ class Scene {
     if (maxFlashes > 0) {
       this._ensureComponentPool(FlashComponent);
     }
-    if (lighting.shadowsEnabled) {
+    if (lighting.shadows) {
       this._ensureComponentPool(ShadowCaster);
     }
     if (lighting.walls) {
@@ -986,9 +986,9 @@ class Scene {
     // DX-GUARDS C8: lighting on, the default ambient and no sun: what no light reaches is almost black.
     const dark = darkLightingText(sceneName, this.constructor.config);
     if (dark) warnOnce(sceneName, 'dark-lighting', dark);
-    // Compute shadowsEnabled (requires both enabled and shadowsEnabled)
-    this.config.lighting.shadowsEnabled =
-      this.config.lighting.enabled && this.config.lighting.shadowsEnabled !== false;
+    // The light on, and shadows asked for: both (the Scene getter shadowsEnabled)
+    this.config.lighting.shadows =
+      this.config.lighting.enabled && this.config.lighting.shadows !== false;
 
     // DX-CAMERA: what the camera is, resolved once, every key a number (src/util/cameraView.js). The floor's
     // foreshortening and the px a px of height rises are read from here by lights, cones, faces and volumes.
@@ -1066,7 +1066,7 @@ class Scene {
 
   /** @returns {boolean} Whether shadows are enabled */
   get shadowsEnabled() {
-    return this.config.lighting.shadowsEnabled;
+    return this.config.lighting.shadows;
   }
 
   /** @returns {number} Maximum shadow-casting lights */

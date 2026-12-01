@@ -117,7 +117,7 @@ export class PlanetPhysicsScene extends Scene {
       // The rock is a mesh (MeshRenderer), with no sprite of its own to light whole: the light enters it 40 px from its edge
       // (?wallDepth= tries another depth; 0 leaves the rock in its own shadow).
       wallDepth: WALL_DEPTH,
-      shadowsEnabled: false,
+      shadows: false,
       baseAmbient: 0,
       maxLights: 40,
       maxPolygonVertices: 5000,

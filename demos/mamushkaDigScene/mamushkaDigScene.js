@@ -62,7 +62,7 @@ export class MamushkaDigScene extends WEED.Scene {
     camera: { pitch: 0, floorScaleY: 1 },
     lighting: {
       enabled: true,
-      shadowsEnabled: false,
+      shadows: false,
       baseAmbient: 0.12,
       maxLights: 40,
       sun: { enabled: false },

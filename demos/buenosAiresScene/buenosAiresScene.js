@@ -240,7 +240,7 @@ export class BuenosAiresScene extends Scene {
       maxLights: 1024,
       // Every house holds a volume (its hull) for the shadow maps.
       maxVolumes: HOUSES + 16,
-      shadowsEnabled: true,
+      shadows: true,
       selfShadow: SELF_SHADOW,
       maxShadowCastingLights: 32,
       maxShadowsPerLight: 64,

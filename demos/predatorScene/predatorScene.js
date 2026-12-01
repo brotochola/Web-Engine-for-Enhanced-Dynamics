@@ -344,7 +344,7 @@ export class PredatorScene extends WEED.Scene {
       lightGlow: predatorSearchParam('lightGlow') === 'add' ? 'add' : 'sorted',
       enabled: true,
       baseAmbient: 0, // Minimum light at night (pitch black without lights)
-      shadowsEnabled: true,
+      shadows: true,
       // Each pixel of the art lit or shaded whole, so the shadows' edges follow the LPC art's pixel grid.
       pixelArt: true,
       maxShadowCastingLights: predatorNumberParam('shadowLights', 48),

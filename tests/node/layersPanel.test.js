@@ -82,7 +82,7 @@ function setup({ sources = {} } = {}) {
   Layer.initializeFromConfig(LAYERS, BUILT_INS);
   const debugUI = {
     scene: {
-      config: { lighting: { enabled: true, shadowsEnabled: true }, particle: { decals: true } },
+      config: { lighting: { enabled: true, shadows: true }, particle: { decals: true } },
       _loadedShaderSources: sources,
     },
   };

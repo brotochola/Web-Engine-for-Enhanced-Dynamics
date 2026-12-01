@@ -137,7 +137,7 @@ export class VisPolyStressScene extends Scene {
       ...(LIGHT_RES > 0 ? { resolution: LIGHT_RES } : {}),
       baseAmbient: 0.2,
       maxLights: LIGHTS,
-      shadowsEnabled: true,
+      shadows: true,
       maxPolygonVertices: 5000,
     },
   };

@@ -35,7 +35,7 @@ function createValidationScene(overrides = {}) {
         rowsPerBlock: 2,
         numberOfSpatialWorkers: 1,
       },
-      lighting: { enabled: false, maxLights: 10, shadowsEnabled: false },
+      lighting: { enabled: false, maxLights: 10, shadows: false },
       logic: { staggeredUpdates: false },
       debug: { maxDebugDrawEntries: 1 },
       navigation: { enabled: false },

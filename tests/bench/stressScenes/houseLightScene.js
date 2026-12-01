@@ -153,7 +153,7 @@ export class HouseLightScene extends Scene {
       baseAmbient: 0.04,
       maxLights: BENCH ? BENCH_LAMPS + 8 : 8,
       maxVolumes: BENCH ? BENCH_HOUSES + 8 : 16,
-      shadowsEnabled: true,
+      shadows: true,
       selfShadow: true,
       maxShadowCastingLights: BENCH ? 16 : 4,
       maxShadowsPerLight: 64,

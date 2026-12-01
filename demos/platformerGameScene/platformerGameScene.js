@@ -43,7 +43,7 @@ export class PlatformerGameScene extends Scene {
       enabled: true,
       baseAmbient: 0.05,
       maxLights: 20,
-      shadowsEnabled: true,
+      shadows: true,
       maxShadowCastingLights: 5,
       maxShadowsPerLight: 10,
       maxShadowSprites: 200,

@@ -68,7 +68,7 @@ export class LampShadowStressScene extends Scene {
     lighting: {
       enabled: true,
       baseAmbient: 0.08,
-      shadowsEnabled: true,
+      shadows: true,
       maxLights: Math.max(64, LAMPS),
       maxShadowCastingLights: LAMPS,
       lampShadowTile: TILE,

@@ -815,7 +815,7 @@ export class LayersPanel extends DebugPanel {
     if (config.particle?.decals) available.add('decals');
     if (config.lighting?.enabled) {
       available.add('lighting');
-      if (config.lighting?.shadowsEnabled) available.add('castedShadows');
+      if (config.lighting?.shadows) available.add('castedShadows');
     }
     if (Layer.initialized) {
       for (const l of Layer.getCustomLayers()) available.add(l.name);
