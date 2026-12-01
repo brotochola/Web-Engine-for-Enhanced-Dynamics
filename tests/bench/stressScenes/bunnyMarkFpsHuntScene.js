@@ -34,7 +34,6 @@ export class BunnyMarkFpsHuntScene extends Scene {
       ySort: false,
       maxVisibleRenderables: N,
     },
-    preRender: { skipCull: true },
     lighting: { enabled: false },
   };
 

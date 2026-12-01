@@ -65,6 +65,7 @@ async function collectFrame(place) {
     pre.canvasWidth = 1280;
     pre.canvasHeight = 720;
     pre.cullingRatio = 0.1;
+    pre._skipCullMode = 0;
     pre.skipCull = false;
     pre._frameCameraZoom = 1;
     pre._frameCameraX = 0;

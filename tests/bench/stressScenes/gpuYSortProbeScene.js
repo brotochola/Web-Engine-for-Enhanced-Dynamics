@@ -55,7 +55,6 @@ export class GpuYSortProbeScene extends Scene {
       ySort: true,
       maxVisibleRenderables: 32,
     },
-    preRender: { skipCull: true },
     lighting: { enabled: false },
     layers: {
       pile: { zIndex: 2, ySort: true, maxItems: 8 },

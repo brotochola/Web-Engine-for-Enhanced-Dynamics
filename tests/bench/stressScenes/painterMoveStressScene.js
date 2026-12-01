@@ -99,7 +99,6 @@ function painterMoveConfig() {
     },
     preRender: {
       noLimitFPS: false,
-      skipCull: true,
     },
     lighting: {
       enabled: false,

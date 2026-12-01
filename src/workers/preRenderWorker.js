@@ -1748,7 +1748,10 @@ class PreRenderWorker extends AbstractWorker {
         // timing, no cross-worker config needed. Computed once per tick in
         // _latchPose(), consumed per-entity in _displayPose()/LiquidFun collect.
         this.interpolatePhysicsPose = false;
+        // The viewport test is skipped while the cull box holds the whole world (calculateCameraBounds, each frame).
         this.skipCull = false;
+        // -1: by the world and the box; 0 or 1: the test forced off or on (the tests' lever).
+        this._skipCullMode = -1;
         this._poseLastSeenReadyFrame = 0;
         // E-198: whether pre-render waits for this vsync's pose (preRender.waitForPose), the frame it may wait again from
         // after a timeout, its own step without the wait and the wall time between its frames (averages), and the pose
@@ -2141,7 +2144,6 @@ class PreRenderWorker extends AbstractWorker {
             ? preRenderConfig.interpolation
             : PRE_RENDER_DEFAULTS.interpolation;
         this.interpolatePhysicsPose = interpRaw === true;
-        this.skipCull = preRenderConfig.skipCull === true;
 
         // Store counts
         this.globalEntityCount = data.globalEntityCount || 0;
@@ -2985,7 +2987,7 @@ class PreRenderWorker extends AbstractWorker {
         const cameraX = this._frameCameraX;
         const cameraY = this._frameCameraY;
 
-        return calculateCameraScreenBounds(
+        const bounds = calculateCameraScreenBounds(
             zoom,
             cameraX,
             cameraY,
@@ -2995,6 +2997,23 @@ class PreRenderWorker extends AbstractWorker {
             this._cameraBounds,
             this._frameCameraRot
         );
+        this.skipCull = this._skipCullMode < 0 ? this._cullBoxHoldsWorld(bounds) : this._skipCullMode === 1;
+        return bounds;
+    }
+
+    /**
+     * Whether the cull box (the view and its margin, unturned) holds the world's four corners: then every sprite in the
+     * world passes the viewport test, and it is skipped (BunnyMark: the world is the window). A turned camera tests.
+     */
+    _cullBoxHoldsWorld(b) {
+        if (this._frameCameraRot) return false;
+        const config = this.config;
+        const worldW = config ? config.worldWidth : 0;
+        const worldH = config ? config.worldHeight : 0;
+        if (!(worldW > 0) || !(worldH > 0)) return false;
+        const zoom = b.zoom;
+        return -b.cameraOffsetX >= b.minX && worldW * zoom - b.cameraOffsetX <= b.maxX
+            && -b.cameraOffsetY >= b.minY && worldH * zoom - b.cameraOffsetY <= b.maxY;
     }
 
     /**

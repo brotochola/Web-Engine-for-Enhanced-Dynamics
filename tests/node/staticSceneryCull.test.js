@@ -68,6 +68,7 @@ function camera(pre, { x, y, zoom, rot }) {
   pre.canvasWidth = 1280;
   pre.canvasHeight = 720;
   pre.cullingRatio = 0.05;
+  pre._skipCullMode = 0;
   pre.skipCull = false;
   pre._frameCameraZoom = zoom;
   pre._frameCameraX = x;
