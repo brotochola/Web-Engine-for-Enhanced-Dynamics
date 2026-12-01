@@ -195,6 +195,7 @@ import { GPU_KEYED_ROW_WORDS, bindGpuPack } from '../render/gpuPackClient.js';
 import { createStaticsScatterGl, scatterStaticsGl } from '../render/webgl/staticsScatterGl.js';
 import { poseBlockFloats } from '../render/spriteIndexed.js';
 import { AnimClipTable } from '../render/animClipTable.js';
+import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { createStaticsScatterGpu, scatterStaticsGpu } from '../render/webgpu/staticsScatterGpu.js';
 import { createPrivateArena } from '../render/sharedCopy.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
@@ -1706,7 +1707,7 @@ class PixiRenderer extends AbstractWorker {
   rebuildInstancedTextureLut() {
     this.assets.rebuildTextureLut();
     // DX-GPUANIM phase 4: the atlas's clips in the clip table.
-    if (this._animClips !== null) this._animClips.setClips(this.assets.animationFrameStart, this.assets.animationFrameCount);
+    if (this._animClips !== null) this._setAnimClips();
     const src = this.assets.resolveAtlasSource();
     if (this.entitiesBatch) {
       this.entitiesBatch.setAtlasSource(src);
@@ -1735,6 +1736,11 @@ class PixiRenderer extends AbstractWorker {
    * WebGL's GPU particle record textures (E-157): RGBA32UI, seven texels a record, filled with raw GL as the lookups
    * are. Pixi only binds them: their upload method is 'unknown', so it never sends or reallocates them itself.
    */
+  /** The clip table's contents: the atlas's clips and, phase 6, the registry's piece assets. */
+  _setAnimClips() {
+    this._animClips.setClips(this.assets.animationFrameStart, this.assets.animationFrameCount, AdobeAnimRegistry.assetById);
+  }
+
   /**
    * DX-GPUANIM phase 4: the clip table (animClipTable.js), made on first use with the atlas's clips: on WebGL an RGBA32UI
    * texture through the record textures' helper and the clock as a uniform group; on WebGPU a storage buffer. A grown table re-points the entities batch's programs.
@@ -1760,7 +1766,7 @@ class PixiRenderer extends AbstractWorker {
     this._animClips = new AnimClipTable(ops, (source) => {
       if (this.entitiesBatch) this.entitiesBatch.setAnimClips(source);
     });
-    if (this.assets.animationFrameStart) this._animClips.setClips(this.assets.animationFrameStart, this.assets.animationFrameCount);
+    if (this.assets.animationFrameStart) this._setAnimClips();
     return this._animClips;
   }
 
