@@ -141,6 +141,7 @@ export class AdobeAnimRegistry {
           frameEvents: asset.frameEvents,
           stepFrame: asset.stepFrame,
           stepTime: asset.stepTime,
+          lpcParts: asset.lpcParts,
           pointNames: asset.pointNames,
           framePoints: asset.framePoints,
         });

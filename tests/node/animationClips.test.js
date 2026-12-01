@@ -179,3 +179,32 @@ test('lpcPieceAsset: events as bits a step, points a frame, the frame rule throu
   assert.deepEqual([0, 3, 4, 9].map((u) => pieceClipFrame(adobe, 0, u, false)), [0, 3, 3, 3]);
   assert.equal(pieceClipFrame(adobe, 1, 0, true), -1);
 });
+
+test('lpcPieceAsset: the parts, each piece an atlas frame of its own name with its rest position from the ground', async () => {
+  const doc = await lpcFixtureDoc();
+  const a = lpcPieceAsset('rati', doc);
+  const sheet = pieceSheetJson(a, doc.meta.size);
+  let pieces = 0;
+  for (const [set, dirs] of Object.entries(doc.parts)) {
+    for (const dir of LPC_DIRECTIONS) {
+      const ground = doc.actions.walk.ground[dir];
+      for (const [fragment, list] of Object.entries(dirs[dir])) {
+        const got = a.lpcParts[set][dir][fragment];
+        assert.equal(got.length, list.length, `${set}/${dir}/${fragment}`);
+        list.forEach((pieceName, k) => {
+          const pc = doc.pieces[pieceName];
+          const alias = `part_${set}_${dir}_${fragment}${k > 0 ? `_${k}` : ''}`;
+          assert.equal(got[k].texture, `rati_${alias}`);
+          assert.equal(got[k].x, pc.at[0] + pc.rect[2] / 2 - ground[0]);
+          assert.equal(got[k].y, pc.at[1] + pc.rect[3] / 2 - ground[1]);
+          // Its animation in the sheet, on the frame of its rect.
+          const frame = sheet.animations[alias]?.[0];
+          assert.ok(frame && sheet.frames[frame], alias);
+          assert.deepEqual([sheet.frames[frame].frame.x, sheet.frames[frame].frame.y, sheet.frames[frame].frame.w, sheet.frames[frame].frame.h], pc.rect);
+          pieces++;
+        });
+      }
+    }
+  }
+  assert.ok(pieces >= 40, `${pieces} part pieces`);
+});
