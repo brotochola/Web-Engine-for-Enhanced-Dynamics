@@ -84,8 +84,9 @@ export const SCENE_CONFIG_SCHEMA = Object.freeze({
   renderer: keys(RENDERER_DEFAULTS),
   preRender: keys(PRE_RENDER_DEFAULTS),
   lighting: {
-    // directionalCasters: the scene sets it (sceneWorkerBootstrap), from its classes.
-    ...keys(LIGHTING_DEFAULTS, ['directionalCasters']),
+    // directionalCasters and maxShadowSprites: outputs, the scene sets them (sceneWorkerBootstrap, from its classes; the
+    // shadow queue's rows from maxShadowCastingLights x maxShadowsPerLight). A game that sets maxShadowSprites is told it is retired.
+    ...keys(LIGHTING_DEFAULTS, ['directionalCasters', 'maxShadowSprites']),
     normalShading: {
       sun: keys(LIGHTING_DEFAULTS.normalShading.sun),
       lamps: keys(LIGHTING_DEFAULTS.normalShading.lamps),
@@ -103,8 +104,33 @@ export const SCENE_CONFIG_SCHEMA = Object.freeze({
   layers: { [NAMED]: LAYER },
 });
 
-/** Keys the engine read once and no longer does: path → why. */
+/**
+ * Keys the engine read once and no longer does: path → why. A layer's keys are under `layers.*` (any layer's name).
+ * DX-ONEPATH: the format and diagnostic switches that went (each path is the one it always takes now), the renames
+ * (the new key is named), and the capacity keys that size themselves.
+ */
 export const RETIRED_CONFIG_KEYS = Object.freeze({
+  'lighting.keyedCasters': 'the caster rows are always keyed (a frame whose casters ask for their own way takes full rows by itself)',
+  'lighting.gbuffer': 'the G-buffer is always drawn in one pass with two targets (a pass each where that target cannot be made)',
+  'lighting.footprintSolids': 'the sheet footprints decide: a render with them casts its solid swept to them',
+  'lighting.wallCache': 'a still lamp among still walls always keeps its row',
+  'lighting.lampMapCache': 'a still lamp always keeps the shadows of its volumes in a cache',
+  'lighting.lightCullingTileSize': 'the light screen tiles are 16 px',
+  'lighting.maxShadowSprites': 'it is maxShadowCastingLights x maxShadowsPerLight, always',
+  'lighting.particleLights': 'it is lighting.maxParticleLights now: the most particle lights a frame draws, 0 off',
+  'lighting.shadowsEnabled': 'it is lighting.shadows now',
+  'lighting.sun.dayCycle.speed': 'dayDurationMinutes says how long a day is',
+  'assets.twinFormat': 'the format of the twin page follows the maps the sheets bring',
+  'assets.heuristic': 'the atlas packs with best-short-side',
+  'debug.collectGpuStats': 'it did nothing: the engine has no GPU clock',
+  'camera.yaw': 'nothing read it',
+  'particle.expoLutSize': 'the table has 256 entries, made when the engine loads',
+  'preRender.backpressure': 'it is debug.preRenderBackpressure now (a switch for benches; a game keeps the default)',
+  'preRender.adobeTablesMB': 'the Adobe and .lpc tables are sized from the assets compiled at load',
+  'preRender.skipCull': 'the viewport test skips itself while the camera cull box holds the whole world',
+  'renderer.autoGenerateMipmaps': 'it is renderer.mipmaps now',
+  'layers.*.ySorting': 'it is ySort now, as renderer.ySort is for the entities layer',
+  'layers.*.maxItemsPerLayer': 'the rows of a layer are its maxItems (5000 when it sets none)',
   'renderer.tilemapCull': 'tilemaps upload once, there is no chunk stream',
   'preRender.numberOfPreRenderWorkers': 'there is one pre-render worker',
   'lighting.groundScaleY': 'the floor\'s foreshortening is config.camera.floorScaleY now, or camera.pitch (DX-CAMERA)',
@@ -179,8 +205,10 @@ function walk(value, node, path, section, out) {
   for (const key of Object.keys(value)) {
     if (key.startsWith('_')) continue;
     const at = path ? `${path}.${key}` : key;
-    if (Object.hasOwn(RETIRED_CONFIG_KEYS, at)) {
-      out.push({ path: at, retired: RETIRED_CONFIG_KEYS[at] });
+    // A layer's key is looked up under layers.* (the layer's name is the game's).
+    const retiredAt = at.startsWith('layers.') ? `layers.*.${at.split('.').slice(2).join('.')}` : at;
+    if (Object.hasOwn(RETIRED_CONFIG_KEYS, retiredAt)) {
+      out.push({ path: at, retired: RETIRED_CONFIG_KEYS[retiredAt] });
       continue;
     }
     const child = Object.hasOwn(node, key) ? node[key] : node[NAMED];
