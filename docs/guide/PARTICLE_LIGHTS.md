@@ -11,14 +11,11 @@ lighting: {
   enabled: true,
   resolution: 0.25,
   baseAmbient: 0.3,
-  particleLights: {
-    enabled: true,
-    max: 256, // hard cap of quads per frame (at most 1048575, the particle pool's ceiling; larger warns and is capped)
-  },
+  maxParticleLights: 256, // hard cap of quads per frame (0: off; at most 1048575, the particle pool's ceiling; larger warns and is capped)
 },
 ```
 
-`createLightingSystem` builds `lightingRT` only when `resolution < 1` or the scene has liquid. At resolution 1 with no liquid, a splat has nowhere to draw, and the feature would be broken. `particleLights.enabled` is part of that `needRt` check. The second splat mesh is created only when the flag is on. Capacity is `max`, not `particle.maxParticles`. The buffer is created once with `shrinkToFit: false`.
+`createLightingSystem` builds `lightingRT` only when `resolution < 1` or the scene has liquid. At resolution 1 with no liquid, a splat has nowhere to draw, and the feature would be broken. `maxParticleLights > 0` is part of that `needRt` check. The second splat mesh is created only when the flag is on. Capacity is `maxParticleLights`, not `particle.maxParticles`. The buffer is created once with `shrinkToFit: false`.
 
 The mesh is drawn additively into `lightingRT` after the liquid light field, using the existing no-clear render options. It is drawn with any camera and in a scene with walls (`lighting.walls`), as the liquid field is. Walls do not stop particle lights: a lit particle is a quad, not a light the walls are swept for. Resize already replaces `lightingRT` and refreshes the lighting viewport. The splat is not a stage sprite. Each frame the pack reads the canvas size and the lighting pixel scale, so a resize does not need a second path for the mesh.
 
@@ -40,7 +37,7 @@ Also skipped:
 - Particles whose `layerMask` layers are all hidden. One visible layer multiplies the splat alpha by that layer's alpha.
 - Projected alpha at or under `1/255`.
 - Screen radius under half a pixel.
-- Anything past `particleLights.max`.
+- Anything past `maxParticleLights`.
 
 Zero packed quads means no `buffer.update` and no draw.
 
@@ -82,7 +79,7 @@ These lights do not cast shadows, so a pool shines through rock. If that looks w
 
 ## Demo
 
-The terrain scene turns lighting on, sets `particleLights.enabled`, and uses a dark `baseAmbient` of `0.05` so the particle lights read clearly. Lighting multiplies every layer under it, including the ship and the islands. A bright ambient such as `0.45` washes the lights out. The line of light samples is a second, shorter `emitAlongLine`. The impact burst is a handful of particles and is not the budget. Look at continuous fire, not a single shot.
+The terrain scene turns lighting on, sets `maxParticleLights`, and uses a dark `baseAmbient` of `0.05` so the particle lights read clearly. Lighting multiplies every layer under it, including the ship and the islands. A bright ambient such as `0.45` washes the lights out. The line of light samples is a second, shorter `emitAlongLine`. The impact burst is a handful of particles and is not the budget. Look at continuous fire, not a single shot.
 
 ## Tests
 

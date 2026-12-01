@@ -889,11 +889,11 @@ export const LIGHTING_DEFAULTS = Object.freeze({
    * changes it at run time.
    */
   lightGlowResolution: 0.5,
-  /** Additive radial quads for ParticleEmitter `lightRadius`. Off unless a scene opts in. */
-  particleLights: Object.freeze({
-    enabled: false,
-    max: 256,
-  }),
+  /**
+   * Additive radial quads for ParticleEmitter `lightRadius`: the most a frame draws (0, the default: off, as maxFlashes and
+   * maxVolumes). Capped at the particle pool's ceiling (1 048 575) with a warning.
+   */
+  maxParticleLights: 0,
   sun: SUN_DEFAULTS,
 });
 

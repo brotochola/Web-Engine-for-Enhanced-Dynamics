@@ -4466,7 +4466,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
           ? lightingConfig.maxShadowCastingLights
           : LIGHTING_DEFAULTS.maxShadowCastingLights;
       this.liquidFunMaxCount = data.liquidFunMaxCount | 0;
-      const particleLights = resolveParticleLights(lightingConfig.particleLights);
+      const particleLights = resolveParticleLights(lightingConfig.maxParticleLights);
       if (particleLights.warning) console.warn(`PIXI WORKER: ${particleLights.warning}`);
       this._particleLightsEnabled = particleLights.enabled;
       this._particleLightMax = particleLights.max;

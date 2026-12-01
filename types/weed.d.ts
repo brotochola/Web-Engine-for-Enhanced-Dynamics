@@ -325,6 +325,8 @@ export interface SceneLightingConfig extends Record<string, unknown> {
   maxVolumes?: number;
   /** The mesh arena's vertices kept for each of maxVolumes (default 16: a box with a cabin, or a hull of 16 points). */
   maxVolumeVerts?: number;
+  /** The most particle light quads (ParticleEmitter `lightRadius`) a frame draws; 0, the default, is off (up to 1 048 575). */
+  maxParticleLights?: number;
   /**
    * With `walls`: the most vertices of a light's visibility polygon, what is left of its circle once the walls cut it
    * (default 128). Above 512 the light pass keeps one vertex in every few.
