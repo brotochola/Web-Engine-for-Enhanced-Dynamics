@@ -6,6 +6,51 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 1 December 2026 (midday) — A Crowd Is One Row, and Its Shadow Too
+
+**Phase 6: a character stops being a pile of rows.** A character made of pieces (an Adobe Animate one, or an .lpc one)
+used to cost the queue one row a piece, 18 to 25 rows a character, all written by pre-render and all read again by
+Pixi. In keyed frames it is now one row: the character's root, with its clip's layer count. Pixi's pack and the sprite
+shaders expand that row into the clip's layers on the graphics card, from a table of every clip's pieces
+(`pieceClipTable.js`). The queue shrinks about 83 %. lpcCrowdScene with 20 000 keyed characters, installed Chrome on the
+GTX 1650, 3 pairs of 3: Pixi 8.12 -> 1.44 ms, pre-render 4.03 -> 2.58 ms, drawn 59.6 -> 60.1 fps. At 10 000: Pixi 3.43
+-> 0.71 ms, pre-render 2.29 -> 1.43 ms. The pictures are the same, pixel for pixel (0 of 921 600 differ on WebGL and
+WebGPU; the Adobe scene with mirrored, stretched, turned and translucent roots differs by 2/255 on the edges of the
+stretched ones, float rounding), and a film of a walking crowd on both backends shows no flicker and no missing piece.
+
+**The shadows travel the same way.** A lit scene used to bring the CPU path back, because the shadow casters were
+rows too. Now a root is one caster row, so the sun's and each lamp's limits count characters, and the shadow-map
+programs cast every layer standing on the clip's ground, turned with the root. Pre-render -44 to -66 %, Pixi -22 to
+-36 % in the lit scenes (Adobe 2 000 characters: pre-render 1.72 -> 0.64 ms, Pixi 1.82 -> 1.24 ms; lpc 10 000: pre-render
+3.03 -> 1.60 ms, Pixi 2.26 -> 1.72 ms), for about 0.4 ms of the card's shadow passes. A frame whose rows still went
+full keeps last frame's shadows and backs off, 60 frames doubling up to 3 840. GPU particle groups among the entities
+no longer stop the expansion.
+
+**A regression, found by the guard and fixed.** The first version made the CPU path's emit kernel 12 % slower (37.4 ->
+41.7 ms in the Adobe microbench, 8 of 8 pairs). The wasm of the piece loop was the same; TurboFan's register allocation
+of the whole function had got worse around it (62 stack loads a row against 54). Moving the optional columns into loops
+of their own halved the registers the piece loop needs: 37.15 ms, a tie with main. Copying the loop per mode, and one
+loop for all the optional columns, were both worse.
+
+**The CPU path casts whole characters too.** The owner decided the two paths must draw the same floor: the CPU path now
+casts every piece of a character from its root's ground, one caster a character for the limits. The shadow maps match
+the GPU path's: lpc 0 texels differ in height and opacity, Adobe 1 to 6 of 494 592. A piece whose alpha is 0 casts
+nothing, as on the GPU (blue_character keeps 4 135 of 11 084 pieces at alpha 0; without the rule the hidden ones cast
+too, 297 874 texels). Lit CPU path, what it pays: Adobe 2 000 Pixi 0.69 -> 1.22 ms, pre-render 2.81 -> 3.17 ms; lpc
+10 000 Pixi 0.90 -> 1.65 ms, pre-render 4.15 -> 5.02 ms. Without shadows the piece loop is 12 % cheaper than before
+(1.92 -> 1.69 ms an emit), since it lost its feet tracking.
+
+**The Adobe willian stands on his feet.** His default anchor was the middle of the bounds' bottom edge, so his clip's
+ground (the piece roots' pivot, now the shadows' too) lay 73 px right of and 25 px below his feet. It is now where the
+feet touch the ground, read from the compiled asset (0.454, 0.941 of the clip's bounds).
+
+**What is left.** Keyed frames are not the default yet (a scene opts in with `keyed`; adobeAnimateScene has no knob for
+it). In frames where the CPU expands the roots, the G-buffer words are not written (the queue's rows are not the
+collector's), so the face map draws nothing and a character's own shadow paints over it: the CPU path's characters shade
+flat there, 180 000 to 190 000 pixels of lpc's 921 600 differ from the GPU path, Adobe 459 000. The floor matches; the
+characters' own pixels do not. And the CPU path's lit cost, above, is the price of casting every piece as a full row;
+the GPU path does not pay it. Registered as R-2215 to R-2219 (DX-GPUANIM).
+
 ## Monday 30 November 2026 (late night) — Characters Made of Pieces
 
 **Phase 5: the owner's .lpc characters in the engine.** The LPC generator fork exports a character as one file: a zip
