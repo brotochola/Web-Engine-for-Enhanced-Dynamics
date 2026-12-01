@@ -518,6 +518,30 @@ measured, instead of new tables:
   layers for phase 6; 92 actions, 2061 frames, 2355 steps, about 300 steps reusing a frame).
 - **Done:** `LpcAnimComponent` (names for the owner) wired end to end on the CPU path: its roots are type 6 and read
   their own columns in the kernel; tested against the JS reference.
+- **Done (2026-11-30, branch `dx/gpuanim-p5`):**
+  - scenes load `.lpc` files (`static assets = { LpcCharacters: { name: url } }`): decoded, compiled, a sheet of their
+    pieces for the atlas, registered with the Adobe assets; the lighting maps are not loaded yet (relief out of each
+    piece's card, not height above the floor: a lighting step of its own);
+  - pre-render collected poses into the queue's columns when no Adobe root was active, so .lpc pieces overwrote later
+    roots' poses (every character drawn where the first ones stood): fixed, with a test;
+  - logic: `onAnimationEnd` for a play-once action (its name, not `action/dir`) and `onAnimationEvent(name)` for every
+    step event the clock passes (loops included, re-anchors carry the state, a long gap tells two passes at most);
+  - the clock's fastest rate 1 -> 4 units a ms (a .lpc character plays up to 4x);
+  - `parts` as atlas frames of their own names (`<asset>_part_<set>_<dir>_<fragment>`) with rest positions
+    (`asset.lpcParts`) for particles;
+  - `tests/bench/stressScenes/lpcCrowdScene.js` (`?count`, `?zoom`, `?seed`, `?walk=0`);
+  - N-483 found on the way (the atlas packer spread small frames over its bin): fixed, lpcCrowdScene's atlas 788 x 2332
+    -> 982 x 982;
+  - adobeAnimateScene's jump back to idle (it read the removed `time`) through `onAnimationEnd` and `play()`.
+- **Measured:** preRenderEmitAdobeMicrobench, main against the branch, 25 pairs: not slower (the branch 8 % faster, the
+  same checksum; unexplained, likely code layout). lpcCrowdScene CPU path (Playwright Chromium, Radeon): about 1 640
+  characters on screen (about 9 600 queue rows): pre-render `STEP_MS` 1.30-1.50 ms, Pixi 1.42-1.90 ms.
+- **Open, first thing in phase 6:** lpcCrowdScene shows about 1 640 characters whatever `?count` (2 000, 10 000, 20 000)
+  and `?zoom` (0.15 or 1 give 1 640 and 1 328): the view or the cull caps it; phase 6's premise needs every character
+  on screen.
+- **Open for the owner:** the public names (`LpcAnimComponent`, its methods, `LpcCharacters`, `onAnimationEvent`,
+  `getAnimationPoint`, `setDirection`) before the merge; the Adobe importer onto the same tables (labels as events)
+  stays for phase 6's tables.
 - **The asset** (`animationClips.js`): a `.lpc` document becomes the shape `AdobeAnimCompiler.compile` returns
   (clipFrameStart/Count/Rate, clip bounds, framePieceStart/Count, pieceX/Y relative to the clip's `ground`,
   pieceRotation/RotC/RotS, pieceScaleX/Y, pieceAlpha, pieceAnchorX/Y = pivot / rect size) plus per clip a timing row
