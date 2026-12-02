@@ -127,6 +127,8 @@ export class Flash extends GameObject {
 
   // Pool tracking (set by Scene when lighting.maxFlashes > 0)
   static maxFlashes = 0;
+  /** The config key that sizes the pool (poolExhaustion.js names it when the pool is full), not static entities. */
+  static poolSizeKey = 'lighting.maxFlashes';
   static initialized = false;
   /** spawnPreset's arguments (SPAWN_ARGS), read through the class: the module binding's load and hole check would
    * take spawnPreset past V8's 75-byte inline size (particlePresetFronts.test.js). */
