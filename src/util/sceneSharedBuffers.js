@@ -56,7 +56,7 @@ import { computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../render/gpuQueueLayout.js';
 import {
   SORT_SPRITES_PIXI, SORT_SPRITES_PRERENDER, assertKeyedStaticsFit, indexedSpritesEnabled, keyedSpritesEnabled, keyedStaticsNeed,
-  ySortEnabled,
+  textureSideMax, ySortEnabled,
 } from '../render/rendererBackend.js';
 import { resetFreeList, resetEntity } from './atomicFreeList.js';
 import { NavGrid } from '../core/navGrid.js';
@@ -189,9 +189,6 @@ export function validateSceneSharedBufferConfig(scene) {
   assertIntegerInRange('spatial grid columns', gridCols, 1, MAX_ENTITIES);
   assertIntegerInRange('spatial grid rows', gridRows, 1, MAX_ENTITIES);
   assertIntegerInRange('spatial total cells', gridCols * gridRows, 1, MAX_SPATIAL_CELLS);
-
-  const maxLights = config.lighting.maxLights || 128;
-  assertIntegerInRange('lighting.maxLights', maxLights, 0, MAX_ENTITIES);
 }
 
 function createUint16FreeListBuffers(buffers, freeListKey, freeListTopKey, count) {
@@ -497,6 +494,60 @@ function maxFramePieces(asset, max) {
 }
 
 /**
+ * The scene's lights: an entity of a class that lists LightEmitter (the Flash pool's among them, lighting.maxFlashes).
+ * @param {object} scene with its classes registered
+ * @returns {number}
+ */
+export function lightEmitterSlots(scene) {
+  let n = 0;
+  const registered = scene.registeredClasses || [];
+  for (let i = 0; i < registered.length; i++) {
+    const components = registered[i].components;
+    if (components && components.indexOf(LightEmitter) >= 0) n += registered[i].count | 0;
+  }
+  return n;
+}
+
+/**
+ * The light-data texture's columns the scene asks for, before the GPU is asked: lighting.maxLights when it is set, else
+ * every light it holds (lightEmitterSlots). gpuLimitsForScene asks the GPU when this passes the portable side.
+ * @param {object} scene
+ * @returns {number}
+ */
+export function lightsWanted(scene) {
+  const set = scene.config.lighting?.maxLights;
+  return set == null ? Math.max(1, lightEmitterSlots(scene)) : set;
+}
+
+/**
+ * lighting.maxLights, the visible lights a frame (the light-data texture's width, a column a light, and the walls' rows):
+ * null (the default) becomes every light the scene holds, capped by the GPU's largest texture side (textureSideMax: the
+ * GPU's own when Scene.init asked it, else the portable side); a number is kept, and past that side it is a load error.
+ * Writes the number back into the config, which the workers read. A number already there is left as it is (Scene.init
+ * resolves it before memory is sized; createSceneSharedBuffers calls it again for callers that skip init).
+ * @param {object} scene with its classes registered and scene.gpuLimits read
+ */
+export function resolveMaxLights(scene) {
+  const lighting = scene.config.lighting;
+  const limits = scene.gpuLimits ?? null;
+  const side = textureSideMax(scene.config, limits);
+  if (lighting.maxLights == null) {
+    lighting.maxLights = Math.min(Math.max(1, lightEmitterSlots(scene)), side);
+    debugWorkerLog(`[Scene] lighting.maxLights auto = ${lighting.maxLights}`);
+    return;
+  }
+  assertIntegerInRange('lighting.maxLights', lighting.maxLights, 1, MAX_ENTITIES);
+  if (lighting.maxLights > side) {
+    const whose = limits ? 'this GPU' : "the portable limits (the GPU's own could not be read)";
+    throw new Error(
+      `WeedJS: lighting.maxLights is ${lighting.maxLights}, wider than the light-data texture can be on ${whose} `
+      + `(${side} texels, a column a light). Set it to ${side} or less, or leave it null (every light the scene holds, up `
+      + 'to that width).',
+    );
+  }
+}
+
+/**
  * Never-overflow floor for the main ENTITIES render queue:
  * entities + particles + decorations + bullets×2 (+ trails) + the glow rows (an entity a LightEmitter class holds) + Adobe
  * piece expansion.
@@ -521,14 +572,13 @@ export function computeAutoMaxVisibleRenderables(scene) {
 
   let adobePieceBonus = 0;
   // A glow row (type 3) is made for an entity whose LightEmitter glows (pre-render's _collectEntityGlow, the emit's
-  // glow_row): at most one an entity of a class that lists LightEmitter (the Flash pool does, with lighting).
-  let glowSlots = 0;
+  // glow_row): at most one a light.
+  const glowSlots = lightEmitterSlots(scene);
   const registered = scene.registeredClasses || [];
   for (let i = 0; i < registered.length; i++) {
     const reg = registered[i];
     const components = reg.components;
     if (!components) continue;
-    if (components.indexOf(LightEmitter) >= 0) glowSlots += reg.count | 0;
     if (components.indexOf(AdobeAnimComponent) < 0 && components.indexOf(LpcAnimComponent) < 0) continue;
     adobePieceBonus += (reg.count | 0) * (maxPieces - 1);
   }
@@ -906,14 +956,13 @@ function emitBlocks(scene) {
 function initializeLightingAndRenderBuffers(scene) {
   const { buffers, config } = scene;
 
+  const maxLights = config.lighting.maxLights;
   if (config.lighting.enabled) {
-    const maxLightsForBuffer = config.lighting.maxLights || 128;
-    buffers.visibleLightsData = new SharedArrayBuffer(2 + maxLightsForBuffer * 2);
+    buffers.visibleLightsData = new SharedArrayBuffer(2 + maxLights * 2);
     new Uint16Array(buffers.visibleLightsData)[0] = 0;
   }
 
   const maxShadowSprites = config.lighting.maxShadowSprites;
-  const maxLights = config.lighting.maxLights || 128;
   if (config.lighting.shadows && maxShadowSprites > 0) {
     scene.maxShadowRenderItems = maxShadowSprites + maxLights;
   }
@@ -1429,6 +1478,7 @@ function spatialGridSpec(config) {
 
 export function createSceneSharedBuffers(scene) {
   bindEntityIdWidth(resolveEntityIdWidth(scene.config));
+  resolveMaxLights(scene);
   validateSceneSharedBufferConfig(scene);
   initializeRenderQueueMemory(scene);
   initializeCoreEntityAndComponentBuffers(scene);

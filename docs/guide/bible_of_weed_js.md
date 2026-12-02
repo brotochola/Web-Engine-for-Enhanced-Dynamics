@@ -2343,7 +2343,7 @@ this.lightEmitter.shadowRange = 600; // optional: walls farther than 600 px do n
 Limits:
 - A shorter `shadowRange` means a shorter neighbour list and fewer walls per light. Each light takes at most 1024 walls (a one-time warning says when that is hit).
 - `lighting.maxPolygonVertices` (default 128) is the most vertices of a light's visibility polygon. Above 512 the light pass keeps one vertex in every few.
-- At most `lighting.maxLights` lights are swept a frame (a one-time warning says when more are in view).
+- At most `lighting.maxLights` lights are swept a frame: by default (null) every light the scene holds, up to the GPU's largest texture side; with a number set, a one-time warning says when more are in view.
 
 ### Walls of compound bodies
 
@@ -2537,7 +2537,7 @@ scene.getMemoryUsageReport();  // summary + per-component allocation metadata
 - Particle and bullet pools are finite. Exhaustion warnings are one-shot per scene/init; increase `particle.maxParticles` or `bullet.maxBullets` when they appear.
 - Entity pools (`static entities`) and the joint pool are finite too. A spawn into a full pool returns `null` (a joint returns `-1`); the first one warns once per scene, from whichever thread hit it, and the rest are counted in `getPoolStats(Type).dropped`.
 - Flash pool is finite (`lighting.maxFlashes`). Flashes also compete for `lighting.maxLights`; persistent lights win when the list is capped. Short muzzle flashes should use `Flash.spawn({ castShadows: false })` so they light without point-shadow grid work.
-- Rendering caps are finite too. One-shot pre-render warnings for visible lights, shadow casters, shadow sprites, and the walls one light sweeps mean the scene is truncating work. Tune `lighting.maxLights`, `lighting.maxFlashes`, `lighting.maxShadowCastingLights`, `lighting.maxShadowsPerLight`, or reduce light/wall density.
+- Rendering caps are finite too. One-shot pre-render warnings for visible lights, shadow casters, shadow sprites, and the walls one light sweeps mean the scene is truncating work. Tune `lighting.maxLights` (or leave it null: automatic), `lighting.maxFlashes`, `lighting.maxShadowCastingLights`, `lighting.maxShadowsPerLight`, or reduce light/wall density.
 - Tiled light culling: the light pass sorts its lights into screen tiles of 16 px, and each pixel loops over its tile's lights only. It is not a resolution: each tile lists every light that reaches it, so the picture is the same at any size and only the work changes (how sharp shadows are is `shadowResolution`, `lampShadowTile` and `shadowSamples`). The engine doubles the size by itself when the grid would not fit its texture. In Predator at night (big lamps, 1080p, the light at half the canvas, a GTX 1650) 8, 16 and 32 px drew the light pass in the same time within the noise (1.08 to 1.13 ms), so the size is fixed at 16.
 - Sound slots are finite (default 128). One-shot SFX are cheap; don't forget `stop()` on loops. A full bus drops or steals a voice on that bus; `droppedCount` counts plays that found no slot.
 - Spatial sound culls anything a full viewport-width outside the camera. Keep that in mind for ambient loops.

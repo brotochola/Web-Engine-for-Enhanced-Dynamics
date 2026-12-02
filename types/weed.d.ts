@@ -298,8 +298,13 @@ export interface SceneLightingConfig extends Record<string, unknown> {
   enabled?: boolean;
   /** The light at night, with the sun down (default 0.05). */
   baseAmbient?: number;
-  /** At most this many lights drawn a frame (default 10). */
-  maxLights?: number;
+  /**
+   * The lights one frame draws. null (the default): every light the scene holds (its LightEmitter classes' pools, the Flash
+   * pool among them), up to the GPU's largest texture side. A number caps it to save memory (the light-data texture's width
+   * and the walls' rows grow with it); past it, a frame keeps the lights nearest the view's centre. A number wider than the
+   * GPU's texture is a load error.
+   */
+  maxLights?: number | null;
   /**
    * ShadowCasters cast shadows (default false), from shadow maps in the floor's terms: the sun's takes out the sun's light
    * alone (Sun.shadowAlpha of it) and falls on what has height (faces, sprites with maps) where it is, leaving the lamps

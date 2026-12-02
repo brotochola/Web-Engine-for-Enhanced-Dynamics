@@ -123,7 +123,7 @@ export class PixiShadowMaps {
     this.worker.shadowResolution = lightingConfig.shadowResolution ?? LIGHTING_DEFAULTS.shadowResolution;
     this.shadowUpdateInterval = lightingConfig.shadowUpdateInterval ?? LIGHTING_DEFAULTS.shadowUpdateInterval ?? 1;
     this.shadowUpdateTick = 0;
-    if (lightingConfig.maxLights !== undefined) this.worker.maxLights = lightingConfig.maxLights;
+    this.worker.maxLights = lightingConfig.maxLights;
     if (lightingConfig.maxShadowCastingLights !== undefined) {
       this.worker.maxShadowCastingLights = lightingConfig.maxShadowCastingLights;
     }

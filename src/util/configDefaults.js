@@ -749,7 +749,12 @@ export const VOLUME_LAYER_Z = 1.5;
 export const LIGHTING_DEFAULTS = Object.freeze({
   enabled: false,
   baseAmbient: 0.05,
-  maxLights: 10,
+  /**
+   * The lights one frame draws (a column each of the light-data texture, a row each of the walls' rows). null (the default):
+   * every light the scene holds (its LightEmitter classes' pools, the Flash pool among them), up to the GPU's largest texture
+   * side. A number caps it to save memory: past it, a frame keeps the lights nearest the view's centre and warns once.
+   */
+  maxLights: null,
   shadows: false,
   /** The N lights nearest the view's centre that cast shadows, a tile each in the lamps' shadow map. Distinct from maxLights. */
   maxShadowCastingLights: 20,

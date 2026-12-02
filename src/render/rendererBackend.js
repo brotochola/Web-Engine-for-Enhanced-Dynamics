@@ -208,6 +208,23 @@ export async function resolveDefaultRendererBackend(config, shaderAssets = {}, e
 export const WEBGPU_DEFAULT_STORAGE_BINDING = 134217728;
 /** The largest texture side WebGL2 GPUs the engine draws on all allow, which it counted on before it asked the GPU. */
 export const WEBGL_DEFAULT_TEXTURE_SIDE = 4096;
+/** WebGPU's default maxTextureDimension2D: every device allows at least this side. */
+export const WEBGPU_DEFAULT_TEXTURE_SIDE = 8192;
+
+/**
+ * The largest 2D texture side the scene's backend allows: the GPU's own (gpuLimits.js maxTextureSize), or the portable
+ * side when the GPU was not asked. The light-data texture is a column a light, so it is also the most lights a frame.
+ * @param {object} [config] the scene's config
+ * @param {object|null} [limits] the GPU's limits
+ * @returns {number}
+ */
+export function textureSideMax(config, limits = null) {
+  const own = typeof limits?.maxTextureSize === 'number' && limits.maxTextureSize > 0 ? limits.maxTextureSize : 0;
+  if (own > 0) return own;
+  return normalizeRendererBackend(config?.renderer?.backend) === RENDERER_BACKEND_WEBGPU
+    ? WEBGPU_DEFAULT_TEXTURE_SIDE
+    : WEBGL_DEFAULT_TEXTURE_SIDE;
+}
 
 /** A statics row's texels a texture row holds: GPU_INDEXED_TEX_ROW rows of three RGBA32UI texels (3 072 texels wide). */
 const STATICS_TEXTURE_WIDTH = GPU_INDEXED_TEX_ROW * (GPU_INDEXED_STATIC_FLOATS / 4);

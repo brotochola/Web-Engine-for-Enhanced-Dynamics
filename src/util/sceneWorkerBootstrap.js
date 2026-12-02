@@ -567,7 +567,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad) {
           maxShadowsPerEntity: scene.config.lighting.maxShadowsPerEntity,
           maxShadowSprites: scene.config.lighting.maxShadowSprites,
           shadowUpdateInterval: scene.config.lighting.shadowUpdateInterval || 1,
-          maxLights: scene.config.lighting.maxLights || 128,
+          maxLights: scene.config.lighting.maxLights,
           maxRenderItems: scene.maxShadowRenderItems,
         }
       : null,
@@ -578,7 +578,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad) {
           rowsA: scene.buffers.wallRowsDataA || null,
           rowsB: scene.buffers.wallRowsDataB || null,
           maxPolygonVertices: scene.config.lighting.maxPolygonVertices || 128,
-          maxLights: scene.config.lighting.maxLights || 128,
+          maxLights: scene.config.lighting.maxLights,
         }
       : null,
     sunData: scene.buffers.sunData || null,

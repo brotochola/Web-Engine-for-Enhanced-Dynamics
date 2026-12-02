@@ -79,7 +79,9 @@ import {
   buildSceneMemoryUsageReport,
   getSharedBufferSize as getSharedBufferSizeFromBuffers,
 } from '../util/sceneBufferMemory.js';
-import { createSceneSharedBuffers, sceneEntitySlots, staticsRowsNeeded, teardownSceneSharedState } from '../util/sceneSharedBuffers.js';
+import {
+  createSceneSharedBuffers, lightsWanted, resolveMaxLights, sceneEntitySlots, staticsRowsNeeded, teardownSceneSharedState,
+} from '../util/sceneSharedBuffers.js';
 import { assertSceneLoadLimits } from '../util/sceneLoadLimits.js';
 import { bindEntityIdWidth, resolveEntityIdWidth, declaredEntityCount, EntityIdArray } from '../util/entityIdWidth.js';
 import { bootSceneWorkers, createSceneWorkers, reserveBox2dBlock } from '../util/sceneWorkerBootstrap.js';
@@ -159,7 +161,7 @@ import {
   resolveSpritePipeline,
   resolveDefaultRendererBackend,
 } from '../render/rendererBackend.js';
-import { gpuLimitsForRows } from '../render/gpuLimits.js';
+import { gpuLimitsForScene } from '../render/gpuLimits.js';
 import { lookPassesOf } from '../render/lookPassConfig.js';
 import { isXyOnlySpawnConfig, ringCarriesSpawnConfig } from '../util/createSpawnBatch.js';
 import { warnMissingListenerTags } from '../util/listenerTags.js';
@@ -1247,9 +1249,11 @@ class Scene {
     // A scene past a limit of the sprite pipeline (entities, piece clips and layers, a sprite that is also a piece
     // character) does not load, before the memory for it is made.
     assertSceneLoadLimits(this);
-    // The keyed statics table is as big as the GPU holds (rendererBackend.js keyedStaticsMax): the GPU is asked only by a
-    // scene whose rows pass the portable limits, before the render queue is sized.
-    this.gpuLimits = await gpuLimitsForRows(this.config, staticsRowsNeeded(this));
+    // The keyed statics table is as big as the GPU holds (rendererBackend.js keyedStaticsMax), and an automatic
+    // lighting.maxLights as wide as its largest texture: the GPU is asked only by a scene whose rows or lights pass the
+    // portable limits, before the render queue is sized.
+    this.gpuLimits = await gpuLimitsForScene(this.config, { rows: staticsRowsNeeded(this), lights: lightsWanted(this) });
+    resolveMaxLights(this);
 
     // Phase 4: with physics, the physics worker starts here and reserves a block of Box2D's memory, so the
     // render-queue regions the shared buffers make are laid in it. Its size needs the entity count (the classes the

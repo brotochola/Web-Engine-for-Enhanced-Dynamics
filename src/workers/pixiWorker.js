@@ -4510,7 +4510,8 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       }
       // baseAmbient is the night/minimum light level (when sun is down)
       this.baseAmbient = lightingConfig.baseAmbient !== undefined ? lightingConfig.baseAmbient : 0.05;
-      this.maxLights = lightingConfig.maxLights !== undefined ? lightingConfig.maxLights : 128;
+      // Scene.init resolved it (sceneSharedBuffers.js resolveMaxLights): a whole number, 1 or more.
+      this.maxLights = lightingConfig.maxLights;
       const lightSlots = Math.max(1, this.maxLights | 0);
       this.lighting.visibleLightsAll = new Array(lightSlots);
       for (let i = 0; i < lightSlots; i++) {
