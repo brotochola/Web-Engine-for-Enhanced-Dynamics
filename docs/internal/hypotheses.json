@@ -27281,7 +27281,8 @@
         "R-2222",
         "R-2223",
         "R-2224",
-        "R-2225"
+        "R-2225",
+        "R-2226"
       ]
     },
     {
@@ -47832,6 +47833,15 @@
       "commits": [
         "38e92298 16d1c51a"
       ]
+    },
+    {
+      "id": "R-2226",
+      "date": "2026-12-02",
+      "time": "16:10",
+      "timeFrom": "recorded",
+      "title": "A film of keyed scenes in motion, pre-render's keyed pack against Pixi's, WebGL and WebGPU on the GTX: no one-frame sprite jump on either side (filmScene --jumps)",
+      "verdict": "passed",
+      "text": "Films (filmScene.mjs --jumps, 14a2599e + 28d9937e; 16:00-16:07, installed Chrome = GTX 1650), both sides from d8396aa0\nworktrees, side a `?pack=preRender` (pre-render runs the keyed kernel's _all forms), side b Pixi's keyed pack, 8 s a side,\nD:/tmp/films/onepath/. Jump = a frame whose pixels differ from both neighbours (no neighbour holds that brightness within\n8 px) while the neighbours agree; duplicates the screencast repeats dropped.\n\n| film | fps a / b | frames analysed a / b | jump frames a / b | worst px a / b |\n|---|---|---|---|---|\n| keyedPackStress n=30000 pan=1 churn=0, WebGL | 60.0 / 59.7 | 479 / 477 | 10 / 4 | 821 / 588 |\n| same, WebGPU | 59.8 / 60.0 | 480 / 480 | 3 / 4 | 34 / 33 |\n| lpcCrowd characters=2000 zoom=0.5, WebGL | 60.0 / 59.8 | 480 / 478 | 0 / 0 | 4 / 5 |\n| same, WebGPU | - | 479 / 479 | 0 / 0 | 4 / 4 |\n\nNo sprite drawn in a wrong place, stale or missing for one frame, on either pack or backend. The WebGL pan's large counts\nare whole-view pacing hiccups (the pan's 5 px a frame goes 0 then 10 px: the same view twice, then a double step), about\n5 on side a and 2 on side b in one run each; the 25-34 px frames near the end on both sides and backends are the\ndetector's floor (the strips show nothing). A sensitive pass on lpc (radius 2, min 10 px): 30-48 px on both sides, no\noutlier. Verdict: keyed draws motion right in both packs."
     }
   ],
   "leads": [
