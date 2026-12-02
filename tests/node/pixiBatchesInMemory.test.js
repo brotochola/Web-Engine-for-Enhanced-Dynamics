@@ -76,7 +76,9 @@ test('Pixi\'s pack scratch is in the memory in either pack mode, with a table pe
   const pre = scene('preRender', { fx: {}, sparks: {} });
   const L = pre.renderQueueMemory.layout;
   assert.ok(L.pixiTableByte > 0 && L.pixiIndexByte > 0 && L.pixiParticlesByte > 0, 'the scratch, pre-render pack mode');
-  assert.equal(L.pixiInstanceRows, 0, 'no entity rows: pre-render packs those');
+  // DX-ONEPATH step 1(c): pre-render runs the keyed pack, and Pixi's keyed batch is made as where Pixi packs (its opaque
+  // rows and tables in those rows).
+  assert.equal(L.pixiInstanceRows, MAX, 'the entity rows: the keyed batch is made as in pixi pack mode');
   assert.equal(L.pixiTableSlots, GPU_PACK_TABLE_SLOTS + 4, 'two tables per custom layer');
   assert.equal(L.pixiGlowByte, -1, 'pre-render packs the glows');
   for (const q of Object.values(pre.customLayerRenderQueues)) {

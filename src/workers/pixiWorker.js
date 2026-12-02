@@ -75,6 +75,9 @@ import {
   GPU_FLAG_SPLIT,
   GPU_FLAG_INDEXED,
   GPU_FLAG_GBUF,
+  GPU_FLAG_KEYED,
+  GPU_FLAG_KEYED_ROWS,
+  GPU_FLAG_GBUF_STATICS,
   GPU_HDR_INDEXED_ROWS,
   GPU_HDR_IXUP,
   GPU_HDR_IXUP_GEN_A,
@@ -1337,6 +1340,22 @@ class PixiRenderer extends AbstractWorker {
     return packSpriteLayer(spec).sprite;
   }
 
+  /**
+   * DX-ONEPATH step 1(c): a keyed frame pre-render packed into the GPU queue buffer `gpu` (preRender.packGpuSprites
+   * 'preRender'), its `count` instances uploaded as they are (InstancedSpriteBatch.commitKeyed): the batch takes the queue
+   * frame and buffer its marks count from, the queue's poses for its rows, and tells pre-render its piece clips as Pixi's
+   * own pack does.
+   */
+  _commitPreRenderKeyed(batch, gpu, count, flags) {
+    const q = this._entityUploadQ;
+    this._bindRenderQueueTo(q, this.renderQueueCount[0]);
+    batch.keyedFrame = this.lastReadFrame;
+    batch.keyedBuffer = (this.lastReadFrame - 1) & 1;
+    batch.setPieceClips(this._animClips === null ? 0 : this._animClips.pieceClips);
+    return batch.commitKeyed(q, gpu, count, gpu.header[GPU_HDR_IXUP] | 0, gpu.header[GPU_HDR_IXUP_TEX] | 0,
+      (flags & GPU_FLAG_KEYED_ROWS) !== 0, this.renderQueueMaxItems);
+  }
+
   // ========================================
   // RENDER QUEUE UPDATE (Optimized Path)
   // ========================================
@@ -1429,13 +1448,17 @@ class PixiRenderer extends AbstractWorker {
       (!needOrder || (packedFlags & GPU_FLAG_SORTED)) &&
       ((packedFlags & GPU_FLAG_SPLIT) === 0 || this.entitiesBatch.split) &&
       ((packedFlags & GPU_FLAG_INDEXED) === 0 || this.entitiesBatch.indexed) &&
+      ((packedFlags & GPU_FLAG_KEYED) === 0 || this.entitiesBatch.keyed) &&
       this._packGpuSpritesOn !== PACK_GPU_SPRITES_PIXI
     );
     if (packedOk) {
       this._syncEntityOrder();
       if (layerIsVisible(Layer.entitiesId)) {
         const batch = this.entitiesBatch;
-        if (!batch.split) {
+        if (packedFlags & GPU_FLAG_KEYED) {
+          // DX-ONEPATH step 1(c): a keyed frame pre-render packed: uploaded as it is (no pack here).
+          this.visibleEntityCount = this._commitPreRenderKeyed(batch, gpu, packedN, packedFlags);
+        } else if (!batch.split) {
           this.visibleEntityCount = this._commitPackedBatch(batch, gpu.sprites, packedN, GPU_SPRITE_FLOATS);
         } else if (packedFlags & GPU_FLAG_SPLIT) {
           // E-82b: the two streams, the statics copied when their generation or the row count moved.
@@ -1469,9 +1492,16 @@ class PixiRenderer extends AbstractWorker {
         this.visibleEntityCount = 0;
       }
       this.visibleParticleCount = gpu.header[GPU_HDR_PARTICLE] | 0;
-      // DX-GBUF: the instances' words pre-render wrote with the frame (none: lit as they always were).
-      if (this.entitiesBatch.gbuf && this.visibleEntityCount > 0) {
-        this.entitiesBatch.commitGbuf((packedFlags & GPU_FLAG_GBUF) !== 0 ? gpu.spriteGbuf : null, this.visibleEntityCount);
+      // DX-GBUF: the instances' words pre-render wrote with the frame (none: lit as they always were). DX-ONEPATH step
+      // 1(c): a keyed frame's in the slots' statics (GPU_FLAG_GBUF_STATICS), as Pixi's own keyed pack puts them; a keyed
+      // frame kept from before keeps its words.
+      if (this.entitiesBatch.gbuf && this.visibleEntityCount > 0
+        && ((packedFlags & GPU_FLAG_KEYED) === 0 || this.entitiesBatch.pieceFrameRows >= 0)) {
+        if ((packedFlags & (GPU_FLAG_KEYED | GPU_FLAG_GBUF_STATICS)) === (GPU_FLAG_KEYED | GPU_FLAG_GBUF_STATICS)) {
+          this.entitiesBatch.commitGbufFromStatics(this.visibleEntityCount);
+        } else {
+          this.entitiesBatch.commitGbuf((packedFlags & GPU_FLAG_GBUF) !== 0 ? gpu.spriteGbuf : null, this.visibleEntityCount);
+        }
       }
       const glowId = Layer.get('lightGlows')?.id;
       const glowOn = this._lightGlowAdd && layerIsVisible(glowId);
