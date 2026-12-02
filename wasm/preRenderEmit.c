@@ -133,6 +133,10 @@ enum {
   /* DX-GPUANIM phase 6: the keyed queue's instance counts (0 unless the GPU expands piece roots), SpriteRenderer.active
      and the roots' last emitted records. */
   Q_PIECES, S_ACTIVE, ROOT_KEYED,
+  /* DX-ONEPATH step 2: 1 while a keyed queue's piece roots are held back (a value): Pixi's by-row batch has not yet said
+     its clip table holds the piece clips, or its shadow maps that they draw keyed caster rows (both told at load, before
+     the first frame). A root then has no row: neither one the GPU expands nor its layers expanded here. */
+  PIECES_HELD,
   SLOT_COUNT
 };
 
@@ -360,6 +364,8 @@ typedef struct {
   uint32_t pieceInstances;
   /* DX-GPUANIM phase 6: the rows of the roots this emit expanded that cast (adobe_root's piece_casters). */
   uint32_t pieceCasters;
+  /* DX-ONEPATH step 2: PIECES_HELD (adobe_root writes no row for a root). */
+  uint32_t piecesHeld;
   uint16_t *aLastTex;
   const int32_t *proxy;
   uint32_t nSheets;
@@ -476,6 +482,7 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->rootKeyed = PTR(uint32_t, ROOT_KEYED);
   e->pieceInstances = 0;
   e->pieceCasters = 0;
+  e->piecesHeld = t[PIECES_HELD];
   e->aLastTex = PTR(uint16_t, A_LAST_TEX);
   e->proxy = PTR(const int32_t, T_PROXY);
   e->nSheets = t[T_SHEETS];
@@ -1362,6 +1369,9 @@ INLINE void piece_casters(Emit *e, int32_t idx, uint32_t first, uint32_t end, do
 /* _emitAdobePieces: root collector row i, its pieces from queue row w while the queue has room (cap).
    Returns the next free row; *overflow is set when pieces did not fit. */
 INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double sortKey, uint32_t *overflow) {
+  /* DX-ONEPATH step 2: held back (PIECES_HELD): no row this frame. Its record and marks stay as they were, so the frame it
+     comes back in sends it in full (root_key: a frame missed counts as a change). */
+  if (e->piecesHeld) return w;
   const int32_t idx = e->cIndex[i];
   /* DX-GPUANIM phase 5: a .lpc character's root reads LpcAnimComponent's columns, an Adobe one AdobeAnimComponent's
      (field by field: a pointer to either struct would put the Emit on the shadow stack). */
