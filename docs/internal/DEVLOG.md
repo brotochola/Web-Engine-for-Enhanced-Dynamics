@@ -6,6 +6,24 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 2 December 2026 (evening) — Every Layer Reads the Same Table
+
+Keyed frames sent a sprite's statics to the graphics card once, by entity, and then only when they changed; but only the
+entities' batch did it. A sprite on a custom layer (a decal layer, a smoke layer drawn into its own texture) and every
+additive light halo still went up as 60 bytes a sprite, every frame. Now they draw keyed too, and against the same
+table: an entity has one statics row whichever queue holds it this frame, so a sprite that hops from the entities to a
+layer and back needs nothing re-sent, and one that sits in two queues at once is sent once. Each layer's batch borrows
+the entities batch's table, its "what the card holds" copy and its pack scratch, the way it borrows the atlas; the halos
+even borrow its pose texture, since they are rows of the same queue.
+
+The layers drawn into their own texture were the interesting part. Their sprites used to be turned into screen space
+on the CPU, in doubles. Now the rows stay in world space and the camera goes in as the target's transform, the way the
+mesh layers already did it. The pictures: a world layer, the decorations' layer and the halos 0 of 921 600 pixels on
+both backends; the render-target layer 347 to 371 pixels by at most 2/255, and with the camera turned 20° about 670
+pixels, some by up to 41/255: where a pixel's centre sits within a hair of a sprite's edge in the half-size target, the
+GPU's float and the CPU's double put it on different sides. Nothing in a default scene draws 60-byte sprite rows any
+more, which is what lets the next step delete them.
+
 ## Wednesday 2 December 2026 (late afternoon) — One Kernel, Two Workers
 
 The engine has a knob that says who packs the sprites for the graphics card: Pixi's worker (the default) or pre-render.
