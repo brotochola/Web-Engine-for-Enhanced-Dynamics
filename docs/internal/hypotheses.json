@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-01",
+  "updated": "2026-12-02",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -27258,7 +27258,8 @@
       "records": [
         "R-2220",
         "R-2221",
-        "R-2222"
+        "R-2222",
+        "R-2223"
       ]
     },
     {
@@ -47767,6 +47768,19 @@
       "commits": [
         "eff1515f",
         "c7fa9ee5"
+      ]
+    },
+    {
+      "id": "R-2223",
+      "date": "2026-12-02",
+      "time": "11:50",
+      "timeFrom": "recorded",
+      "title": "Fixed: a mirrored tree's sun shadow flipped every other frame in keyed frames (K_SKIP left the scale a per-row pass reads unwritten)",
+      "verdict": "kept",
+      "text": "**Fixed: a mirrored tree's sun shadow flipped every other frame in keyed frames (f2fb6565).** The owner's report\n(2026-12-01): in Predator `?light3d=1` the trees' shadows \"vibrate\", mirrored trees' most, with the sun moving.\n\n- **Found by film, bisected:** films at the owner's spot (`cam=6394,3332&zoom=1.8`, the demos menu at 1920 wide, the\n  installed Chrome on the GTX 1650, WebGL), a count of pixels that change and come back in three frames. A sunrise with\n  steady fires: 188 one-frame jumps in 1 000 frames; `?packGpuSprites=preRender&sortSprites=preRender` 0; keyed without\n  self-shadow 105; the sun pinned (`hour=7`) 6 (noise); `?posesByRow=0` 18. Ruled out on the way, by a per-frame log in\n  Pixi: the sun map refits (11 in 25 s), keyed against full caster rows (keyed in 1 475 of 1 479 frames), the lamps'\n  tiles, the bonfire's flickering radius (883..1 273 px, past its shadowRange 400).\n- **Cause:** E-312 step 2 (K_SKIP) leaves an unmarked keyed sprite row's alpha, scale, tint and anchor unwritten in the\n  queue, as if only Pixi's statics texture (by key) read them. Two per-row passes read them by queue row:\n  `gpuPack.c casters_keyed_scan` takes a caster's own frame's mirror from the scale's sign (DX-GPUANIM phase 4; the\n  trees, one view each, take their own frame), and `opaque_keyed_rows` takes the opaque rows by alpha and their cover by\n  scale. A queue row holds another sprite from one frame to the next (the y-sort), so those columns held whatever sprite\n  that buffer last put there. The sun's keyed caster rows gave 48 of the 93 trees in view a mirrored frame on the first\n  frame (every row marked) and 0 to 10 after, by buffer.\n- **Fix:** `preRenderEmit.c sprite_row` writes alpha, scale x and scale y on every row; tint and anchor stay unwritten\n  when unmarked. The same film: 188 jumps -> 0, and 48 of 93 trees mirrored in all 1 404 frames. The owner's own film\n  (`cycle.mp4`, three jumps of up to 88 000 px at sunrise): 1 left of 1 700 px at night, near a lamp or a person (not\n  looked into). `preRenderEmitWasm.test.js`: under K_SKIP every row's alpha and scales are the sprite's (fails on the old\n  kernel). test:node 3 970 / 0, test:demos 156 / 0.\n- **Not measured:** the cost, three float stores a sprite row on keyed frames (pre-render's emit): the next keyed sitting\n  reads pre-render's STEP_MS. Main has the same code (K_SKIP and casters_keyed_scan): not ported yet.\n- **Tool:** `tests/bench/stressScenes/flippedTreesSunScene.js` (the bench's trees, half mirrored, a moving sun,\n  `?lamps=N`); it did not show the bug (no y-sort churn: nothing moves, so no row changes hands). Engine trap found there:\n  a scene lit by the sun alone gets no lighting unless some class has a LightEmitter (pixiWorker reads\n  componentData.LightEmitter).",
+      "commits": [
+        "f2fb6565",
+        "13a2aa10"
       ]
     }
   ],
