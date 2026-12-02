@@ -27260,7 +27260,8 @@
         "R-2221",
         "R-2222",
         "R-2223",
-        "R-2224"
+        "R-2224",
+        "R-2225"
       ]
     },
     {
@@ -47798,6 +47799,18 @@
         "714f3b56",
         "fce2478f",
         "337b3eae"
+      ]
+    },
+    {
+      "id": "R-2225",
+      "date": "2026-12-02",
+      "time": "13:40",
+      "timeFrom": "recorded",
+      "title": "Step 1(c), the simple design: pre-render runs the keyed kernel (no held words), Pixi uploads; churn, typical, still on both GPUs",
+      "verdict": "mixed",
+      "text": "DX-ONEPATH step 1(c), the simple design (owner, 2026-12-02; 38e92298, 16d1c51a): with `packGpuSprites: 'preRender'`\npre-render runs the keyed kernel's _all forms (no held words: every row marked since Pixi's DRAWN and every keyless row\nlisted) into its GPU queue buffers, and Pixi uploads them (statics always scattered, every row's pose, no SAME frames).\nOne build a side (`runPredatorAbab --vs HEAD --full-rev --pool --pairs 2`, 10 s warm-up, 10 s windows), A =\n`?pack=preRender`, B = Pixi's pack (the default), keyedPackStressScene 150 000; STEP_MS − WAIT_MS, both pairs (A / B),\nGTX 1650 (installed Chrome) and Radeon (Playwright's Chromium), 13:30-13:40:\n- churn (`churn=0.5`): Pixi 2.46 / 3.66, 2.26 / 3.33 (GTX: −1.1 ms); 4.70 / 3.64, 4.96 / 3.73 (Radeon: +1.1 ms).\n  Pre-render 8.20 / 6.43, 8.10 / 6.17 (+1.85 ms); 9.93 / 7.56, 10.11 / 8.23 (+2.1 ms).\n- typical: Pixi 1.40 / 1.65, 1.32 / 1.67 (−0.3 ms); 1.47 / 1.53, 1.43 / 1.57 (−0.1 ms). Pre-render 7.14 / 6.40,\n  6.55 / 5.62 (+0.8 ms); 6.93 / 5.94, 6.73 / 5.97 (+0.9 ms).\n- still (`moving=0&churn=0`): Pixi 1.41 / 0.26, 1.49 / 0.27; 1.64 / 0.27, 1.67 / 0.28 (+1.2 / +1.4 ms: every row's\n  pose up every frame, no SAME frame). Pre-render 3.18 / 2.89, 3.16 / 2.78; 3.14 / 2.79, 3.19 / 2.83 (+0.35 ms).\nDrawn 59.7-60.1 fps every run. Old numbers for reference (R-2222): churn Pixi keyed 3.83 / 3.38 against pre-render's old\npack 2.14 / 2.17. Pictures: dxCaptureScene --gbuf, Pixi's pack against ?pack=preRender, 0 texels on the GTX (WebGL,\nWebGPU) and the Radeon (WebGL); keyedFramesProbe: keyed by row, no warning.\nVerdict: mixed; the knob moves the pack's work to pre-render (+0.35 to +2.1 ms there), frees Pixi on the GTX in churn\n(−1.1 ms) and typical, but costs Pixi more in still (whole poses, no SAME) and in the Radeon's churn (75 000 scattered\nrecords a frame against its dense rewrite; not traced). The exact design that keeps those is E-592.",
+      "commits": [
+        "38e92298 16d1c51a"
       ]
     }
   ],
