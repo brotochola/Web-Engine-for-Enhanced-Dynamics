@@ -445,7 +445,9 @@ export function autoRestoreSave(scene, query, roots, remake = false) {
     console.warn(`--restore auto: the trees read save formats ${formats.join(', ')}: fresh battles, no save`);
     return null;
   }
-  const key = createHash('sha1').update(`${scene.path}|${scene.exportName}|${query}|format ${formats[0]}`).digest('hex').slice(0, 12);
+  // "sprite names": saves made since b8223c71 hold their sprites' names and survive a re-baked atlas; the ones before
+  // held raw atlas ids, which 6b000fce's re-baked Predator atlas pointed at other sprites (no trees, houses as squares).
+  const key = createHash('sha1').update(`${scene.path}|${scene.exportName}|${query}|format ${formats[0]}|sprite names`).digest('hex').slice(0, 12);
   const file = path.join(repoRoot, 'tests/results/restore', `${scene.key}-${key}.weedsave`);
   if (remake || !fs.existsSync(file)) {
     console.log(`--restore auto: making ${file} (${scene.exportName} after ${AUTO_SAVE_SECONDS} s, query "${query}")`);
