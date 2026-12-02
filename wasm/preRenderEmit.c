@@ -106,7 +106,8 @@ enum {
      otherwise be lost, its statics never sent. */
   K_CHANGE, D_CHANGE, LF_CHANGE, K_FRAME, K_SINCE,
   /* E-312 step 2: 1 when nothing reads an unmarked keyed sprite row's statics this frame (a value): the emit leaves its
-     alpha, scale, tint and anchor unwritten (Pixi's statics texture holds them by key). */
+     tint and anchor unwritten (Pixi's statics texture holds them by key). Its alpha and scale it writes every frame: the
+     per-row passes read them (sprite_row). */
   K_SKIP,
   /* DX-GLOWRADIUS: the glow rows' halo radius (LightEmitter.glowRadius, px; 0: 0.85 of the light's radius). */
   L_GLOW_RADIUS,
@@ -715,10 +716,15 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
   queue_shadow_k(e, out, idx, all);
   const uint32_t rx = e->sRepeatX[idx];
   const uint32_t ry = e->sRepeatY[idx];
-  /* E-312 step 2: an unmarked keyed row's statics are read by no one when K_SKIP says so: they stay unwritten. The
-     same test marks the key below (a change after K_SINCE, every row while K_SINCE is 0, a repeating sprite). */
+  /* E-312 step 2: an unmarked keyed row's tint and anchor are read by no one when K_SKIP says so: they stay unwritten.
+     The same test marks the key below (a change after K_SINCE, every row while K_SINCE is 0, a repeating sprite). Its
+     alpha and scale are written every frame: the GPU queue's per-row passes read them by queue row, which holds another
+     entity from one frame to the next (the sun's and the lamps' keyed casters take a frame's mirror from the scale's
+     sign: gpuPack.c casters_keyed_scan; the opaque pass takes the opaque rows by alpha and their cover by scale:
+     opaque_keyed_rows). Left unwritten they held whatever sprite this buffer last put in that row: a mirrored tree's
+     sun shadow came out unmirrored in one buffer and mirrored in the other, every other frame. */
   const int statics = !e->kSkip || !HAS(kc) || changed || e->kAll || kc[0] > e->kSince || rx != 0 || ry != 0;
-  if (statics) e->qAlpha[out] = e->sAlpha[idx];
+  e->qAlpha[out] = e->sAlpha[idx];
   if (rx != 0 || ry != 0) {
     e->tiled = 1;
     if (HAS(e->qRepeatX)) e->qRepeatX[out] = (uint16_t)rx;
@@ -751,9 +757,9 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
     e->qRotC[out] = rc;
     e->qRotS[out] = rs;
   }
+  e->qScaleX[out] = e->sScaleX[idx];
+  e->qScaleY[out] = e->sScaleY[idx];
   if (statics) {
-    e->qScaleX[out] = e->sScaleX[idx];
-    e->qScaleY[out] = e->sScaleY[idx];
     e->qTint[out] = e->sTint[idx];
     e->qAnchorX[out] = e->sAnchorX[idx];
     e->qAnchorY[out] = e->sAnchorY[idx];

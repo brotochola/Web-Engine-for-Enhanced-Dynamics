@@ -4418,7 +4418,8 @@ class PreRenderWorker extends AbstractWorker {
                 persistBuf = -1;
             }
             this._keyedAllMarked = keySince === 0;
-            // E-312 step 2: an unmarked row's statics stay unwritten when nothing reads them: Pixi draws keyed (from its
+            // E-312 step 2: an unmarked row's tint and anchor stay unwritten when nothing reads them (its alpha and scale
+            // go every frame: the keyed casters and the opaque pass read them by queue row, preRenderEmit.c sprite_row): Pixi draws keyed (from its
             // texture) and has not asked for every row's (FULL), sends texture-only rows as texture updates, and packs
             // the sprites itself; the sun's casters, if any, went keyed last frame and still may.
             keySkip = keySince > 0 && this._keyedTexUpdates

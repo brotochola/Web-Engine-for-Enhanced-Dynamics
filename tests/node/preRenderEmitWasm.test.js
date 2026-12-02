@@ -931,10 +931,13 @@ test('E-312: after a queue frame Pixi did not draw, the next emit marks the chan
   checkKeys(k, n, 'frame 4', st);
 });
 
-// E-312 step 2: told nothing reads them (K_SKIP), the emit leaves an unmarked keyed sprite row's six statics (alpha,
-// scale, tint, anchor) unwritten and writes everything else; a marked row (a change after K_SINCE, a repeating sprite)
-// gets them all. Pixi's texture, built from the marked rows alone, still holds every row's statics the frame after.
-test('E-312 step 2: with K_SKIP the emit writes the statics of marked keyed rows only', async () => {
+// E-312 step 2: told nothing reads them (K_SKIP), the emit leaves an unmarked keyed sprite row's tint and anchor
+// unwritten and writes everything else; a marked row (a change after K_SINCE, a repeating sprite) gets them all. Pixi's
+// texture, built from the marked rows alone, still holds every row's statics the frame after. Alpha and scale go on
+// every row, marked or not: the keyed casters' scan (a frame's mirror from the scale's sign) and the opaque pass (alpha,
+// cover) read them by queue row, which holds another sprite from one frame to the next (Predator ?light3d=1: a mirrored
+// tree's sun shadow drawn unmirrored every other frame, from the scale the other sprite left in that buffer's row).
+test('E-312 step 2: with K_SKIP the emit writes tint and anchor of marked keyed rows only, alpha and scale of every row', async () => {
   const k = await setup({ ySort: true, keyed: true });
   const { worker: w, b, source, count, maxItems } = k;
   const n = Math.min(count, maxItems);
@@ -949,9 +952,11 @@ test('E-312 step 2: with K_SKIP the emit writes the statics of marked keyed rows
     assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
   };
   // The first frame (K_SINCE 0) marks every row, so it skips none even when told to.
-  const skipped = ['renderQueueAlpha', 'renderQueueScaleX', 'renderQueueScaleY', 'renderQueueTint', 'renderQueueAnchorX', 'renderQueueAnchorY'];
+  const skipped = ['renderQueueTint', 'renderQueueAnchorX', 'renderQueueAnchorY'];
+  const everyRow = [['renderQueueAlpha', 'alpha'], ['renderQueueScaleX', 'scaleX'], ['renderQueueScaleY', 'scaleY']];
   const scramble = () => {
     for (const c of skipped) w[c].fill(c === 'renderQueueTint' ? 0xdeadbeef : -12345.5, 0, n);
+    for (const [c] of everyRow) w[c].fill(-12345.5, 0, n);
   };
   scramble();
   emitAt(1, 0, true);
@@ -978,7 +983,10 @@ test('E-312 step 2: with K_SKIP the emit writes the statics of marked keyed rows
     const full = keys[r] >= KEY_CHANGED && (keys[r] & KEY_TEX_ONLY) === 0;
     const repeating = w.renderQueueRepeatX[r] !== 0 || w.renderQueueRepeatY[r] !== 0;
     if (changed.has(e) || repeating) assert.ok(full, `row ${r}: changed or repeating, marked`);
-    const untouched = w.renderQueueTint[r] === 0xdeadbeef && w.renderQueueAlpha[r] === -12345.5;
+    const untouched = w.renderQueueTint[r] === 0xdeadbeef && w.renderQueueAnchorX[r] === -12345.5;
+    for (const [c, column] of everyRow) {
+      assert.equal(w[c][r], Math.fround(SpriteRenderer[column][e]), `row ${r}: ${c} written, marked or not`);
+    }
     if (full) {
       assert.ok(!untouched, `row ${r}: marked, its statics written`);
       assert.equal(w.renderQueueAlpha[r], SpriteRenderer.alpha[e], `row ${r}: its alpha`);
