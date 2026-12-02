@@ -80,6 +80,17 @@ export const GPU_FLAG_CASTER_OWN = 32;
  * row carries its turn (rotC, rotS) in its last two floats, where a sprite's has its shadow offsets.
  */
 export const GPU_FLAG_PIECE_CASTERS = 64;
+/**
+ * DX-ONEPATH step 1(c): the sprite region holds a keyed frame pre-render packed (preRender.packGpuSprites 'preRender',
+ * gpuPackClient.packKeyedAllWasm): GPU_HDR_SPRITE instances, each one's queue row (a u32, GPU_FLAG_KEYED_ROWS) or pose at
+ * spritePose and its slot at spriteSlots, and GPU_HDR_IXUP updates and GPU_HDR_IXUP_TEX texture updates (every row marked
+ * since the keyed header's SINCE for this buffer, and every row without a key) in spriteIxUpdates and
+ * spriteIxTexUpdates. With GPU_FLAG_GBUF the instances' G-buffer words are in spriteGbuf; with GPU_FLAG_GBUF_STATICS
+ * they ride in the slots' statics.
+ */
+export const GPU_FLAG_KEYED = 128;
+export const GPU_FLAG_KEYED_ROWS = 256;
+export const GPU_FLAG_GBUF_STATICS = 512;
 export const PIECE_CAST_LAYER0 = 65537;
 export const PIECE_CAST_ROOT_STEP = 256;
 /**
@@ -154,8 +165,10 @@ function align4(n) {
  * @param {number} maxSprites
  * @param {object} [lighting]
  * @param {boolean} [indexedSprites] E-162: room for indexed frames (rendererBackend.indexedSpritesEnabled)
+ * @param {boolean} [keyedPack] DX-ONEPATH step 1(c): pre-render runs the keyed pack (rendererBackend.preRenderKeyedPack):
+ *   the update lists hold an update and a texture update a row (every row marked since Pixi's last keyed frame)
  */
-export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false) {
+export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false, keyedPack = false) {
   const sprites = Math.max(1, maxSprites | 0);
   const lightsOn = !!(lighting && lighting.enabled);
   const shadowOn = !!(lighting && lighting.shadows);
@@ -184,7 +197,8 @@ export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false) {
     maxGbuf: lightsOn ? sprites : 0,
     indexedSprites: !!indexedSprites,
     // E-514: an indexed frame's lists of the statics rows that changed.
-    maxIndexedUpdates: indexedSprites ? gpuIndexedUpdateRows(sprites) : 0,
+    maxIndexedUpdates: keyedPack ? sprites : indexedSprites ? gpuIndexedUpdateRows(sprites) : 0,
+    keyedPack: !!keyedPack,
   };
 }
 

@@ -56,6 +56,7 @@ import { computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../render/gpuQueueLayout.js';
 import {
   SORT_SPRITES_PIXI, SORT_SPRITES_PRERENDER, assertKeyedStaticsFit, indexedSpritesEnabled, keyedSpritesEnabled, keyedStaticsNeed,
+  preRenderKeyedPack,
   textureSideMax, ySortEnabled,
 } from '../render/rendererBackend.js';
 import { resetFreeList, resetEntity } from './atomicFreeList.js';
@@ -652,9 +653,11 @@ export function renderQueueMemorySpec(scene) {
   initializeSceneLayers(scene);
   const maxVisibleRenderables = resolveMaxVisibleRenderables(scene);
   // E-162: room for indexed frames where pre-render sorts the sprites (the painter whose order they follow).
-  const indexed = ySortEnabled(config.renderer?.ySort) && config.preRender?.sortSprites === SORT_SPRITES_PRERENDER
-    && indexedSpritesEnabled(config.renderer, maxVisibleRenderables, scene.gpuLimits ?? null);
-  const gpuCaps = gpuQueueCaps(maxVisibleRenderables, config.lighting, indexed);
+  // DX-ONEPATH step 1(c): and wherever pre-render runs the keyed pack (its slots there, an update a row).
+  const keyedPack = Boolean((scene.componentPools || {}).SpriteRenderer?.ComponentClass) && preRenderKeyedPack(config);
+  const indexed = keyedPack || (ySortEnabled(config.renderer?.ySort) && config.preRender?.sortSprites === SORT_SPRITES_PRERENDER
+    && indexedSpritesEnabled(config.renderer, maxVisibleRenderables, scene.gpuLimits ?? null));
+  const gpuCaps = gpuQueueCaps(maxVisibleRenderables, config.lighting, indexed, keyedPack);
   const emit = emitBlocks(scene);
   // E-114: the shadow stamp's scratch, sized by the sun casters' cap and the lighting config.
   const lighting = config.lighting || {};
@@ -673,7 +676,9 @@ export function renderQueueMemorySpec(scene) {
     : null;
   // W9d: Pixi packs the sprite rows itself (packGpuSprites 'pixi'), with the pack kernel, on rows of its own in this
   // memory, 15 floats a row.
-  const pixiPack = config.preRender?.packGpuSprites === 'pixi';
+  // DX-ONEPATH step 1(c): and where pre-render runs the keyed pack, so Pixi's keyed batch is made as it is where Pixi packs
+  // (the opaque pass's rows and tables go in those rows).
+  const pixiPack = config.preRender?.packGpuSprites === 'pixi' || keyedPack;
   // W4b: Transform (its state block and, without physics, its pose) and Collider too, next to the emit's
   // SpriteRenderer, so the sprite collect kernel reads every column there. With physics the pose is in Box2D's
   // heap, so these blocks, RigidBody's and the published pose buffers go only in Box2D's block (Phase 4).

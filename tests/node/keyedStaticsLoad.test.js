@@ -100,10 +100,14 @@ test('the queue counts only the entities that can glow, so a lit scene of many p
   assert.doesNotThrow(() => renderQueueMemorySpec(s));
 });
 
-test('a scene that does not key its sprites (pre-render packs) never needs the table', () => {
+test('a scene that does not key its sprites (renderer.indexedSprites false) never needs the table', () => {
   const s = scene({ entities: 1100000, decorations: 1000000 });
-  s.config.preRender.packGpuSprites = 'preRender';
+  s.config.renderer.indexedSprites = false;
   assert.doesNotThrow(() => renderQueueMemorySpec(s));
+  // DX-ONEPATH step 1(c): pre-render's pack keys them too (the same table, pre-render running the keyed kernel).
+  const pre = scene({ entities: 1100000, decorations: 1000000 });
+  pre.config.preRender.packGpuSprites = 'preRender';
+  assert.throws(() => renderQueueMemorySpec(pre), /need 4 200 000 rows in the keyed statics table/);
 });
 
 test('a scene within the portable limits never asks the GPU; one past them asks, and its limits decide', async () => {
@@ -135,13 +139,13 @@ test('a scene within the portable limits never asks the GPU; one past them asks,
   assert.throws(() => renderQueueMemorySpec(gl), /portable limits/);
   // Not keyed and not indexed: no rows, no probe.
   const none = scene({ entities: 3000000 });
-  none.config.preRender.packGpuSprites = 'preRender';
+  none.config.renderer.indexedSprites = false;
   assert.equal(staticsRowsNeeded(none), 0);
-  // Pre-render's indexed frames need the queue's rows alone.
-  const indexed = scene({ entities: 3000000 });
-  indexed.config.preRender = { packGpuSprites: 'preRender', sortSprites: 'preRender' };
-  indexed.config.renderer.ySort = true;
-  assert.equal(staticsRowsNeeded(indexed), 3000000);
+  // DX-ONEPATH step 1(c): where pre-render packs and sorts, its frames are keyed: the keyed table's rows.
+  const pre = scene({ entities: 3000000 });
+  pre.config.preRender = { packGpuSprites: 'preRender', sortSprites: 'preRender' };
+  pre.config.renderer.ySort = true;
+  assert.equal(staticsRowsNeeded(pre), 6000000);
 });
 
 test('lighting.maxLights: null takes every light the scene holds, up to the texture side; past it the GPU is asked', async () => {

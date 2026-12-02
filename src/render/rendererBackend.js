@@ -355,8 +355,9 @@ export function indexedSpritesEnabled(renderer, maxSprites, limits = null) {
 
 /**
  * E-177: whether Pixi draws the main sprites as keyed frames (their statics kept by entity on the GPU, the changed
- * ones scattered there: a draw into a texture on WebGL, a compute pass over a storage buffer on WebGPU, E-187): where
- * Pixi packs them (preRender.packGpuSprites 'pixi'), unless renderer.indexedSprites is false. The table's size is a load
+ * ones scattered there: a draw into a texture on WebGL, a compute pass over a storage buffer on WebGPU, E-187), unless
+ * renderer.indexedSprites is false. DX-ONEPATH step 1(c): whichever worker packs them (preRender.packGpuSprites 'pixi',
+ * or 'preRender': pre-render runs the same keyed kernel and Pixi uploads what it wrote). The table's size is a load
  * error when it does not fit (assertKeyedStaticsFit), never a reason to draw split.
  * @param {object} [config] the scene's config
  * @returns {boolean}
@@ -364,7 +365,18 @@ export function indexedSpritesEnabled(renderer, maxSprites, limits = null) {
 export function keyedSpritesEnabled(config) {
   const renderer = config?.renderer;
   if (!renderer || renderer.indexedSprites === false) return false;
-  return config.preRender?.packGpuSprites === 'pixi';
+  const pack = config.preRender?.packGpuSprites;
+  return pack === 'pixi' || pack === 'preRender';
+}
+
+/**
+ * DX-ONEPATH step 1(c): whether pre-render runs the keyed pack (keyed frames, preRender.packGpuSprites 'preRender'): its
+ * GPU queue buffers then hold each frame's keyed rows, slots and updates, with room for an update a row.
+ * @param {object} [config] the scene's config
+ * @returns {boolean}
+ */
+export function preRenderKeyedPack(config) {
+  return keyedSpritesEnabled(config) && config.preRender.packGpuSprites === 'preRender';
 }
 
 export function pixiRendererTypeName(type, RendererType) {

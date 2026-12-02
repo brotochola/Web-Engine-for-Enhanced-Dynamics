@@ -66,7 +66,7 @@ import {
 } from './spriteIndexed.js';
 import { ANIM_PIECE, ANIM_RECORD } from './animRecord.js';
 import { GBUF_FOOT_NONE } from './gbufWord.js';
-import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../util/wasmMemoryMap.js';
+import { PIXI_KEYED_FORM, PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../util/wasmMemoryMap.js';
 
 /** Compact instance floats: xy, scale, anchor, rotCS, depth, packedARGB, texId, tileInv, tileOff.
  *  tileInv sign: + WORLD (1/period), - LOCAL (worldVis/period), 0 stretch. tileOff is UV 0..1.
@@ -830,6 +830,12 @@ export class InstancedSpriteBatch {
     this.keyedFrame = 0;
     this.keyedBuffer = 0;
     this._keyDrawn = 0;
+    // DX-ONEPATH step 1(c): a batch made says its statics are new (DRAWN 0: pre-render marks every row) and how it draws
+    // its keyed frames (FORM), which pre-render packs them in where it runs the keyed pack.
+    if (this.keyed) {
+      Atomics.store(this._keyHeader, PIXI_KEYED_HEADER.DRAWN, 0);
+      Atomics.store(this._keyHeader, PIXI_KEYED_HEADER.FORM, this.posesByRow ? PIXI_KEYED_FORM.ROWS : PIXI_KEYED_FORM.POSES);
+    }
     // The keyed frames in a row whose updates outweighed their saving, and the split frames left of a pause.
     this._keyLosses = 0;
     this._keyPause = 0;
@@ -2375,12 +2381,16 @@ export class InstancedSpriteBatch {
    * keyed frame drawn by its pose stream (the rows the draw slots alone, the queue rows read through the pack's index
    * list), whose program reads that ring slot's slot and pose streams. DX-GPUANIM phase 6: on WebGPU a by-row frame's
    * slots name their queue rows in the row stream (`byRow`), whose slots are instances (a piece root's are left out).
+   * DX-ONEPATH step 1(c): `rows`, `slots` and `indexByte` the frame's (pre-render's keyed frames carry their own).
    * @param {number} n
    * @param {object} q
    * @param {object} ctx
    * @param {boolean} [byRow]
+   * @param {Float32Array} [rows]
+   * @param {Float32Array} [slots]
+   * @param {number} [indexByte]
    */
-  _commitOpaqueRows(n, q, ctx, byRow = false) {
+  _commitOpaqueRows(n, q, ctx, byRow = false, rows = this._sharedPose, slots = this._sharedSlots, indexByte = this._keyedPack.indexByte) {
     if (n <= 0 || !this._opAllowed || this.mesh.blendMode !== 'normal' || this._opRowShader === null) {
       this.dropOpaquePass();
       return;
@@ -2391,9 +2401,9 @@ export class InstancedSpriteBatch {
       || Math.abs(n - this._opCoverRows) * 8 > this._opCoverRows;
     const gpu = this._useWebGpu;
     const m = gpu
-      ? opaqueKeyedSlotsWasm(this._gpuPack, q, this._keyedPack.indexByte, n, this._opTexels, this._opArea, OPAQUE_FRAME_MASK,
-        this._sharedTables, this._sharedOpaque, recheck ? this._opCover : null, byRow ? this._sharedPose : null)
-      : opaqueKeyedRowsWasm(this._gpuPack, q, this._sharedPose, this._sharedSlots, n, this._opTexels, this._opArea,
+      ? opaqueKeyedSlotsWasm(this._gpuPack, q, indexByte, n, this._opTexels, this._opArea, OPAQUE_FRAME_MASK,
+        this._sharedTables, this._sharedOpaque, recheck ? this._opCover : null, byRow ? rows : null)
+      : opaqueKeyedRowsWasm(this._gpuPack, q, rows, slots, n, this._opTexels, this._opArea,
         OPAQUE_FRAME_MASK, this._sharedTables, this._sharedOpaque, recheck ? this._opCover : null);
     if (recheck) {
       this._opCoverFrames = OPAQUE_RECHECK_FRAMES;
@@ -2912,6 +2922,72 @@ export class InstancedSpriteBatch {
     // (E-569) in a batch that draws none by row (E-567: the pass's keyed program reads one layout), not on WebGL.
     if (this.opaqueOn && (byRow || (this._useWebGpu && !this.posesByRow))) this._commitOpaqueRows(drawn, q, ctx, byRow);
     else this.dropOpaquePass();
+    return drawn;
+  }
+
+  /**
+   * DX-ONEPATH step 1(c): a keyed frame pre-render packed (preRender.packGpuSprites 'preRender', gpuPackClient
+   * packKeyedAllWasm), from its GPU queue buffer `src` (createGpuQueueViews'): `count` instances' queue rows (`byRow`) or
+   * poses at spritePose and their slots at spriteSlots, `updates` updates and `texUpdates` texture updates at
+   * spriteIxUpdates and spriteIxTexUpdates (every row marked since the keyed header's SINCE for this buffer, and every row
+   * without a key). Uploaded as it is: the stream and the slots, the statics scattered (pre-render keeps no copy of them
+   * for a dense rewrite), every queue row's pose (_uploadPoseRows). No pack, no pose diff, no SAME frames, no pause and no
+   * FULL. The marks count from the frame this batch last drew keyed, so a queue frame it skipped, or a value changed and
+   * changed back across frames in flight, ends with the statics the queue's. A frame it cannot take (its marks count from
+   * past the frame its statics hold: its first frames; another form than its own) keeps the frame before on screen
+   * (pieceFrameRows -1) and moves nothing in the header. `q` is the queue (its poses, alphas and textures), `depthDenom`
+   * the painter's depth step's (the opaque pass's).
+   * @returns {number} the instances drawn
+   */
+  commitKeyed(q, src, count, updates, texUpdates, byRow, depthDenom) {
+    this.gbufPacked = false;
+    this.gbufInStatics = false;
+    this.pieceFrameRows = 0;
+    const H = this._keyHeader;
+    const buf = this.keyedBuffer & 1;
+    const frame = this.keyedFrame >>> 0;
+    const since = Atomics.load(H, PIXI_KEYED_HEADER.SINCE0 + buf) >>> 0;
+    if (!this.keyed || byRow !== this.posesByRow || since > this._keyDrawn) {
+      this.pieceFrameRows = -1;
+      return this.geometry.instanceCount | 0;
+    }
+    const n = count < this.capacity ? count : this.capacity;
+    if (n > 0) {
+      this.copyIn(this.data, src.spritePose, byRow ? n : n * SPLIT_POSE_FLOATS);
+      this.copyIn(this._slotData, src.spriteSlots, n * GPU_INDEXED_SLOT_FLOATS);
+      this._slotsVersion++;
+      this._rowsVersion++;
+    }
+    if (updates > 0) this.copyIn(this._keyUpdates, src.spriteIxUpdates, updates * GPU_KEYED_ROW_WORDS);
+    if (texUpdates > 0) this.copyIn(this._keyTexUpdates, src.spriteIxTexUpdates, texUpdates * GPU_KEYED_TEX_WORDS);
+    // E-549: the statics' CPU copy where a texture can cast columns (_commitKeyedStatics' rule).
+    if (this._staticsMirror.length > 0 && this._columnTexCount !== 0) this._mirrorKeyedStatics(updates, texUpdates);
+    if (updates > 0 || texUpdates > 0) {
+      this._statics.scatter(
+        this._staticsSource, this._keyUpdates, updates, STATICS_TEX_ROW * STATICS_TEXELS_PER_ROW, this._staticsHeight,
+        this._keyTexUpdates, texUpdates,
+      );
+      this.keyedCounts.staticsScattered++;
+    }
+    // The statics hold this queue frame now; pre-render marks from it on.
+    if (frame > this._keyDrawn) {
+      this._keyDrawn = frame;
+      Atomics.store(H, PIXI_KEYED_HEADER.DRAWN, frame);
+    }
+    if (this.keyedCasters) Atomics.store(H, PIXI_KEYED_HEADER.LIVE, frame);
+    // N-202: every queue row's pose (a list's rows reach past its length).
+    if (byRow && n > 0) this._uploadPoseRows(q, q.count | 0);
+    this._sameMask = 0;
+    this._keyStreamValid = false;
+    const drawn = byRow ? this._finishUpload(n, 4, 'rows') : this._finishUpload(n, SPLIT_POSE_FLOATS * 4, true);
+    // E-448: the opaque pass over a frame drawn by queue row, its rows and slots this buffer's.
+    if (this.opaqueOn && byRow) {
+      const ctx = this._uploadCtx;
+      ctx.depthDenom = depthDenom;
+      this._commitOpaqueRows(drawn, q, ctx, true, src.spritePose, src.spriteSlots, 0);
+    } else {
+      this.dropOpaquePass();
+    }
     return drawn;
   }
 

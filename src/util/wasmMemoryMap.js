@@ -511,12 +511,17 @@ export const PIXI_KEYED_HELD_BYTES = 48;
 // two before the one in that buffer when the buffer holds exactly what it held then (its rows, their order, poses, keys
 // and the other words Pixi's keyed pack reads: pre-render's collect and persist walk compare each word they write), else
 // 0; Pixi keeps its keyed frame (no pack, no pose diff) when it knows that frame's content is the one its GPU holds.
+// DX-ONEPATH step 1(c): FORM, how Pixi's keyed batch draws its frames (PIXI_KEYED_FORM: by queue row, or by pose stream;
+// 0 before it is made), which pre-render packs them in where it runs the keyed pack (preRender.packGpuSprites
+// 'preRender'). A batch made stores it and DRAWN 0 (its statics are new).
 export const PIXI_KEYED_HEADER = Object.freeze({
   LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, FULL: 4, COMPLETE0: 5, COMPLETE1: 6, PIECES: 7, ROOTS0: 8, ROOTS1: 9, SAME0: 10,
-  SAME1: 11,
+  SAME1: 11, FORM: 12,
 });
 /** The header's words, the view each worker takes of its line. */
-export const PIXI_KEYED_HEADER_WORDS = 12;
+export const PIXI_KEYED_HEADER_WORDS = 13;
+/** DX-ONEPATH step 1(c): the keyed header's FORM: Pixi's keyed frames drawn by queue row (E-201), or by their pose stream. */
+export const PIXI_KEYED_FORM = Object.freeze({ ROWS: 1, POSES: 2 });
 
 /**
  * The navigation memory (W14 `navFlowfield.wasm`, created by navigationMemory.js). NavGrid reads its
