@@ -4464,7 +4464,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       this._groundScaleY = cameraFloorScaleY(this.config);
       this._groundInvScaleY = 1 / this._groundScaleY;
       this.lighting.visibleLightsData = data.buffers.visibleLightsData
-        ? new Uint16Array(data.buffers.visibleLightsData)
+        ? new Uint32Array(data.buffers.visibleLightsData)
         : null;
       this.lightingResolution = lightingConfig.resolution || 1.0;
       // DX-BARRIOS: a px of height rises the camera's heightScaleY; faces have no switch: the light pass reads the face map

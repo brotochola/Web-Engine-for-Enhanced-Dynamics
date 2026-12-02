@@ -2491,7 +2491,7 @@ class PreRenderWorker extends AbstractWorker {
         // ========================================
         // Written here, read by pixi (avoids duplicate queryActiveEntities)
         if (data.buffers?.visibleLightsData) {
-            this.visibleLightsData = new Uint16Array(data.buffers.visibleLightsData);
+            this.visibleLightsData = new Uint32Array(data.buffers.visibleLightsData);
             const lightCap = Math.max(1, this.visibleLightsData.length - 1);
             this._sortedLightEntities = new Array(lightCap);
             this._lightPersistScratch = new Array(lightCap);

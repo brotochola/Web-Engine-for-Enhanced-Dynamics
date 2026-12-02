@@ -172,7 +172,7 @@ export async function bootPreRender(scene, {
       LightEmitter: new SharedArrayBuffer(LightEmitter.getBufferSize(N)),
       LightOccluder: new SharedArrayBuffer(LightOccluder.getBufferSize(N)),
     },
-    visibleLightsData: new SharedArrayBuffer(2 + maxLights * 2),
+    visibleLightsData: new SharedArrayBuffer(4 + maxLights * 4),
   });
   const vp = { enabled: true, maxPolygonVertices: maxVerts, maxLights, ...rowBuffers(maxLights, maxVerts) };
   const fixtures = {
@@ -285,7 +285,7 @@ export async function bootPreRenderGather(scene, {
       LightOccluder: memory.buffer,
     },
     componentDataByte: { Transform: at.transform, Collider: at.collider, LightOccluder: at.lightOccluder },
-    visibleLightsData: new SharedArrayBuffer(2 + maxLights * 2),
+    visibleLightsData: new SharedArrayBuffer(4 + maxLights * 4),
   });
   const vp = { enabled: true, maxPolygonVertices: maxVerts, maxLights, ...rowBuffers(maxLights, maxVerts) };
   const fixtureData = {
