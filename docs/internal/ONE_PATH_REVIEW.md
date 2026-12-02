@@ -238,3 +238,50 @@ refuses a branch whose scenes differ from the working tree without `--full-rev`)
 R-2220 (typical `n=150000`, still `&moving=0&churn=0`, churn `&churn=0.5`, ysort `&ysort=1`, pan `&pan=1`, lit
 `n=60000&shadows=1&gbuf=1`), pieces `lpcCrowdScene characters=20000&zoom=0.05`. Pictures: dxCaptureScene with
 compareCaptures `--gbuf` (keyedPackStressScene's draw order of overlapping sprites changes between runs).
+
+## State on 2026-12-02 (afternoon)
+
+- **`lighting.maxLights` automatic** (a1816a0c): null (the default) is every light the scene holds (its LightEmitter
+  classes' pools, the Flash pool among them), capped by the GPU's largest texture side (`textureSideMax`: the GPU's own
+  when asked, else 4096 WebGL / 8192 WebGPU); `gpuLimitsForScene` (was `gpuLimitsForRows`) also asks the GPU when the
+  lights pass the portable side; a number stays as a memory override, wider than the texture a load error. The light
+  tiles' grid is laid out for the lights the frames draw (the most so far, a power of two, 32 at least), not maxLights.
+  The 12 demos that set it left it automatic (1c18fb9e): bichos 100 → 3 748, Predator 1 280 → 3 524, buenosAires
+  1 024 → 16 384 (42 516 lights, the GPU's side).
+- **Two bugs found on the way:** the visible lights' ids were a Uint16 list (a light past entity 65 535 lit from another
+  entity's place; Uint32 since 714f3b56); a full Flash pool's warning said to raise `[Flash, N]` in static entities, but
+  `lighting.maxFlashes` sizes it (classes name their key as `static poolSizeKey`).
+- **The first sitting on the merged tree** (12:09-12:25, HEAD fce2478f against fd799cb6; record R-2224): step1d's load
+  checks in a real browser, keyedFramesProbe on both GPUs (`--channel chrome` added: the GTX), R-2220's seven cases plus
+  buenosAires (WebGL, WebGPU) and Predator: every sample keyed, no split frame, no load error, no warning from the
+  engine's limits; buenosAires 16 384 with the GPU asked on both backends, Predator 3 524. R-2223's cost (3 stores a
+  keyed row) on pre-render, two pairs a GPU read as four samples of the same CPU work: typical +1.0, −1.3, +1.2, +6.8 %,
+  still +4.6, +4.8, −9.0, −1.3 %: about +1-2 %, inside two pairs' noise; the fix stays (correctness).
+- **Step1a round 2's fresh review** (0b8a54eb, c7fa9ee5, read-only): no wrong picture found; the SAME chain, the
+  frame parity, what clears the held mask, the stale merge's bounds and the kept frames' shared regions checked end to
+  end. Gaps in the tests: preRenderKeyedSame.test.js sets `_collectSame` by hand on the JS collect (production needs the
+  kernel collect), no sprite moves, DRAWN always the last frame; instancedSpriteKeyedStill.test.js never skips a queue
+  frame nor pauses, FULLs or declines before a SAME frame. To add when those files are next touched.
+- **Round 2's typical +0.2-0.35 ms and pan's +0.1 ms: noted, not chased** (owner, 2026-12-02: still below pre-render's
+  pack). The review's suspects, most likely first: C1 `_posesShifted` latches after one half-changed diff and only a
+  kept-stream diff clears it, so a typical frame takes and uploads every pose quad (instancedSpriteBatch.js
+  `_commitPoseRows`, gpuPack.c `keyed_pose_take`); C2 on WebGL the pose scatter is judged against whole texture rows,
+  so more frames scatter records; C3 `_staticsRecordHint` (a dense frame's span / 8) outlives kept frames and forces a
+  frame of sparse sends dense over its key span; C4 on WebGPU the exact key span sends more frames dense.
+
+**Step 1(c), the design** (one keyed kernel either worker runs): the pack's state already lives in the render-queue
+memory (held words, marks, pose records), so pre-render can call the same exports. What changes is what "held" means.
+Pixi's pack compares a marked row against what the GPU holds, exactly, because the same worker uploads; pre-render
+runs ahead, and Pixi may skip a queue frame. Compared against what pre-render sent, a skipped frame's updates are lost;
+compared against what the GPU held at DRAWN alone, a value that changes and changes back across two in-flight frames
+that are both drawn stays wrong. So pre-render keeps two tables: confirmed (the GPU's at DRAWN) and sent, lists a row
+marked since DRAWN when its words differ from either, and moves confirmed forward by applying, in frame order, the
+records of the frames up to the DRAWN it reads at its frame's start. Cost: a second held table and re-sends while Pixi
+lags (marks since DRAWN). The poses need the same for their diff (or go dense from pre-render). Measure as planned: A
+= `?pack=preRender` (now pre-render running the keyed kernel) against B = Pixi, churn first.
+
+**Next, in order:**
+1. A film of a moving keyed scene on both backends (filmScene.mjs, WebGL and WebGPU, `--query-a pack=preRender` against
+   keyed), before 1(c); again after it, with pre-render running the keyed kernel.
+2. Step 1(c) as above.
+3. Steps 2-6 as in the plan.
