@@ -103,6 +103,7 @@ import {
     bindPreRenderEmit,
     bumpEmitDecorationEpoch,
     setEmitGpuPieces,
+    setEmitPiecesHeld,
     setEmitKeyFrames,
     writeEmitAdobeAssets,
     writeEmitAdobeColumns,
@@ -1203,6 +1204,8 @@ const EMPTY_OWNED_IDS = new Uint32Array(0);
 /** DX-GPUANIM phase 6 step 7: the frames piece roots expand on the CPU after their shadows could not go keyed, first and most. */
 const PIECE_CAST_BACKOFF_MIN = 60;
 const PIECE_CAST_BACKOFF_MAX = 3840;
+/** DX-ONEPATH step 2: the frames in a row piece roots are held back (_holdPieceRoots) before pre-render says so. */
+const PIECES_HELD_WARN = 120;
 // Placeholders for render-queue columns until initialize() binds the real views.
 const EMPTY_F32 = new Float32Array(0);
 const EMPTY_U8 = new Uint8Array(0);
@@ -1674,6 +1677,9 @@ class PreRenderWorker extends AbstractWorker {
          */
         this._pieceCastWait = 0;
         this._pieceCastBackoff = PIECE_CAST_BACKOFF_MIN;
+        /** DX-ONEPATH step 2: the frames in a row the piece roots were held back (_holdPieceRoots), and whether it was said. */
+        this._piecesHeldFrames = 0;
+        this._piecesHeldWarned = false;
         this._gpuSunKeyed = false;
         /** E-331: whether this frame's keyed caster scan also wrote the casters' x, y and bounds for the stamp. */
         this._gpuSunScanXY = false;
@@ -4481,10 +4487,15 @@ class PreRenderWorker extends AbstractWorker {
             setEmitKeyFrames(this._emitWasm, keyFrame, keySince, keySkip);
             // DX-GPUANIM phase 6: a piece root goes as one row that Pixi expands while its entity batch can (PIECES: its clip
             // table holds this registry's piece clips) and its shadows can be cast from its layers (step 7:
-            // _piecesCastKeyed). Else the emit expands it, a row a layer.
+            // _piecesCastKeyed). Else the emit expands it, a row a layer. DX-ONEPATH step 2: a batch drawn by queue row
+            // (FORM) says its clips and registers its keyed casters at load; until both are said its roots are held back
+            // (no row), never expanded. The pose-stream form expands them (step 3 deletes both).
             const pieceClips = this._emitPieceClips;
-            setEmitGpuPieces(this._emitWasm, pieceClips > 0 && this._piecesCastKeyed()
-                && Atomics.load(keyHeader, PIXI_KEYED_HEADER.PIECES) === pieceClips);
+            const castsKeyed = pieceClips > 0 && this._piecesCastKeyed();
+            const told = Atomics.load(keyHeader, PIXI_KEYED_HEADER.PIECES) === pieceClips && this._keyedCastersTold();
+            setEmitGpuPieces(this._emitWasm, castsKeyed && told);
+            this._holdPieceRoots(pieceClips > 0 && !told
+                && Atomics.load(keyHeader, PIXI_KEYED_HEADER.FORM) === PIXI_KEYED_FORM.ROWS);
         }
         // E-557: what this frame's persist walk need not read or write (_persistKeyedHit keeps it).
         const keyFlags = keyHeader === null ? 0
@@ -5084,6 +5095,36 @@ class PreRenderWorker extends AbstractWorker {
             return false;
         }
         return !this._casterKindsOn && this._keyedCastersLive();
+    }
+
+    /**
+     * DX-ONEPATH step 2: whether Pixi said what a piece root on the GPU needs of the shadows: nothing without the sun's
+     * casters; else that its shadow maps draw keyed caster rows (the keyed header's LIVE, registered at load), which carry
+     * a root's code for Pixi to cast its layers.
+     */
+    _keyedCastersTold() {
+        const caps = this.gpuQueueCaps;
+        if (!this.shadowsEnabled || !caps || !(caps.maxSun > 0)) return true;
+        return Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.LIVE) !== 0;
+    }
+
+    /**
+     * DX-ONEPATH step 2: the entities queue's piece roots held back from this frame's emit (`held`: no row for a root,
+     * neither one Pixi expands nor its layers) or not. Pixi says its clips and registers its keyed casters at load, before
+     * the first frame, so roots held for PIECES_HELD_WARN frames in a row are said once: they are not drawn.
+     */
+    _holdPieceRoots(held) {
+        setEmitPiecesHeld(this._emitWasm, held);
+        if (!held) {
+            this._piecesHeldFrames = 0;
+            return;
+        }
+        if (++this._piecesHeldFrames !== PIECES_HELD_WARN || this._piecesHeldWarned) return;
+        this._piecesHeldWarned = true;
+        console.warn(`[PRE_RENDER] Piece characters held back for ${PIECES_HELD_WARN} frames, not drawn: Pixi's entity batch `
+            + `says ${Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.PIECES)} piece clips (this registry has `
+            + `${this._emitPieceClips})${this._keyedCastersTold() ? '' : ' and its shadow maps registered no keyed casters'}. `
+            + 'Both are said at load: this is an engine bug, report it.');
     }
 
     /**

@@ -83,6 +83,8 @@ export const EMIT_SLOTS = [
   // DX-GPUANIM phase 6: the instance counts of a keyed queue whose piece roots the GPU expands, SpriteRenderer.active and
   // the roots' last emitted records.
   'qPieces', 'sActive', 'rootKeyed',
+  // DX-ONEPATH step 2: 1 while the keyed queue's piece roots are held back (a value: setEmitPiecesHeld).
+  'piecesHeld',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -264,6 +266,8 @@ export async function bindPreRenderEmit(memory, emit) {
     // DX-GPUANIM phase 6: piece roots as one row each (setEmitGpuPieces turns it on), and their records (-1: none, a
     // scene without keyed frames or without piece components).
     gpuPieces: false,
+    // DX-ONEPATH step 2: the keyed queue's piece roots held back, no row (setEmitPiecesHeld turns it on).
+    piecesHeld: false,
     rootKeyedByte: emit.keyHeaderByte >= 0 && emit.rootKeyedByte >= 0 ? emit.rootKeyedByte : -1,
     keySkip: 0,
     texturesReady: false,
@@ -573,6 +577,8 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   if (!putSlot(b, 'qPieces', pieces ? w.renderQueuePieces : null, true)) return false;
   if (!putSlot(b, 'sActive', pieces ? SpriteRenderer.active : null, true)) return false;
   b.table[SLOT.rootKeyed] = pieces ? b.rootKeyedByte : 0;
+  // DX-ONEPATH step 2: or holds them back (no row), never both.
+  b.table[SLOT.piecesHeld] = keyed && b.piecesHeld && !pieces ? 1 : 0;
   if (!putSlot(b, 'qAnimStart', records ? w.renderQueueAnimStart : null, true)) return false;
   if (!putSlot(b, 'qAnimWord', records ? w.renderQueueAnimWord : null, true)) return false;
   // E-188: the main queue's decoration rows keyed by pool slot, where the scene laid out their records.
@@ -617,6 +623,16 @@ export function setEmitGpuFrames(b, on) {
  */
 export function setEmitGpuPieces(b, on) {
   b.gpuPieces = !!on;
+}
+
+/**
+ * DX-ONEPATH step 2: whether the keyed queue holds its piece roots back from the next emit on: no row for a root, neither
+ * one Pixi expands nor its layers (while Pixi's by-row batch has not said its clips or its keyed casters). Off with
+ * setEmitGpuPieces on.
+ * @param {boolean} on
+ */
+export function setEmitPiecesHeld(b, on) {
+  b.piecesHeld = !!on;
 }
 
 /**
