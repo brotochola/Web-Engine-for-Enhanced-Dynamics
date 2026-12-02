@@ -5,7 +5,12 @@
  * pauses (KEYED_LOSS_FRAMES) and which program the mesh draws with, a few times over the run. A check, not a timing.
  *
  *   node tests/bench/keyedFramesProbe.mjs --scene /tests/bench/stressScenes/dxCaptureScene.js \
- *     --scene-export DxCaptureScene --query backend=webgpu [--query k=v ...] [--wait-ms 4000]
+ *     --scene-export DxCaptureScene --query backend=webgpu [--query k=v ...] [--wait-ms 4000] [--channel chrome]
+ *
+ * --channel chrome: the installed Chrome (on the owner's PC it draws on the GTX 1650; Playwright's Chromium, the default,
+ * on the Radeon). The report also lists every console warning and error (page and workers), the scene's resolved
+ * lighting.maxLights and the GPU limits the page read (scene.gpuLimits: null when it did not ask), and Pixi's light
+ * tiles' layout (lightTilesFor).
  */
 import { chromium } from 'playwright';
 import path from 'node:path';
@@ -14,25 +19,30 @@ import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkSer
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const argv = process.argv.slice(2);
-const opts = { query: [], waitMs: 4000 };
+const opts = { query: [], waitMs: 4000, channel: '' };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === '--scene') opts.scene = argv[++i];
   else if (a === '--scene-export') opts.sceneExport = argv[++i];
   else if (a === '--query') opts.query.push(argv[++i]);
   else if (a === '--wait-ms') opts.waitMs = Number(argv[++i]);
+  else if (a === '--channel') opts.channel = argv[++i];
 }
 if (!opts.scene || !opts.sceneExport) throw new Error('usage: --scene <path> --scene-export <Class> [--query k=v]');
 
 const server = await createStaticBenchmarkServer(repoRoot);
-const browser = await chromium.launch({ headless: false, args: ['--mute-audio'] });
+const browser = await chromium.launch({ headless: false, args: ['--mute-audio'], ...(opts.channel ? { channel: opts.channel } : {}) });
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   const errors = [];
   page.on('pageerror', (err) => errors.push(String(err)));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(msg.text());
-  });
+  const warnings = [];
+  const onConsole = (where) => (msg) => {
+    if (msg.type() === 'error') errors.push(`${where}: ${msg.text()}`);
+    else if (msg.type() === 'warning') warnings.push(`${where}: ${msg.text()}`);
+  };
+  page.on('console', onConsole('page'));
+  page.on('worker', (w) => { if (typeof w.on === 'function') w.on('console', onConsole(`worker ${w.url().split('/').pop()}`)); });
   const params = new URLSearchParams('src=1');
   for (const pair of opts.query) {
     const [k, v = ''] = pair.split('=');
@@ -54,6 +64,8 @@ try {
         if (!b) return null;
         return {
           backend: px._useWebGpu ? 'webgpu' : 'webgl',
+          maxLights: px.maxLights,
+          lightTilesFor: px.lighting ? px.lighting.lightTilesFor : null,
           keyed: b.keyed,
           keyFrame: b._keyFrame,
           keyPause: b._keyPause,
@@ -97,7 +109,12 @@ try {
       if (s) samples.push(s);
     }
   }
-  console.log(JSON.stringify({ scene: opts.sceneExport, query: opts.query, samples, errors }, null, 1));
+  const sceneSide = await page.evaluate(() => {
+    const sc = window.scene;
+    return sc ? { maxLights: sc.config?.lighting?.maxLights ?? null, gpuLimits: sc.gpuLimits ?? null } : null;
+  }).catch(() => null);
+  const uniqueWarnings = [...new Set(warnings)];
+  console.log(JSON.stringify({ scene: opts.sceneExport, query: opts.query, channel: opts.channel || 'chromium', sceneSide, samples, errors, warnings: uniqueWarnings }, null, 1));
 } finally {
   await browser.close();
   await server.close();
