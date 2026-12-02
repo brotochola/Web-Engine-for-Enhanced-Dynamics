@@ -269,19 +269,27 @@ compareCaptures `--gbuf` (keyedPackStressScene's draw order of overlapping sprit
   so more frames scatter records; C3 `_staticsRecordHint` (a dense frame's span / 8) outlives kept frames and forces a
   frame of sparse sends dense over its key span; C4 on WebGPU the exact key span sends more frames dense.
 
-**Step 1(c), the design** (one keyed kernel either worker runs): the pack's state already lives in the render-queue
-memory (held words, marks, pose records), so pre-render can call the same exports. What changes is what "held" means.
-Pixi's pack compares a marked row against what the GPU holds, exactly, because the same worker uploads; pre-render
-runs ahead, and Pixi may skip a queue frame. Compared against what pre-render sent, a skipped frame's updates are lost;
-compared against what the GPU held at DRAWN alone, a value that changes and changes back across two in-flight frames
-that are both drawn stays wrong. So pre-render keeps two tables: confirmed (the GPU's at DRAWN) and sent, lists a row
-marked since DRAWN when its words differ from either, and moves confirmed forward by applying, in frame order, the
-records of the frames up to the DRAWN it reads at its frame's start. Cost: a second held table and re-sends while Pixi
-lags (marks since DRAWN). The poses need the same for their diff (or go dense from pre-render). Measure as planned: A
-= `?pack=preRender` (now pre-render running the keyed kernel) against B = Pixi, churn first.
+**Step 1(c), the design built** (the owner chose the simple scope, 2026-12-02; 38e92298, 16d1c51a): with
+`packGpuSprites: 'preRender'` pre-render runs the keyed kernel's _all forms (gpuPack.c `sendAll`: no held words, no
+compare) into the frame's GPU queue buffer (GPU_FLAG_KEYED): the instance stream (row words or poses), the slots, the
+G-buffer words, and as updates (room for one a row) every row the emit marked since the queue frame Pixi last drew keyed
+(DRAWN, read into SINCE) and every keyless row. Pixi skips its pack and uploads (InstancedSpriteBatch.commitKeyed): the
+stream, the statics scattered, every row's pose. The marks are cumulative since DRAWN, so a queue frame Pixi skips and a
+value changed and changed back across frames in flight end right by construction: no handshake change, no CONSUMED word.
+Given up in this mode: dense statics, the pose diff and SAME frames; there is no loss-check pause and no FULL (no split
+frame to fall to; a declined pack draws that frame split). The keyed header's FORM says how Pixi's batch draws, and a
+batch made stores DRAWN 0. Pictures 0 texels (dxCaptureScene `--gbuf`, GTX WebGL and WebGPU, Radeon WebGL). Measured
+(R-2225, STEP_MS − WAIT_MS, A = `?pack=preRender` against B = Pixi's pack, two pairs, GTX / Radeon): churn Pixi 2.36
+against 3.49 / 4.83 against 3.69, pre-render 8.15 against 6.30 / 10.02 against 7.89; typical Pixi 1.36 against 1.66 /
+1.45 against 1.55, pre-render 6.84 against 6.01 / 6.83 against 5.96; still Pixi 1.45 against 0.26 / 1.66 against 0.28,
+pre-render 3.17 against 2.83 / 3.17 against 2.81. So the knob moves the pack's work to pre-render (+0.35 to +2.1 ms) and
+frees Pixi in churn on the GTX, but costs Pixi in still (whole poses, no SAME) and in the Radeon's churn (75 000
+scattered records a frame against Pixi mode's dense rewrite; not traced).
+The exact design (held tables in pre-render, so this mode keeps the pose diff, dense statics and SAME frames) is E-592
+(pre-render's keyed pack, exact), filed for when a game uses `packGpuSprites: 'preRender'` and these costs show.
 
 **Next, in order:**
 1. A film of a moving keyed scene on both backends (filmScene.mjs, WebGL and WebGPU, `--query-a pack=preRender` against
-   keyed), before 1(c); again after it, with pre-render running the keyed kernel.
-2. Step 1(c) as above.
-3. Steps 2-6 as in the plan.
+   keyed), now with pre-render running the keyed kernel.
+2. Steps 2-6 as in the plan (step 3 deletes pre-render's split and indexed pack; its declined-frame fallback to split goes
+   with it).
