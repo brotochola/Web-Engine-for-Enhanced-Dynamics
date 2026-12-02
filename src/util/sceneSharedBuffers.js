@@ -611,6 +611,7 @@ export function staticsRowsNeeded(scene) {
       liquidFun: config.physics?.liquidFun?.enabled ? config.physics.liquidFun.maxCount | 0 : 0,
       particles: config.particle?.maxParticles | 0,
       maxSprites,
+      layerRows: customLayerRows(scene),
     });
   }
   const indexed = ySortEnabled(config.renderer?.ySort) && config.preRender?.sortSprites === SORT_SPRITES_PRERENDER
@@ -882,6 +883,18 @@ export function initializeSceneLayers(scene) {
   scene._sceneLayersReady = true;
 }
 
+/**
+ * DX-ONEPATH step 2: the custom sprite layers' queue rows together (their maxItems), the keyed statics table's slots for
+ * their keyless rows (the layers draw keyed against the entities' statics).
+ */
+function customLayerRows(scene) {
+  initializeSceneLayers(scene);
+  let rows = 0;
+  const specs = customLayerQueueSpecs();
+  for (let k = 0; k < specs.length; k++) rows += specs[k].maxItems | 0;
+  return rows;
+}
+
 /** The custom sprite layers with a render queue (initializeSceneLayers first): [{ layerId, maxItems }] in id order. */
 export function customLayerQueueSpecs() {
   const out = [];
@@ -918,6 +931,7 @@ function emitBlocks(scene) {
   if (pixiKeyed) {
     assertKeyedStaticsFit(config, {
       entities: n, decorations: maxDecorations, liquidFun: lfMax, particles: maxParticles, maxSprites,
+      layerRows: customLayerRows(scene),
     }, scene.gpuLimits ?? null);
   }
   const keyedDecorations = pixiKeyed ? maxDecorations : 0;
@@ -1072,6 +1086,8 @@ function initializeLightingAndRenderBuffers(scene) {
       rowsByte: at ? at.rowsByte : -1,
       // A y-sorted layer's painter state (painterStateLayout) in the memory, null otherwise.
       painter: at ? at.painter : null,
+      // DX-ONEPATH step 2: where the layer draws keyed, the keyed table's slot of its first keyless row; -1 otherwise.
+      keyBase: at && at.keyBase >= 0 ? at.keyBase : -1,
       maxItems,
       layerId,
       layerName: layer.name,
