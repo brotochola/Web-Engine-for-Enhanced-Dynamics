@@ -10,13 +10,14 @@ import {
 const { Scene, Camera, GameObject, SpriteRenderer, ShadowCaster, LAYER_KIND } = WEED;
 
 /**
- * The light bench's trees (height and normal maps) under a moving sun, nothing else: no people, no lamps, so a shadow
- * that changes from one frame to the next can only be the sun's map. Predator ?light3d=1's camera and lighting. Two rows
- * (green trees on top, jacarandas below), the columns alternating facing right and mirrored (scale x < 0), all of one
- * size, so each mirrored tree stands beside an unmirrored twin.
+ * The light bench's trees (height and normal maps) under a moving sun, nothing else: no people, so a shadow that changes
+ * from one frame to the next can only be the sun's map (or, with `?lamps=N`, the lamps' map). Predator ?light3d=1's
+ * camera and lighting. Two rows (green trees on top, jacarandas below), the columns alternating facing right and
+ * mirrored (scale x < 0), all of one size, so each mirrored tree stands beside an unmirrored twin.
  *
  * `?dayMinutes=` real minutes a whole day takes (default 1, Predator's), `?startHour=` (default 8), `?hour=` pins the
- * sun (no day cycle), `?backend=webgpu`, `?zoom=` (default 1).
+ * sun (no day cycle), `?lamps=N` street lamps between the rows, always lit (default 0), `?backend=webgpu`, `?zoom=`
+ * (default 1).
  */
 const WORLD_W = 2400;
 const WORLD_H = 1600;
@@ -44,9 +45,10 @@ const DAY_MINUTES = queryNumber('dayMinutes', 1);
 const START_HOUR = PINNED_HOUR ?? queryNumber('startHour', 8);
 const BACKEND = query('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 const ZOOM = queryNumber('zoom', 1);
+const LAMPS = Math.max(0, Math.floor(queryNumber('lamps', 0)));
 
 export const stressSceneConfig = {
-  requested: { dayMinutes: DAY_MINUTES, startHour: START_HOUR, pinnedHour: PINNED_HOUR, backend: BACKEND, zoom: ZOOM },
+  requested: { dayMinutes: DAY_MINUTES, startHour: START_HOUR, pinnedHour: PINNED_HOUR, backend: BACKEND, zoom: ZOOM, lamps: LAMPS },
 };
 
 /** One tree: `{ x, y, mirrored, kind }`, kind 'arbol_verde' or 'arbol_jacaranda'. It never moves. */
@@ -62,11 +64,25 @@ export class SunTree extends GameObject {
 }
 
 /**
- * Never spawned. The engine turns its lighting on only when some class has a LightEmitter (pixiWorker's lighting setup
- * reads componentData.LightEmitter), even for a scene lit by the sun alone.
+ * A street lamp as Predator's TallLight: its bulb 110 px up, a 1414 px light whose shadows stop at 400 px, lit all the
+ * time (Predator's are lit at night only). Spawned with `?lamps=N`; with none the class still keeps the engine's
+ * lighting on: it comes on only when some class has a LightEmitter (pixiWorker's lighting setup reads
+ * componentData.LightEmitter), even for a scene lit by the sun alone.
  */
-export class UnusedLamp extends GameObject {
-  static components = [WEED.LightEmitter];
+export class LampPost extends GameObject {
+  static components = [SpriteRenderer, WEED.LightEmitter];
+
+  static onSpawned(i) {
+    const { LightEmitter } = WEED;
+    SpriteRenderer.setSprite(i, 'tallLight');
+    LightEmitter.color[i] = 0xffd9a0;
+    LightEmitter.glowOffsetY[i] = -110;
+    LightEmitter.elevation[i] = 110;
+    LightEmitter.radius[i] = 1414;
+    LightEmitter.active[i] = 1;
+    LightEmitter.brightness[i] = 1;
+    LightEmitter.shadowRange[i] = 400;
+  }
 }
 
 export class FlippedTreesSunScene extends Scene {
@@ -104,11 +120,11 @@ export class FlippedTreesSunScene extends Scene {
   };
 
   static assets = {
-    textures: { ground: '/demos/img/box_100_100.png' },
+    textures: { ground: '/demos/img/box_100_100.png', tallLight: '/demos/img/tallLight.png' },
     spritesheets: { arboles: farmSheet('arboles') },
   };
 
-  static entities = [[SunTree, COLUMNS * 2], [UnusedLamp, 1]];
+  static entities = [[SunTree, COLUMNS * 2], [LampPost, Math.max(1, LAMPS)]];
 
   create() {
     const left = WORLD_W / 2 - ((COLUMNS - 1) * COLUMN_STEP) / 2;
@@ -118,6 +134,10 @@ export class FlippedTreesSunScene extends Scene {
       for (let column = 0; column < COLUMNS; column++) {
         SunTree.spawn({ x: left + column * COLUMN_STEP, y, mirrored: column % 2 === 1, kind: rows[row] });
       }
+    }
+    // ?lamps=N: on the line between the two rows, each between two columns of trees, from the left.
+    for (let k = 0; k < LAMPS; k++) {
+      LampPost.spawn({ x: left + (k % (COLUMNS - 1)) * COLUMN_STEP + COLUMN_STEP / 2, y: WORLD_H / 2 + 120 });
     }
     Camera.centerOn(WORLD_W / 2, WORLD_H / 2);
     Camera.zoom = ZOOM;
