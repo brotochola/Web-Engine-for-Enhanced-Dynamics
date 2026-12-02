@@ -37,6 +37,8 @@ export class PixiGlowLayer {
     this.texture = null;
     /** This frame's glows' rect on the canvas (x0, y0, x1, y1; px), _glowScreenBounds. */
     this.bounds = new Float64Array(4);
+    /** DX-ONEPATH step 2: a keyed glow frame's rows' terms, gathered from the queue (_keyedGlowRows). */
+    this._glowRows = new Float32Array(0);
   }
 
   /** E-404: the lightGlows layer's resolution now (its Layer's, from lighting.lightGlowResolution), in [1/16, 1]. */
@@ -140,6 +142,41 @@ export class PixiGlowLayer {
   }
 
   /**
+   * DX-ONEPATH step 2: the terms screenBounds reads of each of a keyed glow frame's `n` instances (`words`: the queue row
+   * each draws, row | layer << 24), as a plain row holds them (INSTANCED_SPRITE_FLOATS: x, y, scale, anchor, turn, the
+   * texture at 10), from the entities queue's columns at those rows: the glow rows' emit writes every one each frame.
+   * @returns {Float32Array}
+   */
+  _keyedGlowRows(words, n) {
+    const F = INSTANCED_SPRITE_FLOATS;
+    if (this._glowRows.length < n * F) this._glowRows = new Float32Array(Math.max(n * F, this._glowRows.length * 2));
+    const out = this._glowRows;
+    const w = this.worker;
+    const X = w.renderQueueX;
+    const Y = w.renderQueueY;
+    const SX = w.renderQueueScaleX;
+    const SY = w.renderQueueScaleY;
+    const AX = w.renderQueueAnchorX;
+    const AY = w.renderQueueAnchorY;
+    const RC = w.renderQueueRotC;
+    const RS = w.renderQueueRotS;
+    const T = w.renderQueueTextureId;
+    for (let i = 0, at = 0; i < n; i++, at += F) {
+      const r = words[i] & 0xffffff;
+      out[at] = X[r];
+      out[at + 1] = Y[r];
+      out[at + 2] = SX[r];
+      out[at + 3] = SY[r];
+      out[at + 4] = AX[r];
+      out[at + 5] = AY[r];
+      out[at + 6] = RC[r];
+      out[at + 7] = RS[r];
+      out[at + 10] = T[r];
+    }
+    return out.subarray(0, n * F);
+  }
+
+  /**
    * E-404: the canvas rect (px) this frame's glows cover, into _glowLayerBounds, from the glow batch's rows: each quad's
    * corners as instancedSprite.vert.glsl places them (its frame's trim and anchor from the texture table, its scale; a
    * turned one by its reach around its anchor), through the glow mesh's camera placement. False when none is on the
@@ -151,7 +188,8 @@ export class PixiGlowLayer {
     const lut = this.worker.assets.texLut;
     const n = batch !== null ? mesh.geometry.instanceCount | 0 : 0;
     if (n <= 0 || !lut) return false;
-    const rows = batch.data;
+    // DX-ONEPATH step 2: a glow batch drawn keyed by queue row holds each instance's queue row, not its row's terms.
+    const rows = batch.posesByRow && batch.mesh.shader === batch._rowShader ? this._keyedGlowRows(batch.dataU32, n) : batch.data;
     const F = INSTANCED_SPRITE_FLOATS;
     const ids = (lut.length / TEX_LUT_FLOATS) | 0;
     let x0 = GLOW_BOUND_INF;
