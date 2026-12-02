@@ -308,10 +308,11 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'pixiPackIndices', owner: 'Pixi', bytes: n * 4 },
       { name: 'pixiPackTables', owner: 'Pixi', bytes: pixiExtra ? pixiExtra.tableBytes | 0 : tableBytes },
       { name: 'pixiPackResults', owner: 'Pixi', bytes: 144 },
-      // E-177: the entity batch's keyed frames' updates (gpuPack.c KEYED_ROW_WORDS each), as many as its rows.
-      { name: 'pixiKeyUpdates', owner: 'Pixi', bytes: (pixiExtra && (pixiExtra.keyRows | 0) > 0 ? n : 0) * PIXI_KEYED_ROW_BYTES },
-      // E-189: their texture updates (gpuPack.c KEYED_TEX_WORDS each), as many as its rows.
-      { name: 'pixiKeyTexUpdates', owner: 'Pixi', bytes: (pixiExtra && (pixiExtra.keyRows | 0) > 0 ? n : 0) * PIXI_KEYED_TEX_BYTES },
+      // E-177: the entity batch's keyed frames' updates (gpuPack.c KEYED_ROW_WORDS each), as many as its rows (DX-ONEPATH
+      // step 2: or a custom layer's, past them: the layers pack keyed into the same regions).
+      { name: 'pixiKeyUpdates', owner: 'Pixi', bytes: keyedUpdateRows(pixiExtra, n) * PIXI_KEYED_ROW_BYTES },
+      // E-189: their texture updates (gpuPack.c KEYED_TEX_WORDS each), as many.
+      { name: 'pixiKeyTexUpdates', owner: 'Pixi', bytes: keyedUpdateRows(pixiExtra, n) * PIXI_KEYED_TEX_BYTES },
       // E-492: what its statics hold, a key's words each (gpuPack.c KEYED_HELD_WORDS), which the keyed pack compares with.
       { name: 'pixiKeyHeld', owner: 'Pixi', bytes: (pixiExtra ? pixiExtra.keyRows | 0 : 0) * PIXI_KEYED_HELD_BYTES },
     );
@@ -369,6 +370,15 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
     if (painter.pixi) regions.push(...painterStateRegions('pixiPainter', n, 'Pixi'));
   }
   return layoutRegions(regions);
+}
+
+/**
+ * DX-ONEPATH step 2: the keyed updates Pixi's pack regions hold (pixiKeyUpdates, pixiKeyTexUpdates): the most rows a batch
+ * that shares the keyed statics packs (`pixiExtra.updateRows`, the queue's `n` without it); 0 without keyed frames.
+ */
+function keyedUpdateRows(pixiExtra, n) {
+  if (!pixiExtra || (pixiExtra.keyRows | 0) <= 0) return 0;
+  return Math.max(n | 0, pixiExtra.updateRows | 0);
 }
 
 /**

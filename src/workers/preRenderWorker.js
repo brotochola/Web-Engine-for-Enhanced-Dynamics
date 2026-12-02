@@ -2489,7 +2489,9 @@ class PreRenderWorker extends AbstractWorker {
                     this._customLayerQueueBuffers[layerId] = bufs;
                     this._customLayerQueueRefs[layerId] = {};
 
-                    this._customLayerEntries.push({ layerId, collector, bufs, ref: null });
+                    // DX-ONEPATH step 2: whether Pixi draws the layer keyed (a slot range of its own in the keyed table),
+                    // so its rows carry their entities' keys.
+                    this._customLayerEntries.push({ layerId, collector, bufs, ref: null, keyed: (lrq.keyBase ?? -1) >= 0 });
                 }
             }
         }
@@ -4425,6 +4427,8 @@ class PreRenderWorker extends AbstractWorker {
         src.persist = persist;
         src.hasOrder = hasOrder;
         src.ySort = ySort;
+        // DX-ONEPATH step 2: a custom layer's queue whose rows carry keys (buildCustomLayerQueues sets it).
+        src.keyedLayer = false;
         return src;
     }
 
@@ -4777,6 +4781,7 @@ class PreRenderWorker extends AbstractWorker {
     buildCustomLayerQueues(deltaTime) {
         const entries = this._customLayerEntries;
         if (!entries) return;
+        this._layerKeyFrames();
         const saved = this._mainColumnSnapshot();
         try {
             for (let i = 0; i < entries.length; i++) {
@@ -4788,13 +4793,18 @@ class PreRenderWorker extends AbstractWorker {
                     collector.count = 0;
                     continue;
                 }
-                if (collector.count === 0) {
+                // DX-ONEPATH step 2: a hidden keyed layer is not emitted (Pixi draws none of it): its entities keep their
+                // change frames, and the frame it shows again marks them as they enter the view (N-238).
+                const hiddenKeyed = entry.keyed === true && this._keyedFrames && Layer._visible !== null
+                    && Layer._visible[entry.layerId] === 0;
+                if (collector.count === 0 || hiddenKeyed) {
                     if (views.count) views.count[0] = 0;
+                    collector.count = 0;
                     continue;
                 }
                 this._applyMainColumns(views);
                 const ySorting = !!(Layer._ySorting && Layer._ySorting[entry.layerId]);
-                const writeCount = this.emitSpriteQueue(deltaTime, this._fillEmitSource(
+                const source = this._fillEmitSource(
                     collector.count,
                     collector.maxItems,
                     collector.y,
@@ -4807,13 +4817,35 @@ class PreRenderWorker extends AbstractWorker {
                     false,
                     ySorting,
                     ySorting
-                ));
+                );
+                source.keyedLayer = entry.keyed === true && this._keyedFrames;
+                const writeCount = this.emitSpriteQueue(deltaTime, source);
                 if (views.count) views.count[0] = writeCount;
                 collector.count = 0;
             }
         } finally {
             this._applyMainColumns(saved);
         }
+    }
+
+    /**
+     * DX-ONEPATH step 2: the frames the custom layers' keyed rows are marked with are the entities queue's (its emit sets
+     * them: setEmitKeyFrames). A frame whose entities queue was empty, so its emit did not run, sets them here as it would
+     * have (the queue frame being written, the one Pixi last drew keyed: the keyed header's DRAWN) with no rows skipped,
+     * and stores this buffer's SINCE for Pixi's layer batches.
+     */
+    _layerKeyFrames() {
+        const b = this._emitWasm;
+        if (!this._keyedFrames || b === null) return;
+        const keyFrame = (this.renderQueueFrame + 1) >>> 0;
+        if (b.keyFrame === keyFrame) return;
+        const header = this._keyedHeader;
+        const drawn = Atomics.load(header, PIXI_KEYED_HEADER.DRAWN) >>> 0;
+        const keySince = drawn < keyFrame ? drawn : 0;
+        if (keySince === 0 && !this._keyedAllMarked) bumpEmitDecorationEpoch(b);
+        this._keyedAllMarked = keySince === 0;
+        setEmitKeyFrames(b, keyFrame, keySince, false);
+        Atomics.store(header, PIXI_KEYED_HEADER.SINCE0 + this._queueBuf, keySince);
     }
 
     _gpuSoAFromViews(views) {

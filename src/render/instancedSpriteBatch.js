@@ -43,7 +43,7 @@ import {
   opaqueKeyedRowsWasm, opaqueKeyedSlotsWasm,
   GPU_KEYED_EXTRA_POSES_WORD, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
   GPU_KEYED_TEX_WORDS, keyedExtraWords, keyedHeldMergeWasm, keyedPoseDiffWasm, keyedPoseTakeWasm, packInstancedRowsWasm,
-  packKeyedRowsByRowWasm, packKeyedRowsWasm, packSplitRowsWasm, resetKeyedHeld,
+  packKeyedAllByRowWasm, packKeyedAllWasm, packKeyedRowsByRowWasm, packKeyedRowsWasm, packSplitRowsWasm, resetKeyedHeld,
 } from './gpuPackClient.js';
 import {
   faceFragmentGlsl, faceGbufFragment, faceMapVertex, faceMapWgsl, faceUnshadedFragment,
@@ -515,6 +515,18 @@ export class InstancedSpriteBatch {
    *   words, the rows lit as the floor (a decoration or particle with no face and no maps) mark the stencil as the floor's
    *   where they are the pixel on the canvas, in the same draw of their own (markHost, depth tested), so the light's edges
    *   light them as the floor; a premultiplied batch with pixel depth from the start only (floorMarkOn)
+   * @param {object|null} [opts.keyShare] - DX-ONEPATH step 2: a keyed batch that draws another queue's rows (a custom
+   *   layer's, the additive glows') against `owner`'s statics, a keyed batch made before it: the same table and texture
+   *   (bound as its atlas is), the same held words and pack scratch (Pixi packs one batch at a time), the owner's keyed
+   *   header (its DRAWN and SINCE: one pre-render frame feeds every queue). Its rows' keys are the entities' (one key, one
+   *   statics row, whichever queue holds it this frame); its keyless rows take `keyBase` plus their draw slot, a range of
+   *   the table of their own, or with `tail` the end of the owner's slot range (the glows: the entities' queue rows that
+   *   the owner's list leaves out). `poses`: a by-row batch reads the owner's pose texture (the same queue's rows) and
+   *   uploads none of its own. `sendAll`: the owner's frames are pre-render's (packGpuSprites 'preRender'), whose pack
+   *   keeps no held words, so this one sends every marked and keyless row too. `gbufFlags`, `gbufSelf`: the columns the
+   *   owner's statics take each slot's G-buffer word from (null: none), so a key's statics are the same bytes from every
+   *   batch. Needs `split`, `statics` (the owner's helper), `gpuPack` and `data` in the render-queue memory; no options of
+   *   the owner's alone (pixel depth, G-buffer words, the opaque pass)
    */
   constructor({
     capacity,
@@ -545,6 +557,7 @@ export class InstancedSpriteBatch {
     heightFrames = true,
     stencilMark = false,
     floorMark = false,
+    keyShare = null,
   }) {
     this.capacity = Math.max(1, capacity | 0);
     // N-299: whether the batch marks the stencil (the option, for a premultiplied batch without pixel depth).
@@ -585,6 +598,22 @@ export class InstancedSpriteBatch {
     // E-162: a split batch given `statics` also takes indexed frames: the poses, a slot stream (each instance's statics
     // row and depth) and every queue row's statics in row order, in a texture (WebGL) or a storage buffer (WebGPU).
     this.indexed = this.split && statics !== null;
+    // DX-ONEPATH step 2: the keyed batch whose statics this one shares (keyShare), or null; its keyed regions are the
+    // owner's but for the key base of its keyless rows (no pose regions: a follower diffs no poses of its own).
+    const keyOwner = keyShare !== null && keyShare.owner instanceof InstancedSpriteBatch && keyShare.owner.keyed
+      && keyShare.owner._keyOwner === null && this.indexed ? keyShare.owner : null;
+    this._keyOwner = keyOwner;
+    this._keyTail = keyOwner !== null && keyShare.tail === true;
+    this._keySendAll = keyOwner !== null && keyShare.sendAll === true;
+    this._keyShareMissWarned = false;
+    if (keyOwner !== null) {
+      keyed = { ...keyOwner._keyedRegions, keyBase: this._keyTail ? keyOwner._keyedPack.keyBase : keyShare.keyBase | 0,
+        posesByte: -1, posesBlock: 0, poseRecordsByte: -1, poseRecordCap: 0 };
+    }
+    // The keyed regions it was made with (a follower's are taken from them), and the queue frame whose poses its pose
+    // texture or buffer holds (0: none yet; a follower that reads them checks it).
+    this._keyedRegions = keyed;
+    this._posesFrame = 0;
     this._floats = this.split ? SPLIT_POSE_FLOATS : INSTANCED_SPRITE_FLOATS;
     if (this.shadowCast) this._floats += 7;
     this._strideBytes = this._floats * 4;
@@ -643,6 +672,10 @@ export class InstancedSpriteBatch {
       : typeof statics.make === 'function' && typeof statics.upload === 'function' && !!shaders?.spriteVert);
     this._poseBlock = this.posesByRow ? poseBlockFloats(this.capacity) : 0;
     this._poseTexRows = this._poseBlock / POSE_ROW_FLOATS;
+    // DX-ONEPATH step 2: a follower that reads its owner's pose texture or buffer (keyShare.poses: the same queue, the same
+    // block), and so keeps none of its own.
+    this._keyPosesShared = keyOwner !== null && keyShare.poses === true && this.posesByRow && keyOwner.posesByRow
+      && keyOwner._poseBlock === this._poseBlock;
     // E-448: whether the batch takes the opaque pass (opaqueOn once made): a split batch with normal premultiplied
     // blending, without pixel depth or G-buffer words, given the pass's helper. On WebGL that is the record texture helper
     // its pose texture is made with; on WebGPU (E-569) the device's storage binding size, which its pose stream and, keyed,
@@ -659,12 +692,15 @@ export class InstancedSpriteBatch {
     const storageUsage = this._vertexUsage | BufferUsage.STORAGE;
     this._poseUsage = this._opWanted && useWebGpu ? storageUsage : this._vertexUsage;
     this._slotUsage = this._opWanted && useWebGpu && this.keyed ? storageUsage : this._vertexUsage;
-    // In the arena when Pixi passes one (copyIn then runs as memory.copy), a fixed view per block.
-    this._poseRows = (this.posesByRow && arena && arena.f32(this._poseBlock * 4)) || new Float32Array(this._poseBlock * 4);
-    this._poseRowsU32 = new Uint32Array(this._poseRows.buffer, this._poseRows.byteOffset, this._poseBlock * 4);
+    // In the arena when Pixi passes one (copyIn then runs as memory.copy), a fixed view per block. None for a follower
+    // that reads its owner's.
+    const poseFloats = this._keyPosesShared ? 0 : this._poseBlock * 4;
+    this._poseRows = (poseFloats > 0 && arena && arena.f32(poseFloats)) || new Float32Array(poseFloats);
+    this._poseRowsU32 = new Uint32Array(this._poseRows.buffer, this._poseRows.byteOffset, poseFloats);
     this._poseRowBlocks = [0, 1, 2, 3].map((b) => this._poseRows.subarray(b * this._poseBlock, (b + 1) * this._poseBlock));
     this._poseSource = null;
-    const staticRows = this.indexed
+    // DX-ONEPATH step 2: a follower keeps no statics of its own (its owner's texture, held words and dense copy).
+    const staticRows = this.indexed && keyOwner === null
       ? Math.max(gpuIndexedStaticRows(this.capacity), this.keyed ? keyed.keyRows | 0 : 0)
       : 0;
     const staticFloats = staticRows * GPU_INDEXED_STATIC_FLOATS;
@@ -694,7 +730,10 @@ export class InstancedSpriteBatch {
     // stream (the static stream's half of the shared rows holds POSE_STATIC_FLOATS a row; a keyed frame writes
     // GPU_INDEXED_SLOT_FLOATS of them) and commitGbuf copies into gbufData.
     const gbufAt = this.capacity * GPU_INDEXED_SLOT_FLOATS;
-    this._sharedGbuf = k && this.gbuf
+    // DX-ONEPATH step 2: a follower's too, where its statics take each slot's word (keyShare.gbufFlags), which the pack's
+    // block names though the form that puts the words in the statics writes none there.
+    const followerGbuf = keyOwner !== null && keyShare.gbufFlags instanceof Uint8Array && keyShare.gbufFlags.length > 0;
+    this._sharedGbuf = k && (this.gbuf || followerGbuf)
       ? this._sharedStatic.subarray(gbufAt, gbufAt + this.capacity * GPU_GBUF_FLOATS)
       : new Float32Array(0);
     this._keyedPack = {
@@ -741,13 +780,22 @@ export class InstancedSpriteBatch {
       recordLimit: 4294967295,
       over: 0,
     };
-    // E-492: the statics start at zeros (made from them below), and so do the words the pack takes them to hold.
-    if (k) resetKeyedHeld(buf, this._keyedPack);
+    // DX-ONEPATH step 2: a follower's statics take each slot's G-buffer word from its owner's columns, never instance words
+    // (no bands: the words ride in the statics alone).
+    if (followerGbuf) {
+      this._keyedPack.gbufFlags = keyShare.gbufFlags;
+      this._keyedPack.gbufSelf = keyShare.gbufSelf instanceof Uint8Array ? keyShare.gbufSelf : NO_GBUF_U8;
+    }
+    // E-492: the statics start at zeros (made from them below), and so do the words the pack takes them to hold. A
+    // follower's are its owner's, as they are.
+    if (k && keyOwner === null) resetKeyedHeld(buf, this._keyedPack);
     // DX-ONEPATH: and the keyed results with them (no texture row's held words stale).
-    if (this._keyedPack.extraByte > 0) new Uint32Array(buf, this._keyedPack.extraByte, keyedExtraWords(this._keyedPack.heldKeys)).fill(0);
+    if (this._keyedPack.extraByte > 0 && keyOwner === null) {
+      new Uint32Array(buf, this._keyedPack.extraByte, keyedExtraWords(this._keyedPack.heldKeys)).fill(0);
+    }
     // DX-ONEPATH: the held words as floats, which a dense rewrite of the statics copies out (_commitKeyedStatics); it runs
-    // where the pack says which keys it sent and the helper can send a range of the statics.
-    const heldWords = k && this._keyedPack.heldByte > 0 ? this._keyedPack.heldKeys * GPU_KEYED_HELD_WORDS : 0;
+    // where the pack says which keys it sent and the helper can send a range of the statics (a follower's: its owner's).
+    const heldWords = k && keyOwner === null && this._keyedPack.heldByte > 0 ? this._keyedPack.heldKeys * GPU_KEYED_HELD_WORDS : 0;
     this._heldWords = heldWords > 0 ? new Float32Array(buf, this._keyedPack.heldByte, heldWords) : new Float32Array(0);
     this._denseStatics = heldWords > 0 && this._keyedPack.extraByte > 0
       && (useWebGpu ? typeof statics.writeRange === 'function' : typeof statics.upload === 'function');
@@ -813,13 +861,16 @@ export class InstancedSpriteBatch {
     this._sharedTables = this.posesByRow
       ? this._sharedStatic.subarray(opaqueAt)
       : gpuKeyedOpaque ? this._sharedStatic.subarray(opaqueAt + this.capacity * OPAQUE_SLOT_FLOATS) : new Float32Array(0);
-    const updateWords = k ? this.capacity * GPU_KEYED_ROW_WORDS : 0;
-    this._sharedUpdates = k ? new Uint32Array(buf, k.updatesByte, updateWords) : new Uint32Array(0);
-    const updateCopy = (k && arena && arena.f32(updateWords)) || new Float32Array(updateWords);
+    // DX-ONEPATH step 2: room for the updates of the most rows any batch that shares these statics packs (`updateRows`:
+    // a custom layer may hold more rows than the entities' queue); a follower's go through its owner's.
+    const updateRows = k && keyOwner === null ? Math.max(this.capacity, k.updateRows | 0) : 0;
+    const updateWords = updateRows * GPU_KEYED_ROW_WORDS;
+    this._sharedUpdates = updateWords > 0 ? new Uint32Array(buf, k.updatesByte, updateWords) : new Uint32Array(0);
+    const updateCopy = (updateWords > 0 && arena && arena.f32(updateWords)) || new Float32Array(updateWords);
     this._keyUpdates = new Uint32Array(updateCopy.buffer, updateCopy.byteOffset, updateWords);
     this._keyUpdatesF = new Float32Array(updateCopy.buffer, updateCopy.byteOffset, updateWords);
     // E-189: the texture updates, in the render-queue memory and their copy (WebGL takes no shared view).
-    const texWords = this._keyedPack.texUpdatesByte > 0 ? this.capacity * GPU_KEYED_TEX_WORDS : 0;
+    const texWords = this._keyedPack.texUpdatesByte > 0 ? updateRows * GPU_KEYED_TEX_WORDS : 0;
     this._sharedTexUpdates = texWords > 0 ? new Uint32Array(buf, this._keyedPack.texUpdatesByte, texWords) : new Uint32Array(0);
     const texCopy = (texWords > 0 && arena && arena.f32(texWords)) || new Float32Array(texWords);
     this._keyTexUpdates = new Uint32Array(texCopy.buffer, texCopy.byteOffset, texWords);
@@ -831,8 +882,9 @@ export class InstancedSpriteBatch {
     this.keyedBuffer = 0;
     this._keyDrawn = 0;
     // DX-ONEPATH step 1(c): a batch made says its statics are new (DRAWN 0: pre-render marks every row) and how it draws
-    // its keyed frames (FORM), which pre-render packs them in where it runs the keyed pack.
-    if (this.keyed) {
+    // its keyed frames (FORM), which pre-render packs them in where it runs the keyed pack. A follower's header is its
+    // owner's, which it only reads.
+    if (this.keyed && keyOwner === null) {
       Atomics.store(this._keyHeader, PIXI_KEYED_HEADER.DRAWN, 0);
       Atomics.store(this._keyHeader, PIXI_KEYED_HEADER.FORM, this.posesByRow ? PIXI_KEYED_FORM.ROWS : PIXI_KEYED_FORM.POSES);
     }
@@ -977,8 +1029,11 @@ export class InstancedSpriteBatch {
     this.shader = this._makeSpriteShader(atlas, lut, label || 'instanced-sprites');
     // E-162: the statics texture and the program that reads it; the mesh draws with it on indexed frames.
     this._statics = this.indexed ? statics : null;
-    this._staticsSource = null;
-    this._staticsHeight = 0;
+    // DX-ONEPATH step 2: a follower's programs read its owner's statics (and, with keyShare.poses, its poses), made
+    // already: the programs below bind them as they would their own.
+    this._staticsSource = keyOwner !== null ? keyOwner._staticsSource : null;
+    this._staticsHeight = keyOwner !== null ? keyOwner._staticsHeight : 0;
+    if (this._keyPosesShared) this._poseSource = keyOwner._poseSource;
     // E-395: the keyed slots' texture and scale (three floats a slot), copied from the keyed updates (the renders' columns
     // over keyed rows pick their rows by them). N-417: a keyed batch keeps it from its first frame (made below with the
     // statics), so it sees every update the statics took: begun when something asked, it waited for updates
@@ -997,7 +1052,7 @@ export class InstancedSpriteBatch {
     // E-562: a slot a statics row on either backend (the texture's rows on WebGL, the storage buffer's on WebGPU). A
     // WebGPU batch kept none, so in an atlas with maps its shadow maps took pre-render's full caster rows
     // (shadowMaps._ensureKeyedCasters): 88 bytes a caster up each frame against a keyed row's 28 (a lamp's 44).
-    const mirrorSlots = !this.keyed || this._staticsSource === null ? 0
+    const mirrorSlots = !this.keyed || this._staticsSource === null || keyOwner !== null ? 0
       : this._staticsHeight > 0 ? this._staticsHeight * STATICS_TEX_ROW
         : (this._rowStatics.length / GPU_INDEXED_STATIC_FLOATS) | 0;
     if (mirrorSlots > 0) {
@@ -1675,6 +1730,7 @@ export class InstancedSpriteBatch {
    * pose buffer (the helper's writeBlocks: four ranges of one buffer, which Pixi's Buffer.update cannot send).
    */
   _uploadPoseRows(q, rows) {
+    this._posesFrame = this.keyedFrame >>> 0;
     const n = rows < this._poseBlock ? rows : this._poseBlock;
     if (n <= 0) return;
     const blocks = this._poseRowBlocks;
@@ -1832,7 +1888,9 @@ export class InstancedSpriteBatch {
   _makeIndexedShader(name) {
     if (this._useWebGpu) return this._makeIndexedGpuShader(name);
     const width = STATICS_TEX_ROW * STATICS_TEXELS_PER_ROW;
-    const height = staticsTextureHeight(this._rowStatics.length / GPU_INDEXED_STATIC_FLOATS);
+    // DX-ONEPATH step 2: a follower's texture is its owner's.
+    const height = this._keyOwner !== null ? this._keyOwner._staticsHeight
+      : staticsTextureHeight(this._rowStatics.length / GPU_INDEXED_STATIC_FLOATS);
     const max = this._statics.maxSize | 0;
     if (width > max || height > max) {
       throw new Error(
@@ -2781,7 +2839,10 @@ export class InstancedSpriteBatch {
   _uploadSplit(q, opts) {
     const ctx = this._beginUpload(q, opts);
     if (!ctx) return 0;
-    if (this.keyed) {
+    if (this._keyOwner !== null) {
+      const n = this._uploadKeyedShared(q, ctx);
+      if (n >= 0) return n;
+    } else if (this.keyed) {
       const n = this._uploadKeyed(q, ctx);
       if (n >= 0) return n;
     }
@@ -2926,6 +2987,88 @@ export class InstancedSpriteBatch {
   }
 
   /**
+   * DX-ONEPATH step 2: a follower's frame (keyShare): its rows packed keyed against its owner's statics, by queue row
+   * where both draw so (else by their pose stream). The marks are the owner's queue frame's (one pre-render frame feeds
+   * every queue, and the caller hands this batch the owner's `keyedFrame` and `keyedBuffer`), so the owner's DRAWN covers
+   * them: the owner stores it, this batch only reads SINCE. Its sends go through the owner's commit (_commitKeyedStatics:
+   * the same held words, scattered or dense into the same texture, its CPU copy too), a key's statics the same bytes from
+   * whichever queue holds it. Its poses go up whole (the layers' queues are small), or with keyShare.poses they are the
+   * owner's: the same queue's, which the owner's frame took (_posesFrame) or this one has it take. A frame the owner kept
+   * from before (pieceFrameRows -1) keeps this one's too. Never a frame of its own options the kernel declines (a screen
+   * transform, a type filter: drawn split); a decline past those (a region outside the memory: an engine bug) draws split
+   * and has the owner forget its keyed frames (_forgetKeyedFrames), so the marks this frame could not send are sent
+   * again.
+   * @returns {number} the instances drawn, or -1 for a frame drawn split (from the statics its queue holds: pre-render
+   *   writes every row's of a follower's queue)
+   */
+  _uploadKeyedShared(q, ctx) {
+    const owner = this._keyOwner;
+    const k = this._keyedPack;
+    if (ctx.useScreen || ctx.filterTypes || !q.key) return -1;
+    const since = Atomics.load(this._keyHeader, PIXI_KEYED_HEADER.SINCE0 + (this.keyedBuffer & 1)) >>> 0;
+    // Marks counted from past what the statics hold: only after a forget, until pre-render marks every row again.
+    if (since > owner._keyDrawn) return -1;
+    const byRow = this.posesByRow && !!q.x && !!q.y && !!q.rotC && !!q.rotS;
+    // The owner kept its frame before: so does this one, whose rows (the same queue's, with keyShare.poses) it would
+    // draw at poses the owner's frame does not hold.
+    if (this._keyPosesShared && owner.pieceFrameRows === -1) return this.geometry.instanceCount | 0;
+    const scan = ctx.scanCount | 0;
+    // The glows' keyless rows at the end of the owner's slot range: the owner's list holds the queue's other rows, so a
+    // frame's two sets of slots never meet.
+    if (this._keyTail) k.keyBase = owner._keyedPack.keyBase + owner.capacity - (scan < this.capacity ? scan : this.capacity);
+    k.gbufStatics = k.gbufFlags.length > 0;
+    k.pieces = false;
+    k.recordLimit = 4294967295;
+    const sendAll = this._keySendAll;
+    const out = byRow
+      ? (sendAll ? packKeyedAllByRowWasm : packKeyedRowsByRowWasm)(this._gpuPack, q, ctx, this._sharedPose, this._sharedSlots, k,
+        this.capacity)
+      : (sendAll ? packKeyedAllWasm : packKeyedRowsWasm)(this._gpuPack, q, ctx, this._sharedPose, this._sharedSlots, k,
+        this.capacity);
+    if (out < 0) {
+      if (!this._keyShareMissWarned) {
+        this._keyShareMissWarned = true;
+        console.error(`[WeedJS] ${this._label}: the keyed pack declined its rows (a region outside the render-queue memory?): `
+          + 'drawn from its queue\'s statics, and every row\'s statics sent again. This is an engine bug: report it.');
+      }
+      owner._forgetKeyedFrames();
+      return -1;
+    }
+    const n = k.updates;
+    const nt = k.texUpdates;
+    if (n > 0 || nt > 0 || k.over > 0) owner._commitKeyedStatics(n, nt, k, sendAll);
+    if (out > 0) {
+      this.copyIn(this.data, this._sharedPose, byRow ? out : out * SPLIT_POSE_FLOATS);
+      this.copyIn(this._slotData, this._sharedSlots, out * GPU_INDEXED_SLOT_FLOATS);
+      this._slotsVersion++;
+      this._rowsVersion++;
+      if (byRow) {
+        // N-202: every queue row's pose a list can reach.
+        const rows = ctx.useIndices ? q.count | 0 : scan;
+        const frame = this.keyedFrame >>> 0;
+        if (!this._keyPosesShared) {
+          this._uploadPoseRows(q, rows);
+        } else if (owner._posesFrame !== frame) {
+          owner._commitPoseRows(q, rows);
+          owner._posesFrame = frame;
+        }
+      }
+    }
+    return byRow ? this._finishUpload(out, 4, 'rows') : this._finishUpload(out, SPLIT_POSE_FLOATS * 4, true);
+  }
+
+  /**
+   * DX-ONEPATH step 2: a follower could not send the rows its frame marked (_uploadKeyedShared): the statics no longer
+   * hold every change up to the frame DRAWN says, so DRAWN goes to 0 as when the statics are new (pre-render marks every
+   * row again) and the frames whose marks count from later are not drawn keyed until then.
+   */
+  _forgetKeyedFrames() {
+    this._sameMask = 0;
+    this._keyDrawn = 0;
+    Atomics.store(this._keyHeader, PIXI_KEYED_HEADER.DRAWN, 0);
+  }
+
+  /**
    * DX-ONEPATH step 1(c): a keyed frame pre-render packed (preRender.packGpuSprites 'preRender', gpuPackClient
    * packKeyedAllWasm), from its GPU queue buffer `src` (createGpuQueueViews'): `count` instances' queue rows (`byRow`) or
    * poses at spritePose and their slots at spriteSlots, `updates` updates and `texUpdates` texture updates at
@@ -3032,6 +3175,8 @@ export class InstancedSpriteBatch {
     k.updates = 0;
     k.texUpdates = 0;
     k.over = 0;
+    // DX-ONEPATH step 2: the GPU's poses are this frame's (the same as the frame two before's).
+    this._posesFrame = frame >>> 0;
     this._noteHeldFrame(frame, true);
     this.keyedCounts.framesKept++;
     const drawn = this._finishUpload(this._keyStreamCount, 4, 'rows');
@@ -3049,12 +3194,15 @@ export class InstancedSpriteBatch {
    * upload: texSubImage2D on WebGL (whole texture rows), writeBuffer on WebGPU (the keys sent). The statics' CPU copy
    * (E-395) takes the updates either way (the pack lists them all where it reads them). A dense frame sets the next one's
    * records' limit: what its span needed (_staticsRecordHint).
+   * DX-ONEPATH step 2: `k`, a follower's pack results (its sends are in the same regions, the keys in the same held
+   * words), which leave this batch's own limit as it is; `sendAll`, sends from a pack that keeps no held words
+   * (keyShare.sendAll), which go up scattered.
    */
-  _commitKeyedStatics(n, nt) {
-    const k = this._keyedPack;
+  _commitKeyedStatics(n, nt, k = this._keyedPack, sendAll = false) {
+    const own = k === this._keyedPack;
     let dense = false;
-    this._staticsRecordHint = 4294967295;
-    if (this._denseStatics && k.keyMin <= k.keyMax) {
+    if (own) this._staticsRecordHint = 4294967295;
+    if (this._denseStatics && !sendAll && k.keyMin <= k.keyMax) {
       // The texture rows the sent keys span (a WebGL upload's), and on WebGPU the keys themselves.
       const r0 = k.keyMin & ~(STATICS_TEX_ROW - 1);
       const r1 = Math.min((k.keyMax | (STATICS_TEX_ROW - 1)) + 1, k.heldKeys);
@@ -3073,7 +3221,7 @@ export class InstancedSpriteBatch {
         }
         // The next frame's records stop where this span would go dense, no lower than KEYED_RECORDS_FLOOR: a small dense
         // frame leaves the next one free to scatter what it may.
-        this._staticsRecordHint = Math.max(Math.ceil((k1 - k0) / KEYED_SCATTER_COST), KEYED_RECORDS_FLOOR);
+        if (own) this._staticsRecordHint = Math.max(Math.ceil((k1 - k0) / KEYED_SCATTER_COST), KEYED_RECORDS_FLOOR);
         this.keyedCounts.staticsDense++;
       }
     }
@@ -3102,6 +3250,8 @@ export class InstancedSpriteBatch {
    * pose regions, every row's pose goes up (_uploadPoseRows). Returns whether the GPU's poses were already these.
    */
   _commitPoseRows(q, rows, shifted = false) {
+    // DX-ONEPATH step 2: the queue frame whose poses the GPU holds after this (a follower that reads them checks it).
+    this._posesFrame = this.keyedFrame >>> 0;
     const kp = this._keyPoses;
     if (!kp.on) {
       this._uploadPoseRows(q, rows);
