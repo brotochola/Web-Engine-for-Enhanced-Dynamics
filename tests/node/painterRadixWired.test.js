@@ -139,7 +139,7 @@ function sameFrames(want, got, frames, label) {
       assert.equal(at, -1, `${label} frame ${f}: ${part} differs at ${at} (${got[f][part].length} vs ${want[f][part].length} slots)`);
     }
     const fr = frames[f];
-    for (const [rows, order, stride] of [[got[f].spriteXY, got[f].spriteOrder, got[f].spriteStride], [got[f].glowXY, got[f].glowOrder, GPU_SPRITE_FLOATS]]) {
+    for (const [rows, order, stride] of [[got[f].spriteXY, got[f].spriteOrder, got[f].spriteStride], [got[f].glowXY, got[f].glowOrder, got[f].glowStride]]) {
       for (let k = 0; k < order.length; k++) {
         const slot = order[k];
         if (rows[k * stride] !== fr.x[slot] || rows[k * stride + 1] !== fr.y[slot]) {
@@ -242,6 +242,7 @@ async function preRenderRun(pre, frames) {
       spriteXY: Float32Array.from(dst.spritePose.subarray(0, nS * GPU_POSE_FLOATS)),
       spriteStride: GPU_POSE_FLOATS,
       glowXY: Float32Array.from(dst.glow.subarray(0, nG * GPU_SPRITE_FLOATS)),
+      glowStride: GPU_SPRITE_FLOATS,
       spriteOrder,
       glowOrder,
     });
@@ -555,10 +556,15 @@ async function pixiRun(px, frames) {
     // A split batch (E-82b) holds the rows as its pose stream (x, y first) and its static stream.
     const batch = px.entitiesBatch;
     const stride = batch.split ? SPLIT_POSE_FLOATS : INSTANCED_SPRITE_FLOATS;
+    // DX-ONEPATH step 2: the glow batch draws keyed against the entities' statics, its poses its rows' (x, y first) as
+    // the entities batch's are (this one draws by its pose stream: renderer.keyedPosesByRow off here).
+    const glow = px.entitiesGlowBatch;
+    const glowStride = glow.split ? SPLIT_POSE_FLOATS : INSTANCED_SPRITE_FLOATS;
     out.push({
       spriteXY: Float32Array.from(batch.data.subarray(0, nS * stride)),
       spriteStride: stride,
-      glowXY: Float32Array.from(px.entitiesGlowBatch.data.subarray(0, nG * INSTANCED_SPRITE_FLOATS)),
+      glowXY: Float32Array.from(glow.data.subarray(0, nG * glowStride)),
+      glowStride,
       spriteOrder,
       glowOrder,
     });

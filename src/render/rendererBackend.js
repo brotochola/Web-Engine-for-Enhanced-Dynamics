@@ -282,12 +282,14 @@ function staticsLimitText(config, limits) {
 
 /**
  * E-177, E-188, E-194, E-492: the rows the keyed statics table needs: a key for each entity, decoration slot, LiquidFun
- * particle and particle slot, then one slot for each row of the queue (a row without a key).
- * @param {{ entities: number, decorations?: number, liquidFun?: number, particles?: number, maxSprites: number }} parts
+ * particle and particle slot, then one slot for each row of the queue (a row without a key); DX-ONEPATH step 2: and of
+ * each custom sprite layer's queue (`layerRows`, their rows together).
+ * @param {{ entities: number, decorations?: number, liquidFun?: number, particles?: number, maxSprites: number, layerRows?: number }} parts
  * @returns {number}
  */
 export function keyedStaticsNeed(parts) {
-  return (parts.entities | 0) + (parts.decorations | 0) + (parts.liquidFun | 0) + (parts.particles | 0) + (parts.maxSprites | 0);
+  return (parts.entities | 0) + (parts.decorations | 0) + (parts.liquidFun | 0) + (parts.particles | 0) + (parts.maxSprites | 0)
+    + (parts.layerRows | 0);
 }
 
 /**
@@ -305,10 +307,11 @@ export function keyedStaticsError(config, parts, limits = null) {
   const list = [
     [parts.entities, 'entities'], [parts.decorations, 'decoration slots'], [parts.liquidFun, 'LiquidFun particles'],
     [parts.particles, 'particle slots'], [parts.maxSprites, 'queue rows (renderer.maxVisibleRenderables)'],
+    [parts.layerRows, "custom layers' rows (their maxItems)"],
   ].filter(([n]) => (n | 0) > 0).map(([n, what]) => `${spaced(n)} ${what}`).join(' + ');
   return `WeedJS: the scene's sprites need ${spaced(need)} rows in the keyed statics table (${list}), but ${staticsLimitText(config, limits)} holds `
-    + `${spaced(max)}. Lower the entity pools, decoration.maxDecorations, particle.maxParticles, physics.liquidFun.maxCount or `
-    + 'renderer.maxVisibleRenderables.';
+    + `${spaced(max)}. Lower the entity pools, decoration.maxDecorations, particle.maxParticles, physics.liquidFun.maxCount, `
+    + "renderer.maxVisibleRenderables or the custom layers' maxItems.";
 }
 
 /** keyedStaticsError, thrown. */

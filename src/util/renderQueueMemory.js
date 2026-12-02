@@ -200,7 +200,7 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         particlesByte: r.packResults.byte,
         // Phase 4: the regions are a block of Box2D's memory, so Transform's pose in Box2D's heap is in it too.
         inBox2dBlock: Boolean(place),
-        emit: emit ? emitLayout(r, emit.entities | 0, n, emit.customLayers, keyed ? emit.keyedParticles | 0 : 0) : null,
+        emit: emit ? emitLayout(r, emit.entities | 0, n, emit.customLayers, keyed ? emit.keyedParticles | 0 : 0, keyed ? keyedKeys(emit) + n : -1) : null,
         stamp: stamp ? stampLayout(r, stamp) : null,
         sway: sway ? swayLayout(r, sway) : null,
         collect: collect ? collectLayout(r, collect) : null,
@@ -222,6 +222,9 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         // the keyed particle slots'.
         pixiKeyBase: keyed ? keyedKeys(emit) : 0,
         pixiKeyUpdatesByte: keyed ? r.pixiKeyUpdates.byte : -1,
+        // DX-ONEPATH step 2: the updates (and texture updates) those regions hold: the most rows a batch that shares the
+        // statics packs (the entities' queue's, or a custom layer's past it).
+        pixiKeyUpdateRows: keyed ? pixiExtra.updateRows : 0,
         pixiKeyHeaderByte: keyed ? r.emitKeyHeader.byte : -1,
         // E-191: the keyed frames' shadow stream, -1 without keyed frames.
         // E-189: the keyed frames' texture updates, -1 without keyed frames.
@@ -255,13 +258,25 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
  * Pixi's pack scratch beyond its entity rows (close-out group B), with the emit's regions: a column table for each
  * queue buffer it packs (the entities' two, each custom layer's two, two to spare) and the glow batch's rows; with
  * emit.pixiKeyed (E-177) the keyed frames' table rows: one a key, the scene's entities and then a row each, in whole
- * statics texture rows.
+ * statics texture rows. DX-ONEPATH step 2: then a slot for each row of each custom sprite layer (its keyless rows: the
+ * layers draw keyed against the same table), and room for the updates of the most rows a batch packs (`updateRows`).
  */
 function pixiExtraSpec(emit, maxItems) {
   if (!emit) return null;
-  const tableSlots = GPU_PACK_TABLE_SLOTS + 2 * ((emit.customLayers && emit.customLayers.length) | 0);
-  const keyRows = emit.pixiKeyed ? gpuIndexedStaticRows(keyedKeys(emit) + (maxItems | 0)) : 0;
-  return { glowRows: emit.pixiGlowRows | 0, tableSlots, tableBytes: tableSlots * GPU_PACK_COLUMNS.length * 4, keyRows };
+  const layers = emit.customLayers || [];
+  const tableSlots = GPU_PACK_TABLE_SLOTS + 2 * (layers.length | 0);
+  let layerRows = 0;
+  let mostRows = maxItems | 0;
+  for (let k = 0; k < layers.length; k++) {
+    const rows = layers[k].maxItems | 0;
+    layerRows += rows;
+    if (rows > mostRows) mostRows = rows;
+  }
+  const keyRows = emit.pixiKeyed ? gpuIndexedStaticRows(keyedKeys(emit) + (maxItems | 0) + layerRows) : 0;
+  return {
+    glowRows: emit.pixiGlowRows | 0, tableSlots, tableBytes: tableSlots * GPU_PACK_COLUMNS.length * 4, keyRows,
+    updateRows: keyRows > 0 ? mostRows : 0,
+  };
 }
 
 /**
@@ -274,10 +289,19 @@ function keyedKeys(emit) {
 
 /**
  * Byte offsets of the emit's regions; -1 for a component block the scene does not have. `keyedParticles` (E-492): the
- * particle slots keyed past the keyed LiquidFun particles (0: particle rows keyless).
+ * particle slots keyed past the keyed LiquidFun particles (0: particle rows keyless). `layerKeys` (DX-ONEPATH step 2): the
+ * keyed table's first slot past the entities' queue rows, from which each custom layer's keyless rows take theirs in
+ * turn (-1: no keyed frames).
  */
-function emitLayout(r, entities, rows, customLayers, keyedParticles) {
+function emitLayout(r, entities, rows, customLayers, keyedParticles, layerKeys = -1) {
   const block = (region) => (region.bytes > 0 ? region.byte : -1);
+  let nextKey = layerKeys;
+  const layerKeyBase = (c) => {
+    if (layerKeys < 0) return -1;
+    const at = nextKey;
+    nextKey += c.maxItems | 0;
+    return at;
+  };
   return {
     // Each custom sprite layer's queue buffers and collector (CUSTOM_COLLECTOR_ROW_BYTES a row).
     customLayers: (customLayers || []).map((c, k) => ({
@@ -289,6 +313,9 @@ function emitLayout(r, entities, rows, customLayers, keyedParticles) {
       rowsByte: r[`customRows${k}`].byte,
       // A y-sorted layer's painter state (Pixi sorts it), null for a layer drawn in queue order.
       painter: c.ySort ? painterStateLayout(r, `customPainter${k}`, c.maxItems | 0) : null,
+      // DX-ONEPATH step 2: where the layer draws keyed (its rows carry their entities' keys, read against the entities'
+      // statics), the keyed table's slot of its first keyless row; -1 without keyed frames.
+      keyBase: layerKeyBase(c),
     })),
     entities,
     spriteRendererByte: block(r.spriteRenderer),

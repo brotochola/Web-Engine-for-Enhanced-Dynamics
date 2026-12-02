@@ -213,3 +213,33 @@ test("E-404: the glows' composite covers the canvas rect their quads reach, on t
   assert.equal(glow.screenBounds(mesh), true);
   assert.deepEqual(Array.from(glow.bounds), [0, 0, 1920, 1080]);
 });
+
+// DX-ONEPATH step 2: a glow batch drawn keyed by queue row holds each instance's queue row; its quads' terms are the
+// entities queue's columns at those rows. The same two glows, at queue rows 3 and 7: the same rect.
+test("the glows' composite rect from a keyed glow frame: each instance's terms from the queue's columns at its row", () => {
+  const lut = new Float32Array(12);
+  lut.set([100, 80, 0, 0, 1, 1, 10, 0, 80, 80, 0, 0]);
+  const col = () => new Float32Array(10);
+  const q = {
+    renderQueueX: col(), renderQueueY: col(), renderQueueScaleX: col(), renderQueueScaleY: col(),
+    renderQueueAnchorX: col(), renderQueueAnchorY: col(), renderQueueRotC: col(), renderQueueRotS: col(),
+    renderQueueTextureId: new Uint16Array(10),
+  };
+  for (const [r, x, y, s] of [[3, 200, 100, 1], [7, 500, 300, 0.5]]) {
+    q.renderQueueX[r] = x;
+    q.renderQueueY[r] = y;
+    q.renderQueueScaleX[r] = q.renderQueueScaleY[r] = s;
+    q.renderQueueAnchorX[r] = q.renderQueueAnchorY[r] = 0.5;
+    q.renderQueueRotC[r] = 1;
+  }
+  const rowShader = { label: 'rows' };
+  const batch = { posesByRow: true, _rowShader: rowShader, mesh: { shader: rowShader }, dataU32: Uint32Array.from([3, 7]) };
+  const mesh = {
+    geometry: { instanceCount: 2 },
+    localTransform: { a: 2, b: 0, c: 0, d: 2, tx: -200, ty: -100 },
+    updateLocalTransform() {},
+  };
+  const glow = new PixiGlowLayer({ entitiesGlowBatch: batch, assets: { texLut: lut }, canvasWidth: 1920, canvasHeight: 1080, ...q });
+  assert.equal(glow.screenBounds(mesh), true);
+  assert.deepEqual(Array.from(glow.bounds), [120, 20, 840, 540]);
+});

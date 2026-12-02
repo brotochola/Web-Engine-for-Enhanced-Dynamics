@@ -293,3 +293,61 @@ The exact design (held tables in pre-render, so this mode keeps the pose diff, d
    keyed), now with pre-render running the keyed kernel.
 2. Steps 2-6 as in the plan (step 3 deletes pre-render's split and indexed pack; its declined-frame fallback to split goes
    with it).
+
+## Step 2, first bullet: the layers and the glows keyed (2026-12-02 evening, branch `dx/onepath-layers`)
+
+**As built.** One statics table, one set of held words and one DRAWN/SINCE for every keyed batch Pixi draws in a frame
+(the custom layers' queues swap with the entities queue's, `consumeNextRenderQueue`: one pre-render frame feeds them all).
+`InstancedSpriteBatch` `keyShare` makes a batch a follower of the entity batch: it binds the owner's statics texture as it
+binds the atlas, packs against the owner's held words and pack scratch (Pixi packs one batch at a time; the update
+regions are sized for the largest batch, `pixiKeyUpdateRows`), commits its sends through the owner's
+`_commitKeyedStatics` (scattered or dense, the statics' CPU copy too) and reads the owner's header (SINCE), never
+writing it: the owner's DRAWN covers every queue. Its own: the instance stream, the slots, the marks' use of the scratch,
+and (a layer) its pose texture. A key's statics are the same bytes from every batch (the G-buffer slot word from the
+owner's columns, `keyShare.gbufFlags`), so a sprite in two queues is sent once and one that hops between them needs no
+mark. A decline the follower cannot get from its own options (an engine bug) draws split and has the owner forget its
+keyed frames (`_forgetKeyedFrames`: DRAWN 0, every row marked again).
+- **Layers:** the layout gives each custom layer a slot range for its keyless rows past the entities' queue slots
+  (`emit.customLayers[k].keyBase`; keyRows grows by the layers' maxItems and the load error counts them). Pre-render keys
+  a keyed layer's emit (`source.keyedLayer`) with the entities queue's frames (`_layerKeyFrames` sets them when the
+  entities queue was empty), never K_SKIP (a split frame reads the layer's statics) and never piece roots left to the
+  GPU (a layer's roots expand on the CPU, keyless). Why `keyed = b.keyed && source.persist` needed persist: nothing in
+  Pixi read a layer's keys, and with K_SKIP a layer's plain rows would have read unwritten statics; marking with the
+  entities' change frames from a queue Pixi draws plain would lose changes (an entity leaving the layer). A hidden keyed
+  layer is not emitted (its marks wait in the change frames; N-238 marks its rows as it shows again); Pixi still packs a
+  hidden layer's rows if a frame it reads holds some. Pixi packs the layers in both pack modes; following pre-render's
+  keyed frames (`packGpuSprites: 'preRender'`, no held words) a layer sends every marked and keyless row (`sendAll`).
+- **Render-target layers:** world-space keyed rows drawn into the target through the camera's transform at the layer's
+  resolution (`customLayers.js _rtCameraMatrix`, the MESH layers' `renderFillToRt` matrix); the keyed programs are
+  unchanged (pixel snap rounds through the transform, tiling reads world space). The screen pack had no reason beyond
+  the camera: `pack_general`'s screen form is the affine transform in doubles.
+- **Glows ('add'):** in pixi pack mode, the entities batch keyed by queue row, the glow batch is a follower with
+  `tail` (its keyless slots at the end of the entities' slot range, which the entities' list never reaches in the same
+  frame: no extra table rows) and `poses` (the entities' pose texture: the same queue; a frame whose entities batch took
+  none has it take them; a frame the entities batch kept from before keeps the glows' too). The lightGlows target's
+  bounds read a keyed frame's terms from the queue's columns (`glowLayer.js _keyedGlowRows`). Pre-render pack mode keeps
+  pre-render's 15-float glow rows.
+
+**Pictures** (compareCaptures `--vs 28d9937e`, GTX 1650, WebGL / WebGPU; D:/tmp/films/onepath/step2-captures):
+customLayerStressScene's world layer 0 / 0 of 921 600 px; `?rt=1` 347 / 371 px by at most 2/255; `?rt=1&turn=20&zoom=1.3`
+674 / 661 px, at most 41/255 (edge pixels of the half-size target: the GPU's float camera transform against the pack's
+double puts a pixel centre a hair from an edge on the other side); dxCaptureScene `?deco=1` and `?deco=1&decoLook=1`
+0 / 0; glowStressScene `?glowMode=add&drift=0&lamps=600` 0 / 0. keyedFramesProbe: every layer and the glows keyed, by
+queue row, on both backends. Film (filmScene `--jumps`, customLayerStressScene
+`?rt=1&move=0.3&churn=0.02&hop=0.1&turn=10`, 8 s, 28d9937e left, this tree right): WebGL 479 / 479 frames, 0 / 0
+one-frame jumps; WebGPU 480 / 478 frames, 0 / 0 (D:/tmp/films/onepath/step2-layers-webgl.mp4, -webgpu.mp4).
+
+**What step 3 can delete now:** in a default scene (Pixi's pack, keyed) no batch draws 15-float sprite rows. Left on
+them: pre-render pack mode's glow rows (pre-render's pack, `includeType` 3), and scenes without keyed frames
+(`renderer.indexedSprites: false`, which step 4 removes). With those two, `pack_sprites`, `pack_sprites_scatter` and
+`pack_sprites_general` (and its screen form, `setTargetSpace`, the screen `uTileWorld`) go. Still split, not plain: a
+follower's or the owner's declined frame (`packSplitRowsWasm`), which step 2's FULL/miss bullet replaces.
+
+**Open:** a scene whose entities queue is empty never moves DRAWN (only the entity batch stores it), so its layers' marked
+rows go again every frame until the entities draw (compared with the held words: correct, about today's cost). The glow
+follower relies on the entity batch's `pieceFrameRows === -1` meaning "kept the frame before" and on `_posesFrame`
+(set by `_commitPoseRows`, `_uploadPoseRows`, `_keepSameFrame`): keep both when the miss handling changes.
+
+**Found on the way:** every custom layer's emit cleared `_emitSkippedStatics` (it was set for every queue), so in a scene
+with custom layers `_packGpuSun`'s guard (full sun rows reading statics the entities' emit left unwritten under K_SKIP:
+keep last frame's shadows) never fired; only the entities queue sets it now.

@@ -4,6 +4,8 @@
  * GPU) and reads Pixi's worker: whether the entity batch is keyed, the last keyed frame it took, the frames it kept from
  * before (a miss, a declined pack) and the all-marked frames it asked for, and which program the mesh draws with, a few
  * times over the run. A check, not a timing.
+ * DX-ONEPATH step 2: `followers`, each custom layer's sprite batch and the additive glows' batch: keyed, against the
+ * entity batch's statics, drawn by queue row this frame, and its instances.
  *
  *   node tests/bench/keyedFramesProbe.mjs --scene /tests/bench/stressScenes/dxCaptureScene.js \
  *     --scene-export DxCaptureScene --query backend=webgpu [--query k=v ...] [--wait-ms 4000] [--channel chrome]
@@ -77,6 +79,19 @@ try {
           posesByRow: b.posesByRow === true,
           drawsRows: b.mesh && b._rowShader ? b.mesh.shader === b._rowShader : false,
           instances: b.geometry ? b.geometry.instanceCount : null,
+          // DX-ONEPATH step 2: the custom layers' sprite batches and the additive glows': keyed against the entity batch's
+          // statics (keyShare), drawn by queue row this frame, their instances.
+          followers: [
+            ...(px.customLayers ? px.customLayers.list : []).filter((cl) => cl.batch).map((cl) => ({ name: cl.layerName, rt: !!cl.rt, f: cl.batch })),
+            ...(px.entitiesGlowBatch ? [{ name: 'glow', rt: false, f: px.entitiesGlowBatch }] : []),
+          ].map(({ name, rt, f }) => ({
+            name,
+            rt,
+            keyed: f.keyed === true,
+            followsEntities: f._keyOwner === b,
+            drawsRows: f.mesh && f._rowShader ? f.mesh.shader === f._rowShader : false,
+            instances: f.geometry ? f.geometry.instanceCount : null,
+          })),
           scatterGpu: px._staticsScatterGpu !== null && px._staticsScatterGpu !== undefined,
           statics: (() => {
             // WebGL: the statics texture read back (a framebuffer over it), each drawn instance's key's scale words: a
