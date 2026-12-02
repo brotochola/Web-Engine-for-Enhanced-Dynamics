@@ -1297,9 +1297,6 @@ class PixiRenderer extends AbstractWorker {
       // E-177: a keyed batch takes the queue frame it draws (its changed marks are that frame's) and its buffer.
       this.entitiesBatch.keyedFrame = this.lastReadFrame;
       this.entitiesBatch.keyedBuffer = (this.lastReadFrame - 1) & 1;
-      // DX-GPUANIM phase 6: the piece clips its clip table holds, while the batch may expand piece roots (step 6: GPU
-      // particle groups among the entities find their instance through the rows' first instances, _applyLocalProxies).
-      this.entitiesBatch.setPieceClips(this._animClips === null ? 0 : this._animClips.pieceClips);
       // E-387: and the columns its keyed pack writes the instances' G-buffer words from (_commitPixiGbuf takes them).
       if (this.entitiesBatch.gbuf && this.entitiesBatch.keyed) {
         this.entitiesBatch.setGbufColumns(SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
@@ -1343,15 +1340,13 @@ class PixiRenderer extends AbstractWorker {
   /**
    * DX-ONEPATH step 1(c): a keyed frame pre-render packed into the GPU queue buffer `gpu` (preRender.packGpuSprites
    * 'preRender'), its `count` instances uploaded as they are (InstancedSpriteBatch.commitKeyed): the batch takes the queue
-   * frame and buffer its marks count from, the queue's poses for its rows, and tells pre-render its piece clips as Pixi's
-   * own pack does.
+   * frame and buffer its marks count from and the queue's poses for its rows.
    */
   _commitPreRenderKeyed(batch, gpu, count, flags) {
     const q = this._entityUploadQ;
     this._bindRenderQueueTo(q, this.renderQueueCount[0]);
     batch.keyedFrame = this.lastReadFrame;
     batch.keyedBuffer = (this.lastReadFrame - 1) & 1;
-    batch.setPieceClips(this._animClips === null ? 0 : this._animClips.pieceClips);
     return batch.commitKeyed(q, gpu, count, gpu.header[GPU_HDR_IXUP] | 0, gpu.header[GPU_HDR_IXUP_TEX] | 0,
       (flags & GPU_FLAG_KEYED_ROWS) !== 0, this.renderQueueMaxItems);
   }
@@ -1771,9 +1766,20 @@ class PixiRenderer extends AbstractWorker {
    * WebGL's GPU particle record textures (E-157): RGBA32UI, seven texels a record, filled with raw GL as the lookups
    * are. Pixi only binds them: their upload method is 'unknown', so it never sends or reallocates them itself.
    */
-  /** The clip table's contents: the atlas's clips and, phase 6, the registry's piece assets. */
+  /** The clip table's contents: the atlas's clips and, phase 6, the registry's piece assets (told to pre-render). */
   _setAnimClips() {
     this._animClips.setClips(this.assets.animationFrameStart, this.assets.animationFrameCount, AdobeAnimRegistry.assetById);
+    this._tellPieceClips();
+  }
+
+  /**
+   * DX-GPUANIM phase 6, DX-ONEPATH step 2: the entity batch tells pre-render (the keyed header's PIECES) the piece clips
+   * its clip table holds, as the table is filled (the batch made, the atlas's clips set or rebuilt): at load, before the
+   * first frame, so pre-render sends a root as one row from its first frame on (step 6: GPU particle groups among the
+   * entities find their instance through the rows' first instances, _applyLocalProxies).
+   */
+  _tellPieceClips() {
+    if (this.entitiesBatch) this.entitiesBatch.setPieceClips(this._animClips === null ? 0 : this._animClips.pieceClips);
   }
 
   /**
@@ -2395,6 +2401,8 @@ class PixiRenderer extends AbstractWorker {
     this.entitiesBatch.setOpaqueKept(opaqueFragmentsKept(this._gpuClass, this._gpuVendor));
     if (depth16 && this.entitiesBatch.opaqueOn) this._canvasDepth16();
     this.spriteMesh = this.entitiesBatch.mesh;
+    // DX-ONEPATH step 2: the piece clips the table took as the batch's options made it, told now that the batch is here.
+    this._tellPieceClips();
 
     if (!this._lightGlowAdd) {
       this.entitiesGlowBatch = null;
