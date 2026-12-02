@@ -6,6 +6,23 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 2 December 2026 — The Tree That Looked in the Mirror Every Other Frame
+
+In Predator with the 3D light on, the trees' shadows "vibrated", the mirrored trees' most, while the sun moved. Stills
+showed nothing; films did, once they were cut at the right spot: a count of the pixels that change and come back in
+three frames found 188 one-frame jumps in a sunrise. Then the usual knife: with pre-render packing the sprites, 0; with
+the sun pinned, 6; so it lived in the keyed path and needed a moving sun.
+
+The cause was an optimization and a later feature that never met. Keyed frames send a sprite's statics (scale, tint,
+alpha...) only when they change, and the emit stopped writing them into the queue for sprites that had not changed,
+"since only the graphics card's statics table reads them". Months later, the shadow casters started taking the sign of a
+sprite's mirror from the queue's scale column, by row. But a queue row holds another sprite every few frames (the y-sort
+moves people in front of and behind the trees), and each of the two queue buffers kept whatever sprite it last wrote
+there. A mirrored tree's shadow came out mirrored from one buffer and unmirrored from the other: every other frame.
+
+The fix writes alpha and scale on every row again (tint and anchor are still skipped). The same sunrise: 188 jumps -> 0,
+and the mirrored trees stay mirrored in all 1 404 frames. A test now fails if any row's scale or alpha is left stale.
+
 ## Tuesday 1 December 2026 (midday) — A Crowd Is One Row, and Its Shadow Too
 
 **Phase 6: a character stops being a pile of rows.** A character made of pieces (an Adobe Animate one, or an .lpc one)
