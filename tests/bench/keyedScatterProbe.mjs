@@ -53,7 +53,7 @@ function installInWorker({ mode }) {
   const z = () => new Float64Array(KINDS.length);
   const P = {
     mode, keyBase, cap, kinds: KINDS, recording: false,
-    frames: 0, keyedFrames: 0, scatterFrames: 0, pauses: 0, pausedFrames: 0, splitFrames: 0,
+    frames: 0, keyedFrames: 0, scatterFrames: 0, heldFrames: 0, allMarkedAsks: 0,
     sent: z(), changed: z(), same: z(), samePrev: z(), unknown: z(), texWordOnly: z(), movedOnly: z(),
     updates: 0, texUpdates: 0, drawn: 0,
     scatterMs: 0, uploadMs: 0, uploadFrames: 0, gpuNs: 0, gpuQueries: 0, gpuDisjoint: 0, gpuTimer: false,
@@ -103,21 +103,22 @@ function installInWorker({ mode }) {
   b._uploadKeyed = function probeUploadKeyed(q, ctx) {
     P.q = q;
     P.ctx = ctx;
-    const pausedBefore = this._keyPause;
+    // DX-ONEPATH step 2: a frame the batch cannot draw keyed keeps the frame before (keyedCounts.framesHeld), never split.
+    const heldBefore = this.keyedCounts.framesHeld;
+    const asksBefore = this.keyedCounts.allMarkedAsks;
     const t0 = performance.now();
     const r = origUpload.call(this, q, ctx);
     const dt = performance.now() - t0;
     if (P.recording) {
       P.frames++;
-      if (r >= 0) {
+      P.allMarkedAsks += this.keyedCounts.allMarkedAsks - asksBefore;
+      if (this.keyedCounts.framesHeld > heldBefore) {
+        P.heldFrames++;
+      } else {
         P.keyedFrames++;
         P.uploadMs += dt;
         P.uploadFrames++;
         P.drawn += r;
-        if (this._keyPause > 0) P.pausedFrames++;
-        if (pausedBefore === 0 && this._keyPause > 0) P.pauses++;
-      } else {
-        P.splitFrames++;
       }
     }
     if (timer) pollQueries();
@@ -241,9 +242,8 @@ function readInWorker() {
     capacity: P.cap,
     frames: P.frames,
     keyedFrames: P.keyedFrames,
-    splitFrames: P.splitFrames,
-    pausedFrames: P.pausedFrames,
-    pauses: P.pauses,
+    heldFrames: P.heldFrames,
+    allMarkedAsks: P.allMarkedAsks,
     scatterFrames: P.scatterFrames,
     drawnPerKeyedFrame: P.keyedFrames > 0 ? P.drawn / P.keyedFrames : 0,
     updatesPerScatter: P.scatterFrames > 0 ? P.updates / P.scatterFrames : 0,

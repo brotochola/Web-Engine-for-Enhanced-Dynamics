@@ -7,8 +7,9 @@
 // update as the GPU would: after each frame, each drawn instance's row word and slot in the ring slot the geometry draws,
 // its pose in the pose texture or buffer and its statics in the statics texture or buffer are the queue's, on WebGL and
 // WebGPU, over still frames, sparse and dense moves, churn (with texture-only changes), a pan (rows enter and leave),
-// a sprite hidden and shown, a frame drawn split between keyed ones, a view change and piece roots. A churn run against
-// a twin that always scatters leaves the same statics for every key.
+// a sprite hidden and shown, a frame kept between keyed ones (DX-ONEPATH step 2: a miss keeps the frame before), a view
+// change and piece roots. A churn run against a twin that always scatters leaves the same statics for every key. The SAME
+// chain over skipped queue frames, misses and declined packs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -355,20 +356,23 @@ for (const webgpu of [false, true]) {
     }
     assert.equal(s.batch.keyedCounts.streamKept, 5);
     assert.equal(s.batch.keyedCounts.posesKept, 5);
-    // A frame drawn split (a miss) between still keyed ones: its rows went up in the same ring slots and the same shared
-    // rows, so the keyed frame after it sends its stream again (and nothing else: the poses and statics held still).
+    // A miss between still keyed ones (DX-ONEPATH step 2): the frame before stays and nothing goes up; the GPU still holds
+    // the stream, the poses and the statics, so the keyed frames after it send nothing either.
     Atomics.store(s.header, PIXI_KEYED_HEADER.SINCE0 + (s.frame & 1), 0xffffff);
     writeQueue(s, w, view, 500);
-    draw(s, list);
-    assert.notEqual(s.batch.mesh.shader, s.batch._rowShader, 'drawn split');
+    got = draw(s, list);
+    assert.equal(got.n, list.length, 'the frame before\'s instances');
+    assert.equal(s.batch.pieceFrameRows, -1, 'kept');
+    assert.deepEqual([got.rings, got.poses, got.poseScatters, got.statics, got.staticsScatters], [0, 0, 0, 0, 0], 'nothing up');
+    assert.equal(s.header[PIXI_KEYED_HEADER.DRAWN], 0, 'every row asked for');
     Atomics.store(s.header, PIXI_KEYED_HEADER.SINCE0 + ((s.frame - 1) & 1), 0);
     for (let f = 0; f < 3; f++) {
       writeQueue(s, w, view, 500);
       got = draw(s, list);
-      checkDrawn(s, `still after the split frame, ${f}`);
-      assert.deepEqual([got.poses, got.poseScatters, got.statics, got.staticsScatters], [0, 0, 0, 0]);
-      assert.equal(got.rings, f < 2 ? 2 : 0, 'the stream once into each ring slot again');
+      checkDrawn(s, `still after the frame kept, ${f}`);
+      assert.deepEqual([got.rings, got.poses, got.poseScatters, got.statics, got.staticsScatters], [0, 0, 0, 0, 0]);
     }
+    assert.equal(s.header[PIXI_KEYED_HEADER.DRAWN], s.frame, 'DRAWN moves on');
   });
 
   test(`moves: a few quads scattered, many sent as the texture rows they span; a stream kept all along (${backend})`, async () => {
@@ -482,7 +486,7 @@ for (const webgpu of [false, true]) {
     assert.equal(dense.batch.keyedCounts.staticsDense, before + 1, 'dense');
   });
 
-  test(`a pan, a sprite hidden and shown, a view change and a split frame between keyed ones (${backend})`, async () => {
+  test(`a pan, a sprite hidden and shown, a view change and a frame kept between keyed ones (${backend})`, async () => {
     const s = await setup(webgpu);
     const w = makeWorld(14);
     const viewAt = (from, n, hidden = -1) => {
@@ -505,14 +509,17 @@ for (const webgpu of [false, true]) {
       for (let e = from; e < from + 7000; e += 4) w.x[e] += 0.5;
       showFrom(view);
       writeQueue(s, w, view, 200, 7);
-      // Frame 8 is drawn split (the keyed header says its marks count from a frame past the one the statics hold).
+      // Frame 8 is kept (the keyed header says its marks count from a frame past the one the statics hold).
       Atomics.store(s.header, PIXI_KEYED_HEADER.SINCE0 + ((f - 1) & 1), f === 8 ? 0xffffff : 0);
       const list = identity(view.length + 200);
+      const before = s.batch.mesh.geometry;
       const got = draw(s, list);
       assert.equal(got.n, list.length, `frame ${f}: every row drawn`);
       if (f === 8) {
         // E-312: the emit keeps marking what changed after the last frame drawn keyed: the marks stay for frame 9.
-        assert.notEqual(s.batch.mesh.shader, s.batch._rowShader, 'frame 8: drawn split');
+        assert.equal(s.batch.mesh.geometry, before, 'frame 8: the frame before stays');
+        assert.equal(s.batch.pieceFrameRows, -1, 'frame 8: kept');
+        assert.deepEqual([got.rings, got.poses, got.poseScatters, got.statics, got.staticsScatters], [0, 0, 0, 0, 0]);
         continue;
       }
       takeMarks(w, view);
@@ -614,7 +621,7 @@ for (const webgpu of [false, true]) {
     let blinks = 0;
     for (let f = 1; f <= 160; f++) {
       const r = rng();
-      let kind = f <= 4 ? 'still' : r < 0.5 ? 'still' : r < 0.58 ? 'move' : r < 0.66 ? 'tint' : r < 0.74 ? 'split'
+      let kind = f <= 4 ? 'still' : r < 0.5 ? 'still' : r < 0.58 ? 'move' : r < 0.66 ? 'tint' : r < 0.74 ? 'miss'
         : r < 0.82 ? 'list' : r < 0.9 ? 'blink' : 'roots';
       if (blinked >= 0) {
         w.x[blinked] -= 1;
@@ -636,13 +643,15 @@ for (const webgpu of [false, true]) {
       held[f] = snapshot();
       const buf = (f - 1) & 1;
       Atomics.store(s.header, PIXI_KEYED_HEADER.SAME0 + buf, f > 2 && held[f - 2] === held[f] ? f - 2 : 0);
-      Atomics.store(s.header, PIXI_KEYED_HEADER.SINCE0 + buf, kind === 'split' ? 0xffffff : 0);
+      Atomics.store(s.header, PIXI_KEYED_HEADER.SINCE0 + buf, kind === 'miss' ? 0xffffff : 0);
       Atomics.store(s.header, PIXI_KEYED_HEADER.ROOTS0 + buf, kind === 'roots' ? 2 : 0);
       const before = { packs, kept: s.batch.keyedCounts.framesKept };
       const got = draw(s, identity(rows), kind !== 'list');
-      if (kind === 'split') {
-        // E-312: the marks stay until a keyed frame takes them.
-        assert.notEqual(s.batch.mesh.shader, s.batch._rowShader, `frame ${f}: split`);
+      if (kind === 'miss') {
+        // DX-ONEPATH step 2: the frame before stays, no pack; E-312: the marks stay until a keyed frame takes them.
+        assert.equal(s.batch.pieceFrameRows, -1, `frame ${f}: kept`);
+        assert.equal(packs, before.packs, `frame ${f}: no pack`);
+        assert.deepEqual([got.poses, got.poseScatters, got.statics, got.staticsScatters], [0, 0, 0, 0], `frame ${f}: nothing up`);
         lastKind = kind;
         continue;
       }
@@ -658,7 +667,7 @@ for (const webgpu of [false, true]) {
         assert.equal(packs, before.packs, `frame ${f}: kept, no pack`);
         assert.deepEqual([got.poses, got.poseScatters, got.statics, got.staticsScatters], [0, 0, 0, 0], `frame ${f}: nothing up`);
         assert.ok(kind === 'still', `frame ${f}: only a still frame is kept (${kind})`);
-        assert.ok(lastKind !== 'split' && lastKind !== 'roots', `frame ${f}: not right after a frame that breaks the chain`);
+        assert.ok(lastKind !== 'miss' && lastKind !== 'roots', `frame ${f}: not right after a frame that breaks the chain`);
       } else if (kind === 'still' && held[f - 2] === held[f]) {
         broke++;
       }
@@ -668,5 +677,92 @@ for (const webgpu of [false, true]) {
     assert.ok(broke > 3, `flagged frames packed again after a break (${broke})`);
     assert.ok(blinks > 3, `blinks (${blinks})`);
     pack.spritesKeyedRows = real;
+  });
+}
+
+// The gaps step1a round 2's review named (docs/internal/ONE_PATH_REVIEW.md, "Step1a round 2's fresh review"): the SAME
+// chain over a queue frame Pixi skips, and over a miss or a declined pack (DX-ONEPATH step 2: kept from before) before a
+// frame SAME names. A frame is kept whole only when SAME names a frame the GPU's state is known to hold.
+for (const webgpu of [false, true]) {
+  const backend = webgpu ? 'WebGPU' : 'WebGL';
+
+  /** Still queue frames of `view`, each drawn as frame `f` with SAME naming `same` (0: none) and `kind` a drawn frame, a
+   * miss (its marks from past the statics) or a declined pack (no key column): whether it was packed, kept whole by
+   * SAME, or kept from before (held). */
+  const sameRig = async (seed) => {
+    const s = await setup(webgpu);
+    const w = makeWorld(seed);
+    const view = Array.from({ length: 2000 }, (_, i) => i * 7);
+    const pack = s.batch._gpuPack;
+    const real = pack.spritesKeyedRows;
+    let packs = 0;
+    pack.spritesKeyedRows = (...a) => {
+      packs++;
+      return real(...a);
+    };
+    const warn = console.warn;
+    const said = [];
+    const frameAs = (f, same, kind = 'drawn') => {
+      s.frame = f - 1;
+      writeQueue(s, w, view);
+      const buf = (f - 1) & 1;
+      Atomics.store(s.header, PIXI_KEYED_HEADER.SAME0 + buf, same);
+      Atomics.store(s.header, PIXI_KEYED_HEADER.SINCE0 + buf, kind === 'miss' ? 0xffffff : 0);
+      const key = s.q.key;
+      if (kind === 'decline') s.q.key = null;
+      const before = { packs, kept: s.batch.keyedCounts.framesKept, held: s.batch.keyedCounts.framesHeld };
+      console.warn = (m) => said.push(String(m));
+      try {
+        draw(s, identity(view.length), true);
+      } finally {
+        console.warn = warn;
+        s.q.key = key;
+      }
+      const out = {
+        packed: packs > before.packs, kept: s.batch.keyedCounts.framesKept > before.kept,
+        held: s.batch.keyedCounts.framesHeld > before.held,
+      };
+      if (!out.held) {
+        takeMarks(w, view);
+        checkDrawn(s, `frame ${f}`);
+      }
+      return out;
+    };
+    return { s, frameAs, said, restore: () => { pack.spritesKeyedRows = real; } };
+  };
+  const PACKED = { packed: true, kept: false, held: false };
+  const KEPT = { packed: false, kept: true, held: false };
+  const HELD = { packed: false, kept: false, held: true };
+
+  test(`SAME over a skipped queue frame: kept when it names a frame the GPU holds, packed when it names the one skipped (${backend})`, async () => {
+    const { frameAs, restore } = await sameRig(19);
+    assert.deepEqual(frameAs(1, 0), PACKED);
+    assert.deepEqual(frameAs(2, 0), PACKED, 'still: the GPU holds frames 1 and 2');
+    // Queue frame 3 is skipped (Pixi takes frame 4 at once).
+    assert.deepEqual(frameAs(4, 2), KEPT, 'frame 4 holds what frame 2 held, which the GPU holds: kept whole');
+    assert.deepEqual(frameAs(5, 3), PACKED, 'frame 5 names frame 3, never drawn: packed');
+    assert.deepEqual(frameAs(6, 4), KEPT, 'frame 6 names frame 4: kept whole');
+    restore();
+  });
+
+  test(`a miss or a declined pack before a frame SAME names: kept from before, and the chain starts again (${backend})`, async () => {
+    const { s, frameAs, said, restore } = await sameRig(20);
+    assert.deepEqual(frameAs(1, 0), PACKED);
+    assert.deepEqual(frameAs(2, 0), PACKED);
+    assert.deepEqual(frameAs(3, 0, 'miss'), HELD, 'a miss keeps the frame before');
+    assert.equal(s.header[PIXI_KEYED_HEADER.DRAWN], 0, 'and asks for every row');
+    assert.deepEqual(frameAs(4, 2), PACKED, 'frame 4 names frame 2, which the GPU still holds: packed all the same (the frame asked for)');
+    assert.equal(s.header[PIXI_KEYED_HEADER.DRAWN], 4);
+    assert.deepEqual(frameAs(5, 3), PACKED, 'frame 5 names the frame missed: packed');
+    assert.deepEqual(frameAs(6, 4), KEPT, 'frame 6 names frame 4: kept whole');
+    // A frame SAME names is kept whole before any pack (the key column unread); one it does not name is packed, and the
+    // kernel declines it.
+    assert.deepEqual(frameAs(7, 0, 'decline'), HELD, 'a declined pack keeps the frame before');
+    assert.equal(said.length, 1, 'said once');
+    assert.equal(s.header[PIXI_KEYED_HEADER.DRAWN], 0, 'and asks for every row');
+    assert.deepEqual(frameAs(8, 6), PACKED, 'frame 8 names frame 6: packed (the frame asked for)');
+    assert.deepEqual(frameAs(9, 7), PACKED, 'frame 9 names the frame declined: packed');
+    assert.deepEqual(frameAs(10, 8), KEPT, 'frame 10 names frame 8: kept whole');
+    restore();
   });
 }
