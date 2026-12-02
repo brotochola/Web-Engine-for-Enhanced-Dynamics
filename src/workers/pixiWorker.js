@@ -422,6 +422,9 @@ class PixiRenderer extends AbstractWorker {
     // DX-GPUANIM phase 4: the clip table the sprite programs read keyed sprites' animation records with (animClipTable.js),
     // made with the entities batch.
     this._animClips = null;
+    // DX-ONEPATH step 2: the batches that draw keyed against the entities batch's statics (the glows', the custom
+    // layers': keyedFollowerOptions), which a new clip table re-points with it.
+    this._keyedFollowers = [];
     // GPU particle groups among the entities (gpuParticleProxies.js): the sortWithEntities layers by id, as
     // { layerId, cl, batch, regions }, the entities batch in chunks, and the frame's entries. Pre-render's split
     // halves when it packs the entities; Pixi's own half and collector when Pixi packs them.
@@ -1304,7 +1307,12 @@ class PixiRenderer extends AbstractWorker {
       }
       return this.entitiesBatch.upload(this._packQ, packOpts);
     };
-    this._writeEntityGlow = (packOpts) => this._packGlowBatch.upload(this._packQ, packOpts);
+    this._writeEntityGlow = (packOpts) => {
+      // DX-ONEPATH step 2: a keyed glow batch reads the entities' marks of this queue frame (their keyed header's SINCE).
+      this._packGlowBatch.keyedFrame = this.lastReadFrame;
+      this._packGlowBatch.keyedBuffer = (this.lastReadFrame - 1) & 1;
+      return this._packGlowBatch.upload(this._packQ, packOpts);
+    };
     this._pixiLayerPack = {
       splitGlow: false,
       depthMode: BATCH_DEPTH.INDEX,
@@ -1806,6 +1814,8 @@ class PixiRenderer extends AbstractWorker {
         };
     this._animClips = new AnimClipTable(ops, (source) => {
       if (this.entitiesBatch) this.entitiesBatch.setAnimClips(source);
+      // DX-ONEPATH step 2: and the batches that read its statics.
+      for (let i = 0; i < this._keyedFollowers.length; i++) this._keyedFollowers[i].setAnimClips(source);
     });
     if (this.assets.animationFrameStart) this._setAnimClips();
     return this._animClips;
@@ -2264,6 +2274,8 @@ class PixiRenderer extends AbstractWorker {
           updatesByte: layout.pixiKeyUpdatesByte,
           headerByte: layout.pixiKeyHeaderByte,
           texUpdatesByte: layout.pixiKeyTexUpdatesByte ?? -1,
+          // DX-ONEPATH step 2: the updates its regions hold (the custom layers pack keyed into them too).
+          updateRows: layout.pixiKeyUpdateRows | 0,
           // E-492: the words the statics hold, which the keyed pack compares each row with (keyRows keys).
           heldByte: layout.pixiKeyHeldByte ?? -1,
           // E-361: the texture word the statics hold, a key's each, apart from the held words (keyRows keys).
@@ -2282,7 +2294,50 @@ class PixiRenderer extends AbstractWorker {
       : null;
   }
 
+  /**
+   * DX-ONEPATH step 2: what makes a batch of `capacity` rows draw keyed against the entity batch's statics
+   * (InstancedSpriteBatch's keyShare): `batch`, its options (the owner's statics helper, its by-row form, the clip table
+   * and its clock), and `arena`, the batch's private memory for a keyed frame's streams. `keyBase`: the keyed table's slot
+   * of its first keyless row (the layout's, a custom layer's own range); `tail`: its keyless rows at the end of the
+   * entities' range and its poses the entity batch's (the glows: the same queue). Null where the entity batch draws no
+   * keyed frames.
+   * @returns {{ batch: object, arena: object|null }|null}
+   */
+  keyedFollowerOptions(capacity, keyBase, tail = false) {
+    const owner = this.entitiesBatch;
+    if (!owner || !owner.keyed) return null;
+    // The glows read the entities' pose texture, and the lightGlows target's bounds read their rows by queue row: by queue
+    // row only.
+    if (tail && !owner.posesByRow) return null;
+    const n = Math.max(1, capacity | 0);
+    const poses = tail;
+    const clips = this._animClipTable();
+    return {
+      batch: {
+        split: true,
+        statics: owner._statics,
+        posesByRow: owner.posesByRow,
+        animClips: clips.source,
+        animClock: clips.clock,
+        keyShare: {
+          owner,
+          keyBase: keyBase | 0,
+          tail,
+          poses,
+          // Pre-render packs the entities' keyed frames: no held words are kept, so a follower sends every marked row.
+          sendAll: this._packGpuSpritesOn !== PACK_GPU_SPRITES_PIXI,
+          gbufFlags: owner.gbuf && SpriteRenderer.gbufFlags ? SpriteRenderer.gbufFlags : null,
+          gbufSelf: owner.gbuf && ShadowCaster.selfShadow ? ShadowCaster.selfShadow : null,
+        },
+      },
+      arena: this._batchArena(n * (SPLIT_POSE_FLOATS + POSE_STATIC_FLOATS + GPU_INDEXED_SLOT_FLOATS)
+        + (poses ? 0 : poseBlockFloats(n) * 4)),
+    };
+  }
+
   createEntitiesInstancedBatch(maxItems) {
+    // DX-ONEPATH step 2: the batches made to share this one's keyed statics (keyedFollowerOptions), made after it.
+    this._keyedFollowers = [];
     const painterWasm = this._painterWasm;
     this._rqIdxEntity = painterWasm ? painterSlotList(painterWasm, 'entity', maxItems) : new Uint32Array(maxItems);
     this._rqIdxGlow = painterWasm ? painterSlotList(painterWasm, 'glow', maxItems) : new Uint32Array(maxItems);
@@ -2388,7 +2443,7 @@ class PixiRenderer extends AbstractWorker {
       // stream, which the opaque pass copies whole rows of.
       arena: this._batchArena(maxItems * (SPLIT_POSE_FLOATS + POSE_STATIC_FLOATS) + OPAQUE_POSE_TEXELS * 4
         + (keyed !== null
-          ? maxItems * (GPU_INDEXED_SLOT_FLOATS + GPU_KEYED_ROW_WORDS + 3)
+          ? maxItems * GPU_INDEXED_SLOT_FLOATS + Math.max(maxItems, keyed.updateRows | 0) * (GPU_KEYED_ROW_WORDS + 3)
           : indexed ? maxItems * GPU_INDEXED_SLOT_FLOATS + gpuIndexedStaticRows(maxItems) * GPU_INDEXED_STATIC_FLOATS : 0)
         // E-201: a by-row keyed batch's pose texture data (four blocks).
         + (keyed !== null && this._keyedPosesByRow ? poseBlockFloats(maxItems) * 4 : 0)
@@ -2414,6 +2469,10 @@ class PixiRenderer extends AbstractWorker {
       return;
     }
 
+    // DX-ONEPATH step 2: where Pixi packs the glow rows (pixi pack mode), they draw keyed against the entities' statics, by
+    // the entities' queue rows and poses (keyedFollowerOptions: their keyless slots at the end of the entities' range).
+    const glowKeyed = this._pixiGlowRows !== null && this._packGpuSpritesOn === PACK_GPU_SPRITES_PIXI
+      ? this.keyedFollowerOptions(maxItems, 0, true) : null;
     this.entitiesGlowBatch = new InstancedSpriteBatch({
       capacity: maxItems,
       label: 'entities-glow-instanced',
@@ -2428,8 +2487,10 @@ class PixiRenderer extends AbstractWorker {
       // Pixi packs the glow rows here in pixi pack mode, through gpuPack.wasm into its rows of the memory.
       data: this._pixiGlowRows,
       gpuPack: this._pixiGlowRows ? this._pixiGpuPack : null,
-      arena: this._batchArena(maxItems * INSTANCED_SPRITE_FLOATS),
+      arena: glowKeyed !== null ? glowKeyed.arena : this._batchArena(maxItems * INSTANCED_SPRITE_FLOATS),
+      ...(glowKeyed !== null ? glowKeyed.batch : {}),
     });
+    if (glowKeyed !== null) this._keyedFollowers.push(this.entitiesGlowBatch);
     this.spriteGlowMesh = this.entitiesGlowBatch.mesh;
 
     if (this.assets.flatTextures?.length) this.rebuildInstancedTextureLut();

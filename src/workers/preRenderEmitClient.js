@@ -559,9 +559,12 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   b.table[SLOT.aEntities] = w.entityFrameIndex.length;
   b.table[SLOT.clockNow] = w._clockNow >>> 0;
   if (!putSlot(b, 'aLastTex', w.entityLastTextureId, true)) return false;
-  // E-177: for the main queue of a scene that keys its frames (source.persist marks it; a custom layer's queue is not
-  // keyed), the sprites' keyed flags and the key column, whose changed bit the flags and a moved frame set.
-  const keyed = b.keyed && source.persist;
+  // E-177: for the main queue of a scene that keys its frames (source.persist marks it), the sprites' keyed flags and the
+  // key column, whose changed bit the flags and a moved frame set. DX-ONEPATH step 2: and for a custom layer's queue that
+  // Pixi draws keyed (source.keyedLayer), against the same statics: its keys are the entities', marked with the same frames
+  // (one entity, one statics row and one set of change frames, whichever queue holds it).
+  const main = !!source.persist;
+  const keyed = b.keyed && (main || source.keyedLayer === true);
   if (!putSlot(b, 'sKeyedDirty', keyed ? SpriteRenderer.keyedDirty : null, true)) return false;
   for (let k = 0; k < EMIT_QUEUE_COLUMNS.length; k++) {
     if (!putSlot(b, EMIT_QUEUE_COLUMNS[k][0], w[EMIT_QUEUE_COLUMNS[k][1]])) return false;
@@ -572,8 +575,9 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   if (!putSlot(b, 'qKey', keyed ? w.renderQueueKey : null, true)) return false;
   // DX-GPUANIM phase 4: where Pixi picks keyed sprites' frames on the GPU (b.gpuFrames), their records.
   const records = keyed && b.gpuFrames;
-  // DX-GPUANIM phase 6: and where it expands piece roots (b.gpuPieces), one row a root, with its instance count.
-  const pieces = records && b.gpuPieces && b.rootKeyedByte >= 0;
+  // DX-GPUANIM phase 6: and where it expands piece roots (b.gpuPieces), one row a root, with its instance count (the main
+  // queue's: a layer's roots expand here, into keyless rows).
+  const pieces = main && records && b.gpuPieces && b.rootKeyedByte >= 0;
   if (!putSlot(b, 'qPieces', pieces ? w.renderQueuePieces : null, true)) return false;
   if (!putSlot(b, 'sActive', pieces ? SpriteRenderer.active : null, true)) return false;
   b.table[SLOT.rootKeyed] = pieces ? b.rootKeyedByte : 0;
@@ -603,7 +607,8 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   b.table[SLOT.lfChange] = lfKeyed && b.lfChangeByte >= 0 ? b.lfChangeByte : 0;
   b.table[SLOT.kFrame] = keyed ? b.keyFrame >>> 0 : 0;
   b.table[SLOT.kSince] = keyed ? b.keySince >>> 0 : 0;
-  b.table[SLOT.kSkip] = keyed && b.keySince > 0 ? b.keySkip & 1 : 0;
+  // E-312 step 2: the main queue's alone; a layer's rows carry every statics (a frame Pixi draws split reads them).
+  b.table[SLOT.kSkip] = keyed && main && b.keySince > 0 ? b.keySkip & 1 : 0;
   return true;
 }
 
