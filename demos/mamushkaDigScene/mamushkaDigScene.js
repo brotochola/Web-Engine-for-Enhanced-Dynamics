@@ -64,7 +64,6 @@ export class MamushkaDigScene extends WEED.Scene {
       enabled: true,
       shadows: false,
       baseAmbient: 0.12,
-      maxLights: 40,
       sun: { enabled: false },
     },
 

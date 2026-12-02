@@ -117,7 +117,6 @@ export class SunStreetScene extends Scene {
       // The houses and the cars are walls that stop the lamps and the headlights (streetSprites.js); ?walls=0 sets none.
       walls: WALLS,
       baseAmbient: 0.06,
-      maxLights: 32,
       shadows: true,
       maxVolumes: HOUSES + CARS, // each house's box and tank, each car's body and cabin
       maxShadowCastingLights: 8,

@@ -45,7 +45,6 @@ export class ZenithalParticleTestScene extends Scene {
       // casted-shadow sprites used ~0.33 alpha (much lighter). The cars are
       // walls, which cast no shadow sprites, so this is the only umbra control.
       baseAmbient: 0.15,
-      maxLights: 20,
       shadows: true,
       maxShadowCastingLights: 5,
       maxShadowsPerLight: 10,
