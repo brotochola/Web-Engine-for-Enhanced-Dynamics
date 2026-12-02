@@ -27259,7 +27259,8 @@
         "R-2220",
         "R-2221",
         "R-2222",
-        "R-2223"
+        "R-2223",
+        "R-2224"
       ]
     },
     {
@@ -47781,6 +47782,22 @@
       "commits": [
         "f2fb6565",
         "13a2aa10"
+      ]
+    },
+    {
+      "id": "R-2224",
+      "date": "2026-12-02",
+      "time": "12:47",
+      "timeFrom": "recorded",
+      "title": "First sitting on the merged tree: step1d's load checks hold in a browser, R-2223 costs under two pairs' noise, maxLights automatic neutral in Predator; restored Predator has no trees",
+      "verdict": "kept",
+      "text": "First sitting on the merged dx/onepath-sprites tree (step0 + step1d + step1a + R-2223's fix + the automatic\nlighting.maxLights), 2026-12-02 12:09-12:39, HEAD fce2478f; GTX 1650 (installed Chrome) and Radeon (Playwright's Chromium).\n\n- **step1d's load checks in a real browser** (keyedFramesProbe, `--channel chrome` added in fce2478f): R-2220's seven\n  cases (keyedPackStressScene typical, typical WebGPU, still, churn, ysort, pan, lit; lpcCrowd 20 000), buenosAiresScene\n  (WebGL, WebGPU) and Predator, both GPUs: every sample keyed, keyPause 0, zeroScale 0, no error, no split frame, no load\n  error, no warning from the engine's limits. Automatic maxLights as expected: buenosAires 16 384 (42 516 lights; the page\n  asked the GPU: maxTextureSize 16 384 on both backends), Predator 3 524, scenes without lights 1. Predator's own budget\n  warnings only (particle pool, a full Flash pool whose hint named static entities: fixed in 337b3eae).\n- **R-2223's cost** (3 stores a keyed row, pre-render's emit), runPredatorAbab A = fd799cb6, B = HEAD, `--full-rev --pool\n  --pairs 2`, pre-render STEP_MS − WAIT_MS (CPU work: the two GPUs are four samples): typical 5.63 → 5.62 / 5.81 → 6.04\n  (pairs +1.0, −1.3, +1.2, +6.8 %); still 2.79 → 2.93 / 3.07 → 2.91 (+4.6, +4.8, −9.0, −1.3 %). About +1-2 %, inside two\n  pairs' noise. Pixi unchanged by these commits (typical +11.5 % GTX / −2.6 % Radeon: noise; nothing in Pixi changed).\n- **Predator guard**: GTX 2 pairs read every worker +29-61 % (physics +115 % in one pair: outside load, no power event);\n  4 pairs again: pre-render 4.61 → 4.89 (+6.5 %, 4/4), physics +8.3 % (3/4, unreachable). A/A (HEAD against HEAD, 4\n  pairs): pre-render −1.3 % (one pair −8.0 %), logic/spatial/physics −9 to −15 % (single pairs to −25 %). f2fb6565 →\n  HEAD (maxLights automatic and the Uint32 light ids alone, 4 pairs): pre-render 4.88 → 4.71 (−4.0 %, 1/4 worse). Radeon\n  2 pairs: pre-render −8.0 %, Pixi −2.5 %. Predator neutral; this machine's Predator noise today is ±8 % a pair on\n  pre-render.\n- **Found: Predator restored from its save has no trees, no lamp posts, and its houses draw as green squares**\n  (`--restore auto`, the ABAB runner's default since E-210; save predator-95d3915aa881, made 12:32 by this tree). The\n  same with pre-render's pack (not keyed); live Predator at 25 s, night, draws them all; texture ids are the same from\n  one load to the next. Every restored Predator sitting compares A and B on the same broken scenery (valid as a pair,\n  not representative of the scene). Investigation filed (agent), cause unknown at the time of writing.\nVerdict: kept. The step1d checks hold in a browser on both GPUs and backends; R-2223's cost is below what two pairs see;\nthe automatic maxLights costs Predator nothing measurable.",
+      "commits": [
+        "a1816a0c",
+        "1c18fb9e",
+        "714f3b56",
+        "fce2478f",
+        "337b3eae"
       ]
     }
   ],
