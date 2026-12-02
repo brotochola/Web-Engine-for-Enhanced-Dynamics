@@ -1200,12 +1200,6 @@ const Grid = GridImport;
 
 const INVALID_TEXTURE_ID = 0xFFFF;
 const EMPTY_OWNED_IDS = new Uint32Array(0);
-/**
- * E-191 step 2: how many queue frames Pixi's keyed statics may trail the frame being written for keyed caster rows. Pixi
- * reads a frame while the next is written (one), and a frame it keeps from before leaves the texture one more behind; a
- * texture that far behind draws those frames' shadows from the statics it holds.
- */
-const KEYED_CASTERS_LAG = 2;
 /** DX-GPUANIM phase 6 step 7: the frames piece roots expand on the CPU after their shadows could not go keyed, first and most. */
 const PIECE_CAST_BACKOFF_MIN = 60;
 const PIECE_CAST_BACKOFF_MAX = 3840;
@@ -5062,14 +5056,17 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * E-191 step 2: whether Pixi's statics texture holds a queue frame near enough to the one being written
-     * (KEYED_CASTERS_LAG) for keyed caster rows: Pixi stores the frame of each keyed upload in the keyed header's LIVE
-     * word once it draws such rows. Frames it does not draw keyed, or a scene not keyed, leave the word stale or zero.
+     * E-191 step 2, DX-ONEPATH step 2: whether the sun's and the lamps' rows may go as keyed caster rows: Pixi's shadow
+     * maps draw them (its keyed header's LIVE word, registered at load: instancedSpriteBatch.js registerKeyedCasters) and
+     * no caster casts a frame of its own (N-188: those take the full rows). Pixi uploads a queue frame's statics before it
+     * draws that frame's casters, so the rows read their own frame's statics; a frame it keeps from before casts from the
+     * statics it holds. (The word was the frame of Pixi's last keyed upload, read within two frames of the one written:
+     * it covered the split frames and the loss check's pause, both gone, and a stretch of kept frames sent the casters to
+     * the full rows and the piece roots to the CPU.)
      */
     _keyedCastersLive() {
         if (!this._keyedFrames || this._keyedKeyBase <= 0 || this._shadowFramesOn) return false;
-        const live = Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.LIVE);
-        return live !== 0 && ((this.renderQueueFrame + 1 - live) >>> 0) <= KEYED_CASTERS_LAG;
+        return Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.LIVE) !== 0;
     }
 
     /**
@@ -5529,7 +5526,8 @@ class PreRenderWorker extends AbstractWorker {
         const interval = this.shadowUpdateInterval | 0;
         const skip = interval > 1 && (this._shadowUpdateTick % interval) !== 0;
         this._shadowUpdateTick++;
-        // E-191 step 2: keyed rows are republished only while Pixi's statics are still recent enough to draw them.
+        // E-191 step 2: keyed rows are republished only while the sun's rows may still go keyed (N-188: a caster casting a
+        // frame of its own takes the full rows).
         if (skip && !(res.keyed && !this._keyedCastersLive())) {
             this._republishGpuShadows(dst, res);
             return res;

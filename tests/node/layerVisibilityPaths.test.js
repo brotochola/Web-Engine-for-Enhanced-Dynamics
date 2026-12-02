@@ -100,7 +100,6 @@ async function shadowPass(counts) {
   px._lampMapOn = true;
   px._sunMapOn = false;
   px.lampMap.tileCount = counts.tiles;
-  px.shadowMaps._ensureKeyedCasters = () => {};
   px.lighting.shadowPixelScale = () => 1;
   px.lampMap.draw = (batch, gpu, n) => { lampDraws.push(n); return true; };
   return { px, lampDraws };

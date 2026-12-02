@@ -496,15 +496,17 @@ export const PIXI_KEYED_HELD_BYTES = 48;
  * E-177: the keyed frames' resync header, u32 words. Pixi raises REQUEST when its statics texture may miss a change (its
  * first keyed frame, a frame it did not draw keyed); pre-render, seeing it, flags every sprite for its next emit
  * (SpriteRenderer.keyedDirty) and sets SERVED, and after each emit of the main queue stores SERVED into that queue
- * buffer's word, so Pixi draws a buffer keyed only once it carries the request it made. E-191: LIVE is the queue frame of
- * Pixi's last keyed upload with shadow terms (0: none); pre-render writes keyed caster rows while it is recent.
+ * buffer's word, so Pixi draws a buffer keyed only once it carries the request it made.
  */
 // E-312, keyed frames v2: Pixi stores DRAWN, the queue frame it last drew keyed (0: none, or its statics texture is
 // new); pre-render reads it at each emit of the main queue, marks the keys changed in a frame after it, and stores what
 // it read in SINCE0 / SINCE1 for that queue buffer, so Pixi draws a buffer keyed when SINCE is not past its own last
 // keyed frame, whatever frames it skipped. DX-ONEPATH step 2: a frame Pixi cannot draw keyed (a miss, a declined pack)
-// it keeps, and it stores DRAWN 0 to ask for a frame with every row marked (instancedSpriteBatch.js _keyedHold). E-191:
-// LIVE, the frame of Pixi's last keyed upload once it draws keyed caster rows. COMPLETE0 / COMPLETE1 (E-312 step 2):
+// it keeps, and it stores DRAWN 0 to ask for a frame with every row marked (instancedSpriteBatch.js _keyedHold). E-191,
+// DX-ONEPATH step 2: LIVE, 1 once Pixi's shadow maps draw keyed caster rows (registered at load, before the first frame:
+// instancedSpriteBatch.js registerKeyedCasters), 0 while they do not; pre-render writes such rows while it is set (it
+// was the queue frame of each keyed upload, read within two frames, so a stretch of kept frames sent the casters to the
+// full rows and the piece roots to the CPU). COMPLETE0 / COMPLETE1 (E-312 step 2):
 // whether pre-render wrote every row's statics into that buffer (read by no one since DX-ONEPATH step 2, which removed
 // FULL; step 3 deletes it). DX-GPUANIM phase 6: PIECES, Pixi's piece clips (its clip table's count, pieceClipTable.js)
 // while its entity batch can expand piece roots on the GPU, 0 while it cannot; pre-render sends a root as one row only

@@ -448,9 +448,9 @@ test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIE
   const caps = w.gpuQueueCaps;
   w.gpuQueueCaps = { ...(caps || {}), maxSun: 64 };
   H[PIXI_KEYED_HEADER.LIVE] = 0;
-  assert.deepEqual(run(), { rows: cpuRows, roots: 0, gpu: false }, 'Pixi\'s statics not live: the casters go full');
+  assert.deepEqual(run(), { rows: cpuRows, roots: 0, gpu: false }, 'Pixi\'s maps draw no keyed caster rows: the casters go full');
   assert.ok(w._keyedKeyBase > 0);
-  H[PIXI_KEYED_HEADER.LIVE] = (w.renderQueueFrame + 1) >>> 0;
+  H[PIXI_KEYED_HEADER.LIVE] = 1;
   assert.deepEqual(run(), { rows: ROOTS.length, roots: instances, gpu: true }, 'keyed caster rows: the roots on the GPU');
   w._casterKindsOn = true;
   assert.deepEqual(run(), { rows: cpuRows, roots: 0, gpu: false }, 'a caster\'s own way: the casters go full');

@@ -92,7 +92,6 @@ test('the map draws whenever the sun casts and shadowAlpha is above 0, whatever 
   const { PixiShadowMaps } = await import('../../src/render/pixi/shadowMaps.js');
   let drew = 0;
   const maps = Object.create(PixiShadowMaps.prototype);
-  maps._ensureKeyedCasters = () => {};
   maps._volumesCast = () => true;
   maps._drawSunMap = () => ++drew > 0;
   maps._clearSunMapIfEmpty = () => {};

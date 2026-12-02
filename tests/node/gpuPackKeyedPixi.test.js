@@ -372,7 +372,7 @@ test('a scene whose renderer turns indexed sprites off keeps split frames on eit
 });
 
 // E-562: the keyed statics' CPU copy (E-395's staticsMirror) on either backend, a slot for every key, filled from the keyed
-// updates. The maps draw pre-render's keyed caster rows only with it in an atlas with maps (shadowMaps._ensureKeyedCasters):
+// updates. The maps draw pre-render's keyed caster rows only with it in an atlas with maps (shadowMaps.registerKeyedCasters):
 // a WebGPU batch kept none, so its sun and lamp rows went up whole, 88 bytes a caster against a keyed row's 28 and 44.
 for (const backend of ['webgl', 'webgpu']) test(`a keyed batch keeps the statics' CPU copy (${backend}): a slot a key, its texture and scale`, async () => {
   const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
@@ -465,5 +465,28 @@ test('a by-row keyed batch stores its piece clips in PIECES when it is made, bef
     }
   } finally {
     AdobeAnimRegistry.clearForSceneUnload();
+  }
+});
+
+// DX-ONEPATH step 2: with shadows, the shadow maps register the keyed caster rows (the keyed header's LIVE) as the entity
+// batch is made, before any frame: pre-render's first frame sends the sun's casters as keyed rows, and its piece roots
+// as one row each with them. They used to register on the first frame the maps drew.
+test('with shadows, the keyed casters are registered in LIVE when the entity batch is made, before the first frame', async () => {
+  const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
+  const scene = await quietly(() => pixiScene('webgl'));
+  const m = scene.renderQueueMemory;
+  const h = new Uint32Array(m.buffer, m.layout.pixiKeyHeaderByte, PIXI_KEYED_HEADER_WORDS);
+  const before = { shadows: px.shadowsEnabled, casters: px.gpuCasterBatch };
+  px.shadowsEnabled = true;
+  // The casters' batch is made before the entity batch (_initCastedShadows); its mesh and shadow program are what count.
+  px.gpuCasterBatch = { mesh: {}, shadowShader: {} };
+  try {
+    await quietly(() => bindPixi(px, scene, false, { byRow: true }));
+    assert.equal(px.entitiesBatch.geometry.instanceCount | 0, 0, 'nothing uploaded yet');
+    assert.equal(Atomics.load(h, H.LIVE), 1, 'registered');
+    assert.equal(px.entitiesBatch.keyedCasters, true);
+  } finally {
+    px.shadowsEnabled = before.shadows;
+    px.gpuCasterBatch = before.casters;
   }
 });

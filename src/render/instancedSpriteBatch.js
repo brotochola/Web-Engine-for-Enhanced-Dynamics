@@ -856,9 +856,9 @@ export class InstancedSpriteBatch {
     this._piecesDroppedWarned = false;
     // The piece clips the keyed header's PIECES last said (setPieceClips).
     this._pieceClips = 0;
-    // E-191 step 2: once the caller draws keyed caster rows (the shadow maps, E-531), each keyed upload stores its queue
-    // frame in the header's LIVE word, and pre-render writes such rows while it is recent. On a caster batch, its
-    // geometries over each ring slot for those rows (commitKeyedCasterRows: the sun's, then the stamps').
+    // E-191 step 2, DX-ONEPATH step 2: whether the caller draws keyed caster rows (the shadow maps, E-531), registered
+    // at load in the header's LIVE word (registerKeyedCasters). On a caster batch, its geometries over each ring slot
+    // for those rows (commitKeyedCasterRows: the sun's, then the stamps').
     this.keyedCasters = false;
     // DX-FACES, DX-GBUF: the batch's passes over its own instances for the light (AUX_FACE: the face map; AUX_GBUF: it and the
     // entity ids map in one pass, MRT; AUX_UNSHADED: the unshaded colour; AUX_UNSHADED_MASK: where it is,
@@ -1004,7 +1004,7 @@ export class InstancedSpriteBatch {
     this._indexedShader = this.indexed ? this._makeIndexedShader(labelName) : null;
     // E-562: a slot a statics row on either backend (the texture's rows on WebGL, the storage buffer's on WebGPU). A
     // WebGPU batch kept none, so in an atlas with maps its shadow maps took pre-render's full caster rows
-    // (shadowMaps._ensureKeyedCasters): 88 bytes a caster up each frame against a keyed row's 28 (a lamp's 44).
+    // (shadowMaps.registerKeyedCasters): 88 bytes a caster up each frame against a keyed row's 28 (a lamp's 44).
     const mirrorSlots = !this.keyed || this._staticsSource === null ? 0
       : this._staticsHeight > 0 ? this._staticsHeight * STATICS_TEX_ROW
         : (this._rowStatics.length / GPU_INDEXED_STATIC_FLOATS) | 0;
@@ -2870,8 +2870,6 @@ export class InstancedSpriteBatch {
     const nt = k.texUpdates;
     if (n > 0 || nt > 0 || k.over > 0) this._commitKeyedStatics(n, nt);
     else this._staticsRecordHint = 4294967295;
-    // E-191: the texture holds this queue frame's statics now; pre-render writes keyed caster rows while it is recent.
-    if (this.keyedCasters) Atomics.store(H, PIXI_KEYED_HEADER.LIVE, frame >>> 0);
     // DX-ONEPATH: a by-row frame whose rows and slots are the last by-row frame's, as many: this.data, the slot copy and
     // the ring slots that took them hold them already (a still scene: nothing goes up).
     const kept = byRow && this._keyStreamValid && !k.streamChanged && out === this._keyStreamCount;
@@ -2954,7 +2952,6 @@ export class InstancedSpriteBatch {
     }
     // The statics hold this queue frame now; pre-render marks from it on.
     this._keyedDrawnNow(H, frame);
-    if (this.keyedCasters) Atomics.store(H, PIXI_KEYED_HEADER.LIVE, frame);
     // N-202: every queue row's pose (a list's rows reach past its length).
     if (byRow && n > 0) this._uploadPoseRows(q, q.count | 0);
     this._sameMask = 0;
@@ -2994,7 +2991,7 @@ export class InstancedSpriteBatch {
    * DX-ONEPATH: frame `frame`, which pre-render says holds what queue frame `frame - 2` held, one the GPU's state is known
    * to hold (_holdsFrame): the pack and the pose diff would find nothing to send, so neither runs, and the frame draws
    * the instances, poses and statics the GPU holds (the ring slots take the stream once each, as for any still frame).
-   * The header's bookkeeping is a keyed frame's: DRAWN and LIVE move on.
+   * The header's bookkeeping is a keyed frame's: DRAWN moves on.
    */
   _keepSameFrame(H, frame, q, ctx) {
     const k = this._keyedPack;
@@ -3002,7 +2999,6 @@ export class InstancedSpriteBatch {
       this._keyDrawn = frame;
       Atomics.store(H, PIXI_KEYED_HEADER.DRAWN, frame);
     }
-    if (this.keyedCasters) Atomics.store(H, PIXI_KEYED_HEADER.LIVE, frame >>> 0);
     this.pieceFrameRows = 0;
     // The G-buffer words the pack wrote last, unchanged (commitGbuf then copies nothing).
     this.gbufPacked = this._keyGbufPacked;
@@ -3260,6 +3256,22 @@ export class InstancedSpriteBatch {
     if (n === this._pieceClips) return;
     this._pieceClips = n;
     Atomics.store(this._keyHeader, PIXI_KEYED_HEADER.PIECES, n);
+  }
+
+  /**
+   * E-191 step 2, DX-ONEPATH step 2: the caller draws keyed caster rows, which read this batch's statics by key (the
+   * shadow maps, at load): the keyed header's LIVE word says so, once, and pre-render writes the sun's and the lamps'
+   * rows as keyed rows from its first frame on. Pixi uploads a queue frame's statics before it draws that frame's casters,
+   * so the rows read their own frame's statics; a frame this batch keeps from before (_keepKeyedFrame) casts from the
+   * statics it holds, and the word stays (the casters are still registered: their rows stay keyed, and so do the piece
+   * roots that cast through them).
+   * @returns {boolean} whether it registered (a keyed batch)
+   */
+  registerKeyedCasters() {
+    if (!this.keyed) return false;
+    this.keyedCasters = true;
+    Atomics.store(this._keyHeader, PIXI_KEYED_HEADER.LIVE, 1);
+    return true;
   }
 
   /**

@@ -620,26 +620,35 @@ test('keyed frames send a texture-only change as a texture update, and draw the 
   }
 });
 
-// E-191 step 2: once its caller draws keyed caster rows (keyedCasters), each keyed frame stores its queue frame in the
-// header's LIVE word, and a frame kept from before stores nothing; the programs for those rows read the statics texture, and a
-// batch commits such rows through its ring with their own attributes (a stamp row's light too).
-test('keyed casters: a keyed frame stores its queue frame in LIVE, and the caster rows go up with their own attributes', async () => {
+// E-191 step 2, DX-ONEPATH step 2: its caller registers keyed caster rows once (registerKeyedCasters: the shadow maps, at
+// load), the header's LIVE word says so, and no frame changes it: drawn, or kept from before through a stretch longer
+// than the two frames the word was once read within (a miss, then the frames until the one asked for), so pre-render's
+// casters stay keyed rows. The programs for those rows read the statics texture, and a batch commits such rows through its
+// ring with their own attributes (a stamp row's light too).
+test('keyed casters: registered once in LIVE, which drawn and kept frames leave set; the caster rows go up with their own attributes', async () => {
   const s = await setup(192);
   const { keyed: k, header: h } = s;
   assignKeys(s);
   emit(s);
   assert.equal(draw(s, 'first frame', sortedOpts(s)), N);
   assert.equal(Atomics.load(h, H.LIVE), 0, 'no word before the caller draws keyed caster rows');
-  k.keyedCasters = true;
+  assert.equal(s.split.registerKeyedCasters(), false, 'a batch not keyed registers nothing');
+  assert.equal(Atomics.load(h, H.LIVE), 0);
+  assert.equal(k.registerKeyedCasters(), true);
+  assert.equal(Atomics.load(h, H.LIVE), 1, 'registered');
   emit(s);
   draw(s, 'keyed', sortedOpts(s));
-  assert.equal(Atomics.load(h, H.LIVE), s.frame, 'the queue frame the texture now holds');
-  emit(s);
+  assert.equal(Atomics.load(h, H.LIVE), 1, 'a frame drawn leaves it');
+  // A pack the kernel declines (no key column), then the frame asked for declined too and the wait after it: kept.
   const key = s.q.key;
-  s.q.key = null;
-  warnings(() => keep(s, 'no key column', sortedOpts(s)));
-  s.q.key = key;
-  assert.equal(Atomics.load(h, H.LIVE), s.frame - 1, 'a frame kept from before stores nothing');
+  for (let f = 0; f < 4; f++) {
+    emit(s);
+    s.q.key = null;
+    warnings(() => keep(s, `kept frame ${f}`, sortedOpts(s)));
+    s.q.key = key;
+    assert.equal(Atomics.load(h, H.LIVE), 1, `kept frame ${f}: still registered`);
+  }
+  assert.ok(k.keyedCounts.framesHeld >= 4, 'four frames kept in a row');
 
   const rows = new Float32Array(5 * GPU_KEYED_STAMP_FLOATS).map((_, i) => i + 0.25);
   const g = s.split.commitKeyedCasterRows(rows, 5, GPU_KEYED_STAMP_FLOATS);
