@@ -8,7 +8,9 @@ import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { Query } from '../../src/core/query.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
-import { computeAutoMaxVisibleRenderables, renderQueueMemorySpec } from '../../src/util/sceneSharedBuffers.js';
+import {
+  computeAutoMaxVisibleRenderables, lightsWanted, renderQueueMemorySpec, resolveMaxLights,
+} from '../../src/util/sceneSharedBuffers.js';
 import { INDEXED_SPRITES_MAX_WEBGPU } from '../../src/render/rendererBackend.js';
 
 // The keyed statics table (an entity's key, a decoration, LiquidFun and particle slot's, then a slot a queue row) is as
@@ -19,7 +21,7 @@ Prop.components = [Collider, SpriteRenderer];
 class Lamp extends GameObject {}
 Lamp.components = [Collider, SpriteRenderer, LightEmitter];
 
-function scene({ entities = 64, lamps = 0, backend = 'webgpu', renderer = {}, decorations = 0, particles = 0, lighting = false, limits = null } = {}) {
+function scene({ entities = 64, lamps = 0, backend = 'webgpu', renderer = {}, decorations = 0, particles = 0, lighting = false, limits = null, maxLights = 10 } = {}) {
   Query.reset();
   return {
     _physicsEnabled: false,
@@ -45,7 +47,7 @@ function scene({ entities = 64, lamps = 0, backend = 'webgpu', renderer = {}, de
       bullet: { maxBullets: 0, maxImpactsPerFrame: 64 },
       physics: { enabled: false, maxJoints: 0 },
       spatial: { cellSize: 128, maxNeighbors: 8, maxEntitiesPerCell: 32, rowsPerBlock: 2, numberOfSpatialWorkers: 1 },
-      lighting: { enabled: lighting, maxLights: 10, shadows: false, maxFlashes: 0 },
+      lighting: { enabled: lighting, maxLights, shadows: false, maxFlashes: 0 },
       logic: { staggeredUpdates: false },
       debug: { maxDebugDrawEntries: 1 },
       navigation: { enabled: false },
@@ -105,7 +107,7 @@ test('a scene that does not key its sprites (pre-render packs) never needs the t
 });
 
 test('a scene within the portable limits never asks the GPU; one past them asks, and its limits decide', async () => {
-  const { gpuLimitsForRows } = await import('../../src/render/gpuLimits.js');
+  const { gpuLimitsForScene } = await import('../../src/render/gpuLimits.js');
   const { staticsRowsNeeded } = await import('../../src/util/sceneSharedBuffers.js');
   const calls = [];
   const probe = async (webgpu) => {
@@ -115,20 +117,20 @@ test('a scene within the portable limits never asks the GPU; one past them asks,
   // Predator-sized: 44 000 entities, 100 000 queue rows.
   const small = scene({ entities: 44000 });
   assert.equal(staticsRowsNeeded(small), 88000);
-  assert.equal(await gpuLimitsForRows(small.config, staticsRowsNeeded(small), probe), null);
+  assert.equal(await gpuLimitsForScene(small.config, { rows: staticsRowsNeeded(small), lights: 10 }, probe), null);
   const edge = scene({ entities: 1397760 });
   assert.equal(staticsRowsNeeded(edge), 2795520, 'exactly the portable WebGPU rows');
-  assert.equal(await gpuLimitsForRows(edge.config, staticsRowsNeeded(edge), probe), null);
+  assert.equal(await gpuLimitsForScene(edge.config, { rows: staticsRowsNeeded(edge), lights: 10 }, probe), null);
   assert.deepEqual(calls, [], 'the probe was never called');
   // One row more asks it (WebGPU), and the scene then loads on the limits it got.
   const over = scene({ entities: 1397761 });
-  const limits = await gpuLimitsForRows(over.config, staticsRowsNeeded(over), probe);
+  const limits = await gpuLimitsForScene(over.config, { rows: staticsRowsNeeded(over), lights: 10 }, probe);
   assert.deepEqual(calls, [true]);
   over.gpuLimits = limits;
   assert.doesNotThrow(() => renderQueueMemorySpec(over));
   // WebGL asks with false; a probe that cannot answer leaves the portable limits, and the load fails naming them.
   const gl = scene({ entities: 2200000, backend: 'webgl' });
-  assert.equal(await gpuLimitsForRows(gl.config, staticsRowsNeeded(gl), async (webgpu) => { calls.push(webgpu); return null; }), null);
+  assert.equal(await gpuLimitsForScene(gl.config, { rows: staticsRowsNeeded(gl), lights: 10 }, async (webgpu) => { calls.push(webgpu); return null; }), null);
   assert.deepEqual(calls, [true, false]);
   assert.throws(() => renderQueueMemorySpec(gl), /portable limits/);
   // Not keyed and not indexed: no rows, no probe.
@@ -140,4 +142,43 @@ test('a scene within the portable limits never asks the GPU; one past them asks,
   indexed.config.preRender = { packGpuSprites: 'preRender', sortSprites: 'preRender' };
   indexed.config.renderer.ySort = true;
   assert.equal(staticsRowsNeeded(indexed), 3000000);
+});
+
+test('lighting.maxLights: null takes every light the scene holds, up to the texture side; past it the GPU is asked', async () => {
+  const { gpuLimitsForScene } = await import('../../src/render/gpuLimits.js');
+  const { staticsRowsNeeded } = await import('../../src/util/sceneSharedBuffers.js');
+  const calls = [];
+  const probe = async (webgpu) => {
+    calls.push(webgpu);
+    return { maxStorageBytes: 1 << 30, maxBufferBytes: 2 ** 32, maxTextureSize: 16384 };
+  };
+  // 300 lamps: automatic is 300, within the portable side, so the GPU is not asked.
+  const few = scene({ entities: 1000, lamps: 300, lighting: true, maxLights: null });
+  assert.equal(lightsWanted(few), 300);
+  assert.equal(await gpuLimitsForScene(few.config, { rows: staticsRowsNeeded(few), lights: lightsWanted(few) }, probe), null);
+  resolveMaxLights(few);
+  assert.equal(few.config.lighting.maxLights, 300);
+  // A scene with no light still gets one column (the texture is never 0 wide).
+  const none = scene({ entities: 1000, lighting: true, maxLights: null });
+  resolveMaxLights(none);
+  assert.equal(none.config.lighting.maxLights, 1);
+  // 12 000 lamps on WebGPU: past the portable 8 192, so the GPU is asked, and its 16 384 holds them all.
+  const many = scene({ entities: 20000, lamps: 12000, lighting: true, maxLights: null });
+  many.gpuLimits = await gpuLimitsForScene(many.config, { rows: staticsRowsNeeded(many), lights: lightsWanted(many) }, probe);
+  assert.deepEqual(calls, [true]);
+  resolveMaxLights(many);
+  assert.equal(many.config.lighting.maxLights, 12000);
+  // A GPU that cannot answer leaves the portable side: automatic stops there (a frame keeps the nearest lights).
+  const unread = scene({ entities: 20000, lamps: 12000, lighting: true, maxLights: null, backend: 'webgl' });
+  resolveMaxLights(unread);
+  assert.equal(unread.config.lighting.maxLights, 4096);
+  // A number is kept as an override; one wider than the texture is a load error that names the side.
+  const set = scene({ entities: 1000, lamps: 300, lighting: true, maxLights: 64 });
+  resolveMaxLights(set);
+  assert.equal(set.config.lighting.maxLights, 64);
+  const wide = scene({ entities: 1000, lamps: 300, lighting: true, maxLights: 9000 });
+  assert.throws(() => resolveMaxLights(wide), /lighting\.maxLights is 9000, wider than the light-data texture can be on the portable limits.*8192 texels/);
+  wide.gpuLimits = { maxStorageBytes: 0, maxBufferBytes: 0, maxTextureSize: 16384 };
+  assert.doesNotThrow(() => resolveMaxLights(wide));
+  assert.throws(() => resolveMaxLights(scene({ maxLights: 0 })), /lighting\.maxLights must be an integer in \[1,/);
 });

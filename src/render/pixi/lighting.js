@@ -186,6 +186,8 @@ export class PixiLighting {
     this.lightTilesSource = null;
     this.lightTilesUnit = 0;
     this.lightTilesMade = false;
+    /** The lights the tile grid is laid out for: the most a frame has drawn, rounded up to a power of two (32 at least). */
+    this.lightTilesFor = 0;
     this.lfLightSplat = null;
     // Pre-computed visible lights (computed once per frame, used by updateLighting shader)
     this.visibleLightsAll = [];
@@ -417,7 +419,7 @@ export class PixiLighting {
       shadowSamples: this.worker._shadowSamples,
     }).replace(
       /MAX_LIGHTS/g,
-      String(this.worker.maxLights | 0 || 64)
+      String(this.worker.maxLights | 0)
     );
     if (this.worker._useWebGpu) {
       if (!lightingSrc) {
@@ -834,7 +836,15 @@ export class PixiLighting {
   _updateLightTiles(u, count) {
     const t = this.lightTiles;
     const rowAlign = this.worker._useWebGpu ? 64 : 1;
-    if (layoutLightTiles(t, u.uViewport[0] | 0, u.uViewport[1] | 0, this.worker.maxLights | 0, rowAlign)) {
+    // The grid's words a tile follow the lights the frames draw, not maxLights: an automatic maxLights counts every light
+    // the scene holds, and a grid laid out for all of them takes coarser tiles (layoutLightTiles doubles the tile while
+    // its texture is too tall). It only grows, by powers of two, so the texture is made again a few times at most.
+    if (count > this.lightTilesFor || this.lightTilesFor === 0) {
+      let fit = 32;
+      while (fit < count) fit *= 2;
+      this.lightTilesFor = Math.min(fit, Math.max(1, this.worker.maxLights | 0));
+    }
+    if (layoutLightTiles(t, u.uViewport[0] | 0, u.uViewport[1] | 0, this.lightTilesFor, rowAlign)) {
       this.lightTilesMade = false;
     }
     const cam = t.cam;

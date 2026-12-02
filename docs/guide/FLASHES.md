@@ -11,7 +11,6 @@ Enable the pool via scene lighting config (default `maxFlashes: 0` = off):
 ```javascript
 lighting: {
   enabled: true,
-  maxLights: 100,   // shared visible-light budget (persistent + flash)
   maxFlashes: 80,   // Flash pool size
   // …
 }
@@ -121,7 +120,7 @@ Flashes share `lighting.maxLights` with persistent `LightEmitter`s:
 2. Prefer **persistent** lights when the list would exceed `maxLights`; fill remaining slots with flashes.
 3. Y-sort the final visible list for the lighting pass.
 
-If TallLights / lamps flicker under heavy fire, raise `maxLights` and/or `maxFlashes`, and/or set muzzle `castShadows: false` so flash shadow work does not compete as hard. Lighting data is uploaded via a float texture (not a tiny uniform array), so higher `maxLights` is feasible past old ~128 uniform limits — still pay GPU/CPU for each visible light.
+`maxLights` is automatic by default (null): every light the scene holds, the Flash pool included, up to the GPU's largest texture side, so the list only fills when a number was set to save memory. If lamps flicker under heavy fire with a number set, raise it (or leave it null), and/or set muzzle `castShadows: false` so flash shadow work does not compete as hard. Each visible light still costs GPU and CPU.
 
 ## Shadows
 
