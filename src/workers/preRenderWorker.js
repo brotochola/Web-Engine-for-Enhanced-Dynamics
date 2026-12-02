@@ -1202,7 +1202,7 @@ const INVALID_TEXTURE_ID = 0xFFFF;
 const EMPTY_OWNED_IDS = new Uint32Array(0);
 /**
  * E-191 step 2: how many queue frames Pixi's keyed statics may trail the frame being written for keyed caster rows. Pixi
- * reads a frame while the next is written (one), and a frame it draws split leaves the texture one more behind; a
+ * reads a frame while the next is written (one), and a frame it keeps from before leaves the texture one more behind; a
  * texture that far behind draws those frames' shadows from the statics it holds.
  */
 const KEYED_CASTERS_LAG = 2;
@@ -4458,7 +4458,8 @@ class PreRenderWorker extends AbstractWorker {
         // -1 when off: buffer 0 is a valid persist target (it used to read as false).
         let persistBuf = source.persist ? this._queueBuf : -1;
         // E-312, keyed frames v2: the keys marked for every change after the queue frame Pixi last drew keyed (its header's
-        // DRAWN; 0: none yet, or a statics texture just made), stored with this buffer for Pixi to check against its own.
+        // DRAWN; 0: none yet, a statics texture just made, or DX-ONEPATH step 2: Pixi kept a frame it could not draw keyed
+        // and asks for every row), stored with this buffer for Pixi to check against its own.
         const keyHeader = source.persist && this._keyedFrames ? this._keyedHeader : null;
         let keySince = 0;
         let keySkip = false;
@@ -4475,10 +4476,9 @@ class PreRenderWorker extends AbstractWorker {
             this._keyedAllMarked = keySince === 0;
             // E-312 step 2: an unmarked row's tint and anchor stay unwritten when nothing reads them (its alpha and scale
             // go every frame: the keyed casters and the opaque pass read them by queue row, preRenderEmit.c sprite_row): Pixi draws keyed (from its
-            // texture) and has not asked for every row's (FULL), sends texture-only rows as texture updates, and packs
-            // the sprites itself; the sun's casters, if any, went keyed last frame and still may.
+            // texture; a frame it cannot draw keyed it keeps, never split), sends texture-only rows as texture updates, and
+            // packs the sprites itself; the sun's casters, if any, went keyed last frame and still may.
             keySkip = keySince > 0 && this._keyedTexUpdates
-                && Atomics.load(keyHeader, PIXI_KEYED_HEADER.FULL) === 0
                 && this._packGpuSpritesOn !== PACK_GPU_SPRITES_PRERENDER
                 && (!this.shadowsEnabled || !this.gpuQueueCaps || !(this.gpuQueueCaps.maxSun > 0)
                     || (this._gpuSunKeyed && this._keyedCastersLive()));
@@ -4486,13 +4486,11 @@ class PreRenderWorker extends AbstractWorker {
             if (!keySkip && this._keyedComplete[this._queueBuf] === 0) persistBuf = -1;
             setEmitKeyFrames(this._emitWasm, keyFrame, keySince, keySkip);
             // DX-GPUANIM phase 6: a piece root goes as one row that Pixi expands while its entity batch can (PIECES: its clip
-            // table holds this registry's piece clips) and it has not asked for every row's statics (FULL: a frame it could
-            // not draw keyed), and its shadows can be cast from its layers (step 7: _piecesCastKeyed). Else the
-            // emit expands it, a row a layer.
+            // table holds this registry's piece clips) and its shadows can be cast from its layers (step 7:
+            // _piecesCastKeyed). Else the emit expands it, a row a layer.
             const pieceClips = this._emitPieceClips;
             setEmitGpuPieces(this._emitWasm, pieceClips > 0 && this._piecesCastKeyed()
-                && Atomics.load(keyHeader, PIXI_KEYED_HEADER.PIECES) === pieceClips
-                && Atomics.load(keyHeader, PIXI_KEYED_HEADER.FULL) === 0);
+                && Atomics.load(keyHeader, PIXI_KEYED_HEADER.PIECES) === pieceClips);
         }
         // E-557: what this frame's persist walk need not read or write (_persistKeyedHit keeps it).
         const keyFlags = keyHeader === null ? 0
@@ -4549,7 +4547,8 @@ class PreRenderWorker extends AbstractWorker {
         }
         // E-312: the frame this buffer's marks count from (Pixi draws it keyed when its texture is not behind it), and
         // whether the buffer holds every row's statics (step 2): set by a full emit, kept by a persist frame (its rows
-        // stand as this buffer's last full emit wrote them). Pixi draws a frame split only from such a buffer.
+        // stand as this buffer's last full emit wrote them). DX-ONEPATH step 2: Pixi's keyed batch reads COMPLETE no more
+        // (it never draws split); step 3 deletes it with the split frames.
         if (keyHeader !== null) {
             if (!persistHit) this._keyedComplete[this._queueBuf] = keySkip ? 0 : 1;
             // DX-ONEPATH: the frame two before this one when this buffer holds exactly what it held then: a persist hit of

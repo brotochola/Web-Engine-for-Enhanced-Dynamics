@@ -405,7 +405,7 @@ test('a root back to one row after its entity drew a sprite too is marked in ful
   assert.deepEqual(marks(w), [UNMARKED, FULL, UNMARKED]);
 });
 
-test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIECES) and has not asked for every row (FULL)', async () => {
+test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIECES), every row asked for or not', async () => {
   const { worker: w, pose } = await boot();
   assert.equal(w._keyedFrames, true, 'keyed frames');
   const H = w._keyedHeader;
@@ -435,9 +435,10 @@ test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIE
   assert.equal(w._emitPieceClips, clips);
   H[PIXI_KEYED_HEADER.PIECES] = clips;
   assert.deepEqual(run(), { rows: ROOTS.length, roots: instances, gpu: true }, 'Pixi expands them: a row a root');
-  H[PIXI_KEYED_HEADER.FULL] = 1;
-  assert.deepEqual(run(), { rows: cpuRows, roots: 0, gpu: false }, 'a pause or a frame Pixi could not draw keyed');
-  H[PIXI_KEYED_HEADER.FULL] = 0;
+  // DX-ONEPATH step 2: a frame Pixi could not draw keyed it keeps, and it asks for every row (DRAWN 0): the roots still go
+  // to the GPU, a row a root.
+  H[PIXI_KEYED_HEADER.DRAWN] = 0;
+  assert.deepEqual(run(), { rows: ROOTS.length, roots: instances, gpu: true }, 'every row asked for: still a row a root');
   H[PIXI_KEYED_HEADER.PIECES] = clips + 1;
   assert.deepEqual(run(), { rows: cpuRows, roots: 0, gpu: false }, 'a clip table of another registry');
   H[PIXI_KEYED_HEADER.PIECES] = clips;

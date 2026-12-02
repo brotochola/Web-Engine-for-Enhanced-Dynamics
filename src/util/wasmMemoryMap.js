@@ -502,11 +502,13 @@ export const PIXI_KEYED_HELD_BYTES = 48;
 // E-312, keyed frames v2: Pixi stores DRAWN, the queue frame it last drew keyed (0: none, or its statics texture is
 // new); pre-render reads it at each emit of the main queue, marks the keys changed in a frame after it, and stores what
 // it read in SINCE0 / SINCE1 for that queue buffer, so Pixi draws a buffer keyed when SINCE is not past its own last
-// keyed frame, whatever frames it skipped. E-191: LIVE, the frame of Pixi's last keyed upload once it draws keyed
-// caster rows. FULL and COMPLETE0 / COMPLETE1 (E-312 step 2): Pixi asks for every row's statics, and pre-render says
-// which buffer holds them. DX-GPUANIM phase 6: PIECES, Pixi's piece clips (its clip table's count, pieceClipTable.js)
+// keyed frame, whatever frames it skipped. DX-ONEPATH step 2: a frame Pixi cannot draw keyed (a miss, a declined pack)
+// it keeps, and it stores DRAWN 0 to ask for a frame with every row marked (instancedSpriteBatch.js _keyedHold). E-191:
+// LIVE, the frame of Pixi's last keyed upload once it draws keyed caster rows. COMPLETE0 / COMPLETE1 (E-312 step 2):
+// whether pre-render wrote every row's statics into that buffer (read by no one since DX-ONEPATH step 2, which removed
+// FULL; step 3 deletes it). DX-GPUANIM phase 6: PIECES, Pixi's piece clips (its clip table's count, pieceClipTable.js)
 // while its entity batch can expand piece roots on the GPU, 0 while it cannot; pre-render sends a root as one row only
-// while that is its own registry's count and FULL is 0. ROOTS0 / ROOTS1: the piece instances of the frame in that queue
+// while that is its own registry's count. ROOTS0 / ROOTS1: the piece instances of the frame in that queue
 // buffer (0: none, its pieces column stale), which Pixi's keyed pack expands. DX-ONEPATH: SAME0 / SAME1, the queue frame
 // two before the one in that buffer when the buffer holds exactly what it held then (its rows, their order, poses, keys
 // and the other words Pixi's keyed pack reads: pre-render's collect and persist walk compare each word they write), else
@@ -515,11 +517,11 @@ export const PIXI_KEYED_HELD_BYTES = 48;
 // 0 before it is made), which pre-render packs them in where it runs the keyed pack (preRender.packGpuSprites
 // 'preRender'). A batch made stores it and DRAWN 0 (its statics are new).
 export const PIXI_KEYED_HEADER = Object.freeze({
-  LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, FULL: 4, COMPLETE0: 5, COMPLETE1: 6, PIECES: 7, ROOTS0: 8, ROOTS1: 9, SAME0: 10,
-  SAME1: 11, FORM: 12,
+  LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, COMPLETE0: 4, COMPLETE1: 5, PIECES: 6, ROOTS0: 7, ROOTS1: 8, SAME0: 9, SAME1: 10,
+  FORM: 11,
 });
 /** The header's words, the view each worker takes of its line. */
-export const PIXI_KEYED_HEADER_WORDS = 13;
+export const PIXI_KEYED_HEADER_WORDS = 12;
 /** DX-ONEPATH step 1(c): the keyed header's FORM: Pixi's keyed frames drawn by queue row (E-201), or by their pose stream. */
 export const PIXI_KEYED_FORM = Object.freeze({ ROWS: 1, POSES: 2 });
 
