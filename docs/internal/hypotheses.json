@@ -27109,6 +27109,26 @@
       "rank": 1
     },
     {
+      "records": [],
+      "refs": [
+        "ONE_PATH_REVIEW.md#DX-ONEPATH"
+      ],
+      "result": "",
+      "date": "2026-12-02",
+      "id": "E-592",
+      "title": "Pre-render's keyed pack, exact: held tables in pre-render so packGpuSprites='preRender' keeps Pixi mode's pose diff, dense statics and SAME frames",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Filed 2026-12-02 by the owner. DX-ONEPATH step 1(c) built the simple mode (R-2225): pre-render's keyed pack lists every row marked since Pixi's DRAWN with no held words, and Pixi uploads it: the statics always scattered (no dense rewrite), every row's pose up every frame (no pose diff), no SAME frames. Measured there (R-2225): still, Pixi 1.41-1.49 / 1.64-1.67 ms (GTX / Radeon) against Pixi mode's 0.26-0.27 / 0.27-0.28; churn on the Radeon, Pixi 4.70-4.96 against 3.64-3.73 (75 000 scattered records a frame, not traced). Designs considered: (A) two tables in pre-render, confirmed (the GPU's at DRAWN, moved forward by applying the frames' records up to DRAWN) and sent; a marked row goes when it differs from either; right with skips, re-sends while Pixi lags a frame. (B) Pixi never skips a keyed frame in this mode: it applies every frame's records in order (both pending buffers when it fell behind; today's backpressure already keeps both intact until its release), each buffer carries the frame its records patch (BASE; 0 a full frame), a broken chain asks pre-render for a full frame; pre-render's held = what it sent, dense spans and pose spans snapshotted per queue buffer. The lean was B (no re-sends; about 2 x keyRows x 48 bytes of snapshots).",
+      "next": "When a game uses packGpuSprites='preRender' and these costs show (still: Pixi from about 1.45 / 1.65 ms back toward 0.27 / 0.26; churn: the GPU's scatter against the dense rewrite, unmeasured; typical: about nothing): build B (or A), a day or more, with ONE_PATH_REVIEW.md's step 1(c) notes; measure as R-2225 did.",
+      "aliases": [
+        "exact pre-render keyed pack",
+        "pre-render held tables",
+        "preRender pose diff dense statics"
+      ]
+    },
+    {
       "records": [
         "R-2202"
       ],
