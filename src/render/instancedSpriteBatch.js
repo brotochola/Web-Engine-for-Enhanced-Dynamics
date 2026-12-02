@@ -155,6 +155,16 @@ export const KEYED_SCATTER_COST = 8;
  */
 const KEYED_RECORDS_FLOOR = 4096;
 
+/**
+ * DX-ONEPATH step 2: a keyed frame this batch cannot draw (a miss, a declined pack) keeps the frame before on screen and
+ * asks pre-render for a frame with every row marked (the keyed header's DRAWN 0). When that frame cannot be drawn either,
+ * the batch keeps its frames for KEYED_ASK_WAIT_MIN frames before it asks again, twice as many after another such
+ * answer, up to KEYED_ASK_WAIT_MAX (pre-render goes back to its marks since the last frame drawn meanwhile): never a
+ * request a frame for good.
+ */
+export const KEYED_ASK_WAIT_MIN = 60;
+export const KEYED_ASK_WAIT_MAX = 3840;
+
 const EMPTY_UPLOAD_OPTS = Object.freeze({
   space: BATCH_SPACE.WORLD,
   zoom: 1,
@@ -791,6 +801,9 @@ export class InstancedSpriteBatch {
     this.keyedCounts = {
       streamKept: 0, posesKept: 0, posesScattered: 0, posesDense: 0, staticsScattered: 0, staticsDense: 0, framesKept: 0,
       posesTaken: 0,
+      // DX-ONEPATH step 2: frames that kept the frame before on screen (a miss, a declined pack, a frame in flight while an
+      // all-marked frame is asked for, a wait between asks), and the all-marked frames asked for.
+      framesHeld: 0, allMarkedAsks: 0,
     };
     this._sharedSlots = k ? this._sharedStatic.subarray(0, this.capacity * GPU_INDEXED_SLOT_FLOATS) : new Float32Array(0);
     // E-479: a by-row keyed frame's opaque rows, which the kernel writes where a pose stream would go on (a by-row frame
@@ -828,8 +841,14 @@ export class InstancedSpriteBatch {
       Atomics.store(this._keyHeader, PIXI_KEYED_HEADER.DRAWN, 0);
       Atomics.store(this._keyHeader, PIXI_KEYED_HEADER.FORM, this.posesByRow ? PIXI_KEYED_FORM.ROWS : PIXI_KEYED_FORM.POSES);
     }
-    // E-312 step 2: whether the header's FULL asks pre-render for every row's statics (a frame not packed keyed).
-    this._keyFull = false;
+    // DX-ONEPATH step 2: whether this batch asked pre-render for a frame with every row marked (it stored DRAWN 0 after a
+    // frame it could not draw keyed) and waits for it: a frame whose marks count from any other keeps the frame before.
+    // The frames left before it asks again after such a frame could not be drawn either, and the wait after the next one
+    // (KEYED_ASK_WAIT_MIN to KEYED_ASK_WAIT_MAX). Whether a declined pack was said.
+    this._askedAllMarked = false;
+    this._askWait = 0;
+    this._askBackoff = KEYED_ASK_WAIT_MIN;
+    this._keyDeclineWarned = false;
     // DX-GPUANIM phase 6: the last keyed frame's G-buffer word forms (a frame kept from before draws with them again), and
     // whether a root left out of a frame was warned.
     this._keyGbufPacked = false;
@@ -971,8 +990,8 @@ export class InstancedSpriteBatch {
     // E-395: the keyed slots' texture and scale (three floats a slot), copied from the keyed updates (the renders' columns
     // over keyed rows pick their rows by them). N-417: a keyed batch keeps it from its first frame (made below with the
     // statics), so it sees every update the statics took: begun when something asked, it waited for updates
-    // that never came for a slot that did not change again (FULL has pre-render write every row's statics into the queue,
-    // not send them). And it read the updates through their float views (above), which were set to empty arrays here after
+    // that never came for a slot that did not change again (a split frame read every row's statics from the queue, not
+    // from updates). And it read the updates through their float views (above), which were set to empty arrays here after
     // them: every value it copied was NaN, so the renders' columns over keyed rows found no render (texture 0).
     this._staticsMirror = new Float32Array(0);
     // E-549: the textures that can cast columns from a keyed row (keyedColumnTextures, set with the atlas's table: a flag a
@@ -2765,15 +2784,13 @@ export class InstancedSpriteBatch {
   /**
    * E-82b. A split batch's upload: the pose stream, and the statics when _staticsCurrent says the GPU's are
    * not this upload's. Through gpuPack.wasm (W9d); the values are a plain batch's. A split batch is a world-space
-   * one with no pixel snap (a nearest atlas keeps 15-float rows) and no type filter, which the kernel takes.
+   * one with no pixel snap (a nearest atlas keeps 15-float rows) and no type filter, which the kernel takes. A keyed
+   * batch draws every frame keyed (_uploadKeyed), or keeps the frame before: never split.
    */
   _uploadSplit(q, opts) {
     const ctx = this._beginUpload(q, opts);
     if (!ctx) return 0;
-    if (this.keyed) {
-      const n = this._uploadKeyed(q, ctx);
-      if (n >= 0) return n;
-    }
+    if (this.keyed) return this._uploadKeyed(q, ctx);
     const current = this._staticsCurrent(q, ctx);
     const out = this._gpuPack !== null
       ? packSplitRowsWasm(this._gpuPack, q, ctx, this._sharedPose, current ? null : this._sharedStatic, this.capacity)
@@ -2796,15 +2813,14 @@ export class InstancedSpriteBatch {
    * before, a keyless slot that holds the same row), a row whose texture word alone differs as a texture update. E-312: the marks say
    * what changed after the queue frame pre-render read from the header's DRAWN (the header's SINCE for this buffer), so
    * the texture is right after this frame whenever that is not past the last frame this batch drew keyed: a queue frame
-   * it skipped, or one it drew split, loses nothing. Behind it (never with this batch's one texture) the frame is drawn
-   * split. A frame stays keyed however many updates it sends (DX-ONEPATH: the dense statics rewrite answers many
-   * changes). Step 2: pre-render leaves an unmarked row's statics unwritten while this batch draws keyed, and asks
-   * for every row's (FULL) when a frame cannot be drawn keyed.
-   * DX-GPUANIM phase 6: a frame whose piece roots pre-render left to the GPU (the header's ROOTS for its buffer) draws
-   * keyed by queue row, its roots expanded, or not at all: a frame that cannot be drawn so (a miss, a declined pack)
-   * keeps the frame before on screen (_keepKeyedFrame) and asks for every row's statics (FULL), which has pre-render
-   * expand the roots itself until this batch draws keyed again.
-   * Returns -1 for a frame drawn split.
+   * it skipped, or one it kept, loses nothing. A frame stays keyed however many updates it sends (DX-ONEPATH: the dense
+   * statics rewrite answers many changes). E-312 step 2: pre-render leaves an unmarked row's statics unwritten while
+   * this batch draws keyed. DX-GPUANIM phase 6: a frame whose piece roots pre-render left to the GPU (the header's ROOTS
+   * for its buffer) draws keyed by queue row, its roots expanded.
+   * DX-ONEPATH step 2: a frame this batch cannot draw keyed (its marks count from past what the statics hold, roots in a
+   * frame not by queue row, a pack the kernel declines) keeps the frame before on screen and asks for a frame with every
+   * row marked (_keyedHold): never a split frame or roots expanded on the CPU.
+   * @returns {number} the instances drawn (a frame kept: the frame before's)
    */
   _uploadKeyed(q, ctx) {
     const H = this._keyHeader;
@@ -2815,11 +2831,12 @@ export class InstancedSpriteBatch {
     const frame = this.keyedFrame >>> 0;
     // E-312: the frame this buffer's marks count from, against the frame the texture holds.
     const since = Atomics.load(H, PIXI_KEYED_HEADER.SINCE0 + buf) >>> 0;
-    if (since > this._keyDrawn || (roots !== 0 && !byRow)) return roots !== 0 ? this._keepKeyedFrame(H) : this._keyedMiss(H);
+    const held = this._keyedHold(H, since, since > this._keyDrawn || (roots !== 0 && !byRow));
+    if (held >= 0) return held;
     // DX-ONEPATH: a frame pre-render says holds what the frame two before it held, when that one holds what the GPU holds
-    // now, is kept whole: no pack, no pose diff, nothing up.
+    // now, is kept whole: no pack, no pose diff, nothing up (never the all-marked frame asked for: it must move DRAWN).
     if (byRow && roots === 0 && this._sameMask !== 0 && !ctx.useIndices && (ctx.scanCount | 0) === this._keyStreamScan
-      && !this._keyFull && this._keyStreamValid && this._keyStreamCount > 0) {
+      && !this._askedAllMarked && this._keyStreamValid && this._keyStreamCount > 0) {
       const same = Atomics.load(H, PIXI_KEYED_HEADER.SAME0 + buf) >>> 0;
       if (same !== 0 && same === frame - 2 && this._holdsFrame(same)) return this._keepSameFrame(H, frame, q, ctx);
     }
@@ -2834,7 +2851,7 @@ export class InstancedSpriteBatch {
     const out = byRow
       ? packKeyedRowsByRowWasm(this._gpuPack, q, ctx, this._sharedPose, this._sharedSlots, k, this.capacity)
       : packKeyedRowsWasm(this._gpuPack, q, ctx, this._sharedPose, this._sharedSlots, k, this.capacity);
-    if (out < 0) return roots !== 0 ? this._keepKeyedFrame(H) : this._keyedMiss(H);
+    if (out < 0) return this._keyedDeclined(H, q, ctx);
     // DX-GPUANIM phase 6 step 6: the rows of a frame whose roots went as their layers (instanceStarts maps them).
     this.pieceFrameRows = k.pieces ? ctx.scanCount | 0 : 0;
     if (k.piecesDropped && !this._piecesDroppedWarned) {
@@ -2847,16 +2864,8 @@ export class InstancedSpriteBatch {
     this.gbufInStatics = k.gbufInStatics === true;
     this._keyGbufPacked = this.gbufPacked;
     this._keyGbufInStatics = this.gbufInStatics;
-    // E-312 step 2: drawn keyed again after a miss, so pre-render may skip unmarked rows' statics again.
-    if (this._keyFull) {
-      this._keyFull = false;
-      Atomics.store(H, PIXI_KEYED_HEADER.FULL, 0);
-    }
     // The texture holds this queue frame now (its updates scattered below); pre-render marks from it on.
-    if (frame > this._keyDrawn) {
-      this._keyDrawn = frame;
-      Atomics.store(H, PIXI_KEYED_HEADER.DRAWN, frame);
-    }
+    this._keyedDrawnNow(H, frame);
     const n = k.updates;
     const nt = k.texUpdates;
     if (n > 0 || nt > 0 || k.over > 0) this._commitKeyedStatics(n, nt);
@@ -2903,26 +2912,28 @@ export class InstancedSpriteBatch {
    * poses at spritePose and their slots at spriteSlots, `updates` updates and `texUpdates` texture updates at
    * spriteIxUpdates and spriteIxTexUpdates (every row marked since the keyed header's SINCE for this buffer, and every row
    * without a key). Uploaded as it is: the stream and the slots, the statics scattered (pre-render keeps no copy of them
-   * for a dense rewrite), every queue row's pose (_uploadPoseRows). No pack, no pose diff, no SAME frames, no pause and no
-   * FULL. The marks count from the frame this batch last drew keyed, so a queue frame it skipped, or a value changed and
-   * changed back across frames in flight, ends with the statics the queue's. A frame it cannot take (its marks count from
-   * past the frame its statics hold: its first frames; another form than its own) keeps the frame before on screen
-   * (pieceFrameRows -1) and moves nothing in the header. `q` is the queue (its poses, alphas and textures), `depthDenom`
-   * the painter's depth step's (the opaque pass's).
+   * for a dense rewrite), every queue row's pose (_uploadPoseRows). No pack, no pose diff, no SAME frames. The marks
+   * count from the frame this batch last drew keyed, so a queue frame it skipped, or a value changed and changed back
+   * across frames in flight, ends with the statics the queue's. A frame it cannot take (its marks count from past the
+   * frame its statics hold: its first frames; another form than its own) keeps the frame before on screen
+   * (pieceFrameRows -1) and asks for a frame with every row marked, as Pixi's own pack does (_keyedHold). `q` is the queue
+   * (its poses, alphas and textures), `depthDenom` the painter's depth step's (the opaque pass's).
    * @returns {number} the instances drawn
    */
   commitKeyed(q, src, count, updates, texUpdates, byRow, depthDenom) {
     this.gbufPacked = false;
     this.gbufInStatics = false;
     this.pieceFrameRows = 0;
+    if (!this.keyed) {
+      this.pieceFrameRows = -1;
+      return this.geometry.instanceCount | 0;
+    }
     const H = this._keyHeader;
     const buf = this.keyedBuffer & 1;
     const frame = this.keyedFrame >>> 0;
     const since = Atomics.load(H, PIXI_KEYED_HEADER.SINCE0 + buf) >>> 0;
-    if (!this.keyed || byRow !== this.posesByRow || since > this._keyDrawn) {
-      this.pieceFrameRows = -1;
-      return this.geometry.instanceCount | 0;
-    }
+    const held = this._keyedHold(H, since, byRow !== this.posesByRow || since > this._keyDrawn);
+    if (held >= 0) return held;
     const n = count < this.capacity ? count : this.capacity;
     if (n > 0) {
       this.copyIn(this.data, src.spritePose, byRow ? n : n * SPLIT_POSE_FLOATS);
@@ -2942,10 +2953,7 @@ export class InstancedSpriteBatch {
       this.keyedCounts.staticsScattered++;
     }
     // The statics hold this queue frame now; pre-render marks from it on.
-    if (frame > this._keyDrawn) {
-      this._keyDrawn = frame;
-      Atomics.store(H, PIXI_KEYED_HEADER.DRAWN, frame);
-    }
+    this._keyedDrawnNow(H, frame);
     if (this.keyedCasters) Atomics.store(H, PIXI_KEYED_HEADER.LIVE, frame);
     // N-202: every queue row's pose (a list's rows reach past its length).
     if (byRow && n > 0) this._uploadPoseRows(q, q.count | 0);
@@ -3133,18 +3141,84 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * E-312 step 2: a frame this batch cannot draw keyed (the kernel declined its options): drawn split, pre-render asked
-   * for every row's statics until a keyed frame. One from a buffer that skipped some (an option that changed while
-   * drawing keyed) shows those rows' last statics in that buffer for the frame or two before pre-render writes them.
+   * DX-ONEPATH step 2: whether this keyed frame is drawn (-1) or the frame before stays on screen (its instances
+   * returned), before anything of it is read. `miss`: the batch cannot draw it keyed (its caller's reasons). A miss keeps
+   * the frame before and asks pre-render for a frame with every row marked: the keyed header's DRAWN 0, which has its
+   * next emit mark every keyed row as for a batch made anew. Until a frame whose marks count from 0 (SINCE 0) comes,
+   * every other is kept too: the frames in flight carry marks from the DRAWN before, and drawing one would move DRAWN
+   * past the request. The frame asked for is drawn as any other (the held words still say what the GPU holds); one
+   * that misses too waits KEYED_ASK_WAIT_MIN frames (doubling to KEYED_ASK_WAIT_MAX), kept, before the batch asks again,
+   * DRAWN put back meanwhile so pre-render's frames go on marking from the last frame drawn.
+   * @param {Uint32Array} H the keyed header
+   * @param {number} since this frame's buffer's SINCE
+   * @param {boolean} miss
+   * @returns {number}
    */
-  _keyedMiss(H) {
-    // DX-ONEPATH: the GPU's keyed state is no longer known to be any queue frame's.
-    this._sameMask = 0;
-    if (!this._keyFull) {
-      this._keyFull = true;
-      Atomics.store(H, PIXI_KEYED_HEADER.FULL, 1);
+  _keyedHold(H, since, miss) {
+    if (this._askWait > 0) {
+      if (--this._askWait === 0) this._askAllMarked(H);
+      return this._keepKeyedFrame();
     }
+    if (this._askedAllMarked && since !== 0) return this._keepKeyedFrame();
+    if (miss) return this._keyedMiss(H);
     return -1;
+  }
+
+  /** DX-ONEPATH step 2: a keyed frame this batch cannot draw keyed: kept, and an all-marked frame asked for (_keyedHold). */
+  _keyedMiss(H) {
+    if (this._askedAllMarked) {
+      // The frame asked for missed too: ask again only after a wait.
+      this._askedAllMarked = false;
+      this._askWait = this._askBackoff;
+      const next = this._askBackoff * 2;
+      this._askBackoff = next < KEYED_ASK_WAIT_MAX ? next : KEYED_ASK_WAIT_MAX;
+      Atomics.store(H, PIXI_KEYED_HEADER.DRAWN, this._keyDrawn);
+    } else {
+      this._askAllMarked(H);
+    }
+    return this._keepKeyedFrame();
+  }
+
+  /** DX-ONEPATH step 2: asks pre-render for a frame with every row marked (the keyed header's DRAWN 0). */
+  _askAllMarked(H) {
+    this._askedAllMarked = true;
+    this.keyedCounts.allMarkedAsks++;
+    Atomics.store(H, PIXI_KEYED_HEADER.DRAWN, 0);
+  }
+
+  /**
+   * DX-ONEPATH step 2: the gpuPack kernel declined this keyed frame (gpuPackClient keyedPack's -1: a column or region
+   * outside the memory, an index list past its scratch, held words short of the keys): none of these happens to a scene
+   * loaded right (its regions are laid out for its queue's rows), so it is said once with the frame's counts, and the
+   * frame is a miss (kept, an all-marked frame asked for, the asks spaced out while it lasts).
+   */
+  _keyedDeclined(H, q, ctx) {
+    if (!this._keyDeclineWarned) {
+      this._keyDeclineWarned = true;
+      const k = this._keyedPack;
+      console.warn(`[WeedJS] The keyed sprite pack declined a frame of ${ctx.scanCount | 0} rows (queue ${q.count | 0} rows, `
+        + `${ctx.useIndices ? 'an index list' : 'no index list'}, capacity ${this.capacity}, held keys ${k.heldKeys} for `
+        + `${k.keyBase} keys and a slot a row, marks for ${k.markRows} rows, key column ${q.key ? 'there' : 'missing'}, `
+        + `${ctx.useScreen || ctx.filterTypes ? 'screen space or a type filter' : 'world space'}): the frame before stays `
+        + 'on screen until a frame packs.');
+    }
+    return this._keyedMiss(H);
+  }
+
+  /**
+   * DX-ONEPATH step 2: a keyed frame drawn: the statics hold queue frame `frame`, so DRAWN moves on to it (pre-render
+   * marks from it on), and an all-marked frame asked for has come.
+   */
+  _keyedDrawnNow(H, frame) {
+    const answered = this._askedAllMarked;
+    this._askedAllMarked = false;
+    this._askBackoff = KEYED_ASK_WAIT_MIN;
+    if (frame > this._keyDrawn) {
+      this._keyDrawn = frame;
+      Atomics.store(H, PIXI_KEYED_HEADER.DRAWN, frame);
+    } else if (answered) {
+      Atomics.store(H, PIXI_KEYED_HEADER.DRAWN, this._keyDrawn);
+    }
   }
 
   /**
@@ -3188,18 +3262,18 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * DX-GPUANIM phase 6: a frame with piece roots left to the GPU that this batch cannot draw keyed (_keyedMiss's cases):
-   * drawn split it would show each root as a row of no frame, so nothing is uploaded and the frame before stays on
-   * screen (its geometry, streams and poses; the clock moves on), one frame late rather than without its characters.
-   * Asks for every row's statics as a miss does: pre-render then expands the roots itself until a keyed frame.
-   * Returns the instances drawn, the frame before's.
+   * DX-GPUANIM phase 6, DX-ONEPATH step 2: a keyed frame not drawn (_keyedHold): nothing is uploaded and the frame before
+   * stays on screen (its geometry, streams, poses, statics and G-buffer words; the clock moves on), a frame late rather
+   * than split or without its characters. Returns the instances drawn, the frame before's.
    */
-  _keepKeyedFrame(H) {
-    this._keyedMiss(H);
+  _keepKeyedFrame() {
+    // DX-ONEPATH: the GPU's keyed state is no longer known to be any queue frame's.
+    this._sameMask = 0;
     // Its instances are the frame before's, not this frame's rows': no row of this frame maps to them.
     this.pieceFrameRows = -1;
     this.gbufPacked = this._keyGbufPacked;
     this.gbufInStatics = this._keyGbufInStatics;
+    this.keyedCounts.framesHeld++;
     return this.geometry.instanceCount | 0;
   }
 

@@ -7,7 +7,8 @@
 // is drawn), so its marks count from an older DRAWN: a value changed and changed back across two frames in flight that are
 // both drawn, and a queue frame Pixi skips (its changes, a texture-only one among them, and one changed back in the frame
 // drawn), must still end with the GPU holding the queue's statics. A frame whose marks count from past the frame the
-// statics hold (a batch made anew: DRAWN 0) is kept, not drawn.
+// statics hold (a batch made anew: DRAWN 0) is kept, not drawn, and every row asked for (DX-ONEPATH step 2): the frames
+// in flight are kept too, and the first frame whose marks count from no frame is drawn.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -446,20 +447,39 @@ for (const webgpu of [false, true]) {
     commitPre(6);
     checkPre(6, 'frame 6');
     assert.equal(pre.batch.keyedCounts.staticsDense, 0, 'never dense in this mode');
-    assert.equal(Atomics.load(pre.header, H.FULL), 0, 'never FULL in this mode');
 
     // A frame whose marks count from past the frame the statics hold (here a stale SINCE, as before a batch made anew draws
-    // its first frame) is kept: nothing drawn anew, nothing moved in the header.
+    // its first frame) is kept, and every row is asked for (DX-ONEPATH step 2: DRAWN 0, as Pixi's own pack asks). Frame 8,
+    // packed before Pixi took frame 7 (its marks since DRAWN 6), is kept too; frame 9, packed after, lists every row and
+    // is drawn: the GPU holds the queue's statics, X's change of frame 7 among them.
     w.tint[X] = 0x654321;
     w.changedAt[X] = 7;
     drawPixi(7);
     packPre(7);
+    w.tint[Y] = 0x0000ff;
+    w.changedAt[Y] = 8;
+    drawPixi(8);
+    packPre(8);
     Atomics.store(pre.header, H.SINCE0 + 0, 9);
-    const before = pre.batch.mesh.geometry.instanceCount;
+    const geometry = pre.batch.mesh.geometry;
+    const before = geometry.instanceCount;
     commitPre(7);
     assert.equal(pre.batch.pieceFrameRows, -1, 'kept');
+    assert.equal(pre.batch.mesh.geometry, geometry, 'the frame before stays');
     assert.equal(pre.batch.mesh.geometry.instanceCount, before);
-    assert.equal(Atomics.load(pre.header, H.DRAWN), 6, 'DRAWN stays');
+    assert.equal(Atomics.load(pre.header, H.DRAWN), 0, 'every row asked for');
     assert.equal(pre.g.gpu.get(pre.batch._staticsSource)[X * 12 + 5] & 0xffffff, x0, 'X not sent');
+    assert.equal(Atomics.load(pre.header, H.SINCE0 + 1), 6, 'frame 8 counts from DRAWN 6');
+    commitPre(8);
+    assert.equal(pre.batch.pieceFrameRows, -1, 'a frame in flight is kept too');
+    assert.equal(Atomics.load(pre.header, H.DRAWN), 0, 'still asked for');
+    drawPixi(9);
+    p = packPre(9);
+    assert.equal(Atomics.load(pre.header, H.SINCE0 + 0), 0, 'frame 9 counts from no frame');
+    assert.equal(p.updates, N, 'every row listed');
+    commitPre(9);
+    checkPre(9, 'frame 9, the frame asked for');
+    assert.equal(pre.g.gpu.get(pre.batch._staticsSource)[X * 12 + 5] & 0xffffff, 0x654321, 'X sent');
+    assert.deepEqual([pre.batch.keyedCounts.framesHeld, pre.batch.keyedCounts.allMarkedAsks], [2, 1]);
   });
 }

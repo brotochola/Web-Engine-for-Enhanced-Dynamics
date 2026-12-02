@@ -13,6 +13,18 @@ import { writeGbufWords } from '../../src/render/gbufWord.js';
 import { spriteGlslShaders } from './engineShaderSources.mjs';
 import { GBUF_STATICS_MARK } from '../../src/render/spriteIndexed.js';
 
+/** Runs `fn` with console.warn silenced (a declined pack says so once); returns what it returns and the warnings. */
+function quietly(fn) {
+  const said = [];
+  const warn = console.warn;
+  console.warn = (m) => said.push(String(m));
+  try {
+    return { value: fn(), said };
+  } finally {
+    console.warn = warn;
+  }
+}
+
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
 
@@ -208,14 +220,19 @@ test('a keyed batch handed the G-buffer columns commits its pack\'s words, write
       assert.ok(seen.words > N * 0.8 && seen.words < N, `${form}, ${label}: entities and rows that are none (${seen.words})`);
       assert.equal(seen.bands > 0, z !== null, `${form}, ${label}: bands only with a zIndex column`);
     }
-    // A frame drawn split (no key column): its words are the caller's.
+    // A frame the kernel declines (no key column) keeps the frame before (DX-ONEPATH step 2: never split), its word forms
+    // with it; the frame after it is packed, its words the pack's.
     const key = s.q.key;
     s.q.key = null;
-    assert.equal(batch.upload(s.q, { ...opts }), N);
-    assert.equal(batch.mesh.shader, batch.shader, `${form}: drawn split`);
-    assert.equal(batch.gbufPacked, false, `${form}: a frame drawn split has no words of the pack's`);
+    const kept = quietly(() => batch.upload(s.q, { ...opts }));
+    assert.equal(kept.value, N, `${form}: the frame before's instances`);
+    assert.equal(kept.said.length, 1, `${form}: the declined pack said once`);
+    assert.notEqual(batch.mesh.shader, batch.shader, `${form}: not split`);
+    assert.equal(batch.pieceFrameRows, -1, `${form}: kept`);
+    assert.equal(batch.gbufPacked, true, `${form}: the frame before's words, from the pack`);
     s.q.key = key;
     assert.equal(batch.upload(s.q, { ...opts }), N);
+    assert.equal(batch.pieceFrameRows, 0, `${form}: packed again`);
     assert.equal(batch.gbufPacked, true, `${form}: keyed again, the words again`);
   }
   // A keyed batch without a G-buffer, handed the columns: nowhere to write them.
@@ -228,7 +245,7 @@ test('a keyed batch handed the G-buffer columns commits its pack\'s words, write
 
 // E-455: a keyed frame whose pack finds every slot's words as the frame before's (drawn keyed with them, committed
 // whole) leaves the CPU copy as it is, and each ring slot's buffer, once it holds them, is not sent them again; a word
-// that changes, a frame drawn split or fewer rows send them again.
+// that changes or fewer rows send them again. A frame kept from before (a declined pack) keeps them.
 test('a keyed batch sends unchanged words to each ring slot once, and changed ones again (E-455)', async () => {
   const s = await setup(455);
   const order = Uint32Array.from({ length: N }, (_, i) => i).sort(() => s.rng() - 0.5);
@@ -272,21 +289,23 @@ test('a keyed batch sends unchanged words to each ring slot once, and changed on
     frame();
     frame();
     assert.deepEqual(sent, [3, 3], `${form}: and back`);
-    // A frame drawn split (its words the caller's: none here), then keyed again: sent again, though the pack's memory
-    // may hold the same words.
+    // A frame the kernel declines (no key column) keeps the frame before, its words with it (DX-ONEPATH step 2); the
+    // keyed frames after it find them in place.
     const key = s.q.key;
     s.q.key = null;
-    const m = batch.upload(s.q, { ...opts });
-    assert.equal(batch.gbufPacked, false, `${form}: drawn split`);
-    batch.commitGbuf(null, m);
+    const m = quietly(() => batch.upload(s.q, { ...opts })).value;
+    assert.equal(batch.pieceFrameRows, -1, `${form}: kept`);
+    assert.equal(batch.gbufPacked, true, `${form}: the frame before's words`);
+    batch.commitGbuf(batch.packedGbuf, m);
     s.q.key = key;
+    check('the frame kept');
     frame();
     frame();
-    check('keyed after a split frame');
-    const afterSplit = sent[0] + sent[1];
+    check('keyed after a frame kept');
+    const afterKept = sent[0] + sent[1];
     frame();
     frame();
-    assert.equal(sent[0] + sent[1], afterSplit, `${form}: then kept again`);
+    assert.equal(sent[0] + sent[1], afterKept, `${form}: then kept again`);
     // Fewer rows: a commit of another count copies and sends them.
     const before = sent[0] + sent[1];
     const n = frame(N - 100);

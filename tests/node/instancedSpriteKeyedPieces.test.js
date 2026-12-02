@@ -1,8 +1,8 @@
 // DX-GPUANIM phase 6 (docs/internal/GPU_ANIMATION_PLAN.md, steps 2 and 8): a keyed batch drawn by queue row expands a
 // piece root's row into its layers' instances (gpuPack.c pack_keyed's pieces form) when pre-render says its buffer's
 // pieces column is written (the keyed header's ROOTS), and a frame with such roots is drawn keyed or not at all: a frame
-// the batch cannot draw keyed keeps the frame before on screen and asks for every row's statics (FULL), which has
-// pre-render expand the roots itself. Checked on a real batch and the real kernel: the row
+// the batch cannot draw keyed (DX-ONEPATH step 2: with roots or without) keeps the frame before on screen and asks for a
+// frame with every row marked (DRAWN 0), its roots still left to the GPU. Checked on a real batch and the real kernel: the row
 // words and slots that go to the GPU, the updates, what is drawn and the header.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -227,38 +227,49 @@ test('step 6: each packed row\'s first instance, a dropped root\'s none, and a g
   assert.equal(s.batch.pieceFrameRows, 0);
 });
 
-test('step 8: a frame with roots the batch cannot draw keyed keeps the frame before', async () => {
-  const s = await setup();
-  const H = s.header;
-  const widths = writeQueue(s, LAYOUT);
-  const total = widths.reduce((a, b) => a + b, 0);
-  H[PIXI_KEYED_HEADER.ROOTS0] = 11;
-  H[PIXI_KEYED_HEADER.ROOTS1] = 11;
-  assert.equal(upload(s, 1, LAYOUT.length), total);
-  const geometry = s.batch.mesh.geometry;
-  const words = Array.from(s.batch.dataU32.subarray(0, total));
-  assert.equal(upload(s, 5, LAYOUT.length), total);
-  assert.equal(s.batch.mesh.shader, s.batch._rowShader);
-  const keptGeometry = s.batch.mesh.geometry;
-  assert.notEqual(keptGeometry, geometry, 'the ring moved on');
+// DX-ONEPATH step 2: a frame the batch cannot draw keyed keeps the frame before whether it has roots or not (never split),
+// and asks for every row (DRAWN 0); the frame asked for (its marks from 0) is drawn keyed, its roots expanded.
+for (const roots of [11, 0]) {
+  test(`step 8: a frame the batch cannot draw keyed keeps the frame before and asks for every row (${roots ? 'roots' : 'no roots'})`, async () => {
+    const s = await setup();
+    const H = s.header;
+    const widths = writeQueue(s, LAYOUT);
+    const total = widths.reduce((a, b) => a + b, 0);
+    H[PIXI_KEYED_HEADER.ROOTS0] = 11;
+    H[PIXI_KEYED_HEADER.ROOTS1] = 11;
+    assert.equal(upload(s, 1, LAYOUT.length), total);
+    const geometry = s.batch.mesh.geometry;
+    const words = Array.from(s.batch.dataU32.subarray(0, total));
+    assert.equal(upload(s, 5, LAYOUT.length), total);
+    assert.equal(s.batch.mesh.shader, s.batch._rowShader);
+    const keptGeometry = s.batch.mesh.geometry;
+    assert.notEqual(keptGeometry, geometry, 'the ring moved on');
+    assert.equal(H[PIXI_KEYED_HEADER.DRAWN], 5);
 
-  // A miss (the marks count from past the frame the statics hold) with roots: nothing goes up, the frame before stays,
-  // and pre-render is asked for every row's statics.
-  H[PIXI_KEYED_HEADER.FULL] = 0;
-  s.batch._keyFull = false;
-  H[PIXI_KEYED_HEADER.SINCE1] = 99;
-  s.batch.dataU32.fill(0xdead, 0, total);
-  assert.equal(upload(s, 6, LAYOUT.length), total, 'the frame before\'s instances');
-  assert.equal(s.batch.mesh.geometry, keptGeometry, 'its geometry');
-  assert.equal(s.batch.mesh.shader, s.batch._rowShader);
-  assert.ok(Array.from(s.batch.dataU32.subarray(0, total)).every((w) => w === 0xdead), 'nothing packed');
-  assert.equal(H[PIXI_KEYED_HEADER.FULL], 1, 'every row\'s statics asked for');
-  // The same miss without roots draws the frame split.
-  H[PIXI_KEYED_HEADER.ROOTS1] = 0;
-  assert.equal(upload(s, 6, LAYOUT.length), LAYOUT.length);
-  assert.notEqual(s.batch.mesh.shader, s.batch._rowShader);
-  assert.deepEqual(words.length, total);
-});
+    // A miss (the marks count from past the frame the statics hold): nothing goes up, the frame before stays.
+    H[PIXI_KEYED_HEADER.ROOTS1] = roots;
+    H[PIXI_KEYED_HEADER.SINCE1] = 99;
+    s.batch.dataU32.fill(0xdead, 0, total);
+    assert.equal(upload(s, 6, LAYOUT.length), total, 'the frame before\'s instances');
+    assert.equal(s.batch.mesh.geometry, keptGeometry, 'its geometry');
+    assert.equal(s.batch.mesh.shader, s.batch._rowShader, 'its program: not split');
+    assert.equal(s.batch.pieceFrameRows, -1, 'no row of this frame maps to them');
+    assert.ok(Array.from(s.batch.dataU32.subarray(0, total)).every((w) => w === 0xdead), 'nothing packed');
+    assert.equal(H[PIXI_KEYED_HEADER.DRAWN], 0, 'every row asked for');
+    // A frame in flight (marks since frame 5) is kept too; the one asked for (marks from 0) is drawn, roots expanded.
+    H[PIXI_KEYED_HEADER.SINCE0] = 5;
+    assert.equal(upload(s, 7, LAYOUT.length), total);
+    assert.equal(s.batch.pieceFrameRows, -1, 'kept');
+    assert.equal(H[PIXI_KEYED_HEADER.DRAWN], 0);
+    H[PIXI_KEYED_HEADER.SINCE1] = 0;
+    H[PIXI_KEYED_HEADER.ROOTS1] = 11;
+    assert.equal(upload(s, 8, LAYOUT.length), total);
+    assert.equal(s.batch.pieceFrameRows, LAYOUT.length, 'drawn, its roots as their layers');
+    assert.deepEqual(Array.from(s.batch.dataU32.subarray(0, total)), words, 'the row words');
+    assert.equal(H[PIXI_KEYED_HEADER.DRAWN], 8, 'DRAWN moves on');
+    assert.deepEqual([s.batch.keyedCounts.framesHeld, s.batch.keyedCounts.allMarkedAsks], [2, 1]);
+  });
+}
 
 test('the batch tells pre-render its piece clips while it draws by queue row, and only when they change', async () => {
   const s = await setup();

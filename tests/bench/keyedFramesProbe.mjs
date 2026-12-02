@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * E-187: does Pixi draw a scene's entity batch as keyed frames? Opens the scene (source tree, headed Chrome on the real
- * GPU) and reads Pixi's worker: whether the entity batch is keyed, the last keyed frame it took (-1: drawn split), its
- * pauses (KEYED_LOSS_FRAMES) and which program the mesh draws with, a few times over the run. A check, not a timing.
+ * GPU) and reads Pixi's worker: whether the entity batch is keyed, the last keyed frame it took, the frames it kept from
+ * before (a miss, a declined pack) and the all-marked frames it asked for, and which program the mesh draws with, a few
+ * times over the run. A check, not a timing.
  *
  *   node tests/bench/keyedFramesProbe.mjs --scene /tests/bench/stressScenes/dxCaptureScene.js \
  *     --scene-export DxCaptureScene --query backend=webgpu [--query k=v ...] [--wait-ms 4000] [--channel chrome]
@@ -67,8 +68,10 @@ try {
           maxLights: px.maxLights,
           lightTilesFor: px.lighting ? px.lighting.lightTilesFor : null,
           keyed: b.keyed,
-          keyFrame: b._keyFrame,
-          keyPause: b._keyPause,
+          keyDrawn: b._keyDrawn,
+          // DX-ONEPATH step 2: frames kept from before (a miss, a declined pack) and the all-marked frames asked for.
+          framesHeld: b.keyedCounts ? b.keyedCounts.framesHeld : null,
+          allMarkedAsks: b.keyedCounts ? b.keyedCounts.allMarkedAsks : null,
           drawsKeyed: b.mesh ? b.mesh.shader === b._indexedShader : null,
           // E-201: a batch drawing its keyed frames by queue row, and whether this frame did.
           posesByRow: b.posesByRow === true,

@@ -4,7 +4,8 @@
 // keeps its keyed frame whole (instancedSpriteBatch.js). Checked on pre-render's real emit (preRenderEmit.wasm): over
 // quiet stretches and changes of every kind (a statics change, a flag with no row of its own, a sprite leaving or
 // entering, two swapping rows, an animation, a sort key), whenever SAME names a frame, every column the keyed pack and
-// the draw read is, word for word, what that frame wrote; and quiet frames do get it.
+// the draw read is, word for word, what that frame wrote; and quiet frames do get it. Pixi's DRAWN as it moves: the frame
+// before, one further back (a queue frame skipped), or 0 (it asks for every row: never answered by a SAME).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -50,6 +51,7 @@ test('DX-ONEPATH: SAME names the frame two before only when the buffer holds exa
   const H = w._keyedHeader;
   const snaps = [];
   let sames = 0;
+  let asked = 0;
   let drawn = 0;
   const columns = () => [w.renderQueueX, w.renderQueueY, w.renderQueueRotC, w.renderQueueRotS, w.renderQueueKey,
     w.renderQueueType, w.renderQueueTextureId, w.renderQueueAlpha, w.renderQueueScaleX, w.renderQueueTint,
@@ -78,7 +80,11 @@ test('DX-ONEPATH: SAME names the frame two before only when the buffer holds exa
         inView[g] = t;
       }
     }
-    Atomics.store(H, PIXI_KEYED_HEADER.DRAWN, drawn >>> 0);
+    // What Pixi drew last: mostly the frame before; sometimes one further back (it skipped a queue frame); sometimes 0
+    // (DX-ONEPATH step 2: it kept a frame it could not draw keyed and asks for every row, which no SAME may answer).
+    const pick = rng();
+    const drawnNow = pick < 0.08 ? 0 : pick < 0.16 && drawn > 1 ? drawn - 1 : drawn;
+    Atomics.store(H, PIXI_KEYED_HEADER.DRAWN, drawnNow >>> 0);
     const frame = (w.renderQueueFrame + 1) >>> 0;
     w.selectWriteBuffers();
     w._renderableCount = 0;
@@ -92,6 +98,11 @@ test('DX-ONEPATH: SAME names the frame two before only when the buffer holds exa
     const n = w.renderQueueCount[0] | 0;
     snaps[frame] = [n, ...columns().map((c) => Buffer.from(c.buffer, c.byteOffset, n * c.BYTES_PER_ELEMENT).toString('base64'))].join('|');
     const same = Atomics.load(H, PIXI_KEYED_HEADER.SAME0 + buf) >>> 0;
+    if (drawnNow === 0) {
+      asked++;
+      assert.equal(same, 0, `frame ${frame}: every row asked for, every row marked: no SAME`);
+      assert.equal(Atomics.load(H, PIXI_KEYED_HEADER.SINCE0 + buf), 0, `frame ${frame}: marks from no frame`);
+    }
     if (same !== 0) {
       sames++;
       assert.equal(same, frame - 2, `frame ${frame}: SAME names the frame two before`);
@@ -101,6 +112,7 @@ test('DX-ONEPATH: SAME names the frame two before only when the buffer holds exa
     w._queueBuf ^= 1;
     drawn = frame;
   }
-  assert.ok(sames > FRAMES / 4, `quiet frames are said to be the same (${sames})`);
+  assert.ok(sames > FRAMES / 5, `quiet frames are said to be the same (${sames})`);
+  assert.ok(asked > 5, `frames that asked for every row (${asked})`);
   Layer.reset();
 });
