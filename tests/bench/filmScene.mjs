@@ -16,10 +16,13 @@
  * --jumps (on by default; --no-jumps skips it) counts one-frame jumps per side: a frame whose pixels differ from both
  * neighbours while the neighbours agree with each other (a sprite drawn in a wrong place, stale or missing for exactly
  * one frame). ffmpeg decodes each side's jpgs to gray 640x360; filmJumps.mjs drops duplicate frames (mean abs diff to
- * the last kept one < 0.5) and counts, per frame, the pixels with |prev - next| <= --jump-same (default 6) and
- * |frame - (prev + next) / 2| >= --jump-threshold (default 48); a frame with >= --jump-min-pixels (default 30) of them
- * is a jump. Prints frames filmed / analysed, jump frames and the 5 worst per side and writes <out>.jumps.json; with
- * --keep-frames, saves a PNG strip (prev | frame | next) of each side's 3 worst frames next to the mp4.
+ * the last kept one < 0.05) and counts, per frame, the pixels that neither neighbour explains: brighter or darker by
+ * >= --jump-threshold (default 48) than everything within --jump-radius px (default 8, the motion between two frames:
+ * a pan moves every sprite a few px) in both neighbours, or missing the same way from a neighbour that the other
+ * neighbour has within twice the radius. A band of --jump-margin px (default 8) at the border is not counted. A frame
+ * with >= --jump-min-pixels (default 30) of them is a jump. Prints frames filmed / analysed, jump frames and the 5
+ * worst per side and writes <out>.jumps.json; with --keep-frames, saves a PNG strip (prev | frame | next) of each
+ * side's 3 worst frames next to the mp4.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -57,7 +60,8 @@ function parseCli(argv) {
     else if (arg === '--full-rev') opts.fullRev = true;
     else if (arg === '--jumps') opts.jumps = true;
     else if (arg === '--no-jumps') opts.jumps = false;
-    else if (arg === '--jump-same') opts.jumpOptions.same = Number(next());
+    else if (arg === '--jump-radius') opts.jumpOptions.radius = Number(next());
+    else if (arg === '--jump-margin') opts.jumpOptions.margin = Number(next());
     else if (arg === '--jump-threshold') opts.jumpOptions.jump = Number(next());
     else if (arg === '--jump-min-pixels') opts.jumpOptions.minPixels = Number(next());
     else throw new Error(`filmScene: unknown argument ${arg}`);
@@ -172,7 +176,7 @@ function writeStrip(ffmpeg, dir, prev, index, next, file) {
 
 /** Counts one side's one-frame jumps; prints them and returns the record for the json. */
 function countJumps(ffmpeg, side, frames, opts) {
-  const result = analyseJumps(decodeGray(ffmpeg, side.dir, frames), opts.jumpOptions);
+  const result = analyseJumps(decodeGray(ffmpeg, side.dir, frames), GRAY_W, GRAY_H, opts.jumpOptions);
   const record = {
     side: side.name,
     fps: side.fps,
