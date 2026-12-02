@@ -3252,6 +3252,7 @@ export class InstancedSpriteBatch {
    * DX-GPUANIM phase 6: tells pre-render (the keyed header's PIECES) how many piece clips the clip table holds while this
    * batch can expand piece roots on the GPU (it draws keyed frames by queue row), 0 while it cannot: pre-render sends a
    * root as one row only while that is its own count. `clips` 0: the caller cannot (no table, or a reason of its own).
+   * DX-ONEPATH step 2: the caller tells it as it fills the table (at load, before the first frame), not per frame.
    * @param {number} clips
    */
   setPieceClips(clips) {

@@ -15,7 +15,10 @@ import { RigidBody } from '../../src/components/rigidBody.js';
 import { Collider } from '../../src/components/collider.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { GameObject } from '../../src/core/gameObject.js';
+import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
+import { lpcPieceAsset } from '../../src/core/animationClips.js';
 import { Query } from '../../src/core/query.js';
+import { pieceClipBases } from '../../src/render/pieceClipTable.js';
 import { createViews } from '../../src/render/renderQueueLayout.js';
 import { GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import { GPU_KEYED_CHANGED, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS } from '../../src/render/gpuPackClient.js';
@@ -25,6 +28,7 @@ import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { createSceneSharedBuffers } from '../../src/util/sceneSharedBuffers.js';
 import { PIXI_KEYED_HEADER as H, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 import { loadWorker, quietly } from '../bench/workerHarness.mjs';
+import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 
 const MAX = 4000;
@@ -429,4 +433,37 @@ for (const backend of ['webgl', 'webgpu']) test(`a by-row keyed batch sends its 
   assert.equal(px.visibleEntityCount, MAX - 100);
   assert.equal(batch.mesh.shader, batch._rowShader, 'drawn keyed by queue row');
   assert.deepEqual([batch.keyedCounts.posesDense, batch.keyedCounts.staticsDense], [1, 1]);
+});
+
+// DX-ONEPATH step 2: Pixi tells pre-render its piece clips (the keyed header's PIECES) as its clip table is filled, at
+// load: a by-row batch made says them before any frame is uploaded (pre-render's first frame then sends a root as one
+// row, never its layers), and an atlas's clips set again tell them again; a batch drawn by its pose stream says 0.
+test('a by-row keyed batch stores its piece clips in PIECES when it is made, before the first upload', async () => {
+  AdobeAnimRegistry.clearForSceneUnload();
+  AdobeAnimRegistry.register('lpc', lpcPieceAsset('lpc', await lpcFixtureDoc()));
+  try {
+    const clips = pieceClipBases(AdobeAnimRegistry.assetById).clips;
+    assert.ok(clips > 0, 'a registry with piece clips');
+    for (const byRow of [true, false]) {
+      const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
+      const scene = await quietly(() => pixiScene('webgl'));
+      const m = scene.renderQueueMemory;
+      const h = new Uint32Array(m.buffer, m.layout.pixiKeyHeaderByte, PIXI_KEYED_HEADER_WORDS);
+      // The worker is the module's one instance: an earlier test made its clip table from an empty registry.
+      px._animClips = null;
+      await quietly(() => bindPixi(px, scene, false, { byRow }));
+      assert.equal(px.entitiesBatch.keyed, true);
+      assert.equal(px.entitiesBatch.geometry.instanceCount | 0, 0, 'nothing uploaded yet');
+      assert.equal(Atomics.load(h, H.DRAWN), 0, 'none drawn');
+      assert.equal(Atomics.load(h, H.PIECES), byRow ? clips : 0, byRow ? 'told as the batch is made' : 'a pose stream: 0');
+      if (!byRow) continue;
+      // The atlas's clips set again (rebuildInstancedTextureLut) with another registry: told at once.
+      AdobeAnimRegistry.register('lpc2', lpcPieceAsset('lpc2', await lpcFixtureDoc()));
+      px._setAnimClips();
+      assert.equal(Atomics.load(h, H.PIECES), pieceClipBases(AdobeAnimRegistry.assetById).clips);
+      assert.equal(Atomics.load(h, H.PIECES), 2 * clips);
+    }
+  } finally {
+    AdobeAnimRegistry.clearForSceneUnload();
+  }
 });
