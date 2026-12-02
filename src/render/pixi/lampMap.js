@@ -664,7 +664,7 @@ export class PixiLampMap {
    * E-395: draw for keyed stamp rows (either backend): their light's z the tile + 1 (commitKeyedCasterRows), the cards'
    * strip over the caster batch's keyed ring geometry (one a ring slot, made once), the two halves' keyed programs
    * (lampMapVertex over spriteIndexedVertex's keyed stamp rows) sharing the full cards' uniform groups, then the volumes.
-   * No columns: keyed rows are sent only while no render casts them (_ensureKeyedCasters).
+   * No columns: keyed rows are sent only while no render casts them (shadowMaps.js registerKeyedCasters).
    * @returns {boolean} whether it drew
    */
   _drawKeyed(gpu, stampN, pieceRows = false) {

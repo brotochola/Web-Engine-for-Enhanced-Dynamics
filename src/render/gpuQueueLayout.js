@@ -58,7 +58,7 @@ export const GPU_FLAG_INDEXED = 4;
  * the shadow program reads the statics by, from the keyed frames' statics texture), the frame the light sees (DX-SHADOW3D:
  * ±(textureId + 1), negative mirrored, 0 the sprite's own) and the shadow terms (GPU_KEYED_CASTER_FLOATS); a stamp row adds
  * the light vec4 at GPU_KEYED_CASTER_FLOATS
- * (GPU_KEYED_STAMP_FLOATS). Pre-render writes them while Pixi's keyed texture is live (PIXI_KEYED_HEADER.LIVE).
+ * (GPU_KEYED_STAMP_FLOATS). Pre-render writes them once Pixi's shadow maps registered them (PIXI_KEYED_HEADER.LIVE).
  */
 export const GPU_FLAG_KEYED_CASTERS = 8;
 /**

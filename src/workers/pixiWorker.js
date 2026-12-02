@@ -2401,8 +2401,10 @@ class PixiRenderer extends AbstractWorker {
     this.entitiesBatch.setOpaqueKept(opaqueFragmentsKept(this._gpuClass, this._gpuVendor));
     if (depth16 && this.entitiesBatch.opaqueOn) this._canvasDepth16();
     this.spriteMesh = this.entitiesBatch.mesh;
-    // DX-ONEPATH step 2: the piece clips the table took as the batch's options made it, told now that the batch is here.
+    // DX-ONEPATH step 2: the piece clips the table took as the batch's options made it, told now that the batch is here,
+    // and with shadows (their casters' batch made before this one) the keyed caster rows the maps draw.
     this._tellPieceClips();
+    if (this.shadowsEnabled) this.shadowMaps.registerKeyedCasters();
 
     if (!this._lightGlowAdd) {
       this.entitiesGlowBatch = null;
