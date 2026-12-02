@@ -6,6 +6,18 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 2 December 2026 (afternoon) — A Save Remembers What Its Sprites Are Called
+
+Predator loaded from a save drew its houses as small green squares, its trees as grass and its lamp posts as 10 px dots.
+Nothing in the load was broken: every column came back as saved. The save was the problem. It was made on 23 November,
+and on 1 December Predator's atlas was baked again (a texture dropped, three built-ins added), which put every sprite
+at another index. A sprite is saved as two numbers, its sheet and its index in that sheet, so the old house's index now
+named the `target` frame. The benchmark kept reusing that save, because nothing in its name changes with the atlas.
+
+A save now also holds the names of the sprites its entities show, and a load looks each one up in the atlas it runs
+with, across bigAtlas's 256-sprite chunks too. A save made with the old atlas then draws its houses, trees and lamps as
+they were. Saves made before this change have no names and still need making again after an atlas change.
+
 ## Wednesday 2 December 2026 — The Tree That Looked in the Mirror Every Other Frame
 
 In Predator with the 3D light on, the trees' shadows "vibrated", the mirrored trees' most, while the sun moved. Stills
