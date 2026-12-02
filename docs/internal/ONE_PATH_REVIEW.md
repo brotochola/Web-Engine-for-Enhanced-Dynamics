@@ -208,16 +208,31 @@ All three branches are committed, their suites green (test:node and test:demos, 
   typical +0.2-0.35 ms from round 2 against round 1 (c7fa9ee5 or 0b8a54eb: find which); pan +0.1-0.15 ms against A.
   Round 2 (0b8a54eb, c7fa9ee5) has not had a fresh review yet.
 
+## State on 2026-12-02 (merged)
+
+- **Merged into dx/onepath-sprites** (9d57628e, 89b6eb54, fd799cb6): step0 with `sun.shadowAngleOffset` in degrees
+  (default 180, 5d26e557), step1d and step1a; test:node 3 970 / 0, test:demos 156 / 0 on the merged tree. The version
+  went back past the highest after step1a's merge took its older number (a0b9a595).
+- **A keyed bug fixed on the way** (R-2223, f2fb6565): under K_SKIP the emit left an unmarked row's scale and alpha
+  unwritten, and two per-row passes read them by queue row (casters_keyed_scan's mirror sign, opaque_keyed_rows): a
+  mirrored tree's sun shadow flipped every other frame in Predator `?light3d=1`. Not ported to main yet (main has the
+  same code); its cost (3 stores a sprite row) not measured yet.
+- **Not done yet:** `maxLights` automatic (moved after the merge: its cap is the GPU's texture, which step1d's
+  gpuLimits.js asks); the fresh review of step1a's round 2 (an agent stalled after 10 min: start it again, read-only,
+  `git show` of 0b8a54eb and c7fa9ee5); the first sitting on the merged tree.
+
 **Next, in order:**
-1. A fresh review of step1a's round 2 (the SAME chain is correctness-sensitive), a film of a moving keyed scene on both
+1. `lighting.maxLights` automatic on dx/onepath-sprites: LightEmitter pools + maxFlashes, capped only by the GPU's
+   light-data texture (gpuLimits.js asks past the portable side), the key an override to save memory.
+2. The first sitting on the merged tree, watching step1d's load checks in a real browser (the page's probe, Pixi's
+   check): R-2220's cases on both GPUs, every console warning read; pre-render's STEP_MS against fd799cb6 for R-2223's
+   cost.
+3. A fresh review of step1a's round 2 (the SAME chain is correctness-sensitive), a film of a moving keyed scene on both
    backends, and a trace of typical to find round 2's +0.2-0.35 ms; pan's +0.1 ms.
-2. On step0: `shadowAngleOffset` in degrees and `maxLights` automatic (both decided above); then merge step0, step1d
-   and step1a into dx/onepath-sprites (the owner OK'd the API), suites green on the merged tree; the first sitting on
-   it watches step1d's load checks in a real browser.
-3. Step 1's third bullet: one keyed kernel, run by pre-render or Pixi as `packGpuSprites` / `sortSprites` choose
+4. Step 1's third bullet: one keyed kernel, run by pre-render or Pixi as `packGpuSprites` / `sortSprites` choose
    (defaults Pixi), on top of step1a (it touches the same files: never in parallel with step1a's fixes). Measure: the
    same sitting with A = `?pack=preRender` now meaning pre-render running the keyed kernel.
-4. Steps 2-6 as above; step 5 with DX-ATLASDEDUP and the pages question.
+5. Steps 2-6 as above; step 5 with DX-ATLASDEDUP and the pages question.
 Measuring tools for these sittings: one build a side pair with `--vs <branch> --full-rev --pool --pairs 2` (the runner
 refuses a branch whose scenes differ from the working tree without `--full-rev`); keyedPackStressScene's queries as in
 R-2220 (typical `n=150000`, still `&moving=0&churn=0`, churn `&churn=0.5`, ysort `&ysort=1`, pan `&pan=1`, lit
