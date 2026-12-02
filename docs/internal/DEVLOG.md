@@ -6,6 +6,19 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 2 December 2026 (late afternoon) — One Kernel, Two Workers
+
+The engine has a knob that says who packs the sprites for the graphics card: Pixi's worker (the default) or pre-render.
+Until today the two did it in different formats, and only Pixi's sent a sprite's statics once, keyed by its entity, and
+then only when they change. Now pre-render runs the same keyed kernel. The hard question was what the graphics card
+holds: pre-render runs a frame ahead, and Pixi sometimes skips a frame, so pre-render can't know which updates landed.
+The simple answer works by construction: pre-render sends every sprite changed since the last frame Pixi drew, without
+comparing, so a skipped frame or a value that changes and changes back still ends right. The pictures match Pixi's
+byte for byte on both graphics cards. It costs something: in this mode there is no dense rewrite and no pose diff, so a
+still scene makes Pixi send every pose every frame (1.4 ms instead of 0.27), and on the Radeon a churning scene costs
+Pixi more than packing it itself would. The exact version, with pre-render keeping its own copy of what the card holds,
+is written down for the day a game needs it.
+
 ## Wednesday 2 December 2026 (afternoon) — A Save Remembers What Its Sprites Are Called
 
 Predator loaded from a save drew its houses as small green squares, its trees as grass and its lamp posts as 10 px dots.
