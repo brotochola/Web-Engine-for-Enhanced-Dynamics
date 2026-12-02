@@ -320,8 +320,8 @@ There is no separate shadow queue. A sprite casts a shadow when its main-queue r
 
 | Property   | Value                                                        |
 | ---------- | ------------------------------------------------------------ |
-| **Size**   | `(2 + maxLights * 2)` bytes                                  |
-| **Layout** | `[count: Uint16, lightIdx0: Uint16, lightIdx1: Uint16, ...]` |
+| **Size**   | `(4 + maxLights * 4)` bytes                                  |
+| **Layout** | `[count: Uint32, lightIdx0: Uint32, lightIdx1: Uint32, ...]` |
 
 | Writer            | Reader      |
 | ----------------- | ----------- |

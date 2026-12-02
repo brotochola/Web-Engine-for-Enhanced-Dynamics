@@ -958,8 +958,9 @@ function initializeLightingAndRenderBuffers(scene) {
 
   const maxLights = config.lighting.maxLights;
   if (config.lighting.enabled) {
-    buffers.visibleLightsData = new SharedArrayBuffer(2 + maxLights * 2);
-    new Uint16Array(buffers.visibleLightsData)[0] = 0;
+    // [count, light ids…] as Uint32: a light's entity id passes 65 535 in a scene of more entities.
+    buffers.visibleLightsData = new SharedArrayBuffer(4 + maxLights * 4);
+    new Uint32Array(buffers.visibleLightsData)[0] = 0;
   }
 
   const maxShadowSprites = config.lighting.maxShadowSprites;

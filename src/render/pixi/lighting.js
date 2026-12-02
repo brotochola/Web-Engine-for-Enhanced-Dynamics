@@ -259,7 +259,7 @@ export class PixiLighting {
     this.wallTerms = new Float32Array(4);
     // NaN: a double, and falsy until the first viewport, like the missing field was.
     this.lightingPixelScale = NaN;
-    this.visibleLightsData = null; // _initLighting binds the visible lights' ids (a Uint16Array view), when lighting is on
+    this.visibleLightsData = null; // _initLighting binds the visible lights' ids (a Uint32Array view), when lighting is on
   }
 
   createLightingSystem() {
