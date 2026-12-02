@@ -1661,7 +1661,10 @@ test('a keyed custom layer\'s rows carry their entities\' keys, marked with the 
     const at = (3 - 1) & 1 ? L.queueBByte : L.queueAByte;
     createViews(m.buffer, CLMAX, at).tint[i] = 0;
   }
+  // As the entities queue's emit under K_SKIP leaves it, for the sun's pack after the layers.
+  w._emitSkippedStatics = true;
   q = emit(3, 1, true);
+  assert.equal(w._emitSkippedStatics, true, 'the layer\'s emit leaves the entities\' skipped-statics flag');
   const marked = [];
   for (let i = 0; i < rows; i++) if (q.key[i] >= KEY_CHANGED) marked.push(i);
   assert.deepEqual(marked, [10, 20], 'the two changes marked');

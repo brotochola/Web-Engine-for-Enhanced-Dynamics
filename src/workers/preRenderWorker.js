@@ -4501,7 +4501,8 @@ class PreRenderWorker extends AbstractWorker {
         // E-557: what this frame's persist walk need not read or write (_persistKeyedHit keeps it).
         const keyFlags = keyHeader === null ? 0
             : (this._keyedHits >= 3 && this._keyedHitFrame === this._emitWasm.keyFrame - 1 ? EMIT_SEEN : 0) | (this._keyedMarks[this._queueBuf] !== 0 || this._keyedChangeFrame > keySince ? EMIT_MARKS : 0);
-        this._emitSkippedStatics = keySkip;
+        // The entities queue's alone (_packGpuSun reads it): a custom layer's emit, after it and never K_SKIP, left it false.
+        if (source.persist) this._emitSkippedStatics = keySkip;
         if (!this._writeEmitTable(source, this._resolveBuiltinTextureId('_bulletTrail'))) {
             return this._emitRefused('a column it reads is outside the render-queue memory');
         }
