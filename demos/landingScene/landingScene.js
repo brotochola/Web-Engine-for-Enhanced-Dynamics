@@ -116,7 +116,6 @@ export class LandingScene extends Scene {
       walls: true,
       shadows: false,
       baseAmbient: 0,
-      maxLights: 16,
       maxPolygonVertices: 4096,
       resolution: 0.5,
       sun: { enabled: true, intensity: 1 },

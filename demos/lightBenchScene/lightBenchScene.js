@@ -348,7 +348,6 @@ export class LightBenchScene extends Scene {
     lighting: {
       enabled: true,
       baseAmbient: AMBIENT,
-      maxLights: 16,
       // Room for the box or hull looks the panel offers (every prop and car at once; a hull up to 24 points).
       maxVolumes: 64,
       maxVolumeVerts: 24,
