@@ -1310,7 +1310,12 @@ class PixiRenderer extends AbstractWorker {
       }
       return this.entitiesBatch.upload(this._packQ, packOpts);
     };
-    this._writeEntityGlow = (packOpts) => this._packGlowBatch.upload(this._packQ, packOpts);
+    this._writeEntityGlow = (packOpts) => {
+      // DX-ONEPATH step 2: a keyed glow batch reads the entities' marks of this queue frame (their keyed header's SINCE).
+      this._packGlowBatch.keyedFrame = this.lastReadFrame;
+      this._packGlowBatch.keyedBuffer = (this.lastReadFrame - 1) & 1;
+      return this._packGlowBatch.upload(this._packQ, packOpts);
+    };
     this._pixiLayerPack = {
       splitGlow: false,
       depthMode: BATCH_DEPTH.INDEX,
@@ -2454,6 +2459,10 @@ class PixiRenderer extends AbstractWorker {
       return;
     }
 
+    // DX-ONEPATH step 2: where Pixi packs the glow rows (pixi pack mode), they draw keyed against the entities' statics, by
+    // the entities' queue rows and poses (keyedFollowerOptions: their keyless slots at the end of the entities' range).
+    const glowKeyed = this._pixiGlowRows !== null && this._packGpuSpritesOn === PACK_GPU_SPRITES_PIXI
+      ? this.keyedFollowerOptions(maxItems, 0, true) : null;
     this.entitiesGlowBatch = new InstancedSpriteBatch({
       capacity: maxItems,
       label: 'entities-glow-instanced',
@@ -2468,8 +2477,10 @@ class PixiRenderer extends AbstractWorker {
       // Pixi packs the glow rows here in pixi pack mode, through gpuPack.wasm into its rows of the memory.
       data: this._pixiGlowRows,
       gpuPack: this._pixiGlowRows ? this._pixiGpuPack : null,
-      arena: this._batchArena(maxItems * INSTANCED_SPRITE_FLOATS),
+      arena: glowKeyed !== null ? glowKeyed.arena : this._batchArena(maxItems * INSTANCED_SPRITE_FLOATS),
+      ...(glowKeyed !== null ? glowKeyed.batch : {}),
     });
+    if (glowKeyed !== null) this._keyedFollowers.push(this.entitiesGlowBatch);
     this.spriteGlowMesh = this.entitiesGlowBatch.mesh;
 
     if (this.assets.flatTextures?.length) this.rebuildInstancedTextureLut();
