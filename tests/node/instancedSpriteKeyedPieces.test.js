@@ -1,8 +1,8 @@
 // DX-GPUANIM phase 6 (docs/internal/GPU_ANIMATION_PLAN.md, steps 2 and 8): a keyed batch drawn by queue row expands a
 // piece root's row into its layers' instances (gpuPack.c pack_keyed's pieces form) when pre-render says its buffer's
-// pieces column is written (the keyed header's ROOTS), and a frame with such roots is drawn keyed or not at all: a pause
-// draws it keyed, and a frame the batch cannot draw keyed keeps the frame before on screen and asks for every row's
-// statics (FULL), which has pre-render expand the roots itself. Checked on a real batch and the real kernel: the row
+// pieces column is written (the keyed header's ROOTS), and a frame with such roots is drawn keyed or not at all: a frame
+// the batch cannot draw keyed keeps the frame before on screen and asks for every row's statics (FULL), which has
+// pre-render expand the roots itself. Checked on a real batch and the real kernel: the row
 // words and slots that go to the GPU, the updates, what is drawn and the header.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -227,7 +227,7 @@ test('step 6: each packed row\'s first instance, a dropped root\'s none, and a g
   assert.equal(s.batch.pieceFrameRows, 0);
 });
 
-test('step 8: a frame with roots draws keyed in a pause; one the batch cannot draw keyed keeps the frame before', async () => {
+test('step 8: a frame with roots the batch cannot draw keyed keeps the frame before', async () => {
   const s = await setup();
   const H = s.header;
   const widths = writeQueue(s, LAYOUT);
@@ -237,19 +237,6 @@ test('step 8: a frame with roots draws keyed in a pause; one the batch cannot dr
   assert.equal(upload(s, 1, LAYOUT.length), total);
   const geometry = s.batch.mesh.geometry;
   const words = Array.from(s.batch.dataU32.subarray(0, total));
-
-  // A pause, its buffer complete: a frame without roots goes split, one with roots keyed (its roots expanded).
-  s.batch._keyPause = 3;
-  H[PIXI_KEYED_HEADER.COMPLETE1] = 1;
-  H[PIXI_KEYED_HEADER.COMPLETE0] = 1;
-  assert.equal(upload(s, 2, LAYOUT.length), total);
-  assert.equal(s.batch.mesh.shader, s.batch._rowShader, 'a pause draws a frame with roots keyed');
-  assert.equal(s.batch._keyPause, 2);
-  H[PIXI_KEYED_HEADER.ROOTS0] = 0;
-  assert.equal(upload(s, 3, LAYOUT.length), LAYOUT.length);
-  assert.notEqual(s.batch.mesh.shader, s.batch._rowShader, 'and one without them split');
-  s.batch._keyPause = 0;
-  H[PIXI_KEYED_HEADER.ROOTS0] = 11;
   assert.equal(upload(s, 5, LAYOUT.length), total);
   assert.equal(s.batch.mesh.shader, s.batch._rowShader);
   const keptGeometry = s.batch.mesh.geometry;

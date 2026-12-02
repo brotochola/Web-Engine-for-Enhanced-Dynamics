@@ -4486,8 +4486,8 @@ class PreRenderWorker extends AbstractWorker {
             if (!keySkip && this._keyedComplete[this._queueBuf] === 0) persistBuf = -1;
             setEmitKeyFrames(this._emitWasm, keyFrame, keySince, keySkip);
             // DX-GPUANIM phase 6: a piece root goes as one row that Pixi expands while its entity batch can (PIECES: its clip
-            // table holds this registry's piece clips) and it has not asked for every row's statics (FULL: a pause, a frame
-            // it could not draw keyed), and its shadows can be cast from its layers (step 7: _piecesCastKeyed). Else the
+            // table holds this registry's piece clips) and it has not asked for every row's statics (FULL: a frame it could
+            // not draw keyed), and its shadows can be cast from its layers (step 7: _piecesCastKeyed). Else the
             // emit expands it, a row a layer.
             const pieceClips = this._emitPieceClips;
             setEmitGpuPieces(this._emitWasm, pieceClips > 0 && this._piecesCastKeyed()
@@ -5065,7 +5065,7 @@ class PreRenderWorker extends AbstractWorker {
     /**
      * E-191 step 2: whether Pixi's statics texture holds a queue frame near enough to the one being written
      * (KEYED_CASTERS_LAG) for keyed caster rows: Pixi stores the frame of each keyed upload in the keyed header's LIVE
-     * word once it draws such rows. A pause or a scene not keyed leaves the word stale or zero.
+     * word once it draws such rows. Frames it does not draw keyed, or a scene not keyed, leave the word stale or zero.
      */
     _keyedCastersLive() {
         if (!this._keyedFrames || this._keyedKeyBase <= 0 || this._shadowFramesOn) return false;

@@ -243,12 +243,9 @@ for (const [backend, byRow] of [['webgl', false], ['webgl', true], ['webgpu', fa
       for (let f = 1; f <= 5; f++) {
         const n = MAX - 50 * f;
         const { b, h } = emitFrame(px, m, w, f, n);
-        // Frame 3 drawn split: a pause of the keyed frames, from a buffer that holds every row's statics.
+        // Frame 3 drawn split: a frame the batch cannot draw keyed (its marks count from past the frame its statics hold).
         const split = f === 3;
-        if (split) {
-          batch._keyPause = 1;
-          Atomics.store(h, H.COMPLETE0 + b, 1);
-        }
+        if (split) Atomics.store(h, H.SINCE0 + b, 0xffffff);
         // zIndex bands on frames 2 and 3 (a sprite has a zIndex).
         const bands = f === 2 || f === 3;
         Atomics.store(zUsers, 0, bands ? 1 : 0);
