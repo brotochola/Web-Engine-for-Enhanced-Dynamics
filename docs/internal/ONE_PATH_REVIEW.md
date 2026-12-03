@@ -374,10 +374,9 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
   WebGPU. **To port to main:** 7eb5460c (a custom layer's emit cleared the flag the sun's pack reads; main has it).
 
 **Next, in order** (small steps; each closes before the next):
-1. **A follower never draws split:** `_uploadKeyedShared` returns -1 on `since > owner._keyDrawn`, on its own-option
-   refusals (none can happen now) and on a kernel decline (`_forgetKeyedFrames`): keep its frame before and ask through
-   the owner's one mechanism (`_keyedMiss` / `_askAllMarked`), `_forgetKeyedFrames` folded into it; followers keep while
-   the owner waits for its all-marked frame.
+1. ~~**A follower never draws split**~~ (done, 7782d259): a follower keeps its frame before (marks past the statics,
+   the owner waiting for its all-marked frame, a decline) and asks through the owner's `_keyedMiss`;
+   `_forgetKeyedFrames` went. Split frames are now reached only by batches that are not keyed.
 2. **The glows in pre-render pack mode:** a keyed follower in both modes (`sendAll`); pre-render stops its 15-float glow
    rows (`gpu.glow`, `_commitPackedBatch(..., GPU_SPRITE_FLOATS)`).
 3. **Piece roots on custom layers** go to the GPU as keyed roots (they expand on the CPU, keyless): the follower expands
