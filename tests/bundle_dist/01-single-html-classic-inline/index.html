@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WeedJS - Single HTML / classic inline</title>
+    <style>html,body{margin:0;height:100%;overflow:hidden;background:#111}</style>
+  </head>
+  <body>
+    <!--
+      STATUS: ASPIRACIONAL
+      DX objetivo: un solo HTML, script clásico, global WEED, sin módulos, sin archivos extra.
+      Hoy no funciona tal cual porque los workers no pueden cargar clases definidas inline.
+    -->
+    <script src="https://cdn.jsdelivr.net/npm/@weed.js/engine/dist/weed.prod.bundle.min.js"></script>
+    <script>
+      const { GameEngine, Scene, GameObject, RigidBody, Collider, SpriteRenderer } = WEED;
+
+      class Ball extends GameObject {
+        static components = [RigidBody, Collider, SpriteRenderer];
+
+        onSpawned({ x = 0, y = 0, r = 20 } = {}) {
+          this.x = x;
+          this.y = y;
+          this.collider.radius = r;
+          this.setSprite('_whiteCircle');
+          this.spriteRenderer.scaleX = (r * 2) / 8;
+          this.spriteRenderer.scaleY = (r * 2) / 8;
+        }
+      }
+
+      class MyScene extends Scene {
+        static config = {
+          worldWidth: 1000,
+          worldHeight: 800,
+          physics: { gravity: { x: 0, y: 1800 } },
+        };
+        static entities = [[Ball, 100]];
+
+        create() {
+          for (let i = 0; i < 20; i++) {
+            Ball.spawn({ x: 100 + i * 40, y: 100, r: 12 });
+          }
+        }
+      }
+
+      const game = new GameEngine();
+      game.loadScene(MyScene);
+    </script>
+  </body>
+</html>
