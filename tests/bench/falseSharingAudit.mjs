@@ -320,8 +320,8 @@ export const LINE_CASES = [
     fix: 'consumedFrame on its own line',
   },
   {
-    id: 'emitKeyHeader', buffer: 'block.emitKeyHeader', bytes: '0..27',
-    words: 'LIVE, DRAWN, FULL (Pixi); SINCE0/1, COMPLETE0/1 (pre-render); both read the other\'s every frame',
+    id: 'emitKeyHeader', buffer: 'block.emitKeyHeader', bytes: '0..47',
+    words: 'LIVE, DRAWN, PIECES, FORM (Pixi); SINCE0/1, ROOTS0/1, SAME0/1, LAYER_ROOTS0/1 (pre-render); both read the other\'s every frame',
     parties: { preRender: 2, pixi: 2 },
     ref: 'src/util/wasmMemoryMap.js:176, 449-451; src/workers/preRenderWorker.js:3720-3785; src/render/instancedSpriteBatch.js:1482-1530',
     fix: 'Pixi\'s words and pre-render\'s words on two lines (the region grows to 128 B)',

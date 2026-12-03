@@ -285,7 +285,6 @@ function emit(s) {
     }
   }
   Atomics.store(h, H.SINCE0 + bufferOf(s.frame), since);
-  Atomics.store(h, H.COMPLETE0 + bufferOf(s.frame), skip ? 0 : 1);
   return sent;
 }
 
@@ -563,18 +562,15 @@ test('E-312 step 2: frames that send many updates stay keyed, exact, from buffer
   s.skipStatics = true;
   assignKeys(s);
   emit(s);
-  assert.equal(Atomics.load(h, H.COMPLETE0 + bufferOf(s.frame)), 1, 'the first emit marks and writes every row');
   assert.equal(draw(s, 'first frame', sortedOpts(s)), N);
   change(s, N / 50);
   emit(s);
-  assert.equal(Atomics.load(h, H.COMPLETE0 + bufferOf(s.frame)), 0, 'unmarked rows skipped');
   assert.ok(draw(s, 'a frame that skipped', sortedOpts(s)) >= 0, 'drawn keyed');
   // Most sprites change every frame, and the rows without a key go every frame: far more updates than a split frame's
   // statics would weigh, from buffers whose unmarked rows hold scrambled statics.
   for (let f = 0; f < 20; f++) {
     change(s, N);
     emit(s);
-    assert.equal(Atomics.load(h, H.COMPLETE0 + bufferOf(s.frame)), 0, `busy frame ${f}: unmarked rows skipped`);
     assert.ok(draw(s, `busy frame ${f}`, sortedOpts(s)) > N / 2, `busy frame ${f}: drawn keyed, most rows sent`);
   }
   // A frame the kernel cannot pack keyed (no key column) keeps the frame before and asks for every row (DRAWN 0): the
@@ -588,12 +584,10 @@ test('E-312 step 2: frames that send many updates stay keyed, exact, from buffer
   assert.equal(Atomics.load(h, H.DRAWN), 0, 'every row asked for');
   change(s, N / 50);
   assert.equal(emit(s), N, 'every row marked');
-  assert.equal(Atomics.load(h, H.COMPLETE0 + bufferOf(s.frame)), 1, 'and written');
   assert.ok(draw(s, 'the frame asked for', sortedOpts(s)) > 0, 'drawn keyed');
   assert.equal(Atomics.load(h, H.DRAWN), s.frame, 'DRAWN moves on');
   change(s, N / 50);
   emit(s);
-  assert.equal(Atomics.load(h, H.COMPLETE0 + bufferOf(s.frame)), 0, 'unmarked rows skipped again');
   assert.ok(draw(s, 'skipping again', sortedOpts(s)) > 0, 'drawn keyed');
 });
 

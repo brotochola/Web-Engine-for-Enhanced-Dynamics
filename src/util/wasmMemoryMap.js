@@ -516,9 +516,7 @@ export const PIXI_KEYED_HELD_BYTES = 48;
 // DX-ONEPATH step 2: LIVE, 1 once Pixi's shadow maps draw keyed caster rows (registered at load, before the first frame:
 // instancedSpriteBatch.js registerKeyedCasters), 0 while they do not; pre-render writes such rows while it is set (it
 // was the queue frame of each keyed upload, read within two frames, so a stretch of kept frames sent the casters to the
-// full rows and the piece roots to the CPU). COMPLETE0 / COMPLETE1 (E-312 step 2):
-// whether pre-render wrote every row's statics into that buffer (read by no one since DX-ONEPATH step 2, which removed
-// FULL; step 3 deletes it). DX-GPUANIM phase 6: PIECES, Pixi's piece clips (its clip table's count, pieceClipTable.js)
+// full rows and the piece roots to the CPU). DX-GPUANIM phase 6: PIECES, Pixi's piece clips (its clip table's count, pieceClipTable.js)
 // while its entity batch can expand piece roots on the GPU, 0 while it cannot; pre-render sends a root as one row only
 // while that is its own registry's count. ROOTS0 / ROOTS1: the piece instances of the frame in that queue
 // buffer (0: none, its pieces column stale), which Pixi's keyed pack expands. DX-ONEPATH: SAME0 / SAME1, the queue frame
@@ -531,11 +529,11 @@ export const PIXI_KEYED_HELD_BYTES = 48;
 // LAYER_ROOTS1, the piece instances of the custom layers' queues in that buffer (0: none, their pieces columns stale),
 // which Pixi's layer batches expand.
 export const PIXI_KEYED_HEADER = Object.freeze({
-  LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, COMPLETE0: 4, COMPLETE1: 5, PIECES: 6, ROOTS0: 7, ROOTS1: 8, SAME0: 9, SAME1: 10,
-  FORM: 11, LAYER_ROOTS0: 12, LAYER_ROOTS1: 13,
+  LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, PIECES: 4, ROOTS0: 5, ROOTS1: 6, SAME0: 7, SAME1: 8, FORM: 9, LAYER_ROOTS0: 10,
+  LAYER_ROOTS1: 11,
 });
 /** The header's words, the view each worker takes of its line. */
-export const PIXI_KEYED_HEADER_WORDS = 14;
+export const PIXI_KEYED_HEADER_WORDS = 12;
 /** DX-ONEPATH step 1(c): the keyed header's FORM: Pixi's keyed frames drawn by queue row (E-201), or by their pose stream. */
 export const PIXI_KEYED_FORM = Object.freeze({ ROWS: 1, POSES: 2 });
 
