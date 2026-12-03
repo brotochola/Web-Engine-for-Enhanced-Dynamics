@@ -95,7 +95,7 @@ async function preRender() {
     config: {
       worldWidth: 4000,
       worldHeight: 4000,
-      renderer: { ySort: true, backend: 'webgl', indexedSprites: true },
+      renderer: { ySort: true, backend: 'webgl' },
       preRender: { packGpuSprites: 'preRender', sortSprites: 'preRender' },
       lighting: { enabled: false },
       wasm: { ...WASM_DEFAULTS },

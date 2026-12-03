@@ -76,7 +76,7 @@ async function run(pre, indexed, ySort = true, still = false) {
     config: {
       worldWidth: 4000,
       worldHeight: 4000,
-      renderer: { ySort, backend: 'webgl', indexedSprites: true },
+      renderer: { ySort, backend: 'webgl' },
       preRender: { packGpuSprites: 'preRender', sortSprites: 'preRender' },
       lighting: { enabled: false },
       wasm: { ...WASM_DEFAULTS },

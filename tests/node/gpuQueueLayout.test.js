@@ -275,11 +275,10 @@ test('E-162: the header carries an indexed frame\'s rows and slot pairs\' genera
   assert.ok(GPU_HDR_INDEXED_ROWS < GPU_HEADER_INTS && GPU_HDR_SLOTS_GEN < GPU_HEADER_INTS);
 });
 
-test('E-162: indexed frames unless turned off, for a queue every GPU of the backend holds', () => {
-  assert.equal(indexedSpritesEnabled({ indexedSprites: true, backend: 'webgl' }, 300000), true);
-  assert.equal(indexedSpritesEnabled({ backend: 'webgpu' }, 300000), true, 'on by default');
+test('E-162: indexed frames always, for a queue every GPU of the backend holds', () => {
+  assert.equal(indexedSpritesEnabled({ backend: 'webgl' }, 300000), true);
+  assert.equal(indexedSpritesEnabled({ backend: 'webgpu' }, 300000), true);
   assert.equal(indexedSpritesEnabled({}, 300000), true);
-  assert.equal(indexedSpritesEnabled({ indexedSprites: false, backend: 'webgl' }, 300000), false, 'off when asked');
   assert.equal(indexedSpritesEnabled(undefined, 300000), false);
   // WebGPU's default storage binding holds 2 795 520 statics rows (whole texture rows); WebGL's texture 4 096 rows of 1 024.
   assert.equal(INDEXED_SPRITES_MAX_WEBGPU * GPU_INDEXED_STATIC_FLOATS * 4 <= 134217728, true);

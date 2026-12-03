@@ -673,20 +673,6 @@ export const RENDERER_DEFAULTS = Object.freeze({
    * between its sprites (docs/guide/GPU_PARTICLES.md). Past it, the closest places merge.
    */
   maxPainterSplits: 32,
-  /**
-   * E-162: with pre-render's painter sort (ySort), a frame whose painter order moved sends each sprite's pose and its
-   * row instead of all its terms in the new order (24 bytes a sprite instead of 60); the vertex shader reads the rest
-   * from a texture (WebGL) or a storage buffer (WebGPU). false sends every frame in draw order. A scene whose rows pass what
-   * the GPU holds (its storage binding on WebGPU, its MAX_TEXTURE_SIZE on WebGL: rendererBackend.keyedStaticsMax) does not load.
-   */
-  indexedSprites: true,
-  /**
-   * E-201: keyed frames (the entity sprites' statics kept by key) drawn by queue row: each instance carries its queue row
-   * and the vertex shader fetches its pose from the queue's own pose columns, uploaded as a texture on WebGL and (E-567) a
-   * storage buffer on WebGPU, instead of a pose stream Pixi gathers in the painter's order. On by default (Predator: the
-   * keyed pack's refills from beyond L2 -70 %, Pixi about -0.16 ms a frame); false keeps the stream.
-   */
-  keyedPosesByRow: true,
 });
 
 // ============================================================================
