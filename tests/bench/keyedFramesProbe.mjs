@@ -91,6 +91,8 @@ try {
             followsEntities: f._keyOwner === b,
             drawsRows: f.mesh && f._rowShader ? f.mesh.shader === f._rowShader : false,
             instances: f.geometry ? f.geometry.instanceCount : null,
+            // Its last frame expanded piece roots on the GPU (a layer's roots left to it by pre-render's emit).
+            rootsOnGpu: f._keyedPack ? f._keyedPack.pieces === true : null,
           })),
           scatterGpu: px._staticsScatterGpu !== null && px._staticsScatterGpu !== undefined,
           statics: (() => {
