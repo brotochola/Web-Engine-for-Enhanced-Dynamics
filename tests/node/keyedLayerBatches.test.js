@@ -335,16 +335,55 @@ test('following pre-render\'s keyed frames (sendAll), a layer sends every marked
   assert.equal(s.scatters.flatMap((x) => x.keys).length, 900);
 });
 
-test('a follower never takes its owner\'s header words, and a frame whose marks it cannot read draws split', async () => {
+test('a follower never takes its owner\'s header words, and a frame whose marks it cannot read keeps its frame before (never split)', async () => {
   const s = await setup();
   const { owner, layer, qL, header, rng } = s;
   for (let i = 0; i < L; i++) writeRow(qL, i, (i | GPU_KEYED_CHANGED) >>> 0, rng);
   // Marks counted from frame 5, which the statics do not hold (the entities batch drew none keyed yet).
   Atomics.store(header, PIXI_KEYED_HEADER.SINCE0, 5);
   frame(s, 7);
+  s.scatters.length = 0;
   const drawn = layer.upload(qL, worldOpts(qL));
-  assert.equal(drawn, L, 'drawn');
-  assert.notEqual(layer.mesh.shader, layer._rowShader, 'split, from the statics its queue holds');
+  assert.equal(drawn, 0, 'the frame before (none yet) stays');
+  assert.equal(s.scatters.length, 0, 'nothing sent');
   assert.equal(owner._keyDrawn, 0);
   assert.equal(Atomics.load(header, PIXI_KEYED_HEADER.DRAWN), 0, 'DRAWN untouched');
+  // The same rows, marks from 0: drawn keyed.
+  Atomics.store(header, PIXI_KEYED_HEADER.SINCE1, 0);
+  frame(s, 8);
+  assert.equal(layer.upload(qL, worldOpts(qL)), L);
+  assert.equal(layer.mesh.shader, layer._rowShader, 'keyed by queue row');
+});
+
+test('while its owner waits for an all-marked frame, a follower keeps its frame too, and draws the one asked for', async () => {
+  const s = await setup();
+  const { owner, layer, qE, qL, header, rng } = s;
+  for (let i = 0; i < N; i++) writeRow(qE, i, (i | GPU_KEYED_CHANGED) >>> 0, rng);
+  for (let i = 0; i < L; i++) writeRow(qL, i, ((N + i) | GPU_KEYED_CHANGED) >>> 0, rng);
+  Atomics.store(header, PIXI_KEYED_HEADER.SINCE0, 0);
+  frame(s, 1);
+  assert.equal(owner.upload(qE, worldOpts(qE)), N);
+  assert.equal(layer.upload(qL, worldOpts(qL)), L, 'frame 1 drawn keyed');
+  // The owner misses frame 2 (its marks from frame 9, past what the statics hold): it keeps and asks (DRAWN 0).
+  Atomics.store(header, PIXI_KEYED_HEADER.SINCE1, 9);
+  frame(s, 2);
+  owner.upload(qE, worldOpts(qE));
+  assert.equal(owner._askedAllMarked, true, 'the owner asked for an all-marked frame');
+  assert.equal(Atomics.load(header, PIXI_KEYED_HEADER.DRAWN), 0);
+  // Frame 3 is in flight (marks from frame 1): the follower keeps its frame, sends nothing.
+  for (let i = 0; i < 50; i++) qL.key[i] = (qL.key[i] & ~GPU_KEYED_CHANGED) >>> 0;
+  qL.count = 50;
+  Atomics.store(header, PIXI_KEYED_HEADER.SINCE0, 1);
+  frame(s, 3);
+  s.scatters.length = 0;
+  assert.equal(layer.upload(qL, worldOpts(qL)), L, 'frame 1\'s instances stay');
+  assert.equal(s.scatters.length, 0, 'nothing sent while the owner waits');
+  // Frame 4, the one asked for (marks from 0): the owner draws, then the follower.
+  qL.count = L;
+  Atomics.store(header, PIXI_KEYED_HEADER.SINCE1, 0);
+  frame(s, 4);
+  assert.equal(owner.upload(qE, worldOpts(qE)), N);
+  assert.equal(owner._askedAllMarked, false, 'answered');
+  assert.equal(layer.upload(qL, worldOpts(qL)), L);
+  assert.equal(Atomics.load(header, PIXI_KEYED_HEADER.DRAWN), 4, 'DRAWN moves on');
 });
