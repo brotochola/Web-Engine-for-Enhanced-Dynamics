@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-02",
+  "updated": "2026-12-03",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -27282,7 +27282,8 @@
         "R-2223",
         "R-2224",
         "R-2225",
-        "R-2226"
+        "R-2226",
+        "R-2227"
       ]
     },
     {
@@ -47842,6 +47843,15 @@
       "title": "A film of keyed scenes in motion, pre-render's keyed pack against Pixi's, WebGL and WebGPU on the GTX: no one-frame sprite jump on either side (filmScene --jumps)",
       "verdict": "passed",
       "text": "Films (filmScene.mjs --jumps, 14a2599e + 28d9937e; 16:00-16:07, installed Chrome = GTX 1650), both sides from d8396aa0\nworktrees, side a `?pack=preRender` (pre-render runs the keyed kernel's _all forms), side b Pixi's keyed pack, 8 s a side,\nD:/tmp/films/onepath/. Jump = a frame whose pixels differ from both neighbours (no neighbour holds that brightness within\n8 px) while the neighbours agree; duplicates the screencast repeats dropped.\n\n| film | fps a / b | frames analysed a / b | jump frames a / b | worst px a / b |\n|---|---|---|---|---|\n| keyedPackStress n=30000 pan=1 churn=0, WebGL | 60.0 / 59.7 | 479 / 477 | 10 / 4 | 821 / 588 |\n| same, WebGPU | 59.8 / 60.0 | 480 / 480 | 3 / 4 | 34 / 33 |\n| lpcCrowd characters=2000 zoom=0.5, WebGL | 60.0 / 59.8 | 480 / 478 | 0 / 0 | 4 / 5 |\n| same, WebGPU | - | 479 / 479 | 0 / 0 | 4 / 4 |\n\nNo sprite drawn in a wrong place, stale or missing for one frame, on either pack or backend. The WebGL pan's large counts\nare whole-view pacing hiccups (the pan's 5 px a frame goes 0 then 10 px: the same view twice, then a double step), about\n5 on side a and 2 on side b in one run each; the 25-34 px frames near the end on both sides and backends are the\ndetector's floor (the strips show nothing). A sensitive pass on lpc (radius 2, min 10 px): 30-48 px on both sides, no\noutlier. Verdict: keyed draws motion right in both packs."
+    },
+    {
+      "id": "R-2227",
+      "date": "2026-12-03",
+      "time": "02:12",
+      "timeFrom": "recorded",
+      "title": "Step 2's sitting: Predator neutral on both GPUs; custom layers' Pixi -43 %, lpcCrowd lit pre-render -11.5 % and Pixi -7 % (2 pairs)",
+      "verdict": "kept",
+      "text": "Step 2's sitting, 2026-12-03 02:02-02:11 (result files' times), runPredatorAbab `--pool --pairs 2`, `--src`, headed;\nbase bf3505f5 (step 2 before any of its commits; for the stress scenes e8077e4d = bf3505f5 with today's\ncustomLayerStressScene and glowStressScene, so both sides run the same scene), hyp a5911fc8 (all of step 2). Medians of\nSTEP_MS_EXACT, base -> hyp, paired delta (each pair's delta). Two pairs: a direction, not the 3 % protocol.\n\nPredator (regression guard), the restore save, both GPUs: NEUTRAL.\n- GTX 1650 (installed Chrome): pre-render 2.04 -> 2.08 (+2.2 %; -5.6, +10.1), Pixi 1.17 -> 1.14 (-3.1 %), physics\n  1.25 -> 1.27, spatial 2.56 -> 2.60, logic 0.80 -> 0.76; 60 fps both.\n- Radeon (Playwright's Chromium): pre-render 2.01 -> 1.98 (-1.2 %), Pixi 1.12 -> 1.11 (-0.9 %), physics 1.21 -> 1.14;\n  logic 0.80 -> 0.86 (+8.2 %; +10.3, +6.2) and particle 0.385 -> 0.412 (+7.0 %; +6.8, +7.2), both pairs worse but no\n  code of theirs changed: noted, not chased.\n\nStress scenes, GTX 1650, load keys equal on both sides:\n- customLayerStressScene `?sprites=20000&rt=1` (a world and a render-target layer): Pixi 3.13 -> 1.74 ms (-43 %; -35.8,\n  -50.3), pre-render 7.67 -> 7.08 (-7.3 %; -1.8, -12.8). The layers' followers draw keyed instead of plain rows.\n- glowStressScene `?glowMode=add` (Pixi's pack): pre-render 1.06 -> 0.97 (-8.8 %; -4.6, -13.1), Pixi 1.42 -> 1.45\n  (+2.1 %; +4.2, -0.1): a tie for Pixi.\n- lpcCrowdScene `?characters=20000&zoom=0.05&lit=1`: Pixi 2.80 -> 2.60 (-7.1 %; -4.2, -10.1), pre-render 3.07 -> 2.71\n  (-11.5 %; -9.2, -13.9).\n\nFound, not chased: logic's STEP_MS rose in both pairs of two stress scenes, customLayerStress 2.04 -> 2.48 (+21 %) and\nlpcCrowd 0.48 -> 0.74 (+54 %; spatial 0.41 -> 0.47 there), with no logic code in the diff (15 files, all render, emit\nand memory layout). Suspects: the regions' new sizes (the keyed table grew by the layers' rows) move the Box2D block's\nother columns, Transform's pose among them, that logic writes; or the threads' overlap changed with pre-render and Pixi\nfaster. Next check, cheap: the same two scenes at 3e05314e^ against 3e05314e (the merge that grew the regions), one\npair each.\n\nVerdict: kept. Step 2 is no slower on Predator on either GPU and faster where it owns the work (custom layers' Pixi\n-43 %, lpcCrowd's pre-render -11.5 % and Pixi -7 %)."
     }
   ],
   "leads": [
