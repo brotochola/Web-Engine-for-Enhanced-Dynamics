@@ -527,13 +527,15 @@ export const PIXI_KEYED_HELD_BYTES = 48;
 // 0; Pixi keeps its keyed frame (no pack, no pose diff) when it knows that frame's content is the one its GPU holds.
 // DX-ONEPATH step 1(c): FORM, how Pixi's keyed batch draws its frames (PIXI_KEYED_FORM: by queue row, or by pose stream;
 // 0 before it is made), which pre-render packs them in where it runs the keyed pack (preRender.packGpuSprites
-// 'preRender'). A batch made stores it and DRAWN 0 (its statics are new).
+// 'preRender'). A batch made stores it and DRAWN 0 (its statics are new). DX-ONEPATH step 2: LAYER_ROOTS0 /
+// LAYER_ROOTS1, the piece instances of the custom layers' queues in that buffer (0: none, their pieces columns stale),
+// which Pixi's layer batches expand.
 export const PIXI_KEYED_HEADER = Object.freeze({
   LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, COMPLETE0: 4, COMPLETE1: 5, PIECES: 6, ROOTS0: 7, ROOTS1: 8, SAME0: 9, SAME1: 10,
-  FORM: 11,
+  FORM: 11, LAYER_ROOTS0: 12, LAYER_ROOTS1: 13,
 });
 /** The header's words, the view each worker takes of its line. */
-export const PIXI_KEYED_HEADER_WORDS = 12;
+export const PIXI_KEYED_HEADER_WORDS = 14;
 /** DX-ONEPATH step 1(c): the keyed header's FORM: Pixi's keyed frames drawn by queue row (E-201), or by their pose stream. */
 export const PIXI_KEYED_FORM = Object.freeze({ ROWS: 1, POSES: 2 });
 

@@ -576,8 +576,8 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   // DX-GPUANIM phase 4: where Pixi picks keyed sprites' frames on the GPU (b.gpuFrames), their records.
   const records = keyed && b.gpuFrames;
   // DX-GPUANIM phase 6: and where it expands piece roots (b.gpuPieces), one row a root, with its instance count (the main
-  // queue's: a layer's roots expand here, into keyless rows).
-  const pieces = main && records && b.gpuPieces && b.rootKeyedByte >= 0;
+  // queue's, and DX-ONEPATH step 2 a keyed layer's: its follower batch expands them the same way).
+  const pieces = records && b.gpuPieces && b.rootKeyedByte >= 0;
   if (!putSlot(b, 'qPieces', pieces ? w.renderQueuePieces : null, true)) return false;
   if (!putSlot(b, 'sActive', pieces ? SpriteRenderer.active : null, true)) return false;
   b.table[SLOT.rootKeyed] = pieces ? b.rootKeyedByte : 0;
