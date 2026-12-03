@@ -387,9 +387,12 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
    (N-188) send full sun rows and, with pieces, expand roots on the CPU; keyed caster rows need those values by key
    (rarely changing: marks, not every frame; not in every sprite's statics row). The back-off `_pieceCastMissed` has no
    other trigger once the sprite + piece character load error holds (step1d).
-5. **A sitting on step 2** (runPredatorAbab `--pairs 2`, at most 45 min): customLayerStressScene (`?rt=1`; owners
-   pre-render and Pixi), glowStressScene `?glowMode=add`, lpcCrowd `?lit=1`, Predator as the regression guard; base
-   2304ec61 or d8396aa0.
+5. ~~**A sitting on step 2**~~ (done, R-2227; base bf3505f5, hyp a5911fc8, 2 pairs): Predator neutral on the GTX 1650
+   and the Radeon; customLayerStress `?rt=1` Pixi 3.13 -> 1.74 ms (-43 %), pre-render 7.67 -> 7.08; lpcCrowd `?lit=1`
+   pre-render 3.07 -> 2.71, Pixi 2.80 -> 2.60; glowStress `?glowMode=add` a tie for Pixi. **Found, not chased:** logic's
+   STEP_MS rose in both pairs of customLayerStress (2.04 -> 2.48) and lpcCrowd (0.48 -> 0.74) with no logic code in the
+   diff; suspect the regions' new sizes moving the Box2D block's columns. Next check: 3e05314e^ against 3e05314e, one
+   pair each.
 6. **Step 3**, one commit a path. Keyed is off only with `renderer.indexedSprites: false`, and the pose-stream form only
    with `keyedPosesByRow: false`: both keys go first (step 4's API change, the owner's OK at the merge to main), then
    split frames, indexed frames without keys, pre-render's old pack and painter, plain rows (`pack_sprites*`), COMPLETE
