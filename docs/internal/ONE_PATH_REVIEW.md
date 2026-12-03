@@ -351,3 +351,45 @@ follower relies on the entity batch's `pieceFrameRows === -1` meaning "kept the 
 **Found on the way:** every custom layer's emit cleared `_emitSkippedStatics` (it was set for every queue), so in a scene
 with custom layers `_packGpuSun`'s guard (full sun rows reading statics the entities' emit left unwritten under K_SKIP:
 keep last frame's shadows) never fired; only the entities queue sets it now.
+
+## State on 2026-12-03 (step 2 mostly done, merged on dx/onepath-sprites at 3e05314e)
+
+- **Film of keyed motion** (R-2226): filmScene `--jumps` (14a2599e, 28d9937e) counts one-frame jumps; keyedPackStress
+  (pan) and lpcCrowd, `?pack=preRender` against Pixi's pack, WebGL and WebGPU: no sprite jumps on either side.
+- **The loss check's pause goes** (92e01104): a lossy keyed frame stays keyed.
+- **A miss, a declined pack** (f5f71bf5): the entity batch keeps the frame before (with or without roots, both pack
+  modes) and asks for an all-marked frame (`_keyedHold`: DRAWN 0; frames in flight with SINCE != 0 kept too; an ask
+  that misses again waits 60 frames, doubling to 3 840). No decline is reachable for a scene loaded right (the regions
+  are laid out for the queue): said once by console.warn. **FULL goes** (2304ec61; the keyed header is 12 words).
+- **First frames** (68b0dff5, 30113d99, f06b2ac5): PIECES is stored as the clip table is filled and the keyed casters
+  register at load (`shadowMaps.registerKeyedCasters`, LIVE a registered word; KEYED_CASTERS_LAG goes: it covered split
+  frames and the pause, and kept frames let LIVE go stale); a by-row batch's piece roots are held back (C slot
+  PIECES_HELD) until both are told, never expanded on the CPU; a warning after 120 frames held. Films: the old tree's
+  first 3-4 drawn frames of lpcCrowd `?lit=1` were the CPU-expanded picture; the new one draws the steady picture from
+  its first frame.
+- **The layers and the glows keyed** (merge 3e05314e; section above). Suites on the merged tree: test:node 4 006 / 0,
+  test:demos 156 / 0. Not timed yet.
+- **Found, not chased:** WebGL, lpcCrowd `?lit=1`, frames about 5-16 after the first draw flicker among 3 extra pictures
+  (one differs at every character, two along tile-grid lines), the same on the old tree: lighting start-up? Not on
+  WebGPU. **To port to main:** 7eb5460c (a custom layer's emit cleared the flag the sun's pack reads; main has it).
+
+**Next, in order** (small steps; each closes before the next):
+1. **A follower never draws split:** `_uploadKeyedShared` returns -1 on `since > owner._keyDrawn`, on its own-option
+   refusals (none can happen now) and on a kernel decline (`_forgetKeyedFrames`): keep its frame before and ask through
+   the owner's one mechanism (`_keyedMiss` / `_askAllMarked`), `_forgetKeyedFrames` folded into it; followers keep while
+   the owner waits for its all-marked frame.
+2. **The glows in pre-render pack mode:** a keyed follower in both modes (`sendAll`); pre-render stops its 15-float glow
+   rows (`gpu.glow`, `_commitPackedBatch(..., GPU_SPRITE_FLOATS)`).
+3. **Piece roots on custom layers** go to the GPU as keyed roots (they expand on the CPU, keyless): the follower expands
+   them by row with the owner's clip table, held back as the entities' are.
+4. **The sun's remaining CPU reasons:** `_casterKindsOn` (sunKind / orient / opacity / baseRadius) and `_shadowFramesOn`
+   (N-188) send full sun rows and, with pieces, expand roots on the CPU; keyed caster rows need those values by key
+   (rarely changing: marks, not every frame; not in every sprite's statics row). The back-off `_pieceCastMissed` has no
+   other trigger once the sprite + piece character load error holds (step1d).
+5. **A sitting on step 2** (runPredatorAbab `--pairs 2`, at most 45 min): customLayerStressScene (`?rt=1`; owners
+   pre-render and Pixi), glowStressScene `?glowMode=add`, lpcCrowd `?lit=1`, Predator as the regression guard; base
+   2304ec61 or d8396aa0.
+6. **Step 3**, one commit a path. Keyed is off only with `renderer.indexedSprites: false`, and the pose-stream form only
+   with `keyedPosesByRow: false`: both keys go first (step 4's API change, the owner's OK at the merge to main), then
+   split frames, indexed frames without keys, pre-render's old pack and painter, plain rows (`pack_sprites*`), COMPLETE
+   (written, read by no one), the pose-stream form with the CPU piece expansion (after 3 and 4).

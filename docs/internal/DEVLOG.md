@@ -6,6 +6,22 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 2 December 2026 (night) — When a Frame Goes Wrong, Keep the Last Good One
+
+Keyed frames had three ways out to the old split frames: a loss check that paused keying for 30 seconds when a frame
+sent many changes, a miss (the marks counted from a frame the GPU's table did not hold) and a pack the kernel declined.
+Each one asked pre-render, through a FULL word, to write every sprite's statics again and to expand crowd characters
+piece by piece on the CPU. All three are gone. A lossy frame stays keyed (the dense rewrite answers many changes); a frame
+the batch cannot draw keeps the frame before on screen and asks for one frame with every sprite marked, then goes on;
+FULL left the header. No decline turned out to be reachable for a scene that loaded, so it is a warning, not a path.
+
+The first frames had the same smell. Pixi told pre-render its piece clips only after its first upload and registered the
+sun's keyed casters only once the shadow maps had drawn, so every scene with `.lpc` characters spent its first frames
+building them on the CPU, and a few kept frames in a row were enough to let the casters' "live" stamp go stale and fall
+back again. Now both are said at load, before the start signal, and until they are, pre-render holds a character back
+for a frame instead of expanding it. On film the old tree's first three or four frames of a lit crowd are a slightly
+different picture; the new one is the steady picture from its first frame.
+
 ## Wednesday 2 December 2026 (evening) — Every Layer Reads the Same Table
 
 Keyed frames sent a sprite's statics to the graphics card once, by entity, and then only when they changed; but only the
