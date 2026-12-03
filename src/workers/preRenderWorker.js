@@ -5733,6 +5733,13 @@ class PreRenderWorker extends AbstractWorker {
             const q = this._packQ;
             const dst = this._packDst;
             const cap = this.gpuQueueCaps.maxGlow;
+            // DX-ONEPATH step 2: with keyed frames Pixi's glow batch draws keyed (a follower of the entity batch, by queue
+            // row): the glow region holds the glow rows' queue rows (the split's list, in draw order), not 15-float rows.
+            if (this._keyedPackOn && opts.indices) {
+                const n = Math.min(opts.indexCount | 0, cap);
+                dst.glowU32.set(opts.indices.subarray(0, n), 0);
+                return n;
+            }
             const ctx = makePackContext(q, opts, cap, this._gpuPackCtx);
             return ctx
                 ? this._packRows(q, ctx, dst.glow, dst.glowU32, GPU_SPRITE_FLOATS, cap, false)
