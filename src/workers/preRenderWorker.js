@@ -4555,10 +4555,9 @@ class PreRenderWorker extends AbstractWorker {
             }
             if (this.renderQueueStaticGen.length) this.renderQueueStaticGen[0] = this._staticGen;
         }
-        // E-312: the frame this buffer's marks count from (Pixi draws it keyed when its texture is not behind it), and
-        // whether the buffer holds every row's statics (step 2): set by a full emit, kept by a persist frame (its rows
-        // stand as this buffer's last full emit wrote them). DX-ONEPATH step 2: Pixi's keyed batch reads COMPLETE no more
-        // (it never draws split); step 3 deletes it with the split frames.
+        // E-312: the frame this buffer's marks count from (Pixi draws it keyed when its texture is not behind it). Whether
+        // the buffer holds every row's statics (step 2) stays pre-render's own (a persist frame needs it): set by a full
+        // emit, kept by a persist frame (its rows stand as this buffer's last full emit wrote them).
         if (keyHeader !== null) {
             if (!persistHit) this._keyedComplete[this._queueBuf] = keySkip ? 0 : 1;
             // DX-ONEPATH: the frame two before this one when this buffer holds exactly what it held then: a persist hit of
@@ -4570,7 +4569,6 @@ class PreRenderWorker extends AbstractWorker {
                 && this._collectSame && keyFrame > 2;
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SAME0 + this._queueBuf, same ? keyFrame - 2 : 0);
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.SINCE0 + this._queueBuf, keySince);
-            Atomics.store(keyHeader, PIXI_KEYED_HEADER.COMPLETE0 + this._queueBuf, this._keyedComplete[this._queueBuf]);
             // DX-GPUANIM phase 6: whether this buffer's pieces column is written, and its roots' instances.
             Atomics.store(keyHeader, PIXI_KEYED_HEADER.ROOTS0 + this._queueBuf, pieceInstances);
             this._emitPieceInstances = pieceInstances;
