@@ -557,7 +557,7 @@ async function pixiRun(px, frames) {
     const batch = px.entitiesBatch;
     const stride = batch.split ? SPLIT_POSE_FLOATS : INSTANCED_SPRITE_FLOATS;
     // DX-ONEPATH step 2: the glow batch draws keyed against the entities' statics, its poses its rows' (x, y first) as
-    // the entities batch's are (this one draws by its pose stream: renderer.keyedPosesByRow off here).
+    // the entities batch's are (this one draws by its pose stream: `_keyedPosesByRow` off here).
     const glow = px.entitiesGlowBatch;
     const glowStride = glow.split ? SPLIT_POSE_FLOATS : INSTANCED_SPRITE_FLOATS;
     out.push({

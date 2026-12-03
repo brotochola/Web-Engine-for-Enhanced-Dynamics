@@ -1,4 +1,4 @@
-// E-162, wired: Pixi's entity batch taking pre-render's indexed frames (renderer.indexedSprites), through
+// E-162, wired: Pixi's entity batch taking pre-render's indexed frames , through
 // updateSpritesFromRenderQueue. On WebGL an indexed frame commits its poses and slot pairs every frame and the statics
 // rows to the statics texture only when their generation or the rows moved, drawn by the indexed program; a split frame
 // between them draws with the split program again, its statics its own; the chunks of the y-sort painter's proxies draw
@@ -47,7 +47,7 @@ const GPU_SHADERS = { sprite: readShader('instancedSprite.wgsl') };
 class Thing extends GameObject {}
 Thing.components = [SpriteRenderer];
 
-function scene(indexedSprites) {
+function scene() {
   Query.reset();
   const s = {
     totalEntityCount: 64,
@@ -71,7 +71,7 @@ function scene(indexedSprites) {
       logic: { staggeredUpdates: false },
       debug: { maxDebugDrawEntries: 1 },
       navigation: { enabled: false },
-      renderer: { maxVisibleRenderables: MAX, ySort: true, backend: 'webgl', indexedSprites },
+      renderer: { maxVisibleRenderables: MAX, ySort: true, backend: 'webgl' },
       preRender: { packGpuSprites: 'preRender', sortSprites: 'preRender' },
       layers: {},
       wasm: { ...WASM_DEFAULTS },
@@ -186,7 +186,7 @@ const same = (a, b, n, what) => {
 
 test('Pixi commits an indexed frame: the poses and slots every frame, the statics texture when their generation moves', async () => {
   const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
-  const s = await quietly(() => scene(true));
+  const s = await quietly(() => scene());
   assert.equal(s.gpuQueueCaps.indexedSprites, true, 'the scene lays out indexed frames');
   const log = await quietly(() => bindPixi(px, s));
   const batch = px.entitiesBatch;
@@ -273,33 +273,9 @@ test('Pixi commits an indexed frame: the poses and slots every frame, the static
   chunks.destroy();
 });
 
-test('an entity batch without the statics texture refuses an indexed frame, and says why', async () => {
-  const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
-  const s = await quietly(() => scene(false));
-  assert.equal(s.gpuQueueCaps.indexedSprites, false);
-  const log = await quietly(() => bindPixi(px, s));
-  assert.equal(px.entitiesBatch.indexed, false);
-  assert.equal(log.made.length, 0, 'no statics texture');
-  // The header alone: this queue has no room for an indexed frame's streams.
-  writeGpuQueueHeader(px.gpuQueueBuffers[0].header, { sprite: 100, staticGen: 3, indexedRows: 100 }, GPU_FLAG_INDEXED);
-  px.renderQueueBuffers[0].count[0] = 100;
-  px._setReadBuffer(0);
-  const errors = [];
-  const error = console.error;
-  console.error = (msg) => errors.push(String(msg));
-  try {
-    px.updateSpritesFromRenderQueue();
-  } finally {
-    console.error = error;
-  }
-  assert.equal(px.visibleEntityCount, 0);
-  assert.equal(px.entitiesBatch.mesh.visible, false);
-  assert.equal(errors.filter((e) => e.includes('an indexed frame for an entity batch that reads none')).length, 1);
-});
-
 test('on WebGPU the statics go to a storage buffer, sent when their generation or the rows move', async () => {
   const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
-  const s = await quietly(() => scene(true));
+  const s = await quietly(() => scene());
   const log = await quietly(() => bindPixi(px, s, { webgpu: true }));
   const batch = px.entitiesBatch;
   assert.equal(batch.indexed, true, 'a split batch on WebGPU takes indexed frames');
@@ -328,13 +304,13 @@ test('on WebGPU the statics go to a storage buffer, sent when their generation o
 
 test('on WebGPU a device that cannot bind the statics stops the entity batch, saying why', async () => {
   const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
-  const s = await quietly(() => scene(true));
+  const s = await quietly(() => scene());
   await assert.rejects(() => quietly(() => bindPixi(px, s, { webgpu: true, maxStorageBytes: 1024 })), /storage buffer of \d+ bytes/);
 });
 
 test('the slot pairs go up only when their generation or the slots move', async () => {
   const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
-  const s = await quietly(() => scene(true));
+  const s = await quietly(() => scene());
   const log = await quietly(() => bindPixi(px, s));
   const batch = px.entitiesBatch;
   // [slots, queue rows, statics generation, slots generation, the order's seed]

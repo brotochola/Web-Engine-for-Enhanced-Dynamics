@@ -109,7 +109,7 @@ test("in pixi pack mode the glow batch draws the glow rows keyed, against the en
   px._engineShaders = GPU_SHADERS;
   px.renderQueueEnabled = true;
   px.renderQueueMaxItems = MAX;
-  // renderer.keyedPosesByRow's default, as init reads it.
+  // As init sets it: the keyed frames drawn by queue row.
   px._keyedPosesByRow = true;
   px.pixiApp = null;
   // The statics' and poses' GPU writes (a device's compute pass and writeBuffer), counted.

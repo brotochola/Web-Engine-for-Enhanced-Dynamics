@@ -1902,8 +1902,8 @@ export class InstancedSpriteBatch {
     const max = this._statics.maxSize | 0;
     if (width > max || height > max) {
       throw new Error(
-        `WeedJS: renderer.indexedSprites needs a ${width} x ${height} texture for ${this.capacity} sprites, and this GPU ` +
-          `allows ${max} texels a side: turn the option off or lower renderer.maxVisibleRenderables.`
+        `WeedJS: keyed sprite frames need a ${width} x ${height} texture for ${this.capacity} sprites, and this GPU ` +
+          `allows ${max} texels a side: lower renderer.maxVisibleRenderables.`
       );
     }
     this._staticsHeight = height;
@@ -1957,8 +1957,8 @@ export class InstancedSpriteBatch {
     const max = this._statics.maxStorageBytes || 0;
     if (bytes > max) {
       throw new Error(
-        `WeedJS: renderer.indexedSprites needs a storage buffer of ${bytes} bytes for ${this.capacity} sprites, and this ` +
-          `GPU binds ${max}: turn the option off or lower renderer.maxVisibleRenderables.`
+        `WeedJS: keyed sprite frames need a storage buffer of ${bytes} bytes for ${this.capacity} sprites, and this ` +
+          `GPU binds ${max}: lower renderer.maxVisibleRenderables.`
       );
     }
     // DX-FACEDEPTH: made once; the programs made again (setDepthFaces) keep the buffer and what it holds.

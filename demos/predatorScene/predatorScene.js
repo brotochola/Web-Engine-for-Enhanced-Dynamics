@@ -303,10 +303,6 @@ export class PredatorScene extends WEED.Scene {
       mipmaps: predatorSearchParam('mipmaps') === '0' ? false : null,
       noLimitFPS: predatorNoLimitFPS,
       ySort: true,
-      // E-177: `?indexedSprites=0` draws the entities as split frames, without E-162's indexed and E-177's keyed ones.
-      ...(predatorSearchParam('indexedSprites') === '0' ? { indexedSprites: false } : {}),
-      // E-201: `?posesByRow=0` draws the keyed frames from a pose stream instead of by queue row (renderer.keyedPosesByRow).
-      ...(predatorSearchParam('posesByRow') === '0' ? { keyedPosesByRow: false } : {}),
       // ?light3d=1 (light3d.js): each entity pixel's place on the floor corrects the painter where it has a height map.
       // `?pixelDepth=0` turns it off (it comes on by itself with an oblique camera and maps), to weigh its cost.
       ...(predatorSearchParam('pixelDepth') === '0' ? { pixelDepth: false } : LIGHT3D ? { pixelDepth: true } : {}),

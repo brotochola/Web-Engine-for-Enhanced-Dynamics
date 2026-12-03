@@ -10,8 +10,8 @@ const { Scene, Camera, Decoration, DecorationComponent } = WEED;
  * trails a horizontal one, so the y-sorted rows shift and trail rows come and go every frame. Outside the two bands the
  * picture never changes: a capture that differs there shows the bug (n202probe.mjs reads them).
  *
- * `?walkers=N` (200), `?perTick=N` (3 bullets a tick), `?indexedSprites=0` (split frames, no keyed ones),
- * `?posesByRow=0`, `?sway=1` (the grass sways and skews as Predator's does), `?alphaChurn=1` (every decoration's alpha
+ * `?walkers=N` (200), `?perTick=N` (3 bullets a tick),
+ * `?sway=1` (the grass sways and skews as Predator's does), `?alphaChurn=1` (every decoration's alpha
  * changes every frame, 0.86 or 1, as a zoom in the fading range changes them all: each is marked every frame),
  * `?particles=1` (Predator's particle worker: 10 000 particles, decals, the sway in 100 frequency buckets), `?fill=N` (N more
  * swaying grass decorations outside the view, Predator's 20 000 with the grid's).
@@ -29,8 +29,6 @@ function q(key, fallback) {
 
 export const WALKERS = q('walkers', 200) | 0;
 export const PER_TICK = q('perTick', 3) | 0;
-export const INDEXED = q('indexedSprites', 1) !== 0;
-export const POSES_BY_ROW = q('posesByRow', 1) !== 0;
 export const SWAY = q('sway', 0) === 1;
 export const ALPHA_CHURN = q('alphaChurn', 0) === 1;
 export const PARTICLES = q('particles', 0) === 1;
@@ -38,7 +36,7 @@ export const FILL = Math.max(0, q('fill', 0) | 0);
 export const GRID = { x0: 1064, y0: 1000, step: 48, cols: 39, rows: 22 };
 
 export const stressSceneConfig = {
-  requested: { walkers: WALKERS, perTick: PER_TICK, indexedSprites: INDEXED ? 1 : 0, posesByRow: POSES_BY_ROW ? 1 : 0, sway: SWAY ? 1 : 0, alphaChurn: ALPHA_CHURN ? 1 : 0, particles: PARTICLES ? 1 : 0, fill: FILL },
+  requested: { walkers: WALKERS, perTick: PER_TICK, sway: SWAY ? 1 : 0, alphaChurn: ALPHA_CHURN ? 1 : 0, particles: PARTICLES ? 1 : 0, fill: FILL },
 };
 
 KeyedStaticsBulletDriver.perTick = PER_TICK;
@@ -62,8 +60,6 @@ export class KeyedStaticsProbeScene extends Scene {
       noLimitFPS: false,
       ySort: true,
       mipmaps: false,
-      ...(INDEXED ? {} : { indexedSprites: false }),
-      ...(POSES_BY_ROW ? {} : { keyedPosesByRow: false }),
     },
     preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi' },
     lighting: { enabled: false },

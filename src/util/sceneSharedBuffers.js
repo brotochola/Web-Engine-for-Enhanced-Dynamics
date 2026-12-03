@@ -614,8 +614,7 @@ export function staticsRowsNeeded(scene) {
       layerRows: customLayerRows(scene),
     });
   }
-  const indexed = ySortEnabled(config.renderer?.ySort) && config.preRender?.sortSprites === SORT_SPRITES_PRERENDER
-    && config.renderer?.indexedSprites !== false;
+  const indexed = ySortEnabled(config.renderer?.ySort) && config.preRender?.sortSprites === SORT_SPRITES_PRERENDER;
   return indexed ? Math.max(rows, maxSprites) : rows;
 }
 

@@ -337,15 +337,15 @@ export function keyedRowsDeviceError(webgpu, keyRows, limits) {
 }
 
 /**
- * E-162: whether the main sprites go to the renderer as indexed frames when the painter's order moved: unless
- * renderer.indexedSprites is false. A queue of `maxSprites` rows the backend does not hold is a load error.
+ * E-162: whether the main sprites go to the renderer as indexed frames when the painter's order moved: whenever there is
+ * a renderer config. A queue of `maxSprites` rows the backend does not hold is a load error.
  * @param {object} [renderer] config.renderer
  * @param {number} maxSprites the queue's rows (maxVisibleRenderables)
  * @param {object|null} [limits] the GPU's limits (gpuLimits.js)
  * @returns {boolean}
  */
 export function indexedSpritesEnabled(renderer, maxSprites, limits = null) {
-  if (!renderer || renderer.indexedSprites === false) return false;
+  if (!renderer) return false;
   const config = { renderer };
   const max = keyedStaticsMax(config, limits);
   if ((maxSprites | 0) > max) {
@@ -358,8 +358,8 @@ export function indexedSpritesEnabled(renderer, maxSprites, limits = null) {
 
 /**
  * E-177: whether Pixi draws the main sprites as keyed frames (their statics kept by entity on the GPU, the changed
- * ones scattered there: a draw into a texture on WebGL, a compute pass over a storage buffer on WebGPU, E-187), unless
- * renderer.indexedSprites is false. DX-ONEPATH step 1(c): whichever worker packs them (preRender.packGpuSprites 'pixi',
+ * ones scattered there: a draw into a texture on WebGL, a compute pass over a storage buffer on WebGPU, E-187), whenever
+ * there is a renderer config. DX-ONEPATH step 1(c): whichever worker packs them (preRender.packGpuSprites 'pixi',
  * or 'preRender': pre-render runs the same keyed kernel and Pixi uploads what it wrote). The table's size is a load
  * error when it does not fit (assertKeyedStaticsFit), never a reason to draw split.
  * @param {object} [config] the scene's config
@@ -367,7 +367,7 @@ export function indexedSpritesEnabled(renderer, maxSprites, limits = null) {
  */
 export function keyedSpritesEnabled(config) {
   const renderer = config?.renderer;
-  if (!renderer || renderer.indexedSprites === false) return false;
+  if (!renderer) return false;
   const pack = config.preRender?.packGpuSprites;
   return pack === 'pixi' || pack === 'preRender';
 }

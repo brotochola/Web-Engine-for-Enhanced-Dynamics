@@ -106,7 +106,7 @@ function pixiScene(backend, renderer = {}) {
 
 /**
  * Pixi bound to the scene's render queues as its init binds them; on WebGL a statics texture that keeps its texels.
- * `byRow`: its keyed frames drawn by queue row (renderer.keyedPosesByRow, which init reads from the config).
+ * `byRow`: its keyed frames drawn by queue row (pixiWorker's `_keyedPosesByRow`, which init sets true).
  */
 async function bindPixi(px, scene, webgpu, { byRow = false } = {}) {
   const m = scene.renderQueueMemory;
@@ -358,17 +358,6 @@ for (const backend of ['webgl', 'webgpu']) test(`Pixi draws a scene's sprites as
   assert.equal(scattered[1], 0, 'frame 1: every row, densely');
   for (const f of [2, 3, 4, 5, 6, 7, 8, 11, 12]) assert.ok(scattered[f] < MAX / 5, `frame ${f}: ${scattered[f]} scattered`);
   assert.ok(scattered[10] > scattered[11] && scattered[10] < (2 * MAX) / 5, `frame 10: ${scattered[10]} scattered (two frames)`);
-});
-
-test('a scene whose renderer turns indexed sprites off keeps split frames on either backend', async () => {
-  for (const backend of ['webgl', 'webgpu']) {
-    const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
-    const scene = await quietly(() => pixiScene(backend, { indexedSprites: false }));
-    assert.equal(scene.renderQueueMemory.layout.pixiKeyRows, 0, `${backend}: no keyed regions`);
-    await quietly(() => bindPixi(px, scene, backend === 'webgpu'));
-    assert.equal(px.entitiesBatch.keyed, false, backend);
-    assert.equal(px.entitiesBatch.split, true, backend);
-  }
 });
 
 // E-562: the keyed statics' CPU copy (E-395's staticsMirror) on either backend, a slot for every key, filled from the keyed

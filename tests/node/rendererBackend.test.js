@@ -235,7 +235,7 @@ test('fetch failure message names the asset and HTTP status', () => {
   );
 });
 
-test('E-177: keyed sprite frames whichever worker packs, unless indexedSprites is off', async () => {
+test('E-177: keyed sprite frames whichever worker packs', async () => {
   const { keyedSpritesEnabled } = await import('../../src/render/rendererBackend.js');
   const config = (renderer, packGpuSprites = 'pixi') => ({ renderer, preRender: { packGpuSprites } });
   assert.equal(keyedSpritesEnabled(config({ backend: 'webgl' })), true);
@@ -245,7 +245,6 @@ test('E-177: keyed sprite frames whichever worker packs, unless indexedSprites i
   // DX-ONEPATH step 1(c): pre-render runs the same keyed kernel.
   assert.equal(keyedSpritesEnabled(config({ backend: 'webgl' }, 'preRender')), true, 'pre-render packs');
   assert.equal(keyedSpritesEnabled(config({ backend: 'webgl' }, 'prerender')), false, 'no such worker');
-  assert.equal(keyedSpritesEnabled(config({ backend: 'webgl', indexedSprites: false })), false, 'switched off');
   assert.equal(keyedSpritesEnabled(null), false);
 });
 

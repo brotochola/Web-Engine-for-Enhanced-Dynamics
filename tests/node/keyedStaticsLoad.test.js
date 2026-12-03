@@ -100,11 +100,8 @@ test('the queue counts only the entities that can glow, so a lit scene of many p
   assert.doesNotThrow(() => renderQueueMemorySpec(s));
 });
 
-test('a scene that does not key its sprites (renderer.indexedSprites false) never needs the table', () => {
-  const s = scene({ entities: 1100000, decorations: 1000000 });
-  s.config.renderer.indexedSprites = false;
-  assert.doesNotThrow(() => renderQueueMemorySpec(s));
-  // DX-ONEPATH step 1(c): pre-render's pack keys them too (the same table, pre-render running the keyed kernel).
+test('pre-render\'s pack keys the sprites too: the same table, pre-render running the keyed kernel', () => {
+  // DX-ONEPATH step 1(c).
   const pre = scene({ entities: 1100000, decorations: 1000000 });
   pre.config.preRender.packGpuSprites = 'preRender';
   assert.throws(() => renderQueueMemorySpec(pre), /need 4 200 000 rows in the keyed statics table/);
@@ -137,10 +134,6 @@ test('a scene within the portable limits never asks the GPU; one past them asks,
   assert.equal(await gpuLimitsForScene(gl.config, { rows: staticsRowsNeeded(gl), lights: 10 }, async (webgpu) => { calls.push(webgpu); return null; }), null);
   assert.deepEqual(calls, [true, false]);
   assert.throws(() => renderQueueMemorySpec(gl), /portable limits/);
-  // Not keyed and not indexed: no rows, no probe.
-  const none = scene({ entities: 3000000 });
-  none.config.renderer.indexedSprites = false;
-  assert.equal(staticsRowsNeeded(none), 0);
   // DX-ONEPATH step 1(c): where pre-render packs and sorts, its frames are keyed: the keyed table's rows.
   const pre = scene({ entities: 3000000 });
   pre.config.preRender = { packGpuSprites: 'preRender', sortSprites: 'preRender' };

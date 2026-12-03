@@ -516,7 +516,7 @@ class PixiRenderer extends AbstractWorker {
     this._queueWaitStepMs = NaN;
     this._queueWaitPeriodMs = NaN;
     this._queueWaitLastStart = NaN;
-    /** E-201: renderer.keyedPosesByRow (the entity batch's keyed frames drawn by queue row). */
+    /** E-201: the entity batch's keyed frames drawn by queue row (init sets it true). */
     this._keyedPosesByRow = false;
     /** N-138: pre-render's lists of the poses its sprites that have a mesh were drawn at, one per queue buffer. */
     this._meshPoseLists = [];
@@ -2416,7 +2416,7 @@ class PixiRenderer extends AbstractWorker {
       // E-82b: the plain sprites in two streams, the statics uploaded when they change. E-513: a nearest atlas too (its
       // pixel snap is in the sprite vertex shaders: N-271, pixelSnap.js).
       split: true,
-      // E-162: with the queue's indexed frames (renderer.indexedSprites), where their statics go: a texture through the
+      // E-162: with the queue's indexed frames, where their statics go: a texture through the
       // record texture helper (WebGL), or a storage buffer within the device's binding size (WebGPU), which a keyed
       // batch's compute pass scatters into (E-187). E-567: on WebGPU it also writes a by-row batch's pose columns.
       statics: !indexed
@@ -2434,7 +2434,7 @@ class PixiRenderer extends AbstractWorker {
             }
           : this._gpuRecordTexture(),
       keyed,
-      // E-201: its keyed frames drawn by queue row (renderer.keyedPosesByRow; E-567: on WebGPU too).
+      // E-201: its keyed frames drawn by queue row (E-567: on WebGPU too).
       posesByRow: this._keyedPosesByRow,
       pixelDepth,
       depthFaces: facesDepth,
@@ -4309,7 +4309,8 @@ UPDATE LIGHTING (NO ZOOM SCALING)
 
     // Read renderer-specific configuration
     const rendererConfig = this.config.renderer || {};
-    this._keyedPosesByRow = (rendererConfig.keyedPosesByRow ?? RENDERER_DEFAULTS.keyedPosesByRow) === true;
+    // E-201: the entity batch's keyed frames are drawn by queue row (tests set it false to exercise the pose-stream form).
+    this._keyedPosesByRow = true;
 
     this._ySortMode = rendererConfig.ySort;
     this._ySort = ySortEnabled(this._ySortMode);
