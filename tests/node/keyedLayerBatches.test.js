@@ -59,6 +59,7 @@ async function setup({ sendAll = false } = {}) {
       repeatX: alloc(Uint16Array, rows), repeatY: alloc(Uint16Array, rows), tileMode: alloc(Uint8Array, rows),
       tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, rows), tileOffsetV: alloc(Uint32Array, rows),
       shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, rows), key: alloc(Uint32Array, rows),
+      pieces: alloc(Uint8Array, rows),
     };
   };
   const qE = queue(N);
@@ -353,6 +354,28 @@ test('a follower never takes its owner\'s header words, and a frame whose marks 
   frame(s, 8);
   assert.equal(layer.upload(qL, worldOpts(qL)), L);
   assert.equal(layer.mesh.shader, layer._rowShader, 'keyed by queue row');
+});
+
+test('a layer\'s piece roots expand into their layers on the GPU in a buffer whose LAYER_ROOTS says so, never from a stale column', async () => {
+  const s = await setup();
+  const { layer, glow, qL, header, rng } = s;
+  const rows = L - 10;
+  for (let i = 0; i < L; i++) writeRow(qL, i, ((N + i) | GPU_KEYED_CHANGED) >>> 0, rng);
+  qL.count = rows;
+  // Two roots (5 and 3 layers) among plain rows; pre-render's layer emits left 8 instances of roots in buffer 0.
+  qL.pieces[0] = 5;
+  qL.pieces[7] = 3;
+  Atomics.store(header, PIXI_KEYED_HEADER.SINCE0, 0);
+  Atomics.store(header, PIXI_KEYED_HEADER.LAYER_ROOTS0, 8);
+  frame(s, 1);
+  assert.equal(layer.upload(qL, worldOpts(qL)), rows + 6, 'the roots drawn as 5 and 3 instances');
+  assert.equal(layer._keyedPack.pieces, true);
+  assert.equal(glow._keyTail, true, 'the glows never take the layers\' word');
+  // Buffer 1 with no layer roots: the column is stale, a row is one instance.
+  Atomics.store(header, PIXI_KEYED_HEADER.SINCE1, 0);
+  Atomics.store(header, PIXI_KEYED_HEADER.LAYER_ROOTS1, 0);
+  frame(s, 2);
+  assert.equal(layer.upload(qL, worldOpts(qL)), rows, 'a stale pieces column is not read');
 });
 
 test('while its owner waits for an all-marked frame, a follower keeps its frame too, and draws the one asked for', async () => {

@@ -2994,7 +2994,10 @@ export class InstancedSpriteBatch {
     // frame's two sets of slots never meet.
     if (this._keyTail) k.keyBase = owner._keyedPack.keyBase + owner.capacity - (scan < this.capacity ? scan : this.capacity);
     k.gbufStatics = k.gbufFlags.length > 0;
-    k.pieces = false;
+    // DX-ONEPATH step 2: a layer's piece roots, one row each, expanded into their layers as the entity batch's are, in a
+    // buffer whose layers' pieces columns pre-render wrote (LAYER_ROOTS). The glows (tail) hold none.
+    k.pieces = byRow && !this._keyTail
+      && Atomics.load(this._keyHeader, PIXI_KEYED_HEADER.LAYER_ROOTS0 + (this.keyedBuffer & 1)) !== 0;
     k.recordLimit = 4294967295;
     const sendAll = this._keySendAll;
     const out = byRow
@@ -3003,6 +3006,11 @@ export class InstancedSpriteBatch {
       : (sendAll ? packKeyedAllWasm : packKeyedRowsWasm)(this._gpuPack, q, ctx, this._sharedPose, this._sharedSlots, k,
         this.capacity);
     if (out < 0) return this._keyShareDeclined(q, ctx);
+    if (k.pieces && k.piecesDropped && !this._piecesDroppedWarned) {
+      this._piecesDroppedWarned = true;
+      console.warn(`[WeedJS] ${this._label}: piece characters' layers passed the ${this.capacity} instances a frame holds: `
+        + 'some were not drawn. Raise the layer\'s maxItems.');
+    }
     const n = k.updates;
     const nt = k.texUpdates;
     if (n > 0 || nt > 0 || k.over > 0) owner._commitKeyedStatics(n, nt, k, sendAll);

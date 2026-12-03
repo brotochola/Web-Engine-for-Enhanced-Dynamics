@@ -4788,6 +4788,9 @@ class PreRenderWorker extends AbstractWorker {
         if (!entries) return;
         this._layerKeyFrames();
         const saved = this._mainColumnSnapshot();
+        // DX-ONEPATH step 2: the piece instances of the roots the keyed layers' emits left to the GPU (Pixi's layer batches
+        // expand them in a buffer whose LAYER_ROOTS says so: their pieces columns are written that frame).
+        let layerRoots = 0;
         try {
             for (let i = 0; i < entries.length; i++) {
                 const entry = entries[i];
@@ -4826,10 +4829,14 @@ class PreRenderWorker extends AbstractWorker {
                 source.keyedLayer = entry.keyed === true && this._keyedFrames;
                 const writeCount = this.emitSpriteQueue(deltaTime, source);
                 if (views.count) views.count[0] = writeCount;
+                if (source.keyedLayer && writeCount > 0 && this._emitWasm !== null) layerRoots += this._emitWasm.results[0] >>> 0;
                 collector.count = 0;
             }
         } finally {
             this._applyMainColumns(saved);
+        }
+        if (this._keyedFrames && this._keyedHeader !== null) {
+            Atomics.store(this._keyedHeader, PIXI_KEYED_HEADER.LAYER_ROOTS0 + (this._queueBuf & 1), layerRoots);
         }
     }
 
