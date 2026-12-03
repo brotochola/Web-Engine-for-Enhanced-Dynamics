@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WeedJS - Multi file / ESM / static</title>
+    <style>html,body{margin:0;height:100%;overflow:hidden;background:#111}</style>
+  </head>
+  <body>
+    <!--
+      STATUS: CERCANO A LO SOPORTADO HOY
+      Varios archivos, ESM, sin bundler. El engine se sirve desde dist local.
+      La escena se carga por URL para que los workers puedan importarla.
+    -->
+    <script type="module">
+      import WEED from '../../dist/weed.prod.bundle.esm.min.js';
+
+      const game = new WEED.GameEngine();
+      await game.loadScene(new URL('./scene.js', import.meta.url).href);
+    </script>
+  </body>
+</html>
