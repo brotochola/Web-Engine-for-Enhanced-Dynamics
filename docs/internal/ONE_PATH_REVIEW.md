@@ -380,8 +380,9 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
 2. ~~**The glows in pre-render pack mode**~~ (done, a191ab7a; tool 4b037efe): pre-render lists the glow rows' queue rows
    in its glow region, Pixi's glow follower packs them (`_uploadListedGlow`, `sendAll`); 0 px on both backends. Plain
    sprite rows are now left only without keyed frames (`renderer.indexedSprites: false`).
-3. **Piece roots on custom layers** go to the GPU as keyed roots (they expand on the CPU, keyless): the follower expands
-   them by row with the owner's clip table, held back as the entities' are.
+3. ~~**Piece roots on custom layers**~~ (done, 899aadce; tools 1e97cc53, d52e55e1): a keyed layer's emit leaves roots
+   as one row (held back on the same terms), pre-render sums their instances into the keyed header's LAYER_ROOTS0/1, and
+   the layer's follower expands them in the pieces form; 0 px on WebGL, WebGPU and `?pack=preRender`, 0 jumps on film.
 4. **The sun's remaining CPU reasons:** `_casterKindsOn` (sunKind / orient / opacity / baseRadius) and `_shadowFramesOn`
    (N-188) send full sun rows and, with pieces, expand roots on the CPU; keyed caster rows need those values by key
    (rarely changing: marks, not every frame; not in every sprite's statics row). The back-off `_pieceCastMissed` has no
