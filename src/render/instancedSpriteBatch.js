@@ -2848,10 +2848,8 @@ export class InstancedSpriteBatch {
   _uploadSplit(q, opts) {
     const ctx = this._beginUpload(q, opts);
     if (!ctx) return 0;
-    if (this._keyOwner !== null) {
-      const n = this._uploadKeyedShared(q, ctx);
-      if (n >= 0) return n;
-    } else if (this.keyed) return this._uploadKeyed(q, ctx);
+    if (this._keyOwner !== null) return this._uploadKeyedShared(q, ctx);
+    if (this.keyed) return this._uploadKeyed(q, ctx);
     const current = this._staticsCurrent(q, ctx);
     const out = this._gpuPack !== null
       ? packSplitRowsWasm(this._gpuPack, q, ctx, this._sharedPose, current ? null : this._sharedStatic, this.capacity)
@@ -2973,20 +2971,20 @@ export class InstancedSpriteBatch {
    * the same held words, scattered or dense into the same texture, its CPU copy too), a key's statics the same bytes from
    * whichever queue holds it. Its poses go up whole (the layers' queues are small), or with keyShare.poses they are the
    * owner's: the same queue's, which the owner's frame took (_posesFrame) or this one has it take. A frame the owner kept
-   * from before (pieceFrameRows -1) keeps this one's too. Never a frame of its own options the kernel declines (a screen
-   * transform, a type filter: drawn split); a decline past those (a region outside the memory: an engine bug) draws split
-   * and has the owner forget its keyed frames (_forgetKeyedFrames), so the marks this frame could not send are sent
-   * again.
-   * @returns {number} the instances drawn, or -1 for a frame drawn split (from the statics its queue holds: pre-render
-   *   writes every row's of a follower's queue)
+   * from before (pieceFrameRows -1) keeps this one's too. DX-ONEPATH step 2: never a split frame. A frame whose marks
+   * count from past what the statics hold, or one the owner waits through for its all-marked frame (_keyedHold), keeps
+   * this batch's frame before; a decline (options a follower never has now, or a region outside the memory: an engine
+   * bug, said once) keeps it too and asks through the owner (_keyedMiss), so the marks it could not send come again.
+   * @returns {number} the instances drawn (a frame kept: the frame before's)
    */
   _uploadKeyedShared(q, ctx) {
     const owner = this._keyOwner;
     const k = this._keyedPack;
-    if (ctx.useScreen || ctx.filterTypes || !q.key) return -1;
+    if (ctx.useScreen || ctx.filterTypes || !q.key) return this._keyShareDeclined(q, ctx);
     const since = Atomics.load(this._keyHeader, PIXI_KEYED_HEADER.SINCE0 + (this.keyedBuffer & 1)) >>> 0;
-    // Marks counted from past what the statics hold: only after a forget, until pre-render marks every row again.
-    if (since > owner._keyDrawn) return -1;
+    if (since > owner._keyDrawn || owner._askWait > 0 || (owner._askedAllMarked && since !== 0)) {
+      return this.geometry.instanceCount | 0;
+    }
     const byRow = this.posesByRow && !!q.x && !!q.y && !!q.rotC && !!q.rotS;
     // The owner kept its frame before: so does this one, whose rows (the same queue's, with keyShare.poses) it would
     // draw at poses the owner's frame does not hold.
@@ -3004,15 +3002,7 @@ export class InstancedSpriteBatch {
         this.capacity)
       : (sendAll ? packKeyedAllWasm : packKeyedRowsWasm)(this._gpuPack, q, ctx, this._sharedPose, this._sharedSlots, k,
         this.capacity);
-    if (out < 0) {
-      if (!this._keyShareMissWarned) {
-        this._keyShareMissWarned = true;
-        console.error(`[WeedJS] ${this._label}: the keyed pack declined its rows (a region outside the render-queue memory?): `
-          + 'drawn from its queue\'s statics, and every row\'s statics sent again. This is an engine bug: report it.');
-      }
-      owner._forgetKeyedFrames();
-      return -1;
-    }
+    if (out < 0) return this._keyShareDeclined(q, ctx);
     const n = k.updates;
     const nt = k.texUpdates;
     if (n > 0 || nt > 0 || k.over > 0) owner._commitKeyedStatics(n, nt, k, sendAll);
@@ -3037,14 +3027,23 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * DX-ONEPATH step 2: a follower could not send the rows its frame marked (_uploadKeyedShared): the statics no longer
-   * hold every change up to the frame DRAWN says, so DRAWN goes to 0 as when the statics are new (pre-render marks every
-   * row again) and the frames whose marks count from later are not drawn keyed until then.
+   * DX-ONEPATH step 2: a follower's frame the keyed pack declined (_uploadKeyedShared): an engine bug, said once. The
+   * frame before stays and the owner asks for an all-marked frame (_keyedMiss, its one mechanism and back-off), so the
+   * rows this frame marked go up again.
+   * @returns {number} the frame before's instances
    */
-  _forgetKeyedFrames() {
-    this._sameMask = 0;
-    this._keyDrawn = 0;
-    Atomics.store(this._keyHeader, PIXI_KEYED_HEADER.DRAWN, 0);
+  _keyShareDeclined(q, ctx) {
+    if (!this._keyShareMissWarned) {
+      this._keyShareMissWarned = true;
+      console.error(`[WeedJS] ${this._label}: the keyed pack declined its ${ctx.scanCount | 0} rows (queue ${q.count | 0}, `
+        + `${ctx.useScreen || ctx.filterTypes ? 'screen space or a type filter' : 'world space'}, key column `
+        + `${q.key ? 'there' : 'missing'}): the frame before stays and every row is asked for again. This is an engine `
+        + 'bug: report it.');
+    }
+    const owner = this._keyOwner;
+    owner._sameMask = 0;
+    owner._keyedMiss(owner._keyHeader);
+    return this.geometry.instanceCount | 0;
   }
 
   /**
