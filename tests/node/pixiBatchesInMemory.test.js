@@ -72,7 +72,7 @@ function scene(pack, layers = {}) {
   return s;
 }
 
-test('Pixi\'s pack scratch is in the memory in either pack mode, with a table per custom layer buffer; its glow rows in pixi mode', () => {
+test('Pixi\'s pack scratch is in the memory in either pack mode, with a table per custom layer buffer, and its glow rows', () => {
   const pre = scene('preRender', { fx: {}, sparks: {} });
   const L = pre.renderQueueMemory.layout;
   assert.ok(L.pixiTableByte > 0 && L.pixiIndexByte > 0 && L.pixiParticlesByte > 0, 'the scratch, pre-render pack mode');
@@ -80,7 +80,9 @@ test('Pixi\'s pack scratch is in the memory in either pack mode, with a table pe
   // rows and tables in those rows).
   assert.equal(L.pixiInstanceRows, MAX, 'the entity rows: the keyed batch is made as in pixi pack mode');
   assert.equal(L.pixiTableSlots, GPU_PACK_TABLE_SLOTS + 4, 'two tables per custom layer');
-  assert.equal(L.pixiGlowByte, -1, 'pre-render packs the glows');
+  // DX-ONEPATH step 2: with keyed frames the glow batch draws keyed in either pack mode (pre-render lists the glow rows).
+  assert.equal(L.pixiGlowRows, MAX, 'the glow batch\'s rows, pre-render pack mode');
+  assert.ok(L.pixiGlowByte > 0);
   for (const q of Object.values(pre.customLayerRenderQueues)) {
     assert.ok(q.rowsByte > 0 && q.rowsByte % 64 === 0, `${q.layerName}: its rows on a line of the memory`);
   }

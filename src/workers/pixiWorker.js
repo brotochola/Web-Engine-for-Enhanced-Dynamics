@@ -1346,6 +1346,31 @@ class PixiRenderer extends AbstractWorker {
   }
 
   /**
+   * DX-ONEPATH step 2: pre-render pack mode's glows, keyed: the glow batch (a follower of the entity batch) packs the
+   * `count` queue rows pre-render listed in `rows` (its glow split, in draw order), as Pixi's own pack hands it its list.
+   */
+  _uploadListedGlow(rows, count) {
+    const q = this._entityUploadQ;
+    this._bindRenderQueueTo(q, this.renderQueueCount[0]);
+    const opts = this._entityUploadOpts;
+    this._resetSpriteUploadOpts(opts);
+    opts.space = BATCH_SPACE.WORLD;
+    opts.depthDenom = this.renderQueueMaxItems;
+    opts.worldHeight = this.config?.worldHeight || 10000;
+    opts.type = this.renderQueueType;
+    opts.zoom = 1;
+    opts.cameraX = 0;
+    opts.cameraY = 0;
+    opts.resolution = 1;
+    opts.indices = rows;
+    opts.indexCount = count | 0;
+    const batch = this.entitiesGlowBatch;
+    batch.keyedFrame = this.lastReadFrame;
+    batch.keyedBuffer = (this.lastReadFrame - 1) & 1;
+    return batch.upload(q, opts);
+  }
+
+  /**
    * DX-ONEPATH step 1(c): a keyed frame pre-render packed into the GPU queue buffer `gpu` (preRender.packGpuSprites
    * 'preRender'), its `count` instances uploaded as they are (InstancedSpriteBatch.commitKeyed): the batch takes the queue
    * frame and buffer its marks count from and the queue's poses for its rows.
@@ -1511,8 +1536,12 @@ class PixiRenderer extends AbstractWorker {
       if (this.entitiesGlowBatch) {
         if (glowOn) {
           const glowN = gpu.header[GPU_HDR_GLOW] | 0;
-          this.entitiesGlowBatch.setTargetSpace(false, 0, 0, 1);
-          this._commitPackedBatch(this.entitiesGlowBatch, gpu.glow, glowN, GPU_SPRITE_FLOATS);
+          if (this.entitiesGlowBatch.keyed) {
+            this._uploadListedGlow(gpu.glowU32, glowN);
+          } else {
+            this.entitiesGlowBatch.setTargetSpace(false, 0, 0, 1);
+            this._commitPackedBatch(this.entitiesGlowBatch, gpu.glow, glowN, GPU_SPRITE_FLOATS);
+          }
         } else {
           this.entitiesGlowBatch.mesh.visible = false;
         }
@@ -2469,10 +2498,10 @@ class PixiRenderer extends AbstractWorker {
       return;
     }
 
-    // DX-ONEPATH step 2: where Pixi packs the glow rows (pixi pack mode), they draw keyed against the entities' statics, by
-    // the entities' queue rows and poses (keyedFollowerOptions: their keyless slots at the end of the entities' range).
-    const glowKeyed = this._pixiGlowRows !== null && this._packGpuSpritesOn === PACK_GPU_SPRITES_PIXI
-      ? this.keyedFollowerOptions(maxItems, 0, true) : null;
+    // DX-ONEPATH step 2: with keyed frames the glow rows draw keyed against the entities' statics, by the entities' queue
+    // rows and poses (keyedFollowerOptions: their keyless slots at the end of the entities' range), in either pack mode
+    // (pre-render pack mode: the glow rows pre-render listed, every row sent).
+    const glowKeyed = this._pixiGlowRows !== null ? this.keyedFollowerOptions(maxItems, 0, true) : null;
     this.entitiesGlowBatch = new InstancedSpriteBatch({
       capacity: maxItems,
       label: 'entities-glow-instanced',

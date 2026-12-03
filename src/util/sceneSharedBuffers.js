@@ -952,8 +952,9 @@ function emitBlocks(scene) {
     liquidFun: lfMax > 0 ? { maxCount: lfMax, renderBytes: liquidFunRenderByteSize(lfMax) } : null,
     // The custom sprite layers' queues and collectors (and the rows Pixi packs each into).
     customLayers: customLayerQueueSpecs().map((c) => ({ ...c, queueBytes: computeRenderQueueBufferSize(c.maxItems) })),
-    // Pixi's glow batch's rows, where it packs the glow rows in pixi pack mode (additive glows).
-    pixiGlowRows: config.preRender?.packGpuSprites === 'pixi'
+    // Pixi's glow batch's rows, where it packs the glow rows (additive glows): in pixi pack mode, and with keyed frames in
+    // either (DX-ONEPATH step 2: the glows draw keyed as a follower of the entity batch).
+    pixiGlowRows: (config.preRender?.packGpuSprites === 'pixi' || keyedSpritesEnabled(config))
       && (config.lighting?.lightGlow ?? LIGHTING_DEFAULTS.lightGlow) !== 'sorted'
       ? resolveMaxVisibleRenderables(scene) : 0,
     adobe: adobeOn || lpcOn ? {
