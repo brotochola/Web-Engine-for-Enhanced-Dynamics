@@ -1,7 +1,7 @@
 import WEED from '/src/index.js';
 import { mulberry32 } from '../benchMath.js';
 
-const { Scene, Camera, GameObject, SpriteRenderer, Decoration } = WEED;
+const { Scene, Camera, GameObject, SpriteRenderer, Decoration, LpcAnimComponent } = WEED;
 
 /**
  * DX-ONEPATH step 2: sprites on two custom sprite layers beside the entities, for the layers' keyed frames. `world`, a
@@ -13,7 +13,8 @@ const { Scene, Camera, GameObject, SpriteRenderer, Decoration } = WEED;
  * whose tint changes each frame; `?both=` (default 0.1) the share of the entities also on `fx` (one key in two queues);
  * `?hop=` (default 0) the share of the `world` sprites that change layer (world <-> entities) each second; `?zoom=` (default
  * 1), `?turn=` the camera's turn in degrees (default 0), `?backend=webgpu`, `?pack=preRender` (pre-render packs the
- * entities). A revision without a knob ignores its key. Owner workers: pre-render (the layers' emits) and Pixi (their packs).
+ * entities), `?lpc=` (default 0) rati.lpc characters on `world` (piece roots on a custom layer; held at a seeded point of
+ * their walk when `?move=0`). A revision without a knob ignores its key. Owner workers: pre-render (the layers' emits) and Pixi (their packs).
  */
 function query(key) {
   return WEED.params?.get(key) ?? null;
@@ -37,6 +38,9 @@ const ZOOM = queryNumber('zoom', 1);
 const TURN = queryNumber('turn', 0) * Math.PI / 180;
 const BACKEND = query('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 const PACK = query('pack') === 'preRender' ? 'preRender' : 'pixi';
+const LPC = Math.max(0, Math.floor(queryNumber('lpc', 0)));
+/** The most layers a rati character's frame draws (the world layer's room where its roots expand into rows or instances). */
+const LPC_LAYERS = 24;
 const WORLD_W = 2400;
 const WORLD_H = 1400;
 const SEED = 0xc1a7;
@@ -45,9 +49,23 @@ const TINTS = [0xffffff, 0xffd59a, 0xbfe0ff, 0xff8a8a, 0x9affa8, 0xe0a0ff];
 export const stressSceneConfig = {
   requested: {
     sprites: SPRITES, decos: DECOS, move: MOVE, churn: CHURN, both: BOTH, hop: HOP, rt: RT, res: RES, zoom: ZOOM,
-    turn: queryNumber('turn', 0), backend: BACKEND, pack: PACK,
+    turn: queryNumber('turn', 0), backend: BACKEND, pack: PACK, lpc: LPC,
   },
 };
+
+/** `?lpc=`: a rati.lpc character on `world`, walking in place, or held at its seed's point of the walk (`?move=0`). */
+class LayerCharacter extends GameObject {
+  static components = [LpcAnimComponent];
+
+  onSpawned(config = {}) {
+    this.lpcAnimComponent.setAsset('rati', 'walk', config.direction | 0, { playbackRate: 1 });
+    if (MOVE === 0) {
+      this.lpcAnimComponent.pause();
+      LpcAnimComponent.animationStart[this.index] = config.units >>> 0;
+    }
+    this.setLayer('world');
+  }
+}
 
 /** A sprite on one layer, drifting (when the seeded draw picks it to move) and recoloured (when it churns). */
 class LayerSprite extends GameObject {
@@ -110,7 +128,7 @@ export class CustomLayerStressScene extends Scene {
     preRender: { packGpuSprites: PACK, sortSprites: PACK },
     lighting: { enabled: false },
     layers: {
-      world: { zIndex: 3.2, ySort: true, maxItems: SPRITES + DECOS + 64 },
+      world: { zIndex: 3.2, ySort: true, maxItems: SPRITES + DECOS + LPC * LPC_LAYERS + 64 },
       fx: {
         zIndex: 3.6,
         ySort: false,
@@ -122,12 +140,13 @@ export class CustomLayerStressScene extends Scene {
 
   static assets = {
     textures: { box: '/demos/img/box_100_100.png', ball: '/demos/img/bola.png' },
+    ...(LPC > 0 ? { LpcCharacters: { rati: '/tests/fixtures/lpc/rati.lpc' } } : {}),
     shaders: {
       dxPass: { webgl: '/tests/bench/stressScenes/shaders/dxPass.frag', webgpu: '/tests/bench/stressScenes/shaders/dxPass.wgsl' },
     },
   };
 
-  static entities = [[LayerSprite, SPRITES * 3 + 16]];
+  static entities = LPC > 0 ? [[LayerSprite, SPRITES * 3 + 16], [LayerCharacter, LPC]] : [[LayerSprite, SPRITES * 3 + 16]];
 
   create() {
     const rng = mulberry32(SEED);
@@ -164,6 +183,9 @@ export class CustomLayerStressScene extends Scene {
         scaleX: 0.3,
         scaleY: 0.3,
       });
+    }
+    for (let i = 0; i < LPC; i++) {
+      LayerCharacter.spawn({ x: rng() * WORLD_W, y: rng() * WORLD_H, direction: (rng() * 4) | 0, units: (rng() * 4096) | 0 });
     }
     Camera.setZoom(ZOOM);
     if (TURN !== 0) Camera.setRotation(TURN);
