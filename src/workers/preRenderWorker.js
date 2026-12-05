@@ -25,7 +25,7 @@ import { LightOccluder as LightOccluderImport } from '../components/lightOcclude
 import { AbstractWorker } from './abstractWorker.js';
 import { poseRotationLive } from '../box2d/box2dBodySync.js';
 import { resolveFaces } from '../render/faceMap.js';
-import { gbufEntityId, gbufWanted, writeGbufWords } from '../render/gbufWord.js';
+import { gbufEntityId, gbufWanted } from '../render/gbufWord.js';
 import { WALL_ROW_ARGS, WALL_VERT0, wallEdgeCode, wallRowsLayout, writeWallRow } from '../render/visibility/lampWallRow.js';
 import { WALL_SIG, WALL_SIG_F64, bindWallSignature, wallInputsSignature } from '../render/visibility/wallRowCache.js';
 import { Camera } from '../core/camera.js';
@@ -91,7 +91,7 @@ import { ySortEnabled, resolveSpritePipeline, PACK_GPU_SPRITES_PRERENDER, SORT_S
 import { Layer } from '../core/layer.js';
 import { createViews as createRenderQueueViews, createRenderQueueCameraViews } from '../render/renderQueueLayout.js';
 import {
-    bindGpuPack, diffIndexedStaticsWasm, lampFramesWasm, packIndexedRowsWasm, packInstancedRowsWasm, packKeyedAllByRowWasm, packKeyedAllWasm, packKeyedCastersScanWasm, packPieceCastersWasm, packSplitRowsWasm,
+    bindGpuPack, lampFramesWasm, packInstancedRowsWasm, packKeyedAllByRowWasm, packKeyedAllWasm, packKeyedCastersScanWasm, packPieceCastersWasm,
     KEYED_SUN_CONTACT, KEYED_SUN_DEFER, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEETS, KEYED_SUN_SHEET_WORDS,
     KEYED_SUN_SOLID, KEYED_SUN_TABLE, KEYED_SUN_UNIFORM,
 } from '../render/gpuPackClient.js';
@@ -141,13 +141,12 @@ import {
     GPU_KEYED_STAMP_FLOATS,
     GPU_SPACE_WORLD,
     GPU_FLAG_SORTED,
-    GPU_FLAG_SPLIT,
-    GPU_FLAG_INDEXED,
     GPU_FLAG_KEYED_CASTERS,
     GPU_FLAG_GBUF,
     GPU_FLAG_CASTER_OWN,
     GPU_FLAG_PIECE_CASTERS,
     GPU_FLAG_KEYED,
+    GPU_FLAG_KEYED_DECLINED,
     GPU_FLAG_KEYED_ROWS,
     GPU_FLAG_GBUF_STATICS,
     GPU_GBUF_FLOATS,
@@ -1523,48 +1522,9 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueType = EMPTY_U8;
         /** The instanced-row pack kernel (E-76 W9), bound when the queues live in the render-queue memory. */
         this._gpuPackWasm = null;
-        // E-82b: the main sprites go into the GPU queue as a pose stream and a static stream,
-        // the statics written only when the GPU queue buffer does not hold this generation's already. Per GPU
-        // queue buffer: the generation its statics hold (0: none) and their rows; and this frame's split.
-        this._gpuSplit = false;
-        this._gpuStaticGen = new Uint32Array(2);
-        this._gpuStaticRows = new Int32Array(2);
-        this._packSplitUsed = false;
-        this._packSplitGen = 0;
-        // E-162: with caps.indexedSprites a painter-sorted frame goes as an indexed frame: the poses and the slot pairs
-        // in draw order, every queue row's statics in row order, written only when the GPU queue buffer does not hold
-        // the queue's generation for the same rows. Per GPU queue buffer: that generation (0: none) and its rows; and
-        // this frame's.
-        this._gpuIndexed = false;
-        this._gpuIndexedGen = new Uint32Array(2);
-        this._gpuIndexedRows = new Int32Array(2);
-        this._packIndexedUsed = false;
-        this._packIndexedGen = 0;
-        this._packIndexedRows = 0;
-        this._packIndexedSlotsGen = 0;
-        // E-514: this frame's lists of the statics rows that changed (_packSpritesIndexed): the updates (-1: none, Pixi
-        // takes every row), the texture updates, and the two bases they are relative to (a generation, 0 none, and its
-        // rows); the diff's out parameter.
-        this._packIxUpdates = -1;
-        this._packIxTexUpdates = 0;
-        this._packIxGenA = 0;
-        this._packIxRowsA = 0;
-        this._packIxGenB = 0;
-        this._packIxRowsB = 0;
-        this._ixDiffOut = { updates: EMPTY_U32, texUpdates: EMPTY_U32, max: 0, count: -1, texCount: 0 };
-        // An indexed frame's slot pairs' generation (_sortedSlotsGen): its number, and the painter's orderGen, the
-        // slots and the depth scale it was given for.
-        this._slotsContentGen = 0;
-        this._slotsSeenOrderGen = 0;
-        this._slotsSeenCount = -1;
-        this._slotsSeenDepth = NaN;
-        // A painter-sorted frame's statics generation (_sortedStaticGen): its number, and the queue generation, the
-        // painter's orderGen, the rows and the depth scale it was given for.
-        this._sortedContentGen = 0;
-        this._sortedSeenQueueGen = 0;
-        this._sortedSeenOrderGen = 0;
-        this._sortedSeenRows = -1;
-        this._sortedSeenDepth = NaN;
+        // DX-ONEPATH step 3: a keyed frame the kernel declined (_writePackedSprites): no rows, said once.
+        this._packKeyedDeclined = false;
+        this._keyedDeclineWarned = false;
         /** The main queue's painter state (painterRadixClient's wasmPainterState), when pre-render sorts it. */
         this._gpuPainter = null;
         /** The painter sort kernel (W10) on pre-render's painter regions of the render-queue memory, when laid out. */
@@ -1625,15 +1585,6 @@ class PreRenderWorker extends AbstractWorker {
         // worker runs the G-buffer pass (faces, a sheet with maps, a shadow map).
         this._gbufOn = false;
         this._collectedRows = 0; // the rows the last sprite queue's collect held
-        // E-444: the columns the split or indexed pack writes the sprites' G-buffer words from (gpuPackClient.js
-        // packSplitRowsWasm's `gbuf`; empty columns: none), whether this frame hands them (_bindPackGbuf), and whether
-        // the pack wrote them (_writeGbufWords then takes them as they are).
-        this._packGbuf = {
-            out: EMPTY_F32, flags: EMPTY_U8, self: EMPTY_U8, z: EMPTY_I16, types: EMPTY_U8, entities: EMPTY_I32,
-            owner: EMPTY_U32, ownerY: EMPTY_F32, written: false,
-        };
-        this._packGbufAsk = false;
-        this._packGbufWritten = false;
         /** E-177: the keyed frames' resync header (wasmMemoryMap.js PIXI_KEYED_HEADER), empty without them. */
         this._keyedHeader = EMPTY_U32;
         /**
@@ -2400,15 +2351,11 @@ class PreRenderWorker extends AbstractWorker {
                     throw new Error('[PRE_RENDER] the GPU queue has no render-queue memory: gpuPack.wasm has nothing to pack');
                 }
                 this._gpuPackWasm = packBound;
-                // E-82b: plain sprites in two streams (E-513: a nearest atlas too, its pixel snap on the poses).
-                this._gpuSplit = true;
-                this._gpuStaticGen.fill(0);
-                // DX-ONEPATH step 1(c): pre-render runs the keyed pack where the queue's caps say so (a declined frame goes
-                // split: an indexed one would write Pixi's keyed statics by queue row).
+                // DX-ONEPATH step 1(c), step 3: where pre-render packs the sprites it packs keyed frames, and only those (a
+                // frame the kernel declines goes with no rows: _writePackedSprites).
                 const layout = data.renderQueueLayout;
                 this._keyedPackOn = !!caps.keyedPack && this._keyedFrames && this._packGpuSpritesOn === PACK_GPU_SPRITES_PRERENDER
                     && (layout.pixiKeyMarksByte ?? -1) > 0;
-                this._gpuIndexed = !!caps.indexedSprites && !caps.keyedPack;
                 this._keyedPackSpec = this._keyedPackOn
                     ? {
                         keyBase: layout.pixiKeyBase | 0,
@@ -2439,7 +2386,10 @@ class PreRenderWorker extends AbstractWorker {
                         over: 0,
                     }
                     : null;
-                this._gpuIndexedGen.fill(0);
+                if (this._packGpuSpritesOn === PACK_GPU_SPRITES_PRERENDER && !this._keyedPackOn) {
+                    throw new Error('[PRE_RENDER] preRender.packGpuSprites \'preRender\' packs keyed frames, and this scene\'s '
+                        + 'render-queue memory has no keyed regions (the keyed header and marks).');
+                }
                 // E-114: the shadow stamp in WASM, where its scratch and light table are stamp regions (made with
                 // shadows and sun casters; without them nothing is stamped).
                 this._stampWasm = stampBound;
@@ -5722,13 +5672,17 @@ class PreRenderWorker extends AbstractWorker {
             const ctx = makePackContext(q, opts, cap, this._gpuPackCtx);
             let n = 0;
             if (ctx) {
-                n = this._keyedPackOn ? this._packSpritesKeyed(q, ctx, dst, cap) : -1;
-                if (n < 0) n = this._gpuSplit ? this._packSpritesSplit(q, ctx, dst, cap) : -1;
+                n = this._packSpritesKeyed(q, ctx, dst, cap);
                 if (n < 0) {
-                    // 15-float rows: whatever statics this buffer held are gone.
-                    this._gpuStaticGen[this._queueBuf & 1] = 0;
-                    this._gpuIndexedGen[this._queueBuf & 1] = 0;
-                    n = this._packRows(q, ctx, dst.sprites, dst.spritesU32, GPU_SPRITE_FLOATS, cap, false);
+                    // DX-ONEPATH step 3: no scene loaded right reaches this (its regions are laid out for its queue):
+                    // no rows, and Pixi's keyed batch keeps the frame before (GPU_FLAG_KEYED_DECLINED).
+                    this._packKeyedDeclined = true;
+                    if (!this._keyedDeclineWarned) {
+                        this._keyedDeclineWarned = true;
+                        console.error(`[PRE_RENDER] gpuPack.wasm declined a keyed frame of ${ctx.scanCount | 0} rows (queue `
+                            + `${q.count | 0} rows, capacity ${cap}): the frame before stays on screen until a frame packs`);
+                    }
+                    n = 0;
                 }
             }
             this._packParticles = ctx ? (ctx.particleCount | 0) : 0;
@@ -5767,8 +5721,8 @@ class PreRenderWorker extends AbstractWorker {
      * every row without a key, with room for an update a row. Pixi uploads it as it is (InstancedSpriteBatch.commitKeyed).
      * The words as Pixi's own pack writes them (its setGbufColumns): SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
      * and zIndex bands where the frame goes in the painter's order; in the slots' statics without bands. A piece root's
-     * layers expand where this frame's emit left them to the GPU. -1 when the kernel does not take the frame; the caller
-     * then packs it split.
+     * layers expand where this frame's emit left them to the GPU. -1 when the kernel does not take the frame (the frame
+     * then goes with no rows: _writePackedSprites).
      */
     _packSpritesKeyed(q, ctx, dst, cap) {
         const k = this._keyedPackSpec;
@@ -5804,160 +5758,12 @@ class PreRenderWorker extends AbstractWorker {
         this._packKeyedTexUpdates = k.texUpdates;
         this._packKeyedGbuf = k.gbufWritten;
         this._packKeyedGbufStatics = k.gbufInStatics;
-        // The slots and the rows lie over this buffer's split statics and indexed frame.
-        const slot = this._queueBuf & 1;
-        this._gpuStaticGen[slot] = 0;
-        this._gpuIndexedGen[slot] = 0;
         return n;
     }
 
-    /**
-     * E-82b: the main sprites as two streams through gpuPack.wasm, the statics only when this GPU queue buffer
-     * does not hold the queue's current generation (renderQueueStaticGen) for the same rows. The glow split's
-     * list (_gpuIdxEntity: the rows that are not glows, in order) follows from the queue's types, which the
-     * generation covers. A painter's order may move with the poses alone, so a sorted frame's generation also
-     * follows the painter's order (_sortedStaticGen). With indexed frames (E-162) a sorted frame goes as one when the
-     * kernel takes it. -1 when the kernel does not take the call; the caller then packs 15-float rows and the frame goes
-     * without GPU_FLAG_SPLIT.
-     */
-    _packSpritesSplit(q, ctx, dst, cap) {
-        const slot = this._queueBuf & 1;
-        const genView = this.renderQueueStaticGen;
-        const sorted = ctx.useIndices && ctx.indices !== this._gpuIdxEntity;
-        // E-444: the sprites' G-buffer words in the pack, where this frame hands their columns (_bindPackGbuf).
-        const gbuf = this._packGbufAsk ? this._packGbuf : null;
-        if (sorted && this._gpuIndexed) {
-            const indexed = this._packSpritesIndexed(q, ctx, dst, cap, slot, genView, gbuf);
-            if (indexed >= 0) return indexed;
-        }
-        const scan = ctx.scanCount | 0;
-        const rows = scan < cap ? scan : cap;
-        const gen = sorted ? this._sortedStaticGen(ctx, genView, rows) : genView.length ? genView[0] >>> 0 : 0;
-        const current = gen !== 0 && this._gpuStaticGen[slot] === gen && this._gpuStaticRows[slot] === rows;
-        const n = packSplitRowsWasm(this._gpuPackWasm, q, ctx, dst.spritePose, current ? null : dst.spriteStatic, cap, gbuf);
-        if (n < 0) return -1;
-        this._packGbufWritten = gbuf !== null && gbuf.written;
-        this._gpuStaticGen[slot] = gen;
-        this._gpuStaticRows[slot] = n;
-        // The split statics lie over an indexed frame's slots and statics.
-        this._gpuIndexedGen[slot] = 0;
-        this._packSplitUsed = true;
-        this._packSplitGen = gen;
-        return n;
-    }
 
-    /**
-     * E-162: a painter-sorted frame as an indexed frame through gpuPack.wasm (pack_sprites_indexed_scatter): the poses
-     * and the slot pairs (each slot's row and depth) in draw order, and every queue row's statics in row order, those
-     * only when this GPU queue buffer does not hold the queue's current generation (renderQueueStaticGen) for the same
-     * rows. The painter's order and the depth scale are the slots', so they move no statics. -1 when the kernel does not
-     * take the frame (a list under SCATTER_MIN_ROWS or under half the queue); the caller then packs it split.
-     * E-514: statics written where either GPU queue buffer held a generation (Pixi's copy holds one of the two, or an older
-     * one) are written by the diff, which lists the rows that differ from both, so Pixi sends those alone.
-     */
-    _packSpritesIndexed(q, ctx, dst, cap, slot, genView, gbuf) {
-        const gen = genView.length ? genView[0] >>> 0 : 0;
-        const rows = q.count | 0;
-        const current = gen !== 0 && this._gpuIndexedGen[slot] === gen && this._gpuIndexedRows[slot] === rows;
-        const other = slot ^ 1;
-        const selfRows = this._gpuIndexedGen[slot] !== 0 ? this._gpuIndexedRows[slot] : -1;
-        const otherRows = this._gpuIndexedGen[other] !== 0 ? this._gpuIndexedRows[other] : -1;
-        const diff = !current && gen !== 0 && (selfRows >= 0 || otherRows >= 0) && dst.spriteIxUpdates.length > 0;
-        let n = packIndexedRowsWasm(
-            this._gpuPackWasm, q, ctx, dst.spritePose, dst.spriteSlots, current || diff ? null : dst.spriteRowStatics, cap, gbuf
-        );
-        if (n < 0) return -1;
-        this._packIxUpdates = -1;
-        this._packIxTexUpdates = 0;
-        this._packIxGenA = selfRows >= 0 ? this._gpuIndexedGen[slot] : 0;
-        this._packIxRowsA = selfRows >= 0 ? selfRows : 0;
-        this._packIxGenB = otherRows >= 0 ? this._gpuIndexedGen[other] : 0;
-        this._packIxRowsB = otherRows >= 0 ? otherRows : 0;
-        if (diff) {
-            const out = this._ixDiffOut;
-            out.updates = dst.spriteIxUpdates;
-            out.texUpdates = dst.spriteIxTexUpdates;
-            // A quarter of this frame's rows: past it the lists (64 bytes a row, a draw) cost what every row (48 bytes
-            // a row) does, as a panning camera's do (rows shift as entities come and go).
-            const room = this.gpuQueueCaps.maxIndexedUpdates | 0;
-            out.max = rows >> 2 < room ? rows >> 2 : room;
-            const otherStat = otherRows >= 0 ? this.gpuQueueBuffers[other].spriteRowStatics : null;
-            if (diffIndexedStaticsWasm(this._gpuPackWasm, q, dst.spriteRowStatics, selfRows, otherStat, otherRows, out)) {
-                this._packIxUpdates = out.count;
-                this._packIxTexUpdates = out.texCount;
-            } else {
-                // The diff declined the call: the statics as before, every row.
-                n = packIndexedRowsWasm(
-                    this._gpuPackWasm, q, ctx, dst.spritePose, dst.spriteSlots, dst.spriteRowStatics, cap, gbuf
-                );
-                if (n < 0) return -1;
-            }
-        }
-        this._packGbufWritten = gbuf !== null && gbuf.written;
-        this._gpuIndexedGen[slot] = gen;
-        this._gpuIndexedRows[slot] = rows;
-        // The slot pairs lie over the split statics.
-        this._gpuStaticGen[slot] = 0;
-        this._packIndexedUsed = true;
-        this._packIndexedGen = gen;
-        this._packIndexedRows = rows;
-        this._packIndexedSlotsGen = this._sortedSlotsGen(ctx, n);
-        return n;
-    }
 
-    /**
-     * E-162: an indexed frame's slot pairs' generation: the same number while the painter's order (orderGen), the
-     * slots and the depth scale are the ones it was given for, so Pixi copies and uploads the pairs once; a new number
-     * when any moved. Pre-render writes them every frame all the same (the scatter that writes them reads the queue in
-     * order, which a pose gather in draw order does not). 0 (Pixi takes them) when the order is not the painter's.
-     */
-    _sortedSlotsGen(ctx, n) {
-        const painter = this._gpuPainter;
-        if (painter === null || ctx.indices !== painter.order) return 0;
-        const order = painter.orderGen | 0;
-        const depth = +(ctx.depthDenom || 1);
-        if (
-            this._slotsContentGen === 0 ||
-            order !== this._slotsSeenOrderGen ||
-            n !== this._slotsSeenCount ||
-            depth !== this._slotsSeenDepth
-        ) {
-            this._slotsContentGen = ((this._slotsContentGen + 1) & 0x7fffffff) || 1;
-            this._slotsSeenOrderGen = order;
-            this._slotsSeenCount = n;
-            this._slotsSeenDepth = depth;
-        }
-        return (0x80000000 | this._slotsContentGen) >>> 0;
-    }
 
-    /**
-     * A painter-sorted frame's statics generation: the same number while the queue's statics (its staticGen), the
-     * painter's order (orderGen moves on a full sort or a reinsert that moved a key), the rows and the depth scale
-     * are the ones it was given for, so both GPU queue buffers keep their statics and Pixi uploads them once; a
-     * new number when any moved. Bit 31 keeps these apart from the queue's own generations. 0 (statics written,
-     * Pixi uploads) when the order is not the painter's or the queue's generation is unknown.
-     */
-    _sortedStaticGen(ctx, genView, rows) {
-        const painter = this._gpuPainter;
-        const queueGen = genView.length ? genView[0] >>> 0 : 0;
-        if (painter === null || ctx.indices !== painter.order || queueGen === 0) return 0;
-        const order = painter.orderGen | 0;
-        const depth = +(ctx.depthDenom || 1);
-        if (
-            this._sortedContentGen === 0 ||
-            queueGen !== this._sortedSeenQueueGen ||
-            order !== this._sortedSeenOrderGen ||
-            rows !== this._sortedSeenRows ||
-            depth !== this._sortedSeenDepth
-        ) {
-            this._sortedContentGen = ((this._sortedContentGen + 1) & 0x7fffffff) || 1;
-            this._sortedSeenQueueGen = queueGen;
-            this._sortedSeenOrderGen = order;
-            this._sortedSeenRows = rows;
-            this._sortedSeenDepth = depth;
-        }
-        return (0x80000000 | this._sortedContentGen) >>> 0;
-    }
 
     _packGpuSprites(dst, q, allowPainter) {
         const caps = this.gpuQueueCaps;
@@ -5966,25 +5772,15 @@ class PreRenderWorker extends AbstractWorker {
         const count = q.count | 0;
         const res = this._gpuSpritesResult
             || (this._gpuSpritesResult = {
-                sprite: 0, glow: 0, particle: 0, flags: 0, staticGen: 0, indexedRows: 0, slotsGen: 0, indices: null,
+                sprite: 0, glow: 0, particle: 0, flags: 0, indices: null,
             });
-        this._packSplitUsed = false;
-        this._packSplitGen = 0;
-        this._packIndexedUsed = false;
-        this._packIndexedGen = 0;
-        this._packIndexedRows = 0;
-        this._packIndexedSlotsGen = 0;
-        this._packGbufAsk = false;
-        this._packGbufWritten = false;
+        this._packKeyedDeclined = false;
         this._packKeyedUsed = false;
         if (this._packGpuSpritesOn !== PACK_GPU_SPRITES_PRERENDER || count <= 0 || !caps) {
             res.sprite = 0;
             res.glow = 0;
             res.particle = 0;
             res.flags = 0;
-            res.staticGen = 0;
-            res.indexedRows = 0;
-            res.slotsGen = 0;
             res.indices = null;
             return res;
         }
@@ -6017,20 +5813,16 @@ class PreRenderWorker extends AbstractWorker {
         spec.keysU32 = allowSort ? q.sortKeyU32 : null;
         spec.addSortMs = this.collectDetailedStats ? this._addPackSortMs : null;
         spec.glowCapacity = caps.maxGlow | 0;
-        // E-444: the split or indexed pack writes the sprites' G-buffer words where it can (_writeGbufWords takes them),
+        // E-444: the keyed pack writes the sprites' G-buffer words,
         // with bands where the frame goes in the painter's order (packSpriteLayer sorts it, or the queue is presorted).
         this._packOrdered = presorted || !!(spec.painter && spec.keysU32);
-        this._packGbufAsk = this._gbufOn && !this._keyedPackOn && this._bindPackGbuf(dst, q, this._packOrdered);
         const packed = packSpriteLayer(spec);
         res.sprite = packed.sprite;
         res.glow = packed.glow;
         res.particle = this._packParticles | 0;
-        res.flags = packed.flags | (this._packSplitUsed ? GPU_FLAG_SPLIT : 0) | (this._packIndexedUsed ? GPU_FLAG_INDEXED : 0)
-            | (presorted ? GPU_FLAG_SORTED : 0)
-            | (this._packKeyedUsed ? GPU_FLAG_KEYED | (this._packKeyedRows ? GPU_FLAG_KEYED_ROWS : 0) : 0);
-        res.staticGen = this._packSplitUsed ? this._packSplitGen : this._packIndexedUsed ? this._packIndexedGen : 0;
-        res.indexedRows = this._packIndexedUsed ? this._packIndexedRows : 0;
-        res.slotsGen = this._packIndexedUsed ? this._packIndexedSlotsGen : 0;
+        res.flags = packed.flags | (presorted ? GPU_FLAG_SORTED : 0)
+            | (this._packKeyedUsed ? GPU_FLAG_KEYED | (this._packKeyedRows ? GPU_FLAG_KEYED_ROWS : 0) : 0)
+            | (this._packKeyedDeclined ? GPU_FLAG_KEYED_DECLINED : 0);
         res.indices = packed.spriteIndices;
         return res;
     }
@@ -6046,7 +5838,7 @@ class PreRenderWorker extends AbstractWorker {
         const sprites = this._packGpuSprites(dst, q, this._allowGpuPainter());
         if (this._proxyHalves !== null) this._writeProxies(q, sprites);
         // DX-ONEPATH step 1(c): a keyed frame's words are the keyed pack's (in the instances' region, or in the statics).
-        const gbuf = this._gbufOn && (this._packKeyedUsed ? this._packKeyedGbuf : this._writeGbufWords(dst, q, sprites));
+        const gbuf = this._gbufOn && this._packKeyedUsed && this._packKeyedGbuf;
         if (detail) {
             const sortDelta = this.sortTimeThisFrame - sortBefore;
             let ms = performance.now() - tSprites;
@@ -6067,73 +5859,15 @@ class PreRenderWorker extends AbstractWorker {
         counts.flags = (sprites.flags | 0) | (shadows.keyed ? GPU_FLAG_KEYED_CASTERS : 0) | (gbuf ? GPU_FLAG_GBUF : 0) |
             (this._gbufOn && this._packKeyedUsed && this._packKeyedGbufStatics ? GPU_FLAG_GBUF_STATICS : 0) |
             (own ? GPU_FLAG_CASTER_OWN : 0) | (shadows.pieces ? GPU_FLAG_PIECE_CASTERS : 0);
-        counts.staticGen = sprites.staticGen | 0;
-        counts.indexedRows = sprites.indexedRows | 0;
-        counts.slotsGen = sprites.slotsGen | 0;
-        // E-514: an indexed frame's lists of the statics rows that changed, and their bases.
-        const ix = (counts.flags & GPU_FLAG_INDEXED) !== 0 && this._packIndexedUsed;
-        // DX-ONEPATH step 1(c): a keyed frame's updates and texture updates, in the same lists.
+        // DX-ONEPATH step 1(c): a keyed frame's updates and texture updates.
         const keyed = this._packKeyedUsed;
-        counts.ixUpdates = keyed ? this._packKeyedUpdates : ix ? this._packIxUpdates : -1;
-        counts.ixTexUpdates = keyed ? this._packKeyedTexUpdates : ix ? this._packIxTexUpdates : 0;
-        counts.ixGenA = ix ? this._packIxGenA : 0;
-        counts.ixRowsA = ix ? this._packIxRowsA : 0;
-        counts.ixGenB = ix ? this._packIxGenB : 0;
-        counts.ixRowsB = ix ? this._packIxRowsB : 0;
+        counts.ixUpdates = keyed ? this._packKeyedUpdates : -1;
+        counts.ixTexUpdates = keyed ? this._packKeyedTexUpdates : 0;
         writeGpuQueueHeader(dst.header, counts, counts.flags);
         if (detail) this.shadowQTimeThisFrame = performance.now() - tShadows;
     }
 
-    /**
-     * DX-GBUF (plan §6.4): each packed sprite instance's G-buffer words (gbufWord.js), in the draw order the pack wrote
-     * (its painter order or the queue's), into the queue buffer's gbuf region: its entity's id and flags (SpriteRenderer
-     * gbufFlags, ShadowCaster selfShadow) and, when the painter ordered the rows zIndex first, its zIndex band. Queue rows
-     * are the collector's one to one unless Adobe roots expanded in the frame: such a frame sends none (GPU_FLAG_GBUF off),
-     * and Pixi lights its sprites as it always did. E-444: the split or indexed pack wrote them, the same words, where it
-     * took the columns _bindPackGbuf handed it with the bands this frame takes; this writes the rest (the 15-float rows,
-     * a column outside the memory).
-     * @returns {boolean} whether the region holds this frame's words
-     */
-    _writeGbufWords(dst, q, sprites) {
-        const n = sprites.sprite | 0;
-        const out = dst.spriteGbuf;
-        if (n <= 0 || !out || out.length < n * GPU_GBUF_FLOATS || (q.count | 0) !== this._collectedRows) return false;
-        const flags = SpriteRenderer.gbufFlags;
-        if (!flags) return false;
-        const sorted = (sprites.flags & GPU_FLAG_SORTED) !== 0 && SpriteRenderer.zIndexUsers() > 0;
-        const g = this._packGbuf;
-        if (this._packGbufWritten && g.out === out && g.flags === flags && sorted === (g.z.length > 0)) return true;
-        writeGbufWords(
-            out, n, sprites.indices || null, this._renderableType, this._renderableIndex, null, flags.length, flags,
-            ShadowCaster.selfShadow || null, sorted ? SpriteRenderer.zIndex : null, DecorationComponent.owner || null,
-            Transform.y || null,
-        );
-        return true;
-    }
 
-    /**
-     * E-444: the columns the split or indexed pack writes this frame's sprite G-buffer words from (_packGbuf), the ones
-     * _writeGbufWords reads: the collector's row types and entities, SpriteRenderer.gbufFlags, ShadowCaster.selfShadow and,
-     * where the frame goes in the painter's order (`ordered`) while zIndex is in use, SpriteRenderer.zIndex for the
-     * bands. False, no words asked of the pack, where _writeGbufWords would send none: no region or flags, or queue rows
-     * that are not the collector's.
-     */
-    _bindPackGbuf(dst, q, ordered) {
-        const out = dst.spriteGbuf;
-        const flags = SpriteRenderer.gbufFlags;
-        if (!out || out.length === 0 || !flags || (q.count | 0) !== this._collectedRows) return false;
-        const g = this._packGbuf;
-        g.out = out;
-        g.flags = flags;
-        g.self = ShadowCaster.selfShadow || EMPTY_U8;
-        g.z = ordered && SpriteRenderer.zIndexUsers() > 0 ? SpriteRenderer.zIndex || EMPTY_I16 : EMPTY_I16;
-        g.types = this._renderableType;
-        g.entities = this._renderableIndex;
-        g.owner = DecorationComponent.owner || EMPTY_U32;
-        g.ownerY = Transform.y || EMPTY_F32;
-        g.written = false;
-        return true;
-    }
 
     /**
      * The frame's GPU particle groups among the entities (gpuParticleProxies.js), into the split half of the

@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Container, TextureSource } from '../../src/vendor/pixi.min.js';
-import { InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
+import { InstancedSpriteBatch, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { EntityChunks } from '../../src/render/gpuParticleChunks.js';
 import { PROXY, PROXY_ENTRY_WORDS } from '../../src/render/gpuParticleProxies.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
@@ -109,10 +109,15 @@ function sceneOf(batch) {
   return { root, chunks, place, apply: () => chunks.apply(half, 1, COUNT, drawEntry), mark };
 }
 
-/** One frame's upload: a plain frame or an indexed one (E-162), each with its own geometry and program. */
+/**
+ * One frame's upload: a plain frame or one drawn with the indexed program (E-162; a keyed frame draws with it), each
+ * with its own geometry and program. The indexed one as its commit ended: the upload of COUNT slots.
+ */
 function commit(batch, indexed) {
-  if (indexed) batch.commitIndexed(ZEROS, ZEROS, ZEROS, COUNT, COUNT, 1, 1);
-  else batch.commitInstances(COUNT);
+  if (indexed) {
+    batch.dropOpaquePass();
+    batch._finishUpload(COUNT, SPLIT_POSE_FLOATS * 4, true);
+  } else batch.commitInstances(COUNT);
 }
 
 /** What Pixi draws under `root`, in order: visible and renderable children with alpha (an idle chunk twin has none). */

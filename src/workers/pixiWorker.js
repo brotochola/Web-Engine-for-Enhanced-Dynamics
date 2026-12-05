@@ -70,22 +70,14 @@ import {
   GPU_HDR_FLAGS,
   GPU_QUEUE_VERSION,
   GPU_HDR_VERSION,
-  GPU_HDR_STATIC_GEN,
   GPU_FLAG_SORTED,
-  GPU_FLAG_SPLIT,
-  GPU_FLAG_INDEXED,
   GPU_FLAG_GBUF,
   GPU_FLAG_KEYED,
+  GPU_FLAG_KEYED_DECLINED,
   GPU_FLAG_KEYED_ROWS,
   GPU_FLAG_GBUF_STATICS,
-  GPU_HDR_INDEXED_ROWS,
   GPU_HDR_IXUP,
-  GPU_HDR_IXUP_GEN_A,
-  GPU_HDR_IXUP_GEN_B,
-  GPU_HDR_IXUP_ROWS_A,
-  GPU_HDR_IXUP_ROWS_B,
   GPU_HDR_IXUP_TEX,
-  GPU_HDR_SLOTS_GEN,
   GPU_INDEXED_SLOT_FLOATS,
   GPU_INDEXED_STATIC_FLOATS,
   gpuIndexedStaticRows,
@@ -360,11 +352,6 @@ class PixiRenderer extends AbstractWorker {
     this._staticsScatterGl = null;
     // E-187: the keyed statics scatter's pipelines and buffers on WebGPU (staticsScatterGpu.js), made on first use.
     this._staticsScatterGpu = null;
-    // E-514: an indexed frame's lists of the statics rows that changed, as commitIndexed takes them (the GPU queue
-    // header's GPU_HDR_IXUP*, the queue's update regions).
-    this._ixCommit = {
-      updates: new Uint32Array(0), texUpdates: new Uint32Array(0), count: -1, texCount: 0, genA: 0, rowsA: 0, genB: 0, rowsB: 0,
-    };
     // E-475: the WebGL programs made while the worker starts (GlProgram.weedMade), linked together before it reports
     // ready (_linkProgramsAhead).
     this._madePrograms = [];
@@ -1471,12 +1458,11 @@ class PixiRenderer extends AbstractWorker {
       gpu &&
       gpu.header &&
       (gpu.header[GPU_HDR_VERSION] | 0) === GPU_QUEUE_VERSION &&
-      // Pre-render packed nothing of a queue with rows (a frame of glow rows only packs them all as glows).
-      !(packedN === 0 && (gpu.header[GPU_HDR_GLOW] | 0) === 0 && soaN > 0) &&
+      // Pre-render packed nothing of a queue with rows (a frame of glow rows only packs them all as glows), unless its
+      // keyed pack declined the frame (DX-ONEPATH step 3: the keyed batch keeps the frame before).
+      !(packedN === 0 && (gpu.header[GPU_HDR_GLOW] | 0) === 0 && soaN > 0 && (packedFlags & GPU_FLAG_KEYED_DECLINED) === 0) &&
       (!needOrder || (packedFlags & GPU_FLAG_SORTED)) &&
-      ((packedFlags & GPU_FLAG_SPLIT) === 0 || this.entitiesBatch.split) &&
-      ((packedFlags & GPU_FLAG_INDEXED) === 0 || this.entitiesBatch.indexed) &&
-      ((packedFlags & GPU_FLAG_KEYED) === 0 || this.entitiesBatch.keyed) &&
+      ((packedFlags & (GPU_FLAG_KEYED | GPU_FLAG_KEYED_DECLINED)) === 0 || this.entitiesBatch.keyed) &&
       this._packGpuSpritesOn !== PACK_GPU_SPRITES_PIXI
     );
     if (packedOk) {
@@ -1486,34 +1472,16 @@ class PixiRenderer extends AbstractWorker {
         if (packedFlags & GPU_FLAG_KEYED) {
           // DX-ONEPATH step 1(c): a keyed frame pre-render packed: uploaded as it is (no pack here).
           this.visibleEntityCount = this._commitPreRenderKeyed(batch, gpu, packedN, packedFlags);
-        } else if (!batch.split) {
-          this.visibleEntityCount = this._commitPackedBatch(batch, gpu.sprites, packedN, GPU_SPRITE_FLOATS);
-        } else if (packedFlags & GPU_FLAG_SPLIT) {
-          // E-82b: the two streams, the statics copied when their generation or the row count moved.
-          this.visibleEntityCount = batch.commitSplit(gpu.spritePose, gpu.spriteStatic, packedN, gpu.header[GPU_HDR_STATIC_GEN]);
-        } else if (packedFlags & GPU_FLAG_INDEXED) {
-          // E-162: the poses and slot pairs, every queue row's statics to the texture when their generation moved.
-          // E-514: or only the rows that changed, where pre-render listed them against what the texture holds.
-          const ix = this._ixCommit;
-          ix.updates = gpu.spriteIxUpdates;
-          ix.texUpdates = gpu.spriteIxTexUpdates;
-          ix.count = gpu.header[GPU_HDR_IXUP];
-          ix.texCount = gpu.header[GPU_HDR_IXUP_TEX];
-          ix.genA = gpu.header[GPU_HDR_IXUP_GEN_A];
-          ix.rowsA = gpu.header[GPU_HDR_IXUP_ROWS_A];
-          ix.genB = gpu.header[GPU_HDR_IXUP_GEN_B];
-          ix.rowsB = gpu.header[GPU_HDR_IXUP_ROWS_B];
-          this.visibleEntityCount = batch.commitIndexed(
-            gpu.spritePose, gpu.spriteSlots, gpu.spriteRowStatics, packedN,
-            gpu.header[GPU_HDR_INDEXED_ROWS], gpu.header[GPU_HDR_STATIC_GEN], gpu.header[GPU_HDR_SLOTS_GEN], ix
-          );
+        } else if (packedFlags & GPU_FLAG_KEYED_DECLINED) {
+          // DX-ONEPATH step 3: pre-render's keyed pack declined the frame: the frame before stays, an all-marked one asked.
+          this.visibleEntityCount = batch.keyedFrameDeclined();
         } else if (packedN === 0) {
-          // No sprite rows: pre-render's pack wrote none, so it split none. Nothing to draw.
+          // No sprite rows: pre-render's pack wrote none. Nothing to draw.
           batch.hide();
           this.visibleEntityCount = 0;
         } else {
-          // Pre-render splits whenever this batch is split (the same atlas filter decides both, close-out group B).
-          this.visibleEntityCount = this._refusePackedFrame('15-float rows for the split entity batch');
+          // DX-ONEPATH step 3: pre-render packs keyed frames only.
+          this.visibleEntityCount = this._refusePackedFrame('sprite rows that are not a keyed frame');
         }
       } else {
         this.entitiesBatch.hide();
@@ -1524,7 +1492,7 @@ class PixiRenderer extends AbstractWorker {
       // 1(c): a keyed frame's in the slots' statics (GPU_FLAG_GBUF_STATICS), as Pixi's own keyed pack puts them; a keyed
       // frame kept from before keeps its words.
       if (this.entitiesBatch.gbuf && this.visibleEntityCount > 0
-        && ((packedFlags & GPU_FLAG_KEYED) === 0 || this.entitiesBatch.pieceFrameRows >= 0)) {
+        && (packedFlags & GPU_FLAG_KEYED) !== 0 && this.entitiesBatch.pieceFrameRows >= 0) {
         if ((packedFlags & (GPU_FLAG_KEYED | GPU_FLAG_GBUF_STATICS)) === (GPU_FLAG_KEYED | GPU_FLAG_GBUF_STATICS)) {
           this.entitiesBatch.commitGbufFromStatics(this.visibleEntityCount);
         } else {
@@ -1655,8 +1623,7 @@ class PixiRenderer extends AbstractWorker {
     if (version !== GPU_QUEUE_VERSION) return `GPU queue version ${version}, not ${GPU_QUEUE_VERSION}`;
     if (packedN === 0 && (gpu.header[GPU_HDR_GLOW] | 0) === 0) return 'pre-render packed none of them';
     if (needOrder && !(packedFlags & GPU_FLAG_SORTED)) return 'they need an order and pre-render did not sort them';
-    if ((packedFlags & GPU_FLAG_INDEXED) && !this.entitiesBatch.indexed) return 'an indexed frame for an entity batch that reads none';
-    return 'two streams for a plain entity batch';
+    return 'a keyed frame for an entity batch that is not keyed';
   }
 
   /**
