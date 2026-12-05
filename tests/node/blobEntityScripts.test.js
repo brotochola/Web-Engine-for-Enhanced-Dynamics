@@ -229,3 +229,18 @@ test('an inline module with no import or export may await at its top level (a dy
   assert.equal(globalContext.Ball, result.Ball);
   assert.equal('after' in result, false);
 });
+
+test('a classic script may take the engine names from WEED, as the guide writes them', () => {
+  class GameObject {}
+  class Scene {}
+  const globalContext = { WEED: Object.freeze({ GameObject, Scene, enums: Object.freeze({ ShapeType: { Box: 1 } }) }) };
+  const result = evaluateBlobModule(
+    'const { GameObject, Scene } = WEED;\nconst { ShapeType } = WEED.enums;\n' +
+      'class Ball extends GameObject {}\nclass MyScene extends Scene {}\nconst BOX = ShapeType.Box;\n',
+    'inline://weed/scene.js',
+    globalContext,
+  );
+  assert.equal(Object.getPrototypeOf(result.Ball), GameObject);
+  assert.equal(Object.getPrototypeOf(result.MyScene), Scene);
+  assert.equal(result.BOX, 1);
+});
