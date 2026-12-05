@@ -15,12 +15,8 @@
   </style>
 </head>
 <body>
-  <!--
-                                STATUS: FUNCIONA HOY
-                                      DX objetivo: un solo HTML, script clásico, global WEED, sin módulos, sin archivos extra.
-                                            Los workers reciben el texto del script inline para registrar las clases de la escena.
-                                                -->
-  <script src="./weed.prod.bundle.min.js"></script>
+  <!-- One HTML, a classic script, the global WEED, no modules: the workers get the inline script as text. -->
+  <script src="../../../dist/weed.prod.bundle.min.js"></script>
   <script>
     class Ball extends WEED.GameObject {
       static components = [WEED.RigidBody, WEED.Collider, WEED.SpriteRenderer];

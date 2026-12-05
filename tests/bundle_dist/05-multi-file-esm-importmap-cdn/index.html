@@ -6,15 +6,11 @@
     <title>WeedJS - Multi file / ESM / import map / local bundle</title>
     <style>html,body{margin:0;height:100%;overflow:hidden;background:#111}</style>
 
-    <!--
-      STATUS: CERCANO A LO SOPORTADO HOY
-      Sin bundler. Import map da nombre lindo al paquete; bundle local (no CDN). la escena sigue siendo
-      un archivo .js separado cargado por URL para que los workers la importen.
-    -->
+    <!-- Several static ES module files; an import map names the engine. -->
     <script type="importmap">
       {
         "imports": {
-          "@weed.js/engine": "./weed.prod.bundle.esm.min.js"
+          "@weed.js/engine": "../../../dist/weed.prod.bundle.esm.min.js"
         }
       }
     </script>
