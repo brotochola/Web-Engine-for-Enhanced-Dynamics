@@ -186,10 +186,12 @@ async function setup(seed) {
     },
   };
   const opts = { capacity: N, label: 'e177', useWebGpu: false, shaders, gpuPack: pack, split: true };
-  const split = new InstancedSpriteBatch({ ...opts, data: splitRows });
+  // The reference batch, without keys (its pack context only): a statics helper of its own, which the test does not watch.
+  const refStatics = { maxSize: 16384, make: (bits, width, height, label) => new TextureSource({ width, height, label }), upload() {}, scatter() {} };
+  const split = new InstancedSpriteBatch({ ...opts, data: splitRows, statics: refStatics });
   const keyedBatch = new InstancedSpriteBatch({ ...opts, data: keyedRows, statics: ops, keyed });
   for (const b of [split, keyedBatch]) {
-    for (const x of [...b._buffers, ...(b._staticBuffers || []), ...(b._slotBuffers || [])]) x.update = () => {};
+    for (const x of [...b._buffers, ...b._slotBuffers]) x.update = () => {};
   }
   // The reference queue's split streams (refStreams), in arrays of the test's own.
   const refPose = new Float32Array(N * SPLIT_POSE_FLOATS);

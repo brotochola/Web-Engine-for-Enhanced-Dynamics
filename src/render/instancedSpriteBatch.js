@@ -22,6 +22,7 @@ import {
   State,
   Texture,
   TextureSource,
+  UniformGroup,
 } from '../vendor/pixi.min.js';
 
 import {
@@ -69,12 +70,12 @@ import { PIXI_KEYED_FORM, PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../
 
 /** Compact instance floats: xy, scale, anchor, rotCS, depth, packedARGB, texId, tileInv, tileOff.
  *  tileInv sign: + WORLD (1/period), - LOCAL (worldVis/period), 0 stretch. tileOff is UV 0..1.
- *  A split batch holds the same terms in two streams (below). */
+ *  A split batch draws keyed frames instead (below). */
 export const INSTANCED_SPRITE_FLOATS = 15;
-// E-82, E-82b. A split batch is a plain batch in two streams. The pose (x, y, rotC, rotS) goes up every frame; the
-// statics (scale, anchor, depth, tint, texture, tile terms) only when they change: when the queue's staticGen, the rows
-// packed, the type filter or the screen scale differ from what the static buffer holds. 16 bytes a sprite on a frame whose
-// statics hold, the same 60 as a plain batch on one whose statics change.
+// E-82b, E-177, DX-ONEPATH step 3: a split batch draws keyed frames alone: a pose stream (x, y, rotC, rotS a slot; a by-row
+// frame's queue rows in its first floats) and a slot stream, the statics by key in a texture or a storage buffer. Its rows
+// of the render-queue memory: the pose stream's SPLIT_POSE_FLOATS a sprite, then POSE_STATIC_FLOATS a sprite where the
+// keyed pack writes the slots, the G-buffer words and the opaque rows.
 export const POSE_STATIC_FLOATS = GPU_STATIC_FLOATS;
 export const SPLIT_POSE_FLOATS = GPU_POSE_FLOATS;
 
@@ -469,6 +470,10 @@ export class InstancedSpriteBatch {
    * @param {string} [opts.blendMode='normal'] - Pixi State blend mode
    * @param {boolean} [opts.useWebGpu=true] - compile GpuProgram vs GlProgram
    * @param {object} opts.shaders - fetched engine sources (`sprite` or spriteVert/frag*)
+   * @param {boolean} [opts.split=false] - E-82b, DX-ONEPATH step 3: a batch of keyed frames (its own, with `keyed`, or its
+   *   owner's, with `keyShare`), drawn by the programs that read the statics; needs `statics`. Pixel depth, the marks,
+   *   the G-buffer words, the opaque pass and the passes for the light are a split batch's alone. Else a plain batch: its
+   *   rows (INSTANCED_SPRITE_FLOATS, a caster batch's with their shadow terms) with the plain program
    * @param {object|null} [opts.statics] - E-162, a split batch: what it keeps indexed frames' statics in, with which it
    *   also commits them (commitIndexed). WebGL: Pixi's RGBA32UI texture helper (`maxSize`, `make`, `upload`:
    *   pixiWorker._gpuRecordTexture); WebGPU: `{ maxStorageBytes }`, the device's storage binding size. DX-ONEPATH: a by-row
@@ -492,13 +497,12 @@ export class InstancedSpriteBatch {
    *   (renderQueueMemory.js pixiKeyPoses, pixiKeyPoseRecords), without which every row's pose goes up every frame
    * @param {object|null} [opts.opaquePass] - E-448 (opaquePass.js): the instances whose frames are binary drawn first,
    *   nearest first, unblended, writing depth (opaqueHost, which the caller puts right before the batch's own mesh), and
-   *   the batch's own mesh testing it: on WebGL the record texture helper its pose texture is made with and copied into
-   *   (pixiWorker._gpuRecordTexture: `make`, `fromBuffer`), on WebGPU (E-569) `{ maxStorageBytes, depthPast }`, the device's
+   *   the batch's own mesh testing it: on WebGL the record texture helper its rectangles' texture is made with
+   *   (pixiWorker._gpuRecordTexture: `make`, `upload`), on WebGPU (E-569) `{ maxStorageBytes, depthPast }`, the device's
    *   storage binding size, which the pose and slot streams it reads as storage must fit, and (E-578) the inner draw's depth
    *   past its row's for the canvas's depth format (opaqueInnerWgsl; OPAQUE_INNER_DEPTH_PAST without it); null: none. Only a split batch with
-   *   normal premultiplied blending, without pixel depth or G-buffer words, takes it (opaqueOn), on its split frames and
-   *   its keyed frames (drawn by queue row on WebGL, by their pose stream on WebGPU), not its indexed ones; its target
-   *   needs a depth buffer
+   *   normal premultiplied blending, without pixel depth or G-buffer words, takes it (opaqueOn), on its keyed frames (drawn
+   *   by queue row on WebGL, by their pose stream on WebGPU); its target needs a depth buffer
    * @param {boolean} [opts.depthFaces=false] - DX-FACEDEPTH: with pixel depth, the depth programs read faces from the start
    *   (setDepthFaces)
    * @param {import('../vendor/pixi.min.js').TextureSource|null} [opts.mapsTable] - E-496: the maps table (mapsTable.js),
@@ -558,19 +562,26 @@ export class InstancedSpriteBatch {
     keyShare = null,
   }) {
     this.capacity = Math.max(1, capacity | 0);
+    this.shadowCast = !!shadowCast;
+    // DX-ONEPATH step 3: a split batch draws keyed frames alone, with the programs that read the statics (no frame in two
+    // streams without keys), so it needs the statics helper.
+    this.split = !!split && !this.shadowCast;
+    if (this.split && statics === null) {
+      throw new Error(`WeedJS: ${label || 'instanced-sprites'}: a split sprite batch draws keyed frames, which need the statics helper (statics)`);
+    }
+    // Pixel depth (DX-DEPTH), the marks, the G-buffer words, the opaque pass and the passes for the light are a split
+    // batch's: its keyed programs carry them.
+    const depthMaps = this.split && !!(pixelDepth && pixelDepth.maps);
     // N-299: whether the batch marks the stencil (the option, for a premultiplied batch without pixel depth).
-    this.stencilMarkOn = stencilMark === true && premultiplyAlpha !== false && !(pixelDepth && pixelDepth.maps) && !shadowCast;
+    this.stencilMarkOn = stencilMark === true && this.split && premultiplyAlpha !== false && !depthMaps;
     // N-482: whether its rows lit as the floor mark the stencil (the option, for a premultiplied batch with pixel depth and
     // the words). The mark's programs, mesh and host are N-299's (markHost), the depth tested.
-    this.floorMarkOn = floorMark === true && premultiplyAlpha !== false && !!(pixelDepth && pixelDepth.maps) && gbuf === true
-      && !shadowCast && !this.stencilMarkOn;
+    this.floorMarkOn = floorMark === true && premultiplyAlpha !== false && depthMaps && gbuf === true && !this.stencilMarkOn;
     this._vertexUsage = BufferUsage.VERTEX | BufferUsage.COPY_DST;
-    this.shadowCast = !!shadowCast;
-    this.split = !!split && !this.shadowCast;
     // DX-GBUF (plan §6.4): each instance's G-buffer words (gbufWord.js), GPU_GBUF_FLOATS a sprite in a stream of their own
     // that every geometry the batch draws carries (aInstGbuf), uploaded after each frame's rows (commitGbuf). The G-buffer
     // pass reads them. Off, the batch's geometries and programs are as they always were.
-    this.gbuf = !!gbuf && !this.shadowCast;
+    this.gbuf = !!gbuf && this.split;
     this._gbufData = new Float32Array(this.gbuf ? this.capacity * GPU_GBUF_FLOATS : 0);
     // The instances whose words the CPU copy holds as zeros (commitGbuf with none), so a run of frames without words
     // uploads its zeros once.
@@ -593,9 +604,9 @@ export class InstancedSpriteBatch {
     this._ringGbufCount = new Int32Array(2);
     // The ring slot the last upload drew from: its gbuf buffer is the one this frame's words go to.
     this._lastRing = 0;
-    // E-162: a split batch given `statics` also takes indexed frames: the poses, a slot stream (each instance's statics
-    // row and depth) and every queue row's statics in row order, in a texture (WebGL) or a storage buffer (WebGPU).
-    this.indexed = this.split && statics !== null;
+    // E-162: a split batch's frames are indexed: the poses, a slot stream (each instance's statics row) and the statics by
+    // key, in a texture (WebGL) or a storage buffer (WebGPU).
+    this.indexed = this.split;
     // DX-ONEPATH step 2: the keyed batch whose statics this one shares (keyShare), or null; its keyed regions are the
     // owner's but for the key base of its keyless rows (no pose regions: a follower diffs no poses of its own).
     const keyOwner = keyShare !== null && keyShare.owner instanceof InstancedSpriteBatch && keyShare.owner.keyed
@@ -619,14 +630,13 @@ export class InstancedSpriteBatch {
     // render-queue memory run as memory.copy (copyIn); else arrays of the batch's own.
     const dataFloats = this.capacity * this._floats;
     this.data = (arena && arena.f32(dataFloats)) || new Float32Array(dataFloats);
-    // Its bits, over the same words: in the arena, from the array's own place in it, not from the arena's start (so is
-    // staticDataU32).
+    // Its bits, over the same words: in the arena, from the array's own place in it, not from the arena's start.
     this.dataU32 = new Uint32Array(this.data.buffer, this.data.byteOffset, this.data.length);
     // W9d: a plain sprite batch may pack through gpuPack.wasm (`gpuPack`, gpuPackClient.bindGpuPack) into rows
     // of the render-queue memory (`data`); they are copied into `this.data` before the upload, as
     // _commitPackedBatch copies pre-render's. Uploading from the shared rows themselves made every other
-    // worker slower in Predator (E-123: physics +9.5 %, spatial +6.3 %, 4/4). A split batch packs the same
-    // region as its two streams, the poses first.
+    // worker slower in Predator (E-123: physics +9.5 %, spatial +6.3 %, 4/4). A split batch's keyed pack writes the
+    // same region: the pose stream first, then the slots and what follows them (POSE_STATIC_FLOATS a sprite).
     const shared = !this.shadowCast && data instanceof Float32Array && data.length >= this.capacity * INSTANCED_SPRITE_FLOATS ? data : null;
     this._sharedRows = shared || new Float32Array(0);
     this._gpuPack = shared && gpuPack ? gpuPack : null;
@@ -634,16 +644,10 @@ export class InstancedSpriteBatch {
     this._sharedStatic = shared && this.split
       ? new Float32Array(shared.buffer, shared.byteOffset + this.capacity * SPLIT_POSE_FLOATS * 4, this.capacity * POSE_STATIC_FLOATS)
       : new Float32Array(0);
-    // The static stream (E-82): its CPU copy, and the version each ring slot's GPU copy holds (-1: none).
-    this.staticData = (this.split && arena && arena.f32(this.capacity * POSE_STATIC_FLOATS))
-      || new Float32Array(this.split ? this.capacity * POSE_STATIC_FLOATS : 0);
-    this.staticDataU32 = new Uint32Array(this.staticData.buffer, this.staticData.byteOffset, this.staticData.length);
     // W30: the arena's copy, the shared buffer it copies from and the arena's own (null: TypedArray.set).
     this._copy = arena ? arena.copy : null;
     this._copySource = arena ? arena.source : null;
     this._arenaBuffer = arena ? arena.buffer : null;
-    this._staticVersion = 0;
-    this._slotStaticVersion = [-1, -1];
     // E-162: the slot stream's CPU copy and the statics rows' (whole texture rows).
     const slotFloats = this.indexed ? this.capacity * GPU_INDEXED_SLOT_FLOATS : 0;
     // E-177: a keyed batch's statics texture holds a row for every key: the scene's entities, then a slot per row.
@@ -697,12 +701,12 @@ export class InstancedSpriteBatch {
     // rewrites a range of them densely (_commitKeyedStatics): in the arena too.
     this._rowStatics = (this.indexed && arena && arena.f32(staticFloats)) || new Float32Array(staticFloats);
     this._rowStaticsU32 = new Uint32Array(this._rowStatics.buffer, this._rowStatics.byteOffset, staticFloats);
-    // E-177: the keyed pack's regions (gpuPackClient.packKeyedRowsWasm's `keyed`), the slot pairs it writes over the
-    // static stream's half of the shared rows, its updates and their copy, and the resync header.
+    // E-177: the keyed pack's regions (gpuPackClient.packKeyedRowsWasm's `keyed`), the slot pairs it writes into the
+    // shared rows past the pose stream (_sharedStatic), its updates and their copy, and the resync header.
     const k = this.keyed ? keyed : null;
     const buf = this._sharedStatic.buffer;
     // E-387: a keyed batch's G-buffer words, which its keyed pack writes into the render-queue memory after the slot
-    // stream (the static stream's half of the shared rows holds POSE_STATIC_FLOATS a row; a keyed frame writes
+    // stream (the shared rows past the pose stream hold POSE_STATIC_FLOATS a row; a keyed frame's slots take
     // GPU_INDEXED_SLOT_FLOATS of them) and commitGbuf copies into gbufData.
     const gbufAt = this.capacity * GPU_INDEXED_SLOT_FLOATS;
     // DX-ONEPATH step 2: a follower's too, where its statics take each slot's word (keyShare.gbufFlags), which the pack's
@@ -887,8 +891,8 @@ export class InstancedSpriteBatch {
     this.keyedCasters = false;
     // DX-FACES, DX-GBUF: the batch's passes over its own instances for the light (AUX_FACE: the face map; AUX_GBUF: it and the
     // entity ids map in one pass, MRT; AUX_UNSHADED: the unshaded colour; AUX_UNSHADED_MASK: where it is,
-    // E-457): each kind's programs (plain, indexed, by row), its state and a mesh per geometry this batch draws (_auxMesh).
-    this._aux = AUX_NAMES.map(() => ({ meshes: [], state: null, shader: null, indexed: null, row: null }));
+    // E-457): each kind's programs (indexed, by row), its state and a mesh per geometry this batch draws (_auxMesh).
+    this._aux = AUX_NAMES.map(() => ({ meshes: [], state: null, indexed: null, row: null }));
     this._auxShaderList = [];
     // E-457: the unshaded pass's hosts, one an unshaded mesh (a geometry): { mesh, host }, the host holding the unshaded mask
     // and the unshaded mesh it masks (unshadedPass).
@@ -924,13 +928,11 @@ export class InstancedSpriteBatch {
     // _packRefused said its reason.
     this._packRefusedWarned = false;
     this._buffers = this._ringBuffers(this.data, labelName, this._poseUsage);
-    this._staticBuffers = this.split ? this._ringBuffers(this.staticData, labelName + '-static') : null;
     this._slotBuffers = this.indexed ? this._ringBuffers(this._slotData, labelName + '-slots', this._slotUsage) : null;
     // DX-GBUF: a gbuf buffer a ring slot, each geometry over that slot's.
     this._gbufBuffers = this.gbuf ? this._ringBuffers(this._gbufData, labelName + '-gbuf') : null;
-    this._geometries = this._buffers.map((buf, r) => this._withGbuf(
-      this._geometryFor(buf, this._staticBuffers ? this._staticBuffers[r] : null), r,
-    ));
+    // A plain batch's geometries, its rows for the plain program; a split batch draws with the keyed ones below.
+    this._geometries = this.split ? [] : this._buffers.map((buf) => this._geometryFor(buf));
     // E-162: an indexed frame's geometries, over the same pose buffers and the slot buffers: the indexed program's
     // attributes and no other (a program bound to a geometry with attributes it lacks makes Pixi warn, per pair).
     this._indexedGeometries = this.indexed
@@ -942,14 +944,14 @@ export class InstancedSpriteBatch {
       : null;
     this._ring = 0;
     this.buffer = this._buffers[0];
-    this.geometry = this._geometries[0];
+    this.geometry = !this.split ? this._geometries[0] : this.posesByRow ? this._rowGeometries[0] : this._indexedGeometries[0];
 
     this._useWebGpu = useWebGpu;
     this._engineShaders = shaders;
     this._premultiplyAlpha = premultiplyAlpha;
     // DX-DEPTH (F5, pixelDepth.js): { maps }: the colour programs write each pixel's floor depth (gl_FragDepth on WebGL,
     // frag_depth on WebGPU), tested. On WebGPU every target this batch draws into needs a depth attachment.
-    this._pixelDepth = pixelDepth && pixelDepth.maps ? pixelDepth : null;
+    this._pixelDepth = depthMaps ? pixelDepth : null;
     this.pixelDepthOn = this._pixelDepth !== null;
     // E-496: the maps table every reader of the twin page binds (uMapsLut); an empty texture reads as no maps.
     this._mapsTable = mapsTable || Texture.EMPTY.source;
@@ -963,12 +965,11 @@ export class InstancedSpriteBatch {
     this._keyedRowsShaders = [];
     // DX-FACEDEPTH: whether the depth programs read faces (setDepthFaces): a face's plane depth from its vertices, the
     // depth continuous, and the opaque pass in two programs (E-378): the frames with heights write gl_FragDepth, the
-    // vertex-depth twins (plain, indexed, by row) and their mesh (vdepthMesh, right before the batch's own) the others.
+    // vertex-depth twins (indexed, by row) and their mesh (vdepthMesh, right before the batch's own) the others.
     this._depthFaces = depthFaces === true && this._pixelDepth !== null;
     // E-500: whether some frame has heights (setHeightFrames). With faces and none, every instance is the vertex-depth
     // program's: the batch's own program is that one, over every instance, and there is no twin (one walk, not two).
     this._heightFrames = heightFrames !== false;
-    this._vdepthShader = null;
     this._vdepthIndexedShader = null;
     this._vdepthRowShader = null;
     this.vdepthMesh = null;
@@ -983,26 +984,26 @@ export class InstancedSpriteBatch {
     const atlas = atlasSource || Texture.WHITE.source;
     const lut = lutSource || dummyLutSource(useWebGpu);
     // DX-DEPTH (F5 v2): the edge pass's programs (the soft and unshaded pixels, depth tested, not written), a twin of each
-    // colour program (plain, indexed, by row) made with it; and its mesh, right after the batch's own (edgeMesh).
-    this._edgeShader = null;
+    // keyed colour program (indexed, by row) made with it; and its mesh, right after the batch's own (edgeMesh).
     this._edgeIndexedShader = null;
     this._edgeRowShader = null;
     this.edgeMesh = null;
-    // N-299 (lightEdges.js): with the stencil mark, each colour program's mark twin (plain, indexed, by row: its vertex
-    // shader, the solid texels kept, nothing written: _markTwin), and their mesh between two stencil steps (markHost).
-    this._markShader = null;
+    // N-299 (lightEdges.js): with the stencil mark, each keyed colour program's mark twin (indexed, by row: its vertex
+    // shader, the solid texels kept, nothing written: _markTwinGl), and their mesh between two stencil steps (markHost).
     this._markIndexedShader = null;
     this._markRowShader = null;
     this.markMesh = null;
     this.markHost = null;
-    // E-448: the colour program's fragment source on WebGL (_makeSpriteShader) and the by-row program's vertex source
-    // before its depth (_makeRowShader), which the opaque pass's programs are made from (whether the batch takes it:
-    // _opWanted, above).
+    // E-448: the by-row program's fragment and vertex sources on WebGL, the vertex before its depth (_makeRowShader), which
+    // the opaque pass's programs are made from (whether the batch takes it: _opWanted, above).
     this._colorFragment = '';
     this._colorRowVertex = '';
     // E-569: on WebGPU, the indexed program's WGSL before the depth (_makeIndexedGpuShader).
     this._colorIndexedWgsl = '';
-    this.shader = this._makeSpriteShader(atlas, lut, label || 'instanced-sprites');
+    // The resources every program of the batch starts from (_makeResources): the atlas, the LUT, the uniform group.
+    this._resources = this._makeResources(atlas, lut);
+    // A plain batch's program (its rows); null for a split batch, whose frames the keyed programs below draw.
+    this.shader = this.split ? null : this._makeSpriteShader(labelName);
     // E-162: the statics texture and the program that reads it; the mesh draws with it on indexed frames.
     this._statics = this.indexed ? statics : null;
     // DX-ONEPATH step 2: a follower's programs read its owner's statics (and, with keyShare.poses, its poses), made
@@ -1081,14 +1082,16 @@ export class InstancedSpriteBatch {
     state.depthMask = depthMask !== false || this._pixelDepth !== null;
     state.culling = false;
 
+    // A split batch's mesh starts on the program and geometry of its keyed frames: by queue row, else indexed.
     this.mesh = new Mesh({
       geometry: this.geometry,
-      shader: this.shader,
+      shader: !this.split ? this.shader : this._rowShader !== null ? this._rowShader : this._indexedShader,
       state,
-      label: label || 'instanced-sprites',
+      label: labelName,
     });
     this.mesh.blendMode = state.blendMode;
-    if (this._edgeShader !== null) {
+    const edgeShader = this.edgeShaderFor(this.mesh.shader);
+    if (edgeShader !== null) {
       // DX-DEPTH (F5 v2): the edge pass, its pixels blended as the batch's, depth tested and not written.
       const edgeState = new State();
       edgeState.blend = true;
@@ -1096,13 +1099,14 @@ export class InstancedSpriteBatch {
       edgeState.depthTest = true;
       edgeState.depthMask = false;
       edgeState.culling = false;
-      this.edgeMesh = new Mesh({ geometry: this.geometry, shader: this._edgeShader, state: edgeState, label: `${labelName}-edge` });
+      this.edgeMesh = new Mesh({ geometry: this.geometry, shader: edgeShader, state: edgeState, label: `${labelName}-edge` });
       this.edgeMesh.blendMode = state.blendMode;
       this.edgeMesh.cullable = false;
     }
     // DX-FACEDEPTH: with faces from the start, the opaque pass's vertex-depth mesh (setDepthFaces makes it later).
-    if (this._vdepthShader !== null) this.vdepthMesh = this._depthTwinMesh(this._vdepthShader, true, 'vdepth');
-    if (this._markShader !== null) this._makeMarkHost(labelName);
+    const vdepthShader = this.vdepthShaderFor(this.mesh.shader);
+    if (vdepthShader !== null) this.vdepthMesh = this._depthTwinMesh(vdepthShader, true, 'vdepth');
+    if (this.markShaderFor(this.mesh.shader) !== null) this._makeMarkHost(labelName);
     // E-448 (opaquePass.js): the opaque pass over a keyed batch's frames: its host and mesh, the record texture helper
     // (WebGL), the frames' texels the rows are chosen by (setFrameTexels) and their version, and whether the caller lets
     // it draw this frame (setOpaqueAllowed). The batch's own mesh takes _depthState (the depth tested, not written) on
@@ -1326,29 +1330,8 @@ export class InstancedSpriteBatch {
     return this._sharedGbuf;
   }
 
-  _geometryFor(buf, staticBuf) {
-    if (this.split) {
-      // E-82b: the pose stream (16-byte stride) and the static stream (44).
-      const ds = this._floats * 4;
-      const ss = POSE_STATIC_FLOATS * 4;
-      const geometry = new Geometry({
-        attributes: {
-          aQuad: { buffer: this._quad, format: 'float32x2' },
-          aInstXY: { buffer: buf, format: 'float32x2', stride: ds, offset: 0, instance: true },
-          aInstRotCS: { buffer: buf, format: 'float32x2', stride: ds, offset: 8, instance: true },
-          aInstScale: { buffer: staticBuf, format: 'float32x2', stride: ss, offset: 0, instance: true },
-          aInstAnchor: { buffer: staticBuf, format: 'float32x2', stride: ss, offset: 8, instance: true },
-          aInstDepth: { buffer: staticBuf, format: 'float32', stride: ss, offset: 16, instance: true },
-          aInstTintBits: { buffer: staticBuf, format: 'float32', stride: ss, offset: 20, instance: true },
-          aInstTexId: { buffer: staticBuf, format: 'float32', stride: ss, offset: 24, instance: true },
-          aInstTileInv: { buffer: staticBuf, format: 'float32x2', stride: ss, offset: 28, instance: true },
-          aInstTileOff: { buffer: staticBuf, format: 'float32x2', stride: ss, offset: 36, instance: true },
-        },
-        indexBuffer: this._index,
-      });
-      geometry.instanceCount = 0;
-      return geometry;
-    }
+  /** A plain batch's geometry over ring buffer `buf`: its rows, the plain program's attributes (a caster batch's shadow terms). */
+  _geometryFor(buf) {
     const stride = this._strideBytes;
     const attributes = {
       aQuad: { buffer: this._quad, format: 'float32x2' },
@@ -1420,8 +1403,10 @@ export class InstancedSpriteBatch {
     this._colorRowVertex = this._opWanted && rowBase ? rowBase : '';
     const rowVertex = this._colorRowVertex !== '' ? opaqueRowVertex(rowBase, false) : rowBase;
     const color = pickInstancedSpriteFragmentGlsl(this._premultiplyAlpha, shaders);
-    const glProgram = glProgramFrom(GlProgram, rowVertex, this._opaqueFragment(color), `${name}-rows`);
-    const r = this.shader.resources;
+    const fragment = this._opaqueFragment(color);
+    this._colorFragment = fragment || '';
+    const glProgram = glProgramFrom(GlProgram, rowVertex, fragment, `${name}-rows`);
+    const r = this._resources;
     const resources = {
       uTexture: r.uTexture,
       uSampler: r.uSampler,
@@ -1566,13 +1551,14 @@ export class InstancedSpriteBatch {
   /**
    * DX-FACEDEPTH: pixel depth turned on after the batch was made (faces in an oblique scene without a map sheet): the
    * colour programs write the floor depth, the opaque pass of E-448 goes, the batch's mesh tests and writes depth, and the
-   * edge mesh is made (the caller puts it, and vdepthMesh, in the scene: InstancedSpriteBatch.pixelDepthMeshes).
+   * edge mesh is made (the caller puts it, and vdepthMesh, in the scene: InstancedSpriteBatch.pixelDepthMeshes). A split
+   * batch's only.
    * @param {import('../vendor/pixi.min.js').TextureSource} maps the twin page, or an empty one
    * @param {boolean} [faces] read faces too (setDepthFaces)
    * @returns {boolean} whether it turned on now
    */
   enablePixelDepth(maps, faces = false) {
-    if (this._pixelDepth !== null || !maps) return false;
+    if (this._pixelDepth !== null || !maps || !this.split) return false;
     this._pixelDepth = { maps };
     this.pixelDepthOn = true;
     this._depthFaces = faces === true;
@@ -1585,26 +1571,28 @@ export class InstancedSpriteBatch {
     return true;
   }
 
-  /** DX-FACEDEPTH: the colour programs (plain, indexed, by row) made again as the depth now asks, the meshes on them. */
+  /**
+   * DX-FACEDEPTH: the keyed colour programs (indexed, by row) made again as the depth now asks, over a new uniform group
+   * (_makeResources: pixel depth's terms), the meshes on them. A split batch's alone: only it takes pixel depth.
+   */
   _rebuildDepthPrograms() {
     // N-274, N-266: the G-buffer's and the unshaded passes are made again on their next use, with the depth or without.
-    this._aux[AUX_GBUF] = { meshes: [], state: null, shader: null, indexed: null, row: null };
-    this._aux[AUX_GBUF_VDEPTH] = { meshes: [], state: null, shader: null, indexed: null, row: null };
-    this._aux[AUX_GBUF_WHOLE] = { meshes: [], state: null, shader: null, indexed: null, row: null };
+    this._aux[AUX_GBUF] = { meshes: [], state: null, indexed: null, row: null };
+    this._aux[AUX_GBUF_VDEPTH] = { meshes: [], state: null, indexed: null, row: null };
+    this._aux[AUX_GBUF_WHOLE] = { meshes: [], state: null, indexed: null, row: null };
     this._gbufHosts.length = 0;
-    this._aux[AUX_UNSHADED] = { meshes: [], state: null, shader: null, indexed: null, row: null };
-    this._aux[AUX_UNSHADED_EDGE] = { meshes: [], state: null, shader: null, indexed: null, row: null };
-    const r = this.shader.resources;
+    this._aux[AUX_UNSHADED] = { meshes: [], state: null, indexed: null, row: null };
+    this._aux[AUX_UNSHADED_EDGE] = { meshes: [], state: null, indexed: null, row: null };
+    const r = this._resources;
     const wasRow = this._rowShader !== null && this.mesh.shader === this._rowShader;
-    const wasIndexed = this._indexedShader !== null && this.mesh.shader === this._indexedShader;
-    this._edgeShader = null;
-    this._vdepthShader = null;
-    this.shader = this._makeSpriteShader(r.uTexture, r.uTexLut, this._label);
-    if (this.indexed) this._indexedShader = this._makeIndexedShader(this._label);
+    this._resources = this._makeResources(r.uTexture, r.uTexLut);
+    this._indexedShader = this._makeIndexedShader(this._label);
     if (this.posesByRow) this._rowShader = this._makeRowShader(this._label);
-    this.mesh.shader = wasRow ? this._rowShader : wasIndexed ? this._indexedShader : this.shader;
-    if (this.edgeMesh === null && this._edgeShader !== null) this.edgeMesh = this._depthTwinMesh(this._edgeShader, false, 'edge');
-    if (this.vdepthMesh === null && this._vdepthShader !== null) this.vdepthMesh = this._depthTwinMesh(this._vdepthShader, true, 'vdepth');
+    this.mesh.shader = wasRow ? this._rowShader : this._indexedShader;
+    const edgeShader = this.edgeShaderFor(this.mesh.shader);
+    if (this.edgeMesh === null && edgeShader !== null) this.edgeMesh = this._depthTwinMesh(edgeShader, false, 'edge');
+    const vdepthShader = this.vdepthShaderFor(this.mesh.shader);
+    if (this.vdepthMesh === null && vdepthShader !== null) this.vdepthMesh = this._depthTwinMesh(vdepthShader, true, 'vdepth');
     this._pointDepthTwins();
     // N-482: the floor mark on its new twin (its programs follow the faces and the frames with heights too).
     if (this.markMesh !== null) this._pointMarkTwin();
@@ -1665,8 +1653,7 @@ export class InstancedSpriteBatch {
   setPixelDepthTerms(floorScaleY, heightScaleY, viewTopY, viewHeight) {
     if (this._pixelDepth === null) return;
     pixelDepthTerms(this._depthTerms, floorScaleY, heightScaleY, viewTopY, viewHeight);
-    const group = this.shader && this.shader.resources && this.shader.resources.uniforms;
-    if (group && typeof group.update === 'function') group.update();
+    this._resources.uniforms.update();
     // N-274: the G-buffer's depth reads the view's terms from uFaceSpace.
     const faceSpace = this._faceSpace;
     if (faceSpace[2] !== this._depthTerms[2] || faceSpace[3] !== this._depthTerms[3]) {
@@ -1711,7 +1698,13 @@ export class InstancedSpriteBatch {
     }
   }
 
-  _makeSpriteShader(atlas, lut, name) {
+  /**
+   * The resources every program of the batch starts from: the atlas, its sampler, the LUT, the uniform group (uTileWorld;
+   * with pixel depth uDepth, DX-DEPTH; with the opaque pass over keyed frames uOpDepth, E-448) and, with pixel depth, the
+   * twin page and the maps table. One uniform group (made here, as Pixi would make it from the object) that every program
+   * binds, so a term set once reaches them all. Each program takes a copy of the object: the setters change both.
+   */
+  _makeResources(atlas, lut) {
     const uniforms = {
       uTileWorld: { value: this._tileWorld, type: 'vec4<f32>' },
     };
@@ -1721,70 +1714,26 @@ export class InstancedSpriteBatch {
     if (this._opWanted && (this.posesByRow || (this._useWebGpu && this.keyed))) {
       uniforms.uOpDepth = { value: 1 / (this.capacity + 1), type: 'f32' };
     }
-    const resources = {
-      uTexture: atlas,
-      uSampler: atlas.style,
-      uTexLut: lut,
-      uniforms,
-    };
+    const resources = { uTexture: atlas, uSampler: atlas.style, uTexLut: lut, uniforms: new UniformGroup(uniforms) };
     if (this._pixelDepth) {
       resources.uMaps = this._pixelDepth.maps;
       resources.uMapsLut = this._mapsTable;
     }
-    let fragEntry = 'mainFragAdd';
-    if (this._premultiplyAlpha) {
-      fragEntry = 'mainFrag';
-    }
+    return resources;
+  }
+
+  /**
+   * A plain batch's program: its rows (INSTANCED_SPRITE_FLOATS; a caster batch's with their shadow terms, its sprites
+   * moved off screen where the sun's pass draws them), over the batch's resources.
+   */
+  _makeSpriteShader(name) {
+    const resources = { ...this._resources };
     const shaders = this._engineShaders;
-    const spriteSource = shaders?.sprite;
-    const vertSource = shaders?.spriteVert;
     if (this._useWebGpu) {
-      // DX-DEPTH: the sprite WGSL writing the floor depth, uDepth after the group's other entries (as `uniforms` lists
-      // them), the twin page as binding 5.
-      const depth = this._pixelDepth !== null && !!spriteSource;
-      // DX-GBUF: the words' stream is in every geometry of a batch with words, so its programs declare it.
-      const source = this.gbuf && spriteSource ? gbufAttributeWgsl(spriteSource) : spriteSource;
-      const faces = this._depthFaces;
-      // E-378: the edge program's module of its own when its vertex culls (a nearest atlas) or runs over every instance.
-      const plainEdge = this._pixelDepth?.plainEdge === true;
-      const depthOf = (cull, edge = false) => pixelDepthWgsl(source, { gbuf: this.gbuf, faces, cull, plainEdge: edge && plainEdge });
-      // E-500: with faces, the frames with heights' program, or the vertex-depth one where no frame has heights.
-      const vertexDepthOnly = this._vertexDepthOnly();
-      const program = depth ? depthOf(!faces ? 'none' : vertexDepthOnly ? 'heights' : 'flat') : source;
-      const gpuProgram = instancedSpriteGpuProgram(GpuProgram, program, fragEntry, name, { maps: depth });
-      const shader = new Shader({ gpuProgram, resources });
-      if (depth) {
-        // DX-DEPTH (F5 v2): the edge pass's entry (pixelDepthWgsl's <entry>Edge) over the same group; with faces, over every
-        // instance (the opaque program keeps the frames with heights).
-        this._edgeShader = new Shader({
-          gpuProgram: instancedSpriteGpuProgram(GpuProgram, faces || plainEdge ? depthOf('none', true) : program, `${fragEntry}Edge`, `${name}-edge`, { maps: true }),
-          resources: this._edgeResources(shader, null),
-        });
-        // DX-FACEDEPTH (E-378): the opaque pass's vertex-depth twin (E-500: none where the colour program is that one).
-        this._vdepthShader = faces && !vertexDepthOnly
-          ? new Shader({
-              gpuProgram: instancedSpriteGpuProgram(GpuProgram, depthOf('heights'), fragEntry, `${name}-vdepth`, { maps: true }),
-              resources: this._edgeResources(shader, null),
-            })
-          : null;
-      }
-      // N-299: the mark's twin, the mark's entry over the same module (lightEdges.js entityMarkWgsl).
-      if (this.stencilMarkOn && !depth && source) {
-        this._markShader = new Shader({
-          gpuProgram: instancedSpriteGpuProgram(GpuProgram, entityMarkWgsl(source), ENTITY_MARK_ENTRY, `${name}-mark`),
-          resources: this._edgeResources(shader, null),
-        });
-      }
-      // N-482: the floor mark, its entry over a module of its own (the floor mark's cull: pixelDepth.js FLOOR_MARK_BIAS).
-      if (this.floorMarkOn && depth) {
-        this._markShader = new Shader({
-          gpuProgram: instancedSpriteGpuProgram(GpuProgram, depthOf('floorMark'), `${fragEntry}FloorMark`, `${name}-mark`, { maps: true }),
-          resources: this._edgeResources(shader, null),
-        });
-      }
-      return shader;
+      const fragEntry = this._premultiplyAlpha ? 'mainFrag' : 'mainFragAdd';
+      return new Shader({ gpuProgram: instancedSpriteGpuProgram(GpuProgram, shaders?.sprite, fragEntry, name), resources });
     }
-    let vert = vertSource;
+    let vert = shaders?.spriteVert;
     if (this.shadowCast && vert) {
       vert = vert
         .replace('in vec2 aInstTileOff;\n', 'in vec2 aInstTileOff;\nin vec3 aInstShadow;\n')
@@ -1793,31 +1742,8 @@ export class InstancedSpriteBatch {
           'gl_Position = vec4(clip.xy, aInstDepth, 1.0);\n  if (aInstShadow.x < -1000.0) gl_Position.x += aInstShadow.y + aInstShadow.z;'
         );
     }
-    const color = pickInstancedSpriteFragmentGlsl(this._premultiplyAlpha, shaders);
-    let frag = color;
-    const depth = !!(this._pixelDepth && vert && frag);
-    // DX-GBUF: without pixel depth the colour program reads no words, yet the batch's geometry carries them.
-    if (!depth && this.gbuf && vert) vert = gbufAttributeGlsl(vert);
-    const baseVert = vert;
-    if (depth) {
-      vert = this._opaqueVertex(baseVert);
-      frag = this._opaqueFragment(frag);
-    }
-    this._colorFragment = frag || '';
-    const glProgram = glProgramFrom(GlProgram, vert, frag, name);
-    const shader = new Shader({ glProgram, resources });
-    if (depth) {
-      // DX-DEPTH (F5 v2): the edge pass's twin, the same vertex shader (with faces, over every instance).
-      const edgeVert = this._depthFaces || this._pixelDepth.plainEdge === true ? this._depthVertex(baseVert, 'edge') : vert;
-      this._edgeShader = new Shader({
-        glProgram: glProgramFrom(GlProgram, edgeVert, this._depthFragment(color, true), `${name}-edge`),
-        resources: this._edgeResources(shader, null),
-      });
-      this._vdepthShader = this._vdepthTwin(baseVert, color, shader, null, `${name}-vdepth`);
-    }
-    // N-299's mark, or (pixel depth) N-482's floor mark.
-    this._markShader = this._markTwinGl(shader, vert, color, null, `${name}-mark`, baseVert);
-    return shader;
+    const glProgram = glProgramFrom(GlProgram, vert, pickInstancedSpriteFragmentGlsl(this._premultiplyAlpha, shaders), name);
+    return new Shader({ glProgram, resources });
   }
 
   /**
@@ -1841,7 +1767,7 @@ export class InstancedSpriteBatch {
 
   /**
    * E-162: where the statics go, and the indexed program (spriteIndexed.js: the plain sprite vertex shader reading
-   * them by row) over the split program's resources and uniform group. WebGL: a texture made at its full height;
+   * them by row) over the batch's resources and uniform group (_makeResources). WebGL: a texture made at its full height;
    * WebGPU: a read-only storage buffer over the same copy.
    */
   _makeIndexedShader(name) {
@@ -1865,7 +1791,7 @@ export class InstancedSpriteBatch {
     const indexedVertex = this._opaqueVertex(indexedBase);
     const color = pickInstancedSpriteFragmentGlsl(this._premultiplyAlpha, shaders);
     const glProgram = glProgramFrom(GlProgram, indexedVertex, this._opaqueFragment(color), `${name}-indexed`);
-    const r = this.shader.resources;
+    const r = this._resources;
     const resources = {
       uTexture: r.uTexture,
       uSampler: r.uSampler,
@@ -1924,7 +1850,7 @@ export class InstancedSpriteBatch {
       if (this.keyed) this._staticsSource.autoGarbageCollect = false;
     }
     const shaders = this._engineShaders;
-    // DX-DEPTH: over the split program's group.
+    // DX-DEPTH: over the batch's uniform group (_makeResources).
     const depth = this._pixelDepth !== null && !!shaders?.sprite;
     const plainSource = shaders?.sprite && this.gbuf ? gbufAttributeWgsl(shaders.sprite) : shaders?.sprite;
     const indexedSource = plainSource ? spriteIndexedWgsl(plainSource) : null;
@@ -1933,7 +1859,7 @@ export class InstancedSpriteBatch {
     const plainEdge = this._pixelDepth?.plainEdge === true;
     const depthOf = (cull, edge = false) =>
       pixelDepthWgsl(indexedSource, { gbuf: this.gbuf, faces, cull, plainEdge: edge && plainEdge });
-    // E-500: as the plain program's (_makeSpriteShader).
+    // E-500: with faces, the frames with heights' program, or the vertex-depth one where no frame has heights.
     const vertexDepthOnly = this._vertexDepthOnly();
     // E-569: a keyed batch with the opaque pass draws its keyed frames at the painter's depth of each draw slot, which the
     // pass's program (_makeOpaquePassGpu, from the same source) writes.
@@ -1944,7 +1870,7 @@ export class InstancedSpriteBatch {
     const entry = this._premultiplyAlpha ? 'mainFrag' : 'mainFragAdd';
     const gpuProgram = instancedSpriteIndexedGpuProgram(GpuProgram, program && byRow(program), entry, `${name}-${kind}`,
       { maps: depth, poses: rows });
-    const r = this.shader.resources;
+    const r = this._resources;
     const resources = {
       uTexture: r.uTexture,
       uSampler: r.uSampler,
@@ -1972,7 +1898,7 @@ export class InstancedSpriteBatch {
             resources: this._edgeResources(shader, this._staticsSource),
           })
         : null;
-      // N-482: the floor mark (as the plain program's).
+      // N-482: the floor mark, its entry over a module of its own (the floor mark's cull: pixelDepth.js FLOOR_MARK_BIAS).
       const mark = this.floorMarkOn
         ? new Shader({
             gpuProgram: instancedSpriteIndexedGpuProgram(GpuProgram, byRow(depthOf('floorMark')),
@@ -2316,7 +2242,7 @@ export class InstancedSpriteBatch {
     this._opSkipFrames = 0;
     const floats = gpu ? OPAQUE_SLOT_FLOATS : OPAQUE_KEYED_ROW_FLOATS;
     this.copyIn(this._opKeyedRows, this._sharedOpaque, m * floats);
-    const group = this.shader.resources.uniforms;
+    const group = this._resources.uniforms;
     const step = 1 / (ctx.depthDenom > 0 ? ctx.depthDenom : this.capacity + 1);
     if (group.uniforms.uOpDepth !== step) {
       group.uniforms.uOpDepth = step;
@@ -2364,21 +2290,21 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * DX-DEPTH (F5 v2): the edge pass's twin of one of this batch's colour programs (the plain, the indexed or the by-row
-   * one), or null without pixel depth.
+   * DX-DEPTH (F5 v2): the edge pass's twin of one of this batch's keyed colour programs (the indexed or the by-row one),
+   * or null without pixel depth (and for a plain batch's program).
    * @param {Shader} shader
    */
   edgeShaderFor(shader) {
     if (shader === this._rowShader && this._rowShader !== null) return this._edgeRowShader;
     if (shader === this._indexedShader && this._indexedShader !== null) return this._edgeIndexedShader;
-    return this._edgeShader;
+    return null;
   }
 
   /** N-299: the mark's twin of one of this batch's colour programs, or null without the stencil mark. */
   markShaderFor(shader) {
     if (shader === this._rowShader && this._rowShader !== null) return this._markRowShader;
     if (shader === this._indexedShader && this._indexedShader !== null) return this._markIndexedShader;
-    return this._markShader;
+    return null;
   }
 
   /**
@@ -2394,7 +2320,7 @@ export class InstancedSpriteBatch {
     state.depthTest = this.floorMarkOn;
     state.depthMask = false;
     state.culling = false;
-    this.markMesh = new Mesh({ geometry: this.geometry, shader: this._markShader, state, label: `${name}-mark` });
+    this.markMesh = new Mesh({ geometry: this.geometry, shader: this.markShaderFor(this.mesh.shader), state, label: `${name}-mark` });
     this.markMesh.cullable = false;
     this.markHost = new Container();
     this.markHost.label = `${name}-mark`;
@@ -2415,13 +2341,17 @@ export class InstancedSpriteBatch {
   vdepthShaderFor(shader) {
     if (shader === this._rowShader && this._rowShader !== null) return this._vdepthRowShader;
     if (shader === this._indexedShader && this._indexedShader !== null) return this._vdepthIndexedShader;
-    return this._vdepthShader;
+    return null;
   }
 
   setAtlasSource(source) {
     if (!source) return;
-    this.shader.resources.uTexture = source;
-    this.shader.resources.uSampler = source.style;
+    this._resources.uTexture = source;
+    this._resources.uSampler = source.style;
+    if (this.shader !== null) {
+      this.shader.resources.uTexture = source;
+      this.shader.resources.uSampler = source.style;
+    }
     const sh = this.shadowShader;
     if (sh) {
       sh.resources.uTexture = source;
@@ -2436,8 +2366,8 @@ export class InstancedSpriteBatch {
       this._rowShader.resources.uTexture = source;
       this._rowShader.resources.uSampler = source.style;
     }
-    for (const edge of [this._edgeShader, this._edgeIndexedShader, this._edgeRowShader, this._opRowShader,
-      this._vdepthShader, this._vdepthIndexedShader, this._vdepthRowShader, this._markShader, this._markIndexedShader,
+    for (const edge of [this._edgeIndexedShader, this._edgeRowShader, this._opRowShader,
+      this._vdepthIndexedShader, this._vdepthRowShader, this._markIndexedShader,
       this._markRowShader]) {
       if (edge !== null) {
         edge.resources.uTexture = source;
@@ -2453,14 +2383,15 @@ export class InstancedSpriteBatch {
 
   setLutSource(source) {
     if (!source) return;
-    this.shader.resources.uTexLut = source;
+    this._resources.uTexLut = source;
+    if (this.shader !== null) this.shader.resources.uTexLut = source;
     if (this.shadowShader) this.shadowShader.resources.uTexLut = source;
     if (this._indexedShader) this._indexedShader.resources.uTexLut = source;
     const aux = this._auxShaders();
     for (let i = 0; i < aux.length; i++) aux[i].resources.uTexLut = source;
     if (this._rowShader !== null) this._rowShader.resources.uTexLut = source;
-    for (const edge of [this._edgeShader, this._edgeIndexedShader, this._edgeRowShader, this._opRowShader,
-      this._vdepthShader, this._vdepthIndexedShader, this._vdepthRowShader, this._markShader, this._markIndexedShader,
+    for (const edge of [this._edgeIndexedShader, this._edgeRowShader, this._opRowShader,
+      this._vdepthIndexedShader, this._vdepthRowShader, this._markIndexedShader,
       this._markRowShader]) {
       if (edge !== null) edge.resources.uTexLut = source;
     }
@@ -2474,8 +2405,9 @@ export class InstancedSpriteBatch {
   setMapsTable(source) {
     if (!source || source === this._mapsTable) return;
     this._mapsTable = source;
-    const list = [this.shader, this._indexedShader, this._rowShader, this._edgeShader, this._edgeIndexedShader, this._edgeRowShader,
-      this._vdepthShader, this._vdepthIndexedShader, this._vdepthRowShader, this._markShader, this._markIndexedShader,
+    if (this._resources.uMapsLut !== undefined) this._resources.uMapsLut = source;
+    const list = [this.shader, this._indexedShader, this._rowShader, this._edgeIndexedShader, this._edgeRowShader,
+      this._vdepthIndexedShader, this._vdepthRowShader, this._markIndexedShader,
       this._markRowShader];
     for (let i = 0; i < list.length; i++) {
       const sh = list[i];
@@ -2533,7 +2465,10 @@ export class InstancedSpriteBatch {
     return ctx;
   }
 
-  /** `indexed`: true for an indexed or keyed frame, 'rows' for a keyed frame drawn by queue row (E-201). */
+  /**
+   * `indexed`: true for a keyed frame drawn by its pose stream, 'rows' for one drawn by queue row (E-201), false for a
+   * plain batch's rows. A split batch draws only the first two.
+   */
   _finishUpload(out, stride, indexed = false) {
     this._drawSerial++;
     if (out <= 0) {
@@ -2561,22 +2496,12 @@ export class InstancedSpriteBatch {
     }
     if (indexed) {
       // E-162: the slot stream goes up when this ring slot's copy is older than the CPU one; the statics are the
-      // texture's.
+      // texture's. The program that reads this frame's layout.
       if (this._ringSlotsVersion[ring] !== this._slotsVersion) {
         this._slotBuffers[ring].update(out * GPU_INDEXED_SLOT_FLOATS * 4);
         this._ringSlotsVersion[ring] = this._slotsVersion;
       }
-    } else {
-      // E-82: a ring slot's static copy goes up only when it is older than the CPU one.
-      const statics = this._staticBuffers;
-      if (statics && this._slotStaticVersion[ring] !== this._staticVersion) {
-        statics[ring].update(out * POSE_STATIC_FLOATS * 4);
-        this._slotStaticVersion[ring] = this._staticVersion;
-      }
-    }
-    if (this.indexed) {
-      // E-162: the program that reads this frame's layout.
-      const shader = byRow ? this._rowShader : indexed ? this._indexedShader : this.shader;
+      const shader = byRow ? this._rowShader : this._indexedShader;
       if (this.mesh.shader !== shader) this.mesh.shader = shader;
     }
     geometry.instanceCount = out;
@@ -2588,8 +2513,9 @@ export class InstancedSpriteBatch {
     return out;
   }
 
-  /** Upload `count` instances already written into `this.data`. */
+  /** Upload `count` instances already written into `this.data` (a plain batch's rows: a split batch draws keyed frames). */
   commitInstances(count) {
+    if (this.split) throw new Error(`WeedJS: ${this._label}: a split batch draws keyed frames, not rows (commitInstances)`);
     return this._finishUpload(count | 0, this._strideBytes);
   }
 
@@ -3347,7 +3273,7 @@ export class InstancedSpriteBatch {
   /**
    * DX-GBUF: one of the batch's passes over its own instances for the light (AUX_FACE, AUX_GBUF, ...), over this frame's
    * geometry: one mesh a geometry the batch draws from, none swapped (the ring swaps the geometry every frame, and Mesh's
-   * setter makes garbage), the program that reads that geometry's layout (plain, indexed, by row). The programs are made on
+   * setter makes garbage), the program that reads that geometry's layout (indexed, by row). The programs are made on
    * the kind's first use, their uniforms the face map's group (uTileWorld, uFaceSpace).
    * @returns {Mesh|null}
    */
@@ -3359,9 +3285,7 @@ export class InstancedSpriteBatch {
       if (meshes[i].geometry === geometry) return meshes[i];
     }
     if (aux.state === null && !this._makeAux(kind, aux, heightScaleY, groundScaleY, maps)) return null;
-    const shader = this.mesh.shader === this._rowShader && this._rowShader !== null
-      ? aux.row
-      : this.mesh.shader === this._indexedShader && this._indexedShader !== null ? aux.indexed : aux.shader;
+    const shader = this.mesh.shader === this._rowShader && this._rowShader !== null ? aux.row : aux.indexed;
     if (shader === null) return null;
     const mesh = new Mesh({ geometry, shader, state: aux.state, label: `${this._label}-${AUX_NAMES[kind]}` });
     mesh.cullable = false;
@@ -3369,24 +3293,28 @@ export class InstancedSpriteBatch {
     return mesh;
   }
 
-  /** DX-GBUF: a pass kind's programs (plain, indexed, by row) and state, the first time it draws. */
+  /**
+   * DX-GBUF: a pass kind's programs (over the keyed frames: indexed, by row) and state, the first time it draws. A split
+   * batch's alone (a plain batch draws no pass for the light).
+   */
   _makeAux(kind, aux, heightScaleY, groundScaleY, maps) {
     const shaders = this._engineShaders;
-    if (!(this._useWebGpu ? shaders?.sprite : shaders?.faceFrag && shaders?.spriteVert)) return false;
+    if (!this.split || !(this._useWebGpu ? shaders?.sprite : shaders?.faceFrag && shaders?.spriteVert)) return false;
     const face = this._aux[AUX_FACE];
     let uniforms;
-    if (kind !== AUX_FACE && face.shader !== null) {
-      // Pixi made the face map's group from its object: every kind shares it.
-      uniforms = face.shader.resources.uniforms;
+    if (kind !== AUX_FACE && face.indexed !== null) {
+      // The face map's group: every kind made after it shares it.
+      uniforms = face.indexed.resources.uniforms;
     } else {
       this._faceSpace[0] = heightScaleY;
       this._faceSpace[1] = groundScaleY;
-      uniforms = {
+      uniforms = new UniformGroup({
         uTileWorld: { value: this._tileWorld, type: 'vec4<f32>' },
         uFaceSpace: { value: this._faceSpace, type: 'vec4<f32>' },
-      };
+      });
     }
-    const r = this.shader.resources;
+    if (!this._faceGroups.includes(uniforms)) this._faceGroups.push(uniforms);
+    const r = this._resources;
     const resources = { uTexture: r.uTexture, uSampler: r.uSampler, uTexLut: r.uTexLut, uMaps: maps, uMapsLut: this._mapsTable, uniforms };
     const name = `${this._label}-${AUX_NAMES[kind]}`;
     // DX-GBUF: with words, each entity's sprite as its normals and surface say (faceMap.frag.glsl's GBUF block); every kind
@@ -3410,38 +3338,25 @@ export class InstancedSpriteBatch {
     const frag = this._useWebGpu ? null : depth && split !== GBUF_SPLIT_VERTEX
       ? gbufDepthFragment(this._auxFragment(kind, true), depthOpts)
       : this._auxFragment(kind, false);
-    if (this._useWebGpu) {
-      const source = depthWgsl(faceMapWgsl(shaders.sprite, gbuf));
-      aux.shader = new Shader({ gpuProgram: instancedSpriteGpuProgram(GpuProgram, source, entry, name, { maps: true }), resources });
-    } else {
-      const vertex = vertexOf(shaders.spriteVert);
-      aux.shader = new Shader({ glProgram: glProgramFrom(GlProgram, vertex, frag, name), resources });
-    }
-    // The shared group, for the kinds made after this one.
-    if (kind === AUX_FACE) resources.uniforms = aux.shader.resources.uniforms;
-    const group = aux.shader.resources.uniforms;
-    if (group && typeof group.update === 'function' && !this._faceGroups.includes(group)) this._faceGroups.push(group);
-    if (this._indexedShader !== null) {
-      const indexedResources = { ...resources, uStatics: this._indexedShader.resources.uStatics, ...this._animRes };
-      const indexedName = `${name}-indexed`;
-      aux.indexed = new Shader(
-        this._useWebGpu
-          ? {
-              gpuProgram: instancedSpriteIndexedGpuProgram(
-                GpuProgram,
-                depthWgsl(spriteIndexedWgsl(faceMapWgsl(shaders.sprite, gbuf))),
-                entry,
-                indexedName,
-                { maps: true },
-              ),
-              resources: indexedResources,
-            }
-          : {
-              glProgram: glProgramFrom(GlProgram, spriteIndexedVertex(vertexOf(shaders.spriteVert)), frag, indexedName),
-              resources: indexedResources,
-            },
-      );
-    }
+    const indexedResources = { ...resources, uStatics: this._indexedShader.resources.uStatics, ...this._animRes };
+    const indexedName = `${name}-indexed`;
+    aux.indexed = new Shader(
+      this._useWebGpu
+        ? {
+            gpuProgram: instancedSpriteIndexedGpuProgram(
+              GpuProgram,
+              depthWgsl(spriteIndexedWgsl(faceMapWgsl(shaders.sprite, gbuf))),
+              entry,
+              indexedName,
+              { maps: true },
+            ),
+            resources: indexedResources,
+          }
+        : {
+            glProgram: glProgramFrom(GlProgram, spriteIndexedVertex(vertexOf(shaders.spriteVert)), frag, indexedName),
+            resources: indexedResources,
+          },
+    );
     if (this._rowShader !== null) {
       // E-201: over a by-row keyed frame; E-567: on WebGPU the indexed program's WGSL drawn by queue row.
       const rowResources = { ...resources, uStatics: this._staticsSource, ...this._animRes, uPoses: this._poseSource };
@@ -3497,7 +3412,6 @@ export class InstancedSpriteBatch {
     out.length = 0;
     for (let k = 0; k < this._aux.length; k++) {
       const aux = this._aux[k];
-      if (aux.shader !== null) out.push(aux.shader);
       if (aux.indexed !== null) out.push(aux.indexed);
       if (aux.row !== null) out.push(aux.row);
     }
@@ -3727,8 +3641,8 @@ export class InstancedSpriteBatch {
     if (!source || source === this._animClips) return;
     this._animClips = source;
     this._animRes = this._animClock ? { uAnimClips: source, animClock: this._animClock } : { uAnimClips: source };
-    const list = [this.shader, this._indexedShader, this._rowShader, this._edgeShader, this._edgeIndexedShader, this._edgeRowShader,
-      this._vdepthShader, this._vdepthIndexedShader, this._vdepthRowShader, this._markShader, this._markIndexedShader,
+    const list = [this.shader, this._indexedShader, this._rowShader, this._edgeIndexedShader, this._edgeRowShader,
+      this._vdepthIndexedShader, this._vdepthRowShader, this._markIndexedShader,
       this._markRowShader, this._opRowShader, ...this._keyedRowsShaders];
     for (let i = 0; i < list.length; i++) {
       const sh = list[i];
@@ -3753,12 +3667,13 @@ export class InstancedSpriteBatch {
 
   /** E-191 step 2: a ring slot's keyed caster rows of `floats` floats: x and y, the key's slot pair, the shadow terms. */
   /**
-   * SST-7 step 3: what the batch's mesh draws with, a frame's kind each (plain, indexed, by row): its program and a geometry
-   * of that layout (both ring slots share it), for building the render pipelines ahead.
+   * SST-7 step 3: what the batch's mesh draws with, a frame's kind each (a plain batch's rows; a split batch's keyed frames,
+   * indexed and by row): its program and a geometry of that layout (both ring slots share it), for building the render
+   * pipelines ahead.
    * @returns {{ shader: Shader, geometry: Geometry }[]}
    */
   drawVariants() {
-    const out = [{ shader: this.shader, geometry: this._geometries[0] }];
+    const out = this.shader !== null ? [{ shader: this.shader, geometry: this._geometries[0] }] : [];
     if (this._indexedShader !== null) out.push({ shader: this._indexedShader, geometry: this._indexedGeometries[0] });
     if (this._rowShader !== null) out.push({ shader: this._rowShader, geometry: this._rowGeometries[0] });
     return out;

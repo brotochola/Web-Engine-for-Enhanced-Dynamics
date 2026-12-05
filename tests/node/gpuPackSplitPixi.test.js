@@ -77,10 +77,10 @@ function scene() {
   return s;
 }
 
-/** Pixi on the scene's queues; a nearest atlas gives it a plain entity batch (pre-render then packs 15-float rows). */
-async function bindPixi(px, s, nearest = false) {
+/** Pixi on the scene's queues, as the scene laid them out: indexed frames, pre-render's keyed pack. */
+async function bindPixi(px, s) {
   const m = s.renderQueueMemory;
-  const caps = gpuQueueCaps(MAX, s.config.lighting);
+  const caps = gpuQueueCaps(MAX, s.config.lighting, true, true);
   px.config = s.config;
   px._ySort = false;
   px._packGpuSpritesOn = 'preRender';
@@ -90,7 +90,7 @@ async function bindPixi(px, s, nearest = false) {
   px._engineShaders = GPU_SHADERS;
   px.renderQueueEnabled = true;
   px.renderQueueMaxItems = MAX;
-  px.atlasScaleMode = nearest ? 'nearest' : 'linear';
+  px.atlasScaleMode = 'linear';
   // Frames Pixi took (consumeNextRenderQueue), as updateSpritesFromRenderQueue sees them inside update().
   px._newQueueThisFrame = 1;
   px.lastReadFrame = 1;
@@ -106,10 +106,7 @@ async function bindPixi(px, s, nearest = false) {
     createGpuQueueViews(m.buffer, caps, m.layout.gpuBByte),
   ];
   px.createEntitiesInstancedBatch(MAX);
-  const uploads = { statics: 0 };
-  for (const buf of px.entitiesBatch._buffers) buf.update = () => {};
-  if (px.entitiesBatch._staticBuffers) for (const buf of px.entitiesBatch._staticBuffers) buf.update = () => { uploads.statics++; };
-  return uploads;
+  for (const buf of [...px.entitiesBatch._buffers, ...px.entitiesBatch._slotBuffers]) buf.update = () => {};
 }
 
 const POSE_WORDS = [0, 1, 6, 7];
@@ -138,18 +135,6 @@ function writeGpuFrame(px, b, n, split, gen, frame) {
   px.renderQueueBuffers[b].count[0] = n;
   return rows;
 }
-
-function batchRows(batch, n) {
-  if (!batch.split) return Float32Array.from(batch.data.subarray(0, n * GPU_SPRITE_FLOATS));
-  const rows = new Float32Array(n * GPU_SPRITE_FLOATS);
-  for (let k = 0; k < n; k++) {
-    [0, 1, 6, 7].forEach((j, t) => { rows[k * 15 + j] = batch.data[k * 4 + t]; });
-    [2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14].forEach((j, t) => { rows[k * 15 + j] = batch.staticData[k * 11 + t]; });
-  }
-  return rows;
-}
-
-
 
 // Frames read outside the consume/release handshake (before Pixi took its first, or a resume redrawing the last one)
 // can catch pre-render's next frame half written: the header's counts cleared while the queue holds the new rows.

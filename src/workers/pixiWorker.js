@@ -89,7 +89,6 @@ import { bindMeshPoseList, takeMeshPoseList, MESH_POSE_FLOATS } from '../util/me
 import {
   InstancedSpriteBatch,
   INSTANCED_SPRITE_FLOATS,
-  POSE_STATIC_FLOATS,
   SPLIT_POSE_FLOATS,
   BATCH_SPACE,
   BATCH_DEPTH,
@@ -2299,7 +2298,7 @@ class PixiRenderer extends AbstractWorker {
           gbufSelf: owner.gbuf && ShadowCaster.selfShadow ? ShadowCaster.selfShadow : null,
         },
       },
-      arena: this._batchArena(n * (SPLIT_POSE_FLOATS + POSE_STATIC_FLOATS + GPU_INDEXED_SLOT_FLOATS)
+      arena: this._batchArena(n * (SPLIT_POSE_FLOATS + GPU_INDEXED_SLOT_FLOATS)
         + (poses ? 0 : poseBlockFloats(n) * 4)),
     };
   }
@@ -2406,10 +2405,10 @@ class PixiRenderer extends AbstractWorker {
             depthPast: depth16 ? OPAQUE_INNER_DEPTH16_PAST : OPAQUE_INNER_DEPTH_PAST,
           }
           : this._gpuRecordTexture(),
-      // W30: room for its two streams (15 floats a row), and an indexed frame's slot
-      // stream and statics rows; a keyed one's slot stream, updates (its statics are scattered on the GPU) and, E-191, the
-      // shadow stream of the sun's pass over its instances (3 floats a row).
-      arena: this._batchArena(maxItems * (SPLIT_POSE_FLOATS + POSE_STATIC_FLOATS)
+      // W30: room for its pose stream (4 floats a row), and an indexed frame's slot stream and statics rows; a keyed
+      // one's slot stream, updates (its statics are scattered on the GPU) and, E-191, the shadow stream of the sun's pass
+      // over its instances (3 floats a row).
+      arena: this._batchArena(maxItems * SPLIT_POSE_FLOATS
         + (keyed !== null
           ? maxItems * GPU_INDEXED_SLOT_FLOATS + Math.max(maxItems, keyed.updateRows | 0) * (GPU_KEYED_ROW_WORDS + 3)
           : indexed ? maxItems * GPU_INDEXED_SLOT_FLOATS + gpuIndexedStaticRows(maxItems) * GPU_INDEXED_STATIC_FLOATS : 0)

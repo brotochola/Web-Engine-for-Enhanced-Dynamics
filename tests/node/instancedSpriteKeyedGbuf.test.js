@@ -125,7 +125,7 @@ async function setup(seed) {
     const b = new InstancedSpriteBatch({
       capacity: N, label: 'e387', useWebGpu: false, shaders, gpuPack: pack, split: true, data: rows, statics, keyed, ...extra,
     });
-    for (const x of [...b._buffers, ...(b._staticBuffers || []), ...(b._slotBuffers || []), ...(b._gbufBuffers || [])]) {
+    for (const x of [...b._buffers, ...b._slotBuffers, ...(b._gbufBuffers || [])]) {
       x.update = () => {};
     }
     // E-492: each upload from held words no row matches, so every marked and keyless row goes up as it did before them

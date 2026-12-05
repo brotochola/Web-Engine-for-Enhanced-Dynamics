@@ -217,7 +217,7 @@ async function setup(webgpu) {
       sent.rings++;
     };
   }
-  for (const x of [...(batch._staticBuffers || []), ...(batch._gbufBuffers || [])]) x.update = () => {};
+  for (const x of batch._gbufBuffers || []) x.update = () => {};
   return { q, header, batch, gpu, ringCopies, sent, frame: 0, list: new Uint32Array(0) };
 }
 

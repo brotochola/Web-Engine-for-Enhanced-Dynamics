@@ -160,7 +160,7 @@ test("in pixi pack mode the glow batch draws the glow rows keyed, against the en
   q.count[0] = n;
   const bq = { ...q, count: n };
   for (const b of [owner, glow]) {
-    for (const x of [...b._buffers, ...(b._staticBuffers || []), ...(b._slotBuffers || [])]) x.update = () => {};
+    for (const x of [...b._buffers, ...b._slotBuffers]) x.update = () => {};
     b.keyedFrame = 1;
     b.keyedBuffer = 0;
   }
