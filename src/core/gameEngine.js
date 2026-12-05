@@ -57,12 +57,17 @@ class GameEngine {
     this.autoResize = config.autoResize ?? ENGINE_DEFAULTS.autoResize;
     this.preventContextMenu = config.preventContextMenu ?? ENGINE_DEFAULTS.preventContextMenu;
     this.preventDefaultKeys = config.preventDefaultKeys ?? ENGINE_DEFAULTS.preventDefaultKeys;
-    this.injectStyles = config.injectStyles ?? ENGINE_DEFAULTS.injectStyles;
     this.presentWhenHidden = config.presentWhenHidden ?? ENGINE_DEFAULTS.presentWhenHidden;
+    // The element the canvas fills (an element or a selector); null: the canvas covers the window.
     this.container =
       typeof config.container === 'string'
         ? document.querySelector(config.container)
         : config.container || null;
+    if (typeof config.container === 'string' && !this.container) {
+      throw new TypeError(`GameEngine: config.container '${config.container}' matches no element`);
+    }
+    // In a container the page is the host's: no full-window body styles unless asked.
+    this.injectStyles = config.injectStyles ?? (this.container ? false : ENGINE_DEFAULTS.injectStyles);
     this._presenting = true;
     // Renderer reads this between GPU passes. postMessage cannot interrupt the current frame.
     // A plain buffer on a page without SharedArrayBuffer (not cross-origin isolated): the
@@ -73,7 +78,6 @@ class GameEngine {
     this._hidePresentingTimer = null;
     this._abandoned = false;
 
-    const sizeSource = this.container || window;
     const sizeW = this.container ? this.container.clientWidth : window.innerWidth;
     const sizeH = this.container ? this.container.clientHeight : window.innerHeight;
     if (this.autoResize) {
@@ -134,7 +138,8 @@ class GameEngine {
     // Input listeners (engine owns them). Keys go to the scene. Pointer and wheel write Mouse.
     this._setupWindowListeners();
 
-    // Auto-resize: track window size changes
+    // Auto-resize: track the window's size, or the container's (which the page's layout may change without the window)
+    this._containerObserver = null;
     if (this.autoResize) {
       this._resizeDebounceTimer = null;
       this._onWindowResize = () => {
@@ -145,7 +150,12 @@ class GameEngine {
           this.resize(w, h);
         }, ENGINE_DEFAULTS.resizeDebounceMs);
       };
-      window.addEventListener('resize', this._onWindowResize);
+      if (this.container && typeof ResizeObserver === 'function') {
+        this._containerObserver = new ResizeObserver(this._onWindowResize);
+        this._containerObserver.observe(this.container);
+      } else {
+        window.addEventListener('resize', this._onWindowResize);
+      }
     }
 
     printLogo();
@@ -764,6 +774,10 @@ class GameEngine {
     if (this._onWindowResize) {
       window.removeEventListener('resize', this._onWindowResize);
       clearTimeout(this._resizeDebounceTimer);
+    }
+    if (this._containerObserver) {
+      this._containerObserver.disconnect();
+      this._containerObserver = null;
     }
 
     // Remove window-level input listeners
