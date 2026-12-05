@@ -22,7 +22,7 @@ export const GPU_POSE_FLOATS = 4;
 export const GPU_STATIC_FLOATS = 11;
 /**
  * E-162. An indexed frame's statics, in the queue's row order: GPU_STATIC_FLOATS and a zero, so a row is three RGBA
- * texels of the texture its vertex shader fetches them from (gpuPack.c pack_sprites_indexed_scatter).
+ * texels of the texture its vertex shader fetches them from (the keyed packs of gpuPack.c).
  */
 export const GPU_INDEXED_STATIC_FLOATS = 12;
 /** E-514. The word of an indexed statics row that holds its texture (gpuPack.c INDEXED_TEX_WORD, spriteIndexed.js weedS1.z). */
@@ -123,7 +123,7 @@ export const GPU_HDR_SLOTS_GEN = 10;
  */
 export const GPU_HDR_STAMP_LIGHTS = 11;
 /**
- * E-514: with an indexed frame whose statics were written, the rows of them that changed (gpuPack.c diff_indexed_statics):
+ * E-514: with an indexed frame whose statics were written, the rows of them that changed (the keyed pack's held-words compare, gpuPack.c):
  * GPU_HDR_IXUP updates in spriteIxUpdates and GPU_HDR_IXUP_TEX texture updates in spriteIxTexUpdates (the keyed formats,
  * GPU_KEYED_ROW_WORDS and GPU_KEYED_TEX_WORDS), relative to either of two bases, a statics generation and its rows each
  * (GPU_HDR_IXUP_GEN_A / _ROWS_A, GPU_HDR_IXUP_GEN_B / _ROWS_B; generation 0: no base). -1 updates: no list (the renderer

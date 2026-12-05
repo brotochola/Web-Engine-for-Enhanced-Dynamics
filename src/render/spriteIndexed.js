@@ -1,6 +1,6 @@
 // E-162: an indexed sprite frame. Its statics stay in the render queue's row order and come from a texture; each
 // instance carries its pose and its slot pair, the row of its statics and its depth (gpuPack.c
-// pack_sprites_indexed_scatter), so a frame whose painter order moved uploads 24 bytes a sprite instead of 60. This
+// the keyed packs), so a frame whose painter order moved uploads 24 bytes a sprite instead of 60. This
 // turns the sprite vertex shader into one that fetches its statics, as gpuParticleTextureVertex does for GPU particle
 // records (E-157).
 
