@@ -401,7 +401,8 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
    pre-render 3.07 -> 2.71, Pixi 2.80 -> 2.60; glowStress `?glowMode=add` a tie for Pixi. **Found, not chased:** logic's
    STEP_MS rose in both pairs of customLayerStress (2.04 -> 2.48) and lpcCrowd (0.48 -> 0.74) with no logic code in the
    diff; suspect the regions' new sizes moving the Box2D block's columns. Next check: 3e05314e^ against 3e05314e, one
-   pair each.
+   pair each. **Closed (R-2232):** the merge does not move logic (1.73 -> 1.76, 0.52 -> 0.52); customLayerStress's logic
+   reads 1.73 to 2.48 ms from one sitting to the next, so the rise was that spread.
 6. **Step 3**, one commit a path. Keyed is off only with `renderer.indexedSprites: false`, and the pose-stream form only
    with `keyedPosesByRow: false`: both keys go first (step 4's API change, the owner's OK at the merge to main), then
    split frames, indexed frames without keys, pre-render's old pack and painter, plain rows (`pack_sprites*`), COMPLETE
@@ -432,5 +433,11 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
    `_sharedRows`, the batch's `packInstancedRowsWasm` call and pixiWorker's unkeyed glow branch (`_commitPackedBatch` of
    pre-render's glow rows) with them. pack_sprites* stay: pre-render packs its caster rows and the glow rows of its
    unlisted split with them.
-   **Next:** the pose-stream form after item 4, with the plain upload above; the AdobeAsset struct in preRenderEmit.c;
-   the end-of-step sitting and the logic STEP_MS bisect (item 5's "Found, not chased").
+   **The AdobeAsset directory stays for now:** a root that does not go as one piece-root row still expands on the CPU
+   from it (an entity that also draws a sprite, a clip past the record's 15 bits, more layers than qPieces counts), and
+   the piece-root path reads its `pad` words (the first global piece clip, the clips' most layers). It goes when
+   DX-GPUANIM covers those roots.
+   **Sitting (R-2232; base a5911fc8, hyp ada85699):** neutral. Predator on the GTX 1650 (pre-render 2.79 -> 2.36, Pixi
+   1.61 -> 1.18) and the Radeon (4 pairs: pre-render 1.84 -> 1.88, noise), customLayerStress, lpcCrowd, glowStress.
+   **Next:** the merge to main (bundles, dist/smoke.html, release notes; the API change approved); then item 4 and the
+   pose-stream form with the plain upload above.
