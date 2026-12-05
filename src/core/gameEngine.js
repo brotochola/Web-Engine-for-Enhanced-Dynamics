@@ -18,6 +18,7 @@ import {
 } from '../util/crossOriginIsolation.js';
 import {
   ensureResourceTimingBuffer,
+  inferClassicSceneClassUrls,
   inferInlineSceneScript,
   inferSceneScriptUrl,
   isSceneClass,
@@ -464,22 +465,10 @@ class GameEngine {
         SceneClass.scriptUrl = sceneScriptUrl;
       }
 
-      // Best-effort: assign script URLs to entity/shared resource classes so workers can load them.
-      if (sceneScriptUrl && !inlineScript) {
-        const entityRows = Array.isArray(SceneClass.entities) ? SceneClass.entities : [];
-        for (const row of entityRows) {
-          const EntityClass = Array.isArray(row) ? row[0] : null;
-          if (typeof EntityClass !== 'function' || EntityClass.scriptUrl) continue;
-          const url = await inferSceneScriptUrl(EntityClass);
-          if (url) EntityClass.scriptUrl = url;
-        }
-        const resourceRows = Array.isArray(SceneClass.sharedResources) ? SceneClass.sharedResources : [];
-        for (const row of resourceRows) {
-          const ResourceClass = Array.isArray(row) ? row[0] : null;
-          if (typeof ResourceClass !== 'function' || ResourceClass.scriptUrl) continue;
-          const url = await inferSceneScriptUrl(ResourceClass);
-          if (url) ResourceClass.scriptUrl = url;
-        }
+      // A classic scene script reads its entities as globals: their files are found among the page's scripts. A module
+      // URL was imported as an ES module, whose workers get the entities through its imports.
+      if (sceneScriptUrl && !inlineScript && typeof source !== 'string') {
+        await inferClassicSceneClassUrls(SceneClass, sceneScriptUrl);
       }
 
       // A hot reload of this very scene: restore what was running (once).
