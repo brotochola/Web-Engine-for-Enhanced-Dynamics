@@ -83,7 +83,7 @@ export const FILE_MODE_DIR = 'files';
 /** The file mode's page bundles, in dist/files/. */
 export const FILE_MODE_ARTIFACTS = BUNDLE_ARTIFACTS;
 
-const KEEP_DIST_FILES = new Set([...BUNDLE_ARTIFACTS, 'index.html', ISOLATION_SERVICE_WORKER_FILE]);
+const KEEP_DIST_FILES = new Set([...BUNDLE_ARTIFACTS, 'index.html', 'smoke.html', ISOLATION_SERVICE_WORKER_FILE]);
 
 const BOX2D_ALWAYS_SIBLINGS = ['weedjsPost.js', 'physicsHostImpl.js'];
 
@@ -962,7 +962,7 @@ function copySmokeTest() {
     for (const file of fs.readdirSync(testSrcDir)) {
         fs.copyFileSync(path.join(testSrcDir, file), path.join(distDir, file));
     }
-    console.log('   Copied: index.html');
+    console.log('   Copied: index.html, smoke.html');
 }
 
 function main() {
@@ -1046,7 +1046,8 @@ function main() {
     if (buildFileMode) {
         console.log(`   (${FILE_MODE_DIR}/: the file mode, its workers, Box2D and wasm in ${FILE_MODE_DIR}/debug-<hash>/ and ${FILE_MODE_DIR}/prod-<hash>/)`);
     }
-    console.log('   index.html:             Bundle smoke test (?bundle= filename)');
+    console.log('   index.html:             A standalone page: the production bundle as a classic script, a scene in it');
+    console.log('   smoke.html:             Bundle smoke test (?bundle= filename)');
 }
 
 // Windows paths compare case-insensitively: `node d:/...` against a `D:\...`

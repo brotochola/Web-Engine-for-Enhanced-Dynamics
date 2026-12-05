@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * DX-SW, phase 2's bundle rows. Every bundle in dist/ through weed-sw.js, as a deploy without COOP/COEP serves it:
- * dist/index.html?bundle=<file> (BallsScene, Box2D on four threads) with dist/weed-sw.js next to it.
+ * dist/smoke.html?bundle=<file> (BallsScene, Box2D on four threads) with dist/weed-sw.js next to it.
  *
  *   node tests/bench/isolationBundleSmoke.mjs [--headed] [--only weed.bundle.esm.min.js,...] [--output report.json]
  *
@@ -111,7 +111,7 @@ async function runCase(name, fn) {
 
 try {
   for (const bundle of only) {
-    const page = `/dist/index.html?bundle=${bundle}&balls=200`;
+    const page = `/dist/smoke.html?bundle=${bundle}&balls=200`;
     const sw = [`http://127.0.0.1:${plain.port}/dist/weed-sw.js`];
     const player = await newPlayer(browser);
     await runCase(`${bundle} first-visit`, async (checks) => {
