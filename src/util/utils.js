@@ -1740,12 +1740,13 @@ function settleLiveNames(exports, names) {
 function evaluateClassicBlobScript(scriptText, scriptPath, globalContext) {
   const exports = {};
   const names = collectDeclaredNames(scriptText);
+  // `const { Scene, GameObject } = WEED` (the guide's line) repeats wrapper parameters: as a var it may.
   let body =
     `var window = globalContext.window || globalContext;\n` +
     `var self = globalContext.self || globalContext;\n` +
     `var globalThis = globalContext.globalThis || globalContext;\n` +
     liveNamesPrologue(names) +
-    scriptText;
+    scriptText.replace(BLOB_WEED_DESTRUCTURE, 'var$1');
   const inWorker = typeof window === 'undefined';
   // No import or export, yet a module: an inline <script type="module"> may await at its top level.
   const topLevelAwait = inWorker && /\bawait\b/.test(scriptText);
