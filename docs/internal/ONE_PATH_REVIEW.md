@@ -409,8 +409,15 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
    **Done so far (2026-12-05):** COMPLETE (397a101b); both keys (428688ba, the owner's OK the same day); pre-render's
    split, indexed and 15-float sprite packs (ced76744: a keyed frame its kernel declines goes with no rows,
    GPU_FLAG_KEYED_DECLINED, and Pixi's keyed batch keeps the frame before; pre-render's painter stays, the keyed pack
-   takes its order). **Next:** Pixi's own split and plain sprite uploads (InstancedSpriteBatch `_uploadSplit`'s tail,
-   `upload`'s plain pack): no batch of a real scene reaches them (the entities and the custom layers are keyed, the
-   glows follow or are never fed, the sun casters take rows through commitInstances / commitKeyedCasterRows); then the
-   kernels with no caller in C, the wasm rebuilt (indexed, diff, split G-buffer; then split and plain), with their
-   client wrappers, tests and the ASan harness's cases; the pose-stream form after item 4.
+   takes its order); the gpuPack kernels that lost their callers with it (indexed scatter, indexed diff, split
+   G-buffer: b7fad8ef, merged db889983; engine.wasm 466 277 -> 455 070 bytes); Pixi's split upload without keys and
+   the opaque pass's pose kind, which drew only those frames (a split batch draws its own keyed frames or its keyed
+   owner's, else nothing, said once; the opaque pass is built from the keyed programs alone, so no pose texture, pose
+   copy step or split opaque programs; the keyed tests check against gpuPackJs.mjs's packSplitRows). Every real scene's
+   entity batch is keyed in both pack modes (sceneSharedBuffers lays out Pixi's rows and keyed regions whenever
+   packGpuSprites is 'pixi' or 'preRender', its only values), so none of this was reachable outside the tests.
+   **Next:** the split kernel (pack_sprites_split, its scatter, packSplitRowsWasm), now without a caller; opaquePass.js's
+   pose-kind helpers (buildOpaqueRows, opaqueVertex, opaqueVertexWgsl, opaquePoseTextureRows, OPAQUE_ROW_FLOATS) and
+   instancedSpriteOpaqueGpuProgram's split layout; the split program on keyed batches (`shader`, its twins, the split
+   geometry and the static stream: about 44 bytes a sprite on the CPU and twice on the GPU, never drawn); Pixi's plain
+   sprite upload (`upload`'s pack, `_packBatch`); the pose-stream form after item 4.
