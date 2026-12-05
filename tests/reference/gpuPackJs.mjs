@@ -1,7 +1,7 @@
 // The JS instanced-row packers gpuPack.wasm replaced (E-76 W9, W9b, W9d, W9e, E-82b; close-out group B), as they were in
 // src/render/gpuQueueLayout.js and InstancedSpriteBatch: packInstancedRows (every call: world and screen space, type
-// filters, casters; N-271: without the pixel snap, which the sprite vertex shaders do now), packSplitRows and
-// splitInterleavedRows (the two streams of a split batch). The kernel's parity tests and the pack benches compare with
+// filters, casters; N-271: without the pixel snap, which the sprite vertex shaders do now) and packSplitRows (the two
+// streams of a split batch; its kernel went in DX-ONEPATH step 3, the keyed packs compare with it). The kernels' parity tests and the pack benches compare with
 // them; installBatchPackJs gives a batch its JS packing back (every upload in JS, as a batch without a kernel packed before).
 import {
   GPU_CASTER_FLOATS,
@@ -231,7 +231,7 @@ export function packInstancedRows(q, ctx, dst, dstU32, floatsPer, capacity, shad
  * E-82b: packInstancedRows' sprite fast path (world space, no pixel snap, no type filter) into two streams:
  * each row's pose into `pose` (GPU_POSE_FLOATS a row) and, unless `stat` is null, its statics into `stat`
  * (GPU_STATIC_FLOATS a row). The values are the 15-float row's. Returns -1 for any other call; the
- * caller packs 15-float rows and splits them (splitInterleavedRows).
+ * caller packs 15-float rows and splits them.
  * @returns {number} instances written, or -1
  */
 export function packSplitRows(q, ctx, pose, stat, statU32, capacity) {
@@ -317,48 +317,6 @@ export function packSplitRows(q, ctx, pose, stat, statU32, capacity) {
   }
   ctx.particleCount = particles;
   return out;
-}
-
-/**
- * E-82b: n 15-float sprite rows from `src` into the two streams of packSplitRows (the statics unless `stat`
- * is null). The tint word moves as bits.
- */
-export function splitInterleavedRows(src, srcU32, n, pose, stat, statU32) {
-  const rows = n | 0;
-  let s = 0;
-  let p = 0;
-  if (stat === null) {
-    for (let k = 0; k < rows; k++) {
-      pose[p] = src[s];
-      pose[p + 1] = src[s + 1];
-      pose[p + 2] = src[s + 6];
-      pose[p + 3] = src[s + 7];
-      s += GPU_SPRITE_FLOATS;
-      p += GPU_POSE_FLOATS;
-    }
-    return;
-  }
-  let t = 0;
-  for (let k = 0; k < rows; k++) {
-    pose[p] = src[s];
-    pose[p + 1] = src[s + 1];
-    pose[p + 2] = src[s + 6];
-    pose[p + 3] = src[s + 7];
-    stat[t] = src[s + 2];
-    stat[t + 1] = src[s + 3];
-    stat[t + 2] = src[s + 4];
-    stat[t + 3] = src[s + 5];
-    stat[t + 4] = src[s + 8];
-    statU32[t + 5] = srcU32[s + 9];
-    stat[t + 6] = src[s + 10];
-    stat[t + 7] = src[s + 11];
-    stat[t + 8] = src[s + 12];
-    stat[t + 9] = src[s + 13];
-    stat[t + 10] = src[s + 14];
-    s += GPU_SPRITE_FLOATS;
-    p += GPU_POSE_FLOATS;
-    t += GPU_STATIC_FLOATS;
-  }
 }
 
 /** A batch's upload in JS: packInstancedRows into its own arrays (a split batch: its own, keyed). */

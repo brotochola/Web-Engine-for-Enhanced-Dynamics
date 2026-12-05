@@ -4,7 +4,8 @@
  * sprite rows' keys are entities of 42 600, ascending in the queue's order; 200 rows without a key; a twentieth of the
  * sprites change a static every frame, E-177 step 0), through gpuPack.wasm on one shared memory, as Pixi packs it (a
  * gather: Pixi's binding has no inverse, W9c):
- *   - split: today's frame, pack_sprites_split: the pose and the statics in draw order (60 bytes a sprite);
+ *   - split: the old frame (pack_sprites_split, gone in DX-ONEPATH step 3): not timed, only its pose stream, from the JS
+ *            oracle packSplitRows, as the keyed pose stream's check;
  *   - keyed: E-177's, pack_sprites_keyed (gathering in the painter's order): the pose and the slot pair in draw order (24 bytes a sprite), the statics
  *            compared with the key table and the changed ones listed as updates (64 bytes each).
  *   - keyedScatter: E-193's, the same through the inverse of the painter's list (the queue read in order), where the
@@ -43,12 +44,13 @@
  *     [--marked [texture]] [--particles 0] [--gbuf [bands]] [--evict 0] [--frames 61] [--output path]
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/gpuPackKeyedMicrobench.mjs --args '{"order":"random"}'
  *
- * Reports the median ms of a pack, a checksum of the pose stream (the same on both cases) and the keyed case's updates
+ * Reports the median ms of a pack, a checksum of the pose stream (the same on every case) and the keyed case's updates
  * a frame. Browser-safe (chromeKernel.mjs runs `run`); the Node helpers load only from the command line.
  */
 import { GPU_INDEXED_SLOT_FLOATS, GPU_POSE_FLOATS, GPU_SPACE_WORLD, GPU_STATIC_FLOATS, makePackContext } from '../../src/render/gpuQueueLayout.js';
 import * as client from '../../src/render/gpuPackClient.js';
 import { writeGbufWords } from '../../src/render/gbufWord.js';
+import { packSplitRows } from '../reference/gpuPackJs.mjs';
 
 const KEY_NONE = 0xffffffff;
 const KEY_CHANGED = 0x80000000;
@@ -264,10 +266,11 @@ export async function run({
       if (s.rng() < 1 / 3) s.q.alpha[i] = s.rng();
     }
   };
-  const split = () => client.packSplitRowsWasm(s.b, s.q, ctx(), s.splitPose, s.splitStat, rows);
   const cases = {};
-  if (split() !== rows) throw new Error('the split pack did not take the frame');
-  cases.split = { ms: framesMs(change, split, frames), check: poseSum(s.splitPose, rows) };
+  // The pose stream the keyed packs must write (the poses do not change from frame to frame: the frames change textures).
+  const splitStatU32 = new Uint32Array(s.splitStat.buffer, s.splitStat.byteOffset, s.splitStat.length);
+  if (packSplitRows(s.q, ctx(), s.splitPose, s.splitStat, splitStatU32, rows) !== rows) throw new Error('the oracle did not take the frame');
+  const splitCheck = poseSum(s.splitPose, rows);
   if (client.packKeyedRowsWasm && s.b.spritesKeyed) {
     const keyed = {
       tableByte: s.keyTable.byteOffset, stampByte: s.stamps.byteOffset, keyBase: entities, epoch: 0,
@@ -301,13 +304,13 @@ export async function run({
       ms: framesMs(change, pack, frames), check: poseSum(s.pose, rows), updatesPerFrame: updates / calls,
       texUpdatesPerFrame: texUpdates / calls,
     };
-    if (cases.keyed.check !== cases.split.check) throw new Error('the keyed pose stream is not the split one');
+    if (cases.keyed.check !== splitCheck) throw new Error('the keyed pose stream is not the split one');
     if (scatterB.spritesKeyedScatter) {
       s.b = scatterB;
       updates = 0;
       calls = 0;
       cases.keyedScatter = { ms: framesMs(change, pack, frames), check: poseSum(s.pose, rows), updatesPerFrame: updates / calls };
-      if (cases.keyedScatter.check !== cases.split.check) throw new Error('the keyed scatter pose stream is not the split one');
+      if (cases.keyedScatter.check !== splitCheck) throw new Error('the keyed scatter pose stream is not the split one');
     }
     s.b = scatterB;
     if (gbuf) {

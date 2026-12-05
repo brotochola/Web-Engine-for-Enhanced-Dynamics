@@ -8,8 +8,9 @@ import {
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS,
   bindGpuPack, keyedMarksBytes, packKeyedCastersScanWasm, packKeyedCastersWasm,
-  packKeyedRowsByRowWasm as packByRowHeld, packKeyedRowsWasm as packHeld, packSplitRowsWasm, resetKeyedHeld,
+  packKeyedRowsByRowWasm as packByRowHeld, packKeyedRowsWasm as packHeld, resetKeyedHeld,
 } from '../../src/render/gpuPackClient.js';
+import { packSplitRows } from '../reference/gpuPackJs.mjs';
 import { compactShadowCasterIndices } from '../../src/render/gpuShadowCasters.js';
 
 // E-492: the pack compares each row it would send with the held words (what the renderer's statics hold) and sends only
@@ -21,6 +22,10 @@ const fromUnknown = (pack) => (b, q, ctx, at, slots, keyed, cap) => {
 };
 const packKeyedRowsWasm = fromUnknown(packHeld);
 const packKeyedRowsByRowWasm = fromUnknown(packByRowHeld);
+
+// The two-stream pack the keyed pack is compared with: the JS oracle (the split kernel it was the oracle of went in
+// DX-ONEPATH step 3). Returns the rows written, -1 where the oracle declines the call.
+const packSplit = (q, ctx, pose, stat, cap) => packSplitRows(q, ctx, pose, stat, new Uint32Array(stat.buffer, stat.byteOffset, stat.length), cap);
 
 // E-177: the keyed pack writes, for each draw slot, the pose the split pack writes there and the slot pair (the row's
 // key, its entity without the changed bit, or for a row without one the slot past the entities, and the depth the split
@@ -164,7 +169,7 @@ const markRowsOf = (s) => (typeof s.q.count === 'number' && s.q.count < s.keyed.
 
 function checkPack(s, label, opts, cap) {
   const splitCtx = makePackContext(s.q, opts, cap, {});
-  const n = packSplitRowsWasm(s.b, s.q, splitCtx, s.splitPose, s.splitStat, cap);
+  const n = packSplit(s.q, splitCtx, s.splitPose, s.splitStat, cap);
   assert.ok(n > 0, `${label}: the split pack ran`);
   s.pose.fill(-7);
   s.slots.fill(-7);
@@ -470,7 +475,7 @@ test('pack_casters_keyed_scan_xy writes the scan\'s rows, their x and y, and the
 // then the texture words (the renderer's order). heldFrame is that rule in JavaScript, from the split pack's statics, in
 // the order the pack reads the rows (E-193, sendOrder).
 function heldFrame(s, opts, cap, texOn, held) {
-  const n = packSplitRowsWasm(s.b, s.q, makePackContext(s.q, opts, cap, {}), s.splitPose, s.splitStat, cap);
+  const n = packSplit(s.q, makePackContext(s.q, opts, cap, {}), s.splitPose, s.splitStat, cap);
   const ss = words(s.splitStat, n * GPU_STATIC_FLOATS);
   const ups = [];
   const texs = [];

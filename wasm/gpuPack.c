@@ -1,9 +1,7 @@
 /* The instanced-row pack (E-76 W9): packInstancedRows (src/render/gpuQueueLayout.js) on its two fast
-   paths, world space, no pixel snap, no type filter: sprite rows (15 floats) and caster rows (22), and
-   sprite rows split into a pose stream and a static stream (E-82b, packSplitRows). Its slow path too (close-out
+   paths, world space, no pixel snap, no type filter: sprite rows (15 floats) and caster rows (22). Its slow path too (close-out
    group B): pack_sprites_general and pack_casters_general take a type filter, screen space (with the camera's turn)
    and pixel snap, from a block of doubles the client writes.
-   E-444: pre-render's split and indexed packs with the instances' G-buffer words (the _gbuf exports, gbuf_cols).
    The render-queue columns and the destination are byte offsets into the imported shared memory, the
    columns through a table written once per queue (src/render/gpuPackClient.js). Arithmetic as JS
    does it: alpha clamped and rounded in double, depth and the tile-offset scale in double, each
@@ -156,192 +154,30 @@ INLINE uint32_t pack_scatter(const uint32_t *t, uint32_t indices, uint32_t count
   return n;
 }
 
-/* E-82b. A plain sprite's row in two streams: the pose (x, y, rotC, rotS), written every frame, and the
-   statics (scale, anchor, depth, packed tint, texture, tile terms, in E-82's static order:
-   instancedSpriteBatch.js POSE_STATIC_FLOATS), written only when they changed. The values are
-   sprite_row's. */
+/* E-82b. A plain sprite's pose (x, y, rotC, rotS), written every frame. The values are sprite_row's. */
 #define POSE_FLOATS 4
-#define STATIC_FLOATS 11
 
-/* The G-buffer words (E-387's keyed pack, E-444's split and indexed packs): with withGbuf (a constant, so each form is a
+/* The G-buffer words (E-387's keyed pack): with withGbuf (a constant, so each form is a
    copy), each drawn instance's words at its draw slot, as gbufWord.js writeGbufWords makes them: GBUF_FLOATS floats, the
    word and the zIndex band. The word is the entity's id in the G-buffer ((e % 65535) + 1), its SpriteRenderer.gbufFlags'
    6 bits << 16 and its ShadowCaster.selfShadow's 2 bits << 22 (none at or past the selfShadow column's length): an
    integer under 2^24, so an exact float. A row that is no entity has the word 0: for the keyed pack, which reads the
    entity from the key column, KEY_NONE or a key at or past the entity count (a decoration's, a LiquidFun particle's, one
-   past keyBase); for pre-render's packs, gbuf_cols'. The band, with withBands (the painter orders zIndex first), counts
+   past keyBase). The band, with withBands (the painter orders zIndex first), counts
    the zIndex changes along the draw order up to GBUF_MAX_BANDS - 1, a row that is no entity at zIndex 0; 0 without. The
    block at G, GB_WORDS u32: the words' destination, the gbufFlags column, the selfShadow column (0: none) and its length,
-   the zIndex column (0: no bands), the entity count; E-444: then the collector's row types (u8) and entities (i32) by
-   queue row, which pre-render's split and indexed packs read the entities from instead of the key column (gbuf_cols).
-   The keyed pack does not read those two. N-273: then DecorationComponent.owner (u32, an entity + 1; 0: none) and its
-   length, for the collector's decoration rows (gbuf_row_word). */
-enum { GB_DST, GB_FLAGS, GB_SELF, GB_SELF_N, GB_ZINDEX, GB_ENTITIES, GB_ROW_TYPE, GB_ROW_ENTITY, GB_DECO_OWNER, GB_DECO_N,
-       GB_OWNER_Y, GB_WORDS };
+   the zIndex column (0: no bands), the entity count. */
+enum { GB_DST, GB_FLAGS, GB_SELF, GB_SELF_N, GB_ZINDEX, GB_ENTITIES, GB_WORDS };
 #define GBUF_FLOATS 3
 /* N-275: the words' third float for a row on its own foot (gbufWord.js GBUF_FOOT_NONE). */
 #define GBUF_FOOT_NONE (-0x1p100f)
 #define GBUF_MAX_BANDS 8
-
-/* E-444: the columns of pre-render's G-buffer words, from the block at G. Pre-render's frame (writeGbufWords with the
-   collector's columns): queue row i is an entity's sprite when its row type is 0, its entity the collector's; a row of
-   another type, or whose entity is at or past the entity count (none, in a frame whose queue rows are the collector's),
-   has the word 0 and zIndex 0. */
-typedef struct {
-  float *dst;
-  const uint8_t *flags, *self, *rowType;
-  const int32_t *rowEntity;
-  const int16_t *z;
-  const uint32_t *decoOwner;
-  const float *ownerY;
-  uint32_t selfN, entities, decoN;
-} GbufCols;
-
-INLINE void gbuf_cols(const uint32_t *G, GbufCols *c, const int withBands) {
-  c->dst = (float *)(uintptr_t)G[GB_DST];
-  c->flags = (const uint8_t *)(uintptr_t)G[GB_FLAGS];
-  c->self = (const uint8_t *)(uintptr_t)G[GB_SELF];
-  c->selfN = c->self ? G[GB_SELF_N] : 0;
-  c->z = withBands ? (const int16_t *)(uintptr_t)G[GB_ZINDEX] : 0;
-  c->entities = G[GB_ENTITIES];
-  c->rowType = (const uint8_t *)(uintptr_t)G[GB_ROW_TYPE];
-  c->rowEntity = (const int32_t *)(uintptr_t)G[GB_ROW_ENTITY];
-  c->decoOwner = (const uint32_t *)(uintptr_t)G[GB_DECO_OWNER];
-  c->decoN = c->decoOwner ? G[GB_DECO_N] : 0;
-  c->ownerY = (const float *)(uintptr_t)G[GB_OWNER_Y];
-}
-
-/* N-275: queue row i's foot, the words' third float: an owned decoration row's owner's Transform y (the block's GB_OWNER_Y,
-   0: none), GBUF_FOOT_NONE for any other row. */
-INLINE float gbuf_row_foot(const GbufCols *c, uint32_t i) {
-  if (c->rowType[i] != 2 || !c->ownerY) return GBUF_FOOT_NONE;
-  const uint32_t d = (uint32_t)c->rowEntity[i];
-  const uint32_t owner = d < c->decoN ? c->decoOwner[d] : 0u;
-  return owner != 0u && owner <= c->entities ? c->ownerY[owner - 1u] : GBUF_FOOT_NONE;
-}
-
-/* Queue row i's word; with withBands its entity's zIndex in *z (left as it is for a row that is no entity). */
-INLINE uint32_t gbuf_row_word(const GbufCols *c, uint32_t i, int32_t *z, const int withBands) {
-  if (c->rowType[i] != 0) {
-    /* N-273: a decoration with an owner (a house's wall) carries the owner's id, its other bits 0, zIndex as none. */
-    if (c->rowType[i] != 2) return 0;
-    const uint32_t d = (uint32_t)c->rowEntity[i];
-    const uint32_t owner = d < c->decoN ? c->decoOwner[d] : 0u;
-    return owner != 0u && owner <= c->entities ? (owner - 1u) % 65535u + 1u : 0u;
-  }
-  const uint32_t e = (uint32_t)c->rowEntity[i];
-  if (e >= c->entities) return 0;
-  if (withBands) *z = c->z[e];
-  return e % 65535u + 1u + ((uint32_t)(c->flags[e] & 63u) << 16) + (e < c->selfN ? (uint32_t)(c->self[e] & 3u) << 22 : 0u);
-}
-
-/* The band along the draw order: a zIndex unlike the one before moves it on, up to GBUF_MAX_BANDS - 1. */
-INLINE void gbuf_band(int32_t z, int32_t *lastZ, uint32_t *band) {
-  if (z != *lastZ) {
-    if (*lastZ != -32769 && *band < GBUF_MAX_BANDS - 1) (*band)++;
-    *lastZ = z;
-  }
-}
-
-/* A scatter visits the rows in the queue's order, not the draw order: it leaves each slot's zIndex in its band float
-   (an int16, an exact float), and this pass over the slots in draw order makes the bands of them. */
-INLINE void gbuf_bands_from_z(float *dst, uint32_t n) {
-  uint32_t band = 0;
-  int32_t lastZ = -32769;
-  for (uint32_t k = 0; k < n; k++) {
-    gbuf_band((int32_t)dst[k * GBUF_FLOATS + 1], &lastZ, &band);
-    dst[k * GBUF_FLOATS + 1] = (float)(int32_t)band;
-  }
-}
 
 INLINE void sprite_pose(const uint32_t *t, uint32_t i, float *d) {
   d[0] = F32(t, COL_X)[i];
   d[1] = F32(t, COL_Y)[i];
   d[2] = F32(t, COL_ROT_C)[i];
   d[3] = F32(t, COL_ROT_S)[i];
-}
-
-INLINE void sprite_static(const uint32_t *t, uint32_t i, float *d, double depth) {
-  d[0] = F32(t, COL_SCALE_X)[i];
-  d[1] = F32(t, COL_SCALE_Y)[i];
-  d[2] = F32(t, COL_ANCHOR_X)[i];
-  d[3] = F32(t, COL_ANCHOR_Y)[i];
-  d[4] = (float)depth;
-  ((uint32_t *)d)[5] = packed_tint((double)F32(t, COL_ALPHA)[i], ((const uint32_t *)(uintptr_t)t[COL_TINT])[i]);
-  d[6] = (float)U16(t, COL_TEXTURE)[i];
-  d[7] = F32(t, COL_TILE_MUL_X)[i];
-  d[8] = F32(t, COL_TILE_MUL_Y)[i];
-  d[9] = (float)((double)U32(t, COL_TILE_OFF_U)[i] * TILE_OFF_SCALE);
-  d[10] = (float)((double)U32(t, COL_TILE_OFF_V)[i] * TILE_OFF_SCALE);
-}
-
-/* pack() for the two streams; statics 0 writes the pose alone. E-444: withGbuf and withBands (constants, so each form is
-   a copy) also write each slot's G-buffer words from the block at G (gbuf_cols), the bands along the draw order. */
-INLINE uint32_t pack_split(const uint32_t *t, uint32_t indices, uint32_t count, uint32_t cap, double invDepthDenom,
-                           float *pose, float *stat, uint32_t typeByte, uint32_t *particles, int statics,
-                           const uint32_t *G, const int withGbuf, const int withBands) {
-  const uint8_t *type = (const uint8_t *)(uintptr_t)typeByte;
-  const uint32_t *idx = (const uint32_t *)(uintptr_t)indices;
-  const uint32_t n = count < cap ? count : cap;
-  GbufCols gc;
-  if (withGbuf) gbuf_cols(G, &gc, withBands);
-  uint32_t band = 0;
-  int32_t lastZ = -32769;
-  uint32_t p = 0;
-  for (uint32_t k = 0; k < n; k++) {
-    const uint32_t i = indices ? idx[k] : k;
-    if (type) p += type[i] == 1;
-    sprite_pose(t, i, pose + k * POSE_FLOATS);
-    if (statics) sprite_static(t, i, stat + k * STATIC_FLOATS, 1.0 - (double)(k + 1) * invDepthDenom);
-    if (withGbuf) {
-      int32_t z = 0;
-      const uint32_t word = gbuf_row_word(&gc, i, &z, withBands);
-      if (withBands) gbuf_band(z, &lastZ, &band);
-      gc.dst[k * GBUF_FLOATS] = (float)(int32_t)word;
-      gc.dst[k * GBUF_FLOATS + 1] = (float)(int32_t)band;
-      gc.dst[k * GBUF_FLOATS + 2] = gbuf_row_foot(&gc, i);
-    }
-  }
-  *particles = p;
-  return n;
-}
-
-/* pack_scatter() for the two streams, with both always: a listed frame's order may have moved, so its
-   statics are never known to be current. E-444: withGbuf and withBands as pack_split's, the bands made after the
-   scatter (gbuf_bands_from_z). */
-INLINE uint32_t pack_split_scatter(const uint32_t *t, uint32_t indices, uint32_t count, uint32_t cap,
-                                   double invDepthDenom, float *pose, float *stat, uint32_t typeByte,
-                                   uint32_t *particles, uint32_t invByte, uint32_t rowCount, const uint32_t *G,
-                                   const int withGbuf, const int withBands) {
-  const uint8_t *type = (const uint8_t *)(uintptr_t)typeByte;
-  const uint32_t *idx = (const uint32_t *)(uintptr_t)indices;
-  uint32_t *inv = (uint32_t *)(uintptr_t)invByte;
-  const uint32_t n = count < cap ? count : cap;
-  for (uint32_t i = 0; i < rowCount; i++) inv[i] = 0xffffffffu;
-  for (uint32_t k = 0; k < n; k++) {
-    const uint32_t r = idx[k];
-    if (r >= rowCount || inv[r] != 0xffffffffu) return 0xffffffffu;
-    inv[r] = k;
-  }
-  GbufCols gc;
-  if (withGbuf) gbuf_cols(G, &gc, withBands);
-  uint32_t p = 0;
-  for (uint32_t i = 0; i < rowCount; i++) {
-    const uint32_t k = inv[i];
-    if (k == 0xffffffffu) continue;
-    if (type) p += type[i] == 1;
-    sprite_pose(t, i, pose + k * POSE_FLOATS);
-    sprite_static(t, i, stat + k * STATIC_FLOATS, 1.0 - (double)(k + 1) * invDepthDenom);
-    if (withGbuf) {
-      int32_t z = 0;
-      gc.dst[k * GBUF_FLOATS] = (float)(int32_t)gbuf_row_word(&gc, i, &z, withBands);
-      gc.dst[k * GBUF_FLOATS + 1] = (float)z;
-      gc.dst[k * GBUF_FLOATS + 2] = gbuf_row_foot(&gc, i);
-    }
-  }
-  if (withBands) gbuf_bands_from_z(gc.dst, n);
-  *particles = p;
-  return n;
 }
 
 /* E-186: a slot is its statics row alone. Every batch that reads the slot stream draws without a depth test, so the
@@ -354,8 +190,8 @@ INLINE uint32_t pack_split_scatter(const uint32_t *t, uint32_t indices, uint32_t
    found its statics changed since the emit before (preRenderEmit.c), so the renderer's copy needs them; the pass reads
    nothing per key. A row without one (KEY_NONE, or a key at or past keyBase) takes keyBase + its draw slot and always
    sends its statics.
-   What goes up is the indexed frame's statics (12 floats: sprite_static's 11, their depth term 0, and a zero), as an
-   update of KEYED_ROW_WORDS u32 (the statics, then the key). results[0] is 0 (the split packs' particle count; N-414:
+   What goes up is the indexed frame's statics (12 floats: the 11 statics of a sprite row, their depth term 0, and a zero), as an
+   update of KEYED_ROW_WORDS u32 (the statics, then the key). results[0] is 0 (the old split packs' particle count; N-414:
    the keyed pack's went with E-191's shadow terms), results[1] the update count. E-189: a key with KEY_TEX_ONLY too changed its texture alone (an animation's frame): with texUpdates it
    goes up as a texture update of KEYED_TEX_WORDS (its row, then the texture as the float bits the statics hold), the
    count at results[2]; without, as an update like any other.
@@ -381,7 +217,7 @@ INLINE uint32_t pack_split_scatter(const uint32_t *t, uint32_t indices, uint32_t
 #define KEY_CHANGED 0x80000000u
 #define KEY_TEX_ONLY 0x40000000u
 #define KEY_FLAGS (KEY_CHANGED | KEY_TEX_ONLY)
-/* E-514: the word of an indexed statics row that holds its texture (sprite_static's d[6]); E-492: a keyed update's too. */
+/* E-514: the word of an indexed statics row that holds its texture (a sprite row's static d[6]); E-492: a keyed update's too. */
 #define INDEXED_TEX_WORD 6
 /* DX-GPUANIM phase 4: the word of a statics row that holds a record's start (the indexed rows' depth term, 0). */
 #define INDEXED_START_WORD 4
@@ -395,8 +231,7 @@ INLINE uint32_t statics_diff(const v128_t s0, const v128_t s1, const v128_t s2, 
   return m0 | (m1 << 4) | (m2 << 8);
 }
 
-/* E-387: with withGbuf, each drawn instance's G-buffer words from the key column and the block at G (GB_*, defined with
-   the split pack above, whose E-444 forms write the same words from the collector's columns). E-455: results[3] says
+/* E-387: with withGbuf, each drawn instance's G-buffer words from the key column and the block at G (GB_*, defined above). E-455: results[3] says
    whether any slot's words differ from what its place held (the frame before's words, where that frame wrote them
    there too), so the renderer leaves its copy, and the buffers that hold it, as they are when none does. */
 
@@ -443,7 +278,7 @@ INLINE void mark_stale(KeyedSends *c, uint32_t s) {
 
 /* Queue row i's statics for key s (`raw` its key word), sent as E-492 says: nothing where the held words have them all,
    a texture update where its texture word alone differs (with room for them), else an update, which the held words
-   take. sprite_static's words in the indexed order: scale, anchor; the depth term 0, the packed tint, the texture, the
+   take. A sprite row's statics in the indexed order: scale, anchor; the depth term 0, the packed tint, the texture, the
    tile multiplier's x; its y, the tile offsets, and (E-455 step 3) with the words the slot's G-buffer word, in every
    form that has them, so the texture holds each slot's current word whatever form drew it last; else a zero. */
 /* DX-GPUANIM phase 4: row i's words 4 and 6, its record's where it has one (out[0], out[1]), else 0 and its texture's
@@ -848,27 +683,6 @@ uint32_t pack_casters_scatter(uint32_t table, uint32_t indices, uint32_t count, 
                               uint32_t dst, uint32_t typeByte, uint32_t particlesOut, uint32_t invByte, uint32_t rowCount) {
   return pack_scatter((const uint32_t *)(uintptr_t)table, indices, count, cap, invDepthDenom,
                       (float *)(uintptr_t)dst, typeByte, (uint32_t *)(uintptr_t)particlesOut, invByte, rowCount, 1, 0, 0);
-}
-
-/* E-82b: the pose stream at dstPose, and the statics at dstStatic unless it is 0. */
-__attribute__((export_name("pack_sprites_split")))
-uint32_t pack_sprites_split(uint32_t table, uint32_t indices, uint32_t count, uint32_t cap, double invDepthDenom,
-                            uint32_t dstPose, uint32_t dstStatic, uint32_t typeByte, uint32_t particlesOut) {
-  const uint32_t *t = (const uint32_t *)(uintptr_t)table;
-  float *pose = (float *)(uintptr_t)dstPose;
-  float *stat = (float *)(uintptr_t)dstStatic;
-  uint32_t *particles = (uint32_t *)(uintptr_t)particlesOut;
-  if (dstStatic) return pack_split(t, indices, count, cap, invDepthDenom, pose, stat, typeByte, particles, 1, 0, 0, 0);
-  return pack_split(t, indices, count, cap, invDepthDenom, pose, stat, typeByte, particles, 0, 0, 0, 0);
-}
-
-__attribute__((export_name("pack_sprites_split_scatter")))
-uint32_t pack_sprites_split_scatter(uint32_t table, uint32_t indices, uint32_t count, uint32_t cap,
-                                    double invDepthDenom, uint32_t dstPose, uint32_t dstStatic, uint32_t typeByte,
-                                    uint32_t particlesOut, uint32_t invByte, uint32_t rowCount) {
-  return pack_split_scatter((const uint32_t *)(uintptr_t)table, indices, count, cap, invDepthDenom,
-                            (float *)(uintptr_t)dstPose, (float *)(uintptr_t)dstStatic, typeByte,
-                            (uint32_t *)(uintptr_t)particlesOut, invByte, rowCount, 0, 0, 0);
 }
 
 /* E-177: the pose and slot streams at dstPose and dstSlots, the updates at updatesByte (room for cap), the results at

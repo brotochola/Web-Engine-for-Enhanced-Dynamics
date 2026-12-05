@@ -108,7 +108,7 @@ const GENERAL_PARAMS = 16;
 export async function bindGpuPack(memory, layout) {
   const k = await loadWasmKernel('gpuPack', engineWasmUrl, memory, [
     'pack_sprites', 'pack_casters', 'pack_sprites_scatter', 'pack_casters_scatter',
-    'pack_sprites_split', 'pack_sprites_split_scatter', 'pack_sprites_general', 'pack_casters_general',
+    'pack_sprites_general', 'pack_casters_general',
     'pack_sprites_keyed', 'pack_casters_keyed', 'pack_casters_keyed_scan',
     'pack_casters_keyed_scan_xy',
     'pack_sprites_keyed_rows', 'pack_sprites_keyed_gbuf', 'pack_sprites_keyed_rows_gbuf', 'lamp_frames',
@@ -128,9 +128,6 @@ export async function bindGpuPack(memory, layout) {
     // E-394: the caster rows with their sun frames and entities from the sun frames' region (exports of their own).
     castersFramed: k.pack_casters_framed,
     castersScatterFramed: k.pack_casters_scatter_framed,
-    spritesSplit: k.pack_sprites_split,
-    spritesSplitScatter: k.pack_sprites_split_scatter,
-    // E-513, E-515: a nearest atlas's pixel snap on the two-stream packs' poses.
     // E-177: the pose and the statics' key in draw order, the statics that changed as updates of a table by key.
     spritesKeyed: k.pack_sprites_keyed,
     // E-201: the same with each drawn instance's queue row instead of its pose (the shader fetches the pose by row).
@@ -441,40 +438,6 @@ export function packPieceCastersWasm(b, q, ctx, dst, count, capacity) {
   return b.pieceCasters(table, indexByte, n, capacity | 0, dst.byteOffset, typeArr.byteOffset, q.count | 0) >>> 0;
 }
 
-/**
- * E-82b: packSplitRows (gpuQueueLayout.js) through the kernel. Each plain sprite's pose goes into `pose`
- * (POSE_PLAIN_FLOATS a row) and, unless `stat` is null, its statics into `stat` (POSE_STATIC_FLOATS a row).
- * @returns {number} the rows written, or -1 when this call is not one the kernel packs
- */
-export function packSplitRowsWasm(b, q, ctx, pose, stat, capacity) {
-  if (!b || !q || !pose || !ctx) return -1;
-  if (ctx.useScreen || ctx.filterTypes) return -1;
-  if (pose.buffer !== b.buffer || (stat !== null && stat.buffer !== b.buffer)) return -1;
-  const typeArr = ctx.typeArr;
-  if (typeArr && typeArr.buffer !== b.buffer) return -1;
-  const table = tableFor(b, q);
-  if (table < 0) return -1;
-  const count = ctx.scanCount | 0;
-  const indexByte = indexByteFor(b, ctx, count, capacity);
-  if (indexByte < 0) return -1;
-  const depthDenom = ctx.depthDenom || 1;
-  const invDepthDenom = 1 / (depthDenom > 0 ? depthDenom : 1);
-  const typeByte = typeArr ? typeArr.byteOffset : 0;
-  let out = -1;
-  // As above: a long list over most of the queue goes through its inverse (with the statics: a listed
-  // frame's statics are never current).
-  const rows = q.count | 0;
-  if (stat !== null && indexByte && b.inverseByte && count >= SCATTER_MIN_ROWS && count * 2 >= rows && rows <= b.indexCap) {
-    out = b.spritesSplitScatter(table, indexByte, count, capacity | 0, invDepthDenom, pose.byteOffset, stat.byteOffset,
-      typeByte, b.particlesByte, b.inverseByte, rows);
-  }
-  if (out < 0) {
-    out = b.spritesSplit(table, indexByte, count, capacity | 0, invDepthDenom, pose.byteOffset,
-      stat !== null ? stat.byteOffset : 0, typeByte, b.particlesByte);
-  }
-  ctx.particleCount = b.u32[b.particlesByte >> 2];
-  return out;
-}
 
 /** E-177: the words of an update (gpuPack.c KEYED_ROW_WORDS): the statics, then the key. */
 export const GPU_KEYED_ROW_WORDS = 16;
