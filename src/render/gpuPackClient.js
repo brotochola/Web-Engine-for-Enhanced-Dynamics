@@ -438,7 +438,6 @@ export function packPieceCastersWasm(b, q, ctx, dst, count, capacity) {
   return b.pieceCasters(table, indexByte, n, capacity | 0, dst.byteOffset, typeArr.byteOffset, q.count | 0) >>> 0;
 }
 
-
 /** E-177: the words of an update (gpuPack.c KEYED_ROW_WORDS): the statics, then the key. */
 export const GPU_KEYED_ROW_WORDS = 16;
 /** E-177: the word of an update that holds its key. */
