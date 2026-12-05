@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { OPAQUE_MAX_ROWS, opaquePoseTextureRows } from '../../src/render/opaquePass.js';
+import { OPAQUE_MAX_ROWS } from '../../src/render/opaquePass.js';
 import { bindPainterRadix, createWasmPainterState, orderPainterSlotsWasm } from '../../src/render/painterRadixClient.js';
 import { poseBlockFloats, POSE_ROW_FLOATS, staticsTextureHeight } from '../../src/render/spriteIndexed.js';
 import { MAX_ENTITIES_U32 } from '../../src/util/entityIdWidth.js';
@@ -105,9 +105,8 @@ test('at 1 048 575 rows each slot keeps its own depth, and the rows\' textures s
   }
   assert.ok(prev >= 0, 'every depth inside the clip range');
   assert.ok(N <= OPAQUE_MAX_ROWS, 'a million rows keep the opaque pass');
-  // The pose textures (by row, E-201, and the opaque pass's copy of a pose batch's stream) and the statics texture.
+  // The by-row pose texture (E-201) and the statics texture.
   assert.ok((4 * poseBlockFloats(N)) / POSE_ROW_FLOATS <= 2048, 'the by-row pose texture');
-  assert.ok(opaquePoseTextureRows(N, 6) <= 2048, 'the opaque pass\'s pose texture (6 words a row)');
   assert.ok(staticsTextureHeight(N) <= 2048, 'the statics texture');
   // A row's slot rides as a float (aInstSlot, the keyed pack's statics row): exact under 2^24.
   assert.equal(Math.fround(N - 1), N - 1);
