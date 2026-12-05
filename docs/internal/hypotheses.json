@@ -27304,7 +27304,9 @@
         "duplicate frames",
         "repeated sprites"
       ],
-      "records": []
+      "records": [
+        "R-2230"
+      ]
     },
     {
       "id": "N-483",
@@ -47926,6 +47928,15 @@
         "043cf4e8",
         "394dfe87"
       ]
+    },
+    {
+      "id": "R-2230",
+      "date": "2026-12-05",
+      "time": "17:34",
+      "timeFrom": "recorded",
+      "title": "Premise count over the 81 .lpc fixtures: exact dedup -4.65 % area (-12.7 % frames), all across characters; mirrors -19.8 %",
+      "verdict": "screened",
+      "text": "Premise count over the .lpc fixtures (81 characters: tests/fixtures/lpc/rati.lpc and crowd/m01..m40, w01..w40, the\nframes `lpcPieceAsset(...).rectSprites` packs), the trim rule of `getTrimBoundsInPixels` (alpha > 0, padding 2: a frame\ncosts (w+2)(h+2) texels), identity = SHA-1 of the trimmed RGBA with alpha-0 texels as 0 (no byte confirm). No packer run.\n\n- All 81: 134 056 frames, 60.65 M padded texels. Exact dedup: 116 972 distinct frames, 57.83 M: **-12.7 % frames,\n  -4.65 % area**. Requiring the normal and height maps to match too: 122 086 frames, 58.47 M.\n- Within one character nothing repeats (distinct = total in every file): the saving is all across characters, and grows\n  slowly with them (2 chars 1.2 %, 10 3.2 %, 20 3.6 %, 38 4.0 %, 60 4.6 % of area).\n- What repeats: the weapon art (m16, ak47, shotgun, pistol, revolver, baton rotations: 6 690 of 6 692 weapon frames\n  shared, 108 of the top 400 pictures by 80-81 characters) and the revolver smear frames (40-41, one per sex). Bodies,\n  heads, clothes and seams are each character's own colours, so almost never identical.\n- **Mirrored duplicates** (a frame equal to another flipped left-right), on top of exact: 97 617 frames (-27 %),\n  48.66 M (**-19.8 % area**); within one character alone -15.9 %. The bigger lever, and mostly inside a character (left vs\n  right views); it needs the flip bit per frame the plan's \"Later\" files as its own row.\n- Kinds per 8192² atlas by area (about 80 % fill, from the baked v20/v38 atlases): about 71 now, 75 with exact dedup, 89\n  with mirrors; but the binding limit there is the 16-bit frame ids (65 535: about 39 kinds at 1 655 frames each, the\n  scene says 38), which exact dedup with a slot per frame does not move. One slot per picture: about 45 kinds; with\n  mirrors about 54.\n- Same alpha mask regardless of colour: 39 367 distinct (-61 % area): tint/palette at draw time, not dedup; a pointer.\n\nNot counted: the demos' sheet configs other than .lpc and D:\\weed-games (the plan's other cases: tile sets, recoloured\nor re-exported sheets). Script: count.mjs in the session scratchpad (imports decodeLpc and lpcPieceAsset; ~15 s).\n\nVerdict: screened. Exact dedup buys 4.6 % of the LPC crowd's atlas and no frame-id room; mirrors and one slot per\npicture are what would raise the crowd's kinds, so the row waits for the owner's call on which of them to build."
     }
   ],
   "leads": [
