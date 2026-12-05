@@ -392,10 +392,19 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
 3. ~~**Piece roots on custom layers**~~ (done, 899aadce; tools 1e97cc53, d52e55e1): a keyed layer's emit leaves roots
    as one row (held back on the same terms), pre-render sums their instances into the keyed header's LAYER_ROOTS0/1, and
    the layer's follower expands them in the pieces form; 0 px on WebGL, WebGPU and `?pack=preRender`, 0 jumps on film.
-4. **The sun's remaining CPU reasons:** `_casterKindsOn` (sunKind / orient / opacity / baseRadius) and `_shadowFramesOn`
-   (N-188) send full sun rows and, with pieces, expand roots on the CPU; keyed caster rows need those values by key
-   (rarely changing: marks, not every frame; not in every sprite's statics row). The back-off `_pieceCastMissed` has no
-   other trigger once the sprite + piece character load error holds (step1d).
+4. ~~**The sun's remaining CPU reasons**~~ (done, b0e94598; tool 6ffd7864; R-2233): `_casterKindsOn` (sunKind / orient /
+   opacity / baseRadius) and `_shadowFramesOn` (N-188) no longer send full sun rows or expand roots on the CPU. The
+   keyed caster scan works out each caster's record (DX-CASTER's code, its own frame with f16 scale and anchor, the
+   corrected base), holds it by entity and lists the ones that moved since the frame Pixi last took (keyed header
+   WAYS_DRAWN); Pixi keeps them by key (casterWays.js: a texture on WebGL, a storage buffer on WebGPU) and the keyed sun
+   and lamp programs read them before the frame table; piece roots ignore them. The records are worked out only while
+   the 30-frame kinds and frames scan finds a caster asking, or while held records still go back to the default
+   (CW_DEFAULTS): Predator runs the plain scan (0.10 ms at 22 829 rows); a scene where casters ask pays 0.26 ms there.
+   `_pieceCastMissed` and GPU_FLAG_CASTER_OWN are gone; a root frame whose rows went full (a caster without a key)
+   keeps the last shadows and says so once. Pictures 0 px / 0 texels against main on both backends (dxCaptureScene,
+   flippedTreesSunScene with lamps and the new `?ways=1`, lpcCrowd `?lit=1`); films with no new jumps.
+   **4b, left:** the full rows' JS passes (computeCasterCodes, the frames a light sees) for maps not drawing keyed rows
+   (LIVE 0) and casters without a key; they go into the kernel or go with those paths.
 5. ~~**A sitting on step 2**~~ (done, R-2227; base bf3505f5, hyp a5911fc8, 2 pairs): Predator neutral on the GTX 1650
    and the Radeon; customLayerStress `?rt=1` Pixi 3.13 -> 1.74 ms (-43 %), pre-render 7.67 -> 7.08; lpcCrowd `?lit=1`
    pre-render 3.07 -> 2.71, Pixi 2.80 -> 2.60; glowStress `?glowMode=add` a tie for Pixi. **Found, not chased:** logic's
@@ -441,4 +450,5 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
    1.61 -> 1.18) and the Radeon (4 pairs: pre-render 1.84 -> 1.88, noise), customLayerStress, lpcCrowd, glowStress.
    **Merged to main** (09f357e8, 2026-12-05) with DX-NOBUILD: release notes in NEXT_RELEASE.md (41954496), bundles
    rebuilt (1c51488a; test:bundle and test:node:bundle green).
-   **Next:** item 4 (the sun's caster values by key), then the pose-stream form with the plain upload above.
+   **Next:** item 4 done (2026-12-05, R-2233); 4b (the full rows' JS passes), then the pose-stream form with the plain
+   upload above.
