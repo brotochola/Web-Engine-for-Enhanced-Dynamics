@@ -92,7 +92,7 @@ import { Layer } from '../core/layer.js';
 import { createViews as createRenderQueueViews, createRenderQueueCameraViews } from '../render/renderQueueLayout.js';
 import {
     bindGpuPack, lampFramesWasm, packInstancedRowsWasm, packKeyedAllByRowWasm, packKeyedAllWasm, packKeyedCastersScanWasm, packPieceCastersWasm,
-    KEYED_SUN_CONTACT, KEYED_SUN_DEFER, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEETS, KEYED_SUN_SHEET_WORDS,
+    CASTER_WAYS, KEYED_SUN_CONTACT, KEYED_SUN_DEFER, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEETS, KEYED_SUN_SHEET_WORDS,
     KEYED_SUN_SOLID, KEYED_SUN_TABLE, KEYED_SUN_UNIFORM,
 } from '../render/gpuPackClient.js';
 import { bindPainterRadix, createWasmPainterState, painterSlotList, radixSortIndicesWasm } from '../render/painterRadixClient.js';
@@ -139,11 +139,11 @@ import {
     GPU_CASTER_LIGHT_FLOAT,
     GPU_KEYED_CASTER_FLOATS,
     GPU_KEYED_STAMP_FLOATS,
+    GPU_CASTER_WAY_UPDATE_WORDS,
     GPU_SPACE_WORLD,
     GPU_FLAG_SORTED,
     GPU_FLAG_KEYED_CASTERS,
     GPU_FLAG_GBUF,
-    GPU_FLAG_CASTER_OWN,
     GPU_FLAG_PIECE_CASTERS,
     GPU_FLAG_KEYED,
     GPU_FLAG_KEYED_DECLINED,
@@ -586,6 +586,19 @@ export function syncKeyedSunTables(sun, tables) {
     sun.frameShift.fill(-2);
     let at = 0;
     const n = tables.length < KEYED_SUN_SHEETS ? tables.length : KEYED_SUN_SHEETS;
+    // DX-ONEPATH item 4: first, each table's fixed-card axis codes by direction (a word a direction, computeCasterCodes'
+    // from the table's angles), which the keyed scan's caster records read (gpuPack.c caster_way).
+    for (let sheet = 0; sheet < n; sheet++) {
+        const t = tables[sheet];
+        if (t === undefined || !(t.count > 0) || at + t.count > pool.length) continue;
+        desc[sheet * KEYED_SUN_SHEET_WORDS + KEYED_SUN_SHEET.AXES] = sun.poolByte + at * 4;
+        for (let d = 0; d < t.count; d++) {
+            let q = ((d < t.angles.length ? t.angles[d] : NaN) - Math.PI / 2) / (2 * Math.PI);
+            q -= Math.floor(q);
+            pool[at + d] = Math.round(q * 64) & 63;
+        }
+        at += t.count;
+    }
     for (let sheet = 0; sheet < n; sheet++) {
         const t = tables[sheet];
         if (t === undefined) continue;
@@ -1200,9 +1213,6 @@ const Grid = GridImport;
 
 const INVALID_TEXTURE_ID = 0xFFFF;
 const EMPTY_OWNED_IDS = new Uint32Array(0);
-/** DX-GPUANIM phase 6 step 7: the frames piece roots expand on the CPU after their shadows could not go keyed, first and most. */
-const PIECE_CAST_BACKOFF_MIN = 60;
-const PIECE_CAST_BACKOFF_MAX = 3840;
 /** DX-ONEPATH step 2: the frames in a row piece roots are held back (_holdPieceRoots) before pre-render says so. */
 const PIECES_HELD_WARN = 120;
 // Placeholders for render-queue columns until initialize() binds the real views.
@@ -1573,6 +1583,28 @@ class PreRenderWorker extends AbstractWorker {
         this._casterKindsOn = false;
         this._casterScanTick = 0;
         this._casterCode = new Int32Array(0);
+        /**
+         * DX-ONEPATH item 4: the keyed caster scan's records by key (packKeyedCastersScanWasm's `ways`: ShadowCaster's,
+         * DirectionalSprite's and SpriteRenderer's columns, the sun frames' sheet table, the scan's frame number and the
+         * frame Pixi last took, the GPU queue buffer's update list, whether every record goes as the default), the number
+         * of the last scan with records (from 1), the updates this frame's scan listed, and whether a scan that could work
+         * out no record was said. A scan works out records only while the kinds and frames scan (every 30 frames) finds a
+         * caster asking for its own way, or while records Pixi holds are still to go back to the default (main's keyed
+         * rows carried none and its full rows every one: the same pictures, and a scene whose casters ask for nothing
+         * pays nothing).
+         */
+        this._casterWays = {
+            active: EMPTY_U8, sunKind: EMPTY_U8, lampKind: EMPTY_U8, orient: EMPTY_U8, opacity: EMPTY_F32, baseRadius: EMPTY_F32,
+            textureId: EMPTY_U16, textureScaleX: EMPTY_F32, textureScaleY: EMPTY_F32, textureAnchorX: EMPTY_F32,
+            textureAnchorY: EMPTY_F32, dsActive: EMPTY_U8, dsFacing: EMPTY_F32, dsDirection: EMPTY_U8, sheets: EMPTY_U8,
+            sheetsByte: 0, frame: 0, since: 0, updates: EMPTY_U32, updated: 0, defaults: false,
+        };
+        this._casterWaysFrame = 0;
+        this._gpuSunWays = 0;
+        this._casterWaysWarned = false;
+        // DX-ONEPATH item 4: whether a frame whose piece roots stayed on the GPU while its sun rows went full (last frame's
+        // shadows stand) was said.
+        this._rootsShadowsHeldWarned = false;
         // DX-FACES: decoration rows carry their face in the tile offsets, this frame (the faces-in-use word, once a
         // decoration got a normal), in a lit scene (_facesWatch).
         this._faces = false;
@@ -1622,12 +1654,6 @@ class PreRenderWorker extends AbstractWorker {
          */
         this._emitPieceCasters = 0;
         this._gpuSunPieceRows = 0;
-        /**
-         * DX-GPUANIM phase 6 step 7: frames left in which piece roots expand on the CPU after a frame whose roots went to
-         * the GPU and whose sun rows went full (which cannot cast a root), and how many the next such frame waits.
-         */
-        this._pieceCastWait = 0;
-        this._pieceCastBackoff = PIECE_CAST_BACKOFF_MIN;
         /** DX-ONEPATH step 2: the frames in a row the piece roots were held back (_holdPieceRoots), and whether it was said. */
         this._piecesHeldFrames = 0;
         this._piecesHeldWarned = false;
@@ -5056,15 +5082,16 @@ class PreRenderWorker extends AbstractWorker {
 
     /**
      * E-191 step 2, DX-ONEPATH step 2: whether the sun's and the lamps' rows may go as keyed caster rows: Pixi's shadow
-     * maps draw them (its keyed header's LIVE word, registered at load: instancedSpriteBatch.js registerKeyedCasters) and
-     * no caster casts a frame of its own (N-188: those take the full rows). Pixi uploads a queue frame's statics before it
-     * draws that frame's casters, so the rows read their own frame's statics; a frame it keeps from before casts from the
-     * statics it holds. (The word was the frame of Pixi's last keyed upload, read within two frames of the one written:
-     * it covered the split frames and the loss check's pause, both gone, and a stretch of kept frames sent the casters to
-     * the full rows and the piece roots to the CPU.)
+     * maps draw them (its keyed header's LIVE word, registered at load: instancedSpriteBatch.js registerKeyedCasters).
+     * Pixi uploads a queue frame's statics before it draws that frame's casters, so the rows read their own frame's
+     * statics; a frame it keeps from before casts from the statics it holds. (The word was the frame of Pixi's last keyed
+     * upload, read within two frames of the one written: it covered the split frames and the loss check's pause, both
+     * gone, and a stretch of kept frames sent the casters to the full rows and the piece roots to the CPU.) DX-ONEPATH
+     * item 4: a caster's own way (DX-CASTER's kinds, N-188's frame of its own, a corrected base) goes by key too
+     * (_casterWaysFor), so it no longer takes the full rows.
      */
     _keyedCastersLive() {
-        if (!this._keyedFrames || this._keyedKeyBase <= 0 || this._shadowFramesOn) return false;
+        if (!this._keyedFrames || this._keyedKeyBase <= 0) return false;
         return Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.LIVE) !== 0;
     }
 
@@ -5072,17 +5099,14 @@ class PreRenderWorker extends AbstractWorker {
      * DX-GPUANIM phase 6 step 7: whether this frame's piece roots may go to the GPU as far as the shadows go: no shadow reads
      * the queue's rows, or the sun's rows will be keyed caster rows (_packGpuSun tries the keyed scan, which sends a root as
      * its root code; Pixi casts its layers). The full rows cannot cast a root: a frame whose rows still went full with roots
-     * in them (a caster with no key, a caster's own way turned on) keeps last frame's shadows and leaves the roots to the
-     * CPU for a while (_pieceCastMissed), then tries again. Called once a frame, by the entities queue's emit.
+     * in them keeps last frame's shadows (_packGpuShadows). DX-ONEPATH item 4: with a caster's own way by key, nothing in
+     * a frame whose roots go to the GPU sends the rows full (every row of it has a key), so the back-off that left the roots
+     * to the CPU for a while after such a frame went. Called once a frame, by the entities queue's emit.
      */
     _piecesCastKeyed() {
         const caps = this.gpuQueueCaps;
         if (!this.shadowsEnabled || !caps || !(caps.maxSun > 0)) return true;
-        if (this._pieceCastWait > 0) {
-            this._pieceCastWait--;
-            return false;
-        }
-        return !this._casterKindsOn && this._keyedCastersLive();
+        return this._keyedCastersLive();
     }
 
     /**
@@ -5116,14 +5140,48 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * DX-GPUANIM phase 6 step 7: a frame with roots on the GPU whose sun rows went full: the roots expand on the CPU for the
-     * next PIECE_CAST_BACKOFF_MIN frames, twice that after another such frame, up to PIECE_CAST_BACKOFF_MAX (a scene whose
-     * caster with no key stays keeps last frame's shadows once in that many frames). A keyed frame with roots resets it.
+     * DX-ONEPATH item 4: the keyed caster scan's records for this frame (packKeyedCastersScanWasm's `ways`): ShadowCaster's
+     * columns, DirectionalSprite's for a fixed card's axis, SpriteRenderer's sheet and the sun frames' sheet table when it
+     * holds this scene's tables (syncKeyedSunTables writes each direction's axis code there; else the facing gives it),
+     * the scan's number, the frame whose records Pixi last took (the keyed header's WAYS_DRAWN: every record that moved
+     * after it is listed, so a buffer Pixi skips loses none; 0 after a restart of the count) and the GPU queue buffer's
+     * update list. Null when no caster asks for its own way (the kinds and frames scan) and Pixi holds every record as
+     * the default (none held otherwise, none moved after the frame it took); while some are still to go back, every
+     * record goes as the default (`defaults`).
      */
-    _pieceCastMissed() {
-        this._pieceCastWait = this._pieceCastBackoff;
-        const next = this._pieceCastBackoff * 2;
-        this._pieceCastBackoff = next < PIECE_CAST_BACKOFF_MAX ? next : PIECE_CAST_BACKOFF_MAX;
+    _casterWaysFor(dst) {
+        const drawn = Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.WAYS_DRAWN) >>> 0;
+        const asked = this._casterKindsOn || this._shadowFramesOn;
+        if (!asked) {
+            const region = this._gpuPackWasm ? this._gpuPackWasm.casterWays : null;
+            if (region === null) return null;
+            const B = region.block;
+            if (B[CASTER_WAYS.SET_COUNT] === 0 && B[CASTER_WAYS.MOVED] <= drawn) return null;
+        }
+        const w = this._casterWays;
+        w.defaults = !asked;
+        w.active = ShadowCaster.active;
+        w.sunKind = ShadowCaster.sunKind;
+        w.lampKind = ShadowCaster.lampKind;
+        w.orient = ShadowCaster.orient;
+        w.opacity = ShadowCaster.opacity;
+        w.baseRadius = ShadowCaster.baseRadius;
+        w.textureId = ShadowCaster.textureId;
+        w.textureScaleX = ShadowCaster.textureScaleX;
+        w.textureScaleY = ShadowCaster.textureScaleY;
+        w.textureAnchorX = ShadowCaster.textureAnchorX;
+        w.textureAnchorY = ShadowCaster.textureAnchorY;
+        w.dsActive = DirectionalSprite.active || EMPTY_U8;
+        w.dsFacing = DirectionalSprite.facing || EMPTY_F32;
+        w.dsDirection = DirectionalSprite.directionIndex || EMPTY_U8;
+        w.sheets = SpriteRenderer.spritesheetId || EMPTY_U8;
+        const region = this._gpuPackWasm ? this._gpuPackWasm.keyedSun : null;
+        w.sheetsByte = region && this._sunFrameTables !== null && region.tables === this._sunFrameTables ? region.sheetsByte : 0;
+        w.frame = ++this._casterWaysFrame;
+        w.since = drawn < w.frame ? drawn : 0;
+        w.updates = dst.sunWays;
+        w.updated = 0;
+        return w;
     }
 
     _packGpuSun(dst, q) {
@@ -5135,18 +5193,20 @@ class PreRenderWorker extends AbstractWorker {
         const opts = this._gpuPackOpts;
         const typeArr = q.type || this.renderQueueType;
         const count = q.count | 0;
-        // DX-CASTER: now and then, whether any caster asks for its own way (its code rides in the full rows).
-        if (this._casterScanTick-- <= 0) {
+        this._gpuSunWays = 0;
+        // DX-CASTER: now and then, whether any caster asks for its own way: the keyed rows' records (DX-ONEPATH item 4),
+        // the full rows' codes and frames.
+        if (--this._casterScanTick <= 0) {
             this._casterScanTick = 30;
             this._casterKindsOn = !!ShadowCaster.sunKind && casterKindsInUse(
                 ShadowCaster.active, ShadowCaster.sunKind, ShadowCaster.lampKind, ShadowCaster.orient, ShadowCaster.opacity,
                 ShadowCaster.active.length, SpriteRenderer.spritesheetId || null, this._sunFrameTables,
                 ShadowCaster.baseRadius || null,
             );
-            // N-188: whether any caster casts a frame of its own (setSprite({ frame })): those frames take the full rows.
+            // N-188: whether any caster casts a frame of its own (setSprite({ frame })).
             this._shadowFramesOn = !!ShadowCaster.textureId && casterFramesInUse(ShadowCaster.active, ShadowCaster.textureId);
         }
-        if (count > 0 && !this._casterKindsOn && this._keyedCastersLive()) {
+        if (count > 0 && this._keyedCastersLive()) {
             // E-191 step 2: a pose, a key and the shadow terms a caster, for the casters the kernel finds in the queue
             // (E-192); -1 when a caster has no entity key (its statics are not in Pixi's texture), and the frame lists
             // the casters and packs the full rows. DX-SHADOW3D (plan §17.2): a DirectionalSprite's row carries the frame
@@ -5154,11 +5214,20 @@ class PreRenderWorker extends AbstractWorker {
             // E-331: with the stamp kernel, the scan also writes the casters' x, y and bounds where the stamp's grid takes them.
             const sun = this._keyedSunFrames(q);
             const scan = this._stampScan !== null && caps.maxSun <= this._stampScan.maxSun ? this._stampScan : null;
+            // DX-ONEPATH item 4: and each caster's own way by key, listed where it moved since Pixi last took them (none
+            // while no caster asks for one and Pixi holds every record as the default).
+            const ways = this._casterWaysFor(dst);
             const keyedN = packKeyedCastersScanWasm(this._gpuPackWasm, q, count, dst.sun, this._keyedKeyBase, caps.maxSun, sun,
-                scan);
+                scan, ways);
             if (keyedN >= 0) {
                 this._gpuSunKeyed = true;
                 this._gpuSunScanXY = scan !== null;
+                // The last scan's number with records (Pixi takes each once; without records this frame, the one it has).
+                dst.sunWaysFrame[0] = this._casterWaysFrame;
+                if (ways !== null) {
+                    if (ways.updated > 0) this._gpuSunWays = ways.updated;
+                    else if (ways.updated < 0) this._casterWaysMissing();
+                }
                 if (sun !== null && keyedN > 0) this._finishKeyedSunFrames(q, dst.sun, keyedN, count, sun);
                 return keyedN;
             }
@@ -5207,6 +5276,25 @@ class PreRenderWorker extends AbstractWorker {
             }
         }
         return sunN;
+    }
+
+    /**
+     * DX-ONEPATH item 4: a keyed scan that could work out no caster's record (ShadowCaster's columns outside the
+     * render-queue memory, which holds them wherever the records' region is): its casters cast their sheet's way, said once.
+     */
+    _casterWaysMissing() {
+        if (this._casterWaysWarned) return;
+        this._casterWaysWarned = true;
+        console.error('[PRE_RENDER] Keyed shadow casters without their ShadowCaster records (the columns are outside the '
+            + 'render-queue memory): kinds, opacity, own frames and bases are not drawn. This is an engine bug, report it.');
+    }
+
+    /** DX-ONEPATH item 4: piece roots on the GPU, the sun rows full (a caster without an entity key): said once. */
+    _rootsShadowsHeld() {
+        if (this._rootsShadowsHeldWarned) return;
+        this._rootsShadowsHeldWarned = true;
+        console.error('[PRE_RENDER] The sun\'s caster rows went full (a caster without an entity key) in a frame whose '
+            + 'piece characters cast on the GPU: their shadows stay as they were. This is an engine bug, report it.');
     }
 
     /**
@@ -5543,35 +5631,36 @@ class PreRenderWorker extends AbstractWorker {
     _packGpuShadows(dst, q) {
         const caps = this.gpuQueueCaps;
         const res = this._gpuShadowsResult
-            || (this._gpuShadowsResult = { sun: 0, stamp: 0, keyed: false, pieces: false, stampLights: 0 });
+            || (this._gpuShadowsResult = { sun: 0, stamp: 0, keyed: false, pieces: false, stampLights: 0, ways: 0 });
         if (!this.shadowsEnabled || !caps || !(caps.maxSun > 0)) {
             res.sun = 0;
             res.stamp = 0;
             res.keyed = false;
             res.pieces = false;
             res.stampLights = 0;
+            res.ways = 0;
             return res;
         }
         const interval = this.shadowUpdateInterval | 0;
         const skip = interval > 1 && (this._shadowUpdateTick % interval) !== 0;
         this._shadowUpdateTick++;
-        // E-191 step 2: keyed rows are republished only while the sun's rows may still go keyed (N-188: a caster casting a
-        // frame of its own takes the full rows).
+        // E-191 step 2: keyed rows are republished only while the sun's rows may still go keyed (Pixi's maps draw keyed
+        // caster rows).
         if (skip && !(res.keyed && !this._keyedCastersLive())) {
             this._republishGpuShadows(dst, res);
             return res;
         }
         const sunN = this._packGpuSun(dst, q);
         // DX-GPUANIM phase 6 step 7: piece roots left to the GPU cast only from keyed rows (a root's code, which Pixi
-        // expands into its layers' rows); full rows would draw them as nothing: last frame's shadows stand, and the roots
-        // expand on the CPU for a while (_piecesCastKeyed).
+        // expands into its layers' rows); full rows would draw them as nothing: last frame's shadows stand. DX-ONEPATH item
+        // 4: no caster's own way sends the rows full any more (its record goes by key), so this is a caster without an
+        // entity key among roots: said once.
         const roots = this._emitPieceInstances > 0;
         if (roots && sunN > 0 && !this._gpuSunKeyed) {
-            this._pieceCastMissed();
+            this._rootsShadowsHeld();
             this._republishGpuShadows(dst, res);
             return res;
         }
-        if (roots && this._gpuSunKeyed) this._pieceCastBackoff = PIECE_CAST_BACKOFF_MIN;
         // E-312 step 2: a caster without an entity key makes the rows full, and they read statics this frame's emit left
         // unwritten for unmarked rows: last frame's shadows stand (the next emit writes every row's, the sun not keyed).
         if (sunN > 0 && !this._gpuSunKeyed && this._emitSkippedStatics) {
@@ -5599,6 +5688,8 @@ class PreRenderWorker extends AbstractWorker {
         // rows, characters whose other pieces follow the sun rows (Pixi expands their stamp rows).
         res.pieces = (roots && this._gpuSunKeyed) || this._gpuSunPieceRows > 0;
         res.stampLights = this._writeStampLightIds(dst, stamp);
+        // DX-ONEPATH item 4: the casters' records this frame's keyed scan listed (in the buffer's sun region, after the rows).
+        res.ways = this._gpuSunKeyed ? this._gpuSunWays : 0;
         this._gpuShadowsFrom = dst;
         return res;
     }
@@ -5640,6 +5731,14 @@ class PreRenderWorker extends AbstractWorker {
         const lightN = res.stampLights | 0;
         for (let i = 0; i < lightN; i++) dst.stampLightIds[i] = src.stampLightIds[i];
         if (dst.stampLightFade && src.stampLightFade) copyF32(dst.stampLightFade, src.stampLightFade, lightN);
+        // DX-ONEPATH item 4: and the casters' records that pack listed, under its scan's number (Pixi takes a number once).
+        if (res.keyed) {
+            dst.sunWaysFrame[0] = src.sunWaysFrame[0];
+            const words = (res.ways | 0) * GPU_CASTER_WAY_UPDATE_WORDS;
+            const dw = dst.sunWays;
+            const sw = src.sunWays;
+            for (let i = 0; i < words; i++) dw[i] = sw[i];
+        }
     }
 
     _allowGpuPainter() {
@@ -5854,11 +5953,10 @@ class PreRenderWorker extends AbstractWorker {
         counts.sun = shadows.sun | 0;
         counts.stamp = shadows.stamp | 0;
         counts.stampLights = shadows.stampLights | 0;
-        // N-188: rows with casters' own ways tell Pixi to draw them (not the entity batch's keyed instances).
-        const own = this._casterKindsOn || this._shadowFramesOn;
+        counts.casterWays = shadows.ways | 0;
         counts.flags = (sprites.flags | 0) | (shadows.keyed ? GPU_FLAG_KEYED_CASTERS : 0) | (gbuf ? GPU_FLAG_GBUF : 0) |
             (this._gbufOn && this._packKeyedUsed && this._packKeyedGbufStatics ? GPU_FLAG_GBUF_STATICS : 0) |
-            (own ? GPU_FLAG_CASTER_OWN : 0) | (shadows.pieces ? GPU_FLAG_PIECE_CASTERS : 0);
+            (shadows.pieces ? GPU_FLAG_PIECE_CASTERS : 0);
         // DX-ONEPATH step 1(c): a keyed frame's updates and texture updates.
         const keyed = this._packKeyedUsed;
         counts.ixUpdates = keyed ? this._packKeyedUpdates : -1;

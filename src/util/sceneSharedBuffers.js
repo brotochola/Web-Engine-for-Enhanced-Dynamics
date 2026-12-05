@@ -945,6 +945,9 @@ function emitBlocks(scene) {
     // E-372: DirectionalSprite's columns, where pre-render's keyed caster scan reads them for the sun's frames (with the
     // frames' tables: renderQueueMemory.js withSunFrameRegions).
     directionalBytes: pools.DirectionalSprite?.ComponentClass ? DirectionalSprite.getBufferSize(n) : 0,
+    // DX-ONEPATH item 4: the caster ways pre-render's keyed caster scan holds by entity (renderQueueMemory.js
+    // withCasterWaysRegion), in a keyed scene whose sun and lamps cast ShadowCaster's rows.
+    casterWays: pixiKeyed && pools.ShadowCaster?.ComponentClass && config.lighting?.enabled && config.lighting?.shadows ? n : 0,
     // The particle rows' ParticleComponent, in the particle memory's regions.
     particleBytes: maxParticles > 0 ? particleMemoryBytes(maxParticles, ParticleComponent.getBufferSize(maxParticles)) : 0,
     // The LiquidFun rows' render buffer and previous positions.

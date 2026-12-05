@@ -30,6 +30,10 @@
  * pieces among random rows, some running to the queue's last row, GPU roots and characters that cast nothing among them,
  * the list in the memory or copied into the scratch, the sun rows a block of exactly the capacity, capacities that cut
  * the pieces after the listed rows or leave them no room, a one-row queue.
+ * DX-ONEPATH item 4: the keyed caster scan with the casters' records (casterWaysGroup): ShadowCaster's, DirectionalSprite's
+ * and the sheets' columns each in a block of exactly its entities (DirectionalSprite's fewer), the records' region at its
+ * product size, the update list a block of exactly the room the case gives it (0 to every caster), keys past the records
+ * (under keyBase), directions past every table and sheets with none, the sheet table synced or not, `since` 0 and later.
  */
 import { bytesOf, firstDifference, rng, snapshot } from '../asanCases.mjs';
 
@@ -145,7 +149,7 @@ function shuffledRows(session, r, n, name = 'indices') {
  * the packResults region) and, with `inverse`, the scatter's inverse (a u32 a queue row) each malloc'd; and the
  * revision's sun frames' region when keyedSunByte is asked for. The shipped kernel's exports, and the ASan build's.
  */
-async function bindPack(session, S, { rows, indexCap = rows, inverse = false, keyedSun = false }) {
+async function bindPack(session, S, { rows, indexCap = rows, inverse = false, keyedSun = false, ways = 0 }) {
   const cols = S.client.GPU_PACK_COLUMNS.length;
   const layout = {
     tableByte: session.malloc(4 * cols * 4, 'packTables'),
@@ -156,6 +160,11 @@ async function bindPack(session, S, { rows, indexCap = rows, inverse = false, ke
     inverseByte: inverse ? session.malloc(rows * 4, 'packInverse') : 0,
   };
   if (keyedSun) layout.keyedSunByte = session.malloc(S.client.keyedSunRegionBytes(), 'keyedSun');
+  // DX-ONEPATH item 4: the casters' records' region for `ways` entities.
+  if (ways > 0) {
+    layout.casterWaysByte = session.malloc(S.client.casterWaysRegionBytes(ways), 'casterWays');
+    layout.casterWaysEntities = ways;
+  }
   const b = await S.client.bindGpuPack(session.memory, layout);
   const shipped = {};
   const asan = {};
@@ -709,13 +718,14 @@ function sunTables(r) {
     const frameOf = uniform ? new Int32Array(size).map(frame) : new Int32Array(0);
     tables[k * 3] = {
       count, groups, maxFrames, uniform, solid: k % 4 === 3,
+      angles: Float64Array.from({ length: count }, (_, d) => -Math.PI + (d + 0.5) * ((2 * Math.PI) / count) + (r() - 0.5) * 0.1),
       // A fixed card's front: its last direction for some, past its directions for one (left to the JS).
       front: k === 6 ? count : k % 2 ? count - 1 : 0,
       frameAt, frameOf, frameShift: uniform ? (k % 3) - 1 : -1,
     };
   });
   // A table with no frames (left to the JS).
-  tables[40] = { count: 0, groups: 1, maxFrames: 1, uniform: true, solid: false, front: 0, frameAt: new Int32Array(0), frameOf: new Int32Array(0), frameShift: 0 };
+  tables[40] = { count: 0, groups: 1, maxFrames: 1, uniform: true, solid: false, front: 0, frameAt: new Int32Array(0), frameOf: new Int32Array(0), frameShift: 0, angles: new Float64Array(0) };
   return tables;
 }
 
@@ -1813,6 +1823,126 @@ function pieceCastersGroup(S, quick) {
   return { label: 'DX-GPUANIM phase 6: pack_piece_casters after the full caster pack', cases };
 }
 
+// --- DX-ONEPATH item 4: the keyed caster scan with the casters' records ----------------------------------------------
+
+/**
+ * ShadowCaster's columns and the sheets for `n` entities, DirectionalSprite's for `dsN`, each a block of exactly that,
+ * at random with their edges: kinds past 7, NaN and negative opacities and scales, frames of their own, bases above and
+ * below 0, directions past every table (and 255), sheets without a table.
+ */
+function wayColumns(session, r, n, dsN, sheetIds) {
+  const u8 = (name, len = n) => session.alloc(Uint8Array, len, name);
+  const f32 = (name, len = n) => session.alloc(Float32Array, len, name);
+  const c = {
+    active: u8('ShadowCaster.active'), sunKind: u8('ShadowCaster.sunKind'), lampKind: u8('ShadowCaster.lampKind'),
+    orient: u8('ShadowCaster.orient'), opacity: f32('ShadowCaster.opacity'), baseRadius: f32('ShadowCaster.baseRadius'),
+    textureId: session.alloc(Uint16Array, n, 'ShadowCaster.textureId'), textureScaleX: f32('ShadowCaster.textureScaleX'),
+    textureScaleY: f32('ShadowCaster.textureScaleY'), textureAnchorX: f32('ShadowCaster.textureAnchorX'),
+    textureAnchorY: f32('ShadowCaster.textureAnchorY'), dsActive: u8('DirectionalSprite.active', dsN),
+    dsFacing: f32('DirectionalSprite.facing', dsN), dsDirection: u8('DirectionalSprite.directionIndex', dsN),
+    sheets: u8('spritesheetId'),
+  };
+  const odd = [NaN, -1, 0, 0.5, 1, 2, 1e9, -0];
+  for (let e = 0; e < n; e++) {
+    c.active[e] = r() < 0.05 ? 0 : r() < 0.02 ? 2 : 1;
+    c.sunKind[e] = r() < 0.5 ? 0 : (r() * 256) | 0;
+    c.lampKind[e] = r() < 0.5 ? 0 : (r() * 256) | 0;
+    c.orient[e] = r() < 0.6 ? 0 : r() < 0.8 ? 1 : (r() * 256) | 0;
+    c.opacity[e] = r() < 0.5 ? 1 : odd[(r() * odd.length) | 0];
+    c.baseRadius[e] = r() < 0.6 ? 0 : odd[(r() * odd.length) | 0] * 10;
+    c.textureId[e] = r() < 0.6 ? 0 : (r() * 65536) | 0;
+    c.textureScaleX[e] = r() < 0.4 ? 0 : odd[(r() * odd.length) | 0];
+    c.textureScaleY[e] = r() < 0.4 ? 0 : odd[(r() * odd.length) | 0];
+    c.textureAnchorX[e] = odd[(r() * odd.length) | 0];
+    c.textureAnchorY[e] = odd[(r() * odd.length) | 0];
+    c.sheets[e] = r() < 0.1 ? (r() * 256) | 0 : sheetIds[(r() * sheetIds.length) | 0];
+  }
+  for (let e = 0; e < dsN; e++) {
+    c.dsActive[e] = r() < 0.1 ? 0 : r() < 0.02 ? 3 : 1;
+    c.dsFacing[e] = r() < 0.02 ? NaN : (r() - 0.5) * 20;
+    c.dsDirection[e] = r() < 0.05 ? 255 : (r() * 20) | 0;
+  }
+  return c;
+}
+
+function waysCase(S, seed, { cap, table, since, ds, xy, defaults = false }) {
+  return async (ctx) => {
+    const { session } = ctx;
+    const C = S.client;
+    const G = S.gql;
+    const rows = 1500;
+    const n = 1200;
+    const dsN = ds ? 900 : 0;
+    const KEY_BASE = n + 64;
+    const r = rng(seed);
+    const q = queueColumns(session, S, rows);
+    fillQueue(q, r, { entities: n, keyBase: KEY_BASE, decorations: 0 });
+    // Every row keyed (a keyless caster stops the scan): an entity's, or past the records under keyBase now and then.
+    for (let i = 0; i < rows; i++) {
+      const key = r() < 0.05 ? n + ((r() * 64) | 0) : (r() * n) | 0;
+      q.key[i] = (key | (r() < 0.1 ? 0x80000000 : 0)) >>> 0;
+      q.shadowH[i] = r() < 0.15 ? 0 : r() * 2;
+    }
+    const tables = sunTables(r);
+    const sheetIds = tables.map((t, id) => (t ? id : -1)).filter((id) => id >= 0);
+    const P = await bindPack(session, S, { rows, keyedSun: true, ways: n });
+    if (table) S.worker.syncKeyedSunTables(P.b.keyedSun, tables);
+    const cols = wayColumns(session, r, n, Math.max(dsN, 1), sheetIds);
+    // 'none': every caster's rows, no room for an update (each record moved goes unlisted: its frame past the scan's).
+    const capRows = cap === 'none' ? rows : cap;
+    const out = Math.min(castersOf(q, rows, true).length, capRows);
+    const dst = session.alloc(Float32Array, out * G.GPU_KEYED_CASTER_FLOATS, 'keyed caster rows');
+    const room = cap === 'none' ? 0 : out;
+    const updates = session.alloc(Uint32Array, room * G.GPU_CASTER_WAY_UPDATE_WORDS, `update list (${room})`);
+    const region = P.b.casterWays;
+    const outs = [['keyed caster rows', dst], ['update list', updates], ['held records', region.held],
+      ['moved frames', region.changed], ['set bits', region.setBits], ['the block', region.block]];
+    // E-331's scan, which also writes the stamp's x, y and bounds, with the records.
+    const T = xy ? scanTarget(session, out, capRows) : null;
+    if (T) outs.push(['scan x', T.xs], ['scan y', T.ys], ['scan bounds', T.bounds]);
+    let updated = 0;
+    let mismatch = dual(session, P, outs, () => {
+      // The held records and their frames start from dual's fill: every record moved, from a frame far past (since).
+      const ways = {
+        ...cols, dsActive: ds ? cols.dsActive : null, dsFacing: ds ? cols.dsFacing : null,
+        dsDirection: ds ? cols.dsDirection : null, sheetsByte: table ? P.b.keyedSun.sheetsByte : 0, frame: 7,
+        since, updates, updated: 0, defaults,
+      };
+      const got = C.packKeyedCastersScanWasm(P.b, q, rows, dst, KEY_BASE, capRows, null, T ? T.scan : null, ways);
+      updated = ways.updated;
+      return [got, ways.updated];
+    });
+    // The client handed the kernel the records (else the rows alone were tested), and from dual's fill every record
+    // moved: some listed while there is room and `since` is under the scan's frame.
+    if (!mismatch && updated < 0) mismatch = 'the client worked out no record';
+    else if (!mismatch && room > 0 && since === 0 && updated === 0) mismatch = 'no record listed';
+    if (!mismatch) mismatch = ranExports(P, [xy ? 'castersKeyedScanXy' : 'castersKeyedScan'], [xy ? 'castersKeyedScan' : 'castersKeyedScanXy']);
+    return { calls: P.counter.n, rows: out, mismatch };
+  };
+}
+
+function casterWaysGroup(S, quick) {
+  const cases = [];
+  let seed = 4400;
+  for (const table of [true, false]) {
+    for (const ds of [true, false]) {
+      for (const since of [0, 0xa5a5a5a4, 0xffffffff]) {
+        for (const cap of quick ? [1500] : [1500, 400, 1, 'none']) {
+          if (quick && (!ds || since === 0xffffffff)) continue;
+          const xy = cap === 400 || (quick && !table);
+          const label = `${table ? 'the sheet table' : 'no sheet table'}, ${ds ? 'DirectionalSprite' : 'none'}, since ${since}, cap ${cap}${xy ? ', with x and y' : ''}`;
+          cases.push({ label, run: waysCase(S, seed++, { cap, table, since, ds, xy }) });
+          // Every record worked out as the default (pre-render's way back when no caster asks for one).
+          if (cap === 1500 && since !== 0xffffffff) {
+            cases.push({ label: `${label}, every record the default`, run: waysCase(S, seed++, { cap, table, since, ds, xy, defaults: true }) });
+          }
+        }
+      }
+    }
+  }
+  return { label: 'DX-ONEPATH item 4: the keyed caster scan with the casters\' records', cases };
+}
+
 export default {
   name: 'gpuPack',
   sources: ['wasm/gpuPack.c'],
@@ -1830,6 +1960,7 @@ export default {
       S.worker = await ctx.importRepo('src/workers/preRenderWorker.js');
       groups.push(sunFramesGroup(S, ctx.quick), onFreshModule(scanXyGroup(S, ctx.quick)), onFreshModule(framedGroup(S, ctx.quick)));
       if (typeof S.client.lampFramesWasm === 'function') groups.push(onFreshModule(lampFramesGroup(S, ctx.quick)));
+      if (typeof S.client.casterWaysRegionBytes === 'function') groups.push(onFreshModule(casterWaysGroup(S, ctx.quick)));
     }
     // DX-GPUANIM phase 6 (a revision without the pieces column or the slots' kernel has no such cases).
     if (S.client.GPU_PACK_COLUMNS.includes('pieces')) groups.push(onFreshModule(piecesGroup(S, ctx.quick)));

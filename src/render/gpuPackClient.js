@@ -6,7 +6,8 @@
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import {
-  GPU_CASTER_FLOATS, GPU_GBUF_FLOATS, GPU_KEYED_STAMP_FLOATS, GPU_SPRITE_FLOATS,
+  CASTER_WAY_RECORD_WORDS, GPU_CASTER_FLOATS, GPU_CASTER_WAY_UPDATE_WORDS, GPU_GBUF_FLOATS, GPU_KEYED_STAMP_FLOATS,
+  GPU_SPRITE_FLOATS,
 } from './gpuQueueLayout.js';
 import { engineWasmUrl } from '../wasm/engine.js';
 
@@ -35,7 +36,7 @@ const OPTIONAL_COLUMNS = new Set(['animStart', 'animWord', 'pieces']);
  */
 export const KEYED_SUN_BLOCK_WORDS = 16;
 export const KEYED_SUN_SHEETS = 256;
-export const KEYED_SUN_SHEET_WORDS = 8;
+export const KEYED_SUN_SHEET_WORDS = 16;
 export const KEYED_SUN_LIST_CAP = 8192;
 export const KEYED_SUN_POOL_WORDS = 65536;
 /**
@@ -47,6 +48,57 @@ export const LAMP_FRAMES_BLOCK_WORDS = 16;
 export const LAMP_QUARTER_DOUBLES = 8;
 export const LAMP_FRAMES_LIGHTS = 1024;
 export const LAMP_LIGHT_DOUBLES = 4;
+
+/**
+ * DX-ONEPATH item 4: the caster ways' region (renderQueueMemory.js `casterWays`), pre-render's: the block the keyed caster
+ * scan reads (CASTER_WAYS_BLOCK_WORDS u32, gpuPack.c CW_*), then by entity the record it last worked out
+ * (CASTER_WAY_RECORD_WORDS u32), the frame that record last moved in (a u32) and a bit set while that record is not the
+ * default (u32 words).
+ */
+export const CASTER_WAYS_BLOCK_WORDS = 32;
+/**
+ * gpuPack.c CW_*: the block's words. MOVED (the latest frame any record moved in) and SET_COUNT (how many held records are
+ * not the default) are the kernel's from one scan to the next (casterWaysByte leaves them; 0 in a new region).
+ */
+export const CASTER_WAYS = Object.freeze({
+  ENTITIES: 0, ACTIVE: 1, SUN_KIND: 2, LAMP_KIND: 3, ORIENT: 4, OPACITY: 5, BASE_RADIUS: 6, TEXTURE: 7, TEX_SCALE_X: 8,
+  TEX_SCALE_Y: 9, TEX_ANCHOR_X: 10, TEX_ANCHOR_Y: 11, DS_COUNT: 12, DS_ACTIVE: 13, DS_FACING: 14, DS_DIRECTION: 15,
+  SHEET: 16, SHEETS: 17, HELD: 18, CHANGED: 19, FRAME: 20, SINCE: 21, UPDATES: 22, UPDATE_CAP: 23, UPDATED: 24, MOVED: 25,
+  SET_BITS: 26, SET_COUNT: 27, DEFAULTS: 28,
+});
+
+/** DX-ONEPATH item 4: the caster ways' region's bytes for `entities` (0: none). */
+export function casterWaysRegionBytes(entities) {
+  const n = entities | 0;
+  return n > 0 ? (CASTER_WAYS_BLOCK_WORDS + n * (CASTER_WAY_RECORD_WORDS + 1) + ((n + 31) >>> 5)) * 4 : 0;
+}
+
+/**
+ * DX-ONEPATH item 4: views of the caster ways' region at `byte` for `entities` (null for none), and the frames the scan
+ * numbers (`frame`, from 1; pre-render moves it each keyed scan).
+ * @param {ArrayBufferLike} buffer
+ * @param {number} byte
+ * @param {number} entities
+ */
+export function casterWaysViews(buffer, byte, entities) {
+  const n = entities | 0;
+  if (!(byte > 0) || n <= 0) return null;
+  const heldByte = byte + CASTER_WAYS_BLOCK_WORDS * 4;
+  const changedByte = heldByte + n * CASTER_WAY_RECORD_WORDS * 4;
+  const setBitsByte = changedByte + n * 4;
+  return {
+    byte,
+    entities: n,
+    block: new Uint32Array(buffer, byte, CASTER_WAYS_BLOCK_WORDS),
+    held: new Uint32Array(buffer, heldByte, n * CASTER_WAY_RECORD_WORDS),
+    heldByte,
+    changed: new Uint32Array(buffer, changedByte, n),
+    changedByte,
+    setBits: new Uint32Array(buffer, setBitsByte, (n + 31) >>> 5),
+    setBitsByte,
+    frame: 0,
+  };
+}
 
 /** E-372: the sun frames' region's bytes (E-393: with the lamps' block and light table). */
 export function keyedSunRegionBytes() {
@@ -100,7 +152,8 @@ export function keyedSunViews(buffer, byte) {
  * @param {{ tableByte: number, tableSlots: number, indexByte: number, indexCap: number, particlesByte: number }} layout
  *   createRenderQueueMemory's layout: room for `tableSlots` column tables, an index scratch of
  *   `indexCap` u32, the scatter's inverse (`inverseByte`, one u32 per queue row; 0 for none) and one
- *   u32 for the particle count; E-372: the sun frames' region (`keyedSunByte`, -1 or none: no region)
+ *   u32 for the particle count; E-372: the sun frames' region (`keyedSunByte`, -1 or none: no region); DX-ONEPATH
+ *   item 4: the caster ways' region (`casterWaysByte`, -1 or none: no region) for `casterWaysEntities` entities
  */
 /** The doubles the general pack reads (wasm/gpuPack.c pack_general): flags, then the camera, snap and type values. */
 const GENERAL_PARAMS = 16;
@@ -183,6 +236,8 @@ export async function bindGpuPack(memory, layout) {
     particlesByte: layout.particlesByte,
     // E-372: the sun frames' region (null: the keyed caster scan writes no frame).
     keyedSun: keyedSunViews(memory.buffer, layout.keyedSunByte | 0),
+    // DX-ONEPATH item 4: the caster ways' region (null: the keyed caster scan works out no records).
+    casterWays: casterWaysViews(memory.buffer, layout.casterWaysByte | 0, layout.casterWaysEntities | 0),
     // E-479: the frames' texels in the memory (opaqueKeyedRowsWasm's table), a view kept while its place does.
     opaqueTexels: null,
   };
@@ -854,6 +909,8 @@ export const KEYED_SUN = Object.freeze({
  */
 export const KEYED_SUN_SHEET = Object.freeze({
   FLAGS: 0, COUNT: 1, GROUPS: 2, MAX_FRAMES: 3, FRONT: 4, FRAME_OF: 5, FRAME_AT: 6, LAMP_GEO: 7,
+  // DX-ONEPATH item 4: the byte of the table's fixed-card axis codes by direction (an i32 each; syncKeyedSunTables).
+  AXES: 8,
 });
 export const KEYED_SUN_TABLE = 1;
 export const KEYED_SUN_UNIFORM = 2;
@@ -924,10 +981,14 @@ function keyedSunByte(b, sun, count) {
  * keyed row then entity; past its listCap only counted).
  * E-331: with `scan` (shadowStampClient.js stampScanTarget, in the same memory) the kernel also writes the rows' x and y
  * and their bounds there for the shadow stamp; capacity must not pass what it holds.
+ * DX-ONEPATH item 4: with `ways` (casterWaysBlock's columns and list; null: none), each caster's record (ShadowCaster's
+ * ways) held by entity in b.casterWays and, when it moved after `ways.since`, listed in `ways.updates`; `ways.updated` says
+ * how many (-1 when the kernel could work out none: no region, a column it cannot read; the rows are written all the
+ * same).
  * @param {{ xByte: number, yByte: number, boundsByte: number, maxSun: number }|null} [scan]
  * @returns {number} the rows written, or -1
  */
-export function packKeyedCastersScanWasm(b, q, count, dst, keyBase, capacity, sun = null, scan = null) {
+export function packKeyedCastersScanWasm(b, q, count, dst, keyBase, capacity, sun = null, scan = null, ways = null) {
   if (!b || !b.castersKeyedScan || !q || !dst) return -1;
   const key = q.key;
   if (!key || key.buffer !== b.buffer || dst.buffer !== b.buffer || !q.shadowH || q.shadowH.buffer !== b.buffer) return -1;
@@ -937,17 +998,79 @@ export function packKeyedCastersScanWasm(b, q, count, dst, keyBase, capacity, su
   if (table < 0) return -1;
   if (scan !== null && (capacity >>> 0) > (scan.maxSun >>> 0)) throw new Error('gpuPack: the caster scan outruns the stamp\'s x and y');
   const sunAt = sun !== null ? keyedSunByte(b, sun, count >>> 0) : 0;
+  const waysAt = ways !== null ? casterWaysByte(b, ways) : 0;
   const out = scan !== null
     ? b.castersKeyedScanXy(table, key.byteOffset, type ? type.byteOffset : 0, count >>> 0, capacity >>> 0,
-      dst.byteOffset, keyBase >>> 0, sunAt, scan.xByte >>> 0, scan.yByte >>> 0, scan.boundsByte >>> 0)
+      dst.byteOffset, keyBase >>> 0, sunAt, scan.xByte >>> 0, scan.yByte >>> 0, scan.boundsByte >>> 0, waysAt)
     : b.castersKeyedScan(table, key.byteOffset, type ? type.byteOffset : 0, count >>> 0, capacity >>> 0,
-      dst.byteOffset, keyBase >>> 0, sunAt);
+      dst.byteOffset, keyBase >>> 0, sunAt, waysAt);
   if (sun !== null) {
     sun.framed = sunAt > 0;
     sun.listed = sunAt > 0 ? b.keyedSun.block[KEYED_SUN.LISTED] : 0;
   }
+  if (ways !== null) {
+    ways.updated = waysAt === 0 ? -1 : out !== 0xffffffff ? b.casterWays.block[CASTER_WAYS.UPDATED] : 0;
+  }
   return out === 0xffffffff ? -1 : out;
 }
+
+/**
+ * DX-ONEPATH item 4: the caster ways' block (gpuPack.c CW_*) for `ways`' columns, written in the region's first words: the
+ * region's byte for the kernel, or 0 (no record worked out) when there is no region or the kernel cannot read a column.
+ * `ways`: ShadowCaster's `active`, `sunKind`, `lampKind`, `orient`, `opacity`, `baseRadius`, `textureId`, `textureScaleX`,
+ * `textureScaleY`, `textureAnchorX` and `textureAnchorY`; DirectionalSprite's `dsActive`, `dsFacing` and `dsDirection` and
+ * SpriteRenderer's `sheets` (null for none); `sheetsByte` the sun frames' sheet table synced this call (0: none); the frame
+ * and `since` (the frame whose ways Pixi last took, 0 for none), the list (`updates`, a u32 view, GPU_CASTER_WAY_UPDATE_WORDS
+ * an update), and `defaults` (true: every record worked out as the default, the way back when no caster asks for one).
+ */
+function casterWaysByte(b, ways) {
+  const region = b.casterWays;
+  if (region === null || !ways.active) return 0;
+  const buf = b.buffer;
+  const n = ways.active.length < region.entities ? ways.active.length : region.entities;
+  for (const c of CASTER_WAY_COLUMNS) if (!kernelColumn(ways[c], buf, n)) return 0;
+  const dsN = ways.dsActive ? ways.dsActive.length : 0;
+  const ds = dsN > 0 && kernelColumn(ways.dsActive, buf, dsN) && kernelColumn(ways.dsFacing, buf, dsN)
+    && kernelColumn(ways.dsDirection, buf, dsN);
+  const sheets = ways.sheets !== null && kernelColumn(ways.sheets, buf, n);
+  const up = ways.updates;
+  if (!up || up.buffer !== buf) return 0;
+  const B = region.block;
+  B[CASTER_WAYS.ENTITIES] = n;
+  B[CASTER_WAYS.ACTIVE] = ways.active.byteOffset;
+  B[CASTER_WAYS.SUN_KIND] = ways.sunKind.byteOffset;
+  B[CASTER_WAYS.LAMP_KIND] = ways.lampKind.byteOffset;
+  B[CASTER_WAYS.ORIENT] = ways.orient.byteOffset;
+  B[CASTER_WAYS.OPACITY] = ways.opacity.byteOffset;
+  B[CASTER_WAYS.BASE_RADIUS] = ways.baseRadius.byteOffset;
+  B[CASTER_WAYS.TEXTURE] = ways.textureId.byteOffset;
+  B[CASTER_WAYS.TEX_SCALE_X] = ways.textureScaleX.byteOffset;
+  B[CASTER_WAYS.TEX_SCALE_Y] = ways.textureScaleY.byteOffset;
+  B[CASTER_WAYS.TEX_ANCHOR_X] = ways.textureAnchorX.byteOffset;
+  B[CASTER_WAYS.TEX_ANCHOR_Y] = ways.textureAnchorY.byteOffset;
+  B[CASTER_WAYS.DS_COUNT] = ds ? dsN : 0;
+  B[CASTER_WAYS.DS_ACTIVE] = ds ? ways.dsActive.byteOffset : 0;
+  B[CASTER_WAYS.DS_FACING] = ds ? ways.dsFacing.byteOffset : 0;
+  B[CASTER_WAYS.DS_DIRECTION] = ds ? ways.dsDirection.byteOffset : 0;
+  B[CASTER_WAYS.SHEET] = sheets ? ways.sheets.byteOffset : 0;
+  B[CASTER_WAYS.SHEETS] = sheets ? ways.sheetsByte >>> 0 : 0;
+  B[CASTER_WAYS.HELD] = region.heldByte;
+  B[CASTER_WAYS.CHANGED] = region.changedByte;
+  B[CASTER_WAYS.SET_BITS] = region.setBitsByte;
+  B[CASTER_WAYS.DEFAULTS] = ways.defaults === true ? 1 : 0;
+  B[CASTER_WAYS.FRAME] = ways.frame >>> 0;
+  B[CASTER_WAYS.SINCE] = ways.since >>> 0;
+  B[CASTER_WAYS.UPDATES] = up.byteOffset;
+  B[CASTER_WAYS.UPDATE_CAP] = (up.length / GPU_CASTER_WAY_UPDATE_WORDS) >>> 0;
+  B[CASTER_WAYS.UPDATED] = 0;
+  return region.byte;
+}
+
+/** DX-ONEPATH item 4: ShadowCaster's columns casterWaysByte needs, each `active`'s length at least. */
+const CASTER_WAY_COLUMNS = [
+  'active', 'sunKind', 'lampKind', 'orient', 'opacity', 'baseRadius', 'textureId', 'textureScaleX', 'textureScaleY',
+  'textureAnchorX', 'textureAnchorY',
+];
 
 /** E-393: the lamps' frames' block's words (gpuPack.c LF_*: keyedSunViews' `lampBlock`). */
 export const LAMP_FRAMES = Object.freeze({

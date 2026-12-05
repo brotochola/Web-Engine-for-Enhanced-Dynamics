@@ -527,13 +527,15 @@ export const PIXI_KEYED_HELD_BYTES = 48;
 // 0 before it is made), which pre-render packs them in where it runs the keyed pack (preRender.packGpuSprites
 // 'preRender'). A batch made stores it and DRAWN 0 (its statics are new). DX-ONEPATH step 2: LAYER_ROOTS0 /
 // LAYER_ROOTS1, the piece instances of the custom layers' queues in that buffer (0: none, their pieces columns stale),
-// which Pixi's layer batches expand.
+// which Pixi's layer batches expand. DX-ONEPATH item 4: WAYS_DRAWN, the frame number of the last caster ways' updates
+// Pixi's ways table took (a GPU queue buffer's sunWaysFrame; 0: none, or its table is new); pre-render's keyed caster
+// scan lists every record that moved after it (gpuPack.c caster_way_mark), so a buffer Pixi skips loses no change.
 export const PIXI_KEYED_HEADER = Object.freeze({
   LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, PIECES: 4, ROOTS0: 5, ROOTS1: 6, SAME0: 7, SAME1: 8, FORM: 9, LAYER_ROOTS0: 10,
-  LAYER_ROOTS1: 11,
+  LAYER_ROOTS1: 11, WAYS_DRAWN: 12,
 });
 /** The header's words, the view each worker takes of its line. */
-export const PIXI_KEYED_HEADER_WORDS = 12;
+export const PIXI_KEYED_HEADER_WORDS = 13;
 /** DX-ONEPATH step 1(c): the keyed header's FORM: Pixi's keyed frames drawn by queue row (E-201), or by their pose stream. */
 export const PIXI_KEYED_FORM = Object.freeze({ ROWS: 1, POSES: 2 });
 

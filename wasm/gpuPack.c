@@ -1309,7 +1309,10 @@ enum {
   KS_TYPES, KS_ENTITIES, KS_ENTITY_COUNT, KS_ACTIVE, KS_MODE, KS_DIRECTION, KS_ANIMATION, KS_CASTS, KS_ORIENT, KS_KIND,
   KS_SHEET, KS_FRAME, KS_SHEETS, KS_LIST, KS_LIST_CAP, KS_LISTED, KS_WORDS
 };
-enum { SF_FLAGS, SF_COUNT, SF_GROUPS, SF_MAX_FRAMES, SF_FRONT, SF_FRAME_OF, SF_FRAME_AT, SF_WORDS = 8 };
+/* DX-ONEPATH item 4: SF_AXES, the byte of the table's fixed-card axis codes by direction (an i32 each: the 64ths of a turn
+   pre-render's computeCasterCodes gives a card along that direction's angle), written for every sheet with a table; 0:
+   none (the axis from the facing). */
+enum { SF_FLAGS, SF_COUNT, SF_GROUPS, SF_MAX_FRAMES, SF_FRONT, SF_FRAME_OF, SF_FRAME_AT, SF_AXES = 8, SF_WORDS = 16 };
 #define SF_TABLE 1u
 #define SF_UNIFORM 2u
 #define SF_SOLID 4u
@@ -1372,9 +1375,253 @@ INLINE int32_t keyed_sun_frame(uint32_t e, uint32_t entities, const uint8_t *act
 #define PIECE_ROOT_TEXTURE 0xffffu
 #define PIECE_CAST_LAYER0 65537
 #define PIECE_CAST_ROOT_STEP 256
+
+/* DX-ONEPATH item 4: a keyed caster's ways by key, which a full caster row carried in its own floats (DX-CASTER's code in
+   its depth, a corrected base in its tile offset, N-188's frame of its own in its texture, scale and anchor). A caster's
+   record is a texel of Pixi's ways table (src/render/pixi/casterWays.js), CW_RECORD_WORDS u32: CW_SET | the set flags |
+   the code (bits 0-20: kinds for the sun and the lamps, a fixed card and its axis, opacity), then its own frame's texture
+   id + 1 (u16, 0: the sprite's) | the corrected base's f16 << 16, its own frame's scale (x, y as f16) and anchor (x, y as
+   f16); 0, 0, 0, 0 the default: the sheet's way, a card facing the light, opaque, the measured base, the sprite's frame.
+   The scan works it out for each caster it writes from ShadowCaster's columns (and DirectionalSprite's for a fixed card's
+   axis), as pre-render's computeCasterCodes and _applyShadowTextures did for the full rows. The block W, CW_WORDS u32:
+   ShadowCaster's slots and the byte of each column it reads, DirectionalSprite's slots (0: none) and the columns of its a
+   fixed card's axis reads, SpriteRenderer's spritesheetId (0: none), the sun frames' sheet table (0: none; SF_AXES), the
+   records held by entity (CW_RECORD_WORDS u32 each) and the frame each last moved in (u32), this frame's number and the
+   frame whose ways Pixi last took (CW_SINCE: 0 for none), the update list (CW_UPDATE_WORDS u32 an update: the key, then
+   the record) and its room, and how many it wrote; the latest frame any record moved in (CW_MOVED, kept from one scan to
+   the next: 0 in a new region); a bit by entity, set while its held record is not the default (CW_SET_BITS, u32 words: a
+   caster at its default, as most are, that was at it reads only its bit, not its held record) and how many are set
+   (CW_SET_COUNT, kept like CW_MOVED); and CW_DEFAULTS, 1 to work out every record as the default (pre-render's way back
+   when no caster asks for one: its held records return to the default, then the scans stop). A record that moved after
+   CW_SINCE goes as an update, so a frame Pixi skips loses no change and a record that holds still sends nothing; while no
+   record moved after CW_SINCE, no frame a record moved in is read. */
+enum {
+  CW_ENTITIES, CW_ACTIVE, CW_SUN_KIND, CW_LAMP_KIND, CW_ORIENT, CW_OPACITY, CW_BASE_RADIUS, CW_TEXTURE, CW_TEX_SCALE_X,
+  CW_TEX_SCALE_Y, CW_TEX_ANCHOR_X, CW_TEX_ANCHOR_Y, CW_DS_COUNT, CW_DS_ACTIVE, CW_DS_FACING, CW_DS_DIRECTION, CW_SHEET,
+  CW_SHEETS, CW_HELD, CW_CHANGED, CW_FRAME, CW_SINCE, CW_UPDATES, CW_UPDATE_CAP, CW_UPDATED, CW_MOVED, CW_SET_BITS,
+  CW_SET_COUNT, CW_DEFAULTS, CW_WORDS
+};
+#define CW_RECORD_WORDS 4u
+#define CW_UPDATE_WORDS 5u
+#define CW_SET 0x80000000u
+#define CW_CODE 0x1fffffu
+#define CW_SCALE_X (1u << 22)
+#define CW_SCALE_Y (1u << 23)
+#define CW_ANCHOR_X (1u << 24)
+#define CW_ANCHOR_Y (1u << 25)
+#define CW_RADIUS (1u << 26)
+/* The code of a caster that asks for nothing: kinds 0, facing the light, opacity 255. */
+#define CW_DEFAULT_CODE (255u << 7)
+
+/* Math.round of a double at 0 or more (V8's: the floor, up when half or more above it). */
+INLINE uint32_t js_round_pos(double x) {
+  double r = __builtin_floor(x);
+  if (x - r >= 0.5) r += 1.0;
+  return (uint32_t)r;
+}
+
+/* computeCasterCodes' axis of a fixed card along angle f: its turn from a quarter, in 64ths of a turn. */
+INLINE uint32_t way_axis(double f) {
+  double q = (f - 1.5707963267948966) / 6.283185307179586;
+  q -= __builtin_floor(q);
+  return js_round_pos(q * 64.0) & 63u;
+}
+
+/* A float's f16 bits, its magnitude truncated (a NaN stays one; past the largest finite, the largest). */
+INLINE uint32_t way_half(float v) {
+  uint32_t x;
+  __builtin_memcpy(&x, &v, 4);
+  const uint32_t sign = (x >> 16) & 0x8000u;
+  const uint32_t e8 = (x >> 23) & 0xffu;
+  const uint32_t m = x & 0x7fffffu;
+  if (e8 == 0xffu) return sign | (m ? 0x7e00u : 0x7c00u);
+  const int32_t ex = (int32_t)e8 - 127 + 15;
+  if (ex >= 31) return sign | 0x7bffu;
+  if (ex <= 0) return ex < -10 ? sign : sign | ((m | 0x800000u) >> (uint32_t)(14 - ex));
+  return sign | ((uint32_t)ex << 10) | (m >> 13);
+}
+
+/* The block's columns and regions, read once a scan. */
+typedef struct {
+  const uint8_t *active, *sunKind, *lampKind, *orient, *dsActive, *dsDirection, *sheet;
+  const float *opacity, *radius, *scaleX, *scaleY, *anchorX, *anchorY, *dsFacing;
+  const uint16_t *tex;
+  const uint32_t *sheets;
+  uint32_t *held, *changed, *up, *setBits;
+  uint32_t entities, dsCount, frame, since, cap, n, moved, setCount, defaults;
+} CasterWays;
+
+INLINE void caster_ways_open(const uint32_t *W, CasterWays *c) {
+  c->active = (const uint8_t *)(uintptr_t)W[CW_ACTIVE];
+  c->sunKind = (const uint8_t *)(uintptr_t)W[CW_SUN_KIND];
+  c->lampKind = (const uint8_t *)(uintptr_t)W[CW_LAMP_KIND];
+  c->orient = (const uint8_t *)(uintptr_t)W[CW_ORIENT];
+  c->dsActive = (const uint8_t *)(uintptr_t)W[CW_DS_ACTIVE];
+  c->dsDirection = (const uint8_t *)(uintptr_t)W[CW_DS_DIRECTION];
+  c->sheet = W[CW_SHEETS] ? (const uint8_t *)(uintptr_t)W[CW_SHEET] : 0;
+  c->opacity = (const float *)(uintptr_t)W[CW_OPACITY];
+  c->radius = (const float *)(uintptr_t)W[CW_BASE_RADIUS];
+  c->scaleX = (const float *)(uintptr_t)W[CW_TEX_SCALE_X];
+  c->scaleY = (const float *)(uintptr_t)W[CW_TEX_SCALE_Y];
+  c->anchorX = (const float *)(uintptr_t)W[CW_TEX_ANCHOR_X];
+  c->anchorY = (const float *)(uintptr_t)W[CW_TEX_ANCHOR_Y];
+  c->dsFacing = (const float *)(uintptr_t)W[CW_DS_FACING];
+  c->tex = (const uint16_t *)(uintptr_t)W[CW_TEXTURE];
+  c->sheets = W[CW_SHEET] ? (const uint32_t *)(uintptr_t)W[CW_SHEETS] : 0;
+  c->held = (uint32_t *)(uintptr_t)W[CW_HELD];
+  c->changed = (uint32_t *)(uintptr_t)W[CW_CHANGED];
+  c->up = (uint32_t *)(uintptr_t)W[CW_UPDATES];
+  c->setBits = (uint32_t *)(uintptr_t)W[CW_SET_BITS];
+  c->entities = W[CW_ENTITIES];
+  c->dsCount = W[CW_DS_COUNT];
+  c->frame = W[CW_FRAME];
+  c->since = W[CW_SINCE];
+  c->cap = W[CW_UPDATE_CAP];
+  c->n = 0;
+  c->moved = W[CW_MOVED];
+  c->setCount = W[CW_SET_COUNT];
+  c->defaults = W[CW_DEFAULTS];
+}
+
+/* Entity e's record into w (CW_RECORD_WORDS): computeCasterCodes' code, the corrected base, a frame of its own. */
+INLINE void caster_way(const CasterWays *c, uint32_t e, uint32_t *w) {
+  w[0] = 0;
+  w[1] = 0;
+  w[2] = 0;
+  w[3] = 0;
+  if (c->defaults || c->active[e] != 1) return;
+  const double o = (double)c->opacity[e];
+  const uint32_t a = o >= 1.0 ? 255u : o > 0.0 ? js_round_pos(o * 255.0) : 0u;
+  const uint32_t orient = c->orient[e];
+  uint32_t code = (c->sunKind[e] & 7u) | ((c->lampKind[e] & 7u) << 3) | ((orient & 1u) << 6) | (a << 7);
+  if (orient == 1) {
+    /* The angle of the direction drawn (its sheet's table), the facing without one; a quarter turn without a
+       DirectionalSprite (axis 0). */
+    uint32_t axis = 0;
+    if (e < c->dsCount && c->dsActive[e] == 1) {
+      const double facing = (double)c->dsFacing[e];
+      int fromTable = 0;
+      if (c->sheets && c->sheet) {
+        const uint32_t *t = c->sheets + (uint32_t)c->sheet[e] * SF_WORDS;
+        const uint32_t d = c->dsDirection[e];
+        if ((t[SF_FLAGS] & SF_TABLE) && t[SF_AXES] && d < t[SF_COUNT]) {
+          axis = (uint32_t)((const int32_t *)(uintptr_t)t[SF_AXES])[d] & 63u;
+          fromTable = 1;
+        }
+      }
+      if (!fromTable) axis = way_axis(facing);
+    }
+    code |= axis << 15;
+  }
+  uint32_t flags = 0;
+  uint32_t w1 = 0;
+  uint32_t w2 = 0;
+  uint32_t w3 = 0;
+  const uint32_t tex = c->tex[e];
+  if (tex != 0) {
+    const float sx = c->scaleX[e];
+    const float sy = c->scaleY[e];
+    const float ax = c->anchorX[e];
+    const float ay = c->anchorY[e];
+    w1 = tex;
+    if (sx != 0.0f) {
+      flags |= CW_SCALE_X;
+      w2 |= way_half(sx);
+    }
+    if (sy != 0.0f) {
+      flags |= CW_SCALE_Y;
+      w2 |= way_half(sy) << 16;
+    }
+    if (ax == ax) {
+      flags |= CW_ANCHOR_X;
+      w3 |= way_half(ax);
+    }
+    if (ay == ay) {
+      flags |= CW_ANCHOR_Y;
+      w3 |= way_half(ay) << 16;
+    }
+  }
+  const float radius = c->radius[e];
+  if (radius > 0.0f) {
+    flags |= CW_RADIUS;
+    w1 |= way_half(radius) << 16;
+  }
+  if (code == CW_DEFAULT_CODE && tex == 0 && flags == 0) return;
+  w[0] = CW_SET | flags | code;
+  w[1] = w1;
+  w[2] = w2;
+  w[3] = w3;
+}
+
+/* The record of caster s, written as a row this frame: held again when it moved (the frame it moved in kept, and the
+   latest such frame in c->moved), and listed when it moved after CW_SINCE (a key with two rows in a frame twice, the same
+   record). A record at its default whose held one is too (its bit clear) moved not. A list with no room left marks it
+   moved in the next frame, so the next frame sends it. */
+INLINE void caster_way_mark(CasterWays *c, uint32_t s) {
+  if (s >= c->entities) return;
+  uint32_t w[CW_RECORD_WORDS];
+  caster_way(c, s, w);
+  uint32_t *bits = c->setBits + (s >> 5);
+  const uint32_t bit = 1u << (s & 31u);
+  uint32_t moved = 0;
+  if (w[0] != 0 || (*bits & bit) != 0) {
+    uint32_t *h = c->held + CW_RECORD_WORDS * s;
+    if ((h[0] ^ w[0]) | (h[1] ^ w[1]) | (h[2] ^ w[2]) | (h[3] ^ w[3])) {
+      h[0] = w[0];
+      h[1] = w[1];
+      h[2] = w[2];
+      h[3] = w[3];
+      if (w[0] != 0 && (*bits & bit) == 0) {
+        *bits |= bit;
+        c->setCount++;
+      } else if (w[0] == 0 && (*bits & bit) != 0) {
+        *bits &= ~bit;
+        c->setCount--;
+      }
+      moved = 1;
+    }
+  }
+  if (moved) {
+    c->changed[s] = c->frame;
+    if (c->frame > c->moved) c->moved = c->frame;
+  } else if (c->moved <= c->since) {
+    return;
+  }
+  if (c->changed[s] <= c->since) return;
+  const uint32_t k = c->n;
+  if (k >= c->cap) {
+    c->changed[s] = c->frame + 1u;
+    if (c->frame + 1u > c->moved) c->moved = c->frame + 1u;
+    return;
+  }
+  uint32_t *u = c->up + CW_UPDATE_WORDS * k;
+  u[0] = s;
+  u[1] = w[0];
+  u[2] = w[1];
+  u[3] = w[2];
+  u[4] = w[3];
+  c->n = k + 1;
+}
+
+/* The records of the casters the scan wrote as rows, rows 0 to end (its own loop after the scan's, which stays the loop
+   without records: a call in its body cost the scan 60 % at 23 000 rows), the block's counts written after. */
+static __attribute__((noinline)) void caster_ways_rows(uint32_t *W, const uint32_t *key, const uint8_t *type,
+                                                       const float *SH, uint32_t end) {
+  CasterWays c;
+  caster_ways_open(W, &c);
+  for (uint32_t i = 0; i < end; i++) {
+    if (type && type[i] == 3) continue;
+    if (!(SH[i] > 0.0f)) continue;
+    caster_way_mark(&c, key[i] & ~KEY_FLAGS);
+  }
+  W[CW_UPDATED] = c.n;
+  W[CW_MOVED] = c.moved;
+  W[CW_SET_COUNT] = c.setCount;
+}
+
 INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const uint8_t *type, uint32_t count,
                                    uint32_t cap, float *d, uint32_t keyBase, uint32_t *S, const int framed, float *xs,
-                                   float *ys, double *bounds, const int xy) {
+                                   float *ys, double *bounds, const int xy, uint32_t *W, const int ways) {
   const float *X = F32(t, COL_X), *Y = F32(t, COL_Y);
   const float *SH = F32(t, COL_SHADOW_H), *SOX = F32(t, COL_SHADOW_OFF_X), *SOY = F32(t, COL_SHADOW_OFF_Y);
   const uint16_t *TEX = U16(t, COL_TEXTURE);
@@ -1404,13 +1651,15 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
   double maxY = -__builtin_inf();
   int32_t nan = 0;
   uint32_t n = 0;
-  for (uint32_t i = 0; i < count && n < cap; i++) {
+  uint32_t i = 0;
+  for (; i < count && n < cap; i++) {
     if (type && type[i] == 3) continue;
     const float sh = SH[i];
     if (!(sh > 0.0f)) continue;
     const uint32_t s = key[i] & ~KEY_FLAGS;
     if (s >= keyBase) {
       if (framed) S[KS_LISTED] = listed;
+      if (ways) W[CW_UPDATED] = 0;
       return 0xffffffffu;
     }
     float *r = d + n * KEYED_CASTER_FLOATS;
@@ -1463,6 +1712,7 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
     n++;
   }
   if (framed) S[KS_LISTED] = listed;
+  if (ways) caster_ways_rows(W, key, type, SH, i);
   if (xy) {
     bounds[0] = minX;
     bounds[1] = minY;
@@ -1474,18 +1724,23 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
   return n;
 }
 
-/* E-372: sunByte, the sun frames' region (0: no frames, the fourth float 0 as before). */
+/* E-372: sunByte, the sun frames' region (0: no frames, the fourth float 0 as before). DX-ONEPATH item 4: waysByte, the
+   caster ways' block (0: no records, nothing held or listed). */
 __attribute__((export_name("pack_casters_keyed_scan")))
 uint32_t pack_casters_keyed_scan(uint32_t table, uint32_t keyByte, uint32_t typeByte, uint32_t count, uint32_t cap,
-                                 uint32_t dst, uint32_t keyBase, uint32_t sunByte) {
+                                 uint32_t dst, uint32_t keyBase, uint32_t sunByte, uint32_t waysByte) {
   const uint32_t *t = (const uint32_t *)(uintptr_t)table;
   const uint32_t *key = (const uint32_t *)(uintptr_t)keyByte;
   const uint8_t *type = (const uint8_t *)(uintptr_t)typeByte;
   float *d = (float *)(uintptr_t)dst;
+  uint32_t *S = (uint32_t *)(uintptr_t)sunByte;
+  uint32_t *W = (uint32_t *)(uintptr_t)waysByte;
   if (sunByte) {
-    return casters_keyed_scan(t, key, type, count, cap, d, keyBase, (uint32_t *)(uintptr_t)sunByte, 1, 0, 0, 0, 0);
+    if (waysByte) return casters_keyed_scan(t, key, type, count, cap, d, keyBase, S, 1, 0, 0, 0, 0, W, 1);
+    return casters_keyed_scan(t, key, type, count, cap, d, keyBase, S, 1, 0, 0, 0, 0, 0, 0);
   }
-  return casters_keyed_scan(t, key, type, count, cap, d, keyBase, 0, 0, 0, 0, 0, 0);
+  if (waysByte) return casters_keyed_scan(t, key, type, count, cap, d, keyBase, 0, 0, 0, 0, 0, 0, W, 1);
+  return casters_keyed_scan(t, key, type, count, cap, d, keyBase, 0, 0, 0, 0, 0, 0, 0, 0);
 }
 
 /* E-331: pack_casters_keyed_scan that also hands the shadow stamp its casters' x, y and bounds (casters_keyed_scan's
@@ -1493,7 +1748,7 @@ uint32_t pack_casters_keyed_scan(uint32_t table, uint32_t keyByte, uint32_t type
 __attribute__((export_name("pack_casters_keyed_scan_xy")))
 uint32_t pack_casters_keyed_scan_xy(uint32_t table, uint32_t keyByte, uint32_t typeByte, uint32_t count, uint32_t cap,
                                     uint32_t dst, uint32_t keyBase, uint32_t sunByte, uint32_t xByte, uint32_t yByte,
-                                    uint32_t boundsByte) {
+                                    uint32_t boundsByte, uint32_t waysByte) {
   const uint32_t *t = (const uint32_t *)(uintptr_t)table;
   const uint32_t *key = (const uint32_t *)(uintptr_t)keyByte;
   const uint8_t *type = (const uint8_t *)(uintptr_t)typeByte;
@@ -1501,10 +1756,14 @@ uint32_t pack_casters_keyed_scan_xy(uint32_t table, uint32_t keyByte, uint32_t t
   float *xs = (float *)(uintptr_t)xByte;
   float *ys = (float *)(uintptr_t)yByte;
   double *bounds = (double *)(uintptr_t)boundsByte;
+  uint32_t *S = (uint32_t *)(uintptr_t)sunByte;
+  uint32_t *W = (uint32_t *)(uintptr_t)waysByte;
   if (sunByte) {
-    return casters_keyed_scan(t, key, type, count, cap, d, keyBase, (uint32_t *)(uintptr_t)sunByte, 1, xs, ys, bounds, 1);
+    if (waysByte) return casters_keyed_scan(t, key, type, count, cap, d, keyBase, S, 1, xs, ys, bounds, 1, W, 1);
+    return casters_keyed_scan(t, key, type, count, cap, d, keyBase, S, 1, xs, ys, bounds, 1, 0, 0);
   }
-  return casters_keyed_scan(t, key, type, count, cap, d, keyBase, 0, 0, xs, ys, bounds, 1);
+  if (waysByte) return casters_keyed_scan(t, key, type, count, cap, d, keyBase, 0, 0, xs, ys, bounds, 1, W, 1);
+  return casters_keyed_scan(t, key, type, count, cap, d, keyBase, 0, 0, xs, ys, bounds, 1, 0, 0);
 }
 
 /* DX-GPUANIM phase 6: a piece the CPU expanded casts as the GPU path casts a root's layer, standing on its root's ground

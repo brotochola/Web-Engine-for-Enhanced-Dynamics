@@ -18,6 +18,10 @@
 import { FOOTPRINT_MAX_VERTICES, baseIsMapless } from './frameBase.js';
 import { MAPS_TABLE_GLSL, MAPS_TABLE_WGSL, twinGlsl, twinWgsl } from './twinTexel.js';
 import { hasOnce, requireMarks } from './shaderEdit.js';
+import { halfToFloat } from './casterWays.js';
+import {
+  CASTER_WAY_RECORD_WORDS, CASTER_WAY_SCALE_X, CASTER_WAY_SCALE_Y, CASTER_WAY_SET, PIECE_CAST_LAYER0,
+} from './gpuQueueLayout.js';
 
 /** Height (px) that the map's 8 bits span: 2 px a step. */
 export const SUN_MAP_ZMAX = 512;
@@ -232,13 +236,17 @@ export function keyedColumnTextures(lut, lutFloats) {
  * E-395: compactColumnRows for keyed caster rows (gpuQueueLayout.js GPU_KEYED_CASTER_FLOATS, or GPU_KEYED_STAMP_FLOATS):
  * a row's frame is its fourth float when it carries one (±(textureId + 1), negative mirrored), else its slot's texture in
  * `statics` (the entity batch's CPU copy: textureId, scaleX, scaleY a slot), and its scale the slot's (its x mirrored with
- * a negative frame), as the keyed programs read them. Keyed rows carry no caster code: every row casts its sheet's way.
+ * a negative frame), as the keyed programs read them. DX-ONEPATH item 4: a row whose key has a record in `ways` (the
+ * entity batch's casters' records, casterWays.js; null: none) casts as its code says (a kind other than 0 and 2 casts no
+ * columns; 2, its solid, casts them whatever its frame's base), and its frame of its own, when it has one, before the
+ * fourth float's (its scale's magnitudes the record's where it sets them). A piece root's layer casts no columns.
  * The rows that cast columns are copied whole into `out` with their blocks, as compactColumnRows does.
  * @returns {number} the instances written (may pass `out`'s room: the caller grows it and calls again)
  */
-export function compactKeyedColumnRows(src, rows, rowFloats, statics, lut, lutFloats, light, out, blocks) {
+export function compactKeyedColumnRows(src, rows, rowFloats, statics, lut, lutFloats, light, out, blocks, ways = null) {
   const ids = (lut.length / lutFloats) | 0;
   const slots = (statics.length / 3) | 0;
+  const wayKeys = ways !== null ? (ways.length / CASTER_WAY_RECORD_WORDS) | 0 : 0;
   const cap = Math.min((out.length / rowFloats) | 0, (blocks.length / 4) | 0);
   const span = SUN_MAP_COLUMNS * COLUMN_CELL_PX;
   let n = 0;
@@ -246,15 +254,34 @@ export function compactKeyedColumnRows(src, rows, rowFloats, statics, lut, lutFl
     const at = r * rowFloats;
     const slot = src[at + 2] | 0;
     if (slot < 0 || slot >= slots) continue;
-    const frame = src[at + 3];
-    const id = frame !== 0 ? ((frame < 0 ? -frame : frame) - 1) | 0 : statics[slot * 3] | 0;
+    let frame = src[at + 3];
+    if (frame > PIECE_CAST_LAYER0 - 0.5) continue;
+    let sx = statics[slot * 3 + 1];
+    let sy = statics[slot * 3 + 2];
+    let id = -1;
+    let kind = 0;
+    if (slot < wayKeys) {
+      const w = slot * CASTER_WAY_RECORD_WORDS;
+      const w0 = ways[w];
+      if ((w0 & CASTER_WAY_SET) !== 0) {
+        kind = light === 0 ? w0 & 7 : (w0 >> 3) & 7;
+        if (kind !== 0 && kind !== 2) continue;
+        const own = ways[w + 1] & 0xffff;
+        if (own !== 0) {
+          id = own - 1;
+          frame = 0;
+          if ((w0 & CASTER_WAY_SCALE_X) !== 0) sx = halfToFloat(ways[w + 2] & 0xffff);
+          if ((w0 & CASTER_WAY_SCALE_Y) !== 0) sy = halfToFloat(ways[w + 2] >>> 16);
+        }
+      }
+    }
+    if (id < 0) id = frame !== 0 ? ((frame < 0 ? -frame : frame) - 1) | 0 : statics[slot * 3] | 0;
     if (id < 0 || id >= ids) continue;
     const l = id * lutFloats;
     // N-412: a render with no height map casts its card for every light, no columns.
-    if (!(lut[l + 10] < 0 && !baseIsMapless(lut[l + 10]) && (light === 1 || lut[l + 11] >= 0))) continue;
-    const sx = statics[slot * 3 + 1];
+    if (kind === 0 && !(lut[l + 10] < 0 && !baseIsMapless(lut[l + 10]) && (light === 1 || lut[l + 11] >= 0))) continue;
     const w = lut[l + 8] * (frame < 0 ? -(sx < 0 ? -sx : sx) : sx);
-    const h = lut[l + 9] * statics[slot * 3 + 2];
+    const h = lut[l + 9] * sy;
     const side = Math.max(w < 0 ? -w : w, h < 0 ? -h : h);
     let k = Math.ceil(side / span);
     if (!(k >= 1)) k = 1;

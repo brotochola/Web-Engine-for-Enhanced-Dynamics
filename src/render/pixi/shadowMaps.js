@@ -33,6 +33,7 @@ import {
   GPU_HDR_FLAGS,
   GPU_HDR_STAMP,
   GPU_HDR_SUN,
+  GPU_HDR_CASTER_WAYS,
   GPU_KEYED_CASTER_FLOATS,
   GPU_KEYED_STAMP_FLOATS,
 } from '../gpuQueueLayout.js';
@@ -212,6 +213,11 @@ export class PixiShadowMaps {
     // E-191 step 2: pre-render's sun and stamp rows are keyed caster rows (a pose, a key, the shadow terms; a stamp's
     // light) when it found Pixi's statics recent.
     const keyedRows = gpu && gpu.header ? ((gpu.header[GPU_HDR_FLAGS] | 0) & GPU_FLAG_KEYED_CASTERS) !== 0 : false;
+    // DX-ONEPATH item 4: the casters' own ways pre-render listed with them, into the entity batch's records by key
+    // (casterWays.js), which the keyed programs and the keyed columns' pick read. A scan's list is taken once.
+    if (keyedRows && this.worker.entitiesBatch) {
+      this.worker.entitiesBatch.takeCasterWays(gpu.sunWaysFrame[0] >>> 0, gpu.sunWays, gpu.header[GPU_HDR_CASTER_WAYS] | 0);
+    }
     // DX-GPUANIM phase 6 step 7: and piece roots among them, which the keyed commit expands into their layers' rows. On full
     // rows: characters the emit expanded, whose other pieces follow the sun rows the stamp took (lampMap.js expands them).
     const pieceRows = gpu && gpu.header ? ((gpu.header[GPU_HDR_FLAGS] | 0) & GPU_FLAG_PIECE_CASTERS) !== 0 : false;
@@ -711,7 +717,9 @@ export class PixiShadowMaps {
     // E-549: an atlas without a frame that casts columns from a keyed row: no row to find.
     if (columns === null || !lut || !statics || !src || rows <= 0 || b.columnTextureCount === 0) return null;
     const F = columns.floats;
-    let n = compactKeyedColumnRows(src, rows, F, statics, lut, TEX_LUT_FLOATS, light, columns.rows, columns.blocks);
+    // DX-ONEPATH item 4: and the casters' records by key (their kinds, frames of their own).
+    const ways = b.casterWays !== null ? b.casterWays.records : null;
+    let n = compactKeyedColumnRows(src, rows, F, statics, lut, TEX_LUT_FLOATS, light, columns.rows, columns.blocks, ways);
     if (n > columns.blocks.length / 4) {
       let cap = Math.max(64, columns.blocks.length / 4);
       while (cap < n) cap *= 2;
@@ -719,7 +727,7 @@ export class PixiShadowMaps {
       columns.blocks = new Float32Array(cap * 4);
       for (const slot of columns.slots) slot.dispose();
       columns.slots = [];
-      n = compactKeyedColumnRows(src, rows, F, statics, lut, TEX_LUT_FLOATS, light, columns.rows, columns.blocks);
+      n = compactKeyedColumnRows(src, rows, F, statics, lut, TEX_LUT_FLOATS, light, columns.rows, columns.blocks, ways);
     }
     if (n <= 0) return null;
     if (columns.slots.length === 0) {

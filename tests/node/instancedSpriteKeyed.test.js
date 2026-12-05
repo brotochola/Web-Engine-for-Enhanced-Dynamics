@@ -14,6 +14,7 @@ import {
   GPU_KEYED_CHANGED, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack,
 } from '../../src/render/gpuPackClient.js';
 import { STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW } from '../../src/render/spriteIndexed.js';
+import { CASTER_WAYS_TEX_ROW } from '../../src/render/casterWays.js';
 import { packSplitRows } from '../reference/gpuPackJs.mjs';
 import { PIXI_KEYED_HEADER as H, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
@@ -155,16 +156,22 @@ async function setup(seed) {
   if (top > buf.byteLength) throw new Error('the test memory is too small');
   const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
   // The statics texture: a stand-in that keeps its texels and scatters each update into its key's row, in order.
-  const tex = { made: [], texels: null, scatters: [], uploads: [], texScattered: 0 };
+  const tex = { made: [], texels: null, scatters: [], uploads: [], texScattered: 0, ways: null, wayUploads: [] };
   const ops = {
     maxSize: 16384,
     make(bits, width, height, label) {
+      // DX-ONEPATH item 4: the casters' records' texture, watched apart from the statics'.
+      if (label.endsWith('-caster-ways')) {
+        tex.ways = { bits, width, height, source: new TextureSource({ width, height, label }) };
+        return tex.ways.source;
+      }
       tex.made.push({ width, height, label });
       tex.texels = Uint32Array.from(bits.subarray(0, width * height * 4));
       return new TextureSource({ width, height, label });
     },
     upload(source, bits, width, height, y0, rows) {
-      tex.uploads.push([y0, rows]);
+      if (tex.ways !== null && source === tex.ways.source) tex.wayUploads.push([y0, rows]);
+      else tex.uploads.push([y0, rows]);
     },
     scatter(source, updates, count, width, height, texUpdates, texCount) {
       assert.deepEqual([width, height], [tex.made[0].width, tex.made[0].height], 'the scatter targets the texture');
@@ -637,8 +644,30 @@ test('keyed casters: registered once in LIVE, which drawn and kept frames leave 
   assert.equal(Atomics.load(h, H.LIVE), 0, 'no word before the caller draws keyed caster rows');
   assert.equal(s.split.registerKeyedCasters(), false, 'a batch not keyed registers nothing');
   assert.equal(Atomics.load(h, H.LIVE), 0);
+  Atomics.store(h, H.WAYS_DRAWN, 99);
   assert.equal(k.registerKeyedCasters(), true);
   assert.equal(Atomics.load(h, H.LIVE), 1, 'registered');
+  // DX-ONEPATH item 4: and the casters' records by key, a texel a key, every one the default; WAYS_DRAWN from 0.
+  assert.ok(s.tex.ways !== null, "the records' texture");
+  assert.equal(s.tex.ways.width, CASTER_WAYS_TEX_ROW);
+  assert.ok(s.tex.ways.height * CASTER_WAYS_TEX_ROW >= KEY_ROWS, 'a texel a key');
+  assert.ok(s.tex.ways.bits.every((v) => v === 0));
+  assert.equal(Atomics.load(h, H.WAYS_DRAWN), 0, 'a new table takes every record that is not the default');
+  // A scan's updates (the key, then the record) go into the table and up, the texture rows they span; WAYS_DRAWN moves.
+  const list = new Uint32Array(3 * 5);
+  list.set([7, 0x80000001, 5, 6, 8], 0);
+  list.set([CASTER_WAYS_TEX_ROW + 3, 0x80000002, 9, 10, 11], 5);
+  list.set([KEY_ROWS + CASTER_WAYS_TEX_ROW * 64, 1, 1, 1, 1], 10); // past the table: left out
+  k.takeCasterWays(4, list, 3);
+  assert.deepEqual(Array.from(k.casterWays.records.subarray(7 * 4, 8 * 4)), [0x80000001, 5, 6, 8]);
+  assert.deepEqual(Array.from(k.casterWays.records.subarray((CASTER_WAYS_TEX_ROW + 3) * 4, (CASTER_WAYS_TEX_ROW + 4) * 4)), [0x80000002, 9, 10, 11]);
+  assert.deepEqual(s.tex.wayUploads, [[0, 2]], 'the rows the keys span');
+  assert.equal(Atomics.load(h, H.WAYS_DRAWN), 4);
+  k.takeCasterWays(4, list, 1);
+  assert.equal(s.tex.wayUploads.length, 1, 'a scan taken once (a buffer read again, a republished one)');
+  k.takeCasterWays(5, list, 0);
+  assert.equal(s.tex.wayUploads.length, 1, 'a scan with no update uploads nothing');
+  assert.equal(Atomics.load(h, H.WAYS_DRAWN), 5, 'and is taken');
   emit(s);
   draw(s, 'keyed', sortedOpts(s));
   assert.equal(Atomics.load(h, H.LIVE), 1, 'a frame drawn leaves it');

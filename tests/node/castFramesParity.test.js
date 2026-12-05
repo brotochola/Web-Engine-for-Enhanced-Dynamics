@@ -26,6 +26,7 @@ import { DirectionalSprite } from '../../src/components/directionalSprite.js';
 import { PICK_ARGS, pickDirection, pickDirectionArgs, wrapAngle } from '../../src/core/spriteDirections.js';
 import { mulberry32 } from '../bench/benchMath.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
+import { PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 
 // The shipped row layout's floats the passes write (preRenderWorker.js GPU_ROW_*).
 const GPU_ROW_SCALE_X = 2;
@@ -1452,6 +1453,12 @@ test('E-372: _packGpuSun keyed on the real worker, the scan writing the frames: 
   // The worker is the module's one instance: an earlier test stood in for its _packGpuSun.
   delete pre._packGpuSun;
   pre._keyedCastersLive = () => true;
+  // DX-ONEPATH item 4: no caster here asks for a way of its own (_casterKindsOn and _shadowFramesOn false) and this memory
+  // has no records' region, so the scan works out no records (casterWays.test.js covers them); the header's WAYS_DRAWN
+  // and the buffer's list are what the worker reads on the way.
+  pre._keyedHeader = new Uint32Array(PIXI_KEYED_HEADER_WORDS);
+  pre._casterWaysWarned = true;
+  const waysDst = { sunWaysFrame: new Uint32Array(1), sunWays: new Uint32Array(0) };
   Sun.initialize(new SharedArrayBuffer(Sun.BYTE_LENGTH));
   try {
     const config = { camera: { pitch: 50 } };
@@ -1497,7 +1504,7 @@ test('E-372: _packGpuSun keyed on the real worker, the scan writing the frames: 
       pre._collectedRows = k.rowsOff ? rows - 1 : rows;
       pre._keyedSun.framed = !k.framed;
       mem.got.fill(-7);
-      const keyedN = pre._packGpuSun({ sun: mem.got }, q);
+      const keyedN = pre._packGpuSun({ sun: mem.got, ...waysDst }, q);
       assert.equal(pre._gpuSunKeyed, true, `${k.what}: keyed rows`);
       if (!k.rowsOff) assert.equal(pre._keyedSun.framed, k.framed, `${k.what}: the scan wrote the frames or not`);
       if (k.listCap) assert.ok(pre._keyedSun.listed > k.listCap, `${k.what}: ${pre._keyedSun.listed} rows listed`);

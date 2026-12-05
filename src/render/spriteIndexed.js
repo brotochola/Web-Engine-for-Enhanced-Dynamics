@@ -4,8 +4,12 @@
 // turns the sprite vertex shader into one that fetches its statics, as gpuParticleTextureVertex does for GPU particle
 // records (E-157).
 
-import { CAST_CODE_PIECE, GPU_INDEXED_STATIC_FLOATS, GPU_INDEXED_TEX_ROW, PIECE_CAST_LAYER0 } from './gpuQueueLayout.js';
+import {
+  CASTER_WAY_ANCHOR_X, CASTER_WAY_ANCHOR_Y, CASTER_WAY_CODE, CASTER_WAY_RADIUS, CASTER_WAY_SCALE_X, CASTER_WAY_SCALE_Y,
+  CAST_CODE_PIECE, GPU_INDEXED_STATIC_FLOATS, GPU_INDEXED_TEX_ROW, PIECE_CAST_LAYER0,
+} from './gpuQueueLayout.js';
 import { replaceOnce } from './shaderEdit.js';
+import { CASTER_WAYS_TEX_ROW, CASTER_WAYS_TEX_SHIFT } from './casterWays.js';
 
 /** Statics rows a texture row holds, and its log2: three RGBA32UI texels a statics row, a texture 3 072 texels wide. */
 export const STATICS_TEX_ROW = GPU_INDEXED_TEX_ROW;
@@ -30,6 +34,62 @@ export const POSE_ROW_SHIFT = 12;
 export const ANIM_TABLE_TEXELS = 1024;
 export const ANIM_TABLE_SHIFT = 10;
 export const ANIM_CLIPS_BINDING = 9;
+/**
+ * DX-ONEPATH item 4: group 2's binding of the keyed casters' records by key (casterWays.js) in the shadow maps' WGSL
+ * programs over keyed caster rows (sunShadowGpuProgram with `statics`).
+ */
+export const CASTER_WAYS_BINDING = 10;
+
+/** A GLSL or WGSL u32 literal of a record bit. */
+const wayBit = (bit) => `${bit >>> 0}u`;
+
+/**
+ * DX-ONEPATH item 4: a keyed caster row's own way, from its record by key (casterWays.js; gpuQueueLayout.js CASTER_WAY_*),
+ * after its statics are read: DX-CASTER's code into aInstDepth (-(code + 1), as a full row carries it), N-188's frame of
+ * its own (its texture; its scale's magnitudes, the sprite's flips kept; its anchor) and ShadowCaster.baseRadius into the
+ * tile offset of a caster that repeats no texture. A piece root's statics take none (a piece casts its sheet's way, as the
+ * CPU's expanded rows did). weedOwn: it casts a frame of its own, which the frame a light sees does not replace.
+ */
+const CASTER_WAY_GLSL =
+  '  bool weedOwn = false;\n' +
+  '  if ((weedS1.x & 0x80000000u) == 0u) {\n' +
+  `    uvec4 weedW = texelFetch(uCasterWays, ivec2(weedRow & ${CASTER_WAYS_TEX_ROW - 1}, weedRow >> ${CASTER_WAYS_TEX_SHIFT}), 0);\n` +
+  '    if ((weedW.x & 0x80000000u) != 0u) {\n' +
+  `      aInstDepth = -float(weedW.x & ${wayBit(CASTER_WAY_CODE)}) - 1.0;\n` +
+  '      if ((weedW.y & 0xffffu) != 0u) {\n' +
+  '        weedOwn = true;\n' +
+  '        aInstTexId = float(weedW.y & 0xffffu) - 1.0;\n' +
+  '        vec2 weedWs = unpackHalf2x16(weedW.z);\n' +
+  '        vec2 weedWa = unpackHalf2x16(weedW.w);\n' +
+  `        if ((weedW.x & ${wayBit(CASTER_WAY_SCALE_X)}) != 0u) aInstScale.x = aInstScale.x < 0.0 ? -weedWs.x : weedWs.x;\n` +
+  `        if ((weedW.x & ${wayBit(CASTER_WAY_SCALE_Y)}) != 0u) aInstScale.y = aInstScale.y < 0.0 ? -weedWs.y : weedWs.y;\n` +
+  `        if ((weedW.x & ${wayBit(CASTER_WAY_ANCHOR_X)}) != 0u) aInstAnchor.x = weedWa.x;\n` +
+  `        if ((weedW.x & ${wayBit(CASTER_WAY_ANCHOR_Y)}) != 0u) aInstAnchor.y = weedWa.y;\n` +
+  '      }\n' +
+  `      if ((weedW.x & ${wayBit(CASTER_WAY_RADIUS)}) != 0u && aInstTileInv == vec2(0.0)) aInstTileOff.x = unpackHalf2x16(weedW.y).y;\n` +
+  '    }\n' +
+  '  }\n';
+
+/** CASTER_WAY_GLSL in WGSL (the record at the row's key in uCasterWays, a vec4<u32> a key). */
+const CASTER_WAY_WGSL =
+  '  var weedOwn = false;\n' +
+  '  if ((weedS1.x & 0x80000000u) == 0u) {\n' +
+  '    let weedW = uCasterWays[u32(aInstSlot + 0.5)];\n' +
+  '    if ((weedW.x & 0x80000000u) != 0u) {\n' +
+  `      aInstDepth = -f32(weedW.x & ${wayBit(CASTER_WAY_CODE)}) - 1.0;\n` +
+  '      if ((weedW.y & 0xffffu) != 0u) {\n' +
+  '        weedOwn = true;\n' +
+  '        aInstTexId = f32(weedW.y & 0xffffu) - 1.0;\n' +
+  '        let weedWs = unpack2x16float(weedW.z);\n' +
+  '        let weedWa = unpack2x16float(weedW.w);\n' +
+  `        if ((weedW.x & ${wayBit(CASTER_WAY_SCALE_X)}) != 0u) { aInstScale.x = select(weedWs.x, -weedWs.x, aInstScale.x < 0.0); }\n` +
+  `        if ((weedW.x & ${wayBit(CASTER_WAY_SCALE_Y)}) != 0u) { aInstScale.y = select(weedWs.y, -weedWs.y, aInstScale.y < 0.0); }\n` +
+  `        if ((weedW.x & ${wayBit(CASTER_WAY_ANCHOR_X)}) != 0u) { aInstAnchor.x = weedWa.x; }\n` +
+  `        if ((weedW.x & ${wayBit(CASTER_WAY_ANCHOR_Y)}) != 0u) { aInstAnchor.y = weedWa.y; }\n` +
+  '      }\n' +
+  `      if ((weedW.x & ${wayBit(CASTER_WAY_RADIUS)}) != 0u && all(aInstTileInv == vec2<f32>(0.0))) { aInstTileOff.x = unpack2x16float(weedW.y).y; }\n` +
+  '    }\n' +
+  '  }\n';
 
 /**
  * DX-GPUANIM phase 4: a statics row's texture id from its second texel: its word 6 as a float, or where word 6 is an
@@ -550,6 +610,7 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
     "in float aInstSlot; // this instance's statics row (E-162; E-186: no depth, nothing draws with a depth test)\n" +
     (frame ? "in float aInstFrame; // the frame this light sees, ±(textureId + 1), - mirrored; 0: the sprite's own\n" : '') +
     "uniform highp usampler2D uStatics; // the statics in the queue's row order, three texels a row\n\n" +
+    (frame ? "uniform highp usampler2D uCasterWays; // DX-ONEPATH item 4: the casters' own ways by key (casterWays.js)\n\n" : '') +
     ANIM_TEX_GLSL +
     (byRow
       ? "in uint aInstRow; // E-201: this instance's queue row, whose pose uPoses holds (DX-GPUANIM phase 6: | its layer << 24)\n" +
@@ -578,7 +639,8 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
     '  aInstTileInv = uintBitsToFloat(uvec2(weedS1.w, weedS2.x));\n' +
     '  aInstTileOff = uintBitsToFloat(weedS2.yz);\n' +
     (frame
-      ? '  if (aInstFrame != 0.0) {\n' +
+      ? CASTER_WAY_GLSL +
+        '  if (aInstFrame != 0.0 && !weedOwn) {\n' +
         '    aInstTexId = abs(aInstFrame) - 1.0;\n' +
         '    aInstScale.x = aInstFrame < 0.0 ? -abs(aInstScale.x) : abs(aInstScale.x);\n' +
         '  }\n' +
@@ -624,7 +686,11 @@ export function spriteIndexedWgsl(source, { shadow = false, casterRows = false, 
       "// The statics in the queue's row order, three vec4<u32> a row (E-162).\n" +
       '@group(2) @binding(4) var<storage, read> uStatics: array<vec4<u32>>;\n' +
       ANIM_TEX_WGSL +
-      (frame ? PIECE_CAST_WGSL : ''),
+      (frame
+        ? '// DX-ONEPATH item 4: the casters\' own ways by key (casterWays.js).\n' +
+          `@group(2) @binding(${CASTER_WAYS_BINDING}) var<storage, read> uCasterWays: array<vec4<u32>>;\n` +
+          PIECE_CAST_WGSL
+        : ''),
     'the sprite WGSL'
   );
   if (frame) {
@@ -665,19 +731,26 @@ export function spriteIndexedWgsl(source, { shadow = false, casterRows = false, 
     '  let weedS1 = uStatics[weedRow + 1u];\n' +
     '  let weedS2 = uStatics[weedRow + 2u];\n' +
     (frame
-      ? // The frame a light sees, when the row carries one: its texture, mirrored when negative.
-        '  let weedScale = bitcast<vec2<f32>>(weedS0.xy);\n' +
-        '  let weedSx = select(abs(weedScale.x), -abs(weedScale.x), aInstFrame < 0.0);\n' +
-        '  var aInstScale = select(weedScale, vec2<f32>(weedSx, weedScale.y), aInstFrame != 0.0);\n' +
-        '  var aInstAnchor = bitcast<vec2<f32>>(weedS0.zw);\n'
+      ? '  let weedScale = bitcast<vec2<f32>>(weedS0.xy);\n' +
+        '  var aInstScale = weedScale;\n' +
+        '  var aInstAnchor = bitcast<vec2<f32>>(weedS0.zw);\n' +
+        '  var aInstDepth = 0.0;\n' +
+        '  var aInstTexId = weedAnimTex(weedS1);\n' +
+        '  let aInstTileInv = bitcast<vec2<f32>>(vec2<u32>(weedS1.w, weedS2.x));\n' +
+        '  var aInstTileOff = bitcast<vec2<f32>>(weedS2.yz);\n' +
+        CASTER_WAY_WGSL +
+        // The frame a light sees, when the row carries one and the caster casts none of its own: its texture, mirrored
+        // when negative.
+        '  if (aInstFrame != 0.0 && !weedOwn) {\n' +
+        '    aInstScale.x = select(abs(weedScale.x), -abs(weedScale.x), aInstFrame < 0.0);\n' +
+        '    aInstTexId = abs(aInstFrame) - 1.0;\n' +
+        '  }\n'
       : '  let aInstScale = bitcast<vec2<f32>>(weedS0.xy);\n' +
-        '  let aInstAnchor = bitcast<vec2<f32>>(weedS0.zw);\n') +
-    '  let aInstDepth = 0.0;\n' +
-    (frame
-      ? '  var aInstTexId = select(weedAnimTex(weedS1), abs(aInstFrame) - 1.0, aInstFrame != 0.0);\n'
-      : '  let aInstTexId = weedAnimTex(weedS1);\n') +
-    '  let aInstTileInv = bitcast<vec2<f32>>(vec2<u32>(weedS1.w, weedS2.x));\n' +
-    '  let aInstTileOff = bitcast<vec2<f32>>(weedS2.yz);\n' +
+        '  let aInstAnchor = bitcast<vec2<f32>>(weedS0.zw);\n' +
+        '  let aInstDepth = 0.0;\n' +
+        '  let aInstTexId = weedAnimTex(weedS1);\n' +
+        '  let aInstTileInv = bitcast<vec2<f32>>(vec2<u32>(weedS1.w, weedS2.x));\n' +
+        '  let aInstTileOff = bitcast<vec2<f32>>(weedS2.yz);\n') +
     (frame
       ? '  // DX-GPUANIM phase 6 step 7: a piece root\'s layer, or nothing for a root\'s statics with another frame float.\n' +
         '  var weedCast: WeedCast;\n' +

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { loadWorker } from '../bench/workerHarness.mjs';
 import {
-  GPU_CASTER_FLOATS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS,
+  GPU_CASTER_FLOATS, GPU_CASTER_WAY_UPDATE_WORDS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS,
 } from '../../src/render/gpuQueueLayout.js';
 import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 
@@ -18,6 +18,9 @@ function buffer() {
     sun: new Float32Array(8 * GPU_CASTER_FLOATS),
     stamp: new Float32Array(8 * GPU_CASTER_FLOATS),
     stampLightIdx: new Uint16Array(8),
+    // DX-ONEPATH item 4: the keyed scan's number and its casters' records' updates, after the keyed sun rows.
+    sunWaysFrame: new Uint32Array(1),
+    sunWays: new Uint32Array(4 * GPU_CASTER_WAY_UPDATE_WORDS),
   };
 }
 
@@ -55,8 +58,9 @@ test('every published shadow buffer holds the rows its counts describe', async (
 
 // E-191 step 2, DX-ONEPATH step 2: keyed caster rows once Pixi's shadow maps registered them (its keyed header's LIVE
 // word, set at load and left set: however far behind the frame being written Pixi's last keyed upload is, a stretch of
-// frames it kept included), republished with their own strides, and packed again rather than republished once they can
-// no longer go keyed (N-188: a caster casting a frame of its own takes the full rows).
+// frames it kept included), republished with their own strides (DX-ONEPATH item 4: and their scan's casters' records),
+// and packed again rather than republished once they can no longer go keyed. DX-ONEPATH item 4: a caster casting a frame
+// of its own (N-188) keeps them keyed (its record goes by key).
 test('keyed caster rows follow the registered LIVE word, and a skipped frame republishes them only while they may go keyed', async () => {
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   const header = new Uint32Array(PIXI_KEYED_HEADER_WORDS);
@@ -77,7 +81,7 @@ test('keyed caster rows follow the registered LIVE word, and a skipped frame rep
   assert.equal(live(1), false, 'no entity keys');
   pre._keyedKeyBase = 100;
   pre._shadowFramesOn = true;
-  assert.equal(live(1), false, 'a caster casting a frame of its own');
+  assert.equal(live(1), true, 'a caster casting a frame of its own: still keyed rows');
   pre._shadowFramesOn = false;
 
   pre.shadowsEnabled = true;
@@ -91,6 +95,9 @@ test('keyed caster rows follow the registered LIVE word, and a skipped frame rep
     packs++;
     pre._gpuSunKeyed = true;
     dst.sun.fill(packs, 0, 3 * GPU_KEYED_CASTER_FLOATS);
+    dst.sunWaysFrame[0] = 100 + packs;
+    dst.sunWays.fill(packs, 0, 2 * GPU_CASTER_WAY_UPDATE_WORDS);
+    pre._gpuSunWays = 2;
     return 3;
   };
   pre._stampAgainstSun = (dst) => {
@@ -108,16 +115,20 @@ test('keyed caster rows follow the registered LIVE word, and a skipped frame rep
   assert.equal(bufs[1].sun[3 * GPU_KEYED_CASTER_FLOATS], 0, 'and no more');
   assert.equal(bufs[1].stamp[2 * GPU_KEYED_STAMP_FLOATS - 1], 1.5, 'the keyed stamp rows, all of them');
   assert.equal(bufs[1].stamp[2 * GPU_KEYED_STAMP_FLOATS], 0, 'and no more');
+  assert.equal(res.ways, 2, 'the scan\'s casters\' records');
+  assert.equal(bufs[1].sunWaysFrame[0], 101, 'under its scan\'s number, which Pixi takes once');
+  assert.equal(bufs[1].sunWays[2 * GPU_CASTER_WAY_UPDATE_WORDS - 1], 1, 'the updates, all of them');
+  assert.equal(bufs[1].sunWays[2 * GPU_CASTER_WAY_UPDATE_WORDS], 0, 'and no more');
 
   pre._shadowUpdateTick = 1; // the next frame skips
   header[PIXI_KEYED_HEADER.DRAWN] = 30; // Pixi kept its frames since 30: its casters are still registered
   res = pre._packGpuShadows(bufs[0], {});
   assert.equal(packs, 1, 'frames kept: the keyed rows republished');
   pre._shadowUpdateTick = 1; // the next frame skips too
-  pre._shadowFramesOn = true; // a caster casts a frame of its own (N-188): the full rows
+  header[PIXI_KEYED_HEADER.LIVE] = 0; // Pixi's maps no longer draw keyed caster rows: the full rows
   res = pre._packGpuShadows(bufs[1], {});
   assert.equal(packs, 2, 'no longer keyed: packed again, not republished');
-  pre._shadowFramesOn = false;
+  header[PIXI_KEYED_HEADER.LIVE] = 1;
 });
 
 // E-191 step 2: the sun's keyed rows read the main queue's keys through the GPU pack's view of it; without them every
