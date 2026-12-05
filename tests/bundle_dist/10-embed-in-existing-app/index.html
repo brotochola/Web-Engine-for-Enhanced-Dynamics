@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WeedJS - Embed in existing app</title>
+    <style>
+      body { margin: 0; font-family: system-ui, sans-serif; background: #f5f5f5; }
+      header { padding: 16px 24px; background: #222; color: white; }
+      .layout { display: grid; grid-template-columns: 280px 1fr; gap: 16px; padding: 16px; }
+      .panel { background: white; border-radius: 12px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+      #game-container { width: 100%; height: 520px; background: #111; border-radius: 12px; overflow: hidden; position: relative; }
+      #game-container canvas { width: 100%; height: 100%; display: block; }
+    </style>
+  </head>
+  <body>
+    <!-- The engine does not own the page: its canvas goes in a container (config.container) inside an existing layout. -->
+    <header><strong>My App</strong> — dashboard con juego embebido</header>
+    <div class="layout">
+      <aside class="panel">
+        <h3>Panel</h3>
+        <p>UI normal de la app.</p>
+        <button id="spawn">Spawn ball</button>
+      </aside>
+      <main class="panel">
+        <h3>Game</h3>
+        <div id="game-container"></div>
+      </main>
+    </div>
+
+    <script src="../../../dist/weed.prod.bundle.min.js"></script>
+    <script src="./entities.js"></script>
+    <script>
+      const { GameEngine, Scene } = WEED;
+
+      class MyScene extends Scene {
+        static config = { worldWidth: 1000, worldHeight: 800, physics: { gravity: { x: 0, y: 1800 } } };
+        static entities = [[Ball, 100]];
+        create() { Ball.spawn({ x: 200, y: 100 }); }
+      }
+
+      // DX deseada: montar en contenedor existente.
+      const game = new GameEngine({
+        container: document.getElementById('game-container'),
+        autoResize: true,
+      });
+      game.loadScene(MyScene, { scriptUrl: Ball.scriptUrl });
+
+      document.getElementById('spawn').addEventListener('click', () => {
+        Ball.spawn({ x: 100 + Math.random() * 400, y: 50 });
+      });
+    </script>
+  </body>
+</html>

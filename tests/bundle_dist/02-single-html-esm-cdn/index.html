@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WeedJS - Single HTML / ESM / local bundle</title>
+    <style>html,body{margin:0;height:100%;overflow:hidden;background:#111}</style>
+  </head>
+  <body>
+    <!-- One HTML, ESM: the entity is a blob module, so the workers can import it. -->
+    <script type="module">
+      import WEED from '../../../dist/weed.prod.bundle.esm.min.js';
+      const { GameEngine, Scene } = WEED;
+
+      const entitySource = `
+        export class Ball extends WEED.GameObject {
+          static components = [WEED.RigidBody, WEED.Collider, WEED.SpriteRenderer];
+
+          onSpawned({ x = 0, y = 0, r = 20 } = {}) {
+            this.x = x;
+            this.y = y;
+            this.collider.radius = r;
+            this.setSprite('_whiteCircle');
+            this.spriteRenderer.scaleX = (r * 2) / 8;
+            this.spriteRenderer.scaleY = (r * 2) / 8;
+          }
+        }
+      `;
+      const entityUrl = URL.createObjectURL(new Blob([entitySource], { type: 'text/javascript' }));
+      const { Ball } = await import(entityUrl);
+      Ball.scriptUrl = entityUrl;
+
+      class MyScene extends Scene {
+        static config = {
+          worldWidth: 1000,
+          worldHeight: 800,
+          physics: { gravity: { x: 0, y: 1800 } },
+        };
+        static entities = [[Ball, 100]];
+
+        create() {
+          for (let i = 0; i < 20; i++) {
+            Ball.spawn({ x: 100 + i * 40, y: 100, r: 12 });
+          }
+        }
+      }
+
+      const game = new GameEngine();
+      await game.loadScene(MyScene, { scriptUrl: entityUrl });
+    </script>
+  </body>
+</html>
