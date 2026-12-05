@@ -72,7 +72,7 @@ try {
       if (p.startsWith(`/dist/${FILE_MODE_DIR}/`)) fileModeRequests.push(p);
     });
 
-    const url = `http://127.0.0.1:${server.port}/dist/index.html?bundle=${encodeURIComponent(bundle)}`;
+    const url = `http://127.0.0.1:${server.port}/dist/smoke.html?bundle=${encodeURIComponent(bundle)}`;
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
 
     const result = await page.waitForFunction(() => {
@@ -231,7 +231,7 @@ try {
   const sized = BUNDLE_ARTIFACTS[0];
   for (const [mb, expectOutOfMemory] of [[64, false], [16, true]]) {
     const page = await browser.newPage();
-    const url = `http://127.0.0.1:${server.port}/dist/index.html?bundle=${encodeURIComponent(sized)}&physicsMemoryMB=${mb}`;
+    const url = `http://127.0.0.1:${server.port}/dist/smoke.html?bundle=${encodeURIComponent(sized)}&physicsMemoryMB=${mb}`;
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
     let ok;
     let detail;
