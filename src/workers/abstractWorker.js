@@ -1318,7 +1318,6 @@ export class AbstractWorker {
    * @param {object} data the 'boot' message
    */
   async boot(data) {
-    console.error('[weed-dbg] boot called', data.scriptsToLoad, data.scriptTexts && Object.keys(data.scriptTexts));
     useEngineWasmModule(data.engineWasm);
     this.config = data.config || {};
     if (data.pageOrigin) self.__weedPageOrigin = data.pageOrigin;
