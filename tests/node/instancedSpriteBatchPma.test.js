@@ -24,7 +24,7 @@ test('normal fragment scales PMA rgb by instance alpha without re-multiplying te
 });
 
 test('sprite fragment blends; it does not discard', () => {
-  assert.match(src, /fragEntry = 'mainFrag'/);
+  assert.match(src, /fragEntry = this\._premultiplyAlpha \? 'mainFrag'/);
   assert.match(wgsl, /fn mainFrag\(in: VertexOut\)[\s\S]*?return vec4<f32>\(t\.rgb \* in\.vColor\.rgb \* ia, a\);/);
   assert.doesNotMatch(wgsl, /fn mainFrag\(in: VertexOut\)[\s\S]*?discard/);
   assert.doesNotMatch(wgsl, /aInstAlphaCut/);

@@ -212,7 +212,7 @@ function makeBatch(webgpu, pack, alloc, rows) {
   for (const x of [...batch._buffers, ...batch._slotBuffers]) {
     x.update = (bytes) => g.ringCopies.set(x, Uint32Array.from(new Uint32Array(x.data.buffer, x.data.byteOffset, bytes / 4)));
   }
-  for (const x of [...(batch._staticBuffers || []), ...(batch._gbufBuffers || [])]) x.update = () => {};
+  for (const x of batch._gbufBuffers || []) x.update = () => {};
   return { batch, header, g };
 }
 

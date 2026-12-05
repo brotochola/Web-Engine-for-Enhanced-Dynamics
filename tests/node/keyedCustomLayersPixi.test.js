@@ -170,7 +170,7 @@ for (const turn of [0, 0.4]) {
     cl.resolution = 0.5;
     cl.rt = rtTarget(400, 300);
     cl.shaderBypass = true;
-    for (const b of [...cl.batch._buffers, ...(cl.batch._staticBuffers || []), ...(cl.batch._slotBuffers || [])]) b.update = () => {};
+    for (const b of [...cl.batch._buffers, ...cl.batch._slotBuffers]) b.update = () => {};
     px.customLayers.list = [cl];
     px.canvasWidth = 800;
     px.canvasHeight = 600;

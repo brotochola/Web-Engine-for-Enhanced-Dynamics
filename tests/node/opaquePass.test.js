@@ -119,7 +119,7 @@ test('N-472: an AMD integrated GPU counts more fragments kept a covered pixel, s
   assert.equal(opaquePassPays(250000 * 1278, screen, 250000, radeon), true);
   assert.equal(opaquePassPays(100000 * 1278, screen, 100000, radeon), true);
   // The batch takes the GPU's count (any but a positive number: the default).
-  const batch = new InstancedSpriteBatch({ capacity: 16, label: 'n472', split: true, useWebGpu: false, shaders, opaquePass: recordTextures() });
+  const batch = new InstancedSpriteBatch({ capacity: 16, label: 'n472', split: true, useWebGpu: false, shaders, statics: recordTextures(), opaquePass: recordTextures() });
   assert.equal(batch._opKept, OPAQUE_FRAGMENTS_KEPT);
   batch.setOpaqueKept(radeon);
   assert.equal(batch._opKept, radeon);
@@ -134,10 +134,13 @@ function recordTextures() {
   const made = [];
   return {
     made,
+    maxSize: 16384,
     make: (bits, width, height, label) => {
       made.push({ bits, width, height, label });
       return new TextureSource({ width, height, label });
     },
+    upload() {},
+    scatter() {},
   };
 }
 
@@ -201,14 +204,11 @@ async function keyedBatch(extra = {}, label = 'e448-keyed') {
   top += 160;
   const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: K, particlesByte, inverseByte: 0 });
   const textures = recordTextures();
-  textures.maxSize = 16384;
-  textures.upload = () => {};
-  textures.scatter = () => {};
   const batch = new InstancedSpriteBatch({
     capacity: K, label, useWebGpu: false, shaders, gpuPack: pack, split: true, data: rows, statics: textures,
     keyed, posesByRow: true, opaquePass: textures, depthTest: false, depthMask: false, ...extra,
   });
-  for (const x of [...batch._buffers, ...batch._staticBuffers, ...batch._slotBuffers, ...(batch._opKeyedBuffers ?? [])]) x.update = () => {};
+  for (const x of [...batch._buffers, ...batch._slotBuffers, ...(batch._opKeyedBuffers ?? [])]) x.update = () => {};
   return { q, batch, textures, K };
 }
 
@@ -220,9 +220,9 @@ test('the opaque pass stays off where it cannot draw the same picture', async ()
   assert.equal((await keyedBatch({ blendMode: 'add' })).batch.opaqueOn, false);
   assert.equal((await keyedBatch({ premultiplyAlpha: false })).batch.opaqueOn, false);
   assert.equal((await keyedBatch({ opaquePass: null })).batch.opaqueOn, false);
-  // A split batch without keys draws no frame, so no pass either.
+  // A split batch without keys draws no keyed frame, so no pass either.
   assert.equal(new InstancedSpriteBatch({ capacity: 16, label: 'e448-off', split: true, shaders, useWebGpu: false,
-    opaquePass: recordTextures() }).opaqueOn, false);
+    statics: recordTextures(), opaquePass: recordTextures() }).opaqueOn, false);
 });
 
 test('a keyed batch draws its frames by queue row with the opaque pass, at the painter depth of each draw slot', async () => {
@@ -253,7 +253,7 @@ test('a keyed batch draws its frames by queue row with the opaque pass, at the p
     assert.deepEqual([new Uint32Array(batch._opKeyedRows.buffer, batch._opKeyedRows.byteOffset)[at], batch._opKeyedRows[at + 1],
       batch._opKeyedRows[at + 2]], [k, batch._slotData[k], k], `row ${e}`);
   }
-  assert.equal(batch.shader.resources.uniforms.uniforms.uOpDepth, 1 / (K + 1));
+  assert.equal(batch._rowShader.resources.uniforms.uniforms.uOpDepth, 1 / (K + 1));
   // Nothing copied before it: its poses are the queue's.
   assert.deepEqual(batch.opaqueHost.children, [batch.opaqueMesh]);
   assert.ok(textures.made.every((m) => !m.label.endsWith('-opaque-poses')));

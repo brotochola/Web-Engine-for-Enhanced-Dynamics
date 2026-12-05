@@ -4,7 +4,7 @@
 // instances whose frame has heights and its vertex-depth twin (vdepthMesh, right before it) the others, so each chunk has
 // that twin too, or the instances without heights went undrawn while a group sorted among them. And when setDepthFaces or
 // setHeightFrames make the programs again, the chunks draw with the new ones, not with those of their first frame.
-// Checked on real batches (both backends, a plain and an indexed frame) under a root the Pixi worker's own
+// Checked on real batches (both backends, a keyed frame drawn by the indexed program) under a root the Pixi worker's own
 // _placeDepthMeshes arranges: which instances each opaque draw keeps, as its vertex stage decides it (the cull in its
 // source), so that in every chunk each instance is drawn once, by the same programs as the batch's own drawing.
 import test from 'node:test';
@@ -85,7 +85,7 @@ function makeBatch({ useWebGpu, depthFaces, heightFrames }) {
     depthFaces,
     heightFrames,
   });
-  for (const x of [...batch._buffers, ...(batch._staticBuffers || []), ...(batch._slotBuffers || [])]) x.update = () => {};
+  for (const x of [...batch._buffers, ...batch._slotBuffers]) x.update = () => {};
   if (batch._staticsSource) batch._staticsSource.update = () => {};
   return batch;
 }
@@ -109,15 +109,10 @@ function sceneOf(batch) {
   return { root, chunks, place, apply: () => chunks.apply(half, 1, COUNT, drawEntry), mark };
 }
 
-/**
- * One frame's upload: a plain frame or one drawn with the indexed program (E-162; a keyed frame draws with it), each
- * with its own geometry and program. The indexed one as its commit ended: the upload of COUNT slots.
- */
-function commit(batch, indexed) {
-  if (indexed) {
-    batch.dropOpaquePass();
-    batch._finishUpload(COUNT, SPLIT_POSE_FLOATS * 4, true);
-  } else batch.commitInstances(COUNT);
+/** One frame's upload, drawn with the indexed program (E-162: a keyed frame), as its commit ended: COUNT slots. */
+function commit(batch) {
+  batch.dropOpaquePass();
+  batch._finishUpload(COUNT, SPLIT_POSE_FLOATS * 4, true);
 }
 
 /** What Pixi draws under `root`, in order: visible and renderable children with alpha (an idle chunk twin has none). */
@@ -187,25 +182,25 @@ function assertChunksDrawAsTheBatch(batch, scene, label, { heights, faces }) {
 
 for (const useWebGpu of [false, true]) {
   const backend = useWebGpu ? 'WebGPU' : 'WebGL';
-  for (const indexed of [false, true]) {
-    const kind = `${backend} ${indexed ? 'indexed' : 'plain'}`;
+  {
+    const kind = backend;
 
     test(`${kind}: with faces and frames with heights, each chunk draws its instances with both opaque programs`, () => {
       const batch = makeBatch({ useWebGpu, depthFaces: true, heightFrames: true });
       const scene = sceneOf(batch);
-      commit(batch, indexed);
-      assert.equal(batch.mesh.shader, indexed ? batch._indexedShader : batch.shader);
+      commit(batch);
+      assert.equal(batch.mesh.shader, batch._indexedShader);
       scene.apply();
       const own = assertChunksDrawAsTheBatch(batch, scene, kind, { heights: true, faces: true });
       assert.equal(own[0], batch.vdepthShaderFor(batch.mesh.shader), 'the vertex-depth twin first');
 
       // Frames in chunks one after another: nothing hidden, shown or moved (the batch's twin stays shown, not rendered).
-      commit(batch, indexed);
+      commit(batch);
       scene.apply();
       const children = scene.root.children.slice();
       for (let f = 0; f < 3; f++) {
         scene.root.renderGroup.structureDidChange = false;
-        commit(batch, indexed);
+        commit(batch);
         scene.apply();
         assert.equal(scene.root.renderGroup.structureDidChange, false, `${kind}, frame ${f}: the stage holds still`);
         assertSameList(scene.root.children, children, `${kind}, frame ${f}: the same children`, (c) => c.label);
@@ -216,14 +211,14 @@ for (const useWebGpu of [false, true]) {
     test(`${kind}: the chunks draw with the programs setHeightFrames and setDepthFaces make again`, () => {
       const batch = makeBatch({ useWebGpu, depthFaces: true, heightFrames: true });
       const scene = sceneOf(batch);
-      commit(batch, indexed);
+      commit(batch);
       scene.apply();
       const first = assertChunksDrawAsTheBatch(batch, scene, `${kind}, heights`, { heights: true, faces: true });
 
       // The atlas loses its frames with heights: one opaque program, the vertex-depth one; no twin drawn.
       assert.equal(batch.setHeightFrames(false), true);
       scene.place();
-      commit(batch, indexed);
+      commit(batch);
       scene.apply();
       const none = assertChunksDrawAsTheBatch(batch, scene, `${kind}, no heights`, { heights: false, faces: true });
       assert.notEqual(none[0], first[1], 'the programs made again');
@@ -231,7 +226,7 @@ for (const useWebGpu of [false, true]) {
       // And gets them back: the twin again, with the programs made now.
       assert.equal(batch.setHeightFrames(true), true);
       scene.place();
-      commit(batch, indexed);
+      commit(batch);
       scene.apply();
       const again = assertChunksDrawAsTheBatch(batch, scene, `${kind}, heights again`, { heights: true, faces: true });
       for (let i = 0; i < again.length; i++) assert.notEqual(again[i], first[i], 'none of the first frame\'s programs');
@@ -239,7 +234,7 @@ for (const useWebGpu of [false, true]) {
       // Faces off: one program over every instance, writing its pixels' depth.
       assert.equal(batch.setDepthFaces(false), true);
       scene.place();
-      commit(batch, indexed);
+      commit(batch);
       scene.apply();
       const plain = assertChunksDrawAsTheBatch(batch, scene, `${kind}, no faces`, { heights: true, faces: false });
       assert.ok(keeps(plain[0], true) && keeps(plain[0], false), 'one opaque program for both kinds');
@@ -250,7 +245,7 @@ for (const useWebGpu of [false, true]) {
       // As a scene's first frames do: the batch is made before the first decoration with a normal (lighting.useFaces).
       const batch = makeBatch({ useWebGpu, depthFaces: false, heightFrames: true });
       const scene = sceneOf(batch);
-      commit(batch, indexed);
+      commit(batch);
       scene.apply();
       assertChunksDrawAsTheBatch(batch, scene, `${kind}, before faces`, { heights: true, faces: false });
       assert.equal(batch.vdepthMesh, null);
@@ -258,7 +253,7 @@ for (const useWebGpu of [false, true]) {
       assert.equal(batch.setDepthFaces(true), true);
       scene.place();
       assert.equal(batch.pixelDepthMeshes().before, batch.vdepthMesh);
-      commit(batch, indexed);
+      commit(batch);
       scene.apply();
       assertChunksDrawAsTheBatch(batch, scene, `${kind}, faces`, { heights: true, faces: true });
       scene.chunks.destroy();

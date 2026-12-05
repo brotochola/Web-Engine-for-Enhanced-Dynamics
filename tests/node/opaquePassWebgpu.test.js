@@ -171,13 +171,11 @@ async function setup({ keyed = false, ent = 3000, byRow = false, extra = {} } = 
   const poseWrites = [];
   const batch = new InstancedSpriteBatch({
     capacity: N, label: 'e569', split: true, useWebGpu: true, shaders: SHADERS, data: rows, gpuPack: pack,
-    statics: keyed
-      ? { maxStorageBytes: 1 << 30, scatter() {}, ...(byRow ? { writeBlocks: (source, data, block, n) => poseWrites.push(n) } : {}) }
-      : null,
+    statics: { maxStorageBytes: 1 << 30, scatter() {}, ...(byRow ? { writeBlocks: (source, data, block, n) => poseWrites.push(n) } : {}) },
     keyed: regions, posesByRow: byRow, opaquePass: { maxStorageBytes: 1 << 30 }, depthTest: false, depthMask: false, ...extra,
   });
   const uploads = { keyed: [] };
-  for (const b of [...batch._buffers, ...batch._staticBuffers, ...(batch._slotBuffers || [])]) b.update = () => {};
+  for (const b of [...batch._buffers, ...batch._slotBuffers]) b.update = () => {};
   if (batch._staticsSource) batch._staticsSource.update = () => {};
   for (const b of batch._opKeyedBuffers || []) b.update = (bytes) => uploads.keyed.push(bytes);
   return { q, batch, uploads, order, poseWrites };
@@ -228,10 +226,10 @@ test('a keyed batch on WebGPU draws its frames by their pose stream with the opa
     assert.equal(batch.mesh.state, batch._depthState);
   }
   // The pack's own depth step (gpuQueueLayout.js makePackContext: the painter's denom, depthDenom + 1).
-  assert.equal(batch.shader.resources.uniforms.uniforms.uOpDepth, 1 / (N + 1));
+  assert.equal(batch._indexedShader.resources.uniforms.uniforms.uOpDepth, 1 / (N + 1));
   const variants = batch.opaqueVariants();
   assert.deepEqual(variants.map((v) => v.shader), [
-    batch._opRowShader, batch._opInnerRowShader, batch.shader, batch._indexedShader,
+    batch._opRowShader, batch._opInnerRowShader, batch._indexedShader,
   ]);
   // The caller's veto drops it, as on WebGL.
   batch.setOpaqueAllowed(false);
@@ -282,7 +280,7 @@ test('E-567: a keyed batch on WebGPU drawn by queue row takes the opaque pass, i
   }
   const variants = batch.opaqueVariants();
   assert.deepEqual(variants.map((v) => v.shader), [
-    batch._opRowShader, batch._opInnerRowShader, batch.shader, batch._indexedShader, batch._rowShader,
+    batch._opRowShader, batch._opInnerRowShader, batch._indexedShader, batch._rowShader,
   ]);
 });
 
@@ -294,8 +292,11 @@ test('WebGPU\'s opaque pass stays off where it cannot draw, or its streams do no
   assert.equal(await on({ opaquePass: null }), false);
   assert.equal(await on({ opaquePass: {} }), false);
   assert.equal(await on({ opaquePass: { maxStorageBytes: N * SPLIT_POSE_FLOATS * 4 - 4 } }), false);
-  // A split batch without keys draws no frame, so no pass either.
-  const base = { capacity: 16, label: 'e569-off', split: true, useWebGpu: true, shaders: SHADERS, opaquePass: { maxStorageBytes: 1 << 20 } };
+  // A split batch without keys draws no keyed frame, so no pass either.
+  const base = {
+    capacity: 16, label: 'e569-off', split: true, useWebGpu: true, shaders: SHADERS,
+    statics: { maxStorageBytes: 1 << 30, scatter() {} }, opaquePass: { maxStorageBytes: 1 << 20 },
+  };
   assert.equal(new InstancedSpriteBatch(base).opaqueOn, false);
   // Without the pass, the pose stream is only a vertex stream.
   const off = (await setup({ keyed: true, extra: { opaquePass: null } })).batch;
