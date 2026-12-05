@@ -13,7 +13,7 @@ import { bindGpuPack } from '../../src/render/gpuPackClient.js';
 import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import { FRAME_SOFT } from '../../src/render/frameBase.js';
 import {
-  OPAQUE_FRAME_MASK, OPAQUE_INNER_DEPTH16_PAST, opaqueFragmentWgsl, opaqueKeyedDepthWgsl, opaqueSlotsVertexWgsl, opaqueVertexWgsl,
+  OPAQUE_FRAME_MASK, OPAQUE_INNER_DEPTH16_PAST, opaqueFragmentWgsl, opaqueKeyedDepthWgsl, opaqueSlotsVertexWgsl,
 } from '../../src/render/opaquePass.js';
 import { POSES_BINDING, spriteIndexedWgsl, spriteRowsWgsl } from '../../src/render/spriteIndexed.js';
 import { instancedSpriteIndexedGpuProgram, instancedSpriteOpaqueGpuProgram } from '../../src/render/webgpu/instancedSpriteWgsl.js';
@@ -37,23 +37,12 @@ function declared(source) {
   return out;
 }
 
-test('the opaque WGSL: the blend entry discarding every alpha but 1, the poses from the stream at each row\'s slot', () => {
+test('the opaque WGSL: the blend entry discarding every alpha but 1', () => {
   const frag = opaqueFragmentWgsl(wgsl);
   assert.match(frag, /let a = select\(t\.a \* ia, 0\.0, in\.vColor\.a < 0\.0\);\n {2}if \(a < 1\.0\) \{ discard; \}\n {2}return vec4<f32>\(t\.rgb \* in\.vColor\.rgb \* ia, a\);/);
   assert.equal(frag.replace('  if (a < 1.0) { discard; }\n', ''), wgsl);
   // The additive entry is not the pass's: one mark, in mainFrag.
   assert.equal(frag.split('discard').length, 2);
-
-  const split = opaqueVertexWgsl(wgsl);
-  const inputs = vertexInputs(split);
-  assert.ok(!inputs.some((i) => /aInstXY|aInstRotCS/.test(i)), 'the pose is no input');
-  assert.ok(inputs.includes('location(10) aInstSlot: f32'));
-  assert.equal(new Set(inputs.map((i) => i.split(' ')[0])).size, inputs.length, 'one input a location');
-  assert.match(split, /let weedOpPose = uOpPoses\[u32\(aInstSlot \+ 0\.5\)\];\n {2}let aInstXY = weedOpPose\.xy;\n {2}let aInstRotCS = weedOpPose\.zw;\n/);
-  assert.equal(declared(split).get('uOpPoses'), '2:4');
-  // The rest is the batch's own: the depth its statics carry, the position.
-  assert.match(split, /out\.position = vec4<f32>\(clip\.xy, aInstDepth, 1\.0\);/);
-  assert.throws(() => opaqueVertexWgsl('fn mainVert() {}'), /opaque pass's sprite WGSL/);
 });
 
 test('a keyed frame drawn by its pose stream: the painter\'s depth of each draw slot, and the rows\' program reading the streams', () => {
@@ -72,17 +61,14 @@ test('a keyed frame drawn by its pose stream: the painter\'s depth of each draw 
   assert.match(twin, /let aInstSlot = uOpSlots\[weedOpSlot\];\n {2}let weedOpPose = uOpPoses\[weedOpSlot\];/);
   const at = declared(twin);
   assert.deepEqual([at.get('uStatics'), at.get('uOpPoses'), at.get('uOpSlots')], ['2:4', '2:5', '2:6']);
-  // Each program's layout names what its WGSL declares, at the same binding, and its GPU layout has the entry.
-  const GpuProgram = { from: (o) => o };
-  for (const [keyed, source] of [[false, opaqueFragmentWgsl(opaqueVertexWgsl(wgsl))], [true, opaqueFragmentWgsl(twin)]]) {
-    const program = instancedSpriteOpaqueGpuProgram(GpuProgram, source, 'e569', { keyed });
-    const have = declared(program.vertex.source);
-    for (const [name, binding] of Object.entries(program.layout[2])) {
-      assert.equal(have.get(name), `2:${binding}`, `${keyed ? 'keyed' : 'split'}: ${name}`);
-      assert.ok(program.gpuLayout[2].some((e) => e.binding === binding), `${keyed ? 'keyed' : 'split'}: gpuLayout ${binding}`);
-    }
-    assert.equal(program.fragment.entryPoint, 'mainFrag');
+  // The program's layout names what its WGSL declares, at the same binding, and its GPU layout has the entry.
+  const program = instancedSpriteOpaqueGpuProgram({ from: (o) => o }, opaqueFragmentWgsl(twin), 'e569');
+  const have = declared(program.vertex.source);
+  for (const [name, binding] of Object.entries(program.layout[2])) {
+    assert.equal(have.get(name), `2:${binding}`, name);
+    assert.ok(program.gpuLayout[2].some((e) => e.binding === binding), `gpuLayout ${binding}`);
   }
+  assert.equal(program.fragment.entryPoint, 'mainFrag');
 });
 
 test('E-567: a keyed frame drawn by queue row on WebGPU: the rows\' program reads each slot\'s row, the pose at that row', () => {
@@ -105,7 +91,7 @@ test('E-567: a keyed frame drawn by queue row on WebGPU: the rows\' program read
   assert.deepEqual([at.get('uStatics'), at.get('uOpPoses'), at.get('uOpSlots'), at.get('uPoses')], ['2:4', '2:5', '2:6', `2:${POSES_BINDING}`]);
   const GpuProgram = { from: (o) => o };
   const programs = [
-    instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(twin), 'e567', { keyed: true, poses: true }),
+    instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(twin), 'e567', { poses: true }),
     instancedSpriteIndexedGpuProgram(GpuProgram, own, 'mainFrag', 'e567', { poses: true }),
   ];
   for (const program of programs) {

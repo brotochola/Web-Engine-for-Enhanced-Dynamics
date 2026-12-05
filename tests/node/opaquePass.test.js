@@ -1,16 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { BATCH_SPACE, InstancedSpriteBatch, POSE_STATIC_FLOATS, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import { BATCH_SPACE, InstancedSpriteBatch, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { TextureSource } from '../../src/vendor/pixi.min.js';
 import { bindGpuPack } from '../../src/render/gpuPackClient.js';
 import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import { FRAME_GLOW, FRAME_HALF, FRAME_SOFT, FRAME_UNSCANNED } from '../../src/render/frameBase.js';
 import {
   OPAQUE_FRAGMENTS_KEPT, OPAQUE_FRAGMENTS_KEPT_AMD_INTEGRATED, OPAQUE_FRAME_MASK, OPAQUE_INNER_GL_MAX_ROWS, OPAQUE_KEYED_ROW_FLOATS,
-  OPAQUE_MAX_ROWS, OPAQUE_POSE_TEXELS, OPAQUE_ROW_FLOATS, OPAQUE_ROW_PIXELS, buildOpaqueRows, opaqueFragment, opaqueFragmentsKept,
-  opaqueInnerGlsl, opaquePassPays, opaquePoseTextureRows,
-  opaqueRowVertex, opaqueVertex,
+  OPAQUE_MAX_ROWS, OPAQUE_RECT_TEXELS, OPAQUE_ROW_PIXELS, opaqueFragment, opaqueFragmentsKept, opaqueInnerGlsl, opaquePassPays,
+  opaqueRowVertex,
 } from '../../src/render/opaquePass.js';
 import { pixelSnapGlsl } from '../../src/render/pixelSnap.js';
 import { GPU_DISCRETE, GPU_INTEGRATED, GPU_VENDOR_AMD, GPU_VENDOR_INTEL, GPU_VENDOR_NVIDIA } from '../../src/render/gpuClass.js';
@@ -21,9 +20,8 @@ import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 
 // E-448: the opaque pass draws the instances of binary frames under an opaque tint first, nearest first, writing depth,
 // so the batch's own blended pass (every instance, painter order, depth tested) is rejected early behind their solid
-// pixels. Its rows are the eligible painter slots in reverse, each with the statics of its slot bit for bit (so its
-// depth is the painter's) and the slot, whose pose its vertex shader reads from the batch's pose buffer copied into a
-// texture on the GPU; its fragment shader keeps only alpha exactly 1.
+// pixels. Its rows are the eligible keyed sprites in reverse painter order (gpuPack.c opaque_keyed_rows / _slots), each
+// naming its key and its painter slot, so its depth is the painter's; its fragment shader keeps only alpha exactly 1.
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
@@ -38,60 +36,8 @@ test('the opaque fragment shader is the blend one discarding every alpha but 1',
   assert.throws(() => opaqueFragment(shaders.spriteFragAdd), /blend fragment shader/);
 });
 
-test('the opaque rows are the binary frames under an opaque tint, the last painter slot first', () => {
-  const F = POSE_STATIC_FLOATS;
-  const n = 8;
-  const statics = new Float32Array(n * F);
-  const u32 = new Uint32Array(statics.buffer);
-  // Slot s: texture s, tint alpha 255 except slot 2 (254) and slot 5 (0); its other words s * 100 + f.
-  for (let s = 0; s < n; s++) {
-    for (let f = 0; f < F; f++) statics[s * F + f] = s * 100 + f;
-    statics[s * F + 6] = s;
-    u32[s * F + 5] = ((s === 2 ? 254 : s === 5 ? 0 : 255) << 24 | 0x123456) >>> 0;
-  }
-  // Frames 1, 3, 4 have a soft, unscanned or glowing texel; frames 6 and 7 are past the table.
-  const texels = new Uint8Array([0, FRAME_SOFT, 0, FRAME_UNSCANNED, FRAME_GLOW, 0]);
-  // Slot 7's tint is a NaN pattern a float copy may quiet (bit 22): copied as words, it keeps its bits.
-  u32[7 * F + 5] = 0xff812345;
-  assert.equal(OPAQUE_ROW_FLOATS, F + 1);
-  const out = new Float32Array(n * OPAQUE_ROW_FLOATS);
-  const outU32 = new Uint32Array(out.buffer);
-  const slotsOf = (m) => Array.from({ length: m }, (_, e) => out[e * OPAQUE_ROW_FLOATS + F]);
-  // Eligible: 0 (binary, opaque); 2 is 254; 5 is transparent; 6 and 7 are past the table.
-  const cover = new Float64Array(1);
-  const area = Float32Array.from({ length: n }, (_, t) => 10 * (t + 1));
-  assert.deepEqual(slotsOf(buildOpaqueRows(statics, u32, F, n, texels, area, out, outU32, cover)), [0]);
-  // Its cover: frame 0's area (10) times its scale's (statics 0 and 1: 0 x 1 at slot 0).
-  assert.equal(cover[0], 0);
-  const m = buildOpaqueRows(statics, u32, F, n, new Uint8Array(n), area, out, outU32, cover);
-  assert.deepEqual(slotsOf(m), [7, 6, 4, 3, 1, 0]);
-  // Slot s: frame s's area 10 (s + 1) times scale (s * 100) x (s * 100 + 1).
-  assert.equal(cover[0], [7, 6, 4, 3, 1, 0].reduce((sum, k) => sum + Math.fround(10 * (k + 1)) * (k * 100) * (k * 100 + 1), 0));
-  for (let e = 0; e < m; e++) {
-    const k = out[e * OPAQUE_ROW_FLOATS + F];
-    const row = Array.from(outU32.subarray(e * OPAQUE_ROW_FLOATS, e * OPAQUE_ROW_FLOATS + F));
-    assert.deepEqual(row, Array.from(u32.subarray(k * F, k * F + F)), `row ${e}`);
-  }
-  assert.equal(outU32[5], 0xff812345);
+test('the opaque pass keeps out the soft, half, glowing and unscanned frames', () => {
   assert.equal(OPAQUE_FRAME_MASK, FRAME_SOFT | FRAME_HALF | FRAME_GLOW | FRAME_UNSCANNED);
-});
-
-test('the opaque vertex shader reads its pose from the pose texture at its painter slot', () => {
-  const out = opaqueVertex(shaders.spriteVert);
-  for (const name of ['aInstXY', 'aInstRotCS']) {
-    assert.doesNotMatch(out, new RegExp(`^in vec2 ${name};`, 'm'), `${name} is no attribute`);
-    assert.match(out, new RegExp(`^vec2 ${name};`, 'm'));
-  }
-  assert.equal(out.split('in float aInstSlot;').length, 2);
-  assert.equal(out.split('uniform highp usampler2D uOpPoses;').length, 2);
-  // The rest is the batch's own: the statics, the position, the depth.
-  assert.match(out, /vec2 world = \(isShear \? sheared : spun\) \+ aInstXY;/);
-  assert.match(out, /gl_Position = vec4\(clip\.xy, aInstDepth, 1\.0\);/);
-  assert.equal(opaquePoseTextureRows(1, 4), 1);
-  assert.equal(opaquePoseTextureRows(OPAQUE_POSE_TEXELS, 4), 1);
-  assert.equal(opaquePoseTextureRows(OPAQUE_POSE_TEXELS + 1, 4), 2);
-  assert.equal(opaquePoseTextureRows(250000, 4), Math.ceil(250000 / OPAQUE_POSE_TEXELS));
-  assert.throws(() => opaqueVertex('void main() {\n}\n'), /aInstXY/);
 });
 
 test('a keyed frame drawn by row takes the painter depth from its draw slot, the opaque twin from the slot it carries', () => {
@@ -326,25 +272,24 @@ test('a keyed batch draws its frames by queue row with the opaque pass, at the p
 });
 
 test('E-577: WebGL\'s inner draw, the opaque programs without a discard over the frames\' solid rectangles', async () => {
-  const vertex = { split: opaqueVertex(shaders.spriteVert), rows: opaqueRowVertex(spriteIndexedVertex(shaders.spriteVert, { poseBlock: 1024 }), true) };
-  for (const [name, source] of Object.entries(vertex)) {
-    const inner = opaqueInnerGlsl(source, shaders.spriteFrag);
-    assert.match(inner, /uniform highp usampler2D uOpRects;\nuniform sampler2D uTexture;\nuniform vec2 uResolution;\nvoid main\(\) \{/, name);
-    assert.match(inner, /vec2 weedQ = weedRect\.xy \+ weedInset \+ aQuad \* max\(weedSize, vec2\(0\.0\)\);\n {2}vec2 content = aInstTrim\.xy \+ weedQ \* aInstTrim\.zw;/);
-    assert.match(inner, /weedRect = uintBitsToFloat\(texelFetch\(uOpRects, ivec2\(tid % weedRects\.x, tid \/ weedRects\.x\), 0\)\);/);
-    assert.match(inner, /vLocal = weedQ;/);
-    assert.ok(!/aQuad \* aInstTrim/.test(inner), `${name}: no corner on the whole quad`);
-    // The depth past the row's and the guard come last, after everything main writes.
-    const depth = inner.indexOf('gl_Position.z += 2.3841858e-7;');
-    assert.ok(depth > inner.indexOf('vTileOff = aInstTileOff;'), name);
-    const collapse = inner.indexOf('  if (!weedInner) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);');
-    assert.ok(collapse > depth && inner.indexOf('}', collapse) === inner.lastIndexOf('}'), `${name}: main ends after it`);
-    assert.match(inner, /aInstTileInv == vec2\(0\.0\) && vColor\.a >= 1\.0 && weedLevel0;/);
-    // The read's bias from the fragment shader: none, 4^-0.5; -1 (a level up), 4^0.5.
-    assert.match(inner, /<= 0\.500000 \* weedDet \* weedDet;/);
-    assert.match(opaqueInnerGlsl(source, mipmapBiasSource(shaders.spriteFrag, -1)), /<= 2\.000000 \* weedDet \* weedDet;/);
-  }
-  assert.equal(opaqueInnerGlsl(opaqueVertex(pixelSnapGlsl(shaders.spriteVert)), shaders.spriteFrag), null, 'on the pixel grid: none');
+  const rowsVertex = (vert) => opaqueRowVertex(spriteIndexedVertex(vert, { poseBlock: 1024 }), true);
+  const source = rowsVertex(shaders.spriteVert);
+  const inner = opaqueInnerGlsl(source, shaders.spriteFrag);
+  assert.match(inner, /uniform highp usampler2D uOpRects;\nuniform sampler2D uTexture;\nuniform vec2 uResolution;\nvoid main\(\) \{/);
+  assert.match(inner, /vec2 weedQ = weedRect\.xy \+ weedInset \+ aQuad \* max\(weedSize, vec2\(0\.0\)\);\n {2}vec2 content = aInstTrim\.xy \+ weedQ \* aInstTrim\.zw;/);
+  assert.match(inner, /weedRect = uintBitsToFloat\(texelFetch\(uOpRects, ivec2\(tid % weedRects\.x, tid \/ weedRects\.x\), 0\)\);/);
+  assert.match(inner, /vLocal = weedQ;/);
+  assert.ok(!/aQuad \* aInstTrim/.test(inner), 'no corner on the whole quad');
+  // The depth past the row's and the guard come last, after everything main writes.
+  const depth = inner.indexOf('gl_Position.z += 2.3841858e-7;');
+  assert.ok(depth > inner.indexOf('vTileOff = aInstTileOff;'));
+  const collapse = inner.indexOf('  if (!weedInner) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);');
+  assert.ok(collapse > depth && inner.indexOf('}', collapse) === inner.lastIndexOf('}'), 'main ends after it');
+  assert.match(inner, /aInstTileInv == vec2\(0\.0\) && vColor\.a >= 1\.0 && weedLevel0;/);
+  // The read's bias from the fragment shader: none, 4^-0.5; -1 (a level up), 4^0.5.
+  assert.match(inner, /<= 0\.500000 \* weedDet \* weedDet;/);
+  assert.match(opaqueInnerGlsl(source, mipmapBiasSource(shaders.spriteFrag, -1)), /<= 2\.000000 \* weedDet \* weedDet;/);
+  assert.equal(opaqueInnerGlsl(rowsVertex(pixelSnapGlsl(shaders.spriteVert)), shaders.spriteFrag), null, 'on the pixel grid: none');
   // WebGL's rows are two 24-bit steps apart over window depth 0.5 to 1: the inner draw's two steps past need half as many.
   assert.equal(OPAQUE_INNER_GL_MAX_ROWS, OPAQUE_MAX_ROWS / 2);
 
@@ -369,16 +314,16 @@ test('E-577: WebGL\'s inner draw, the opaque programs without a discard over the
   assert.deepEqual(Array.from(batch._opArea), [40, 0, 0, 0]);
   assert.equal(uploads.length, 1);
   assert.deepEqual(Array.from(new Float32Array(uploads[0].bits.buffer, 0, 16)), Array.from(rects));
-  assert.deepEqual([uploads[0].width, uploads[0].height, uploads[0].y0, uploads[0].rows], [OPAQUE_POSE_TEXELS, 1, 0, 1]);
+  assert.deepEqual([uploads[0].width, uploads[0].height, uploads[0].y0, uploads[0].rows], [OPAQUE_RECT_TEXELS, 1, 0, 1]);
   // More frames than a row holds: a texture of two rows, the program reading it.
-  const many = new Float32Array((OPAQUE_POSE_TEXELS + 5) * 4);
-  many.set([0, 0, 1, 1], OPAQUE_POSE_TEXELS * 4);
-  const manyArea = new Float32Array(OPAQUE_POSE_TEXELS + 5);
-  manyArea[OPAQUE_POSE_TEXELS] = 9;
+  const many = new Float32Array((OPAQUE_RECT_TEXELS + 5) * 4);
+  many.set([0, 0, 1, 1], OPAQUE_RECT_TEXELS * 4);
+  const manyArea = new Float32Array(OPAQUE_RECT_TEXELS + 5);
+  manyArea[OPAQUE_RECT_TEXELS] = 9;
   const made = textures.made.length;
-  batch.setFrameTexels(new Uint8Array(OPAQUE_POSE_TEXELS + 5), null, { rects: many, area: manyArea });
+  batch.setFrameTexels(new Uint8Array(OPAQUE_RECT_TEXELS + 5), null, { rects: many, area: manyArea });
   assert.equal(textures.made.length, made + 1);
-  assert.deepEqual([textures.made.at(-1).width, textures.made.at(-1).height], [OPAQUE_POSE_TEXELS, 2]);
+  assert.deepEqual([textures.made.at(-1).width, textures.made.at(-1).height], [OPAQUE_RECT_TEXELS, 2]);
   assert.equal(batch._opInnerRowShader.resources.uOpRects, batch._opRectSource);
   assert.equal(batch._opArea.length, 0, 'solid texels unknown: always drawn');
   // Without rectangles, or on the pixel grid: the opaque program.

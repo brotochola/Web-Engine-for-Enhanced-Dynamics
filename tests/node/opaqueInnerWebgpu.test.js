@@ -10,7 +10,6 @@ import assert from 'node:assert/strict';
 import { frameSolidRect, BUILTIN_FRAME_TEXELS, frameBaseWithBuiltinTexels } from '../../src/render/frameBase.js';
 import {
   OPAQUE_DEPTH16_MAX_ROWS, OPAQUE_INNER_DEPTH16_PAST, OPAQUE_RECTS_BINDING, OPAQUE_RECT_FLOATS, opaqueCanvasDepth16, opaqueFragmentWgsl, opaqueInnerWgsl, opaqueKeyedDepthWgsl, opaqueSlotsVertexWgsl,
-  opaqueVertexWgsl,
 } from '../../src/render/opaquePass.js';
 import { buildTextureLut, textureLutSolidRects } from '../../src/render/instancedSpriteBatch.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
@@ -22,6 +21,9 @@ import { gpuStageVF } from '../../src/render/webgpu/pixiMeshWgsl.js';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const wgsl = readEngineShader('instancedSprite.wgsl');
+
+/** The opaque program's vertex source over a sprite WGSL: a keyed frame by its pose stream, or by queue row with `poseBlock`. */
+const slotsVertex = (source, poseBlock = 0) => opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(spriteIndexedWgsl(source), true), { poseBlock });
 
 /** w × h RGBA pixels whose alpha is solid(x, y) ? 255 : another (0 or a soft one). */
 function pixels(w, h, solid, x0 = 0, y0 = 0) {
@@ -102,12 +104,7 @@ test('the json base keeps the scan\'s rectangle, and the texture table keeps it 
 });
 
 test('the inner program: the corner on the solid rectangle, a little past its row\'s depth, no discard, and its guard', () => {
-  const indexed = spriteIndexedWgsl(wgsl);
-  const sources = {
-    split: opaqueVertexWgsl(wgsl),
-    slots: opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(indexed, true)),
-    rows: opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(indexed, true), { poseBlock: 512 }),
-  };
+  const sources = { slots: slotsVertex(wgsl), rows: slotsVertex(wgsl, 512) };
   for (const [name, source] of Object.entries(sources)) {
     const inner = opaqueInnerWgsl(source);
     assert.ok(!inner.includes('discard'), `${name}: no discard`);
@@ -128,16 +125,16 @@ test('the inner program: the corner on the solid rectangle, a little past its ro
     assert.equal(inner.slice(inner.indexOf('@fragment')), source.slice(source.indexOf('@fragment')));
   }
   // With the atlas's mip bias (-1: a level up), the limit is 4^(1 - 0.5) = 2.
-  assert.match(opaqueInnerWgsl(opaqueVertexWgsl(mipmapBiasSource(wgsl, -1))), /<= 2\.000000 \* weedDet \* weedDet;/);
+  assert.match(opaqueInnerWgsl(slotsVertex(mipmapBiasSource(wgsl, -1))), /<= 2\.000000 \* weedDet \* weedDet;/);
   // On the pixel grid the corners move with it: no inner program.
-  assert.equal(opaqueInnerWgsl(opaqueVertexWgsl(pixelSnapWgsl(wgsl))), null);
+  assert.equal(opaqueInnerWgsl(slotsVertex(pixelSnapWgsl(wgsl))), null);
   assert.throws(() => opaqueInnerWgsl('fn mainVert() {}'), /opaque pass's sprite WGSL/);
 
   // Its program's layout names what the WGSL declares, the rectangles and the atlas readable from the vertex stage.
   const GpuProgram = { from: (o) => o };
   const declared = (source) => new Map([...source.matchAll(/@group\((\d+)\)\s*@binding\((\d+)\)\s*var(?:<[^>]+>)?\s+(\w+)/g)].map((m) => [m[3], `${m[1]}:${m[2]}`]));
-  for (const [keyed, poses, source] of [[false, false, sources.split], [true, false, sources.slots], [true, true, sources.rows]]) {
-    const program = instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueInnerWgsl(source), 'e576', { keyed, poses, inner: true });
+  for (const [poses, source] of [[false, sources.slots], [true, sources.rows]]) {
+    const program = instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueInnerWgsl(source), 'e576', { poses, inner: true });
     const have = declared(program.vertex.source);
     for (const [name, binding] of Object.entries(program.layout[2])) {
       assert.equal(have.get(name), `2:${binding}`, `${name}`);
@@ -145,7 +142,7 @@ test('the inner program: the corner on the solid rectangle, a little past its ro
     }
     assert.equal(program.layout[2].uOpRects, OPAQUE_RECTS_BINDING);
     assert.equal(program.gpuLayout[2].find((e) => e.binding === 0).visibility, gpuStageVF());
-    const plain = instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(source), 'e569', { keyed, poses });
+    const plain = instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(source), 'e569', { poses });
     assert.equal(plain.layout[2].uOpRects, undefined, 'the opaque program has none');
   }
 });
@@ -169,6 +166,6 @@ test('E-578: a depth16unorm canvas where the rows fit 16 bits and nothing needs 
     assert.ok(q(Math.fround(d) + Math.fround(OPAQUE_INNER_DEPTH16_PAST)) > q(d), `row ${k}'s inner`);
   }
   // The program takes the step it is given (the batch its helper's: opaquePassWebgpu.test.js).
-  const source = opaqueVertexWgsl(wgsl);
+  const source = slotsVertex(wgsl);
   assert.match(opaqueInnerWgsl(source, { depthPast: OPAQUE_INNER_DEPTH16_PAST }), /out\.position\.z = out\.position\.z \+ 2\.28885328e-5;/);
 });
