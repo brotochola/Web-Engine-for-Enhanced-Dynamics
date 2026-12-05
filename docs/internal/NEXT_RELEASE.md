@@ -217,6 +217,11 @@ Since v0.16.0:
   render-target layer under a turned camera can differ by a few pixels on sprite edges (the GPU computes in floats what
   the CPU did in doubles). Every other sprite format is gone, with their keys (below): a sprite holds 44 bytes less on
   the CPU and 88 less on the GPU (11 and 22 MB at 250 000 sprites), and engine.wasm is 14 KB smaller.
+- **A caster's own shadow way no longer costs every shadow** (DX-ONEPATH). One `ShadowCaster` asking for anything (a sun or
+  lamp kind, `orient: 'fixed'`, an opacity under 1, a base radius, a frame of its own with `setSprite`) used to send every
+  caster's sun shadow the long way (three times the bytes, JS passes over them) and, with piece characters in the scene,
+  expanded them on the CPU. Now each caster's values go to the GPU by entity, and only when they change; the pictures
+  are the same. A scene whose casters ask for nothing pays nothing.
 - **Rendering keys removed** (DX-ONEPATH). Each picked between ways to draw the same picture, or did nothing; the engine
   keeps the way it measured best. A config that still sets one gets the unknown-key line at load:
   `renderer.indexedSprites`, `renderer.keyedPosesByRow`, `lighting.keyedCasters`, `lighting.gbuffer` (always two targets

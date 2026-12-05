@@ -6,6 +6,28 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Saturday 5 December 2026 (night) — A Shadow of Its Own, Without Everyone Paying for It
+
+A shadow caster can ask for its own way: no sun shadow or no lamp shadow, a card that does not turn to the light, a
+paler shadow, a wider base, or a frame of its own (a tree that casts a lamp post). Until today one caster asking for
+any of that sent **every** caster's sun shadow the long way: 22 floats a row instead of 7, two JS passes over them, and
+with piece characters in the scene (Adobe Animate, .lpc) their roots expanded on the CPU. A back-off then gave up on
+the pieces' GPU path for a while.
+
+**Now each caster's way goes by key, like everything else keyed.** The wasm scan that already wrote the keyed caster
+rows reads ShadowCaster's columns, packs each caster's way into a 16-byte record (the code bits, its own frame with
+scale and anchor as halves, its base) and keeps it by entity. It lists only the records that changed since the frame
+the renderer last took, and the renderer keeps them in a table by key (a texture on WebGL, a storage buffer on WebGPU)
+that the sun's and the lamps' programs read. Working out the records costs: about 13 column loads a caster, 0.10 to
+0.26 ms at 22 829 casters in a microbench. Moving the pointers into locals, a bit by entity and a loop of their own
+did not move that number, so the scan only works them out while some caster asks (the same 30-frame check as before),
+or until the renderer's table is back to the default. Predator, whose casters ask for nothing, runs the plain scan.
+
+Not a pixel changed against main on WebGL or WebGPU, sun and lamp maps read back texel by texel, including a new
+scene knob where every column of trees casts another way and, on film, changes way every second. The back-off is gone.
+Left: the long rows' JS passes for the cases that still send them (a caster without a key, a map that does not draw
+keyed rows), then the pose-stream form (R-2233).
+
 ## Saturday 5 December 2026 (evening) — One Way to Draw a Sprite
 
 Since step 2 every real scene drew its sprites as keyed frames: the GPU keeps each sprite's statics by entity, and a
