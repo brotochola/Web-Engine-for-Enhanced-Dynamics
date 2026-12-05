@@ -1575,7 +1575,6 @@ export async function fetchScriptGraph(entryUrls, fetchText = fetch) {
  */
 export async function loadEntityScripts(scriptsToLoad, globalContext = null, verbose = null, scriptTexts = null) {
   const loadedClasses = {};
-  console.error('[weed-dbg] loadEntityScripts', scriptsToLoad, 'keys', scriptTexts && Object.keys(scriptTexts));
 
   if (!scriptsToLoad || scriptsToLoad.length === 0) {
     return loadedClasses;
@@ -1957,7 +1956,6 @@ async function loadSingleScript(scriptPath, loadedClasses, globalContext, isBlob
     let module;
     const inlineText = texts !== null ? texts[scriptPath] : undefined;
     const canEvalText = isBlobWorker || typeof inlineText === 'string' || String(scriptPath).startsWith('inline://weed/');
-    console.error('[weed-dbg] loadSingle', scriptPath, {isBlobWorker, hasInline: typeof inlineText==='string', canEvalText, keys: scriptTexts && Object.keys(scriptTexts)});
 
     if (canEvalText) {
       // Blob workers can't import(); inline/classic scripts are provided as text.
@@ -1974,7 +1972,6 @@ async function loadSingleScript(scriptPath, loadedClasses, globalContext, isBlob
       }
 
       module = evaluateBlobModule(scriptText, scriptPath, globalContext);
-      console.error('[weed-dbg] eval ok', scriptPath, Object.keys(module||{}));
       if (isBlobWorker || String(scriptPath).startsWith('inline://weed/') || String(scriptPath).startsWith('blob:')) {
         blobModules.set(scriptPath, module);
       }
@@ -2009,7 +2006,6 @@ async function loadSingleScript(scriptPath, loadedClasses, globalContext, isBlob
     });
     return true; // Success
   } catch (error) {
-    console.error('[weed-dbg] CATCH', scriptPath, error?.message);
     if (isBlobWorker) {
       if (verbose) {
         console.warn(`  ⏳ ${contextName}: Deferred ${scriptPath} (dependency not ready)`);
