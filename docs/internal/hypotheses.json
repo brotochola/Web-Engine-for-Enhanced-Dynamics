@@ -27283,7 +27283,8 @@
         "R-2224",
         "R-2225",
         "R-2226",
-        "R-2227"
+        "R-2227",
+        "R-2231"
       ]
     },
     {
@@ -47937,6 +47938,20 @@
       "title": "Premise count over the 81 .lpc fixtures: exact dedup -4.65 % area (-12.7 % frames), all across characters; mirrors -19.8 %",
       "verdict": "screened",
       "text": "Premise count over the .lpc fixtures (81 characters: tests/fixtures/lpc/rati.lpc and crowd/m01..m40, w01..w40, the\nframes `lpcPieceAsset(...).rectSprites` packs), the trim rule of `getTrimBoundsInPixels` (alpha > 0, padding 2: a frame\ncosts (w+2)(h+2) texels), identity = SHA-1 of the trimmed RGBA with alpha-0 texels as 0 (no byte confirm). No packer run.\n\n- All 81: 134 056 frames, 60.65 M padded texels. Exact dedup: 116 972 distinct frames, 57.83 M: **-12.7 % frames,\n  -4.65 % area**. Requiring the normal and height maps to match too: 122 086 frames, 58.47 M.\n- Within one character nothing repeats (distinct = total in every file): the saving is all across characters, and grows\n  slowly with them (2 chars 1.2 %, 10 3.2 %, 20 3.6 %, 38 4.0 %, 60 4.6 % of area).\n- What repeats: the weapon art (m16, ak47, shotgun, pistol, revolver, baton rotations: 6 690 of 6 692 weapon frames\n  shared, 108 of the top 400 pictures by 80-81 characters) and the revolver smear frames (40-41, one per sex). Bodies,\n  heads, clothes and seams are each character's own colours, so almost never identical.\n- **Mirrored duplicates** (a frame equal to another flipped left-right), on top of exact: 97 617 frames (-27 %),\n  48.66 M (**-19.8 % area**); within one character alone -15.9 %. The bigger lever, and mostly inside a character (left vs\n  right views); it needs the flip bit per frame the plan's \"Later\" files as its own row.\n- Kinds per 8192² atlas by area (about 80 % fill, from the baked v20/v38 atlases): about 71 now, 75 with exact dedup, 89\n  with mirrors; but the binding limit there is the 16-bit frame ids (65 535: about 39 kinds at 1 655 frames each, the\n  scene says 38), which exact dedup with a slot per frame does not move. One slot per picture: about 45 kinds; with\n  mirrors about 54.\n- Same alpha mask regardless of colour: 39 367 distinct (-61 % area): tint/palette at draw time, not dedup; a pointer.\n\nNot counted: the demos' sheet configs other than .lpc and D:\\weed-games (the plan's other cases: tile sets, recoloured\nor re-exported sheets). Script: count.mjs in the session scratchpad (imports decodeLpc and lpcPieceAsset; ~15 s).\n\nVerdict: screened. Exact dedup buys 4.6 % of the LPC crowd's atlas and no frame-id room; mirrors and one slot per\npicture are what would raise the crowd's kinds, so the row waits for the owner's call on which of them to build."
+    },
+    {
+      "id": "R-2231",
+      "date": "2026-12-05",
+      "time": "18:30",
+      "timeFrom": "recorded",
+      "title": "Step 3: the split kernel, the opaque pass's pose kind and the split program on keyed batches go; 44 B/sprite CPU, 88 GPU",
+      "verdict": "kept",
+      "text": "Step 3's dead keyed-batch code, three commits on dx/onepath-sprites. None of it was reachable: every real scene's\nentity batch and its followers draw keyed frames since aeb88dd6.\n\n- The split gpuPack kernel (1aca52e6, merged d0734d2e): pack_sprites_split, its scatter, the helpers only they used,\n  and packSplitRowsWasm. engine.wasm 455 070 -> 451 963 bytes (gzip 112 213 -> 111 343). The keyed tests compare with\n  the JS oracle packSplitRows (tests/reference/gpuPackJs.mjs).\n- The opaque pass's pose kind (6d4964e1): buildOpaqueRows, opaqueVertex(Wgsl), opaquePoseTextureRows,\n  OPAQUE_ROW_FLOATS, and instancedSpriteOpaqueGpuProgram's split layout. OPAQUE_POSE_TEXELS is renamed\n  OPAQUE_RECT_TEXELS.\n- The split program on keyed batches (85c5e288): `shader`, its edge, vertex-depth and mark twins, the light passes'\n  plain kinds, the split geometry and the static stream. Each keyed batch saves 44 B a sprite on the CPU and 88 on the\n  GPU: 11.0 MB and 22.0 MB per batch at 250 000 sprites. A split batch without statics throws.\n\nPictures: compareCaptures --vs d0734d2e, GTX 1650, WebGL and WebGPU. Every case has 0 of 921 600 pixels different:\n- dxCaptureScene hour=22, with --gbuf;\n- dxCaptureScene pitch=60&propWalls=1&lightRes=0.5, with --gbuf;\n- dxCaptureScene propWalls=1&lightRes=0.5;\n- dxCaptureScene deco=1;\n- customLayerStressScene move=0, move=0&rt=1 and move=0&pack=preRender;\n- glowStressScene glowMode=add&drift=0&lamps=600.\n\nWithout move=0, customLayerStressScene moves, and its captures differ between runs.\n\nSuites: test:node 3 980 / 0, test:demos 156 / 0.\n\nThere was no sitting: no hot loop changed, only code that never ran and memory that is no longer allocated.",
+      "commits": [
+        "d0734d2e",
+        "6d4964e1",
+        "85c5e288"
+      ]
     }
   ],
   "leads": [
