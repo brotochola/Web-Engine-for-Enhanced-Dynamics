@@ -27373,6 +27373,25 @@
         "esm door"
       ],
       "records": []
+    },
+    {
+      "id": "E-593",
+      "title": "A lamp's shadow tile spends its texels on the circle round the lamp (twice its reach), wherever the camera looks: past about 820 floor px of reach at shadowResolution 1 the tile caps at 1024 texels a half and coarsens (reach 2 400: about 6 floor px a texel; 20 000: about 49), while much of the circle can be off screen",
+      "status": "open",
+      "kind": "gpu",
+      "area": "renderer",
+      "date": "2026-12-05",
+      "result": "",
+      "statusText": "Filed 2026-12-05 at the owner's request from weed-games/editor-de-barrios (the tree workshop: one lamp, a tree about 1 300 px tall, the lamp below the treetop, so the crown's shadow runs far across the floor; shadowRange 2 400 cut it, 20 000 drew it whole in blocks). Nothing built or measured. The sun's map is already laid out on the screen (sunShadowMap.js); the lamps' tiles (DX-LAMPPANO, sized by E-551 and N-196's lampShadowTile 'auto') are laid out round each lamp.",
+      "next": "Premise first: the share of each casting lamp's tile texels whose floor point is off screen (Predator by night, lampShadowStressScene, the light bench), and the floor px a texel at the default shadowResolution 0.5 and at 1. Then the options, each with pixel captures and the lamps' map pass in gpuPassBench as N-196 and E-551 did: (a) a lamp's tile covers only its reach's circle cut by the view, plus the casters that land in it, the tile's floor rect carried in the lamp's tile data; (b) cascades round the camera for a lamp whose reach is much wider than the view; (c) a tile side past 1024 (lampRectCode holds 1024 at most) for a scene with one or two casting lamps.",
+      "refs": [],
+      "aliases": [
+        "lamp shadows where the camera looks",
+        "view-fitted lamp map",
+        "lamp shadow cascades",
+        "long lamp shadows coarse"
+      ],
+      "records": []
     }
   ],
   "records": [
