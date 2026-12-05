@@ -27284,7 +27284,8 @@
         "R-2225",
         "R-2226",
         "R-2227",
-        "R-2231"
+        "R-2231",
+        "R-2232"
       ]
     },
     {
@@ -47952,6 +47953,15 @@
         "6d4964e1",
         "85c5e288"
       ]
+    },
+    {
+      "id": "R-2232",
+      "date": "2026-12-05",
+      "time": "18:55",
+      "timeFrom": "recorded",
+      "title": "Step 3's sitting: neutral on Predator (both GPUs) and the stress scenes; R-2227's logic rise not reproduced (bisect of 3e05314e)",
+      "verdict": "kept",
+      "text": "End-of-step-3 sitting, 2026-12-05 18:41-18:55 (times from the result files). Runner: runPredatorAbab `--pool --full-rev`,\nheaded. Base a5911fc8 (all of step 2), hyp ada85699 (step 3 so far: COMPLETE, both keys, pre-render's old packs, the\nkernels, Pixi's split upload, the pose kind, the split program). Numbers are medians of STEP_MS − WAIT_MS,\nbase -> hyp, with each pair's delta in brackets. With 2 pairs this gives a direction only, not the 3 % protocol.\n\nPredator, the regression guard, from the restore save: NEUTRAL on both GPUs.\n- GTX 1650 (installed Chrome): pre-render 2.79 -> 2.36 (-28.0, -1.0), Pixi 1.61 -> 1.18 (-38.4, -13.5), logic 0.92 -> 0.87,\n  spatial 3.49 -> 3.24, physics 2.02 -> 1.69. The runner called it FAIL (load), for one load key only: GPU_SHADOW_LIGHTS\n  rose 9 % (cv 12 / 9 %). The hyp side drew more shadow lights and was still faster.\n- Radeon (Playwright's Chromium), 2 pairs: pre-render 1.88 -> 2.16 (+8.5, +21.8). Physics rose too (+3.6, +29.5),\n  though none of its code changed. Rerun with 4 pairs: pre-render 1.84 -> 1.88 (+16.8, -9.2, -0.9, +4.0), Pixi\n  1.11 -> 1.01 (+14.4, -8.7, -8.9, -12.0), logic 0.84 -> 0.90. In the first pair every worker read worse. Noise.\n\nStress scenes, GTX 1650, load keys equal on both sides: NEUTRAL.\n- customLayerStressScene `sprites=20000&rt=1`: pre-render 7.46 -> 7.11 (-1.6, -7.4), Pixi 1.87 -> 1.85, logic\n  2.32 -> 1.97.\n- lpcCrowdScene `characters=20000&zoom=0.05&lit=1`: Pixi 2.88 -> 3.05 (+10.4, +2.1), under the 3 ms floor. Step 2's\n  sitting read a5911fc8 itself at 2.60 there, so this is within the scene's spread from one sitting to the next.\n  Pre-render 2.75 -> 2.81, logic 0.43 -> 0.43.\n- glowStressScene `glowMode=add`: Pixi 1.35 -> 1.37, pre-render 1.06 -> 1.03.\n\nR-2227's logic suspect, 1 pair each. Base: f06b2ac5 (3e05314e's first parent) with 3e05314e's customLayerStressScene.js\ncommitted onto it, because the scene did not exist there yet (a temporary local commit, 68f01fde). Hyp: 3e05314e.\n- customLayerStress: logic 1.73 -> 1.76 (+1.8).\n- lpcCrowd: logic 0.52 -> 0.52 (-1.6).\n\nThe merge that grew the regions does not move logic. The rise R-2227 read (2.04 -> 2.48 and 0.48 -> 0.74) does not\ncome back: in customLayerStress, logic read 1.73 to 2.48 ms across these sittings. Closed as the scene's spread from\none sitting to the next. The same pair has the merge's own render readings: Pixi 2.71 -> 1.71 (-37 %) and pre-render\n6.46 -> 7.32 (+13 %), as the layers' keys moved work from Pixi into pre-render's emit. Step 2 as a whole was already\n-7 % for pre-render there (R-2227).\n\nHousekeeping: two stale holder markers (pid 2192, from a runner that died on 2026-12-02 at 12:31) blocked the pool\nworktrees; that pid now belonged to an unrelated console. Both markers were deleted.\n\nVerdict: kept. Step 3 costs nothing on any worker in Predator, on either GPU, or in the stress scenes it touches."
     }
   ],
   "leads": [
