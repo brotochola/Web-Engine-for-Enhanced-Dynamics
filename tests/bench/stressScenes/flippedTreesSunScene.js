@@ -18,6 +18,13 @@ const { Scene, Camera, GameObject, SpriteRenderer, ShadowCaster, LAYER_KIND } = 
  * `?dayMinutes=` real minutes a whole day takes (default 1, Predator's), `?startHour=` (default 8), `?hour=` pins the
  * sun (no day cycle), `?lamps=N` street lamps between the rows, always lit (default 0), `?backend=webgpu`, `?zoom=`
  * (default 1).
+ *
+ * `?ways=1`: each column's trees cast a way of their own (the ShadowCaster values DX-ONEPATH item 4 sends by key), both
+ * rows alike: column 0 the default card, 1 (mirrored) a frame of its own (the lamp post, scaled, with its own anchor),
+ * 2 `orient: 'fixed'`, 3 (mirrored) opacity 0.45, 4 a base radius of 30 px, 5 (mirrored) no sun shadow on the top row
+ * and no lamps' shadow on the bottom one. `?waysEvery=<s>` (with `?ways=1`): every s seconds the trees change, so the
+ * values change while they are drawn (for films): every third step all of them go back to the default card, the other
+ * steps each tree takes the next column's way. A revision without the knob draws the default.
  */
 const WORLD_W = 2400;
 const WORLD_H = 1600;
@@ -51,7 +58,28 @@ export const stressSceneConfig = {
   requested: { dayMinutes: DAY_MINUTES, startHour: START_HOUR, pinnedHour: PINNED_HOUR, backend: BACKEND, zoom: ZOOM, lamps: LAMPS },
 };
 
-/** One tree: `{ x, y, mirrored, kind }`, kind 'arbol_verde' or 'arbol_jacaranda'. It never moves. */
+// Read where the trees spawn and tick (the logic worker): WEED.params carries the page's query there.
+const WAYS = WEED.params?.get('ways') === '1';
+const WAYS_EVERY_MS = Math.max(0, Number(WEED.params?.get('waysEvery') ?? 0) * 1000) || 0;
+const WAY_COUNT = 6;
+/** `?ways=1`: each tree's column and row, by entity. */
+const treeWays = new Map();
+let waysStart = NaN;
+let waysStep = 0;
+
+/** `?ways=1`: tree `i` back to the default card, then way `way` (the scene's comment lists them) on row `row`. */
+function castWay(i, way, row) {
+  ShadowCaster.setSprite(i, { orient: 'light' });
+  ShadowCaster.setOpacity(i, 1);
+  ShadowCaster.setBaseRadius(i, 0);
+  if (way === 1) ShadowCaster.setSprite(i, { frame: 'tallLight', scaleX: 2.5, scaleY: 2.5, anchorX: 0.5, anchorY: 1 });
+  else if (way === 2) ShadowCaster.setSprite(i, { orient: 'fixed' });
+  else if (way === 3) ShadowCaster.setOpacity(i, 0.45);
+  else if (way === 4) ShadowCaster.setBaseRadius(i, 30);
+  else if (way === 5) (row === 0 ? ShadowCaster.sun : ShadowCaster.lamps).clear(i);
+}
+
+/** One tree: `{ x, y, mirrored, kind, column, row }`, kind 'arbol_verde' or 'arbol_jacaranda'. It never moves. */
 export class SunTree extends GameObject {
   static components = [SpriteRenderer, ShadowCaster];
 
@@ -60,6 +88,26 @@ export class SunTree extends GameObject {
     SpriteRenderer.setAnimation(i, spawnConfig.kind);
     SpriteRenderer.setScale(i, spawnConfig.mirrored ? -TREE_SCALE : TREE_SCALE, TREE_SCALE);
     SpriteRenderer.setAnchor(i, FARM_TREES.anchorX, FARM_TREES.anchorY);
+    if (WAYS) {
+      treeWays.set(i, { column: spawnConfig.column | 0, row: spawnConfig.row | 0 });
+      castWay(i, (spawnConfig.column | 0) % WAY_COUNT, spawnConfig.row | 0);
+    }
+  }
+
+  /** `?waysEvery=`: every so often each tree takes the next column's way, or (every third step) the default card. */
+  static tickAll(list, count) {
+    if (!WAYS || !(WAYS_EVERY_MS > 0) || count === 0) return;
+    const now = performance.now();
+    if (Number.isNaN(waysStart)) waysStart = now;
+    const step = Math.floor((now - waysStart) / WAYS_EVERY_MS);
+    if (step === waysStep) return;
+    waysStep = step;
+    const allDefault = step % 3 === 2;
+    for (let k = 0; k < count; k++) {
+      const i = list[k];
+      const at = treeWays.get(i);
+      if (at) castWay(i, allDefault ? 0 : (at.column + step) % WAY_COUNT, at.row);
+    }
   }
 }
 
@@ -132,7 +180,7 @@ export class FlippedTreesSunScene extends Scene {
     for (let row = 0; row < rows.length; row++) {
       const y = WORLD_H / 2 - ROW_STEP / 2 + row * ROW_STEP + 120;
       for (let column = 0; column < COLUMNS; column++) {
-        SunTree.spawn({ x: left + column * COLUMN_STEP, y, mirrored: column % 2 === 1, kind: rows[row] });
+        SunTree.spawn({ x: left + column * COLUMN_STEP, y, mirrored: column % 2 === 1, kind: rows[row], column, row });
       }
     }
     // ?lamps=N: on the line between the two rows, each between two columns of trees, from the left.
