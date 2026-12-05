@@ -91,6 +91,11 @@ export const GPU_FLAG_PIECE_CASTERS = 64;
 export const GPU_FLAG_KEYED = 128;
 export const GPU_FLAG_KEYED_ROWS = 256;
 export const GPU_FLAG_GBUF_STATICS = 512;
+/**
+ * DX-ONEPATH step 3: pre-render's keyed pack declined the frame (gpuPack.wasm's keyed kernel did not take it): no sprite
+ * rows, and Pixi's keyed entity batch keeps the frame before and asks for a frame with every row marked.
+ */
+export const GPU_FLAG_KEYED_DECLINED = 1024;
 export const PIECE_CAST_LAYER0 = 65537;
 export const PIECE_CAST_ROOT_STEP = 256;
 /**

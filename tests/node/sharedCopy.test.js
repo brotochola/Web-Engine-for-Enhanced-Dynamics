@@ -61,13 +61,16 @@ function splitBatch(withArena, n) {
 
 const bytes = (v, n) => Buffer.from(v.buffer, v.byteOffset, n * 4);
 
-test('a batch in the arena commits what a batch with arrays of its own commits', () => {
+test('a batch in the arena copies its streams in as a batch with arrays of its own does', () => {
   const n = 5000;
   const plain = splitBatch(false, n);
   const inArena = splitBatch(true, n);
   assert.equal(inArena.batch.data.buffer, inArena.arena.buffer, 'the pose stream lives in the arena');
   assert.equal(inArena.batch.staticData.buffer, inArena.arena.buffer, 'the statics too');
-  for (const k of [plain, inArena]) k.batch.commitSplit(k.pose, k.stat, n - 3, 7);
+  for (const k of [plain, inArena]) {
+    k.batch.copyIn(k.batch.data, k.pose, (n - 3) * SPLIT_POSE_FLOATS);
+    k.batch.copyIn(k.batch.staticData, k.stat, (n - 3) * POSE_STATIC_FLOATS);
+  }
   assert.equal(inArena.copies.count, 2, 'both streams by memory.copy');
   assert.deepEqual(bytes(inArena.batch.data, (n - 3) * SPLIT_POSE_FLOATS), bytes(plain.batch.data, (n - 3) * SPLIT_POSE_FLOATS));
   assert.deepEqual(bytes(inArena.batch.staticData, (n - 3) * POSE_STATIC_FLOATS), bytes(plain.batch.staticData, (n - 3) * POSE_STATIC_FLOATS));

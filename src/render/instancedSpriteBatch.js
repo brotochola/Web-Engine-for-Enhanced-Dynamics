@@ -657,8 +657,7 @@ export class InstancedSpriteBatch {
     this._stRows = -1;
     this._stScale = NaN;
     this._stFilter = -1;
-    // E-162: the slot stream's CPU copy, the statics rows' (whole texture rows), and the generation and rows the
-    // statics texture holds (_ixRows -1: nothing yet).
+    // E-162: the slot stream's CPU copy and the statics rows' (whole texture rows).
     const slotFloats = this.indexed ? this.capacity * GPU_INDEXED_SLOT_FLOATS : 0;
     // E-177: a keyed batch's statics texture holds a row for every key: the scene's entities, then a slot per row.
     this.keyed = this.indexed && keyed !== null && (keyed.keyRows | 0) > 0 && this._gpuPack !== null
@@ -711,19 +710,6 @@ export class InstancedSpriteBatch {
     // rewrites a range of them densely (_commitKeyedStatics): in the arena too.
     this._rowStatics = (this.indexed && arena && arena.f32(staticFloats)) || new Float32Array(staticFloats);
     this._rowStaticsU32 = new Uint32Array(this._rowStatics.buffer, this._rowStatics.byteOffset, staticFloats);
-    // E-514: an indexed frame's lists of the statics rows that changed (pre-render's diff, room for a quarter of the rows
-    // each), copied out of the render-queue memory (WebGL takes no shared view) for the scatter into the statics.
-    this._ixUpdateRows = this.indexed && !this.keyed && typeof statics?.scatter === 'function'
-      ? gpuIndexedUpdateRows(this.capacity) : 0;
-    const ixWords = this._ixUpdateRows * GPU_KEYED_ROW_WORDS;
-    const ixCopy = (ixWords > 0 && arena && arena.f32(ixWords)) || new Float32Array(ixWords);
-    this._ixUpdates = new Uint32Array(ixCopy.buffer, ixCopy.byteOffset, ixWords);
-    const ixTexWords = this._ixUpdateRows * GPU_KEYED_TEX_WORDS;
-    const ixTexCopy = (ixTexWords > 0 && arena && arena.f32(ixTexWords)) || new Float32Array(ixTexWords);
-    this._ixTexUpdates = new Uint32Array(ixTexCopy.buffer, ixTexCopy.byteOffset, ixTexWords);
-    // Frames whose statics went up as lists, and as every row (a test and a probe read them).
-    this._ixScattered = 0;
-    this._ixWhole = 0;
     // E-177: the keyed pack's regions (gpuPackClient.packKeyedRowsWasm's `keyed`), the slot pairs it writes over the
     // static stream's half of the shared rows, its updates and their copy, and the resync header.
     const k = this.keyed ? keyed : null;
@@ -941,11 +927,7 @@ export class InstancedSpriteBatch {
     // DX-GPUANIM phase 6 step 6: this frame's packed rows when it drew piece roots as their layers (instanceStarts), 0
     // for a frame of a row an instance, -1 for one that kept the frame before's instances.
     this.pieceFrameRows = 0;
-    this._ixGen = 0;
-    this._ixRows = -1;
-    // The slot pairs' generation and slots the CPU copy holds, its version, and each ring slot's GPU copy's (-1: none).
-    this._ixSlotsGen = 0;
-    this._ixSlots = -1;
+    // The slot pairs' CPU copy's version, and each ring slot's GPU copy's (-1: none).
     this._slotsVersion = 0;
     this._ringSlotsVersion = [-1, -1];
     this._quad = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);
@@ -3332,6 +3314,16 @@ export class InstancedSpriteBatch {
     return this._keepKeyedFrame();
   }
 
+  /**
+   * DX-ONEPATH step 3: pre-render's keyed pack declined this frame (GPU_FLAG_KEYED_DECLINED, no rows): a miss, as when
+   * this batch's own pack declines one (_keyedDeclined): the frame before stays, an all-marked frame asked for.
+   * @returns {number} the instances drawn (the frame before's)
+   */
+  keyedFrameDeclined() {
+    if (!this.keyed) return this.geometry.instanceCount | 0;
+    return this._keyedMiss(this._keyHeader);
+  }
+
   /** DX-ONEPATH step 2: asks pre-render for a frame with every row marked (the keyed header's DRAWN 0). */
   _askAllMarked(H) {
     this._askedAllMarked = true;
@@ -4023,114 +4015,8 @@ export class InstancedSpriteBatch {
     return this._finishUpload(0, stride);
   }
 
-  /**
-   * E-82b: commit `count` rows another worker packed in the two streams (pre-render's GPU queue with
-   * GPU_FLAG_SPLIT). `gen` is their statics' generation (0: unknown); the statics are copied only when it
-   * or the row count differs from what this batch holds.
-   */
-  commitSplit(pose, stat, count, gen) {
-    const n = count | 0;
-    const keep = n > this.capacity ? this.capacity : n;
-    if (keep <= 0) return this._finishUpload(0, SPLIT_POSE_FLOATS * 4);
-    const g = gen >>> 0;
-    if (g === 0 || g !== this._stGen || keep !== this._stRows || this._stScale !== 0 || this._stFilter !== 0) {
-      this._stGen = g;
-      this._stRows = keep;
-      this._stScale = 0;
-      this._stFilter = 0;
-      this._staticVersion++;
-      this.copyIn(this.staticData, stat, keep * POSE_STATIC_FLOATS);
-    }
-    this.copyIn(this.data, pose, keep * SPLIT_POSE_FLOATS);
-    const drawn = this._finishUpload(keep, SPLIT_POSE_FLOATS * 4);
-    if (this.opaqueOn) this._commitOpaque(drawn);
-    return drawn;
-  }
 
-  /**
-   * E-162: commit `count` slots of an indexed frame another worker packed (pre-render's GPU queue with
-   * GPU_FLAG_INDEXED): the poses and the slot pairs in draw order, and `rows` queue rows' statics in row order, `gen`
-   * their generation (0: unknown). The statics go up, the texture rows they fill, only when the generation or the
-   * rows moved; the slot pairs only when their own generation `slotsGen` (the painter's order) or the slots moved.
-   * A frame whose order moved uploads 24 bytes a sprite, one whose order holds 16. E-514: `ix` (null: none), the frame's
-   * lists of the statics rows that changed and their bases (gpuQueueLayout GPU_HDR_IXUP): when the statics here are one
-   * base, only those rows go up (_scatterIndexedStatics).
-   */
-  commitIndexed(pose, slots, rowStatics, count, rows, gen, slotsGen, ix = null) {
-    const n = count | 0;
-    const keep = n > this.capacity ? this.capacity : n;
-    if (keep <= 0) return this._finishUpload(0, SPLIT_POSE_FLOATS * 4);
-    const cap = (this._rowStatics.length / GPU_INDEXED_STATIC_FLOATS) | 0;
-    const r = rows > cap ? cap : rows | 0;
-    const g = gen >>> 0;
-    if (g === 0 || g !== this._ixGen || r !== this._ixRows) {
-      if (r === (rows | 0) && this._scatterIndexedStatics(ix, g)) {
-        this._ixScattered++;
-      } else {
-        this._ixWhole++;
-        this.copyIn(this._rowStatics, rowStatics, r * GPU_INDEXED_STATIC_FLOATS);
-        if (this._useWebGpu) {
-          this._staticsSource.update(r * GPU_INDEXED_STATIC_FLOATS * 4);
-        } else {
-          const width = STATICS_TEX_ROW * STATICS_TEXELS_PER_ROW;
-          this._statics.upload(this._staticsSource, this._rowStaticsU32, width, this._staticsHeight, 0, staticsTextureHeight(r));
-        }
-      }
-      this._ixGen = g;
-      this._ixRows = r;
-    }
-    const sg = slotsGen >>> 0;
-    if (sg === 0 || sg !== this._ixSlotsGen || keep !== this._ixSlots) {
-      this._ixSlotsGen = sg;
-      this._ixSlots = keep;
-      this._slotsVersion++;
-      this.copyIn(this._slotData, slots, keep * GPU_INDEXED_SLOT_FLOATS);
-    }
-    this.copyIn(this.data, pose, keep * SPLIT_POSE_FLOATS);
-    // E-448: an indexed frame draws no opaque pass.
-    this.dropOpaquePass();
-    return this._finishUpload(keep, SPLIT_POSE_FLOATS * 4, true);
-  }
 
-  /**
-   * E-514: an indexed frame's statics (generation `gen`) as the rows that changed, when the statics here are one of the
-   * bases pre-render listed them against (ix.genA / ix.rowsA, ix.genB / ix.rowsB): the lists copied out of the shared
-   * memory, applied to the CPU copy (a later upload of every row starts from it) and scattered into the texture (WebGL)
-   * or the storage buffer (WebGPU) by the keyed batches' scatter. False, nothing done, without lists, a base or a scatter:
-   * the caller then sends every row.
-   */
-  _scatterIndexedStatics(ix, gen) {
-    if (ix === null || gen === 0 || this._ixGen === 0 || this._ixUpdateRows === 0) return false;
-    const n = ix.count | 0;
-    const nt = ix.texCount | 0;
-    if (n < 0 || n > this._ixUpdateRows || nt < 0 || nt > this._ixUpdateRows) return false;
-    const held = this._ixGen;
-    const heldRows = this._ixRows;
-    const onA = (ix.genA >>> 0) === held && (ix.rowsA | 0) === heldRows;
-    const onB = (ix.genB >>> 0) === held && (ix.rowsB | 0) === heldRows;
-    if (!onA && !onB) return false;
-    const U = this._ixUpdates;
-    const T = this._ixTexUpdates;
-    if (n > 0) this.copyIn(U, ix.updates, n * GPU_KEYED_ROW_WORDS);
-    if (nt > 0) this.copyIn(T, ix.texUpdates, nt * GPU_KEYED_TEX_WORDS);
-    const S = this._rowStaticsU32;
-    for (let k = 0; k < n; k++) {
-      const at = k * GPU_KEYED_ROW_WORDS;
-      const to = U[at + GPU_KEYED_KEY_WORD] * GPU_INDEXED_STATIC_FLOATS;
-      for (let w = 0; w < GPU_INDEXED_STATIC_FLOATS; w++) S[to + w] = U[at + w];
-    }
-    // DX-GPUANIM phase 4: a texture update carries words 4 and 6.
-    for (let k = 0; k < nt; k++) {
-      const at = k * GPU_KEYED_TEX_WORDS;
-      const to = T[at] * GPU_INDEXED_STATIC_FLOATS;
-      S[to + 4] = T[at + 1];
-      S[to + GPU_INDEXED_TEX_WORD] = T[at + 2];
-    }
-    if (n > 0 || nt > 0) {
-      this._statics.scatter(this._staticsSource, U, n, STATICS_TEX_ROW * STATICS_TEXELS_PER_ROW, this._staticsHeight, T, nt);
-    }
-    return true;
-  }
 
   /**
    * dst[0..floats) = src[0..floats). W30: by memory.copy when dst is in this batch's arena and src in the shared

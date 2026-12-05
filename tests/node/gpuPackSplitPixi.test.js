@@ -1,8 +1,6 @@
-// E-82b, wired: Pixi's entity batch on pre-render's GPU queue (packGpuSprites 'preRender'), through
-// updateSpritesFromRenderQueue. A split frame commits its two streams, its statics only when their generation or
-// the row count moved; a frame of 15-float rows for the split batch is drawn empty (pre-render splits whenever the
-// batch is split, close-out group B); a plain batch (a nearest atlas) never takes a split frame for rows; and a frame
-// read outside the consume/release handshake that cannot be committed keeps what the batch holds, silently.
+// Pixi's entity batch on pre-render's GPU queue (packGpuSprites 'preRender'), through updateSpritesFromRenderQueue: a
+// frame read outside the consume/release handshake keeps what the batch holds, silently (N-76). DX-ONEPATH step 3: the
+// split frames this file tested went with pre-render's old pack.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -151,78 +149,7 @@ function batchRows(batch, n) {
   return rows;
 }
 
-test('Pixi commits a split GPU queue in two streams, its statics when their generation moves', async () => {
-  const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
-  const s = await quietly(() => scene());
-  const uploads = await quietly(() => bindPixi(px, s));
-  const batch = px.entitiesBatch;
-  assert.equal(batch.split, true, 'a linear atlas gives a split batch');
-  // frame: [rows, split, generation]
-  const frames = [[2500, true, 5], [2500, true, 5], [2500, true, 5], [2500, true, 5], [2500, true, 6], [2500, true, 6],
-    [2400, true, 6], [2400, true, 6], [2400, true, 6]];
-  const versions = [];
-  frames.forEach(([n, split, gen], f) => {
-    const b = f & 1;
-    const rows = writeGpuFrame(px, b, n, split, gen, f);
-    px._setReadBuffer(b);
-    px.updateSpritesFromRenderQueue();
-    assert.equal(px.visibleEntityCount, n, `frame ${f}: rows`);
-    const got = batchRows(batch, n);
-    for (let k = 0; k < n * 15; k++) if (got[k] !== rows[k]) assert.fail(`frame ${f}: word ${k} ${got[k]} vs ${rows[k]}`);
-    versions.push(batch._staticVersion);
-  });
-  // A copy per new generation or row count.
-  const copies = versions.map((v, f) => (f === 0 ? 1 : v - versions[f - 1]));
-  assert.deepEqual(copies, [1, 0, 0, 0, 1, 0, 1, 0, 0]);
-  assert.ok(uploads.statics >= 2 && uploads.statics <= 12, `${uploads.statics} static uploads`);
 
-  // 15-float rows for the split batch: drawn empty, said once; the next split frame draws again, its statics current.
-  // A frame with no sprite rows has no split flag either (pre-render split nothing): nothing drawn, nothing said.
-  const errors = [];
-  const error = console.error;
-  console.error = (msg) => errors.push(String(msg));
-  try {
-    writeGpuQueueHeader(px.gpuQueueBuffers[0].header, { sprite: 0, glow: 0, sun: 0, stamp: 0, particle: 0, staticGen: 0 }, 0);
-    px.renderQueueBuffers[0].count[0] = 0;
-    px._setReadBuffer(0);
-    px.updateSpritesFromRenderQueue();
-    assert.equal(px.visibleEntityCount, 0, 'no sprite rows: nothing drawn');
-    assert.equal(errors.length, 0, 'and nothing said');
-    writeGpuFrame(px, 1, 2400, false, 0, 20);
-    px._setReadBuffer(1);
-    px.updateSpritesFromRenderQueue();
-    assert.equal(px.visibleEntityCount, 0, '15-float rows: no entity drawn');
-    assert.equal(batch.mesh.visible, false);
-    writeGpuFrame(px, 0, 2400, false, 0, 21);
-    px._setReadBuffer(0);
-    px.updateSpritesFromRenderQueue();
-  } finally {
-    console.error = error;
-  }
-  assert.equal(errors.filter((e) => e.includes('15-float rows for the split entity batch')).length, 1, 'said once');
-  const before = batch._staticVersion;
-  const rows = writeGpuFrame(px, 1, 2400, true, 6, 22);
-  px._setReadBuffer(1);
-  px.updateSpritesFromRenderQueue();
-  assert.equal(px.visibleEntityCount, 2400, 'a split frame draws again');
-  assert.equal(batch.mesh.visible, true);
-  assert.equal(batch._staticVersion, before, 'its statics still current');
-  const got = batchRows(batch, 2400);
-  for (let k = 0; k < 2400 * 15; k++) if (got[k] !== rows[k]) assert.fail(`after the refused frames: word ${k} ${got[k]} vs ${rows[k]}`);
-});
-
-test('E-513: a nearest atlas makes a split batch too, which draws a split frame as pre-render packed it (its poses snapped there)', async () => {
-  const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
-  const s = await quietly(() => scene());
-  await quietly(() => bindPixi(px, s, true));
-  assert.equal(px.entitiesBatch.split, true);
-  const rows = writeGpuFrame(px, 0, 100, true, 3, 1);
-  px._setReadBuffer(0);
-  await quietly(() => px.updateSpritesFromRenderQueue());
-  assert.equal(px.visibleEntityCount, 100, 'a split frame drawn');
-  const got = batchRows(px.entitiesBatch, 100);
-  for (let k = 0; k < 100 * 15; k++) if (got[k] !== rows[k]) assert.fail(`word ${k} ${got[k]} vs ${rows[k]}`);
-});
 
 // Frames read outside the consume/release handshake (before Pixi took its first, or a resume redrawing the last one)
 // can catch pre-render's next frame half written: the header's counts cleared while the queue holds the new rows.
@@ -249,59 +176,31 @@ test('a frame outside the handshake, half written or complete, keeps the last co
     assert.equal(px.visibleEntityCount, 0, 'before the first frame: nothing drawn');
     assert.equal(batch.mesh.visible, false);
 
+    // A frame Pixi took (pre-render's are keyed frames; this stands for one): 300 instances on the batch.
     px._newQueueThisFrame = 1;
     px.lastReadFrame = 1;
-    const rows = writeGpuFrame(px, 1, 300, true, 4, 1);
     px._setReadBuffer(1);
-    px.updateSpritesFromRenderQueue();
-    assert.equal(px.visibleEntityCount, 300, 'a frame Pixi took');
+    batch.data.fill(0.25, 0, 300 * 4);
+    batch.geometry.instanceCount = 300;
+    batch.mesh.visible = true;
+    px.visibleEntityCount = 300;
+    const rows = Float32Array.from(batch.data.subarray(0, 300 * 4));
 
     px._newQueueThisFrame = 0;
     halfWritten(1, 310);
     px.updateSpritesFromRenderQueue();
     assert.equal(px.visibleEntityCount, 300, 'a resume: the last committed rows stay');
     assert.equal(batch.mesh.visible, true);
-    assert.deepEqual(batchRows(batch, 300), rows);
+    assert.deepEqual(Float32Array.from(batch.data.subarray(0, 300 * 4)), rows);
 
     // N-76: pre-render writing its next frame there, whose header already reads complete, is not committed either.
     writeGpuFrame(px, 1, 310, true, 5, 2);
     px.updateSpritesFromRenderQueue();
     assert.equal(px.visibleEntityCount, 300, 'a frame Pixi did not take, complete or not, is not committed');
-    assert.deepEqual(batchRows(batch, 300), rows);
+    assert.deepEqual(Float32Array.from(batch.data.subarray(0, 300 * 4)), rows);
   } finally {
     console.error = error;
   }
   assert.deepEqual(errors, [], 'nothing said');
 });
 
-// Close-out group B. On these frames Pixi packed the main queue itself (packSpriteLayer, in JS in pre-render pack
-// mode): a frame of glow rows only (pre-render packed no sprite), and sprites with a zIndex under Y-sort off, where
-// nobody sorts (Pixi had no painter either, so its own pack was the same unsorted rows). Both commit pre-render's.
-test('a frame of glow rows only and zIndex sprites under Y-sort off commit pre-render\'s rows', async () => {
-  const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
-  const s = await quietly(() => scene());
-  await quietly(() => bindPixi(px, s));
-  assert.equal(px._sortSpritesOn, 'none', 'Y-sort off: nobody sorts');
-  let ownPacks = 0;
-  const upload = px.entitiesBatch.upload.bind(px.entitiesBatch);
-  px.entitiesBatch.upload = (...a) => { ownPacks++; return upload(...a); };
-
-  // zIndex users, Y-sort off.
-  SpriteRenderer._zIndexUsers[0] = 3;
-  const rows = writeGpuFrame(px, 0, 400, true, 2, 1);
-  px._setReadBuffer(0);
-  px.updateSpritesFromRenderQueue();
-  SpriteRenderer._zIndexUsers[0] = 0;
-  assert.equal(ownPacks, 0, 'zIndex under Y-sort off: no pack of Pixi\'s own');
-  assert.equal(px.visibleEntityCount, 400);
-  assert.deepEqual(batchRows(px.entitiesBatch, 400), rows, 'pre-render\'s rows');
-
-  // Glow rows only: no sprite packed, the glows packed as glows.
-  const g = px.gpuQueueBuffers[1];
-  writeGpuQueueHeader(g.header, { sprite: 0, glow: 25, sun: 0, stamp: 0, particle: 0, staticGen: 0 }, GPU_FLAG_SPLIT);
-  px.renderQueueBuffers[1].count[0] = 25;
-  px._setReadBuffer(1);
-  px.updateSpritesFromRenderQueue();
-  assert.equal(ownPacks, 0, 'glow rows only: no pack of Pixi\'s own');
-  assert.equal(px.visibleEntityCount, 0, 'no sprite rows');
-});

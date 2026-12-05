@@ -111,42 +111,7 @@ test('a split batch uploads its statics once per ring slot while staticGen holds
   assert.equal(batch.staticData[0], 42);
 });
 
-test('commitSplit copies the statics only when their generation or the rows move', () => {
-  const { batch, uploads } = makeBatch(true);
-  const pose = new Float32Array(N * SPLIT_POSE_FLOATS).map((_, i) => i);
-  const stat = new Float32Array(N * POSE_STATIC_FLOATS).map((_, i) => -i);
-  assert.equal(batch.commitSplit(pose, stat, N, 11), N);
-  assert.equal(batch.staticData[5], -5);
-  stat[5] = 99; // a stale stream: the generation says the batch already has its statics
-  for (let f = 0; f < 4; f++) batch.commitSplit(pose, stat, N, 11);
-  assert.equal(batch.staticData[5], -5, 'not copied while the generation holds');
-  assert.equal(uploads.statics, 2, 'one upload per ring slot');
-  assert.equal(uploads.pose, 5);
-  batch.commitSplit(pose, stat, N - 1, 11);
-  assert.equal(batch.staticData[5], 99, 'a new row count copies');
-  stat[5] = 7;
-  batch.commitSplit(pose, stat, N - 1, 0);
-  assert.equal(batch.staticData[5], 7, 'generation 0 always copies');
-  stat[5] = 8;
-  batch.commitSplit(pose, stat, N - 1, 0);
-  assert.equal(batch.staticData[5], 8);
-  assert.equal(batch.commitSplit(pose, stat, 0, 12), 0, 'no rows hides the batch');
-  assert.equal(batch.mesh.visible, false);
-});
 
-test('commitRowsSplit splits 15-float rows and forgets the generation', () => {
-  const { batch: plain } = makeBatch(false);
-  const { batch: split } = makeBatch(true);
-  const q = queue(5, 2);
-  const n = plain.upload(q, opts(q));
-  split.commitSplit(new Float32Array(N * 4), new Float32Array(N * 11), N, 2);
-  assert.equal(split.commitRowsSplit(plain.data, plain.dataU32, n), n);
-  sameAsRows(plain, split, n, 'rows');
-  // The generation it held before is no longer known to be on the GPU.
-  const stat = new Float32Array(N * 11).fill(3);
-  split.commitSplit(new Float32Array(N * 4), stat, N, 2);
-  assert.equal(split.staticData[0], 3);
-});
 
 test('the batch\'s streams are the GPU queue\'s', () => {
   assert.equal(SPLIT_POSE_FLOATS, GPU_POSE_FLOATS);
