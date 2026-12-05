@@ -1694,33 +1694,60 @@ function blobDefault(url) {
   return module.default;
 }
 
-function collectClassicTopLevelNames(text) {
+const LIVE_NAME_SKIP = new Set(['window', 'self', 'globalThis', 'exports', 'arguments', 'eval']);
+
+/** Each name a line of the script declares (class, function, var, let, const), indented or not (an inline script is). */
+function collectDeclaredNames(text) {
   const names = new Set();
   const re = /^[ \t]*(?:class|function)\s+([A-Za-z_$][\w$]*)\b|^[ \t]*(?:var|let|const)\s+([A-Za-z_$][\w$]*)\b/gm;
   let m;
   while ((m = re.exec(text))) {
     const name = m[1] || m[2];
-    if (name && name !== 'window' && name !== 'self' && name !== 'globalThis') names.add(name);
+    if (name && !LIVE_NAME_SKIP.has(name)) names.add(name);
   }
   return [...names];
 }
 
+/**
+ * A getter on exports per declared name, put in front of the script: the loader reads the names when the wrapper
+ * returns, which is before the end when a top-level await suspends the script (a tail would not have run yet). A later
+ * `exports.X = X` (the module's own export) replaces the getter. No eval: a nested function calling eval made the hot
+ * methods of every class the script declares slower (+12 to +16 % in a Node microbench); the getters cost nothing there.
+ */
+function liveNamesPrologue(names) {
+  let s = '';
+  for (let i = 0; i < names.length; i++) {
+    const n = names[i];
+    s +=
+      `Object.defineProperty(exports,'${n}',{configurable:true,enumerable:true,` +
+      `get:function(){try{return ${n};}catch(e){return undefined;}},` +
+      `set:function(v){Object.defineProperty(exports,'${n}',{value:v,writable:true,enumerable:true,configurable:true});}});\n`;
+  }
+  return s;
+}
+
+/** The getters' values as plain properties; a name with none (a nested function's local, or after an await) goes. */
+function settleLiveNames(exports, names) {
+  for (let i = 0; i < names.length; i++) {
+    const d = Object.getOwnPropertyDescriptor(exports, names[i]);
+    if (!d || !d.get) continue;
+    const v = exports[names[i]];
+    if (v === undefined) delete exports[names[i]];
+    else Object.defineProperty(exports, names[i], { value: v, writable: true, enumerable: true, configurable: true });
+  }
+}
+
 function evaluateClassicBlobScript(scriptText, scriptPath, globalContext) {
   const exports = {};
-  const names = collectClassicTopLevelNames(scriptText);
-  const harvest = names.length
-    ? `\n;[${names.map((n) => JSON.stringify(n)).join(',')}].forEach(function(n){try{exports[n]=eval(n);}catch(e){}});`
-    : '';
-  let body =
+  const names = collectDeclaredNames(scriptText);
+  // A classic script cannot hold a top-level await (the page could not have run it): it always runs to its end here.
+  const body =
     `var window = globalContext.window || globalContext;\n` +
     `var self = globalContext.self || globalContext;\n` +
     `var globalThis = globalContext.globalThis || globalContext;\n` +
-    scriptText +
-    harvest;
+    liveNamesPrologue(names) +
+    scriptText;
   const inWorker = typeof window === 'undefined';
-  if (inWorker && /\bawait\b/.test(scriptText)) {
-    body = `(async function(){\n${body}\n})();`;
-  }
 
   let wrapper;
   try {
@@ -1803,10 +1830,9 @@ function evaluateClassicBlobScript(scriptText, scriptPath, globalContext) {
     }
   }
 
-  // Also expose harvested names on globalContext for worker-side lookups.
-  for (const [k, v] of Object.entries(exports)) {
-    if (v !== undefined) globalContext[k] = v;
-  }
+  // The script's names on globalContext too: the next classic script reads them as globals.
+  settleLiveNames(exports, names);
+  for (const [k, v] of Object.entries(exports)) globalContext[k] = v;
   return exports;
 }
 
@@ -1828,14 +1854,18 @@ export function evaluateBlobModule(scriptText, scriptPath, globalContext) {
   // We need to handle ES module syntax (export class, export const, etc.)
   const exports = {};
 
+  // Every declared name is live from the start (an inline module exports nothing; the transform's own exports come
+  // at the end, after any top-level await). The transform keeps 'use strict' first.
+  const STRICT = "'use strict';\n";
   let transformedScript = transformBlobScript(scriptText, scriptPath);
-  const __classicNames = collectClassicTopLevelNames(scriptText);
-  if (__classicNames.length) {
-    transformedScript += `\n;[${__classicNames.map((n) => JSON.stringify(n)).join(',')}].forEach(function(n){try{if(exports[n]===undefined) exports[n]=eval(n);}catch(e){}});`;
-  }
+  const names = collectDeclaredNames(transformedScript);
+  transformedScript = STRICT + liveNamesPrologue(names) + transformedScript.slice(STRICT.length);
   const inWorker = typeof window === 'undefined';
-  if (inWorker && /\bawait\b/.test(scriptText)) {
-    transformedScript = `(async function(){\n${transformedScript}\n})();`;
+  // A top-level await (an inline module's `await game.loadScene(…)`) needs an async function; the loader reads the
+  // names where it stops.
+  const topLevelAwait = inWorker && /\bawait\b/.test(scriptText);
+  if (topLevelAwait) {
+    transformedScript = `return (async function(){\n${transformedScript}\n})();`;
   }
 
   // Build the wrapper with WEED globals as function parameters, for
@@ -1863,8 +1893,9 @@ export function evaluateBlobModule(scriptText, scriptPath, globalContext) {
     g.GameEngine = stubGameEngine;
   }
 
+  let rest = null;
   try {
-    moduleWrapper(
+    rest = moduleWrapper(
       exports, WEED,
       g.GameObject || WEED.GameObject,
       g.Component || WEED.Component,
@@ -1923,6 +1954,11 @@ export function evaluateBlobModule(scriptText, scriptPath, globalContext) {
       g.GameEngine = prevGameEngine;
     }
   }
+  if (topLevelAwait && rest && typeof rest.then === 'function') {
+    // What runs after the await is the page's (its DOM, its UI): in a worker it may throw, and the names are read.
+    rest.catch((error) => console.warn(`WeedJS: ${scriptPath} after its top-level await, in a worker:`, error));
+  }
+  settleLiveNames(exports, names);
   return exports;
 }
 
