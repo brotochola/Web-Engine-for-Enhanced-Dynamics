@@ -319,7 +319,7 @@ onSpawned() {
 }
 ```
 
-The silhouette casts for the sun and for point lights. Options left out stay the sprite's: with a `frame`, `anchorX` and `anchorY` are that frame's own anchor; `setSprite()` goes back to the sprite's silhouette. While any caster casts a frame of its own, pre-render sends its full caster rows (one pass over them; the keyed caster paths off those frames), so a scene without one pays nothing; a frame with Adobe animations in it keeps the sprites' own shadows.
+The silhouette casts for the sun and for point lights. Options left out stay the sprite's: with a `frame`, `anchorX` and `anchorY` are that frame's own anchor; `setSprite()` goes back to the sprite's silhouette. The frame, like the caster's other values (`orient`, opacity, base radius, which lights it casts for), reaches the GPU by entity when it changes, so a still caster costs nothing per frame. A character made of pieces (Adobe, `.lpc`) casts its pieces, not a frame of its own.
 
 ## Layer Resolution (Cross-Worker)
 

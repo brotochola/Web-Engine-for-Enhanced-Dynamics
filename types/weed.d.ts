@@ -5049,8 +5049,7 @@ export interface ShadowCasterSpriteOptions {
   orient?: 'light' | 'fixed';
   /**
    * Another frame of the atlas as the silhouette (was setTexture): a tree whose branches are decorations casts its whole
-   * silhouette while its trunk stays the sprite. The frames a caster uses one take pre-render's full caster rows (the keyed
-   * caster paths off those frames).
+   * silhouette while its trunk stays the sprite.
    */
   frame?: string;
   /** With `frame`: its scale (0 or left out: the sprite's). */

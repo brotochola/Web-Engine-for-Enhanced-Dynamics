@@ -9,13 +9,14 @@
 // W10: with a painter spec, the painter sort's state of the worker that sorts (pre-render's, Pixi's, or both).
 // W27: with emit.adobe, the AdobeAnimComponent block, the collector's pose stash and the Adobe assets' tables.
 // E-372: with emit.directionalBytes, the DirectionalSprite block and pre-render's sun frames' region (withSunFrameRegions).
+// DX-ONEPATH item 4: with emit.casterWays, pre-render's caster ways (withCasterWaysRegion).
 
 import {
   alignToLine, EMIT_DECO_KEYED_BYTES, painterStateLayout, renderQueueMemoryRegions, SWAY_LIST_CAP, WASM_PAGE_BYTES,
 } from './wasmMemoryMap.js';
 import {
-  GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_POSE_RECORD_WORDS, GPU_PACK_COLUMNS, keyedExtraWords, keyedMarksBytes,
-  keyedSunRegionBytes,
+  casterWaysRegionBytes, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_POSE_RECORD_WORDS, GPU_PACK_COLUMNS, keyedExtraWords,
+  keyedMarksBytes, keyedSunRegionBytes,
 } from '../render/gpuPackClient.js';
 import { gpuIndexedStaticRows } from '../render/gpuQueueLayout.js';
 import { poseBlockFloats } from '../render/spriteIndexed.js';
@@ -138,6 +139,24 @@ function withKeyedPoseRegions(map, pixiExtra, rows) {
   };
 }
 
+/**
+ * DX-ONEPATH item 4: with emit.casterWays (the scene's entities, in a keyed scene whose shadows are on and which pools
+ * ShadowCaster), the layout `map` (withKeyedPoseRegions') and after every region of it pre-render's caster ways
+ * (gpuPackClient.js casterWaysViews: the keyed caster scan's block, the records it holds by entity and the frames they
+ * moved in), so no other region moves for them. An empty region at the map's end otherwise.
+ * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
+ */
+function withCasterWaysRegion(map, emit) {
+  const bytes = emit ? casterWaysRegionBytes(emit.casterWays | 0) : 0;
+  const byte = alignToLine(map.bytes);
+  const end = bytes > 0 ? alignToLine(byte + bytes) : map.bytes;
+  return {
+    regions: { ...map.regions, casterWays: { byte, bytes, owner: 'pre-render' } },
+    bytes: end,
+    pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
+  };
+}
+
 /** DX-ONEPATH: the pose records a queue of `rows` rows can need (gpuPack.c keyed_pose_diff: one a quad of rows). */
 export function keyedPoseRecordCap(rows) {
   return (Math.max(0, rows | 0) + 3) >>> 2;
@@ -244,6 +263,9 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         pixiKeyExtraByte: keyed && r.pixiKeyExtra && r.pixiKeyExtra.bytes > 0 ? r.pixiKeyExtra.byte : -1,
         // E-372: pre-render's sun frames' region (gpuPackClient.js keyedSunViews), -1 without DirectionalSprite.
         keyedSunByte: r.keyedSun ? r.keyedSun.byte : -1,
+        // DX-ONEPATH item 4: pre-render's caster ways (gpuPackClient.js casterWaysViews) for that many entities; -1 and 0: none.
+        casterWaysByte: r.casterWays && r.casterWays.bytes > 0 ? r.casterWays.byte : -1,
+        casterWaysEntities: r.casterWays && r.casterWays.bytes > 0 ? emit.casterWays | 0 : 0,
         // W10: each sorting worker's painter state (null: that worker sorts in JS on arrays of its own).
         preRenderPainter: painter?.preRender ? painterStateLayout(r, 'preRenderPainter', n) : null,
         pixiPainter: painter?.pixi ? painterStateLayout(r, 'pixiPainter', n) : null,
@@ -445,7 +467,7 @@ export function renderQueueMemoryBytes(maxItems, queueBytes, gpuQueueBytes, emit
 /**
  * Every region createRenderQueueMemory lays out, from byte 0: wasmMemoryMap's renderQueueMemoryRegions and the regions
  * added after them (sun frames, the decoration list, E-193's keyed marks, E-361's held textures, DX-ONEPATH's held
- * poses, pose records and keyed results). The ASan cases place
+ * poses, pose records and keyed results, its item 4's caster ways). The ASan cases place
  * a memory's regions one by one from it (tests/asan/kernels/preRenderEmit.mjs).
  * @returns {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }}
  */
@@ -453,7 +475,7 @@ export function renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emit =
   const n = maxItems | 0;
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   const pixiExtra = pixiExtraSpec(emit, n);
-  return withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra), pixiExtra, n);
+  return withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra), pixiExtra, n), emit);
 }
 
 function stampLayout(r, stamp) {

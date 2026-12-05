@@ -67,6 +67,7 @@ import {
 import { ANIM_PIECE, ANIM_RECORD } from './animRecord.js';
 import { GBUF_FOOT_NONE } from './gbufWord.js';
 import { PIXI_KEYED_FORM, PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../util/wasmMemoryMap.js';
+import { CASTER_WAYS_TEX_ROW, CasterWayTable } from './casterWays.js';
 
 /** Compact instance floats: xy, scale, anchor, rotCS, depth, packedARGB, texId, tileInv, tileOff.
  *  tileInv sign: + WORLD (1/period), - LOCAL (worldVis/period), 0 stretch. tileOff is UV 0..1.
@@ -889,6 +890,10 @@ export class InstancedSpriteBatch {
     // at load in the header's LIVE word (registerKeyedCasters). On a caster batch, its geometries over each ring slot
     // for those rows (commitKeyedCasterRows: the sun's, then the stamps').
     this.keyedCasters = false;
+    // DX-ONEPATH item 4: the keyed casters' own ways by key (casterWays.js), which the shadow maps' keyed programs read
+    // (makeKeyedRowsShader), made when the casters register: the CPU copy and its texture (WebGL) or storage buffer.
+    this.casterWays = null;
+    this._casterWaysSource = null;
     // DX-FACES, DX-GBUF: the batch's passes over its own instances for the light (AUX_FACE: the face map; AUX_GBUF: it and the
     // entity ids map in one pass, MRT; AUX_UNSHADED: the unshaded colour; AUX_UNSHADED_MASK: where it is,
     // E-457): each kind's programs (indexed, by row), its state and a mesh per geometry this batch draws (_auxMesh).
@@ -3144,8 +3149,58 @@ export class InstancedSpriteBatch {
   registerKeyedCasters() {
     if (!this.keyed) return false;
     this.keyedCasters = true;
+    this._makeCasterWays();
     Atomics.store(this._keyHeader, PIXI_KEYED_HEADER.LIVE, 1);
     return true;
+  }
+
+  /**
+   * DX-ONEPATH item 4: the casters' records table (casterWays.js), a key a statics row, every record the default; its
+   * keyed header's WAYS_DRAWN 0, so pre-render's next scan lists every record that is not.
+   */
+  _makeCasterWays() {
+    if (this.casterWays !== null || this._statics === null) return;
+    const keys = this._staticsHeight > 0 ? this._staticsHeight * STATICS_TEX_ROW
+      : (this._rowStatics.length / GPU_INDEXED_STATIC_FLOATS) | 0;
+    const table = new CasterWayTable(keys);
+    if (this._useWebGpu) {
+      this._casterWaysSource = new Buffer({
+        data: table.records,
+        usage: BufferUsage.STORAGE | BufferUsage.COPY_DST,
+        label: `${this._label}-caster-ways`,
+      });
+      // Written by the statics helper alone (takeCasterWays): Pixi's GC must not make it again from the copy.
+      this._casterWaysSource.autoGarbageCollect = false;
+    } else {
+      this._casterWaysSource = this._statics.make(table.records, CASTER_WAYS_TEX_ROW, table.textureRows,
+        `${this._label}-caster-ways`);
+    }
+    this.casterWays = table;
+    Atomics.store(this._keyHeader, PIXI_KEYED_HEADER.WAYS_DRAWN, 0);
+  }
+
+  /**
+   * DX-ONEPATH item 4: a GPU queue buffer's casters' records (pre-render's keyed scan `frame` listed `count` updates
+   * in `list`: every record that moved since the WAYS_DRAWN it read) into the table, the texture rows (WebGL) or the
+   * keys (WebGPU) they span uploaded, and WAYS_DRAWN moved to that scan. A scan's list taken once.
+   * @param {number} frame
+   * @param {Uint32Array} list
+   * @param {number} count
+   */
+  takeCasterWays(frame, list, count) {
+    const w = this.casterWays;
+    if (w === null || !w.take(frame, list, count)) return;
+    if (w.keyMin <= w.keyMax) {
+      if (this._useWebGpu) {
+        const bytes = 4 * 4;
+        this._statics.writeRange(this._casterWaysSource, w.records, w.keyMin * bytes, (w.keyMax - w.keyMin + 1) * bytes);
+      } else {
+        const y0 = (w.keyMin / CASTER_WAYS_TEX_ROW) | 0;
+        const y1 = (w.keyMax / CASTER_WAYS_TEX_ROW) | 0;
+        this._statics.upload(this._casterWaysSource, w.records, CASTER_WAYS_TEX_ROW, w.textureRows, y0, y1 - y0 + 1);
+      }
+    }
+    Atomics.store(this._keyHeader, PIXI_KEYED_HEADER.WAYS_DRAWN, w.frame);
   }
 
   /**
@@ -3620,14 +3675,20 @@ export class InstancedSpriteBatch {
 
   /**
    * E-395: a shader of `program` (a shadow map's, composed over spriteIndexedVertex's keyed caster rows) with `resources`
-   * and this batch's statics texture, which those rows read by key. Null where the keyed frames are off.
+   * and this batch's statics texture, which those rows read by key (DX-ONEPATH item 4: and its casters' records). Null
+   * where the keyed frames are off.
    * @param {object} program a Shader's program options ({ glProgram } or { gpuProgram })
    * @param {object} resources the map's own resources (atlas, sampler, LUT, uniform group, ...)
    * @returns {Shader|null}
    */
   makeKeyedRowsShader(program, resources) {
     if (!this.keyed || !program) return null;
-    const shader = new Shader({ ...program, resources: { ...resources, uStatics: this._staticsSource, ...this._animRes } });
+    // DX-ONEPATH item 4: and the casters' records (made here when the casters did not register first).
+    this._makeCasterWays();
+    const shader = new Shader({
+      ...program,
+      resources: { ...resources, uStatics: this._staticsSource, ...this._animRes, uCasterWays: this._casterWaysSource },
+    });
     this._keyedRowsShaders.push(shader);
     return shader;
   }

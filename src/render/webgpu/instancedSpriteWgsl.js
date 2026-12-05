@@ -1,5 +1,5 @@
 import { gpuStageF, gpuStageVF, pixiGroupsGpuLayout, pixiGroupsLayout } from './pixiMeshWgsl.js';
-import { ANIM_CLIPS_BINDING, POSES_BINDING, gbufWordFromStaticsWgsl } from '../spriteIndexed.js';
+import { ANIM_CLIPS_BINDING, CASTER_WAYS_BINDING, POSES_BINDING, gbufWordFromStaticsWgsl } from '../spriteIndexed.js';
 import { MAPS_TABLE_BINDING } from '../twinTexel.js';
 import { OPAQUE_RECTS_BINDING } from '../opaquePass.js';
 
@@ -35,7 +35,7 @@ export function instancedSpriteShadowGpuProgram(GpuProgram, source, name) {
  * shadow program's bindings, the atlas readable from the vertex stage (a column reads its cell's alpha there) and, with
  * `maps`, the atlas's twin page as binding 5 (a column's height); with `lampTiles` (F7, the lamps' map, lampShadowMap.js)
  * the tiles' lamps as binding 6; with `statics` (E-395, a map over keyed caster rows, spriteIndexedWgsl) the statics as
- * binding 4, a read-only storage buffer.
+ * binding 4, a read-only storage buffer (DX-ONEPATH item 4: and the casters' own ways by key as CASTER_WAYS_BINDING).
  * @param {string} fragEntry 'mainFragMap' (the map: the height), 'mainFragLamp' (the lamps' map) or 'mainFrag' (the
  *   shadows' layer)
  */
@@ -58,6 +58,7 @@ export function sunShadowGpuProgram(GpuProgram, source, fragEntry, name, { maps 
     group2.uStatics = 4;
     // DX-GPUANIM phase 4: the clip table the statics' animation records are read with (spriteIndexed.js weedAnimTex).
     group2.uAnimClips = ANIM_CLIPS_BINDING;
+    group2.uCasterWays = CASTER_WAYS_BINDING;
   }
   return GpuProgram.from({
     name,
@@ -86,7 +87,7 @@ export function sunShadowGpuProgram(GpuProgram, source, fragEntry, name, { maps 
           ? [{ binding: 7, visibility: vf, texture: { sampleType: 'unfilterable-float', viewDimension: '2d', multisampled: false } }]
           : []),
         ...(maps ? [mapsTableBinding(vf)] : []),
-        ...(statics ? [animClipsBinding(vf)] : []),
+        ...(statics ? [animClipsBinding(vf), { binding: CASTER_WAYS_BINDING, visibility: vf, buffer: { type: 'read-only-storage' } }] : []),
       ],
     ],
   });

@@ -146,8 +146,9 @@ test('the shadow WGSL forms read the statics by key and keep what each pass stre
     const locations = names.map((m) => m[1]);
     assert.equal(new Set(locations).size, locations.length, `${form}: one input a location (${locations})`);
     assert.match(out, /^@group\(2\) @binding\(4\) var<storage, read> uStatics: array<vec4<u32>>;/m, form);
-    // DX-GPUANIM phase 6 step 7: a caster row's piece layer sets its scale, anchor and texture (PIECE_CAST_WGSL).
-    const set = form === 'sun' ? [] : ['aInstScale', 'aInstAnchor', 'aInstTexId'];
+    // DX-GPUANIM phase 6 step 7: a caster row's piece layer sets its scale, anchor and texture (PIECE_CAST_WGSL);
+    // DX-ONEPATH item 4: its caster's record its code (in the depth) and base radius (in the tile offset) too.
+    const set = form === 'sun' ? [] : ['aInstScale', 'aInstAnchor', 'aInstDepth', 'aInstTexId', 'aInstTileOff'];
     for (const name of STATICS) {
       const kind = set.includes(name) ? 'var' : 'let';
       assert.match(out, new RegExp(`^  ${kind} ${name} = `, 'm'), `${form}: ${name} is a ${kind}`);
@@ -157,9 +158,14 @@ test('the shadow WGSL forms read the statics by key and keep what each pass stre
     else assert.match(out, /^  let aInstTintBits = aInstSlot;/m, `${form}: the row's entity, its key`);
     assert.equal(/^  let aInstRotCS = /m.test(out), form !== 'sun', `${form}: the rotation`);
     assert.equal(/^  let aInstLight = /m.test(out), form !== 'stampRows', `${form}: the light`);
-    // DX-SHADOW3D (plan §17.2): a caster row's frame, when it carries one, replaces the sprite's and mirrors it.
+    // DX-SHADOW3D (plan §17.2): a caster row's frame, when it carries one and its caster casts no frame of its own
+    // (DX-ONEPATH item 4: the record's), replaces the sprite's and mirrors it.
     const rows = form !== 'sun';
-    assert.equal(out.includes('var aInstTexId = select(weedAnimTex(weedS1), abs(aInstFrame) - 1.0, aInstFrame != 0.0);'), rows, `${form}: the row's frame`);
+    assert.equal(out.includes('if (aInstFrame != 0.0 && !weedOwn) {'), rows, `${form}: the row's frame`);
+    assert.equal(out.includes('    aInstTexId = abs(aInstFrame) - 1.0;'), rows, `${form}: its texture`);
+    // DX-ONEPATH item 4: the caster's record by key, from its own storage buffer.
+    assert.equal(out.includes('let weedW = uCasterWays[u32(aInstSlot + 0.5)];'), rows, `${form}: the caster's record`);
+    assert.equal(out.includes('\n@group(2) @binding(10) var<storage, read> uCasterWays: array<vec4<u32>>;\n'), rows, `${form}: the records' buffer`);
     assert.equal(out.includes('weedCast = weedPieceCast(weedS0, weedS1, aInstFrame, aInstShadow.yz);'), rows, `${form}: a piece root's layer`);
     assert.equal(out.includes('select(abs(weedScale.x), -abs(weedScale.x), aInstFrame < 0.0)'), rows, `${form}: its mirror`);
   }
