@@ -75,30 +75,29 @@ Since v0.16.0:
   the roof it stood on. Its depth now comes from the same foot, on WebGL and WebGPU. Faces keep their planes' depth.
 - **The default renderer is WebGL** (DX-BACKENDDEFAULT): a scene that does not set `renderer.backend` draws with WebGL,
   unless it needs WebGPU (a layer with a compute shader, or a look shader with only a WGSL version): then it draws with
-  WebGPU and one console line says why. `'webgl'`, `'webgpu'` and `'auto'` mean what they did. Measured on a GTX 1650 and
+  WebGPU and one console line says why. `'webgl'` and `'webgpu'` mean what they did; `'auto'` is gone, a load error
+  (DX-ONEPATH). Measured on a GTX 1650 and
   an integrated Radeon: WebGL drew as many frames or more in every scene but Predator on the Radeon, and WebGPU lost a
   third of bunnyMark's frames on both. A scene that relied on the old default and wants WebGPU sets `'webgpu'`.
 - **The sun has one shadow model** (N-468): a shadow is as long as the sun's elevation makes it (1/tan of the elevation, in
   heights of what casts it), up to `lighting.sun.shadowMaxLengthRatio` (now "the longest a shadow gets, in heights of what
-  casts it"; 2 by default), and as dark long as short. Scenes drawn with `lighting.shadowsEnabled` (the sun's shadow map)
-  look the same. What changes is for sunProjected layers (the `volumeShadows` layer and any layer projected by the sun,
-  drawn without `shadowsEnabled`): their shadows now have the map's length under any camera (under an oblique camera they
+  casts it"; 2 by default), and as dark long as short. Scenes drawn with `lighting.shadows` (the sun's shadow map, the
+  key `shadowsEnabled` renamed below) look the same. What changes is for sunProjected layers (the `volumeShadows` layer
+  and any layer projected by the sun, drawn without `shadows`): their shadows now have the map's length under any camera (under an oblique camera they
   were about 1.2 times too short, and off at most hours), and the map's darkness (they were lighter: at 16 h the floor in
   shadow kept 69 % of the sunlit floor's light, now 45 %, as the map). `shadowMinLengthRatio` and
   `shadowStretchAlphaFactor` are gone (the map never read them): a config that sets them gets a line saying so and what to
   do instead. A noon shadow comes from `maxElevation` under 90 (at 70 a shadow at noon is 0.36 of its caster's height).
   `Sun.shadowLengthRatio` now reads the length drawn, and `Sun.shadowOpacity` the layer's alpha that matches the map's
   darkness (lamps left out: near a lamp a layer's shadow is darker than the map's).
-- **`assets.twinFormat` takes words, and normal maps alone take half the memory** (E-519): the values are `'auto'` (the
-  new default), `'heightAndNormal'` (the old `'A'`), `'heightOnly'` (`'B'`) and `'normalOnly'` (new); `'C'` (heights and
-  normals at half resolution) is gone. A config that still says `'A'`, `'B'` or `'C'` gets a warning and packs as
-  `'heightAndNormal'`.
-  With `'auto'`, sheets that bring only normal maps pack them in 2 bytes a texel instead of 4, with the same picture;
-  everything else packs as before. Fixed on WebGL: `'heightOnly'` read the wrong texel in the G-buffer, so its lighting
-  was off; now it lights as `'heightAndNormal'` does to within 4 levels in 255.
+- **Normal maps alone take half the memory, and `assets.twinFormat` is gone** (E-519, DX-ONEPATH): the atlas's twin page
+  (the sheets' height and normal maps) packs in 2 bytes a texel instead of 4 where every sheet with maps brings a normal
+  map alone, with the same picture; everything else packs as `'A'` did. `'B'` (heights alone, whose lighting was off on
+  WebGL) and `'C'` (both at half resolution) are gone with the key: a config that still sets it gets the unknown-key
+  line at load.
 - **Pixi 8.23** (DX-PIXI823): the engine's Pixi goes from 8.20.1 to 8.23.0. Pictures are the same on both backends; the
   renderer worker makes a third of the garbage on WebGPU; `pixi.min.js` is about 10 KB bigger gzipped.
-- **Self-shadow can walk the face map cell by cell** (E-423, new, opt-in): `lighting.selfShadowMarch: 'dda'` reads every
+- **Self-shadow can walk the face map cell by cell** (E-423, new, opt-in): `lighting.selfShadowMarch: 'everyCell'` reads every
   cell a ray to the light crosses, so thin edges no longer leave freckles of light and rims shade what touches them. It
   costs two to three times the self-shadow pass (a GTX 1650 at resolution 1: 1.96 to 5.71 ms). `'steps'`, the default,
   draws as before. Guide: "A surface's self-shadow" in `bible_of_weed_js.md`.
@@ -206,6 +205,80 @@ Since v0.16.0:
 - **Faces draw with less GPU** (E-500, E-378): with no frame with heights, faces draw in one program (a town of 80 000
   houses, 11.1 to 10.6 ms of draws on a GTX 1650), and the atlas's plain white and empty frames now count as solid or empty,
   so the passes that skip such frames skip them too (the barrio's edge pass 12 % less on an integrated Radeon).
+- **Sprites are drawn one way: keyed frames** (DX-ONEPATH). The GPU keeps each sprite's statics (frame, size, tint,
+  alpha) by entity, and a frame sends only the poses and what changed; a character made of pieces (Adobe Animate, .lpc)
+  goes as one row that the GPU expands into its clip's layers. `preRender.packGpuSprites` and `preRender.sortSprites`
+  default to `'pixi'` (they were `'preRender'`): the renderer worker packs and sorts the sprites, and the sorter follows
+  the pack when a scene names only the pack. 150 000 sprites on a GTX 1650 and an integrated Radeon: pre-render 17 to
+  28 % less in a typical scene, 47 % less with y-sort, 41 to 51 % less lit with sun shadows; 20 000 .lpc characters 54 %
+  less. The pack and the painter move to the renderer worker (with y-sort it takes about 3.4 ms more there), and the
+  frame's slowest worker drops or ties in every case. `'preRender'` still has pre-render pack them, with the same keyed
+  kernel. Custom layers, render-target layers and the additive light halos draw keyed too, from the same table; a
+  render-target layer under a turned camera can differ by a few pixels on sprite edges (the GPU computes in floats what
+  the CPU did in doubles). Every other sprite format is gone, with their keys (below): a sprite holds 44 bytes less on
+  the CPU and 88 less on the GPU (11 and 22 MB at 250 000 sprites), and engine.wasm is 14 KB smaller.
+- **Rendering keys removed** (DX-ONEPATH). Each picked between ways to draw the same picture, or did nothing; the engine
+  keeps the way it measured best. A config that still sets one gets the unknown-key line at load:
+  `renderer.indexedSprites`, `renderer.keyedPosesByRow`, `lighting.keyedCasters`, `lighting.gbuffer` (always two targets
+  in one pass), `lighting.footprintSolids` (a sheet's footprints decide), `lighting.wallCache`, `lighting.lampMapCache`,
+  `lighting.lightCullingTileSize` (16 px), `assets.twinFormat`, `assets.heuristic`, `debug.collectGpuStats`, `camera.yaw`,
+  `particle.expoLutSize`, `lighting.sun.dayCycle.speed` (`dayDurationMinutes` says it), `preRender.adobeTablesMB` (the
+  piece tables are sized from the assets: 4 MB held about seven .lpc characters and the rest vanished without a word) and
+  a layer's `maxItemsPerLayer` (`maxItems`). The five `wasm.*` switches went too (the float32 kernels and the wall-row
+  kernel always run); a `wasm` key gets its own line. `lighting.maxShadowSprites` is no longer a setting: it is
+  `maxShadowCastingLights × maxShadowsPerLight`, read as `scene.maxShadowSprites`.
+- **Renamed keys** (DX-ONEPATH); the old names are reported at load as unknown keys:
+  - `lighting.shadowsEnabled` → `lighting.shadows` (the `scene.shadowsEnabled` getter keeps its name);
+  - a layer's `ySorting` → `ySort`, in the config and on `Layer` (`Layer.get('trees').ySort = false`);
+  - `renderer.autoGenerateMipmaps` → `renderer.mipmaps` (the same values);
+  - `lighting.particleLights: { enabled, max }` → `lighting.maxParticleLights` (0, the default, is off, like `maxFlashes`);
+  - `preRender.backpressure` → `debug.preRenderBackpressure`.
+- **Removed values are load errors** (DX-ONEPATH): `renderer.backend: 'auto'` (null, `'webgl'` or `'webgpu'`),
+  `renderer.ySort: 'cpu'` (true or false), `preRender.interpolation: { mode }` (true or false),
+  `lighting.selfShadowMarch` other than `'steps'` or `'everyCell'`, and a look's `shader.fragment` as a path string that
+  names no asset (name an asset).
+- **`Sun.shadowAngleOffset` is in degrees** (DX-ONEPATH), like the sun's other angles: `lighting.sun.shadowAngleOffset`
+  and the static `Sun.shadowAngleOffset` default to 180 (they were radians, `Math.PI`). A game that set it multiplies its
+  value by 180/π; 0 stays 0.
+- **Sizes the scene works out itself** (DX-ONEPATH):
+  - `lighting.maxLights` defaults to null: every light the scene holds (its LightEmitter pools, the Flash pool among
+    them), up to the GPU's largest texture side. It was 10, under the 20 shadow-casting lights. A number caps it to save
+    memory; past it a frame keeps the lights nearest the view's centre; a number wider than the GPU's texture is a load
+    error.
+  - `preRender.skipCull` defaults to null: the viewport test skips itself while the unturned camera's cull box holds the
+    whole world. `true` and `false` force it as before (the default was `false`).
+  - The queue's halo rows count only the entities of LightEmitter classes, not every entity when lit: Predator's queue
+    143 346 → 103 245 rows.
+- **New load errors instead of a wrong picture or a silent fallback** (DX-ONEPATH): more than 1 048 575 entities; a class
+  with both a SpriteRenderer and a piece character; more than 32 768 piece clips, or a clip frame of more than 255
+  layers; more than 16 layers, the config's and the engine's own (a layer past them was left out with a console line); an
+  atlas of 65 536 frames or more (a character drew another's pieces); more sprites and queue rows than the GPU's statics
+  table holds (2 795 520 on WebGPU and 4 194 304 on WebGL by the portable limits; past them the GPU is asked for its
+  own), where frames used to fall back to another format without a word; a GPU that cannot make the G-buffer's
+  two-target render target. None of the engine's 170 scenes fails.
+- **A save holds its sprites' names** (SPRITE_NAMES): `SpriteRenderer.spritesheetId` and `animationState` are indices into
+  the atlas, which a re-baked atlas or a changed asset list reorders, so an old save drew other sprites (Predator's houses
+  as a target frame). A load now finds each name in the atlas it runs with; a sprite the atlas lacks keeps its ids, with
+  a warning. The save format stays 9 (an older build skips the section). Saves made before still load their ids as they
+  are: make them again after an atlas change.
+- **Fixed: a mirrored sprite's sun shadow flipped every other frame** (R-2223), with keyed frames and a moving sun
+  (Predator `?light3d=1`'s trees).
+- **Fixed: a keyed sprite could draw with alpha 0 and scale 0**, or another sprite's statics, after a change made while
+  nothing else changed, until it changed again.
+- **Fixed: a light past entity 65 535 lit from another entity's place** (the visible lights' list was 16-bit).
+- **Fixed: on WebGPU a 16 384 px atlas lost the device**: the device now asks the adapter for its largest texture side.
+- **A pool's full warning names the key that sizes it** (Flash: `lighting.maxFlashes`).
+- **A game in one HTML file** (DX-NOBUILD). A scene class written in an inline `<script>` of the page, with no file of its
+  own, reaches every worker as text: `loadScene` finds the script that declares it and the workers run it with
+  `GameEngine` stubbed. A classic script (no `import`, no `export`) runs as a function body whose top-level names are its
+  exports, and a classic scene finds its entity files among the page's scripts. Code beside an inline scene that only the
+  page can run (the DOM, buttons) runs in the workers too and fails there: keep it in another script. `tests/bundle_dist`
+  has one example per way to load the bundle; `dist/index.html` is a standalone page, and the bundle smoke page moved to
+  `dist/smoke.html`.
+- **`config.container`** (DX-NOBUILD, new): an element, or a selector, that the canvas fills; with `autoResize` the canvas
+  follows the element's size (a sidebar or a grid that resizes it), not the window's. A selector that matches nothing
+  throws. With a container, `injectStyles` defaults to false: the host page's body keeps its own margin, scroll and
+  background.
 
 In v0.16.0:
 
