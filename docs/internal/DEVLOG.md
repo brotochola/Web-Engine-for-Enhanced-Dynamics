@@ -6,6 +6,31 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Saturday 5 December 2026 (evening) — One Way to Draw a Sprite
+
+Since step 2 every real scene drew its sprites as keyed frames: the GPU keeps each sprite's statics by entity, and a
+frame sends only the poses and what changed. The old ways were still in the engine, though no scene could reach them:
+split frames in two streams, indexed frames, 15-float rows, and a renderer key for each (`renderer.indexedSprites`,
+`renderer.keyedPosesByRow`). **Step 3 took them out, one path per commit.** First the two keys, then pre-render's
+split, indexed and 15-float sprite packs: a keyed frame its kernel declines now goes with no rows, and Pixi keeps the
+frame before. Then the gpuPack kernels that lost their last caller (indexed scatter and diff, the split G-buffer
+words, the split pack): engine.wasm went from 466 277 to 451 963 bytes. Last, Pixi's side: the split upload without
+keys, the opaque pass's pose kind, and the split program every keyed batch still built and never drew. That program
+came with its edge, vertex-depth and mark twins, its light passes and its static stream. **Every keyed batch now
+holds 44 bytes a sprite less on the CPU and 88 on the GPU, 11 MB and 22 MB at 250 000 sprites,** and compiles
+fewer shaders when it loads.
+
+The pictures did not change by a single pixel on WebGL or WebGPU: night lights with the G-buffer, an oblique camera
+with walls, decorations, custom and render-target layers, additive glows. A sitting against the end of step 2 found no
+worker slower: in Predator, pre-render went from 2.79 to 2.36 ms and Pixi from 1.61 to 1.18 on the GTX 1650, and the
+Radeon came out even. The stress scenes for custom layers, crowds and glows came out even too. One suspect from step 2,
+logic slower in two stress scenes, did not come back: logic in that scene moves 40 % from one sitting to the next on
+the same code (R-2232).
+
+Left: Pixi's plain upload. No scene reaches it, but test harnesses that build custom layers without keyed entities
+still use it. It goes with the pose-stream form, the last internal way to draw a keyed frame other than by queue row,
+which waits for the sun's caster values by key (DX-ONEPATH item 4).
+
 ## Saturday 5 December 2026 — A Game in One HTML File
 
 The bundle only worked for people who already build their projects: workers load the game's classes by URL, so a scene
