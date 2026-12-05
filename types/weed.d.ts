@@ -161,7 +161,13 @@ export interface GameEngineConfig {
   autoResize?: boolean;
   preventContextMenu?: boolean;
   preventDefaultKeys?: boolean;
+  /** Full-window body styles (no margin, no scroll, black). Default true, false with a container. */
   injectStyles?: boolean;
+  /**
+   * The element the canvas fills, or a selector for it (one that matches nothing throws). With autoResize the canvas
+   * follows the element's size. Default null: the canvas covers the window.
+   */
+  container?: HTMLElement | string | null;
   canvasWidth?: number;
   canvasHeight?: number;
   debug?: boolean;
@@ -2081,6 +2087,8 @@ export declare class GameEngine {
   preventDefaultKeys: boolean;
   injectStyles: boolean;
   presentWhenHidden: boolean;
+  /** The element the canvas fills (config.container); null when it covers the window. */
+  container: HTMLElement | null;
   canvasWidth: number;
   canvasHeight: number;
   canvas: HTMLCanvasElement | null;
