@@ -232,17 +232,66 @@ function isCandidateModuleUrl(url, origin) {
 export async function inferSceneScriptUrl(SceneClass, opts = {}) {
   const name = SceneClass && SceneClass.name;
   if (!name) return null;
-  const origin =
-    opts.origin ?? (typeof location !== 'undefined' ? location.origin : '');
+  const fetchFn = opts.fetch || (typeof fetch === 'function' ? fetch : null);
+  if (!fetchFn) return null;
+
+  const urls = pageScriptUrls(opts);
+  const re = classDeclarationRe(name);
+  const matches = [];
+  for (let i = 0; i < urls.length; i++) {
+    const text = await fetchTextOrNull(fetchFn, urls[i]);
+    if (text !== null && re.test(text)) matches.push(urls[i]);
+  }
+  return pickDeclaringUrl(name, matches);
+}
+
+/**
+ * A classic scene script (no import or export) reads its entity and shared resource classes as globals, so the workers
+ * need their files too: each such class with no scriptUrl gets the page script that declares it. An ES module scene
+ * imports them and its workers load them through its graph, so it is left alone. Each page script is fetched once.
+ * @param {Function} SceneClass
+ * @param {string} sceneScriptUrl
+ * @param {{ fetch?: typeof fetch, getEntries?: () => { name: string }[], origin?: string }} [opts]
+ */
+export async function inferClassicSceneClassUrls(SceneClass, sceneScriptUrl, opts = {}) {
+  const fetchFn = opts.fetch || (typeof fetch === 'function' ? fetch : null);
+  if (!fetchFn || !sceneScriptUrl) return;
+  const classes = [];
+  for (const rows of [SceneClass.entities, SceneClass.sharedResources]) {
+    if (!Array.isArray(rows)) continue;
+    for (let i = 0; i < rows.length; i++) {
+      const C = Array.isArray(rows[i]) ? rows[i][0] : null;
+      if (typeof C === 'function' && C.name && !C.scriptUrl && !classes.includes(C)) classes.push(C);
+    }
+  }
+  if (classes.length === 0) return;
+  const sceneText = await fetchTextOrNull(fetchFn, sceneScriptUrl);
+  if (sceneText === null || isEsModuleScript(sceneText)) return;
+
+  const urls = pageScriptUrls(opts);
+  const texts = await Promise.all(urls.map((url) => fetchTextOrNull(fetchFn, url)));
+  for (let c = 0; c < classes.length; c++) {
+    const re = classDeclarationRe(classes[c].name);
+    const matches = urls.filter((url, i) => texts[i] !== null && re.test(texts[i]));
+    const url = pickDeclaringUrl(classes[c].name, matches);
+    if (url) classes[c].scriptUrl = url;
+  }
+}
+
+/** True when a script is an ES module: a line starts with an import or export statement. */
+export function isEsModuleScript(text) {
+  return /^\s*(?:import|export)\b/m.test(text);
+}
+
+/** The same-origin scripts the page has loaded (resource timing), each once. */
+function pageScriptUrls(opts) {
+  const origin = opts.origin ?? (typeof location !== 'undefined' ? location.origin : '');
   const getEntries =
     opts.getEntries ||
     (() =>
       typeof performance !== 'undefined' && performance.getEntriesByType
         ? performance.getEntriesByType('resource')
         : []);
-  const fetchFn = opts.fetch || (typeof fetch === 'function' ? fetch : null);
-  if (!fetchFn) return null;
-
   const urls = [];
   const seen = new Set();
   const entries = getEntries() || [];
@@ -252,20 +301,20 @@ export async function inferSceneScriptUrl(SceneClass, opts = {}) {
     seen.add(url);
     urls.push(url);
   }
+  return urls;
+}
 
-  const re = classDeclarationRe(name);
-  const matches = [];
-  for (let i = 0; i < urls.length; i++) {
-    const url = urls[i];
-    try {
-      const response = await fetchFn(url);
-      if (!response || !response.ok) continue;
-      const text = await response.text();
-      if (re.test(text)) matches.push(url);
-    } catch {
-      /* skip */
-    }
+async function fetchTextOrNull(fetchFn, url) {
+  try {
+    const response = await fetchFn(url);
+    return response && response.ok ? await response.text() : null;
+  } catch {
+    return null;
   }
+}
+
+/** The one file that declares the class, or the one among several whose name contains the class's name. */
+function pickDeclaringUrl(name, matches) {
   if (matches.length === 1) return matches[0];
   if (matches.length > 1) {
     const lower = name.toLowerCase();

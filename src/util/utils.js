@@ -3,7 +3,7 @@
 // Shared utility functions for the multithreaded game engine
 // ============================================================================
 
-import { nativeImport } from './sceneScript.js';
+import { isEsModuleScript, nativeImport } from './sceneScript.js';
 import { GameObject } from '../core/gameObject.js';
 import { debugWorkerLog } from './debugLog.js';
 import { WEED_LOGO_ART } from './weedLogo.js';
@@ -1692,10 +1692,6 @@ function blobDefault(url) {
   const module = blobModules.get(url);
   if (module === undefined || !('default' in module)) throw new Error(`blob-dep ${url}`);
   return module.default;
-}
-
-function isEsModuleScript(text) {
-  return /^\s*(?:import|export)\b/m.test(text);
 }
 
 function collectClassicTopLevelNames(text) {
