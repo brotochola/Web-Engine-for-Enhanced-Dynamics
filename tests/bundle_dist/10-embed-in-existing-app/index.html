@@ -15,10 +15,10 @@
   </head>
   <body>
     <!--
-      STATUS: EJEMPLO DX / PARCIALMENTE ASPIRACIONAL
+      STATUS: FUNCIONA (verificado en navegador)
       Público: quien integra el engine dentro de una app existente (dashboard, React/Vue widget, CMS, etc.).
       Objetivo: el engine no es dueño de toda la página; se monta en un contenedor.
-      Nota: la API exacta de mount/container depende de lo que exponga GameEngine.
+      GameEngine acepta `container` para montar en un elemento existente.
     -->
     <header><strong>My App</strong> — dashboard con juego embebido</header>
     <div class="layout">
@@ -33,19 +33,10 @@
       </main>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/@weed.js/engine/dist/weed.prod.bundle.min.js"></script>
+    <script src="./weed.prod.bundle.min.js"></script>
+    <script src="./entities.js"></script>
     <script>
-      const { GameEngine, Scene, GameObject, RigidBody, Collider, SpriteRenderer } = WEED;
-
-      class Ball extends GameObject {
-        static components = [RigidBody, Collider, SpriteRenderer];
-        onSpawned({ x = 200, y = 50, r = 16 } = {}) {
-          this.x = x; this.y = y; this.collider.radius = r;
-          this.setSprite('_whiteCircle');
-          this.spriteRenderer.scaleX = (r * 2) / 8;
-          this.spriteRenderer.scaleY = (r * 2) / 8;
-        }
-      }
+      const { GameEngine, Scene } = WEED;
 
       class MyScene extends Scene {
         static config = { worldWidth: 1000, worldHeight: 800, physics: { gravity: { x: 0, y: 1800 } } };
@@ -58,7 +49,7 @@
         container: document.getElementById('game-container'),
         autoResize: true,
       });
-      game.loadScene(MyScene);
+      game.loadScene(MyScene, { scriptUrl: Ball.scriptUrl });
 
       document.getElementById('spawn').addEventListener('click', () => {
         Ball.spawn({ x: 100 + Math.random() * 400, y: 50 });

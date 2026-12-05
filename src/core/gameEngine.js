@@ -18,6 +18,7 @@ import {
 } from '../util/crossOriginIsolation.js';
 import {
   ensureResourceTimingBuffer,
+  inferInlineSceneScript,
   inferSceneScriptUrl,
   isSceneClass,
   pickSceneClass,
@@ -57,6 +58,10 @@ class GameEngine {
     this.preventDefaultKeys = config.preventDefaultKeys ?? ENGINE_DEFAULTS.preventDefaultKeys;
     this.injectStyles = config.injectStyles ?? ENGINE_DEFAULTS.injectStyles;
     this.presentWhenHidden = config.presentWhenHidden ?? ENGINE_DEFAULTS.presentWhenHidden;
+    this.container =
+      typeof config.container === 'string'
+        ? document.querySelector(config.container)
+        : config.container || null;
     this._presenting = true;
     // Renderer reads this between GPU passes. postMessage cannot interrupt the current frame.
     // A plain buffer on a page without SharedArrayBuffer (not cross-origin isolated): the
@@ -67,12 +72,15 @@ class GameEngine {
     this._hidePresentingTimer = null;
     this._abandoned = false;
 
+    const sizeSource = this.container || window;
+    const sizeW = this.container ? this.container.clientWidth : window.innerWidth;
+    const sizeH = this.container ? this.container.clientHeight : window.innerHeight;
     if (this.autoResize) {
-      this.canvasWidth = window.innerWidth;
-      this.canvasHeight = window.innerHeight;
+      this.canvasWidth = sizeW;
+      this.canvasHeight = sizeH;
     } else {
-      this.canvasWidth = config.canvasWidth || window.innerWidth;
-      this.canvasHeight = config.canvasHeight || window.innerHeight;
+      this.canvasWidth = config.canvasWidth || sizeW;
+      this.canvasHeight = config.canvasHeight || sizeH;
     }
 
     this.canvas = null;
@@ -131,7 +139,9 @@ class GameEngine {
       this._onWindowResize = () => {
         clearTimeout(this._resizeDebounceTimer);
         this._resizeDebounceTimer = setTimeout(() => {
-          this.resize(window.innerWidth, window.innerHeight);
+          const w = this.container ? this.container.clientWidth : window.innerWidth;
+          const h = this.container ? this.container.clientHeight : window.innerHeight;
+          this.resize(w, h);
         }, ENGINE_DEFAULTS.resizeDebounceMs);
       };
       window.addEventListener('resize', this._onWindowResize);
@@ -162,15 +172,26 @@ class GameEngine {
 
     const s = this.canvas.style;
     s.display = 'block';
-    s.position = 'fixed';
-    s.top = '0';
-    s.left = '0';
+    if (this.container) {
+      s.position = 'absolute';
+      s.top = '0';
+      s.left = '0';
+      s.width = '100%';
+      s.height = '100%';
+      if (getComputedStyle(this.container).position === 'static') {
+        this.container.style.position = 'relative';
+      }
+      this.container.appendChild(this.canvas);
+    } else {
+      s.position = 'fixed';
+      s.top = '0';
+      s.left = '0';
+      document.body.appendChild(this.canvas);
+    }
     s.touchAction = 'none';
     s.userSelect = 'none';
     s.webkitUserSelect = 'none';
     s.webkitTouchCallout = 'none';
-
-    document.body.appendChild(this.canvas);
 
     this._setupCanvasListeners();
   }
@@ -214,7 +235,9 @@ class GameEngine {
 
     this._fullscreenchangeHandler = () => {
       if (this.autoResize) {
-        this.resize(window.innerWidth, window.innerHeight);
+        const w = this.container ? this.container.clientWidth : window.innerWidth;
+        const h = this.container ? this.container.clientHeight : window.innerHeight;
+        this.resize(w, h);
       }
     };
     document.addEventListener('fullscreenchange', this._fullscreenchangeHandler);
@@ -428,8 +451,35 @@ class GameEngine {
         throw new TypeError(`loadScene: ${SceneClass && SceneClass.name} is not a Scene`);
       }
 
+      // Single-file/no-build DX: if no script URL can be inferred, capture the
+      // inline <script> that declares the scene/entities and send its text to workers.
+      let inlineScript = null;
+      if (!sceneScriptUrl) {
+        inlineScript = inferInlineSceneScript(SceneClass);
+        if (inlineScript) {
+          sceneScriptUrl = inlineScript.url;
+        }
+      }
       if (sceneScriptUrl && !SceneClass.scriptUrl) {
         SceneClass.scriptUrl = sceneScriptUrl;
+      }
+
+      // Best-effort: assign script URLs to entity/shared resource classes so workers can load them.
+      if (sceneScriptUrl && !inlineScript) {
+        const entityRows = Array.isArray(SceneClass.entities) ? SceneClass.entities : [];
+        for (const row of entityRows) {
+          const EntityClass = Array.isArray(row) ? row[0] : null;
+          if (typeof EntityClass !== 'function' || EntityClass.scriptUrl) continue;
+          const url = await inferSceneScriptUrl(EntityClass);
+          if (url) EntityClass.scriptUrl = url;
+        }
+        const resourceRows = Array.isArray(SceneClass.sharedResources) ? SceneClass.sharedResources : [];
+        for (const row of resourceRows) {
+          const ResourceClass = Array.isArray(row) ? row[0] : null;
+          if (typeof ResourceClass !== 'function' || ResourceClass.scriptUrl) continue;
+          const url = await inferSceneScriptUrl(ResourceClass);
+          if (url) ResourceClass.scriptUrl = url;
+        }
       }
 
       // A hot reload of this very scene: restore what was running (once).
@@ -481,6 +531,7 @@ class GameEngine {
       this.currentScene = new SceneClass(this);
       this._gpuLostInLoad = null;
       this.currentScene.sceneScriptUrl = sceneScriptUrl;
+      this.currentScene._inlineScriptTexts = inlineScript ? { [inlineScript.url]: inlineScript.text } : null;
       this.currentScene.data = options.data === undefined ? null : options.data;
       if (typeof options.onProgress === 'function') this.currentScene._onProgressOption = options.onProgress;
       if (restorePayload) {

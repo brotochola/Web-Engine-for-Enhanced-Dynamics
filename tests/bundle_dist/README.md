@@ -1,21 +1,27 @@
 # WeedJS - formas de uso / DX
 
-Ejemplos mínimos por **forma técnica** de uso. Mismo mini-juego cuando aplica: Scene + `Ball` + spawn.
+Ejemplos manuales por **forma técnica**. Cuando aplica, usan el mismo mini-juego: `Scene` + `Ball` + spawn. No son una suite automatizada.
 
-> WeedJS corre lógica de entidades en workers. Para que los workers tengan las clases, hoy necesitan código por URL/módulo; los casos inline son el objetivo de esta branch.
+## Cómo probar
 
-| Carpeta | Forma | Formato | Origen | Build | Estado |
+- Demos estáticas: desde la raíz del repo, ejecuta `npm run dev` y abre `http://localhost:8000/tests/bundle_dist/<carpeta>/`. No abras los HTML con `file://`: el motor necesita workers y `SharedArrayBuffer`.
+- Demos con bundle local: ejecuta `npm run make_bundle` y copia el bundle indicado por el HTML desde `dist/` a la carpeta de la demo, junto a su `index.html`.
+- Vite: entra en `06-vite-npm/`, ejecuta `npm install` y luego `npm run dev`.
+
+El estado describe la situación actual de cada ejemplo; "objetivo" y "aspiracional" no significan que ya funcione.
+
+| Carpeta | Forma | Formato | Origen | Build de la app | Estado |
 |---|---|---|---|---|---|
-| `01-single-html-classic-inline` | 1 HTML, sin build | clásico/global | CDN | no | objetivo DX |
-| `02-single-html-esm-inline` | 1 HTML, sin build | ESM | CDN | no | objetivo DX |
-| `03-multi-file-classic-static` | varios archivos estáticos | clásico/global | local `dist/` | no | objetivo DX |
-| `04-multi-file-esm-static` | varios archivos estáticos | ESM | local `dist/` | no | soportado/cercano |
-| `05-multi-file-esm-importmap-cdn` | varios archivos estáticos | ESM + import map | CDN | no | soportado/cercano |
-| `06-vite-npm` | proyecto con bundler | ESM/npm | npm | sí | recomendado para apps reales |
-| `07-single-html-classic-blob-workaround` | 1 HTML, workaround actual | clásico + blob ESM | CDN | no | funciona hoy |
-| `10-embed-in-existing-app` | integrar en app existente | clásico/global | CDN | no | objetivo DX (mount en contenedor) |
+| `01-single-html-classic-inline` | 1 HTML | clásico/global | bundle local | no | Funciona; verificado en navegador |
+| `02-single-html-esm-cdn` | 1 HTML | ESM | bundle local | no | Funciona; entidad en blob para los workers |
+| `03-multi-file-umd-static` | varios archivos estáticos | clásico/global | bundle local | no | Funciona; formato legacy |
+| `04-multi-file-esm-static` | varios archivos estáticos | ESM | bundle local | no | Funciona; verificado en navegador |
+| `05-multi-file-esm-importmap-cdn` | varios archivos estáticos | ESM + import map | bundle local | no | Funciona; verificado en navegador |
+| `06-vite-npm` | proyecto con bundler | ESM/npm | npm | sí | Funciona; camino recomendado |
+| `07-single-html-classic-blob-workaround` | 1 HTML | clásico + módulo blob | bundle local | no | Funciona; workaround verificado |
+| `10-embed-in-existing-app` | integración en app existente | clásico/global | bundle local | no | Funciona; entidad cargada desde `entities.js` |
 
 Notas:
-- **Global vs ESM, CDN vs local** son variantes de estas formas, no formas nuevas.
-- **Agente, principiante, legacy dev** son personas: misma forma técnica, distinta presentación.
-- `10` es una variante de integración (contenedor) que puede combinarse con 01/03/06.
+- Global/ESM y CDN/local son variantes técnicas, no formas nuevas.
+- Agente, principiante y legacy dev son personas: pueden usar las mismas formas técnicas.
+- `10` es una variante de integración en contenedor que puede combinarse con `01`, `03` o `06`.

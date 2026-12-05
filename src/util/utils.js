@@ -1575,6 +1575,7 @@ export async function fetchScriptGraph(entryUrls, fetchText = fetch) {
  */
 export async function loadEntityScripts(scriptsToLoad, globalContext = null, verbose = null, scriptTexts = null) {
   const loadedClasses = {};
+  console.error('[weed-dbg] loadEntityScripts', scriptsToLoad, 'keys', scriptTexts && Object.keys(scriptTexts));
 
   if (!scriptsToLoad || scriptsToLoad.length === 0) {
     return loadedClasses;
@@ -1602,8 +1603,9 @@ export async function loadEntityScripts(scriptsToLoad, globalContext = null, ver
   }
 
   // Blob: DFS then retry (Function eval, missing sibling on globalThis); from the page's texts when it sent them.
-  // Module import() failures stick in the module map — retry cannot unpoison.
-  const texts = isBlobWorker && scriptTexts ? scriptTexts : null;
+  // Module import() failures stick in the module map — retry cannot unpoison. Inline script texts are also used by
+  // non-blob workers (dev/src) when loading synthetic inline:// scripts.
+  const texts = scriptTexts || null;
   let pendingScripts = isBlobWorker
     ? texts
       ? orderBlobEntityScripts(scriptsToLoad, texts)
@@ -1693,6 +1695,126 @@ function blobDefault(url) {
   return module.default;
 }
 
+function isEsModuleScript(text) {
+  return /^\s*(?:import|export)\b/m.test(text);
+}
+
+function collectClassicTopLevelNames(text) {
+  const names = new Set();
+  const re = /^[ \t]*(?:class|function)\s+([A-Za-z_$][\w$]*)\b|^[ \t]*(?:var|let|const)\s+([A-Za-z_$][\w$]*)\b/gm;
+  let m;
+  while ((m = re.exec(text))) {
+    const name = m[1] || m[2];
+    if (name && name !== 'window' && name !== 'self' && name !== 'globalThis') names.add(name);
+  }
+  return [...names];
+}
+
+function evaluateClassicBlobScript(scriptText, scriptPath, globalContext) {
+  const exports = {};
+  const names = collectClassicTopLevelNames(scriptText);
+  const harvest = names.length
+    ? `\n;[${names.map((n) => JSON.stringify(n)).join(',')}].forEach(function(n){try{exports[n]=eval(n);}catch(e){}});`
+    : '';
+  let body =
+    `var window = globalContext.window || globalContext;\n` +
+    `var self = globalContext.self || globalContext;\n` +
+    `var globalThis = globalContext.globalThis || globalContext;\n` +
+    scriptText +
+    harvest;
+  const inWorker = typeof window === 'undefined';
+  if (inWorker && /\bawait\b/.test(scriptText)) {
+    body = `(async function(){\n${body}\n})();`;
+  }
+
+  let wrapper;
+  try {
+    wrapper = new Function(...BLOB_WRAPPER_PARAMS, 'globalContext', body);
+  } catch (compileError) {
+    console.error(`  ✗ Error compiling ${scriptPath} for a bundled worker:`, compileError);
+    throw compileError;
+  }
+
+  const g = globalContext;
+  const baseWeed = g.WEED || g;
+  const stubGameEngine = inWorker
+    ? class GameEngine { constructor() {} async loadScene() { return false; } destroy() {} }
+    : null;
+  const WEED = inWorker && baseWeed !== g ? { ...baseWeed, GameEngine: stubGameEngine } : baseWeed;
+  const e = WEED.enums || {};
+  const prevGameEngine = g.GameEngine;
+  if (inWorker) {
+    g.GameEngine = stubGameEngine;
+  }
+  try {
+    wrapper(
+      exports, WEED,
+      g.GameObject || WEED.GameObject,
+      g.Component || WEED.Component,
+      g.SharedResource || WEED.SharedResource,
+      g.FSM || WEED.FSM,
+      g.FSMState || WEED.FSMState,
+      g.Transform || WEED.Transform,
+      g.RigidBody || WEED.RigidBody,
+      g.Collider || WEED.Collider,
+      g.SpriteRenderer || WEED.SpriteRenderer,
+      g.ParticleComponent || WEED.ParticleComponent,
+      g.ShadowCaster || WEED.ShadowCaster,
+      g.LightEmitter || WEED.LightEmitter,
+      g.FlashComponent || WEED.FlashComponent,
+      g.DecorationComponent || WEED.DecorationComponent,
+      g.ParticleEmitter || WEED.ParticleEmitter,
+      g.DecorationPool || WEED.DecorationPool,
+      g.Flash || WEED.Flash,
+      g.Box2d || WEED.Box2d,
+      g.Decal || WEED.Decal,
+      g.Query || WEED.Query,
+      g.LiquidFun || WEED.LiquidFun,
+      g.Decoration || WEED.Decoration,
+      g.Mouse || WEED.Mouse,
+      g.Camera || WEED.Camera,
+      g.NavGrid || WEED.NavGrid,
+      g.Ray || WEED.Ray,
+      g.ShapeType || e.ShapeType,
+      g.rng || WEED.rng,
+      g.randomColor || WEED.randomColor,
+      g.distanceSq2D || WEED.distanceSq2D,
+      g.getDirectionFromAngle || WEED.getDirectionFromAngle,
+      g.getDirection8FromVector || WEED.getDirection8FromVector,
+      g.containerRadius || WEED.containerRadius,
+      g.SpriteSheetRegistry || WEED.SpriteSheetRegistry,
+      g.Keyboard || WEED.Keyboard,
+      g.SoundManager || WEED.SoundManager,
+      g.CollisionListener || WEED.CollisionListener,
+      g.CameraInOutListener || WEED.CameraInOutListener,
+      g.JointBreakListener || WEED.JointBreakListener,
+      g.Grab || WEED.Grab,
+      e.BLEND_MODES,
+      e.DEFAULT_LAYERS,
+      e.CAMERA_TYPES,
+      e.DECAL_STAMPS_BLEND_MODE,
+      e.DEBUG_FLAGS,
+      e.DEBUG_SELECTED_ENTITY_OFFSET,
+      blobDefault,
+      globalContext,
+    );
+  } catch (evalError) {
+    console.error(`  ✗ Error evaluating ${scriptPath}:`, evalError);
+    console.error('First 500 chars of classic script:', scriptText.substring(0, 500));
+    throw evalError;
+  } finally {
+    if (inWorker) {
+      g.GameEngine = prevGameEngine;
+    }
+  }
+
+  // Also expose harvested names on globalContext for worker-side lookups.
+  for (const [k, v] of Object.entries(exports)) {
+    if (v !== undefined) globalContext[k] = v;
+  }
+  return exports;
+}
+
 /**
  * Evaluate a scene or entity script in a bundled (blob) worker, which cannot
  * import(): rewrite it as a function body and run it with the engine names.
@@ -1703,11 +1825,23 @@ function blobDefault(url) {
  * @returns {object} exports
  */
 export function evaluateBlobModule(scriptText, scriptPath, globalContext) {
+  if (!isEsModuleScript(scriptText)) {
+    return evaluateClassicBlobScript(scriptText, scriptPath, globalContext);
+  }
+
   // Create a module-like wrapper that captures exports
   // We need to handle ES module syntax (export class, export const, etc.)
   const exports = {};
 
-  const transformedScript = transformBlobScript(scriptText, scriptPath);
+  let transformedScript = transformBlobScript(scriptText, scriptPath);
+  const __classicNames = collectClassicTopLevelNames(scriptText);
+  if (__classicNames.length) {
+    transformedScript += `\n;[${__classicNames.map((n) => JSON.stringify(n)).join(',')}].forEach(function(n){try{if(exports[n]===undefined) exports[n]=eval(n);}catch(e){}});`;
+  }
+  const inWorker = typeof window === 'undefined';
+  if (inWorker && /\bawait\b/.test(scriptText)) {
+    transformedScript = `(async function(){\n${transformedScript}\n})();`;
+  }
 
   // Build the wrapper with WEED globals as function parameters, for
   // scripts that use engine names without destructuring them.
@@ -1722,9 +1856,17 @@ export function evaluateBlobModule(scriptText, scriptPath, globalContext) {
   }
 
   // Workers set self.WEED (workerWeed.js) and the same names on self.
-  const WEED = globalContext.WEED || globalContext;
   const g = globalContext; // shorthand for getting classes
+  const baseWeed = g.WEED || g;
+  const stubGameEngine = inWorker
+    ? class GameEngine { constructor() {} async loadScene() { return false; } destroy() {} }
+    : null;
+  const WEED = inWorker && baseWeed !== g ? { ...baseWeed, GameEngine: stubGameEngine } : baseWeed;
   const e = WEED.enums || {};
+  const prevGameEngine = g.GameEngine;
+  if (inWorker) {
+    g.GameEngine = stubGameEngine;
+  }
 
   try {
     moduleWrapper(
@@ -1781,6 +1923,10 @@ export function evaluateBlobModule(scriptText, scriptPath, globalContext) {
     console.error(`  ✗ Error evaluating ${scriptPath}:`, evalError);
     console.error('First 500 chars of transformed script:', transformedScript.substring(0, 500));
     throw evalError;
+  } finally {
+    if (inWorker) {
+      g.GameEngine = prevGameEngine;
+    }
   }
   return exports;
 }
@@ -1809,13 +1955,17 @@ export function unresolvedImportText(error, scriptPath) {
 async function loadSingleScript(scriptPath, loadedClasses, globalContext, isBlobWorker, contextName, verbose, texts = null) {
   try {
     let module;
+    const inlineText = texts !== null ? texts[scriptPath] : undefined;
+    const canEvalText = isBlobWorker || typeof inlineText === 'string' || String(scriptPath).startsWith('inline://weed/');
+    console.error('[weed-dbg] loadSingle', scriptPath, {isBlobWorker, hasInline: typeof inlineText==='string', canEvalText, keys: scriptTexts && Object.keys(scriptTexts)});
 
-    if (isBlobWorker) {
-      // In Blob-based workers, use fetch + evaluation instead of import()
-      // This handles the case where workers are created from bundled strings
-      // SST-3: the text the page fetched for every worker, else a fetch of its own.
-      let scriptText = texts !== null ? texts[scriptPath] : undefined;
+    if (canEvalText) {
+      // Blob workers can't import(); inline/classic scripts are provided as text.
+      let scriptText = inlineText;
       if (typeof scriptText !== 'string') {
+        if (String(scriptPath).startsWith('inline://weed/')) {
+          throw new Error(`Inline script text missing for ${scriptPath}`);
+        }
         const response = await fetch(scriptPath);
         if (!response.ok) {
           throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -1824,10 +1974,29 @@ async function loadSingleScript(scriptPath, loadedClasses, globalContext, isBlob
       }
 
       module = evaluateBlobModule(scriptText, scriptPath, globalContext);
-      blobModules.set(scriptPath, module);
+      console.error('[weed-dbg] eval ok', scriptPath, Object.keys(module||{}));
+      if (isBlobWorker || String(scriptPath).startsWith('inline://weed/') || String(scriptPath).startsWith('blob:')) {
+        blobModules.set(scriptPath, module);
+      }
     } else {
       // Standard dynamic import for module-based workers and main thread
-      module = await nativeImport(scriptPath);
+      try {
+        module = await nativeImport(scriptPath);
+      } catch (importError) {
+        // Fallback for classic scripts (no ESM export/import): fetch + eval.
+        let scriptText = null;
+        try {
+          const response = await fetch(scriptPath);
+          if (response && response.ok) scriptText = await response.text();
+        } catch {
+          /* ignore */
+        }
+        if (typeof scriptText === 'string' && !isEsModuleScript(scriptText)) {
+          module = evaluateBlobModule(scriptText, scriptPath, globalContext);
+        } else {
+          throw importError;
+        }
+      }
     }
 
     // Make the exported class(es) available globally
@@ -1840,6 +2009,7 @@ async function loadSingleScript(scriptPath, loadedClasses, globalContext, isBlob
     });
     return true; // Success
   } catch (error) {
+    console.error('[weed-dbg] CATCH', scriptPath, error?.message);
     if (isBlobWorker) {
       if (verbose) {
         console.warn(`  ⏳ ${contextName}: Deferred ${scriptPath} (dependency not ready)`);

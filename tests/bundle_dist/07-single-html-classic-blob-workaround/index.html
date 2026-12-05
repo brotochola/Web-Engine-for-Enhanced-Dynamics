@@ -13,7 +13,7 @@
       módulo blob para que los workers puedan importarlas por URL.
       Es el patrón más cercano al "single file" real que soporta el engine hoy.
     -->
-    <script src="https://cdn.jsdelivr.net/npm/@weed.js/engine/dist/weed.prod.bundle.min.js"></script>
+    <script src="./weed.prod.bundle.min.js"></script>
 
     <script type="text/plain" id="entity-source">
 const { GameObject, RigidBody, Collider, SpriteRenderer } = WEED;
@@ -57,7 +57,7 @@ export class Ball extends GameObject {
         }
 
         const game = new GameEngine();
-        await game.loadScene(MyScene);
+        await game.loadScene(MyScene, { scriptUrl: blobUrl });
       })();
     </script>
   </body>
