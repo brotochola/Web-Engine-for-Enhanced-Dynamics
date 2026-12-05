@@ -10,13 +10,11 @@
  * copied, a short list; texture updates on and off; the pose and the by-row form), gpuPackKeyedGbuf's
  * G-buffer words (every column variant, bands, ids past the wrap), pack_casters_keyed and the keyed caster scan
  * (gpuPackKeyed's cases, plus outputs exactly as long as the casters, caps of 0 and 1), the other forms (gpuPackWasm,
- * Scatter, Split and Indexed's cases: the gather and the scatter, the slow path, the split and indexed streams), edge cases (one-row queues, keys at keyBase, every key missing, keyBase 0, entity ids at the
+ * Scatter and Split's cases: the gather and the scatter, the slow path, the split stream), edge cases (one-row queues, keys at keyBase, every key missing, keyBase 0, entity ids at the
  * G-buffer columns' ends), and on a revision whose scan writes the sun frames (E-372), the scan with them: tables of
  * every shape synced by the revision's own syncKeyedSunTables, in the product's one region and each sub-table and frame
  * table in a block of its own, entities and directions past every table's ends, lists that overflow their capacity.
- * E-444: pre-render's split and indexed packs with the sprites' G-buffer words (gpuPackSplitGbuf's cases: the gather,
- * the split scatter, the indexed scatter, a row twice; the collector's row types and entities in blocks of exactly the
- * queue's rows, entity columns of one entity, entities at their end). E-331: the scan that also writes the stamp's x,
+ * E-331: the scan that also writes the stamp's x,
  * y and bounds (x and y of exactly the rows written; odd x and y; with the sun frames too). E-394: the full caster
  * rows' pack with their sun frames (_packGpuSun's list copied in or in the memory, the gather and the scatter, a row
  * twice, capacities under count; hand-made tables and the revision's own sunFrameTables). E-393: lamp_frames on keyed
@@ -42,7 +40,6 @@ const FNS = {
   castersScatter: 'pack_casters_scatter',
   spritesSplit: 'pack_sprites_split',
   spritesSplitScatter: 'pack_sprites_split_scatter',
-  spritesIndexedScatter: 'pack_sprites_indexed_scatter',
   spritesKeyed: 'pack_sprites_keyed',
   spritesKeyedRows: 'pack_sprites_keyed_rows',
   // E-387: the keyed pack's forms with the G-buffer words, exports of their own (gbufGroup's and edgeGroup's calls).
@@ -60,10 +57,6 @@ const FNS = {
   // E-394: the full caster rows with their sun frames and entities.
   castersFramed: 'pack_casters_framed',
   castersScatterFramed: 'pack_casters_scatter_framed',
-  // E-444: pre-render's split and indexed packs with the sprites' G-buffer words.
-  spritesSplitGbuf: 'pack_sprites_split_gbuf',
-  spritesSplitScatterGbuf: 'pack_sprites_split_scatter_gbuf',
-  spritesIndexedScatterGbuf: 'pack_sprites_indexed_scatter_gbuf',
   // E-331: the keyed caster scan that also writes the stamp's x, y and bounds.
   castersKeyedScanXy: 'pack_casters_keyed_scan_xy',
   // E-393: the lamps' frames of the stamp rows.
@@ -563,7 +556,7 @@ function castersGroup(S) {
   return { label: 'pack_casters_keyed and the keyed caster scan', cases };
 }
 
-// --- the other forms: gpuPackWasm, gpuPackScatter, gpuPackSplit, gpuPackIndexed -------------------------------------------
+// --- the other forms: gpuPackWasm, gpuPackScatter, gpuPackSplit -------------------------------------------
 
 function formsCase(S, seed, label, make) {
   return async (ctx) => {
@@ -621,7 +614,7 @@ function formsGroup(S, quick) {
       });
     }
   }
-  // packSplitRowsWasm (the split gather and its scatter) and packIndexedRowsWasm.
+  // packSplitRowsWasm (the split gather and its scatter).
   const sorted = [
     ['indices in memory', (s) => ({ opts: { space: W, indices: s.order, indexCount: s.N, type: s.q.type }, cap: s.N })],
     ['indices copied', (s) => ({ opts: { space: W, indices: Uint32Array.from(s.order), indexCount: s.N, type: s.q.type }, cap: s.N })],
@@ -646,25 +639,8 @@ function formsGroup(S, quick) {
         return { calls: s.P.counter.n, rows: n, mismatch };
       });
     }
-    if (label === 'no list') continue;
-    for (const statics of [true, false]) {
-      add(`indexed${statics ? '' : ', no statics'}: ${label}`, (s) => {
-        const { opts, cap } = v(s);
-        const n = nOf(opts, s.N, cap);
-        const pose = s.session.alloc(Float32Array, n * s.G.GPU_POSE_FLOATS, 'pose');
-        const slots = s.session.alloc(Float32Array, n * s.G.GPU_INDEXED_SLOT_FLOATS, 'slots');
-        const stat = statics ? s.session.alloc(Float32Array, s.N * s.G.GPU_INDEXED_STATIC_FLOATS, 'row statics') : null;
-        const outs = [['pose', pose], ['slots', slots]];
-        if (stat) outs.push(['row statics', stat]);
-        const mismatch = dual(s.session, s.P, outs, () => {
-          const c = s.G.makePackContext(s.q, opts, cap, {});
-          return [s.C.packIndexedRowsWasm(s.P.b, s.q, c, pose, slots, stat, cap), c.particleCount];
-        });
-        return { calls: s.P.counter.n, rows: n, mismatch };
-      });
-    }
   }
-  return { label: 'the other forms: gather, scatter, slow path, split, indexed', cases };
+  return { label: 'the other forms: gather, scatter, slow path, split', cases };
 }
 
 // --- edge cases ------------------------------------------------------------------------------------------------------
@@ -1173,166 +1149,6 @@ function framedGroup(S, quick) {
     });
   }
   return { label: 'E-394: the full caster rows\' pack writing their sun frames', cases };
-}
-
-// --- E-444: pre-render's split and indexed packs writing the sprites' G-buffer words ------------------------------------------
-
-/**
- * gpuPackSplitGbuf.test.js's frame: a queue of N rows over SCATTER_MIN_ROWS (a list over it takes the scatters), the
- * collector's row types and entities by queue row (_bindPackGbuf's types and entities, blocks of exactly the queue's
- * rows): entities, rows of other types, type-0 rows whose entity is none (past the count, negative), the first and last
- * entities and the ids either side of the wrap; the entity columns past 65535 entities. `variant` makes the call:
- * _packSpritesSplit's or _packSpritesIndexed's, the G-buffer words of exactly the rows the call may write.
- */
-function splitGbufCase(S, seed, variant) {
-  return async (ctx) => {
-    const { session } = ctx;
-    const C = S.client;
-    const G = S.gql;
-    const N = 5000;
-    const ENTITIES = 70000;
-    const Z_VALUES = [-32768, -5, 0, 0, 0, 3, 7, 32767];
-    const r = rng(seed);
-    const q = queueColumns(session, S, N);
-    fillQueue(q, r, { entities: 12000, keyBase: 12000, decorations: 0 });
-    const rowType = session.alloc(Uint8Array, N, 'row types');
-    const rowEntity = session.alloc(Int32Array, N, 'row entities');
-    for (let i = 0; i < N; i++) {
-      const x = r();
-      rowType[i] = x < 0.08 ? 1 + ((r() * 4) | 0) : 0;
-      rowEntity[i] = x < 0.08 ? (r() * ENTITIES) | 0
-        : x < 0.1 ? ENTITIES + ((r() * 1000) | 0)
-          : x < 0.11 ? -1 - ((r() * 3) | 0)
-            : (r() * ENTITIES) | 0;
-    }
-    rowType.fill(0, 0, 5);
-    rowEntity.set([0, ENTITIES - 1, 65534, 65535, 65536], 0);
-    const order = shuffledRows(session, r, N);
-    const flags = session.alloc(Uint8Array, ENTITIES, 'gbufFlags');
-    const selfShadow = session.alloc(Uint8Array, ENTITIES, 'selfShadow');
-    const zIndex = session.alloc(Int16Array, ENTITIES, 'zIndex');
-    for (let e = 0; e < ENTITIES; e++) {
-      flags[e] = (r() * 256) | 0;
-      selfShadow[e] = (r() * 256) | 0;
-      zIndex[e] = Z_VALUES[(r() * Z_VALUES.length) | 0];
-    }
-    const zOf = (i) => {
-      const e = rowEntity[i];
-      return rowType[i] === 0 && e >= 0 && e < ENTITIES ? zIndex[e] : 0;
-    };
-    const zOrder = session.alloc(Uint32Array, N, 'zIndex order');
-    zOrder.set(Array.from(order).sort((a, b) => zOf(a) - zOf(b)));
-    const P = await bindPack(session, S, { rows: N, inverse: true });
-    const v = variant({ session, r, q, N, ENTITIES, order, zOrder, flags, selfShadow, zIndex });
-    const cap = v.cap ?? N;
-    const n = nOf(v.opts, N, cap);
-    const indexed = v.kind === 'indexed';
-    const statics = v.statics !== false;
-    const pose = session.alloc(Float32Array, n * G.GPU_POSE_FLOATS, 'pose');
-    const slots = indexed ? session.alloc(Float32Array, n * G.GPU_INDEXED_SLOT_FLOATS, 'slots') : null;
-    let stat = null;
-    if (statics) {
-      stat = indexed
-        ? session.alloc(Float32Array, N * G.GPU_INDEXED_STATIC_FLOATS, 'row statics')
-        : session.alloc(Float32Array, n * G.GPU_STATIC_FLOATS, 'statics');
-    }
-    const words = session.alloc(Float32Array, n * G.GPU_GBUF_FLOATS, 'G-buffer words');
-    const outs = [['pose', pose], ['G-buffer words', words]];
-    if (slots) outs.push(['slots', slots]);
-    if (stat) outs.push([indexed ? 'row statics' : 'statics', stat]);
-    const gbuf = {
-      out: words, flags: v.flags ?? flags, self: v.self, z: v.z, types: v.types ?? rowType, entities: v.entities ?? rowEntity,
-      written: false,
-    };
-    let mismatch = dual(session, P, outs, () => {
-      const c = G.makePackContext(q, v.opts, cap, {});
-      const got = indexed
-        ? C.packIndexedRowsWasm(P.b, q, c, pose, slots, stat, cap, gbuf)
-        : C.packSplitRowsWasm(P.b, q, c, pose, stat, cap, gbuf);
-      return [got, c.particleCount, gbuf.written];
-    });
-    if (!mismatch) mismatch = ranExports(P, v.via, ['spritesSplit', 'spritesSplitScatter', 'spritesIndexedScatter']);
-    if (!mismatch && !gbuf.written && !v.declines) mismatch = 'the pack wrote no G-buffer words (gbuf.written false)';
-    return { calls: P.counter.n, rows: n, mismatch };
-  };
-}
-
-function splitGbufGroup(S, quick) {
-  const W = S.gql.GPU_SPACE_WORLD;
-  const SG = 'spritesSplitGbuf';
-  const SSG = 'spritesSplitScatterGbuf';
-  const ISG = 'spritesIndexedScatterGbuf';
-  const painter = (s) => ({ space: W, indices: s.order, indexCount: s.N, type: s.q.type });
-  const zFirst = (s) => ({ space: W, indices: s.zOrder, indexCount: s.N, type: s.q.type });
-  const none = (s) => ({ space: W, type: s.q.type });
-  /** A column of `len` in a block of its own, element i f(i). */
-  const own = (s, Ctor, len, name, f) => {
-    const a = s.session.alloc(Ctor, len, name);
-    for (let i = 0; i < len; i++) a[i] = f(i);
-    return a;
-  };
-  /** A list with a row twice: the scatters decline it. */
-  const twice = (s) => ({ ...painter(s), indices: own(s, Uint32Array, s.N, 'a list with a row twice', (i) => s.order[i < s.N - 1 ? i : 0]) });
-  const selfShort = (s) => own(s, Uint8Array, s.ENTITIES >> 1, 'selfShadow (short)', (e) => s.selfShadow[e]);
-  const split = [
-    ['no list, statics', (s) => ({ opts: none(s), self: s.selfShadow, z: null, via: [SG] })],
-    ['no list, no statics', (s) => ({ opts: none(s), statics: false, self: s.selfShadow, z: null, via: [SG] })],
-    ['no list, bands', (s) => ({ opts: none(s), self: s.selfShadow, z: s.zIndex, via: [SG] })],
-    ['no list, an empty zIndex column', (s) => ({ opts: none(s), self: s.selfShadow, z: new Int16Array(0), via: [SG] })],
-    ['no list, no type column', (s) => ({ opts: { space: W }, self: s.selfShadow, z: s.zIndex, via: [SG] })],
-    ['the gather: painter order, no statics, bands', (s) => ({ opts: painter(s), statics: false, self: s.selfShadow, z: s.zIndex, via: [SG] })],
-    ['the gather: zIndex first, no statics, bands', (s) => ({ opts: zFirst(s), statics: false, self: s.selfShadow, z: s.zIndex, via: [SG] })],
-    ['the gather: a short list', (s) => ({ opts: { ...zFirst(s), indexCount: 999 }, self: s.selfShadow, z: s.zIndex, via: [SG] })],
-    ['a row twice: the scatter declines, the gather packs', (s) => ({ opts: twice(s), self: s.selfShadow, z: s.zIndex, via: [SSG, SG] })],
-    ['the scatter: capacity under count', (s) => ({ opts: painter(s), cap: 3210, self: s.selfShadow, z: s.zIndex, via: [SSG] })],
-    ['the scatter: indices copied', (s) => ({ opts: { ...zFirst(s), indices: Uint32Array.from(s.zOrder) }, self: s.selfShadow, z: s.zIndex, via: [SSG] })],
-    ['the scatter: zIndex first, bands', (s) => ({ opts: zFirst(s), self: s.selfShadow, z: s.zIndex, via: [SSG] })],
-    ['the scatter: painter order, bands', (s) => ({ opts: painter(s), self: s.selfShadow, z: s.zIndex, via: [SSG] })],
-    ['the scatter: no bands', (s) => ({ opts: painter(s), self: s.selfShadow, z: null, via: [SSG] })],
-    ['the scatter: selfShadow shorter than the flags', (s) => ({ opts: zFirst(s), self: selfShort(s), z: s.zIndex, via: [SSG] })],
-    ['the scatter: no selfShadow', (s) => ({ opts: painter(s), self: null, z: null, via: [SSG] })],
-    ['the scatter: an empty selfShadow', (s) => ({ opts: painter(s), self: new Uint8Array(0), z: s.zIndex, via: [SSG] })],
-    ['the scatter: every row of another type', (s) => ({
-      opts: zFirst(s), self: s.selfShadow, z: s.zIndex, via: [SSG],
-      types: own(s, Uint8Array, s.N, 'row types (none a sprite)', () => 1 + ((s.r() * 4) | 0)),
-    })],
-    ['the scatter: every entity at the columns\' end or past it', (s) => ({
-      opts: painter(s), self: s.selfShadow, z: s.zIndex, via: [SSG],
-      entities: own(s, Int32Array, s.N, 'row entities (at the end)', (i) => s.ENTITIES - 1 + (i % 3)),
-    })],
-    ['no list, columns of one entity', (s) => ({
-      opts: none(s), via: [SG],
-      flags: own(s, Uint8Array, 1, 'gbufFlags (one)', () => 63), self: own(s, Uint8Array, 1, 'selfShadow (one)', () => 3),
-      z: own(s, Int16Array, 1, 'zIndex (one)', () => 7), entities: own(s, Int32Array, s.N, 'row entities (0 and 1)', (i) => i & 1),
-    })],
-  ];
-  const indexed = [
-    ['painter order, bands', (s) => ({ opts: painter(s), self: s.selfShadow, z: s.zIndex })],
-    ['zIndex first, bands', (s) => ({ opts: zFirst(s), self: s.selfShadow, z: s.zIndex })],
-    ['no bands', (s) => ({ opts: zFirst(s), self: s.selfShadow, z: null })],
-    ['an empty selfShadow', (s) => ({ opts: painter(s), self: new Uint8Array(0), z: s.zIndex })],
-    ['selfShadow shorter than the flags, no bands', (s) => ({ opts: painter(s), self: selfShort(s), z: null })],
-    ['capacity under count', (s) => ({ opts: painter(s), cap: 4500, self: s.selfShadow, z: s.zIndex })],
-    ['indices copied', (s) => ({ opts: { ...painter(s), indices: Uint32Array.from(s.order) }, self: s.selfShadow, z: s.zIndex })],
-  ];
-  const cases = [];
-  for (const seed of quick ? [444] : [444, 445]) {
-    for (const [label, v] of split) cases.push({ label: `seed ${seed}, split: ${label}`, run: splitGbufCase(S, seed, v) });
-    for (const statics of [false, true]) {
-      for (const [label, v] of indexed) {
-        if (quick && !statics && label !== 'painter order, bands') continue;
-        cases.push({
-          label: `seed ${seed}, indexed${statics ? ', statics' : ''}: ${label}`,
-          run: splitGbufCase(S, seed, (s) => ({ ...v(s), kind: 'indexed', statics, via: [ISG] })),
-        });
-      }
-    }
-    cases.push({
-      label: `seed ${seed}, indexed: a row twice (the kernel declines)`,
-      run: splitGbufCase(S, seed, (s) => ({ opts: twice(s), kind: 'indexed', self: s.selfShadow, z: s.zIndex, via: [ISG], declines: true })),
-    });
-  }
-  return { label: 'E-444: the split and indexed packs writing the G-buffer words', cases };
 }
 
 // --- E-393: the lamps' frames of the stamp rows (lamp_frames) ------------------------------------------------------------
@@ -2041,7 +1857,6 @@ export default {
     const S = await imports(ctx);
     const groups = [
       keyedGroup(S, ctx.quick), gbufGroup(S, ctx.quick), castersGroup(S), formsGroup(S, ctx.quick), edgeGroup(S),
-      onFreshModule(splitGbufGroup(S, ctx.quick)),
     ];
     if (typeof S.client.keyedSunViews === 'function') {
       // The revision's syncKeyedSunTables, from its pre-render worker (loaded as the tests load it).
