@@ -397,3 +397,11 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
    with `keyedPosesByRow: false`: both keys go first (step 4's API change, the owner's OK at the merge to main), then
    split frames, indexed frames without keys, pre-render's old pack and painter, plain rows (`pack_sprites*`), COMPLETE
    (written, read by no one), the pose-stream form with the CPU piece expansion (after 3 and 4).
+   **Done so far (2026-12-05):** COMPLETE (397a101b); both keys (428688ba, the owner's OK the same day); pre-render's
+   split, indexed and 15-float sprite packs (ced76744: a keyed frame its kernel declines goes with no rows,
+   GPU_FLAG_KEYED_DECLINED, and Pixi's keyed batch keeps the frame before; pre-render's painter stays, the keyed pack
+   takes its order). **Next:** Pixi's own split and plain sprite uploads (InstancedSpriteBatch `_uploadSplit`'s tail,
+   `upload`'s plain pack): no batch of a real scene reaches them (the entities and the custom layers are keyed, the
+   glows follow or are never fed, the sun casters take rows through commitInstances / commitKeyedCasterRows); then the
+   kernels with no caller in C, the wasm rebuilt (indexed, diff, split G-buffer; then split and plain), with their
+   client wrappers, tests and the ASan harness's cases; the pose-stream form after item 4.
