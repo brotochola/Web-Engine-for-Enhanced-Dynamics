@@ -405,6 +405,15 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
    flippedTreesSunScene with lamps and the new `?ways=1`, lpcCrowd `?lit=1`); films with no new jumps.
    **4b, left:** the full rows' JS passes (computeCasterCodes, the frames a light sees) for maps not drawing keyed rows
    (LIVE 0) and casters without a key; they go into the kernel or go with those paths.
+   **4b's premise (probe, 2026-12-05, not kept):** the keyed rows the kernels leave to the JS are rare. Predator
+   `?light3d=1`, 480 frames: the sun's scan listed 0 of 6 481 556 rows, the lamps' 378 of 3 303 823 (a sector's border
+   within the margin), no frame went full; lpcCrowd `?lit=1` and flippedTreesSunScene `?lamps=6` none. Porting those
+   cases (non-uniform and contact tables, SF_DEFER, the lamps' border margin) saves no time and removes no JS while the
+   full rows still need sunFrameFor and lampFrameFor. So 4b goes with the full rows: once the CPU piece expansion is
+   gone (part 2's tail: its rows are the only casters without a key) and a LIVE-0 frame waits instead of packing them,
+   the full sun and stamp rows go (the pack's sun form, `_applyShadowTextures`, `_tagCasterRows`, applySunFramesFor,
+   the full stamp form), and the keyed cases move into the kernels then, with sunFrameFor and lampFrameFor kept only as
+   test oracles.
 5. ~~**A sitting on step 2**~~ (done, R-2227; base bf3505f5, hyp a5911fc8, 2 pairs): Predator neutral on the GTX 1650
    and the Radeon; customLayerStress `?rt=1` Pixi 3.13 -> 1.74 ms (-43 %), pre-render 7.67 -> 7.08; lpcCrowd `?lit=1`
    pre-render 3.07 -> 2.71, Pixi 2.80 -> 2.60; glowStress `?glowMode=add` a tie for Pixi. **Found, not chased:** logic's
@@ -450,5 +459,5 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
    1.61 -> 1.18) and the Radeon (4 pairs: pre-render 1.84 -> 1.88, noise), customLayerStress, lpcCrowd, glowStress.
    **Merged to main** (09f357e8, 2026-12-05) with DX-NOBUILD: release notes in NEXT_RELEASE.md (41954496), bundles
    rebuilt (1c51488a; test:bundle and test:node:bundle green).
-   **Next:** item 4 done (2026-12-05, R-2233); 4b (the full rows' JS passes), then the pose-stream form with the plain
-   upload above.
+   **Next:** item 4 done (2026-12-05, R-2233); the pose-stream form with the plain upload above, then the CPU piece
+   expansion, then 4b with the full caster rows (item 4's note).
