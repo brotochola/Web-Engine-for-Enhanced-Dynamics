@@ -50,10 +50,19 @@ Not counted in lines yet. The non-keyed paths are about half of the pack kernel 
 
 ## Other doubles seen in passing (unverified: check each)
 
-- Pre-render keeps a JS persist path (`_type0PersistHit`, `_writeType0PosesOnly`) beside the kernel's
-  (`persist_frame`); the tests compare them.
+- ~~Pre-render keeps a JS persist path (`_type0PersistHit`, `_writeType0PosesOnly`) beside the kernel's
+  (`persist_frame`)~~ (checked 2026-12-05: gone from src since E-112 / close-out group B; a miss runs the kernel's full
+  emit, a column outside the memory draws the queue empty. They live on only in tests/reference/preRenderEmitJs.mjs,
+  the kernel's oracle in preRenderEmitWasm.test.js and the emit microbenches: kept.)
 - Sun and lamp frames: the kernel's `keyed_sun_frame` and a JS path (`applySunFramesFor`, `applyLampFramesInto`) that
-  rewrites the frames it leaves.
+  rewrites the frames it leaves. **Checked 2026-12-05: not a double.** The kernel lists on purpose the rows it cannot
+  decide and the JS writes those (`_finishKeyedSunFrames`, `finishFullSunFrames`, `_applyLampFrames`), all reachable in
+  a loaded scene: a non-fixed directional caster on a contact sheet (N-297), a sheet with no usable table
+  (KEYED_SUN_DEFER, a non-uniform table, a direction past the table), a NaN scale, a lamp ray within LAMP_TURN_MARGIN of
+  a border (gpuPack.c, left to lampFrameFor's arctangent: ordinary play), a sheet with no lamp geometry or a direction
+  not yet drawn, and a full list; the whole pass with no kernel pack or with `_shadowFramesOn`. Moving those cases into
+  the kernel goes with step 2's last item (the sun's remaining CPU reasons); the JS is also the oracle of
+  castFramesParity and lampFrameKinds.
 - `tests/reference/preRenderEmitJs.mjs`: a JS reference of the emit kept in step with the kernel (a test oracle, may
   be worth keeping).
 - Adobe Animate's `AdobeAsset` directory and `preRender.adobeTablesMB`: DX-GPUANIM phase 5 replaces them with clip
