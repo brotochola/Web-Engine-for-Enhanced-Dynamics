@@ -27327,7 +27327,8 @@
     },
     {
       "records": [
-        "R-2228"
+        "R-2228",
+        "R-2229"
       ],
       "refs": [],
       "id": "DX-NOBUILD",
@@ -47888,6 +47889,20 @@
         "f58c4365",
         "cfcd7f96",
         "11305ac6"
+      ]
+    },
+    {
+      "id": "R-2229",
+      "date": "2026-12-05",
+      "time": "16:58",
+      "timeFrom": "recorded",
+      "title": "dist/index.html a standalone page on the normal API (the old one failed at load since DX-ONEPATH step 0); the smoke harness to dist/smoke.html; an inline scene goes to the workers only when needed; top-level await and const { … } = WEED in classic scripts",
+      "verdict": "kept",
+      "text": "The owner opened localhost:8000/dist/ (the bundle's page) and found it failing; then asked for that page with no hacks: the normal API, one standalone HTML, no modules.\n\n- **The failure:** dist/index.html (scripts/bundle-test) still set preRender.interpolation { mode: 'off' } and three removed physics keys; DX-ONEPATH step 0 (5c8f8ef7, 8c28c54f) made the old interpolation value a load error, so the scene never started. test:bundle reads that page, so the next merge to main would have failed there.\n- **Found with it (DX-NOBUILD):** the page's inline module (its entities blob modules with a scriptUrl) was sent whole to every worker since 85712d01 and failed to compile there: a module with no static import is evaluated as a classic script, and a classic script was taken to never await at its top level. Now an inline scene script goes to the workers only when an entity or shared resource has no script of its own (the workers never need the scene class), and a script with no import or export may await at its top level (dd6a93f0). A classic script's `const { Scene, GameObject } = WEED` (the guide's line) failed to compile in a worker (\"Identifier 'GameObject' has already been declared\"); it becomes a var as on the module path (043cf4e8).\n- **The pages:** dist/index.html is a standalone page: weed.prod.bundle.min.js as a classic script, one inline script with Ball, Wall and BallsScene on WEED's names, `new GameEngine()` and `loadScene`; 3 000 balls in a box framed whole in any window (a larger world around the box, since the camera never shows past the world's edges). The smoke harness (?bundle=, physicsMemoryMB, __weedVisual, blob entities) moved to dist/smoke.html, beside weed-sw.js as the isolation tests need; smokeBundleBrowser, isolationBundleSmoke, isolationLoadTime and physicsWorkerCount.test read it there. Neither page ships to npm (files: dist/*.min.js, weed-sw.js). dist/smoke.html is new: the next merge to main commits it with the bundles.\n- **Checked:** on the owner's dev server, dist/ draws its 3 000 balls with no console error or warning; test:bundle OK (all three bundles, Box2D memory 64/16 MB, attached decorations).",
+      "commits": [
+        "dd6a93f0",
+        "043cf4e8",
+        "394dfe87"
       ]
     }
   ],
