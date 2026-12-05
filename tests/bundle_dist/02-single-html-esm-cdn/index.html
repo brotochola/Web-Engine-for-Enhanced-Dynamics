@@ -7,9 +7,9 @@
     <style>html,body{margin:0;height:100%;overflow:hidden;background:#111}</style>
   </head>
   <body>
-    <!-- STATUS: FUNCIONA; the entity module is a blob so workers can load it. -->
+    <!-- One HTML, ESM: the entity is a blob module, so the workers can import it. -->
     <script type="module">
-      import WEED from './weed.prod.bundle.esm.min.js';
+      import WEED from '../../../dist/weed.prod.bundle.esm.min.js';
       const { GameEngine, Scene } = WEED;
 
       const entitySource = `

@@ -14,12 +14,7 @@
     </style>
   </head>
   <body>
-    <!--
-      STATUS: FUNCIONA (verificado en navegador)
-      Público: quien integra el engine dentro de una app existente (dashboard, React/Vue widget, CMS, etc.).
-      Objetivo: el engine no es dueño de toda la página; se monta en un contenedor.
-      GameEngine acepta `container` para montar en un elemento existente.
-    -->
+    <!-- The engine does not own the page: its canvas goes in a container (config.container) inside an existing layout. -->
     <header><strong>My App</strong> — dashboard con juego embebido</header>
     <div class="layout">
       <aside class="panel">
@@ -33,7 +28,7 @@
       </main>
     </div>
 
-    <script src="./weed.prod.bundle.min.js"></script>
+    <script src="../../../dist/weed.prod.bundle.min.js"></script>
     <script src="./entities.js"></script>
     <script>
       const { GameEngine, Scene } = WEED;
