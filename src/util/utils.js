@@ -1740,14 +1740,16 @@ function settleLiveNames(exports, names) {
 function evaluateClassicBlobScript(scriptText, scriptPath, globalContext) {
   const exports = {};
   const names = collectDeclaredNames(scriptText);
-  // A classic script cannot hold a top-level await (the page could not have run it): it always runs to its end here.
-  const body =
+  let body =
     `var window = globalContext.window || globalContext;\n` +
     `var self = globalContext.self || globalContext;\n` +
     `var globalThis = globalContext.globalThis || globalContext;\n` +
     liveNamesPrologue(names) +
     scriptText;
   const inWorker = typeof window === 'undefined';
+  // No import or export, yet a module: an inline <script type="module"> may await at its top level.
+  const topLevelAwait = inWorker && /\bawait\b/.test(scriptText);
+  if (topLevelAwait) body = `return (async function(){\n${body}\n})();`;
 
   let wrapper;
   try {
@@ -1768,8 +1770,9 @@ function evaluateClassicBlobScript(scriptText, scriptPath, globalContext) {
   if (inWorker) {
     g.GameEngine = stubGameEngine;
   }
+  let rest = null;
   try {
-    wrapper(
+    rest = wrapper(
       exports, WEED,
       g.GameObject || WEED.GameObject,
       g.Component || WEED.Component,
@@ -1830,6 +1833,9 @@ function evaluateClassicBlobScript(scriptText, scriptPath, globalContext) {
     }
   }
 
+  if (topLevelAwait && rest && typeof rest.then === 'function') {
+    rest.catch((error) => console.warn(`WeedJS: ${scriptPath} after its top-level await, in a worker:`, error));
+  }
   // The script's names on globalContext too: the next classic script reads them as globals.
   settleLiveNames(exports, names);
   for (const [k, v] of Object.entries(exports)) globalContext[k] = v;

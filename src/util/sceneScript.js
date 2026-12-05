@@ -256,14 +256,7 @@ export async function inferSceneScriptUrl(SceneClass, opts = {}) {
 export async function inferClassicSceneClassUrls(SceneClass, sceneScriptUrl, opts = {}) {
   const fetchFn = opts.fetch || (typeof fetch === 'function' ? fetch : null);
   if (!fetchFn || !sceneScriptUrl) return;
-  const classes = [];
-  for (const rows of [SceneClass.entities, SceneClass.sharedResources]) {
-    if (!Array.isArray(rows)) continue;
-    for (let i = 0; i < rows.length; i++) {
-      const C = Array.isArray(rows[i]) ? rows[i][0] : null;
-      if (typeof C === 'function' && C.name && !C.scriptUrl && !classes.includes(C)) classes.push(C);
-    }
-  }
+  const classes = sceneClassesWithoutScript(SceneClass);
   if (classes.length === 0) return;
   const sceneText = await fetchTextOrNull(fetchFn, sceneScriptUrl);
   if (sceneText === null || isEsModuleScript(sceneText)) return;
@@ -276,6 +269,24 @@ export async function inferClassicSceneClassUrls(SceneClass, sceneScriptUrl, opt
     const url = pickDeclaringUrl(classes[c].name, matches);
     if (url) classes[c].scriptUrl = url;
   }
+}
+
+/**
+ * The scene's entity and shared resource classes with no scriptUrl: the ones a worker cannot load by a file of their
+ * own. None: the workers need no inline scene script (they never need the scene class itself).
+ * @param {Function} SceneClass
+ * @returns {Function[]}
+ */
+export function sceneClassesWithoutScript(SceneClass) {
+  const classes = [];
+  for (const rows of [SceneClass.entities, SceneClass.sharedResources]) {
+    if (!Array.isArray(rows)) continue;
+    for (let i = 0; i < rows.length; i++) {
+      const C = Array.isArray(rows[i]) ? rows[i][0] : null;
+      if (typeof C === 'function' && C.name && !C.scriptUrl && !classes.includes(C)) classes.push(C);
+    }
+  }
+  return classes;
 }
 
 /** True when a script is an ES module: a line starts with an import or export statement. */

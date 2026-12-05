@@ -24,6 +24,7 @@ import {
   isSceneClass,
   pickSceneClass,
   nativeImport,
+  sceneClassesWithoutScript,
   toAbsoluteScriptUrl,
 } from '../util/sceneScript.js';
 import { isTypingTarget } from '../util/typingTarget.js';
@@ -462,10 +463,10 @@ class GameEngine {
         throw new TypeError(`loadScene: ${SceneClass && SceneClass.name} is not a Scene`);
       }
 
-      // Single-file/no-build DX: if no script URL can be inferred, capture the
-      // inline <script> that declares the scene/entities and send its text to workers.
+      // Single-file/no-build DX: a scene declared in an inline <script>, with classes no file of their own brings to the
+      // workers, sends that script's text to them. When every entity has a script URL the workers need nothing more.
       let inlineScript = null;
-      if (!sceneScriptUrl) {
+      if (!sceneScriptUrl && sceneClassesWithoutScript(SceneClass).length > 0) {
         inlineScript = inferInlineSceneScript(SceneClass);
         if (inlineScript) {
           sceneScriptUrl = inlineScript.url;
