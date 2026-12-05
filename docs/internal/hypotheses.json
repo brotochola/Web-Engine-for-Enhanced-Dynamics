@@ -27347,6 +27347,28 @@
         "embed"
       ],
       "date": "2026-12-05"
+    },
+    {
+      "id": "DX-ONEBUNDLE",
+      "title": "The bundle set: the production ESM and UMD bundles are the same code twice (2 409 KB and 2 406 KB, about 3 KB of wrapper apart) and the debug build has no classic file; choose four full files, two classic files with 2 KB ESM doors, or ESM only",
+      "status": "open",
+      "kind": "dx",
+      "area": "engine",
+      "date": "2026-12-05",
+      "result": "",
+      "statusText": "Talked over with the owner 2026-12-05; nothing built, the owner has not chosen. No single file serves both a classic <script> and import { X } from: a file with export is a syntax error as a classic script, one without gives import no names. The source is never repeated (webpack builds every file from src/): the choice is about size in dist/, in every commit of dist/ and in the npm package, and build time. The debug UMD was dropped under N-172.",
+      "next": "The owner picks one. (A) Four self-contained files (ESM and classic, production and debug): about 10 MB, one more webpack and minify pass, nothing changes for DX-NOBUILD, a classic page gets the debug UI. (B) A classic file per build plus a 2 KB ESM door (import of the classic file, then export default globalThis.WEED and its 125 named exports, the names generated from src/index.js with a test): about 5.1 MB, the door needs the big file beside it; the classic file must assign globalThis.WEED always (Vite and esbuild wrap a UMD as CommonJS, which would write module.exports instead), take globalThis as globalObject (an imported classic file runs strict with this undefined), and in the file mode (--files) get import.meta.url from the door (document.currentScript is null under import). (C) ESM only, about 5.1 MB: the ESM bundle already sets window.WEED, so a page writes <script type=\"module\" src> and its inline scene as type=\"module\" (module scripts run in document order; external classic files can stay with defer); DX-NOBUILD's classic forms (tests/bundle_dist 01, 03, 07) move to modules, require() leaves package.json, the bench and test harnesses that load the UMD move to the ESM. Lean: A if the size does not matter, else C. New file names (weed.min.js, weed.debug.min.js) are an API change: the owner's call.",
+      "refs": [],
+      "aliases": [
+        "bundle formats",
+        "umd esm",
+        "classic bundle",
+        "debug umd",
+        "one bundle",
+        "four bundles",
+        "esm door"
+      ],
+      "records": []
     }
   ],
   "records": [
