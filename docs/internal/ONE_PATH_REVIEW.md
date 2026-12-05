@@ -439,5 +439,6 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
    DX-GPUANIM covers those roots.
    **Sitting (R-2232; base a5911fc8, hyp ada85699):** neutral. Predator on the GTX 1650 (pre-render 2.79 -> 2.36, Pixi
    1.61 -> 1.18) and the Radeon (4 pairs: pre-render 1.84 -> 1.88, noise), customLayerStress, lpcCrowd, glowStress.
-   **Next:** the merge to main (bundles, dist/smoke.html, release notes; the API change approved); then item 4 and the
-   pose-stream form with the plain upload above.
+   **Merged to main** (09f357e8, 2026-12-05) with DX-NOBUILD: release notes in NEXT_RELEASE.md (41954496), bundles
+   rebuilt (1c51488a; test:bundle and test:node:bundle green).
+   **Next:** item 4 (the sun's caster values by key), then the pose-stream form with the plain upload above.
