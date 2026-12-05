@@ -137,8 +137,8 @@ async function bindPixi(px, scene, webgpu, { byRow = false } = {}) {
     maxSize: 16384,
     make(bits, width, height, label) {
       // DX-GPUANIM phase 4: the clip table (animClipTable.js) is made here too; this fake follows the statics. E-201: so
-      // is a by-row batch's pose texture, which it keeps apart.
-      if (label === 'weed-anim-clips') return new TextureSource({ width, height, label });
+      // is a by-row batch's pose texture, which it keeps apart. E-577: and the opaque pass's rectangles.
+      if (label === 'weed-anim-clips' || label.endsWith('-opaque-rects')) return new TextureSource({ width, height, label });
       if (/-poses$/.test(label)) {
         tex.poses = new TextureSource({ width, height, label });
         return tex.poses;
@@ -404,6 +404,9 @@ for (const backend of ['webgl', 'webgpu']) test(`a by-row keyed batch sends its 
   await quietly(() => bindPixi(px, scene, backend === 'webgpu', { byRow: true }));
   const batch = px.entitiesBatch;
   assert.equal(batch.posesByRow, true, 'drawn by queue row');
+  // DX-ONEPATH step 3: the opaque pass, built from its keyed programs (Pixi's helper on WebGPU; the fake's make on WebGL).
+  assert.equal(batch.opaqueOn, true, 'the opaque pass over its keyed frames');
+  assert.equal(batch._opRowShader, batch.opaqueMesh.shader);
   assert.equal(batch._keyPoses.on, true, 'its poses go up as they change');
   assert.equal(batch._keyPoses.heldByte, layout.pixiKeyPosesByte);
   assert.equal(batch._keyPoses.recordCap, layout.pixiKeyPoseRecordCap);

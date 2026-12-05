@@ -196,7 +196,7 @@ import { createPrivateArena } from '../render/sharedCopy.js';
 import { GpuFramePacer } from '../render/gpuFramePacer.js';
 import { FrameEncoder } from '../render/webgpu/frameEncoder.js';
 import {
-  OPAQUE_INNER_DEPTH16_PAST, OPAQUE_INNER_DEPTH_PAST, OPAQUE_POSE_TEXELS, opaqueCanvasDepth16, opaqueFragmentsKept, opaquePassOn,
+  OPAQUE_INNER_DEPTH16_PAST, OPAQUE_INNER_DEPTH_PAST, opaqueCanvasDepth16, opaqueFragmentsKept, opaquePassOn,
 } from '../render/opaquePass.js';
 import {
   GPU_UNKNOWN, gpuClassOf, gpuVendorOf, offscreenWebglRendererName, webglRendererName, webgpuGpu,
@@ -1845,8 +1845,6 @@ class PixiRenderer extends AbstractWorker {
       upload: (source, bits, width, height, y0, rows) => this._gpuRecordRowsGl(source, bits, width, height, y0, rows),
       // E-488: records [from, from + n) of a GPU particle ring, their own texels only, straight from the shared memory.
       uploadRecords: (source, bits, from, n) => this._gpuRecordRangeGl(source, bits, from, n),
-      // E-448: the first rows of a record texture from a vertex buffer's words, on the GPU (at render time).
-      fromBuffer: (renderer, source, buffer, width, rows) => this._gpuRecordRowsFromBufferGl(renderer, source, buffer, width, rows),
       // E-177: a keyed batch's changed statics into its texture.
       // E-189: and its texture updates.
       scatter: (source, updates, count, width, height, texUpdates, texCount) =>
@@ -1855,31 +1853,6 @@ class PixiRenderer extends AbstractWorker {
       scatterPoses: (source, records, count, block) => this._scatterPosesGl(source, records, count, block),
     };
     return this._gpuRecordTextureOps;
-  }
-
-  /**
-   * E-448: rows [0, rows) of a record texture (`width` texels each) from Pixi vertex buffer `buffer`'s first words, by a
-   * pixel unpack from it: the GPU copies them, nothing goes up from the CPU. The buffer is uploaded first if Pixi has not
-   * yet this frame (it then skips it at its draw), and must hold the rows whole. Every binding it touches goes back.
-   */
-  _gpuRecordRowsFromBufferGl(renderer, source, buffer, width, rows) {
-    const gl = renderer?.gl;
-    const texSys = renderer?.texture;
-    const bufSys = renderer?.buffer;
-    if (!gl || !texSys || !bufSys || !(rows > 0)) return;
-    bufSys.updateBuffer(buffer);
-    const glBuffer = bufSys.getGlBuffer(buffer);
-    texSys.bind(source, this._gpuRecordTextureOps.unit);
-    const glSource = texSys.getGlSource(source);
-    const prev = gl.getParameter(gl.TEXTURE_BINDING_2D);
-    gl.bindTexture(gl.TEXTURE_2D, glSource.texture);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, glBuffer.buffer);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT, 0);
-    gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
-    gl.bindTexture(gl.TEXTURE_2D, prev);
   }
 
   /** Rows [y0, y0 + rows) of a record texture from `bits`; rows < 0 allocates it with all of `bits`. */
@@ -2435,9 +2408,8 @@ class PixiRenderer extends AbstractWorker {
           : this._gpuRecordTexture(),
       // W30: room for its two streams (15 floats a row), and an indexed frame's slot
       // stream and statics rows; a keyed one's slot stream, updates (its statics are scattered on the GPU) and, E-191, the
-      // shadow stream of the sun's pass over its instances (3 floats a row). E-448: a pose texture row more for the pose
-      // stream, which the opaque pass copies whole rows of.
-      arena: this._batchArena(maxItems * (SPLIT_POSE_FLOATS + POSE_STATIC_FLOATS) + OPAQUE_POSE_TEXELS * 4
+      // shadow stream of the sun's pass over its instances (3 floats a row).
+      arena: this._batchArena(maxItems * (SPLIT_POSE_FLOATS + POSE_STATIC_FLOATS)
         + (keyed !== null
           ? maxItems * GPU_INDEXED_SLOT_FLOATS + Math.max(maxItems, keyed.updateRows | 0) * (GPU_KEYED_ROW_WORDS + 3)
           : indexed ? maxItems * GPU_INDEXED_SLOT_FLOATS + gpuIndexedStaticRows(maxItems) * GPU_INDEXED_STATIC_FLOATS : 0)
