@@ -620,7 +620,7 @@ export class AbstractWorker {
     // Load game-specific scripts dynamically (entity classes + custom components)
     // ALL workers now receive entity classes for consistent component access
     // Uses the unified loadEntityScripts function from utils.js (auto-detects worker context)
-    await this._loadGameScripts(data.scriptsToLoad);
+    await this._loadGameScripts(data.scriptsToLoad, data.scriptTexts || null);
 
     if (data.sceneClassName && self[data.sceneClassName]) {
       bindSceneGraph(self[data.sceneClassName], self, GameObject, SharedResource);
@@ -1318,6 +1318,7 @@ export class AbstractWorker {
    * @param {object} data the 'boot' message
    */
   async boot(data) {
+    console.error('[weed-dbg] boot called', data.scriptsToLoad, data.scriptTexts && Object.keys(data.scriptTexts));
     useEngineWasmModule(data.engineWasm);
     this.config = data.config || {};
     if (data.pageOrigin) self.__weedPageOrigin = data.pageOrigin;
@@ -1337,14 +1338,14 @@ export class AbstractWorker {
    * The game scripts init names: the ones boot started are awaited, the rest (a script only init adds) loaded now.
    * @param {string[]} [scriptsToLoad]
    */
-  async _loadGameScripts(scriptsToLoad) {
+  async _loadGameScripts(scriptsToLoad, scriptTexts = null) {
     let rest = scriptsToLoad || [];
     if (this._bootScripts !== null) {
       await this._bootScripts;
       const started = new Set(this._bootScriptList);
       rest = rest.filter((url) => !started.has(url));
     }
-    if (rest.length > 0) await loadEntityScripts(rest);
+    if (rest.length > 0) await loadEntityScripts(rest, null, null, scriptTexts);
     loadMark('entity scripts');
   }
 

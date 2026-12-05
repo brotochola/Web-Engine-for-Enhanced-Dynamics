@@ -187,7 +187,7 @@ export function collectWorkerScriptsToLoad(scene, origin = '') {
       const abs = toAbsoluteScriptUrl(regs[i].scriptUrl, origin);
       if (abs !== sceneUrl) extras.push(abs);
     }
-    return [...new Set([sceneUrl, ...extras])];
+    return [...new Set([...extras, sceneUrl])];
   }
   return [
     ...collectSceneWorkerScriptUrls(scene.registeredClasses, origin),
@@ -273,6 +273,71 @@ export async function inferSceneScriptUrl(SceneClass, opts = {}) {
     if (preferred.length === 1) return preferred[0];
   }
   return null;
+}
+
+function isJsInlineScript(script) {
+  if (!script || script.src) return false;
+  const type = (script.type || '').trim().toLowerCase();
+  return !type || type === 'text/javascript' || type === 'application/javascript' || type === 'module';
+}
+
+function inlineScriptMode(script) {
+  const type = (script.type || '').trim().toLowerCase();
+  return type === 'module' ? 'module' : 'classic';
+}
+
+export function isInlineScriptUrl(url) {
+  return typeof url === 'string' && url.startsWith('inline://weed/');
+}
+
+/**
+ * Find an inline <script> that declares SceneClass (and usually its entities).
+ * Used for single-file/no-build DX: workers can't import inline code by URL, so
+ * we capture the text and send it through the scriptTexts/eval path.
+ * @param {Function} SceneClass
+ * @param {{ document?: Document }} [opts]
+ * @returns {{ url: string, text: string, mode: 'classic'|'module' }|null}
+ */
+export function inferInlineSceneScript(SceneClass, opts = {}) {
+  const name = SceneClass && SceneClass.name;
+  if (!name) return null;
+  const doc = opts.document || (typeof document !== 'undefined' ? document : null);
+  if (!doc || typeof doc.querySelectorAll !== 'function') return null;
+
+  const re = classDeclarationRe(name);
+  const scripts = Array.from(doc.querySelectorAll('script:not([src])'));
+  const matches = [];
+  for (let i = 0; i < scripts.length; i++) {
+    const script = scripts[i];
+    if (!isJsInlineScript(script)) continue;
+    const text = script.textContent || '';
+    if (re.test(text)) {
+      matches.push({ script, text, mode: inlineScriptMode(script) });
+    }
+  }
+  if (matches.length === 0) return null;
+
+  // Prefer the script that also mentions known entity class names; otherwise first match.
+  const entities = Array.isArray(SceneClass.entities) ? SceneClass.entities : [];
+  const entityNames = entities
+    .map((row) => Array.isArray(row) && typeof row[0] === 'function' ? row[0].name : null)
+    .filter(Boolean);
+  let picked = matches[0];
+  if (matches.length > 1 && entityNames.length > 0) {
+    let bestScore = -1;
+    for (const m of matches) {
+      let score = 0;
+      for (const en of entityNames) if (classDeclarationRe(en).test(m.text)) score++;
+      if (score > bestScore) { bestScore = score; picked = m; }
+    }
+  }
+
+  const id = `${name}-${Math.random().toString(36).slice(2, 10)}`;
+  return {
+    url: `inline://weed/${id}.js`,
+    text: picked.text,
+    mode: picked.mode,
+  };
 }
 
 export function ensureResourceTimingBuffer() {

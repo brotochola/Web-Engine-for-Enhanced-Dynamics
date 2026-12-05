@@ -3,18 +3,18 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>WeedJS - Multi file / ESM / import map / CDN</title>
+    <title>WeedJS - Multi file / ESM / import map / local bundle</title>
     <style>html,body{margin:0;height:100%;overflow:hidden;background:#111}</style>
 
     <!--
       STATUS: CERCANO A LO SOPORTADO HOY
-      Sin bundler. Import map da nombre lindo al paquete; la escena sigue siendo
+      Sin bundler. Import map da nombre lindo al paquete; bundle local (no CDN). la escena sigue siendo
       un archivo .js separado cargado por URL para que los workers la importen.
     -->
     <script type="importmap">
       {
         "imports": {
-          "@weed.js/engine": "https://cdn.jsdelivr.net/npm/@weed.js/engine/dist/weed.prod.bundle.esm.min.js"
+          "@weed.js/engine": "./weed.prod.bundle.esm.min.js"
         }
       }
     </script>

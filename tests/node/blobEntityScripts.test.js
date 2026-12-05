@@ -160,3 +160,22 @@ test('a module a bundled worker cannot compile is reported by name', () => {
   }
   assert.match(lines[0], /http:\/\/x\/broken\.js/);
 });
+
+test('indented classic-script classes are exposed to workers', () => {
+  class GameObject {}
+  class Scene {}
+  const WEED = Object.freeze({ GameObject, Scene });
+  const globalContext = { WEED };
+  const result = evaluateBlobModule(
+    '\n      class Ball extends WEED.GameObject {}\n' +
+      '      class MyScene extends WEED.Scene {}\n' +
+      '      const game = new WEED.GameEngine();\n' +
+      '      game.loadScene(MyScene);\n',
+    'inline://weed/scene.js',
+    globalContext,
+  );
+  assert.equal(result.Ball.name, 'Ball');
+  assert.equal(result.MyScene.name, 'MyScene');
+  assert.equal(WEED.GameEngine, undefined);
+  assert.equal(globalContext.GameEngine, undefined);
+});

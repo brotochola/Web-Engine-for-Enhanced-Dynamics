@@ -9,11 +9,11 @@
   <body>
     <!--
       STATUS: CERCANO A LO SOPORTADO HOY
-      Varios archivos, ESM, sin bundler. El engine se sirve desde dist local.
+      Varios archivos, ESM, sin bundler. El engine se sirve desde bundle local.
       La escena se carga por URL para que los workers puedan importarla.
     -->
     <script type="module">
-      import WEED from '../../dist/weed.prod.bundle.esm.min.js';
+      import WEED from './weed.prod.bundle.esm.min.js';
 
       const game = new WEED.GameEngine();
       await game.loadScene(new URL('./scene.js', import.meta.url).href);
