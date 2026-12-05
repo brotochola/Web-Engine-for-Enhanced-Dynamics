@@ -2423,10 +2423,11 @@ The engine automatically handles fullscreen web game boilerplate. Keyboard liste
 
 ```javascript
 const game = new GameEngine({
-  autoResize: true,          // resize canvas on window resize
+  autoResize: true,          // resize canvas on window resize (on the container's resize when there is one)
+  container: null,           // an element or selector the canvas fills, inside a page that is not the game's (default: the window)
   preventContextMenu: true,  // block right-click context menu (default: true)
   preventDefaultKeys: true,  // preventDefault on arrows, space, tab (default: true)
-  injectStyles: true,        // inject body CSS reset: margin:0, overflow:hidden, etc. (default: true)
+  injectStyles: true,        // inject body CSS reset: margin:0, overflow:hidden, etc. (default: true; false with a container)
   presentWhenHidden: false,  // skip GPU present while the tab/window is not in front (default)
   debug: true,
 });

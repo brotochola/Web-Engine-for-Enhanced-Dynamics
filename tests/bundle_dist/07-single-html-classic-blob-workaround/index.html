@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WeedJS - Single HTML / UMD / CDN / blob workaround</title>
+    <style>html,body{margin:0;height:100%;overflow:hidden;background:#111}</style>
+  </head>
+  <body>
+    <!-- One HTML and a classic script for the page; the entities live in a blob module the workers can import. -->
+    <script src="../../../dist/weed.prod.bundle.min.js"></script>
+
+    <script type="text/plain" id="entity-source">
+const { GameObject, RigidBody, Collider, SpriteRenderer } = WEED;
+
+export class Ball extends GameObject {
+  static components = [RigidBody, Collider, SpriteRenderer];
+
+  onSpawned({ x = 0, y = 0, r = 20 } = {}) {
+    this.x = x;
+    this.y = y;
+    this.collider.radius = r;
+    this.setSprite('_whiteCircle');
+    this.spriteRenderer.scaleX = (r * 2) / 8;
+    this.spriteRenderer.scaleY = (r * 2) / 8;
+  }
+}
+    </script>
+
+    <script>
+      (async () => {
+        const { GameEngine, Scene } = WEED;
+
+        const src = document.getElementById('entity-source').textContent;
+        const blobUrl = URL.createObjectURL(new Blob([src], { type: 'application/javascript' }));
+        const { Ball } = await import(blobUrl); // dynamic import() en script clásico moderno
+        Ball.scriptUrl = blobUrl; // clave: workers lo importan por esta URL
+
+        class MyScene extends Scene {
+          static config = {
+            worldWidth: 1000,
+            worldHeight: 800,
+            physics: { gravity: { x: 0, y: 1800 } },
+          };
+          static entities = [[Ball, 100]];
+
+          create() {
+            for (let i = 0; i < 20; i++) {
+              Ball.spawn({ x: 100 + i * 40, y: 100, r: 12 });
+            }
+          }
+        }
+
+        const game = new GameEngine();
+        await game.loadScene(MyScene, { scriptUrl: blobUrl });
+      })();
+    </script>
+  </body>
+</html>

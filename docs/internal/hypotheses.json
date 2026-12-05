@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-03",
+  "updated": "2026-12-05",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -27324,6 +27324,28 @@
       "records": [
         "R-2213"
       ]
+    },
+    {
+      "records": [
+        "R-2228"
+      ],
+      "refs": [],
+      "id": "DX-NOBUILD",
+      "title": "The bundle with no build: one HTML with an inline scene, several classic scripts, ES modules with an import map, or a canvas embedded in a page that is not the game's",
+      "status": "kept",
+      "kind": "dx",
+      "area": "engine",
+      "result": "",
+      "statusText": "Built by the owner on dist_bundles_etc (2026-12-03); reviewed, fixed and merged into dx/onepath-sprites 2026-12-05 (branch dx/bundle-dx)",
+      "next": "Open: an inline scene script runs again in each worker (GameEngine stubbed), so page-only code beside it (the DOM, UI wiring) fails there; a classic scene names its entity files by a text search of the page's scripts (a class declared in two files of names that do not tell them apart gets none). tests/bundle_dist holds one hand-run example per form; none is in a suite yet.",
+      "aliases": [
+        "single html",
+        "inline script",
+        "classic script",
+        "container",
+        "embed"
+      ],
+      "date": "2026-12-05"
     }
   ],
   "records": [
@@ -47852,6 +47874,21 @@
       "title": "Step 2's sitting: Predator neutral on both GPUs; custom layers' Pixi -43 %, lpcCrowd lit pre-render -11.5 % and Pixi -7 % (2 pairs)",
       "verdict": "kept",
       "text": "Step 2's sitting, 2026-12-03 02:02-02:11 (result files' times), runPredatorAbab `--pool --pairs 2`, `--src`, headed;\nbase bf3505f5 (step 2 before any of its commits; for the stress scenes e8077e4d = bf3505f5 with today's\ncustomLayerStressScene and glowStressScene, so both sides run the same scene), hyp a5911fc8 (all of step 2). Medians of\nSTEP_MS_EXACT, base -> hyp, paired delta (each pair's delta). Two pairs: a direction, not the 3 % protocol.\n\nPredator (regression guard), the restore save, both GPUs: NEUTRAL.\n- GTX 1650 (installed Chrome): pre-render 2.04 -> 2.08 (+2.2 %; -5.6, +10.1), Pixi 1.17 -> 1.14 (-3.1 %), physics\n  1.25 -> 1.27, spatial 2.56 -> 2.60, logic 0.80 -> 0.76; 60 fps both.\n- Radeon (Playwright's Chromium): pre-render 2.01 -> 1.98 (-1.2 %), Pixi 1.12 -> 1.11 (-0.9 %), physics 1.21 -> 1.14;\n  logic 0.80 -> 0.86 (+8.2 %; +10.3, +6.2) and particle 0.385 -> 0.412 (+7.0 %; +6.8, +7.2), both pairs worse but no\n  code of theirs changed: noted, not chased.\n\nStress scenes, GTX 1650, load keys equal on both sides:\n- customLayerStressScene `?sprites=20000&rt=1` (a world and a render-target layer): Pixi 3.13 -> 1.74 ms (-43 %; -35.8,\n  -50.3), pre-render 7.67 -> 7.08 (-7.3 %; -1.8, -12.8). The layers' followers draw keyed instead of plain rows.\n- glowStressScene `?glowMode=add` (Pixi's pack): pre-render 1.06 -> 0.97 (-8.8 %; -4.6, -13.1), Pixi 1.42 -> 1.45\n  (+2.1 %; +4.2, -0.1): a tie for Pixi.\n- lpcCrowdScene `?characters=20000&zoom=0.05&lit=1`: Pixi 2.80 -> 2.60 (-7.1 %; -4.2, -10.1), pre-render 3.07 -> 2.71\n  (-11.5 %; -9.2, -13.9).\n\nFound, not chased: logic's STEP_MS rose in both pairs of two stress scenes, customLayerStress 2.04 -> 2.48 (+21 %) and\nlpcCrowd 0.48 -> 0.74 (+54 %; spatial 0.41 -> 0.47 there), with no logic code in the diff (15 files, all render, emit\nand memory layout). Suspects: the regions' new sizes (the keyed table grew by the layers' rows) move the Box2D block's\nother columns, Transform's pose among them, that logic writes; or the threads' overlap changed with pre-render and Pixi\nfaster. Next check, cheap: the same two scenes at 3e05314e^ against 3e05314e (the merge that grew the regions), one\npair each.\n\nVerdict: kept. Step 2 is no slower on Predator on either GPU and faster where it owns the work (custom layers' Pixi\n-43 %, lpcCrowd's pre-render -11.5 % and Pixi -7 %)."
+    },
+    {
+      "id": "R-2228",
+      "date": "2026-12-05",
+      "time": "16:33",
+      "timeFrom": "recorded",
+      "title": "The owner's dist_bundles_etc reviewed and redone: every scene's start back (Predator 9 990 -> 1 643 ms first draw, 1 628 before), no eval in bundled workers (+13 % on a hot method), top-level await and container fixed; merged into onepath",
+      "verdict": "kept",
+      "text": "The owner's dist_bundles_etc (2026-12-03, three commits on dx/onepath-sprites) reviewed and redone as dx/bundle-dx on the same base: inline and classic scene scripts reach the workers as text, a canvas container, eight hand-run examples in tests/bundle_dist. Merged into dx/onepath-sprites.\n\n- **Found:** the suite red (4006/4007: the script order test); five [weed-dbg] console.error lines on every worker's load (one named a variable out of scope, which failed every script's load until the \"ok\" commit); 7 copies of the 2.4 MB bundles committed in tests/bundle_dist (16.8 MB); dist/ built before the last change; no record.\n- **Start of every scene:** loadScene looked for every entity class's file by fetching every script the page had loaded (all of src/ from source), one class after another. PredatorScene from source, cold, headless loadWaterfall, first draw after loadScene: onepath before the branch, 3 runs, median 1 628 ms (scene init at 7 ms); the owner's branch, 1 run, 9 990 ms (scene init at 7 569 ms); fixed (only for a classic scene script, each page script fetched once), 3 runs, median 1 643 ms (scene init at 6 ms).\n- **Hot methods in bundled workers:** the owner's export harvest, a nested function calling eval(name) appended to almost every script a blob worker evaluates, slows the methods of the classes the script declares. Node microbench (a method reading two wrapper names in a 4 096-row loop, median of 10): eval tail +12.9 to +16.2 %; replaced by getters in front of the script, -0.3 to +0.1 %. No scene sitting: with the eval gone, what a bundled worker runs per frame is what it ran before the branch.\n- **Top-level await:** an inline module with `await game.loadScene(...)` gave the workers no classes (the harvest ran after the await; probe: [] when the evaluation returned). The getters are read where the script stops.\n- **container:** follows the element (ResizeObserver), injectStyles false by default with a container (the host page kept html, body { overflow: hidden; background: black }), a selector that matches nothing throws; types and guide.\n- **Tests:** node 4014/0, demos 156/0. In headless Chromium with the worktree's bundles, the examples 01, 02, 03, 04, 05, 07 and 10 draw their balls with no console error or warning, and an inline module with a top-level await and no scriptUrl draws too.",
+      "commits": [
+        "85712d01",
+        "f58c4365",
+        "cfcd7f96",
+        "11305ac6"
+      ]
     }
   ],
   "leads": [

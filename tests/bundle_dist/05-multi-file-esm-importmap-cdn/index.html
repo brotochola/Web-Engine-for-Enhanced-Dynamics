@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WeedJS - Multi file / ESM / import map / local bundle</title>
+    <style>html,body{margin:0;height:100%;overflow:hidden;background:#111}</style>
+
+    <!-- Several static ES module files; an import map names the engine. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "@weed.js/engine": "../../../dist/weed.prod.bundle.esm.min.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <script type="module">
+      import WEED from '@weed.js/engine';
+
+      const game = new WEED.GameEngine();
+      await game.loadScene(new URL('./scene.js', import.meta.url).href);
+    </script>
+  </body>
+</html>

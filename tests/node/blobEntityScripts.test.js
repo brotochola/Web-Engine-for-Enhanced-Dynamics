@@ -160,3 +160,59 @@ test('a module a bundled worker cannot compile is reported by name', () => {
   }
   assert.match(lines[0], /http:\/\/x\/broken\.js/);
 });
+
+test('indented classic-script classes are exposed to workers', () => {
+  class GameObject {}
+  class Scene {}
+  const WEED = Object.freeze({ GameObject, Scene });
+  const globalContext = { WEED };
+  const result = evaluateBlobModule(
+    '\n      class Ball extends WEED.GameObject {}\n' +
+      '      class MyScene extends WEED.Scene {}\n' +
+      '      const game = new WEED.GameEngine();\n' +
+      '      game.loadScene(MyScene);\n',
+    'inline://weed/scene.js',
+    globalContext,
+  );
+  assert.equal(result.Ball.name, 'Ball');
+  assert.equal(result.MyScene.name, 'MyScene');
+  assert.equal(WEED.GameEngine, undefined);
+  assert.equal(globalContext.GameEngine, undefined);
+});
+
+test('an inline module with a top-level await has its classes when the evaluation returns', () => {
+  class GameObject {}
+  class Scene {}
+  const globalContext = { WEED: Object.freeze({ GameObject, Scene }) };
+  const result = evaluateBlobModule(
+    "import WEED from './weed.prod.bundle.esm.min.js';\n" +
+      'class Ball extends WEED.GameObject {}\n' +
+      'export class Wall extends WEED.GameObject {}\n' +
+      'class MyScene extends WEED.Scene {}\n' +
+      'const game = new WEED.GameEngine();\n' +
+      'await game.loadScene(MyScene);\n' +
+      'const later = 1;\n',
+    'inline://weed/scene.js',
+    globalContext,
+  );
+  assert.equal(result.Ball.name, 'Ball');
+  assert.equal(result.Wall.name, 'Wall');
+  assert.equal(result.MyScene.name, 'MyScene');
+  // Declared after the await: not run yet when the loader reads the names.
+  assert.equal('later' in result, false);
+});
+
+test('a classic script\'s nested locals are not exported, its top-level names are global for the next script', () => {
+  class GameObject {}
+  const globalContext = { WEED: Object.freeze({ GameObject }) };
+  const result = evaluateBlobModule(
+    'class Ball extends WEED.GameObject {\n  speed() {\n    const nestedOnly = 2;\n    return nestedOnly;\n  }\n}\n' +
+      'const SPEED = 3;\n',
+    'http://x/entities.js',
+    globalContext,
+  );
+  assert.deepEqual(Object.keys(result).sort(), ['Ball', 'SPEED']);
+  assert.equal(globalContext.Ball, result.Ball);
+  assert.equal(globalContext.SPEED, 3);
+  assert.equal('nestedOnly' in globalContext, false);
+});

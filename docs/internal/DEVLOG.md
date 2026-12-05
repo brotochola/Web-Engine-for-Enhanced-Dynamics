@@ -6,6 +6,30 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Saturday 5 December 2026 — A Game in One HTML File
+
+The bundle only worked for people who already build their projects: workers load the game's classes by URL, so a scene
+written in a `<script>` tag of the page, or in plain classic scripts, never reached them. On Thursday the owner stepped
+off the one-path work to fix that. **An inline scene now reaches every worker as text:** when a scene class has no file,
+`loadScene` finds the inline script that declares it and sends its source to the workers, which run it with
+`GameEngine` stubbed. A classic script (no `import`, no `export`) runs as a function body whose top-level names become
+its exports, and a classic scene finds its entity files among the page's scripts. **`config.container`** puts the
+canvas in an element of a page that is not the game's. `tests/bundle_dist` holds one example per way to use the bundle:
+one HTML, several classic files, ES modules with or without an import map, Vite, and a game embedded in a dashboard.
+
+The review on Saturday found the idea right and the first cut costly. **Every scene started 7 seconds later:** the
+entity lookup ran for ES module scenes too, and fetched every script the page had loaded (all of `src/` from source)
+once per entity class. Predator went from 1.6 s to 10 s to its first frame. Now it runs only for a classic scene and
+fetches each script once: 1 643 ms against 1 628 before. **The bundle's entity code ran slower:** the export harvest
+was a nested function calling `eval`, appended to nearly every script a bundled worker evaluates, and in V8 that costs
+the hot methods of every class the script declares (+13 to +16 % in a microbench). It became getters put in front of
+the script, which cost nothing there and also fixed `await game.loadScene(...)` in an inline module (the classes used to
+be read after the await, so the workers got none). The container follows its element's size, leaves the host page's
+body styles alone and refuses a selector that matches nothing. Debug lines, 17 MB of bundle copies and a red test went.
+
+Left: page-only code beside an inline scene (DOM, buttons) runs in the workers too and fails there; the examples are
+checked by hand, not by a suite (DX-NOBUILD, R-2228).
+
 ## Wednesday 2 December 2026 (night) — When a Frame Goes Wrong, Keep the Last Good One
 
 Keyed frames had three ways out to the old split frames: a loss check that paused keying for 30 seconds when a frame

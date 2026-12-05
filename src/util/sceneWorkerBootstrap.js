@@ -14,7 +14,7 @@ import { TileMap } from '../core/tileMap.js';
 import { NavGrid } from '../core/navGrid.js';
 import { SoundManager } from '../core/soundManager.js';
 import { SharedResource } from '../core/sharedResource.js';
-import { bootScriptsToLoad, collectWorkerScriptsToLoad } from './sceneScript.js';
+import { bootScriptsToLoad, collectWorkerScriptsToLoad, isInlineScriptUrl } from './sceneScript.js';
 import { frameClockSlot } from './frameClock.js';
 import { loadMark } from './loadMarks.js';
 import { GameObject } from '../core/gameObject.js';
@@ -424,7 +424,7 @@ function postBootMessages(scene, workers, pageOrigin, scriptsToLoad, scriptTexts
   }
 }
 
-function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad) {
+function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTexts = null) {
   if (scene.config.physics) {
     scene.config.physics.publishContactRing = scene._anyCollisionListener === true;
     // E-353: Box2D writes RigidBody.speed with the velocities when a registered type sets deriveSpeed.
@@ -449,6 +449,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad) {
     gridMetadata: scene.gridMetadata,
     maxDebugDrawEntries: scene.maxDebugDrawEntries,
     scriptsToLoad,
+    scriptTexts,
     sceneScriptUrl: scene.sceneScriptUrl || null,
     sceneClassName: scene.constructor.name,
     messageNames: scene.constructor.messages || [],
@@ -872,11 +873,17 @@ export async function bootSceneWorkers(scene) {
   // SST-3: a bundle's workers are blobs, which cannot import(): the page fetches the scripts' graph once, every file at
   // once while the embedded sources inflate, and each worker evaluates from those texts. Source builds import().
   const blobWorkers = typeof window !== 'undefined' && window.WEED?.BUNDLE_MODE && window.WEED?.WorkerSources;
-  const [{ useInlineWorkers, cacheBust }, scriptTexts] = await Promise.all([
+  const inlineScriptTexts = scene._inlineScriptTexts || null;
+  const fetchableScripts = scriptsToLoad.filter((url) => !isInlineScriptUrl(url));
+  const [{ useInlineWorkers, cacheBust }, fetchedTexts] = await Promise.all([
     workerMode(),
-    blobWorkers && scriptsToLoad.length > 0 ? fetchScriptGraph(scriptsToLoad) : null,
+    blobWorkers && fetchableScripts.length > 0 ? fetchScriptGraph(fetchableScripts) : null,
   ]);
-  if (scriptTexts) loadMark('scripts fetched');
+  const scriptTexts =
+    fetchedTexts || inlineScriptTexts
+      ? { ...(fetchedTexts || {}), ...(inlineScriptTexts || {}) }
+      : null;
+  if (fetchedTexts) loadMark('scripts fetched');
   if (useInlineWorkers) debugWorkerLog('[Scene] Using inline workers (single-file bundle mode)');
   createSceneWorkerInstances(scene, createSceneWorkerFactory(useInlineWorkers, cacheBust));
   attachEarlyWorkerErrorHandlers(scene);
@@ -912,7 +919,7 @@ export async function createSceneWorkers(scene) {
   const scriptsToLoad = collectWorkerScriptsToLoad(scene, origin);
   const workerPorts = scene.setupWorkerCommunication();
   const sharedBuffers = buildSceneSharedBuffers(scene);
-  const initData = buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad);
+  const initData = buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scene._inlineScriptTexts || null);
 
   loadMark('init data');
   initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts);

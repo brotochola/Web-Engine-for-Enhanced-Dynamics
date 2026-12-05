@@ -33,7 +33,8 @@ test('collectSceneWorkerScriptUrls: skips missing scriptPath, keeps pooled order
   assert.deepEqual(urls, ['http://127.0.0.1/house.js', 'http://127.0.0.1/tree.js']);
 });
 
-test('collectWorkerScriptsToLoad: scene URL first, leftover entity scriptPath only', () => {
+// The entity files come before the scene's: a classic scene script reads its entities as globals when it runs.
+test('collectWorkerScriptsToLoad: leftover entity scriptPath first, then the scene URL', () => {
   const urls = collectWorkerScriptsToLoad(
     {
       sceneScriptUrl: '/demos/predatorScene/predatorScene.js',
@@ -46,8 +47,8 @@ test('collectWorkerScriptsToLoad: scene URL first, leftover entity scriptPath on
     'http://127.0.0.1',
   );
   assert.deepEqual(urls, [
-    'http://127.0.0.1/demos/predatorScene/predatorScene.js',
     'http://127.0.0.1/demos/predatorScene/gameObjects/house.js',
+    'http://127.0.0.1/demos/predatorScene/predatorScene.js',
   ]);
 });
 
