@@ -415,9 +415,22 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
    owner's, else nothing, said once; the opaque pass is built from the keyed programs alone, so no pose texture, pose
    copy step or split opaque programs; the keyed tests check against gpuPackJs.mjs's packSplitRows). Every real scene's
    entity batch is keyed in both pack modes (sceneSharedBuffers lays out Pixi's rows and keyed regions whenever
-   packGpuSprites is 'pixi' or 'preRender', its only values), so none of this was reachable outside the tests.
-   **Next:** the split kernel (pack_sprites_split, its scatter, packSplitRowsWasm), now without a caller; opaquePass.js's
-   pose-kind helpers (buildOpaqueRows, opaqueVertex, opaqueVertexWgsl, opaquePoseTextureRows, OPAQUE_ROW_FLOATS) and
-   instancedSpriteOpaqueGpuProgram's split layout; the split program on keyed batches (`shader`, its twins, the split
-   geometry and the static stream: about 44 bytes a sprite on the CPU and twice on the GPU, never drawn); Pixi's plain
-   sprite upload (`upload`'s pack, `_packBatch`); the pose-stream form after item 4.
+   packGpuSprites is 'pixi' or 'preRender', its only values, and every scene seeds a SpriteRenderer pool), so none of this
+   was reachable outside the tests. Then the split kernel (pack_sprites_split, its scatter, packSplitRowsWasm: 1aca52e6,
+   merged d0734d2e; engine.wasm 455 070 -> 451 963 bytes); opaquePass.js's pose-kind helpers and
+   instancedSpriteOpaqueGpuProgram's split layout (6d4964e1; OPAQUE_POSE_TEXELS is OPAQUE_RECT_TEXELS); the split program
+   on keyed batches (85c5e288: `shader`, its edge, vertex-depth and mark twins, the light passes' plain kinds, the split
+   geometry and the static stream; 44 bytes a sprite less on the CPU and 88 on the GPU for every keyed batch, 11.0 and
+   22.0 MB at 250 000 sprites; the batch's programs start from its own resources, `_makeResources`; a split batch without
+   statics throws). Pictures 0 / 921 600 px on both backends (R-2231).
+   **Pixi's plain sprite upload** (`upload`'s pack for a batch that is not split): no real scene reaches it. The custom
+   layers are keyed followers, the glows too wherever keyed frames are drawn by queue row (init always sets it), and the
+   caster batch commits rows (`commitInstances`, `commitKeyedCasterRows`). Tests still do: harnesses that make custom
+   layers without keyed entities (customLayerPainter, layerBlendSinglePass, pixiGpuPack's batches), and the glow batch in
+   the pose-stream form (the constructor's `_keyedPosesByRow = false`; painterRadixWired's Pixi run). It goes with the
+   pose-stream form, whose harness work is the same: the glow batch a follower only, a sprite layer a follower only, and
+   `_sharedRows`, the batch's `packInstancedRowsWasm` call and pixiWorker's unkeyed glow branch (`_commitPackedBatch` of
+   pre-render's glow rows) with them. pack_sprites* stay: pre-render packs its caster rows and the glow rows of its
+   unlisted split with them.
+   **Next:** the pose-stream form after item 4, with the plain upload above; the AdobeAsset struct in preRenderEmit.c;
+   the end-of-step sitting and the logic STEP_MS bisect (item 5's "Found, not chased").
