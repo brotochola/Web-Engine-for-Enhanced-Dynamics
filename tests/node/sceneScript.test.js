@@ -7,6 +7,7 @@ import {
   isSceneClass,
   missingWorkerEntityClasses,
   pickSceneClass,
+  sceneClassesWithoutScript,
 } from '../../src/util/sceneScript.js';
 
 class Scene {}
@@ -148,4 +149,21 @@ test('inferClassicSceneClassUrls: an ES module scene fetches no page script (its
   await inferClassicSceneClassUrls(ModuleScene, 'http://127.0.0.1/scene.js', page.opts);
   assert.equal(Bug.scriptUrl, undefined);
   assert.deepEqual(page.fetched, ['http://127.0.0.1/scene.js']);
+});
+
+test('sceneClassesWithoutScript: the entity and shared resource classes a worker cannot load by a file', () => {
+  class Ball extends GameObject {}
+  class Floor extends GameObject {
+    static scriptUrl = 'blob:x';
+  }
+  class Grid extends SharedResource {}
+  class InlineScene extends Scene {
+    static entities = [[Ball, 10], [Floor, 1], [Ball, 2]];
+    static sharedResources = [[Grid]];
+  }
+  assert.deepEqual(sceneClassesWithoutScript(InlineScene), [Ball, Grid]);
+  class AllFiled extends Scene {
+    static entities = [[Floor, 1]];
+  }
+  assert.deepEqual(sceneClassesWithoutScript(AllFiled), []);
 });

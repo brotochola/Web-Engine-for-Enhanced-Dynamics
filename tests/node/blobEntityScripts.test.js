@@ -216,3 +216,16 @@ test('a classic script\'s nested locals are not exported, its top-level names ar
   assert.equal(globalContext.SPEED, 3);
   assert.equal('nestedOnly' in globalContext, false);
 });
+
+test('an inline module with no import or export may await at its top level (a dynamic import)', () => {
+  class GameObject {}
+  const globalContext = { WEED: Object.freeze({ GameObject }) };
+  const result = evaluateBlobModule(
+    'class Ball extends WEED.GameObject {}\nawait Promise.resolve();\nconst after = 1;\n',
+    'inline://weed/scene.js',
+    globalContext,
+  );
+  assert.equal(result.Ball.name, 'Ball');
+  assert.equal(globalContext.Ball, result.Ball);
+  assert.equal('after' in result, false);
+});
