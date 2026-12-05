@@ -10,7 +10,7 @@
  * copied, a short list; texture updates on and off; the pose and the by-row form), gpuPackKeyedGbuf's
  * G-buffer words (every column variant, bands, ids past the wrap), pack_casters_keyed and the keyed caster scan
  * (gpuPackKeyed's cases, plus outputs exactly as long as the casters, caps of 0 and 1), the other forms (gpuPackWasm,
- * Scatter and Split's cases: the gather and the scatter, the slow path, the split stream), edge cases (one-row queues, keys at keyBase, every key missing, keyBase 0, entity ids at the
+ * Scatter's cases: the gather and the scatter, the slow path), edge cases (one-row queues, keys at keyBase, every key missing, keyBase 0, entity ids at the
  * G-buffer columns' ends), and on a revision whose scan writes the sun frames (E-372), the scan with them: tables of
  * every shape synced by the revision's own syncKeyedSunTables, in the product's one region and each sub-table and frame
  * table in a block of its own, entities and directions past every table's ends, lists that overflow their capacity.
@@ -38,8 +38,6 @@ const FNS = {
   casters: 'pack_casters',
   spritesScatter: 'pack_sprites_scatter',
   castersScatter: 'pack_casters_scatter',
-  spritesSplit: 'pack_sprites_split',
-  spritesSplitScatter: 'pack_sprites_split_scatter',
   spritesKeyed: 'pack_sprites_keyed',
   spritesKeyedRows: 'pack_sprites_keyed_rows',
   // E-387: the keyed pack's forms with the G-buffer words, exports of their own (gbufGroup's and edgeGroup's calls).
@@ -280,13 +278,6 @@ function keyedCase(S, seed, variant, { tex, byRow }) {
     const { opts, cap } = variant(q, order, N);
     const n = nOf(opts, N, cap);
     const G = S.gql;
-    // The split pack first (checkPack's reference), then the keyed one.
-    const splitPose = session.alloc(Float32Array, n * G.GPU_POSE_FLOATS, 'split pose');
-    const splitStat = session.alloc(Float32Array, n * G.GPU_STATIC_FLOATS, 'split statics');
-    const m1 = dual(session, P, [['split pose', splitPose], ['split statics', splitStat]], () => {
-      const c = G.makePackContext(q, opts, cap, {});
-      return [S.client.packSplitRowsWasm(P.b, q, c, splitPose, splitStat, cap), c.particleCount];
-    });
     const first = session.alloc(Float32Array, n * (byRow ? 1 : G.GPU_POSE_FLOATS), byRow ? 'rows' : 'pose');
     const slots = session.alloc(Float32Array, n * G.GPU_INDEXED_SLOT_FLOATS, 'slots');
     const updates = session.alloc(Uint32Array, n * S.client.GPU_KEYED_ROW_WORDS, 'updates');
@@ -307,7 +298,7 @@ function keyedCase(S, seed, variant, { tex, byRow }) {
       const got = pack(P.b, q, c, first, slots, keyed, cap);
       return [got, c.particleCount, keyed.updates, keyed.texUpdates];
     });
-    return { calls: P.counter.n, rows: n, mismatch: firstMismatch([m1, m2]) };
+    return { calls: P.counter.n, rows: n, mismatch: firstMismatch([m2]) };
   };
 }
 
@@ -335,7 +326,7 @@ function keyedGroup(S, quick) {
       }
     }
   }
-  return { label: 'gpuPackKeyed: the keyed pack and the split pack', cases };
+  return { label: 'gpuPackKeyed: the keyed pack', cases };
 }
 
 // --- gpuPackKeyedGbuf.test.js: the G-buffer words ----------------------------------------------------------------------
@@ -556,7 +547,7 @@ function castersGroup(S) {
   return { label: 'pack_casters_keyed and the keyed caster scan', cases };
 }
 
-// --- the other forms: gpuPackWasm, gpuPackScatter, gpuPackSplit -------------------------------------------
+// --- the other forms: gpuPackWasm, gpuPackScatter -------------------------------------------
 
 function formsCase(S, seed, label, make) {
   return async (ctx) => {
@@ -614,33 +605,7 @@ function formsGroup(S, quick) {
       });
     }
   }
-  // packSplitRowsWasm (the split gather and its scatter).
-  const sorted = [
-    ['indices in memory', (s) => ({ opts: { space: W, indices: s.order, indexCount: s.N, type: s.q.type }, cap: s.N })],
-    ['indices copied', (s) => ({ opts: { space: W, indices: Uint32Array.from(s.order), indexCount: s.N, type: s.q.type }, cap: s.N })],
-    ['capacity under count', (s) => ({ opts: { space: W, indices: s.order, indexCount: s.N, type: s.q.type }, cap: 4321 })],
-    ['a list over most of the queue', (s) => ({ opts: { space: W, indices: s.order, indexCount: 4500, type: s.q.type, depthDenom: 9000 }, cap: s.N })],
-    ['no type column', (s) => ({ opts: { space: W, indices: s.order, indexCount: s.N }, cap: s.N })],
-    ['no list', (s) => ({ opts: { space: W, type: s.q.type }, cap: s.N })],
-  ];
-  for (const [label, v] of sorted) {
-    for (const statics of [true, false]) {
-      add(`split${statics ? '' : ', the pose alone'}: ${label}`, (s) => {
-        const { opts, cap } = v(s);
-        const n = nOf(opts, s.N, cap);
-        const pose = s.session.alloc(Float32Array, n * s.G.GPU_POSE_FLOATS, 'pose');
-        const stat = statics ? s.session.alloc(Float32Array, n * s.G.GPU_STATIC_FLOATS, 'statics') : null;
-        const outs = [['pose', pose]];
-        if (stat) outs.push(['statics', stat]);
-        const mismatch = dual(s.session, s.P, outs, () => {
-          const c = s.G.makePackContext(s.q, opts, cap, {});
-          return [s.C.packSplitRowsWasm(s.P.b, s.q, c, pose, stat, cap), c.particleCount];
-        });
-        return { calls: s.P.counter.n, rows: n, mismatch };
-      });
-    }
-  }
-  return { label: 'the other forms: gather, scatter, slow path, split', cases };
+  return { label: 'the other forms: gather, scatter, slow path', cases };
 }
 
 // --- edge cases ------------------------------------------------------------------------------------------------------
