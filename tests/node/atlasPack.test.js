@@ -29,7 +29,7 @@ test("the packer places the Buenos Aires demo's 4386 frames where the full prune
 });
 
 test('random packs: each rectangle where the reference puts it, and the same free list in the same order', () => {
-  for (const heuristic of ['best-short-side', 'best-long-side', 'best-area', 'bottom-left']) {
+  {
     for (let seed = 1; seed <= 6; seed++) {
       const r = rng(seed * 7919);
       const padding = seed % 3;
@@ -40,10 +40,10 @@ test('random packs: each rectangle where the reference puts it, and the same fre
         const kind = r();
         const w = kind < 0.25 ? 32 : kind < 0.9 ? 4 + ((r() * 60) | 0) : 40 + ((r() * 200) | 0);
         const h = kind < 0.25 ? 48 : kind < 0.9 ? 4 + ((r() * 60) | 0) : 30 + ((r() * 160) | 0);
-        const got = a.insert(w, h, heuristic);
-        const want = b.insert(w, h, heuristic);
-        assert.deepEqual(got, want, `${heuristic} seed ${seed} rectangle ${i} (${w}x${h})`);
-        assert.deepEqual(a.freeRects, b.freeRects, `${heuristic} seed ${seed} free list after rectangle ${i}`);
+        const got = a.insert(w, h);
+        const want = b.insert(w, h);
+        assert.deepEqual(got, want, `seed ${seed} rectangle ${i} (${w}x${h})`);
+        assert.deepEqual(a.freeRects, b.freeRects, `seed ${seed} free list after rectangle ${i}`);
       }
     }
   }
@@ -86,7 +86,7 @@ function assertPacked(images, got, padding) {
 test('packAtlasImages: an atlas the first bin packs well (Buenos Aires, 83 % full) is the one pack it always was', () => {
   const data = loadAtlasRects();
   const images = imagesOf(data.sizes);
-  const got = packAtlasImages(images, data.width, data.height, data.padding, data.heuristic);
+  const got = packAtlasImages(images, data.width, data.height, data.padding);
   const placed = new Int32Array(images.length * 2);
   got.rects.forEach((r, k) => {
     placed[2 * k] = r.x;

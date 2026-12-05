@@ -19,11 +19,7 @@ export const MAPS = ['0', 'height', 'normal', 'both', 'relief'].includes(WEED.pa
 export const N = Math.max(1, Math.floor(queryNumber('n', 600)));
 /** `?lights=`: lamps wandering among them (default 12). */
 export const LIGHTS = Math.max(0, Math.floor(queryNumber('lights', 12)));
-/**
- * `?twinFormat=`: assets.twinFormat, the twin page's format (twinTexel.js: E-497, E-519), passed on as given; left out,
- * the engine's default. `?still=1`: the lamps stay where they start (captures).
- */
-const TWIN_FORMAT = WEED.params?.get('twinFormat') || null;
+/** `?still=1`: the lamps stay where they start (captures). */
 const STILL = WEED.params?.get('still') === '1';
 /**
  * `?flipAndRotate=1` (N-258, E-519): of every four shapes one is drawn as it is, one mirrored (flipX), one rotated, one
@@ -39,16 +35,14 @@ export const HOUR = queryNumber('hour', 22);
 const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 /** `?selfShadow=1`: lighting.selfShadow (DX-SELFSHADOW). */
 export const SELF_SHADOW = WEED.params?.get('selfShadow') === '1';
-/** `?gbuffer=pass|mrt`: lighting.gbuffer (the face map and the entity ids map a pass each, or both in one); left out, the default. */
-export const GBUFFER = ['pass', 'mrt'].includes(WEED.params?.get('gbuffer')) ? WEED.params.get('gbuffer') : null;
 const W = 1600;
 const H = 1000;
 const SHAPES = ['sphere', 'pillar', 'crate'];
 
 export const stressSceneConfig = {
   requested: {
-    maps: MAPS, n: N, lights: LIGHTS, res: RES, hour: HOUR, backend: BACKEND, selfShadow: SELF_SHADOW ? 1 : 0, gbuffer: GBUFFER ?? 'default',
-    twinFormat: TWIN_FORMAT ?? 'default', flipAndRotate: FLIP_AND_ROTATE ? 1 : 0,
+    maps: MAPS, n: N, lights: LIGHTS, res: RES, hour: HOUR, backend: BACKEND, selfShadow: SELF_SHADOW ? 1 : 0,
+    flipAndRotate: FLIP_AND_ROTATE ? 1 : 0,
   },
 };
 
@@ -109,7 +103,6 @@ export class SpriteMapsStressScene extends Scene {
     worldWidth: W,
     worldHeight: H,
     seed: 0x3a95,
-    assets: TWIN_FORMAT ? { twinFormat: TWIN_FORMAT } : {},
     spatial: { numberOfSpatialWorkers: 1, cellSize: 128, maxNeighbors: 16, maxEntitiesPerCell: 255, noLimitFPS: false },
     logic: { numberOfLogicWorkers: 1, noLimitFPS: false },
     physics: { subStepCount: 1, noLimitFPS: false, gravity: { x: 0, y: 0 } },
@@ -123,9 +116,8 @@ export class SpriteMapsStressScene extends Scene {
       baseAmbient: 0.06,
       maxLights: Math.max(16, LIGHTS + 4),
       resolution: RES,
-      shadowsEnabled: true,
+      shadows: true,
       selfShadow: SELF_SHADOW,
-      ...(GBUFFER ? { gbuffer: GBUFFER } : {}),
       sun: { enabled: true, angle: 135, elevation: 40, intensity: 1, startHour: HOUR, dayCycle: { enabled: false } },
     },
   };

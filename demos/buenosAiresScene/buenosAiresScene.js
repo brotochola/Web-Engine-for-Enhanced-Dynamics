@@ -62,11 +62,6 @@ const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
  */
 const FLOOR_CACHE = WEED.params?.get('floorCache') !== '0';
 /**
- * The street lamps' shadows of the houses are drawn once and kept while the lamps and the houses hold (E-508, the
- * engine's default: lighting.lampMapCache). `?lampCache=0` draws them every frame, to compare.
- */
-const LAMP_CACHE = WEED.params?.get('lampCache') !== '0';
-/**
  * A lid's shadow on its own box, an arm's on its body (lighting.selfShadow): the light pass walks each pixel's ray toward
  * the sun and every lamp over the faces' heights. `?selfShadow=0` turns it off, to weigh it.
  */
@@ -217,9 +212,7 @@ export class BuenosAiresScene extends Scene {
     worldWidth: META.WW,
     worldHeight: META.WH,
     seed: 7,
-    // ?twinFormat=heightOnly (or heightAndNormal, normalOnly): the twin page in that format (E-497, E-519), to
-    // compare; left out, the engine's choice by the maps the sheets bring (height maps alone: heightAndNormal).
-    assets: { maxAtlasWidth: 8192, maxAtlasHeight: 4096, ...(WEED.params?.get('twinFormat') ? { twinFormat: WEED.params.get('twinFormat') } : {}) },
+    assets: { maxAtlasWidth: 8192, maxAtlasHeight: 4096 },
     // maxNeighbors 96: with 48 up to 16 lists a frame were cut (the drivers' 220 px range among the crowd); the longest
     // list seen in 60 s is 80, 2 of them past 64 (N-331). No spatial STEP_MS difference at 96 (2.0 ms either way).
     spatial: { cellSize: 64, maxNeighbors: 96, maxEntitiesPerCell: 192, numberOfSpatialWorkers: CORES >= 6 ? 2 : 1 },
@@ -244,11 +237,9 @@ export class BuenosAiresScene extends Scene {
       // ?lightEdges=0 stretches the light as a plain texture (DX-LIGHTEDGES off), to compare.
       lightEdges: WEED.params?.get('lightEdges') !== '0',
       baseAmbient: 0.04,
-      maxLights: 1024,
       // Every house holds a volume (its hull) for the shadow maps.
       maxVolumes: HOUSES + 16,
-      shadowsEnabled: true,
-      ...(LAMP_CACHE ? {} : { lampMapCache: false }),
+      shadows: true,
       selfShadow: SELF_SHADOW,
       maxShadowCastingLights: 32,
       maxShadowsPerLight: 64,
@@ -262,7 +253,7 @@ export class BuenosAiresScene extends Scene {
       sun: {
         enabled: true, angle: 135, elevation: 40, intensity: 1, color: 0xfff4e0, shadowAlpha: 0.5, startHour: START_HOUR,
         shadowAngleOffset: 0, maxElevation: 60, skyLight: 0.5,
-        dayCycle: { enabled: DAY_MINUTES > 0, speed: 1, dayDurationMinutes: DAY_MINUTES || 8 },
+        dayCycle: { enabled: DAY_MINUTES > 0, dayDurationMinutes: DAY_MINUTES || 8 },
         night: { intensity: 0, color: 0x5473f2, from: 0.4, to: 0.1 },
       },
     },
@@ -292,12 +283,12 @@ export class BuenosAiresScene extends Scene {
         },
       },
       // Lines painted on the floor: over it, under the shadows.
-      stains: { zIndex: 1.4, ySorting: false, maxItems: Math.max(1000, count('nLineas') + 100) },
+      stains: { zIndex: 1.4, ySort: false, maxItems: Math.max(1000, count('nLineas') + 100) },
       // The objects' drawn shadows fade with the sun: 0 at intensity 0.143, 1 at 0.857.
-      bakedShadows: { zIndex: 1.6, ySorting: false, maxItems: Math.max(2000, OBJECTS_PLACED), alphaBySun: { from: 0.143, to: 0.857 } },
+      bakedShadows: { zIndex: 1.6, ySort: false, maxItems: Math.max(2000, OBJECTS_PLACED), alphaBySun: { from: 0.143, to: 0.857 } },
       // The fountain's water: GPU particles over the entities (its jet is over 3 m up: what passes in front stays under it).
       water: { kind: LAYER_KIND.GPU_PARTICLES, zIndex: 3.4, maxParticles: 4096, gpuRings: { main: 0, logic: 1, particle: 0 }, pixelSnap: true },
-      cables: { zIndex: 3.5, ySorting: false, maxItems: Math.max(1000, count('nCables') + 100) },
+      cables: { zIndex: 3.5, ySort: false, maxItems: Math.max(1000, count('nCables') + 100) },
     },
   };
 

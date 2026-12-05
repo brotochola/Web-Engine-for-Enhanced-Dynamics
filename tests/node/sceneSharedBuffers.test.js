@@ -9,6 +9,8 @@ import {
   MAX_SPATIAL_CELLS,
 } from '../../src/util/sceneSharedBuffers.js';
 import { AdobeAnimComponent } from '../../src/components/adobeAnimComponent.js';
+import { LightEmitter } from '../../src/components/lightEmitter.js';
+import { FlashComponent } from '../../src/components/flashComponent.js';
 import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
 
 function createValidationScene(overrides = {}) {
@@ -35,7 +37,7 @@ function createValidationScene(overrides = {}) {
         rowsPerBlock: 2,
         numberOfSpatialWorkers: 1,
       },
-      lighting: { enabled: false, maxLights: 10, shadowsEnabled: false },
+      lighting: { enabled: false, maxLights: 10, shadows: false },
       logic: { staggeredUpdates: false },
       debug: { maxDebugDrawEntries: 1 },
       navigation: { enabled: false },
@@ -151,18 +153,47 @@ test('computeAutoMaxVisibleRenderables matches pool formula', () => {
   assert.equal(computeAutoMaxVisibleRenderables(scene), 190);
 });
 
-test('computeAutoMaxVisibleRenderables adds glow slots when lighting enabled', () => {
+test('computeAutoMaxVisibleRenderables counts a glow row for each entity of a LightEmitter class, not every entity', () => {
+  const config = {
+    particle: { maxParticles: 0 },
+    decoration: { maxDecorations: 0 },
+    bullet: { maxBullets: 0 },
+    lighting: { enabled: true },
+  };
   const scene = createValidationScene({
     totalEntityCount: 100,
+    registeredClasses: [
+      { class: class Lamp {}, startIndex: 0, count: 10, components: [LightEmitter] },
+      { class: class Prop {}, startIndex: 10, count: 90, components: [] },
+    ],
+    config,
+  });
+  // 100 entities + 10 glow rows (the lamps), not 100
+  assert.equal(computeAutoMaxVisibleRenderables(scene), 110);
+  // lighting off: a LightEmitter class still glows (the collect does not look at lighting.enabled)
+  scene.config.lighting.enabled = false;
+  assert.equal(computeAutoMaxVisibleRenderables(scene), 110);
+  // no class lists a LightEmitter: no glow rows
+  scene.registeredClasses = [{ class: class Prop {}, startIndex: 0, count: 100, components: [] }];
+  assert.equal(computeAutoMaxVisibleRenderables(scene), 100);
+});
+
+test('computeAutoMaxVisibleRenderables counts decorations and particles once, and every LightEmitter pool', () => {
+  const scene = createValidationScene({
+    totalEntityCount: 300,
+    registeredClasses: [
+      { class: class Lamp {}, startIndex: 0, count: 100, components: [LightEmitter] },
+      { class: class Flash {}, startIndex: 100, count: 200, components: [LightEmitter, FlashComponent] },
+    ],
     config: {
-      particle: { maxParticles: 0 },
-      decoration: { maxDecorations: 0 },
+      particle: { maxParticles: 50 },
+      decoration: { maxDecorations: 20 },
       bullet: { maxBullets: 0 },
       lighting: { enabled: true },
     },
   });
-  // 100 entities + 100 glow
-  assert.equal(computeAutoMaxVisibleRenderables(scene), 200);
+  // 300 entities + 50 + 20 once each + 300 glow rows
+  assert.equal(computeAutoMaxVisibleRenderables(scene), 300 + 50 + 20 + 300);
 });
 
 test('computeAutoMaxVisibleRenderables adds Adobe piece bonus', () => {

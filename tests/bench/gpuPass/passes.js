@@ -4,7 +4,7 @@
  *
  *   color        the entities' colour pass (instancedSprite), premultiplied blending, full resolution
  *   colorDepth   the same with DX-DEPTH's per-pixel depth (pixelDepth.js) and a depth target
- *   gbufFace, gbufIds, gbufBoth  lighting.gbuffer as the engine draws it: 'pass' is the first two, 'mrt' the third
+ *   gbufBoth     the G-buffer as the engine draws it: the face map and the ids map in one pass, two targets
  *   gbuffer      the G-buffer as a second pass (the face map generalised: faceMap.js + faceMap.frag.glsl) at the light
  *                pass's resolution
  *   gbufferMrt   colour and G-buffer in one pass, two targets (both full resolution: MRT targets share a size). The
@@ -17,14 +17,14 @@
  *                E-205's src/render/lightTiles.js, binned here for the bench's camera)
  *   light3d      the light pass with the G-buffer, the sun's map and the lamps' map (FACES, SUNMAP, LAMPMAP)
  *   selfShadow   light3d with SELFSHADOW: `steps` steps, `rays` rays (1, 2 or 4; 2 and 4 are the bench's transform
- *                when the shader has one ray: raysSource below); `march` the walk (E-423: steps, or dda)
+ *                when the shader has one ray: raysSource below); `march` the walk (E-423: steps, or everyCell)
  *   multiply     today's composition of the light layer: the light texture over the colour, MULTIPLY
  *   compose      DX-UNSHADED's composition (§6.9, was DX-EMISSIVE): lit colour x light + own colour, one full-resolution pass reading
  *                three textures (the bench's shader: the engine has none yet)
  */
 
 import {
-  faceFragmentGlsl, faceGbufFragment, faceIdsFragment, faceMapVertex, faceMapWgsl, lightingSource,
+  faceFragmentGlsl, faceGbufFragment, faceMapVertex, faceMapWgsl, lightingSource,
 } from '../../../src/render/faceMap.js';
 import {
   SUN_MAP_COLUMNS, sunMapColumnGrid, sunMapColumnIndex, sunMapColumnsVertex, sunMapColumnsWgsl, sunMapVertex, sunMapWgsl,
@@ -299,7 +299,7 @@ export function buildFrame(p, sh, sc, backend) {
     final: { kind: 'target', format: 'rgba8', width: W, height: H, filter: 'linear' },
     gbuf: { kind: 'target', format: 'rgba8', width: lw, height: lh, filter: 'nearest' },
     gbufFull: { kind: 'target', format: 'rgba8', width: W, height: H, filter: 'nearest' },
-    // DX-GBUF: the entity ids map, the light's size as the face map (lighting.gbuffer's two modes).
+    // DX-GBUF: the entity ids map, the light's size as the face map.
     ids: { kind: 'target', format: 'rgba8', width: lw, height: lh, filter: 'nearest' },
     depth: { kind: 'depth', width: W, height: H },
     sunMap: { kind: 'target', format: p.format, width: sw, height: shh, filter: 'nearest' },
@@ -450,8 +450,7 @@ export function buildFrame(p, sh, sc, backend) {
       clear: [0, 0, 0, 0],
     },
   }));
-  // lighting.gbuffer as the engine draws it (instancedSpriteBatch idsMesh / gbufMesh, the words on): 'pass' is gbufFace
-  // then gbufIds, 'mrt' is gbufBoth, every target the light's size.
+  // The G-buffer as the engine draws it (instancedSpriteBatch gbufMesh, the words on), every target the light's size.
   const gbufPass = (name, label, fragment, entry, targets) => ({
     label: `${label}, ${sc.sprites.count} sprites, ${lw}x${lh}`,
     spec: {
@@ -467,9 +466,7 @@ export function buildFrame(p, sh, sc, backend) {
       clear: [0, 0, 0, 0],
     },
   });
-  add('gbufFace', () => gbufPass('gbufFace', "the face map with the words (lighting.gbuffer 'pass', its first)", faceFragmentGlsl(sh.faceFrag, { gbuf: true }), 'mainFragFace', ['gbuf']));
-  add('gbufIds', () => gbufPass('gbufIds', "the entity ids map (lighting.gbuffer 'pass', its second)", faceIdsFragment(), 'mainFragIds', ['ids']));
-  add('gbufBoth', () => gbufPass('gbufBoth', "the face map and the ids map in one pass (lighting.gbuffer 'mrt')", faceGbufFragment(sh.faceFrag), 'mainFragGbuf', ['gbuf', 'ids']));
+  add('gbufBoth', () => gbufPass('gbufBoth', "the face map and the ids map in one pass (one pass)", faceGbufFragment(sh.faceFrag), 'mainFragGbuf', ['gbuf', 'ids']));
   add('gbufferMrt', () => ({
     label: `colour + G-buffer in one pass (MRT, the bench's program), ${sc.sprites.count} sprites, ${W}x${H}`,
     notes: 'the G-buffer target is full resolution (MRT targets share a size)',
@@ -555,7 +552,7 @@ export function buildFrame(p, sh, sc, backend) {
   add('selfShadow', () =>
     lightPass(
       'selfShadow',
-      // E-423: march=dda walks every cell the ray crosses (lighting.selfShadowMarch), the steps' reach.
+      // E-423: march=everyCell walks every cell the ray crosses (lighting.selfShadowMarch), the steps' reach.
       { faces: true, sunMap: true, lampMap: true, selfShadow: true, selfShadowMarch: p.march },
       `light3d with self-shadow (${p.march}), ${p.rays} ray(s), ${p.steps} steps, ${p.lights} lights, ${lw}x${lh}${how}`,
     ),

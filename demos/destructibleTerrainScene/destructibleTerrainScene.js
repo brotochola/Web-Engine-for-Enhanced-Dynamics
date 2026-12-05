@@ -70,10 +70,7 @@ export class DestructibleTerrainScene extends Scene {
     lighting: {
       enabled: true,
       baseAmbient: 0.05,
-      particleLights: {
-        enabled: true,
-        max: 256,
-      },
+      maxParticleLights: 256,
     },
 
     layers: {
@@ -82,7 +79,7 @@ export class DestructibleTerrainScene extends Scene {
         zIndex: 2.9,
         blendMode: BLEND_MODES.NORMAL,
         resolution: 1,
-        ySorting: false,
+        ySort: false,
         shader: {
           fragment: 'rockContour',
           containerBlend: BLEND_MODES.NORMAL,
@@ -98,7 +95,7 @@ export class DestructibleTerrainScene extends Scene {
         zIndex: 4.5,
         blendMode: BLEND_MODES.ADD,
         maxItems: 4000,
-        ySorting: false,
+        ySort: false,
       },
     },
 

@@ -86,7 +86,7 @@ export class SunMeshParityScene extends Scene {
     lighting: {
       enabled: true,
       baseAmbient: 1,
-      shadowsEnabled: true,
+      shadows: true,
       maxShadowCastingLights: 1,
       maxShadowsPerLight: 1,
       maxVolumes: 1, // ?bar=volume's box

@@ -98,8 +98,8 @@ test('the main-side validator takes the old key too', () => {
   assert.equal(validatePhysicsConfig(null, { numberOfPhysicsWorkers: 3, box2dWorkerCount: 2 }).numberOfPhysicsWorkers, 3);
 });
 
-test('the bundle test page sets the current key', () => {
-  const page = readFileSync(join(root, 'scripts/bundle-test/index.html'), 'utf8');
+test('the bundle smoke page sets the current key', () => {
+  const page = readFileSync(join(root, 'scripts/bundle-test/smoke.html'), 'utf8');
   assert.ok(!/box2dWorkerCount/.test(page));
   assert.match(page, /numberOfPhysicsWorkers: box2dWorkers > 0 \? box2dWorkers : 4/);
 });

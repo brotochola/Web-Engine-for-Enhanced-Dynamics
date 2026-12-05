@@ -822,7 +822,7 @@ static config = {
       resolution: 0.33,                 // RT resolution multiplier (lower = cheaper)
       // scaleMode: LAYER_SCALE_MODE.LINEAR, // default; NEAREST = blocky upsample (not MSAA)
       maxItems: 5000,                   // render queue capacity for this layer
-      ySorting: false,                  // disable Y-sort if order doesn't matter
+      ySort: false,                  // disable Y-sort if order doesn't matter
       shader: {
         fragment: 'metaball',                    // shader asset name (not a path!)
         containerBlend: BLEND_MODES.ADD,         // blend for the density pass
@@ -849,9 +849,9 @@ static config = {
 };
 ```
 
-If `fragment` contains `/` or `.` it's treated as a direct URL (backward compat), but prefer named assets.
+A string `fragment` names an entry of `assets.shaders`; a file path as a string is not accepted (the `{ webgl, webgpu }` map holds the paths itself).
 
-Layers **without** a `shader` block are one instanced sprite batch at their own zIndex. With `ySorting`, they share ENTITIES' CPU painter (`orderPainterSlots` + one blend). Layers **with** a `shader` use the two-RT pipeline (density pass + fragment shader post-process).
+Layers **without** a `shader` block are one instanced sprite batch at their own zIndex. With `ySort`, they share ENTITIES' CPU painter (`orderPainterSlots` + one blend). Layers **with** a `shader` use the two-RT pipeline (density pass + fragment shader post-process).
 
 Which blend a layer draws with depends on how many passes it takes. `blendMode` is always the blend of what lands on the screen:
 
@@ -1069,7 +1069,7 @@ layers: {
     resolution: 0.25,
     scaleMode: LAYER_SCALE_MODE.LINEAR, // soft RT upsample; NEAREST = pixelated
     maxItems: 0, // unused for LIQUID_FUN density (no sprite queue)
-    ySorting: false,
+    ySort: false,
     shader: {
       fragment: 'dulceDeLeche',
       containerBlend: BLEND_MODES.ADD,
@@ -1372,9 +1372,9 @@ import { BLEND_MODES } from '/src/util/configDefaults.js';
 // (Pixi's advanced modes, overlay, darken and the rest, are not registered and are not offered).
 Layer.fx.blendMode = 'add'            // any worker, by name; containerBlendMode and zIndex the same way
 
-// Y-sort at run time: only a layer that started sorted (config ySorting: true; renderer.ySort for entities), since
+// Y-sort at run time: only a layer that started sorted (config ySort: true; renderer.ySort for entities), since
 // the scene reserves its painter at load. Layer.trees.ySortable says so; turning another on throws.
-Layer.trees.ySorting = false
+Layer.trees.ySort = false
 ```
 
 ### Two-RT Shader Pipeline (How It Works)
@@ -1382,7 +1382,7 @@ Layer.trees.ySorting = false
 ```
   Entities assigned to layer (e.g. water balls)
           │
-          │ write SoA render queue (pre_render_worker); CPU painter if ySorting
+          │ write SoA render queue (pre_render_worker); CPU painter if ySort
           ▼
   Instanced sprite batch (one blend)
           │
@@ -1411,7 +1411,7 @@ Layer.trees.ySorting = false
 
 - Set `maxItems` to a realistic cap. If exceeded, a console warning fires once.
 - Lower `resolution` for expensive shader layers (0.25-0.5 is usually fine for soft effects). Pair with `scaleMode: LAYER_SCALE_MODE.LINEAR` (default) for soft upsample; `NEAREST` looks blocky. Neither is MSAA — the RT is just smaller then stretched.
-- Disable `ySorting` if visual order within the layer doesn't matter.
+- Disable `ySort` if visual order within the layer doesn't matter.
 - `getUniform()` returns a number for a scalar uniform (no allocation). For a vec/mat uniform it returns a new `Float32Array.subarray()` view on every call, so read it once and keep the view, or write with `setUniform`; do not call it per entity per frame.
 - The layer system uses the same `renderQueueLayout.js` as the main queue. One definition, no drift.
 
@@ -1711,8 +1711,8 @@ Scene lighting is `config.lighting` (`enabled`, `baseAmbient`, `sun`, …), and 
 | Walls lit along their rim instead of their own sprite lit whole | `lighting.wallDepth: 16` (px the light enters a wall; default 0) |
 | A render with a height map cast pixel by pixel | `this.shadowCaster.setHeightMap()` |
 | No shadow | `this.shadowCaster.clear()` |
-| Particles or liquid that light the floor | `lightRadius` on an emit (`lighting.particleLights`), or on `LiquidFun.emit` |
-| Shadows that fall on sprites and leave the other lights lit | `lighting.shadowsEnabled: true` (the sun's and the lamps' shadow maps, below), a lamp's `elevation` above 0 |
+| Particles or liquid that light the floor | `lightRadius` on an emit (`lighting.maxParticleLights`), or on `LiquidFun.emit` |
+| Shadows that fall on sprites and leave the other lights lit | `lighting.shadows: true` (the sun's and the lamps' shadow maps, below), a lamp's `elevation` above 0 |
 | A sprite lit as the surface it shows | `heightMap` / `normalMap` on its sheet, or `reliefMap` (a bump map from a 2D tool) |
 | A sheet drawn for another camera than the scene's | `artCamera: { floorScaleY, heightScaleY }` on its sheet (or in its json's `meta`) |
 | Walls and roofs that light as the faces of a volume | decorations with `faceNormalX`, `faceNormalY`, `faceNormalZ` and `faceHeight` (no switch) |
@@ -1762,7 +1762,6 @@ A light reaches `LightEmitter.radius` px. Its falloff is `I / (I + d²)` with `I
 | `pitch` | degrees from the horizon: `90` straight down, `0` from the side | unset |
 | `floorScaleY` | how much the floor is foreshortened vertically on screen | `sin(pitch)` (`1` at pitch 0), or `1` without a pitch |
 | `heightScaleY` | screen px that a px of height rises (faces, height maps, the shadow maps, pixel depth) | `cos(pitch)` (`0` at pitch 0), or `1` without a pitch |
-| `yaw` | degrees the view turns about the vertical (45 for an isometric diamond); read by nothing yet | `0` |
 
 `floorScaleY` and `heightScaleY` are keys of their own because pictures do not always follow the trigonometry: LPC characters and carScene's cars are drawn with a floor of `0.736` and heights of `0.752`. Write `pitch` alone when your pictures follow it, the two scales when they do not. A sheet drawn for another camera than the scene's says so with its `artCamera` (Sprites lit as surfaces, below), and its heights are scaled to the scene's camera when it loads.
 
@@ -1807,13 +1806,12 @@ With an oblique camera, sheets that bring a height map, and the two shadow maps,
 | The camera | `config.camera.pitch` (or `floorScaleY` and `heightScaleY`), above |
 | Sprites lit as the surfaces they show | `heightMap` / `normalMap` / `reliefMap` on a sheet |
 | Walls and roofs lit as the faces of a volume | decorations with a face's normal (`faceNormalX`…): no switch |
-| The sun's shadows on everything that has height | `lighting.shadowsEnabled: true` |
+| The sun's shadows on everything that has height | `lighting.shadows: true` |
 | Each lamp's own shadows | the same, and the lamp's `elevation` |
 | A surface's self-shadow | `lighting.selfShadow: true` |
 | Depth that corrects the painter | on by itself with an oblique camera and maps, faces or walls (`renderer.pixelDepth`) |
 | Sprites no light touches | `unshaded: true` on a sheet, or `spriteRenderer.unshaded` on one sprite (without a sheet with maps, an unshaded sheet or a shadow map, with `lighting.unshaded: true`) |
 | Normals and height per sprite | `spriteRenderer.normals` and `spriteRenderer.surface` |
-| The G-buffer a pass a target instead of one pass with two | `lighting.gbuffer: 'pass'` (the same picture; `'mrt'`, the default, costs about a third less) |
 | How each thing casts | its sheet's data; `ShadowCaster`'s setters change it |
 
 A thing never takes its own shadow from a map: each map keeps which entity cast each of its texels, so a house is not darkened by its own box, while a tree's shadow still climbs it. A sprite without a height map is a card standing on its foot (`surface`), so another thing's shadow covers it only as high as it reaches; in a flat view it lies on the floor (above).
@@ -1885,7 +1883,7 @@ export class FarmScene extends Scene {
       baseAmbient: 0.12,
       resolution: 1, // the light pass and the shadows at the canvas's size: sharp edges
       shadowResolution: 1,
-      shadowsEnabled: true,
+      shadows: true,
       selfShadow: true,
       sun: { enabled: true, angle: 215, elevation: 45, intensity: 1, startHour: 16, shadowAlpha: 0.7 },
     },
@@ -1977,13 +1975,13 @@ static assets = {
 - How much the normals shade is yours to say, for the sun and for the lamps apart: `config.lighting.normalShading: { sun: { strength, subtract }, lamps: { strength, subtract } }`, each `subtract` from 0 to 1 and each `strength` from 0 to 100. A light's shading on a pixel is what its normal takes from that light: 0 where the pixel is lit as it is drawn, 1 where it gets nothing. `subtract` comes off the shading first, and what falls under 0 stays 0: a face shaded less than that is lit as drawn, so only the faces that turn away from the light darken. `strength` then multiplies what is left: 0 lights the sprite as it is drawn (at its place in 3D), 1 with nothing subtracted lights it by its normals. Over 1 it darkens what is left faster, up to the whole shading and never past it: `sun: { strength: 6, subtract: 0.5 }` leaves nearly every face as drawn and shades the few turned well away from the sun as much as their normals say. The sun's shading runs from 0 to `1 - sun.skyLight` (0.6 by default), so a `subtract` over that leaves nothing; a lamp's runs from 0 to 1. The default, `{ sun: { strength: 1, subtract: 0.5 }, lamps: { strength: 1, subtract: 0 } }`, shades by day only the faces turned well away from the sun, by a tenth of the sun's light at most (a picture already carries its painted light), and shows the relief whole under a lamp; `sun: { strength: 0.8, subtract: 0.2 }` shades more of each sprite, and `sun: { strength: 0 }` leaves it as drawn. Faces do not read it: a face is always lit by its normal.
 - `artCamera` is the camera the pictures and maps were drawn for, `{ floorScaleY, heightScaleY }` (or `"artCamera"` in the json's `meta`; the assets entry wins). Its heights are scaled when the sheet loads, by its `heightScaleY` over the scene's, so a pixel rises on the scene's screen as much as in the picture: a sheet drawn for 0.752 in a scene of 0.866 gets its heights times 0.868. The card a render casts (a car, a cow) is worked out on the floor its picture was drawn on, its `floorScaleY`, and not on the scene's: a car drawn for 0.736 in a scene of 0.5 stands on its own wheels. Without it, the sheet is taken as drawn for the scene's camera. `SpriteSheetRegistry.artCameraOf(sheet)` reads it on any worker.
 - The normals are turned from the camera's space into the floor's with `config.camera`, whatever the `artCamera`.
-- The maps are packed into a second page, the twin page, that holds only the frames with maps (one more texture on the GPU): each frame has its own window in it, and sheets that name the same map files share one. The outline pixels a height map mixes with the background are raised to the surface they border. Its format follows the maps the sheets bring (`config.assets.twinFormat: 'auto'`, the default): 2 bytes a texel (`'normalOnly'`) where every sheet with maps brings a `normalMap` alone, with the same picture, and 4 (`'heightAndNormal'`) otherwise. `twinFormat` forces one: `'heightAndNormal'` a height and a normal a texel; `'heightOnly'` heights alone at 2 bytes a texel, the normals worked out from them in the shader (half the memory for a `heightMap` or a `reliefMap` alone, and the G-buffer about a fifth dearer; when a sheet brings a `normalMap`, or both, the page stays `'heightAndNormal'`, with a warning); `'normalOnly'` normals alone at 2 bytes a texel (when a sheet brings a `heightMap` or a `reliefMap` the page stays `'heightAndNormal'`, with a warning).
+- The maps are packed into a second page, the twin page, that holds only the frames with maps (one more texture on the GPU): each frame has its own window in it, and sheets that name the same map files share one. The outline pixels a height map mixes with the background are raised to the surface they border. Its format follows the maps the sheets bring, by itself: 2 bytes a texel where every sheet with maps brings a `normalMap` alone, with the same picture, and 4 (a height and a normal a texel) otherwise.
 - They go through the G-buffer pass, which a sheet with maps turns on. A prebaked `assets.bigAtlas` carries them (`npm run bake:atlas` writes `bigAtlas_maps.png` beside it; `assets.bigAtlas.maps` names another file).
 - `tests/bench/stressScenes/maps/makeShapes.mjs` writes a sheet and both maps from shapes it ray-traces: a model of what an exporter writes.
 
 ### The sun's shadows
 
-With `lighting.shadowsEnabled` the sun draws its casters into a shadow map, and the light pass looks each pixel up in it:
+With `lighting.shadows` the sun draws its casters into a shadow map, and the light pass looks each pixel up in it:
 
 - the sun's shadow takes out the sun alone: a lamp still lights the ground inside it;
 - it falls on what has height where that is: the shadow of a pillar climbs a crate's front and stops at its lid, if the crate is a face or has a height map;
@@ -1996,7 +1994,7 @@ static config = {
   camera: { pitch: 45 },
   lighting: {
     enabled: true,
-    shadowsEnabled: true,
+    shadows: true,
     sun: { enabled: true, shadowAlpha: 0.7 },
   },
 };
@@ -2055,7 +2053,7 @@ class Hedge extends GameObject {
 **A volume.** A house or a car seen from an angle is a volume more than a picture: say what it is, and the engine works out its shadow, for the sun and, in the shadow maps, for the lamps. It moves and turns with the entity, with no second entity, no layer and no mesh code; the volume replaces the silhouette, and a later setter that casts something else clears it.
 
 ```javascript
-static config = { lighting: { enabled: true, shadowsEnabled: true, maxVolumes: 40 } }; // the entities holding a volume at once
+static config = { lighting: { enabled: true, shadows: true, maxVolumes: 40 } }; // the entities holding a volume at once
 
 // In a house's onSpawned:
 this.shadowCaster.setBox(176, 72, 104, { offsetY: -36 }); // width, depth, height, and its centre on the entity
@@ -2070,7 +2068,7 @@ this.shadowCaster.addLevel(CABIN, 13, 27, ROOF);
 - `floorScaleY` (default `config.camera.floorScaleY`) is how tall the floor is drawn against its width: a car whose pictures flatten the floor to 0.7 says so on a floor of 0.5. The shader applies it, so a car that turns rewrites no vertex.
 - **The room**: `lighting.maxVolumes` (default 0) is how many entities hold a volume at once. Above 0 the scene gets a `volumeShadows` layer (zIndex 1.5, composed once, so two shadows that cross do not darken twice; `layers: { volumeShadows: { zIndex: 2.5 } }` moves it) and `maxVolumes × lighting.maxVolumeVerts` (16 by default) vertices of the mesh arena. A box takes 8, a body with a cabin 16, a hull as many as its corners; it is a share, so one may take more if another takes less. With 0, the scene pays nothing for volumes and a volume setter warns; when the room is full, a volume warns, a box or hull that does not fit draws nothing, and a level that does not fit leaves the volume as it was.
 - The volume takes the entity's `alpha` and `visible`, so a car that fades takes its shadow along; its `tint` does not reach it. An entity holding a volume has no mesh of its own: its `MeshRenderer`, if it has one, refuses `setMesh` and the like with a warning.
-- **What the shadow falls on.** With `lighting.shadowsEnabled` the volumes cast into the sun's shadow map (the `volumeShadows` layer then shows nothing): the shadow falls on sprites as on the floor, as high up each as it reaches (a person at its far end keeps the sun on the head), and never on the volume's own entity. Without it the shadow is that layer's alone, under the entities: the floor darkens, and a person who walks into a house's shadow stays in full sun.
+- **What the shadow falls on.** With `lighting.shadows` the volumes cast into the sun's shadow map (the `volumeShadows` layer then shows nothing): the shadow falls on sprites as on the floor, as high up each as it reaches (a person at its far end keeps the sun on the head), and never on the volume's own entity. Without it the shadow is that layer's alone, under the entities: the floor darkens, and a person who walks into a house's shadow stays in full sun.
 - A call that cannot make a volume warns once for each kind of mistake and leaves the volume as it was.
 
 **A wall.** A wall stops lamps and headlights (point and cone lights) at its outline, with any camera: top-down, from the side, oblique, or no `config.camera` at all. A scene asks for walls, and each wall is an entity with a `Collider`:
@@ -2089,7 +2087,7 @@ this.shadowCaster.opacity = 0.5;      // a paler shadow: half of what the wall s
 - Behind a wall a light's shadow keeps a third of that light: `lighting.lightBehindWalls` (0 to 1, default 0.33; 0 for shadows that keep nothing of the lamp, only the ambient and the other lights). `opacity` under 1 lets `1 - opacity` of the rest through; 0 stops nothing.
 - The wall itself, where a light reaches its edge: its own sprite is lit whole, as drawn. A wall with no sprite of its own (drawn by a `MeshRenderer`, a tilemap) stays in its own shadow.
 - `lighting.wallDepth: N` (px, default 0) lights walls the other way: the light enters every wall N px from the edge it reaches and fades out there, whatever is drawn in it (a rock lit along its rim). No sprite is then lit whole.
-- A light that stands still among walls that stand still costs little: its walls are gathered each frame, and when they are what they were the light is not swept again (`lighting.wallCache`, on by default; `false` sweeps every light every frame). A light that moves, or one with a wall moving in its reach, is swept that frame.
+- A light that stands still among walls that stand still costs little: its walls are gathered each frame, and when they are what they were the light is not swept again (always on). A light that moves, or one with a wall moving in its reach, is swept that frame.
 - A scene without `lighting.walls: true` has no walls: `setWall` warns once and changes nothing.
 
 More in "Walls: which ones stop a light", below.
@@ -2108,16 +2106,16 @@ More in "Walls: which ones stop a light", below.
 
 The old members warn once, saying what replaces them, and do nothing; `lighting.raycasted` and `lighting.maxOccluderSelfLit` are named as retired keys.
 
-A render whose json carries a floor polygon a frame around its anchor (`meta.footprints`, or `meta.light3d.footprints`) casts its solid swept north to it, each cell at its own height, as a 3D object does (light passes under a table). It is on by default; `lighting.footprintSolids: false` turns it off.
+A render whose json carries a floor polygon a frame around its anchor (`meta.footprints`, or `meta.light3d.footprints`) casts its solid swept north to it, each cell at its own height, as a 3D object does (light passes under a table). A sheet without footprints keeps its columns down to the floor; the sheet's data decides, there is no switch.
 
 ### The lamps' shadows
 
-With `lighting.shadowsEnabled` each lamp that casts gets a shadow map of its own, a square tile in an atlas, and the light pass takes out that lamp's light alone where something stands between it and the pixel: two lamps light each other's shadows, the sun's shadow does not dim a lamp, and a lamp's shadow falls on what has height.
+With `lighting.shadows` each lamp that casts gets a shadow map of its own, a square tile in an atlas, and the light pass takes out that lamp's light alone where something stands between it and the pixel: two lamps light each other's shadows, the sun's shadow does not dim a lamp, and a lamp's shadow falls on what has height.
 
 ```javascript
 static config = {
   camera: { pitch: 47 },
-  lighting: { enabled: true, shadowsEnabled: true },
+  lighting: { enabled: true, shadows: true },
 };
 
 // In a lamp's onSpawned: the bulb 75 px above the floor.
@@ -2128,7 +2126,7 @@ Object.assign(this.lightEmitter, { radius: 330, color: 0xffcf8a, elevation: 75, 
 - `lighting.lampShadowAlpha` (0 to 1, default 1) is how much of a lamp's light its shadows take out, as `sun.shadowAlpha` is for the sun: under 1 a crowd around a lamp lets some of its light through.
 - `LightEmitter.elevation` is the bulb's height, and with the caster's height it makes the shadow's length: a car under a lamp at 150 px casts a short shadow, under one at 40 px a long one. What stands higher than the bulb casts nothing for it, and a lamp at elevation 0 casts no shadows (nor takes one of the `maxShadowCastingLights`).
 - A tile spans how far the lamp's shadows reach on the floor: its `shadowRange` when that is under its radius, else its radius. Past it the lamp still lights, without shadows, which fade out over the reach's last fifth; a short `shadowRange` makes the tiles smaller and the lamp cheaper. `lampShadowTile` sets how sharp its shadows are: `'auto'` (the default) gives each lamp a tile of its own size, by its reach and `lighting.shadowResolution` (at most 2 floor px a texel at resolution 1, up to the size the widest casting lamp would take, 1024 texels a side at most, within a 4096 × 2048 map), so a short lamp costs little beside a wide one; a number (32 to 1024) fixes the texels a side of every lamp's.
-- `lighting.lampMapCache` (default `true`): a lamp that stays still draws the shadows of the volumes (`setBox`, `addLevel`, `setHull`) into its tile once and copies them each frame, until it or a volume moves; a moving lamp (a car's headlights) draws them every frame. It is used where the volumes are heavy for the tiles (a city's houses); `false` draws them every frame.
+- A lamp that stays still draws the shadows of the volumes (`setBox`, `addLevel`, `setHull`) into its tile once and copies them each frame, until it or a volume moves; a moving lamp (a car's headlights) draws them every frame. It pays where the volumes are heavy for the tiles (a city's houses); there is no switch.
 - `lighting.dither: true` adds half a step of noise to the light before it is stored (8 bits a channel), so a lamp's dim falloff on a plain dark wall does not show rings; no pixel moves more than one level, and with `pixelArt` each art pixel keeps one colour. Off by default (on an Intel HD 620 it cost about 4 % of the frames).
 - `renderer.atlasScaleMode: 'nearest'` puts each sprite on the screen's pixel grid in its vertex shader. `renderer.pixelSnapCorners` (default `true`) snaps an axis-aligned sprite's corners, so sprites laid edge to edge (a floor of tiles) never open a seam at a fractional zoom; such a sprite is then a pixel wider or narrower from place to place. `false` snaps its origin only, keeping its size on screen, which at some fractional zooms leaves a column of background between neighbours. A turned or sheared sprite snaps its origin either way.
 - `lighting.pixelArt: true` lights each world pixel whole, at its centre, and reads the sun's and the lamps' maps with one tap: in a pixel-art game the light and the shadows fall crisply on the art's pixel grid instead of smoothly at the screen's. Use it with `lighting.resolution: 1` and `renderer.atlasScaleMode: 'nearest'`.
@@ -2140,7 +2138,7 @@ Object.assign(this.lightEmitter, { radius: 330, color: 0xffcf8a, elevation: 75, 
 
 `lighting.selfShadow: true` adds the shadow a surface casts on itself and its neighbours: a face or a sprite with a height map looks towards the sun over the heights around it, and what rises above that line takes the sun out (an arm over a body, a crate's lid over its front). With shadows on it does the same towards each lamp that has a tile, where that lamp's light still counts. It reads every height around a pixel, not only its own entity's. It costs a few lookups a lit pixel that has a height, on WebGL and WebGPU.
 
-`lighting.selfShadowMarch` says how it walks towards the light, out to 28 floor px. `'steps'` (the default) reads the heights at 6 steps of 4 px from 8 px on: an edge thinner than a step can fall between two reads, the first 8 px are never read, and a lone high texel hit by a step leaves a freckle. `'dda'` reads every cell the ray crosses, in order (a world px, or a light texel where that is coarser), and two cells in a row that rise above the ray shade the pixel: the shade right next to a rise shows, thin edges are not stepped over, and a lone spike (a sprite drawn smaller than its height map has many) casts nothing. Its reads grow with `lighting.resolution`: about 9 at 0.25, 17 at 0.5 and 34 at 1, against the steps' 6, and so does its time: on a GTX 1650 the self-shadow pass (32 lamps, 1080p) took 1.96 ms with steps and 5.71 ms with the DDA at resolution 1, 0.64 and 1.15 ms at 0.5 (WebGL; WebGPU alike). It is read when the scene starts.
+`lighting.selfShadowMarch` says how it walks towards the light, out to 28 floor px. `'steps'` (the default) reads the heights at 6 steps of 4 px from 8 px on: an edge thinner than a step can fall between two reads, the first 8 px are never read, and a lone high texel hit by a step leaves a freckle. `'everyCell'` reads every cell the ray crosses, in order (a world px, or a light texel where that is coarser), and two cells in a row that rise above the ray shade the pixel: the shade right next to a rise shows, thin edges are not stepped over, and a lone spike (a sprite drawn smaller than its height map has many) casts nothing. Its reads grow with `lighting.resolution`: about 9 at 0.25, 17 at 0.5 and 34 at 1, against the steps' 6, and so does its time: on a GTX 1650 the self-shadow pass (32 lamps, 1080p) took 1.96 ms with steps and 5.71 ms with the DDA at resolution 1, 0.64 and 1.15 ms at 0.5 (WebGL; WebGPU alike). It is read when the scene starts.
 
 ### Depth that corrects the painter: `renderer.pixelDepth`
 
@@ -2215,7 +2213,7 @@ static config = {
       enabled: true,
       dayCycle: { enabled: true, dayDurationMinutes: 8 },
       skyLight: 0.4,        // the sun's share that comes from the sky, the same on every face. Default 0.4.
-      shadowAngleOffset: 0, // the sun on the camera's side: with the default a camera only ever sees walls against the light
+      shadowAngleOffset: 0, // degrees; the sun on the camera's side: with the default (180) a camera only ever sees walls against the light
       maxElevation: 60,     // degrees at noon on a day cycle. Default 90: overhead, and no wall gets any sun then.
     },
   },
@@ -2345,7 +2343,7 @@ this.lightEmitter.shadowRange = 600; // optional: walls farther than 600 px do n
 Limits:
 - A shorter `shadowRange` means a shorter neighbour list and fewer walls per light. Each light takes at most 1024 walls (a one-time warning says when that is hit).
 - `lighting.maxPolygonVertices` (default 128) is the most vertices of a light's visibility polygon. Above 512 the light pass keeps one vertex in every few.
-- At most `lighting.maxLights` lights are swept a frame (a one-time warning says when more are in view).
+- At most `lighting.maxLights` lights are swept a frame: by default (null) every light the scene holds, up to the GPU's largest texture side; with a number set, a one-time warning says when more are in view.
 
 ### Walls of compound bodies
 
@@ -2425,10 +2423,11 @@ The engine automatically handles fullscreen web game boilerplate. Keyboard liste
 
 ```javascript
 const game = new GameEngine({
-  autoResize: true,          // resize canvas on window resize
+  autoResize: true,          // resize canvas on window resize (on the container's resize when there is one)
+  container: null,           // an element or selector the canvas fills, inside a page that is not the game's (default: the window)
   preventContextMenu: true,  // block right-click context menu (default: true)
   preventDefaultKeys: true,  // preventDefault on arrows, space, tab (default: true)
-  injectStyles: true,        // inject body CSS reset: margin:0, overflow:hidden, etc. (default: true)
+  injectStyles: true,        // inject body CSS reset: margin:0, overflow:hidden, etc. (default: true; false with a container)
   presentWhenHidden: false,  // skip GPU present while the tab/window is not in front (default)
   debug: true,
 });
@@ -2469,8 +2468,8 @@ Recommended `<head>` meta tags (add these to your HTML — the engine can't inje
 - Spatial: `cellSize = 128`
 - Logic: `staggeredUpdates = false`
 - Renderer: `maxVisibleRenderables` defaults to auto (pool sum + particles/decorations/bullets/glows + Adobe piece expansion); set explicitly only to cap below that floor
-- Renderer: `indexedSprites = true`. Where pre-render y-sorts the sprites, a frame whose draw order moved sends each sprite's position and row (24 bytes) instead of everything it draws with in the new order (60); the shader reads the rest from a texture (WebGL) or a storage buffer (WebGPU). `false` sends every frame in draw order
-- Layers: `maxItems = 5000`, `resolution = 1.0`, `ySorting = false` (built-in), `blendMode = BLEND_MODES.NORMAL` (0)
+- Renderer: sprite frames are keyed and always on (no option). Each sprite's statics stay on the GPU by key (a texture on WebGL, a storage buffer on WebGPU) and a frame sends only the poses and the statics that changed; a scene whose rows pass what the GPU holds does not load, and the error says which limit to lower (`renderer.maxVisibleRenderables`, the entity pools, `decoration.maxDecorations`)
+- Layers: `maxItems = 5000`, `resolution = 1.0`, `ySort = false` (built-in), `blendMode = BLEND_MODES.NORMAL` (0)
 - Audio: `maxSlots = 128`, `mixGain = 0.5`, `masterVolume = 1.0`, one bus named `main` unless `audio.channels` says otherwise
 - Navigation: `enabled = false` by default
 - Logging: a game's `console.log` prints from every worker (`tick`, callbacks, module top level). The engine's own worker chatter stays off unless `debug.verboseWorkers: true`
@@ -2539,8 +2538,8 @@ scene.getMemoryUsageReport();  // summary + per-component allocation metadata
 - Particle and bullet pools are finite. Exhaustion warnings are one-shot per scene/init; increase `particle.maxParticles` or `bullet.maxBullets` when they appear.
 - Entity pools (`static entities`) and the joint pool are finite too. A spawn into a full pool returns `null` (a joint returns `-1`); the first one warns once per scene, from whichever thread hit it, and the rest are counted in `getPoolStats(Type).dropped`.
 - Flash pool is finite (`lighting.maxFlashes`). Flashes also compete for `lighting.maxLights`; persistent lights win when the list is capped. Short muzzle flashes should use `Flash.spawn({ castShadows: false })` so they light without point-shadow grid work.
-- Rendering caps are finite too. One-shot pre-render warnings for visible lights, shadow casters, shadow sprites, and the walls one light sweeps mean the scene is truncating work. Tune `lighting.maxLights`, `lighting.maxFlashes`, `lighting.maxShadowCastingLights`, `lighting.maxShadowsPerLight`, `lighting.maxShadowSprites`, or reduce light/wall density.
-- Tiled light culling: the light pass sorts its lights into screen tiles of `lighting.lightCullingTileSize` px (default 16, from 4 to 256, read when the scene starts), and each pixel loops over its tile's lights only. It is not a resolution: each tile lists every light that reaches it, so the picture is the same at any size and only the work changes (how sharp shadows are is `shadowResolution`, `lampShadowTile` and `shadowSamples`). Smaller tiles follow each light's reach closer, so a pixel loops over fewer lights, but the renderer worker bins and uploads more tiles each frame; bigger tiles the other way round. The engine doubles the size by itself when the grid would not fit its texture. In Predator at night (big lamps, 1080p, the light at half the canvas, a GTX 1650) 8, 16 and 32 px drew the light pass in the same time within the noise (1.08 to 1.13 ms); binning 200 lamps took 0.034, 0.023 and 0.018 ms a frame, and the tiles' texture was 308, 91 and 31 KB. Smaller tiles may pay where many small lights crowd the screen: measure it in your scene.
+- Rendering caps are finite too. One-shot pre-render warnings for visible lights, shadow casters, shadow sprites, and the walls one light sweeps mean the scene is truncating work. Tune `lighting.maxLights` (or leave it null: automatic), `lighting.maxFlashes`, `lighting.maxShadowCastingLights`, `lighting.maxShadowsPerLight`, or reduce light/wall density.
+- Tiled light culling: the light pass sorts its lights into screen tiles of 16 px, and each pixel loops over its tile's lights only. It is not a resolution: each tile lists every light that reaches it, so the picture is the same at any size and only the work changes (how sharp shadows are is `shadowResolution`, `lampShadowTile` and `shadowSamples`). The engine doubles the size by itself when the grid would not fit its texture. In Predator at night (big lamps, 1080p, the light at half the canvas, a GTX 1650) 8, 16 and 32 px drew the light pass in the same time within the noise (1.08 to 1.13 ms), so the size is fixed at 16.
 - Sound slots are finite (default 128). One-shot SFX are cheap; don't forget `stop()` on loops. A full bus drops or steals a voice on that bus; `droppedCount` counts plays that found no slot.
 - Spatial sound culls anything a full viewport-width outside the camera. Keep that in mind for ambient loops.
 - Only add `CollisionListener` / `CameraInOutListener` to entity types that actually use the callbacks or `isCollidingWith()`. Without `CollisionListener` anywhere in the scene, the engine skips the entire collision callback/query pass.

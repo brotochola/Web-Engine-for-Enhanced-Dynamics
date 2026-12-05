@@ -180,7 +180,7 @@ export function lampCode(lamp) {
  * The scene's code: its config and the sun.
  * @param {object} s the bench's settings: pitch, floorScaleY and heightScaleY (null: from the pitch), backend, depth
  *   (null|true|false), ambient, resolution, walls, sunNormalStrength, sunNormalSubtract,
- *   lampNormalStrength, lampNormalSubtract, self, sweep, maps, hour, sunHeight, sunTurn, intensity, cycle
+ *   lampNormalStrength, lampNormalSubtract, self, maps, hour, sunHeight, sunTurn, intensity, cycle
  */
 export function sceneCode(s) {
   const out = [];
@@ -195,7 +195,7 @@ export function sceneCode(s) {
   out.push(line(2, `renderer: { backend: '${s.backend}', ySort: true${depth} },`,
     s.depth === null ? 'pixel depth: on by itself (oblique, maps)' : s.depth ? 'depth corrects the painter' : 'the painter alone'));
   out.push('  lighting: {');
-  out.push(line(4, `enabled: true, shadowsEnabled: true, baseAmbient: ${num(s.ambient)},`, 'shadow maps: each takes out its own light'));
+  out.push(line(4, `enabled: true, shadows: true, baseAmbient: ${num(s.ambient)},`, 'shadow maps: each takes out its own light'));
   out.push(line(4, `resolution: ${num(s.resolution)}, shadowResolution: ${num(s.resolution)},`, 'the light pass and the shadows, × canvas'));
   if (s.walls) out.push(line(4, 'walls: true,', 'shadowCaster.setWall: walls stop the lamps'));
   // Written only where it is not the engine's default (the sun's strength 1 with 0.5 subtracted, the lamps' 1 with
@@ -207,14 +207,13 @@ export function sceneCode(s) {
     out.push(line(4, '},'));
   }
   out.push(line(4, `selfShadow: ${s.self},`, 'what has height shades itself'));
-  if (!s.sweep) out.push(line(4, 'footprintSolids: false,', 'solids as columns down to the floor'));
   out.push(line(4, 'sun: { enabled: true, shadowAlpha: 0.7 },'));
   out.push('  },');
   out.push('};');
   out.push('');
   out.push('create() {');
   if (s.sunHeight !== 90) out.push(line(2, `Sun.maxElevation = ${num(s.sunHeight, 0)};`, 'how high the sun climbs at noon'));
-  if (s.sunTurn !== 0) out.push(line(2, `Sun.shadowAngleOffset = Math.PI + ${num(s.sunTurn * Math.PI / 180, 3)};`, 'its path turned'));
+  if (s.sunTurn !== 0) out.push(line(2, `Sun.shadowAngleOffset = ${num(180 + s.sunTurn, 3)};`, 'its path turned'));
   out.push(line(2, `Sun.setTimeOfDay(${num(s.hour)});`, 'direction, height, intensity and colour'));
   if (s.intensity !== 1) out.push(line(2, `Sun.intensity *= ${num(s.intensity)};`));
   out.push('}');

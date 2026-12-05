@@ -17,7 +17,7 @@ const { Scene, GameObject, SpriteRenderer, ParticleEmitter, Camera, Decoration, 
  * `?group=` 1 (default): one group that is never born in the run (it draws no pixel, yet the batch is drawn in chunks
  * around it); 0: none (the batch draws itself, unchunked); `show`: the group's particles drawn, a red puff between the
  * rows, still. `?groupAtMs=` (default 500): when the logic worker emits the group, after the faces turned the depth
- * programs on. `?zoom=` (default 2), `?nearest=0` (a linear atlas), `?indexed=0`, `?backend=webgpu`.
+ * programs on. `?zoom=` (default 2), `?nearest=0` (a linear atlas), `?backend=webgpu`.
  */
 const P = WEED.params;
 function num(key, fallback) {
@@ -29,7 +29,6 @@ const GROUP = P?.get('group') === '0' ? 'none' : P?.get('group') === 'show' ? 's
 const GROUP_AT_MS = Math.max(0, num('groupAtMs', 500));
 const ZOOM = num('zoom', 2);
 const NEAREST = P?.get('nearest') !== '0';
-const INDEXED = P?.get('indexed') !== '0';
 const BACKEND = P?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 const W = 640;
 const H = 360;
@@ -41,7 +40,7 @@ const GROUP_Y = 185;
 const NEVER_MS = 3.6e6;
 
 export const stressSceneConfig = {
-  requested: { group: GROUP, groupAtMs: GROUP_AT_MS, zoom: ZOOM, nearest: NEAREST ? 1 : 0, indexed: INDEXED ? 1 : 0, backend: BACKEND },
+  requested: { group: GROUP, groupAtMs: GROUP_AT_MS, zoom: ZOOM, nearest: NEAREST ? 1 : 0, backend: BACKEND },
 };
 
 /** A green post: a plain sprite without maps (the vertex-depth twin's), standing on its foot. */
@@ -117,7 +116,6 @@ export class ChunkFacesScene extends Scene {
     renderer: {
       backend: BACKEND,
       ySort: true,
-      indexedSprites: INDEXED,
       atlasScaleMode: NEAREST ? 'nearest' : 'linear',
     },
     camera: { floorScaleY: GROUND, heightScaleY: HEIGHT },

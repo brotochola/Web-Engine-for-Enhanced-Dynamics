@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 
 import { TextureSource } from '../../src/vendor/pixi.min.js';
 import {
-  BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch, KEYED_LOSS_FRAMES, KEYED_PAUSE_FRAMES,
-  POSE_STATIC_FLOATS,
+  BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch, KEYED_ASK_WAIT_MAX, KEYED_ASK_WAIT_MIN, POSE_STATIC_FLOATS,
   SPLIT_POSE_FLOATS,
 } from '../../src/render/instancedSpriteBatch.js';
 import {
@@ -15,6 +14,7 @@ import {
   GPU_KEYED_CHANGED, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack,
 } from '../../src/render/gpuPackClient.js';
 import { STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW } from '../../src/render/spriteIndexed.js';
+import { packSplitRows } from '../reference/gpuPackJs.mjs';
 import { PIXI_KEYED_HEADER as H, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 
@@ -25,8 +25,8 @@ import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 // lands) are the split batch's statics at that slot, over frames whose order, rows and statics move. E-312: the emit
 // marks a key for a change after the queue frame Pixi last drew keyed (the header's DRAWN, which the batch stores; 0:
 // every key) and stores that frame in the buffer's SINCE word, so the batch draws keyed from its first frame, after a
-// gap in the queue's frames and after a frame drawn split, and never asks. Keyed frames whose updates outweigh their
-// saving pause the keyed frames for a while.
+// gap in the queue's frames and after a frame kept, and never asks while it can draw. A keyed frame stays keyed however
+// many updates it sends; one it cannot draw keyed (DX-ONEPATH step 2) keeps the frame before and asks for every row.
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
@@ -186,13 +186,19 @@ async function setup(seed) {
     },
   };
   const opts = { capacity: N, label: 'e177', useWebGpu: false, shaders, gpuPack: pack, split: true };
-  const split = new InstancedSpriteBatch({ ...opts, data: splitRows });
+  // The reference batch, without keys (its pack context only): a statics helper of its own, which the test does not watch.
+  const refStatics = { maxSize: 16384, make: (bits, width, height, label) => new TextureSource({ width, height, label }), upload() {}, scatter() {} };
+  const split = new InstancedSpriteBatch({ ...opts, data: splitRows, statics: refStatics });
   const keyedBatch = new InstancedSpriteBatch({ ...opts, data: keyedRows, statics: ops, keyed });
   for (const b of [split, keyedBatch]) {
-    for (const x of [...b._buffers, ...(b._staticBuffers || []), ...(b._slotBuffers || [])]) x.update = () => {};
+    for (const x of [...b._buffers, ...b._slotBuffers]) x.update = () => {};
   }
+  // The reference queue's split streams (refStreams), in arrays of the test's own.
+  const refPose = new Float32Array(N * SPLIT_POSE_FLOATS);
+  const refStat = new Float32Array(N * POSE_STATIC_FLOATS);
   return {
     rng, q, ref, world, dirty, texDirty, changedAt, texChangedAt, header, split, keyed: keyedBatch, tex, frame: 0,
+    refPose, refStat, refStatU32: new Uint32Array(refStat.buffer),
     rowEntity: new Int32Array(N), queued: [], unqueued: [], skipStatics: false,
   };
 }
@@ -250,8 +256,8 @@ function change(s, count, inQueue = true) {
  * flagged entity's change with the frame (the emit clears the flags), writes each sprite row from its entity, its key
  * the entity with the changed bit for a change after the frame Pixi last drew keyed (the header's DRAWN; 0: every
  * sprite), the rows without a key with statics of their own, then stores that frame in the buffer's SINCE word. E-312
- * step 2: with `s.skipStatics`, while Pixi has drawn keyed and not asked for every row's statics (FULL), an unmarked
- * row's six statics are left unwritten (scrambled here, so a read of them shows), and the buffer's COMPLETE says so.
+ * step 2: with `s.skipStatics`, while Pixi draws keyed (DRAWN not 0), an unmarked row's six statics are left unwritten
+ * (scrambled here, so a read of them shows), and the buffer's COMPLETE says so.
  * The reference queue (s.ref) gets every row's. Returns the rows whose statics must go up (the marked and the keyless).
  */
 function emit(s) {
@@ -259,7 +265,7 @@ function emit(s) {
   s.frame++;
   const drawn = Atomics.load(h, H.DRAWN);
   const since = drawn < s.frame ? drawn : 0;
-  const skip = s.skipStatics && since > 0 && Atomics.load(h, H.FULL) === 0;
+  const skip = s.skipStatics && since > 0;
   let sent = 0;
   for (let i = 0; i < N; i++) {
     const e = s.rowEntity[i];
@@ -286,18 +292,26 @@ function emit(s) {
     }
   }
   Atomics.store(h, H.SINCE0 + bufferOf(s.frame), since);
-  Atomics.store(h, H.COMPLETE0 + bufferOf(s.frame), skip ? 0 : 1);
   return sent;
 }
 
 /**
- * Uploads the queue to both batches, the keyed one told the queue frame it reads and that frame's buffer (as Pixi tells
- * it), and checks the keyed batch draws the split one's sprites: drawn keyed, each slot's pose and depth and its key's
- * texture row; drawn split, the same rows with the split program. Returns the updates the keyed batch scattered, or -1
- * for a frame it drew split.
+ * The reference queue's split streams (each sprite's pose, and its statics), as a split batch without keys packed them
+ * before DX-ONEPATH step 3: the split batch's pack context, gpuPackJs.mjs's packSplitRows (the kernel's oracle). Returns
+ * the rows.
+ */
+function refStreams(s, opts) {
+  const ctx = s.split._beginUpload(s.ref, { ...opts });
+  return ctx ? packSplitRows(s.ref, ctx, s.refPose, s.refStat, s.refStatU32, s.split.capacity) : 0;
+}
+
+/**
+ * Uploads the queue to the keyed batch, told the queue frame it reads and that frame's buffer (as Pixi tells it), and
+ * checks it draws the reference's sprites (refStreams), keyed: each slot's pose and depth and its key's texture row.
+ * Returns the updates it scattered.
  */
 function draw(s, label, opts, frame = s.frame) {
-  const n = s.split.upload(s.ref, { ...opts });
+  const n = refStreams(s, opts);
   const k = s.keyed;
   k.keyedFrame = frame;
   k.keyedBuffer = bufferOf(frame);
@@ -305,18 +319,11 @@ function draw(s, label, opts, frame = s.frame) {
   assert.equal(k.upload(s.q, { ...opts }), n, `${label}: instances`);
   assert.ok(n > 0, `${label}: the frame was drawn`);
   assert.equal(k.mesh.geometry.instanceCount, n);
-  const sp = new Uint32Array(s.split.data.buffer, s.split.data.byteOffset, n * SPLIT_POSE_FLOATS);
+  const sp = new Uint32Array(s.refPose.buffer, 0, n * SPLIT_POSE_FLOATS);
   const kp = new Uint32Array(k.data.buffer, k.data.byteOffset, n * SPLIT_POSE_FLOATS);
   for (let w = 0; w < sp.length; w++) if (sp[w] !== kp[w]) assert.fail(`${label}: pose word ${w}`);
-  const ss = s.split.staticDataU32;
-  if (k.mesh.shader !== k._indexedShader) {
-    assert.equal(k.mesh.shader, k.shader, `${label}: drawn split, with the split program`);
-    assert.ok(!k._indexedGeometries.includes(k.mesh.geometry), `${label}: and a split geometry`);
-    const ks = k.staticDataU32;
-    for (let w = 0; w < n * POSE_STATIC_FLOATS; w++) if (ks[w] !== ss[w]) assert.fail(`${label}: split static word ${w}`);
-    assert.equal(s.tex.scatters.length, scatters, `${label}: nothing scattered`);
-    return -1;
-  }
+  const ss = s.refStatU32;
+  assert.equal(k.mesh.shader, k._indexedShader, `${label}: drawn keyed`);
   assert.ok(k._indexedGeometries.includes(k.mesh.geometry), `${label}: an indexed geometry`);
   const texels = s.tex.texels;
   for (let slot = 0; slot < n; slot++) {
@@ -329,6 +336,42 @@ function draw(s, label, opts, frame = s.frame) {
   return s.tex.scatters.slice(scatters).reduce((a, c) => a + c, 0);
 }
 
+/**
+ * DX-ONEPATH step 2: uploads the queue to the keyed batch for a frame it keeps (a miss, a declined pack, a frame in flight
+ * while it waits for an all-marked frame): nothing packed or scattered, the frame before's instances, geometry and
+ * program still drawn. Returns the instances.
+ */
+function keep(s, label, opts, frame = s.frame) {
+  const k = s.keyed;
+  const geometry = k.mesh.geometry;
+  const shader = k.mesh.shader;
+  const before = geometry.instanceCount;
+  const held = k.keyedCounts.framesHeld;
+  k.keyedFrame = frame;
+  k.keyedBuffer = bufferOf(frame);
+  const scatters = s.tex.scatters.length;
+  assert.equal(k.upload(s.q, { ...opts }), before, `${label}: the frame before's instances`);
+  assert.equal(k.mesh.geometry, geometry, `${label}: its geometry`);
+  assert.equal(k.mesh.shader, shader, `${label}: its program`);
+  assert.equal(k.pieceFrameRows, -1, `${label}: kept`);
+  assert.equal(k.keyedCounts.framesHeld, held + 1, `${label}: counted`);
+  assert.equal(s.tex.scatters.length, scatters, `${label}: nothing scattered`);
+  return before;
+}
+
+/** Runs `fn` with console.warn collected; returns the warnings. */
+function warnings(fn) {
+  const said = [];
+  const warn = console.warn;
+  console.warn = (m) => said.push(String(m));
+  try {
+    fn();
+  } finally {
+    console.warn = warn;
+  }
+  return said;
+}
+
 const sortedOpts = (s) => ({
   ...NO_FILTER, space: BATCH_SPACE.WORLD, type: s.q.type, indexCount: N, depthDenom: N,
   indices: Uint32Array.from({ length: N }, (_, i) => i).sort(() => s.rng() - 0.5),
@@ -336,7 +379,8 @@ const sortedOpts = (s) => ({
 
 // E-312 (N-148's case without its resync): Pixi takes the newest queue, so it may skip queue frames. The frame it draws
 // next marks every change after the last frame it drew keyed, so it is drawn keyed, every change of the frames between
-// included; a buffer whose marks count from a frame past the texture (only a texture made anew) is drawn split.
+// included; a buffer whose marks count from a frame past the texture (only a texture made anew) keeps the frame before
+// (DX-ONEPATH step 2) and asks for every row (DRAWN 0), which the next emit marks and the batch draws keyed.
 test('a keyed batch that skips queue frames draws the next one keyed, with the changes of the frames it skipped', async () => {
   const s = await setup(148);
   const { keyed: k, header: h } = s;
@@ -355,9 +399,97 @@ test('a keyed batch that skips queue frames draws the next one keyed, with the c
   change(s, N / 20);
   emit(s);
   Atomics.store(h, H.SINCE0 + bufferOf(s.frame), k._keyDrawn + 1);
-  assert.equal(draw(s, 'marks from past the texture', sortedOpts(s)), -1, 'drawn split');
-  const next = emit(s);
-  assert.equal(draw(s, 'and keyed again', sortedOpts(s)), next);
+  keep(s, 'marks from past the texture', sortedOpts(s));
+  assert.equal(Atomics.load(h, H.DRAWN), 0, 'every row asked for');
+  assert.equal(emit(s), N, 'the next emit marks every row');
+  const answer = draw(s, 'and keyed again', sortedOpts(s));
+  // The held words still say what the texture holds: of every row marked, the changed and the keyless go up.
+  assert.ok(answer > 0 && answer < N, `drawn keyed, the changes alone sent (${answer})`);
+  assert.equal(Atomics.load(h, H.DRAWN), s.frame, 'DRAWN moves on');
+});
+
+// DX-ONEPATH step 2: the frames emitted before pre-render saw the request (frames in flight: their marks count from the
+// DRAWN before it) are kept too, though the statics hold what they count from: drawing one would move DRAWN past the
+// request. The first frame whose marks count from 0 is drawn, every slot exact.
+test('after a miss, frames in flight are kept until the all-marked frame asked for, which is drawn', async () => {
+  const s = await setup(313);
+  const { keyed: k, header: h } = s;
+  assignKeys(s);
+  emit(s);
+  draw(s, 'first frame', sortedOpts(s));
+  change(s, N / 20);
+  emit(s);
+  draw(s, 'second frame', sortedOpts(s));
+  const drawnBefore = Atomics.load(h, H.DRAWN);
+  // Frame 3 misses (its marks count from past the texture); frame 4 is emitted before Pixi takes frame 3, marked since
+  // frame 2 as DRAWN said then.
+  change(s, N / 20);
+  emit(s);
+  const miss = s.frame;
+  Atomics.store(h, H.SINCE0 + bufferOf(miss), k._keyDrawn + 1);
+  change(s, N / 20);
+  emit(s);
+  assert.equal(Atomics.load(h, H.SINCE0 + bufferOf(s.frame)), drawnBefore, 'frame 4 marked since frame 2');
+  keep(s, 'the miss', sortedOpts(s), miss);
+  assert.equal(Atomics.load(h, H.DRAWN), 0, 'every row asked for');
+  keep(s, 'a frame in flight', sortedOpts(s));
+  assert.equal(Atomics.load(h, H.DRAWN), 0, 'still asked for');
+  assert.equal(k.keyedCounts.allMarkedAsks, 1, 'asked once');
+  // Frame 5: every row marked; drawn keyed, the changes of frames 3 to 5 in it.
+  change(s, N / 20);
+  assert.equal(emit(s), N);
+  assert.ok(draw(s, 'the frame asked for', sortedOpts(s)) > 0);
+  assert.equal(Atomics.load(h, H.DRAWN), s.frame);
+  change(s, N / 20);
+  emit(s);
+  assert.ok(draw(s, 'and the next', sortedOpts(s)) < N, 'marks since frame 5');
+  assert.equal(k.keyedCounts.framesHeld, 2);
+});
+
+// DX-ONEPATH step 2: a pack the kernel declines (here a queue without its key column, which no scene loaded right has) is
+// said once, with the frame's counts, and kept; while it lasts the batch asks for an all-marked frame once, then again
+// only after KEYED_ASK_WAIT_MIN kept frames, then twice as many: never a request a frame for good.
+test('a declined pack is said once and kept, and the asks for every row are spaced out while it lasts', async () => {
+  const s = await setup(314);
+  const { keyed: k, header: h } = s;
+  assignKeys(s);
+  emit(s);
+  draw(s, 'first frame', sortedOpts(s));
+  const drawnBefore = Atomics.load(h, H.DRAWN);
+  const key = s.q.key;
+  const asks = [];
+  const said = warnings(() => {
+    for (let f = 0; f < 3 * KEYED_ASK_WAIT_MIN + 4; f++) {
+      emit(s);
+      s.q.key = null;
+      keep(s, `declined frame ${f}`, sortedOpts(s));
+      s.q.key = key;
+      if (Atomics.load(h, H.DRAWN) === 0) asks.push(f);
+    }
+  });
+  assert.equal(said.length, 1, 'said once');
+  assert.match(said[0], /declined a frame of 2500 rows/);
+  assert.match(said[0], /key column missing/);
+  // Frame 0 asks; frame 1 (every row marked) declines too: a wait of KEYED_ASK_WAIT_MIN frames, DRAWN put back, and the
+  // last of them asks again; its answer declined, a wait twice as long.
+  const W = KEYED_ASK_WAIT_MIN;
+  assert.deepEqual(asks, [0, 1 + W, 2 + W + 2 * W], 'the frames that asked');
+  assert.equal(k.keyedCounts.allMarkedAsks, 3);
+  assert.equal(Atomics.load(h, H.DRAWN), drawnBefore, 'waiting, pre-render marks from the last frame drawn');
+  assert.ok(KEYED_ASK_WAIT_MAX >= 4 * W);
+  // The key column back: the next ask's answer (after a wait of four times the first) is drawn keyed, exact.
+  let drawnAt = -1;
+  for (let f = 0; f <= 4 * W + 2 && drawnAt < 0; f++) {
+    emit(s);
+    if (Atomics.load(h, H.SINCE0 + bufferOf(s.frame)) === 0 && Atomics.load(h, H.DRAWN) === 0) {
+      assert.ok(draw(s, 'the answer', sortedOpts(s)) > 0);
+      drawnAt = f;
+    } else {
+      keep(s, `waiting ${f}`, sortedOpts(s));
+    }
+  }
+  assert.equal(drawnAt, 4 * W, 'drawn keyed again the frame after the ask');
+  assert.equal(Atomics.load(h, H.DRAWN), s.frame);
 });
 
 test('a keyed batch draws a split batch\'s sprites, the statics the emit marks changed scattered by key', async () => {
@@ -398,115 +530,74 @@ test('a keyed batch draws a split batch\'s sprites, the statics the emit marks c
   const queueOrder = emit(s);
   assert.equal(draw(s, 'queue order', { ...NO_FILTER, space: BATCH_SPACE.WORLD, type: s.q.type, depthDenom: N }), queueOrder);
   assert.deepEqual(tex.uploads, [], 'the texture takes scatters only');
-  // A queue without the key column: drawn split. The next frame is drawn keyed with the changes of both (E-312).
+  // A queue without the key column: the frame before stays (DX-ONEPATH step 2: never split), every row asked for. The
+  // next frame marks every row and is drawn keyed: the changes of both frames go up, no more (the held words).
   change(s, N / 20);
   emit(s);
   const key = s.q.key;
   s.q.key = null;
-  assert.equal(draw(s, 'no key column', sortedOpts(s)), -1, 'a frame without keys is drawn split');
+  const said = warnings(() => keep(s, 'no key column', sortedOpts(s)));
+  assert.equal(said.length, 1, 'the declined pack said');
   s.q.key = key;
+  assert.equal(Atomics.load(h, H.DRAWN), 0, 'every row asked for');
   change(s, N / 20);
-  const both = emit(s);
-  assert.ok(both > keyless + N / 20, `two frames' changes (${both})`);
-  assert.equal(draw(s, 'after a frame drawn split', sortedOpts(s)), both, 'drawn keyed');
+  assert.equal(emit(s), N, 'every row marked');
+  const both = draw(s, 'after a frame kept', sortedOpts(s));
+  assert.ok(both > keyless + N / 20 && both <= keyless + N / 10, `drawn keyed, two frames' changes sent (${both})`);
   assert.equal(Atomics.load(h, H.DRAWN), s.frame);
 });
 
-test('keyed frames whose updates outweigh what they save pause, drawn split, then go on keyed without asking', async () => {
+// DX-ONEPATH step 2: the loss check that paused such frames (drawn split for 30 s) is gone.
+test('keyed frames whose updates outweigh what a split frame would send stay keyed', async () => {
   const s = await setup(179);
   const h = s.header;
-  // Every row without a key (a LiquidFun scene's sprites, say): a keyed frame sends them all, 64 bytes a row against
-  // the 36 it saves.
+  // Every row without a key (a LiquidFun scene's sprites, say): a keyed frame sends them all, an update of 64 bytes a row
+  // against the 40 bytes of statics a split frame sends a row.
   s.q.type.fill(1);
   assignKeys(s);
-  for (let f = 0; f < KEYED_LOSS_FRAMES; f++) {
+  for (let f = 0; f < 40; f++) {
     emit(s);
-    assert.equal(draw(s, `losing frame ${f}`, sortedOpts(s)), N, 'drawn keyed, every row sent');
+    assert.equal(draw(s, `frame ${f}`, sortedOpts(s)), N, `frame ${f}: drawn keyed, every row sent`);
+    assert.equal(Atomics.load(h, H.DRAWN), s.frame, `frame ${f}: DRAWN moves on`);
   }
-  // The pause: drawn split, nothing asked.
-  const opts = sortedOpts(s);
-  const k = s.keyed;
-  for (let f = 0; f < KEYED_PAUSE_FRAMES; f++) {
-    emit(s);
-    k.keyedFrame = s.frame;
-    k.keyedBuffer = bufferOf(s.frame);
-    assert.equal(k.upload(s.q, { ...opts }), N);
-    if (k.mesh.shader !== k.shader) assert.fail(`pause frame ${f}: drawn keyed`);
-  }
-  const drawnBefore = Atomics.load(h, H.DRAWN);
-  assert.ok(drawnBefore > 0 && drawnBefore < s.frame, 'the pause drew nothing keyed');
-  emit(s);
-  assert.equal(draw(s, 'after the pause', sortedOpts(s)), N, 'keyed again at once');
 });
 
-// E-312 step 2: while the batch draws keyed, pre-render leaves an unmarked row's statics unwritten. A pause asks for
-// every row's (FULL) and draws split only from a buffer that holds them (COMPLETE): the buffers emitted before
-// pre-render saw the request are drawn keyed (from the texture, still exact); after the pause, keyed frames clear it.
-test('E-312 step 2: a pause draws keyed from a buffer that skipped statics, split once they are all there', async () => {
+// E-312 step 2: while the batch draws keyed, pre-render leaves an unmarked row's statics unwritten. Frames that send
+// many updates stay keyed from such buffers (DX-ONEPATH step 2: the loss check's pause, which drew split from a buffer
+// that held every row's statics, is gone), and exact: the rows left unmarked are never read.
+test('E-312 step 2: frames that send many updates stay keyed, exact, from buffers that skipped statics', async () => {
   const s = await setup(312);
   const h = s.header;
   s.skipStatics = true;
   assignKeys(s);
   emit(s);
-  assert.equal(Atomics.load(h, H.COMPLETE0 + bufferOf(s.frame)), 1, 'the first emit marks and writes every row');
   assert.equal(draw(s, 'first frame', sortedOpts(s)), N);
   change(s, N / 50);
   emit(s);
-  assert.equal(Atomics.load(h, H.COMPLETE0 + bufferOf(s.frame)), 0, 'unmarked rows skipped');
   assert.ok(draw(s, 'a frame that skipped', sortedOpts(s)) >= 0, 'drawn keyed');
-  // Frames that lose: every row a particle (no key, statics sent) pauses the keyed frames.
-  const types = Uint8Array.from(s.q.type);
-  const entities = Int32Array.from(s.rowEntity);
-  s.q.type.fill(1);
-  s.rowEntity.fill(-1);
-  for (let f = 0; f < KEYED_LOSS_FRAMES; f++) {
+  // Most sprites change every frame, and the rows without a key go every frame: far more updates than a split frame's
+  // statics would weigh, from buffers whose unmarked rows hold scrambled statics.
+  for (let f = 0; f < 20; f++) {
+    change(s, N);
     emit(s);
-    assert.equal(draw(s, `losing frame ${f}`, sortedOpts(s)), N, 'drawn keyed, every row sent');
+    assert.ok(draw(s, `busy frame ${f}`, sortedOpts(s)) > N / 2, `busy frame ${f}: drawn keyed, most rows sent`);
   }
-  assert.equal(Atomics.load(h, H.FULL), 1, 'the pause asks for every row\'s statics');
-  s.q.type.set(types);
-  s.rowEntity.set(entities);
-  // A buffer emitted before pre-render saw the request (skipped statics): drawn keyed, exact.
-  s.skipStatics = false;
-  emit(s);
-  s.skipStatics = true;
-  Atomics.store(h, H.COMPLETE0 + bufferOf(s.frame), 0);
-  for (let i = 0; i < N; i++) {
-    if (s.rowEntity[i] >= 0 && (s.q.key[i] >>> 31) === 0) for (const c of SKIPPED_COLUMNS) s.q[c][i] = c === 'tint' ? 1 : -1;
-  }
-  assert.ok(draw(s, 'paused, from a buffer that skipped', sortedOpts(s)) >= 0, 'drawn keyed during the pause');
-  // Buffers emitted with the request: every row's statics, drawn split.
-  for (let f = 0; f < 3; f++) {
-    change(s, N / 50);
-    emit(s);
-    assert.equal(Atomics.load(h, H.COMPLETE0 + bufferOf(s.frame)), 1, 'pre-render answers with every row');
-    assert.equal(draw(s, `paused frame ${f}`, sortedOpts(s)), -1, 'drawn split');
-  }
-  // The pause's end: keyed again at once, the request cleared, and unmarked rows skipped again.
-  s.keyed._keyPause = 1;
-  emit(s);
-  assert.equal(draw(s, 'the pause\'s last frame', sortedOpts(s)), -1);
-  assert.equal(Atomics.load(h, H.FULL), 1);
-  change(s, N / 50);
-  emit(s);
-  assert.ok(draw(s, 'after the pause', sortedOpts(s)) >= 0, 'keyed again');
-  assert.equal(Atomics.load(h, H.FULL), 0, 'the request cleared');
-  change(s, N / 50);
-  emit(s);
-  assert.equal(Atomics.load(h, H.COMPLETE0 + bufferOf(s.frame)), 0, 'unmarked rows skipped again');
-  assert.ok(draw(s, 'skipping again', sortedOpts(s)) >= 0, 'drawn keyed');
-  // A frame the kernel cannot pack keyed (no key column) asks for every row's statics too.
+  // A frame the kernel cannot pack keyed (no key column) keeps the frame before and asks for every row (DRAWN 0): the
+  // next emit marks and writes every row (it skips none: its marks count from no frame), drawn keyed; then the emit
+  // skips unmarked rows again.
   const key = s.q.key;
   emit(s);
-  Atomics.store(h, H.COMPLETE0 + bufferOf(s.frame), 1);
-  for (let i = 0; i < N; i++) {
-    const e = s.rowEntity[i];
-    if (e >= 0) for (const c of SKIPPED_COLUMNS) s.q[c][i] = s.world[c][e];
-  }
   s.q.key = null;
-  assert.equal(draw(s, 'no key column', sortedOpts(s)), -1, 'drawn split');
+  warnings(() => keep(s, 'no key column', sortedOpts(s)));
   s.q.key = key;
-  assert.equal(Atomics.load(h, H.FULL), 1, 'and every row\'s statics asked for');
+  assert.equal(Atomics.load(h, H.DRAWN), 0, 'every row asked for');
+  change(s, N / 50);
+  assert.equal(emit(s), N, 'every row marked');
+  assert.ok(draw(s, 'the frame asked for', sortedOpts(s)) > 0, 'drawn keyed');
+  assert.equal(Atomics.load(h, H.DRAWN), s.frame, 'DRAWN moves on');
+  change(s, N / 50);
+  emit(s);
+  assert.ok(draw(s, 'skipping again', sortedOpts(s)) > 0, 'drawn keyed');
 });
 
 // E-191: with keyed shadows on, a keyed frame also carries each draw slot's shadow terms (its queue row's, in draw order),
@@ -532,27 +623,35 @@ test('keyed frames send a texture-only change as a texture update, and draw the 
   }
 });
 
-// E-191 step 2: once its caller draws keyed caster rows (keyedCasters), each keyed frame stores its queue frame in the
-// header's LIVE word, and a frame drawn split stores nothing; the programs for those rows read the statics texture, and a
-// batch commits such rows through its ring with their own attributes (a stamp row's light too).
-test('keyed casters: a keyed frame stores its queue frame in LIVE, and the caster rows go up with their own attributes', async () => {
+// E-191 step 2, DX-ONEPATH step 2: its caller registers keyed caster rows once (registerKeyedCasters: the shadow maps, at
+// load), the header's LIVE word says so, and no frame changes it: drawn, or kept from before through a stretch longer
+// than the two frames the word was once read within (a miss, then the frames until the one asked for), so pre-render's
+// casters stay keyed rows. The programs for those rows read the statics texture, and a batch commits such rows through its
+// ring with their own attributes (a stamp row's light too).
+test('keyed casters: registered once in LIVE, which drawn and kept frames leave set; the caster rows go up with their own attributes', async () => {
   const s = await setup(192);
   const { keyed: k, header: h } = s;
   assignKeys(s);
   emit(s);
   assert.equal(draw(s, 'first frame', sortedOpts(s)), N);
   assert.equal(Atomics.load(h, H.LIVE), 0, 'no word before the caller draws keyed caster rows');
-  k.keyedCasters = true;
+  assert.equal(s.split.registerKeyedCasters(), false, 'a batch not keyed registers nothing');
+  assert.equal(Atomics.load(h, H.LIVE), 0);
+  assert.equal(k.registerKeyedCasters(), true);
+  assert.equal(Atomics.load(h, H.LIVE), 1, 'registered');
   emit(s);
   draw(s, 'keyed', sortedOpts(s));
-  assert.equal(Atomics.load(h, H.LIVE), s.frame, 'the queue frame the texture now holds');
-  emit(s);
+  assert.equal(Atomics.load(h, H.LIVE), 1, 'a frame drawn leaves it');
+  // A pack the kernel declines (no key column), then the frame asked for declined too and the wait after it: kept.
   const key = s.q.key;
-  s.q.key = null;
-  k.keyedFrame = s.frame;
-  k.upload(s.q, sortedOpts(s));
-  s.q.key = key;
-  assert.equal(Atomics.load(h, H.LIVE), s.frame - 1, 'a frame drawn split stores nothing');
+  for (let f = 0; f < 4; f++) {
+    emit(s);
+    s.q.key = null;
+    warnings(() => keep(s, `kept frame ${f}`, sortedOpts(s)));
+    s.q.key = key;
+    assert.equal(Atomics.load(h, H.LIVE), 1, `kept frame ${f}: still registered`);
+  }
+  assert.ok(k.keyedCounts.framesHeld >= 4, 'four frames kept in a row');
 
   const rows = new Float32Array(5 * GPU_KEYED_STAMP_FLOATS).map((_, i) => i + 0.25);
   const g = s.split.commitKeyedCasterRows(rows, 5, GPU_KEYED_STAMP_FLOATS);

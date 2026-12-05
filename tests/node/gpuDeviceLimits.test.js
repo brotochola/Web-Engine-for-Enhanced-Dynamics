@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { requestWeedGpu } from '../../src/render/webgpu/requestGpuDevice.js';
 
 // N-464: the engine's WebGPU device (requestWeedGpu, which the Pixi worker hands Pixi) asks the adapter's own buffer limits
-// as well as its sampler ones: without them a device keeps WebGPU's defaults (256 MiB a buffer, 128 MiB a storage binding),
+// and its largest 2D texture side (R-2221: a 16384 atlas lost a device kept at 8192) as well as its sampler ones: without them a device keeps WebGPU's defaults (256 MiB a buffer, 128 MiB a storage binding),
 // whatever the GPU holds. Never more than the adapter offers: each limit asked is the adapter's value, and one the adapter
 // does not report is not asked.
 
@@ -46,13 +46,14 @@ async function withNavigatorGpu(gpu, fn) {
   }
 }
 
-test('the device asks the adapter\'s buffer size and storage binding size, as the adapter offers them', async () => {
+test('the device asks the adapter\'s buffer size, storage binding size and 2D texture side, as the adapter offers them', async () => {
   // A desktop GPU's adapter in Chrome: far over the defaults.
   const limits = {
     maxSampledTexturesPerShaderStage: 48,
     maxSamplersPerShaderStage: 48,
     maxBufferSize: 4096 * MIB,
     maxStorageBufferBindingSize: 2048 * MIB - 4,
+    maxTextureDimension2D: 16384,
     maxComputeWorkgroupSizeX: 1024,
   };
   const { gpu, asked } = fakeGpu(limits);
@@ -63,13 +64,14 @@ test('the device asks the adapter\'s buffer size and storage binding size, as th
     maxSamplersPerShaderStage: 48,
     maxBufferSize: 4096 * MIB,
     maxStorageBufferBindingSize: 2048 * MIB - 4,
-  }, 'the four, each the adapter\'s, and no other');
+    maxTextureDimension2D: 16384,
+  }, 'the five, each the adapter\'s, and no other');
   // What the Pixi worker reads for the indexed sprites' statics (pixiWorker: the entities batch's maxStorageBytes).
   assert.equal(weed.device.limits.maxStorageBufferBindingSize, 2048 * MIB - 4);
 });
 
 test('an adapter at the defaults is asked the defaults; a limit it does not report is not asked', async () => {
-  const defaults = { maxSampledTexturesPerShaderStage: 16, maxSamplersPerShaderStage: 16, maxBufferSize: 256 * MIB, maxStorageBufferBindingSize: 128 * MIB };
+  const defaults = { maxSampledTexturesPerShaderStage: 16, maxSamplersPerShaderStage: 16, maxBufferSize: 256 * MIB, maxStorageBufferBindingSize: 128 * MIB, maxTextureDimension2D: 8192 };
   const a = fakeGpu(defaults);
   await withNavigatorGpu(a.gpu, () => requestWeedGpu());
   assert.deepEqual(a.asked[0].requiredLimits, defaults);

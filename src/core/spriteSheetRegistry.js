@@ -5,6 +5,7 @@
 import { resolveHeightScaleY } from '../util/cameraView.js';
 import { drawBuiltinTextures } from './atlas/atlasBuiltins.js';
 import { debugWorkerLog } from '../util/debugLog.js';
+import { assertAtlasFrameIds } from './atlas/frameIds.js';
 import { MaxRectsPacker } from './atlas/maxRectsPacker.js';
 import {
   buildBigAtlas, getTrimBoundsInPixels, loadImage, loadSpritesheet, markFrameTexels, orderAtlasByDeclaration, paintMapsPage,
@@ -137,6 +138,9 @@ class SpriteSheetRegistry {
 
     this.spritesheets.set(name, metadata);
     this._frameCounts = NO_FRAME_COUNTS;
+
+    // The global frame id is 16 bits: an atlas of more frames does not load (it would wrap, and a sprite draw another's frame).
+    if (name === 'bigAtlas') assertAtlasFrameIds(jsonData);
 
     // Auto-register spritesheet ID for per-instance switching
     this.registerSpritesheetId(name);
@@ -731,8 +735,8 @@ class SpriteSheetRegistry {
   }
 
   /** atlasBuild.js twinFormatFor (tests). */
-  static _twinFormatFor(asked, imagesToPack) {
-    return twinFormatFor(asked, imagesToPack);
+  static _twinFormatFor(imagesToPack) {
+    return twinFormatFor(imagesToPack);
   }
 
   /** atlasBuild.js markFrameTexels (tests). */

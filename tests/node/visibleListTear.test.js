@@ -89,7 +89,7 @@ function writerBuffers(scene, kind) {
 async function bootReader(scene, kind, n) {
   const b = scene.buffers;
   Layer.reset();
-  Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: { ySorting: false }, lighting: {} }, true);
+  Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: { ySort: false }, lighting: {} }, true);
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   const Component = componentOf(kind);
   await quietly(() =>
@@ -220,7 +220,7 @@ test('pre-render collects one whole particle list while the particle worker writ
   // Particles that stand still: nothing integrates them, and the list kernel lists them against the camera. Each on
   // the entities layer, as an emit puts it (the collect skips a particle on none), in the reader's layer setup.
   Layer.reset();
-  Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: { ySorting: false }, lighting: {} }, true);
+  Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: { ySort: false }, lighting: {} }, true);
   const entities = Layer.entitiesMask();
   for (let k = 0; k < N; k++) {
     ParticleComponent.active[k] = 1;

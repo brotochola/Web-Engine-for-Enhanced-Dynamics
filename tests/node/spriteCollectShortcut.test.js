@@ -38,6 +38,7 @@ function setup(pre) {
   pre.canvasWidth = 1280;
   pre.canvasHeight = 720;
   pre.cullingRatio = 0.05;
+  pre._skipCullMode = 1;
   pre.skipCull = true;
   pre._frameCameraZoom = 1;
   pre._frameCameraX = 640;

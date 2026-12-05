@@ -320,8 +320,8 @@ There is no separate shadow queue. A sprite casts a shadow when its main-queue r
 
 | Property   | Value                                                        |
 | ---------- | ------------------------------------------------------------ |
-| **Size**   | `(2 + maxLights * 2)` bytes                                  |
-| **Layout** | `[count: Uint16, lightIdx0: Uint16, lightIdx1: Uint16, ...]` |
+| **Size**   | `(4 + maxLights * 4)` bytes                                  |
+| **Layout** | `[count: Uint32, lightIdx0: Uint32, lightIdx1: Uint32, ...]` |
 
 | Writer            | Reader      |
 | ----------------- | ----------- |
@@ -346,7 +346,7 @@ One SAB, allocated during `Layer.initializeFromConfig()`. Holds properties for u
 | `zIndex`             | Float32 | MAX_LAYERS | Display order (lower = further back)        |
 | `blendModeId`        | Uint8   | MAX_LAYERS | 0=normal, 1=add, 2=multiply, 3=screen       |
 | `hasShader`          | Uint8   | MAX_LAYERS | 1 if layer has a custom fragment shader     |
-| `ySorting`           | Uint8   | MAX_LAYERS | 1 if Y-sort is enabled for this layer       |
+| `ySort`           | Uint8   | MAX_LAYERS | 1 if Y-sort is enabled for this layer       |
 | _(4-byte align pad)_ |         |            |                                             |
 | `resolution`         | Float32 | MAX_LAYERS | RT resolution multiplier (default 1.0)      |
 | `alpha`              | Float32 | MAX_LAYERS | Layer opacity 0..1 (**mutable** after init) |

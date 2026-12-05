@@ -235,7 +235,7 @@ export class VolumeStressScene extends Scene {
       baseAmbient: 0.3,
       maxLights: Math.max(10, LIGHTS),
       ...(API === 'volume' ? { maxVolumes: N + CARS, maxVolumeVerts: 20 } : {}),
-      sun: { enabled: true, startHour: HOUR, shadowAlpha: 0.6, dayCycle: { enabled: DAY_MINUTES > 0, speed: 1, dayDurationMinutes: DAY_MINUTES || 1 } },
+      sun: { enabled: true, startHour: HOUR, shadowAlpha: 0.6, dayCycle: { enabled: DAY_MINUTES > 0, dayDurationMinutes: DAY_MINUTES || 1 } },
     },
   };
 

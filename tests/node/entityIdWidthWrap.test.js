@@ -73,7 +73,7 @@ function makeValidationScene(totalEntityCount, entityIdWidth, extra = {}) {
         rowsPerBlock: 1,
         numberOfSpatialWorkers: 0,
       },
-      lighting: { enabled: false, maxLights: 0, shadowsEnabled: false },
+      lighting: { enabled: false, maxLights: 0, shadows: false },
       logic: { staggeredUpdates: false },
       debug: { maxDebugDrawEntries: 1 },
       navigation: { enabled: false },

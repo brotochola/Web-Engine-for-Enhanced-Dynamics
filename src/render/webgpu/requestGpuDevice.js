@@ -14,12 +14,15 @@ const EXTRA_FEATURES = [
 
 /**
  * N-464: the limits the device asks, each at the adapter's own value (never more than it offers; one it does not report
- * is not asked): the samplers' two, and the buffers' size and storage binding size, which a device otherwise keeps at
- * WebGPU's defaults (256 MiB and 128 MiB) whatever the GPU holds. The buffers' two bound the indexed sprites' statics (a
+ * is not asked): the samplers' two, the buffers' size and storage binding size, which a device otherwise keeps at
+ * WebGPU's defaults (256 MiB and 128 MiB) whatever the GPU holds, and the largest 2D texture side (default 8192: a
+ * 16384 atlas lost the device, R-2221). The buffers' two bound the indexed sprites' statics (a
  * storage buffer the entities batch checks against device.limits.maxStorageBufferBindingSize), a compute layer's storage
  * buffers and every vertex buffer. Pixi's own requestDevice asks them too after 8.23 (upstream 8ee5e44).
  */
-const ADAPTER_LIMITS = ['maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage', 'maxBufferSize', 'maxStorageBufferBindingSize'];
+const ADAPTER_LIMITS = [
+  'maxSampledTexturesPerShaderStage', 'maxSamplersPerShaderStage', 'maxBufferSize', 'maxStorageBufferBindingSize', 'maxTextureDimension2D',
+];
 
 /** The device's requiredLimits: each of ADAPTER_LIMITS the adapter's limits report, at its value. */
 function requiredLimitsOf(limits) {

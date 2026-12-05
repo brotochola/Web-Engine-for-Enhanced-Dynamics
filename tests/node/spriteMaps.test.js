@@ -297,75 +297,29 @@ test('a sheet drawn for another camera has its heights scaled to the scene\'s, i
   assert.equal(SpriteSheetRegistry.artCameraOf('nothing-here'), null);
 });
 
-// E-497: the twin page's format (assets.twinFormat). heightOnly keeps heights alone (2 bytes a texel, code + 1 marks a
-// map, so a height-0 opaque pixel counts), and reads back heightAndNormal's heights and presence at full resolution, as
-// the shaders do. The half-resolution normals' format ('heightAndHalfNormal', the old 'C') is gone: an unknown value.
-test('the twin page in heightOnly reads back the same heights and keeps no normals; heightAndHalfNormal is an unknown format', async () => {
-  const { twinPageInFormat, twinPageTexel, twinTexels } = await import('../../src/render/spriteMaps.js');
-  const { setTwinFormat, twinFormat, twinGlsl, twinWgsl, withTwinGlsl } = await import('../../src/render/twinTexel.js');
-  // A 6 x 4 page: a 4 x 4 frame at (2, 0), heights 0..15 px, its normals tilting right with x; nothing in columns 0-1.
-  const W = 6;
-  const H = 4;
-  const frame = twinTexels(
-    Float32Array.from({ length: 16 }, (_, i) => i),
-    Float32Array.from({ length: 48 }, (_, i) => [((i / 3) | 0) % 4 * 0.2, 0, 1][i % 3]),
-    new Uint8Array(16).fill(1), 4, 4,
-  );
-  const page = new Uint8ClampedArray(W * H * 4);
-  for (let y = 0; y < 4; y++) page.set(frame.subarray(y * 16, (y + 1) * 16), (y * W + 2) * 4);
-  const a = (x, y) => twinPageTexel(page, W, H, x, y, 'heightAndNormal');
-  for (const format of ['heightOnly']) {
-    const p = twinPageInFormat(page, W, H, format);
-    assert.equal(p.width, W / 2);
-    assert.equal(p.height, H);
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) {
-        const got = twinPageTexel(p.texels, p.width, p.height, x, y, format);
-        assert.equal(got.present, a(x, y).present, `${format} ${x},${y}`);
-        assert.equal(got.z, a(x, y).z, `${format} ${x},${y}: the height`);
-      }
-    }
-    assert.ok(twinPageTexel(p.texels, p.width, p.height, 2, 0, format).present, 'a height-0 pixel still holds a map');
-  }
-  assert.equal(twinPageTexel(twinPageInFormat(page, W, H, 'heightOnly').texels, W / 2, H, 4, 2, 'heightOnly').normal, null, 'heightOnly keeps none');
-  // The shaders read each format; the readers' programs take the worker's (setTwinFormat).
-  assert.match(twinGlsl('heightOnly'), /const bool TWIN_NORMALS = false;/);
-  assert.match(twinGlsl('heightOnly'), /texelFetch\(uMaps, ivec2\(c\.x >> 1, c\.y\), 0\)/);
-  assert.match(twinWgsl('heightOnly'), /const TWIN_NORMALS: bool = false;/);
+// E-497: the twin page's format the readers' programs are made for (setTwinFormat). heightAndNormal and normalOnly are the
+// two there are; 'heightOnly' (heights alone) and 'heightAndHalfNormal' went, an atlas baked with one reads as heightAndNormal.
+test('the readers\' format is heightAndNormal or normalOnly; any other value, an old bake\'s included, reads as heightAndNormal', async () => {
+  const { setTwinFormat, twinFormat, twinGlsl, withTwinGlsl } = await import('../../src/render/twinTexel.js');
   assert.equal(twinFormat(), 'heightAndNormal');
   try {
-    setTwinFormat('heightOnly');
-    assert.match(withTwinGlsl('// weed:twin\n'), /E-497: format heightOnly/);
-    setTwinFormat('heightAndHalfNormal');
-    assert.equal(twinFormat(), 'heightAndNormal', 'the format gone (an atlas baked with it) reads as heightAndNormal');
-    setTwinFormat('C');
-    assert.equal(twinFormat(), 'heightAndNormal', 'an unknown format (an old letter too) reads as heightAndNormal');
+    setTwinFormat('normalOnly');
+    assert.equal(twinFormat(), 'normalOnly');
+    assert.match(withTwinGlsl('// weed:twin\n'), /format normalOnly/);
+    for (const gone of ['heightOnly', 'heightAndHalfNormal', 'C', undefined]) {
+      setTwinFormat(gone);
+      assert.equal(twinFormat(), 'heightAndNormal', String(gone));
+    }
   } finally {
     setTwinFormat('heightAndNormal');
   }
-  // heightOnly where a sheet brings a normal map, or no format (an old letter): heightAndNormal, said once each.
-  const warn = console.warn;
-  const said = [];
-  console.warn = (t) => said.push(t);
-  try {
-    assert.equal(SpriteSheetRegistry._twinFormatFor('heightOnly', [{ maps: { normalImg: {} } }]), 'heightAndNormal');
-    assert.equal(SpriteSheetRegistry._twinFormatFor('heightOnly', [{ maps: { heightImg: {} } }]), 'heightOnly');
-    assert.equal(SpriteSheetRegistry._twinFormatFor('Q', []), 'heightAndNormal');
-    assert.equal(SpriteSheetRegistry._twinFormatFor('B', [{ maps: { heightImg: {} } }]), 'heightAndNormal', 'no old letters');
-    assert.equal(SpriteSheetRegistry._twinFormatFor('heightAndHalfNormal', [{ maps: { heightImg: {} } }]), 'heightAndNormal',
-      'nor the half-resolution normals\' format');
-  } finally {
-    console.warn = warn;
-  }
-  assert.equal(said.length, 4);
-  assert.match(said[2], /assets\.twinFormat is one of 'auto', 'heightAndNormal', 'heightOnly', 'normalOnly', not "B"/);
-  assert.match(said[3], /assets\.twinFormat is one of 'auto', 'heightAndNormal', 'heightOnly', 'normalOnly', not "heightAndHalfNormal": the twin page is 'heightAndNormal'/);
+  assert.doesNotMatch(twinGlsl('heightAndNormal'), /TWIN_NORMALS/);
 });
 
 // E-519: a normal map alone packed in 2 bytes a texel (normalOnly): the same presence and normals as heightAndNormal, no
 // height (heightAndNormal keeps none for it either). heightOnly takes one map that is heights (a height or a relief map)
 // and normalOnly one normal map; any sheet with more keeps heightAndNormal.
-test('the twin page in normalOnly reads back heightAndNormal\'s normals and presence, no heights; heightOnly and normalOnly only where the maps fit', async () => {
+test('the twin page in normalOnly reads back heightAndNormal\'s normals and presence, no heights; the format is normalOnly only where every sheet with maps brings a normal map alone', async () => {
   const { twinPageInFormat, twinPageTexel, twinTexels } = await import('../../src/render/spriteMaps.js');
   const { twinGlsl, twinWgsl } = await import('../../src/render/twinTexel.js');
   const { twinFullSize } = await import('../../src/core/atlasMapsView.js');
@@ -392,31 +346,17 @@ test('the twin page in normalOnly reads back heightAndNormal\'s normals and pres
   }
   assert.equal(twinPageTexel(p.texels, p.width, p.height, 5, 3, 'normalOnly').present, false, 'a transparent pixel holds none');
   // The shaders read normalOnly as a heightAndNormal texel with no height, its normal as heightAndNormal's.
-  assert.match(twinGlsl('normalOnly'), /const bool TWIN_NORMALS = true;/);
   assert.match(twinGlsl('normalOnly'), /return vec4\(0\.0, 0\.0, \(c\.x & 1\) != 0 \? q\.ba : q\.rg\);/);
   assert.match(twinWgsl('normalOnly'), /return vec4<f32>\(0\.0, 0\.0, select\(q\.rg, q\.ba, \(c\.x & 1\) != 0\)\);/);
   assert.match(twinWgsl('normalOnly'), /return twinOct\(floor\(m\.ba \* 255\.0 \+ 0\.5\)\);/);
-  const warn = console.warn;
-  const said = [];
-  console.warn = (t) => said.push(t);
-  try {
-    const n = { maps: { normalImg: {} } };
-    const h = { maps: { heightImg: {} } };
-    const r = { maps: { reliefImg: {} } };
-    assert.equal(SpriteSheetRegistry._twinFormatFor('normalOnly', [n, { name: 'no maps' }]), 'normalOnly');
-    assert.equal(SpriteSheetRegistry._twinFormatFor('normalOnly', [n, h]), 'heightAndNormal', 'a height map needs heightAndNormal');
-    assert.equal(SpriteSheetRegistry._twinFormatFor('normalOnly', [{ maps: { normalImg: {}, reliefImg: {} } }]), 'heightAndNormal');
-    assert.equal(SpriteSheetRegistry._twinFormatFor('heightOnly', [h, r]), 'heightOnly', 'heights and relief, each alone');
-    assert.equal(SpriteSheetRegistry._twinFormatFor('heightOnly', [{ maps: { heightImg: {}, reliefImg: {} } }]), 'heightAndNormal', 'heightOnly keeps one');
-    // 'auto' (the default): by the maps the sheets bring, said nothing. heightOnly is never chosen (its Sobel costs the
-    // G-buffer).
-    assert.equal(SpriteSheetRegistry._twinFormatFor('auto', [n, n, { name: 'no maps' }]), 'normalOnly', 'normal maps alone: normalOnly');
-    assert.equal(SpriteSheetRegistry._twinFormatFor('auto', [h, r]), 'heightAndNormal', 'height or relief maps alone: heightAndNormal');
-    assert.equal(SpriteSheetRegistry._twinFormatFor('auto', [n, h]), 'heightAndNormal', 'both kinds: heightAndNormal');
-    assert.equal(SpriteSheetRegistry._twinFormatFor('auto', [{ maps: { normalImg: {}, reliefImg: {} } }]), 'heightAndNormal', 'a normal and a relief map: heightAndNormal');
-    assert.equal(SpriteSheetRegistry._twinFormatFor('auto', [{ name: 'no maps' }]), 'heightAndNormal');
-  } finally {
-    console.warn = warn;
-  }
-  assert.equal(said.length, 3);
+  // By the maps the sheets bring, said nothing: normalOnly where every frame with maps is a normal map alone, else
+  // heightAndNormal (heightOnly was never chosen: its Sobel cost the G-buffer).
+  const n = { maps: { normalImg: {} } };
+  const h = { maps: { heightImg: {} } };
+  const r = { maps: { reliefImg: {} } };
+  assert.equal(SpriteSheetRegistry._twinFormatFor([n, n, { name: 'no maps' }]), 'normalOnly', 'normal maps alone: normalOnly');
+  assert.equal(SpriteSheetRegistry._twinFormatFor([h, r]), 'heightAndNormal', 'height or relief maps alone: heightAndNormal');
+  assert.equal(SpriteSheetRegistry._twinFormatFor([n, h]), 'heightAndNormal', 'both kinds: heightAndNormal');
+  assert.equal(SpriteSheetRegistry._twinFormatFor([{ maps: { normalImg: {}, reliefImg: {} } }]), 'heightAndNormal', 'a normal and a relief map: heightAndNormal');
+  assert.equal(SpriteSheetRegistry._twinFormatFor([{ name: 'no maps' }]), 'heightAndNormal');
 });

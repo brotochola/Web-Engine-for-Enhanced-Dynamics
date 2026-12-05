@@ -84,9 +84,9 @@ export const SCENE_CONFIG_SCHEMA = Object.freeze({
   renderer: keys(RENDERER_DEFAULTS),
   preRender: keys(PRE_RENDER_DEFAULTS),
   lighting: {
-    // directionalCasters: the scene sets it (sceneWorkerBootstrap), from its classes.
-    ...keys(LIGHTING_DEFAULTS, ['directionalCasters']),
-    particleLights: keys(LIGHTING_DEFAULTS.particleLights),
+    // directionalCasters and maxShadowSprites: outputs, the scene sets them (sceneWorkerBootstrap, from its classes; the
+    // shadow queue's rows from maxShadowCastingLights x maxShadowsPerLight).
+    ...keys(LIGHTING_DEFAULTS, ['directionalCasters', 'maxShadowSprites']),
     normalShading: {
       sun: keys(LIGHTING_DEFAULTS.normalShading.sun),
       lamps: keys(LIGHTING_DEFAULTS.normalShading.lamps),
@@ -102,31 +102,6 @@ export const SCENE_CONFIG_SCHEMA = Object.freeze({
   navigation: keys(NAVIGATION_DEFAULTS),
   debug: keys(DEBUG_DEFAULTS),
   layers: { [NAMED]: LAYER },
-});
-
-/** Keys the engine read once and no longer does: path → why. */
-export const RETIRED_CONFIG_KEYS = Object.freeze({
-  'renderer.tilemapCull': 'tilemaps upload once, there is no chunk stream',
-  'preRender.numberOfPreRenderWorkers': 'there is one pre-render worker',
-  'lighting.groundScaleY': 'the floor\'s foreshortening is config.camera.floorScaleY now, or camera.pitch (DX-CAMERA)',
-  'lighting.faces':
-    'faces turn on by themselves when a decoration carries a normal (Decoration.spawn\'s faceNormalX...); the sun\'s share ' +
-    'from the sky is config.lighting.sun.skyLight (1 - sunDirect), and a px of height rises config.camera.heightScaleY ' +
-    '(DX-BARRIOS)',
-  'lighting.emissive': 'it is config.lighting.unshaded now, yes or no (DX-UNSHADED)',
-  'lighting.raycasted':
-    'walls are config.lighting.walls now: a scene asks for them, whatever its camera\'s pitch, and the one light pass reads ' +
-    'them (OL-4)',
-  'lighting.maxOccluderSelfLit':
-    'it capped the fills the old raycast pass drew over its walls; the light pass lights a wall\'s own pixels itself now, ' +
-    'and every wall a light reaches is named, without a cap (OL-15)',
-  'physics.maxFixtures': 'it is physics.maxFixturePoolSize, the scene\'s one pool of extra shapes (N-303 CR-34)',
-  'lighting.sun.shadowMinLengthRatio':
-    'a shadow is as long as the sun\'s elevation makes it, up to lighting.sun.shadowMaxLengthRatio; a sun overhead casts ' +
-    'none past its caster\'s foot, so lighting.sun.maxElevation under 90 keeps one at noon (N-468)',
-  'lighting.sun.shadowStretchAlphaFactor':
-    'a long shadow is as dark as a short one: the sun\'s map takes out lighting.sun.shadowAlpha of the sun whatever the ' +
-    'length, and a layer\'s shadow (Sun.shadowOpacity) is made as dark as the map\'s (N-468)',
 });
 
 /** Optimal string alignment distance, letters compared without case. */
@@ -180,10 +155,6 @@ function walk(value, node, path, section, out) {
   for (const key of Object.keys(value)) {
     if (key.startsWith('_')) continue;
     const at = path ? `${path}.${key}` : key;
-    if (Object.hasOwn(RETIRED_CONFIG_KEYS, at)) {
-      out.push({ path: at, retired: RETIRED_CONFIG_KEYS[at] });
-      continue;
-    }
     const child = Object.hasOwn(node, key) ? node[key] : node[NAMED];
     if (child === undefined) {
       const known = Object.keys(node);
@@ -198,7 +169,7 @@ function walk(value, node, path, section, out) {
 /**
  * The keys of a scene's own config (before the defaults) that the engine does not read.
  * @param {object} config
- * @returns {{ path: string, nearest?: string|null, elsewhere?: string|null, retired?: string, known?: string[] }[]}
+ * @returns {{ path: string, nearest?: string|null, elsewhere?: string|null, known?: string[] }[]}
  */
 export function unknownConfigKeys(config) {
   const out = [];
@@ -221,7 +192,6 @@ export function unknownConfigKeys(config) {
 /** The warning's line for one unknown key, without `WeedJS: `. */
 export function unknownConfigKeyText(sceneName, item) {
   const where = `${sceneName}.config.${item.path}`;
-  if (item.retired) return `${where} does nothing any more (${item.retired}). Remove it.`;
   const parent = item.path.includes('.') ? item.path.slice(0, item.path.lastIndexOf('.')) : '';
   if (item.nearest) {
     return `${where} is not a config key, so it does nothing. Did you mean ${parent ? `${parent}.` : ''}${item.nearest}?`;

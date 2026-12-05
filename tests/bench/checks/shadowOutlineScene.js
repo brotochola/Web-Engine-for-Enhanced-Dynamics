@@ -50,7 +50,7 @@ export class ShadowOutlineScene extends Scene {
   static config = checkConfig({
     lighting: {
       baseAmbient: PART === 'sun' ? L.ambient : L.lampAmbient,
-      shadowsEnabled: true,
+      shadows: true,
       // The box casts a volume: lighting.maxVolumes is its room (0, the default, makes none).
       maxVolumes: 4,
       lampShadowTile: L.lampTile,

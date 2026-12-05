@@ -42,7 +42,7 @@ test('pixi: main ENTITIES queue and Y-sorted custom layers share one painter pat
   // N-256 PW-3: a custom layer's painter is the custom layers' (src/render/pixi/customLayers.js).
   const customLayersSrc = readFileSync(join(root, 'src/render/pixi/customLayers.js'), 'utf8');
   assert.match(customLayersSrc, /painter = layerYSort \? this\._painterState\(layerPainterKernel, lrq, maxItems, layerName\) : null/);
-  // DBG-4: the painter only while the layer sorts now (Layer#ySorting is live); unsorted rows go in queue order.
+  // DBG-4: the painter only while the layer sorts now (Layer#ySort is live); unsorted rows go in queue order.
   assert.match(customLayersSrc, /const painter = Layer\._ySorting\[cl\.layerId\] === 1 \? cl\.painter : null;/);
   assert.match(customLayersSrc, /this\.worker\._uploadSortedSprites\(cl\.batch, q, opts, painter, cl\.sortKeyU32, null, count\)/);
 });
@@ -71,7 +71,7 @@ test('pixi: entities share one root so layer zIndex cannot invert the mesh', () 
   assert.match(pixi, /this\._registerLayerDisplayObject\('entities', this\._entitiesRoot\)/);
 });
 
-test('pixi: GPU two-pass is gone; ySorting uses reinsert with no painterSort config', () => {
+test('pixi: GPU two-pass is gone; ySort uses reinsert with no painterSort config', () => {
   assert.doesNotMatch(pixi, /entitiesParticleBatch/);
   assert.doesNotMatch(pixi, /coveragePass/);
   assert.doesNotMatch(pixi, /BATCH_DEPTH\.SORT_KEY/);

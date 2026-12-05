@@ -41,11 +41,13 @@ const WORLD_H = 1440;
 const SEED = 0x6105;
 /** px a second the lamps drift (`?drift=0`: still, for captures). */
 const DRIFT = queryNumber('drift', 20);
+/** `?pack=preRender`: pre-render packs the sprites (preRender.packGpuSprites and sortSprites); Pixi's pack otherwise. */
+const PACK = query('pack') === 'preRender' ? 'preRender' : 'pixi';
 
 export const stressSceneConfig = {
   requested: {
     lamps: LAMPS, glowMode: GLOW_MODE, glowRadius: GLOW_RADIUS, radius: RADIUS, resolution: RESOLUTION, backend: BACKEND,
-    halo: HALO_DECORATION ? 'decoration' : 'light',
+    halo: HALO_DECORATION ? 'decoration' : 'light', pack: PACK,
   },
 };
 
@@ -102,12 +104,13 @@ export class GlowStressScene extends Scene {
     decoration: { maxDecorations: HALO_DECORATION ? LAMPS : 0 },
     particle: { maxParticles: 0, decals: false },
     renderer: { backend: BACKEND, ySort: true },
+    preRender: { packGpuSprites: PACK, sortSprites: PACK },
     lighting: {
       enabled: true,
       lightGlow: GLOW_MODE,
       baseAmbient: 0.05,
       maxLights: Math.max(64, LAMPS + 16),
-      shadowsEnabled: false,
+      shadows: false,
       resolution: RESOLUTION,
       sun: { enabled: true, intensity: 0, startHour: 22 },
     },

@@ -10,7 +10,7 @@ const { Scene, Camera, GameObject, SpriteRenderer, ShadowCaster, Sun, LAYER_KIND
  * The people stand where the hour's shadow falls in the sun's map (roofLanding). Nothing moves: for side-by-side
  * captures.
  *
- * `?shadows=map` (default: lighting.shadowsEnabled, the sun's shadow map) or `?shadows=layer` (no shadow maps: the
+ * `?shadows=map` (default: lighting.shadows, the sun's shadow map) or `?shadows=layer` (no shadow maps: the
  * volumeShadows layer). `?hour=` (default 16), `?maxElevation=` (lighting.sun.maxElevation, default 90: at 90 the noon
  * shadow is the house's footprint, under its card; 70 casts one), `?pitch=` (default 47; 0 leaves config.camera out),
  * `?maps=1` (the people's height and normal maps), `?box=0` (the house casts nothing), `?zoom=` (default 2),
@@ -108,7 +108,7 @@ export class VolumeReceiveScene extends Scene {
     lighting: {
       enabled: true,
       baseAmbient: 0.2,
-      shadowsEnabled: SHADOWS === 'map',
+      shadows: SHADOWS === 'map',
       maxVolumes: 2,
       resolution: 1,
       shadowResolution: 1,

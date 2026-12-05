@@ -1,8 +1,8 @@
 // The WASM particle list build (E-80): loads particleLists.wasm onto the particle memory and builds
 // the published active and visible lists there, as buildActiveAndVisibleListBuffers, its turned
 // loop or buildActiveListBuffers (no camera yet) would. The integrate reads the published active
-// list's indices, so the particle worker keeps no copy of its own. With `f32` (wasm.particleListsF32, the
-// particle worker's default) the screen test is the kernel's float32 one, build_lists_f32x4 and
+// list's indices, so the particle worker keeps no copy of its own. With `f32` (the
+// particle worker's choice) the screen test is the kernel's float32 one, build_lists_f32x4 and
 // build_lists_turned_f32x4, chosen here once; the call path is the same. E-129: a pool past 65 535 slots, whose
 // memory lays the lists out at 4 bytes a slot (layout.slotBytes 4), binds the _u32 export of each build.
 

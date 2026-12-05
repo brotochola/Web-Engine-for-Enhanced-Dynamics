@@ -417,7 +417,7 @@ fn selfShadowToward(p: vec3<f32>, l: vec3<f32>, reach: f32, selfId: f32) -> f32 
 }
 // #endif !SELFSHADOW_DDA
 // #if SELFSHADOW_DDA
-// E-423 (lighting.selfShadowMarch 'dda'): every cell the ray crosses on the picture plane, in order (lightingBasic.frag.glsl
+// E-423 (lighting.selfShadowMarch 'everyCell'): every cell the ray crosses on the picture plane, in order (lightingBasic.frag.glsl
 // says how): a world px, or a face map texel where that is coarser; the steps' reach and bias; two cells under the ray in a
 // row shade, a lone one (a one-texel spike) does not.
 const SELF_DDA_CELLS: i32 = 48;

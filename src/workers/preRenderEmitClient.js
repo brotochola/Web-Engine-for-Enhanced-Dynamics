@@ -83,6 +83,8 @@ export const EMIT_SLOTS = [
   // DX-GPUANIM phase 6: the instance counts of a keyed queue whose piece roots the GPU expands, SpriteRenderer.active and
   // the roots' last emitted records.
   'qPieces', 'sActive', 'rootKeyed',
+  // DX-ONEPATH step 2: 1 while the keyed queue's piece roots are held back (a value: setEmitPiecesHeld).
+  'piecesHeld',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -264,6 +266,8 @@ export async function bindPreRenderEmit(memory, emit) {
     // DX-GPUANIM phase 6: piece roots as one row each (setEmitGpuPieces turns it on), and their records (-1: none, a
     // scene without keyed frames or without piece components).
     gpuPieces: false,
+    // DX-ONEPATH step 2: the keyed queue's piece roots held back, no row (setEmitPiecesHeld turns it on).
+    piecesHeld: false,
     rootKeyedByte: emit.keyHeaderByte >= 0 && emit.rootKeyedByte >= 0 ? emit.rootKeyedByte : -1,
     keySkip: 0,
     texturesReady: false,
@@ -374,6 +378,24 @@ function planAsset(asset) {
   const bytes = clips + line(frames * 4) + line(frames * 2) + 7 * line(pieces * 4) + 2 * pieces * 8 + line(pieces * 2)
     + line(L.timing * 4) + line(L.lut * 2) + line(L.clipCount * 2);
   return { L, frames, pieces, bounds, bytes };
+}
+
+/**
+ * The bytes of tables the emit kernel needs for these compiled assets (the `compiledAssets` of Scene.prepareAdobeAnimateAssets,
+ * Adobe Animate characters and .lpc ones, before finalizeTextureIds gives them their texture ids): what writeEmitAdobeAssets
+ * lays after the directory, exactly. An asset planAsset turns down needs none (it is not drawn, and pre-render says so).
+ * @param {Record<string, object> | Array<object>} compiledAssets
+ * @returns {number}
+ */
+export function emitAdobeTablesBytes(compiledAssets) {
+  let bytes = 0;
+  for (const asset of Object.values(compiledAssets || {})) {
+    if (!asset) continue;
+    // The texture ids are one per piece sprite name (finalizeTextureIds): their bytes are the same whatever the ids.
+    const plan = planAsset(asset.pieceTextureId ? asset : { ...asset, pieceTextureId: new Uint16Array(Math.max(0, arrayLength(asset.pieceSpriteNames))) });
+    if (plan) bytes += plan.bytes;
+  }
+  return bytes;
 }
 
 /**
@@ -537,9 +559,12 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   b.table[SLOT.aEntities] = w.entityFrameIndex.length;
   b.table[SLOT.clockNow] = w._clockNow >>> 0;
   if (!putSlot(b, 'aLastTex', w.entityLastTextureId, true)) return false;
-  // E-177: for the main queue of a scene that keys its frames (source.persist marks it; a custom layer's queue is not
-  // keyed), the sprites' keyed flags and the key column, whose changed bit the flags and a moved frame set.
-  const keyed = b.keyed && source.persist;
+  // E-177: for the main queue of a scene that keys its frames (source.persist marks it), the sprites' keyed flags and the
+  // key column, whose changed bit the flags and a moved frame set. DX-ONEPATH step 2: and for a custom layer's queue that
+  // Pixi draws keyed (source.keyedLayer), against the same statics: its keys are the entities', marked with the same frames
+  // (one entity, one statics row and one set of change frames, whichever queue holds it).
+  const main = !!source.persist;
+  const keyed = b.keyed && (main || source.keyedLayer === true);
   if (!putSlot(b, 'sKeyedDirty', keyed ? SpriteRenderer.keyedDirty : null, true)) return false;
   for (let k = 0; k < EMIT_QUEUE_COLUMNS.length; k++) {
     if (!putSlot(b, EMIT_QUEUE_COLUMNS[k][0], w[EMIT_QUEUE_COLUMNS[k][1]])) return false;
@@ -550,11 +575,14 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   if (!putSlot(b, 'qKey', keyed ? w.renderQueueKey : null, true)) return false;
   // DX-GPUANIM phase 4: where Pixi picks keyed sprites' frames on the GPU (b.gpuFrames), their records.
   const records = keyed && b.gpuFrames;
-  // DX-GPUANIM phase 6: and where it expands piece roots (b.gpuPieces), one row a root, with its instance count.
+  // DX-GPUANIM phase 6: and where it expands piece roots (b.gpuPieces), one row a root, with its instance count (the main
+  // queue's, and DX-ONEPATH step 2 a keyed layer's: its follower batch expands them the same way).
   const pieces = records && b.gpuPieces && b.rootKeyedByte >= 0;
   if (!putSlot(b, 'qPieces', pieces ? w.renderQueuePieces : null, true)) return false;
   if (!putSlot(b, 'sActive', pieces ? SpriteRenderer.active : null, true)) return false;
   b.table[SLOT.rootKeyed] = pieces ? b.rootKeyedByte : 0;
+  // DX-ONEPATH step 2: or holds them back (no row), never both.
+  b.table[SLOT.piecesHeld] = keyed && b.piecesHeld && !pieces ? 1 : 0;
   if (!putSlot(b, 'qAnimStart', records ? w.renderQueueAnimStart : null, true)) return false;
   if (!putSlot(b, 'qAnimWord', records ? w.renderQueueAnimWord : null, true)) return false;
   // E-188: the main queue's decoration rows keyed by pool slot, where the scene laid out their records.
@@ -579,7 +607,8 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   b.table[SLOT.lfChange] = lfKeyed && b.lfChangeByte >= 0 ? b.lfChangeByte : 0;
   b.table[SLOT.kFrame] = keyed ? b.keyFrame >>> 0 : 0;
   b.table[SLOT.kSince] = keyed ? b.keySince >>> 0 : 0;
-  b.table[SLOT.kSkip] = keyed && b.keySince > 0 ? b.keySkip & 1 : 0;
+  // E-312 step 2: the main queue's alone; a layer's rows carry every statics (a frame Pixi draws split reads them).
+  b.table[SLOT.kSkip] = keyed && main && b.keySince > 0 ? b.keySkip & 1 : 0;
   return true;
 }
 
@@ -599,6 +628,16 @@ export function setEmitGpuFrames(b, on) {
  */
 export function setEmitGpuPieces(b, on) {
   b.gpuPieces = !!on;
+}
+
+/**
+ * DX-ONEPATH step 2: whether the keyed queue holds its piece roots back from the next emit on: no row for a root, neither
+ * one Pixi expands nor its layers (while Pixi's by-row batch has not said its clips or its keyed casters). Off with
+ * setEmitGpuPieces on.
+ * @param {boolean} on
+ */
+export function setEmitPiecesHeld(b, on) {
+  b.piecesHeld = !!on;
 }
 
 /**

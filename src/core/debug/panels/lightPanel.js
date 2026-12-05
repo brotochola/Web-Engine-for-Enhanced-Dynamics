@@ -96,7 +96,7 @@ export class LightPanel extends DebugPanel {
     this.color = null;
     this.nightColor = null;
     this.dayCycle = null;
-    this.daySpeed = null;
+    this.dayMinutes = null;
     this.dial = null;
     this.status = null;
     this.lightsBtn = null;
@@ -242,19 +242,19 @@ export class LightPanel extends DebugPanel {
     label.appendChild(this.dayCycle);
     label.appendChild(createStat('Day cycle'));
     cell.appendChild(label);
-    cell.appendChild(createStat('speed'));
-    this.daySpeed = document.createElement('input');
-    this.daySpeed.type = 'number';
-    this.daySpeed.step = '0.5';
-    this.daySpeed.min = '0';
-    this.daySpeed.className = 'debug-ui-light-number';
-    this.daySpeed.title = 'config.lighting.sun.dayCycle.speed';
-    this.daySpeed.onchange = () => {
+    cell.appendChild(createStat('minutes a day'));
+    this.dayMinutes = document.createElement('input');
+    this.dayMinutes.type = 'number';
+    this.dayMinutes.step = '0.5';
+    this.dayMinutes.min = '0.1';
+    this.dayMinutes.className = 'debug-ui-light-number';
+    this.dayMinutes.title = 'config.lighting.sun.dayCycle.dayDurationMinutes';
+    this.dayMinutes.onchange = () => {
       const cycle = this._dayCycleConfig();
-      const v = Number(this.daySpeed.value);
-      if (cycle && Number.isFinite(v) && v >= 0) cycle.speed = v;
+      const v = Number(this.dayMinutes.value);
+      if (cycle && Number.isFinite(v) && v > 0) cycle.dayDurationMinutes = v;
     };
-    cell.appendChild(this.daySpeed);
+    cell.appendChild(this.dayMinutes);
     return cell;
   }
 
@@ -326,7 +326,7 @@ export class LightPanel extends DebugPanel {
     const cycle = this._dayCycleConfig();
     if (cycle) {
       if (this.dayCycle.checked !== !!cycle.enabled) this.dayCycle.checked = !!cycle.enabled;
-      if (document.activeElement !== this.daySpeed && this.daySpeed.value !== String(cycle.speed)) this.daySpeed.value = String(cycle.speed);
+      if (document.activeElement !== this.dayMinutes && this.dayMinutes.value !== String(cycle.dayDurationMinutes)) this.dayMinutes.value = String(cycle.dayDurationMinutes);
     }
     this._drawDial();
   }

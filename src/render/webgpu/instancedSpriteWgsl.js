@@ -147,27 +147,24 @@ export function instancedSpriteGpuProgram(GpuProgram, source, fragEntry, name, {
 }
 
 /**
- * E-569: the opaque pass's program (opaquePass.js opaqueVertexWgsl, opaqueFragmentWgsl), the sprite program's bindings and
- * the batch's pose stream as group 2's binding 4, a read-only storage buffer; with `keyed` (opaqueSlotsVertexWgsl, a keyed
- * frame drawn by its pose stream) the statics at binding 4 as the indexed program has them, then the pose stream at 5 and
- * the slot stream at 6; E-567: with `poses` too (a keyed frame drawn by queue row: its pose stream holds each slot's queue
- * row), the queue's pose columns at POSES_BINDING. E-576: with `inner` (opaquePass.js opaqueInnerWgsl, the inner draw),
- * the frames' solid rectangles at OPAQUE_RECTS_BINDING and the atlas readable from the vertex stage too (its size and
- * levels).
+ * E-569: the opaque pass's program (opaquePass.js opaqueSlotsVertexWgsl, opaqueFragmentWgsl: a keyed frame drawn by its
+ * pose stream), the sprite program's bindings, the statics at binding 4 as the indexed program has them, then the pose
+ * stream at 5 and the slot stream at 6, all read-only storage; E-567: with `poses` (a keyed frame drawn by queue row: its
+ * pose stream holds each slot's queue row), the queue's pose columns at POSES_BINDING. E-576: with `inner` (opaquePass.js
+ * opaqueInnerWgsl, the inner draw), the frames' solid rectangles at OPAQUE_RECTS_BINDING and the atlas readable from the
+ * vertex stage too (its size and levels).
  */
-export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { keyed = false, poses = false, inner = false } = {}) {
+export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { poses = false, inner = false } = {}) {
   if (!source) {
     throw new Error('WeedJS: Instanced sprite WGSL was not loaded before GpuProgram creation.');
   }
   const vf = gpuStageVF();
   const f = gpuStageF();
-  const group2 = keyed
-    ? { uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uStatics: 4, uOpPoses: 5, uOpSlots: 6 }
-    : { uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uOpPoses: 4 };
-  const rows = keyed && poses;
-  if (rows) group2.uPoses = POSES_BINDING;
+  const group2 = {
+    uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uStatics: 4, uOpPoses: 5, uOpSlots: 6, uAnimClips: ANIM_CLIPS_BINDING,
+  };
+  if (poses) group2.uPoses = POSES_BINDING;
   if (inner) group2.uOpRects = OPAQUE_RECTS_BINDING;
-  if (keyed) group2.uAnimClips = ANIM_CLIPS_BINDING;
   const storage = (binding) => ({ binding, visibility: vf, buffer: { type: 'read-only-storage' } });
   return GpuProgram.from({
     name,
@@ -185,10 +182,12 @@ export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { keye
           texture: { sampleType: 'unfilterable-float', viewDimension: '2d', multisampled: false },
         },
         { binding: 3, visibility: vf, buffer: { type: 'uniform' } },
-        ...(keyed ? [storage(4), storage(5), storage(6)] : [storage(4)]),
-        ...(rows ? [storage(POSES_BINDING)] : []),
+        storage(4),
+        storage(5),
+        storage(6),
+        ...(poses ? [storage(POSES_BINDING)] : []),
         ...(inner ? [storage(OPAQUE_RECTS_BINDING)] : []),
-        ...(keyed ? [storage(ANIM_CLIPS_BINDING)] : []),
+        storage(ANIM_CLIPS_BINDING),
       ],
     ],
   });

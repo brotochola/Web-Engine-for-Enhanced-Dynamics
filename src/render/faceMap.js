@@ -65,7 +65,7 @@ export const FACE_Z_MAX_CODE = FACE_K_BIT - 1;
  * DX-GBUF (plan §6.4): the G-buffer's second target, the entity ids map (RGBA8, the face map's size). R·256 + G: the
  * entity whose sprite covers the pixel (gbufWord.js gbufEntityId), 0 where none does (the floor, a decoration, a face);
  * B: its flags (FACE_IDS_SELF: it shades itself, DX-SELFSHADOW); A: 1 where written. Written in painter order with the
- * face map's coverage (alpha 0.5 and up), by a pass of its own (lighting.gbuffer 'pass') or in the face map's (MRT). The
+ * face map's coverage (alpha 0.5 and up), by a pass of its own (the fallback where the MRT target cannot be made) or in the face map's (MRT). The
  * light pass reads it for a pixel's self-shadow (its own heights alone) and to skip its own entity's shadow in the maps,
  * which keep their highest caster's id: a caster's own shadow never paints its own sprite.
  */
@@ -91,45 +91,6 @@ const IDS_TEXEL_GLSL = `vec4 idsTexel(vec2 gbuf, bool isRender) {
 const UNSHADED_OF_GLSL = `float unshadedOf(vec2 gbuf) {
   return ((uint(gbuf.x + 0.5) >> 21u) & 1u) != 0u || twinUnshaded(vMapsWin) ? 1.0 : 0.0;
 }`;
-
-/**
- * The ids map's fragment shader (WebGL): over faceMapVertex's outputs with words, the face map's coverage, the ids texel.
- * With `unshaded` (DX-UNSHADED, the unshaded pass on) an unshaded pixel writes nothing, as in the face map: what is behind
- * it is lit.
- * @param {{ unshaded?: boolean }} [opts]
- * @returns {string}
- */
-export function faceIdsFragment({ unshaded = false } = {}) {
-  return `#version 300 es
-precision highp float;
-in vec2 vLocal;
-in vec4 vColor;
-in vec2 vWorld;
-in vec4 vAtlasUV;
-in vec2 vTileInv;
-in vec2 vTileOff;
-flat in vec2 vGbuf;
-flat in float vRender;
-flat in vec4 vMapsWin;
-uniform sampler2D uTexture;
-uniform sampler2D uMaps;
-out vec4 finalColor;
-
-${WEED_UV_GLSL}
-
-${twinGlsl()}
-${IDS_TEXEL_GLSL}
-
-${UNSHADED_OF_GLSL}
-
-// DX-GBUF: the entity ids map (faceMap.js FACE_IDS_SELF): what entity covers this pixel, in painter order.
-void main() {
-  vec2 uv = weedUv();
-  if (texture(uTexture, uv).a * vColor.a < 0.5) discard;
-${unshaded ? '  if (unshadedOf(vGbuf) > 0.0) discard;\n' : ''}  finalColor = idsTexel(vGbuf, vRender > 0.5);
-}
-`;
-}
 
 /**
  * faceMap.frag.glsl with its blocks for a batch's options: GBUF (the words: normals and surface) and UNSHADED / !UNSHADED
@@ -236,9 +197,9 @@ export function unshadedMaskVertex(source) {
 }
 
 /**
- * DX-GBUF (plan §6.4, lighting.gbuffer 'mrt'): faceMap.frag.glsl writing the face map and the entity ids map in one pass,
+ * DX-GBUF (plan §6.4, MRT): faceMap.frag.glsl writing the face map and the entity ids map in one pass,
  * two colour targets (WebGL 2's draw buffers): the face texel at location 0 as faceMap.frag.glsl writes it, the ids texel
- * at 1 (faceIdsFragment's), for the same coverage.
+ * at 1 (the ids texel), for the same coverage.
  * @param {string} faceFrag faceMap.frag.glsl
  * @returns {string}
  */
@@ -388,7 +349,7 @@ ${gbuf ? faceIdsEntryWgsl({ unshaded }) : ''}`;
 }
 
 /**
- * DX-GBUF: the ids map's texel and its fragment entry (faceIdsFragment's WGSL), the one pass's entry (MRT) and the
+ * DX-GBUF: the ids map's texel and its helper (idsTexel, the one pass's entry's), the one pass's entry (MRT) and the
  * unshaded pass's (faceUnshadedFragment's), in a face module with words.
  */
 const faceIdsEntryWgsl = ({ unshaded }) => `
@@ -428,15 +389,7 @@ fn idsTexel(gbuf: vec2<f32>, isRender: bool) -> vec4<f32> {
   return vec4<f32>(f32(id >> 8u) / 255.0, f32(id & 255u) / 255.0, select(0.0, ${FACE_IDS_SELF}.0 / 255.0, selfOn), 1.0);
 }
 
-// DX-GBUF: the entity ids map (faceIdsFragment): what entity covers this pixel, in painter order.
-@fragment
-fn mainFragIds(in: VertexOut) -> @location(0) vec4<f32> {
-  let t = textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff));
-  if (t.a * in.vColor.a < 0.5) { discard; }
-  return idsTexel(in.vGbuf, in.vRender > 0.5);
-}
-
-// DX-GBUF (lighting.gbuffer 'mrt'): the face map and the ids map in one pass, two colour targets (faceGbufFragment).
+// DX-GBUF (MRT): the face map and the ids map in one pass, two colour targets (faceGbufFragment).
 struct WeedGbufOut {
   @location(0) face: vec4<f32>,
   @location(1) ids: vec4<f32>,
@@ -609,9 +562,8 @@ ${unshaded ? '  // DX-UNSHADED: an unshaded entity writes nothing here.\n  if ((
       else if ((flags & 4u) == 0u && uniforms.uFaceSpace.x > 0.0) { zw = max(in.vFootY - in.vWorld.y, 0.0) / uniforms.uFaceSpace.x; }
       if (normals == 3u) { return faceTexel(${flat}, zw, false); }
       var n = twinStoredNormal(m, tc);
-      // The Sobel reads the frame's own heights or relief (DX-RELIEF); a normal map alone keeps its own normals. E-497:
-      // a format that keeps no normals (heightOnly) always takes the Sobel.
-      if ((normals == 2u || !TWIN_NORMALS) && (twinHeights(in.vMapsWin) || twinRelief(in.vMapsWin))) { n = faceHeightNormal(tc, zm); }
+      // The Sobel reads the frame's own heights or relief (DX-RELIEF); a normal map alone keeps its own normals. 
+      if (normals == 2u && (twinHeights(in.vMapsWin) || twinRelief(in.vMapsWin))) { n = faceHeightNormal(tc, zm); }
       n = turnNormal(n, in.vNormalTurn);
       return faceTexel(faceOctEncode(vec3<f32>(n.x, n.z * sc.y - n.y * sc.x, n.y * sc.y + n.z * sc.x)), zw, true);
     }
@@ -678,8 +630,6 @@ fn weedFace(in: VertexOut) -> vec4<f32> {
   let sc = normalize(vec2<f32>(uniforms.uFaceSpace.y, uniforms.uFaceSpace.x));
 ${gbufBlock}  if (noFace && twinPresent(m)) {
     var stored = twinStoredNormal(m, tc);
-    // E-497: a format that keeps no normals (heightOnly) takes the Sobel of the heights.
-    if (!TWIN_NORMALS) { stored = faceHeightNormal(tc, twinZ(m)); }
     let n = turnNormal(stored, in.vNormalTurn);
     oct = faceOctEncode(vec3<f32>(n.x, n.z * sc.y - n.y * sc.x, n.y * sc.y + n.z * sc.x));
     // N-257: without words a frame without heights lies on the floor (faceMap.frag.glsl).
@@ -710,17 +660,17 @@ export function shaderWithFlag(source, name, on) {
  * lighting.shadowSamples: the shadow maps' taps a point averages, 1 to 9 of the 3 x 3 texels around it (pixelArt takes 1),
  * kept by SHADOW_TAP_CENTER and the pairs SHADOW_TAPS_X, _Y, _DIAGONAL and _ANTIDIAGONAL, with SHADOW_TAP_WEIGHT written
  * as 1 over their count (shadowTapsOf says which taps each count takes). E-423: SELFSHADOW_DDA / !SELFSHADOW_DDA
- * (lighting.selfShadowMarch: 'dda' walks every cell the ray crosses, 'steps' reads it at fixed steps), inside SELFSHADOW,
+ * (lighting.selfShadowMarch: 'everyCell' walks every cell the ray crosses, 'steps' reads it at fixed steps), inside SELFSHADOW,
  * cut first (SELFSHADOW's end mark would match theirs).
  * @param {string} source lightingBasic.frag.glsl or lightingBasic.wgsl
- * @param {{ faces: boolean, sunMap: boolean, selfShadow?: boolean, selfShadowMarch?: 'steps' | 'dda', lampMap?: boolean,
+ * @param {{ faces: boolean, sunMap: boolean, selfShadow?: boolean, selfShadowMarch?: 'steps' | 'everyCell', lampMap?: boolean,
  *   ids?: boolean, pixelArt?: boolean, edges?: boolean, dither?: boolean, walls?: boolean, shadowSamples?: number }} flags
  */
 export function lightingSource(source, {
   faces, sunMap, selfShadow = false, selfShadowMarch = 'steps', lampMap = false, ids = false, pixelArt = false, edges = false,
   dither = false, walls = false, shadowSamples = 5,
 }) {
-  const dda = selfShadowMarch === 'dda';
+  const dda = selfShadowMarch === 'everyCell';
   const marched = shaderWithFlag(shaderWithFlag(source, 'SELFSHADOW_DDA', dda), '!SELFSHADOW_DDA', !dda);
   const withSun = shaderWithFlag(shaderWithFlag(shaderWithFlag(marched, 'FACES', faces), 'SUNMAP', sunMap), '!SUNMAP', !sunMap);
   const withLamps = shaderWithFlag(shaderWithFlag(withSun, 'SELFSHADOW', faces && selfShadow), 'LAMPMAP', lampMap);

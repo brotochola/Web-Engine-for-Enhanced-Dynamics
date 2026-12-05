@@ -1,5 +1,5 @@
 // N-468: a sunProjected layer (the volumes' layer, without shadow maps) moves a vertex where the sun's map lands it, so a
-// volume's shadow is as long on its layer as with lighting.shadowsEnabled, under any camera. Real code on both sides: the
+// volume's shadow is as long on its layer as with lighting.shadows, under any camera. Real code on both sides: the
 // layer's shift (PixiCustomLayers), and the map's (PixiLighting.writeFaceSun, sunMapTerms as _drawSunMap calls it, the
 // volumes' terms as _drawVolumesInSunMap writes them).
 import { test, beforeEach, afterEach } from 'node:test';

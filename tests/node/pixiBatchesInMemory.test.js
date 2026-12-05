@@ -50,7 +50,7 @@ function scene(pack, layers = {}) {
       physics: { maxJoints: 0 },
       spatial: { cellSize: 100, maxNeighbors: 8, maxEntitiesPerCell: 64, rowsPerBlock: 2, numberOfSpatialWorkers: 1 },
       // The glow rows in the glow batch: 'add' (Pixi's _lightGlowAdd below).
-      lighting: { enabled: true, lightGlow: 'add', maxLights: 10, shadowsEnabled: false, maxFlashes: 0 },
+      lighting: { enabled: true, lightGlow: 'add', maxLights: 10, shadows: false, maxFlashes: 0 },
       logic: { staggeredUpdates: false },
       debug: { maxDebugDrawEntries: 1 },
       navigation: { enabled: false },
@@ -72,13 +72,17 @@ function scene(pack, layers = {}) {
   return s;
 }
 
-test('Pixi\'s pack scratch is in the memory in either pack mode, with a table per custom layer buffer; its glow rows in pixi mode', () => {
+test('Pixi\'s pack scratch is in the memory in either pack mode, with a table per custom layer buffer, and its glow rows', () => {
   const pre = scene('preRender', { fx: {}, sparks: {} });
   const L = pre.renderQueueMemory.layout;
   assert.ok(L.pixiTableByte > 0 && L.pixiIndexByte > 0 && L.pixiParticlesByte > 0, 'the scratch, pre-render pack mode');
-  assert.equal(L.pixiInstanceRows, 0, 'no entity rows: pre-render packs those');
+  // DX-ONEPATH step 1(c): pre-render runs the keyed pack, and Pixi's keyed batch is made as where Pixi packs (its opaque
+  // rows and tables in those rows).
+  assert.equal(L.pixiInstanceRows, MAX, 'the entity rows: the keyed batch is made as in pixi pack mode');
   assert.equal(L.pixiTableSlots, GPU_PACK_TABLE_SLOTS + 4, 'two tables per custom layer');
-  assert.equal(L.pixiGlowByte, -1, 'pre-render packs the glows');
+  // DX-ONEPATH step 2: with keyed frames the glow batch draws keyed in either pack mode (pre-render lists the glow rows).
+  assert.equal(L.pixiGlowRows, MAX, 'the glow batch\'s rows, pre-render pack mode');
+  assert.ok(L.pixiGlowByte > 0);
   for (const q of Object.values(pre.customLayerRenderQueues)) {
     assert.ok(q.rowsByte > 0 && q.rowsByte % 64 === 0, `${q.layerName}: its rows on a line of the memory`);
   }
@@ -89,7 +93,10 @@ test('Pixi\'s pack scratch is in the memory in either pack mode, with a table pe
   assert.ok(P.pixiGlowByte > 0);
 });
 
-test('in pixi pack mode the glow batch packs the glow rows through the kernel, the rows the JS packs', async () => {
+// DX-ONEPATH step 2: in pixi pack mode the glow batch draws keyed against the entities batch's statics: its rows by the
+// entities' queue rows and poses (the same queue), its keyless slots at the end of the entities' range. Before, it packed
+// 15-float rows through the kernel's general entry (the JS packer's rows, which this test compared with).
+test("in pixi pack mode the glow batch draws the glow rows keyed, against the entities batch's statics and poses", async () => {
   const s = scene('pixi');
   const m = s.renderQueueMemory;
   const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
@@ -102,18 +109,39 @@ test('in pixi pack mode the glow batch packs the glow rows through the kernel, t
   px._engineShaders = GPU_SHADERS;
   px.renderQueueEnabled = true;
   px.renderQueueMaxItems = MAX;
+  // As init sets it: the keyed frames drawn by queue row.
+  px._keyedPosesByRow = true;
+  px.pixiApp = null;
+  // The statics' and poses' GPU writes (a device's compute pass and writeBuffer), counted.
+  const sent = [];
+  px._scatterStaticsGpu = (source, updates, count) => sent.push({ source, count });
+  px._writeBlocksGpu = () => {};
+  // A dense rewrite of the statics (a key's 12 words, 48 bytes), its keys counted as the scatter's are.
+  px._writeRangeGpu = (source, data, byteOffset, bytes) => {
+    if (source === px.entitiesBatch._staticsSource) sent.push({ source, count: bytes / 48, dense: true });
+  };
+  px._scatterPosesGpu = () => {};
   await px._bindPixiGpuPack({ renderQueueMemory: m.memory, renderQueueLayout: m.layout });
   assert.ok(px._pixiGpuPack, 'Pixi bound its pack');
   px.createEntitiesInstancedBatch(MAX);
+  const owner = px.entitiesBatch;
   const glow = px.entitiesGlowBatch;
-  assert.equal(glow._gpuPack, px._pixiGpuPack, 'the glow batch packs through it');
+  assert.ok(owner.keyed && owner.posesByRow, 'the entities draw keyed by queue row');
+  assert.ok(glow.keyed && glow.posesByRow, 'and so do the glows');
+  assert.equal(glow._keyOwner, owner, "against the entities batch's statics");
+  assert.equal(glow._staticsSource, owner._staticsSource);
+  assert.equal(glow._poseSource, owner._poseSource, 'and its poses');
+  assert.equal(glow._gpuPack, px._pixiGpuPack, "packed through Pixi's pack");
   assert.equal(glow._sharedRows.buffer, m.buffer, 'into its rows of the memory');
+  assert.ok(px._keyedFollowers.includes(glow), 'a new clip table re-points it');
 
-  // The main queue: sprites and glow rows (type 3), anywhere.
+  // The main queue: sprites (keyed, marked) and glow rows (type 3, keyless).
   const q = createViews(m.buffer, MAX, m.layout.queueAByte);
   let seed = 0x6107;
   const r = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
   const n = 1500;
+  const idxE = [];
+  const idxG = [];
   for (let i = 0; i < n; i++) {
     q.x[i] = (r() - 0.5) * 6000;
     q.y[i] = (r() - 0.5) * 6000;
@@ -124,26 +152,38 @@ test('in pixi pack mode the glow batch packs the glow rows through the kernel, t
     q.textureId[i] = (r() * 300) | 0;
     q.anchorX[i] = q.anchorY[i] = 0.5;
     q.type[i] = i % 4 === 0 ? 3 : 0;
+    q.key[i] = q.type[i] === 3 ? 0xffffffff : ((i % 64) | 0x80000000) >>> 0;
+    (q.type[i] === 3 ? idxG : idxE).push(i);
   }
+  // One entity a row of the queue: 64 entities, the rest keyless particles.
+  for (let i = 0; i < n; i++) if (q.type[i] === 0 && i >= 256) q.key[i] = 0xffffffff;
   q.count[0] = n;
   const bq = { ...q, count: n };
-  let general = 0;
-  const realGeneral = px._pixiGpuPack.spritesGeneral;
-  px._pixiGpuPack.spritesGeneral = (...a) => {
-    general++;
-    return realGeneral(...a);
+  for (const b of [owner, glow]) {
+    for (const x of [...b._buffers, ...b._slotBuffers]) x.update = () => {};
+    b.keyedFrame = 1;
+    b.keyedBuffer = 0;
+  }
+  const opts = (list) => ({ space: BATCH_SPACE.WORLD, type: q.type, indices: Uint32Array.from(list), indexCount: list.length, depthDenom: MAX });
+  assert.equal(owner.upload(bq, opts(idxE)), idxE.length, 'the entities drawn');
+  sent.length = 0;
+  let keyedRows = 0;
+  const real = px._pixiGpuPack.spritesKeyedRows;
+  px._pixiGpuPack.spritesKeyedRows = (...a) => {
+    keyedRows++;
+    return real(...a);
   };
-  const opts = { space: BATCH_SPACE.WORLD, type: q.type, includeType: 3, depthDenom: MAX };
-  for (const b of glow._buffers) b.update = () => {};
-  const nKernel = glow.upload(bq, { ...opts });
-  const js = installBatchPackJs(new InstancedSpriteBatch({ capacity: MAX, label: 'glow-js', useWebGpu: true, shaders: GPU_SHADERS, blendMode: 'add', premultiplyAlpha: false }));
-  for (const b of js._buffers) b.update = () => {};
-  const nJs = js.upload(bq, { ...opts });
-  px._pixiGpuPack.spritesGeneral = realGeneral;
-  assert.equal(general, 1, 'the kernel packed the glow rows');
-  assert.equal(nKernel, nJs, 'the same rows');
-  assert.equal(nJs, n / 4, 'every glow row and none else');
-  const a = new Uint32Array(glow.data.buffer, glow.data.byteOffset, nJs * INSTANCED_SPRITE_FLOATS);
-  const b = new Uint32Array(js.data.buffer, js.data.byteOffset, nJs * INSTANCED_SPRITE_FLOATS);
-  assert.equal(a.findIndex((w, k) => w !== b[k]), -1, 'bit for bit');
+  const drawn = glow.upload(bq, opts(idxG));
+  px._pixiGpuPack.spritesKeyedRows = real;
+  assert.equal(drawn, n / 4, 'every glow row and none else');
+  assert.equal(keyedRows, 1, 'packed by the keyed kernel, by queue row');
+  assert.equal(glow.mesh.shader, glow._rowShader);
+  // New slots, consecutive: the commit rewrites their span densely, one write.
+  assert.ok(sent.length === 1 && sent[0].source === owner._staticsSource && sent[0].count === n / 4 && sent[0].dense,
+    "every glow's statics (new slots) into the entities' statics");
+  const keyBase = owner._keyedPack.keyBase;
+  for (let k = 0; k < drawn; k++) {
+    assert.equal(glow.dataU32[k], idxG[k], `glow ${k}: its queue row`);
+    assert.equal(glow._slotData[k], keyBase + MAX - drawn + k, `glow ${k}: a slot at the end of the entities' range`);
+  }
 });

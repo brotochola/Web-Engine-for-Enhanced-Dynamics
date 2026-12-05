@@ -52,8 +52,24 @@ test('spawning into a full pool warns once and counts every failed spawn', () =>
     });
     assert.equal(lines.length, 1);
     assert.match(lines[0], /the Crate pool is full \(2 slots\)/);
+    assert.match(lines[0], /Raise its count in static entities \(\[Crate, N\]\)/);
     assert.equal(GameObject.getPoolStats(Crate).dropped, 500);
   } finally {
+    unbindPoolExhaustion();
+  }
+});
+
+test('a pool a config key sizes (Flash: lighting.maxFlashes) names that key, not static entities', () => {
+  bindPoolExhaustion(new SharedArrayBuffer(poolExhaustionBytes(3)));
+  bindEmptyCratePool();
+  Crate.poolSizeKey = 'lighting.maxFlashes';
+  try {
+    const lines = captureWarnings(() => assert.equal(Crate.spawn({ x: 0 }), null));
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /Raise lighting\.maxFlashes\. Further failed spawns/);
+    assert.doesNotMatch(lines[0], /static entities/);
+  } finally {
+    delete Crate.poolSizeKey;
     unbindPoolExhaustion();
   }
 });

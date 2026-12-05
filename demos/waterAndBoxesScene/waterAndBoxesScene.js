@@ -71,7 +71,7 @@ export class WaterAndBoxesScene extends WEED.Scene {
         blendMode: BLEND_MODES.NORMAL,     // Final display blend of the post-processed sprite
         resolution: 0.25,         // Half-res RT for performance
         maxItems: 50000,
-        ySorting: false, // no need to sort water balls
+        ySort: false, // no need to sort water balls
         shader: {
           fragment: 'metaball',
           containerBlend: BLEND_MODES.ADD, // Additive blend inside the RT (density field)

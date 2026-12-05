@@ -6,7 +6,7 @@
 //   node tests/bench/easeDispatchMicrobench.mjs
 //   node tests/bench/easeDispatchMicrobench.mjs --output tests/results/ease-dispatch/kernel.json
 
-import { PARTICLE_DEFAULTS, PARTICLE_EASE } from '../../src/util/configDefaults.js';
+import { EXPO_LUT_SIZE, PARTICLE_EASE } from '../../src/util/configDefaults.js';
 import { applyParticleEase } from '../../src/util/particleTween.js';
 import { checksumFloats, isCli, mulberry32, parseArgs, timeIt, writeReport } from './microbenchHelpers.mjs';
 import { upperMedian } from './benchMath.js';
@@ -15,7 +15,6 @@ const SEED = 0xe35e0001;
 const N = 4096;
 const ROUNDS = 3;
 const EASE_COUNT = PARTICLE_EASE.BOUNCE_OUT + 1;
-const EXPO_LUT_SIZE = PARTICLE_DEFAULTS.expoLutSize | 0;
 
 const STYLES = ['switch', 'ifelse', 'object', 'direct'];
 const WORKLOADS = ['lerp', 'quad-in', 'bounce', 'mixed'];

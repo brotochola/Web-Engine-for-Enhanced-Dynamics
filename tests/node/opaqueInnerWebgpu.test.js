@@ -3,16 +3,15 @@
 // pass draws each row's quad shrunk to its frame's largest solid rectangle instead, half an atlas texel inside it, a
 // little past its row's depth, and the batch's own mesh draws the row's fragment there again. Here: the rectangle each
 // frame's scan finds (frameBase.js frameSolidRect), the texture table keeping it beside the LUT, the program the edit
-// makes, and the batch drawing it where frames have one.
+// makes (the batch drawing it where frames have one: opaquePassWebgpu.test.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { frameSolidRect, BUILTIN_FRAME_TEXELS, frameBaseWithBuiltinTexels } from '../../src/render/frameBase.js';
 import {
   OPAQUE_DEPTH16_MAX_ROWS, OPAQUE_INNER_DEPTH16_PAST, OPAQUE_RECTS_BINDING, OPAQUE_RECT_FLOATS, opaqueCanvasDepth16, opaqueFragmentWgsl, opaqueInnerWgsl, opaqueKeyedDepthWgsl, opaqueSlotsVertexWgsl,
-  opaqueVertexWgsl,
 } from '../../src/render/opaquePass.js';
-import { InstancedSpriteBatch, buildTextureLut, textureLutSolidRects } from '../../src/render/instancedSpriteBatch.js';
+import { buildTextureLut, textureLutSolidRects } from '../../src/render/instancedSpriteBatch.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { spriteIndexedWgsl } from '../../src/render/spriteIndexed.js';
 import { pixelSnapWgsl } from '../../src/render/pixelSnap.js';
@@ -22,6 +21,9 @@ import { gpuStageVF } from '../../src/render/webgpu/pixiMeshWgsl.js';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const wgsl = readEngineShader('instancedSprite.wgsl');
+
+/** The opaque program's vertex source over a sprite WGSL: a keyed frame by its pose stream, or by queue row with `poseBlock`. */
+const slotsVertex = (source, poseBlock = 0) => opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(spriteIndexedWgsl(source), true), { poseBlock });
 
 /** w × h RGBA pixels whose alpha is solid(x, y) ? 255 : another (0 or a soft one). */
 function pixels(w, h, solid, x0 = 0, y0 = 0) {
@@ -102,12 +104,7 @@ test('the json base keeps the scan\'s rectangle, and the texture table keeps it 
 });
 
 test('the inner program: the corner on the solid rectangle, a little past its row\'s depth, no discard, and its guard', () => {
-  const indexed = spriteIndexedWgsl(wgsl);
-  const sources = {
-    split: opaqueVertexWgsl(wgsl),
-    slots: opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(indexed, true)),
-    rows: opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(indexed, true), { poseBlock: 512 }),
-  };
+  const sources = { slots: slotsVertex(wgsl), rows: slotsVertex(wgsl, 512) };
   for (const [name, source] of Object.entries(sources)) {
     const inner = opaqueInnerWgsl(source);
     assert.ok(!inner.includes('discard'), `${name}: no discard`);
@@ -128,16 +125,16 @@ test('the inner program: the corner on the solid rectangle, a little past its ro
     assert.equal(inner.slice(inner.indexOf('@fragment')), source.slice(source.indexOf('@fragment')));
   }
   // With the atlas's mip bias (-1: a level up), the limit is 4^(1 - 0.5) = 2.
-  assert.match(opaqueInnerWgsl(opaqueVertexWgsl(mipmapBiasSource(wgsl, -1))), /<= 2\.000000 \* weedDet \* weedDet;/);
+  assert.match(opaqueInnerWgsl(slotsVertex(mipmapBiasSource(wgsl, -1))), /<= 2\.000000 \* weedDet \* weedDet;/);
   // On the pixel grid the corners move with it: no inner program.
-  assert.equal(opaqueInnerWgsl(opaqueVertexWgsl(pixelSnapWgsl(wgsl))), null);
+  assert.equal(opaqueInnerWgsl(slotsVertex(pixelSnapWgsl(wgsl))), null);
   assert.throws(() => opaqueInnerWgsl('fn mainVert() {}'), /opaque pass's sprite WGSL/);
 
   // Its program's layout names what the WGSL declares, the rectangles and the atlas readable from the vertex stage.
   const GpuProgram = { from: (o) => o };
   const declared = (source) => new Map([...source.matchAll(/@group\((\d+)\)\s*@binding\((\d+)\)\s*var(?:<[^>]+>)?\s+(\w+)/g)].map((m) => [m[3], `${m[1]}:${m[2]}`]));
-  for (const [keyed, poses, source] of [[false, false, sources.split], [true, false, sources.slots], [true, true, sources.rows]]) {
-    const program = instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueInnerWgsl(source), 'e576', { keyed, poses, inner: true });
+  for (const [poses, source] of [[false, sources.slots], [true, sources.rows]]) {
+    const program = instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueInnerWgsl(source), 'e576', { poses, inner: true });
     const have = declared(program.vertex.source);
     for (const [name, binding] of Object.entries(program.layout[2])) {
       assert.equal(have.get(name), `2:${binding}`, `${name}`);
@@ -145,56 +142,9 @@ test('the inner program: the corner on the solid rectangle, a little past its ro
     }
     assert.equal(program.layout[2].uOpRects, OPAQUE_RECTS_BINDING);
     assert.equal(program.gpuLayout[2].find((e) => e.binding === 0).visibility, gpuStageVF());
-    const plain = instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(source), 'e569', { keyed, poses });
+    const plain = instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(source), 'e569', { poses });
     assert.equal(plain.layout[2].uOpRects, undefined, 'the opaque program has none');
   }
-});
-
-const SHADERS = { sprite: wgsl };
-
-test('a WebGPU batch draws the inner program where frames have solid rectangles, its cover their frames\' solid texels', () => {
-  const batch = new InstancedSpriteBatch({
-    capacity: 16, label: 'e576', split: true, useWebGpu: true, shaders: SHADERS, opaquePass: { maxStorageBytes: 1 << 20 },
-  });
-  assert.equal(batch.opaqueOn, true);
-  assert.ok(batch._opInnerShader !== null && batch._opRectBuffer !== null);
-  assert.equal(batch._opInnerShader.resources.uOpRects, batch._opRectBuffer);
-  assert.equal(batch._opInnerShader.resources.uniforms, batch._opShader.resources.uniforms);
-  const texels = new Uint8Array(4);
-  const solid = new Float32Array([40, 30, 0, 9]);
-  // Without rectangles (an atlas baked before E-576): the opaque program, over the solid texels.
-  batch.setFrameTexels(texels, solid, { rects: new Float32Array(16), area: new Float32Array(4) });
-  assert.equal(batch._opInner, false);
-  assert.equal(batch._opArea, solid);
-  batch.setFrameTexels(texels, solid);
-  assert.equal(batch._opInner, false);
-  // With some: the inner program, the rectangles going up in their buffer, the cover the solid texels of the frames it
-  // draws (a rectangle past its insets) alone.
-  const rects = new Float32Array(16);
-  rects.set([0.25, 0.25, 0.5, 0.75], 0);
-  rects.set([0, 0, 0.125, 1], 4);
-  const area = new Float32Array([6, 0, 0, 0]);
-  batch.setFrameTexels(texels, solid, { rects, area });
-  assert.equal(batch._opInner, true);
-  assert.deepEqual(Array.from(batch._opArea), [40, 0, 0, 0]);
-  assert.equal(batch._opRectBuffer.data, rects);
-  // Solid texels unknown: the pass always drawn, as without rectangles.
-  batch.setFrameTexels(texels, null, { rects, area });
-  assert.equal(batch._opInner, true);
-  assert.equal(batch._opArea.length, 0);
-  batch.setFrameTexels(texels, solid, { rects, area });
-  const variants = batch.opaqueVariants().map((v) => v.shader);
-  assert.deepEqual(variants, [batch._opShader, batch._opInnerShader, batch.shader]);
-  // A batch on the pixel grid has no inner draw: the opaque program, over the solid texels.
-  const snapped = new InstancedSpriteBatch({
-    capacity: 16, label: 'e576-snap', split: true, useWebGpu: true, shaders: { sprite: pixelSnapWgsl(wgsl) },
-    opaquePass: { maxStorageBytes: 1 << 20 },
-  });
-  assert.equal(snapped.opaqueOn, true);
-  assert.equal(snapped._opInnerShader, null);
-  snapped.setFrameTexels(texels, solid, { rects, area });
-  assert.equal(snapped._opInner, false);
-  assert.equal(snapped._opArea, solid);
 });
 
 test('E-578: a depth16unorm canvas where the rows fit 16 bits and nothing needs the stencil, the inner draw a step and a half past', () => {
@@ -215,14 +165,7 @@ test('E-578: a depth16unorm canvas where the rows fit 16 bits and nothing needs 
     assert.ok(q(nearer) < q(d), `row ${k}`);
     assert.ok(q(Math.fround(d) + Math.fround(OPAQUE_INNER_DEPTH16_PAST)) > q(d), `row ${k}'s inner`);
   }
-  // The program takes the step it is given; the batch, its helper's.
-  const source = opaqueVertexWgsl(wgsl);
+  // The program takes the step it is given (the batch its helper's: opaquePassWebgpu.test.js).
+  const source = slotsVertex(wgsl);
   assert.match(opaqueInnerWgsl(source, { depthPast: OPAQUE_INNER_DEPTH16_PAST }), /out\.position\.z = out\.position\.z \+ 2\.28885328e-5;/);
-  const batch = new InstancedSpriteBatch({
-    capacity: 16, label: 'e578', split: true, useWebGpu: true, shaders: SHADERS,
-    opaquePass: { maxStorageBytes: 1 << 20, depthPast: OPAQUE_INNER_DEPTH16_PAST },
-  });
-  assert.match(batch._opInnerShader.gpuProgram.vertex.source, /out\.position\.z = out\.position\.z \+ 2\.28885328e-5;/);
-  const plain = new InstancedSpriteBatch({ capacity: 16, label: 'e578-24', split: true, useWebGpu: true, shaders: SHADERS, opaquePass: { maxStorageBytes: 1 << 20 } });
-  assert.match(plain._opInnerShader.gpuProgram.vertex.source, /out\.position\.z = out\.position\.z \+ 1\.19209290e-7;/);
 });

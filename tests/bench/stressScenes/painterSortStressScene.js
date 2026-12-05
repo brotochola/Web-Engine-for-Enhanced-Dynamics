@@ -2,8 +2,7 @@
  * Y-sort painter (reinsert). Copy of the render-queue stress row with a higher N.
  * Catalog scene stays at 16k. Physics off: Box2D caps bodies at 65535.
  * skipCull keeps every sprite in the queue so Pixi sees N.
- * ?indexed=1 or 0: renderer.indexedSprites (E-162) on or off, without it the engine's default; ?backend=webgpu|webgl
- * (default webgl).
+ * ?backend=webgpu|webgl (default webgl).
  */
 import WEED from '/src/index.js';
 import { RenderQueueStressEntity } from './renderQueue/renderQueueStressEntity.js';
@@ -22,11 +21,6 @@ function queryParam(name) {
 function sortBackend() {
   const q = queryParam('backend');
   return q === 'webgpu' ? q : 'webgl';
-}
-
-function sortIndexed() {
-  const q = queryParam('indexed');
-  return q === null ? {} : { indexedSprites: q === '1' || q === 'true' };
 }
 
 export class PainterSortStressScene extends Scene {
@@ -61,7 +55,6 @@ export class PainterSortStressScene extends Scene {
       noLimitFPS: false,
       ySort: true,
       maxVisibleRenderables: N,
-      ...sortIndexed(),
     },
     preRender: {
       noLimitFPS: false,

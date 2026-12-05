@@ -205,7 +205,7 @@ export const SPRITE_TILE_MODE = Object.freeze({
 
 /**
  * Built-in pipeline layers. Same shape as scene config.layers entries.
- * ySorting is false for all built-in layers; entities gets overridden
+ * ySort is false for all built-in layers; entities gets overridden
  * at runtime by the scene's renderer.ySort config.
  * Scenery (cover / tiling / tilemap) is scene-owned — not listed here.
  * @readonly
@@ -214,32 +214,32 @@ export const DEFAULT_LAYERS = Object.freeze({
   decals: {
     zIndex: 1,
     blendMode: BLEND_MODES.NORMAL,
-    ySorting: false,
+    ySort: false,
     kind: LAYER_KIND.DECALS,
   },
   castedShadows: {
     zIndex: 2,
     blendMode: BLEND_MODES.MULTIPLY,
-    ySorting: false,
+    ySort: false,
     kind: LAYER_KIND.SHADOWS,
   },
   entities: {
     zIndex: 3,
     blendMode: BLEND_MODES.NORMAL,
-    ySorting: false,
+    ySort: false,
     kind: LAYER_KIND.SPRITES,
   },
   lighting: {
     zIndex: 4,
     blendMode: BLEND_MODES.MULTIPLY,
-    ySorting: false,
+    ySort: false,
     kind: LAYER_KIND.LIGHTING,
   },
   // ADD bloom mesh. Not a sprite queue. z starts above lighting so multiply does not crush it.
   lightGlows: {
     zIndex: 5,
     blendMode: BLEND_MODES.ADD,
-    ySorting: false,
+    ySort: false,
     kind: LAYER_KIND.LIGHTING,
   },
 });
@@ -262,15 +262,6 @@ export const CAMERA_TYPES = Object.freeze({
 
 export const ASSETS_DEFAULTS = Object.freeze({
   /**
-   * The twin page's format (src/render/twinTexel.js). 'auto' (E-519): by the maps the sheets bring, 'normalOnly' (2 bytes
-   * a texel, the same picture) where every sheet with maps brings a normal map alone, 'heightAndNormal' otherwise:
-   * 'heightOnly' would halve a page of height or relief maps alone too, but the G-buffer pays for its Sobel (E-519). The
-   * others force one (E-497): 'heightAndNormal' RGBA8, a height and a normal a texel; 'heightOnly' heights alone, 2 bytes a
-   * texel, normals from the shader's Sobel (heightAndNormal when a sheet brings more); 'normalOnly' normals alone
-   * (heightAndNormal when a sheet brings a height or relief map).
-   */
-  twinFormat: 'auto',
-  /**
    * Maximum atlas width in pixels (GPU texture limit). Past 4096 a scene asks for more than some mobile and older GPUs
    * hold (their textures stop at 4096 a side); the packer never goes past this, so it is the scene's choice.
    */
@@ -283,8 +274,6 @@ export const ASSETS_DEFAULTS = Object.freeze({
   trimAlphaThreshold: 0,
   /** Padding between packed sprites (prevents texture bleeding) */
   atlasPadding: 2,
-  /** Bin-pack heuristic: best-short-side | best-long-side | best-area */
-  heuristic: 'best-short-side',
   /** SST-6: a packed atlas kept in Cache Storage by a hash of its inputs, loaded from there next time; false packs each load */
   atlasCache: true,
 });
@@ -470,45 +459,11 @@ export const SPATIAL_DEFAULTS = Object.freeze({
 /**
  * WebAssembly kernels (E-76). The engine's kernels run only in WebAssembly: their JavaScript copies left src/
  * (close-out group B; tests/reference/ keeps them for the parity tests), except where a kernel cannot take a
- * configuration (the bullet tick and the visibility gather when the spatial grid is not in the engine block). Each
- * switch here picks between two exports of one kernel: the float32 pass, faster within its stated tolerance, or the
- * double one. Benches flip a switch with `?wasmOff=<name>` to time both in one build.
+ * configuration (the bullet tick and the visibility gather when the spatial grid is not in the engine block). No
+ * kernel has a switch left: the float32 passes always run (the double exports stay for the parity tests), the row
+ * writer and the rest too. A key set under `config.wasm` is named once and ignored (Scene._applyConfigDefaults).
  */
-export const WASM_DEFAULTS = Object.freeze({
-  /**
-   * The particle integrate (the particleIntegrate kernel, E-79, ParticleComponent in a WebAssembly.Memory) in float32, four particles per f32x4 where the loop allows it (`integrate_batch_f32x4`, the
-   * float32 pass): positions, velocities, the alpha, scale and tint lerps and the sine and cosine of a turning
-   * particle in float32, within a stated tolerance; lifetimes, deaths and the free list exact. false: the double
-   * integrate (`integrate_batch`), the state of the JS integrate it replaced bit for bit.
-   */
-  particleIntegrateF32: true,
-  /**
-   * The particle list build's (the particleLists kernel, E-80: the active and visible lists in that memory) screen test
-   * in float32, four particles per f32x4 (`build_lists_f32x4`, the float32 pass):
-   * a particle within a few float32 steps of the culling box's edge (which has the cull margin around the view)
-   * can land on the other side. false: the double test (`build_lists`), the flags of the JS build it replaced bit
-   * for bit.
-   */
-  particleListsF32: true,
-  /**
-   * The sway in float32, four skew decorations per f32x4 (`sway_decorations_f32x4`, the float32 pass): a sway
-   * rotation within 2^-21 · (1 + |amplitude|) · (1 + |base rotation|) of the double one (1.2e-6 for Predator's
-   * grass); buckets, impulse phases and modes exact. false: the double sway (`sway_decorations`), the JS
-   * sway's bits.
-   */
-  decorationSwayF32: true,
-  /**
-   * The sweep's float32 export (Chrome's pick: edge terms and box tests in float32, within 1e-4 of each
-   * vertex's distance from the light); false runs its double SIMD export instead.
-   */
-  visibilitySweepF32: true,
-  /**
-   * OL-11: with lighting.walls, a lamp's row for the light pass written by the sweep's kernel from the polygon it just
-   * left (the same row bit for bit, a quarter of the time); false writes every row in JavaScript, as a lamp with a
-   * compound solid in reach always is.
-   */
-  wallRow: true,
-});
+export const WASM_DEFAULTS = Object.freeze({});
 
 // ============================================================================
 // PARTICLE DEFAULTS
@@ -536,6 +491,9 @@ export const PARTICLE_EASE = Object.freeze({
   BOUNCE_OUT: 13,
 });
 
+/** Expo ease LUT samples (built once at module load in particleTween; particleMemory sizes its tables by it). 256 ≈ 1e-4 error. */
+export const EXPO_LUT_SIZE = 256;
+
 export const PARTICLE_DEFAULTS = Object.freeze({
   maxParticles: 0,
   noLimitFPS: false,
@@ -543,8 +501,6 @@ export const PARTICLE_DEFAULTS = Object.freeze({
   decals: false,
   decalsTileSize: 256,
   decalsResolution: 0.5,
-  /** Expo ease LUT samples (built once at module load in particleTween). 256 ≈ 1e-4 error. */
-  expoLutSize: 256,
   /** Grass sway: 0 keeps Math.sin per decoration. 32 or 100 uses the frequency grid. */
   swayFrequencyBuckets: 0,
   /** Zenithal projection curve (scene-level). Used when viewMode === ZENITHAL. */
@@ -655,7 +611,7 @@ export const LOGIC_DEFAULTS = Object.freeze({
 
 export const RENDERER_DEFAULTS = Object.freeze({
   /**
-   * 'webgl', 'webgpu' or 'auto' (WebGPU where the browser gives an adapter and every look has a WGSL version). null
+   * 'webgl' or 'webgpu'. null
    * (unset, DX-BACKENDDEFAULT): WebGL, or WebGPU when the scene needs it (a layer with a compute shader, or a look shader
    * with only a WGSL version), said in one console line; the scene's init decides (resolveDefaultRendererBackend). Compute
    * layers require WebGPU: 'webgl' with one throws.
@@ -680,7 +636,7 @@ export const RENDERER_DEFAULTS = Object.freeze({
    * a Radeon iGPU), off with a nearest one (pixel art stays crisp and keeps its plain edges, E-378). true or false forces
    * it. The atlas takes a third more memory.
    */
-  autoGenerateMipmaps: null,
+  mipmaps: null,
   /**
    * E-204: with mip levels, the level the atlas is read at, against the one the GPU picks: -1 reads one level sharper
    * (Predator's people at crowd 2.5 on a Radeon iGPU: 3.73 ms of GPU a frame without mip levels, 1.26 at the GPU's own
@@ -717,20 +673,6 @@ export const RENDERER_DEFAULTS = Object.freeze({
    * between its sprites (docs/guide/GPU_PARTICLES.md). Past it, the closest places merge.
    */
   maxPainterSplits: 32,
-  /**
-   * E-162: with pre-render's painter sort (ySort), a frame whose painter order moved sends each sprite's pose and its
-   * row instead of all its terms in the new order (24 bytes a sprite instead of 60); the vertex shader reads the rest
-   * from a texture (WebGL) or a storage buffer (WebGPU). false sends every frame in draw order. Past 2 796 202 rows on
-   * WebGPU or 4 194 304 on WebGL (rendererBackend.indexedSpritesEnabled) the frames go in draw order.
-   */
-  indexedSprites: true,
-  /**
-   * E-201: keyed frames (the entity sprites' statics kept by key) drawn by queue row: each instance carries its queue row
-   * and the vertex shader fetches its pose from the queue's own pose columns, uploaded as a texture on WebGL and (E-567) a
-   * storage buffer on WebGPU, instead of a pose stream Pixi gathers in the painter's order. On by default (Predator: the
-   * keyed pack's refills from beyond L2 -70 %, Pixi about -0.16 ms a frame); false keeps the stream.
-   */
-  keyedPosesByRow: true,
 });
 
 // ============================================================================
@@ -757,7 +699,11 @@ export const SUN_DEFAULTS = Object.freeze({
    * faces (faces, sprites with normals); the rest depends on where a surface looks. 0 to 1.
    */
   skyLight: 0.4,
-  shadowAngleOffset: Math.PI,
+  /**
+   * Degrees the sun's path is turned about the vertical (any number, like the sun's other angles). 180: the southern
+   * hemisphere's path; 0: the sun on the camera's side.
+   */
+  shadowAngleOffset: 180,
   /**
    * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
    * the sun's elevation (Sun.shadowLengthRatio).
@@ -765,7 +711,6 @@ export const SUN_DEFAULTS = Object.freeze({
   shadowMaxLengthRatio: 2.0,
   dayCycle: Object.freeze({
     enabled: false,
-    speed: 1,
     dayDurationMinutes: 5,
   }),
   /**
@@ -790,15 +735,19 @@ export const VOLUME_LAYER_Z = 1.5;
 export const LIGHTING_DEFAULTS = Object.freeze({
   enabled: false,
   baseAmbient: 0.05,
-  maxLights: 10,
-  shadowsEnabled: false,
+  /**
+   * The lights one frame draws (a column each of the light-data texture, a row each of the walls' rows). null (the default):
+   * every light the scene holds (its LightEmitter classes' pools, the Flash pool among them), up to the GPU's largest texture
+   * side. A number caps it to save memory: past it, a frame keeps the lights nearest the view's centre and warns once.
+   */
+  maxLights: null,
+  shadows: false,
   /** The N lights nearest the view's centre that cast shadows, a tile each in the lamps' shadow map. Distinct from maxLights. */
   maxShadowCastingLights: 20,
   /** Each of those lights draws at most N in-range casters (compact order). */
   maxShadowsPerLight: 15,
   /** A caster keeps the N lights closest to it (0 = every light in range). */
   maxShadowsPerEntity: 0,
-  maxShadowSprites: 1000,
   maxFlashes: 0,
   /**
    * DX-CASTER: the ShadowCasters that hold a volume at once (shadowCaster.setBox, addLevel, setHull). Above 0, and with a class
@@ -818,30 +767,12 @@ export const LIGHTING_DEFAULTS = Object.freeze({
   /** With lighting.walls: the most vertices of a light's visibility polygon (what its sweep of the walls leaves). */
   maxPolygonVertices: 128,
   /**
-   * E-191's keyed caster paths (the casters' rows by key, read from the sprites' statics). A frame whose casters ask for
-   * their own way (setSprite({ frame }), a kind) takes the full rows by itself (N-188); false sends the full rows always,
-   * a diagnostic to compare the two (the same picture, more work).
-   */
-  keyedCasters: true,
-  /**
-   * DX-SHADOW3D: a render with a footprint in its sheet's json (meta.footprints) casts its solid swept north to it at
-   * each cell's own height, as the light bench's heightmap did (light under a table), instead of columns down to the
-   * floor. A sheet without footprints keeps its columns.
-   */
-  footprintSolids: true,
-  /**
    * DX-SHADOW3D (F7): a lamp's tile in the lamps' shadow map, texels a side (32 to 1024, every lamp's), or 'auto' (N-196,
    * E-551): each lamp's own by its reach and shadowResolution, at most 2 floor px a texel at resolution 1, from 64 to the side
    * the widest casting lamp would take (a power of two, to 1024), while the map stays within 4096 x 2048 texels. A tile spans
    * twice its lamp's reach.
    */
   lampShadowTile: 'auto',
-  /**
-   * E-508: a lamp that stays still (a street lamp) draws its volumes (VolumeShadowCaster) into its
-   * tile once, into a cache, and copies them each frame, until it or a volume moves; a moving one (a car's headlights)
-   * draws them every frame. The volumes' draw ran every vertex of every volume once a lamp each frame.
-   */
-  lampMapCache: true,
   /**
    * DX-PIXELSHADOW: pixel-art lighting. The light pass shades each world pixel whole, at its centre, and reads the sun's and
    * the lamps' maps with one tap, so light and shadows fall crisply on the art's pixel grid (as a pixel-art picture scaled
@@ -862,16 +793,6 @@ export const LIGHTING_DEFAULTS = Object.freeze({
    * for the sun. Under 1 a crowd around a lamp lets some of its light through, as the shadows' layer's stamps did.
    */
   lampShadowAlpha: 1,
-  /**
-   * E-205, tiled light culling: the side, in px of the light pass's target, of the screen tiles whose lists of lights each
-   * pixel loops over, 4 to 256 (lightCullingTileSizeOf). Not a resolution: every tile lists every light that reaches it, so
-   * the picture is the same at any size; only the work moves. Smaller tiles follow the lights' reach closer (fewer lights a
-   * pixel) but the CPU bins and uploads more of them each frame; bigger, the other way. Doubled while the tiles' texture
-   * would pass 4096 rows. In Predator at night
-   * (GTX 1650) 8, 16 and 32 px drew the light pass alike; 8 px bins 200 lamps in 0.034 ms against 0.023 and its texture is
-   * 308 KB against 91. Read when the scene starts.
-   */
-  lightCullingTileSize: 16,
   /**
    * N-277: dither the light by half an 8-bit step (a noise of each pixel, of each art pixel with pixelArt), so a lamp's dim
    * falloff does not band into rings on a plain dark surface; no pixel moves more than one level. Off by default: it is a
@@ -894,7 +815,7 @@ export const LIGHTING_DEFAULTS = Object.freeze({
   selfShadow: false,
   /**
    * E-423: how the self-shadow walks towards a light over the heights, out to 28 floor px. 'steps' reads them at 6 fixed
-   * steps of 4 px from 8 px on (an edge thinner than a step can fall between two, the first 8 px are not read); 'dda' reads
+   * steps of 4 px from 8 px on (an edge thinner than a step can fall between two, the first 8 px are not read); 'everyCell' reads
    * every cell the ray crosses, in order, its own skipped (Pixel Art Parallax's walk): a world px of the picture plane, or a
    * light texel where that is coarser (lighting.resolution under 1 at zoom 1), so its reads grow with the resolution
    * (about 9 at 0.25, 17 at 0.5, 34 at 1); two cells under the ray in a row shade, so a lone spike casts no freckle. It
@@ -941,20 +862,6 @@ export const LIGHTING_DEFAULTS = Object.freeze({
    */
   lightBehindWalls: 0.33,
   /**
-   * OL-9: with lighting.walls, a lamp's walls kept from frame to frame. Pre-render gathers each lamp's walls every
-   * frame; where the lamp, the walls in its reach and their opacity are what they were (a street lamp among houses),
-   * it keeps the row the light pass reads and sweeps nothing. false sweeps every lamp every frame (to measure, or to
-   * rule the cache out of a wrong shadow).
-   */
-  wallCache: true,
-  /**
-   * DX-GBUF: how the G-buffer passes draw. 'mrt' (default): the face map and the entity ids map in one pass with two
-   * colour targets (WebGL2 drawBuffers, WebGPU two targets); 'pass': a pass each. Same picture; one pass costs about a
-   * third less (E-377: 0.51 against 0.80 ms at the light's resolution 0.5, 1.65 against 2.46 at 1, GTX 1650, WebGL; the
-   * same on WebGPU). Where the two-target render target cannot be made, the engine draws a pass each.
-   */
-  gbuffer: 'mrt',
-  /**
    * DX-UNSHADED: spriteRenderer.unshaded works in this scene: the sprites carry their G-buffer words even without maps
    * or a shadow map (which turn them on by themselves, as an unshaded sheet does; faces do not). Off, a scene pays nothing.
    */
@@ -977,11 +884,11 @@ export const LIGHTING_DEFAULTS = Object.freeze({
    * changes it at run time.
    */
   lightGlowResolution: 0.5,
-  /** Additive radial quads for ParticleEmitter `lightRadius`. Off unless a scene opts in. */
-  particleLights: Object.freeze({
-    enabled: false,
-    max: 256,
-  }),
+  /**
+   * Additive radial quads for ParticleEmitter `lightRadius`: the most a frame draws (0, the default: off, as maxFlashes and
+   * maxVolumes). Capped at the particle pool's ceiling (1 048 575) with a warning.
+   */
+  maxParticleLights: 0,
   sun: SUN_DEFAULTS,
 });
 
@@ -1027,9 +934,6 @@ export function lampShadowAlphaOf(lighting) {
 
 /** lighting.shadowSamples' range: the 3 x 3 texels around a point. */
 export const SHADOW_SAMPLES_MAX = 9;
-/** lighting.lightCullingTileSize's range in px. */
-export const LIGHT_CULLING_TILE_SIZE_MIN = 4;
-export const LIGHT_CULLING_TILE_SIZE_MAX = 256;
 
 /**
  * A scene's lighting.shadowSamples, an integer in 1..SHADOW_SAMPLES_MAX (a number outside clamped, a fraction rounded); the
@@ -1045,30 +949,16 @@ export function shadowSamplesOf(lighting) {
 }
 
 /** E-423: lighting.selfShadowMarch's walks. */
-export const SELF_SHADOW_MARCHES = Object.freeze(['steps', 'dda']);
+export const SELF_SHADOW_MARCHES = Object.freeze(['steps', 'everyCell']);
 
 /**
- * A scene's lighting.selfShadowMarch: 'steps' or 'dda' (SELF_SHADOW_MARCHES); the default's for anything else.
+ * A scene's lighting.selfShadowMarch: 'steps' or 'everyCell' (SELF_SHADOW_MARCHES); the default's for anything else.
  * @param {object|undefined} lighting config.lighting
- * @returns {'steps' | 'dda'}
+ * @returns {'steps' | 'everyCell'}
  */
 export function selfShadowMarchOf(lighting) {
   const v = lighting?.selfShadowMarch;
-  return v === 'steps' || v === 'dda' ? v : LIGHTING_DEFAULTS.selfShadowMarch;
-}
-
-/**
- * A scene's lighting.lightCullingTileSize, an integer in LIGHT_CULLING_TILE_SIZE_MIN..LIGHT_CULLING_TILE_SIZE_MAX px (a
- * number outside clamped, a fraction rounded); the default's when it is missing or not a number.
- * @param {object|undefined} lighting config.lighting
- * @returns {number}
- */
-export function lightCullingTileSizeOf(lighting) {
-  const v = lighting?.lightCullingTileSize;
-  if (typeof v !== 'number' || !Number.isFinite(v)) return LIGHTING_DEFAULTS.lightCullingTileSize;
-  const n = Math.round(v);
-  if (n < LIGHT_CULLING_TILE_SIZE_MIN) return LIGHT_CULLING_TILE_SIZE_MIN;
-  return n > LIGHT_CULLING_TILE_SIZE_MAX ? LIGHT_CULLING_TILE_SIZE_MAX : n;
+  return v === 'steps' || v === 'everyCell' ? v : LIGHTING_DEFAULTS.selfShadowMarch;
 }
 
 /** The most a normalShading strength is taken as (a slope: past it a threshold is a step already). */
@@ -1109,11 +999,9 @@ export function normalShadingOf(lighting) {
  *   top-down view, 0.5 = 2:1 isometric. Point, particle and LiquidFun lights, cones, point-light shadows and
  *   the default floorScaleY of a ShadowCaster's volume read it.
  * - heightScaleY: screen px that a px of height rises (faces, height maps, volumes).
- * - yaw: degrees the view turns about the vertical (45 for an isometric diamond). Read by nothing yet.
  */
 export const CAMERA_DEFAULTS = Object.freeze({
   pitch: null,
-  yaw: 0,
   floorScaleY: null,
   heightScaleY: null,
 });
@@ -1122,19 +1010,21 @@ export const CAMERA_DEFAULTS = Object.freeze({
 // LAYER DEFAULTS
 // ============================================================================
 
+/** A custom layer's render queue rows when its config sets no maxItems. */
+export const DEFAULT_MAX_ITEMS_PER_LAYER = 5000;
+
 export const LAYER_DEFAULTS = Object.freeze({
-  maxItemsPerLayer: 5000,
   resolution: 1.0,
   alpha: 1.0,             // mutable at runtime via layer.alpha = v (SAB + Atomics)
   blendMode: BLEND_MODES.NORMAL,
   /** Pixi scaleMode for custom shader RT upsample. */
   scaleMode: LAYER_SCALE_MODE.LINEAR,
   /**
-   * Custom layers sort by foot Y only when they set ySorting: true.
+   * Custom layers sort by foot Y only when they set ySort: true.
    * Omitted means false. The entities layer is the exception: scene setup
    * copies renderer.ySort onto it.
    */
-  ySorting: false,
+  ySort: false,
 });
 
 // ============================================================================
@@ -1150,16 +1040,14 @@ export const PRE_RENDER_DEFAULTS = Object.freeze({
   waitForPose: true,
   noLimitFPS: false,
   fixedFps: 0,
-  /** When true, skip packing if >1 frame ahead of pixi (Atomics sync). */
-  backpressure: true,
   /**
-   * Skip entity viewport AABB and screenX/Y. Every active renderVisible
-   * sprite (and adobe) is queued; CameraInOutListener / isOnScreen treat
-   * them as on camera. Off-screen worlds grow RENDER_QUEUE_SIZE and pixi.
-   * Particles, decorations, bullets, lights, and shadow gather still cull.
-   * Default false — opt-in when the world is the viewport (bunny mark).
+   * Skip entity viewport AABB and screenX/Y. null (the default): automatic, the test is skipped while the unturned camera's
+   * cull box (the view and its margin) holds the world's four corners, so every sprite in the world is queued (BunnyMark:
+   * the world is the window); a turned camera tests. true: always skip, every active renderVisible sprite (and adobe) is
+   * queued, off-screen too (CameraInOutListener / isOnScreen treat them as on camera; off-screen worlds grow
+   * RENDER_QUEUE_SIZE and pixi). false: always cull. Particles, decorations, bullets, lights, and shadow gather still cull.
    */
-  skipCull: false,
+  skipCull: null,
   /**
    * Blend the last two published physics poses while packing the render queue.
    * true lags display by up to one physics frame. Does not guess ahead
@@ -1168,34 +1056,20 @@ export const PRE_RENDER_DEFAULTS = Object.freeze({
   interpolation: false,
   /**
    * Who writes GPU sprite instance rows (16-float AoS).
-   * `preRender` = this worker packs. `pixi` = SoA only; pixi packs.
+   * `preRender` = this worker packs. `pixi` = SoA only; pixi packs (keyed frames, E-177).
    */
-  packGpuSprites: 'preRender',
+  packGpuSprites: 'pixi',
   /**
    * Who runs the CPU painter (ySort / zIndex).
    * `none` = emit order. `preRender` = this worker paints. `pixi` = pixi paints the SoA.
    * Forced to `none` when renderer.ySort is off.
    */
-  sortSprites: 'preRender',
+  sortSprites: 'pixi',
   /** Viewport AABB margin as a fraction of canvas (pre-render + particle cull). */
   cullingRatio: 0.1,
   startFadingDecorationsAtZoom: 0.5,
   hideDecorationsAtZoom: 0.25,
-  /**
-   * Room in MB (whole, 0..1024) for the Adobe Animate assets' clip, frame and piece tables in the render-queue
-   * memory, in a scene with Adobe characters. The memory is made before the assets
-   * load, so it cannot be sized from them: a piece takes 46 bytes. An asset that does not fit is not drawn, and
-   * pre-render logs one error naming it and this key.
-   */
-  adobeTablesMB: 4,
 });
-
-/** @param {boolean|null|undefined} value */
-export function resolvePreRenderInterpolation(value) {
-  if (value === true) return true;
-  if (value && typeof value === 'object') return value.mode === 'interpolate';
-  return false;
-}
 
 // ============================================================================
 // NAVIGATION DEFAULTS
@@ -1226,11 +1100,6 @@ export const DEBUG_DEFAULTS = Object.freeze({
    */
   collectDetailedStats: false,
   /**
-   * Ignored. A GPU clock (timestamp queries or onSubmittedWorkDone) wedges Chrome's
-   * GPU process, and WebGL timer queries come back empty. The debug GPU row is counts only.
-   */
-  collectGpuStats: false,
-  /**
    * For GPU profilers (WebGPU): the device also requests 'chromium-experimental-timestamp-query-inside-passes' when the
    * adapter has it (Chrome exposes it behind flags), so a timestamp can be written around each draw. The engine writes
    * none itself. Default off.
@@ -1243,6 +1112,12 @@ export const DEBUG_DEFAULTS = Object.freeze({
    * draws it on every GPU, false on none: benches time a GPU with and without it.
    */
   opaquePass: 'auto',
+  /**
+   * Pre-render skips packing a frame while it is more than one frame ahead of Pixi (and Pixi then takes the oldest
+   * queue, not the newest). false (a bench's switch) lets pre-render do every frame's work however slowly Pixi draws,
+   * so its step is measured over every frame of the window (SwiftShader draws a few frames a second); a game keeps true.
+   */
+  preRenderBackpressure: true,
   /**
    * Init / worker console.log spam (Scene bootstrap, pool init, atlas bake).
    * Independent of collectDetailedStats. Default off.
