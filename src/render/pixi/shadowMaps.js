@@ -84,8 +84,6 @@ export class PixiShadowMaps {
   /** @param {object} worker the PixiRenderer that owns this (its renderer, camera, lighting state and batches) */
   constructor(worker) {
     this.worker = worker;
-    // E-191 step 2: whether the maps' use of pre-render's keyed caster rows was settled (_ensureKeyedCasters).
-    this.keyedCastersTried = false;
     // DX-SHADOW3D (F6): the volumes' map programs, one a volumes' batch (made on first use).
     this.volumeMapMeshes = [];
     // World px to the sun map's texels, (world - camera) · screenScale as its cards land, for the volumes (written when
@@ -123,7 +121,7 @@ export class PixiShadowMaps {
     this.worker.shadowResolution = lightingConfig.shadowResolution ?? LIGHTING_DEFAULTS.shadowResolution;
     this.shadowUpdateInterval = lightingConfig.shadowUpdateInterval ?? LIGHTING_DEFAULTS.shadowUpdateInterval ?? 1;
     this.shadowUpdateTick = 0;
-    if (lightingConfig.maxLights !== undefined) this.worker.maxLights = lightingConfig.maxLights;
+    this.worker.maxLights = lightingConfig.maxLights;
     if (lightingConfig.maxShadowCastingLights !== undefined) {
       this.worker.maxShadowCastingLights = lightingConfig.maxShadowCastingLights;
     }
@@ -205,7 +203,6 @@ export class PixiShadowMaps {
     const shader = batch && batch.shadowShader;
     if (!shader || !mesh) return;
 
-    this._ensureKeyedCasters();
     const gpu = this.worker._gpuQueueRead;
     // DBG-1: the sun and stamp rows are the entities' (pre-render takes them from the render queue), so a hidden entities
     // layer casts nothing. Volumes cast on their own.
@@ -250,19 +247,21 @@ export class PixiShadowMaps {
   }
 
   /**
-   * E-191 step 2: once, whether the maps draw pre-render's keyed caster rows. With the entity batch's keyed frames (and,
-   * where the atlas has height maps, its copy of the slots' statics, which the columns over keyed rows pick their rows
-   * by: enableStaticsMirror), the entity batch's keyed uploads tell pre-render (its header's LIVE word), which then
-   * writes such rows; the maps' keyed programs (_drawSunMap, lampMap.js draw) read them.
+   * E-191 step 2, DX-ONEPATH step 2: at load, once the entity batch is made (before the first frame), whether the maps draw
+   * pre-render's keyed caster rows. With the entity batch's keyed frames (and, where the atlas has height maps, its copy
+   * of the slots' statics, which the columns over keyed rows pick their rows by: enableStaticsMirror) and the casters'
+   * program, the entity batch registers them (its header's LIVE word), and pre-render writes such rows from its first
+   * frame on; the maps' keyed programs (_drawSunMap, lampMap.js draw) read them. They used to register on the first
+   * frame the maps drew, so a scene's first frames, and every frame while the casted-shadows layer was hidden at load,
+   * took the full rows (and expanded its piece roots on the CPU).
+   * @returns {boolean} whether they registered
    */
-  _ensureKeyedCasters() {
-    if (this.keyedCastersTried) return;
-    this.keyedCastersTried = true;
+  registerKeyedCasters() {
     const b = this.worker.entitiesBatch;
     const casters = this.worker.gpuCasterBatch;
-    if (!b || !b.keyed || !casters || !casters.mesh) return;
-    if (this.worker.assets.atlasMapsSource !== null && !b.enableStaticsMirror()) return;
-    b.keyedCasters = true;
+    if (!b || !b.keyed || !casters || !casters.mesh || !casters.shadowShader) return false;
+    if (this.worker.assets.atlasMapsSource !== null && !b.enableStaticsMirror()) return false;
+    return b.registerKeyedCasters();
   }
 
   /**

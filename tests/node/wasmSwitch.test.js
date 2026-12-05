@@ -47,7 +47,7 @@ function buildScene(wasm, lightingOverride = null, configOverride = {}, extraCom
         bullet: { maxBullets: 0 },
         physics: { maxJoints: 0 },
         spatial: { cellSize: 100, maxNeighbors: 32, maxEntitiesPerCell: 64, rowsPerBlock: 2, numberOfSpatialWorkers: 2 },
-        lighting: { enabled: false, maxLights: 10, shadowsEnabled: false, maxFlashes: 0, ...lightingOverride },
+        lighting: { enabled: false, maxLights: 10, shadows: false, maxFlashes: 0, ...lightingOverride },
         logic: { staggeredUpdates: false },
         debug: { maxDebugDrawEntries: 1 },
         navigation: { enabled: false },
@@ -121,10 +121,8 @@ test('AdobeAnimComponent, the pose stash and the Adobe tables are in the render-
     assert.ok(e[k] > 0 && e[k] % 64 === 0, `${k} on a line`);
   }
   assert.equal(e.stashYByte - e.stashXByte, 100 * 4 + 48, 'a stash row per queue row, from a line');
-  assert.equal(e.adobeAssetsBytes, EMIT_ADOBE_MAX_ASSETS * EMIT_ADOBE_ASSET_BYTES + 4 * 1048576, 'the directory and 4 MB by default');
-  const nine = buildScene({}, null, { preRender: { adobeTablesMB: 9 } }, [AdobeAnimComponent]).renderQueueMemory.layout.emit;
-  assert.equal(nine.adobeAssetsBytes, EMIT_ADOBE_MAX_ASSETS * EMIT_ADOBE_ASSET_BYTES + 9 * 1048576, 'preRender.adobeTablesMB');
-  assert.throws(() => buildScene({}, null, { preRender: { adobeTablesMB: 2.5 } }, [AdobeAnimComponent]), /preRender\.adobeTablesMB/);
+  // The tables are sized from the assets compiled at load (adobeTablesFit.test.js): none here, the directory alone.
+  assert.equal(e.adobeAssetsBytes, EMIT_ADOBE_MAX_ASSETS * EMIT_ADOBE_ASSET_BYTES, 'the directory, and no tables for no assets');
 
   const none = buildScene({}).renderQueueMemory.layout.emit;
   assert.equal(none.adobeAnimByte, -1, 'no Adobe character in the scene: no Adobe regions');
@@ -133,7 +131,7 @@ test('AdobeAnimComponent, the pose stash and the Adobe tables are in the render-
 
 test('with shadows the stamp scratch is in the render-queue memory (the stamp has no switch)', () => {
   assert.equal(Object.hasOwn(WASM_DEFAULTS, 'shadowStamp'), false);
-  const shadows = { enabled: true, shadowsEnabled: true, maxShadowCastingLights: 12, maxShadowsPerEntity: 3, maxShadowsPerLight: 64 };
+  const shadows = { enabled: true, shadows: true, maxShadowCastingLights: 12, maxShadowsPerEntity: 3, maxShadowsPerLight: 64 };
   const on = buildScene({}, shadows);
   const s = on.renderQueueMemory?.layout.stamp;
   assert.ok(s, 'the stamp regions');

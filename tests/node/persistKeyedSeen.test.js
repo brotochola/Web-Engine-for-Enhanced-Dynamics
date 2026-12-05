@@ -19,11 +19,14 @@ const KEY_CHANGED = 0x80000000;
 const KEY_TEX_ONLY = 0x40000000;
 const KEY_MASK = 0x3fffffff;
 
-async function run(seed, shortcuts) {
+async function run(seed, shortcuts, pack) {
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
   const { worker: w } = await bootEmitWorker(N, {
-    keyed: true, maxItems: N, textureMetadata: oneAnimationMetadata(4), config: { debug: { checks: false } },
+    keyed: true, maxItems: N, textureMetadata: oneAnimationMetadata(4),
+    // 'preRender' packs write every row's statics (no E-312 skip); 'pixi' (the default) lets a full emit leave an
+    // unmarked row's unwritten, which a persist frame's mark must then write first.
+    config: { debug: { checks: false }, preRender: { interpolation: false, packGpuSprites: pack, sortSprites: pack } },
   });
   // The harness keeps one worker a process: what its last scene left.
   w._keyedComplete.fill(0);
@@ -61,6 +64,7 @@ async function run(seed, shortcuts) {
   const inView = new Uint8Array(N).fill(1);
   let flicker = 0;
   let flickers = 0;
+  let skipped = 0;
   const log = [];
   for (let f = 0; f < FRAMES; f++) {
     // Quiet stretches, so the hits go on, between busy ones; nothing repeats or moves its frame in half of them.
@@ -122,6 +126,7 @@ async function run(seed, shortcuts) {
     for (let e = 0; e < N; e++) if (inView[e]) w.collectRenderable(0, e);
     const rows = w._renderableCount;
     w.buildRenderQueue(1000 / 60);
+    if (w._emitSkippedStatics) skipped++;
     const keys = Array.from(w.renderQueueKey.subarray(0, rows), (k) => k >>> 0);
     log.push(`${f} ${hit} ${keys.join(',')}`);
     const buf = w._queueBuf;
@@ -146,15 +151,20 @@ async function run(seed, shortcuts) {
   }
   b.persistFrame = real;
   Layer.reset();
-  return { log, kept };
+  return { log, kept, skipped };
 }
 
 test('E-557: the keyed persist frames with and without the shortcuts mark the same keys, and Pixi holds every statics', async () => {
-  for (const seed of [1, 2, 3, 4]) {
-    const fast = await run(seed, true);
-    const slow = await run(seed, false);
-    assert.ok(fast.kept > 20, `seed ${seed}: ${fast.kept} frames left the keys alone`);
-    assert.equal(slow.kept, 0);
-    assert.deepEqual(fast.log, slow.log, `seed ${seed}`);
+  for (const pack of ['pixi', 'preRender']) {
+    for (const seed of [1, 2, 3, 4]) {
+      const fast = await run(seed, true, pack);
+      const slow = await run(seed, false, pack);
+      assert.ok(fast.kept > 20, `${pack} seed ${seed}: ${fast.kept} frames left the keys alone`);
+      assert.equal(slow.kept, 0);
+      assert.deepEqual(fast.log, slow.log, `${pack} seed ${seed}`);
+      // E-312 step 2 ran on the 'pixi' pack (rows' statics left unwritten), never on 'preRender'.
+      if (pack === 'pixi') assert.ok(fast.skipped > 0, `seed ${seed}: no frame skipped statics`);
+      else assert.equal(fast.skipped, 0);
+    }
   }
 });

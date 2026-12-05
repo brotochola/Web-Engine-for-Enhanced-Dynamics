@@ -15,9 +15,9 @@ import { bindPublishedList, createPublishedList } from '../../src/util/published
 const K = DECORATION_Y_SORT_SCALE;
 
 /** The keys pre-render collects for `rows`, and the y the queue draws them at; the entities y-sort unless told not to. */
-async function collectKeys(rows, { ySorting = true } = {}) {
+async function collectKeys(rows, { ySort = true } = {}) {
   Layer.reset();
-  Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: { ySorting }, lighting: {} });
+  Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: { ySort }, lighting: {} });
   try {
     const n = rows.length;
     // N-113: the visible particles are a published list; copy 0 is the published one until the particle worker writes.
@@ -117,7 +117,7 @@ test('with no layer y-sorting, particles take one key, computed for none, and dr
   // Nothing orders them then: orderSortKey keeps the zIndex alone, and the emit writes no key.
   const rows = [{ y: 200.4, z: -60 }, { y: 140.4 }, { y: 80.3, flat: true }, { y: 80.3, z: -30, zenithal: true }];
   const sorted = await collectKeys(rows);
-  const unsorted = await collectKeys(rows, { ySorting: false });
+  const unsorted = await collectKeys(rows, { ySort: false });
   assert.deepEqual(unsorted.keys, [0, 0, 0, 0]);
   const drawn = (r) => r.yRows.map((v) => Math.round(v * 10) / 10).sort((a, b) => a - b);
   assert.deepEqual(drawn(unsorted), drawn(sorted), 'the same rows, drawn at the same y');

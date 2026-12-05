@@ -12,8 +12,8 @@ const { Scene, Camera, Sun, Decoration, GameObject, SpriteRenderer } = WEED;
  * Each is drawn over the roof, whose plane depth stands where the painter's foot is not. The tank's top stands above the
  * roof's back edge, over nothing, so that part shows whatever the depth does (as the accessories' did).
  *
- * `?hour=` (default 13), `?backend=webgpu`. The sprite paths, one key each (faceLightScene's): `?indexed=0` (two
- * streams), `?nearest=1` (a nearest atlas: the plain rows' edge cull), `?pack=pixi` (keyed frames). `?tank=0` and
+ * `?hour=` (default 13), `?backend=webgpu`. The sprite paths, one key each (faceLightScene's):
+ * `?nearest=1` (a nearest atlas: the plain rows' edge cull), `?pack=pixi` (keyed frames). `?tank=0` and
  * `?flag=0` leave one out.
  */
 function query(key) {
@@ -75,7 +75,6 @@ export class RoofDecorationScene extends Scene {
       backend: BACKEND,
       pixelDepth: true,
       ySort: true,
-      indexedSprites: query('indexed') !== '0',
       atlasScaleMode: query('nearest') === '1' ? 'nearest' : 'linear',
       noLimitFPS: false,
       maxVisibleRenderables: 256,

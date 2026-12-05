@@ -10,7 +10,7 @@
  *     [--headless] [--output report.json]
  *
  * Modes:
- *   bundle  dist/index.html (the bundle's own page, BallsScene with ?balls=300) with weed-sw.js next to it, as a
+ *   bundle  dist/smoke.html (the bundle's smoke page, BallsScene with ?balls=300) with weed-sw.js next to it, as a
  *           deploy serves it. Workers are blob URLs there. It measures the bundle in dist/, which is the last one
  *           built: the isolation gate and the worker are the same in it as in src/ when the two files are.
  *   src     tests/bench/isolation/isolationSmoke.html (orientedBoxScene, the engine from source: hundreds of module
@@ -46,7 +46,7 @@ const headed = !argv.includes('--headless');
 const output = value('--output', null);
 
 const MODES = {
-  bundle: { page: '/dist/index.html?balls=300', sw: '/dist/weed-sw.js' },
+  bundle: { page: '/dist/smoke.html?balls=300', sw: '/dist/weed-sw.js' },
   src: { page: '/tests/bench/isolation/isolationSmoke.html', sw: '/weed-sw.js' },
 };
 const WORKER_FILES = {

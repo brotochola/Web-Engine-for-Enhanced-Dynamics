@@ -79,7 +79,10 @@ import {
   buildSceneMemoryUsageReport,
   getSharedBufferSize as getSharedBufferSizeFromBuffers,
 } from '../util/sceneBufferMemory.js';
-import { createSceneSharedBuffers, sceneEntitySlots, teardownSceneSharedState } from '../util/sceneSharedBuffers.js';
+import {
+  createSceneSharedBuffers, lightsWanted, resolveMaxLights, sceneEntitySlots, staticsRowsNeeded, teardownSceneSharedState,
+} from '../util/sceneSharedBuffers.js';
+import { assertSceneLoadLimits } from '../util/sceneLoadLimits.js';
 import { bindEntityIdWidth, resolveEntityIdWidth, declaredEntityCount, EntityIdArray } from '../util/entityIdWidth.js';
 import { bootSceneWorkers, createSceneWorkers, reserveBox2dBlock } from '../util/sceneWorkerBootstrap.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
@@ -100,6 +103,7 @@ import {
   PHYSICS_DEFAULTS,
   SPATIAL_DEFAULTS,
   WASM_DEFAULTS,
+  SELF_SHADOW_MARCHES,
   PARTICLE_DEFAULTS,
   DECORATION_DEFAULTS,
   BULLET_DEFAULTS,
@@ -147,7 +151,6 @@ import { SoundManager } from './soundManager.js';
 import { SharedResource } from './sharedResource.js';
 import { Decoration } from './decoration.js';
 import {
-  RENDERER_BACKEND_AUTO,
   assertSceneRendererConfig,
   assertLoadedShadersCompatible,
   collectComputeAssetNames,
@@ -156,9 +159,9 @@ import {
   shaderFragmentKey,
   shaderSourceLf,
   resolveSpritePipeline,
-  resolveAutoRendererBackend,
   resolveDefaultRendererBackend,
 } from '../render/rendererBackend.js';
+import { gpuLimitsForScene } from '../render/gpuLimits.js';
 import { lookPassesOf } from '../render/lookPassConfig.js';
 import { isXyOnlySpawnConfig, ringCarriesSpawnConfig } from '../util/createSpawnBatch.js';
 import { warnMissingListenerTags } from '../util/listenerTags.js';
@@ -276,6 +279,8 @@ class Scene {
     this.imageUrls = { ...this.constructor.assets };
     /** The Adobe Animate assets init fetched and compiled (prepareAdobeAnimateAssets), until preloadAssets takes them. */
     this._preparedAdobeAssets = null;
+    /** The renderer's GPU limits (gpuLimits.js), asked in init only for a scene that needs more than the portable ones; null: not asked. */
+    this.gpuLimits = null;
     /** SST-4: the asset loads init started at its top (_startAssetLoads), until preloadAssets takes them; null else. */
     this._assetLoads = null;
     this.audioUrls = this.constructor.audios || [];
@@ -710,7 +715,7 @@ class Scene {
     if (maxFlashes > 0) {
       this._ensureComponentPool(FlashComponent);
     }
-    if (lighting.shadowsEnabled) {
+    if (lighting.shadows) {
       this._ensureComponentPool(ShadowCaster);
     }
     if (lighting.walls) {
@@ -950,6 +955,17 @@ class Scene {
     this.config.decoration.maxAttachedDecorationsPerEntity = ma < 1 ? 1 : ma > 255 ? 255 : ma;
 
     this.config.renderer.backend = assertSceneRendererConfig(this.config);
+    // DX-ONEPATH: the values that went are errors, not defaults.
+    const interpolation = this.config.preRender.interpolation;
+    if (interpolation != null && typeof interpolation !== 'boolean') {
+      throw new Error(`WeedJS: config.preRender.interpolation must be true or false. Got ${JSON.stringify(interpolation)}.`);
+    }
+    const march = this.config.lighting.selfShadowMarch;
+    if (march != null && !SELF_SHADOW_MARCHES.includes(march)) {
+      throw new Error(
+        `WeedJS: config.lighting.selfShadowMarch must be ${SELF_SHADOW_MARCHES.map((m) => `'${m}'`).join(' or ')}. Got ${JSON.stringify(march)}.`
+      );
+    }
 
     const spritePipe = resolveSpritePipeline({
       ySort: this.config.renderer.ySort,
@@ -959,13 +975,8 @@ class Scene {
     this.config.preRender.packGpuSprites = spritePipe.packGpuSprites;
     this.config.preRender.sortSprites = spritePipe.sortSprites;
 
-    // lighting: sun, dayCycle and particleLights nested, not shallow-replaced
+    // lighting: sun and dayCycle nested, not shallow-replaced
     const userSun = userLightingConfig.sun || {};
-    const userParticleLights = userLightingConfig.particleLights || {};
-    this.config.lighting.particleLights = {
-      ...LIGHTING_DEFAULTS.particleLights,
-      ...userParticleLights,
-    };
     this.config.lighting.sun = {
       ...SUN_DEFAULTS,
       ...userSun,
@@ -978,17 +989,15 @@ class Scene {
         ...(userSun.night || {}),
       },
     };
-    // Compute maxShadowSprites unless the scene explicitly provides a global cap.
-    if (userLightingConfig.maxShadowSprites == null) {
-      this.config.lighting.maxShadowSprites =
-        this.config.lighting.maxShadowCastingLights * this.config.lighting.maxShadowsPerLight;
-    }
+    // The shadow queue's rows: each casting light draws at most maxShadowsPerLight casters (an output, not a key).
+    this.config.lighting.maxShadowSprites =
+      this.config.lighting.maxShadowCastingLights * this.config.lighting.maxShadowsPerLight;
     // DX-GUARDS C8: lighting on, the default ambient and no sun: what no light reaches is almost black.
     const dark = darkLightingText(sceneName, this.constructor.config);
     if (dark) warnOnce(sceneName, 'dark-lighting', dark);
-    // Compute shadowsEnabled (requires both enabled and shadowsEnabled)
-    this.config.lighting.shadowsEnabled =
-      this.config.lighting.enabled && this.config.lighting.shadowsEnabled !== false;
+    // The light on, and shadows asked for: both (the Scene getter shadowsEnabled)
+    this.config.lighting.shadows =
+      this.config.lighting.enabled && this.config.lighting.shadows !== false;
 
     // DX-CAMERA: what the camera is, resolved once, every key a number (src/util/cameraView.js). The floor's
     // foreshortening and the px a px of height rises are read from here by lights, cones, faces and volumes.
@@ -1066,7 +1075,7 @@ class Scene {
 
   /** @returns {boolean} Whether shadows are enabled */
   get shadowsEnabled() {
-    return this.config.lighting.shadowsEnabled;
+    return this.config.lighting.shadows;
   }
 
   /** @returns {number} Maximum shadow-casting lights */
@@ -1193,11 +1202,9 @@ class Scene {
     // (GameEngine.loadScene, SST-2).
     // SST-1: the engine workers, each booted at once (sceneWorkerBootstrap.js bootSceneWorkers): their own start
     // (modules, game scripts, engine.wasm, the renderer's GPU) runs while this thread loads the assets.
-    // DX-BACKENDAUTO, DX-BACKENDDEFAULT: renderer.backend 'auto' or unset (null: WebGL, or WebGPU where the scene needs
-    // it) decided before the workers start, since the renderer's GPU is theirs.
-    if (this.config.renderer.backend === RENDERER_BACKEND_AUTO) {
-      this.config.renderer.backend = await resolveAutoRendererBackend(this.config, this.imageUrls?.shaders || {});
-    } else if (this.config.renderer.backend === null) {
+    // DX-BACKENDDEFAULT: renderer.backend unset (null: WebGL, or WebGPU where the scene needs it) decided before the
+    // workers start, since the renderer's GPU is theirs.
+    if (this.config.renderer.backend === null) {
       this.config.renderer.backend = await resolveDefaultRendererBackend(this.config, this.imageUrls?.shaders || {});
     }
     const workersBooted = bootSceneWorkers(this);
@@ -1239,6 +1246,14 @@ class Scene {
     // owns and nothing spawns, so every per-entity buffer is made: with none, the spatial publish memory and physics's
     // Transform, RigidBody and Collider views were missing and the load failed.
     this.totalEntityCount = sceneEntitySlots(this.totalEntityCount);
+    // A scene past a limit of the sprite pipeline (entities, piece clips and layers, a sprite that is also a piece
+    // character) does not load, before the memory for it is made.
+    assertSceneLoadLimits(this);
+    // The keyed statics table is as big as the GPU holds (rendererBackend.js keyedStaticsMax), and an automatic
+    // lighting.maxLights as wide as its largest texture: the GPU is asked only by a scene whose rows or lights pass the
+    // portable limits, before the render queue is sized.
+    this.gpuLimits = await gpuLimitsForScene(this.config, { rows: staticsRowsNeeded(this), lights: lightsWanted(this) });
+    resolveMaxLights(this);
 
     // Phase 4: with physics, the physics worker starts here and reserves a block of Box2D's memory, so the
     // render-queue regions the shared buffers make are laid in it. Its size needs the entity count (the classes the
@@ -1981,6 +1996,8 @@ class Scene {
       const inlinePromises = [];
       for (const layerConfig of Object.values(this.config.layers)) {
         for (const pass of lookPassesOf(layerConfig.shader)) {
+          // A string names an assets.shaders entry (loaded above); a { webgl, webgpu } map holds the paths itself.
+          if (typeof pass.fragment !== 'object') continue;
           const fragRef = shaderFragmentKey(pass.fragment, backend);
           if (!fragRef || this._loadedShaderSources[fragRef]) continue;
           if (fragRef.includes('/') || fragRef.includes('.')) {
@@ -2994,10 +3011,9 @@ class Scene {
     const dayCycleConfig = this.config.lighting?.sun?.dayCycle;
     if (!dayCycleConfig?.enabled) return;
 
-    const speed = dayCycleConfig.speed || 1;
     const dayDurationMinutes = dayCycleConfig.dayDurationMinutes || 1440;
 
-    Sun.advanceTime(deltaTime, speed, dayDurationMinutes);
+    Sun.advanceTime(deltaTime, 1, dayDurationMinutes);
   }
 
   createKeyIndexMap() {

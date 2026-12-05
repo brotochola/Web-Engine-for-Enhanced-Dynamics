@@ -20,10 +20,10 @@ import { GameObject } from '../../src/core/gameObject.js';
 import { Query } from '../../src/core/query.js';
 import { computeBufferSize, createViews, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
 import {
-  computeGpuQueueBufferSize, GPU_FLAG_SORTED, GPU_HDR_FLAGS, GPU_HDR_GLOW, GPU_HDR_SPRITE, GPU_POSE_FLOATS, GPU_SPRITE_FLOATS,
-  gpuQueueCaps,
+  computeGpuQueueBufferSize, GPU_FLAG_SORTED, GPU_HDR_FLAGS, GPU_HDR_GLOW, GPU_HDR_SPRITE, GPU_SPRITE_FLOATS,
+  gpuQueueCaps, makePackContext,
 } from '../../src/render/gpuQueueLayout.js';
-import { INSTANCED_SPRITE_FLOATS, POSE_STATIC_FLOATS, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import { INSTANCED_SPRITE_FLOATS, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { spriteYSortKey } from '../../src/util/sortIndexByKey.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
@@ -139,7 +139,7 @@ function sameFrames(want, got, frames, label) {
       assert.equal(at, -1, `${label} frame ${f}: ${part} differs at ${at} (${got[f][part].length} vs ${want[f][part].length} slots)`);
     }
     const fr = frames[f];
-    for (const [rows, order, stride] of [[got[f].spriteXY, got[f].spriteOrder, got[f].spriteStride], [got[f].glowXY, got[f].glowOrder, GPU_SPRITE_FLOATS]]) {
+    for (const [rows, order, stride] of [[got[f].spriteXY, got[f].spriteOrder, got[f].spriteStride], [got[f].glowXY, got[f].glowOrder, got[f].glowStride]]) {
       for (let k = 0; k < order.length; k++) {
         const slot = order[k];
         if (rows[k * stride] !== fr.x[slot] || rows[k * stride + 1] !== fr.y[slot]) {
@@ -150,6 +150,24 @@ function sameFrames(want, got, frames, label) {
     if (want[f].spriteOrder.length > 1) sorted++;
   }
   assert.ok(sorted >= FRAMES - 2, `${label}: ${sorted} frames sorted`);
+}
+
+/**
+ * DX-ONEPATH step 3: pre-render packs its sprites as keyed frames (queue rows, in draw order). These tests look at
+ * the painter's order and the pack spec's glow split, so the sprites and the glows (with keyed frames their queue rows
+ * too) go through a writer of 15-float rows instead (the kernel pre-render packs the layers with), x and y first.
+ */
+function rowsWriter(pre, glow = false) {
+  return (opts) => {
+    const q = pre._packQ;
+    const dst = pre._packDst;
+    const cap = glow ? pre.gpuQueueCaps.maxGlow : pre.gpuQueueCaps.maxSprites;
+    const ctx = makePackContext(q, opts, cap, pre._gpuPackCtx);
+    if (!ctx) return 0;
+    return glow
+      ? pre._packRows(q, ctx, dst.glow, dst.glowU32, GPU_SPRITE_FLOATS, cap, false)
+      : pre._packRows(q, ctx, dst.sprites, dst.spritesU32, GPU_SPRITE_FLOATS, cap, false);
+  };
 }
 
 /** Count the kernel's calls on a painter state (rebuilds, reinserts, radixes). */
@@ -169,8 +187,8 @@ function countKernel(state) {
 
 /** Pre-render sorting (sortSprites 'preRender', Y-sort) on a render-queue memory, with or without its painter state. */
 async function initPreRender(pre, withPainter) {
-  const caps = gpuQueueCaps(MAX, { enabled: true });
-  const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), emitSpec(64), null, null, false, null,
+  const caps = gpuQueueCaps(MAX, { enabled: true }, true, true);
+  const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), emitSpec(64, { pixiKeyed: true }), null, null, false, null,
     withPainter ? { preRender: true, pixi: false } : null);
   await initWorker(pre, {
     config: {
@@ -216,6 +234,8 @@ async function preRenderRun(pre, frames) {
   assert.equal(pre._gpuIdxGlow.byteOffset, m.layout.preRenderPainter.idxGlowByte);
   const calls = countKernel(painter);
   pre._bindGpuPackWriters();
+  pre._gpuPackSpec.writeSprites = rowsWriter(pre);
+  pre._gpuPackSpec.writeGlow = rowsWriter(pre, true);
   let spriteOrder = null;
   let glowOrder = null;
   pre._gpuPackSpec.afterSprites = (n, idx) => {
@@ -237,11 +257,12 @@ async function preRenderRun(pre, frames) {
     const dst = pre.gpuQueueBuffers[pre._queueBuf];
     const nS = dst.header[GPU_HDR_SPRITE] | 0;
     const nG = dst.header[GPU_HDR_GLOW] | 0;
-    // The sprites as the split's pose stream (x, y first), the glows as 15-float rows.
+    // The sprites and the glows as 15-float rows (x, y first).
     out.push({
-      spriteXY: Float32Array.from(dst.spritePose.subarray(0, nS * GPU_POSE_FLOATS)),
-      spriteStride: GPU_POSE_FLOATS,
+      spriteXY: Float32Array.from(dst.sprites.subarray(0, nS * GPU_SPRITE_FLOATS)),
+      spriteStride: GPU_SPRITE_FLOATS,
       glowXY: Float32Array.from(dst.glow.subarray(0, nG * GPU_SPRITE_FLOATS)),
+      glowStride: GPU_SPRITE_FLOATS,
       spriteOrder,
       glowOrder,
     });
@@ -259,8 +280,8 @@ async function preRenderRun(pre, frames) {
 test('E-138: pre-render packs a presorted queue as it is, to the rows the painter packs from the queue in emit order', async () => {
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
   const frames = makeFrames(0xe138);
-  const caps = gpuQueueCaps(MAX, { enabled: true });
-  const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), emitSpec(64), null, null, false, null,
+  const caps = gpuQueueCaps(MAX, { enabled: true }, true, true);
+  const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), emitSpec(64, { pixiKeyed: true }), null, null, false, null,
     { preRender: true, pixi: false });
   await initWorker(pre, {
     config: {
@@ -294,6 +315,8 @@ test('E-138: pre-render packs a presorted queue as it is, to the rows the painte
   assert.ok(painter && painter.kernel && pre._gpuPackWasm, 'the painter and the pack in WASM');
   let listed = null;
   pre._bindGpuPackWriters();
+  pre._gpuPackSpec.writeSprites = rowsWriter(pre);
+  pre._gpuPackSpec.writeGlow = rowsWriter(pre, true);
   pre._gpuPackSpec.afterSprites = (n, idx) => {
     listed = idx !== null && idx !== undefined;
   };
@@ -311,8 +334,6 @@ test('E-138: pre-render packs a presorted queue as it is, to the rows the painte
     const nG = dst.header[GPU_HDR_GLOW] | 0;
     return {
       sprites: copyU32(dst.sprites, nS * GPU_SPRITE_FLOATS),
-      pose: copyU32(dst.spritePose, nS * SPLIT_POSE_FLOATS),
-      statics: copyU32(dst.spriteStatic, nS * POSE_STATIC_FLOATS),
       glow: copyU32(dst.glow, nG * GPU_SPRITE_FLOATS),
       counts: [nS, nG],
       sorted: (dst.header[GPU_HDR_FLAGS] & GPU_FLAG_SORTED) !== 0,
@@ -328,7 +349,7 @@ test('E-138: pre-render packs a presorted queue as it is, to the rows the painte
     for (let k = 0; k < fr.n; k++) if (order[k] !== k) moved++;
     const got = pack(fr, order);
     assert.deepEqual(got.counts, want.counts, `frame ${f}: rows`);
-    for (const part of ['sprites', 'pose', 'statics', 'glow']) {
+    for (const part of ['sprites', 'glow']) {
       const at = firstDiff(got[part], want[part]);
       assert.equal(at, -1, `frame ${f}: ${part} differ at word ${at}`);
     }
@@ -348,7 +369,7 @@ test('E-138: pre-render packs a presorted queue as it is, to the rows the painte
     const got = pack(fr, order);
     assert.deepEqual(got.counts, want.counts, `no glows, frame ${f}: rows`);
     assert.equal(got.counts[1], 0, `no glows, frame ${f}: no glow rows`);
-    for (const part of ['sprites', 'pose', 'statics']) {
+    for (const part of ['sprites']) {
       const at = firstDiff(got[part], want[part]);
       assert.equal(at, -1, `no glows, frame ${f}: ${part} differ at word ${at}`);
     }
@@ -367,6 +388,8 @@ test('E-216: a frame without glow rows packs the same rows without the glow spli
     const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
     await initPreRender(pre, withPainter);
     pre._bindGpuPackWriters();
+    pre._gpuPackSpec.writeSprites = rowsWriter(pre);
+    pre._gpuPackSpec.writeGlow = rowsWriter(pre, true);
     let listed = null;
     pre._gpuPackSpec.afterSprites = (n, idx) => {
       listed = idx !== null && idx !== undefined;
@@ -381,8 +404,7 @@ test('E-216: a frame without glow rows packs the same rows without the glow spli
       const nS = dst.header[GPU_HDR_SPRITE] | 0;
       const nG = dst.header[GPU_HDR_GLOW] | 0;
       return {
-        pose: copyU32(dst.spritePose, nS * SPLIT_POSE_FLOATS),
-        statics: copyU32(dst.spriteStatic, nS * POSE_STATIC_FLOATS),
+        sprites: copyU32(dst.sprites, nS * GPU_SPRITE_FLOATS),
         counts: [nS, nG],
         sorted: (dst.header[GPU_HDR_FLAGS] & GPU_FLAG_SORTED) !== 0,
         listed,
@@ -394,7 +416,7 @@ test('E-216: a frame without glow rows packs the same rows without the glow spli
       const want = pack(fr, 1);
       const got = pack(fr, 0);
       assert.deepEqual(got.counts, want.counts, `${label} frame ${f}: rows`);
-      for (const part of ['pose', 'statics']) {
+      for (const part of ['sprites']) {
         const at = firstDiff(got[part], want[part]);
         assert.equal(at, -1, `${label} frame ${f}: ${part} differ at word ${at}`);
       }
@@ -469,7 +491,7 @@ function pixiScene() {
       bullet: { maxBullets: 0 },
       physics: { maxJoints: 0 },
       spatial: { cellSize: 100, maxNeighbors: 8, maxEntitiesPerCell: 64, rowsPerBlock: 2, numberOfSpatialWorkers: 1 },
-      lighting: { enabled: false, lightGlow: 'add', maxLights: 10, shadowsEnabled: false, maxFlashes: 0 },
+      lighting: { enabled: false, lightGlow: 'add', maxLights: 10, shadows: false, maxFlashes: 0 },
       logic: { staggeredUpdates: false },
       debug: { maxDebugDrawEntries: 1 },
       navigation: { enabled: false },
@@ -555,10 +577,15 @@ async function pixiRun(px, frames) {
     // A split batch (E-82b) holds the rows as its pose stream (x, y first) and its static stream.
     const batch = px.entitiesBatch;
     const stride = batch.split ? SPLIT_POSE_FLOATS : INSTANCED_SPRITE_FLOATS;
+    // DX-ONEPATH step 2: the glow batch draws keyed against the entities' statics, its poses its rows' (x, y first) as
+    // the entities batch's are (this one draws by its pose stream: `_keyedPosesByRow` off here).
+    const glow = px.entitiesGlowBatch;
+    const glowStride = glow.split ? SPLIT_POSE_FLOATS : INSTANCED_SPRITE_FLOATS;
     out.push({
       spriteXY: Float32Array.from(batch.data.subarray(0, nS * stride)),
       spriteStride: stride,
-      glowXY: Float32Array.from(px.entitiesGlowBatch.data.subarray(0, nG * INSTANCED_SPRITE_FLOATS)),
+      glowXY: Float32Array.from(glow.data.subarray(0, nG * glowStride)),
+      glowStride,
       spriteOrder,
       glowOrder,
     });

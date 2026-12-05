@@ -36,7 +36,7 @@ test('the read-out names zoom, centre, turn and what the camera follows', () => 
 test('the projection: unset, oblique, and the two flat views', () => {
   assert.equal(
     cameraProjectionText(undefined),
-    'pitch unset · yaw 0° · floorScaleY 1.000 · heightScaleY 1.000 · classic: the floor as drawn, heights as measured',
+    'pitch unset · floorScaleY 1.000 · heightScaleY 1.000 · classic: the floor as drawn, heights as measured',
   );
   assert.match(cameraProjectionText({ pitch: 60 }), /pitch 60° .* floorScaleY 0\.866 · heightScaleY 0\.500 · oblique/);
   assert.match(cameraProjectionText({ pitch: 90 }), /flat \(pitch 90\): lit as any other view$/);

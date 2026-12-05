@@ -1,9 +1,9 @@
 // E-387, wired: Pixi's entity batch on a scene whose SpriteRenderer and ShadowCaster live in the render-queue memory
 // (packGpuSprites and sortSprites 'pixi', a lighting config that asks for the G-buffer), through
 // updateSpritesFromRenderQueue. A frame drawn keyed takes each instance's G-buffer words from the keyed pack (the columns
-// _writeEntitySprites hands the batch); a frame drawn split writes them in JavaScript as before (gbufWord.js
-// writeGbufWords); either way they are writeGbufWords' words for the frame's rows in the painter's order, bit for bit,
-// with zIndex bands while a sprite has a zIndex. On WebGL, by pose and by queue row, and on WebGPU.
+// _writeEntitySprites hands the batch): writeGbufWords' words (gbufWord.js) for the frame's rows in the painter's order,
+// bit for bit, with zIndex bands while a sprite has a zIndex. A frame the batch cannot draw keyed (DX-ONEPATH step 2)
+// keeps the frame before on screen, its words too. On WebGL, by pose and by queue row, and on WebGPU.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -80,7 +80,7 @@ function pixiScene(backend) {
       bullet: { maxBullets: 0 },
       physics: { maxJoints: 0 },
       spatial: { cellSize: 100, maxNeighbors: 8, maxEntitiesPerCell: 64, rowsPerBlock: 2, numberOfSpatialWorkers: 1 },
-      lighting: { enabled: false, maxLights: 10, shadowsEnabled: false, maxFlashes: 0 },
+      lighting: { enabled: false, maxLights: 10, shadows: false, maxFlashes: 0 },
       logic: { staggeredUpdates: false },
       debug: { maxDebugDrawEntries: 1 },
       navigation: { enabled: false },
@@ -140,7 +140,7 @@ async function bindPixi(px, scene, webgpu, byRow) {
   await px._bindPainterRadix(data);
   px.createEntitiesInstancedBatch(MAX);
   const batch = px.entitiesBatch;
-  for (const x of [...batch._buffers, ...(batch._staticBuffers || []), ...(batch._slotBuffers || []), ...(batch._gbufBuffers || [])]) {
+  for (const x of [...batch._buffers, ...batch._slotBuffers, ...(batch._gbufBuffers || [])]) {
     x.update = () => {};
   }
   px._bindPixiPackWriters();
@@ -201,7 +201,7 @@ function assertWords(label, got, n, order, keys, flags, self, z) {
 
 // E-567: WebGPU draws keyed frames by queue row too (the pose buffer written by Pixi's block writes).
 for (const [backend, byRow] of [['webgl', false], ['webgl', true], ['webgpu', false], ['webgpu', true]]) {
-  test(`Pixi's keyed frames commit the pack's G-buffer words, a frame drawn split writes the same (${backend}${byRow ? ', by row' : ''})`, async () => {
+  test(`Pixi's keyed frames commit the pack's G-buffer words, a frame kept from before keeps its words (${backend}${byRow ? ', by row' : ''})`, async () => {
     const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
     const scene = await quietly(() => pixiScene(backend));
     const m = scene.renderQueueMemory;
@@ -239,16 +239,16 @@ for (const [backend, byRow] of [['webgl', false], ['webgl', true], ['webgpu', fa
       order = idx ? Uint32Array.from(idx.subarray(0, n)) : null;
     };
     const zUsers = SpriteRenderer._zIndexUsers;
+    // The frame before's count, words and shader, for the frame kept.
+    let last = null;
     try {
       for (let f = 1; f <= 5; f++) {
         const n = MAX - 50 * f;
         const { b, h } = emitFrame(px, m, w, f, n);
-        // Frame 3 drawn split: a pause of the keyed frames, from a buffer that holds every row's statics.
-        const split = f === 3;
-        if (split) {
-          batch._keyPause = 1;
-          Atomics.store(h, H.COMPLETE0 + b, 1);
-        }
+        // Frame 3 is kept (DX-ONEPATH step 2): its marks count from past the frame the statics hold, so the frame before
+        // stays on screen, its words with it, and every row is asked for (DRAWN 0), which frame 4's marks are.
+        const kept = f === 3;
+        if (kept) Atomics.store(h, H.SINCE0 + b, 0xffffff);
         // zIndex bands on frames 2 and 3 (a sprite has a zIndex).
         const bands = f === 2 || f === 3;
         Atomics.store(zUsers, 0, bands ? 1 : 0);
@@ -256,11 +256,22 @@ for (const [backend, byRow] of [['webgl', false], ['webgl', true], ['webgpu', fa
         px._setReadBuffer(b);
         batch.gbufData.fill(-9);
         px.updateSpritesFromRenderQueue();
+        if (kept) {
+          assert.equal(px.visibleEntityCount, last.n, `frame ${f}: the frame before's instances`);
+          assert.equal(batch.mesh.shader, last.shader, `frame ${f}: drawn as the frame before, not split`);
+          assert.equal(batch.pieceFrameRows, -1, `frame ${f}: kept`);
+          assert.equal(Atomics.load(h, H.DRAWN), 0, `frame ${f}: every row asked for`);
+          assert.deepEqual([batch.gbufPacked, batch.gbufInStatics], [true, false], `frame ${f}: the frame before's word forms`);
+          const words = new Uint32Array(batch.gbufData.buffer, batch.gbufData.byteOffset, last.n * 3);
+          for (let i = 0; i < words.length; i++) if (words[i] !== last.words[i]) assert.fail(`frame ${f}: word ${i} is not the frame before's`);
+          continue;
+        }
         assert.equal(px.visibleEntityCount, n, `frame ${f}: every row drawn`);
-        assert.equal(batch.mesh.shader === batch.shader, split, `frame ${f}: drawn ${split ? 'split' : 'keyed'}`);
         assert.ok(order && order.length === n, `frame ${f}: the painter's order`);
+        assert.notEqual(batch.mesh.shader, batch.shader, `frame ${f}: drawn keyed`);
+        assert.equal(Atomics.load(h, H.DRAWN), f, `frame ${f}: DRAWN moves on`);
         const q = px.renderQueueBuffers[b];
-        if (!split && !bands) {
+        if (!bands) {
           // E-455 step 3: keyed without bands, the words in the slots' statics updates; the instances carry the mark.
           assert.equal(batch.gbufInStatics, true, `frame ${f}: the words in the statics`);
           assert.equal(batch.gbufPacked, false, `frame ${f}: none a drawn instance`);
@@ -271,12 +282,16 @@ for (const [backend, byRow] of [['webgl', false], ['webgl', true], ['webgpu', fa
           assertStaticsWords(`frame ${f}`, updates, SpriteRenderer.gbufFlags, ShadowCaster.selfShadow);
           continue;
         }
-        assert.equal(batch.gbufInStatics, false, `frame ${f}: ${split ? 'drawn split' : 'bands'}, the words a drawn instance`);
-        assert.equal(batch.gbufPacked, !split, `frame ${f}: the words ${split ? 'in JavaScript' : 'from the pack'}`);
+        assert.equal(batch.gbufInStatics, false, `frame ${f}: bands, the words a drawn instance`);
+        assert.equal(batch.gbufPacked, true, `frame ${f}: the words from the pack`);
         const seen = assertWords(`frame ${f}`, batch.gbufData, n, order, q.key, SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
           bands ? SpriteRenderer.zIndex : null);
         assert.ok(seen.words > n * 0.9 && seen.words < n, `frame ${f}: the sprites' words, 0 for the particles (${seen.words})`);
         assert.equal(seen.bands > 0, bands, `frame ${f}: bands while a sprite has a zIndex`);
+        last = {
+          n, shader: batch.mesh.shader,
+          words: Uint32Array.from(new Uint32Array(batch.gbufData.buffer, batch.gbufData.byteOffset, n * 3)),
+        };
       }
     } finally {
       Atomics.store(zUsers, 0, 0);

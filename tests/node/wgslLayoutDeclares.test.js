@@ -85,7 +85,7 @@ test('the G-buffer passes and the light pass declare every binding their layouts
   const sprite = shader('instancedSprite.wgsl');
   for (const [gbuf, unshaded, unshadedMask] of [[false, false, false], [true, false, false], [true, true, false], [true, true, true]]) {
     const opts = { gbuf, unshaded, unshadedMask };
-    const entries = unshadedMask ? ['mainFragUnshadedMask'] : gbuf ? ['mainFragFace', 'mainFragIds', 'mainFragGbuf', 'mainFragUnshaded'] : ['mainFragFace'];
+    const entries = unshadedMask ? ['mainFragUnshadedMask'] : gbuf ? ['mainFragFace', 'mainFragGbuf', 'mainFragUnshaded'] : ['mainFragFace'];
     for (const entry of entries) {
       const label = `${entry} gbuf=${gbuf} unshaded=${unshaded} unshadedMask=${unshadedMask}`;
       assertLayoutDeclared(`face ${label}`, instancedSpriteGpuProgram(GpuProgram, faceMapWgsl(sprite, opts), entry, 'f', { maps: true }));

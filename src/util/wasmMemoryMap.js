@@ -119,7 +119,7 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  *   collect writes the poses when a frame has Adobe roots (the queue's own columns otherwise, E-98d);
  * - emitAdobeAssets: the Adobe assets' tables, a directory of EMIT_ADOBE_MAX_ASSETS records
  *   (EMIT_ADOBE_ASSET_BYTES each, preRenderEmitClient.js writes them) and the clip, frame and piece arrays
- *   after it (`emit.adobe.tableBytes`, preRender.adobeTablesMB); an asset that does not fit is not drawn (one error).
+ *   after it (`emit.adobe.tableBytes`, sized from the compiled assets: emitAdobeTablesBytes); an asset that does not fit is not drawn (one error).
  * With `stamp` (E-114, the shadow stamp `shadowStamp.wasm`, which reads the sun rows and writes the stamp
  * rows where the GPU queues hold them), its scratch: the candidates, their distances, order and the kept
  * list (one entry per sun caster each), the stamp grid's counts, starts and items, the nearest lights per
@@ -308,10 +308,11 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'pixiPackIndices', owner: 'Pixi', bytes: n * 4 },
       { name: 'pixiPackTables', owner: 'Pixi', bytes: pixiExtra ? pixiExtra.tableBytes | 0 : tableBytes },
       { name: 'pixiPackResults', owner: 'Pixi', bytes: 144 },
-      // E-177: the entity batch's keyed frames' updates (gpuPack.c KEYED_ROW_WORDS each), as many as its rows.
-      { name: 'pixiKeyUpdates', owner: 'Pixi', bytes: (pixiExtra && (pixiExtra.keyRows | 0) > 0 ? n : 0) * PIXI_KEYED_ROW_BYTES },
-      // E-189: their texture updates (gpuPack.c KEYED_TEX_WORDS each), as many as its rows.
-      { name: 'pixiKeyTexUpdates', owner: 'Pixi', bytes: (pixiExtra && (pixiExtra.keyRows | 0) > 0 ? n : 0) * PIXI_KEYED_TEX_BYTES },
+      // E-177: the entity batch's keyed frames' updates (gpuPack.c KEYED_ROW_WORDS each), as many as its rows (DX-ONEPATH
+      // step 2: or a custom layer's, past them: the layers pack keyed into the same regions).
+      { name: 'pixiKeyUpdates', owner: 'Pixi', bytes: keyedUpdateRows(pixiExtra, n) * PIXI_KEYED_ROW_BYTES },
+      // E-189: their texture updates (gpuPack.c KEYED_TEX_WORDS each), as many.
+      { name: 'pixiKeyTexUpdates', owner: 'Pixi', bytes: keyedUpdateRows(pixiExtra, n) * PIXI_KEYED_TEX_BYTES },
       // E-492: what its statics hold, a key's words each (gpuPack.c KEYED_HELD_WORDS), which the keyed pack compares with.
       { name: 'pixiKeyHeld', owner: 'Pixi', bytes: (pixiExtra ? pixiExtra.keyRows | 0 : 0) * PIXI_KEYED_HELD_BYTES },
     );
@@ -369,6 +370,15 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
     if (painter.pixi) regions.push(...painterStateRegions('pixiPainter', n, 'Pixi'));
   }
   return layoutRegions(regions);
+}
+
+/**
+ * DX-ONEPATH step 2: the keyed updates Pixi's pack regions hold (pixiKeyUpdates, pixiKeyTexUpdates): the most rows a batch
+ * that shares the keyed statics packs (`pixiExtra.updateRows`, the queue's `n` without it); 0 without keyed frames.
+ */
+function keyedUpdateRows(pixiExtra, n) {
+  if (!pixiExtra || (pixiExtra.keyRows | 0) <= 0) return 0;
+  return Math.max(n | 0, pixiExtra.updateRows | 0);
 }
 
 /**
@@ -496,23 +506,36 @@ export const PIXI_KEYED_HELD_BYTES = 48;
  * E-177: the keyed frames' resync header, u32 words. Pixi raises REQUEST when its statics texture may miss a change (its
  * first keyed frame, a frame it did not draw keyed); pre-render, seeing it, flags every sprite for its next emit
  * (SpriteRenderer.keyedDirty) and sets SERVED, and after each emit of the main queue stores SERVED into that queue
- * buffer's word, so Pixi draws a buffer keyed only once it carries the request it made. E-191: LIVE is the queue frame of
- * Pixi's last keyed upload with shadow terms (0: none); pre-render writes keyed caster rows while it is recent.
+ * buffer's word, so Pixi draws a buffer keyed only once it carries the request it made.
  */
 // E-312, keyed frames v2: Pixi stores DRAWN, the queue frame it last drew keyed (0: none, or its statics texture is
 // new); pre-render reads it at each emit of the main queue, marks the keys changed in a frame after it, and stores what
 // it read in SINCE0 / SINCE1 for that queue buffer, so Pixi draws a buffer keyed when SINCE is not past its own last
-// keyed frame, whatever frames it skipped. E-191: LIVE, the frame of Pixi's last keyed upload once it draws keyed
-// caster rows. FULL and COMPLETE0 / COMPLETE1 (E-312 step 2): Pixi asks for every row's statics, and pre-render says
-// which buffer holds them. DX-GPUANIM phase 6: PIECES, Pixi's piece clips (its clip table's count, pieceClipTable.js)
+// keyed frame, whatever frames it skipped. DX-ONEPATH step 2: a frame Pixi cannot draw keyed (a miss, a declined pack)
+// it keeps, and it stores DRAWN 0 to ask for a frame with every row marked (instancedSpriteBatch.js _keyedHold). E-191,
+// DX-ONEPATH step 2: LIVE, 1 once Pixi's shadow maps draw keyed caster rows (registered at load, before the first frame:
+// instancedSpriteBatch.js registerKeyedCasters), 0 while they do not; pre-render writes such rows while it is set (it
+// was the queue frame of each keyed upload, read within two frames, so a stretch of kept frames sent the casters to the
+// full rows and the piece roots to the CPU). DX-GPUANIM phase 6: PIECES, Pixi's piece clips (its clip table's count, pieceClipTable.js)
 // while its entity batch can expand piece roots on the GPU, 0 while it cannot; pre-render sends a root as one row only
-// while that is its own registry's count and FULL is 0. ROOTS0 / ROOTS1: the piece instances of the frame in that queue
-// buffer (0: none, its pieces column stale), which Pixi's keyed pack expands.
+// while that is its own registry's count. ROOTS0 / ROOTS1: the piece instances of the frame in that queue
+// buffer (0: none, its pieces column stale), which Pixi's keyed pack expands. DX-ONEPATH: SAME0 / SAME1, the queue frame
+// two before the one in that buffer when the buffer holds exactly what it held then (its rows, their order, poses, keys
+// and the other words Pixi's keyed pack reads: pre-render's collect and persist walk compare each word they write), else
+// 0; Pixi keeps its keyed frame (no pack, no pose diff) when it knows that frame's content is the one its GPU holds.
+// DX-ONEPATH step 1(c): FORM, how Pixi's keyed batch draws its frames (PIXI_KEYED_FORM: by queue row, or by pose stream;
+// 0 before it is made), which pre-render packs them in where it runs the keyed pack (preRender.packGpuSprites
+// 'preRender'). A batch made stores it and DRAWN 0 (its statics are new). DX-ONEPATH step 2: LAYER_ROOTS0 /
+// LAYER_ROOTS1, the piece instances of the custom layers' queues in that buffer (0: none, their pieces columns stale),
+// which Pixi's layer batches expand.
 export const PIXI_KEYED_HEADER = Object.freeze({
-  LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, FULL: 4, COMPLETE0: 5, COMPLETE1: 6, PIECES: 7, ROOTS0: 8, ROOTS1: 9,
+  LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, PIECES: 4, ROOTS0: 5, ROOTS1: 6, SAME0: 7, SAME1: 8, FORM: 9, LAYER_ROOTS0: 10,
+  LAYER_ROOTS1: 11,
 });
 /** The header's words, the view each worker takes of its line. */
-export const PIXI_KEYED_HEADER_WORDS = 10;
+export const PIXI_KEYED_HEADER_WORDS = 12;
+/** DX-ONEPATH step 1(c): the keyed header's FORM: Pixi's keyed frames drawn by queue row (E-201), or by their pose stream. */
+export const PIXI_KEYED_FORM = Object.freeze({ ROWS: 1, POSES: 2 });
 
 /**
  * The navigation memory (W14 `navFlowfield.wasm`, created by navigationMemory.js). NavGrid reads its

@@ -120,7 +120,7 @@ export type LayerScaleMode =
 export interface DefaultLayerEntry {
   zIndex: number;
   blendMode: number;
-  ySorting: boolean;
+  ySort: boolean;
   layerType: string;
 }
 
@@ -161,7 +161,13 @@ export interface GameEngineConfig {
   autoResize?: boolean;
   preventContextMenu?: boolean;
   preventDefaultKeys?: boolean;
+  /** Full-window body styles (no margin, no scroll, black). Default true, false with a container. */
   injectStyles?: boolean;
+  /**
+   * The element the canvas fills, or a selector for it (one that matches nothing throws). With autoResize the canvas
+   * follows the element's size. Default null: the canvas covers the window.
+   */
+  container?: HTMLElement | string | null;
   canvasWidth?: number;
   canvasHeight?: number;
   debug?: boolean;
@@ -298,8 +304,13 @@ export interface SceneLightingConfig extends Record<string, unknown> {
   enabled?: boolean;
   /** The light at night, with the sun down (default 0.05). */
   baseAmbient?: number;
-  /** At most this many lights drawn a frame (default 10). */
-  maxLights?: number;
+  /**
+   * The lights one frame draws. null (the default): every light the scene holds (its LightEmitter classes' pools, the Flash
+   * pool among them), up to the GPU's largest texture side. A number caps it to save memory (the light-data texture's width
+   * and the walls' rows grow with it); past it, a frame keeps the lights nearest the view's centre. A number wider than the
+   * GPU's texture is a load error.
+   */
+  maxLights?: number | null;
   /**
    * ShadowCasters cast shadows (default false), from shadow maps in the floor's terms: the sun's takes out the sun's light
    * alone (Sun.shadowAlpha of it) and falls on what has height (faces, sprites with maps) where it is, leaving the lamps
@@ -308,7 +319,7 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    * volume (setBox, setHull) casts into both. A picture of one view casts its card, a render with a height map its solid
    * (the sheet and the entity can say otherwise: ShadowCaster). WebGL and WebGPU.
    */
-  shadowsEnabled?: boolean;
+  shadows?: boolean;
   /** The lights with castShadows nearest the camera that cast shadows, one tile each in the lamps' map (default 20). */
   maxShadowCastingLights?: number;
   /** At most this many casters in range for each of those lights (default 15). */
@@ -325,23 +336,18 @@ export interface SceneLightingConfig extends Record<string, unknown> {
   maxVolumes?: number;
   /** The mesh arena's vertices kept for each of maxVolumes (default 16: a box with a cabin, or a hull of 16 points). */
   maxVolumeVerts?: number;
+  /** The most particle light quads (ParticleEmitter `lightRadius`) a frame draws; 0, the default, is off (up to 1 048 575). */
+  maxParticleLights?: number;
   /**
    * With `walls`: the most vertices of a light's visibility polygon, what is left of its circle once the walls cut it
    * (default 128). Above 512 the light pass keeps one vertex in every few.
    */
   maxPolygonVertices?: number;
-  /** shadowCaster.setSprite({ frame }) works (default false): a pass over the caster rows each frame, the keyed caster paths off. */
-  keyedCasters?: boolean;
   /**
    * Texels a side of a lamp's tile in the lamps' map, 32 to 1024, the same for every lamp; 'auto' (the default): each lamp's
    * own, by how far its shadows reach and `shadowResolution`. A tile spans twice that reach.
    */
   lampShadowTile?: number | 'auto';
-  /**
-   * A lamp that stays still draws the volumes' shadows (VolumeShadowCaster) into its tile once,
-   * into a cache, and copies them each frame until it or a volume moves (default true). false draws them every frame.
-   */
-  lampMapCache?: boolean;
   /**
    * Pixel-art lighting: each world pixel is lit whole, at its centre, and the sun's and the lamps' maps are read with one
    * tap, so light and shadows fall crisply on the art's pixel grid. Best with lighting.resolution 1 and
@@ -357,12 +363,6 @@ export interface SceneLightingConfig extends Record<string, unknown> {
   /** How much of a lamp's light its shadows take out, 0 to 1 (default 1), as sun.shadowAlpha does for the sun. */
   lampShadowAlpha?: number;
   /**
-   * Tiled light culling: the side, in px of the light's target, of the screen tiles whose lists of lights each light pixel
-   * loops over, 4 to 256 (default 16). Not a resolution: the picture is the same at any size, only the work moves. Smaller
-   * tiles follow the lights' reach closer but cost the renderer worker more binning each frame. Read when the scene starts.
-   */
-  lightCullingTileSize?: number;
-  /**
    * Dither the light by half an 8-bit step, so a lamp's dim falloff does not band into rings on a plain dark surface (no pixel
    * moves more than one level). Default false: on an Intel HD 620 it cost about 4 % of the drawn frames.
    */
@@ -370,24 +370,19 @@ export interface SceneLightingConfig extends Record<string, unknown> {
   /** DX-LIGHTEDGES: the light at a share of the canvas shown without crossing the floor's edges where the entities write depth, or in a flat view with walls mark the stencil (default true). */
   lightEdges?: boolean;
   /**
-   * A render with footprints in its sheet's json (meta.footprints) casts its solid swept north to them at each cell's own
-   * height (light under a table) instead of columns down to the floor. Default true; false keeps the columns.
-   */
-  footprintSolids?: boolean;
-  /**
    * DX-SELFSHADOW: faces and sprites with height maps shade themselves and each other from the sun (steps towards it over
    * the heights in the light pass), and from each lamp with a tile when shadows are on. Default false.
    */
   selfShadow?: boolean;
   /**
    * How the self-shadow walks towards a light over the heights, out to 28 floor px. 'steps' (the default) reads them at 6
-   * fixed steps of 4 px from 8 px on; 'dda' reads every cell the ray crosses, in order (a world px, or a light texel where
+   * fixed steps of 4 px from 8 px on; 'everyCell' reads every cell the ray crosses, in order (a world px, or a light texel where
    * that is coarser), and two cells in a row above the ray shade: the first 8 px are read, a thin edge is not stepped over
    * and a lone spike leaves no freckle. Its reads grow with `resolution` (about 9 at 0.25, 17 at 0.5, 34 at 1): on a
    * GTX 1650 the self-shadow pass took about 2.9 times the steps' time at resolution 1 and 1.8 times at 0.5. Read when the
    * scene starts.
    */
-  selfShadowMarch?: 'steps' | 'dda';
+  selfShadowMarch?: 'steps' | 'everyCell';
   /**
    * The shading a sprite's own normals cause (its normal map's, or the ones its height map gives), for the sun and for
    * the lamps apart. A light's shading on a pixel is what the normal takes from it (0: lit as drawn; 1: no light).
@@ -426,16 +421,6 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    */
   lightBehindWalls?: number;
   /**
-   * With `walls`, a lamp's walls kept from frame to frame (default true): a lamp whose walls did not move, and that did
-   * not move itself, is not swept again. false sweeps every lamp every frame.
-   */
-  wallCache?: boolean;
-  /**
-   * DX-GBUF: 'mrt' (default) draws the face map and the entity ids map in one pass with two colour targets; 'pass' a
-   * pass each. Same picture; one pass costs about a third less.
-   */
-  gbuffer?: 'pass' | 'mrt';
-  /**
    * DX-UNSHADED: spriteRenderer.unshaded works in this scene even without a sheet with maps, an unshaded sheet,
    * `lightGlow: 'sorted'`, a shadow map or `walls` (which give the sprites their G-buffer words by themselves; faces do not).
    * Default false: a scene without them pays nothing.
@@ -455,20 +440,24 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    */
   lightGlowResolution?: number;
   /** The sun and the day (src/util/configDefaults.js SUN_DEFAULTS). */
-  sun?: SunInitConfig & { dayCycle?: { enabled?: boolean; speed?: number; dayDurationMinutes?: number } };
+  sun?: SunInitConfig & { dayCycle?: { enabled?: boolean; dayDurationMinutes?: number } };
 }
 
 /** `config.renderer`: the keys this file types (the rest are in RENDERER_DEFAULTS, src/util/configDefaults.js). */
 export interface SceneRendererConfig extends Record<string, unknown> {
   /**
-   * 'webgl', 'webgpu', or 'auto': WebGPU where the browser gives an adapter and every layer's look shader has a WGSL
-   * version, WebGL otherwise (one warning says why). Unset (the default): WebGL, or WebGPU when the scene needs it (a
+   * 'webgl' or 'webgpu'. Unset (the default): WebGL, or WebGPU when the scene needs it (a
    * layer with a compute shader, or a look shader with only a WGSL version), said in one console line.
    * scene.gpu.backend says which. Compute layers need WebGPU: 'webgl' with one throws.
    */
-  backend?: 'webgl' | 'webgpu' | 'auto';
+  backend?: 'webgl' | 'webgpu';
   /** The entities layer drawn in the painter's order, by their feet (default false). */
   ySort?: boolean;
+  /**
+   * The atlas's and textures' mip chain. null (default): on with a linear atlas (a sprite zoomed out reads a small level), off
+   * with a nearest one (pixel art stays crisp). true or false forces it. The atlas takes a third more memory.
+   */
+  mipmaps?: boolean | null;
   /**
    * DX-DEPTH: each entity pixel's place on the floor corrects the painter: a pixel with a height map at its own height,
    * a face (a decoration with a normal) at its plane's depth, every other pixel at its sprite's foot, the painter breaking
@@ -513,22 +502,12 @@ export type SceneConfig = Record<string, unknown> & {
    * were drawn for another camera says so ({@link SceneSpritesheetAsset.artCamera}): its heights are scaled to this one
    * at load.
    */
-  camera?: { pitch?: number; yaw?: number; floorScaleY?: number; heightScaleY?: number };
+  camera?: { pitch?: number; floorScaleY?: number; heightScaleY?: number };
   /**
    * How the scene's atlas is packed (the rest of the keys are in ASSETS_DEFAULTS, src/util/configDefaults.js). Not the
    * scene's `static assets`, which lists the files.
    */
   assets?: Record<string, unknown> & {
-    /**
-     * The format of the atlas's twin page (the page that holds the sheets' height and normal maps). 'auto' (default,
-     * E-519): by the maps the sheets bring, 'normalOnly' (2 bytes a texel, the same picture) where every sheet with maps
-     * brings a normalMap alone, else 'heightAndNormal'. To force one (E-497): 'heightAndNormal' RGBA8, a height and a
-     * normal a texel; 'heightOnly' heights alone, 2 bytes a texel, normals from the heights in the shader (a sheet with a
-     * normalMap keeps 'heightAndNormal', with a warning; the G-buffer pays for the Sobel); 'normalOnly' normals alone (a
-     * sheet with a heightMap or reliefMap keeps 'heightAndNormal', with a warning). Any other value is 'heightAndNormal',
-     * with a warning.
-     */
-    twinFormat?: 'auto' | 'heightAndNormal' | 'heightOnly' | 'normalOnly';
     /** The atlas's largest width in px (default 4096). */
     maxAtlasWidth?: number;
     /** The atlas's largest height in px (default 4096). */
@@ -612,6 +591,12 @@ export type SceneConfig = Record<string, unknown> & {
      */
     gpuTimestampsInsidePasses?: boolean;
     /**
+     * Pre-render skips packing a frame while it is more than one frame ahead of Pixi (default true, the game's setting).
+     * false (a bench's switch) lets it do every frame's work however slowly Pixi draws, so its step is measured over every
+     * frame of the window.
+     */
+    preRenderBackpressure?: boolean;
+    /**
      * The opaque pass for binary sprites: their solid pixels drawn first, nearest first, with the depth test, wherever
      * it spares more fill than it costs. 'auto' (default) draws it on every GPU but Intel's integrated ones and
      * tile-based ones (Apple, mobile), read from the renderer's name: those draw slower with it. true draws it on every
@@ -619,39 +604,14 @@ export type SceneConfig = Record<string, unknown> & {
      */
     opaquePass?: boolean | 'auto';
   };
+  /** Pre-render worker keys (src/util/configDefaults.js PRE_RENDER_DEFAULTS). */
   preRender?: Record<string, unknown> & {
     /**
-     * Room in MB, whole, 0..1024 (default 4), for the Adobe Animate assets' tables in the render-queue memory
-     * (the emit kernel's). A piece takes 46 bytes; an asset that does not fit is not drawn, and an error names this key.
+     * The sprites' viewport test. null (the default): automatic, skipped while the unturned camera's cull box (the view and
+     * its margin) holds the whole world, so every sprite in it is queued (BunnyMark: the world is the window). true: never
+     * cull, every sprite is queued, off-screen too. false: always cull. Particles, decorations, bullets and lights cull anyway.
      */
-    adobeTablesMB?: number;
-  };
-  /**
-   * WebAssembly kernels' float32 passes (each default true). The kernels always run in WebAssembly; false
-   * takes the same kernel's double export instead, slower and exact.
-   */
-  wasm?: {
-    /**
-     * The particle integrate (lifetime, tweens, motion, floor; WebAssembly) in float32 (default true): faster; positions, tweens and turning particles' rotations
-     * within a float32 rounding or so of the double step (lifetimes and deaths exact). false: the double step, the
-     * JavaScript integrate's results exactly.
-     */
-    particleIntegrateF32?: boolean;
-    /**
-     * The particle active and visible lists' (the per-frame sweep of the pool; WebAssembly) screen test in float32 (default true): faster; a particle within a float32 rounding of
-     * the culling box's edge (off the canvas, inside the cull margin) can land on the other side. false: the
-     * double test, the JavaScript build's flags exactly.
-     */
-    particleListsF32?: boolean;
-    /** The sweep in float32 (default) or, false, in double precision. */
-    visibilitySweepF32?: boolean;
-    /** With lighting.walls, each lamp's row written by the sweep's kernel (default) or, false, in JavaScript: the same row. */
-    wallRow?: boolean;
-    /**
-     * The decoration sway in float32 (default true): faster; a sway rotation within a float32 rounding or so of the
-     * double one. false: the double sway, the JavaScript sway's results exactly.
-     */
-    decorationSwayF32?: boolean;
+    skipCull?: boolean | null;
   };
 };
 
@@ -1079,11 +1039,8 @@ export interface SpriteSheetCreateBigAtlasOptions {
   atlasPadding?: number;
   trimImages?: boolean;
   trimAlphaThreshold?: number;
-  heuristic?: 'best-short-side' | 'best-long-side' | 'best-area' | string;
   /** DX-MAPS: also return the twin page's texels as they are (`mapsTexels`), for the bake. Default false. */
   keepMapsTexels?: boolean;
-  /** E-497: the twin page's format (config.assets.twinFormat). Default 'auto'. */
-  twinFormat?: 'auto' | 'heightAndNormal' | 'heightOnly' | 'normalOnly';
   /** DX-MAPCAMERA: the scene's camera (config.camera): a sheet drawn for another one has its heights scaled to it. */
   camera?: { pitch?: number; floorScaleY?: number; heightScaleY?: number } | null;
   /** DX-GLOWRADIUS: the light gradient's frame is unshaded (a lit scene whose halos join the entities). Default false. */
@@ -1137,7 +1094,7 @@ export interface SceneSpritesheetAsset extends Record<string, unknown> {
    * `meta`: `unshaded: true`, `artCamera: { floorScaleY, heightScaleY }` (as {@link artCamera}; the assets entry's wins),
    * `shadowCast: { sun: 'sprite' }` (or `light3d: { cast: { sun: 'sprite' } }`, as the light bench's converter writes it:
    * its renders cast their card for the sun instead of their solid) and `footprints` (or `light3d.footprints`: a floor
-   * polygon a frame, for `lighting.footprintSolids`).
+   * polygon a frame: its render casts its solid swept north to it, each cell at its own height).
    */
   json?: string;
   png?: string;
@@ -2130,6 +2087,8 @@ export declare class GameEngine {
   preventDefaultKeys: boolean;
   injectStyles: boolean;
   presentWhenHidden: boolean;
+  /** The element the canvas fills (config.container); null when it covers the window. */
+  container: HTMLElement | null;
   canvasWidth: number;
   canvasHeight: number;
   canvas: HTMLCanvasElement | null;
@@ -3282,6 +3241,10 @@ export interface SunInitConfig {
    * it faces; the rest depends on where the surface looks. 0 to 1, default 0.4 ({@link Sun.skyLight}).
    */
   skyLight?: number;
+  /**
+   * Degrees the sun's path is turned about the vertical, any number (continuous, like `angle` and `elevation`). Default 180:
+   * the southern hemisphere's path; 0 puts the sun on the camera's side ({@link Sun.shadowAngleOffset}).
+   */
   shadowAngleOffset?: number;
   /**
    * The longest a shadow gets, in heights of what casts it (2: twice as long as it is tall); otherwise the length follows
@@ -3333,6 +3296,7 @@ export declare class Sun {
    */
   static get skyLight(): number;
   static set skyLight(value: number);
+  /** The sun's path turned about the vertical, in degrees, any number: 180 by default (lighting.sun.shadowAngleOffset); 0 puts the sun on the camera's side. */
   static get shadowAngleOffset(): number;
   static set shadowAngleOffset(value: number);
   /**
@@ -3422,7 +3386,7 @@ export interface LayerSceneConfigEntry {
   sortWithEntities?: boolean;
   /** `kind: LAYER_KIND.GPU_PARTICLES`: snap each particle's center to the pixel grid. */
   pixelSnap?: boolean;
-  ySorting?: boolean;
+  ySort?: boolean;
   /**
    * The layer's render target against the canvas (default 1). A shader layer draws its picture at it. A GPU_PARTICLES
    * layer under 1, with blend normal or add and not `sortWithEntities`, is drawn into a target that size and composed once
@@ -3499,7 +3463,7 @@ export interface LayerLookPass {
 export interface LayerBuiltInConfigEntry {
   zIndex?: number;
   blendMode?: number;
-  ySorting?: boolean;
+  ySort?: boolean;
   layerType?: string;
   resolution?: number;
   alpha?: number;
@@ -3530,7 +3494,7 @@ export interface LayerSerializableLayerMeta {
   blendMode: string;
   containerBlendMode: string;
   hasShader: boolean;
-  ySorting: boolean;
+  ySort: boolean;
   resolution: number;
   scaleMode: LayerScaleMode;
   alpha: number;
@@ -3596,13 +3560,13 @@ export declare class Layer {
   get visible(): boolean;
   set visible(value: boolean);
   get hasShader(): boolean;
-  get ySorting(): boolean;
+  get ySort(): boolean;
   /**
    * Whether the layer's sprites draw in y order. Any worker, for a layer that is `ySortable`; turning another on throws.
    */
-  set ySorting(value: boolean);
+  set ySort(value: boolean);
   /**
-   * Whether `ySorting` can change at run time: a layer with a sprite queue that started sorted (its config's ySorting,
+   * Whether `ySort` can change at run time: a layer with a sprite queue that started sorted (its config's ySort,
    * renderer.ySort for entities), so the scene reserved its painter at load.
    */
   get ySortable(): boolean;
@@ -3742,7 +3706,7 @@ export interface MaxRectsPackerApi {
   readonly width: number;
   readonly height: number;
   readonly padding: number;
-  insert(width: number, height: number, heuristic?: string): MaxRectsPackedRect | null;
+  insert(width: number, height: number): MaxRectsPackedRect | null;
 }
 
 export interface SoundManifestFileEntry {
@@ -5141,7 +5105,7 @@ export interface ShadowCasterLightSide {
  * Casts the entity's shadow from the sun and from the lamps that cast (LightEmitter.castShadows), each light its own way
  * (DX-CASTER): by default its sheet's (CAST_KIND.AUTO), else what the setters say for every light, or for the sun or the
  * lamps alone (`sun`, `lamps`); the last setter wins. A DirectionalSprite casts the frame each light sees, and a lamp is
- * not shaded by its own entity, into the sun's and the lamps' shadow maps (lighting.shadowsEnabled).
+ * not shaded by its own entity, into the sun's and the lamps' shadow maps (lighting.shadows).
  */
 export declare class ShadowCaster extends Component {
   // E-533: everything the instance's methods do, by index (they call these), for code that holds an index.

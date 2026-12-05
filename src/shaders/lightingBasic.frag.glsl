@@ -416,7 +416,7 @@ float selfShadowToward(vec3 p, vec3 l, float reach, float selfId) {
 }
 // #endif !SELFSHADOW_DDA
 // #if SELFSHADOW_DDA
-// E-423 (lighting.selfShadowMarch 'dda'): a 2D DDA, as Pixel Art Parallax walks its height map: every cell the ray crosses
+// E-423 (lighting.selfShadowMarch 'everyCell'): a 2D DDA, as Pixel Art Parallax walks its height map: every cell the ray crosses
 // on the picture plane, in order, the pixel's own skipped, out to the steps' reach (uSelfShadow.x times y + 1: 28 floor px),
 // so an edge thinner than a step is not lost and the first 8 px are read. A cell is a world px of the picture plane (the
 // oblique projection's, where the sprites' art lies: with pixelArt the light's own grid), or a face map texel where that is

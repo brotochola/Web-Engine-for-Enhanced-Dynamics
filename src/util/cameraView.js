@@ -1,7 +1,7 @@
 // DX-CAMERA: what the scene's camera is, in one place. A leaf module (configDefaults and lightRadius only), so every
 // worker and component can read it without pulling in the scene.
 //
-// config.camera = { pitch, yaw, floorScaleY, heightScaleY }:
+// config.camera = { pitch, floorScaleY, heightScaleY }:
 // - pitch: degrees from the horizon, 90 straight down (zenithal), 0 from the side. Unset: the picture WeedJS always
 //   drew, a floor that is not foreshortened and heights that rise as many px as they measure.
 //   A flat view is pitch 90 or pitch 0. In both, the plane that faces the camera is what the engine calls the floor
@@ -11,7 +11,6 @@
 // - floorScaleY: how tall the floor is drawn against its width, in (0, 1]: sin(pitch) unless set. A circle on the
 //   floor is that many times as tall as it is wide (light pools, cones, volumes).
 // - heightScaleY: screen px that a px of height rises: cos(pitch) unless set (faces, height maps, volumes).
-// - yaw: degrees the view turns about the vertical (45 for an isometric diamond). Read by nothing yet.
 //
 // The two scales are separate keys because pictures do not always follow the trigonometry: LPC characters and the
 // cars of carScene are drawn with a floor of 0.736 and heights of 0.752, not the sine and cosine of one angle.
@@ -85,7 +84,7 @@ export function isObliqueCamera(camera) {
 export function resolveCamera(camera, problems = null) {
   const c = camera && typeof camera === 'object' ? camera : {};
   if (problems) {
-    for (const key of ['pitch', 'yaw', 'floorScaleY', 'heightScaleY']) {
+    for (const key of ['pitch', 'floorScaleY', 'heightScaleY']) {
       const v = c[key];
       if (v !== undefined && v !== null && !finite(v)) problems.push(`camera.${key} is ${String(v)}, not a number: ignored`);
     }
@@ -102,7 +101,6 @@ export function resolveCamera(camera, problems = null) {
   return {
     ...CAMERA_DEFAULTS,
     pitch: resolvePitch(c.pitch),
-    yaw: finite(c.yaw) ? c.yaw : CAMERA_DEFAULTS.yaw,
     floorScaleY,
     heightScaleY,
     oblique: floorScaleY < 1 && heightScaleY > 0,

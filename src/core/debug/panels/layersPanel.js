@@ -54,7 +54,7 @@ export function containerBlendBlocked(layer, meta) {
 export function ySortBlocked(layer) {
   if (layer.ySortable) return null;
   if (!layer.hasRenderQueue) return 'This layer has no sprite queue to sort';
-  return 'It started unsorted, so the scene reserved no painter for it: set ySorting: true in its config '
+  return 'It started unsorted, so the scene reserved no painter for it: set ySort: true in its config '
     + '(renderer.ySort for entities) to toggle it here';
 }
 
@@ -314,12 +314,12 @@ export class LayersPanel extends DebugPanel {
     const ySortCb = document.createElement('input');
     ySortCb.type = 'checkbox';
     ySortCb.className = 'debug-ui-checkbox';
-    ySortCb.checked = customLayer ? customLayer.ySorting : false;
+    ySortCb.checked = customLayer ? customLayer.ySort : false;
     ySortCb.disabled = true;
     ySortCb.title = Y_SORT_TITLE;
     ySortCb.onchange = () => {
       const l = Layer.get(layerName);
-      if (l && l.ySortable) l.ySorting = ySortCb.checked;
+      if (l && l.ySortable) l.ySort = ySortCb.checked;
     };
     row.appendChild(ySortCb);
 
@@ -388,7 +388,7 @@ export class LayersPanel extends DebugPanel {
       available: true,
       visible: visibleCb, alpha: alphaSlider, alphaValue: alphaVal,
       blendMode: blendSelect, containerBlend: cBlendSelect,
-      shader: shaderSelect, ySorting: ySortCb,
+      shader: shaderSelect, ySort: ySortCb,
       details: detailsVal, zIndex: zInput, computeVal, uniformsBtn, computeBtn,
     };
     this.elements.layerRows[layerName] = wrapper;
@@ -724,7 +724,7 @@ export class LayersPanel extends DebugPanel {
 
   /**
    * DBG-4: every control shows its layer's value, so a change made by game code (layer.alpha, visible, blendMode,
-   * containerBlendMode, ySorting, zIndex, resolution) shows in the panel. Each write is compared first, and a control
+   * containerBlendMode, ySort, zIndex, resolution) shows in the panel. Each write is compared first, and a control
    * being edited (focused) is left alone.
    */
   _syncControls() {
@@ -755,8 +755,8 @@ export class LayersPanel extends DebugPanel {
       setValue(controls.containerBlend, layer.containerBlendMode);
 
       const yBlocked = ySortBlocked(layer);
-      setDisabled(controls.ySorting, !isAvailable || yBlocked !== null, yBlocked ?? Y_SORT_TITLE);
-      setChecked(controls.ySorting, layer.ySorting);
+      setDisabled(controls.ySort, !isAvailable || yBlocked !== null, yBlocked ?? Y_SORT_TITLE);
+      setChecked(controls.ySort, layer.ySort);
 
       setDisabled(controls.zIndex, !isAvailable);
       const z = String(layer.zIndex);
@@ -815,7 +815,7 @@ export class LayersPanel extends DebugPanel {
     if (config.particle?.decals) available.add('decals');
     if (config.lighting?.enabled) {
       available.add('lighting');
-      if (config.lighting?.shadowsEnabled) available.add('castedShadows');
+      if (config.lighting?.shadows) available.add('castedShadows');
     }
     if (Layer.initialized) {
       for (const l of Layer.getCustomLayers()) available.add(l.name);

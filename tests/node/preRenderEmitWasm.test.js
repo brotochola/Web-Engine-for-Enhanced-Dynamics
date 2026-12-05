@@ -27,6 +27,7 @@ import { computeBufferSize, createViews, RENDER_QUEUE_CAMERA_BYTES } from '../..
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import { depthFootCode } from '../../src/render/pixelDepth.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
+import { PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
 import { createParticleMemory, particleMemoryBytes } from '../../src/util/particleMemory.js';
 import { liquidFunRenderByteSize } from '../../src/render/liquidFunRender.js';
 import {
@@ -209,6 +210,8 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
           [CL]: {
             dataA: m.buffer, dataAByte: e.customLayers[0].queueAByte, dataB: m.buffer, dataBByte: e.customLayers[0].queueBByte,
             collectorByte: e.customLayers[0].collectorByte, maxItems: CLMAX, layerId: CL, layerName: 'fx',
+            // DX-ONEPATH step 2: with `keyed`, the layer's slot range in the keyed table (its rows carry keys).
+            keyBase: e.customLayers[0].keyBase,
           },
         },
       } : {}),
@@ -931,10 +934,13 @@ test('E-312: after a queue frame Pixi did not draw, the next emit marks the chan
   checkKeys(k, n, 'frame 4', st);
 });
 
-// E-312 step 2: told nothing reads them (K_SKIP), the emit leaves an unmarked keyed sprite row's six statics (alpha,
-// scale, tint, anchor) unwritten and writes everything else; a marked row (a change after K_SINCE, a repeating sprite)
-// gets them all. Pixi's texture, built from the marked rows alone, still holds every row's statics the frame after.
-test('E-312 step 2: with K_SKIP the emit writes the statics of marked keyed rows only', async () => {
+// E-312 step 2: told nothing reads them (K_SKIP), the emit leaves an unmarked keyed sprite row's tint and anchor
+// unwritten and writes everything else; a marked row (a change after K_SINCE, a repeating sprite) gets them all. Pixi's
+// texture, built from the marked rows alone, still holds every row's statics the frame after. Alpha and scale go on
+// every row, marked or not: the keyed casters' scan (a frame's mirror from the scale's sign) and the opaque pass (alpha,
+// cover) read them by queue row, which holds another sprite from one frame to the next (Predator ?light3d=1: a mirrored
+// tree's sun shadow drawn unmirrored every other frame, from the scale the other sprite left in that buffer's row).
+test('E-312 step 2: with K_SKIP the emit writes tint and anchor of marked keyed rows only, alpha and scale of every row', async () => {
   const k = await setup({ ySort: true, keyed: true });
   const { worker: w, b, source, count, maxItems } = k;
   const n = Math.min(count, maxItems);
@@ -949,9 +955,11 @@ test('E-312 step 2: with K_SKIP the emit writes the statics of marked keyed rows
     assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
   };
   // The first frame (K_SINCE 0) marks every row, so it skips none even when told to.
-  const skipped = ['renderQueueAlpha', 'renderQueueScaleX', 'renderQueueScaleY', 'renderQueueTint', 'renderQueueAnchorX', 'renderQueueAnchorY'];
+  const skipped = ['renderQueueTint', 'renderQueueAnchorX', 'renderQueueAnchorY'];
+  const everyRow = [['renderQueueAlpha', 'alpha'], ['renderQueueScaleX', 'scaleX'], ['renderQueueScaleY', 'scaleY']];
   const scramble = () => {
     for (const c of skipped) w[c].fill(c === 'renderQueueTint' ? 0xdeadbeef : -12345.5, 0, n);
+    for (const [c] of everyRow) w[c].fill(-12345.5, 0, n);
   };
   scramble();
   emitAt(1, 0, true);
@@ -978,7 +986,10 @@ test('E-312 step 2: with K_SKIP the emit writes the statics of marked keyed rows
     const full = keys[r] >= KEY_CHANGED && (keys[r] & KEY_TEX_ONLY) === 0;
     const repeating = w.renderQueueRepeatX[r] !== 0 || w.renderQueueRepeatY[r] !== 0;
     if (changed.has(e) || repeating) assert.ok(full, `row ${r}: changed or repeating, marked`);
-    const untouched = w.renderQueueTint[r] === 0xdeadbeef && w.renderQueueAlpha[r] === -12345.5;
+    const untouched = w.renderQueueTint[r] === 0xdeadbeef && w.renderQueueAnchorX[r] === -12345.5;
+    for (const [c, column] of everyRow) {
+      assert.equal(w[c][r], Math.fround(SpriteRenderer[column][e]), `row ${r}: ${c} written, marked or not`);
+    }
     if (full) {
       assert.ok(!untouched, `row ${r}: marked, its statics written`);
       assert.equal(w.renderQueueAlpha[r], SpriteRenderer.alpha[e], `row ${r}: its alpha`);
@@ -1583,6 +1594,110 @@ test('a custom layer emitted from its stash writes what the emit wrote taking th
   const withIt = run(true);
   const at = withIt.findIndex((x, i) => x !== without[i]);
   assert.equal(at, -1, `the layer's queue differs at byte ${at}`);
+});
+
+// DX-ONEPATH step 2: in a scene whose frames are keyed, a custom layer Pixi draws keyed (the layout gave it a slot range)
+// has its rows carry their entities' keys, marked with the entities queue's frames: every row while Pixi has drawn none
+// keyed, then the changes after the frame it last drew, whichever queue holds the entity. Its rows keep every statics
+// (no K_SKIP: a frame Pixi draws split reads them), and a frame whose entities queue had no rows still marks them.
+test('a keyed custom layer\'s rows carry their entities\' keys, marked with the entities queue\'s frames', async () => {
+  const k = await setup({ ySort: true, customLayer: true, keyed: true, seed: 0xc1a4 });
+  const { worker: w, m } = k;
+  const entry = w._customLayerEntries[0];
+  assert.equal(entry.keyed, true, 'the layout keys the layer');
+  assert.ok(w._keyedFrames, 'the scene keys its frames');
+  const b = w._emitWasm;
+  const c = entry.collector;
+  // The layer's rows: sprites of distinct entities (one row an entity), their poses in the stash.
+  const rows = 120;
+  for (let i = 0; i < rows; i++) {
+    c.type[i] = 0;
+    c.index[i] = i * 5;
+    c.y[i] = i * 128;
+    c.stashX[i] = 100 + i;
+    c.stashY[i] = 200 + i;
+    c.stashRotC[i] = 1;
+    c.stashRotS[i] = 0;
+    // Plain sprites: no clock moving their frame, no tiles (a repeating sprite is marked every frame, E-189).
+    const e = i * 5;
+    SpriteRenderer.tint[e] = 0x123456 + i;
+    SpriteRenderer.isAnimated[e] = 0;
+    SpriteRenderer.repeatX[e] = 0;
+    SpriteRenderer.repeatY[e] = 0;
+  }
+  const header = w._keyedHeader;
+  const L = m.layout.emit.customLayers[0];
+  const emit = (frame, drawn, skip = false) => {
+    w.renderQueueFrame = frame - 1;
+    w._setWriteBuffer((frame - 1) & 1);
+    Atomics.store(header, PIXI_KEYED_HEADER.DRAWN, drawn);
+    // The entities queue's emit sets the frames when it runs (with its K_SKIP); `skip` stands for that one's.
+    if (skip) setEmitKeyFrames(b, frame, drawn, true);
+    w._clockNow = clockAt(frame);
+    c.count = rows;
+    w.buildCustomLayerQueues(DT);
+    return createViews(m.buffer, CLMAX, (frame - 1) & 1 ? L.queueBByte : L.queueAByte);
+  };
+  SpriteRenderer.keyedDirty.fill(0);
+  // Frame 1, Pixi has drawn none keyed: the entities queue empty (its emit did not run), every row marked.
+  let q = emit(1, 0);
+  assert.equal(q.count[0], rows);
+  assert.equal(b.keyFrame, 1, 'the layer\'s emit set the frame');
+  assert.equal(Atomics.load(header, PIXI_KEYED_HEADER.SINCE0), 0, 'and this buffer\'s SINCE');
+  for (let i = 0; i < rows; i++) {
+    assert.equal(q.key[i] & ~KEY_FLAGS, i * 5, `row ${i}: its entity's key`);
+    assert.ok(q.key[i] >= KEY_CHANGED, `row ${i}: marked, Pixi holding no statics yet`);
+  }
+  // Frame 2, Pixi drew frame 1: nothing changed, nothing marked; two sprites change a static (their setters' flags).
+  q = emit(2, 1);
+  for (let i = 0; i < rows; i++) assert.ok(q.key[i] < KEY_CHANGED, `frame 2 row ${i}: unmarked`);
+  SpriteRenderer.tint[10 * 5] = 0xabcdef;
+  SpriteRenderer.keyedDirty[10 * 5] = 1;
+  SpriteRenderer.scaleX[20 * 5] *= 2;
+  SpriteRenderer.keyedDirty[20 * 5] = 1;
+  // Frame 3, Pixi a frame behind (it drew frame 1), and the entities queue's emit set K_SKIP: the changes marked, every
+  // row's statics written all the same.
+  for (let i = 0; i < rows; i++) {
+    const at = (3 - 1) & 1 ? L.queueBByte : L.queueAByte;
+    createViews(m.buffer, CLMAX, at).tint[i] = 0;
+  }
+  // As the entities queue's emit under K_SKIP leaves it, for the sun's pack after the layers.
+  w._emitSkippedStatics = true;
+  q = emit(3, 1, true);
+  assert.equal(w._emitSkippedStatics, true, 'the layer\'s emit leaves the entities\' skipped-statics flag');
+  const marked = [];
+  for (let i = 0; i < rows; i++) if (q.key[i] >= KEY_CHANGED) marked.push(i);
+  assert.deepEqual(marked, [10, 20], 'the two changes marked');
+  for (let i = 0; i < rows; i++) {
+    assert.equal(q.tint[i], SpriteRenderer.tint[i * 5], `frame 3 row ${i}: its tint written, unmarked or not`);
+  }
+  assert.equal(SpriteRenderer.keyedDirty[10 * 5], 0, 'the layer\'s emit took the flags');
+  // Frame 4, Pixi still on frame 1: frame 3's changes stay marked until Pixi draws past them.
+  q = emit(4, 1);
+  assert.ok(q.key[10] >= KEY_CHANGED && q.key[20] >= KEY_CHANGED, 'still marked');
+  q = emit(5, 4);
+  assert.ok(q.key[10] < KEY_CHANGED && q.key[20] < KEY_CHANGED, 'drawn since: unmarked');
+  // Hidden, the layer is not emitted (Pixi draws none of it), and a change made meanwhile is not lost: the frame it shows
+  // again marks its rows as entering the view (N-238), Pixi having drawn frames past the change.
+  const savedVisible = Layer._visible;
+  try {
+    Layer._visible = new Uint8Array(32).fill(1);
+    Layer._visible[CL] = 0;
+    q = emit(6, 5);
+    assert.equal(q.count[0], 0, 'hidden: no rows');
+    SpriteRenderer.tint[30 * 5] = 0x445566;
+    SpriteRenderer.keyedDirty[30 * 5] = 1;
+    q = emit(7, 6);
+    assert.equal(q.count[0], 0);
+    assert.equal(SpriteRenderer.keyedDirty[30 * 5], 1, 'its flag left for the frame it shows');
+    Layer._visible[CL] = 1;
+    q = emit(8, 7);
+    assert.equal(q.count[0], rows, 'shown again');
+    for (let i = 0; i < rows; i++) assert.ok(q.key[i] >= KEY_CHANGED, `frame 8 row ${i}: marked as it enters the view`);
+    assert.equal(q.tint[30], 0x445566);
+  } finally {
+    Layer._visible = savedVisible;
+  }
 });
 
 test('a frame with an Adobe root or a LiquidFun row is declined before anything is written', async () => {

@@ -109,14 +109,14 @@ test('OL-11: vertices that share rays, a full row, three vertices, every ray fre
 });
 
 // On a real pre-render worker (tests/helpers/visibilityWired.mjs), both gathers: the same moving frames with the kernel
-// writing the rows (the default) and with wasm.wallRow off (every row written in JS), the cache off so every lamp is
+// writing the rows (the default) and with the row writer off (every row written in JS), the cache off so every lamp is
 // swept every frame. The same lamps, the same rows, bit for bit; and the kernel is what wrote them where it may.
 const SCENE = { lights: 24, boxes: 150, circles: 50, polygons: 30, rings: 5, blockHalf: 0.25 };
 
 async function playFrames(bootWorker, wallRow, frames) {
   const { bootPreRender, bootPreRenderGather, makeScene, runFrame, writeFrame } = await import('../helpers/visibilityWired.mjs');
   const boot = bootWorker === 'gather' ? bootPreRenderGather : bootPreRender;
-  const b = await boot(makeScene(0x0a11, SCENE), { wallCache: false, maxNeighbors: 512, wasm: { wallRow } });
+  const b = await boot(makeScene(0x0a11, SCENE), { wallCache: false, maxNeighbors: 512, wallRow });
   const kernel = b.pre._visSweep;
   const row = kernel.row;
   let calls = 0;
@@ -139,10 +139,10 @@ async function playFrames(bootWorker, wallRow, frames) {
 }
 
 for (const gather of ['js', 'gather']) {
-  test(`OL-11: a worker's rows are the same with the kernel writing them and with wasm.wallRow off (${gather === 'js' ? 'the JS gather' : 'visibilityGather.wasm'})`, async () => {
+  test(`OL-11: a worker's rows are the same with the kernel writing them and with the row writer off (${gather === 'js' ? 'the JS gather' : 'visibilityGather.wasm'})`, async () => {
     const js = await playFrames(gather, false, 12);
     const wasm = await playFrames(gather, true, 12);
-    assert.equal(js.calls, 0, 'wasm.wallRow off: the kernel writes no row');
+    assert.equal(js.calls, 0, 'the row writer off: the kernel writes no row');
     const rows = wasm.out.reduce((a, frame) => a + frame.length, 0);
     assert.ok(wasm.calls > rows * 0.5 && wasm.calls <= rows, `the kernel wrote ${wasm.calls} of ${rows} rows (the rest have a compound solid in reach)`);
     for (let f = 0; f < js.out.length; f++) {

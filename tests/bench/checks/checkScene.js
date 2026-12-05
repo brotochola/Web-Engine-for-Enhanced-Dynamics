@@ -57,12 +57,12 @@ export function checkConfig({ lighting = {}, renderer = {}, layers = {} } = {}) 
 }
 
 /**
- * Sun.shadowAngleOffset (radians) that puts the sun towards `towardsDeg` (the screen's angle, y down: 0 east, 90 south,
+ * Sun.shadowAngleOffset (degrees) that puts the sun towards `towardsDeg` (the screen's angle, y down: 0 east, 90 south,
  * 225 the upper left) at `hour`, where setTimeOfDay puts its bearing at (hour / 24 - 0.25) · 360 degrees.
  */
 export function sunOffsetFor(hour, towardsDeg) {
   const angle = (((hour / 24 - 0.25) * 360) % 360 + 360) % 360;
-  return ((towardsDeg - angle) * Math.PI) / 180;
+  return towardsDeg - angle;
 }
 
 /** The sun's config for a check: on, still at `hour`, turned to `towards`, no night light, the given shadow alpha. */

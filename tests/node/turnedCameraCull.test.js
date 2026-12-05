@@ -40,6 +40,7 @@ async function setup(pre, rot, zoom) {
   pre.canvasWidth = CW;
   pre.canvasHeight = CH;
   pre.cullingRatio = 0.05;
+  pre._skipCullMode = 0;
   pre.skipCull = false;
   pre._frameCameraZoom = zoom;
   pre._frameCameraX = 300;

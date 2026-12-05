@@ -22,15 +22,17 @@ test('resolveSpritePipeline: ySort off forces sort none', () => {
   assert.equal(pipe.packGpuSprites, PACK_GPU_SPRITES_PRERENDER);
 });
 
-test('resolveSpritePipeline: ySort on defaults to preRender pack and sort', () => {
-  const pipe = resolveSpritePipeline({ ySort: 'cpu' });
-  assert.equal(pipe.packGpuSprites, PACK_GPU_SPRITES_PRERENDER);
-  assert.equal(pipe.sortSprites, SORT_SPRITES_PRERENDER);
+test('resolveSpritePipeline: ySort on defaults to pixi pack and sort (keyed frames)', () => {
+  const pipe = resolveSpritePipeline({ ySort: true });
+  assert.equal(pipe.packGpuSprites, PACK_GPU_SPRITES_PIXI);
+  assert.equal(pipe.sortSprites, SORT_SPRITES_PIXI);
+  const pre = resolveSpritePipeline({ ySort: true, packGpuSprites: PACK_GPU_SPRITES_PRERENDER });
+  assert.equal(pre.sortSprites, SORT_SPRITES_PRERENDER);
 });
 
 test('resolveSpritePipeline: retired preRenderMerge throws', () => {
   assert.throws(
-    () => resolveSpritePipeline({ ySort: 'cpu', sortSprites: 'preRenderMerge' }),
+    () => resolveSpritePipeline({ ySort: true, sortSprites: 'preRenderMerge' }),
     (err) => err.message === errorSortSpritesInvalid('preRenderMerge')
   );
 });
@@ -38,7 +40,7 @@ test('resolveSpritePipeline: retired preRenderMerge throws', () => {
 test('resolveSpritePipeline: pixi sort with preRender pack throws', () => {
   assert.throws(
     () => resolveSpritePipeline({
-      ySort: 'cpu',
+      ySort: true,
       packGpuSprites: PACK_GPU_SPRITES_PRERENDER,
       sortSprites: SORT_SPRITES_PIXI,
     }),
@@ -46,9 +48,9 @@ test('resolveSpritePipeline: pixi sort with preRender pack throws', () => {
   );
 });
 
-test('PRE_RENDER_DEFAULTS: pack and sort stay on preRender', () => {
-  assert.equal(PRE_RENDER_DEFAULTS.packGpuSprites, PACK_GPU_SPRITES_PRERENDER);
-  assert.equal(PRE_RENDER_DEFAULTS.sortSprites, SORT_SPRITES_PRERENDER);
+test('PRE_RENDER_DEFAULTS: pack and sort on pixi (keyed frames)', () => {
+  assert.equal(PRE_RENDER_DEFAULTS.packGpuSprites, PACK_GPU_SPRITES_PIXI);
+  assert.equal(PRE_RENDER_DEFAULTS.sortSprites, SORT_SPRITES_PIXI);
   assert.equal(PRE_RENDER_DEFAULTS.numberOfPreRenderWorkers, undefined);
   assert.equal(PRE_RENDER_DEFAULTS.renderGrid, undefined);
 });
@@ -56,7 +58,7 @@ test('PRE_RENDER_DEFAULTS: pack and sort stay on preRender', () => {
 test('resolveSpritePipeline: preRender sort with pixi pack throws', () => {
   assert.throws(
     () => resolveSpritePipeline({
-      ySort: 'cpu',
+      ySort: true,
       packGpuSprites: PACK_GPU_SPRITES_PIXI,
       sortSprites: SORT_SPRITES_PRERENDER,
     }),
@@ -74,7 +76,7 @@ test('resolveSpritePipeline: ySort off still throws on an unknown sort', () => {
 test('resolveSpritePipeline: unknown pack throws before sort is read', () => {
   assert.throws(
     () => resolveSpritePipeline({
-      ySort: 'cpu',
+      ySort: true,
       packGpuSprites: 'gpu',
       sortSprites: 'radix',
     }),
@@ -84,7 +86,7 @@ test('resolveSpritePipeline: unknown pack throws before sort is read', () => {
 
 test('resolveSpritePipeline: unknown sort throws', () => {
   assert.throws(
-    () => resolveSpritePipeline({ ySort: 'cpu', sortSprites: 'radix' }),
+    () => resolveSpritePipeline({ ySort: true, sortSprites: 'radix' }),
     (err) => err.message === errorSortSpritesInvalid('radix')
   );
 });

@@ -1,3 +1,5 @@
+import { ATLAS_FRAME_IDS_MAX, atlasFramesError, framesBySheet } from '../core/atlas/frameIds.js';
+
 function getTimelineDurationFrames(layers) {
   let maxDuration = 0;
   for (let i = 0; i < layers.length; i++) {
@@ -457,6 +459,8 @@ function flattenSymbolFrame(symbolName, frameIndex, symbolsByName, atlasSprites,
   }
 }
 
+export { ATLAS_FRAME_IDS_MAX };
+
 export class AdobeAnimCompiler {
   static buildAtlasSpritesheetJson(atlasData) {
     const frames = {};
@@ -712,6 +716,11 @@ export class AdobeAnimCompiler {
     };
   }
 
+  /**
+   * The pieces' texture ids: the first global frame of each piece sprite in the big atlas, a u16 in the piece tables and
+   * the rows. An atlas of ATLAS_FRAME_IDS_MAX + 1 frames or more does not fit it (the id would wrap and a character
+   * draw another's pieces): the scene does not load.
+   */
   static finalizeTextureIds(compiledAsset, sheetName, spriteSheetRegistry) {
     const result = compiledAsset;
     const bigAtlas = spriteSheetRegistry.spritesheets?.get('bigAtlas');
@@ -730,6 +739,10 @@ export class AdobeAnimCompiler {
       const animName = bigAtlas.indexToName[animIndex];
       const animData = animName ? bigAtlas.animations[animName] : null;
       currentOffset += animData?.frameCount || 1;
+    }
+    if (currentOffset > ATLAS_FRAME_IDS_MAX) {
+      const sheets = framesBySheet(spriteSheetRegistry.spritesheets || [], (name) => bigAtlas.animations[name]?.frameCount || 0);
+      throw new Error(atlasFramesError(currentOffset, sheets, "a character would draw another frame's pieces"));
     }
 
     for (let i = 0; i < result.pieceSpriteNames.length; i++) {

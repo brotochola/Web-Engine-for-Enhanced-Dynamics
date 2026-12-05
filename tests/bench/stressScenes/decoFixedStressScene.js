@@ -37,7 +37,7 @@ export const PAN = queryNumber('pan', 0) === 1 ? 1 : 0;
 export const ZOOM = queryNumber('zoom', 1.5);
 
 /**
- * `?backpressure=0` (default 1): pre-render does not skip a frame while Pixi is behind (preRender.backpressure).
+ * `?backpressure=0` (default 1): pre-render does not skip a frame while Pixi is behind (debug.preRenderBackpressure).
  * Where Pixi draws slowly (SwiftShader: a few frames a second) pre-render then still does every frame's work, so its
  * step is measured over every frame of the window, not over the few Pixi let through.
  */
@@ -91,10 +91,10 @@ function decoFixedConfig(numberOfLogicWorkers) {
       maxVisibleRenderables: 20000,
     },
     lighting: { enabled: false },
-    ...(BACKPRESSURE && PACK !== 'pixi' ? {} : {
+    ...(BACKPRESSURE ? {} : { debug: { preRenderBackpressure: false } }),
+    ...(PACK !== 'pixi' ? {} : {
       preRender: {
-        ...(BACKPRESSURE ? {} : { backpressure: false }),
-        ...(PACK === 'pixi' ? { packGpuSprites: 'pixi', sortSprites: 'pixi' } : {}),
+        packGpuSprites: 'pixi', sortSprites: 'pixi',
       },
     }),
   };

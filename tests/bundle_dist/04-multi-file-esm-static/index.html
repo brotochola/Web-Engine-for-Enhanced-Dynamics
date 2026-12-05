@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WeedJS - Multi file / ESM / static</title>
+    <style>html,body{margin:0;height:100%;overflow:hidden;background:#111}</style>
+  </head>
+  <body>
+    <!-- Several static ES module files, no build. -->
+    <script type="module">
+      import WEED from '../../../dist/weed.prod.bundle.esm.min.js';
+
+      const game = new WEED.GameEngine();
+      await game.loadScene(new URL('./scene.js', import.meta.url).href);
+    </script>
+  </body>
+</html>

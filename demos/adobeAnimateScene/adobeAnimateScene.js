@@ -3,19 +3,6 @@ import { AdobeAnimateCharacter } from './gameObjects/adobeAnimateCharacter.js';
 import WEED from '/src/index.js';
 const { Scene, Camera, AdobeAnimComponent } = WEED;
 
-// `?adobeTablesMB=<n>` sizes the Adobe tables' region (preRender.adobeTablesMB, default 4): with physics on, the
-// region is part of the block reserved in Box2D's heap before the world, so its size moves the world's arrays
-// (REVIEW_PLAN N-74).
-function queryTablesMB() {
-  try {
-    const n = parseInt(new URLSearchParams(globalThis.location?.search || '').get('adobeTablesMB'), 10);
-    return n >= 0 ? n : undefined;
-  } catch {
-    return undefined;
-  }
-}
-const TABLES_MB = queryTablesMB();
-
 // `?adobeCharacters=<n>`: the characters spawned, the bench's load knob. The default, 20 000, is the count the scene
 // drew until 2026-11-01, when create() also spawned 10 000 twice (N-101).
 const CHARACTERS = (() => {
@@ -70,7 +57,6 @@ export class AdobeAnimateScene extends Scene {
     },
     preRender: {
       ...(KEYED ? { packGpuSprites: 'pixi', sortSprites: 'pixi' } : {}),
-      ...(TABLES_MB === undefined ? {} : { adobeTablesMB: TABLES_MB }),
     }
   };
 

@@ -1,7 +1,7 @@
-// E-569: E-448's opaque pass on WebGPU. The rows are WebGL's (the same eligible painter slots, nearest first), but its
-// programs read the poses from the batch's own pose stream bound as storage (WebGL copies it into a texture), and a keyed
-// frame, which WebGPU draws by its pose stream, has rows of a draw slot each, whose key the program reads from the slot
-// stream. The batch's own keyed program draws at the painter's depth of each draw slot, as the rows' program does.
+// E-569: E-448's opaque pass on WebGPU, over keyed frames (DX-ONEPATH step 3: the only frames it draws). A keyed frame,
+// which WebGPU draws by its pose stream, has rows of a draw slot each, whose key the program reads from the slot stream
+// and whose pose from the pose stream, both bound as storage. The batch's own keyed program draws at the painter's depth
+// of each draw slot, as the rows' program does. E-576: its inner draw over the frames' solid rectangles.
 // E-567: a batch that draws its keyed frames by queue row on WebGPU too: the same rows (a draw slot each), whose program
 // reads the slot's queue row from the pose stream and the pose at that row from the queue's pose columns.
 import test from 'node:test';
@@ -13,10 +13,11 @@ import { bindGpuPack } from '../../src/render/gpuPackClient.js';
 import { gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import { FRAME_SOFT } from '../../src/render/frameBase.js';
 import {
-  OPAQUE_FRAME_MASK, OPAQUE_ROW_FLOATS, opaqueFragmentWgsl, opaqueKeyedDepthWgsl, opaqueSlotsVertexWgsl, opaqueVertexWgsl,
+  OPAQUE_FRAME_MASK, OPAQUE_INNER_DEPTH16_PAST, opaqueFragmentWgsl, opaqueKeyedDepthWgsl, opaqueSlotsVertexWgsl,
 } from '../../src/render/opaquePass.js';
 import { POSES_BINDING, spriteIndexedWgsl, spriteRowsWgsl } from '../../src/render/spriteIndexed.js';
 import { instancedSpriteIndexedGpuProgram, instancedSpriteOpaqueGpuProgram } from '../../src/render/webgpu/instancedSpriteWgsl.js';
+import { pixelSnapWgsl } from '../../src/render/pixelSnap.js';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const wgsl = readEngineShader('instancedSprite.wgsl');
@@ -36,23 +37,12 @@ function declared(source) {
   return out;
 }
 
-test('the opaque WGSL: the blend entry discarding every alpha but 1, the poses from the stream at each row\'s slot', () => {
+test('the opaque WGSL: the blend entry discarding every alpha but 1', () => {
   const frag = opaqueFragmentWgsl(wgsl);
   assert.match(frag, /let a = select\(t\.a \* ia, 0\.0, in\.vColor\.a < 0\.0\);\n {2}if \(a < 1\.0\) \{ discard; \}\n {2}return vec4<f32>\(t\.rgb \* in\.vColor\.rgb \* ia, a\);/);
   assert.equal(frag.replace('  if (a < 1.0) { discard; }\n', ''), wgsl);
   // The additive entry is not the pass's: one mark, in mainFrag.
   assert.equal(frag.split('discard').length, 2);
-
-  const split = opaqueVertexWgsl(wgsl);
-  const inputs = vertexInputs(split);
-  assert.ok(!inputs.some((i) => /aInstXY|aInstRotCS/.test(i)), 'the pose is no input');
-  assert.ok(inputs.includes('location(10) aInstSlot: f32'));
-  assert.equal(new Set(inputs.map((i) => i.split(' ')[0])).size, inputs.length, 'one input a location');
-  assert.match(split, /let weedOpPose = uOpPoses\[u32\(aInstSlot \+ 0\.5\)\];\n {2}let aInstXY = weedOpPose\.xy;\n {2}let aInstRotCS = weedOpPose\.zw;\n/);
-  assert.equal(declared(split).get('uOpPoses'), '2:4');
-  // The rest is the batch's own: the depth its statics carry, the position.
-  assert.match(split, /out\.position = vec4<f32>\(clip\.xy, aInstDepth, 1\.0\);/);
-  assert.throws(() => opaqueVertexWgsl('fn mainVert() {}'), /opaque pass's sprite WGSL/);
 });
 
 test('a keyed frame drawn by its pose stream: the painter\'s depth of each draw slot, and the rows\' program reading the streams', () => {
@@ -71,17 +61,14 @@ test('a keyed frame drawn by its pose stream: the painter\'s depth of each draw 
   assert.match(twin, /let aInstSlot = uOpSlots\[weedOpSlot\];\n {2}let weedOpPose = uOpPoses\[weedOpSlot\];/);
   const at = declared(twin);
   assert.deepEqual([at.get('uStatics'), at.get('uOpPoses'), at.get('uOpSlots')], ['2:4', '2:5', '2:6']);
-  // Each program's layout names what its WGSL declares, at the same binding, and its GPU layout has the entry.
-  const GpuProgram = { from: (o) => o };
-  for (const [keyed, source] of [[false, opaqueFragmentWgsl(opaqueVertexWgsl(wgsl))], [true, opaqueFragmentWgsl(twin)]]) {
-    const program = instancedSpriteOpaqueGpuProgram(GpuProgram, source, 'e569', { keyed });
-    const have = declared(program.vertex.source);
-    for (const [name, binding] of Object.entries(program.layout[2])) {
-      assert.equal(have.get(name), `2:${binding}`, `${keyed ? 'keyed' : 'split'}: ${name}`);
-      assert.ok(program.gpuLayout[2].some((e) => e.binding === binding), `${keyed ? 'keyed' : 'split'}: gpuLayout ${binding}`);
-    }
-    assert.equal(program.fragment.entryPoint, 'mainFrag');
+  // The program's layout names what its WGSL declares, at the same binding, and its GPU layout has the entry.
+  const program = instancedSpriteOpaqueGpuProgram({ from: (o) => o }, opaqueFragmentWgsl(twin), 'e569');
+  const have = declared(program.vertex.source);
+  for (const [name, binding] of Object.entries(program.layout[2])) {
+    assert.equal(have.get(name), `2:${binding}`, name);
+    assert.ok(program.gpuLayout[2].some((e) => e.binding === binding), `gpuLayout ${binding}`);
   }
+  assert.equal(program.fragment.entryPoint, 'mainFrag');
 });
 
 test('E-567: a keyed frame drawn by queue row on WebGPU: the rows\' program reads each slot\'s row, the pose at that row', () => {
@@ -104,7 +91,7 @@ test('E-567: a keyed frame drawn by queue row on WebGPU: the rows\' program read
   assert.deepEqual([at.get('uStatics'), at.get('uOpPoses'), at.get('uOpSlots'), at.get('uPoses')], ['2:4', '2:5', '2:6', `2:${POSES_BINDING}`]);
   const GpuProgram = { from: (o) => o };
   const programs = [
-    instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(twin), 'e567', { keyed: true, poses: true }),
+    instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(twin), 'e567', { poses: true }),
     instancedSpriteIndexedGpuProgram(GpuProgram, own, 'mainFrag', 'e567', { poses: true }),
   ];
   for (const program of programs) {
@@ -121,7 +108,7 @@ const N = 2000;
 const FRAMES = 64;
 
 /** A queue of N rows and the kernel on one memory, as opaquePass.test.js's (keyed: a key column and the keyed regions). */
-async function setup({ keyed = false, ent = 3000, byRow = false } = {}) {
+async function setup({ keyed = false, ent = 3000, byRow = false, extra = {} } = {}) {
   const memory = new WebAssembly.Memory({ initial: 128, maximum: 8192, shared: true });
   const buf = memory.buffer;
   let top = 64;
@@ -184,15 +171,12 @@ async function setup({ keyed = false, ent = 3000, byRow = false } = {}) {
   const poseWrites = [];
   const batch = new InstancedSpriteBatch({
     capacity: N, label: 'e569', split: true, useWebGpu: true, shaders: SHADERS, data: rows, gpuPack: pack,
-    statics: keyed
-      ? { maxStorageBytes: 1 << 30, scatter() {}, ...(byRow ? { writeBlocks: (source, data, block, n) => poseWrites.push(n) } : {}) }
-      : null,
-    keyed: regions, posesByRow: byRow, opaquePass: { maxStorageBytes: 1 << 30 }, depthTest: false, depthMask: false,
+    statics: { maxStorageBytes: 1 << 30, scatter() {}, ...(byRow ? { writeBlocks: (source, data, block, n) => poseWrites.push(n) } : {}) },
+    keyed: regions, posesByRow: byRow, opaquePass: { maxStorageBytes: 1 << 30 }, depthTest: false, depthMask: false, ...extra,
   });
-  const uploads = { opaque: [], keyed: [] };
-  for (const b of [...batch._buffers, ...batch._staticBuffers, ...(batch._slotBuffers || [])]) b.update = () => {};
+  const uploads = { keyed: [] };
+  for (const b of [...batch._buffers, ...batch._slotBuffers]) b.update = () => {};
   if (batch._staticsSource) batch._staticsSource.update = () => {};
-  for (const b of batch._opBuffers) b.update = (bytes) => uploads.opaque.push(bytes);
   for (const b of batch._opKeyedBuffers || []) b.update = (bytes) => uploads.keyed.push(bytes);
   return { q, batch, uploads, order, poseWrites };
 }
@@ -209,43 +193,6 @@ function eligibleRows(q, texels, rowOf) {
   }
   return want;
 }
-
-test('a split batch on WebGPU draws the opaque pass from its own pose stream, bound as storage, nearest first', async () => {
-  const { q, batch, uploads } = await setup();
-  assert.equal(batch.opaqueOn, true);
-  // No pose texture and no copy: the pose stream is the stream's own length, made for storage too.
-  assert.equal(batch.data.length, N * SPLIT_POSE_FLOATS);
-  assert.equal(batch._opPoseSource, null);
-  assert.deepEqual(batch.opaqueHost.children, [batch.opaqueMesh], 'no pose step');
-  for (const b of batch._buffers) assert.ok((b.descriptor.usage & BufferUsage.STORAGE) !== 0, 'the pose stream is storage');
-  assert.ok((batch._staticBuffers[0].descriptor.usage & BufferUsage.STORAGE) === 0, 'the statics are not');
-  assert.ok(batch._opShader.gpuProgram, 'a WGSL program');
-  const texels = new Uint8Array(FRAMES);
-  for (let t = 0; t < FRAMES; t++) texels[t] = t % 4 === 0 ? FRAME_SOFT : 0;
-  batch.setFrameTexels(texels);
-  for (let frame = 0; frame < 3; frame++) {
-    assert.equal(batch.upload(q, opts(q)), N);
-    const want = eligibleRows(q, texels, (k) => k);
-    assert.equal(batch._opCount, want.length);
-    assert.deepEqual(Array.from({ length: want.length }, (_, e) => batch._opRows[e * OPAQUE_ROW_FLOATS + POSE_STATIC_FLOATS]), want);
-    assert.equal(batch.opaqueHost.visible, true);
-    assert.equal(batch.opaqueMesh.shader, batch._opShader);
-    assert.equal(batch.opaqueMesh.geometry.instanceCount, want.length);
-    // The ring slot this frame drew from.
-    assert.equal(batch._opShader.resources.uOpPoses, batch._buffers[batch._lastRing], `frame ${frame}`);
-    assert.equal(batch.mesh.state.depthTest, true);
-    assert.equal(batch.mesh.state.depthMask, false);
-  }
-  // The statics held: each ring slot took the rows once.
-  assert.deepEqual(uploads.opaque.length, 2);
-  // What the pipelines ahead build: the opaque program unblended and writing depth, the batch's own testing it.
-  const variants = batch.opaqueVariants();
-  assert.equal(variants[0].shader, batch._opShader);
-  assert.equal(variants[0].state.blend, false);
-  assert.equal(variants[0].state.depthMask, true);
-  // E-576: the inner draw's program too, under the same state.
-  assert.deepEqual(variants.slice(1).map((v) => [v.shader, v.state]), [[batch._opInnerShader, variants[0].state], [batch.shader, batch._depthState]]);
-});
 
 test('a keyed batch on WebGPU draws its frames by their pose stream with the opaque pass, a draw slot a row', async () => {
   const { q, batch, uploads, order } = await setup({ keyed: true });
@@ -279,10 +226,10 @@ test('a keyed batch on WebGPU draws its frames by their pose stream with the opa
     assert.equal(batch.mesh.state, batch._depthState);
   }
   // The pack's own depth step (gpuQueueLayout.js makePackContext: the painter's denom, depthDenom + 1).
-  assert.equal(batch.shader.resources.uniforms.uniforms.uOpDepth, 1 / (N + 1));
+  assert.equal(batch._indexedShader.resources.uniforms.uniforms.uOpDepth, 1 / (N + 1));
   const variants = batch.opaqueVariants();
   assert.deepEqual(variants.map((v) => v.shader), [
-    batch._opShader, batch._opRowShader, batch._opInnerShader, batch._opInnerRowShader, batch.shader, batch._indexedShader,
+    batch._opRowShader, batch._opInnerRowShader, batch._indexedShader,
   ]);
   // The caller's veto drops it, as on WebGL.
   batch.setOpaqueAllowed(false);
@@ -333,28 +280,33 @@ test('E-567: a keyed batch on WebGPU drawn by queue row takes the opaque pass, i
   }
   const variants = batch.opaqueVariants();
   assert.deepEqual(variants.map((v) => v.shader), [
-    batch._opShader, batch._opRowShader, batch._opInnerShader, batch._opInnerRowShader, batch.shader, batch._indexedShader, batch._rowShader,
+    batch._opRowShader, batch._opInnerRowShader, batch._indexedShader, batch._rowShader,
   ]);
 });
 
 test('WebGPU\'s opaque pass stays off where it cannot draw, or its streams do not fit the storage binding', async () => {
-  const base = { capacity: 16, label: 'e569-off', split: true, useWebGpu: true, shaders: SHADERS, opaquePass: { maxStorageBytes: 1 << 20 } };
-  assert.equal(new InstancedSpriteBatch(base).opaqueOn, true);
-  assert.equal(new InstancedSpriteBatch({ ...base, blendMode: 'add' }).opaqueOn, false);
-  assert.equal(new InstancedSpriteBatch({ ...base, premultiplyAlpha: false }).opaqueOn, false);
-  assert.equal(new InstancedSpriteBatch({ ...base, opaquePass: null }).opaqueOn, false);
-  assert.equal(new InstancedSpriteBatch({ ...base, opaquePass: {} }).opaqueOn, false);
-  assert.equal(new InstancedSpriteBatch({ ...base, opaquePass: { maxStorageBytes: 16 * SPLIT_POSE_FLOATS * 4 - 4 } }).opaqueOn, false);
-  assert.equal(new InstancedSpriteBatch({ ...base, gbuf: true }).opaqueOn, false);
+  const on = async (extra) => (await setup({ keyed: true, extra })).batch.opaqueOn;
+  assert.equal(await on({}), true);
+  assert.equal(await on({ blendMode: 'add' }), false);
+  assert.equal(await on({ premultiplyAlpha: false }), false);
+  assert.equal(await on({ opaquePass: null }), false);
+  assert.equal(await on({ opaquePass: {} }), false);
+  assert.equal(await on({ opaquePass: { maxStorageBytes: N * SPLIT_POSE_FLOATS * 4 - 4 } }), false);
+  // A split batch without keys draws no keyed frame, so no pass either.
+  const base = {
+    capacity: 16, label: 'e569-off', split: true, useWebGpu: true, shaders: SHADERS,
+    statics: { maxStorageBytes: 1 << 30, scatter() {} }, opaquePass: { maxStorageBytes: 1 << 20 },
+  };
+  assert.equal(new InstancedSpriteBatch(base).opaqueOn, false);
   // Without the pass, the pose stream is only a vertex stream.
-  const off = new InstancedSpriteBatch({ ...base, opaquePass: null });
+  const off = (await setup({ keyed: true, extra: { opaquePass: null } })).batch;
   assert.equal(off._buffers[0].descriptor.usage & BufferUsage.STORAGE, 0);
 });
 
 test('E-576: with frames\' solid rectangles, a WebGPU batch draws the inner programs, over the same rows and streams', async () => {
   for (const byRow of [false, true]) {
     const { q, batch } = await setup({ keyed: true, byRow });
-    assert.ok(batch._opInnerShader !== null && batch._opInnerRowShader !== null, `byRow ${byRow}`);
+    assert.ok(batch._opInnerRowShader !== null, `byRow ${byRow}`);
     assert.match(batch._opInnerRowShader.gpuProgram.vertex.source, /uOpRects/);
     assert.ok(!batch._opInnerRowShader.gpuProgram.fragment.source.includes('discard'));
     const texels = new Uint8Array(FRAMES);
@@ -381,4 +333,48 @@ test('E-576: with frames\' solid rectangles, a WebGPU batch draws the inner prog
       assert.equal(batch.mesh.state, batch._depthState);
     }
   }
+});
+
+test('a WebGPU batch draws the inner program where frames have solid rectangles, its cover their frames\' solid texels', async () => {
+  const { batch } = await setup({ keyed: true });
+  assert.equal(batch.opaqueOn, true);
+  assert.ok(batch._opInnerRowShader !== null && batch._opRectBuffer !== null);
+  assert.equal(batch._opInnerRowShader.resources.uOpRects, batch._opRectBuffer);
+  assert.equal(batch._opInnerRowShader.resources.uniforms, batch._opRowShader.resources.uniforms);
+  const texels = new Uint8Array(4);
+  const solid = new Float32Array([40, 30, 0, 9]);
+  // Without rectangles (an atlas baked before E-576): the opaque program, over the solid texels.
+  batch.setFrameTexels(texels, solid, { rects: new Float32Array(16), area: new Float32Array(4) });
+  assert.equal(batch._opInner, false);
+  assert.equal(batch._opArea, solid);
+  batch.setFrameTexels(texels, solid);
+  assert.equal(batch._opInner, false);
+  // With some: the inner program, the rectangles going up in their buffer, the cover the solid texels of the frames it
+  // draws (a rectangle past its insets) alone.
+  const rects = new Float32Array(16);
+  rects.set([0.25, 0.25, 0.5, 0.75], 0);
+  rects.set([0, 0, 0.125, 1], 4);
+  const area = new Float32Array([6, 0, 0, 0]);
+  batch.setFrameTexels(texels, solid, { rects, area });
+  assert.equal(batch._opInner, true);
+  assert.deepEqual(Array.from(batch._opArea), [40, 0, 0, 0]);
+  assert.equal(batch._opRectBuffer.data, rects);
+  // Solid texels unknown: the pass always drawn, as without rectangles.
+  batch.setFrameTexels(texels, null, { rects, area });
+  assert.equal(batch._opInner, true);
+  assert.equal(batch._opArea.length, 0);
+  // A batch on the pixel grid has no inner draw: the opaque program, over the solid texels.
+  const { batch: snapped } = await setup({ keyed: true, extra: { shaders: { sprite: pixelSnapWgsl(wgsl) } } });
+  assert.equal(snapped.opaqueOn, true);
+  assert.equal(snapped._opInnerRowShader, null);
+  snapped.setFrameTexels(texels, solid, { rects, area });
+  assert.equal(snapped._opInner, false);
+  assert.equal(snapped._opArea, solid);
+});
+
+test('E-578: the batch\'s inner draw takes its helper\'s depth past the row\'s (a depth16unorm canvas\'s, or 24 bits\')', async () => {
+  const { batch } = await setup({ keyed: true, extra: { opaquePass: { maxStorageBytes: 1 << 30, depthPast: OPAQUE_INNER_DEPTH16_PAST } } });
+  assert.match(batch._opInnerRowShader.gpuProgram.vertex.source, /out\.position\.z = out\.position\.z \+ 2\.28885328e-5;/);
+  const { batch: plain } = await setup({ keyed: true });
+  assert.match(plain._opInnerRowShader.gpuProgram.vertex.source, /out\.position\.z = out\.position\.z \+ 1\.19209290e-7;/);
 });

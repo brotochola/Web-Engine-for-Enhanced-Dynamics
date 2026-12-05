@@ -112,7 +112,7 @@ async function setup(seed, webgpu = false) {
     capacity: N, label: 'n202', useWebGpu: webgpu, shaders: webgpu ? gpuShaders : shaders, gpuPack: pack, split: true, data: rows,
     statics, keyed, posesByRow: true,
   });
-  for (const x of [...batch._buffers, ...(batch._staticBuffers || []), ...(batch._slotBuffers || [])]) x.update = () => {};
+  for (const x of [...batch._buffers, ...batch._slotBuffers]) x.update = () => {};
   if (webgpu) {
     batch._staticsSource.update = () => {};
     gpu.set(batch._poseSource, { width: 0, data: new Uint32Array(batch._poseRows.length) });

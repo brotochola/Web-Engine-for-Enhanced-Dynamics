@@ -6,7 +6,18 @@
 //   ?seed=<n>    the layout's seed (default 1)
 //   ?walk=0      the walkers play their walks standing
 //   ?keyed=1     Pixi packs and sorts the sprites (preRender.packGpuSprites 'pixi'), so its frames go keyed: the mode
-//                phase 6 expands the pieces on the GPU in
+//                phase 6 expands the pieces on the GPU in (the engine's default since DX-ONEPATH)
+//   ?pack=preRender   pre-render packs and sorts the sprites (no keyed frames: the pieces expand on the CPU)
+//   ?variety=<n> n different characters dealt round the crowd: rati, then tests/fixtures/lpc/crowd's m01, w01, m02, w02...
+//                (random men and women from the owner's generator: scripts/lpcRandomCharacters.mjs downloads them, out of
+//                git); the atlas may grow to 8192 a side. Default 1 (rati alone)
+//   ?atlas=<side>     the atlas's largest side (default 4096, 8192 with ?variety=), and an opaque filler picture of about
+//                side × (side - 3600) in it, never drawn, so the atlas is about side × side whatever the characters need
+//                (tests/fixtures/lpc/crowd/atlas-fill-<side>.png, made by lpcCrowd/atlasFillPng.mjs): what a GPU does with
+//                a 16384² atlas. With ?variety=38 the characters fill the band left under the filler
+//   ?baked=1     the atlas is a bake of this ?variety= and ?atlas= (lpcCrowd/bakeCrowdAtlases.mjs) instead of packed at
+//                boot (38 characters: about 78 s of packing); the .lpc files are still read, for their piece tables.
+//                Errors, naming the command, when the bake is missing. Not with ?lit=1 (its floor is not in the bake)
 //   ?backend=webgpu   the renderer's backend (default webgl)
 //   ?still=1     a still crowd for captures (compareCaptures): nobody walks, and each action is held at a seeded point
 //                of its clock
@@ -22,6 +33,24 @@ const COUNT = Math.min(Math.max(parseInt(WEED.params?.get('characters') ?? '', 1
 const ZOOM = Number(WEED.params?.get('zoom') ?? (LIT ? 2 : 1)) || 1;
 const SEED = (parseInt(WEED.params?.get('seed') ?? '', 10) || 1) >>> 0;
 const KEYED = WEED.params?.get('keyed') === '1';
+const VARIETY = Math.min(Math.max(parseInt(WEED.params?.get('variety') ?? '', 10) || 1, 1), 81);
+/** The characters' asset names: rati, then the downloaded ones, a man and a woman in turn (m01, w01, m02, ...). */
+const CHARACTERS = ['rati', ...Array.from({ length: VARIETY - 1 }, (_, k) => `${k % 2 ? 'w' : 'm'}${String((k >> 1) + 1).padStart(2, '0')}`)];
+/** ?atlas=: the atlas's largest side, and its filler's size (a band of 3600 rows left for the characters). */
+const ATLAS_SIDE = Math.min(Math.max(parseInt(WEED.params?.get('atlas') ?? '', 10) || 0, 0), 16384);
+const ATLAS_FILL = ATLAS_SIDE > 0 ? { w: ATLAS_SIDE - 8, h: ATLAS_SIDE - 3600 } : null;
+/** ?baked=1: where bakeCrowdAtlases.mjs wrote this variety's atlas (rati alone is in git, the others beside the characters). */
+const BAKED = WEED.params?.get('baked') === '1';
+const BAKED_DIR = VARIETY === 1 && ATLAS_SIDE === 0
+  ? '/tests/fixtures/lpc/baked/v1'
+  : `/tests/fixtures/lpc/crowd/baked/v${VARIETY}${ATLAS_SIDE > 0 ? `-a${ATLAS_SIDE}` : ''}`;
+if (BAKED) {
+  const found = await fetch(`${BAKED_DIR}/bigAtlas.json`, { method: 'HEAD' }).then((r) => r.ok, () => false);
+  if (!found) {
+    throw new Error(`lpcCrowdScene ?baked=1: no baked atlas in ${BAKED_DIR}. Run: node tests/bench/stressScenes/lpcCrowd/bakeCrowdAtlases.mjs --sets ${VARIETY}${ATLAS_SIDE > 0 ? `a${ATLAS_SIDE}` : ''}`);
+  }
+}
+const PACK_PRERENDER =WEED.params?.get('pack') === 'preRender';
 const STILL = LIT || WEED.params?.get('still') === '1';
 const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 /** A character every 48 px of a 16:9 grid in a 16:9 world with a margin: zoomed out as far as the world allows (the
@@ -39,7 +68,10 @@ const LAMP_RADIUS = 200;
 const LAMP_AT = [[0.2, 0.3], [0.8, 0.3], [0.2, 0.8], [0.8, 0.8]];
 
 export const stressSceneConfig = {
-  requested: { characters: COUNT, zoom: ZOOM, seed: SEED, keyed: KEYED ? 1 : 0, still: STILL ? 1 : 0, backend: BACKEND, lit: LIT ? 1 : 0 },
+  requested: {
+    characters: COUNT, zoom: ZOOM, seed: SEED, keyed: KEYED ? 1 : 0, still: STILL ? 1 : 0, backend: BACKEND, lit: LIT ? 1 : 0,
+    variety: VARIETY, atlas: ATLAS_SIDE, baked: BAKED ? 1 : 0,
+  },
 };
 
 export class LpcCrowdScene extends Scene {
@@ -49,6 +81,10 @@ export class LpcCrowdScene extends Scene {
     physics: { gravity: { x: 0, y: 0 } },
     particle: { maxParticles: 0, decals: false },
     renderer: { ySort: true, backend: BACKEND },
+    // ?variety=: about 0.8 M atlas px a character (its pieces packed), so more than about 20 need more than 4096 a side.
+    ...(ATLAS_SIDE > 0
+      ? { assets: { maxAtlasWidth: ATLAS_SIDE, maxAtlasHeight: ATLAS_SIDE } }
+      : VARIETY > 1 ? { assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 } } : {}),
     ...(LIT
       ? {
           // The floor the shadows fall on (the light pass multiplies it).
@@ -56,7 +92,7 @@ export class LpcCrowdScene extends Scene {
           lighting: {
             enabled: true,
             baseAmbient: 0.12,
-            shadowsEnabled: true,
+            shadows: true,
             maxLights: 16,
             maxShadowCastingLights: 8,
             maxShadowsPerLight: 64,
@@ -67,12 +103,21 @@ export class LpcCrowdScene extends Scene {
           },
         }
       : { lighting: { enabled: false } }),
-    ...(KEYED ? { preRender: { packGpuSprites: 'pixi', sortSprites: 'pixi' } } : {}),
+    preRender: {
+      ...(KEYED ? { packGpuSprites: 'pixi', sortSprites: 'pixi' } : {}),
+      ...(PACK_PRERENDER ? { packGpuSprites: 'preRender', sortSprites: 'preRender' } : {}),
+    },
   };
 
   static assets = {
-    LpcCharacters: { rati: '/tests/fixtures/lpc/rati.lpc' },
+    LpcCharacters: Object.fromEntries(CHARACTERS.map((name) => [
+      name, name === 'rati' ? '/tests/fixtures/lpc/rati.lpc' : `/tests/fixtures/lpc/crowd/${name}.lpc`,
+    ])),
     ...(LIT ? { textures: { pasto: '/demos/lightBenchScene/assets/pasto.png' } } : {}),
+    // The bake has the filler already (and the scene's textures are not read beside a baked atlas).
+    ...(BAKED
+      ? { bigAtlas: { json: `${BAKED_DIR}/bigAtlas.json`, png: `${BAKED_DIR}/bigAtlas.png` } }
+      : ATLAS_FILL ? { textures: { atlasFill: `/tests/fixtures/lpc/crowd/atlas-fill-${ATLAS_SIDE}.png` } } : {}),
   };
 
   static entities = LIT ? [[LpcCrowdCharacter, COUNT], [LpcCrowdLamp, LAMP_AT.length]] : [[LpcCrowdCharacter, COUNT]];
@@ -90,6 +135,7 @@ export class LpcCrowdScene extends Scene {
         x: startX + (i % COLS) * 48 + 24,
         y: startY + Math.floor(i / COLS) * 48 + 48,
         action,
+        asset: CHARACTERS[i % CHARACTERS.length],
         direction: (rng() * 4) | 0,
         rate: 0.8 + rng() * 0.4,
         walkVx: STILL ? 0 : Math.cos(angle) * speed,

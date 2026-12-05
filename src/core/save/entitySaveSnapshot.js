@@ -11,6 +11,7 @@ import { VERSION } from '../../version.js';
 import { BODY_DIRTY, markBodyDirty } from '../../box2d/box2dBodySync.js';
 import { Joint } from '../joint.js';
 import { entityIdNone } from '../../util/entityIdWidth.js';
+import { SpriteSheetRegistry, BIG_ATLAS_CHUNK, bigAtlasChunkName } from '../spriteSheetRegistry.js';
 import { encodeBinarySaveBody, decodeBinarySaveBody } from './binarySaveCodec.js';
 import { fnv1a32 } from './schemaHash.js';
 import {
@@ -467,6 +468,127 @@ export function applyEntitySaveRestore(entityIndex, EntityClass, saveRestore) {
   }
 }
 
+// --- Sprites by name ---
+//
+// SpriteRenderer's spritesheetId and animationState are indices into the scene's atlas: its sheets in the order they
+// were registered, each sheet's animations in its JSON's order (bigAtlas's in the bake's). A re-baked atlas, or a texture
+// added to or dropped from the scene's assets, orders them differently, and a save's raw ids then name other sprites
+// (Predator's houses came back as its `target` frame and its trees as grass). A save carries the names of the sprites
+// its rows show, and a load writes back the ids those names have in the atlas it runs with.
+
+/** A table's saved values of one component field, or null. */
+function savedField(table, componentName, fieldName) {
+  const components = table.components || [];
+  for (let c = 0; c < components.length; c++) {
+    if (components[c].name !== componentName) continue;
+    const fields = components[c].fields || [];
+    for (let f = 0; f < fields.length; f++) if (fields[f].name === fieldName) return fields[f].values || null;
+  }
+  return null;
+}
+
+/** A sheet named for bigAtlas's animations: bigAtlas itself or one of its chunk sheets (bigAtlas@k). */
+function isBigAtlasSheet(name) {
+  return name === 'bigAtlas' || name.startsWith('bigAtlas@');
+}
+
+/**
+ * The sprites the saved SpriteRenderer rows show: each distinct (spritesheetId, animationState) pair with its sheet's and
+ * animation's names in this scene's registry. Rows whose pair names nothing (no sprite) are left out.
+ * @param {object[]} tables the save's entity tables
+ * @returns {Array<{ sheetId: number, animationIndex: number, sheet: string, animation: string }>|null} null: none
+ */
+export function collectSpriteNames(tables) {
+  const seen = new Set();
+  const out = [];
+  for (let t = 0; t < tables.length; t++) {
+    const sheets = savedField(tables[t], 'SpriteRenderer', 'spritesheetId');
+    const anims = savedField(tables[t], 'SpriteRenderer', 'animationState');
+    if (sheets === null || anims === null) continue;
+    const n = sheets.length < anims.length ? sheets.length : anims.length;
+    for (let r = 0; r < n; r++) {
+      const sheetId = sheets[r];
+      const animationIndex = anims[r];
+      const key = (sheetId << 8) | animationIndex;
+      if (sheetId === 0 || seen.has(key)) continue;
+      seen.add(key);
+      const sheet = SpriteSheetRegistry.getSpritesheetName(sheetId);
+      const animation = sheet ? SpriteSheetRegistry.getAnimationName(sheet, animationIndex) : undefined;
+      if (animation === undefined) continue;
+      out.push({ sheetId, animationIndex, sheet, animation });
+    }
+  }
+  return out.length > 0 ? out : null;
+}
+
+/**
+ * The live (sheet id << 8 | animation index) of a saved sprite's names, or -1 when this atlas lacks it. A bigAtlas
+ * sprite is found by its name in the whole of bigAtlas: a re-bake can move it to another chunk sheet, as setSprite
+ * stores it.
+ */
+function liveSpriteKey(sheet, animation) {
+  if (isBigAtlasSheet(sheet)) {
+    const global = SpriteSheetRegistry.getAnimationData('bigAtlas', animation);
+    if (!global) return -1;
+    const g = global.index;
+    const id = SpriteSheetRegistry.getSpritesheetId(g < BIG_ATLAS_CHUNK ? 'bigAtlas' : bigAtlasChunkName((g / BIG_ATLAS_CHUNK) | 0));
+    return id === 0 ? -1 : (id << 8) | g % BIG_ATLAS_CHUNK;
+  }
+  const id = SpriteSheetRegistry.getSpritesheetId(sheet);
+  const anim = id === 0 ? undefined : SpriteSheetRegistry.getAnimationData(sheet, animation);
+  return anim ? (id << 8) | anim.index : -1;
+}
+
+/**
+ * Before a load: the saved SpriteRenderer rows' spritesheetId and animationState rewritten, in the tables, to the ids
+ * their sprites' names have in this scene's registry, and the names' ids with them (a second load of the same payload
+ * then moves nothing). A sprite this atlas lacks keeps its saved ids, with one warning. A save without names (made before
+ * they were saved) loads its ids as they are.
+ * @param {object[]} tables the save's entity tables
+ * @param {Array<{ sheetId: number, animationIndex: number, sheet: string, animation: string }>|null|undefined} names
+ * @returns {number} the rows rewritten
+ */
+export function remapSpriteNames(tables, names) {
+  if (!Array.isArray(names) || names.length === 0) return 0;
+  const moves = new Map();
+  const missing = [];
+  for (let k = 0; k < names.length; k++) {
+    const e = names[k];
+    const live = liveSpriteKey(e.sheet, e.animation);
+    if (live < 0) {
+      missing.push(`${e.sheet}:${e.animation}`);
+      continue;
+    }
+    const saved = (e.sheetId << 8) | e.animationIndex;
+    if (live === saved) continue;
+    moves.set(saved, live);
+    e.sheetId = live >> 8;
+    e.animationIndex = live & 0xff;
+  }
+  if (missing.length > 0) {
+    console.warn(
+      `[SaveGame] the save's sprites ${missing.slice(0, 8).join(', ')}${missing.length > 8 ? ', …' : ''} are not in this ` +
+        "scene's atlas: their entities keep the saved sprite ids",
+    );
+  }
+  if (moves.size === 0) return 0;
+  let moved = 0;
+  for (let t = 0; t < tables.length; t++) {
+    const sheets = savedField(tables[t], 'SpriteRenderer', 'spritesheetId');
+    const anims = savedField(tables[t], 'SpriteRenderer', 'animationState');
+    if (sheets === null || anims === null) continue;
+    const n = sheets.length < anims.length ? sheets.length : anims.length;
+    for (let r = 0; r < n; r++) {
+      const live = moves.get((sheets[r] << 8) | anims[r]);
+      if (live === undefined) continue;
+      sheets[r] = live >> 8;
+      anims[r] = live & 0xff;
+      moved++;
+    }
+  }
+  return moved;
+}
+
 /**
  * Collect the live serializable entities of a scene, one table per type.
  * @param {{ registeredClasses: Array<{ class: Function, name?: string }> }} scene
@@ -566,6 +688,9 @@ export function buildSavePayload(scene, globals = {}, options = {}) {
     entities,
     joints,
   };
+  // The sprites' names, by which a load finds them in an atlas ordered differently (remapSpriteNames).
+  const spriteNames = collectSpriteNames(entities);
+  if (spriteNames) payload.spriteNames = spriteNames;
   if (globals.liquidFun !== undefined) {
     payload.liquidFun = globals.liquidFun;
   } else if (scene._liquidFunSaveSnapshot) {

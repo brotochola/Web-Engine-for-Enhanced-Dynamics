@@ -18,9 +18,9 @@ import { compactShadowCasterIndices } from '../../src/render/gpuShadowCasters.js
 import { ANIM_LOOP, ANIM_PIECE, ANIM_RECORD } from '../../src/render/animRecord.js';
 import { pieceClipBases, pieceClipMaxLayers } from '../../src/render/pieceClipTable.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
-import { PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
+import { PIXI_KEYED_FORM, PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
 import { CLOCK_MASK, clockRateOf, clockUnits, toHalf } from '../../src/util/animationClock.js';
-import { EMIT_BOUNDS, setEmitGpuPieces, setEmitKeyFrames } from '../../src/workers/preRenderEmitClient.js';
+import { EMIT_BOUNDS, setEmitGpuPieces, setEmitKeyFrames, setEmitPiecesHeld } from '../../src/workers/preRenderEmitClient.js';
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { oneAnimationMetadata } from '../helpers/preRenderEmitBoot.mjs';
 import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
@@ -350,6 +350,35 @@ test('with GPU pieces off, the default, a keyed queue expands its roots', async 
   assert.ok(w.renderQueuePieces.subarray(0, rows).every((v) => v === 0xab), 'the pieces column is not written');
 });
 
+// DX-ONEPATH step 2: roots held back (while Pixi's by-row batch has not said its clips or its keyed casters) have no row,
+// neither one the GPU expands nor their layers; the other rows go as before, and a root back is sent in full. The GPU
+// form on wins over a hold.
+test('roots held back have no row, the other rows go as before, and a root back is marked in full', async () => {
+  const { worker: w, emit } = await boot();
+  const b = w._emitWasm;
+  const entities = [ROOTS[0].entity, SPRITE, ROOTS[1].entity, ROOTS[2].entity];
+  setEmitGpuPieces(b, true);
+  emit({ entities, frame: 1, since: 0 });
+  let got = emit({ entities, frame: 2, since: 1 });
+  assert.equal(got.rows, 4, 'a row a root');
+  assert.deepEqual(marks(w, entities), [UNMARKED, UNMARKED, UNMARKED, UNMARKED]);
+  setEmitGpuPieces(b, false);
+  setEmitPiecesHeld(b, true);
+  w.renderQueueKey.fill(0xabcdef);
+  got = emit({ entities, frame: 3, since: 2 });
+  assert.deepEqual([got.rows, got.instances, got.casters, got.overflow], [1, 0, 0, 0], "the sprite's row alone");
+  assert.equal(w.renderQueueKey[0] & 0x3fffffff, SPRITE);
+  assert.equal(w.renderQueueKey[1], 0xabcdef, 'nothing after it');
+  setEmitPiecesHeld(b, false);
+  setEmitGpuPieces(b, true);
+  got = emit({ entities, frame: 4, since: 3 });
+  assert.equal(got.rows, 4);
+  assert.deepEqual(marks(w, entities), [FULL, UNMARKED, FULL, FULL], 'the roots back in full, the sprite as it was');
+  setEmitPiecesHeld(b, true);
+  got = emit({ entities, frame: 5, since: 4 });
+  assert.equal(got.rows, 4, 'the GPU form on: not held');
+});
+
 test('a sprite row taking the slot a GPU root held is sent in full at once, whichever row comes first', async () => {
   for (const spriteFirst of [false, true]) {
     const { worker: w, emit } = await bootGpuPieces();
@@ -405,7 +434,7 @@ test('a root back to one row after its entity drew a sprite too is marked in ful
   assert.deepEqual(marks(w), [UNMARKED, FULL, UNMARKED]);
 });
 
-test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIECES) and has not asked for every row (FULL)', async () => {
+test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIECES), every row asked for or not', async () => {
   const { worker: w, pose } = await boot();
   assert.equal(w._keyedFrames, true, 'keyed frames');
   const H = w._keyedHeader;
@@ -435,9 +464,10 @@ test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIE
   assert.equal(w._emitPieceClips, clips);
   H[PIXI_KEYED_HEADER.PIECES] = clips;
   assert.deepEqual(run(), { rows: ROOTS.length, roots: instances, gpu: true }, 'Pixi expands them: a row a root');
-  H[PIXI_KEYED_HEADER.FULL] = 1;
-  assert.deepEqual(run(), { rows: cpuRows, roots: 0, gpu: false }, 'a pause or a frame Pixi could not draw keyed');
-  H[PIXI_KEYED_HEADER.FULL] = 0;
+  // DX-ONEPATH step 2: a frame Pixi could not draw keyed it keeps, and it asks for every row (DRAWN 0): the roots still go
+  // to the GPU, a row a root.
+  H[PIXI_KEYED_HEADER.DRAWN] = 0;
+  assert.deepEqual(run(), { rows: ROOTS.length, roots: instances, gpu: true }, 'every row asked for: still a row a root');
   H[PIXI_KEYED_HEADER.PIECES] = clips + 1;
   assert.deepEqual(run(), { rows: cpuRows, roots: 0, gpu: false }, 'a clip table of another registry');
   H[PIXI_KEYED_HEADER.PIECES] = clips;
@@ -447,9 +477,9 @@ test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIE
   const caps = w.gpuQueueCaps;
   w.gpuQueueCaps = { ...(caps || {}), maxSun: 64 };
   H[PIXI_KEYED_HEADER.LIVE] = 0;
-  assert.deepEqual(run(), { rows: cpuRows, roots: 0, gpu: false }, 'Pixi\'s statics not live: the casters go full');
-  assert.ok(w._keyedKeyBase > 0 && w._keyedCastersAllowed);
-  H[PIXI_KEYED_HEADER.LIVE] = (w.renderQueueFrame + 1) >>> 0;
+  assert.deepEqual(run(), { rows: cpuRows, roots: 0, gpu: false }, 'Pixi\'s maps draw no keyed caster rows: the casters go full');
+  assert.ok(w._keyedKeyBase > 0);
+  H[PIXI_KEYED_HEADER.LIVE] = 1;
   assert.deepEqual(run(), { rows: ROOTS.length, roots: instances, gpu: true }, 'keyed caster rows: the roots on the GPU');
   w._casterKindsOn = true;
   assert.deepEqual(run(), { rows: cpuRows, roots: 0, gpu: false }, 'a caster\'s own way: the casters go full');
@@ -463,6 +493,82 @@ test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIE
   w.gpuQueueCaps = caps;
   w.shadowsEnabled = false;
   assert.deepEqual(run(), { rows: ROOTS.length, roots: instances, gpu: true });
+});
+
+// DX-ONEPATH step 2: a batch drawn by queue row (FORM) says its piece clips and registers its keyed casters at load;
+// until both are said, its roots are held back (no row), never expanded on the CPU. A caster's own way still expands
+// them, and so does the pose-stream form (step 3 deletes both). Held for 120 frames in a row is said once.
+test("step 2: a by-row batch's roots are held back until Pixi says its clips and keyed casters, never expanded", async () => {
+  const { worker: w, pose } = await boot();
+  const H = w._keyedHeader;
+  const entities = [ROOTS[0].entity, SPRITE, ROOTS[1].entity, ROOTS[2].entity];
+  const run = () => {
+    entities.forEach((entity, i) => {
+      w._renderableType[i] = entity === SPRITE ? 0 : 6;
+      w._renderableIndex[i] = entity;
+      w._renderableY[i] = 0;
+      pose.x[i] = 100 + entity;
+      pose.y[i] = 200 + entity;
+      pose.rc[i] = 1;
+      pose.rs[i] = 0;
+    });
+    const source = w._fillEmitSource(entities.length, MAX, w._renderableY, w._renderableType, w._renderableIndex,
+      pose.x, pose.y, pose.rc, pose.rs, true, false, false);
+    const rows = w.emitSpriteQueue(16, source);
+    const b = w._emitWasm;
+    return { rows, roots: H[PIXI_KEYED_HEADER.ROOTS0 + w._queueBuf], gpu: b.gpuPieces, held: b.piecesHeld };
+  };
+  const cpuRows = 1 + ROOTS.reduce((sum, root) => sum + layersNow(root), 0);
+  const instances = ROOTS.reduce((sum, root) => sum + maxLayersOf(root), 0);
+  const clips = pieceClipBases(AdobeAnimRegistry.assetById).clips;
+  const heldBack = { rows: 1, roots: 0, gpu: false, held: true };
+  const onGpu = { rows: 4, roots: instances, gpu: true, held: false };
+  const expanded = { rows: cpuRows, roots: 0, gpu: false, held: false };
+  H[PIXI_KEYED_HEADER.FORM] = PIXI_KEYED_FORM.ROWS;
+  H[PIXI_KEYED_HEADER.PIECES] = 0;
+  assert.deepEqual(run(), heldBack, "its clips not said: the sprite's row alone");
+  H[PIXI_KEYED_HEADER.PIECES] = clips + 1;
+  assert.deepEqual(run(), heldBack, 'a clip table of another registry');
+  H[PIXI_KEYED_HEADER.PIECES] = clips;
+  assert.deepEqual(run(), onGpu, 'said: a row a root');
+  // The sun's casters: roots wait for the keyed casters too, which carry a root's code for Pixi to cast its layers.
+  w.shadowsEnabled = true;
+  const caps = w.gpuQueueCaps;
+  w.gpuQueueCaps = { ...(caps || {}), maxSun: 64 };
+  try {
+    H[PIXI_KEYED_HEADER.LIVE] = 0;
+    assert.deepEqual(run(), heldBack, 'keyed casters not registered');
+    H[PIXI_KEYED_HEADER.LIVE] = 1;
+    assert.deepEqual(run(), onGpu, 'registered');
+    w._casterKindsOn = true;
+    assert.deepEqual(run(), expanded, "a caster's own way: the casters go full, the roots to the CPU");
+    w._casterKindsOn = false;
+    H[PIXI_KEYED_HEADER.FORM] = PIXI_KEYED_FORM.POSES;
+    H[PIXI_KEYED_HEADER.PIECES] = 0;
+    assert.deepEqual(run(), expanded, 'the pose-stream form: expanded');
+    // Held frame after frame (a Pixi that never says): said once, at the 120th.
+    H[PIXI_KEYED_HEADER.FORM] = PIXI_KEYED_FORM.ROWS;
+    const said = [];
+    const warn = console.warn;
+    console.warn = (...args) => said.push(args.join(' '));
+    try {
+      for (let f = 0; f < 119; f++) run();
+      assert.equal(said.length, 0, '119 frames held: nothing said');
+      run();
+      assert.equal(said.length, 1, 'the 120th: said');
+      assert.match(said[0], /held back for 120 frames/);
+      for (let f = 0; f < 200; f++) run();
+      assert.equal(said.length, 1, 'once');
+    } finally {
+      console.warn = warn;
+    }
+    H[PIXI_KEYED_HEADER.PIECES] = clips;
+    assert.deepEqual(run(), onGpu);
+    assert.equal(w._piecesHeldFrames, 0, 'the count starts again');
+  } finally {
+    w.gpuQueueCaps = caps;
+    w.shadowsEnabled = false;
+  }
 });
 
 // Step 7: a frame whose roots went to the GPU casts them only from keyed rows. Its sun rows gone full (a caster with no

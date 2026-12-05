@@ -51,8 +51,9 @@ function firstToWarn(slot, key) {
 }
 
 /**
- * A spawn found the pool of `EntityClass` empty.
- * @param {{ name: string, entityType: number, poolSize?: number }} EntityClass
+ * A spawn found the pool of `EntityClass` empty. A class whose pool a config key sizes (Flash: lighting.maxFlashes) names
+ * it as `static poolSizeKey`; the others are sized in static entities.
+ * @param {{ name: string, entityType: number, poolSize?: number, poolSizeKey?: string }} EntityClass
  */
 export function reportPoolExhausted(EntityClass) {
   const type = EntityClass.entityType | 0;
@@ -60,10 +61,12 @@ export function reportPoolExhausted(EntityClass) {
   if (view.length !== 0 && slot >= jointSlot) return;
   if (!firstToWarn(slot, EntityClass.name)) return;
   const name = EntityClass.name;
+  const raise = typeof EntityClass.poolSizeKey === 'string'
+    ? `Raise ${EntityClass.poolSizeKey}`
+    : `Raise its count in static entities ([${name}, N])`;
   console.warn(
     `WeedJS: the ${name} pool is full (${EntityClass.poolSize} slots), so spawns return null until one despawns. ` +
-      `Raise its count in static entities ([${name}, N]). Further failed spawns are counted ` +
-      `(getPoolStats(${name}).dropped), not logged.`
+      `${raise}. Further failed spawns are counted (getPoolStats(${name}).dropped), not logged.`
   );
 }
 

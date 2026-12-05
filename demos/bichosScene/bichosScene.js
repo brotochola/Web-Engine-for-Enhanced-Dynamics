@@ -88,12 +88,10 @@ export class BichosScene extends WEED.Scene {
     lighting: {
       enabled: true,
       baseAmbient: 0,
-      maxLights: 100,
-      shadowsEnabled: true,
+      shadows: true,
       maxShadowCastingLights: 100,
       maxShadowsPerLight: 500,
       maxShadowsPerEntity: 10,
-      maxShadowSprites: 1000,
       maxFlashes: 2048,
       resolution: 0.25,
     },

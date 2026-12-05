@@ -60,8 +60,7 @@ export class BurningBoxesScene extends WEED.Scene {
       // Walls: the boxes and the floors (shadowCaster.setWall) stop the burning boxes' lights.
       walls: true,
       baseAmbient: 0,
-      maxLights: 256,
-      shadowsEnabled: false,
+      shadows: false,
       maxPolygonVertices: 512,
       resolution: 0.5,
       sun: { enabled: false },
@@ -82,7 +81,7 @@ export class BurningBoxesScene extends WEED.Scene {
         resolution: 1,
         scaleMode: LAYER_SCALE_MODE.LINEAR,
         maxItems: 0,
-        ySorting: false,
+        ySort: false,
         shader: {
           fragment: 'dulceDeLeche',
           containerBlend: BLEND_MODES.ADD,

@@ -6,6 +6,131 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Saturday 5 December 2026 (evening) — One Way to Draw a Sprite
+
+Since step 2 every real scene drew its sprites as keyed frames: the GPU keeps each sprite's statics by entity, and a
+frame sends only the poses and what changed. The old ways were still in the engine, though no scene could reach them:
+split frames in two streams, indexed frames, 15-float rows, and a renderer key for each (`renderer.indexedSprites`,
+`renderer.keyedPosesByRow`). **Step 3 took them out, one path per commit.** First the two keys, then pre-render's
+split, indexed and 15-float sprite packs: a keyed frame its kernel declines now goes with no rows, and Pixi keeps the
+frame before. Then the gpuPack kernels that lost their last caller (indexed scatter and diff, the split G-buffer
+words, the split pack): engine.wasm went from 466 277 to 451 963 bytes. Last, Pixi's side: the split upload without
+keys, the opaque pass's pose kind, and the split program every keyed batch still built and never drew. That program
+came with its edge, vertex-depth and mark twins, its light passes and its static stream. **Every keyed batch now
+holds 44 bytes a sprite less on the CPU and 88 on the GPU, 11 MB and 22 MB at 250 000 sprites,** and compiles
+fewer shaders when it loads.
+
+The pictures did not change by a single pixel on WebGL or WebGPU: night lights with the G-buffer, an oblique camera
+with walls, decorations, custom and render-target layers, additive glows. A sitting against the end of step 2 found no
+worker slower: in Predator, pre-render went from 2.79 to 2.36 ms and Pixi from 1.61 to 1.18 on the GTX 1650, and the
+Radeon came out even. The stress scenes for custom layers, crowds and glows came out even too. One suspect from step 2,
+logic slower in two stress scenes, did not come back: logic in that scene moves 40 % from one sitting to the next on
+the same code (R-2232).
+
+Left: Pixi's plain upload. No scene reaches it, but test harnesses that build custom layers without keyed entities
+still use it. It goes with the pose-stream form, the last internal way to draw a keyed frame other than by queue row,
+which waits for the sun's caster values by key (DX-ONEPATH item 4).
+
+## Saturday 5 December 2026 — A Game in One HTML File
+
+The bundle only worked for people who already build their projects: workers load the game's classes by URL, so a scene
+written in a `<script>` tag of the page, or in plain classic scripts, never reached them. On Thursday the owner stepped
+off the one-path work to fix that. **An inline scene now reaches every worker as text:** when a scene class has no file,
+`loadScene` finds the inline script that declares it and sends its source to the workers, which run it with
+`GameEngine` stubbed. A classic script (no `import`, no `export`) runs as a function body whose top-level names become
+its exports, and a classic scene finds its entity files among the page's scripts. **`config.container`** puts the
+canvas in an element of a page that is not the game's. `tests/bundle_dist` holds one example per way to use the bundle:
+one HTML, several classic files, ES modules with or without an import map, Vite, and a game embedded in a dashboard.
+
+The review on Saturday found the idea right and the first cut costly. **Every scene started 7 seconds later:** the
+entity lookup ran for ES module scenes too, and fetched every script the page had loaded (all of `src/` from source)
+once per entity class. Predator went from 1.6 s to 10 s to its first frame. Now it runs only for a classic scene and
+fetches each script once: 1 643 ms against 1 628 before. **The bundle's entity code ran slower:** the export harvest
+was a nested function calling `eval`, appended to nearly every script a bundled worker evaluates, and in V8 that costs
+the hot methods of every class the script declares (+13 to +16 % in a microbench). It became getters put in front of
+the script, which cost nothing there and also fixed `await game.loadScene(...)` in an inline module (the classes used to
+be read after the await, so the workers got none). The container follows its element's size, leaves the host page's
+body styles alone and refuses a selector that matches nothing. Debug lines, 17 MB of bundle copies and a red test went.
+
+Left: page-only code beside an inline scene (DOM, buttons) runs in the workers too and fails there; the examples are
+checked by hand, not by a suite (DX-NOBUILD, R-2228).
+
+## Wednesday 2 December 2026 (night) — When a Frame Goes Wrong, Keep the Last Good One
+
+Keyed frames had three ways out to the old split frames: a loss check that paused keying for 30 seconds when a frame
+sent many changes, a miss (the marks counted from a frame the GPU's table did not hold) and a pack the kernel declined.
+Each one asked pre-render, through a FULL word, to write every sprite's statics again and to expand crowd characters
+piece by piece on the CPU. All three are gone. A lossy frame stays keyed (the dense rewrite answers many changes); a frame
+the batch cannot draw keeps the frame before on screen and asks for one frame with every sprite marked, then goes on;
+FULL left the header. No decline turned out to be reachable for a scene that loaded, so it is a warning, not a path.
+
+The first frames had the same smell. Pixi told pre-render its piece clips only after its first upload and registered the
+sun's keyed casters only once the shadow maps had drawn, so every scene with `.lpc` characters spent its first frames
+building them on the CPU, and a few kept frames in a row were enough to let the casters' "live" stamp go stale and fall
+back again. Now both are said at load, before the start signal, and until they are, pre-render holds a character back
+for a frame instead of expanding it. On film the old tree's first three or four frames of a lit crowd are a slightly
+different picture; the new one is the steady picture from its first frame.
+
+## Wednesday 2 December 2026 (evening) — Every Layer Reads the Same Table
+
+Keyed frames sent a sprite's statics to the graphics card once, by entity, and then only when they changed; but only the
+entities' batch did it. A sprite on a custom layer (a decal layer, a smoke layer drawn into its own texture) and every
+additive light halo still went up as 60 bytes a sprite, every frame. Now they draw keyed too, and against the same
+table: an entity has one statics row whichever queue holds it this frame, so a sprite that hops from the entities to a
+layer and back needs nothing re-sent, and one that sits in two queues at once is sent once. Each layer's batch borrows
+the entities batch's table, its "what the card holds" copy and its pack scratch, the way it borrows the atlas; the halos
+even borrow its pose texture, since they are rows of the same queue.
+
+The layers drawn into their own texture were the interesting part. Their sprites used to be turned into screen space
+on the CPU, in doubles. Now the rows stay in world space and the camera goes in as the target's transform, the way the
+mesh layers already did it. The pictures: a world layer, the decorations' layer and the halos 0 of 921 600 pixels on
+both backends; the render-target layer 347 to 371 pixels by at most 2/255, and with the camera turned 20° about 670
+pixels, some by up to 41/255: where a pixel's centre sits within a hair of a sprite's edge in the half-size target, the
+GPU's float and the CPU's double put it on different sides. Nothing in a default scene draws 60-byte sprite rows any
+more, which is what lets the next step delete them.
+
+## Wednesday 2 December 2026 (late afternoon) — One Kernel, Two Workers
+
+The engine has a knob that says who packs the sprites for the graphics card: Pixi's worker (the default) or pre-render.
+Until today the two did it in different formats, and only Pixi's sent a sprite's statics once, keyed by its entity, and
+then only when they change. Now pre-render runs the same keyed kernel. The hard question was what the graphics card
+holds: pre-render runs a frame ahead, and Pixi sometimes skips a frame, so pre-render can't know which updates landed.
+The simple answer works by construction: pre-render sends every sprite changed since the last frame Pixi drew, without
+comparing, so a skipped frame or a value that changes and changes back still ends right. The pictures match Pixi's
+byte for byte on both graphics cards. It costs something: in this mode there is no dense rewrite and no pose diff, so a
+still scene makes Pixi send every pose every frame (1.4 ms instead of 0.27), and on the Radeon a churning scene costs
+Pixi more than packing it itself would. The exact version, with pre-render keeping its own copy of what the card holds,
+is written down for the day a game needs it.
+
+## Wednesday 2 December 2026 (afternoon) — A Save Remembers What Its Sprites Are Called
+
+Predator loaded from a save drew its houses as small green squares, its trees as grass and its lamp posts as 10 px dots.
+Nothing in the load was broken: every column came back as saved. The save was the problem. It was made on 23 November,
+and on 1 December Predator's atlas was baked again (a texture dropped, three built-ins added), which put every sprite
+at another index. A sprite is saved as two numbers, its sheet and its index in that sheet, so the old house's index now
+named the `target` frame. The benchmark kept reusing that save, because nothing in its name changes with the atlas.
+
+A save now also holds the names of the sprites its entities show, and a load looks each one up in the atlas it runs
+with, across bigAtlas's 256-sprite chunks too. A save made with the old atlas then draws its houses, trees and lamps as
+they were. Saves made before this change have no names and still need making again after an atlas change.
+
+## Wednesday 2 December 2026 — The Tree That Looked in the Mirror Every Other Frame
+
+In Predator with the 3D light on, the trees' shadows "vibrated", the mirrored trees' most, while the sun moved. Stills
+showed nothing; films did, once they were cut at the right spot: a count of the pixels that change and come back in
+three frames found 188 one-frame jumps in a sunrise. Then the usual knife: with pre-render packing the sprites, 0; with
+the sun pinned, 6; so it lived in the keyed path and needed a moving sun.
+
+The cause was an optimization and a later feature that never met. Keyed frames send a sprite's statics (scale, tint,
+alpha...) only when they change, and the emit stopped writing them into the queue for sprites that had not changed,
+"since only the graphics card's statics table reads them". Months later, the shadow casters started taking the sign of a
+sprite's mirror from the queue's scale column, by row. But a queue row holds another sprite every few frames (the y-sort
+moves people in front of and behind the trees), and each of the two queue buffers kept whatever sprite it last wrote
+there. A mirrored tree's shadow came out mirrored from one buffer and unmirrored from the other: every other frame.
+
+The fix writes alpha and scale on every row again (tint and anchor are still skipped). The same sunrise: 188 jumps -> 0,
+and the mirrored trees stay mirrored in all 1 404 frames. A test now fails if any row's scale or alpha is left stale.
+
 ## Tuesday 1 December 2026 (midday) — A Crowd Is One Row, and Its Shadow Too
 
 **Phase 6: a character stops being a pile of rows.** A character made of pieces (an Adobe Animate one, or an .lpc one)

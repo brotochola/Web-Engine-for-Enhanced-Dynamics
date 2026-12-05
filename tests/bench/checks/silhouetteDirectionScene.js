@@ -28,7 +28,7 @@ export class SilhouetteDirectionScene extends Scene {
   static config = checkConfig({
     lighting: {
       baseAmbient: L.ambient,
-      shadowsEnabled: true,
+      shadows: true,
       selfShadow: false,
       sun: sunConfig({ hour: L.sun.hour, towards: L.sun.towards, shadowAlpha: L.sun.shadowAlpha }),
     },

@@ -127,6 +127,7 @@ repeat:
 | 17 | CHAINS2 | u8 layout, then local chain points for saved entities |
 | 18 | FIXTURES2 | u8 layout, then extra convex pieces for saved entities |
 | 19 | MESHES2 | u8 layout, then custom mesh verts, optional UVs, optional indices |
+| 22 | SPRITE_NAMES | u8 layout, u32 count, then per sprite the saved rows show its u8 sheet id, u8 animation index, sheet name and animation name |
 
 ENTITIES, per type: the type's name, the count n, n u32 indices, then each component's name, u32 schema fingerprint and fields; each field's name, u8 kind (Int8, Uint8, Uint8Clamped, Int16, Uint16, Int32, Uint32, Float32 or Float64), u16 elements per entity, u8 flags (1: entity ids) and its n × length values. Every array's bytes are as in memory, starting 8-byte aligned from the section's start, so a decode makes views of them, not copies.
 
@@ -235,6 +236,7 @@ LiquidFun WASM source: the sibling `Box2d_3.2_C_-_liquidfun` tree (`wasm_wrapper
 - **Nav:** walkability only. Flow fields and paths are caches and are invalidated. A width, height, or cell-size mismatch skips the grid. Applied before and again after the entity restore, like shared resources. A `REBUILD_FROM_INDICES` posted from `create()` has already run; one posted from `onLoadGame` replaces the restored grid.
 - **Time:** `Time.scale`, including `0`, and the sim clock: a load sets `Time.simNowMs` to the saved time and the clock goes on from there, so a time a game stamped from it (a weapon's last shot, when a cooldown ends) keeps its meaning after a load. Stamp game times from `Time.simNowMs`, not `performance.now()`: a new page's `performance.now()` starts again near 0, and a saved stamp from the old page then lies in the future (a cooldown that lasts until the new clock catches up). A save with no TIME section (the clock was unbound) leaves the new scene clock at scale `1` and time 0.
 - **Tweens:** active slots. Paint and xy slots remap their entity. Zoom slots do not. A paint or xy target that was not restored is dropped.
+- **Sprites:** `SpriteRenderer.spritesheetId` and `animationState` are indices into the scene's atlas, which a re-baked atlas or a texture added to or dropped from `assets` reorders. A save also holds the names of the sprites its entities show (SPRITE_NAMES), and a load writes back the ids those names have in the atlas it runs with. A sprite the atlas no longer has keeps its saved ids, with a warning. A save made before SPRITE_NAMES loads its ids as they are, so after an atlas change it draws other sprites: make it again. Other atlas ids (`MeshRenderer.textureId`, `ShadowCaster.textureId`, a pinned `DirectionalSprite.animation`) are saved raw.
 - No decoration / CPU particle / bullet / playing-sound dumps.
 - Schema fingerprint mismatch warns once per type and component and applies best-effort: each saved field goes to the live field of the same name, as bits when its kind and length did not change, value by value (as far as both go) when they did. Adding `entityId: true` changes the fingerprint.
 - Cross-scene load is rejected (`payload.sceneName` must match).

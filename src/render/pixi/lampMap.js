@@ -664,7 +664,7 @@ export class PixiLampMap {
    * E-395: draw for keyed stamp rows (either backend): their light's z the tile + 1 (commitKeyedCasterRows), the cards'
    * strip over the caster batch's keyed ring geometry (one a ring slot, made once), the two halves' keyed programs
    * (lampMapVertex over spriteIndexedVertex's keyed stamp rows) sharing the full cards' uniform groups, then the volumes.
-   * No columns: keyed rows are sent only while no render casts them (_ensureKeyedCasters).
+   * No columns: keyed rows are sent only while no render casts them (shadowMaps.js registerKeyedCasters).
    * @returns {boolean} whether it drew
    */
   _drawKeyed(gpu, stampN, pieceRows = false) {
@@ -790,7 +790,7 @@ export class PixiLampMap {
    * vertices, and one of the tile's lamp's own entity. Last frame's records, as the sun map's volumes. A mesh a tile drew
    * the same: about 47 draws and as many uniform syncs a frame in Predator ?light3d=1.
    *
-   * E-508 (lighting.lampMapCache): a lamp still for a few frames, under volumes that held too, is drawn into the cache
+   * E-508: a lamp still for a few frames, under volumes that held too, is drawn into the cache
    * once (_paintCache) and copied into its tile each frame (_copyCache), after the cards and the columns as the
    * volumes were; the others draw as before. The draws take their tiles from lists in the tiles' texture's row 2
    * (lampVolumeCache.js), written here, after the map's layout is this frame's, and sent again.

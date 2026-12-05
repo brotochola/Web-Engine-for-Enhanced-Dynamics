@@ -10,9 +10,15 @@
 // E-189: the texture updates (gpuPack.c KEYED_TEX_WORDS: a key's row, then its words 4 and 6) are a second draw, a
 // 1 x 1 rectangle at the row's second texel with only its red and blue channels written (spriteIndexed.js weedS1.x and
 // weedS1.z: DX-GPUANIM phase 4's animation record, or the depth term and the texture's word): 12 bytes instead of 64.
+// DX-ONEPATH: a by-row keyed batch's pose texture (spriteIndexed.js: the queue's x, y, rotC and rotS columns as four
+// blocks of RGBA32UI texels, four rows a texel) takes the quads of rows whose poses changed (gpuPack.c keyed_pose_diff's
+// records: the quad, then its texel of each block) the same way: four points a record, one a block, each the texel's
+// four words (scatterPosesGl).
 
-import { GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS } from '../gpuPackClient.js';
-import { STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW, STATICS_TEX_ROW_SHIFT } from '../spriteIndexed.js';
+import { GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_WORDS } from '../gpuPackClient.js';
+import {
+  POSE_ROW_FLOATS, POSE_TEX_TEXELS, STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW, STATICS_TEX_ROW_SHIFT,
+} from '../spriteIndexed.js';
 
 const VERTEX = `#version 300 es
 precision highp float;
@@ -81,6 +87,41 @@ void main() {
 }
 `;
 
+// A texture row of the pose texture holds POSE_TEX_TEXELS quads of one block: a quad's texel x and its row within a block.
+const POSE_QUAD_SHIFT = Math.log2(POSE_TEX_TEXELS);
+
+const POSE_VERTEX = `#version 300 es
+precision highp float;
+precision highp int;
+layout(location = 0) in uint aQuad;
+layout(location = 1) in uvec4 aX;
+layout(location = 2) in uvec4 aY;
+layout(location = 3) in uvec4 aC;
+layout(location = 4) in uvec4 aS;
+layout(location = 5) in float aBlock;
+uniform vec2 uSize;
+uniform int uBlockRows;
+flat out uvec4 vValue;
+void main() {
+  int b = int(aBlock + 0.5);
+  int q = int(aQuad);
+  vec2 p = vec2(float(q & ${POSE_TEX_TEXELS - 1}), float((q >> ${POSE_QUAD_SHIFT}) + b * uBlockRows)) + 0.5;
+  gl_Position = vec4(p / uSize * 2.0 - 1.0, 0.0, 1.0);
+  gl_PointSize = 1.0;
+  vValue = b == 0 ? aX : (b == 1 ? aY : (b == 2 ? aC : aS));
+}
+`;
+
+const POSE_FRAGMENT = `#version 300 es
+precision highp float;
+precision highp int;
+flat in uvec4 vValue;
+out uvec4 outValue;
+void main() {
+  outValue = vValue;
+}
+`;
+
 function compile(gl, type, source) {
   const shader = gl.createShader(type);
   gl.shaderSource(shader, source);
@@ -145,6 +186,27 @@ export function createStaticsScatterGl(gl) {
   gl.enableVertexAttribArray(0);
   gl.vertexAttribIPointer(0, 3, gl.UNSIGNED_INT, GPU_KEYED_TEX_WORDS * 4, 0);
   gl.vertexAttribDivisor(0, 1);
+  // DX-ONEPATH: the pose records' vertex array: a record an instance (its quad, then a block's texel words each), the
+  // block a point of four, from a buffer of its own (an attribute of every vertex, as the rectangles' corners are).
+  const poseProgram = link(gl, POSE_VERTEX, POSE_FRAGMENT);
+  const poseVao = gl.createVertexArray();
+  const poseBlocks = gl.createBuffer();
+  const poseBuffer = gl.createBuffer();
+  gl.bindVertexArray(poseVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, poseBlocks);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 1, 2, 3]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(5);
+  gl.vertexAttribPointer(5, 1, gl.FLOAT, false, 4, 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, poseBuffer);
+  const poseStride = GPU_KEYED_POSE_RECORD_WORDS * 4;
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribIPointer(0, 1, gl.UNSIGNED_INT, poseStride, 0);
+  gl.vertexAttribDivisor(0, 1);
+  for (let a = 1; a <= 4; a++) {
+    gl.enableVertexAttribArray(a);
+    gl.vertexAttribIPointer(a, 4, gl.UNSIGNED_INT, poseStride, a * 16);
+    gl.vertexAttribDivisor(a, 1);
+  }
   gl.bindVertexArray(prevVao);
   gl.bindBuffer(gl.ARRAY_BUFFER, prevBuffer);
   return {
@@ -166,7 +228,106 @@ export function createStaticsScatterGl(gl) {
     uSize: gl.getUniformLocation(program, 'uSize'),
     width: 0,
     height: 0,
+    // DX-ONEPATH: the pose scatter's, with a framebuffer of its own (the statics' keeps its attachment).
+    poseFramebuffer: gl.createFramebuffer(),
+    poseAttached: null,
+    poseProgram,
+    poseVao,
+    poseBlocks,
+    poseBuffer,
+    poseBufferBytes: 0,
+    poseSize: gl.getUniformLocation(poseProgram, 'uSize'),
+    poseBlockRows: gl.getUniformLocation(poseProgram, 'uBlockRows'),
+    poseWidth: 0,
+    poseHeight: 0,
   };
+}
+
+/**
+ * What a scatter changes and puts back, read before it draws (Pixi caches every binding and switch it touches: they go
+ * back as they were). The colour mask and the viewport from Pixi's caches, not from GL (see the head of this file).
+ */
+function saveGlState(gl, renderer) {
+  const cached = renderer?.renderTarget?.adaptor?._viewPortCache;
+  const colorMask = renderer?.colorMask;
+  const mask = colorMask && typeof colorMask._colorMaskCache === 'number' ? colorMask._colorMaskCache : 15;
+  return {
+    fbo: gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING),
+    readFbo: gl.getParameter(gl.READ_FRAMEBUFFER_BINDING),
+    viewport: cached ? [cached.x, cached.y, cached.width, cached.height] : gl.getParameter(gl.VIEWPORT),
+    program: gl.getParameter(gl.CURRENT_PROGRAM),
+    vao: gl.getParameter(gl.VERTEX_ARRAY_BINDING),
+    arrayBuffer: gl.getParameter(gl.ARRAY_BUFFER_BINDING),
+    blend: gl.isEnabled(gl.BLEND),
+    scissor: gl.isEnabled(gl.SCISSOR_TEST),
+    depth: gl.isEnabled(gl.DEPTH_TEST),
+    stencil: gl.isEnabled(gl.STENCIL_TEST),
+    cull: gl.isEnabled(gl.CULL_FACE),
+    colorMask,
+    mask,
+    masked: mask !== 15,
+  };
+}
+
+/**
+ * DX-ONEPATH: `count` pose records (`records`, gpuPack.c keyed_pose_diff's: GPU_KEYED_POSE_RECORD_WORDS u32 each, not in
+ * shared memory) into `texture`, a by-row keyed batch's pose texture: four blocks of `block` floats (spriteIndexed.js
+ * poseBlockFloats), POSE_TEX_TEXELS RGBA32UI texels wide, four rows a texel. Each record draws four points, its quad's
+ * texel in each block with that block's four words. Integer targets do not blend, and a record is a quad's whole texels,
+ * so the points' order does not matter (a quad is listed once a frame). `renderer` as scatterStaticsGl takes it.
+ */
+export function scatterPosesGl(s, renderer, texture, records, count, block) {
+  if (count <= 0) return;
+  const gl = s.gl;
+  const blockRows = (block / POSE_ROW_FLOATS) | 0;
+  const width = POSE_TEX_TEXELS;
+  const height = blockRows * 4;
+  const saved = saveGlState(gl, renderer);
+  gl.bindBuffer(gl.ARRAY_BUFFER, s.poseBuffer);
+  if (s.poseBufferBytes < records.byteLength) {
+    gl.bufferData(gl.ARRAY_BUFFER, records.byteLength, gl.DYNAMIC_DRAW);
+    s.poseBufferBytes = records.byteLength;
+  }
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, records, 0, count * GPU_KEYED_POSE_RECORD_WORDS);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, s.poseFramebuffer);
+  if (s.poseAttached !== texture) {
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    s.poseAttached = texture;
+  }
+  gl.viewport(0, 0, width, height);
+  if (saved.blend) gl.disable(gl.BLEND);
+  if (saved.scissor) gl.disable(gl.SCISSOR_TEST);
+  if (saved.depth) gl.disable(gl.DEPTH_TEST);
+  if (saved.stencil) gl.disable(gl.STENCIL_TEST);
+  if (saved.cull) gl.disable(gl.CULL_FACE);
+  if (saved.masked) saved.colorMask.setMask(15);
+  gl.useProgram(s.poseProgram);
+  if (s.poseWidth !== width || s.poseHeight !== height) {
+    gl.uniform2f(s.poseSize, width, height);
+    gl.uniform1i(s.poseBlockRows, blockRows);
+    s.poseWidth = width;
+    s.poseHeight = height;
+  }
+  gl.bindVertexArray(s.poseVao);
+  gl.drawArraysInstanced(gl.POINTS, 0, 4, count);
+  restoreGlState(gl, saved);
+}
+
+/** saveGlState's bindings and switches back. */
+function restoreGlState(gl, saved) {
+  gl.bindVertexArray(saved.vao);
+  gl.useProgram(saved.program);
+  if (saved.masked) saved.colorMask.setMask(saved.mask);
+  if (saved.cull) gl.enable(gl.CULL_FACE);
+  if (saved.stencil) gl.enable(gl.STENCIL_TEST);
+  if (saved.depth) gl.enable(gl.DEPTH_TEST);
+  if (saved.scissor) gl.enable(gl.SCISSOR_TEST);
+  if (saved.blend) gl.enable(gl.BLEND);
+  const v = saved.viewport;
+  gl.viewport(v[0], v[1], v[2], v[3]);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, saved.fbo);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, saved.readFbo);
+  gl.bindBuffer(gl.ARRAY_BUFFER, saved.arrayBuffer);
 }
 
 /**

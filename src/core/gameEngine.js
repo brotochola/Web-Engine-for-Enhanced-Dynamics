@@ -18,10 +18,13 @@ import {
 } from '../util/crossOriginIsolation.js';
 import {
   ensureResourceTimingBuffer,
+  inferClassicSceneClassUrls,
+  inferInlineSceneScript,
   inferSceneScriptUrl,
   isSceneClass,
   pickSceneClass,
   nativeImport,
+  sceneClassesWithoutScript,
   toAbsoluteScriptUrl,
 } from '../util/sceneScript.js';
 import { isTypingTarget } from '../util/typingTarget.js';
@@ -55,8 +58,17 @@ class GameEngine {
     this.autoResize = config.autoResize ?? ENGINE_DEFAULTS.autoResize;
     this.preventContextMenu = config.preventContextMenu ?? ENGINE_DEFAULTS.preventContextMenu;
     this.preventDefaultKeys = config.preventDefaultKeys ?? ENGINE_DEFAULTS.preventDefaultKeys;
-    this.injectStyles = config.injectStyles ?? ENGINE_DEFAULTS.injectStyles;
     this.presentWhenHidden = config.presentWhenHidden ?? ENGINE_DEFAULTS.presentWhenHidden;
+    // The element the canvas fills (an element or a selector); null: the canvas covers the window.
+    this.container =
+      typeof config.container === 'string'
+        ? document.querySelector(config.container)
+        : config.container || null;
+    if (typeof config.container === 'string' && !this.container) {
+      throw new TypeError(`GameEngine: config.container '${config.container}' matches no element`);
+    }
+    // In a container the page is the host's: no full-window body styles unless asked.
+    this.injectStyles = config.injectStyles ?? (this.container ? false : ENGINE_DEFAULTS.injectStyles);
     this._presenting = true;
     // Renderer reads this between GPU passes. postMessage cannot interrupt the current frame.
     // A plain buffer on a page without SharedArrayBuffer (not cross-origin isolated): the
@@ -67,12 +79,14 @@ class GameEngine {
     this._hidePresentingTimer = null;
     this._abandoned = false;
 
+    const sizeW = this.container ? this.container.clientWidth : window.innerWidth;
+    const sizeH = this.container ? this.container.clientHeight : window.innerHeight;
     if (this.autoResize) {
-      this.canvasWidth = window.innerWidth;
-      this.canvasHeight = window.innerHeight;
+      this.canvasWidth = sizeW;
+      this.canvasHeight = sizeH;
     } else {
-      this.canvasWidth = config.canvasWidth || window.innerWidth;
-      this.canvasHeight = config.canvasHeight || window.innerHeight;
+      this.canvasWidth = config.canvasWidth || sizeW;
+      this.canvasHeight = config.canvasHeight || sizeH;
     }
 
     this.canvas = null;
@@ -125,16 +139,24 @@ class GameEngine {
     // Input listeners (engine owns them). Keys go to the scene. Pointer and wheel write Mouse.
     this._setupWindowListeners();
 
-    // Auto-resize: track window size changes
+    // Auto-resize: track the window's size, or the container's (which the page's layout may change without the window)
+    this._containerObserver = null;
     if (this.autoResize) {
       this._resizeDebounceTimer = null;
       this._onWindowResize = () => {
         clearTimeout(this._resizeDebounceTimer);
         this._resizeDebounceTimer = setTimeout(() => {
-          this.resize(window.innerWidth, window.innerHeight);
+          const w = this.container ? this.container.clientWidth : window.innerWidth;
+          const h = this.container ? this.container.clientHeight : window.innerHeight;
+          this.resize(w, h);
         }, ENGINE_DEFAULTS.resizeDebounceMs);
       };
-      window.addEventListener('resize', this._onWindowResize);
+      if (this.container && typeof ResizeObserver === 'function') {
+        this._containerObserver = new ResizeObserver(this._onWindowResize);
+        this._containerObserver.observe(this.container);
+      } else {
+        window.addEventListener('resize', this._onWindowResize);
+      }
     }
 
     printLogo();
@@ -162,15 +184,26 @@ class GameEngine {
 
     const s = this.canvas.style;
     s.display = 'block';
-    s.position = 'fixed';
-    s.top = '0';
-    s.left = '0';
+    if (this.container) {
+      s.position = 'absolute';
+      s.top = '0';
+      s.left = '0';
+      s.width = '100%';
+      s.height = '100%';
+      if (getComputedStyle(this.container).position === 'static') {
+        this.container.style.position = 'relative';
+      }
+      this.container.appendChild(this.canvas);
+    } else {
+      s.position = 'fixed';
+      s.top = '0';
+      s.left = '0';
+      document.body.appendChild(this.canvas);
+    }
     s.touchAction = 'none';
     s.userSelect = 'none';
     s.webkitUserSelect = 'none';
     s.webkitTouchCallout = 'none';
-
-    document.body.appendChild(this.canvas);
 
     this._setupCanvasListeners();
   }
@@ -214,7 +247,9 @@ class GameEngine {
 
     this._fullscreenchangeHandler = () => {
       if (this.autoResize) {
-        this.resize(window.innerWidth, window.innerHeight);
+        const w = this.container ? this.container.clientWidth : window.innerWidth;
+        const h = this.container ? this.container.clientHeight : window.innerHeight;
+        this.resize(w, h);
       }
     };
     document.addEventListener('fullscreenchange', this._fullscreenchangeHandler);
@@ -428,8 +463,23 @@ class GameEngine {
         throw new TypeError(`loadScene: ${SceneClass && SceneClass.name} is not a Scene`);
       }
 
+      // Single-file/no-build DX: a scene declared in an inline <script>, with classes no file of their own brings to the
+      // workers, sends that script's text to them. When every entity has a script URL the workers need nothing more.
+      let inlineScript = null;
+      if (!sceneScriptUrl && sceneClassesWithoutScript(SceneClass).length > 0) {
+        inlineScript = inferInlineSceneScript(SceneClass);
+        if (inlineScript) {
+          sceneScriptUrl = inlineScript.url;
+        }
+      }
       if (sceneScriptUrl && !SceneClass.scriptUrl) {
         SceneClass.scriptUrl = sceneScriptUrl;
+      }
+
+      // A classic scene script reads its entities as globals: their files are found among the page's scripts. A module
+      // URL was imported as an ES module, whose workers get the entities through its imports.
+      if (sceneScriptUrl && !inlineScript && typeof source !== 'string') {
+        await inferClassicSceneClassUrls(SceneClass, sceneScriptUrl);
       }
 
       // A hot reload of this very scene: restore what was running (once).
@@ -481,6 +531,7 @@ class GameEngine {
       this.currentScene = new SceneClass(this);
       this._gpuLostInLoad = null;
       this.currentScene.sceneScriptUrl = sceneScriptUrl;
+      this.currentScene._inlineScriptTexts = inlineScript ? { [inlineScript.url]: inlineScript.text } : null;
       this.currentScene.data = options.data === undefined ? null : options.data;
       if (typeof options.onProgress === 'function') this.currentScene._onProgressOption = options.onProgress;
       if (restorePayload) {
@@ -724,6 +775,10 @@ class GameEngine {
     if (this._onWindowResize) {
       window.removeEventListener('resize', this._onWindowResize);
       clearTimeout(this._resizeDebounceTimer);
+    }
+    if (this._containerObserver) {
+      this._containerObserver.disconnect();
+      this._containerObserver = null;
     }
 
     // Remove window-level input listeners

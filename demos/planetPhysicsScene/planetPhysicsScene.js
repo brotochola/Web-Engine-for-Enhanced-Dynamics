@@ -117,11 +117,10 @@ export class PlanetPhysicsScene extends Scene {
       // The rock is a mesh (MeshRenderer), with no sprite of its own to light whole: the light enters it 40 px from its edge
       // (?wallDepth= tries another depth; 0 leaves the rock in its own shadow).
       wallDepth: WALL_DEPTH,
-      shadowsEnabled: false,
+      shadows: false,
       baseAmbient: 0,
-      maxLights: 40,
       maxPolygonVertices: 5000,
-      // No particleLights: they were left out when the old wall pass could not draw them. The light pass with walls
+      // No maxParticleLights: they were left out when the old wall pass could not draw them. The light pass with walls
       // draws them now; turning them on is still to be tried here.
       sun: { enabled: false },
     },
@@ -148,7 +147,7 @@ export class PlanetPhysicsScene extends Scene {
         resolution: 1,
         scaleMode: LAYER_SCALE_MODE.LINEAR,
         maxItems: 0,
-        ySorting: false,
+        ySort: false,
         shader: {
           fragment: 'planetWater',
           containerBlend: BLEND_MODES.ADD,
@@ -172,7 +171,7 @@ export class PlanetPhysicsScene extends Scene {
         zIndex: 4.5,
         blendMode: BLEND_MODES.ADD,
         maxItems: 4000,
-        ySorting: false,
+        ySort: false,
       },
     },
 

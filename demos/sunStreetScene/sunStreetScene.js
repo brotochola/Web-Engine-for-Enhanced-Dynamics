@@ -97,8 +97,8 @@ export class SunStreetScene extends Scene {
       sidewalk: { kind: LAYER_KIND.MESH, zIndex: 0.45 },
       street: { kind: LAYER_KIND.MESH, zIndex: 0.5 },
       flags: { kind: LAYER_KIND.MESH, zIndex: 3 },
-      clouds: { zIndex: 4, ySorting: false, alpha: CLOUD_ALPHA, alphaBySun: { from: 0.15, to: 0.5 } },
-      nightGlows: { zIndex: 5.6, ySorting: false, blendMode: BLEND_MODES.ADD, alphaBySun: 'night' },
+      clouds: { zIndex: 4, ySort: false, alpha: CLOUD_ALPHA, alphaBySun: { from: 0.15, to: 0.5 } },
+      nightGlows: { zIndex: 5.6, ySort: false, blendMode: BLEND_MODES.ADD, alphaBySun: 'night' },
       // Over everything, each on the frame drawn under it. Both only map a pixel's colour (pointwise), so the engine draws
       // them in one full-screen pass.
       grade: {
@@ -117,8 +117,7 @@ export class SunStreetScene extends Scene {
       // The houses and the cars are walls that stop the lamps and the headlights (streetSprites.js); ?walls=0 sets none.
       walls: WALLS,
       baseAmbient: 0.06,
-      maxLights: 32,
-      shadowsEnabled: true,
+      shadows: true,
       maxVolumes: HOUSES + CARS, // each house's box and tank, each car's body and cabin
       maxShadowCastingLights: 8,
       maxShadowsPerLight: 24,
@@ -129,7 +128,7 @@ export class SunStreetScene extends Scene {
         // The noon sun 70° up, not overhead: a car keeps a shadow a third of its height long (1 / tan 70° = 0.36), so it
         // stands out at noon too.
         maxElevation: 70,
-        dayCycle: { enabled: true, speed: 1, dayDurationMinutes: DAY_MINUTES },
+        dayCycle: { enabled: true, dayDurationMinutes: DAY_MINUTES },
         night: { intensity: NIGHT_INTENSITY, color: 0x4a6cff, from: 0.4, to: 0.1 },
         colors: [
           { hour: 0, color: 0x1a1a2e },

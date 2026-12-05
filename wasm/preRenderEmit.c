@@ -106,7 +106,8 @@ enum {
      otherwise be lost, its statics never sent. */
   K_CHANGE, D_CHANGE, LF_CHANGE, K_FRAME, K_SINCE,
   /* E-312 step 2: 1 when nothing reads an unmarked keyed sprite row's statics this frame (a value): the emit leaves its
-     alpha, scale, tint and anchor unwritten (Pixi's statics texture holds them by key). */
+     tint and anchor unwritten (Pixi's statics texture holds them by key). Its alpha and scale it writes every frame: the
+     per-row passes read them (sprite_row). */
   K_SKIP,
   /* DX-GLOWRADIUS: the glow rows' halo radius (LightEmitter.glowRadius, px; 0: 0.85 of the light's radius). */
   L_GLOW_RADIUS,
@@ -132,6 +133,10 @@ enum {
   /* DX-GPUANIM phase 6: the keyed queue's instance counts (0 unless the GPU expands piece roots), SpriteRenderer.active
      and the roots' last emitted records. */
   Q_PIECES, S_ACTIVE, ROOT_KEYED,
+  /* DX-ONEPATH step 2: 1 while a keyed queue's piece roots are held back (a value): Pixi's by-row batch has not yet said
+     its clip table holds the piece clips, or its shadow maps that they draw keyed caster rows (both told at load, before
+     the first frame). A root then has no row: neither one the GPU expands nor its layers expanded here. */
+  PIECES_HELD,
   SLOT_COUNT
 };
 
@@ -359,6 +364,8 @@ typedef struct {
   uint32_t pieceInstances;
   /* DX-GPUANIM phase 6: the rows of the roots this emit expanded that cast (adobe_root's piece_casters). */
   uint32_t pieceCasters;
+  /* DX-ONEPATH step 2: PIECES_HELD (adobe_root writes no row for a root). */
+  uint32_t piecesHeld;
   uint16_t *aLastTex;
   const int32_t *proxy;
   uint32_t nSheets;
@@ -475,6 +482,7 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->rootKeyed = PTR(uint32_t, ROOT_KEYED);
   e->pieceInstances = 0;
   e->pieceCasters = 0;
+  e->piecesHeld = t[PIECES_HELD];
   e->aLastTex = PTR(uint16_t, A_LAST_TEX);
   e->proxy = PTR(const int32_t, T_PROXY);
   e->nSheets = t[T_SHEETS];
@@ -715,10 +723,15 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
   queue_shadow_k(e, out, idx, all);
   const uint32_t rx = e->sRepeatX[idx];
   const uint32_t ry = e->sRepeatY[idx];
-  /* E-312 step 2: an unmarked keyed row's statics are read by no one when K_SKIP says so: they stay unwritten. The
-     same test marks the key below (a change after K_SINCE, every row while K_SINCE is 0, a repeating sprite). */
+  /* E-312 step 2: an unmarked keyed row's tint and anchor are read by no one when K_SKIP says so: they stay unwritten.
+     The same test marks the key below (a change after K_SINCE, every row while K_SINCE is 0, a repeating sprite). Its
+     alpha and scale are written every frame: the GPU queue's per-row passes read them by queue row, which holds another
+     entity from one frame to the next (the sun's and the lamps' keyed casters take a frame's mirror from the scale's
+     sign: gpuPack.c casters_keyed_scan; the opaque pass takes the opaque rows by alpha and their cover by scale:
+     opaque_keyed_rows). Left unwritten they held whatever sprite this buffer last put in that row: a mirrored tree's
+     sun shadow came out unmirrored in one buffer and mirrored in the other, every other frame. */
   const int statics = !e->kSkip || !HAS(kc) || changed || e->kAll || kc[0] > e->kSince || rx != 0 || ry != 0;
-  if (statics) e->qAlpha[out] = e->sAlpha[idx];
+  e->qAlpha[out] = e->sAlpha[idx];
   if (rx != 0 || ry != 0) {
     e->tiled = 1;
     if (HAS(e->qRepeatX)) e->qRepeatX[out] = (uint16_t)rx;
@@ -751,9 +764,9 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
     e->qRotC[out] = rc;
     e->qRotS[out] = rs;
   }
+  e->qScaleX[out] = e->sScaleX[idx];
+  e->qScaleY[out] = e->sScaleY[idx];
   if (statics) {
-    e->qScaleX[out] = e->sScaleX[idx];
-    e->qScaleY[out] = e->sScaleY[idx];
     e->qTint[out] = e->sTint[idx];
     e->qAnchorX[out] = e->sAnchorX[idx];
     e->qAnchorY[out] = e->sAnchorY[idx];
@@ -1356,6 +1369,9 @@ INLINE void piece_casters(Emit *e, int32_t idx, uint32_t first, uint32_t end, do
 /* _emitAdobePieces: root collector row i, its pieces from queue row w while the queue has room (cap).
    Returns the next free row; *overflow is set when pieces did not fit. */
 INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double sortKey, uint32_t *overflow) {
+  /* DX-ONEPATH step 2: held back (PIECES_HELD): no row this frame. Its record and marks stay as they were, so the frame it
+     comes back in sends it in full (root_key: a frame missed counts as a change). */
+  if (e->piecesHeld) return w;
   const int32_t idx = e->cIndex[i];
   /* DX-GPUANIM phase 5: a .lpc character's root reads LpcAnimComponent's columns, an Adobe one AdobeAnimComponent's
      (field by field: a pointer to either struct would put the Emit on the shadow stack). */
@@ -1638,7 +1654,18 @@ INLINE int32_t global_anim(const int32_t *proxy, uint32_t nSheets, uint32_t shee
    (K_CHANGE's third word) stays behind until persist_seen or the next pass over the keys.
    Returns PERSIST_MISS or the rows of other types; R_COUNTS gets [0 (the play-once ends' slot, DX-GPUANIM phase 2),
    sprites whose frame moved, repairs, whether the keys were written, the rows marked, whether a flag was
-   taken]. */
+   taken, DX-ONEPATH's word]. DX-ONEPATH: counts[6] is 0 when every word the walk wrote (the poses it copies, the sort
+   keys, the shadow terms, the keys) is the one it overwrote, by bits; bit 1 where one differed, bit 2 where a sprite drawn
+   with its own facing had its rotation written over the collect's (which compared it with another word). With the
+   collect's word (preRenderCollect.c put_pose) and nothing else written, this buffer holds what it held two queue
+   frames ago, which pre-render tells Pixi (preRenderWorker.js emitSpriteQueue). */
+/* DX-ONEPATH: whether float or u32 word `*at` differs from `v`'s bits (read through memcpy: the columns' own types). */
+INLINE uint32_t word_differs(const void *at, const void *v) {
+  uint32_t a, b;
+  __builtin_memcpy(&a, at, 4);
+  __builtin_memcpy(&b, v, 4);
+  return a ^ b;
+}
 /* `keyed` a constant, a copy of the walk each: its test in the row loop cost the frames without keys 6 to 16 % (E-557). */
 INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t flags, double deltaSeconds,
                              double band, const int keyed) {
@@ -1718,6 +1745,9 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   const uint32_t *kSeen = keyed && (flags & F_SEEN) == 0 ? PTR(const uint32_t, K_CHANGE) : 0;
   const uint32_t kNow = t[K_FRAME];
   uint32_t flagged = 0;
+  /* DX-ONEPATH: the bits of the words written that differ from the ones overwritten, and a sprite with its own facing. */
+  uint32_t differs = 0;
+  uint32_t ownFacing = 0;
   /* Rows past the buffer pass the check (the JS reads undefined on both sides of each comparison there)
      and count as other types (their type reads undefined). */
   const uint32_t n = count < maxItems ? count : maxItems;
@@ -1754,27 +1784,39 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
       if (!sInherit[idx]) {
         qRotC[i] = sRotC[idx];
         qRotS[i] = sRotS[idx];
+        ownFacing = 1;
       }
     } else {
+      const float rc = sInherit[idx] ? stRc[i] : sRotC[idx];
+      const float rs = sInherit[idx] ? stRs[i] : sRotS[idx];
+      differs |= word_differs(qX + i, stX + i) | word_differs(qY + i, stY + i) | word_differs(qRotC + i, &rc)
+                 | word_differs(qRotS + i, &rs);
       qX[i] = stX[i];
       qY[i] = stY[i];
-      if (sInherit[idx]) {
-        qRotC[i] = stRc[i];
-        qRotS[i] = stRs[i];
-      } else {
-        qRotC[i] = sRotC[idx];
-        qRotS[i] = sRotS[idx];
-      }
+      qRotC[i] = rc;
+      qRotS[i] = rs;
     }
     if (sortKey) {
       const double z = sZ ? (double)sZ[idx] : 0.0;
-      qSortKey[i] = (float)(ySort ? z * band + (double)cY[i] : z);
+      const float key = (float)(ySort ? z * band + (double)cY[i] : z);
+      differs |= word_differs(qSortKey + i, &key);
+      qSortKey[i] = key;
     }
     if (shadows) {
       const int cast = scActive && scActive[idx];
-      qShadowH[i] = cast ? (scH ? or0(scH[idx]) : 0.0f) : 0.0f;
-      if (qShadowOffX) qShadowOffX[i] = cast ? (scOx ? or0(scOx[idx]) : 0.0f) : 0.0f;
-      if (qShadowOffY) qShadowOffY[i] = cast ? (scOy ? or0(scOy[idx]) : 0.0f) : 0.0f;
+      const float h = cast ? (scH ? or0(scH[idx]) : 0.0f) : 0.0f;
+      differs |= word_differs(qShadowH + i, &h);
+      qShadowH[i] = h;
+      if (qShadowOffX) {
+        const float ox = cast ? (scOx ? or0(scOx[idx]) : 0.0f) : 0.0f;
+        differs |= word_differs(qShadowOffX + i, &ox);
+        qShadowOffX[i] = ox;
+      }
+      if (qShadowOffY) {
+        const float oy = cast ? (scOy ? or0(scOy[idx]) : 0.0f) : 0.0f;
+        differs |= word_differs(qShadowOffY + i, &oy);
+        qShadowOffY[i] = oy;
+      }
     }
     if (sAnimated[idx]) animated[nAnimated++] = i;
   }
@@ -1831,6 +1873,20 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
     uint32_t *kChange = PTR(uint32_t, K_CHANGE);
     const uint32_t kFrame = t[K_FRAME];
     const uint32_t kSince = t[K_SINCE];
+    /* E-312 step 2: a full emit under K_SKIP left an unmarked row's statics unwritten, and a mark here (a flag alone, a
+       change after K_SINCE, every row while K_SINCE is 0) sends them: a row marked here gets them from the sprite first,
+       as sprite_row writes them (Pixi's keyed pack scatters the words the row holds). */
+    const uint32_t kSkip = kChange != 0 && t[K_SKIP] != 0;
+    const float *sAlpha = PTR(const float, S_ALPHA);
+    const uint32_t *sTint = PTR(const uint32_t, S_TINT);
+    const float *sAnchorX = PTR(const float, S_ANCHOR_X);
+    const float *sAnchorY = PTR(const float, S_ANCHOR_Y);
+    float *qAlpha = PTR(float, Q_ALPHA);
+    float *qScaleX = PTR(float, Q_SCALE_X);
+    float *qScaleY = PTR(float, Q_SCALE_Y);
+    uint32_t *qTint = PTR(uint32_t, Q_TINT);
+    float *qAnchorX = PTR(float, Q_ANCHOR_X);
+    float *qAnchorY = PTR(float, Q_ANCHOR_Y);
     for (uint32_t i = 0; i < n; i++) {
       if (cType[i] != 0) continue;
       const int32_t idx = cIndex[i];
@@ -1852,9 +1908,19 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
         if (d & KEYED_DIRTY_TEXTURE) kc[1] = kFrame;
         c |= (kSince == 0) | (kc[0] > kSince);
         texOnly = !c && (kc[1] > kSince);
+        if (c & kSkip) {
+          qAlpha[i] = sAlpha[idx];
+          qScaleX[i] = sScaleX[idx];
+          qScaleY[i] = sScaleY[idx];
+          qTint[i] = sTint[idx];
+          qAnchorX[i] = sAnchorX[idx];
+          qAnchorY[i] = sAnchorY[idx];
+        }
       }
       marked += c | texOnly;
-      qKey[i] = (uint32_t)idx | (c << 31) | (texOnly ? (KEY_CHANGED | KEY_TEX_ONLY) : 0u);
+      const uint32_t keyWord = (uint32_t)idx | (c << 31) | (texOnly ? (KEY_CHANGED | KEY_TEX_ONLY) : 0u);
+      differs |= qKey[i] ^ keyWord;
+      qKey[i] = keyWord;
       /* DX-GPUANIM phase 4: a marked row's record (sprite_row's rule), or 0 for one that shows its texture. */
       if (qAnimWord && (c | texOnly)) {
         const int32_t g = global_anim(proxy, nSheets, sSheet[idx], sAnim[idx]);
@@ -1871,6 +1937,7 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   counts[3] = (uint32_t)keys;
   counts[4] = marked;
   counts[5] = taken;
+  counts[6] = (differs != 0u ? 1u : 0u) | (ownFacing << 1);
   return others;
 }
 

@@ -51,7 +51,7 @@ function sceneConfig(total, logicWorkers, debug) {
     bullet: { maxBullets: 0, maxImpactsPerFrame: 64 },
     physics: { enabled: false, maxJoints: 0 },
     spatial: { cellSize: 128, maxNeighbors: 8, maxEntitiesPerCell: 8, rowsPerBlock: 2, numberOfSpatialWorkers: 1 },
-    lighting: { enabled: false, maxLights: 10, shadowsEnabled: false, maxFlashes: 0 },
+    lighting: { enabled: false, maxLights: 10, shadows: false, maxFlashes: 0 },
     logic: { numberOfLogicWorkers: logicWorkers, staggeredUpdates: false },
     debug: { maxDebugDrawEntries: 1, ...debug },
     navigation: { enabled: false },

@@ -6,7 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createPrivateArena } from '../../src/render/sharedCopy.js';
-import { InstancedSpriteBatch, POSE_STATIC_FLOATS, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import { InstancedSpriteBatch, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import { TextureSource } from '../../src/vendor/pixi.min.js';
 import { spriteGlslShaders } from './engineShaderSources.mjs';
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
@@ -35,7 +36,7 @@ test('the arena copies out of the shared memory bit for bit, into arrays of an o
   assert.equal(createPrivateArena(null, 1024), null, 'no shared memory, no arena');
 });
 
-/** A split batch with or without an arena, and the two streams of `n` rows in a shared memory. */
+/** A split batch with or without an arena, and the pose stream of `n` rows in a shared memory. */
 function splitBatch(withArena, n) {
   const shared = sharedMemory(Math.ceil((n * 15 * 4 * 2) / 65536) + 2);
   const arena = withArena ? createPrivateArena(shared, n * 17 * 4 + 4096) : null;
@@ -47,33 +48,32 @@ function splitBatch(withArena, n) {
       copy(dst, src, len);
     };
   }
-  const batch = new InstancedSpriteBatch({ capacity: n, label: 'w30', split: true, useWebGpu: false, shaders: SHADERS, arena });
+  const statics = { maxSize: 16384, make: (bits, width, height, label) => new TextureSource({ width, height, label }), upload() {}, scatter() {} };
+  const batch = new InstancedSpriteBatch({ capacity: n, label: 'w30', split: true, useWebGpu: false, shaders: SHADERS, arena, statics });
   const pose = new Float32Array(shared.buffer, 64, n * SPLIT_POSE_FLOATS);
-  const stat = new Float32Array(shared.buffer, 64 + pose.byteLength, n * POSE_STATIC_FLOATS);
   const fill = (v, seed) => {
     const u = new Uint32Array(v.buffer, v.byteOffset, v.length);
     for (let i = 0; i < u.length; i++) u[i] = Math.imul(i + seed, 2246822519) >>> 0;
   };
   fill(pose, 1);
-  fill(stat, 2);
-  return { batch, arena, pose, stat, copies };
+  return { batch, arena, pose, copies };
 }
 
 const bytes = (v, n) => Buffer.from(v.buffer, v.byteOffset, n * 4);
 
-test('a batch in the arena commits what a batch with arrays of its own commits', () => {
+test('a batch in the arena copies its pose stream in as a batch with arrays of its own does', () => {
   const n = 5000;
   const plain = splitBatch(false, n);
   const inArena = splitBatch(true, n);
   assert.equal(inArena.batch.data.buffer, inArena.arena.buffer, 'the pose stream lives in the arena');
-  assert.equal(inArena.batch.staticData.buffer, inArena.arena.buffer, 'the statics too');
-  for (const k of [plain, inArena]) k.batch.commitSplit(k.pose, k.stat, n - 3, 7);
-  assert.equal(inArena.copies.count, 2, 'both streams by memory.copy');
+  for (const k of [plain, inArena]) {
+    k.batch.copyIn(k.batch.data, k.pose, (n - 3) * SPLIT_POSE_FLOATS);
+  }
+  assert.equal(inArena.copies.count, 1, 'by memory.copy');
   assert.deepEqual(bytes(inArena.batch.data, (n - 3) * SPLIT_POSE_FLOATS), bytes(plain.batch.data, (n - 3) * SPLIT_POSE_FLOATS));
-  assert.deepEqual(bytes(inArena.batch.staticData, (n - 3) * POSE_STATIC_FLOATS), bytes(plain.batch.staticData, (n - 3) * POSE_STATIC_FLOATS));
   // A source outside the shared memory: TypedArray.set, the same bytes.
   const elsewhere = Float32Array.from({ length: 40 }, (_, i) => i * 0.5 - 3);
   inArena.batch.copyIn(inArena.batch.data, elsewhere, 40);
-  assert.equal(inArena.copies.count, 2, 'not by memory.copy');
+  assert.equal(inArena.copies.count, 1, 'not by memory.copy');
   assert.deepEqual(Array.from(inArena.batch.data.subarray(0, 40)), Array.from(elsewhere));
 });

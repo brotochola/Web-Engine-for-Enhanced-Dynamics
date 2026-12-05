@@ -575,7 +575,6 @@ export class AbstractWorker {
 
     // Fine worker subtimers + SAB detail fields (config.debug.collectDetailedStats)
     this.collectDetailedStats = !!(this.config.debug?.collectDetailedStats);
-    this.collectGpuStats = !!(this.config.debug?.collectGpuStats);
     setVerboseWorkers(!!this.config.debug?.verboseWorkers);
     // Read where a worker asks for its WebGPU device (the Pixi worker's initialize, after this).
     setGpuTimestampsInsidePasses(!!this.config.debug?.gpuTimestampsInsidePasses);
@@ -621,7 +620,7 @@ export class AbstractWorker {
     // Load game-specific scripts dynamically (entity classes + custom components)
     // ALL workers now receive entity classes for consistent component access
     // Uses the unified loadEntityScripts function from utils.js (auto-detects worker context)
-    await this._loadGameScripts(data.scriptsToLoad);
+    await this._loadGameScripts(data.scriptsToLoad, data.scriptTexts || null);
 
     if (data.sceneClassName && self[data.sceneClassName]) {
       bindSceneGraph(self[data.sceneClassName], self, GameObject, SharedResource);
@@ -1338,14 +1337,14 @@ export class AbstractWorker {
    * The game scripts init names: the ones boot started are awaited, the rest (a script only init adds) loaded now.
    * @param {string[]} [scriptsToLoad]
    */
-  async _loadGameScripts(scriptsToLoad) {
+  async _loadGameScripts(scriptsToLoad, scriptTexts = null) {
     let rest = scriptsToLoad || [];
     if (this._bootScripts !== null) {
       await this._bootScripts;
       const started = new Set(this._bootScriptList);
       rest = rest.filter((url) => !started.has(url));
     }
-    if (rest.length > 0) await loadEntityScripts(rest);
+    if (rest.length > 0) await loadEntityScripts(rest, null, null, scriptTexts);
     loadMark('entity scripts');
   }
 

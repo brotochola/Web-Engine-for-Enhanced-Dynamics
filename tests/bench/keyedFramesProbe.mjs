@@ -1,11 +1,19 @@
 #!/usr/bin/env node
 /**
  * E-187: does Pixi draw a scene's entity batch as keyed frames? Opens the scene (source tree, headed Chrome on the real
- * GPU) and reads Pixi's worker: whether the entity batch is keyed, the last keyed frame it took (-1: drawn split), its
- * pauses (KEYED_LOSS_FRAMES) and which program the mesh draws with, a few times over the run. A check, not a timing.
+ * GPU) and reads Pixi's worker: whether the entity batch is keyed, the last keyed frame it took, the frames it kept from
+ * before (a miss, a declined pack) and the all-marked frames it asked for, and which program the mesh draws with, a few
+ * times over the run. A check, not a timing.
+ * DX-ONEPATH step 2: `followers`, each custom layer's sprite batch and the additive glows' batch: keyed, against the
+ * entity batch's statics, drawn by queue row this frame, and its instances.
  *
  *   node tests/bench/keyedFramesProbe.mjs --scene /tests/bench/stressScenes/dxCaptureScene.js \
- *     --scene-export DxCaptureScene --query backend=webgpu [--query k=v ...] [--wait-ms 4000]
+ *     --scene-export DxCaptureScene --query backend=webgpu [--query k=v ...] [--wait-ms 4000] [--channel chrome]
+ *
+ * --channel chrome: the installed Chrome (on the owner's PC it draws on the GTX 1650; Playwright's Chromium, the default,
+ * on the Radeon). The report also lists every console warning and error (page and workers), the scene's resolved
+ * lighting.maxLights and the GPU limits the page read (scene.gpuLimits: null when it did not ask), and Pixi's light
+ * tiles' layout (lightTilesFor).
  */
 import { chromium } from 'playwright';
 import path from 'node:path';
@@ -14,25 +22,30 @@ import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkSer
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const argv = process.argv.slice(2);
-const opts = { query: [], waitMs: 4000 };
+const opts = { query: [], waitMs: 4000, channel: '' };
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === '--scene') opts.scene = argv[++i];
   else if (a === '--scene-export') opts.sceneExport = argv[++i];
   else if (a === '--query') opts.query.push(argv[++i]);
   else if (a === '--wait-ms') opts.waitMs = Number(argv[++i]);
+  else if (a === '--channel') opts.channel = argv[++i];
 }
 if (!opts.scene || !opts.sceneExport) throw new Error('usage: --scene <path> --scene-export <Class> [--query k=v]');
 
 const server = await createStaticBenchmarkServer(repoRoot);
-const browser = await chromium.launch({ headless: false, args: ['--mute-audio'] });
+const browser = await chromium.launch({ headless: false, args: ['--mute-audio'], ...(opts.channel ? { channel: opts.channel } : {}) });
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   const errors = [];
   page.on('pageerror', (err) => errors.push(String(err)));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(msg.text());
-  });
+  const warnings = [];
+  const onConsole = (where) => (msg) => {
+    if (msg.type() === 'error') errors.push(`${where}: ${msg.text()}`);
+    else if (msg.type() === 'warning') warnings.push(`${where}: ${msg.text()}`);
+  };
+  page.on('console', onConsole('page'));
+  page.on('worker', (w) => { if (typeof w.on === 'function') w.on('console', onConsole(`worker ${w.url().split('/').pop()}`)); });
   const params = new URLSearchParams('src=1');
   for (const pair of opts.query) {
     const [k, v = ''] = pair.split('=');
@@ -54,14 +67,33 @@ try {
         if (!b) return null;
         return {
           backend: px._useWebGpu ? 'webgpu' : 'webgl',
+          maxLights: px.maxLights,
+          lightTilesFor: px.lighting ? px.lighting.lightTilesFor : null,
           keyed: b.keyed,
-          keyFrame: b._keyFrame,
-          keyPause: b._keyPause,
+          keyDrawn: b._keyDrawn,
+          // DX-ONEPATH step 2: frames kept from before (a miss, a declined pack) and the all-marked frames asked for.
+          framesHeld: b.keyedCounts ? b.keyedCounts.framesHeld : null,
+          allMarkedAsks: b.keyedCounts ? b.keyedCounts.allMarkedAsks : null,
           drawsKeyed: b.mesh ? b.mesh.shader === b._indexedShader : null,
           // E-201: a batch drawing its keyed frames by queue row, and whether this frame did.
           posesByRow: b.posesByRow === true,
           drawsRows: b.mesh && b._rowShader ? b.mesh.shader === b._rowShader : false,
           instances: b.geometry ? b.geometry.instanceCount : null,
+          // DX-ONEPATH step 2: the custom layers' sprite batches and the additive glows': keyed against the entity batch's
+          // statics (keyShare), drawn by queue row this frame, their instances.
+          followers: [
+            ...(px.customLayers ? px.customLayers.list : []).filter((cl) => cl.batch).map((cl) => ({ name: cl.layerName, rt: !!cl.rt, f: cl.batch })),
+            ...(px.entitiesGlowBatch ? [{ name: 'glow', rt: false, f: px.entitiesGlowBatch }] : []),
+          ].map(({ name, rt, f }) => ({
+            name,
+            rt,
+            keyed: f.keyed === true,
+            followsEntities: f._keyOwner === b,
+            drawsRows: f.mesh && f._rowShader ? f.mesh.shader === f._rowShader : false,
+            instances: f.geometry ? f.geometry.instanceCount : null,
+            // Its last frame expanded piece roots on the GPU (a layer's roots left to it by pre-render's emit).
+            rootsOnGpu: f._keyedPack ? f._keyedPack.pieces === true : null,
+          })),
           scatterGpu: px._staticsScatterGpu !== null && px._staticsScatterGpu !== undefined,
           statics: (() => {
             // WebGL: the statics texture read back (a framebuffer over it), each drawn instance's key's scale words: a
@@ -97,7 +129,12 @@ try {
       if (s) samples.push(s);
     }
   }
-  console.log(JSON.stringify({ scene: opts.sceneExport, query: opts.query, samples, errors }, null, 1));
+  const sceneSide = await page.evaluate(() => {
+    const sc = window.scene;
+    return sc ? { maxLights: sc.config?.lighting?.maxLights ?? null, gpuLimits: sc.gpuLimits ?? null } : null;
+  }).catch(() => null);
+  const uniqueWarnings = [...new Set(warnings)];
+  console.log(JSON.stringify({ scene: opts.sceneExport, query: opts.query, channel: opts.channel || 'chromium', sceneSide, samples, errors, warnings: uniqueWarnings }, null, 1));
 } finally {
   await browser.close();
   await server.close();

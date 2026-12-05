@@ -6,7 +6,7 @@
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import {
-  GPU_CASTER_FLOATS, GPU_GBUF_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_KEYED_STAMP_FLOATS, GPU_SPRITE_FLOATS,
+  GPU_CASTER_FLOATS, GPU_GBUF_FLOATS, GPU_KEYED_STAMP_FLOATS, GPU_SPRITE_FLOATS,
 } from './gpuQueueLayout.js';
 import { engineWasmUrl } from '../wasm/engine.js';
 
@@ -108,13 +108,16 @@ const GENERAL_PARAMS = 16;
 export async function bindGpuPack(memory, layout) {
   const k = await loadWasmKernel('gpuPack', engineWasmUrl, memory, [
     'pack_sprites', 'pack_casters', 'pack_sprites_scatter', 'pack_casters_scatter',
-    'pack_sprites_split', 'pack_sprites_split_scatter', 'pack_sprites_general', 'pack_casters_general',
-    'pack_sprites_indexed_scatter', 'pack_sprites_keyed', 'pack_casters_keyed', 'pack_casters_keyed_scan',
+    'pack_sprites_general', 'pack_casters_general',
+    'pack_sprites_keyed', 'pack_casters_keyed', 'pack_casters_keyed_scan',
     'pack_casters_keyed_scan_xy',
     'pack_sprites_keyed_rows', 'pack_sprites_keyed_gbuf', 'pack_sprites_keyed_rows_gbuf', 'lamp_frames',
-    'pack_casters_framed', 'pack_casters_scatter_framed', 'pack_sprites_split_gbuf', 'pack_sprites_split_scatter_gbuf',
-    'pack_sprites_indexed_scatter_gbuf', 'diff_indexed_statics', 'pack_sprites_keyed_gbuf_statics',
+    'pack_casters_framed', 'pack_casters_scatter_framed',
+    'pack_sprites_keyed_gbuf_statics',
     'pack_sprites_keyed_rows_gbuf_statics', 'opaque_keyed_rows', 'opaque_keyed_slots', 'pack_piece_casters',
+    'keyed_pose_diff', 'keyed_held_merge', 'keyed_pose_take', 'pack_sprites_keyed_all', 'pack_sprites_keyed_gbuf_all',
+    'pack_sprites_keyed_gbuf_statics_all', 'pack_sprites_keyed_rows_all', 'pack_sprites_keyed_rows_gbuf_all',
+    'pack_sprites_keyed_rows_gbuf_statics_all',
   ]);
   return {
     buffer: memory.buffer,
@@ -125,18 +128,6 @@ export async function bindGpuPack(memory, layout) {
     // E-394: the caster rows with their sun frames and entities from the sun frames' region (exports of their own).
     castersFramed: k.pack_casters_framed,
     castersScatterFramed: k.pack_casters_scatter_framed,
-    spritesSplit: k.pack_sprites_split,
-    spritesSplitScatter: k.pack_sprites_split_scatter,
-    // E-162: the pose and the statics' row in draw order, the statics in the queue's row order.
-    spritesIndexedScatter: k.pack_sprites_indexed_scatter,
-    // E-514: an indexed frame's statics with the rows that changed listed as keyed updates.
-    diffIndexedStatics: k.diff_indexed_statics,
-    // E-444: the three with the sprites' G-buffer words too (pre-render's; exports of their own: the plain ones keep
-    // their code).
-    spritesSplitGbuf: k.pack_sprites_split_gbuf,
-    spritesSplitScatterGbuf: k.pack_sprites_split_scatter_gbuf,
-    spritesIndexedScatterGbuf: k.pack_sprites_indexed_scatter_gbuf,
-    // E-513, E-515: a nearest atlas's pixel snap on the two-stream packs' poses.
     // E-177: the pose and the statics' key in draw order, the statics that changed as updates of a table by key.
     spritesKeyed: k.pack_sprites_keyed,
     // E-201: the same with each drawn instance's queue row instead of its pose (the shader fetches the pose by row).
@@ -147,10 +138,24 @@ export async function bindGpuPack(memory, layout) {
     // E-455 step 3: the two with each slot's word in its statics updates and none a drawn instance (no bands).
     spritesKeyedGbufStatics: k.pack_sprites_keyed_gbuf_statics,
     spritesKeyedRowsGbufStatics: k.pack_sprites_keyed_rows_gbuf_statics,
+    // DX-ONEPATH step 1(c): the six as pre-render runs them, every marked row listed with no held words (exports of their
+    // own: Pixi's keep their code).
+    spritesKeyedAll: k.pack_sprites_keyed_all,
+    spritesKeyedGbufAll: k.pack_sprites_keyed_gbuf_all,
+    spritesKeyedGbufStaticsAll: k.pack_sprites_keyed_gbuf_statics_all,
+    spritesKeyedRowsAll: k.pack_sprites_keyed_rows_all,
+    spritesKeyedRowsGbufAll: k.pack_sprites_keyed_rows_gbuf_all,
+    spritesKeyedRowsGbufStaticsAll: k.pack_sprites_keyed_rows_gbuf_statics_all,
     // E-479: the opaque pass's rows of a by-row keyed frame.
     opaqueKeyedRows: k.opaque_keyed_rows,
     // E-569: the same of a keyed frame drawn by its pose stream (WebGPU), a draw slot a row.
     opaqueKeyedSlots: k.opaque_keyed_slots,
+    // DX-ONEPATH: a by-row keyed frame's poses against what the GPU holds, the quads that changed listed; and the held
+    // words' texture words put back over a range, for a dense rewrite of the statics.
+    keyedPoseDiff: k.keyed_pose_diff,
+    keyedHeldMerge: k.keyed_held_merge,
+    // DX-ONEPATH: the queue's poses taken into the held poses as they are (a frame whose rows shifted).
+    keyedPoseTake: k.keyed_pose_take,
     // E-191: keyed caster rows (a pose, a key, the shadow terms) of a list of queue rows.
     castersKeyed: k.pack_casters_keyed,
     // E-192: the same rows for the casters it finds in the queue itself.
@@ -433,122 +438,6 @@ export function packPieceCastersWasm(b, q, ctx, dst, count, capacity) {
   return b.pieceCasters(table, indexByte, n, capacity | 0, dst.byteOffset, typeArr.byteOffset, q.count | 0) >>> 0;
 }
 
-/**
- * E-82b: packSplitRows (gpuQueueLayout.js) through the kernel. Each plain sprite's pose goes into `pose`
- * (POSE_PLAIN_FLOATS a row) and, unless `stat` is null, its statics into `stat` (POSE_STATIC_FLOATS a row).
- * E-444: with `gbuf` (splitGbufByte's columns; null: none), each drawn row's G-buffer words go to `gbuf.out` too, the
- * words gbufWord.js writeGbufWords writes from the collector's columns, and `gbuf.written` says whether they did.
- * @returns {number} the rows written, or -1 when this call is not one the kernel packs
- */
-export function packSplitRowsWasm(b, q, ctx, pose, stat, capacity, gbuf = null) {
-  if (gbuf !== null) gbuf.written = false;
-  if (!b || !q || !pose || !ctx) return -1;
-  if (ctx.useScreen || ctx.filterTypes) return -1;
-  if (pose.buffer !== b.buffer || (stat !== null && stat.buffer !== b.buffer)) return -1;
-  const typeArr = ctx.typeArr;
-  if (typeArr && typeArr.buffer !== b.buffer) return -1;
-  const table = tableFor(b, q);
-  if (table < 0) return -1;
-  const count = ctx.scanCount | 0;
-  const indexByte = indexByteFor(b, ctx, count, capacity);
-  if (indexByte < 0) return -1;
-  const depthDenom = ctx.depthDenom || 1;
-  const invDepthDenom = 1 / (depthDenom > 0 ? depthDenom : 1);
-  const typeByte = typeArr ? typeArr.byteOffset : 0;
-  let out = -1;
-  // As above: a long list over most of the queue goes through its inverse (with the statics: a listed
-  // frame's statics are never current).
-  const rows = q.count | 0;
-  // E-444: the rows' G-buffer words too where the caller hands their columns (the kernel packs min(count, capacity)).
-  const gbufByte = splitGbufByte(b, gbuf, count < (capacity | 0) ? count : capacity | 0, rows);
-  if (stat !== null && indexByte && b.inverseByte && count >= SCATTER_MIN_ROWS && count * 2 >= rows && rows <= b.indexCap) {
-    out = gbufByte > 0
-      ? b.spritesSplitScatterGbuf(table, indexByte, count, capacity | 0, invDepthDenom, pose.byteOffset, stat.byteOffset,
-        typeByte, b.particlesByte, b.inverseByte, rows, gbufByte)
-      : b.spritesSplitScatter(table, indexByte, count, capacity | 0, invDepthDenom, pose.byteOffset, stat.byteOffset,
-        typeByte, b.particlesByte, b.inverseByte, rows);
-  }
-  if (out < 0) {
-    out = gbufByte > 0
-      ? b.spritesSplitGbuf(table, indexByte, count, capacity | 0, invDepthDenom, pose.byteOffset,
-        stat !== null ? stat.byteOffset : 0, typeByte, b.particlesByte, gbufByte)
-      : b.spritesSplit(table, indexByte, count, capacity | 0, invDepthDenom, pose.byteOffset,
-        stat !== null ? stat.byteOffset : 0, typeByte, b.particlesByte);
-  }
-  if (gbufByte > 0) gbuf.written = true;
-  ctx.particleCount = b.u32[b.particlesByte >> 2];
-  return out;
-}
-
-/**
- * E-162: a painter-sorted frame's indexed streams through the kernel: each drawn row's pose (GPU_POSE_FLOATS) and its
- * slot (GPU_INDEXED_SLOT_FLOATS: its row, as a float; E-186: no depth, which nothing read) at its draw slot, and, unless `stat` is null, every queue row's statics at its row (GPU_INDEXED_STATIC_FLOATS a row, the
- * depth term 0). Only for an index list over most of the queue, as packSplitRowsWasm's scatter takes it, and a queue
- * whose rows `stat` holds. E-444: with `gbuf` (null: none), each drawn row's G-buffer words too, as packSplitRowsWasm's.
- * @returns {number} the rows written, or -1 when this call is not one the kernel packs (the caller packs it split)
- */
-export function packIndexedRowsWasm(b, q, ctx, pose, slots, stat, capacity, gbuf = null) {
-  if (gbuf !== null) gbuf.written = false;
-  if (!b || !q || !pose || !slots || !ctx || !b.spritesIndexedScatter) return -1;
-  if (ctx.useScreen || ctx.filterTypes) return -1;
-  if (pose.buffer !== b.buffer || slots.buffer !== b.buffer || (stat !== null && stat.buffer !== b.buffer)) return -1;
-  const typeArr = ctx.typeArr;
-  if (typeArr && typeArr.buffer !== b.buffer) return -1;
-  const table = tableFor(b, q);
-  if (table < 0) return -1;
-  const count = ctx.scanCount | 0;
-  const indexByte = indexByteFor(b, ctx, count, capacity);
-  const n = q.count | 0;
-  if (indexByte <= 0 || !b.inverseByte || count < SCATTER_MIN_ROWS || count * 2 < n || n > b.indexCap) return -1;
-  if (stat !== null && stat.length < n * GPU_INDEXED_STATIC_FLOATS) return -1;
-  const depthDenom = ctx.depthDenom || 1;
-  const invDepthDenom = 1 / (depthDenom > 0 ? depthDenom : 1);
-  const gbufByte = splitGbufByte(b, gbuf, count < (capacity | 0) ? count : capacity | 0, n);
-  const out = gbufByte > 0
-    ? b.spritesIndexedScatterGbuf(table, indexByte, count, capacity | 0, invDepthDenom, pose.byteOffset,
-      slots.byteOffset, stat !== null ? stat.byteOffset : 0, typeArr ? typeArr.byteOffset : 0, b.particlesByte,
-      b.inverseByte, n, gbufByte)
-    : b.spritesIndexedScatter(table, indexByte, count, capacity | 0, invDepthDenom, pose.byteOffset,
-      slots.byteOffset, stat !== null ? stat.byteOffset : 0, typeArr ? typeArr.byteOffset : 0, b.particlesByte,
-      b.inverseByte, n);
-  if (out < 0) return -1;
-  if (gbufByte > 0) gbuf.written = true;
-  ctx.particleCount = b.u32[b.particlesByte >> 2];
-  return out;
-}
-
-/**
- * E-514: every queue row's statics written at `stat` as packIndexedRowsWasm writes them, and the rows that differ from what
- * the renderer's copy may hold listed in `out` (out.updates: GPU_KEYED_ROW_WORDS u32 a row, out.texUpdates:
- * GPU_KEYED_TEX_WORDS a row for a row whose texture alone changed; room for out.max of each). The copy holds one of two
- * bases: `stat` before the call (its first selfRows rows; -1: not a base) or `other` (its first otherRows rows; null: not
- * a base). Call it after the frame's pack (it writes its results where the pack wrote its particle count).
- * @returns {boolean} whether it wrote the statics; out.count is then the updates, or -1 when either list ran past
- *   out.max (the renderer takes every row), and out.texCount the texture updates
- */
-export function diffIndexedStaticsWasm(b, q, stat, selfRows, other, otherRows, out) {
-  out.count = -1;
-  out.texCount = 0;
-  if (!b || !q || !stat || !b.diffIndexedStatics) return false;
-  if (stat.buffer !== b.buffer || out.updates.buffer !== b.buffer || out.texUpdates.buffer !== b.buffer) return false;
-  if (other !== null && other.buffer !== b.buffer) return false;
-  const n = q.count | 0;
-  const max = out.max | 0;
-  if (stat.length < n * GPU_INDEXED_STATIC_FLOATS) return false;
-  if (out.updates.length < max * GPU_KEYED_ROW_WORDS || out.texUpdates.length < max * GPU_KEYED_TEX_WORDS) return false;
-  const otherN = other !== null ? (otherRows < n ? otherRows | 0 : n) : 0;
-  if (other !== null && other.length < otherN * GPU_INDEXED_STATIC_FLOATS) return false;
-  const table = tableFor(b, q);
-  if (table < 0) return false;
-  const selfBase = selfRows >= 0 ? 1 : 0;
-  b.diffIndexedStatics(table, n, stat.byteOffset, selfBase, selfBase ? selfRows | 0 : 0, other !== null ? other.byteOffset : 0,
-    otherN, out.updates.byteOffset, out.texUpdates.byteOffset, max, b.particlesByte);
-  const r = b.particlesByte >> 2;
-  out.count = b.u32[r + 2] !== 0 ? -1 : b.u32[r];
-  out.texCount = b.u32[r + 2] !== 0 ? 0 : b.u32[r + 1];
-  return true;
-}
-
 /** E-177: the words of an update (gpuPack.c KEYED_ROW_WORDS): the statics, then the key. */
 export const GPU_KEYED_ROW_WORDS = 16;
 /** E-177: the word of an update that holds its key. */
@@ -566,6 +455,36 @@ export const GPU_KEYED_TEX_WORDS = 3;
 export const GPU_KEYED_HELD_TEX_WORDS = 2;
 /** E-492: a key's held words (gpuPack.c KEYED_HELD_WORDS): the statics row the renderer's statics hold for it. */
 export const GPU_KEYED_HELD_WORDS = 12;
+/**
+ * DX-ONEPATH: the u32 words of the keyed frames' results beyond the pack's own (`keyed.extraByte`) before the stale rows:
+ * the keyed pack's (its instance stream changed, the least and the greatest key it sent, the sends past its records),
+ * the records it may list (in), three spare, then the pose diff's four (gpuPack.c keyed_pose_diff: the quads that
+ * changed, the least and the greatest of them, the records written) and four spare. From GPU_KEYED_EXTRA_STALE_WORD on,
+ * a bit a texture row of the statics (1024 keys) whose held words' texture words are stale (keyedExtraWords).
+ */
+export const GPU_KEYED_EXTRA_WORDS = 16;
+/** DX-ONEPATH: where the pose diff's results start among those words. */
+export const GPU_KEYED_EXTRA_POSES_WORD = 8;
+/** DX-ONEPATH: the word of those the keyed pack reads its records' limit from (gpuPack.c pack_keyed's extra[4]). */
+const KEYED_EXTRA_LIMIT_WORD = 4;
+/** DX-ONEPATH: the first word of the stale rows' bits (gpuPack.c EXTRA_STALE). */
+export const GPU_KEYED_EXTRA_STALE_WORD = 16;
+/** The keys of a texture row of the statics (spriteIndexed.js STATICS_TEX_ROW; gpuQueueLayout GPU_INDEXED_TEX_ROW). */
+const STATICS_ROW_KEYS = 1024;
+
+/**
+ * DX-ONEPATH: the keyed results' words for `keyRows` keys of statics: GPU_KEYED_EXTRA_WORDS, then a bit a texture row.
+ * @param {number} keyRows
+ * @returns {number}
+ */
+export function keyedExtraWords(keyRows) {
+  return GPU_KEYED_EXTRA_STALE_WORD + Math.ceil(Math.ceil(Math.max(0, keyRows | 0) / STATICS_ROW_KEYS) / 32);
+}
+/**
+ * DX-ONEPATH: a pose record's u32 words (gpuPack.c POSE_RECORD_WORDS): a quad of queue rows (word 0, then three zeros),
+ * then the x, y, rotC and rotS words of its four rows, one texel of each of the pose blocks.
+ */
+export const GPU_KEYED_POSE_RECORD_WORDS = 20;
 
 /**
  * E-492: the keyed pack's held words (`keyed.heldByte`, `keyed.heldKeys` keys) set to what a statics texture or buffer
@@ -633,34 +552,6 @@ function keyedGbufByte(b, keyed, n) {
 }
 
 /**
- * E-444: the byte of the block (gpuPack.c GB_*, eight u32) that has pre-render's split or indexed pack of `n` rows write
- * their G-buffer words from the collector's columns, as pre-render's writeGbufWords call does: `gbuf.types` (u8, 0: a
- * sprite entity) and `gbuf.entities` (i32), the collector's row types and entities by queue row (`rows` at least, the
- * queue's), then `gbuf.out`, `gbuf.flags`, `gbuf.self` and `gbuf.z` (writeGbufBlock's columns). 0, no words, for a null
- * `gbuf`, a kernel without the words' forms, a collector column missing, outside the memory, of another element size or
- * shorter than the queue, or where writeGbufBlock declines.
- */
-function splitGbufByte(b, gbuf, n, rows) {
-  if (gbuf === null || !b.spritesSplitGbuf) return 0;
-  const types = gbuf.types;
-  const entities = gbuf.entities;
-  if (!lampColumn(types, b.buffer, rows, 1) || !lampColumn(entities, b.buffer, rows, 4)) return 0;
-  if (!writeGbufBlock(b, gbuf.out, gbuf.flags, gbuf.self, gbuf.z, n)) return 0;
-  const at = b.paramsByte >> 2;
-  b.u32[at + 6] = types.byteOffset;
-  b.u32[at + 7] = entities.byteOffset;
-  // N-273: the decorations' owners (gpuPack.c GB_DECO_OWNER), none when the column is not in the memory.
-  const owner = gbuf.owner;
-  const owned = owner && owner.length > 0 && owner.buffer === b.buffer && owner.BYTES_PER_ELEMENT === 4;
-  b.u32[at + 8] = owned ? owner.byteOffset : 0;
-  b.u32[at + 9] = owned ? owner.length : 0;
-  // N-275: the owners' feet (Transform.y, GB_OWNER_Y), none without the owners or outside the memory.
-  const ownerY = gbuf.ownerY;
-  b.u32[at + 10] = owned && ownerY && ownerY.buffer === b.buffer && ownerY.length > 0 ? ownerY.byteOffset : 0;
-  return b.paramsByte;
-}
-
-/**
  * E-177: a split frame whose statics stay with their key, through the kernel. Each drawn row's pose (GPU_POSE_FLOATS)
  * and slot (GPU_INDEXED_SLOT_FLOATS: its key's row of the statics texture, as a float; E-186: no depth) at its draw
  * slot. A sprite row's key is its entity, with GPU_KEYED_CHANGED set when the emit found
@@ -692,7 +583,7 @@ function splitGbufByte(b, gbuf, n, rows) {
  */
 export function packKeyedRowsWasm(b, q, ctx, pose, slots, keyed, capacity) {
   if (!b || !b.spritesKeyed) return -1;
-  return keyedPack(b, q, ctx, pose, slots, keyed, capacity, b.spritesKeyed, b.spritesKeyedGbuf, b.spritesKeyedGbufStatics);
+  return keyedPack(b, q, ctx, pose, slots, keyed, capacity, b.spritesKeyed, b.spritesKeyedGbuf, b.spritesKeyedGbufStatics, false);
 }
 
 /**
@@ -706,15 +597,39 @@ export function packKeyedRowsWasm(b, q, ctx, pose, slots, keyed, capacity) {
  */
 export function packKeyedRowsByRowWasm(b, q, ctx, rows, slots, keyed, capacity) {
   if (!b || !b.spritesKeyedRows) return -1;
-  return keyedPack(b, q, ctx, rows, slots, keyed, capacity, b.spritesKeyedRows, b.spritesKeyedRowsGbuf, b.spritesKeyedRowsGbufStatics);
+  return keyedPack(b, q, ctx, rows, slots, keyed, capacity, b.spritesKeyedRows, b.spritesKeyedRowsGbuf, b.spritesKeyedRowsGbufStatics,
+    true);
+}
+
+/**
+ * DX-ONEPATH step 1(c): packKeyedRowsWasm as pre-render runs it (preRender.packGpuSprites 'preRender'): no held words, no
+ * results' words (`keyed.heldByte`, `heldTexByte`, `extraByte` and `recordLimit` unread), every row marked (the
+ * emit marks the changes since the frame Pixi last drew keyed) and every row without a key listed, its updates and texture
+ * updates with room for `capacity` of each. `keyed.streamChanged` and `keyed.gbufChanged` say nothing here (true): the
+ * destination is a queue buffer, which held another frame's. The rest as packKeyedRowsWasm.
+ * @returns {number} the rows written, or -1 when this call is not one the kernel packs
+ */
+export function packKeyedAllWasm(b, q, ctx, pose, slots, keyed, capacity) {
+  if (!b || !b.spritesKeyedAll) return -1;
+  return keyedPack(b, q, ctx, pose, slots, keyed, capacity, b.spritesKeyedAll, b.spritesKeyedGbufAll, b.spritesKeyedGbufStaticsAll,
+    false, true);
+}
+
+/** DX-ONEPATH step 1(c): packKeyedRowsByRowWasm as pre-render runs it (packKeyedAllWasm's terms). */
+export function packKeyedAllByRowWasm(b, q, ctx, rows, slots, keyed, capacity) {
+  if (!b || !b.spritesKeyedRowsAll) return -1;
+  return keyedPack(b, q, ctx, rows, slots, keyed, capacity, b.spritesKeyedRowsAll, b.spritesKeyedRowsGbufAll,
+    b.spritesKeyedRowsGbufStaticsAll, true, true);
 }
 
 /**
  * The keyed packs' one body (N-303 CR-18): `at` is each drawn instance's pose (packKeyedRowsWasm) or its queue row
  * (packKeyedRowsByRowWasm), `pack` and `packGbuf` the kernel pair for it, without and with the G-buffer words, and
- * `packGbufStatics` the form with each slot's word in its statics updates alone (E-455 step 3).
+ * `packGbufStatics` the form with each slot's word in its statics updates alone (E-455 step 3); `byRow` whether they are
+ * the by-row forms (they take `pieces` before the results' byte). `all` (DX-ONEPATH step 1(c)): the _all forms, which
+ * take no held words and no results' words.
  */
-function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGbufStatics) {
+function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGbufStatics, byRow, all = false) {
   if (!q || !at || !slots || !ctx || !keyed) return -1;
   if (ctx.useScreen || ctx.filterTypes) return -1;
   const key = q.key;
@@ -724,9 +639,9 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   const count = ctx.scanCount | 0;
   // E-492: room in the held words for every key the frame can write (keyBase plus a slot a packed row).
   const packed = count < (capacity | 0) ? count : capacity | 0;
-  const heldByte = keyed.heldByte > 0 ? keyed.heldByte : 0;
-  if (heldByte === 0 || heldByte + (keyed.heldKeys >>> 0) * GPU_KEYED_HELD_WORDS * 4 > b.buffer.byteLength
-    || (keyed.heldKeys >>> 0) < (keyed.keyBase >>> 0) + packed) return -1;
+  const heldByte = !all && keyed.heldByte > 0 ? keyed.heldByte : 0;
+  if (!all && (heldByte === 0 || heldByte + (keyed.heldKeys >>> 0) * GPU_KEYED_HELD_WORDS * 4 > b.buffer.byteLength
+    || (keyed.heldKeys >>> 0) < (keyed.keyBase >>> 0) + packed)) return -1;
   // E-193: the marks (a bit a queue row), for the queue's rows where it says how many (q.count) and they fit, else for
   // as many as the region holds; a marked row past them goes in the draw-order loop.
   const marksByte = keyed.marksByte > 0 ? keyed.marksByte : 0;
@@ -734,7 +649,7 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   if (marksByte === 0 || markCap === 0 || marksByte + keyedMarksBytes(markCap) > b.buffer.byteLength) return -1;
   // E-361: the held texture words (a u32 a key, as many keys as the held words) where the caller keeps them apart (0:
   // the held words keep them), the texture word every compare reads.
-  const heldTexByte = keyed.heldTexByte > 0 ? keyed.heldTexByte : 0;
+  const heldTexByte = !all && keyed.heldTexByte > 0 ? keyed.heldTexByte : 0;
   if (heldTexByte > 0 && heldTexByte + (keyed.heldKeys >>> 0) * 4 * GPU_KEYED_HELD_TEX_WORDS > b.buffer.byteLength) return -1;
   // DX-GPUANIM phase 4: the keys whose rows may carry an animation record (the entities'; 0: none).
   const recordKeys = keyed.recordKeys >>> 0;
@@ -754,13 +669,25 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   const inStatics = gbufByte > 0 && keyed.gbufStatics === true && !(keyed.gbufZ && keyed.gbufZ.length > 0) && !!packGbufStatics;
   // DX-GPUANIM phase 6: the by-row kernels expand piece roots when told (the pose ones take no such argument).
   const pieces = keyed.pieces === true ? 1 : 0;
-  let out = gbufByte > 0
+  // DX-ONEPATH: where the pack says whether the instance stream changed and which keys it sent (0: it says nothing, and
+  // the stream counts as changed, the keys as spanning every key).
+  const extraByte = !all && keyed.extraByte > 0 && keyed.extraByte + keyedExtraWords(keyed.heldKeys) * 4 <= b.buffer.byteLength
+    ? keyed.extraByte : 0;
+  // The records the pack may list (keyed.recordLimit; past them the frame's statics must go up densely).
+  if (extraByte > 0) b.u32[(extraByte >> 2) + KEYED_EXTRA_LIMIT_WORD] = keyed.recordLimit >>> 0;
+  // The pose forms take no `pieces`: the results' byte goes where it would.
+  const tail0 = byRow ? pieces : extraByte;
+  const tail1 = byRow ? extraByte : 0;
+  let out = all
+    ? keyedPackAll(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGbufStatics, byRow, table, key, indexByte, count,
+      invDepthDenom, gbufByte, inStatics, texByte, marksByte, markRows, recordKeys, pieces)
+    : gbufByte > 0
     ? (inStatics ? packGbufStatics : packGbuf)(table, key.byteOffset, indexByte, count, capacity | 0, invDepthDenom, at.byteOffset,
       slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows,
-      gbufByte, heldTexByte, recordKeys, pieces)
+      gbufByte, heldTexByte, recordKeys, tail0, tail1)
     : pack(table, key.byteOffset, indexByte, count, capacity | 0, invDepthDenom, at.byteOffset,
       slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows,
-      heldTexByte, recordKeys, pieces);
+      heldTexByte, recordKeys, tail0, tail1);
   // Bit 31 (a negative i32 here): a piece root's instances did not fit.
   keyed.piecesDropped = out < 0;
   if (out < 0) out &= 0x7fffffff;
@@ -771,7 +698,120 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   keyed.updates = b.u32[r + 1];
   keyed.texUpdates = keyed.texUpdatesByte > 0 ? b.u32[r + 2] : 0;
   keyed.gbufChanged = gbufByte > 0 && !inStatics ? b.u32[r + 3] !== 0 : !inStatics;
+  // DX-ONEPATH: whether the instance stream changed, and the keys the frame sent (keyMin > keyMax: none).
+  if (all) {
+    keyed.gbufChanged = true;
+    keyed.streamChanged = true;
+    keyed.keyMin = 0;
+    keyed.keyMax = 0;
+    keyed.over = 0;
+  } else if (extraByte > 0) {
+    const e = extraByte >> 2;
+    keyed.streamChanged = b.u32[e] !== 0;
+    keyed.keyMin = b.u32[e + 1];
+    keyed.keyMax = b.u32[e + 2];
+    keyed.over = b.u32[e + 3];
+  } else {
+    keyed.streamChanged = true;
+    keyed.keyMin = 0;
+    keyed.keyMax = (keyed.heldKeys >>> 0) > 0 ? (keyed.heldKeys >>> 0) - 1 : 0;
+    keyed.over = 0;
+  }
   return out;
+}
+
+/** DX-ONEPATH step 1(c): keyedPack's call of an _all form (their arguments: no held words, no results' words). */
+function keyedPackAll(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGbufStatics, byRow, table, key, indexByte, count,
+  invDepthDenom, gbufByte, inStatics, texByte, marksByte, markRows, recordKeys, pieces) {
+  const cap = capacity | 0;
+  const keyBase = keyed.keyBase >>> 0;
+  if (gbufByte > 0) {
+    const f = inStatics ? packGbufStatics : packGbuf;
+    return byRow
+      ? f(table, key.byteOffset, indexByte, count, cap, invDepthDenom, at.byteOffset, slots.byteOffset, keyBase, keyed.updatesByte,
+        b.particlesByte, texByte, marksByte, markRows, gbufByte, recordKeys, pieces)
+      : f(table, key.byteOffset, indexByte, count, cap, invDepthDenom, at.byteOffset, slots.byteOffset, keyBase, keyed.updatesByte,
+        b.particlesByte, texByte, marksByte, markRows, gbufByte, recordKeys);
+  }
+  return byRow
+    ? pack(table, key.byteOffset, indexByte, count, cap, invDepthDenom, at.byteOffset, slots.byteOffset, keyBase, keyed.updatesByte,
+      b.particlesByte, texByte, marksByte, markRows, recordKeys, pieces)
+    : pack(table, key.byteOffset, indexByte, count, cap, invDepthDenom, at.byteOffset, slots.byteOffset, keyBase, keyed.updatesByte,
+      b.particlesByte, texByte, marksByte, markRows, recordKeys);
+}
+
+/**
+ * DX-ONEPATH: a by-row keyed frame's poses (gpuPack.c keyed_pose_diff): the queue's pose columns for its rows [0, count)
+ * against `poses.heldByte` (four blocks of `poses.block` floats: what the renderer's pose texture or buffer holds), the
+ * quads that differ taken into it and listed at `poses.recordsByte` (GPU_KEYED_POSE_RECORD_WORDS u32 each) while fewer
+ * than `limit` went there. Sets `poses.changed` (the quads that changed), `poses.quadMin` and `poses.quadMax` (the least
+ * and the greatest of them) and `poses.written` (the records written). False, nothing compared, when the queue's pose
+ * columns or the regions are not in the memory.
+ * @param {object} b
+ * @param {object} q
+ * @param {number} count
+ * @param {{ heldByte: number, block: number, recordsByte: number, recordCap: number, outByte: number }} poses
+ * @param {number} limit
+ * @returns {boolean}
+ */
+export function keyedPoseDiffWasm(b, q, count, poses, limit) {
+  if (!b || !b.keyedPoseDiff || !q) return false;
+  const block = poses.block >>> 0;
+  if (block === 0 || (block & 3) !== 0 || !(poses.heldByte > 0) || !(poses.recordsByte > 0) || !(poses.outByte > 0)) return false;
+  const bytes = b.buffer.byteLength;
+  if (poses.heldByte + block * 16 > bytes || poses.recordsByte + (poses.recordCap >>> 0) * GPU_KEYED_POSE_RECORD_WORDS * 4 > bytes
+    || poses.outByte + 16 > bytes) return false;
+  const table = tableFor(b, q);
+  if (table < 0) return false;
+  const lim = Math.min(limit >>> 0, poses.recordCap >>> 0);
+  b.keyedPoseDiff(table, count >>> 0, poses.heldByte, block, poses.recordsByte, lim, poses.outByte);
+  const o = poses.outByte >> 2;
+  poses.changed = b.u32[o];
+  poses.quadMin = b.u32[o + 1];
+  poses.quadMax = b.u32[o + 2];
+  poses.written = b.u32[o + 3];
+  return true;
+}
+
+/**
+ * DX-ONEPATH: keys [k0, k1)'s held words with their texture words put back (gpuPack.c keyed_held_merge): the statics the
+ * renderer holds for them, word for word, for a dense rewrite of that range. Nothing to do where the held words keep
+ * their texture words (`keyed.heldTexByte` 0). With `keyed.extraByte` (the pack's stale rows there), only the texture
+ * rows of the range a texture word went stale in, whole (k0 and k1 whole texture rows then).
+ * @param {object} b
+ * @param {{ heldByte: number, heldTexByte?: number, heldKeys: number, extraByte?: number }} keyed
+ * @param {number} k0
+ * @param {number} k1
+ */
+export function keyedHeldMergeWasm(b, keyed, k0, k1) {
+  if (!b || !b.keyedHeldMerge || !(keyed.heldTexByte > 0) || !(keyed.heldByte > 0)) return;
+  const end = Math.min(k1 >>> 0, keyed.heldKeys >>> 0);
+  if ((k0 >>> 0) >= end) return;
+  const stale = keyed.extraByte > 0 && keyed.extraByte + keyedExtraWords(keyed.heldKeys) * 4 <= b.buffer.byteLength
+    ? keyed.extraByte + GPU_KEYED_EXTRA_STALE_WORD * 4 : 0;
+  b.keyedHeldMerge(keyed.heldByte, keyed.heldTexByte, k0 >>> 0, end, stale);
+}
+
+/**
+ * DX-ONEPATH: keyedPoseDiffWasm's outcome without the compare (gpuPack.c keyed_pose_take), for a frame whose rows shifted:
+ * the queue's poses for its rows [0, count) copied into `poses.heldByte` as they are, every quad of them reported changed
+ * (`poses.changed`, `quadMin` 0, `quadMax` the last, `written` 0). False, nothing taken, as keyedPoseDiffWasm declines.
+ * @returns {boolean}
+ */
+export function keyedPoseTakeWasm(b, q, count, poses) {
+  if (!b || !b.keyedPoseTake || !q) return false;
+  const block = poses.block >>> 0;
+  if (block === 0 || (block & 3) !== 0 || !(poses.heldByte > 0) || !(poses.outByte > 0)) return false;
+  if (poses.heldByte + block * 16 > b.buffer.byteLength || poses.outByte + 16 > b.buffer.byteLength) return false;
+  const table = tableFor(b, q);
+  if (table < 0) return false;
+  b.keyedPoseTake(table, count >>> 0, poses.heldByte, block, poses.outByte);
+  const o = poses.outByte >> 2;
+  poses.changed = b.u32[o];
+  poses.quadMin = b.u32[o + 1];
+  poses.quadMax = b.u32[o + 2];
+  poses.written = b.u32[o + 3];
+  return true;
 }
 
 /**

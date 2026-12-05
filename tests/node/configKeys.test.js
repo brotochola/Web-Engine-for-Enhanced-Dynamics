@@ -66,18 +66,17 @@ test('layers and audio channels take the game\'s names, and their own keys are c
   assert.equal(unknownConfigKeys({ audio: { channels: { sfx: { volum: 1 } } } })[0].path, 'audio.channels.sfx.volum');
 });
 
-test('a retired key says it does nothing any more', () => {
+test('a key the engine once read is an unknown key like any other: named, with the nearest key when there is one', () => {
   const [item] = unknownConfigKeys({ renderer: { tilemapCull: true } });
-  assert.match(unknownConfigKeyText('Map', item), /^Map\.config\.renderer\.tilemapCull does nothing any more \(.+\)\. Remove it\.$/);
-});
-
-test('N-468: the sun\'s shadowMinLengthRatio and shadowStretchAlphaFactor are retired, by their path', () => {
+  assert.match(unknownConfigKeyText('Map', item), /^Map\.config\.renderer\.tilemapCull is not a config key, so it does nothing\./);
   const items = unknownConfigKeys({ lighting: { sun: { shadowMinLengthRatio: 0.35, shadowStretchAlphaFactor: 0, shadowMaxLengthRatio: 2 } } });
-  assert.deepEqual(items.map((item) => item.path), ['lighting.sun.shadowMinLengthRatio', 'lighting.sun.shadowStretchAlphaFactor']);
-  for (const item of items) {
-    assert.ok(item.retired, item.path);
-    assert.match(unknownConfigKeyText('Street', item), /^Street\.config\.lighting\.sun\.\w+ does nothing any more \(.+\(N-468\)\)\. Remove it\.$/);
-  }
+  assert.deepEqual(items.map((i) => i.path), ['lighting.sun.shadowMinLengthRatio', 'lighting.sun.shadowStretchAlphaFactor']);
+  for (const i of items) assert.equal(Object.hasOwn(i, 'retired'), false, i.path);
+  // DX-ONEPATH: a renamed key (lighting.shadowsEnabled is lighting.shadows) is unknown too, and a layer's old ySorting.
+  const renamed = unknownConfigKeys({ lighting: { shadowsEnabled: true }, layers: { fx: { ySorting: true } } });
+  assert.deepEqual(renamed.map((i) => i.path), ['lighting.shadowsEnabled', 'layers.fx.ySorting']);
+  // maxShadowSprites is an output the scene writes: the schema knows it.
+  assert.deepEqual(unknownConfigKeys({ lighting: { maxShadowSprites: 100 } }), []);
 });
 
 test('the game\'s own top-level data is not named; the engine\'s wasm switches have their own warning', () => {
@@ -142,4 +141,21 @@ test('a scene names each unknown key once, at load, and a right config is silent
     static config = { worldWidth: 2000, worldHeight: 2000, renderer: { backend: 'webgl' }, logic: { numberOfLogicWorkers: 2 }, myLevels: [1] };
   }
   assert.deepEqual(warningsOf(() => new Fine({})), []);
+});
+
+// DX-ONEPATH: a value that went is an error at load, not a default with a line in the console.
+test('the values removed in step 0 throw when the scene is made', () => {
+  const cases = [
+    [{ renderer: { ySort: 'cpu' } }, /config\.renderer\.ySort must be true or false\. Got "cpu"/],
+    [{ preRender: { interpolation: { mode: 'interpolate' } } }, /config\.preRender\.interpolation must be true or false/],
+    [{ lighting: { selfShadowMarch: 'dda' } }, /config\.lighting\.selfShadowMarch must be 'steps' or 'everyCell'\. Got "dda"/],
+    [{ renderer: { backend: 'auto' } }, /config\.renderer\.backend must be "webgl" or "webgpu"/],
+  ];
+  for (const [extra, text] of cases) {
+    class Old extends Scene {
+      static entities = [[Crate, 4]];
+      static config = { worldWidth: 2000, worldHeight: 2000, ...extra };
+    }
+    assert.throws(() => new Old({}), text);
+  }
 });

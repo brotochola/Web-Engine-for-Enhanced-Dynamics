@@ -10,7 +10,7 @@ const { Scene, Camera, Sun, Decoration, LAYER_KIND, BLEND_MODES } = WEED;
  * the view's centre. A revision without a knob ignores its key, so the defaults compare
  * across revisions, and a knob compares against its own absence.
  *
- * `?posesByRow=0` (renderer.keyedPosesByRow off, E-201). `?hour=` (default 12), `?lights=` (default 8), `?backend=webgpu`, `?walls=1` (lighting.walls: every light sweeps for walls, and none is there to stop it), `?propWalls=1` (N-299: every prop a wall, lighting.walls on), `?lightRes=` (lighting.resolution, default 1), `?pitch=` (N-473: camera.pitch, an oblique camera under 90), `?night=1` (lighting.sun.night),
+ * `?pack=preRender` (pre-render packs the sprites). `?hour=` (default 12), `?lights=` (default 8), `?backend=webgpu`, `?walls=1` (lighting.walls: every light sweeps for walls, and none is there to stop it), `?propWalls=1` (N-299: every prop a wall, lighting.walls on), `?lightRes=` (lighting.resolution, default 1), `?pitch=` (N-473: camera.pitch, an oblique camera under 90), `?night=1` (lighting.sun.night),
  * `?colors=1` (lighting.sun.colors), `?propSprite=`, `?propAlpha=` and `?propShadow=` (a frame of its own: setSprite({ frame })). `?shade=1`: overlapping black squares on a MESH layer, `?shadeLook=1` with a look
  * shader that passes its RT through, `?shadeAlpha=` (default 1) the layer's alpha, `?shadeMeshAlpha=` (default 1) each
  * mesh's, `?shadeSun=` its alphaBySun (shadow, night, or ramp for { from: 0.1, to: 0.4 }). `?deco=1`: decorations on a
@@ -48,8 +48,11 @@ export const PROP_WALLS = queryNumber('propWalls', 0) === 1;
 export const LIGHT_RES = queryNumber('lightRes', 1);
 /** N-473: `?pitch=` camera.pitch in degrees (left out: the engine's flat view); under 90 an oblique camera. */
 export const PITCH = queryNumber('pitch', NaN);
-/** E-395: `?fullRows=1` lighting.keyedCasters false, pre-render's full caster rows always (the keyed rows' control). */
-export const FULL_ROWS = queryNumber('fullRows', 0) === 1;
+/**
+ * DX-ONEPATH step 1(c): `?pack=preRender` has pre-render pack the sprites (preRender.packGpuSprites and sortSprites
+ * 'preRender'), for a capture against Pixi's pack (the default, 'pixi'): the same keyed frames from the other worker.
+ */
+export const PACK = query('pack') === 'preRender' ? 'preRender' : 'pixi';
 export const NIGHT = queryNumber('night', 0) === 1;
 export const COLORS = queryNumber('colors', 0) === 1;
 export const SHADE = queryNumber('shade', 0) === 1;
@@ -141,9 +144,8 @@ export class DxCaptureScene extends Scene {
       maxVisibleRenderables: 4000,
       maxMeshVerts: 4096,
       maxMeshIndices: 8192,
-      ...(query('posesByRow') === '0' ? { keyedPosesByRow: false } : {}),
     },
-    preRender: { noLimitFPS: false, packGpuSprites: 'pixi', sortSprites: 'pixi' },
+    preRender: { noLimitFPS: false, packGpuSprites: PACK, sortSprites: PACK },
     layers: {
       ground: { kind: LAYER_KIND.TILING, texture: 'ground', tileScale: 1, parallax: 1, zIndex: 0 },
       ...(WORLD_FLOOR
@@ -164,7 +166,7 @@ export class DxCaptureScene extends Scene {
         : {}),
       overlay: {
         zIndex: 1.6,
-        ySorting: false,
+        ySort: false,
         alpha: DECO_ALPHA,
         ...(DECO_LOOK ? { shader: { ...copyLook(), containerBlend: BLEND_MODES.NORMAL } } : {}),
         ...(sunSpec('decoSun') ? { alphaBySun: sunSpec('decoSun') } : {}),
@@ -185,10 +187,9 @@ export class DxCaptureScene extends Scene {
       // ?walls=1: the walls' sweep and the light pass's walls path on, with no wall to stop a light (no prop calls
       // setWall): a capture of that path against the scene without it.
       ...(WALLS || PROP_WALLS ? { walls: true } : {}),
-      ...(FULL_ROWS ? { keyedCasters: false } : {}),
       baseAmbient: 0.1,
       maxLights: 32,
-      shadowsEnabled: true,
+      shadows: true,
       maxShadowCastingLights: 8,
       maxShadowsPerLight: 32,
       resolution: LIGHT_RES,

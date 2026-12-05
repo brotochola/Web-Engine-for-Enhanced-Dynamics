@@ -22,7 +22,7 @@ export const GPU_POSE_FLOATS = 4;
 export const GPU_STATIC_FLOATS = 11;
 /**
  * E-162. An indexed frame's statics, in the queue's row order: GPU_STATIC_FLOATS and a zero, so a row is three RGBA
- * texels of the texture its vertex shader fetches them from (gpuPack.c pack_sprites_indexed_scatter).
+ * texels of the texture its vertex shader fetches them from (the keyed packs of gpuPack.c).
  */
 export const GPU_INDEXED_STATIC_FLOATS = 12;
 /** E-514. The word of an indexed statics row that holds its texture (gpuPack.c INDEXED_TEX_WORD, spriteIndexed.js weedS1.z). */
@@ -58,7 +58,7 @@ export const GPU_FLAG_INDEXED = 4;
  * the shadow program reads the statics by, from the keyed frames' statics texture), the frame the light sees (DX-SHADOW3D:
  * ±(textureId + 1), negative mirrored, 0 the sprite's own) and the shadow terms (GPU_KEYED_CASTER_FLOATS); a stamp row adds
  * the light vec4 at GPU_KEYED_CASTER_FLOATS
- * (GPU_KEYED_STAMP_FLOATS). Pre-render writes them while Pixi's keyed texture is live (PIXI_KEYED_HEADER.LIVE).
+ * (GPU_KEYED_STAMP_FLOATS). Pre-render writes them once Pixi's shadow maps registered them (PIXI_KEYED_HEADER.LIVE).
  */
 export const GPU_FLAG_KEYED_CASTERS = 8;
 /**
@@ -80,6 +80,22 @@ export const GPU_FLAG_CASTER_OWN = 32;
  * row carries its turn (rotC, rotS) in its last two floats, where a sprite's has its shadow offsets.
  */
 export const GPU_FLAG_PIECE_CASTERS = 64;
+/**
+ * DX-ONEPATH step 1(c): the sprite region holds a keyed frame pre-render packed (preRender.packGpuSprites 'preRender',
+ * gpuPackClient.packKeyedAllWasm): GPU_HDR_SPRITE instances, each one's queue row (a u32, GPU_FLAG_KEYED_ROWS) or pose at
+ * spritePose and its slot at spriteSlots, and GPU_HDR_IXUP updates and GPU_HDR_IXUP_TEX texture updates (every row marked
+ * since the keyed header's SINCE for this buffer, and every row without a key) in spriteIxUpdates and
+ * spriteIxTexUpdates. With GPU_FLAG_GBUF the instances' G-buffer words are in spriteGbuf; with GPU_FLAG_GBUF_STATICS
+ * they ride in the slots' statics.
+ */
+export const GPU_FLAG_KEYED = 128;
+export const GPU_FLAG_KEYED_ROWS = 256;
+export const GPU_FLAG_GBUF_STATICS = 512;
+/**
+ * DX-ONEPATH step 3: pre-render's keyed pack declined the frame (gpuPack.wasm's keyed kernel did not take it): no sprite
+ * rows, and Pixi's keyed entity batch keeps the frame before and asks for a frame with every row marked.
+ */
+export const GPU_FLAG_KEYED_DECLINED = 1024;
 export const PIECE_CAST_LAYER0 = 65537;
 export const PIECE_CAST_ROOT_STEP = 256;
 /**
@@ -107,7 +123,7 @@ export const GPU_HDR_SLOTS_GEN = 10;
  */
 export const GPU_HDR_STAMP_LIGHTS = 11;
 /**
- * E-514: with an indexed frame whose statics were written, the rows of them that changed (gpuPack.c diff_indexed_statics):
+ * E-514: with an indexed frame whose statics were written, the rows of them that changed (the keyed pack's held-words compare, gpuPack.c):
  * GPU_HDR_IXUP updates in spriteIxUpdates and GPU_HDR_IXUP_TEX texture updates in spriteIxTexUpdates (the keyed formats,
  * GPU_KEYED_ROW_WORDS and GPU_KEYED_TEX_WORDS), relative to either of two bases, a statics generation and its rows each
  * (GPU_HDR_IXUP_GEN_A / _ROWS_A, GPU_HDR_IXUP_GEN_B / _ROWS_B; generation 0: no base). -1 updates: no list (the renderer
@@ -154,11 +170,13 @@ function align4(n) {
  * @param {number} maxSprites
  * @param {object} [lighting]
  * @param {boolean} [indexedSprites] E-162: room for indexed frames (rendererBackend.indexedSpritesEnabled)
+ * @param {boolean} [keyedPack] DX-ONEPATH step 1(c): pre-render runs the keyed pack (rendererBackend.preRenderKeyedPack):
+ *   the update lists hold an update and a texture update a row (every row marked since Pixi's last keyed frame)
  */
-export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false) {
+export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false, keyedPack = false) {
   const sprites = Math.max(1, maxSprites | 0);
   const lightsOn = !!(lighting && lighting.enabled);
-  const shadowOn = !!(lighting && lighting.shadowsEnabled);
+  const shadowOn = !!(lighting && lighting.shadows);
   const maxLights = Math.max(1, (lighting && lighting.maxLights) | 0 || 1);
   const castLights = shadowOn
     ? Math.max(1, (lighting.maxShadowCastingLights | 0) || maxLights)
@@ -184,7 +202,8 @@ export function gpuQueueCaps(maxSprites, lighting, indexedSprites = false) {
     maxGbuf: lightsOn ? sprites : 0,
     indexedSprites: !!indexedSprites,
     // E-514: an indexed frame's lists of the statics rows that changed.
-    maxIndexedUpdates: indexedSprites ? gpuIndexedUpdateRows(sprites) : 0,
+    maxIndexedUpdates: keyedPack ? sprites : indexedSprites ? gpuIndexedUpdateRows(sprites) : 0,
+    keyedPack: !!keyedPack,
   };
 }
 

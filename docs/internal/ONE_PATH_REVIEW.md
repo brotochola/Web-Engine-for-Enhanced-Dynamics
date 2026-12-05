@@ -1,7 +1,7 @@
 # DX-ONEPATH — clean up multiple paths and multiple ways to do the same thing, review each
 
-Filed 2026-11-30 at the owner's request. Nothing reviewed or measured yet: this note holds what was known when it was
-filed, from the DX-GPUANIM work, so the review starts from it. Each path below gets reviewed on its own: who uses it,
+Filed 2026-11-30 at the owner's request. The sprites were measured on 2026-12-01 ("Sprites: keyed as the default"
+below); the rest holds what was known when it was filed, from the DX-GPUANIM work. Each path below gets reviewed on its own: who uses it,
 whether it is still faster anywhere, what deleting it takes. Removing a config key or value is an API change: the
 owner's OK before the merge.
 
@@ -50,25 +50,394 @@ Not counted in lines yet. The non-keyed paths are about half of the pack kernel 
 
 ## Other doubles seen in passing (unverified: check each)
 
-- Pre-render keeps a JS persist path (`_type0PersistHit`, `_writeType0PosesOnly`) beside the kernel's
-  (`persist_frame`); the tests compare them.
+- ~~Pre-render keeps a JS persist path (`_type0PersistHit`, `_writeType0PosesOnly`) beside the kernel's
+  (`persist_frame`)~~ (checked 2026-12-05: gone from src since E-112 / close-out group B; a miss runs the kernel's full
+  emit, a column outside the memory draws the queue empty. They live on only in tests/reference/preRenderEmitJs.mjs,
+  the kernel's oracle in preRenderEmitWasm.test.js and the emit microbenches: kept.)
 - Sun and lamp frames: the kernel's `keyed_sun_frame` and a JS path (`applySunFramesFor`, `applyLampFramesInto`) that
-  rewrites the frames it leaves.
+  rewrites the frames it leaves. **Checked 2026-12-05: not a double.** The kernel lists on purpose the rows it cannot
+  decide and the JS writes those (`_finishKeyedSunFrames`, `finishFullSunFrames`, `_applyLampFrames`), all reachable in
+  a loaded scene: a non-fixed directional caster on a contact sheet (N-297), a sheet with no usable table
+  (KEYED_SUN_DEFER, a non-uniform table, a direction past the table), a NaN scale, a lamp ray within LAMP_TURN_MARGIN of
+  a border (gpuPack.c, left to lampFrameFor's arctangent: ordinary play), a sheet with no lamp geometry or a direction
+  not yet drawn, and a full list; the whole pass with no kernel pack or with `_shadowFramesOn`. Moving those cases into
+  the kernel goes with step 2's last item (the sun's remaining CPU reasons); the JS is also the oracle of
+  castFramesParity and lampFrameKinds.
 - `tests/reference/preRenderEmitJs.mjs`: a JS reference of the emit kept in step with the kernel (a test oracle, may
   be worth keeping).
 - Adobe Animate's `AdobeAsset` directory and `preRender.adobeTablesMB`: DX-GPUANIM phase 5 replaces them with clip
   tables if nothing else needs them.
 - WebGL and WebGPU sides of every GPU path: necessary, not a double.
 
-## A first proposal (to review, not decided)
+## Sprites: keyed as the default (2026-12-01, branch `dx/onepath-sprites`)
 
-1. Measure keyed frames as the default on the scoreboard scenes (`npm run bench:scoreboard`), still-camera and small
-   scenes first. If none is 3 % or more worse, keyed becomes the only sprite path.
-2. Delete the pre-render pack (`packGpuSprites`), indexed frames without keys, the plain pack, and the slower of the
-   keyed pose forms.
-3. Shrink split frames to the least fallback, or remove them by fixing why keyed frames fall back (the 30 s pause, the
-   declined frames, custom layers and render targets).
-4. Then the other doubles, one by one.
+- **bc792b2e** makes keyed frames the default (`packGpuSprites` and `sortSprites` 'pixi'; the sorter follows the pack
+  when a scene names none). Scenes that named neither (most demos) now draw keyed.
+- **The inventory** (a Sonnet read, the gist): the Pixi entity batch draws keyed when `keyedSpritesEnabled`, else split
+  (plain entity rows are refused). Custom and render-target layers were never keyed (their emit has no keys; plain rows,
+  `pack_sprites_general`). Keyed leaves for: the loss check (`updates·64 + texUpdates·12 > instances·40` 10 frames: a
+  1 800-frame pause, `FULL`, so roots expand on the CPU and statics go full); a miss, a declined pack or a frame not by
+  row (`_keepKeyedFrame` with roots; no production trigger of a miss was found); the first frames of piece roots (until
+  `PIECES` matches and, with shadows, `LIVE`); `keyedPosesByRow: false`; keyless rows. Deleting the non-keyed paths
+  removes about 650 lines (pre-render pack and painter), 280 (split), 360 (indexed without keys), 250 (the pose-stream
+  keyed form), the CPU piece expansion (`adobe_root`'s loop, `pack_piece_casters`, the handshake's back-off, the presort)
+  and about 2 500 test lines; gpuPack.c's exports 5-11, 12, 13, 16, 20, 23 (and 1, 3, 27 once custom and render-target
+  layers are keyed) of its 28.
+- **A keyed bug found on the way** (the E-557 test with the 'pixi' pack): under E-312's skip, a persist frame could mark
+  a row whose statics its buffer never wrote (a sprite whose `.normals`/`.surface`/`.unshaded` changed in a quiet
+  stretch, or a setter racing the walk): the sprite drew with alpha 0 and scale 0, or another sprite's statics, until
+  its next real change. Fixed in `persist_walk` (the row it marks gets its statics written first).
 
-A cheap first step: an inventory (which scenes and options use each path, who falls back to split and why, the lines
-each deletion removes), read by a Sonnet agent.
+### Measured: keyed against pre-render's pack, case by case
+
+One build (a6705d10), A = `?pack=preRender`, B = keyed; runPredatorAbab, 2 pairs a case, 5 s warm-up and 6 s windows,
+STEP_MS − WAIT_MS medians (ms). keyedPackStressScene, 150 000 sprites unless named; lpcCrowdScene for the pieces. GTX
+1650 = the installed Chrome, Radeon = Playwright's Chromium. The GTX's typical, still, churn and ysort rows are re-runs
+(the first ones overlapped a wasm build and the owner's exports).
+
+| case | GTX pre-render | GTX Pixi | Radeon pre-render | Radeon Pixi |
+|---|---|---|---|---|
+| typical (25 % move, 1 % change tint) | 6.88 → 5.71 (−17 %) | 2.18 → 2.10 (−4 %) | 7.95 → 5.72 (−28 %) | 2.28 → 2.13 (−6 %) |
+| still (nothing changes) | 3.12 → 2.83 (−10 %) | 0.73 → **1.87** | 3.11 → 2.94 (−5 %) | 0.66 → **1.99** |
+| churn (half change tint every frame) | 7.30 → 6.09 (−17 %) | 2.23 → **4.38** | 7.97 → 7.73 (−3 %) | 2.69 → **5.62** |
+| ysort | 12.36 → 6.56 (−47 %) | 1.19 → **4.58** | 12.78 → 6.83 (−47 %) | 1.28 → **5.02** |
+| pan (the camera circles, ~23 600 rows in view) | 3.24 → 3.09 | 0.60 → 0.61 | 3.31 → 3.45 | 0.60 → 0.65 |
+| lit (60 000, sun shadows, G-buffer) | 6.49 → 3.84 (−41 %) | 2.38 → 1.61 (−32 %) | 7.91 → 3.83 (−51 %) | 3.38 → 1.62 (−51 %) |
+| pieces (lpcCrowd 20 000; queue 118 544 → 20 000 rows) | 5.60 → 2.57 (−54 %) | 1.77 → 1.58 (−11 %) | 5.59 → 2.50 (−55 %) | 1.76 → 1.60 (−9 %) |
+
+Lit on the Radeon also went from 44.5 to 60 drawn fps. GPU, one run a side (a first reading; the GTX's clock moved
+between sides, so its rows are ms × median MHz):
+
+| case | GTX WebGL | GTX WebGPU | Radeon WebGL | Radeon WebGPU |
+|---|---|---|---|---|
+| typical | −33 % (2.99 ms @ 855 MHz → 4.59 @ 375) | +12 % | 6.85 → 5.54 ms (−19 %) | 5.97 → 5.10 (−15 %) |
+| churn | +23 % | +18 % | 6.03 → 7.96 (+32 %) | 5.80 → 5.97 (+3 %) |
+| lit | −22 % | −11 % | 11.20 → 7.41 (−34 %) | 7.18 → 6.99 (−3 %) |
+
+Uploads a frame (typical): 8.8 MB → 1.3 MB of buffers and 2.4 MB of texture on WebGL (the pose texture: every row's
+pose, every frame).
+
+**Reading.** The frame's slowest worker drops or ties in every case on both GPUs. What keyed costs is where the work
+goes: the pack and the painter move to Pixi's thread, so Pixi reads +1.1 to +1.3 ms in a still scene (every row's pose
+packed and uploaded though nothing moved), +2.2 to +2.9 ms when half the rows change (75 000 statics scattered a
+frame) and +3.4 to +3.7 ms with y-sort (Pixi's painter); and churn costs the GPU 18 to 32 % more. Those three are
+fixed inside keyed before anything is deleted.
+
+### The plan (the owner said yes to this order, 2026-12-01)
+
+**The owner's rule for knobs (2026-12-01):** a knob that chooses *who runs* the same code is good (one wasm kernel,
+imported by pre-render or by Pixi: a dev whose Pixi is busy with shaders moves the pack or the sort to pre-render); a
+knob that chooses a slower or older *format* goes. `packGpuSprites` and `sortSprites` stay as worker choices, both
+producing keyed frames from one kernel; the defaults stay on Pixi (after keyed, pre-render is still the slowest worker
+in every case: ysort 6.56 against 4.58 ms, churn 6.09 against 4.38, still 2.83 against 1.87, GTX).
+The newcomer's review of every rendering knob: RENDER_KNOBS_REVIEW.md#DX-ONEPATH.
+
+0. **Quick cleanups** (RENDER_KNOBS_REVIEW.md, items 1-4): the format and diagnostic switches, dead keys, aliases and
+   renames; then `preRender.adobeTablesMB` sized from the compiled assets (today's 4 MB holds about 7 `.lpc`
+   characters and the rest silently do not draw), and the capacity knobs that can size themselves.
+
+1. **Keyed with no worse case** (internal, no API change):
+   - still: a frame whose rows and poses are the frame before's reuses Pixi's last pack and upload, and only moved
+     poses go up (the poses keyed like the statics);
+   - churn: past the share of changed rows where the scatter costs more, the statics table is rewritten by key range
+     (one contiguous upload) instead of scattered: still keyed, no CPU fallback;
+   - one keyed kernel either worker runs: `packGpuSprites` and `sortSprites` choose the worker (the packer must know what
+     the GPU holds: Pixi's DRAWN/SINCE handshake already tells pre-render), defaults on Pixi;
+   - keyed never falls to split frames silently: count glow rows from the LightEmitter pool, ask the GPU its limits
+     (maxStorageBufferBindingSize, MAX_TEXTURE_SIZE), and an overflow is a load error.
+2. **The CPU's remaining reasons, inside keyed:**
+   - custom and render-target layers: their rows carry their entity's key and read the same statics table (a by-row
+     batch per layer, screen space for render targets; the 'add' glow batch the same);
+   - the loss check's 30 s pause goes (step 1's dense rewrite answers many changes);
+   - `FULL`, a miss or a declined pack: Pixi keeps the frame before and asks for an all-marked keyed frame (every
+     row's statics with its key), never a split frame or expanded roots; a declined pack warns and grows at the next
+     resize;
+   - first frames: Pixi registers the piece clips and the keyed casters at load, before the first frame; until then
+     pre-render holds roots back instead of expanding them.
+3. **Delete**, one commit a path: the pre-render pack and painter, split frames, indexed frames without keys, the
+   pose-stream keyed form, plain sprite rows (after 2's layers), the CPU piece expansion (with it the CPU path's
+   G-buffer item of DX-GPUANIM phase 6), their tests and kernel exports.
+4. **API (the owner's OK at the merge):** `renderer.indexedSprites` and `renderer.keyedPosesByRow` go;
+   `packGpuSprites` and `sortSprites` stay as worker choices (above). Load errors (owner, 2026-12-01): more than 255 layers
+   in a frame (a clip frame's piece layers; the scene's own layers stop at `Layer.MAX_LAYERS`, 16, also a load error
+   since step 1 — the owner: "255 of anything is more than enough"), more than 32 768 piece clips, an entity with both a sprite and a piece character (a child GameObject
+   instead); at most 1 048 575 entities (keyed statics hold entities + queue rows: 2.8 M on WebGPU, 4.2 M on WebGL).
+5. **A big cast** (lpcCrowdScene `?variety=N`, R-2221, 2026-12-01): 20 000 characters of 38 kinds draw at 60 fps on both
+   GPUs. The walls, in order: `adobeTablesMB` (about 7 kinds; sized by itself since step 0), a 4096 atlas (about 20), 255
+   sheet ids (about 34: an `.lpc` registers about 7.6, 6.6 of them the bigAtlas's chunk sheets), the 16-bit global frame
+   id (about 38: an `.lpc` brings about 1 700 piece frames; past 65 535 it is a load error since step 1, no longer a
+   silent wrap). By pixels alone (maps shared): about 80 kinds in an 8192 atlas, about 320 in 16384 (about 1.4 GiB of
+   VRAM with mips; WebGL takes 16384 on both GPUs, WebGPU since step 1 asks `maxTextureDimension2D`). Unbaked, packing
+   is the start-up's wall (78 of 86 s at 38 kinds; lpcCrowdScene `?baked=1` loads in about 8 s).
+   **The owner's decision (2026-12-01): do both, after the steps above:**
+   - **one sheet id per `.lpc`**: the bigAtlas's chunks are not registered as sheets of their own; the sheet id stays 8
+     bits (255 sheets then hold about 250 kinds);
+   - **wider frame ids**: the global frame id grows past 16 bits (the four places: `pieceTextureId` Uint16Array, the
+     piece-layer word's bits 0-15, preRenderEmit's `ptex`, the keyed codes in gpuQueueLayout; and the sprites' texture
+     ids, which share the 65 535 error), so the atlas's size is the only wall left.
+   - **DX-ATLASDEDUP** (ATLAS_DEDUP_PLAN.md#DX-ATLASDEDUP: identical pictures packed once, no id changes) joins this step
+     (owner, 2026-12-01): `.lpc` characters made with the generator share bodies, heads and many pieces, so it may be
+     the biggest lever on kinds per atlas. First count the repeats over the `.lpc` fixtures.
+   - **Pages by size, only if they pay** (owner, 2026-12-01): one atlas per scene while it fits, as now; never a page
+     per character; past a maximum size, pages made automatically (bigAtlas0, bigAtlas1, …). **The owner said yes
+     (2026-12-01) to this proposal:** one texture array (TEXTURE_2D_ARRAY / `texture_2d_array`, as the decal tiles already use), a page a layer, the
+     frame's page in the frame table, so one bind and one draw as today; always an array (one path) once a GPU
+     measurement on both GPUs shows a one-layer array costs nothing; pages of 8192 by default. It pays on GPUs whose
+     limit is 8192 (WebGPU's guaranteed minimum: about 80 kinds there) and in memory (no 16384² texture half empty).
+   Not wanted: wider sheet ids. Start-up packing time does not matter (games ship a baked bigAtlas).
+6. Then the other doubles above, one by one.
+
+## State at the end of 2026-12-01 (steps 0 and 1, three branches, none merged)
+
+All three branches are committed, their suites green (test:node and test:demos, `# fail 0`), pushed to origin.
+
+- **`dx/onepath-step0`** (off e5d810c6, 31 commits): the knob cleanups (RENDER_KNOBS_REVIEW.md items 1-4 and 6), with
+  the owner's corrections: no backwards compatibility and no fallbacks (RETIRED_CONFIG_KEYS deleted, the G-buffer
+  pass-per-target path deleted, removed values throw at load), `preRender.skipCull` kept as an override (null =
+  automatic: skip while the unturned camera's cull box holds the world; true/false force), the inline
+  `{ webgl, webgpu }` shader map kept. **The owner OK'd the key list (2026-12-01: "sí a todo"),
+  maxLights's proposal below included**: step0 and step1d may merge once their suites run green on the merged tree. Decided by the owner (2026-12-01):
+  `sun.shadowAngleOffset` stays continuous, in degrees like every other angle (default 180; not `hemisphere`, since the
+  light bench and checkScene turn it freely): to do on step0. Decided too, to do on step0: `lighting.maxLights` counts the lights visible in
+  one frame, not the scene's; today any value up to the light-data texture's width (one column a light: 8192 or 16384)
+  works, and what grows with it is memory (the wall rows, maxLights × maxPolygonVertices: about 11 MB at bichosScene's
+  3 748), not per-frame work (the loops walk live lights). So: automatic = LightEmitter pool + maxFlashes
+  with no cap but the GPU's texture, the key an override to save memory (the 256 cap proposed first was wrong: the owner
+  wants no hard limit that stops a test of the most lights).
+- **`dx/onepath-step1d`** (off step0's tip, 8 commits): keyed never falls to split frames because of capacity. Glow rows
+  counted from the LightEmitter classes (Predator's queue 143 346 → 103 245 rows); the keyed statics capacity from the
+  GPU's real limits, read only when a scene passes the portable ones (2 795 520 rows WebGPU, 4 194 304 WebGL); past
+  them a load error; WebGPU asks `maxTextureDimension2D`; load errors for > 1 048 575 entities, a sprite and a piece
+  character on one class, > 32 768 piece clips, a clip frame of > 255 piece layers, > 16 scene layers
+  (`Layer.MAX_LAYERS`, unchanged), > 65 535 atlas frames (pieces and sprites). No scene of 170 fails at load. Nothing
+  of it has run in a browser yet: the first sitting on it must watch the page's probe and the Pixi worker's check.
+- **`dx/onepath-step1a`** (off e5d810c6, 7 commits): step 1 bullets 1-2 (still and churn). Measured (R-2222):
+  still fixed (keyed Pixi 0.27 / 0.26 ms against pre-render's pack 0.69 /
+  0.67, GTX / Radeon); churn 3.83 / 3.38 against 2.14 / 2.17 (the pack's own work: the worker choice answers it);
+  typical +0.2-0.35 ms from round 2 against round 1 (c7fa9ee5 or 0b8a54eb: find which); pan +0.1-0.15 ms against A.
+  Round 2 (0b8a54eb, c7fa9ee5) has not had a fresh review yet.
+
+## State on 2026-12-02 (merged)
+
+- **Merged into dx/onepath-sprites** (9d57628e, 89b6eb54, fd799cb6): step0 with `sun.shadowAngleOffset` in degrees
+  (default 180, 5d26e557), step1d and step1a; test:node 3 970 / 0, test:demos 156 / 0 on the merged tree. The version
+  went back past the highest after step1a's merge took its older number (a0b9a595).
+- **A keyed bug fixed on the way** (R-2223, f2fb6565): under K_SKIP the emit left an unmarked row's scale and alpha
+  unwritten, and two per-row passes read them by queue row (casters_keyed_scan's mirror sign, opaque_keyed_rows): a
+  mirrored tree's sun shadow flipped every other frame in Predator `?light3d=1`. Not ported to main yet (main has the
+  same code); its cost (3 stores a sprite row) not measured yet.
+- **Not done yet:** `maxLights` automatic (moved after the merge: its cap is the GPU's texture, which step1d's
+  gpuLimits.js asks); the fresh review of step1a's round 2 (an agent stalled after 10 min: start it again, read-only,
+  `git show` of 0b8a54eb and c7fa9ee5); the first sitting on the merged tree.
+
+**Next, in order:**
+1. `lighting.maxLights` automatic on dx/onepath-sprites: LightEmitter pools + maxFlashes, capped only by the GPU's
+   light-data texture (gpuLimits.js asks past the portable side), the key an override to save memory.
+2. The first sitting on the merged tree, watching step1d's load checks in a real browser (the page's probe, Pixi's
+   check): R-2220's cases on both GPUs, every console warning read; pre-render's STEP_MS against fd799cb6 for R-2223's
+   cost.
+3. A fresh review of step1a's round 2 (the SAME chain is correctness-sensitive), a film of a moving keyed scene on both
+   backends, and a trace of typical to find round 2's +0.2-0.35 ms; pan's +0.1 ms.
+4. Step 1's third bullet: one keyed kernel, run by pre-render or Pixi as `packGpuSprites` / `sortSprites` choose
+   (defaults Pixi), on top of step1a (it touches the same files: never in parallel with step1a's fixes). Measure: the
+   same sitting with A = `?pack=preRender` now meaning pre-render running the keyed kernel.
+5. Steps 2-6 as above; step 5 with DX-ATLASDEDUP and the pages question.
+Measuring tools for these sittings: one build a side pair with `--vs <branch> --full-rev --pool --pairs 2` (the runner
+refuses a branch whose scenes differ from the working tree without `--full-rev`); keyedPackStressScene's queries as in
+R-2220 (typical `n=150000`, still `&moving=0&churn=0`, churn `&churn=0.5`, ysort `&ysort=1`, pan `&pan=1`, lit
+`n=60000&shadows=1&gbuf=1`), pieces `lpcCrowdScene characters=20000&zoom=0.05`. Pictures: dxCaptureScene with
+compareCaptures `--gbuf` (keyedPackStressScene's draw order of overlapping sprites changes between runs).
+
+## State on 2026-12-02 (afternoon)
+
+- **`lighting.maxLights` automatic** (a1816a0c): null (the default) is every light the scene holds (its LightEmitter
+  classes' pools, the Flash pool among them), capped by the GPU's largest texture side (`textureSideMax`: the GPU's own
+  when asked, else 4096 WebGL / 8192 WebGPU); `gpuLimitsForScene` (was `gpuLimitsForRows`) also asks the GPU when the
+  lights pass the portable side; a number stays as a memory override, wider than the texture a load error. The light
+  tiles' grid is laid out for the lights the frames draw (the most so far, a power of two, 32 at least), not maxLights.
+  The 12 demos that set it left it automatic (1c18fb9e): bichos 100 → 3 748, Predator 1 280 → 3 524, buenosAires
+  1 024 → 16 384 (42 516 lights, the GPU's side).
+- **Two bugs found on the way:** the visible lights' ids were a Uint16 list (a light past entity 65 535 lit from another
+  entity's place; Uint32 since 714f3b56); a full Flash pool's warning said to raise `[Flash, N]` in static entities, but
+  `lighting.maxFlashes` sizes it (classes name their key as `static poolSizeKey`).
+- **The first sitting on the merged tree** (12:09-12:25, HEAD fce2478f against fd799cb6; record R-2224): step1d's load
+  checks in a real browser, keyedFramesProbe on both GPUs (`--channel chrome` added: the GTX), R-2220's seven cases plus
+  buenosAires (WebGL, WebGPU) and Predator: every sample keyed, no split frame, no load error, no warning from the
+  engine's limits; buenosAires 16 384 with the GPU asked on both backends, Predator 3 524. R-2223's cost (3 stores a
+  keyed row) on pre-render, two pairs a GPU read as four samples of the same CPU work: typical +1.0, −1.3, +1.2, +6.8 %,
+  still +4.6, +4.8, −9.0, −1.3 %: about +1-2 %, inside two pairs' noise; the fix stays (correctness).
+- **Step1a round 2's fresh review** (0b8a54eb, c7fa9ee5, read-only): no wrong picture found; the SAME chain, the
+  frame parity, what clears the held mask, the stale merge's bounds and the kept frames' shared regions checked end to
+  end. Gaps in the tests: preRenderKeyedSame.test.js sets `_collectSame` by hand on the JS collect (production needs the
+  kernel collect), no sprite moves, DRAWN always the last frame; instancedSpriteKeyedStill.test.js never skips a queue
+  frame nor pauses, FULLs or declines before a SAME frame. To add when those files are next touched.
+- **Round 2's typical +0.2-0.35 ms and pan's +0.1 ms: noted, not chased** (owner, 2026-12-02: still below pre-render's
+  pack). The review's suspects, most likely first: C1 `_posesShifted` latches after one half-changed diff and only a
+  kept-stream diff clears it, so a typical frame takes and uploads every pose quad (instancedSpriteBatch.js
+  `_commitPoseRows`, gpuPack.c `keyed_pose_take`); C2 on WebGL the pose scatter is judged against whole texture rows,
+  so more frames scatter records; C3 `_staticsRecordHint` (a dense frame's span / 8) outlives kept frames and forces a
+  frame of sparse sends dense over its key span; C4 on WebGPU the exact key span sends more frames dense.
+
+**Step 1(c), the design built** (the owner chose the simple scope, 2026-12-02; 38e92298, 16d1c51a): with
+`packGpuSprites: 'preRender'` pre-render runs the keyed kernel's _all forms (gpuPack.c `sendAll`: no held words, no
+compare) into the frame's GPU queue buffer (GPU_FLAG_KEYED): the instance stream (row words or poses), the slots, the
+G-buffer words, and as updates (room for one a row) every row the emit marked since the queue frame Pixi last drew keyed
+(DRAWN, read into SINCE) and every keyless row. Pixi skips its pack and uploads (InstancedSpriteBatch.commitKeyed): the
+stream, the statics scattered, every row's pose. The marks are cumulative since DRAWN, so a queue frame Pixi skips and a
+value changed and changed back across frames in flight end right by construction: no handshake change, no CONSUMED word.
+Given up in this mode: dense statics, the pose diff and SAME frames; there is no loss-check pause and no FULL (no split
+frame to fall to; a declined pack draws that frame split). The keyed header's FORM says how Pixi's batch draws, and a
+batch made stores DRAWN 0. Pictures 0 texels (dxCaptureScene `--gbuf`, GTX WebGL and WebGPU, Radeon WebGL). Measured
+(R-2225, STEP_MS − WAIT_MS, A = `?pack=preRender` against B = Pixi's pack, two pairs, GTX / Radeon): churn Pixi 2.36
+against 3.49 / 4.83 against 3.69, pre-render 8.15 against 6.30 / 10.02 against 7.89; typical Pixi 1.36 against 1.66 /
+1.45 against 1.55, pre-render 6.84 against 6.01 / 6.83 against 5.96; still Pixi 1.45 against 0.26 / 1.66 against 0.28,
+pre-render 3.17 against 2.83 / 3.17 against 2.81. So the knob moves the pack's work to pre-render (+0.35 to +2.1 ms) and
+frees Pixi in churn on the GTX, but costs Pixi in still (whole poses, no SAME) and in the Radeon's churn (75 000
+scattered records a frame against Pixi mode's dense rewrite; not traced).
+The exact design (held tables in pre-render, so this mode keeps the pose diff, dense statics and SAME frames) is E-592
+(pre-render's keyed pack, exact), filed for when a game uses `packGpuSprites: 'preRender'` and these costs show.
+
+**Next, in order:**
+1. A film of a moving keyed scene on both backends (filmScene.mjs, WebGL and WebGPU, `--query-a pack=preRender` against
+   keyed), now with pre-render running the keyed kernel.
+2. Steps 2-6 as in the plan (step 3 deletes pre-render's split and indexed pack; its declined-frame fallback to split goes
+   with it).
+
+## Step 2, first bullet: the layers and the glows keyed (2026-12-02 evening, branch `dx/onepath-layers`)
+
+**As built.** One statics table, one set of held words and one DRAWN/SINCE for every keyed batch Pixi draws in a frame
+(the custom layers' queues swap with the entities queue's, `consumeNextRenderQueue`: one pre-render frame feeds them all).
+`InstancedSpriteBatch` `keyShare` makes a batch a follower of the entity batch: it binds the owner's statics texture as it
+binds the atlas, packs against the owner's held words and pack scratch (Pixi packs one batch at a time; the update
+regions are sized for the largest batch, `pixiKeyUpdateRows`), commits its sends through the owner's
+`_commitKeyedStatics` (scattered or dense, the statics' CPU copy too) and reads the owner's header (SINCE), never
+writing it: the owner's DRAWN covers every queue. Its own: the instance stream, the slots, the marks' use of the scratch,
+and (a layer) its pose texture. A key's statics are the same bytes from every batch (the G-buffer slot word from the
+owner's columns, `keyShare.gbufFlags`), so a sprite in two queues is sent once and one that hops between them needs no
+mark. A decline the follower cannot get from its own options (an engine bug) draws split and has the owner forget its
+keyed frames (`_forgetKeyedFrames`: DRAWN 0, every row marked again).
+- **Layers:** the layout gives each custom layer a slot range for its keyless rows past the entities' queue slots
+  (`emit.customLayers[k].keyBase`; keyRows grows by the layers' maxItems and the load error counts them). Pre-render keys
+  a keyed layer's emit (`source.keyedLayer`) with the entities queue's frames (`_layerKeyFrames` sets them when the
+  entities queue was empty), never K_SKIP (a split frame reads the layer's statics) and never piece roots left to the
+  GPU (a layer's roots expand on the CPU, keyless). Why `keyed = b.keyed && source.persist` needed persist: nothing in
+  Pixi read a layer's keys, and with K_SKIP a layer's plain rows would have read unwritten statics; marking with the
+  entities' change frames from a queue Pixi draws plain would lose changes (an entity leaving the layer). A hidden keyed
+  layer is not emitted (its marks wait in the change frames; N-238 marks its rows as it shows again); Pixi still packs a
+  hidden layer's rows if a frame it reads holds some. Pixi packs the layers in both pack modes; following pre-render's
+  keyed frames (`packGpuSprites: 'preRender'`, no held words) a layer sends every marked and keyless row (`sendAll`).
+- **Render-target layers:** world-space keyed rows drawn into the target through the camera's transform at the layer's
+  resolution (`customLayers.js _rtCameraMatrix`, the MESH layers' `renderFillToRt` matrix); the keyed programs are
+  unchanged (pixel snap rounds through the transform, tiling reads world space). The screen pack had no reason beyond
+  the camera: `pack_general`'s screen form is the affine transform in doubles.
+- **Glows ('add'):** in pixi pack mode, the entities batch keyed by queue row, the glow batch is a follower with
+  `tail` (its keyless slots at the end of the entities' slot range, which the entities' list never reaches in the same
+  frame: no extra table rows) and `poses` (the entities' pose texture: the same queue; a frame whose entities batch took
+  none has it take them; a frame the entities batch kept from before keeps the glows' too). The lightGlows target's
+  bounds read a keyed frame's terms from the queue's columns (`glowLayer.js _keyedGlowRows`). Pre-render pack mode keeps
+  pre-render's 15-float glow rows.
+
+**Pictures** (compareCaptures `--vs 28d9937e`, GTX 1650, WebGL / WebGPU; D:/tmp/films/onepath/step2-captures):
+customLayerStressScene's world layer 0 / 0 of 921 600 px; `?rt=1` 347 / 371 px by at most 2/255; `?rt=1&turn=20&zoom=1.3`
+674 / 661 px, at most 41/255 (edge pixels of the half-size target: the GPU's float camera transform against the pack's
+double puts a pixel centre a hair from an edge on the other side); dxCaptureScene `?deco=1` and `?deco=1&decoLook=1`
+0 / 0; glowStressScene `?glowMode=add&drift=0&lamps=600` 0 / 0. keyedFramesProbe: every layer and the glows keyed, by
+queue row, on both backends. Film (filmScene `--jumps`, customLayerStressScene
+`?rt=1&move=0.3&churn=0.02&hop=0.1&turn=10`, 8 s, 28d9937e left, this tree right): WebGL 479 / 479 frames, 0 / 0
+one-frame jumps; WebGPU 480 / 478 frames, 0 / 0 (D:/tmp/films/onepath/step2-layers-webgl.mp4, -webgpu.mp4).
+
+**What step 3 can delete now:** in a default scene (Pixi's pack, keyed) no batch draws 15-float sprite rows. Left on
+them: pre-render pack mode's glow rows (pre-render's pack, `includeType` 3), and scenes without keyed frames
+(`renderer.indexedSprites: false`, which step 4 removes). With those two, `pack_sprites`, `pack_sprites_scatter` and
+`pack_sprites_general` (and its screen form, `setTargetSpace`, the screen `uTileWorld`) go. Still split, not plain: a
+follower's or the owner's declined frame (`packSplitRowsWasm`), which step 2's FULL/miss bullet replaces.
+
+**Open:** a scene whose entities queue is empty never moves DRAWN (only the entity batch stores it), so its layers' marked
+rows go again every frame until the entities draw (compared with the held words: correct, about today's cost). The glow
+follower relies on the entity batch's `pieceFrameRows === -1` meaning "kept the frame before" and on `_posesFrame`
+(set by `_commitPoseRows`, `_uploadPoseRows`, `_keepSameFrame`): keep both when the miss handling changes.
+
+**Found on the way:** every custom layer's emit cleared `_emitSkippedStatics` (it was set for every queue), so in a scene
+with custom layers `_packGpuSun`'s guard (full sun rows reading statics the entities' emit left unwritten under K_SKIP:
+keep last frame's shadows) never fired; only the entities queue sets it now.
+
+## State on 2026-12-03 (step 2 mostly done, merged on dx/onepath-sprites at 3e05314e)
+
+- **Film of keyed motion** (R-2226): filmScene `--jumps` (14a2599e, 28d9937e) counts one-frame jumps; keyedPackStress
+  (pan) and lpcCrowd, `?pack=preRender` against Pixi's pack, WebGL and WebGPU: no sprite jumps on either side.
+- **The loss check's pause goes** (92e01104): a lossy keyed frame stays keyed.
+- **A miss, a declined pack** (f5f71bf5): the entity batch keeps the frame before (with or without roots, both pack
+  modes) and asks for an all-marked frame (`_keyedHold`: DRAWN 0; frames in flight with SINCE != 0 kept too; an ask
+  that misses again waits 60 frames, doubling to 3 840). No decline is reachable for a scene loaded right (the regions
+  are laid out for the queue): said once by console.warn. **FULL goes** (2304ec61; the keyed header is 12 words).
+- **First frames** (68b0dff5, 30113d99, f06b2ac5): PIECES is stored as the clip table is filled and the keyed casters
+  register at load (`shadowMaps.registerKeyedCasters`, LIVE a registered word; KEYED_CASTERS_LAG goes: it covered split
+  frames and the pause, and kept frames let LIVE go stale); a by-row batch's piece roots are held back (C slot
+  PIECES_HELD) until both are told, never expanded on the CPU; a warning after 120 frames held. Films: the old tree's
+  first 3-4 drawn frames of lpcCrowd `?lit=1` were the CPU-expanded picture; the new one draws the steady picture from
+  its first frame.
+- **The layers and the glows keyed** (merge 3e05314e; section above). Suites on the merged tree: test:node 4 006 / 0,
+  test:demos 156 / 0. Not timed yet.
+- **Found, not chased:** WebGL, lpcCrowd `?lit=1`, frames about 5-16 after the first draw flicker among 3 extra pictures
+  (one differs at every character, two along tile-grid lines), the same on the old tree: lighting start-up? Not on
+  WebGPU. **To port to main:** 7eb5460c (a custom layer's emit cleared the flag the sun's pack reads; main has it).
+
+**Next, in order** (small steps; each closes before the next):
+1. ~~**A follower never draws split**~~ (done, 7782d259): a follower keeps its frame before (marks past the statics,
+   the owner waiting for its all-marked frame, a decline) and asks through the owner's `_keyedMiss`;
+   `_forgetKeyedFrames` went. Split frames are now reached only by batches that are not keyed.
+2. ~~**The glows in pre-render pack mode**~~ (done, a191ab7a; tool 4b037efe): pre-render lists the glow rows' queue rows
+   in its glow region, Pixi's glow follower packs them (`_uploadListedGlow`, `sendAll`); 0 px on both backends. Plain
+   sprite rows are now left only without keyed frames (`renderer.indexedSprites: false`).
+3. ~~**Piece roots on custom layers**~~ (done, 899aadce; tools 1e97cc53, d52e55e1): a keyed layer's emit leaves roots
+   as one row (held back on the same terms), pre-render sums their instances into the keyed header's LAYER_ROOTS0/1, and
+   the layer's follower expands them in the pieces form; 0 px on WebGL, WebGPU and `?pack=preRender`, 0 jumps on film.
+4. **The sun's remaining CPU reasons:** `_casterKindsOn` (sunKind / orient / opacity / baseRadius) and `_shadowFramesOn`
+   (N-188) send full sun rows and, with pieces, expand roots on the CPU; keyed caster rows need those values by key
+   (rarely changing: marks, not every frame; not in every sprite's statics row). The back-off `_pieceCastMissed` has no
+   other trigger once the sprite + piece character load error holds (step1d).
+5. ~~**A sitting on step 2**~~ (done, R-2227; base bf3505f5, hyp a5911fc8, 2 pairs): Predator neutral on the GTX 1650
+   and the Radeon; customLayerStress `?rt=1` Pixi 3.13 -> 1.74 ms (-43 %), pre-render 7.67 -> 7.08; lpcCrowd `?lit=1`
+   pre-render 3.07 -> 2.71, Pixi 2.80 -> 2.60; glowStress `?glowMode=add` a tie for Pixi. **Found, not chased:** logic's
+   STEP_MS rose in both pairs of customLayerStress (2.04 -> 2.48) and lpcCrowd (0.48 -> 0.74) with no logic code in the
+   diff; suspect the regions' new sizes moving the Box2D block's columns. Next check: 3e05314e^ against 3e05314e, one
+   pair each. **Closed (R-2232):** the merge does not move logic (1.73 -> 1.76, 0.52 -> 0.52); customLayerStress's logic
+   reads 1.73 to 2.48 ms from one sitting to the next, so the rise was that spread.
+6. **Step 3**, one commit a path. Keyed is off only with `renderer.indexedSprites: false`, and the pose-stream form only
+   with `keyedPosesByRow: false`: both keys go first (step 4's API change, the owner's OK at the merge to main), then
+   split frames, indexed frames without keys, pre-render's old pack and painter, plain rows (`pack_sprites*`), COMPLETE
+   (written, read by no one), the pose-stream form with the CPU piece expansion (after 3 and 4).
+   **Done so far (2026-12-05):** COMPLETE (397a101b); both keys (428688ba, the owner's OK the same day); pre-render's
+   split, indexed and 15-float sprite packs (ced76744: a keyed frame its kernel declines goes with no rows,
+   GPU_FLAG_KEYED_DECLINED, and Pixi's keyed batch keeps the frame before; pre-render's painter stays, the keyed pack
+   takes its order); the gpuPack kernels that lost their callers with it (indexed scatter, indexed diff, split
+   G-buffer: b7fad8ef, merged db889983; engine.wasm 466 277 -> 455 070 bytes); Pixi's split upload without keys and
+   the opaque pass's pose kind, which drew only those frames (a split batch draws its own keyed frames or its keyed
+   owner's, else nothing, said once; the opaque pass is built from the keyed programs alone, so no pose texture, pose
+   copy step or split opaque programs; the keyed tests check against gpuPackJs.mjs's packSplitRows). Every real scene's
+   entity batch is keyed in both pack modes (sceneSharedBuffers lays out Pixi's rows and keyed regions whenever
+   packGpuSprites is 'pixi' or 'preRender', its only values, and every scene seeds a SpriteRenderer pool), so none of this
+   was reachable outside the tests. Then the split kernel (pack_sprites_split, its scatter, packSplitRowsWasm: 1aca52e6,
+   merged d0734d2e; engine.wasm 455 070 -> 451 963 bytes); opaquePass.js's pose-kind helpers and
+   instancedSpriteOpaqueGpuProgram's split layout (6d4964e1; OPAQUE_POSE_TEXELS is OPAQUE_RECT_TEXELS); the split program
+   on keyed batches (85c5e288: `shader`, its edge, vertex-depth and mark twins, the light passes' plain kinds, the split
+   geometry and the static stream; 44 bytes a sprite less on the CPU and 88 on the GPU for every keyed batch, 11.0 and
+   22.0 MB at 250 000 sprites; the batch's programs start from its own resources, `_makeResources`; a split batch without
+   statics throws). Pictures 0 / 921 600 px on both backends (R-2231).
+   **Pixi's plain sprite upload** (`upload`'s pack for a batch that is not split): no real scene reaches it. The custom
+   layers are keyed followers, the glows too wherever keyed frames are drawn by queue row (init always sets it), and the
+   caster batch commits rows (`commitInstances`, `commitKeyedCasterRows`). Tests still do: harnesses that make custom
+   layers without keyed entities (customLayerPainter, layerBlendSinglePass, pixiGpuPack's batches), and the glow batch in
+   the pose-stream form (the constructor's `_keyedPosesByRow = false`; painterRadixWired's Pixi run). It goes with the
+   pose-stream form, whose harness work is the same: the glow batch a follower only, a sprite layer a follower only, and
+   `_sharedRows`, the batch's `packInstancedRowsWasm` call and pixiWorker's unkeyed glow branch (`_commitPackedBatch` of
+   pre-render's glow rows) with them. pack_sprites* stay: pre-render packs its caster rows and the glow rows of its
+   unlisted split with them.
+   **The AdobeAsset directory stays for now:** a root that does not go as one piece-root row still expands on the CPU
+   from it (an entity that also draws a sprite, a clip past the record's 15 bits, more layers than qPieces counts), and
+   the piece-root path reads its `pad` words (the first global piece clip, the clips' most layers). It goes when
+   DX-GPUANIM covers those roots.
+   **Sitting (R-2232; base a5911fc8, hyp ada85699):** neutral. Predator on the GTX 1650 (pre-render 2.79 -> 2.36, Pixi
+   1.61 -> 1.18) and the Radeon (4 pairs: pre-render 1.84 -> 1.88, noise), customLayerStress, lpcCrowd, glowStress.
+   **Next:** the merge to main (bundles, dist/smoke.html, release notes; the API change approved); then item 4 and the
+   pose-stream form with the plain upload above.

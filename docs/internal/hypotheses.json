@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-01",
+  "updated": "2026-12-05",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -27109,6 +27109,26 @@
       "rank": 1
     },
     {
+      "records": [],
+      "refs": [
+        "ONE_PATH_REVIEW.md#DX-ONEPATH"
+      ],
+      "result": "",
+      "date": "2026-12-02",
+      "id": "E-592",
+      "title": "Pre-render's keyed pack, exact: held tables in pre-render so packGpuSprites='preRender' keeps Pixi mode's pose diff, dense statics and SAME frames",
+      "status": "open",
+      "kind": "speed",
+      "area": "render",
+      "statusText": "Filed 2026-12-02 by the owner. DX-ONEPATH step 1(c) built the simple mode (R-2225): pre-render's keyed pack lists every row marked since Pixi's DRAWN with no held words, and Pixi uploads it: the statics always scattered (no dense rewrite), every row's pose up every frame (no pose diff), no SAME frames. Measured there (R-2225): still, Pixi 1.41-1.49 / 1.64-1.67 ms (GTX / Radeon) against Pixi mode's 0.26-0.27 / 0.27-0.28; churn on the Radeon, Pixi 4.70-4.96 against 3.64-3.73 (75 000 scattered records a frame, not traced). Designs considered: (A) two tables in pre-render, confirmed (the GPU's at DRAWN, moved forward by applying the frames' records up to DRAWN) and sent; a marked row goes when it differs from either; right with skips, re-sends while Pixi lags a frame. (B) Pixi never skips a keyed frame in this mode: it applies every frame's records in order (both pending buffers when it fell behind; today's backpressure already keeps both intact until its release), each buffer carries the frame its records patch (BASE; 0 a full frame), a broken chain asks pre-render for a full frame; pre-render's held = what it sent, dense spans and pose spans snapshotted per queue buffer. The lean was B (no re-sends; about 2 x keyRows x 48 bytes of snapshots).",
+      "next": "When a game uses packGpuSprites='preRender' and these costs show (still: Pixi from about 1.45 / 1.65 ms back toward 0.27 / 0.26; churn: the GPU's scatter against the dense rewrite, unmeasured; typical: about nothing): build B (or A), a day or more, with ONE_PATH_REVIEW.md's step 1(c) notes; measure as R-2225 did.",
+      "aliases": [
+        "exact pre-render keyed pack",
+        "pre-render held tables",
+        "preRender pose diff dense statics"
+      ]
+    },
+    {
       "records": [
         "R-2202"
       ],
@@ -27240,7 +27260,7 @@
     {
       "id": "DX-ONEPATH",
       "title": "Clean up multiple paths and multiple ways to do the same thing, review each",
-      "status": "open",
+      "status": "running",
       "statusText": "filed 2026-11-30 by the owner; nothing reviewed yet",
       "date": "2026-11-30",
       "area": "render",
@@ -27255,7 +27275,18 @@
         "cleanup paths",
         "duplicate paths"
       ],
-      "records": []
+      "records": [
+        "R-2220",
+        "R-2221",
+        "R-2222",
+        "R-2223",
+        "R-2224",
+        "R-2225",
+        "R-2226",
+        "R-2227",
+        "R-2231",
+        "R-2232"
+      ]
     },
     {
       "id": "DX-ATLASDEDUP",
@@ -27275,7 +27306,9 @@
         "duplicate frames",
         "repeated sprites"
       ],
-      "records": []
+      "records": [
+        "R-2230"
+      ]
     },
     {
       "id": "N-483",
@@ -27295,6 +27328,51 @@
       "records": [
         "R-2213"
       ]
+    },
+    {
+      "records": [
+        "R-2228",
+        "R-2229"
+      ],
+      "refs": [],
+      "id": "DX-NOBUILD",
+      "title": "The bundle with no build: one HTML with an inline scene, several classic scripts, ES modules with an import map, or a canvas embedded in a page that is not the game's",
+      "status": "kept",
+      "kind": "dx",
+      "area": "engine",
+      "result": "",
+      "statusText": "Built by the owner on dist_bundles_etc (2026-12-03); reviewed, fixed and merged into dx/onepath-sprites 2026-12-05 (branch dx/bundle-dx)",
+      "next": "Open: an inline scene script runs again in each worker (GameEngine stubbed), so page-only code beside it (the DOM, UI wiring) fails there; a classic scene names its entity files by a text search of the page's scripts (a class declared in two files of names that do not tell them apart gets none). tests/bundle_dist holds one hand-run example per form; none is in a suite yet.",
+      "aliases": [
+        "single html",
+        "inline script",
+        "classic script",
+        "container",
+        "embed"
+      ],
+      "date": "2026-12-05"
+    },
+    {
+      "id": "DX-ONEBUNDLE",
+      "title": "The bundle set: the production ESM and UMD bundles are the same code twice (2 409 KB and 2 406 KB, about 3 KB of wrapper apart) and the debug build has no classic file; choose four full files, two classic files with 2 KB ESM doors, or ESM only",
+      "status": "open",
+      "kind": "dx",
+      "area": "engine",
+      "date": "2026-12-05",
+      "result": "",
+      "statusText": "Talked over with the owner 2026-12-05; nothing built, the owner has not chosen. No single file serves both a classic <script> and import { X } from: a file with export is a syntax error as a classic script, one without gives import no names. The source is never repeated (webpack builds every file from src/): the choice is about size in dist/, in every commit of dist/ and in the npm package, and build time. The debug UMD was dropped under N-172.",
+      "next": "The owner picks one. (A) Four self-contained files (ESM and classic, production and debug): about 10 MB, one more webpack and minify pass, nothing changes for DX-NOBUILD, a classic page gets the debug UI. (B) A classic file per build plus a 2 KB ESM door (import of the classic file, then export default globalThis.WEED and its 125 named exports, the names generated from src/index.js with a test): about 5.1 MB, the door needs the big file beside it; the classic file must assign globalThis.WEED always (Vite and esbuild wrap a UMD as CommonJS, which would write module.exports instead), take globalThis as globalObject (an imported classic file runs strict with this undefined), and in the file mode (--files) get import.meta.url from the door (document.currentScript is null under import). (C) ESM only, about 5.1 MB: the ESM bundle already sets window.WEED, so a page writes <script type=\"module\" src> and its inline scene as type=\"module\" (module scripts run in document order; external classic files can stay with defer); DX-NOBUILD's classic forms (tests/bundle_dist 01, 03, 07) move to modules, require() leaves package.json, the bench and test harnesses that load the UMD move to the ESM. Lean: A if the size does not matter, else C. New file names (weed.min.js, weed.debug.min.js) are an API change: the owner's call.",
+      "refs": [],
+      "aliases": [
+        "bundle formats",
+        "umd esm",
+        "classic bundle",
+        "debug umd",
+        "one bundle",
+        "four bundles",
+        "esm door"
+      ],
+      "records": []
     }
   ],
   "records": [
@@ -47733,6 +47811,157 @@
       "title": "DX-GPUANIM phase 6: the CPU path casts every piece from its root's ground, one caster a character (maps match the GPU path: lpc 0 texels, Adobe 1-6, in height and opacity; lit CPU path pre-render +13 to +21 %, Pixi +77 to +83 %)",
       "verdict": "kept",
       "text": "DX-GPUANIM phase 6, the owner's decision: the CPU path (adobe_root's piece loop: default non-keyed scenes, custom layers, the frames keyed declines) casts as the GPU path does since 570ed8d7: every piece of a character, standing on its root's ground (never a piece's own frame base), one caster per character for the limits, sun and lamps, WebGL and WebGPU. Commits a3f7ba27 (tool: compareCaptures --sun-map, per-channel deltas, --save of the read-back targets) and f6c4db56 (the change).\n\nHow: preRenderEmit.c piece_casters (loops of their own after the piece loop, whose feet-slot tracking is gone): the first row of a casting character gets the ShadowCaster's height, the rest the height negated, every row its offset from the root's position; the caster lists and the stamp take rows of height above 0, so one row a character. gpuPack.c pack_piece_casters (pre-render's full sun rows, in frames whose emit cast pieces): each listed piece on the ground with DX-CASTER's code bit 21 (CAST_CODE_PIECE), its character's other pieces packed after the listed rows (which the stamp does not see), named in the first's tile offsets; a piece whose alpha byte is 0 casts nothing, as the GPU skips such a layer (blue_character keeps 4 135 of 11 084 pieces at alpha 0). spriteIndexed.js spriteShadowRowPieces(Wgsl): the full rows' sun and lamp cards cast such a row with the keyed form's code (PIECE_SUN_GLSL, the lamps' strip); the keyed programs' text unchanged byte for byte. lampMap.js: a lamp's stamp row of a character takes its other pieces' sun rows (expandPieceStampRows).\n\nPictures (compareCaptures, installed Chrome, GTX 1650, lit=1, the CPU path keyed=0 against the GPU path, --sun-map --lamp-map; per channel):\n- lpcCrowdScene: sun and lamp maps identical in height and opacity on WebGL and WebGPU (0 texels); only the caster-id byte differs (sun 88 939 of 529 920, lamps 9 310 / 9 651 of 131 072, max 60): a CPU piece row carries no entity.\n- adobePieceCaptureScene: sun map 2 (WebGL) and 1 (WebGPU) of 494 592 texels differ in height or opacity, lamps' map 5 and 6 of 294 912; keyedCasters=0 (keyed frames, roots on the CPU) the same. Before the alpha-0 rule the hidden pieces cast too (most of the difference: 297 874 sun texels).\n- The canvases still differ on the characters' own pixels: lpc 180 696 to 188 894 of 921 600 (max 108), Adobe 459 238 to 460 925 (max 132). Frames with CPU-expanded roots write no G-buffer words (_writeGbufWords: queue rows are not the collector's): the face map draws nothing and the ids map is 13 112 texels off, the same 13 112 at 6b000fce; with the casters' ids missing too, a character's own shadow paints it there and its pixels shade flat. The floor (the shadows) matches.\n- The CPU path against 6b000fce: lpc 618 135 (WebGL) / 620 683 (WebGPU), Adobe 621 385 / 621 018 pixels. The GPU path (lpc, Adobe on both backends), dxCaptureScene (default; animated=1 hour=22) and particleCaptureScene: 0 pixels on both backends.\n\nCost:\n- preRenderEmitAdobeMicrobench (10 000 willians, no casters, same checksum) against 6b000fce, 8 interleaved pairs: 1.92 -> 1.69 ms an emit (-12 %, 8/8): the piece loop lost its feet-slot tracking.\n- adobePieceCaptureScene lit=1&keyed=0&characters=2000&zoom=0.18, runPredatorAbab --vs 6b000fce --hyp-rev f6c4db56 --fresh, 3 pairs, GTX 1650, STEP_MS - WAIT_MS: pre-render 2.805 -> 3.166 ms (+20.2, +5.1, +18.4 %), Pixi 0.690 -> 1.221 ms (+114, +64, +89 %); casters 2 000 -> 30 339 rows (every piece), the queue 36 237 rows on both. Most of Pixi's is the full caster rows' upload (88 B a row).\n- lpcCrowdScene lit=1&keyed=0&characters=10000&zoom=0.05, the same way: pre-render 4.149 -> 5.021 ms (+17.5, +25.6, +19.8 %), Pixi 0.901 -> 1.650 ms (+88, +83, +78 %); casters 10 000 -> 54 808 rows, the queue 54 808 on both. Drawn 60 fps on both, in both scenes. The CPU path now pays for casting every piece as a full caster row (pre-render's pack, Pixi's upload); the GPU path's root rows do not.\n\nChecked: test:node 3923/3923, test:demos 156/156, buildWasm --check identical, ASan preRenderEmit and gpuPack (a new group for pack_piece_casters). Open: the CPU path's G-buffer in frames with expanded roots (words, face map, ids, and its casters' entity) is the remaining difference from the GPU path's pictures."
+    },
+    {
+      "id": "R-2220",
+      "date": "2026-12-01",
+      "time": "12:42",
+      "timeFrom": "recorded",
+      "title": "Sprites: keyed frames against pre-render's pack, seven stress cases, both GPUs",
+      "verdict": "mixed",
+      "text": "Keyed frames (the default since bc792b2e) against pre-render's pack, case by case, one build (a6705d10: `?pack=preRender`\nis side A), runPredatorAbab 2 pairs, STEP_MS − WAIT_MS medians, GTX 1650 (installed Chrome) / Radeon (Chromium).\nkeyedPackStressScene 150 000 sprites: typical pre-render 6.88 → 5.71 / 7.95 → 5.72, Pixi 2.18 → 2.10 / 2.28 → 2.13;\nstill pre-render −10 % / −5 %, Pixi 0.73 → 1.87 / 0.66 → 1.99; churn (half change tint) pre-render −17 % / −3 %, Pixi\n2.23 → 4.38 / 2.69 → 5.62; ysort pre-render 12.36 → 6.56 / 12.78 → 6.83, Pixi 1.19 → 4.58 / 1.28 → 5.02; pan a tie; lit\n(60 000, sun, G-buffer) pre-render −41 % / −51 %, Pixi −32 % / −51 % (Radeon 44.5 → 60 fps). lpcCrowd 20 000 (pieces):\npre-render −54 % / −55 %, Pixi −11 % / −9 %. GPU (one run a side; GTX as ms × MHz): typical −33 % / +12 % (GTX WebGL /\nWebGPU), −19 % / −15 % (Radeon); churn +23 % / +18 %, +32 % / +3 %; lit −22 % / −11 %, −34 % / −3 %.\nMixed: the slowest worker drops or ties everywhere, but the pack and the painter move to Pixi (still +1.1–1.3 ms, churn\n+2.2–2.9 ms, ysort +3.4–3.7 ms) and churn costs the GPU 18–32 %: those three get fixed inside keyed before the deletion\n(plan: ONE_PATH_REVIEW.md#DX-ONEPATH)."
+    },
+    {
+      "id": "R-2221",
+      "date": "2026-12-01",
+      "time": "13:40",
+      "timeFrom": "recorded",
+      "title": "Many different .lpc characters: the walls are the 16-bit frame id (38 characters), sheet ids (errors from 34) and a 78 s atlas pack; a 16384 atlas works on WebGL on both GPUs, WebGPU's device stops at 8192",
+      "verdict": "answered",
+      "text": "How far a crowd of many different `.lpc` characters goes on this PC. Scene: lpcCrowdScene `?characters=20000&zoom=0.05&variety=V`,\nkeyed frames, `--src`, headed. GTX 1650 = the installed Chrome 158; Radeon integrated = Playwright's Chromium. Sitting:\n2026-12-01 13:13-13:39, on AC power, no other sitting. `?atlas=16384` (f86f45d2) sets the atlas's largest side and adds a\nnever-drawn opaque filler of 16376 × 12784, so the atlas really is 16378 wide and about 16 000 tall. Each `.lpc` adds about\n1 700 one-frame bigAtlas animations (1 386 to 1 705 distinct piece rects plus 40 parts) and 0.55-0.75 M px of pieces.\n\n**The limits, in the order they bite (V = different characters):**\n1. V≈7: the render queue's piece tables (`preRender.adobeTablesMB`, 4 MB by default, 0.53-0.63 MB a character). A config key; the scene raises it.\n2. V≈20: the atlas's default largest side of 4096 (`assets.maxAtlasWidth/Height`). A config key; the scene raises it to 8192.\n3. V≈34: sheet ids. `SpriteSheetRegistry.registerSpritesheetId` stops at 255, because `SpriteRenderer.spritesheetId` and\n   preRenderEmit's [sheet][state] tables are bytes. bigAtlas's animations get a proxy sheet every 256 (ED-74, `bigAtlas@k`),\n   so a character costs about 7.6 ids: its own proxy and 6.6 chunks. At V=38, chunks 217-250 get no id (34 chunks), and every\n   worker logs \"Too many spritesheets\" (102 lines). The characters still draw, because their pieces name global frame ids,\n   not sheets. What is lost is `setSprite` on a bigAtlas animation in a chunk without an id.\n4. V=39: the 16-bit global frame id, the hard wall. V=38 has 251 chunks, so about 64 300 frames; the 39th character passes\n   65 535. `pieceTextureId` is a Uint16Array (adobeAnimCompiler.js finalizeTextureIds). The GPU piece-layer word keeps the\n   texture in bits 0-15 (pieceClipTable.js: alpha in 16-23, form in 24-30, general in 31). preRenderEmit's records keep\n   ptex as u16, and the keyed codes are ±(textureId + 1) ≤ 65 536 (gpuQueueLayout.js). Past 65 535 the id wraps silently:\n   a character draws another's pieces, with no error. Widening it touches both shaders, the C records and the keyed codes,\n   so it was not done here.\n5. Load time is the practical limit before any of these. The atlas worker's MaxRects packing of about 64 000 piece rects\n   took 77.8 s of the 86 s to the first draw at V=38 (8192 bin, several refill passes). With the 16384 filler it took\n   33-47 s (one pass in a well-filled bin). The CPU trace puts 76.7 s of the boot in maxRectsPacker.js: isContainedIn\n   32.7 s, placeRect 11.5, pruneFresh 10.0, splitFreeNode 9.1, insert 8.4. It grows faster than the rect count:\n   V=7 boots in about 7 s.\n6. WebGPU: the device keeps WebGPU's default maxTextureDimension2D of 8192. requestGpuDevice.js asks the adapter's value\n   for 4 limits only, and both adapters offer 16384. With `?atlas=16384` on the GTX, the device is lost: \"Resource Width\n   (16378) exceeds maxTextureDimension2D (8192)\"; main thread 1.2 fps, no first draw marks. The Radeon run reached its\n   first-draw mark. Its device's default is 8192 too, so the atlas texture should fail the same way; its console was\n   not captured, so that is not confirmed. Fix: add 'maxTextureDimension2D' to\n   ADAPTER_LIMITS (one word, not done here).\n7. WebGL takes it. MAX_TEXTURE_SIZE is 16384 on both GPUs, and Chrome's 2D OffscreenCanvas allocates 16384². The 16384\n   atlas builds, uploads and draws on both GPUs. GTX: first draw at 59.9 s, VRAM 527 → 1 929 MiB at the first draw\n   (+1.4 GiB, the 1 GiB texture and its mips), against +0.2 GiB for V=38's normal atlas. Radeon: first draw at 46.7 s,\n   dedicated + shared GPU memory 164 → 1 858 MiB (+1.65 GiB). On the page, the 16384 atlas costs 0.9-1.0 s to draw,\n   1.0-1.9 s to move to the GPU and about 4 s more of filler decode and scan. The GTX has 4 GiB, so the texture fits,\n   but a second one (maps) would take half of it.\n\n**Per worker, STEP_MS − WAIT_MS (ms), single 8 s runs, 60 fps in every run:**\n\n| run | logic | pre-render | renderer | spatial | physics |\n|---|---|---|---|---|---|\n| GTX, V=7 | 0.99 | 2.62 | 1.49 | 0.08 | 0.09 |\n| GTX, V=20 | 2.11 | 2.76 | 1.51 | 0.10 | 0.08 |\n| GTX, V=38 | 1.64 | 2.68 | 1.46 | 0.08 | 0.08 |\n| GTX, V=38, 16384 atlas | 1.61 | 2.62 | 1.49 | 0.09 | 0.09 |\n| Radeon, V=38 | 1.88 | 3.33 | 1.60 | 0.08 | 0.10 |\n\n**GPU per frame (one instanced draw of about 114 000 pieces):** WebGL timer queries, `--gpu-draws`. GTX: 2.58 / 2.26 / 2.37 ms\nat V = 7 / 20 / 38, and 2.21 ms with the 16384 atlas, at a median of 795 / 585 / 360 / 360 MHz (a paced scene, P3).\nRadeon at V=38: 4.49 ms. WebGPU on the GTX at V=38 (8192 atlas): 2.72 ms at 360 MHz.\n\n**Steady state at V=38 (9 s CPU window):** pre-render emit_rows 73 ms/s, Pixi pack_sprites_keyed_rows 18 ms/s and\nreinsert_simd 17 ms/s; the rest is waiting. Heap after a 100 s warm-up: logic and pre-render 0 KB/s, Pixi 3.6 KB/s.\n\n**Verdict:** the variety of characters costs nothing per frame on either GPU or on any worker. 20 000 characters of 38\nkinds run at 60 fps with every worker under 3.4 ms. The walls are on the load side: the 16-bit frame id at 38 characters\n(silent past it), the sheet-id errors from 34, and a boot of 1.5 minutes spent in the packer. The GTX and the Radeon both\ntake a 16384² atlas on WebGL; WebGPU refuses it until the device asks for the adapter's maxTextureDimension2D.\n\n**Next:** (a) WebGPU: ask for maxTextureDimension2D (one word in requestGpuDevice.js). (b) Pack each `.lpc`'s own atlas\npage as one block, offsetting its pieces, instead of repacking about 1 700 rects a character: about 64 000 → 38 rects at\nV=38, so the minute of packing goes. (c) Stop the silent wrap: an error naming the 65 536-frame cap in\nfinalizeTextureIds. (d) Past 38 characters: 32-bit frame ids across the piece-layer word, preRenderEmit's ptex and the\nkeyed codes (both shaders), and no chunk sheets for piece-only animations, or 16-bit sheet ids."
+    },
+    {
+      "id": "R-2222",
+      "date": "2026-12-01",
+      "time": "15:07",
+      "timeFrom": "recorded",
+      "title": "Keyed with no worse case, round 1 and 2 (still fixed: Pixi below pre-render's pack; churn still above; pictures byte for byte)",
+      "verdict": "mixed",
+      "text": "DX-ONEPATH step 1, bullets 1-2 (keyed with no worse case: still and churn), branch dx/onepath-step1a, measured as R-2220\nwas: one build a side pair (`runPredatorAbab --vs <rev> --full-rev --pool --pairs 2`, 5 s warm-up, 6 s windows), A =\n`?pack=preRender`, B = keyed, keyedPackStressScene 150 000 (lit 60 000) and lpcCrowdScene 20 000 (pieces); Pixi's STEP_MS −\nWAIT_MS medians, GTX 1650 (installed Chrome) / Radeon (Playwright's Chromium). Keyed Pixi in R-2220 → round 1 (eff1515f:\nheld pose copy and pose diff, kept instance stream, dense statics past KEYED_SCATTER_COST) → round 2 (c7fa9ee5: pre-render's\nSAME word chains unchanged frames so Pixi skips the pack and the pose diff; records capped after a dense frame, stale rows\nmerged only, a lone mover scattered, a pan's poses taken), against A in the same sitting:\n- still: 1.87 → 1.55 → **0.27** (A 0.69) / 1.99 → 1.42 → **0.26** (A 0.67): Pixi −61 % against pre-render's pack; pre-render\n  unchanged (2.95 / 3.04 against A 3.18 / 3.20).\n- churn: 4.38 → 3.90 → 3.83 (A 2.14) / 5.62 → 3.86 → 3.38 (A 2.17): still +1.2 to +1.7 ms; traces: the pack builds and\n  compares 75 000 statics rows (≈ 2.2 ms GTX), the span's copy and texSubImage2D carry 3.6 MB. Inherent to Pixi packing:\n  step 1's third bullet (the worker a choice) answers it.\n- typical: 2.10 → 1.61 → 1.96 (A 2.17) / 2.13 → 1.85 → 2.08 (A 2.38): round 2 costs typical about 0.2-0.35 ms against\n  round 1 on both GPUs (not yet traced; still below A).\n- pan: 0.61 → 0.69 → 0.71 (A 0.60) / 0.65 → 0.69 → 0.72 (A 0.57): +0.1-0.15 ms against A, unchanged by round 2.\n- lit: −32 % → 1.40 → 1.61 (A 2.29) / −51 % → 1.45 → 1.62 (A 2.69); pieces 1.58 → 1.62 → 1.65 (A 1.77) / 1.60 → 1.60 →\n  1.65 (A 1.73); ysort unchanged (4.8-5.0; the GTX's round-2 ysort read 8.02 with A's pre-render at\n  15.3 against 12.2: outside load in that run, the Radeon's 4.98 matches round 1).\nPictures: dxCaptureScene against e5d810c6, byte for byte with --gbuf, GTX and Radeon, WebGL and WebGPU: round 1 all four\n0 texels (canvas, G-buffer face and ids); round 2 (c7fa9ee5) the same, all four 0 texels. keyedPackStressScene cannot be compared byte for byte:\nan A/A of e5d810c6 differs in 78 % of pixels (the same positions, another draw order of overlapping sprites between runs).\nA review of round 1 (fresh reader) found no correctness bug; its three findings (the pose dense test measured quads, not\nthe rows it uploads; a strict-aliasing read in the stream compare; two fields that became heap doubles) are fixed in round 2.\nNote on R-2221: its GTX WebGL V=38 atlas probes A0 and A1 (16384), ending 13:14:52 and 13:15:58, overlapped about 300 node\ntests of the step-0 agent (13:13-13:15): their yes/no stand, their load times (the GTX's first frame at 59.9 s with 16384)\nmay be inflated; per-worker STEP_MS, GPU per draw and traces ran after 13:19.\nVerdict: still fixed (Pixi below pre-render's pack on both GPUs); churn better but still above A (the worker choice next);\ntypical's round-2 cost and pan's +0.1 ms open.",
+      "commits": [
+        "eff1515f",
+        "c7fa9ee5"
+      ]
+    },
+    {
+      "id": "R-2223",
+      "date": "2026-12-02",
+      "time": "11:50",
+      "timeFrom": "recorded",
+      "title": "Fixed: a mirrored tree's sun shadow flipped every other frame in keyed frames (K_SKIP left the scale a per-row pass reads unwritten)",
+      "verdict": "kept",
+      "text": "**Fixed: a mirrored tree's sun shadow flipped every other frame in keyed frames (f2fb6565).** The owner's report\n(2026-12-01): in Predator `?light3d=1` the trees' shadows \"vibrate\", mirrored trees' most, with the sun moving.\n\n- **Found by film, bisected:** films at the owner's spot (`cam=6394,3332&zoom=1.8`, the demos menu at 1920 wide, the\n  installed Chrome on the GTX 1650, WebGL), a count of pixels that change and come back in three frames. A sunrise with\n  steady fires: 188 one-frame jumps in 1 000 frames; `?packGpuSprites=preRender&sortSprites=preRender` 0; keyed without\n  self-shadow 105; the sun pinned (`hour=7`) 6 (noise); `?posesByRow=0` 18. Ruled out on the way, by a per-frame log in\n  Pixi: the sun map refits (11 in 25 s), keyed against full caster rows (keyed in 1 475 of 1 479 frames), the lamps'\n  tiles, the bonfire's flickering radius (883..1 273 px, past its shadowRange 400).\n- **Cause:** E-312 step 2 (K_SKIP) leaves an unmarked keyed sprite row's alpha, scale, tint and anchor unwritten in the\n  queue, as if only Pixi's statics texture (by key) read them. Two per-row passes read them by queue row:\n  `gpuPack.c casters_keyed_scan` takes a caster's own frame's mirror from the scale's sign (DX-GPUANIM phase 4; the\n  trees, one view each, take their own frame), and `opaque_keyed_rows` takes the opaque rows by alpha and their cover by\n  scale. A queue row holds another sprite from one frame to the next (the y-sort), so those columns held whatever sprite\n  that buffer last put there. The sun's keyed caster rows gave 48 of the 93 trees in view a mirrored frame on the first\n  frame (every row marked) and 0 to 10 after, by buffer.\n- **Fix:** `preRenderEmit.c sprite_row` writes alpha, scale x and scale y on every row; tint and anchor stay unwritten\n  when unmarked. The same film: 188 jumps -> 0, and 48 of 93 trees mirrored in all 1 404 frames. The owner's own film\n  (`cycle.mp4`, three jumps of up to 88 000 px at sunrise): 1 left of 1 700 px at night, near a lamp or a person (not\n  looked into). `preRenderEmitWasm.test.js`: under K_SKIP every row's alpha and scales are the sprite's (fails on the old\n  kernel). test:node 3 970 / 0, test:demos 156 / 0.\n- **Not measured:** the cost, three float stores a sprite row on keyed frames (pre-render's emit): the next keyed sitting\n  reads pre-render's STEP_MS. Main has the same code (K_SKIP and casters_keyed_scan): not ported yet.\n- **Tool:** `tests/bench/stressScenes/flippedTreesSunScene.js` (the bench's trees, half mirrored, a moving sun,\n  `?lamps=N`); it did not show the bug (no y-sort churn: nothing moves, so no row changes hands). Engine trap found there:\n  a scene lit by the sun alone gets no lighting unless some class has a LightEmitter (pixiWorker reads\n  componentData.LightEmitter).",
+      "commits": [
+        "f2fb6565",
+        "13a2aa10"
+      ]
+    },
+    {
+      "id": "R-2224",
+      "date": "2026-12-02",
+      "time": "12:47",
+      "timeFrom": "recorded",
+      "title": "First sitting on the merged tree: step1d's load checks hold in a browser, R-2223 costs under two pairs' noise, maxLights automatic neutral in Predator; restored Predator has no trees",
+      "verdict": "kept",
+      "text": "First sitting on the merged dx/onepath-sprites tree (step0 + step1d + step1a + R-2223's fix + the automatic\nlighting.maxLights), 2026-12-02 12:09-12:39, HEAD fce2478f; GTX 1650 (installed Chrome) and Radeon (Playwright's Chromium).\n\n- **step1d's load checks in a real browser** (keyedFramesProbe, `--channel chrome` added in fce2478f): R-2220's seven\n  cases (keyedPackStressScene typical, typical WebGPU, still, churn, ysort, pan, lit; lpcCrowd 20 000), buenosAiresScene\n  (WebGL, WebGPU) and Predator, both GPUs: every sample keyed, keyPause 0, zeroScale 0, no error, no split frame, no load\n  error, no warning from the engine's limits. Automatic maxLights as expected: buenosAires 16 384 (42 516 lights; the page\n  asked the GPU: maxTextureSize 16 384 on both backends), Predator 3 524, scenes without lights 1. Predator's own budget\n  warnings only (particle pool, a full Flash pool whose hint named static entities: fixed in 337b3eae).\n- **R-2223's cost** (3 stores a keyed row, pre-render's emit), runPredatorAbab A = fd799cb6, B = HEAD, `--full-rev --pool\n  --pairs 2`, pre-render STEP_MS − WAIT_MS (CPU work: the two GPUs are four samples): typical 5.63 → 5.62 / 5.81 → 6.04\n  (pairs +1.0, −1.3, +1.2, +6.8 %); still 2.79 → 2.93 / 3.07 → 2.91 (+4.6, +4.8, −9.0, −1.3 %). About +1-2 %, inside two\n  pairs' noise. Pixi unchanged by these commits (typical +11.5 % GTX / −2.6 % Radeon: noise; nothing in Pixi changed).\n- **Predator guard**: GTX 2 pairs read every worker +29-61 % (physics +115 % in one pair: outside load, no power event);\n  4 pairs again: pre-render 4.61 → 4.89 (+6.5 %, 4/4), physics +8.3 % (3/4, unreachable). A/A (HEAD against HEAD, 4\n  pairs): pre-render −1.3 % (one pair −8.0 %), logic/spatial/physics −9 to −15 % (single pairs to −25 %). f2fb6565 →\n  HEAD (maxLights automatic and the Uint32 light ids alone, 4 pairs): pre-render 4.88 → 4.71 (−4.0 %, 1/4 worse). Radeon\n  2 pairs: pre-render −8.0 %, Pixi −2.5 %. Predator neutral; this machine's Predator noise today is ±8 % a pair on\n  pre-render.\n- **Found: Predator restored from its save has no trees, no lamp posts, and its houses draw as green squares**\n  (`--restore auto`, the ABAB runner's default since E-210; save predator-95d3915aa881, made 12:32 by this tree). The\n  same with pre-render's pack (not keyed); live Predator at 25 s, night, draws them all; texture ids are the same from\n  one load to the next. Every restored Predator sitting compares A and B on the same broken scenery (valid as a pair,\n  not representative of the scene). Investigation filed (agent), cause unknown at the time of writing.\nVerdict: kept. The step1d checks hold in a browser on both GPUs and backends; R-2223's cost is below what two pairs see;\nthe automatic maxLights costs Predator nothing measurable.",
+      "commits": [
+        "a1816a0c",
+        "1c18fb9e",
+        "714f3b56",
+        "fce2478f",
+        "337b3eae"
+      ]
+    },
+    {
+      "id": "R-2225",
+      "date": "2026-12-02",
+      "time": "13:40",
+      "timeFrom": "recorded",
+      "title": "Step 1(c), the simple design: pre-render runs the keyed kernel (no held words), Pixi uploads; churn, typical, still on both GPUs",
+      "verdict": "mixed",
+      "text": "DX-ONEPATH step 1(c), the simple design (owner, 2026-12-02; 38e92298, 16d1c51a): with `packGpuSprites: 'preRender'`\npre-render runs the keyed kernel's _all forms (no held words: every row marked since Pixi's DRAWN and every keyless row\nlisted) into its GPU queue buffers, and Pixi uploads them (statics always scattered, every row's pose, no SAME frames).\nOne build a side (`runPredatorAbab --vs HEAD --full-rev --pool --pairs 2`, 10 s warm-up, 10 s windows), A =\n`?pack=preRender`, B = Pixi's pack (the default), keyedPackStressScene 150 000; STEP_MS − WAIT_MS, both pairs (A / B),\nGTX 1650 (installed Chrome) and Radeon (Playwright's Chromium), 13:30-13:40:\n- churn (`churn=0.5`): Pixi 2.46 / 3.66, 2.26 / 3.33 (GTX: −1.1 ms); 4.70 / 3.64, 4.96 / 3.73 (Radeon: +1.1 ms).\n  Pre-render 8.20 / 6.43, 8.10 / 6.17 (+1.85 ms); 9.93 / 7.56, 10.11 / 8.23 (+2.1 ms).\n- typical: Pixi 1.40 / 1.65, 1.32 / 1.67 (−0.3 ms); 1.47 / 1.53, 1.43 / 1.57 (−0.1 ms). Pre-render 7.14 / 6.40,\n  6.55 / 5.62 (+0.8 ms); 6.93 / 5.94, 6.73 / 5.97 (+0.9 ms).\n- still (`moving=0&churn=0`): Pixi 1.41 / 0.26, 1.49 / 0.27; 1.64 / 0.27, 1.67 / 0.28 (+1.2 / +1.4 ms: every row's\n  pose up every frame, no SAME frame). Pre-render 3.18 / 2.89, 3.16 / 2.78; 3.14 / 2.79, 3.19 / 2.83 (+0.35 ms).\nDrawn 59.7-60.1 fps every run. Old numbers for reference (R-2222): churn Pixi keyed 3.83 / 3.38 against pre-render's old\npack 2.14 / 2.17. Pictures: dxCaptureScene --gbuf, Pixi's pack against ?pack=preRender, 0 texels on the GTX (WebGL,\nWebGPU) and the Radeon (WebGL); keyedFramesProbe: keyed by row, no warning.\nVerdict: mixed; the knob moves the pack's work to pre-render (+0.35 to +2.1 ms there), frees Pixi on the GTX in churn\n(−1.1 ms) and typical, but costs Pixi more in still (whole poses, no SAME) and in the Radeon's churn (75 000 scattered\nrecords a frame against its dense rewrite; not traced). The exact design that keeps those is E-592.",
+      "commits": [
+        "38e92298 16d1c51a"
+      ]
+    },
+    {
+      "id": "R-2226",
+      "date": "2026-12-02",
+      "time": "16:10",
+      "timeFrom": "recorded",
+      "title": "A film of keyed scenes in motion, pre-render's keyed pack against Pixi's, WebGL and WebGPU on the GTX: no one-frame sprite jump on either side (filmScene --jumps)",
+      "verdict": "passed",
+      "text": "Films (filmScene.mjs --jumps, 14a2599e + 28d9937e; 16:00-16:07, installed Chrome = GTX 1650), both sides from d8396aa0\nworktrees, side a `?pack=preRender` (pre-render runs the keyed kernel's _all forms), side b Pixi's keyed pack, 8 s a side,\nD:/tmp/films/onepath/. Jump = a frame whose pixels differ from both neighbours (no neighbour holds that brightness within\n8 px) while the neighbours agree; duplicates the screencast repeats dropped.\n\n| film | fps a / b | frames analysed a / b | jump frames a / b | worst px a / b |\n|---|---|---|---|---|\n| keyedPackStress n=30000 pan=1 churn=0, WebGL | 60.0 / 59.7 | 479 / 477 | 10 / 4 | 821 / 588 |\n| same, WebGPU | 59.8 / 60.0 | 480 / 480 | 3 / 4 | 34 / 33 |\n| lpcCrowd characters=2000 zoom=0.5, WebGL | 60.0 / 59.8 | 480 / 478 | 0 / 0 | 4 / 5 |\n| same, WebGPU | - | 479 / 479 | 0 / 0 | 4 / 4 |\n\nNo sprite drawn in a wrong place, stale or missing for one frame, on either pack or backend. The WebGL pan's large counts\nare whole-view pacing hiccups (the pan's 5 px a frame goes 0 then 10 px: the same view twice, then a double step), about\n5 on side a and 2 on side b in one run each; the 25-34 px frames near the end on both sides and backends are the\ndetector's floor (the strips show nothing). A sensitive pass on lpc (radius 2, min 10 px): 30-48 px on both sides, no\noutlier. Verdict: keyed draws motion right in both packs."
+    },
+    {
+      "id": "R-2227",
+      "date": "2026-12-03",
+      "time": "02:12",
+      "timeFrom": "recorded",
+      "title": "Step 2's sitting: Predator neutral on both GPUs; custom layers' Pixi -43 %, lpcCrowd lit pre-render -11.5 % and Pixi -7 % (2 pairs)",
+      "verdict": "kept",
+      "text": "Step 2's sitting, 2026-12-03 02:02-02:11 (result files' times), runPredatorAbab `--pool --pairs 2`, `--src`, headed;\nbase bf3505f5 (step 2 before any of its commits; for the stress scenes e8077e4d = bf3505f5 with today's\ncustomLayerStressScene and glowStressScene, so both sides run the same scene), hyp a5911fc8 (all of step 2). Medians of\nSTEP_MS_EXACT, base -> hyp, paired delta (each pair's delta). Two pairs: a direction, not the 3 % protocol.\n\nPredator (regression guard), the restore save, both GPUs: NEUTRAL.\n- GTX 1650 (installed Chrome): pre-render 2.04 -> 2.08 (+2.2 %; -5.6, +10.1), Pixi 1.17 -> 1.14 (-3.1 %), physics\n  1.25 -> 1.27, spatial 2.56 -> 2.60, logic 0.80 -> 0.76; 60 fps both.\n- Radeon (Playwright's Chromium): pre-render 2.01 -> 1.98 (-1.2 %), Pixi 1.12 -> 1.11 (-0.9 %), physics 1.21 -> 1.14;\n  logic 0.80 -> 0.86 (+8.2 %; +10.3, +6.2) and particle 0.385 -> 0.412 (+7.0 %; +6.8, +7.2), both pairs worse but no\n  code of theirs changed: noted, not chased.\n\nStress scenes, GTX 1650, load keys equal on both sides:\n- customLayerStressScene `?sprites=20000&rt=1` (a world and a render-target layer): Pixi 3.13 -> 1.74 ms (-43 %; -35.8,\n  -50.3), pre-render 7.67 -> 7.08 (-7.3 %; -1.8, -12.8). The layers' followers draw keyed instead of plain rows.\n- glowStressScene `?glowMode=add` (Pixi's pack): pre-render 1.06 -> 0.97 (-8.8 %; -4.6, -13.1), Pixi 1.42 -> 1.45\n  (+2.1 %; +4.2, -0.1): a tie for Pixi.\n- lpcCrowdScene `?characters=20000&zoom=0.05&lit=1`: Pixi 2.80 -> 2.60 (-7.1 %; -4.2, -10.1), pre-render 3.07 -> 2.71\n  (-11.5 %; -9.2, -13.9).\n\nFound, not chased: logic's STEP_MS rose in both pairs of two stress scenes, customLayerStress 2.04 -> 2.48 (+21 %) and\nlpcCrowd 0.48 -> 0.74 (+54 %; spatial 0.41 -> 0.47 there), with no logic code in the diff (15 files, all render, emit\nand memory layout). Suspects: the regions' new sizes (the keyed table grew by the layers' rows) move the Box2D block's\nother columns, Transform's pose among them, that logic writes; or the threads' overlap changed with pre-render and Pixi\nfaster. Next check, cheap: the same two scenes at 3e05314e^ against 3e05314e (the merge that grew the regions), one\npair each.\n\nVerdict: kept. Step 2 is no slower on Predator on either GPU and faster where it owns the work (custom layers' Pixi\n-43 %, lpcCrowd's pre-render -11.5 % and Pixi -7 %)."
+    },
+    {
+      "id": "R-2228",
+      "date": "2026-12-05",
+      "time": "16:33",
+      "timeFrom": "recorded",
+      "title": "The owner's dist_bundles_etc reviewed and redone: every scene's start back (Predator 9 990 -> 1 643 ms first draw, 1 628 before), no eval in bundled workers (+13 % on a hot method), top-level await and container fixed; merged into onepath",
+      "verdict": "kept",
+      "text": "The owner's dist_bundles_etc (2026-12-03, three commits on dx/onepath-sprites) reviewed and redone as dx/bundle-dx on the same base: inline and classic scene scripts reach the workers as text, a canvas container, eight hand-run examples in tests/bundle_dist. Merged into dx/onepath-sprites.\n\n- **Found:** the suite red (4006/4007: the script order test); five [weed-dbg] console.error lines on every worker's load (one named a variable out of scope, which failed every script's load until the \"ok\" commit); 7 copies of the 2.4 MB bundles committed in tests/bundle_dist (16.8 MB); dist/ built before the last change; no record.\n- **Start of every scene:** loadScene looked for every entity class's file by fetching every script the page had loaded (all of src/ from source), one class after another. PredatorScene from source, cold, headless loadWaterfall, first draw after loadScene: onepath before the branch, 3 runs, median 1 628 ms (scene init at 7 ms); the owner's branch, 1 run, 9 990 ms (scene init at 7 569 ms); fixed (only for a classic scene script, each page script fetched once), 3 runs, median 1 643 ms (scene init at 6 ms).\n- **Hot methods in bundled workers:** the owner's export harvest, a nested function calling eval(name) appended to almost every script a blob worker evaluates, slows the methods of the classes the script declares. Node microbench (a method reading two wrapper names in a 4 096-row loop, median of 10): eval tail +12.9 to +16.2 %; replaced by getters in front of the script, -0.3 to +0.1 %. No scene sitting: with the eval gone, what a bundled worker runs per frame is what it ran before the branch.\n- **Top-level await:** an inline module with `await game.loadScene(...)` gave the workers no classes (the harvest ran after the await; probe: [] when the evaluation returned). The getters are read where the script stops.\n- **container:** follows the element (ResizeObserver), injectStyles false by default with a container (the host page kept html, body { overflow: hidden; background: black }), a selector that matches nothing throws; types and guide.\n- **Tests:** node 4014/0, demos 156/0. In headless Chromium with the worktree's bundles, the examples 01, 02, 03, 04, 05, 07 and 10 draw their balls with no console error or warning, and an inline module with a top-level await and no scriptUrl draws too.",
+      "commits": [
+        "85712d01",
+        "f58c4365",
+        "cfcd7f96",
+        "11305ac6"
+      ]
+    },
+    {
+      "id": "R-2229",
+      "date": "2026-12-05",
+      "time": "16:58",
+      "timeFrom": "recorded",
+      "title": "dist/index.html a standalone page on the normal API (the old one failed at load since DX-ONEPATH step 0); the smoke harness to dist/smoke.html; an inline scene goes to the workers only when needed; top-level await and const { … } = WEED in classic scripts",
+      "verdict": "kept",
+      "text": "The owner opened localhost:8000/dist/ (the bundle's page) and found it failing; then asked for that page with no hacks: the normal API, one standalone HTML, no modules.\n\n- **The failure:** dist/index.html (scripts/bundle-test) still set preRender.interpolation { mode: 'off' } and three removed physics keys; DX-ONEPATH step 0 (5c8f8ef7, 8c28c54f) made the old interpolation value a load error, so the scene never started. test:bundle reads that page, so the next merge to main would have failed there.\n- **Found with it (DX-NOBUILD):** the page's inline module (its entities blob modules with a scriptUrl) was sent whole to every worker since 85712d01 and failed to compile there: a module with no static import is evaluated as a classic script, and a classic script was taken to never await at its top level. Now an inline scene script goes to the workers only when an entity or shared resource has no script of its own (the workers never need the scene class), and a script with no import or export may await at its top level (dd6a93f0). A classic script's `const { Scene, GameObject } = WEED` (the guide's line) failed to compile in a worker (\"Identifier 'GameObject' has already been declared\"); it becomes a var as on the module path (043cf4e8).\n- **The pages:** dist/index.html is a standalone page: weed.prod.bundle.min.js as a classic script, one inline script with Ball, Wall and BallsScene on WEED's names, `new GameEngine()` and `loadScene`; 3 000 balls in a box framed whole in any window (a larger world around the box, since the camera never shows past the world's edges). The smoke harness (?bundle=, physicsMemoryMB, __weedVisual, blob entities) moved to dist/smoke.html, beside weed-sw.js as the isolation tests need; smokeBundleBrowser, isolationBundleSmoke, isolationLoadTime and physicsWorkerCount.test read it there. Neither page ships to npm (files: dist/*.min.js, weed-sw.js). dist/smoke.html is new: the next merge to main commits it with the bundles.\n- **Checked:** on the owner's dev server, dist/ draws its 3 000 balls with no console error or warning; test:bundle OK (all three bundles, Box2D memory 64/16 MB, attached decorations).",
+      "commits": [
+        "dd6a93f0",
+        "043cf4e8",
+        "394dfe87"
+      ]
+    },
+    {
+      "id": "R-2230",
+      "date": "2026-12-05",
+      "time": "17:34",
+      "timeFrom": "recorded",
+      "title": "Premise count over the 81 .lpc fixtures: exact dedup -4.65 % area (-12.7 % frames), all across characters; mirrors -19.8 %",
+      "verdict": "screened",
+      "text": "Premise count over the .lpc fixtures (81 characters: tests/fixtures/lpc/rati.lpc and crowd/m01..m40, w01..w40, the\nframes `lpcPieceAsset(...).rectSprites` packs), the trim rule of `getTrimBoundsInPixels` (alpha > 0, padding 2: a frame\ncosts (w+2)(h+2) texels), identity = SHA-1 of the trimmed RGBA with alpha-0 texels as 0 (no byte confirm). No packer run.\n\n- All 81: 134 056 frames, 60.65 M padded texels. Exact dedup: 116 972 distinct frames, 57.83 M: **-12.7 % frames,\n  -4.65 % area**. Requiring the normal and height maps to match too: 122 086 frames, 58.47 M.\n- Within one character nothing repeats (distinct = total in every file): the saving is all across characters, and grows\n  slowly with them (2 chars 1.2 %, 10 3.2 %, 20 3.6 %, 38 4.0 %, 60 4.6 % of area).\n- What repeats: the weapon art (m16, ak47, shotgun, pistol, revolver, baton rotations: 6 690 of 6 692 weapon frames\n  shared, 108 of the top 400 pictures by 80-81 characters) and the revolver smear frames (40-41, one per sex). Bodies,\n  heads, clothes and seams are each character's own colours, so almost never identical.\n- **Mirrored duplicates** (a frame equal to another flipped left-right), on top of exact: 97 617 frames (-27 %),\n  48.66 M (**-19.8 % area**); within one character alone -15.9 %. The bigger lever, and mostly inside a character (left vs\n  right views); it needs the flip bit per frame the plan's \"Later\" files as its own row.\n- Kinds per 8192² atlas by area (about 80 % fill, from the baked v20/v38 atlases): about 71 now, 75 with exact dedup, 89\n  with mirrors; but the binding limit there is the 16-bit frame ids (65 535: about 39 kinds at 1 655 frames each, the\n  scene says 38), which exact dedup with a slot per frame does not move. One slot per picture: about 45 kinds; with\n  mirrors about 54.\n- Same alpha mask regardless of colour: 39 367 distinct (-61 % area): tint/palette at draw time, not dedup; a pointer.\n\nNot counted: the demos' sheet configs other than .lpc and D:\\weed-games (the plan's other cases: tile sets, recoloured\nor re-exported sheets). Script: count.mjs in the session scratchpad (imports decodeLpc and lpcPieceAsset; ~15 s).\n\nVerdict: screened. Exact dedup buys 4.6 % of the LPC crowd's atlas and no frame-id room; mirrors and one slot per\npicture are what would raise the crowd's kinds, so the row waits for the owner's call on which of them to build."
+    },
+    {
+      "id": "R-2231",
+      "date": "2026-12-05",
+      "time": "18:30",
+      "timeFrom": "recorded",
+      "title": "Step 3: the split kernel, the opaque pass's pose kind and the split program on keyed batches go; 44 B/sprite CPU, 88 GPU",
+      "verdict": "kept",
+      "text": "Step 3's dead keyed-batch code, three commits on dx/onepath-sprites. None of it was reachable: every real scene's\nentity batch and its followers draw keyed frames since aeb88dd6.\n\n- The split gpuPack kernel (1aca52e6, merged d0734d2e): pack_sprites_split, its scatter, the helpers only they used,\n  and packSplitRowsWasm. engine.wasm 455 070 -> 451 963 bytes (gzip 112 213 -> 111 343). The keyed tests compare with\n  the JS oracle packSplitRows (tests/reference/gpuPackJs.mjs).\n- The opaque pass's pose kind (6d4964e1): buildOpaqueRows, opaqueVertex(Wgsl), opaquePoseTextureRows,\n  OPAQUE_ROW_FLOATS, and instancedSpriteOpaqueGpuProgram's split layout. OPAQUE_POSE_TEXELS is renamed\n  OPAQUE_RECT_TEXELS.\n- The split program on keyed batches (85c5e288): `shader`, its edge, vertex-depth and mark twins, the light passes'\n  plain kinds, the split geometry and the static stream. Each keyed batch saves 44 B a sprite on the CPU and 88 on the\n  GPU: 11.0 MB and 22.0 MB per batch at 250 000 sprites. A split batch without statics throws.\n\nPictures: compareCaptures --vs d0734d2e, GTX 1650, WebGL and WebGPU. Every case has 0 of 921 600 pixels different:\n- dxCaptureScene hour=22, with --gbuf;\n- dxCaptureScene pitch=60&propWalls=1&lightRes=0.5, with --gbuf;\n- dxCaptureScene propWalls=1&lightRes=0.5;\n- dxCaptureScene deco=1;\n- customLayerStressScene move=0, move=0&rt=1 and move=0&pack=preRender;\n- glowStressScene glowMode=add&drift=0&lamps=600.\n\nWithout move=0, customLayerStressScene moves, and its captures differ between runs.\n\nSuites: test:node 3 980 / 0, test:demos 156 / 0.\n\nThere was no sitting: no hot loop changed, only code that never ran and memory that is no longer allocated.",
+      "commits": [
+        "d0734d2e",
+        "6d4964e1",
+        "85c5e288"
+      ]
+    },
+    {
+      "id": "R-2232",
+      "date": "2026-12-05",
+      "time": "18:55",
+      "timeFrom": "recorded",
+      "title": "Step 3's sitting: neutral on Predator (both GPUs) and the stress scenes; R-2227's logic rise not reproduced (bisect of 3e05314e)",
+      "verdict": "kept",
+      "text": "End-of-step-3 sitting, 2026-12-05 18:41-18:55 (times from the result files). Runner: runPredatorAbab `--pool --full-rev`,\nheaded. Base a5911fc8 (all of step 2), hyp ada85699 (step 3 so far: COMPLETE, both keys, pre-render's old packs, the\nkernels, Pixi's split upload, the pose kind, the split program). Numbers are medians of STEP_MS − WAIT_MS,\nbase -> hyp, with each pair's delta in brackets. With 2 pairs this gives a direction only, not the 3 % protocol.\n\nPredator, the regression guard, from the restore save: NEUTRAL on both GPUs.\n- GTX 1650 (installed Chrome): pre-render 2.79 -> 2.36 (-28.0, -1.0), Pixi 1.61 -> 1.18 (-38.4, -13.5), logic 0.92 -> 0.87,\n  spatial 3.49 -> 3.24, physics 2.02 -> 1.69. The runner called it FAIL (load), for one load key only: GPU_SHADOW_LIGHTS\n  rose 9 % (cv 12 / 9 %). The hyp side drew more shadow lights and was still faster.\n- Radeon (Playwright's Chromium), 2 pairs: pre-render 1.88 -> 2.16 (+8.5, +21.8). Physics rose too (+3.6, +29.5),\n  though none of its code changed. Rerun with 4 pairs: pre-render 1.84 -> 1.88 (+16.8, -9.2, -0.9, +4.0), Pixi\n  1.11 -> 1.01 (+14.4, -8.7, -8.9, -12.0), logic 0.84 -> 0.90. In the first pair every worker read worse. Noise.\n\nStress scenes, GTX 1650, load keys equal on both sides: NEUTRAL.\n- customLayerStressScene `sprites=20000&rt=1`: pre-render 7.46 -> 7.11 (-1.6, -7.4), Pixi 1.87 -> 1.85, logic\n  2.32 -> 1.97.\n- lpcCrowdScene `characters=20000&zoom=0.05&lit=1`: Pixi 2.88 -> 3.05 (+10.4, +2.1), under the 3 ms floor. Step 2's\n  sitting read a5911fc8 itself at 2.60 there, so this is within the scene's spread from one sitting to the next.\n  Pre-render 2.75 -> 2.81, logic 0.43 -> 0.43.\n- glowStressScene `glowMode=add`: Pixi 1.35 -> 1.37, pre-render 1.06 -> 1.03.\n\nR-2227's logic suspect, 1 pair each. Base: f06b2ac5 (3e05314e's first parent) with 3e05314e's customLayerStressScene.js\ncommitted onto it, because the scene did not exist there yet (a temporary local commit, 68f01fde). Hyp: 3e05314e.\n- customLayerStress: logic 1.73 -> 1.76 (+1.8).\n- lpcCrowd: logic 0.52 -> 0.52 (-1.6).\n\nThe merge that grew the regions does not move logic. The rise R-2227 read (2.04 -> 2.48 and 0.48 -> 0.74) does not\ncome back: in customLayerStress, logic read 1.73 to 2.48 ms across these sittings. Closed as the scene's spread from\none sitting to the next. The same pair has the merge's own render readings: Pixi 2.71 -> 1.71 (-37 %) and pre-render\n6.46 -> 7.32 (+13 %), as the layers' keys moved work from Pixi into pre-render's emit. Step 2 as a whole was already\n-7 % for pre-render there (R-2227).\n\nHousekeeping: two stale holder markers (pid 2192, from a runner that died on 2026-12-02 at 12:31) blocked the pool\nworktrees; that pid now belonged to an unrelated console. Both markers were deleted.\n\nVerdict: kept. Step 3 costs nothing on any worker in Predator, on either GPU, or in the stress scenes it touches."
     }
   ],
   "leads": [

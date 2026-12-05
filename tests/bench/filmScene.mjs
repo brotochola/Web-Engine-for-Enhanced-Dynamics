@@ -12,6 +12,17 @@
  * (default 6), --ffmpeg <path> (default ffmpeg on PATH, else D:/ffmpeg/ffmpeg.exe), --keep-frames. --full-rev: the
  * worktrees hold the whole revision, its scenes too, not only its src/ (an API change).
  * Audio is muted. Exit 1 on a page error.
+ *
+ * --jumps (on by default; --no-jumps skips it) counts one-frame jumps per side: a frame whose pixels differ from both
+ * neighbours while the neighbours agree with each other (a sprite drawn in a wrong place, stale or missing for exactly
+ * one frame). ffmpeg decodes each side's jpgs to gray 640x360; filmJumps.mjs drops duplicate frames (mean abs diff to
+ * the last kept one < 0.05) and counts, per frame, the pixels that neither neighbour explains: brighter or darker by
+ * >= --jump-threshold (default 48) than everything within --jump-radius px (default 8, the motion between two frames:
+ * a pan moves every sprite a few px) in both neighbours, or missing the same way from a neighbour that the other
+ * neighbour has within twice the radius. A band of --jump-margin px (default 8) at the border is not counted. A frame
+ * with >= --jump-min-pixels (default 30) of them is a jump. Prints frames filmed / analysed, jump frames and the 5
+ * worst per side and writes <out>.jumps.json; with --keep-frames, saves a PNG strip (prev | frame | next) of each
+ * side's 3 worst frames next to the mp4.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,12 +33,15 @@ import { chromium } from 'playwright';
 
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { ensureRevWorktree } from './revWorktree.mjs';
+import { JUMP_DEFAULTS, analyseJumps } from './filmJumps.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const VIEWPORT = { width: 1280, height: 720 };
+const GRAY_W = 640;
+const GRAY_H = 360;
 
 function parseCli(argv) {
-  const opts = { query: [], queryA: [], queryB: [], warmupMs: 1500, seconds: 6, keepFrames: false };
+  const opts = { query: [], queryA: [], queryB: [], warmupMs: 1500, seconds: 6, keepFrames: false, jumps: true, jumpOptions: {} };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => argv[++i];
@@ -44,6 +58,12 @@ function parseCli(argv) {
     else if (arg === '--ffmpeg') opts.ffmpeg = next();
     else if (arg === '--keep-frames') opts.keepFrames = true;
     else if (arg === '--full-rev') opts.fullRev = true;
+    else if (arg === '--jumps') opts.jumps = true;
+    else if (arg === '--no-jumps') opts.jumps = false;
+    else if (arg === '--jump-radius') opts.jumpOptions.radius = Number(next());
+    else if (arg === '--jump-margin') opts.jumpOptions.margin = Number(next());
+    else if (arg === '--jump-threshold') opts.jumpOptions.jump = Number(next());
+    else if (arg === '--jump-min-pixels') opts.jumpOptions.minPixels = Number(next());
     else throw new Error(`filmScene: unknown argument ${arg}`);
   }
   if (!opts.scene || !opts.sceneExport || !opts.out) throw new Error('filmScene: --scene, --scene-export and --out are required');
@@ -125,6 +145,63 @@ function encode(ffmpeg, dir, fps, out) {
   if (r.status !== 0) throw new Error(`filmScene: ffmpeg failed on ${dir}`);
 }
 
+/** Decodes every frame_XXXXX.jpg of `dir` to gray GRAY_W x GRAY_H through ffmpeg, as one Uint8Array per frame. */
+function decodeGray(ffmpeg, dir, count) {
+  const size = GRAY_W * GRAY_H;
+  const r = spawnSync(
+    ffmpeg,
+    ['-loglevel', 'error', '-start_number', '0', '-i', path.join(dir, 'frame_%05d.jpg'), '-frames:v', String(count),
+      '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${GRAY_W}x${GRAY_H}`, '-'],
+    { maxBuffer: size * count + (1 << 20), stdio: ['ignore', 'pipe', 'inherit'] },
+  );
+  if (r.status !== 0) throw new Error(`filmScene: ffmpeg gray decode failed on ${dir}`);
+  const out = r.stdout;
+  const frames = [];
+  for (let i = 0; i + size <= out.length; i += size) frames.push(new Uint8Array(out.buffer, out.byteOffset + i, size));
+  return frames;
+}
+
+/** A PNG strip of frame `index` between its kept neighbours (original frame numbers), prev | frame | next. */
+function writeStrip(ffmpeg, dir, prev, index, next, file) {
+  const jpg = (n) => path.join(dir, `frame_${String(n).padStart(5, '0')}.jpg`);
+  const scale = `scale=${GRAY_W}:${GRAY_H}`;
+  const r = spawnSync(
+    ffmpeg,
+    ['-y', '-loglevel', 'error', '-i', jpg(prev), '-i', jpg(index), '-i', jpg(next), '-filter_complex',
+      `[0:v]${scale}[a];[1:v]${scale}[b];[2:v]${scale}[c];[a][b][c]hstack=inputs=3`, '-frames:v', '1', file],
+    { stdio: 'inherit' },
+  );
+  if (r.status !== 0) console.log(`strip failed: ${file}`);
+}
+
+/** Counts one side's one-frame jumps; prints them and returns the record for the json. */
+function countJumps(ffmpeg, side, frames, opts) {
+  const result = analyseJumps(decodeGray(ffmpeg, side.dir, frames), GRAY_W, GRAY_H, opts.jumpOptions);
+  const record = {
+    side: side.name,
+    fps: side.fps,
+    filmed: frames,
+    decoded: result.filmed,
+    analysed: result.analysed,
+    jumpFrames: result.jumpFrames.length,
+    worst: result.worst,
+    jumpList: result.jumpFrames,
+  };
+  const worst = result.worst.map((w) => `#${w.index}:${w.pixels}px`).join(' ');
+  console.log(
+    `side ${side.name} jumps: ${frames} filmed, ${result.analysed} analysed, ${result.jumpFrames.length} jump frames; worst ${worst || 'none'}`,
+  );
+  if (opts.keepFrames) {
+    const base = opts.out.slice(0, opts.out.length - path.extname(opts.out).length);
+    result.worst.slice(0, 3).forEach((w, rank) => {
+      const file = `${base}.jump-${side.name}${rank + 1}-f${w.index}.png`;
+      writeStrip(ffmpeg, side.dir, result.prevIndex.get(w.index), w.index, result.nextIndex.get(w.index), file);
+      console.log(`  strip ${file}`);
+    });
+  }
+  return record;
+}
+
 async function main() {
   const opts = parseCli(process.argv.slice(2));
   const ffmpeg = findFfmpeg(opts.ffmpeg);
@@ -148,6 +225,7 @@ async function main() {
       side.dir = path.join(work, side.name);
       const res = await film(browser, side.root, opts, side.query, side.dir);
       side.fps = res.fps;
+      side.frames = res.frames;
       errors.push(...res.errors);
       console.log(`side ${side.name}: ${res.frames} frames, ${res.fps.toFixed(1)} fps`);
     }
@@ -169,6 +247,11 @@ async function main() {
       { stdio: 'inherit' },
     );
     if (r.status !== 0) throw new Error('filmScene: ffmpeg hstack failed');
+  }
+  if (opts.jumps) {
+    const records = sides.map((side) => countJumps(ffmpeg, side, side.frames, opts));
+    const thresholds = { ...JUMP_DEFAULTS, ...opts.jumpOptions };
+    fs.writeFileSync(`${opts.out}.jumps.json`, JSON.stringify({ scene: opts.scene, thresholds, sides: records }, null, 2));
   }
   if (!opts.keepFrames) fs.rmSync(work, { recursive: true, force: true });
   else console.log(`frames kept in ${work}`);

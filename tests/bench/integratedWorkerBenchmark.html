@@ -354,8 +354,6 @@
         summarizeWorkerBenchmarkWindow,
       } = await loadModules(config.sceneModule, config.sceneExport);
 
-      // ?wasmOff=spatialPublish[,…] runs those WASM kernels' JavaScript paths (E-76 T7).
-      const wasmOff = (new URLSearchParams(location.search).get('wasmOff') || '').split(',').filter(Boolean);
       // ?physicsMemoryMB=N runs the scene with that physics.wasmMemoryMB (BOX2D_MEMORY_PLAN BM-10).
       const physicsMemoryMB = Number(new URLSearchParams(location.search).get('physicsMemoryMB')) || 0;
       // ?physicsSpin=0|1 forces physics.stepSpin off or on (E-426); without it, the engine's 'auto'.
@@ -387,14 +385,10 @@
         debug: {
           ...(SceneClass.config.debug || {}),
           collectDetailedStats: config.collectDetailedStats,
-          collectGpuStats: config.collectGpuStats,
           ...(config.gpuTimestampsInsidePasses ? { gpuTimestampsInsidePasses: true } : {}),
           ...(opaquePassSetting !== null ? { opaquePass: opaquePassSetting } : {}),
           checks: config.devChecks,
         },
-        ...(wasmOff.length
-          ? { wasm: { ...(SceneClass.config.wasm || {}), ...Object.fromEntries(wasmOff.map((name) => [name, false])) } }
-          : {}),
         ...(physicsMemoryMB > 0 || physicsSpin !== null || awakeReorder !== null
           ? {
               physics: {

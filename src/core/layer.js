@@ -21,6 +21,7 @@
 
 import {
     LAYER_DEFAULTS,
+    DEFAULT_MAX_ITEMS_PER_LAYER,
     LAYER_DENSITY_SOURCE,
     LAYER_SPLAT_FALLOFF,
     LAYER_SCALE_MODE,
@@ -266,18 +267,18 @@ export class Layer {
         Atomics.store(Layer._visibleDirty, this.id, 1);
     }
     get hasShader() { return Layer._hasShader[this.id] === 1; }
-    get ySorting() { return Layer._ySorting[this.id] === 1; }
+    get ySort() { return Layer._ySorting[this.id] === 1; }
     /**
      * Whether the layer's sprites draw in y order. Mutable from any worker (pre-render and the renderer read it each
      * frame) for a layer that can sort at run time ({@link Layer#ySortable}); turning another on throws (DBG-4).
-     * @example Layer.get("trees").ySorting = false;
+     * @example Layer.get("trees").ySort = false;
      */
-    set ySorting(v) {
+    set ySort(v) {
         const on = !!v;
         if (on && !this.ySortable) {
             throw new Error(
                 `WeedJS: layer "${this.name}" cannot sort by y at run time: ${this.hasRenderQueue
-                    ? 'it started unsorted, so the scene reserved no painter for it. Set ySorting: true in its config '
+                    ? 'it started unsorted, so the scene reserved no painter for it. Set ySort: true in its config '
                         + '(renderer.ySort for entities); it can then be turned off and on'
                     : 'it has no sprite queue'}`
             );
@@ -285,11 +286,11 @@ export class Layer {
         Layer._ySorting[this.id] = on ? 1 : 0;
     }
     /**
-     * Whether ySorting can change at run time: a layer with a sprite queue that started sorted (its config's ySorting,
+     * Whether ySort can change at run time: a layer with a sprite queue that started sorted (its config's ySort,
      * renderer.ySort for entities), so the scene reserved its painter at load.
      */
     get ySortable() {
-        return this.hasRenderQueue && Layer._metadata?.layers?.[this.id]?.ySorting === true;
+        return this.hasRenderQueue && Layer._metadata?.layers?.[this.id]?.ySort === true;
     }
     get available() { return Layer._available[this.id] === 1; }
     /** Returns the blend mode as a human-readable string (for debug UI / logging). */
@@ -769,7 +770,7 @@ export class Layer {
     //   zIndex:          Float32[MAX_LAYERS]
     //   blendModeId:     Uint8[MAX_LAYERS]
     //   hasShader:       Uint8[MAX_LAYERS]
-    //   ySorting:        Uint8[MAX_LAYERS]
+    //   ySort:        Uint8[MAX_LAYERS]
     //   (align to 4)
     //   resolution:      Float32[MAX_LAYERS]
     //   alpha:           Float32[MAX_LAYERS]  (mutable after init)
@@ -847,6 +848,15 @@ export class Layer {
     }
 
     static initializeFromConfig(layersConfig = {}, builtInLayers = {}) {
+        // More layers than the tables hold is a load error: a layer past them used to be left out with a console message.
+        const builtIn = Object.keys(builtInLayers).length;
+        const custom = Object.keys(layersConfig).length;
+        if (builtIn + custom > this.MAX_LAYERS) {
+            throw new Error(
+                `WeedJS: the scene has ${builtIn + custom} layers (${custom} in config.layers plus the engine's own ${builtIn}), `
+                + `more than the ${this.MAX_LAYERS} the engine holds. Merge layers or remove some from config.layers.`,
+            );
+        }
         this._clearRegistry();
 
         // Allocate config SAB
@@ -1377,10 +1387,10 @@ export class Layer {
 
     /** Whether some layer y-sorts now (a layer's flag can change at run time: the debug panel's checkbox). */
     static anyYSorting() {
-        const ySorting = this._ySorting;
-        if (!ySorting) return false;
-        for (let i = 0; i < ySorting.length; i++) {
-            if (ySorting[i] === 1) return true;
+        const ySort = this._ySorting;
+        if (!ySort) return false;
+        for (let i = 0; i < ySort.length; i++) {
+            if (ySort[i] === 1) return true;
         }
         return false;
     }
@@ -1550,8 +1560,7 @@ export class Layer {
 
     static _register(name, config = {}) {
         if (this.count >= this.MAX_LAYERS) {
-            console.error(`Layer: MAX_LAYERS (${this.MAX_LAYERS}) exceeded, cannot register "${name}"`);
-            return null;
+            throw new Error(`WeedJS: more than the ${this.MAX_LAYERS} layers the engine holds: cannot register "${name}".`);
         }
 
         if (isAllCapsName(name)) {
@@ -1578,8 +1587,8 @@ export class Layer {
         this._zIndex[id] = config.zIndex !== undefined ? config.zIndex : id;
         this._blendModeId[id] = this._blendModeIdOf(config.blendMode ?? LAYER_DEFAULTS.blendMode, name, 'blendMode');
         this._hasShader[id] = config.shader ? 1 : 0;
-        const ySorting = config.ySorting !== undefined ? config.ySorting : LAYER_DEFAULTS.ySorting;
-        this._ySorting[id] = ySorting ? 1 : 0;
+        const ySort = config.ySort !== undefined ? config.ySort : LAYER_DEFAULTS.ySort;
+        this._ySorting[id] = ySort ? 1 : 0;
         this._resolution[id] = config.resolution ?? LAYER_DEFAULTS.resolution;
         layer.alpha = config.alpha ?? LAYER_DEFAULTS.alpha;
         this._containerBlendId[id] = this._blendModeIdOf(config.shader?.containerBlend ?? 0, name, 'shader.containerBlend');
@@ -1710,7 +1719,7 @@ export class Layer {
                 // N-79: a layer drawn in one pass takes blendMode unless its config sets this.
                 containerBlendSet: config.shader?.containerBlend != null,
                 hasShader: this._hasShader[i] === 1,
-                ySorting: this._ySorting[i] === 1,
+                ySort: this._ySorting[i] === 1,
                 resolution: this._resolution[i],
                 scaleMode: layer._scaleMode ?? LAYER_SCALE_MODE.LINEAR,
                 alpha: this._alpha[i],
@@ -1724,7 +1733,7 @@ export class Layer {
                     || hasSharedPictures(config)
                     || isSceneryKind(layer._kind)
                     ? 0
-                    : (config.maxItems || LAYER_DEFAULTS.maxItemsPerLayer),
+                    : (config.maxItems || DEFAULT_MAX_ITEMS_PER_LAYER),
                 uniformMap: this._uniformMaps[layer.id] || null,
                 // DX-LAYERPASSES: the last pass's (the one that draws the layer), with the passes before it or null.
                 shaderFragment: lookPassesOf(config.shader).at(-1)?.fragment || null,
