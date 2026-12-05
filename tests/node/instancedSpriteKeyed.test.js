@@ -14,6 +14,7 @@ import {
   GPU_KEYED_CHANGED, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack,
 } from '../../src/render/gpuPackClient.js';
 import { STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW } from '../../src/render/spriteIndexed.js';
+import { packSplitRows } from '../reference/gpuPackJs.mjs';
 import { PIXI_KEYED_HEADER as H, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
 
@@ -190,8 +191,12 @@ async function setup(seed) {
   for (const b of [split, keyedBatch]) {
     for (const x of [...b._buffers, ...(b._staticBuffers || []), ...(b._slotBuffers || [])]) x.update = () => {};
   }
+  // The reference queue's split streams (refStreams), in arrays of the test's own.
+  const refPose = new Float32Array(N * SPLIT_POSE_FLOATS);
+  const refStat = new Float32Array(N * POSE_STATIC_FLOATS);
   return {
     rng, q, ref, world, dirty, texDirty, changedAt, texChangedAt, header, split, keyed: keyedBatch, tex, frame: 0,
+    refPose, refStat, refStatU32: new Uint32Array(refStat.buffer),
     rowEntity: new Int32Array(N), queued: [], unqueued: [], skipStatics: false,
   };
 }
@@ -289,13 +294,22 @@ function emit(s) {
 }
 
 /**
- * Uploads the queue to both batches, the keyed one told the queue frame it reads and that frame's buffer (as Pixi tells
- * it), and checks the keyed batch draws the split one's sprites: drawn keyed, each slot's pose and depth and its key's
- * texture row; drawn split, the same rows with the split program. Returns the updates the keyed batch scattered, or -1
- * for a frame it drew split.
+ * The reference queue's split streams (each sprite's pose, and its statics), as a split batch without keys packed them
+ * before DX-ONEPATH step 3: the split batch's pack context, gpuPackJs.mjs's packSplitRows (the kernel's oracle). Returns
+ * the rows.
+ */
+function refStreams(s, opts) {
+  const ctx = s.split._beginUpload(s.ref, { ...opts });
+  return ctx ? packSplitRows(s.ref, ctx, s.refPose, s.refStat, s.refStatU32, s.split.capacity) : 0;
+}
+
+/**
+ * Uploads the queue to the keyed batch, told the queue frame it reads and that frame's buffer (as Pixi tells it), and
+ * checks it draws the reference's sprites (refStreams), keyed: each slot's pose and depth and its key's texture row.
+ * Returns the updates it scattered.
  */
 function draw(s, label, opts, frame = s.frame) {
-  const n = s.split.upload(s.ref, { ...opts });
+  const n = refStreams(s, opts);
   const k = s.keyed;
   k.keyedFrame = frame;
   k.keyedBuffer = bufferOf(frame);
@@ -303,18 +317,11 @@ function draw(s, label, opts, frame = s.frame) {
   assert.equal(k.upload(s.q, { ...opts }), n, `${label}: instances`);
   assert.ok(n > 0, `${label}: the frame was drawn`);
   assert.equal(k.mesh.geometry.instanceCount, n);
-  const sp = new Uint32Array(s.split.data.buffer, s.split.data.byteOffset, n * SPLIT_POSE_FLOATS);
+  const sp = new Uint32Array(s.refPose.buffer, 0, n * SPLIT_POSE_FLOATS);
   const kp = new Uint32Array(k.data.buffer, k.data.byteOffset, n * SPLIT_POSE_FLOATS);
   for (let w = 0; w < sp.length; w++) if (sp[w] !== kp[w]) assert.fail(`${label}: pose word ${w}`);
-  const ss = s.split.staticDataU32;
-  if (k.mesh.shader !== k._indexedShader) {
-    assert.equal(k.mesh.shader, k.shader, `${label}: drawn split, with the split program`);
-    assert.ok(!k._indexedGeometries.includes(k.mesh.geometry), `${label}: and a split geometry`);
-    const ks = k.staticDataU32;
-    for (let w = 0; w < n * POSE_STATIC_FLOATS; w++) if (ks[w] !== ss[w]) assert.fail(`${label}: split static word ${w}`);
-    assert.equal(s.tex.scatters.length, scatters, `${label}: nothing scattered`);
-    return -1;
-  }
+  const ss = s.refStatU32;
+  assert.equal(k.mesh.shader, k._indexedShader, `${label}: drawn keyed`);
   assert.ok(k._indexedGeometries.includes(k.mesh.geometry), `${label}: an indexed geometry`);
   const texels = s.tex.texels;
   for (let slot = 0; slot < n; slot++) {

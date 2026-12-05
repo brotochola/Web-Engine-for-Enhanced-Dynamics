@@ -361,33 +361,7 @@ export function splitInterleavedRows(src, srcU32, n, pose, stat, statU32) {
   }
 }
 
-/** The calls packSplitRows does not take (screen space, a type filter): 15-float rows, split. */
-function _packSplitFromRows(q, ctx, current) {
-  const floats = this.capacity * INSTANCED_SPRITE_FLOATS;
-  if (!this._splitScratch || this._splitScratch.length < floats) {
-    this._splitScratch = new Float32Array(floats);
-    this._splitScratchU32 = new Uint32Array(this._splitScratch.buffer);
-  }
-  const rows = this._splitScratch;
-  const rowsU32 = this._splitScratchU32;
-  const out = packInstancedRows(q, ctx, rows, rowsU32, INSTANCED_SPRITE_FLOATS, this.capacity, false);
-  splitInterleavedRows(rows, rowsU32, out, this.data, current ? null : this.staticData, this.staticDataU32);
-  return out;
-}
-
-/** E-82b: commit `count` 15-float rows into a split batch (a GPU queue frame without GPU_FLAG_SPLIT). */
-function commitRowsSplit(src, srcU32, count) {
-  const n = count | 0;
-  const keep = n > this.capacity ? this.capacity : n;
-  if (keep <= 0) return this._finishUpload(0, SPLIT_POSE_FLOATS * 4);
-  this._stGen = 0;
-  this._stRows = -1;
-  this._staticVersion++;
-  splitInterleavedRows(src, srcU32, keep, this.data, this.staticData, this.staticDataU32);
-  return this._finishUpload(keep, SPLIT_POSE_FLOATS * 4);
-}
-
-/** A batch's upload in JS: packInstancedRows into its own arrays (a split batch: its packer). */
+/** A batch's upload in JS: packInstancedRows into its own arrays (a split batch: its own, keyed). */
 function upload(q, opts) {
   if (this.split) return this._uploadSplit(q, opts);
   const ctx = this._beginUpload(q, opts);
@@ -396,20 +370,8 @@ function upload(q, opts) {
   return this._finishUpload(out, this._strideBytes);
 }
 
-/** A split batch's upload in JS: packSplitRows, else 15-float rows split afterwards. */
-function uploadSplit(q, opts) {
-  const ctx = this._beginUpload(q, opts);
-  if (!ctx) return 0;
-  const current = this._staticsCurrent(q, ctx);
-  let out = packSplitRows(q, ctx, this.data, current ? null : this.staticData, this.staticDataU32, this.capacity);
-  if (out < 0) out = _packSplitFromRows.call(this, q, ctx, current);
-  return this._finishUpload(out, SPLIT_POSE_FLOATS * 4);
-}
-
 /** Give `batch` (an InstancedSpriteBatch) its JS packing: every upload packs in JS, into its own arrays. */
 export function installBatchPackJs(batch) {
   batch.upload = upload;
-  batch._uploadSplit = uploadSplit;
-  batch.commitRowsSplit = commitRowsSplit;
   return batch;
 }

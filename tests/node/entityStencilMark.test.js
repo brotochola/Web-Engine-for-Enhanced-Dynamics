@@ -37,7 +37,6 @@ function glBatch(extra = {}) {
     },
     opaquePass: {
       make: (bits, width, height, label) => new TextureSource({ width, height, label }),
-      fromBuffer() {},
     },
     ...extra,
   });
@@ -78,7 +77,8 @@ test('WebGL: the marking batch draws its mark in a host of its own, colour off, 
   assert.equal(batch.stencilMarkOn, true);
   assert.equal(plain.stencilMarkOn, false);
   assert.equal(plain.markHost, null);
-  assert.equal(batch.opaqueOn, true, 'the opaque pass taken as before');
+  // The opaque pass as a plain batch takes it (none here: it draws keyed frames, and these batches have no keys).
+  assert.equal(batch.opaqueOn, plain.opaqueOn);
   assert.deepEqual(hostSteps(batch.markHost), [
     `stencil ${STENCIL_MARK} ref 1 colour 0`,
     'n299-mark blend false depth false false',
@@ -92,8 +92,8 @@ test('WebGL: the marking batch draws its mark in a host of its own, colour off, 
   }
   assert.equal(batch.markShaderFor(batch.shader), batch._markShader);
   assert.equal(batch.markShaderFor(batch._indexedShader), batch._markIndexedShader);
-  // Every colour program and the opaque pass's as a plain batch's, byte for byte.
-  for (const key of ['shader', '_indexedShader', '_opShader']) {
+  // Every colour program as a plain batch's, byte for byte.
+  for (const key of ['shader', '_indexedShader']) {
     assert.equal(named(batch[key].glProgram.fragment), named(plain[key].glProgram.fragment), key);
     assert.equal(named(batch[key].glProgram.vertex), named(plain[key].glProgram.vertex), key);
   }
@@ -117,7 +117,7 @@ test('WebGPU: the same, the mark an entry of its own over each colour program\'s
     assert.ok(mark.gpuProgram.vertex.source.startsWith(colour.gpuProgram.vertex.source.split('\n// N-299')[0]));
     assert.equal(colour.gpuProgram.fragment.entryPoint, 'mainFrag');
   }
-  for (const key of ['shader', '_indexedShader', '_opShader']) {
+  for (const key of ['shader', '_indexedShader']) {
     assert.equal(batch[key].gpuProgram.fragment.source, plain[key].gpuProgram.fragment.source, key);
   }
   assert.deepEqual(hostSteps(batch.markHost), [

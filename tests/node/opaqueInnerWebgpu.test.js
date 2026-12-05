@@ -3,7 +3,7 @@
 // pass draws each row's quad shrunk to its frame's largest solid rectangle instead, half an atlas texel inside it, a
 // little past its row's depth, and the batch's own mesh draws the row's fragment there again. Here: the rectangle each
 // frame's scan finds (frameBase.js frameSolidRect), the texture table keeping it beside the LUT, the program the edit
-// makes, and the batch drawing it where frames have one.
+// makes (the batch drawing it where frames have one: opaquePassWebgpu.test.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -12,7 +12,7 @@ import {
   OPAQUE_DEPTH16_MAX_ROWS, OPAQUE_INNER_DEPTH16_PAST, OPAQUE_RECTS_BINDING, OPAQUE_RECT_FLOATS, opaqueCanvasDepth16, opaqueFragmentWgsl, opaqueInnerWgsl, opaqueKeyedDepthWgsl, opaqueSlotsVertexWgsl,
   opaqueVertexWgsl,
 } from '../../src/render/opaquePass.js';
-import { InstancedSpriteBatch, buildTextureLut, textureLutSolidRects } from '../../src/render/instancedSpriteBatch.js';
+import { buildTextureLut, textureLutSolidRects } from '../../src/render/instancedSpriteBatch.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { spriteIndexedWgsl } from '../../src/render/spriteIndexed.js';
 import { pixelSnapWgsl } from '../../src/render/pixelSnap.js';
@@ -150,53 +150,6 @@ test('the inner program: the corner on the solid rectangle, a little past its ro
   }
 });
 
-const SHADERS = { sprite: wgsl };
-
-test('a WebGPU batch draws the inner program where frames have solid rectangles, its cover their frames\' solid texels', () => {
-  const batch = new InstancedSpriteBatch({
-    capacity: 16, label: 'e576', split: true, useWebGpu: true, shaders: SHADERS, opaquePass: { maxStorageBytes: 1 << 20 },
-  });
-  assert.equal(batch.opaqueOn, true);
-  assert.ok(batch._opInnerShader !== null && batch._opRectBuffer !== null);
-  assert.equal(batch._opInnerShader.resources.uOpRects, batch._opRectBuffer);
-  assert.equal(batch._opInnerShader.resources.uniforms, batch._opShader.resources.uniforms);
-  const texels = new Uint8Array(4);
-  const solid = new Float32Array([40, 30, 0, 9]);
-  // Without rectangles (an atlas baked before E-576): the opaque program, over the solid texels.
-  batch.setFrameTexels(texels, solid, { rects: new Float32Array(16), area: new Float32Array(4) });
-  assert.equal(batch._opInner, false);
-  assert.equal(batch._opArea, solid);
-  batch.setFrameTexels(texels, solid);
-  assert.equal(batch._opInner, false);
-  // With some: the inner program, the rectangles going up in their buffer, the cover the solid texels of the frames it
-  // draws (a rectangle past its insets) alone.
-  const rects = new Float32Array(16);
-  rects.set([0.25, 0.25, 0.5, 0.75], 0);
-  rects.set([0, 0, 0.125, 1], 4);
-  const area = new Float32Array([6, 0, 0, 0]);
-  batch.setFrameTexels(texels, solid, { rects, area });
-  assert.equal(batch._opInner, true);
-  assert.deepEqual(Array.from(batch._opArea), [40, 0, 0, 0]);
-  assert.equal(batch._opRectBuffer.data, rects);
-  // Solid texels unknown: the pass always drawn, as without rectangles.
-  batch.setFrameTexels(texels, null, { rects, area });
-  assert.equal(batch._opInner, true);
-  assert.equal(batch._opArea.length, 0);
-  batch.setFrameTexels(texels, solid, { rects, area });
-  const variants = batch.opaqueVariants().map((v) => v.shader);
-  assert.deepEqual(variants, [batch._opShader, batch._opInnerShader, batch.shader]);
-  // A batch on the pixel grid has no inner draw: the opaque program, over the solid texels.
-  const snapped = new InstancedSpriteBatch({
-    capacity: 16, label: 'e576-snap', split: true, useWebGpu: true, shaders: { sprite: pixelSnapWgsl(wgsl) },
-    opaquePass: { maxStorageBytes: 1 << 20 },
-  });
-  assert.equal(snapped.opaqueOn, true);
-  assert.equal(snapped._opInnerShader, null);
-  snapped.setFrameTexels(texels, solid, { rects, area });
-  assert.equal(snapped._opInner, false);
-  assert.equal(snapped._opArea, solid);
-});
-
 test('E-578: a depth16unorm canvas where the rows fit 16 bits and nothing needs the stencil, the inner draw a step and a half past', () => {
   const base = { webgpu: true, rows: 20000, lighting: false, pixelDepth: false };
   assert.equal(opaqueCanvasDepth16(base), true);
@@ -215,14 +168,7 @@ test('E-578: a depth16unorm canvas where the rows fit 16 bits and nothing needs 
     assert.ok(q(nearer) < q(d), `row ${k}`);
     assert.ok(q(Math.fround(d) + Math.fround(OPAQUE_INNER_DEPTH16_PAST)) > q(d), `row ${k}'s inner`);
   }
-  // The program takes the step it is given; the batch, its helper's.
+  // The program takes the step it is given (the batch its helper's: opaquePassWebgpu.test.js).
   const source = opaqueVertexWgsl(wgsl);
   assert.match(opaqueInnerWgsl(source, { depthPast: OPAQUE_INNER_DEPTH16_PAST }), /out\.position\.z = out\.position\.z \+ 2\.28885328e-5;/);
-  const batch = new InstancedSpriteBatch({
-    capacity: 16, label: 'e578', split: true, useWebGpu: true, shaders: SHADERS,
-    opaquePass: { maxStorageBytes: 1 << 20, depthPast: OPAQUE_INNER_DEPTH16_PAST },
-  });
-  assert.match(batch._opInnerShader.gpuProgram.vertex.source, /out\.position\.z = out\.position\.z \+ 2\.28885328e-5;/);
-  const plain = new InstancedSpriteBatch({ capacity: 16, label: 'e578-24', split: true, useWebGpu: true, shaders: SHADERS, opaquePass: { maxStorageBytes: 1 << 20 } });
-  assert.match(plain._opInnerShader.gpuProgram.vertex.source, /out\.position\.z = out\.position\.z \+ 1\.19209290e-7;/);
 });
