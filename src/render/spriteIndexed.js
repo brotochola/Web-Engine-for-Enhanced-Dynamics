@@ -53,48 +53,46 @@ const wayBit = (bit) => `${bit >>> 0}u`;
  * DX-ONEPATH item 4: a keyed caster row's own way, from its record by key (casterWays.js; gpuQueueLayout.js CASTER_WAY_*),
  * after its statics are read: DX-CASTER's code into aInstDepth (-(code + 1), as a full row carries it), N-188's frame of
  * its own (its texture; its scale's magnitudes, the sprite's flips kept; its anchor) and ShadowCaster.baseRadius into the
- * tile offset of a caster that repeats no texture. A piece root's statics take none (a piece casts its sheet's way, as the
- * CPU's expanded rows did). weedOwn: it casts a frame of its own, which the frame a light sees does not replace.
+ * tile offset of a caster that repeats no texture. N-487: a piece root's statics (a .lpc or Adobe character) take its code
+ * (a kind none collapses its layers, its opacity goes to the maps) and its base (PIECE_SUN_GLSL, lampPieceGlsl), not a
+ * frame of its own: a character of layers has none to cast (shadowCaster.js refuses setSprite({ frame }) on one).
+ * weedOwn: it casts a frame of its own, which the frame a light sees does not replace.
  */
 const CASTER_WAY_GLSL =
   '  bool weedOwn = false;\n' +
-  '  if ((weedS1.x & 0x80000000u) == 0u) {\n' +
-  `    uvec4 weedW = texelFetch(uCasterWays, ivec2(weedRow & ${CASTER_WAYS_TEX_ROW - 1}, weedRow >> ${CASTER_WAYS_TEX_SHIFT}), 0);\n` +
-  '    if ((weedW.x & 0x80000000u) != 0u) {\n' +
-  `      aInstDepth = -float(weedW.x & ${wayBit(CASTER_WAY_CODE)}) - 1.0;\n` +
-  `      if ((weedW.y & ${wayBit(CASTER_WAY_FRAME)}) != 0u) {\n` +
-  '        weedOwn = true;\n' +
-  `        aInstTexId = float(weedW.y & ${wayBit(CASTER_WAY_FRAME)}) - 1.0;\n` +
-  '        vec2 weedWs = unpackHalf2x16(weedW.z);\n' +
-  '        vec2 weedWa = unpackHalf2x16(weedW.w);\n' +
-  `        if ((weedW.x & ${wayBit(CASTER_WAY_SCALE_X)}) != 0u) aInstScale.x = aInstScale.x < 0.0 ? -weedWs.x : weedWs.x;\n` +
-  `        if ((weedW.x & ${wayBit(CASTER_WAY_SCALE_Y)}) != 0u) aInstScale.y = aInstScale.y < 0.0 ? -weedWs.y : weedWs.y;\n` +
-  `        if ((weedW.x & ${wayBit(CASTER_WAY_ANCHOR_X)}) != 0u) aInstAnchor.x = weedWa.x;\n` +
-  `        if ((weedW.x & ${wayBit(CASTER_WAY_ANCHOR_Y)}) != 0u) aInstAnchor.y = weedWa.y;\n` +
-  '      }\n' +
-  `      if ((weedW.x & ${wayBit(CASTER_WAY_RADIUS)}) != 0u && aInstTileInv == vec2(0.0)) aInstTileOff.x = unpackHalf2x16(((weedW.y >> ${CASTER_WAY_FRAME_BITS}u) << 4u) | ((weedW.x >> ${CASTER_WAY_RADIUS_LOW_SHIFT}u) & 15u)).x;\n` +
+  `  uvec4 weedW = texelFetch(uCasterWays, ivec2(weedRow & ${CASTER_WAYS_TEX_ROW - 1}, weedRow >> ${CASTER_WAYS_TEX_SHIFT}), 0);\n` +
+  '  if ((weedW.x & 0x80000000u) != 0u) {\n' +
+  `    aInstDepth = -float(weedW.x & ${wayBit(CASTER_WAY_CODE)}) - 1.0;\n` +
+  `    if ((weedW.y & ${wayBit(CASTER_WAY_FRAME)}) != 0u && (weedS1.x & 0x80000000u) == 0u) {\n` +
+  '      weedOwn = true;\n' +
+  `      aInstTexId = float(weedW.y & ${wayBit(CASTER_WAY_FRAME)}) - 1.0;\n` +
+  '      vec2 weedWs = unpackHalf2x16(weedW.z);\n' +
+  '      vec2 weedWa = unpackHalf2x16(weedW.w);\n' +
+  `      if ((weedW.x & ${wayBit(CASTER_WAY_SCALE_X)}) != 0u) aInstScale.x = aInstScale.x < 0.0 ? -weedWs.x : weedWs.x;\n` +
+  `      if ((weedW.x & ${wayBit(CASTER_WAY_SCALE_Y)}) != 0u) aInstScale.y = aInstScale.y < 0.0 ? -weedWs.y : weedWs.y;\n` +
+  `      if ((weedW.x & ${wayBit(CASTER_WAY_ANCHOR_X)}) != 0u) aInstAnchor.x = weedWa.x;\n` +
+  `      if ((weedW.x & ${wayBit(CASTER_WAY_ANCHOR_Y)}) != 0u) aInstAnchor.y = weedWa.y;\n` +
   '    }\n' +
+  `    if ((weedW.x & ${wayBit(CASTER_WAY_RADIUS)}) != 0u && aInstTileInv == vec2(0.0)) aInstTileOff.x = unpackHalf2x16(((weedW.y >> ${CASTER_WAY_FRAME_BITS}u) << 4u) | ((weedW.x >> ${CASTER_WAY_RADIUS_LOW_SHIFT}u) & 15u)).x;\n` +
   '  }\n';
 
 /** CASTER_WAY_GLSL in WGSL (the record at the row's key in uCasterWays, a vec4<u32> a key). */
 const CASTER_WAY_WGSL =
   '  var weedOwn = false;\n' +
-  '  if ((weedS1.x & 0x80000000u) == 0u) {\n' +
-  '    let weedW = uCasterWays[u32(aInstSlot + 0.5)];\n' +
-  '    if ((weedW.x & 0x80000000u) != 0u) {\n' +
-  `      aInstDepth = -f32(weedW.x & ${wayBit(CASTER_WAY_CODE)}) - 1.0;\n` +
-  `      if ((weedW.y & ${wayBit(CASTER_WAY_FRAME)}) != 0u) {\n` +
-  '        weedOwn = true;\n' +
-  `        aInstTexId = f32(weedW.y & ${wayBit(CASTER_WAY_FRAME)}) - 1.0;\n` +
-  '        let weedWs = unpack2x16float(weedW.z);\n' +
-  '        let weedWa = unpack2x16float(weedW.w);\n' +
-  `        if ((weedW.x & ${wayBit(CASTER_WAY_SCALE_X)}) != 0u) { aInstScale.x = select(weedWs.x, -weedWs.x, aInstScale.x < 0.0); }\n` +
-  `        if ((weedW.x & ${wayBit(CASTER_WAY_SCALE_Y)}) != 0u) { aInstScale.y = select(weedWs.y, -weedWs.y, aInstScale.y < 0.0); }\n` +
-  `        if ((weedW.x & ${wayBit(CASTER_WAY_ANCHOR_X)}) != 0u) { aInstAnchor.x = weedWa.x; }\n` +
-  `        if ((weedW.x & ${wayBit(CASTER_WAY_ANCHOR_Y)}) != 0u) { aInstAnchor.y = weedWa.y; }\n` +
-  '      }\n' +
-  `      if ((weedW.x & ${wayBit(CASTER_WAY_RADIUS)}) != 0u && all(aInstTileInv == vec2<f32>(0.0))) { aInstTileOff.x = unpack2x16float(((weedW.y >> ${CASTER_WAY_FRAME_BITS}u) << 4u) | ((weedW.x >> ${CASTER_WAY_RADIUS_LOW_SHIFT}u) & 15u)).x; }\n` +
+  '  let weedW = uCasterWays[u32(aInstSlot + 0.5)];\n' +
+  '  if ((weedW.x & 0x80000000u) != 0u) {\n' +
+  `    aInstDepth = -f32(weedW.x & ${wayBit(CASTER_WAY_CODE)}) - 1.0;\n` +
+  `    if ((weedW.y & ${wayBit(CASTER_WAY_FRAME)}) != 0u && (weedS1.x & 0x80000000u) == 0u) {\n` +
+  '      weedOwn = true;\n' +
+  `      aInstTexId = f32(weedW.y & ${wayBit(CASTER_WAY_FRAME)}) - 1.0;\n` +
+  '      let weedWs = unpack2x16float(weedW.z);\n' +
+  '      let weedWa = unpack2x16float(weedW.w);\n' +
+  `      if ((weedW.x & ${wayBit(CASTER_WAY_SCALE_X)}) != 0u) { aInstScale.x = select(weedWs.x, -weedWs.x, aInstScale.x < 0.0); }\n` +
+  `      if ((weedW.x & ${wayBit(CASTER_WAY_SCALE_Y)}) != 0u) { aInstScale.y = select(weedWs.y, -weedWs.y, aInstScale.y < 0.0); }\n` +
+  `      if ((weedW.x & ${wayBit(CASTER_WAY_ANCHOR_X)}) != 0u) { aInstAnchor.x = weedWa.x; }\n` +
+  `      if ((weedW.x & ${wayBit(CASTER_WAY_ANCHOR_Y)}) != 0u) { aInstAnchor.y = weedWa.y; }\n` +
   '    }\n' +
+  `    if ((weedW.x & ${wayBit(CASTER_WAY_RADIUS)}) != 0u && all(aInstTileInv == vec2<f32>(0.0))) { aInstTileOff.x = unpack2x16float(((weedW.y >> ${CASTER_WAY_FRAME_BITS}u) << 4u) | ((weedW.x >> ${CASTER_WAY_RADIUS_LOW_SHIFT}u) & 15u)).x; }\n` +
   '  }\n';
 
 /**
@@ -346,6 +344,12 @@ const PIECE_GROUND_GLSL =
   '  float slab = weedPieceSlab * (1.0 - stand * abs(t.x));\n' +
   '  float facing = clamp(sign(t.x) * dot(across, t) * 5.0, -1.0, 1.0);\n' +
   '  return vec4(weedPieceSeam.x + lean * v * t.y + u * cw - wide, weedPieceSeam.y + max(-v * t.x, 0.0) + lean * u * t.y, max(slab, v * t.x), wide * (1.0 + (facing - 1.0) * lean * lean * lean));\n' +
+  '}\n' +
+  '// N-487: the share of ShadowCaster.baseRadius a grounded layer stands on: all of it upright, none lying (1 - lean, as\n' +
+  '// weedPieceGroundPoint tips it), so a lying body\'s footprint stays under it.\n' +
+  'float weedPieceBaseShare() {\n' +
+  '  float s = weedPieceRot.y * weedPieceRot.y;\n' +
+  '  return 1.0 - s * s;\n' +
   '}\n\n';
 
 /** PIECE_GROUND_GLSL in WGSL, over a WeedCast. */
@@ -373,6 +377,11 @@ const PIECE_GROUND_WGSL =
   '  let slab = c.slab * (1.0 - stand * abs(t.x));\n' +
   '  let facing = clamp(sign(t.x) * dot(across, t) * 5.0, -1.0, 1.0);\n' +
   '  return vec4<f32>(c.seam.x + lean * v * t.y + u * cw - wide, c.seam.y + max(-v * t.x, 0.0) + lean * u * t.y, max(slab, v * t.x), wide * (1.0 + (facing - 1.0) * lean * lean * lean));\n' +
+  '}\n' +
+  '// N-487: the share of ShadowCaster.baseRadius a grounded layer stands on (PIECE_GROUND_GLSL\'s weedPieceBaseShare).\n' +
+  'fn weedPieceBaseShare(c: WeedCast) -> f32 {\n' +
+  '  let s = c.rot.y * c.rot.y;\n' +
+  '  return 1.0 - s * s;\n' +
   '}\n';
 
 /**
@@ -429,7 +438,9 @@ const PIECE_CAST_GLSL =
  * taken: each point lands as the whole character's card carries it, its x across the sun and its height above the
  * ground (screen px times the caster's height over heightScaleY) along the ray, whatever the layer's turn. N-489: a
  * grounded layer's point lands from where it is over the floor (weedPieceGroundPoint), its width's share across the sun,
- * lifted by its height along the ray.
+ * lifted by its height along the ray. N-487: ShadowCaster.baseRadius (castBaseRadius, from the caster's record) stands
+ * the card where a sprite's stands, on the edge towards the sun of a round base about where the feet stand (the root's
+ * ground point, or the frame's floor row: a grounded layer by how much it stands, weedPieceBaseShare).
  */
 const PIECE_SUN_GLSL =
   '    if (weedPiece && weedPieceGrounded) {\n' +
@@ -437,10 +448,11 @@ const PIECE_SUN_GLSL =
   '      vec4 wpG = weedPieceGroundPoint(aQuad, aInstTrim, aInstSize, weedPieceStandShare(aInstTrim, aInstSize), uSunPerp.xy);\n' +
   '      sunZ = wpG.z * height / uSunK.w;\n' +
   '      vec2 wpLand = vec2(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uGroundInvScaleY) + wpG.w * uSunPerp.xy - sunZ * uSunK.xy;\n' +
+  '      wpLand += toSun * (castBaseRadius * weedPieceBaseShare());\n' +
   '      world = vec2(wpLand.x, wpLand.y / uGroundInvScaleY);\n' +
   '    } else if (weedPiece) {\n' +
   '      // DX-GPUANIM phase 6 step 7: a piece root\'s layer stands on its clip\'s ground (spriteIndexed.js PIECE_SUN_GLSL).\n' +
-  '      vec2 wpFoot = vec2(aInstXY.x, aInstXY.y * uGroundInvScaleY);\n' +
+  '      vec2 wpFoot = vec2(aInstXY.x, aInstXY.y * uGroundInvScaleY) + toSun * castBaseRadius;\n' +
   '      vec2 wpPt = weedPiecePoint(aQuad, aInstTrim, aInstSize);\n' +
   '      sunZ = max(-wpPt.y, 0.0) * height / uSunK.w;\n' +
   '      vec2 wpLand = wpFoot + wpPt.x * uSunPerp.xy - sunZ * uSunK.xy;\n' +
@@ -605,11 +617,11 @@ const PIECE_SUN_WGSL =
   '        uniforms.uSunPerp.xy);\n' +
   '      sunZ = wpG.z * height / uniforms.uSunK.w;\n' +
   '      let wpLand = vec2<f32>(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uniforms.uGroundInvScaleY) + wpG.w * uniforms.uSunPerp.xy -\n' +
-  '        sunZ * uniforms.uSunK.xy;\n' +
+  '        sunZ * uniforms.uSunK.xy + toSun * (castBaseRadius * weedPieceBaseShare(weedCast));\n' +
   '      world = vec2<f32>(wpLand.x, wpLand.y / uniforms.uGroundInvScaleY);\n' +
   '    } else if (weedCast.on) {\n' +
   '      // DX-GPUANIM phase 6 step 7: a piece root\'s layer stands on its clip\'s ground (spriteIndexed.js PIECE_SUN_GLSL).\n' +
-  '      let wpFoot = vec2<f32>(aInstXY.x, aInstXY.y * uniforms.uGroundInvScaleY);\n' +
+  '      let wpFoot = vec2<f32>(aInstXY.x, aInstXY.y * uniforms.uGroundInvScaleY) + toSun * castBaseRadius;\n' +
   '      let wpPt = weedPiecePoint(weedCast, aQuad, aInstTrim, aInstSize);\n' +
   '      sunZ = max(-wpPt.y, 0.0) * height / uniforms.uSunK.w;\n' +
   '      let wpLand = wpFoot + wpPt.x * uniforms.uSunPerp.xy - sunZ * uniforms.uSunK.xy;\n' +

@@ -6,9 +6,11 @@ import assert from 'node:assert/strict';
 
 import { MeshGeometry } from '../../src/core/meshGeometry.js';
 import { Layer } from '../../src/core/layer.js';
-import { noteEntityType } from '../../src/core/entityTypes.js';
+import { noteEntityType, setEntityClassLookup } from '../../src/core/entityTypes.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { MeshRenderer } from '../../src/components/meshRenderer.js';
+import { AdobeAnimComponent } from '../../src/components/adobeAnimComponent.js';
+import { LpcAnimComponent } from '../../src/components/lpcAnimComponent.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Transform } from '../../src/components/transform.js';
 import { LightOccluder } from '../../src/components/lightOccluder.js';
@@ -286,4 +288,86 @@ test('the members that left (heightMultiplier, anchorOffsetX/Y, setTexture, clea
   assert.match(seen[3], /clearTexture is gone: setSprite\(\)/);
   c.setSprite({ heightScale: 1.5 });
   assert.equal(ShadowCaster.heightMultiplier[1], 1.5, 'setSprite({ heightScale }) is the way');
+});
+
+// N-487 (R-2263): a character of layers (a class that lists LpcAnimComponent or AdobeAnimComponent) casts its layers'
+// card, which takes the kinds, opacity, setSprite({ heightScale }) and baseRadius; what it cannot cast (a height map, a
+// frame of its own, a fixed card) throws at the call, every form of the setter, and writes nothing.
+const TYPE_LPC = 3;
+const TYPE_ADOBE = 4;
+class LpcPerson { static components = [LpcAnimComponent, ShadowCaster]; }
+class AdobePerson { static components = [AdobeAnimComponent, ShadowCaster]; }
+noteEntityType(TYPE_LPC, LpcPerson);
+noteEntityType(TYPE_ADOBE, AdobePerson);
+
+/** Entity i's ShadowCaster on a character of `type`. */
+function character(index, type) {
+  Transform.entityType[index] = type;
+  return new ShadowCaster(index);
+}
+
+/** The columns a refused call must leave as they were. */
+function casterColumns(i) {
+  return [
+    ShadowCaster.sunKind[i], ShadowCaster.lampKind[i], ShadowCaster.orient[i], ShadowCaster.textureId[i],
+    ShadowCaster.heightMultiplier[i], ShadowCaster.active[i],
+  ];
+}
+
+test('N-487: on a character of layers, setHeightMap, setSprite({ frame }) and orient fixed throw at the call', (t) => {
+  // The message names the entity's class, as a scene's class table (GameObject's) gives it.
+  setEntityClassLookup((type) => (type === TYPE_LPC ? LpcPerson : type === TYPE_ADOBE ? AdobePerson : undefined));
+  t.after(() => setEntityClassLookup(null));
+  for (const [type, name] of [[TYPE_LPC, 'LpcPerson'], [TYPE_ADOBE, 'AdobePerson']]) {
+    const c = character(2, type);
+    const before = casterColumns(2);
+    const calls = [
+      ['shadowCaster.setHeightMap()', () => c.setHeightMap()],
+      ['shadowCaster.sun.setHeightMap()', () => c.sun.setHeightMap()],
+      ['shadowCaster.lamps.setHeightMap()', () => c.lamps.setHeightMap()],
+      ['shadowCaster.setHeightMap()', () => ShadowCaster.setHeightMap(2)],
+      ['shadowCaster.lamps.setHeightMap()', () => ShadowCaster.lamps.setHeightMap(2)],
+      ['shadowCaster.setSprite({ frame })', () => c.setSprite({ frame: 'treeSilhouette' })],
+      ['shadowCaster.sun.setSprite({ frame })', () => c.sun.setSprite({ frame: 'treeSilhouette', anchorX: 0.5 })],
+      ["shadowCaster.setSprite({ orient: 'fixed' })", () => c.setSprite({ orient: 'fixed' })],
+      ["shadowCaster.lamps.setSprite({ orient: 'fixed' })", () => ShadowCaster.lamps.setSprite(2, { orient: 'fixed', heightScale: 2 })],
+    ];
+    for (const [call, run] of calls) {
+      assert.throws(run, (err) => {
+        assert.ok(err instanceof Error);
+        assert.ok(err.message.startsWith(`WeedJS: ${call} on ${name}, a character of layers (.lpc or Adobe Animate): `), err.message);
+        assert.match(err.message, /clear\(\) \(sun\., lamps\.\), opacity, setSprite\(\{ heightScale \}\) and baseRadius/);
+        return true;
+      }, `${name}: ${call}`);
+      assert.deepEqual(casterColumns(2), before, `${name}: ${call} writes nothing`);
+    }
+  }
+});
+
+test('N-487: on a character of layers, the kinds, opacity, heightScale and baseRadius are written as on a sprite', () => {
+  for (const type of [TYPE_LPC, TYPE_ADOBE]) {
+    const c = character(3, type);
+    assert.deepEqual(warnings(() => c.setSprite({ heightScale: 1.6, orient: 'light' })), []);
+    assert.equal(ShadowCaster.heightMultiplier[3], Math.fround(1.6));
+    assert.equal(ShadowCaster.sunKind[3], CAST_KIND.SPRITE);
+    c.sun.clear();
+    assert.deepEqual([ShadowCaster.sunKind[3], ShadowCaster.lampKind[3], ShadowCaster.active[3]], [CAST_KIND.NONE, CAST_KIND.SPRITE, 1]);
+    c.lamps.clear();
+    assert.deepEqual([ShadowCaster.lampKind[3], ShadowCaster.active[3]], [CAST_KIND.NONE, 0], 'no light casts it: no rows');
+    c.lamps.setSprite();
+    assert.equal(ShadowCaster.active[3], 1);
+    c.opacity = 0.4;
+    assert.equal(ShadowCaster.opacity[3], Math.fround(0.4));
+    c.baseRadius = 9;
+    assert.equal(ShadowCaster.baseRadius[3], 9);
+    c.clear();
+    assert.deepEqual([ShadowCaster.sunKind[3], ShadowCaster.lampKind[3], ShadowCaster.active[3]], [CAST_KIND.NONE, CAST_KIND.NONE, 0]);
+  }
+  // A sprite's class takes all of them.
+  const sprite = caster(4);
+  sprite.setSprite({ orient: 'fixed' });
+  assert.equal(ShadowCaster.orient[4], 1);
+  warnings(() => sprite.setSprite({ frame: 'treeSilhouette' }));
+  sprite.lamps.setHeightMap();
+  assert.equal(ShadowCaster.lampKind[4], CAST_KIND.HEIGHT_MAP);
 });

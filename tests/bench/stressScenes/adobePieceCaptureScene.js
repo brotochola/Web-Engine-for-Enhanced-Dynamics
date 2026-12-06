@@ -8,9 +8,13 @@
 //   ?keyed=0          Pixi does not pack the sprites (the default packs them: keyed frames, where the GPU expands)
 //   ?lit=1            lit and still: a fixed low sun and 4 lamps cast the characters' shadows (each root a ShadowCaster)
 //                     over a grass floor; without it the lighting is off, as before
+//   ?casterWays=1     with ?lit=1: the characters take, in turn, the ShadowCaster ways a character of layers honours
+//                     (N-487, casterWaysKnob.js): the default, sun.clear(), lamps.clear(), opacity 0.4, heightScale 1.8,
+//                     baseRadius 10
 //   ?zoom=<z>         the camera's zoom (default 1); the world grows with a grid wider than 4000 x 2250, so a timed
 //                     run of thousands of characters at a far zoom keeps each one on screen
 import WEED from '/src/index.js';
+import { CASTER_WAYS, applyCasterWay } from './casterWaysKnob.js';
 
 const { Scene, Camera, Sun, GameObject, AdobeAnimComponent, ShadowCaster, LightEmitter, LAYER_KIND } = WEED;
 
@@ -37,7 +41,9 @@ const SCALES = [[1, 1], [-1, 1], [1, -1], [-1.3, -1.3], [1.6, 0.8], [0.7, 1.4], 
 const TURNS = [0, 0.35, -0.8, Math.PI, 1.9];
 const ALPHAS = [1, 1, 0.55];
 
-export const stressSceneConfig = { requested: { characters: COUNT, backend: BACKEND, keyed: KEYED ? 1 : 0, lit: LIT ? 1 : 0, zoom: ZOOM } };
+export const stressSceneConfig = {
+  requested: { characters: COUNT, backend: BACKEND, keyed: KEYED ? 1 : 0, lit: LIT ? 1 : 0, zoom: ZOOM, casterWays: CASTER_WAYS ? 1 : 0 },
+};
 
 /** ?lit=1: a lamp over the grid, warm, casting shadows. */
 class GridLamp extends GameObject {
@@ -58,8 +64,12 @@ class HeldAdobeCharacter extends GameObject {
   static components = LIT ? [AdobeAnimComponent, ShadowCaster] : [AdobeAnimComponent];
 
   onSpawned(spawnConfig = {}) {
-    // ?lit=1: the root casts its own silhouette (the normal ShadowCaster path), for the sun and for the lamps.
-    if (LIT) this.shadowCaster.setSprite({ heightScale: 1 });
+    // ?lit=1: the root casts its own silhouette (the normal ShadowCaster path), for the sun and for the lamps; with
+    // ?casterWays=1 the way its turn in the grid gives it (casterWaysKnob.js).
+    if (LIT) {
+      this.shadowCaster.setSprite({ heightScale: 1 });
+      if (CASTER_WAYS) applyCasterWay(this.shadowCaster, spawnConfig.order ?? 0);
+    }
     this.adobeAnimComponent.setAsset(spawnConfig.asset, null, {
       loop: true,
       scaleX: spawnConfig.scaleX,
@@ -136,6 +146,7 @@ export class AdobePieceCaptureScene extends Scene {
         turn: TURNS[i % TURNS.length],
         alpha: ALPHAS[i % ALPHAS.length],
         frame: (i * 7) % 97,
+        order: i,
       });
     }
     if (LIT) {

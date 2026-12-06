@@ -1760,6 +1760,7 @@ Scene lighting is `config.lighting` (`enabled`, `baseAmbient`, `sun`, …), and 
 | Walls lit along their rim instead of their own sprite lit whole | `lighting.wallDepth: 16` (px the light enters a wall; default 0) |
 | A render with a height map cast pixel by pixel | `this.shadowCaster.setHeightMap()` |
 | An `.lpc` character lying on the floor (a death, a fall) casting no standing shadow | a number `groundY` on each entry of the file's `frames` (in `character-extended.json`): the row of the 64×64 cell where the floor is in that pose, y down from the cell's top as a piece's `at` (the feet's row standing, walking or in the air; the top of the drawn body lying). The character's shadow stands on that row, sun and lamps, WebGL and WebGPU: what is drawn below it (or less than two cell rows above it) casts none, and what stands casts from where it stands on the floor; a frame without it stands on its feet, as every frame did before |
+| A character's (`.lpc`, Adobe Animate) shadow: what it takes | `clear()` (`sun.`, `lamps.`), `opacity`, `setSprite({ heightScale })` and `baseRadius`; `setHeightMap()`, `setSprite({ frame })` and `orient: 'fixed'` throw ("A character of layers", in "How each asset casts") |
 | No shadow | `this.shadowCaster.clear()` |
 | Particles or liquid that light the floor | `lightRadius` on an emit (`lighting.maxParticleLights`), or on `LiquidFun.emit` |
 | Shadows that fall on sprites and leave the other lights lit | `lighting.shadows: true` (the sun's and the lamps' shadow maps, below), a lamp's `elevation` above 0 |
@@ -2099,6 +2100,18 @@ class Hedge extends GameObject {
 - `type` reads what the sun casts: `'sprite'`, `'heightMap'`, `'box'`, `'hull'`, `'wall'` or `'none'`. With nothing set it is the sheet's way: `'heightMap'` for a render that casts its solid, else `'sprite'`.
 - `CAST_KIND` (`AUTO`, `SPRITE`, `HEIGHT_MAP`, `BOX`, `HULL`, `WALL`, `NONE`) holds the values of the columns `ShadowCaster.sunKind` and `ShadowCaster.lampKind`, for code that reads them in bulk. A spawn sets both to `AUTO`, the sheet's way.
 - Once one caster in the scene sets any of this (a kind, a fixed card, an opacity under 1), the sun's shadow rows carry each caster's choice: they are written whole each frame instead of by key, as the shadow maps' rows always are. Any setter writes a kind, `setSprite({ heightScale })` included: a crowd left at its sheet's way keeps the keyed rows.
+
+**A character of layers.** An `.lpc` or Adobe Animate character (a class with `LpcAnimComponent` or `AdobeAnimComponent`) casts one card from its layers as drawn that frame, for the sun and for the lamps, WebGL and WebGPU. Its `ShadowCaster` takes what shapes that card and refuses what would need another picture:
+
+| On a character of layers | What it does |
+| --- | --- |
+| `clear()`, `sun.clear()`, `lamps.clear()` | no shadow from any light, from the sun, from the lamps |
+| `opacity` | a paler shadow, in the sun's and the lamps' shadow maps |
+| `setSprite({ heightScale })` | a longer or a shorter card (0 casts none) |
+| `baseRadius` | a round base about the feet: the card stands that many px towards each light; a layer lying on the floor (a death, a fall) takes it by as much as it stands |
+| `setSprite()` | its card, again (the default) |
+| `setHeightMap()`, `setSprite({ frame })`, `setSprite({ orient: 'fixed' })` | an error at the call: no layer carries heights, the layers are the silhouette, and their card faces each light |
+| `setSprite({ anchorX, anchorY })` without a frame | nothing: the card stands on the feet, or on the floor row its frame says (`groundY`) |
 
 **A volume.** A house or a car seen from an angle is a volume more than a picture: say what it is, and the engine works out its shadow, for the sun and, in the shadow maps, for the lamps. It moves and turns with the entity, with no second entity, no layer and no mesh code; the volume replaces the silhouette, and a later setter that casts something else clears it.
 
