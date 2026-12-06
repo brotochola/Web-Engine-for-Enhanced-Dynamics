@@ -27290,7 +27290,8 @@
         "R-2234",
         "R-2235",
         "R-2236",
-        "R-2237"
+        "R-2237",
+        "R-2238"
       ]
     },
     {
@@ -48082,6 +48083,30 @@
         "cfb5d8d2",
         "f8c52ff4",
         "61b329e9"
+      ]
+    },
+    {
+      "id": "R-2238",
+      "date": "2026-12-06",
+      "time": "04:30",
+      "timeFrom": "recorded",
+      "title": "frame ids past 16 bits (B3): the atlas is the wall; ROW_ANY gone; emit tables sized for pieces",
+      "verdict": "kept",
+      "text": "DX-ONEPATH, frame ids past 16 bits (B3) and the stamp's ROW_ANY path (branch `dx/onepath-sprites`, 2026-12-06).\n\n**Two bugs first.** 5ff9a5ef: `ShadowCaster.setSprite({ frame })` stored the bigAtlas animation's index where the\ncaster record sends a global frame id, so any animation past the first cast another frame's shadow (real, fixed: the\nanimation's first global frame id + 1). f1fc23e7: the frame-count load error counted bigAtlas's chunk sheets' frames\ntwice and named `bigAtlas@1` (real, in the message only, fixed).\n\n**B3, the plan's six steps, each its own commit, pictures unchanged against main.** 6301486a: the render queue's\ntexture column and the last-texture caches to u32 (emit, collect, keyed packs, opaque, caster scan). 49078a31: a piece\ncharacter's animations after every other one in the atlas, so the components' u16 animation columns (particles,\ndecorations, bullets, meshes, LiquidFun) stay 16 bits, with a load check at 65 534 animations that are not pieces.\nd62831e3: the piece-layer word, texture id in 20 bits. 843e0c21: the caster ways record, own frame id + 1 in 20 bits,\nthe radius's f16 split around it. be3ae286: keyed caster rows carry the frame as a u32 word (id + 1 in 24 bits, N-297's\nturn code in 6, the piece cast code and the mirror in their own bits; a uint32 attribute), chosen over an 8th float\n(+14 % row bandwidth). 13555eb0: `ATLAS_FRAME_IDS_MAX` 2^20 - 1, the texture table's rows past 2048 (96 frames a row\nup to 8192 rows: every frame's flags up to 786 432 frames). 1debb8a6 (decision 2): the stamp kernel takes keyed rows\nonly, its generic path and the table's three layout slots gone.\n\n**Kernels (ABAB 4+4 against the base, same checksums).** Step 1: emit 9.00 -> 9.00 ms, keyed emit 10.33 -> 10.49,\ncollect 46.17 -> 46.15, keyed pack 0.104 -> 0.099, opaque 8.66 -> 8.62, caster scan 0.098 -> 0.101 ms: ties. Step 3:\nscan with records 0.314 -> 0.259 ms (2 of 4, a tie). Step 4: caster scan 0.100 -> 0.102 ms, sun frames 29.5 -> 30.7 ms\n(50 calls), lamp frames 18.0 -> 18.5 ms (50 calls): about 20 us a frame on pre-render's 6 ms, no sitting. ROW_ANY:\nstamp 6.48 -> 6.21 ms (-4.2 %, 3 of 4), without maxShadowsPerEntity 8.73 -> 8.64 ms (3 of 4). engine.wasm 413 915 ->\n407 404 B.\n\n**Verification.** Node suite green at each commit (3 962 / 3 962 at the end), test:demos 156 / 156, buildWasm --check identical, ASan\nquick between commits and full at the end: every group passed. Captures against main on the installed Chrome (GTX\n1650), WebGL and WebGPU, canvas and the sun's or lamps' map: flippedTreesSun `?hour=15`, `?hour=15&lamps=6`,\n`?hour=9&lamps=6&ways=1`, dxCapture `?deco=1`, lpcCrowd `?lit=1`, adobePieceCapture `?lit=1`: 0 pixels and 0 texels\ndiffer on all 12. Predator `?light3d=1` keyed frames probe: 0 errors, no frame held, no zero-scale statics, both\nbackends. A flake older than B3: lpcCrowd `?lit=1` WebGL against itself differs by the same 9 217 px (max delta 26,\nmaps identical) in 2 of 6 runs at 6e2dad1e and 1 of 3 at the end; main 4 of 4 clean (too few to clear it).\n\n**The big cast.** lpcCrowd `?variety=81` does not fit an 8192 atlas (the packer leaves a piece out at 81 and at 78: a\ncharacter takes about 0.75 M px with padding, MaxRects fills about 80 %); `?variety=70&baked=1` (8190², 118 583 global\nframe ids, 70 kinds, 71 sheet ids, 341 MiB of atlas with mips, PNG 48 MB, JSON 50 MB) loads with 0 console errors and\nwarnings on WebGL and WebGPU, first draw 10.1 s and 11.6 s after loadScene (v38: 5.4 and 5.3 s, 0 errors). It found a\nwall the plan had missed: pre-render's emit tables (frame counts, first frames, frame sizes) held 65 536 entries; 76385cbb\nsizes them for the scene's piece characters on top of 65 536 (a scene without pieces keeps its memory). Bake tools:\n7d164309 (a failed bake exited 0 silently), e15c1620 (the page posts the atlas instead of returning it). Left: 65 536\nframes of what is not a piece in the emit tables, the u16 animation columns (65 534 non-piece animations), the texture\ntable's flags to 786 432 frames, ANIM_CLIP_MAX 32 767.\n\n**Next:** a Predator sitting (this branch against main, both GPUs), then the owner's decisions 1 and 2 of 2026-12-06,\nthen DX-ATLASDEDUP, then the atlas pages as a texture array.\n\n**Verdict: kept.** The atlas is the only wall for kinds of sprite now.",
+      "commits": [
+        "5ff9a5ef",
+        "f1fc23e7",
+        "dc460a06",
+        "6301486a",
+        "49078a31",
+        "d62831e3",
+        "843e0c21",
+        "be3ae286",
+        "13555eb0",
+        "1debb8a6",
+        "7d164309",
+        "e15c1620",
+        "76385cbb"
       ]
     }
   ],
