@@ -43,10 +43,10 @@
 #define STAMP_GRID_MAX_CELLS (128u * 128u)
 
 enum {
-  T_SUN, T_SUN_N, T_SUN_FLOATS, T_LIGHTS, T_LIGHT_BEGIN, T_LIGHT_END, T_LIGHT_STRIDE, T_MAX_PL, T_MAX_PE,
+  T_SUN, T_SUN_N, T_LIGHTS, T_LIGHT_BEGIN, T_LIGHT_END, T_LIGHT_STRIDE, T_MAX_PL, T_MAX_PE,
   T_TMP_IDX, T_DIST, T_ORDER, T_KEEP, T_TMP_CAP,
   T_GRID_COUNTS, T_GRID_STARTS, T_GRID_ITEMS, T_GRID_COUNTS_CAP, T_GRID_ITEMS_CAP,
-  T_STAMP, T_STAMP_FLOATS, T_STAMP_CAP, T_STAMP_BASE, T_STAMP_LIGHT_IDX, T_LIGHT_FLOAT,
+  T_STAMP, T_STAMP_CAP, T_STAMP_BASE, T_STAMP_LIGHT_IDX,
   /* E-358: T_NEAR_DIST holds the casters' records (maxShadowsPerEntity pairs each, 8 bytes a pair); the stamp does
      not read T_NEAR_SLOT (the float32 test module, wasm/test/shadowStampF32.c, keeps its own light slots there). */
   T_NEAR_DIST, T_NEAR_SLOT, T_NEAR_COUNT,
@@ -510,46 +510,24 @@ __attribute__((unused)) INLINE uint32_t take_closest(const uint32_t *tmpIdx, con
   return m;
 }
 
-/* One caster row into a stamp row, float by float: put_row copies the rows of any layout but the keyed one through it.
-   DX-ONEPATH 4b's leftovers: a full row's 22 floats in five v128 and a 64-bit lane went with the full rows. */
-INLINE void copy_row(float *d, const float *s, uint32_t sf, uint32_t df) {
-  const uint32_t row = sf < df ? sf : df;
-  for (uint32_t f = 0; f < row; f++) d[f] = s[f];
-}
-
-/* E-359: the stamp rows pre-render writes (gpuQueueLayout.js): a keyed row (E-191 step 2) is the caster's 7 floats
-   with the light vec4 after them, 11 floats. DX-ONEPATH 4b's leftovers: the full rows' own stores (22 floats, the light
-   over the last 4), which only the benches and tests still stamped, went: such rows take the stores of any layout. */
+/* E-359: the rows pre-render writes (gpuQueueLayout.js), the only ones the stamp takes: a keyed caster row (E-191 step
+   2) of 7 floats, and its stamp row, those 7 with the light vec4 after them, 11 floats. DX-ONEPATH: the rows of any
+   other layout (the full rows, which only the benches and tests still stamped) and the table's layout slots went. */
 #define KEYED_CASTER_FLOATS 7
 #define KEYED_STAMP_FLOATS 11
-enum { ROW_ANY, ROW_KEYED };
-
-INLINE int row_kind(uint32_t sf, uint32_t df, uint32_t lightAt) {
-  if (sf == KEYED_CASTER_FLOATS && df == KEYED_STAMP_FLOATS && lightAt == KEYED_CASTER_FLOATS) return ROW_KEYED;
-  return ROW_ANY;
-}
 
 /* A light's vec4 as the stamp rows hold it: x, y and intensity as float, then the row's fade (N-413: 1 for none). */
 INLINE v128_t light_vec(const double *L) {
   return wasm_f32x4_make((float)L[0], (float)L[1], (float)L[2], 1.0f);
 }
 
-/* One stamp row: caster row s with light vec4 lv (kind: row_kind's). A keyed row in fixed stores (the caster's floats
-   as a v128, a 64-bit and a 32-bit lane, then the light in one v128), each byte stored once and nothing read or written
-   past either row; any other layout as it always went: copy_row, then the light float by float. */
-INLINE void put_row(float *d, const float *s, uint32_t sf, uint32_t df, uint32_t lightAt, int kind, v128_t lv) {
-  if (kind == ROW_KEYED) {
-    wasm_v128_store(d, wasm_v128_load(s));
-    wasm_v128_store64_lane(d + 4, wasm_v128_load64_zero(s + 4), 0);
-    wasm_v128_store32_lane(d + 6, wasm_v128_load32_zero(s + 6), 0);
-    wasm_v128_store(d + KEYED_CASTER_FLOATS, lv);
-    return;
-  }
-  copy_row(d, s, sf, df);
-  d[lightAt] = wasm_f32x4_extract_lane(lv, 0);
-  d[lightAt + 1] = wasm_f32x4_extract_lane(lv, 1);
-  d[lightAt + 2] = wasm_f32x4_extract_lane(lv, 2);
-  d[lightAt + 3] = wasm_f32x4_extract_lane(lv, 3);
+/* One stamp row: keyed caster row s with light vec4 lv, in fixed stores (the caster's floats as a v128, a 64-bit and a
+   32-bit lane, then the light in one v128), each byte stored once and nothing read or written past either row. */
+INLINE void put_row(float *d, const float *s, v128_t lv) {
+  wasm_v128_store(d, wasm_v128_load(s));
+  wasm_v128_store64_lane(d + 4, wasm_v128_load64_zero(s + 4), 0);
+  wasm_v128_store32_lane(d + 6, wasm_v128_load32_zero(s + 6), 0);
+  wasm_v128_store(d + KEYED_CASTER_FLOATS, lv);
 }
 
 /* DX-SPOT: is a caster at (dx, dy) from a cone light inside its cone (factor above 0)? On the floor, with no root:
@@ -632,10 +610,9 @@ INLINE void fade_rows(float *stamp, uint32_t df, uint32_t lightAt, int32_t from,
 
 /* appendStampedCasters for one light vec4 lv (made once for the light). */
 INLINE int32_t append_rows(float *dst, uint32_t df, int32_t out, const float *src, uint32_t sf, const uint32_t *indices,
-                           uint32_t n, v128_t lv, int32_t cap, uint32_t lightAt) {
-  const int kind = row_kind(sf, df, lightAt);
+                           uint32_t n, v128_t lv, int32_t cap) {
   for (uint32_t k = 0; k < n && out < cap; k++) {
-    put_row(dst + (uint32_t)out * df, src + indices[k] * sf, sf, df, lightAt, kind, lv);
+    put_row(dst + (uint32_t)out * df, src + indices[k] * sf, lv);
     out++;
   }
   return out;
@@ -645,20 +622,19 @@ INLINE int32_t append_rows(float *dst, uint32_t df, int32_t out, const float *sr
    (wasm/test/shadowStampF32.c). */
 __attribute__((unused)) INLINE int32_t append_stamped(float *dst, uint32_t df, int32_t out, const float *src, uint32_t sf,
                                                       const uint32_t *indices, uint32_t n, const float *lightVec,
-                                                      int32_t cap, uint32_t lightAt) {
+                                                      int32_t cap) {
   const v128_t lv = wasm_f32x4_make(lightVec[0], lightVec[1], lightVec[2], lightVec[3]);
-  return append_rows(dst, df, out, src, sf, indices, n, lv, cap, lightAt);
+  return append_rows(dst, df, out, src, sf, indices, n, lv, cap);
 }
 
 /* append_rows for a cone light: each row's intensity from where its caster stands in the cone (cone_intensity). */
 INLINE int32_t append_rows_cone(float *dst, uint32_t df, int32_t out, const float *src, uint32_t sf,
-                                const uint32_t *indices, uint32_t n, v128_t lv, int32_t cap, uint32_t lightAt, double lx,
-                                double ly, double intensity, const double *L) {
-  const int kind = row_kind(sf, df, lightAt);
+                                const uint32_t *indices, uint32_t n, v128_t lv, int32_t cap, double lx, double ly,
+                                double intensity, const double *L) {
   for (uint32_t k = 0; k < n && out < cap; k++) {
     const float *s = src + indices[k] * sf;
     const float f = (float)cone_intensity((double)s[0] - lx, (double)s[1] - ly, intensity, L);
-    put_row(dst + (uint32_t)out * df, s, sf, df, lightAt, kind, wasm_f32x4_replace_lane(lv, 2, f));
+    put_row(dst + (uint32_t)out * df, s, wasm_f32x4_replace_lane(lv, 2, f));
     out++;
   }
   return out;
@@ -672,8 +648,8 @@ INLINE int32_t stamp_light_rows(float *stamp, uint32_t df, int32_t cursor, const
                                 const float *kd, double next2) {
   const v128_t lv = wasm_f32x4_make((float)lx, (float)ly, (float)intensity, 1.0f);
   const int32_t written = folded
-    ? append_rows_cone(stamp, df, cursor, sun, sf, keep, n, lv, cap, lightAt, lx, ly, intensity, L)
-    : append_rows(stamp, df, cursor, sun, sf, keep, n, lv, cap, lightAt);
+    ? append_rows_cone(stamp, df, cursor, sun, sf, keep, n, lv, cap, lx, ly, intensity, L)
+    : append_rows(stamp, df, cursor, sun, sf, keep, n, lv, cap);
   /* N-413: past the light's cut, its kept (kd their float distances, in keep's order) near it fade. */
   if (kd) fade_rows(stamp, df, lightAt, cursor, written, kd, next2);
   if (stampLightIdx) for (int32_t k = cursor; k < written; k++) stampLightIdx[k] = (uint16_t)i;
@@ -684,8 +660,8 @@ INLINE int32_t stamp_light_rows(float *stamp, uint32_t df, int32_t cursor, const
    a light; table 0 makes it row by row. folded: a cone or dim light's row takes its caster's place in the cone and its
    shade. A fade under 1 (N-330, cut_fade): the row takes it too. table and folded are constants once inlined, and the
    loop's fade (1) too, so only the last row's copy tests it. */
-INLINE int32_t caster_row(float *stamp, uint32_t df, int32_t cursor, const float *s, uint32_t sf, uint32_t lightAt,
-                          int kind, const double *lights, const float *lvt, uint64_t p, uint16_t *stampLightIdx,
+INLINE int32_t caster_row(float *stamp, uint32_t df, int32_t cursor, const float *s, const double *lights,
+                          const float *lvt, uint64_t p, uint16_t *stampLightIdx,
                           const int table, const int folded, double fade) {
   const int32_t li = pair_light(p);
   const double *L = lights + (uint32_t)li * LIGHT_DOUBLES;
@@ -698,7 +674,7 @@ INLINE int32_t caster_row(float *stamp, uint32_t df, int32_t cursor, const float
   } else if (folded && (L[7] > -1.0 || L[10] < 1.0)) {
     lv = wasm_f32x4_replace_lane(lv, 2, (float)cone_intensity((double)s[0] - L[0], (double)s[1] - L[1], L[2], L));
   }
-  put_row(stamp + (uint32_t)cursor * df, s, sf, df, lightAt, kind, lv);
+  put_row(stamp + (uint32_t)cursor * df, s, lv);
   if (stampLightIdx) stampLightIdx[cursor] = (uint16_t)li;
   return cursor + 1;
 }
@@ -706,15 +682,15 @@ INLINE int32_t caster_row(float *stamp, uint32_t df, int32_t cursor, const float
 /* The rows of one caster's nearest lights (its record rec, n pairs), in the record's order, until the stamp is full.
    N-330: a full record (n == maxPE) writes its last row out of the loop, faded by the nearest light left out (the slot
    after its pairs: cut_fade), so the loop's rows are written as they were. */
-INLINE int32_t caster_rows(float *stamp, uint32_t df, int32_t cursor, int32_t cap, const float *s, uint32_t sf,
-                           uint32_t lightAt, int kind, const double *lights, const float *lvt, const uint64_t *rec,
+INLINE int32_t caster_rows(float *stamp, uint32_t df, int32_t cursor, int32_t cap, const float *s,
+                           const double *lights, const float *lvt, const uint64_t *rec,
                            uint32_t n, uint32_t maxPE, uint16_t *stampLightIdx, const int table, const int folded) {
   const uint32_t plain = n == maxPE ? maxPE - 1u : n;
   for (uint32_t k = 0; k < plain && cursor < cap; k++) {
-    cursor = caster_row(stamp, df, cursor, s, sf, lightAt, kind, lights, lvt, rec[k], stampLightIdx, table, folded, 1.0);
+    cursor = caster_row(stamp, df, cursor, s, lights, lvt, rec[k], stampLightIdx, table, folded, 1.0);
   }
   if (n == maxPE && cursor < cap) {
-    cursor = caster_row(stamp, df, cursor, s, sf, lightAt, kind, lights, lvt, rec[maxPE - 1u], stampLightIdx, table, folded,
+    cursor = caster_row(stamp, df, cursor, s, lights, lvt, rec[maxPE - 1u], stampLightIdx, table, folded,
                         cut_fade(rec[maxPE - 1u], rec[maxPE]));
   }
   return cursor;
@@ -724,10 +700,9 @@ INLINE int32_t caster_rows(float *stamp, uint32_t df, int32_t cursor, int32_t ca
    tested sixteen at a time (one i8x16 compare and its bitmask): a block of unlit casters costs one test, and each lit
    caster of a block is found by its bit, in order. */
 INLINE int32_t stamp_nearest_rows(float *stamp, uint32_t df, int32_t cursor, int32_t cap, const float *sun, uint32_t sf,
-                                  uint32_t lightAt, const double *lights, const float *lvt, const uint64_t *near,
+                                  const double *lights, const float *lvt, const uint64_t *near,
                                   const uint8_t *nearCount, uint32_t nSun, uint32_t maxPE, uint16_t *stampLightIdx,
                                   const int table, const int folded) {
-  const int kind = row_kind(sf, df, lightAt);
   /* N-330: a record's pairs, then its slot of the nearest light left out. */
   const uint32_t stride = maxPE + 1u;
   const uint32_t blocks = nSun & ~15u;
@@ -738,12 +713,12 @@ INLINE int32_t stamp_nearest_rows(float *stamp, uint32_t df, int32_t cursor, int
     while (lit && cursor < cap) {
       const uint32_t at = c + (uint32_t)__builtin_ctz(lit);
       lit &= lit - 1u;
-      cursor = caster_rows(stamp, df, cursor, cap, sun + at * sf, sf, lightAt, kind, lights, lvt, near + at * stride,
+      cursor = caster_rows(stamp, df, cursor, cap, sun + at * sf, lights, lvt, near + at * stride,
                            nearCount[at], maxPE, stampLightIdx, table, folded);
     }
   }
   for (; c < nSun && cursor < cap; c++) {
-    cursor = caster_rows(stamp, df, cursor, cap, sun + c * sf, sf, lightAt, kind, lights, lvt, near + c * stride,
+    cursor = caster_rows(stamp, df, cursor, cap, sun + c * sf, lights, lvt, near + c * stride,
                          nearCount[c], maxPE, stampLightIdx, table, folded);
   }
   return cursor;
@@ -909,7 +884,7 @@ int32_t stamp_light_range(uint32_t table) {
   const uint32_t *t = (const uint32_t *)(uintptr_t)table;
   const float *sun = (const float *)(uintptr_t)t[T_SUN];
   const uint32_t nSun = t[T_SUN_N];
-  const uint32_t sf = t[T_SUN_FLOATS];
+  const uint32_t sf = KEYED_CASTER_FLOATS;
   const double *lights = (const double *)(uintptr_t)t[T_LIGHTS];
   int32_t begin = (int32_t)t[T_LIGHT_BEGIN];
   const int32_t capL = (int32_t)t[T_LIGHT_END];
@@ -925,11 +900,11 @@ int32_t stamp_light_range(uint32_t table) {
   int32_t *gridStarts = (int32_t *)(uintptr_t)t[T_GRID_STARTS];
   uint32_t *gridItems = (uint32_t *)(uintptr_t)t[T_GRID_ITEMS];
   float *stamp = (float *)(uintptr_t)t[T_STAMP];
-  const uint32_t df = t[T_STAMP_FLOATS];
+  const uint32_t df = KEYED_STAMP_FLOATS;
   const int32_t cap = (int32_t)t[T_STAMP_CAP];
   int32_t cursor = (int32_t)t[T_STAMP_BASE];
   uint16_t *stampLightIdx = (uint16_t *)(uintptr_t)t[T_STAMP_LIGHT_IDX];
-  const uint32_t lightAt = t[T_LIGHT_FLOAT];
+  const uint32_t lightAt = KEYED_CASTER_FLOATS;
   uint64_t *near = (uint64_t *)(uintptr_t)t[T_NEAR_DIST];
   uint8_t *nearCount = (uint8_t *)(uintptr_t)t[T_NEAR_COUNT];
   float *px = (float *)(uintptr_t)t[T_PACKED_X];
@@ -1170,12 +1145,12 @@ int32_t stamp_light_range(uint32_t table) {
     /* Point lights at full shade only: each row is its caster's with the light's vec4. DX-SPOT: a call with a cone or
        dim light; that light's rows take their caster's place in the cone and its shade. */
     return anyFolded
-      ? stamp_nearest_rows(stamp, df, cursor, cap, sun, sf, lightAt, lights, lvt, near, nearCount, nSun, maxPE,
+      ? stamp_nearest_rows(stamp, df, cursor, cap, sun, sf, lights, lvt, near, nearCount, nSun, maxPE,
                            stampLightIdx, 1, 1)
-      : stamp_nearest_rows(stamp, df, cursor, cap, sun, sf, lightAt, lights, lvt, near, nearCount, nSun, maxPE,
+      : stamp_nearest_rows(stamp, df, cursor, cap, sun, sf, lights, lvt, near, nearCount, nSun, maxPE,
                            stampLightIdx, 1, 0);
   }
   /* More lights than dist holds (a few casters): each row makes its light's vec4, any light. */
-  return stamp_nearest_rows(stamp, df, cursor, cap, sun, sf, lightAt, lights, (const float *)0, near, nearCount, nSun,
+  return stamp_nearest_rows(stamp, df, cursor, cap, sun, sf, lights, (const float *)0, near, nearCount, nSun,
                             maxPE, stampLightIdx, 0, 1);
 }

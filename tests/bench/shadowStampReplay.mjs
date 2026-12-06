@@ -18,7 +18,7 @@
  * (E-331) `"scan": false` keeps the caster scan's x, y and bounds from the stamp (a table with those slots builds its grid
  * from the rows then).
  */
-import { GPU_CASTER_LIGHT_FLOAT, GPU_KEYED_CASTER_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
 import { STAMP_SLOTS } from '../../src/render/shadowStampClient.js';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';
 import { layoutRegions, NULL_GUARD_BYTES, STAMP_GRID_CELLS, STAMP_LIGHT_DOUBLES, STAMP_TABLE_SLOTS, stampNearPairs } from '../../src/util/wasmMemoryMap.js';
@@ -92,12 +92,15 @@ export async function createStampReplay(capture, kernelUrl, opts = {}) {
   const frames = capture.frames;
   // E-331: whether keyed frames hand the stamp the caster scan's x, y and bounds (when its table has the slots).
   const scanOn = SCAN_ON && opts.scan !== false;
-  const scans = frames.map((f) => (scanOn && f.sunFloats === GPU_KEYED_CASTER_FLOATS ? scanOf(f) : null));
+  const scans = frames.map((f) => (scanOn ? scanOf(f) : null));
   let maxSun = 1;
   let maxPE = 1;
   let maxCap = 1;
   let floats = 1;
   for (const f of frames) {
+    if (f.sunFloats !== GPU_KEYED_CASTER_FLOATS || f.stampFloats !== GPU_KEYED_STAMP_FLOATS) {
+      throw new Error(`shadowStampReplay: a capture of ${f.sunFloats}-float rows; the kernel stamps keyed rows (${GPU_KEYED_CASTER_FLOATS} into ${GPU_KEYED_STAMP_FLOATS}): capture again`);
+    }
     if (f.lightDoubles !== STAMP_LIGHT_DOUBLES) {
       throw new Error(`shadowStampReplay: a capture with ${f.lightDoubles ?? 5} doubles a light; the kernel reads ${STAMP_LIGHT_DOUBLES}: capture again`);
     }
@@ -144,7 +147,6 @@ export async function createStampReplay(capture, kernelUrl, opts = {}) {
     const regionSun = f.regionMaxSun > 0 ? f.regionMaxSun : maxSun;
     put('sun', R[`sun${i}`].byte);
     put('sunN', f.sunN);
-    put('sunFloats', f.sunFloats);
     put('lights', R[`lights${i}`].byte);
     put('lightBegin', f.lightBegin);
     put('lightEnd', f.lightEnd);
@@ -164,12 +166,9 @@ export async function createStampReplay(capture, kernelUrl, opts = {}) {
       put('gridItemsCap', Math.min(f.gridItemsLen, regionSun));
     }
     put('stamp', R.stamp.byte);
-    put('stampFloats', f.stampFloats);
     put('stampCap', f.stampCap);
     put('stampBase', f.stampBase);
     put('stampLightIdx', f.lightIdxOn ? R.stampLightIdx.byte : 0);
-    // Where the light vec4 goes in a stamp row, as pre-render sets it: after a keyed row's 7 floats, else GPU_CASTER_LIGHT_FLOAT.
-    put('lightFloat', f.sunFloats === GPU_KEYED_CASTER_FLOATS ? GPU_KEYED_CASTER_FLOATS : GPU_CASTER_LIGHT_FLOAT);
     put('nearDist', R.nearDist.byte);
     put('nearSlot', R.nearSlot.byte);
     put('nearCount', R.nearCount.byte);

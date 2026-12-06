@@ -1,7 +1,8 @@
 // E-359: with maxShadowsPerEntity and point lights at full shade, keyed caster rows (7 floats into 11, the light vec4 after
 // them) go through their own loop in wasm/shadowStamp.c: each light's vec4 converted once, a caster's floats loaded once,
-// each row written with wide stores. Here every frame is stamped from its full rows and from the keyed rows made from
-// them, as shadowStampKeyed.test.js does, with stamps that fill up mid-caster and a stamp base: the same count, the same
+// each row written with wide stores. Here every frame is stamped from its full rows (by the JS reference: DX-ONEPATH, the
+// kernel stamps keyed rows only) and from the keyed rows made from them (by the kernel), as shadowStampKeyed.test.js
+// does, with stamps that fill up mid-caster and a stamp base: the same count, the same
 // light per row, each keyed row's 7 floats its caster's bit for bit and its light vec4 the full row's, and nothing written
 // past the count. The full frames take the casters and stamp rows the queue's keyed regions hold as full rows.
 import { test } from 'node:test';
@@ -11,17 +12,18 @@ import {
   GPU_CASTER_FLOATS, GPU_CASTER_LIGHT_FLOAT, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, GPU_SPRITE_FLOATS,
 } from '../../src/render/gpuQueueLayout.js';
 import { stampLightRangeWasm } from '../../src/render/shadowStampClient.js';
+import { stampLightRange } from '../reference/shadowStamp.mjs';
 import { PER_ENTITY, frame, rng, setup, specFor } from '../helpers/shadowStampFrames.mjs';
 
 const SF = GPU_CASTER_FLOATS;
 const KF = GPU_KEYED_CASTER_FLOATS;
 const KS = GPU_KEYED_STAMP_FLOATS;
 
-function stampBits(dst, spec, b, floats) {
+function stampBits(dst, spec, stamp) {
   const words = new Uint32Array(dst.stamp.buffer, dst.stamp.byteOffset, dst.stamp.length);
   words.fill(0xa5a5a5a5);
   dst.stampLightIdx.fill(0xa5a5);
-  const cursor = stampLightRangeWasm(b, spec);
+  const cursor = stamp(spec);
   return { cursor, words: words.slice(), lightIdx: dst.stampLightIdx.slice() };
 }
 
@@ -38,7 +40,7 @@ test('keyed rows with maxShadowsPerEntity: the full rows\' pairs, bit for bit, s
     f.stampBase = j % 4 === 1 ? 5 : 0;
     if (j % 3 === 1) f.stampCap = f.stampBase + 1 + Math.floor(r() * 200);
     const full = dst.sun.slice(0, f.nSun * SF);
-    const a = stampBits(dst, { ...specFor(f, dst, scratch), sunFloats: SF, stampFloats: SF, lightFloat: GPU_CASTER_LIGHT_FLOAT }, b, SF);
+    const a = stampBits(dst, { ...specFor(f, dst, scratch), sunFloats: SF, stampFloats: SF, lightFloat: GPU_CASTER_LIGHT_FLOAT }, stampLightRange);
     for (let c = 0; c < f.nSun; c++) {
       const s = c * SF;
       const d = c * KF;
@@ -51,7 +53,7 @@ test('keyed rows with maxShadowsPerEntity: the full rows\' pairs, bit for bit, s
       dst.sun[d + 6] = full[s + GPU_SPRITE_FLOATS + 2];
     }
     const keyed = new Uint32Array(dst.sun.slice(0, f.nSun * KF).buffer);
-    const kb = stampBits(dst, specFor(f, dst, scratch), b, KS);
+    const kb = stampBits(dst, specFor(f, dst, scratch), (s) => stampLightRangeWasm(b, s));
     assert.equal(kb.cursor, a.cursor, `frame ${j}: the stamp count`);
     if (kb.cursor === f.stampCap) filled++;
     const base = f.stampBase;

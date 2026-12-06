@@ -100,7 +100,7 @@ INLINE int32_t stamp_light_range_with(uint32_t table, const int simd) {
   const uint32_t *t = (const uint32_t *)(uintptr_t)table;
   const float *sun = (const float *)(uintptr_t)t[T_SUN];
   const uint32_t nSun = t[T_SUN_N];
-  const uint32_t sf = t[T_SUN_FLOATS];
+  const uint32_t sf = KEYED_CASTER_FLOATS;
   const double *lights = (const double *)(uintptr_t)t[T_LIGHTS];
   int32_t begin = (int32_t)t[T_LIGHT_BEGIN];
   const int32_t capL = (int32_t)t[T_LIGHT_END];
@@ -116,11 +116,10 @@ INLINE int32_t stamp_light_range_with(uint32_t table, const int simd) {
   int32_t *gridStarts = (int32_t *)(uintptr_t)t[T_GRID_STARTS];
   uint32_t *gridItems = (uint32_t *)(uintptr_t)t[T_GRID_ITEMS];
   float *stamp = (float *)(uintptr_t)t[T_STAMP];
-  const uint32_t df = t[T_STAMP_FLOATS];
+  const uint32_t df = KEYED_STAMP_FLOATS;
   const int32_t cap = (int32_t)t[T_STAMP_CAP];
   int32_t cursor = (int32_t)t[T_STAMP_BASE];
   uint16_t *stampLightIdx = (uint16_t *)(uintptr_t)t[T_STAMP_LIGHT_IDX];
-  const uint32_t lightAt = t[T_LIGHT_FLOAT];
   float *nearDist = (float *)(uintptr_t)t[T_NEAR_DIST];
   int32_t *nearSlot = (int32_t *)(uintptr_t)t[T_NEAR_SLOT];
   uint8_t *nearCount = (uint8_t *)(uintptr_t)t[T_NEAR_COUNT];
@@ -206,7 +205,7 @@ INLINE int32_t stamp_light_range_with(uint32_t table, const int simd) {
     lightVec[1] = lyf;
     lightVec[2] = (float)intensity;
     lightVec[3] = 1.0f; /* N-413: the row's fade, 1 here (this variant keeps no cut fades) */
-    const int32_t written = append_stamped(stamp, df, cursor, sun, sf, keep, m, lightVec, cap, lightAt);
+    const int32_t written = append_stamped(stamp, df, cursor, sun, sf, keep, m, lightVec, cap);
     if (stampLightIdx) for (int32_t k = cursor; k < written; k++) stampLightIdx[k] = (uint16_t)i;
     cursor = written;
   }
@@ -222,7 +221,7 @@ INLINE int32_t stamp_light_range_with(uint32_t table, const int simd) {
       lightVec[2] = (float)L[2];
       lightVec[3] = 1.0f;
       keep[0] = c;
-      const int32_t written = append_stamped(stamp, df, cursor, sun, sf, keep, 1, lightVec, cap, lightAt);
+      const int32_t written = append_stamped(stamp, df, cursor, sun, sf, keep, 1, lightVec, cap);
       if (stampLightIdx && written > cursor) stampLightIdx[cursor] = (uint16_t)li;
       cursor = written;
     }

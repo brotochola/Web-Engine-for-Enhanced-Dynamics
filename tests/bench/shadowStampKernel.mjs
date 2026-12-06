@@ -236,7 +236,6 @@ export async function createStampKernelFor(s, kernelUrl) {
   const put = (slot, v) => { t[SLOT[slot]] = v; };
   put('sun', spec.sun.byteOffset);
   put('sunN', spec.sunN);
-  put('sunFloats', spec.sunFloats);
   put('lights', R.lights.byte);
   put('lightBegin', spec.lightBegin);
   put('lightEnd', spec.lightEnd);
@@ -254,11 +253,9 @@ export async function createStampKernelFor(s, kernelUrl) {
   put('gridCountsCap', spec.gridCounts.length);
   put('gridItemsCap', spec.gridItems.length);
   put('stamp', spec.stamp.byteOffset);
-  put('stampFloats', spec.stampFloats);
   put('stampCap', spec.stampCap);
   put('stampBase', spec.stampBase);
   put('stampLightIdx', spec.stampLightIdx.byteOffset);
-  put('lightFloat', spec.lightFloat);
   put('nearDist', R.nearDist.byte);
   put('nearSlot', R.nearSlot.byte);
   put('nearCount', R.nearCount.byte);

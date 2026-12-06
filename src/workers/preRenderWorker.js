@@ -5048,7 +5048,6 @@ class PreRenderWorker extends AbstractWorker {
             spec = this._stampRangeSpec = {
                 sun: null,
                 sunN: 0,
-                sunFloats: GPU_KEYED_CASTER_FLOATS,
                 lights: null,
                 lightBegin: 0,
                 lightEnd: 0,
@@ -5064,16 +5063,15 @@ class PreRenderWorker extends AbstractWorker {
                 gridStarts: null,
                 gridItems: null,
                 stamp: null,
-                stampFloats: GPU_KEYED_STAMP_FLOATS,
                 stampCap: 0,
                 stampBase: 0,
                 stampLightIdx: null,
                 lightVec: null,
-                lightFloat: GPU_KEYED_CASTER_FLOATS,
                 scanXY: false,
             };
         }
-        // E-191 step 2: keyed sun rows make keyed stamp rows, their light after the caster row's seven floats (spec's).
+        // E-191 step 2: keyed sun rows make keyed stamp rows, their light after the caster row's seven floats (the
+        // only rows the stamp takes: shadowStampClient.js).
         // E-331: the keyed scan wrote these rows' x, y and bounds for the stamp's grid.
         spec.scanXY = this._gpuSunScanXY;
         spec.sun = sun;
