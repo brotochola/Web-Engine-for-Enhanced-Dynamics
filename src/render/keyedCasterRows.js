@@ -7,7 +7,8 @@
  * the full caster rows (22 floats a row) and with the full rows' program, until both went.
  */
 
-import { Buffer, BufferUsage, Geometry, Texture } from '../vendor/pixi.min.js';
+import { Buffer, BufferUsage, Geometry } from '../vendor/pixi.min.js';
+import { whiteAtlasSource } from './atlasPages.js';
 import {
   GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, KEYED_FRAME_MIRROR, PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, floatFrameWord,
   frameWordFloat,
@@ -41,7 +42,7 @@ export class KeyedCasterRows {
     this._copy = arena ? arena.copy : null;
     this._copySource = arena ? arena.source : null;
     this._arenaBuffer = arena ? arena.buffer : null;
-    const atlas = atlasSource || Texture.WHITE.source;
+    const atlas = atlasSource || whiteAtlasSource();
     // The textures the maps' keyed programs take (uTexture, uSampler, uTexLut).
     this.resources = { uTexture: atlas, uSampler: atlas.style, uTexLut: lutSource || dummyLutSource(useWebGpu) };
     this._quad = new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]);

@@ -22,9 +22,9 @@ import {
   Buffer,
   BufferUsage,
   State,
-  Texture,
   TextureSource,
 } from '../vendor/pixi.min.js';
+import { whiteAtlasSource } from './atlasPages.js';
 
 import { MAX_POLYGON_VERTICES, ShapeType, SPRITE_TILE_MODE } from '../util/configDefaults.js';
 import { colliderFillGpuProgram } from './webgpu/colliderFillWgsl.js';
@@ -1530,7 +1530,7 @@ export class ColliderFillBatch extends FillBatchBase {
     this.geometry = new Geometry({ attributes, indexBuffer: new Uint32Array([0, 1, 2]) });
     this.geometry.instanceCount = 0;
 
-    const atlas = atlasSource || Texture.WHITE.source;
+    const atlas = atlasSource || whiteAtlasSource();
     const lut = lutSource || dummyLutSource(useWebGpu);
     const resources = {
       uTexture: atlas,

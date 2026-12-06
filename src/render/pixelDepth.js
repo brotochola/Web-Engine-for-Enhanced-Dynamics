@@ -402,7 +402,7 @@ function depthBodyGlsl({ edge, gbuf, faces }) {
     // DX-DEPTH: this pixel's place on the floor: at its own height when its frame has a height map, its own when the
     // sprite lies flat, else its sprite's foot; the zIndex band first and the painter's order last (pixelDepth.js).
     vec2 uvd = weedUv();
-    float ad = texture(uTexture, uvd).a * abs(vColor.a);
+    float ad = texture(uTexture, vec3(uvd, vTileInv.z)).a * abs(vColor.a);
     if (${EARLY_DISCARD(edge)}) discard;
     // E-422: only a frame with heights reads the twin page (one without keeps its surface's place below); the heights mark
     // implies a window (mapsTable.js), so this one test is the read's only branch.
@@ -440,7 +440,7 @@ ${GLOW_IN_FRONT_GLSL}    gl_FragDepth = (${faces ? DEPTH_FORMULA_FACES : DEPTH_F
  */
 function vertexDepthBodyGlsl(gbuf) {
   return `  {
-    float ad = texture(uTexture, weedUv()).a * abs(vColor.a);
+    float ad = texture(uTexture, weedAt()).a * abs(vColor.a);
     bool glow = twinUnshaded(vMapsWin)${gbuf ? ' || ((uint(vDepthWord.x + 0.5) >> 21u) & 1u) != 0u' : ''};
     if (ad < 0.5 || glow) discard;
   }
@@ -488,13 +488,13 @@ function wholePixelGlsl(source, main) {
  * @param {{ edge?: boolean, gbuf?: boolean, faces?: boolean, vertexDepth?: boolean, floorMark?: boolean }} [opts]
  */
 export function pixelDepthFragment(source, { edge = false, gbuf = false, faces = false, vertexDepth = false, floorMark = false } = {}) {
-  const decl = 'uniform sampler2D uTexture;\n';
+  const decl = 'uniform lowp sampler2DArray uTexture;\n';
   const main = 'void main() {\n';
   requireMarks(source, [decl, main], `pixel depth needs the sprite fragment shader`);
   if (floorMark) {
     if (edge || vertexDepth) throw new Error('WeedJS: the floor mark (N-482) is a pass of its own');
     return source.replace(main, () => `${main}  // N-482: the floor mark (pixelDepth.js FLOOR_MARK_BIAS): the opaque pass's pixels.\n`
-      + '  if (texture(uTexture, weedUv()).a * abs(vColor.a) < 0.5) discard;\n');
+      + '  if (texture(uTexture, weedAt()).a * abs(vColor.a) < 0.5) discard;\n');
   }
   // N-480: the opaque pass's pixels drawn whole, the rate read before the depth body's discards (inserted last, first).
   if (vertexDepth) {
@@ -529,7 +529,7 @@ struct WeedDepthOut {
 // (EARLY_DISCARD; edge: the pass) leaves before the twin page and the depth.
 fn weedPixelDepth(in: VertexOut, edge: bool) -> vec2<f32> {
   let uvd = weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff);
-  let ad = textureSample(uTexture, uSampler, uvd).a * abs(in.vColor.a);
+  let ad = textureSample(uTexture, uSampler, uvd, weedPage(in.vTileInv)).a * abs(in.vColor.a);
   if (select(${EARLY_DISCARD(false)}, ${EARLY_DISCARD(true, 'in.vPlain')}, edge)) { discard; }
   // E-422: only a frame with heights reads the twin page, one test (the GLSL's twin).
   var md = vec4<f32>(0.0);
@@ -567,7 +567,7 @@ fn weedWholePixel(c: vec4<f32>, in: VertexOut) -> vec4<f32> {
 // DX-FACEDEPTH (E-378): whether a pixel of an instance whose depth the vertex wrote is the opaque pass's: opaque, and not
 // unshaded (vertexDepthBodyGlsl's WGSL).
 fn weedVertexDepthKeep(in: VertexOut) -> bool {
-  let ad = textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff)).a * abs(in.vColor.a);
+  let ad = textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff), weedPage(in.vTileInv)).a * abs(in.vColor.a);
   var glow = twinUnshaded(in.vMapsWin);
 ${gbuf ? '  glow = glow || ((u32(in.vDepthWord.x + 0.5) >> 21u) & 1u) != 0u;\n' : ''}  return ad >= 0.5 && !glow;
 }
@@ -705,7 +705,7 @@ export function pixelDepthWgsl(source, { gbuf = false, faces = false, cull = 'no
 @fragment
 fn ${name}FloorMark(in: VertexOut) -> @location(0) vec4<f32> {
   let c = ${name}Color(in);
-  if (textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff)).a * abs(in.vColor.a) < 0.5) {
+  if (textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff), weedPage(in.vTileInv)).a * abs(in.vColor.a) < 0.5) {
     discard;
   }
   return c;
@@ -864,7 +864,7 @@ export function gbufDepthVertex(source, { split = GBUF_SPLIT_NONE, faces = true 
  */
 export function gbufDepthFragment(source, { faces = true } = {}) {
   const main = 'void main() {\n';
-  const cut = '  if (texture(uTexture, uv).a * vColor.a < 0.5) discard;\n';
+  const cut = '  if (texture(uTexture, vec3(uv, vTileInv.z)).a * vColor.a < 0.5) discard;\n';
   if (!hasOnce(source, main)) throw new Error('WeedJS: the G-buffer\'s depth needs the face map\'s fragment (main)');
   const depth = `in float vGbufFloor;
 flat in vec3 vGbufPainter;
@@ -896,7 +896,7 @@ float weedGbufDepth(vec2 uv) {
 /** The unshaded pass's entry in a face module with words (faceMap.js faceIdsEntryWgsl), as N-266 replaces it. */
 const UNSHADED_ENTRY_WGSL = `fn mainFragUnshaded(in: VertexOut) -> @location(0) vec4<f32> {
   let uv = weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff);
-  let t = textureSample(uTexture, uSampler, uv);
+  let t = textureSample(uTexture, uSampler, uv, weedPage(in.vTileInv));
   let s = unshadedOf(in.vGbuf, in.vMapsWin);
   return vec4<f32>(t.rgb * in.vColor.rgb * abs(in.vColor.a) * s, max(t.a * in.vColor.a, 0.0));
 }
@@ -909,7 +909,7 @@ const UNSHADED_ENTRY_WGSL = `fn mainFragUnshaded(in: VertexOut) -> @location(0) 
  */
 const UNSHADED_DEPTH_ENTRY_WGSL = `fn mainFragUnshaded(in: VertexOut) -> WeedUnshadedOut {
   let uv = weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff);
-  let t = textureSample(uTexture, uSampler, uv);
+  let t = textureSample(uTexture, uSampler, uv, weedPage(in.vTileInv));
   let s = unshadedOf(in.vGbuf, in.vMapsWin);
   if (t.a * in.vColor.a < 0.5 || s > 0.0) { discard; }
   var o: WeedUnshadedOut;
@@ -921,7 +921,7 @@ const UNSHADED_DEPTH_ENTRY_WGSL = `fn mainFragUnshaded(in: VertexOut) -> WeedUns
 @fragment
 fn mainFragUnshadedEdge(in: VertexOut) -> WeedUnshadedOut {
   let uv = weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff);
-  let t = textureSample(uTexture, uSampler, uv);
+  let t = textureSample(uTexture, uSampler, uv, weedPage(in.vTileInv));
   let s = unshadedOf(in.vGbuf, in.vMapsWin);
   let ad = t.a * abs(in.vColor.a);
   if (ad <= 0.0 || (ad >= 0.5 && s <= 0.0)) { discard; }

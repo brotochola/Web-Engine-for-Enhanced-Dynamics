@@ -31,7 +31,7 @@ out vec2 vLocal;
 out vec4 vColor;
 out vec2 vWorld;
 out vec4 vAtlasUV;
-out vec2 vTileInv;
+out vec3 vTileInv; // z: the frame's page of the atlas (atlasPages.js)
 out vec2 vTileOff;
 
 // A render drawn for another camera than the scene's (frameBase.js ART_FLOOR_CODES): how tall its floor is drawn against the
@@ -50,6 +50,8 @@ void main() {
   vec2 aInstSize = vec2(0.0);
   vec4 aInstUV = vec4(0.0);
   vec4 aInstTrim = vec4(0.0);
+  // DX-ONEPATH step 5: the frame's page of the atlas (its layer), over its trim x in the table (TEX_LUT_PAGE_STRIDE).
+  float aInstPage = 0.0;
   // DX-SHADOW3D: where the frame stands (frameBase.js lutBaseFloats), the table's last two floats.
   vec2 aInstBase = vec2(0.0);
   if (tid >= 0 && tid < lutPerRow * lutSize.y) {
@@ -59,7 +61,8 @@ void main() {
     vec4 t2 = texelFetch(uTexLut, lutAt + ivec2(2, 0), 0);
     aInstSize = t0.xy;
     aInstUV = vec4(t0.zw, t1.xy);
-    aInstTrim = vec4(t1.zw, t2.xy);
+    aInstPage = floor(t1.z / 65536.0);
+    aInstTrim = vec4(t1.z - aInstPage * 65536.0, t1.w, t2.xy);
     aInstBase = t2.zw;
   }
 
@@ -69,7 +72,7 @@ void main() {
     vLocal = aQuad;
     vWorld = aInstXY;
     vAtlasUV = aInstUV;
-    vTileInv = aInstTileInv;
+    vTileInv = vec3(aInstTileInv, aInstPage);
     vTileOff = aInstTileOff;
     return;
   }
@@ -106,7 +109,7 @@ void main() {
       vLocal = aQuad;
       vWorld = aInstXY;
       vAtlasUV = aInstUV;
-      vTileInv = aInstTileInv;
+      vTileInv = vec3(aInstTileInv, aInstPage);
       vTileOff = aInstTileOff;
       return;
     }
@@ -127,7 +130,7 @@ void main() {
       vLocal = aQuad;
       vWorld = aInstXY;
       vAtlasUV = aInstUV;
-      vTileInv = aInstTileInv;
+      vTileInv = vec3(aInstTileInv, aInstPage);
       vTileOff = aInstTileOff;
       return;
     }
@@ -239,6 +242,6 @@ void main() {
   vColor = vec4(0.0, 0.0, 0.0, alpha);
   vWorld = world;
   vAtlasUV = aInstUV;
-  vTileInv = aInstTileInv;
+  vTileInv = vec3(aInstTileInv, aInstPage);
   vTileOff = aInstTileOff;
 }

@@ -66,6 +66,7 @@ import { ANIM_PIECE, ANIM_RECORD } from './animRecord.js';
 import { GBUF_FOOT_NONE } from './gbufWord.js';
 import { PIXI_KEYED_FORM, PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../util/wasmMemoryMap.js';
 import { CASTER_WAYS_TEX_ROW, CasterWayTable } from './casterWays.js';
+import { whiteAtlasSource } from './atlasPages.js';
 
 /** Compact instance floats: xy, scale, anchor, rotCS, depth, packedARGB, texId, tileInv, tileOff.
  *  tileInv sign: + WORLD (1/period), - LOCAL (worldVis/period), 0 stretch. tileOff is UV 0..1.
@@ -194,6 +195,12 @@ const NO_GBUF_I16 = new Int16Array(0);
 export const TEX_LUT_FLOATS = 12;
 /** RGBA32F texels per textureId in the LUT (12 floats). */
 export const TEX_LUT_RGBA_WIDTH = 3;
+/**
+ * DX-ONEPATH step 5: the packed table keeps a frame's page of the atlas (its layer, atlasPages.js) over its trim x:
+ * trimX + page * TEX_LUT_PAGE_STRIDE (a trim x is a whole px under 65 536, a page under 256 keeps it exact in a float).
+ * The vertex shaders take it out (floor(t1.z / 65536.0), the literal theirs) before they use the trim.
+ */
+export const TEX_LUT_PAGE_STRIDE = 65536;
 /**
  * N-111. The LUT's most rows: WebGL 2's promised MAX_TEXTURE_SIZE, so the texture uploads on every GPU (SwiftShader's
  * limit is 8 192, a phone's often 4 096). Past it each row holds several textureIds; the shaders read
@@ -415,9 +422,11 @@ export function lutFlagTexels(additive) {
  * vertex texelFetch. The slots past `count` in the last row stay 0 (a zero size). H-EDGE: each row's flags texel holds its
  * frames' soft-or-glow bits (frameBase.js TEX_LUT_SOFT_OR_GLOW, TEX_LUT_FLAG_BITS a channel), set for every frame of a LUT
  * that has no texels (textureLutTexels); N-418: the next one, where there is one, the additive frames' bits.
+ * DX-ONEPATH step 5: `pages`, each textureId's page of the atlas, kept over its trim x (TEX_LUT_PAGE_STRIDE).
  * @param {Uint8Array|null} [additive] a flag a textureId: the frames whose colour is added
+ * @param {Uint8Array|null} [pages] a page a textureId (none: every frame on page 0)
  */
-export function packTextureLutRgba(lut, count, maxRows = TEX_LUT_MAX_ROWS, additive = null) {
+export function packTextureLutRgba(lut, count, maxRows = TEX_LUT_MAX_ROWS, additive = null, pages = null) {
   const n = Math.max(1, count | 0);
   const flags = lutFlagTexels(additive);
   const { perRow, width, height } = textureLutLayout(n, maxRows, flags);
@@ -442,7 +451,7 @@ export function packTextureLutRgba(lut, count, maxRows = TEX_LUT_MAX_ROWS, addit
       out[dst + 3] = lut[s + 3];
       out[dst + 4] = lut[s + 4];
       out[dst + 5] = lut[s + 5];
-      out[dst + 6] = lut[s + 6];
+      out[dst + 6] = pages !== null && i < pages.length ? lut[s + 6] + pages[i] * TEX_LUT_PAGE_STRIDE : lut[s + 6];
       out[dst + 7] = lut[s + 7];
       out[dst + 8] = lut[s + 8];
       out[dst + 9] = lut[s + 9];
@@ -987,7 +996,7 @@ export class InstancedSpriteBatch {
 
     this._tileWorld = new Float32Array(4);
     this._tileWorld[2] = 1;
-    const atlas = atlasSource || Texture.WHITE.source;
+    const atlas = atlasSource || whiteAtlasSource();
     const lut = lutSource || dummyLutSource(useWebGpu);
     // DX-DEPTH (F5 v2): the edge pass's program (the soft and unshaded pixels, depth tested, not written), a twin of the
     // keyed colour program made with it; and its mesh, right after the batch's own (edgeMesh).

@@ -4,10 +4,10 @@ in vec4 vColor;
 in vec2 vLocal;
 in vec2 vWorld;
 in vec4 vAtlasUV;
-in vec2 vTileInv;
+in vec3 vTileInv;
 in vec2 vTileOff;
 in float vHasTex;
-uniform sampler2D uTexture;
+uniform lowp sampler2DArray uTexture;
 out vec4 finalColor;
 
 // #include weedUv.glsl
@@ -18,7 +18,7 @@ void main() {
     finalColor = vec4(vColor.rgb * vColor.a, vColor.a);
     return;
   }
-  vec4 t = texture(uTexture, weedUv());
+  vec4 t = texture(uTexture, weedAt());
   float a = t.a * vColor.a;
   if (a < 0.01) discard;
   finalColor = vec4(t.rgb * vColor.rgb * vColor.a, a);

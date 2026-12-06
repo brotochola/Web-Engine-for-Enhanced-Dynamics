@@ -400,13 +400,13 @@ export function sunMapColumnsVertex(source, cells = SUN_MAP_COLUMNS) {
   }
   const head = card
     .slice(0, card.indexOf(after))
-    .replace(quad, 'in vec4 aCell; // the cell\'s centre in the frame, t (floor 0, top 1), side\nin vec4 aBlock; // E-379: this instance\'s block of its frame (x, y) and the blocks a side (z, 0 or 1: one)\nvec2 aQuad;\nuniform sampler2D uTexture;\n')
+    .replace(quad, 'in vec4 aCell; // the cell\'s centre in the frame, t (floor 0, top 1), side\nin vec4 aBlock; // E-379: this instance\'s block of its frame (x, y) and the blocks a side (z, 0 or 1: one)\nvec2 aQuad;\nuniform lowp sampler2DArray uTexture;\n')
     .replace(main, `${FOOTPRINT_GLSL}${twinGlsl()}${MAPS_TABLE_GLSL}${main}  float blocks = max(aBlock.z, 1.0);\n  aQuad = (aBlock.xy + aCell.xy) / blocks;\n`);
   return `${head}  vec2 uvc = mix(aInstUV.xy, aInstUV.zw, aQuad);
   // E-496: the cell's twin texel, through its frame's window (the maps table). N-257: only heights stand a column.
   vec4 win = twinWindow(tid);
   vec4 m = twinTexel(uvc, win);
-  float cellAlpha = texelFetch(uTexture, ivec2(uvc * vec2(textureSize(uTexture, 0))), 0).a;
+  float cellAlpha = texelFetch(uTexture, ivec3(ivec2(uvc * vec2(textureSize(uTexture, 0))), int(aInstPage)), 0).a;
   float z = twinHeights(win) ? twinZ(m) * height * abs(aInstScale.y) : 0.0;
   bool solid = sunKind == 2 || (sunKind == 0 && aInstBase.x < 0.0 && aInstBase.y >= 0.0);
   if (!solid || !twinPresent(m) || cellAlpha < 0.5 || z < 0.5) {
@@ -458,7 +458,7 @@ export function sunMapColumnsVertex(source, cells = SUN_MAP_COLUMNS) {
   vColor = vec4(1.0, castOpacity, 1.0, 1.0);
   vWorld = world;
   vAtlasUV = aInstUV;
-  vTileInv = aInstTileInv;
+  vTileInv = vec3(aInstTileInv, aInstPage);
   vTileOff = aInstTileOff;
   vSunZ = mix(zA, z, aCell.z);
   gl_Position.z = 1.0 - 2.0 * clamp(vSunZ / ${SUN_MAP_ZMAX}.0, 0.0, 1.0);
@@ -526,7 +526,7 @@ ${MAP_TEXEL_WGSL}
 // which its vertices write.
 @fragment
 fn mainFragMap(in: VertexOut) -> @location(0) vec4<f32> {
-  let t = textureSampleLevel(uTexture, uSampler, mix(in.vAtlasUV.xy, in.vAtlasUV.zw, in.vLocal), 0.0);
+  let t = textureSampleLevel(uTexture, uSampler, mix(in.vAtlasUV.xy, in.vAtlasUV.zw, in.vLocal), weedPage(in.vTileInv), 0.0);
   if (t.a < 0.5) { discard; }
   // N-192: one height step at least (SUN_MAP_MIN_Z), so a covered texel never reads as an empty one.
   return weedMapTexel(max(in.vSunZ, ${SUN_MAP_MIN_Z_WGSL}), in.vSunId, in.vColor.g);
@@ -590,7 +590,7 @@ export function sunMapColumnsWgsl(source, cells = SUN_MAP_COLUMNS) {
   // E-496: the cell's twin texel, through its frame's window (the maps table). N-257: only heights stand a column.
   let win = twinWindow(tid);
   let m = twinTexel(uvc, win);
-  let cellAlpha = textureLoad(uTexture, vec2<i32>(uvc * vec2<f32>(textureDimensions(uTexture, 0))), 0).a;
+  let cellAlpha = textureLoad(uTexture, vec2<i32>(uvc * vec2<f32>(textureDimensions(uTexture, 0))), i32(aInstPage), 0).a;
   let z = select(0.0, twinZ(m) * height * abs(aInstScale.y), twinHeights(win));
   let solid = sunKind == 2 || (sunKind == 0 && aInstBase.x < 0.0 && aInstBase.y >= 0.0);
   if (!solid || !twinPresent(m) || cellAlpha < 0.5 || z < 0.5) {
@@ -639,7 +639,7 @@ export function sunMapColumnsWgsl(source, cells = SUN_MAP_COLUMNS) {
   out.vColor = vec4<f32>(1.0, castOpacity, 1.0, 1.0);
   out.vWorld = world;
   out.vAtlasUV = aInstUV;
-  out.vTileInv = aInstTileInv;
+  out.vTileInv = vec3<f32>(aInstTileInv, aInstPage);
   out.vTileOff = aInstTileOff;
   out.vSunZ = mix(zA, z, aCell.z);
   out.position.z = 1.0 - clamp(out.vSunZ / ${SUN_MAP_ZMAX}.0, 0.0, 1.0);

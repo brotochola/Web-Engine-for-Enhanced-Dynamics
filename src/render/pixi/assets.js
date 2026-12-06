@@ -23,6 +23,7 @@ import { cameraFloorScaleY } from '../../util/cameraView.js';
 import { LIGHTING_DEFAULTS } from '../../util/configDefaults.js';
 import { packMapsTable } from '../mapsTable.js';
 import { setTwinFormat } from '../twinTexel.js';
+import { atlasPagesSource, whiteAtlasSource } from '../atlasPages.js';
 import { writeRgba32Float } from '../webgpu/pinGpuTexture.js';
 
 // The Pixi classes the moved bodies name as PIXI.X, as pixiWorker.js's namespace does.
@@ -132,8 +133,8 @@ export class PixiAssets {
           throw new Error(`Missing imageBitmap or json for ${name}`);
         }
         const source = early !== null
-          ? (early.source ?? (early.source = this._atlasSourceOf(early.imageBitmap)))
-          : this._atlasSourceOf(data.imageBitmap);
+          ? (early.source ?? (early.source = this._atlasSourceOf(early.imageBitmap, name)))
+          : this._atlasSourceOf(data.imageBitmap, name);
         const jsonData = data.json;
 
         // Manually create textures for each frame. SST-7 step 4: one frame rectangle and one options object for all of
@@ -166,6 +167,8 @@ export class PixiAssets {
           }
 
           const texture = new PIXI.Texture(textureOptions);
+          // DX-ONEPATH step 5: its page of the atlas (its layer; the texture table keeps it, packTextureLutRgba).
+          if (frameData.page > 0) texture.weedPage = frameData.page;
           // DX-SHADOW3D: where the frame stands (frameBase.js); writeLutSlot puts it in the texture table's spare floats.
           // E-378: a built-in drawn solid or empty with its texels, which no scan writes (frameBase.js BUILTIN_FRAME_TEXELS).
           const base = frameBaseWithBuiltinTexels(frameName, frameData.base);
@@ -357,10 +360,15 @@ export class PixiAssets {
 
   /**
    * The atlas's Pixi source over its picture. PixiJS 8's default alphaMode premultiplies on upload (PMA on the GPU):
-   * InstancedSpriteBatch's fragment does not premultiply again (that darkens soft alpha).
+   * InstancedSpriteBatch's fragment does not premultiply again (that darkens soft alpha). DX-ONEPATH step 5: the
+   * bigAtlas's is an array of its pages (atlasPages.js), which every atlas reader binds.
    * @param {ImageBitmap} bitmap
+   * @param {string} name the sheet's
    */
-  _atlasSourceOf(bitmap) {
+  _atlasSourceOf(bitmap, name) {
+    if (name === 'bigAtlas') {
+      return atlasPagesSource([bitmap], { scaleMode: this.worker.atlasScaleMode, mipmaps: this.worker.autoGenerateMipmaps });
+    }
     const source = new PIXI.ImageSource({
       resource: bitmap,
       autoGenerateMipmaps: this.worker.autoGenerateMipmaps,
@@ -404,7 +412,7 @@ export class PixiAssets {
     const textures = this.worker.pixiApp?.renderer?.texture;
     for (const name in this.earlyAtlas) {
       const early = this.earlyAtlas[name];
-      if (early.source === null) early.source = this._atlasSourceOf(early.imageBitmap);
+      if (early.source === null) early.source = this._atlasSourceOf(early.imageBitmap, name);
       if (early.mapsBitmap && early.mapsSource === null) early.mapsSource = this._atlasMapsSourceOf(early.mapsBitmap);
       if (textures && typeof textures.initSource === 'function') {
         textures.initSource(early.source);
@@ -439,7 +447,7 @@ export class PixiAssets {
     for (const source of sources) textures.initSource(source);
   }
 
-  /** Resolve atlas ImageSource for instanced batches. */
+  /** The atlas's source for the batches (its pages' array; a white one-layer array before it loads). */
   resolveAtlasSource() {
     if (this.flatTextures) {
       for (let i = 0; i < this.flatTextures.length; i++) {
@@ -447,14 +455,14 @@ export class PixiAssets {
         if (t?.source) return t.source;
       }
     }
-    return PIXI.Texture.WHITE.source;
+    return whiteAtlasSource();
   }
 
   /**
    * A texture for Pixi's own sprites (scenery's static, cover and tiling layers): a frame of the bigAtlas copied once into
    * a picture of its own (its trim and size kept), so a tiling layer repeats its frame without the seams a sub-rectangle
    * of the atlas left (its neighbours' texels in the mip levels at each repeat), and the atlas can be a texture the
-   * engine's programs alone read. Any other texture is itself.
+   * engine's programs alone read (DX-ONEPATH step 5: its pages' array). Any other texture is itself.
    * @param {string} name
    */
   standaloneTexture(name) {
@@ -463,11 +471,12 @@ export class PixiAssets {
     if (!texture || !atlas || texture.source !== atlas) return texture ?? null;
     const made = this.standaloneTextures.get(name);
     if (made) return made;
+    const page = atlas.resource[texture.weedPage | 0];
     const f = texture.frame;
     const w = Math.max(1, f.width);
     const h = Math.max(1, f.height);
     const canvas = new OffscreenCanvas(w, h);
-    canvas.getContext('2d').drawImage(atlas.resource, f.x, f.y, f.width, f.height, 0, 0, f.width, f.height);
+    canvas.getContext('2d').drawImage(page, f.x, f.y, f.width, f.height, 0, 0, f.width, f.height);
     const source = new PIXI.ImageSource({
       resource: canvas.transferToImageBitmap(),
       autoGenerateMipmaps: this.worker.autoGenerateMipmaps,
@@ -510,7 +519,7 @@ export class PixiAssets {
     const layout = textureLutLayout(this.texLutCount, undefined, lutFlagTexels(additive));
     this.texLutWidth = layout.width;
     this.texLutHeight = layout.height;
-    const rgba = packTextureLutRgba(this.texLut, Math.max(1, this.texLutCount), undefined, additive);
+    const rgba = packTextureLutRgba(this.texLut, Math.max(1, this.texLutCount), undefined, additive, this._framePages());
     this.texLutRgba = rgba;
     this.texLutSource = PIXI.TextureSource.from({
       resource: rgba,
@@ -525,6 +534,19 @@ export class PixiAssets {
     this.texLutNeedsGpuUpload = true;
     this.uploadTexLutTexture();
     this.rebuildGpuAnimStartLookup();
+  }
+
+  /** DX-ONEPATH step 5: each textureId's page of the atlas (its texture's weedPage), or null when every frame is on page 0. */
+  _framePages() {
+    const flat = this.flatTextures || [];
+    let pages = null;
+    for (let i = 0; i < flat.length; i++) {
+      const page = flat[i]?.weedPage | 0;
+      if (page === 0) continue;
+      if (pages === null) pages = new Uint8Array(flat.length);
+      pages[i] = page;
+    }
+    return pages;
   }
 
   /**

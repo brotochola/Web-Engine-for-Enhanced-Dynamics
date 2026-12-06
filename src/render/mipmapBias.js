@@ -9,9 +9,9 @@
  */
 
 /** The GLSL read of the atlas's colour, as the engine's fragment shaders write it. */
-const GLSL_READ = /texture\(uTexture, weedUv\(\)\)/g;
-/** The WGSL one: textureSample over weedUv's or meshUv's arguments (no parentheses inside them). */
-const WGSL_READ = /textureSample\(uTexture, uSampler, ((?:weedUv|meshUv)\([^()]*\))\)/g;
+const GLSL_READ = /texture\(uTexture, weedAt\(\)\)/g;
+/** The WGSL one: textureSample over weedUv's or meshUv's arguments (no parentheses inside them) on weedPage's page. */
+const WGSL_READ = /textureSample\(uTexture, uSampler, ((?:weedUv|meshUv)\([^()]*\)), (weedPage\([^()]*\))\)/g;
 
 /**
  * The bias as a float literal both languages read.
@@ -31,8 +31,8 @@ function biasLiteral(bias) {
 export function mipmapBiasSource(source, bias) {
   const b = biasLiteral(bias);
   return source
-    .replace(GLSL_READ, () => `texture(uTexture, weedUv(), ${b})`)
-    .replace(WGSL_READ, (_, uv) => `textureSampleBias(uTexture, uSampler, ${uv}, ${b})`);
+    .replace(GLSL_READ, () => `texture(uTexture, weedAt(), ${b})`)
+    .replace(WGSL_READ, (_, uv, page) => `textureSampleBias(uTexture, uSampler, ${uv}, ${page}, ${b})`);
 }
 
 /**

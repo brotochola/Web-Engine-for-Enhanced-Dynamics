@@ -121,18 +121,18 @@ export function faceUnshadedFragment({ depth = false, edge = false } = {}) {
     ? ''
     : edge
       ? '  float ad = t.a * abs(vColor.a);\n  if (ad <= 0.0 || (ad >= 0.5 && unshadedOf(vGbuf) <= 0.0)) discard;\n  // weed:depth\n'
-      : '  if (texture(uTexture, uv).a * vColor.a < 0.5) discard;\n  if (unshadedOf(vGbuf) > 0.0) discard;\n';
+      : '  if (texture(uTexture, vec3(uv, vTileInv.z)).a * vColor.a < 0.5) discard;\n  if (unshadedOf(vGbuf) > 0.0) discard;\n';
   return `#version 300 es
 precision highp float;
 in vec2 vLocal;
 in vec4 vColor;
 in vec2 vWorld;
 in vec4 vAtlasUV;
-in vec2 vTileInv;
+in vec3 vTileInv;
 in vec2 vTileOff;
 flat in vec2 vGbuf;
 flat in vec4 vMapsWin;
-${depth ? 'flat in float vMapScale;\nuniform vec4 uFaceSpace;\n' : ''}uniform sampler2D uTexture;
+${depth ? 'flat in float vMapScale;\nuniform vec4 uFaceSpace;\n' : ''}uniform lowp sampler2DArray uTexture;
 uniform sampler2D uMaps;
 out vec4 finalColor;
 
@@ -143,7 +143,7 @@ ${UNSHADED_OF_GLSL}
 
 void main() {
   vec2 uv = weedUv();
-  vec4 t = texture(uTexture, uv);
+  vec4 t = texture(uTexture, vec3(uv, vTileInv.z));
 ${cut}  float s = unshadedOf(vGbuf);
   // N-418: an additive frame's (a negative alpha) colour added, alpha 0.
   finalColor = vec4(t.rgb * vColor.rgb * abs(vColor.a) * s, max(t.a * vColor.a, 0.0));
@@ -206,7 +206,7 @@ export function unshadedMaskVertex(source) {
 export function faceGbufFragment(faceFrag, { unshaded = false } = {}) {
   const src = faceFragmentGlsl(faceFrag, { gbuf: true, unshaded });
   const out = 'out vec4 finalColor;\n';
-  const cut = '  if (texture(uTexture, uv).a * vColor.a < 0.5) discard;\n';
+  const cut = '  if (texture(uTexture, vec3(uv, vTileInv.z)).a * vColor.a < 0.5) discard;\n';
   requireMarks(src, [out, cut], `the G-buffer's one pass needs faceMap.frag.glsl`);
   return src
     .replace(
@@ -367,7 +367,7 @@ ${FACE_IDS_ENTRY_WGSL.replace(
 @fragment
 fn mainFragUnshaded(in: VertexOut) -> @location(0) vec4<f32> {
   let uv = weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff);
-  let t = textureSample(uTexture, uSampler, uv);
+  let t = textureSample(uTexture, uSampler, uv, weedPage(in.vTileInv));
   let s = unshadedOf(in.vGbuf, in.vMapsWin);
   return vec4<f32>(t.rgb * in.vColor.rgb * abs(in.vColor.a) * s, max(t.a * in.vColor.a, 0.0));
 }
@@ -615,7 +615,7 @@ ${FACE_GBUF_HELPERS_WGSL}
 // DX-FACES (faceMap.frag.glsl): what this pixel is, in painter order, or a discard where the sprite is not opaque.
 fn weedFace(in: VertexOut) -> vec4<f32> {
   let uv = weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff);
-  let t = textureSample(uTexture, uSampler, uv);
+  let t = textureSample(uTexture, uSampler, uv, weedPage(in.vTileInv));
   let tc = twinCoord(uv, in.vMapsWin);
   let m = twinTexel(uv, in.vMapsWin);
   if (t.a * in.vColor.a < 0.5) { discard; }

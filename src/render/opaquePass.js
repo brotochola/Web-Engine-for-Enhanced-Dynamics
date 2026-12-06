@@ -346,7 +346,7 @@ export function opaqueInnerWgsl(source, { depthPast = OPAQUE_INNER_DEPTH_PAST } 
 export const OPAQUE_INNER_GL_MAX_ROWS = OPAQUE_MAX_ROWS >> 1;
 
 /** The GLSL atlas read of the sprite fragment shader with the bias mipmapBias.js gives it (none: a bias of 0). */
-const BIAS_READ_GLSL = /texture\(uTexture, weedUv\(\), (-?\d+(?:\.\d+)?)\)/;
+const BIAS_READ_GLSL = /texture\(uTexture, weedAt\(\), (-?\d+(?:\.\d+)?)\)/;
 
 /** The shader the inner draw's GLSL edits expect (replaceOnce's error names it). */
 const OPAQUE_GLSL = 'the opaque pass\'s sprite vertex shader (GLSL)';
@@ -374,7 +374,7 @@ export function opaqueInnerGlsl(source, fragment) {
   const at = source.indexOf(main);
   if (at < 0 || source.indexOf(main, at + 1) >= 0) throw new Error(`WeedJS: ${OPAQUE_GLSL} needs one "void main() {"`);
   const head = '// E-577: each textureId\'s solid rectangle in its frame\'s 0..1 (opaqueInnerGlsl), the atlas (its size), the target.\n' +
-    'uniform highp usampler2D uOpRects;\nuniform sampler2D uTexture;\nuniform vec2 uResolution;\n';
+    'uniform highp usampler2D uOpRects;\nuniform lowp sampler2DArray uTexture;\nuniform vec2 uResolution;\n';
   let out = source.slice(0, at) + head + source.slice(at);
   out = replaceOnce(out, '  vec2 content = aInstTrim.xy + aQuad * aInstTrim.zw;\n',
     '  // E-577: the corner on the frame\'s solid rectangle, half an atlas texel and a 64th inside it (opaqueInnerGlsl).\n' +

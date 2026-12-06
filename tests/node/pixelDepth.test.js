@@ -61,17 +61,17 @@ test('H-EDGE: each pass leaves before the twin page and the depth for the pixels
       const src = pixelDepthFragment(frag, { edge, gbuf });
       const at = src.indexOf(early);
       assert.ok(at > 0, `edge ${edge}, gbuf ${gbuf}: ${early}`);
-      assert.ok(at > src.indexOf('float ad = texture(uTexture, uvd).a * vColor.a;'), 'after the alpha');
+      assert.ok(at > src.indexOf('float ad = texture(uTexture, vec3(uvd, vTileInv.z)).a * abs(vColor.a);'), 'after the alpha');
       // E-422: the read, a frame with heights' alone.
       assert.ok(at < src.indexOf('twinHeights(vMapsWin) ? twinRaw(twinCoord(uvd, vMapsWin))'), 'before the twin page (E-496: through its window)');
       assert.ok(at < src.indexOf('gl_FragDepth ='), 'before the depth');
       assert.match(src, /bool solid = ad >= 0\.5 && !glow;/, 'the pass keeps its pixels as before');
-      assert.equal(src.split('texture(uTexture, uvd)').length, 2, 'the alpha read once in the depth body');
+      assert.equal(src.split('texture(uTexture, vec3(uvd, vTileInv.z))').length, 2, 'the alpha read once in the depth body');
     }
   }
   const wgsl = pixelDepthWgsl(shader('instancedSprite.wgsl'), { gbuf: true });
   const early = wgsl.indexOf('if (select(ad < 0.5, ad <= 0.0 || (ad >= 0.5 && in.vPlain > 0.5), edge)) { discard; }');
-  assert.ok(early > wgsl.indexOf('let ad = textureSample(uTexture, uSampler, uvd).a * in.vColor.a;'), 'after the alpha');
+  assert.ok(early > wgsl.indexOf('let ad = textureSample(uTexture, uSampler, uvd, weedPage(in.vTileInv)).a * abs(in.vColor.a);'), 'after the alpha');
   assert.ok(early < wgsl.indexOf('if (twinHeights(in.vMapsWin)) { md = twinRaw(twinCoord(uvd, in.vMapsWin)); }'), 'before the twin page (E-496: through its window)');
   assert.match(wgsl, /fn mainFrag\(in: VertexOut\) -> WeedDepthOut \{[^}]*weedPixelDepth\(in, false\)/);
   assert.match(wgsl, /fn mainFragEdge\(in: VertexOut\) -> WeedDepthOut \{[^}]*weedPixelDepth\(in, true\)/);
@@ -145,7 +145,7 @@ test('N-482: the floor mark keeps the rows lit as the floor, the vertex writing 
     assertBalanced(v, `floor mark vertex faces ${faces}`);
   }
   const mark = pixelDepthFragment(frag, { floorMark: true });
-  assert.ok(mark.includes('if (texture(uTexture, weedUv()).a * abs(vColor.a) < 0.5) discard;'));
+  assert.ok(mark.includes('if (texture(uTexture, weedAt()).a * abs(vColor.a) < 0.5) discard;'));
   assert.ok(!mark.includes('gl_FragDepth') && !mark.includes('weedTexelRate'), 'no depth of its own, its colour not written');
   assert.throws(() => pixelDepthFragment(frag, { floorMark: true, edge: true }), /floor mark/);
   assert.throws(() => pixelDepthVertex(vert, { cull: 'floorMark' }), /floor mark/);
