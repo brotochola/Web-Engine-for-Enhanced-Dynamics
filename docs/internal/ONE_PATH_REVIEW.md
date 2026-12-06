@@ -5,7 +5,7 @@ below); the rest holds what was known when it was filed, from the DX-GPUANIM wor
 whether it is still faster anywhere, what deleting it takes. Removing a config key or value is an API change: the
 owner's OK before the merge.
 
-**Closed 2026-12-06** (the rest merged to main in 2cfbe34f, step 6 answered): "DX-ONEPATH closed" at the end.
+**Closed 2026-12-06** (the rest merged to main in 2cfbe34f, step 6 answered): "Closed: the rest merged to main" at the end.
 
 ## Why now
 
@@ -1097,7 +1097,7 @@ in the keyed caster rows' piece branch, so it goes to main with the branch. Reco
 2. step 6: the other doubles ("Other doubles seen in passing" above), one by one;
 3. the Predator copy with `.lpc` characters.
 
-## DX-ONEPATH closed: the rest merged to main, step 6 answered (2026-12-06, evening)
+## Closed: the rest merged to main, step 6 answered (2026-12-06, evening)
 
 **Merged to main** (2cfbe34f, bundles 3768184d): everything above since the steps 0-3 merge (09f357e8): item 4 (the sun's
 remaining CPU reasons), the pose-stream form and Pixi's plain upload, the CPU piece expansion, 4b and its leftovers, step 5
