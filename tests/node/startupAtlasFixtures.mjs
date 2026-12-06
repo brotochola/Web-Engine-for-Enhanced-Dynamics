@@ -252,7 +252,7 @@ export function hashJson(value) {
   return hashBytes(new TextEncoder().encode(JSON.stringify(value)));
 }
 
-/** Scene.extractDecalTextures as it was before SST-5 (the reference): getImageData of the atlas canvas a texture. */
+/** The decal textures as the page read them before SST-5 (the reference; Scene.extractDecalTextures, gone since N-502): getImageData of the atlas canvas a texture. */
 export function extractDecalTexturesReference(atlasCanvas, atlasJson) {
   const ctx = atlasCanvas.getContext('2d', { willReadFrequently: true });
   const textures = {};

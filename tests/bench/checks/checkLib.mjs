@@ -296,7 +296,8 @@ export function sunRgb(sun) {
  * The sun as the design puts it in the floor's space (plan §6.6, §17.1): the unit direction towards it (Sun's shadow
  * direction is on the screen; on the floor its y is over floorScaleY), the landing shift a px of height takes along the
  * floor (k: away from the sun, |k| = 1 / tan(elevation), capped at Sun.shadowMaxLengthRatio), and the floor direction a
- * card's columns run along (perp: across the sun, to the right of someone at the sun looking at the caster).
+ * card's columns run along (perp: across the sun, never mirrored: the sense whose screen x is not negative, as
+ * sunShadowMap.js sunMapTerms gives a card that is not a render's frame).
  */
 export function sunGeometry(sun, floorScaleY) {
   const a = (sun.elevation * Math.PI) / 180;
@@ -310,7 +311,7 @@ export function sunGeometry(sun, floorScaleY) {
   return {
     towards,
     k: [towards[0] * scale, towards[1] * scale],
-    perp: h > 1e-9 ? [towards[1] / h, -towards[0] / h] : [1, 0],
+    perp: h > 1e-9 ? (towards[1] < 0 ? [-towards[1] / h, towards[0] / h] : [towards[1] / h, -towards[0] / h]) : [1, 0],
     toSun: h > 1e-9 ? [towards[0] / h, towards[1] / h] : [0, 0],
     // Over the floor's light: how much of the sun reaches a pixel facing straight up, as faceLight's w.
     w: 1 / Math.max(towards[2], 0.25),

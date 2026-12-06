@@ -1,5 +1,5 @@
 // SST-5 step 4: a baked atlas's decal textures and frame texels, read from its PNG in the atlas worker (or on the page
-// without one) instead of from a 2D canvas of the whole atlas on the page, are what Scene.extractDecalTextures and
+// without one) instead of from a 2D canvas of the whole atlas on the page, are what the page's old read (startupAtlasFixtures.mjs's reference) and
 // fillFrameTexels made from that canvas: the same textures by id, the same pixels, the same texels.
 import test from 'node:test';
 import assert from 'node:assert/strict';

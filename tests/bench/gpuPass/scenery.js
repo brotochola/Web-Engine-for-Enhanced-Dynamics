@@ -122,7 +122,8 @@ export async function buildScenery(p) {
   const towardsSun = [-0.62, -0.48, 0.62];
   const sunLen = Math.sqrt(towardsSun[0] ** 2 + towardsSun[1] ** 2 + towardsSun[2] ** 2);
   const sunUnit = towardsSun.map((v) => v / sunLen);
-  const sunTerms = sunMapTerms(sunUnit, new Float32Array(4), 4);
+  // kx, ky, the cards' never-mirrored perpendicular and the sun's right (a render's card): uSunPerp's xy and zw.
+  const sunTerms = sunMapTerms(sunUnit, new Float32Array(6), 4);
 
   // Lamps with a tile: across the view, each with its casters around it (inside its reach).
   const lampCount = Math.max(1, p.lamps);

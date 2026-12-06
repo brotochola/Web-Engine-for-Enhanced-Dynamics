@@ -69,7 +69,6 @@ import { BigAtlasInspector } from './bigAtlasInspector.js';
 import { startAssetWorker } from './assetWorkerClient.js';
 import { loadBakedAtlas } from './atlas/bakedAtlas.js';
 import { loadPackedAtlas } from './atlas/packedAtlas.js';
-import { decalTexturesFrom } from './atlas/atlasFrames.js';
 import { loadTilemaps } from './tileMapLoad.js';
 import { buildTextureMetadata } from './atlas/textureMetadata.js';
 import { Camera } from './camera.js';
@@ -218,19 +217,6 @@ const SECTION_DEFAULTS = [
 
 /** DX-IGPUWARN: the integrated GPU's warning, said once a page. */
 let warnedIntegratedGpu = false;
-
-/**
- * An atlas canvas's decal textures (getImageData of each frame: atlas/atlasFrames.js decalTexturesFrom's reads).
- * @param {HTMLCanvasElement | OffscreenCanvas} canvas
- * @param {object} json
- */
-function decalTexturesOfCanvas(canvas, json) {
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  // DX-ONEPATH step 5: the canvas is the atlas's first page; a frame on another reads transparent.
-  return decalTexturesFrom(json, (x, y, w, h, page) => (w > 0 && h > 0 && page === 0
-    ? ctx.getImageData(x, y, w, h).data
-    : new Uint8ClampedArray(Math.max(0, w * h * 4))));
-}
 
 class Scene {
   /** Steps onLoadProgress reports, in boot order (the asset ones overlap). */
@@ -2234,16 +2220,9 @@ class Scene {
   }
 
   /**
-   * The decal textures of an atlas drawn into a canvas (every animation's first frame, then every frame: atlas/
-   * atlasFrames.js decalTexturesFrom), installed for stamping. The atlas loaders read them with the atlas's pixels.
-   * @param {HTMLCanvasElement | OffscreenCanvas} atlasCanvas
-   * @param {object} atlasJson
+   * Decal textures installed: their frame name → textureId map on the scene and the registry (ParticleEmitter's). The
+   * atlas build reads them from every page with the atlas's pixels (atlas/atlasFrames.js decalTexturesFrom).
    */
-  extractDecalTextures(atlasCanvas, atlasJson) {
-    return this._useDecalTextures(decalTexturesOfCanvas(atlasCanvas, atlasJson));
-  }
-
-  /** Decal textures installed: their frame name → textureId map on the scene and the registry (ParticleEmitter's). */
   _useDecalTextures(decals) {
     this.decalFrameNameToId = decals.frameNameToId;
     SpriteSheetRegistry.setDecalFrameMapping(decals.frameNameToId);

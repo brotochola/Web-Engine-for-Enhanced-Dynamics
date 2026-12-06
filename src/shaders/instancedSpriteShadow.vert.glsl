@@ -23,7 +23,8 @@ uniform float uPointScale;
 // 1 / the camera's floorScaleY: a point light's falloff and range are measured on the floor.
 uniform float uGroundInvScaleY;
 // DX-SHADOW3D: the sun's terms (sunShadowMap.js sunMapTerms): kx, ky (a px of height's landing shift on the floor), 0,
-// heightScaleY; and the floor direction a card's columns run along (to the right of someone at the sun).
+// heightScaleY; and the floor directions a card's columns run along, across the sun: xy never mirrored (its x not negative,
+// the picture's right on the screen's right), zw to the right of someone at the sun (a render's frame, the view from it).
 uniform vec4 uSunK;
 uniform vec4 uSunPerp;
 
@@ -175,6 +176,9 @@ void main() {
     } else if (aInstBase.x < 0.0) {
       // A render: this frame is the view from the sun (the sun where the camera is), so its contact nearest the sun is
       // its lowest one. The card stands there, that far from the anchor towards the sun.
+      // Its picture is drawn from the sun, its right the sun's right: its columns run to the right of someone at the sun
+      // (uSunPerp.zw), not along the other cards' never-mirrored direction.
+      sunPerp = uSunPerp.zw;
       // N-297: the base's first float keeps the contact's whole row and, in its fraction, how much height a row of the
       // picture is (frameBase.js lutBaseFloats; 0: not measured).
       float packed = -aInstBase.x - 1.0;

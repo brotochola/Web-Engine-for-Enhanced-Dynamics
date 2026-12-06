@@ -2490,7 +2490,6 @@ export declare class Scene {
     spritesheetConfigs?: Record<string, unknown>
   ): Promise<void>;
   preloadAudios(audioManifest: unknown): Promise<void>;
-  extractDecalTextures(atlasCanvas: HTMLCanvasElement, atlasJson: Record<string, unknown>): void;
   buildTextureMetadata(): void;
   setupWorkerCommunication(): Promise<unknown>;
   createWorkers(): Promise<void>;

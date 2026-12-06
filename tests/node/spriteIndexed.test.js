@@ -186,48 +186,58 @@ test('the full rows\' map cards have no piece branch', () => {
 
 // N-486: a step's count word holds its frame's ground code in its high half (pieceClipTable.js pieceStepGroundCodes):
 // every form that reads a piece layer takes the count from the low half; the keyed casters' maps (the sun's card and the
-// lamps' strip, GLSL and WGSL) stand a grounded layer on its frame's floor row. N-489: none leaves a lying layer out; each
-// corner casts from where it is over the floor, its width across the light by how much it stands, the slab (six cell rows)
-// its least height (tests/node/lpcGroundY.test.js has the landings' oracle).
+// lamps' strip, GLSL and WGSL) stand a grounded layer on its frame's floor row. N-489: none leaves a lying layer out; the
+// layer is a tipping card: each corner casts from where it is over the floor, its width (from the seam's x) across the
+// light by how much it stands, the slab (six cell rows) its least height (tests/node/lpcGroundY.test.js has the
+// landings' oracle).
 test('the piece forms read the step\'s ground code; the casters\' maps stand a grounded layer on its floor row', () => {
   const colour = [spriteIndexedVertex(shipped, { poseBlock: 4096 }), spriteRowsWgsl(spriteIndexedWgsl(shippedWgsl), 4096)];
-  assert.ok(colour[0].includes('if (j >= (wpLayers.y & 0xffffu)) return false;'), 'the colour form\'s count');
+  assert.ok(colour[0].includes('if (j >= (wpLayers.y & 32767u)) return false;'), 'the colour form\'s count (the low half less the turned-pose bit)');
   assert.ok(!colour[0].includes('weedPieceGrounded') && !colour[1].includes('grounded'), 'the colour forms read no ground');
   const sun = sunMapVertex(spriteIndexedVertex(shippedShadow, { shadow: true, casterRows: true }));
   const lamp = lampMapVertex(spriteIndexedVertex(shippedShadow, { shadow: true, casterRows: true, light: true }));
   const sunWgsl = sunMapWgsl(spriteIndexedWgsl(shippedShadowWgsl, { shadow: true, casterRows: true }));
   const lampWgsl = lampMapWgsl(spriteIndexedWgsl(shippedShadowWgsl, { shadow: true, casterRows: true, light: true }));
   for (const [form, out] of Object.entries({ sun, lamp })) {
-    assert.ok(out.includes('if (j >= (wpLayers.y & 0xffffu)) return false;'), `${form}: the count`);
+    assert.ok(out.includes('if (j >= (wpLayers.y & 32767u)) return false;'), `${form}: the count`);
+    assert.ok(out.includes('weedPieceSeamX = (wpLayers.y & 32768u) != 0u ? weedPieceOff.x : 0.0;'), `${form}: a turned pose's seam under its pivot`);
     assert.ok(out.includes('weedPieceGrounded = wpGround != 0u;'), `${form}: the ground code`);
-    assert.ok(out.includes('weedPieceSeam = vec2(-wpR.y, wpR.x) * weedPieceSeamY;'), `${form}: the row turned with the root`);
+    assert.ok(out.includes('weedPieceSeam = vec2(wpR.x * weedPieceSeamX - wpR.y * weedPieceSeamY, wpR.y * weedPieceSeamX + wpR.x * weedPieceSeamY);'), `${form}: the seam turned with the root`);
     assert.ok(out.includes('weedPieceSlab = max(6.0 * abs(wpS.y), 1e-3);'), `${form}: the slab, six cell rows`);
     assert.ok(!out.includes('weedPieceLow'), `${form}: no low cut`);
   }
   assert.ok(sun.includes('if (weedPiece && weedPieceGrounded) {'), 'the sun: a grounded layer on its own path');
-  assert.ok(sun.includes('vec4 wpG = weedPieceGroundPoint(aQuad, aInstTrim, aInstSize, weedPieceStandShare(aInstTrim, aInstSize));'), 'the sun: each corner from over the floor');
+  assert.ok(sun.includes('vec4 wpG = weedPieceGroundPoint(aQuad, aInstTrim, aInstSize, weedPieceStandShare(aInstTrim, aInstSize), uSunPerp.xy);'), 'the sun: each corner from over the floor, its width across the sun');
+  assert.ok(lamp.includes('vec4 wpG = weedPieceGroundPoint(aQuad, aInstTrim, aInstSize, weedPieceStandShare(aInstTrim, aInstSize), wpAcross);'), 'the lamps: each corner from over the floor, its width across the lamp');
   assert.ok(sun.includes('vec2 wpLand = vec2(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uGroundInvScaleY) + wpG.w * uSunPerp.xy - sunZ * uSunK.xy;'), 'the sun: its width across the ray, lifted along it');
   assert.ok(sun.includes('float x = clamp(weedPieceGroundTop(trim, size) / weedPieceSlab - 1.0, 0.0, 1.0);\n  return x * x;'), 'how much it stands, eased in');
-  assert.ok(sun.includes('  float wide = stand * weedPieceRot.x * (q.x - 0.5) * trim.z * weedPieceScale.x;\n'), 'its width\'s share of its x, from its own middle');
-  assert.ok(sun.includes('  return vec4(p.x - wide, max(p.y, weedPieceSeam.y), max(slab, weedPieceSeam.y - p.y), wide);\n'), 'the floor point: the row above it, as drawn below; the slab at least');
+  assert.ok(sun.includes(' * l.y) - weedPieceSeam;\n  vec2 t = weedPieceRot;\n  float u = t.x * d.x + t.y * d.y;\n  float v = t.y * d.x - t.x * d.y;\n'),
+    'its tip; its offset from the seam across and up the layer as it would stand');
+  assert.ok(sun.includes('  float lean = t.y * t.y * t.y * t.y;\n  float cw = lean * t.x + (1.0 - lean) * sign(t.x);\n  float wide = stand * u * cw;\n  float slab = weedPieceSlab * (1.0 - stand * abs(t.x));\n'), 'lean; its width, full length leaning to cos; its share of its x, from the seam\'s; the slab, thinned as it stands');
+  assert.ok(sun.includes('  float facing = clamp(sign(t.x) * dot(across, t) * 5.0, -1.0, 1.0);\n'), 'its width\'s sense: the drawing\'s own beside the across');
+  assert.ok(sun.includes('  return vec4(weedPieceSeam.x + lean * v * t.y + u * cw - wide, weedPieceSeam.y + max(-v * t.x, 0.0) + lean * u * t.y, max(slab, v * t.x), wide * (1.0 + (facing - 1.0) * lean * lean * lean));\n'),
+    'the floor point: towards under the drawn one by sin^4 of the tip (as drawn below the row); its height; the slab at least');
   assert.ok(sun.includes('  vLocal = aQuad;\n') && !sun.includes('weedQuad') && !sun.includes('GroundQuad'), 'the sun: the whole layer sampled, no cut');
   assert.ok(lamp.includes('(uTileWorld.z > 0.5 && zPerRow <= lamp.z)') && !lamp.includes('weedPieceGrounded && zPerRow'), 'the lamps: no grounded layer left out');
   assert.ok(lamp.includes('if (weedPiece && weedPieceGrounded && uTileWorld.z < 0.5) {'), 'the lamps: a grounded layer on its own path in the floor\'s half');
-  assert.ok(lamp.includes('vec2 wpFloor = vec2(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uGroundInvScaleY) + wpG.w * vec2(wpDir.y, -wpDir.x);'), 'the lamps: its width across the lamp\'s ray');
+  assert.ok(lamp.includes('vec2 wpFloor = vec2(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uGroundInvScaleY) + wpG.w * wpAcross;'), 'the lamps: its width across the lamp\'s ray');
   assert.ok(lamp.includes('vec2 tuv = lampPanoUv(wpLand - lamp.xy, lamp.w);') && lamp.includes('  vLocal = aQuad;\n'), 'the lamps: the grounded layer\'s own outputs');
   assert.ok(lamp.includes('vec2 tuv = lampPanoUv(land - lamp.xy, lamp.w);') && !/\n\s*(land|w|lampQuad) = mix/.test(lamp), 'the lamps: the card\'s outputs as before, nothing reassigned');
   assert.ok(lamp.includes('    wpPt -= wpFrom;\n'), 'the lamps\' ceiling half: N-486\'s card from the row');
   for (const [form, out] of Object.entries({ sunWgsl, lampWgsl })) {
-    assert.ok(out.includes('if (j >= (wpLayers.y & 0xffffu)) { return wp; }'), `${form}: the count`);
-    assert.ok(out.includes('vec2<f32>(-r.y, r.x) * t.seamY, t.slab'), `${form}: the row turned with the root, the slab`);
+    assert.ok(out.includes('if (j >= (wpLayers.y & 32767u)) { return wp; }'), `${form}: the count`);
+    assert.ok(out.includes('wp.seamX = select(0.0, wp.off.x, (wpLayers.y & 32768u) != 0u);'), `${form}: a turned pose's seam under its pivot`);
+    assert.ok(out.includes('let seam = vec2<f32>(r.x * t.seamX - r.y * t.seamY, r.y * t.seamX + r.x * t.seamY);') && out.includes('t.grounded, seam, t.slab'), `${form}: the seam turned with the root, the slab`);
     assert.ok(out.includes('wp.slab = max(6.0 * abs(wpS.y), 1e-3);'), `${form}: the slab, six cell rows`);
-    assert.ok(out.includes('weedPieceGroundPoint(weedCast, aQuad, aInstTrim, aInstSize, weedPieceStandShare(weedCast, aInstTrim, aInstSize))'), `${form}: each corner from over the floor`);
+    assert.ok(out.includes('weedPieceGroundPoint(weedCast, aQuad, aInstTrim, aInstSize, weedPieceStandShare(weedCast, aInstTrim, aInstSize)'), `${form}: each corner from over the floor`);
+    assert.ok(out.includes('  let facing = clamp(sign(t.x) * dot(across, t) * 5.0, -1.0, 1.0);\n'), `${form}: its width's sense`);
     assert.ok(out.includes('let x = clamp(weedPieceGroundTop(c, trim, size) / c.slab - 1.0, 0.0, 1.0);\n  return x * x;'), `${form}: how much it stands, eased in`);
-    assert.ok(out.includes('  let wide = stand * c.rot.x * (q.x - 0.5) * trim.z * c.scale.x;\n'), `${form}: its width from its own middle`);
-    assert.ok(out.includes('  return vec4<f32>(p.x - wide, max(p.y, c.seam.y), max(slab, c.seam.y - p.y), wide);\n'), `${form}: the floor point`);
+    assert.ok(out.includes(' * l.y) - c.seam;\n  let t = c.rot;\n  let u = t.x * d.x + t.y * d.y;\n  let v = t.y * d.x - t.x * d.y;\n'), `${form}: its tip, across and up`);
+    assert.ok(out.includes('  let lean = t.y * t.y * t.y * t.y;\n  let cw = lean * t.x + (1.0 - lean) * sign(t.x);\n  let wide = stand * u * cw;\n  let slab = c.slab * (1.0 - stand * abs(t.x));\n'), `${form}: lean, its width from the seam's; the slab`);
+    assert.ok(out.includes('  return vec4<f32>(c.seam.x + lean * v * t.y + u * cw - wide, c.seam.y + max(-v * t.x, 0.0) + lean * u * t.y, max(slab, v * t.x), wide * (1.0 + (facing - 1.0) * lean * lean * lean));\n'), `${form}: the floor point`);
     assert.ok(!out.includes('.low') && !out.includes('weedQuad') && !out.includes('GroundQuad'), `${form}: no low cut, no corner cut`);
   }
   assert.ok(sunWgsl.includes('  out.vLocal = aQuad;\n'), 'the sun, WGSL: the whole layer sampled');
   assert.ok(lampWgsl.includes('if (weedCast.on && weedCast.grounded && uniforms.uTileWorld.z < 0.5) {'), 'the lamps, WGSL: the floor\'s half');
-  assert.ok(colour[1].includes('if (j >= (wpLayers.y & 0xffffu)) { return wp; }'), 'the colour WGSL\'s count');
+  assert.ok(colour[1].includes('if (j >= (wpLayers.y & 32767u)) { return wp; }'), 'the colour WGSL\'s count');
 });

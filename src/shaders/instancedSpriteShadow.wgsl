@@ -9,7 +9,8 @@ struct ShadowUniforms {
   // 1 / the camera's floorScaleY: a point light's falloff and range are measured on the floor.
   uGroundInvScaleY: f32,
   // DX-SHADOW3D: the sun's terms (sunShadowMap.js sunMapTerms): kx, ky (a px of height's landing shift on the floor), 0,
-  // heightScaleY; and the floor direction a card's columns run along (to the right of someone at the sun).
+  // heightScaleY; and the floor directions a card's columns run along, across the sun: xy never mirrored (its x not
+  // negative), zw to the right of someone at the sun (a render's frame, the view from it).
   uSunK: vec4<f32>,
   uSunPerp: vec4<f32>,
 }
@@ -169,7 +170,8 @@ fn mainVert(
       // A render: the view from the sun, its lowest contact the one nearest the sun. N-297 (the GLSL says how): the
       // base's first float keeps the contact's whole row and the frame's height per row; the row's frame word
       // (weedTurnCode), how far the frame's own view is from the sun's; the card leans back by the one and turns by the
-      // other.
+      // other. Its picture is drawn from the sun: its columns run to the sun's right (uSunPerp.zw, the GLSL says why).
+      sunPerp = uniforms.uSunPerp.zw;
       let packed = -aInstBase.x - 1.0;
       let contactRow = floor(packed) + 0.5;
       let perRowCode = floor(fract(packed) * 512.0 + 0.5);

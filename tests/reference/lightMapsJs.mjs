@@ -108,7 +108,8 @@ const RAY_OFF = new Float64Array(2);
 
 
 /**
- * Where a caster's picture point lands, in the floor's space (what the map's vertex shader does), for tests.
+ * Where a caster's picture point lands, in the floor's space (what the map's vertex shader does for a card that is not a
+ * render's frame: its columns along the never-mirrored perpendicular, terms[2..3]), for tests.
  * @param {{ footX: number, footY: number, localX: number, localY: number, heightScaleY: number, height?: number }} p
  *   the foot in world px (y on the screen), the picture point's offset from it in screen px (y down)
  * @param {ArrayLike<number>} terms sunMapTerms

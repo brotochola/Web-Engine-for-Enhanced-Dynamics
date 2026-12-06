@@ -17,7 +17,7 @@ import {
 
 const OPTIONS = { maxAtlasWidth: 512, maxAtlasHeight: 512, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0 };
 
-/** The page's pack (createBigAtlas, on this thread) and its decal textures as Scene.extractDecalTextures read them. */
+/** The page's pack (createBigAtlas, on this thread) and its decal textures as the page read them before SST-5. */
 async function pagePack(assets, { unshadedGlows }) {
   const packed = await SpriteSheetRegistry.createBigAtlas(assets, { ...OPTIONS, keepMapsTexels: true, unshadedGlows, camera: null });
   return { packed, decals: extractDecalTexturesReference(packed.canvases[0], packed.json) };
