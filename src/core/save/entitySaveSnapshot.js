@@ -489,11 +489,6 @@ function savedField(table, componentName, fieldName) {
   return null;
 }
 
-/** A sheet named for bigAtlas's animations: bigAtlas itself or one of its chunk sheets (bigAtlas@k). */
-function isBigAtlasSheet(name) {
-  return name === 'bigAtlas' || name.startsWith('bigAtlas@');
-}
-
 /**
  * The sprites the saved SpriteRenderer rows show: each distinct (spritesheetId, animationState) pair with its sheet's and
  * animation's names in this scene's registry. Rows whose pair names nothing (no sprite) are left out.
@@ -524,12 +519,12 @@ export function collectSpriteNames(tables) {
 }
 
 /**
- * The live (sheet id × SPRITE_KEY_STATES + animation index) of a saved sprite's names, or -1 when this atlas lacks it. A bigAtlas
- * sprite is found by its name in the whole of bigAtlas: a re-bake can move it to another chunk sheet, as setSprite
- * stores it.
+ * The live (sheet id × SPRITE_KEY_STATES + animation index) of a saved sprite's names, or -1 when this atlas lacks it. A
+ * bigAtlas sprite is found by its name in the whole of bigAtlas and stored as setSprite stores it (a re-bake can move it
+ * past bigAtlas's first 65 535 animations, to its character's sheet: SpriteSheetRegistry.bigAtlasSpriteKey).
  */
 function liveSpriteKey(sheet, animation) {
-  if (isBigAtlasSheet(sheet)) {
+  if (sheet === 'bigAtlas') {
     const global = SpriteSheetRegistry.getAnimationData('bigAtlas', animation);
     if (!global) return -1;
     return SpriteSheetRegistry.bigAtlasSpriteKey(global.index);

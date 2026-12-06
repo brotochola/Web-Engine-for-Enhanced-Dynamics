@@ -19,7 +19,7 @@ import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { VolumeShadowCaster } from '../../src/components/volumeShadowCaster.js';
 import { DirectionalSprite } from '../../src/components/directionalSprite.js';
-import { SpriteSheetRegistry, addBigAtlasChunks, bigAtlasChunkName, BIG_ATLAS_CHUNK } from '../../src/core/spriteSheetRegistry.js';
+import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { noteEntityType } from '../../src/core/entityTypes.js';
 import { bindStaticSceneryGen, bindStaticTypes, staticSceneryGen } from '../../src/core/staticScenery.js';
 import { buildDirectionTable } from '../../src/core/spriteDirections.js';
@@ -91,7 +91,6 @@ function installSheets() {
   }
   const json = { animations, frames, meta: { proxySheets: { walker: { isProxy: true, targetSheet: 'bigAtlas', prefix: 'walker_', animations: {}, indexToName: {} } } } };
   const proxies = { ...json.meta.proxySheets };
-  addBigAtlasChunks(json, proxies);
   SpriteSheetRegistry.register('bigAtlas', json);
   for (const [name, proxy] of Object.entries(proxies)) SpriteSheetRegistry.registerProxy(name, proxy);
 
@@ -523,7 +522,7 @@ test('setAnimation: by name on the sheet, once; a directional sprite plays a gro
   assert.equal(SpriteSheetRegistry.getAnimationName('civilDir', SpriteRenderer.animationState[w.b]), 'walk_left', 'pinned');
 });
 
-test('setSprite: a texture, a chunk past 255, a frame of an animation; what is missing is reported', () => {
+test('setSprite: a texture, one past 255, a frame of an animation; what is missing is reported', () => {
   const steps = [
     (e) => e.setSprite('a10'),
     (e) => e.setSprite('a300'),
@@ -537,8 +536,9 @@ test('setSprite: a texture, a chunk past 255, a frame of an animation; what is m
   ];
   for (const C of [SpriteOnly, Bare]) twin(C, null, steps);
   const { b } = twin(SpriteOnly, null, [(e) => e.setSprite('a599')], 'a599');
-  assert.equal(SpriteSheetRegistry.getSpritesheetName(SpriteRenderer.spritesheetId[b]), bigAtlasChunkName(2));
-  assert.equal(SpriteRenderer.animationState[b], 599 - 2 * BIG_ATLAS_CHUNK);
+  // DX-ONEPATH decision 2: bigAtlas and the animation's own index (u16 columns), no chunk sheet.
+  assert.equal(SpriteSheetRegistry.getSpritesheetName(SpriteRenderer.spritesheetId[b]), 'bigAtlas');
+  assert.equal(SpriteRenderer.animationState[b], 599);
 });
 
 test('resetSpriteLookups: a new atlas numbers its sprites again', () => {

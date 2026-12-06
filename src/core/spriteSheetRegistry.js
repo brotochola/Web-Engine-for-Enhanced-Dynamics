@@ -29,25 +29,18 @@ export { orderAtlasByDeclaration };
  * 4. Game loop: Use numeric indices (no registry access)
  */
 /**
- * bigAtlas's animations in sheets of 256 (VISUAL_EDITOR_PLAN.md ED-74): a static sprite is its bigAtlas animation in
- * SpriteRenderer's spritesheetId and animationState, and both are bytes, as are the pre-render emit's [sheet][state]
- * texture tables (wasm/preRenderEmit.c). An index past 255 drew another sprite (littleCity's houses go to 1,067). Each
- * further 256 of bigAtlas's animations is a proxy sheet of its own, bigAtlas@1, bigAtlas@2, …, mapping its local
- * index to the global one, so setSprite stores that sheet and an index under 256, and every table already reaches
- * them. bigAtlas itself holds the first 256. DX-ONEPATH step 5: a piece character's pieces (an .lpc's or an Adobe asset's
- * sheet: about 1 700 one-frame animations an .lpc) are drawn by global frame id, never by sheet and state, so no chunk
- * lists them: a character takes one sheet id (its own proxy) instead of about 7.6, and 255 ids hold about 250 kinds.
+ * A static sprite (setSprite) is its bigAtlas animation in SpriteRenderer's spritesheetId and animationState, u16 both
+ * (DX-ONEPATH decision 2, the owner's of 2026-12-06): bigAtlas and the animation's own index for bigAtlas's first
+ * SPRITE_STATE_NONE animations, which hold every animation but a piece character's pieces (those come last: atlasBuild.js
+ * putPiecesLast, B3); a piece past them, its character's sheet (a proxy, one sheet id a character) and the piece's index
+ * there: SpriteSheetRegistry.bigAtlasSpriteKey. bigAtlas's chunk sheets of 256 (bigAtlas@k, ED-74: both columns were
+ * bytes) are gone.
  */
-export const BIG_ATLAS_CHUNK = 256;
-
-/** The proxy sheet of bigAtlas's animations k·256 … k·256 + 255 (k ≥ 1). */
-export function bigAtlasChunkName(k) {
-  return `bigAtlas@${k}`;
-}
 
 /**
  * The bigAtlas animations of the piece assets' sheets (`pieceAssets`: the scene's compiled .lpc and Adobe assets, by
- * name; each asset's pieces are the proxy sheet of its name): the names no chunk sheet lists.
+ * name; each asset's pieces are the proxy sheet of its name): the names no component's texture column needs to name
+ * (frameIds.js assertColumnAnimations).
  * @param {Record<string, object>} proxySheets
  * @param {Record<string, unknown>} pieceAssets
  * @returns {Set<string>}
@@ -60,37 +53,6 @@ export function pieceAnimationNames(proxySheets, pieceAssets) {
     for (const animation of Object.values(sheet.animations)) if (animation && animation.prefixedName) names.add(animation.prefixedName);
   }
   return names;
-}
-
-/**
- * Add bigAtlas's chunk sheets to a set of proxy sheets (the scene's, which the workers register too): bigAtlas's
- * animations past its first 256, in index order, 256 a chunk, but those in `pieceNames` (pieceAnimationNames).
- * @param {{ animations?: Record<string, unknown> }} json - bigAtlas's JSON: its animations, in index order
- * @param {Record<string, object>} proxySheets
- * @param {Set<string>|null} [pieceNames]
- * @returns {number} how many chunk sheets were added
- */
-export function addBigAtlasChunks(json, proxySheets, pieceNames = null) {
-  const names = Object.keys(json?.animations || {});
-  let added = 0;
-  let animations = null;
-  let indexToName = null;
-  let local = BIG_ATLAS_CHUNK;
-  for (let g = BIG_ATLAS_CHUNK; g < names.length; g++) {
-    const name = names[g];
-    if (pieceNames !== null && pieceNames.has(name)) continue;
-    if (local === BIG_ATLAS_CHUNK) {
-      animations = {};
-      indexToName = {};
-      local = 0;
-      added++;
-      proxySheets[bigAtlasChunkName(added)] = { isProxy: true, targetSheet: 'bigAtlas', prefix: '', animations, indexToName };
-    }
-    animations[name] = { originalName: name, prefixedName: name, index: local };
-    indexToName[local] = name;
-    local++;
-  }
-  return added;
 }
 
 /** A character's piece named as a texture: past the components' 16-bit columns, so none (warned once a name). */
@@ -132,8 +94,8 @@ class SpriteSheetRegistry {
   // We can't store strings in SharedArrayBuffer, so we use numeric IDs
   static spritesheetNames = ['']; // Index 0 = empty/default (use class spriteconfig)
   static spritesheetNameToId = new Map(); // Map<string, number>
-  // bigAtlasSpriteKey's map, global animation → chunk sheet key (null: built at the next lookup).
-  static _chunkKeys = null;
+  // bigAtlasSpriteKey's map past bigAtlas's states, global animation → key (null: built at the next lookup).
+  static _keysPastBigAtlas = null;
 
   // Decal frame name → textureId mapping for stamping specific frames
   // Set by Scene.extractDecalTextures(), used by ParticleEmitter
@@ -536,7 +498,7 @@ class SpriteSheetRegistry {
     this.frameDimensions.clear();
     this._frameSizeCache.clear();
     this._frameCounts = [];
-    this._chunkKeys = null;
+    this._keysPastBigAtlas = null;
 
     // Restore spritesheet ID mappings
     if (serialized.spritesheetNames) {
@@ -576,7 +538,7 @@ class SpriteSheetRegistry {
     this.frameDimensions.clear();
     this._frameSizeCache.clear();
     this._frameCounts = [];
-    this._chunkKeys = null;
+    this._keysPastBigAtlas = null;
     this.spritesheetNames = [''];
     this.spritesheetNameToId.clear();
     this.spritesheetNameToId.set('', 0);
@@ -723,34 +685,36 @@ class SpriteSheetRegistry {
   }
 
   /**
-   * The key (sheet id × SPRITE_KEY_STATES + index) setSprite stores for bigAtlas's animation `g`: bigAtlas itself for its first 256,
-   * else the chunk sheet that lists it (addBigAtlasChunks); -1 for none: bigAtlas not registered, a piece character's
-   * piece (no chunk lists one), or a chunk past the 255 sheet ids.
+   * The key (sheet id × SPRITE_KEY_STATES + index) setSprite stores for bigAtlas's animation `g`: bigAtlas itself for its
+   * first SPRITE_STATE_NONE animations; past them (a piece character's pieces: last in the atlas), the first proxy sheet
+   * that lists it, by its index there (a piece: its character's sheet). -1 for none: bigAtlas not registered, no sheet
+   * lists it, or its sheet past the SPRITE_SHEETS_MAX ids.
    * @param {number} g
    * @returns {number}
    */
   static bigAtlasSpriteKey(g) {
-    if (g < BIG_ATLAS_CHUNK) {
+    if (g < SPRITE_STATE_NONE) {
       const id = this.getSpritesheetId('bigAtlas');
       return id === 0 ? -1 : id * SPRITE_KEY_STATES + g;
     }
-    if (this._chunkKeys === null) this._chunkKeys = this._bigAtlasChunkKeys();
-    const key = this._chunkKeys.get(g);
+    if (this._keysPastBigAtlas === null) this._keysPastBigAtlas = this._spriteKeysPastBigAtlas();
+    const key = this._keysPastBigAtlas.get(g);
     return key === undefined ? -1 : key;
   }
 
-  /** bigAtlasSpriteKey's map: each registered chunk sheet's animations, global index → key. */
-  static _bigAtlasChunkKeys() {
+  /** bigAtlasSpriteKey's map past bigAtlas's states: the proxy sheets' animations there, global index → key (the first sheet's). */
+  static _spriteKeysPastBigAtlas() {
     const keys = new Map();
     const atlas = this.spritesheets.get('bigAtlas');
     if (!atlas || !atlas.animations) return keys;
     for (const [name, sheet] of this.spritesheets) {
-      if (!name.startsWith('bigAtlas@') || !sheet || !sheet.indexToName) continue;
+      if (name === 'bigAtlas' || !sheet || !sheet.isProxy || !sheet.animations) continue;
       const id = this.getSpritesheetId(name);
       if (id === 0) continue;
-      for (const [local, animName] of Object.entries(sheet.indexToName)) {
-        const g = atlas.animations[animName]?.index;
-        if (g !== undefined) keys.set(g, id * SPRITE_KEY_STATES + (local | 0));
+      for (const animation of Object.values(sheet.animations)) {
+        const g = animation ? atlas.animations[animation.prefixedName]?.index : undefined;
+        if (!(g >= SPRITE_STATE_NONE) || !(animation.index < SPRITE_STATE_NONE) || keys.has(g)) continue;
+        keys.set(g, id * SPRITE_KEY_STATES + animation.index);
       }
     }
     return keys;
@@ -866,7 +830,7 @@ class SpriteSheetRegistry {
   static registerProxy(sheetName, proxyData) {
     this.spritesheets.set(sheetName, proxyData);
     this._frameCounts = [];
-    this._chunkKeys = null;
+    this._keysPastBigAtlas = null;
 
     // Auto-register spritesheet ID for per-instance switching
     this.registerSpritesheetId(sheetName);

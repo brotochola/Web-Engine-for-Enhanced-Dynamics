@@ -47,8 +47,8 @@ export function atlasFramesError(frames, sheets, consequence) {
 }
 
 /**
- * Each proxy sheet's frames in the big atlas. bigAtlas and its chunk sheets (`bigAtlas@k`, ED-74: they list animations
- * the proxy sheets hold) are not counted.
+ * Each proxy sheet's frames in the big atlas. bigAtlas itself (it lists the animations the proxy sheets hold) is not
+ * counted.
  * @param {Iterable<[string, object]>} sheets [name, { animations: { [anim]: { prefixedName } } }]
  * @param {(prefixedName: string) => number} framesOf an atlas animation's frame count (0: none)
  * @returns {Array<[string, number]>}
@@ -56,7 +56,7 @@ export function atlasFramesError(frames, sheets, consequence) {
 export function framesBySheet(sheets, framesOf) {
   const out = [];
   for (const [name, sheet] of sheets) {
-    if (name === 'bigAtlas' || name.startsWith('bigAtlas@') || !sheet || !sheet.animations) continue;
+    if (name === 'bigAtlas' || !sheet || !sheet.animations) continue;
     let count = 0;
     for (const animation of Object.values(sheet.animations)) count += framesOf(animation?.prefixedName) || 0;
     if (count > 0) out.push([name, count]);
