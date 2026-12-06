@@ -82,6 +82,7 @@ async function boot({ casters = false } = {}) {
   const caps = gpuQueueCaps(MAX, { enabled: false });
   const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), {
     entities: N,
+    textureBytes: 1 << 20,
     spriteBytes: SpriteRenderer.getBufferSize(N),
     casterBytes: casters ? ShadowCaster.getBufferSize(N) : 0,
     decorationBytes: 0,

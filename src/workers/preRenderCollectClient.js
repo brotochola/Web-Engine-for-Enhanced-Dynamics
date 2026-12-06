@@ -123,8 +123,8 @@ export function writeCollectColumns(b, worker, Transform, SpriteRenderer, Collid
   ok &= putColumn(t, SLOT.sFaceC, inherit ? SpriteRenderer.spriteRotC : null, Boolean(inherit), buffer);
   ok &= putColumn(t, SLOT.sFaceS, inherit ? SpriteRenderer.spriteRotS : null, Boolean(inherit), buffer);
   ok &= putColumn(t, SLOT.eLastTexture, sortY ? worker.entityLastTextureId : null, sortY, buffer);
-  t[SLOT.eFrameW] = emit ? emit.layout.frameWidthByte : 0;
-  t[SLOT.eFrameH] = emit ? emit.layout.frameHeightByte : 0;
+  t[SLOT.eFrameW] = emit ? emit.frameWidthByte : 0;
+  t[SLOT.eFrameH] = emit ? emit.frameHeightByte : 0;
   t[SLOT.eFrames] = emit ? emit.frames : 0;
   if (sortY) mode |= COLLECT_MODE_SORT_Y;
   b.mode = mode;

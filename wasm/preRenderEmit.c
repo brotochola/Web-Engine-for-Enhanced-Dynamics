@@ -28,8 +28,6 @@
 #define INVALID_TEXTURE 0xffffffu
 #define DECLINED 0xffffffffu
 #define TILE_MODE_LOCAL 2u
-/* proxyToGlobalAnim[sheetId][animationState] flattened: both are u8, so 256 states per sheet. */
-#define PROXY_STATES 256u
 
 enum {
   C_TYPE, C_INDEX, C_Y, C_STASH_X, C_STASH_Y, C_STASH_RC, C_STASH_RS,
@@ -39,7 +37,7 @@ enum {
   SC_ACTIVE, SC_H, SC_OFF_X, SC_OFF_Y,
   D_SCALE_X, D_SCALE_Y, D_ALPHA, D_TINT, D_TEXTURE, D_ANCHOR_X, D_ANCHOR_Y,
   A_FRAME, A_LAST_TEX,
-  T_PROXY, T_SHEETS, T_FRAME_COUNT, T_FRAME_START, T_ANIMS, T_FRAME_W, T_FRAME_H, T_FRAMES,
+  T_SHEET_SPANS, T_SHEETS, T_FRAME_COUNT, T_FRAME_START, T_ANIMS, T_FRAME_W, T_FRAME_H, T_FRAMES,
   Q_X, Q_Y, Q_SCALE_X, Q_SCALE_Y, Q_ROT_C, Q_ROT_S, Q_ALPHA, Q_TINT, Q_TEXTURE, Q_ANCHOR_X, Q_ANCHOR_Y,
   Q_TYPE, Q_SORT_KEY, Q_REPEAT_X, Q_REPEAT_Y, Q_TILE_MODE, Q_TILE_OFF_U, Q_TILE_OFF_V, Q_TILE_MUL_X,
   Q_TILE_MUL_Y, Q_SHADOW_H, Q_SHADOW_OFF_X, Q_SHADOW_OFF_Y,
@@ -137,6 +135,8 @@ enum {
      has not yet said its clip table holds the piece clips, or its shadow maps that they draw keyed caster rows, both
      told at load before the first frame); the emit never expands one into its layers. */
   Q_PIECES, S_ACTIVE, ROOT_KEYED,
+  /* DX-ONEPATH decision 2: the sheet map (global_anim). */
+  T_SHEET_MAP,
   SLOT_COUNT
 };
 
@@ -225,6 +225,15 @@ INLINE double fabs_d(double v) { return __builtin_fabs(v); }
 /* Math.min(1, v) and Math.max(0, v): NaN stays NaN, and Math.max(0, -0) is +0. */
 INLINE double js_min1(double v) { return v != v ? v : v < 1.0 ? v : 1.0; }
 INLINE double js_max0(double v) { return v != v ? v : v > 0.0 ? v : 0.0; }
+
+/* The global animation of (sheet, state), or -1: proxyToGlobalAnim?.[sheet]?.[state]. DX-ONEPATH decision 2 (the owner's
+   of 2026-12-06): both ids are u16 and the table is a sheet's: span[2 * sheet] its first entry in the sheet map,
+   span[2 * sheet + 1] its states (wasmMemoryMap.js emitTextureTablesLayout). */
+INLINE int32_t global_anim(const uint32_t *span, const int32_t *map, uint32_t nSheets, uint32_t sheet, uint32_t anim) {
+  if (sheet >= nSheets) return -1;
+  const uint32_t *s = span + 2u * sheet;
+  return anim < s[1] ? map[s[0] + anim] : -1;
+}
 
 /* DX-GPUANIM (docs/internal/GPU_ANIMATION_PLAN.md): every sprite animation's frame comes from a clock, as
    src/util/animationClock.js counts it, float for float. A sprite plays from its anchor: SpriteRenderer.animationStart
@@ -352,7 +361,8 @@ typedef struct {
   uint32_t *rootKeyed;
   uint32_t pieceInstances;
   uint32_t *aLastTex;
-  const int32_t *proxy;
+  const uint32_t *sheetSpan;
+  const int32_t *sheetMap;
   uint32_t nSheets;
   const int32_t *frameCount, *frameStart;
   uint32_t nAnims;
@@ -467,7 +477,8 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->rootKeyed = PTR(uint32_t, ROOT_KEYED);
   e->pieceInstances = 0;
   e->aLastTex = PTR(uint32_t, A_LAST_TEX);
-  e->proxy = PTR(const int32_t, T_PROXY);
+  e->sheetSpan = PTR(const uint32_t, T_SHEET_SPANS);
+  e->sheetMap = PTR(const int32_t, T_SHEET_MAP);
   e->nSheets = t[T_SHEETS];
   e->frameCount = PTR(const int32_t, T_FRAME_COUNT);
   e->frameStart = PTR(const int32_t, T_FRAME_START);
@@ -751,7 +762,7 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
 
   const uint32_t sheet = e->sSheet[idx];
   const uint32_t anim = e->sAnim[idx];
-  const int32_t g = sheet < e->nSheets ? e->proxy[sheet * PROXY_STATES + anim] : -1;
+  const int32_t g = global_anim(e->sheetSpan, e->sheetMap, e->nSheets, sheet, anim);
   uint32_t tex = INVALID_TEXTURE;
   if (g >= 0) {
     const int known = (uint32_t)g < e->nAnims;
@@ -1497,11 +1508,6 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
 /* What persist_check returns when the rows are not the ones this buffer last held. */
 #define PERSIST_MISS 0xffffffffu
 
-/* The global animation of (sheet, state), or -1: proxyToGlobalAnim?.[sheet]?.[state]. */
-INLINE int32_t global_anim(const int32_t *proxy, uint32_t nSheets, uint32_t sheet, uint32_t anim) {
-  return sheet < nSheets ? proxy[sheet * PROXY_STATES + anim] : -1;
-}
-
 /* _type0PersistHit and _writeType0PosesOnly in one walk (W4c, E-116), once the JS has matched the buffer's
    count. A row misses when its type or entity is not the one this buffer last held, when it is an Adobe
    root, or when a sprite is dirty or changed its animation; a sprite whose frame moved since gets its
@@ -1564,7 +1570,8 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   const uint32_t *sStart = PTR(const uint32_t, S_START);
   const uint32_t clockNow = t[CLOCK_NOW];
   uint32_t *aLastTex = PTR(uint32_t, A_LAST_TEX);
-  const int32_t *proxy = PTR(const int32_t, T_PROXY);
+  const uint32_t *sheetSpan = PTR(const uint32_t, T_SHEET_SPANS);
+  const int32_t *sheetMap = PTR(const int32_t, T_SHEET_MAP);
   const uint32_t nSheets = t[T_SHEETS];
   const int32_t *frameCount = PTR(const int32_t, T_FRAME_COUNT);
   const int32_t *frameStart = PTR(const int32_t, T_FRAME_START);
@@ -1634,7 +1641,7 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
     if (pAnim[i] != anim) return PERSIST_MISS;
     const uint32_t frame = aFrame[idx];
     if (pFrame[i] != frame) {
-      const int32_t g = global_anim(proxy, nSheets, sSheet[idx], anim);
+      const int32_t g = global_anim(sheetSpan, sheetMap, nSheets, sSheet[idx], anim);
       if (g < 0 || (uint32_t)g >= nAnims) return PERSIST_MISS;
       if ((int32_t)frame >= frameCount[g]) return PERSIST_MISS;
       const uint32_t tex = (uint32_t)(frameStart[g] + (int32_t)frame);
@@ -1691,7 +1698,7 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
     const uint32_t i = animated[a];
     const int32_t idx = cIndex[i];
     const uint32_t anim = sAnim[idx];
-    const int32_t g = global_anim(proxy, nSheets, sSheet[idx], anim);
+    const int32_t g = global_anim(sheetSpan, sheetMap, nSheets, sSheet[idx], anim);
     if (g < 0) continue;
     const int32_t fc = (uint32_t)g < nAnims ? frameCount[g] : 1;
     if (fc <= 1) continue;
@@ -1787,7 +1794,7 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
       qKey[i] = keyWord;
       /* DX-GPUANIM phase 4: a marked row's record (sprite_row's rule), or 0 for one that shows its texture. */
       if (qAnimWord && (c | texOnly)) {
-        const int32_t g = global_anim(proxy, nSheets, sSheet[idx], sAnim[idx]);
+        const int32_t g = global_anim(sheetSpan, sheetMap, nSheets, sSheet[idx], sAnim[idx]);
         const uint32_t rec = g >= 0 && (uint32_t)g <= ANIM_CLIP_MAX && (uint32_t)g < nAnims && sAnimated[idx]
                              && frameCount[g] > 1 && !(qRepeatX && qRepeatX[i] != 0) && !(qRepeatY && qRepeatY[i] != 0);
         qAnimWord[i] = rec ? ANIM_RECORD | ((uint32_t)g << 16) | half_bits(sRate[idx]) : 0u;

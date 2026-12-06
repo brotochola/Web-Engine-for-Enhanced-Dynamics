@@ -203,6 +203,9 @@ function useSortY(pre, m, resolve) {
   pre.frameHeight = v.frameH;
   pre._emitWasm = {
     texturesReady: true,
+    // The frame sizes' bytes where either tree reads them: the binding's own (DX-ONEPATH decision 2), the layout's before.
+    frameWidthByte: v.frameW.byteOffset,
+    frameHeightByte: v.frameH.byteOffset,
     layout: { frameWidthByte: v.frameW.byteOffset, frameHeightByte: v.frameH.byteOffset },
     frames: v.frameW.length,
   };

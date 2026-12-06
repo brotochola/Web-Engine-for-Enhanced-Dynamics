@@ -18,8 +18,8 @@ import { CLIP_TIMING_WORDS } from '../core/animationClips.js';
 import { pieceClipBases, pieceClipMaxLayers } from '../render/pieceClipTable.js';
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import {
-  EMIT_ADOBE_ASSET_BYTES, EMIT_ADOBE_MAX_ASSETS, EMIT_PROXY_SHEETS, EMIT_PROXY_STATES,
-  EMIT_PARAM_DOUBLES, EMIT_TABLE_SLOTS,
+  EMIT_ADOBE_ASSET_BYTES, EMIT_ADOBE_MAX_ASSETS, EMIT_PARAM_DOUBLES, EMIT_TABLE_SLOTS, emitTextureTablesLayout,
+  sheetStateSpan,
 } from '../util/wasmMemoryMap.js';
 import { engineWasmUrl } from '../wasm/engine.js';
 
@@ -33,7 +33,7 @@ export const EMIT_SLOTS = [
   'scActive', 'scH', 'scOffX', 'scOffY',
   'dScaleX', 'dScaleY', 'dAlpha', 'dTint', 'dTexture', 'dAnchorX', 'dAnchorY',
   'aFrame', 'aLastTex',
-  'tProxy', 'tSheets', 'tFrameCount', 'tFrameStart', 'tAnims', 'tFrameW', 'tFrameH', 'tFrames',
+  'tSheetSpans', 'tSheets', 'tFrameCount', 'tFrameStart', 'tAnims', 'tFrameW', 'tFrameH', 'tFrames',
   'qX', 'qY', 'qScaleX', 'qScaleY', 'qRotC', 'qRotS', 'qAlpha', 'qTint', 'qTexture', 'qAnchorX', 'qAnchorY',
   'qType', 'qSortKey', 'qRepeatX', 'qRepeatY', 'qTileMode', 'qTileOffU', 'qTileOffV', 'qTileMulX',
   'qTileMulY', 'qShadowH', 'qShadowOffX', 'qShadowOffY',
@@ -84,6 +84,8 @@ export const EMIT_SLOTS = [
   // DX-GPUANIM phase 6: the instance counts of a keyed queue whose piece roots the GPU expands (none: the roots have no
   // row), SpriteRenderer.active and the roots' last emitted records.
   'qPieces', 'sActive', 'rootKeyed',
+  // DX-ONEPATH decision 2: the sheet map, the global animation of each (sheet, state) from its sheet's span (tSheetSpans).
+  'tSheetMap',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -200,11 +202,6 @@ export async function bindPreRenderEmit(memory, emit) {
   table[SLOT.rWarns] = emit.warnsByte;
   table[SLOT.rForeign] = emit.foreignByte;
   table[SLOT.rCounts] = emit.resultsByte;
-  table[SLOT.tProxy] = emit.proxyByte;
-  table[SLOT.tFrameCount] = emit.frameCountByte;
-  table[SLOT.tFrameStart] = emit.frameStartByte;
-  table[SLOT.tFrameW] = emit.frameWidthByte;
-  table[SLOT.tFrameH] = emit.frameHeightByte;
   table[SLOT.eParams] = emit.paramsByte;
   return {
     buffer,
@@ -262,7 +259,9 @@ export async function bindPreRenderEmit(memory, emit) {
     rootKeyedByte: emit.keyHeaderByte >= 0 && emit.rootKeyedByte >= 0 ? emit.rootKeyedByte : -1,
     keySkip: 0,
     texturesReady: false,
-    // The frame sizes' length in the kernel's copy (frameWidthByte, frameHeightByte), once written.
+    // The frame sizes in the kernel's copy (their bytes and length), once written (writeEmitTextures).
+    frameWidthByte: 0,
+    frameHeightByte: 0,
     frames: 0,
     // W27: the Adobe tables are bound (bindEmitAdobe); the directory holds the registry's assets
     // (writeEmitAdobeAssets), copied from this assetById array when it had this length; the directory's byte.
@@ -716,10 +715,64 @@ export function writePersistColumns(b, w, SpriteRenderer, buf) {
     && putSlot(b, 'sDirty', SpriteRenderer.renderDirty, true);
 }
 
+/** The texture tables' slots placeEmitTextureTables returns. */
+const TEXTURE_SLOTS = ['tSheetSpans', 'tSheetMap', 'tSheets', 'tFrameCount', 'tFrameStart', 'tAnims', 'tFrameW', 'tFrameH', 'tFrames'];
+
 /**
- * The texture metadata as the kernel's tables: proxyToGlobalAnim[sheet][state] flattened, the frame
- * count and first frame per global animation, the frame sizes. Called when the metadata arrives.
- * @returns {boolean} false when the metadata does not fit the tables (the JS keeps the emit)
+ * DX-ONEPATH decision 2: the texture metadata as the kernel's tables (wasmMemoryMap.js emitTextureTablesLayout) in the
+ * `bytes` bytes at `byte` of `buffer`: each sheet's span of the sheet map, the sheet map (proxyToGlobalAnim[sheet][state],
+ * -1 in its holes), the frame count and first frame of each global animation, the frame sizes.
+ * @returns {Record<string, number>|null} the table's values for TEXTURE_SLOTS, or null when the metadata does not fit
+ *   the region or has a hole the kernel cannot hold
+ */
+export function placeEmitTextureTables(buffer, byte, bytes, meta) {
+  if (!meta) return null;
+  const T = emitTextureTablesLayout(meta);
+  if (T.bytes > bytes) return null;
+  const starts = meta.animationFrameStart || [];
+  const counts = meta.animationFrameCount || [];
+  if (counts.length !== T.animations) return null;
+  for (let g = 0; g < T.animations; g++) {
+    // The JS reads a hole as undefined; the kernel has no hole, so such metadata stays JS.
+    if (!Number.isInteger(starts[g]) || !Number.isInteger(counts[g])) return null;
+  }
+  // No table (no sheet, animation or frame): every count 0, so the kernel reads none.
+  const base = T.bytes > 0 ? byte : 0;
+  const spans = new Uint32Array(buffer, base + T.spanByte, T.sheets * 2);
+  const map = new Int32Array(buffer, base + T.mapByte, T.entries);
+  map.fill(-1);
+  const proxy = meta.proxyToGlobalAnim || {};
+  let at = 0;
+  for (let sheet = 0; sheet < T.sheets; sheet++) {
+    const states = proxy[sheet];
+    const span = sheetStateSpan(states);
+    spans[2 * sheet] = at;
+    spans[2 * sheet + 1] = span;
+    for (const [stateKey, g] of Object.entries(states || {})) {
+      const state = Number(stateKey);
+      if (!Number.isInteger(state) || state < 0) continue;
+      if (!Number.isInteger(g) || g < 0) return null;
+      map[at + state] = g;
+    }
+    at += span;
+  }
+  new Int32Array(buffer, base + T.frameCountByte, T.animations).set(counts);
+  new Int32Array(buffer, base + T.frameStartByte, T.animations).set(starts);
+  if (T.frames > 0) {
+    new Uint16Array(buffer, base + T.frameWidthByte, T.frames).set(meta.frameWidth.subarray(0, T.frames));
+    new Uint16Array(buffer, base + T.frameHeightByte, T.frames).set(meta.frameHeight.subarray(0, T.frames));
+  }
+  return {
+    tSheetSpans: base + T.spanByte, tSheetMap: base + T.mapByte, tSheets: T.sheets,
+    tFrameCount: base + T.frameCountByte, tFrameStart: base + T.frameStartByte, tAnims: T.animations,
+    tFrameW: base + T.frameWidthByte, tFrameH: base + T.frameHeightByte, tFrames: T.frames,
+  };
+}
+
+/**
+ * The texture metadata as the kernel's tables (placeEmitTextureTables), in the region the layout gives them
+ * (texturesByte and texturesBytes: the page sized it from this metadata). Called when the metadata arrives.
+ * @returns {boolean} false when the metadata does not fit the region or has a hole (the init throws)
  */
 export function writeEmitTextures(b, meta) {
   b.texturesReady = false;
@@ -727,47 +780,16 @@ export function writeEmitTextures(b, meta) {
   bumpEmitLiquidFunCompare(b);
   const L = b.layout;
   const t = b.table;
-  const proxy = new Int32Array(b.buffer, L.proxyByte, EMIT_PROXY_SHEETS * EMIT_PROXY_STATES);
-  proxy.fill(-1);
   t[SLOT.tSheets] = 0;
   t[SLOT.tAnims] = 0;
   t[SLOT.tFrames] = 0;
   b.frames = 0;
-  if (!meta) return false;
-  const starts = meta.animationFrameStart || [];
-  const counts = meta.animationFrameCount || [];
-  const anims = starts.length;
-  if (anims > L.maxAnimations || counts.length !== anims) return false;
-  const width = meta.frameWidth || null;
-  const height = meta.frameHeight || null;
-  const frames = width && height ? Math.min(width.length, height.length) : 0;
-  if (frames > L.maxFrames) return false;
-  for (let g = 0; g < anims; g++) {
-    // The JS reads a hole as undefined; the kernel has no hole, so such metadata stays JS.
-    if (!Number.isInteger(starts[g]) || !Number.isInteger(counts[g])) return false;
-  }
-  let sheets = 0;
-  for (const [sheetKey, states] of Object.entries(meta.proxyToGlobalAnim || {})) {
-    const sheet = Number(sheetKey);
-    if (!Number.isInteger(sheet) || sheet < 0 || sheet >= EMIT_PROXY_SHEETS) return false;
-    for (const [stateKey, g] of Object.entries(states || {})) {
-      const state = Number(stateKey);
-      if (!Number.isInteger(state) || state < 0 || state >= EMIT_PROXY_STATES) continue;
-      if (!Number.isInteger(g) || g < 0) return false;
-      proxy[sheet * EMIT_PROXY_STATES + state] = g;
-    }
-    if (sheet + 1 > sheets) sheets = sheet + 1;
-  }
-  new Int32Array(b.buffer, L.frameCountByte, anims).set(counts);
-  new Int32Array(b.buffer, L.frameStartByte, anims).set(starts);
-  if (frames > 0) {
-    new Uint16Array(b.buffer, L.frameWidthByte, frames).set(width.subarray(0, frames));
-    new Uint16Array(b.buffer, L.frameHeightByte, frames).set(height.subarray(0, frames));
-  }
-  t[SLOT.tSheets] = sheets;
-  t[SLOT.tAnims] = anims;
-  t[SLOT.tFrames] = frames;
-  b.frames = frames;
+  const slots = placeEmitTextureTables(b.buffer, L.texturesByte, L.texturesBytes, meta);
+  if (slots === null) return false;
+  for (let k = 0; k < TEXTURE_SLOTS.length; k++) t[SLOT[TEXTURE_SLOTS[k]]] = slots[TEXTURE_SLOTS[k]];
+  b.frameWidthByte = slots.tFrameW;
+  b.frameHeightByte = slots.tFrameH;
+  b.frames = slots.tFrames;
   b.texturesReady = true;
   return true;
 }

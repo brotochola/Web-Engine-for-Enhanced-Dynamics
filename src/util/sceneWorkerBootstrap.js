@@ -23,6 +23,7 @@ import { GpuParticles } from '../core/gpuParticles.js';
 import { installDecalMemory } from './decalMemory.js';
 import { box2dBlockError, box2dBlockParts, box2dBlockPlan, requestBox2dBlock, standaloneBlock } from './box2dEngineBlock.js';
 import { keyedSunPoolWords, keyedSunTableSizes } from '../render/gpuPackClient.js';
+import { emitTextureTablesLayout } from './wasmMemoryMap.js';
 export { collectSceneWorkerScriptUrls } from './sceneScript.js';
 
 // One cache-bust token per page load: a hard refresh still picks up new worker
@@ -915,6 +916,48 @@ export async function keyedSunPoolBeforeMemory(scene) {
 }
 
 /**
+ * DX-ONEPATH decision 2 (the owner's of 2026-12-06): a render-queue memory of the engine's own is laid out with the emit's
+ * texture tables (Scene._emitTextureBytes; renderQueueMemory.js withEmitTextureRegion), sized from the texture metadata, so
+ * the assets are installed first, as for the sun frames' pool (keyedSunPoolBeforeMemory). In Box2D's block the tables come
+ * later instead (placeEmitTextures).
+ */
+export async function emitTexturesBeforeMemory(scene) {
+  if (scene._emitTextureBytes >= 0) return;
+  await installSceneAssets(scene);
+  scene._emitTextureBytes = emitTextureTablesLayout(scene.textureMetadata).bytes;
+  loadMark('emit textures sized');
+}
+
+/**
+ * DX-ONEPATH decision 2: the emit's texture tables of a memory laid out in Box2D's block (their bytes unknown when the block
+ * was reserved): once the atlas is in, a block of Box2D's memory of their own, their place in the layout pre-render gets.
+ * Nothing for a memory that has them, or without an emit.
+ */
+export async function placeEmitTextures(scene) {
+  const emit = scene.renderQueueMemory?.layout?.emit;
+  if (!emit || emit.texturesBytes >= 0) return;
+  const bytes = emitTextureTablesLayout(scene.textureMetadata).bytes;
+  if (bytes === 0) {
+    emit.texturesBytes = 0;
+    return;
+  }
+  const worker = scene.workers.physics;
+  const block = scene.renderQueueMemory.layout.inBox2dBlock && worker
+    ? await requestBox2dBlock(worker, bytes, 'emitTextures') : null;
+  if (worker?.__weedLoadMarks) {
+    scene._takeWorkerLoadMarks?.('physics', worker.__weedLoadMarks);
+    worker.__weedLoadMarks = null;
+  }
+  if (!block) {
+    throw new Error(`physics: Box2D's memory has no room for the emit's texture tables (${Math.ceil(bytes / 1024)} KB, the `
+      + 'sheets, animations and frames of the atlas): raise physics.wasmMemoryMB');
+  }
+  emit.texturesByte = block.byte;
+  emit.texturesBytes = bytes;
+  loadMark('emit textures placed');
+}
+
+/**
  * DX-ONEPATH decision 1: the sun frames' pool of a region laid in Box2D's block (its words unknown when the block was
  * reserved): once the atlas is in, a block of Box2D's memory of its own, as many words as the scene's direction tables
  * take, its place in the layout pre-render gets. Nothing for a region whose pool is laid in it, or without a region.
@@ -991,8 +1034,9 @@ export async function createSceneWorkers(scene) {
   // that the textures are loaded and before any worker binds the tiles.
   installDecalMemory(scene);
   injectLoadedShaderSources(scene);
-  // DX-ONEPATH decision 1: the sun frames' pool, in Box2D's block a block of its own now that the atlas is in.
-  await placeKeyedSunPool(scene);
+  // DX-ONEPATH decision 1: the sun frames' pool, in Box2D's block a block of its own now that the atlas is in; decision 2:
+  // the emit's texture tables likewise (both asked at once: the physics worker answers each part on its own).
+  await Promise.all([placeKeyedSunPool(scene), placeEmitTextures(scene)]);
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const scriptsToLoad = collectWorkerScriptsToLoad(scene, origin);

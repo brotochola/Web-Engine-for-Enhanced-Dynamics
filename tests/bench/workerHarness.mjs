@@ -207,7 +207,8 @@ export function bindPoseColumns(n) {
  * memory has it, since the emit runs only in its kernel. Pass the memory to emitSpriteBuffers to bind SpriteRenderer there.
  */
 export function emitSpec(n, more = {}) {
-  return { entities: n, spriteBytes: SpriteRenderer.getBufferSize(n), casterBytes: 0, decorationBytes: 0, ...more };
+  // DX-ONEPATH decision 2: room for the texture tables of any test atlas (wasmMemoryMap.js emitTextureTablesLayout).
+  return { entities: n, spriteBytes: SpriteRenderer.getBufferSize(n), casterBytes: 0, decorationBytes: 0, textureBytes: 1 << 20, ...more };
 }
 
 /** The componentData and componentDataByte entries that bind SpriteRenderer at the emit's block of memory `m`. */

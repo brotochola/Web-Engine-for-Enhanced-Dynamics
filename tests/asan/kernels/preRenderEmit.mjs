@@ -104,6 +104,11 @@ function pixiExtraSpec(S, emit, maxItems) {
   return { glowRows: emit.pixiGlowRows | 0, tableSlots, tableBytes: tableSlots * S.pack.GPU_PACK_COLUMNS.length * 4, keyRows };
 }
 
+/** DX-ONEPATH decision 2: the bytes of textureMetadata()'s tables in the emit's region (-1 in a revision before it). */
+function textureTablesBytes(S) {
+  return typeof S.map.emitTextureTablesLayout === 'function' ? S.map.emitTextureTablesLayout(textureMetadata()).bytes : -1;
+}
+
 /**
  * The test's setup on the ASan module's memory: the product layout relocated region by region (relocateTree), the
  * worker initialized on it, every column filled as the test fills it, the emit kernel bound.
@@ -135,6 +140,8 @@ async function setup(ctx, S, o) {
     pixiKeyed: !!o.keyed,
     keyedDecorations: o.keyed && o.keyedDecorations ? DECOS : 0,
     keyedLiquidFun: o.keyed && o.liquidFun && o.keyedLiquidFun ? LFN : 0,
+    // DX-ONEPATH decision 2: the texture tables' region, exactly the metadata's (a revision before it ignores the key).
+    textureBytes: textureTablesBytes(S),
   };
   const queueBytes = S.rql.computeBufferSize(maxItems);
   const gpuQueueBytes = S.gql.computeGpuQueueBufferSize(caps);
@@ -710,6 +717,7 @@ async function pieceSetup(ctx, S, P, o) {
     decorationBytes: 0,
     adobe: { animBytes: Adobe.getBufferSize(PN), lpcAnimBytes: Lpc.getBufferSize(PN), tableBytes: 1 << 20 },
     pixiKeyed: o.keyed !== false,
+    textureBytes: textureTablesBytes(S),
   };
   const queueBytes = S.rql.computeBufferSize(maxItems);
   const gpuQueueBytes = S.gql.computeGpuQueueBufferSize(caps);

@@ -935,12 +935,12 @@ function emitBlocks(scene) {
   }
   const keyedDecorations = pixiKeyed ? maxDecorations : 0;
   const keyedLiquidFun = pixiKeyed ? lfMax : 0;
-  const pieces = pieceSheetCounts(scene._preparedAdobeAssets?.spritesheetConfigs);
   return {
     entities: n,
-    // B3: the piece characters' animations and frames in the emit's texture tables, past the others' 65 536 each.
-    pieceAnimations: pieces.animations,
-    pieceFrames: pieces.frames,
+    // DX-ONEPATH decision 2: the bytes of the emit's texture tables (wasmMemoryMap.js emitTextureTablesLayout), from the
+    // texture metadata (Scene._emitTextureBytes: -1 until the atlas is in, the tables then a block of their own in Box2D's
+    // memory).
+    textureBytes: scene._emitTextureBytes >= 0 ? scene._emitTextureBytes | 0 : -1,
     spriteBytes: pools.SpriteRenderer?.ComponentClass ? SpriteRenderer.getBufferSize(n) : 0,
     casterBytes: pools.ShadowCaster?.ComponentClass ? ShadowCaster.getBufferSize(n) : 0,
     decorationBytes: maxDecorations > 0 ? DecorationComponent.getBufferSize(maxDecorations) : 0,
@@ -982,24 +982,6 @@ function emitBlocks(scene) {
     // E-492: and its particles, keyed by slot past the LiquidFun particles, so a particle that holds still sends nothing.
     keyedParticles: pixiKeyed ? maxParticles : 0,
   };
-}
-
-/**
- * B3: the animations and frames the piece characters' sheets (Scene.prepareAdobeAnimateAssets' spritesheetConfigs marked
- * `pieces`, each `.lpc` and Adobe asset's) put in the big atlas: an animation per name, a frame per entry of each.
- * @param {Record<string, { pieces?: boolean, jsonData?: { animations?: Record<string, string[]> } }> | undefined} configs
- */
-function pieceSheetCounts(configs) {
-  let animations = 0;
-  let frames = 0;
-  for (const config of Object.values(configs || {})) {
-    if (config?.pieces !== true) continue;
-    for (const list of Object.values(config.jsonData?.animations || {})) {
-      animations++;
-      frames += Array.isArray(list) ? list.length : 0;
-    }
-  }
-  return { animations, frames };
 }
 
 function initializeLightingAndRenderBuffers(scene) {

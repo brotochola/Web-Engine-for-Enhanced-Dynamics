@@ -11,7 +11,7 @@ import { poseBlockFloats } from '../../src/render/spriteIndexed.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { DirectionalSprite } from '../../src/components/directionalSprite.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
-import { EMIT_MAX_ANIMATIONS, EMIT_MAX_FRAMES, EMIT_PROXY_SHEETS, EMIT_PROXY_STATES, EMIT_TABLE_SLOTS, PAINTER_HIST_WORDS, PAINTER_SLOTS, STAMP_GRID_CELLS, STAMP_LIGHT_DOUBLES, STAMP_TABLE_SLOTS, SWAY_LIST_CAP, SWAY_TABLE_SLOTS } from '../../src/util/wasmMemoryMap.js';
+import { EMIT_TABLE_SLOTS, PAINTER_HIST_WORDS, PAINTER_SLOTS, STAMP_GRID_CELLS, STAMP_LIGHT_DOUBLES, STAMP_TABLE_SLOTS, SWAY_LIST_CAP, SWAY_TABLE_SLOTS } from '../../src/util/wasmMemoryMap.js';
 
 // E-76 W9: the render queue's and the GPU queue's buffers as regions of one shared memory. Every
 // view a worker makes from the payload's (buffer, byte) pairs lies in its own region.
@@ -88,7 +88,8 @@ test('with the emit spec, the component blocks and the emit state are regions ap
   const decorations = 700;
   const spriteBytes = SpriteRenderer.getBufferSize(entities);
   const decorationBytes = DecorationComponent.getBufferSize(decorations);
-  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, { entities, spriteBytes, casterBytes: 0, decorationBytes });
+  const textureBytes = 4096;
+  const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, { entities, spriteBytes, casterBytes: 0, decorationBytes, textureBytes });
   assert.ok(m?.layout.emit);
   const L = m.layout;
   const e = L.emit;
@@ -106,11 +107,8 @@ test('with the emit spec, the component blocks and the emit state are regions ap
     ['collectorType', e.collectorTypeByte, MAX],
     ['collectorIndex', e.collectorIndexByte, MAX * 4],
     ['collectorY', e.collectorYByte, MAX * 4],
-    ['proxy', e.proxyByte, EMIT_PROXY_SHEETS * EMIT_PROXY_STATES * 4],
-    ['frameCount', e.frameCountByte, EMIT_MAX_ANIMATIONS * 4],
-    ['frameStart', e.frameStartByte, EMIT_MAX_ANIMATIONS * 4],
-    ['frameWidth', e.frameWidthByte, EMIT_MAX_FRAMES * 2],
-    ['frameHeight', e.frameHeightByte, EMIT_MAX_FRAMES * 2],
+    // DX-ONEPATH decision 2: the texture tables, sized from the metadata (wasmMemoryMap.js emitTextureTablesLayout).
+    ['textures', e.texturesByte, textureBytes],
     ['warns', e.warnsByte, MAX * 8],
     ['foreign', e.foreignByte, MAX * 4],
     ['results', e.resultsByte, 16],
@@ -140,25 +138,21 @@ test('with the emit spec, the component blocks and the emit state are regions ap
   assert.equal(outside, 0, 'nothing written outside the SpriteRenderer block');
 });
 
-// B3: the emit's texture tables hold 65 536 animations and frames of everything but the piece characters, and the
-// scene's pieces on top (an `.lpc` brings about 1 700 one-frame animations): lpcCrowd ?variety=70's 115 749 frames.
-test('B3: the emit\'s texture tables take the emit spec\'s piece animations and frames on top of 65 536 each', () => {
+// DX-ONEPATH decision 2 (B3's limit gone): the emit's texture tables are as big as the spec says, past the old 65 536
+// animations and frames (lpcCrowd ?variety=70's 115 749 frames and more).
+test('the emit\'s texture tables take the bytes the emit spec gives, with no cap', () => {
   const caps = gpuQueueCaps(MAX, { enabled: true });
   const queueBytes = computeBufferSize(MAX);
   const gpuBytes = computeGpuQueueBufferSize(caps);
   const entities = 1000;
   const spec = { entities, spriteBytes: SpriteRenderer.getBufferSize(entities), casterBytes: 0, decorationBytes: 0 };
-  const plain = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec).layout.emit;
-  assert.equal(plain.maxAnimations, EMIT_MAX_ANIMATIONS);
-  assert.equal(plain.maxFrames, EMIT_MAX_FRAMES);
-  const crowd = createRenderQueueMemory(MAX, queueBytes, gpuBytes, { ...spec, pieceAnimations: 119000, pieceFrames: 119200 });
-  const e = crowd.layout.emit;
-  assert.equal(e.maxAnimations, 65536 + 119000);
-  assert.equal(e.maxFrames, 65536 + 119200);
-  assert.ok(e.frameStartByte >= e.frameCountByte + e.maxAnimations * 4, 'the frame counts, then the first frames');
-  assert.ok(e.frameWidthByte >= e.frameStartByte + e.maxAnimations * 4);
-  assert.ok(e.frameHeightByte >= e.frameWidthByte + e.maxFrames * 2);
-  assert.ok(e.warnsByte >= e.frameHeightByte + e.maxFrames * 2, 'the next region after the frame heights');
+  const textureBytes = 200000 * 12;
+  const e = createRenderQueueMemory(MAX, queueBytes, gpuBytes, { ...spec, textureBytes }).layout.emit;
+  assert.equal(e.texturesBytes, textureBytes);
+  assert.ok(e.texturesByte > e.warnsByte, 'after the other regions');
+  const none = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec).layout.emit;
+  assert.equal(none.texturesByte, -1, 'no bytes in the spec: placed later, in a block of their own');
+  assert.equal(none.texturesBytes, -1);
 });
 
 test('without the emit spec the layout has no emit regions', () => {

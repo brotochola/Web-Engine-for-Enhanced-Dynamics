@@ -39,6 +39,8 @@ export async function bootEmitWorker(entities, {
   const caps = gpuQueueCaps(maxItems, { enabled: false });
   const m = createRenderQueueMemory(maxItems, computeBufferSize(maxItems), computeGpuQueueBufferSize(caps), {
     entities,
+    // DX-ONEPATH decision 2: room for the texture tables of the test's atlas (wasmMemoryMap.js emitTextureTablesLayout).
+    textureBytes: 1 << 20,
     spriteBytes: SpriteRenderer.getBufferSize(entities),
     casterBytes: 0,
     decorationBytes: 0,

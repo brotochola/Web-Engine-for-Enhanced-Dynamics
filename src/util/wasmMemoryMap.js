@@ -163,7 +163,6 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
   ];
   if (emit) {
     const e = emit.entities | 0;
-    const caps = emitTextureCaps(emit);
     regions.push(
       { name: 'spriteRenderer', owner: 'every worker (SpriteRenderer)', bytes: emit.spriteBytes | 0 },
       { name: 'shadowCaster', owner: 'every worker (ShadowCaster)', bytes: emit.casterBytes | 0 },
@@ -183,11 +182,6 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'emitCollectorType', owner: 'pre-render', bytes: n },
       { name: 'emitCollectorIndex', owner: 'pre-render', bytes: n * 4 },
       { name: 'emitCollectorY', owner: 'pre-render', bytes: n * 4 },
-      { name: 'emitProxy', owner: 'pre-render', bytes: EMIT_PROXY_SHEETS * EMIT_PROXY_STATES * 4 },
-      { name: 'emitFrameCount', owner: 'pre-render', bytes: caps.animations * 4 },
-      { name: 'emitFrameStart', owner: 'pre-render', bytes: caps.animations * 4 },
-      { name: 'emitFrameWidth', owner: 'pre-render', bytes: caps.frames * 2 },
-      { name: 'emitFrameHeight', owner: 'pre-render', bytes: caps.frames * 2 },
       { name: 'emitWarns', owner: 'pre-render', bytes: n * 8 },
       { name: 'emitForeign', owner: 'pre-render', bytes: n * 8 },
       { name: 'emitResults', owner: 'pre-render', bytes: 32 },
@@ -468,24 +462,57 @@ export const STAMP_SCAN_BOUNDS_DOUBLES = 6;
 export const STAMP_TABLE_SLOTS = 35;
 
 /**
- * The emit's texture tables (E-112): spritesheetId and animationState are u8. EMIT_MAX_ANIMATIONS and EMIT_MAX_FRAMES:
- * the animations and frames of everything but the piece characters (the components' u16 animation columns, frameIds.js
- * COLUMN_ANIMATION_INDEX_MAX); B3: the scene's piece characters' own come on top (emitTextureCaps).
+ * The states a sheet's entry of the texture metadata spans (proxyToGlobalAnim[sheet]): its largest state + 1 (holes read
+ * as no animation), 0 for none.
+ * @param {Record<string, number>|undefined} states
  */
-export const EMIT_PROXY_SHEETS = 256;
-export const EMIT_PROXY_STATES = 256;
-export const EMIT_MAX_ANIMATIONS = 65536;
-export const EMIT_MAX_FRAMES = 65536;
+export function sheetStateSpan(states) {
+  let span = 0;
+  for (const key of Object.keys(states || {})) {
+    const state = Number(key);
+    if (Number.isInteger(state) && state >= span) span = state + 1;
+  }
+  return span;
+}
 
 /**
- * B3: the animations and frames the emit's texture tables hold: EMIT_MAX_ANIMATIONS and EMIT_MAX_FRAMES, and the piece
- * characters' (each piece sprite an animation of the big atlas: an `.lpc` brings about 1 700) that the emit spec counts
- * (sceneSharedBuffers.js emitBlocks: pieceAnimations, pieceFrames).
- * @param {{ pieceAnimations?: number, pieceFrames?: number }} emit
+ * DX-ONEPATH decision 2 (the owner's of 2026-12-06): the emit's texture tables (E-112), one region sized from the scene's
+ * texture metadata (Scene.buildTextureMetadata), no cap: each sheet id's span of the sheet map (two u32: its first entry and
+ * its states), the sheet map (the global animation of each (sheet, state): proxyToGlobalAnim[sheet][state], -1 for none),
+ * each global animation's frame count and first frame (i32), each frame's width and height (u16). SpriteRenderer's
+ * spritesheetId and animationState name a (sheet, state) pair; preRenderEmit.c global_anim reads it through the span.
+ * Byte offsets from the region's start, each part on 4 bytes.
+ * @param {{ proxyToGlobalAnim?: Record<string, Record<string, number>>, animationFrameStart?: ArrayLike<number>,
+ *   frameWidth?: ArrayLike<number>, frameHeight?: ArrayLike<number> } | null} meta
+ * @returns {{ sheets: number, entries: number, animations: number, frames: number, spanByte: number, mapByte: number,
+ *   frameCountByte: number, frameStartByte: number, frameWidthByte: number, frameHeightByte: number, bytes: number }}
  */
-export function emitTextureCaps(emit) {
-  return { animations: EMIT_MAX_ANIMATIONS + (emit.pieceAnimations | 0), frames: EMIT_MAX_FRAMES + (emit.pieceFrames | 0) };
+export function emitTextureTablesLayout(meta) {
+  let sheets = 0;
+  let entries = 0;
+  for (const [key, states] of Object.entries(meta?.proxyToGlobalAnim || {})) {
+    const sheet = Number(key);
+    if (!Number.isInteger(sheet) || sheet < 0) continue;
+    if (sheet >= sheets) sheets = sheet + 1;
+    entries += sheetStateSpan(states);
+  }
+  const animations = meta?.animationFrameStart ? meta.animationFrameStart.length : 0;
+  const width = meta?.frameWidth;
+  const height = meta?.frameHeight;
+  const frames = width && height ? Math.min(width.length, height.length) : 0;
+  const frameBytes = (frames * 2 + 3) & ~3;
+  const spanByte = 0;
+  const mapByte = spanByte + sheets * 8;
+  const frameCountByte = mapByte + entries * 4;
+  const frameStartByte = frameCountByte + animations * 4;
+  const frameWidthByte = frameStartByte + animations * 4;
+  const frameHeightByte = frameWidthByte + frameBytes;
+  return {
+    sheets, entries, animations, frames, spanByte, mapByte, frameCountByte, frameStartByte, frameWidthByte, frameHeightByte,
+    bytes: frameHeightByte + frameBytes,
+  };
 }
+
 /** Room for the emit kernel's column table (preRenderEmitClient.js EMIT_SLOTS). */
 export const EMIT_TABLE_SLOTS = 256;
 /** The emit's doubles block (preRenderEmit.c E_PARAMS). */

@@ -85,7 +85,9 @@ import {
 } from '../util/sceneSharedBuffers.js';
 import { assertSceneLoadLimits } from '../util/sceneLoadLimits.js';
 import { bindEntityIdWidth, resolveEntityIdWidth, declaredEntityCount, EntityIdArray } from '../util/entityIdWidth.js';
-import { bootSceneWorkers, createSceneWorkers, keyedSunPoolBeforeMemory, reserveBox2dBlock } from '../util/sceneWorkerBootstrap.js';
+import {
+  bootSceneWorkers, createSceneWorkers, emitTexturesBeforeMemory, keyedSunPoolBeforeMemory, reserveBox2dBlock,
+} from '../util/sceneWorkerBootstrap.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
 import { loadSceneFiles } from '../util/sceneFiles.js';
 import {
@@ -290,6 +292,11 @@ class Scene {
      * atlas is in (sceneWorkerBootstrap.js keyedSunPoolBeforeMemory, for a render-queue memory of the engine's own).
      */
     this._keyedSunPoolWords = -1;
+    /**
+     * DX-ONEPATH decision 2: the bytes of the emit's texture tables (wasmMemoryMap.js emitTextureTablesLayout), -1 until the
+     * atlas is in (sceneWorkerBootstrap.js emitTexturesBeforeMemory, for a render-queue memory of the engine's own).
+     */
+    this._emitTextureBytes = -1;
     /** The renderer's GPU limits (gpuLimits.js), asked in init only for a scene that needs more than the portable ones; null: not asked. */
     this.gpuLimits = null;
     /** SST-4: the asset loads init started at its top (_startAssetLoads), until preloadAssets takes them; null else. */
@@ -1269,14 +1276,20 @@ class Scene {
     // DX-ONEPATH decision 1: a render-queue memory of the engine's own is laid out with the sun frames' pool, sized from
     // the atlas's direction tables: without physics the assets are installed first (in Box2D's block the pool comes
     // once they are, a block of its own: createSceneWorkers).
-    if (!this._physicsEnabled) await keyedSunPoolBeforeMemory(this);
+    if (!this._physicsEnabled) {
+      await keyedSunPoolBeforeMemory(this);
+      await emitTexturesBeforeMemory(this);
+    }
     // Phase 4: with physics, the physics worker starts here and reserves a block of Box2D's memory, so the
     // render-queue regions the shared buffers make are laid in it. Its size needs the entity count (the classes the
     // constructor registered, not the scripts above) and the Adobe assets' pieces.
     await reserveBox2dBlock(this);
     loadMark('box2d block');
     // With physics and no block from it, the render-queue memory is the engine's own too.
-    if (this._physicsEnabled && this.box2dBlock === null) await keyedSunPoolBeforeMemory(this);
+    if (this._physicsEnabled && this.box2dBlock === null) {
+      await keyedSunPoolBeforeMemory(this);
+      await emitTexturesBeforeMemory(this);
+    }
 
     this._warnSmallWorld();
 

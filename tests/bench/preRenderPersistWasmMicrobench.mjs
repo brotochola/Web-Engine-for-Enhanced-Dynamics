@@ -74,6 +74,8 @@ export async function setupPersistKernel(opts = {}) {
   const caps = gpuQueueCaps(MAX_ITEMS, { enabled: false });
   const m = createRenderQueueMemory(MAX_ITEMS, computeBufferSize(MAX_ITEMS), computeGpuQueueBufferSize(caps), {
     entities: N,
+    // DX-ONEPATH decision 2: room for the texture tables of the test's atlas (wasmMemoryMap.js emitTextureTablesLayout).
+    textureBytes: 1 << 20,
     spriteBytes: SpriteRenderer.getBufferSize(N),
     casterBytes: 0,
     decorationBytes: 0,
