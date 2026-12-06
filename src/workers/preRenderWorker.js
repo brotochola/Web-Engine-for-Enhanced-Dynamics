@@ -502,7 +502,7 @@ function keyedSunTablesMoved(sun, tables) {
  * 1) on a sheet that casts no solid is what its sheet's way casts anyway (setSprite's options alone, as Predator's people
  * ask for a longer shadow): it keeps the keyed rows. A sheet casts a solid when its direction table says so (a render
  * with height maps; a render always has directions).
- * @param {Uint8Array|null} sheets SpriteRenderer.spritesheetId
+ * @param {Uint16Array|null} sheets SpriteRenderer.spritesheetId (u16: DX-ONEPATH decision 2)
  * @param {Array|null} tables the direction tables by sheet id (sunFrameTables), whose `solid` says it
  * @param {Float32Array|null} baseRadius ShadowCaster.baseRadius: a base corrected is a caster's own way too
  */
