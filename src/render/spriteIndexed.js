@@ -169,8 +169,7 @@ export const ROW_LAYER_SHIFT = 24;
  */
 const PIECE_GROUND_UNIT = (1 / PIECE_POSITION_SCALE).toFixed(4);
 // N-489: how thick a body lying on the floor is (cell rows, times the root's y scale): the standing LPC body is about 48
-// rows (1.75 m), a lying torso 20 to 25 cm. A grounded layer reaching no higher than this above its floor row casts as a
-// slab of this thickness resting on its footprint (PIECE_GROUND_GLSL); one reaching twice as high casts its card.
+// rows (1.75 m), a lying torso 20 to 25 cm. A grounded layer's points cast from at least this high (PIECE_GROUND_GLSL).
 const PIECE_GROUND_SLAB_ROWS = '6.0';
 const pieceReadGlsl = (ground) =>
   'uvec4 weedClipTexel(uint at) {\n' +
@@ -278,22 +277,21 @@ const PIECE_GLSL =
 /**
  * N-486: a step whose frame has a floor row (`groundY`, weedPieceGrounded): the layer stands on that row, not on the
  * clip's ground. weedPieceSeam is the row's point from the ground (weedPieceSeamY turned with the root), and a point's
- * height is how far above it the point is (seam.y - point.y, screen px), linear across the layer. weedPieceGroundTop: the
- * layer's highest point above the row (0 or less: it lies wholly on the floor). The card of a layer standing on the row
- * starts where the layer is on the floor (its centre's x along the ground) and spreads its own width across the light:
- * a limb raised off a lying body casts from under itself, not from the root's foot. weedPieceGroundQuad: a corner q of
- * the layer moved along its column (along its row for a layer turned past 45 degrees, whose rows run up) to the floor
- * row when it lies below it and the column's other end stands above, so the card keeps the standing part alone (a
- * column wholly below keeps its corner: it lands on the row, at height 0).
- * N-489: a body lying on the floor has a thickness, weedPieceSlab (PIECE_GROUND_SLAB_ROWS cell rows): a layer reaching
- * no higher than it above the row is a slab resting on its footprint (its drawn pixels laid on the floor, y over the
- * floor's scale), and casts that footprint lifted to the slab's top, each point from where it is drawn (the maps' slab
- * landing: along the sun's ray, or the lamp's). A layer reaching twice as high casts its card (the part below the row
- * casts nothing then); between, each vertex blends the two landings, the frame point it samples and its height by
- * weedPieceCardShare (x² for x the top over the slab, less 1, clamped to 0..1), so a body sinking to the floor frame by
- * frame trades its card for its slab without a frame where its shadow drops or jumps. Eased in: a layer barely past the
- * slab (a fall's last frame but one, its head 7 or 8 rows up) keeps nearly all its slab, where a linear share pulled
- * its lying corners towards the card's cut, onto the floor row under the body, and its shadow shrank.
+ * height is how far above it the point is (seam.y - point.y, screen px). weedPieceGroundTop: the layer's highest point
+ * above the row (0 or less: it lies wholly on the floor).
+ * N-489: every point of such a layer is somewhere over the floor and casts from there along the light
+ * (weedPieceGroundPoint). A point drawn below the row lies on the floor where it is drawn (its y over the floor's scale),
+ * at the height of a body lying there, weedPieceSlab (PIECE_GROUND_SLAB_ROWS cell rows); a point above the row stands over
+ * the row straight under itself (its own x), at its height above the row, the slab's at least. The two meet at the row,
+ * so a layer across it needs no cut, and a body tilted over the floor casts from where it leans. A standing frame (no
+ * floor row) casts the whole character's card turned to the light, its width across the ray, which stands for the body's
+ * depth; a grounded layer keeps that for its width alone: the part of a point's x its own width makes (its local x turned
+ * as placed, the layer's turn's cosine of it), times weedPieceStandShare (x² for x its top over the slab less 1, clamped
+ * to 0..1), goes across the light, and the rest, where its length leans, stays where it is. So a layer standing upright
+ * on its row casts the standing card, a tilted one its lean along the light with its width across it (a sun from the
+ * side still sees a body, not a line), and a lying one its footprint; its slab thins as it stands (the base of a body
+ * standing on its row touches the floor). Every term is continuous in the layer's turn and top, so no step of a fall
+ * jumps its shadow but by the pose's own change.
  */
 const PIECE_GROUND_GLSL =
   'float weedPieceGroundTop(vec4 trim, vec2 size) {\n' +
@@ -301,25 +299,20 @@ const PIECE_GROUND_GLSL =
   '    min(weedPiecePoint(vec2(0.0, 1.0), trim, size).y, weedPiecePoint(vec2(1.0), trim, size).y));\n' +
   '  return weedPieceSeam.y - y;\n' +
   '}\n' +
-  '// N-489: the card\'s share of a grounded layer\'s cast (0: the slab alone, 1: the card alone), eased in.\n' +
-  'float weedPieceCardShare(vec4 trim, vec2 size) {\n' +
+  '// N-489: how much a grounded layer still stands (0 reaching one slab above its row or less, 1 from two), eased in.\n' +
+  'float weedPieceStandShare(vec4 trim, vec2 size) {\n' +
   '  float x = clamp(weedPieceGroundTop(trim, size) / weedPieceSlab - 1.0, 0.0, 1.0);\n' +
   '  return x * x;\n' +
   '}\n' +
-  'vec2 weedPieceGroundQuad(vec2 q, vec4 trim, vec2 size) {\n' +
-  '  float h00 = weedPieceSeam.y - weedPiecePoint(vec2(0.0), trim, size).y;\n' +
-  '  float du = weedPieceSeam.y - weedPiecePoint(vec2(1.0, 0.0), trim, size).y - h00;\n' +
-  '  float dv = weedPieceSeam.y - weedPiecePoint(vec2(0.0, 1.0), trim, size).y - h00;\n' +
-  '  float h = h00 + du * q.x + dv * q.y;\n' +
-  '  if (h >= 0.0) return q;\n' +
-  '  if (abs(dv) >= abs(du)) {\n' +
-  '    float hFar = h + dv * (1.0 - 2.0 * q.y);\n' +
-  '    if (hFar > 0.0) q.y = mix(q.y, 1.0 - q.y, h / (h - hFar));\n' +
-  '  } else {\n' +
-  '    float hFar = h + du * (1.0 - 2.0 * q.x);\n' +
-  '    if (hFar > 0.0) q.x = mix(q.x, 1.0 - q.x, h / (h - hFar));\n' +
-  '  }\n' +
-  '  return q;\n' +
+  '// N-489: point q of a grounded layer over the floor, from the clip\'s ground (screen px): x where its length puts it,\n' +
+  '// y the row\'s or as drawn below it; z its height (above the row, the slab\'s at least); w its width\'s share of its x,\n' +
+  '// which the caller turns across the light.\n' +
+  'vec4 weedPieceGroundPoint(vec2 q, vec4 trim, vec2 size, float stand) {\n' +
+  '  vec2 l = (trim.xy + q * trim.zw - weedPieceAnchor * size) * weedPieceScale;\n' +
+  '  vec2 p = weedPieceOff + vec2(weedPieceRot.x * l.x - weedPieceRot.y * l.y, weedPieceRot.y * l.x + weedPieceRot.x * l.y);\n' +
+  '  float wide = stand * weedPieceRot.x * l.x;\n' +
+  '  float slab = weedPieceSlab * (1.0 - stand * abs(weedPieceRot.x));\n' +
+  '  return vec4(p.x - wide, max(p.y, weedPieceSeam.y), max(slab, weedPieceSeam.y - p.y), wide);\n' +
   '}\n\n';
 
 /** PIECE_GROUND_GLSL in WGSL, over a WeedCast. */
@@ -329,26 +322,18 @@ const PIECE_GROUND_WGSL =
   '    min(weedPiecePoint(c, vec2<f32>(0.0, 1.0), trim, size).y, weedPiecePoint(c, vec2<f32>(1.0), trim, size).y));\n' +
   '  return c.seam.y - y;\n' +
   '}\n' +
-  '// N-489: the card\'s share of a grounded layer\'s cast (PIECE_GROUND_GLSL\'s weedPieceCardShare).\n' +
-  'fn weedPieceCardShare(c: WeedCast, trim: vec4<f32>, size: vec2<f32>) -> f32 {\n' +
+  '// N-489: how much a grounded layer still stands (PIECE_GROUND_GLSL\'s weedPieceStandShare).\n' +
+  'fn weedPieceStandShare(c: WeedCast, trim: vec4<f32>, size: vec2<f32>) -> f32 {\n' +
   '  let x = clamp(weedPieceGroundTop(c, trim, size) / c.slab - 1.0, 0.0, 1.0);\n' +
   '  return x * x;\n' +
   '}\n' +
-  'fn weedPieceGroundQuad(c: WeedCast, q0: vec2<f32>, trim: vec4<f32>, size: vec2<f32>) -> vec2<f32> {\n' +
-  '  var q = q0;\n' +
-  '  let h00 = c.seam.y - weedPiecePoint(c, vec2<f32>(0.0), trim, size).y;\n' +
-  '  let du = c.seam.y - weedPiecePoint(c, vec2<f32>(1.0, 0.0), trim, size).y - h00;\n' +
-  '  let dv = c.seam.y - weedPiecePoint(c, vec2<f32>(0.0, 1.0), trim, size).y - h00;\n' +
-  '  let h = h00 + du * q.x + dv * q.y;\n' +
-  '  if (h >= 0.0) { return q; }\n' +
-  '  if (abs(dv) >= abs(du)) {\n' +
-  '    let hFar = h + dv * (1.0 - 2.0 * q.y);\n' +
-  '    if (hFar > 0.0) { q.y = mix(q.y, 1.0 - q.y, h / (h - hFar)); }\n' +
-  '  } else {\n' +
-  '    let hFar = h + du * (1.0 - 2.0 * q.x);\n' +
-  '    if (hFar > 0.0) { q.x = mix(q.x, 1.0 - q.x, h / (h - hFar)); }\n' +
-  '  }\n' +
-  '  return q;\n' +
+  '// N-489: point q of a grounded layer over the floor (PIECE_GROUND_GLSL\'s weedPieceGroundPoint).\n' +
+  'fn weedPieceGroundPoint(c: WeedCast, q: vec2<f32>, trim: vec4<f32>, size: vec2<f32>, stand: f32) -> vec4<f32> {\n' +
+  '  let l = (trim.xy + q * trim.zw - c.anchor * size) * c.scale;\n' +
+  '  let p = c.off + vec2<f32>(c.rot.x * l.x - c.rot.y * l.y, c.rot.y * l.x + c.rot.x * l.y);\n' +
+  '  let wide = stand * c.rot.x * l.x;\n' +
+  '  let slab = c.slab * (1.0 - stand * abs(c.rot.x));\n' +
+  '  return vec4<f32>(p.x - wide, max(p.y, c.seam.y), max(slab, c.seam.y - p.y), wide);\n' +
   '}\n';
 
 /**
@@ -381,7 +366,6 @@ const PIECE_CAST_GLSL =
   pieceReadGlsl(true) +
   'bool weedPiece; // this row casts a piece root\'s layer (DX-GPUANIM phase 6 step 7)\n' +
   'vec2 weedPieceSeam; // N-486: its frame\'s floor row from the ground, turned with the root (PIECE_GROUND_GLSL)\n' +
-  'vec2 weedQuad; // N-486: where in its frame this vertex samples (aQuad, or a grounded layer\'s corner moved to its floor row)\n' +
   'void weedPieceCast(uvec4 s0, uvec4 s1, uint code) {\n' +
   '  aInstScale = vec2(0.0);\n' +
   '  aInstTexId = -1.0;\n' +
@@ -404,37 +388,23 @@ const PIECE_CAST_GLSL =
 /**
  * DX-GPUANIM phase 6 step 7: the sun's card of a piece root's layer (PIECE_CAST_GLSL), before the card's world point is
  * taken: each point lands as the whole character's card carries it, its x across the sun and its height above the
- * ground (screen px times the caster's height over heightScaleY) along the ray, whatever the layer's turn.
+ * ground (screen px times the caster's height over heightScaleY) along the ray, whatever the layer's turn. N-489: a
+ * grounded layer's point lands from where it is over the floor (weedPieceGroundPoint), its width's share across the sun,
+ * lifted by its height along the ray.
  */
 const PIECE_SUN_GLSL =
-  '    if (weedPiece) {\n' +
+  '    if (weedPiece && weedPieceGrounded) {\n' +
+  '      // N-489: from over the floor along the sun\'s ray (spriteIndexed.js PIECE_GROUND_GLSL).\n' +
+  '      vec4 wpG = weedPieceGroundPoint(aQuad, aInstTrim, aInstSize, weedPieceStandShare(aInstTrim, aInstSize));\n' +
+  '      sunZ = wpG.z * height / uSunK.w;\n' +
+  '      vec2 wpLand = vec2(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uGroundInvScaleY) + wpG.w * uSunPerp.xy - sunZ * uSunK.xy;\n' +
+  '      world = vec2(wpLand.x, wpLand.y / uGroundInvScaleY);\n' +
+  '    } else if (weedPiece) {\n' +
   '      // DX-GPUANIM phase 6 step 7: a piece root\'s layer stands on its clip\'s ground (spriteIndexed.js PIECE_SUN_GLSL).\n' +
   '      vec2 wpFoot = vec2(aInstXY.x, aInstXY.y * uGroundInvScaleY);\n' +
-  '      vec2 wpPt;\n' +
-  '      float wpCard = 1.0;\n' +
-  '      if (weedPieceGrounded) {\n' +
-  '        // N-486: on its frame\'s floor row, its card the part across it. N-489: a layer reaching under twice its slab\n' +
-  '        // above the row blends to the slab (wpCard 0: the slab alone; PIECE_GROUND_GLSL).\n' +
-  '        wpCard = weedPieceCardShare(aInstTrim, aInstSize);\n' +
-  '        weedQuad = weedPieceGroundQuad(aQuad, aInstTrim, aInstSize);\n' +
-  '        // Its card stands where it lies on the row: its centre\'s x along the ground, its width across the sun.\n' +
-  '        float wpX0 = weedPiecePoint(vec2(0.5), aInstTrim, aInstSize).x - weedPieceSeam.x;\n' +
-  '        wpPt = weedPiecePoint(weedQuad, aInstTrim, aInstSize) - weedPieceSeam - vec2(wpX0, 0.0);\n' +
-  '        wpFoot = vec2(aInstXY.x + weedPieceSeam.x + wpX0, (aInstXY.y + weedPieceSeam.y) * uGroundInvScaleY);\n' +
-  '      } else {\n' +
-  '        wpPt = weedPiecePoint(aQuad, aInstTrim, aInstSize);\n' +
-  '      }\n' +
+  '      vec2 wpPt = weedPiecePoint(aQuad, aInstTrim, aInstSize);\n' +
   '      sunZ = max(-wpPt.y, 0.0) * height / uSunK.w;\n' +
   '      vec2 wpLand = wpFoot + wpPt.x * uSunPerp.xy - sunZ * uSunK.xy;\n' +
-  '      if (wpCard < 1.0) {\n' +
-  '        // N-489: the slab: the corner where it is drawn on the floor, lifted to the slab\'s top along the sun\'s ray.\n' +
-  '        vec2 wpOwn = weedPiecePoint(aQuad, aInstTrim, aInstSize);\n' +
-  '        float wpSlabZ = weedPieceSlab * height / uSunK.w;\n' +
-  '        vec2 wpSlab = vec2(aInstXY.x + wpOwn.x, (aInstXY.y + wpOwn.y) * uGroundInvScaleY) - wpSlabZ * uSunK.xy;\n' +
-  '        wpLand = mix(wpSlab, wpLand, wpCard);\n' +
-  '        sunZ = mix(wpSlabZ, sunZ, wpCard);\n' +
-  '        weedQuad = mix(aQuad, weedQuad, wpCard);\n' +
-  '      }\n' +
   '      world = vec2(wpLand.x, wpLand.y / uGroundInvScaleY);\n' +
   '    }\n';
 
@@ -588,32 +558,19 @@ const PIECE_CAST_WGSL =
 
 /** PIECE_SUN_GLSL in WGSL. */
 const PIECE_SUN_WGSL =
-  '    if (weedCast.on) {\n' +
+  '    if (weedCast.on && weedCast.grounded) {\n' +
+  '      // N-489: from over the floor along the sun\'s ray (PIECE_SUN_GLSL says how).\n' +
+  '      let wpG = weedPieceGroundPoint(weedCast, aQuad, aInstTrim, aInstSize, weedPieceStandShare(weedCast, aInstTrim, aInstSize));\n' +
+  '      sunZ = wpG.z * height / uniforms.uSunK.w;\n' +
+  '      let wpLand = vec2<f32>(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uniforms.uGroundInvScaleY) + wpG.w * uniforms.uSunPerp.xy -\n' +
+  '        sunZ * uniforms.uSunK.xy;\n' +
+  '      world = vec2<f32>(wpLand.x, wpLand.y / uniforms.uGroundInvScaleY);\n' +
+  '    } else if (weedCast.on) {\n' +
   '      // DX-GPUANIM phase 6 step 7: a piece root\'s layer stands on its clip\'s ground (spriteIndexed.js PIECE_SUN_GLSL).\n' +
-  '      var wpFoot = vec2<f32>(aInstXY.x, aInstXY.y * uniforms.uGroundInvScaleY);\n' +
-  '      var wpPt: vec2<f32>;\n' +
-  '      var wpCard = 1.0;\n' +
-  '      if (weedCast.grounded) {\n' +
-  '        // N-486: on its frame\'s floor row; N-489: under twice its slab, blended to the slab (PIECE_SUN_GLSL says how).\n' +
-  '        wpCard = weedPieceCardShare(weedCast, aInstTrim, aInstSize);\n' +
-  '        weedQuad = weedPieceGroundQuad(weedCast, aQuad, aInstTrim, aInstSize);\n' +
-  '        let wpX0 = weedPiecePoint(weedCast, vec2<f32>(0.5), aInstTrim, aInstSize).x - weedCast.seam.x;\n' +
-  '        wpPt = weedPiecePoint(weedCast, weedQuad, aInstTrim, aInstSize) - weedCast.seam - vec2<f32>(wpX0, 0.0);\n' +
-  '        wpFoot = vec2<f32>(aInstXY.x + weedCast.seam.x + wpX0, (aInstXY.y + weedCast.seam.y) * uniforms.uGroundInvScaleY);\n' +
-  '      } else {\n' +
-  '        wpPt = weedPiecePoint(weedCast, aQuad, aInstTrim, aInstSize);\n' +
-  '      }\n' +
+  '      let wpFoot = vec2<f32>(aInstXY.x, aInstXY.y * uniforms.uGroundInvScaleY);\n' +
+  '      let wpPt = weedPiecePoint(weedCast, aQuad, aInstTrim, aInstSize);\n' +
   '      sunZ = max(-wpPt.y, 0.0) * height / uniforms.uSunK.w;\n' +
-  '      var wpLand = wpFoot + wpPt.x * uniforms.uSunPerp.xy - sunZ * uniforms.uSunK.xy;\n' +
-  '      if (wpCard < 1.0) {\n' +
-  '        // N-489: the slab (PIECE_SUN_GLSL says how).\n' +
-  '        let wpOwn = weedPiecePoint(weedCast, aQuad, aInstTrim, aInstSize);\n' +
-  '        let wpSlabZ = weedCast.slab * height / uniforms.uSunK.w;\n' +
-  '        let wpSlab = vec2<f32>(aInstXY.x + wpOwn.x, (aInstXY.y + wpOwn.y) * uniforms.uGroundInvScaleY) - wpSlabZ * uniforms.uSunK.xy;\n' +
-  '        wpLand = mix(wpSlab, wpLand, vec2<f32>(wpCard));\n' +
-  '        sunZ = mix(wpSlabZ, sunZ, wpCard);\n' +
-  '        weedQuad = mix(aQuad, weedQuad, vec2<f32>(wpCard));\n' +
-  '      }\n' +
+  '      let wpLand = wpFoot + wpPt.x * uniforms.uSunPerp.xy - sunZ * uniforms.uSunK.xy;\n' +
   '      world = vec2<f32>(wpLand.x, wpLand.y / uniforms.uGroundInvScaleY);\n' +
   '    }\n';
 
@@ -691,10 +648,8 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
   // its points from that ground (PIECE_SUN_GLSL, before the card's world point; sunZ and world are the card's).
   const frame = shadow && casterRows;
   if (frame) {
-    out = replaceOnce(out, '  // weed:afterAnchor\n', '  if (weedPiece) aInstBase = vec2(0.0);\n  weedQuad = aQuad;\n  // weed:afterAnchor\n', 'the sprite shadow vertex shader');
+    out = replaceOnce(out, '  // weed:afterAnchor\n', '  if (weedPiece) aInstBase = vec2(0.0);\n  // weed:afterAnchor\n', 'the sprite shadow vertex shader');
     out = replaceOnce(out, '    // weed:sunOut\n', `${PIECE_SUN_GLSL}    // weed:sunOut\n`, 'the sprite shadow vertex shader');
-    // N-486: the frame point a vertex samples, which a grounded layer's moves to its floor row (PIECE_SUN_GLSL).
-    out = replaceOnce(out, '  vLocal = aQuad;\n  vColor = vec4(0.0, 0.0, 0.0, alpha);\n', '  vLocal = weedQuad;\n  vColor = vec4(0.0, 0.0, 0.0, alpha);\n', 'the sprite shadow vertex shader');
   }
   const main = 'void main() {\n';
   const at = out.indexOf(main);
@@ -791,11 +746,9 @@ export function spriteIndexedWgsl(source, { shadow = false, casterRows = false, 
     'the sprite WGSL'
   );
   if (frame) {
-    out = replaceOnce(out, '  // weed:afterAnchor\n', '  if (weedCast.on) { aInstBase = vec2<f32>(0.0); }\n  var weedQuad = aQuad;\n  // weed:afterAnchor\n', 'the sprite shadow WGSL');
+    out = replaceOnce(out, '  // weed:afterAnchor\n', '  if (weedCast.on) { aInstBase = vec2<f32>(0.0); }\n  // weed:afterAnchor\n', 'the sprite shadow WGSL');
     out = replaceOnce(out, '    let sunZ = rows * rowHeight;\n', '    var sunZ = rows * rowHeight;\n', 'the sprite shadow WGSL');
     out = replaceOnce(out, '    // weed:sunOut\n', `${PIECE_SUN_WGSL}    // weed:sunOut\n`, 'the sprite shadow WGSL');
-    // N-486: the frame point a vertex samples (spriteIndexedVertex says why).
-    out = replaceOnce(out, '  out.vLocal = aQuad;\n  out.vColor = vec4<f32>(0.0, 0.0, 0.0, alpha);\n', '  out.vLocal = weedQuad;\n  out.vColor = vec4<f32>(0.0, 0.0, 0.0, alpha);\n', 'the sprite shadow WGSL');
   }
   // Constants for the inputs a shadow form has no stream for (E-191: a caster row carries no rotation; a sun row no
   // light of its own, the pass's uLight decides).
