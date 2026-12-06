@@ -450,3 +450,17 @@ Before it:
   casts nothing, and a part that rises less than two cell rows above it counts as lying. A death, a fall or a hurt's last
   frames no longer cast a tall shadow from the feet. Frames without the field, and frames whose row is the action's own
   ground (standing, walking), cast exactly as before.
+- **More than 255 sprite sheets** (DX-ONEPATH decision 2). `SpriteRenderer.spritesheetId` and `animationState` are
+  Uint16Array: a scene may register 65 535 sheets (it stopped at 255, with an error), a sheet's animations are shown
+  up to its 65 535th, and `DirectionalSprite.animation` is a Uint16Array too. A direction table may name a sheet's
+  animation past the 256th (it was a load problem). A game that writes the columns itself gets values past 255 kept,
+  where a byte wrapped them.
+- **A character's piece is a plain sprite** (DX-ONEPATH decision 2). `setSprite('rati', 'part_blown_down_head')`, or
+  `setSprite` with the piece's atlas name, draws an `.lpc` or Adobe Animate character's piece (its head, say) on its
+  own; past the atlas's 256th animation it was refused. bigAtlas's chunk sheets (`bigAtlas@1`, `bigAtlas@2`, …) are
+  gone: a static sprite past the 256th animation is stored as `bigAtlas` and its own index, so the sheet name read
+  back from `spritesheetId` is `bigAtlas` where it was `bigAtlas@k`. Past bigAtlas's 65 535th animation (only a
+  crowd's pieces get there) the piece is stored as its character's sheet.
+- **Saves: format 10, earlier saves do not load** (DX-ONEPATH decision 2). The save holds the sprite ids as 16 bits; a
+  save made by an earlier version is rejected at load with `SaveGame: this save is format 9; this build loads format 10
+  only`.
