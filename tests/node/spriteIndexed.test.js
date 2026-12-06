@@ -10,6 +10,7 @@ import {
   STATICS_TEX_ROW_SHIFT,
   spriteIndexedVertex,
   spriteIndexedWgsl,
+  spriteRowsWgsl,
   staticsTextureHeight,
 } from '../../src/render/spriteIndexed.js';
 import { readEngineShader } from './engineShaderSources.mjs';
@@ -181,4 +182,40 @@ test('the full rows\' map cards have no piece branch', () => {
   assert.ok(!lampMapVertex(shippedShadow).includes('weedPiece'), 'the lamps\'');
   assert.ok(!sunMapWgsl(shippedShadowWgsl).includes('weedCast'), 'the sun\'s, WGSL');
   assert.ok(!lampMapWgsl(shippedShadowWgsl).includes('weedCast'), 'the lamps\', WGSL');
+});
+
+// N-486: a step's count word holds its frame's ground code in its high half (pieceClipTable.js pieceStepGroundCodes):
+// every form that reads a piece layer takes the count from the low half; the keyed casters' maps (the sun's card and the
+// lamps' strip, GLSL and WGSL) stand a grounded layer on its frame's floor row, and leave out one that lies below it or
+// reaches less than two cell rows above it.
+test('the piece forms read the step\'s ground code; the casters\' maps stand a grounded layer on its floor row', () => {
+  const colour = [spriteIndexedVertex(shipped, { poseBlock: 4096 }), spriteRowsWgsl(spriteIndexedWgsl(shippedWgsl), 4096)];
+  assert.ok(colour[0].includes('if (j >= (wpLayers.y & 0xffffu)) return false;'), 'the colour form\'s count');
+  assert.ok(!colour[0].includes('weedPieceGrounded') && !colour[1].includes('grounded'), 'the colour forms read no ground');
+  const sun = sunMapVertex(spriteIndexedVertex(shippedShadow, { shadow: true, casterRows: true }));
+  const lamp = lampMapVertex(spriteIndexedVertex(shippedShadow, { shadow: true, casterRows: true, light: true }));
+  const sunWgsl = sunMapWgsl(spriteIndexedWgsl(shippedShadowWgsl, { shadow: true, casterRows: true }));
+  const lampWgsl = lampMapWgsl(spriteIndexedWgsl(shippedShadowWgsl, { shadow: true, casterRows: true, light: true }));
+  for (const [form, out] of Object.entries({ sun, lamp })) {
+    assert.ok(out.includes('if (j >= (wpLayers.y & 0xffffu)) return false;'), `${form}: the count`);
+    assert.ok(out.includes('weedPieceGrounded = wpGround != 0u;'), `${form}: the ground code`);
+    assert.ok(out.includes('weedPieceSeam = vec2(-wpR.y, wpR.x) * weedPieceSeamY;'), `${form}: the row turned with the root`);
+    assert.ok(out.includes('weedPieceLow = 2.0 * abs(wpS.y);'), `${form}: the low mark, two cell rows`);
+  }
+  assert.ok(sun.includes('weedQuad = weedPieceGroundQuad(aQuad, aInstTrim, aInstSize);'), 'the sun: the standing part');
+  assert.ok(sun.includes('  vLocal = weedQuad;\n'), 'the sun: sampled where the corner moved');
+  assert.ok(sun.includes('if (weedPieceGroundTop(aInstTrim, aInstSize) <= weedPieceLow) {'), 'the sun: a lying layer left out');
+  assert.ok(lamp.includes('(weedPiece && weedPieceGrounded && zPerRow <= weedPieceLow * height / uSunK.w)'), 'the lamps: a layer below its row left out');
+  assert.ok(lamp.includes('    wpPt -= wpFrom;\n'), 'the lamps: points from the row, under the layer\'s centre');
+  assert.ok(sun.includes('float wpX0 = weedPiecePoint(vec2(0.5), aInstTrim, aInstSize).x - weedPieceSeam.x;'), 'the sun: from under the layer\'s centre');
+  for (const [form, out] of Object.entries({ sunWgsl, lampWgsl })) {
+    assert.ok(out.includes('if (j >= (wpLayers.y & 0xffffu)) { return wp; }'), `${form}: the count`);
+    assert.ok(out.includes('vec2<f32>(-r.y, r.x) * t.seamY, t.low'), `${form}: the row turned with the root, the low mark`);
+    assert.ok(out.includes('wp.low = 2.0 * abs(wpS.y);'), `${form}: the low mark, two cell rows`);
+  }
+  assert.ok(sunWgsl.includes('weedQuad = weedPieceGroundQuad(weedCast, aQuad, aInstTrim, aInstSize);'), 'the sun, WGSL: the standing part');
+  assert.ok(sunWgsl.includes('  out.vLocal = weedQuad;\n'), 'the sun, WGSL: sampled where the corner moved');
+  assert.ok(sunWgsl.includes('if (weedPieceGroundTop(weedCast, aInstTrim, aInstSize) <= weedCast.low) {'), 'the sun, WGSL: a lying layer left out');
+  assert.ok(lampWgsl.includes('(weedCast.on && weedCast.grounded && zPerRow <= weedCast.low * height / uniforms.uSunK.w)'), 'the lamps, WGSL: a layer below its row left out');
+  assert.ok(colour[1].includes('if (j >= (wpLayers.y & 0xffffu)) { return wp; }'), 'the colour WGSL\'s count');
 });

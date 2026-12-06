@@ -144,6 +144,7 @@ export class AdobeAnimRegistry {
           lpcParts: asset.lpcParts,
           pointNames: asset.pointNames,
           framePoints: asset.framePoints,
+          frameGroundY: asset.frameGroundY,
         });
       }
     }
