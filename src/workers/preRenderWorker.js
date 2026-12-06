@@ -979,7 +979,8 @@ const LightOccluder = LightOccluderImport;
 const Query = QueryImport;
 const Grid = GridImport;
 
-const INVALID_TEXTURE_ID = 0xFFFF;
+// No frame (preRenderEmit.c INVALID_TEXTURE): a frame id is under the atlas's frames, and 2^24 - 1 is exact as a float.
+const INVALID_TEXTURE_ID = 0xFFFFFF;
 const EMPTY_OWNED_IDS = new Uint32Array(0);
 /** DX-ONEPATH step 2: the frames in a row piece roots are held back (_pieceRootsGate) before pre-render says so. */
 const PIECES_HELD_WARN = 120;
@@ -1258,7 +1259,7 @@ class PreRenderWorker extends AbstractWorker {
         this.renderQueueRotS = EMPTY_F32;
         this.renderQueueAlpha = EMPTY_F32;
         this.renderQueueTint = EMPTY_U32;
-        this.renderQueueTextureId = EMPTY_U16;
+        this.renderQueueTextureId = EMPTY_U32;
         this.renderQueueAnchorX = EMPTY_F32;
         this.renderQueueAnchorY = EMPTY_F32;
         // E-177: the rows' statics keys (renderQueueLayout's key).
@@ -1354,7 +1355,7 @@ class PreRenderWorker extends AbstractWorker {
          */
         this._casterWays = {
             active: EMPTY_U8, sunKind: EMPTY_U8, lampKind: EMPTY_U8, orient: EMPTY_U8, opacity: EMPTY_F32, baseRadius: EMPTY_F32,
-            textureId: EMPTY_U16, textureScaleX: EMPTY_F32, textureScaleY: EMPTY_F32, textureAnchorX: EMPTY_F32,
+            textureId: EMPTY_U32, textureScaleX: EMPTY_F32, textureScaleY: EMPTY_F32, textureAnchorX: EMPTY_F32,
             textureAnchorY: EMPTY_F32, dsActive: EMPTY_U8, dsFacing: EMPTY_F32, dsDirection: EMPTY_U8, sheets: EMPTY_U8,
             sheetsByte: 0, frame: 0, since: 0, updates: EMPTY_U32, updated: 0, defaults: false,
         };
@@ -1974,7 +1975,7 @@ class PreRenderWorker extends AbstractWorker {
 
             // Entity texture lookup buffer
             if (data.renderQueue.entityTextureData) {
-                this.entityLastTextureId = new Uint16Array(
+                this.entityLastTextureId = new Uint32Array(
                     data.renderQueue.entityTextureData,
                     data.renderQueue.entityTextureByte | 0,
                     this.globalEntityCount

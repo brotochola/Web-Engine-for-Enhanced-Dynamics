@@ -44,7 +44,7 @@ function collectColumns(session, S, pre, n, maxItems, { mask = true, visualRange
     ['sheet', Uint8Array, n], ['mask', Uint16Array, mask ? n : 0], ['visualRange', Float32Array, visualRange ? n : 0],
     ['anchorX', Float32Array, n], ['anchorY', Float32Array, n],
     ['scaleX', Float32Array, n], ['scaleY', Float32Array, n], ['inherit', Uint8Array, n],
-    ['faceC', Float32Array, n], ['faceS', Float32Array, n], ['lastTexture', Uint16Array, n],
+    ['faceC', Float32Array, n], ['faceS', Float32Array, n], ['lastTexture', Uint32Array, n],
     ['frameW', Uint16Array, frames], ['frameH', Uint16Array, frames],
     ['rb', Uint8Array, n],
     ['px', Float32Array, n], ['py', Float32Array, n], ['pc', Float32Array, n], ['ps', Float32Array, n],
@@ -151,7 +151,7 @@ function fill(m, seed, { masked, Layer }) {
     v.faceC[i] = fc;
     v.faceS[i] = fs;
     // Last textures past the frame sizes too (the kernel sizes them 0), and the JS's unresolved frame.
-    v.lastTexture[i] = r() < 0.05 ? 0xffff : r() < 0.03 ? Math.max(0, frames - 1) : (r() * (frames + 4)) | 0;
+    v.lastTexture[i] = r() < 0.05 ? 0xffffff : r() < 0.03 ? Math.max(0, frames - 1) : (r() * (frames + 4)) | 0;
   }
   if (masked && v.mask) {
     for (let i = 0; i < n; i++) {

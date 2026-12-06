@@ -1100,7 +1100,7 @@ function initializeLightingAndRenderBuffers(scene) {
   // The texture each entity last drew: pre-render writes it, Pixi reads it. In the emit memory it is
   // the kernel's emitLastTexture region (E-112).
   const emitLayout = rqm?.layout.emit;
-  buffers.entityTextureData = emitLayout ? rqm.buffer : new SharedArrayBuffer(scene.totalEntityCount * 2);
+  buffers.entityTextureData = emitLayout ? rqm.buffer : new SharedArrayBuffer(scene.totalEntityCount * 4);
   buffers.entityTextureByte = emitLayout ? emitLayout.lastTextureByte : 0;
 }
 

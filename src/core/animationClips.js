@@ -369,7 +369,7 @@ export function lpcPieceAsset(name, doc) {
     framePieceStart: Uint32Array.from(framePieceStart),
     framePieceCount: Uint16Array.from(framePieceCount),
     pieceSpriteNames: piece.sprite,
-    pieceTextureId: new Uint16Array(piece.x.length),
+    pieceTextureId: new Uint32Array(piece.x.length),
     pieceX: f32(piece.x),
     pieceY: f32(piece.y),
     pieceRotation: f32(piece.rot),

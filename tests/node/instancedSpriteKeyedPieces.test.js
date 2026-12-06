@@ -39,7 +39,7 @@ async function setup({ capacity = 64, webgpu = false } = {}) {
   const f32 = () => alloc(Float32Array, N);
   const q = {
     count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
-    tint: alloc(Uint32Array, N), textureId: alloc(Uint16Array, N), anchorX: f32(), anchorY: f32(),
+    tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMode: alloc(Uint8Array, N),
     tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
     shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, N), key: alloc(Uint32Array, N),
@@ -100,7 +100,7 @@ function writeQueue(s, layout) {
     q.alpha[i] = 1;
     q.tint[i] = 0xffffff;
     const L = layout[i];
-    q.textureId[i] = L > 0 ? 0xffff : 5 + i;
+    q.textureId[i] = L > 0 ? 0xffffff : 5 + i;
     q.key[i] = L < 0 ? KEY_NONE : ((7 * i + 1) | GPU_KEYED_CHANGED) >>> 0;
     q.animStart[i] = L > 0 ? (ANIM_PIECE | (100 + i)) >>> 0 : 0;
     q.animWord[i] = L > 0 ? (ANIM_RECORD | (i << 16) | 0x3c00) >>> 0 : 0;

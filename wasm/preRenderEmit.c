@@ -23,7 +23,9 @@
 #include <wasm_simd128.h>
 
 #define INLINE static inline __attribute__((always_inline))
-#define INVALID_TEXTURE 0xffffu
+/* No frame: a texture id is under the atlas's frames (frameIds.js ATLAS_FRAME_IDS_MAX), and 2^24 - 1 stays exact as the
+   float the keyed statics send it as (gpuPack.c record_words), so a shader's table lookup leaves it out. */
+#define INVALID_TEXTURE 0xffffffu
 #define DECLINED 0xffffffffu
 #define TILE_MODE_LOCAL 2u
 /* proxyToGlobalAnim[sheetId][animationState] flattened: both are u8, so 256 states per sheet. */
@@ -349,7 +351,7 @@ typedef struct {
   const uint8_t *sActive;
   uint32_t *rootKeyed;
   uint32_t pieceInstances;
-  uint16_t *aLastTex;
+  uint32_t *aLastTex;
   const int32_t *proxy;
   uint32_t nSheets;
   const int32_t *frameCount, *frameStart;
@@ -358,7 +360,7 @@ typedef struct {
   uint32_t nFrames;
   float *qX, *qY, *qScaleX, *qScaleY, *qRotC, *qRotS, *qAlpha;
   uint32_t *qTint;
-  uint16_t *qTexture;
+  uint32_t *qTexture;
   float *qAnchorX, *qAnchorY;
   uint8_t *qType;
   float *qSortKey;
@@ -464,7 +466,7 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->sActive = PTR(uint8_t, S_ACTIVE);
   e->rootKeyed = PTR(uint32_t, ROOT_KEYED);
   e->pieceInstances = 0;
-  e->aLastTex = PTR(uint16_t, A_LAST_TEX);
+  e->aLastTex = PTR(uint32_t, A_LAST_TEX);
   e->proxy = PTR(const int32_t, T_PROXY);
   e->nSheets = t[T_SHEETS];
   e->frameCount = PTR(const int32_t, T_FRAME_COUNT);
@@ -481,7 +483,7 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->qRotS = PTR(float, Q_ROT_S);
   e->qAlpha = PTR(float, Q_ALPHA);
   e->qTint = PTR(uint32_t, Q_TINT);
-  e->qTexture = PTR(uint16_t, Q_TEXTURE);
+  e->qTexture = PTR(uint32_t, Q_TEXTURE);
   e->qAnchorX = PTR(float, Q_ANCHOR_X);
   e->qAnchorY = PTR(float, Q_ANCHOR_Y);
   e->qType = PTR(uint8_t, Q_TYPE);
@@ -781,7 +783,7 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
     }
     if (known) {
       tex = (uint32_t)(e->frameStart[g] + (int32_t)e->aFrame[idx]);
-      if (HAS(e->aLastTex)) e->aLastTex[idx] = (uint16_t)tex;
+      if (HAS(e->aLastTex)) e->aLastTex[idx] = tex;
     } else {
       e->warns[2 * e->nWarns] = (uint32_t)idx;
       e->warns[2 * e->nWarns + 1] = WARN_NO_START;
@@ -796,11 +798,11 @@ INLINE void sprite_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
       e->nWarns++;
     }
   }
-  e->qTexture[out] = (uint16_t)tex;
+  e->qTexture[out] = tex;
   /* A repeating sprite is always flagged: its local tile multiplier follows the frame size the clock changes for the
      next frame. */
   if (HAS(e->qKey)) {
-    const uint32_t moved = HAS(e->aLastTex) && lastTex != (tex & 0xffffu);
+    const uint32_t moved = HAS(e->aLastTex) && lastTex != tex;
     /* E-189: a repeating sprite's tile multiplier follows its frame's size, so it always sends every static. E-312: a
        change after the frame Pixi last drew keyed marks the key, the texture's alone the texture word. */
     uint32_t full = changed | (rx != 0) | (ry != 0);
@@ -933,7 +935,7 @@ INLINE void deco_row(Emit *e, uint32_t i, uint32_t out, int inq, int all) {
     e->warns[2 * e->nWarns + 1] = WARN_DECO_START;
     e->nWarns++;
   }
-  e->qTexture[out] = (uint16_t)tex;
+  e->qTexture[out] = tex;
   e->qAnchorX[out] = e->dAnchorX[idx];
   e->qAnchorY[out] = e->dAnchorY[idx];
   if (HAS(e->qType)) e->qType[out] = 2;
@@ -1019,7 +1021,7 @@ INLINE void bullet_row(Emit *e, uint32_t i, uint32_t out) {
       e->warns[2 * e->nWarns + 1] = WARN_BULLET_START;
       e->nWarns++;
     }
-    e->qTexture[out] = (uint16_t)tex;
+    e->qTexture[out] = tex;
     e->qAnchorX[out] = e->bAnchorX[idx];
     e->qAnchorY[out] = e->bAnchorY[idx];
   }
@@ -1062,7 +1064,7 @@ INLINE void trail_row(Emit *e, uint32_t i, uint32_t out) {
       e->qTint[out] = 0xffffffu;
     }
   }
-  e->qTexture[out] = (uint16_t)e->bTrailTex;
+  e->qTexture[out] = e->bTrailTex;
   e->qAnchorX[out] = 0.5f;
   e->qAnchorY[out] = 0.5f;
   if (e->qType) e->qType[out] = 5;
@@ -1110,7 +1112,7 @@ INLINE void glow_row(Emit *e, uint32_t i, uint32_t out) {
   e->qRotC[out] = 1.0f;
   e->qRotS[out] = 0.0f;
   /* E-498, E-547: every halo draws the compact glow (its visible part fills the quad). */
-  e->qTexture[out] = (uint16_t)e->lGlowTex;
+  e->qTexture[out] = e->lGlowTex;
   e->qAnchorX[out] = 0.5f;
   e->qAnchorY[out] = (float)anchorY;
   if (e->qType) e->qType[out] = 3;
@@ -1159,7 +1161,7 @@ INLINE void particle_row(Emit *e, uint32_t i, uint32_t out) {
     e->warns[2 * e->nWarns + 1] = WARN_PARTICLE_START;
     e->nWarns++;
   }
-  e->qTexture[out] = (uint16_t)tex;
+  e->qTexture[out] = tex;
   e->qAnchorX[out] = 0.5f;
   e->qAnchorY[out] = 0.5f;
   if (e->qType) e->qType[out] = 1;
@@ -1231,7 +1233,7 @@ INLINE void lf_row(Emit *e, uint32_t i, uint32_t out) {
     e->warns[2 * e->nWarns + 1] = WARN_LF_START;
     e->nWarns++;
   }
-  e->qTexture[out] = (uint16_t)tex;
+  e->qTexture[out] = tex;
   e->qAnchorX[out] = 0.5f;
   e->qAnchorY[out] = 0.5f;
   if (e->qType) e->qType[out] = 1;
@@ -1271,7 +1273,7 @@ INLINE int32_t adobe_frame(const AdobeAsset *as, uint32_t clip, uint32_t units, 
 /* A root row's texture: no frame (a texture id is under the atlas's frames), so whatever reads the row's texture and not
    its record draws nothing for it (an unexpanded row's quad has no size) and the opaque pass leaves its instances out
    (gpuPack.c opaque_keyed_rows). */
-#define PIECE_ROOT_TEXTURE 0xffffu
+#define PIECE_ROOT_TEXTURE INVALID_TEXTURE
 #define ROOT_KEYED_WORDS 9
 
 /* The key of root row `out` of entity idx (its statics written), with its marks. A root's component columns change
@@ -1561,7 +1563,7 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   uint16_t *aFrame = PTR(uint16_t, A_FRAME);
   const uint32_t *sStart = PTR(const uint32_t, S_START);
   const uint32_t clockNow = t[CLOCK_NOW];
-  uint16_t *aLastTex = PTR(uint16_t, A_LAST_TEX);
+  uint32_t *aLastTex = PTR(uint32_t, A_LAST_TEX);
   const int32_t *proxy = PTR(const int32_t, T_PROXY);
   const uint32_t nSheets = t[T_SHEETS];
   const int32_t *frameCount = PTR(const int32_t, T_FRAME_COUNT);
@@ -1574,7 +1576,7 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   float *qY = PTR(float, Q_Y);
   float *qRotC = PTR(float, Q_ROT_C);
   float *qRotS = PTR(float, Q_ROT_S);
-  uint16_t *qTexture = PTR(uint16_t, Q_TEXTURE);
+  uint32_t *qTexture = PTR(uint32_t, Q_TEXTURE);
   float *qSortKey = PTR(float, Q_SORT_KEY);
   float *qShadowH = PTR(float, Q_SHADOW_H);
   float *qShadowOffX = PTR(float, Q_SHADOW_OFF_X);
@@ -1636,8 +1638,8 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
       if (g < 0 || (uint32_t)g >= nAnims) return PERSIST_MISS;
       if ((int32_t)frame >= frameCount[g]) return PERSIST_MISS;
       const uint32_t tex = (uint32_t)(frameStart[g] + (int32_t)frame);
-      qTexture[i] = (uint16_t)tex;
-      if (aLastTex) aLastTex[idx] = (uint16_t)tex;
+      qTexture[i] = tex;
+      if (aLastTex) aLastTex[idx] = tex;
       if (keyed) __atomic_fetch_or(&sKeyedDirty[idx], (uint8_t)KEYED_DIRTY_TEXTURE, __ATOMIC_SEQ_CST);
       pFrame[i] = (uint16_t)frame;
       repaired++;
@@ -1703,9 +1705,9 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
     if (frame == aFrame[idx]) continue;
     aFrame[idx] = (uint16_t)frame;
     const int32_t tex = frameStart[g] + (int32_t)frame;
-    qTexture[i] = (uint16_t)tex;
+    qTexture[i] = (uint32_t)tex;
     if (keyed && !record) __atomic_fetch_or(&sKeyedDirty[idx], (uint8_t)KEYED_DIRTY_TEXTURE, __ATOMIC_SEQ_CST);
-    if (aLastTex) aLastTex[idx] = (uint16_t)tex;
+    if (aLastTex) aLastTex[idx] = (uint32_t)tex;
     /* This buffer now shows the new frame: its next check needs no repair (E-98g). */
     pFrame[i] = (uint16_t)frame;
     if (bounds) {

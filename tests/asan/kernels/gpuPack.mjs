@@ -49,9 +49,9 @@ const FNS = {
   lampFrames: 'lamp_frames',
 };
 const KEY_NONE = 0xffffffff;
-const U16_COLUMNS = new Set(['textureId']);
-// DX-GPUANIM phase 4 and 6: the animation records' words (u32) and a piece root's layer count (u8), as renderQueueLayout has them.
-const U32_COLUMNS = new Set(['tint', 'animStart', 'animWord']);
+// DX-GPUANIM phase 4 and 6: the animation records' words (u32), the frame ids (u32: B3) and a piece root's layer count (u8),
+// as renderQueueLayout has them.
+const U32_COLUMNS = new Set(['tint', 'textureId', 'animStart', 'animWord']);
 const U8_COLUMNS = new Set(['pieces']);
 
 async function imports(ctx) {
@@ -63,7 +63,7 @@ async function imports(ctx) {
 function queueColumns(session, S, rows) {
   const q = { count: rows };
   for (const c of S.client.GPU_PACK_COLUMNS) {
-    const Ctor = U32_COLUMNS.has(c) ? Uint32Array : U16_COLUMNS.has(c) ? Uint16Array : U8_COLUMNS.has(c) ? Uint8Array : Float32Array;
+    const Ctor = U32_COLUMNS.has(c) ? Uint32Array : U8_COLUMNS.has(c) ? Uint8Array : Float32Array;
     q[c] = session.alloc(Ctor, rows, `q.${c}`);
   }
   // The optional columns start at zero (no record, no piece root), as a fresh queue's do; fillQueue leaves them.
@@ -454,7 +454,7 @@ function castersCase(S, seed, what) {
       // stale: the scan reads the byte at a root's row only.
       for (let i = 0; i < N; i++) {
         q.pieces[i] = (r() * 256) | 0;
-        if (r() < 0.2) q.textureId[i] = 0xffff;
+        if (r() < 0.2) q.textureId[i] = 0xffffff;
       }
     }
     const count = what.count ?? N;
@@ -1463,8 +1463,8 @@ function opaqueCase(S, seed, o) {
       const x = r();
       q.alpha[i] = o.kind === 'opaque' ? 1 : o.kind === 'none' ? 0.5 * r() : x < 0.5 ? 1 : x < 0.6 ? odd[(r() * odd.length) | 0] : r();
       const t = r();
-      // A piece root's row has the texture 65535 (no frame); some rows have one past the frames.
-      q.textureId[i] = t < 0.05 ? 65535 : t < 0.1 ? frames + ((r() * 20) | 0) : (r() * frames) | 0;
+      // A piece root's row has the texture 0xffffff (no frame); some rows have one past the frames.
+      q.textureId[i] = t < 0.05 ? 0xffffff : t < 0.1 ? frames + ((r() * 20) | 0) : (r() * frames) | 0;
       q.scaleX[i] = r() * 4 - 2;
       q.scaleY[i] = r() * 4 - 2;
     }
@@ -1547,7 +1547,7 @@ function wayColumns(session, r, n, dsN, sheetIds) {
   const c = {
     active: u8('ShadowCaster.active'), sunKind: u8('ShadowCaster.sunKind'), lampKind: u8('ShadowCaster.lampKind'),
     orient: u8('ShadowCaster.orient'), opacity: f32('ShadowCaster.opacity'), baseRadius: f32('ShadowCaster.baseRadius'),
-    textureId: session.alloc(Uint16Array, n, 'ShadowCaster.textureId'), textureScaleX: f32('ShadowCaster.textureScaleX'),
+    textureId: session.alloc(Uint32Array, n, 'ShadowCaster.textureId'), textureScaleX: f32('ShadowCaster.textureScaleX'),
     textureScaleY: f32('ShadowCaster.textureScaleY'), textureAnchorX: f32('ShadowCaster.textureAnchorX'),
     textureAnchorY: f32('ShadowCaster.textureAnchorY'), dsActive: u8('DirectionalSprite.active', dsN),
     dsFacing: f32('DirectionalSprite.facing', dsN), dsDirection: u8('DirectionalSprite.directionIndex', dsN),

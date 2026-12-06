@@ -103,7 +103,7 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  *   the region's byte, in every worker and on the main thread); 0 bytes when the scene has none;
  * - emitFrame: pre-render's animation frame (u16) per entity (DX-GPUANIM: taken from the sprite's clock,
  *   src/util/animationClock.js);
- * - emitLastTexture: the texture each entity last drew (u16), pre-render writes it, Pixi reads it;
+ * - emitLastTexture: the texture each entity last drew (u32), pre-render writes it, Pixi reads it;
  * - emitCollectorType, emitCollectorIndex, emitCollectorY: the main collector's rows (u8, i32, f32);
  * - emitProxy, emitFrameCount, emitFrameStart, emitFrameWidth, emitFrameHeight: the texture metadata as
  *   flat tables, written when it arrives (i32 per sheet and state, i32 and u16 per animation and frame);
@@ -178,7 +178,7 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'liquidFunRender', owner: 'physics writes; pre-render reads (liquidFunRender.js)', bytes: emit.liquidFun ? emit.liquidFun.renderBytes | 0 : 0 },
       { name: 'emitLfPrev', owner: 'pre-render', bytes: emit.liquidFun ? (emit.liquidFun.maxCount | 0) * 8 : 0 },
       { name: 'emitFrame', owner: 'pre-render', bytes: e * 2 },
-      { name: 'emitLastTexture', owner: 'pre-render writes; Pixi reads', bytes: e * 2 },
+      { name: 'emitLastTexture', owner: 'pre-render writes; Pixi reads', bytes: e * 4 },
       { name: 'emitCollectorType', owner: 'pre-render', bytes: n },
       { name: 'emitCollectorIndex', owner: 'pre-render', bytes: n * 4 },
       { name: 'emitCollectorY', owner: 'pre-render', bytes: n * 4 },

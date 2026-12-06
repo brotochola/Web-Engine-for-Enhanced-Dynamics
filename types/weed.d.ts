@@ -5198,7 +5198,7 @@ export declare class ShadowCaster extends Component {
     heightMultiplier: typeof Float32Array;
     anchorOffsetX: typeof Float32Array;
     anchorOffsetY: typeof Float32Array;
-    textureId: typeof Uint16Array;
+    textureId: typeof Uint32Array;
     textureScaleX: typeof Float32Array;
     textureScaleY: typeof Float32Array;
     textureAnchorX: typeof Float32Array;

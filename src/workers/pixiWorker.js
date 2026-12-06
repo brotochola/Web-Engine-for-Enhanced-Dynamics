@@ -538,7 +538,7 @@ class PixiRenderer extends AbstractWorker {
     this.renderQueueRotS = null; // Float32Array
     this.renderQueueAlpha = null;  // Float32Array
     this.renderQueueTint = null;   // Uint32Array
-    this.renderQueueTextureId = null; // Uint16Array (encoded)
+    this.renderQueueTextureId = null; // Uint32Array (encoded)
     this.renderQueueAnchorX = null; // Float32Array
     this.renderQueueAnchorY = null; // Float32Array
     this.renderQueueRepeatX = null; // Uint16Array
@@ -4413,7 +4413,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       // Entity texture lookup buffer (separate SAB)
       // Maps entityIndex -> last computed globalTextureId for shadow system
       if (data.renderQueue.entityTextureData) {
-        this.entityLastTextureId = new Uint16Array(
+        this.entityLastTextureId = new Uint32Array(
           data.renderQueue.entityTextureData,
           data.renderQueue.entityTextureByte | 0,
           this.globalEntityCount

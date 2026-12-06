@@ -382,7 +382,7 @@ export function emitAdobeTablesBytes(compiledAssets) {
   for (const asset of Object.values(compiledAssets || {})) {
     if (!asset) continue;
     // The texture ids are one per piece sprite name (finalizeTextureIds): their bytes are the same whatever the ids.
-    const plan = planAsset(asset.pieceTextureId ? asset : { ...asset, pieceTextureId: new Uint16Array(Math.max(0, arrayLength(asset.pieceSpriteNames))) });
+    const plan = planAsset(asset.pieceTextureId ? asset : { ...asset, pieceTextureId: new Uint32Array(Math.max(0, arrayLength(asset.pieceSpriteNames))) });
     if (plan) bytes += plan.bytes;
   }
   return bytes;

@@ -227,7 +227,7 @@ test('a piece root is one row: its pose, statics, record, instance count and key
     const label = `row ${row}`;
     assert.equal(w.renderQueueType[row], 6, `${label}: type`);
     // No frame (preRenderEmit.c PIECE_ROOT_TEXTURE): what reads the texture and not the record draws nothing for it.
-    assert.equal(w.renderQueueTextureId[row], 0xffff, `${label}: textureId`);
+    assert.equal(w.renderQueueTextureId[row], 0xffffff, `${label}: textureId`);
     assert.equal(w.renderQueueX[row], pose.x[row], `${label}: x`);
     assert.equal(w.renderQueueY[row], pose.y[row], `${label}: y`);
     const rc = pose.rc[row] * C.rotC[i] - pose.rs[row] * C.rotS[i];

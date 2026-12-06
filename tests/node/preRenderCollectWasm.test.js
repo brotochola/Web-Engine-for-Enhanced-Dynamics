@@ -75,7 +75,7 @@ function fill(m, seed, { masked }) {
     const [fc, fs] = unit(rng() * 6.3);
     v.faceC[i] = fc;
     v.faceS[i] = fs;
-    v.lastTexture[i] = rng() < 0.05 ? 0xFFFF : (rng() * (frames + 4)) | 0;
+    v.lastTexture[i] = rng() < 0.05 ? 0xFFFFFF : (rng() * (frames + 4)) | 0;
   }
   if (masked && v.mask) {
     for (let i = 0; i < N; i++) {

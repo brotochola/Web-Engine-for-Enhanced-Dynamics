@@ -701,7 +701,7 @@ export class AdobeAnimCompiler {
       framePieceStart: Uint32Array.from(framePieceStart),
       framePieceCount: Uint16Array.from(framePieceCount),
       pieceSpriteNames,
-      pieceTextureId: new Uint16Array(pieceSpriteNames.length),
+      pieceTextureId: new Uint32Array(pieceSpriteNames.length),
       pieceX: Float32Array.from(pieceX),
       pieceY: Float32Array.from(pieceY),
       pieceRotation: Float32Array.from(pieceRotation),
@@ -724,7 +724,7 @@ export class AdobeAnimCompiler {
   static finalizeTextureIds(compiledAsset, sheetName, spriteSheetRegistry) {
     const result = compiledAsset;
     const bigAtlas = spriteSheetRegistry.spritesheets?.get('bigAtlas');
-    const textureIds = new Uint16Array(result.pieceSpriteNames.length);
+    const textureIds = new Uint32Array(result.pieceSpriteNames.length);
 
     if (!bigAtlas?.animations || !bigAtlas.indexToName) {
       result.pieceTextureId = textureIds;

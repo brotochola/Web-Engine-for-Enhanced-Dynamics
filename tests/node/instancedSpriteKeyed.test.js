@@ -95,7 +95,7 @@ async function setup(seed) {
   const f32 = () => alloc(Float32Array, N);
   const q = {
     count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
-    tint: alloc(Uint32Array, N), textureId: alloc(Uint16Array, N), anchorX: f32(), anchorY: f32(),
+    tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMode: alloc(Uint8Array, N),
     tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
     shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, N), key: alloc(Uint32Array, N),
@@ -120,7 +120,7 @@ async function setup(seed) {
   // The world: each entity's statics, and its keyed flag (set, as spawns leave it).
   const world = {
     scaleX: new Float32Array(ENTITIES), scaleY: new Float32Array(ENTITIES), alpha: new Float32Array(ENTITIES),
-    tint: new Uint32Array(ENTITIES), textureId: new Uint16Array(ENTITIES), anchorX: new Float32Array(ENTITIES),
+    tint: new Uint32Array(ENTITIES), textureId: new Uint32Array(ENTITIES), anchorX: new Float32Array(ENTITIES),
     anchorY: new Float32Array(ENTITIES), tileMulX: new Float32Array(ENTITIES), tileMulY: new Float32Array(ENTITIES),
     tileOffsetU: new Uint32Array(ENTITIES), tileOffsetV: new Uint32Array(ENTITIES),
   };

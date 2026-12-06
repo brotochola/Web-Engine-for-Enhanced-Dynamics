@@ -70,7 +70,7 @@ function bindParentSprites(pre, parents) {
     sr.inheritTransformRotation[p] = 1;
     sr.zIndex[p] = p % 8 === 0 ? 1 : 0;
   }
-  pre.entityLastTextureId = new Uint16Array(parents);
+  pre.entityLastTextureId = new Uint32Array(parents);
   pre.frameWidth = Uint16Array.of(64);
   pre.frameHeight = Uint16Array.of(96);
   pre._spriteSortArrays = null;

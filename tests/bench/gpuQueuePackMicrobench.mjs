@@ -47,7 +47,7 @@ export function buildQueue(fx, rows, queueOrder = 'entity') {
     rotS: f32(),
     alpha: f32(),
     tint: new Uint32Array(n),
-    textureId: new Uint16Array(n),
+    textureId: new Uint32Array(n),
     anchorX: f32(),
     anchorY: f32(),
     repeatX: f32(),
