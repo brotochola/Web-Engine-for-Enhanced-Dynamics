@@ -6,12 +6,14 @@ import { PARTICLE_EASE } from '../../src/util/configDefaults.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Transform } from '../../src/components/transform.js';
 import { Messages } from '../../src/core/messages.js';
-import { drainMessages } from '../../src/util/messageRing.js';
+import { drainMessages, MESSAGE_ID_TWEEN_END } from '../../src/util/messageRing.js';
 import { encodeBinarySaveBody, decodeBinarySaveBody, SECTION } from '../../src/core/save/binarySaveCodec.js';
 import { TWEEN_RECORD_FIELDS } from '../../src/core/save/tweenRecord.js';
 
 // DX 4.2. A tween could not wait, repeat, yoyo or say it had finished, and a
 // tween on an entity that despawned kept painting whatever took its index.
+// DX-TWEENEND: it says it finished through its entity's onTweenEnd hook
+// (tweenEndHook.test.js through the logic worker), not a message name.
 
 const E = 4;
 
@@ -67,21 +69,25 @@ test('repeat: -1 runs until cancelled', () => {
   assert.equal(Tween.entityTweens[0], 0);
 });
 
-test('onComplete sends the declared message to the entity once, after the last cycle', () => {
+test('the last cycle leaves one engine record on the entity\'s inbox when its type listens to onTweenEnd, none otherwise', () => {
   setup();
-  Messages.bind(Messages.createBuffers(1, 16, E), ['faded']);
+  Messages.bind(Messages.createBuffers(1, 16, E), []);
   try {
-    const slot = Tween.to(2, { alpha: 0 }, 100, PARTICLE_EASE.LERP, { repeat: 1, onComplete: 'faded' });
+    const got = [];
+    const drain = () => drainMessages(Messages.inboxI32[0], Messages.inboxF64[0], (...m) => got.push(m));
+    Transform.entityType[2] = 1;
+    Tween.endHookByType[1] = 1;
+    const slot = Tween.to(2, { alpha: 0 }, 100, PARTICLE_EASE.LERP, { repeat: 1 });
+    Tween.to(3, { alpha: 0 }, 100, PARTICLE_EASE.LERP, { repeat: 1 }); // entity type 0: no hook
     Tween.tick(100);
-    let got = [];
-    drainMessages(Messages.inboxI32[0], Messages.inboxF64[0], (...m) => got.push(m));
+    drain();
     assert.deepEqual(got, [], 'not after the first cycle');
     Tween.tick(100);
-    drainMessages(Messages.inboxI32[0], Messages.inboxF64[0], (...m) => got.push(m));
-    assert.deepEqual(got, [[2, -1, 0, 0, slot, 0, 0, 0]]);
-    assert.throws(() => Tween.to(2, { alpha: 1 }, 10, PARTICLE_EASE.LERP, { onComplete: 'nope' }), /'nope' is not declared/);
-    assert.equal(Tween.entityTweens[2], 0, 'the refused tween claimed nothing');
+    drain();
+    assert.deepEqual(got, [[2, -1, MESSAGE_ID_TWEEN_END, 0, slot, 0, 0, 0]]);
   } finally {
+    Tween.endHookByType.fill(0);
+    Transform.entityType.fill(0);
     Messages.unbind();
   }
 });
@@ -119,7 +125,7 @@ test('a finished tween freed by a racing cancel is only counted down once', () =
   assert.equal(Tween.entityTweens[0], 0);
 });
 
-test('tweens save repeat / yoyo / onComplete, and a section of another layout reads as no tweens', () => {
+test('tweens save repeat / yoyo / the end report, and a section of another layout reads as no tweens', () => {
   setup();
   Tween.to(0, { alpha: 0 }, 100, PARTICLE_EASE.LERP, { repeat: 3, yoyo: true });
   const slots = [];
@@ -138,38 +144,22 @@ test('tweens save repeat / yoyo / onComplete, and a section of another layout re
   assert.equal(back.tweens[0].repeat, 3);
   assert.equal(back.tweens[0].flags, 3, 'yoyo, and the slot reports its end (onTweenEnd)');
 
-  // Rewrite the TWEENS2 section as layout 1 (no repeat / doneMsg / flags).
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // The same section stamped layout 2 (DX 4.2's record, with onComplete's message id): an old save's tweens are not read.
+  const legacy = bytes.slice();
+  const view = new DataView(legacy.buffer, legacy.byteOffset, legacy.byteLength);
   const count = view.getUint16(0, true);
   let o = 2;
-  const out = [];
+  let stamped = false;
   for (let s = 0; s < count; s++) {
     const tag = view.getUint16(o, true);
     const len = view.getUint32(o + 2, true);
-    let body = bytes.subarray(o + 6, o + 6 + len);
     if (tag === SECTION.TWEENS2) {
-      const recBytes = (len - 5) / slots.length;
-      const oldRec = recBytes - 9; // u32 repeat + u32 doneMsg + u8 flags
-      const old = new Uint8Array(5 + oldRec * slots.length);
-      old[0] = 1;
-      old.set(body.subarray(1, 5), 1);
-      for (let k = 0; k < slots.length; k++) old.set(body.subarray(5 + k * recBytes, 5 + k * recBytes + oldRec), 5 + k * oldRec);
-      body = old;
+      legacy[o + 6] = 2;
+      stamped = true;
     }
-    out.push([tag, body]);
     o += 6 + len;
   }
-  const total = 2 + out.reduce((n, [, b]) => n + 6 + b.length, 0);
-  const legacy = new Uint8Array(total);
-  const lv = new DataView(legacy.buffer);
-  lv.setUint16(0, out.length, true);
-  let w = 2;
-  for (const [tag, body] of out) {
-    lv.setUint16(w, tag, true);
-    lv.setUint32(w + 2, body.length, true);
-    legacy.set(body, w + 6);
-    w += 6 + body.length;
-  }
+  assert.ok(stamped, 'the save has a tween section');
   const warn = console.warn;
   const warns = [];
   console.warn = (m) => warns.push(String(m));
@@ -180,5 +170,5 @@ test('tweens save repeat / yoyo / onComplete, and a section of another layout re
     console.warn = warn;
   }
   assert.equal(old.tweens, null);
-  assert.ok(warns.some((m) => /tween section layout 1 is not this build's/.test(m)));
+  assert.ok(warns.some((m) => /tween section layout 2 is not this build's/.test(m)));
 });

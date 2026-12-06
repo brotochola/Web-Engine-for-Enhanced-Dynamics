@@ -20,9 +20,9 @@ export const TWEEN_RECORD_FIELDS = Object.freeze([
   Object.freeze(['to3', 'f32']),
   Object.freeze(['tintFrom', 'u32']),
   Object.freeze(['tintTo', 'u32']),
-  // DX 4.2 (layout 2): cycles left, onComplete message id + 1, yoyo flag.
+  // DX 4.2: cycles left, then the flags (yoyo; DX-TWEENEND: the slot that calls onTweenEnd). Layout 3 dropped the
+  // onComplete message id that sat between them.
   Object.freeze(['repeat', 'u32']),
-  Object.freeze(['doneMsg', 'u32']),
   Object.freeze(['flags', 'u8']),
 ]);
 

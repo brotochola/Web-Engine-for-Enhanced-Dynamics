@@ -100,12 +100,6 @@ export class Messages {
     );
   }
 
-  /** Send by id (Tween onComplete): no-op when the scene has no listener. */
-  static sendId(target, id, from, a) {
-    if (this.inboxI32.length === 0) return false;
-    return this._push(target, from, id, a, 0, 0, 0);
-  }
-
   /**
    * DX-TWEENEND: tween `slot` of entity `target` ended. An engine record on the target's inbox (no name), so its worker
    * runs onTweenEnd(slot) whether or not any type defines onMessage.
