@@ -27296,7 +27296,8 @@
         "R-2240",
         "R-2243",
         "R-2244",
-        "R-2245"
+        "R-2245",
+        "R-2246"
       ]
     },
     {
@@ -48315,6 +48316,24 @@
       "title": "Premise of decision 2 (first half): sprite sheet and animation ids to u16, the emit's sheet table per sheet; emit_rows is 18 % of pre-render, the lookup expected under 1 % of it",
       "verdict": "note",
       "text": "**Premise of the owner's decision 2, first half: SpriteRenderer's sheet and animation ids to u16, the emit's (sheet,\nstate) table per sheet.** Branch dx/onepath-sprites, base 7f6bf359.\n\nWhat it touches on the hot path: pre-render's emit kernel (emit_rows, persist_frame) reads `spritesheetId` and\n`animationState` for every sprite row and maps them to a global animation (preRenderEmit.c `global_anim`: one load,\n`proxy[sheet * 256 + anim]`). Its share: emit_rows 63.2 of pre-render's 353 busy ms/s in Predator's CPU trace (R-0963,\n18 %). The collect (collect_sprites, 39.5 ms/s) reads the sheet id as a nonzero test, the keyed caster scan and the lamp\nframes read it to index the sheet descriptors.\n\nWhat may cost: the u16 reads are the same instructions as the u8 ones (load16_u for load8_u), the columns twice as many\nbytes (17 600 entities: 35 KB more over two columns). The per-sheet lookup turns one load into three dependent ones (the\nsheet's base and count, then the map), in tables of a few hundred entries for Predator (8 sheets), L1-resident. Expected:\nunder 1 % of the emit kernel, under 0.2 % of pre-render's frame. Gain in speed: none. Gain in capacity: 65 535 sheets and\n65 535 animations a sheet (255 and 256 today), bigAtlas's chunk sheets gone (an `.lpc` piece set as a sprite through its\nown sheet), and the emit's texture tables sized from the atlas, so B3's hidden 65 536 non-piece frames goes.\n\nOrder: the emit kernel's microbench ABAB 4+4 against the base (same checksums); a Predator sitting on both GPUs only if\nthe kernel moves by more than about 1 %."
+    },
+    {
+      "id": "R-2246",
+      "date": "2026-12-06",
+      "time": "11:01",
+      "timeFrom": "recorded",
+      "title": "Decision 2, first half: u16 sprite sheet and animation ids, emit tables per sheet, no chunk sheets, saves format 10; pictures 0 px, kernels emit tie / sun -5 % / lamps -8 % (bytes), Predator no regression",
+      "verdict": "kept",
+      "text": "**Decision 2, first half, done: SpriteRenderer's spritesheetId and animationState u16, the emit's texture tables per\nsheet, no chunk sheets, saves format 10.** Branch dx/onepath-sprites, base 7f6bf359; commits 7655023c (kernel benches),\n6d0f2872 (emit tables per sheet), 4644b06a (sun frames' sheet table in the pool), 412313ca (columns u16, saves format 10),\nf6b64d81 (pieceSpriteScene tool), e417fc34 (no chunk sheets). Premise R-2245.\n\n**What changed.** The emit's (sheet, state) table of 256 × 256 is a span a sheet into a map of global animations, sized\nfrom the texture metadata with no cap (B3's hidden 65 536 non-piece frames go); laid in Box2D's block as a part of its\nown (`emitTextures`) once the atlas is in, or at the end of a memory of the engine's own. KEYED_SUN_SHEETS (256) goes:\nthe sheet descriptors start the keyed sun pool, one a sheet id up to the last table. Both columns and\nDirectionalSprite.animation are Uint16Array (65 535 sheets, 65 535 animations a sheet; SPRITE_STATE_NONE 65 535). bigAtlas's\nchunk sheets (bigAtlas@k, ED-74) go: setSprite stores bigAtlas and the animation's index for its first 65 535 animations,\na piece past them its character's own sheet. Saves: format 10, u16 sprite names, another format rejected naming it.\n\n**Pictures** against 7f6bf359, installed Chrome (GTX 1650), WebGL and WebGPU, canvas plus the sun's and the lamps'\nmaps (compareCaptures --sun-map --lamp-map): flippedTreesSun ?hour=15, ?hour=15&lamps=6, ?hour=9&lamps=6&ways=1, dxCapture\n?deco=1, adobePieceCapture ?lit=1, lpcCrowd ?lit=1, light3dCompare ?still=1: 0 pixels and 0 texels differ on all 14.\nlpcCrowd ?variety=70, 4 s walking (filmScene, GTX 1650, 239 frames a side; the base from a worktree with the crowd\nlinked): the same crowd, 1 jump frame on each side (33 / 32 px); D:/tmp/films/spriteids/lpcCrowd-v70-base-vs-after.mp4.\nPredator ?light3d=1 keyedFramesProbe: no errors on WebGL and WebGPU, keyed, 0 frames held.\n\n**The piece as a sprite** (pieceSpriteScene, installed Chrome, GTX 1650): rati's head by its atlas name is bigAtlas\nanimation 1426 (refused by the base: \"has no sheet id ... a piece\"), drawn now on WebGL and WebGPU, lit and unlit\n(D:/tmp/films/spriteids/head/rati-*); with ?variety=70 m35's head is animation 115 862, stored as sheet \"m35\" (id 70),\nstate 1751, drawn on WebGL lit and WebGPU unlit (head/v70-*).\n\n**Speed.** Kernels, kernelAb against 7f6bf359 (this tree's benches, same checksums on both sides):\n- emit (preRenderEmitWasm): 12 rounds, ratio 0.985 (9 of 12 lower, spread 0.92-1.06); A/A of 8 rounds 1.023 (0.97-1.10):\n  inside this machine's A/A. A1 alone had read 0.992 over 14 pairs.\n- sun scan (sunFrames --path scan): 0.948, 8 of 8 lower (0.91-0.97); commit by commit 0.986 (4644b06a) and 0.995\n  (412313ca), each inside its spread.\n- lamp frames (lampFrames --path wasm): 0.923, 8 of 8 lower (0.88-0.95). 4644b06a 0.978 (5 of 6); 412313ca 0.920 (6 of 6,\n  0.916-0.933). The two builds of lamp_frames differ by one shift, one constant and one tee: the cost is the bytes, the two\n  id columns doubled in a loop that reads eight columns at random entities (38 000 casters: about 380 -> 456 KB); with\n  3 000 casters it is 0.965 (4 of 6). Inherent to the u16 columns.\nIn Predator: emit_rows' 63 ms/s (R-0963) × 1.5 % is about 16 us a frame; decision 1's sun scan (18 us) and lamp frames\n(8 us) × their moves about 1 and 0.6 us: under 20 us of pre-render's 1.64-1.68 ms STEP_MS - WAIT_MS, about 1 %, inside\nthe sitting's noise. Predator sitting, runPredatorAbab --vs 7f6bf359 --hyp-rev e417fc34 --pool --pairs 4 --src,\nSTEP_MS - WAIT_MS: GTX 1650 (installed Chrome) preRender 1.681 -> 1.637 ms, renderer 1.176 -> 1.126, physics 1.802 ->\n1.837, spatial 2.871 -> 2.783, logic 0.905 -> 0.950; Radeon (Playwright Chromium) preRender 1.659 -> 1.684, renderer 1.250\n-> 1.075, physics 2.214 -> 1.789, spatial 3.034 -> 2.893, logic 1.022 -> 0.985. Every worker under the 6 ms floor (not\njudged), load keys within 1.2 %, no worker 3 % worse on both GPUs: no regression a sitting sees.\n\n**Verdict:** kept (the owner's decision; a hygiene and capacity change with no visible cost). Limits found and their fate:\nONE_PATH_REVIEW.md \"Decision 2, first half\".",
+      "commits": [
+        "7655023c",
+        "6d0f2872",
+        "4644b06a",
+        "412313ca",
+        "f6b64d81",
+        "e417fc34",
+        "152711f3"
+      ]
     }
   ],
   "leads": [
