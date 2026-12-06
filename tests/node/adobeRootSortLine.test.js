@@ -33,11 +33,11 @@ async function setup() {
   pre._renderableY = new Float32Array(8);
   pre._renderableType = new Uint8Array(8);
   pre._renderableIndex = new Int32Array(8);
-  pre._renderablePx = new Float32Array(8);
-  pre._renderablePy = new Float32Array(8);
-  pre._renderableRotC = new Float32Array(8);
-  pre._renderableRotS = new Float32Array(8);
-  // As update() does before the collect (E-98d): no queue bound here, so poses go to the stash.
+  pre.renderQueueX = new Float32Array(8);
+  pre.renderQueueY = new Float32Array(8);
+  pre.renderQueueRotC = new Float32Array(8);
+  pre.renderQueueRotS = new Float32Array(8);
+  // As update() does before the collect (E-98d, N-501): the poses go to the queue's own columns.
   pre._frameAdobeEntities = null;
   pre._bindCollectPoses();
   pre.entityLastTextureId = new Uint32Array(N).fill(0xffffff);
@@ -86,8 +86,8 @@ test('without Y-sort a sprite computes no sort line and resolves no frame', asyn
   pre._renderableCount = 0;
   pre._writeRenderable(0, 2, 0);
   assert.equal(resolves(), 0);
-  assert.equal(pre._renderablePx[0], 7, 'the pose is still stashed for the emit');
-  assert.equal(pre._renderablePy[0], 50);
+  assert.equal(pre.renderQueueX[0], 7, 'the pose is still collected for the emit');
+  assert.equal(pre.renderQueueY[0], 50);
   assert.equal(pre._renderableType[0], 0);
 
   pre._entitySortY = true;

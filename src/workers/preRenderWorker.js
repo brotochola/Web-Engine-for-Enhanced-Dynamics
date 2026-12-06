@@ -1157,14 +1157,9 @@ class PreRenderWorker extends AbstractWorker {
         this._renderableY = null;
         this._renderableType = null;
         this._renderableIndex = null;
-        // Pose stash (types 0/2/6): filled at collect, consumed at emit — avoid double _displayPose
-        this._renderablePx = null;
-        this._renderablePy = null;
-        this._renderableRotC = null;
-        this._renderableRotS = null;
-        // E-98d. Where this frame's collect writes poses: the stash above, or the main queue's own
-        // x, y, rotC, rotS columns when the frame has no piece root, queue row i being collector row i.
-        // Then the persist frame has no pose copy left to do.
+        // E-98d, N-501. Where the collect writes poses: the main queue's own x, y, rotC, rotS columns, collector row i
+        // at queue row i, which the emit reads (a held piece root's later rows move up, each read before it is
+        // overwritten). Then the persist frame has no pose copy left to do.
         this._collectPx = EMPTY_F32;
         this._collectPy = EMPTY_F32;
         this._collectRotC = EMPTY_F32;
@@ -1662,14 +1657,6 @@ class PreRenderWorker extends AbstractWorker {
             // W4b: the sprite collect runs only in preRenderCollect.wasm, on Transform, its pose and Collider in the
             // memory (the scene lays them out whenever the emit reads sprites or glows).
             this._collectWasm = collectBound;
-            // W27: the pose stash in the memory too for the frames with piece roots (the collect writes the poses
-            // there on a frame with one, _bindCollectPoses).
-            const stashIn = emitLayout !== null && emitLayout.persistRows === maxItems && emitLayout.stashXByte >= 0;
-            const stash = (byte) => (stashIn ? new Float32Array(emitBuffer, byte, maxItems) : new Float32Array(maxItems));
-            this._renderablePx = stash(emitLayout?.stashXByte);
-            this._renderablePy = stash(emitLayout?.stashYByte);
-            this._renderableRotC = stash(emitLayout?.stashRotCByte);
-            this._renderableRotS = stash(emitLayout?.stashRotSByte);
             // W4c: in the memory, where the emit kernel's persist path reads them.
             const persistRows = emitLayout && emitLayout.persistRows === maxItems ? maxItems : 0;
             const persistView = (Type, byte, b) => (persistRows
@@ -3148,20 +3135,16 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * E-98d. Poses straight into the queue's pose columns only in a frame without piece roots (Adobe's or, DX-GPUANIM
-     * phase 5, the .lpc characters'): without one the emit writes queue row i from collector row i. (A root was the
-     * only row the emit expanded into several, over the poses of the rows after it; DX-ONEPATH: a root is one row or
-     * none now, so rows only move up, and the stash could go for these frames too.)
+     * E-98d, N-501. Poses straight into the queue's pose columns, in every frame: the emit writes queue row w from
+     * collector row i with w <= i (DX-ONEPATH: a piece root is one row or none, so rows only move up), reading row i's
+     * pose before any later row can write over it. (A frame with roots used a stash apart while the emit expanded a root
+     * into its layers, over the poses of the rows after it.)
      */
     _bindCollectPoses() {
-        const adobe = this._frameAdobeEntities;
-        const lpc = this._frameLpcEntities;
-        const inQueue = (adobe === null || adobe.length === 0) && (lpc === null || lpc.length === 0)
-            && this._renderablePx !== null && this.renderQueueX.length >= this._renderablePx.length;
-        this._collectPx = inQueue ? this.renderQueueX : (this._renderablePx || EMPTY_F32);
-        this._collectPy = inQueue ? this.renderQueueY : (this._renderablePy || EMPTY_F32);
-        this._collectRotC = inQueue ? this.renderQueueRotC : (this._renderableRotC || EMPTY_F32);
-        this._collectRotS = inQueue ? this.renderQueueRotS : (this._renderableRotS || EMPTY_F32);
+        this._collectPx = this.renderQueueX;
+        this._collectPy = this.renderQueueY;
+        this._collectRotC = this.renderQueueRotC;
+        this._collectRotS = this.renderQueueRotS;
     }
 
     /**

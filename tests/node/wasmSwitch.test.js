@@ -106,7 +106,7 @@ test('SpriteRenderer and the emit state are in the render-queue memory (the emit
   assert.notEqual(on.buffers.componentData.Transform, rqm.buffer);
 });
 
-test('AdobeAnimComponent, the pose stash and the Adobe tables are in the render-queue memory (W27, no switch)', () => {
+test('AdobeAnimComponent and the Adobe tables are in the render-queue memory (W27, no switch)', () => {
   assert.equal(Object.hasOwn(WASM_DEFAULTS, 'preRenderEmitAdobe'), false);
 
   const on = buildScene({}, null, {}, [AdobeAnimComponent]);
@@ -117,10 +117,9 @@ test('AdobeAnimComponent, the pose stash and the Adobe tables are in the render-
   assert.equal(on.buffers.componentDataByte.AdobeAnimComponent, e.adobeAnimByte);
   assert.equal(AdobeAnimComponent.active.buffer, rqm.buffer, 'the main thread binds it there');
   assert.equal(AdobeAnimComponent.active.byteOffset, e.adobeAnimByte);
-  for (const k of ['stashXByte', 'stashYByte', 'stashRotCByte', 'stashRotSByte', 'adobeAssetsByte']) {
-    assert.ok(e[k] > 0 && e[k] % 64 === 0, `${k} on a line`);
-  }
-  assert.equal(e.stashYByte - e.stashXByte, 100 * 4 + 48, 'a stash row per queue row, from a line');
+  assert.ok(e.adobeAssetsByte > 0 && e.adobeAssetsByte % 64 === 0, 'adobeAssetsByte on a line');
+  // N-501: no pose stash; the collect writes the poses into the queue's own columns in every frame.
+  assert.equal(e.stashXByte, undefined);
   // The tables are sized from the assets compiled at load (adobeTablesFit.test.js): none here, the directory alone.
   assert.equal(e.adobeAssetsBytes, EMIT_ADOBE_MAX_ASSETS * EMIT_ADOBE_ASSET_BYTES, 'the directory, and no tables for no assets');
 

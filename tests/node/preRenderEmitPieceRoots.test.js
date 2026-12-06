@@ -153,9 +153,9 @@ async function boot({ casters = false } = {}) {
   SpriteRenderer.scaleY[SPRITE] = 1;
   SpriteRenderer.alpha[SPRITE] = 1;
 
-  const pose = {
-    x: worker._renderablePx, y: worker._renderablePy, rc: worker._renderableRotC, rs: worker._renderableRotS,
-  };
+  // The collect writes each row's pose into the queue's own columns (N-501), which the emit reads; `pose` keeps a copy
+  // of what it wrote, by collector row, for the checks.
+  const pose = { x: new Float32Array(MAX), y: new Float32Array(MAX), rc: new Float32Array(MAX), rs: new Float32Array(MAX) };
 
   /**
    * One emit of the main queue as queue frame `frame`, Pixi having drawn `since`: the rows' collector entries are
@@ -170,10 +170,15 @@ async function boot({ casters = false } = {}) {
       pose.y[i] = 200 + entity * 7.5;
       pose.rc[i] = Math.cos(entity * 0.3);
       pose.rs[i] = Math.sin(entity * 0.3);
+      worker.renderQueueX[i] = pose.x[i];
+      worker.renderQueueY[i] = pose.y[i];
+      worker.renderQueueRotC[i] = pose.rc[i];
+      worker.renderQueueRotS[i] = pose.rs[i];
     });
     // The table takes the roots only with the queue columns' own length; the capacity goes to the kernel alone.
     const source = worker._fillEmitSource(entities.length, MAX, worker._renderableY, worker._renderableType,
-      worker._renderableIndex, pose.x, pose.y, pose.rc, pose.rs, true, false, false);
+      worker._renderableIndex, worker.renderQueueX, worker.renderQueueY, worker.renderQueueRotC, worker.renderQueueRotS,
+      true, false, false);
     const b = worker._emitWasm;
     setEmitKeyFrames(b, frame, since);
     assert.ok(worker._writeEmitTable(source, 0), 'the kernel takes the columns');
@@ -417,7 +422,7 @@ test('a root back after its entity drew a sprite too (no row then) is marked in 
 });
 
 test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIECES), every row asked for or not', async () => {
-  const { worker: w, pose } = await boot();
+  const { worker: w } = await boot();
   assert.equal(w._keyedFrames, true, 'keyed frames');
   const H = w._keyedHeader;
   const entities = ROOTS.map((r) => r.entity);
@@ -426,13 +431,13 @@ test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIE
       w._renderableType[i] = 6;
       w._renderableIndex[i] = entity;
       w._renderableY[i] = 0;
-      pose.x[i] = 100 + entity;
-      pose.y[i] = 200 + entity;
-      pose.rc[i] = 1;
-      pose.rs[i] = 0;
+      w.renderQueueX[i] = 100 + entity;
+      w.renderQueueY[i] = 200 + entity;
+      w.renderQueueRotC[i] = 1;
+      w.renderQueueRotS[i] = 0;
     });
     const source = w._fillEmitSource(entities.length, MAX, w._renderableY, w._renderableType, w._renderableIndex,
-      pose.x, pose.y, pose.rc, pose.rs, true, false, false);
+      w.renderQueueX, w.renderQueueY, w.renderQueueRotC, w.renderQueueRotS, true, false, false);
     const rows = w.emitSpriteQueue(16, source);
     return { rows, roots: H[PIXI_KEYED_HEADER.ROOTS0 + w._queueBuf], gpu: w._emitWasm.gpuPieces };
   };
@@ -477,7 +482,7 @@ test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIE
 // until both are said, its roots are held back (no row), never expanded on the CPU; before the batch is made (FORM 0) as
 // well (the CPU expansion is gone). Held for 120 frames in a row is said once.
 test("step 2: a by-row batch's roots are held back until Pixi says its clips and keyed casters, never expanded", async () => {
-  const { worker: w, pose } = await boot();
+  const { worker: w } = await boot();
   const H = w._keyedHeader;
   const entities = [ROOTS[0].entity, SPRITE, ROOTS[1].entity, ROOTS[2].entity];
   const run = () => {
@@ -485,13 +490,13 @@ test("step 2: a by-row batch's roots are held back until Pixi says its clips and
       w._renderableType[i] = entity === SPRITE ? 0 : 6;
       w._renderableIndex[i] = entity;
       w._renderableY[i] = 0;
-      pose.x[i] = 100 + entity;
-      pose.y[i] = 200 + entity;
-      pose.rc[i] = 1;
-      pose.rs[i] = 0;
+      w.renderQueueX[i] = 100 + entity;
+      w.renderQueueY[i] = 200 + entity;
+      w.renderQueueRotC[i] = 1;
+      w.renderQueueRotS[i] = 0;
     });
     const source = w._fillEmitSource(entities.length, MAX, w._renderableY, w._renderableType, w._renderableIndex,
-      pose.x, pose.y, pose.rc, pose.rs, true, false, false);
+      w.renderQueueX, w.renderQueueY, w.renderQueueRotC, w.renderQueueRotS, true, false, false);
     const rows = w.emitSpriteQueue(16, source);
     return { rows, roots: H[PIXI_KEYED_HEADER.ROOTS0 + w._queueBuf], gpu: w._emitWasm.gpuPieces };
   };

@@ -3,7 +3,7 @@
  * Kernel (W27, DX-GPUANIM phase 6): pre-render's emit of Adobe Animate characters, the shipped
  * PreRenderWorker.emitSpriteQueue on a real worker with preRenderEmit.wasm bound, on the Adobe Animate demo at its
  * minimum zoom: 10 000 characters of willian's Argen1_Piel2 clip on screen, every one a type-6 row of the collector,
- * poses in the stash, Y-sorted, in the scene's render-queue memory (createRenderQueueMemory with the emit's Adobe and
+ * poses in the queue's own columns (N-501), Y-sorted, in the scene's render-queue memory (createRenderQueueMemory with the emit's Adobe and
  * keyed regions, as sceneSharedBuffers lays it out).
  *
  *   emit     emitSpriteQueue as buildRenderQueue calls it (the persist check misses on the first root): each root one
@@ -132,7 +132,6 @@ export async function setupAdobeEmit(seed = 0xad0be) {
   });
   bindPoseColumns(ENTITIES);
   if (AdobeAnimComponent.active.buffer !== m.buffer) throw new Error('AdobeAnimComponent is not in the memory');
-  if (worker._renderablePx.buffer !== m.buffer) throw new Error('the pose stash is not in the memory');
   const bound = worker._emitWasm;
   if (!bound) throw new Error('the worker did not bind preRenderEmit.wasm');
   if (!worker._keyedFrames || !(e.rootKeyedByte >= 0)) throw new Error('the memory has no keyed regions for the roots');
@@ -171,20 +170,20 @@ export async function setupAdobeEmit(seed = 0xad0be) {
     a.tint[i] = 0xffffff;
     a.renderVisible[i] = 1;
     AdobeAnimComponent.applyClipBounds(i);
-    // On screen, posed by their (fixed-rotation) bodies: the collect's stash, then its Y-sort key.
+    // On screen, posed by their (fixed-rotation) bodies: the collect's poses in the queue's columns, then its Y-sort key.
     pose[0] = WORLD_W * 0.5 + (i % cols) * 50 + (rng() - 0.5) * 4;
     pose[1] = WORLD_H * 0.5 + Math.floor(i / cols) * 50 + (rng() - 0.5) * 4;
     cType[i] = 6;
     cIndex[i] = i;
-    worker._renderablePx[i] = pose[0];
-    worker._renderablePy[i] = pose[1];
-    worker._renderableRotC[i] = 1;
-    worker._renderableRotS[i] = 0;
+    worker.renderQueueX[i] = pose[0];
+    worker.renderQueueY[i] = pose[1];
+    worker.renderQueueRotC[i] = 1;
+    worker.renderQueueRotS[i] = 0;
     worker._storeEntitySortY(6, i, pose, cY, i);
   }
   worker._frameAdobeEntities = ids;
   const source = (rows = CHARACTERS) => worker._fillEmitSource(rows, MAX_ITEMS, cY, cType, cIndex,
-    worker._renderablePx, worker._renderablePy, worker._renderableRotC, worker._renderableRotS, true, true, true);
+    worker.renderQueueX, worker.renderQueueY, worker.renderQueueRotC, worker.renderQueueRotS, true, true, true);
 
   const emit = (rows = CHARACTERS) => worker.emitSpriteQueue(DT, source(rows));
   // The frame's clock time, DT on from the last (the stamp pre-render's update takes).

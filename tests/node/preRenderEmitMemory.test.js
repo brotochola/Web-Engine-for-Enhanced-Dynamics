@@ -86,7 +86,7 @@ test('an emit layout for another entity count stops pre-render (the emit has not
   await assert.rejects(boot(m), /no emit regions/);
 });
 
-test('with the Adobe regions (W27) the pose stash is in the memory too, where the emit kernel reads it', async () => {
+test('with the Adobe regions (W27) a frame with piece roots collects its poses into the queue itself (N-501)', async () => {
   const caps = gpuQueueCaps(MAX, { enabled: false });
   const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), {
     entities: N,
@@ -97,20 +97,13 @@ test('with the Adobe regions (W27) the pose stash is in the memory too, where th
     decorationBytes: 0,
     adobe: { animBytes: AdobeAnimComponent.getBufferSize(N), tableBytes: 65536 },
   });
-  const e = m.layout.emit;
+  assert.equal(m.layout.emit.stashXByte, undefined, 'no pose stash in the memory');
   const worker = await boot(m);
-  for (const [name, view, byte] of [
-    ['stash x', worker._renderablePx, e.stashXByte],
-    ['stash y', worker._renderablePy, e.stashYByte],
-    ['stash rotC', worker._renderableRotC, e.stashRotCByte],
-    ['stash rotS', worker._renderableRotS, e.stashRotSByte],
-  ]) {
-    assert.equal(view.buffer, m.buffer, `${name} in the memory`);
-    assert.equal(view.byteOffset, byte, `${name} at its region`);
-    assert.equal(view.length, MAX);
-  }
-  // Without them the stash is pre-render's own.
-  const plain = await boot(emitMemory(N));
-  assert.notEqual(plain._renderablePx.buffer, m.buffer);
-  assert.ok(!(plain._renderablePx.buffer instanceof SharedArrayBuffer));
+  worker._frameAdobeEntities = new Uint16Array([0, 1]);
+  worker._bindCollectPoses();
+  assert.equal(worker._collectPx, worker.renderQueueX);
+  assert.equal(worker._collectPy, worker.renderQueueY);
+  assert.equal(worker._collectRotC, worker.renderQueueRotC);
+  assert.equal(worker._collectRotS, worker.renderQueueRotS);
+  assert.equal(worker._collectPx.buffer, m.buffer, 'in the memory, where the emit kernel reads it');
 });
