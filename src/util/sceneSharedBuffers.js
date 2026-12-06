@@ -949,6 +949,11 @@ function emitBlocks(scene) {
     // E-372: DirectionalSprite's columns, where pre-render's keyed caster scan reads them for the sun's frames (with the
     // frames' tables: renderQueueMemory.js withSunFrameRegions).
     directionalBytes: pools.DirectionalSprite?.ComponentClass ? DirectionalSprite.getBufferSize(n) : 0,
+    // DX-ONEPATH decision 1: the region's light table, a light for each the stamp goes through, and the words the scene's
+    // direction tables take in its pool (Scene._keyedSunPoolWords: -1 until the atlas is in, the pool then a block of its
+    // own in Box2D's memory).
+    keyedSunLights: Math.max(0, config.lighting?.maxShadowCastingLights | 0),
+    keyedSunPoolWords: scene._keyedSunPoolWords >= 0 ? scene._keyedSunPoolWords | 0 : -1,
     // DX-ONEPATH item 4: the caster ways pre-render's keyed caster scan holds by entity (renderQueueMemory.js
     // withCasterWaysRegion), in a keyed scene whose sun and lamps cast ShadowCaster's rows.
     casterWays: pixiKeyed && pools.ShadowCaster?.ComponentClass && config.lighting?.enabled && config.lighting?.shadows ? n : 0,

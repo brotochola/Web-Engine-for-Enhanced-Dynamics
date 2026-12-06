@@ -85,7 +85,7 @@ import {
 } from '../util/sceneSharedBuffers.js';
 import { assertSceneLoadLimits } from '../util/sceneLoadLimits.js';
 import { bindEntityIdWidth, resolveEntityIdWidth, declaredEntityCount, EntityIdArray } from '../util/entityIdWidth.js';
-import { bootSceneWorkers, createSceneWorkers, reserveBox2dBlock } from '../util/sceneWorkerBootstrap.js';
+import { bootSceneWorkers, createSceneWorkers, keyedSunPoolBeforeMemory, reserveBox2dBlock } from '../util/sceneWorkerBootstrap.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
 import { loadSceneFiles } from '../util/sceneFiles.js';
 import {
@@ -278,8 +278,18 @@ class Scene {
     // Merge static config with any runtime config
     this.config = { ...this.constructor.config };
     this.imageUrls = { ...this.constructor.assets };
-    /** The Adobe Animate assets init fetched and compiled (prepareAdobeAnimateAssets), until preloadAssets takes them. */
+    /**
+     * The Adobe Animate assets init fetched and compiled (prepareAdobeAnimateAssets), until the shared buffers that size
+     * their tables are made and the workers' init takes them.
+     */
     this._preparedAdobeAssets = null;
+    /** Whether the assets are installed (sceneWorkerBootstrap.js installSceneAssets: once a load). */
+    this._assetsInstalled = false;
+    /**
+     * DX-ONEPATH decision 1: the words the scene's direction tables take in pre-render's sun frames' pool, -1 until the
+     * atlas is in (sceneWorkerBootstrap.js keyedSunPoolBeforeMemory, for a render-queue memory of the engine's own).
+     */
+    this._keyedSunPoolWords = -1;
     /** The renderer's GPU limits (gpuLimits.js), asked in init only for a scene that needs more than the portable ones; null: not asked. */
     this.gpuLimits = null;
     /** SST-4: the asset loads init started at its top (_startAssetLoads), until preloadAssets takes them; null else. */
@@ -1256,11 +1266,17 @@ class Scene {
     this.gpuLimits = await gpuLimitsForScene(this.config, { rows: staticsRowsNeeded(this), lights: lightsWanted(this) });
     resolveMaxLights(this);
 
+    // DX-ONEPATH decision 1: a render-queue memory of the engine's own is laid out with the sun frames' pool, sized from
+    // the atlas's direction tables: without physics the assets are installed first (in Box2D's block the pool comes
+    // once they are, a block of its own: createSceneWorkers).
+    if (!this._physicsEnabled) await keyedSunPoolBeforeMemory(this);
     // Phase 4: with physics, the physics worker starts here and reserves a block of Box2D's memory, so the
     // render-queue regions the shared buffers make are laid in it. Its size needs the entity count (the classes the
     // constructor registered, not the scripts above) and the Adobe assets' pieces.
     await reserveBox2dBlock(this);
     loadMark('box2d block');
+    // With physics and no block from it, the render-queue memory is the engine's own too.
+    if (this._physicsEnabled && this.box2dBlock === null) await keyedSunPoolBeforeMemory(this);
 
     this._warnSmallWorld();
 
@@ -2048,7 +2064,6 @@ class Scene {
       loads = this._startAssetLoads(imageUrls, audioManifest, adobePrepare, Promise.resolve());
     }
     const { atlas, audioNames, preparedAdobeAssets } = await loads;
-    this._preparedAdobeAssets = null;
     this._installBigAtlas(atlas, preparedAdobeAssets.compiledAssets);
     this.loadedAudioNames = audioNames;
   }

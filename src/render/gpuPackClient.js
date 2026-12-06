@@ -28,23 +28,22 @@ const OPTIONAL_COLUMNS = new Set(['animStart', 'animWord', 'pieces']);
 /**
  * E-372: the sun frames' region (renderQueueMemory.js `keyedSun`), where the keyed caster scan reads what it needs to
  * write each keyed caster row's sun frame: a block of KEYED_SUN_BLOCK_WORDS u32, the sheet table (a descriptor of
- * KEYED_SUN_SHEET_WORDS u32 a sheet id), the list of the rows the scan leaves to the JS (KEYED_SUN_LIST_CAP pairs:
- * keyed row, entity) and the pool the descriptors' frames are copied into (i32; DX-ONEPATH 4b: and each table's angles
- * and doubles).
+ * KEYED_SUN_SHEET_WORDS u32 a sheet id) and the list of the rows the scan leaves to the JS (KEYED_SUN_LIST_CAP pairs:
+ * keyed row, entity). The pool the descriptors' frames are copied into (i32; DX-ONEPATH 4b: and each table's angles and
+ * doubles) has no cap (the owner's decision 1 of 2026-12-06): it holds the words the scene's direction tables take
+ * (keyedSunPoolWords), at the region's end or, in Box2D's block, in a block of its own.
  */
 export const KEYED_SUN_BLOCK_WORDS = 32;
 export const KEYED_SUN_SHEETS = 256;
 export const KEYED_SUN_SHEET_WORDS = 16;
 export const KEYED_SUN_LIST_CAP = 8192;
-export const KEYED_SUN_POOL_WORDS = 65536;
 /**
- * E-393: past the pool, the lamps' frames' block (LAMP_FRAMES_BLOCK_WORDS u32, gpuPack.c LF_*), the quarter turns' table
- * (LAMP_QUARTER_DOUBLES f64: preRenderWorker.js QUARTER_C then QUARTER_S) and the light table (LAMP_FRAMES_LIGHTS lights
- * of LAMP_LIGHT_DOUBLES f64: x, y, the light's entity, 1 for a light and 0 for none).
+ * E-393: past the list, the lamps' frames' block (LAMP_FRAMES_BLOCK_WORDS u32, gpuPack.c LF_*), the quarter turns' table
+ * (LAMP_QUARTER_DOUBLES f64: preRenderWorker.js QUARTER_C then QUARTER_S) and the light table (lighting's
+ * maxShadowCastingLights lights of LAMP_LIGHT_DOUBLES f64: x, y, the light's entity, 1 for a light and 0 for none).
  */
 export const LAMP_FRAMES_BLOCK_WORDS = 32;
 export const LAMP_QUARTER_DOUBLES = 8;
-export const LAMP_FRAMES_LIGHTS = 1024;
 export const LAMP_LIGHT_DOUBLES = 4;
 
 /**
@@ -98,27 +97,38 @@ export function casterWaysViews(buffer, byte, entities) {
   };
 }
 
-/** E-372: the sun frames' region's bytes (E-393: with the lamps' block and light table). */
-export function keyedSunRegionBytes() {
-  const tables = KEYED_SUN_BLOCK_WORDS + KEYED_SUN_SHEETS * KEYED_SUN_SHEET_WORDS;
-  return (tables + 2 * KEYED_SUN_LIST_CAP + KEYED_SUN_POOL_WORDS + LAMP_FRAMES_BLOCK_WORDS) * 4
-    + (LAMP_QUARTER_DOUBLES + LAMP_FRAMES_LIGHTS * LAMP_LIGHT_DOUBLES) * 8;
+/**
+ * E-372: the sun frames' region's bytes (E-393: with the lamps' block and a light table of `lights` lights); with
+ * `poolWords` (DX-ONEPATH decision 1, 0 for none), the pool at its end. Each part's byte a multiple of 8 from the
+ * region's.
+ */
+export function keyedSunRegionBytes(lights, poolWords = 0) {
+  const words = KEYED_SUN_BLOCK_WORDS + KEYED_SUN_SHEETS * KEYED_SUN_SHEET_WORDS + 2 * KEYED_SUN_LIST_CAP
+    + LAMP_FRAMES_BLOCK_WORDS;
+  const L = lights > 0 ? lights | 0 : 0;
+  const P = poolWords > 0 ? poolWords | 0 : 0;
+  return words * 4 + (LAMP_QUARTER_DOUBLES + L * LAMP_LIGHT_DOUBLES) * 8 + P * 4;
 }
 
 /**
  * E-372: views of the sun frames' region at `byte` (null for none, 0 or less), and what its sheet table holds:
  * preRenderWorker.js syncKeyedSunTables writes it (`tables`, and by sheet id the frames it copied and their turn).
- * E-393: the lamps' block, quarter turns' table and light table past the pool (lamp_frames lists its rows in `list`, a
- * row a word).
+ * E-393: the lamps' block, quarter turns' table and a light table of `lights` lights past the list (lamp_frames lists
+ * its rows in `list`, a row a word). DX-ONEPATH decision 1: the pool of `poolWords` words at `poolByte`, the region's
+ * end or a block of its own (keyedSunRegionBytes, renderQueueMemory.js).
  * @param {ArrayBufferLike} buffer
  * @param {number} byte
+ * @param {number} lights
+ * @param {number} poolByte
+ * @param {number} poolWords
  */
-export function keyedSunViews(buffer, byte) {
+export function keyedSunViews(buffer, byte, lights, poolByte, poolWords) {
   if (!(byte > 0)) return null;
+  const L = lights > 0 ? lights | 0 : 0;
+  const P = poolWords > 0 ? poolWords | 0 : 0;
   const sheetsByte = byte + KEYED_SUN_BLOCK_WORDS * 4;
   const listByte = sheetsByte + KEYED_SUN_SHEETS * KEYED_SUN_SHEET_WORDS * 4;
-  const poolByte = listByte + 2 * KEYED_SUN_LIST_CAP * 4;
-  const lampByte = poolByte + KEYED_SUN_POOL_WORDS * 4;
+  const lampByte = listByte + 2 * KEYED_SUN_LIST_CAP * 4;
   const quarterByte = lampByte + LAMP_FRAMES_BLOCK_WORDS * 4;
   const lightsByte = quarterByte + LAMP_QUARTER_DOUBLES * 8;
   return {
@@ -129,19 +139,97 @@ export function keyedSunViews(buffer, byte) {
     list: new Uint32Array(buffer, listByte, 2 * KEYED_SUN_LIST_CAP),
     listByte,
     listCap: KEYED_SUN_LIST_CAP,
-    pool: new Int32Array(buffer, poolByte, KEYED_SUN_POOL_WORDS),
-    poolByte,
+    pool: new Int32Array(buffer, P > 0 ? poolByte : 0, P),
+    poolByte: P > 0 ? poolByte : 0,
     lampBlock: new Uint32Array(buffer, lampByte, LAMP_FRAMES_BLOCK_WORDS),
     lampByte,
     quarter: new Float64Array(buffer, quarterByte, LAMP_QUARTER_DOUBLES),
     quarterByte,
-    lights: new Float64Array(buffer, lightsByte, LAMP_FRAMES_LIGHTS * LAMP_LIGHT_DOUBLES),
+    lights: new Float64Array(buffer, lightsByte, L * LAMP_LIGHT_DOUBLES),
     lightsByte,
+    lightCap: L,
     tables: null,
     frameOf: new Array(KEYED_SUN_SHEETS).fill(null),
     frameAt: new Array(KEYED_SUN_SHEETS).fill(null),
     frameShift: new Int32Array(KEYED_SUN_SHEETS).fill(-2),
   };
+}
+
+/**
+ * DX-ONEPATH decision 1: keyedSunViews for createRenderQueueMemory's layout (keyedSunByte, keyedSunLights,
+ * keyedSunPoolByte and keyedSunPoolWords); null without a region. A pool the page never placed (its words -1) throws.
+ */
+function keyedSunLayoutViews(buffer, layout) {
+  const byte = layout.keyedSunByte | 0;
+  if (!(byte > 0)) return null;
+  const words = layout.keyedSunPoolWords;
+  if (!(words >= 0)) throw new Error('gpuPack: the sun frames\' region has no pool (renderQueueLayout.keyedSunPoolWords was never set)');
+  return keyedSunViews(buffer, byte, layout.keyedSunLights | 0, layout.keyedSunPoolByte | 0, words);
+}
+
+/**
+ * DX-ONEPATH (the owner's decision 1 of 2026-12-06): the words preRenderWorker.js syncKeyedSunTables lays in the pool for
+ * `tables` (by sheet id, the first KEYED_SUN_SHEETS; each one's count, groups, maxFrames, uniform and lampQuarter): the
+ * fixed-card axis codes, a word a direction; each table's frames by direction (twice when uniform), then on an even word
+ * its angles and four doubles; then, on an even word, each uniform table's border geometry for the lamps.
+ * @param {Array<{ count: number, groups: number, maxFrames: number, uniform: boolean, lampQuarter: number }|undefined>|null} tables
+ */
+export function keyedSunPoolWords(tables) {
+  if (!tables) return 0;
+  const n = tables.length < KEYED_SUN_SHEETS ? tables.length : KEYED_SUN_SHEETS;
+  let at = 0;
+  for (let s = 0; s < n; s++) {
+    const t = tables[s];
+    if (t !== undefined && t.count > 0) at += t.count;
+  }
+  for (let s = 0; s < n; s++) {
+    const t = tables[s];
+    if (t === undefined) continue;
+    const size = t.count * t.groups * t.maxFrames;
+    const frameWords = t.uniform ? 2 * size : size;
+    at += frameWords + ((at + frameWords) & 1) + 2 * (t.count + 4);
+  }
+  for (let s = 0; s < n; s++) {
+    const t = tables[s];
+    if (t !== undefined && t.lampQuarter > 0) at += (at & 1) + 2 * (4 + 2 * t.lampQuarter);
+  }
+  return at;
+}
+
+/**
+ * DX-ONEPATH decision 1: what keyedSunPoolWords reads of each direction table, on the page, from the tables pre-render
+ * gets (Scene._installBigAtlas's, by sheet id) and the texture metadata's proxy map and frame counts, as
+ * preRenderWorker.js sunFrameTables, sunFrameSlotsOf and lampTurnGeometry work them out: the directions, the groups,
+ * uniform on the floor drawn, the frames axis (the most frames of a slot's animation, 1 at least) and the lamps' border
+ * quarter (castFramesParity.test.js holds the two to the same sizes).
+ * @param {Record<string, object>|null} byId
+ * @param {object|null|undefined} proxy proxyToGlobalAnim
+ * @param {ArrayLike<number>|null|undefined} counts animationFrameCount
+ */
+export function keyedSunTableSizes(byId, proxy, counts) {
+  if (!byId) return null;
+  const out = [];
+  for (const [id, src] of Object.entries(byId)) {
+    if (!src || !(src.count > 0)) continue;
+    const floor = src.floor || src;
+    const count = src.count;
+    const uniform = floor.uniform === true;
+    const map = proxy ? proxy[id | 0] : undefined;
+    const anim = Uint8Array.from(src.anim);
+    let most = 1;
+    for (let s = 0; s < anim.length; s++) {
+      const global = map ? map[anim[s]] : undefined;
+      if (global === undefined) continue;
+      const c = counts[global] | 0;
+      if (c > most) most = c;
+    }
+    const floorRatio = src.floorRatio > 0 ? +src.floorRatio : 1;
+    const step = +src.step;
+    const quartered = floorRatio === 1 && uniform && count >= 4 && (count & 3) === 0
+      && Math.abs(step * count - 2 * Math.PI) < 1e-9;
+    out[id | 0] = { count, groups: src.groups.length, maxFrames: most, uniform, lampQuarter: quartered ? count >> 2 : 0 };
+  }
+  return out;
 }
 
 /**
@@ -206,8 +294,9 @@ export async function bindGpuPack(memory, layout) {
     indexByte: layout.indexByte,
     indexCap: layout.indexCap,
     particlesByte: layout.particlesByte,
-    // E-372: the sun frames' region (null: the keyed caster scan writes no frame).
-    keyedSun: keyedSunViews(memory.buffer, layout.keyedSunByte | 0),
+    // E-372: the sun frames' region (null: the keyed caster scan writes no frame); DX-ONEPATH decision 1: its light
+    // table and pool as the scene sized them.
+    keyedSun: keyedSunLayoutViews(memory.buffer, layout),
     // DX-ONEPATH item 4: the caster ways' region (null: the keyed caster scan works out no records).
     casterWays: casterWaysViews(memory.buffer, layout.casterWaysByte | 0, layout.casterWaysEntities | 0),
     // E-479: the frames' texels in the memory (opaqueKeyedRowsWasm's table), a view kept while its place does.
@@ -912,7 +1001,7 @@ function lampColumn(v, buffer, min, bytes) {
  * E-393: the lamps' frames of `stampN` keyed stamp rows (`rows`, GPU_KEYED_STAMP_FLOATS each) through the kernel
  * (gpuPack.c lamp_frames), as preRenderWorker.js applyKeyedLampFramesInto writes them, from the sun frames' region (its sheet table brought to
  * `cols`' tables by syncKeyedSunTables). `lightIdx` (u16) names each row's light in `lights`, whose first `lightCount` (at
- * most LAMP_FRAMES_LIGHTS) go into the light table (x, y, id; none for a missing one); `cols` holds the columns, as
+ * most the light table's lightCap: lighting's maxShadowCastingLights, DX-ONEPATH decision 1) go into the light table (x, y, id; none for a missing one); `cols` holds the columns, as
  * _applyLampFrames binds them: DirectionalSprite's `active`, `mode`, `dirs` (directionIndex) and `anims` (animation),
  * SpriteRenderer's `sheets` (spritesheetId), ShadowCaster's `orients` and `kinds` (lampKind) and the entities' `frames`
  * (null for none of the last three); DX-ONEPATH 4b: and DirectionalSprite's `aimX`, `aimY`, `facingFrom` and `facing`.
@@ -939,7 +1028,7 @@ export function lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, in
   if (!facingColumns(cols, buf, entities)) return -1;
   let m = lightCount | 0;
   if (m > lights.length) m = lights.length;
-  if (m > LAMP_FRAMES_LIGHTS) m = LAMP_FRAMES_LIGHTS;
+  if (m > region.lightCap) m = region.lightCap;
   if (m < 0) m = 0;
   const T = region.lights;
   for (let i = 0, at = 0; i < m; i++, at += LAMP_LIGHT_DOUBLES) {

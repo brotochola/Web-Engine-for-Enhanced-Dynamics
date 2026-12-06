@@ -22,6 +22,7 @@ import { box2dMemoryPages } from '../box2d/box2dMemory.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import { installDecalMemory } from './decalMemory.js';
 import { box2dBlockError, box2dBlockParts, box2dBlockPlan, requestBox2dBlock, standaloneBlock } from './box2dEngineBlock.js';
+import { keyedSunPoolWords, keyedSunTableSizes } from '../render/gpuPackClient.js';
 export { collectSceneWorkerScriptUrls } from './sceneScript.js';
 
 // One cache-bust token per page load: a hard refresh still picks up new worker
@@ -862,6 +863,86 @@ export async function reserveBox2dBlock(scene) {
 }
 
 /**
+ * The assets loaded and installed (Scene.preloadAssets: the atlas into the sprite registries, the sounds' names) and the
+ * texture metadata built, once: createSceneWorkers does it, or before the shared buffers keyedSunPoolBeforeMemory.
+ */
+export async function installSceneAssets(scene) {
+  if (scene._assetsInstalled) return;
+  scene._assetsInstalled = true;
+  // preloadAssets overlaps atlas ∥ audio ∥ tilemaps ∥ flowfields ∥ shaders (SST-4: started at the top of Scene.init,
+  // awaited and installed here)
+  await scene.preloadAssets(scene.imageUrls, scene.imageUrls.spritesheets || {}, scene.audioUrls);
+  loadMark('assets');
+  scene.textureMetadata = scene.buildTextureMetadata();
+}
+
+/**
+ * DX-ONEPATH decision 1: whether pre-render builds the scene's direction tables for the shadows (shadows on and
+ * ShadowCaster in the scene, as its init asks); without them the sun frames' pool holds nothing.
+ */
+function keyedSunTablesBuilt(scene) {
+  return Boolean(scene.config.lighting?.shadows && scene.componentPools?.ShadowCaster?.ComponentClass);
+}
+
+/**
+ * DX-ONEPATH (the owner's decision 1 of 2026-12-06): the words the scene's direction tables take in pre-render's sun
+ * frames' pool (gpuPackClient.js keyedSunPoolWords), from the tables pre-render gets and the texture metadata (the assets
+ * installed).
+ */
+export function sceneKeyedSunPoolWords(scene) {
+  if (!keyedSunTablesBuilt(scene)) return 0;
+  const md = scene.textureMetadata;
+  const sizes = keyedSunTableSizes(directionTablesById(scene.bigAtlasProxySheets), md?.proxyToGlobalAnim, md?.animationFrameCount);
+  return keyedSunPoolWords(sizes);
+}
+
+/**
+ * DX-ONEPATH decision 1: a render-queue memory of the engine's own (no physics, or none of Box2D's memory to give) is laid
+ * out with the sun frames' pool, so a scene that has the region (DirectionalSprite) installs its assets first and sizes the
+ * pool (Scene._keyedSunPoolWords; renderQueueMemory.js withSunFrameRegions): the memory then waits on the atlas, which
+ * nothing else it needs does. In Box2D's block the pool comes later instead (placeKeyedSunPool): the physics worker's
+ * memory is made before the atlas (a 40 % slower start, R-2243).
+ */
+export async function keyedSunPoolBeforeMemory(scene) {
+  if (scene._keyedSunPoolWords >= 0 || !scene.componentPools?.DirectionalSprite?.ComponentClass) return;
+  if (!keyedSunTablesBuilt(scene)) {
+    scene._keyedSunPoolWords = 0;
+    return;
+  }
+  await installSceneAssets(scene);
+  scene._keyedSunPoolWords = sceneKeyedSunPoolWords(scene);
+  loadMark('sun pool sized');
+}
+
+/**
+ * DX-ONEPATH decision 1: the sun frames' pool of a region laid in Box2D's block (its words unknown when the block was
+ * reserved): once the atlas is in, a block of Box2D's memory of its own, as many words as the scene's direction tables
+ * take, its place in the layout pre-render gets. Nothing for a region whose pool is laid in it, or without a region.
+ */
+export async function placeKeyedSunPool(scene) {
+  const layout = scene.renderQueueMemory?.layout;
+  if (!layout || !(layout.keyedSunByte > 0) || layout.keyedSunPoolWords >= 0) return;
+  const words = sceneKeyedSunPoolWords(scene);
+  if (words === 0) {
+    layout.keyedSunPoolWords = 0;
+    return;
+  }
+  const worker = scene.workers.physics;
+  const block = layout.inBox2dBlock && worker ? await requestBox2dBlock(worker, words * 4, 'keyedSunPool') : null;
+  if (worker?.__weedLoadMarks) {
+    scene._takeWorkerLoadMarks?.('physics', worker.__weedLoadMarks);
+    worker.__weedLoadMarks = null;
+  }
+  if (!block) {
+    throw new Error(`physics: Box2D's memory has no room for the sun frames' tables (${Math.ceil((words * 4) / 1024)} KB, the `
+      + 'direction tables of the scene\'s sheets): raise physics.wasmMemoryMB');
+  }
+  layout.keyedSunPoolByte = block.byte;
+  layout.keyedSunPoolWords = words;
+  loadMark('sun pool placed');
+}
+
+/**
  * SST-1: make the engine workers and post each its 'boot' (postBootMessages) at once, at the top of Scene.init: their
  * own start (modules, game scripts, kernels, the renderer's GPU) runs while the page loads the assets. Their messages
  * reach the scene from now on (an error in a boot shows). The physics worker keeps its own path (reserveBox2dBlock,
@@ -903,17 +984,15 @@ export async function createSceneWorkers(scene) {
   const { useInlineWorkers, cacheBust } = await workerMode();
   ensurePhysicsWorker(scene, useInlineWorkers, cacheBust);
 
-  const spritesheetConfigs = scene.imageUrls.spritesheets || {};
-  // preloadAssets overlaps atlas ∥ audio ∥ tilemaps ∥ flowfields ∥ shaders (SST-4: started at the top of Scene.init,
-  // awaited and installed here)
-  await scene.preloadAssets(scene.imageUrls, spritesheetConfigs, scene.audioUrls);
-  loadMark('assets');
+  await installSceneAssets(scene);
+  // The Adobe assets' tables are in the shared buffers (emitBlocks sized them): the prepared assets go.
+  scene._preparedAdobeAssets = null;
   // W26: the decal tiles in a memory of their own, with the stamp kernel's scratch and the decal textures, now
   // that the textures are loaded and before any worker binds the tiles.
   installDecalMemory(scene);
-
-  scene.textureMetadata = scene.buildTextureMetadata();
   injectLoadedShaderSources(scene);
+  // DX-ONEPATH decision 1: the sun frames' pool, in Box2D's block a block of its own now that the atlas is in.
+  await placeKeyedSunPool(scene);
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const scriptsToLoad = collectWorkerScriptsToLoad(scene, origin);

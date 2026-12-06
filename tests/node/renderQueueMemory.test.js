@@ -175,7 +175,8 @@ test('with DirectionalSprite in the emit spec, its block and the sun frames\' re
   const entities = 3000;
   const emit = { entities, spriteBytes: SpriteRenderer.getBufferSize(entities), casterBytes: 0, decorationBytes: 0 };
   const directionalBytes = DirectionalSprite.getBufferSize(entities);
-  const withDs = { ...emit, directionalBytes };
+  // DX-ONEPATH decision 1: a light table for the stamp's lights and the pool's words, known before the memory is made.
+  const withDs = { ...emit, directionalBytes, keyedSunLights: 20, keyedSunPoolWords: 5000 };
   const without = createRenderQueueMemory(MAX, queueBytes, gpuBytes, emit);
   const m = createRenderQueueMemory(MAX, queueBytes, gpuBytes, withDs);
   const L = m.layout;
@@ -183,7 +184,7 @@ test('with DirectionalSprite in the emit spec, its block and the sun frames\' re
   assert.equal(without.layout.emit.directionalSpriteByte, -1, 'no DirectionalSprite block');
   const same = (a, b, path) => {
     for (const [k, v] of Object.entries(a)) {
-      if (k === 'keyedSunByte' || k === 'directionalSpriteByte') continue;
+      if (k.startsWith('keyedSun') || k === 'directionalSpriteByte') continue;
       if (v && typeof v === 'object') same(v, b[k], `${path}.${k}`);
       else assert.equal(b[k], v, `${path}.${k} keeps its place`);
     }
@@ -191,7 +192,10 @@ test('with DirectionalSprite in the emit spec, its block and the sun frames\' re
   same(without.layout, L, 'layout');
   const at = L.emit.directionalSpriteByte;
   const sun = L.keyedSunByte;
-  const regionBytes = keyedSunRegionBytes();
+  const regionBytes = keyedSunRegionBytes(20, 5000);
+  assert.equal(L.keyedSunLights, 20);
+  assert.equal(L.keyedSunPoolWords, 5000);
+  assert.equal(L.keyedSunPoolByte, sun + keyedSunRegionBytes(20), 'the pool at the region\'s end');
   assert.ok(at >= renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, emit) && at % 64 === 0, `the block past the others (${at})`);
   assert.ok(sun >= at + directionalBytes && sun % 64 === 0, `the sun frames' region past the block (${sun})`);
   assert.ok(sun + regionBytes <= m.buffer.byteLength, 'the region fits');
@@ -218,6 +222,14 @@ test('with DirectionalSprite in the emit spec, its block and the sun frames\' re
   assert.ok(placed, 'placed in a block that holds it');
   assert.equal(placed.layout.emit.directionalSpriteByte, at + base);
   assert.equal(placed.layout.keyedSunByte, sun + base);
+  assert.equal(placed.layout.keyedSunPoolByte, sun + base + keyedSunRegionBytes(20));
+  // Its words unknown (-1: Box2D's block, before the atlas), the region without the pool, placed later.
+  const later = createRenderQueueMemory(MAX, queueBytes, gpuBytes, { ...withDs, keyedSunPoolWords: -1 });
+  assert.equal(later.layout.keyedSunPoolWords, -1);
+  assert.equal(later.layout.keyedSunPoolByte, -1);
+  const out = renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, withDs)
+    - renderQueueMemoryBytes(MAX, queueBytes, gpuBytes, { ...withDs, keyedSunPoolWords: -1 });
+  assert.ok(Math.abs(out - 5000 * 4) < 64, `the pool's words out of the region (${out} bytes, on a line)`);
 });
 
 test('with the stamp spec, the shadow stamp scratch and light table are regions apart from the rest', () => {

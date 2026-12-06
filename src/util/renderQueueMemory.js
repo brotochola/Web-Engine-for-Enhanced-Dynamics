@@ -32,7 +32,10 @@ export const GPU_PACK_TABLE_SLOTS = 4;
  * DirectionalSprite's block (Component.initializeArrays at the region's byte, in every worker and on the main thread, as
  * the emit's component blocks) and pre-render's sun frames' region (gpuPackClient.js keyedSunViews), where the keyed caster
  * scan reads the DirectionalSprite columns and the sun frames' tables. Laid past the others, whose places they leave as
- * they are, each on a line as layoutRegions lays them.
+ * they are, each on a line as layoutRegions lays them. DX-ONEPATH decision 1: the region's light table holds
+ * emit.keyedSunLights lights (lighting's maxShadowCastingLights) and, with emit.keyedSunPoolWords 0 or more (the words
+ * the scene's direction tables take, known before a memory of the engine's own is made), the pool at its end; -1: the
+ * pool goes in a block of Box2D's memory of its own once the atlas is in (sceneWorkerBootstrap.js placeKeyedSunPool).
  * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
  *   renderQueueMemoryRegions' layout (its bytes end on a line)
  */
@@ -41,7 +44,7 @@ function withSunFrameRegions(map, emit) {
   if (bytes <= 0) return map;
   const directionalByte = alignToLine(map.bytes);
   const sunByte = alignToLine(directionalByte + bytes);
-  const sunBytes = keyedSunRegionBytes();
+  const sunBytes = keyedSunRegionBytes(emit.keyedSunLights | 0, emit.keyedSunPoolWords | 0);
   const end = alignToLine(sunByte + sunBytes);
   return {
     regions: {
@@ -262,6 +265,12 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         pixiKeyExtraByte: keyed && r.pixiKeyExtra && r.pixiKeyExtra.bytes > 0 ? r.pixiKeyExtra.byte : -1,
         // E-372: pre-render's sun frames' region (gpuPackClient.js keyedSunViews), -1 without DirectionalSprite.
         keyedSunByte: r.keyedSun ? r.keyedSun.byte : -1,
+        // DX-ONEPATH decision 1: its light table's lights, and its pool: at the region's end when its words were known
+        // (keyedSunPoolWords 0 or more), else -1 and placed in a block of its own before the workers' init.
+        keyedSunLights: r.keyedSun ? emit.keyedSunLights | 0 : 0,
+        keyedSunPoolByte: r.keyedSun && emit.keyedSunPoolWords > 0
+          ? r.keyedSun.byte + keyedSunRegionBytes(emit.keyedSunLights | 0, 0) : -1,
+        keyedSunPoolWords: r.keyedSun ? (emit.keyedSunPoolWords >= 0 ? emit.keyedSunPoolWords | 0 : -1) : 0,
         // DX-ONEPATH item 4: pre-render's caster ways (gpuPackClient.js casterWaysViews) for that many entities; -1 and 0: none.
         casterWaysByte: r.casterWays && r.casterWays.bytes > 0 ? r.casterWays.byte : -1,
         casterWaysEntities: r.casterWays && r.casterWays.bytes > 0 ? emit.casterWays | 0 : 0,
