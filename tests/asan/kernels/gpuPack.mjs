@@ -127,6 +127,23 @@ function shuffledRows(session, r, n, name = 'indices') {
 }
 
 /**
+ * DX-ONEPATH decision 1: the sun frames' region's light table and pool, as a scene sizes them (the 1 024 lights and 65 536
+ * words the region held before), for a revision that sizes them (keyedSunPoolWords); an older one's own constants.
+ */
+const SUN_LIGHTS = 1024;
+const SUN_POOL = 65536;
+const sunLights = (C) => C.LAMP_FRAMES_LIGHTS ?? SUN_LIGHTS;
+const sunPoolWords = (C) => C.KEYED_SUN_POOL_WORDS ?? SUN_POOL;
+function sunRegionLayout(session, C) {
+  if (typeof C.keyedSunPoolWords !== 'function') return { keyedSunByte: session.malloc(C.keyedSunRegionBytes(), 'keyedSun') };
+  const byte = session.malloc(C.keyedSunRegionBytes(SUN_LIGHTS, SUN_POOL), 'keyedSun');
+  return {
+    keyedSunByte: byte, keyedSunLights: SUN_LIGHTS, keyedSunPoolByte: byte + C.keyedSunRegionBytes(SUN_LIGHTS),
+    keyedSunPoolWords: SUN_POOL,
+  };
+}
+
+/**
  * The client bound on the ASan module's memory: its column tables, index scratch (indexCap u32) and results (144 bytes,
  * the packResults region) each malloc'd; and the revision's sun frames' region when keyedSunByte is asked for. The shipped kernel's exports, and the ASan build's.
  */
@@ -139,7 +156,7 @@ async function bindPack(session, S, { rows, indexCap = rows, keyedSun = false, w
     indexCap,
     particlesByte: session.malloc(144, 'packResults'),
   };
-  if (keyedSun) layout.keyedSunByte = session.malloc(S.client.keyedSunRegionBytes(), 'keyedSun');
+  if (keyedSun) Object.assign(layout, sunRegionLayout(session, S.client));
   // DX-ONEPATH item 4: the casters' records' region for `ways` entities.
   if (ways > 0) {
     layout.casterWaysByte = session.malloc(S.client.casterWaysRegionBytes(ways), 'casterWays');
@@ -627,7 +644,7 @@ function separateRegion(session, C, listCap) {
   const block = session.alloc(Uint32Array, C.KEYED_SUN_BLOCK_WORDS, 'keyedSun block');
   const sheets = session.alloc(Uint32Array, C.KEYED_SUN_SHEETS * C.KEYED_SUN_SHEET_WORDS, 'keyedSun sheets');
   const list = session.alloc(Uint32Array, 2 * listCap, `keyedSun list (${listCap} pairs)`);
-  const pool = session.alloc(Int32Array, C.KEYED_SUN_POOL_WORDS, 'keyedSun pool');
+  const pool = session.alloc(Int32Array, sunPoolWords(C), 'keyedSun pool');
   return {
     byte: block.byteOffset, block, sheets, sheetsByte: sheets.byteOffset, list, listByte: list.byteOffset, listCap,
     pool, poolByte: pool.byteOffset, tables: null,
@@ -1097,20 +1114,20 @@ function aroundRows(T, e, rows, lightIdx, floats, invG) {
 /**
  * The sun frames' region for the lamps with each part in a block of its own (keyedSunViews' parts): the sheet table, the
  * pool, a list of `listWords` rows, the lamps' block, the quarter turns' table and a light table of exactly the
- * `lightSlots` lights lampFramesWasm writes (the call's light count, at most the lights and LAMP_FRAMES_LIGHTS).
+ * `lightSlots` lights lampFramesWasm writes (the call's light count, at most the lights and the light table's).
  */
 function separateLampRegion(session, C, listWords, lightSlots) {
   const sheets = session.alloc(Uint32Array, C.KEYED_SUN_SHEETS * C.KEYED_SUN_SHEET_WORDS, 'keyedSun sheets');
   const list = session.alloc(Uint32Array, listWords, `lamp list (${listWords} rows)`);
-  const pool = session.alloc(Int32Array, C.KEYED_SUN_POOL_WORDS, 'keyedSun pool');
+  const pool = session.alloc(Int32Array, sunPoolWords(C), 'keyedSun pool');
   const lampBlock = session.alloc(Uint32Array, C.LAMP_FRAMES_BLOCK_WORDS, 'lamp block');
   const quarter = session.alloc(Float64Array, C.LAMP_QUARTER_DOUBLES, 'quarter turns');
   const lights = session.alloc(Float64Array, lightSlots * C.LAMP_LIGHT_DOUBLES, `light table (${lightSlots} lights)`,
-    C.LAMP_FRAMES_LIGHTS * C.LAMP_LIGHT_DOUBLES);
+    sunLights(C) * C.LAMP_LIGHT_DOUBLES);
   return {
     sheets, sheetsByte: sheets.byteOffset, list, listByte: list.byteOffset, listCap: listWords >> 1, pool,
     poolByte: pool.byteOffset, lampBlock, lampByte: lampBlock.byteOffset, quarter, quarterByte: quarter.byteOffset, lights,
-    lightsByte: lights.byteOffset, tables: null, frameOf: new Array(C.KEYED_SUN_SHEETS).fill(null),
+    lightsByte: lights.byteOffset, lightCap: lightSlots, tables: null, frameOf: new Array(C.KEYED_SUN_SHEETS).fill(null),
     frameAt: new Array(C.KEYED_SUN_SHEETS).fill(null), frameShift: new Int32Array(C.KEYED_SUN_SHEETS).fill(-2),
   };
 }
@@ -1172,7 +1189,7 @@ function lampCase(S, seed, o) {
       }
     }
     const lightCount = o.lightCount ?? lights.length;
-    const lightSlots = Math.max(0, Math.min(lightCount | 0, lights.length, C.LAMP_FRAMES_LIGHTS));
+    const lightSlots = Math.max(0, Math.min(lightCount | 0, lights.length, sunLights(C)));
     const P = await bindPack(session, S, { rows: 16, keyedSun: !o.separate });
     const region = o.separate ? separateLampRegion(session, C, o.listWords, lightSlots) : P.b.keyedSun;
     if (!o.separate && o.listWords !== undefined) region.list = region.list.subarray(0, o.listWords);

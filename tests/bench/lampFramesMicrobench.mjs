@@ -73,7 +73,9 @@ function animationTables() {
  */
 async function lampMemory(stamps, floats, slots) {
   const client = await import(pathToFileURL(path.resolve('src/render/gpuPackClient.js')).href);
-  const region = typeof client.keyedSunRegionBytes === 'function' ? client.keyedSunRegionBytes() : 0;
+  const { proxy, counts } = animationTables();
+  const sun = sunRegionOf(client, [directionTables(), proxy, counts]);
+  const region = sun.bytes;
   const pages = Math.ceil((stamps * (floats * 4 + 2) + slots * 24 + region + (1 << 20)) / 65536);
   const memory = new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
   let top = 64;
@@ -85,7 +87,26 @@ async function lampMemory(stamps, floats, slots) {
     return at;
   };
   const alloc = (Ctor, n) => new Ctor(memory.buffer, place(n * Ctor.BYTES_PER_ELEMENT), n);
-  return { memory, client, region, place, alloc };
+  return { memory, client, region, sun, place, alloc };
+}
+
+/**
+ * The tree's sun frames' region: its bytes and the layout bindGpuPack takes for it at a byte. DX-ONEPATH decision 1: a
+ * tree that sizes it (keyedSunPoolWords) gets a light table of 1 024 lights (the old region's) and the pool its tables
+ * take (`sizes`, keyedSunTableSizes' arguments); an older tree its fixed region; none before E-372.
+ */
+function sunRegionOf(client, sizes) {
+  if (typeof client.keyedSunRegionBytes !== 'function') return { bytes: 0, layout: () => ({ keyedSunByte: -1 }) };
+  if (typeof client.keyedSunPoolWords !== 'function') {
+    return { bytes: client.keyedSunRegionBytes(), layout: (byte) => ({ keyedSunByte: byte }) };
+  }
+  const words = client.keyedSunPoolWords(client.keyedSunTableSizes(...sizes));
+  return {
+    bytes: client.keyedSunRegionBytes(1024, words),
+    layout: (byte) => ({
+      keyedSunByte: byte, keyedSunLights: 1024, keyedSunPoolByte: byte + client.keyedSunRegionBytes(1024), keyedSunPoolWords: words,
+    }),
+  };
 }
 
 export async function setup({ stamps = 20000, casters = 38000, change = 0.25, seed = 0x1a4f, path: mode = 'keyed' } = {}) {
@@ -154,7 +175,7 @@ export async function setup({ stamps = 20000, casters = 38000, change = 0.25, se
     const particlesByte = mem.place(144);
     const keyedSunByte = mem.region > 0 ? mem.place(mem.region) : -1;
     const b = await mem.client.bindGpuPack(mem.memory, {
-      tableByte, tableSlots: 4, indexByte, indexCap: 16, particlesByte, keyedSunByte,
+      tableByte, tableSlots: 4, indexByte, indexCap: 16, particlesByte, ...mem.sun.layout(keyedSunByte),
     });
     const cols = {
       active: dsActive, mode: dsMode, dirs, anims, sheets, orients: null, kinds: null, frames, aimX, aimY, facingFrom, facing,
