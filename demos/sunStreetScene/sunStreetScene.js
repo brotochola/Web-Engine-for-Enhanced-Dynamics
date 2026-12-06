@@ -20,8 +20,9 @@
 //   LAYER_KIND.SCREEN      P: two passes over the whole frame, a grading by the hour (warm at dusk, cool at night)
 //                          and a vignette, their uniforms set from update with Layer.x.setUniform
 //
-// URL: ?hour=20 (start hour), ?paused=1, ?dayMinutes=1 (a whole day), ?cars=6, ?carSpeed=4, ?tufts=60000, ?walls=0, ?backend=webgpu.
-// WASD or arrows pan, the wheel zooms, H hides the panel.
+// URL: ?hour=20 (start hour), ?paused=1, ?dayMinutes=1 (a whole day), ?cars=6, ?carSpeed=4, ?tufts=60000, ?walls=0, ?backend=webgpu,
+// ?still=1 (nothing moves: the clock stopped, the cars, walkers, clouds and flag held, so two captures compare byte for
+// byte: compareCaptures.mjs). WASD or arrows pan, the wheel zooms, H hides the panel.
 
 import WEED from '/src/index.js';
 import { LAP, ROAD_CX, ROAD_CY, ROAD_WIDTH, WORLD_H, WORLD_W } from './streetLayout.js';
@@ -39,6 +40,7 @@ const CARS = Math.max(0, Math.floor(param('cars', 6)));
 const TUFTS = Math.max(1, Math.floor(param('tufts', 60000)));
 const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 const WALLS = param('walls', 1) === 1;
+const STILL = WEED.params?.get('still') === '1';
 
 const NIGHT_INTENSITY = 0.14;
 const ECLIPSE_INTENSITY = 0.02;
@@ -186,7 +188,7 @@ export class SunStreetScene extends Scene {
   _panel = null;
   _nightOn = true;
   _eclipse = false;
-  _paused = param('paused', 0) === 1;
+  _paused = param('paused', 0) === 1 || STILL;
   _headlightsAhead = true;
   _treeShadows = false;
   _faded = false;
@@ -214,6 +216,8 @@ export class SunStreetScene extends Scene {
       { key: 'l', keyName: 'L', label: 'layer.alpha', note: 'On the road (MESH layers) and the clouds (a sprite layer)', press: () => this._toggleFade() },
       { key: 'p', keyName: 'P', label: 'Post', note: 'LAYER_KIND.SCREEN: a grading by the hour, then a vignette, over the whole frame', press: () => this._togglePost() },
     ]);
+    // ?still=1: the panel hidden, so a capture of the page holds the whole picture and no live readout (H shows it).
+    if (STILL) this._panel.toggle();
     this._showStates();
   }
 

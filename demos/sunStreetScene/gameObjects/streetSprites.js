@@ -8,7 +8,9 @@ const { GameObject, Collider, SpriteRenderer, DirectionalSprite, ShadowCaster, L
 const { ShapeType } = enums;
 
 // ?carSpeed= reaches this module on the logic worker through WEED.params: `location` there is the worker script's.
-const CAR_SPEED = Number(WEED.params?.get('carSpeed') ?? 4);
+// ?still=1 (sunStreetScene.js): nothing moves, the cars, the walkers and their steps, the clouds.
+const STILL = WEED.params?.get('still') === '1';
+const CAR_SPEED = STILL ? 0 : Number(WEED.params?.get('carSpeed') ?? 4);
 const LANE = -28; // inside of the centre line
 // The lights' reach at night; by day it shrinks with Sun.nightFactor (as √nightFactor), and their glow fades with it.
 const LAMP_RADIUS = 949;
@@ -108,6 +110,8 @@ export class StreetWalker extends GameObject {
     this.spriteRenderer.anchorX = 0.5;
     this.spriteRenderer.anchorY = 0.9;
     this._face();
+    // ?still=1: standing on their walk's first frame.
+    if (STILL) this.setAnimationSpeed(0);
   }
 
   _face() {
@@ -115,6 +119,7 @@ export class StreetWalker extends GameObject {
   }
 
   tick(dtRatio) {
+    if (STILL) return;
     this.x += this.direction * dtRatio * 0.9;
     if ((this.direction > 0 && this.x > this.to) || (this.direction < 0 && this.x < this.from)) {
       this.direction = -this.direction;
@@ -175,6 +180,7 @@ export class StreetCloud extends GameObject {
   }
 
   tick(dtRatio) {
+    if (STILL) return;
     this.x += this.drift * dtRatio;
     if (this.x > WORLD_W + 300) this.x = -300;
   }
