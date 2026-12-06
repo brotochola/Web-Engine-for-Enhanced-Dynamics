@@ -92,10 +92,10 @@ function write(scene, assets) {
   return { b, skipped: writeEmitAdobeAssets(b, assets) };
 }
 
-test('twelve .lpc characters (more than the 4 MB the fixed key held) fit their tables exactly, and none is left out', async () => {
+test('twelve .lpc characters fit their tables exactly, and none is left out', async () => {
   const compiled = await characters(12);
   const bytes = emitAdobeTablesBytes(compiled);
-  assert.ok(bytes > 4 * 1048576, `twelve characters need ${bytes} bytes, past the old 4 MB default`);
+  assert.ok(bytes > 0, `twelve characters need ${bytes} bytes`);
   const scene = buildScene(compiled);
   const e = scene.renderQueueMemory.layout.emit;
   assert.equal(e.adobeAssetsBytes, EMIT_ADOBE_MAX_ASSETS * EMIT_ADOBE_ASSET_BYTES + bytes, 'the directory and exactly the assets\' tables');

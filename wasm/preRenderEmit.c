@@ -193,33 +193,24 @@ enum {
 #define GLOW_COMPACT_SPAN 0.16
 #define GRADIENT_RADIUS 100.0
 
-/* W27: an asset directory record (preRenderEmitClient.js writeEmitAdobeAssets). Each array is a byte offset
-   with its length (an index past it reads as the JS reads undefined there); the piece arrays share one length,
-   past every frame's last piece. The rotations are doubles: the asset's pieceRotC/pieceRotS widened, or
-   Math.cos/Math.sin of pieceRotation as the JS computes them for an asset without them. */
+/* W27: an asset directory record (preRenderEmitClient.js writeEmitAdobeAssets): what adobe_root reads of a piece asset.
+   Each array is a byte offset with its length (an index past it reads as the JS reads undefined there). DX-ONEPATH: the
+   clip bounds, frame lists and piece arrays the CPU expansion read are not copied (Pixi's clip table holds the pieces). */
 #define ASSET_NONE 0u /* no asset at this id, or one the tables could not take: its roots draw nothing */
 #define ASSET_IN 1u   /* in the tables */
 typedef struct {
   uint32_t kind;
-  uint32_t clipStartLen, clipStart;   /* clipFrameStart, u32 */
   uint32_t clipCountLen, clipCount;   /* clipFrameCount, u16 */
   uint32_t clipRateLen, clipRate;     /* clipFrameRate, f32 */
-  uint32_t minXLen, minX, minYLen, minY, maxXLen, maxX, maxYLen, maxY; /* clipBounds*, f32 */
-  uint32_t frames, frameStart, frameCount; /* framePieceStart u32, framePieceCount u16 */
-  uint32_t pieces;
-  uint32_t px, py, psx, psy, prc, prs, palpha, pax, pay, ptex; /* f32 x4, f64 x2, f32 x3, u16 */
-  uint32_t pad[3];
-  double assetMinX, assetMinY, assetMaxX, assetMaxY; /* assetBounds* ?? 0 */
   /* DX-GPUANIM phase 5: a .lpc asset's clip timing rows (CLIP_TIMING_WORDS a clip: LUT base, q | loop, duration, loop
      start, ground x and y as f32) and its LUT (u16, a slot's frame within its clip); 0 lengths for an Adobe asset. */
   uint32_t timingLen, timing, lutLen, lut;
+  /* DX-GPUANIM phase 6: the asset's first global piece clip (pieceClipTable.js pieceClipBases) and its clips' most
+     layers (u16, pieceClipMaxLayers). */
+  uint32_t pieceBase;
+  uint32_t maxLayersLen, maxLayers;
 } AdobeAsset;
-/* DX-GPUANIM phase 6: the AdobeAsset words that were padding (its pad): the asset's first global piece clip
-   (pieceClipTable.js pieceClipBases) and its clips' most layers (u16, pieceClipMaxLayers). */
-#define PIECE_BASE 0
-#define MAX_LAYERS_LEN 1
-#define MAX_LAYERS 2
-_Static_assert(sizeof(AdobeAsset) == 176, "EMIT_ADOBE_ASSET_BYTES");
+_Static_assert(sizeof(AdobeAsset) == 48, "EMIT_ADOBE_ASSET_BYTES");
 /* animationClips.js CLIP_TIMING_WORDS: a clip's timing row. */
 #define CLIP_TIMING_WORDS 6u
 
@@ -1349,10 +1340,10 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, double sortKey) {
   const uint32_t clip = PC(clip)[idx];
   const uint32_t units = clock_units(e->clockNow, PC(start)[idx], PC(rate)[idx]);
   if (adobe_frame(as, clip, units, PC(loop)[idx] != 0) < 0) return w;
-  if ((e->sActive && e->sActive[idx]) || clip >= as->pad[MAX_LAYERS_LEN] || as->pad[PIECE_BASE] + clip > ANIM_CLIP_MAX) {
+  if ((e->sActive && e->sActive[idx]) || clip >= as->maxLayersLen || as->pieceBase + clip > ANIM_CLIP_MAX) {
     return w;
   }
-  const uint32_t layers = AT(uint16_t, as->pad[MAX_LAYERS])[clip];
+  const uint32_t layers = AT(uint16_t, as->maxLayers)[clip];
   if (layers == 0 || layers > PIECE_ROOT_MAX_LAYERS) return w;
   const double poseC = (double)e->stRc[i];
   const double poseS = (double)e->stRs[i];
@@ -1372,7 +1363,7 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, double sortKey) {
   e->qTexture[w] = PIECE_ROOT_TEXTURE;
   if (e->qType) e->qType[w] = 6;
   e->qAnimStart[w] = anim_start_word(PC(start)[idx], PC(loop)[idx] != 0) | ANIM_PIECE;
-  e->qAnimWord[w] = ANIM_RECORD | ((as->pad[PIECE_BASE] + clip) << 16) | half_bits(PC(rate)[idx]);
+  e->qAnimWord[w] = ANIM_RECORD | ((as->pieceBase + clip) << 16) | half_bits(PC(rate)[idx]);
 #undef PC
   e->qPieces[w] = (uint8_t)layers;
   e->pieceInstances += layers;

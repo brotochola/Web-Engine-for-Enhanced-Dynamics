@@ -28,7 +28,8 @@ import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { createParticleMemory, particleMemoryBytes } from '../../src/util/particleMemory.js';
 import { Transform } from '../../src/components/transform.js';
 import { EMIT_ADOBE_ASSET_BYTES } from '../../src/util/wasmMemoryMap.js';
-import { EMIT_ADOBE_IN, EMIT_ADOBE_NONE, EMIT_DECLINED } from '../../src/workers/preRenderEmitClient.js';
+import { EMIT_ADOBE_IN, EMIT_ADOBE_NONE, EMIT_DECLINED, emitAdobeTablesBytes } from '../../src/workers/preRenderEmitClient.js';
+import { pieceClipBases, pieceClipMaxLayers } from '../../src/render/pieceClipTable.js';
 
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
@@ -555,13 +556,17 @@ test('the asset directory: every registered asset in the tables, as the kernel r
   assert.equal(b.adobeReady, true);
   assert.equal(b.adobeFrom, AdobeAnimRegistry.assetById);
   assert.deepEqual([kind(0), kind(1), kind(2), kind(3)], [EMIT_ADOBE_NONE, EMIT_ADOBE_IN, EMIT_ADOBE_IN, EMIT_ADOBE_IN]);
-  // synthB has no pieceRotC: the rotation column holds Math.cos of pieceRotation, as doubles.
+  // synthB's record (preRenderEmit.c AdobeAsset): its clips' frame counts and rates, its first global piece clip and its
+  // clips' most layers, as adobe_root reads them; no timing rows (an Adobe asset).
   const synthB = AdobeAnimRegistry.getAsset(2);
   const rec = (2 * EMIT_ADOBE_ASSET_BYTES) / 4;
-  const pieces = words[rec + 18];
-  const cos = new Float64Array(k.m.buffer, words[rec + 23], pieces);
-  for (let p = 0; p < pieces; p++) assert.equal(cos[p], Math.cos(synthB.pieceRotation[p]));
-  assert.ok(pieces > 0 && pieces <= synthB.pieceX.length);
+  const clips = synthB.clipFrameCount.length;
+  assert.ok(clips > 0);
+  assert.deepEqual([words[rec + 1], words[rec + 3], words[rec + 5], words[rec + 7], words[rec + 10]], [clips, clips, 0, 0, clips]);
+  assert.deepEqual([...new Uint16Array(k.m.buffer, words[rec + 2], clips)], [...synthB.clipFrameCount]);
+  assert.deepEqual([...new Float32Array(k.m.buffer, words[rec + 4], clips)], [...Float32Array.from(synthB.clipFrameRate)]);
+  assert.equal(words[rec + 9], pieceClipBases(AdobeAnimRegistry.assetById).base[2]);
+  assert.deepEqual([...new Uint16Array(k.m.buffer, words[rec + 11], clips)], [...pieceClipMaxLayers(synthB)]);
 });
 
 /**
@@ -597,7 +602,9 @@ test('an asset with plain arrays goes in the tables; one with no room is not dra
   assert.ok(one.calls.every((c) => c !== EMIT_DECLINED), 'the kernel takes the frames with its roots');
 
   // No room for the demo's asset (the synthetic ones fit): one error when the tables are written; its roots draw nothing, which is what the JS draws for an asset the registry does not have.
-  const small = await setup({ seed: 0xad8, tablesBytes: 4096 });
+  registerAssets();
+  const byId = AdobeAnimRegistry.assetById;
+  const small = await setup({ seed: 0xad8, tablesBytes: emitAdobeTablesBytes([byId[1], byId[2], byId[3]]) - 1 });
   const said = small.warnedAtInit.filter((w) => w.includes('"willian"'));
   assert.equal(said.length, 1, small.warnedAtInit.join('\n'));
   assert.match(said[0], /Piece-animation asset "willian" \(Adobe Animate or \.lpc\) needs \d+ bytes of tables/);

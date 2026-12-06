@@ -169,20 +169,16 @@ export const EMIT_LF_COLUMNS = [
 export const EMIT_ADOBE_NONE = 0;
 export const EMIT_ADOBE_IN = 1;
 /**
- * The record's u32 words (preRenderEmit.c AdobeAsset); its four doubles start at word 32. DX-GPUANIM phase 5: words
- * 40 to 43, a `.lpc` asset's clip timing rows (animationClips.js CLIP_TIMING_WORDS a clip) and its LUT (u16).
+ * The record's u32 words (preRenderEmit.c AdobeAsset). DX-GPUANIM phase 5: a `.lpc` asset's clip timing rows
+ * (animationClips.js CLIP_TIMING_WORDS a clip) and its LUT (u16); phase 6: its first global piece clip and its clips'
+ * most layers (u16).
  */
 const REC = {
-  kind: 0, clipStartLen: 1, clipStart: 2, clipCountLen: 3, clipCount: 4, clipRateLen: 5, clipRate: 6,
-  minXLen: 7, minX: 8, minYLen: 9, minY: 10, maxXLen: 11, maxX: 12, maxYLen: 13, maxY: 14,
-  frames: 15, frameStart: 16, frameCount: 17, pieces: 18,
-  px: 19, py: 20, psx: 21, psy: 22, prc: 23, prs: 24, palpha: 25, pax: 26, pay: 27, ptex: 28,
-  timingLen: 40, timing: 41, lutLen: 42, lut: 43,
-  // DX-GPUANIM phase 6: the struct's pad words.
-  pieceBase: 29, maxLayersLen: 30, maxLayers: 31,
+  kind: 0, clipCountLen: 1, clipCount: 2, clipRateLen: 3, clipRate: 4,
+  timingLen: 5, timing: 6, lutLen: 7, lut: 8,
+  pieceBase: 9, maxLayersLen: 10, maxLayers: 11,
 };
 const REC_WORDS = EMIT_ADOBE_ASSET_BYTES / 4;
-const REC_BOUNDS_DOUBLE = 16;
 
 /** Queue columns pre-render may not have (0 in the table, the kernel skips them). */
 export const EMIT_OPTIONAL_QUEUE_COLUMNS = [
@@ -321,9 +317,11 @@ function arrayLength(a) {
 }
 
 /**
- * What the tables need of one asset: the lengths of its arrays and the bytes they take, or null when it is
+ * What the tables need of one asset: the lengths of its arrays and the bytes the copied ones take, or null when it is
  * malformed (an array that is not one, frame lists of two lengths, pieces past the piece arrays, bounds that are
- * not numbers): its characters are then not drawn, and pre-render says so.
+ * not numbers): its characters are then not drawn, and pre-render says so. DX-ONEPATH: the tables hold the clips'
+ * frame counts and rates, timing rows, LUT and most layers; the checks cover the frames and pieces too, which the
+ * clips' most layers and Pixi's clip table read.
  */
 function planAsset(asset) {
   const L = {
@@ -368,11 +366,8 @@ function planAsset(asset) {
     }
   }
   const line = (bytes) => Math.ceil(bytes / 8) * 8;
-  const clips = line(L.clipStart * 4) + line(L.clipCount * 2) + line(L.clipRate * 4)
-    + line(L.minX * 4) + line(L.minY * 4) + line(L.maxX * 4) + line(L.maxY * 4);
-  const bytes = clips + line(frames * 4) + line(frames * 2) + 7 * line(pieces * 4) + 2 * pieces * 8 + line(pieces * 2)
-    + line(L.timing * 4) + line(L.lut * 2) + line(L.clipCount * 2);
-  return { L, frames, pieces, bounds, bytes };
+  const bytes = line(L.clipCount * 2) + line(L.clipRate * 4) + line(L.timing * 4) + line(L.lut * 2) + line(L.clipCount * 2);
+  return { L, bytes };
 }
 
 /**
@@ -395,10 +390,9 @@ export function emitAdobeTablesBytes(compiledAssets) {
 
 /**
  * W27. Copy the registry's assets (AdobeAnimRegistry.assetById) into the asset directory and the tables after
- * it, every array as the kernel reads it: the piece rotations as doubles (an asset without pieceRotC/pieceRotS
- * gets Math.cos/Math.sin of pieceRotation, as the JS emit computes them). An asset that does not fit, that
- * planAsset turns down, or past the directory's ids is left out: its roots draw nothing and its clocks stand,
- * and the caller reports it. Called when pre-render binds the kernel and whenever the registry's array changes.
+ * it, every array as the kernel reads it. An asset that does not fit, that planAsset turns down, or past the
+ * directory's ids is left out: its roots draw nothing and its clocks stand, and the caller reports it. Called when
+ * pre-render binds the kernel and whenever the registry's array changes.
  * @param {Array<object | null | undefined>} assets by asset id
  * @returns {Array<{ name: string, bytes: number, reason: 'room' | 'malformed' | 'ids' }>} the assets left out
  */
@@ -407,7 +401,6 @@ export function writeEmitAdobeAssets(b, assets) {
   const dirByte = L.adobeAssetsByte;
   const dirBytes = EMIT_ADOBE_MAX_ASSETS * EMIT_ADOBE_ASSET_BYTES;
   const words = new Uint32Array(b.buffer, dirByte, dirBytes / 4);
-  const doubles = new Float64Array(b.buffer, dirByte, dirBytes / 8);
   words.fill(0);
   b.adobeFrom = assets;
   b.adobeAssets = assets.length;
@@ -435,16 +428,6 @@ export function writeEmitAdobeAssets(b, assets) {
     at += Math.ceil((n * Ctor.BYTES_PER_ELEMENT) / 8) * 8;
     return byte;
   };
-  /** The piece rotation column: the prebaked one widened, or the trig of pieceRotation. */
-  const putRotation = (baked, rotation, n, trig) => {
-    if (n === 0) return 0;
-    const byte = at;
-    const dst = new Float64Array(buffer, byte, n);
-    if (baked != null) dst.set(first(baked, n));
-    else for (let p = 0; p < n; p++) dst[p] = trig(rotation[p]);
-    at += n * 8;
-    return byte;
-  };
   for (let id = 0; id < ids; id++) {
     const asset = assets[id];
     if (!asset) continue;
@@ -459,35 +442,11 @@ export function writeEmitAdobeAssets(b, assets) {
       skipped.push({ name: String(asset.name ?? id), bytes: plan.bytes, reason: 'room' });
       continue;
     }
-    const { L: n, frames, pieces } = plan;
-    words[r + REC.clipStartLen] = n.clipStart;
-    words[r + REC.clipStart] = put(Uint32Array, asset.clipFrameStart, n.clipStart);
+    const n = plan.L;
     words[r + REC.clipCountLen] = n.clipCount;
     words[r + REC.clipCount] = put(Uint16Array, asset.clipFrameCount, n.clipCount);
     words[r + REC.clipRateLen] = n.clipRate;
     words[r + REC.clipRate] = put(Float32Array, asset.clipFrameRate, n.clipRate);
-    words[r + REC.minXLen] = n.minX;
-    words[r + REC.minX] = put(Float32Array, asset.clipBoundsMinX, n.minX);
-    words[r + REC.minYLen] = n.minY;
-    words[r + REC.minY] = put(Float32Array, asset.clipBoundsMinY, n.minY);
-    words[r + REC.maxXLen] = n.maxX;
-    words[r + REC.maxX] = put(Float32Array, asset.clipBoundsMaxX, n.maxX);
-    words[r + REC.maxYLen] = n.maxY;
-    words[r + REC.maxY] = put(Float32Array, asset.clipBoundsMaxY, n.maxY);
-    words[r + REC.frames] = frames;
-    words[r + REC.frameStart] = put(Uint32Array, asset.framePieceStart, frames);
-    words[r + REC.frameCount] = put(Uint16Array, asset.framePieceCount, frames);
-    words[r + REC.pieces] = pieces;
-    words[r + REC.px] = put(Float32Array, asset.pieceX, pieces);
-    words[r + REC.py] = put(Float32Array, asset.pieceY, pieces);
-    words[r + REC.psx] = put(Float32Array, asset.pieceScaleX, pieces);
-    words[r + REC.psy] = put(Float32Array, asset.pieceScaleY, pieces);
-    words[r + REC.prc] = putRotation(asset.pieceRotC, asset.pieceRotation, pieces, Math.cos);
-    words[r + REC.prs] = putRotation(asset.pieceRotS, asset.pieceRotation, pieces, Math.sin);
-    words[r + REC.palpha] = put(Float32Array, asset.pieceAlpha, pieces);
-    words[r + REC.pax] = put(Float32Array, asset.pieceAnchorX, pieces);
-    words[r + REC.pay] = put(Float32Array, asset.pieceAnchorY, pieces);
-    words[r + REC.ptex] = put(Uint16Array, asset.pieceTextureId, pieces);
     words[r + REC.timingLen] = n.timing;
     words[r + REC.timing] = put(Uint32Array, asset.clipTiming, n.timing);
     words[r + REC.lutLen] = n.lut;
@@ -495,7 +454,6 @@ export function writeEmitAdobeAssets(b, assets) {
     words[r + REC.pieceBase] = bases[id];
     words[r + REC.maxLayersLen] = n.clipCount;
     words[r + REC.maxLayers] = put(Uint16Array, pieceClipMaxLayers(asset), n.clipCount);
-    doubles.set(plan.bounds, r / 2 + REC_BOUNDS_DOUBLE);
     words[r + REC.kind] = EMIT_ADOBE_IN;
   }
   b.table[SLOT.adAssets] = ids;
