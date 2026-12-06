@@ -27289,7 +27289,8 @@
         "R-2233",
         "R-2234",
         "R-2235",
-        "R-2236"
+        "R-2236",
+        "R-2237"
       ]
     },
     {
@@ -48064,6 +48065,23 @@
         "b11f0cd2",
         "8697aa7c",
         "5fe02f35"
+      ]
+    },
+    {
+      "id": "R-2237",
+      "date": "2026-12-06",
+      "time": "02:12",
+      "timeFrom": "recorded",
+      "title": "4b's leftovers gone (dead code, pictures unchanged) and one sheet id per .lpc kept; frame ids past 16 bits planned, not started",
+      "verdict": "kept",
+      "text": "DX-ONEPATH 4b's leftovers and step 5's first id (branch `dx/onepath-sprites`, 2026-12-06).\n\n**4b's leftovers, done (dead code; no sitting).** a63ec8fb: the sun's and the lamps' maps lose their full-row programs (a\nframe with no caster rows needs only uniforms, the columns' grid and the volumes). 72d9586b: the maps' caster rows in a\nclass of their own (`KeyedCasterRows`): a caster slot 88 → 44 bytes on the CPU, 176 → 88 in its two GPU buffers\n(Predator about 4.5 MB and 9 MB less); InstancedSpriteBatch loses `shadowCast` and its programs. 624b1807: the GPU queue's\nsun and stamp regions sized for keyed rows: Predator's queue buffer 33 607 368 → 28 396 228 bytes (10.4 MB less for the\ntwo). cfb5d8d2: `pack_casters_keyed` and its client go. f8c52ff4: the stamp kernel's `ROW_FULL` goes, its benches stamp\nkeyed rows checked against the JS reference; keyed path, 4+4 alternating kernel processes, same checksums: stampWasm\n3 089 → 3 191 ops/s (+3.3 %, inside A's spread), lampWasm -0.6 %, lampWasmPerEntity -0.4 %: a tie. engine.wasm\n417 368 → 413 915 bytes. Pictures against main, installed Chrome (GTX 1650), WebGL and WebGPU: flippedTreesSun\n`?hour=15`, `&lamps=6`, `?hour=9&lamps=6&ways=1`, dxCapture `?deco=1`, lpcCrowd `?lit=1`, adobePieceCapture `?lit=1`:\n0 pixels and 0 map texels apart; Predator `?light3d=1` keyed, drawn by row, no errors on both. src+wasm +427 -817 lines,\ntests +250 -267.\n\n**Step 5's premise** (ONE_PATH_REVIEW.md, \"Step 5's ids: the premise\"): an `.lpc` of the 81 fixtures brings 1 428 to\n2 498 one-frame bigAtlas animations, 1 695.5 on average: as many frame ids and 7.62 sheet ids (its proxy and 6.62\nchunks). Sheet ids run out from 34 kinds (errors; the characters still draw), the 16-bit frame id at 39 (64 023 frames\nat 38, 65 635 at 39).\n\n**One sheet id per `.lpc`, kept** (61b329e9): no chunk sheet lists a piece asset's animations (drawn by global frame id;\nparticles by animation index); setSprite and the save's names find a chunk through `bigAtlasSpriteKey`. lpcCrowd\n`?variety=38&baked=1`: 0 console errors and warnings on both backends (102 \"Too many spritesheets\" lines before; 289 ids\nasked for at 38 kinds, 39 plus the scene's own now). 255 ids hold about 250 kinds. setSprite on a piece's name past\nbigAtlas's first 256 animations now errors (approved: one sheet id per `.lpc`).\n\n**Not done: frame ids past 16 bits.** The sweep (in the premise) lists every site: the queue's `textureId` column and its\nthree C readers, `pieceTextureId`, the piece-layer word (repacked: 20 bits of texture), the caster ways record's word 1,\nthe keyed codes, the last-texture columns, `ShadowCaster.textureId`, and two limits past 16 bits (N-297's turn code in\nthe sun frame float's 7 fraction bits, exact under 2^17; the texture table's flag texels, 196 608 ids). Left for a\nsession of its own with the plan in ONE_PATH_REVIEW.md.\n\nVerdict: kept. Why: dead code gone with no picture changed and the keyed kernels where they were, and the chunk sheets no\nlonger spend sheet ids on pieces nothing reads through them.",
+      "commits": [
+        "a63ec8fb",
+        "72d9586b",
+        "624b1807",
+        "cfb5d8d2",
+        "f8c52ff4",
+        "61b329e9"
       ]
     }
   ],
