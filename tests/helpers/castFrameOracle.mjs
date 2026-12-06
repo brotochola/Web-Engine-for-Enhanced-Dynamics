@@ -4,8 +4,9 @@
 // (applyKeyedLampFramesInto, lampFrameFor). Production no longer calls them; the tests hold the kernels to them
 // (castFramesParity.test.js, lampFrameKinds.test.js), as castFramesParity's own ref* passes hold them to bdcca2e7's.
 // useWorker(m) first: the passes build a table's slots with the worker's sunFrameSlotsOf (prepareSunFrames, which the sun's
-// pass needs run, is the caller's).
-import { DirectionalSprite } from '../../src/components/directionalSprite.js';
+// pass needs run, is the caller's). DX-ONEPATH decision 1's u16 directions: no direction drawn is NO_DIRECTION (65535),
+// not 255, where the passes pick one.
+import { DirectionalSprite, NO_DIRECTION } from '../../src/components/directionalSprite.js';
 import { PICK_ARGS, pickDirectionArgs, wrapAngle } from '../../src/core/spriteDirections.js';
 import {
   GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, frameWordFloat, keyedFrameWord,
@@ -129,7 +130,7 @@ export function sunFrameFor(e, active, mode, casts, sheets, dirs, anims, frames,
         // N-297: the direction nearest the drawn one turned by the sun.
         PICK_ARGS[0] = t.angles[cur] + t.turn[0];
         PICK_ARGS[1] = 0;
-        d = pickDirectionArgs(t, 255);
+        d = pickDirectionArgs(t, NO_DIRECTION);
         sunFrameTurnCode(t, cur, d);
     } else {
         d = sunFrameDirection(t, e, t.turn);
@@ -328,5 +329,5 @@ function sunFrameDirection(t, e, turn) {
     // E-388: the turn read here and the facing through PICK_ARGS: no double crosses a call (they were boxed per caster).
     PICK_ARGS[0] = facing + turn[0];
     PICK_ARGS[1] = 0;
-    return pickDirectionArgs(t, 255);
+    return pickDirectionArgs(t, NO_DIRECTION);
 }
