@@ -66,8 +66,7 @@ function sharedFieldAccessors(ComponentClass, name) {
       return ComponentClass[name][this.index];
     },
     set(value) {
-      // Store value directly - no boolean conversion
-      // Uint8Array can store 0-255, so animationState and other numeric fields work correctly
+      // Store value directly - no boolean conversion (the column's typed array holds it as its type)
       ComponentClass[name][this.index] = value;
     },
   };
