@@ -135,7 +135,7 @@ async function main() {
   } finally {
     await browser?.close();
     rmSync(LOCK, { force: true });
-    await new Promise((resolve) => server.close(resolve));
+    await server.close();
   }
 }
 

@@ -273,7 +273,7 @@ async function main() {
     );
   } finally {
     await browser.close();
-    await new Promise((resolve) => server.close(resolve));
+    await server.close();
   }
 }
 
