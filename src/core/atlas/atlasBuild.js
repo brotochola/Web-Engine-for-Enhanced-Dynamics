@@ -824,7 +824,7 @@ export async function buildBigAtlas(
       `✅ BigAtlas created: ${actualWidth}x${actualHeight}${pagesText} with ${frameCount} frames, ${animCount} animations`
     );
   }
-  // The decal textures (Scene.extractDecalTextures read them from this canvas on the page): every frame read once.
+  // The decal textures, from the pages drawn here: every frame read once, from its own page.
   const decalTextures = decals
     ? decalTexturesFrom(atlasJson, (x, y, w, h, page) => (w > 0 && h > 0 ? contexts[page].getImageData(x, y, w, h).data : new Uint8ClampedArray(0)))
     : null;

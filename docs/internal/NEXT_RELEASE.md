@@ -495,7 +495,8 @@ Before it:
   - `SpriteSheetRegistry.createBigAtlas` returns `canvases`, a canvas a page, instead of `canvas`;
     `BigAtlasInspector.show` and `toggle` take that array. The atlas json lists `meta.pages`, and a frame on a page past
     the first has `page`.
-  - `scene.extractDecalTextures(canvas, json)` reads the first page only.
+  - `scene.extractDecalTextures(canvas, json)` is gone (N-502): the engine installs the decal textures itself, read from
+    every page while the atlas is built or loaded; nothing called it.
   - Atlases kept in Cache Storage by an earlier version are packed again once (the cache's format changed).
 - **The texture table keeps every frame's flags past 786 432 frames** (DX-ONEPATH step 5): a frame past them in a row
   was drawn as soft and never additive; now it is drawn as its pixels say.

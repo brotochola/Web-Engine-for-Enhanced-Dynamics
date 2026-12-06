@@ -1,5 +1,5 @@
 // SST-5: what the page needs from an atlas's pixels besides the renderer's texture, read from pixels instead of from a 2D
-// canvas of the whole atlas on the page: the decal textures (every frame's RGBA, as Scene.extractDecalTextures read them)
+// canvas of the whole atlas on the page: the decal textures (every frame's RGBA, as the page once read them from it)
 // and, for a bake from before H-EDGE, each frame's texels (frameBase.js fillFrameTexels). Plain functions on RGBA arrays:
 // the atlas worker (src/workers/atlasWorker.js) runs them, and the page when it has no worker.
 
@@ -33,7 +33,7 @@ export function cutPixels(pixels, x, y, w, h) {
 }
 
 /**
- * The decal textures of an atlas, by textureId, as Scene.extractDecalTextures made them: ids 0 … A − 1 each animation's
+ * The decal textures of an atlas, by textureId: ids 0 … A − 1 each animation's
  * first frame (an animation without frames, or whose first frame is not in the json, has none), then ids A, A + 1, … every
  * frame in the json's order. Each frame is read once: an animation's id shares its first frame's pixels (the same
  * ArrayBuffer under both ids; nothing writes them, and a structured clone keeps one copy).

@@ -106,7 +106,7 @@ class SpriteSheetRegistry {
   static _spriteNamesById = [];
 
   // Decal frame name → textureId mapping for stamping specific frames
-  // Set by Scene.extractDecalTextures(), used by ParticleEmitter
+  // Set by Scene._useDecalTextures (the atlas build's decals), used by ParticleEmitter
   static decalFrameNameToId = null; // Map<string, number>
 
   /**
@@ -1103,7 +1103,7 @@ class SpriteSheetRegistry {
 
   /**
    * Set the decal frame name → textureId mapping
-   * Called by Scene.extractDecalTextures() after building the mapping
+   * Called by Scene._useDecalTextures with the atlas build's mapping
    *
    * @param {Object} mapping - Object mapping frame names to textureIds
    */
