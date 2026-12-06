@@ -22,7 +22,8 @@
  * both queue buffers and room after them, moves every column the emit reads there and points the
  * views at it, as W4a would: the JS and the kernel read the same bytes. The kernel's texture tables
  * are flat copies of the worker's metadata (proxyToGlobalAnim[sheet][state], animationFrameCount and
- * animationFrameStart, the frame sizes).
+ * animationFrameStart, the frame sizes): 256 states a sheet in a tree whose sprite ids are bytes; DX-ONEPATH decision 2,
+ * the tree's own region sized from the metadata (preRenderEmitClient.js placeEmitTextureTables) where it has one.
  *
  * Predator's mix (counts of 2026-10-23): 13 500 of 17 600 entities on screen, people on seven proxy
  * sheets of civil1.json's 54 animations (2–13 frames, speed 0.15, 2 % play-once), the rest one-frame
@@ -48,11 +49,11 @@ import { DecorationComponent } from '../../src/components/decorationComponent.js
 import { computeBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
 import { DECORATION_Y_SORT_SCALE } from '../../src/util/configDefaults.js';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';
-import { layoutRegions, NULL_GUARD_BYTES } from '../../src/util/wasmMemoryMap.js';
+import * as memoryMap from '../../src/util/wasmMemoryMap.js';
 import { isCli, mulberry32, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
 import { bindPoseColumns, coreComponentData, emitSpec, initWorker, loadWorker } from './workerHarness.mjs';
 import { machineState, warmWasm } from './wasmKernelHelpers.mjs';
-import { EMIT_SLOTS } from '../../src/workers/preRenderEmitClient.js';
+import * as emitClient from '../../src/workers/preRenderEmitClient.js';
 import { clockRate } from '../../src/util/animationClock.js';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
@@ -83,9 +84,15 @@ const PROPS = [[128, 160], [192, 160], [48, 40], [32, 40]];
 const GRASS = 4;
 const PROXY_STATES = 256;
 const DECLINED = 0xffffffff;
+const { layoutRegions, NULL_GUARD_BYTES } = memoryMap;
+/**
+ * DX-ONEPATH decision 2: the tree lays the texture tables in one region sized from the metadata (per-sheet spans and
+ * map); an older tree's are fixed, PROXY_STATES states a sheet.
+ */
+const TEXTURE_REGION = typeof emitClient.placeEmitTextureTables === 'function';
 
 /** preRenderEmit.c's table, slot for slot. */
-const SLOTS = EMIT_SLOTS;
+const SLOTS = emitClient.EMIT_SLOTS;
 const F_SORT_KEY = 1;
 const F_Y_SORT = 2;
 const F_TILES_DIRTY = 4;
@@ -186,11 +193,15 @@ function regionList(tex) {
   col('cIndex', Int32Array, MAX_ITEMS);
   col('cY', Float32Array, MAX_ITEMS);
   const nAnims = tex.meta.animationFrameStart.length;
-  col('tProxy', Int32Array, (tex.propSheet + 1) * PROXY_STATES);
-  col('tFrameCount', Int32Array, nAnims);
-  col('tFrameStart', Int32Array, nAnims);
-  col('tFrameW', Uint16Array, tex.meta.totalFrames);
-  col('tFrameH', Uint16Array, tex.meta.totalFrames);
+  if (TEXTURE_REGION) {
+    list.push({ name: 'tTextures', bytes: memoryMap.emitTextureTablesLayout(tex.meta).bytes });
+  } else {
+    col('tProxy', Int32Array, (tex.propSheet + 1) * PROXY_STATES);
+    col('tFrameCount', Int32Array, nAnims);
+    col('tFrameStart', Int32Array, nAnims);
+    col('tFrameW', Uint16Array, tex.meta.totalFrames);
+    col('tFrameH', Uint16Array, tex.meta.totalFrames);
+  }
   col('rWarns', Uint32Array, 2 * MAX_ITEMS);
   // [collector row, queue row] pairs (W27), and the kernel's eight counts.
   col('rForeign', Uint32Array, 2 * MAX_ITEMS);
@@ -382,14 +393,20 @@ export async function setupEmitKernel(opts = {}) {
   // The kernel's tables: flat copies of the worker's texture metadata.
   const meta = tex.meta;
   const nAnims = meta.animationFrameStart.length;
-  const proxy = new Int32Array(buffer, regions.tProxy.byte, (tex.propSheet + 1) * PROXY_STATES).fill(-1);
-  for (const [sheet, states] of Object.entries(meta.proxyToGlobalAnim)) {
-    for (const [state, g] of Object.entries(states)) proxy[Number(sheet) * PROXY_STATES + Number(state)] = g;
+  let textureSlots = null;
+  if (TEXTURE_REGION) {
+    textureSlots = emitClient.placeEmitTextureTables(buffer, regions.tTextures.byte, regions.tTextures.bytes, meta);
+    if (textureSlots === null) throw new Error('the texture tables do not fit their region');
+  } else {
+    const proxy = new Int32Array(buffer, regions.tProxy.byte, (tex.propSheet + 1) * PROXY_STATES).fill(-1);
+    for (const [sheet, states] of Object.entries(meta.proxyToGlobalAnim)) {
+      for (const [state, g] of Object.entries(states)) proxy[Number(sheet) * PROXY_STATES + Number(state)] = g;
+    }
+    new Int32Array(buffer, regions.tFrameCount.byte, nAnims).set(meta.animationFrameCount);
+    new Int32Array(buffer, regions.tFrameStart.byte, nAnims).set(meta.animationFrameStart);
+    new Uint16Array(buffer, regions.tFrameW.byte, meta.totalFrames).set(meta.frameWidth);
+    new Uint16Array(buffer, regions.tFrameH.byte, meta.totalFrames).set(meta.frameHeight);
   }
-  new Int32Array(buffer, regions.tFrameCount.byte, nAnims).set(meta.animationFrameCount);
-  new Int32Array(buffer, regions.tFrameStart.byte, nAnims).set(meta.animationFrameStart);
-  new Uint16Array(buffer, regions.tFrameW.byte, meta.totalFrames).set(meta.frameWidth);
-  new Uint16Array(buffer, regions.tFrameH.byte, meta.totalFrames).set(meta.frameHeight);
 
   const t = new Uint32Array(buffer, regions.table.byte, SLOTS.length);
   const at = (slot, value) => {
@@ -397,11 +414,12 @@ export async function setupEmitKernel(opts = {}) {
     if (k < 0) throw new Error(`no slot ${slot}`);
     t[k] = value;
   };
-  for (const name of ['cType', 'cIndex', 'cY', 'aFrame', 'aLastTex', 'tProxy', 'tFrameCount', 'tFrameStart',
-    'tFrameW', 'tFrameH', 'rWarns', 'rForeign', 'rCounts', ...Object.keys(SPRITE_COLUMNS), ...Object.keys(CASTER_COLUMNS),
-    ...Object.keys(DECO_COLUMNS)]) {
+  const tables = TEXTURE_REGION ? [] : ['tProxy', 'tFrameCount', 'tFrameStart', 'tFrameW', 'tFrameH'];
+  for (const name of ['cType', 'cIndex', 'cY', 'aFrame', 'aLastTex', ...tables, 'rWarns', 'rForeign', 'rCounts',
+    ...Object.keys(SPRITE_COLUMNS), ...Object.keys(CASTER_COLUMNS), ...Object.keys(DECO_COLUMNS)]) {
     at(name, regions[name].byte);
   }
+  if (textureSlots !== null) for (const [slot, value] of Object.entries(textureSlots)) at(slot, value);
   for (const [slot, field] of Object.entries(QUEUE_COLUMNS)) {
     const view = worker[field];
     at(slot, view && view.buffer === buffer ? view.byteOffset : 0);
@@ -410,9 +428,11 @@ export async function setupEmitKernel(opts = {}) {
   at('stashY', qY.byteOffset);
   at('stashRc', qRotC.byteOffset);
   at('stashRs', qRotS.byteOffset);
-  at('tSheets', tex.propSheet + 1);
-  at('tAnims', nAnims);
-  at('tFrames', meta.totalFrames);
+  if (textureSlots === null) {
+    at('tSheets', tex.propSheet + 1);
+    at('tAnims', nAnims);
+    at('tFrames', meta.totalFrames);
+  }
   if (opts.keyed) {
     if (!SLOTS.includes('sKeyedDirty')) throw new Error('this tree has no keyed frames');
     SpriteRenderer.keyedDirty = moved(buffer, regions, 'sKeyedDirty', new Uint8Array(N).fill(1), N);
