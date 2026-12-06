@@ -1710,6 +1710,7 @@ Scene lighting is `config.lighting` (`enabled`, `baseAmbient`, `sun`, …), and 
 | A wall that stops lamps and headlights (any camera) | `this.shadowCaster.setWall()` and a `Collider`, with `lighting: { enabled: true, walls: true }` |
 | Walls lit along their rim instead of their own sprite lit whole | `lighting.wallDepth: 16` (px the light enters a wall; default 0) |
 | A render with a height map cast pixel by pixel | `this.shadowCaster.setHeightMap()` |
+| An `.lpc` character lying on the floor (a death, a fall) casting no standing shadow | a number `groundY` on each entry of the file's `frames` (in `character-extended.json`): the row of the 64×64 cell where the floor is in that pose, y down from the cell's top as a piece's `at` (the feet's row standing, walking or in the air; the top of the drawn body lying). The character's shadow stands on that row, sun and lamps, WebGL and WebGPU: what is drawn below it (or less than two cell rows above it) casts none, and what stands casts from where it stands on the floor; a frame without it stands on its feet, as every frame did before |
 | No shadow | `this.shadowCaster.clear()` |
 | Particles or liquid that light the floor | `lightRadius` on an emit (`lighting.maxParticleLights`), or on `LiquidFun.emit` |
 | Shadows that fall on sprites and leave the other lights lit | `lighting.shadows: true` (the sun's and the lamps' shadow maps, below), a lamp's `elevation` above 0 |
