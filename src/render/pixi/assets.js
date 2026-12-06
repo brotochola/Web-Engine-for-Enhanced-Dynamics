@@ -65,6 +65,8 @@ export class PixiAssets {
     this.textures = {}; // Store simple PIXI textures by name
     this.spritesheets = {}; // Store loaded spritesheets by name
     this.tilemaps = {}; // Store PIXI tileset textures by tilemap name (tile data comes from TileMap SAB)
+    // The atlas's frames copied for Pixi's own sprites, by name (standaloneTexture).
+    this.standaloneTextures = new Map();
     // ========================================
     // All textures flattened into single array for O(1) lookup
     // Index = globalTextureId from pre_render_worker
@@ -446,6 +448,38 @@ export class PixiAssets {
       }
     }
     return PIXI.Texture.WHITE.source;
+  }
+
+  /**
+   * A texture for Pixi's own sprites (scenery's static, cover and tiling layers): a frame of the bigAtlas copied once into
+   * a picture of its own (its trim and size kept), so a tiling layer repeats its frame without the seams a sub-rectangle
+   * of the atlas left (its neighbours' texels in the mip levels at each repeat), and the atlas can be a texture the
+   * engine's programs alone read. Any other texture is itself.
+   * @param {string} name
+   */
+  standaloneTexture(name) {
+    const texture = this.textures[name];
+    const atlas = this.spritesheets.bigAtlas?.source;
+    if (!texture || !atlas || texture.source !== atlas) return texture ?? null;
+    const made = this.standaloneTextures.get(name);
+    if (made) return made;
+    const f = texture.frame;
+    const w = Math.max(1, f.width);
+    const h = Math.max(1, f.height);
+    const canvas = new OffscreenCanvas(w, h);
+    canvas.getContext('2d').drawImage(atlas.resource, f.x, f.y, f.width, f.height, 0, 0, f.width, f.height);
+    const source = new PIXI.ImageSource({
+      resource: canvas.transferToImageBitmap(),
+      autoGenerateMipmaps: this.worker.autoGenerateMipmaps,
+      scaleMode: this.worker.atlasScaleMode,
+    });
+    const copy = new PIXI.Texture({
+      source,
+      orig: texture.orig ? texture.orig.clone() : undefined,
+      trim: texture.trim ? texture.trim.clone() : undefined,
+    });
+    this.standaloneTextures.set(name, copy);
+    return copy;
   }
 
   /**
