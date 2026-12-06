@@ -27287,7 +27287,8 @@
         "R-2231",
         "R-2232",
         "R-2233",
-        "R-2234"
+        "R-2234",
+        "R-2235"
       ]
     },
     {
@@ -48027,6 +48028,22 @@
         "7ea5fa7a",
         "765c3f79",
         "0035a17a"
+      ]
+    },
+    {
+      "id": "R-2235",
+      "date": "2026-12-05",
+      "time": "22:52",
+      "timeFrom": "recorded",
+      "title": "Part 2's tail: the CPU piece expansion goes (emit, casters, presort, asset directory); no scene reached it, engine.wasm -7.2 KB",
+      "verdict": "kept",
+      "text": "DX-ONEPATH part 2's tail: the CPU piece expansion goes. Five commits on dx/onepath-sprites.\n\nPremise (a probe, not kept): a counter wrapped around PreRenderWorker.emitSpriteQueue in the running worker, from\nbefore its first emit, on Playwright's Chromium (Radeon), twelve runs: lpcCrowdScene (default, `?lit=1` on WebGL and\nWebGPU), adobePieceCaptureScene (plain and `?lit=1`), painterAdobeStressScene, customLayerStressScene `?lpc=40` (and\n`&rt=1`), adobeAnimateScene (WebGL, WebGPU), mamushkaDigScene, platformerGameScene. 4 802 frames, 654 466 roots: every\none went as one GPU row; 0 expanded on the CPU, 0 held back, 0 frames with CPU piece casters. The kernel's own CPU\ncases are load errors since step 1d (sceneLoadLimits.js), every real scene lays out keyed frames with every custom\nlayer keyed, and Pixi says its clips and keyed casters before pre-render's first emit.\n\n- Tool (9b7ff93d): preRenderEmitAdobeMicrobench `--roots gpu`, the roots as the GPU path emits them.\n- The emit (0db999b3): adobe_root writes the root's one row or none (held back while GPU pieces are off, or with no\n  pieces column); the layer loop, piece_casters, the PIECES_HELD slot, the overflow result and its warning, the JS\n  reference's `_emitAdobePieces` and the CPU path's tests go. Pre-render's gate (`_pieceRootsGate`) is Pixi's word\n  (PIECES and LIVE), the FORM test gone; it also runs on a frame whose entities queue is empty (custom layers' roots),\n  which never set it. preRenderEmit.wasm 54 615 -> 48 248 bytes, engine.wasm 424 957 -> 418 590.\n  preRenderEmitAdobeMicrobench `--roots gpu` (10 000 rows, Node, 8 interleaved pairs against 9b7ff93d): 2 573 ->\n  2 739 ops/s median (+6.5 %), 8 of 8 pairs, checksum 3592352316 on both.\n- The casters (814c5e89): gpuPack.c pack_piece_casters, pre-render's packPieceCastersWasm and `_gpuSunPieceRows`,\n  lampMap's expandPieceStampRows branch, the full rows' sun and lamp map programs without spriteShadowRowPieces\n  (ROW_PIECE_GLSL / WGSL), CAST_CODE_PIECE, PIECE_ROW_FIRST and PIECE_ROW_COUNT, pieceCasters.test.js, the ASan group.\n  gpuPack.wasm 88 514 -> 87 426 bytes, engine.wasm -> 417 502.\n- The presort (b1b902d9): E-138's collector sort ran only after an emit that wrote twice its rows; gone with\n  F_PRESORTED, EMIT_PRESORTED and the emitPresortKeys/emitPresortOrder regions (8 bytes a queue row). Kernels against\n  814c5e89, 8 pairs, same checksums: the roots' emit 2 740 -> 2 752 ops/s (+0.4 %), preRenderEmitWasmMicrobench\n  2 184 -> 2 212 (+1.3 %): flat.\n- The directory (40b352c5): an AdobeAsset record keeps what adobe_root reads (kind, the clips' frame counts and rates,\n  the .lpc timing rows and LUT, the first global piece clip, the clips' most layers): 176 -> 48 bytes, the directory\n  45 056 -> 12 288 bytes, the .lpc fixture character's tables 603 248 -> 38 600. planAsset keeps its checks (a\n  malformed asset is still not drawn, and said): the clips' most layers and Pixi's clip table read those arrays.\n\nTotals: engine.wasm 424 957 -> 417 576 bytes; src and wasm 172 lines added, 766 removed; tests 146 / 1 036.\n\nPictures against main (compareCaptures --vs main, installed Chrome, GTX 1650), 0 of 921 600 pixels on WebGL and\nWebGPU: lpcCrowdScene `?lit=1`, adobePieceCaptureScene `?lit=1`, dxCaptureScene `?deco=1`, flippedTreesSunScene\n`?hour=15` (sun's map 0 texels) and `?hour=15&lamps=6` (lamps' map 0 texels). Predator `?light3d=1` keyedFramesProbe:\nevery sample keyed and drawn by row on both backends, no errors. ASan preRenderEmit (full) and gpuPack (--quick) pass;\nbuildWasm --check identical. Suites after 40b352c5: test:node 3 973 / 0, test:demos 156 / 0.\n\nNo sitting: no scene ran the deleted code, and the one kernel every piece scene runs (the roots' emit) was benched.\n\nLeft: the pose stash's root frames (the collect writes the poses into the stash on a frame with a root, E-98d; a root\nis one row now, so the queue's own columns would do); a scene without keyed frames would draw no piece character (none\nexists: keyedSpritesEnabled). Next: 4b with the full caster rows, then step 5.",
+      "commits": [
+        "9b7ff93d",
+        "0db999b3",
+        "814c5e89",
+        "b1b902d9",
+        "40b352c5"
       ]
     }
   ],
