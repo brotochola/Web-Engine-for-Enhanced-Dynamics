@@ -35,6 +35,11 @@ never holds up a frame. A 200 ms step there leaves the game at 60 fps.
 - **Same names, same API** as the engine's workers: `fixedFps` and `noLimitFPS` mean what they mean in
   `config.logic` or `config.spatial`, and `rng()` is the random source (each worker already gets its own seeded stream:
   `AbstractWorker.initSeededRandom`).
+- **Messages to a custom worker (owner, 2026-12-06): `WeatherWorker.send(data, workerIndex)`.** A static on the
+  game's class, the same call from an entity (with or without instances), the scene, the page or another worker.
+  `data` is anything, as with `sendMessageToScene`: a number, a string, an object, an array (structured-cloned). The
+  engine imposes no names table (`static messages` is not needed) and adds no sender: a game that wants one puts it in
+  `data`, and its own enum of message kinds if it wants one. `workerIndex` is optional.
 - **Not a job system.** No task pool, no job stealing, no job handles with dependencies. A custom worker lives as long
   as its scene.
 - **No thread priorities.** Each developer decides how to use their threads; the web has no priority control anyway.
@@ -68,8 +73,9 @@ export class WeatherWorker extends WEED.CustomWorker {
     for (const id of this.grassIds) DecorationComponent.textureId[id] = this.grassFor(id); // raw column: mine alone
   }
 
-  onMessage(name, from, a, b, c, d) {
-    if (name === 'cold') this.sendToEntity(from, 'freeze', WorldMap.temperatureAt(a));
+  onMessage(data) {
+    // data is whatever the sender passed; this game sends { kind, entity, cell }
+    if (data.kind === COLD) this.sendToEntity(data.entity, 'freeze', WorldMap.temperatureAt(data.cell));
   }
 }
 ```
@@ -77,7 +83,7 @@ export class WeatherWorker extends WEED.CustomWorker {
 ```js
 // the scene
 class FarmScene extends WEED.Scene {
-  static messages = ['cold', 'freeze'];
+  static messages = ['freeze']; // only for the way back: entity messages (open question 6)
   static sharedResources = [[WorldMap, { temperature: { type: Float32Array, length: CELLS }, /* ... */ }]];
   static customWorkers = [
     [WeatherWorker, { fixedFps: 2 }],
@@ -85,32 +91,42 @@ class FarmScene extends WEED.Scene {
   ];
 }
 
-// an entity, and the scene
-this.sendToWorker(WeatherWorker, 'cold', this.cell);           // GameObject.sendToWorker(i, WeatherWorker, ...)
-scene.sendToWorker(RoutingWorker, 'findRoute', from, to);       // the engine picks the copy; from = -1
-this.sendToWorkerCopy(RoutingWorker, 1, 'findRoute', from, to); // copy 1, chosen by the sender
+// from an entity (with or without an instance), the scene, the page or another worker
+WeatherWorker.send({ kind: COLD, entity: i, cell: 12 });  // one copy: it gets it
+RoutingWorker.send([FIND_ROUTE, i, from, to]);            // the engine picks the copy
+RoutingWorker.send([FIND_ROUTE, i, from, to], 1);         // copy 1, chosen by the sender
+RoutingWorker.send(42);                                   // anything structured-cloneable
 ```
 
 - **Declaration options:** `count` (copies, 1 by default), `fixedFps`, `noLimitFPS`. With neither of the last two the
   worker runs on the display's frames, like every engine worker. `fixedFps: 0.5` is one step every 2 s with a constant
   dt.
 - **Hooks**, named like the scene's: `create()` (may be async, and the scene starts once it resolves),
-  `update(dtRatio, deltaTime)` and `onMessage(name, from, a, b, c, d)`, the entity hook's signature (`from` is the entity
-  index, -1 for the scene or another worker). A class with no `update` gets no frames: it sleeps until a message
-  arrives, so a request/answer worker needs no extra option.
+  `update(dtRatio, deltaTime)` and `onMessage(data)`. A class with no `update` gets no frames: it sleeps until a
+  message arrives (the message event wakes it), so a request/answer worker needs no extra option.
 - **On the instance:** `this.workerIndex` and `this.workerCount` (the copy and how many there are, like a logic
-  worker's), `this.sendToEntity(index, name, a, b, c, d)` (the scene's call), `this.sendToWorker(Class, name, ...)` and
-  `this.sendToWorkerCopy(Class, copy, name, ...)`. On every thread the engine sets the class's `workerCount` static to
-  the declared count, so a sender can pick a copy (`this.index % RoutingWorker.workerCount`).
-- **Messages** use the scene's `static messages` table (every worker maps a name to the same id) and its numbers-only
-  form. Bulky results go in a `SharedResource`.
-- **Which copy gets a message** (owner, 2026-12-06: the sender may choose, otherwise the engine does):
-  - `sendToWorkerCopy(Class, copy, ...)` goes to that copy.
-  - `sendToWorker(Class, ...)` goes to the copy with the **fewest unfinished messages**: written to its inbox and not yet
-    through its `onMessage`. Ties go round robin. The count includes the message a copy is working on, so a copy busy
-    with a 200 ms request is skipped. Plain round robin would keep giving it its turn while a queue grows behind it.
-    The cost is one `Atomics.load` per copy on each send.
-  - With the engine's choice, one entity's requests can reach different copies and their answers can come back out of
+  worker's), and `this.sendToEntity(index, name, a, b, c, d)` (the scene's call, for the way back). On every thread the
+  engine sets the class's `workerCount` static to the declared count, so a sender can pick a copy
+  (`RoutingWorker.send(data, i % RoutingWorker.workerCount)`).
+- **`WeatherWorker.send(data, workerIndex)`**, the one way to message a custom worker:
+  - `data`: anything structured-cloneable, as `sendMessageToScene` takes. It arrives as `onMessage(data)`, a copy the
+    worker may keep. The engine adds nothing to it: no name, no sender.
+  - It travels by `postMessage` over a `MessagePort` from each thread that runs game code (the page, every logic worker,
+    every custom worker copy) to each custom worker copy; `AbstractWorker` already keeps such ports
+    (`workerPorts`, `sendDataToWorker`, `handleWorkerMessage`). Messages from one sender to one copy arrive in order.
+  - What it costs, from the register: E-213 (path requests moved from a postMessage each to a ring) measured about
+    2.9 µs a message on the sending side, and E-208 (list updates moved from a postMessage a frame to a ring) found the
+    clones were most of logic0's 33.5 MB/s of garbage. So `send` is for requests and notices, hundreds a second; data
+    every frame or in bulk goes in a `SharedResource`, which copies nothing. The guide says so with those numbers.
+  - Calling `send` on a class the scene did not declare throws, naming the scene's `customWorkers`.
+- **`workerIndex`** (owner, 2026-12-06: the sender may choose, otherwise the engine does):
+  - Given (0 to `workerCount - 1`), the message goes to that copy; out of range throws.
+  - Left out, it goes to the copy with the **fewest unfinished messages**: sent to it and not yet through its
+    `onMessage`. Ties go round robin. The count includes the message a copy is working on, so a copy busy with a 200 ms
+    request is skipped; plain round robin would keep giving it its turn while a queue grows behind it. One small SAB
+    holds a counter per copy: the sender adds 1, the copy subtracts 1 when `onMessage` returns. The cost is one
+    `Atomics.load` per copy on each send.
+  - With the engine's choice, one sender's messages can reach different copies and their answers can come back out of
     order. A worker keeps per-entity state in a `SharedResource`, not in its own fields, or the sender picks the copy.
     The guide says so.
 
@@ -142,9 +158,9 @@ workers runs no new code on any hot path.
   imports the scene module (as every worker does), finds the declared class by name (missing → throw, naming the
   scene's `customWorkers` and the import, like a missing `SharedResource`), makes it, awaits `create()`, then reports
   ready. Its `update` calls the game's; with no game `update` it never schedules a frame.
-- `src/core/customWorker.js`: the public `CustomWorker` (the instance API above). In the page and the other workers
-  the class is the address for `sendToWorker`. It is exported in `src/index.js` (named export and the `WEED` object) and
-  typed in `types/weed.d.ts`.
+- `src/core/customWorker.js`: the public `CustomWorker` (the instance API above, and the static `send(data,
+  workerIndex)` every subclass inherits, which works on the page and in every worker). It is exported in `src/index.js`
+  (named export and the `WEED` object) and typed in `types/weed.d.ts`.
 - The rate: the host reads `fixedFps` and `noLimitFPS` from its declaration where `AbstractWorker` reads a section of
   the config named after its class, so the pacing code is the engine's (`scheduleNextFrame`, `nextFixedDeadline`). Test
   a `fixedFps` under 1.
@@ -179,14 +195,16 @@ From CW-0's survey, each list gets the custom workers, named after their class (
 These are the engine's job, not the game's. Without them it is not the game's data that breaks but the engine:
 spawns lost, answers crossed.
 
-- **Entity messages**: an inbox per custom worker (`Messages.createBuffers` makes one per logic worker today) and
-  `sendToWorker` / `sendToWorkerCopy` from entities, the scene and other workers. `this.sendToEntity` writes into the
-  inbox of the logic worker that runs the entity (check it is multi-writer, as logic workers already write into each
-  other's). Each custom inbox carries an unfinished count for the engine's choice of copy: the sender adds 1 when it
-  writes, and the host subtracts 1 when `onMessage` returns, not when it takes the message.
-- **Waking a worker without `update`**: it sleeps on a word of its inbox with `Atomics.waitAsync` and every sender
-  notifies that word (ENGINE_CODE_RULES.md's waits between workers: a long wait sleeps on a word every party notifies).
-  A worker with `update` drains its inbox at the start of each frame.
+- **`send`'s ports**: `setupWorkerCommunication` makes a `MessageChannel` from the page, each logic worker and each
+  custom worker copy to each custom worker copy, and every one of those threads learns, by class name, which port
+  reaches which copy. `send` posts `data` there; the host calls `onMessage(data)` from `handleWorkerMessage`, between
+  its frames (a worker with `update`) or as the message arrives (a worker without one: the message event is what wakes
+  it, so no wait word is needed).
+- **The unfinished counters** for the engine's choice of copy: one small SAB, an `Int32` per copy. `send` adds 1 to the
+  copy it picks; the host subtracts 1 when `onMessage` returns, not when the message arrives.
+- **The way back to an entity**: `this.sendToEntity` writes into the inbox of the logic worker that runs the entity,
+  as `scene.sendToEntity` does (check the inbox is multi-writer, as logic workers already write into each other's). It
+  uses the entity messages as they are today, `static messages` included, until open question 6 says otherwise.
 - **Spawn and despawn**: the spawn command ring is multi-writer with logic0 consuming it (`spawnCommandRing.js`), so
   a custom worker is one more writer, and its spawns are live on the next frame like the page's. Check what
   `Enemy.spawn(cfg)` returns there (the instance through `GameObject.get`) and `noteSpawned`'s per-worker checks.
@@ -225,18 +243,19 @@ not saved (see the open questions).
     `SharedResource` (32 × 18 cells). Each dot reads the heat of its cell in its tick and tints itself from blue to red.
     This shows the declaration, an `update` at its own pace, and shared memory written by the worker and read by the
     entities.
-  - **`SlowMathWorker`** (`count: 2`, no `update`). Space makes 20 random dots send `'solve'`; each copy works about
-    100 ms on purpose and answers `'solved'` with its `workerIndex`, and the dot flashes in that copy's colour.
-    Keys 1 and 2 send the same requests to copy 0 or copy 1 with `sendToWorkerCopy`. This shows messages both ways, the
-    engine's choice of copy against the sender's, a worker that only wakes for messages, and the game staying at
-    60 fps while a copy works for 100 ms.
+  - **`SlowMathWorker`** (`count: 2`, no `update`). Space makes 20 random dots call
+    `SlowMathWorker.send({ dot: i, n })`; each copy works about 100 ms on purpose and answers the dot with its
+    `workerIndex`, and the dot flashes in that copy's colour. Keys 1 and 2 send the same requests to copy 0 or copy 1
+    (`SlowMathWorker.send(data, 0)`). This shows `send` with any data, the way back, the engine's choice of copy against
+    the sender's, a worker that only wakes for messages, and the game staying at 60 fps while a copy works for 100 ms.
   - An HTML line on screen says what each key does and which copy answered last.
 - Later, as a showcase and not part of the first version: the weather scene above (a `WorldMap` with temperature and
   light per floor cell drawn by the floor shader through `updateTexture`, grass decorations swapped by season).
 - Tests on real code (`tests/bench/workerHarness.mjs`): the host's boot and init; `create` awaited; the rate with
-  `fixedFps` 2 and 0.5; a class without `update` that wakes only on messages; messages both ways; `sendToWorkerCopy`
-  reaching its copy; the engine's choice skipping a copy busy with a long message and going round robin among idle
-  ones; `GameObject.get(i)`; a `SharedResource` written by the custom worker and read in logic; a spawn and a
+  `fixedFps` 2 and 0.5; a class without `update` that wakes only on messages; `send` with a number, a string, an
+  object and an array, from the page, a logic worker and another custom worker, in order from one sender; the way back;
+  `send` with a `workerIndex` reaching that copy and one out of range throwing; the engine's choice skipping a copy busy
+  with a long message and going round robin among idle ones; `GameObject.get(i)`; a `SharedResource` written by the custom worker and read in logic; a spawn and a
   `RigidBody` command from it; the declaration's errors. `workerShape.test.js` covers the host. Then `test:node`,
   `test:demos` (the new scene enters the demo tests: imports, first view, a quiet console), `test:bundle` and
   `test:node:bundle` (the bundle's embedded entry).
@@ -267,10 +286,9 @@ worker costs the engine's workers; that number goes in the guide.
    it (recommended, see above), or the game's class is the `AbstractWorker` subclass itself.
 2. **The static's name:** `static customWorkers` (recommended: `scene.workers` is already the engine's map of Worker
    objects, and the instance property next to a `static workers` would read as the same thing), or `static workers`.
-3. **The engine's choice of copy** (the owner decided on 2026-12-06 that the sender may choose and that the engine
-   chooses otherwise): the copy with the fewest unfinished messages, ties round robin (recommended: it skips a copy
-   busy with a long request), or plain round robin in order of arrival. The explicit call's name,
-   `sendToWorkerCopy(Class, copy, ...)`, is part of the same answer.
+3. **The engine's choice of copy** when `send` gets no `workerIndex` (the owner decided on 2026-12-06 that the
+   sender may choose and that the engine chooses otherwise): the copy with the fewest unfinished messages, ties round
+   robin (recommended: it skips a copy busy with a long request), or plain round robin in order of arrival.
 4. **Options beyond `count`, `fixedFps`, `noLimitFPS`** (none recommended for the first version):
    - keep running while the game is paused (map generation in a menu);
    - start the game without waiting for an async `create()`;
@@ -278,6 +296,15 @@ worker costs the engine's workers; that number goes in the guide.
      the same field;
    - the worker's own counters in the performance panel.
 5. **Saves:** only what is in `SharedResource`s and components (recommended), or an `onSaveGame` on the worker too.
+6. **The way back** (a custom worker answering an entity). Today's entity messages (`onMessage(name, from, a, b, c,
+   d)`) need `static messages`, which `send` no longer does. Three roads:
+   - keep them as they are (`this.sendToEntity`);
+   - answer through a `SharedResource` (the worker writes the result in the entity's row, the entity reads it in its
+     tick), which needs no message at all;
+   - drop the names table from entity messages too: the game sends its own number where the name goes, the ring stays
+     as fast and allocates nothing. That changes an API that exists, so it gets its own row.
+
+   Recommended: the first for this plan, and the third as a row of its own if the owner wants it.
 
 ## Done when
 
