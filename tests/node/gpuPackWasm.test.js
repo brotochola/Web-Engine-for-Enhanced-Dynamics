@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_KEYED_CASTER_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_CASTER_FLOATS, frameWordFloat, keyedFrameWord } from '../../src/render/gpuQueueLayout.js';
 import { bindGpuPack, GPU_PACK_COLUMNS, packKeyedCastersScanWasm } from '../../src/render/gpuPackClient.js';
 
 // E-76 W9: the kernel reads the queue through a column table the client writes once per set of columns (tableFor), and
@@ -69,7 +69,7 @@ function casterRows(q) {
   const want = [];
   for (let i = 0; i < N; i++) {
     if (q.type[i] === GLOW || !(q.shadowH[i] > 0)) continue;
-    const frame = (q.textureId[i] + 1) * (q.scaleX[i] < 0 ? -1 : 1);
+    const frame = frameWordFloat(keyedFrameWord((q.textureId[i] + 1) * (q.scaleX[i] < 0 ? -1 : 1), 0));
     want.push([q.x[i], q.y[i], q.key[i], frame, q.shadowH[i], q.shadowOffX[i], q.shadowOffY[i]]);
   }
   return want;

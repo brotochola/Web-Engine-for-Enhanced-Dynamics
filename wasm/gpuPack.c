@@ -1010,8 +1010,22 @@ uint32_t opaque_keyed_slots(uint32_t table, uint32_t rowsByte, uint32_t n, uint3
 /* E-191: a keyed caster row (KEYED_CASTER_FLOATS): its x and y, its key as a float and the frame a light sees (the slot
    the shadow program reads the row's statics by, from the keyed frames' statics texture), and its shadow terms (shadowH,
    offX, offY). The keyed caster scan (casters_keyed_scan) writes them. DX-ONEPATH 4b's leftovers: pack_casters_keyed,
-   which wrote them for a list of queue rows, went with its last caller. */
+   which wrote them for a list of queue rows, went with its last caller. B3: the frame is a u32 word in the float's bits
+   (gpuQueueLayout.js KEYED_FRAME_ID): sign and magnitude, the frame id + 1 in bits 0-23, N-297's turn code from
+   FRAME_TURN_SHIFT, a piece's cast code at bit 30 (PIECE_CAST_LAYER0), mirrored at bit 31. */
 #define KEYED_CASTER_FLOATS 7
+#define FRAME_MIRROR 0x80000000u
+#define FRAME_TURN_SHIFT 24u
+
+/* The frame word of frame v (±(id + 1), negative mirrored; 0 none). */
+INLINE uint32_t frame_word(int32_t v) {
+  return v < 0 ? FRAME_MIRROR | (uint32_t)-v : (uint32_t)v;
+}
+
+/* A row's float written as the word w's bits. */
+INLINE void put_word(float *at, uint32_t w) {
+  __builtin_memcpy(at, &w, 4);
+}
 
 /* E-372: with the sun frames' region (sunByte, gpuPackClient.js keyedSunViews), the scan writes each keyed row's sun
    frame in its fourth float as pre-render's sunFrameFor (preRenderWorker.js) works it out for a DirectionalSprite: the
@@ -1195,14 +1209,14 @@ static __attribute__((noinline)) double facing_of(const float *aimX, const float
 }
 
 /* N-297: sunFrameTurnCode, the turn of the frame shown (direction d, the object drawn at cur) from the light's view, as
-   the fraction its row carries: 128ths, 32 for none, held at 31 steps a side. */
-INLINE double turn_code(const double *angles, uint32_t cur, uint32_t d, double turn) {
+   the code its row's frame word carries (FRAME_TURN_SHIFT): steps, 32 for none, held at 31 steps a side. */
+INLINE uint32_t turn_code(const double *angles, uint32_t cur, uint32_t d, double turn) {
   double a = angles[cur] + turn - angles[d];
   a -= JS_TWO_PI * js_round(a / JS_TWO_PI);
   double c = js_round(a / CARD_TURN_STEP);
   if (c > 31.0) c = 31.0;
   else if (c < -31.0) c = -31.0;
-  return (c + 32.0) / 128.0;
+  return (uint32_t)(int32_t)(c + 32.0);
 }
 
 /* Frame f of group g in direction d of table t's frames at byte `at` (frameAt or frameOf): frame 0 past the frames axis. */
@@ -1214,11 +1228,11 @@ INLINE int32_t table_frame(const uint32_t *t, uint32_t at, uint32_t d, uint32_t 
 }
 
 /* DX-ONEPATH 4b: sunFrameFor's frame for caster e of table t (not a fixed card; a sheet the region holds) where the
-   uniform path does not give it, with its turn code (N-297) as the frame's fraction: a uniform table on a contact (the
+   uniform path does not give it, as its row's frame word with its turn code (N-297): a uniform table on a contact (the
    frame resolved for this turn, frameOf), any other table on a contact (the direction nearest the drawn one turned by the
    sun), and the rest (a table that is not uniform, no direction drawn: the facing turned by the sun, sunFrameDirection).
-   0.0 for none. The columns from the block at S. Out of the scan's loop: the scenes' casters take the uniform path. */
-static __attribute__((noinline)) double sun_frame_cold(uint32_t e, const uint32_t *t, uint32_t flags, const uint32_t *S) {
+   0 for none. The columns from the block at S. Out of the scan's loop: the scenes' casters take the uniform path. */
+static __attribute__((noinline)) uint32_t sun_frame_cold(uint32_t e, const uint32_t *t, uint32_t flags, const uint32_t *S) {
   const uint8_t *direction = (const uint8_t *)(uintptr_t)S[KS_DIRECTION];
   const uint8_t *animation = (const uint8_t *)(uintptr_t)S[KS_ANIMATION];
   const uint16_t *frame = (const uint16_t *)(uintptr_t)S[KS_FRAME];
@@ -1227,7 +1241,7 @@ static __attribute__((noinline)) double sun_frame_cold(uint32_t e, const uint32_
   const double *angles = (const double *)(uintptr_t)t[SF_ANGLES];
   const double turn = *(const double *)(t + SF_TURN);
   const uint32_t f = frame ? frame[e] : 0;
-  double code = 0.0;
+  uint32_t code = 0;
   int32_t v;
   if ((flags & SF_UNIFORM) && cur < count) {
     uint32_t shown = cur + t[SF_SHIFT];
@@ -1247,11 +1261,11 @@ static __attribute__((noinline)) double sun_frame_cold(uint32_t e, const uint32_
                                    (const uint8_t *)(uintptr_t)S[KS_FACING_FROM], (const float *)(uintptr_t)S[KS_FACING],
                                    e, fsy) + turn);
     }
-    if (d >= count) return 0.0;
+    if (d >= count) return 0;
     v = table_frame(t, t[SF_FRAME_AT], d, animation[e], f);
   }
-  if (v == 0) return 0.0;
-  return v < 0 ? (double)v - code : (double)v + code;
+  if (v == 0) return 0;
+  return frame_word(v) | code << FRAME_TURN_SHIFT;
 }
 
 /* sunFrameFor for entity e, its tests in its order: an active DirectionalSprite playing a group, casting (ShadowCaster's
@@ -1307,8 +1321,8 @@ static __attribute__((noinline)) uint32_t sun_frames_cold(uint32_t *S, float *d,
       if (w & SUN_LIST_COLD) {
         const uint32_t e = w & ~SUN_LIST_COLD;
         const uint32_t *t = sheets + (uint32_t)sheet[e] * SF_WORDS;
-        const double v = sun_frame_cold(e, t, t[SF_FLAGS], S);
-        if (v != 0.0) d[row * KEYED_CASTER_FLOATS + 3] = (float)v;
+        const uint32_t v = sun_frame_cold(e, t, t[SF_FLAGS], S);
+        if (v != 0) put_word(d + row * KEYED_CASTER_FLOATS + 3, v);
       } else {
         list[2 * kept] = row;
         list[2 * kept + 1] = w;
@@ -1339,8 +1353,8 @@ static __attribute__((noinline)) uint32_t sun_frames_cold(uint32_t *S, float *d,
                                       frame);
     if (v == SUN_FRAME_COLD) {
       const uint32_t *t = sheets + (uint32_t)sheet[e] * SF_WORDS;
-      const double c = sun_frame_cold(e, t, t[SF_FLAGS], S);
-      if (c != 0.0) d[row * KEYED_CASTER_FLOATS + 3] = (float)c;
+      const uint32_t c = sun_frame_cold(e, t, t[SF_FLAGS], S);
+      if (c != 0) put_word(d + row * KEYED_CASTER_FLOATS + 3, c);
     } else if (v == SUN_FRAME_JS) {
       if (kept < listCap) {
         list[2 * kept] = row;
@@ -1365,11 +1379,11 @@ static __attribute__((noinline)) uint32_t sun_frames_cold(uint32_t *S, float *d,
    DX-GPUANIM phase 6: a piece root the GPU expands (its texture PIECE_ROOT_TEXTURE, its pieces byte L > 0) is one row,
    so the caps (maxSun, a lamp's casters) count characters as the CPU path's one casting piece did; its frame float is
    PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP * L (gpuQueueLayout.js), which Pixi expands into its L layers' rows
-   (instancedSpriteBatch.js commitKeyedCasterRows), and no shadow program draws unexpanded. Its last two floats carry
+   (keyedCasterRows.js), and no shadow program draws unexpanded. Its last two floats carry
    its turn (rotC, rotS: the body's with the component's) instead of the shadow offsets, which a composite of pieces has
    no use for (they are fractions of a frame's size): its layers are cast turned as they are drawn. */
 #define PIECE_ROOT_TEXTURE 0xffffffu
-#define PIECE_CAST_LAYER0 65537
+#define PIECE_CAST_LAYER0 0x40000000
 #define PIECE_CAST_ROOT_STEP 256
 
 /* DX-ONEPATH item 4: a keyed caster's ways by key, which a full caster row carried in its own floats (DX-CASTER's code in
@@ -1698,7 +1712,7 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
         if (SX[i] < 0.0f) v = -v;
       }
     }
-    r[3] = (float)v;
+    put_word(r + 3, frame_word(v));
     r[4] = sh;
     r[5] = o5;
     r[6] = o6;
@@ -1914,7 +1928,7 @@ INLINE int lamp_frame_row(float *r, const LampCols *c, int present, double lid, 
   uint32_t f = c->frame ? c->frame[e] : 0;
   if (f >= most) f = 0;
   const int32_t v = ((const int32_t *)(uintptr_t)t[SF_FRAME_AT])[(d * groups + (g < groups ? g : 0)) * most + f];
-  if (v != 0) r[3] = (float)v;
+  if (v != 0) put_word(r + 3, frame_word(v));
   return LAMP_ROW_DONE;
 }
 
@@ -1939,7 +1953,7 @@ static __attribute__((noinline)) uint32_t lamp_frames_cold(float *rows, uint32_t
     const uint32_t e = (uint32_t)(int32_t)r[2];
     const uint32_t *t = sheets + (uint32_t)sheet[e] * SF_WORDS;
     const int32_t v = lamp_frame_cold(e, t, t[SF_FLAGS], B, (double)r[0] - L[0], ((double)r[1] - L[1]) * invG);
-    if (v != 0) r[3] = (float)v;
+    if (v != 0) put_word(r + 3, frame_word(v));
   }
   return kept;
 }

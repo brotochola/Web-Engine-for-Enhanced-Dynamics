@@ -18,7 +18,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import {
+  GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, KEYED_FRAME_ID, KEYED_FRAME_MIRROR, KEYED_FRAME_TURN,
+  KEYED_FRAME_TURN_SHIFT, floatFrameWord, frameWordFloat, keyedFrameWord,
+} from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_PACK_COLUMNS, KEYED_SUN_DEFER, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEET_WORDS, bindGpuPack,
   keyedSunRegionBytes, keyedSunViews, packKeyedCastersScanWasm,
@@ -121,6 +124,16 @@ const CARD_KIND = 1;
 // N-297: the turn of the frame refSunFrameFor last gave, as the fraction its row's frame carries: 0 for none, else a code
 // in 128ths, 32 for no turn, a step of 0.75 degrees and 31 steps a side at most (so a code is 1 to 63, below a half).
 const REF_SUN_FRAME_TURN = new Float64Array(1);
+
+/**
+ * B3: the frame float a keyed row carried before its frame word (gpuQueueLayout.js KEYED_FRAME_ID): ±(id + 1 + the
+ * turn code / 128), negative mirrored, which this file's checks read.
+ */
+function frameFloat(f) {
+  const w = floatFrameWord(f);
+  const v = (w & KEYED_FRAME_ID) + ((w >>> KEYED_FRAME_TURN_SHIFT) & KEYED_FRAME_TURN) / 128;
+  return (w & KEYED_FRAME_MIRROR) !== 0 ? -v : v;
+}
 const REF_CARD_TURN_STEP = (0.75 * Math.PI) / 180;
 const REF_CARD_TURN_CODES = 128;
 const REF_CARD_TURN_ZERO = 32;
@@ -212,8 +225,8 @@ function refApplyKeyedSunFramesFor(rows, keyedN, count, qType, shadowH, types, e
     const k = n++;
     if (types[i] !== 0) continue;
     const v = refSunFrameFor(entities[i], active, mode, casts, sheets, dirs, anims, frames, tables, shift, orients, kinds);
-    // N-297: the frame's turn in its fraction, away from 0 on either side (the sign is still the mirror).
-    if (v !== 0) rows[k * GPU_KEYED_CASTER_FLOATS + 3] = v < 0 ? v - REF_SUN_FRAME_TURN[0] : v + REF_SUN_FRAME_TURN[0];
+    // N-297: the frame's turn code in its word (B3: gpuQueueLayout.js keyedFrameWord).
+    if (v !== 0) rows[k * GPU_KEYED_CASTER_FLOATS + 3] = frameWordFloat(keyedFrameWord(v, REF_SUN_FRAME_TURN[0] * REF_CARD_TURN_CODES));
   }
 }
 
@@ -317,7 +330,7 @@ function refApplyKeyedLampFramesInto(rows, stampN, lightIdx, lights, invG, table
       REF_LAMP_RAY[1] = (rows[at + 1] - L.y) * invG;
       v = refLampFrameFor(e, t, dirs, anims, frames);
     }
-    if (v !== 0) rows[at + 3] = v;
+    if (v !== 0) rows[at + 3] = frameWordFloat(keyedFrameWord(v, 0));
   }
 }
 
@@ -647,7 +660,7 @@ function stampRows(s, lights, invG, stampN) {
       rows[at] = L.x + dx;
       rows[at + 1] = L.y + dy / invG;
     }
-    rows[at + 3] = r() < 0.5 ? 0 : (r() < 0.5 ? -1 : 1) * Math.floor(1 + r() * 300);
+    rows[at + 3] = r() < 0.5 ? 0 : frameWordFloat(keyedFrameWord((r() < 0.5 ? -1 : 1) * Math.floor(1 + r() * 300), 0));
   }
   return { rows, lightIdx };
 }
@@ -1794,8 +1807,8 @@ test('N-297: a keyed sun row carries its frame\'s turn from the sun when its she
   // Every queue row casts (no glow, a height), so keyed row k is queue row k.
   const qType = new Uint8Array(rows);
   const shadowH = new Float32Array(rows).fill(30);
-  // The texture, with the turn in its fraction: the frame float is ±(texture + 1 + turn).
-  const texture = (sunRows, k) => Math.abs(sunRows[k * GPU_KEYED_CASTER_FLOATS + 3]) - 1;
+  // The texture, with the turn in its fraction: the frame float was ±(texture + 1 + turn).
+  const texture = (sunRows, k) => Math.abs(frameFloat(sunRows[k * GPU_KEYED_CASTER_FLOATS + 3])) - 1;
   let even = 0;
   let uneven = 0;
   let plain = 0;
@@ -1898,8 +1911,8 @@ test('a render drawn for another camera than the scene\'s is turned on its own f
   m.prepareSunFrames(tables, proxy, starts, counts, shift, new Float64Array(256).fill(NaN), turn);
   m.applyKeyedSunFramesFor(rows, 3, 3, null, Float32Array.of(1, 1, 1), Uint8Array.of(0, 0, 0), Int32Array.of(0, 1, 2), col(1),
     col(1), col(1), Uint8Array.of(0, 1, 2), col(8), col(0), null, tables, shift, col(0), col(0));
-  // The texture, with the turn in its fraction: the frame float is ±(texture + 1 + turn).
-  const texture = (k) => Math.abs(rows[k * GPU_KEYED_CASTER_FLOATS + 3]) - 1;
+  // The texture, with the turn in its fraction: the frame float was ±(texture + 1 + turn).
+  const texture = (k) => Math.abs(frameFloat(rows[k * GPU_KEYED_CASTER_FLOATS + 3])) - 1;
   assert.equal(texture(0), 1000 + 55 + (32 + 2) / 128, 'the sun, on the car\'s floor');
   assert.equal(texture(1), 2000 + 53 + 32 / 128, 'the sun, on the scene\'s');
   assert.equal(texture(2), 3000 + 55 + (32 + 2) / 128, 'the sun, a uniform table on the car\'s floor');
@@ -1914,7 +1927,7 @@ test('a render drawn for another camera than the scene\'s is turned on its own f
   m.applyKeyedLampFramesInto(lamp, 3, Uint8Array.of(0, 0, 0), [{ id: -5, x: 0, y: 0 }], 2, tables, proxy, starts, counts, null,
     col(1), col(1), col(8), col(0), Uint8Array.of(0, 1, 2), null, col(1));
   // A lamp's frame float is ±(texture + 1).
-  const lampTexture = (k) => Math.abs(lamp[k * GPU_KEYED_STAMP_FLOATS + 3]) - 1;
+  const lampTexture = (k) => Math.abs(frameFloat(lamp[k * GPU_KEYED_STAMP_FLOATS + 3])) - 1;
   // These are facings, not directions drawn, for a table that is not uniform: the uniform one tells them apart.
   assert.equal(lampTexture(2), 3000 + 55, 'a lamp, on the car\'s floor (276.31 degrees)');
 });

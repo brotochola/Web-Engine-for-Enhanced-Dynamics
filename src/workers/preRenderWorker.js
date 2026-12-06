@@ -134,6 +134,8 @@ import { ANIM_CLIP_MAX } from '../render/animRecord.js';
 import {
     GPU_KEYED_CASTER_FLOATS,
     GPU_KEYED_STAMP_FLOATS,
+    frameWordFloat,
+    keyedFrameWord,
     GPU_CASTER_WAY_UPDATE_WORDS,
     GPU_SPACE_WORLD,
     GPU_FLAG_SORTED,
@@ -441,7 +443,7 @@ function sunFrameFor(e, active, mode, casts, sheets, dirs, anims, frames, tables
  * DX-SHADOW3D (plan §17.2): the keyed caster rows' sun frames. The kernel wrote a keyed row for each queue row it found
  * casting (type 3 left out, a shadow height above 0), in queue order, with 0 in its fourth float; this walks the queue the
  * same way and writes there the entity's sun frame (sunFrameFor, worked out here: E-368; prepareSunFrames ran).
- * N-297: with a render's card's turn in the frame's fraction (SUN_FRAME_TURN), as the full rows' texture float has it.
+ * N-297: with a render's card's turn (SUN_FRAME_TURN, its code) in the frame word (B3: gpuQueueLayout.js keyedFrameWord).
  */
 export function applyKeyedSunFramesFor(rows, keyedN, count, qType, shadowH, types, entities, active, mode, casts, sheets,
     dirs, anims, frames, tables, shift, orients, kinds = null) {
@@ -452,7 +454,7 @@ export function applyKeyedSunFramesFor(rows, keyedN, count, qType, shadowH, type
         const k = n++;
         if (types[i] !== 0) continue;
         const v = sunFrameFor(entities[i], active, mode, casts, sheets, dirs, anims, frames, tables, shift, orients, kinds);
-        if (v !== 0) rows[k * GPU_KEYED_CASTER_FLOATS + 3] = v < 0 ? v - SUN_FRAME_TURN[0] : v + SUN_FRAME_TURN[0];
+        if (v !== 0) rows[k * GPU_KEYED_CASTER_FLOATS + 3] = frameWordFloat(keyedFrameWord(v, SUN_FRAME_TURN[0] * CARD_TURN_CODES));
     }
 }
 
@@ -465,7 +467,9 @@ export function applyListedSunFramesFor(rows, list, listed, active, mode, casts,
     orients, kinds) {
     for (let m = 0; m < listed; m++) {
         const v = sunFrameFor(list[2 * m + 1], active, mode, casts, sheets, dirs, anims, frames, tables, shift, orients, kinds);
-        if (v !== 0) rows[list[2 * m] * GPU_KEYED_CASTER_FLOATS + 3] = v < 0 ? v - SUN_FRAME_TURN[0] : v + SUN_FRAME_TURN[0];
+        if (v !== 0) {
+            rows[list[2 * m] * GPU_KEYED_CASTER_FLOATS + 3] = frameWordFloat(keyedFrameWord(v, SUN_FRAME_TURN[0] * CARD_TURN_CODES));
+        }
     }
 }
 
@@ -854,7 +858,7 @@ export function applyKeyedLampFramesInto(rows, stampN, lightIdx, lights, invG, t
                 v = lampFrameFor(e, t, dirs, anims, frames);
             }
         }
-        if (v !== 0) rows[at + 3] = v;
+        if (v !== 0) rows[at + 3] = frameWordFloat(keyedFrameWord(v, 0));
     }
 }
 
@@ -958,7 +962,7 @@ export function applyListedKeyedLampFramesFor(rows, list, listed, lightIdx, ligh
             LAMP_RAY[1] = (rows[at + 1] - L.y) * invG;
             v = lampTurnFrame(e, t, dirs, anims, frames);
         }
-        if (v !== 0) rows[at + 3] = v;
+        if (v !== 0) rows[at + 3] = frameWordFloat(keyedFrameWord(v, 0));
     }
 }
 

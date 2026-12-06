@@ -180,9 +180,9 @@ void main() {
       // N-297: the frame is the direction nearest the sun's, up to half a step of the sheet's directions to a side
       // (6 degrees for a car's sheet), and a card that faced the sun turned the whole picture by that much: the shadow
       // turned with the sun and jumped back at each new frame. Pre-render says how far the frame's own view is from the
-      // sun's, in the row's texture float's fraction (preRenderWorker.js sunFrameTurnCode: 128ths, 0 none, else 32 is no
-      // turn and a step 0.75 degrees): the picture's floor stays where the object is, and only its heights fall along the
-      // sun's ray.
+      // sun's, in the row's frame word (preRenderWorker.js sunFrameTurnCode; weedTurnCode, spriteIndexed.js: 0 none, else
+      // 32 is no turn and a step 0.75 degrees): the picture's floor stays where the object is, and only its heights fall
+      // along the sun's ray.
       // The picture's floor is its art's: a render drawn for another camera is worked out there (where the sun is on it, the
       // frame's turn, its depth a row) and its floor then drawn as the picture draws it. Read on the scene's floor (drawn 0.5
       // tall, a car drawn 0.736) the card stood half as far again towards the sun: a dark wedge on the lit side.
@@ -191,7 +191,7 @@ void main() {
         toView = normalize(vec2(toSun.x, toSun.y / art));
         sunPerp = vec2(toView.y, -toView.x);
       }
-      float turnCode = floor(fract(aInstTexId) * 128.0 + 0.5);
+      float turnCode = weedTurnCode;
       if (turnCode > 0.5) {
         float turn = (turnCode - 32.0) * 0.01308996939;
         float tc = cos(turn);

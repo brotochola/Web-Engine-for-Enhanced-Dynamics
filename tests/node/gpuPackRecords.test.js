@@ -13,7 +13,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  GPU_INDEXED_SLOT_FLOATS, GPU_KEYED_CASTER_FLOATS, PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, makePackContext,
+  GPU_INDEXED_SLOT_FLOATS, GPU_KEYED_CASTER_FLOATS, PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, floatFrameWord, keyedFrameOf,
+  keyedFrameWord, makePackContext,
 } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS,
@@ -172,14 +173,14 @@ test('DX-GPUANIM phase 4: the keyed caster scan gives every row its own frame, s
   assert.equal(n, N - 1);
   for (let c = 0; c < n; c++) {
     const i = s.casters[c * GPU_KEYED_CASTER_FLOATS + 2];
-    const frame = s.casters[c * GPU_KEYED_CASTER_FLOATS + 3];
+    const frame = keyedFrameOf(s.casters[c * GPU_KEYED_CASTER_FLOATS + 3]);
     const want = (TEX0 + i + 1) * (s.q.scaleX[i] < 0 ? -1 : 1);
     assert.equal(frame, want, `caster row of entity ${i}`);
   }
 });
 
 // DX-GPUANIM phase 6 step 7: a piece root the GPU expands (its texture PIECE_ROOT_TEXTURE, its pieces byte L > 0) is one
-// caster row, so the caps count characters; its frame float is the root code PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP · L
+// caster row, so the caps count characters; its frame word is the root code PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP · L
 // whatever its scale's sign, which Pixi expands. A row with that texture and no layers keeps the frame it had (no layer to
 // cast), and the pieces byte of any other row is not read (a frame without roots leaves the column stale).
 test('DX-GPUANIM phase 6: the keyed caster scan sends a piece root as one row with its layers in the root code', async () => {
@@ -203,7 +204,7 @@ test('DX-GPUANIM phase 6: the keyed caster scan sends a piece root as one row wi
   assert.equal(n, N, 'a row a caster, roots included');
   for (let c = 0; c < n; c++) {
     const i = s.casters[c * GPU_KEYED_CASTER_FLOATS + 2];
-    const frame = s.casters[c * GPU_KEYED_CASTER_FLOATS + 3];
+    const frame = floatFrameWord(s.casters[c * GPU_KEYED_CASTER_FLOATS + 3]);
     const sign = s.q.scaleX[i] < 0 ? -1 : 1;
     const last = [...s.casters.subarray(c * GPU_KEYED_CASTER_FLOATS + 5, (c + 1) * GPU_KEYED_CASTER_FLOATS)];
     if (roots[i] !== undefined) {
@@ -213,14 +214,14 @@ test('DX-GPUANIM phase 6: the keyed caster scan sends a piece root as one row wi
     }
     assert.deepEqual(last, [0.25, -0.5], `row ${i}: its shadow offsets`);
     if (i === 20) {
-      assert.equal(frame, 0x1000000 * sign, 'no layers: the texture\'s frame as before');
+      assert.equal(frame, keyedFrameWord(0x1000000 * sign, 0), 'no layers: the texture\'s frame as before');
     } else {
-      assert.equal(frame, (TEX0 + i + 1) * sign, `plain row ${i}: its frame, the stale pieces byte unread`);
+      assert.equal(frame, keyedFrameWord((TEX0 + i + 1) * sign, 0), `plain row ${i}: its frame, the stale pieces byte unread`);
     }
   }
   // Without the pieces column (a queue that lacks it) a root's texture gives its frame as before.
   s.q.pieces = undefined;
   packKeyedCastersScanWasm(s.b, s.q, N, s.casters, KEY_BASE, N);
   const c3 = [...Array(N).keys()].find((c) => s.casters[c * GPU_KEYED_CASTER_FLOATS + 2] === 3);
-  assert.equal(s.casters[c3 * GPU_KEYED_CASTER_FLOATS + 3], 0x1000000 * (s.q.scaleX[3] < 0 ? -1 : 1));
+  assert.equal(floatFrameWord(s.casters[c3 * GPU_KEYED_CASTER_FLOATS + 3]), keyedFrameWord(0x1000000 * (s.q.scaleX[3] < 0 ? -1 : 1), 0));
 });

@@ -164,8 +164,9 @@ fn mainVert(
       foot += toSun * sqrt(rx * rx * toSun.x * toSun.x + ry * ry * toSun.y * toSun.y);
     } else if (aInstBase.x < 0.0) {
       // A render: the view from the sun, its lowest contact the one nearest the sun. N-297 (the GLSL says how): the
-      // base's first float keeps the contact's whole row and the frame's height per row; the row's texture float's
-      // fraction, how far the frame's own view is from the sun's; the card leans back by the one and turns by the other.
+      // base's first float keeps the contact's whole row and the frame's height per row; the row's frame word
+      // (weedTurnCode), how far the frame's own view is from the sun's; the card leans back by the one and turns by the
+      // other.
       let packed = -aInstBase.x - 1.0;
       let contactRow = floor(packed) + 0.5;
       let perRowCode = floor(fract(packed) * 512.0 + 0.5);
@@ -175,7 +176,7 @@ fn mainVert(
         toView = normalize(vec2<f32>(toSun.x, toSun.y / art));
         sunPerp = vec2<f32>(toView.y, -toView.x);
       }
-      let turnCode = floor(fract(aInstTexId) * 128.0 + 0.5);
+      let turnCode = weedTurnCode;
       if (turnCode > 0.5) {
         let turn = (turnCode - 32.0) * 0.01308996939;
         let tc = cos(turn);

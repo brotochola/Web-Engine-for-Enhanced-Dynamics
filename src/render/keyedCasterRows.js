@@ -8,8 +8,17 @@
  */
 
 import { Buffer, BufferUsage, Geometry, Texture } from '../vendor/pixi.min.js';
-import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP } from './gpuQueueLayout.js';
+import {
+  GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, KEYED_FRAME_MIRROR, PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, floatFrameWord,
+  frameWordFloat,
+} from './gpuQueueLayout.js';
 import { dummyLutSource } from './instancedSpriteBatch.js';
+
+/** A piece root's frame word's layers (PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP · L: L), 0 for any other word. */
+function rootLayers(word) {
+  return word < KEYED_FRAME_MIRROR && word >= PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP
+    ? ((word - PIECE_CAST_LAYER0) / PIECE_CAST_ROOT_STEP) | 0 : 0;
+}
 
 export class KeyedCasterRows {
   /**
@@ -94,7 +103,7 @@ export class KeyedCasterRows {
 
   /**
    * DX-GPUANIM phase 6 step 7: commit for rows among which are piece roots the GPU expands (gpuPack.c casters_keyed_scan):
-   * a root's row (frame float PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP · L) goes as L rows, layer j's frame float
+   * a root's row (frame word PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP · L) goes as L rows, layer j's frame word
    * PIECE_CAST_LAYER0 + j, every other row as it is, so the shadow programs cast each layer (spriteIndexed.js
    * PIECE_CAST_GLSL). The capacity counts the rows pre-render sent (characters, as maxSun and a lamp's casters do); the
    * layers go into rows of their own, which grow as they ask, with geometries of their own.
@@ -105,12 +114,8 @@ export class KeyedCasterRows {
     const n = count | 0;
     const keep = n > this.capacity ? this.capacity : n;
     if (keep <= 0 || !src || keep * f > src.length) return null;
-    const rootMin = PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP - 0.5;
     let rows = 0;
-    for (let k = 0, at = 3; k < keep; k++, at += f) {
-      const code = src[at];
-      rows += code >= rootMin ? ((code - PIECE_CAST_LAYER0) / PIECE_CAST_ROOT_STEP) | 0 : 1;
-    }
+    for (let k = 0, at = 3; k < keep; k++, at += f) rows += rootLayers(floatFrameWord(src[at])) || 1;
     if (rows <= 0) return null;
     this._ensurePieceRows(rows * f);
     const data = this._pieceData;
@@ -118,8 +123,7 @@ export class KeyedCasterRows {
     let w = 0;
     for (let k = 0; k < keep; k++) {
       const at = k * f;
-      const code = src[at + 3];
-      const layers = code >= rootMin ? ((code - PIECE_CAST_LAYER0) / PIECE_CAST_ROOT_STEP) | 0 : 0;
+      const layers = rootLayers(floatFrameWord(src[at + 3]));
       if (layers === 0) {
         for (let i = 0; i < f; i++) data[w + i] = src[at + i];
         // E-395: a stamp row's light z, its lamp's tile + 1.
@@ -129,7 +133,7 @@ export class KeyedCasterRows {
       }
       for (let j = 0; j < layers; j++) {
         for (let i = 0; i < f; i++) data[w + i] = src[at + i];
-        data[w + 3] = PIECE_CAST_LAYER0 + j;
+        data[w + 3] = frameWordFloat(PIECE_CAST_LAYER0 + j);
         if (tiles !== null) data[w + tileAt] = tiles[k] + 1;
         w += f;
       }
@@ -179,8 +183,9 @@ export class KeyedCasterRows {
       aQuad: { buffer: this._quad, format: 'float32x2' },
       aInstXY: { buffer: buf, format: 'float32x2', stride: ds, offset: 0, instance: true },
       aInstSlot: { buffer: buf, format: 'float32', stride: ds, offset: 8, instance: true },
-      // DX-SHADOW3D (plan §17.2): the frame the light sees, ±(textureId + 1), 0 the sprite's own (pre-render writes it).
-      aInstFrame: { buffer: buf, format: 'float32', stride: ds, offset: 12, instance: true },
+      // DX-SHADOW3D (plan §17.2): the frame the light sees, 0 the sprite's own (pre-render writes it). B3: a u32 word in
+      // the float's bits (gpuQueueLayout.js KEYED_FRAME_ID).
+      aInstFrame: { buffer: buf, format: 'uint32', stride: ds, offset: 12, instance: true },
       aInstShadow: { buffer: buf, format: 'float32x3', stride: ds, offset: 16, instance: true },
     };
     if (light) attributes.aInstLight = { buffer: buf, format: 'float32x4', stride: ds, offset: GPU_KEYED_CASTER_FLOATS * 4, instance: true };

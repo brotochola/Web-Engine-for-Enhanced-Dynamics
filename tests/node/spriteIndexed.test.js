@@ -106,10 +106,12 @@ test('the caster rows\' forms have no rotation, and the stamp form keeps the row
     assert.match(out, /^in float aInstSlot;/m);
     assert.match(out, /^in vec3 aInstShadow;/m);
     for (const name of STATICS) assert.match(out, new RegExp(`^\\s+${name} = `, 'm'), `${name} is filled in main`);
-    // DX-SHADOW3D (plan §17.2): the row's frame, when it carries one, replaces the sprite's and mirrors it.
-    assert.match(out, /^in float aInstFrame;/m);
-    assert.ok(out.includes('    aInstTexId = abs(aInstFrame) - 1.0;\n'), 'the frame the light sees');
-    assert.ok(out.includes('    aInstScale.x = aInstFrame < 0.0 ? -abs(aInstScale.x) : abs(aInstScale.x);\n'), 'mirrored when negative');
+    // DX-SHADOW3D (plan §17.2): the row's frame, when it carries one, replaces the sprite's and mirrors it. B3: a u32
+    // word (gpuQueueLayout.js KEYED_FRAME_ID): a piece's cast code is no frame; N-297's turn code from its bits.
+    assert.match(out, /^in uint aInstFrame;/m);
+    assert.ok(out.includes('    aInstTexId = (aInstFrame & 1073741824u) != 0u ? -1.0 : float(aInstFrame & 16777215u) - 1.0;\n'), 'the frame the light sees');
+    assert.ok(out.includes('    aInstScale.x = (aInstFrame & 2147483648u) != 0u ? -abs(aInstScale.x) : abs(aInstScale.x);\n'), 'mirrored by its bit');
+    assert.ok(out.includes('    weedTurnCode = float((aInstFrame >> 24u) & 63u);\n'), 'its turn code');
   }
   assert.doesNotMatch(spriteIndexedVertex(shippedShadow, { shadow: true }), /aInstFrame/, 'the instances carry no frame');
   assert.match(sun, /^const vec4 aInstLight = vec4\(0\.0\);/m, 'a sun row has no light');
@@ -159,13 +161,15 @@ test('the shadow WGSL forms read the statics by key and keep what each pass stre
     // DX-SHADOW3D (plan §17.2): a caster row's frame, when it carries one and its caster casts no frame of its own
     // (DX-ONEPATH item 4: the record's), replaces the sprite's and mirrors it.
     const rows = form !== 'sun';
-    assert.equal(out.includes('if (aInstFrame != 0.0 && !weedOwn) {'), rows, `${form}: the row's frame`);
-    assert.equal(out.includes('    aInstTexId = abs(aInstFrame) - 1.0;'), rows, `${form}: its texture`);
+    assert.equal(out.includes('if (aInstFrame != 0u && !weedOwn) {'), rows, `${form}: the row's frame`);
+    assert.equal(out.includes('    aInstTexId = select(f32(aInstFrame & 16777215u) - 1.0, -1.0, (aInstFrame & 1073741824u) != 0u);'), rows,
+      `${form}: its texture`);
+    assert.equal(out.includes('    weedTurnCode = f32((aInstFrame >> 24u) & 63u);'), rows, `${form}: its turn code`);
     // DX-ONEPATH item 4: the caster's record by key, from its own storage buffer.
     assert.equal(out.includes('let weedW = uCasterWays[u32(aInstSlot + 0.5)];'), rows, `${form}: the caster's record`);
     assert.equal(out.includes('\n@group(2) @binding(10) var<storage, read> uCasterWays: array<vec4<u32>>;\n'), rows, `${form}: the records' buffer`);
     assert.equal(out.includes('weedCast = weedPieceCast(weedS0, weedS1, aInstFrame, aInstShadow.yz);'), rows, `${form}: a piece root's layer`);
-    assert.equal(out.includes('select(abs(weedScale.x), -abs(weedScale.x), aInstFrame < 0.0)'), rows, `${form}: its mirror`);
+    assert.equal(out.includes('select(abs(weedScale.x), -abs(weedScale.x), (aInstFrame & 2147483648u) != 0u)'), rows, `${form}: its mirror`);
   }
   assert.throws(() => spriteIndexedWgsl(shippedShadowWgsl), /TileUniforms|tintBits/, 'the sprite form refuses the shadow WGSL');
 });

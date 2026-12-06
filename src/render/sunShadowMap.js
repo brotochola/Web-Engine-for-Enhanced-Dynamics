@@ -20,7 +20,8 @@ import { MAPS_TABLE_GLSL, MAPS_TABLE_WGSL, twinGlsl, twinWgsl } from './twinTexe
 import { hasOnce, requireMarks } from './shaderEdit.js';
 import { halfToFloat } from './casterWays.js';
 import {
-  CASTER_WAY_FRAME, CASTER_WAY_RECORD_WORDS, CASTER_WAY_SCALE_X, CASTER_WAY_SCALE_Y, CASTER_WAY_SET, PIECE_CAST_LAYER0,
+  CASTER_WAY_FRAME, CASTER_WAY_RECORD_WORDS, CASTER_WAY_SCALE_X, CASTER_WAY_SCALE_Y, CASTER_WAY_SET, KEYED_FRAME_ID,
+  KEYED_FRAME_MIRROR, PIECE_CAST_LAYER0, floatFrameWord,
 } from './gpuQueueLayout.js';
 
 /** Height (px) that the map's 8 bits span: 2 px a step. */
@@ -237,8 +238,10 @@ export function compactKeyedColumnRows(src, rows, rowFloats, statics, lut, lutFl
     const at = r * rowFloats;
     const slot = src[at + 2] | 0;
     if (slot < 0 || slot >= slots) continue;
-    let frame = src[at + 3];
-    if (frame > PIECE_CAST_LAYER0 - 0.5) continue;
+    // B3: the frame word (gpuQueueLayout.js KEYED_FRAME_ID); a piece's cast code (bit 30) casts no columns.
+    const word = floatFrameWord(src[at + 3]);
+    if ((word & PIECE_CAST_LAYER0) !== 0) continue;
+    let mirrored = word >= KEYED_FRAME_MIRROR;
     let sx = statics[slot * 3 + 1];
     let sy = statics[slot * 3 + 2];
     let id = -1;
@@ -252,18 +255,18 @@ export function compactKeyedColumnRows(src, rows, rowFloats, statics, lut, lutFl
         const own = ways[w + 1] & CASTER_WAY_FRAME;
         if (own !== 0) {
           id = own - 1;
-          frame = 0;
+          mirrored = false;
           if ((w0 & CASTER_WAY_SCALE_X) !== 0) sx = halfToFloat(ways[w + 2] & 0xffff);
           if ((w0 & CASTER_WAY_SCALE_Y) !== 0) sy = halfToFloat(ways[w + 2] >>> 16);
         }
       }
     }
-    if (id < 0) id = frame !== 0 ? ((frame < 0 ? -frame : frame) - 1) | 0 : statics[slot * 3] | 0;
+    if (id < 0) id = word !== 0 ? (word & KEYED_FRAME_ID) - 1 : statics[slot * 3] | 0;
     if (id < 0 || id >= ids) continue;
     const l = id * lutFloats;
     // N-412: a render with no height map casts its card for every light, no columns.
     if (kind === 0 && !(lut[l + 10] < 0 && !baseIsMapless(lut[l + 10]) && (light === 1 || lut[l + 11] >= 0))) continue;
-    const w = lut[l + 8] * (frame < 0 ? -(sx < 0 ? -sx : sx) : sx);
+    const w = lut[l + 8] * (mirrored ? -(sx < 0 ? -sx : sx) : sx);
     const h = lut[l + 9] * sy;
     const side = Math.max(w < 0 ? -w : w, h < 0 ? -h : h);
     let k = Math.ceil(side / span);
