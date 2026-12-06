@@ -8,8 +8,8 @@ import { readFileSync } from 'node:fs';
 
 import { AnimClipTable, packAnimClips } from '../../src/render/animClipTable.js';
 import {
-  PIECE_CLIP_TEXELS, PIECE_LAYER_ALPHA_SHIFT, PIECE_LAYER_FORM_SHIFT, PIECE_LAYER_GENERAL, PIECE_LAYER_TEXTURE, PIECE_POSITION_SCALE,
-  pieceClipBases, pieceClipMaxLayers,
+  PIECE_CLIP_TEXELS, PIECE_GROUND_SHIFT, PIECE_LAYER_ALPHA_SHIFT, PIECE_LAYER_FORM_SHIFT, PIECE_LAYER_GENERAL, PIECE_LAYER_TEXTURE,
+  PIECE_POSITION_SCALE, pieceClipBases, pieceClipMaxLayers,
 } from '../../src/render/pieceClipTable.js';
 import { ANIM_CLIP_MAX } from '../../src/render/animRecord.js';
 import { ANIM_TABLE_TEXELS } from '../../src/render/spriteIndexed.js';
@@ -37,7 +37,8 @@ function readLayer(data, g, units, loop, j) {
   }
   const step = (firstStep + frame) * 2;
   const first = data[step];
-  const count = data[step + 1];
+  // N-486: the count word's high half is the step's ground code (pieceStepGroundCodes).
+  const count = data[step + 1] & 0xffff;
   assert.ok(count <= max, 'the instance count holds every step');
   if (j >= count) return null;
   const at = (first + j) * 4;
@@ -45,6 +46,7 @@ function readLayer(data, g, units, loop, j) {
   const out = {
     frame,
     count,
+    ground: data[step + 1] >>> PIECE_GROUND_SHIFT,
     texture: w0 & PIECE_LAYER_TEXTURE,
     anchor: [f32[at + 2], f32[at + 3]],
     box: [f32[row + 8], f32[row + 9], f32[row + 10], f32[row + 11]],

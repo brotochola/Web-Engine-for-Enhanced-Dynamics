@@ -9,7 +9,8 @@
 //                   [2] the pivot box as f32 bits: minX, minY, maxX, maxY (the root's anchor picks the pivot in it;
 //                       zeros for a clip with a timing row, whose layers are placed from its ground)
 //   then a block an asset:
-//   steps         two a texel: the step's first layer, its layer count (steps that reuse a frame share its layers)
+//   steps         two a texel: the step's first layer, its layer count | its ground code << 16 (steps that reuse a frame
+//                   share its layers; the code is PIECE_GROUND_NONE or the frame's floor row, pieceStepGroundCodes)
 //   LUT           eight u16 a texel: the step within its clip that each q-long slot shows
 //   side rows     two texels a GENERAL layer: [A00, A01, A10, A11], [Px, Py, alpha, 0] (f32 bits)
 //   layers        one texel each: [0] texture id (20 bits) | alpha u8 << 20 | form << 28 | PIECE_LAYER_GENERAL
@@ -36,6 +37,11 @@ export const PIECE_LAYER_ALPHA_SHIFT = 20;
 export const PIECE_LAYER_FORM_SHIFT = 28;
 /** A compact layer's position: i16 in 1/16 px. */
 export const PIECE_POSITION_SCALE = 16;
+/** N-486: a step's ground code (its count word's high 16 bits) for a frame without a floor row (`groundY`). */
+export const PIECE_GROUND_NONE = 0;
+/** N-486: a ground code's zero: the code is PIECE_GROUND_ZERO + the floor row's offset from the clip's ground, in 1/16 px. */
+export const PIECE_GROUND_ZERO = 0x8000;
+export const PIECE_GROUND_SHIFT = 16;
 
 const TEXEL_WORDS = 4;
 const STEPS_PER_TEXEL = 2;
@@ -86,6 +92,38 @@ export function pieceClipMaxLayers(asset) {
     for (let s = first; s < end; s++) if (asset.framePieceCount[s] > max[c]) max[c] = asset.framePieceCount[s];
   }
   return max;
+}
+
+/**
+ * N-486: each step's ground code, from its frame's floor row (animationClips.js frameGroundY: the cell's row, NaN for
+ * none) and its clip's ground (the timing row's y): PIECE_GROUND_ZERO + (groundY - ground y) in 1/16 px, at least 1 and
+ * at most 0xffff, or PIECE_GROUND_NONE for a frame without one (every step of an asset that has no frameGroundY: an
+ * Adobe one, or a `.lpc` file without the field) and for one whose row is its clip's ground (standing, walking, a jump
+ * in the air): such a frame stands on its ground as a frame without a row does, and casts as it always did.
+ * @param {object} asset
+ * @returns {Uint16Array} by step
+ */
+export function pieceStepGroundCodes(asset) {
+  const steps = asset.framePieceCount?.length ?? 0;
+  const codes = new Uint16Array(steps);
+  const rows = asset.frameGroundY;
+  const T = asset.clipTiming;
+  if (!rows || !asset.stepFrame || !T) return codes;
+  const clips = asset.clipFrameCount.length;
+  for (let c = 0; c < clips && (c + 1) * CLIP_TIMING_WORDS <= T.length; c++) {
+    // The clip's ground y (the timing row's last word, f32 bits): its layers are placed from it.
+    F32_BITS[0] = T[c * CLIP_TIMING_WORDS + 5];
+    const clipGroundY = F32[0];
+    const first = asset.clipFrameStart?.[c] ?? 0;
+    const end = Math.min(first + asset.clipFrameCount[c], steps);
+    for (let s = first; s < end; s++) {
+      const row = rows[asset.stepFrame[s]];
+      if (!Number.isFinite(row)) continue;
+      const code = PIECE_GROUND_ZERO + Math.round((row - clipGroundY) * PIECE_POSITION_SCALE);
+      if (code !== PIECE_GROUND_ZERO) codes[s] = Math.min(Math.max(code, 1), 0xffff);
+    }
+  }
+  return codes;
 }
 
 /** The layers an asset's steps name: one past the last one. */
@@ -199,10 +237,11 @@ export function writePieceSections(data, at, plan) {
         data[row + 11] = f32Bits(asset.clipBoundsMaxY?.[c] ?? asset.assetBoundsMaxY ?? 0);
       }
     }
+    const ground = pieceStepGroundCodes(asset);
     for (let s = 0; s < steps; s++) {
       const word = block.stepTexel * TEXEL_WORDS + 2 * s;
       data[word] = block.layerTexel + asset.framePieceStart[s];
-      data[word + 1] = asset.framePieceCount[s];
+      data[word + 1] = (asset.framePieceCount[s] | (ground[s] << PIECE_GROUND_SHIFT)) >>> 0;
     }
     if (asset.lut) slots.set(asset.lut, block.lutTexel * SLOTS_PER_TEXEL);
     let side = block.sideTexel;
