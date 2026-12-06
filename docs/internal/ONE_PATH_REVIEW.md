@@ -5,6 +5,8 @@ below); the rest holds what was known when it was filed, from the DX-GPUANIM wor
 whether it is still faster anywhere, what deleting it takes. Removing a config key or value is an API change: the
 owner's OK before the merge.
 
+**Closed 2026-12-06** (the rest merged to main in 2cfbe34f, step 6 answered): "DX-ONEPATH closed" at the end.
+
 ## Why now
 
 - The engine has grown several ways to do one job, most of them kept as opt-in knobs or fallbacks after a measurement
@@ -1094,3 +1096,40 @@ in the keyed caster rows' piece branch, so it goes to main with the branch. Reco
    committed);
 2. step 6: the other doubles ("Other doubles seen in passing" above), one by one;
 3. the Predator copy with `.lpc` characters.
+
+## DX-ONEPATH closed: the rest merged to main, step 6 answered (2026-12-06, evening)
+
+**Merged to main** (2cfbe34f, bundles 3768184d): everything above since the steps 0-3 merge (09f357e8): item 4 (the sun's
+remaining CPU reasons), the pose-stream form and Pixi's plain upload, the CPU piece expansion, 4b and its leftovers, step 5
+(one sheet id per `.lpc`, frame ids past 16 bits, decisions 1 and 2, DX-ATLASDEDUP, the atlas's pages), N-488, N-489 v2
+and N-490. Main had not moved since 09f357e8, so the merge's tree is the branch's bd95431a. On it: test:node 4 011 / 0,
+test:demos 156 / 0; make_bundle, check:dist fresh, test:bundle and test:node:bundle green.
+No sitting before the merge: Predator, the branch against main on both GPUs, read neutral (R-2239, its A/A R-2240), decision
+2's sitting came after it (GTX 1650 pre-render 1.681 -> 1.637 ms, renderer 1.176 -> 1.126), and the pages' GPU cost was
+measured on their own (R-2251, R-2252). What came after those (N-489's grounded branch of the piece shadow programs, N-490's
+setSprite) is code Predator does not run.
+
+**Step 6, the other doubles** ("Other doubles seen in passing" above), each answered, none needing code now:
+- pre-render's JS persist path: gone since E-112 (checked 2026-12-05);
+- the sun and lamp frames' JS passes: the kernels write every row since decision 1 (2c2454cc); the JS is the parity tests'
+  oracle, `tests/helpers/castFrameOracle.mjs`;
+- `tests/reference/preRenderEmitJs.mjs`: the emit kernel's oracle, kept on purpose;
+- the AdobeAsset directory: 176 -> 48 bytes a record in part 2's tail (40b352c5), what is left is what a root row reads, and
+  it goes with DX-GPUANIM's clip tables, not here; `preRender.adobeTablesMB` was sized from the compiled assets in step 0;
+- WebGL and WebGPU sides of every GPU path: not a double.
+
+**Left, as rows of their own** (filed 2026-12-06):
+- N-500 (a scene with an empty entities queue never moves DRAWN, so its layers' marked rows go again every frame);
+- N-501 (the pose stash's root frames, an optional cleanup);
+- N-502 (`Scene.extractDecalTextures` reads page 0 only; public, no caller: remove or take the pages, the owner's call);
+- N-503 (particles keep a second camera model, RENDER_KNOBS_REVIEW.md's recommendation 7: an API change for the owner);
+- N-504 (sunStreetScene differs from itself between captures, even paused);
+- already filed: E-592 (pre-render's keyed pack, exact) and N-487 (piece roots and their ShadowCaster way, with the owner).
+
+**Noted, not filed** (the owner, 2026-12-02: below pre-render's old pack, do not chase): round 2's typical +0.2-0.35 ms and
+pan's +0.1 ms, with the review's suspects C1-C4 ("State on 2026-12-02 (afternoon)" above); the test gaps that review found
+in preRenderKeyedSame.test.js and instancedSpriteKeyedStill.test.js, to add when those files are next touched. The lpcCrowd
+`?lit=1` WebGL self-differences B3 saw were N-485 (fixed in 206afe25).
+
+**After this:** the N-489 fall shadow (the tipping card and the never-mirrored standing card, another session) goes to main in
+a second merge with its bundles; then the Predator copy with `.lpc` characters (the owner's idea, a demo, not this plan).
