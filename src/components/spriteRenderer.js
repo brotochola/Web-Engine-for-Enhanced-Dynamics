@@ -1341,16 +1341,34 @@ function setDirectionalAnimation(i, spritesheetId, animationName, loop) {
 }
 
 /**
+ * setSprite(sheet, animation, frameIndex)'s name in bigAtlas when the animation has one frame (frameIndex 0 or -1): the
+ * animation's own, which shows that frame, so the entity's names (getSpritesheetName, getAnimationName) are the sheet and
+ * the animation it was given. An .lpc part's frame is its rectangle's sprite, another animation of the sheet (shared by
+ * the parts on that rectangle); most other one-frame animations are named as their frame, so it is the same animation.
+ * null for a longer animation or a frame past the first: its frame's name then (getFrameName).
+ */
+function oneFrameAnimationName(sheet, animation, frameIndex) {
+  if (frameIndex !== 0 && frameIndex !== -1) return null;
+  const atlasName = SpriteSheetRegistry.getBigAtlasAnimName(sheet, animation);
+  if (atlasName === null) return null;
+  const data = SpriteSheetRegistry.getAnimationData('bigAtlas', atlasName);
+  return data !== undefined && data.frameCount === 1 ? atlasName : null;
+}
+
+/**
  * setSprite: a static (one frame) sprite from bigAtlas: a texture or frame name ("rock1", "civil1_hurt_5"), or with
- * `animation`, the frame `frameIndex` (0 first, -1 last) of a spritesheet's animation. Each name is resolved once.
+ * `animation`, the frame `frameIndex` (0 first, -1 last) of a spritesheet's animation (a one-frame animation as itself:
+ * oneFrameAnimationName). Each name is resolved once.
  */
 export function setSpriteAt(i, bits, spriteNameOrSheet, animation, frameIndex) {
   if ((bits & HAS_SPRITE) === 0) return;
 
   let spriteName;
   if (animation !== undefined) {
-    // (spritesheet, animation, frameIndex): the frame's name in bigAtlas
-    spriteName = SpriteSheetRegistry.getFrameName(spriteNameOrSheet, animation, frameIndex ?? 0);
+    // (spritesheet, animation, frameIndex): a one-frame animation as itself, else the frame's name in bigAtlas
+    spriteName =
+      oneFrameAnimationName(spriteNameOrSheet, animation, frameIndex ?? 0) ??
+      SpriteSheetRegistry.getFrameName(spriteNameOrSheet, animation, frameIndex ?? 0);
     if (!spriteName) {
       console.error(
         `❌ ${nameOf(i)}: Could not resolve frame for ` +

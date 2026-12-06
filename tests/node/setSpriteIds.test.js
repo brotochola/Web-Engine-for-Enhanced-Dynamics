@@ -35,6 +35,28 @@ function piecesAtlasJson(n, first, last) {
   return json;
 }
 
+/**
+ * atlasJson(n), a spritesheet's still whose one frame has another name than its animation (props' barrel), and an .lpc
+ * character's sheet last, as pieceSheetJson and putPiecesLast lay it: a one-frame animation a rectangle (r0, r1) and each
+ * part an animation whose frame is its rectangle's (two parts on r0).
+ */
+function partsAtlasJson(n) {
+  const json = atlasJson(n);
+  const sheet = (name, anims) => {
+    const proxy = { isProxy: true, targetSheet: 'bigAtlas', prefix: `${name}_`, animations: {}, indexToName: {} };
+    Object.entries(anims).forEach(([anim, frames], k) => {
+      json.animations[`${name}_${anim}`] = frames.map((f) => `${name}_${f}`);
+      for (const f of frames) json.frames[`${name}_${f}`] = { frame: { x: 0, y: 0, w: 5, h: 6 } };
+      proxy.animations[anim] = { originalName: anim, prefixedName: `${name}_${anim}`, index: k };
+      proxy.indexToName[k] = anim;
+    });
+    json.meta.proxySheets[name] = proxy;
+  };
+  sheet('props', { barrel: ['barrel_0'] });
+  sheet('rati', { r0: ['r0'], r1: ['r1'], part_head: ['r0'], part_torso: ['r1'], part_left_head: ['r0'] });
+  return json;
+}
+
 /** The registry as Scene._installBigAtlas leaves it: bigAtlas, then its proxy sheets. */
 function install(json) {
   SpriteSheetRegistry.clearForSceneUnload();
@@ -55,8 +77,8 @@ function withHouse(run) {
   SpriteRenderer.updateBounds = () => {};
   Transform.entityType = new Uint8Array(1);
   noteEntityType(0, House);
-  const set = (name) => {
-    SpriteRenderer.setSprite(0, name);
+  const set = (...args) => {
+    SpriteRenderer.setSprite(0, ...args);
     return [SpriteSheetRegistry.getSpritesheetName(SpriteRenderer.spritesheetId[0]), SpriteRenderer.animationState[0]];
   };
   try {
@@ -130,4 +152,25 @@ test('past bigAtlas\'s first 65 535 animations a piece is its character\'s sheet
   // A new registration (a worker's) drops the map: the keys follow the sheets registered.
   install(atlasJson(PAST));
   assert.equal(SpriteSheetRegistry.bigAtlasSpriteKey(SPRITE_STATE_NONE), -1, 'no piece sheet now');
+});
+
+test('setSprite(sheet, animation) of a one-frame animation stores the animation itself: an .lpc part by its own', () => {
+  install(partsAtlasJson(1100));
+  const g = (name) => SpriteSheetRegistry.getAnimationData('bigAtlas', name).index;
+  withHouse((set) => {
+    // Its frame is its rectangle's sprite (rati_r0, another animation): the part is stored, so its names are the part's.
+    assert.deepEqual(set('rati', 'part_head'), ['bigAtlas', g('rati_part_head')], 'not its rectangle\'s');
+    assert.deepEqual(set('rati', 'part_left_head', -1), ['bigAtlas', g('rati_part_left_head')], 'another part on r0: its own');
+    assert.deepEqual(set('rati_part_head'), ['bigAtlas', g('rati_part_head')], 'by its atlas name: the same');
+    assert.deepEqual(set('rati', 'r0'), ['bigAtlas', g('rati_r0')], 'a rectangle: itself, as before');
+    // Refused before: bigAtlas has no animation of its frame's name (props_barrel_0).
+    assert.deepEqual(set('props', 'barrel'), ['bigAtlas', g('props_barrel')], 'a still whose frame has another name');
+  });
+  // Past bigAtlas's first 65 535 animations: by the part's sheet and the part's own index there.
+  install(partsAtlasJson(PAST));
+  withHouse((set) => {
+    assert.deepEqual(set('rati', 'part_head'), ['rati', 2]);
+    assert.deepEqual(set('rati', 'part_left_head'), ['rati', 4]);
+    assert.deepEqual(set('props', 'barrel'), ['props', 0]);
+  });
 });
