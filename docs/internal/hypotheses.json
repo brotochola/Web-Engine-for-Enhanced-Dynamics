@@ -27428,12 +27428,12 @@
       "id": "DX-MESSAGES",
       "title": "One way to message anything: the receiver's class is the address, Recipient.send(data) with any data everywhere (entities, scene, custom workers) and Entity.sendFast(numbers, i) through the entity ring; static messages and the six old calls go",
       "status": "open",
-      "statusText": "filed 2026-12-06 with the owner's decisions; plan MESSAGES_PLAN.md, nothing built; before DX-CUSTOMWORKER; an API change, the owner's OK before merging",
+      "statusText": "filed 2026-12-06 with the owner's decisions; plan MESSAGES_PLAN.md, nothing built; every open question answered on 2026-12-06; the tween's onComplete leaves in DX-TWEENEND (before this, or inside MSG-5); a second agent's review folded in the same day; before DX-CUSTOMWORKER; an API change, the owner's OK before merging",
       "date": "2026-12-06",
       "area": "logic",
       "kind": "feature",
       "result": "",
-      "next": "The owner answers the plan's open questions (sendFast's cap, logic.maxMessages' new name and unit, the tween's onComplete, when the scene's onMessage runs, the debug class check). Then MSG-0 (inventory) to MSG-7: the tools first (messageRingMicrobench, messageStormScene), sendFast's ring with records of any length (parity with today's for up to four numbers), send to entities over ports, Scene.send, onMessage(data) and the removals (sendTo, sendToEntity, emit/on/off, sendMessageToScene/onMessageFromGameObject, static messages), demos, guide with the three SharedResource recipes, NEXT_RELEASE old -> new table; kernel + messageStormScene ABAB on logic + Predator --early + the four suites.",
+      "next": "MSG-0 (inventory: the plan's list) to MSG-7: the tools first in their own commit (messageRingMicrobench with a mixed-length case, messageStormScene with a probe that side B took the new path and a load key), sendFast's ring with records of any length (zeroed consumed space, a publish word never 0, Int32-safe positions on a power-of-two capacity, READ freed per record, parity with today's ring for up to four numbers), send to entities over ports in its own envelope, Scene.send shared by the real Scene and workerWeed's stand-in, onMessage(data) and the removals, DX-TWEENEND if still open, demos, guide with the three SharedResource recipes, NEXT_RELEASE old -> new table; runKernelVariants on the kernel, messageStormScene ABAB on logic (STEP_MS - WAIT_MS, baseline >= 6 ms, the session's A/A), Predator --early, the four suites.",
       "refs": [
         "MESSAGES_PLAN.md#DX-MESSAGES"
       ],
@@ -27450,6 +27450,44 @@
       ],
       "records": [],
       "rank": 8
+    },
+    {
+      "id": "DX-TWEENEND",
+      "title": "A tween's end as an entity hook: onTweenEnd(slot) with an instance, static onTweenEnd(i, slot) without, on the entity's logic worker when one of its tweens ends; Tween.to's onComplete option (a static messages name) goes",
+      "status": "open",
+      "statusText": "filed 2026-12-06 by the owner, standalone, with his API (`onTweenEnd(slot) { this.despawn(); }`, `static onTweenEnd(i, slot) { ... }`) after he called `{ onComplete: FADED }` a horrible API; nothing built. Do it before DX-MESSAGES or inside its MSG-5 (DX-MESSAGES removes static messages, the names onComplete needs). An API change whose shape he gave; his OK on the branch before merging",
+      "date": "2026-12-06",
+      "area": "core",
+      "kind": "feature",
+      "result": "",
+      "next": "The hook in entityHooks.js (gate null, presenceReadOnce, runs on the entity's logic worker the frame after the end, before the ticks; scripts/syncEntityHooks.mjs regenerates the types), resolved per type like onAnimationEnd (E-528 (every entity hook has a static form)): a type without it costs nothing. Called when a tween ends its last cycle (after delay, repeat, yoyo, Time.scale), not when Tween.cancel or a despawn frees it; once for an xy + paint pair, with the slot Tween.to returned; never for Tween.toZoom. The slot is already free when the hook runs: it says which tween ended, compared with the one the game kept. The worker that ends the tween may not run the entity: it pushes an engine record on the target's inbox (a reserved kind on today's message ring, kept by DX-MESSAGES' MSG-2), sent even when no type defines onMessage. Remove onComplete: Tween.to's option and withoutDone, the doneMsg column (a FLAG_REPORT_END bit in flags marks the slot that reports), Messages.sendId, its field in save/tweenRecord.js (a new layout; old saves unsupported), types/weed.d.ts TweenOptions. Migrate docs/guide (first-game/coinRushScene.js, FIRST_GAME.md, bible_of_weed_js.md's tween options, COMING_FROM.md) and demos/tests/firstGameGuide.test.js; NEXT_RELEASE.md and a DEVLOG entry. Tests with workerHarness: the hook runs once on the entity's worker, after a repeat/yoyo, not after a cancel or a despawn, once for a pair, static and instance forms. test:node, test:demos, test:bundle, test:node:bundle; no speed claim, so no sitting.",
+      "refs": [],
+      "aliases": [
+        "onTweenEnd",
+        "tween end",
+        "tween onComplete",
+        "onComplete"
+      ],
+      "records": []
+    },
+    {
+      "id": "N-484",
+      "kind": "bug",
+      "area": "core",
+      "status": "open",
+      "date": "2026-12-06",
+      "title": "The entity message inbox, the Box2D command ring and the spawn command ring count WRITE and READ in Int32 and index with `write % cap`: after 2^31 pushes in one scene the counter turns negative, and the ring throws (a negative index) or stalls (a slot's seq never equals read + 1)",
+      "aliases": [
+        "ring wrap",
+        "int32 wrap",
+        "ring counter overflow",
+        "write % cap"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-06 by a second agent reviewing DX-MESSAGES (MSG-2's variable-length ring), checked in the code, not reproduced. messageRing.js, box2dCommandRingImpl.js and spawnCommandRing.js claim with compareExchange(WRITE, write, write + 1): past 2^31 - 1 the stored value wraps to -2^31, `write % cap` goes negative and `write - read >= cap` stops seeing a full ring. The Box2D and spawn rings reset their counters only when a scene binds them; the message inbox never. How soon it arrives depends on the pushes per frame: 10 000 Box2D commands a frame at 60 fps get there in about an hour, a few hundred a frame in days. Not seen in any run so far.",
+      "next": "First the rate: read each ring's WRITE at the end of a Predator run and of the busiest physics scene, to say how long a session must last. Then, if it is within reach: `(write - read) | 0` for fullness, `pos & mask` on a power-of-two capacity (as DX-MESSAGES' MSG-2 does for its new ring), seq compared with `| 0`; a test that starts the counters near 2^31 and pushes past it. A fix off the hot path in shape, but the push is hot: the Box2D and spawn kernels confirm no change in speed."
     }
   ],
   "records": [

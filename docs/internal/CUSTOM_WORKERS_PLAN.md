@@ -28,7 +28,7 @@ never holds up a frame. A 200 ms step there leaves the game at 60 fps.
   (`Transform`, `RigidBody`, `Collider`, `SpriteRenderer`, `DecorationComponent`…) and every `SharedResource`.
   The engine does not guard against two writers on one field: that is the game's bug, and the game's to avoid.
 - **No instances by default.** The worker uses the index statics (`Transform.setPosition(i, x, y)`,
-  `RigidBody.setVelocity(i, vx, vy)`, `Decoration.setAlpha(id, a)`, `GameObject.sendTo(i, other, name)`).
+  `RigidBody.setVelocity(i, vx, vy)`, `Decoration.setAlpha(id, a)`, `MySoldier.send(data, i)` from DX-MESSAGES).
   `GameObject.get(i)` makes the instance the first time code asks for it, as on the page and in logic.
 - **A single world thing is a `SharedResource`, not an entity.** Entities are for many things of one kind. World state
   (weather, the map's cells, the economy) goes in a `SharedResource` subclass with static methods, which every worker
@@ -38,7 +38,7 @@ never holds up a frame. A 200 ms step there leaves the game at 60 fps.
   `AbstractWorker.initSeededRandom`).
 - **Messages to a custom worker (owner, 2026-12-06): `WeatherWorker.send(data, workerIndex)`.** A static on the
   game's class, the same call from an entity (with or without instances), the scene, the page or another worker.
-  `data` is anything, as with `sendMessageToScene`: a number, a string, an object, an array (structured-cloned). The
+  `data` is anything, as with every `send` of DX-MESSAGES: a number, a string, an object, an array (structured-cloned). The
   engine imposes no names table (`static messages` is not needed) and adds no sender: a game that wants one puts it in
   `data`, and its own enum of message kinds if it wants one. `workerIndex` is optional.
 - **Not a job system.** No task pool, no job stealing, no job handles with dependencies. A custom worker lives as long
@@ -110,7 +110,7 @@ RoutingWorker.send(42);                                   // anything structured
   engine sets the class's `workerCount` static to the declared count, so a sender can pick a copy
   (`RoutingWorker.send(data, i % RoutingWorker.workerCount)`).
 - **`WeatherWorker.send(data, workerIndex)`**, the one way to message a custom worker:
-  - `data`: anything structured-cloneable, as `sendMessageToScene` takes. It arrives as `onMessage(data)`, a copy the
+  - `data`: anything structured-cloneable, as every `send` of DX-MESSAGES takes. It arrives as `onMessage(data)`, a copy the
     worker may keep. The engine adds nothing to it: no name, no sender.
   - It travels by `postMessage` over a `MessagePort` from each thread that runs game code (the page, every logic worker,
     every custom worker copy) to each custom worker copy; `AbstractWorker` already keeps such ports
@@ -160,8 +160,12 @@ workers runs no new code on any hot path.
   scene's `customWorkers` and the import, like a missing `SharedResource`), makes it, awaits `create()`, then reports
   ready. Its `update` calls the game's; with no game `update` it never schedules a frame.
 - `src/core/customWorker.js`: the public `CustomWorker` (the instance API above, and the static `send(data,
-  workerIndex)` every subclass inherits, which works on the page and in every worker). It is exported in `src/index.js`
-  (named export and the `WEED` object) and typed in `types/weed.d.ts`.
+  workerIndex)` every subclass inherits, which works on the page and in every worker). It goes in `src/weedNames.js`,
+  the names the page's `WEED` and the workers' share (a game's worker class is read by entity code and the scene in
+  every worker, so a page-only export in `src/index.js` would leave it undefined there), and is typed in
+  `types/weed.d.ts`.
+- Hot swap: `customWorkers` joins `SHAPE_STATICS` in `src/core/debug/hotSwap.js` (a change to the declaration needs a
+  reload, as `sharedResources` does).
 - The rate: the host reads `fixedFps` and `noLimitFPS` from its declaration where `AbstractWorker` reads a section of
   the config named after its class, so the pacing code is the engine's (`scheduleNextFrame`, `nextFixedDeadline`). Test
   a `fixedFps` under 1.
@@ -196,16 +200,19 @@ From CW-0's survey, each list gets the custom workers, named after their class (
 These are the engine's job, not the game's. Without them it is not the game's data that breaks but the engine:
 spawns lost, answers crossed.
 
-- **`send`'s ports**: `setupWorkerCommunication` makes a `MessageChannel` from the page, each logic worker and each
-  custom worker copy to each custom worker copy, and every one of those threads learns, by class name, which port
-  reaches which copy. `send` posts `data` there; the host calls `onMessage(data)` from `handleWorkerMessage`, between
-  its frames (a worker with `update`) or as the message arrives (a worker without one: the message event is what wakes
-  it, so no wait word is needed).
+- **`send`'s ports**: a `MessageChannel` from the page, each logic worker and each custom worker copy to each custom
+  worker copy, and every one of those threads learns, by class name, which port reaches which copy.
+  `setupWorkerCommunication` (`src/util/utils.js`) only wires worker to worker, so the page's channels are made apart
+  (the page keeps one end, the copy gets the other in its init). `send` posts `data` there in DX-MESSAGES' envelope
+  (`{ msg: 'weedSend', … }`, its own branch, not `handleWorkerMessage`, which writes `_fromWorker` into the data and
+  routes by `data.msg`); the host calls `onMessage(data)` between its frames (a worker with `update`) or as the message
+  arrives (a worker without one: the message event is what wakes it, so no wait word is needed).
 - **The unfinished counters** for the engine's choice of copy: one small SAB, an `Int32` per copy. `send` adds 1 to the
   copy it picks; the host subtracts 1 when `onMessage` returns, not when the message arrives.
 - **The way back** uses DX-MESSAGES (built first): a custom worker's `sendFast` to an entity is one more writer on the
   entity ring, which already takes several; its `send` to an entity needs a port from each custom worker copy to each
-  logic worker, and its `send` to the scene goes through the `postMessage` `SceneBridge` uses.
+  logic worker, and its `send` to the scene is DX-MESSAGES' `Scene.send` (its one implementation also lives on the
+  bundle workers' `Scene` stand-in, so the host has it).
 - **Spawn and despawn**: the spawn command ring is multi-writer with logic0 consuming it (`spawnCommandRing.js`), so
   a custom worker is one more writer, and its spawns are live on the next frame like the page's. Check what
   `Enemy.spawn(cfg)` returns there (the instance through `GameObject.get`) and `noteSpawned`'s per-worker checks.
