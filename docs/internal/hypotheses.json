@@ -27293,7 +27293,8 @@
         "R-2237",
         "R-2238",
         "R-2239",
-        "R-2240"
+        "R-2240",
+        "R-2243"
       ]
     },
     {
@@ -48285,6 +48286,15 @@
         "6613258e",
         "1732cc58"
       ]
+    },
+    {
+      "id": "R-2243",
+      "date": "2026-12-06",
+      "time": "07:37",
+      "timeFrom": "recorded",
+      "title": "Premise of the keyed sun pool without a cap: no scene defers; sizing before physics would slow the start 40 %",
+      "verdict": "answered",
+      "text": "**Measured: the premise of the owner's decision 1 (the keyed sun pool without a cap).** Base bff3293e, branch\ndx/onepath-sprites.\n\nWhat the JS fallback costs today: nothing in any scene. sunPoolProbe.mjs (new tool) read pre-render's worker in 13\nscenes (Playwright's Chromium, Radeon): Predator `?light3d=1`, buenosAires, littleCity, carScene, sunStreet,\nheadlights, lightBench, directionalSpriteStress, light3dCompare, spriteMapsStress, flippedTreesSun `?hour=15`,\ndxCapture `?deco=1`, lpcCrowd `?variety=70&baked=1&lit=1`. 0 deferred sheets (KEYED_SUN_DEFER), 0 keyed sun rows and 0\nlamp rows left to the JS in every sample. The most a scene's direction tables take of the pool's 65 536 words:\nPredator 8 688 (9 tables), sunStreet 6 766, buenosAires 3 504, lightBench 3 070, headlights 1 230; lpcCrowd, littleCity,\ncarScene, directionalSpriteStress, flippedTrees and dxCapture have no direction tables (lpcCrowd and light3dCompare no\nsun frames' region either). So no scene runs the deferred path: the change removes code and a cap, and no frame of a\nscene moves; the kernels' benches check that the scan and the lamp kernel did not get slower.\n\nWhat sizing the pool at load would cost: the direction tables come from the atlas's JSON, and the render-queue memory is\nlaid in Box2D's block, whose size the physics worker takes at its creation (its memory has initial = maximum pages). Load\nwaterfall, Predator `?light3d=1&hour=22`, source, installed Chrome, 2 runs, medians after loadScene: physics made 9 ms\nwarm / 47 cold, its block 663 / 659, the atlas 828 / 1 630, init sent 875 / 1 681. The physics worker takes about 650\nms from its creation to its block; made after the atlas, its block would come at about 1 480 ms warm and 2 280 cold,\ninit sent about 650 ms (warm) and 600 ms (cold) later: a 40 % slower warm start. Not taken.\n\nInstead: the pool leaves the fixed layout. After the atlas, the page works out its words from the same tables\npre-render gets (directionTables and the texture metadata) and asks the physics worker for a second block of Box2D's\nmemory (a malloc, one message each way, the worker idle by then), whose byte goes to pre-render with the layout. A scene\nwhose render-queue memory is its own (no physics) is laid out with the pool, which it then sizes from the atlas before\nits memory is made (nothing waits on that memory)."
     }
   ],
   "leads": [
