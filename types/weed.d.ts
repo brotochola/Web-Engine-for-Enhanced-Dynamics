@@ -4772,6 +4772,11 @@ export declare class ParticleComponent extends Component {
   static initialAlpha: Float32Array;
   static stayOnTheFloor: Uint8Array;
   static despawnOnGroundContact: Uint8Array;
+  /**
+   * The tweened properties (PARTICLE_TWEEN bits). The tween columns (easeId, the From/To pairs, angularVelFrom/To,
+   * easeIds) hold meaning only for a particle with tweenMask or hasAngularVel set; an untweened particle's hold whatever
+   * its slot's last particle left.
+   */
   static tweenMask: Uint16Array;
   static easeId: Uint8Array;
   static alphaFrom: Float32Array;

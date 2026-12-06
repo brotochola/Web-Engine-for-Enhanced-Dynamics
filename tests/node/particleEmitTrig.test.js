@@ -48,6 +48,14 @@ function ulp32(a, b) {
   return 2 ** (Math.floor(Math.log2(m)) - 23);
 }
 
+/**
+ * N-479: the tween columns hold meaning only for a tweened or spinning particle (tweenMask or hasAngularVel): the emit
+ * leaves an untweened one's as they were, where the old emit wrote them.
+ */
+const TWEEN_COLUMNS = new Set(['easeId', 'alphaFrom', 'alphaTo', 'scaleXFrom', 'scaleXTo', 'scaleYFrom', 'scaleYTo', 'tintFrom',
+  'tintTo', 'rotFrom', 'rotTo', 'angularVelFrom', 'angularVelTo', 'easeIds']);
+const untweened = (columns, i) => columns.tweenMask[i] === 0 && columns.hasAngularVel[i] === 0;
+
 /** Compare the two runs: the trig columns' values apart, and the most ulps any is apart; the rest must be equal. */
 function compare(old, now, label) {
   assert.equal(now.spawned, old.spawned, `${label}: spawned`);
@@ -58,9 +66,11 @@ function compare(old, now, label) {
     const x = old.columns[key];
     const y = now.columns[key];
     const trig = TRIG_COLUMNS.has(key);
+    const tween = TWEEN_COLUMNS.has(key);
     for (let i = 0; i < old.spawned; i++) {
       if (trig) values++;
       if (Object.is(x[i], y[i])) continue;
+      if (tween && untweened(old.columns, i)) continue;
       if (!trig) assert.fail(`${label}: ${key}[${i}] ${y[i]} where the old emit wrote ${x[i]}`);
       apart++;
       maxUlps = Math.max(maxUlps, Math.abs(x[i] - y[i]) / ulp32(x[i], y[i]));

@@ -55,6 +55,8 @@ export class ParticleComponent extends Component {
 
     // === Over-life tweens (from/to) ===
     // tweenMask bits: ALPHA=1 SCALEX=2 SCALEY=4 TINT=8 ROT=16 (see particleTween.PARTICLE_TWEEN)
+    // N-479: the tween columns (easeId, the from/to pairs, angularVelFrom/To, easeIds) hold meaning only for a particle
+    // with tweenMask or hasAngularVel set; the emitter leaves an untweened particle's as its slot's last particle had them.
     tweenMask: Uint16Array,
     // The ease of every tweened property, when they share one (the usual case).
     easeId: Uint8Array,
