@@ -1,14 +1,11 @@
-// W27: preRenderEmit.wasm expands Adobe Animate roots (type 6) into their pieces. On a real pre-render worker,
-// the render-queue memory laid out with the emit's Adobe regions, emitSpriteQueue with the kernel bound must leave
-// the queue, the animation state and the persist state as the JS loop leaves them (_emitAdobePieces and
-// _resolveAdobeFrameIndex for the roots), bit for bit, frame after frame, with sprites, decorations and rows of
-// other types around the roots (those after a root move down). The mix: synthetic assets with and without
-// prebaked piece rotations, clip bounds shorter than the clips (the asset bounds then, doubles), empty frames,
-// clips with no frames or no frame rate, unregistered asset ids; roots flipped on one axis or both, turned,
-// zero-scaled, with clocks (DX-GPUANIM) started ahead of the frame, inside and past their clip, or frozen, looping
-// or not; shadow casters on the roots, a tiled sprite (the tile columns dirty after it), sort keys with and without
-// an order, Y-sort on and off, a queue that overflows in the middle of a root. The demo's own asset (willian) is one
-// of them.
+// W27: preRenderEmit.wasm on frames with piece roots (type 6, Adobe Animate and .lpc). On a real pre-render worker,
+// the render-queue memory laid out with the emit's Adobe regions and no keyed ones, the roots are held back (no pieces
+// column: no row; DX-ONEPATH, the CPU expansion is gone, and the GPU path's root row is preRenderEmitPieceRoots.test.js's),
+// and emitSpriteQueue with the kernel bound must leave the queue, the animation state and the persist state as the JS
+// loop leaves them, bit for bit, frame after frame, with sprites, decorations and rows of other types around the roots
+// (those after a root move up). The mix: synthetic assets, the demo's own (willian) and the .lpc fixture in the asset
+// directory, unregistered asset ids, clips past the last; shadow casters, a tiled sprite (the tile columns dirty after
+// it), sort keys with and without an order, Y-sort on and off.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -31,16 +28,14 @@ import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { createParticleMemory, particleMemoryBytes } from '../../src/util/particleMemory.js';
 import { Transform } from '../../src/components/transform.js';
 import { EMIT_ADOBE_ASSET_BYTES } from '../../src/util/wasmMemoryMap.js';
-import { EMIT_ADOBE_IN, EMIT_ADOBE_NONE, EMIT_DECLINED, EMIT_PRESORTED } from '../../src/workers/preRenderEmitClient.js';
+import { EMIT_ADOBE_IN, EMIT_ADOBE_NONE, EMIT_DECLINED } from '../../src/workers/preRenderEmitClient.js';
 
-import { bindPainterRadix, createWasmPainterState } from '../../src/render/painterRadixClient.js';
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
 import { CLOCK_MASK, clockRate, clockRateOf, clockRawFps } from '../../src/util/animationClock.js';
 import { CLIP_TIMING_WORDS, lpcPieceAsset } from '../../src/core/animationClips.js';
 import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
 import { LpcAnimComponent } from '../../src/components/lpcAnimComponent.js';
-import { radixSortIndicesBySortKey } from '../reference/painterJs.mjs';
 
 const repoRoot = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const N = 500;
@@ -451,7 +446,6 @@ async function setup({
     state.forEach((v, k) => v.set(s.state[k]));
     worker._tiledTileColumns = new Set();
     worker._persistCount = [0, 0];
-    worker._adobeRenderQueueOverflowWarned = false;
   };
   return { worker, m, source, prepare, snapshot, restore, types, count, maxItems, warnedAtInit: warned };
 }
@@ -533,32 +527,23 @@ function describe(worker, k, at) {
   return 'outside the columns';
 }
 
-test('the kernel expands Adobe roots as _emitAdobePieces does, Y-sorted, with shadows', async (t) => {
+test('held roots have no row and the kernel writes the rest as the JS loop does, Y-sorted, with shadows', async (t) => {
   const k = await setup({ ySort: true, seed: 0xad1 });
   const { calls, js } = compare(k);
   assert.equal(calls.length, FRAMES);
   assert.ok(calls.every((c) => c !== EMIT_DECLINED), 'the kernel took every frame');
   const written = js.out[0].written;
-  assert.ok(written > k.count, `the roots expanded (${written} rows from ${k.count})`);
-  t.diagnostic(`${k.count} collector rows, ${k.types.filter((x) => x === 6).length} roots, ${written} queue rows`);
+  const roots = k.types.filter((x) => x === 6).length;
+  assert.equal(written, k.count - roots, 'no row for a root, one for every other row');
+  t.diagnostic(`${k.count} collector rows, ${roots} roots, ${written} queue rows`);
 });
 
-test('the kernel expands Adobe roots without Y-sort, and without an order (the roots\' keys are the collector\'s)', async () => {
+test('held roots without Y-sort, and without an order: the other rows as the JS loop writes them', async () => {
   for (const [ySort, hasOrder, seed] of [[false, true, 0xad2], [true, false, 0xad3], [false, false, 0xad4]]) {
     const k = await setup({ ySort, hasOrder, seed, shadows: seed !== 0xad3 });
     const { calls } = compare(k, 6);
     assert.ok(calls.every((c) => c !== EMIT_DECLINED), `ySort ${ySort}, order ${hasOrder}: every frame`);
   }
-});
-
-test('a queue that fills in the middle of a root stops there, and warns once', async () => {
-  const k = await setup({ maxItems: 700, count: 700, seed: 0xad5 });
-  const { calls, js } = compare(k, 4);
-  assert.ok(calls.every((c) => c === 700), 'the kernel filled the queue on every frame');
-  assert.equal(js.out[0].written, 700);
-  assert.equal(js.warned.filter((w) => w.includes('piece expansion exceeded')).length, 1, 'one warning');
-  // The collector row the queue filled at: some rows were never reached.
-  assert.equal(k.worker._adobeRenderQueueOverflowWarned, true);
 });
 
 test('the asset directory: every registered asset in the tables, as the kernel reads it', async () => {
@@ -656,214 +641,4 @@ test('a LiquidFun row still declines the frame', async () => {
   k.worker._renderableType[50] = 7;
   assert.ok(k.worker._writeEmitTable(k.source()));
   assert.equal(b.emitRows(b.tableByte, k.count, k.maxItems, 0, DT / 1000, 1, k.worker._zBand), EMIT_DECLINED);
-});
-
-// E-138. Pre-render may sort the collector by the keys the emit writes before the emit (_sortCollectorByKey), so the
-// queue comes out in painter order: that must be the queue the emit writes from the collector as it was, sorted by
-// key with a stable sort (a root's pieces stay together, equal keys in collector order), every column of every row,
-// frame after frame, with and without Y-sort. The missing textures are the same set (their order follows the rows'). A row leaves some columns as its queue slot held them (a hidden bullet, trail or glow its
-// rotation, tint, texture and anchors; an untiled sprite its tile mode and offsets), invisible there and moved to
-// another slot by the sort, so every frame of both runs starts from the same uniform queue.
-test('E-138: the collector sorted by key before the emit gives the queue a stable sort by key after it', async () => {
-  // The presort's sort through pre-render's painter kernel (its keys and order in the memory), against a stable sort
-  // of the plain queue by its keys (the JS radix, tests/reference/painterJs.mjs).
-  for (const ySort of [true, false]) {
-    const k = await setup({ ySort, seed: ySort ? 0xe138 : 0xe139 });
-    const { worker, maxItems } = k;
-    let radixCalls = 0;
-    worker._gpuPainter = createWasmPainterState(await bindPainterRadix(k.m.memory, k.m.layout.preRenderPainter));
-    const radix = worker._gpuPainter.kernel.radix;
-    worker._gpuPainter.kernel.radix = (...args) => {
-      radixCalls++;
-      return radix(...args);
-    };
-    // This collector lists some sprites more than once (a real one lists each once), and an animated sprite advances
-    // its clock once per row, so its rows would depend on their order: the sprites stand still here.
-    SpriteRenderer.isAnimated.fill(0);
-    worker._collectPx = worker._renderablePx;
-    worker._collectPy = worker._renderablePy;
-    worker._collectRotC = worker._renderableRotC;
-    worker._collectRotS = worker._renderableRotS;
-    const views = worker.renderQueueBuffers[0];
-    const columns = Object.entries(views).filter(([name, v]) => ArrayBuffer.isView(v) && v.length === maxItems && name !== 'sortKeyU32');
-    const bytesOf = (v) => new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
-    const realMissing = worker._warnMissingTexture;
-    const queueBytes = new Uint8Array(k.m.buffer, k.m.layout.queueAByte, computeBufferSize(maxItems));
-    const frame = (f, presort) => {
-      queueBytes.fill(0x5a);
-      k.prepare(f);
-      if (presort) worker._sortCollectorByKey(k.count, ySort);
-      const missing = [];
-      worker._warnMissingTexture = (key) => missing.push(key);
-      const written = worker.emitSpriteQueue(DT, k.source());
-      worker._warnMissingTexture = realMissing;
-      return { written, rows: columns.map(([, v]) => bytesOf(v).slice()), missing: missing.sort() };
-    };
-    let moved = 0;
-    // The queue's tile columns once a repeating sprite wrote them (E-102b), carried from frame to frame as the worker
-    // carries them (k.restore clears them).
-    let tiled = new Set();
-    for (let f = 0; f < FRAMES; f++) {
-      const before = k.snapshot();
-      worker._tiledTileColumns = new Set(tiled);
-      const plain = frame(f, false);
-      const after = k.snapshot();
-      const tiledAfter = new Set(worker._tiledTileColumns);
-      k.restore(before);
-      worker._tiledTileColumns = new Set(tiled);
-      const sorted = frame(f, true);
-      assert.equal(sorted.written, plain.written, `frame ${f}: rows`);
-      assert.ok(plain.written > k.count && plain.written < maxItems, `frame ${f}: the roots expanded (${plain.written} rows), the queue did not fill`);
-      // The plain queue's rows by key, stably: its sortKey column's bits, as the painter reads them.
-      const n = plain.written;
-      const keyCol = columns.findIndex(([name]) => name === 'sortKey');
-      const keyBits = new Uint32Array(plain.rows[keyCol].buffer, 0, maxItems);
-      const order = Uint32Array.from({ length: n }, (_, i) => i);
-      radixSortIndicesBySortKey(order, n, keyBits, new Uint32Array(n), new Uint32Array(256));
-      for (let r = 0; r < n; r++) if (order[r] !== r) moved++;
-      columns.forEach(([name, v], c) => {
-        const bpe = v.BYTES_PER_ELEMENT;
-        for (let r = 0; r < n; r++) {
-          const from = order[r] * bpe;
-          for (let b = 0; b < bpe; b++) {
-            if (sorted.rows[c][r * bpe + b] !== plain.rows[c][from + b]) {
-              assert.fail(`ySort ${ySort} frame ${f}: ${name}[${r}] is not the plain queue's row ${order[r]}`);
-            }
-          }
-        }
-      });
-      assert.deepEqual(sorted.missing, plain.missing, `frame ${f}: missing textures`);
-      // On from the plain run's state, the collector as the collect wrote it.
-      k.restore(after);
-      tiled = tiledAfter;
-    }
-    assert.ok(moved > 1000, `ySort ${ySort}: the sort moved rows (${moved})`);
-    assert.ok(radixCalls > 0, 'the painter kernel sorted');
-    worker._gpuPainter = null;
-  }
-});
-
-// E-138's gate across real frames: resetFrameCounters clears the emit's count before the collect, so the gate reads
-// last frame's from a field of its own. The first frame of a scene emits unsorted; from the second, a collector
-// whose rows the emit expanded at least twice over is sorted before the emit (its rows in key order; the queue's sort
-// key column, which nothing reads that frame, is not written).
-test('E-138: from its second frame, pre-render sorts an expanding collector before the emit', async () => {
-  const k = await setup({ ySort: true, seed: 0xe13a, shadows: false });
-  const { worker } = k;
-  SpriteRenderer.isAnimated.fill(0);
-  // Pre-render's painter (no GPU queue in this setup: the gate asks for a painter whose kernel holds the presort's
-  // keys and order).
-  worker._gpuPainter = createWasmPainterState(await bindPainterRadix(k.m.memory, k.m.layout.preRenderPainter));
-  worker.shadowsEnabled = false;
-  worker._frameAdobeEntities = [0];
-  worker._bindCollectPoses();
-  assert.equal(worker._collectPx, worker._renderablePx, 'a frame with a root keeps its poses in the stash');
-  // A scene of characters: every root with an asset in the tables, once, and a few sprites among them.
-  const roots = [];
-  for (let i = 0; i < ROOTS; i++) if (AdobeAnimComponent.assetId[i] >= 1 && AdobeAnimComponent.assetId[i] <= 3) roots.push(i);
-  const count = roots.length + 8;
-  const types = new Uint8Array(count);
-  const indices = new Int32Array(count);
-  const ys = new Float32Array(count);
-  for (let q = 0; q < count; q++) {
-    types[q] = q < roots.length ? 6 : 0;
-    indices[q] = q < roots.length ? roots[q] : ROOTS + q;
-    ys[q] = ((q * 7919) % 3001) * 128;
-  }
-  // An order to sort by: Y-sort on the entities layer.
-  const savedLayer = [Layer._ySorting, Layer.entitiesId];
-  Layer._ySorting = new Uint8Array(32);
-  Layer.entitiesId = 0;
-  Layer._ySorting[0] = 1;
-  const sorts = [];
-  const realSort = worker._sortCollectorByKey;
-  worker._sortCollectorByKey = function sort(n, ySort) {
-    sorts.push(n);
-    return realSort.call(this, n, ySort);
-  };
-  try {
-    for (let f = 0; f < 3; f++) {
-      worker.resetFrameCounters();
-      // The collect: the same rows every frame.
-      worker._renderableType.set(types);
-      worker._renderableIndex.set(indices);
-      worker._renderableY.set(ys);
-      worker._renderableCount = count;
-      k.prepare(f);
-      worker.buildRenderQueue(DT);
-      const written = worker.renderQueueCount[0];
-      assert.ok(written > 2 * count, `frame ${f}: the roots expanded (${written} rows from ${count})`);
-      assert.equal(worker._queuePresorted, f > 0, `frame ${f}: presorted`);
-      if (f > 0) {
-        const key = new Float32Array(1);
-        const bits = new Uint32Array(key.buffer);
-        const ord = (q) => {
-          key[0] = worker._orderKey(worker._renderableType[q], worker._renderableIndex[q], worker._renderableY[q], true);
-          const u = bits[0];
-          return ((u & 0x80000000) ? ~u : (u | 0x80000000)) >>> 0;
-        };
-        for (let q = 1; q < count; q++) {
-          if (ord(q - 1) > ord(q)) assert.fail(`frame ${f}: collector row ${q} is out of key order`);
-        }
-      }
-    }
-    assert.deepEqual(sorts, [count, count], 'sorted on frames 1 and 2');
-  } finally {
-    delete worker._sortCollectorByKey;
-    [Layer._ySorting, Layer.entitiesId] = savedLayer;
-  }
-});
-
-// E-138: on a presorted frame the main queue's emit (EMIT_PRESORTED) leaves the sort keys and the shadow terms, which
-// nothing reads that frame (no painter, no sun casters), and writes every other column as it does without the flag.
-test("E-138: a presorted frame's kernel emit leaves the sort keys and shadow terms, and writes the rest the same", async () => {
-  const k = await setup({ ySort: true, seed: 0xe13b });
-  const { worker, maxItems } = k;
-  SpriteRenderer.isAnimated.fill(0);
-  const views = worker.renderQueueBuffers[0];
-  const left = new Set(['sortKey', 'shadowH', 'shadowOffX', 'shadowOffY']);
-  const columns = Object.entries(views).filter(([name, v]) => ArrayBuffer.isView(v) && v.length === maxItems && name !== 'sortKeyU32');
-  assert.ok(columns.some(([name]) => name === 'shadowH') && columns.some(([name]) => name === 'sortKey'));
-  const before = k.snapshot();
-  k.prepare(0);
-  const written = worker.emitSpriteQueue(DT, k.source());
-  const plain = columns.map(([, v]) => new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice());
-  k.restore(before);
-  for (const [name, v] of columns) if (left.has(name)) new Uint8Array(v.buffer, v.byteOffset, v.byteLength).fill(0x5a);
-  k.prepare(0);
-  worker._emitPresorted = true;
-  let kernelRan = false;
-  const realRows = worker._emitWasm.emitRows;
-  worker._emitWasm.emitRows = (...args) => {
-    kernelRan = (args[3] & EMIT_PRESORTED) !== 0;
-    return realRows(...args);
-  };
-  try {
-    assert.equal(worker.emitSpriteQueue(DT, k.source()), written);
-  } finally {
-    worker._emitPresorted = false;
-    worker._emitWasm.emitRows = realRows;
-  }
-  assert.ok(kernelRan, 'the kernel took the frame with EMIT_PRESORTED');
-  const type = views.type;
-  let kept = 0;
-  columns.forEach(([name, v], c) => {
-    const got = new Uint8Array(v.buffer, v.byteOffset, written * v.BYTES_PER_ELEMENT);
-    if (left.has(name)) {
-      // The rows the kernel writes (sprites, decorations, Adobe pieces) keep the canary; the JS writes the rest.
-      const bpe = v.BYTES_PER_ELEMENT;
-      for (let r = 0; r < written; r++) {
-        if (type[r] !== 0 && type[r] !== 2 && type[r] !== 6) continue;
-        for (let b = 0; b < bpe; b++) {
-          if (got[r * bpe + b] !== 0x5a) assert.fail(`${name}[${r}] (type ${type[r]}) was written`);
-        }
-        kept++;
-      }
-      return;
-    }
-    const want = plain[c].subarray(0, written * v.BYTES_PER_ELEMENT);
-    const at = got.findIndex((x, i) => x !== want[i]);
-    assert.equal(at, -1, `${name} differs at byte ${at}`);
-  });
-  assert.ok(kept > 4 * 1000, `the kernel's rows left the four columns (${kept})`);
 });

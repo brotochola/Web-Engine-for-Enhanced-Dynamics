@@ -61,7 +61,7 @@ import {
     unbindSolidSegments,
 } from '../render/visibility/solidSegmentsClient.js';
 import { VISIBILITY_MAX_OCCLUDERS, createVisibilityMemory, visibilityMemoryOpts } from '../util/visibilityMemory.js';
-import { PIXI_KEYED_FORM, PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../util/wasmMemoryMap.js';
+import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../util/wasmMemoryMap.js';
 import { Grid as GridImport } from '../core/grid.js';
 import { Sun } from '../core/sun.js';
 import {
@@ -103,7 +103,6 @@ import {
     bindPreRenderEmit,
     bumpEmitDecorationEpoch,
     setEmitGpuPieces,
-    setEmitPiecesHeld,
     setEmitKeyFrames,
     writeEmitAdobeAssets,
     writeEmitAdobeColumns,
@@ -1212,7 +1211,7 @@ const Grid = GridImport;
 
 const INVALID_TEXTURE_ID = 0xFFFF;
 const EMPTY_OWNED_IDS = new Uint32Array(0);
-/** DX-ONEPATH step 2: the frames in a row piece roots are held back (_holdPieceRoots) before pre-render says so. */
+/** DX-ONEPATH step 2: the frames in a row piece roots are held back (_pieceRootsGate) before pre-render says so. */
 const PIECES_HELD_WARN = 120;
 // Placeholders for render-queue columns until initialize() binds the real views.
 const EMPTY_F32 = new Float32Array(0);
@@ -1647,13 +1646,11 @@ class PreRenderWorker extends AbstractWorker {
         /** DX-GPUANIM phase 6 step 7: the piece instances the entities queue's last emit left to the GPU (0: none). */
         this._emitPieceInstances = 0;
         /**
-         * DX-GPUANIM phase 6: the rows of the roots the entities queue's last emit expanded that cast (preRenderEmit.c
-         * piece_casters; 0: none), and the sun rows this frame's full pack added for their characters' other pieces
-         * (_packGpuSun: the stamp takes the rows before them, one a character).
+         * DX-GPUANIM phase 6: the sun rows this frame's full pack added for the characters' other pieces (_packGpuSun: the
+         * stamp takes the rows before them, one a character).
          */
-        this._emitPieceCasters = 0;
         this._gpuSunPieceRows = 0;
-        /** DX-ONEPATH step 2: the frames in a row the piece roots were held back (_holdPieceRoots), and whether it was said. */
+        /** DX-ONEPATH step 2: the frames in a row the piece roots were held back (_pieceRootsGate), and whether it was said. */
         this._piecesHeldFrames = 0;
         this._piecesHeldWarned = false;
         this._gpuSunKeyed = false;
@@ -1783,8 +1780,8 @@ class PreRenderWorker extends AbstractWorker {
         this._renderableRotC = null;
         this._renderableRotS = null;
         // E-98d. Where this frame's collect writes poses: the stash above, or the main queue's own
-        // x, y, rotC, rotS columns when no row can expand (no Adobe root), queue row i being
-        // collector row i. Then the persist frame has no pose copy left to do.
+        // x, y, rotC, rotS columns when the frame has no piece root, queue row i being collector row i.
+        // Then the persist frame has no pose copy left to do.
         this._collectPx = EMPTY_F32;
         this._collectPy = EMPTY_F32;
         this._collectRotC = EMPTY_F32;
@@ -1858,7 +1855,6 @@ class PreRenderWorker extends AbstractWorker {
         this._warnedVisibilityPolygonOccluderCap = false;
         this._warnedVisibilityGatherColumns = false;
         this._renderQueueOverflowWarned = false;
-        this._adobeRenderQueueOverflowWarned = false;
         this._missingTextureWarns = null;
 
         // Everything the frame paths write later, declared here (N-32). A field
@@ -2306,8 +2302,8 @@ class PreRenderWorker extends AbstractWorker {
             // W4b: the sprite collect runs only in preRenderCollect.wasm, on Transform, its pose and Collider in the
             // memory (the scene lays them out whenever the emit reads sprites or glows).
             this._collectWasm = collectBound;
-            // W27: the pose stash in the memory too when the emit kernel expands Adobe roots (the collect writes
-            // the poses there on a frame with one, _bindCollectPoses).
+            // W27: the pose stash in the memory too for the frames with piece roots (the collect writes the poses
+            // there on a frame with one, _bindCollectPoses).
             const stashIn = emitLayout !== null && emitLayout.persistRows === maxItems && emitLayout.stashXByte >= 0;
             const stash = (byte) => (stashIn ? new Float32Array(emitBuffer, byte, maxItems) : new Float32Array(maxItems));
             // E-138: the presort's keys and order in the memory, where the painter kernel sorts them.
@@ -3367,7 +3363,7 @@ class PreRenderWorker extends AbstractWorker {
     /**
      * The Adobe characters to draw: on screen by their clip's bounds (the union over its frames, applyClipBounds) at their
      * scale and any rotation (DX-GPUANIM phase 3: the bounds alone, unscaled, culled a character drawn larger while it
-     * still showed). Their clips' frames come from their clocks when the emit expands them; nothing advances them here.
+     * still showed). Their clips' frames come from their clocks on the GPU; nothing advances them here.
      */
     collectVisibleAdobeAnimations() {
         if (this.globalEntityCount === 0 || !this._frameCameraBoundsValid) return;
@@ -3779,10 +3775,6 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * E-98d. An Adobe root is the only row the emit expands into several; without one, the emit
-     * writes queue row i from collector row i, so the collect can write poses there directly.
-     */
-    /**
      * N-138. The pose each sprite whose entity has a mesh was collected at, into this queue buffer's list: Pixi fills the
      * mesh at it, so a volume shadow follows its sprite. Read before the emit, which writes the queue columns the
      * collect poses may share.
@@ -3798,9 +3790,13 @@ class PreRenderWorker extends AbstractWorker {
             MeshRenderer.active, this._collectPx, this._collectPy, this._collectRotC, this._collectRotS);
     }
 
+    /**
+     * E-98d. Poses straight into the queue's pose columns only in a frame without piece roots (Adobe's or, DX-GPUANIM
+     * phase 5, the .lpc characters'): without one the emit writes queue row i from collector row i. (A root was the
+     * only row the emit expanded into several, over the poses of the rows after it; DX-ONEPATH: a root is one row or
+     * none now, so rows only move up, and the stash could go for these frames too.)
+     */
     _bindCollectPoses() {
-        // Poses straight into the queue's pose columns only in a frame without piece roots (Adobe's or, DX-GPUANIM phase 5,
-        // the .lpc characters'): a root's pieces write those columns past its row, over the poses of the roots after it.
         const adobe = this._frameAdobeEntities;
         const lpc = this._frameLpcEntities;
         const inQueue = (adobe === null || adobe.length === 0) && (lpc === null || lpc.length === 0)
@@ -4420,12 +4416,8 @@ class PreRenderWorker extends AbstractWorker {
         const detail = source.persist && this.collectDetailedStats;
         if (detail) this.sortTimeThisFrame = 0;
         const tEmit = detail ? performance.now() : 0;
-        // DX-GPUANIM phase 6 step 7: set again below when this, the entities queue, leaves piece roots to the GPU (or casts
-        // the roots it expands: _emitPieceCasters).
-        if (source.persist) {
-            this._emitPieceInstances = 0;
-            this._emitPieceCasters = 0;
-        }
+        // DX-GPUANIM phase 6 step 7: set again below when this, the entities queue, leaves piece roots to the GPU.
+        if (source.persist) this._emitPieceInstances = 0;
         const rqTileMode = this.renderQueueTileMode;
         // DX-FACES: faces have no switch: once a decoration carries a normal (one atomic read a frame), decoration rows
         // write their face in the tile offsets, so every other row must clear what a face left in its slot.
@@ -4463,17 +4455,7 @@ class PreRenderWorker extends AbstractWorker {
             // A buffer that skipped some holds every row's statics again only after a full emit that skips none.
             if (!keySkip && this._keyedComplete[this._queueBuf] === 0) persistBuf = -1;
             setEmitKeyFrames(this._emitWasm, keyFrame, keySince, keySkip);
-            // DX-GPUANIM phase 6: a piece root goes as one row that Pixi expands while its entity batch can (PIECES: its clip
-            // table holds this registry's piece clips) and its shadows can be cast from its layers (step 7:
-            // _piecesCastKeyed). Else the emit expands it, a row a layer. DX-ONEPATH step 2: the keyed batch, once made
-            // (FORM), says its clips and registers its keyed casters at load; until both are said its roots are held back
-            // (no row), never expanded.
-            const pieceClips = this._emitPieceClips;
-            const castsKeyed = pieceClips > 0 && this._piecesCastKeyed();
-            const told = Atomics.load(keyHeader, PIXI_KEYED_HEADER.PIECES) === pieceClips && this._keyedCastersTold();
-            setEmitGpuPieces(this._emitWasm, castsKeyed && told);
-            this._holdPieceRoots(pieceClips > 0 && !told
-                && Atomics.load(keyHeader, PIXI_KEYED_HEADER.FORM) === PIXI_KEYED_FORM.ROWS);
+            this._pieceRootsGate();
         }
         // E-557: what this frame's persist walk need not read or write (_persistKeyedHit keeps it).
         const keyFlags = keyHeader === null ? 0
@@ -4513,7 +4495,6 @@ class PreRenderWorker extends AbstractWorker {
             if (written < 0) return this._emitRefused('the kernel declined a frame');
             writeCount = written;
             pieceInstances = b.results[0];
-            if (source.persist) this._emitPieceCasters = b.results[5];
             tiledRows = this._emitTiledRows;
         }
 
@@ -4576,9 +4557,9 @@ class PreRenderWorker extends AbstractWorker {
         // A LiquidFun row interpolates when emitSpriteQueue would: interpolatePhysicsPose, _prevLfX, _prevLfCount > idx.
         const lfPrev = this.interpolatePhysicsPose && this._prevLfX ? this._prevLfCount : 0;
         writeEmitLiquidFunColumns(b, this.liquidFun, this._prevLfX, this._prevLfY, lfPrev, this._poseAlpha, white);
-        // W27: Adobe roots expand in the kernel when its tables hold the registry's assets and AdobeAnimComponent is
-        // in the memory (else it declines a frame with one), on a queue whose texture column is the source's length
-        // (_emitAdobePieces stops at that column's end, the loop at maxItems).
+        // W27, DX-GPUANIM phase 6: piece roots go in the kernel when its tables hold the registry's assets and the
+        // piece components are in the memory (else it declines a frame with one), on a queue whose texture column is
+        // the source's length.
         if (b.adobe) {
             const assets = AdobeAnimRegistry.assetById;
             if (assets !== b.adobeFrom || assets.length !== b.adobeAssets) this._copyEmitAdobeAssets();
@@ -4709,11 +4690,6 @@ class PreRenderWorker extends AbstractWorker {
         const warns = results[1];
         for (let k = 0, at = b.warnsAt; k < warns; k++, at += 2) this._emitWarn(u32[at], u32[at + 1]);
         this._emitTiledRows = results[2] !== 0;
-        // W27: an Adobe root's pieces ran past the queue's end (_emitAdobePieces warns once).
-        if (results[4] !== 0 && !this._adobeRenderQueueOverflowWarned) {
-            this._adobeRenderQueueOverflowWarned = true;
-            console.warn('[PRE_RENDER] Adobe Animate piece expansion exceeded render queue capacity. Increase renderer.maxVisibleRenderables.');
-        }
         return written;
     }
 
@@ -4830,6 +4806,8 @@ class PreRenderWorker extends AbstractWorker {
         this._keyedAllMarked = keySince === 0;
         setEmitKeyFrames(b, keyFrame, keySince, false);
         Atomics.store(header, PIXI_KEYED_HEADER.SINCE0 + this._queueBuf, keySince);
+        // And whether their piece roots go to the GPU this frame, as the entities queue's emit would have said.
+        this._pieceRootsGate();
     }
 
     _gpuSoAFromViews(views) {
@@ -5096,10 +5074,9 @@ class PreRenderWorker extends AbstractWorker {
     /**
      * DX-GPUANIM phase 6 step 7: whether this frame's piece roots may go to the GPU as far as the shadows go: no shadow reads
      * the queue's rows, or the sun's rows will be keyed caster rows (_packGpuSun tries the keyed scan, which sends a root as
-     * its root code; Pixi casts its layers). The full rows cannot cast a root: a frame whose rows still went full with roots
-     * in them keeps last frame's shadows (_packGpuShadows). DX-ONEPATH item 4: with a caster's own way by key, nothing in
-     * a frame whose roots go to the GPU sends the rows full (every row of it has a key), so the back-off that left the roots
-     * to the CPU for a while after such a frame went. Called once a frame, by the entities queue's emit.
+     * its root code; Pixi casts its layers: its shadow maps draw keyed caster rows, the keyed header's LIVE, registered at
+     * load). The full rows cannot cast a root: a frame whose rows still went full with roots in them keeps last frame's
+     * shadows (_packGpuShadows).
      */
     _piecesCastKeyed() {
         const caps = this.gpuQueueCaps;
@@ -5108,24 +5085,19 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * DX-ONEPATH step 2: whether Pixi said what a piece root on the GPU needs of the shadows: nothing without the sun's
-     * casters; else that its shadow maps draw keyed caster rows (the keyed header's LIVE, registered at load), which carry
-     * a root's code for Pixi to cast its layers.
+     * DX-GPUANIM phase 6, DX-ONEPATH: whether this frame's keyed emits write each piece root as one row that Pixi expands
+     * (setEmitGpuPieces): Pixi's entity batch says its clip table holds this registry's piece clips (PIECES) and the roots
+     * cast from their layers (_piecesCastKeyed). Both are said at load, before the first frame; until then the roots are
+     * held back (no row): the emit never expands them. Roots held for PIECES_HELD_WARN frames in a row are said once: they
+     * are not drawn. Once a frame, before the first keyed emit (the entities queue's, or _layerKeyFrames when that queue was
+     * empty).
      */
-    _keyedCastersTold() {
-        const caps = this.gpuQueueCaps;
-        if (!this.shadowsEnabled || !caps || !(caps.maxSun > 0)) return true;
-        return Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.LIVE) !== 0;
-    }
-
-    /**
-     * DX-ONEPATH step 2: the entities queue's piece roots held back from this frame's emit (`held`: no row for a root,
-     * neither one Pixi expands nor its layers) or not. Pixi says its clips and registers its keyed casters at load, before
-     * the first frame, so roots held for PIECES_HELD_WARN frames in a row are said once: they are not drawn.
-     */
-    _holdPieceRoots(held) {
-        setEmitPiecesHeld(this._emitWasm, held);
-        if (!held) {
+    _pieceRootsGate() {
+        const pieceClips = this._emitPieceClips;
+        const onGpu = pieceClips > 0 && Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.PIECES) === pieceClips
+            && this._piecesCastKeyed();
+        setEmitGpuPieces(this._emitWasm, onGpu);
+        if (onGpu || pieceClips === 0) {
             this._piecesHeldFrames = 0;
             return;
         }
@@ -5133,7 +5105,7 @@ class PreRenderWorker extends AbstractWorker {
         this._piecesHeldWarned = true;
         console.warn(`[PRE_RENDER] Piece characters held back for ${PIECES_HELD_WARN} frames, not drawn: Pixi's entity batch `
             + `says ${Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.PIECES)} piece clips (this registry has `
-            + `${this._emitPieceClips})${this._keyedCastersTold() ? '' : ' and its shadow maps registered no keyed casters'}. `
+            + `${this._emitPieceClips})${this._piecesCastKeyed() ? '' : ' and its shadow maps registered no keyed casters'}. `
             + 'Both are said at load: this is an engine bug, report it.');
     }
 
@@ -5265,13 +5237,6 @@ class PreRenderWorker extends AbstractWorker {
             if (this._casterKindsOn && sunN > 0) this._tagCasterRows(q, dst.sun, sunN);
             // The rows' entities: the lamps' frames and their own entities' stamps read them.
             if (sunN > 0 && !tagged) this._tagCasterEntities(q, dst.sun, sunN);
-            // DX-GPUANIM phase 6: the roots the emit expanded cast as the GPU path casts them, every piece standing on its
-            // root's ground: the rows listed (one a character, its first piece) on their grounds, and the characters' other
-            // pieces after them, which the stamp does not see (a lamp's stamp row of a character is expanded by Pixi).
-            if (sunN > 0 && this._emitPieceCasters > 0 && sctx) {
-                const more = packPieceCastersWasm(this._gpuPackWasm, q, sctx, dst.sun, sunN, caps.maxSun);
-                if (more > 0) this._gpuSunPieceRows = more;
-            }
         }
         return sunN;
     }

@@ -10,11 +10,11 @@
    they go to and left for the JS to write; a frame with a LiquidFun row whose buffer is elsewhere is declined
    (0xffffffff) before anything is written. Missing animations come back as a list too: the warnings stay JS.
    (DX-GPUANIM phase 2: a play-once end is the logic side's to hear, from the sprite's clock.)
-   W27: an Adobe Animate root (type 6) expands into its pieces as _emitAdobePieces expands it, the frame
-   resolved as _resolveAdobeFrameIndex resolves it, from AdobeAnimComponent and the asset directory the JS
-   copies the registry's assets into (AdobeAsset); rows after it move down. Without those tables the frame is
-   declined; a root whose asset they do not hold (no room, malformed: the client says so) draws nothing. Its frame
-   comes from its clock as a sprite's does (DX-GPUANIM phase 3): nothing advances it.
+   W27, DX-GPUANIM phase 6: a piece root (type 6, AdobeAnimComponent or LpcAnimComponent) is one row the GPU expands
+   into its layers (adobe_root), read with the asset directory the JS copies the registry's assets into (AdobeAsset),
+   or no row (held back); rows after a held one move up. Without those tables the frame is declined; a root whose
+   asset they do not hold (no room, malformed: the client says so) draws nothing. DX-ONEPATH: nothing here expands a
+   root on the CPU any more.
    W4c: the persist path of the entity queue, from the same table. persist_frame is _type0PersistHit (with
    _repairPersistFrame) and _writeType0PosesOnly (with _writeQueueShadow and _advancePersistFrame) in one
    walk (E-116), persist_remember is _rememberType0Set; the rows a queue buffer last held are the P_
@@ -131,12 +131,10 @@ enum {
   LP_ACTIVE, LP_START, LP_RATE, LP_LOOP, LP_ASSET, LP_CLIP,
   LP_SCALE_X, LP_SCALE_Y, LP_ANCHOR_X, LP_ANCHOR_Y, LP_ROT_C, LP_ROT_S, LP_ALPHA, LP_TINT,
   /* DX-GPUANIM phase 6: the keyed queue's instance counts (0 unless the GPU expands piece roots), SpriteRenderer.active
-     and the roots' last emitted records. */
+     and the roots' last emitted records. DX-ONEPATH: without Q_PIECES a root has no row (held back: Pixi's by-row batch
+     has not yet said its clip table holds the piece clips, or its shadow maps that they draw keyed caster rows, both
+     told at load before the first frame); the emit never expands one into its layers. */
   Q_PIECES, S_ACTIVE, ROOT_KEYED,
-  /* DX-ONEPATH step 2: 1 while a keyed queue's piece roots are held back (a value): Pixi's by-row batch has not yet said
-     its clip table holds the piece clips, or its shadow maps that they draw keyed caster rows (both told at load, before
-     the first frame). A root then has no row: neither one the GPU expands nor its layers expanded here. */
-  PIECES_HELD,
   SLOT_COUNT
 };
 
@@ -357,15 +355,12 @@ typedef struct {
   /* DX-GPUANIM phase 4: the keyed queue's record columns (0 elsewhere). */
   uint32_t *qAnimStart, *qAnimWord;
   /* DX-GPUANIM phase 6: with qPieces, a piece root is one row (adobe_root) and qPieces holds each row's instances
-     (0: a plain row); rootKeyed, ROOT_KEYED_WORDS u32 an entity; pieceInstances, the roots' instances this emit. */
+     (0: a plain row); without it a root has no row. rootKeyed, ROOT_KEYED_WORDS u32 an entity; pieceInstances, the
+     roots' instances this emit. */
   uint8_t *qPieces;
   const uint8_t *sActive;
   uint32_t *rootKeyed;
   uint32_t pieceInstances;
-  /* DX-GPUANIM phase 6: the rows of the roots this emit expanded that cast (adobe_root's piece_casters). */
-  uint32_t pieceCasters;
-  /* DX-ONEPATH step 2: PIECES_HELD (adobe_root writes no row for a root). */
-  uint32_t piecesHeld;
   uint16_t *aLastTex;
   const int32_t *proxy;
   uint32_t nSheets;
@@ -481,8 +476,6 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->sActive = PTR(uint8_t, S_ACTIVE);
   e->rootKeyed = PTR(uint32_t, ROOT_KEYED);
   e->pieceInstances = 0;
-  e->pieceCasters = 0;
-  e->piecesHeld = t[PIECES_HELD];
   e->aLastTex = PTR(uint16_t, A_LAST_TEX);
   e->proxy = PTR(const int32_t, T_PROXY);
   e->nSheets = t[T_SHEETS];
@@ -1342,36 +1335,17 @@ INLINE uint32_t root_key(const Emit *e, int32_t idx, uint32_t out) {
   return (uint32_t)idx | (full << 31) | (recordOnly ? (KEY_CHANGED | KEY_TEX_ONLY) : 0u);
 }
 
-/* DX-GPUANIM phase 6: the shadow terms of entity idx's expanded rows [first, end), as the GPU path casts a root's layers
-   (spriteIndexed.js PIECE_CAST_GLSL): every piece casts, standing on the root's ground (its position, rootX and rootY:
-   never a piece's own frame base, or a flying head would stand on its chin), and the character counts once for the
-   casters' limits (maxSun, a lamp's maxShadowsPerLight). The first row casts with the root's height, as a sprite's row
-   does, so the caster lists and the stamp take it as the character's one caster; the rows after it carry the height
-   negated, which no caster list takes, and pre-render casts them with it (gpuPack.c pack_piece_casters). Each row's
-   shadow offsets are its position less the ground (the ShadowCaster's offsets are fractions of a frame, of no use to a
-   composite). A root that does not cast leaves every row at 0. In a function of its own after the piece loop, with a loop
-   a column: each extra live value in that loop cost TurboFan's register allocation (ac0d402a). */
-INLINE void piece_casters(Emit *e, int32_t idx, uint32_t first, uint32_t end, double rootX, double rootY) {
-  const float h = e->scActive && e->scActive[idx] && e->scH ? or0(e->scH[idx]) : 0.0f;
-  if (!(h > 0.0f) || end <= first) {
-    for (uint32_t r = first; r < end; r++) e->qShadowH[r] = 0.0f;
-    if (e->qShadowOffX) for (uint32_t r = first; r < end; r++) e->qShadowOffX[r] = 0.0f;
-    if (e->qShadowOffY) for (uint32_t r = first; r < end; r++) e->qShadowOffY[r] = 0.0f;
-    return;
-  }
-  e->qShadowH[first] = h;
-  for (uint32_t r = first + 1; r < end; r++) e->qShadowH[r] = -h;
-  if (e->qShadowOffX) for (uint32_t r = first; r < end; r++) e->qShadowOffX[r] = (float)((double)e->qX[r] - rootX);
-  if (e->qShadowOffY) for (uint32_t r = first; r < end; r++) e->qShadowOffY[r] = (float)((double)e->qY[r] - rootY);
-  e->pieceCasters += end - first;
-}
-
-/* _emitAdobePieces: root collector row i, its pieces from queue row w while the queue has room (cap).
-   Returns the next free row; *overflow is set when pieces did not fit. */
-INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double sortKey, uint32_t *overflow) {
-  /* DX-ONEPATH step 2: held back (PIECES_HELD): no row this frame. Its record and marks stay as they were, so the frame it
-     comes back in sends it in full (root_key: a frame missed counts as a change). */
-  if (e->piecesHeld) return w;
+/* adobe_root: root collector row i as one queue row at w that the GPU expands (DX-GPUANIM phase 6), or none. Returns the
+   next free row. The row: its pose (the root's position, and the body's rotation with the component's), its statics (the
+   root's scale, anchor, alpha and tint) and its record, which names the global piece clip; the instances are the clip's
+   most layers, whatever the frame. DX-ONEPATH: the emit never expands a root into its layers. A root has no row while
+   the queue has no pieces column (held back: Pixi has not said its clips or keyed casters yet, or the queue is not
+   keyed), and none for what a scene cannot load with (sceneLoadLimits.js: an entity that also draws a sprite, whose
+   two rows would share its key; a clip past the record's 15 bits; a frame of more layers than qPieces counts). Its
+   record and marks then stay as they were, so the frame it comes back in sends it in full (root_key: a frame missed
+   counts as a change). */
+INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, double sortKey) {
+  if (!e->qPieces) return w;
   const int32_t idx = e->cIndex[i];
   /* DX-GPUANIM phase 5: a .lpc character's root reads LpcAnimComponent's columns, an Adobe one AdobeAnimComponent's
      (field by field: a pointer to either struct would put the Emit on the shadow stack). */
@@ -1384,128 +1358,39 @@ INLINE uint32_t adobe_root(Emit *e, uint32_t i, uint32_t w, uint32_t cap, double
   if (as->kind != ASSET_IN) return w;
   const uint32_t clip = PC(clip)[idx];
   const uint32_t units = clock_units(e->clockNow, PC(start)[idx], PC(rate)[idx]);
-  const int32_t frameIndex = adobe_frame(as, clip, units, PC(loop)[idx] != 0);
-  if (frameIndex < 0) return w;
-
-  const double rootX = (double)e->stX[i];
-  const double rootY = (double)e->stY[i];
+  if (adobe_frame(as, clip, units, PC(loop)[idx] != 0) < 0) return w;
+  if ((e->sActive && e->sActive[idx]) || clip >= as->pad[MAX_LAYERS_LEN] || as->pad[PIECE_BASE] + clip > ANIM_CLIP_MAX) {
+    return w;
+  }
+  const uint32_t layers = AT(uint16_t, as->pad[MAX_LAYERS])[clip];
+  if (layers == 0 || layers > PIECE_ROOT_MAX_LAYERS) return w;
   const double poseC = (double)e->stRc[i];
   const double poseS = (double)e->stRs[i];
-  /* body pose CS x AdobeAnimComponent CS */
+  /* body pose CS x the component's CS */
   const double ac = (double)PC(rotC)[idx];
   const double asn = (double)PC(rotS)[idx];
-  const double rootC = poseC * ac - poseS * asn;
-  const double rootS = poseS * ac + poseC * asn;
-  const double rootScaleX = (double)PC(scaleX)[idx];
-  const double rootScaleY = (double)PC(scaleY)[idx];
-  const double rootAnchorX = (double)PC(anchorX)[idx];
-  const double rootAnchorY = (double)PC(anchorY)[idx];
-  const double rootAlpha = (double)PC(alpha)[idx];
-  const uint32_t rootTint = PC(tint)[idx];
-
-  /* DX-GPUANIM phase 6: one row that the GPU expands: its pose (the root's position, and the body's rotation with the
-     component's), its statics (the root's scale, anchor, alpha and tint) and its record, which names the global piece
-     clip. The instances are the clip's most layers, whatever the frame. Not for an entity that also draws a sprite (the
-     two rows would share its key), a clip past the record's 15 bits or one of more layers than qPieces counts. */
-  if (e->qPieces && !(e->sActive && e->sActive[idx]) && clip < as->pad[MAX_LAYERS_LEN]
-      && as->pad[PIECE_BASE] + clip <= ANIM_CLIP_MAX) {
-    const uint32_t layers = AT(uint16_t, as->pad[MAX_LAYERS])[clip];
-    if (layers == 0) return w;
-    if (layers <= PIECE_ROOT_MAX_LAYERS) {
-      e->qX[w] = (float)rootX;
-      e->qY[w] = (float)rootY;
-      e->qRotC[w] = (float)rootC;
-      e->qRotS[w] = (float)rootS;
-      e->qScaleX[w] = (float)rootScaleX;
-      e->qScaleY[w] = (float)rootScaleY;
-      e->qAnchorX[w] = (float)rootAnchorX;
-      e->qAnchorY[w] = (float)rootAnchorY;
-      e->qAlpha[w] = (float)rootAlpha;
-      e->qTint[w] = rootTint;
-      e->qTexture[w] = PIECE_ROOT_TEXTURE;
-      if (e->qType) e->qType[w] = 6;
-      e->qAnimStart[w] = anim_start_word(PC(start)[idx], PC(loop)[idx] != 0) | ANIM_PIECE;
-      e->qAnimWord[w] = ANIM_RECORD | ((as->pad[PIECE_BASE] + clip) << 16) | half_bits(PC(rate)[idx]);
-      e->qPieces[w] = (uint8_t)layers;
-      e->pieceInstances += layers;
-      e->qKey[w] = root_key(e, idx, w);
-      if (e->tilesDirty) clear_tiles(e, w);
-      if (e->qSortKey) e->qSortKey[w] = (float)sortKey;
-      if (e->qShadowH) {
-        e->qShadowH[w] = 0.0f;
-        if (e->qShadowOffX) e->qShadowOffX[w] = 0.0f;
-        if (e->qShadowOffY) e->qShadowOffY[w] = 0.0f;
-      }
-      queue_shadow(e, w, idx);
-      return w + 1;
-    }
-  }
+  e->qX[w] = e->stX[i];
+  e->qY[w] = e->stY[i];
+  e->qRotC[w] = (float)(poseC * ac - poseS * asn);
+  e->qRotS[w] = (float)(poseS * ac + poseC * asn);
+  e->qScaleX[w] = PC(scaleX)[idx];
+  e->qScaleY[w] = PC(scaleY)[idx];
+  e->qAnchorX[w] = PC(anchorX)[idx];
+  e->qAnchorY[w] = PC(anchorY)[idx];
+  e->qAlpha[w] = PC(alpha)[idx];
+  e->qTint[w] = PC(tint)[idx];
+  e->qTexture[w] = PIECE_ROOT_TEXTURE;
+  if (e->qType) e->qType[w] = 6;
+  e->qAnimStart[w] = anim_start_word(PC(start)[idx], PC(loop)[idx] != 0) | ANIM_PIECE;
+  e->qAnimWord[w] = ANIM_RECORD | ((as->pad[PIECE_BASE] + clip) << 16) | half_bits(PC(rate)[idx]);
 #undef PC
-
-  const uint64_t absoluteFrame = (uint64_t)(clip < as->clipStartLen ? AT(uint32_t, as->clipStart)[clip] : 0u)
-    + (uint64_t)frameIndex;
-  uint32_t start = 0;
-  uint32_t end = 0;
-  if (absoluteFrame < as->frames) {
-    start = AT(uint32_t, as->frameStart)[absoluteFrame];
-    end = start + AT(uint16_t, as->frameCount)[absoluteFrame];
-  }
-  const double minX = clip < as->minXLen ? (double)AT(float, as->minX)[clip] : as->assetMinX;
-  const double minY = clip < as->minYLen ? (double)AT(float, as->minY)[clip] : as->assetMinY;
-  const double maxX = clip < as->maxXLen ? (double)AT(float, as->maxX)[clip] : as->assetMaxX;
-  const double maxY = clip < as->maxYLen ? (double)AT(float, as->maxY)[clip] : as->assetMaxY;
-  /* DX-GPUANIM phase 5: a clip with a timing row has its pieces placed from its ground, the entity's position. */
-  const int grounded = (uint64_t)clip * CLIP_TIMING_WORDS + CLIP_TIMING_WORDS <= as->timingLen;
-  const double pivotX = grounded ? 0.0 : minX + (maxX - minX) * rootAnchorX;
-  const double pivotY = grounded ? 0.0 : minY + (maxY - minY) * rootAnchorY;
-  /* -1 when exactly one of the root's scales is negative (a reflection): the pieces' rotations flip. */
-  const double mirrorSign = ((rootScaleX < 0.0) != (rootScaleY < 0.0)) ? -1.0 : 1.0;
-
-  const float *pieceX = AT(float, as->px);
-  const float *pieceY = AT(float, as->py);
-  const float *pieceScaleX = AT(float, as->psx);
-  const float *pieceScaleY = AT(float, as->psy);
-  const double *pieceRotC = AT(double, as->prc);
-  const double *pieceRotS = AT(double, as->prs);
-  const float *pieceAlpha = AT(float, as->palpha);
-  const float *pieceAnchorX = AT(float, as->pax);
-  const float *pieceAnchorY = AT(float, as->pay);
-  const uint16_t *textureIds = AT(uint16_t, as->ptex);
-  const float sk = (float)sortKey;
-
-  const uint32_t firstRow = w;
-  uint32_t p = start;
-  for (; p < end && w < cap; p++) {
-    const double localX = ((double)pieceX[p] - pivotX) * rootScaleX;
-    const double localY = ((double)pieceY[p] - pivotY) * rootScaleY;
-    e->qX[w] = (float)(rootX + rootC * localX - rootS * localY);
-    e->qY[w] = (float)(rootY + rootS * localX + rootC * localY);
-    e->qScaleX[w] = (float)((double)pieceScaleX[p] * rootScaleX);
-    e->qScaleY[w] = (float)((double)pieceScaleY[p] * rootScaleY);
-    const double pc = pieceRotC[p];
-    const double ps = pieceRotS[p] * mirrorSign;
-    e->qRotC[w] = (float)(rootC * pc - rootS * ps);
-    e->qRotS[w] = (float)(rootS * pc + rootC * ps);
-    e->qAlpha[w] = (float)((double)pieceAlpha[p] * rootAlpha);
-    e->qTint[w] = rootTint;
-    e->qTexture[w] = textureIds[p];
-    e->qAnchorX[w] = pieceAnchorX[p];
-    e->qAnchorY[w] = pieceAnchorY[p];
-    w++;
-  }
-  /* The rows' optional columns, the same for every piece, each in a loop of its own: in the one above each took a live
-     pointer and a test, and TurboFan reloaded spilled values after the tests (this function is ~80 KB of machine code:
-     DX-GPUANIM phase 6's step 1 left the loop's wasm as it was and made it 11 % slower). One loop for all of them is no
-     better: clang gives it an induction variable a column, more than the registers. emit_rows' no_builtin keeps these
-     from memory.fill. */
-  if (e->qType) for (uint32_t r = firstRow; r < w; r++) e->qType[r] = 6;
-  if (e->qKey) for (uint32_t r = firstRow; r < w; r++) e->qKey[r] = KEY_NONE;
-  if (e->tilesDirty) for (uint32_t r = firstRow; r < w; r++) clear_tiles(e, r);
-  if (e->qSortKey) for (uint32_t r = firstRow; r < w; r++) e->qSortKey[r] = sk;
-  if (e->qShadowH) piece_casters(e, idx, firstRow, w, rootX, rootY);
-  if (e->qPieces && w > firstRow) __builtin_memset(e->qPieces + firstRow, 0, w - firstRow);
-  if (p < end) *overflow = 1;
-  return w;
+  e->qPieces[w] = (uint8_t)layers;
+  e->pieceInstances += layers;
+  e->qKey[w] = root_key(e, idx, w);
+  if (e->tilesDirty) clear_tiles(e, w);
+  if (e->qSortKey) e->qSortKey[w] = (float)sortKey;
+  queue_shadow(e, w, idx);
+  return w + 1;
 }
 
 /* The rows of a frame without Adobe roots, where row i is collector row i: every type, or with `othersOnly` every type
@@ -1542,8 +1427,8 @@ INLINE uint32_t rows_in_place(Emit *e, uint32_t n, uint32_t *foreign, int others
   return nForeign;
 }
 
-/* no_builtin("memset"): clang would turn short column fills (adobe_root's, ~14 rows a root) into memory.fill, a C call
-   in V8; __builtin_memset still makes one where it is meant. */
+/* no_builtin("memset"): clang would turn short column fills into memory.fill, a C call in V8; __builtin_memset still
+   makes one where it is meant. */
 __attribute__((export_name("emit_rows"), no_builtin("memset")))
 uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t flags,
                    double deltaSeconds, double zoomAlpha, double band) {
@@ -1567,7 +1452,6 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
   }
 
   uint32_t nForeign = 0;
-  uint32_t overflow = 0;
   uint32_t w;
   /* E-320: the collect wrote the poses into this queue's columns (E-98d, no Adobe root this frame): the full emit's rows
      in place leave them there, in a copy of the loop of their own (the test stays out of the per-row work). A persist
@@ -1591,7 +1475,7 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
       const uint8_t ty = cType[i];
       if (ty == 6) {
         const double sk = e.sortKey ? order_key(&e, i, e.cIndex[i]) : (double)e.cY[i];
-        w = adobe_root(&e, i, w, maxItems, sk, &overflow);
+        w = adobe_root(&e, i, w, sk);
         continue;
       }
       if (ty == 0) {
@@ -1624,9 +1508,6 @@ uint32_t emit_rows(uint32_t table, uint32_t count, uint32_t maxItems, uint32_t f
   counts[1] = e.nWarns;
   counts[2] = e.tiled;
   counts[3] = nForeign;
-  counts[4] = overflow;
-  /* The expanded roots' rows that cast (piece_casters): pre-render stands them on their grounds (gpuPack.c). */
-  counts[5] = e.pieceCasters;
   return w;
 }
 
