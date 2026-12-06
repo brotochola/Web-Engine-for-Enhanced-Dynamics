@@ -181,7 +181,7 @@ function regionList(tex) {
   for (const [slot, f] of Object.entries(CASTER_COLUMNS)) col(slot, ShadowCaster.ARRAY_SCHEMA[f], N);
   for (const [slot, f] of Object.entries(DECO_COLUMNS)) col(slot, DecorationComponent.ARRAY_SCHEMA[f], DECOS);
   col('aFrame', Uint16Array, N);
-  col('aLastTex', Uint16Array, N);
+  col('aLastTex', Uint32Array, N);
   col('cType', Uint8Array, MAX_ITEMS);
   col('cIndex', Int32Array, MAX_ITEMS);
   col('cY', Float32Array, MAX_ITEMS);
@@ -255,7 +255,7 @@ export async function setupEmitKernel(opts = {}) {
         dataBByte: regions.queueB.byte,
         cameraA: new SharedArrayBuffer(RENDER_QUEUE_CAMERA_BYTES),
         cameraB: new SharedArrayBuffer(RENDER_QUEUE_CAMERA_BYTES),
-        entityTextureData: new SharedArrayBuffer(N * 2),
+        entityTextureData: new SharedArrayBuffer(N * 4),
       },
     },
   });
@@ -480,9 +480,12 @@ export async function setupEmitKernel(opts = {}) {
       ? [worker.renderQueueAnimStart, worker.renderQueueAnimWord] : []),
   ];
   const state = [frameIndex, worker.entityLastTextureId, sr.boundsHalfW, sr.boundsHalfH];
+  // By value, each element a u32 (a float32 its bits): a column's width (B3: the frame ids u16 -> u32) leaves the sum.
+  // No frame (0xffff before B3, 0xffffff since) hashes as one value in the texture columns.
+  const textures = new Set([worker.renderQueueTextureId, worker.entityLastTextureId]);
   function hashFrame(h, written) {
-    for (const c of hashed) h = hashBytes(h, new Uint8Array(c.buffer, c.byteOffset, written * c.BYTES_PER_ELEMENT));
-    for (const a of state) h = hashBytes(h, new Uint8Array(a.buffer, a.byteOffset, a.byteLength));
+    for (const c of hashed) h = hashValues(h, c, written, textures.has(c));
+    for (const a of state) h = hashValues(h, a, a.length, textures.has(a));
     return h;
   }
 
@@ -494,6 +497,16 @@ export async function setupEmitKernel(opts = {}) {
 
 function hashBytes(h, bytes) {
   for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 16777619) >>> 0;
+  return h;
+}
+
+function hashValues(h, a, n, texture = false) {
+  if (a instanceof Float64Array) return hashBytes(h, new Uint8Array(a.buffer, a.byteOffset, n * 8));
+  const v = a instanceof Float32Array ? new Uint32Array(a.buffer, a.byteOffset, n) : a;
+  for (let i = 0; i < n; i++) {
+    const x = v[i] >>> 0;
+    h = Math.imul(h ^ (texture && (x === 0xffff || x === 0xffffff) ? 0xffffffff : x), 16777619) >>> 0;
+  }
   return h;
 }
 
