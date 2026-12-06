@@ -6,6 +6,27 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Saturday 5 December 2026 (near midnight) — Piece Characters Only on the GPU
+
+**A piece character (Adobe Animate or .lpc) now reaches the GPU one way: its root as one row, which the GPU expands
+into its layers.** Until tonight pre-render could still break a character into a row for each of its layers on the
+CPU, cast each layer's shadow from the CPU, sort the whole queue again because the expansion made it longer, and keep
+every asset's frames and pieces in its own tables for that. A probe of twelve runs over every scene with piece
+characters (crowds, the capture scenes, the painter stress, custom layers, a render-target layer, the platformer, the
+mamushka dig) counted 654 466 roots in 4 802 frames: every one went as a GPU row, none was expanded on the CPU. The
+cases that used to need it are load errors now, and every scene is keyed.
+
+Five commits took it out: a bench of the roots' emit first, then the emit's layer loop (a root the GPU cannot take
+yet is held back, no row), the CPU pieces' shadow rows in wasm and Pixi's programs for them, the presort that only ran
+after an expansion, and the asset tables: a record went from 176 to 48 bytes, and an .lpc character's tables from 603
+to 39 KB. engine.wasm lost 7.2 KB, the source 600 lines; the roots' emit kernel came out 6.5 % faster in its bench, no
+scene being slower for it. On the way, one bug: a frame with piece roots on a custom layer only never told the emit
+whether the GPU takes them.
+
+Not a pixel changed against main on WebGL or WebGPU (crowds lit, Adobe pieces lit, decorations, trees under the sun and
+lamps, with their shadow maps), and Predator draws every frame keyed by row. Next: the full caster rows, whose last
+reason was these pieces (R-2235).
+
 ## Saturday 5 December 2026 (late night) — One Road to the GPU
 
 **Every sprite now reaches the GPU one way: as a keyed frame, drawn by queue row.** The GPU keeps each sprite's

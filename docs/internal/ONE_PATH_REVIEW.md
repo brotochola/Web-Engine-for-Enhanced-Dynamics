@@ -499,3 +499,24 @@ checks that emit_rows' code did not move (R-2216: its register allocation once c
 5. The AdobeAsset directory keeps what a root row reads (kind, the clips' frame counts and rates, the timing rows and
    LUT for adobe_frame's check, the pad words); the piece arrays, frame lists and bounds leave the emit's tables.
 No API change and nothing a game can see (no scene reached the path).
+
+**Done (2026-12-05, R-2235; five commits):** the tool (9b7ff93d); the emit (0db999b3: adobe_root writes the root's
+one row or none, held back while GPU pieces are off or with no pieces column; piece_casters, the PIECES_HELD slot, the
+overflow result and warning, `_emitAdobePieces` gone; pre-render's gate is `_pieceRootsGate`, Pixi's PIECES and LIVE,
+the FORM test gone, and it now also runs on a frame whose entities queue is empty, which never set it; preRenderEmit.wasm
+54 615 -> 48 248 bytes; the roots' emit kernel 2 573 -> 2 739 ops/s, +6.5 %, 8 of 8 pairs, same checksum); the casters
+(814c5e89: pack_piece_casters, `_gpuSunPieceRows`, lampMap's expandPieceStampRows branch, the full rows' sun and lamp
+map programs without spriteShadowRowPieces, CAST_CODE_PIECE, PIECE_ROW_FIRST/COUNT; gpuPack.wasm 88 514 -> 87 426);
+the presort (b1b902d9: E-138's collector sort, F_PRESORTED, the emitPresortKeys/Order regions, 8 bytes a queue row;
+kernels flat); the directory (40b352c5: 176 -> 48 bytes a record, the directory 45 056 -> 12 288 bytes, the .lpc
+fixture character's tables 603 248 -> 38 600; planAsset keeps its checks, since the clips' most layers and Pixi's clip
+table read the frames and pieces). engine.wasm 424 957 -> 417 576 bytes; src and wasm 172 lines added, 766 removed,
+tests 146 / 1 036. Pictures 0 / 921 600 px against main on WebGL and WebGPU (lpcCrowd `?lit=1`, adobePieceCapture
+`?lit=1`, dxCaptureScene `?deco=1`, flippedTreesSunScene `?hour=15` with 0 texels of the sun's map and, `?lamps=6`, of
+the lamps'); Predator `?light3d=1` keyedFramesProbe keyed by row on both backends, no errors. No sitting: no scene ran
+the deleted code. **Left:** the pose stash's root frames (the collect writes poses into the stash on a frame with a root;
+a root is one row now, so the queue's own columns would do) and a scene without keyed frames now draws no piece
+character (none exists: keyedSpritesEnabled).
+
+**Next:** 4b with the full caster rows (item 4's note: a LIVE-0 frame waits, the full sun and stamp rows go, the keyed
+cases move into the kernels), then step 5 (a big cast).
