@@ -6,6 +6,45 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 6 December 2026 (late night) — The Small Rows After One Path
+
+**With DX-ONEPATH on main, the evening went to the small rows it left behind: dead code out, a tween's end as a hook,
+characters' shadows that take their ShadowCaster, and rings that survive their counters wrapping.**
+
+Two pieces of pre-render went because one path made them dead. Every scene with sprites keys its frames since
+DX-ONEPATH, so the unkeyed branch that wrote the G-buffer's keys by hand (`_writeGbufKeys`) never ran (N-187). And the
+pose stash, a copy of the collected poses that the emit kernel read back, is gone (N-501): the emit writes each row at
+or before the one it reads, so the collect can write straight into the queue's own columns, piece roots or not. Both
+leave every capture byte for byte as it was.
+
+The particle emitter stopped writing a spark's tween columns when the spark has no tween and no spin (N-479): fourteen
+stores a particle that the integrator never reads. The kernel got 7 to 10 % faster; a scene would not see it, so no
+sitting was spent on one.
+
+`Tween.to`'s `onComplete` was a name from the scene's message list that came back through `onMessage`: an end dressed as
+a message (DX-TWEENEND). Now an entity hears its tweens end the way it hears its animations end, `onTweenEnd(slot)`, or
+`static onTweenEnd(i, slot)` with no instance. The logic worker that finds the end is often not the entity's, so it
+leaves a record on the entity's inbox under the one name id no scene can use, and a byte per entity type keeps a type
+without the hook from sending anything.
+
+Characters made of layers, `.lpc` and Adobe Animate, cast the card of their layers, and that card ignored most of what a
+ShadowCaster says (N-487). Their layers now read the same way record a sprite reads: `sun.clear()`, `lamps.clear()`,
+`opacity` and `baseRadius` reach both shadow maps on both backends. What a card of layers cannot do, a height map, a
+frame of its own, a card fixed along the object, now throws at the call, because a silent card looks like it worked.
+
+The light's edges had one more leak (N-481): with a nearest atlas and the light at a share of the screen, a sprite's
+G-buffer covers one pixel more on one side, so the floor pixel beside it found only the sprite's texels among its four
+and took the sprite's light, a one-pixel lit line at night. Reading the light target back showed the floor's texels were
+always one ring further out, so the floor's fallback now reads that ring, by a tent twice as wide: 212 bright pixels
+down to 40. The sun street demo learned `?still=1` (N-504), because two captures of it never matched: its clouds, walkers
+and flag move even when the clock is paused.
+
+And the rings (N-484). A small probe read their write counters twice from a running page: Predator pushes 9 000 Box2D
+commands a second and 4 200 contact events. The counters are Int32; past 2^31 the slot came out negative and the drain
+stopped for good: about three days of play for the commands, six for the contacts. Seven rings now take power-of-two
+capacities, index with a mask and compare their counts through `| 0`, the way the newer rings already did; a test starts
+each one a few records short of 2^31 and runs laps across it.
+
 ## Sunday 6 December 2026 (night) — A Falling Body's Shadow Follows the Light
 
 **A falling body's shadow now leaves from its feet and goes with the light, and no standing shadow is mirrored.** The
