@@ -13,7 +13,8 @@ import { loadWorker } from '../bench/workerHarness.mjs';
 import {
   CASTER_WAY_ANCHOR_X, CASTER_WAY_ANCHOR_Y, CASTER_WAY_FRAME, CASTER_WAY_FRAME_BITS, CASTER_WAY_RADIUS,
   CASTER_WAY_RADIUS_LOW_SHIFT, CASTER_WAY_RECORD_WORDS, CASTER_WAY_SCALE_X,
-  CASTER_WAY_SCALE_Y, CASTER_WAY_SET, GPU_CASTER_WAY_UPDATE_WORDS, GPU_KEYED_CASTER_FLOATS, frameWordFloat, keyedFrameWord,
+  CASTER_WAY_SCALE_Y, CASTER_WAY_SET, GPU_CASTER_WAY_UPDATE_WORDS, GPU_KEYED_CASTER_FLOATS, PIECE_CAST_LAYER0,
+  PIECE_CAST_ROOT_STEP, frameWordFloat, keyedFrameWord,
 } from '../../src/render/gpuQueueLayout.js';
 import {
   CASTER_WAYS, GPU_PACK_COLUMNS, KEYED_SUN_SHEET, KEYED_SUN_SHEET_WORDS, bindGpuPack, casterWaysRegionBytes,
@@ -37,8 +38,12 @@ async function worker() {
   return mod;
 }
 
-/** The memory the scan reads: the queue's columns, ShadowCaster's, DirectionalSprite's and the sheets, the regions. */
-async function waysMemory({ ways = true } = {}) {
+/**
+ * The memory the scan reads: the queue's columns, ShadowCaster's, DirectionalSprite's and the sheets, the regions.
+ * `pieceColumns`: the texture and pieces columns typed as the render queue's (renderQueueLayout.js: a u32 texture, a u8
+ * pieces count), so a row can be a piece root's (N-487).
+ */
+async function waysMemory({ ways = true, pieceColumns = false } = {}) {
   const memory = new WebAssembly.Memory({ initial: 64, maximum: 64, shared: true });
   const buf = memory.buffer;
   let top = 64;
@@ -51,7 +56,12 @@ async function waysMemory({ ways = true } = {}) {
   const alloc = (Ctor, len) => new Ctor(buf, place(len * Ctor.BYTES_PER_ELEMENT), len);
   const u16 = new Set(['textureId', 'tileOffsetU', 'tileOffsetV']);
   const q = { count: ROWS, key: alloc(Uint32Array, ROWS), type: alloc(Uint8Array, ROWS) };
-  for (const c of GPU_PACK_COLUMNS) q[c] = alloc(c === 'tint' ? Uint32Array : u16.has(c) ? Uint16Array : Float32Array, ROWS);
+  const typed = (c) => {
+    if (c === 'tint' || (pieceColumns && c === 'textureId')) return Uint32Array;
+    if (pieceColumns && c === 'pieces') return Uint8Array;
+    return u16.has(c) ? Uint16Array : Float32Array;
+  };
+  for (const c of GPU_PACK_COLUMNS) q[c] = alloc(typed(c), ROWS);
   const cols = {
     active: alloc(Uint8Array, N),
     sunKind: alloc(Uint8Array, N),
@@ -340,6 +350,57 @@ test('N-209: a fixed card lies along the direction drawn', async () => {
 
 test('N-209: without a direction table the facing gives the axis', async () => {
   assert.equal(await fixedCardAxis(15, 7, false), axisBits(15));
+});
+
+// N-487: a piece root's caster row (a .lpc or Adobe character: preRenderEmit.c adobe_root's type 6, PIECE_ROOT_TEXTURE,
+// its layers in the pieces column) gets its record by key as a sprite's row does, so the keyed programs give its layers
+// its kinds, opacity and base (spriteIndexed.js CASTER_WAY_GLSL).
+test('N-487: a piece root\'s caster row gets its record by key, as a sprite\'s row does', async () => {
+  await worker();
+  const sm = await waysMemory({ pieceColumns: true });
+  const { q, cols, b } = sm;
+  for (const c of Object.values(cols)) c.fill(0);
+  cols.textureAnchorX.fill(NaN);
+  cols.textureAnchorY.fill(NaN);
+  // Entity 3 a character, entity 5 a sprite, with the same ways: no sun shadow, opacity 0.4, a base of 9 px.
+  const ROOT = 3;
+  const SPRITE = 5;
+  for (const e of [ROOT, SPRITE]) {
+    cols.active[e] = 1;
+    cols.sunKind[e] = 6;
+    cols.lampKind[e] = 1;
+    cols.opacity[e] = 0.4;
+    cols.baseRadius[e] = 9;
+  }
+  q.type.fill(0);
+  q.shadowH.fill(0);
+  q.key.fill(0);
+  q.pieces.fill(0);
+  const LAYERS = 4;
+  q.type[0] = 6;
+  q.key[0] = ROOT;
+  q.shadowH[0] = 1;
+  q.textureId[0] = 0xffffff;
+  q.pieces[0] = LAYERS;
+  q.rotC[0] = 1;
+  q.rotS[0] = 0;
+  q.key[1] = SPRITE;
+  q.shadowH[1] = 1;
+  q.textureId[1] = 7;
+  q.scaleX[1] = 1;
+  const ways = waysOf(sm, 1, 0, 0);
+  assert.equal(packKeyedCastersScanWasm(b, q, 2, sm.rows, KEY_BASE, ROWS, null, null, ways), 2);
+  const words = new Uint32Array(sm.rows.buffer, sm.rows.byteOffset, 2 * GPU_KEYED_CASTER_FLOATS);
+  assert.equal(words[3], (PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP * LAYERS) >>> 0, 'the root\'s row: its layers\' cast code');
+  assert.equal(words[GPU_KEYED_CASTER_FLOATS + 3], 8, 'the sprite\'s row: its frame');
+  const codes = new Int32Array(N);
+  refCasterCodes(codes, cols.active, cols.sunKind, cols.lampKind, cols.orient, cols.opacity, cols.dsActive, cols.dsFacing, N);
+  const held = (s) => Array.from(b.casterWays.held.subarray(s * CASTER_WAY_RECORD_WORDS, (s + 1) * CASTER_WAY_RECORD_WORDS));
+  assert.deepEqual(held(ROOT), refRecord(ROOT, cols, codes), 'the root\'s record');
+  assert.ok((held(ROOT)[0] & CASTER_WAY_SET) !== 0 && (held(ROOT)[0] & CASTER_WAY_RADIUS) !== 0, 'set, with its base');
+  assert.deepEqual(held(ROOT), held(SPRITE), 'the sprite\'s record');
+  const list = listed(sm, ways.updated);
+  assert.deepEqual(list.get(ROOT), held(ROOT), 'listed for Pixi\'s table');
 });
 
 test('the halves a record carries read back within an f16 step', () => {
