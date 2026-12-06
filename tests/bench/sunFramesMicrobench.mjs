@@ -138,7 +138,9 @@ export async function setup({ slots = 57633, casters = 38000, others = 9000, cha
   const modeCol = column(Uint8Array, slots);
   const casts = column(Uint8Array, slots);
   const sheets = column(Uint8Array, slots);
-  const dirs = column(Uint8Array, slots);
+  // DirectionalSprite's direction column as the tree has it (DX-ONEPATH decision 1: u16; u8 before).
+  const { DirectionalSprite } = await import(pathToFileURL(path.resolve('src/components/directionalSprite.js')).href);
+  const dirs = column(DirectionalSprite.ARRAY_SCHEMA.directionIndex === Uint16Array ? Uint16Array : Uint8Array, slots);
   const anims = column(Uint8Array, slots);
   const frames = column(Uint16Array, slots);
   const orients = column(Uint8Array, slots);

@@ -706,15 +706,15 @@ function facingColumns(session, r, n) {
  * The entity columns sunFrameFor reads, and the collector's row types and entities for `rows` queue rows, each in a block
  * of its own; values past every end now and then. `tables` by sheet id, `sheetIds` the ids that have one.
  */
-function sunEntityColumns(session, r, tables, sheetIds, rows, n) {
+function sunEntityColumns(session, r, tables, sheetIds, rows, n, dir) {
   const u8 = (name) => session.alloc(Uint8Array, n, name);
   const e = {
     types: session.alloc(Uint8Array, rows, 'row types'),
     entities: session.alloc(Int32Array, rows, 'row entities'),
     active: u8('DirectionalSprite.active'), mode: u8('DirectionalSprite.mode'), casts: u8('ShadowCaster.active'),
     sheets: u8('spritesheetId'), kinds: u8('ShadowCaster.sunKind'), orients: u8('ShadowCaster.orient'),
-    dirs: u8('directionIndex'), anims: u8('animation'), frames: session.alloc(Uint16Array, n, 'entity frames'),
-    ...facingColumns(session, r, n),
+    dirs: session.alloc(dir.Ctor, n, 'directionIndex'), anims: u8('animation'),
+    frames: session.alloc(Uint16Array, n, 'entity frames'), ...facingColumns(session, r, n),
   };
   for (let i = 0; i < n; i++) {
     const id = r() < 0.1 ? 200 + ((r() * 56) | 0) : sheetIds[(r() * sheetIds.length) | 0];
@@ -727,7 +727,7 @@ function sunEntityColumns(session, r, tables, sheetIds, rows, n) {
     e.orients[i] = r() < 0.2 ? 1 : 0;
     const count = t ? t.count : 4;
     const x = r();
-    e.dirs[i] = x < 0.05 ? count : x < 0.08 ? 255 : x < 0.2 ? Math.max(0, count - 1) : (r() * Math.max(1, count)) | 0;
+    e.dirs[i] = x < 0.05 ? count : x < 0.08 ? dir.none : x < 0.2 ? Math.max(0, count - 1) : (r() * Math.max(1, count)) | 0;
     const groups = t ? t.groups : 1;
     e.anims[i] = r() < 0.05 ? groups : r() < 0.03 ? 255 : (r() * groups) | 0;
     const most = t ? t.maxFrames : 1;
@@ -786,7 +786,7 @@ function sunFramesCase(S, seed, { separate, isolate, listCap, cap, variant, xy =
     const tables = sunTables(r, deferring);
     const sheetIds = tables.map((t, id) => (t ? id : -1)).filter((id) => id >= 0);
     // The entity columns sunFrameFor reads, and the collector's row types and entities; values past every end now and then.
-    const e = sunEntityColumns(session, r, tables, sheetIds, rows, n);
+    const e = sunEntityColumns(session, r, tables, sheetIds, rows, n, S.dir);
     const P = await bindPack(session, S, { rows, keyedSun: !separate });
     const region = placeSunRegion(session, S, P, tables, { separate, isolate, listCap });
     const sun = sunColumnsOf(e, variant);
@@ -976,10 +976,10 @@ function lampSceneTables(S, r) {
  * directionIndex and animation, spritesheetId (sheets without a table now and then), ShadowCaster's orient and lampKind,
  * the entities' frames; directions, groups and frames past their table's now and then.
  */
-function lampEntityColumns(session, r, T, n) {
+function lampEntityColumns(session, r, T, n, dir) {
   const u8 = (name) => session.alloc(Uint8Array, n, name);
   const e = {
-    active: u8('DirectionalSprite.active'), mode: u8('DirectionalSprite.mode'), dirs: u8('directionIndex'),
+    active: u8('DirectionalSprite.active'), mode: u8('DirectionalSprite.mode'), dirs: session.alloc(dir.Ctor, n, 'directionIndex'),
     anims: u8('animation'), sheets: u8('spritesheetId'), orients: u8('ShadowCaster.orient'),
     kinds: u8('ShadowCaster.lampKind'), frames: session.alloc(Uint16Array, n, 'entity frames'),
     ...facingColumns(session, r, n),
@@ -1002,7 +1002,7 @@ function lampEntityColumns(session, r, T, n) {
     e.orients[i] = pick([0.85, 0.12, 0.03]);
     const count = t ? t.count : 8;
     const x = r();
-    e.dirs[i] = x < 0.05 ? 255 : x < 0.08 ? count : (r() * count) | 0;
+    e.dirs[i] = x < 0.05 ? dir.none : x < 0.08 ? count : (r() * count) | 0;
     const groups = t ? t.groups : 1;
     e.anims[i] = r() < 0.05 ? groups + ((r() * 3) | 0) : (r() * groups) | 0;
     const most = t ? t.maxFrames : 1;
@@ -1169,7 +1169,7 @@ function lampCase(S, seed, o) {
     if (o.frontPast) T.ids.forEach((id, k) => { if (k % 2 === 0) T.tables[id].front = T.tables[id].count; });
     const n = o.around ? T.ids.length : o.entities ?? 1500;
     const stampN = o.around ? T.ids.length * AROUND_PER : o.stampN ?? 3000;
-    const e = lampEntityColumns(session, r, T, n);
+    const e = lampEntityColumns(session, r, T, n, S.dir);
     let lights = makeLamps(r, n, o.lights ?? LAMP_LIGHTS);
     if (o.nullLights) for (let i = 0; i < lights.length; i += o.nullLights) lights[i] = null;
     if (o.nanLamp) {
@@ -1563,7 +1563,7 @@ function opaqueGroup(S, quick) {
  * at random with their edges: kinds past 7, NaN and negative opacities and scales, frames of their own, bases above and
  * below 0, directions past every table (and 255), sheets without a table.
  */
-function wayColumns(session, r, n, dsN, sheetIds) {
+function wayColumns(session, r, n, dsN, sheetIds, dir) {
   const u8 = (name, len = n) => session.alloc(Uint8Array, len, name);
   const f32 = (name, len = n) => session.alloc(Float32Array, len, name);
   const c = {
@@ -1572,7 +1572,7 @@ function wayColumns(session, r, n, dsN, sheetIds) {
     textureId: session.alloc(Uint32Array, n, 'ShadowCaster.textureId'), textureScaleX: f32('ShadowCaster.textureScaleX'),
     textureScaleY: f32('ShadowCaster.textureScaleY'), textureAnchorX: f32('ShadowCaster.textureAnchorX'),
     textureAnchorY: f32('ShadowCaster.textureAnchorY'), dsActive: u8('DirectionalSprite.active', dsN),
-    dsFacing: f32('DirectionalSprite.facing', dsN), dsDirection: u8('DirectionalSprite.directionIndex', dsN),
+    dsFacing: f32('DirectionalSprite.facing', dsN), dsDirection: session.alloc(dir.Ctor, dsN, 'DirectionalSprite.directionIndex'),
     sheets: u8('spritesheetId'),
   };
   const odd = [NaN, -1, 0, 0.5, 1, 2, 1e9, -0];
@@ -1593,7 +1593,7 @@ function wayColumns(session, r, n, dsN, sheetIds) {
   for (let e = 0; e < dsN; e++) {
     c.dsActive[e] = r() < 0.1 ? 0 : r() < 0.02 ? 3 : 1;
     c.dsFacing[e] = r() < 0.02 ? NaN : (r() - 0.5) * 20;
-    c.dsDirection[e] = r() < 0.05 ? 255 : (r() * 20) | 0;
+    c.dsDirection[e] = r() < 0.05 ? dir.none : (r() * 20) | 0;
   }
   return c;
 }
@@ -1620,7 +1620,7 @@ function waysCase(S, seed, { cap, table, since, ds, xy, defaults = false }) {
     const sheetIds = tables.map((t, id) => (t ? id : -1)).filter((id) => id >= 0);
     const P = await bindPack(session, S, { rows, keyedSun: true, ways: n });
     if (table) S.worker.syncKeyedSunTables(P.b.keyedSun, tables);
-    const cols = wayColumns(session, r, n, Math.max(dsN, 1), sheetIds);
+    const cols = wayColumns(session, r, n, Math.max(dsN, 1), sheetIds, S.dir);
     // 'none': every caster's rows, no room for an update (each record moved goes unlisted: its frame past the scan's).
     const capRows = cap === 'none' ? rows : cap;
     const out = Math.min(castersOf(q, rows, true).length, capRows);
@@ -1693,6 +1693,12 @@ export default {
       const { loadWorker } = await ctx.importRepo('tests/bench/workerHarness.mjs');
       await loadWorker('preRenderWorker.js', 'preRenderWorker');
       S.worker = await ctx.importRepo('src/workers/preRenderWorker.js');
+      // DirectionalSprite's direction column as the revision has it: u8 with 255 for none, or (DX-ONEPATH decision 1) u16
+      // with 65535.
+      const { DirectionalSprite } = await ctx.importRepo('src/components/directionalSprite.js');
+      S.dir = DirectionalSprite.ARRAY_SCHEMA.directionIndex === Uint16Array
+        ? { Ctor: Uint16Array, none: 65535 }
+        : { Ctor: Uint8Array, none: 255 };
       groups.push(sunFramesGroup(S, ctx.quick), onFreshModule(scanXyGroup(S, ctx.quick)));
       if (typeof S.client.lampFramesWasm === 'function') groups.push(onFreshModule(lampFramesGroup(S, ctx.quick)));
       if (typeof S.client.casterWaysRegionBytes === 'function') groups.push(onFreshModule(casterWaysGroup(S, ctx.quick)));
