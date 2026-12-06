@@ -323,25 +323,29 @@ const lampTileGlsl = (extra) => `  // DX-SHADOW3D (F7): this row's lamp (lampSha
 // 1 the ceiling; DX-LAMPPANO: a tile is 2S x S and a landing goes into its half by lampPanoUv), drawn with w = 1 / its
 // stretch: the lamp's rays make a projective map, and with w the picture (and the height between its rows) spreads over
 // its shadow as they carry it. vTileUvW keeps the half's own coordinates for the fragment's clip, read as screen-linear.
-const LAMP_OUT_BODY_GLSL = `  vec2 tuv = lampPanoUv(land - lamp.xy, lamp.w);
+/** The lamps' map's outputs from a landing, its w and the caster's quad point (named by the caller's variables). */
+function lampOutBodyGlsl(land, w, quad) {
+  return `  vec2 tuv = lampPanoUv(${land} - lamp.xy, lamp.w);
   // E-551: the tile's rect (the tiles' texture's row 1: x0, y0, the half's side), in this pass's half (uTileWorld.z).
   vec4 lampRect = texelFetch(uLampTiles, ivec2(tile, 1), 0);
   vec2 px = (vec2(lampRect.y / lampRect.w + uTileWorld.z, lampRect.z / lampRect.w) + tuv) * lampRect.w;
   mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
   vec3 clip = mvp * vec3(px, 1.0);
-  gl_Position = vec4(clip.xy * w, ${lampClipZGlsl('w')}, w);
+  gl_Position = vec4(clip.xy * ${w}, ${lampClipZGlsl(w)}, ${w});
   if (abs(aInstRotCS.x) > 2.0) gl_Position.x += aInstRotCS.y + aInstDepth + aInstTintBits;
-  vTileUvW = vec3(tuv * w, w);
+  vTileUvW = vec3(tuv * ${w}, ${w});
   vLampE = lamp.z;
   // N-413: the stamp row's fade (its light's w: maxShadowsPerLight's and maxShadowsPerEntity's cuts) takes the caster's
   // opacity down near a cut.
   vColor = vec4(1.0, castOpacity * clamp(aInstLight.w, 0.0, 1.0), 1.0, 1.0);
-  vLocal = lampQuad;
+  vLocal = ${quad};
   vWorld = aInstXY;
   vAtlasUV = aInstUV;
   vTileInv = vec3(aInstTileInv, aInstPage);
   vTileOff = aInstTileOff;
 `;
+}
+const LAMP_OUT_BODY_GLSL = lampOutBodyGlsl('land', 'w', 'lampQuad');
 const LAMP_OUT_GLSL = `${LAMP_OUT_BODY_GLSL}}
 `;
 
@@ -397,14 +401,17 @@ const lampPieceGlsl = () => `  if (weedPiece) {
     float wpCard = weedPieceGrounded && !lampCeil ? weedPieceCardShare(aInstTrim, aInstSize) : 1.0;
     if (wpCard < 1.0) {
       // N-489: the slab, blended in by wpCard (spriteIndexed.js PIECE_SUN_GLSL): the vertex's own floor point, lifted.
+      // Its own copy of the outputs: reassigning the card's land, w and quad cost a standing layer 1 in its map's red
+      // channel on ANGLE's D3D11 (3 texels in adobePieceCapture); new names keep that path's code as it was.
       vec2 wpOwn = weedPiecePoint(aQuad, aInstTrim, aInstSize);
       float wpSlabZ = min(weedPieceSlab * wpK, lampNear);
       float wpSlabW = (lamp.z - wpSlabZ) / lamp.z;
       vec2 wpSlab = lamp.xy + (vec2(aInstXY.x + wpOwn.x, (aInstXY.y + wpOwn.y) * uGroundInvScaleY) - lamp.xy) / wpSlabW;
-      land = mix(wpSlab, land, wpCard);
-      w = mix(wpSlabW, w, wpCard);
-      zReal = mix(wpSlabZ, zReal, wpCard);
-      lampQuad = mix(aQuad, lampQuad, wpCard);
+      vec2 wpLand = mix(wpSlab, land, wpCard);
+      float wpW = mix(wpSlabW, w, wpCard);
+      vec2 wpQuad = mix(aQuad, lampQuad, wpCard);
+      vSunZ = mix(wpSlabZ, zReal, wpCard);
+${lampOutBodyGlsl('wpLand', 'wpW', 'wpQuad')}      return;
     }
     vSunZ = zReal;
 ${LAMP_OUT_BODY_GLSL}    return;

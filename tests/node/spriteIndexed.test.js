@@ -214,6 +214,8 @@ test('the piece forms read the step\'s ground code; the casters\' maps stand a g
   assert.ok(lamp.includes('    wpPt -= wpFrom;\n'), 'the lamps: points from the row, under the layer\'s centre');
   assert.ok(lamp.includes('float wpCard = weedPieceGrounded && !lampCeil ? weedPieceCardShare(aInstTrim, aInstSize) : 1.0;'), 'the lamps: the slab in the floor\'s half');
   assert.ok(lamp.includes('vec2 wpSlab = lamp.xy + (vec2(aInstXY.x + wpOwn.x, (aInstXY.y + wpOwn.y) * uGroundInvScaleY) - lamp.xy) / wpSlabW;'), 'the lamps: the slab along the ray');
+  assert.ok(lamp.includes('vec2 tuv = lampPanoUv(wpLand - lamp.xy, lamp.w);') && lamp.includes('  vLocal = wpQuad;\n'), 'the lamps: the slab\'s own outputs');
+  assert.ok(lamp.includes('vec2 tuv = lampPanoUv(land - lamp.xy, lamp.w);') && !/\n\s*(land|w|lampQuad) = mix/.test(lamp), 'the lamps: the card\'s outputs as before, nothing reassigned');
   assert.ok(sun.includes('float wpX0 = weedPiecePoint(vec2(0.5), aInstTrim, aInstSize).x - weedPieceSeam.x;'), 'the sun: from under the layer\'s centre');
   for (const [form, out] of Object.entries({ sunWgsl, lampWgsl })) {
     assert.ok(out.includes('if (j >= (wpLayers.y & 0xffffu)) { return wp; }'), `${form}: the count`);
