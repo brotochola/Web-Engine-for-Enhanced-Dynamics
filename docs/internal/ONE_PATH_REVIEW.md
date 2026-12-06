@@ -577,3 +577,50 @@ stash's root frames (optional, not started).
 
 **Next:** step 5 (a big cast): one sheet id per .lpc, frame ids past 16 bits, DX-ATLASDEDUP, atlas pages as a texture
 array.
+
+## 4b's leftovers (2026-12-06, branch `dx/onepath-sprites`)
+
+Done, each in its own commit: the sun's and the lamps' maps lost their full-row programs (a63ec8fb: a frame with no
+caster rows needs only the uniforms, the columns' grid and the volumes, so the keyed programs and their passes serve it;
+the pointing helpers, uFoot, uMapsLut and uLampTiles, now reach the keyed passes, which they missed before); the maps'
+caster rows went into a class of their own, `KeyedCasterRows` (72d9586b: InstancedSpriteBatch loses `shadowCast`, its
+full-row program and the GLSL patch in every sprite program, so the plain program E-494 kept never-linked is gone too;
+a caster slot 88 → 44 bytes on the CPU, 176 → 88 in its two GPU buffers, Predator about 4.5 MB and 9 MB less); the GPU
+queue's sun and stamp regions sized for keyed rows (624b1807: a sun row 88 → 48 bytes with its ways update, a stamp row
+88 → 44; Predator's queue buffer 33 607 368 → 28 396 228 bytes, 10.4 MB less for the two); `pack_casters_keyed` and its
+client gone (cfb5d8d2); the stamp kernel's `ROW_FULL` gone and its benches stamping keyed rows, checked against the JS
+reference (f8c52ff4: keyed path a tie, 4+4 kernel pairs). engine.wasm 417 368 → 413 915 bytes. Pictures against main on
+the installed Chrome (GTX 1650), WebGL and WebGPU: the six still scenes 0 pixels and 0 map texels apart; Predator
+`?light3d=1` keyed and drawn by row on both, no errors. Not started: the pose stash's root frames (optional).
+
+## Step 5's ids: the premise (2026-12-06)
+
+**What a kind costs.** The 81 `.lpc` characters lpcCrowdScene deals (rati, then the generator's m01, w01, …, w40) bring
+1 428 to 2 498 one-frame bigAtlas animations each (their distinct piece rects plus 40 to 44 parts), 1 695.5 on average
+(scratchpad count over the fixtures with `decodeLpc` and `lpcPieceAsset`): 1 695.5 global frame ids and, through
+bigAtlas's chunk sheets (`bigAtlas@k`, one every 256 animations, ED-74), 6.62 sheet ids, plus its own proxy sheet: 7.62.
+**The walls with `?variety=V`** (R-2221's runs, the counts above): sheet ids from V = 34 (at V = 38, 1 + 38 own proxies
++ 250 chunks; chunks 217 to 250 get no id and every worker logs "Too many spritesheets", but the characters draw: their
+pieces name global frame ids, and only `setSprite` on an animation in an unregistered chunk is lost); the 16-bit frame
+id at V = 39 (64 023 frames at V = 38, 65 635 at V = 39: a load error since step 1). Past both, the atlas: 81 kinds take
+about 53 M px, inside an 8192 atlas (67 M px) with no filler.
+**What reads a chunk.** `setSprite` and the save's sprite names (a static sprite stores its bigAtlas animation as a
+chunk and an index under 256); the emit's [sheet][state] table maps it back by name. A piece is drawn by its global
+frame id (`pieceTextureId`), particles by animation index: neither reads a chunk. So the chunks need not list the piece
+assets' animations, and an `.lpc` then takes one sheet id: 255 ids hold about 250 kinds.
+**What holds a frame id in 16 bits** (the sweep, by file): `ATLAS_FRAME_IDS_MAX`; `pieceTextureId` and `textureIds`
+(Uint16Array, adobeAnimCompiler.js, animationClips.js); the render queue's `textureId` column (Uint16Array) and every
+C reader of it (gpuPack.c `U16(COL_TEXTURE)` in the keyed packs, the opaque pass and the caster scan; preRenderEmit.c's
+`qTexture`, `aLastTex` and its `(uint16_t)tex` stores, the persist path; preRenderCollect.c's last textures); the last
+texture columns (pre-render's and Pixi's `entityLastTextureId`, `emitLastTexture`, `INVALID_TEXTURE_ID` 0xffff);
+`ShadowCaster.textureId`; the piece-layer word (texture in bits 0-15, alpha 16-23, form 24-26, general 31: only bits
+27-30 are free, so the word is repacked) and its readers in spriteIndexed.js (GLSL and WGSL `& 0xffff`); the caster
+ways record's word 1 (texture + 1 in 16 bits, the radius's f16 above: the radius moves); the keyed codes
+`PIECE_CAST_LAYER0` 65 537 and `PIECE_CAST_ROOT_STEP` 256, which real frame ids past 65 535 would collide with. Two
+limits sit past 16 bits: the sun frame float carries N-297's turn code in 7 fraction bits, exact only while id + 1 is
+under 2^17 (131 072: about 77 kinds; past it only a contact sheet's casters, which carry a code, would lose it), and the
+texture table's flag texels give the soft-or-glow bit to the first 196 608 ids (frameBase.js), its rows to 1 396 736.
+**The baked fixtures** (`crowd/baked`: v7, v20, v38, v38-a16384) stop below the wall: a bake loads through the same
+frame-id check. Past it is tested by baking `?variety=81` (8192, no filler) once the ids are wide.
+**Order:** one sheet id per `.lpc` first (it removes the chunk errors from V = 34 on and touches no kernel), then the
+frame ids.
