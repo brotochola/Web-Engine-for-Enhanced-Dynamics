@@ -1028,23 +1028,22 @@ INLINE void put_word(float *at, uint32_t w) {
 }
 
 /* E-372: with the sun frames' region (sunByte, gpuPackClient.js keyedSunViews), the scan writes each keyed row's sun
-   frame in its fourth float as pre-render's sunFrameFor (preRenderWorker.js) works it out for a DirectionalSprite: the
+   frame in its fourth float as pre-render's sunFrameFor (now tests/helpers/castFrameOracle.mjs) works it out for a DirectionalSprite: the
    frame the sun sees, ±(textureId + 1), negative mirrored; 0 for the sprite's own. The region starts with the block,
    KS_WORDS u32: the collector's row types (u8) and entities (i32) by queue row, the entity count (DirectionalSprite's
    active's length), DirectionalSprite's active, mode, directionIndex and animation, ShadowCaster's active, orient and
    sunKind (0: none), SpriteRenderer's spritesheetId (u8 each), the entities' frames of the cycle (u16, 0: none), the sheet
    table (SF_WORDS u32 a sheet id: flags, the direction count, groups, the frames axis, a fixed card's direction, the
    bytes of a uniform table's frames for the sun's turn (frameOf) and of the frames by absolute direction (frameAt), each
-   (direction, group, frame) as sunFrameFor indexes them), the list of the rows left to the JS (keyed row, entity) and its
-   capacity in pairs, then the rows the scan listed, which it writes; DX-ONEPATH 4b: then DirectionalSprite's aimX, aimY,
-   facingFrom and facing (f32, f32, u8, f32), for the casters whose frame comes from their facing. A caster of a sheet
-   whose frames the region does not hold (SF_DEFER) keeps 0 and is listed; past the capacity it is only counted, and the
-   JS writes every row's frame. Every other caster's frame is the kernel's: those the uniform path does not give (a sheet
-   on a contact, a table that is not uniform, no direction drawn) are listed too, marked, and sun_frames_cold gives them
+   (direction, group, frame) as sunFrameFor indexes them) and the list of the casters the uniform path does not give
+   (keyed row, entity) and its capacity in pairs; DX-ONEPATH 4b: then DirectionalSprite's aimX, aimY, facingFrom and
+   facing (f32, f32, u8, f32), for the casters whose frame comes from their facing. Every caster's frame is the kernel's
+   (DX-ONEPATH decision 1: the region holds every sheet's frames, none is left to the JS): those the uniform path does not
+   give (a sheet on a contact, a table that is not uniform, no direction drawn) are listed, and sun_frames_cold gives them
    after the scan's loop (out of it: a call in the loop cost the scenes' rows 3 to 4 %). */
 enum {
   KS_TYPES, KS_ENTITIES, KS_ENTITY_COUNT, KS_ACTIVE, KS_MODE, KS_DIRECTION, KS_ANIMATION, KS_CASTS, KS_ORIENT, KS_KIND,
-  KS_SHEET, KS_FRAME, KS_SHEETS, KS_LIST, KS_LIST_CAP, KS_LISTED, KS_AIM_X, KS_AIM_Y, KS_FACING_FROM, KS_FACING, KS_WORDS
+  KS_SHEET, KS_FRAME, KS_SHEETS, KS_LIST, KS_LIST_CAP, KS_AIM_X, KS_AIM_Y, KS_FACING_FROM, KS_FACING, KS_WORDS
 };
 /* DX-ONEPATH item 4: SF_AXES, the byte of the table's fixed-card axis codes by direction (an i32 each: the 64ths of a turn
    pre-render's computeCasterCodes gives a card along that direction's angle), written for every sheet with a table; 0:
@@ -1053,7 +1052,6 @@ enum { SF_FLAGS, SF_COUNT, SF_GROUPS, SF_MAX_FRAMES, SF_FRONT, SF_FRAME_OF, SF_F
 #define SF_TABLE 1u
 #define SF_UNIFORM 2u
 #define SF_SOLID 4u
-#define SF_DEFER 8u
 /* E-393: the sheet stands on a contact (sheetStandsOnContact). */
 #define SF_CONTACT 16u
 /* DX-ONEPATH 4b: a descriptor's words for the frames the uniform path does not give (sun_frame_cold, lamp_frame_cold):
@@ -1063,18 +1061,15 @@ enum { SF_FLAGS, SF_COUNT, SF_GROUPS, SF_MAX_FRAMES, SF_FRONT, SF_FRAME_OF, SF_F
 enum { SF_ANGLES = 9, SF_TURN = 10, SF_SHIFT = 12, SF_DOUBLES = 13 };
 /* ShadowCaster's kind for a light that casts its card (shadowCaster.js CAST_KIND.SPRITE). */
 #define CAST_CARD 1u
-/* keyed_sun_frame's answer for a caster it leaves to the JS: no frame is this value (a texture id is a u16). */
-#define SUN_FRAME_JS ((int32_t)0x80000000)
-/* DX-ONEPATH 4b: and for a caster whose frame the uniform path does not give (sun_frames_cold's), listed with its entity
-   word marked. */
-#define SUN_FRAME_COLD ((int32_t)0x80000001)
-#define SUN_LIST_COLD 0x80000000u
+/* DX-ONEPATH 4b: keyed_sun_frame's answer for a caster whose frame the uniform path does not give (sun_frames_cold's):
+   no frame is this value. */
+#define SUN_FRAME_COLD ((int32_t)0x80000000)
 
 /* ---- the JS's arithmetic for the frames the uniform path does not give (DX-ONEPATH 4b) ---------------------------- */
 
 #define JS_PI 3.141592653589793
 #define JS_TWO_PI 6.283185307179586
-/* preRenderWorker.js CARD_TURN_STEP, (0.75 * Math.PI) / 180, folded the same. */
+/* castFrameOracle.mjs CARD_TURN_STEP, (0.75 * Math.PI) / 180, folded the same. */
 #define CARD_TURN_STEP ((0.75 * 3.141592653589793) / 180.0)
 
 /* Math.round as V8 has it (CodeStubAssembler Float64Round): the ceiling, down one when it is more than half above. */
@@ -1151,7 +1146,7 @@ INLINE double wrap_turn(double a) {
   return a;
 }
 
-/* preRenderWorker.js fastAtan2 (E-369), the same operations in the same order. */
+/* castFrameOracle.mjs fastAtan2 (E-369), the same operations in the same order. */
 INLINE double fast_atan2(double y, double x) {
   const double ax = x < 0 ? -x : x;
   const double ay = y < 0 ? -y : y;
@@ -1283,7 +1278,6 @@ INLINE int32_t keyed_sun_frame(uint32_t e, uint32_t entities, const uint8_t *act
   if (!(flags & SF_TABLE)) return 0;
   const uint32_t k = kind ? kind[e] : 0;
   if (k != CAST_CARD && (k != 0 || (flags & SF_SOLID))) return 0;
-  if (flags & SF_DEFER) return SUN_FRAME_JS;
   uint32_t d;
   uint32_t at;
   if (orient && orient[e] == 1) {
@@ -1303,33 +1297,24 @@ INLINE int32_t keyed_sun_frame(uint32_t e, uint32_t entities, const uint8_t *act
 }
 
 /* DX-ONEPATH 4b: after the keyed caster scan's loop (its `listed` rows in the list at S, keyed rows d), the frames of the
-   casters it listed for want of the uniform path (sun_frame_cold, over their own frame where it gives one); the list
-   kept to the casters left to the JS. Past the list's capacity the rows are walked again as the scan walked them (queue
-   rows 0 to end, `type` and SH its columns, n rows written): the rare case's own loop. Returns the rows left to the JS
-   (past the capacity, only counted). */
-static __attribute__((noinline)) uint32_t sun_frames_cold(uint32_t *S, float *d, uint32_t listed, const uint8_t *type,
-                                                          const float *SH, uint32_t end, uint32_t n) {
-  uint32_t *list = (uint32_t *)(uintptr_t)S[KS_LIST];
+   casters it listed for want of the uniform path (sun_frame_cold, over their own frame where it gives one). Past the
+   list's capacity the rows are walked again as the scan walked them (queue rows 0 to end, `type` and SH its columns, n
+   rows written): the rare case's own loop. */
+static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uint32_t listed, const uint8_t *type,
+                                                      const float *SH, uint32_t end, uint32_t n) {
+  const uint32_t *list = (const uint32_t *)(uintptr_t)S[KS_LIST];
   const uint32_t listCap = S[KS_LIST_CAP];
   const uint32_t *sheets = (const uint32_t *)(uintptr_t)S[KS_SHEETS];
   const uint8_t *sheet = (const uint8_t *)(uintptr_t)S[KS_SHEET];
-  uint32_t kept = 0;
   if (listed <= listCap) {
     for (uint32_t m = 0; m < listed; m++) {
       const uint32_t row = list[2 * m];
-      const uint32_t w = list[2 * m + 1];
-      if (w & SUN_LIST_COLD) {
-        const uint32_t e = w & ~SUN_LIST_COLD;
-        const uint32_t *t = sheets + (uint32_t)sheet[e] * SF_WORDS;
-        const uint32_t v = sun_frame_cold(e, t, t[SF_FLAGS], S);
-        if (v != 0) put_word(d + row * KEYED_CASTER_FLOATS + 3, v);
-      } else {
-        list[2 * kept] = row;
-        list[2 * kept + 1] = w;
-        kept++;
-      }
+      const uint32_t e = list[2 * m + 1];
+      const uint32_t *t = sheets + (uint32_t)sheet[e] * SF_WORDS;
+      const uint32_t v = sun_frame_cold(e, t, t[SF_FLAGS], S);
+      if (v != 0) put_word(d + row * KEYED_CASTER_FLOATS + 3, v);
     }
-    return kept;
+    return;
   }
   const uint8_t *rowType = (const uint8_t *)(uintptr_t)S[KS_TYPES];
   const int32_t *rowEntity = (const int32_t *)(uintptr_t)S[KS_ENTITIES];
@@ -1355,15 +1340,8 @@ static __attribute__((noinline)) uint32_t sun_frames_cold(uint32_t *S, float *d,
       const uint32_t *t = sheets + (uint32_t)sheet[e] * SF_WORDS;
       const uint32_t c = sun_frame_cold(e, t, t[SF_FLAGS], S);
       if (c != 0) put_word(d + row * KEYED_CASTER_FLOATS + 3, c);
-    } else if (v == SUN_FRAME_JS) {
-      if (kept < listCap) {
-        list[2 * kept] = row;
-        list[2 * kept + 1] = e;
-      }
-      kept++;
     }
   }
-  return kept;
 }
 
 /* E-192: keyed caster rows (KEYED_CASTER_FLOATS) for the casters the scan finds itself: the queue rows whose shadowH is
@@ -1675,7 +1653,6 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
     if (!(sh > 0.0f)) continue;
     const uint32_t s = key[i] & ~KEY_FLAGS;
     if (s >= keyBase) {
-      if (framed) S[KS_LISTED] = listed;
       if (ways) W[CW_UPDATED] = 0;
       return 0xffffffffu;
     }
@@ -1689,11 +1666,11 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
     if (framed && rowType[i] == 0) {
       const uint32_t e = (uint32_t)rowEntity[i];
       v = keyed_sun_frame(e, entities, active, mode, casts, sheet, sheets, kind, orient, direction, animation, frame);
-      /* SUN_FRAME_JS or SUN_FRAME_COLD (the two least int32s): listed, its own frame for now. */
-      if (v <= SUN_FRAME_COLD) {
+      /* SUN_FRAME_COLD: listed, its own frame for now. */
+      if (v == SUN_FRAME_COLD) {
         if (listed < listCap) {
           list[2 * listed] = n;
-          list[2 * listed + 1] = v == SUN_FRAME_COLD ? e | SUN_LIST_COLD : e;
+          list[2 * listed + 1] = e;
         }
         listed++;
         v = 0;
@@ -1729,7 +1706,7 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
     }
     n++;
   }
-  if (framed) S[KS_LISTED] = listed > 0 ? sun_frames_cold(S, d, listed, type, SH, i, n) : 0;
+  if (framed && listed > 0) sun_frames_cold(S, d, listed, type, SH, i, n);
   if (ways) caster_ways_rows(W, key, type, SH, i);
   if (xy) {
     bounds[0] = minX;
@@ -1785,15 +1762,14 @@ uint32_t pack_casters_keyed_scan_xy(uint32_t table, uint32_t keyByte, uint32_t t
 }
 
 /* E-393: the lamps' frames of directional casters in the keyed stamp rows, as pre-render's applyKeyedLampFramesInto
-   writes them (preRenderWorker.js), from the sun frames' region: E-372's sheet table,
+   writes them (now tests/helpers/castFrameOracle.mjs), from the sun frames' region: E-372's sheet table,
    whose descriptors also say whether a sheet stands on a contact (SF_CONTACT) and, for a uniform table whose borders the
    lamps' turn reads without an arctangent (lampTurnGeometry), SF_LAMP_GEO and the byte of that geometry (SF_GEO: the cos
    and sin of half a step, then each border's in the first quarter), and the lamp block at B, LF_WORDS u32: DirectionalSprite's
    active, mode, directionIndex and animation, ShadowCaster's orient and lampKind (0: none), SpriteRenderer's spritesheetId
    (u8 each), the entities' frames of the cycle (u16, 0: none), the entity count (DirectionalSprite's active's length), the
    sheet table, the light table (LAMP_LIGHT_DOUBLES a stamp light index: x, y, the light's entity, 1 for a light and 0 for
-   none), the list of the rows left to the JS (a u32 each: the stamp row) and its capacity; then the rows listed and the rows
-   gone through, which it writes; and the quarter turns' table (8 f64: preRenderWorker.js QUARTER_C then QUARTER_S), read
+   none), the list of the rows lamp_frame_cold takes (a u32 each: the stamp row) and its capacity; and the quarter turns' table (8 f64: castFrameOracle.mjs QUARTER_C then QUARTER_S), read
    by index as the JS reads it: a select between those constants was a branch on the ray's quarter in TurboFan's code, a
    mispredicted one on every other row. Each row in the JS's order: a row of its lamp's own entity drops its shadow (its shadow
    height 0); an active DirectionalSprite playing a group whose sheet has a table takes, when its kind for the lamps is a
@@ -1801,14 +1777,13 @@ uint32_t pack_casters_keyed_scan_xy(uint32_t table, uint32_t keyByte, uint32_t t
    lamp, told from the quarter and the borders it has passed as the JS tells it (the same doubles, the same operations); a
    row whose kind is no card frame 0. DX-ONEPATH 4b: then DirectionalSprite's aimX, aimY, facingFrom and facing; a table
    without the geometry, a caster with no direction drawn and a ray within the margin of a border take lampFrameFor's turn
-   (lamp_frame_cold), listed marked in the loop and given after it (lamp_frames_cold: a call in the loop cost the scenes'
-   rows 3 %). A row the kernel does not decide goes in the list untouched but for its drop: a light index past the table,
-   an entity float that is not an int32, a sheet whose frames the region does not hold. A row that finds the list full
-   (of those, once the marked rows have their frames) ends the call: it and the rows after it stay as they were, for the
-   JS. */
+   (lamp_frame_cold), listed in the loop and given after it (lamp_frames_cold: a call in the loop cost the scenes' rows 3 %;
+   the list full, they are given and the loop goes on). DX-ONEPATH decision 1: every row is the kernel's: a light index
+   past the call's lights is no light (the JS's missing light), an entity float that is no int32 reads as the JS's `| 0`
+   reads it (js_int32), and the region holds every sheet's frames. */
 enum {
   LF_ACTIVE, LF_MODE, LF_DIRECTION, LF_ANIMATION, LF_ORIENT, LF_KIND, LF_SHEET, LF_FRAME, LF_ENTITY_COUNT, LF_SHEETS,
-  LF_LIGHTS, LF_LIST, LF_LIST_CAP, LF_LISTED, LF_DONE, LF_QUARTER, LF_AIM_X, LF_AIM_Y, LF_FACING_FROM, LF_FACING, LF_WORDS
+  LF_LIGHTS, LF_LIST, LF_LIST_CAP, LF_QUARTER, LF_AIM_X, LF_AIM_Y, LF_FACING_FROM, LF_FACING, LF_WORDS
 };
 #define SF_LAMP_GEO 32u
 /* A sheet descriptor's word for its lamp geometry's byte (E-372 left it free). */
@@ -1816,7 +1791,7 @@ enum {
 #define LAMP_LIGHT_DOUBLES 4
 /* The keyed stamp rows: KEYED_CASTER_FLOATS, then the light. */
 #define KEYED_STAMP_FLOATS (KEYED_CASTER_FLOATS + 4)
-/* preRenderWorker.js LAMP_TURN_MARGIN and LAMP_TURN_MIN. */
+/* castFrameOracle.mjs LAMP_TURN_MARGIN and LAMP_TURN_MIN. */
 #define LAMP_TURN_MARGIN 1e-4
 #define LAMP_TURN_MIN 1e-200
 
@@ -1859,17 +1834,25 @@ static __attribute__((noinline)) int32_t lamp_frame_cold(uint32_t e, const uint3
   return table_frame(t, t[SF_FRAME_AT], d, animation[e], frame ? frame[e] : 0);
 }
 
-/* lamp_frame_row's answers: the row decided, left to the JS, or left to lamp_frame_cold (listed marked). */
-enum { LAMP_ROW_DONE, LAMP_ROW_JS, LAMP_ROW_COLD };
-#define LAMP_LIST_COLD 0x80000000u
+/* lamp_frame_row's answers: the row decided, or left to lamp_frame_cold (listed). */
+enum { LAMP_ROW_DONE, LAMP_ROW_COLD };
 
-/* One stamp row (r) for its light (present: a light; its entity lid at lx, ly): LAMP_ROW_JS when it is left to the JS (an
-   entity float that is no int32, a sheet whose frames the region does not hold), LAMP_ROW_COLD to lamp_frame_cold. */
+/* DX-ONEPATH decision 1: JS's `x | 0` of a float past the int32 range: its integer part modulo 2^32, as an int32; 0 for a
+   NaN or an infinity (a float of 2^55 or more is a multiple of 2^32). Out of the rows' loop: an entity is in range. */
+static __attribute__((noinline)) int32_t js_int32_wide(float x) {
+  if (!(__builtin_fabsf(x) < 36028797018963968.0f)) return 0;
+  return (int32_t)(uint32_t)(uint64_t)(int64_t)x;
+}
+
+/* JS's `x | 0` of a float (a stamp row's entity). */
+INLINE int32_t js_int32(float x) {
+  return x >= -2147483648.0f && x < 2147483648.0f ? (int32_t)x : js_int32_wide(x);
+}
+
+/* One stamp row (r) for its light (present: a light; its entity lid at lx, ly): LAMP_ROW_COLD when lamp_frame_cold gives
+   its frame. */
 INLINE int lamp_frame_row(float *r, const LampCols *c, int present, double lid, double lx, double ly, double invG) {
-  const float ef = r[2];
-  /* The JS reads the entity with `| 0`: past the int32 range (NaN too) it is its own. */
-  if (!(ef >= -2147483648.0f && ef < 2147483648.0f)) return LAMP_ROW_JS;
-  const int32_t e = (int32_t)ef;
+  const int32_t e = js_int32(r[2]);
   if (present && (double)e == lid) r[4] = 0.0f;
   if (e < 0 || (uint32_t)e >= c->entities || c->active[e] != 1 || c->mode[e] != 1) return 0;
   const uint32_t *t = c->sheets + (uint32_t)c->sheet[e] * SF_WORDS;
@@ -1886,7 +1869,6 @@ INLINE int lamp_frame_row(float *r, const LampCols *c, int present, double lid, 
   uint32_t d;
   if (!fixed) {
     if (!present) return 0;
-    if (flags & SF_DEFER) return LAMP_ROW_JS;
     const uint32_t cur = c->direction[e];
     if (!(flags & SF_LAMP_GEO) || cur >= count) return LAMP_ROW_COLD;
     /* lampTurnFrame's turn: (-dy, -dx) turned on by half a step, its quarter from the signs, its sector from the
@@ -1917,7 +1899,6 @@ INLINE int lamp_frame_row(float *r, const LampCols *c, int present, double lid, 
     d = cur + quad * quarter + j;
     if (d >= count) d -= count;
   } else {
-    if (flags & SF_DEFER) return LAMP_ROW_JS;
     /* frameFacing: a fixed card's front; none past the table's directions. */
     d = t[SF_FRONT];
     if (d >= count) return 0;
@@ -1932,39 +1913,38 @@ INLINE int lamp_frame_row(float *r, const LampCols *c, int present, double lid, 
   return LAMP_ROW_DONE;
 }
 
-/* DX-ONEPATH 4b: the frames of the `listed` rows in `list` that lamp_frame_row left to lamp_frame_cold (marked), as
-   lampFrameFor gives them for their lamp's ray (the lamp block at B); the list kept to the rows left to the JS. Returns
-   those. */
-static __attribute__((noinline)) uint32_t lamp_frames_cold(float *rows, uint32_t *list, uint32_t listed,
-                                                           const uint16_t *lightIdx, double invG, const uint32_t *B) {
+/* DX-ONEPATH 4b: the frame of stamp row k, which lamp_frame_row left to lamp_frame_cold, as lampFrameFor gives it for its
+   lamp's ray (the lamp block at B). */
+INLINE void lamp_frame_cold_row(float *rows, uint32_t k, const uint16_t *lightIdx, double invG, const uint32_t *B) {
   const uint8_t *sheet = (const uint8_t *)(uintptr_t)B[LF_SHEET];
   const uint32_t *sheets = (const uint32_t *)(uintptr_t)B[LF_SHEETS];
   const double *lights = (const double *)(uintptr_t)B[LF_LIGHTS];
-  uint32_t kept = 0;
-  for (uint32_t m = 0; m < listed; m++) {
-    const uint32_t w = list[m];
-    if (!(w & LAMP_LIST_COLD)) {
-      list[kept++] = w;
-      continue;
-    }
-    const uint32_t k = w & ~LAMP_LIST_COLD;
-    float *r = rows + k * KEYED_STAMP_FLOATS;
-    const double *L = lights + (uint32_t)lightIdx[k] * LAMP_LIGHT_DOUBLES;
-    const uint32_t e = (uint32_t)(int32_t)r[2];
-    const uint32_t *t = sheets + (uint32_t)sheet[e] * SF_WORDS;
-    const int32_t v = lamp_frame_cold(e, t, t[SF_FLAGS], B, (double)r[0] - L[0], ((double)r[1] - L[1]) * invG);
-    if (v != 0) put_word(r + 3, frame_word(v));
-  }
-  return kept;
+  float *r = rows + k * KEYED_STAMP_FLOATS;
+  const double *L = lights + (uint32_t)lightIdx[k] * LAMP_LIGHT_DOUBLES;
+  const uint32_t e = (uint32_t)js_int32(r[2]);
+  const uint32_t *t = sheets + (uint32_t)sheet[e] * SF_WORDS;
+  const int32_t v = lamp_frame_cold(e, t, t[SF_FLAGS], B, (double)r[0] - L[0], ((double)r[1] - L[1]) * invG);
+  if (v != 0) put_word(r + 3, frame_word(v));
+}
+
+/* DX-ONEPATH 4b: lamp_frame_cold_row for the `listed` rows in `list`. */
+static __attribute__((noinline)) void lamp_frames_cold(float *rows, const uint32_t *list, uint32_t listed,
+                                                       const uint16_t *lightIdx, double invG, const uint32_t *B) {
+  for (uint32_t m = 0; m < listed; m++) lamp_frame_cold_row(rows, list[m], lightIdx, invG, B);
+}
+
+/* DX-ONEPATH decision 1: lamp_frame_cold_row for row k alone, where there is no list (its capacity 0). */
+static __attribute__((noinline)) void lamp_frame_cold_one(float *rows, uint32_t k, const uint16_t *lightIdx, double invG,
+                                                          const uint32_t *B) {
+  lamp_frame_cold_row(rows, k, lightIdx, invG, B);
 }
 
 /* E-393: stampN keyed stamp rows whose light is lightIdx[k] (u16): the lamp block at B,
-   the light table's first lightCount lights. The light is read once a run of its rows (the stamp lists come by light).
-   DX-ONEPATH 4b: the rows lamp_frame_row leaves to lamp_frame_cold are listed marked; when the list is full and at the
-   end, lamp_frames_cold gives them their frames and keeps the rows left to the JS, and the rows go on from the one that
-   found it full while that made room. Returns the rows gone through (B[LF_DONE] too). */
-INLINE uint32_t lamp_frame_rows(float *rows, uint32_t stampN, const uint16_t *lightIdx, uint32_t lightCount, double invG,
-                                uint32_t *B) {
+   the light table's first lightCount lights (an index past them: no light). The light is read once a run of its rows
+   (the stamp lists come by light). DX-ONEPATH 4b: the rows lamp_frame_row leaves to lamp_frame_cold are listed; when the
+   list is full and at the end, lamp_frames_cold gives them their frames. */
+INLINE void lamp_frame_rows(float *rows, uint32_t stampN, const uint16_t *lightIdx, uint32_t lightCount, double invG,
+                            uint32_t *B) {
   LampCols c;
   c.active = (const uint8_t *)(uintptr_t)B[LF_ACTIVE];
   c.mode = (const uint8_t *)(uintptr_t)B[LF_MODE];
@@ -1982,41 +1962,38 @@ INLINE uint32_t lamp_frame_rows(float *rows, uint32_t stampN, const uint16_t *li
   const uint32_t listCap = B[LF_LIST_CAP];
   uint32_t listed = 0;
   uint32_t li = 0xffffffffu;
-  int known = 0;
   int present = 0;
   double lid = 0.0, lx = 0.0, ly = 0.0;
-  uint32_t k = 0;
-  for (;;) {
-    for (; k < stampN; k++) {
-      const uint32_t i = lightIdx[k];
-      if (i != li) {
-        li = i;
-        known = i < lightCount;
-        if (known) {
-          const double *L = lights + i * LAMP_LIGHT_DOUBLES;
-          lx = L[0];
-          ly = L[1];
-          lid = L[2];
-          present = L[3] != 0.0;
-        }
+  for (uint32_t k = 0; k < stampN; k++) {
+    const uint32_t i = lightIdx[k];
+    if (i != li) {
+      li = i;
+      present = 0;
+      if (i < lightCount) {
+        const double *L = lights + i * LAMP_LIGHT_DOUBLES;
+        lx = L[0];
+        ly = L[1];
+        lid = L[2];
+        present = L[3] != 0.0;
       }
-      const int left =
-          known ? lamp_frame_row(rows + k * KEYED_STAMP_FLOATS, &c, present, lid, lx, ly, invG) : LAMP_ROW_JS;
-      if (left == LAMP_ROW_DONE) continue;
-      if (listed == listCap) break;
-      list[listed++] = left == LAMP_ROW_COLD ? k | LAMP_LIST_COLD : k;
     }
-    if (listed > 0) listed = lamp_frames_cold(rows, list, listed, lightIdx, invG, B);
-    if (k == stampN || listed == listCap) break;
+    if (lamp_frame_row(rows + k * KEYED_STAMP_FLOATS, &c, present, lid, lx, ly, invG) == LAMP_ROW_DONE) continue;
+    if (listed == listCap) {
+      if (listed > 0) lamp_frames_cold(rows, list, listed, lightIdx, invG, B);
+      listed = 0;
+      if (listCap == 0) {
+        lamp_frame_cold_one(rows, k, lightIdx, invG, B);
+        continue;
+      }
+    }
+    list[listed++] = k;
   }
-  B[LF_LISTED] = listed;
-  B[LF_DONE] = k;
-  return k;
+  if (listed > 0) lamp_frames_cold(rows, list, listed, lightIdx, invG, B);
 }
 
 __attribute__((export_name("lamp_frames")))
-uint32_t lamp_frames(uint32_t rowsByte, uint32_t stampN, uint32_t lightIdxByte, uint32_t lightCount, double invG,
-                     uint32_t blockByte) {
-  return lamp_frame_rows((float *)(uintptr_t)rowsByte, stampN, (const uint16_t *)(uintptr_t)lightIdxByte, lightCount, invG,
+void lamp_frames(uint32_t rowsByte, uint32_t stampN, uint32_t lightIdxByte, uint32_t lightCount, double invG,
+                 uint32_t blockByte) {
+  lamp_frame_rows((float *)(uintptr_t)rowsByte, stampN, (const uint16_t *)(uintptr_t)lightIdxByte, lightCount, invG,
                          (uint32_t *)(uintptr_t)blockByte);
 }
