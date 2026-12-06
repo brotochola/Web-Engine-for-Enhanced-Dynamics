@@ -50,7 +50,7 @@ const f32Bits = (v) => {
 /**
  * The global piece clip ids: each asset of the registry, in id order, takes as many ids as it has clips. Pre-render
  * (which writes them into the records) and the table's packer count them from the same registry. An id past
- * ANIM_CLIP_MAX does not fit a record: its root expands on the CPU.
+ * ANIM_CLIP_MAX does not fit a record (a scene cannot load with one: sceneLoadLimits.js).
  * @param {ArrayLike<object|null|undefined>} assets by asset id (AdobeAnimRegistry.assetById)
  * @returns {{ base: Int32Array, clips: number }} by asset id its first global clip (-1: no asset), and the ids given out
  */

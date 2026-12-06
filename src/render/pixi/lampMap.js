@@ -50,8 +50,7 @@ import {
   planLampVolumeCache,
   writeDirectLampList,
 } from '../lampVolumeCache.js';
-import { spriteIndexedVertex, spriteIndexedWgsl, spriteShadowRowPieces, spriteShadowRowPiecesWgsl } from '../spriteIndexed.js';
-import { expandPieceStampRows } from '../gpuShadowCasters.js';
+import { spriteIndexedVertex, spriteIndexedWgsl } from '../spriteIndexed.js';
 import {
   LAMP_CACHE_COPY_FRAGMENT,
   LAMP_CACHE_COPY_VERTEX,
@@ -499,18 +498,17 @@ export class PixiLampMap {
 
   /**
    * DX-SHADOW3D (F7): a lamps' map program as a Shader's options: the cards (lampMapVertex: the casters facing their lamp)
-   * or a render's columns (lampMapColumnsVertex), GLSL on WebGL and WGSL on WebGPU. DX-GPUANIM phase 6: the cards cast the
-   * pieces the CPU expanded from their roots' grounds (spriteShadowRowPieces).
+   * or a render's columns (lampMapColumnsVertex), GLSL on WebGL and WGSL on WebGPU.
    * @param {boolean} columns
    */
   mapProgram(columns) {
     const shaders = this.worker._engineShaders;
     const name = columns ? 'lamp-map-columns' : 'lamp-map';
     if (this.worker._useWebGpu) {
-      const source = columns ? lampMapColumnsWgsl(shaders.shadowWgsl) : lampMapWgsl(spriteShadowRowPiecesWgsl(shaders.shadowWgsl));
+      const source = columns ? lampMapColumnsWgsl(shaders.shadowWgsl) : lampMapWgsl(shaders.shadowWgsl);
       return { gpuProgram: sunShadowGpuProgram(GpuProgram, source, 'mainFragLamp', name, { maps: columns, lampTiles: true }) };
     }
-    const vertex = columns ? lampMapColumnsVertex(shaders.shadowVert) : lampMapVertex(spriteShadowRowPieces(shaders.shadowVert));
+    const vertex = columns ? lampMapColumnsVertex(shaders.shadowVert) : lampMapVertex(shaders.shadowVert);
     return { glProgram: glProgramFrom(PIXI.GlProgram, vertex, lampMapFragment(shaders.sunMapFrag), name) };
   }
 
@@ -592,22 +590,16 @@ export class PixiLampMap {
     }
     // E-395: keyed stamp rows (11 floats, the statics by key) through the keyed cards; full rows as below.
     if (keyedRows) return this._drawKeyed(gpu, stampN, pieceRows);
-    // The stamp rows, their light's z the tile + 1. DX-GPUANIM phase 6 (pieceRows on full rows): a character the CPU
-    // expanded is one stamp row, its first piece's, which takes its other pieces' sun rows with it (expandPieceStampRows).
+    // The stamp rows, their light's z the tile + 1.
     const n = stampN | 0;
     const cap = batch.capacity | 0;
-    let keep = n > cap ? cap : n;
+    const keep = n > cap ? cap : n;
     const len = keep * GPU_CASTER_FLOATS;
     if (keep <= 0 || len > batch.data.length) return false;
     const tiles = gpu.stampLightIdx;
     const data = batch.data;
-    if (pieceRows) {
-      keep = expandPieceStampRows(data, gpu.stamp, n, gpu.sun, tiles, cap, batch);
-      if (keep <= 0) return false;
-    } else {
-      batch.copyIn(data, gpu.stamp, len);
-      for (let i = 0, at = GPU_CASTER_LIGHT_FLOAT + 2; i < keep; i++, at += GPU_CASTER_FLOATS) data[at] = tiles[i] + 1;
-    }
+    batch.copyIn(data, gpu.stamp, len);
+    for (let i = 0, at = GPU_CASTER_LIGHT_FLOAT + 2; i < keep; i++, at += GPU_CASTER_FLOATS) data[at] = tiles[i] + 1;
     if (!batch.commitInstances(keep)) return false;
     // DX-LAMPPANO: the strip's geometry follows the batch's (a new one when the batch grows), drawn for these rows.
     const source = batch.mesh.geometry;

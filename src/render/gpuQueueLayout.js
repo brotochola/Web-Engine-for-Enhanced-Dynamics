@@ -97,16 +97,6 @@ export const GPU_FLAG_GBUF_STATICS = 512;
 export const GPU_FLAG_KEYED_DECLINED = 1024;
 export const PIECE_CAST_LAYER0 = 65537;
 export const PIECE_CAST_ROOT_STEP = 256;
-/**
- * DX-GPUANIM phase 6: the bit of DX-CASTER's code (a full caster row's depth float, -(code + 1)) that makes the row a
- * piece the CPU expanded, cast as the GPU path casts a root's layer (gpuPack.c pack_piece_casters): x and y its root's
- * ground, its shadow offsets its position less that ground, the rotation its own. A character's first such row names its
- * other pieces' sun rows in its tile offsets (PIECE_ROW_FIRST: the first, PIECE_ROW_COUNT: how many), and with
- * GPU_FLAG_PIECE_CASTERS on full rows Pixi expands a lamp's stamp row of it into them (lampMap.js).
- */
-export const CAST_CODE_PIECE = 1 << 21;
-export const PIECE_ROW_FIRST = 13;
-export const PIECE_ROW_COUNT = 14;
 export const GPU_GBUF_FLOATS = 3;
 export const GPU_KEYED_CASTER_FLOATS = 7;
 export const GPU_KEYED_STAMP_FLOATS = GPU_KEYED_CASTER_FLOATS + 4;

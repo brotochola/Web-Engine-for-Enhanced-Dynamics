@@ -165,7 +165,7 @@ export async function bindGpuPack(memory, layout) {
     'pack_casters_keyed', 'pack_casters_keyed_scan', 'pack_casters_keyed_scan_xy',
     'pack_sprites_keyed_rows', 'pack_sprites_keyed_rows_gbuf', 'lamp_frames',
     'pack_casters_framed', 'pack_casters_scatter_framed',
-    'pack_sprites_keyed_rows_gbuf_statics', 'opaque_keyed_rows', 'opaque_keyed_slots', 'pack_piece_casters',
+    'pack_sprites_keyed_rows_gbuf_statics', 'opaque_keyed_rows', 'opaque_keyed_slots',
     'keyed_pose_diff', 'keyed_held_merge', 'keyed_pose_take', 'pack_sprites_keyed_rows_all', 'pack_sprites_keyed_rows_gbuf_all',
     'pack_sprites_keyed_rows_gbuf_statics_all',
   ]);
@@ -208,8 +208,6 @@ export async function bindGpuPack(memory, layout) {
     castersKeyedScanXy: k.pack_casters_keyed_scan_xy,
     // E-393: the lamps' frames of directional casters in the stamp rows.
     lampFrames: k.lamp_frames,
-    // DX-GPUANIM phase 6: the full sun rows' pieces the emit expanded, on their grounds, their characters' other pieces after.
-    pieceCasters: k.pack_piece_casters,
     // Close-out group B: packInstancedRows' slow path (a type filter, screen space, pixel snap), its parameters 16
     // bytes into the results region (GENERAL_PARAMS doubles).
     spritesGeneral: k.pack_sprites_general,
@@ -463,24 +461,6 @@ export function packInstancedRowsWasm(b, q, ctx, dst, floatsPer, capacity, shado
   return out;
 }
 
-/**
- * DX-GPUANIM phase 6: pack_piece_casters over the `count` full caster rows packInstancedRowsWasm wrote at `dst` for
- * `ctx` (the same list): the pieces the emit expanded (preRenderEmit.c piece_casters) stand on their roots' grounds, and
- * their characters' other pieces are packed after those rows, up to `capacity` rows in all.
- * @returns {number} the rows packed after `count`, or -1 when this call is not one the kernel takes
- */
-export function packPieceCastersWasm(b, q, ctx, dst, count, capacity) {
-  if (!b || !b.pieceCasters || !q || !dst || !ctx || ctx.useScreen || ctx.filterTypes) return -1;
-  const typeArr = ctx.typeArr;
-  if (!typeArr || typeArr.buffer !== b.buffer || dst.buffer !== b.buffer) return -1;
-  const table = tableFor(b, q);
-  if (table < 0) return -1;
-  const n = count | 0;
-  const indexByte = indexByteFor(b, ctx, n, capacity);
-  if (indexByte < 0) return -1;
-  return b.pieceCasters(table, indexByte, n, capacity | 0, dst.byteOffset, typeArr.byteOffset, q.count | 0) >>> 0;
-}
-
 /** E-177: the words of an update (gpuPack.c KEYED_ROW_WORDS): the statics, then the key. */
 export const GPU_KEYED_ROW_WORDS = 16;
 /** E-177: the word of an update that holds its key. */
@@ -623,9 +603,9 @@ function keyedGbufByte(b, keyed, n) {
  * `keyed.markRows` rows (keyedMarksBytes): scratch, in which the pack marks the rows whose statics it reads, to read them
  * in the queue's order. So the updates list the rows without a key first (in draw order), then the marked rows by queue
  * row, a row listed twice once.
- * DX-GPUANIM phase 6: with `keyed.pieces` (the queue's pieces column written this frame: pre-render's emit expanded no
- * piece root), a row whose pieces byte is L > 0 is L instances, layers 0 to L - 1, each with the row's key; `capacity`
- * bounds the instances, and `keyed.piecesDropped` says whether a root's did not fit (that root is not drawn).
+ * DX-GPUANIM phase 6: with `keyed.pieces` (the queue's pieces column written this frame), a row whose pieces byte is
+ * L > 0 is L instances, layers 0 to L - 1, each with the row's key; `capacity` bounds the instances, and
+ * `keyed.piecesDropped` says whether a root's did not fit (that root is not drawn).
  * @returns {number} the instances written, or -1 when this call is not one the kernel packs
  */
 export function packKeyedRowsByRowWasm(b, q, ctx, rows, slots, keyed, capacity) {

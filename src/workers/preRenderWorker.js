@@ -91,7 +91,7 @@ import { ySortEnabled, resolveSpritePipeline, PACK_GPU_SPRITES_PRERENDER, SORT_S
 import { Layer } from '../core/layer.js';
 import { createViews as createRenderQueueViews, createRenderQueueCameraViews } from '../render/renderQueueLayout.js';
 import {
-    bindGpuPack, lampFramesWasm, packInstancedRowsWasm, packKeyedAllByRowWasm, packKeyedCastersScanWasm, packPieceCastersWasm,
+    bindGpuPack, lampFramesWasm, packInstancedRowsWasm, packKeyedAllByRowWasm, packKeyedCastersScanWasm,
     CASTER_WAYS, KEYED_SUN_CONTACT, KEYED_SUN_DEFER, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEETS, KEYED_SUN_SHEET_WORDS,
     KEYED_SUN_SOLID, KEYED_SUN_TABLE, KEYED_SUN_UNIFORM,
 } from '../render/gpuPackClient.js';
@@ -1645,11 +1645,6 @@ class PreRenderWorker extends AbstractWorker {
         this._emitPieceClips = 0;
         /** DX-GPUANIM phase 6 step 7: the piece instances the entities queue's last emit left to the GPU (0: none). */
         this._emitPieceInstances = 0;
-        /**
-         * DX-GPUANIM phase 6: the sun rows this frame's full pack added for the characters' other pieces (_packGpuSun: the
-         * stamp takes the rows before them, one a character).
-         */
-        this._gpuSunPieceRows = 0;
         /** DX-ONEPATH step 2: the frames in a row the piece roots were held back (_pieceRootsGate), and whether it was said. */
         this._piecesHeldFrames = 0;
         this._piecesHeldWarned = false;
@@ -5157,7 +5152,6 @@ class PreRenderWorker extends AbstractWorker {
     _packGpuSun(dst, q) {
         this._gpuSunKeyed = false;
         this._gpuSunScanXY = false;
-        this._gpuSunPieceRows = 0;
         const caps = this.gpuQueueCaps;
         if (!this.shadowsEnabled || !caps || !(caps.maxSun > 0)) return 0;
         const opts = this._gpuPackOpts;
@@ -5643,13 +5637,11 @@ class PreRenderWorker extends AbstractWorker {
                 else dropOwnStampsInto(dst.stamp, stamp, dst.stampLightIdx, this._stampLights);
             }
         }
-        // DX-GPUANIM phase 6: the full rows' pieces the emit expanded (_packGpuSun) are sun rows too, after the stamp's.
-        res.sun = sunN + this._gpuSunPieceRows;
+        res.sun = sunN;
         res.stamp = stamp;
         res.keyed = this._gpuSunKeyed;
-        // DX-GPUANIM phase 6 step 7: the rows hold piece roots' codes (GPU_FLAG_PIECE_CASTERS: Pixi expands them); on full
-        // rows, characters whose other pieces follow the sun rows (Pixi expands their stamp rows).
-        res.pieces = (roots && this._gpuSunKeyed) || this._gpuSunPieceRows > 0;
+        // DX-GPUANIM phase 6 step 7: the rows hold piece roots' codes (GPU_FLAG_PIECE_CASTERS: Pixi expands them).
+        res.pieces = roots && this._gpuSunKeyed;
         res.stampLights = this._writeStampLightIds(dst, stamp);
         // DX-ONEPATH item 4: the casters' records this frame's keyed scan listed (in the buffer's sun region, after the rows).
         res.ways = this._gpuSunKeyed ? this._gpuSunWays : 0;
