@@ -186,14 +186,16 @@ test('the texture table keeps each frame\'s texels on the CPU and its soft-or-gl
     const t = texelsOf(i);
     return t === undefined || (t & (FRAME_SOFT | FRAME_GLOW)) !== 0 ? 1 : 0;
   };
-  // One frame a row; then folded at 10 rows (3 a row) and at 400 rows (100 a row: slots past 96 have no bit).
-  for (const [n, maxRows] of [[7, 2048], [25, 10], [40000, 400]]) {
+  // One frame a row; then folded at 10 rows (3 a row) and at 400 rows (100 a row: slots past 96 have no bit). B3: at
+  // the default 2048, past 96 a row the rows grow instead (TEX_LUT_TALL_ROWS), so every frame keeps its bit.
+  for (const [n, maxRows] of [[7, 2048], [25, 10], [40000, 400], [200000, 2048]]) {
     const lut = buildTextureLut(textures(n, texelsOf));
     const cpu = textureLutTexels(lut);
     assert.equal(cpu.length, n);
     for (let t = 0; t < n; t++) assert.equal(cpu[t], texelsOf(t) ?? FRAME_UNSCANNED, `frame ${t} on the CPU`);
     const rgba = packTextureLutRgba(lut, n, maxRows);
     const { perRow, width, height } = textureLutLayout(n, maxRows);
+    if (n === 200000) assert.equal(perRow, TEX_LUT_FLAGS_PER_ROW, 'every slot of a row has its bit');
     for (let t = 0; t < n; t++) {
       const want = t % perRow < TEX_LUT_FLAGS_PER_ROW ? softOrGlow(t) : 1;
       assert.equal(shaderSoftOrGlow(rgba, width, height, t), want, `${n} frames at ${maxRows} rows, frame ${t}`);

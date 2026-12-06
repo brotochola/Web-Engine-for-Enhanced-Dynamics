@@ -177,7 +177,7 @@ class SpriteSheetRegistry {
     this.spritesheets.set(name, metadata);
     this._frameCounts = NO_FRAME_COUNTS;
 
-    // The global frame id is 16 bits: an atlas of more frames does not load (it would wrap, and a sprite draw another's frame).
+    // The global frame id is 20 bits (frameIds.js ATLAS_FRAME_IDS_MAX): an atlas of more frames does not load.
     if (name === 'bigAtlas') assertAtlasFrameIds(jsonData);
 
     // Auto-register spritesheet ID for per-instance switching
