@@ -3,12 +3,17 @@
  * pixi copies those bytes into the Mesh buffer and draws.
  *
  * Regions (after the header): sprites, glows, sun casters, point-light
- * stamped casters. Caster rows are the 15 sprite floats plus shadowH/off and a
- * light vec4 (22 floats).
+ * stamped casters. Caster rows are keyed (GPU_FLAG_KEYED_CASTERS): a pose, a key, the
+ * frame a light sees and the shadow terms (GPU_KEYED_CASTER_FLOATS), a stamp row's
+ * light vec4 after them (GPU_KEYED_STAMP_FLOATS).
  */
 
 export const GPU_SPRITE_FLOATS = 15;
-/** x, y, intensity, rangeSq. Sits after shadowH, shadowOffX, shadowOffY. */
+/**
+ * The full caster rows' layout (the 15 sprite floats, shadowH and its offsets, the light vec4: x, y, intensity, rangeSq),
+ * which pre-render wrote until DX-ONEPATH 4b: the shadow stamp kernel still reads any row layout it is given (its tests'
+ * frames and the JS reference's), and its light float defaults to this one.
+ */
 export const GPU_CASTER_LIGHT_FLOAT = GPU_SPRITE_FLOATS + 3;
 export const GPU_CASTER_FLOATS = GPU_CASTER_LIGHT_FLOAT + 4;
 /**
@@ -218,8 +223,8 @@ export function computeGpuQueueBufferSize(caps) {
   let offset = GPU_HEADER_INTS * 4;
   offset += gpuSpriteRegionFloats(c.maxSprites, c.indexedSprites) * 4;
   offset += (c.maxGlow | 0) * GPU_SPRITE_FLOATS * 4;
-  offset += (c.maxSun | 0) * GPU_CASTER_FLOATS * 4;
-  offset += (c.maxStamp | 0) * GPU_CASTER_FLOATS * 4;
+  offset += gpuSunRegionWords(c.maxSun) * 4;
+  offset += (c.maxStamp | 0) * GPU_KEYED_STAMP_FLOATS * 4;
   offset = align4(offset);
   offset += (c.maxStamp | 0) * 2;
   offset = align4(offset);
@@ -236,6 +241,16 @@ export function computeGpuQueueBufferSize(caps) {
 const GPU_IXUP_ROW_WORDS = 16;
 // DX-GPUANIM phase 4: a texture update carries words 4 and 6 (its row, then both).
 const GPU_IXUP_TEX_WORDS = 3;
+
+/**
+ * DX-ONEPATH 4b's leftovers: the sun region's words for `maxSun` keyed rows: the rows (GPU_KEYED_CASTER_FLOATS each), then
+ * the pack's frame number and room for an update of the casters' ways a row (GPU_CASTER_WAY_UPDATE_WORDS each: a scan
+ * lists one a caster row it wrote at most, gpuPack.c caster_ways_rows, and one past its room goes in a later frame).
+ */
+function gpuSunRegionWords(maxSun) {
+  const n = maxSun | 0;
+  return n > 0 ? n * GPU_KEYED_CASTER_FLOATS + 1 + n * GPU_CASTER_WAY_UPDATE_WORDS : 0;
+}
 
 function regionF32(sab, offset, count) {
   const n = count | 0;
@@ -265,17 +280,15 @@ export function createGpuQueueViews(sab, caps, base = 0) {
   offset += gpuSpriteRegionFloats(c.maxSprites, indexed) * 4;
   const glow = regionF32(sab, offset, (c.maxGlow | 0) * GPU_SPRITE_FLOATS);
   offset = glow.next;
-  const sun = regionF32(sab, offset, (c.maxSun | 0) * GPU_CASTER_FLOATS);
-  // DX-ONEPATH item 4: the sun region past its keyed rows, which never fill it: the pack's frame number, then the caster
-  // ways' updates (GPU_HDR_CASTER_WAYS of them).
-  const waysWords = (c.maxSun | 0) * (GPU_CASTER_FLOATS - GPU_KEYED_CASTER_FLOATS);
-  const waysByte = offset + (c.maxSun | 0) * GPU_KEYED_CASTER_FLOATS * 4;
-  const sunWaysFrame = waysWords > 0 ? new Uint32Array(sab, waysByte, 1) : new Uint32Array(0);
-  const sunWays = waysWords > 1
-    ? new Uint32Array(sab, waysByte + 4, Math.floor((waysWords - 1) / GPU_CASTER_WAY_UPDATE_WORDS) * GPU_CASTER_WAY_UPDATE_WORDS)
-    : new Uint32Array(0);
-  offset = sun.next;
-  const stamp = regionF32(sab, offset, (c.maxStamp | 0) * GPU_CASTER_FLOATS);
+  const sunN = c.maxSun | 0;
+  const sun = regionF32(sab, offset, sunN * GPU_KEYED_CASTER_FLOATS);
+  // DX-ONEPATH item 4: the sun region past its keyed rows: the pack's frame number, then the caster ways' updates
+  // (GPU_HDR_CASTER_WAYS of them, one a row at most: gpuSunRegionWords).
+  const waysByte = sun.next;
+  const sunWaysFrame = sunN > 0 ? new Uint32Array(sab, waysByte, 1) : new Uint32Array(0);
+  const sunWays = sunN > 0 ? new Uint32Array(sab, waysByte + 4, sunN * GPU_CASTER_WAY_UPDATE_WORDS) : new Uint32Array(0);
+  offset += gpuSunRegionWords(sunN) * 4;
+  const stamp = regionF32(sab, offset, (c.maxStamp | 0) * GPU_KEYED_STAMP_FLOATS);
   offset = stamp.next;
   offset = align4(stamp.next);
   const stampN = c.maxStamp | 0;

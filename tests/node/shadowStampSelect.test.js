@@ -10,12 +10,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_CASTER_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
 import { stampLightRange } from '../reference/shadowStamp.mjs';
 import { stampLightRangeWasm } from '../../src/render/shadowStampClient.js';
 import { LIGHTS, PER_ENTITY, rng, setup, specFor } from '../helpers/shadowStampFrames.mjs';
 
-const SF = GPU_CASTER_FLOATS;
+const SF = GPU_KEYED_CASTER_FLOATS;
 const W = 2400;
 const H = 1400;
 /** Per-light budgets: around 1, the default 15, 32, 64 and 512, and past every caster. */
@@ -313,7 +313,7 @@ function compare(s, f, label) {
   const cursor = stampLightRangeWasm(b, spec);
   assert.equal(cursor, jsCursor, `${label}: cursor`);
   const at = firstDifference(stampBytes, jsStamp);
-  assert.equal(at, -1, `${label}: stamp rows differ at byte ${at} (row ${Math.floor(at / (SF * 4))})`);
+  assert.equal(at, -1, `${label}: stamp rows differ at byte ${at} (row ${Math.floor(at / (GPU_KEYED_STAMP_FLOATS * 4))})`);
   const ai = firstDifference(idxBytes, jsIdx);
   assert.equal(ai, -1, `${label}: light indices differ at byte ${ai}`);
   return cursor;

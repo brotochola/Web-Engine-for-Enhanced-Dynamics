@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_CASTER_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
 import { stampLightRangeWasm } from '../../src/render/shadowStampClient.js';
 import { stampLightRange } from '../reference/shadowStamp.mjs';
 import { LIGHTS, MAX, PER_ENTITY, rng, setup } from '../helpers/shadowStampFrames.mjs';
@@ -22,10 +22,10 @@ test('sparse lit casters, block tails and full stamps: the records and the 16-co
     const nSun = Math.min(MAX, 16 * (1 + Math.floor(r() * 150)) + (k % 16));
     const side = 3000;
     for (let c = 0; c < nSun; c++) {
-      const o = c * GPU_CASTER_FLOATS;
+      const o = c * GPU_KEYED_CASTER_FLOATS;
       dst.sun[o] = r() * side;
       dst.sun[o + 1] = r() * side;
-      for (let f = 2; f < GPU_CASTER_FLOATS; f++) dst.sun[o + f] = r();
+      for (let f = 2; f < GPU_KEYED_CASTER_FLOATS; f++) dst.sun[o + f] = r();
     }
     const lights = [];
     const n = 1 + Math.floor(r() * LIGHTS);
@@ -40,7 +40,7 @@ test('sparse lit casters, block tails and full stamps: the records and the 16-co
     const spec = {
       sun: dst.sun,
       sunN: nSun,
-      sunFloats: GPU_CASTER_FLOATS,
+      sunFloats: GPU_KEYED_CASTER_FLOATS,
       lights,
       lightBegin: 0,
       lightEnd: lights.length,
@@ -50,10 +50,11 @@ test('sparse lit casters, block tails and full stamps: the records and the 16-co
       used: null,
       ...scratch,
       stamp: dst.stamp,
-      stampFloats: GPU_CASTER_FLOATS,
-      stampCap: k % 4 === 3 ? 1 + Math.floor(r() * 60) : dst.stamp.length / GPU_CASTER_FLOATS,
+      stampFloats: GPU_KEYED_STAMP_FLOATS,
+      stampCap: k % 4 === 3 ? 1 + Math.floor(r() * 60) : dst.stamp.length / GPU_KEYED_STAMP_FLOATS,
       stampBase: 0,
       stampLightIdx: dst.stampLightIdx,
+      lightFloat: GPU_KEYED_CASTER_FLOATS,
     };
     rows.fill(0xa5);
     idx.fill(0xa5);
