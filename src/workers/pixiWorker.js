@@ -63,7 +63,6 @@ import { LIGHT_EDGES_DUAL_BLEND, wallEdgesWanted } from '../render/lightEdges.js
 import { additiveFragGlsl } from '../render/shaderVariants.js';
 import { createViews as createRenderQueueViews, createRenderQueueCameraViews } from '../render/renderQueueLayout.js';
 import {
-  GPU_SPRITE_FLOATS,
   GPU_HDR_SPRITE,
   GPU_HDR_GLOW,
   GPU_HDR_PARTICLE,
@@ -1499,13 +1498,8 @@ class PixiRenderer extends AbstractWorker {
       const glowOn = this._lightGlowAdd && layerIsVisible(glowId);
       if (this.entitiesGlowBatch) {
         if (glowOn) {
-          const glowN = gpu.header[GPU_HDR_GLOW] | 0;
-          if (this.entitiesGlowBatch.keyed) {
-            this._uploadListedGlow(gpu.glowU32, glowN);
-          } else {
-            this.entitiesGlowBatch.setTargetSpace(false, 0, 0, 1);
-            this._commitPackedBatch(this.entitiesGlowBatch, gpu.glow, glowN, GPU_SPRITE_FLOATS);
-          }
+          // DX-ONEPATH step 3: the glow batch is a keyed follower: it packs the glow rows pre-render listed.
+          this._uploadListedGlow(gpu.glowU32, gpu.header[GPU_HDR_GLOW] | 0);
         } else {
           this.entitiesGlowBatch.mesh.visible = false;
         }
@@ -2427,10 +2421,16 @@ class PixiRenderer extends AbstractWorker {
       return;
     }
 
-    // DX-ONEPATH step 2: with keyed frames the glow rows draw keyed against the entities' statics, by the entities' queue
-    // rows and poses (keyedFollowerOptions: their keyless slots at the end of the entities' range), in either pack mode
-    // (pre-render pack mode: the glow rows pre-render listed, every row sent).
+    // DX-ONEPATH step 2: the glow rows draw keyed against the entities' statics, by the entities' queue rows and poses
+    // (keyedFollowerOptions: their keyless slots at the end of the entities' range), in either pack mode (pre-render pack
+    // mode: the glow rows pre-render listed, every row sent). Step 3: only so (the plain upload went), into the glow rows
+    // the scene lays out wherever the halos are added (sceneSharedBuffers.js pixiGlowRows).
     const glowKeyed = this._pixiGlowRows !== null ? this.keyedFollowerOptions(maxItems, 0, true) : null;
+    if (glowKeyed === null) {
+      throw new Error('[PIXI WORKER] the added halos draw keyed against the entities batch\'s statics, and '
+        + (this._pixiGlowRows === null ? 'the render-queue memory has no glow rows' : 'the entities batch draws no keyed frames')
+        + ': an engine bug, report it.');
+    }
     this.entitiesGlowBatch = new InstancedSpriteBatch({
       capacity: maxItems,
       label: 'entities-glow-instanced',
@@ -2442,13 +2442,13 @@ class PixiRenderer extends AbstractWorker {
       blendMode: 'add',
       useWebGpu: this._useWebGpu,
       shaders: this._engineShaders,
-      // Pixi packs the glow rows here in pixi pack mode, through gpuPack.wasm into its rows of the memory.
+      // Its keyed pack runs through gpuPack.wasm into its rows of the memory.
       data: this._pixiGlowRows,
-      gpuPack: this._pixiGlowRows ? this._pixiGpuPack : null,
-      arena: glowKeyed !== null ? glowKeyed.arena : this._batchArena(maxItems * INSTANCED_SPRITE_FLOATS),
-      ...(glowKeyed !== null ? glowKeyed.batch : {}),
+      gpuPack: this._pixiGpuPack,
+      arena: glowKeyed.arena,
+      ...glowKeyed.batch,
     });
-    if (glowKeyed !== null) this._keyedFollowers.push(this.entitiesGlowBatch);
+    this._keyedFollowers.push(this.entitiesGlowBatch);
     this.spriteGlowMesh = this.entitiesGlowBatch.mesh;
 
     if (this.assets.flatTextures?.length) this.rebuildInstancedTextureLut();

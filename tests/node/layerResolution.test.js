@@ -173,13 +173,26 @@ test('E-404: the glows go into their target when there are some, the canvas onto
 });
 
 test("E-404: the glows' composite covers the canvas rect their quads reach, on the target's grid, a texel more each side", () => {
-  // Two glows (rows as InstancedSpriteBatch lays them: x, y, scale, anchor, cos, sin, depth, tint, texture id, ...) of a
-  // 100 x 80 frame trimmed to 10..90 x 0..80, anchored at its centre: one at (200, 100) at scale 1, one at (500, 300) at
-  // scale 0.5; the camera at zoom 2 from (100, 50).
+  // Two glows of a 100 x 80 frame trimmed to 10..90 x 0..80, anchored at its centre: one at (200, 100) at scale 1, one at
+  // (500, 300) at scale 0.5; the camera at zoom 2 from (100, 50). DX-ONEPATH step 3: the glow batch draws keyed, each
+  // instance its queue row (here rows 3 and 6), whose terms are the entities queue's columns.
   const lut = new Float32Array(12);
   lut.set([100, 80, 0, 0, 1, 1, 10, 0, 80, 80, 0, 0]);
-  const row = (x, y, scale) => [x, y, scale, scale, 0.5, 0.5, 1, 0, 0, 0, 0, 0, 0, 0, 0];
-  const data = new Float32Array([...row(200, 100, 1), ...row(500, 300, 0.5)]);
+  const col = () => new Float32Array(8);
+  const queue = {
+    renderQueueX: col(), renderQueueY: col(), renderQueueScaleX: col(), renderQueueScaleY: col(),
+    renderQueueAnchorX: col(), renderQueueAnchorY: col(), renderQueueRotC: col(), renderQueueRotS: col(),
+    renderQueueTextureId: new Uint16Array(8),
+  };
+  const put = (r, x, y, scale) => {
+    queue.renderQueueX[r] = x;
+    queue.renderQueueY[r] = y;
+    queue.renderQueueScaleX[r] = queue.renderQueueScaleY[r] = scale;
+    queue.renderQueueAnchorX[r] = queue.renderQueueAnchorY[r] = 0.5;
+    queue.renderQueueRotC[r] = 1;
+  };
+  put(3, 200, 100, 1);
+  put(6, 500, 300, 0.5);
   const mesh = {
     geometry: { instanceCount: 2 },
     localTransform: { a: 2, b: 0, c: 0, d: 2, tx: -200, ty: -100 },
@@ -187,8 +200,10 @@ test("E-404: the glows' composite covers the canvas rect their quads reach, on t
   };
   const frame = { x: 0, y: 0, width: 960, height: 540 };
   let updates = 0;
-  // N-256 PW-9: the glow layer over a worker with the glow batch's rows, the texture table and the canvas.
-  const glow = new PixiGlowLayer({ entitiesGlowBatch: { data }, assets: { texLut: lut }, canvasWidth: 1920, canvasHeight: 1080 });
+  // N-256 PW-9: the glow layer over a worker with the glow batch's instances, the queue, the texture table and the canvas.
+  const glow = new PixiGlowLayer({
+    entitiesGlowBatch: { dataU32: Uint32Array.of(3, 6) }, ...queue, assets: { texLut: lut }, canvasWidth: 1920, canvasHeight: 1080,
+  });
   Object.assign(glow, {
     rt: { width: 960, height: 540 },
     texture: { frame, update() { updates++; } },
@@ -208,7 +223,7 @@ test("E-404: the glows' composite covers the canvas rect their quads reach, on t
   mesh.localTransform.tx = -5000;
   assert.equal(glow.screenBounds(mesh), false);
   // A sheared quad (cos past 1): the whole canvas.
-  data[6] = 1.6;
+  queue.renderQueueRotC[3] = 1.6;
   mesh.localTransform.tx = -200;
   assert.equal(glow.screenBounds(mesh), true);
   assert.deepEqual(Array.from(glow.bounds), [0, 0, 1920, 1080]);

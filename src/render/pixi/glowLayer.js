@@ -181,15 +181,16 @@ export class PixiGlowLayer {
    * corners as instancedSprite.vert.glsl places them (its frame's trim and anchor from the texture table, its scale; a
    * turned one by its reach around its anchor), through the glow mesh's camera placement. False when none is on the
    * canvas. The composite then draws over that rect alone: one torch's glow does not cost a pass over the whole canvas.
-   * @param {import('pixi.js').Mesh} mesh the glow mesh (its rows: InstancedSpriteBatch's, INSTANCED_SPRITE_FLOATS each)
+   * @param {import('pixi.js').Mesh} mesh the glow mesh (its instances: queue rows, whose terms _keyedGlowRows gathers)
    */
   screenBounds(mesh) {
     const batch = this.worker.entitiesGlowBatch;
     const lut = this.worker.assets.texLut;
     const n = batch !== null ? mesh.geometry.instanceCount | 0 : 0;
     if (n <= 0 || !lut) return false;
-    // DX-ONEPATH step 2: a glow batch drawn keyed by queue row holds each instance's queue row, not its row's terms.
-    const rows = batch.split && batch.mesh.shader === batch._rowShader ? this._keyedGlowRows(batch.dataU32, n) : batch.data;
+    // DX-ONEPATH step 2: the glow batch draws keyed by queue row (step 3: only so): it holds each instance's queue row, not
+    // its row's terms.
+    const rows = this._keyedGlowRows(batch.dataU32, n);
     const F = INSTANCED_SPRITE_FLOATS;
     const ids = (lut.length / TEX_LUT_FLOATS) | 0;
     let x0 = GLOW_BOUND_INF;
