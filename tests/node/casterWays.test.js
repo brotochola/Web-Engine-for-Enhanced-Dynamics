@@ -2,7 +2,8 @@
 // its depth, ShadowCaster.baseRadius in its tile offset, N-188's frame of its own in its texture, scale and anchor); the
 // keyed scan works out each caster's record (gpuPack.c caster_way), holds it by key and lists the ones that moved since
 // Pixi last took them, which Pixi keeps in a table its keyed programs read (casterWays.js, spriteIndexed.js). These tests
-// hold the kernel's records to pre-render's JS (computeCasterCodes, the full rows' own frames and bases), the list to its
+// hold the kernel's records to pre-render's JS as it was (computeCasterCodes, copied here as refCasterCodes since
+// DX-ONEPATH 4b took it out with the full rows; the full rows' own frames and bases), the list to its
 // rule (every record that moved after `since`, a full list carried to the next frame), and the CPU's pick of the keyed
 // rows that cast columns to the full rows' pick.
 import test from 'node:test';
@@ -83,7 +84,37 @@ async function waysMemory({ ways = true } = {}) {
 }
 
 /**
- * Direction tables by sheet id, as sunFrameTables makes them as far as syncKeyedSunTables and computeCasterCodes read
+ * DX-CASTER: each caster's code in entity order, 0 for every other slot: pre-render's computeCasterCodes at 3f86b388
+ * (DX-ONEPATH 4b took it out of the worker with the full rows), verbatim but for its name. A fixed card's axis (its
+ * facing turned a quarter) in 64 steps from bit 15; N-209: f is the angle of the direction drawn (its sheet's table at
+ * directionIndex), the facing only without a table.
+ */
+function refCasterCodes(out, active, sunKind, lampKind, orient, opacity, dsActive, facing, n, tables = null,
+  sheets = null, dirs = null) {
+  for (let e = 0; e < n; e++) {
+    let v = 0;
+    if (active[e] === 1) {
+      const o = opacity[e];
+      const a = o >= 1 ? 255 : o <= 0 ? 0 : Math.round(o * 255);
+      v = (sunKind[e] & 7) | ((lampKind[e] & 7) << 3) | ((orient[e] & 1) << 6) | (a << 7);
+      if (orient[e] === 1) {
+        let f = Math.PI / 2;
+        if (dsActive !== null && dsActive[e] === 1) {
+          const t = tables !== null && sheets !== null ? tables[sheets[e]] : undefined;
+          const d = dirs !== null ? dirs[e] : 255;
+          f = t !== undefined && d < t.count ? t.angles[d] : facing[e];
+        }
+        let q = (f - Math.PI / 2) / (2 * Math.PI);
+        q -= Math.floor(q);
+        v |= (Math.round(q * 64) & 63) << 15;
+      }
+    }
+    if (out[e] !== v) out[e] = v;
+  }
+}
+
+/**
+ * Direction tables by sheet id, as sunFrameTables makes them as far as syncKeyedSunTables and refCasterCodes read
  * them: sheet 0 none, 1 sixteen directions a little off even steps, 2 eight, 3 five (fewer than some casters' index).
  */
 function tables(r) {
@@ -156,7 +187,7 @@ function half(v) {
 }
 
 /**
- * Entity e's record as pre-render's JS gave the full rows its ways: computeCasterCodes' code (`codes`), the frame of its
+ * Entity e's record as pre-render's JS gave the full rows its ways: refCasterCodes' code (`codes`), the frame of its
  * own (_applyShadowTextures: texture, the scale it sets, the anchor that is not NaN) and the corrected base
  * (_tagCasterRows: above 0); all zeros for the default way.
  */
@@ -226,7 +257,7 @@ test('a keyed caster\'s record is the code, own frame and base the full rows car
     const n = packKeyedCastersScanWasm(b, q, ROWS, sm.rows, KEY_BASE, ROWS, null, null, ways);
     assert.ok(n > 0, `round ${round}: rows`);
     assert.ok(ways.updated >= 0, `round ${round}: records worked out`);
-    m.computeCasterCodes(codes, cols.active, cols.sunKind, cols.lampKind, cols.orient, cols.opacity, cols.dsActive,
+    refCasterCodes(codes, cols.active, cols.sunKind, cols.lampKind, cols.orient, cols.opacity, cols.dsActive,
       cols.dsFacing, N, withTable ? t : null, cols.sheets, cols.dsDirection);
     let set = 0;
     for (const s of scannedKeys(q)) {
@@ -237,6 +268,65 @@ test('a keyed caster\'s record is the code, own frame and base the full rows car
     }
     assert.ok(set > 50, `round ${round}: ${set} casters with a way of their own`);
   }
+});
+
+// N-209 (was fixedCardAxis.test.js, on the JS codes): a fixed card's axis (bits 15..20 of its record's code) follows the
+// direction drawn, not the facing: a fence at facing 15 is drawn with its 11.25 degree frame, and its silhouette must lie
+// along that picture.
+const DEG = Math.PI / 180;
+// A prop's table as the fence's json gives it: 32 directions from 90 degrees, counter-clockwise.
+const FENCE = {
+  count: 32, uniform: true, start: 90 * DEG, step: (360 / 32) * DEG,
+  angles: Array.from({ length: 32 }, (_, i) => (90 - i * 11.25) * DEG),
+  anim: Array.from({ length: 32 }, (_, i) => i), flip: new Array(32).fill(0), groups: ['stand'], solid: false,
+};
+/** The axis bits the shader reads for a card whose picture faces `deg`. */
+const axisBits = (deg) => {
+  let q = (deg * DEG - Math.PI / 2) / (2 * Math.PI);
+  q -= Math.floor(q);
+  return Math.round(q * 64) & 63;
+};
+
+/** The axis bits of the record the scan works out for one fixed card facing `facingDeg`, direction `drawn` drawn. */
+async function fixedCardAxis(facingDeg, drawn, withTable) {
+  const m = await worker();
+  const sm = await waysMemory();
+  const { q, cols, b } = sm;
+  for (const c of Object.values(cols)) c.fill(0);
+  cols.textureAnchorX.fill(NaN);
+  cols.textureAnchorY.fill(NaN);
+  cols.active[0] = 1;
+  cols.sunKind[0] = 1;
+  cols.lampKind[0] = 1;
+  cols.orient[0] = 1;
+  cols.opacity[0] = 1;
+  cols.dsActive[0] = 1;
+  cols.dsFacing[0] = facingDeg * DEG;
+  cols.dsDirection[0] = drawn;
+  cols.sheets[0] = 1;
+  q.type.fill(0);
+  q.shadowH.fill(0);
+  q.shadowH[0] = 1;
+  q.key.fill(0);
+  q.textureId[0] = 5;
+  q.scaleX[0] = 1;
+  if (withTable) m.syncKeyedSunTables(b.keyedSun, m.sunFrameTables({ 1: FENCE }));
+  const ways = waysOf(sm, 1, 0, withTable ? b.keyedSun.sheetsByte : 0);
+  assert.equal(packKeyedCastersScanWasm(b, q, 1, sm.rows, KEY_BASE, ROWS, null, null, ways), 1);
+  assert.ok(ways.updated >= 0, 'records worked out');
+  return (b.casterWays.held[0] >>> 15) & 63;
+}
+
+test('N-209: a fixed card lies along the direction drawn', async () => {
+  // Facing 15: the frame drawn is direction 7, 90 - 7 x 11.25 = 11.25 degrees.
+  assert.equal(await fixedCardAxis(15, 7, true), axisBits(11.25));
+  assert.notEqual(axisBits(11.25), axisBits(15), 'the facing alone would stand it off the picture');
+  // Facing 188: direction 23, 90 - 23 x 11.25 = -168.75 (191.25) degrees.
+  assert.equal(await fixedCardAxis(188, 23, true), axisBits(191.25));
+});
+
+test('N-209: without a direction table the facing gives the axis', async () => {
+  assert.equal(await fixedCardAxis(15, 7, false), axisBits(15));
 });
 
 test('the halves a record carries read back within an f16 step', () => {

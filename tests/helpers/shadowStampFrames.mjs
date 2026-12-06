@@ -49,15 +49,15 @@ export async function setup(opts = {}) {
   return { m, caps, dst, b, scratch };
 }
 
-/** A frame: casters into dst.sun, a light list, the stamp's parameters. */
-export function frame(r, k, caps, dst) {
+/** A frame: casters into dst.sun (`floats` a row), a light list, the stamp's parameters. */
+export function frame(r, k, caps, dst, floats = GPU_CASTER_FLOATS) {
   const mode = k % 7;
   const nSun = mode === 5 ? 1 + Math.floor(r() * 3) : Math.floor(r() * (caps.maxSun + 1));
   const sun = dst.sun;
-  sun.fill(0, 0, (nSun + 1) * GPU_CASTER_FLOATS);
+  sun.fill(0, 0, (nSun + 1) * floats);
   const spread = mode === 1 ? 60000 : 4000;
   for (let c = 0; c < nSun; c++) {
-    const b = c * GPU_CASTER_FLOATS;
+    const b = c * floats;
     let x = (mode === 2 ? 1500 + r() * 300 : r() * spread) - 200;
     let y = (mode === 2 ? 1500 + r() * 300 : r() * spread) - 200;
     if (mode === 3 && c % 97 === 0) x = NaN;
@@ -71,7 +71,7 @@ export function frame(r, k, caps, dst) {
     }
     sun[b] = x;
     sun[b + 1] = y;
-    for (let f = 2; f < GPU_CASTER_FLOATS; f++) sun[b + f] = r();
+    for (let f = 2; f < floats; f++) sun[b + f] = r();
   }
   const lights = [];
   const n = Math.floor(r() * (LIGHTS + 1));

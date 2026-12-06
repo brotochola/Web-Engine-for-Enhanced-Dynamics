@@ -16,7 +16,7 @@ const catalogRenderQueue = renderQueue.slice(
 
 test('sun casters pack from sprite shadowH, not a fused CPU queue', () => {
   assert.doesNotMatch(preRender, /_writeFusedSunShadow\(/);
-  assert.match(preRender, /compactShadowCasterIndices/);
+  assert.match(preRender, /packKeyedCastersScanWasm\(/);
   assert.match(preRender, /_packGpuShadows\(/);
 });
 

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_CASTER_FLOATS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
 const DIRS = 4;
@@ -13,10 +13,6 @@ const FRAMES = 2;
 // for the sun (a car), 3 a render that casts its solid (the barn).
 const SHEETS = { 1: { solid: false, contact: false }, 2: { solid: false, contact: true }, 3: { solid: true, contact: true } };
 const KIND = { AUTO: 0, SPRITE: 1, HEIGHT_MAP: 2 };
-// The shipped row layout's floats pre-render's passes write (preRenderWorker.js GPU_ROW_*).
-const ROW_SCALE_X = 2;
-const ROW_TINT = 9;
-const ROW_TEXTURE = 10;
 
 function tablesSource() {
   const out = {};
@@ -103,22 +99,6 @@ test('N-203: keyed lamp rows: cards take the frame the lamp sees, columns the sp
   c.mod.applyKeyedLampFramesInto(...lampArgs(c, rows));
   const got = CASTERS.map((_, e) => rows[e * GPU_KEYED_STAMP_FLOATS + 3]);
   assert.deepEqual(got, [frameValue(1, 3), 0, frameValue(2, 3), 0, frameValue(2, 1), 0]);
-});
-
-test('N-203: full lamp rows: cards take the frame the lamp sees, columns the frame the camera sees', async () => {
-  const c = await setup();
-  const rows = new Float32Array(CASTERS.length * GPU_CASTER_FLOATS);
-  for (let e = 0; e < CASTERS.length; e++) {
-    const at = e * GPU_CASTER_FLOATS;
-    rows[at] = 100;
-    rows[at + ROW_SCALE_X] = 1;
-    rows[at + ROW_TINT] = e;
-    rows[at + ROW_TEXTURE] = 777; // the sun's frame, copied with the row
-  }
-  c.mod.applyLampFramesInto(...lampArgs(c, rows));
-  const got = CASTERS.map((_, e) => rows[e * GPU_CASTER_FLOATS + ROW_TEXTURE] + 1);
-  const camera = (sheet) => frameValue(sheet, 0);
-  assert.deepEqual(got, [frameValue(1, 3), camera(2), frameValue(2, 3), camera(1), frameValue(2, 1), camera(3)]);
 });
 
 test('N-203: the sun: a card takes the frame the sun sees, a height map or a solid keeps the camera\'s', async () => {

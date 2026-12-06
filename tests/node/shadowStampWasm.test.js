@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_CASTER_FLOATS, computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import { computeBufferSize } from '../../src/render/renderQueueLayout.js';
 import { stampLightRange } from '../reference/shadowStamp.mjs';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
@@ -103,7 +103,8 @@ test('pre-render binds the stamp kernel and its stamp is the one the JS made', a
   assert.equal(dst.sun.buffer, m.buffer, 'the sun rows are in the memory');
   const r = rng(0xfa11);
   for (let k = 0; k < 12; k++) {
-    const f = frame(r, k, caps, dst);
+    // DX-ONEPATH 4b: pre-render's sun rows are keyed caster rows (its stamp's spec says so).
+    const f = frame(r, k, caps, dst, GPU_KEYED_CASTER_FLOATS);
     worker._collectStampLights = function collectTestLights() {
       this._stampLights = f.lights.map((L) => (L ? { ...L } : L));
       this._stampLightCount = f.lights.length;
