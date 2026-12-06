@@ -42,6 +42,13 @@ export const PIECE_GROUND_NONE = 0;
 /** N-486: a ground code's zero: the code is PIECE_GROUND_ZERO + the floor row's offset from the clip's ground, in 1/16 px. */
 export const PIECE_GROUND_ZERO = 0x8000;
 export const PIECE_GROUND_SHIFT = 16;
+/** A step's count word's low half: its layer count (at most PIECE_STEP_LAYERS) ... */
+export const PIECE_STEP_LAYERS = 0x7fff;
+/**
+ * ... and N-489's flag: the step's whole pose is turned and it has a ground code (pieceStepTurnedPoses); the shadow
+ * programs tip its grounded layers about their own pivots (spriteIndexed.js weedPieceSeamX).
+ */
+export const PIECE_STEP_TURNED_POSE = 0x8000;
 
 const TEXEL_WORDS = 4;
 const STEPS_PER_TEXEL = 2;
@@ -95,11 +102,33 @@ export function pieceClipMaxLayers(asset) {
 }
 
 /**
+ * N-489: every layer of step `s` is turned by the same turn, and that turn is not a whole number of turns: its whole
+ * pose is turned (the generator's falls, the side-view pose tipped over about the feet).
+ */
+function stepWholeTurned(asset, s) {
+  const first = asset.framePieceStart[s];
+  const end = first + asset.framePieceCount[s];
+  if (end <= first) return false;
+  const turnCos = (p) => (asset.pieceRotC ? asset.pieceRotC[p] : Math.cos(asset.pieceRotation[p]));
+  const turnSin = (p) => (asset.pieceRotS ? asset.pieceRotS[p] : Math.sin(asset.pieceRotation[p]));
+  const c = turnCos(first);
+  const sn = turnSin(first);
+  if (c >= 1) return false;
+  for (let p = first + 1; p < end; p++) if (turnCos(p) !== c || turnSin(p) !== sn) return false;
+  return true;
+}
+
+/**
  * N-486: each step's ground code, from its frame's floor row (animationClips.js frameGroundY: the cell's row, NaN for
  * none) and its clip's ground (the timing row's y): PIECE_GROUND_ZERO + (groundY - ground y) in 1/16 px, at least 1 and
  * at most 0xffff, or PIECE_GROUND_NONE for a frame without one (every step of an asset that has no frameGroundY: an
- * Adobe one, or a `.lpc` file without the field) and for one whose row is its clip's ground (standing, walking, a jump
- * in the air): such a frame stands on its ground as a frame without a row does, and casts as it always did.
+ * Adobe one, or a `.lpc` file without the field). A frame whose row is its clip's ground stands on that ground: unturned
+ * (standing, walking, a jump in the air) or partly turned (a weapon or a baton spinning), it casts as a frame without a
+ * row does, PIECE_GROUND_NONE; N-489: with its whole pose turned (every layer of the step by the same turn, not a whole
+ * number of turns: the generator's falls) it stands on its layers' lowest pivot row, the point the pose was turned about
+ * (the generator turns the side-view pose about the feet and lifts it, so the drawn feet are there, not on the ground),
+ * and the shadow programs tip its standing card over about that row, under each layer's pivot (pieceStepTurnedPoses;
+ * spriteIndexed.js PIECE_GROUND_GLSL).
  * @param {object} asset
  * @returns {Uint16Array} by step
  */
@@ -121,9 +150,35 @@ export function pieceStepGroundCodes(asset) {
       if (!Number.isFinite(row)) continue;
       const code = PIECE_GROUND_ZERO + Math.round((row - clipGroundY) * PIECE_POSITION_SCALE);
       if (code !== PIECE_GROUND_ZERO) codes[s] = Math.min(Math.max(code, 1), 0xffff);
+      else if (stepWholeTurned(asset, s)) codes[s] = turnedPoseCode(asset, s);
     }
   }
   return codes;
+}
+
+/**
+ * N-489: a whole-turned step's ground code: its layers' lowest pivot row (their y from the clip's ground, pieceY), as
+ * pieceStepGroundCodes codes a frame's row, PIECE_GROUND_ZERO when that row is the ground.
+ */
+function turnedPoseCode(asset, s) {
+  const first = asset.framePieceStart[s];
+  const end = first + asset.framePieceCount[s];
+  let row = asset.pieceY[first];
+  for (let p = first + 1; p < end; p++) if (asset.pieceY[p] > row) row = asset.pieceY[p];
+  return Math.min(Math.max(PIECE_GROUND_ZERO + Math.round(row * PIECE_POSITION_SCALE), 1), 0xffff);
+}
+
+/**
+ * N-489: each step's turned-pose flag, 1 where its whole pose is turned (every layer by the same turn, not whole turns)
+ * and it has a ground code: the generator's falls, which turn the side-view pose about the feet, every layer's pivot.
+ * @param {object} asset
+ * @param {Uint16Array} [codes] its pieceStepGroundCodes
+ * @returns {Uint8Array} by step
+ */
+export function pieceStepTurnedPoses(asset, codes = pieceStepGroundCodes(asset)) {
+  const flags = new Uint8Array(codes.length);
+  for (let s = 0; s < codes.length; s++) if (codes[s] !== PIECE_GROUND_NONE && stepWholeTurned(asset, s)) flags[s] = 1;
+  return flags;
 }
 
 /** The layers an asset's steps name: one past the last one. */
@@ -238,10 +293,13 @@ export function writePieceSections(data, at, plan) {
       }
     }
     const ground = pieceStepGroundCodes(asset);
+    const turned = pieceStepTurnedPoses(asset, ground);
     for (let s = 0; s < steps; s++) {
       const word = block.stepTexel * TEXEL_WORDS + 2 * s;
+      const count = asset.framePieceCount[s];
+      if (count > PIECE_STEP_LAYERS) throw new Error(`WeedJS: a piece clip step has ${count} layers (at most ${PIECE_STEP_LAYERS})`);
       data[word] = block.layerTexel + asset.framePieceStart[s];
-      data[word + 1] = (asset.framePieceCount[s] | (ground[s] << PIECE_GROUND_SHIFT)) >>> 0;
+      data[word + 1] = (count | (turned[s] ? PIECE_STEP_TURNED_POSE : 0) | (ground[s] << PIECE_GROUND_SHIFT)) >>> 0;
     }
     if (asset.lut) slots.set(asset.lut, block.lutTexel * SLOTS_PER_TEXEL);
     let side = block.sideTexel;

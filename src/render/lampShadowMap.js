@@ -366,13 +366,13 @@ const LAMP_OUT_GLSL = `${LAMP_OUT_BODY_GLSL}}
 const lampPieceGlsl = () => `  if (weedPiece && weedPieceGrounded && uTileWorld.z < 0.5) {
     // N-489: from over the floor along the lamp's ray (spriteIndexed.js PIECE_GROUND_GLSL); its own copy of the outputs, so
     // the card's path below compiles as it did (f2705ee5: on ANGLE's D3D11 a shared one moved a standing layer's map).
-    vec4 wpG = weedPieceGroundPoint(aQuad, aInstTrim, aInstSize, weedPieceStandShare(aInstTrim, aInstSize));
     // Its width across the lamp's ray from the root's foot on the row, as the standing card turns: never mirrored (the
     // sense whose x is not negative, sunShadowMap.js sunMapTerms).
     vec2 wpToLamp = lamp.xy - vec2(aInstXY.x + weedPieceSeam.x, (aInstXY.y + weedPieceSeam.y) * uGroundInvScaleY);
     float wpDl = length(wpToLamp);
     vec2 wpDir = wpDl > 1e-3 ? wpToLamp / wpDl : vec2(0.0, -1.0);
     vec2 wpAcross = wpDir.y < 0.0 ? vec2(-wpDir.y, wpDir.x) : vec2(wpDir.y, -wpDir.x);
+    vec4 wpG = weedPieceGroundPoint(aQuad, aInstTrim, aInstSize, weedPieceStandShare(aInstTrim, aInstSize), wpAcross);
     vec2 wpFloor = vec2(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uGroundInvScaleY) + wpG.w * wpAcross;
     float wpZ = min(wpG.z * height / uSunK.w, lamp.z * ${(1 - 1 / LAMP_MAP_MAX_STRETCH).toFixed(6)});
     float wpW = (lamp.z - wpZ) / lamp.z;
@@ -633,13 +633,13 @@ const LAMP_OUT_WGSL = `${LAMP_OUT_BODY_WGSL}}
 /** lampPieceGlsl in WGSL (spriteIndexed.js PIECE_CAST_WGSL's weedCast). */
 const lampPieceWgsl = () => `  if (weedCast.on && weedCast.grounded && uniforms.uTileWorld.z < 0.5) {
     // N-489: from over the floor along the lamp's ray (lampPieceGlsl says how).
-    let wpG = weedPieceGroundPoint(weedCast, aQuad, aInstTrim, aInstSize, weedPieceStandShare(weedCast, aInstTrim, aInstSize));
     let wpToLamp = lamp.xy - vec2<f32>(aInstXY.x + weedCast.seam.x, (aInstXY.y + weedCast.seam.y) * uniforms.uGroundInvScaleY);
     let wpDl = length(wpToLamp);
     var wpDir = vec2<f32>(0.0, -1.0);
     if (wpDl > 1e-3) { wpDir = wpToLamp / wpDl; }
     // Never mirrored: the sense across the ray whose x is not negative.
     let wpAcross = select(vec2<f32>(wpDir.y, -wpDir.x), vec2<f32>(-wpDir.y, wpDir.x), wpDir.y < 0.0);
+    let wpG = weedPieceGroundPoint(weedCast, aQuad, aInstTrim, aInstSize, weedPieceStandShare(weedCast, aInstTrim, aInstSize), wpAcross);
     let wpFloor = vec2<f32>(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uniforms.uGroundInvScaleY) + wpG.w * wpAcross;
     let wpZ = min(wpG.z * height / uniforms.uSunK.w, lamp.z * ${(1 - 1 / LAMP_MAP_MAX_STRETCH).toFixed(6)});
     let wpW = (lamp.z - wpZ) / lamp.z;

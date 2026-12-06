@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { AnimClipTable, packAnimClips } from '../../src/render/animClipTable.js';
 import {
   PIECE_CLIP_TEXELS, PIECE_GROUND_SHIFT, PIECE_LAYER_ALPHA_SHIFT, PIECE_LAYER_FORM_SHIFT, PIECE_LAYER_GENERAL, PIECE_LAYER_TEXTURE,
-  PIECE_POSITION_SCALE, pieceClipBases, pieceClipMaxLayers,
+  PIECE_POSITION_SCALE, PIECE_STEP_LAYERS, pieceClipBases, pieceClipMaxLayers,
 } from '../../src/render/pieceClipTable.js';
 import { ANIM_CLIP_MAX } from '../../src/render/animRecord.js';
 import { ANIM_TABLE_TEXELS } from '../../src/render/spriteIndexed.js';
@@ -37,8 +37,9 @@ function readLayer(data, g, units, loop, j) {
   }
   const step = (firstStep + frame) * 2;
   const first = data[step];
-  // N-486: the count word's high half is the step's ground code (pieceStepGroundCodes).
-  const count = data[step + 1] & 0xffff;
+  // N-486: the count word's high half is the step's ground code (pieceStepGroundCodes); N-489: its low half's top bit
+  // the turned-pose flag (pieceStepTurnedPoses).
+  const count = data[step + 1] & PIECE_STEP_LAYERS;
   assert.ok(count <= max, 'the instance count holds every step');
   if (j >= count) return null;
   const at = (first + j) * 4;
