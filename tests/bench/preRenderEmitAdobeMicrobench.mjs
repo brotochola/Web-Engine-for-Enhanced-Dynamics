@@ -18,8 +18,13 @@
  * with texture ids of its own (no atlas here). The checksum covers every queue column of every written row after each
  * of 45 frames (the clock a frame on, then an emit).
  *
+ * DX-ONEPATH: `--roots gpu` emits the roots as the GPU path does (DX-GPUANIM phase 6), the way every real scene draws
+ * them: a keyed queue with the roots' records, Pixi's keyed header saying its piece clips (PIECES) and its last drawn
+ * queue frame (DRAWN, the frame before), so each root is one row (its pose, statics, record, instance count and key).
+ * The kernel only (the JS reference expands roots).
+ *
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/preRenderEmitAdobeMicrobench.mjs --variants js,wasm --rounds 5
- *   node tests/bench/preRenderEmitAdobeMicrobench.mjs --variant wasm [--scale 0.1] [--output path]
+ *   node tests/bench/preRenderEmitAdobeMicrobench.mjs --variant wasm [--roots gpu] [--scale 0.1] [--output path]
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,6 +38,7 @@ import { AdobeAnimCompiler } from '../../src/util/adobeAnimCompiler.js';
 import { computeBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../../src/render/renderQueueLayout.js';
 import { computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
+import { PIXI_KEYED_HEADER } from '../../src/util/wasmMemoryMap.js';
 import { isCli, mulberry32, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker, quietly } from './workerHarness.mjs';
 import { machineState, warmWasm } from './wasmKernelHelpers.mjs';
@@ -64,7 +70,7 @@ function compileAsset() {
   return asset;
 }
 
-export async function setupAdobeEmit(seed = 0xad0be) {
+export async function setupAdobeEmit(seed = 0xad0be, { gpuRoots = false } = {}) {
   const caps = gpuQueueCaps(MAX_ITEMS, { enabled: false });
   const m = createRenderQueueMemory(MAX_ITEMS, computeBufferSize(MAX_ITEMS), computeGpuQueueBufferSize(caps), {
     entities: ENTITIES,
@@ -72,6 +78,7 @@ export async function setupAdobeEmit(seed = 0xad0be) {
     casterBytes: 0,
     decorationBytes: 0,
     adobe: { animBytes: AdobeAnimComponent.getBufferSize(ENTITIES), tableBytes: 4 * 1048576 },
+    pixiKeyed: gpuRoots,
   });
   if (!m) throw new Error('the render-queue memory did not fit');
   const e = m.layout.emit;
@@ -135,6 +142,11 @@ export async function setupAdobeEmit(seed = 0xad0be) {
   if (worker._renderablePx.buffer !== m.buffer) throw new Error('the pose stash is not in the memory');
   const bound = worker._emitWasm;
   if (!bound) throw new Error('the worker did not bind preRenderEmit.wasm');
+  if (gpuRoots) {
+    if (!worker._keyedFrames || !(e.rootKeyedByte >= 0)) throw new Error('the memory has no keyed regions for the roots');
+    // Pixi's entity batch said the registry's piece clips at load (and draws no shadows here).
+    Atomics.store(worker._keyedHeader, PIXI_KEYED_HEADER.PIECES, worker._emitPieceClips);
+  }
 
   // The demo's characters (AdobeAnimateCharacter.onSpawned): the clip looping, playback rates 1 + i / 1000.
   const rng = mulberry32(seed);
@@ -187,13 +199,22 @@ export async function setupAdobeEmit(seed = 0xad0be) {
   const emit = (rows = CHARACTERS) => worker.emitSpriteQueue(DT, source(rows));
   // The frame's clock time, DT on from the last (the stamp pre-render's update takes).
   let frames = 0;
+  // --roots gpu: the queue frame this emit writes is the one after Pixi's last drawn (DRAWN), so a root is marked for
+  // what changed since (all of them on the first frame).
+  const queueFrame = (n) => {
+    if (!gpuRoots) return;
+    worker.renderQueueFrame = n;
+    Atomics.store(worker._keyedHeader, PIXI_KEYED_HEADER.DRAWN, n);
+  };
   const tick = () => {
+    queueFrame(frames);
     worker._clockNow = (CLOCK0 + Math.floor(frames++ * DT)) & CLOCK_MASK;
   };
   const columns = [
     'renderQueueX', 'renderQueueY', 'renderQueueScaleX', 'renderQueueScaleY', 'renderQueueRotC', 'renderQueueRotS',
     'renderQueueAlpha', 'renderQueueTint', 'renderQueueTextureId', 'renderQueueAnchorX', 'renderQueueAnchorY',
     'renderQueueType', 'renderQueueSortKey', 'renderQueueShadowH', 'renderQueueShadowOffX', 'renderQueueShadowOffY',
+    ...(gpuRoots ? ['renderQueueKey', 'renderQueueAnimStart', 'renderQueueAnimWord', 'renderQueuePieces'] : []),
   ];
   const hashFrame = (h, written) => {
     for (const c of columns) {
@@ -203,10 +224,13 @@ export async function setupAdobeEmit(seed = 0xad0be) {
     return h;
   };
   // The state both variants start from, put back before each run.
+  // --roots gpu: the timed emits (no tick between them) write the queue frame after every one the checksum's frames
+  // marked, so a root that did not change is not marked.
   const reset = () => {
     frames = 0;
     worker._clockNow = CLOCK0;
     worker._persistCount = [0, 0];
+    queueFrame(FRAMES + 1);
   };
   return { worker, bound, use, emit, tick, hashFrame, reset, pieces: asset.pieceX.length };
 }
@@ -219,7 +243,10 @@ function hashBytes(h, bytes) {
 async function main() {
   const variant = String(ARGS.variant || 'js');
   if (!['js', 'wasm'].includes(variant)) throw new Error(`unknown variant ${variant}`);
-  const k = await quietly(() => setupAdobeEmit(Number(ARGS.seed ?? 0xad0be)));
+  const roots = String(ARGS.roots || 'cpu');
+  if (!['cpu', 'gpu'].includes(roots)) throw new Error(`unknown --roots ${roots}`);
+  if (roots === 'gpu' && variant !== 'wasm') throw new Error('--roots gpu times the kernel alone (--variant wasm)');
+  const k = await quietly(() => setupAdobeEmit(Number(ARGS.seed ?? 0xad0be), { gpuRoots: roots === 'gpu' }));
   k.use(variant === 'wasm');
 
   // 45 frames from the fixture's state, each the clock a frame on then an emit; the frames the kernel took, counted.
@@ -250,11 +277,12 @@ async function main() {
   }
   k.reset();
   const cases = {
-    emit: timeIt(`preRender Adobe emit ${variant} (${written} rows)`, () => k.emit(), { iterations: 20, warmup: 10 }),
+    emit: timeIt(`preRender Adobe emit ${variant} ${roots} roots (${written} rows)`, () => k.emit(), { iterations: 20, warmup: 10 }),
   };
   const report = {
     feature: 'preRender-emit-adobe',
     variant,
+    roots,
     functions: ['PreRenderWorker.emitSpriteQueue', 'PreRenderWorker._emitAdobePieces', 'preRenderEmit.emit_rows'],
     characters: CHARACTERS,
     rows: written,
