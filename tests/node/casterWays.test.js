@@ -66,7 +66,7 @@ async function waysMemory({ ways = true } = {}) {
     textureAnchorY: alloc(Float32Array, N),
     dsActive: alloc(Uint8Array, DS_N),
     dsFacing: alloc(Float32Array, DS_N),
-    dsDirection: alloc(Uint8Array, DS_N),
+    dsDirection: alloc(Uint16Array, DS_N),
     sheets: alloc(Uint8Array, N),
   };
   const rows = alloc(Float32Array, ROWS * GPU_KEYED_CASTER_FLOATS);
@@ -103,7 +103,7 @@ function refCasterCodes(out, active, sunKind, lampKind, orient, opacity, dsActiv
         let f = Math.PI / 2;
         if (dsActive !== null && dsActive[e] === 1) {
           const t = tables !== null && sheets !== null ? tables[sheets[e]] : undefined;
-          const d = dirs !== null ? dirs[e] : 255;
+          const d = dirs !== null ? dirs[e] : 65535;
           f = t !== undefined && d < t.count ? t.angles[d] : facing[e];
         }
         let q = (f - Math.PI / 2) / (2 * Math.PI);
@@ -155,7 +155,7 @@ function fillColumns(cols, r) {
     if (e < DS_N) {
       cols.dsActive[e] = r() < 0.8 ? 1 : 0;
       cols.dsFacing[e] = (r() - 0.5) * 8;
-      cols.dsDirection[e] = pick([0, 1, 3, 4, 6, 7, 12, 15, 255]);
+      cols.dsDirection[e] = pick([0, 1, 3, 4, 6, 7, 12, 15, 255, 65535]);
     }
   }
 }

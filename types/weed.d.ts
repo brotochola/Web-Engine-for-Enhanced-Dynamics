@@ -4996,7 +4996,7 @@ export declare class DirectionalSprite extends Component {
   static readonly requires: readonly [typeof SpriteRenderer];
   static facing: Float32Array;
   static facingFrom: Uint8Array;
-  static directionIndex: Uint8Array;
+  static directionIndex: Uint16Array;
   /** Where it looks, in world radians like `rotation` (π/2 is south). Written by the engine with 'velocity' or 'rotation'. */
   get facing(): number;
   set facing(radians: number);
@@ -5010,7 +5010,7 @@ export declare class DirectionalSprite extends Component {
   readonly direction: string | null;
   /** The direction drawn as world radians (π/2 south), where its picture points on the screen; NaN before the first. */
   readonly directionAngle: number;
-  /** The direction drawn as an index into `directions`; 255 before the first. */
+  /** The direction drawn as an index into `directions`; 65535 before the first. */
   readonly directionIndex: number;
   /** The sheet's directions, from east, clockwise on the screen. */
   readonly directions: string[];

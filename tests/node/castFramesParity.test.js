@@ -27,7 +27,7 @@ import {
   GPU_PACK_COLUMNS, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEET_WORDS, bindGpuPack,
   keyedSunPoolWords, keyedSunRegionBytes, keyedSunTableSizes, keyedSunViews, packKeyedCastersScanWasm,
 } from '../../src/render/gpuPackClient.js';
-import { DirectionalSprite } from '../../src/components/directionalSprite.js';
+import { DirectionalSprite, NO_DIRECTION } from '../../src/components/directionalSprite.js';
 import { PICK_ARGS, pickDirection, pickDirectionArgs, wrapAngle } from '../../src/core/spriteDirections.js';
 import { mulberry32 } from '../bench/benchMath.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
@@ -461,7 +461,7 @@ function makeScene(seed, n) {
     sunKind: new Uint8Array(n),
     lampKind: new Uint8Array(n),
     orients: new Uint8Array(n),
-    dirs: new Uint8Array(n),
+    dirs: new Uint16Array(n),
     anims: new Uint8Array(n),
     frames: new Uint16Array(n),
   };
@@ -474,7 +474,7 @@ function makeScene(seed, n) {
     e.lampKind[i] = pick([0.6, 0.25, 0.1, 0.05]);
     e.orients[i] = pick([0.85, 0.12, 0.03]);
     const src = sources[e.sheets[i]];
-    e.dirs[i] = r() < 0.05 ? 255 : Math.floor(r() * ((src ? src.count : 8) + (r() < 0.05 ? 3 : 0)));
+    e.dirs[i] = r() < 0.05 ? NO_DIRECTION : Math.floor(r() * ((src ? src.count : 8) + (r() < 0.05 ? 3 : 0)));
     e.anims[i] = Math.floor(r() * 4);
     e.frames[i] = Math.floor(r() * 8);
   }
@@ -501,7 +501,7 @@ function stepScene(s) {
   for (let k = 0; k < n / 4; k++) {
     const i = Math.floor(r() * n);
     e.frames[i] = (e.frames[i] + 1) % 9;
-    if (r() < 0.3) e.dirs[i] = r() < 0.03 ? 255 : Math.floor(r() * 34) % 33;
+    if (r() < 0.3) e.dirs[i] = r() < 0.03 ? NO_DIRECTION : Math.floor(r() * 34) % 33;
     if (r() < 0.1) e.anims[i] = Math.floor(r() * 4);
   }
 }
@@ -883,7 +883,7 @@ async function scanMemory(rows, n) {
     sheets: alloc(Uint8Array, n),
     kinds: alloc(Uint8Array, n),
     orients: alloc(Uint8Array, n),
-    dirs: alloc(Uint8Array, n),
+    dirs: alloc(Uint16Array, n),
     anims: alloc(Uint8Array, n),
     frames: alloc(Uint16Array, n),
     // DX-ONEPATH 4b: DirectionalSprite's facing columns, for the frames the uniform path does not give.
@@ -1306,7 +1306,7 @@ async function lampMemory(stampN, floats, n, pages = 48) {
     sheets: alloc(Uint8Array, n),
     kinds: alloc(Uint8Array, n),
     orients: alloc(Uint8Array, n),
-    dirs: alloc(Uint8Array, n),
+    dirs: alloc(Uint16Array, n),
     anims: alloc(Uint8Array, n),
     frames: alloc(Uint16Array, n),
     aimX: alloc(Float32Array, n),

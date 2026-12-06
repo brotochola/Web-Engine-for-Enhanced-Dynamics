@@ -215,7 +215,7 @@ export function keyedSunTableSizes(byId, proxy, counts) {
     const count = src.count;
     const uniform = floor.uniform === true;
     const map = proxy ? proxy[id | 0] : undefined;
-    const anim = Uint8Array.from(src.anim);
+    const anim = Uint16Array.from(src.anim);
     let most = 1;
     for (let s = 0; s < anim.length; s++) {
       const global = map ? map[anim[s]] : undefined;
@@ -827,7 +827,7 @@ function kernelColumn(v, buffer, min) {
  * E-372: the sun frames' block (gpuPack.c KS_*) for `sun`'s columns, written in the region's first words: the region's
  * byte for the kernel, or 0 (no frame written) when there is no region or the kernel cannot read a column: one outside
  * the memory, a row column shorter than the `count` rows scanned, an entity column shorter than `sun.active` (or, for
- * the facing columns, of another element size).
+ * the facing columns and the directions, u16, of another element size).
  */
 function keyedSunByte(b, sun, count) {
   const region = b.keyedSun;
@@ -836,7 +836,7 @@ function keyedSunByte(b, sun, count) {
   if (!sun.active) return 0;
   const n = sun.active.length;
   if (!kernelColumn(sun.types, buf, count) || !kernelColumn(sun.entities, buf, count)) return 0;
-  if (!kernelColumn(sun.active, buf, n) || !kernelColumn(sun.mode, buf, n) || !kernelColumn(sun.dirs, buf, n)
+  if (!kernelColumn(sun.active, buf, n) || !kernelColumn(sun.mode, buf, n) || !lampColumn(sun.dirs, buf, n, 2)
     || !kernelColumn(sun.anims, buf, n) || !kernelColumn(sun.sheets, buf, n)) return 0;
   if (!facingColumns(sun, buf, n)) return 0;
   if (sun.casts !== null && !kernelColumn(sun.casts, buf, n)) return 0;
@@ -939,7 +939,7 @@ function casterWaysByte(b, ways) {
   for (const c of CASTER_WAY_COLUMNS) if (!kernelColumn(ways[c], buf, n)) return 0;
   const dsN = ways.dsActive ? ways.dsActive.length : 0;
   const ds = dsN > 0 && kernelColumn(ways.dsActive, buf, dsN) && kernelColumn(ways.dsFacing, buf, dsN)
-    && kernelColumn(ways.dsDirection, buf, dsN);
+    && lampColumn(ways.dsDirection, buf, dsN, 2);
   const sheets = ways.sheets !== null && kernelColumn(ways.sheets, buf, n);
   const up = ways.updates;
   if (!up || up.buffer !== buf) return 0;
@@ -1016,7 +1016,7 @@ export function lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, in
   if (rows.buffer !== buf || rows.length < n * GPU_KEYED_STAMP_FLOATS || !lampColumn(lightIdx, buf, n, 2)) return false;
   const entities = cols.active.length;
   if (!lampColumn(cols.active, buf, entities, 1) || !lampColumn(cols.mode, buf, entities, 1)
-    || !lampColumn(cols.dirs, buf, entities, 1) || !lampColumn(cols.anims, buf, entities, 1)
+    || !lampColumn(cols.dirs, buf, entities, 2) || !lampColumn(cols.anims, buf, entities, 1)
     || !lampColumn(cols.sheets, buf, entities, 1)) return false;
   if (cols.orients !== null && !lampColumn(cols.orients, buf, entities, 1)) return false;
   if (cols.kinds !== null && !lampColumn(cols.kinds, buf, entities, 1)) return false;

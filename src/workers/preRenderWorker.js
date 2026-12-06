@@ -17,7 +17,7 @@ import { SpriteRenderer as SpriteRendererImport } from '../components/spriteRend
 import { AdobeAnimComponent as AdobeAnimComponentImport } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent as LpcAnimComponentImport } from '../components/lpcAnimComponent.js';
 import { ShadowCaster as ShadowCasterImport } from '../components/shadowCaster.js';
-import { DirectionalSprite } from '../components/directionalSprite.js';
+import { DirectionalSprite, NO_DIRECTION } from '../components/directionalSprite.js';
 import { pickDirection, wrapAngle } from '../core/spriteDirections.js';
 import { MeshRenderer } from '../components/meshRenderer.js';
 import { FlashComponent as FlashComponentImport } from '../components/flashComponent.js';
@@ -192,7 +192,7 @@ export function sunFrameTables(byId) {
             angles: Float64Array.from(floor.angles),
             // How tall that floor was drawn, where a facing (the world's, as the screen shows it) is another angle; else 1.
             facingScaleY: src.floor ? +src.floor.scaleY : 1,
-            anim: Uint8Array.from(src.anim),
+            anim: Uint16Array.from(src.anim),
             flip: Uint8Array.from(src.flip),
             groups: src.groups.length,
             // A render with height maps casts its solid from the frame the camera sees (frameBase.js sheetCastsSolid).
@@ -222,7 +222,7 @@ export function sunFrameTables(byId) {
             lampQuarter: 0,
             lampGeo: new Float64Array(0),
         };
-        entry.front = pickDirection(entry, Math.PI / 2, 255, 0);
+        entry.front = pickDirection(entry, Math.PI / 2, NO_DIRECTION, 0);
         // DX-ONEPATH (the owner's decision 1 of 2026-12-06): a fixed card shows its front; a table with none (a start, step
         // or angles that are not numbers) is a load error, not casters left to another path.
         if (!(entry.front < entry.count)) {
@@ -929,7 +929,7 @@ class PreRenderWorker extends AbstractWorker {
             entities: EMPTY_I32,
             active: EMPTY_U8,
             mode: EMPTY_U8,
-            dirs: EMPTY_U8,
+            dirs: EMPTY_U16,
             anims: EMPTY_U8,
             casts: null,
             orients: null,
@@ -948,7 +948,7 @@ class PreRenderWorker extends AbstractWorker {
         this._lampCols = {
             active: EMPTY_U8,
             mode: EMPTY_U8,
-            dirs: EMPTY_U8,
+            dirs: EMPTY_U16,
             anims: EMPTY_U8,
             sheets: EMPTY_U8,
             orients: null,
@@ -975,7 +975,7 @@ class PreRenderWorker extends AbstractWorker {
         this._casterWays = {
             active: EMPTY_U8, sunKind: EMPTY_U8, lampKind: EMPTY_U8, orient: EMPTY_U8, opacity: EMPTY_F32, baseRadius: EMPTY_F32,
             textureId: EMPTY_U32, textureScaleX: EMPTY_F32, textureScaleY: EMPTY_F32, textureAnchorX: EMPTY_F32,
-            textureAnchorY: EMPTY_F32, dsActive: EMPTY_U8, dsFacing: EMPTY_F32, dsDirection: EMPTY_U8, sheets: EMPTY_U8,
+            textureAnchorY: EMPTY_F32, dsActive: EMPTY_U8, dsFacing: EMPTY_F32, dsDirection: EMPTY_U16, sheets: EMPTY_U8,
             sheetsByte: 0, frame: 0, since: 0, updates: EMPTY_U32, updated: 0, defaults: false,
         };
         this._casterWaysFrame = 0;
@@ -4418,7 +4418,7 @@ class PreRenderWorker extends AbstractWorker {
         w.textureAnchorY = ShadowCaster.textureAnchorY;
         w.dsActive = DirectionalSprite.active || EMPTY_U8;
         w.dsFacing = DirectionalSprite.facing || EMPTY_F32;
-        w.dsDirection = DirectionalSprite.directionIndex || EMPTY_U8;
+        w.dsDirection = DirectionalSprite.directionIndex || EMPTY_U16;
         w.sheets = SpriteRenderer.spritesheetId || EMPTY_U8;
         const region = this._gpuPackWasm ? this._gpuPackWasm.keyedSun : null;
         w.sheetsByte = region && this._sunFrameTables !== null && region.tables === this._sunFrameTables ? region.sheetsByte : 0;
