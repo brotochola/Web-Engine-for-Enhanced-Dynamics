@@ -12970,7 +12970,7 @@
       "records": [
         "R-1890"
       ],
-      "rank": 13
+      "rank": 15
     },
     {
       "id": "N-165",
@@ -12999,7 +12999,7 @@
         "R-0993",
         "R-1890"
       ],
-      "rank": 14
+      "rank": 16
     },
     {
       "id": "N-166",
@@ -21353,7 +21353,7 @@
       "records": [
         "R-2197"
       ],
-      "rank": 8
+      "rank": 10
     },
     {
       "id": "DX-CURBS",
@@ -21373,7 +21373,7 @@
       "records": [
         "R-1890"
       ],
-      "rank": 9
+      "rank": 11
     },
     {
       "id": "DX-KINEMATIC",
@@ -21390,7 +21390,7 @@
       ],
       "next": "Etapa 3 (pairs with DX-PARENTTREE): expose Box2D kinematic bodies in RigidBody so body-bearing children can follow a parent.",
       "records": [],
-      "rank": 12
+      "rank": 14
     },
     {
       "id": "N-259",
@@ -21845,7 +21845,7 @@
       "date": "2026-11-17",
       "title": "The Editor de Barrios lays streets only in the directions the standard cars are drawn in (their frames' screen angles at 30 deg, no shear), so a car always lines up with its street",
       "statusText": "the owner's rule 2026-11-17 (not an engine change: the assets are as they are, the editor adapts); Parque Chas' real streets are in real_*.js (snapped to the old K=0.16 headings); left for the end of the backlog (owner, 2026-11-23, R-1890)",
-      "rank": 10
+      "rank": 12
     },
     {
       "refs": [],
@@ -21880,7 +21880,7 @@
       "date": "2026-11-17",
       "title": "Entity hierarchies as a game engine has them: an entity with N children, children with children to any depth, parents with or without a body; each pose composed down the tree once a frame (parents before children)",
       "statusText": "approved by the owner 2026-11-17 for the backlog, not now: \"the best version of this feature\", tested and measured to the end (DX-PARENTBENCH). v1 (DX-PARENT) has one level: the parent needs a body, the child has none, so a child is never a parent; designed 2026-11-23 (owner left it to e8): the tree composed in physics after the step and before the pose is published (writeChildPoses), a depth-ordered walk with body-less parents; a child with a body uses DX-KINEMATIC; to WASM or the pool threads if DX-PARENTBENCH shows big trees costing the step",
-      "rank": 11
+      "rank": 13
     },
     {
       "refs": [],
@@ -27421,7 +27421,8 @@
         "CustomWorker",
         "weather worker"
       ],
-      "records": []
+      "records": [],
+      "rank": 9
     },
     {
       "id": "DX-MESSAGES",
@@ -27447,7 +27448,8 @@
         "static messages",
         "onMessage"
       ],
-      "records": []
+      "records": [],
+      "rank": 8
     }
   ],
   "records": [
