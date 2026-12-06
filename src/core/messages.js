@@ -4,8 +4,10 @@
 // workers), next frame,
 // before tick. Names are the scene's `static messages`, so every realm maps a
 // name to the same id. Numbers only: no allocation to send or deliver.
+// The engine's own records ride the same inboxes under a reserved id (a tween's
+// end, delivered as onTweenEnd(slot)).
 
-import { createMessageInbox, pushMessage, MESSAGE_HDR_OVERFLOW } from '../util/messageRing.js';
+import { createMessageInbox, pushMessage, MESSAGE_HDR_OVERFLOW, MESSAGE_ID_TWEEN_END } from '../util/messageRing.js';
 
 export class Messages {
   /** Int32 / Float64 views of each logic worker's inbox. */
@@ -40,6 +42,9 @@ export class Messages {
     }
     this.spawnGen = new Uint16Array(buffers.spawnGen);
     const list = names || [];
+    if (list.length >= MESSAGE_ID_TWEEN_END) {
+      throw new Error(`WeedJS: a scene declares at most ${MESSAGE_ID_TWEEN_END} static messages (${list.length} here).`);
+    }
     for (let i = 0; i < list.length; i++) {
       this.names.push(list[i]);
       this.nameToId.set(list[i], i);
@@ -99,6 +104,15 @@ export class Messages {
   static sendId(target, id, from, a) {
     if (this.inboxI32.length === 0) return false;
     return this._push(target, from, id, a, 0, 0, 0);
+  }
+
+  /**
+   * DX-TWEENEND: tween `slot` of entity `target` ended. An engine record on the target's inbox (no name), so its worker
+   * runs onTweenEnd(slot) whether or not any type defines onMessage.
+   */
+  static sendTweenEnd(target, slot) {
+    if (this.inboxI32.length === 0) return false;
+    return this._push(target, -1, MESSAGE_ID_TWEEN_END, slot, 0, 0, 0);
   }
 
   static _push(target, from, id, a, b, c, d) {

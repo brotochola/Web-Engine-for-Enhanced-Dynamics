@@ -1884,6 +1884,13 @@ export declare class GameObject {
   onMessage(name: string, from: number, a: number, b: number, c: number, d: number): void;
   static onMessage?(entityIndex: number, name: string, from: number, a: number, b: number, c: number, d: number): void;
   /**
+   * One of its tweens ended its last cycle (after its delay, repeats and yoyo, on scaled time); slot is the one
+   * Tween.to returned, already free. Not after Tween.cancel or a despawn; once for an xy + paint pair; never for
+   * Tween.toZoom. Runs on its logic worker, before the ticks, the frame the tween ended or the next.
+   */
+  onTweenEnd(slot: number): void;
+  static onTweenEnd?(entityIndex: number, slot: number): void;
+  /**
    * A play-once animation (setAnimation(name, false)) or an Adobe clip played without loop finished, on screen or off.
    * Runs on the logic worker that ticks it, after the ticks.
    */

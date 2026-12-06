@@ -136,7 +136,7 @@ test('tweens save repeat / yoyo / onComplete, and a section of another layout re
   const bytes = encodeBinarySaveBody(payload);
   const back = decodeBinarySaveBody(bytes);
   assert.equal(back.tweens[0].repeat, 3);
-  assert.equal(back.tweens[0].flags, 1);
+  assert.equal(back.tweens[0].flags, 3, 'yoyo, and the slot reports its end (onTweenEnd)');
 
   // Rewrite the TWEENS2 section as layout 1 (no repeat / doneMsg / flags).
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

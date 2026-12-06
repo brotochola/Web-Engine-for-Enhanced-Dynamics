@@ -95,3 +95,9 @@ export function drainMessages(i32, f64, deliver) {
   }
   return n;
 }
+
+/**
+ * DX-TWEENEND: a name id no name has, reserved for an engine record: one of the target's tweens ended, `a` its slot
+ * (the target's worker runs onTweenEnd). A scene's static messages take the ids below it.
+ */
+export const MESSAGE_ID_TWEEN_END = 0xffff;

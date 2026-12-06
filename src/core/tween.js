@@ -42,6 +42,11 @@ const XY_Y = 2;
 /** repeat = this: run again forever. */
 export const TWEEN_REPEAT_FOREVER = 0xffff;
 const FLAG_YOYO = 1;
+/**
+ * DX-TWEENEND: the slot that tells its entity's onTweenEnd when it ends: one per Tween.to (the xy slot of an xy + paint
+ * pair), none for zoom. Whether the entity's type listens is read at the end (Tween.endHookByType).
+ */
+const FLAG_REPORT_END = 2;
 
 // Paint goes to the entity's sprite, or to its mesh when it has no live sprite.
 const ON_SPRITE = 1;
@@ -165,10 +170,15 @@ export class Tween {
   static repeat = null;
   /** onComplete message id + 1 (0 = none); sent to the entity when the last cycle ends. */
   static doneMsg = null;
-  /** bit 0 yoyo. */
+  /** bit 0 yoyo, bit 1 reports its end (FLAG_REPORT_END). */
   static flags = null;
   /** Live tweens per entity (Atomics), so despawn skips the pool scan for an entity without any. */
   static entityTweens = new Uint16Array(0);
+  /**
+   * DX-TWEENEND: by entity type, 1 when its class defines onTweenEnd (each logic worker writes it when it registers the
+   * types; the ends are found there). A type without it sends nothing when its tweens end.
+   */
+  static endHookByType = new Uint8Array(256);
 
   /**
    * @param {SharedArrayBuffer | ArrayBuffer | null} sab
@@ -205,6 +215,8 @@ export class Tween {
    *   (-1 or Infinity = forever); yoyo plays every other cycle backwards;
    *   onComplete: a name from the scene's static messages, sent to the entity as
    *   onMessage(name, -1, slot) when the last cycle ends.
+   *   When the last cycle ends, the entity's onTweenEnd(slot) runs on its logic worker (not after
+   *   a cancel or a despawn; once for an xy + paint pair, with the slot returned).
    * @returns {number} slot, or -1
    */
   static to(entityIndex, props, ms, ease, options) {
@@ -218,20 +230,20 @@ export class Tween {
 
     if (wantsXy && isDynamic(ent)) {
       if (!wantsPaint) return -1;
-      return this._start(KIND_PAINT, ent, props, ms, easeId, options);
+      return this._start(KIND_PAINT, ent, props, ms, easeId, options, true);
     }
 
     if (wantsXy && wantsPaint) {
-      // One onComplete for the pair: both end on the same frame.
-      const slotXy = this._start(KIND_XY, ent, props, ms, easeId, options);
-      const slotPaint = this._start(KIND_PAINT, ent, props, ms, easeId, slotXy >= 0 ? withoutDone(options) : options);
+      // One onComplete and one onTweenEnd for the pair, from the slot returned: both end on the same frame.
+      const slotXy = this._start(KIND_XY, ent, props, ms, easeId, options, true);
+      const slotPaint = this._start(KIND_PAINT, ent, props, ms, easeId, slotXy >= 0 ? withoutDone(options) : options, slotXy < 0);
       return slotXy >= 0 ? slotXy : slotPaint;
     }
 
     if (wantsXy) {
-      return this._start(KIND_XY, ent, props, ms, easeId, options);
+      return this._start(KIND_XY, ent, props, ms, easeId, options, true);
     }
-    return this._start(KIND_PAINT, ent, props, ms, easeId, options);
+    return this._start(KIND_PAINT, ent, props, ms, easeId, options, true);
   }
 
   /**
@@ -246,7 +258,7 @@ export class Tween {
       Camera.targetZoom = +zoom;
       return -1;
     }
-    return this._start(KIND_ZOOM, 0, { zoom: +zoom }, ms, easeId, withoutDone(options));
+    return this._start(KIND_ZOOM, 0, { zoom: +zoom }, ms, easeId, withoutDone(options), false);
   }
 
   /**
@@ -311,8 +323,11 @@ export class Tween {
     return -1;
   }
 
-  /** @param {number} easeId resolved by the caller (resolveEaseId), before any claim */
-  static _start(kind, entityIndex, props, ms, easeId, options) {
+  /**
+   * @param {number} easeId resolved by the caller (resolveEaseId), before any claim
+   * @param {boolean} reportEnd this slot tells the entity's onTweenEnd when it ends (FLAG_REPORT_END)
+   */
+  static _start(kind, entityIndex, props, ms, easeId, options, reportEnd) {
     const dur = ms > 0 ? ms : 0;
     const delay = options && options.delay > 0 ? +options.delay : 0;
     if (!(dur > 0) && delay === 0) {
@@ -329,7 +344,7 @@ export class Tween {
     this.duration[slot] = dur > 0 ? dur : 1e-6;
     this.elapsed[slot] = -delay;
     this.repeat[slot] = repeatCount(options);
-    this.flags[slot] = options && options.yoyo ? FLAG_YOYO : 0;
+    this.flags[slot] = (options && options.yoyo ? FLAG_YOYO : 0) | (reportEnd ? FLAG_REPORT_END : 0);
     this.doneMsg[slot] = doneId + 1;
     this.mask[slot] = 0;
     this.from0[slot] = 0;
@@ -493,7 +508,7 @@ export class Tween {
     return n;
   }
 
-  /** A cycle reached t = 1: run again (repeat, yoyo) or finish (free, onComplete). */
+  /** A cycle reached t = 1: run again (repeat, yoyo) or finish (free, onComplete, onTweenEnd). */
   static _cycleEnd(slot, overshoot) {
     const rep = this.repeat[slot];
     if (rep !== 0) {
@@ -502,9 +517,19 @@ export class Tween {
       if (this.flags[slot] & FLAG_YOYO) this._swapEnds(slot);
       return;
     }
+    // Read before the free: from then on another worker may claim the slot and write it.
     const ent = this.entity[slot];
     const done = this.doneMsg[slot];
-    if (this._free(slot) && done !== 0) Messages.sendId(ent, done - 1, -1, slot);
+    const flags = this.flags[slot];
+    if (!this._free(slot)) return; // a cancel or a despawn freed it first: it reports nothing
+    if (done !== 0) Messages.sendId(ent, done - 1, -1, slot);
+    if ((flags & FLAG_REPORT_END) !== 0) this._reportEnd(ent, slot);
+  }
+
+  /** DX-TWEENEND: tween `slot` of entity `ent` ended its last cycle: its type's onTweenEnd, on the entity's worker. */
+  static _reportEnd(ent, slot) {
+    const types = Transform.entityType;
+    if (types && this.endHookByType[types[ent]] === 1) Messages.sendTweenEnd(ent, slot);
   }
 
   /** Yoyo: the next cycle runs from where this one ended. */

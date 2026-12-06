@@ -336,8 +336,8 @@ class Scene {
     this._drawnCam = null;
     /** Game-code errors from workers: key → { phase, className, entityIndex, message, counts: Map<worker, n> }. */
     this._entityErrors = new Map();
-    /** True when a registered type defines onMessage: the inboxes exist. */
-    this._anyMessageListener = false;
+    /** True when a registered type defines onMessage or onTweenEnd (its record rides them): the inboxes exist. */
+    this._needsMessageInboxes = false;
     /** gameObject.emit listeners: name → fn[]. */
     this._eventListeners = new Map();
     this._entityErrorsDismissed = false;
@@ -683,7 +683,7 @@ class Scene {
     const messageNames = this.constructor.messages || [];
     for (const r of this.registeredClasses) {
       const onMessage = definesHook(r.class, GameObject, 'onMessage');
-      if (onMessage) this._anyMessageListener = true;
+      if (onMessage || definesHook(r.class, GameObject, 'onTweenEnd')) this._needsMessageInboxes = true;
       if (onMessage && messageNames.length === 0) {
         console.warn(
           `WeedJS: ${r.class.name} defines onMessage but ${this.constructor.name} declares no static messages, ` +

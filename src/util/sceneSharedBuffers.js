@@ -1350,8 +1350,8 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
   buffers.poolExhaustionData = new SharedArrayBuffer(poolExhaustionBytes(scene.registeredClasses.length));
   bindPoolExhaustion(buffers.poolExhaustionData);
 
-  // Entity messages: only when a registered type defines onMessage.
-  if (scene._anyMessageListener) {
+  // Entity messages: only when a registered type defines onMessage, or onTweenEnd (a tween's end is a record on them).
+  if (scene._needsMessageInboxes) {
     const mb = Messages.createBuffers(scene.numberOfLogicWorkers, config.logic?.maxMessages ?? 4096, totalEntityCount);
     buffers.messageInboxes = mb.inboxes;
     buffers.messageSpawnGen = mb.spawnGen;
