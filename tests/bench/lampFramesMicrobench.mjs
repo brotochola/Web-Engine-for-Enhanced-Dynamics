@@ -10,9 +10,10 @@
  * --path wasm (E-393): the same keyed rows with every column the pass reads in one shared memory, as the render-queue
  * memory holds them (the stamp rows, their u16 light index, DirectionalSprite's and SpriteRenderer's columns, the
  * entities' frames), and the pass as _applyLampFrames runs it: on a tree with E-393's kernel (preRenderWorker.js
- * applyLampFramesWasm, gpuPack.wasm lamp_frames on the sun frames' region), the kernel and the JS for the rows it lists;
- * before, applyKeyedLampFramesInto on the same memory. (--path full and wasm-full, the full stamp rows, went with them:
- * DX-ONEPATH 4b.)
+ * applyLampFramesWasm, gpuPack.wasm lamp_frames on the sun frames' region), the kernel and the JS for the rows it lists
+ * (DX-ONEPATH decision 1: the kernel alone); before, applyKeyedLampFramesInto on the same memory. (--path full and
+ * wasm-full, the full stamp rows, went with them: DX-ONEPATH 4b. --path keyed times a JS pass that left pre-render with
+ * DX-ONEPATH decision 1: a tree before it only.)
  *
  * Calls the shipped functions (preRenderWorker.js exports) with the arguments _applyLampFrames hands them; the checksum
  * is the rows' floats after a fixed warm-up (two versions that write the same frames checksum the same).
@@ -113,6 +114,9 @@ export async function setup({ stamps = 20000, casters = 38000, change = 0.25, se
   await loadWorker('preRenderWorker.js', 'preRenderWorker');
   const mod = await import(pathToFileURL(path.resolve('src/workers/preRenderWorker.js')).href);
   const { applyKeyedLampFramesInto, applyLampFramesWasm, sunFrameTables } = mod;
+  if (mode !== 'wasm' && typeof applyKeyedLampFramesInto !== 'function') {
+    throw new Error('lampFramesMicrobench: this tree has no JS lamp pass (DX-ONEPATH decision 1): --path wasm only');
+  }
   const inMemory = mode === 'wasm';
   const floats = GPU_KEYED_STAMP_FLOATS;
   const slots = casters + 1000;
@@ -202,6 +206,7 @@ export async function setup({ stamps = 20000, casters = 38000, change = 0.25, se
       const ran = applyLampFramesWasm(wasm.b, rows, stamps, lightIdx, lights, LAMPS, invG, tables, proxy, starts, counts,
         wasm.cols, true);
       if (!ran) throw new Error('lampFramesMicrobench: the kernel did not take the call');
+      // (A tree before DX-ONEPATH decision 1 says how many rows it left to the JS; none since.)
       listed += wasm.cols.listed;
       return;
     }
