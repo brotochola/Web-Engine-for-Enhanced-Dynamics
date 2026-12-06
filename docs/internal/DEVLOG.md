@@ -6,6 +6,33 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 6 December 2026 (morning) — The Same Picture Every Frame
+
+**A still lit scene now draws the same light every frame on WebGL.** The crowd's lit capture (`lpcCrowdScene ?lit=1`)
+sometimes failed against itself: the same 9 217 pixels, soft blobs on the grass along a few rows and columns, a little
+lighter or darker. Reading the light back after every frame of one load told the story: about one frame in a hundred
+took a different light, always the same different light, and the next frame was back. Main did it too, at the same
+rate, so it was older than tonight's work.
+
+Every input of the light pass was the same in the odd frames: its uniforms to the last bit, the lights' texture, the
+tiles, the sun's and the lamps' shadow maps, the G-buffer. Drawing the light pass again a moment later gave the normal
+light. What differed was one tap of the sun's shadow map, 17 levels of 255 (a fifth of the sun's shade), along whole
+rows and columns of the floor. The light is drawn at a quarter of the canvas and the sun's map at half, so a floor
+point's place in the map falls exactly on the corner of four texels, and on WebGL the GPU's texture unit chose which
+of the four to read by its own rounding of that place. On the GTX 1650 it chose differently now and then, more often
+when the GPU had other work right behind the light pass. WebGPU never flickered (4 500 frames): its pass works out the
+texel itself, `floor()` of its own float, and reads it.
+
+So WebGL reads the sun's map that way too: the texel the point lies in, then its neighbours whole texels away. 4 500
+frames over three loads, one light. The floor's shade at those corners now always takes the same texel of the four,
+the one WebGPU takes, so a lit WebGL scene's floor shade moves by one map texel (2 px) in places against the last
+release, where the texture unit had rounded the other way. The two backends come closer for it: the crowd's WebGL and
+WebGPU pictures differed in 220 682 pixels, now in 86 411 (the Adobe pieces' lit capture: 93 352 to 56 399). The
+flipped trees and the DX capture scene draw exactly as before on both.
+
+The instrument stays: `tests/bench/frameStabilityProbe.mjs` reads the light and the canvas back after every present
+of a still scene and counts how many different frames it saw.
+
 ## Sunday 6 December 2026 (before dawn) — Seventy Different Characters in One Crowd
 
 **A crowd can now hold as many different characters as the atlas has room for: 70 kinds of `.lpc` character drew
