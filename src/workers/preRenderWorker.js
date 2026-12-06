@@ -91,7 +91,7 @@ import { ySortEnabled, resolveSpritePipeline, PACK_GPU_SPRITES_PRERENDER, SORT_S
 import { Layer } from '../core/layer.js';
 import { createViews as createRenderQueueViews, createRenderQueueCameraViews } from '../render/renderQueueLayout.js';
 import {
-    bindGpuPack, lampFramesWasm, packInstancedRowsWasm, packKeyedAllByRowWasm, packKeyedCastersScanWasm,
+    bindGpuPack, lampFramesWasm, packKeyedAllByRowWasm, packKeyedCastersScanWasm,
     CASTER_WAYS, KEYED_SUN_CONTACT, KEYED_SUN_DEFER, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEETS, KEYED_SUN_SHEET_WORDS,
     KEYED_SUN_SOLID, KEYED_SUN_TABLE, KEYED_SUN_UNIFORM,
 } from '../render/gpuPackClient.js';
@@ -132,9 +132,6 @@ import {
 import { pieceClipBases } from '../render/pieceClipTable.js';
 import { ANIM_CLIP_MAX } from '../render/animRecord.js';
 import {
-    GPU_SPRITE_FLOATS,
-    GPU_CASTER_FLOATS,
-    GPU_CASTER_LIGHT_FLOAT,
     GPU_KEYED_CASTER_FLOATS,
     GPU_KEYED_STAMP_FLOATS,
     GPU_CASTER_WAY_UPDATE_WORDS,
@@ -152,7 +149,6 @@ import {
     writeGpuQueueHeader,
     makePackContext,
 } from '../render/gpuQueueLayout.js';
-import { compactShadowCasterIndices } from '../render/gpuShadowCasters.js';
 import { packSpriteLayer } from '../render/packSpriteLayer.js';
 import { bindLiquidFunRender } from '../render/liquidFunRender.js';
 import { LiquidFun } from '../core/liquidFun.js';
@@ -179,7 +175,7 @@ const AdobeAnimComponent = AdobeAnimComponentImport;
 const LpcAnimComponent = LpcAnimComponentImport;
 const ShadowCaster = ShadowCasterImport;
 
-/** DX-SHADOW3D: the direction tables the scene sent (by sheet id), as _applySunFrames reads them; null when none. */
+/** DX-SHADOW3D: the direction tables the scene sent (by sheet id), as the sun's and lamps' frames read them; null when none. */
 export function sunFrameTables(byId) {
     if (!byId) return null;
     const out = [];
@@ -299,7 +295,7 @@ function sunFrameResolve(t, shift, out) {
 
 /**
  * DX-SHADOW3D: every slot's sun frame into out, in entity order (sunFrameFor each). The frame passes no longer use it:
- * since E-368 they work out their own rows' frames (applySunFramesFor, applyKeyedSunFramesFor); the kernel times it
+ * since E-368 they work out their own rows' frames (applyKeyedSunFramesFor); the kernel times it
  * (sunFramesMicrobench, its slots path). As a method it had stayed in Maglev (3.8 ms a call for 57 633 slots).
  * @returns {void} out[e]: ±(textureId + 1), negative mirrored, 0 for the sprite's own frame
  */
@@ -440,60 +436,6 @@ function sunFrameFor(e, active, mode, casts, sheets, dirs, anims, frames, tables
 }
 
 /**
- * DX-SHADOW3D: a directional sprite's full sun row draws the frame the sun sees (sunFrameFor): its texture, and the flip in
- * its scale's sign. E-368: each row's frame is worked out where it is written (prepareSunFrames ran this call): no pass
- * over every slot before it, no per-entity array between them.
- * E-370: the same pass names each row's entity in its tint float for the lamps' frames (-1 for a row that is not an
- * entity's sprite), the work of _tagCasterEntities, which runs only when this pass does not: the rows are walked once.
- * `scaleX` is the queue's column the pack copied each row's scale from, when no pass has changed a row's scale since (no
- * shadow textures): the flip's sign is read there and the rows are only written, a scale only when the frame flips it the
- * other way. With null the row's scale is read back (applySunFramesReadBack).
- */
-export function applySunFramesFor(rows, sunN, casters, types, entities, active, mode, casts, sheets, dirs, anims, frames,
-    tables, shift, orients, kinds = null, scaleX = null) {
-    if (scaleX === null) {
-        applySunFramesReadBack(rows, sunN, casters, types, entities, active, mode, casts, sheets, dirs, anims, frames, tables,
-            shift, orients, kinds);
-        return;
-    }
-    for (let k = 0; k < sunN; k++) {
-        const row = casters[k];
-        const at = k * GPU_CASTER_FLOATS;
-        if (types[row] !== 0) {
-            rows[at + GPU_ROW_TINT] = -1;
-            continue;
-        }
-        const e = entities[row];
-        rows[at + GPU_ROW_TINT] = e;
-        const v = sunFrameFor(e, active, mode, casts, sheets, dirs, anims, frames, tables, shift, orients, kinds);
-        if (v === 0) continue;
-        rows[at + GPU_ROW_TEXTURE] = (v < 0 ? -v : v) - 1 + SUN_FRAME_TURN[0];
-        const sx = scaleX[row];
-        if ((v < 0) !== (sx < 0)) rows[at + GPU_ROW_SCALE_X] = -sx;
-    }
-}
-
-/** E-370: applySunFramesFor after a pass that changed the rows' scales (shadow textures): the flips read from the rows. */
-function applySunFramesReadBack(rows, sunN, casters, types, entities, active, mode, casts, sheets, dirs, anims, frames,
-    tables, shift, orients, kinds) {
-    for (let k = 0; k < sunN; k++) {
-        const row = casters[k];
-        const at = k * GPU_CASTER_FLOATS;
-        if (types[row] !== 0) {
-            rows[at + GPU_ROW_TINT] = -1;
-            continue;
-        }
-        const e = entities[row];
-        rows[at + GPU_ROW_TINT] = e;
-        const v = sunFrameFor(e, active, mode, casts, sheets, dirs, anims, frames, tables, shift, orients, kinds);
-        if (v === 0) continue;
-        rows[at + GPU_ROW_TEXTURE] = (v < 0 ? -v : v) - 1 + SUN_FRAME_TURN[0];
-        const sx = rows[at + GPU_ROW_SCALE_X];
-        if ((v < 0) !== (sx < 0)) rows[at + GPU_ROW_SCALE_X] = -sx;
-    }
-}
-
-/**
  * DX-SHADOW3D (plan §17.2): the keyed caster rows' sun frames. The kernel wrote a keyed row for each queue row it found
  * casting (type 3 left out, a shadow height above 0), in queue order, with 0 in its fourth float; this walks the queue the
  * same way and writes there the entity's sun frame (sunFrameFor, worked out here: E-368; prepareSunFrames ran).
@@ -526,41 +468,6 @@ export function applyListedSunFramesFor(rows, list, listed, active, mode, casts,
 }
 
 /**
- * E-394: the full sun rows the framed pack left to the JS, `listed` pairs in `list` (output row, entity): each gets
- * sunFrameFor's frame, its texture and its scale's flip, as applySunFramesFor gives them (the pack left the row's scale
- * the queue's; prepareSunFrames ran this call). The pack wrote every row's entity.
- */
-export function applyListedFullSunFramesFor(rows, list, listed, active, mode, casts, sheets, dirs, anims, frames, tables,
-    shift, orients, kinds) {
-    for (let m = 0; m < listed; m++) {
-        const v = sunFrameFor(list[2 * m + 1], active, mode, casts, sheets, dirs, anims, frames, tables, shift, orients, kinds);
-        if (v === 0) continue;
-        const at = list[2 * m] * GPU_CASTER_FLOATS;
-        rows[at + GPU_ROW_TEXTURE] = (v < 0 ? -v : v) - 1 + SUN_FRAME_TURN[0];
-        const sx = rows[at + GPU_ROW_SCALE_X];
-        if ((v < 0) !== (sx < 0)) rows[at + GPU_ROW_SCALE_X] = -sx;
-    }
-}
-
-/**
- * E-394: the full sun rows' frames after the framed pack (gpuPackClient.js packInstancedRowsWasm with `sun`, the columns
- * _keyedSunFrames binds): the rows it listed (applyListedFullSunFramesFor), or, when it wrote no frame or listed past its
- * list, every row (applySunFramesFor with the queue's scales `scaleX`, which writes again, the same, what the pack
- * wrote). prepareSunFrames ran this call.
- */
-export function finishFullSunFrames(rows, sunN, sun, region, casters, types, entities, tables, shift, scaleX) {
-    if (sun.framed && sun.listed <= region.listCap) {
-        if (sun.listed > 0) {
-            applyListedFullSunFramesFor(rows, region.list, sun.listed, sun.active, sun.mode, sun.casts, sun.sheets, sun.dirs,
-                sun.anims, sun.frames, tables, shift, sun.orients, sun.kinds);
-        }
-        return;
-    }
-    applySunFramesFor(rows, sunN, casters, types, entities, sun.active, sun.mode, sun.casts, sun.sheets, sun.dirs, sun.anims,
-        sun.frames, tables, shift, sun.orients, sun.kinds, scaleX);
-}
-
-/**
  * E-372: the sun frames' tables where pack_casters_keyed_scan reads them (`sun`, gpuPackClient.js keyedSunViews), after
  * prepareSunFrames: by sheet id a descriptor (KEYED_SUN_SHEET) and, in the pool, the table's frames by absolute direction
  * (frameAt, which a fixed card reads at its front) and a uniform table's for this turn (frameOf). Written again, every
@@ -583,8 +490,8 @@ export function syncKeyedSunTables(sun, tables) {
     sun.frameShift.fill(-2);
     let at = 0;
     const n = tables.length < KEYED_SUN_SHEETS ? tables.length : KEYED_SUN_SHEETS;
-    // DX-ONEPATH item 4: first, each table's fixed-card axis codes by direction (a word a direction, computeCasterCodes'
-    // from the table's angles), which the keyed scan's caster records read (gpuPack.c caster_way).
+    // DX-ONEPATH item 4: first, each table's fixed-card axis codes by direction (a word a direction, from the table's
+    // angles), which the keyed scan's caster records read (gpuPack.c caster_way).
     for (let sheet = 0; sheet < n; sheet++) {
         const t = tables[sheet];
         if (t === undefined || !(t.count > 0) || at + t.count > pool.length) continue;
@@ -675,7 +582,7 @@ function keyedSunTablesMoved(sun, tables) {
  * with height maps; a render always has directions).
  * @param {Uint8Array|null} sheets SpriteRenderer.spritesheetId
  * @param {Array|null} tables the direction tables by sheet id (sunFrameTables), whose `solid` says it
- * @param {Float32Array|null} baseRadius ShadowCaster.baseRadius: a base corrected rides in the full rows too
+ * @param {Float32Array|null} baseRadius ShadowCaster.baseRadius: a base corrected is a caster's own way too
  */
 function casterKindsInUse(active, sunKind, lampKind, orient, opacity, n, sheets, tables, baseRadius) {
     for (let e = 0; e < n; e++) {
@@ -701,39 +608,6 @@ export function casterFramesInUse(active, textureId) {
     const n = active.length < textureId.length ? active.length : textureId.length;
     for (let e = 0; e < n; e++) if (active[e] === 1 && textureId[e] !== 0) return true;
     return false;
-}
-
-/**
- * DX-CASTER: each caster's code in entity order (casterKindsInUse's columns), 0 for every other slot. A fixed card's
- * axis (its facing turned a quarter, (sin f, -cos f) on the floor) in 64 steps from bit 15. N-209: f is the angle of the
- * direction drawn (its sheet's table at directionIndex), so the card lies along the picture (a fence at facing 15 is drawn
- * with its 11.25 degree frame, and its silhouette stood 5.6 degrees off it); the facing only without a table.
- * @param {Array|null} tables the direction tables by sheet id (sunFrameTables)
- * @param {Uint8Array|null} sheets SpriteRenderer.spritesheetId
- * @param {Uint8Array|null} dirs DirectionalSprite.directionIndex
- */
-export function computeCasterCodes(out, active, sunKind, lampKind, orient, opacity, dsActive, facing, n, tables = null,
-    sheets = null, dirs = null) {
-    for (let e = 0; e < n; e++) {
-        let v = 0;
-        if (active[e] === 1) {
-            const o = opacity[e];
-            const a = o >= 1 ? 255 : o <= 0 ? 0 : Math.round(o * 255);
-            v = (sunKind[e] & 7) | ((lampKind[e] & 7) << 3) | ((orient[e] & 1) << 6) | (a << 7);
-            if (orient[e] === 1) {
-                let f = Math.PI / 2;
-                if (dsActive !== null && dsActive[e] === 1) {
-                    const t = tables !== null && sheets !== null ? tables[sheets[e]] : undefined;
-                    const d = dirs !== null ? dirs[e] : 255;
-                    f = t !== undefined && d < t.count ? t.angles[d] : facing[e];
-                }
-                let q = (f - Math.PI / 2) / (2 * Math.PI);
-                q -= Math.floor(q);
-                v |= (Math.round(q * 64) & 63) << 15;
-            }
-        }
-        if (out[e] !== v) out[e] = v;
-    }
 }
 
 /**
@@ -842,100 +716,6 @@ function frameFacing(e, t, d, anims, frames) {
 }
 
 /**
- * DX-SHADOW3D: each full stamp row of a directional caster drawn with the frame its lamp sees: the direction the logic
- * worker drew turned by the angle from the camera's view to the lamp's (along the shadow, from the lamp to the caster, on
- * the floor). The row's entity is in its tint float (pre-render wrote it into the sun row the kernel copied).
- * E-372: the lamp's place read once a run of its rows (the stamp lists come by light); a uniform table's turn from the
- * ray's quarter and the borders it has passed (lampTurnGeometry), no arctangent, no division, the same direction as
- * lampFrameFor's (which still takes the rays near a border, the other tables and the casters with no direction); the scale
- * written only when the flip changes its sign. E-370: a row whose caster is its own lamp's entity is dropped in the same
- * pass (dropOwnStampsInto's work, which runs alone only when this pass does not): the rows are walked once.
- * E-393: from row `begin` (the rows before it the kernel's: applyLampFramesWasm).
- */
-export function applyLampFramesInto(rows, stampN, lightIdx, lights, invG, tables, proxy, starts, counts, frames, dsActive, dsMode,
-    dirs, anims, sheets, orients, kinds = null, begin = 0) {
-    prepareLampFrames(tables, proxy, starts, counts);
-    const entities = dsActive.length;
-    let li = -1;
-    let L = null;
-    let lid = -1;
-    let lx = 0;
-    let ly = 0;
-    for (let k = begin; k < stampN; k++) {
-        const at = k * GPU_CASTER_FLOATS;
-        const i = lightIdx[k];
-        if (i !== li) {
-            li = i;
-            L = lights[i];
-            if (L) {
-                lid = L.id;
-                lx = L.x;
-                ly = L.y;
-            }
-        }
-        const e = rows[at + GPU_ROW_TINT] | 0;
-        if (L && e === lid) rows[at + GPU_SPRITE_FLOATS] = 0;
-        if (e < 0 || e >= entities || dsActive[e] !== 1 || dsMode[e] !== 1) continue;
-        const t = tables[sheets[e]];
-        if (t === undefined) continue;
-        // N-197, N-203: a card takes the frame its lamp sees (a fixed card its front); columns, the frame the camera sees
-        // (the row copied the sun's, which holds the sun's frame when the sun takes the card).
-        const card = castsCard(t, kinds, e, true);
-        const fixed = orients !== null && orients[e] === 1;
-        let v = 0;
-        if (card && !fixed) {
-            if (!L) continue;
-            const dx = rows[at] - lx;
-            const dy = (rows[at + 1] - ly) * invG;
-            const quarter = t.lampQuarter;
-            const cur = dirs[e];
-            let d = -1;
-            if (quarter > 0 && cur < t.count) {
-                // (-dy, -dx) turned on by half a step: its quarter from the signs, its sector in the quarter from the
-                // borders it has passed, kept when both of that sector's borders are farther than the margin.
-                const geo = t.lampGeo;
-                const c = geo[0];
-                const s = geo[1];
-                const X = dx * s - dy * c;
-                const Y = -(dx * c + dy * s);
-                const below = (Y < 0) & 1;
-                const quad = (below << 1) | (((X < 0) & 1) ^ below);
-                const qc = QUARTER_C[quad];
-                const qs = QUARTER_S[quad];
-                const u = qc * X + qs * Y;
-                const w = qc * Y - qs * X;
-                const len = Math.abs(u) + Math.abs(w);
-                let j = 0;
-                for (let b = 4; b <= 2 * quarter; b += 2) j += (geo[b] * w - geo[b + 1] * u >= 0) & 1;
-                const lo = 2 + 2 * j;
-                const margin = LAMP_TURN_MARGIN * len;
-                if (len > LAMP_TURN_MIN && geo[lo] * w - geo[lo + 1] * u > margin
-                    && geo[lo + 3] * u - geo[lo + 2] * w > margin) {
-                    d = cur + quad * quarter + j;
-                    if (d >= t.count) d -= t.count;
-                }
-            }
-            if (d >= 0) {
-                const g = anims[e];
-                let f = frames !== null ? frames[e] | 0 : 0;
-                if (f < 0 || f >= t.maxFrames) f = 0;
-                v = t.frameAt[(d * t.groups + (g < t.groups ? g : 0)) * t.maxFrames + f];
-            } else {
-                LAMP_RAY[0] = dx;
-                LAMP_RAY[1] = dy;
-                v = lampFrameFor(e, t, dirs, anims, frames);
-            }
-        } else {
-            v = frameFacing(e, t, card ? t.front : dirs[e], anims, frames);
-        }
-        if (v === 0) continue;
-        rows[at + GPU_ROW_TEXTURE] = (v < 0 ? -v : v) - 1;
-        const sx = rows[at + GPU_ROW_SCALE_X];
-        if ((v < 0) !== (sx < 0)) rows[at + GPU_ROW_SCALE_X] = -sx;
-    }
-}
-
-/**
  * DX-SHADOW3D: keyed stamp rows (GPU_KEYED_STAMP_FLOATS: x, y, key, frame, shadowH, offX, offY, the light): a row whose
  * key, its entity, is its own light's entity casts nothing for it.
  */
@@ -948,10 +728,14 @@ function dropOwnKeyedStampsInto(rows, stampN, lightIdx, lights) {
 }
 
 /**
- * DX-SHADOW3D: applyLampFramesInto for keyed stamp rows: the frame float, ±(textureId + 1), negative mirrored. E-372: the
- * lamp's place once a run of its rows, a uniform table's turn from the borders (applyLampFramesInto's copy). E-370: and
- * a row whose key is its own lamp's entity dropped in the same pass (dropOwnKeyedStampsInto's work). E-393: from row
- * `begin` (the rows before it the kernel's: applyLampFramesWasm).
+ * DX-SHADOW3D: each keyed stamp row of a directional caster drawn with the frame its lamp sees, in its frame float
+ * (±(textureId + 1), negative mirrored): the direction the logic worker drew turned by the angle from the camera's view
+ * to the lamp's (along the shadow, from the lamp to the caster, on the floor). E-372: the lamp's place read once a run of
+ * its rows (the stamp lists come by light); a uniform table's turn from the ray's quarter and the borders it has passed
+ * (lampTurnGeometry), no arctangent, no division, the same direction as lampFrameFor's (which still takes the rays near a
+ * border, the other tables and the casters with no direction). E-370: a row whose key is its own lamp's entity is
+ * dropped in the same pass (dropOwnKeyedStampsInto's work): the rows are walked once. E-393: from row `begin` (the rows
+ * before it the kernel's: applyLampFramesWasm).
  */
 export function applyKeyedLampFramesInto(rows, stampN, lightIdx, lights, invG, tables, proxy, starts, counts, frames, dsActive,
     dsMode, dirs, anims, sheets, orients, kinds = null, begin = 0) {
@@ -1034,51 +818,39 @@ export function applyKeyedLampFramesInto(rows, stampN, lightIdx, lights, invG, t
 }
 
 /**
- * E-393: the stamp rows' lamp frames through the kernel (gpuPackClient.js lampFramesWasm, gpuPack.c lamp_frames: the
- * frames it can tell and the drops of each lamp's own entity, as applyKeyedLampFramesInto and applyLampFramesInto write
- * them), then the rows it listed in JS (applyListedKeyedLampFramesFor, applyListedLampFramesFor) and, when its list ran
- * out, the JS pass from the first row it could not list. The tables' slots and frames first (prepareLampFrames, as the JS
+ * E-393: the keyed stamp rows' lamp frames through the kernel (gpuPackClient.js lampFramesWasm, gpuPack.c lamp_frames:
+ * the frames it can tell and the drops of each lamp's own entity, as applyKeyedLampFramesInto writes them), then the rows
+ * it listed in JS (applyListedKeyedLampFramesFor) and, when its list ran out, the JS pass from the first row it could not
+ * list. The tables' slots and frames first (prepareLampFrames, as the JS
  * passes build them), brought into the sun frames' region (syncKeyedSunTables: a copy only when they moved).
  * @param {object|null} b the pack kernel (bindGpuPack)
  * @param {Array} lights the stamp's lights, the first `lightCount` the ones its rows name
  * @param {object} cols the columns (lampFramesWasm's), and `listed` after the call
- * @param {boolean} keyed keyed stamp rows (else full)
  * @returns {boolean} whether it ran: false, nothing written (the JS pass writes every row)
  */
 export function applyLampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, invG, tables, proxy, starts, counts,
-    cols, keyed) {
+    cols) {
     const region = b ? b.keyedSun : null;
     if (!region || !b.lampFrames) return false;
     prepareLampFrames(tables, proxy, starts, counts);
     syncKeyedSunTables(region, tables);
-    const done = lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, invG, cols, keyed);
+    const done = lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, invG, cols, true);
     if (done < 0) return false;
     const listed = cols.listed;
-    if (keyed) {
-        if (listed > 0) {
-            applyListedKeyedLampFramesFor(rows, region.list, listed, lightIdx, lights, invG, tables, cols.frames, cols.active,
-                cols.mode, cols.dirs, cols.anims, cols.sheets, cols.orients, cols.kinds);
-        }
-        if (done < stampN) {
-            applyKeyedLampFramesInto(rows, stampN, lightIdx, lights, invG, tables, proxy, starts, counts, cols.frames,
-                cols.active, cols.mode, cols.dirs, cols.anims, cols.sheets, cols.orients, cols.kinds, done);
-        }
-        return true;
-    }
     if (listed > 0) {
-        applyListedLampFramesFor(rows, region.list, listed, lightIdx, lights, invG, tables, cols.frames, cols.active,
+        applyListedKeyedLampFramesFor(rows, region.list, listed, lightIdx, lights, invG, tables, cols.frames, cols.active,
             cols.mode, cols.dirs, cols.anims, cols.sheets, cols.orients, cols.kinds);
     }
     if (done < stampN) {
-        applyLampFramesInto(rows, stampN, lightIdx, lights, invG, tables, proxy, starts, counts, cols.frames, cols.active,
-            cols.mode, cols.dirs, cols.anims, cols.sheets, cols.orients, cols.kinds, done);
+        applyKeyedLampFramesInto(rows, stampN, lightIdx, lights, invG, tables, proxy, starts, counts, cols.frames,
+            cols.active, cols.mode, cols.dirs, cols.anims, cols.sheets, cols.orients, cols.kinds, done);
     }
     return true;
 }
 
 /**
  * E-393: the frame its lamp sees of directional caster e, a card that is not fixed, for the ray in LAMP_RAY (dx, dy on
- * the floor), as applyLampFramesInto works it out: a uniform table's turn from the ray's quarter and the borders it has
+ * the floor), as applyKeyedLampFramesInto works it out: a uniform table's turn from the ray's quarter and the borders it has
  * passed (lampTurnGeometry), or lampFrameFor's (a ray near a border, another table, no direction drawn).
  */
 function lampTurnFrame(e, t, dirs, anims, frames) {
@@ -1149,48 +921,6 @@ export function applyListedKeyedLampFramesFor(rows, list, listed, lightIdx, ligh
     }
 }
 
-/**
- * E-393: the full stamp rows lamp_frames left to the JS (`listed` rows in `list`, a row a word), each as
- * applyLampFramesInto writes it: dropped when its caster is its lamp's entity, its texture and its scale's flip.
- */
-export function applyListedLampFramesFor(rows, list, listed, lightIdx, lights, invG, tables, frames, dsActive, dsMode, dirs,
-    anims, sheets, orients, kinds) {
-    const entities = dsActive.length;
-    for (let m = 0; m < listed; m++) {
-        const k = list[m];
-        const at = k * GPU_CASTER_FLOATS;
-        const L = lights[lightIdx[k]];
-        const e = rows[at + GPU_ROW_TINT] | 0;
-        if (L && e === L.id) rows[at + GPU_SPRITE_FLOATS] = 0;
-        if (e < 0 || e >= entities || dsActive[e] !== 1 || dsMode[e] !== 1) continue;
-        const t = tables[sheets[e]];
-        if (t === undefined) continue;
-        const card = castsCard(t, kinds, e, true);
-        let v = 0;
-        if (card && !(orients !== null && orients[e] === 1)) {
-            if (!L) continue;
-            LAMP_RAY[0] = rows[at] - L.x;
-            LAMP_RAY[1] = (rows[at + 1] - L.y) * invG;
-            v = lampTurnFrame(e, t, dirs, anims, frames);
-        } else {
-            v = frameFacing(e, t, card ? t.front : dirs[e], anims, frames);
-        }
-        if (v === 0) continue;
-        rows[at + GPU_ROW_TEXTURE] = (v < 0 ? -v : v) - 1;
-        const sx = rows[at + GPU_ROW_SCALE_X];
-        if ((v < 0) !== (sx < 0)) rows[at + GPU_ROW_SCALE_X] = -sx;
-    }
-}
-
-/** DX-SHADOW3D: a full stamp row whose caster (its tint float) is its own light's entity casts nothing for it. */
-function dropOwnStampsInto(rows, stampN, lightIdx, lights) {
-    for (let k = 0; k < stampN; k++) {
-        const at = k * GPU_CASTER_FLOATS;
-        const L = lights[lightIdx[k]];
-        if (L && (rows[at + GPU_ROW_TINT] | 0) === L.id) rows[at + GPU_SPRITE_FLOATS] = 0;
-    }
-}
-
 /** A table that is not uniform (or a sprite with no direction yet): the facing turned by the sun, nearest direction. */
 /** The direction a light turned by turn[0] from the camera sees (turn: a table's or LAMP_TURN, a double not passed). */
 function sunFrameDirection(t, e, turn) {
@@ -1220,18 +950,6 @@ const EMPTY_U32 = new Uint32Array(0);
 const EMPTY_I32 = new Int32Array(0);
 const EMPTY_F64 = new Float64Array(0);
 const EMPTY_I16 = new Int16Array(0);
-// A caster row's terms DX-SHADOWTEX changes, by float: the sprite row of wasm/gpuPack.c sprite_row.
-const GPU_ROW_SCALE_X = 2;
-// DX-CASTER: a full caster row's depth float carries its caster code (the shadow programs read no depth).
-const GPU_ROW_DEPTH = 8;
-// A full caster row's tint float carries its entity for the lamps' frames (the shadow programs read no tint).
-const GPU_ROW_TINT = 9;
-const GPU_ROW_ANCHOR_X = 4;
-const GPU_ROW_TEXTURE = 10;
-// DX-CASTER: a full caster row's tile terms (inverse period x, y; offset u, v): a caster that does not repeat its texture
-// has them 0, and its offset u carries its corrected base (ShadowCaster.baseRadius).
-const GPU_ROW_TILE_INV = 11;
-const GPU_ROW_TILE_OFF = 13;
 
 /**
  * E-07. Kinds of animation-row source, as numeric tags.
@@ -1570,10 +1288,9 @@ class PreRenderWorker extends AbstractWorker {
             frames: null,
             listed: 0,
         };
-        // DX-CASTER (F9): whether casters ask for their own way (rescanned every 30 frames), and each one's code.
+        // DX-CASTER (F9): whether casters ask for their own way (rescanned every 30 frames).
         this._casterKindsOn = false;
         this._casterScanTick = 0;
-        this._casterCode = new Int32Array(0);
         /**
          * DX-ONEPATH item 4: the keyed caster scan's records by key (packKeyedCastersScanWasm's `ways`: ShadowCaster's,
          * DirectionalSprite's and SpriteRenderer's columns, the sun frames' sheet table, the scan's frame number and the
@@ -1593,9 +1310,8 @@ class PreRenderWorker extends AbstractWorker {
         this._casterWaysFrame = 0;
         this._gpuSunWays = 0;
         this._casterWaysWarned = false;
-        // DX-ONEPATH item 4: whether a frame whose piece roots stayed on the GPU while its sun rows went full (last frame's
-        // shadows stand) was said.
-        this._rootsShadowsHeldWarned = false;
+        // DX-ONEPATH 4b: whether a frame whose keyed caster scan declined (last frame's shadows stand) was said.
+        this._keyedScanDeclinedWarned = false;
         // DX-FACES: decoration rows carry their face in the tile offsets, this frame (the faces-in-use word, once a
         // decoration got a normal), in a lit scene (_facesWatch).
         this._faces = false;
@@ -1630,7 +1346,6 @@ class PreRenderWorker extends AbstractWorker {
         this._keyedSeenBehind = false;
         this._keyedMarks = new Uint8Array(2).fill(1);
         this._keyedChangeFrame = 0;
-        this._emitSkippedStatics = false;
         /**
          * DX-GPUANIM phase 6: the registry's piece clips (pieceClipTable.js pieceClipBases, as Pixi's clip table counts them,
          * at most a record's), set with the emit's asset tables; piece roots go as one row while Pixi's PIECES says the same.
@@ -1791,8 +1506,6 @@ class PreRenderWorker extends AbstractWorker {
         this._emitRefusedWarned = false;
         // _collectRefused said its reason.
         this._collectRefusedWarned = false;
-        // _packRows said a call was refused.
-        this._packRefusedWarned = false;
         // Per-frame cached camera bounds (avoids redundant calculateCameraBounds calls)
         this._frameCameraBoundsValid = false;
 
@@ -2319,7 +2032,6 @@ class PreRenderWorker extends AbstractWorker {
                 this._gpuIdxEntity = painterWasm ? painterSlotList(painterWasm, 'entity', maxItems) : new Uint32Array(maxItems);
                 this._gpuIdxGlow = painterWasm ? painterSlotList(painterWasm, 'glow', maxItems) : new Uint32Array(maxItems);
                 this._gpuPackCtx = {};
-                this._gpuCasterIdx = new Uint32Array(Math.max(1, caps.maxSun | 0, maxItems));
                 this._gpuStampTmp = new Uint32Array(Math.max(1, caps.maxStamp | 0, maxItems));
                 this._gpuStampDist = new Float32Array(Math.max(1, caps.maxStamp | 0, maxItems));
                 this._gpuStampOrder = new Uint32Array(Math.max(1, caps.maxStamp | 0, maxItems));
@@ -4331,11 +4043,9 @@ class PreRenderWorker extends AbstractWorker {
             // E-312 step 2: an unmarked row's tint and anchor stay unwritten when nothing reads them (its alpha and scale
             // go every frame: the keyed casters and the opaque pass read them by queue row, preRenderEmit.c sprite_row): Pixi draws keyed (from its
             // texture; a frame it cannot draw keyed it keeps, never split), sends texture-only rows as texture updates, and
-            // packs the sprites itself; the sun's casters, if any, went keyed last frame and still may.
+            // packs the sprites itself. DX-ONEPATH 4b: the sun's casters are keyed rows or none, which read neither.
             keySkip = keySince > 0 && this._keyedTexUpdates
-                && this._packGpuSpritesOn !== PACK_GPU_SPRITES_PRERENDER
-                && (!this.shadowsEnabled || !this.gpuQueueCaps || !(this.gpuQueueCaps.maxSun > 0)
-                    || (this._gpuSunKeyed && this._keyedCastersLive()));
+                && this._packGpuSpritesOn !== PACK_GPU_SPRITES_PRERENDER;
             // A buffer that skipped some holds every row's statics again only after a full emit that skips none.
             if (!keySkip && this._keyedComplete[this._queueBuf] === 0) persistBuf = -1;
             setEmitKeyFrames(this._emitWasm, keyFrame, keySince, keySkip);
@@ -4344,8 +4054,6 @@ class PreRenderWorker extends AbstractWorker {
         // E-557: what this frame's persist walk need not read or write (_persistKeyedHit keeps it).
         const keyFlags = keyHeader === null ? 0
             : (this._keyedHits >= 3 && this._keyedHitFrame === this._emitWasm.keyFrame - 1 ? EMIT_SEEN : 0) | (this._keyedMarks[this._queueBuf] !== 0 || this._keyedChangeFrame > keySince ? EMIT_MARKS : 0);
-        // The entities queue's alone (_packGpuSun reads it): a custom layer's emit, after it and never K_SKIP, left it false.
-        if (source.persist) this._emitSkippedStatics = keySkip;
         if (!this._writeEmitTable(source, this._resolveBuiltinTextureId('_bulletTrail'))) {
             return this._emitRefused('a column it reads is outside the render-queue memory');
         }
@@ -5044,12 +4752,9 @@ class PreRenderWorker extends AbstractWorker {
         this._gpuSunScanXY = false;
         const caps = this.gpuQueueCaps;
         if (!this.shadowsEnabled || !caps || !(caps.maxSun > 0)) return 0;
-        const opts = this._gpuPackOpts;
-        const typeArr = q.type || this.renderQueueType;
         const count = q.count | 0;
         this._gpuSunWays = 0;
-        // DX-CASTER: now and then, whether any caster asks for its own way: the keyed rows' records (DX-ONEPATH item 4),
-        // the full rows' codes and frames.
+        // DX-CASTER: now and then, whether any caster asks for its own way: the keyed rows' records (DX-ONEPATH item 4).
         if (--this._casterScanTick <= 0) {
             this._casterScanTick = 30;
             this._casterKindsOn = !!ShadowCaster.sunKind && casterKindsInUse(
@@ -5066,9 +4771,10 @@ class PreRenderWorker extends AbstractWorker {
         // scene's frame waits (ONE_PATH_REVIEW.md, 4b's premise).
         if (!this._keyedCastersLive()) return 0;
         // E-191 step 2: a pose, a key and the shadow terms a caster, for the casters the kernel finds in the queue
-        // (E-192); -1 when a caster has no entity key (its statics are not in Pixi's texture), and the frame lists
-        // the casters and packs the full rows. DX-SHADOW3D (plan §17.2): a DirectionalSprite's row carries the frame
-        // the sun sees (its fourth float); E-372: the kernel writes it with the row, and the JS the rows it leaves.
+        // (E-192); -1 when a caster has no entity key or the kernel cannot read a column (DX-ONEPATH 4b: the full rows
+        // that took those frames are gone; _packGpuShadows keeps last frame's shadows). DX-SHADOW3D (plan §17.2): a
+        // DirectionalSprite's row carries the frame the sun sees (its fourth float); E-372: the kernel writes it with the
+        // row, and the JS the rows it leaves.
         // E-331: with the stamp kernel, the scan also writes the casters' x, y and bounds where the stamp's grid takes them.
         const sun = this._keyedSunFrames(q);
         const scan = this._stampScan !== null && caps.maxSun <= this._stampScan.maxSun ? this._stampScan : null;
@@ -5089,43 +4795,7 @@ class PreRenderWorker extends AbstractWorker {
             if (sun !== null && keyedN > 0) this._finishKeyedSunFrames(q, dst.sun, keyedN, count, sun);
             return keyedN;
         }
-        let sunN = compactShadowCasterIndices(q.shadowH, typeArr, count, this._gpuCasterIdx);
-        if (sunN > caps.maxSun) sunN = caps.maxSun;
-        if (sunN > 0) {
-            this._resetGpuPackOpts(opts);
-            opts.indices = this._gpuCasterIdx;
-            opts.indexCount = sunN;
-            opts.sortKey = null;
-            const sctx = makePackContext(q, opts, caps.maxSun, this._gpuPackCtx);
-            // E-394: the pack writes the rows' sun frames and entities itself (the frames' tables brought to this turn in
-            // its region) when no shadow texture changes the rows after it and the queue's scales are there.
-            const sun = sctx && !this._shadowFramesOn && q.scaleX ? this._keyedSunFrames(q) : null;
-            if (sun !== null) {
-                sun.framed = false;
-                sun.listed = 0;
-            }
-            sunN = sctx
-                ? this._packRows(q, sctx, dst.sun, dst.sunU32, GPU_CASTER_FLOATS, caps.maxSun, true, sun)
-                : 0;
-            if (this._shadowFramesOn && sunN > 0) this._applyShadowTextures(q, dst.sun, sunN);
-            // E-370: the sun's frames write the rows' entities in the same pass; without it, _tagCasterEntities below.
-            let tagged = false;
-            if (sun !== null) {
-                tagged = sunN > 0;
-                if (tagged) {
-                    const region = this._gpuPackWasm ? this._gpuPackWasm.keyedSun : null;
-                    finishFullSunFrames(dst.sun, sunN, sun, region, this._gpuCasterIdx, this._renderableType, this._renderableIndex,
-                        this._sunFrameTables, this._sunShift, q.scaleX);
-                }
-            } else {
-                tagged = sunN > 0 && this._sunFrameTables !== null && !!DirectionalSprite.active
-                    && this._applySunFrames(q, dst.sun, sunN);
-            }
-            if (this._casterKindsOn && sunN > 0) this._tagCasterRows(q, dst.sun, sunN);
-            // The rows' entities: the lamps' frames and their own entities' stamps read them.
-            if (sunN > 0 && !tagged) this._tagCasterEntities(q, dst.sun, sunN);
-        }
-        return sunN;
+        return -1;
     }
 
     /**
@@ -5139,47 +4809,15 @@ class PreRenderWorker extends AbstractWorker {
             + 'render-queue memory): kinds, opacity, own frames and bases are not drawn. This is an engine bug, report it.');
     }
 
-    /** DX-ONEPATH item 4: piece roots on the GPU, the sun rows full (a caster without an entity key): said once. */
-    _rootsShadowsHeld() {
-        if (this._rootsShadowsHeldWarned) return;
-        this._rootsShadowsHeldWarned = true;
-        console.error('[PRE_RENDER] The sun\'s caster rows went full (a caster without an entity key) in a frame whose '
-            + 'piece characters cast on the GPU: their shadows stay as they were. This is an engine bug, report it.');
-    }
-
     /**
-     * DX-SHADOWTEX. A caster row is its sprite's row and its shadow terms; a ShadowCaster with a texture of its own
-     * changes the row's frame, scale and anchor here, once, and the stamp copies the row for every light. A pass of its
-     * own, so a scene without shadow textures never reaches it. Queue rows are the collector's, one to one, except when
-     * Adobe roots expanded in the frame: those frames keep the sprites' shadows.
+     * DX-ONEPATH 4b: a keyed caster scan that declined (a caster without an entity key, which the emit cannot make: only
+     * sprite rows and piece roots cast, keyed by their entity; or a column outside the render-queue memory): said once.
      */
-    _applyShadowTextures(q, rows, sunN) {
-        if ((q.count | 0) !== this._collectedRows) return;
-        const casters = this._gpuCasterIdx;
-        const types = this._renderableType;
-        const entities = this._renderableIndex;
-        const textureId = ShadowCaster.textureId;
-        const scaleX = ShadowCaster.textureScaleX;
-        const scaleY = ShadowCaster.textureScaleY;
-        const anchorX = ShadowCaster.textureAnchorX;
-        const anchorY = ShadowCaster.textureAnchorY;
-        for (let k = 0; k < sunN; k++) {
-            const row = casters[k];
-            if (types[row] !== 0) continue;
-            const e = entities[row];
-            const id = textureId[e];
-            if (id === 0) continue;
-            const at = k * GPU_CASTER_FLOATS;
-            const sx = scaleX[e];
-            const sy = scaleY[e];
-            if (sx !== 0) rows[at + GPU_ROW_SCALE_X] = rows[at + GPU_ROW_SCALE_X] < 0 ? -sx : sx;
-            if (sy !== 0) rows[at + GPU_ROW_SCALE_X + 1] = rows[at + GPU_ROW_SCALE_X + 1] < 0 ? -sy : sy;
-            const ax = anchorX[e];
-            const ay = anchorY[e];
-            if (ax === ax) rows[at + GPU_ROW_ANCHOR_X] = ax;
-            if (ay === ay) rows[at + GPU_ROW_ANCHOR_X + 1] = ay;
-            rows[at + GPU_ROW_TEXTURE] = id - 1;
-        }
+    _keyedScanDeclined() {
+        if (this._keyedScanDeclinedWarned) return;
+        this._keyedScanDeclinedWarned = true;
+        console.error('[PRE_RENDER] The keyed caster scan declined a frame (a caster without an entity key, or a column '
+            + 'outside the render-queue memory): its shadows stay as they were. This is an engine bug, report it.');
     }
 
     /**
@@ -5201,25 +4839,10 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * DX-SHADOW3D: each full sun row's entity in its tint float, for the lamps' frames (applyLampFramesInto). E-370: when
-     * the sun's frames do not run (applySunFramesFor writes them as it goes).
-     */
-    _tagCasterEntities(q, rows, sunN) {
-        if ((q.count | 0) !== this._collectedRows) return;
-        const casters = this._gpuCasterIdx;
-        const types = this._renderableType;
-        const entities = this._renderableIndex;
-        for (let k = 0; k < sunN; k++) {
-            const row = casters[k];
-            rows[k * GPU_CASTER_FLOATS + GPU_ROW_TINT] = types[row] === 0 ? entities[row] : -1;
-        }
-    }
-
-    /**
-     * DX-SHADOW3D: the stamp rows' frames as their lamps see them (applyLampFramesInto, applyKeyedLampFramesInto). E-370:
-     * the same pass drops the rows of each lamp's own entity. E-393: through the kernel (applyLampFramesWasm: the JS the
-     * rows it lists), the JS pass alone when the kernel cannot take the call.
-     * @returns {boolean} whether it ran (else dropOwnStampsInto or dropOwnKeyedStampsInto drops them)
+     * DX-SHADOW3D: the keyed stamp rows' frames as their lamps see them (applyKeyedLampFramesInto). E-370: the same pass
+     * drops the rows of each lamp's own entity. E-393: through the kernel (applyLampFramesWasm: the JS the rows it lists),
+     * the JS pass alone when the kernel cannot take the call.
+     * @returns {boolean} whether it ran (else dropOwnKeyedStampsInto drops them)
      */
     _applyLampFrames(dst, stampN) {
         const proxy = this.proxyToGlobalAnim;
@@ -5236,75 +4859,24 @@ class PreRenderWorker extends AbstractWorker {
         c.kinds = ShadowCaster.lampKind || null;
         c.frames = this.entityFrameIndex || null;
         const invG = 1 / cameraFloorScaleY(this.config);
-        const keyed = this._gpuSunKeyed;
         // The lights the stamp went through (_stampAgainstSun's): its rows name no other.
         const lightCount = Math.min(this._stampLightCount | 0, this.maxShadowCastingLights | 0);
         if (applyLampFramesWasm(this._gpuPackWasm, dst.stamp, stampN, dst.stampLightIdx, this._stampLights, lightCount, invG,
-            this._sunFrameTables, proxy, starts, counts, c, keyed)) {
+            this._sunFrameTables, proxy, starts, counts, c)) {
             return true;
         }
-        const apply = keyed ? applyKeyedLampFramesInto : applyLampFramesInto;
-        apply(dst.stamp, stampN, dst.stampLightIdx, this._stampLights, invG, this._sunFrameTables, proxy, starts, counts, c.frames,
-            c.active, c.mode, c.dirs, c.anims, c.sheets, c.orients, c.kinds);
+        applyKeyedLampFramesInto(dst.stamp, stampN, dst.stampLightIdx, this._stampLights, invG, this._sunFrameTables, proxy,
+            starts, counts, c.frames, c.active, c.mode, c.dirs, c.anims, c.sheets, c.orients, c.kinds);
         return true;
     }
 
     /**
-     * DX-CASTER (F9): each full sun row's caster code, -(code + 1) in its depth float (computeCasterCodes): the shadow
-     * programs read the entity's kinds, card orientation and opacity there. The stamp rows copy it with the row.
-     */
-    _tagCasterRows(q, rows, sunN) {
-        if ((q.count | 0) !== this._collectedRows) return;
-        const active = ShadowCaster.active;
-        const n = active.length;
-        if (this._casterCode.length !== n) this._casterCode = new Int32Array(n);
-        computeCasterCodes(
-            this._casterCode, active, ShadowCaster.sunKind, ShadowCaster.lampKind, ShadowCaster.orient, ShadowCaster.opacity,
-            DirectionalSprite.active || null, DirectionalSprite.facing || EMPTY_F32, n, this._sunFrameTables,
-            SpriteRenderer.spritesheetId || null, DirectionalSprite.directionIndex || null,
-        );
-        const codes = this._casterCode;
-        const casters = this._gpuCasterIdx;
-        const types = this._renderableType;
-        const entities = this._renderableIndex;
-        // DX-CASTER: a corrected base (ShadowCaster.baseRadius, px) in the row's tile offset, which the shadow programs read
-        // where the caster does not repeat its texture (its tile terms 0); the stamp rows copy it.
-        const radius = ShadowCaster.baseRadius || EMPTY_F32;
-        for (let k = 0; k < sunN; k++) {
-            const row = casters[k];
-            if (types[row] !== 0) continue;
-            const e = entities[row];
-            const at = k * GPU_CASTER_FLOATS;
-            rows[at + GPU_ROW_DEPTH] = -(codes[e] + 1);
-            if (e < radius.length && radius[e] > 0 && rows[at + GPU_ROW_TILE_INV] === 0 && rows[at + GPU_ROW_TILE_INV + 1] === 0) {
-                rows[at + GPU_ROW_TILE_OFF] = radius[e];
-            }
-        }
-    }
-
-    /**
-     * DX-SHADOW3D: a directional sprite's full sun row draws the frame the sun sees (applySunFramesFor): its texture and
-     * the flip of its scale. E-370: and every row's entity in its tint float (_tagCasterEntities' work); the flips' signs
-     * from the queue's scales the pack copied, unless shadow textures changed the rows' scales after it.
-     * @returns {boolean} whether the pass ran (the rows' entities are written)
-     */
-    _applySunFrames(q, rows, sunN) {
-        if ((q.count | 0) !== this._collectedRows || !this._prepareSunFrames()) return false;
-        applySunFramesFor(rows, sunN, this._gpuCasterIdx, this._renderableType, this._renderableIndex, DirectionalSprite.active,
-            DirectionalSprite.mode, ShadowCaster.active || null, SpriteRenderer.spritesheetId, DirectionalSprite.directionIndex,
-            DirectionalSprite.animation, this.entityFrameIndex || null, this._sunFrameTables, this._sunShift,
-            ShadowCaster.orient || null, ShadowCaster.sunKind || null, this._shadowFramesOn || !q.scaleX ? null : q.scaleX);
-        return true;
-    }
-
-    /**
-     * DX-SHADOW3D (plan §17.2): _applySunFrames for keyed caster rows. The kernel writes a row for each queue row it finds
+     * DX-SHADOW3D (plan §17.2): the sun's frames of keyed caster rows. The kernel writes a row for each queue row it finds
      * casting (type 3 left out, a shadow height above 0), in queue order; a DirectionalSprite's row carries in its fourth
      * float the frame the sun sees (±(textureId + 1), negative mirrored; 0 for the sprite's own), which the keyed shadow
      * programs take instead of the sprite's own. The frame passes' per-call part runs here, before the scan
      * (_prepareSunFrames). E-372: the scan writes the frames itself, from these columns and the tables brought to this
-     * turn in its region (syncKeyedSunTables); _finishKeyedSunFrames writes the rows it leaves. E-394: the full rows' pack
-     * takes the same columns (packInstancedRowsWasm's `sun`), and finishFullSunFrames writes the rows it leaves.
+     * turn in its region (syncKeyedSunTables); _finishKeyedSunFrames writes the rows it leaves.
      * @returns {object|null} the columns for packKeyedCastersScanWasm, or null when the rows carry no frame this call
      */
     _keyedSunFrames(q) {
@@ -5412,7 +4984,7 @@ class PreRenderWorker extends AbstractWorker {
             spec = this._stampRangeSpec = {
                 sun: null,
                 sunN: 0,
-                sunFloats: GPU_CASTER_FLOATS,
+                sunFloats: GPU_KEYED_CASTER_FLOATS,
                 lights: null,
                 lightBegin: 0,
                 lightEnd: 0,
@@ -5428,22 +5000,18 @@ class PreRenderWorker extends AbstractWorker {
                 gridStarts: null,
                 gridItems: null,
                 stamp: null,
-                stampFloats: GPU_CASTER_FLOATS,
+                stampFloats: GPU_KEYED_STAMP_FLOATS,
                 stampCap: 0,
                 stampBase: 0,
                 stampLightIdx: null,
                 lightVec: null,
-                lightFloat: GPU_CASTER_LIGHT_FLOAT,
+                lightFloat: GPU_KEYED_CASTER_FLOATS,
                 scanXY: false,
             };
         }
-        // E-191 step 2: keyed sun rows make keyed stamp rows, their light after the caster row's seven floats.
-        const keyed = this._gpuSunKeyed;
-        spec.sunFloats = keyed ? GPU_KEYED_CASTER_FLOATS : GPU_CASTER_FLOATS;
-        spec.stampFloats = keyed ? GPU_KEYED_STAMP_FLOATS : GPU_CASTER_FLOATS;
-        spec.lightFloat = keyed ? GPU_KEYED_CASTER_FLOATS : GPU_CASTER_LIGHT_FLOAT;
+        // E-191 step 2: keyed sun rows make keyed stamp rows, their light after the caster row's seven floats (spec's).
         // E-331: the keyed scan wrote these rows' x, y and bounds for the stamp's grid.
-        spec.scanXY = keyed && this._gpuSunScanXY;
+        spec.scanXY = this._gpuSunScanXY;
         spec.sun = sun;
         spec.sunN = sunN;
         spec.lights = lights;
@@ -5494,41 +5062,27 @@ class PreRenderWorker extends AbstractWorker {
         const interval = this.shadowUpdateInterval | 0;
         const skip = interval > 1 && (this._shadowUpdateTick % interval) !== 0;
         this._shadowUpdateTick++;
-        // E-191 step 2: keyed rows are republished only while the sun's rows may still go keyed (Pixi's maps draw keyed
-        // caster rows).
-        if (skip && !(res.keyed && !this._keyedCastersLive())) {
+        if (skip) {
             this._republishGpuShadows(dst, res);
             return res;
         }
         const sunN = this._packGpuSun(dst, q);
-        // DX-GPUANIM phase 6 step 7: piece roots left to the GPU cast only from keyed rows (a root's code, which Pixi
-        // expands into its layers' rows); full rows would draw them as nothing: last frame's shadows stand. DX-ONEPATH item
-        // 4: no caster's own way sends the rows full any more (its record goes by key), so this is a caster without an
-        // entity key among roots: said once.
+        // DX-ONEPATH 4b: a keyed scan that declined (no full rows to take its frame): last frame's shadows stand, said once.
+        if (sunN < 0) {
+            this._keyedScanDeclined();
+            this._republishGpuShadows(dst, res);
+            return res;
+        }
         const roots = this._emitPieceInstances > 0;
-        if (roots && sunN > 0 && !this._gpuSunKeyed) {
-            this._rootsShadowsHeld();
-            this._republishGpuShadows(dst, res);
-            return res;
-        }
-        // E-312 step 2: a caster without an entity key makes the rows full, and they read statics this frame's emit left
-        // unwritten for unmarked rows: last frame's shadows stand (the next emit writes every row's, the sun not keyed).
-        if (sunN > 0 && !this._gpuSunKeyed && this._emitSkippedStatics) {
-            this._republishGpuShadows(dst, res);
-            return res;
-        }
         // OL-5: the shadow lights are gathered with no sun caster too: each one gathered takes a tile of the lamps' map.
         const stamp = this._stampAgainstSun(dst, dst.sun, sunN, 0, 0, 1);
-        // DX-SHADOW3D: a lamp's silhouettes in the direction that lamp sees (full rows; keyed ones keep the sun's).
+        // DX-SHADOW3D: a lamp's silhouettes in the direction that lamp sees (the rows copied the sun's frames).
         if (stamp > 0 && this._stampLights && dst.stampLightIdx) {
             // A lamp is not shaded by its own entity (a car's headlights by the car); a directional caster shows it the frame
-            // it sees. Full rows name their entity in the tint float, keyed rows in their key. E-370: the frames' pass drops
-            // the own rows as it goes; without it, the drop alone.
+            // it sees. A row names its entity in its key. E-370: the frames' pass drops the own rows as it goes; without it,
+            // the drop alone.
             const framed = this._sunFrameTables !== null && !!DirectionalSprite.active && this._applyLampFrames(dst, stamp);
-            if (!framed) {
-                if (this._gpuSunKeyed) dropOwnKeyedStampsInto(dst.stamp, stamp, dst.stampLightIdx, this._stampLights);
-                else dropOwnStampsInto(dst.stamp, stamp, dst.stampLightIdx, this._stampLights);
-            }
+            if (!framed) dropOwnKeyedStampsInto(dst.stamp, stamp, dst.stampLightIdx, this._stampLights);
         }
         res.sun = sunN;
         res.stamp = stamp;
@@ -5570,8 +5124,8 @@ class PreRenderWorker extends AbstractWorker {
     _republishGpuShadows(dst, res) {
         const src = this._gpuShadowsFrom;
         if (!src || src === dst) return;
-        copyF32(dst.sun, src.sun, (res.sun | 0) * (res.keyed ? GPU_KEYED_CASTER_FLOATS : GPU_CASTER_FLOATS));
-        copyF32(dst.stamp, src.stamp, (res.stamp | 0) * (res.keyed ? GPU_KEYED_STAMP_FLOATS : GPU_CASTER_FLOATS));
+        copyF32(dst.sun, src.sun, (res.sun | 0) * GPU_KEYED_CASTER_FLOATS);
+        copyF32(dst.stamp, src.stamp, (res.stamp | 0) * GPU_KEYED_STAMP_FLOATS);
         const stampN = res.stamp | 0;
         const di = dst.stampLightIdx;
         const si = src.stampLightIdx;
@@ -5592,21 +5146,6 @@ class PreRenderWorker extends AbstractWorker {
     _allowGpuPainter() {
         return this._packGpuSpritesOn === PACK_GPU_SPRITES_PRERENDER
             && this._sortSprites === SORT_SPRITES_PRERENDER;
-    }
-
-    /**
-     * A queue's rows through gpuPack.wasm (E-76 W9, close-out group B: every call, the JS packer it replaced is
-     * tests/reference/gpuPackJs.mjs); a call it cannot take (a column outside the render-queue memory) packs nothing
-     * and says so once. E-394: with `sun`, the caster rows' sun frames too (packInstancedRowsWasm's).
-     */
-    _packRows(q, ctx, dst, dstU32, floatsPer, capacity, shadowCast, sun = null) {
-        const n = packInstancedRowsWasm(this._gpuPackWasm, q, ctx, dst, floatsPer, capacity, shadowCast, sun);
-        if (n >= 0) return n;
-        if (!this._packRefusedWarned) {
-            this._packRefusedWarned = true;
-            console.error('[PRE_RENDER] gpuPack.wasm cannot pack a queue (a column outside the render-queue memory): its rows are not drawn');
-        }
-        return 0;
     }
 
     _bindGpuPackWriters() {

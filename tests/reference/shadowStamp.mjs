@@ -13,10 +13,12 @@ export function copyTypedRange(dst, d0, src, s0, n) {
 /**
  * Copy packed caster slots and stamp one light vec4 on each.
  * `indices` are source instance slots. Stops at `cap` instances.
- * `lightOffset` indexes into `light` (0 when `light` is already a vec4).
+ * `lightOffset` indexes into `light` (0 when `light` is already a vec4). `lightAt`: the row's float the light goes at
+ * (a full row's CASTER_LIGHT_FLOAT; a keyed stamp row's after the keyed caster row's seven floats).
  * Returns how many were written (dstBase + written).
  */
-export function appendStampedCasters(dst, dstFloats, dstBase, src, srcFloats, indices, n, light, cap, lightOffset) {
+export function appendStampedCasters(dst, dstFloats, dstBase, src, srcFloats, indices, n, light, cap, lightOffset,
+  lightAt = CASTER_LIGHT_FLOAT) {
   const sf = srcFloats | 0;
   const df = dstFloats | 0;
   const limit = cap | 0;
@@ -27,7 +29,6 @@ export function appendStampedCasters(dst, dstFloats, dstBase, src, srcFloats, in
   const ly = light[o + 1];
   const lz = light[o + 2];
   const lw = light[o + 3];
-  const lightAt = CASTER_LIGHT_FLOAT;
   const row = sf < df ? sf : df;
   for (let k = 0; k < count && out < limit; k++) {
     const i = indices[k] | 0;
@@ -275,8 +276,11 @@ export function stampLightRange({
   stampBase,
   stampLightIdx,
   lightVec,
+  lightFloat,
 }) {
   const nSun = sunN | 0;
+  // The stamp row's light float: the spec's (pre-render's keyed rows: 7), a full row's when it names none.
+  const LF = lightFloat > 0 ? lightFloat | 0 : CASTER_LIGHT_FLOAT;
   const sf = sunFloats | 0;
   const capL = lightEnd | 0;
   const stride = (lightStride | 0) > 0 ? (lightStride | 0) : 1;
@@ -377,18 +381,18 @@ export function stampLightRange({
     lightVec[2] = L.intensity;
     lightVec[3] = 1;
     const written = appendStampedCasters(
-      stamp, stampFloats, cursor, sun, sf, keepIdx, m, lightVec, cap, 0
+      stamp, stampFloats, cursor, sun, sf, keepIdx, m, lightVec, cap, 0, LF
     );
     // N-413: the kept near the cut take its fade in their light's w (1 elsewhere), from their float distances.
     if (next2 !== Infinity) {
       for (let k = cursor; k < written; k++) {
-        stamp[k * stampFloats + CASTER_LIGHT_FLOAT + 3] = cutFade(dist[order[k - cursor]], next2);
+        stamp[k * stampFloats + LF + 3] = cutFade(dist[order[k - cursor]], next2);
       }
     }
     if (cone || shadeOf(L) < 1) {
       for (let k = cursor; k < written; k++) {
         const b = keepIdx[k - cursor] * sf;
-        stamp[k * stampFloats + CASTER_LIGHT_FLOAT + 2] = coneIntensity(sun[b] - lx, sun[b + 1] - ly, L.intensity, L);
+        stamp[k * stampFloats + LF + 2] = coneIntensity(sun[b] - lx, sun[b + 1] - ly, L.intensity, L);
       }
     }
     if (stampLightIdx) {
@@ -409,20 +413,20 @@ export function stampLightRange({
       lightVec[3] = 1;
       keepIdx[0] = c;
       const written = appendStampedCasters(
-        stamp, stampFloats, cursor, sun, sf, keepIdx, 1, lightVec, cap, 0
+        stamp, stampFloats, cursor, sun, sf, keepIdx, 1, lightVec, cap, 0, LF
       );
       // N-330: a full record's last light takes cutFade by the nearest light left out.
       const fade = n === maxPE && k === maxPE - 1 ? cutFade(_nearDist[base + k], _nearDist[base + maxPE]) : 1;
       if (written > cursor && fade < 1) {
         const b = c * sf;
-        stamp[cursor * stampFloats + CASTER_LIGHT_FLOAT + 2] = fadedIntensity(sun[b] - L.x, sun[b + 1] - L.y, L.intensity, L, fade);
+        stamp[cursor * stampFloats + LF + 2] = fadedIntensity(sun[b] - L.x, sun[b + 1] - L.y, L.intensity, L, fade);
       } else if (written > cursor && (L.coneCos > -1 || shadeOf(L) < 1)) {
         const b = c * sf;
-        stamp[cursor * stampFloats + CASTER_LIGHT_FLOAT + 2] = coneIntensity(sun[b] - L.x, sun[b + 1] - L.y, L.intensity, L);
+        stamp[cursor * stampFloats + LF + 2] = coneIntensity(sun[b] - L.x, sun[b + 1] - L.y, L.intensity, L);
       }
       // N-413: the row's fade in its light's w: that light's cut (maxShadowsPerLight) times N-330's.
       const w = cutFade(_nearDist[base + k], _lightNext2[li]) * fade;
-      if (written > cursor && w < 1) stamp[cursor * stampFloats + CASTER_LIGHT_FLOAT + 3] = w;
+      if (written > cursor && w < 1) stamp[cursor * stampFloats + LF + 3] = w;
       if (stampLightIdx && written > cursor) stampLightIdx[cursor] = li;
       cursor = written;
     }

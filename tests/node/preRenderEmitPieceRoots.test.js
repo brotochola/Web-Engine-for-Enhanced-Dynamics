@@ -578,7 +578,9 @@ test('a root the GPU expands casts from its one row: the ShadowCaster\'s height 
   });
 });
 
-test('step 7: a frame with GPU roots whose sun rows went full keeps last frame\'s shadows', async () => {
+// DX-ONEPATH 4b: no full rows any more; a keyed scan that declines (a caster without an entity key) keeps last frame's
+// shadows, roots or not.
+test('step 7: a frame with GPU roots whose keyed scan declined keeps last frame\'s shadows', async () => {
   const { worker: w } = await boot();
   w.shadowsEnabled = true;
   const caps = w.gpuQueueCaps;
@@ -590,8 +592,9 @@ test('step 7: a frame with GPU roots whose sun rows went full keeps last frame\'
   let keyed = false;
   w._packGpuSun = () => {
     w._gpuSunKeyed = keyed;
-    return 3;
+    return keyed ? 3 : -1;
   };
+  w._keyedScanDeclinedWarned = false;
   w._republishGpuShadows = () => calls.push('republish');
   w._stampAgainstSun = () => 0;
   w.shadowUpdateInterval = 1;
@@ -617,9 +620,8 @@ test('step 7: a frame with GPU roots whose sun rows went full keeps last frame\'
     assert.equal(out.keyed, true);
     assert.equal(out.pieces, true, 'the rows carry roots\' codes');
     w._emitPieceInstances = 0;
-    keyed = false;
     const plain = w._packGpuShadows({}, {});
-    assert.equal(calls.length, 2, 'no roots: full rows as before');
+    assert.equal(calls.length, 2, 'no roots: the keyed rows');
     assert.equal(plain.pieces, false);
     assert.equal(res, plain, 'one result object');
   } finally {

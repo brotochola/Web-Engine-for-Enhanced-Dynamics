@@ -126,7 +126,7 @@ async function run(seed, shortcuts, pack) {
     for (let e = 0; e < N; e++) if (inView[e]) w.collectRenderable(0, e);
     const rows = w._renderableCount;
     w.buildRenderQueue(1000 / 60);
-    if (w._emitSkippedStatics) skipped++;
+    if (w._emitWasm.keySkip === 1) skipped++;
     const keys = Array.from(w.renderQueueKey.subarray(0, rows), (k) => k >>> 0);
     log.push(`${f} ${hit} ${keys.join(',')}`);
     const buf = w._queueBuf;

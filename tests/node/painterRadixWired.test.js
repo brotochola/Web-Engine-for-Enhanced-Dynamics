@@ -23,6 +23,7 @@ import {
   computeGpuQueueBufferSize, GPU_FLAG_SORTED, GPU_HDR_FLAGS, GPU_HDR_GLOW, GPU_HDR_SPRITE, GPU_SPRITE_FLOATS,
   gpuQueueCaps, makePackContext,
 } from '../../src/render/gpuQueueLayout.js';
+import { packInstancedRowsWasm } from '../../src/render/gpuPackClient.js';
 import { spriteYSortKey } from '../../src/util/sortIndexByKey.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
@@ -165,8 +166,8 @@ function rowsWriter(pre, glow = false) {
     const ctx = makePackContext(q, opts, cap, pre._gpuPackCtx);
     if (!ctx) return 0;
     return glow
-      ? pre._packRows(q, ctx, dst.glow, dst.glowU32, GPU_SPRITE_FLOATS, cap, false)
-      : pre._packRows(q, ctx, dst.sprites, dst.spritesU32, GPU_SPRITE_FLOATS, cap, false);
+      ? packInstancedRowsWasm(pre._gpuPackWasm, q, ctx, dst.glow, GPU_SPRITE_FLOATS, cap, false)
+      : packInstancedRowsWasm(pre._gpuPackWasm, q, ctx, dst.sprites, GPU_SPRITE_FLOATS, cap, false);
   };
 }
 
