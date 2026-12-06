@@ -261,6 +261,13 @@ Since v0.16.0:
   table holds (2 795 520 on WebGPU and 4 194 304 on WebGL by the portable limits; past them the GPU is asked for its
   own), where frames used to fall back to another format without a word; a GPU that cannot make the G-buffer's
   two-target render target. None of the engine's 170 scenes fails.
+- **An `.lpc` or Adobe Animate character takes one sprite-sheet id** (DX-ONEPATH). The atlas gives every 256 of its
+  animations a sheet id of their own (`bigAtlas@1`, `bigAtlas@2`, …), so `setSprite` can store any static sprite in
+  two bytes, and a character's pieces, about 1 700 animations an `.lpc`, took about 6.6 of them: past about 34
+  different `.lpc` characters the 255 ids ran out, every worker logged "Too many spritesheets" and `setSprite` failed
+  on the static sprites past the last id. Pieces are drawn by their character, never by `setSprite`, so those sheets no
+  longer list them: 255 ids hold about 250 characters. `setSprite` with the name of a character's piece (past the
+  atlas's first 256 animations) now logs an error and leaves the sprite as it was.
 - **A save holds its sprites' names** (SPRITE_NAMES): `SpriteRenderer.spritesheetId` and `animationState` are indices into
   the atlas, which a re-baked atlas or a changed asset list reorders, so an old save drew other sprites (Predator's houses
   as a target frame). A load now finds each name in the atlas it runs with; a sprite the atlas lacks keeps its ids, with

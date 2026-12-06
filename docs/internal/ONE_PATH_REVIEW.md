@@ -624,3 +624,34 @@ texture table's flag texels give the soft-or-glow bit to the first 196 608 ids (
 frame-id check. Past it is tested by baking `?variety=81` (8192, no filler) once the ids are wide.
 **Order:** one sheet id per `.lpc` first (it removes the chunk errors from V = 34 on and touches no kernel), then the
 frame ids.
+
+## Step 5: one sheet id per `.lpc` (2026-12-06, 61b329e9)
+
+**Result, kept.** bigAtlas's chunk sheets no longer list a piece asset's animations (`pieceAnimationNames`: the proxy
+sheet of each compiled `.lpc` or Adobe asset); the others past 255 fill the chunks in index order, and setSprite and the
+save's sprite names find a sprite's chunk through `SpriteSheetRegistry.bigAtlasSpriteKey` instead of `global / 256`. A
+scene without piece characters gets the chunks it had. lpcCrowd `?variety=38&baked=1` on the installed Chrome: 0
+console errors and warnings on WebGL and WebGPU (R-2221 counted 102 "Too many spritesheets" lines; 289 ids were asked
+for, 39 plus the scene's own now). setSprite on a piece's name past bigAtlas's first 256 animations now errors.
+
+**Frame ids past 16 bits: not started; the plan.** One change across the pipeline, landed in steps that each keep the
+pictures (captures against main on both backends) and the C kernels bit-identical to their JS references (ASan for each):
+1. The render queue's `textureId` column and the last-texture columns (`entityLastTextureId` in pre-render and Pixi,
+   `emitLastTexture`, the collect's) to u32, `INVALID_TEXTURE_ID` 0xffffffff; preRenderEmit.c's `qTexture`, `aLastTex`
+   and its `(uint16_t)` stores (persist path too), gpuPack.c's `U16(COL_TEXTURE)` readers (keyed packs, opaque pass,
+   caster scan), preRenderCollect.c; `ShadowCaster.textureId`, `pieceTextureId` and `textureIds` to Uint32Array. Kernel
+   pairs (emit, collect, keyed pack, opaque) against the base, 4+4: the queue row grows 2 bytes.
+2. The piece-layer word repacked: texture bits 0-19, alpha 20-27, form 28-30, general 31 (pieceClipTable.js, both
+   shaders' `& 0xffff` in spriteIndexed.js); `PIECE_ROOT_TEXTURE` a value no frame takes.
+3. The caster ways record (gpuPack.c caster_way, sunShadowMap.js, spriteIndexed.js `weedW.y`): texture + 1 past 16
+   bits, the radius's f16 moved (word 0 has bits 21 and 27-30 free: not enough for it; read the record's four words
+   first).
+4. The keyed codes above the largest id (`PIECE_CAST_LAYER0`, `PIECE_CAST_ROOT_STEP`, still under 2^24), and N-297's turn
+   code out of the frame float's fraction (exact only while id + 1 is under 2^17): its own bits, or the frame as an
+   integer attribute.
+5. The texture table's flag texels for every id (frameBase.js: 96 a row reach 196 608 ids), `ATLAS_FRAME_IDS_MAX` to the
+   new real limit (the table's 1 396 736 or the layer word's 2^20 - 1, the lower), its error text with it.
+6. Show it: bake lpcCrowd `?variety=81` (8192, no filler; about 137 000 frames, 53 M px), capture it on both backends,
+   with the load numbers (kinds, frames, atlas, VRAM, load time).
+
+**Next:** frame ids past 16 bits (above), then DX-ATLASDEDUP, then the atlas pages as a texture array.

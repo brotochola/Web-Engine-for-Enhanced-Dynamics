@@ -6,6 +6,23 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 6 December 2026 — Sweeping Up After the Full Rows, and One Sheet Id a Character
+
+**The last pieces of the old 22-float shadow rows are gone, and an `.lpc` character now costs one sprite-sheet id instead
+of about eight.** Last night's change left the full rows' leftovers lying around: the shadow maps still had programs for
+them, the GPU queue still kept room for them, a wasm export had lost its last caller, and the stamp kernel kept a
+special path only its benches used. Each went in a commit of its own. The shadow maps' caster rows got a small class of
+their own instead of borrowing a whole sprite batch, which halves their memory (Predator: about 4.5 MB of CPU and 9 MB
+of GPU buffers), and the queue shrank by 10.4 MB. engine.wasm lost 3.4 KB. Not a pixel or a shadow-map texel changed
+against main, on WebGL or WebGPU.
+
+Then the first wall of a big cast. Every 256 animations of the big atlas get a sheet id of their own, so a static sprite
+fits in two bytes; an `.lpc` brings about 1 700 one-frame animations for its pieces, so each character quietly took
+6.6 of those ids, and at 34 different characters the 255 ran out, with a hundred error lines. But nothing ever reads a
+piece through a sheet: a character draws its pieces by global frame id. So those chunks now skip the pieces, and 255 ids
+hold about 250 characters. The next wall is the 16-bit frame id at 39 characters; the map of every place that holds one
+is written down, and widening it is the next job.
+
 ## Sunday 6 December 2026 (after midnight) — Every Shadow Frame from One Kernel
 
 **A sprite's shadow now reaches the shadow maps one way: as a keyed caster row, its frame chosen in wasm.** Until
