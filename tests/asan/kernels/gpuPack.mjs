@@ -605,11 +605,13 @@ function edgeGroup(S) {
 
 /**
  * Direction tables by sheet id, as sunFrameTables makes them (count, groups, maxFrames, front, uniform, solid, frameAt,
- * frameOf, frameShift), of every shape: one direction, one group, one frame, fronts at the last direction and past it,
- * tables without frames, and frames ±(texture + 1). DX-ONEPATH 4b: on a contact now and then, on another floor (its
- * facingScaleY, its floorRatio), with the sun's turn, and a frameShift of -1 (none resolved) for some.
+ * frameOf, frameShift), of every shape: one direction, one group, one frame, fronts at the last direction, and frames
+ * ±(texture + 1). DX-ONEPATH 4b: on a contact now and then, on another floor (its facingScaleY, its floorRatio), with the
+ * sun's turn, and a frameShift of -1 (none resolved) for some. With `deferring` (a revision that leaves a sheet's casters
+ * to the JS: KEYED_SUN_DEFER), a front past its directions and a table without frames too; DX-ONEPATH decision 1 made
+ * those errors.
  */
-function sunTables(r) {
+function sunTables(r, deferring = true) {
   const shapes = [
     [1, 1, 1, true], [4, 1, 1, true], [8, 2, 4, true], [16, 3, 7, true], [5, 2, 3, false], [8, 1, 6, false],
     [3, 4, 2, true], [2, 1, 1, false], [12, 2, 5, true], [8, 3, 1, true],
@@ -626,12 +628,12 @@ function sunTables(r) {
       angles, start: count > 0 ? angles[0] : 0, step: (2 * Math.PI) / count,
       facingScaleY: k % 5 === 2 ? 0.6 : 1, floorRatio: k % 4 === 1 ? 1.3 : 1, turn: Float64Array.of(r() * 16 - 8),
       // A fixed card's front: its last direction for some, past its directions for one (left to the JS).
-      front: k === 6 ? count : k % 2 ? count - 1 : 0,
+      front: k === 6 && deferring ? count : k % 2 ? count - 1 : 0,
       frameAt, frameOf, frameShift: uniform ? (k % 3) - 1 : -1,
     };
   });
   // A table with no frames (left to the JS).
-  tables[40] = {
+  if (deferring) tables[40] = {
     count: 0, groups: 1, maxFrames: 1, uniform: true, solid: false, contact: false, front: 0, frameAt: new Int32Array(0),
     frameOf: new Int32Array(0), frameShift: 0, angles: new Float64Array(0), start: 0, step: 1, facingScaleY: 1, floorRatio: 1,
     turn: new Float64Array(1),
@@ -780,7 +782,8 @@ function sunFramesCase(S, seed, { separate, isolate, listCap, cap, variant, xy =
       q.key[i] = (((r() * n) | 0) | (r() < 0.1 ? 0x80000000 : 0)) >>> 0;
       q.shadowH[i] = r() < 0.15 ? 0 : r() * 2;
     }
-    const tables = sunTables(r);
+    const deferring = C.KEYED_SUN_DEFER !== undefined;
+    const tables = sunTables(r, deferring);
     const sheetIds = tables.map((t, id) => (t ? id : -1)).filter((id) => id >= 0);
     // The entity columns sunFrameFor reads, and the collector's row types and entities; values past every end now and then.
     const e = sunEntityColumns(session, r, tables, sheetIds, rows, n);
@@ -801,12 +804,12 @@ function sunFramesCase(S, seed, { separate, isolate, listCap, cap, variant, xy =
       return [got, sun.framed, sun.listed];
     });
     // The scan took its framed copy (else it wrote the rows of the plain one, and the frames went untested) and wrote
-    // frames (the shipped kernel's run is the one left in dst), and the tables left it rows for the JS (a front past its
-    // directions, a table without frames: sheets the region does not hold).
+    // frames (the shipped kernel's run is the one left in dst), and, on a revision that defers, the tables left it rows
+    // for the JS (a front past its directions, a table without frames: sheets the region does not hold).
     let framed = 0;
     for (let k = 0; k < out; k++) if (dst[k * G.GPU_KEYED_CASTER_FLOATS + 3] !== 0) framed++;
     if (!mismatch && !sun.framed) mismatch = 'the client handed the scan no sun frames (sun.framed false)';
-    else if (!mismatch && out > 100 && (framed === 0 || sun.listed === 0)) mismatch = `the scan wrote ${framed} frames and listed ${sun.listed} rows`;
+    else if (!mismatch && out > 100 && (framed === 0 || (deferring && sun.listed === 0))) mismatch = `the scan wrote ${framed} frames and listed ${sun.listed} rows`;
     if (!mismatch && xy) mismatch = ranExports(P, ['castersKeyedScanXy'], ['castersKeyedScan']);
     return { calls: P.counter.n, rows: out, mismatch };
   };
@@ -1217,8 +1220,8 @@ function lampCase(S, seed, o) {
     if (!mismatch) mismatch = ranExports(P, ['lampFrames']);
     if (!mismatch && o.expect) {
       // The kernel wrote rows (a frame, or its lamp's own row dropped; the shipped kernel's run is the one left in rows)
-      // and, but for a lamp all around (DX-ONEPATH 4b: its rays near a border are the kernel's), left rows to the JS:
-      // those of lights past its table.
+      // and, on a revision that defers, but for a lamp all around (DX-ONEPATH 4b: its rays near a border are the
+      // kernel's), left rows to the JS: those of lights past its table.
       const frameFloat = 3;
       const dropFloat = 4;
       let written = 0;
@@ -1226,7 +1229,7 @@ function lampCase(S, seed, o) {
         const at = k * floats;
         if (!Object.is(rows[at + frameFloat], input[at + frameFloat]) || !Object.is(rows[at + dropFloat], input[at + dropFloat])) written++;
       }
-      if (written === 0 || (!o.around && cols.listed === 0)) mismatch = `the kernel wrote ${written} rows and listed ${cols.listed}`;
+      if (written === 0 || (C.KEYED_SUN_DEFER !== undefined && !o.around && cols.listed === 0)) mismatch = `the kernel wrote ${written} rows and listed ${cols.listed}`;
     }
     return { calls: P.counter.n, rows: stampN, mismatch };
   };
@@ -1272,13 +1275,15 @@ function lampFramesGroup(S, quick) {
     ['1100 lights, past the light table\'s 1024', { lights: 1100, lightSpan: 1100, expect: true }],
     ['every light missing', { nullLights: 1 }],
     ['every row its lamp\'s own entity', { ownRows: true }],
-    ['a pool that holds few sheets', { pool: 300 }],
-    ['fronts past their tables\' directions', { frontPast: true }],
+    // A revision that defers (KEYED_SUN_DEFER) only: DX-ONEPATH decision 1 made these errors.
+    ['a pool that holds few sheets', { pool: 300, deferring: true }],
+    ['fronts past their tables\' directions', { frontPast: true, deferring: true }],
     ['a lamp all around a caster of each table, rays along the borders', { around: true, expect: true }],
     ['a lamp all around, the floor scaled', { around: true, invG: 1 / 0.7364, expect: true }],
     ['one entity', { entities: 1 }],
   ];
   for (const [label, o] of edges) {
+    if (o.deferring && S.client.KEYED_SUN_DEFER === undefined) continue;
     for (const separate of [true, false]) {
       if (quick && !separate) continue;
       const layout = separate ? { separate, isolate: true, listWords: o.listWords ?? 4096 } : { separate, listWords: o.listWords };
@@ -1611,7 +1616,7 @@ function waysCase(S, seed, { cap, table, since, ds, xy, defaults = false }) {
       q.key[i] = (key | (r() < 0.1 ? 0x80000000 : 0)) >>> 0;
       q.shadowH[i] = r() < 0.15 ? 0 : r() * 2;
     }
-    const tables = sunTables(r);
+    const tables = sunTables(r, C.KEYED_SUN_DEFER !== undefined);
     const sheetIds = tables.map((t, id) => (t ? id : -1)).filter((id) => id >= 0);
     const P = await bindPack(session, S, { rows, keyedSun: true, ways: n });
     if (table) S.worker.syncKeyedSunTables(P.b.keyedSun, tables);

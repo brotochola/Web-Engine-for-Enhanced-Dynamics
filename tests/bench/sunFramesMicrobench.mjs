@@ -17,9 +17,11 @@
  * packKeyedCastersScanWasm) on one shared memory that holds every column it reads, as the render-queue memory does, with
  * their frames: the scan, then prepareSunFrames and applyKeyedSunFramesFor; or, on a tree whose scan writes the frames
  * (the sun frames' region, syncKeyedSunTables), prepareSunFrames, the tables brought into the region and the scan alone
- * (and the rows it lists, applyListedSunFramesFor). The checksum is the rows' (every float the scan writes).
+ * (and the rows it lists, applyListedSunFramesFor; DX-ONEPATH decision 1: none, the scan writes every row's). The checksum
+ * is the rows' (every float the scan writes).
  *
- * (--path full, E-394's full caster rows, went with them: DX-ONEPATH 4b.)
+ * (--path full, E-394's full caster rows, went with them: DX-ONEPATH 4b. --path slots and keyed time JS passes that left
+ * pre-render with DX-ONEPATH decision 1: a tree before it only.)
  *
  * Calls the shipped function (preRenderWorker.js export), checksums what it writes (the sum of the out column), warms up
  * through short calls so the timed code is a normal compile.
@@ -122,6 +124,9 @@ export async function setup({ slots = 57633, casters = 38000, others = 9000, cha
   const mod = await import(pathToFileURL(path.resolve('src/workers/preRenderWorker.js')).href);
   const { computeSunFramesInto, sunFrameTables, applyKeyedSunFramesInto, prepareSunFrames, applyKeyedSunFramesFor } = mod;
   const { syncKeyedSunTables, applyListedSunFramesFor } = mod;
+  if (mode !== 'scan' && typeof computeSunFramesInto !== 'function') {
+    throw new Error('sunFramesMicrobench: this tree has no JS frame passes (DX-ONEPATH decision 1): --path scan only');
+  }
   // --path scan: the columns in one shared memory, where the kernel reads them (each column the same values).
   const glows = 500;
   const mem = mode === 'scan' ? await scanMemory(casters + others + glows, slots, casters) : null;
@@ -245,7 +250,7 @@ export async function setup({ slots = 57633, casters = 38000, others = 9000, cha
     if (++call % turnEvery === 0) turn += 0.01;
     if (scan !== null) {
       // As _packGpuSun runs the keyed path: E-372's frames in the scan (the rows it lists, or every row past its list, in
-      // JS), or the scan and then the keyed rows' pass.
+      // JS; DX-ONEPATH decision 1: none, sun.listed undefined), or the scan and then the keyed rows' pass.
       const { b, q, sun } = scan;
       if (scan.framed) {
         prepareSunFrames(tables, proxy, starts, counts, shift, shiftTurn, turn);
