@@ -95,8 +95,6 @@ export const EMIT_TILES_DIRTY = 4;
 export const EMIT_BOUNDS = 8;
 /** persist_frame's flag for a scene without ShadowCaster (E-117): the shadow terms stay the full emit's zeros. */
 export const EMIT_NO_CASTERS = 16;
-/** E-138: a presorted frame's emit_rows leaves the sort keys and the shadow terms, which nothing reads that frame. */
-export const EMIT_PRESORTED = 64;
 /** A persist frame's emit_rows: every row but the sprites, which persist_frame (or the JS persist path) wrote. */
 export const EMIT_OTHERS_ONLY = 128;
 /** E-557: persist_frame's, for a keyed queue: every sprite of the buffer's rows was in the queue frame before. */
