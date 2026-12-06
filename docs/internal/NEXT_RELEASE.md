@@ -477,3 +477,17 @@ Before it:
   atlas is smaller (an Adobe character's by about two thirds, an LPC sheet set's by a tenth). Frame names, ids and saves
   are as they were; a game reading the atlas json finds those frames on the same rectangle. Where the atlas changes size,
   sprites sampled between texels can move by a few levels at their edges, as when a game adds or removes a picture.
+- **The big atlas goes on pages past its largest side** (DX-ONEPATH step 5). An atlas whose pictures do not fit
+  `assets.maxAtlasWidth` x `maxAtlasHeight` is no longer an error: it goes on several pages, the layers of one texture
+  array, and still draws in one bind and one draw. A GPU whose textures are smaller than the pages gets the atlas packed
+  again at its own largest side. An atlas that fits one page is packed and drawn as before.
+  - Baked atlases have a new format: `bigAtlas.png` is the first page, the others `bigAtlas-1.png`, `bigAtlas-2.png`, ...
+    beside it, listed in `meta.pages`. A bake made by an earlier version is refused at load: bake it again
+    (`npm run bake:atlas`).
+  - `SpriteSheetRegistry.createBigAtlas` returns `canvases`, a canvas a page, instead of `canvas`;
+    `BigAtlasInspector.show` and `toggle` take that array. The atlas json lists `meta.pages`, and a frame on a page past
+    the first has `page`.
+  - `scene.extractDecalTextures(canvas, json)` reads the first page only.
+  - Atlases kept in Cache Storage by an earlier version are packed again once (the cache's format changed).
+- **The texture table keeps every frame's flags past 786 432 frames** (DX-ONEPATH step 5): a frame past them in a row
+  was drawn as soft and never additive; now it is drawn as its pixels say.

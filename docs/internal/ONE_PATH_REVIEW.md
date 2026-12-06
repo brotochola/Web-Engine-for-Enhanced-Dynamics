@@ -977,3 +977,50 @@ than this row and is noted in the plan's Later.
 **Commits**: c76bb658 (atlasBuildProbe), fffce8b5 (the dedup), b9585efd (the inspector).
 
 **Next:** the atlas pages as a texture array (and with them the texture table's flags past 786 432 frames).
+
+## Step 5's last part: the atlas's pages as one texture array (2026-12-06, branch `dx/onepath-sprites`)
+
+Records: R-2250 (N-488: a sprite's pixels depended on the atlas's size), R-2251 (the one-layer array's GPU cost),
+R-2252 (the pages, the flags past 786 432 frames).
+
+**What**: the bigAtlas is one texture array, a layer a page (`src/render/atlasPages.js`: GLSL `sampler2DArray`, WGSL
+`texture_2d_array`, an upload method of our own in each renderer's texture system, premultiplied as Pixi's picture
+was). Every program that reads the atlas binds it and reads its frame's layer: the texture table keeps the page over
+the trim x (`TEX_LUT_PAGE_STRIDE`), the vertex shaders take it out and pass it on in `vTileInv.z` (`weedAt` /
+`weedPage`). One bind and one draw whatever the pages. An atlas whose pictures do not all fit
+`assets.maxAtlasWidth` x `maxAtlasHeight` goes on several pages (`placeAtlasPages`: first fit across pages, at most
+256); one that fits packs as before. `meta.pages` lists the pages, `frames[name].page` says a frame's when it is not
+the first, `meta.size` is the array's (the largest page). Past the side every GPU of the backend holds (4096 WebGL,
+8192 WebGPU) the scene asks the GPU and packs again on pages of its largest texture (a bake past it is refused). Bakes
+write `bigAtlas.png` and `bigAtlas-<i>.png` (named in `meta.pages`), the loader requires `meta.pages` (one format); the
+atlas cache is format 2 (a PNG a page); the inspector shows a page at a time. The texture table keeps every frame's
+flags past 786 432 frames: a row past 96 frames holds whole groups of 96, each with its two flags texels, and every
+shader finds perRow from the width (`textureLutPerRow`: 290 texels a group). Pixi's own sprites (scenery's layers) draw
+a copy of their frame (eb5a1f0a), so the atlas is read by the engine's programs alone.
+
+**GPU cost of the array** (R-2251): Predator `?light3d=1` and lpcCrowd `?lit=1&characters=4000&zoom=0.5`, both GPUs,
+WebGL and WebGPU, ABAB 4 pairs: within ±1.7 % everywhere but lpcCrowd on the GTX 1650's WebGPU (+8.5 %), whose A/A read
++12.5 % and six more A/B pairs -3.6 %: noise (its clocks move between P0, P3 and P5 in a 2 ms frame).
+
+**Several pages**: lpcCrowd `?variety=70` on one 8128x8192 page against four of 4096 (`?page=4096`): every frame's
+texels the same (0 of 115 299 differ), the four packed in 32 s where the one took 204 s. Captures, one page against
+four: Radeon 0 px on WebGL and WebGPU; GTX 1650 WebGL 15 972 px at most 2 levels, WebGPU 97 px at most 1 (filtering's
+rounding of coordinates normalised by another array size). A 4 s film of the crowd walking, one page (7707017d's tree)
+beside four: 60 / 59.5 fps, no jump frame on a second take. GPU cost, four pages against one (2 pairs, A B then B A):
+GTX 1650 WebGL B/A median 0.972, WebGPU 0.965; Radeon WebGL 1.033, WebGPU 1.028; with four pages first 0.990, 0.969,
+1.010, 1.011: noise, opposite ways on the two GPUs.
+
+**Pictures**: 0 px against the base on every capture scene (14 captures, GTX 1650, WebGL and WebGPU, canvas with the
+sun's and lamps' maps) for the array (7707017d), the pages (c51c220d) and the flags (9abcb52b).
+
+**Commits**: b44df5d9 (N-488), eb5a1f0a (scenery's own copies), 7707017d (the array), 3660b85a (lpcCrowd `?page=`),
+c51c220d (the pages), 9abcb52b (the flags past 786 432 frames).
+
+**Left before the merge**:
+- The owner's OK on the API changes: `BigAtlasInspector.show` and `toggle` take the pages' canvases,
+  `SpriteSheetRegistry.createBigAtlas` returns `canvases`, the types list `meta.pages`. `Scene.extractDecalTextures(canvas,
+  json)` still takes one canvas: frames on later pages read transparent (nothing in the engine calls it).
+- The default page side: 8192 was the plan; 4096 (today's) packs four times faster where an atlas passes it and asks no
+  GPU on WebGL. The owner's call; the tracked bakes (Predator, littleCity) are baked again once it is made (their JSON
+  lists their one page meanwhile).
+- The bundles (`make_bundle`, `check:dist`) at the merge.

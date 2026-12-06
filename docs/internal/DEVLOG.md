@@ -6,6 +6,42 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 6 December 2026 (past midnight) — One Atlas, Many Pages
+
+**The big atlas no longer has a size limit: past its largest side it goes on more pages, the layers of one texture
+array, and everything still draws in one bind and one draw.** Every picture a scene shows lives in one big texture, and
+until today that texture had to fit the GPU's largest side. A crowd of 70 different `.lpc` characters packs into an
+8128x8192 atlas; one more batch of characters and the packer simply gave up. A phone whose textures stop at 4096 could
+not even load that.
+
+The answer is a texture array: one texture with layers, all the same size, that a shader picks by index. Each frame
+stays whole on one page, and the texture table, the little texture where every vertex shader looks up its frame's
+rectangle, now carries the page too, folded into a number that was already there (the trim's x, which never passes
+65 536, so the page rides above it for free). The vertex shader takes it out and hands it to the fragment, which reads
+that layer. Every program that reads the atlas does this, on WebGL and WebGPU: the sprites, their shadows in the sun's
+and the lamps' maps, the depth and face passes, the particles, the collider and mesh fills.
+
+Before building any of it I checked that the array itself costs nothing: the same scenes with the atlas as a one-layer
+array, timed on the GPU against the plain texture, on both GPUs of this laptop and both backends. Everything stayed
+within noise. One case read 8 % worse on the GTX 1650's WebGPU, and an A/A of the very same code read 12 % worse: that
+light scene's frames are so short that the GPU's clock wanders between power states inside each run. Good to know for
+the next time a 2 ms frame looks slower.
+
+Then the pages. A scene whose atlas fits one page packs exactly as before, to the pixel. One that does not gets as many
+pages as it needs, each picture on the first page with room. The surprise was the packing time: the 70-character crowd
+on one 8192 page takes 204 seconds to pack; on four pages of 4096 it takes 32. The packer slows down a lot as its bin
+grows, so smaller pages are much faster to fill, and on the GPU they draw at the same speed (within 3 %, a little
+faster on one GPU and a little slower on the other). Every one of its 115 299 frames comes out with the same pixels
+either way, and the crowd looks the same on screen, walking.
+
+A GPU with smaller textures than the atlas's pages gets the atlas packed again for its own size. Baked atlases write a
+PNG per page, the atlas cache keeps a PNG per page, and the atlas inspector has a page selector. And the texture table's
+per-frame flags, which stopped at 786 432 frames, now cover any atlas the table can hold.
+
+Last, a lesson from the morning: a sprite's pixels depended a little on the atlas's size, because the GPU's smaller copies
+of a texture (its mip levels) do not line up with the frames when a side is not a multiple of a power of two. Padding
+the atlas to multiples of 64 fixed it, and that is what lets a page change size without moving a single pixel.
+
 ## Sunday 6 December 2026 (late night) — The Same Picture, Packed Once
 
 **The big atlas packs each picture once: frames that show the same pixels share one rectangle.** Every picture a scene
