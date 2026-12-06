@@ -432,3 +432,8 @@ Before it:
   load (more often in a browser that had loaded a page before).
 - **Keyed shadows on WebGPU too** (E-220): the sun's and the lights' shadow passes over keyed sprites, which WebGL had
   (E-191), now run on WebGPU as well. Predator on WebGPU: pre-render about -12 %, the renderer about -22 %.
+- **Fixed: on WebGL a still lit scene's floor shade could flicker** (N-485): about one frame in a hundred on a GTX 1650,
+  the sun's shade on the floor jumped by one shadow-map texel along a few rows and columns, and back the next frame. The
+  light pass now reads the sun's shadow map texel by texel, as WebGPU's does, so where a floor point lands on the corner
+  of four map texels it always takes the same one: on WebGL the edges of the sun's shade on the floor move by one map
+  texel (2 px at the default `shadowResolution`) in places. WebGPU draws as before.
