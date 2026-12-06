@@ -24,13 +24,31 @@ import {
 } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_PACK_COLUMNS, KEYED_SUN_DEFER, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEET_WORDS, bindGpuPack,
-  keyedSunRegionBytes, keyedSunViews, packKeyedCastersScanWasm,
+  keyedSunPoolWords, keyedSunRegionBytes, keyedSunTableSizes, keyedSunViews, packKeyedCastersScanWasm,
 } from '../../src/render/gpuPackClient.js';
 import { DirectionalSprite } from '../../src/components/directionalSprite.js';
 import { PICK_ARGS, pickDirection, pickDirectionArgs, wrapAngle } from '../../src/core/spriteDirections.js';
 import { mulberry32 } from '../bench/benchMath.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 import { PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
+
+/**
+ * DX-ONEPATH decision 1: the sun frames' region the tests' memories hold: its light table and its pool (the 65 536 words
+ * and 1 024 lights the region had before the scene sized it), and the layout bindGpuPack takes for it at `byte`.
+ */
+const SUN_LIGHTS = 1024;
+const SUN_POOL = 65536;
+const sunRegionBytes = () => keyedSunRegionBytes(SUN_LIGHTS, SUN_POOL);
+const sunLayout = (byte) => ({
+  keyedSunByte: byte, keyedSunLights: SUN_LIGHTS, keyedSunPoolByte: byte + keyedSunRegionBytes(SUN_LIGHTS), keyedSunPoolWords: SUN_POOL,
+});
+/** The region's views again, `edit`ed (a shorter list or pool), as b.keyedSun. */
+function reViewSun(b, edit) {
+  const r = b.keyedSun;
+  const region = keyedSunViews(b.buffer, r.byte, r.lightCap, r.poolByte, r.pool.length);
+  edit(region);
+  b.keyedSun = region;
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The reference: preRenderWorker.js's frame passes at bdcca2e7, verbatim but for the names, plus N-297's rule for the
@@ -873,10 +891,10 @@ async function scanMemory(rows, n) {
   const tableByte = place(4 * GPU_PACK_COLUMNS.length * 4);
   const indexByte = place(rows * 4);
   const particlesByte = place(144);
-  const keyedSunByte = place(keyedSunRegionBytes());
+  const keyedSunByte = place(sunRegionBytes());
   if (top > buf.byteLength) throw new Error('the test memory is too small');
   const b = await bindGpuPack(memory, {
-    tableByte, tableSlots: 4, indexByte, indexCap: rows, particlesByte, keyedSunByte,
+    tableByte, tableSlots: 4, indexByte, indexCap: rows, particlesByte, ...sunLayout(keyedSunByte),
   });
   return { q, mem, b };
 }
@@ -1139,9 +1157,9 @@ test('E-372: a sheet whose frames the region cannot hold, or whose front is no d
       newTables[id].front = newTables[id].count;
       odd.push(id);
       // A region whose pool holds a few sheets' frames.
-      const region = keyedSunViews(sm.b.buffer, sm.b.keyedSun.byte);
-      region.pool = region.pool.subarray(0, 300);
-      sm.b.keyedSun = region;
+      reViewSun(sm.b, (region) => {
+        region.pool = region.pool.subarray(0, 300);
+      });
     },
     synced(sm) {
       const flags = (sheet) => sm.b.keyedSun.sheets[sheet * KEYED_SUN_SHEET_WORDS + KEYED_SUN_SHEET.FLAGS];
@@ -1304,10 +1322,10 @@ async function lampMemory(stampN, floats, n, pages = 48) {
   const tableByte = place(4 * GPU_PACK_COLUMNS.length * 4);
   const indexByte = place(64);
   const particlesByte = place(144);
-  const keyedSunByte = place(keyedSunRegionBytes());
+  const keyedSunByte = place(sunRegionBytes());
   if (top > buf.byteLength) throw new Error('the test memory is too small');
   const b = await bindGpuPack(memory, {
-    tableByte, tableSlots: 4, indexByte, indexCap: 16, particlesByte, keyedSunByte,
+    tableByte, tableSlots: 4, indexByte, indexCap: 16, particlesByte, ...sunLayout(keyedSunByte),
   });
   return { mem, b };
 }
@@ -1459,9 +1477,9 @@ test('E-393: on tables whose borders the kernel reads, it decides every row (DX-
 test('E-393: lamp_frames with a short list stops at the row it cannot list, and the JS pass does the rest', async () => {
   const adjust = {
     tables(tables, lm) {
-      const region = keyedSunViews(lm.b.buffer, lm.b.keyedSun.byte);
-      region.list = region.list.subarray(0, 7);
-      lm.b.keyedSun = region;
+      reViewSun(lm.b, (region) => {
+        region.list = region.list.subarray(0, 7);
+      });
     },
   };
   const { listed } = await lampKernelScenes([101, 102], 4, adjust);
@@ -1472,9 +1490,9 @@ test('E-393: a pool that holds few sheets: the lamp rows of those it cannot hold
   let deferred = 0;
   const adjust = {
     tables(tables, lm) {
-      const region = keyedSunViews(lm.b.buffer, lm.b.keyedSun.byte);
-      region.pool = region.pool.subarray(0, 300);
-      lm.b.keyedSun = region;
+      reViewSun(lm.b, (region) => {
+        region.pool = region.pool.subarray(0, 300);
+      });
     },
     after(lm, tables) {
       let n = 0;
@@ -1930,4 +1948,65 @@ test('a render drawn for another camera than the scene\'s is turned on its own f
   const lampTexture = (k) => Math.abs(frameFloat(lamp[k * GPU_KEYED_STAMP_FLOATS + 3])) - 1;
   // These are facings, not directions drawn, for a table that is not uniform: the uniform one tells them apart.
   assert.equal(lampTexture(2), 3000 + 55, 'a lamp, on the car\'s floor (276.31 degrees)');
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// DX-ONEPATH (the owner's decision 1 of 2026-12-06): the sun frames' pool has no cap; the page sizes it from the direction
+// tables (gpuPackClient.js keyedSunTableSizes and keyedSunPoolWords) and pre-render checks it holds them.
+
+test('DX-ONEPATH decision 1: the page sizes each table as pre-render builds it, and the pool to the word syncKeyedSunTables lays', async () => {
+  const m = await worker();
+  let tablesSeen = 0;
+  let quartered = 0;
+  for (const seed of [171, 172, 173, 174]) {
+    const s = makeScene(seed, 64);
+    if (seed & 1) onOtherFloors(s);
+    const tables = m.sunFrameTables(s.sources);
+    m.prepareSunFrames(tables, s.proxy, s.starts, s.counts, new Int16Array(256), new Float64Array(256).fill(NaN), 0.4);
+    const sizes = keyedSunTableSizes(s.sources, s.proxy, s.counts);
+    assert.equal(sizes.length, tables.length, `seed ${seed}: the same sheet ids`);
+    for (let id = 0; id < tables.length; id++) {
+      const t = tables[id];
+      if (t === undefined) {
+        assert.equal(sizes[id], undefined);
+        continue;
+      }
+      const { count, groups, maxFrames, uniform, lampQuarter } = t;
+      assert.deepEqual(sizes[id], { count, groups, maxFrames, uniform, lampQuarter }, `seed ${seed} sheet ${id}`);
+      tablesSeen++;
+      if (lampQuarter > 0) quartered++;
+    }
+    const need = keyedSunPoolWords(sizes);
+    assert.equal(keyedSunPoolWords(tables), need, `seed ${seed}: the same words from pre-render's tables`);
+    // A pool of exactly those words holds every table, the lamps' geometry too; a word less does not.
+    for (const words of [need, need - 1]) {
+      const memory = new WebAssembly.Memory({ initial: 8, maximum: 8, shared: true });
+      const byte = 64;
+      const region = keyedSunViews(memory.buffer, byte, 4, byte + keyedSunRegionBytes(4), words);
+      m.syncKeyedSunTables(region, tables);
+      let short = 0;
+      for (let id = 0; id < tables.length; id++) {
+        const t = tables[id];
+        if (t === undefined) continue;
+        const flags = region.sheets[id * KEYED_SUN_SHEET_WORDS + KEYED_SUN_SHEET.FLAGS];
+        if ((flags & KEYED_SUN_DEFER) !== 0 || (t.lampQuarter > 0 && (flags & KEYED_SUN_LAMP_GEO) === 0)) short++;
+      }
+      if (words === need) assert.equal(short, 0, `seed ${seed}: ${need} words hold every table`);
+      else assert.ok(short > 0, `seed ${seed}: ${words} words leave a table out`);
+    }
+  }
+  assert.ok(tablesSeen > 30 && quartered > 5, `tables sized (${tablesSeen}, ${quartered} with the lamps' geometry)`);
+});
+
+test('DX-ONEPATH decision 1: pre-render checks the pool and the light table the page sized hold its tables and lights', async () => {
+  const m = await worker();
+  const s = makeScene(175, 64);
+  const tables = m.sunFrameTables(s.sources);
+  const need = keyedSunPoolWords(keyedSunTableSizes(s.sources, s.proxy, s.counts));
+  const memory = new WebAssembly.Memory({ initial: 8, maximum: 8, shared: true });
+  const at = (words, lights) => keyedSunViews(memory.buffer, 64, lights, 64 + keyedSunRegionBytes(lights), words);
+  m.assertKeyedSunRegionFits(at(need, 20), tables, s.proxy, s.starts, s.counts, 20);
+  assert.throws(() => m.assertKeyedSunRegionFits(at(need - 1, 20), tables, s.proxy, s.starts, s.counts, 20), /pool holds/);
+  assert.throws(() => m.assertKeyedSunRegionFits(at(need, 19), tables, s.proxy, s.starts, s.counts, 20), /light table holds/);
+  m.assertKeyedSunRegionFits(null, tables, s.proxy, s.starts, s.counts, 20);
 });

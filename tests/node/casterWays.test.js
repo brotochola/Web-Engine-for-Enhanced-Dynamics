@@ -74,12 +74,13 @@ async function waysMemory({ ways = true } = {}) {
   const tableByte = place(4 * GPU_PACK_COLUMNS.length * 4);
   const indexByte = place(ROWS * 4);
   const particlesByte = place(144);
-  const keyedSunByte = place(keyedSunRegionBytes());
+  // DX-ONEPATH decision 1: the region with a light table and a pool as the scene sizes them.
+  const keyedSunByte = place(keyedSunRegionBytes(16, 4096));
   const casterWaysByte = ways ? place(casterWaysRegionBytes(N)) : -1;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
   const b = await bindGpuPack(memory, {
     tableByte, tableSlots: 4, indexByte, indexCap: ROWS, particlesByte, keyedSunByte, casterWaysByte,
-    casterWaysEntities: N,
+    casterWaysEntities: N, keyedSunLights: 16, keyedSunPoolByte: keyedSunByte + keyedSunRegionBytes(16), keyedSunPoolWords: 4096,
   });
   return { q, cols, rows, updates, b };
 }

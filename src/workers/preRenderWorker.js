@@ -91,7 +91,7 @@ import { ySortEnabled, resolveSpritePipeline, PACK_GPU_SPRITES_PRERENDER, SORT_S
 import { Layer } from '../core/layer.js';
 import { createViews as createRenderQueueViews, createRenderQueueCameraViews } from '../render/renderQueueLayout.js';
 import {
-    bindGpuPack, lampFramesWasm, packKeyedAllByRowWasm, packKeyedCastersScanWasm,
+    bindGpuPack, keyedSunPoolWords, lampFramesWasm, packKeyedAllByRowWasm, packKeyedCastersScanWasm,
     CASTER_WAYS, KEYED_SUN_CONTACT, KEYED_SUN_DEFER, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEETS, KEYED_SUN_SHEET_WORDS,
     KEYED_SUN_SOLID, KEYED_SUN_TABLE, KEYED_SUN_UNIFORM,
 } from '../render/gpuPackClient.js';
@@ -574,6 +574,24 @@ export function syncKeyedSunTables(sun, tables) {
     }
     sun.tables = tables;
     keyedSunTurns(sun, tables);
+}
+
+/**
+ * DX-ONEPATH (the owner's decision 1 of 2026-12-06): the sun frames' region the page sized holds the scene's tables (their
+ * slots and frames built now, as the frame passes would: prepareLampFrames) and a light for each the stamp goes through;
+ * an engine bug otherwise (the page's keyedSunTableSizes and the tables here went apart). Nothing without a region.
+ */
+export function assertKeyedSunRegionFits(region, tables, proxy, starts, counts, lights) {
+    if (region === null) return;
+    if ((lights | 0) > region.lightCap) {
+        throw new Error(`[PRE_RENDER] the sun frames' light table holds ${region.lightCap} lights for ${lights | 0}`);
+    }
+    if (tables === null) return;
+    if (proxy && starts && counts) prepareLampFrames(tables, proxy, starts, counts);
+    const need = keyedSunPoolWords(tables);
+    if (need > region.pool.length) {
+        throw new Error(`[PRE_RENDER] the sun frames' pool holds ${region.pool.length} words where the direction tables take ${need}`);
+    }
 }
 
 /** E-393: a double's two words, for the doubles syncKeyedSunTables writes through the region's int32 views. */
@@ -2239,6 +2257,8 @@ class PreRenderWorker extends AbstractWorker {
             this.shadowsEnabled = true;
             this._sunFrameTables = sunFrameTables(data.directionTables);
             this.maxShadowCastingLights = data.shadows.maxShadowCastingLights;
+            assertKeyedSunRegionFits(this._gpuPackWasm ? this._gpuPackWasm.keyedSun : null, this._sunFrameTables,
+                this.proxyToGlobalAnim, this.animationFrameStart, this.animationFrameCount, this.maxShadowCastingLights);
             this.maxShadowsPerLight = data.shadows.maxShadowsPerLight;
             this.maxShadowsPerEntity = data.shadows.maxShadowsPerEntity || 0;
             this.shadowUpdateInterval = (data.shadows.shadowUpdateInterval | 0)

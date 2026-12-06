@@ -98,9 +98,10 @@ export function box2dBlockParts(block, plan) {
 
 /**
  * Ask a started physics worker for the block. Resolves to { memory, byte, bytes }, or null when the host has
- * none to give (or never answers: a worker that failed to start shows its own error).
+ * none to give (or never answers: a worker that failed to start shows its own error). DX-ONEPATH decision 1: `part`
+ * 'keyedSunPool' asks for the sun frames' pool, a second block of its own (sceneWorkerBootstrap.js placeKeyedSunPool).
  */
-export function requestBox2dBlock(worker, bytes, timeoutMs = 60000) {
+export function requestBox2dBlock(worker, bytes, part = 'engine', timeoutMs = 60000) {
   return new Promise((resolve) => {
     let timer = 0;
     const done = (block) => {
@@ -110,7 +111,7 @@ export function requestBox2dBlock(worker, bytes, timeoutMs = 60000) {
       resolve(block);
     };
     const onMessage = (e) => {
-      if (e.data?.msg !== 'engineBlock') return;
+      if (e.data?.msg !== 'engineBlock' || (e.data.part || 'engine') !== part) return;
       // SST-12: the physics worker's load marks ride on its answer (block.marks), with or without a block.
       if (Array.isArray(e.data.loadMarks)) worker.__weedLoadMarks = e.data.loadMarks;
       done(e.data.memory ? { memory: e.data.memory, byte: e.data.byte | 0, bytes: e.data.bytes | 0 } : null);
@@ -119,6 +120,6 @@ export function requestBox2dBlock(worker, bytes, timeoutMs = 60000) {
     timer = setTimeout(() => done(null), timeoutMs);
     worker.addEventListener('message', onMessage);
     worker.addEventListener('error', onError);
-    worker.postMessage({ msg: 'reserveEngineBlock', bytes });
+    worker.postMessage({ msg: 'reserveEngineBlock', bytes, part });
   });
 }
