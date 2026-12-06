@@ -1839,16 +1839,11 @@ static __attribute__((noinline)) int32_t lamp_frame_cold(uint32_t e, const uint3
 /* lamp_frame_row's answers: the row decided, or left to lamp_frame_cold (listed). */
 enum { LAMP_ROW_DONE, LAMP_ROW_COLD };
 
-/* DX-ONEPATH decision 1: JS's `x | 0` of a float past the int32 range: its integer part modulo 2^32, as an int32; 0 for a
-   NaN or an infinity (a float of 2^55 or more is a multiple of 2^32). Out of the rows' loop: an entity is in range. */
-static __attribute__((noinline)) int32_t js_int32_wide(float x) {
-  if (!(__builtin_fabsf(x) < 36028797018963968.0f)) return 0;
-  return (int32_t)(uint32_t)(uint64_t)(int64_t)x;
-}
-
-/* JS's `x | 0` of a float (a stamp row's entity). */
+/* DX-ONEPATH decision 1: JS's `x | 0` of a float (a stamp row's entity): its integer part modulo 2^32, as an int32; 0 for
+   a NaN or an infinity (a float of 2^55 or more is a multiple of 2^32). No call: one in the rows' loop, even on its cold
+   path, cost lamp_frames 7.8 %. */
 INLINE int32_t js_int32(float x) {
-  return x >= -2147483648.0f && x < 2147483648.0f ? (int32_t)x : js_int32_wide(x);
+  return __builtin_fabsf(x) < 36028797018963968.0f ? (int32_t)(uint32_t)(uint64_t)(int64_t)x : 0;
 }
 
 /* One stamp row (r) for its light (present: a light; its entity lid at lx, ly): LAMP_ROW_COLD when lamp_frame_cold gives
@@ -1944,7 +1939,9 @@ static __attribute__((noinline)) void lamp_frame_cold_one(float *rows, uint32_t 
 /* E-393: stampN keyed stamp rows whose light is lightIdx[k] (u16): the lamp block at B,
    the light table's first lightCount lights (an index past them: no light). The light is read once a run of its rows
    (the stamp lists come by light). DX-ONEPATH 4b: the rows lamp_frame_row leaves to lamp_frame_cold are listed; when the
-   list is full and at the end, lamp_frames_cold gives them their frames. */
+   list is full and at the end, lamp_frames_cold gives them their frames, out of the rows' loop (no call in it), and the
+   rows go on from the one that found it full (lamp_frame_row again: for a row it leaves it writes the same), or past it,
+   given its frame, when there is no list (its capacity 0). */
 INLINE void lamp_frame_rows(float *rows, uint32_t stampN, const uint16_t *lightIdx, uint32_t lightCount, double invG,
                             uint32_t *B) {
   LampCols c;
@@ -1966,31 +1963,30 @@ INLINE void lamp_frame_rows(float *rows, uint32_t stampN, const uint16_t *lightI
   uint32_t li = 0xffffffffu;
   int present = 0;
   double lid = 0.0, lx = 0.0, ly = 0.0;
-  for (uint32_t k = 0; k < stampN; k++) {
-    const uint32_t i = lightIdx[k];
-    if (i != li) {
-      li = i;
-      present = 0;
-      if (i < lightCount) {
-        const double *L = lights + i * LAMP_LIGHT_DOUBLES;
-        lx = L[0];
-        ly = L[1];
-        lid = L[2];
-        present = L[3] != 0.0;
+  uint32_t k = 0;
+  for (;;) {
+    for (; k < stampN; k++) {
+      const uint32_t i = lightIdx[k];
+      if (i != li) {
+        li = i;
+        present = 0;
+        if (i < lightCount) {
+          const double *L = lights + i * LAMP_LIGHT_DOUBLES;
+          lx = L[0];
+          ly = L[1];
+          lid = L[2];
+          present = L[3] != 0.0;
+        }
       }
+      if (lamp_frame_row(rows + k * KEYED_STAMP_FLOATS, &c, present, lid, lx, ly, invG) == LAMP_ROW_DONE) continue;
+      if (listed == listCap) break;
+      list[listed++] = k;
     }
-    if (lamp_frame_row(rows + k * KEYED_STAMP_FLOATS, &c, present, lid, lx, ly, invG) == LAMP_ROW_DONE) continue;
-    if (listed == listCap) {
-      if (listed > 0) lamp_frames_cold(rows, list, listed, lightIdx, invG, B);
-      listed = 0;
-      if (listCap == 0) {
-        lamp_frame_cold_one(rows, k, lightIdx, invG, B);
-        continue;
-      }
-    }
-    list[listed++] = k;
+    if (listed > 0) lamp_frames_cold(rows, list, listed, lightIdx, invG, B);
+    listed = 0;
+    if (k == stampN) break;
+    if (listCap == 0) lamp_frame_cold_one(rows, k++, lightIdx, invG, B);
   }
-  if (listed > 0) lamp_frames_cold(rows, list, listed, lightIdx, invG, B);
 }
 
 __attribute__((export_name("lamp_frames")))

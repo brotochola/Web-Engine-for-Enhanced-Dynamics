@@ -956,8 +956,11 @@ function sceneTables(S, r) {
 const LAMP_LIGHTS = 12;
 /** Directions of the tables a ray is stressed against (the borders between two of them). */
 const STRESS_COUNTS = [4, 8, 16, 32, 12];
-/** Entity floats that are no int32 (the kernel leaves them to the JS) or at its ends. */
-const ODD_ENTITY = [NaN, Infinity, -Infinity, 3e9, -3e9, -2147483648, 2147483520, -0.75];
+/**
+ * Entity floats that are no int32 or at its ends, read as JS's `| 0` reads them (before DX-ONEPATH decision 1 the kernel
+ * left the first to the JS): ±2^32, 2^40 and 2^60 wrap to entity 0.
+ */
+const ODD_ENTITY = [NaN, Infinity, -Infinity, 3e9, -3e9, -2147483648, 2147483520, -0.75, 2 ** 32, -(2 ** 32), 2 ** 40, 2 ** 60];
 /** A lamp all around a caster of each table: rays a table. */
 const AROUND_PER = 400;
 
