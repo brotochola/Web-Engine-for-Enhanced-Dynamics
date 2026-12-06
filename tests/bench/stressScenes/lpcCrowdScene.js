@@ -15,6 +15,9 @@
 //                side × (side - 3600) in it, never drawn, so the atlas is about side × side whatever the characters need
 //                (tests/fixtures/lpc/crowd/atlas-fill-<side>.png, made by lpcCrowd/atlasFillPng.mjs): what a GPU does with
 //                a 16384² atlas. With ?variety=38 the characters fill the band left under the filler
+//   ?page=<side>  the atlas's pages' largest side (assets.maxAtlasWidth and maxAtlasHeight), no filler: an atlas larger
+//                than one goes on several pages, the layers of one texture array (DX-ONEPATH step 5). ?variety=70&page=4096
+//                packs the 8190-px atlas ?variety=70 makes on one page on several of 4096
 //   ?baked=1     the atlas is a bake of this ?variety= and ?atlas= (lpcCrowd/bakeCrowdAtlases.mjs) instead of packed at
 //                boot (38 characters: about 78 s of packing); the .lpc files are still read, for their piece tables.
 //                Errors, naming the command, when the bake is missing. Not with ?lit=1 (its floor is not in the bake)
@@ -39,6 +42,8 @@ const CHARACTERS = ['rati', ...Array.from({ length: VARIETY - 1 }, (_, k) => `${
 /** ?atlas=: the atlas's largest side, and its filler's size (a band of 3600 rows left for the characters). */
 const ATLAS_SIDE = Math.min(Math.max(parseInt(WEED.params?.get('atlas') ?? '', 10) || 0, 0), 16384);
 const ATLAS_FILL = ATLAS_SIDE > 0 ? { w: ATLAS_SIDE - 8, h: ATLAS_SIDE - 3600 } : null;
+/** ?page=: the pages' largest side, without a filler (0: ?atlas='s, or the default). */
+const PAGE_SIDE = Math.min(Math.max(parseInt(WEED.params?.get('page') ?? '', 10) || 0, 0), 16384);
 /** ?baked=1: where bakeCrowdAtlases.mjs wrote this variety's atlas (rati alone is in git, the others beside the characters). */
 const BAKED = WEED.params?.get('baked') === '1';
 const BAKED_DIR = VARIETY === 1 && ATLAS_SIDE === 0
@@ -70,7 +75,7 @@ const LAMP_AT = [[0.2, 0.3], [0.8, 0.3], [0.2, 0.8], [0.8, 0.8]];
 export const stressSceneConfig = {
   requested: {
     characters: COUNT, zoom: ZOOM, seed: SEED, keyed: KEYED ? 1 : 0, still: STILL ? 1 : 0, backend: BACKEND, lit: LIT ? 1 : 0,
-    variety: VARIETY, atlas: ATLAS_SIDE, baked: BAKED ? 1 : 0,
+    variety: VARIETY, atlas: ATLAS_SIDE, page: PAGE_SIDE, baked: BAKED ? 1 : 0,
   },
 };
 
@@ -82,9 +87,11 @@ export class LpcCrowdScene extends Scene {
     particle: { maxParticles: 0, decals: false },
     renderer: { ySort: true, backend: BACKEND },
     // ?variety=: about 0.8 M atlas px a character (its pieces packed), so more than about 20 need more than 4096 a side.
-    ...(ATLAS_SIDE > 0
-      ? { assets: { maxAtlasWidth: ATLAS_SIDE, maxAtlasHeight: ATLAS_SIDE } }
-      : VARIETY > 1 ? { assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 } } : {}),
+    ...(PAGE_SIDE > 0
+      ? { assets: { maxAtlasWidth: PAGE_SIDE, maxAtlasHeight: PAGE_SIDE } }
+      : ATLAS_SIDE > 0
+        ? { assets: { maxAtlasWidth: ATLAS_SIDE, maxAtlasHeight: ATLAS_SIDE } }
+        : VARIETY > 1 ? { assets: { maxAtlasWidth: 8192, maxAtlasHeight: 8192 } } : {}),
     ...(LIT
       ? {
           // The floor the shadows fall on (the light pass multiplies it).
