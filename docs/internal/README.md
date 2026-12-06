@@ -6,7 +6,7 @@ tried, what is planned, and the journal of building the engine. They are not the
 
 ## Current priorities (as of 2026-11-30)
 
-The active work order lives in [`hypotheses.json`](./hypotheses.json) as `rank` (`1..14`, also shown at the top of
+The active work order lives in [`hypotheses.json`](./hypotheses.json) as `rank` (`1..16`, also shown at the top of
 [`hypotheses.html`](./hypotheses.html)'s Backlog view). When starting a new session, pick from the ranked queue in
 order unless the owner asks for something specific:
 
@@ -16,6 +16,10 @@ order unless the owner asks for something specific:
 2. **Etapa 2 — Approved GPU / lighting wins:** `E-400` (atlas mipmaps for Predator people, with before/after captures
    for the owner), `E-585` (lamp shadow map under tolerance: trimmed-frame geometry & `depth16unorm` on WebGPU),
    `DX-LIGHTTICK` (`lighting.updateInterval`).
+   Then, by the owner's call of 2026-12-06: `DX-MESSAGES` (one way to message anything: `send` and `sendFast`,
+   [`MESSAGES_PLAN.md`](./MESSAGES_PLAN.md)) and `DX-CUSTOMWORKER` (a game's own workers,
+   [`CUSTOM_WORKERS_PLAN.md`](./CUSTOM_WORKERS_PLAN.md)), both API changes waiting for the owner's OK on their open
+   questions.
 3. **Etapa 3 — Features for demos / next game:** `DX-FLOORNORMALS` (Option A: tileset height/normal maps and
    `normalFragment` on floor shaders), then `DX-CURBS` / `DX-BARRIOSTREETS` / `DX-PARENTTREE` / `DX-KINEMATIC` as
    product priorities dictate.

@@ -100,7 +100,7 @@ class PredatorsScene extends Scene {
 
 **`sendFast(numbers, index)`**
 - `numbers`: a number, any numeric typed array (`Float64Array`, `Float32Array`, `Int32Array`, `Uint8Array`…) or a
-  plain array of numbers, up to a cap per message (256 proposed, open question 1). Strings and objects throw and point
+  plain array of numbers, up to 256 numbers per message. Strings and objects throw and point
   to `send`; `BigInt64Array` throws.
 - Through the entity message ring in shared memory: nothing is made to send or deliver.
 - It arrives as a number when a number was sent, otherwise as a `Float64Array` of the exact length (any integer or
@@ -118,9 +118,9 @@ class PredatorsScene extends Scene {
 - In order within one kind from one sender. **No order between a `send` and a `sendFast`**: they travel by different
   roads.
 - In debug mode, `MySoldier.send(data, i)` or `sendFast` with an `i` that is not a `MySoldier` (or a subclass) throws
-  and names its class (open question 5). `GameObject.send` and `GameObject.sendFast` take any entity.
+  and names its class. `GameObject.send` and `GameObject.sendFast` take any entity.
 
-**Delivery to the scene:** on the main thread, as it arrives (as `scene.on` handlers run today; open question 4).
+**Delivery to the scene:** on the main thread, as it arrives (as `scene.on` handlers run today).
 
 ## The three `SharedResource` recipes (for the guide)
 
@@ -155,9 +155,9 @@ reader that sees it.
 - **Scene:** `sendToEntity`, `on`, `off`, `onMessageFromGameObject`, `static messages`.
 - **Entity hooks:** `onMessage(name, from, a, b, c, d)` and `static onMessage(entityIndex, name, from, a, b, c, d)`
   become `onMessage(data)` and `static onMessage(i, data)`.
-- **Tween:** `onComplete: 'faded'` (a `static messages` name, arriving as `onMessage('faded', -1, slot)`) becomes
-  `onComplete: FADED`, a number, arriving as `onMessage(FADED)` through `sendFast`'s ring (open question 3).
-- **Config:** `logic.maxMessages` counts messages; with records of any length it counts numbers (open question 2).
+- **Tween:** `onComplete: 'faded'` (a `static messages` name, arriving as `onMessage('faded', -1, slot)`) goes; what
+  replaces it is open question 1 (recommended: an `onTweenEnd(slot)` hook, like `onAnimationEnd`).
+- **Config:** `logic.maxMessages` counts messages; it becomes `logic.messageInboxNumbers`, which counts numbers (16 384 by default).
 - **Inside:** the names table in `Messages` and `messageNames` in the init data; devChecks' warning for a class with
   `onMessage` in a scene without `static messages`.
 - **Docs and types:** `types/weed.d.ts`, `src/index.js`, `bible_of_weed_js.md` ("Messages between entities", the
@@ -207,8 +207,8 @@ From a worker it goes through the `postMessage` `SceneBridge` uses today; on the
 ### MSG-5: the hooks and the removals
 
 `onMessage(data)` and `static onMessage(i, data)` for entities, resolved once per type like the other static hooks
-(E-528 (every entity hook has a static form)). Delete everything in "What it removes", the tween's `onComplete` takes a
-number, the config key changes as open question 2 decides, the types and exports follow.
+(E-528 (every entity hook has a static form)). Delete everything in "What it removes", the tween's `onComplete` gives way to
+what open question 1 decides, `logic.maxMessages` becomes `logic.messageInboxNumbers`, the types and exports follow.
 
 ### MSG-6: migration and docs
 
@@ -229,19 +229,30 @@ with MSG-1's numbers), NEXT_RELEASE.md (the old → new table), a DEVLOG entry.
 - Promise-style requests (`await X.request(...)`).
 - The engine's own rings: they stay as they are.
 
+## Decided on 2026-12-06 (owner)
+
+1. **`sendFast`'s cap per message:** 256 numbers.
+2. **`logic.maxMessages`** becomes `logic.messageInboxNumbers`: the numbers each logic worker's inbox holds between
+   two frames, 16 384 by default (today's 4 096 messages of four numbers).
+3. **When the scene's `onMessage` runs:** as the message arrives, as `scene.on` handlers do today.
+4. **The debug check:** `MySoldier.send(data, i)` or `sendFast` with an `i` that is not a `MySoldier` (or a subclass)
+   throws in debug mode and names the class it is.
+
 ## Open questions for the owner
 
-1. **`sendFast`'s cap per message:** 256 numbers (recommended: a record of about 2 KB, enough for any event), or
-   another number.
-2. **`logic.maxMessages`:** it counts messages today (4 096 of four numbers each). With records of any length it would
-   count numbers. Recommended: a descriptive new name, `logic.messageInboxNumbers`, defaulting to 16 384 so today's
-   room holds.
-3. **The tween's `onComplete`:** a number arriving as `onMessage(number)` (recommended), or the number and the tween's
-   slot as today.
-4. **When the scene's `onMessage` runs:** as the message arrives, as `scene.on` handlers do today (recommended), or at
-   the start of the scene's next update.
-5. **The debug check:** `MySoldier.send(data, i)` with an `i` of another class throws in debug mode (recommended), or
-   the engine does not check.
+1. **The tween's `onComplete`** (the owner, 2026-12-06: `{ onComplete: FADED }` is a horrible API). Today a tween
+   lives in a slot of a shared pool that every logic worker ticks; `onComplete` is a `static messages` name stored as a
+   number in the slot's `doneMsg` column, and whichever logic worker ends the last cycle sends it to the entity
+   (`Tween._cycleEnd` → `Messages.sendId(entity, id, -1, slot)`). Its only users found are three in thechaosmachine
+   (`D:\weed-games`), all "fade out, then despawn" (a corpse, a dropped item, a move marker); none in the demos. What it
+   buys: an entity with no `tick` (a corpse) can still end itself when its fade ends, with no per-frame check, and the
+   end follows `delay`, `repeat`, `yoyo` and `Time.scale` without the game redoing that sum. Three roads:
+   - **a hook, like `onAnimationEnd(name)`** (recommended): `onTweenEnd(slot)` and `static onTweenEnd(i, slot)`, called
+     on the entity's logic worker when one of its tweens ends (not when it is cancelled or the entity despawns), with
+     the slot `Tween.to` returned. No option in `Tween.to`, no name, no number, and tweens leave the messages system
+     (the engine still carries the event on its ring, as its own plumbing); only types that define the hook get it;
+   - remove it: the entity times the end itself in `tick` (so a corpse needs a `tick`);
+   - a `despawnAtEnd: true` option: covers the three uses found and nothing else.
 
 ## Done when
 
