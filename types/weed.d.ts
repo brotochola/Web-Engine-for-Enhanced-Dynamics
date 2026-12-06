@@ -1928,6 +1928,20 @@ export declare class GameObject {
 
   // Sprite and animation
   setSprite(spriteNameOrSheet: string, animation?: string, frameIndex?: number): this;
+  /** Whether it shows a sprite: setSprite or setSpritesheet gave it one. false without a SpriteRenderer. */
+  hasSprite(): boolean;
+  /**
+   * The sheet its sprite comes from, as setSprite and setSpritesheet take it: the spritesheet, .lpc or Adobe asset that
+   * declares it, however it was set (setSprite('props', 'barrel') and setSprite('props_barrel') both give 'props');
+   * 'bigAtlas' for a texture of assets.textures or a built-in. null without a sprite.
+   */
+  getSpritesheetName(): string | null;
+  /**
+   * The animation it shows, in that sheet: after setSprite(sheet, animation) that animation; the one setAnimation plays
+   * (with a DirectionalSprite, the direction's it draws: 'walk_left'); a texture's own name. null without a sprite, or
+   * with a spritesheet and no animation yet.
+   */
+  getAnimationName(): string | null;
   setSpritesheet(spritesheetName: string): void;
   /** Play an animation of the current spritesheet; loop false = play once (then onAnimationEnd). */
   setAnimation(animationName: string, loop?: boolean): void;
@@ -4504,6 +4518,13 @@ export declare class SpriteRenderer extends Component {
   static setSpritesheet(index: number, spritesheetName: string): void;
   static setAnimation(index: number, animationName: string, loop?: boolean): void;
   static setSprite(index: number, spriteNameOrSheet: string, animation?: string, frameIndex?: number): void;
+  /**
+   * DX-ONEPATH decision 2: which sprite entity i shows, by name (entity.hasSprite(), getSpritesheetName(),
+   * getAnimationName()): read these, not spritesheetId and animationState. No allocation.
+   */
+  static hasSprite(index: number): boolean;
+  static getSpritesheetName(index: number): string | null;
+  static getAnimationName(index: number): string | null;
   /** E-533: the component's setters by index (spriteRenderer.zIndex = v is SpriteRenderer.setZIndex(i, v)). */
   static setZIndex(index: number, zIndex: number): void;
   static setRepeatX(index: number, px: number): void;

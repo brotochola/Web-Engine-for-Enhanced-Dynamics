@@ -96,6 +96,14 @@ class SpriteSheetRegistry {
   static spritesheetNameToId = new Map(); // Map<string, number>
   // bigAtlasSpriteKey's map past bigAtlas's states, global animation → key (null: built at the next lookup).
   static _keysPastBigAtlas = null;
+  // The sprite names' tables (_sheetNameOfSprite, _animationNameOfSprite), built at the first lookup after a sheet is
+  // registered: bigAtlas's sheet id (-1: none), the sheet that declares each of bigAtlas's states and the animation's
+  // name there, and each sheet's animation names by its id.
+  static _spriteNamesStale = true;
+  static _spriteNamesAtlasId = -1;
+  static _spriteNamesAtlasSheets = [];
+  static _spriteNamesAtlasAnimations = [];
+  static _spriteNamesById = [];
 
   // Decal frame name → textureId mapping for stamping specific frames
   // Set by Scene.extractDecalTextures(), used by ParticleEmitter
@@ -152,6 +160,7 @@ class SpriteSheetRegistry {
 
     this.spritesheets.set(name, metadata);
     this._frameCounts = [];
+    this._spriteNamesStale = true;
 
     // The global frame id is 20 bits (frameIds.js ATLAS_FRAME_IDS_MAX): an atlas of more frames does not load.
     if (name === 'bigAtlas') assertAtlasFrameIds(jsonData);
@@ -499,6 +508,7 @@ class SpriteSheetRegistry {
     this._frameSizeCache.clear();
     this._frameCounts = [];
     this._keysPastBigAtlas = null;
+    this._spriteNamesStale = true;
 
     // Restore spritesheet ID mappings
     if (serialized.spritesheetNames) {
@@ -539,6 +549,7 @@ class SpriteSheetRegistry {
     this._frameSizeCache.clear();
     this._frameCounts = [];
     this._keysPastBigAtlas = null;
+    this._spriteNamesStale = true;
     this.spritesheetNames = [''];
     this.spritesheetNameToId.clear();
     this.spritesheetNameToId.set('', 0);
@@ -721,6 +732,89 @@ class SpriteSheetRegistry {
   }
 
   /**
+   * SpriteRenderer.getSpritesheetName's work (DX-ONEPATH decision 2: a game reads no id column): the name of the sheet
+   * a sprite of these ids comes from, as setSprite and setSpritesheet take it. A sheet's own ids are that sheet; bigAtlas
+   * and one of its animations, the sheet that declares the animation (the first proxy that lists it: setSprite stores a
+   * spritesheet's, an .lpc's or an Adobe asset's sprite as bigAtlas's), else bigAtlas (a texture, a built-in). null for
+   * sheet id 0 or one no sheet has.
+   * @param {number} sheetId SpriteRenderer.spritesheetId
+   * @param {number} state SpriteRenderer.animationState
+   * @returns {string|null}
+   */
+  static _sheetNameOfSprite(sheetId, state) {
+    if (this._spriteNamesStale) this._buildSpriteNames();
+    if (sheetId === this._spriteNamesAtlasId) {
+      const sheets = this._spriteNamesAtlasSheets;
+      return state < sheets.length ? sheets[state] : 'bigAtlas';
+    }
+    const names = this.spritesheetNames;
+    return sheetId > 0 && sheetId < names.length ? names[sheetId] || null : null;
+  }
+
+  /**
+   * SpriteRenderer.getAnimationName's work: the name of the animation a sprite of these ids shows, in the sheet
+   * _sheetNameOfSprite names (a texture's own name in bigAtlas). null for no sheet, or a state its sheet does not have
+   * (SPRITE_STATE_NONE: a sheet set, no animation yet).
+   * @param {number} sheetId SpriteRenderer.spritesheetId
+   * @param {number} state SpriteRenderer.animationState
+   * @returns {string|null}
+   */
+  static _animationNameOfSprite(sheetId, state) {
+    if (this._spriteNamesStale) this._buildSpriteNames();
+    if (sheetId === this._spriteNamesAtlasId) {
+      const animations = this._spriteNamesAtlasAnimations;
+      return state < animations.length ? animations[state] : null;
+    }
+    const byId = this._spriteNamesById;
+    const names = sheetId >= 0 && sheetId < byId.length ? byId[sheetId] : undefined;
+    if (names === undefined) return null;
+    const name = names[state];
+    return name === undefined ? null : name;
+  }
+
+  /**
+   * The sprite names' tables, from the sheets registered now: each sheet's animation names by its id (its indexToName),
+   * and for bigAtlas's states (its first SPRITE_STATE_NONE animations) the sheet that declares each and its name there.
+   */
+  static _buildSpriteNames() {
+    const byId = [];
+    const ids = this.spritesheetNames;
+    for (let id = 0; id < ids.length; id++) {
+      const sheet = id > 0 ? this.spritesheets.get(ids[id]) : undefined;
+      byId.push(sheet && sheet.indexToName ? sheet.indexToName : undefined);
+    }
+    const sheets = [];
+    const animations = [];
+    const atlas = this.spritesheets.get('bigAtlas');
+    const atlasId = atlas && atlas.indexToName ? this.getSpritesheetId('bigAtlas') : 0;
+    if (atlasId > 0) {
+      const states = Math.min(atlas.totalAnimations | 0, SPRITE_STATE_NONE);
+      for (let g = 0; g < states; g++) {
+        const name = atlas.indexToName[g];
+        sheets.push('bigAtlas');
+        animations.push(name === undefined ? null : name);
+      }
+      // A sheet's animation in bigAtlas: its sheet's name and its own, the first sheet that lists it (bigAtlasSpriteKey's).
+      const claimed = new Uint8Array(states);
+      for (const [name, sheet] of this.spritesheets) {
+        if (name === 'bigAtlas' || !sheet || !sheet.isProxy || !sheet.animations || this.getSpritesheetId(name) === 0) continue;
+        for (const [animation, info] of Object.entries(sheet.animations)) {
+          const g = info ? atlas.animations[info.prefixedName]?.index : undefined;
+          if (!(g >= 0 && g < states) || claimed[g] === 1) continue;
+          claimed[g] = 1;
+          sheets[g] = name;
+          animations[g] = animation;
+        }
+      }
+    }
+    this._spriteNamesById = byId;
+    this._spriteNamesAtlasId = atlasId > 0 ? atlasId : -1;
+    this._spriteNamesAtlasSheets = sheets;
+    this._spriteNamesAtlasAnimations = animations;
+    this._spriteNamesStale = false;
+  }
+
+  /**
    * DX-MAPCAMERA: the camera a sheet's pictures and maps were drawn for, `{ floorScaleY, heightScaleY }` (its json's
    * meta.artCamera or its assets entry's artCamera), or null: the scene's own. By sheet name or id, on every worker (the
    * proxies carry it).
@@ -831,6 +925,7 @@ class SpriteSheetRegistry {
     this.spritesheets.set(sheetName, proxyData);
     this._frameCounts = [];
     this._keysPastBigAtlas = null;
+    this._spriteNamesStale = true;
 
     // Auto-register spritesheet ID for per-instance switching
     this.registerSpritesheetId(sheetName);
