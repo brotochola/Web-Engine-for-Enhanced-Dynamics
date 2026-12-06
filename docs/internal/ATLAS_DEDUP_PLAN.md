@@ -1,8 +1,36 @@
 # DX-ATLASDEDUP — identical pictures packed once in the bigAtlas
 
-Filed 2026-11-30 at the owner's request; nothing built or measured yet. When a scene loads several spritesheets (or
-images) that hold the same drawings, the packer (`src/core/atlas/atlasBuild.js`, `buildBigAtlas`) places each copy in
-the atlas. It should notice identical pictures, pack one and point every frame that shows it at that one rectangle.
+Filed 2026-11-30 at the owner's request; **built 2026-12-06** (fffce8b5, premise R-2248, result R-2249; the result is
+below the plan). When a scene loads several spritesheets (or images) that hold the same drawings, the packer
+(`src/core/atlas/atlasBuild.js`, `buildBigAtlas`) placed each copy in the atlas. Now it notices identical pictures,
+packs one and points every frame that shows it at that one rectangle.
+
+## Result (2026-12-06, branch `dx/onepath-sprites`)
+
+- **Where the repeats are** (R-2248): inside a sheet more than across sheets. An Adobe Animate sprite map lists one
+  piece under many names (willian: 1 507 sprites on 511 rectangles), an LPC sheet repeats frames across its
+  animations, and the `.lpc` crowd's characters carry the same weapons and parts. Other demos: none or a handful.
+- **How it was built** (`src/core/atlas/atlasDedup.js`, called from buildBigAtlas): each frame's texels hashed from the
+  pixels the trim reads (two multiply-rotate lanes and Murmur3's finalizer, 1.1 ns a texel); frames of one sheet that
+  hash alike compared there, pixels in hand; the rest grouped before packing in declaration order
+  (`markSharedPictures`: the same file's same rectangle without a compare, else a byte compare after one re-read of each
+  source involved, keeping only each group's first picture). Maps must match too (height, normal and relief texels,
+  and the sheets' map settings). Aliases skip the packer and the compose list; every frame keeps its json entry, in the
+  order it had, so frame ids do not move. The inspector outlines a shared rectangle once and names its frames.
+- **Atlas, before -> after** (one page each; `tests/bench/atlasBuildProbe.mjs`): adobeAnimate 2520x4094 -> 1854x1854
+  (-66.7 %), adobePieceCapture -62.8 %, Predator's sources 4094x1161 -> 2014x2014 (-14.7 %), Predator `?light3d=1`
+  -10.0 %, sunStreet -9.7 %, lpcCrowd `?variety=7` -2.7 %, `?variety=38` -3.9 %, `?variety=70` 8190x8190 both (43.2 ->
+  41.6 M texels packed). Buenos Aires shares 6 of 2 563 frames and its atlas came out 9 px wider (the packer's layout).
+  A scene with no repeat packs the same json and texels as before (golden test).
+- **Build time**: the dedup's own work is about 1 % of a cold build where nothing repeats (lightBench 8.6 ms of hashing
+  and 1 ms of grouping in a 1 000 ms build; rati 2.9 ms of 125). The rest of the before/after differences is the packer,
+  whose MaxRects time moves with the layout (?variety=38's content-sized bin 35 -> 55 s with 10 % fewer rectangles;
+  ?variety=70's build 182 -> 137 s).
+- **Pictures**: every frame shows the same texels (`atlasBuildProbe --frame-texels`). Captures with no repeated picture
+  are identical to the pixel on WebGL and WebGPU; those whose atlas changes size differ by sampling, as the base does
+  when its atlas only grows one row (see Later).
+- **Bakes and cache**: no format change. Old bakes load; a new bake with shared rectangles loads; an atlas-cache hit
+  gives the shared atlas back (test). Tracked bakes were not rebaked (Predator's would go 4094x1161 -> 2014x2014).
 
 ## What it changes, and what it does not
 
@@ -71,3 +99,11 @@ the atlas. It should notice identical pictures, pack one and point every frame t
   and the shaders; its own row if the count shows many.
 - **One texture-table slot per picture**: aliases keep their own slot now; sharing it would also lower the frame count
   under the texture-table cap, but touches ids and animation indices.
+- **The packer's time on the crowd** (found 2026-12-06): MaxRects' cost depends on the layout more than on the count
+  (?variety=38 packs 10 % fewer rectangles and its second bin took 55 s instead of 35). The crowd's measurements use
+  bakes, so it only costs a cold build of a big cast.
+- **A sprite's pixels depend on the atlas's size** (found 2026-12-06): the base's atlas one row taller, nothing moved
+  or shared, changes light3dCompare `?still=1` at 620 620 px (max 61) and adobePieceCapture `?lit=1` at 63 928 px (max
+  58), WebGL and WebGPU; shifting every rectangle 4 px changes 65 365 px by at most 2. Anything that adds or removes a
+  picture moves them, not only this row. Not looked into (a guess: UVs normalised by the atlas size, sampled near
+  texel edges).
