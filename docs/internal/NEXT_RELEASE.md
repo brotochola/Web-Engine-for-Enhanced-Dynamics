@@ -444,12 +444,14 @@ Before it:
   light pass now reads the sun's shadow map texel by texel, as WebGPU's does, so where a floor point lands on the corner
   of four map texels it always takes the same one: on WebGL the edges of the sun's shade on the floor move by one map
   texel (2 px at the default `shadowResolution`) in places. WebGPU draws as before.
-- **Lying `.lpc` characters cast their shadows right** (N-486): an `.lpc` file's frames may carry `groundY`, the row of
-  the 64×64 cell where the floor is in that pose (the feet's row standing, the top of the body lying). The sun's and the
-  lamps' shadows of a character stand on that row, on WebGL and WebGPU: what is drawn below it (a body lying on the floor)
-  casts nothing, and a part that rises less than two cell rows above it counts as lying. A death, a fall or a hurt's last
-  frames no longer cast a tall shadow from the feet. Frames without the field, and frames whose row is the action's own
-  ground (standing, walking), cast exactly as before.
+- **Lying and falling `.lpc` characters cast their shadows from the floor** (N-486, N-489): an `.lpc` file's frames may
+  carry `groundY`, the row of the 64×64 cell where the floor is in that pose (the feet's row standing, the top of the body
+  lying). A pose whose row is not its action's ground casts each point from where it is over the floor, along the sun's
+  or the lamp's ray, by its height, on WebGL and WebGPU: at least a slab six cell rows thick, so a body on the floor casts
+  a short shadow that hugs it, shifted away from the light; its width faces the light as much as it still stands. A
+  death, a fall or a hurt's last frames no longer cast a tall shadow from the feet, and a falling body's shadow leans
+  with the light from frame to frame instead of smearing under it. Frames without the field, and frames whose row is the
+  action's own ground (standing, walking), cast exactly as before.
 - **More than 255 sprite sheets** (DX-ONEPATH decision 2). `SpriteRenderer.spritesheetId` and `animationState` are
   Uint16Array: a scene may register 65 535 sheets (it stopped at 255, with an error), a sheet's animations are shown
   up to its 65 535th, and `DirectionalSprite.animation` is a Uint16Array too. A direction table may name a sheet's
@@ -491,3 +493,22 @@ Before it:
   - Atlases kept in Cache Storage by an earlier version are packed again once (the cache's format changed).
 - **The texture table keeps every frame's flags past 786 432 frames** (DX-ONEPATH step 5): a frame past them in a row
   was drawn as soft and never additive; now it is drawn as its pixels say.
+- **`getAnimationFrame()` and `isAnimation(name)`**: which frame of its animation a sprite shows now (0-based; -1 with no
+  sprite or no animation yet), and whether it plays the animation `name`, which compares indices, not strings. Both are
+  on the entity and on `SpriteRenderer` by index (`SpriteRenderer.getAnimationFrame(i)`,
+  `SpriteRenderer.isAnimation(i, name)`). The frame comes from the animation clock, the same way the renderer picks it:
+  a play-once animation past its end reads its last frame, one at speed 0 the frame it stopped on, a texture 0, a
+  DirectionalSprite the frame of the direction it draws.
+- **`setSprite(sheet, animation, frameIndex)` shows the frame on any sheet** (N-490: before, a frame of an animation
+  longer than one frame was refused on sheets packed as whole frames, such as Predator's civilians, and the sprite kept
+  what it showed).
+  - `setSprite('civil1', 'hurt', -1)` (the last frame; `0` the first) and `setSprite('civil1_hurt_5')` (a frame by its
+    atlas name) show that frame.
+  - The frame reads back as `getSpritesheetName()`, `getAnimationName()` and `getAnimationFrame()`.
+  - It stays on its frame whatever the animation speed, until `setSpritesheet` or `setAnimation` play an animation
+    again.
+  - A frame the animation does not have is refused with an error, and the sprite stays as it was.
+  - `SpriteRenderer.isAnimated` is 2 for such a still. It is 0 for a texture or a one-frame animation, and 1 for a
+    playing animation.
+- **`SpriteRenderer.animationFrame` is gone.** Nothing had written it since animations follow a clock: read
+  `getAnimationFrame()`.

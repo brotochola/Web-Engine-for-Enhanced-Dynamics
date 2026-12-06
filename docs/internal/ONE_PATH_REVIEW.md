@@ -942,12 +942,15 @@ Predator's particle pool).
 **Commits**: 186643e5 (the microbench), cffac0cc (setSprite's one-frame animations), 52be8eca (the methods), 68bc53ba
 (the test's walker as carScene's), 39c96111 (the demos), 7a832106 (the guide).
 
-**Further methods, not added** (no demo needs them): `getAnimationFrame()` (the frame within the animation, which
-toolManager reads from `animationFrame`), `isAnimation(name)`.
+**Added since** (the owner's of 2026-12-06):
+- a58d4e1f: `getAnimationFrame()` and `isAnimation(name)`, on the entity and by index. The frame is the clock's, checked
+  equal to pre-render's emit and to the GPU record (animationFrameEmit.test.js).
+- 1983b733: setSprite of any frame of any animation (N-490: a frame of a longer animation is that animation, its clock
+  frozen on the frame, `isAnimated` 2). Checked on screen on the GTX 1650, WebGL and WebGPU
+  (`D:/tmp/films/setsprite`, not kept in the repo). No save format change.
+- 1f37889c: the dead `SpriteRenderer.animationFrame` column removed. The inspector names getAnimationFrame's frame.
 
-**Limits kept**: `setSprite(sheet, animation)` of an animation longer than one frame is still refused in a real atlas
-(its frames are not animations of their own): play it with `setSpritesheet` and `setAnimation`. Engine code keeps
-reading the columns.
+**Limits kept**: engine code keeps reading the columns.
 
 **Next:** DX-ATLASDEDUP (identical pictures packed once), then the atlas pages as a texture array.
 
@@ -1024,3 +1027,20 @@ c51c220d (the pages), 9abcb52b (the flags past 786 432 frames).
   GPU on WebGL. The owner's call; the tracked bakes (Predator, littleCity) are baked again once it is made (their JSON
   lists their one page meanwhile).
 - The bundles (`make_bundle`, `check:dist`) at the merge.
+
+## N-489 on this branch: lying and falling `.lpc` shadows (2026-12-06, branch `dx/onepath-sprites`)
+
+Not a step of the plan: the fix the owner asked for on N-486's pictures (lying `.lpc` characters cast standing shadows),
+in the keyed caster rows' piece branch, so it goes to main with the branch. Records R-2253 (v1) and R-2255 (v2).
+- N-489 (lying `.lpc` characters cast no shadow, 2026-12-06, e0e07e59 and f2705ee5): a grounded piece layer casts a
+  slab of its footprint (6 cell rows times the root's y scale) blended into N-486's card up to twice that, in the keyed
+  caster rows' piece branch only (PIECE_SUN_GLSL/WGSL, lampPieceGlsl/Wgsl), no new path or knob; the lamps' WebGL slab
+  has its own copy of the outputs so standing layers compile as before (0 map texels apart on adobePieceCapture).
+  Whole-frame LPC sheets (plain sprites, no floor row) still cast the standing card on a lying frame.
+- N-489 v2 (2026-12-06, 3dd0e013 and 44740fe2, after v1's e0e07e59 and f2705ee5): a grounded piece layer casts each
+  vertex from its floor point (as drawn below the row, straight under it above) by its height, the slab's at least; its
+  width about its own middle faces the light in the stand share times its turn's cosine. Keyed caster rows' piece branch
+  only (PIECE_GROUND_GLSL/WGSL, PIECE_SUN_GLSL/WGSL, lampPieceGlsl/Wgsl), no new path or knob; N-486's card and corner cut
+  are gone from the sun and the lamps' floor half (the ceiling half keeps the card). WebGL's sun map on
+  adobePieceCapture ?lit=1: one texel's alpha moved by 9, no picture px (an ANGLE compile difference of the standing
+  branch). lpcDeathScene's `?sunAngle=<deg>` (8afded68) shows it under a sun behind the character or from the side.

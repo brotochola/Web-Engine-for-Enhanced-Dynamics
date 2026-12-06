@@ -6,6 +6,84 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 6 December 2026 (evening) — A Falling Body's Shadow Leans the Right Way
+
+**A body falling over now casts its shadow from where it is over the floor.** The afternoon's fix (N-489) gave a body
+lying on the floor its short shadow back, but the owner stopped the film on the frame in between: the body tilted in the
+air, its shadow a smudge right under it leaning the wrong way, when the standing shadow a frame earlier had gone off
+down-left with the sun. The in-between frames were still using this morning's standing shadow, squeezed down, and
+squeezed it pointed nowhere in particular.
+
+Now every point of the falling body casts from the spot of floor right under it (or from where it is drawn, for a part
+already on the floor), along the light, by how high it is. That alone would have broken the standing case: a flat
+drawing seen edge-on by a sun from the side has no width, and its shadow would collapse to a line. So the body keeps one
+thing from the standing shadow: its own width still faces the light, as much as it still stands, and fades out as it
+lies down. Its lean, and where each part of it is, follow the light honestly; a head that the pose's art holds far out
+in front casts from under the head, even with the sun behind the character.
+
+Standing frames and lying frames draw exactly as before; only the frames in between change, and a test sweeps a falling
+body a hundredth of a degree at a time to check its shadow never jumps (this morning's version jumped 20 pixels at one
+angle). The pictures and films compare the three falls under the scene's sun, a sun behind the character and one from
+the side, and under the lamp.
+
+One question went back to the owner with the films. He stopped on the second frame of a fall and it looked flipped.
+That comes from the standing shadow's convention, which is older than any of this: a standing card turns to face the sun
+on the side to the right of someone standing at the sun, so with the sun behind the character its silhouette is
+mirrored, and the falling frames blend from that turned width. Turn toward the sun but never mirror (the one recommended
+to him), drop the turn and keep everything physical (thin shadows under a side sun), or keep the convention: his call.
+
+## Sunday 6 December 2026 — Which Frame Am I On?
+
+**A sprite can now say which frame it shows, and setSprite can hold any frame of any animation.** Since the animation
+clock arrived (DX-GPUANIM), nobody writes a sprite's frame anywhere: the GPU works it out from the time the animation
+started and its rate. That made animations cheap. It also left games with no way to ask "is the hurt animation on its
+second frame yet?" without doing the clock's math themselves.
+
+`getAnimationFrame()` answers that, and `isAnimation('hurt')` asks which animation is playing without comparing
+strings. Both are on the entity, and on `SpriteRenderer` by index. The frame comes from the same formula the emit and
+the shader use, with the same float32 rounding, so it is the frame on screen. A test proves it: it runs pre-render's real
+emit and decodes the GPU's animation record the way the vertex shader does, at seventeen times, over looping,
+play-once, frozen, sped-up and turning sprites. If I nudge the formula by one frame, five tests go red.
+
+Writing that test turned up a bug (N-490). `setSprite('civil1', 'hurt', -1)`, "show me the last frame of hurt", never
+worked on a real sheet. It looked the frame up as if it were an animation of its own. In Predator's atlas, which packs
+whole frames, there is no such animation, so the call logged an error and the civilian kept walking. Now a frame of an
+animation is that same animation with its clock stopped on the frame. Asking the sprite gives back the sheet, the
+animation and the frame, and handing those three to `setSprite` shows the same picture. It also survives a save and a
+load into an atlas baked in a different order. The still stays put if a walker's code keeps setting its speed every
+tick, and plays again only when the game calls `setSpritesheet` or `setAnimation`.
+
+I checked it on screen on WebGL and WebGPU: before, the civilian showed walk_down; after, the last frame of hurt, the
+same as a hurt animation that played once beside it.
+
+The dead `animationFrame` column is gone too. Its only reader was the debug inspector, which had been naming frame 0
+for every sprite since the clock arrived; now it names the frame you see.
+
+## Sunday 6 December 2026 (afternoon) — A Body on the Floor Has a Shadow Too
+
+**A character lying on the floor casts a short shadow that hugs it.** This morning's fix (N-486) took away the tall
+shadow a lying `.lpc` body cast from its feet, and took too much with it: a part that rose less than two cell rows above
+the floor's row cast nothing at all, and a body on the floor is exactly that. The owner looked at the pictures and saw it
+straight away: the ones left on the floor had no shadow (N-489). Under a low sun a body on the grass with no shade
+around it looks pasted on.
+
+Now every layer of a pose on the floor is a slab: its own drawn pixels laid flat where they are drawn, six cell rows
+thick (about 22 cm on a body 48 rows tall, a torso lying down), and the sun or the lamp casts the slab's top. Each corner
+of the layer lands on its own spot on the floor, moved along the light's ray by the slab's height, so the shadow has the
+body's outline and sits right against it, a little off to the side away from the light. It costs no second draw: the same
+quad, its four corners placed differently.
+
+A layer still standing casts the card N-486 gave it, and between the two nothing jumps: a layer that reaches between one
+and two slabs above the floor blends the slab's landing into the card's, corner by corner, eased in (a straight blend
+pulled the falling body's corners toward the card's cut too early and its shadow shrank before it lay down). A test sweeps
+a falling body a hundredth of a degree at a time and no corner moves more than half a pixel a step. The sheets of a fall
+backward, a fall forward and a hurt, sun alone and lamps alone, WebGL and WebGPU, show the lying bodies with their shade
+back; the standing frames and every scene with nobody lying are the same to the pixel.
+
+Two things stay open for the owner. Whole-frame LPC sheets, the kind Predator's civilians use, carry no floor row, so
+their `hurt` frame still casts the standing card. And at a low sun a hand or a foot can show a sliver of grass between
+itself and its shadow, because one slab shifts by about 11 px there; it closes as the sun climbs.
+
 ## Sunday 6 December 2026 (past midnight) — One Atlas, Many Pages
 
 **The big atlas no longer has a size limit: past its largest side it goes on more pages, the layers of one texture
