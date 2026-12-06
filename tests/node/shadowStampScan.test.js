@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_CASTER_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_CASTER_FLOATS } from '../../src/render/gpuQueueLayout.js';
 import { stampLightRangeWasm, stampScanTarget } from '../../src/render/shadowStampClient.js';
 import { STAMP_SCAN_BOUNDS_DOUBLES } from '../../src/util/wasmMemoryMap.js';
 import { frame, rng, setup, specFor } from '../helpers/shadowStampFrames.mjs';
@@ -61,14 +61,14 @@ test('the grid from the caster scan\'s x, y and bounds stamps what the grid from
     if (f.nSun > 4 && k % 5 === 0) f.nSun -= 1 + (k % 3); // tails past the last four
     const spec = specFor(f, dst, scratch);
     const plain = stampOnce(dst, b, { ...spec, scanXY: false });
-    const bounds = fillScan(b, dst.sun, f.nSun, GPU_CASTER_FLOATS);
+    const bounds = fillScan(b, dst.sun, f.nSun, GPU_KEYED_CASTER_FLOATS);
     const scanned = stampOnce(dst, b, { ...spec, scanXY: true });
     assert.equal(scanned.cursor, plain.cursor, `frame ${k} (${f.nSun} casters): cursor`);
     assert.equal(scanned.rows.findIndex((x, i) => x !== plain.rows[i]), -1, `frame ${k}: stamp rows`);
     assert.equal(scanned.idx.findIndex((x, i) => x !== plain.idx[i]), -1, `frame ${k}: light indices`);
     stamped += plain.cursor;
     // Bounds of another row count: the kernel leaves the arrays alone, even when they are wrong.
-    fillScan(b, dst.sun, f.nSun, GPU_CASTER_FLOATS, 700);
+    fillScan(b, dst.sun, f.nSun, GPU_KEYED_CASTER_FLOATS, 700);
     bounds[5] = f.nSun + 1;
     assert.ok(same(stampOnce(dst, b, { ...spec, scanXY: true }), plain), `frame ${k}: a stale row count is not used`);
     // The same wrong arrays with the call's count: a stamp that reads them differs when its lights select at all.

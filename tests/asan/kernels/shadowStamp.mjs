@@ -545,7 +545,7 @@ export default {
       const dst = { sun: new Float32Array(MAX * SF) };
       const cases = [];
       for (let k = 0; k < (keyed ? Math.min(nFrames, 120) : nFrames); k++) {
-        const f = S.frames.frame(r, k, caps, dst);
+        const f = S.frames.frame(r, k, caps, dst, SF);
         const rows = keyed ? keyedRows(dst.sun, f.nSun) : dst.sun.slice(0, Math.max(1, f.nSun) * SF);
         const stampCap = Math.min(f.stampCap, caps.maxStamp);
         cases.push({

@@ -18,14 +18,17 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { GPU_CASTER_FLOATS, GPU_CASTER_LIGHT_FLOAT } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
 import { stampLightRangeWasm } from '../../src/render/shadowStampClient.js';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';
 import { compareStamps } from '../bench/shadowStampTolerance.mjs';
 import { LIGHTS, PER_ENTITY, frame, rng, setup, specFor } from '../helpers/shadowStampFrames.mjs';
 
 const KERNEL_URL = pathToFileURL(path.resolve(import.meta.dirname, '../fixtures/wasm/shadowStampF32.wasm'));
-const SF = GPU_CASTER_FLOATS;
+// The queue's keyed rows: a sun row, a stamp row (the sun row, then its light's vec4 at LF).
+const SF = GPU_KEYED_CASTER_FLOATS;
+const DF = GPU_KEYED_STAMP_FLOATS;
+const LF = GPU_KEYED_CASTER_FLOATS;
 const f32 = Math.fround;
 
 async function bindVariants(s) {
@@ -39,11 +42,11 @@ async function bindVariants(s) {
 /** One call: the cursor and a copy of the rows and light indices it wrote. */
 function runStamp(bound, spec, dst, rows) {
   const n = Math.min(dst.stampLightIdx.length, rows);
-  dst.stamp.fill(NaN, 0, n * SF);
+  dst.stamp.fill(NaN, 0, n * DF);
   dst.stampLightIdx.fill(0xa5a5, 0, n);
   const cursor = stampLightRangeWasm(bound, spec);
   assert.ok(cursor >= 0, 'the kernel took the call');
-  return { cursor, stamp: dst.stamp.slice(0, cursor * SF), lightIdx: dst.stampLightIdx.slice(0, cursor) };
+  return { cursor, stamp: dst.stamp.slice(0, cursor * DF), lightIdx: dst.stampLightIdx.slice(0, cursor) };
 }
 
 function sameOutput(a, b) {
@@ -61,7 +64,7 @@ function assertPrefix(capped, all, spec, label) {
   assert.equal(capped.cursor, want, `${label}: capped cursor`);
   const wc = new Uint32Array(capped.stamp.buffer);
   const wa = new Uint32Array(all.stamp.buffer);
-  for (let q = base * SF; q < capped.cursor * SF; q++) assert.equal(wc[q], wa[q], `${label}: capped row ${Math.floor(q / SF)}`);
+  for (let q = base * DF; q < capped.cursor * DF; q++) assert.equal(wc[q], wa[q], `${label}: capped row ${Math.floor(q / DF)}`);
   for (let k = base; k < capped.cursor; k++) assert.equal(capped.lightIdx[k], all.lightIdx[k], `${label}: capped light index ${k}`);
 }
 
@@ -176,7 +179,7 @@ function checkFrame(s, v, f, label) {
     assertPrefix(runStamp(bound, spec, dst, rows), outs[name], spec, `${label} ${name}`);
   }
   assert.ok(sameOutput(outs.f32x4, outs.f32), `${label}: f32x4 writes what the scalar float32 kernel writes`);
-  const cmp = compareStamps(all, GPU_CASTER_LIGHT_FLOAT, ref, outs.f32);
+  const cmp = compareStamps(all, LF, ref, outs.f32);
   assert.ok(cmp.ok, `${label}: ${cmp.problems.slice(0, 4).join('; ')}`);
   return { cmp, spec, all, ref, out: outs.f32 };
 }
@@ -248,7 +251,7 @@ test('the comparison catches a kernel or a row that is off by more than a tie', 
     const out = runStamp(v.f32, wide, s.dst, s.caps.maxStamp);
     if (out.cursor === ref.cursor) continue;
     widened++;
-    if (!compareStamps(all, GPU_CASTER_LIGHT_FLOAT, ref, out).ok) caught++;
+    if (!compareStamps(all, LF, ref, out).ok) caught++;
   }
   assert.ok(widened > 0, 'the wider range stamps more casters');
   assert.equal(caught, widened, 'every wider-range stamp is caught');
@@ -272,14 +275,14 @@ test('the comparison catches a kernel or a row that is off by more than a tie', 
     }
   }
   const swapped = { ...one.out, stamp: rows.slice() };
-  for (let q = 0; q < GPU_CASTER_LIGHT_FLOAT; q++) swapped.stamp[q] = sun[far * SF + q];
-  const bad = compareStamps(one.all, GPU_CASTER_LIGHT_FLOAT, one.ref, swapped);
+  for (let q = 0; q < LF; q++) swapped.stamp[q] = sun[far * SF + q];
+  const bad = compareStamps(one.all, LF, one.ref, swapped);
   assert.ok(!bad.ok && /not a tie/.test(bad.problems.join()), `a far caster in a light's rows is caught: ${bad.problems[0]}`);
 
   // A light vec4 one float step off.
   const nudged = { ...one.out, stamp: rows.slice() };
   const w = new Uint32Array(nudged.stamp.buffer);
-  w[GPU_CASTER_LIGHT_FLOAT] += 1;
-  const off = compareStamps(one.all, GPU_CASTER_LIGHT_FLOAT, one.ref, nudged);
+  w[LF] += 1;
+  const off = compareStamps(one.all, LF, one.ref, nudged);
   assert.ok(!off.ok && /light vec4/.test(off.problems.join()), 'a light vec4 one step off is caught');
 });

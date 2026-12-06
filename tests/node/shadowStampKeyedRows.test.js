@@ -3,7 +3,7 @@
 // each row written with wide stores. Here every frame is stamped from its full rows and from the keyed rows made from
 // them, as shadowStampKeyed.test.js does, with stamps that fill up mid-caster and a stamp base: the same count, the same
 // light per row, each keyed row's 7 floats its caster's bit for bit and its light vec4 the full row's, and nothing written
-// past the count.
+// past the count. The full frames take the casters and stamp rows the queue's keyed regions hold as full rows.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -26,18 +26,19 @@ function stampBits(dst, spec, b, floats) {
 }
 
 test('keyed rows with maxShadowsPerEntity: the full rows\' pairs, bit for bit, stamps that fill up included', async () => {
-  const { caps, dst, b, scratch } = await setup();
+  const { dst, b, scratch } = await setup();
+  const caps = { maxSun: Math.floor(dst.sun.length / SF) - 1, maxStamp: Math.floor(dst.stamp.length / SF) };
   const r = rng(359);
   let rows = 0;
   let filled = 0;
   for (let j = 0; j < 36; j++) {
     const k = 2 + 6 * j; // even (no cone lights) and 2 mod 3 (no dim lights, maxShadowsPerEntity on)
-    const f = frame(r, k, caps, dst);
+    const f = frame(r, k, caps, dst, SF);
     f.maxPerEntity = 1 + (j % PER_ENTITY);
     f.stampBase = j % 4 === 1 ? 5 : 0;
     if (j % 3 === 1) f.stampCap = f.stampBase + 1 + Math.floor(r() * 200);
     const full = dst.sun.slice(0, f.nSun * SF);
-    const a = stampBits(dst, specFor(f, dst, scratch), b, SF);
+    const a = stampBits(dst, { ...specFor(f, dst, scratch), sunFloats: SF, stampFloats: SF, lightFloat: GPU_CASTER_LIGHT_FLOAT }, b, SF);
     for (let c = 0; c < f.nSun; c++) {
       const s = c * SF;
       const d = c * KF;
@@ -50,7 +51,7 @@ test('keyed rows with maxShadowsPerEntity: the full rows\' pairs, bit for bit, s
       dst.sun[d + 6] = full[s + GPU_SPRITE_FLOATS + 2];
     }
     const keyed = new Uint32Array(dst.sun.slice(0, f.nSun * KF).buffer);
-    const kb = stampBits(dst, { ...specFor(f, dst, scratch), sunFloats: KF, stampFloats: KS, lightFloat: KF }, b, KS);
+    const kb = stampBits(dst, specFor(f, dst, scratch), b, KS);
     assert.equal(kb.cursor, a.cursor, `frame ${j}: the stamp count`);
     if (kb.cursor === f.stampCap) filled++;
     const base = f.stampBase;

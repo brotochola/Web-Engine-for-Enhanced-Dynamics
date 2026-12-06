@@ -1,9 +1,13 @@
 // The shadow stamp's test frames (tests/node/shadowStampWasm.test.js, shadowStampF32.test.js): the
 // render-queue memory the scene builds, with the sun rows and the stamp output on the GPU queue's region and
-// the scratch in the stamp regions, and random frames built to reach every branch of stampLightRange.
+// the scratch in the stamp regions, and random frames built to reach every branch of stampLightRange. The rows are
+// keyed caster rows, as pre-render writes them and as the queue holds them (GPU_KEYED_CASTER_FLOATS into
+// GPU_KEYED_STAMP_FLOATS, the light after the seventh float).
 import assert from 'node:assert/strict';
 
-import { GPU_CASTER_FLOATS, computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
+import {
+  GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, computeGpuQueueBufferSize, createGpuQueueViews, gpuQueueCaps,
+} from '../../src/render/gpuQueueLayout.js';
 import { computeBufferSize } from '../../src/render/renderQueueLayout.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { bindShadowStamp } from '../../src/render/shadowStampClient.js';
@@ -50,7 +54,7 @@ export async function setup(opts = {}) {
 }
 
 /** A frame: casters into dst.sun (`floats` a row), a light list, the stamp's parameters. */
-export function frame(r, k, caps, dst, floats = GPU_CASTER_FLOATS) {
+export function frame(r, k, caps, dst, floats = GPU_KEYED_CASTER_FLOATS) {
   const mode = k % 7;
   const nSun = mode === 5 ? 1 + Math.floor(r() * 3) : Math.floor(r() * (caps.maxSun + 1));
   const sun = dst.sun;
@@ -142,7 +146,7 @@ export function specFor(f, dst, scratch) {
   return {
     sun: dst.sun,
     sunN: f.nSun,
-    sunFloats: GPU_CASTER_FLOATS,
+    sunFloats: GPU_KEYED_CASTER_FLOATS,
     lights: f.lights,
     lightBegin: f.lightBegin,
     lightEnd: f.lights.length,
@@ -152,9 +156,10 @@ export function specFor(f, dst, scratch) {
     used: null,
     ...scratch,
     stamp: dst.stamp,
-    stampFloats: GPU_CASTER_FLOATS,
+    stampFloats: GPU_KEYED_STAMP_FLOATS,
     stampCap: f.stampCap,
     stampBase: f.stampBase,
     stampLightIdx: dst.stampLightIdx,
+    lightFloat: GPU_KEYED_CASTER_FLOATS,
   };
 }

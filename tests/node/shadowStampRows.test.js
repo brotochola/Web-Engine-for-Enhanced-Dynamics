@@ -134,7 +134,7 @@ test('E-358, E-359: keyed and full stamp rows, with and without the nearest ligh
   const seen = { rows: 0, perEntityRows: 0, fewCasters: 0, crowdedCasters: 0, emptySlots: 0, cutAtLastRow: 0, cutBefore: 0 };
   const FRAMES = 144;
   for (let k = 0; k < FRAMES; k++) {
-    const f = frame(r, k, caps, { sun: full });
+    const f = frame(r, k, caps, { sun: full }, SF);
     f.maxPerEntity = [0, 1, 3, MAX_PE][Math.floor(k / ENDS.length) % 4];
     for (let c = 0; c < f.nSun; c++) {
       const s = c * SF;
