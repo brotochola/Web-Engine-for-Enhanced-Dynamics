@@ -448,10 +448,14 @@ Before it:
   carry `groundY`, the row of the 64×64 cell where the floor is in that pose (the feet's row standing, the top of the body
   lying). A pose whose row is not its action's ground casts each point from where it is over the floor, along the sun's
   or the lamp's ray, by its height, on WebGL and WebGPU: at least a slab six cell rows thick, so a body on the floor casts
-  a short shadow that hugs it, shifted away from the light; its width faces the light as much as it still stands. A
-  death, a fall or a hurt's last frames no longer cast a tall shadow from the feet, and a falling body's shadow leans
-  with the light from frame to frame instead of smearing under it. Frames without the field, and frames whose row is the
-  action's own ground (standing, walking), cast exactly as before.
+  a short shadow that hugs it, shifted away from the light. A pose turned as a whole (every layer by the same turn: the
+  generator's falls, whose `groundY` stays the action's ground) is a card tipping over about its drawn feet: its shadow
+  leaves from the feet and goes the light's way as the standing one does, shorter as the body tips, keeping the body's
+  width while it is up, and its last frames lie where the body is drawn. A death, a fall or a hurt's last frames no
+  longer cast a tall shadow from the feet. Frames without the field, and unturned frames whose row is the action's own
+  ground (standing, walking), cast as before.
+- **Shadows are never mirrored** (N-489): a standing card still turns to face the sun or a lamp, but the picture's right
+  stays on the screen's right. Before, a light behind the character mirrored its silhouette.
 - **More than 255 sprite sheets** (DX-ONEPATH decision 2). `SpriteRenderer.spritesheetId` and `animationState` are
   Uint16Array: a scene may register 65 535 sheets (it stopped at 255, with an error), a sheet's animations are shown
   up to its 65 535th, and `DirectionalSprite.animation` is a Uint16Array too. A direction table may name a sheet's

@@ -6,6 +6,45 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 6 December 2026 (night) — A Falling Body's Shadow Follows the Light
+
+**A falling body's shadow now leaves from its feet and goes with the light, and no standing shadow is mirrored.** The
+owner watched the evening's films and settled three things. A standing shadow keeps turning to face the light, but it is
+never mirrored: with the sun behind the character the old convention flipped the silhouette left to right, which is why
+the second frame of a fall looked flipped. A falling body's shadow goes the way the light goes, like the standing one,
+only shorter as the body tips: the generated falls are the character's side view turned in the screen, not a body turning
+in 3D, so their shadow must not swing round with the drawing. And the floor row of those generated frames stays the
+action's ground, as the file says; only LPC's own drawn `hurt` keeps rows of its own.
+
+So a falling frame is now a card tipping over: the standing shadow's card, tilted by the frame's own turn about the point
+where it meets the floor. Each point stands as high as it still is up the card. The card's width faces the light (all of
+the body's width while it is up, the width as drawn once it is down). The spot of floor under each point moves towards
+the drawn body only near the end: 3 % of the way at 25 degrees, 45 % at 55, 94 % at 80, so the last frames lie where the
+body is drawn. The generator turns the side view about the feet and lifts it (14 pixels at 55 degrees, and in the
+backward falls the feet sit 9 to 23 pixels right of the character's point), so the feet are not on the action's ground.
+The engine finds them itself, at the turned pose's pivot, and the shadow leaves from them.
+
+The model was chosen on the real character's frames, with a small renderer in JS, before it went into the shaders. With
+the floor at the action's ground the shadow started 14 pixels from the feet; with the slide towards the body going later
+(sin⁸) the 70-degree backward fall cast a line; with the width shrinking with the turn the 55-degree shadow was a sliver; and a
+body falling with its back to the light lost its width at 70 degrees until the width turned to follow the drawing as
+it lies down.
+
+The owner watched the new films side by side with the old ones (the backward fall facing down and the forward fall facing
+right, under the scene's sun) and called the shadows perfect. Measured against the old pictures, the lying frames are
+the same pixels and the standing ones change only by the mirror; every change is in the frames in between. Two other
+scenes check that it touches nothing else: a crowd of Adobe characters draws the same
+on WebGPU (on WebGL 20 pixels move by 3 of 255, the shaders compiled a little differently), and of 60 `.lpc` characters
+only the one held in the middle of its hurt moves.
+
+He spotted one more thing, older than all this: standing, the shadow starts a little off one foot, about 8 pixels on
+his screen. The standing card turns about the point between the feet to face the light, so its bottom edge runs across
+the light while the feet are drawn side by side. That is filed (N-492) with a proposal for him: keep the card's bottom on
+the drawn feet and turn it towards the light only as it rises.
+
+The generator's falls need one thing from the character editor: the floor row of their frames written as the action's
+ground, as the owner decided. The engine already finds the feet itself.
+
 ## Sunday 6 December 2026 (evening) — One Way to Draw a Sprite, Finished
 
 **The cleanup the owner asked for a week ago is done and on main.** On 30 November he asked for one path per job: the
