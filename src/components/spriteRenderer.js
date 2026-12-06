@@ -406,6 +406,41 @@ export class SpriteRenderer extends Component {
   }
 
   /**
+   * Whether entity i shows a sprite: setSprite or setSpritesheet gave it one (entity.hasSprite()). false for an entity
+   * without a SpriteRenderer, or before either call. DX-ONEPATH decision 2: a game asks this, not spritesheetId[i].
+   * @param {number} i
+   * @returns {boolean}
+   */
+  static hasSprite(i) {
+    return SpriteRenderer.spritesheetId[i] !== 0;
+  }
+
+  /**
+   * The name of the sheet entity i's sprite comes from, as setSprite and setSpritesheet take it
+   * (entity.getSpritesheetName()): the spritesheet, .lpc or Adobe asset that declares it, however it was set
+   * (setSprite('props', 'barrel') and setSprite('props_barrel') both give 'props', setSpritesheet('civil1') 'civil1');
+   * 'bigAtlas' for a texture of assets.textures or a built-in (_white). null without a sprite. With getAnimationName,
+   * what setSprite(sheet, animation) takes to show it again. No allocation: names from the registry's tables.
+   * @param {number} i
+   * @returns {string|null}
+   */
+  static getSpritesheetName(i) {
+    return SpriteSheetRegistry._sheetNameOfSprite(SpriteRenderer.spritesheetId[i], SpriteRenderer.animationState[i]);
+  }
+
+  /**
+   * The name of the animation entity i shows, in the sheet getSpritesheetName names (entity.getAnimationName()): 'barrel'
+   * for both setSprite calls above, a texture's own name ('rock1'), an .lpc part's ('part_blown_down_head'), the
+   * animation setAnimation plays; with a DirectionalSprite, the direction's it draws ('walk_left'). null without a
+   * sprite, or with a spritesheet and no animation yet.
+   * @param {number} i
+   * @returns {string|null}
+   */
+  static getAnimationName(i) {
+    return SpriteSheetRegistry._animationNameOfSprite(SpriteRenderer.spritesheetId[i], SpriteRenderer.animationState[i]);
+  }
+
+  /**
    * Static method to get original (unscaled) width by entity index
    * @param {number} entityIndex - Entity index to look up
    * @returns {number} Original width in pixels, or 0 if not found

@@ -67,7 +67,7 @@ import { Layer } from './layer.js';
 import { syncColliderFeed } from '../util/layerFeed.js';
 import { Grid } from './grid.js';
 import { SETTER_ARGS, SETTER_ARGS64 } from './setterArgs.js';
-import { bitsOfClass, setEntityClassLookup, typeBitsOf, HAS_BODY, HAS_COLLIDER } from './entityTypes.js';
+import { bitsOfClass, setEntityClassLookup, typeBitsOf, HAS_BODY, HAS_COLLIDER, HAS_SPRITE } from './entityTypes.js';
 import { Joint } from './joint.js';
 import { noteSpawned, setDevLookups, slotReleased } from './debug/devChecks.js';
 import { ColliderFixture } from './colliderFixture.js';
@@ -2495,6 +2495,40 @@ export class GameObject {
   setSprite(spriteNameOrSheet, animation, frameIndex) {
     setSpriteAt(this.index, this._componentBits, spriteNameOrSheet, animation, frameIndex);
     return this;
+  }
+
+  // DX-ONEPATH decision 2: which sprite it shows, read through these (SpriteRenderer.hasSprite(i) and the rest by index),
+  // not through the id columns.
+
+  /**
+   * Whether it shows a sprite: setSprite or setSpritesheet gave it one. false without a SpriteRenderer.
+   * @returns {boolean}
+   */
+  hasSprite() {
+    return (this._componentBits & HAS_SPRITE) !== 0 && SpriteRenderer.spritesheetId[this.index] !== 0;
+  }
+
+  /**
+   * The name of the sheet its sprite comes from, as setSprite and setSpritesheet take it: the spritesheet, .lpc or Adobe
+   * asset that declares it ('civil1'), 'bigAtlas' for a texture or a built-in. null without a sprite.
+   * this.setSprite(this.getSpritesheetName(), this.getAnimationName()) shows a static sprite again.
+   * @returns {string|null}
+   *
+   * @example
+   * // The body left on the floor, from the person's own sheet
+   * Decal.stamp({ spritesheet: this.getSpritesheetName(), animation: 'hurt', frame: -1, x: this.x, y: this.y });
+   */
+  getSpritesheetName() {
+    return (this._componentBits & HAS_SPRITE) !== 0 ? SpriteRenderer.getSpritesheetName(this.index) : null;
+  }
+
+  /**
+   * The name of the animation it shows, in that sheet: the one setSprite or setAnimation named (with a DirectionalSprite,
+   * the direction's it draws, 'walk_left'), a texture's own name. null without a sprite or before setAnimation.
+   * @returns {string|null}
+   */
+  getAnimationName() {
+    return (this._componentBits & HAS_SPRITE) !== 0 ? SpriteRenderer.getAnimationName(this.index) : null;
   }
   /**
    * LIFECYCLE: Called every spawn from the pool (and the first spawn).
