@@ -27578,10 +27578,12 @@
         "shadow caster ignored"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2263"
+      ],
       "result": "",
-      "statusText": "Found 2026-12-06 by the N-486 agent while checking why lpcDeathScene ?cast=heightMap drew the same shadow as the default: a piece root's caster rows are always cards (PIECE_SUN_GLSL, lampPieceGlsl); CASTER_WAY_GLSL/WGSL skip a row with ANIM_PIECE (a piece casts its sheet's way), compactKeyedColumnRows drops piece rows and instancedSpriteBatch._mirrorKeyedStatics sets a piece root's column slot to 0. Not a plain bug: a heightMap cast for pieces was never built (each layer would need its own column placement). Open with the owner: what heightMap means for a character made of layers, and which per-entity ShadowCaster setters should reach piece roots.",
-      "next": "Proposed to the owner 2026-12-06: piece roots honour opacity and baseRadius; `cast: 'heightMap'` on a piece root becomes a load error until pieces carry height maps; awaiting his answer."
+      "statusText": "Approved by the owner 2026-12-06 evening, option 2 (R-2263). Before: Found 2026-12-06 by the N-486 agent while checking why lpcDeathScene ?cast=heightMap drew the same shadow as the default: a piece root's caster rows are always cards (PIECE_SUN_GLSL, lampPieceGlsl); CASTER_WAY_GLSL/WGSL skip a row with ANIM_PIECE (a piece casts its sheet's way), compactKeyedColumnRows drops piece rows and instancedSpriteBatch._mirrorKeyedStatics sets a piece root's column slot to 0. Not a plain bug: a heightMap cast for pieces was never built (each layer would need its own column placement). Open with the owner: what heightMap means for a character made of layers, and which per-entity ShadowCaster setters should reach piece roots.",
+      "next": "Build option 2 after DX-ONEPATH's second merge (R-2263): piece roots honour clear() per light, opacity, heightScale and baseRadius; setHeightMap(), setSprite({ frame }) and orient fixed error at the call; gpuPassAbab on lpcCrowd ?lit=1, captures, guide table, NEXT_RELEASE.md."
     },
     {
       "id": "N-488",
@@ -27727,7 +27729,7 @@
       "id": "N-502",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-06",
       "title": "Scene.extractDecalTextures(canvas, json) reads page 0 only: on an atlas of several pages (DX-ONEPATH step 5) the frames on later pages read transparent; public in types/weed.d.ts, nothing in the engine calls it",
       "aliases": [
@@ -27735,8 +27737,10 @@
         "decal textures page 0"
       ],
       "refs": [],
-      "records": [],
-      "result": "",
+      "records": [
+        "R-2262"
+      ],
+      "result": "Removed in c66cf961 (owner, 2026-12-06): the atlas build already installs the decal textures from every page; src -21 lines; NEXT_RELEASE.md says so",
       "statusText": "Limit kept by the atlas's pages as one texture array (ONE_PATH_REVIEW.md, \"Step 5's last part\", Limits kept). Filed as its own row when DX-ONEPATH closed.",
       "next": "Ask the owner: remove it (no caller in the engine; an API removal) or have it take the pages (createBigAtlas already returns canvases, a canvas a page)."
     },
@@ -48691,6 +48695,27 @@
       "title": "The owner's triage of 2026-12-06: 19 rows not worth their time parked until he reopens one explicitly; next, DX-ONEPATH to the end, then the small rows worth it",
       "verdict": "note",
       "text": "The owner's triage of the open rows, 2026-12-06 evening, after DX-ONEPATH closed: the rows a quick read found not worth\ntheir time (a gain far under what a sitting sees, no code removed, nothing simpler, no hygiene) are parked, and stay\nparked until the owner reopens one explicitly (\"dejar estacionadas sin reabrirlas hasta que yo lo diga explícitamente\").\n\nParked (19), with the reason written in each row:\n- speed too small for its cost: E-554 (about 0.5 us a frame), E-470 (opposite signs on two engines, fragile to the\n  minifier), E-500 (1-2 days for 0.1-0.3 ms), N-158 (about 16 KB/s of garbage left), SST-20 (about 9 ms once at start),\n  E-438 (tens of microseconds, Predator's own code), E-267 (a -15 % ceiling of the rebuild for far bigger scenes);\n- premise gone or not reachable: E-545 (premise failed, Predator never runs it), E-427 (no thread pinning from a\n  browser), N-455 (macOS not a target), N-500 (no real scene has it, and it is correct);\n- refactors whose rest has low value: N-303 (35 of 40 items done), N-256 (PW-1 to PW-10 done);\n- nice to have: DX-AGENTEVAL, DX-AUTOQUALITY, DX-LINT, DX-ELASTIC, DX-PIXIUPSTREAM, DX-CONFIGCHECK's advisor.\n\nNext, the owner's order: finish DX-ONEPATH to the end first (the N-489 fall shadow and the second merge to main), then\nthe small rows that are worth it: N-187 (dead after DX-ONEPATH: remove the unkeyed G-buffer key path), N-501, N-479,\nN-481, N-504, N-484, DX-TWEENEND; N-502 and N-487 wait for his answer."
+    },
+    {
+      "id": "R-2262",
+      "date": "2026-12-06",
+      "time": "18:57",
+      "timeFrom": "recorded",
+      "title": "Scene.extractDecalTextures removed (the owner's call): the atlas build installs the decal textures from every page; no caller anywhere",
+      "verdict": "kept-hygiene",
+      "text": "N-502 (Scene.extractDecalTextures read page 0 only): removed, the owner's call of 2026-12-06 evening (\"sí, borralo\"). c66cf961\non dx/onepath-sprites.\n\nVerdict: kept-hygiene. Why: a second way to do what the atlas build already does from every page, with no caller anywhere,\nso removing it takes a public method and its page-0 limit away and changes no picture.\n\nWhat: Scene.extractDecalTextures and its helper decalTexturesOfCanvas gone from scene.js, the method from types/weed.d.ts;\ncomments that named it (atlasBuild.js, atlasFrames.js, spriteSheetRegistry.js, the startupAtlas tests) now name the atlas\nbuild; the tests keep their own reference of the old read (startupAtlasFixtures.mjs extractDecalTexturesReference).\nNEXT_RELEASE.md: the line that said it read the first page only now says it is gone. src -21 lines.\n\nCallers checked: none in src, demos, docs/guide or tests; in D:/weed-games only inside old engine bundles, where the engine\nitself called it before SST-5.\n\nChecks: test:node 4 015 / 4 015, test:demos 156 / 156, check:types clean (worktree at 39d7bb4c + the change). No capture: the\ndecals' install path (_useDecalTextures from the atlas build) is untouched.",
+      "commits": [
+        "c66cf961"
+      ]
+    },
+    {
+      "id": "R-2263",
+      "date": "2026-12-06",
+      "time": "18:57",
+      "timeFrom": "recorded",
+      "title": "The owner's answer: option 2, piece roots honour no-shadow per light, opacity, heightScale and baseRadius; setHeightMap, setSprite frame and orient fixed error at the call",
+      "verdict": "note",
+      "text": "N-487 (piece roots take nothing from their own ShadowCaster way): the owner's answer, 2026-12-06 evening, option 2 of the\nones put to him that night.\n\nPiece roots (.lpc and Adobe characters) honour, from their ShadowCaster:\n- no shadow per light: clear(), sun.clear(), lamps.clear() (the kind none, carried in the way record's code);\n- opacity (how much light the character takes out, in the sun's and the lamps' maps);\n- setSprite({ heightScale }) (the shadow's height, times);\n- baseRadius (the base its shadow stands on; less needed since N-486's groundY).\n\nAnd an error at the call, not a silent card, for what a character of layers cannot do yet: setHeightMap() (no layer carries\nheights or a column placement), setSprite({ frame }) and setSprite({ orient: 'fixed' }). Not a load error: these setters\nrun in onSpawned.\n\nHow (the plan given to him): the piece branches of the sun's and the lamps' programs (PIECE_SUN_GLSL/WGSL,\nlampPieceGlsl/Wgsl) read the row's way record as the sprite rows do (CASTER_WAY_GLSL skips it today for ANIM_PIECE rows):\nnone collapses the layer, opacity goes to the map's alpha, the radius and the height where a sprite's go; the own frame and\norient are not applied. Check that the caster scan writes records for piece roots. Measure the shadow maps' GPU pass on\nlpcCrowd ?lit=1 (gpuPassAbab, both GPUs); captures against the base; a guide table of what works on characters;\nNEXT_RELEASE.md. After DX-ONEPATH's second merge (the owner's order: the small rows after DX-ONEPATH is done)."
     }
   ],
   "leads": [
