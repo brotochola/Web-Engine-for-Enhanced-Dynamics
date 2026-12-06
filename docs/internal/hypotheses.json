@@ -27297,7 +27297,8 @@
         "R-2243",
         "R-2244",
         "R-2245",
-        "R-2246"
+        "R-2246",
+        "R-2247"
       ]
     },
     {
@@ -48334,6 +48335,15 @@
         "e417fc34",
         "152711f3"
       ]
+    },
+    {
+      "id": "R-2247",
+      "date": "2026-12-06",
+      "time": "11:34",
+      "timeFrom": "recorded",
+      "title": "Decision 2, second half: hasSprite, getSpritesheetName, getAnimationName; demos and guide on them",
+      "verdict": "kept",
+      "text": "DX-ONEPATH decision 2, second half: a game reads which sprite an entity shows through methods, not the id columns\n(owner: no SAB access for this). `hasSprite()`, `getSpritesheetName()`, `getAnimationName()` on the entity, and the\nsame three on SpriteRenderer by index (52be8eca). Names as `setSprite` / `setSpritesheet` take them: bigAtlas's ids are\nnamed by a table built at the first lookup after a registration (first proxy listing the animation, else 'bigAtlas');\nfalse / null without a sprite. To make the round trip hold, `setSprite(sheet, animation)` of a one-frame animation stores\nthe animation itself (cffac0cc): an `.lpc` part was stored as its shared rectangle; pieceSpriteScene against 186643e5,\ninstalled Chrome (GTX 1650), unlit and lit, WebGL and WebGPU: 0 px and 0 texels differ.\n\nSpeed (spriteNameReadMicrobench, 4096 entities, ns an entity, same checksums): carScene's and littleCity's per-tick\n`e.spriteRenderer?.spritesheetId` 6.59 -> `e.hasSprite()` 3.91; Predator's `spritesheetId[i] === 0` 0.87 ->\n`SpriteRenderer.hasSprite(i)` 2.28 (inlined; once a state change); death decal's sheet name 3.28 -> 6.16 (once a death);\nanimation name by columns 11.26 -> 6.40. No allocation. Only the walkers' check runs every tick, and it got cheaper: no\nPredator sitting.\n\nPredator, carScene, littleCity moved to the methods; the guide (bible, SAVE_GAME.md) no longer names the columns.\nDemos headless: no console errors; Predator `?light3d=1` keyedFramesProbe WebGL and WebGPU: no errors.\n\nVerdict: kept, the API the owner asked for, cheaper where it runs every tick. Next: DX-ATLASDEDUP, then the atlas\npages as a texture array."
     }
   ],
   "leads": [
