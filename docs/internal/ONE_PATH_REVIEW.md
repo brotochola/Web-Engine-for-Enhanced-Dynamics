@@ -680,7 +680,8 @@ pictures (captures against main on both backends) and the C kernels bit-identica
    sprite ids follow the u16 columns; a save in an older format is rejected at load, and the old-save paths go in the
    same change (entitySaveSnapshot.js's load of a save without SPRITE_NAMES "as they are", any version branch);
    SAVE_GAME.md says so. **First half done** (2026-12-06): the columns, the per-sheet table, the chunk sheets and the
-   saves, "Decision 2, first half: u16 sprite ids" below; the three methods, the demos on them and the guide are left.
+   saves, "Decision 2, first half: u16 sprite ids" below. **Second half done** (2026-12-06): the three methods, the demos
+   on them and the guide, "Decision 2, second half: sprites read by name" below.
 3. **Particles, decorations, bullets and meshes keep their u16 animation columns** (owner: "dejá las partículas y
    decoraciones así"): a piece cannot be their texture.
 
@@ -879,3 +880,73 @@ GPUs. Predator `?light3d=1` keyedFramesProbe: no errors on WebGL and WebGPU (ins
 
 **Left:** the second half of decision 2 (`hasSprite`, `getSpritesheetName`, `getAnimationName`; Predator, carScene and
 littleCity on them; the id columns out of the guide), then DX-ATLASDEDUP, then the atlas pages as a texture array.
+
+## Decision 2, second half: sprites read by name (2026-12-06, branch `dx/onepath-sprites`)
+
+Owner: a game should not read `SpriteRenderer.spritesheetId[i]` (SAB access) to learn which sprite an entity shows.
+
+**The methods** (approved with the plan; the owner may rename them), on the entity and on SpriteRenderer by index:
+- `hasSprite()` / `SpriteRenderer.hasSprite(i)`: `setSprite` or `setSpritesheet` gave it a sprite (`spritesheetId` not
+  0). false without a SpriteRenderer (the entity form checks its class's bits; the static reads the column, 0 there).
+- `getSpritesheetName()` / `SpriteRenderer.getSpritesheetName(i)`: the sheet the sprite comes from, as `setSprite` and
+  `setSpritesheet` take it: the spritesheet, `.lpc` or Adobe asset that declares it however it was set
+  (`setSprite('props', 'barrel')` and `setSprite('props_barrel')` both 'props'); 'bigAtlas' for a texture or a
+  built-in. null without a sprite (the registry's `getSpritesheetName(id)` already answered null for none).
+- `getAnimationName()` / `SpriteRenderer.getAnimationName(i)`: the animation in that sheet: after
+  `setSprite(sheet, animation)` that animation, after `setAnimation` the one it plays (a DirectionalSprite's direction:
+  'walk_left'), a texture's own name. null without a sprite, or a spritesheet with no animation yet.
+
+How: a sprite's ids are (sheet, state). A sheet's own ids name themselves (its indexToName). bigAtlas's ids, where
+setSprite stores every still, are named by a table built at the first lookup after a registration: for each of
+bigAtlas's 65 535 states, the first proxy sheet that lists the animation (bigAtlasSpriteKey's rule) and its name there,
+else bigAtlas and the atlas name (`SpriteSheetRegistry._sheetNameOfSprite`, `_animationNameOfSprite`: underscored, not
+API). Two arrays of strings, built on the worker that asks (a logic worker builds it from its deserialized registry).
+
+**One engine change to make the round trip hold** (cffac0cc): `setSprite(sheet, animation)` of a one-frame animation
+(frame 0 or -1) stores the animation itself, not the animation named after its frame. Every demo sheet's stills are
+named as their frame (the same animation as before); an `.lpc` part's frame is its rectangle's sprite (`r<x>_<y>_<w>_<h>`,
+shared by the parts on it), so `setSprite('rati', 'part_blown_down_head')` was stored as the rectangle and its names
+could not give the part back. A still whose frame has another name, refused before, now shows. A frame past the first of
+a longer animation is stored as before (that frame's own animation, when the atlas has one); a longer animation by its
+atlas name (`setSprite('civil1_walk_down')`) names 'civil1', 'walk_down', which setSpritesheet and setAnimation play.
+
+**Demos**: Predator's animation states ask `SpriteRenderer.hasSprite(i)` (8 places, per state change) and its death decal
+`SpriteRenderer.getSpritesheetName(i)`; carScene's walkers `this.hasSprite()` every tick (twice) and
+`this.getSpritesheetName()` for the decal; littleCity's people `this.hasSprite()` every tick. No other demo, guide page or
+stress scene read the columns for names (pieceSpriteScene prints the ids on purpose). Guide: the bible's objects/ECS
+table and a section "Which sprite it shows"; SAVE_GAME.md no longer names the columns; types/weed.d.ts.
+
+**Speed** (spriteNameReadMicrobench, 4096 entities, ns an entity, the same checksums): carScene's and littleCity's
+per-tick check `e.spriteRenderer?.spritesheetId` 6.59 -> `e.hasSprite()` 3.91; Predator's `spritesheetId[i] === 0` 0.87
+-> `SpriteRenderer.hasSprite(i)` 2.28 (inlined; once a state change, not a frame); the death decal's sheet name by
+column 3.28 -> `getSpritesheetName(i)` 6.16 (once a death); an animation name by columns 11.26 -> `getAnimationName(i)`
+6.40. No allocation. Only the walkers' check runs every tick, and it got cheaper: no sitting (Predator's replaced reads
+are not per frame).
+
+**Tests** (tests/node/spriteNames.test.js, real setters and columns, the registry as the page installs it and again as a
+logic worker does): every kind of still (a texture, by bigAtlas, a built-in, a still named as its frame and one not, an
+Adobe sprite, a longer animation by its atlas name, `.lpc` parts by (sheet, part) and by atlas name, two parts on one
+rectangle), each by the entity and by the static, and `setSprite(its names)` storing the same ids without a word; the
+pieces past bigAtlas's 65 535th held by their character's sheet, the same names; an animated and a directional sprite;
+no sprite (spawned, an `.lpc` clip, no components, a sprite refused). setSpriteIds.test.js: what the one-frame change
+stores.
+
+**Pictures**: pieceSpriteScene against 186643e5 (the head by (sheet, part) now drawn through the part's own animation),
+installed Chrome (GTX 1650), unlit and `?lit=1` with the sun's and lamps' maps, WebGL and WebGPU: 0 pixels and 0 texels
+differ on all 4.
+
+**Demos run**: Predator, carScene and littleCity headless (Playwright's Chromium, Radeon), 20 s each: no console error
+or warning. Predator `?light3d=1` keyedFramesProbe, installed Chrome (GTX 1650), WebGL and WebGPU: no errors (warnings:
+Predator's particle pool).
+
+**Commits**: 186643e5 (the microbench), cffac0cc (setSprite's one-frame animations), 52be8eca (the methods), 68bc53ba
+(the test's walker as carScene's), 39c96111 (the demos), 7a832106 (the guide).
+
+**Further methods, not added** (no demo needs them): `getAnimationFrame()` (the frame within the animation, which
+toolManager reads from `animationFrame`), `isAnimation(name)`.
+
+**Limits kept**: `setSprite(sheet, animation)` of an animation longer than one frame is still refused in a real atlas
+(its frames are not animations of their own): play it with `setSpritesheet` and `setAnimation`. Engine code keeps
+reading the columns.
+
+**Next:** DX-ATLASDEDUP (identical pictures packed once), then the atlas pages as a texture array.

@@ -6,6 +6,25 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 6 December 2026 (night) — Asking an Entity What It Shows
+
+**A game asks an entity which sprite it shows by name now: `hasSprite()`, `getSpritesheetName()`,
+`getAnimationName()`.** Until today the answer was two numbers in shared memory, `SpriteRenderer.spritesheetId[i]`
+and `animationState[i]`, and Predator turned the first into a name for its death decals by hand. The owner did not want
+a game reaching into the shared buffers for that: it should be a method. So the entity has three, and SpriteRenderer has
+the same three by index for code that loops over indices.
+
+The names come back the way `setSprite` and `setSpritesheet` take them, which was the interesting part. Every still
+picture is stored in the big atlas's ids, so the atlas's own index says nothing about where the picture came from; a
+small table, built the first time someone asks after the atlas loads, gives each of those ids back to the sheet that
+declared it. `setSprite('props', 'barrel')` reads back as 'props' and 'barrel', a walking character as its sheet and
+'walk_left'. One case did not round-trip: an `.lpc` character's head was stored as the rectangle of pixels it shares
+with other parts, so its name was lost. A one-frame animation is now stored as itself; the head draws the same pixels
+on WebGL and WebGPU.
+
+Predator, carScene and littleCity read their sprites through the methods, and the guide no longer mentions the columns.
+The walkers' check every tick got faster (6.6 to 3.9 ns an entity); the rest runs once a death or a state change.
+
 ## Sunday 6 December 2026 (evening) — More Than 255 Sheets, and a Head on Its Own
 
 **A scene can have 65 535 sprite sheets now, and a character's head can be drawn by itself.** A sprite names what it
