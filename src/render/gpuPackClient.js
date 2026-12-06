@@ -158,7 +158,7 @@ const PARAMS_DOUBLES = 16;
 
 export async function bindGpuPack(memory, layout) {
   const k = await loadWasmKernel('gpuPack', engineWasmUrl, memory, [
-    'pack_casters_keyed', 'pack_casters_keyed_scan', 'pack_casters_keyed_scan_xy',
+    'pack_casters_keyed_scan', 'pack_casters_keyed_scan_xy',
     'pack_sprites_keyed_rows', 'pack_sprites_keyed_rows_gbuf', 'lamp_frames',
     'pack_sprites_keyed_rows_gbuf_statics', 'opaque_keyed_rows', 'opaque_keyed_slots',
     'keyed_pose_diff', 'keyed_held_merge', 'keyed_pose_take', 'pack_sprites_keyed_rows_all', 'pack_sprites_keyed_rows_gbuf_all',
@@ -188,9 +188,7 @@ export async function bindGpuPack(memory, layout) {
     keyedHeldMerge: k.keyed_held_merge,
     // DX-ONEPATH: the queue's poses taken into the held poses as they are (a frame whose rows shifted).
     keyedPoseTake: k.keyed_pose_take,
-    // E-191: keyed caster rows (a pose, a key, the shadow terms) of a list of queue rows.
-    castersKeyed: k.pack_casters_keyed,
-    // E-192: the same rows for the casters it finds in the queue itself.
+    // E-191, E-192: keyed caster rows (a pose, a key, the shadow terms) for the casters it finds in the queue itself.
     castersKeyedScan: k.pack_casters_keyed_scan,
     // E-331: the same, also writing the casters' x, y and bounds for the shadow stamp.
     castersKeyedScanXy: k.pack_casters_keyed_scan_xy,
@@ -698,33 +696,6 @@ export function keyedPoseTakeWasm(b, q, count, poses) {
 }
 
 /**
- * E-191: keyed caster rows (GPU_KEYED_CASTER_FLOATS: x, y, the key as a float and a zero, shadowH, offX, offY) for the
- * queue rows listed in `indices` (the first `count`, at most `capacity`), into `dst`; the queue's key and shadow columns
- * must be in the memory. -1 when the call is not one the kernel takes, or when a listed row has no key below
- * `keyBase` (its statics are not in the keyed texture): the caller packs the full rows.
- * @returns {number} the rows written, or -1
- */
-export function packKeyedCastersWasm(b, q, indices, count, dst, keyBase, capacity) {
-  if (!b || !b.castersKeyed || !q || !dst || !indices) return -1;
-  const key = q.key;
-  if (!key || key.buffer !== b.buffer || dst.buffer !== b.buffer || !q.shadowH || q.shadowH.buffer !== b.buffer) return -1;
-  const table = tableFor(b, q);
-  if (table < 0) return -1;
-  const n = Math.min(count | 0, capacity | 0, indices.length);
-  if (n <= 0) return 0;
-  let indexByte;
-  if (indices.buffer === b.buffer) {
-    indexByte = indices.byteOffset;
-  } else {
-    if (n > b.indexCap) return -1;
-    b.u32.set(indices.subarray(0, n), b.indexByte >> 2);
-    indexByte = b.indexByte;
-  }
-  const out = b.castersKeyed(table, key.byteOffset, indexByte, n, n, dst.byteOffset, keyBase >>> 0);
-  return out === 0xffffffff ? -1 : out;
-}
-
-/**
  * E-372: the sun frames' block's words (gpuPack.c KS_*), the first of the region's (keyedSunViews' `block`). DX-ONEPATH
  * 4b: DirectionalSprite's aimX, aimY, facingFrom and facing last, for the frames the uniform path does not give.
  */
@@ -819,10 +790,10 @@ function facingColumns(cols, buffer, n) {
 }
 
 /**
- * E-192: packKeyedCastersWasm's rows for the casters of the queue's first `count` rows (shadowH above 0, not a glow: the
- * test of compactShadowCasterIndices, in the queue's order), at most `capacity`, without a list of them. -1 when the call
- * is not one the kernel takes or a caster has no key below `keyBase`: the caller lists the casters and packs the full
- * rows.
+ * E-192: keyed caster rows (GPU_KEYED_CASTER_FLOATS: x, y, the key as a float, the frame a light sees, shadowH, offX,
+ * offY) for the casters of the queue's first `count` rows (shadowH above 0, not a glow: the test of
+ * compactShadowCasterIndices, in the queue's order), at most `capacity`. -1 when the call is not one the kernel takes or
+ * a caster has no key below `keyBase` (pre-render's frame then keeps the last frame's shadows).
  * E-372: with `sun` (null: none), each row's sun frame in its fourth float too, as preRenderWorker.js sunFrameFor gives it,
  * from the sun frames' region (b.keyedSun, its tables brought to this turn by syncKeyedSunTables) and `sun`'s columns:
  * `types` and `entities` (the collector's, by queue row), DirectionalSprite's `active`, `mode`, `dirs` (directionIndex)

@@ -68,7 +68,6 @@
         "keyed_pose_take",
         "opaque_keyed_rows",
         "opaque_keyed_slots",
-        "pack_casters_keyed",
         "pack_casters_keyed_scan",
         "lamp_frames",
         "pack_casters_keyed_scan_xy",
@@ -229,7 +228,6 @@
         "keyed_pose_take",
         "opaque_keyed_rows",
         "opaque_keyed_slots",
-        "pack_casters_keyed",
         "pack_casters_keyed_scan",
         "lamp_frames",
         "pack_casters_keyed_scan_xy"

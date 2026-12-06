@@ -7,7 +7,7 @@ import {
 } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS,
-  bindGpuPack, keyedMarksBytes, packKeyedCastersScanWasm, packKeyedCastersWasm,
+  bindGpuPack, keyedMarksBytes, packKeyedCastersScanWasm,
   packKeyedRowsByRowWasm as packHeld, resetKeyedHeld,
 } from '../../src/render/gpuPackClient.js';
 import { packSplitRows } from '../reference/gpuPackJs.mjs';
@@ -305,43 +305,16 @@ test('the keyed pack declines what it does not take', async () => {
     -1, 'marks past the memory');
 });
 
-test('pack_casters_keyed writes a pose, a key and the shadow terms a listed row, and declines a row without a key', async () => {
-  const s = await setup(192);
-  const { q, b } = s;
-  for (let i = 0; i < N; i++) {
-    q.shadowH[i] = s.rng() * 2;
-    q.shadowOffX[i] = s.rng() * 4 - 2;
-    q.shadowOffY[i] = s.rng() * 4 - 2;
+/** The keyed caster rows of the queue rows listed (the oracle): x, y, the key, 0 for the frame, the shadow terms. */
+function keyedCasterRowsOf(q, idx, n, out) {
+  for (let k = 0; k < n; k++) {
+    const i = idx[k];
+    out.set([q.x[i], q.y[i], (q.key[i] & ~KEY_FLAGS) >>> 0, 0, q.shadowH[i], q.shadowOffX[i], q.shadowOffY[i]], k * GPU_KEYED_CASTER_FLOATS);
   }
-  const keyed = [];
-  let keyless = -1;
-  for (let i = 0; i < N; i++) {
-    const k = (q.key[i] & ~KEY_FLAGS) >>> 0;
-    if (k < KEY_BASE) keyed.push(i);
-    else if (keyless < 0) keyless = i;
-  }
-  const list = Uint32Array.from(keyed.slice(0, 3000).sort(() => s.rng() - 0.5));
-  const dst = new Float32Array(b.buffer, s.slots.byteOffset, list.length * GPU_KEYED_CASTER_FLOATS);
-  dst.fill(-7);
-  assert.equal(packKeyedCastersWasm(b, q, list, list.length, dst, KEY_BASE, N), list.length);
-  for (let k = 0; k < list.length; k++) {
-    const i = list[k];
-    const want = [q.x[i], q.y[i], (q.key[i] & ~KEY_FLAGS) >>> 0, 0, q.shadowH[i], q.shadowOffX[i], q.shadowOffY[i]];
-    for (let j = 0; j < GPU_KEYED_CASTER_FLOATS; j++) {
-      if (dst[k * GPU_KEYED_CASTER_FLOATS + j] !== Math.fround(want[j])) assert.fail(`row ${k} (queue row ${i}) float ${j}`);
-    }
-  }
-  assert.ok(keyless >= 0);
-  const withKeyless = Uint32Array.from([...list.slice(0, 10), keyless]);
-  assert.equal(packKeyedCastersWasm(b, q, withKeyless, withKeyless.length, dst, KEY_BASE, N), -1, 'a row without a key');
-  assert.equal(packKeyedCastersWasm(b, { ...q, key: new Uint32Array(N) }, list, list.length, dst, KEY_BASE, N), -1,
-    'a key column outside the memory');
-  assert.equal(packKeyedCastersWasm(b, q, list, 0, dst, KEY_BASE, N), 0);
-});
+}
 
 // E-192: the scan finds the casters itself (shadowH above 0, not a glow: compactShadowCasterIndices' test) and writes
-// what the compaction and pack_casters_keyed write, up to its cap; a caster without a key declines it, a row that casts
-// nothing does not.
+// each a keyed row, up to its cap; a caster without a key declines it, a row that casts nothing does not.
 test('pack_casters_keyed_scan writes the compaction\'s keyed rows, and declines a caster without a key', async () => {
   const s = await setup(193);
   const { q, b } = s;
@@ -377,11 +350,11 @@ test('pack_casters_keyed_scan writes the compaction\'s keyed rows, and declines 
     if (n > cap) n = cap;
     want.fill(-7);
     got.fill(-9);
-    assert.equal(packKeyedCastersWasm(b, qq, idx, n, want, KEY_BASE, cap), n, `${label}: the compaction's rows`);
+    keyedCasterRowsOf(qq, idx, n, want);
     assert.equal(packKeyedCastersScanWasm(b, qq, count, got, KEY_BASE, cap), n, `${label}: as many`);
     for (let w = 0; w < n * GPU_KEYED_CASTER_FLOATS; w++) {
       // DX-GPUANIM phase 4: the scan gives every row its own frame (the texture column + 1, signed as its scale's x), so
-      // the shadow maps never read an animation record; the compaction's packer (tests and benches only) writes none.
+      // the shadow maps never read an animation record; the oracle writes none.
       const c = Math.floor(w / GPU_KEYED_CASTER_FLOATS);
       const frame = (q.textureId[idx[c]] + 1) * (q.scaleX[idx[c]] < 0 ? -1 : 1);
       const expected = w % GPU_KEYED_CASTER_FLOATS === 3 ? frame : want[w];
