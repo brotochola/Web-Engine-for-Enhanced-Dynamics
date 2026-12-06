@@ -461,6 +461,14 @@ Before it:
   gone: a static sprite past the 256th animation is stored as `bigAtlas` and its own index, so the sheet name read
   back from `spritesheetId` is `bigAtlas` where it was `bigAtlas@k`. Past bigAtlas's 65 535th animation (only a
   crowd's pieces get there) the piece is stored as its character's sheet.
+- **Which sprite an entity shows, by name** (DX-ONEPATH decision 2): `entity.hasSprite()`, `entity.getSpritesheetName()`
+  and `entity.getAnimationName()`, and `SpriteRenderer.hasSprite(i)`, `getSpritesheetName(i)`, `getAnimationName(i)`
+  by index, so a game no longer reads `spritesheetId` and `animationState`. The names are the ones `setSprite` and
+  `setSpritesheet` take (`setSprite('props', 'barrel')` reads back 'props', 'barrel'; a texture reads 'bigAtlas' and
+  its name; a playing animation its name, a DirectionalSprite's direction included); null (false) without a sprite.
+  `setSprite(sheet, animation)` of a one-frame animation now stores that animation, not the one named after its frame:
+  an `.lpc` part is drawn through its own animation (the same pixels), and a still whose frame has another name, refused
+  before, shows.
 - **Saves: format 10, earlier saves do not load** (DX-ONEPATH decision 2). The save holds the sprite ids as 16 bits; a
   save made by an earlier version is rejected at load with `SaveGame: this save is format 9; this build loads format 10
   only`.
