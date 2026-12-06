@@ -92,11 +92,14 @@ class Coin extends GameObject {
     if (name === 'collect' && this.collider.active) {
       this.collider.active = 0; // no second pickup while it fades
       this.emit('coin');
-      Tween.cancel(this.index);
-      Tween.to(this.index, { alpha: 0 }, 200, PARTICLE_EASE.QUAD_OUT, { onComplete: 'gone' });
-    } else if (name === 'gone') {
-      this.despawn();
+      Tween.cancel(this.index); // the pulse: a cancelled tween does not call onTweenEnd
+      Tween.to(this.index, { alpha: 0 }, 200, PARTICLE_EASE.QUAD_OUT);
     }
+  }
+
+  // One of this coin's tweens ended: the fade (the pulse repeats until it is cancelled, so it never ends).
+  onTweenEnd(slot) {
+    this.despawn();
   }
 }
 
@@ -141,7 +144,7 @@ export class CoinRushScene extends Scene {
     lighting: { enabled: false },
   };
 
-  static messages = ['hit', 'collect', 'gone'];
+  static messages = ['hit', 'collect'];
   static entities = [
     [Player, 1],
     [Coin, 64],

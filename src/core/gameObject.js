@@ -3066,6 +3066,14 @@ export class GameObject {
   onMessage(name, from, a, b, c, d) {}
 
   /**
+   * DX-TWEENEND: one of its tweens ended its last cycle (after its delay, repeats and yoyo). Not after Tween.cancel or a
+   * despawn; once for an xy + paint pair; never for Tween.toZoom. Runs on the entity's logic worker, before the ticks.
+   * Override it.
+   * @param {number} slot - what Tween.to returned for it, already free (compare it with the slot you kept)
+   */
+  onTweenEnd(slot) {}
+
+  /**
    * A play-once animation finished, on screen or off: a spritesheet animation
    * (setAnimation(name, false)) or an Adobe clip played without loop, once its last frame
    * has had its time. Runs on the logic worker that ticks the entity, after the ticks.

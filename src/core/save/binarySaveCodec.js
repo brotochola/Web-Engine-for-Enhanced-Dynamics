@@ -31,8 +31,8 @@ export const SECTION = Object.freeze({
   SPRITE_NAMES: 22,
 });
 
-/** 2: repeat, doneMsg, flags (DX 4.2). */
-const TWEENS2_LAYOUT = 2;
+/** 2: repeat, doneMsg, flags (DX 4.2). 3: doneMsg gone with Tween.to's onComplete (DX-TWEENEND). */
+const TWEENS2_LAYOUT = 3;
 /** Record layout of SHARED_RESOURCES2, CHAINS2, FIXTURES2, MESHES2. Bump on any change. */
 const SECTION_LAYOUT = 1;
 

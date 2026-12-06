@@ -44,7 +44,7 @@ export class CoinRushScene extends Scene {
     lighting: { enabled: false },
   };
 
-  static messages = ['hit', 'collect', 'gone'];
+  static messages = ['hit', 'collect'];
   static entities = [
     [Player, 1],
     [Coin, 64],
@@ -162,15 +162,17 @@ onMessage(name) {
   if (name === 'collect' && this.collider.active) {
     this.collider.active = 0; // no second pickup while it fades
     this.emit('coin');
-    Tween.cancel(this.index);
-    Tween.to(this.index, { alpha: 0 }, 200, PARTICLE_EASE.QUAD_OUT, { onComplete: 'gone' });
-  } else if (name === 'gone') {
-    this.despawn();
+    Tween.cancel(this.index); // the pulse: a cancelled tween does not call onTweenEnd
+    Tween.to(this.index, { alpha: 0 }, 200, PARTICLE_EASE.QUAD_OUT);
   }
+}
+
+onTweenEnd(slot) {
+  this.despawn();
 }
 ```
 
-`onComplete: 'gone'` sends the coin the message `gone` when the fade ends. A despawn cancels an entity's tweens, so a recycled coin never inherits a fade.
+`onTweenEnd(slot)` runs when one of the coin's tweens ends its last cycle, on the thread that runs the coin, before its next `tick`. Here only the fade can end: the pulse repeats until it is cancelled. `slot` is the number `Tween.to` returned, for an entity with several tweens that needs to know which one ended. A cancel or a despawn ends a tween without calling it, and a despawn cancels the entity's tweens, so a recycled coin never inherits a fade.
 
 Tween props the entity's own `tick` does not write. With two or more logic workers a tween can advance on another worker than the entity's `tick`, so a prop both write ends the frame with either value; reading a tweened prop in `tick` is fine.
 

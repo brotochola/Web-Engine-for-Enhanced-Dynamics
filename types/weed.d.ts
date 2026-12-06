@@ -1295,8 +1295,6 @@ export interface TweenOptions {
   repeat?: number;
   /** Every other cycle runs backwards. */
   yoyo?: boolean;
-  /** A name from the scene's static messages: the entity gets onMessage(name, -1, slot) after the last cycle. */
-  onComplete?: string;
 }
 
 export declare class Tween {
@@ -1310,10 +1308,11 @@ export declare class Tween {
    * `tick`: do not tween a prop the entity's own `tick` also writes (reading it is fine).
    * @returns the slot, or -1 (immediate, refused, pool full or nothing to animate). With
    * both xy and paint props two slots are used and the xy slot is returned when claimed.
+   * When its last cycle ends the entity's `onTweenEnd(slot)` runs with this slot (not after a cancel or a despawn).
    */
   static to(entityIndex: number, props: TweenProps, ms: number, ease?: ParticleEase, options?: TweenOptions): number;
-  /** Tween `Camera.targetZoom`. `ms <= 0` sets it at once and returns -1. */
-  static toZoom(zoom: number, ms: number, ease?: ParticleEase, options?: Omit<TweenOptions, 'onComplete'>): number;
+  /** Tween `Camera.targetZoom`. `ms <= 0` sets it at once and returns -1. Its end calls no hook. */
+  static toZoom(zoom: number, ms: number, ease?: ParticleEase, options?: TweenOptions): number;
   /** Cancel live tweens of an entity; `kind` is 0 paint, 1 xy, 2 zoom, omitted = all. */
   static cancel(entityIndex: number, kind?: number | null): void;
   /** Advance this worker's slot block by `dt` ms. Returns live slots advanced. */
@@ -1883,6 +1882,13 @@ export declare class GameObject {
    */
   onMessage(name: string, from: number, a: number, b: number, c: number, d: number): void;
   static onMessage?(entityIndex: number, name: string, from: number, a: number, b: number, c: number, d: number): void;
+  /**
+   * One of its tweens ended its last cycle (after its delay, repeats and yoyo, on scaled time); slot is the one
+   * Tween.to returned, already free. Not after Tween.cancel or a despawn; once for an xy + paint pair; never for
+   * Tween.toZoom. Runs on its logic worker, before the ticks, the frame the tween ended or the next.
+   */
+  onTweenEnd(slot: number): void;
+  static onTweenEnd?(entityIndex: number, slot: number): void;
   /**
    * A play-once animation (setAnimation(name, false)) or an Adobe clip played without loop finished, on screen or off.
    * Runs on the logic worker that ticks it, after the ticks.

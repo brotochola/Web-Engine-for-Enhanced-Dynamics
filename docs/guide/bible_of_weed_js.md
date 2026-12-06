@@ -220,6 +220,7 @@ Each hook has two forms. The method runs on the entity's instance (`this`). The 
 | `onScreenExit()` | `static onScreenExit(entityIndex)` | `CameraInOutListener` | The camera's view no longer holds it. Runs on a logic worker, after its tick (after the ticks for a type without tick()). |
 | `onGotShot(damage, hitX, hitY, ownerId, shooterEntityType)` | `static onGotShot(entityIndex, damage, hitX, hitY, ownerId, shooterEntityType)` |  | A BulletPool bullet hit this entity: the damage, where, the shooter and its entity type. Runs on a logic worker, at the start of its frame. |
 | `onMessage(name, from, a, b, c, d)` | `static onMessage(entityIndex, name, from, a, b, c, d)` |  | A message from sendTo or scene.sendToEntity (the scene lists its name in static messages); from is the sender's index, -1 for the scene. Runs on a logic worker, the frame after it was sent, before the ticks. |
+| `onTweenEnd(slot)` | `static onTweenEnd(entityIndex, slot)` |  | One of its tweens ended its last cycle (after its delay, repeats and yoyo, on scaled time); slot is the one Tween.to returned, already free. Not after Tween.cancel or a despawn; once for an xy + paint pair; never for Tween.toZoom. Runs on its logic worker, before the ticks, the frame the tween ended or the next. |
 | `onAnimationEnd(name)` | `static onAnimationEnd(entityIndex, name)` |  | A play-once animation (setAnimation(name, false)) or an Adobe clip played without loop finished, on screen or off. Runs on the logic worker that ticks it, after the ticks. |
 | `onAnimationEvent(name)` | `static onAnimationEvent(entityIndex, name)` | `LpcAnimComponent` | A step of its .lpc action that names an event (the file's step events: fire, hit, land...) started: every one its clock passed since the frame before, loops included, on screen or off. Runs on the logic worker that ticks it, after the ticks. |
 | `onDirectionChanged(direction)` | `static onDirectionChanged(entityIndex, direction)` | `DirectionalSprite` | The direction its DirectionalSprite draws changed (and once when it draws its first): the sheet's name of it. Runs on a logic worker, after the ticks. |
@@ -1594,10 +1595,12 @@ WEED.Camera.setDeadzone(80, 60); // world-pixel box; the camera holds while the 
 WEED.Camera.shake(12, 180);      // punch added when the camera is packed; decays on sim time
 WEED.Tween.to(this.index, { alpha: 0 }, 200, WEED.PARTICLE_EASE.QUAD_OUT); // sprite or mesh; not a dynamic body's x/y
 // The ease is a WEED.PARTICLE_EASE value (default LERP); a name such as 'quad.out' throws.
-// Options: delay (ms), repeat (extra cycles; -1 = forever), yoyo, onComplete (a static messages name):
+// Options: delay (ms), repeat (extra cycles; -1 = forever), yoyo:
 WEED.Tween.to(this.index, { scaleX: 1.2, scaleY: 1.2 }, 150, WEED.PARTICLE_EASE.QUAD_OUT, { repeat: -1, yoyo: true }); // pulse
-WEED.Tween.to(this.index, { alpha: 0 }, 300, WEED.PARTICLE_EASE.LERP, { delay: 500, onComplete: 'faded' });
-//   → onMessage('faded', -1, slot) on this entity after the last cycle. A despawn cancels the entity's tweens.
+this.fade = WEED.Tween.to(this.index, { alpha: 0 }, 300, WEED.PARTICLE_EASE.LERP, { delay: 500 });
+onTweenEnd(slot) { if (slot === this.fade) this.despawn(); } // static onTweenEnd(i, slot) without an instance
+//   → after the last cycle, on the entity's logic worker before the ticks; slot is what Tween.to returned, already free.
+//   Not after Tween.cancel or a despawn (a despawn cancels the entity's tweens); once for an xy + paint pair; never for toZoom.
 WEED.Tween.toZoom(0.5, 400, WEED.PARTICLE_EASE.QUAD_OUT);
 WEED.Camera.targetZoom = 0.5; // then follow / followEntity — lerps zoom, keeps screen center
 WEED.Camera.setZoom(1.5);     // snap zoom (do not call every tick while following)
