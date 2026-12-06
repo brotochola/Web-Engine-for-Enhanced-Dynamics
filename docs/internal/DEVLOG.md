@@ -6,6 +6,32 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 6 December 2026 (late morning) — Lying Down in the Sun
+
+**A character lying on the floor now casts the shadow of a body lying on the floor.** An `.lpc` character's layers all
+stood on one ground: the feet's row of its action. That is right while it stands, walks or jumps, and wrong for a death,
+a fall or a hurt's last frames: the body lies across the cell a dozen rows above the feet, so the sun took it for a body
+standing on its feet and cast a tall shadow from them, off across the grass, under nothing.
+
+The owner's `.lpc` files now say where the floor is in each pose: `groundY` on every entry of `frames`, the row of the
+64×64 cell (the feet's row standing, the top of the drawn body lying). The engine reads it into the clip table: each
+step's word that counts its layers keeps its frame's row in its high half, as an offset from the action's ground in
+sixteenths of a pixel, so the GPU finds it in the same texel, by the same clock, as the layers it is about to cast. A
+step whose row is its action's own ground keeps a zero there and casts exactly as before; so does every file without the
+field.
+
+In the sun's and the lamps' maps a layer of a step with a row stands on that row. What lies below it casts nothing (its
+shadow would fall in place, under the body's own pixels); a layer across it keeps its standing part, its corners moved to
+the row along its column so the picture is cut there and not squeezed; a layer that rises less than two cell rows above
+it counts as lying, because a wide part a row above the floor would cast a long thin card across the sun. And the shadow
+of what still stands starts where it stands: under the layer's own middle on the floor, not under the root's feet, so a
+leg still in the air at the end of a fall casts from the leg. The sheets of a fall forward, a fall backward and a hurt,
+before and after, sun alone and lamps alone, WebGL and WebGPU, show the long shadows of the lying body gone and the falling
+body's shadow shrinking into it.
+
+`cast: 'heightMap'` drew the same shadow as the default on these characters, and that is not this bug: a character made
+of layers never casts by columns (N-487, for the owner to decide what it should mean).
+
 ## Sunday 6 December 2026 (morning) — The Same Picture Every Frame
 
 **A still lit scene now draws the same light every frame on WebGL.** The crowd's lit capture (`lpcCrowdScene ?lit=1`)
