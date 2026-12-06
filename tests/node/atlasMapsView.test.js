@@ -77,6 +77,21 @@ test('the readout: the frame under a point, its marks, and the texel there', () 
   assert.equal(atlasMapsAt(null, json, 0, 0).texel, null, 'before the page is read: the frame alone');
 });
 
+test('the readout names the other frames that show the same picture (DX-ATLASDEDUP: one rectangle)', () => {
+  const shared = {
+    frames: {
+      a: { frame: { x: 0, y: 0, w: 2, h: 1 } },
+      b: { frame: { x: 2, y: 0, w: 2, h: 1 } },
+      c: { frame: { x: 0, y: 0, w: 2, h: 1 } },
+      d: { frame: { x: 0, y: 0, w: 2, h: 1 } },
+    },
+    meta: { size: { w: 4, h: 1 } },
+  };
+  assert.deepEqual(atlasMapsAt(null, shared, 1, 0).shared, ['c', 'd']);
+  assert.deepEqual(atlasMapsAt(null, shared, 3, 0).shared, []);
+  assert.deepEqual(atlasMapsAt(page, json, 1, 0).shared, []);
+});
+
 test('frameMapsImage: one frame, its maps at its own size, the ramp to its own highest point', () => {
   const img = frameMapsImage(page, json, 'f1', 'height');
   assert.deepEqual([img.width, img.height, img.maxZ], [2, 1, 20]);

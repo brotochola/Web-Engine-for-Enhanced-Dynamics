@@ -215,13 +215,24 @@ class BigAtlasInspector {
         overlayCtx.font = '11px monospace';
         overlayCtx.textBaseline = 'top';
 
+        // DX-ATLASDEDUP: frames that show the same picture share a rectangle: it is outlined once, named by its first frame
+        // and how many others show it.
+        const onRect = new Map();
         for (const [frameName, frameData] of Object.entries(atlasJson.frames)) {
           const { x, y, w, h } = frameData.frame;
+          const key = `${x},${y},${w},${h}`;
+          const seen = onRect.get(key);
+          if (seen) seen.others++;
+          else onRect.set(key, { frameName, frame: frameData.frame, others: 0 });
+        }
+        for (const { frameName, frame, others } of onRect.values()) {
+          const { x, y, w, h } = frame;
           overlayCtx.strokeRect(x, y, w, h);
 
+          const label = others > 0 ? `${frameName} +${others}` : frameName;
           const textPadding = 2;
           const textHeight = 14;
-          const textWidth = overlayCtx.measureText(frameName).width + textPadding * 2;
+          const textWidth = overlayCtx.measureText(label).width + textPadding * 2;
           const labelWidth = textWidth;
           const labelX = Math.min(x, overlayCanvas.width - labelWidth);
           const labelY = Math.min(y, overlayCanvas.height - textHeight);
@@ -229,7 +240,7 @@ class BigAtlasInspector {
           overlayCtx.fillStyle = 'rgba(0, 0, 0, 0.75)';
           overlayCtx.fillRect(labelX, labelY, labelWidth, textHeight);
           overlayCtx.fillStyle = '#fff';
-          overlayCtx.fillText(frameName, labelX + textPadding, labelY + textPadding);
+          overlayCtx.fillText(label, labelX + textPadding, labelY + textPadding);
         }
       }
     };
@@ -289,6 +300,10 @@ class BigAtlasInspector {
       const m = at.marks;
       const marks = [m.twin && 'maps', m.heights && 'height map', m.relief && 'relief', m.unshaded && 'unshaded'].filter(Boolean).join(', ') || 'no maps';
       let text = `${at.name} (${at.frame.w}x${at.frame.h} at ${at.frame.x}, ${at.frame.y}): ${marks}`;
+      // DX-ATLASDEDUP: the other frames that show this picture.
+      if (at.shared.length > 0) {
+        text += `; the same picture as ${at.shared.length} more: ${at.shared.slice(0, 6).join(', ')}${at.shared.length > 6 ? ', ...' : ''}`;
+      }
       if (at.texel) {
         const n = at.texel.normal;
         text += `; height ${at.texel.z.toFixed(2)} px${n ? `, normal (${n[0].toFixed(2)}, ${n[1].toFixed(2)}, ${n[2].toFixed(2)})` : ''}`;
