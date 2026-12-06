@@ -44,7 +44,7 @@ import { CameraInOutListener } from '../components/cameraInOutListener.js';
 import { CollisionListener } from '../components/collisionListener.js';
 import { JointBreakListener } from '../components/jointBreakListener.js';
 import { Grab } from '../components/grab.js';
-import { SpriteSheetRegistry, addBigAtlasChunks } from './spriteSheetRegistry.js';
+import { SpriteSheetRegistry, addBigAtlasChunks, pieceAnimationNames } from './spriteSheetRegistry.js';
 import { artFloorRatio, foreignArtFloor, sheetArtFloor, sheetCastsSolid, sheetStandsOnContact } from '../render/frameBase.js';
 import { AdobeAnimRegistry } from './adobeAnimRegistry.js';
 import { AdobeAnimCompiler } from '../util/adobeAnimCompiler.js';
@@ -1819,9 +1819,10 @@ class Scene {
 
   _installBigAtlas(atlas, compiledAdobeAssets = {}) {
     const { json, imageBitmap, mapsBitmap = null, decals = null, inspect = null, inspectMaps = null } = atlas;
-    // A copy: bigAtlas's chunk sheets (ED-74) are added to it, not to the JSON a bake writes out.
+    // A copy: bigAtlas's chunk sheets (ED-74) are added to it, not to the JSON a bake writes out. DX-ONEPATH step 5: none
+    // lists a piece character's pieces (they go by global frame id), so a character takes one sheet id.
     const proxySheets = { ...(json?.meta?.proxySheets || {}) };
-    addBigAtlasChunks(json, proxySheets);
+    addBigAtlasChunks(json, proxySheets, pieceAnimationNames(proxySheets, compiledAdobeAssets));
     const individualTextures = json?.meta?.individualTextures || [];
 
     this.loadedSpritesheets['bigAtlas'] = {

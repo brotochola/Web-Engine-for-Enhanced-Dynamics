@@ -2,7 +2,7 @@
 // Handles animation, tinting, transparency, and sprite effects
 
 import { Component } from '../core/component.js';
-import { SpriteSheetRegistry, BIG_ATLAS_CHUNK, bigAtlasChunkName } from '../core/spriteSheetRegistry.js';
+import { SpriteSheetRegistry, BIG_ATLAS_CHUNK } from '../core/spriteSheetRegistry.js';
 import { SPRITE_TILE_MODE } from '../util/configDefaults.js';
 import { staticSceneryChangedAt as staticSceneryChangedAtImport } from '../core/staticScenery.js';
 import { GBUF_FLAGS, SPRITE_NORMALS, SPRITE_NORMALS_NAMES } from '../render/gbufWord.js';
@@ -1226,7 +1226,8 @@ let animIndexBySheet = [];
 
 /**
  * setSprite's sprite name → the sheet and the index it stores, packed (sheet · BIG_ATLAS_CHUNK + index): bigAtlas for
- * its first 256 animations, a chunk sheet bigAtlas@k past them (ED-74: both columns are bytes). Keyed by the name alone:
+ * its first 256 animations, the chunk sheet that lists it past them (ED-74: both columns are bytes;
+ * SpriteSheetRegistry.bigAtlasSpriteKey). Keyed by the name alone:
  * a "bigAtlas:name" key built per call was a new string per spawn (E-93). No prototype, so a sprite named "constructor"
  * is an ordinary key.
  */
@@ -1364,14 +1365,15 @@ export function setSpriteAt(i, bits, spriteNameOrSheet, animation, frameIndex) {
       );
       return;
     }
-    const sheetId = SpriteSheetRegistry.getSpritesheetId(
-      globalIndex < BIG_ATLAS_CHUNK ? sheetName : bigAtlasChunkName((globalIndex / BIG_ATLAS_CHUNK) | 0),
-    );
-    if (sheetId === 0) {
-      console.error(`❌ ${nameOf(i)}: bigAtlas not loaded yet`);
+    const key = SpriteSheetRegistry.bigAtlasSpriteKey(globalIndex);
+    if (key < 0) {
+      console.error(
+        `❌ ${nameOf(i)}: Sprite "${spriteName}" has no sheet id: bigAtlas is not loaded yet, or it is a piece of an .lpc ` +
+        'or Adobe Animate character (drawn by the character, not by setSprite), or the scene has more than 255 sheets'
+      );
       return;
     }
-    packed = sheetId * BIG_ATLAS_CHUNK + (globalIndex % BIG_ATLAS_CHUNK);
+    packed = key;
     spriteByName[spriteName] = packed;
   }
 

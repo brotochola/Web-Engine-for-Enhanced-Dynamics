@@ -11,7 +11,7 @@ import { VERSION } from '../../version.js';
 import { BODY_DIRTY, markBodyDirty } from '../../box2d/box2dBodySync.js';
 import { Joint } from '../joint.js';
 import { entityIdNone } from '../../util/entityIdWidth.js';
-import { SpriteSheetRegistry, BIG_ATLAS_CHUNK, bigAtlasChunkName } from '../spriteSheetRegistry.js';
+import { SpriteSheetRegistry } from '../spriteSheetRegistry.js';
 import { encodeBinarySaveBody, decodeBinarySaveBody } from './binarySaveCodec.js';
 import { fnv1a32 } from './schemaHash.js';
 import {
@@ -530,9 +530,7 @@ function liveSpriteKey(sheet, animation) {
   if (isBigAtlasSheet(sheet)) {
     const global = SpriteSheetRegistry.getAnimationData('bigAtlas', animation);
     if (!global) return -1;
-    const g = global.index;
-    const id = SpriteSheetRegistry.getSpritesheetId(g < BIG_ATLAS_CHUNK ? 'bigAtlas' : bigAtlasChunkName((g / BIG_ATLAS_CHUNK) | 0));
-    return id === 0 ? -1 : (id << 8) | g % BIG_ATLAS_CHUNK;
+    return SpriteSheetRegistry.bigAtlasSpriteKey(global.index);
   }
   const id = SpriteSheetRegistry.getSpritesheetId(sheet);
   const anim = id === 0 ? undefined : SpriteSheetRegistry.getAnimationData(sheet, animation);
