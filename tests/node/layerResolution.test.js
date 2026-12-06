@@ -233,7 +233,7 @@ test("the glows' composite rect from a keyed glow frame: each instance's terms f
     q.renderQueueRotC[r] = 1;
   }
   const rowShader = { label: 'rows' };
-  const batch = { posesByRow: true, _rowShader: rowShader, mesh: { shader: rowShader }, dataU32: Uint32Array.from([3, 7]) };
+  const batch = { split: true, _rowShader: rowShader, mesh: { shader: rowShader }, dataU32: Uint32Array.from([3, 7]) };
   const mesh = {
     geometry: { instanceCount: 2 },
     localTransform: { a: 2, b: 0, c: 0, d: 2, tx: -200, ty: -100 },

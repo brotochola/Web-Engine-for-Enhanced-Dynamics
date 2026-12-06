@@ -189,7 +189,7 @@ for (const useWebGpu of [false, true]) {
       const batch = makeBatch({ useWebGpu, depthFaces: true, heightFrames: true });
       const scene = sceneOf(batch);
       commit(batch);
-      assert.equal(batch.mesh.shader, batch._indexedShader);
+      assert.equal(batch.mesh.shader, batch._rowShader);
       scene.apply();
       const own = assertChunksDrawAsTheBatch(batch, scene, kind, { heights: true, faces: true });
       assert.equal(own[0], batch.vdepthShaderFor(batch.mesh.shader), 'the vertex-depth twin first');

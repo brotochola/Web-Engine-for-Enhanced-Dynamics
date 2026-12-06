@@ -200,9 +200,8 @@ function makeBatch(webgpu, pack, alloc, rows) {
   const batch = new InstancedSpriteBatch({
     capacity: N, label: 'onepath-1c', useWebGpu: webgpu,
     shaders: webgpu ? { sprite: readEngineShader('instancedSprite.wgsl') } : spriteGlslShaders(),
-    gpuPack: pack, split: true, data: rows, statics: g.statics, keyed, posesByRow: true,
+    gpuPack: pack, split: true, data: rows, statics: g.statics, keyed,
   });
-  assert.equal(batch.posesByRow, true, 'drawn by queue row');
   assert.equal(header[H.DRAWN], 0, 'a batch made says its statics are new');
   assert.equal(header[H.FORM], PIXI_KEYED_FORM.ROWS, 'and that it draws by queue row');
   if (webgpu) {

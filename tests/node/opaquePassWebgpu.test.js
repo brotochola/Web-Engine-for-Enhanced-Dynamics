@@ -108,7 +108,7 @@ const N = 2000;
 const FRAMES = 64;
 
 /** A queue of N rows and the kernel on one memory, as opaquePass.test.js's (keyed: a key column and the keyed regions). */
-async function setup({ keyed = false, ent = 3000, byRow = false, extra = {} } = {}) {
+async function setup({ keyed = false, ent = 3000, extra = {} } = {}) {
   const memory = new WebAssembly.Memory({ initial: 128, maximum: 8192, shared: true });
   const buf = memory.buffer;
   let top = 64;
@@ -167,12 +167,12 @@ async function setup({ keyed = false, ent = 3000, byRow = false, extra = {} } = 
   const particlesByte = (top = (top + 63) & ~63);
   top += 160;
   const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
-  // E-567: with byRow, the helper's block writes (the pose buffer's) counted.
+  // E-567: the helper's block writes (the pose buffer's) counted.
   const poseWrites = [];
   const batch = new InstancedSpriteBatch({
     capacity: N, label: 'e569', split: true, useWebGpu: true, shaders: SHADERS, data: rows, gpuPack: pack,
-    statics: { maxStorageBytes: 1 << 30, scatter() {}, ...(byRow ? { writeBlocks: (source, data, block, n) => poseWrites.push(n) } : {}) },
-    keyed: regions, posesByRow: byRow, opaquePass: { maxStorageBytes: 1 << 30 }, depthTest: false, depthMask: false, ...extra,
+    statics: { maxStorageBytes: 1 << 30, scatter() {}, writeBlocks: (source, data, block, n) => poseWrites.push(n) },
+    keyed: regions, opaquePass: { maxStorageBytes: 1 << 30 }, depthTest: false, depthMask: false, ...extra,
   });
   const uploads = { keyed: [] };
   for (const b of [...batch._buffers, ...batch._slotBuffers]) b.update = () => {};
@@ -194,63 +194,17 @@ function eligibleRows(q, texels, rowOf) {
   return want;
 }
 
-test('a keyed batch on WebGPU draws its frames by their pose stream with the opaque pass, a draw slot a row', async () => {
-  const { q, batch, uploads, order } = await setup({ keyed: true });
-  assert.ok(batch.keyed && !batch.posesByRow && batch.opaqueOn && batch._opRowShader !== null);
-  for (const b of batch._slotBuffers) assert.ok((b.descriptor.usage & BufferUsage.STORAGE) !== 0, 'the slot stream is storage');
-  // The batch's keyed program at the painter's depth of its draw slot, the rows' at the slot each carries.
-  assert.match(batch._indexedShader.gpuProgram.vertex.source, /aInstDepth = 1\.0 - \(f32\(weedInstance\) \+ 1\.0\) \* uniforms\.uOpDepth;/);
-  assert.match(batch._opRowShader.gpuProgram.vertex.source, /aInstDepth = 1\.0 - \(aInstPainter \+ 1\.0\) \* uniforms\.uOpDepth;/);
-  assert.equal(batch._opRowShader.resources.uStatics, batch._indexedShader.resources.uStatics);
-  assert.equal(batch._opRowShader.resources.uniforms, batch._indexedShader.resources.uniforms);
-  const texels = new Uint8Array(FRAMES);
-  texels[3] = FRAME_SOFT;
-  batch.setFrameTexels(texels);
-  batch.keyedBuffer = 0;
-  for (let frame = 1; frame <= 3; frame++) {
-    batch.keyedFrame = frame;
-    // Frame 2 draws in a painter's order (an index list); 1 and 3 in the queue's (slot k, row k).
-    const listed = frame === 2;
-    const drawn = batch.upload(q, opts(q, listed ? { indices: order, indexCount: N } : {}));
-    assert.equal(drawn, N);
-    assert.equal(batch.mesh.shader, batch._indexedShader, 'drawn by the pose stream');
-    const want = eligibleRows(q, texels, listed ? (k) => order[k] : (k) => k);
-    assert.ok(want.length > N / 2 && want.length < N, `${want.length} eligible`);
-    assert.equal(batch.opaqueHost.visible, true, `frame ${frame}`);
-    assert.equal(batch.opaqueMesh.shader, batch._opRowShader);
-    assert.equal(batch.opaqueMesh.geometry.instanceCount, want.length);
-    assert.deepEqual(Array.from(batch._opKeyedRows.subarray(0, want.length)), want, `frame ${frame}: the rows`);
-    assert.equal(uploads.keyed.at(-1), want.length * 4);
-    assert.equal(batch._opRowShader.resources.uOpPoses, batch._buffers[batch._lastRing]);
-    assert.equal(batch._opRowShader.resources.uOpSlots, batch._slotBuffers[batch._lastRing]);
-    assert.equal(batch.mesh.state, batch._depthState);
-  }
-  // The pack's own depth step (gpuQueueLayout.js makePackContext: the painter's denom, depthDenom + 1).
-  assert.equal(batch._indexedShader.resources.uniforms.uniforms.uOpDepth, 1 / (N + 1));
-  const variants = batch.opaqueVariants();
-  assert.deepEqual(variants.map((v) => v.shader), [
-    batch._opRowShader, batch._opInnerRowShader, batch._indexedShader,
-  ]);
-  // The caller's veto drops it, as on WebGL.
-  batch.setOpaqueAllowed(false);
-  batch.keyedFrame = 4;
-  batch.upload(q, opts(q));
-  assert.equal(batch.opaqueHost.visible, false);
-  assert.equal(batch.mesh.state.depthTest, false);
-});
-
 test('E-567: a keyed batch on WebGPU drawn by queue row takes the opaque pass, its rows the draw slots, its poses by row', async () => {
-  const { q, batch, uploads, order, poseWrites } = await setup({ keyed: true, byRow: true });
-  assert.ok(batch.keyed && batch.posesByRow && batch.opaqueOn && batch._opRowShader !== null);
+  const { q, batch, uploads, order, poseWrites } = await setup({ keyed: true });
+  assert.ok(batch.keyed && batch.opaqueOn && batch._opRowShader !== null);
   // The batch's by-row program at the painter's depth of its draw slot; the rows' at the slot each carries, both reading the
-  // pose buffer, the statics and the uniforms the indexed program reads.
+  // pose buffer, the statics and the uniforms.
   assert.match(batch._rowShader.gpuProgram.vertex.source, /aInstDepth = 1\.0 - \(f32\(weedInstance\) \+ 1\.0\) \* uniforms\.uOpDepth;/);
   assert.match(batch._opRowShader.gpuProgram.vertex.source, /let weedPr = uOpPoses\[weedOpSlot\] & 0xffffffu;/);
-  for (const shader of [batch._rowShader, batch._opRowShader]) {
-    assert.equal(shader.resources.uPoses, batch._poseSource);
-    assert.equal(shader.resources.uStatics, batch._indexedShader.resources.uStatics);
-    assert.equal(shader.resources.uniforms, batch._indexedShader.resources.uniforms);
-  }
+  assert.equal(batch._rowShader.resources.uPoses, batch._poseSource);
+  assert.equal(batch._opRowShader.resources.uPoses, batch._poseSource);
+  assert.equal(batch._opRowShader.resources.uStatics, batch._rowShader.resources.uStatics);
+  assert.equal(batch._opRowShader.resources.uniforms, batch._rowShader.resources.uniforms);
   assert.ok((batch._poseSource.descriptor.usage & BufferUsage.STORAGE) !== 0, 'the pose buffer is storage');
   const texels = new Uint8Array(FRAMES);
   texels[3] = FRAME_SOFT;
@@ -280,7 +234,7 @@ test('E-567: a keyed batch on WebGPU drawn by queue row takes the opaque pass, i
   }
   const variants = batch.opaqueVariants();
   assert.deepEqual(variants.map((v) => v.shader), [
-    batch._opRowShader, batch._opInnerRowShader, batch._indexedShader, batch._rowShader,
+    batch._opRowShader, batch._opInnerRowShader, batch._rowShader,
   ]);
 });
 
@@ -304,9 +258,9 @@ test('WebGPU\'s opaque pass stays off where it cannot draw, or its streams do no
 });
 
 test('E-576: with frames\' solid rectangles, a WebGPU batch draws the inner programs, over the same rows and streams', async () => {
-  for (const byRow of [false, true]) {
-    const { q, batch } = await setup({ keyed: true, byRow });
-    assert.ok(batch._opInnerRowShader !== null, `byRow ${byRow}`);
+  {
+    const { q, batch } = await setup({ keyed: true });
+    assert.ok(batch._opInnerRowShader !== null);
     assert.match(batch._opInnerRowShader.gpuProgram.vertex.source, /uOpRects/);
     assert.ok(!batch._opInnerRowShader.gpuProgram.fragment.source.includes('discard'));
     const texels = new Uint8Array(FRAMES);
@@ -323,13 +277,13 @@ test('E-576: with frames\' solid rectangles, a WebGPU batch draws the inner prog
       batch.keyedFrame = frame;
       assert.equal(batch.upload(q, opts(q)), N);
       const want = eligibleRows(q, texels, (k) => k);
-      assert.equal(batch.opaqueHost.visible, true, `byRow ${byRow} frame ${frame}`);
+      assert.equal(batch.opaqueHost.visible, true, `frame ${frame}`);
       assert.equal(batch.opaqueMesh.shader, batch._opInnerRowShader);
       assert.equal(batch.opaqueMesh.geometry.instanceCount, want.length);
       assert.equal(batch._opInnerRowShader.resources.uOpPoses, batch._buffers[batch._lastRing]);
       assert.equal(batch._opInnerRowShader.resources.uOpSlots, batch._slotBuffers[batch._lastRing]);
       assert.equal(batch._opInnerRowShader.resources.uOpRects, batch._opRectBuffer);
-      if (byRow) assert.equal(batch._opInnerRowShader.resources.uPoses, batch._poseSource);
+      assert.equal(batch._opInnerRowShader.resources.uPoses, batch._poseSource);
       assert.equal(batch.mesh.state, batch._depthState);
     }
   }

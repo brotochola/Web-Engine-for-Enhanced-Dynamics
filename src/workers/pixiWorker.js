@@ -74,7 +74,6 @@ import {
   GPU_FLAG_GBUF,
   GPU_FLAG_KEYED,
   GPU_FLAG_KEYED_DECLINED,
-  GPU_FLAG_KEYED_ROWS,
   GPU_FLAG_GBUF_STATICS,
   GPU_HDR_IXUP,
   GPU_HDR_IXUP_TEX,
@@ -502,8 +501,6 @@ class PixiRenderer extends AbstractWorker {
     this._queueWaitStepMs = NaN;
     this._queueWaitPeriodMs = NaN;
     this._queueWaitLastStart = NaN;
-    /** E-201: the entity batch's keyed frames drawn by queue row (init sets it true). */
-    this._keyedPosesByRow = false;
     /** N-138: pre-render's lists of the poses its sprites that have a mesh were drawn at, one per queue buffer. */
     this._meshPoseLists = [];
     /** Per entity, the frame whose sprite pose _meshQueuePose holds (x, y, rotC, rotS); the mesh fill takes it. */
@@ -1361,13 +1358,13 @@ class PixiRenderer extends AbstractWorker {
    * 'preRender'), its `count` instances uploaded as they are (InstancedSpriteBatch.commitKeyed): the batch takes the queue
    * frame and buffer its marks count from and the queue's poses for its rows.
    */
-  _commitPreRenderKeyed(batch, gpu, count, flags) {
+  _commitPreRenderKeyed(batch, gpu, count) {
     const q = this._entityUploadQ;
     this._bindRenderQueueTo(q, this.renderQueueCount[0]);
     batch.keyedFrame = this.lastReadFrame;
     batch.keyedBuffer = (this.lastReadFrame - 1) & 1;
     return batch.commitKeyed(q, gpu, count, gpu.header[GPU_HDR_IXUP] | 0, gpu.header[GPU_HDR_IXUP_TEX] | 0,
-      (flags & GPU_FLAG_KEYED_ROWS) !== 0, this.renderQueueMaxItems);
+      this.renderQueueMaxItems);
   }
 
   // ========================================
@@ -1470,7 +1467,7 @@ class PixiRenderer extends AbstractWorker {
         const batch = this.entitiesBatch;
         if (packedFlags & GPU_FLAG_KEYED) {
           // DX-ONEPATH step 1(c): a keyed frame pre-render packed: uploaded as it is (no pack here).
-          this.visibleEntityCount = this._commitPreRenderKeyed(batch, gpu, packedN, packedFlags);
+          this.visibleEntityCount = this._commitPreRenderKeyed(batch, gpu, packedN);
         } else if (packedFlags & GPU_FLAG_KEYED_DECLINED) {
           // DX-ONEPATH step 3: pre-render's keyed pack declined the frame: the frame before stays, an all-marked one asked.
           this.visibleEntityCount = batch.keyedFrameDeclined();
@@ -2264,8 +2261,8 @@ class PixiRenderer extends AbstractWorker {
 
   /**
    * DX-ONEPATH step 2: what makes a batch of `capacity` rows draw keyed against the entity batch's statics
-   * (InstancedSpriteBatch's keyShare): `batch`, its options (the owner's statics helper, its by-row form, the clip table
-   * and its clock), and `arena`, the batch's private memory for a keyed frame's streams. `keyBase`: the keyed table's slot
+   * (InstancedSpriteBatch's keyShare): `batch`, its options (the owner's statics helper, the clip table and its clock),
+   * and `arena`, the batch's private memory for a keyed frame's streams. `keyBase`: the keyed table's slot
    * of its first keyless row (the layout's, a custom layer's own range); `tail`: its keyless rows at the end of the
    * entities' range and its poses the entity batch's (the glows: the same queue). Null where the entity batch draws no
    * keyed frames.
@@ -2274,9 +2271,6 @@ class PixiRenderer extends AbstractWorker {
   keyedFollowerOptions(capacity, keyBase, tail = false) {
     const owner = this.entitiesBatch;
     if (!owner || !owner.keyed) return null;
-    // The glows read the entities' pose texture, and the lightGlows target's bounds read their rows by queue row: by queue
-    // row only.
-    if (tail && !owner.posesByRow) return null;
     const n = Math.max(1, capacity | 0);
     const poses = tail;
     const clips = this._animClipTable();
@@ -2284,7 +2278,6 @@ class PixiRenderer extends AbstractWorker {
       batch: {
         split: true,
         statics: owner._statics,
-        posesByRow: owner.posesByRow,
         animClips: clips.source,
         animClock: clips.clock,
         keyShare: {
@@ -2373,8 +2366,6 @@ class PixiRenderer extends AbstractWorker {
             }
           : this._gpuRecordTexture(),
       keyed,
-      // E-201: its keyed frames drawn by queue row (E-567: on WebGPU too).
-      posesByRow: this._keyedPosesByRow,
       pixelDepth,
       depthFaces: facesDepth,
       // E-496: each frame's window in the twin page, for every program of the batch that reads it.
@@ -2405,19 +2396,19 @@ class PixiRenderer extends AbstractWorker {
             depthPast: depth16 ? OPAQUE_INNER_DEPTH16_PAST : OPAQUE_INNER_DEPTH_PAST,
           }
           : this._gpuRecordTexture(),
-      // W30: room for its pose stream (4 floats a row), and an indexed frame's slot stream and statics rows; a keyed
+      // W30: room for its instance stream (SPLIT_POSE_FLOATS a row), and an indexed frame's slot stream and statics rows; a keyed
       // one's slot stream, updates (its statics are scattered on the GPU) and, E-191, the shadow stream of the sun's pass
       // over its instances (3 floats a row).
       arena: this._batchArena(maxItems * SPLIT_POSE_FLOATS
         + (keyed !== null
           ? maxItems * GPU_INDEXED_SLOT_FLOATS + Math.max(maxItems, keyed.updateRows | 0) * (GPU_KEYED_ROW_WORDS + 3)
           : indexed ? maxItems * GPU_INDEXED_SLOT_FLOATS + gpuIndexedStaticRows(maxItems) * GPU_INDEXED_STATIC_FLOATS : 0)
-        // E-201: a by-row keyed batch's pose texture data (four blocks).
-        + (keyed !== null && this._keyedPosesByRow ? poseBlockFloats(maxItems) * 4 : 0)
-        // DX-ONEPATH: a keyed batch's statics as the GPU holds them, staged for a dense rewrite (a row a key), and a by-row
-        // one's pose records' copy for the scatter.
+        // E-201: a keyed batch's pose texture data (four blocks).
+        + (keyed !== null ? poseBlockFloats(maxItems) * 4 : 0)
+        // DX-ONEPATH: a keyed batch's statics as the GPU holds them, staged for a dense rewrite (a row a key), and its pose
+        // records' copy for the scatter.
         + (keyed !== null ? (keyed.keyRows | 0) * GPU_INDEXED_STATIC_FLOATS : 0)
-        + (keyed !== null && this._keyedPosesByRow ? (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS : 0)),
+        + (keyed !== null ? (keyed.poseRecordCap | 0) * GPU_KEYED_POSE_RECORD_WORDS : 0)),
     });
     // N-472: the opaque pass pays by this GPU's costs.
     this.entitiesBatch.setOpaqueKept(opaqueFragmentsKept(this._gpuClass, this._gpuVendor));
@@ -4247,9 +4238,6 @@ UPDATE LIGHTING (NO ZOOM SCALING)
 
     // Read renderer-specific configuration
     const rendererConfig = this.config.renderer || {};
-    // E-201: the entity batch's keyed frames are drawn by queue row (tests set it false to exercise the pose-stream form).
-    this._keyedPosesByRow = true;
-
     this._ySortMode = rendererConfig.ySort;
     this._ySort = ySortEnabled(this._ySortMode);
     const preCfg = this.config.preRender || {};

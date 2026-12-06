@@ -86,7 +86,6 @@ async function initPixi(s) {
   px.renderQueueEnabled = true;
   px.renderQueueMaxItems = MAX;
   px._packGpuSpritesOn = 'pixi';
-  px._keyedPosesByRow = true;
   px._lightGlowAdd = false;
   px._ySort = false;
   px.pixiApp = { stage: { addChild() {}, sortChildren() {} }, renderer: null };
@@ -137,7 +136,7 @@ test('in a keyed scene each custom layer\'s batch draws keyed against the entiti
   const s = scene();
   const { px } = await initPixi(s);
   const owner = px.entitiesBatch;
-  assert.ok(owner.keyed && owner.posesByRow, 'the entities batch draws keyed by queue row');
+  assert.ok(owner.keyed, 'the entities batch draws keyed (by queue row)');
   const L = s.renderQueueMemory.layout;
   const emitLayers = L.emit.customLayers;
   assert.equal(emitLayers.length, 2);
@@ -149,7 +148,7 @@ test('in a keyed scene each custom layer\'s batch draws keyed against the entiti
     const cl = layerNamed(px, name);
     const at = emitLayers.find((c) => c.layerId === cl.layerId);
     assert.equal(s.customLayerRenderQueues[cl.layerId].keyBase, at.keyBase, `${name}: the layer's queues carry its key base`);
-    assert.ok(cl.batch.keyed && cl.batch.posesByRow, `${name}: keyed, by queue row`);
+    assert.ok(cl.batch.keyed, `${name}: keyed (by queue row)`);
     assert.equal(cl.batch._keyOwner, owner, `${name}: against the entities batch's statics`);
     assert.equal(cl.batch._keyedPack.keyBase, at.keyBase, `${name}: its keyless rows in its range`);
     assert.equal(cl.batch._rowShader.resources.uStatics, owner._staticsSource);

@@ -77,7 +77,7 @@ async function setup({ capacity = 64, webgpu = false } = {}) {
   const batch = new InstancedSpriteBatch({
     capacity: N, label: 'pieces', useWebGpu: webgpu,
     shaders: webgpu ? { sprite: readEngineShader('instancedSprite.wgsl') } : spriteGlslShaders(),
-    gpuPack: pack, split: true, data: rows, statics, keyed, posesByRow: true,
+    gpuPack: pack, split: true, data: rows, statics, keyed,
   });
   for (const x of [...batch._buffers, ...batch._slotBuffers]) x.update = () => {};
   if (webgpu) batch._staticsSource.update = () => {};

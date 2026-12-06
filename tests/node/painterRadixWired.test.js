@@ -23,7 +23,6 @@ import {
   computeGpuQueueBufferSize, GPU_FLAG_SORTED, GPU_HDR_FLAGS, GPU_HDR_GLOW, GPU_HDR_SPRITE, GPU_SPRITE_FLOATS,
   gpuQueueCaps, makePackContext,
 } from '../../src/render/gpuQueueLayout.js';
-import { INSTANCED_SPRITE_FLOATS, SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { spriteYSortKey } from '../../src/util/sortIndexByKey.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
@@ -142,7 +141,8 @@ function sameFrames(want, got, frames, label) {
     for (const [rows, order, stride] of [[got[f].spriteXY, got[f].spriteOrder, got[f].spriteStride], [got[f].glowXY, got[f].glowOrder, got[f].glowStride]]) {
       for (let k = 0; k < order.length; k++) {
         const slot = order[k];
-        if (rows[k * stride] !== fr.x[slot] || rows[k * stride + 1] !== fr.y[slot]) {
+        // Stride 0: a keyed batch's instances, each its queue row (DX-GPUANIM phase 6: row | layer << 24, no layer here).
+        if (stride === 0 ? rows[k] !== slot : rows[k * stride] !== fr.x[slot] || rows[k * stride + 1] !== fr.y[slot]) {
           assert.fail(`${label} frame ${f}: row ${k} is not slot ${slot}'s`);
         }
       }
@@ -574,18 +574,16 @@ async function pixiRun(px, frames) {
     px.updateSpritesFromRenderQueue();
     const nS = px.visibleEntityCount | 0;
     const nG = glowOrder.length;
-    // A split batch (E-82b) holds the rows as its pose stream (x, y first) and its static stream.
+    // The keyed batches (the entities', and the glows' against the entities' statics, DX-ONEPATH step 2) draw by queue
+    // row: each instance its row, in draw order.
     const batch = px.entitiesBatch;
-    const stride = batch.split ? SPLIT_POSE_FLOATS : INSTANCED_SPRITE_FLOATS;
-    // DX-ONEPATH step 2: the glow batch draws keyed against the entities' statics, its poses its rows' (x, y first) as
-    // the entities batch's are (this one draws by its pose stream: `_keyedPosesByRow` off here).
     const glow = px.entitiesGlowBatch;
-    const glowStride = glow.split ? SPLIT_POSE_FLOATS : INSTANCED_SPRITE_FLOATS;
+    assert.ok(batch.keyed && glow.keyed, 'keyed, by queue row');
     out.push({
-      spriteXY: Float32Array.from(batch.data.subarray(0, nS * stride)),
-      spriteStride: stride,
-      glowXY: Float32Array.from(glow.data.subarray(0, nG * glowStride)),
-      glowStride,
+      spriteXY: Uint32Array.from(batch.dataU32.subarray(0, nS)),
+      spriteStride: 0,
+      glowXY: Uint32Array.from(glow.dataU32.subarray(0, nG)),
+      glowStride: 0,
       spriteOrder,
       glowOrder,
     });

@@ -206,7 +206,7 @@ async function keyedBatch(extra = {}, label = 'e448-keyed') {
   const textures = recordTextures();
   const batch = new InstancedSpriteBatch({
     capacity: K, label, useWebGpu: false, shaders, gpuPack: pack, split: true, data: rows, statics: textures,
-    keyed, posesByRow: true, opaquePass: textures, depthTest: false, depthMask: false, ...extra,
+    keyed, opaquePass: textures, depthTest: false, depthMask: false, ...extra,
   });
   for (const x of [...batch._buffers, ...batch._slotBuffers, ...(batch._opKeyedBuffers ?? [])]) x.update = () => {};
   return { q, batch, textures, K };
@@ -227,7 +227,7 @@ test('the opaque pass stays off where it cannot draw the same picture', async ()
 
 test('a keyed batch draws its frames by queue row with the opaque pass, at the painter depth of each draw slot', async () => {
   const { q, batch, textures, K } = await keyedBatch();
-  assert.ok(batch.keyed && batch.posesByRow && batch.opaqueOn && batch._opRowShader !== null);
+  assert.ok(batch.keyed && batch.opaqueOn && batch._opRowShader !== null);
   // The by-row program at the painter's depth of its draw slot, the opaque twin at the slot each row carries.
   assert.match(batch._rowShader.glProgram.vertex, /aInstDepth = 1\.0 - \(float\(gl_InstanceID\) \+ 1\.0\) \* uOpDepth;/);
   assert.match(batch._opRowShader.glProgram.vertex, /aInstDepth = 1\.0 - \(aInstPainter \+ 1\.0\) \* uOpDepth;/);
