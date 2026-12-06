@@ -15897,7 +15897,7 @@
     {
       "id": "N-187",
       "title": "A frame whose GPU queue count differs from the rows pre-render collected sends no G-buffer words: Pixi zeroes them, so every sprite is lit without its id and flags that frame (its own map shadow, its glow, its self-shadow); with Adobe animations every frame differs",
-      "status": "open",
+      "status": "kept-hygiene",
       "statusText": "Read again 2026-11-21: deferred while Adobe Animate stays out (the owner, 2026-10-29; E-145). Only scenes with Adobe characters and light3d's G-buffer lose the words, and today that is the Adobe demo alone. The queue's key column cannot carry a piece's root entity: Pixi's keyed pack takes a key as the row's slot identity (gpuPack.c), and pieces must stay unkeyed (adobe_root writes KEY_NONE).; left for the end of the backlog (owner, 2026-11-23, R-1890)",
       "date": "2026-11-15",
       "area": "render",
@@ -15911,9 +15911,9 @@
         "stale gbuf words"
       ],
       "records": [
-        "R-1890"
-      ],
-      "rank": 4
+        "R-1890",
+        "R-2264"
+      ]
     },
     {
       "id": "N-188",
@@ -27166,21 +27166,22 @@
       ]
     },
     {
-      "records": [],
+      "records": [
+        "R-2266"
+      ],
       "refs": [],
       "result": "",
       "date": "2026-11-29",
       "id": "N-479",
       "title": "ParticleEmitter skips the tween columns for sparks without a tween (14 of about 50 stores a spark); ParticleComponent's tween columns hold meaning only for tweened particles",
-      "status": "open",
+      "status": "kept-kernel",
       "kind": "speed",
       "area": "particle",
       "statusText": "Approved by the owner 2026-11-29: from E-589 (R-2190)",
       "next": "Etapa 1 (now, owner OK R-2196): ParticleEmitter skips tween columns for untweened sparks; document ParticleComponent tween columns meaning; verify kernel/scene/tests.",
       "aliases": [
         "untweened sparks tween columns"
-      ],
-      "rank": 3
+      ]
     },
     {
       "id": "N-480",
@@ -27209,7 +27210,7 @@
       "id": "N-481",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-11-30",
       "title": "With a nearest atlas and the light at a share of the canvas, the floor pixel along one side of a sprite takes the sprite's light: a one-pixel lit line (spriteEdgeLightScene ?nearest=1: 225 floor pixels brighter than the floor round them, by 45 levels; 65, by 16, with the light at the canvas's size)",
       "aliases": [
@@ -27217,7 +27218,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2201"
+        "R-2201",
+        "R-2269"
       ],
       "statusText": "Found 2026-11-30 while trying N-480's first option (a nearest atlas). The G-buffer at the light's size samples the nearest atlas at a canvas pixel boundary and covers one canvas px more on one side, so that floor pixel's four light texels are all the entity's and lightEdges' fallback (none of its kind: all four) gives it the entity's light. Predator's default atlas is linear: it does not show there.",
       "next": "lightEdges' fallback for a floor pixel with no floor texel among its four: read the next ring for the floor's texels, or take the darker of the four (N-480's rule)."
@@ -27483,7 +27485,7 @@
     {
       "id": "DX-TWEENEND",
       "title": "A tween's end as an entity hook: onTweenEnd(slot) with an instance, static onTweenEnd(i, slot) without, on the entity's logic worker when one of its tweens ends; Tween.to's onComplete option (a static messages name) goes",
-      "status": "open",
+      "status": "kept-hygiene",
       "statusText": "filed 2026-12-06 by the owner, standalone, with his API (`onTweenEnd(slot) { this.despawn(); }`, `static onTweenEnd(i, slot) { ... }`) after he called `{ onComplete: FADED }` a horrible API; nothing built. Do it before DX-MESSAGES or inside its MSG-5 (DX-MESSAGES removes static messages, the names onComplete needs). An API change whose shape he gave; his OK on the branch before merging",
       "date": "2026-12-06",
       "area": "core",
@@ -27497,13 +27499,15 @@
         "tween onComplete",
         "onComplete"
       ],
-      "records": []
+      "records": [
+        "R-2267"
+      ]
     },
     {
       "id": "N-484",
       "kind": "bug",
       "area": "core",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-06",
       "title": "The entity message inbox, the Box2D command ring and the spawn command ring count WRITE and READ in Int32 and index with `write % cap`: after 2^31 pushes in one scene the counter turns negative, and the ring throws (a negative index) or stalls (a slot's seq never equals read + 1)",
       "aliases": [
@@ -27513,7 +27517,9 @@
         "write % cap"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2268"
+      ],
       "result": "",
       "statusText": "Found 2026-12-06 by a second agent reviewing DX-MESSAGES (MSG-2's variable-length ring), checked in the code, not reproduced. messageRing.js, box2dCommandRingImpl.js and spawnCommandRing.js claim with compareExchange(WRITE, write, write + 1): past 2^31 - 1 the stored value wraps to -2^31, `write % cap` goes negative and `write - read >= cap` stops seeing a full ring. The Box2D and spawn rings reset their counters only when a scene binds them; the message inbox never. How soon it arrives depends on the pushes per frame: 10 000 Box2D commands a frame at 60 fps get there in about an hour, a few hundred a frame in days. Not seen in any run so far.",
       "next": "First the rate: read each ring's WRITE at the end of a Predator run and of the busiest physics scene, to say how long a session must last. Then, if it is within reach: `(write - read) | 0` for fullness, `pos & mask` on a power-of-two capacity (as DX-MESSAGES' MSG-2 does for its new ring), seq compared with `| 0`; a test that starts the counters near 2^31 and pushes past it. A fix off the hot path in shape, but the push is hot: the Box2D and spawn kernels confirm no change in speed."
@@ -27568,7 +27574,7 @@
       "id": "N-487",
       "kind": "feature",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-06",
       "title": "Piece roots (.lpc and Adobe characters) take nothing from their own ShadowCaster way: `cast: 'heightMap'` casts the same card shadow as the default (the columns program has no piece placement, piece rows are left out of the keyed column rows and the statics copy marks their slot as none), and the caster-way reads skip a row with ANIM_PIECE by design (a piece casts its sheet's way, as the CPU's expanded rows did), so a per-entity code, frame or radius does not reach them either",
       "aliases": [
@@ -27579,7 +27585,8 @@
       ],
       "refs": [],
       "records": [
-        "R-2263"
+        "R-2263",
+        "R-2271"
       ],
       "result": "",
       "statusText": "Approved by the owner 2026-12-06 evening, option 2 (R-2263). Before: Found 2026-12-06 by the N-486 agent while checking why lpcDeathScene ?cast=heightMap drew the same shadow as the default: a piece root's caster rows are always cards (PIECE_SUN_GLSL, lampPieceGlsl); CASTER_WAY_GLSL/WGSL skip a row with ANIM_PIECE (a piece casts its sheet's way), compactKeyedColumnRows drops piece rows and instancedSpriteBatch._mirrorKeyedStatics sets a piece root's column slot to 0. Not a plain bug: a heightMap cast for pieces was never built (each layer would need its own column placement). Open with the owner: what heightMap means for a character made of layers, and which per-entity ShadowCaster setters should reach piece roots.",
@@ -27712,7 +27719,7 @@
       "id": "N-501",
       "kind": "refactor",
       "area": "pre-render",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-06",
       "title": "The pose stash's root frames: the collect still writes poses into the stash on a frame with a piece root, though a root is one queue row since the CPU piece expansion went (the queue's own columns would do)",
       "aliases": [
@@ -27720,7 +27727,9 @@
         "stash root frames"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2265"
+      ],
       "result": "",
       "statusText": "Left by DX-ONEPATH's part 2's tail (R-2235) and 4b's leftovers as optional, not started. Filed as its own row when DX-ONEPATH closed.",
       "next": "A cleanup off the hot path: drop the stash writes on root frames and read the root rows from the queue columns; suites, lpcCrowd ?lit=1 and adobePieceCapture ?lit=1 captures against main (0 px)."
@@ -27766,7 +27775,7 @@
       "id": "N-504",
       "kind": "bug",
       "area": "render",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-06",
       "title": "sunStreetScene differs from itself between two captures (482 404 to 547 235 px; 3 231 to 46 046 with ?paused=1&carSpeed=0), so it cannot serve as a capture gate: something in a paused scene is not deterministic",
       "aliases": [
@@ -27775,7 +27784,9 @@
         "paused scene differs"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2270"
+      ],
       "result": "",
       "statusText": "Found 2026-12-06 in DX-ONEPATH's decision 1 (the cars' 48- and 50-direction tables in the sun could not be compared before and after). Filed as its own row when DX-ONEPATH closed.",
       "next": "Two captures of ?paused=1&carSpeed=0 on one tree, diff the pictures and the sun map: what moves (cars spawned at random, the animation clock, lights, the sun map itself)? Make the paused scene deterministic or give it a seed knob."
@@ -48716,6 +48727,114 @@
       "title": "The owner's answer: option 2, piece roots honour no-shadow per light, opacity, heightScale and baseRadius; setHeightMap, setSprite frame and orient fixed error at the call",
       "verdict": "note",
       "text": "N-487 (piece roots take nothing from their own ShadowCaster way): the owner's answer, 2026-12-06 evening, option 2 of the\nones put to him that night.\n\nPiece roots (.lpc and Adobe characters) honour, from their ShadowCaster:\n- no shadow per light: clear(), sun.clear(), lamps.clear() (the kind none, carried in the way record's code);\n- opacity (how much light the character takes out, in the sun's and the lamps' maps);\n- setSprite({ heightScale }) (the shadow's height, times);\n- baseRadius (the base its shadow stands on; less needed since N-486's groundY).\n\nAnd an error at the call, not a silent card, for what a character of layers cannot do yet: setHeightMap() (no layer carries\nheights or a column placement), setSprite({ frame }) and setSprite({ orient: 'fixed' }). Not a load error: these setters\nrun in onSpawned.\n\nHow (the plan given to him): the piece branches of the sun's and the lamps' programs (PIECE_SUN_GLSL/WGSL,\nlampPieceGlsl/Wgsl) read the row's way record as the sprite rows do (CASTER_WAY_GLSL skips it today for ANIM_PIECE rows):\nnone collapses the layer, opacity goes to the map's alpha, the radius and the height where a sprite's go; the own frame and\norient are not applied. Check that the caster scan writes records for piece roots. Measure the shadow maps' GPU pass on\nlpcCrowd ?lit=1 (gpuPassAbab, both GPUs); captures against the base; a guide table of what works on characters;\nNEXT_RELEASE.md. After DX-ONEPATH's second merge (the owner's order: the small rows after DX-ONEPATH is done)."
+    },
+    {
+      "id": "R-2264",
+      "date": "2026-12-06",
+      "time": "20:08",
+      "timeFrom": "recorded",
+      "title": "Pre-render's unkeyed G-buffer key path removed: every scene with sprites keys its frames since DX-ONEPATH",
+      "verdict": "kept-hygiene",
+      "text": "N-187 (pre-render's unkeyed G-buffer key path): removed in fb1e6d70 on small/2026-12-06, the owner's call in the triage of\n2026-12-06 (R-2261). Since DX-ONEPATH every scene with SpriteRenderer and a renderer keys its frames\n(keyedSpritesEnabled: config.renderer always exists after _applyConfigDefaults, packGpuSprites is always 'pixi' or\n'preRender'), so the keyed emit writes the key column Pixi's _commitPixiGbuf reads; `_writeGbufKeys` ran only on\n`!this._keyedFrames`, which no scene reaches. The bug this row was filed for (G-buffer words dropped when Adobe roots\nexpanded into more rows than collected) went with the CPU piece expansion (DX-ONEPATH: a root is one row or none).\n20 lines out of preRenderWorker.js. No speed claim, no sitting. Tests: node 4 015 / 0.",
+      "commits": [
+        "fb1e6d70"
+      ]
+    },
+    {
+      "id": "R-2265",
+      "date": "2026-12-06",
+      "time": "20:08",
+      "timeFrom": "recorded",
+      "title": "The pose stash removed: the collect writes every frame's poses into the queue's own columns, piece roots or not",
+      "verdict": "kept-hygiene",
+      "text": "N-501 (the pose stash's root frames): the stash is gone (2e5ea0a2 on small/2026-12-06). The collect writes every frame's\nposes into the queue's own x, y, rotC, rotS columns, piece roots or not. Why it holds: since DX-ONEPATH a root is one queue\nrow or none (adobe_root returns w or w + 1), so the emit writes queue row w from collector row i with w <= i, and\nsprite_row, deco_row and adobe_root read row i's pose into locals before writing row w; a later row writes only rows below\nits own. No JS reads the foreign rows. The persist check never hits on a frame with a root, so `_collectSame` being true\nthere changes nothing. Removed: `_renderablePx/Py/RotC/RotS`, the four emitStash regions of the render-queue memory (16\nbytes a queue row in scenes with Adobe or .lpc characters) and their layout keys.\n\nChecks: a new test runs held-roots frames (every root held, the rows after each move up) with the poses in queue A's own\ncolumns, kernel against the JS emit, Y-sorted and not; the Adobe emit microbench's checksum equals main's (4291986076,\n10 000 roots, 45/45 kernel frames); lpcCrowd ?lit=1 and adobePieceCapture ?lit=1 against main: 0 of 921 600 px, the\nsun's and the lamps' maps 0 texels (WebGL, the installed Chrome on the GTX 1650). Tests: node 4 016 / 0, demos 156 / 0.\nLeft: the emit kernel still takes a stash pointer and keeps its copying variants (rows_in_place with inq 0, persist's\ncopy); production always passes the queue's columns now, so those copies run only in tests. Not worth a wasm rebuild on\nits own; fold into the next change of preRenderEmit.c. No speed claim (a copy of 4 floats a row on frames with roots).",
+      "commits": [
+        "2e5ea0a2"
+      ]
+    },
+    {
+      "id": "R-2266",
+      "date": "2026-12-06",
+      "time": "20:22",
+      "timeFrom": "recorded",
+      "title": "ParticleEmitter skips the 14 tween columns of a spark with no tween and no spin: kernel +7 to +10 % (shot, chips, blood)",
+      "verdict": "kept-kernel",
+      "text": "N-479 (ParticleEmitter writes the tween columns of untweened sparks): kept, b749c806 on small/2026-12-06 (tool 06729216).\nThe integrator (particleIntegrate.c, every variant) reads the from/to pairs, angularVelFrom/To, easeId and easeIds only\nunder tweenMask or hasAngularVel; writeBatch now holds the drawn values in locals and writes those 14 columns in one\nblock when the emit is tweened or spins (one loop-invariant test a particle). ParticleComponent and types/weed.d.ts say\nthe columns hold meaning only for a tweened or spinning particle (the owner's call, R-2196). Every preset of Predator's\nfirefight (muzzle sprites, shot sparks, wall chips, blood) is untweened.\n\nKernel: particleShotMicrobench, Node, preset form, 20 alternating rounds against 06729216 (a worktree), the machine quiet\nbefore and after (no suite, bench or capture running): shot 208 356 -> 222 664 ops/s (+6.9 %, 333/400 round pairs won),\nchips 510 532 -> 560 984 (+9.9 %, 293/400), blood 619 628 -> 661 767 (+6.8 %, 311/400). Medians clear; the rounds won\n(73-83 %) sit under the 90 % bar of a kernel verdict (Node's process-to-process spread here is about 10 %). Two earlier\nruns beside an agent's full suite read +4 to +21 % at half the ops/s and are not counted. The checksum counts the tween\ncolumns of tweened particles only (06729216): equal on both sides. No scene sitting: writeBatch is about 11 % of\nPredator's logic since E-589, so the expected gain (under 1 % of logic) is below what a sitting sees, and the owner had\napproved the change.\nTests: parity against the pre-E-538 emit and the trig test skip the tween columns of untweened particles; a new test\nproves an untweened emit leaves them and a tweened or spinning one writes all of them. Node 4 017 / 0, demos 156 / 0.",
+      "commits": [
+        "06729216",
+        "b749c806"
+      ]
+    },
+    {
+      "id": "R-2267",
+      "date": "2026-12-06",
+      "time": "20:34",
+      "timeFrom": "recorded",
+      "title": "DX-TWEENEND built: onTweenEnd(slot) and static onTweenEnd(i, slot); Tween.to's onComplete removed",
+      "verdict": "kept",
+      "text": "**DX-TWEENEND built (an agent, 2026-12-06): a tween's end is an entity hook, onTweenEnd(slot) and static onTweenEnd(i, slot); Tween.to's onComplete is gone.**\nBranch small/tweenend (worktree weed-par-tweenend), 3 commits on 44ed20aa:\n- 176eb9a7: the hook. entityHooks.js row (gate null, presenceReadOnce; syncEntityHooks wrote weed.d.ts and the guide's\n  hook table), GameObject's empty method. tween.js: FLAG_REPORT_END (flags bit 1) marks the one slot of a Tween.to that\n  reports (the xy slot of an xy + paint pair, the paint one if xy found no slot; never zoom); Tween.endHookByType (one\n  byte per entity type, filled by each logic worker in createGameObjectInstances) is read only at the end, so a type\n  without the hook sends nothing. messageRing.js: MESSAGE_ID_TWEEN_END = 0xffff, a name id reserved for the engine\n  record; Messages.sendTweenEnd pushes it on the entity's inbox (pinned worker, else index % workers); Messages.bind\n  refuses 65 535+ names. logicWorker._onMessageEvent hands it to _onTweenEnd (static form, else the instance). Scene:\n  _anyMessageListener -> _needsMessageInboxes, set by onMessage or onTweenEnd, so the inboxes exist without onMessage.\n- 23425e4f: the guide. Coin Rush's coin despawns in onTweenEnd(slot) (only the fade can end; the pulse repeats until\n  cancelled); 'gone' left static messages; FIRST_GAME.md, bible's tween options, COMING_FROM.md;\n  firstGameGuide.test.js checks static messages holds exactly the names sent.\n- 1217fd69: onComplete removed: the option, withoutDone, the doneMsg column, Messages.sendId, its save field (TWEENS2 layout\n  3, 4 bytes a record less; a layout 2 section reads as no tweens, with the old warning), TweenOptions.onComplete.\n\nWhy: the owner called `{ onComplete: FADED }` a horrible API; an end is an event of the entity, so it is a hook like\nonAnimationEnd, with the static form and no message name to declare.\n\nWhen it runs: before the ticks on the entity's logic worker, the frame the tween ended when that worker ticked the slot\n(Tween.tick runs before the drain), else that frame or the next (the row said \"the frame after\"). Not after Tween.cancel\nor a despawn (their free wins the CAS and reports nothing); an end found just before a despawn is dropped at delivery by\nthe spawn generation. Tween.to with ms 0 and no delay applies at once, returns -1 and calls nothing.\n\nTests: tweenEndHook.test.js (4, real logic worker through workerHarness): once on the entity's worker after repeat +\nyoyo and after a delay, found by the worker that does not run it; method and static forms (static makes no instance);\nnone after cancel, despawn, or for a type without the hook; a despawn drops an undelivered end; one call for an xy +\npaint pair with the returned slot; none for toZoom; in update(), after Tween.tick and before the ticks. test:node\n4019 pass / 0 fail and test:demos 156 / 0 before each commit, check:types clean. No speed claim, no sitting. test:bundle and\ntest:node:bundle not run (they need the bundles rebuilt: the merge's step).\n\nMerged into small/2026-12-06 as fa2e067b (suites on the merge: test:node 4021/0, test:demos 156/0, check:types clean).",
+      "commits": [
+        "176eb9a7",
+        "23425e4f",
+        "1217fd69",
+        "fa2e067b"
+      ]
+    },
+    {
+      "id": "R-2268",
+      "date": "2026-12-06",
+      "time": "20:44",
+      "timeFrom": "recorded",
+      "title": "Rings with Int32 counts survive the wrap past 2^31: power-of-two capacities, count & (cap - 1), comparisons through | 0",
+      "verdict": "kept",
+      "text": "**kept-hygiene: the seven rings with Int32 counts survive the wrap past 2^31 (power-of-two capacities, count & (cap - 1), comparisons through | 0).**\n\nRate first (ringRateProbe.mjs, 1eef54bd; 10 s skip, 20 s window): Predator crowd=2.5 moves the Box2D command ring\n9 069 claims a second (65.8 hours to 2^31) and the contact ring 4 241 events a second (140.6 hours); the spawn ring,\nthe hit and joint-break rings and the inboxes are far slower there. CmdSamePoseStressScene: 0 commands (the\nsame-pose filter); ContactDrainStressScene: 5.8 contacts a second. So a busy scene left running about three days stops\napplying Box2D commands, and about six days in the physics worker throws on its first contact event.\n\nWhat broke at the wrap: the Box2D command ring, the spawn command ring, the entity message inboxes and the decal stamp\nring (multi-producer, sequence slots) and the Box2D contact, hit and joint-break rings (one producer, a cursor per\nreader) indexed the slot with count % cap and compared counts as doubles. Past 2^31 - 1 the count goes negative: %\ngave a negative slot (Atomics.load or store there throws RangeError), a full check (write - read >= cap) never fired,\nand a drain compared the slot's sequence (stored Int32, -2^31) with read + 1 (2^31) and stopped for good.\nlistUpdateRing and navRequestRing already did it right (the model); weedjsPost's bornRingMark already compared with | 0.\nsoundManager's level ring was left: its reader recovers when write falls below read, and it moves about 375 a second\n(66 days).\n\nFix: every capacity rounds up to the next power of two (defaults already were: 4096 commands, 65536 contacts, 8192\nhits, 1024 joint breaks, 1024 stamps; the spawn ring's is the entity pool, 12 400 -> 16 384 slots, 32 bytes each), so\ncount & (cap - 1) keeps the slot order across the wrap; full and overrun checks use ((write - read) | 0), drains compare\nsequences with ((read + 1) | 0) and an event reader advances read = (read + 1) | 0 while ((write - read) | 0) > 0.\ntypes/weed.d.ts says physics.commandRingCapacity and contactRingCapacity round up.\n\nTests: tests/node/ringCounterWrap.test.js (8) starts each ring a few records short of 2^31 and runs laps across it:\norder, the full check (multi-producer) and a reader's overrun a lap and one behind (event rings) hold, and the cursor\nstays an Int32; 0 of 8 pass on the old ring code. The existing ring tests unchanged (64 pass).\n\nSpeed: % became & and two | 0, so no sitting in a scene. spawnCommandRingMicrobench (push, drain and merge of 2 048\nspawns; 4 + 4 processes alternating, main from weed-merge-main at 44ed20aa against f0309609, quiet machine,\nSITTING.lock): ring rounds a second main 3347 3768 3030 3262 (median of the middle two 3 304), branch 3693 3696 2703\n3258 (3 475): not slower (+5 %, inside the spread). Suites before the commit: test:node 4029 / 0, test:demos 156 / 0,\ncheck:types clean. Commit f0309609 (with the tool 1eef54bd before it).",
+      "commits": [
+        "1eef54bd",
+        "f0309609"
+      ]
+    },
+    {
+      "id": "R-2269",
+      "date": "2026-12-06",
+      "time": "20:53",
+      "timeFrom": "recorded",
+      "title": "Light's edges: a floor pixel with no floor texel among its four takes the floor's of the 4 x 4 round it",
+      "verdict": "kept",
+      "text": "**kept-hygiene.** With a nearest atlas and the light at a share of the canvas, a sprite's G-buffer covers one canvas pixel more than the canvas does on one side, so the four light texels round the floor pixel beside it were all the entity's and lightEdges.js's fallback (none of its kind: all four) gave it the entity's light: a one-pixel lit line. Read back from the light target (spriteEdgeLightScene ?nearest=1, WebGL): 172 of the 212 bright floor pixels were that case, and every one of the 172 had floor texels in the next ring. Fixed in 4e642a26: the floor halves' fallback (light, unshaded, dual-source twin; GLSL and WGSL) takes the floor's texels of the 4 x 4 block round the pixel, weighed by a tent twice as wide as the bilinear one (the four counted too, for a floor texel of bilinear weight 0); none there, all four as before. The entities' halves are unchanged.\n\nspriteEdgeLightCheck (installed Chrome, GTX 1650), floor pixels beside a sprite brighter than the floor round them by > 8: ?nearest=1 (light 0.5) 212 (mean +47.5) -> 40 (+12.0), WebGL and WebGPU alike; ?nearest=1&lightRes=0.25 223 (+29.4) -> 5 (+9.1). The 40 left are not the fallback (in the read-back their four hold floor texels: another cause, not looked into; mean +12, near the threshold). The linear atlas (the default) does not get worse: edge pixels brighter than the ideal 11 -> 10 at 0.5 (both backends), 27 (+33.6) -> 3 (+8.6) at 0.25; by day (16 h, lamp off) 306 -> 303 brighter, 809 -> 810 darker; grass=400 the same but the outline ring darker 2146 -> 2159. Tried: the darker of the four (N-480's rule): ?nearest=1 212 -> 211, the four are all the lit entity's.\n\nPictures against main (compareCaptures --vs main, A/A 0 px where checked): spriteEdgeLight ?nearest=1 504 px on the GTX 1650 (WebGL and WebGPU), 483 on the Radeon (both), max 196: the line gone (338 darker, 14 brighter); spriteEdgeLight linear 4 px (max 55, darker); light3dCompare still all=1 22 h (light 0.25) 5 275 px WebGL, 5 261 WebGPU (A/A 0): the floor seen through gaps in tree canopies and between people takes the floor's light (2 445 darker, mean 7.5, up to 70; 631 brighter, up to 37); dxCapture propWalls lightRes=0.5 22 h 0 px both backends.\n\nGPU cost not measured: 12 texel reads more, only in the floor halves' fallback (floor pixels whose four texels are all an entity's: beside sprites, in their gaps). gpuPassAbab has no pass for the light's edges (gpuPass/passes.js); glFrameRecorder --gpu-draws on Predator ?light3d=1&hour=22 (and &atlas=nearest), main against the branch, reading the weed-light-edges-lightFloor draw, and webgpuFrameRecorder --gpu-draws with backend=webgpu.\n\n\nMerged into small/2026-12-06 (N-481/N-504 as dd8f5b5c, N-487 as 248d3fd9; suites on each merge green: test:node 4030 and 4034 / 0, test:demos 156 / 0, check:types clean). Whole branch against main (compareCaptures --vs main~0, a worktree of its own, GTX 1650): spriteEdgeLight ?nearest=1 WebGL 504 px (as above); dxCapture propWalls lightRes=0.5 22 h WebGL 0 px; lpcCrowd ?lit=1 WebGL 0 px, sun and lamp maps 0 texels; adobePieceCapture ?lit=1 WebGPU 0 px, both maps 0 texels.",
+      "commits": [
+        "4e642a26",
+        "dd8f5b5c"
+      ]
+    },
+    {
+      "id": "R-2270",
+      "date": "2026-12-06",
+      "time": "20:53",
+      "timeFrom": "recorded",
+      "title": "sunStreetScene ?still=1: two captures compare byte for byte (the demo's own motion, not the engine)",
+      "verdict": "kept",
+      "text": "**kept-hygiene.** Not the engine: the demo's own motion. Two captures of sunStreetScene ?paused=1&carSpeed=0 on one tree (compareCaptures without --vs, installed Chrome, GTX 1650, WebGL, 16:30): 54 285 px differ (max 225), the sun's map 58 texels (max 255, in the walkers' band). The differing pixels, in clusters: the three clouds, which drift every frame (18 995 + 16 877 + 13 207 px); the eight walkers, who walk and step every frame, and their sun shadows (about 4 200 px; the sun map's 58 texels are their silhouettes); the flag, which waves by the accumulated time (under the middle cloud's cluster); and the panel's live readout (renderer / pre-render / logic ms, about 320 px: the capture is a page screenshot of the canvas's box, so the DOM panel over the canvas is in it). ?paused=1 stops only the clock, and ?carSpeed=0 only the cars.\n\nFixed with a scene knob in 2c782747 (the cars, the clock, the sun and the lamps were already still): ?still=1 stops the clock and the cars, holds the walkers on their walk's first frame (setAnimationSpeed(0)) and in place, the clouds, and the flag on its first wave, and hides the panel (H shows it). Two captures with ?still=1: 0 px, the sun's map 0 texels (16:30, WebGL and WebGPU), 0 px and the lamps' map 0 texels (22 h, WebGL and WebGPU), all on the GTX 1650; 0 px with both maps at 19 h on the Radeon (Playwright's Chromium). compareCaptures --vs takes only src/ from the base, so ?still=1 serves against main too.\n\nThe capture gate: `MSYS_NO_PATHCONV=1 node tests/bench/compareCaptures.mjs --vs main --scene /demos/sunStreetScene/sunStreetScene.js --scene-export SunStreetScene --query still=1 [--query hour=22] [--query backend=webgpu] --sun-map --lamp-map`.\n\nNo NEXT_RELEASE.md entry (a demo's test knob).\n\nMerged into small/2026-12-06 as dd8f5b5c (test:node 4030 / 0, test:demos 156 / 0).",
+      "commits": [
+        "2c782747",
+        "dd8f5b5c"
+      ]
+    },
+    {
+      "id": "R-2271",
+      "date": "2026-12-06",
+      "time": "20:53",
+      "timeFrom": "recorded",
+      "title": "Characters' ShadowCaster (option 2): kinds, opacity and baseRadius reach the layers; setHeightMap, setSprite({ frame }) and orient 'fixed' throw",
+      "verdict": "kept",
+      "text": "Option 2 (R-2263), branch `small/n487` (worktree D:/xampp/htdocs/weed-par-n487, from main 44ed20aa).\n\nWhat changed: the sun's and the lamps' piece programs (spriteIndexed.js CASTER_WAY_GLSL/WGSL, PIECE_SUN_GLSL/WGSL;\nlampShadowMap.js lampPieceGlsl/Wgsl) now read a piece root's way record as a sprite row does: the DX-CASTER code (sun and\nlamp kinds collapse the layer, opacity to the maps' opacity channel) and the base (the card's foot moves baseRadius toward\neach light; a grounded layer, N-489, by baseRadius x (1 - lean^4)). A frame of its own and orient stay sprite-only. The\nCPU side was already right: caster_ways_rows writes a piece root's record by key, the same record a sprite gets\n(new kernel test in casterWays.test.js). heightScale and clear() already worked. ShadowCaster now throws at the call on a\ncharacter of layers (class with LpcAnimComponent or AdobeAnimComponent) for setHeightMap(), setSprite({ frame }) and\nsetSprite({ orient: 'fixed' }), every form (component, sun., lamps., statics by index), before writing anything.\npreRenderWorker.js not touched.\n\nCaptures, compareCaptures --vs main --sun-map --lamp-map, GTX 1650 (installed Chrome) and Radeon iGPU (Playwright's\nChromium), WebGL and WebGPU:\n\n| Scene | GPU / backend | No way of its own (px; sun / lamp texels) | ?casterWays=1 vs main (px; sun / lamp texels) |\n| --- | --- | --- | --- |\n| lpcCrowd ?lit=1 | GTX 1650 WebGL | 0 of 921600; 0 / 0 | 278894; 45022 / 4756 |\n| lpcCrowd ?lit=1 | GTX 1650 WebGPU | 0; 0 / 0 | 283066; 45022 / 5011 |\n| lpcCrowd ?lit=1 | Radeon WebGL | 0; 0 / 0 | 278215; 45027 / 4736 |\n| lpcCrowd ?lit=1 | Radeon WebGPU | 0; 0 / 0 | 282401; 45027 / 5008 |\n| adobePieceCapture ?lit=1 | GTX 1650 WebGL | 0; 0 / 0 | 201102; 149045 / 32857 |\n| adobePieceCapture ?lit=1 | GTX 1650 WebGPU | 0; 0 / 0 | 200823; 149169 / 32776 |\n| adobePieceCapture ?lit=1 | Radeon WebGL | 0; 0 / 0 | 200052; 149047 / 32844 |\n| adobePieceCapture ?lit=1 | Radeon WebGPU | 0; 0 / 0 | 199743; 149168 / 32769 |\n\nKnob off vs on, this branch alone (GTX 1650 WebGL; shows heightScale 1.8 too): lpcCrowd 382826 px, sun 65008, lamps 7421\ntexels; adobePieceCapture 318949 px, sun 215341, lamps 44328. Looked at: sun.clear() characters lose the sun's shadow,\nlamps.clear() ones the lamps', opacity 0.4 ones are paler (map opacity channel gray), baseRadius 10 ones start 10 px\ntoward each light, heightScale 1.8 ones are longer. Suites: test:node 4019 pass / 0 fail on the full change (each commit\ngreen on its own tree: 4015, 4016, 4017, 4019, 4019); test:demos 156 pass / 0 fail. Commits 0b75e2cd (knob), b031763f\n(kernel test), 9d3fb09d (shaders), 0c82b807 (setter errors), 0e1cbb07 (guide). No timing measured: the GPU cost is one\ntexel fetch per piece-row vertex (sprite rows already pay it) and a multiply-add; gpuPassBench cannot see it (its sunMap\nand lampMap passes build the classic programs, without the keyed piece branch), a frame recorder on lpcCrowd can.\n\nVerdict: keep. Why: a character's ShadowCaster now does what a sprite's does where a card can (clear per light, opacity,\nbaseRadius, heightScale) and throws where it cannot, with every scene that sets no way drawing the same, pixel for pixel,\non both GPUs and both backends.\n\nCaveat found on the way: parallel agents whose trees sit on the same main commit share `../weed-ab/main-<sha>` in\ncompareCaptures --vs main (revWorktree overlays each caller's non-src files on it), so a concurrent run can serve another\ntree's scenes on side A: one of my runs got side A without the knob (rerun with `--vs main~0`, a worktree name of its own).\n\nMerged into small/2026-12-06 (N-481/N-504 as dd8f5b5c, N-487 as 248d3fd9; suites on each merge green: test:node 4030 and 4034 / 0, test:demos 156 / 0, check:types clean). Whole branch against main (compareCaptures --vs main~0, a worktree of its own, GTX 1650): spriteEdgeLight ?nearest=1 WebGL 504 px (as above); dxCapture propWalls lightRes=0.5 22 h WebGL 0 px; lpcCrowd ?lit=1 WebGL 0 px, sun and lamp maps 0 texels; adobePieceCapture ?lit=1 WebGPU 0 px, both maps 0 texels.",
+      "commits": [
+        "0b75e2cd",
+        "b031763f",
+        "9d3fb09d",
+        "0c82b807",
+        "0e1cbb07",
+        "248d3fd9"
+      ]
     }
   ],
   "leads": [
