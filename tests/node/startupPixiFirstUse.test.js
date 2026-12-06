@@ -58,6 +58,8 @@ async function glRenderer() {
 test("a lit scene's maps, volumes and UV meshes: their programs made at init, and the passes' first calls get them", async () => {
   const px = await glRenderer();
   px.gpuCasterBatch = { mesh: {} };
+  // The maps draw keyed caster rows, which the entity batch's keyed frames give.
+  px.entitiesBatch = { keyed: true };
   px._sunMapOn = true;
   px._lampMapOn = true;
   px._lampCacheOn = true;
@@ -69,16 +71,14 @@ test("a lit scene's maps, volumes and UV meshes: their programs made at init, an
   const made = programsMadeBy(() => px._makeFirstUsePrograms());
   const names = made.map(nameOf).sort();
   assert.deepEqual(names, [
-    'lamp-map', 'lamp-map-columns', 'lamp-map-volume-cache', 'lamp-map-volume-copy', 'lamp-map-volumes',
-    'mesh-uv-6', 'sun-map', 'sun-map-columns', 'sun-map-volumes',
+    'lamp-map-keyed', 'lamp-map-volume-cache', 'lamp-map-volume-copy', 'lamp-map-volumes',
+    'mesh-uv-6', 'sun-map-keyed', 'sun-map-volumes',
   ]);
 
   // The passes, on their first draw, make their programs by the same calls: each gets the one made at init.
   const later = programsMadeBy(() => {
-    assert.ok(made.includes(px.lampMap.mapProgram(false).glProgram), "the lamps' cards");
-    assert.ok(made.includes(px.lampMap.mapProgram(true).glProgram), "the lamps' columns");
-    assert.ok(made.includes(px.shadowMaps.sunShadowProgram('map').glProgram), "the sun's map");
-    assert.ok(made.includes(px.shadowMaps.sunShadowProgram('mapColumns').glProgram), "the sun's map columns");
+    assert.ok(made.includes(px.lampMap.keyedProgram().glProgram), "the lamps' cards");
+    assert.ok(made.includes(px.shadowMaps.sunMapKeyedProgram().glProgram), "the sun's map");
     assert.ok(made.includes(px.shadowMaps.sunMapVolumeProgram().glProgram), "the sun map's volumes");
     assert.ok(made.includes(px.lampMap.cacheCopyProgram().glProgram), "the lamps' cache copy");
     assert.ok(made.includes(meshUvFillProgram(false, px._engineShaders, 'mesh-uv-9').glProgram), 'any layer\'s UV mesh');

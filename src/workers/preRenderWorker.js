@@ -345,7 +345,7 @@ function sunFrameTurnCode(t, cur, d) {
 /**
  * N-203: whether directional caster e casts its card for a light kind (`lamps` false: the sun). Its kind for that light
  * says so (CAST_KIND.SPRITE), or it is left to its sheet (AUTO, 0) and the sheet casts no solid for that light, as the
- * columns pass reads it (sunShadowMap.js compactColumnRows): for the sun a render on a contact whose json keeps its card
+ * columns pass reads it (sunShadowMap.js compactKeyedColumnRows): for the sun a render on a contact whose json keeps its card
  * (`t.solid` false), for the lamps a frame on no contact (`t.contact` false). Every other caster keeps the frame the camera
  * sees: columns are built from it (a height map, a solid), and volumes and walls read no frame.
  */

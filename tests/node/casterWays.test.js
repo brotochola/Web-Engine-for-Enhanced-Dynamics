@@ -478,8 +478,47 @@ test('Pixi\'s table takes a scan\'s list once, the keys it changed for the uploa
   assert.equal(t.take(3, list, 1), true, 'a scan number below (pre-render counting again) is taken too');
 });
 
+/**
+ * The columns' pick over the full caster rows (22 floats: the scale at 2, the caster code in the depth at 8, the texture at
+ * 10), as Pixi's full columns pass made it until DX-ONEPATH 4b's leftovers: the oracle the keyed pick is held to.
+ */
+function compactFullColumnRows(src, rows, rowFloats, lut, lutFloats, light, out, blocks, span, maxBlocks, mapless) {
+  const ids = (lut.length / lutFloats) | 0;
+  const cap = Math.min((out.length / rowFloats) | 0, (blocks.length / 4) | 0);
+  let n = 0;
+  for (let r = 0; r < rows; r++) {
+    const at = r * rowFloats;
+    const depth = src[at + 8];
+    const code = depth < -0.5 ? (-depth - 0.5) | 0 : 0;
+    const kind = light === 0 ? code & 7 : (code >> 3) & 7;
+    if (kind !== 0 && kind !== 2) continue;
+    const id = src[at + 10] | 0;
+    if (id < 0 || id >= ids) continue;
+    const l = id * lutFloats;
+    if (kind === 0 && !(lut[l + 10] < 0 && !mapless(lut[l + 10]) && (light === 1 || lut[l + 11] >= 0))) continue;
+    const w = lut[l + 8] * src[at + 2];
+    const h = lut[l + 9] * src[at + 3];
+    const side = Math.max(w < 0 ? -w : w, h < 0 ? -h : h);
+    let k = Math.ceil(side / span);
+    if (!(k >= 1)) k = 1;
+    else if (k > maxBlocks) k = maxBlocks;
+    for (let by = 0; by < k; by++) {
+      for (let bx = 0; bx < k; bx++) {
+        if (n < cap) {
+          const to = n * rowFloats;
+          for (let f = 0; f < rowFloats; f++) out[to + f] = src[at + f];
+          blocks.set([bx, by, k, 0], n * 4);
+        }
+        n++;
+      }
+    }
+  }
+  return n;
+}
+
 test('the keyed rows that cast columns are the ones the full rows with the same ways cast', async () => {
-  const { compactColumnRows, compactKeyedColumnRows } = await import('../../src/render/sunShadowMap.js');
+  const { COLUMN_CELL_PX, COLUMN_MAX_BLOCKS, SUN_MAP_COLUMNS, compactKeyedColumnRows } = await import('../../src/render/sunShadowMap.js');
+  const { baseIsMapless } = await import('../../src/render/frameBase.js');
   const L = 12;
   // The texture table: 0 a card, 1 a small render, 2 a barn-sized render, 3 a render that casts its card for the sun.
   const lut = new Float32Array(4 * L);
@@ -525,7 +564,7 @@ test('the keyed rows that cast columns are the ones the full rows with the same 
     const outK = new Float32Array(64 * K);
     const bF = new Float32Array(64 * 4);
     const bK = new Float32Array(64 * 4);
-    const nF = compactColumnRows(full, cases.length, F, lut, L, light, outF, bF);
+    const nF = compactFullColumnRows(full, cases.length, F, lut, L, light, outF, bF, SUN_MAP_COLUMNS * COLUMN_CELL_PX, COLUMN_MAX_BLOCKS, baseIsMapless);
     const nK = compactKeyedColumnRows(keyed, cases.length, K, statics, lut, L, light, outK, bK, ways);
     assert.equal(nK, nF, `light ${light}: as many instances`);
     assert.deepEqual([...Array(nK).keys()].map((i) => outK[i * K]), [...Array(nF).keys()].map((i) => outF[i * F]),
