@@ -3982,18 +3982,6 @@ UPDATE LIGHTING (NO ZOOM SCALING)
   }
 
   /**
-   * E-494: `shader`'s WebGL program left out of the links ahead (a program no mesh draws with), unless one of `keep`
-   * (shaders that are drawn) has the same program.
-   */
-  _leaveOutOfLinksAhead(shader, keep) {
-    const program = shader?.glProgram;
-    if (!program) return;
-    for (let i = 0; i < keep.length; i++) if (keep[i]?.glProgram === program) return;
-    const at = this._madePrograms.indexOf(program);
-    if (at >= 0) this._madePrograms.splice(at, 1);
-  }
-
-  /**
    * E-475, SST-1: start the links of the programs made so far (GlProgram.weedMade), without waiting; a program already
    * started or linked is left as it is. _linkProgramsAhead starts the rest and waits for all of them.
    */

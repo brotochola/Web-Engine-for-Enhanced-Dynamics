@@ -516,7 +516,7 @@ export class PixiLampMap {
   /**
    * DX-SHADOW3D (F7), E-395: this frame's keyed stamp rows drawn into the lamps' map: each caster's card in its lamp's
    * tile (a depth test keeps the highest point landing at each texel), their light's z the tile + 1
-   * (commitKeyedCasterRows), the cards' strip over the caster batch's keyed ring geometry (one a ring slot, made once), the
+   * (KeyedCasterRows.commit), the cards' strip over the caster rows' ring geometry (one a ring slot, made once), the
    * two halves' keyed programs (lampMapVertex over spriteIndexedVertex's keyed stamp rows), the rows that cast columns
    * towards their lamp, then the volumes. A frame without keyed rows has no stamp row (pre-render sends none until Pixi's
    * maps registered them: DX-ONEPATH 4b).
@@ -534,7 +534,7 @@ export class PixiLampMap {
     if (this.keyedMesh === null) {
       const program = this.keyedProgram();
       if (program === null) return false;
-      const r = casters.shadowShader.resources;
+      const r = casters.resources;
       const keyedShader = (uniforms) => entities.makeKeyedRowsShader(program, {
         uTexture: r.uTexture,
         uSampler: r.uSampler,
@@ -546,7 +546,7 @@ export class PixiLampMap {
       const shaderCeil = keyedShader(this.uniformsCeil);
       if (shader === null || shaderCeil === null) return false;
       const state = mapDepthState();
-      const geometry = this._keyedStripFor(casters.keyedCasterGeometry(true));
+      const geometry = this._keyedStripFor(casters.geometry(true));
       this.keyedMesh = new PIXI.Mesh({ geometry, shader, state, label: 'lamp-map-keyed' });
       this.keyedMeshCeil = new PIXI.Mesh({ geometry, shader: shaderCeil, state, label: 'lamp-map-keyed-ceiling' });
       // A depth test keeps the highest caster point and its entity; a mesh's blend mode holds only as a child (the sun
@@ -558,7 +558,7 @@ export class PixiLampMap {
       this.keyedHost.addChild(this.keyedMeshCeil);
     }
     // DX-GPUANIM phase 6 step 7: piece roots' rows expanded into their layers' (pieceRows).
-    const rows = casters.commitKeyedCasterRows(gpu.stamp, stampN, GPU_KEYED_STAMP_FLOATS, gpu.stampLightIdx, pieceRows);
+    const rows = casters.commit(gpu.stamp, stampN, GPU_KEYED_STAMP_FLOATS, gpu.stampLightIdx, pieceRows);
     if (rows === null) return false;
     const keep = rows.instanceCount | 0;
     const strip = this._keyedStripFor(rows);

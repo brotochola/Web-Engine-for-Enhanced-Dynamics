@@ -464,8 +464,11 @@ test('with shadows, the keyed casters are registered in LIVE when the entity bat
   const h = new Uint32Array(m.buffer, m.layout.pixiKeyHeaderByte, PIXI_KEYED_HEADER_WORDS);
   const before = { shadows: px.shadowsEnabled, casters: px.gpuCasterBatch };
   px.shadowsEnabled = true;
-  // The casters' batch is made before the entity batch (_initCastedShadows); its mesh and shadow program are what count.
-  px.gpuCasterBatch = { mesh: {}, shadowShader: {} };
+  // The keyed caster rows' copy is made before the entity batch (_initCastedShadows); and the shadow programs' sources
+  // count (this test's shaders are the sprite's alone).
+  px.gpuCasterBatch = {};
+  const sourcesLoaded = px.shadowMaps.shadowSourcesLoaded;
+  px.shadowMaps.shadowSourcesLoaded = () => true;
   try {
     await quietly(() => bindPixi(px, scene, false));
     assert.equal(px.entitiesBatch.geometry.instanceCount | 0, 0, 'nothing uploaded yet');
@@ -474,5 +477,6 @@ test('with shadows, the keyed casters are registered in LIVE when the entity bat
   } finally {
     px.shadowsEnabled = before.shadows;
     px.gpuCasterBatch = before.casters;
+    px.shadowMaps.shadowSourcesLoaded = sourcesLoaded;
   }
 });

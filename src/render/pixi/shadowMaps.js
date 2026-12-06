@@ -1,8 +1,8 @@
 /**
  * N-256 PW-8: the renderer's 3D shadow maps, moved out of pixiWorker.js as they were (DX-SHADOW3D and after), the one way
  * shadows are drawn (E-531). The sun's map, its keyed rows, the volumes drawn into it and the solids' columns; the
- * lamps' map (lampMap.js), its tiles, keyed strips, card and volume programs and the still lamps' cache (E-508); the GPU
- * casters' batch whose rows both draw (DX-GPUSHADOWS), keyed or not. The light pass binds the maps' targets, which stay
+ * lamps' map (lampMap.js), its tiles, keyed strips, card and volume programs and the still lamps' cache (E-508); the keyed
+ * caster rows both draw (DX-GPUSHADOWS, E-191: keyedCasterRows.js). The light pass binds the maps' targets, which stay
  * the worker's with the lighting state (sunMapRT, lampMapRT, the tile size and fades).
  *
  * Until the renderer's other subsystems move (N-256), what this class reads of the worker (its renderer, backend,
@@ -28,7 +28,6 @@ import {
   UniformGroup,
 } from '../../vendor/pixi.min.js';
 import {
-  GPU_CASTER_FLOATS,
   GPU_FLAG_KEYED_CASTERS,
   GPU_FLAG_PIECE_CASTERS,
   GPU_HDR_FLAGS,
@@ -39,7 +38,8 @@ import {
   GPU_KEYED_STAMP_FLOATS,
 } from '../gpuQueueLayout.js';
 import { rtPixelSize } from '../gpuShadowCasters.js';
-import { InstancedSpriteBatch, TEX_LUT_FLOATS } from '../instancedSpriteBatch.js';
+import { TEX_LUT_FLOATS } from '../instancedSpriteBatch.js';
+import { KeyedCasterRows } from '../keyedCasterRows.js';
 import { lampMapColumnsVertex, lampMapColumnsWgsl, lampMapFragment } from '../lampShadowMap.js';
 import { layerIsVisible } from '../pixi/layerHelpers.js';
 import { spriteIndexedVertex, spriteIndexedWgsl } from '../spriteIndexed.js';
@@ -113,8 +113,8 @@ export class PixiShadowMaps {
   }
 
   /**
-   * E-531: the shadows' state, made once with shadows on: lighting's shadow keys and the casters' batch, whose geometries
-   * the sun's and the lamps' maps draw (pre-render's sun and stamp rows, full or keyed).
+   * E-531: the shadows' state, made once with shadows on: lighting's shadow keys and the keyed caster rows' copy, whose
+   * geometries the sun's and the lamps' maps draw (pre-render's sun and stamp rows).
    */
   create() {
     const lightingConfig = this.worker.config.lighting || {};
@@ -130,24 +130,15 @@ export class PixiShadowMaps {
     const casterCap = gpuCaps
       ? Math.max(1, gpuCaps.maxSun | 0, gpuCaps.maxStamp | 0)
       : Math.max(1, this.worker.renderQueueMaxItems | 0);
-    this.worker.gpuCasterBatch = new InstancedSpriteBatch({
+    // A stamp row (GPU_KEYED_STAMP_FLOATS) a caster at most.
+    this.worker.gpuCasterBatch = new KeyedCasterRows({
       capacity: casterCap,
       label: 'gpu-casters',
       atlasSource: this.worker.assets.resolveAtlasSource(),
       lutSource: this.worker.assets.texLutSource,
-      depthTest: false,
-      depthMask: false,
       useWebGpu: this.worker._useWebGpu,
-      shaders: this.worker._engineShaders,
-      shadowCast: true,
-      arena: this.worker._batchArena(casterCap * GPU_CASTER_FLOATS),
+      arena: this.worker._batchArena(casterCap * GPU_KEYED_STAMP_FLOATS),
     });
-    if (this.worker.gpuCasterBatch.shadowShader && this.worker.gpuCasterBatch.mesh) {
-      this.worker.gpuCasterBatch.mesh.shader = this.worker.gpuCasterBatch.shadowShader;
-      // E-494: its sprite program is never drawn (the batch draws casters only): not linked ahead, unless another batch's
-      // is the same program (GlProgram.from).
-      this.worker._leaveOutOfLinksAhead(this.worker.gpuCasterBatch.shader, [this.worker.entitiesBatch?.shader, this.worker.entitiesGlowBatch?.shader]);
-    }
     debugWorkerLog(`PIXI WORKER: shadow maps' casters (${casterCap})`);
   }
 
@@ -199,9 +190,7 @@ export class PixiShadowMaps {
     this.worker._gpuCastersThisFrame = 0;
     this.worker._gpuShadowLightsThisFrame = 0;
     const batch = this.worker.gpuCasterBatch;
-    const mesh = batch && batch.mesh;
-    const shader = batch && batch.shadowShader;
-    if (!shader || !mesh) return;
+    if (!batch || !this.shadowSourcesLoaded()) return;
 
     const gpu = this.worker._gpuQueueRead;
     // DBG-1: the sun and stamp rows are the entities' (pre-render takes them from the render queue), so a hidden entities
@@ -225,7 +214,6 @@ export class PixiShadowMaps {
     // The map takes out Sun.shadowAlpha of the sun (_drawSunMap): it draws whenever that is above 0. Sun.shadowOpacity is
     // a layer's alpha, 0 where a strong sun saturates even the shadowed floor, while a face in that shadow still darkens.
     const sunOn = Sun.isInitialized && Sun.enabled && Sun.intensity > Sun.SHADOW_MIN_INTENSITY && Sun.shadowAlpha > 0;
-    batch.setTargetSpace(false, 0, 0, 1);
     this.sunMapDrew = false;
     if (this.worker._sunMapOn) {
       if (sunOn && (sunN > 0 || this._volumesCast()) && this._drawSunMap(batch, gpu, sunN, screenScale, keyedRows, pieceRows)) {
@@ -253,8 +241,8 @@ export class PixiShadowMaps {
   /**
    * E-191 step 2, DX-ONEPATH step 2: at load, once the entity batch is made (before the first frame), whether the maps draw
    * pre-render's keyed caster rows. With the entity batch's keyed frames (and, where the atlas has height maps, its copy
-   * of the slots' statics, which the columns over keyed rows pick their rows by: enableStaticsMirror) and the casters'
-   * program, the entity batch registers them (its header's LIVE word), and pre-render writes such rows from its first
+   * of the slots' statics, which the columns over keyed rows pick their rows by: enableStaticsMirror) and the shadow
+   * programs' sources, the entity batch registers them (its header's LIVE word), and pre-render writes such rows from its first
    * frame on; the maps' keyed programs (_drawSunMap, lampMap.js draw) read them. They used to register on the first
    * frame the maps drew, so a scene's first frames, and every frame while the casted-shadows layer was hidden at load,
    * took the full rows (and expanded its piece roots on the CPU).
@@ -263,9 +251,15 @@ export class PixiShadowMaps {
   registerKeyedCasters() {
     const b = this.worker.entitiesBatch;
     const casters = this.worker.gpuCasterBatch;
-    if (!b || !b.keyed || !casters || !casters.mesh || !casters.shadowShader) return false;
+    if (!b || !b.keyed || !casters || !this.shadowSourcesLoaded()) return false;
     if (this.worker.assets.atlasMapsSource !== null && !b.enableStaticsMirror()) return false;
     return b.registerKeyedCasters();
+  }
+
+  /** Whether the shadow programs' sources loaded (the maps' keyed programs are made from them). */
+  shadowSourcesLoaded() {
+    const shaders = this.worker._engineShaders;
+    return this.worker._useWebGpu ? !!shaders?.shadowWgsl : !!shaders?.shadowVert;
   }
 
   /**
@@ -375,7 +369,7 @@ export class PixiShadowMaps {
     if (keyedRows && sunN > 0) {
       const keyedMesh = this._sunMapKeyedMeshFor(batch);
       if (keyedMesh === null) return false;
-      const geometry = this.worker.gpuCasterBatch.commitKeyedCasterRows(gpu.sun, sunN, GPU_KEYED_CASTER_FLOATS, null, pieceRows);
+      const geometry = batch.commit(gpu.sun, sunN, GPU_KEYED_CASTER_FLOATS, null, pieceRows);
       if (geometry !== null) {
         keyedMesh.geometry = geometry;
         rows = geometry.instanceCount | 0;
@@ -434,7 +428,7 @@ export class PixiShadowMaps {
     if (!entities || !entities.keyed) return null;
     const program = this.sunMapKeyedProgram();
     if (program === null) return null;
-    const r = batch.shadowShader.resources;
+    const r = batch.resources;
     const shader = entities.makeKeyedRowsShader(program, {
       uTexture: r.uTexture,
       uSampler: r.uSampler,
@@ -442,7 +436,7 @@ export class PixiShadowMaps {
       uniforms: this.sunMapUniforms,
     });
     if (shader === null) return null;
-    const mesh = new PIXI.Mesh({ geometry: this.worker.gpuCasterBatch.keyedCasterGeometry(false), shader, state: mapDepthState(), label: 'sun-map-keyed' });
+    const mesh = new PIXI.Mesh({ geometry: batch.geometry(false), shader, state: mapDepthState(), label: 'sun-map-keyed' });
     mesh.blendMode = 'none';
     this.sunMapKeyedHost = new PIXI.Container();
     this.sunMapKeyedHost.addChild(mesh);
@@ -616,7 +610,7 @@ export class PixiShadowMaps {
       const vertex = lamp ? lampMapColumnsVertex(keyed) : sunMapColumnsVertex(keyed, SUN_MAP_COLUMNS);
       program = { glProgram: glProgramFrom(PIXI.GlProgram, vertex, lamp ? lampMapFragment(shaders.sunMapFrag) : shaders.sunMapFrag, name) };
     }
-    const r = batch.shadowShader.resources;
+    const r = batch.resources;
     const resources = (uniforms) => ({
       uTexture: r.uTexture,
       uSampler: r.uSampler,
@@ -644,14 +638,14 @@ export class PixiShadowMaps {
       ring: 0,
       label: name,
       floats,
-      layout: this.worker.gpuCasterBatch.keyedCasterGeometry(lamp),
+      layout: batch.geometry(lamp),
     };
     return this[key];
   }
 
   /**
    * E-379, E-395: a columns pass's container over its own instances: of this frame's keyed rows (in the caster batch's
-   * data, committed by commitKeyedCasterRows), the ones whose frame casts columns for `light` (0 the sun, 1 the lamps),
+   * rows, committed by KeyedCasterRows.commit), the ones whose frame casts columns for `light` (0 the sun, 1 the lamps),
    * picked with the entity batch's copy of the slots' statics (compactKeyedColumnRows), a large render as blocks of the
    * grid. The programs ran their grid for every caster row and threw away the rows that cast none (2 000 cards beside 20
    * renders: 5.1 ms of the sun map's columns against 0.1). The instances go up into two ring slots, as the batch's do; null
@@ -662,7 +656,7 @@ export class PixiShadowMaps {
     const b = this.worker.entitiesBatch;
     const statics = b ? b.staticsMirror : null;
     // DX-GPUANIM phase 6 step 7: the rows the keyed commit wrote (piece roots' expanded into their layers').
-    const src = this.worker.gpuCasterBatch ? this.worker.gpuCasterBatch.keyedCasterRowsData : null;
+    const src = this.worker.gpuCasterBatch ? this.worker.gpuCasterBatch.rowsData : null;
     // E-549: an atlas without a frame that casts columns from a keyed row: no row to find.
     if (columns === null || !lut || !statics || !src || rows <= 0 || b.columnTextureCount === 0) return null;
     const F = columns.floats;
