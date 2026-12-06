@@ -8,7 +8,7 @@ import {
 } from '../../src/render/instancedSpriteBatch.js';
 import {
   GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, gpuIndexedStaticRows,
-  PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP,
+  PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, floatFrameWord, frameWordFloat, keyedFrameWord,
 } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack,
@@ -716,7 +716,7 @@ test('keyed casters: registered once in LIVE, which drawn and kept frames leave 
 });
 
 // DX-GPUANIM phase 6 step 7: with `pieces`, a piece root's caster row (its frame float the root code with its layers L)
-// goes up as L rows, layer j's frame float PIECE_CAST_LAYER0 + j, the rest of each copy as sent (a stamp row's lamp tile
+// goes up as L rows, layer j's frame word PIECE_CAST_LAYER0 + j, the rest of each copy as sent (a stamp row's lamp tile
 // too), and every other row as it is; the rows grow past the capacity, which counts the rows sent; the columns pass reads
 // what the commit wrote (rowsData).
 test('keyed casters: a piece root\'s row goes up as a row a layer, the others as they are', async () => {
@@ -725,9 +725,11 @@ test('keyed casters: a piece root\'s row goes up as a row a layer, the others as
   const sent = 6;
   const rows = new Float32Array(sent * f).map((_, i) => i + 0.25);
   const code = (layers) => PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP * layers;
-  rows[1 * f + 3] = code(3);
-  rows[2 * f + 3] = -42; // a mirrored frame
-  rows[4 * f + 3] = code(255);
+  // B3: the frame words (gpuQueueLayout.js KEYED_FRAME_ID): plain frames, a mirrored one, two roots.
+  for (let k = 0; k < sent; k++) rows[k * f + 3] = frameWordFloat(keyedFrameWord(k * 1000 + 1, 0));
+  rows[1 * f + 3] = frameWordFloat(code(3));
+  rows[2 * f + 3] = frameWordFloat(keyedFrameWord(-42, 0)); // a mirrored frame
+  rows[4 * f + 3] = frameWordFloat(code(255));
   const tiles = Uint16Array.of(4, 4, 7, 7, 9, 9);
   const g = b.commit(rows, sent, f, tiles, true);
   const total = 4 + 3 + 255;
@@ -739,11 +741,11 @@ test('keyed casters: a piece root\'s row goes up as a row a layer, the others as
   const out = b.rowsData;
   const want = [];
   for (let k = 0; k < sent; k++) {
-    const c = rows[k * f + 3];
-    const layers = c > code(1) - 1 ? (c - PIECE_CAST_LAYER0) / PIECE_CAST_ROOT_STEP : 0;
+    const c = floatFrameWord(rows[k * f + 3]);
+    const layers = c >= code(1) && c < code(256) ? (c - PIECE_CAST_LAYER0) / PIECE_CAST_ROOT_STEP : 0;
     for (let j = 0; j < Math.max(layers, 1); j++) {
       const row = Array.from(rows.subarray(k * f, (k + 1) * f));
-      if (layers > 0) row[3] = PIECE_CAST_LAYER0 + j;
+      if (layers > 0) row[3] = frameWordFloat(PIECE_CAST_LAYER0 + j);
       row[GPU_KEYED_CASTER_FLOATS + 2] = tiles[k] + 1;
       want.push(...row);
     }
@@ -751,13 +753,14 @@ test('keyed casters: a piece root\'s row goes up as a row a layer, the others as
   assert.deepEqual(Array.from(out.subarray(0, total * f)), want);
   // The sun's rows next, through the other ring slot, the arrays kept while they hold them.
   const sun = new Float32Array(2 * GPU_KEYED_CASTER_FLOATS);
-  sun[3] = code(2);
-  sun[GPU_KEYED_CASTER_FLOATS + 3] = 5;
+  sun[3] = frameWordFloat(code(2));
+  sun[GPU_KEYED_CASTER_FLOATS + 3] = frameWordFloat(keyedFrameWord(5, 0));
   const g2 = b.commit(sun, 2, GPU_KEYED_CASTER_FLOATS, null, true);
   assert.equal(g2.instanceCount, 3);
   assert.notEqual(g2.attributes.aInstXY.buffer, g.attributes.aInstXY.buffer, 'the other ring slot');
   assert.deepEqual(Array.from(out.subarray(0, 3)), [0, 0, 0], 'the first root\'s x, y and key as sent');
-  assert.deepEqual([out[3], out[GPU_KEYED_CASTER_FLOATS + 3], out[2 * GPU_KEYED_CASTER_FLOATS + 3]], [PIECE_CAST_LAYER0, PIECE_CAST_LAYER0 + 1, 5]);
+  assert.deepEqual([out[3], out[GPU_KEYED_CASTER_FLOATS + 3], out[2 * GPU_KEYED_CASTER_FLOATS + 3]].map(floatFrameWord),
+    [PIECE_CAST_LAYER0, PIECE_CAST_LAYER0 + 1, 5]);
   // Without the flag the rows go up as before, into its own.
   const g3 = b.commit(rows, 2, f);
   assert.equal(g3.instanceCount, 2);

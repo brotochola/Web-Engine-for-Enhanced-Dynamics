@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_POSE_FLOATS, GPU_SPACE_SCREEN, GPU_SPACE_WORLD,
-  GPU_KEYED_CASTER_FLOATS, GPU_STATIC_FLOATS, makePackContext,
+  GPU_KEYED_CASTER_FLOATS, GPU_STATIC_FLOATS, frameWordFloat, keyedFrameWord, makePackContext,
 } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS,
@@ -356,7 +356,7 @@ test('pack_casters_keyed_scan writes the compaction\'s keyed rows, and declines 
       // DX-GPUANIM phase 4: the scan gives every row its own frame (the texture column + 1, signed as its scale's x), so
       // the shadow maps never read an animation record; the oracle writes none.
       const c = Math.floor(w / GPU_KEYED_CASTER_FLOATS);
-      const frame = (q.textureId[idx[c]] + 1) * (q.scaleX[idx[c]] < 0 ? -1 : 1);
+      const frame = frameWordFloat(keyedFrameWord((q.textureId[idx[c]] + 1) * (q.scaleX[idx[c]] < 0 ? -1 : 1), 0));
       const expected = w % GPU_KEYED_CASTER_FLOATS === 3 ? frame : want[w];
       if (!Object.is(got[w], expected)) assert.fail(`${label}: float ${w}`);
     }

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, keyedFrameOf } from '../../src/render/gpuQueueLayout.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
 const DIRS = 4;
@@ -97,7 +97,7 @@ test('N-203: keyed lamp rows: cards take the frame the lamp sees, columns the sp
     rows[at + 4] = 30;
   }
   c.mod.applyKeyedLampFramesInto(...lampArgs(c, rows));
-  const got = CASTERS.map((_, e) => rows[e * GPU_KEYED_STAMP_FLOATS + 3]);
+  const got = CASTERS.map((_, e) => keyedFrameOf(rows[e * GPU_KEYED_STAMP_FLOATS + 3]));
   assert.deepEqual(got, [frameValue(1, 3), 0, frameValue(2, 3), 0, frameValue(2, 1), 0]);
 });
 
@@ -117,5 +117,5 @@ test('N-203: the sun: a card takes the frame the sun sees, a height map or a sol
   // The person and the car take the sun's frame (their sheets cast their cards for the sun), so do the cards asked for;
   // the height map asked of the person's sheet and the barn's solid keep the camera's (0, the sprite's own).
   assert.deepEqual(got, [true, true, true, false, true, false]);
-  assert.equal(rows[4 * GPU_KEYED_CASTER_FLOATS + 3], frameValue(2, 1), 'the fixed card shows its front');
+  assert.equal(keyedFrameOf(rows[4 * GPU_KEYED_CASTER_FLOATS + 3]), frameValue(2, 1), 'the fixed card shows its front');
 });

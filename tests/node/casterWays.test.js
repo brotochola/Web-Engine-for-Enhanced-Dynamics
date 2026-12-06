@@ -13,7 +13,7 @@ import { loadWorker } from '../bench/workerHarness.mjs';
 import {
   CASTER_WAY_ANCHOR_X, CASTER_WAY_ANCHOR_Y, CASTER_WAY_FRAME, CASTER_WAY_FRAME_BITS, CASTER_WAY_RADIUS,
   CASTER_WAY_RADIUS_LOW_SHIFT, CASTER_WAY_RECORD_WORDS, CASTER_WAY_SCALE_X,
-  CASTER_WAY_SCALE_Y, CASTER_WAY_SET, GPU_CASTER_WAY_UPDATE_WORDS, GPU_KEYED_CASTER_FLOATS,
+  CASTER_WAY_SCALE_Y, CASTER_WAY_SET, GPU_CASTER_WAY_UPDATE_WORDS, GPU_KEYED_CASTER_FLOATS, frameWordFloat, keyedFrameWord,
 } from '../../src/render/gpuQueueLayout.js';
 import {
   CASTER_WAYS, GPU_PACK_COLUMNS, KEYED_SUN_SHEET, KEYED_SUN_SHEET_WORDS, bindGpuPack, casterWaysRegionBytes,
@@ -550,7 +550,7 @@ test('the keyed rows that cast columns are the ones the full rows with the same 
     statics.set([c.tex, 1, 1], k * 3);
     keyed[k * K] = k;
     keyed[k * K + 2] = k; // the key
-    keyed[k * K + 3] = c.seen | 0;
+    keyed[k * K + 3] = frameWordFloat(keyedFrameWord(c.seen | 0, 0));
     let flags = 0;
     let w2 = 0;
     if (c.sx) { flags |= CASTER_WAY_SCALE_X; w2 |= half(c.sx); }

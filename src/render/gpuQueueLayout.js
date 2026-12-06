@@ -78,11 +78,11 @@ export const GPU_FLAG_KEYED_CASTERS = 8;
 export const GPU_FLAG_GBUF = 16;
 /**
  * DX-GPUANIM phase 6 step 7: the keyed caster rows hold piece roots the GPU expands (gpuPack.c casters_keyed_scan): a
- * root's row has PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP · L in its frame float (L its clip's most layers), and Pixi
- * writes it as L rows, layer j's frame float PIECE_CAST_LAYER0 + j (instancedSpriteBatch.js commitKeyedCasterRows), which
- * the shadow programs draw as that layer of its clip standing on the clip's ground (spriteIndexed.js PIECE_CAST_GLSL).
- * The codes are past any frame (±(textureId + 1), at most 65 536), so a sprite's statics with one draw nothing. A root's
- * row carries its turn (rotC, rotS) in its last two floats, where a sprite's has its shadow offsets.
+ * root's row has PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP · L in its frame word (L its clip's most layers), and Pixi
+ * writes it as L rows, layer j's frame word PIECE_CAST_LAYER0 + j (keyedCasterRows.js), which the shadow programs draw
+ * as that layer of its clip standing on the clip's ground (spriteIndexed.js PIECE_CAST_GLSL). The codes have the
+ * word's bit 30, which no frame has (KEYED_FRAME_ID), so a sprite's statics with one draw nothing. A root's row carries
+ * its turn (rotC, rotS) in its last two floats, where a sprite's has its shadow offsets.
  */
 export const GPU_FLAG_PIECE_CASTERS = 64;
 /**
@@ -100,8 +100,48 @@ export const GPU_FLAG_GBUF_STATICS = 512;
  * rows, and Pixi's keyed entity batch keeps the frame before and asks for a frame with every row marked.
  */
 export const GPU_FLAG_KEYED_DECLINED = 1024;
-export const PIECE_CAST_LAYER0 = 65537;
+/**
+ * B3: a keyed caster row's fourth float is a u32 word in a float's bits, which the shadow programs read as a u32
+ * attribute (aInstFrame): the frame a light sees as its global id + 1 (KEYED_FRAME_ID, bits 0-23; 0: the sprite's own),
+ * N-297's turn of that frame from the sun's view (KEYED_FRAME_TURN_SHIFT, bits 24-29: 0 none, else 32 no turn and a
+ * code a step of 0.75 degrees), a piece's cast code (bit 30: PIECE_CAST_LAYER0 and up) and KEYED_FRAME_MIRROR (bit 31:
+ * mirrored). Sign and magnitude: the float the word reads as is never a NaN (a copy through a Float32Array keeps it),
+ * below 0 when mirrored and 0 for none, as the frame floats were.
+ */
+export const KEYED_FRAME_ID = 0xffffff;
+export const KEYED_FRAME_TURN_SHIFT = 24;
+export const KEYED_FRAME_TURN = 63;
+export const KEYED_FRAME_MIRROR = 0x80000000;
+export const PIECE_CAST_LAYER0 = 0x40000000;
 export const PIECE_CAST_ROOT_STEP = 256;
+
+const FRAME_WORD_U32 = new Uint32Array(1);
+const FRAME_WORD_F32 = new Float32Array(FRAME_WORD_U32.buffer);
+
+/** The frame word of frame v (±(id + 1), negative mirrored, 0 none) and N-297's turn code `turn` (0 none). */
+export function keyedFrameWord(v, turn) {
+  return ((v < 0 ? KEYED_FRAME_MIRROR | -v : v) | (turn << KEYED_FRAME_TURN_SHIFT)) >>> 0;
+}
+
+/** The float whose bits are frame word `word` (what a row's fourth float holds). */
+export function frameWordFloat(word) {
+  FRAME_WORD_U32[0] = word;
+  return FRAME_WORD_F32[0];
+}
+
+/** The frame word a row's fourth float `f` holds. */
+export function floatFrameWord(f) {
+  FRAME_WORD_F32[0] = f;
+  return FRAME_WORD_U32[0];
+}
+
+/** The frame (±(id + 1), negative mirrored, 0 none; a piece's code as it is) a row's fourth float `f` holds. */
+export function keyedFrameOf(f) {
+  const word = floatFrameWord(f);
+  if ((word & PIECE_CAST_LAYER0) !== 0 && (word & KEYED_FRAME_MIRROR) === 0) return word;
+  const id = word & KEYED_FRAME_ID;
+  return (word & KEYED_FRAME_MIRROR) !== 0 ? -id : id;
+}
 export const GPU_GBUF_FLOATS = 3;
 export const GPU_KEYED_CASTER_FLOATS = 7;
 export const GPU_KEYED_STAMP_FLOATS = GPU_KEYED_CASTER_FLOATS + 4;

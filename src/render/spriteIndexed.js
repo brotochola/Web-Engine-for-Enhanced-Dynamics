@@ -7,7 +7,8 @@
 import {
   CASTER_WAY_ANCHOR_X, CASTER_WAY_ANCHOR_Y, CASTER_WAY_CODE, CASTER_WAY_FRAME, CASTER_WAY_FRAME_BITS, CASTER_WAY_RADIUS,
   CASTER_WAY_RADIUS_LOW_SHIFT, CASTER_WAY_SCALE_X, CASTER_WAY_SCALE_Y,
-  GPU_INDEXED_STATIC_FLOATS, GPU_INDEXED_TEX_ROW, PIECE_CAST_LAYER0,
+  GPU_INDEXED_STATIC_FLOATS, GPU_INDEXED_TEX_ROW, KEYED_FRAME_ID, KEYED_FRAME_MIRROR, KEYED_FRAME_TURN,
+  KEYED_FRAME_TURN_SHIFT, PIECE_CAST_LAYER0,
 } from './gpuQueueLayout.js';
 import { replaceOnce } from './shaderEdit.js';
 import { PIECE_LAYER_ALPHA_SHIFT, PIECE_LAYER_FORM_SHIFT, PIECE_LAYER_TEXTURE } from './pieceClipTable.js';
@@ -276,20 +277,20 @@ const PIECE_POINT_GLSL =
 
 /**
  * DX-GPUANIM phase 6 step 7: the keyed caster rows' piece branch. Pixi writes a piece root's caster row as a row a layer
- * (instancedSpriteBatch.js commitKeyedCasterRows), layer j's frame float PIECE_CAST_LAYER0 + j (gpuQueueLayout.js); with a
+ * (keyedCasterRows.js), layer j's frame word PIECE_CAST_LAYER0 + j (gpuQueueLayout.js: its bit 30); with a
  * root's statics such a row casts layer j (PIECE_READ_GLSL) standing on its clip's ground, the root's position (the row's
  * x, y). The maps' cards take each point of it from weedPiecePoint (its offset from that ground, screen px, y down; no
  * pose: a sprite's shadow takes none either) and cast it as the whole character's card would carry it (the sun's here,
- * the lamps' in lampShadowMap.js). A root's statics with any other frame float, or an invisible layer, cast nothing.
+ * the lamps' in lampShadowMap.js). A root's statics with any other frame word, or an invisible layer, cast nothing.
  */
 const PIECE_CAST_GLSL =
   PIECE_READ_GLSL +
   'bool weedPiece; // this row casts a piece root\'s layer (DX-GPUANIM phase 6 step 7)\n' +
-  'void weedPieceCast(uvec4 s0, uvec4 s1, float code) {\n' +
+  'void weedPieceCast(uvec4 s0, uvec4 s1, uint code) {\n' +
   '  aInstScale = vec2(0.0);\n' +
   '  aInstTexId = -1.0;\n' +
-  `  if (code < ${PIECE_CAST_LAYER0 - 0.5}) return;\n` +
-  `  if (!weedPieceRead(s0, s1, uint(code - ${PIECE_CAST_LAYER0 - 0.5})) || weedPieceA8 == 0u) return;\n` +
+  `  if ((code & ${wayBit(PIECE_CAST_LAYER0)}) == 0u) return;\n` +
+  `  if (!weedPieceRead(s0, s1, code - ${wayBit(PIECE_CAST_LAYER0)}) || weedPieceA8 == 0u) return;\n` +
   '  // The root\'s turn, which its caster row carries where a sprite\'s has its shadow offsets (gpuPack.c casters_keyed_scan).\n' +
   '  vec2 wpR = aInstShadow.yz;\n' +
   '  vec2 wpOff = weedPieceOff;\n' +
@@ -443,10 +444,10 @@ const PIECE_CAST_WGSL =
   PIECE_READ_WGSL +
   WEED_CAST_WGSL +
   '// DX-GPUANIM phase 6 step 7: a keyed caster row of a piece root\'s statics (spriteIndexed.js PIECE_CAST_GLSL).\n' +
-  'fn weedPieceCast(s0: vec4<u32>, s1: vec4<u32>, code: f32, r: vec2<f32>) -> WeedCast {\n' +
+  'fn weedPieceCast(s0: vec4<u32>, s1: vec4<u32>, code: u32, r: vec2<f32>) -> WeedCast {\n' +
   '  let none = WeedCast(false, vec2<f32>(0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0), vec2<f32>(0.0), -1.0);\n' +
-  `  if (code < ${PIECE_CAST_LAYER0 - 0.5}) { return none; }\n` +
-  `  let t = weedPieceRead(s0, s1, u32(code - ${PIECE_CAST_LAYER0 - 0.5}));\n` +
+  `  if ((code & ${wayBit(PIECE_CAST_LAYER0)}) == 0u) { return none; }\n` +
+  `  let t = weedPieceRead(s0, s1, code - ${wayBit(PIECE_CAST_LAYER0)});\n` +
   '  if (!t.ok || t.a8 == 0u) { return none; }\n' +
   '  // r: the root\'s turn, from its caster row (PIECE_CAST_GLSL says where).\n' +
   '  let off = vec2<f32>(r.x * t.off.x - r.y * t.off.y, r.y * t.off.x + r.x * t.off.y);\n' +
@@ -532,8 +533,9 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
   if (shadow && casterRows) {
     out = replaceOnce(out, 'in vec2 aInstRotCS;', 'const vec2 aInstRotCS = vec2(1.0, 0.0);', 'the sprite shadow vertex shader');
   }
-  // DX-SHADOW3D (plan §17.2): a caster row's fourth float, the frame a light sees: ±(textureId + 1), negative mirrored,
-  // 0 the sprite's own (pre-render writes it for a DirectionalSprite). DX-GPUANIM phase 6 step 7: or a piece root's layer
+  // DX-SHADOW3D (plan §17.2): a caster row's fourth float, the frame a light sees (B3: a u32 word, gpuQueueLayout.js
+  // KEYED_FRAME_ID: the id + 1, mirrored, N-297's turn code; 0 the sprite's own; pre-render writes it for a
+  // DirectionalSprite). DX-GPUANIM phase 6 step 7: or a piece root's layer
   // (PIECE_CAST_GLSL), which stands on its clip's ground: the frame's own base is not its foot, and the sun's card takes
   // its points from that ground (PIECE_SUN_GLSL, before the card's world point; sunZ and world are the card's).
   const frame = shadow && casterRows;
@@ -547,7 +549,8 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
   return (
     out.slice(0, at) +
     "in float aInstSlot; // this instance's statics row (E-162; E-186: no depth, nothing draws with a depth test)\n" +
-    (frame ? "in float aInstFrame; // the frame this light sees, ±(textureId + 1), - mirrored; 0: the sprite's own\n" : '') +
+    (frame ? "in uint aInstFrame; // the frame word this light sees (gpuQueueLayout.js KEYED_FRAME_ID); 0: the sprite's own\n" : '') +
+    (shadow ? 'float weedTurnCode; // N-297: the frame\'s turn from the sun\'s view, its word\'s code (0: none)\n' : '') +
     "uniform highp usampler2D uStatics; // the statics in the queue's row order, three texels a row\n\n" +
     (frame ? "uniform highp usampler2D uCasterWays; // DX-ONEPATH item 4: the casters' own ways by key (casterWays.js)\n\n" : '') +
     ANIM_TEX_GLSL +
@@ -566,7 +569,7 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
     '  aInstDepth = 0.0;\n' +
     // E-395: a keyed caster row's tint float holds its entity (its key), as a full row's does: the shadow maps keep it
     // (casterEntityId), and a shadow's colour does not read it.
-    (shadow ? (casterRows ? '  aInstTintBits = aInstSlot;\n' : '  aInstTintBits = 0.0;\n') : '') +
+    (shadow ? (casterRows ? '  aInstTintBits = aInstSlot;\n' : '  aInstTintBits = 0.0;\n') + '  weedTurnCode = 0.0;\n' : '') +
     '  int weedRow = int(aInstSlot + 0.5);\n' +
     `  ivec2 weedTexel = ivec2((weedRow & ${STATICS_TEX_ROW - 1}) * ${STATICS_TEXELS_PER_ROW}, weedRow >> ${STATICS_TEX_ROW_SHIFT});\n` +
     '  uvec4 weedS0 = texelFetch(uStatics, weedTexel, 0);\n' +
@@ -579,9 +582,11 @@ export function spriteIndexedVertex(source, { shadow = false, casterRows = false
     '  aInstTileOff = uintBitsToFloat(weedS2.yz);\n' +
     (frame
       ? CASTER_WAY_GLSL +
-        '  if (aInstFrame != 0.0 && !weedOwn) {\n' +
-        '    aInstTexId = abs(aInstFrame) - 1.0;\n' +
-        '    aInstScale.x = aInstFrame < 0.0 ? -abs(aInstScale.x) : abs(aInstScale.x);\n' +
+        // A piece's cast code (bit 30) is no frame: a sprite's statics with one draw nothing.
+        '  if (aInstFrame != 0u && !weedOwn) {\n' +
+        `    aInstTexId = (aInstFrame & ${wayBit(PIECE_CAST_LAYER0)}) != 0u ? -1.0 : float(aInstFrame & ${KEYED_FRAME_ID}u) - 1.0;\n` +
+        `    aInstScale.x = (aInstFrame & ${wayBit(KEYED_FRAME_MIRROR)}) != 0u ? -abs(aInstScale.x) : abs(aInstScale.x);\n` +
+        `    weedTurnCode = float((aInstFrame >> ${KEYED_FRAME_TURN_SHIFT}u) & ${KEYED_FRAME_TURN}u);\n` +
         '  }\n' +
         '  weedPiece = false;\n' +
         '  if ((weedS1.x & 0x80000000u) != 0u) weedPieceCast(weedS0, weedS1, aInstFrame);\n'
@@ -648,8 +653,9 @@ export function spriteIndexedWgsl(source, { shadow = false, casterRows = false, 
     // E-395: a keyed caster row's entity (its key) where a full row carries it, for the shadow maps' casterEntityId.
     lets += casterRows ? '  let aInstTintBits = aInstSlot;\n' : '  let aInstTintBits = 0.0;\n';
     if (casterRows) {
-      // DX-SHADOW3D (plan §17.2): the row's fourth float, the frame a light sees, takes the rotation's free location.
-      out = replaceOnce(out, '  @location(4) aInstRotCS: vec2<f32>,\n', '  @location(4) aInstFrame: f32,\n', 'the sprite shadow WGSL');
+      // DX-SHADOW3D (plan §17.2): the row's fourth float, the frame a light sees (B3: a u32 word), takes the rotation's
+      // free location.
+      out = replaceOnce(out, '  @location(4) aInstRotCS: vec2<f32>,\n', '  @location(4) aInstFrame: u32,\n', 'the sprite shadow WGSL');
       lets += '  let aInstRotCS = vec2<f32>(1.0, 0.0);\n';
     }
     if (!light) {
@@ -678,18 +684,21 @@ export function spriteIndexedWgsl(source, { shadow = false, casterRows = false, 
         '  let aInstTileInv = bitcast<vec2<f32>>(vec2<u32>(weedS1.w, weedS2.x));\n' +
         '  var aInstTileOff = bitcast<vec2<f32>>(weedS2.yz);\n' +
         CASTER_WAY_WGSL +
-        // The frame a light sees, when the row carries one and the caster casts none of its own: its texture, mirrored
-        // when negative.
-        '  if (aInstFrame != 0.0 && !weedOwn) {\n' +
-        '    aInstScale.x = select(abs(weedScale.x), -abs(weedScale.x), aInstFrame < 0.0);\n' +
-        '    aInstTexId = abs(aInstFrame) - 1.0;\n' +
+        // The frame a light sees, when the row carries one and the caster casts none of its own: its texture (none for
+        // a piece's cast code), mirrored by its word's bit, and N-297's turn code.
+        '  var weedTurnCode = 0.0;\n' +
+        '  if (aInstFrame != 0u && !weedOwn) {\n' +
+        `    aInstScale.x = select(abs(weedScale.x), -abs(weedScale.x), (aInstFrame & ${wayBit(KEYED_FRAME_MIRROR)}) != 0u);\n` +
+        `    aInstTexId = select(f32(aInstFrame & ${KEYED_FRAME_ID}u) - 1.0, -1.0, (aInstFrame & ${wayBit(PIECE_CAST_LAYER0)}) != 0u);\n` +
+        `    weedTurnCode = f32((aInstFrame >> ${KEYED_FRAME_TURN_SHIFT}u) & ${KEYED_FRAME_TURN}u);\n` +
         '  }\n'
       : '  let aInstScale = bitcast<vec2<f32>>(weedS0.xy);\n' +
         '  let aInstAnchor = bitcast<vec2<f32>>(weedS0.zw);\n' +
         '  let aInstDepth = 0.0;\n' +
         '  let aInstTexId = weedAnimTex(weedS1);\n' +
         '  let aInstTileInv = bitcast<vec2<f32>>(vec2<u32>(weedS1.w, weedS2.x));\n' +
-        '  let aInstTileOff = bitcast<vec2<f32>>(weedS2.yz);\n') +
+        '  let aInstTileOff = bitcast<vec2<f32>>(weedS2.yz);\n' +
+        (shadow ? '  let weedTurnCode = 0.0;\n' : '')) +
     (frame
       ? '  // DX-GPUANIM phase 6 step 7: a piece root\'s layer, or nothing for a root\'s statics with another frame float.\n' +
         '  var weedCast: WeedCast;\n' +
