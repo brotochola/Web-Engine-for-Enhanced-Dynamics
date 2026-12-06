@@ -437,3 +437,9 @@ Before it:
   light pass now reads the sun's shadow map texel by texel, as WebGPU's does, so where a floor point lands on the corner
   of four map texels it always takes the same one: on WebGL the edges of the sun's shade on the floor move by one map
   texel (2 px at the default `shadowResolution`) in places. WebGPU draws as before.
+- **Lying `.lpc` characters cast their shadows right** (N-486): an `.lpc` file's frames may carry `groundY`, the row of
+  the 64×64 cell where the floor is in that pose (the feet's row standing, the top of the body lying). The sun's and the
+  lamps' shadows of a character stand on that row, on WebGL and WebGPU: what is drawn below it (a body lying on the floor)
+  casts nothing, and a part that rises less than two cell rows above it counts as lying. A death, a fall or a hurt's last
+  frames no longer cast a tall shadow from the feet. Frames without the field, and frames whose row is the action's own
+  ground (standing, walking), cast exactly as before.
