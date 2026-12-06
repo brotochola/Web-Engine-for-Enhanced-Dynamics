@@ -124,15 +124,18 @@ export function pixelDepthTerms(out, floorScaleY, heightScaleY, viewTopY, viewHe
 /**
  * H-EDGE: whether this instance's frame is plain (vPlain 1.0, GLSL): its soft-or-glow bit clear in its row's flags texel
  * (frameBase.js TEX_LUT_SOFT_OR_GLOW), read after the vertex shader's own LUT read (its tid, lutSize and lutPerRow), and
- * with `gbuf` no unshaded bit in its word (DX-UNSHADED). A table without the texel, or a slot past it, reads as not plain.
+ * with `gbuf` no unshaded bit in its word (DX-UNSHADED). A table without the texel reads as not plain.
  */
 function plainGlsl(gbuf) {
   return `
   vPlain = 0.0;
   if (tid >= 0 && tid < lutPerRow * lutSize.y && lutSize.x > 3 * lutPerRow) {
-    int weedSlot = tid % lutPerRow;
-    if (weedSlot < ${TEX_LUT_FLAGS_PER_ROW}) {
-      vec4 weedFlags = texelFetch(uTexLut, ivec2(3 * lutPerRow, tid / lutPerRow), 0);
+    // Past TEX_LUT_FLAGS_PER_ROW frames a row, each group of them has two flags texels of its own (textureLutLayout).
+    int weedRowSlot = tid % lutPerRow;
+    int weedG = weedRowSlot / ${TEX_LUT_FLAGS_PER_ROW};
+    int weedSlot = weedRowSlot - ${TEX_LUT_FLAGS_PER_ROW} * weedG;
+    {
+      vec4 weedFlags = texelFetch(uTexLut, ivec2(3 * lutPerRow + 2 * weedG, tid / lutPerRow), 0);
       int weedC = weedSlot / ${TEX_LUT_FLAG_BITS};
       float weedF = weedC == 0 ? weedFlags.x : (weedC == 1 ? weedFlags.y : (weedC == 2 ? weedFlags.z : weedFlags.w));
       if (((uint(weedF) >> uint(weedSlot - ${TEX_LUT_FLAG_BITS} * weedC)) & 1u) == 0u) vPlain = 1.0;
@@ -300,7 +303,7 @@ export function pixelDepthVertex(source, { gbuf = false, faces = false, cull = '
  */
 const FOOT_RY_GLSL = `  {
     ivec2 footLut = textureSize(uTexLut, 0);
-    int footPer = footLut.x / 3;
+    int footPer = footLut.x > 290 ? footLut.x * 96 / 290 : footLut.x / 3;
     vec2 footBase = tid >= 0 && tid < footPer * footLut.y
       ? texelFetch(uTexLut, ivec2(3 * (tid % footPer) + 2, tid / footPer), 0).zw
       : vec2(0.0);
@@ -309,7 +312,7 @@ const FOOT_RY_GLSL = `  {
 
 /** N-262: FOOT_RY_GLSL in WGSL (the vertex's `footRy`). */
 const FOOT_RY_WGSL = `  let footLut = vec2<i32>(textureDimensions(uTexLut));
-  let footPer = footLut.x / 3;
+  let footPer = select(footLut.x / 3, footLut.x * 96 / 290, footLut.x > 290);
   var footBase = vec2<f32>(0.0);
   if (tid >= 0 && tid < footPer * footLut.y) {
     footBase = textureLoad(uTexLut, vec2<i32>(3 * (tid % footPer) + 2, tid / footPer), 0).zw;
@@ -579,9 +582,12 @@ const FRAGMENT_ENTRY_WGSL = /@fragment\nfn (\w+)\(in: VertexOut\) -> @location\(
 function plainWgsl(gbuf) {
   return `  out.vPlain = 0.0;
   if (tid >= 0 && tid < lutPerRow * i32(lutSize.y) && i32(lutSize.x) > 3 * lutPerRow) {
-    let weedSlot = tid % lutPerRow;
-    if (weedSlot < ${TEX_LUT_FLAGS_PER_ROW}) {
-      let weedFlags = textureLoad(uTexLut, vec2<i32>(3 * lutPerRow, tid / lutPerRow), 0);
+    // Past TEX_LUT_FLAGS_PER_ROW frames a row, each group of them has two flags texels of its own (textureLutLayout).
+    let weedRowSlot = tid % lutPerRow;
+    let weedG = weedRowSlot / ${TEX_LUT_FLAGS_PER_ROW};
+    let weedSlot = weedRowSlot - ${TEX_LUT_FLAGS_PER_ROW} * weedG;
+    {
+      let weedFlags = textureLoad(uTexLut, vec2<i32>(3 * lutPerRow + 2 * weedG, tid / lutPerRow), 0);
       let weedC = weedSlot / ${TEX_LUT_FLAG_BITS};
       let weedF = select(select(select(weedFlags.w, weedFlags.z, weedC == 2), weedFlags.y, weedC == 1), weedFlags.x, weedC == 0);
       if (((u32(weedF) >> u32(weedSlot - ${TEX_LUT_FLAG_BITS} * weedC)) & 1u) == 0u) { out.vPlain = 1.0; }

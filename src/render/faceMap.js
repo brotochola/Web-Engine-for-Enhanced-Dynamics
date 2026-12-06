@@ -282,7 +282,7 @@ ${FOOT_SORT_GLSL}  vRender = 0.0;
   {
     int gbufTid = int(aInstTexId + 0.5);
     ivec2 gbufLut = textureSize(uTexLut, 0);
-    int gbufPer = gbufLut.x / 3;
+    int gbufPer = gbufLut.x > 290 ? gbufLut.x * 96 / 290 : gbufLut.x / 3;
     if (gbufTid >= 0 && gbufTid < gbufPer * gbufLut.y) {
       vRender = texelFetch(uTexLut, ivec2(3 * (gbufTid % gbufPer) + 2, gbufTid / gbufPer), 0).z < 0.0 ? 1.0 : 0.0;
     }

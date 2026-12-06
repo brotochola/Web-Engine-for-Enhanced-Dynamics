@@ -15,7 +15,7 @@ import {
   frameAlphaKinds, frameSolidTexels, lutBaseFloats, sheetCastsSolid,
 } from '../../src/render/frameBase.js';
 import {
-  buildTextureLut, packTextureLutRgba, textureLutLayout, textureLutSolid, textureLutTexels,
+  buildTextureLut, packTextureLutRgba, textureLutLayout, textureLutPerRow, textureLutSolid, textureLutTexels,
 } from '../../src/render/instancedSpriteBatch.js';
 import { pixelDepthFragment, pixelDepthVertex, pixelDepthWgsl } from '../../src/render/pixelDepth.js';
 import { readEngineShader } from './engineShaderSources.mjs';
@@ -156,12 +156,14 @@ test('each frame\'s json base says what its texels hold, and only a glowing fram
  * frame has a soft or glowing texel (or the table cannot say), 0 for a plain frame.
  */
 function shaderSoftOrGlow(rgba, width, height, tid) {
-  const perRow = Math.floor(width / 3);
+  const perRow = textureLutPerRow(width);
   if (tid < 0 || tid >= perRow * height || width <= 3 * perRow) return 1;
-  const slot = tid % perRow;
-  if (slot >= TEX_LUT_FLAGS_PER_ROW) return 1;
+  // DX-ONEPATH step 5: past TEX_LUT_FLAGS_PER_ROW frames a row, each group of them has its own flags texels.
+  const rowSlot = tid % perRow;
+  const g = Math.floor(rowSlot / TEX_LUT_FLAGS_PER_ROW);
+  const slot = rowSlot - TEX_LUT_FLAGS_PER_ROW * g;
   const c = Math.floor(slot / TEX_LUT_FLAG_BITS);
-  const f = rgba[(Math.floor(tid / perRow) * width + 3 * perRow) * 4 + c];
+  const f = rgba[(Math.floor(tid / perRow) * width + 3 * perRow + 2 * g) * 4 + c];
   assert.equal(Math.fround(f), f, 'a float32 holds the bits exactly');
   return (Math.trunc(f) >>> (slot - TEX_LUT_FLAG_BITS * c)) & 1;
 }
@@ -186,9 +188,10 @@ test('the texture table keeps each frame\'s texels on the CPU and its soft-or-gl
     const t = texelsOf(i);
     return t === undefined || (t & (FRAME_SOFT | FRAME_GLOW)) !== 0 ? 1 : 0;
   };
-  // One frame a row; then folded at 10 rows (3 a row) and at 400 rows (100 a row: slots past 96 have no bit). B3: at
-  // the default 2048, past 96 a row the rows grow instead (TEX_LUT_TALL_ROWS), so every frame keeps its bit.
-  for (const [n, maxRows] of [[7, 2048], [25, 10], [40000, 400], [200000, 2048]]) {
+  // One frame a row; then folded at 10 rows (3 a row) and at 600 rows (100 a row: two groups of 96, each with its flags
+  // texels). B3: at the default 2048, past 96 a row the rows grow instead (TEX_LUT_TALL_ROWS); DX-ONEPATH step 5: past
+  // 786 432 frames they hold groups of 96 again, so every frame keeps its bit.
+  for (const [n, maxRows] of [[7, 2048], [25, 10], [60000, 600], [200000, 2048], [800000, 2048]]) {
     const lut = buildTextureLut(textures(n, texelsOf));
     const cpu = textureLutTexels(lut);
     assert.equal(cpu.length, n);
@@ -196,9 +199,10 @@ test('the texture table keeps each frame\'s texels on the CPU and its soft-or-gl
     const rgba = packTextureLutRgba(lut, n, maxRows);
     const { perRow, width, height } = textureLutLayout(n, maxRows);
     if (n === 200000) assert.equal(perRow, TEX_LUT_FLAGS_PER_ROW, 'every slot of a row has its bit');
+    if (n === 800000) assert.deepEqual([perRow, width], [2 * TEX_LUT_FLAGS_PER_ROW, 580], 'two groups a row, their flags texels after the frames');
+    assert.equal(textureLutPerRow(width), perRow, `${n}: the shaders' perRow from the width`);
     for (let t = 0; t < n; t++) {
-      const want = t % perRow < TEX_LUT_FLAGS_PER_ROW ? softOrGlow(t) : 1;
-      assert.equal(shaderSoftOrGlow(rgba, width, height, t), want, `${n} frames at ${maxRows} rows, frame ${t}`);
+      assert.equal(shaderSoftOrGlow(rgba, width, height, t), softOrGlow(t), `${n} frames at ${maxRows} rows, frame ${t}`);
     }
     // The frames' own texels are untouched by the flags: the size is the texture's.
     for (let t = 0; t < n; t++) {
@@ -223,8 +227,8 @@ test('the depth programs read the bit after their own LUT read and the edge pass
   for (const gbuf of [false, true]) {
     const vert = pixelDepthVertex(shader('instancedSprite.vert.glsl'), { gbuf });
     assert.match(vert, /flat out float vPlain;/);
-    const read = vert.indexOf('texelFetch(uTexLut, ivec2(3 * lutPerRow, tid / lutPerRow), 0)');
-    assert.ok(read > vert.indexOf('int lutPerRow = lutSize.x / 3;'), 'after the shader\'s own table read');
+    const read = vert.indexOf('texelFetch(uTexLut, ivec2(3 * lutPerRow + 2 * weedG, tid / lutPerRow), 0)');
+    assert.ok(read > vert.indexOf('int lutPerRow = lutSize.x > 290 ? lutSize.x * 96 / 290 : lutSize.x / 3;'), 'after the shader\'s own table read');
     assert.ok(vert.includes('lutSize.x > 3 * lutPerRow'), 'only when the table has the flags texel');
     assert.ok(vert.includes('& 1u) == 0u) vPlain = 1.0;'), 'plain when the bit is clear');
     assert.equal(vert.includes('if (((uint(aInstGbuf.x + 0.5) >> 21u) & 1u) != 0u) vPlain = 0.0;'), gbuf, 'an unshaded word');
@@ -234,7 +238,7 @@ test('the depth programs read the bit after their own LUT read and the edge pass
     assert.doesNotMatch(pixelDepthFragment(shader('instancedSprite.frag.glsl'), { gbuf }), /vPlain/, 'the opaque pass does not read it');
     const wgsl = pixelDepthWgsl(shader('instancedSprite.wgsl'), { gbuf });
     assert.match(wgsl, /@location\(14\) @interpolate\(flat\) vPlain: f32,/);
-    assert.ok(wgsl.indexOf('textureLoad(uTexLut, vec2<i32>(3 * lutPerRow, tid / lutPerRow), 0)') > wgsl.indexOf('let lutPerRow = i32(lutSize.x) / 3;'));
+    assert.ok(wgsl.indexOf('textureLoad(uTexLut, vec2<i32>(3 * lutPerRow + 2 * weedG, tid / lutPerRow), 0)') > wgsl.indexOf('let lutPerRow = select(i32(lutSize.x) / 3, i32(lutSize.x) * 96 / 290, i32(lutSize.x) > 290);'));
     assert.ok(wgsl.includes('& 1u) == 0u) { out.vPlain = 1.0; }'));
     assert.equal(wgsl.includes('if (((u32(aInstGbuf.x + 0.5) >> 21u) & 1u) != 0u) { out.vPlain = 0.0; }'), gbuf);
     assert.match(wgsl, /ad <= 0\.0 \|\| \(ad >= 0\.5 && in\.vPlain > 0\.5\)/);

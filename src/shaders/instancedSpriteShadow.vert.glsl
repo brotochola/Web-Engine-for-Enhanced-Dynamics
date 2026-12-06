@@ -46,7 +46,7 @@ void main() {
   int tid = int(aInstTexId + 0.5);
   ivec2 lutSize = textureSize(uTexLut, 0);
   // N-111: lutPerRow textureIds a row, so no side of the LUT passes MAX_TEXTURE_SIZE (instancedSpriteBatch.js).
-  int lutPerRow = lutSize.x / 3;
+  int lutPerRow = lutSize.x > 290 ? lutSize.x * 96 / 290 : lutSize.x / 3;
   vec2 aInstSize = vec2(0.0);
   vec4 aInstUV = vec4(0.0);
   vec4 aInstTrim = vec4(0.0);

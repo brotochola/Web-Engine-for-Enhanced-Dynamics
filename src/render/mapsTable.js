@@ -7,7 +7,7 @@
  * - z: the frame's marks, MAPS_* below (0: no maps at all);
  * - w: 0.
  * Every frame has its own window, also where several share a rectangle of the twin (the sheets that name the same map
- * files: their trims differ). The texture table's `width / 3` stays as every other reader has it.
+ * files: their trims differ). The texture table's layout stays as every other reader has it (textureLutPerRow).
  *
  * The atlas's json gives each frame with maps its window (`frames[name].maps`: { x, y, heights?, relief? }, the twin
  * page's texel of the frame's top left), and each frame of an unshaded sheet `frames[name].unshaded`. A baked atlas from before E-496 gives none: its twin page has the atlas's size

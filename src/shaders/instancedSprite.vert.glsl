@@ -27,7 +27,7 @@ void main() {
   int tid = int(aInstTexId + 0.5);
   ivec2 lutSize = textureSize(uTexLut, 0);
   // N-111: lutPerRow textureIds a row, so no side of the LUT passes MAX_TEXTURE_SIZE (instancedSpriteBatch.js).
-  int lutPerRow = lutSize.x / 3;
+  int lutPerRow = lutSize.x > 290 ? lutSize.x * 96 / 290 : lutSize.x / 3;
   vec2 aInstSize = vec2(0.0);
   vec4 aInstUV = vec4(0.0);
   vec4 aInstTrim = vec4(0.0);
@@ -72,9 +72,12 @@ void main() {
   // _lightHalo) sends its alpha negative: the fragment shaders add its colour (alpha 0 out) and read its size as coverage.
   float weedAddSign = 1.0;
   if (tid >= 0 && tid < lutPerRow * lutSize.y && lutSize.x > 3 * lutPerRow + 1) {
-    int weedAs = tid % lutPerRow;
-    if (weedAs < 96) {
-      vec4 weedAf = texelFetch(uTexLut, ivec2(3 * lutPerRow + 1, tid / lutPerRow), 0);
+    // Past 96 frames a row, each 96 has two flags texels of its own (textureLutLayout).
+    int weedArow = tid % lutPerRow;
+    int weedAg = weedArow / 96;
+    int weedAs = weedArow - 96 * weedAg;
+    {
+      vec4 weedAf = texelFetch(uTexLut, ivec2(3 * lutPerRow + 2 * weedAg + 1, tid / lutPerRow), 0);
       int weedAc = weedAs / 24;
       float weedAv = weedAc == 0 ? weedAf.x : (weedAc == 1 ? weedAf.y : (weedAc == 2 ? weedAf.z : weedAf.w));
       if (((uint(weedAv) >> uint(weedAs - 24 * weedAc)) & 1u) != 0u) weedAddSign = -1.0;

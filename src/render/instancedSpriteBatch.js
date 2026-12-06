@@ -203,25 +203,38 @@ export const TEX_LUT_RGBA_WIDTH = 3;
 export const TEX_LUT_PAGE_STRIDE = 65536;
 /**
  * N-111. The LUT's most rows: WebGL 2's promised MAX_TEXTURE_SIZE, so the texture uploads on every GPU (SwiftShader's
- * limit is 8 192, a phone's often 4 096). Past it each row holds several textureIds; the shaders read
- * textureSize(uTexLut).x / TEX_LUT_RGBA_WIDTH of them a row.
+ * limit is 8 192, a phone's often 4 096). Past it each row holds several textureIds; the shaders find how many from
+ * textureSize(uTexLut).x (textureLutPerRow).
  */
 export const TEX_LUT_MAX_ROWS = 2048;
 /**
  * B3: the rows the table grows to before a row holds more than TEX_LUT_FLAGS_PER_ROW frames (frameBase.js: the frames
- * a flags texel has a bit for), so every frame of an atlas up to 786 432 frames keeps its flags: WebGPU's default
- * maxTextureDimension2D and SwiftShader's MAX_TEXTURE_SIZE. Past 196 608 frames (TEX_LUT_MAX_ROWS rows of 96) the
- * rows hold 96 until there are this many; past 786 432 more again, their slots past 96 without a bit (soft or glow, not
- * additive, as a table without the texel reads).
+ * a flags texel has a bit for): WebGPU's default maxTextureDimension2D and SwiftShader's MAX_TEXTURE_SIZE. Past 196 608
+ * frames (TEX_LUT_MAX_ROWS rows of 96) the rows hold 96 until there are this many; DX-ONEPATH step 5: past 786 432 a row
+ * holds whole groups of 96 frames, each group with its two flags texels (TEX_LUT_GROUP_TEXELS), so every frame keeps
+ * its flags.
  */
 export const TEX_LUT_TALL_ROWS = 8192;
+/**
+ * DX-ONEPATH step 5: a group's texels in a row of more than TEX_LUT_FLAGS_PER_ROW frames: its frames' and its two flags
+ * texels (soft-or-glow, additive). A table wider than this has perRow = width * 96 / 290; a narrower one, width / 3
+ * (one or two flags texels after the frames): the shaders' lutPerRow.
+ */
+export const TEX_LUT_GROUP_TEXELS = TEX_LUT_FLAGS_PER_ROW * TEX_LUT_RGBA_WIDTH + 2;
+
+/** The frames a row of a texture table `width` texels wide holds (what the shaders' lutPerRow computes). */
+export function textureLutPerRow(width) {
+  return width > TEX_LUT_GROUP_TEXELS ? Math.floor((width * TEX_LUT_FLAGS_PER_ROW) / TEX_LUT_GROUP_TEXELS) : Math.floor(width / TEX_LUT_RGBA_WIDTH);
+}
 
 /**
  * N-111. The LUT texture for `count` textureIds: `perRow` of them a row (1 until count passes `maxRows`; B3: at the
  * default `maxRows`, 96 a row from there up to TEX_LUT_TALL_ROWS rows), `width` texels
  * (TEX_LUT_RGBA_WIDTH each, then H-EDGE's flags texel: frameBase.js TEX_LUT_SOFT_OR_GLOW, and N-418's additive one where a
  * frame is: lutFlagTexels) and `height` rows. textureId t is at texel (TEX_LUT_RGBA_WIDTH * (t % perRow), t / perRow), its
- * row's flags at (TEX_LUT_RGBA_WIDTH * perRow, t / perRow), its additive flags one texel on.
+ * row's flags at (TEX_LUT_RGBA_WIDTH * perRow, t / perRow), its additive flags one texel on. DX-ONEPATH step 5: past
+ * TEX_LUT_FLAGS_PER_ROW frames a row, perRow is whole groups of them and each group g has both flags texels, at
+ * TEX_LUT_RGBA_WIDTH * perRow + 2g and one on (textureLutPerRow reads perRow back from the width).
  * @param {number} count
  * @param {number} [maxRows]
  * @param {number} [flags] the flags texels a row (1, or 2 with the additive one)
@@ -235,11 +248,17 @@ export function textureLutLayout(count, maxRows = TEX_LUT_MAX_ROWS, flags = 1) {
     rows = TEX_LUT_TALL_ROWS;
     perRow = Math.max(TEX_LUT_FLAGS_PER_ROW, Math.ceil(n / rows));
   }
-  const width = perRow * TEX_LUT_RGBA_WIDTH + flags;
+  let flagTexels = flags;
+  if (perRow > TEX_LUT_FLAGS_PER_ROW) {
+    const groups = Math.ceil(perRow / TEX_LUT_FLAGS_PER_ROW);
+    perRow = groups * TEX_LUT_FLAGS_PER_ROW;
+    flagTexels = 2 * groups;
+  }
+  const width = perRow * TEX_LUT_RGBA_WIDTH + flagTexels;
   if (width > rows) {
-    throw new Error(
-      `WeedJS: the atlas has ${n} frames; its texture table holds at most ${Math.floor((rows - 1) / TEX_LUT_RGBA_WIDTH) * rows} (${rows} x ${rows} texels)`
-    );
+    // The most a row holds: whole groups of TEX_LUT_FLAGS_PER_ROW frames, or as many single frames as fit before one flags texel.
+    const most = Math.max(Math.floor(rows / TEX_LUT_GROUP_TEXELS) * TEX_LUT_FLAGS_PER_ROW, Math.min(TEX_LUT_FLAGS_PER_ROW, Math.floor((rows - 1) / TEX_LUT_RGBA_WIDTH)));
+    throw new Error(`WeedJS: the atlas has ${n} frames; its texture table holds at most ${most * rows} (${rows} x ${rows} texels)`);
   }
   return { perRow, width, height: Math.ceil(n / perRow) };
 }
@@ -437,11 +456,15 @@ export function packTextureLutRgba(lut, count, maxRows = TEX_LUT_MAX_ROWS, addit
     const row = (i / perRow) | 0;
     const slot = i % perRow;
     const dst = (row * width + slot * TEX_LUT_RGBA_WIDTH) * 4;
-    if (slot < TEX_LUT_FLAGS_PER_ROW && (texels === null || i >= texels.length || (texels[i] & TEX_LUT_SOFT_OR_GLOW) !== 0)) {
-      out[(row * width + perRow * TEX_LUT_RGBA_WIDTH) * 4 + ((slot / TEX_LUT_FLAG_BITS) | 0)] += 2 ** (slot % TEX_LUT_FLAG_BITS);
+    // Its group's flags texels (the only group of a row of TEX_LUT_FLAGS_PER_ROW frames or fewer) and its bit in them.
+    const group = (slot / TEX_LUT_FLAGS_PER_ROW) | 0;
+    const bit = slot - group * TEX_LUT_FLAGS_PER_ROW;
+    const flagsAt = (row * width + perRow * TEX_LUT_RGBA_WIDTH + 2 * group) * 4 + ((bit / TEX_LUT_FLAG_BITS) | 0);
+    if (texels === null || i >= texels.length || (texels[i] & TEX_LUT_SOFT_OR_GLOW) !== 0) {
+      out[flagsAt] += 2 ** (bit % TEX_LUT_FLAG_BITS);
     }
-    if (flags > 1 && slot < TEX_LUT_FLAGS_PER_ROW && i < additive.length && additive[i] === 1) {
-      out[(row * width + perRow * TEX_LUT_RGBA_WIDTH + 1) * 4 + ((slot / TEX_LUT_FLAG_BITS) | 0)] += 2 ** (slot % TEX_LUT_FLAG_BITS);
+    if (additive !== null && i < additive.length && additive[i] === 1) {
+      out[flagsAt + 4] += 2 ** (bit % TEX_LUT_FLAG_BITS);
     }
     if (i < srcN) {
       const s = i * TEX_LUT_FLOATS;

@@ -62,9 +62,10 @@ export function frameBaseWithBuiltinTexels(name, base) {
  * texel of alpha 1 to 127 or a glowing one (or was not scanned): the frames whose pixels DX-DEPTH's edge pass may draw
  * with an opaque tint besides the soft edges linear filtering makes. A bit a frame, at its slot in its row (t % perRow),
  * in a flags texel after the row's frames (textureLutLayout), TEX_LUT_FLAG_BITS a channel (whole numbers a float32 holds
- * exactly), so TEX_LUT_FLAGS_PER_ROW slots a row have one (B3: the table grows its rows rather than pass them, up to
- * 786 432 frames: instancedSpriteBatch.js TEX_LUT_TALL_ROWS); a shader reads a slot past them, or a table without the
- * texel, as set. Every shader that reads the table still finds perRow as its width / 3.
+ * exactly), so TEX_LUT_FLAGS_PER_ROW slots have one (B3: the table grows its rows rather than pass them, up to 786 432
+ * frames: instancedSpriteBatch.js TEX_LUT_TALL_ROWS; DX-ONEPATH step 5: past them a row holds groups of
+ * TEX_LUT_FLAGS_PER_ROW, each with its own flags texels); a shader reads a table without the texel as set. Every shader
+ * that reads the table finds perRow from its width (instancedSpriteBatch.js textureLutPerRow).
  */
 export const TEX_LUT_SOFT_OR_GLOW = FRAME_SOFT | FRAME_GLOW | FRAME_UNSCANNED;
 export const TEX_LUT_FLAG_BITS = 24;

@@ -111,7 +111,7 @@ void main() {
   if (anim < animSize.x * animSize.y) tid = int(texelFetch(uAnimStart, ivec2(anim % animSize.x, anim / animSize.x), 0).r + 0.5);
   ivec2 lutSize = textureSize(uTexLut, 0);
   // N-111: lutPerRow textureIds a row, so no side of the LUT passes MAX_TEXTURE_SIZE (instancedSpriteBatch.js).
-  int lutPerRow = lutSize.x / 3;
+  int lutPerRow = lutSize.x > 290 ? lutSize.x * 96 / 290 : lutSize.x / 3;
   vec2 size = vec2(0.0);
   vec4 uv = vec4(0.0);
   vec4 trim = vec4(0.0);

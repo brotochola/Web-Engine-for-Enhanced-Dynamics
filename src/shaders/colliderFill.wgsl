@@ -74,7 +74,7 @@ fn mainVert(
   let tid = i32(aInstTexId + 0.5);
   let lutSize = textureDimensions(uTexLut);
   // N-111: lutPerRow textureIds a row, so no side of the LUT passes the device's limit (instancedSpriteBatch.js).
-  let lutPerRow = i32(lutSize.x) / 3;
+  let lutPerRow = select(i32(lutSize.x) / 3, i32(lutSize.x) * 96 / 290, i32(lutSize.x) > 290);
   var orig = vec2<f32>(0.0);
   var atlasUV = vec4<f32>(0.0);
   // DX-ONEPATH step 5: the frame's page of the atlas, over its trim x in the table (TEX_LUT_PAGE_STRIDE).

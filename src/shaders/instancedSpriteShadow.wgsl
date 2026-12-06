@@ -66,7 +66,7 @@ fn mainVert(
   let tid = i32(aInstTexId + 0.5);
   let lutSize = textureDimensions(uTexLut);
   // N-111: lutPerRow textureIds a row, so no side of the LUT passes the device's limit (instancedSpriteBatch.js).
-  let lutPerRow = i32(lutSize.x) / 3;
+  let lutPerRow = select(i32(lutSize.x) / 3, i32(lutSize.x) * 96 / 290, i32(lutSize.x) > 290);
   var aInstSize = vec2<f32>(0.0);
   var aInstUV = vec4<f32>(0.0);
   var aInstTrim = vec4<f32>(0.0);
