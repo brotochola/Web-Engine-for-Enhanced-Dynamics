@@ -1,18 +1,15 @@
-// The WASM instanced-row pack (E-76 W9): loads gpuPack.wasm onto the render-queue memory and packs
-// sprite and caster rows as packInstancedRows does on its two fast paths (world space, no pixel
-// snap, no type filter), with the same bits. The queue columns, the destination and the indices are
-// views on that memory, so their byteOffsets are the kernel's addresses; indices kept elsewhere are
-// copied into the memory's index scratch first. Anything else returns -1 and the caller packs in JS.
+// The GPU's rows from the render queue through gpuPack.wasm (E-76 W9's kernel) on the render-queue memory: the keyed
+// sprite pack by queue row and its G-buffer words, the held poses, the opaque pass's rows, the keyed caster rows with
+// their sun frames and ways, and the lamps' frames of the stamp rows (DX-ONEPATH 4b took out the full rows' packs). The
+// queue columns, the destinations and the indices are views on that memory, so their byteOffsets are the kernel's
+// addresses; indices kept elsewhere are copied into the memory's index scratch first. A call the kernel cannot take
+// returns -1.
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import {
-  CASTER_WAY_RECORD_WORDS, GPU_CASTER_FLOATS, GPU_CASTER_WAY_UPDATE_WORDS, GPU_GBUF_FLOATS, GPU_KEYED_STAMP_FLOATS,
-  GPU_SPRITE_FLOATS,
+  CASTER_WAY_RECORD_WORDS, GPU_CASTER_WAY_UPDATE_WORDS, GPU_GBUF_FLOATS, GPU_KEYED_STAMP_FLOATS,
 } from './gpuQueueLayout.js';
 import { engineWasmUrl } from '../wasm/engine.js';
-
-/** Lists shorter than this pack by gathering: the scatter's inverse costs a pass over the queue. */
-export const SCATTER_MIN_ROWS = 4096;
 
 /** The queue columns the kernel reads, in its column-table order (wasm/gpuPack.c). */
 export const GPU_PACK_COLUMNS = [
@@ -151,33 +148,23 @@ export function keyedSunViews(buffer, byte) {
  * @param {WebAssembly.Memory} memory
  * @param {{ tableByte: number, tableSlots: number, indexByte: number, indexCap: number, particlesByte: number }} layout
  *   createRenderQueueMemory's layout: room for `tableSlots` column tables, an index scratch of
- *   `indexCap` u32, the scatter's inverse (`inverseByte`, one u32 per queue row; 0 for none) and one
- *   u32 for the particle count; E-372: the sun frames' region (`keyedSunByte`, -1 or none: no region); DX-ONEPATH
- *   item 4: the caster ways' region (`casterWaysByte`, -1 or none: no region) for `casterWaysEntities` entities
+ *   `indexCap` u32 and the results (144 bytes: the particle count, then `params`); E-372: the sun frames' region
+ *   (`keyedSunByte`, -1 or none: no region); DX-ONEPATH item 4: the caster ways' region (`casterWaysByte`, -1 or none:
+ *   no region) for `casterWaysEntities` entities
  */
-/** The doubles the general pack reads (wasm/gpuPack.c pack_general): flags, then the camera, snap and type values. */
-const GENERAL_PARAMS = 16;
+/** The doubles of the results past their first 16 bytes (`params`): the opaque rows' cover, the G-buffer words' block. */
+const PARAMS_DOUBLES = 16;
 
 export async function bindGpuPack(memory, layout) {
   const k = await loadWasmKernel('gpuPack', engineWasmUrl, memory, [
-    'pack_sprites', 'pack_casters', 'pack_sprites_scatter', 'pack_casters_scatter',
-    'pack_sprites_general', 'pack_casters_general',
     'pack_casters_keyed', 'pack_casters_keyed_scan', 'pack_casters_keyed_scan_xy',
     'pack_sprites_keyed_rows', 'pack_sprites_keyed_rows_gbuf', 'lamp_frames',
-    'pack_casters_framed', 'pack_casters_scatter_framed',
     'pack_sprites_keyed_rows_gbuf_statics', 'opaque_keyed_rows', 'opaque_keyed_slots',
     'keyed_pose_diff', 'keyed_held_merge', 'keyed_pose_take', 'pack_sprites_keyed_rows_all', 'pack_sprites_keyed_rows_gbuf_all',
     'pack_sprites_keyed_rows_gbuf_statics_all',
   ]);
   return {
     buffer: memory.buffer,
-    sprites: k.pack_sprites,
-    casters: k.pack_casters,
-    spritesScatter: k.pack_sprites_scatter,
-    castersScatter: k.pack_casters_scatter,
-    // E-394: the caster rows with their sun frames and entities from the sun frames' region (exports of their own).
-    castersFramed: k.pack_casters_framed,
-    castersScatterFramed: k.pack_casters_scatter_framed,
     // E-177, E-201: each drawn instance's queue row (the shader fetches the pose by row) and its statics' key in draw
     // order, the statics that changed as updates of a table by key.
     spritesKeyedRows: k.pack_sprites_keyed_rows,
@@ -208,13 +195,10 @@ export async function bindGpuPack(memory, layout) {
     castersKeyedScanXy: k.pack_casters_keyed_scan_xy,
     // E-393: the lamps' frames of directional casters in the stamp rows.
     lampFrames: k.lamp_frames,
-    // Close-out group B: packInstancedRows' slow path (a type filter, screen space, pixel snap), its parameters 16
-    // bytes into the results region (GENERAL_PARAMS doubles).
-    spritesGeneral: k.pack_sprites_general,
-    castersGeneral: k.pack_casters_general,
-    params: new Float64Array(memory.buffer, layout.particlesByte + 16, GENERAL_PARAMS),
+    // The results region past its first 16 bytes (PARAMS_DOUBLES doubles): the opaque rows' cover, the G-buffer words'
+    // block.
+    params: new Float64Array(memory.buffer, layout.particlesByte + 16, PARAMS_DOUBLES),
     paramsByte: layout.particlesByte + 16,
-    inverseByte: layout.inverseByte | 0,
     u32: new Uint32Array(memory.buffer),
     tableByte: layout.tableByte,
     tableSlots: layout.tableSlots,
@@ -230,36 +214,6 @@ export async function bindGpuPack(memory, layout) {
     // E-479: the frames' texels in the memory (opaqueKeyedRowsWasm's table), a view kept while its place does.
     opaqueTexels: null,
   };
-}
-
-/**
- * The byte offset of the column table for q's columns, written on first use; -1 when a column is
- * not in the memory or the tables are full. Keyed by the columns, not by q: pre-render reuses one
- * q object and points it at queue A or B each frame.
- */
-/**
- * The general packs' parameter block (GENERAL_PARAMS doubles, gpuPack.c's): the space and filter flags, the camera
- * terms and the type filters, from a pack context (makePackContext). N-303 CR-18: one copy for the instanced and the pose
- * packs, which pass the camera's place and scale as they read them.
- */
-function writeGeneralParams(P, ctx, cameraX, cameraY, screenScale) {
-  P[0] = (ctx.useScreen ? 1 : 0) | (ctx.useScreen && ctx.cameraRot ? 2 : 0)
-    | (ctx.filterTypes ? 8 : 0) | (ctx.hasInclude ? 16 : 0);
-  P[1] = cameraX;
-  P[2] = cameraY;
-  P[3] = screenScale;
-  P[4] = ctx.camC;
-  P[5] = ctx.camS;
-  P[6] = ctx.focusX;
-  P[7] = ctx.focusY;
-  P[8] = ctx.halfW;
-  P[9] = ctx.halfH;
-  P[10] = 0;
-  P[11] = 0;
-  P[12] = 0;
-  P[13] = ctx.includeType | 0;
-  P[14] = ctx.exclude0 | 0;
-  P[15] = ctx.exclude1 | 0;
 }
 
 /**
@@ -339,6 +293,11 @@ function opaqueTables(b, tables, area, texels) {
   return texelsByte;
 }
 
+/**
+ * The byte offset of the column table for q's columns, written on first use; -1 when a column is
+ * not in the memory or the tables are full. Keyed by the columns, not by q: pre-render reuses one
+ * q object and points it at queue A or B each frame.
+ */
 function tableFor(b, q) {
   const cols = GPU_PACK_COLUMNS;
   const entry = b.tables.get(q.x);
@@ -390,75 +349,6 @@ function indexByteFor(b, ctx, count, capacity) {
   const u32 = b.u32;
   for (let k = 0; k < n; k++) u32[base + k] = idx[k];
   return b.indexByte;
-}
-
-/**
- * packInstancedRows(q, ctx, dst, dstU32, floatsPer, capacity, shadowCast) through the kernel.
- * E-394: with `sun` (caster rows; null: none), the columns packKeyedCastersScanWasm takes, each row's entity in its tint
- * float and its sun frame (its texture, and its scale's sign for a mirrored frame) too, as preRenderWorker.js
- * applySunFramesFor writes them with the queue's scales, from the sun frames' region (its tables brought to this turn by
- * syncKeyedSunTables). It sets `sun.framed`, whether the kernel wrote them (not on the general path, a column outside the
- * memory, no region), and `sun.listed`, the rows it left for the JS (pairs in b.keyedSun.list: output row, entity; past
- * its listCap only counted).
- * @returns {number} the rows written, or -1 when this call is not one the kernel packs
- */
-export function packInstancedRowsWasm(b, q, ctx, dst, floatsPer, capacity, shadowCast, sun = null) {
-  if (sun !== null) {
-    sun.framed = false;
-    sun.listed = 0;
-  }
-  if (!b || !q || !dst || !ctx) return -1;
-  const general = Boolean(ctx.useScreen || ctx.filterTypes);
-  if ((floatsPer | 0) !== (shadowCast ? GPU_CASTER_FLOATS : GPU_SPRITE_FLOATS)) return -1;
-  if (dst.buffer !== b.buffer) return -1;
-  const typeArr = ctx.typeArr;
-  if (typeArr && typeArr.buffer !== b.buffer) return -1;
-  const table = tableFor(b, q);
-  if (table < 0) return -1;
-  const count = ctx.scanCount | 0;
-  const indexByte = indexByteFor(b, ctx, count, capacity);
-  if (indexByte < 0) return -1;
-  const depthDenom = ctx.depthDenom || 1;
-  const invDepthDenom = 1 / (depthDenom > 0 ? depthDenom : 1);
-  const typeByte = typeArr ? typeArr.byteOffset : 0;
-  if (general) {
-    // The slow path: packInstancedRows' own values, read as it reads them.
-    writeGeneralParams(b.params, ctx, ctx.cameraX || 0, ctx.cameraY || 0, ctx.screenScale || 1);
-    const pack = shadowCast ? b.castersGeneral : b.spritesGeneral;
-    const n = pack(table, indexByte, count, capacity | 0, invDepthDenom, dst.byteOffset, typeByte, b.particlesByte, b.paramsByte);
-    ctx.particleCount = b.u32[b.particlesByte >> 2];
-    return n;
-  }
-  let out = -1;
-  // W9b: a long list over most of the queue goes through its inverse, reading the queue in order.
-  // The kernel declines (-1) a list with a repeated or out-of-range row, and the gather packs it.
-  const rows = q.count | 0;
-  // E-394: the caster rows' sun frames in the pack where the region and every column are there.
-  const sunAt = sun !== null && shadowCast && b.castersFramed ? keyedSunByte(b, sun, rows) : 0;
-  if (indexByte && b.inverseByte && count >= SCATTER_MIN_ROWS && count * 2 >= rows && rows <= b.indexCap) {
-    if (sunAt > 0) {
-      out = b.castersScatterFramed(table, indexByte, count, capacity | 0, invDepthDenom, dst.byteOffset, typeByte,
-        b.particlesByte, b.inverseByte, rows, sunAt);
-    } else {
-      const scatter = shadowCast ? b.castersScatter : b.spritesScatter;
-      out = scatter(table, indexByte, count, capacity | 0, invDepthDenom, dst.byteOffset, typeByte, b.particlesByte, b.inverseByte, rows);
-    }
-  }
-  if (out < 0) {
-    if (sunAt > 0) {
-      out = b.castersFramed(table, indexByte, count, capacity | 0, invDepthDenom, dst.byteOffset, typeByte, b.particlesByte,
-        sunAt);
-    } else {
-      const pack = shadowCast ? b.casters : b.sprites;
-      out = pack(table, indexByte, count, capacity | 0, invDepthDenom, dst.byteOffset, typeByte, b.particlesByte);
-    }
-  }
-  if (sunAt > 0) {
-    sun.framed = true;
-    sun.listed = b.keyedSun.block[KEYED_SUN.LISTED];
-  }
-  ctx.particleCount = b.u32[b.particlesByte >> 2];
-  return out;
 }
 
 /** E-177: the words of an update (gpuPack.c KEYED_ROW_WORDS): the statics, then the key. */
@@ -1023,9 +913,8 @@ function lampColumn(v, buffer, min, bytes) {
 }
 
 /**
- * E-393: the lamps' frames of `stampN` stamp rows (`rows`: keyed rows when `keyed`, GPU_KEYED_STAMP_FLOATS each, else
- * full rows of GPU_CASTER_FLOATS) through the kernel (gpuPack.c lamp_frames), as preRenderWorker.js
- * applyKeyedLampFramesInto and applyLampFramesInto write them, from the sun frames' region (its sheet table brought to
+ * E-393: the lamps' frames of `stampN` keyed stamp rows (`rows`, GPU_KEYED_STAMP_FLOATS each) through the kernel
+ * (gpuPack.c lamp_frames), as preRenderWorker.js applyKeyedLampFramesInto writes them, from the sun frames' region (its sheet table brought to
  * `cols`' tables by syncKeyedSunTables). `lightIdx` (u16) names each row's light in `lights`, whose first `lightCount` (at
  * most LAMP_FRAMES_LIGHTS) go into the light table (x, y, id; none for a missing one); `cols` holds the columns, as
  * _applyLampFrames binds them: DirectionalSprite's `active`, `mode`, `dirs` (directionIndex) and `anims` (animation),
@@ -1037,13 +926,12 @@ function lampColumn(v, buffer, min, bytes) {
  * b.keyedSun.list.
  * @returns {number}
  */
-export function lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, invG, cols, keyed) {
+export function lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, invG, cols) {
   const region = b ? b.keyedSun : null;
   if (region === null || !b.lampFrames || !rows || !lightIdx || !cols.active) return -1;
   const buf = b.buffer;
   const n = stampN >>> 0;
-  const floats = keyed ? GPU_KEYED_STAMP_FLOATS : GPU_CASTER_FLOATS;
-  if (rows.buffer !== buf || rows.length < n * floats || !lampColumn(lightIdx, buf, n, 2)) return -1;
+  if (rows.buffer !== buf || rows.length < n * GPU_KEYED_STAMP_FLOATS || !lampColumn(lightIdx, buf, n, 2)) return -1;
   const entities = cols.active.length;
   if (!lampColumn(cols.active, buf, entities, 1) || !lampColumn(cols.mode, buf, entities, 1)
     || !lampColumn(cols.dirs, buf, entities, 1) || !lampColumn(cols.anims, buf, entities, 1)
@@ -1084,7 +972,7 @@ export function lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, in
   B[LAMP_FRAMES.LISTED] = 0;
   region.quarter.set(LAMP_QUARTER);
   B[LAMP_FRAMES.QUARTER] = region.quarterByte;
-  const done = b.lampFrames(rows.byteOffset, n, lightIdx.byteOffset, m, invG, region.lampByte, keyed ? 1 : 0) >>> 0;
+  const done = b.lampFrames(rows.byteOffset, n, lightIdx.byteOffset, m, invG, region.lampByte) >>> 0;
   cols.listed = B[LAMP_FRAMES.LISTED];
   return done;
 }
