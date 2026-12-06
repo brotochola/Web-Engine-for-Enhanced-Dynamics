@@ -361,6 +361,9 @@ function emitLayout(r, entities, rows, customLayers, keyedParticles, layerKeys =
     collectorYByte: r.emitCollectorY.byte,
     proxyByte: r.emitProxy.byte,
     frameCountByte: r.emitFrameCount.byte,
+    // B3: the animations and frames the texture tables hold (wasmMemoryMap.js emitTextureCaps).
+    maxAnimations: r.emitFrameCount.bytes / 4,
+    maxFrames: r.emitFrameWidth.bytes / 2,
     frameStartByte: r.emitFrameStart.byte,
     frameWidthByte: r.emitFrameWidth.byte,
     frameHeightByte: r.emitFrameHeight.byte,

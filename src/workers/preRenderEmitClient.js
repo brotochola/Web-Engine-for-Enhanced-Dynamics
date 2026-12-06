@@ -18,7 +18,7 @@ import { CLIP_TIMING_WORDS } from '../core/animationClips.js';
 import { pieceClipBases, pieceClipMaxLayers } from '../render/pieceClipTable.js';
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import {
-  EMIT_ADOBE_ASSET_BYTES, EMIT_ADOBE_MAX_ASSETS, EMIT_PROXY_SHEETS, EMIT_PROXY_STATES, EMIT_MAX_ANIMATIONS, EMIT_MAX_FRAMES,
+  EMIT_ADOBE_ASSET_BYTES, EMIT_ADOBE_MAX_ASSETS, EMIT_PROXY_SHEETS, EMIT_PROXY_STATES,
   EMIT_PARAM_DOUBLES, EMIT_TABLE_SLOTS,
 } from '../util/wasmMemoryMap.js';
 import { engineWasmUrl } from '../wasm/engine.js';
@@ -737,11 +737,11 @@ export function writeEmitTextures(b, meta) {
   const starts = meta.animationFrameStart || [];
   const counts = meta.animationFrameCount || [];
   const anims = starts.length;
-  if (anims > EMIT_MAX_ANIMATIONS || counts.length !== anims) return false;
+  if (anims > L.maxAnimations || counts.length !== anims) return false;
   const width = meta.frameWidth || null;
   const height = meta.frameHeight || null;
   const frames = width && height ? Math.min(width.length, height.length) : 0;
-  if (frames > EMIT_MAX_FRAMES) return false;
+  if (frames > L.maxFrames) return false;
   for (let g = 0; g < anims; g++) {
     // The JS reads a hole as undefined; the kernel has no hole, so such metadata stays JS.
     if (!Number.isInteger(starts[g]) || !Number.isInteger(counts[g])) return false;

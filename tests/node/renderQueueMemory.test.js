@@ -140,6 +140,27 @@ test('with the emit spec, the component blocks and the emit state are regions ap
   assert.equal(outside, 0, 'nothing written outside the SpriteRenderer block');
 });
 
+// B3: the emit's texture tables hold 65 536 animations and frames of everything but the piece characters, and the
+// scene's pieces on top (an `.lpc` brings about 1 700 one-frame animations): lpcCrowd ?variety=70's 115 749 frames.
+test('B3: the emit\'s texture tables take the emit spec\'s piece animations and frames on top of 65 536 each', () => {
+  const caps = gpuQueueCaps(MAX, { enabled: true });
+  const queueBytes = computeBufferSize(MAX);
+  const gpuBytes = computeGpuQueueBufferSize(caps);
+  const entities = 1000;
+  const spec = { entities, spriteBytes: SpriteRenderer.getBufferSize(entities), casterBytes: 0, decorationBytes: 0 };
+  const plain = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec).layout.emit;
+  assert.equal(plain.maxAnimations, EMIT_MAX_ANIMATIONS);
+  assert.equal(plain.maxFrames, EMIT_MAX_FRAMES);
+  const crowd = createRenderQueueMemory(MAX, queueBytes, gpuBytes, { ...spec, pieceAnimations: 119000, pieceFrames: 119200 });
+  const e = crowd.layout.emit;
+  assert.equal(e.maxAnimations, 65536 + 119000);
+  assert.equal(e.maxFrames, 65536 + 119200);
+  assert.ok(e.frameStartByte >= e.frameCountByte + e.maxAnimations * 4, 'the frame counts, then the first frames');
+  assert.ok(e.frameWidthByte >= e.frameStartByte + e.maxAnimations * 4);
+  assert.ok(e.frameHeightByte >= e.frameWidthByte + e.maxFrames * 2);
+  assert.ok(e.warnsByte >= e.frameHeightByte + e.maxFrames * 2, 'the next region after the frame heights');
+});
+
 test('without the emit spec the layout has no emit regions', () => {
   const { m } = setup();
   assert.equal(m.layout.emit, null);

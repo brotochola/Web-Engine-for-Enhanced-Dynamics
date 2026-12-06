@@ -2205,10 +2205,15 @@ class PreRenderWorker extends AbstractWorker {
             this.animationNameToIndex = data.textureMetadata.animationNameToIndex;
             this.frameWidth = data.textureMetadata.frameWidth;   // Uint16Array[textureId]
             this.frameHeight = data.textureMetadata.frameHeight; // Uint16Array[textureId]
-            // E-112: the kernel's copy of it (u8 sheets and states, u16 textures: valid metadata always fits).
+            // E-112: the kernel's copy of it (u8 sheets and states; B3: the tables hold the animations and frames of
+            // everything but the piece characters up to 65 536 each, and the scene's pieces on top).
             if (this._emitWasm !== null && !writeEmitTextures(this._emitWasm, data.textureMetadata)) {
-                throw new Error('[PRE_RENDER] the texture metadata does not fit the emit kernel\'s tables (a sheet past 255, '
-                    + 'more than 65 536 animations or frames, or a hole in animationFrameStart/animationFrameCount)');
+                const m = data.textureMetadata;
+                const L = this._emitWasm.layout;
+                throw new Error('[PRE_RENDER] the texture metadata does not fit the emit kernel\'s tables: a sheet past 255, '
+                    + `${m.animationFrameStart?.length} animations or ${Math.min(m.frameWidth?.length, m.frameHeight?.length)} frames `
+                    + `where they hold ${L.maxAnimations} and ${L.maxFrames} (65 536 each and the piece characters'), `
+                    + 'or a hole in animationFrameStart/animationFrameCount');
             }
         }
 

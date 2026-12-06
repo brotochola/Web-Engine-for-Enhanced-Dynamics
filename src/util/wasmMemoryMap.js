@@ -163,6 +163,7 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
   ];
   if (emit) {
     const e = emit.entities | 0;
+    const caps = emitTextureCaps(emit);
     regions.push(
       { name: 'spriteRenderer', owner: 'every worker (SpriteRenderer)', bytes: emit.spriteBytes | 0 },
       { name: 'shadowCaster', owner: 'every worker (ShadowCaster)', bytes: emit.casterBytes | 0 },
@@ -183,10 +184,10 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'emitCollectorIndex', owner: 'pre-render', bytes: n * 4 },
       { name: 'emitCollectorY', owner: 'pre-render', bytes: n * 4 },
       { name: 'emitProxy', owner: 'pre-render', bytes: EMIT_PROXY_SHEETS * EMIT_PROXY_STATES * 4 },
-      { name: 'emitFrameCount', owner: 'pre-render', bytes: EMIT_MAX_ANIMATIONS * 4 },
-      { name: 'emitFrameStart', owner: 'pre-render', bytes: EMIT_MAX_ANIMATIONS * 4 },
-      { name: 'emitFrameWidth', owner: 'pre-render', bytes: EMIT_MAX_FRAMES * 2 },
-      { name: 'emitFrameHeight', owner: 'pre-render', bytes: EMIT_MAX_FRAMES * 2 },
+      { name: 'emitFrameCount', owner: 'pre-render', bytes: caps.animations * 4 },
+      { name: 'emitFrameStart', owner: 'pre-render', bytes: caps.animations * 4 },
+      { name: 'emitFrameWidth', owner: 'pre-render', bytes: caps.frames * 2 },
+      { name: 'emitFrameHeight', owner: 'pre-render', bytes: caps.frames * 2 },
       { name: 'emitWarns', owner: 'pre-render', bytes: n * 8 },
       { name: 'emitForeign', owner: 'pre-render', bytes: n * 8 },
       { name: 'emitResults', owner: 'pre-render', bytes: 32 },
@@ -466,11 +467,25 @@ export const STAMP_SCAN_BOUNDS_DOUBLES = 6;
 /** Room for the stamp kernel's column table (shadowStampClient.js STAMP_SLOTS). */
 export const STAMP_TABLE_SLOTS = 35;
 
-/** The emit's texture tables (E-112): spritesheetId and animationState are u8, texture ids u16. */
+/**
+ * The emit's texture tables (E-112): spritesheetId and animationState are u8. EMIT_MAX_ANIMATIONS and EMIT_MAX_FRAMES:
+ * the animations and frames of everything but the piece characters (the components' u16 animation columns, frameIds.js
+ * COLUMN_ANIMATION_INDEX_MAX); B3: the scene's piece characters' own come on top (emitTextureCaps).
+ */
 export const EMIT_PROXY_SHEETS = 256;
 export const EMIT_PROXY_STATES = 256;
 export const EMIT_MAX_ANIMATIONS = 65536;
 export const EMIT_MAX_FRAMES = 65536;
+
+/**
+ * B3: the animations and frames the emit's texture tables hold: EMIT_MAX_ANIMATIONS and EMIT_MAX_FRAMES, and the piece
+ * characters' (each piece sprite an animation of the big atlas: an `.lpc` brings about 1 700) that the emit spec counts
+ * (sceneSharedBuffers.js emitBlocks: pieceAnimations, pieceFrames).
+ * @param {{ pieceAnimations?: number, pieceFrames?: number }} emit
+ */
+export function emitTextureCaps(emit) {
+  return { animations: EMIT_MAX_ANIMATIONS + (emit.pieceAnimations | 0), frames: EMIT_MAX_FRAMES + (emit.pieceFrames | 0) };
+}
 /** Room for the emit kernel's column table (preRenderEmitClient.js EMIT_SLOTS). */
 export const EMIT_TABLE_SLOTS = 256;
 /** The emit's doubles block (preRenderEmit.c E_PARAMS). */
