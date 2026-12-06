@@ -516,7 +516,10 @@ tests 146 / 1 036. Pictures 0 / 921 600 px against main on WebGL and WebGPU (lpc
 the lamps'); Predator `?light3d=1` keyedFramesProbe keyed by row on both backends, no errors. No sitting: no scene ran
 the deleted code. **Left:** the pose stash's root frames (the collect writes poses into the stash on a frame with a root;
 a root is one row now, so the queue's own columns would do) and a scene without keyed frames now draws no piece
-character (none exists: keyedSpritesEnabled).
+character (none exists: keyedSpritesEnabled). **After it:** pre-render's 15-float glow rows (171a33bb: R-2234's
+leftover; the writer sends the split's queue rows only, 0 px with `?pack=preRender` on glowStress and lpcCrowd) and
+`_beginUpload`'s screen-space tile world (c9329237: every upload is world space) went. The casters' batch's plain sprite
+program stays: never compiled or linked (E-494), and dropping it needs the batch's mesh to start on the shadow program.
 
 **Next:** 4b with the full caster rows (item 4's note: a LIVE-0 frame waits, the full sun and stamp rows go, the keyed
 cases move into the kernels), then step 5 (a big cast).
