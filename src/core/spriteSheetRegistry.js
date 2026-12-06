@@ -5,7 +5,7 @@
 import { resolveHeightScaleY } from '../util/cameraView.js';
 import { drawBuiltinTextures } from './atlas/atlasBuiltins.js';
 import { debugWorkerLog } from '../util/debugLog.js';
-import { assertAtlasFrameIds } from './atlas/frameIds.js';
+import { COLUMN_ANIMATION_INDEX_MAX, assertAtlasFrameIds } from './atlas/frameIds.js';
 import { MaxRectsPacker } from './atlas/maxRectsPacker.js';
 import {
   buildBigAtlas, getTrimBoundsInPixels, loadImage, loadSpritesheet, markFrameTexels, orderAtlasByDeclaration, paintMapsPage,
@@ -91,6 +91,16 @@ export function addBigAtlasChunks(json, proxySheets, pieceNames = null) {
     local++;
   }
   return added;
+}
+
+/** A character's piece named as a texture: past the components' 16-bit columns, so none (warned once a name). */
+const _columnWarned = new Set();
+function columnIndexMissing(name) {
+  if (!_columnWarned.has(name)) {
+    _columnWarned.add(name);
+    console.warn(`WeedJS: "${name}" is a character's piece: no decoration, bullet, particle, mesh or LiquidFun group takes it as its texture`);
+  }
+  return undefined;
 }
 
 /** SpriteSheetRegistry._frameCounts before its first lookup (and after the sheets change). */
@@ -206,6 +216,8 @@ class SpriteSheetRegistry {
       return undefined;
     }
 
+    // B3: past the components' 16-bit texture columns only a character's piece (frameIds.js COLUMN_ANIMATION_INDEX_MAX).
+    if (sheetName === 'bigAtlas' && anim.index > COLUMN_ANIMATION_INDEX_MAX) return columnIndexMissing(animName);
     return anim.index;
   }
 
@@ -1066,7 +1078,8 @@ class SpriteSheetRegistry {
     // Priority 1: Check animation names
     // Animation indices work for both particle rendering and decal stamping
     if (bigAtlas && bigAtlas.animations[textureName]) {
-      return bigAtlas.animations[textureName].index;
+      const index = bigAtlas.animations[textureName].index;
+      return index > COLUMN_ANIMATION_INDEX_MAX ? columnIndexMissing(textureName) ?? 0 : index;
     }
 
     // Priority 2: Check specific frame names

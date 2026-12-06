@@ -6,6 +6,7 @@
 import { Component } from '../core/component.js';
 import { MeshGeometry } from '../core/meshGeometry.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
+import { COLUMN_ANIMATION_INDEX_MAX } from '../core/atlas/frameIds.js';
 import { SPRITE_TILE_MODE } from '../util/configDefaults.js';
 import { triangulateSimplePolygon } from '../render/meshTriangulate.js';
 import { packTileOffset01, unpackTileOffset01 } from './spriteRenderer.js';
@@ -77,7 +78,8 @@ export function resolveMeshTextureId(name) {
   if (!name) return MESH_NO_TEXTURE;
   const atlas = SpriteSheetRegistry.spritesheets?.get?.('bigAtlas');
   const anim = atlas?.animations?.[name];
-  if (anim && anim.index != null) return anim.index | 0;
+  // B3: past the 16-bit column only a character's piece (frameIds.js COLUMN_ANIMATION_INDEX_MAX): none.
+  if (anim && anim.index != null && anim.index <= COLUMN_ANIMATION_INDEX_MAX) return anim.index | 0;
   const decal = SpriteSheetRegistry.decalFrameNameToId;
   if (decal && decal[name] !== undefined) return decal[name] | 0;
   console.warn(`MeshRenderer.setTexture: "${name}" not found`);

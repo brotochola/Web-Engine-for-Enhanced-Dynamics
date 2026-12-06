@@ -45,6 +45,7 @@ import { CollisionListener } from '../components/collisionListener.js';
 import { JointBreakListener } from '../components/jointBreakListener.js';
 import { Grab } from '../components/grab.js';
 import { SpriteSheetRegistry, addBigAtlasChunks, pieceAnimationNames } from './spriteSheetRegistry.js';
+import { assertColumnAnimations } from './atlas/frameIds.js';
 import { artFloorRatio, foreignArtFloor, sheetArtFloor, sheetCastsSolid, sheetStandsOnContact } from '../render/frameBase.js';
 import { AdobeAnimRegistry } from './adobeAnimRegistry.js';
 import { AdobeAnimCompiler } from '../util/adobeAnimCompiler.js';
@@ -1737,7 +1738,7 @@ class Scene {
         const img = await createImageBitmap(new Blob([lpc.png], { type: 'image/png' }));
         // The atlas takes its colour; the lighting maps (relief out of each piece's card, not height above the floor)
         // wait for their own step.
-        spritesheetConfigs[assetName] = { jsonData: pieceSheetJson(asset, { w: img.width, h: img.height }), img };
+        spritesheetConfigs[assetName] = { jsonData: pieceSheetJson(asset, { w: img.width, h: img.height }), img, pieces: true };
         compiledAssets[assetName] = asset;
       } catch (error) {
         console.error(`❌ Failed to prepare .lpc character "${assetName}":`, error);
@@ -1757,6 +1758,7 @@ class Scene {
           spritesheetConfigs[assetName] = {
             jsonData: AdobeAnimCompiler.buildAtlasSpritesheetJson(atlasData),
             img: image,
+            pieces: true,
           };
           compiledAssets[assetName] = AdobeAnimCompiler.compile(
             assetName,
@@ -1822,7 +1824,10 @@ class Scene {
     // A copy: bigAtlas's chunk sheets (ED-74) are added to it, not to the JSON a bake writes out. DX-ONEPATH step 5: none
     // lists a piece character's pieces (they go by global frame id), so a character takes one sheet id.
     const proxySheets = { ...(json?.meta?.proxySheets || {}) };
-    addBigAtlasChunks(json, proxySheets, pieceAnimationNames(proxySheets, compiledAdobeAssets));
+    const pieceNames = pieceAnimationNames(proxySheets, compiledAdobeAssets);
+    // B3: every animation a component's texture column names (all but the pieces') fits it.
+    assertColumnAnimations(json, pieceNames);
+    addBigAtlasChunks(json, proxySheets, pieceNames);
     const individualTextures = json?.meta?.individualTextures || [];
 
     this.loadedSpritesheets['bigAtlas'] = {

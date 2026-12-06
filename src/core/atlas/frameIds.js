@@ -8,6 +8,30 @@
 export const ATLAS_FRAME_IDS_MAX = 65535;
 
 /**
+ * The largest bigAtlas animation index a component's texture column names (decorations, bullets, particles and their
+ * frames, meshes, LiquidFun: u16 columns; 0xffff is a mesh's MESH_NO_TEXTURE). A piece character's animations are named
+ * by global frame id alone and come after every other one (atlasBuild.js), so only the sheets', images' and built-ins'
+ * count.
+ */
+export const COLUMN_ANIMATION_INDEX_MAX = 0xfffe;
+
+/**
+ * B3: the load check that every bigAtlas animation but a piece character's has an index a component's texture column
+ * holds (COLUMN_ANIMATION_INDEX_MAX).
+ * @param {{ animations?: Record<string, unknown> }} json bigAtlas's JSON, its animations in index order
+ * @param {Set<string>} pieceNames the piece characters' animations (spriteSheetRegistry.js pieceAnimationNames)
+ */
+export function assertColumnAnimations(json, pieceNames) {
+  const names = Object.keys(json?.animations || {});
+  for (let index = names.length - 1; index > COLUMN_ANIMATION_INDEX_MAX; index--) {
+    if (pieceNames.has(names[index])) continue;
+    throw new Error(`WeedJS: bigAtlas animation ${index} ("${names[index]}") is past the ${COLUMN_ANIMATION_INDEX_MAX} a decoration's, `
+      + 'bullet\'s, particle\'s, mesh\'s or LiquidFun texture column names: the sprite sheets, images and built-ins hold more '
+      + `animations than that (a character's pieces do not count). Load fewer sprite sheet animations, or bake the atlas again.`);
+  }
+}
+
+/**
  * The load error for `frames` frames in the big atlas: how many, and the sheets that hold the most.
  * @param {number} frames
  * @param {Array<[string, number]>} sheets each sheet's name and frames

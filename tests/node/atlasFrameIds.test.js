@@ -92,3 +92,54 @@ test('registering a big atlas of 65 536 frames is a load error naming the sheets
     SpriteSheetRegistry.spritesheets.clear();
   }
 });
+
+// B3: past 16 bits only a character's pieces. The components' texture columns (decorations, bullets, particles, meshes,
+// LiquidFun) name an animation by its index in 16 bits, so the atlas puts the pieces' animations after every other one.
+test('the atlas puts a piece character\'s animations after every other one, the built-ins too, each group in order', async () => {
+  const { putPiecesLast } = await import('../../src/core/atlas/atlasBuild.js');
+  const animations = { trees_oak: ['o'], w01_p0: ['a'], w01_p1: ['b'], rati_p0: ['c'], props_lamp: ['l'], _white: ['_white'] };
+  const proxySheets = {
+    trees: { animations: { oak: { prefixedName: 'trees_oak' } } },
+    w01: { animations: { p0: { prefixedName: 'w01_p0' }, p1: { prefixedName: 'w01_p1' } } },
+    rati: { animations: { p0: { prefixedName: 'rati_p0' } } },
+    props: { animations: { lamp: { prefixedName: 'props_lamp' } } },
+  };
+  putPiecesLast({ trees: {}, w01: { pieces: true }, rati: { pieces: true }, props: {} }, animations, proxySheets);
+  assert.deepEqual(Object.keys(animations), ['trees_oak', 'props_lamp', '_white', 'w01_p0', 'w01_p1', 'rati_p0']);
+  putPiecesLast({ trees: {} }, animations, proxySheets);
+  assert.deepEqual(Object.keys(animations), ['trees_oak', 'props_lamp', '_white', 'w01_p0', 'w01_p1', 'rati_p0'], 'no piece sheet: as it was');
+});
+
+test('every animation but the pieces\' fits the 16-bit texture columns, or the atlas does not load', async () => {
+  const { assertColumnAnimations, COLUMN_ANIMATION_INDEX_MAX } = await import('../../src/core/atlas/frameIds.js');
+  assert.equal(COLUMN_ANIMATION_INDEX_MAX, 0xfffe, '0xffff is a mesh\'s MESH_NO_TEXTURE');
+  const animations = {};
+  for (let i = 0; i <= COLUMN_ANIMATION_INDEX_MAX; i++) animations[`s_${i}`] = [`f${i}`];
+  const pieces = new Set();
+  for (let i = 0; i < 70000; i++) {
+    animations[`w01_${i}`] = [`p${i}`];
+    pieces.add(`w01_${i}`);
+  }
+  assert.doesNotThrow(() => assertColumnAnimations({ animations }, pieces), '65 535 sheet animations, then 70 000 pieces');
+  animations._white = ['_white'];
+  assert.throws(() => assertColumnAnimations({ animations }, pieces), /bigAtlas animation 135535 \("_white"\) is past the 65534/);
+});
+
+test('a piece named as a component\'s texture past the 16-bit column resolves to none, with a warning', async () => {
+  const { SpriteSheetRegistry } = await import('../../src/core/spriteSheetRegistry.js');
+  const animations = {};
+  for (let i = 0; i < 0xffff + 2; i++) animations[`a${i}`] = { index: i, frameCount: 1, frames: [`f${i}`] };
+  const warn = console.warn;
+  const said = [];
+  console.warn = (m) => said.push(m);
+  try {
+    SpriteSheetRegistry.spritesheets.set('bigAtlas', { name: 'bigAtlas', animations, indexToName: {}, totalAnimations: 0xffff + 2 });
+    assert.equal(SpriteSheetRegistry.getAnimationIndex('bigAtlas', 'a65534'), 65534);
+    assert.equal(SpriteSheetRegistry.getAnimationIndex('bigAtlas', 'a65535'), undefined);
+    assert.equal(SpriteSheetRegistry.getTextureId('a65536'), 0);
+    assert.equal(said.length, 2);
+  } finally {
+    console.warn = warn;
+    SpriteSheetRegistry.spritesheets.clear();
+  }
+});
