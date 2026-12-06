@@ -5,7 +5,8 @@
 // records (E-157).
 
 import {
-  CASTER_WAY_ANCHOR_X, CASTER_WAY_ANCHOR_Y, CASTER_WAY_CODE, CASTER_WAY_RADIUS, CASTER_WAY_SCALE_X, CASTER_WAY_SCALE_Y,
+  CASTER_WAY_ANCHOR_X, CASTER_WAY_ANCHOR_Y, CASTER_WAY_CODE, CASTER_WAY_FRAME, CASTER_WAY_FRAME_BITS, CASTER_WAY_RADIUS,
+  CASTER_WAY_RADIUS_LOW_SHIFT, CASTER_WAY_SCALE_X, CASTER_WAY_SCALE_Y,
   GPU_INDEXED_STATIC_FLOATS, GPU_INDEXED_TEX_ROW, PIECE_CAST_LAYER0,
 } from './gpuQueueLayout.js';
 import { replaceOnce } from './shaderEdit.js';
@@ -57,9 +58,9 @@ const CASTER_WAY_GLSL =
   `    uvec4 weedW = texelFetch(uCasterWays, ivec2(weedRow & ${CASTER_WAYS_TEX_ROW - 1}, weedRow >> ${CASTER_WAYS_TEX_SHIFT}), 0);\n` +
   '    if ((weedW.x & 0x80000000u) != 0u) {\n' +
   `      aInstDepth = -float(weedW.x & ${wayBit(CASTER_WAY_CODE)}) - 1.0;\n` +
-  '      if ((weedW.y & 0xffffu) != 0u) {\n' +
+  `      if ((weedW.y & ${wayBit(CASTER_WAY_FRAME)}) != 0u) {\n` +
   '        weedOwn = true;\n' +
-  '        aInstTexId = float(weedW.y & 0xffffu) - 1.0;\n' +
+  `        aInstTexId = float(weedW.y & ${wayBit(CASTER_WAY_FRAME)}) - 1.0;\n` +
   '        vec2 weedWs = unpackHalf2x16(weedW.z);\n' +
   '        vec2 weedWa = unpackHalf2x16(weedW.w);\n' +
   `        if ((weedW.x & ${wayBit(CASTER_WAY_SCALE_X)}) != 0u) aInstScale.x = aInstScale.x < 0.0 ? -weedWs.x : weedWs.x;\n` +
@@ -67,7 +68,7 @@ const CASTER_WAY_GLSL =
   `        if ((weedW.x & ${wayBit(CASTER_WAY_ANCHOR_X)}) != 0u) aInstAnchor.x = weedWa.x;\n` +
   `        if ((weedW.x & ${wayBit(CASTER_WAY_ANCHOR_Y)}) != 0u) aInstAnchor.y = weedWa.y;\n` +
   '      }\n' +
-  `      if ((weedW.x & ${wayBit(CASTER_WAY_RADIUS)}) != 0u && aInstTileInv == vec2(0.0)) aInstTileOff.x = unpackHalf2x16(weedW.y).y;\n` +
+  `      if ((weedW.x & ${wayBit(CASTER_WAY_RADIUS)}) != 0u && aInstTileInv == vec2(0.0)) aInstTileOff.x = unpackHalf2x16(((weedW.y >> ${CASTER_WAY_FRAME_BITS}u) << 4u) | ((weedW.x >> ${CASTER_WAY_RADIUS_LOW_SHIFT}u) & 15u)).x;\n` +
   '    }\n' +
   '  }\n';
 
@@ -78,9 +79,9 @@ const CASTER_WAY_WGSL =
   '    let weedW = uCasterWays[u32(aInstSlot + 0.5)];\n' +
   '    if ((weedW.x & 0x80000000u) != 0u) {\n' +
   `      aInstDepth = -f32(weedW.x & ${wayBit(CASTER_WAY_CODE)}) - 1.0;\n` +
-  '      if ((weedW.y & 0xffffu) != 0u) {\n' +
+  `      if ((weedW.y & ${wayBit(CASTER_WAY_FRAME)}) != 0u) {\n` +
   '        weedOwn = true;\n' +
-  '        aInstTexId = f32(weedW.y & 0xffffu) - 1.0;\n' +
+  `        aInstTexId = f32(weedW.y & ${wayBit(CASTER_WAY_FRAME)}) - 1.0;\n` +
   '        let weedWs = unpack2x16float(weedW.z);\n' +
   '        let weedWa = unpack2x16float(weedW.w);\n' +
   `        if ((weedW.x & ${wayBit(CASTER_WAY_SCALE_X)}) != 0u) { aInstScale.x = select(weedWs.x, -weedWs.x, aInstScale.x < 0.0); }\n` +
@@ -88,7 +89,7 @@ const CASTER_WAY_WGSL =
   `        if ((weedW.x & ${wayBit(CASTER_WAY_ANCHOR_X)}) != 0u) { aInstAnchor.x = weedWa.x; }\n` +
   `        if ((weedW.x & ${wayBit(CASTER_WAY_ANCHOR_Y)}) != 0u) { aInstAnchor.y = weedWa.y; }\n` +
   '      }\n' +
-  `      if ((weedW.x & ${wayBit(CASTER_WAY_RADIUS)}) != 0u && all(aInstTileInv == vec2<f32>(0.0))) { aInstTileOff.x = unpack2x16float(weedW.y).y; }\n` +
+  `      if ((weedW.x & ${wayBit(CASTER_WAY_RADIUS)}) != 0u && all(aInstTileInv == vec2<f32>(0.0))) { aInstTileOff.x = unpack2x16float(((weedW.y >> ${CASTER_WAY_FRAME_BITS}u) << 4u) | ((weedW.x >> ${CASTER_WAY_RADIUS_LOW_SHIFT}u) & 15u)).x; }\n` +
   '    }\n' +
   '  }\n';
 

@@ -20,7 +20,7 @@ import { MAPS_TABLE_GLSL, MAPS_TABLE_WGSL, twinGlsl, twinWgsl } from './twinTexe
 import { hasOnce, requireMarks } from './shaderEdit.js';
 import { halfToFloat } from './casterWays.js';
 import {
-  CASTER_WAY_RECORD_WORDS, CASTER_WAY_SCALE_X, CASTER_WAY_SCALE_Y, CASTER_WAY_SET, PIECE_CAST_LAYER0,
+  CASTER_WAY_FRAME, CASTER_WAY_RECORD_WORDS, CASTER_WAY_SCALE_X, CASTER_WAY_SCALE_Y, CASTER_WAY_SET, PIECE_CAST_LAYER0,
 } from './gpuQueueLayout.js';
 
 /** Height (px) that the map's 8 bits span: 2 px a step. */
@@ -249,7 +249,7 @@ export function compactKeyedColumnRows(src, rows, rowFloats, statics, lut, lutFl
       if ((w0 & CASTER_WAY_SET) !== 0) {
         kind = light === 0 ? w0 & 7 : (w0 >> 3) & 7;
         if (kind !== 0 && kind !== 2) continue;
-        const own = ways[w + 1] & 0xffff;
+        const own = ways[w + 1] & CASTER_WAY_FRAME;
         if (own !== 0) {
           id = own - 1;
           frame = 0;

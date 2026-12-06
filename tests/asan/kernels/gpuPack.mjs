@@ -1561,7 +1561,7 @@ function wayColumns(session, r, n, dsN, sheetIds) {
     c.orient[e] = r() < 0.6 ? 0 : r() < 0.8 ? 1 : (r() * 256) | 0;
     c.opacity[e] = r() < 0.5 ? 1 : odd[(r() * odd.length) | 0];
     c.baseRadius[e] = r() < 0.6 ? 0 : odd[(r() * odd.length) | 0] * 10;
-    c.textureId[e] = r() < 0.6 ? 0 : (r() * 65536) | 0;
+    c.textureId[e] = r() < 0.6 ? 0 : r() < 0.9 ? (r() * 0x100000) | 0 : (r() * 0x100000000) >>> 0;
     c.textureScaleX[e] = r() < 0.4 ? 0 : odd[(r() * odd.length) | 0];
     c.textureScaleY[e] = r() < 0.4 ? 0 : odd[(r() * odd.length) | 0];
     c.textureAnchorX[e] = odd[(r() * odd.length) | 0];

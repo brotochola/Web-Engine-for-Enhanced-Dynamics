@@ -11,7 +11,8 @@ import assert from 'node:assert/strict';
 
 import { loadWorker } from '../bench/workerHarness.mjs';
 import {
-  CASTER_WAY_ANCHOR_X, CASTER_WAY_ANCHOR_Y, CASTER_WAY_RADIUS, CASTER_WAY_RECORD_WORDS, CASTER_WAY_SCALE_X,
+  CASTER_WAY_ANCHOR_X, CASTER_WAY_ANCHOR_Y, CASTER_WAY_FRAME, CASTER_WAY_FRAME_BITS, CASTER_WAY_RADIUS,
+  CASTER_WAY_RADIUS_LOW_SHIFT, CASTER_WAY_RECORD_WORDS, CASTER_WAY_SCALE_X,
   CASTER_WAY_SCALE_Y, CASTER_WAY_SET, GPU_CASTER_WAY_UPDATE_WORDS, GPU_KEYED_CASTER_FLOATS,
 } from '../../src/render/gpuQueueLayout.js';
 import {
@@ -143,7 +144,8 @@ function fillColumns(cols, r) {
     cols.opacity[e] = plain ? 1 : pick([1, 1, 0.5, 0.25, 0, -1, 2, NaN, 0.999, 0.002]);
     cols.baseRadius[e] = plain ? 0 : pick([0, 0, 12, 7.3, -4, 1e6]);
     const own = !plain && r() < 0.35;
-    cols.textureId[e] = own ? 1 + ((r() * 3000) | 0) : 0;
+    // B3: frames past 16 bits too, up to the record's 20 (the atlas's ATLAS_FRAME_IDS_MAX).
+    cols.textureId[e] = own ? 1 + ((r() < 0.5 ? r() * 3000 : r() * (CASTER_WAY_FRAME - 1)) | 0) : 0;
     cols.textureScaleX[e] = own ? pick([0, 1, 1.5, -0.75, 3.3]) : pick([0, 2]);
     cols.textureScaleY[e] = own ? pick([0, 1, 0.3, 2.25]) : 0;
     cols.textureAnchorX[e] = own ? pick([NaN, 0.5, 0.125, 0.9]) : NaN;
@@ -201,18 +203,21 @@ function refRecord(e, cols, codes) {
   let w3 = 0;
   const tex = cols.textureId[e];
   if (tex !== 0) {
-    w1 = tex;
+    w1 = tex & CASTER_WAY_FRAME;
     if (cols.textureScaleX[e] !== 0) { flags |= CASTER_WAY_SCALE_X; w2 |= half(cols.textureScaleX[e]); }
     if (cols.textureScaleY[e] !== 0) { flags |= CASTER_WAY_SCALE_Y; w2 |= half(cols.textureScaleY[e]) << 16; }
     if (cols.textureAnchorX[e] === cols.textureAnchorX[e]) { flags |= CASTER_WAY_ANCHOR_X; w3 |= half(cols.textureAnchorX[e]); }
     if (cols.textureAnchorY[e] === cols.textureAnchorY[e]) { flags |= CASTER_WAY_ANCHOR_Y; w3 |= half(cols.textureAnchorY[e]) << 16; }
   }
+  let low = 0;
   if (cols.baseRadius[e] > 0) {
     flags |= CASTER_WAY_RADIUS;
-    w1 |= half(cols.baseRadius[e]) << 16;
+    const h = half(cols.baseRadius[e]);
+    w1 |= (h >>> 4) << CASTER_WAY_FRAME_BITS;
+    low = (h & 15) << CASTER_WAY_RADIUS_LOW_SHIFT;
   }
   if (code === 255 << 7 && tex === 0 && flags === 0) return [0, 0, 0, 0];
-  return [(CASTER_WAY_SET | flags | code) >>> 0, w1 >>> 0, w2 >>> 0, w3 >>> 0];
+  return [(CASTER_WAY_SET | flags | code | low) >>> 0, w1 >>> 0, w2 >>> 0, w3 >>> 0];
 }
 
 /** The scan's `ways` (preRenderWorker _casterWaysFor's) over the memory's columns. */
