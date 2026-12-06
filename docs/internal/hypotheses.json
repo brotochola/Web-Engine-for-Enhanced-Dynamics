@@ -27511,6 +27511,48 @@
       "result": "Fixed 206afe25: a still lit scene draws one light every frame on WebGL (frameStabilityProbe 3 of 3 loads, 4 500 frames); WebGL's sun shade edges on the floor move one map texel toward WebGPU's (lpcCrowd lit WebGL vs WebGPU 220 682 -> 86 411 px)",
       "statusText": "Seen 2026-12-06 by the DX-ONEPATH B3 agent: lpcCrowdScene ?lit=1's compareCaptures self-compare on WebGL (installed Chrome, GTX 1650) differed from itself in 2 of 6 loads at 6e2dad1e and 1 of 3 at 5502aa23, always the same 9 217 px, max delta 26, sun and lamp maps identical. Fixed the same day (206afe25): the GLSL light pass read the sun's map with textureLod at a point on a corner of four texels and the texture unit's rounding chose among them; it now floor()s the point and texelFetches, as the WGSL does. frameStabilityProbe (ff7aaab4): WebGL 3 of 3 loads steady over 4 500 frames.",
       "next": ""
+    },
+    {
+      "id": "N-486",
+      "kind": "bug",
+      "area": "render",
+      "status": "kept-hygiene",
+      "date": "2026-12-06",
+      "title": "Lying .lpc characters cast standing shadows: a piece root's layers all stood on the clip's ground (the feet's row), so a death, a fall or a hurt's last frames cast a long card from the feet as if the body stood; the .lpc files now carry each frame's floor row (`groundY` on every entry of character-extended.json's frames) and the sun's and the lamps' maps did not read it",
+      "aliases": [
+        "groundY",
+        "lying shadow",
+        "death shadow",
+        "fall shadow",
+        "lpc floor row",
+        "piece seam"
+      ],
+      "refs": [],
+      "records": [
+        "R-2242"
+      ],
+      "result": "Fixed 6613258e: piece roots' sun and lamp shadows stand on each .lpc frame's groundY (lying bodies cast none; 0 px on scenes without it; WebGL sun map 0.617 -> 0.568 ms, WebGPU 0.333 -> 0.293 ms at 22 706 piece rows)",
+      "statusText": "Seen 2026-12-06 in lpcDeathScene (one rati.lpc character dying under lpcCrowd's lit=1 light): every death's lying frames cast a tall detached shadow from the feet, sun and lamp, WebGL and WebGPU. The owner's .lpc files (rati and the 84 crowd files) now carry groundY on every frame. Fixed the same day: the clip table carries each step's floor row and the sun's and lamps' maps stand grounded layers on it (record has the pictures, captures and GPU numbers). ?cast=heightMap drawing the same shadow is N-487, not this.",
+      "next": ""
+    },
+    {
+      "id": "N-487",
+      "kind": "feature",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-06",
+      "title": "Piece roots (.lpc and Adobe characters) take nothing from their own ShadowCaster way: `cast: 'heightMap'` casts the same card shadow as the default (the columns program has no piece placement, piece rows are left out of the keyed column rows and the statics copy marks their slot as none), and the caster-way reads skip a row with ANIM_PIECE by design (a piece casts its sheet's way, as the CPU's expanded rows did), so a per-entity code, frame or radius does not reach them either",
+      "aliases": [
+        "heightMap piece",
+        "cast heightMap lpc",
+        "piece caster way",
+        "shadow caster ignored"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-06 by the N-486 agent while checking why lpcDeathScene ?cast=heightMap drew the same shadow as the default: a piece root's caster rows are always cards (PIECE_SUN_GLSL, lampPieceGlsl); CASTER_WAY_GLSL/WGSL skip a row with ANIM_PIECE (a piece casts its sheet's way), compactKeyedColumnRows drops piece rows and instancedSpriteBatch._mirrorKeyedStatics sets a piece root's column slot to 0. Not a plain bug: a heightMap cast for pieces was never built (each layer would need its own column placement). Open with the owner: what heightMap means for a character made of layers, and which per-entity ShadowCaster setters should reach piece roots.",
+      "next": "Ask the owner which ShadowCaster options piece roots should honour; then check them on an .lpc character in a capture."
     }
   ],
   "records": [
@@ -48229,6 +48271,19 @@
       "commits": [
         "ff7aaab4",
         "206afe25"
+      ]
+    },
+    {
+      "id": "R-2242",
+      "date": "2026-12-06",
+      "time": "07:10",
+      "timeFrom": "recorded",
+      "title": "Lying .lpc characters' shadows stand on each frame's groundY: fixed, captures 0 px where no groundY, no GPU cost seen",
+      "verdict": "kept-hygiene",
+      "text": "N-486 (lying .lpc characters cast standing shadows), fixed on dx/onepath-sprites.\n\nWhat: the .lpc files' per-frame `groundY` (the floor's row in the 64x64 cell) is read (animationClips.js lpcPieceAsset ->\nframeGroundY; adobeAnimRegistry serializes it) and packed into the clip table: each step's count word keeps its frame's\nground code in its high 16 bits (pieceClipTable.js pieceStepGroundCodes: 0 = none, else 0x8000 + round((groundY - clip\nground y) * 16); a frame whose row is the clip's ground gets 0). The piece read masks the count and, in the cast forms\nonly, reads the code from the same texel by the same clock. In the sun's map (PIECE_SUN_GLSL/WGSL) and the lamps'\n(lampPieceGlsl/Wgsl) a grounded layer stands on that row: heights from the row, the part below it cut off (corners moved\nalong the column, or the row past 45 degrees; the colour sampled at the moved corner), a layer under two cell rows above\nit left out (a wide part about a row above the floor cast a long thin card: fall_forward_*_4, fall_backward_up/down_4,\nblast_land_down_1/3 stand 1-1.34 rows), and the shadow's foot under the layer's centre on the row (a raised leg cast from\nthe root's foot, detached). Only death, fall, hurt and blast_land clips get codes in rati and the crowd files.\n\nPictures (D:/tmp/films/groundY, base 377def6a top, this tree below): fall_backward down, fall_forward right and hurt, sun\nalone and lamp alone, WebGL and WebGPU (lamp sheets with a third row, |before - after| amplified): standing frames 0 px,\nthe lying frames' long shadows gone. Films film-fb-down.mp4 and film-ff-right.mp4 (left before, right after).\n\nCaptures against 377def6a (compareCaptures --sun-map --lamp-map, installed Chrome, GTX 1650, WebGL / WebGPU): 0 px\ncanvas, sun and lamp maps on flippedTreesSun ?hour=15, ?hour=15&lamps=6, ?hour=9&lamps=6&ways=1, dxCapture ?deco=1,\nadobePieceCapture ?lit=1. lpcCrowd ?lit=1: 135 288 / 136 945 px, sun map 17 774 texels, the lying characters' shadows\ngone (and the standing neighbours they fell on); ?lit=1&variety=7: 168 854 / 143 605 px, the same plus noise (that\nscene differs from itself by 39 803 px on WebGL in a self-compare). Predator ?light3d=1 keyedFramesProbe: no errors.\n\nGPU (lpcCrowd ?lit=1&characters=4000&zoom=0.5, 22 706 piece rows a frame; ABAB 4 pairs a backend, glFrameRecorder\n--gpu-draws and webgpuFrameRecorder pass timestamps, installed Chrome, GTX 1650; the owner's Chrome was open; GPU clocks\n435-1380 MHz between runs): WebGL sun map 0.617 -> 0.568 ms, lamp map 0.089 -> 0.083, frame 3.53 -> 3.26 ms, every pass\n2 of 4 pairs; WebGPU (8 runs a side) sun map 0.333 -> 0.293 ms, lamp map 0.03-0.10 -> 0.02 ms (lying layers left out),\nunshaded-mask pass 0.164 -> 0.257 ms (7 of 8 tree runs above base's median) though its program differs from base by one\nAND (generated WGSL diffed): a pass-time shift not explained, suspects the pass timestamps' attribution next to the\ncheaper lamp pass; not chased (WebGL's same pass 0.231 -> 0.223 ms).\n\nVerdict kept-hygiene: a correctness fix; the shadow maps' piece work did not grow measurably.",
+      "commits": [
+        "6613258e",
+        "1732cc58"
       ]
     }
   ],
