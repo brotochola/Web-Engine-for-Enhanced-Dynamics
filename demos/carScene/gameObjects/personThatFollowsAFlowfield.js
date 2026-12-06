@@ -3,7 +3,7 @@ import { PersonComponent } from '/demos/predatorScene/components/personComponent
 import { PersonAnimationFSM } from '/demos/predatorScene/fsm/personAnimationFsm.js';
 import { LootableComponent } from '/demos/predatorScene/components/lootableComponent.js';
 import { CarComponent } from '../components/carComponent.js';
-import { ParticleEmitter, Decal, SpriteSheetRegistry, SoundManager } from '/src/index.js';
+import { ParticleEmitter, Decal, SoundManager } from '/src/index.js';
 
 const { rng, GameObject, RigidBody, Collider, CollisionListener, DirectionalSprite, NavGrid, Transform, Time } = WEED;
 
@@ -178,11 +178,9 @@ export class PersonThatFollowsAFlowfield extends GameObject {
   }
 
   onDeathAnimationComplete() {
-    const spritesheetId = this.spriteRenderer.spritesheetId;
-    const spritesheetName = SpriteSheetRegistry.getSpritesheetName(spritesheetId);
-
+    // The body left on the floor: the last frame of the walker's own sheet's hurt animation.
     Decal.stamp({
-      spritesheet: spritesheetName,
+      spritesheet: this.getSpritesheetName(),
       animation: 'hurt',
       frame: -1,
       x: this.x,
@@ -233,7 +231,7 @@ export class PersonThatFollowsAFlowfield extends GameObject {
     }
 
     if (isDead) {
-      if (this.spriteRenderer?.spritesheetId) {
+      if (this.hasSprite()) {
         this.personAnimationFSM.tick(dtRatio);
       }
       return;
@@ -286,7 +284,7 @@ export class PersonThatFollowsAFlowfield extends GameObject {
       this.setVelocity(0, 0);
     }
 
-    if (this.spriteRenderer?.spritesheetId) {
+    if (this.hasSprite()) {
       this.personAnimationFSM.tick(dtRatio);
     }
   }

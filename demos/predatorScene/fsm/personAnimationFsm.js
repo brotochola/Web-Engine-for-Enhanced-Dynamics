@@ -45,7 +45,7 @@ const IDLE_ANIMATION_MULTIPLIER = 0.05; // idle is not speed-scaled
 class IdleState extends FSMState {
   static onEnter(i, fromState) {
     // Skip animation if no spritesheet set yet (nothing to play)
-    if (SpriteRenderer.spritesheetId[i] === 0) return;
+    if (!SpriteRenderer.hasSprite(i)) return;
 
     DirectionalSprite.setFacingFrom(i, 'velocity');
     SpriteRenderer.setAnimation(i, 'idle');
@@ -75,7 +75,7 @@ class IdleState extends FSMState {
 
 class WalkingState extends FSMState {
   static onEnter(i, fromState) {
-    if (SpriteRenderer.spritesheetId[i] === 0) return;
+    if (!SpriteRenderer.hasSprite(i)) return;
     DirectionalSprite.setFacingFrom(i, 'velocity');
     SpriteRenderer.setAnimation(i, 'walk');
     SpriteRenderer.setAnimationSpeed(i, RigidBody.speed[i] * WALK_ANIMATION_MULTIPLIER);
@@ -114,7 +114,7 @@ class WalkingState extends FSMState {
 
 class RunningState extends FSMState {
   static onEnter(i, fromState) {
-    if (SpriteRenderer.spritesheetId[i] === 0) return;
+    if (!SpriteRenderer.hasSprite(i)) return;
     DirectionalSprite.setFacingFrom(i, 'velocity');
     SpriteRenderer.setAnimation(i, 'run');
     SpriteRenderer.setAnimationSpeed(i, RigidBody.speed[i] * RUN_ANIMATION_MULTIPLIER);
@@ -169,7 +169,7 @@ class ShootingState extends FSMState {
 
 class PunchingState extends FSMState {
   static onEnter(i, fromState) {
-    if (SpriteRenderer.spritesheetId[i] === 0) return;
+    if (!SpriteRenderer.hasSprite(i)) return;
     SpriteRenderer.setAnimation(i, 'slash');
     SpriteRenderer.setAnimationSpeed(i, ACTION_ANIM_SPEED);
   }
@@ -194,7 +194,7 @@ class PunchingState extends FSMState {
 
 class StickHitState extends FSMState {
   static onEnter(i, fromState) {
-    if (SpriteRenderer.spritesheetId[i] === 0) return;
+    if (!SpriteRenderer.hasSprite(i)) return;
     SpriteRenderer.setAnimation(i, '1h_slash');
     SpriteRenderer.setAnimationSpeed(i, ACTION_ANIM_SPEED);
   }
@@ -219,7 +219,7 @@ class StickHitState extends FSMState {
 
 class HurtState extends FSMState {
   static onEnter(i, fromState) {
-    if (SpriteRenderer.spritesheetId[i] === 0) return;
+    if (!SpriteRenderer.hasSprite(i)) return;
     SpriteRenderer.setAnimation(i, 'hurt'); // No direction for hurt
     SpriteRenderer.setAnimationSpeed(i, ACTION_ANIM_SPEED);
   }
@@ -250,7 +250,7 @@ class DyingState extends FSMState {
   // static DYING_DURATION_MS = 100//(HURT_FRAMES -1)* (1000 / (DyingState.DYING_ANIM_SPEED * 60))
 
   static onEnter(i, fromState) {
-    if (SpriteRenderer.spritesheetId[i] === 0) return;
+    if (!SpriteRenderer.hasSprite(i)) return;
     // Use hurt animation for death (no direction variant) - don't loop
     SpriteRenderer.setAnimation(i, 'hurt', false);
     SpriteRenderer.setAnimationSpeed(i, DYING_ANIM_SPEED);
@@ -271,7 +271,7 @@ class DyingState extends FSMState {
 
 class DeadState extends FSMState {
   static onEnter(i, fromState) {
-    if (SpriteRenderer.spritesheetId[i] === 0) return;
+    if (!SpriteRenderer.hasSprite(i)) return;
     // Stop on final frame
     SpriteRenderer.setAnimationSpeed(i, 0);
     // The person's class ends it, by index (Person's static stamps the corpse, drops the loot and despawns).

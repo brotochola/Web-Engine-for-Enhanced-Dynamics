@@ -213,7 +213,7 @@ export class CityPerson extends GameObject {
       speed = 0;
     }
 
-    if (this.spriteRenderer?.spritesheetId) {
+    if (this.hasSprite()) {
       this._updateAnim(speed, vx, vy);
     }
   }
