@@ -193,10 +193,9 @@ export async function setup({ slots = 57633, casters = 38000, others = 9000, cha
     const tableByte = mem.place(4 * client.GPU_PACK_COLUMNS.length * 4);
     const indexByte = mem.place(count * 4);
     const particlesByte = mem.place(144);
-    const inverseByte = 0;
     const keyedSunByte = mem.region > 0 ? mem.place(mem.region) : -1;
     const b = await client.bindGpuPack(mem.memory, {
-      tableByte, tableSlots: 4, indexByte, indexCap: count, particlesByte, inverseByte, keyedSunByte,
+      tableByte, tableSlots: 4, indexByte, indexCap: count, particlesByte, keyedSunByte,
     });
     const framed = Boolean(b.keyedSun) && typeof syncKeyedSunTables === 'function';
     const sun = framed

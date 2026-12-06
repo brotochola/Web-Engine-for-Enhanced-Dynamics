@@ -125,7 +125,7 @@ async function setup(seed) {
   const particlesByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
-  const b = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
+  const b = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
   const keyed = {
     keyBase: KEY_BASE, updatesByte: updates.byteOffset, updates: 0, heldByte: held.byteOffset, heldKeys: HELD_KEYS,
     marksByte: marks.byteOffset, markRows: N,

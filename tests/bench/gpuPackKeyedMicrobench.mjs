@@ -182,7 +182,7 @@ export async function setup(rows, entities, orderKind, particleRows = 0) {
   if (top > buf.byteLength) throw new Error('gpuPackKeyedMicrobench: the memory is too small');
   // Pixi's binding: no inverse, so every pack gathers in the painter's order.
   const b = await client.bindGpuPack(memory, {
-    tableByte, tableSlots: 4, indexByte, indexCap: rows, particlesByte, inverseByte: 0,
+    tableByte, tableSlots: 4, indexByte, indexCap: rows, particlesByte,
   });
   return {
     q, b, order, drawRows, slots, keyTable, stamps, updates, texUpdates, shadow, rng, gbufFlags, selfShadow,

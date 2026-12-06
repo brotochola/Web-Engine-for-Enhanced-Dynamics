@@ -122,7 +122,7 @@ async function setup(rows, entities) {
   if (top > buf.byteLength) throw new Error('gpuPackCastersKeyedMicrobench: the memory is too small');
   // Pre-render's binding (its index region holds a row a queue row).
   const b = await client.bindGpuPack(memory, {
-    tableByte, tableSlots: 4, indexByte, indexCap: rows, particlesByte, inverseByte: 0, casterWaysByte,
+    tableByte, tableSlots: 4, indexByte, indexCap: rows, particlesByte, casterWaysByte,
     casterWaysEntities: ways !== null ? entities : 0,
   });
   return { q, b, dst, idx, rng, ways };

@@ -65,7 +65,7 @@ async function setup({ capacity = 64, webgpu = false } = {}) {
   top += N * 4;
   const particlesByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
   const statics = webgpu
     ? { maxStorageBytes: 1 << 30, scatter() {}, writeBlocks() {} }
     : {

@@ -202,7 +202,7 @@ async function keyedBatch(extra = {}, label = 'e448-keyed') {
   top += K * 4;
   const particlesByte = (top = (top + 63) & ~63);
   top += 160;
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: K, particlesByte, inverseByte: 0 });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: K, particlesByte });
   const textures = recordTextures();
   const batch = new InstancedSpriteBatch({
     capacity: K, label, useWebGpu: false, shaders, gpuPack: pack, split: true, data: rows, statics: textures,

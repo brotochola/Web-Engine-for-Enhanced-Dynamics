@@ -91,7 +91,7 @@ async function setup({ sendAll = false } = {}) {
   const particlesByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 8, indexByte, indexCap: updateRows, particlesByte, inverseByte: 0 });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 8, indexByte, indexCap: updateRows, particlesByte });
   // The record textures as the GPU holds them: each made from its bits, then every upload and scatter into it. A
   // statics row is a key's 12 words, 1 024 keys a texture row; a pose texture four blocks.
   const gpu = new Map();

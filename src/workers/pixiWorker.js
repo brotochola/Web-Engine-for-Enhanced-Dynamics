@@ -2214,7 +2214,6 @@ class PixiRenderer extends AbstractWorker {
       indexByte: layout.pixiIndexByte,
       indexCap: layout.indexCap,
       particlesByte: layout.pixiParticlesByte,
-      inverseByte: 0,
     });
     const rows = layout.pixiInstanceRows | 0;
     if (rows > 0 && rows >= (this.renderQueueMaxItems | 0)) {

@@ -105,7 +105,7 @@ function bindPack(memory, alloc) {
   const tableByte = alloc(Uint32Array, 4 * 64).byteOffset;
   const indexByte = alloc(Uint32Array, N).byteOffset;
   const particlesByte = alloc(Uint32Array, 64).byteOffset;
-  return bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
+  return bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
 }
 
 /** A stand-in of the GPU: each texture or storage buffer's words, each ring buffer's words as its last update sent them. */

@@ -77,7 +77,7 @@ async function waysMemory({ ways = true } = {}) {
   const casterWaysByte = ways ? place(casterWaysRegionBytes(N)) : -1;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
   const b = await bindGpuPack(memory, {
-    tableByte, tableSlots: 4, indexByte, indexCap: ROWS, particlesByte, inverseByte: 0, keyedSunByte, casterWaysByte,
+    tableByte, tableSlots: 4, indexByte, indexCap: ROWS, particlesByte, keyedSunByte, casterWaysByte,
     casterWaysEntities: N,
   });
   return { q, cols, rows, updates, b };

@@ -124,7 +124,7 @@ async function setup(webgpu) {
   const particlesByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
   // The GPU: each texture or storage buffer's words (by its source), each ring buffer's words as its last update sent
   // them, and what went up this frame.
   const gpu = new Map();

@@ -82,7 +82,7 @@ export async function setupOpaqueRows({ n = 250000, kind = 'bunny', frames = FRA
   const indexByte = top;
   top += 64;
   const particlesByte = (top = (top + 63) & ~63);
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: 4, particlesByte, inverseByte: 0 });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: 4, particlesByte });
   return {
     n, q, pack, texels, area, rows: pose.subarray(0, n), slots, outShared: pose.subarray(n, n * 4), tables,
     ownRows: rowWords.slice(), ownSlots: slots.slice(), out: new Float32Array(n * 3), cover: new Float64Array(1),
