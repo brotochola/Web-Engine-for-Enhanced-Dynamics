@@ -566,10 +566,11 @@ export type SceneConfig = Record<string, unknown> & {
     /**
      * SPMC contact/sensor/hit event ring capacity. `'auto'` (default, N-478) derives it from the
      * scene's body pools (`4×` bodies, rounded up, floor `8192`) when any entity has
-     * `CollisionListener`, or `256` without one. An explicit number is clamped to at least `256`.
+     * `CollisionListener`, or `256` without one. An explicit number is clamped to at least `256`. The rings are made
+     * with the next power of two at or above it.
      */
     contactRingCapacity?: number | 'auto';
-    /** MPSC transform/velocity/rotation command ring capacity (boot-time only; default `4096`). */
+    /** MPSC transform/velocity/rotation command ring capacity (boot-time only; default `4096`; rounded up to a power of two). */
     commandRingCapacity?: number;
     /**
      * Whether Box2D's pool threads spin through a step instead of sleeping between its phases (E-298, E-426): 'auto'

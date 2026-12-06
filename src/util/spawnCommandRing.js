@@ -18,8 +18,12 @@
  * Only spawns whose owner is logic0 (or none) ride the ring: logic0 drains it,
  * and a spawn owned by another worker goes straight there by message.
  *
- * Capacity is the entity pool (covers one create() of 65k). Full ring
+ * Capacity is the entity pool rounded up to a power of two (covers one create() of 65k). Full ring
  * returns false; callers escape to the existing postMessage spawn/despawn.
+ *
+ * N-484: WRITE, READ and the slot sequences are Int32 counts that wrap past 2^31 - 1 (a day or more of commands).
+ * The slot is count & (capacity - 1), which a power-of-two capacity keeps in order across the wrap, and every
+ * comparison of two counts goes through | 0, so the ring keeps working after it.
  */
 
 import { spinPause } from './spinPause.js';
@@ -42,7 +46,9 @@ let ringF32 = null;
 let capacity = 0;
 
 export function createSpawnCommandRingSab(entityCapacity) {
-  const cap = Math.max(1, entityCapacity | 0);
+  const want = Math.max(1, entityCapacity | 0);
+  let cap = 1;
+  while (cap < want) cap *= 2;
   const bytes = (SPAWN_CMD_HEADER_I32 + cap * SPAWN_CMD_STRIDE_I32) * 4;
   const sab = new SharedArrayBuffer(bytes);
   const i32 = new Int32Array(sab);
@@ -86,14 +92,14 @@ function tryPush(kind, typeId, entityIndex, x, y, owner) {
   for (;;) {
     const write = Atomics.load(ringI32, HDR_WRITE);
     const read = Atomics.load(ringI32, HDR_READ);
-    if (write - read >= cap) {
+    if (((write - read) | 0) >= cap) {
       Atomics.add(ringI32, HDR_OVERFLOW, 1);
       return false;
     }
     if (Atomics.compareExchange(ringI32, HDR_WRITE, write, write + 1) !== write) {
       continue;
     }
-    const base = SPAWN_CMD_HEADER_I32 + (write % cap) * SPAWN_CMD_STRIDE_I32;
+    const base = SPAWN_CMD_HEADER_I32 + (write & (cap - 1)) * SPAWN_CMD_STRIDE_I32;
     while (Atomics.load(ringI32, base) !== write) {
       /* wait prior lap consumer / slower peer publish */
       spinPause();
@@ -132,8 +138,8 @@ export function drainSpawnCommands(visitor, thisArg) {
   let n = 0;
   for (;;) {
     const read = Atomics.load(ringI32, HDR_READ);
-    const base = SPAWN_CMD_HEADER_I32 + (read % cap) * SPAWN_CMD_STRIDE_I32;
-    if (Atomics.load(ringI32, base) !== read + 1) break;
+    const base = SPAWN_CMD_HEADER_I32 + (read & (cap - 1)) * SPAWN_CMD_STRIDE_I32;
+    if (Atomics.load(ringI32, base) !== ((read + 1) | 0)) break;
     visitor.call(
       thisArg,
       ringI32[base + 1] | 0,

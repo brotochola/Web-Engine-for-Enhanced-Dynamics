@@ -1,5 +1,7 @@
 // Box2D contact-hit event ring — SPMC (weedjs_post producer, N logic consumers).
 // Record (f32 dual-view on i32 seq/ids): seq, entityA, entityB, genA, genB, px, py, nx, ny, speed
+// N-484: WRITE, the cursors and the sequences are Int32 counts that wrap past 2^31 - 1. The capacity is a power of two,
+// so the slot (count & (cap - 1)) stays in order across the wrap, and every comparison of two counts goes through | 0.
 
 (function (global) {
   var BOX2D_HIT_HEADER_I32 = 4;
@@ -16,10 +18,12 @@
   var capacity = 0;
 
   function createContactHitRingSab(eventCapacity) {
-    var cap = Math.max(
+    var want = Math.max(
       256,
       (eventCapacity == null ? BOX2D_HIT_DEFAULT_CAPACITY : eventCapacity) | 0,
     );
+    var cap = 256;
+    while (cap < want) cap *= 2;
     var bytes = (BOX2D_HIT_HEADER_I32 + cap * BOX2D_HIT_STRIDE_I32) * 4;
     var sab = new SharedArrayBuffer(bytes);
     var i32 = new Int32Array(sab);
@@ -52,7 +56,7 @@
     if (!ringI32 || !ringF32) return false;
     var cap = capacity;
     var write = Atomics.add(ringI32, HDR_WRITE, 1);
-    var base = BOX2D_HIT_HEADER_I32 + (write % cap) * BOX2D_HIT_STRIDE_I32;
+    var base = BOX2D_HIT_HEADER_I32 + (write & (cap - 1)) * BOX2D_HIT_STRIDE_I32;
     ringI32[base + 1] = entityA | 0;
     ringI32[base + 2] = entityB | 0;
     ringI32[base + 3] = genA | 0;
@@ -82,7 +86,7 @@
     }
     var write = Atomics.load(i32, HDR_WRITE) | 0;
     var read = consumerCursor | 0;
-    if (write - read > cap) {
+    if (((write - read) | 0) > cap) {
       // Match the contact ring: an overrun drops events, so it has to be
       // visible. Without this bump, impacts vanish with no telemetry and the
       // debug panel cannot show that anything was lost.
@@ -93,9 +97,9 @@
       return _drainResult;
     }
     var n = 0;
-    while (read < write) {
-      var base = BOX2D_HIT_HEADER_I32 + (read % cap) * BOX2D_HIT_STRIDE_I32;
-      if (Atomics.load(i32, base) !== read + 1) break;
+    while (((write - read) | 0) > 0) {
+      var base = BOX2D_HIT_HEADER_I32 + (read & (cap - 1)) * BOX2D_HIT_STRIDE_I32;
+      if (Atomics.load(i32, base) !== ((read + 1) | 0)) break;
       onHit(
         i32[base + 1] | 0,
         i32[base + 2] | 0,
@@ -107,7 +111,7 @@
         f32[base + 8],
         f32[base + 9],
       );
-      read++;
+      read = (read + 1) | 0;
       n++;
     }
     _drainResult.nextCursor = read;

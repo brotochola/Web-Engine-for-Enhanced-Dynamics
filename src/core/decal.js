@@ -123,7 +123,10 @@ export class Decal {
   static STAMP_RING_DEFAULT_CAPACITY = STAMP_RING_DEFAULT_CAPACITY;
 
   static createStampRingSab(capacity) {
-    const cap = Math.max(64, (capacity == null ? STAMP_RING_DEFAULT_CAPACITY : capacity) | 0);
+    // N-484: a power of two, so the slot (count & (cap - 1)) stays in order when the Int32 counts wrap past 2^31 - 1.
+    const want = Math.max(64, (capacity == null ? STAMP_RING_DEFAULT_CAPACITY : capacity) | 0);
+    let cap = 64;
+    while (cap < want) cap *= 2;
     const sab = new SharedArrayBuffer((STAMP_HEADER_I32 + cap * STAMP_STRIDE_I32) * 4);
     const i32 = new Int32Array(sab);
     Atomics.store(i32, STAMP_HDR_WRITE, 0);
@@ -216,7 +219,7 @@ export class Decal {
     for (;;) {
       const write = Atomics.load(stampRingI32, STAMP_HDR_WRITE);
       const read = Atomics.load(stampRingI32, STAMP_HDR_READ);
-      if (write - read >= cap) {
+      if (((write - read) | 0) >= cap) {
         Atomics.add(stampRingI32, STAMP_HDR_OVERFLOW, 1);
         if (!stampOverflowWarned) {
           stampOverflowWarned = true;
@@ -227,7 +230,7 @@ export class Decal {
       if (Atomics.compareExchange(stampRingI32, STAMP_HDR_WRITE, write, write + 1) !== write) {
         continue;
       }
-      const base = STAMP_HEADER_I32 + (write % cap) * STAMP_STRIDE_I32;
+      const base = STAMP_HEADER_I32 + (write & (cap - 1)) * STAMP_STRIDE_I32;
       while (Atomics.load(stampRingI32, base) !== write) {
         /* wait prior lap */
         spinPause();
@@ -257,8 +260,8 @@ export class Decal {
       const read = Atomics.load(stampRingI32, STAMP_HDR_READ);
       const write = Atomics.load(stampRingI32, STAMP_HDR_WRITE);
       if (read === write) break;
-      const base = STAMP_HEADER_I32 + (read % cap) * STAMP_STRIDE_I32;
-      while (Atomics.load(stampRingI32, base) !== read + 1) {
+      const base = STAMP_HEADER_I32 + (read & (cap - 1)) * STAMP_STRIDE_I32;
+      while (Atomics.load(stampRingI32, base) !== ((read + 1) | 0)) {
         /* wait publish */
         spinPause();
       }

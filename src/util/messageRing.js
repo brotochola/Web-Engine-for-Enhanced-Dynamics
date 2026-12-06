@@ -9,6 +9,9 @@
  *   [0] seq   [1] target   [2] from   [3] nameId << 16 | target spawn generation
  *   [4..11]   a, b, c, d as Float64
  * No allocation on push or drain.
+ *
+ * N-484: WRITE, READ and the sequences are Int32 counts that wrap past 2^31 - 1. The capacity is a power of two, so
+ * the slot (count & (capacity - 1)) stays in order across the wrap, and every comparison of two counts goes through | 0.
  */
 
 import { spinPause } from './spinPause.js';
@@ -25,9 +28,11 @@ export function messageInboxBytes(capacity) {
   return (HEADER_I32 + (capacity | 0) * STRIDE_I32) * 4;
 }
 
-/** @param {number} capacity */
+/** @param {number} capacity - rounded up to a power of two, at least 16 */
 export function createMessageInbox(capacity) {
-  const cap = Math.max(16, capacity | 0);
+  const want = Math.max(16, capacity | 0);
+  let cap = 16;
+  while (cap < want) cap *= 2;
   const sab = new SharedArrayBuffer(messageInboxBytes(cap));
   const i32 = new Int32Array(sab);
   i32[MESSAGE_HDR_CAP] = cap;
@@ -43,9 +48,9 @@ export function pushMessage(i32, f64, target, from, nameId, gen, a, b, c, d) {
   for (;;) {
     const write = Atomics.load(i32, MESSAGE_HDR_WRITE);
     const read = Atomics.load(i32, MESSAGE_HDR_READ);
-    if (write - read >= cap) return false;
+    if (((write - read) | 0) >= cap) return false;
     if (Atomics.compareExchange(i32, MESSAGE_HDR_WRITE, write, write + 1) !== write) continue;
-    const base = HEADER_I32 + (write % cap) * STRIDE_I32;
+    const base = HEADER_I32 + (write & (cap - 1)) * STRIDE_I32;
     // Slot free once the consumer of the previous lap stored read + cap.
     while (Atomics.load(i32, base) !== write) {
       /* a slower peer or the previous lap's consumer */
@@ -78,8 +83,8 @@ export function drainMessages(i32, f64, deliver) {
   for (;;) {
     const read = Atomics.load(i32, MESSAGE_HDR_READ);
     if (read === end) break;
-    const base = HEADER_I32 + (read % cap) * STRIDE_I32;
-    if (Atomics.load(i32, base) !== read + 1) break; // claimed, not yet published
+    const base = HEADER_I32 + (read & (cap - 1)) * STRIDE_I32;
+    if (Atomics.load(i32, base) !== ((read + 1) | 0)) break; // claimed, not yet published
     const target = i32[base + 1];
     const from = i32[base + 2];
     const packed = i32[base + 3];
