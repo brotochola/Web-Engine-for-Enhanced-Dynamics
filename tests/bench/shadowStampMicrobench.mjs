@@ -3,7 +3,7 @@
  * Kernel: pre-render shadow stamping.
  *   - stamp: the JS reference stampLightRange (tests/reference/shadowStamp.mjs: grid gather + takeClosest + append)
  *     on the Predator fixture, for the 48 lights nearest the caster centroid, maxShadowsPerLight 512,
- *     maxShadowsPerEntity 3, casters packed as GPU_CASTER_FLOATS rows.
+ *     maxShadowsPerEntity 3, casters packed as keyed caster rows (GPU_KEYED_CASTER_FLOATS), as pre-render stamps them.
  *   - takeClosest: the reference's selection alone on each of those lights' candidates.
  * The shipped kernel (stamp_light_range in src/wasm/engine.wasm, one call per frame through the product's light writer,
  * timed in TurboFan):
@@ -19,8 +19,9 @@
  *   node --no-liftoff tests/bench/shadowStampMicrobench.mjs --wasm path/engine.wasm --cases stampWasm,lampWasm
  * --wasm times stamp_light_range from another engine.wasm (another build of the stamp, on the same table), so two builds
  * compare in alternating processes of one tree. --cases times only the cases listed (the JS reference's stamp and
- * takeClosest too only when listed); stampWasmKeyed (the fixture as keyed rows) runs only when listed. --no-liftoff: the kernel's warm-up counts calls (N-226), so a late tier-up may
- * leave Liftoff code in the timed calls without it.
+ * takeClosest too only when listed). DX-ONEPATH 4b's leftovers: every case stamps keyed rows (stampWasmKeyed, the
+ * fixture as keyed rows beside its full rows, went with the full rows). --no-liftoff: the kernel's warm-up counts calls
+ * (N-226), so a late tier-up may leave Liftoff code in the timed calls without it.
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -33,8 +34,6 @@ import { machineState, warmWasm } from './wasmKernelHelpers.mjs';
 
 const TAKE = { base: takeClosest };
 const KERNEL_CASES = ['stampWasm', 'lampWasm', 'lampWasmPerEntity', 'lampWasm512'];
-/** Kernel cases timed only when --cases lists them. */
-const EXTRA_CASES = ['stampWasmKeyed'];
 const JS_CASES = ['stamp', 'takeClosest'];
 let KERNEL_URL = pathToFileURL(path.resolve(import.meta.dirname, '../../src/wasm/engine.wasm'));
 
@@ -50,17 +49,16 @@ function candidateStats(s) {
  * One kernel case: the setup in one shared memory with the shipped kernel, the kernel's rows checked against the JS
  * reference's, then timed after the kernel reached TurboFan.
  */
-async function kernelCase(name, label, setup, { reference = true } = {}) {
+async function kernelCase(name, label, setup) {
   const k = await createStampKernelFor(setup, KERNEL_URL);
   const rows = new Uint8Array(k.spec.stamp.buffer, k.spec.stamp.byteOffset, k.spec.stamp.byteLength);
-  // The JS reference stamps full rows only: a keyed case's checksum is compared across builds by the caller.
-  if (reference) rows.fill(0);
-  const jsWritten = reference ? stampLightRange(k.spec) : -1;
-  const jsChecksum = reference ? stampChecksum(k.spec, jsWritten) : -1;
+  rows.fill(0);
+  const jsWritten = stampLightRange(k.spec);
+  const jsChecksum = stampChecksum(k.spec, jsWritten);
   rows.fill(0);
   const written = k.stampWasm();
   const checksum = stampChecksum(k.spec, written);
-  if (reference && (written !== jsWritten || checksum !== jsChecksum)) {
+  if (written !== jsWritten || checksum !== jsChecksum) {
     throw new Error(`${name}: the kernel wrote ${written} rows (checksum ${checksum}), the JS reference ${jsWritten} (${jsChecksum})`);
   }
   const tier = await warmWasm(k.stampRange, k.stampWasm, { calls: 300 });
@@ -88,7 +86,7 @@ async function main() {
   if (args.wasm) KERNEL_URL = pathToFileURL(path.resolve(String(args.wasm)));
   const only = args.cases ? new Set(String(args.cases).split(',')) : null;
   for (const c of only ?? []) {
-    if (!KERNEL_CASES.includes(c) && !EXTRA_CASES.includes(c) && !JS_CASES.includes(c)) throw new Error(`unknown case ${c}`);
+    if (!KERNEL_CASES.includes(c) && !JS_CASES.includes(c)) throw new Error(`unknown case ${c}`);
   }
   const want = (c) => only === null || only.has(c);
   const fx = loadPredatorFixture();
@@ -141,12 +139,6 @@ async function main() {
     cases.stampWasm = await kernelCase('stampWasm', `(Predator fixture, ${s.lights.length} lights, 512 per light, 3 per entity)`,
       setupStamp(fx));
   }
-  if (only !== null && only.has('stampWasmKeyed')) {
-    // The fixture as E-191 step 2's keyed rows (7 floats, the stamp's 11), as pre-render stamps them in Predator.
-    cases.stampWasmKeyed = await kernelCase('stampWasmKeyed',
-      `(Predator fixture as keyed rows, ${s.lights.length} lights, 512 per light, 3 per entity)`, setupStamp(fx, { keyed: true }),
-      { reference: false });
-  }
   if (want('lampWasm')) {
     cases.lampWasm = await kernelCase('lampWasm', `(${lamps} lamps, ${walkers} walkers, 15 per light)`, setupLampStamp(lampOpts));
   }
@@ -186,7 +178,7 @@ async function main() {
       stampChecksum: stampChecksumJs,
       takeChecksum,
       m: report.candidatesPerLight,
-      kernel: Object.fromEntries([...KERNEL_CASES, ...EXTRA_CASES].filter((n) => cases[n]).map((n) => [n, {
+      kernel: Object.fromEntries(KERNEL_CASES.filter((n) => cases[n]).map((n) => [n, {
         opsPerSec: Math.round(cases[n].opsPerSec), checksum: cases[n].checksum, m: cases[n].candidatesPerLight,
       }])),
     }));

@@ -3,7 +3,7 @@
  * Kernel (E-76 W23, E-114): pre-render's shadow-caster stamp in WASM (wasm/shadowStamp.c,
  * in src/wasm/engine.wasm) against the shipped stampLightRange, on the Predator fixture as shadowStampMicrobench sets it
  * up: the 48 lights nearest the caster centroid, maxShadowsPerLight 512, maxShadowsPerEntity 3, casters
- * packed as GPU_CASTER_FLOATS rows.
+ * packed as keyed caster rows (GPU_KEYED_CASTER_FLOATS), as pre-render stamps them.
  *
  *   js          stampLightRange (tests/reference/shadowStamp.mjs), the whole call
  *   wasm        stamp_light_range, one call per frame, the lights copied into a table of five doubles first
@@ -32,7 +32,6 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { GPU_CASTER_LIGHT_FLOAT } from '../../src/render/gpuQueueLayout.js';
 import { stampLightRange } from '../reference/shadowStamp.mjs';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';
 import { checksumFloats, checksumInts, isCli, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
@@ -93,7 +92,7 @@ function toleranceChecksum(k, run) {
   if (refWritten >= spec.stampCap || written >= spec.stampCap) {
     return { written, checksum: own, tolerance: { identical: false, ok: false, problems: ['the stamp is capped: its pairs cannot be compared'] } };
   }
-  const { problems, ...cmp } = compareStamps(spec, GPU_CASTER_LIGHT_FLOAT, ref, snapshot(spec, written));
+  const { problems, ...cmp } = compareStamps(spec, spec.lightFloat, ref, snapshot(spec, written));
   return { written, checksum: cmp.ok ? refChecksum : own, tolerance: { ...cmp, problems: problems.slice(0, 8) } };
 }
 
