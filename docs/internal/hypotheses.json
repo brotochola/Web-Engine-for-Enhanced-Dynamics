@@ -27260,13 +27260,13 @@
     {
       "id": "DX-ONEPATH",
       "title": "Clean up multiple paths and multiple ways to do the same thing, review each",
-      "status": "running",
-      "statusText": "filed 2026-11-30 by the owner; nothing reviewed yet",
+      "status": "kept",
+      "statusText": "Steps 0-3 merged to main 2026-12-05 (09f357e8); the rest (item 4, the pose-stream form, the CPU piece expansion, 4b, step 5 with decisions 1 and 2, DX-ATLASDEDUP and the atlas pages) merged 2026-12-06 (2cfbe34f). Step 6 answered without code. Closed 2026-12-06; leftovers filed as N-500..N-504, E-592 and N-487 stay open.",
       "date": "2026-11-30",
       "area": "render",
       "kind": "cleanup",
-      "result": "",
-      "next": "Review each path in ONE_PATH_REVIEW.md, sprites first (keyed frames as the only sprite path?): an inventory, then measure keyed as the default on the scoreboard scenes. Removing config keys needs the owner's OK.",
+      "result": "Keyed frames the one sprite path: the other formats, the CPU piece expansion and the full caster rows gone (engine.wasm 466 277 -> 407 337 B); the slowest worker drops or ties everywhere (lpcCrowd pieces pre-render -54 %, lit -41 %, customLayerStress ?rt=1 Pixi -43 %); a big cast limited only by the atlas (70 .lpc kinds, 118 583 frame ids, sheets and animations u16, pages of 4096).",
+      "next": "Closed. Leftovers: N-500..N-504, E-592 (pre-render's keyed pack, exact), N-487 (piece roots and their ShadowCaster way, with the owner).",
       "refs": [
         "ONE_PATH_REVIEW.md#DX-ONEPATH"
       ],
@@ -27300,7 +27300,8 @@
         "R-2246",
         "R-2247",
         "R-2251",
-        "R-2252"
+        "R-2252",
+        "R-2260"
       ]
     },
     {
@@ -27628,6 +27629,94 @@
       "result": "Fixed 1983b733: a frame of a longer animation is stored as that animation with its clock frozen on frame k (isAnimated SPRITE_STILL 2, animationRate 0, animationStart k), which the emit, the GPU record and getAnimationFrame read as frame k; k = -1 counts from the end, a frame the animation does not have is refused naming its frame count; a speed leaves it on its frame, setSpritesheet, setAnimation and a DirectionalSprite's turn play the animation again; getSpritesheetName, getAnimationName and getAnimationFrame (a58d4e1f) give the three back; no save format change. On screen (GTX 1650, WebGL and WebGPU): setSprite('civil1', 'hurt', -1) shows hurt's last frame where walk_down stayed. 1f37889c: the dead SpriteRenderer.animationFrame column removed (the golden save 17 462 -> 17 302 bytes).",
       "statusText": "Found 2026-12-06 while writing animationFrameEmit.test.js for getAnimationFrame (a58d4e1f). On screen before the fix, at 8afded68 (GTX 1650, WebGL and WebGPU): an entity frozen on walk_down, then setSprite('civil1', 'hurt', -1), still showed walk_down; 'civil1_hurt_5', ('civil1', 'hurt', 2) and ('civil1', 'walk_down', 0) all kept walking. Also setSprite('civil1_walk_down'), the animation by its atlas name, kept isAnimated 0, so the emit showed a stale entityFrameIndex instead of frame 0. Correctness, off the hot path: the suites and on-screen captures decide (no timing sitting).",
       "next": "Open with the owner (2026-12-06): SpriteRenderer.isAnimated's new documented value 2 (SPRITE_STILL)."
+    },
+    {
+      "id": "N-500",
+      "kind": "speed",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-06",
+      "title": "A scene whose entities queue is empty never moves the keyed header's DRAWN (only the entity batch stores it), so its custom layers' marked rows are sent again every frame until an entity draws",
+      "aliases": [
+        "empty entities queue",
+        "DRAWN never moves",
+        "layer marks resent"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-02 building the keyed layers (ONE_PATH_REVIEW.md, \"Step 2, first bullet\", Open). Correct (the sends are compared with the held words), about the cost the layers had before keyed. Filed as its own row when DX-ONEPATH closed.",
+      "next": "Premise first: a scene that runs with an empty entities queue and custom sprite layers (customLayerStressScene with no entities?) and the share of Pixi its layer sends take. If it shows, let a follower store DRAWN when the owner batch drew nothing."
+    },
+    {
+      "id": "N-501",
+      "kind": "refactor",
+      "area": "pre-render",
+      "status": "open",
+      "date": "2026-12-06",
+      "title": "The pose stash's root frames: the collect still writes poses into the stash on a frame with a piece root, though a root is one queue row since the CPU piece expansion went (the queue's own columns would do)",
+      "aliases": [
+        "pose stash root",
+        "stash root frames"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Left by DX-ONEPATH's part 2's tail (R-2235) and 4b's leftovers as optional, not started. Filed as its own row when DX-ONEPATH closed.",
+      "next": "A cleanup off the hot path: drop the stash writes on root frames and read the root rows from the queue columns; suites, lpcCrowd ?lit=1 and adobePieceCapture ?lit=1 captures against main (0 px)."
+    },
+    {
+      "id": "N-502",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-06",
+      "title": "Scene.extractDecalTextures(canvas, json) reads page 0 only: on an atlas of several pages (DX-ONEPATH step 5) the frames on later pages read transparent; public in types/weed.d.ts, nothing in the engine calls it",
+      "aliases": [
+        "extractDecalTextures pages",
+        "decal textures page 0"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Limit kept by the atlas's pages as one texture array (ONE_PATH_REVIEW.md, \"Step 5's last part\", Limits kept). Filed as its own row when DX-ONEPATH closed.",
+      "next": "Ask the owner: remove it (no caller in the engine; an API removal) or have it take the pages (createBigAtlas already returns canvases, a canvas a page)."
+    },
+    {
+      "id": "N-503",
+      "kind": "dx",
+      "area": "particle",
+      "status": "open",
+      "date": "2026-12-06",
+      "title": "Particles keep a second camera model: a TOPDOWN/ZENITHAL view per emitter and three particle.zenithal* keys beside config.camera (pitch, heightScaleY); derive the particle projection from the scene's camera and remove the second model",
+      "aliases": [
+        "particle camera model",
+        "zenithal keys",
+        "one camera model"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "RENDER_KNOBS_REVIEW.md's recommendation 7 (2026-12-01), outside DX-ONEPATH's approved steps (step 0 took items 1-4 and 6). Filed as its own row when DX-ONEPATH closed.",
+      "next": "An API change: propose to the owner which keys and emitter fields go and what a scene that set them sees; then the particle and pre-render projection in one path, captures of the particle scenes against main."
+    },
+    {
+      "id": "N-504",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-06",
+      "title": "sunStreetScene differs from itself between two captures (482 404 to 547 235 px; 3 231 to 46 046 with ?paused=1&carSpeed=0), so it cannot serve as a capture gate: something in a paused scene is not deterministic",
+      "aliases": [
+        "sunStreet capture",
+        "sunStreet not deterministic",
+        "paused scene differs"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-06 in DX-ONEPATH's decision 1 (the cars' 48- and 50-direction tables in the sun could not be compared before and after). Filed as its own row when DX-ONEPATH closed.",
+      "next": "Two captures of ?paused=1&carSpeed=0 on one tree, diff the pictures and the sun map: what moves (cars spawned at random, the animation clock, lights, the sun map itself)? Make the paused scene deterministic or give it a seed knob."
     }
   ],
   "records": [
@@ -48507,6 +48596,20 @@
         "8afded68",
         "3dd0e013",
         "44740fe2"
+      ]
+    },
+    {
+      "id": "R-2260",
+      "date": "2026-12-06",
+      "time": "18:15",
+      "timeFrom": "recorded",
+      "title": "DX-ONEPATH closed: the rest merged to main (2cfbe34f, bundles 3768184d), every suite and bundle smoke green; step 6 answered without code; leftovers filed N-500..N-504",
+      "verdict": "passed",
+      "text": "DX-ONEPATH (one path per job) closed: the rest of dx/onepath-sprites merged to main in 2cfbe34f (main had not moved\nsince 09f357e8, so the merge's tree is the branch's bd95431a), bundles 3768184d (0.16.632).\n\nVerdict: passed. Why: the merged tree runs green on every suite and the bundles pass their smokes; the speed was settled\nby the branch's own sittings, and nothing after them reaches Predator's code.\n\nSuites on the merge's tree (worktree of main): test:node 4 011 / 4 011, test:demos 156 / 156 (# fail 0); make_bundle,\ncheck:dist fresh (inputs 6ec16f08ae198011), test:bundle OK on all 3 bundles (9000 balls, Box2D 128 MB, named exports),\ntest:node:bundle 384 / 384.\n\nNo sitting before the merge: Predator, the branch against main on both GPUs, neutral (R-2239, A/A R-2240); decision 2's\nsitting after it (GTX 1650 pre-render 1.681 -> 1.637 ms, renderer 1.176 -> 1.126; Radeon renderer 1.250 -> 1.075); the\npages' GPU cost on its own (R-2251, R-2252). After those only N-489's grounded branch of the piece shadow programs and\nN-490's setSprite changed, which Predator does not run. No bundle-against-source sitting: scripts/buildBundle.js did not\nchange on the branch (last change 394dfe87, before the steps 0-3 merge).\n\nStep 6 (the other doubles) answered without code: pre-render's JS persist path gone since E-112; the sun and lamp frames'\nJS is the parity oracle since decision 1 (2c2454cc); preRenderEmitJs.mjs kept as the emit's oracle; the AdobeAsset\ndirectory's remainder goes with DX-GPUANIM's clip tables; WebGL and WebGPU not a double.\n\nLeft, filed: N-500 (an empty entities queue never moves DRAWN), N-501 (the pose stash's root frames), N-502\n(Scene.extractDecalTextures reads page 0 only), N-503 (particles' second camera model, RENDER_KNOBS_REVIEW.md\nrecommendation 7), N-504 (sunStreetScene differs from itself between captures); open before: E-592, N-487. Next on the\nbranch: the N-489 fall shadow (another session), then a second merge with bundles.",
+      "commits": [
+        "2cfbe34f",
+        "3768184d",
+        "d57abaed"
       ]
     }
   ],
