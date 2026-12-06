@@ -5632,20 +5632,14 @@ class PreRenderWorker extends AbstractWorker {
             return n;
         };
         this._writePackedGlow = (opts) => {
-            const q = this._packQ;
-            const dst = this._packDst;
-            const cap = this.gpuQueueCaps.maxGlow;
-            // DX-ONEPATH step 2: with keyed frames Pixi's glow batch draws keyed (a follower of the entity batch, by queue
-            // row): the glow region holds the glow rows' queue rows (the split's list, in draw order), not 15-float rows.
-            if (this._keyedPackOn && opts.indices) {
-                const n = Math.min(opts.indexCount | 0, cap);
-                dst.glowU32.set(opts.indices.subarray(0, n), 0);
-                return n;
-            }
-            const ctx = makePackContext(q, opts, cap, this._gpuPackCtx);
-            return ctx
-                ? this._packRows(q, ctx, dst.glow, dst.glowU32, GPU_SPRITE_FLOATS, cap, false)
-                : 0;
+            // DX-ONEPATH step 2: Pixi's glow batch draws keyed (a follower of the entity batch, by queue row): the glow
+            // region holds the glow rows' queue rows (the split's list, in draw order). Nothing reads 15-float glow rows
+            // (DX-ONEPATH step 3), so a frame that is not keyed, or whose glows the split did not list, sends none (no
+            // scene makes either: every scene's frames are keyed, and the split lists the glows whenever there are any).
+            if (!this._keyedPackOn || !opts.indices) return 0;
+            const n = Math.min(opts.indexCount | 0, this.gpuQueueCaps.maxGlow);
+            this._packDst.glowU32.set(opts.indices.subarray(0, n), 0);
+            return n;
         };
         this._gpuPackSpec = {
             fillAll: true,
@@ -5737,9 +5731,6 @@ class PreRenderWorker extends AbstractWorker {
         spec.type = typeArr;
         spec.opts = opts;
         spec.splitGlow = !noGlow && !!(this._lightGlowAsSprite === false && typeArr && this._gpuIdxEntity);
-        // Unsplit, the glow rows go to the glow batch only when glows are not sprites (as Pixi's layer sets it); the
-        // spec read undefined, so an unsplit frame packed its sprite rows (type 0) into the glow batch.
-        spec.glowIncludeType = !spec.splitGlow && !noGlow && this._lightGlowAsSprite === false ? 3 : -1;
         spec.idxEntity = this._gpuIdxEntity;
         spec.idxGlow = this._gpuIdxGlow;
         spec.painter = allowSort ? this._gpuPainter : null;
