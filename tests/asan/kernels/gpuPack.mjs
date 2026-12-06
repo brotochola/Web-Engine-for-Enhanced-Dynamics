@@ -608,7 +608,8 @@ function edgeGroup(S) {
 /**
  * Direction tables by sheet id, as sunFrameTables makes them (count, groups, maxFrames, front, uniform, solid, frameAt,
  * frameOf, frameShift), of every shape: one direction, one group, one frame, fronts at the last direction and past it,
- * tables without frames, and frames ±(texture + 1).
+ * tables without frames, and frames ±(texture + 1). DX-ONEPATH 4b: on a contact now and then, on another floor (its
+ * facingScaleY, its floorRatio), with the sun's turn, and a frameShift of -1 (none resolved) for some.
  */
 function sunTables(r) {
   const shapes = [
@@ -621,16 +622,22 @@ function sunTables(r) {
     const frame = () => (r() < 0.5 ? 1 : -1) * (1 + ((r() * 60000) | 0));
     const frameAt = new Int32Array(size).map(frame);
     const frameOf = uniform ? new Int32Array(size).map(frame) : new Int32Array(0);
+    const angles = Float64Array.from({ length: count }, (_, d) => -Math.PI + (d + 0.5) * ((2 * Math.PI) / count) + (r() - 0.5) * 0.1);
     tables[k * 3] = {
-      count, groups, maxFrames, uniform, solid: k % 4 === 3,
-      angles: Float64Array.from({ length: count }, (_, d) => -Math.PI + (d + 0.5) * ((2 * Math.PI) / count) + (r() - 0.5) * 0.1),
+      count, groups, maxFrames, uniform, solid: k % 4 === 3, contact: k % 3 === 1,
+      angles, start: count > 0 ? angles[0] : 0, step: (2 * Math.PI) / count,
+      facingScaleY: k % 5 === 2 ? 0.6 : 1, floorRatio: k % 4 === 1 ? 1.3 : 1, turn: Float64Array.of(r() * 16 - 8),
       // A fixed card's front: its last direction for some, past its directions for one (left to the JS).
       front: k === 6 ? count : k % 2 ? count - 1 : 0,
       frameAt, frameOf, frameShift: uniform ? (k % 3) - 1 : -1,
     };
   });
   // A table with no frames (left to the JS).
-  tables[40] = { count: 0, groups: 1, maxFrames: 1, uniform: true, solid: false, front: 0, frameAt: new Int32Array(0), frameOf: new Int32Array(0), frameShift: 0, angles: new Float64Array(0) };
+  tables[40] = {
+    count: 0, groups: 1, maxFrames: 1, uniform: true, solid: false, contact: false, front: 0, frameAt: new Int32Array(0),
+    frameOf: new Int32Array(0), frameShift: 0, angles: new Float64Array(0), start: 0, step: 1, facingScaleY: 1, floorRatio: 1,
+    turn: new Float64Array(1),
+  };
   return tables;
 }
 
@@ -648,7 +655,10 @@ function separateRegion(session, C, listCap) {
   };
 }
 
-/** Each synced sheet's frame tables moved out of the pool into blocks of exactly their size; the descriptors repointed. */
+/**
+ * Each synced sheet's frame tables moved out of the pool into blocks of exactly their size (DX-ONEPATH 4b: its angles and
+ * its four doubles too); the descriptors repointed.
+ */
 function isolateFrameTables(session, C, region) {
   const SW = C.KEYED_SUN_SHEET_WORDS;
   const D = C.KEYED_SUN_SHEET;
@@ -664,7 +674,32 @@ function isolateFrameTables(session, C, region) {
       own.set(new Int32Array(session.buffer, from, size));
       region.sheets[w + word] = own.byteOffset;
     }
+    for (const [word, doubles] of [[D.ANGLES, region.sheets[w + D.COUNT]], [D.DOUBLES, 4]]) {
+      const own = session.alloc(Float64Array, doubles, `${word === D.ANGLES ? 'angles' : 'doubles'} (sheet ${sheet}, ${doubles})`);
+      own.set(new Float64Array(session.buffer, region.sheets[w + word], doubles));
+      region.sheets[w + word] = own.byteOffset;
+    }
   }
+}
+
+/** Facings at their edges: NaN, past a turn, huge, a whole turn, negative; aims of 0 and not. */
+const FACINGS = [NaN, 7.5, -13.1, 1e30, -1e30, 2 * Math.PI, -2 * Math.PI, 0, -0.5, 1e7];
+
+/** DX-ONEPATH 4b: DirectionalSprite's facing columns (aimX, aimY, facingFrom, facing), each a block of n. */
+function facingColumns(session, r, n) {
+  const c = {
+    aimX: session.alloc(Float32Array, n, 'DirectionalSprite.aimX'),
+    aimY: session.alloc(Float32Array, n, 'DirectionalSprite.aimY'),
+    facingFrom: session.alloc(Uint8Array, n, 'DirectionalSprite.facingFrom'),
+    facing: session.alloc(Float32Array, n, 'DirectionalSprite.facing'),
+  };
+  for (let i = 0; i < n; i++) {
+    c.aimX[i] = r() < 0.3 ? 0 : (r() - 0.5) * 200;
+    c.aimY[i] = r() < 0.3 ? 0 : (r() - 0.5) * 200;
+    c.facingFrom[i] = r() < 0.6 ? 0 : r() < 0.8 ? 1 : 2;
+    c.facing[i] = r() < 0.1 ? FACINGS[(r() * FACINGS.length) | 0] : (r() - 0.5) * 4 * Math.PI;
+  }
+  return c;
 }
 
 /**
@@ -679,6 +714,7 @@ function sunEntityColumns(session, r, tables, sheetIds, rows, n) {
     active: u8('DirectionalSprite.active'), mode: u8('DirectionalSprite.mode'), casts: u8('ShadowCaster.active'),
     sheets: u8('spritesheetId'), kinds: u8('ShadowCaster.sunKind'), orients: u8('ShadowCaster.orient'),
     dirs: u8('directionIndex'), anims: u8('animation'), frames: session.alloc(Uint16Array, n, 'entity frames'),
+    ...facingColumns(session, r, n),
   };
   for (let i = 0; i < n; i++) {
     const id = r() < 0.1 ? 200 + ((r() * 56) | 0) : sheetIds[(r() * sheetIds.length) | 0];
@@ -725,7 +761,8 @@ function sunColumnsOf(e, variant) {
   return {
     types: e.types, entities: e.entities, active: e.active, mode: e.mode, dirs: e.dirs, anims: e.anims,
     casts: variant & 1 ? null : e.casts, orients: variant & 4 ? null : e.orients, kinds: variant & 8 ? null : e.kinds,
-    sheets: e.sheets, frames: variant & 2 ? null : e.frames, framed: false, listed: 0,
+    sheets: e.sheets, frames: variant & 2 ? null : e.frames, aimX: e.aimX, aimY: e.aimY, facingFrom: e.facingFrom,
+    facing: e.facing, framed: false, listed: 0,
   };
 }
 
@@ -766,7 +803,8 @@ function sunFramesCase(S, seed, { separate, isolate, listCap, cap, variant, xy =
       return [got, sun.framed, sun.listed];
     });
     // The scan took its framed copy (else it wrote the rows of the plain one, and the frames went untested) and wrote
-    // frames (the shipped kernel's run is the one left in dst), and the tables left it rows for the JS.
+    // frames (the shipped kernel's run is the one left in dst), and the tables left it rows for the JS (a front past its
+    // directions, a table without frames: sheets the region does not hold).
     let framed = 0;
     for (let k = 0; k < out; k++) if (dst[k * G.GPU_KEYED_CASTER_FLOATS + 3] !== 0) framed++;
     if (!mismatch && !sun.framed) mismatch = 'the client handed the scan no sun frames (sun.framed false)';
@@ -865,8 +903,12 @@ function tableSource(r, kind) {
   }
   const slots = groups * count;
   const flips = r() < 0.4 ? 0 : r() < 0.5 ? 0.5 : 1;
+  // DX-ONEPATH 4b: drawn on another floor now and then (its own angles and height, a floor ratio).
+  const scaleY = 0.45 + r();
+  const floor = r() < 0.3 ? { uniform, start, angles: angles.map((a) => a + 0.05), scaleY } : undefined;
+  const floorRatio = r() < 0.2 ? 1.3 : undefined;
   return {
-    count, uniform, start, step, angles,
+    count, uniform, start, step, angles, floor, floorRatio,
     // Slots share an animation now and then (a mirrored side, a group that lacks a direction).
     anim: Array.from({ length: slots }, (_, s) => (r() < 0.8 ? s : (r() * slots) | 0)),
     flip: Array.from({ length: slots }, () => (r() < flips ? 1 : 0)),
@@ -939,6 +981,7 @@ function lampEntityColumns(session, r, T, n) {
     active: u8('DirectionalSprite.active'), mode: u8('DirectionalSprite.mode'), dirs: u8('directionIndex'),
     anims: u8('animation'), sheets: u8('spritesheetId'), orients: u8('ShadowCaster.orient'),
     kinds: u8('ShadowCaster.lampKind'), frames: session.alloc(Uint16Array, n, 'entity frames'),
+    ...facingColumns(session, r, n),
   };
   const pick = (weights) => {
     let x = r();
@@ -1162,7 +1205,7 @@ function lampCase(S, seed, o) {
     const cols = {
       active: e.active, mode: e.mode, dirs: e.dirs, anims: e.anims, sheets: e.sheets,
       orients: o.variant & 4 ? null : e.orients, kinds: o.variant & 8 ? null : e.kinds, frames: o.variant & 2 ? null : e.frames,
-      listed: 0,
+      aimX: e.aimX, aimY: e.aimY, facingFrom: e.facingFrom, facing: e.facing, listed: 0,
     };
     const input = rows.slice();
     const outs = [['keyed stamp rows', rows], ['the list', region.list], ['the lamp block', region.lampBlock]];
@@ -1176,7 +1219,8 @@ function lampCase(S, seed, o) {
     if (!mismatch) mismatch = ranExports(P, ['lampFrames']);
     if (!mismatch && o.expect) {
       // The kernel wrote rows (a frame, or its lamp's own row dropped; the shipped kernel's run is the one left in rows)
-      // and left rows to the JS.
+      // and, but for a lamp all around (DX-ONEPATH 4b: its rays near a border are the kernel's), left rows to the JS:
+      // those of lights past its table.
       const frameFloat = 3;
       const dropFloat = 4;
       let written = 0;
@@ -1184,7 +1228,7 @@ function lampCase(S, seed, o) {
         const at = k * floats;
         if (!Object.is(rows[at + frameFloat], input[at + frameFloat]) || !Object.is(rows[at + dropFloat], input[at + dropFloat])) written++;
       }
-      if (written === 0 || cols.listed === 0) mismatch = `the kernel wrote ${written} rows and listed ${cols.listed}`;
+      if (written === 0 || (!o.around && cols.listed === 0)) mismatch = `the kernel wrote ${written} rows and listed ${cols.listed}`;
     }
     return { calls: P.counter.n, rows: stampN, mismatch };
   };
@@ -1632,6 +1676,8 @@ function casterWaysGroup(S, quick) {
 export default {
   name: 'gpuPack',
   sources: ['wasm/gpuPack.c'],
+  // DX-ONEPATH 4b: the frames the uniform path does not give take fdlibm's atan2, sin and cos.
+  headers: ['wasm/fdlibmAtan2.h', 'wasm/fdlibmSincos.h'],
   exports: Object.values(FNS),
 
   async groups(ctx) {

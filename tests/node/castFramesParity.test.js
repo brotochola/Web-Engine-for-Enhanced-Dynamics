@@ -12,6 +12,9 @@
 // frame's turn from the sun's view in its fraction, and an uneven table shows the direction nearest the drawn one turned by
 // the sun. The reference has its own copy of that rule, written from it and not taken from the worker, so the sun's rows
 // are still held to one reference bit for bit; the lamps' rows are held to the passes as they were.
+// DX-ONEPATH 4b: the kernels give every frame but those of a sheet whose frames the region does not hold (a sheet on a
+// contact, a table that is not uniform, a caster with no direction drawn and a lamp's ray near a border included), and
+// on tables drawn on other floors they give the JS passes' frames.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -216,9 +219,8 @@ function refApplyKeyedSunFramesFor(rows, keyedN, count, qType, shadowH, types, e
 
 /**
  * N-297: whether caster e shows the sun a card, not a fixed one, of a uniform table that stands on a contact, with a
- * direction drawn (refSunFrameFor's tests, in its order). gpuPack.wasm wrote such a caster's frame itself until N-297
- * (where the region held its sheet) and now always leaves it to the JS, which gives it its turn. The tests of what the
- * kernel lists count these rows apart, so what they asked of the other rows listed is asked of them still.
+ * direction drawn (refSunFrameFor's tests, in its order). N-297 left such a caster's frame to the JS, which gives it its
+ * turn; since DX-ONEPATH 4b the kernel gives it, turn and all. The tests count these rows to see them in their scenes.
  */
 function refTurnedOnUniform(e, active, mode, casts, sheets, dirs, tables, orients, kinds) {
   if (active[e] !== 1 || mode[e] !== 1 || (casts !== null && casts[e] !== 1)) return false;
@@ -842,6 +844,11 @@ async function scanMemory(rows, n) {
     dirs: alloc(Uint8Array, n),
     anims: alloc(Uint8Array, n),
     frames: alloc(Uint16Array, n),
+    // DX-ONEPATH 4b: DirectionalSprite's facing columns, for the frames the uniform path does not give.
+    aimX: alloc(Float32Array, n),
+    aimY: alloc(Float32Array, n),
+    facingFrom: alloc(Uint8Array, n),
+    facing: alloc(Float32Array, n),
     ref: alloc(Float32Array, rows * GPU_KEYED_CASTER_FLOATS),
     got: alloc(Float32Array, rows * GPU_KEYED_CASTER_FLOATS),
     // E-331: the framed scan that also writes the stamp's x, y and bounds (its rows, then those three).
@@ -878,6 +885,7 @@ function loadScanFrame(s, sm, qq) {
   mem.dirs.set(e.dirs);
   mem.anims.set(e.anims);
   mem.frames.set(e.frames);
+  loadFacing(s, mem);
   const rows = qq.types.length;
   for (let i = 0; i < rows; i++) {
     const x = r();
@@ -894,6 +902,14 @@ function loadScanFrame(s, sm, qq) {
   q.count = rows;
 }
 
+/** Scene s's DirectionalSprite facing columns into a kernel's memory (bindDirectionalSprite(mem) reads the same). */
+function loadFacing(s, mem) {
+  mem.aimX.set(s.ds.aimX);
+  mem.aimY.set(s.ds.aimY);
+  mem.facingFrom.set(s.ds.facingFrom);
+  mem.facing.set(s.ds.facing);
+}
+
 /** The scan's columns for a variant (columns(s, variant)'s nulls), in the scan's memory. */
 function scanColumns(mem, variant) {
   return {
@@ -908,6 +924,10 @@ function scanColumns(mem, variant) {
     kinds: variant & 8 ? null : mem.kinds,
     sheets: mem.sheets,
     frames: variant & 2 ? null : mem.frames,
+    aimX: mem.aimX,
+    aimY: mem.aimY,
+    facingFrom: mem.facingFrom,
+    facing: mem.facing,
     framed: false,
     listed: 0,
   };
@@ -919,7 +939,7 @@ function scanColumns(mem, variant) {
  * rows bit for bit.
  * @returns {{ framed: number, listed: number, list: number[], turned: number[] }} the rows whose frame the scan wrote
  *   (not 0), the rows it listed, their pairs (keyed row, entity) as far as the list holds them, and the pairs of the rows
- *   N-297 took from the scan (refKeyedRowsTurned), all of which it lists
+ *   that carry N-297's turn (refKeyedRowsTurned), which the scan frames since DX-ONEPATH 4b
  */
 function scanBoth(m, sm, refTables, refShift, newTables, newShift, variant, typed, cap, label) {
   const { q, mem, b } = sm;
@@ -1038,17 +1058,16 @@ async function scanScenes(seeds, frames, adjust = null) {
   return { framed, listed, turned };
 }
 
-test('E-372: the keyed caster scan writes the keyed rows\' sun frames as before, the JS the rows it lists', async () => {
+test('E-372: the keyed caster scan writes the keyed rows\' sun frames as before, every one of them (DX-ONEPATH 4b)', async () => {
   const { framed, listed, turned } = await scanScenes([31, 32, 33, 34], 8);
-  // N-297 took the casters of the uniform sheets on a contact from the scan (it wrote over 4000 frames here before):
-  // they are counted apart, so the rows listed for the old reasons are still seen to be there.
-  assert.ok(framed > 2500, `the scan wrote frames (${framed})`);
-  assert.ok(turned > 1500, `and listed the casters of uniform sheets on a contact for the JS to turn (${turned})`);
-  const others = listed - turned;
-  assert.ok(others > 100, `and the other rows it leaves to the JS: uneven tables, no direction drawn (${others})`);
+  // Every sheet's frames are in the region: the scan leaves no row to the JS, the casters of sheets on a contact (with
+  // their turn), of uneven tables and with no direction drawn included.
+  assert.ok(framed > 4000, `the scan wrote frames (${framed})`);
+  assert.ok(turned > 1500, `among them the casters of uniform sheets on a contact, turned (${turned})`);
+  assert.equal(listed, 0, 'no row left to the JS');
 });
 
-test('E-372: on uniform tables the scan frames every caster with a direction drawn but those on a contact (N-297)', async () => {
+test('E-372: on uniform tables the scan frames every caster, those on a contact with their turn (DX-ONEPATH 4b)', async () => {
   // Only the uniform tables, and each caster's direction one of its table's.
   const uniformOnly = (s) => {
     for (const id of Object.keys(s.sources)) if (!s.sources[id].uniform) delete s.sources[id];
@@ -1062,18 +1081,37 @@ test('E-372: on uniform tables the scan frames every caster with a direction dra
     scene: uniformOnly,
     tables() {},
     synced() {},
-    // N-297: the scan no longer decides every row here. What it leaves to the JS is each caster of a sheet that stands
-    // on a contact, row for row, and nothing else: any other caster listed, or one of those not listed, fails this.
+    // The scan decides every row here, the casters of the sheets on a contact too (N-297 had left them to the JS).
     frame(got, label) {
       frames++;
-      assert.deepEqual(got.list, got.turned, `${label}: the rows left to the JS are the casters of the sheets on a contact`);
+      assert.deepEqual(got.list, [], `${label}: no row left to the JS`);
     },
   };
   const { framed, turned } = await scanScenes([41, 42], 6, adjust);
   assert.equal(frames, 12, 'every frame\'s list was read');
-  // Both kinds of sheet are in these scenes (the scan wrote over 2000 frames here before N-297 took the second kind).
-  assert.ok(framed > 800, `the scan wrote frames (${framed})`);
-  assert.ok(turned > 1200, `and left the casters of the sheets on a contact to the JS (${turned})`);
+  // Both kinds of sheet are in these scenes.
+  assert.ok(framed > 2000, `the scan wrote frames (${framed})`);
+  assert.ok(turned > 1200, `among them the casters of the sheets on a contact, turned (${turned})`);
+});
+
+test('DX-ONEPATH 4b: more casters for sun_frames_cold than the list holds: the scan walks its rows again, the same frames', async () => {
+  // A list of 40 pairs: the casters the uniform path does not give (those of uneven tables and sheets on a contact, and
+  // those with no direction drawn) pass it in every frame here; the region holds every sheet, so none is left to the JS.
+  let most = 0;
+  const adjust = {
+    scene() {},
+    tables(refTables, newTables, sm) {
+      sm.b.keyedSun.listCap = 40;
+    },
+    synced() {},
+    frame(got, label) {
+      assert.equal(got.listed, 0, `${label}: no row left to the JS`);
+      if (got.turned.length / 2 > most) most = got.turned.length / 2;
+    },
+  };
+  const { framed } = await scanScenes([71, 72], 4, adjust);
+  assert.ok(most > 40, `a frame with more such casters than the list holds (${most})`);
+  assert.ok(framed > 1000, `the scan wrote frames (${framed})`);
 });
 
 test('E-372: a sheet whose frames the region cannot hold, or whose front is no direction, goes to the JS as before', async () => {
@@ -1100,10 +1138,9 @@ test('E-372: a sheet whose frames the region cannot hold, or whose front is no d
       if (n > deferred) deferred = n;
     },
   };
-  const { framed, listed, turned } = await scanScenes([51, 52], 6, adjust);
+  const { framed, listed } = await scanScenes([51, 52], 6, adjust);
   assert.ok(deferred >= 3, `sheets left to the JS (${deferred})`);
-  // N-297's rows (the casters of uniform sheets on a contact, listed whatever the pool holds) are not counted here.
-  assert.ok(framed > 200 && listed - turned > 300, `the scan wrote frames (${framed}) and listed rows (${listed - turned})`);
+  assert.ok(framed > 200 && listed > 300, `the scan wrote frames (${framed}) and listed rows (${listed})`);
 });
 
 test('E-372: _packGpuSun keyed on the real worker, the scan writing the frames: the keyed rows as before', async () => {
@@ -1122,6 +1159,9 @@ test('E-372: _packGpuSun keyed on the real worker, the scan writing the frames: 
   const { q, mem, b } = sm;
   const region = b.keyedSun;
   const listCap = region.listCap;
+  const fullPool = region.pool;
+  // DX-ONEPATH 4b: the kernel reads the facing columns where the worker binds them (loadScanFrame copies the scene's).
+  bindDirectionalSprite(mem);
   DirectionalSprite.active = mem.active;
   DirectionalSprite.mode = mem.mode;
   DirectionalSprite.directionIndex = mem.dirs;
@@ -1165,7 +1205,8 @@ test('E-372: _packGpuSun keyed on the real worker, the scan writing the frames: 
     const refShiftTurn = new Float64Array(256).fill(NaN);
     const cases = [
       { what: 'the scan writes the frames', framed: true },
-      { what: 'more rows for the JS than the list holds', framed: true, listCap: 3 },
+      // DX-ONEPATH 4b: the rows the scan lists are those of the sheets the region cannot hold (a pool of a few sheets).
+      { what: 'more rows for the JS than the list holds', framed: true, listCap: 3, pool: 300 },
       { what: 'no region', framed: false, region: false },
       { what: 'the entities\' frames outside the memory', framed: false, framesOut: true },
       { what: 'a queue that is not the collector\'s rows (no frames)', rowsOff: true },
@@ -1179,6 +1220,9 @@ test('E-372: _packGpuSun keyed on the real worker, the scan writing the frames: 
       loadScanFrame(s, sm, makeQueue(s, rows));
       b.keyedSun = k.region === false ? null : region;
       region.listCap = k.listCap ?? listCap;
+      region.pool = k.pool ? fullPool.subarray(0, k.pool) : fullPool;
+      // The sync copies the tables again (into the pool of this case).
+      region.tables = null;
       pre.entityFrameIndex = k.framesOut ? Uint16Array.from(mem.frames) : mem.frames;
       pre._collectedRows = k.rowsOff ? rows - 1 : rows;
       pre._keyedSun.framed = !k.framed;
@@ -1203,6 +1247,7 @@ test('E-372: _packGpuSun keyed on the real worker, the scan writing the frames: 
   } finally {
     b.keyedSun = region;
     region.listCap = listCap;
+    region.pool = fullPool;
     delete pre._keyedCastersLive;
     Object.assign(ShadowCaster, caster);
     Sun.unbind();
@@ -1238,6 +1283,10 @@ async function lampMemory(stampN, floats, n, pages = 48) {
     dirs: alloc(Uint8Array, n),
     anims: alloc(Uint8Array, n),
     frames: alloc(Uint16Array, n),
+    aimX: alloc(Float32Array, n),
+    aimY: alloc(Float32Array, n),
+    facingFrom: alloc(Uint8Array, n),
+    facing: alloc(Float32Array, n),
   };
   const tableByte = place(4 * GPU_PACK_COLUMNS.length * 4);
   const indexByte = place(64);
@@ -1261,6 +1310,7 @@ function loadLampColumns(s, mem) {
   mem.dirs.set(e.dirs);
   mem.anims.set(e.anims);
   mem.frames.set(e.frames);
+  loadFacing(s, mem);
 }
 
 /** The kernel's columns for a variant (columns(s, variant)'s nulls), in the lamps' memory. */
@@ -1274,6 +1324,10 @@ function lampCols(mem, variant) {
     orients: variant & 4 ? null : mem.orients,
     kinds: variant & 8 ? null : mem.kinds,
     frames: variant & 2 ? null : mem.frames,
+    aimX: mem.aimX,
+    aimY: mem.aimY,
+    facingFrom: mem.facingFrom,
+    facing: mem.facing,
     listed: 0,
   };
 }
@@ -1340,6 +1394,19 @@ async function lampKernelScenes(seeds, framesPer, adjust = null, odd = true) {
         s.starts, s.counts, cols);
       assert.equal(ran, true, `seed ${seed} frame ${frame}: the kernel took the call`);
       sameBits(ref, lm.mem.rows, `seed ${seed} frame ${frame}`, floats);
+      // DX-ONEPATH 4b: a row the kernel leaves is one of a light past its table, of an entity float that is no int32 or
+      // of a sheet whose frames the region does not hold.
+      const known = Math.min(lightCount, lights.length);
+      const region = lm.b.keyedSun;
+      for (let j = 0; j < cols.listed && j < region.list.length; j++) {
+        const k = region.list[j];
+        const ef = rows[k * floats + 2];
+        const ent = ef | 0;
+        const deferred = ent >= 0 && ent < n
+          && (region.sheets[lm.mem.sheets[ent] * KEYED_SUN_SHEET_WORDS + KEYED_SUN_SHEET.FLAGS] & KEYED_SUN_DEFER) !== 0;
+        assert.ok(lightIdx[k] >= known || !(ef >= -2147483648 && ef < 2147483648) || deferred,
+          `seed ${seed} frame ${frame}: row ${k} left to the JS`);
+      }
       for (let k = 0; k < stampN; k++) if (!Object.is(rows[k * floats + frameFloat], ref[k * floats + frameFloat])) written++;
       listed += cols.listed;
       rowsSeen += stampN;
@@ -1353,11 +1420,13 @@ async function lampKernelScenes(seeds, framesPer, adjust = null, odd = true) {
 
 test('E-393: keyed lamp rows through lamp_frames: the same frames and own rows dropped as the JS pass', async () => {
   const { listed, rows } = await lampKernelScenes([91, 92, 93, 94], 6);
-  assert.ok(listed > 200, `rows left to the JS: uneven tables, no direction drawn, borders, lights unknown (${listed})`);
-  assert.ok(listed < rows * 0.6, `the kernel decided rows (${listed} of ${rows} listed)`);
+  // DX-ONEPATH 4b: the kernel decides the rows of uneven tables, of casters with no direction drawn and the rays near a
+  // border; it leaves only the rows of lights past its table and of entity floats that are no int32.
+  assert.ok(listed > 1000, `rows left to the JS: lights past the table, odd entities (${listed})`);
+  assert.ok(listed < rows * 0.3, `the kernel decided the rest (${listed} of ${rows} listed)`);
 });
 
-test('E-393: on tables whose borders the kernel reads, it decides every row but the rays near a border', async () => {
+test('E-393: on tables whose borders the kernel reads, it decides every row (DX-ONEPATH 4b: the rays near a border too)', async () => {
   // Only uniform tables of a multiple of four directions a whole turn's share apart, each caster's direction one of them.
   const quartered = (s) => {
     for (const id of Object.keys(s.sources)) {
@@ -1370,7 +1439,7 @@ test('E-393: on tables whose borders the kernel reads, it decides every row but 
     }
   };
   const { listed, rows, written } = await lampKernelScenes([106, 107], 4, { scene: quartered }, false);
-  assert.ok(listed < rows * 0.12, `the rays near a border alone left to the JS (${listed} of ${rows})`);
+  assert.equal(listed, 0, 'no row left to the JS');
   assert.ok(written > rows * 0.2, `frames written (${written} of ${rows})`);
 });
 
@@ -1386,7 +1455,7 @@ test('E-393: lamp_frames with a short list stops at the row it cannot list, and 
   assert.ok(listed > 0 && listed <= 7 * 8, `the list held what it could (${listed})`);
 });
 
-test('E-393: a pool that holds few sheets: their lamp rows go to the JS (no frames, no geometry), as before', async () => {
+test('E-393: a pool that holds few sheets: the lamp rows of those it cannot hold go to the JS, as before', async () => {
   let deferred = 0;
   const adjust = {
     tables(tables, lm) {
@@ -1398,14 +1467,14 @@ test('E-393: a pool that holds few sheets: their lamp rows go to the JS (no fram
       let n = 0;
       for (let sheet = 0; sheet < tables.length; sheet++) {
         const flags = lm.b.keyedSun.sheets[sheet * KEYED_SUN_SHEET_WORDS + KEYED_SUN_SHEET.FLAGS];
-        if (tables[sheet] !== undefined && (flags & (KEYED_SUN_DEFER | KEYED_SUN_LAMP_GEO)) !== KEYED_SUN_LAMP_GEO) n++;
+        if (tables[sheet] !== undefined && (flags & KEYED_SUN_DEFER) !== 0) n++;
       }
       if (n > deferred) deferred = n;
     },
   };
   const { listed } = await lampKernelScenes([103, 104], 3, adjust);
   assert.ok(listed > 300, `rows left to the JS (${listed})`);
-  assert.ok(deferred >= 3, `sheets without their frames or geometry in the pool (${deferred})`);
+  assert.ok(deferred >= 3, `sheets without their frames in the pool (${deferred})`);
 });
 
 test('E-393: the region holds each uniform table’s border geometry, as lampTurnGeometry made it', async () => {
@@ -1479,7 +1548,8 @@ test('E-393: a lamp all around a caster of each uniform table, through lamp_fram
     assert.equal(m.applyLampFramesWasm(lm.b, lm.mem.rows, stampN, lm.mem.lightIdx, lights, 1, invG, tables, s.proxy,
       s.starts, s.counts, cols), true);
     sameBits(ref, lm.mem.rows, `invG ${invG}`, floats);
-    assert.ok(cols.listed > 0 && cols.listed < stampN * 0.9, `the rays near a border left to the JS (${cols.listed})`);
+    // DX-ONEPATH 4b: the rays near a border too (lamp_frame_cold, lampFrameFor's turn).
+    assert.equal(cols.listed, 0, 'no ray left to the JS');
   }
 });
 
@@ -1508,6 +1578,7 @@ test('E-393: _packGpuShadows on the real worker, the lamp frames through lamp_fr
       const k = cases[c];
       const lm = await lampMemory(stampN, floats, n);
       loadLampColumns(s, lm.mem);
+      bindDirectionalSprite(lm.mem);
       DirectionalSprite.active = lm.mem.active;
       DirectionalSprite.mode = lm.mem.mode;
       DirectionalSprite.directionIndex = lm.mem.dirs;
@@ -1573,6 +1644,80 @@ test('E-393: _packGpuShadows on the real worker, the lamp frames through lamp_fr
     pre._gpuPackWasm = null;
     Object.assign(ShadowCaster, caster);
   }
+});
+
+/**
+ * DX-ONEPATH 4b: scene s's direction tables drawn on other floors, most of them (once a scene): the floor's own angles
+ * (a uniform table's turned from its own, an uneven table's at random) and height (facingScaleY), and a floor ratio now
+ * and then (a render drawn for another camera: the lights' turns on its floor).
+ */
+function onOtherFloors(s) {
+  if (s.floored) return;
+  s.floored = true;
+  const { r } = s;
+  for (const id of Object.keys(s.sources)) {
+    if (r() < 0.25) continue;
+    const src = s.sources[id];
+    const scaleY = 0.45 + r();
+    let floor;
+    if (src.uniform) {
+      const turn = (r() - 0.5) * 0.4;
+      floor = { uniform: true, start: src.start + turn, angles: src.angles.map((a) => a + turn), scaleY };
+    } else {
+      const angles = Array.from({ length: src.count }, () => r() * TWO_PI).sort((a, b) => a - b);
+      floor = { uniform: false, start: angles[0], angles, scaleY };
+    }
+    src.floor = floor;
+    const x = r();
+    if (x < 0.5) src.floorRatio = x < 0.25 ? 0.8 : 1.3;
+  }
+}
+
+test('DX-ONEPATH 4b: tables drawn on other floors: the scan and lamp_frames write the JS passes\' frames', async () => {
+  const m = await worker();
+  const n = 1500;
+  let facingOnFloor = 0;
+  for (const seed of [161, 162, 163]) {
+    const s = makeScene(seed, n);
+    onOtherFloors(s);
+    bindDirectionalSprite(s.ds);
+    const sm = await scanMemory(1500, n);
+    const { q, mem, b } = sm;
+    const tables = m.sunFrameTables(s.sources);
+    const shift = new Int16Array(256);
+    const shiftTurn = new Float64Array(256).fill(NaN);
+    for (let frame = 0; frame < 5; frame++) {
+      const label = `seed ${seed} frame ${frame}`;
+      const variant = (seed + frame) & 15;
+      loadScanFrame(s, sm, makeQueue(s, 1500));
+      m.prepareSunFrames(tables, s.proxy, s.starts, s.counts, shift, shiftTurn, SUN_TURNS[(seed + frame) % SUN_TURNS.length]);
+      m.syncKeyedSunTables(b.keyedSun, tables);
+      const sun = scanColumns(mem, variant);
+      mem.ref.fill(-7);
+      mem.got.fill(-7);
+      const keyedN = packKeyedCastersScanWasm(b, q, q.count, mem.ref, SCAN_KEY_BASE, 1500);
+      assert.ok(keyedN > 0, `${label}: the scan took the queue`);
+      m.applyKeyedSunFramesFor(mem.ref, keyedN, q.count, q.type, q.shadowH, mem.types, mem.entities, mem.active, mem.mode,
+        sun.casts, mem.sheets, mem.dirs, mem.anims, sun.frames, tables, shift, sun.orients, sun.kinds);
+      assert.equal(packKeyedCastersScanWasm(b, q, q.count, mem.got, SCAN_KEY_BASE, 1500, sun), keyedN, `${label}: rows`);
+      assert.equal(sun.framed, true, `${label}: the scan wrote the frames`);
+      assert.equal(sun.listed, 0, `${label}: no row left to the JS`);
+      const floats = keyedN * GPU_KEYED_CASTER_FLOATS;
+      sameBits(mem.ref.subarray(0, floats), mem.got.subarray(0, floats), label, GPU_KEYED_CASTER_FLOATS);
+      // The casters whose frame comes from their facing on a floor of another height (sunFrameDirection's sin and cos).
+      for (let e = 0; e < n; e++) {
+        const t = tables[mem.sheets[e]];
+        if (t === undefined || mem.active[e] !== 1 || mem.mode[e] !== 1 || t.facingScaleY === 1 || t.contact) continue;
+        if (!t.uniform || mem.dirs[e] >= t.count) facingOnFloor++;
+      }
+      stepScene(s);
+    }
+  }
+  assert.ok(facingOnFloor > 300, `casters turned from their facing on another floor (${facingOnFloor})`);
+  // The lamps' rows on the same kind of tables (the floor ratio divides the ray; no borders on another floor).
+  const { listed, written, rows } = await lampKernelScenes([164, 165], 4, { scene: onOtherFloors }, false);
+  assert.equal(listed, 0, 'no lamp row left to the JS');
+  assert.ok(written > rows * 0.2, `lamp frames written (${written} of ${rows})`);
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
