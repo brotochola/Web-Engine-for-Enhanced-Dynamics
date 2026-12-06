@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-05",
+  "updated": "2026-12-06",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -27288,7 +27288,8 @@
         "R-2232",
         "R-2233",
         "R-2234",
-        "R-2235"
+        "R-2235",
+        "R-2236"
       ]
     },
     {
@@ -48044,6 +48045,25 @@
         "814c5e89",
         "b1b902d9",
         "40b352c5"
+      ]
+    },
+    {
+      "id": "R-2236",
+      "date": "2026-12-06",
+      "time": "00:59",
+      "timeFrom": "recorded",
+      "title": "4b: the full caster rows go; the keyed sun and lamp kernels give every frame but a deferred sheet's (scan -8 %)",
+      "verdict": "kept",
+      "text": "DX-ONEPATH 4b: the full caster rows go. Eight commits on dx/onepath-sprites after the premise (6de94bfb).\n\nPremise (a probe, not kept; ONE_PATH_REVIEW.md, 4b): sixteen runs on the installed Chrome (GTX 1650), Predator\n`?light3d=1`, lpcCrowd `?lit=1`, flippedTreesSunScene `?hour=15` (`&lamps=6`, `&ways=1`), dxCaptureScene `?deco=1`,\nadobePieceCapture `?lit=1` on WebGL and WebGPU, two with a resize: 0 LIVE-0 frames and 0 full caster frames in 7 053\nframes with casters; Pixi drew 0 frames from full rows. Keyed rows left to the JS: the sun 0 of 8 658 092 (Predator\nWebGL) and 0 of 8 426 497 (WebGPU); the lamps 331 of 3 524 526 and 301 of 3 465 772, every one a ray within the margin\nof a sector's border. Predator's direction tables take 8 504 of the pool's 65 536 words.\n\n- The LIVE-0 wait (3f86b388): `_packGpuSun` sends no caster rows while Pixi's keyed header's LIVE is 0 (the lamps'\n  lights are still gathered), not the full rows.\n- The full rows (af672938): pre-render's full sun path, `_applyShadowTextures`, the full sun and lamp frame passes\n  (applySunFramesFor and its forms, finishFullSunFrames, applyLampFramesInto, applyListedLampFramesFor,\n  dropOwnStampsInto), computeCasterCodes (now casterWays.test.js's reference), `_emitSkippedStatics`, the GPU_ROW_*\n  floats. A keyed scan that declines (a caster without a key, which the emit cannot make; a column outside the\n  render-queue memory) keeps last frame's shadows and says so once as an engine bug.\n- gpuPack's full packs (ed8eab16): pack_sprites, pack_casters, their scatter and framed (E-394) forms and the general\n  path; lamp_frames takes keyed rows only. engine.wasm 417 576 -> 408 614 bytes; gpuPackWasmMicrobench and\n  gpuPackScatter.test.js go with them.\n- The scatter's inverse region (a23642c3): 4 bytes a queue row of render-queue memory.\n- The keyed cases into the kernels (tool 37ace14e, ASan headers b11f0cd2, fdlibmAtan2.h 8697aa7c, 5fe02f35): a sheet on\n  a contact (uniform: frameOf with N-297's turn code; uneven: the direction nearest the drawn one turned by the sun), a\n  table that is not uniform or a caster with no direction drawn (sunFrameDirection: the aim's or the facing's angle on\n  the sheet's own floor), a lamp table without the border geometry and a lamp's ray within the margin (lampFrameFor's\n  turn), ported operation for operation (fdlibm's atan2, V8's round and %). The cold rows are listed in the loops and\n  given after them: a first version that called them from inside the loops cost the uniform rows 3 to 4 %. engine.wasm\n  408 614 -> 417 368 bytes. Kernels, 4+4 ABAB against 37ace14e from a worktree (Node 22, AC power, no other sitting,\n  checksums identical): sunFramesMicrobench `--path scan` 32.8 -> 30.2 ms (-8 %, 4 of 4 pairs), lampFramesMicrobench\n  `--path wasm` 18.0 -> 18.0 ms (tie, 2 of 4).\n\nTotals: engine.wasm 417 576 -> 417 368 bytes (the gpuPack fixture 87 426 -> 88 678); src and wasm 786 lines added,\n1 245 removed (126 of the added moved from visibilitySweep.c into fdlibmAtan2.h); tests 787 / 1 805. Suites green at\neach commit (node 3 956 / 3 956, test:demos 156 / 156); ASan gpuPack --quick between commits; the full run at the end: 11 groups, 560 cases, every one passed.\n\nPictures against main (compareCaptures --vs main, installed Chrome, GTX 1650), 0 of 921 600 pixels on WebGL and\nWebGPU, with 0 texels of the sun's map and the lamps' map: flippedTreesSunScene `?hour=15`, `?hour=15&lamps=6`,\n`?hour=9&lamps=6&ways=1`; dxCaptureScene `?deco=1`; lpcCrowd `?lit=1`; adobePieceCapture `?lit=1`. Predator `?light3d=1`\nkeyedFramesProbe keyed by row on both backends, 0 frames held, no errors. The trees changing ways (`?hour=11&zoom=0.55&ways=1&waysEvery=1&lamps=6`) filmed against main\non both backends: no jump frames on either side.\n\nNo scene sitting: the removals are dead code (0 full frames), and the cases moved into the kernels took 0 sun rows and\n0.01 % of the lamp rows in the scenes.\n\nHeld (a question for the owner): a sheet whose frames do not fit the pool's 65 536 words, whose fixed front is no\ndirection, or with more than 255 directions (KEYED_SUN_DEFER) still leaves its casters to the JS, so sunFrameFor and\nlampFrameFor stay in src, not only as test oracles. No scene has one. Left: Pixi's full-row branches (the sun map's and\nthe lamps' map's full programs, reached now only on a frame with no caster rows), the GPU queue sized for 22-float\nrows, pack_casters_keyed with no src caller.",
+      "commits": [
+        "3f86b388",
+        "af672938",
+        "ed8eab16",
+        "a23642c3",
+        "37ace14e",
+        "b11f0cd2",
+        "8697aa7c",
+        "5fe02f35"
       ]
     }
   ],
