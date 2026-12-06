@@ -109,9 +109,11 @@ export const GPU_KEYED_STAMP_FLOATS = GPU_KEYED_CASTER_FLOATS + 4;
  * DX-ONEPATH item 4: a keyed caster's record of its own way (gpuPack.c caster_way: CASTER_WAY_RECORD_WORDS u32), and an
  * update of Pixi's records (CW_UPDATE_WORDS: the key, then the record). The record's first word: CASTER_WAY_SET (not the
  * default), DX-CASTER's code (CASTER_WAY_CODE, the bits of a full row's code), and which of a frame of its own's scale
- * and anchor and the corrected base it sets; the second its own frame's texture id + 1 (u16, 0: the sprite's) | the base's
- * f16 << 16; the third its frame's scale (x, y as f16), the fourth its anchor (x, y as f16). casterWays.js and
- * sunShadowMap.js compactKeyedColumnRows read it on the CPU, spriteIndexed.js on the GPU.
+ * and anchor and the corrected base it sets, and the base's f16's low 4 bits (CASTER_WAY_RADIUS_LOW_SHIFT); the second
+ * its own frame's global id + 1 (CASTER_WAY_FRAME, 20 bits: 0, the sprite's) | the base's f16's high 12 bits <<
+ * CASTER_WAY_FRAME_BITS (a base is above 0: its sign bit is 0); the third its frame's scale (x, y as f16), the fourth
+ * its anchor (x, y as f16). casterWays.js and sunShadowMap.js compactKeyedColumnRows read it on the CPU,
+ * spriteIndexed.js on the GPU.
  */
 export const CASTER_WAY_RECORD_WORDS = 4;
 export const GPU_CASTER_WAY_UPDATE_WORDS = 5;
@@ -122,6 +124,9 @@ export const CASTER_WAY_SCALE_Y = 1 << 23;
 export const CASTER_WAY_ANCHOR_X = 1 << 24;
 export const CASTER_WAY_ANCHOR_Y = 1 << 25;
 export const CASTER_WAY_RADIUS = 1 << 26;
+export const CASTER_WAY_RADIUS_LOW_SHIFT = 27;
+export const CASTER_WAY_FRAME_BITS = 20;
+export const CASTER_WAY_FRAME = (1 << CASTER_WAY_FRAME_BITS) - 1;
 export const GPU_HDR_INDEXED_ROWS = 9;
 /**
  * E-162. An indexed frame's slot pairs' generation: the same while the painter's order, the slots and the depth

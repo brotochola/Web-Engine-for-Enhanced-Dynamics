@@ -1375,15 +1375,16 @@ static __attribute__((noinline)) uint32_t sun_frames_cold(uint32_t *S, float *d,
 /* DX-ONEPATH item 4: a keyed caster's ways by key, which a full caster row carried in its own floats (DX-CASTER's code in
    its depth, a corrected base in its tile offset, N-188's frame of its own in its texture, scale and anchor). A caster's
    record is a texel of Pixi's ways table (src/render/pixi/casterWays.js), CW_RECORD_WORDS u32: CW_SET | the set flags |
-   the code (bits 0-20: kinds for the sun and the lamps, a fixed card and its axis, opacity), then its own frame's texture
-   id + 1 (u16, 0: the sprite's) | the corrected base's f16 << 16, its own frame's scale (x, y as f16) and anchor (x, y as
-   f16); 0, 0, 0, 0 the default: the sheet's way, a card facing the light, opaque, the measured base, the sprite's frame.
-   The scan works it out for each caster it writes from ShadowCaster's columns (and DirectionalSprite's for a fixed card's
-   axis), as pre-render's computeCasterCodes and _applyShadowTextures did for the full rows. The block W, CW_WORDS u32:
-   ShadowCaster's slots and the byte of each column it reads, DirectionalSprite's slots (0: none) and the columns of its a
-   fixed card's axis reads, SpriteRenderer's spritesheetId (0: none), the sun frames' sheet table (0: none; SF_AXES), the
-   records held by entity (CW_RECORD_WORDS u32 each) and the frame each last moved in (u32), this frame's number and the
-   frame whose ways Pixi last took (CW_SINCE: 0 for none), the update list (CW_UPDATE_WORDS u32 an update: the key, then
+   the code (bits 0-20: kinds for the sun and the lamps, a fixed card and its axis, opacity) | the corrected base's f16's
+   low 4 bits << CW_RADIUS_LOW, then its own frame's global id + 1 (CW_OWN_FRAME, 20 bits: 0, the sprite's) | the base's
+   f16's high 12 bits << CW_OWN_BITS (a base is above 0: its sign bit is 0), its own frame's scale (x, y as f16) and
+   anchor (x, y as f16); 0, 0, 0, 0 the default: the sheet's way, a card facing the light, opaque, the measured base, the
+   sprite's frame. The scan works it out for each caster it writes from ShadowCaster's columns (and DirectionalSprite's
+   for a fixed card's axis), as pre-render's computeCasterCodes and _applyShadowTextures did for the full rows. The block
+   W, CW_WORDS u32: ShadowCaster's slots and the byte of each column it reads, DirectionalSprite's slots (0: none) and the
+   columns of its a fixed card's axis reads, SpriteRenderer's spritesheetId (0: none), the sun frames' sheet table (0:
+   none; SF_AXES), the records held by entity (CW_RECORD_WORDS u32 each) and the frame each last moved in (u32), this
+   frame's number and the frame whose ways Pixi last took (CW_SINCE: 0 for none), the update list (CW_UPDATE_WORDS u32 an update: the key, then
    the record) and its room, and how many it wrote; the latest frame any record moved in (CW_MOVED, kept from one scan to
    the next: 0 in a new region); a bit by entity, set while its held record is not the default (CW_SET_BITS, u32 words: a
    caster at its default, as most are, that was at it reads only its bit, not its held record) and how many are set
@@ -1406,6 +1407,9 @@ enum {
 #define CW_ANCHOR_X (1u << 24)
 #define CW_ANCHOR_Y (1u << 25)
 #define CW_RADIUS (1u << 26)
+#define CW_RADIUS_LOW 27u
+#define CW_OWN_BITS 20u
+#define CW_OWN_FRAME ((1u << CW_OWN_BITS) - 1u)
 /* The code of a caster that asks for nothing: kinds 0, facing the light, opacity 255. */
 #define CW_DEFAULT_CODE (255u << 7)
 
@@ -1519,7 +1523,7 @@ INLINE void caster_way(const CasterWays *c, uint32_t e, uint32_t *w) {
     const float sy = c->scaleY[e];
     const float ax = c->anchorX[e];
     const float ay = c->anchorY[e];
-    w1 = tex;
+    w1 = tex & CW_OWN_FRAME;
     if (sx != 0.0f) {
       flags |= CW_SCALE_X;
       w2 |= way_half(sx);
@@ -1538,12 +1542,15 @@ INLINE void caster_way(const CasterWays *c, uint32_t e, uint32_t *w) {
     }
   }
   const float radius = c->radius[e];
+  uint32_t low = 0;
   if (radius > 0.0f) {
     flags |= CW_RADIUS;
-    w1 |= way_half(radius) << 16;
+    const uint32_t h = way_half(radius);
+    w1 |= (h >> 4) << CW_OWN_BITS;
+    low = (h & 15u) << CW_RADIUS_LOW;
   }
   if (code == CW_DEFAULT_CODE && tex == 0 && flags == 0) return;
-  w[0] = CW_SET | flags | code;
+  w[0] = CW_SET | flags | code | low;
   w[1] = w1;
   w[2] = w2;
   w[3] = w3;
