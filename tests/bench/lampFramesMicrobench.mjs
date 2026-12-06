@@ -147,7 +147,7 @@ export async function setup({ stamps = 20000, casters = 38000, change = 0.25, se
     const particlesByte = mem.place(144);
     const keyedSunByte = mem.region > 0 ? mem.place(mem.region) : -1;
     const b = await mem.client.bindGpuPack(mem.memory, {
-      tableByte, tableSlots: 4, indexByte, indexCap: 16, particlesByte, inverseByte: 0, keyedSunByte,
+      tableByte, tableSlots: 4, indexByte, indexCap: 16, particlesByte, keyedSunByte,
     });
     const cols = {
       active: dsActive, mode: dsMode, dirs, anims, sheets, orients: null, kinds: null, frames, listed: 0,

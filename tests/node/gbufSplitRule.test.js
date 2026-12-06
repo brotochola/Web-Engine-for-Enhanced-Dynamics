@@ -63,7 +63,7 @@ async function setup(useWebGpu) {
   const list = alloc(Uint32Array, N);
   // The entities' G-buffer flags (SpriteRenderer.gbufFlags), in the memory as the pack reads them.
   const flags = alloc(Uint8Array, ENTITIES).fill(1);
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
   const statics = useWebGpu
     ? { maxStorageBytes: 1 << 30, scatter() {}, writeBlocks() {} }
     : { maxSize: 16384, make: (bits, width, height, label) => new TextureSource({ width, height, label }), upload() {}, scatter() {} };

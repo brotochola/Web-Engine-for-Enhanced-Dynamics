@@ -96,9 +96,8 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * - queueA, queueB: the render queue's two buffers (renderQueueLayout.js), odd and even frames;
  * - gpuA, gpuB: the GPU queue's two buffers (gpuQueueLayout.js), packed by pre-render, uploaded by Pixi;
  * - packIndices: the pack's index scratch, for index lists kept outside this memory (u32);
- * - packInverse: the scatter pack's inverse of the index list, one u32 per queue row (W9b);
  * - packTables: one column table per queue the pack reads (u32 byte offsets, gpuPackClient.js);
- * - packResults: the kernel's particle count (u32).
+ * - packResults: the kernel's particle count (u32), then the opaque rows' cover and the G-buffer words' block.
  * With `emit` (E-112, the emit kernel `preRenderEmit.wasm`), what pre-render's emit reads and writes:
  * - spriteRenderer, shadowCaster, decorations: those components' blocks (Component.initializeArrays at
  *   the region's byte, in every worker and on the main thread); 0 bytes when the scene has none;
@@ -158,9 +157,8 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
     { name: 'gpuA', owner: 'pre-render packs; Pixi uploads', bytes: gpuQueueBytes },
     { name: 'gpuB', owner: 'pre-render packs; Pixi uploads', bytes: gpuQueueBytes },
     { name: 'packIndices', owner: 'pre-render', bytes: n * 4 },
-    { name: 'packInverse', owner: 'pre-render', bytes: n * 4 },
     { name: 'packTables', owner: 'pre-render', bytes: tableBytes },
-    // The pack's results, then (16 bytes in) the slow path's parameters: 16 doubles (gpuPackClient.js).
+    // The pack's results, then (16 bytes in) 16 doubles: the opaque rows' cover, the G-buffer words' block (gpuPackClient.js).
     { name: 'packResults', owner: 'pre-render', bytes: 144 },
   ];
   if (emit) {

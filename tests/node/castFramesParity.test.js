@@ -856,7 +856,7 @@ async function scanMemory(rows, n) {
   const keyedSunByte = place(keyedSunRegionBytes());
   if (top > buf.byteLength) throw new Error('the test memory is too small');
   const b = await bindGpuPack(memory, {
-    tableByte, tableSlots: 4, indexByte, indexCap: rows, particlesByte, inverseByte: 0, keyedSunByte,
+    tableByte, tableSlots: 4, indexByte, indexCap: rows, particlesByte, keyedSunByte,
   });
   return { q, mem, b };
 }
@@ -1245,7 +1245,7 @@ async function lampMemory(stampN, floats, n, pages = 48) {
   const keyedSunByte = place(keyedSunRegionBytes());
   if (top > buf.byteLength) throw new Error('the test memory is too small');
   const b = await bindGpuPack(memory, {
-    tableByte, tableSlots: 4, indexByte, indexCap: 16, particlesByte, inverseByte: 0, keyedSunByte,
+    tableByte, tableSlots: 4, indexByte, indexCap: 16, particlesByte, keyedSunByte,
   });
   return { mem, b };
 }
