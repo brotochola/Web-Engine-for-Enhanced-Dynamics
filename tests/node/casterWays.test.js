@@ -125,6 +125,7 @@ function tables(r) {
     out[sheet] = {
       count, groups: 1, maxFrames: 1, front: 0, uniform: false, solid: false, contact: false, frameShift: 0,
       frameAt: new Int32Array(count), frameOf: new Int32Array(count), lampQuarter: 0, lampGeo: [], angles,
+      start: angles[0], step: (2 * Math.PI) / count, facingScaleY: 1, floorRatio: 1, turn: new Float64Array(1),
     };
   }
   return out;

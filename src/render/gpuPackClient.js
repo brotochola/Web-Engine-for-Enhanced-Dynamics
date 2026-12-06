@@ -29,9 +29,10 @@ const OPTIONAL_COLUMNS = new Set(['animStart', 'animWord', 'pieces']);
  * E-372: the sun frames' region (renderQueueMemory.js `keyedSun`), where the keyed caster scan reads what it needs to
  * write each keyed caster row's sun frame: a block of KEYED_SUN_BLOCK_WORDS u32, the sheet table (a descriptor of
  * KEYED_SUN_SHEET_WORDS u32 a sheet id), the list of the rows the scan leaves to the JS (KEYED_SUN_LIST_CAP pairs:
- * keyed row, entity) and the pool the descriptors' frames are copied into (i32).
+ * keyed row, entity) and the pool the descriptors' frames are copied into (i32; DX-ONEPATH 4b: and each table's angles
+ * and doubles).
  */
-export const KEYED_SUN_BLOCK_WORDS = 16;
+export const KEYED_SUN_BLOCK_WORDS = 32;
 export const KEYED_SUN_SHEETS = 256;
 export const KEYED_SUN_SHEET_WORDS = 16;
 export const KEYED_SUN_LIST_CAP = 8192;
@@ -41,7 +42,7 @@ export const KEYED_SUN_POOL_WORDS = 65536;
  * (LAMP_QUARTER_DOUBLES f64: preRenderWorker.js QUARTER_C then QUARTER_S) and the light table (LAMP_FRAMES_LIGHTS lights
  * of LAMP_LIGHT_DOUBLES f64: x, y, the light's entity, 1 for a light and 0 for none).
  */
-export const LAMP_FRAMES_BLOCK_WORDS = 16;
+export const LAMP_FRAMES_BLOCK_WORDS = 32;
 export const LAMP_QUARTER_DOUBLES = 8;
 export const LAMP_FRAMES_LIGHTS = 1024;
 export const LAMP_LIGHT_DOUBLES = 4;
@@ -723,10 +724,13 @@ export function packKeyedCastersWasm(b, q, indices, count, dst, keyBase, capacit
   return out === 0xffffffff ? -1 : out;
 }
 
-/** E-372: the sun frames' block's words (gpuPack.c KS_*), the first of the region's (keyedSunViews' `block`). */
+/**
+ * E-372: the sun frames' block's words (gpuPack.c KS_*), the first of the region's (keyedSunViews' `block`). DX-ONEPATH
+ * 4b: DirectionalSprite's aimX, aimY, facingFrom and facing last, for the frames the uniform path does not give.
+ */
 export const KEYED_SUN = Object.freeze({
   TYPES: 0, ENTITIES: 1, ENTITY_COUNT: 2, ACTIVE: 3, MODE: 4, DIRECTION: 5, ANIMATION: 6, CASTS: 7, ORIENT: 8, KIND: 9,
-  SHEET: 10, FRAME: 11, SHEETS: 12, LIST: 13, LIST_CAP: 14, LISTED: 15,
+  SHEET: 10, FRAME: 11, SHEETS: 12, LIST: 13, LIST_CAP: 14, LISTED: 15, AIM_X: 16, AIM_Y: 17, FACING_FROM: 18, FACING: 19,
 });
 /**
  * E-372: a sheet descriptor's words (gpuPack.c SF_*): flags, the direction count, groups, the frames axis (maxFrames),
@@ -738,15 +742,19 @@ export const KEYED_SUN_SHEET = Object.freeze({
   FLAGS: 0, COUNT: 1, GROUPS: 2, MAX_FRAMES: 3, FRONT: 4, FRAME_OF: 5, FRAME_AT: 6, LAMP_GEO: 7,
   // DX-ONEPATH item 4: the byte of the table's fixed-card axis codes by direction (an i32 each; syncKeyedSunTables).
   AXES: 8,
+  // DX-ONEPATH 4b: the byte of the table's angles (f64), the sun's turn on its floor (an f64 in two words, written each
+  // call), the turn frameOf was resolved for (frameShift) and the byte of its start, step, facingScaleY and floorRatio
+  // (f64): the frames the uniform path does not give (gpuPack.c sun_frame_cold, lamp_frame_cold).
+  ANGLES: 9, TURN: 10, SHIFT: 12, DOUBLES: 13,
 });
 export const KEYED_SUN_TABLE = 1;
 export const KEYED_SUN_UNIFORM = 2;
 export const KEYED_SUN_SOLID = 4;
 export const KEYED_SUN_DEFER = 8;
 /**
- * E-393: and for the lamps' frames (lamp_frames): the sheet stands on a contact (its casters left to it cast their solid
- * for the lamps), and the table's border geometry for the lamps' turn is in the pool (lampTurnGeometry's lampGeo, its
- * byte at LAMP_GEO; doubles).
+ * E-393: the sheet stands on a contact (its casters left to it cast their solid for the lamps; DX-ONEPATH 4b: its sun
+ * frames carry their turn, N-297), and the table's border geometry for the lamps' turn is in the pool (lampTurnGeometry's
+ * lampGeo, its byte at LAMP_GEO; doubles).
  */
 export const KEYED_SUN_CONTACT = 16;
 export const KEYED_SUN_LAMP_GEO = 32;
@@ -759,7 +767,8 @@ function kernelColumn(v, buffer, min) {
 /**
  * E-372: the sun frames' block (gpuPack.c KS_*) for `sun`'s columns, written in the region's first words: the region's
  * byte for the kernel, or 0 (no frame written) when there is no region or the kernel cannot read a column: one outside
- * the memory, a row column shorter than the `count` rows scanned, an entity column shorter than `sun.active`.
+ * the memory, a row column shorter than the `count` rows scanned, an entity column shorter than `sun.active` (or, for
+ * the facing columns, of another element size).
  */
 function keyedSunByte(b, sun, count) {
   const region = b.keyedSun;
@@ -770,6 +779,7 @@ function keyedSunByte(b, sun, count) {
   if (!kernelColumn(sun.types, buf, count) || !kernelColumn(sun.entities, buf, count)) return 0;
   if (!kernelColumn(sun.active, buf, n) || !kernelColumn(sun.mode, buf, n) || !kernelColumn(sun.dirs, buf, n)
     || !kernelColumn(sun.anims, buf, n) || !kernelColumn(sun.sheets, buf, n)) return 0;
+  if (!facingColumns(sun, buf, n)) return 0;
   if (sun.casts !== null && !kernelColumn(sun.casts, buf, n)) return 0;
   if (sun.orients !== null && !kernelColumn(sun.orients, buf, n)) return 0;
   if (sun.kinds !== null && !kernelColumn(sun.kinds, buf, n)) return 0;
@@ -791,7 +801,21 @@ function keyedSunByte(b, sun, count) {
   B[KEYED_SUN.LIST] = region.listByte;
   B[KEYED_SUN.LIST_CAP] = region.listCap;
   B[KEYED_SUN.LISTED] = 0;
+  B[KEYED_SUN.AIM_X] = sun.aimX.byteOffset;
+  B[KEYED_SUN.AIM_Y] = sun.aimY.byteOffset;
+  B[KEYED_SUN.FACING_FROM] = sun.facingFrom.byteOffset;
+  B[KEYED_SUN.FACING] = sun.facing.byteOffset;
   return region.byte;
+}
+
+/**
+ * DX-ONEPATH 4b: whether `cols` holds DirectionalSprite's facing columns where the kernels read them (aimX, aimY and
+ * facing f32, facingFrom u8; `n` entities at least): sunFrameDirection's facing, for the frames the uniform path does
+ * not give.
+ */
+function facingColumns(cols, buffer, n) {
+  return lampColumn(cols.aimX, buffer, n, 4) && lampColumn(cols.aimY, buffer, n, 4)
+    && lampColumn(cols.facingFrom, buffer, n, 1) && lampColumn(cols.facing, buffer, n, 4);
 }
 
 /**
@@ -803,9 +827,10 @@ function keyedSunByte(b, sun, count) {
  * from the sun frames' region (b.keyedSun, its tables brought to this turn by syncKeyedSunTables) and `sun`'s columns:
  * `types` and `entities` (the collector's, by queue row), DirectionalSprite's `active`, `mode`, `dirs` (directionIndex)
  * and `anims` (animation), ShadowCaster's `casts` (active), `orients` and `kinds` (sunKind), SpriteRenderer's `sheets`
- * (spritesheetId) and the entities' `frames` (null for none of the last four). It sets `sun.framed`, whether the kernel
- * wrote them (else every row keeps 0), and `sun.listed`, the rows it left at 0 for the JS (pairs in b.keyedSun.list,
- * keyed row then entity; past its listCap only counted).
+ * (spritesheetId) and the entities' `frames` (null for none of the last four); DX-ONEPATH 4b: and DirectionalSprite's
+ * `aimX`, `aimY`, `facingFrom` and `facing`. It sets `sun.framed`, whether the kernel wrote them (else every row keeps
+ * 0), and `sun.listed`, the rows it left at 0 for the JS, those of a sheet whose frames the region does not hold (pairs
+ * in b.keyedSun.list, keyed row then entity; past its listCap only counted).
  * E-331: with `scan` (shadowStampClient.js stampScanTarget, in the same memory) the kernel also writes the rows' x and y
  * and their bounds there for the shadow stamp; capacity must not pass what it holds.
  * DX-ONEPATH item 4: with `ways` (casterWaysBlock's columns and list; null: none), each caster's record (ShadowCaster's
@@ -902,7 +927,7 @@ const CASTER_WAY_COLUMNS = [
 /** E-393: the lamps' frames' block's words (gpuPack.c LF_*: keyedSunViews' `lampBlock`). */
 export const LAMP_FRAMES = Object.freeze({
   ACTIVE: 0, MODE: 1, DIRECTION: 2, ANIMATION: 3, ORIENT: 4, KIND: 5, SHEET: 6, FRAME: 7, ENTITY_COUNT: 8, SHEETS: 9,
-  LIGHTS: 10, LIST: 11, LIST_CAP: 12, LISTED: 13, DONE: 14, QUARTER: 15,
+  LIGHTS: 10, LIST: 11, LIST_CAP: 12, LISTED: 13, DONE: 14, QUARTER: 15, AIM_X: 16, AIM_Y: 17, FACING_FROM: 18, FACING: 19,
 });
 /** E-393: preRenderWorker.js QUARTER_C then QUARTER_S, the cos and sin of -q quarter turns (q = 0 to 3), exact. */
 const LAMP_QUARTER = Float64Array.of(1, 0, -1, 0, 0, 1, 0, -1);
@@ -919,11 +944,12 @@ function lampColumn(v, buffer, min, bytes) {
  * most LAMP_FRAMES_LIGHTS) go into the light table (x, y, id; none for a missing one); `cols` holds the columns, as
  * _applyLampFrames binds them: DirectionalSprite's `active`, `mode`, `dirs` (directionIndex) and `anims` (animation),
  * SpriteRenderer's `sheets` (spritesheetId), ShadowCaster's `orients` and `kinds` (lampKind) and the entities' `frames`
- * (null for none of the last three). -1, nothing written, when the call is not one the kernel takes: no region or kernel,
- * the rows or the light index outside the memory, a column outside it, of another element size or shorter than
- * `cols.active`. Else the rows the kernel went through: every row, or the first one its list had no room for (it and the
- * rows after it as they were, for the JS); `cols.listed` the rows before it left to the JS, a row a word in
- * b.keyedSun.list.
+ * (null for none of the last three); DX-ONEPATH 4b: and DirectionalSprite's `aimX`, `aimY`, `facingFrom` and `facing`.
+ * -1, nothing written, when the call is not one the kernel takes: no region or kernel, the rows or the light index
+ * outside the memory, a column outside it, of another element size or shorter than `cols.active`. Else the rows the
+ * kernel went through: every row, or the first one its list had no room for (it and the rows after it as they were, for
+ * the JS); `cols.listed` the rows before it left to the JS (a sheet whose frames the region does not hold, a light index
+ * past the table, an entity float that is no int32), a row a word in b.keyedSun.list.
  * @returns {number}
  */
 export function lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, invG, cols) {
@@ -939,6 +965,7 @@ export function lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, in
   if (cols.orients !== null && !lampColumn(cols.orients, buf, entities, 1)) return -1;
   if (cols.kinds !== null && !lampColumn(cols.kinds, buf, entities, 1)) return -1;
   if (cols.frames !== null && !lampColumn(cols.frames, buf, entities, 2)) return -1;
+  if (!facingColumns(cols, buf, entities)) return -1;
   let m = lightCount | 0;
   if (m > lights.length) m = lights.length;
   if (m > LAMP_FRAMES_LIGHTS) m = LAMP_FRAMES_LIGHTS;
@@ -972,6 +999,10 @@ export function lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, in
   B[LAMP_FRAMES.LISTED] = 0;
   region.quarter.set(LAMP_QUARTER);
   B[LAMP_FRAMES.QUARTER] = region.quarterByte;
+  B[LAMP_FRAMES.AIM_X] = cols.aimX.byteOffset;
+  B[LAMP_FRAMES.AIM_Y] = cols.aimY.byteOffset;
+  B[LAMP_FRAMES.FACING_FROM] = cols.facingFrom.byteOffset;
+  B[LAMP_FRAMES.FACING] = cols.facing.byteOffset;
   const done = b.lampFrames(rows.byteOffset, n, lightIdx.byteOffset, m, invG, region.lampByte) >>> 0;
   cols.listed = B[LAMP_FRAMES.LISTED];
   return done;

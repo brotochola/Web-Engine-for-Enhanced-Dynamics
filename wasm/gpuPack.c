@@ -9,6 +9,9 @@
 #include <stdint.h>
 #include <wasm_simd128.h>
 
+#include "fdlibmAtan2.h"
+#include "fdlibmSincos.h"
+
 #define INLINE static inline __attribute__((always_inline))
 
 /* Column table: byte offsets of the queue columns, one u32 each, in this order. */
@@ -1045,12 +1048,15 @@ uint32_t pack_casters_keyed(uint32_t table, uint32_t keyByte, uint32_t indices, 
    table (SF_WORDS u32 a sheet id: flags, the direction count, groups, the frames axis, a fixed card's direction, the
    bytes of a uniform table's frames for the sun's turn (frameOf) and of the frames by absolute direction (frameAt), each
    (direction, group, frame) as sunFrameFor indexes them), the list of the rows left to the JS (keyed row, entity) and its
-   capacity in pairs, then the rows the scan listed, which it writes. A caster the descriptors do not decide (a table that
-   is not uniform, or that the region does not hold; a direction past the table's: none drawn yet) keeps 0 and is listed;
-   past the capacity it is only counted, and the JS writes every row's frame. */
+   capacity in pairs, then the rows the scan listed, which it writes; DX-ONEPATH 4b: then DirectionalSprite's aimX, aimY,
+   facingFrom and facing (f32, f32, u8, f32), for the casters whose frame comes from their facing. A caster of a sheet
+   whose frames the region does not hold (SF_DEFER) keeps 0 and is listed; past the capacity it is only counted, and the
+   JS writes every row's frame. Every other caster's frame is the kernel's: those the uniform path does not give (a sheet
+   on a contact, a table that is not uniform, no direction drawn) are listed too, marked, and sun_frames_cold gives them
+   after the scan's loop (out of it: a call in the loop cost the scenes' rows 3 to 4 %). */
 enum {
   KS_TYPES, KS_ENTITIES, KS_ENTITY_COUNT, KS_ACTIVE, KS_MODE, KS_DIRECTION, KS_ANIMATION, KS_CASTS, KS_ORIENT, KS_KIND,
-  KS_SHEET, KS_FRAME, KS_SHEETS, KS_LIST, KS_LIST_CAP, KS_LISTED, KS_WORDS
+  KS_SHEET, KS_FRAME, KS_SHEETS, KS_LIST, KS_LIST_CAP, KS_LISTED, KS_AIM_X, KS_AIM_Y, KS_FACING_FROM, KS_FACING, KS_WORDS
 };
 /* DX-ONEPATH item 4: SF_AXES, the byte of the table's fixed-card axis codes by direction (an i32 each: the 64ths of a turn
    pre-render's computeCasterCodes gives a card along that direction's angle), written for every sheet with a table; 0:
@@ -1060,15 +1066,224 @@ enum { SF_FLAGS, SF_COUNT, SF_GROUPS, SF_MAX_FRAMES, SF_FRONT, SF_FRAME_OF, SF_F
 #define SF_UNIFORM 2u
 #define SF_SOLID 4u
 #define SF_DEFER 8u
+/* E-393: the sheet stands on a contact (sheetStandsOnContact). */
+#define SF_CONTACT 16u
+/* DX-ONEPATH 4b: a descriptor's words for the frames the uniform path does not give (sun_frame_cold, lamp_frame_cold):
+   the byte of the table's angles (count f64), the sun's turn on the sheet's floor (t.turn, an f64 in words 10 and 11,
+   written each call), the turn a uniform table's frameOf was resolved for (t.frameShift), and the byte of four f64:
+   start, step, facingScaleY and floorRatio. SF_UNIFORM says the table is uniform (t.uniform; its frameOf copied). */
+enum { SF_ANGLES = 9, SF_TURN = 10, SF_SHIFT = 12, SF_DOUBLES = 13 };
 /* ShadowCaster's kind for a light that casts its card (shadowCaster.js CAST_KIND.SPRITE). */
 #define CAST_CARD 1u
 /* keyed_sun_frame's answer for a caster it leaves to the JS: no frame is this value (a texture id is a u16). */
 #define SUN_FRAME_JS ((int32_t)0x80000000)
+/* DX-ONEPATH 4b: and for a caster whose frame the uniform path does not give (sun_frames_cold's), listed with its entity
+   word marked. */
+#define SUN_FRAME_COLD ((int32_t)0x80000001)
+#define SUN_LIST_COLD 0x80000000u
+
+/* ---- the JS's arithmetic for the frames the uniform path does not give (DX-ONEPATH 4b) ---------------------------- */
+
+#define JS_PI 3.141592653589793
+#define JS_TWO_PI 6.283185307179586
+/* preRenderWorker.js CARD_TURN_STEP, (0.75 * Math.PI) / 180, folded the same. */
+#define CARD_TURN_STEP ((0.75 * 3.141592653589793) / 180.0)
+
+/* Math.round as V8 has it (CodeStubAssembler Float64Round): the ceiling, down one when it is more than half above. */
+INLINE double js_round(double x) {
+  double c = __builtin_ceil(x);
+  if (c - 0.5 > x) c -= 1.0;
+  return c;
+}
+
+/* JS's % on doubles: fmod, exact (musl's fmod on the bits of x and y; a kernel has no libm). Out of line: only an angle
+   past two turns takes it. */
+static __attribute__((noinline)) double js_fmod(double x, double y) {
+  uint64_t uxi = weed_bits(x);
+  uint64_t uyi = weed_bits(y);
+  int ex = (int)(uxi >> 52 & 0x7ff);
+  int ey = (int)(uyi >> 52 & 0x7ff);
+  const uint64_t sx = uxi >> 63;
+  uint64_t i;
+  if (uyi << 1 == 0 || y != y || ex == 0x7ff) return (x * y) / (x * y);
+  if (uxi << 1 <= uyi << 1) {
+    if (uxi << 1 == uyi << 1) return 0 * x;
+    return x;
+  }
+  if (!ex) {
+    for (i = uxi << 12; i >> 63 == 0; ex--, i <<= 1) {}
+    uxi <<= -ex + 1;
+  } else {
+    uxi &= -1ULL >> 12;
+    uxi |= 1ULL << 52;
+  }
+  if (!ey) {
+    for (i = uyi << 12; i >> 63 == 0; ey--, i <<= 1) {}
+    uyi <<= -ey + 1;
+  } else {
+    uyi &= -1ULL >> 12;
+    uyi |= 1ULL << 52;
+  }
+  for (; ex > ey; ex--) {
+    i = uxi - uyi;
+    if (i >> 63 == 0) {
+      if (i == 0) return 0 * x;
+      uxi = i;
+    }
+    uxi <<= 1;
+  }
+  i = uxi - uyi;
+  if (i >> 63 == 0) {
+    if (i == 0) return 0 * x;
+    uxi = i;
+  }
+  for (; uxi >> 52 == 0; uxi <<= 1, ex--) {}
+  if (ex > 0) {
+    uxi -= 1ULL << 52;
+    uxi |= (uint64_t)ex << 52;
+  } else {
+    uxi >>= -ex + 1;
+  }
+  uxi |= sx << 63;
+  union { uint64_t i; double f; } u = { uxi };
+  return u.f;
+}
+
+/* spriteDirections.js wrapAngle (pickDirectionArgs writes it out the same): an angle in [0, 2π). */
+INLINE double wrap_turn(double a) {
+  if (a >= 0) {
+    if (!(a < JS_TWO_PI)) a = a < 2 * JS_TWO_PI ? a - JS_TWO_PI : js_fmod(a, JS_TWO_PI);
+  } else if (a >= -JS_TWO_PI) {
+    a += JS_TWO_PI;
+    if (!(a < JS_TWO_PI)) a = 0;
+  } else {
+    a = js_fmod(a, JS_TWO_PI);
+    if (a < 0) a += JS_TWO_PI;
+  }
+  return a;
+}
+
+/* preRenderWorker.js fastAtan2 (E-369), the same operations in the same order. */
+INLINE double fast_atan2(double y, double x) {
+  const double ax = x < 0 ? -x : x;
+  const double ay = y < 0 ? -y : y;
+  const double big = ax > ay ? ax : ay;
+  if (big == 0) return 0;
+  const double a = (ax > ay ? ay : ax) / big;
+  const double q = a * a;
+  double r = a * (0.999866 + q * (-0.3302995 + q * (0.180141 + q * (-0.085133 + q * 0.0208351))));
+  if (ay > ax) r = 1.5707963267948966 - r;
+  if (x < 0) r = 3.141592653589793 - r;
+  return y < 0 ? -r : r;
+}
+
+/* pickDirectionArgs(t, 255), no direction drawn and no margin, for a table of at most 255 directions (the sync defers a
+   larger one): the direction nearest `facing`, a uniform table's by whole steps from its start. count for none (a NaN
+   facing on a uniform table), where the JS indexed past the table. */
+INLINE uint32_t pick_direction(const uint32_t *t, uint32_t flags, double facing) {
+  const uint32_t count = t[SF_COUNT];
+  if (flags & SF_UNIFORM) {
+    const double *D = (const double *)(uintptr_t)t[SF_DOUBLES];
+    const double k = js_round(wrap_turn(facing - D[0]) / D[1]);
+    const double best = k >= (double)count ? k - (double)count : k;
+    return best >= 0.0 && best < (double)count ? (uint32_t)best : count;
+  }
+  const double *angles = (const double *)(uintptr_t)t[SF_ANGLES];
+  const double wf = wrap_turn(facing);
+  uint32_t best = 0;
+  double bestD = __builtin_inf();
+  for (uint32_t k = 0; k < count; k++) {
+    double d = __builtin_fabs(wf - wrap_turn(angles[k]));
+    if (d > JS_PI) d = JS_TWO_PI - d;
+    if (d < bestD) {
+      bestD = d;
+      best = k;
+    }
+  }
+  return best;
+}
+
+/* sunFrameDirection's facing of entity e: the angle of its aim when it faces its velocity or rotation and has one, else
+   its facing; on a sheet drawn on a floor of another height (facingScaleY), that angle on it. Math.sin and Math.cos are
+   fdlibm's here (fdlibmSincos.h), equal to V8's after rounding to float32: on that floor a facing within an ulp of a
+   border between two directions may take the other one. */
+static __attribute__((noinline)) double facing_of(const float *aimX, const float *aimY, const uint8_t *facingFrom,
+                                                  const float *facing, uint32_t e, double facingScaleY) {
+  const float ax = aimX[e];
+  const float ay = aimY[e];
+  double a = facingFrom[e] != 0 && (ax != 0.0f || ay != 0.0f) ? fd_atan2((double)ay, (double)ax) : (double)facing[e];
+  if (facingScaleY != 1.0) {
+    double s = 0.0, c = 0.0;
+    if (!weed_sincos(a, &s, &c)) weed_sincos(js_fmod(a, JS_TWO_PI), &s, &c);
+    a = fd_atan2(s / facingScaleY, c);
+  }
+  return a;
+}
+
+/* N-297: sunFrameTurnCode, the turn of the frame shown (direction d, the object drawn at cur) from the light's view, as
+   the fraction its row carries: 128ths, 32 for none, held at 31 steps a side. */
+INLINE double turn_code(const double *angles, uint32_t cur, uint32_t d, double turn) {
+  double a = angles[cur] + turn - angles[d];
+  a -= JS_TWO_PI * js_round(a / JS_TWO_PI);
+  double c = js_round(a / CARD_TURN_STEP);
+  if (c > 31.0) c = 31.0;
+  else if (c < -31.0) c = -31.0;
+  return (c + 32.0) / 128.0;
+}
+
+/* Frame f of group g in direction d of table t's frames at byte `at` (frameAt or frameOf): frame 0 past the frames axis. */
+INLINE int32_t table_frame(const uint32_t *t, uint32_t at, uint32_t d, uint32_t g, uint32_t f) {
+  const uint32_t groups = t[SF_GROUPS];
+  const uint32_t most = t[SF_MAX_FRAMES];
+  if (f >= most) f = 0;
+  return ((const int32_t *)(uintptr_t)at)[(d * groups + (g < groups ? g : 0)) * most + f];
+}
+
+/* DX-ONEPATH 4b: sunFrameFor's frame for caster e of table t (not a fixed card; a sheet the region holds) where the
+   uniform path does not give it, with its turn code (N-297) as the frame's fraction: a uniform table on a contact (the
+   frame resolved for this turn, frameOf), any other table on a contact (the direction nearest the drawn one turned by the
+   sun), and the rest (a table that is not uniform, no direction drawn: the facing turned by the sun, sunFrameDirection).
+   0.0 for none. The columns from the block at S. Out of the scan's loop: the scenes' casters take the uniform path. */
+static __attribute__((noinline)) double sun_frame_cold(uint32_t e, const uint32_t *t, uint32_t flags, const uint32_t *S) {
+  const uint8_t *direction = (const uint8_t *)(uintptr_t)S[KS_DIRECTION];
+  const uint8_t *animation = (const uint8_t *)(uintptr_t)S[KS_ANIMATION];
+  const uint16_t *frame = (const uint16_t *)(uintptr_t)S[KS_FRAME];
+  const uint32_t count = t[SF_COUNT];
+  const uint32_t cur = direction[e];
+  const double *angles = (const double *)(uintptr_t)t[SF_ANGLES];
+  const double turn = *(const double *)(t + SF_TURN);
+  const uint32_t f = frame ? frame[e] : 0;
+  double code = 0.0;
+  int32_t v;
+  if ((flags & SF_UNIFORM) && cur < count) {
+    uint32_t shown = cur + t[SF_SHIFT];
+    if (shown >= count) shown -= count;
+    if (shown >= count) shown = cur;
+    code = turn_code(angles, cur, shown, turn);
+    v = table_frame(t, t[SF_FRAME_OF], cur, animation[e], f);
+  } else {
+    uint32_t d;
+    if ((flags & SF_CONTACT) && cur < count) {
+      d = pick_direction(t, flags, angles[cur] + turn);
+      if (d < count) code = turn_code(angles, cur, d, turn);
+    } else {
+      const double fsy = ((const double *)(uintptr_t)t[SF_DOUBLES])[2];
+      d = pick_direction(t, flags,
+                         facing_of((const float *)(uintptr_t)S[KS_AIM_X], (const float *)(uintptr_t)S[KS_AIM_Y],
+                                   (const uint8_t *)(uintptr_t)S[KS_FACING_FROM], (const float *)(uintptr_t)S[KS_FACING],
+                                   e, fsy) + turn);
+    }
+    if (d >= count) return 0.0;
+    v = table_frame(t, t[SF_FRAME_AT], d, animation[e], f);
+  }
+  if (v == 0) return 0.0;
+  return v < 0 ? (double)v - code : (double)v + code;
+}
 
 /* sunFrameFor for entity e, its tests in its order: an active DirectionalSprite playing a group, casting (ShadowCaster's
    active), whose sheet has a table and whose kind for the sun is a card; then a fixed card's frame at the table's front
    in frameAt (what sunFrameFor's slot path gives there), or a uniform table's at the direction drawn in frameOf, the
-   frame of the cycle 0 past the frames axis. */
+   frame of the cycle 0 past the frames axis; DX-ONEPATH 4b: SUN_FRAME_COLD for any other caster (sun_frame_cold's). */
 INLINE int32_t keyed_sun_frame(uint32_t e, uint32_t entities, const uint8_t *active, const uint8_t *mode,
                                const uint8_t *casts, const uint8_t *sheet, const uint32_t *sheets, const uint8_t *kind,
                                const uint8_t *orient, const uint8_t *direction, const uint8_t *animation,
@@ -1088,7 +1303,7 @@ INLINE int32_t keyed_sun_frame(uint32_t e, uint32_t entities, const uint8_t *act
     at = t[SF_FRAME_AT];
   } else {
     d = direction[e];
-    if (!(flags & SF_UNIFORM) || d >= t[SF_COUNT]) return SUN_FRAME_JS;
+    if ((flags & (SF_UNIFORM | SF_CONTACT)) != SF_UNIFORM || d >= t[SF_COUNT]) return SUN_FRAME_COLD;
     at = t[SF_FRAME_OF];
   }
   const uint32_t groups = t[SF_GROUPS];
@@ -1097,6 +1312,70 @@ INLINE int32_t keyed_sun_frame(uint32_t e, uint32_t entities, const uint8_t *act
   uint32_t f = frame ? frame[e] : 0;
   if (f >= most) f = 0;
   return ((const int32_t *)(uintptr_t)at)[(d * groups + (g < groups ? g : 0)) * most + f];
+}
+
+/* DX-ONEPATH 4b: after the keyed caster scan's loop (its `listed` rows in the list at S, keyed rows d), the frames of the
+   casters it listed for want of the uniform path (sun_frame_cold, over their own frame where it gives one); the list
+   kept to the casters left to the JS. Past the list's capacity the rows are walked again as the scan walked them (queue
+   rows 0 to end, `type` and SH its columns, n rows written): the rare case's own loop. Returns the rows left to the JS
+   (past the capacity, only counted). */
+static __attribute__((noinline)) uint32_t sun_frames_cold(uint32_t *S, float *d, uint32_t listed, const uint8_t *type,
+                                                          const float *SH, uint32_t end, uint32_t n) {
+  uint32_t *list = (uint32_t *)(uintptr_t)S[KS_LIST];
+  const uint32_t listCap = S[KS_LIST_CAP];
+  const uint32_t *sheets = (const uint32_t *)(uintptr_t)S[KS_SHEETS];
+  const uint8_t *sheet = (const uint8_t *)(uintptr_t)S[KS_SHEET];
+  uint32_t kept = 0;
+  if (listed <= listCap) {
+    for (uint32_t m = 0; m < listed; m++) {
+      const uint32_t row = list[2 * m];
+      const uint32_t w = list[2 * m + 1];
+      if (w & SUN_LIST_COLD) {
+        const uint32_t e = w & ~SUN_LIST_COLD;
+        const uint32_t *t = sheets + (uint32_t)sheet[e] * SF_WORDS;
+        const double v = sun_frame_cold(e, t, t[SF_FLAGS], S);
+        if (v != 0.0) d[row * KEYED_CASTER_FLOATS + 3] = (float)v;
+      } else {
+        list[2 * kept] = row;
+        list[2 * kept + 1] = w;
+        kept++;
+      }
+    }
+    return kept;
+  }
+  const uint8_t *rowType = (const uint8_t *)(uintptr_t)S[KS_TYPES];
+  const int32_t *rowEntity = (const int32_t *)(uintptr_t)S[KS_ENTITIES];
+  const uint32_t entities = S[KS_ENTITY_COUNT];
+  const uint8_t *active = (const uint8_t *)(uintptr_t)S[KS_ACTIVE];
+  const uint8_t *mode = (const uint8_t *)(uintptr_t)S[KS_MODE];
+  const uint8_t *direction = (const uint8_t *)(uintptr_t)S[KS_DIRECTION];
+  const uint8_t *animation = (const uint8_t *)(uintptr_t)S[KS_ANIMATION];
+  const uint8_t *casts = (const uint8_t *)(uintptr_t)S[KS_CASTS];
+  const uint8_t *orient = (const uint8_t *)(uintptr_t)S[KS_ORIENT];
+  const uint8_t *kind = (const uint8_t *)(uintptr_t)S[KS_KIND];
+  const uint16_t *frame = (const uint16_t *)(uintptr_t)S[KS_FRAME];
+  uint32_t k = 0;
+  for (uint32_t i = 0; i < end && k < n; i++) {
+    if (type && type[i] == 3) continue;
+    if (!(SH[i] > 0.0f)) continue;
+    const uint32_t row = k++;
+    if (rowType[i] != 0) continue;
+    const uint32_t e = (uint32_t)rowEntity[i];
+    const int32_t v = keyed_sun_frame(e, entities, active, mode, casts, sheet, sheets, kind, orient, direction, animation,
+                                      frame);
+    if (v == SUN_FRAME_COLD) {
+      const uint32_t *t = sheets + (uint32_t)sheet[e] * SF_WORDS;
+      const double c = sun_frame_cold(e, t, t[SF_FLAGS], S);
+      if (c != 0.0) d[row * KEYED_CASTER_FLOATS + 3] = (float)c;
+    } else if (v == SUN_FRAME_JS) {
+      if (kept < listCap) {
+        list[2 * kept] = row;
+        list[2 * kept + 1] = e;
+      }
+      kept++;
+    }
+  }
+  return kept;
 }
 
 /* E-192: pack_casters_keyed over the casters it finds itself: the queue rows whose shadowH is above 0 and whose type is
@@ -1415,10 +1694,11 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
     if (framed && rowType[i] == 0) {
       const uint32_t e = (uint32_t)rowEntity[i];
       v = keyed_sun_frame(e, entities, active, mode, casts, sheet, sheets, kind, orient, direction, animation, frame);
-      if (v == SUN_FRAME_JS) {
+      /* SUN_FRAME_JS or SUN_FRAME_COLD (the two least int32s): listed, its own frame for now. */
+      if (v <= SUN_FRAME_COLD) {
         if (listed < listCap) {
           list[2 * listed] = n;
-          list[2 * listed + 1] = e;
+          list[2 * listed + 1] = v == SUN_FRAME_COLD ? e | SUN_LIST_COLD : e;
         }
         listed++;
         v = 0;
@@ -1454,7 +1734,7 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
     }
     n++;
   }
-  if (framed) S[KS_LISTED] = listed;
+  if (framed) S[KS_LISTED] = listed > 0 ? sun_frames_cold(S, d, listed, type, SH, i, n) : 0;
   if (ways) caster_ways_rows(W, key, type, SH, i);
   if (xy) {
     bounds[0] = minX;
@@ -1524,15 +1804,17 @@ uint32_t pack_casters_keyed_scan_xy(uint32_t table, uint32_t keyByte, uint32_t t
    height 0); an active DirectionalSprite playing a group whose sheet has a table takes, when its kind for the lamps is a
    card, the frame its lamp sees: a fixed card its table's front, any other the direction drawn turned by the ray from the
    lamp, told from the quarter and the borders it has passed as the JS tells it (the same doubles, the same operations); a
-   row whose kind is no card frame 0. A row the kernel does not decide goes in the list untouched but for its drop: a
-   light index past the table, an entity float that is not an int32, a sheet whose frames the region does not hold, a
-   table without the geometry, no direction drawn, a ray within the margin of a border (lampFrameFor's arctangent). A
-   row that finds the list full ends the call: it and the rows after it stay as they were, for the JS. */
+   row whose kind is no card frame 0. DX-ONEPATH 4b: then DirectionalSprite's aimX, aimY, facingFrom and facing; a table
+   without the geometry, a caster with no direction drawn and a ray within the margin of a border take lampFrameFor's turn
+   (lamp_frame_cold), listed marked in the loop and given after it (lamp_frames_cold: a call in the loop cost the scenes'
+   rows 3 %). A row the kernel does not decide goes in the list untouched but for its drop: a light index past the table,
+   an entity float that is not an int32, a sheet whose frames the region does not hold. A row that finds the list full
+   (of those, once the marked rows have their frames) ends the call: it and the rows after it stay as they were, for the
+   JS. */
 enum {
   LF_ACTIVE, LF_MODE, LF_DIRECTION, LF_ANIMATION, LF_ORIENT, LF_KIND, LF_SHEET, LF_FRAME, LF_ENTITY_COUNT, LF_SHEETS,
-  LF_LIGHTS, LF_LIST, LF_LIST_CAP, LF_LISTED, LF_DONE, LF_QUARTER, LF_WORDS
+  LF_LIGHTS, LF_LIST, LF_LIST_CAP, LF_LISTED, LF_DONE, LF_QUARTER, LF_AIM_X, LF_AIM_Y, LF_FACING_FROM, LF_FACING, LF_WORDS
 };
-#define SF_CONTACT 16u
 #define SF_LAMP_GEO 32u
 /* A sheet descriptor's word for its lamp geometry's byte (E-372 left it free). */
 #define SF_GEO 7
@@ -1551,11 +1833,47 @@ typedef struct {
   const double *quarter;
 } LampCols;
 
-/* One stamp row (r) for its light (present: a light; its entity lid at lx, ly): 1 when it is left to the JS. */
+/* DX-ONEPATH 4b: lampFrameFor, the frame its lamp sees of caster e of table t (a card that is not fixed; a sheet the
+   region holds) for the ray (dx, dy) on the floor: a uniform table's turn from fastAtan2 in whole steps from the
+   direction drawn, any other's (or with no direction drawn) the facing turned by Math.atan2's turn (sunFrameDirection).
+   0 for a direction the table lacks (a NaN ray), where the JS indexed past the table. The columns from the lamp block at
+   B. Out of the rows' loop: the geometry decides the scenes' rows. */
+static __attribute__((noinline)) int32_t lamp_frame_cold(uint32_t e, const uint32_t *t, uint32_t flags, const uint32_t *B,
+                                                          double dx, double dy) {
+  const uint8_t *direction = (const uint8_t *)(uintptr_t)B[LF_DIRECTION];
+  const uint8_t *animation = (const uint8_t *)(uintptr_t)B[LF_ANIMATION];
+  const uint16_t *frame = (const uint16_t *)(uintptr_t)B[LF_FRAME];
+  const uint32_t count = t[SF_COUNT];
+  const uint32_t cur = direction[e];
+  const double *D = (const double *)(uintptr_t)t[SF_DOUBLES];
+  uint32_t d;
+  if ((flags & SF_UNIFORM) && cur < count) {
+    const double turn = -1.5707963267948966 - fast_atan2(dy / D[3], dx);
+    double m = js_fmod((double)cur + js_round(wrap_turn(turn) / D[1]), (double)count);
+    if (m < 0.0) m += (double)count;
+    if (!(m >= 0.0 && m < (double)count)) return 0;
+    d = (uint32_t)m;
+  } else {
+    const double turn = -1.5707963267948966 - fd_atan2(dy / D[3], dx);
+    d = pick_direction(t, flags,
+                       facing_of((const float *)(uintptr_t)B[LF_AIM_X], (const float *)(uintptr_t)B[LF_AIM_Y],
+                                 (const uint8_t *)(uintptr_t)B[LF_FACING_FROM], (const float *)(uintptr_t)B[LF_FACING], e,
+                                 D[2]) + turn);
+    if (d >= count) return 0;
+  }
+  return table_frame(t, t[SF_FRAME_AT], d, animation[e], frame ? frame[e] : 0);
+}
+
+/* lamp_frame_row's answers: the row decided, left to the JS, or left to lamp_frame_cold (listed marked). */
+enum { LAMP_ROW_DONE, LAMP_ROW_JS, LAMP_ROW_COLD };
+#define LAMP_LIST_COLD 0x80000000u
+
+/* One stamp row (r) for its light (present: a light; its entity lid at lx, ly): LAMP_ROW_JS when it is left to the JS (an
+   entity float that is no int32, a sheet whose frames the region does not hold), LAMP_ROW_COLD to lamp_frame_cold. */
 INLINE int lamp_frame_row(float *r, const LampCols *c, int present, double lid, double lx, double ly, double invG) {
   const float ef = r[2];
   /* The JS reads the entity with `| 0`: past the int32 range (NaN too) it is its own. */
-  if (!(ef >= -2147483648.0f && ef < 2147483648.0f)) return 1;
+  if (!(ef >= -2147483648.0f && ef < 2147483648.0f)) return LAMP_ROW_JS;
   const int32_t e = (int32_t)ef;
   if (present && (double)e == lid) r[4] = 0.0f;
   if (e < 0 || (uint32_t)e >= c->entities || c->active[e] != 1 || c->mode[e] != 1) return 0;
@@ -1573,11 +1891,11 @@ INLINE int lamp_frame_row(float *r, const LampCols *c, int present, double lid, 
   uint32_t d;
   if (!fixed) {
     if (!present) return 0;
-    if ((flags & (SF_DEFER | SF_LAMP_GEO)) != SF_LAMP_GEO) return 1;
+    if (flags & SF_DEFER) return LAMP_ROW_JS;
     const uint32_t cur = c->direction[e];
-    if (cur >= count) return 1;
+    if (!(flags & SF_LAMP_GEO) || cur >= count) return LAMP_ROW_COLD;
     /* lampTurnFrame's turn: (-dy, -dx) turned on by half a step, its quarter from the signs, its sector from the
-       borders it has passed, kept when both of the sector's borders are farther than the margin. */
+       borders it has passed, kept when both of the sector's borders are farther than the margin (else lampFrameFor's). */
     const double *geo = (const double *)(uintptr_t)t[SF_GEO];
     const double dx = (double)r[0] - lx;
     const double dy = ((double)r[1] - ly) * invG;
@@ -1599,12 +1917,12 @@ INLINE int lamp_frame_row(float *r, const LampCols *c, int present, double lid, 
     const uint32_t lo = 2 + 2 * j;
     const double margin = LAMP_TURN_MARGIN * len;
     if (!(len > LAMP_TURN_MIN && geo[lo] * w - geo[lo + 1] * u > margin && geo[lo + 3] * u - geo[lo + 2] * w > margin)) {
-      return 1;
+      return LAMP_ROW_COLD;
     }
     d = cur + quad * quarter + j;
     if (d >= count) d -= count;
   } else {
-    if (flags & SF_DEFER) return 1;
+    if (flags & SF_DEFER) return LAMP_ROW_JS;
     /* frameFacing: a fixed card's front; none past the table's directions. */
     d = t[SF_FRONT];
     if (d >= count) return 0;
@@ -1616,12 +1934,40 @@ INLINE int lamp_frame_row(float *r, const LampCols *c, int present, double lid, 
   if (f >= most) f = 0;
   const int32_t v = ((const int32_t *)(uintptr_t)t[SF_FRAME_AT])[(d * groups + (g < groups ? g : 0)) * most + f];
   if (v != 0) r[3] = (float)v;
-  return 0;
+  return LAMP_ROW_DONE;
+}
+
+/* DX-ONEPATH 4b: the frames of the `listed` rows in `list` that lamp_frame_row left to lamp_frame_cold (marked), as
+   lampFrameFor gives them for their lamp's ray (the lamp block at B); the list kept to the rows left to the JS. Returns
+   those. */
+static __attribute__((noinline)) uint32_t lamp_frames_cold(float *rows, uint32_t *list, uint32_t listed,
+                                                           const uint16_t *lightIdx, double invG, const uint32_t *B) {
+  const uint8_t *sheet = (const uint8_t *)(uintptr_t)B[LF_SHEET];
+  const uint32_t *sheets = (const uint32_t *)(uintptr_t)B[LF_SHEETS];
+  const double *lights = (const double *)(uintptr_t)B[LF_LIGHTS];
+  uint32_t kept = 0;
+  for (uint32_t m = 0; m < listed; m++) {
+    const uint32_t w = list[m];
+    if (!(w & LAMP_LIST_COLD)) {
+      list[kept++] = w;
+      continue;
+    }
+    const uint32_t k = w & ~LAMP_LIST_COLD;
+    float *r = rows + k * KEYED_STAMP_FLOATS;
+    const double *L = lights + (uint32_t)lightIdx[k] * LAMP_LIGHT_DOUBLES;
+    const uint32_t e = (uint32_t)(int32_t)r[2];
+    const uint32_t *t = sheets + (uint32_t)sheet[e] * SF_WORDS;
+    const int32_t v = lamp_frame_cold(e, t, t[SF_FLAGS], B, (double)r[0] - L[0], ((double)r[1] - L[1]) * invG);
+    if (v != 0) r[3] = (float)v;
+  }
+  return kept;
 }
 
 /* E-393: stampN keyed stamp rows whose light is lightIdx[k] (u16): the lamp block at B,
    the light table's first lightCount lights. The light is read once a run of its rows (the stamp lists come by light).
-   Returns the rows gone through (B[LF_DONE] too). */
+   DX-ONEPATH 4b: the rows lamp_frame_row leaves to lamp_frame_cold are listed marked; when the list is full and at the
+   end, lamp_frames_cold gives them their frames and keeps the rows left to the JS, and the rows go on from the one that
+   found it full while that made room. Returns the rows gone through (B[LF_DONE] too). */
 INLINE uint32_t lamp_frame_rows(float *rows, uint32_t stampN, const uint16_t *lightIdx, uint32_t lightCount, double invG,
                                 uint32_t *B) {
   LampCols c;
@@ -1645,22 +1991,28 @@ INLINE uint32_t lamp_frame_rows(float *rows, uint32_t stampN, const uint16_t *li
   int present = 0;
   double lid = 0.0, lx = 0.0, ly = 0.0;
   uint32_t k = 0;
-  for (; k < stampN; k++) {
-    const uint32_t i = lightIdx[k];
-    if (i != li) {
-      li = i;
-      known = i < lightCount;
-      if (known) {
-        const double *L = lights + i * LAMP_LIGHT_DOUBLES;
-        lx = L[0];
-        ly = L[1];
-        lid = L[2];
-        present = L[3] != 0.0;
+  for (;;) {
+    for (; k < stampN; k++) {
+      const uint32_t i = lightIdx[k];
+      if (i != li) {
+        li = i;
+        known = i < lightCount;
+        if (known) {
+          const double *L = lights + i * LAMP_LIGHT_DOUBLES;
+          lx = L[0];
+          ly = L[1];
+          lid = L[2];
+          present = L[3] != 0.0;
+        }
       }
+      const int left =
+          known ? lamp_frame_row(rows + k * KEYED_STAMP_FLOATS, &c, present, lid, lx, ly, invG) : LAMP_ROW_JS;
+      if (left == LAMP_ROW_DONE) continue;
+      if (listed == listCap) break;
+      list[listed++] = left == LAMP_ROW_COLD ? k | LAMP_LIST_COLD : k;
     }
-    if (known && !lamp_frame_row(rows + k * KEYED_STAMP_FLOATS, &c, present, lid, lx, ly, invG)) continue;
-    if (listed == listCap) break;
-    list[listed++] = k;
+    if (listed > 0) listed = lamp_frames_cold(rows, list, listed, lightIdx, invG, B);
+    if (k == stampN || listed == listCap) break;
   }
   B[LF_LISTED] = listed;
   B[LF_DONE] = k;

@@ -424,6 +424,8 @@ function sunFrameFor(e, active, mode, casts, sheets, dirs, anims, frames, tables
         sunFrameTurnCode(t, cur, d);
     } else {
         d = sunFrameDirection(t, e, t.turn);
+        // DX-ONEPATH 4b: none for a direction past the table's (a NaN facing on a uniform table), as the kernel gives.
+        if (!(d < t.count)) return 0;
     }
     const g = anims[e];
     const slot = (g < t.groups ? g : 0) * t.count + d;
@@ -456,8 +458,8 @@ export function applyKeyedSunFramesFor(rows, keyedN, count, qType, shadowH, type
 
 /**
  * E-372: the keyed rows pack_casters_keyed_scan left at frame 0 for the JS, `listed` pairs in `list` (keyed row, entity):
- * the casters of a table that is not uniform or that its region does not hold, and those with no direction drawn yet.
- * Each gets sunFrameFor, as applyKeyedSunFramesFor gives it (prepareSunFrames ran this call).
+ * the casters of a sheet whose frames its region does not hold (KEYED_SUN_DEFER; DX-ONEPATH 4b: the kernel gives every
+ * other's). Each gets sunFrameFor, as applyKeyedSunFramesFor gives it (prepareSunFrames ran this call).
  */
 export function applyListedSunFramesFor(rows, list, listed, active, mode, casts, sheets, dirs, anims, frames, tables, shift,
     orients, kinds) {
@@ -474,14 +476,23 @@ export function applyListedSunFramesFor(rows, list, listed, active, mode, casts,
  * sheet's, only when a table's frames are not the ones the region holds (a new step of the sun's turn, a new proxy map,
  * other tables): a few hundred words a sheet, now and then. A sheet whose frames the pool does not hold, or whose front
  * is not one of its directions, has its casters left to the JS (KEYED_SUN_DEFER).
+ * DX-ONEPATH 4b: with every table's angles and its start, step, facingScaleY and floorRatio (doubles), a uniform table's
+ * frames for this turn whether or not it stands on a contact, and the turn frameOf holds (KEYED_SUN_SHEET.SHIFT): the
+ * kernels give the frames the uniform path does not (a sheet on a contact, a table that is not uniform, a caster with no
+ * direction drawn, a lamp's ray near a border). The sun's turn on each sheet's floor goes into its descriptor every call
+ * (KEYED_SUN_SHEET.TURN). A table of more than 255 directions is deferred too (a direction column is a u8: 255 is none).
  * E-393: and for the lamps' frames (lamp_frames), a sheet that stands on a contact (KEYED_SUN_CONTACT) and, past every
  * sheet's frames where the pool has room, each uniform table's border geometry for the lamps' turn (lampTurnGeometry's
- * lampGeo, doubles; KEYED_SUN_LAMP_GEO): a table without it has its casters' lamp rows left to the JS.
+ * lampGeo, doubles; KEYED_SUN_LAMP_GEO): a table without it has its casters' lamp rows turned as lampFrameFor turns them
+ * (DX-ONEPATH 4b: in the kernel, lamp_frame_cold).
  * @param {object} sun the region's views
  * @param {Array} tables the direction tables by sheet id (sunFrameTables)
  */
 export function syncKeyedSunTables(sun, tables) {
-    if (sun.tables === tables && !keyedSunTablesMoved(sun, tables)) return;
+    if (sun.tables === tables && !keyedSunTablesMoved(sun, tables)) {
+        keyedSunTurns(sun, tables);
+        return;
+    }
     const desc = sun.sheets;
     const pool = sun.pool;
     desc.fill(0);
@@ -508,23 +519,30 @@ export function syncKeyedSunTables(sun, tables) {
         if (t === undefined) continue;
         const w = sheet * KEYED_SUN_SHEET_WORDS;
         const size = t.count * t.groups * t.maxFrames;
-        // N-297: a uniform table on a contact has only its frames by direction copied (its turn's frames stay with the JS).
-        const need = t.uniform && !t.contact ? 2 * size : size;
+        // The frames by direction, a uniform table's for this turn, then (on an even word) the angles and four doubles.
+        const frameWords = t.uniform ? 2 * size : size;
+        const need = frameWords + ((at + frameWords) & 1) + 2 * (t.count + 4);
         let flags = KEYED_SUN_TABLE | (t.solid ? KEYED_SUN_SOLID : 0) | (t.contact ? KEYED_SUN_CONTACT : 0);
-        if (size > 0 && t.front >= 0 && t.front < t.count && t.frameAt.length >= size
-            && (!t.uniform || t.frameOf.length >= size) && at + need <= pool.length) {
+        if (size > 0 && t.count <= 255 && t.front >= 0 && t.front < t.count && t.frameAt.length >= size
+            && (!t.uniform || t.frameOf.length >= size) && t.angles.length >= t.count && at + need <= pool.length) {
             desc[w + KEYED_SUN_SHEET.FRAME_AT] = sun.poolByte + at * 4;
             for (let k = 0; k < size; k++) pool[at + k] = t.frameAt[k];
             at += size;
-            // N-297: a sheet that stands on a contact has its sun frames left to the JS (sunFrameFor), which gives each
-            // its turn (SUN_FRAME_TURN): the scan resolves a uniform table's frames with none. The lamps' frames do not
-            // read this flag.
-            if (t.uniform && !t.contact) {
+            if (t.uniform) {
                 flags |= KEYED_SUN_UNIFORM;
                 desc[w + KEYED_SUN_SHEET.FRAME_OF] = sun.poolByte + at * 4;
                 for (let k = 0; k < size; k++) pool[at + k] = t.frameOf[k];
                 at += size;
+                desc[w + KEYED_SUN_SHEET.SHIFT] = t.frameShift >= 0 && t.frameShift < t.count ? t.frameShift : 0;
             }
+            at += at & 1;
+            desc[w + KEYED_SUN_SHEET.ANGLES] = sun.poolByte + at * 4;
+            for (let d = 0; d < t.count; d++) at = poolDouble(pool, at, t.angles[d]);
+            desc[w + KEYED_SUN_SHEET.DOUBLES] = sun.poolByte + at * 4;
+            at = poolDouble(pool, at, t.start);
+            at = poolDouble(pool, at, t.step);
+            at = poolDouble(pool, at, t.facingScaleY);
+            at = poolDouble(pool, at, t.floorRatio);
         } else {
             flags |= KEYED_SUN_DEFER;
         }
@@ -547,20 +565,41 @@ export function syncKeyedSunTables(sun, tables) {
         if ((desc[w + KEYED_SUN_SHEET.FLAGS] & KEYED_SUN_DEFER) !== 0 || t.lampQuarter !== t.count >> 2
             || geo.length !== 4 + 2 * t.lampQuarter || at + 2 * geo.length > pool.length) continue;
         desc[w + KEYED_SUN_SHEET.LAMP_GEO] = sun.poolByte + at * 4;
-        for (let k = 0; k < geo.length; k++) {
-            LAMP_GEO_F64[0] = geo[k];
-            pool[at + 2 * k] = LAMP_GEO_I32[0];
-            pool[at + 2 * k + 1] = LAMP_GEO_I32[1];
-        }
-        at += 2 * geo.length;
+        for (let k = 0; k < geo.length; k++) at = poolDouble(pool, at, geo[k]);
         desc[w + KEYED_SUN_SHEET.FLAGS] |= KEYED_SUN_LAMP_GEO;
     }
     sun.tables = tables;
+    keyedSunTurns(sun, tables);
 }
 
-/** E-393: a double's two words, for the geometries syncKeyedSunTables writes through the pool's int32 view. */
+/** E-393: a double's two words, for the doubles syncKeyedSunTables writes through the region's int32 views. */
 const LAMP_GEO_F64 = new Float64Array(1);
 const LAMP_GEO_I32 = new Int32Array(LAMP_GEO_F64.buffer);
+
+/** DX-ONEPATH 4b: double v in the pool's two words at `at` (an even word): the word past them. */
+function poolDouble(pool, at, v) {
+    LAMP_GEO_F64[0] = v;
+    pool[at] = LAMP_GEO_I32[0];
+    pool[at + 1] = LAMP_GEO_I32[1];
+    return at + 2;
+}
+
+/**
+ * DX-ONEPATH 4b: the sun's turn on each sheet's floor (t.turn, which prepareSunFrames moves every call) in its descriptor,
+ * for the kernels' frames that read it (gpuPack.c sun_frame_cold: a sheet on a contact, the facing turned by the sun).
+ */
+function keyedSunTurns(sun, tables) {
+    const desc = sun.sheets;
+    const n = tables.length < KEYED_SUN_SHEETS ? tables.length : KEYED_SUN_SHEETS;
+    for (let sheet = 0; sheet < n; sheet++) {
+        const t = tables[sheet];
+        if (t === undefined) continue;
+        const w = sheet * KEYED_SUN_SHEET_WORDS + KEYED_SUN_SHEET.TURN;
+        LAMP_GEO_F64[0] = t.turn[0];
+        desc[w] = LAMP_GEO_I32[0];
+        desc[w + 1] = LAMP_GEO_I32[1];
+    }
+}
 
 /** E-372: whether a table's frames are not the ones syncKeyedSunTables last copied for its sheet. */
 function keyedSunTablesMoved(sun, tables) {
@@ -652,6 +691,8 @@ function lampFrameFor(e, t, dirs, anims, frames) {
         LAMP_TURN[0] = -1.5707963267948966 - Math.atan2(LAMP_RAY[1] / t.floorRatio, LAMP_RAY[0]);
         d = sunFrameDirection(t, e, LAMP_TURN);
     }
+    // DX-ONEPATH 4b: none for a direction past the table's (a NaN ray), as the kernel gives.
+    if (!(d >= 0 && d < t.count)) return 0;
     const g = anims[e];
     let f = frames !== null ? frames[e] | 0 : 0;
     if (f < 0 || f >= t.maxFrames) f = 0;
@@ -1272,6 +1313,12 @@ class PreRenderWorker extends AbstractWorker {
             kinds: null,
             sheets: EMPTY_U8,
             frames: null,
+            // DX-ONEPATH 4b: DirectionalSprite's facing columns (sunFrameDirection's), for the frames the uniform path
+            // does not give.
+            aimX: EMPTY_F32,
+            aimY: EMPTY_F32,
+            facingFrom: EMPTY_U8,
+            facing: EMPTY_F32,
             framed: false,
             listed: 0,
         };
@@ -1286,6 +1333,10 @@ class PreRenderWorker extends AbstractWorker {
             orients: null,
             kinds: null,
             frames: null,
+            aimX: EMPTY_F32,
+            aimY: EMPTY_F32,
+            facingFrom: EMPTY_U8,
+            facing: EMPTY_F32,
             listed: 0,
         };
         // DX-CASTER (F9): whether casters ask for their own way (rescanned every 30 frames).
@@ -4858,6 +4909,10 @@ class PreRenderWorker extends AbstractWorker {
         c.orients = ShadowCaster.orient || null;
         c.kinds = ShadowCaster.lampKind || null;
         c.frames = this.entityFrameIndex || null;
+        c.aimX = DirectionalSprite.aimX;
+        c.aimY = DirectionalSprite.aimY;
+        c.facingFrom = DirectionalSprite.facingFrom;
+        c.facing = DirectionalSprite.facing;
         const invG = 1 / cameraFloorScaleY(this.config);
         // The lights the stamp went through (_stampAgainstSun's): its rows name no other.
         const lightCount = Math.min(this._stampLightCount | 0, this.maxShadowCastingLights | 0);
@@ -4896,6 +4951,10 @@ class PreRenderWorker extends AbstractWorker {
         sun.kinds = ShadowCaster.sunKind || null;
         sun.sheets = SpriteRenderer.spritesheetId;
         sun.frames = this.entityFrameIndex || null;
+        sun.aimX = DirectionalSprite.aimX;
+        sun.aimY = DirectionalSprite.aimY;
+        sun.facingFrom = DirectionalSprite.facingFrom;
+        sun.facing = DirectionalSprite.facing;
         const region = this._gpuPackWasm ? this._gpuPackWasm.keyedSun : null;
         if (region) syncKeyedSunTables(region, this._sunFrameTables);
         return sun;
