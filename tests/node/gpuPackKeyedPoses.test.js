@@ -5,7 +5,7 @@
 //   quad, then its four rows' words of each block), their least and greatest, the records stopping at the limit while the
 //   held poses take every change; a last quad's rows past the count keep their held words;
 // - the by-row keyed pack's extra results: whether the row words and slots it wrote differ from the ones their places
-//   held (the pack before's), and the least and greatest key it sent; the pose form always says changed;
+//   held (the pack before's), and the least and greatest key it sent;
 // - keyed_held_merge: the held words' texture words put back from the held texture words over a range.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,8 +14,7 @@ import { GPU_INDEXED_SLOT_FLOATS, makePackContext } from '../../src/render/gpuQu
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_EXTRA_POSES_WORD, GPU_KEYED_EXTRA_STALE_WORD, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD,
   GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedExtraWords,
-  keyedHeldMergeWasm, keyedMarksBytes, keyedPoseDiffWasm, keyedPoseTakeWasm, packKeyedRowsByRowWasm, packKeyedRowsWasm,
-  resetKeyedHeld,
+  keyedHeldMergeWasm, keyedMarksBytes, keyedPoseDiffWasm, keyedPoseTakeWasm, packKeyedRowsByRowWasm, resetKeyedHeld,
 } from '../../src/render/gpuPackClient.js';
 import { POSE_ROW_FLOATS, poseBlockFloats } from '../../src/render/spriteIndexed.js';
 
@@ -74,7 +73,6 @@ async function setup(seed) {
   const extra = alloc(Uint32Array, keyedExtraWords(HELD_KEYS));
   const rows = alloc(Uint32Array, N);
   const slots = alloc(Float32Array, N * GPU_INDEXED_SLOT_FLOATS);
-  const pose = alloc(Float32Array, N * 4);
   const updates = alloc(Uint32Array, N * GPU_KEYED_ROW_WORDS);
   const texUpdates = alloc(Uint32Array, N * GPU_KEYED_TEX_WORDS);
   const held = alloc(Uint32Array, HELD_KEYS * GPU_KEYED_HELD_WORDS);
@@ -99,7 +97,7 @@ async function setup(seed) {
     heldByte: held.byteOffset, heldKeys: HELD_KEYS, heldTexByte: heldTex.byteOffset, marksByte: marks.byteOffset,
     markRows: N, extraByte: extra.byteOffset, recordLimit: 4294967295,
   };
-  return { rng, q, b, block, heldPoses, records, extra, poses, rows, slots, pose, updates, texUpdates, held, heldTex, order, keyed };
+  return { rng, q, b, block, heldPoses, records, extra, poses, rows, slots, updates, texUpdates, held, heldTex, order, keyed };
 }
 
 const bitsOf = (f) => new Uint32Array(new Float32Array([f]).buffer)[0];
@@ -171,12 +169,10 @@ test('keyed_pose_diff compares bits: -0 against 0 changes, a NaN that stays does
 });
 
 /** A by-row keyed pack of the queue in `order`'s first n rows (the extra results in s.keyed). */
-function packByRow(s, n, byRow = true) {
+function packByRow(s, n) {
   const opts = { space: 0, indices: s.order, indexCount: n, depthDenom: N, includeType: -1, excludeType0: -1, excludeType1: -1 };
   const ctx = makePackContext(s.q, opts, N, {});
-  return byRow
-    ? packKeyedRowsByRowWasm(s.b, s.q, ctx, s.rows, s.slots, s.keyed, N)
-    : packKeyedRowsWasm(s.b, s.q, ctx, s.pose, s.slots, s.keyed, N);
+  return packKeyedRowsByRowWasm(s.b, s.q, ctx, s.rows, s.slots, s.keyed, N);
 }
 
 test('the by-row keyed pack says whether its row words and slots changed, and the keys it sent', async () => {
@@ -221,11 +217,6 @@ test('the by-row keyed pack says whether its row words and slots changed, and th
   s.q.key[300] = 7;
   packByRow(s, N);
   assert.equal(s.keyed.streamChanged, true, 'a slot moved');
-  // The pose form says changed always (its poses are the stream).
-  packByRow(s, N, false);
-  assert.equal(s.keyed.streamChanged, true);
-  packByRow(s, N, false);
-  assert.equal(s.keyed.streamChanged, true);
   // Without the results' region it says nothing: changed, every key.
   s.keyed.extraByte = 0;
   packByRow(s, N);
