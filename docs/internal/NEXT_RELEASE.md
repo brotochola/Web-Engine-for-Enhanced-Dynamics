@@ -257,7 +257,7 @@ Since v0.16.0:
 - **New load errors instead of a wrong picture or a silent fallback** (DX-ONEPATH): more than 1 048 575 entities; a class
   with both a SpriteRenderer and a piece character; more than 32 768 piece clips, or a clip frame of more than 255
   layers; more than 16 layers, the config's and the engine's own (a layer past them was left out with a console line); an
-  atlas of 65 536 frames or more (a character drew another's pieces); more sprites and queue rows than the GPU's statics
+  atlas of more than 1 048 575 frames (a character drew another's pieces); more sprites and queue rows than the GPU's statics
   table holds (2 795 520 on WebGPU and 4 194 304 on WebGL by the portable limits; past them the GPU is asked for its
   own), where frames used to fall back to another format without a word; a GPU that cannot make the G-buffer's
   two-target render target. None of the engine's 170 scenes fails.
@@ -268,6 +268,17 @@ Since v0.16.0:
   on the static sprites past the last id. Pieces are drawn by their character, never by `setSprite`, so those sheets no
   longer list them: 255 ids hold about 250 characters. `setSprite` with the name of a character's piece (past the
   atlas's first 256 animations) now logs an error and leaves the sprite as it was.
+- **An atlas holds up to 1 048 575 frames** (DX-ONEPATH, frame ids past 16 bits). A frame's id in the atlas was 16 bits
+  wherever it was kept: an atlas of 65 536 frames or more (about 39 different `.lpc` characters) would have drawn a
+  character with another's pieces. It is 20 bits now, so the atlas's size is the wall: about 70 different `.lpc`
+  characters fit an 8192 atlas.
+  - `ShadowCaster.textureId` is a Uint32Array (it was a Uint16Array).
+  - The particles', decorations', bullets' and meshes' texture columns stay 16 bits: the atlas puts every piece
+    character's animations after the others, and an atlas whose other animations pass 65 534 does not load. A
+    character's piece named as such a texture is none, with a warning.
+- **Fixed: `ShadowCaster.setSprite({ frame })` cast another frame's shadow** when the frame's animation was not the
+  atlas's first: it stored the animation's index where the shadow programs read a frame id. A name that is no
+  animation of the atlas now warns.
 - **A save holds its sprites' names** (SPRITE_NAMES): `SpriteRenderer.spritesheetId` and `animationState` are indices into
   the atlas, which a re-baked atlas or a changed asset list reorders, so an old save drew other sprites (Predator's houses
   as a target frame). A load now finds each name in the atlas it runs with; a sprite the atlas lacks keeps its ids, with
