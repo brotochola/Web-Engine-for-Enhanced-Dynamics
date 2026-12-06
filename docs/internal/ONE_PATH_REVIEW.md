@@ -1133,3 +1133,19 @@ in preRenderKeyedSame.test.js and instancedSpriteKeyedStill.test.js, to add when
 
 **After this:** the N-489 fall shadow (the tipping card and the never-mirrored standing card, another session) goes to main in
 a second merge with its bundles; then the Predator copy with `.lpc` characters (the owner's idea, a demo, not this plan).
+
+## The owner's answers, and the fall shadow committed (2026-12-06, night)
+
+The owner's answers to item 7 of "Open with the owner" above (2026-12-06 evening):
+- **The standing vs falling shadow convention: option 1.** A standing card turns toward the light but is never mirrored;
+  in a fall the shadow goes the light's way, as the standing one, and does not turn with the drawing (the generator's
+  falls are the side view turned in the screen); `groundY` stays the action's ground on the generated falls. Done on the
+  branch: 8bd4f566 (no card's across is mirrored, sun and lamps) and 54e6ce1f (the tipping card about the turned pose's
+  feet), record R-2256. The rule for the generator's `groundY` goes to the owner's character.lpc editor.
+- **`SPRITE_STILL`** (`SpriteRenderer.isAnimated` 2, N-490): OK, not exported from `index.js`.
+- N-487 (piece roots and their ShadowCaster way) still waits for his answer.
+
+Filed: N-491 (the Predator copy with `.lpc` characters, item 6 above) and N-492 (a standing shadow starts off one foot,
+seen by the owner on v3's film; a proposal is with him).
+
+**Next:** the second merge to main with its bundles (session -aa), then N-491.
