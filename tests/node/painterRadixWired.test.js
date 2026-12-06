@@ -79,12 +79,12 @@ function makeFrames(seed) {
   return frames;
 }
 
-/** The frame's rows into queue `q`; with `order`, row k is the frame's row order[k] (E-138's presorted queue). */
-function writeQueue(q, fr, order = null) {
+/** The frame's rows into queue `q`. */
+function writeQueue(q, fr) {
   const n = fr.n;
   q.count[0] = n;
   for (let k = 0; k < n; k++) {
-    const i = order ? order[k] : k;
+    const i = k;
     q.x[k] = fr.x[i];
     q.y[k] = fr.y[i];
     q.scaleX[k] = 1 + (i % 3) * 0.25;
@@ -271,115 +271,7 @@ async function preRenderRun(pre, frames) {
   return { out, calls };
 }
 
-// E-138: a queue already in painter order (the collector sorted before the emit) is packed as it is, with no painter,
-// to the rows the painter's full sort packs from the same queue in emit order (the painter rebuilt every frame: its
-// reinsert of moved keys puts them after the unmoved ones among equal keys, which a stable sort does not), the glow
-// rows split and in order too, and the frame says it is sorted. Every frame of makeFrames: rebuilds, runs of one key,
-// ties, every key the same, two rows. Then the same frames with no glow rows: the presorted queue packs every row with
-// no slot list (nothing to split out), to the same rows.
-test('E-138: pre-render packs a presorted queue as it is, to the rows the painter packs from the queue in emit order', async () => {
-  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
-  const frames = makeFrames(0xe138);
-  const caps = gpuQueueCaps(MAX, { enabled: true }, true, true);
-  const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), emitSpec(64, { pixiKeyed: true }), null, null, false, null,
-    { preRender: true, pixi: false });
-  await initWorker(pre, {
-    config: {
-      worldWidth: 4000,
-      worldHeight: 4000,
-      renderer: { ySort: true },
-      preRender: { packGpuSprites: 'preRender', sortSprites: 'preRender' },
-      // The halos on the lightGlows layer, as Pixi's half below has them (_lightGlowAdd).
-      lighting: { enabled: false, lightGlow: 'add' },
-      wasm: { ...WASM_DEFAULTS },
-    },
-    globalEntityCount: 64,
-    buffers: { componentData: { ...coreComponentData(64), ...emitSpriteBuffers(m).componentData }, componentDataByte: emitSpriteBuffers(m).componentDataByte },
-    extra: {
-      renderQueueMemory: m.memory,
-      renderQueueLayout: m.layout,
-      renderQueue: {
-        maxItems: MAX,
-        sync: new SharedArrayBuffer(8),
-        dataA: m.buffer,
-        dataAByte: m.layout.queueAByte,
-        dataB: m.buffer,
-        dataBByte: m.layout.queueBByte,
-        cameraA: new SharedArrayBuffer(RENDER_QUEUE_CAMERA_BYTES),
-        cameraB: new SharedArrayBuffer(RENDER_QUEUE_CAMERA_BYTES),
-      },
-      gpuQueue: { dataA: m.buffer, dataB: m.buffer, dataAByte: m.layout.gpuAByte, dataBByte: m.layout.gpuBByte, caps },
-    },
-  });
-  const painter = pre._gpuPainter;
-  assert.ok(painter && painter.kernel && pre._gpuPackWasm, 'the painter and the pack in WASM');
-  let listed = null;
-  pre._bindGpuPackWriters();
-  pre._gpuPackSpec.writeSprites = rowsWriter(pre);
-  pre._gpuPackSpec.writeGlow = rowsWriter(pre, true);
-  pre._gpuPackSpec.afterSprites = (n, idx) => {
-    listed = idx !== null && idx !== undefined;
-  };
-  const pack = (fr, order) => {
-    writeQueue(pre.renderQueueBuffers[pre._queueBuf], fr, order);
-    pre._emitWriteCount = 0;
-    pre._queuePresorted = order !== null;
-    pre._presortGlowRows = fr.type.reduce((n, t) => n + (t === 3 ? 1 : 0), 0);
-    pre._frameGlowRows = pre._presortGlowRows;
-    painter.ready = false;
-    pre.packSpriteAndShadowQueues();
-    pre._queuePresorted = false;
-    const dst = pre.gpuQueueBuffers[pre._queueBuf];
-    const nS = dst.header[GPU_HDR_SPRITE] | 0;
-    const nG = dst.header[GPU_HDR_GLOW] | 0;
-    return {
-      sprites: copyU32(dst.sprites, nS * GPU_SPRITE_FLOATS),
-      glow: copyU32(dst.glow, nG * GPU_SPRITE_FLOATS),
-      counts: [nS, nG],
-      sorted: (dst.header[GPU_HDR_FLAGS] & GPU_FLAG_SORTED) !== 0,
-      listed,
-    };
-  };
-  let moved = 0;
-  frames.forEach((fr, f) => {
-    pre.selectWriteBuffers();
-    const want = pack(fr, null);
-    const order = Uint32Array.from({ length: fr.n }, (_, i) => i);
-    radixSortIndicesBySortKey(order, fr.n, new Uint32Array(fr.key.buffer), new Uint32Array(fr.n), new Uint32Array(256));
-    for (let k = 0; k < fr.n; k++) if (order[k] !== k) moved++;
-    const got = pack(fr, order);
-    assert.deepEqual(got.counts, want.counts, `frame ${f}: rows`);
-    for (const part of ['sprites', 'glow']) {
-      const at = firstDiff(got[part], want[part]);
-      assert.equal(at, -1, `frame ${f}: ${part} differ at word ${at}`);
-    }
-    // Sorted, always (the painter leaves the flag off under two sprite rows: frame 30's one, and a glow).
-    assert.ok(got.sorted, `frame ${f}: sorted`);
-    pre.publishFrame();
-  });
-  assert.ok(moved > FRAMES * 1000, `the frames were out of order (${moved} rows moved)`);
-
-  // No glow rows: the presorted frames pack with no list, to the painter's rows.
-  frames.forEach((fr0, f) => {
-    const fr = { ...fr0, type: fr0.type.map((t) => (t === 3 ? 0 : t)) };
-    pre.selectWriteBuffers();
-    const want = pack(fr, null);
-    const order = Uint32Array.from({ length: fr.n }, (_, i) => i);
-    radixSortIndicesBySortKey(order, fr.n, new Uint32Array(fr.key.buffer), new Uint32Array(fr.n), new Uint32Array(256));
-    const got = pack(fr, order);
-    assert.deepEqual(got.counts, want.counts, `no glows, frame ${f}: rows`);
-    assert.equal(got.counts[1], 0, `no glows, frame ${f}: no glow rows`);
-    for (const part of ['sprites']) {
-      const at = firstDiff(got[part], want[part]);
-      assert.equal(at, -1, `no glows, frame ${f}: ${part} differ at word ${at}`);
-    }
-    if (fr.n > 1) assert.equal(got.listed, false, `no glows, frame ${f}: packed with no slot list`);
-    assert.ok(got.sorted, `no glows, frame ${f}: sorted`);
-    pre.publishFrame();
-  });
-});
-
-// E-216: a frame whose collect made no glow rows (type 3) has nothing to split out, presorted or not. It packs without
+// E-216: a frame whose collect made no glow rows (type 3) has nothing to split out. It packs without
 // the entity list the split built and copied into the pack's memory, to the same rows as the split packs: sorted by
 // the painter over every row, and unsorted (no painter) in queue order with no list at all.
 test('E-216: a frame without glow rows packs the same rows without the glow split', async () => {

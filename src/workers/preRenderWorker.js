@@ -95,7 +95,7 @@ import {
     CASTER_WAYS, KEYED_SUN_CONTACT, KEYED_SUN_DEFER, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEETS, KEYED_SUN_SHEET_WORDS,
     KEYED_SUN_SOLID, KEYED_SUN_TABLE, KEYED_SUN_UNIFORM,
 } from '../render/gpuPackClient.js';
-import { bindPainterRadix, createWasmPainterState, painterSlotList, radixSortIndicesWasm } from '../render/painterRadixClient.js';
+import { bindPainterRadix, createWasmPainterState, painterSlotList } from '../render/painterRadixClient.js';
 import { bindShadowStamp, stampLightRangeWasm, stampScanTarget } from '../render/shadowStampClient.js';
 import { bindPreRenderCollect, writeCollectColumns, writeCollectList, writeDecorationCollect } from './preRenderCollectClient.js';
 import {
@@ -117,7 +117,6 @@ import {
     EMIT_DECLINED,
     EMIT_NO_CASTERS,
     EMIT_PERSIST_MISS,
-    EMIT_PRESORTED,
     EMIT_OTHERS_ONLY,
     EMIT_SEEN,
     EMIT_MARKS,
@@ -1379,12 +1378,6 @@ function formatAnimLabel(kind, animIdx) {
     return `${name}:${String(animIdx)}`;
 }
 
-/** E-138. col[0..n) = col[order[0..n)], through tmp. */
-function permuteF32(col, order, n, tmp) {
-    for (let k = 0; k < n; k++) tmp[k] = col[order[k]];
-    col.set(tmp.subarray(0, n));
-}
-
 
 
 /** Composite depth sort: worldY * scale + innerZ (entities, decorations, bullets) */
@@ -1913,29 +1906,8 @@ class PreRenderWorker extends AbstractWorker {
         this._visGather = null;
         this._decorationZoomAlpha = 1;
         this._emitWriteCount = 0;
-        // E-138. A frame whose emit expands its rows (Adobe Animate roots into pieces) sorts the collector before the
-        // emit (_presortCollector), so the queue comes out in painter order and the pack takes it in order. Whether
-        // this frame's queue was, the collector's count and the rows the emit wrote last frame (resetFrameCounters
-        // clears _emitWriteCount before the collect), and the sort's keys, order and column scratch (sized on the
-        // first such frame).
-        this._queuePresorted = false;
-        this._lastCollectCount = 0;
-        this._lastEmitCount = 0;
-        /** The presorted collector's glow rows (type 3): with none, the pack takes every row with no slot list. */
-        this._presortGlowRows = 0;
         /** E-216: the glow rows (type 3) this frame's collect put in the queue. */
         this._frameGlowRows = 0;
-        /**
-         * True only while the main queue's emit runs on a presorted frame: the kernel then leaves the sort keys and
-         * the shadow terms, which nothing reads that frame (custom layers emit after it and keep theirs).
-         */
-        this._emitPresorted = false;
-        this._presortKeys = EMPTY_F32;
-        this._presortKeysU32 = EMPTY_U32;
-        this._presortOrder = EMPTY_U32;
-        this._presortF32 = EMPTY_F32;
-        this._presortU8 = EMPTY_U8;
-        this._presortI32 = EMPTY_I32;
         this._emptyAdobeEntities = null;
         this._columnSnapshot = null;
         this._lightGlowAsSprite = false;
@@ -2301,12 +2273,6 @@ class PreRenderWorker extends AbstractWorker {
             // there on a frame with one, _bindCollectPoses).
             const stashIn = emitLayout !== null && emitLayout.persistRows === maxItems && emitLayout.stashXByte >= 0;
             const stash = (byte) => (stashIn ? new Float32Array(emitBuffer, byte, maxItems) : new Float32Array(maxItems));
-            // E-138: the presort's keys and order in the memory, where the painter kernel sorts them.
-            if (emitLayout !== null && emitLayout.persistRows === maxItems && emitLayout.presortKeysByte >= 0) {
-                this._presortKeys = new Float32Array(emitBuffer, emitLayout.presortKeysByte, maxItems);
-                this._presortKeysU32 = new Uint32Array(emitBuffer, emitLayout.presortKeysByte, maxItems);
-                this._presortOrder = new Uint32Array(emitBuffer, emitLayout.presortOrderByte, maxItems);
-            }
             this._renderablePx = stash(emitLayout?.stashXByte);
             this._renderablePy = stash(emitLayout?.stashYByte);
             this._renderableRotC = stash(emitLayout?.stashRotCByte);
@@ -4250,19 +4216,14 @@ class PreRenderWorker extends AbstractWorker {
 
     buildRenderQueue(deltaTime) {
         this._syncGlowLayer();
-        this._queuePresorted = false;
         if (!this.renderQueueEnabled || this._renderableCount === 0) {
             if (this.renderQueueCount) this.renderQueueCount[0] = 0;
-            this._lastCollectCount = 0;
-            this._lastEmitCount = 0;
             return;
         }
 
         const count = this._renderableCount;
         this._collectedRows = count;
         const hasOrder = this._queueHasOrder();
-        this._queuePresorted = hasOrder && this._presortCollector(count, this._entityYSort());
-        this._emitPresorted = this._queuePresorted;
         // DX-STATICSGEN (debug checks): sprite statics changed without their marks, read before the emit takes the marks.
         const checkRows = count < this.renderQueueMaxItems ? count : this.renderQueueMaxItems;
         if (this._staticsCheck) staticsBeforeEmit(SpriteRenderer, this._renderableType, this._renderableIndex, checkRows, this._entityClassNameOf);
@@ -4280,7 +4241,6 @@ class PreRenderWorker extends AbstractWorker {
             hasOrder,
             hasOrder && this._entityYSort()
         ));
-        this._emitPresorted = false;
         if (this._staticsCheck) staticsAfterEmit(SpriteRenderer, this._renderableType, this._renderableIndex, checkRows, this.globalEntityCount);
         this.renderQueueCount[0] = writeCount;
         this._emitWriteCount = writeCount;
@@ -4289,15 +4249,13 @@ class PreRenderWorker extends AbstractWorker {
         if (this._gbufOn && !this._keyedFrames && this._packGpuSpritesOn !== PACK_GPU_SPRITES_PRERENDER) {
             this._writeGbufKeys(writeCount === count ? writeCount : 0);
         }
-        this._lastCollectCount = count;
-        this._lastEmitCount = writeCount;
         this._renderableCount = 0;
     }
 
     /**
      * DX-GBUF: the main queue's key column as a keyed scene's emit writes it (E-177), for Pixi's G-buffer words: a sprite
-     * row's entity, KEY_NONE for any other row. Rows past `rows` (a frame whose Adobe roots expanded matches no row to its
-     * entity) read KEY_NONE: their sprites are lit as they always were.
+     * row's entity, KEY_NONE for any other row. Rows past `rows` (a frame whose emit wrote fewer rows than it was given,
+     * piece roots held back, matches no row to its entity) read KEY_NONE: their sprites are lit as they always were.
      */
     _writeGbufKeys(rows) {
         const keys = this.renderQueueKey;
@@ -4307,75 +4265,6 @@ class PreRenderWorker extends AbstractWorker {
         const r = rows < n ? rows : n;
         for (let i = 0; i < r; i++) keys[i] = types[i] === 0 ? entities[i] : 0xffffffff;
         if (r < n) keys.fill(0xffffffff, r, n);
-    }
-
-    /**
-     * E-138. Sort the collector by the keys the emit will write, before the emit, when last frame's emit wrote at
-     * least twice the rows it was given (Adobe Animate roots expand into their pieces): the painter would sort the
-     * queue's runs and the pack scatter its rows to their painter slots, a random write per run. A stable sort of
-     * the collector expanded in place is a stable sort of the queue (a root's pieces are consecutive under its key),
-     * so the queue comes out in that order and _packGpuSprites packs it as it is (GPU_FLAG_SORTED, no painter).
-     * Equal keys keep the collector's order, as the painter's full sort keeps the queue's (its reinsert of moved
-     * keys, which this frame skips, puts them after the unmoved ones). Only where the painter is pre-render's, no
-     * sun casters are packed (they are listed in queue order) and the queue did not fill (which rows are cut
-     * would change). The poses are in the stash then (E-98d); the collector's columns are permuted in place.
-     * @returns {boolean} whether the collector was sorted
-     */
-    _presortCollector(count, ySort) {
-        const last = this._lastCollectCount;
-        const wrote = this._lastEmitCount;
-        if (count < 2 || last <= 0 || wrote < 2 * last || wrote >= this.renderQueueMaxItems) return false;
-        if (!this.renderQueueSortKey || !this._gpuPainter || !this._allowGpuPainter()) return false;
-        // The keys and the order are regions of the render-queue memory, where the painter kernel sorts them.
-        if (this._presortOrder.length < count || this._presortOrder.buffer !== this._gpuPainter.kernel.buffer) return false;
-        if (this.shadowsEnabled && this.gpuQueueCaps && this.gpuQueueCaps.maxSun > 0) return false;
-        const px = this._collectPx;
-        if (px === this.renderQueueX || px.length < count) return false;
-        this._sortCollectorByKey(count, ySort);
-        return true;
-    }
-
-    /** E-138. The collector's rows and their poses in the stash, stably sorted by the key the emit writes for them. */
-    _sortCollectorByKey(count, ySort) {
-        // The keys and the order are regions of the render-queue memory (bound at init, _presortCollector checks),
-        // where pre-render's painter kernel sorts them; the permutation's scratch is pre-render's own.
-        if (this._presortF32.length < count) {
-            const n = this.renderQueueMaxItems;
-            this._presortF32 = new Float32Array(n);
-            this._presortU8 = new Uint8Array(n);
-            this._presortI32 = new Int32Array(n);
-        }
-        const keys = this._presortKeys;
-        const order = this._presortOrder;
-        const cY = this._renderableY;
-        const cType = this._renderableType;
-        const cIndex = this._renderableIndex;
-        // The key emitSpriteQueue writes for the row (and every piece of a root), as the queue's Float32 stores it.
-        let glows = 0;
-        for (let i = 0; i < count; i++) {
-            const type = cType[i];
-            if (type === 3) glows++;
-            keys[i] = this._orderKey(type, cIndex[i], cY[i], ySort);
-            order[i] = i;
-        }
-        this._presortGlowRows = glows;
-        radixSortIndicesWasm(this._gpuPainter, order, count, this._presortKeysU32);
-        let i = 0;
-        while (i < count && order[i] === i) i++;
-        if (i === count) return;
-        const f32 = this._presortF32;
-        for (let k = 0; k < count; k++) f32[k] = cY[order[k]];
-        cY.set(f32.subarray(0, count));
-        permuteF32(this._collectPx, order, count, f32);
-        permuteF32(this._collectPy, order, count, f32);
-        permuteF32(this._collectRotC, order, count, f32);
-        permuteF32(this._collectRotS, order, count, f32);
-        const u8 = this._presortU8;
-        for (let k = 0; k < count; k++) u8[k] = cType[order[k]];
-        cType.set(u8.subarray(0, count));
-        const i32 = this._presortI32;
-        for (let k = 0; k < count; k++) i32[k] = cIndex[order[k]];
-        cIndex.set(i32.subarray(0, count));
     }
 
     _fillEmitSource(count, maxItems, collectorY, collectorType, collectorIndex, stashX, stashY, stashRotC, stashRotS, persist, hasOrder, ySort) {
@@ -4673,7 +4562,7 @@ class PreRenderWorker extends AbstractWorker {
         const b = this._emitWasm;
         const bounds = this.frameWidth && this.frameHeight && SpriteRenderer.boundsHalfW && SpriteRenderer.boundsHalfH;
         const flags = (writeSortKey ? EMIT_SORT_KEY : 0) | (ySort ? EMIT_Y_SORT : 0)
-            | (tilesDirty ? EMIT_TILES_DIRTY : 0) | (bounds ? EMIT_BOUNDS : 0) | (this._emitPresorted ? EMIT_PRESORTED : 0)
+            | (tilesDirty ? EMIT_TILES_DIRTY : 0) | (bounds ? EMIT_BOUNDS : 0)
             | (othersOnly ? EMIT_OTHERS_ONLY : 0);
         const written = b.emitRows(b.tableByte, source.count, source.maxItems, flags,
             deltaTime / 1000, this._decorationZoomAlpha, this._zBand);
@@ -5835,16 +5724,11 @@ class PreRenderWorker extends AbstractWorker {
         }
         this._bindGpuPackWriters();
         const typeArr = this.renderQueueType;
-        // E-138: a presorted queue is in painter order already; it is packed as it is, and says so. Without glow
-        // rows there is nothing to split out either: every row in queue order, with no slot list.
-        const presorted = this._queuePresorted;
-        const presortedNoGlow = presorted && this._presortGlowRows === 0;
-        const allowSort = !presorted && !!(allowPainter && this._gpuPainter && q.sortKey);
-        // E-216: a frame without glow rows has nothing to split out whether presorted or not. Its rows go as they are,
-        // or in the painter's order over all of them, without the entity list (built, then copied into the pack's
-        // memory: 10 % of pre-render in BunnyMark at 200 000). The spec's fillAll still orders every row when the painter
-        // sorts.
-        const noGlow = presortedNoGlow || this._frameGlowRows === 0;
+        const allowSort = !!(allowPainter && this._gpuPainter && q.sortKey);
+        // E-216: a frame without glow rows has nothing to split out. Its rows go as they are, or in the painter's order
+        // over all of them, without the entity list (built, then copied into the pack's memory: 10 % of pre-render in
+        // BunnyMark at 200 000). The spec's fillAll still orders every row when the painter sorts.
+        const noGlow = this._frameGlowRows === 0;
         this._packDst = dst;
         this._packQ = q;
         this._packParticles = 0;
@@ -5863,13 +5747,13 @@ class PreRenderWorker extends AbstractWorker {
         spec.addSortMs = this.collectDetailedStats ? this._addPackSortMs : null;
         spec.glowCapacity = caps.maxGlow | 0;
         // E-444: the keyed pack writes the sprites' G-buffer words,
-        // with bands where the frame goes in the painter's order (packSpriteLayer sorts it, or the queue is presorted).
-        this._packOrdered = presorted || !!(spec.painter && spec.keysU32);
+        // with bands where the frame goes in the painter's order (packSpriteLayer sorts it).
+        this._packOrdered = !!(spec.painter && spec.keysU32);
         const packed = packSpriteLayer(spec);
         res.sprite = packed.sprite;
         res.glow = packed.glow;
         res.particle = this._packParticles | 0;
-        res.flags = packed.flags | (presorted ? GPU_FLAG_SORTED : 0)
+        res.flags = packed.flags
             | (this._packKeyedUsed ? GPU_FLAG_KEYED : 0)
             | (this._packKeyedDeclined ? GPU_FLAG_KEYED_DECLINED : 0);
         res.indices = packed.spriteIndices;
