@@ -275,7 +275,7 @@ test('E-577: WebGL\'s inner draw, the opaque programs without a discard over the
   const rowsVertex = (vert) => opaqueRowVertex(spriteIndexedVertex(vert, { poseBlock: 1024 }), true);
   const source = rowsVertex(shaders.spriteVert);
   const inner = opaqueInnerGlsl(source, shaders.spriteFrag);
-  assert.match(inner, /uniform highp usampler2D uOpRects;\nuniform sampler2D uTexture;\nuniform vec2 uResolution;\nvoid main\(\) \{/);
+  assert.match(inner, /uniform highp usampler2D uOpRects;\nuniform lowp sampler2DArray uTexture;\nuniform vec2 uResolution;\nvoid main\(\) \{/);
   assert.match(inner, /vec2 weedQ = weedRect\.xy \+ weedInset \+ aQuad \* max\(weedSize, vec2\(0\.0\)\);\n {2}vec2 content = aInstTrim\.xy \+ weedQ \* aInstTrim\.zw;/);
   assert.match(inner, /weedRect = uintBitsToFloat\(texelFetch\(uOpRects, ivec2\(tid % weedRects\.x, tid \/ weedRects\.x\), 0\)\);/);
   assert.match(inner, /vLocal = weedQ;/);

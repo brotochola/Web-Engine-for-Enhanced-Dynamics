@@ -23,13 +23,13 @@ test('E-204: every atlas colour read of the engine shaders gets the mip bias, GL
   };
   const vert = shaders.spriteVert;
   applyMipmapBias(shaders, -1);
-  assert.match(shaders.spriteFrag, /texture\(uTexture, weedUv\(\), -1\.000\)/);
+  assert.match(shaders.spriteFrag, /texture\(uTexture, weedAt\(\), -1\.000\)/);
   for (const key of ['sprite', 'shadow', 'colliderFill', 'meshUvFill']) {
-    assert.match(shaders[key], /textureSampleBias\(uTexture, uSampler, (weedUv|meshUv)\([^()]*\), -1\.000\)/, key);
+    assert.match(shaders[key], /textureSampleBias\(uTexture, uSampler, (weedUv|meshUv)\([^()]*\), weedPage\(in\.vTileInv\), -1\.000\)/, key);
     assert.doesNotMatch(shaders[key], /textureSample\(uTexture, uSampler, (weedUv|meshUv)/, key);
   }
   for (const key of ['spriteFrag', 'colliderFillFrag', 'meshUvFillFrag']) {
-    assert.doesNotMatch(shaders[key], /texture\(uTexture, weedUv\(\)\)/, key);
+    assert.doesNotMatch(shaders[key], /texture\(uTexture, weedAt\(\)\)/, key);
   }
   assert.equal(shaders.spriteVert, vert);
   assert.equal(shaders.notASource, 3);
@@ -40,5 +40,5 @@ test('E-204: a bias of 0 leaves the shaders as they are', () => {
   const before = shaders.spriteFrag;
   applyMipmapBias(shaders, 0);
   assert.equal(shaders.spriteFrag, before);
-  assert.equal(mipmapBiasSource('vec4 t = texture(uTexture, weedUv());', -0.5), 'vec4 t = texture(uTexture, weedUv(), -0.500);');
+  assert.equal(mipmapBiasSource('vec4 t = texture(uTexture, weedAt());', -0.5), 'vec4 t = texture(uTexture, weedAt(), -0.500);');
 });

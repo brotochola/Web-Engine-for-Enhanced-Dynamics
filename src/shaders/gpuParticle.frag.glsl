@@ -5,10 +5,11 @@ precision highp float;
 in vec2 vLocal;
 in vec4 vColor;
 in vec4 vAtlasUV;
-uniform sampler2D uTexture;
+flat in float vPage;
+uniform lowp sampler2DArray uTexture;
 out vec4 finalColor;
 
 void main() {
-  vec4 t = texture(uTexture, mix(vAtlasUV.xy, vAtlasUV.zw, vLocal));
+  vec4 t = texture(uTexture, vec3(mix(vAtlasUV.xy, vAtlasUV.zw, vLocal), vPage));
   finalColor = vec4(t.rgb * vColor.rgb * vColor.a, t.a * vColor.a);
 }

@@ -2,6 +2,7 @@ import { gpuStageF, gpuStageVF, pixiGroupsGpuLayout, pixiGroupsLayout } from './
 import { ANIM_CLIPS_BINDING, CASTER_WAYS_BINDING, POSES_BINDING, gbufWordFromStaticsWgsl } from '../spriteIndexed.js';
 import { MAPS_TABLE_BINDING } from '../twinTexel.js';
 import { OPAQUE_RECTS_BINDING } from '../opaquePass.js';
+import { ATLAS_VIEW } from '../atlasPages.js';
 
 /**
  * DX-SHADOW3D: the sun map's programs and the renders' solids (sunShadowMap.js sunMapWgsl / sunMapColumnsWgsl): the
@@ -41,7 +42,7 @@ export function sunShadowGpuProgram(GpuProgram, source, fragEntry, name, { maps 
     gpuLayout: [
       ...pixiGroupsGpuLayout(),
       [
-        { binding: 0, visibility: vf, texture: { sampleType: 'float', viewDimension: '2d', multisampled: false } },
+        { binding: 0, visibility: vf, texture: { sampleType: 'float', viewDimension: ATLAS_VIEW, multisampled: false } },
         { binding: 1, visibility: f, sampler: { type: 'filtering' } },
         {
           binding: 2,
@@ -106,7 +107,7 @@ export function instancedSpriteGpuProgram(GpuProgram, source, fragEntry, name, {
     gpuLayout: [
       ...pixiGroupsGpuLayout(),
       [
-        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: '2d', multisampled: false } },
+        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: ATLAS_VIEW, multisampled: false } },
         { binding: 1, visibility: f, sampler: { type: 'filtering' } },
         {
           binding: 2,
@@ -147,7 +148,7 @@ export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { inne
     gpuLayout: [
       ...pixiGroupsGpuLayout(),
       [
-        { binding: 0, visibility: inner ? vf : f, texture: { sampleType: 'float', viewDimension: '2d', multisampled: false } },
+        { binding: 0, visibility: inner ? vf : f, texture: { sampleType: 'float', viewDimension: ATLAS_VIEW, multisampled: false } },
         { binding: 1, visibility: f, sampler: { type: 'filtering' } },
         {
           binding: 2,
@@ -194,7 +195,7 @@ export function instancedSpriteIndexedGpuProgram(GpuProgram, source, fragEntry, 
     gpuLayout: [
       ...pixiGroupsGpuLayout(),
       [
-        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: '2d', multisampled: false } },
+        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: ATLAS_VIEW, multisampled: false } },
         { binding: 1, visibility: f, sampler: { type: 'filtering' } },
         {
           binding: 2,

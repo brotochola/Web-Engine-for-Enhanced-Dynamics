@@ -19,7 +19,7 @@ out vec4 vColor;
 out vec2 vLocal;
 out vec2 vWorld;
 out vec4 vAtlasUV;
-out vec2 vTileInv;
+out vec3 vTileInv; // z: the frame's page of the atlas (atlasPages.js)
 out vec2 vTileOff;
 out float vHasTex;
 
@@ -69,12 +69,15 @@ void main() {
   int lutPerRow = lutSize.x / 3;
   vec2 orig = vec2(0.0);
   vec4 atlasUV = vec4(0.0);
+  // DX-ONEPATH step 5: the frame's page of the atlas, over its trim x in the table (TEX_LUT_PAGE_STRIDE).
+  float page = 0.0;
   if (aInstTexId >= 0.0 && tid >= 0 && tid < lutPerRow * lutSize.y) {
     ivec2 lutAt = ivec2(3 * (tid % lutPerRow), tid / lutPerRow);
     vec4 t0 = texelFetch(uTexLut, lutAt, 0);
     vec4 t1 = texelFetch(uTexLut, lutAt + ivec2(1, 0), 0);
     orig = t0.xy;
     atlasUV = vec4(t0.zw, t1.xy);
+    page = floor(t1.z / 65536.0);
     vHasTex = 1.0;
   } else {
     vHasTex = 0.0;
@@ -85,8 +88,8 @@ void main() {
   vAtlasUV = atlasUV;
   vTileOff = aInstTileOff;
   if (vHasTex > 0.5 && aInstTileInv.x == 0.0 && orig.x > 0.0) {
-    vTileInv = 1.0 / orig;
+    vTileInv = vec3(1.0 / orig, page);
   } else {
-    vTileInv = aInstTileInv;
+    vTileInv = vec3(aInstTileInv, page);
   }
 }

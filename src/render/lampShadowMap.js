@@ -313,7 +313,7 @@ const lampTileGlsl = (extra) => `  // DX-SHADOW3D (F7): this row's lamp (lampSha
     vLocal = aQuad;
     vWorld = aInstXY;
     vAtlasUV = aInstUV;
-    vTileInv = aInstTileInv;
+    vTileInv = vec3(aInstTileInv, aInstPage);
     vTileOff = aInstTileOff;
     return;
   }
@@ -339,7 +339,7 @@ const LAMP_OUT_BODY_GLSL = `  vec2 tuv = lampPanoUv(land - lamp.xy, lamp.w);
   vLocal = lampQuad;
   vWorld = aInstXY;
   vAtlasUV = aInstUV;
-  vTileInv = aInstTileInv;
+  vTileInv = vec3(aInstTileInv, aInstPage);
   vTileOff = aInstTileOff;
 `;
 const LAMP_OUT_GLSL = `${LAMP_OUT_BODY_GLSL}}
@@ -497,13 +497,13 @@ export function lampMapColumnsVertex(source, cells = LAMP_MAP_COLUMNS) {
     throw new Error('WeedJS: the lamps\' shadow map columns need the sprite shadow vertex shader (aQuad, main)');
   }
   const top = head
-    .replace(quad, 'in vec4 aCell; // the cell\'s centre in the frame, t (floor 0, top 1), side\nin vec4 aBlock; // E-379: this instance\'s block of its frame (x, y) and the blocks a side (z, 0 or 1: one)\nvec2 aQuad;\nuniform sampler2D uTexture;\nuniform sampler2D uMaps;\n')
+    .replace(quad, 'in vec4 aCell; // the cell\'s centre in the frame, t (floor 0, top 1), side\nin vec4 aBlock; // E-379: this instance\'s block of its frame (x, y) and the blocks a side (z, 0 or 1: one)\nvec2 aQuad;\nuniform lowp sampler2DArray uTexture;\nuniform sampler2D uMaps;\n')
     .replace(main, `${twinGlsl()}${MAPS_TABLE_GLSL}${main}  float blocks = max(aBlock.z, 1.0);\n  aQuad = (aBlock.xy + aCell.xy) / blocks;\n`);
   return `${top}  vec2 uvc = mix(aInstUV.xy, aInstUV.zw, aQuad);
   // E-496: the cell's twin texel, through its frame's window (the maps table). N-257: only heights stand a column.
   vec4 win = twinWindow(tid);
   vec4 m = twinTexel(uvc, win);
-  float cellAlpha = texelFetch(uTexture, ivec2(uvc * vec2(textureSize(uTexture, 0))), 0).a;
+  float cellAlpha = texelFetch(uTexture, ivec3(ivec2(uvc * vec2(textureSize(uTexture, 0))), int(aInstPage)), 0).a;
   float z = twinHeights(win) ? twinZ(m) * height * abs(aInstScale.y) : 0.0;
 ${lampTileGlsl(` || lampKind >= 3 || lampKind == 1 || (lampKind == 0 && (aInstBase.x >= 0.0 || ${MAPLESS})) || !twinPresent(m) || cellAlpha < 0.5 || z < 0.5 || (uTileWorld.z > 0.5 && z <= lamp.z)`)}  vec2 content = aInstTrim.xy + aQuad * aInstTrim.zw;
   vec2 pix = aInstXY + (content - anchor * aInstSize) * aInstScale;
@@ -557,7 +557,7 @@ ${MAP_TEXEL_WGSL}
 fn mainFragLamp(in: VertexOut) -> @location(0) vec4<f32> {
   let tuv = in.vTileUvW.xy / in.vTileUvW.z;
   if (tuv.x < 0.0 || tuv.y < 0.0 || tuv.x >= 1.0 || tuv.y >= 1.0) { discard; }
-  let t = textureSampleLevel(uTexture, uSampler, mix(in.vAtlasUV.xy, in.vAtlasUV.zw, in.vLocal), 0.0);
+  let t = textureSampleLevel(uTexture, uSampler, mix(in.vAtlasUV.xy, in.vAtlasUV.zw, in.vLocal), weedPage(in.vTileInv), 0.0);
   if (t.a < 0.5) { discard; }
   // N-211: the point's place along its lamp's ray (lampRayDepth), in the texel's 8 bits as weedMapTexel scales a height.
   return weedMapTexel(${LAMP_MAP_ZMAX}.0 / (1.0 + abs(in.vLampE - in.vSunZ) / max(in.vLampE, 1e-3)), in.vSunId, in.vColor.g);
@@ -592,7 +592,7 @@ const LAMP_OUT_BODY_WGSL = `  let tuv = lampPanoUv(land - lamp.xy, lamp.w);
   out.vLocal = lampQuad;
   out.vWorld = aInstXY;
   out.vAtlasUV = aInstUV;
-  out.vTileInv = aInstTileInv;
+  out.vTileInv = vec3<f32>(aInstTileInv, aInstPage);
   out.vTileOff = aInstTileOff;
   return out;
 `;
@@ -763,7 +763,7 @@ export function lampMapColumnsWgsl(source, cells = LAMP_MAP_COLUMNS) {
   // E-496: the cell's twin texel, through its frame's window (the maps table). N-257: only heights stand a column.
   let win = twinWindow(tid);
   let m = twinTexel(uvc, win);
-  let cellAlpha = textureLoad(uTexture, vec2<i32>(uvc * vec2<f32>(textureDimensions(uTexture, 0))), 0).a;
+  let cellAlpha = textureLoad(uTexture, vec2<i32>(uvc * vec2<f32>(textureDimensions(uTexture, 0))), i32(aInstPage), 0).a;
   let z = select(0.0, twinZ(m) * height * abs(aInstScale.y), twinHeights(win));
 ${lampTileWgsl(` || lampKind >= 3 || lampKind == 1 || (lampKind == 0 && (aInstBase.x >= 0.0 || ${MAPLESS})) || !twinPresent(m) || cellAlpha < 0.5 || z < 0.5 || (uniforms.uTileWorld.z > 0.5 && z <= lamp.z)`)}  let content = aInstTrim.xy + aQuad * aInstTrim.zw;
   let pix = aInstXY + (content - anchor * aInstSize) * aInstScale;

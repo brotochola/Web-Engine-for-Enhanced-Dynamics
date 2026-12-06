@@ -1,4 +1,5 @@
 import { gpuStageF, gpuStageVF, pixiGroupsGpuLayout, pixiGroupsLayout } from './pixiMeshWgsl.js';
+import { ATLAS_VIEW } from '../atlasPages.js';
 
 /** @param {boolean} [sunShadow] the UV batch's shader, which has one more uniform group entry (DX-SUNMESH) */
 export function colliderFillGpuProgram(GpuProgram, source, name, sunShadow = false) {
@@ -17,7 +18,7 @@ export function colliderFillGpuProgram(GpuProgram, source, name, sunShadow = fal
     gpuLayout: [
       ...pixiGroupsGpuLayout(),
       [
-        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: '2d', multisampled: false } },
+        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: ATLAS_VIEW, multisampled: false } },
         { binding: 1, visibility: f, sampler: { type: 'filtering' } },
         {
           binding: 2,

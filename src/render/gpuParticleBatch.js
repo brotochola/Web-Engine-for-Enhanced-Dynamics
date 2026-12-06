@@ -35,6 +35,7 @@ import {
   State,
   UniformGroup,
 } from '../vendor/pixi.min.js';
+import { ATLAS_VIEW, whiteAtlasSource } from './atlasPages.js';
 
 import { WEBGPU_DEFAULT_STORAGE_BINDING } from './rendererBackend.js';
 import { gpuStageF, gpuStageVF, pixiGroupsGpuLayout, pixiGroupsLayout } from './webgpu/pixiMeshWgsl.js';
@@ -234,7 +235,7 @@ export function gpuParticleGpuProgram(GpuProgramClass, source, fragEntry, name, 
     gpuLayout: [
       ...pixiGroupsGpuLayout(),
       [
-        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: '2d', multisampled: false } },
+        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: ATLAS_VIEW, multisampled: false } },
         { binding: 1, visibility: f, sampler: { type: 'filtering' } },
         { binding: 2, visibility: vf, texture: lookup },
         { binding: 3, visibility: vf, buffer: { type: 'uniform' } },
@@ -598,8 +599,8 @@ export class GpuParticleLayerBatch {
   _resources(opts, textured) {
     const uGpuParticles = { value: new Float32Array(4), type: 'vec4<f32>' };
     return {
-      uTexture: opts.atlasSource,
-      uSampler: opts.atlasSource?.style,
+      uTexture: opts.atlasSource || whiteAtlasSource(),
+      uSampler: (opts.atlasSource || whiteAtlasSource()).style,
       uTexLut: opts.lutSource,
       uAnimStart: opts.animStartSource,
       uniforms: textured ? new UniformGroup({ uGpuParticles }) : { uGpuParticles },

@@ -4,11 +4,11 @@ in vec2 vLocal;
 in vec4 vColor;
 in vec2 vWorld;
 in vec4 vAtlasUV;
-in vec2 vTileInv;
+in vec3 vTileInv;
 in vec2 vTileOff;
 in float vSunZ;
 flat in float vSunId;
-uniform sampler2D uTexture;
+uniform lowp sampler2DArray uTexture;
 out vec4 finalColor;
 
 // DX-SHADOW3D: a caster point's height where its sun ray lands (sunShadowMap.js), 512.0 being SUN_MAP_ZMAX. The map keeps
@@ -19,7 +19,7 @@ out vec4 finalColor;
 // vertex (sunShadowMap.js): it runs across a card or a column as the height does, and a fragment that wrote it would turn
 // the early depth test off for the whole pass (E-374).
 void main() {
-  if (texture(uTexture, mix(vAtlasUV.xy, vAtlasUV.zw, vLocal)).a < 0.5) discard;
+  if (texture(uTexture, vec3(mix(vAtlasUV.xy, vAtlasUV.zw, vLocal), vTileInv.z)).a < 0.5) discard;
   float h = clamp(vSunZ / 512.0, 0.0, 1.0);
   // N-192: one height step at least (sunShadowMap.js SUN_MAP_MIN_Z): the light pass shades a floor point under a texel
   // above 0, and a caster's base (its height under half a step) rounded to an empty texel's 0, leaving the floor lit there.

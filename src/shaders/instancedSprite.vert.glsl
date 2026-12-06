@@ -20,7 +20,7 @@ out vec2 vLocal;
 out vec4 vColor;
 out vec2 vWorld;
 out vec4 vAtlasUV;
-out vec2 vTileInv;
+out vec3 vTileInv; // z: the frame's page of the atlas (atlasPages.js)
 out vec2 vTileOff;
 
 void main() {
@@ -31,6 +31,8 @@ void main() {
   vec2 aInstSize = vec2(0.0);
   vec4 aInstUV = vec4(0.0);
   vec4 aInstTrim = vec4(0.0);
+  // DX-ONEPATH step 5: the frame's page of the atlas (its layer), over its trim x in the table (TEX_LUT_PAGE_STRIDE).
+  float aInstPage = 0.0;
   if (tid >= 0 && tid < lutPerRow * lutSize.y) {
     ivec2 lutAt = ivec2(3 * (tid % lutPerRow), tid / lutPerRow);
     vec4 t0 = texelFetch(uTexLut, lutAt, 0);
@@ -38,7 +40,8 @@ void main() {
     vec4 t2 = texelFetch(uTexLut, lutAt + ivec2(2, 0), 0);
     aInstSize = t0.xy;
     aInstUV = vec4(t0.zw, t1.xy);
-    aInstTrim = vec4(t1.zw, t2.xy);
+    aInstPage = floor(t1.z / 65536.0);
+    aInstTrim = vec4(t1.z - aInstPage * 65536.0, t1.w, t2.xy);
   }
 
   uint tintBits = floatBitsToUint(aInstTintBits);
@@ -80,6 +83,6 @@ void main() {
   vColor = vec4(rgb, instA * uColor.a * weedAddSign);
   vWorld = uTileWorld.w > 0.5 ? world * uTileWorld.z + uTileWorld.xy : world;
   vAtlasUV = aInstUV;
-  vTileInv = aInstTileInv;
+  vTileInv = vec3(aInstTileInv, aInstPage);
   vTileOff = aInstTileOff;
 }

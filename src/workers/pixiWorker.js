@@ -44,6 +44,7 @@ import {
 import { Layer } from '../core/layer.js';
 import { meshLookFullscreenUvs } from '../render/meshLookUv.js';
 import { applyMipmapBias } from '../render/mipmapBias.js';
+import { registerAtlasPagesUpload } from '../render/atlasPages.js';
 import { applyPixelSnap } from '../render/pixelSnap.js';
 import { gbufWanted, writeGbufWords } from '../render/gbufWord.js';
 import { unshadedQuadPositions } from '../render/unshadedComposite.js';
@@ -3804,6 +3805,8 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     }
     if (!this._useWebGpu && this._glContextLost()) throw new Error('WeedJS: the WebGL context was lost while Pixi started');
     this.pixiApp = app;
+    // DX-ONEPATH step 5: the atlas's pages go up through an upload method of our own (atlasPages.js).
+    registerAtlasPagesUpload(app.renderer);
     // E-475: every WebGL program made from here to the end of initialize is linked ahead, all together. E-494: not Pixi's
     // own, made inside its init (its default mesh's, its back buffer's): the engine draws with none of them.
     if (!this._useWebGpu) PIXI.GlProgram.weedMade = this._madePrograms;

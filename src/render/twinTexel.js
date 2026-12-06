@@ -139,7 +139,8 @@ vec3 twinStoredNormal(vec4 m, ivec2 c) {
 
 /**
  * The twin texel's helpers in GLSL 300 for a format (E-497; the current one by default) and the marks (MAPS_MARKS_GLSL),
- * after the program's `uniform sampler2D uTexture;` (the atlas) and `uniform sampler2D uMaps;` (the twin page).
+ * after the program's `uniform lowp sampler2DArray uTexture;` (the atlas, a page's size: textureSize's xy) and
+ * `uniform sampler2D uMaps;` (the twin page).
  * @param {string} [format]
  */
 export function twinGlsl(format = currentFormat) {
