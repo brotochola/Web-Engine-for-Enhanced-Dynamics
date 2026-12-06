@@ -12,7 +12,7 @@
 //   steps         two a texel: the step's first layer, its layer count (steps that reuse a frame share its layers)
 //   LUT           eight u16 a texel: the step within its clip that each q-long slot shows
 //   side rows     two texels a GENERAL layer: [A00, A01, A10, A11], [Px, Py, alpha, 0] (f32 bits)
-//   layers        one texel each: [0] texture id | alpha u8 << 16 | form << 24 | PIECE_LAYER_GENERAL
+//   layers        one texel each: [0] texture id (20 bits) | alpha u8 << 20 | form << 28 | PIECE_LAYER_GENERAL
 //                   [1] compact: Px | Py << 16, i16 in 1/16 px; GENERAL: its side row's texel
 //                   [2], [3] the layer's anchor as f32 bits (the pivot in its frame is anchor * the frame's size)
 //
@@ -30,8 +30,10 @@ import { CLIP_TIMING_WORDS, CLIP_UNIFORM } from '../core/animationClips.js';
 export const PIECE_CLIP_TEXELS = 3;
 /** A layer texel's word 0: the layer has a side row. */
 export const PIECE_LAYER_GENERAL = 0x80000000;
-export const PIECE_LAYER_ALPHA_SHIFT = 16;
-export const PIECE_LAYER_FORM_SHIFT = 24;
+/** A layer texel's word 0: its global frame id, 20 bits (frameIds.js ATLAS_FRAME_IDS_MAX stays under it). */
+export const PIECE_LAYER_TEXTURE = 0xfffff;
+export const PIECE_LAYER_ALPHA_SHIFT = 20;
+export const PIECE_LAYER_FORM_SHIFT = 28;
 /** A compact layer's position: i16 in 1/16 px. */
 export const PIECE_POSITION_SCALE = 16;
 
@@ -207,7 +209,7 @@ export function writePieceSections(data, at, plan) {
     for (let p = 0; p < layers.length; p++) {
       const layer = layers[p];
       const word = (block.layerTexel + p) * TEXEL_WORDS;
-      const texture = asset.pieceTextureId[p] & 0xffff;
+      const texture = asset.pieceTextureId[p] & PIECE_LAYER_TEXTURE;
       if (layer.compact) {
         data[word] = texture | (layer.alpha8 << PIECE_LAYER_ALPHA_SHIFT) | (layer.form << PIECE_LAYER_FORM_SHIFT);
         data[word + 1] = ((layer.x * PIECE_POSITION_SCALE) & 0xffff) | ((layer.y * PIECE_POSITION_SCALE) << 16);

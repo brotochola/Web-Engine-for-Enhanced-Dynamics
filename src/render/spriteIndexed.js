@@ -9,6 +9,7 @@ import {
   GPU_INDEXED_STATIC_FLOATS, GPU_INDEXED_TEX_ROW, PIECE_CAST_LAYER0,
 } from './gpuQueueLayout.js';
 import { replaceOnce } from './shaderEdit.js';
+import { PIECE_LAYER_ALPHA_SHIFT, PIECE_LAYER_FORM_SHIFT, PIECE_LAYER_TEXTURE } from './pieceClipTable.js';
 import { CASTER_WAYS_TEX_ROW, CASTER_WAYS_TEX_SHIFT } from './casterWays.js';
 
 /** Statics rows a texture row holds, and its log2: three RGBA32UI texels a statics row, a texture 3 072 texels wide. */
@@ -206,12 +207,12 @@ const PIECE_READ_GLSL =
   '    wpP = wpSide.xy;\n' +
   '    wpAlpha = wpSide.z;\n' +
   '  } else {\n' +
-  '    uint wpForm = (wpLayer.x >> 24u) & 7u;\n' +
+  `    uint wpForm = (wpLayer.x >> ${PIECE_LAYER_FORM_SHIFT}u) & 7u;\n` +
   '    float wpC0 = (wpForm & 2u) != 0u ? -1.0 : 1.0;\n' +
   '    float wpC1 = (wpForm & 4u) != 0u ? -1.0 : 1.0;\n' +
   '    wpA = (wpForm & 1u) != 0u ? vec4(0.0, wpC1, wpC0, 0.0) : vec4(wpC0, 0.0, 0.0, wpC1);\n' +
   '    wpP = vec2(float(int(wpLayer.y << 16u) >> 16), float(int(wpLayer.y) >> 16)) * 0.0625;\n' +
-  '    wpAlpha = float((wpLayer.x >> 16u) & 0xffu) / 255.0;\n' +
+  `    wpAlpha = float((wpLayer.x >> ${PIECE_LAYER_ALPHA_SHIFT}u) & 0xffu) / 255.0;\n` +
   '  }\n' +
   '  vec2 wpS = uintBitsToFloat(s0.xy);\n' +
   '  vec4 wpBox = uintBitsToFloat(weedClipTexel(wpAt + 2u));\n' +
@@ -228,7 +229,7 @@ const PIECE_READ_GLSL =
   '  weedPieceRot = wpCs;\n' +
   '  weedPieceScale = vec2(wpSx, wpCs.x * wpM11 - wpCs.y * wpM01);\n' +
   '  weedPieceAnchor = uintBitsToFloat(wpLayer.zw);\n' +
-  '  weedPieceTex = float(wpLayer.x & 0xffffu);\n' +
+  `  weedPieceTex = float(wpLayer.x & ${PIECE_LAYER_TEXTURE}u);\n` +
   '  weedPieceA8 = min(uint(float(s1.y >> 24u) * wpAlpha + 0.5), 255u);\n' +
   '  return true;\n' +
   '}\n';
@@ -366,12 +367,12 @@ const PIECE_READ_WGSL =
   '    wpP = wpSide.xy;\n' +
   '    wpAlpha = wpSide.z;\n' +
   '  } else {\n' +
-  '    let wpForm = (wpLayer.x >> 24u) & 7u;\n' +
+  `    let wpForm = (wpLayer.x >> ${PIECE_LAYER_FORM_SHIFT}u) & 7u;\n` +
   '    let wpC0 = select(1.0, -1.0, (wpForm & 2u) != 0u);\n' +
   '    let wpC1 = select(1.0, -1.0, (wpForm & 4u) != 0u);\n' +
   '    wpA = select(vec4<f32>(wpC0, 0.0, 0.0, wpC1), vec4<f32>(0.0, wpC1, wpC0, 0.0), (wpForm & 1u) != 0u);\n' +
   '    wpP = vec2<f32>(f32(bitcast<i32>(wpLayer.y << 16u) >> 16u), f32(bitcast<i32>(wpLayer.y) >> 16u)) * 0.0625;\n' +
-  '    wpAlpha = f32((wpLayer.x >> 16u) & 0xffu) / 255.0;\n' +
+  `    wpAlpha = f32((wpLayer.x >> ${PIECE_LAYER_ALPHA_SHIFT}u) & 0xffu) / 255.0;\n` +
   '  }\n' +
   '  let wpS = bitcast<vec2<f32>>(s0.xy);\n' +
   '  let wpBox = bitcast<vec4<f32>>(uAnimClips[wpAt + 2u]);\n' +
@@ -389,7 +390,7 @@ const PIECE_READ_WGSL =
   '  wp.rot = wpCs;\n' +
   '  wp.scale = vec2<f32>(wpSx, wpCs.x * wpM11 - wpCs.y * wpM01);\n' +
   '  wp.anchor = bitcast<vec2<f32>>(wpLayer.zw);\n' +
-  '  wp.tex = f32(wpLayer.x & 0xffffu);\n' +
+  `  wp.tex = f32(wpLayer.x & ${PIECE_LAYER_TEXTURE}u);\n` +
   '  wp.a8 = min(u32(f32(s1.y >> 24u) * wpAlpha + 0.5), 255u);\n' +
   '  return wp;\n' +
   '}\n';
