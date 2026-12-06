@@ -26,7 +26,8 @@ struct LocalUniforms {
 
 /**
  * A sprite pixel's atlas UV (GLSL 300, from the varyings): its place in the frame, or a tiled place, world-anchored
- * where vTileInv is positive and local where it is negative.
+ * where vTileInv is positive and local where it is negative. DX-ONEPATH step 5: weedAt, the atlas read's coordinate:
+ * that UV on the frame's page (vTileInv.z, atlasPages.js).
  */
 export const WEED_UV_GLSL = `vec2 weedUv() {
   vec2 t = vLocal;
@@ -35,16 +36,22 @@ export const WEED_UV_GLSL = `vec2 weedUv() {
   if (vTileInv.y > 0.0) t.y = fract(vWorld.y * vTileInv.y + vTileOff.y);
   else if (vTileInv.y < 0.0) t.y = fract(vLocal.y * (-vTileInv.y) + vTileOff.y);
   return mix(vAtlasUV.xy, vAtlasUV.zw, t);
+}
+vec3 weedAt() {
+  return vec3(weedUv(), vTileInv.z);
 }`;
 
-/** WEED_UV_GLSL's WGSL twin, the varyings passed in. */
-export const WEED_UV_WGSL = `fn weedUv(vLocal: vec2<f32>, vWorld: vec2<f32>, vAtlasUV: vec4<f32>, vTileInv: vec2<f32>, vTileOff: vec2<f32>) -> vec2<f32> {
+/** WEED_UV_GLSL's WGSL twin, the varyings passed in; weedPage, the frame's page (the atlas read's array index). */
+export const WEED_UV_WGSL = `fn weedUv(vLocal: vec2<f32>, vWorld: vec2<f32>, vAtlasUV: vec4<f32>, vTileInv: vec3<f32>, vTileOff: vec2<f32>) -> vec2<f32> {
   var t = vLocal;
   if (vTileInv.x > 0.0) { t.x = fract(vWorld.x * vTileInv.x + vTileOff.x); }
   else if (vTileInv.x < 0.0) { t.x = fract(vLocal.x * (-vTileInv.x) + vTileOff.x); }
   if (vTileInv.y > 0.0) { t.y = fract(vWorld.y * vTileInv.y + vTileOff.y); }
   else if (vTileInv.y < 0.0) { t.y = fract(vLocal.y * (-vTileInv.y) + vTileOff.y); }
   return mix(vAtlasUV.xy, vAtlasUV.zw, t);
+}
+fn weedPage(vTileInv: vec3<f32>) -> i32 {
+  return i32(vTileInv.z + 0.5);
 }`;
 
 /** The chunks a shader file can include, by the name its include line gives. */

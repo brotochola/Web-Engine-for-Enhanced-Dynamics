@@ -96,15 +96,14 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * - queueA, queueB: the render queue's two buffers (renderQueueLayout.js), odd and even frames;
  * - gpuA, gpuB: the GPU queue's two buffers (gpuQueueLayout.js), packed by pre-render, uploaded by Pixi;
  * - packIndices: the pack's index scratch, for index lists kept outside this memory (u32);
- * - packInverse: the scatter pack's inverse of the index list, one u32 per queue row (W9b);
  * - packTables: one column table per queue the pack reads (u32 byte offsets, gpuPackClient.js);
- * - packResults: the kernel's particle count (u32).
+ * - packResults: the kernel's particle count (u32), then the opaque rows' cover and the G-buffer words' block.
  * With `emit` (E-112, the emit kernel `preRenderEmit.wasm`), what pre-render's emit reads and writes:
  * - spriteRenderer, shadowCaster, decorations: those components' blocks (Component.initializeArrays at
  *   the region's byte, in every worker and on the main thread); 0 bytes when the scene has none;
  * - emitFrame: pre-render's animation frame (u16) per entity (DX-GPUANIM: taken from the sprite's clock,
  *   src/util/animationClock.js);
- * - emitLastTexture: the texture each entity last drew (u16), pre-render writes it, Pixi reads it;
+ * - emitLastTexture: the texture each entity last drew (u32), pre-render writes it, Pixi reads it;
  * - emitCollectorType, emitCollectorIndex, emitCollectorY: the main collector's rows (u8, i32, f32);
  * - emitProxy, emitFrameCount, emitFrameStart, emitFrameWidth, emitFrameHeight: the texture metadata as
  *   flat tables, written when it arrives (i32 per sheet and state, i32 and u16 per animation and frame);
@@ -118,8 +117,9 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  * - emitStashX, emitStashY, emitStashRotC, emitStashRotS: the collector's pose stash (f32 per row), where the
  *   collect writes the poses when a frame has Adobe roots (the queue's own columns otherwise, E-98d);
  * - emitAdobeAssets: the Adobe assets' tables, a directory of EMIT_ADOBE_MAX_ASSETS records
- *   (EMIT_ADOBE_ASSET_BYTES each, preRenderEmitClient.js writes them) and the clip, frame and piece arrays
- *   after it (`emit.adobe.tableBytes`, sized from the compiled assets: emitAdobeTablesBytes); an asset that does not fit is not drawn (one error).
+ *   (EMIT_ADOBE_ASSET_BYTES each, preRenderEmitClient.js writes them) and the clip arrays after it
+ *   (`emit.adobe.tableBytes`, sized from the compiled assets: emitAdobeTablesBytes); an asset that does not fit is not
+ *   drawn (one error).
  * With `stamp` (E-114, the shadow stamp `shadowStamp.wasm`, which reads the sun rows and writes the stamp
  * rows where the GPU queues hold them), its scratch: the candidates, their distances, order and the kept
  * list (one entry per sun caster each), the stamp grid's counts, starts and items, the nearest lights per
@@ -157,9 +157,8 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
     { name: 'gpuA', owner: 'pre-render packs; Pixi uploads', bytes: gpuQueueBytes },
     { name: 'gpuB', owner: 'pre-render packs; Pixi uploads', bytes: gpuQueueBytes },
     { name: 'packIndices', owner: 'pre-render', bytes: n * 4 },
-    { name: 'packInverse', owner: 'pre-render', bytes: n * 4 },
     { name: 'packTables', owner: 'pre-render', bytes: tableBytes },
-    // The pack's results, then (16 bytes in) the slow path's parameters: 16 doubles (gpuPackClient.js).
+    // The pack's results, then (16 bytes in) 16 doubles: the opaque rows' cover, the G-buffer words' block (gpuPackClient.js).
     { name: 'packResults', owner: 'pre-render', bytes: 144 },
   ];
   if (emit) {
@@ -179,24 +178,16 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'liquidFunRender', owner: 'physics writes; pre-render reads (liquidFunRender.js)', bytes: emit.liquidFun ? emit.liquidFun.renderBytes | 0 : 0 },
       { name: 'emitLfPrev', owner: 'pre-render', bytes: emit.liquidFun ? (emit.liquidFun.maxCount | 0) * 8 : 0 },
       { name: 'emitFrame', owner: 'pre-render', bytes: e * 2 },
-      { name: 'emitLastTexture', owner: 'pre-render writes; Pixi reads', bytes: e * 2 },
+      { name: 'emitLastTexture', owner: 'pre-render writes; Pixi reads', bytes: e * 4 },
       { name: 'emitCollectorType', owner: 'pre-render', bytes: n },
       { name: 'emitCollectorIndex', owner: 'pre-render', bytes: n * 4 },
       { name: 'emitCollectorY', owner: 'pre-render', bytes: n * 4 },
-      { name: 'emitProxy', owner: 'pre-render', bytes: EMIT_PROXY_SHEETS * EMIT_PROXY_STATES * 4 },
-      { name: 'emitFrameCount', owner: 'pre-render', bytes: EMIT_MAX_ANIMATIONS * 4 },
-      { name: 'emitFrameStart', owner: 'pre-render', bytes: EMIT_MAX_ANIMATIONS * 4 },
-      { name: 'emitFrameWidth', owner: 'pre-render', bytes: EMIT_MAX_FRAMES * 2 },
-      { name: 'emitFrameHeight', owner: 'pre-render', bytes: EMIT_MAX_FRAMES * 2 },
       { name: 'emitWarns', owner: 'pre-render', bytes: n * 8 },
       { name: 'emitForeign', owner: 'pre-render', bytes: n * 8 },
       { name: 'emitResults', owner: 'pre-render', bytes: 32 },
       { name: 'emitTable', owner: 'pre-render', bytes: EMIT_TABLE_SLOTS * 4 },
       // The emit's doubles (preRenderEmit.c E_PARAMS): the zenithal particles' height terms.
       { name: 'emitParams', owner: 'pre-render', bytes: EMIT_PARAM_DOUBLES * 8 },
-      // E-138: the presort's keys (f32) and order (u32), which pre-render's painter kernel sorts.
-      { name: 'emitPresortKeys', owner: 'pre-render', bytes: n * 4 },
-      { name: 'emitPresortOrder', owner: 'pre-render', bytes: n * 4 },
       { name: 'emitPersistType', owner: 'pre-render', bytes: 2 * n },
       { name: 'emitPersistEntity', owner: 'pre-render', bytes: 2 * n * 4 },
       { name: 'emitPersistFrame', owner: 'pre-render', bytes: 2 * n * 2 },
@@ -470,11 +461,58 @@ export const STAMP_SCAN_BOUNDS_DOUBLES = 6;
 /** Room for the stamp kernel's column table (shadowStampClient.js STAMP_SLOTS). */
 export const STAMP_TABLE_SLOTS = 35;
 
-/** The emit's texture tables (E-112): spritesheetId and animationState are u8, texture ids u16. */
-export const EMIT_PROXY_SHEETS = 256;
-export const EMIT_PROXY_STATES = 256;
-export const EMIT_MAX_ANIMATIONS = 65536;
-export const EMIT_MAX_FRAMES = 65536;
+/**
+ * The states a sheet's entry of the texture metadata spans (proxyToGlobalAnim[sheet]): its largest state + 1 (holes read
+ * as no animation), 0 for none.
+ * @param {Record<string, number>|undefined} states
+ */
+export function sheetStateSpan(states) {
+  let span = 0;
+  for (const key of Object.keys(states || {})) {
+    const state = Number(key);
+    if (Number.isInteger(state) && state >= span) span = state + 1;
+  }
+  return span;
+}
+
+/**
+ * DX-ONEPATH decision 2 (the owner's of 2026-12-06): the emit's texture tables (E-112), one region sized from the scene's
+ * texture metadata (Scene.buildTextureMetadata), no cap: each sheet id's span of the sheet map (two u32: its first entry and
+ * its states), the sheet map (the global animation of each (sheet, state): proxyToGlobalAnim[sheet][state], -1 for none),
+ * each global animation's frame count and first frame (i32), each frame's width and height (u16). SpriteRenderer's
+ * spritesheetId and animationState name a (sheet, state) pair; preRenderEmit.c global_anim reads it through the span.
+ * Byte offsets from the region's start, each part on 4 bytes.
+ * @param {{ proxyToGlobalAnim?: Record<string, Record<string, number>>, animationFrameStart?: ArrayLike<number>,
+ *   frameWidth?: ArrayLike<number>, frameHeight?: ArrayLike<number> } | null} meta
+ * @returns {{ sheets: number, entries: number, animations: number, frames: number, spanByte: number, mapByte: number,
+ *   frameCountByte: number, frameStartByte: number, frameWidthByte: number, frameHeightByte: number, bytes: number }}
+ */
+export function emitTextureTablesLayout(meta) {
+  let sheets = 0;
+  let entries = 0;
+  for (const [key, states] of Object.entries(meta?.proxyToGlobalAnim || {})) {
+    const sheet = Number(key);
+    if (!Number.isInteger(sheet) || sheet < 0) continue;
+    if (sheet >= sheets) sheets = sheet + 1;
+    entries += sheetStateSpan(states);
+  }
+  const animations = meta?.animationFrameStart ? meta.animationFrameStart.length : 0;
+  const width = meta?.frameWidth;
+  const height = meta?.frameHeight;
+  const frames = width && height ? Math.min(width.length, height.length) : 0;
+  const frameBytes = (frames * 2 + 3) & ~3;
+  const spanByte = 0;
+  const mapByte = spanByte + sheets * 8;
+  const frameCountByte = mapByte + entries * 4;
+  const frameStartByte = frameCountByte + animations * 4;
+  const frameWidthByte = frameStartByte + animations * 4;
+  const frameHeightByte = frameWidthByte + frameBytes;
+  return {
+    sheets, entries, animations, frames, spanByte, mapByte, frameCountByte, frameStartByte, frameWidthByte, frameHeightByte,
+    bytes: frameHeightByte + frameBytes,
+  };
+}
+
 /** Room for the emit kernel's column table (preRenderEmitClient.js EMIT_SLOTS). */
 export const EMIT_TABLE_SLOTS = 256;
 /** The emit's doubles block (preRenderEmit.c E_PARAMS). */
@@ -483,7 +521,7 @@ export const EMIT_PARAM_DOUBLES = 8;
 export const CUSTOM_COLLECTOR_ROW_BYTES = 25;
 /** W27: the Adobe assets the emit kernel's directory holds (asset ids 0 … 255), and the bytes of a record. */
 export const EMIT_ADOBE_MAX_ASSETS = 256;
-export const EMIT_ADOBE_ASSET_BYTES = 176;
+export const EMIT_ADOBE_ASSET_BYTES = 48;
 /** E-177: the bytes of a keyed frame's update (gpuPack.c KEYED_ROW_WORDS u32). */
 export const PIXI_KEYED_ROW_BYTES = 64;
 
@@ -523,19 +561,20 @@ export const PIXI_KEYED_HELD_BYTES = 48;
 // two before the one in that buffer when the buffer holds exactly what it held then (its rows, their order, poses, keys
 // and the other words Pixi's keyed pack reads: pre-render's collect and persist walk compare each word they write), else
 // 0; Pixi keeps its keyed frame (no pack, no pose diff) when it knows that frame's content is the one its GPU holds.
-// DX-ONEPATH step 1(c): FORM, how Pixi's keyed batch draws its frames (PIXI_KEYED_FORM: by queue row, or by pose stream;
-// 0 before it is made), which pre-render packs them in where it runs the keyed pack (preRender.packGpuSprites
-// 'preRender'). A batch made stores it and DRAWN 0 (its statics are new). DX-ONEPATH step 2: LAYER_ROOTS0 /
+// DX-ONEPATH step 1(c): FORM, PIXI_KEYED_FORM.ROWS once Pixi's keyed batch is made (it draws its frames by queue row,
+// E-201; 0 before), which pre-render's piece roots wait for. A batch made stores it and DRAWN 0 (its statics are new). DX-ONEPATH step 2: LAYER_ROOTS0 /
 // LAYER_ROOTS1, the piece instances of the custom layers' queues in that buffer (0: none, their pieces columns stale),
-// which Pixi's layer batches expand.
+// which Pixi's layer batches expand. DX-ONEPATH item 4: WAYS_DRAWN, the frame number of the last caster ways' updates
+// Pixi's ways table took (a GPU queue buffer's sunWaysFrame; 0: none, or its table is new); pre-render's keyed caster
+// scan lists every record that moved after it (gpuPack.c caster_way_mark), so a buffer Pixi skips loses no change.
 export const PIXI_KEYED_HEADER = Object.freeze({
   LIVE: 0, DRAWN: 1, SINCE0: 2, SINCE1: 3, PIECES: 4, ROOTS0: 5, ROOTS1: 6, SAME0: 7, SAME1: 8, FORM: 9, LAYER_ROOTS0: 10,
-  LAYER_ROOTS1: 11,
+  LAYER_ROOTS1: 11, WAYS_DRAWN: 12,
 });
 /** The header's words, the view each worker takes of its line. */
-export const PIXI_KEYED_HEADER_WORDS = 12;
-/** DX-ONEPATH step 1(c): the keyed header's FORM: Pixi's keyed frames drawn by queue row (E-201), or by their pose stream. */
-export const PIXI_KEYED_FORM = Object.freeze({ ROWS: 1, POSES: 2 });
+export const PIXI_KEYED_HEADER_WORDS = 13;
+/** DX-ONEPATH step 1(c): the keyed header's FORM: Pixi's keyed batch made, its frames drawn by queue row (E-201). */
+export const PIXI_KEYED_FORM = Object.freeze({ ROWS: 1 });
 
 /**
  * The navigation memory (W14 `navFlowfield.wasm`, created by navigationMemory.js). NavGrid reads its

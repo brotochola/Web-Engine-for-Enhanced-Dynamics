@@ -41,7 +41,6 @@ test('vertex shader uses aInstRotCS without cos/sin of angle', () => {
   assert.match(src, /INSTANCED_SPRITE_FLOATS = 15/);
   assert.doesNotMatch(src, /aInstAlphaCut/);
   assert.doesNotMatch(wgsl, /aInstAlphaCut/);
-  assert.match(src, /_finishUpload\(out, this\._strideBytes\)/);
   assert.match(wgsl, /aInstTileInv/);
   assert.match(wgsl, /aInstTileOff/);
   assert.match(wgsl, /fract\(vWorld\.x \* vTileInv\.x \+ vTileOff\.x\)/);

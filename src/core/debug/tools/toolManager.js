@@ -27,8 +27,8 @@ import { BigAtlasInspector } from '../../bigAtlasInspector.js';
 import { frameMapsImage } from '../../atlasMapsView.js';
 
 /**
- * DBG-6: the atlas frame sprite `i` draws now: a texture is its own frame; a sheet's is its animation's current frame.
- * Null when the registry does not know it.
+ * DBG-6: the atlas frame sprite `i` draws now: a texture is its own frame; a sheet's is its animation's frame on screen
+ * (getAnimationFrame: the clock's, as the renderer picks it). Null when the registry does not know it.
  */
 function spriteFrameName(i, json) {
   const sheet = SpriteSheetRegistry.getSpritesheetName(SpriteRenderer.spritesheetId[i]);
@@ -36,7 +36,9 @@ function spriteFrameName(i, json) {
   if (json.frames[sheet]) return sheet;
   const anim = SpriteSheetRegistry.getAnimationName(sheet, SpriteRenderer.animationState[i]);
   if (anim === undefined) return null;
-  return SpriteSheetRegistry.getFrameName(sheet, anim, SpriteRenderer.animationFrame[i]);
+  const frame = SpriteRenderer.getAnimationFrame(i);
+  if (frame < 0) return null;
+  return SpriteSheetRegistry.getFrameName(sheet, anim, frame);
 }
 
 const PICK_CAP = 64;
@@ -539,7 +541,9 @@ export class ToolManager {
     if (!rect) return;
     button.disabled = true;
     button.textContent = 'reading the atlas...';
-    const [atlas, page] = await Promise.all([BigAtlasInspector.atlasCanvas(scene), BigAtlasInspector.mapsPage(scene)]);
+    const [atlasPages, page] = await Promise.all([BigAtlasInspector.atlasCanvas(scene), BigAtlasInspector.mapsPage(scene)]);
+    // DX-ONEPATH step 5: the frame's page of the atlas.
+    const atlas = atlasPages?.[json.frames[frameName].page | 0] ?? null;
     button.remove();
     const row = elem('div', '');
     row.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end';

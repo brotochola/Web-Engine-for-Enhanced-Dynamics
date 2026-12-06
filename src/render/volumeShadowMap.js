@@ -25,6 +25,7 @@ import {
   LAMP_MAP_MAX_STRETCH, LAMP_MAP_ZMAX, LAMP_PANO_GLSL, LAMP_PANO_INNER, LAMP_PANO_WGSL, lampClipZGlsl, lampClipZWgsl,
 } from './lampShadowMap.js';
 import { gpuStageF, gpuStageVF, pixiGroupsGpuLayout, pixiGroupsLayout } from './webgpu/pixiMeshWgsl.js';
+import { ATLAS_VIEW } from './atlasPages.js';
 import { hasOnce } from './shaderEdit.js';
 import { PIXI_GROUPS_WGSL } from './shaderChunks.js';
 
@@ -409,7 +410,7 @@ export function volumeMapGpuProgram(GpuProgram, source, fragEntry, name, { lampT
     gpuLayout: [
       ...pixiGroupsGpuLayout(),
       [
-        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: '2d', multisampled: false } },
+        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: ATLAS_VIEW, multisampled: false } },
         { binding: 1, visibility: f, sampler: { type: 'filtering' } },
         { binding: 2, visibility: vf, texture: { ...data } },
         { binding: 3, visibility: vf, texture: { ...data } },

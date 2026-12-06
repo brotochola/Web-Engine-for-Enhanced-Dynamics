@@ -60,7 +60,7 @@ async function setup(seed) {
   const f32 = () => alloc(Float32Array, N);
   const q = {
     count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
-    tint: alloc(Uint32Array, N), textureId: alloc(Uint16Array, N), anchorX: f32(), anchorY: f32(),
+    tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMode: alloc(Uint8Array, N),
     tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
     shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, N), key: alloc(Uint32Array, N),
@@ -109,7 +109,7 @@ async function setup(seed) {
   const particlesByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
   // A statics helper that keeps nothing but the last scatter's updates: this test reads the words alone (E-455 step 3:
   // a keyed frame without bands carries them in its slots' statics updates).
   const scattered = { updates: new Uint32Array(0) };
@@ -180,10 +180,9 @@ test('a keyed batch handed the G-buffer columns commits its pack\'s words, write
     space: BATCH_SPACE.WORLD, type: s.q.type, indices: order, indexCount: N, depthDenom: N, includeType: -1,
     excludeType0: -1, excludeType1: -1,
   };
-  for (const [form, extra] of [['by pose', { gbuf: true }], ['by queue row', { gbuf: true, posesByRow: true }]]) {
+  for (const [form, extra] of [['by queue row', { gbuf: true }]]) {
     const batch = s.make(extra);
     assert.equal(batch.keyed, true, `${form}: keyed`);
-    assert.equal(batch.posesByRow, form === 'by queue row');
     assert.equal(batch.packedGbuf.length, N * GPU_GBUF_FLOATS, `${form}: room for every instance's words`);
     assert.equal(batch.packedGbuf.buffer, s.pack.buffer, `${form}: in the render-queue memory`);
     // Not handed the columns: drawn keyed, the words left to the caller.
@@ -255,7 +254,7 @@ test('a keyed batch sends unchanged words to each ring slot once, and changed on
   };
   const row = order.find((r) => s.q.key[r] !== KEY_NONE && (s.q.key[r] & 0x3fffffff) < ENTITIES);
   const entity = s.q.key[row] & 0x3fffffff;
-  for (const [form, extra] of [['by pose', { gbuf: true }], ['by queue row', { gbuf: true, posesByRow: true }]]) {
+  for (const [form, extra] of [['by queue row', { gbuf: true }]]) {
     const batch = s.make(extra);
     const sent = [0, 0];
     batch._gbufBuffers.forEach((b, r) => {

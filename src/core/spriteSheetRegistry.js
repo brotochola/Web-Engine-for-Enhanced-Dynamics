@@ -5,7 +5,7 @@
 import { resolveHeightScaleY } from '../util/cameraView.js';
 import { drawBuiltinTextures } from './atlas/atlasBuiltins.js';
 import { debugWorkerLog } from '../util/debugLog.js';
-import { assertAtlasFrameIds } from './atlas/frameIds.js';
+import { COLUMN_ANIMATION_INDEX_MAX, assertAtlasFrameIds } from './atlas/frameIds.js';
 import { MaxRectsPacker } from './atlas/maxRectsPacker.js';
 import {
   buildBigAtlas, getTrimBoundsInPixels, loadImage, loadSpritesheet, markFrameTexels, orderAtlasByDeclaration, paintMapsPage,
@@ -29,45 +29,57 @@ export { orderAtlasByDeclaration };
  * 4. Game loop: Use numeric indices (no registry access)
  */
 /**
- * bigAtlas's animations in sheets of 256 (VISUAL_EDITOR_PLAN.md ED-74): a static sprite is its bigAtlas animation in
- * SpriteRenderer's spritesheetId and animationState, and both are bytes, as are the pre-render emit's [sheet][state]
- * texture tables (wasm/preRenderEmit.c). An index past 255 drew another sprite (littleCity's houses go to 1,067). Each
- * further 256 of bigAtlas's animations is a proxy sheet of its own, bigAtlas@1, bigAtlas@2, …, mapping its local
- * index to the global one, so setSprite stores that sheet and an index under 256, and every table already reaches
- * them. bigAtlas itself holds the first 256.
+ * A static sprite (setSprite) is its bigAtlas animation in SpriteRenderer's spritesheetId and animationState, u16 both
+ * (DX-ONEPATH decision 2, the owner's of 2026-12-06): bigAtlas and the animation's own index for bigAtlas's first
+ * SPRITE_STATE_NONE animations, which hold every animation but a piece character's pieces (those come last: atlasBuild.js
+ * putPiecesLast, B3); a piece past them, its character's sheet (a proxy, one sheet id a character) and the piece's index
+ * there: SpriteSheetRegistry.bigAtlasSpriteKey. bigAtlas's chunk sheets of 256 (bigAtlas@k, ED-74: both columns were
+ * bytes) are gone.
  */
-export const BIG_ATLAS_CHUNK = 256;
 
-/** The proxy sheet of bigAtlas's animations k·256 … k·256 + 255 (k ≥ 1). */
-export function bigAtlasChunkName(k) {
-  return `bigAtlas@${k}`;
+/**
+ * The bigAtlas animations of the piece assets' sheets (`pieceAssets`: the scene's compiled .lpc and Adobe assets, by
+ * name; each asset's pieces are the proxy sheet of its name): the names no component's texture column needs to name
+ * (frameIds.js assertColumnAnimations).
+ * @param {Record<string, object>} proxySheets
+ * @param {Record<string, unknown>} pieceAssets
+ * @returns {Set<string>}
+ */
+export function pieceAnimationNames(proxySheets, pieceAssets) {
+  const names = new Set();
+  for (const assetName of Object.keys(pieceAssets || {})) {
+    const sheet = proxySheets[assetName];
+    if (!sheet || !sheet.animations) continue;
+    for (const animation of Object.values(sheet.animations)) if (animation && animation.prefixedName) names.add(animation.prefixedName);
+  }
+  return names;
+}
+
+/** A character's piece named as a texture: past the components' 16-bit columns, so none (warned once a name). */
+const _columnWarned = new Set();
+function columnIndexMissing(name) {
+  if (!_columnWarned.has(name)) {
+    _columnWarned.add(name);
+    console.warn(`WeedJS: "${name}" is a character's piece: no decoration, bullet, particle, mesh or LiquidFun group takes it as its texture`);
+  }
+  return undefined;
 }
 
 /**
- * Add bigAtlas's chunk sheets to a set of proxy sheets (the scene's, which the workers register too).
- * @param {{ animations?: Record<string, unknown> }} json - bigAtlas's JSON: its animations, in index order
- * @param {Record<string, object>} proxySheets
- * @returns {number} how many chunk sheets were added
+ * DX-ONEPATH decision 2 (the owner's of 2026-12-06): SpriteRenderer.spritesheetId and animationState are u16: sheet ids 1
+ * to SPRITE_SHEETS_MAX (0: none) and animation states 0 to SPRITE_STATE_NONE - 1 (SPRITE_STATE_NONE: none, what a sprite
+ * without one holds).
  */
-export function addBigAtlasChunks(json, proxySheets) {
-  const names = Object.keys(json?.animations || {});
-  let added = 0;
-  for (let k = 1; k * BIG_ATLAS_CHUNK < names.length; k++) {
-    const animations = {};
-    const indexToName = {};
-    for (let local = 0; local < BIG_ATLAS_CHUNK; local++) {
-      const name = names[k * BIG_ATLAS_CHUNK + local];
-      if (name === undefined) break;
-      animations[name] = { originalName: name, prefixedName: name, index: local };
-      indexToName[local] = name;
-    }
-    proxySheets[bigAtlasChunkName(k)] = { isProxy: true, targetSheet: 'bigAtlas', prefix: '', animations, indexToName };
-    added++;
-  }
-  return added;
-}
+export const SPRITE_SHEETS_MAX = 65535;
+export const SPRITE_STATE_NONE = 65535;
 
-/** SpriteSheetRegistry._frameCounts before its first lookup (and after the sheets change). */
+/**
+ * A sprite's (sheet id, animation state) as one number, setSprite's and a save's key: sheet × SPRITE_KEY_STATES + state.
+ * It reaches 2^32: divide and take the remainder, never `<<` or `| 0` the key itself.
+ */
+export const SPRITE_KEY_STATES = 65536;
+
+/** A sheet's entry of SpriteSheetRegistry._frameCounts before its first lookup. */
 const NO_FRAME_COUNTS = new Uint16Array(0);
 
 class SpriteSheetRegistry {
@@ -82,6 +94,16 @@ class SpriteSheetRegistry {
   // We can't store strings in SharedArrayBuffer, so we use numeric IDs
   static spritesheetNames = ['']; // Index 0 = empty/default (use class spriteconfig)
   static spritesheetNameToId = new Map(); // Map<string, number>
+  // bigAtlasSpriteKey's map past bigAtlas's states, global animation → key (null: built at the next lookup).
+  static _keysPastBigAtlas = null;
+  // The sprite names' tables (_sheetNameOfSprite, _animationNameOfSprite), built at the first lookup after a sheet is
+  // registered: bigAtlas's sheet id (-1: none), the sheet that declares each of bigAtlas's states and the animation's
+  // name there, and each sheet's animation names by its id.
+  static _spriteNamesStale = true;
+  static _spriteNamesAtlasId = -1;
+  static _spriteNamesAtlasSheets = [];
+  static _spriteNamesAtlasAnimations = [];
+  static _spriteNamesById = [];
 
   // Decal frame name → textureId mapping for stamping specific frames
   // Set by Scene.extractDecalTextures(), used by ParticleEmitter
@@ -137,9 +159,10 @@ class SpriteSheetRegistry {
     };
 
     this.spritesheets.set(name, metadata);
-    this._frameCounts = NO_FRAME_COUNTS;
+    this._frameCounts = [];
+    this._spriteNamesStale = true;
 
-    // The global frame id is 16 bits: an atlas of more frames does not load (it would wrap, and a sprite draw another's frame).
+    // The global frame id is 20 bits (frameIds.js ATLAS_FRAME_IDS_MAX): an atlas of more frames does not load.
     if (name === 'bigAtlas') assertAtlasFrameIds(jsonData);
 
     // Auto-register spritesheet ID for per-instance switching
@@ -178,6 +201,8 @@ class SpriteSheetRegistry {
       return undefined;
     }
 
+    // B3: past the components' 16-bit texture columns only a character's piece (frameIds.js COLUMN_ANIMATION_INDEX_MAX).
+    if (sheetName === 'bigAtlas' && anim.index > COLUMN_ANIMATION_INDEX_MAX) return columnIndexMissing(animName);
     return anim.index;
   }
 
@@ -344,27 +369,37 @@ class SpriteSheetRegistry {
   /** (spritesheetId, animIndex) → { w, h }; see frameSizeOf. */
   static _frameSizeCache = new Map();
 
-  /** (spritesheetId × 256 + animIndex) → frame count + 1, 0 while not looked up; see frameCountOf. */
-  static _frameCounts = NO_FRAME_COUNTS;
+  /** By sheet id, by animation index: frame count + 1, 0 while not looked up; see frameCountOf. */
+  static _frameCounts = [];
 
   /**
    * DX-GPUANIM: the frames of animation `animIndex` of sheet `spritesheetId` as the renderer plays them (its bigAtlas
    * animation's, the emit's frame count), 0 when unknown. A numeric table filled on first use, so the logic worker's
    * end scan (logicWorker.js _scanAnimationEnds) allocates nothing.
-   * @param {number} spritesheetId SpriteRenderer.spritesheetId (u8)
-   * @param {number} animIndex SpriteRenderer.animationState (u8)
+   * @param {number} spritesheetId SpriteRenderer.spritesheetId (u16)
+   * @param {number} animIndex SpriteRenderer.animationState (u16)
    * @returns {number}
    */
   static frameCountOf(spritesheetId, animIndex) {
-    if (!(spritesheetId >= 0 && spritesheetId < 256 && animIndex >= 0 && animIndex < 256)) return 0;
-    let table = this._frameCounts;
-    if (table.length === 0) table = this._frameCounts = new Uint16Array(65536);
-    const key = (spritesheetId << 8) | animIndex;
-    const known = table[key];
+    if (!(spritesheetId >= 0 && spritesheetId <= SPRITE_SHEETS_MAX && animIndex >= 0 && animIndex < SPRITE_STATE_NONE)) return 0;
+    let table = this._frameCounts[spritesheetId];
+    if (table === undefined || animIndex >= table.length) table = this._frameCountTable(spritesheetId, animIndex);
+    const known = table[animIndex];
     if (known !== 0) return known - 1;
     const count = Math.min(this._lookUpFrameCount(spritesheetId, animIndex), 65534);
-    table[key] = count + 1;
+    table[animIndex] = count + 1;
     return count;
+  }
+
+  /** frameCountOf's table of a sheet, made (or grown) to hold `animIndex` and every animation the sheet names. */
+  static _frameCountTable(spritesheetId, animIndex) {
+    const old = this._frameCounts[spritesheetId] || NO_FRAME_COUNTS;
+    const sheet = this.spritesheets.get(this.getSpritesheetName(spritesheetId));
+    const named = sheet && sheet.indexToName ? Object.keys(sheet.indexToName).length : 0;
+    const table = new Uint16Array(Math.min(SPRITE_STATE_NONE, Math.max(animIndex + 1, named, old.length)));
+    table.set(old);
+    this._frameCounts[spritesheetId] = table;
+    return table;
   }
 
   /** frameCountOf's lookup by names: a proxy's animation is its bigAtlas one (textureMetadata.js proxyToGlobalAnim). */
@@ -471,7 +506,9 @@ class SpriteSheetRegistry {
     this.spritesheets.clear();
     this.frameDimensions.clear();
     this._frameSizeCache.clear();
-    this._frameCounts = NO_FRAME_COUNTS;
+    this._frameCounts = [];
+    this._keysPastBigAtlas = null;
+    this._spriteNamesStale = true;
 
     // Restore spritesheet ID mappings
     if (serialized.spritesheetNames) {
@@ -510,7 +547,9 @@ class SpriteSheetRegistry {
     this.spritesheets.clear();
     this.frameDimensions.clear();
     this._frameSizeCache.clear();
-    this._frameCounts = NO_FRAME_COUNTS;
+    this._frameCounts = [];
+    this._keysPastBigAtlas = null;
+    this._spriteNamesStale = true;
     this.spritesheetNames = [''];
     this.spritesheetNameToId.clear();
     this.spritesheetNameToId.set('', 0);
@@ -626,7 +665,7 @@ class SpriteSheetRegistry {
    * Called during asset loading to build the string → ID map
    *
    * @param {string} name - Spritesheet name to register
-   * @returns {number} The assigned ID (1-255)
+   * @returns {number} The assigned ID (1 to SPRITE_SHEETS_MAX), 0 past them
    */
   static registerSpritesheetId(name) {
     if (this.spritesheetNameToId.has(name)) {
@@ -634,8 +673,8 @@ class SpriteSheetRegistry {
     }
 
     const id = this.spritesheetNames.length;
-    if (id > 255) {
-      console.error(`❌ Too many spritesheets (max 255). Cannot register "${name}"`);
+    if (id > SPRITE_SHEETS_MAX) {
+      console.error(`❌ Too many spritesheets (max ${SPRITE_SHEETS_MAX}). Cannot register "${name}"`);
       return 0;
     }
 
@@ -650,10 +689,129 @@ class SpriteSheetRegistry {
    * Used when setting per-instance spritesheet
    *
    * @param {string} name - Spritesheet name
-   * @returns {number} Spritesheet ID (0 = not found/use default, 1-255 = valid)
+   * @returns {number} Spritesheet ID (0 = not found/use default, 1 to SPRITE_SHEETS_MAX = valid)
    */
   static getSpritesheetId(name) {
     return this.spritesheetNameToId.get(name) || 0;
+  }
+
+  /**
+   * The key (sheet id × SPRITE_KEY_STATES + index) setSprite stores for bigAtlas's animation `g`: bigAtlas itself for its
+   * first SPRITE_STATE_NONE animations; past them (a piece character's pieces: last in the atlas), the first proxy sheet
+   * that lists it, by its index there (a piece: its character's sheet). -1 for none: bigAtlas not registered, no sheet
+   * lists it, or its sheet past the SPRITE_SHEETS_MAX ids.
+   * @param {number} g
+   * @returns {number}
+   */
+  static bigAtlasSpriteKey(g) {
+    if (g < SPRITE_STATE_NONE) {
+      const id = this.getSpritesheetId('bigAtlas');
+      return id === 0 ? -1 : id * SPRITE_KEY_STATES + g;
+    }
+    if (this._keysPastBigAtlas === null) this._keysPastBigAtlas = this._spriteKeysPastBigAtlas();
+    const key = this._keysPastBigAtlas.get(g);
+    return key === undefined ? -1 : key;
+  }
+
+  /** bigAtlasSpriteKey's map past bigAtlas's states: the proxy sheets' animations there, global index → key (the first sheet's). */
+  static _spriteKeysPastBigAtlas() {
+    const keys = new Map();
+    const atlas = this.spritesheets.get('bigAtlas');
+    if (!atlas || !atlas.animations) return keys;
+    for (const [name, sheet] of this.spritesheets) {
+      if (name === 'bigAtlas' || !sheet || !sheet.isProxy || !sheet.animations) continue;
+      const id = this.getSpritesheetId(name);
+      if (id === 0) continue;
+      for (const animation of Object.values(sheet.animations)) {
+        const g = animation ? atlas.animations[animation.prefixedName]?.index : undefined;
+        if (!(g >= SPRITE_STATE_NONE) || !(animation.index < SPRITE_STATE_NONE) || keys.has(g)) continue;
+        keys.set(g, id * SPRITE_KEY_STATES + animation.index);
+      }
+    }
+    return keys;
+  }
+
+  /**
+   * SpriteRenderer.getSpritesheetName's work (DX-ONEPATH decision 2: a game reads no id column): the name of the sheet
+   * a sprite of these ids comes from, as setSprite and setSpritesheet take it. A sheet's own ids are that sheet; bigAtlas
+   * and one of its animations, the sheet that declares the animation (the first proxy that lists it: setSprite stores a
+   * spritesheet's, an .lpc's or an Adobe asset's sprite as bigAtlas's), else bigAtlas (a texture, a built-in). null for
+   * sheet id 0 or one no sheet has.
+   * @param {number} sheetId SpriteRenderer.spritesheetId
+   * @param {number} state SpriteRenderer.animationState
+   * @returns {string|null}
+   */
+  static _sheetNameOfSprite(sheetId, state) {
+    if (this._spriteNamesStale) this._buildSpriteNames();
+    if (sheetId === this._spriteNamesAtlasId) {
+      const sheets = this._spriteNamesAtlasSheets;
+      return state < sheets.length ? sheets[state] : 'bigAtlas';
+    }
+    const names = this.spritesheetNames;
+    return sheetId > 0 && sheetId < names.length ? names[sheetId] || null : null;
+  }
+
+  /**
+   * SpriteRenderer.getAnimationName's work: the name of the animation a sprite of these ids shows, in the sheet
+   * _sheetNameOfSprite names (a texture's own name in bigAtlas). null for no sheet, or a state its sheet does not have
+   * (SPRITE_STATE_NONE: a sheet set, no animation yet).
+   * @param {number} sheetId SpriteRenderer.spritesheetId
+   * @param {number} state SpriteRenderer.animationState
+   * @returns {string|null}
+   */
+  static _animationNameOfSprite(sheetId, state) {
+    if (this._spriteNamesStale) this._buildSpriteNames();
+    if (sheetId === this._spriteNamesAtlasId) {
+      const animations = this._spriteNamesAtlasAnimations;
+      return state < animations.length ? animations[state] : null;
+    }
+    const byId = this._spriteNamesById;
+    const names = sheetId >= 0 && sheetId < byId.length ? byId[sheetId] : undefined;
+    if (names === undefined) return null;
+    const name = names[state];
+    return name === undefined ? null : name;
+  }
+
+  /**
+   * The sprite names' tables, from the sheets registered now: each sheet's animation names by its id (its indexToName),
+   * and for bigAtlas's states (its first SPRITE_STATE_NONE animations) the sheet that declares each and its name there.
+   */
+  static _buildSpriteNames() {
+    const byId = [];
+    const ids = this.spritesheetNames;
+    for (let id = 0; id < ids.length; id++) {
+      const sheet = id > 0 ? this.spritesheets.get(ids[id]) : undefined;
+      byId.push(sheet && sheet.indexToName ? sheet.indexToName : undefined);
+    }
+    const sheets = [];
+    const animations = [];
+    const atlas = this.spritesheets.get('bigAtlas');
+    const atlasId = atlas && atlas.indexToName ? this.getSpritesheetId('bigAtlas') : 0;
+    if (atlasId > 0) {
+      const states = Math.min(atlas.totalAnimations | 0, SPRITE_STATE_NONE);
+      for (let g = 0; g < states; g++) {
+        const name = atlas.indexToName[g];
+        sheets.push('bigAtlas');
+        animations.push(name === undefined ? null : name);
+      }
+      // A sheet's animation in bigAtlas: its sheet's name and its own, the first sheet that lists it (bigAtlasSpriteKey's).
+      const claimed = new Uint8Array(states);
+      for (const [name, sheet] of this.spritesheets) {
+        if (name === 'bigAtlas' || !sheet || !sheet.isProxy || !sheet.animations || this.getSpritesheetId(name) === 0) continue;
+        for (const [animation, info] of Object.entries(sheet.animations)) {
+          const g = info ? atlas.animations[info.prefixedName]?.index : undefined;
+          if (!(g >= 0 && g < states) || claimed[g] === 1) continue;
+          claimed[g] = 1;
+          sheets[g] = name;
+          animations[g] = animation;
+        }
+      }
+    }
+    this._spriteNamesById = byId;
+    this._spriteNamesAtlasId = atlasId > 0 ? atlasId : -1;
+    this._spriteNamesAtlasSheets = sheets;
+    this._spriteNamesAtlasAnimations = animations;
+    this._spriteNamesStale = false;
   }
 
   /**
@@ -673,7 +831,7 @@ class SpriteSheetRegistry {
    * Get spritesheet name from numeric ID
    * Used by pixi worker to resolve spritesheet from SharedArrayBuffer
    *
-   * @param {number} id - Spritesheet ID (1-255)
+   * @param {number} id - Spritesheet ID (1 to SPRITE_SHEETS_MAX)
    * @returns {string|null} Spritesheet name or null if invalid
    */
   static getSpritesheetName(id) {
@@ -694,7 +852,7 @@ class SpriteSheetRegistry {
    * @param {Object} options - Packing options from config.assets (buildBigAtlas's), and:
    * @param {object} [options.camera] - DX-MAPCAMERA: the scene's camera (config.camera)
    * @param {boolean} [options.unshadedGlows] - DX-GLOWRADIUS: the glows' frames unshaded (configDefaults.js unshadedGlowsOf)
-   * @returns {Promise<Object>} - buildBigAtlas's { canvas, mapsCanvas, mapsTexels, mapsSize, json, proxySheets, decals }
+   * @returns {Promise<Object>} - buildBigAtlas's { canvases (a page each), mapsCanvas, mapsTexels, mapsSize, json, proxySheets, decals }
    *
    * @example
    * const bigAtlas = await SpriteSheetRegistry.createBigAtlas({
@@ -765,7 +923,9 @@ class SpriteSheetRegistry {
    */
   static registerProxy(sheetName, proxyData) {
     this.spritesheets.set(sheetName, proxyData);
-    this._frameCounts = NO_FRAME_COUNTS;
+    this._frameCounts = [];
+    this._keysPastBigAtlas = null;
+    this._spriteNamesStale = true;
 
     // Auto-register spritesheet ID for per-instance switching
     this.registerSpritesheetId(sheetName);
@@ -1001,7 +1161,8 @@ class SpriteSheetRegistry {
     // Priority 1: Check animation names
     // Animation indices work for both particle rendering and decal stamping
     if (bigAtlas && bigAtlas.animations[textureName]) {
-      return bigAtlas.animations[textureName].index;
+      const index = bigAtlas.animations[textureName].index;
+      return index > COLUMN_ANIMATION_INDEX_MAX ? columnIndexMissing(textureName) ?? 0 : index;
     }
 
     // Priority 2: Check specific frame names

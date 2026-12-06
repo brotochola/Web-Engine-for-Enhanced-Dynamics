@@ -9,13 +9,14 @@
 // W10: with a painter spec, the painter sort's state of the worker that sorts (pre-render's, Pixi's, or both).
 // W27: with emit.adobe, the AdobeAnimComponent block, the collector's pose stash and the Adobe assets' tables.
 // E-372: with emit.directionalBytes, the DirectionalSprite block and pre-render's sun frames' region (withSunFrameRegions).
+// DX-ONEPATH item 4: with emit.casterWays, pre-render's caster ways (withCasterWaysRegion).
 
 import {
   alignToLine, EMIT_DECO_KEYED_BYTES, painterStateLayout, renderQueueMemoryRegions, SWAY_LIST_CAP, WASM_PAGE_BYTES,
 } from './wasmMemoryMap.js';
 import {
-  GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_POSE_RECORD_WORDS, GPU_PACK_COLUMNS, keyedExtraWords, keyedMarksBytes,
-  keyedSunRegionBytes,
+  casterWaysRegionBytes, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_POSE_RECORD_WORDS, GPU_PACK_COLUMNS, keyedExtraWords,
+  keyedMarksBytes, keyedSunRegionBytes,
 } from '../render/gpuPackClient.js';
 import { gpuIndexedStaticRows } from '../render/gpuQueueLayout.js';
 import { poseBlockFloats } from '../render/spriteIndexed.js';
@@ -31,7 +32,10 @@ export const GPU_PACK_TABLE_SLOTS = 4;
  * DirectionalSprite's block (Component.initializeArrays at the region's byte, in every worker and on the main thread, as
  * the emit's component blocks) and pre-render's sun frames' region (gpuPackClient.js keyedSunViews), where the keyed caster
  * scan reads the DirectionalSprite columns and the sun frames' tables. Laid past the others, whose places they leave as
- * they are, each on a line as layoutRegions lays them.
+ * they are, each on a line as layoutRegions lays them. DX-ONEPATH decision 1: the region's light table holds
+ * emit.keyedSunLights lights (lighting's maxShadowCastingLights) and, with emit.keyedSunPoolWords 0 or more (the words
+ * the scene's direction tables take, known before a memory of the engine's own is made), the pool at its end; -1: the
+ * pool goes in a block of Box2D's memory of its own once the atlas is in (sceneWorkerBootstrap.js placeKeyedSunPool).
  * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
  *   renderQueueMemoryRegions' layout (its bytes end on a line)
  */
@@ -40,7 +44,7 @@ function withSunFrameRegions(map, emit) {
   if (bytes <= 0) return map;
   const directionalByte = alignToLine(map.bytes);
   const sunByte = alignToLine(directionalByte + bytes);
-  const sunBytes = keyedSunRegionBytes();
+  const sunBytes = keyedSunRegionBytes(emit.keyedSunLights | 0, emit.keyedSunPoolWords | 0);
   const end = alignToLine(sunByte + sunBytes);
   return {
     regions: {
@@ -138,6 +142,43 @@ function withKeyedPoseRegions(map, pixiExtra, rows) {
   };
 }
 
+/**
+ * DX-ONEPATH item 4: with emit.casterWays (the scene's entities, in a keyed scene whose shadows are on and which pools
+ * ShadowCaster), the layout `map` (withKeyedPoseRegions') and after every region of it pre-render's caster ways
+ * (gpuPackClient.js casterWaysViews: the keyed caster scan's block, the records it holds by entity and the frames they
+ * moved in), so no other region moves for them. An empty region at the map's end otherwise.
+ * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
+ */
+function withCasterWaysRegion(map, emit) {
+  const bytes = emit ? casterWaysRegionBytes(emit.casterWays | 0) : 0;
+  const byte = alignToLine(map.bytes);
+  const end = bytes > 0 ? alignToLine(byte + bytes) : map.bytes;
+  return {
+    regions: { ...map.regions, casterWays: { byte, bytes, owner: 'pre-render' } },
+    bytes: end,
+    pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
+  };
+}
+
+/**
+ * DX-ONEPATH decision 2: with emit.textureBytes 0 or more (the bytes of the scene's texture tables, wasmMemoryMap.js
+ * emitTextureTablesLayout, known when the atlas was in before the memory was made), the layout `map` and after every
+ * region of it the emit's texture tables, so no other region moves for them; -1 (Box2D's block, made before the atlas):
+ * no region, the tables go in a block of their own once the atlas is in (sceneWorkerBootstrap.js placeEmitTextures).
+ * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
+ */
+function withEmitTextureRegion(map, emit) {
+  if (!emit || !(emit.textureBytes >= 0)) return map;
+  const bytes = emit.textureBytes | 0;
+  const byte = alignToLine(map.bytes);
+  const end = bytes > 0 ? alignToLine(byte + bytes) : map.bytes;
+  return {
+    regions: { ...map.regions, emitTextures: { byte, bytes, owner: 'pre-render' } },
+    bytes: end,
+    pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
+  };
+}
+
 /** DX-ONEPATH: the pose records a queue of `rows` rows can need (gpuPack.c keyed_pose_diff: one a quad of rows). */
 export function keyedPoseRecordCap(rows) {
   return (Math.max(0, rows | 0) + 3) >>> 2;
@@ -194,7 +235,6 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         gpuBByte: r.gpuB.byte,
         indexByte: r.packIndices.byte,
         indexCap: n,
-        inverseByte: r.packInverse.byte,
         tableByte: r.packTables.byte,
         tableSlots: GPU_PACK_TABLE_SLOTS,
         particlesByte: r.packResults.byte,
@@ -244,6 +284,15 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         pixiKeyExtraByte: keyed && r.pixiKeyExtra && r.pixiKeyExtra.bytes > 0 ? r.pixiKeyExtra.byte : -1,
         // E-372: pre-render's sun frames' region (gpuPackClient.js keyedSunViews), -1 without DirectionalSprite.
         keyedSunByte: r.keyedSun ? r.keyedSun.byte : -1,
+        // DX-ONEPATH decision 1: its light table's lights, and its pool: at the region's end when its words were known
+        // (keyedSunPoolWords 0 or more), else -1 and placed in a block of its own before the workers' init.
+        keyedSunLights: r.keyedSun ? emit.keyedSunLights | 0 : 0,
+        keyedSunPoolByte: r.keyedSun && emit.keyedSunPoolWords > 0
+          ? r.keyedSun.byte + keyedSunRegionBytes(emit.keyedSunLights | 0, 0) : -1,
+        keyedSunPoolWords: r.keyedSun ? (emit.keyedSunPoolWords >= 0 ? emit.keyedSunPoolWords | 0 : -1) : 0,
+        // DX-ONEPATH item 4: pre-render's caster ways (gpuPackClient.js casterWaysViews) for that many entities; -1 and 0: none.
+        casterWaysByte: r.casterWays && r.casterWays.bytes > 0 ? r.casterWays.byte : -1,
+        casterWaysEntities: r.casterWays && r.casterWays.bytes > 0 ? emit.casterWays | 0 : 0,
         // W10: each sorting worker's painter state (null: that worker sorts in JS on arrays of its own).
         preRenderPainter: painter?.preRender ? painterStateLayout(r, 'preRenderPainter', n) : null,
         pixiPainter: painter?.pixi ? painterStateLayout(r, 'pixiPainter', n) : null,
@@ -338,19 +387,17 @@ function emitLayout(r, entities, rows, customLayers, keyedParticles, layerKeys =
     collectorTypeByte: r.emitCollectorType.byte,
     collectorIndexByte: r.emitCollectorIndex.byte,
     collectorYByte: r.emitCollectorY.byte,
-    proxyByte: r.emitProxy.byte,
-    frameCountByte: r.emitFrameCount.byte,
-    frameStartByte: r.emitFrameStart.byte,
-    frameWidthByte: r.emitFrameWidth.byte,
-    frameHeightByte: r.emitFrameHeight.byte,
+    // DX-ONEPATH decision 2: the texture tables' region (wasmMemoryMap.js emitTextureTablesLayout): at the memory's end
+    // when the page knew its size (emit.textureBytes 0 or more: the atlas in before the memory was made), else -1 and
+    // placed in a block of Box2D's memory of its own before the workers' init (sceneWorkerBootstrap.js
+    // placeEmitTextures).
+    texturesByte: r.emitTextures && r.emitTextures.bytes > 0 ? r.emitTextures.byte : -1,
+    texturesBytes: r.emitTextures ? r.emitTextures.bytes : -1,
     warnsByte: r.emitWarns.byte,
     foreignByte: r.emitForeign.byte,
     resultsByte: r.emitResults.byte,
     tableByte: r.emitTable.byte,
     paramsByte: r.emitParams.byte,
-    // E-138: the presort's keys and order (one per queue row).
-    presortKeysByte: r.emitPresortKeys.byte,
-    presortOrderByte: r.emitPresortOrder.byte,
     // Buffer b's rows start at byte + b * persistRows * the element size.
     persistRows: rows,
     persistTypeByte: r.emitPersistType.byte,
@@ -445,7 +492,7 @@ export function renderQueueMemoryBytes(maxItems, queueBytes, gpuQueueBytes, emit
 /**
  * Every region createRenderQueueMemory lays out, from byte 0: wasmMemoryMap's renderQueueMemoryRegions and the regions
  * added after them (sun frames, the decoration list, E-193's keyed marks, E-361's held textures, DX-ONEPATH's held
- * poses, pose records and keyed results). The ASan cases place
+ * poses, pose records and keyed results, its item 4's caster ways). The ASan cases place
  * a memory's regions one by one from it (tests/asan/kernels/preRenderEmit.mjs).
  * @returns {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }}
  */
@@ -453,7 +500,7 @@ export function renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emit =
   const n = maxItems | 0;
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   const pixiExtra = pixiExtraSpec(emit, n);
-  return withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra), pixiExtra, n);
+  return withEmitTextureRegion(withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra), pixiExtra, n), emit), emit);
 }
 
 function stampLayout(r, stamp) {

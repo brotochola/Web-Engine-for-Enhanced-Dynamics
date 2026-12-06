@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
-import { atlasComposeList, drawComposeList, paintMapsPage } from '../../src/core/atlas/atlasBuild.js';
+import { atlasComposeList, drawComposeList, paintMapsPage, placeAtlasPages } from '../../src/core/atlas/atlasBuild.js';
 import { drawBuiltinTextures } from '../../src/core/atlas/atlasBuiltins.js';
 import { assetsForWorker, loadPackedAtlas } from '../../src/core/atlas/packedAtlas.js';
 import { AssetWorker } from '../../src/core/assetWorkerClient.js';
@@ -20,7 +20,7 @@ const OPTIONS = { maxAtlasWidth: 512, maxAtlasHeight: 512, atlasPadding: 2, trim
 /** The page's pack (createBigAtlas, on this thread) and its decal textures as Scene.extractDecalTextures read them. */
 async function pagePack(assets, { unshadedGlows }) {
   const packed = await SpriteSheetRegistry.createBigAtlas(assets, { ...OPTIONS, keepMapsTexels: true, unshadedGlows, camera: null });
-  return { packed, decals: extractDecalTexturesReference(packed.canvas, packed.json) };
+  return { packed, decals: extractDecalTexturesReference(packed.canvases[0], packed.json) };
 }
 
 test('the worker\'s pack job: the page\'s json, pixels, twin page and decal textures', async () => {
@@ -42,10 +42,11 @@ test('the worker\'s pack job: the page\'s json, pixels, twin page and decal text
         const got = message.result;
         assert.equal(JSON.stringify(got.json), JSON.stringify(packed.json), `seed ${seed}: the json`);
         assert.ok(packed.json.meta.maps, 'the scene has a twin page');
-        assert.equal(hashBytes(got.imageBitmap.data), hashBytes(packed.canvas.transferToImageBitmap().data), `seed ${seed}: the pixels`);
+        assert.equal(got.imageBitmaps.length, 1, `seed ${seed}: one page`);
+        assert.equal(hashBytes(got.imageBitmaps[0].data), hashBytes(packed.canvases[0].transferToImageBitmap().data), `seed ${seed}: the pixels`);
         assert.equal(hashBytes(got.mapsBitmap.data), hashBytes(packed.mapsTexels), `seed ${seed}: the twin page's texels`);
         assert.deepEqual(decalHashes(got.decals), decalHashes(decals), `seed ${seed}: the decal textures`);
-        assert.ok(transfer.includes(got.imageBitmap) && transfer.includes(got.mapsBitmap));
+        assert.ok(transfer.includes(got.imageBitmaps[0]) && transfer.includes(got.mapsBitmap));
         const names = message.marks.filter((_, i) => i % 2 === 0);
         for (const m of ['atlas sources', 'atlas pack', 'atlas draw', 'atlas maps', 'atlas built', 'atlas worker bitmaps']) {
           assert.ok(names.includes(m), `the worker marks ${m}`);
@@ -68,18 +69,101 @@ test('loadPackedAtlas: the same atlas through the worker, on the page, and when 
       worker?.close();
       results.push({
         json: JSON.stringify(atlas.json),
-        pixels: hashBytes(atlas.imageBitmap.data),
+        pixels: hashBytes(atlas.imageBitmaps[0].data),
         maps: hashBytes(atlas.mapsBitmap.data),
         decals: decalHashes(atlas.decals),
         ids: SpriteSheetRegistry.spritesheetNames.slice(),
       });
       const shown = await atlas.inspect();
-      assert.equal(shown.width, atlas.json.meta.size.w, `${kind}: the inspector packs it again on demand`);
+      assert.equal(shown[0].width, atlas.json.meta.size.w, `${kind}: the inspector packs it again on demand`);
     }));
   }
   assert.deepEqual(results[0].ids, ['', 'rock', 'bg'], 'the individual textures, in their declared order, first');
   assert.deepEqual(results[1], results[0]);
   assert.deepEqual(results[2], results[0]);
+});
+
+test('DX-ONEPATH step 5: an atlas past its largest page packs several, each frame on its page with the pixels one page gives it', async () => {
+  const { files, assets } = packScene(5);
+  // The built-in gradients are 200 px across: pages of 256 hold one or two each, so the atlas takes several.
+  const small = { ...OPTIONS, maxAtlasWidth: 256, maxAtlasHeight: 256 };
+  const big = { ...OPTIONS, maxAtlasWidth: 1024, maxAtlasHeight: 1024 };
+  await withMemCanvas(() => withFetch(files, async () => {
+    const pack = (options) => SpriteSheetRegistry.createBigAtlas(assets, { ...options, keepMapsTexels: true, unshadedGlows: false, camera: null });
+    const one = await pack(big);
+    const paged = await pack(small);
+    assert.equal(one.json.meta.pages.length, 1, 'one page while the atlas fits it');
+    assert.equal(one.canvases.length, 1);
+    const pages = paged.json.meta.pages;
+    assert.ok(pages.length > 1, `several pages (${pages.length})`);
+    assert.equal(paged.canvases.length, pages.length, 'a canvas a page');
+    let size = { w: 0, h: 0 };
+    for (let p = 0; p < pages.length; p++) {
+      assert.ok(pages[p].w <= 256 && pages[p].h <= 256, `page ${p} within the largest page`);
+      assert.equal(paged.canvases[p].width, pages[p].w);
+      assert.equal(paged.canvases[p].height, pages[p].h);
+      size = { w: Math.max(size.w, pages[p].w), h: Math.max(size.h, pages[p].h) };
+    }
+    assert.deepEqual(paged.json.meta.size, size, 'the array as large as its largest page');
+    assert.deepEqual(Object.keys(paged.json.frames), Object.keys(one.json.frames), 'the same frames');
+    assert.deepEqual(paged.json.animations, one.json.animations, 'the same animations');
+    const used = new Set();
+    const rects = pages.map(() => []);
+    for (const [name, f] of Object.entries(paged.json.frames)) {
+      const page = f.page ?? 0;
+      assert.ok(f.page === undefined || f.page > 0, `${name}: page 0 is left out of its frame`);
+      assert.ok(page < pages.length, `${name}: on a page there is`);
+      const r = f.frame;
+      assert.ok(r.x + r.w <= pages[page].w && r.y + r.h <= pages[page].h, `${name}: within its page`);
+      // Frames that share a picture share its rectangle (DX-ATLASDEDUP); no two others overlap on a page.
+      const key = `${page}:${r.x},${r.y},${r.w},${r.h}`;
+      if (!used.has(key)) {
+        for (const o of rects[page]) {
+          assert.ok(r.x + r.w <= o.x || o.x + o.w <= r.x || r.y + r.h <= o.y || o.y + o.h <= r.y, `${name}: overlaps another frame on page ${page}`);
+        }
+        rects[page].push(r);
+        used.add(key);
+      }
+      used.add(page);
+      const o = one.json.frames[name];
+      const { frame: _a, page: _b, ...rest } = f;
+      const { frame: _c, ...oneRest } = o;
+      assert.deepEqual(rest, oneRest, `${name}: the same frame data but its place`);
+      assert.equal(r.w, o.frame.w);
+      assert.equal(r.h, o.frame.h);
+      const got = paged.canvases[page].getContext('2d').getImageData(r.x, r.y, r.w, r.h).data;
+      const want = one.canvases[0].getContext('2d').getImageData(o.frame.x, o.frame.y, o.frame.w, o.frame.h).data;
+      assert.equal(hashBytes(got), hashBytes(want), `${name}: the same pixels`);
+    }
+    for (let p = 0; p < pages.length; p++) assert.ok(used.has(p), `page ${p} holds a frame`);
+
+    // The worker's pack: a picture a page, the pixels the page's pack drew.
+    const builtins = drawBuiltinTextures({ unshadedGlows: false });
+    const bitmaps = await Promise.all(builtins.map((b) => createImageBitmap(b.canvas)));
+    const { message } = await runAtlasJob({
+      id: 4,
+      job: 'pack',
+      assets,
+      options: { ...small, keepMapsTexels: true, mapsCanvas: false, sceneHeightScaleY: NaN, decals: true },
+      builtins: builtins.map((b, i) => ({ name: b.name, image: bitmaps[i], unshaded: b.unshaded })),
+    });
+    assert.equal(message.ok, true, message.error?.message);
+    assert.equal(JSON.stringify(message.result.json), JSON.stringify(paged.json), 'the worker\'s json');
+    assert.equal(message.result.imageBitmaps.length, pages.length, 'the worker\'s pages');
+    for (let p = 0; p < pages.length; p++) {
+      assert.equal(hashBytes(message.result.imageBitmaps[p].data), hashBytes(paged.canvases[p].transferToImageBitmap().data), `page ${p}'s pixels`);
+    }
+    // Decal textures read each frame on its page.
+    const decals = extractDecalTexturesReference(one.canvases[0], one.json);
+    assert.deepEqual(decalHashes(message.result.decals), decalHashes(decals), 'the decal textures one page gives');
+  }));
+});
+
+test('DX-ONEPATH step 5: a picture larger than a page is an error, not a page of its own size', () => {
+  const image = (w, h) => ({ width: w, height: h });
+  const placed = placeAtlasPages([{ ...image(40, 40) }, { ...image(40, 40) }, { ...image(40, 40) }], 64, 64, 0);
+  assert.equal(placed.pages.length, 3, 'one 40 px picture a 64 px page');
+  assert.throws(() => placeAtlasPages([{ ...image(80, 10) }], 64, 64, 0), /cannot hold/);
 });
 
 test('the compose list draws the atlas the old loop drew', () => {

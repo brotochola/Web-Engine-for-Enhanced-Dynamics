@@ -18,6 +18,11 @@
 import { FOOTPRINT_MAX_VERTICES, baseIsMapless } from './frameBase.js';
 import { MAPS_TABLE_GLSL, MAPS_TABLE_WGSL, twinGlsl, twinWgsl } from './twinTexel.js';
 import { hasOnce, requireMarks } from './shaderEdit.js';
+import { halfToFloat } from './casterWays.js';
+import {
+  CASTER_WAY_FRAME, CASTER_WAY_RECORD_WORDS, CASTER_WAY_SCALE_X, CASTER_WAY_SCALE_Y, CASTER_WAY_SET, KEYED_FRAME_ID,
+  KEYED_FRAME_MIRROR, PIECE_CAST_LAYER0, floatFrameWord,
+} from './gpuQueueLayout.js';
 
 /** Height (px) that the map's 8 bits span: 2 px a step. */
 export const SUN_MAP_ZMAX = 512;
@@ -182,30 +187,6 @@ export const COLUMN_CELL_PX = 8;
 /** E-379: the most blocks a side a frame draws as (a k x k of grids). */
 export const COLUMN_MAX_BLOCKS = 4;
 
-/** E-379: the caster row's floats compactColumnRows reads (gpuQueueLayout.js's caster rows, instancedSpriteBatch's layout). */
-const ROW_SCALE = 2;
-const ROW_DEPTH = 8;
-const ROW_TEX = 10;
-
-/**
- * E-379: the instances a columns pass draws. The columns programs ran their grid (SUN_MAP_COLUMNS² cells) for every caster
- * row and threw away the rows that cast none: 2 000 cards beside 20 renders cost the sun map's columns 5.1 ms against
- * 0.1 for the renders alone (gpuPassBench, GTX 1650). Of `rows` caster rows of `rowFloats` floats in `src`, the ones that
- * cast columns for the sun (`light` 0) or the lamps (1), as the programs test it (their kind 2, a solid, or 0, the sheet's
- * way, on a render: its frame's base a contact; for the sun, not one that casts its card), are copied into `out`; a frame
- * more than SUN_MAP_COLUMNS · COLUMN_CELL_PX px a side (its trim times its scale) as k x k instances, each its block's
- * x, y and k in `blocks` (4 floats an instance), so a barn's columns are 6 px, not 18. Returns the instances it needs:
- * when that is more than `out` holds, it wrote what fits and the caller grows `out` and asks again.
- * @param {Float32Array} src
- * @param {number} rows
- * @param {number} rowFloats
- * @param {Float32Array} lut the texture table (`lutFloats` an id: the trim's size at 8, 9, the base at 10, 11)
- * @param {number} lutFloats
- * @param {0|1} light
- * @param {Float32Array} out
- * @param {Float32Array} blocks
- * @returns {number}
- */
 /**
  * E-549: which textures can cast columns from a keyed caster row (compactKeyedColumnRows' test for either light: a
  * render, its frame's base a contact, that has a height map), as a flag a textureId, and how many: the keyed statics'
@@ -229,16 +210,27 @@ export function keyedColumnTextures(lut, lutFloats) {
 }
 
 /**
- * E-395: compactColumnRows for keyed caster rows (gpuQueueLayout.js GPU_KEYED_CASTER_FLOATS, or GPU_KEYED_STAMP_FLOATS):
- * a row's frame is its fourth float when it carries one (±(textureId + 1), negative mirrored), else its slot's texture in
+ * E-379: the instances a columns pass draws. The columns programs ran their grid (SUN_MAP_COLUMNS² cells) for every caster
+ * row and threw away the rows that cast none: 2 000 cards beside 20 renders cost the sun map's columns 5.1 ms against
+ * 0.1 for the renders alone (gpuPassBench, GTX 1650). Of `rows` keyed caster rows of `rowFloats` floats in `src`
+ * (gpuQueueLayout.js GPU_KEYED_CASTER_FLOATS, or GPU_KEYED_STAMP_FLOATS), the ones that cast columns for the sun (`light`
+ * 0) or the lamps (1), as the programs test it (their kind 2, a solid, or 0, the sheet's way, on a render: its frame's
+ * base a contact; for the sun, not one that casts its card), are copied into `out`; a frame more than
+ * SUN_MAP_COLUMNS · COLUMN_CELL_PX px a side (its trim times its scale) as k x k instances, each its block's x, y and k in
+ * `blocks` (4 floats an instance), so a barn's columns are 6 px, not 18.
+ * E-395: a row's frame is its fourth float when it carries one (±(textureId + 1), negative mirrored), else its slot's texture in
  * `statics` (the entity batch's CPU copy: textureId, scaleX, scaleY a slot), and its scale the slot's (its x mirrored with
- * a negative frame), as the keyed programs read them. Keyed rows carry no caster code: every row casts its sheet's way.
- * The rows that cast columns are copied whole into `out` with their blocks, as compactColumnRows does.
+ * a negative frame), as the keyed programs read them. DX-ONEPATH item 4: a row whose key has a record in `ways` (the
+ * entity batch's casters' records, casterWays.js; null: none) casts as its code says (a kind other than 0 and 2 casts no
+ * columns; 2, its solid, casts them whatever its frame's base), and its frame of its own, when it has one, before the
+ * fourth float's (its scale's magnitudes the record's where it sets them). A piece root's layer casts no columns.
+ * The rows that cast columns are copied whole into `out` with their blocks.
  * @returns {number} the instances written (may pass `out`'s room: the caller grows it and calls again)
  */
-export function compactKeyedColumnRows(src, rows, rowFloats, statics, lut, lutFloats, light, out, blocks) {
+export function compactKeyedColumnRows(src, rows, rowFloats, statics, lut, lutFloats, light, out, blocks, ways = null) {
   const ids = (lut.length / lutFloats) | 0;
   const slots = (statics.length / 3) | 0;
+  const wayKeys = ways !== null ? (ways.length / CASTER_WAY_RECORD_WORDS) | 0 : 0;
   const cap = Math.min((out.length / rowFloats) | 0, (blocks.length / 4) | 0);
   const span = SUN_MAP_COLUMNS * COLUMN_CELL_PX;
   let n = 0;
@@ -246,54 +238,36 @@ export function compactKeyedColumnRows(src, rows, rowFloats, statics, lut, lutFl
     const at = r * rowFloats;
     const slot = src[at + 2] | 0;
     if (slot < 0 || slot >= slots) continue;
-    const frame = src[at + 3];
-    const id = frame !== 0 ? ((frame < 0 ? -frame : frame) - 1) | 0 : statics[slot * 3] | 0;
+    // B3: the frame word (gpuQueueLayout.js KEYED_FRAME_ID); a piece's cast code (bit 30) casts no columns.
+    const word = floatFrameWord(src[at + 3]);
+    if ((word & PIECE_CAST_LAYER0) !== 0) continue;
+    let mirrored = word >= KEYED_FRAME_MIRROR;
+    let sx = statics[slot * 3 + 1];
+    let sy = statics[slot * 3 + 2];
+    let id = -1;
+    let kind = 0;
+    if (slot < wayKeys) {
+      const w = slot * CASTER_WAY_RECORD_WORDS;
+      const w0 = ways[w];
+      if ((w0 & CASTER_WAY_SET) !== 0) {
+        kind = light === 0 ? w0 & 7 : (w0 >> 3) & 7;
+        if (kind !== 0 && kind !== 2) continue;
+        const own = ways[w + 1] & CASTER_WAY_FRAME;
+        if (own !== 0) {
+          id = own - 1;
+          mirrored = false;
+          if ((w0 & CASTER_WAY_SCALE_X) !== 0) sx = halfToFloat(ways[w + 2] & 0xffff);
+          if ((w0 & CASTER_WAY_SCALE_Y) !== 0) sy = halfToFloat(ways[w + 2] >>> 16);
+        }
+      }
+    }
+    if (id < 0) id = word !== 0 ? (word & KEYED_FRAME_ID) - 1 : statics[slot * 3] | 0;
     if (id < 0 || id >= ids) continue;
     const l = id * lutFloats;
     // N-412: a render with no height map casts its card for every light, no columns.
-    if (!(lut[l + 10] < 0 && !baseIsMapless(lut[l + 10]) && (light === 1 || lut[l + 11] >= 0))) continue;
-    const sx = statics[slot * 3 + 1];
-    const w = lut[l + 8] * (frame < 0 ? -(sx < 0 ? -sx : sx) : sx);
-    const h = lut[l + 9] * statics[slot * 3 + 2];
-    const side = Math.max(w < 0 ? -w : w, h < 0 ? -h : h);
-    let k = Math.ceil(side / span);
-    if (!(k >= 1)) k = 1;
-    else if (k > COLUMN_MAX_BLOCKS) k = COLUMN_MAX_BLOCKS;
-    for (let by = 0; by < k; by++) {
-      for (let bx = 0; bx < k; bx++) {
-        if (n < cap) {
-          const to = n * rowFloats;
-          for (let f = 0; f < rowFloats; f++) out[to + f] = src[at + f];
-          const b = n * 4;
-          blocks[b] = bx;
-          blocks[b + 1] = by;
-          blocks[b + 2] = k;
-          blocks[b + 3] = 0;
-        }
-        n++;
-      }
-    }
-  }
-  return n;
-}
-
-export function compactColumnRows(src, rows, rowFloats, lut, lutFloats, light, out, blocks) {
-  const ids = (lut.length / lutFloats) | 0;
-  const cap = Math.min((out.length / rowFloats) | 0, (blocks.length / 4) | 0);
-  const span = SUN_MAP_COLUMNS * COLUMN_CELL_PX;
-  let n = 0;
-  for (let r = 0; r < rows; r++) {
-    const at = r * rowFloats;
-    const depth = src[at + ROW_DEPTH];
-    const code = depth < -0.5 ? (-depth - 0.5) | 0 : 0;
-    const kind = light === 0 ? code & 7 : (code >> 3) & 7;
-    if (kind !== 0 && kind !== 2) continue;
-    const id = src[at + ROW_TEX] | 0;
-    if (id < 0 || id >= ids) continue;
-    const l = id * lutFloats;
     if (kind === 0 && !(lut[l + 10] < 0 && !baseIsMapless(lut[l + 10]) && (light === 1 || lut[l + 11] >= 0))) continue;
-    const w = lut[l + 8] * src[at + ROW_SCALE];
-    const h = lut[l + 9] * src[at + ROW_SCALE + 1];
+    const w = lut[l + 8] * (mirrored ? -(sx < 0 ? -sx : sx) : sx);
+    const h = lut[l + 9] * sy;
     const side = Math.max(w < 0 ? -w : w, h < 0 ? -h : h);
     let k = Math.ceil(side / span);
     if (!(k >= 1)) k = 1;
@@ -426,13 +400,13 @@ export function sunMapColumnsVertex(source, cells = SUN_MAP_COLUMNS) {
   }
   const head = card
     .slice(0, card.indexOf(after))
-    .replace(quad, 'in vec4 aCell; // the cell\'s centre in the frame, t (floor 0, top 1), side\nin vec4 aBlock; // E-379: this instance\'s block of its frame (x, y) and the blocks a side (z, 0 or 1: one)\nvec2 aQuad;\nuniform sampler2D uTexture;\n')
+    .replace(quad, 'in vec4 aCell; // the cell\'s centre in the frame, t (floor 0, top 1), side\nin vec4 aBlock; // E-379: this instance\'s block of its frame (x, y) and the blocks a side (z, 0 or 1: one)\nvec2 aQuad;\nuniform lowp sampler2DArray uTexture;\n')
     .replace(main, `${FOOTPRINT_GLSL}${twinGlsl()}${MAPS_TABLE_GLSL}${main}  float blocks = max(aBlock.z, 1.0);\n  aQuad = (aBlock.xy + aCell.xy) / blocks;\n`);
   return `${head}  vec2 uvc = mix(aInstUV.xy, aInstUV.zw, aQuad);
   // E-496: the cell's twin texel, through its frame's window (the maps table). N-257: only heights stand a column.
   vec4 win = twinWindow(tid);
   vec4 m = twinTexel(uvc, win);
-  float cellAlpha = texelFetch(uTexture, ivec2(uvc * vec2(textureSize(uTexture, 0))), 0).a;
+  float cellAlpha = texelFetch(uTexture, ivec3(ivec2(uvc * vec2(textureSize(uTexture, 0))), int(aInstPage)), 0).a;
   float z = twinHeights(win) ? twinZ(m) * height * abs(aInstScale.y) : 0.0;
   bool solid = sunKind == 2 || (sunKind == 0 && aInstBase.x < 0.0 && aInstBase.y >= 0.0);
   if (!solid || !twinPresent(m) || cellAlpha < 0.5 || z < 0.5) {
@@ -484,7 +458,7 @@ export function sunMapColumnsVertex(source, cells = SUN_MAP_COLUMNS) {
   vColor = vec4(1.0, castOpacity, 1.0, 1.0);
   vWorld = world;
   vAtlasUV = aInstUV;
-  vTileInv = aInstTileInv;
+  vTileInv = vec3(aInstTileInv, aInstPage);
   vTileOff = aInstTileOff;
   vSunZ = mix(zA, z, aCell.z);
   gl_Position.z = 1.0 - 2.0 * clamp(vSunZ / ${SUN_MAP_ZMAX}.0, 0.0, 1.0);
@@ -552,7 +526,7 @@ ${MAP_TEXEL_WGSL}
 // which its vertices write.
 @fragment
 fn mainFragMap(in: VertexOut) -> @location(0) vec4<f32> {
-  let t = textureSampleLevel(uTexture, uSampler, mix(in.vAtlasUV.xy, in.vAtlasUV.zw, in.vLocal), 0.0);
+  let t = textureSampleLevel(uTexture, uSampler, mix(in.vAtlasUV.xy, in.vAtlasUV.zw, in.vLocal), weedPage(in.vTileInv), 0.0);
   if (t.a < 0.5) { discard; }
   // N-192: one height step at least (SUN_MAP_MIN_Z), so a covered texel never reads as an empty one.
   return weedMapTexel(max(in.vSunZ, ${SUN_MAP_MIN_Z_WGSL}), in.vSunId, in.vColor.g);
@@ -616,7 +590,7 @@ export function sunMapColumnsWgsl(source, cells = SUN_MAP_COLUMNS) {
   // E-496: the cell's twin texel, through its frame's window (the maps table). N-257: only heights stand a column.
   let win = twinWindow(tid);
   let m = twinTexel(uvc, win);
-  let cellAlpha = textureLoad(uTexture, vec2<i32>(uvc * vec2<f32>(textureDimensions(uTexture, 0))), 0).a;
+  let cellAlpha = textureLoad(uTexture, vec2<i32>(uvc * vec2<f32>(textureDimensions(uTexture, 0))), i32(aInstPage), 0).a;
   let z = select(0.0, twinZ(m) * height * abs(aInstScale.y), twinHeights(win));
   let solid = sunKind == 2 || (sunKind == 0 && aInstBase.x < 0.0 && aInstBase.y >= 0.0);
   if (!solid || !twinPresent(m) || cellAlpha < 0.5 || z < 0.5) {
@@ -665,7 +639,7 @@ export function sunMapColumnsWgsl(source, cells = SUN_MAP_COLUMNS) {
   out.vColor = vec4<f32>(1.0, castOpacity, 1.0, 1.0);
   out.vWorld = world;
   out.vAtlasUV = aInstUV;
-  out.vTileInv = aInstTileInv;
+  out.vTileInv = vec3<f32>(aInstTileInv, aInstPage);
   out.vTileOff = aInstTileOff;
   out.vSunZ = mix(zA, z, aCell.z);
   out.position.z = 1.0 - clamp(out.vSunZ / ${SUN_MAP_ZMAX}.0, 0.0, 1.0);

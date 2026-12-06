@@ -6,6 +6,386 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 6 December 2026 (evening) — A Falling Body's Shadow Leans the Right Way
+
+**A body falling over now casts its shadow from where it is over the floor.** The afternoon's fix (N-489) gave a body
+lying on the floor its short shadow back, but the owner stopped the film on the frame in between: the body tilted in the
+air, its shadow a smudge right under it leaning the wrong way, when the standing shadow a frame earlier had gone off
+down-left with the sun. The in-between frames were still using this morning's standing shadow, squeezed down, and
+squeezed it pointed nowhere in particular.
+
+Now every point of the falling body casts from the spot of floor right under it (or from where it is drawn, for a part
+already on the floor), along the light, by how high it is. That alone would have broken the standing case: a flat
+drawing seen edge-on by a sun from the side has no width, and its shadow would collapse to a line. So the body keeps one
+thing from the standing shadow: its own width still faces the light, as much as it still stands, and fades out as it
+lies down. Its lean, and where each part of it is, follow the light honestly; a head that the pose's art holds far out
+in front casts from under the head, even with the sun behind the character.
+
+Standing frames and lying frames draw exactly as before; only the frames in between change, and a test sweeps a falling
+body a hundredth of a degree at a time to check its shadow never jumps (this morning's version jumped 20 pixels at one
+angle). The pictures and films compare the three falls under the scene's sun, a sun behind the character and one from
+the side, and under the lamp.
+
+One question went back to the owner with the films. He stopped on the second frame of a fall and it looked flipped.
+That comes from the standing shadow's convention, which is older than any of this: a standing card turns to face the sun
+on the side to the right of someone standing at the sun, so with the sun behind the character its silhouette is
+mirrored, and the falling frames blend from that turned width. Turn toward the sun but never mirror (the one recommended
+to him), drop the turn and keep everything physical (thin shadows under a side sun), or keep the convention: his call.
+
+## Sunday 6 December 2026 — Which Frame Am I On?
+
+**A sprite can now say which frame it shows, and setSprite can hold any frame of any animation.** Since the animation
+clock arrived (DX-GPUANIM), nobody writes a sprite's frame anywhere: the GPU works it out from the time the animation
+started and its rate. That made animations cheap. It also left games with no way to ask "is the hurt animation on its
+second frame yet?" without doing the clock's math themselves.
+
+`getAnimationFrame()` answers that, and `isAnimation('hurt')` asks which animation is playing without comparing
+strings. Both are on the entity, and on `SpriteRenderer` by index. The frame comes from the same formula the emit and
+the shader use, with the same float32 rounding, so it is the frame on screen. A test proves it: it runs pre-render's real
+emit and decodes the GPU's animation record the way the vertex shader does, at seventeen times, over looping,
+play-once, frozen, sped-up and turning sprites. If I nudge the formula by one frame, five tests go red.
+
+Writing that test turned up a bug (N-490). `setSprite('civil1', 'hurt', -1)`, "show me the last frame of hurt", never
+worked on a real sheet. It looked the frame up as if it were an animation of its own. In Predator's atlas, which packs
+whole frames, there is no such animation, so the call logged an error and the civilian kept walking. Now a frame of an
+animation is that same animation with its clock stopped on the frame. Asking the sprite gives back the sheet, the
+animation and the frame, and handing those three to `setSprite` shows the same picture. It also survives a save and a
+load into an atlas baked in a different order. The still stays put if a walker's code keeps setting its speed every
+tick, and plays again only when the game calls `setSpritesheet` or `setAnimation`.
+
+I checked it on screen on WebGL and WebGPU: before, the civilian showed walk_down; after, the last frame of hurt, the
+same as a hurt animation that played once beside it.
+
+The dead `animationFrame` column is gone too. Its only reader was the debug inspector, which had been naming frame 0
+for every sprite since the clock arrived; now it names the frame you see.
+
+## Sunday 6 December 2026 (afternoon) — A Body on the Floor Has a Shadow Too
+
+**A character lying on the floor casts a short shadow that hugs it.** This morning's fix (N-486) took away the tall
+shadow a lying `.lpc` body cast from its feet, and took too much with it: a part that rose less than two cell rows above
+the floor's row cast nothing at all, and a body on the floor is exactly that. The owner looked at the pictures and saw it
+straight away: the ones left on the floor had no shadow (N-489). Under a low sun a body on the grass with no shade
+around it looks pasted on.
+
+Now every layer of a pose on the floor is a slab: its own drawn pixels laid flat where they are drawn, six cell rows
+thick (about 22 cm on a body 48 rows tall, a torso lying down), and the sun or the lamp casts the slab's top. Each corner
+of the layer lands on its own spot on the floor, moved along the light's ray by the slab's height, so the shadow has the
+body's outline and sits right against it, a little off to the side away from the light. It costs no second draw: the same
+quad, its four corners placed differently.
+
+A layer still standing casts the card N-486 gave it, and between the two nothing jumps: a layer that reaches between one
+and two slabs above the floor blends the slab's landing into the card's, corner by corner, eased in (a straight blend
+pulled the falling body's corners toward the card's cut too early and its shadow shrank before it lay down). A test sweeps
+a falling body a hundredth of a degree at a time and no corner moves more than half a pixel a step. The sheets of a fall
+backward, a fall forward and a hurt, sun alone and lamps alone, WebGL and WebGPU, show the lying bodies with their shade
+back; the standing frames and every scene with nobody lying are the same to the pixel.
+
+Two things stay open for the owner. Whole-frame LPC sheets, the kind Predator's civilians use, carry no floor row, so
+their `hurt` frame still casts the standing card. And at a low sun a hand or a foot can show a sliver of grass between
+itself and its shadow, because one slab shifts by about 11 px there; it closes as the sun climbs.
+
+## Sunday 6 December 2026 (past midnight) — One Atlas, Many Pages
+
+**The big atlas no longer has a size limit: past its largest side it goes on more pages, the layers of one texture
+array, and everything still draws in one bind and one draw.** Every picture a scene shows lives in one big texture, and
+until today that texture had to fit the GPU's largest side. A crowd of 70 different `.lpc` characters packs into an
+8128x8192 atlas; one more batch of characters and the packer simply gave up. A phone whose textures stop at 4096 could
+not even load that.
+
+The answer is a texture array: one texture with layers, all the same size, that a shader picks by index. Each frame
+stays whole on one page, and the texture table, the little texture where every vertex shader looks up its frame's
+rectangle, now carries the page too, folded into a number that was already there (the trim's x, which never passes
+65 536, so the page rides above it for free). The vertex shader takes it out and hands it to the fragment, which reads
+that layer. Every program that reads the atlas does this, on WebGL and WebGPU: the sprites, their shadows in the sun's
+and the lamps' maps, the depth and face passes, the particles, the collider and mesh fills.
+
+Before building any of it I checked that the array itself costs nothing: the same scenes with the atlas as a one-layer
+array, timed on the GPU against the plain texture, on both GPUs of this laptop and both backends. Everything stayed
+within noise. One case read 8 % worse on the GTX 1650's WebGPU, and an A/A of the very same code read 12 % worse: that
+light scene's frames are so short that the GPU's clock wanders between power states inside each run. Good to know for
+the next time a 2 ms frame looks slower.
+
+Then the pages. A scene whose atlas fits one page packs exactly as before, to the pixel. One that does not gets as many
+pages as it needs, each picture on the first page with room. The surprise was the packing time: the 70-character crowd
+on one 8192 page takes 204 seconds to pack; on four pages of 4096 it takes 32. The packer slows down a lot as its bin
+grows, so smaller pages are much faster to fill, and on the GPU they draw at the same speed (within 3 %, a little
+faster on one GPU and a little slower on the other). Every one of its 115 299 frames comes out with the same pixels
+either way, and the crowd looks the same on screen, walking.
+
+A GPU with smaller textures than the atlas's pages gets the atlas packed again for its own size. Baked atlases write a
+PNG per page, the atlas cache keeps a PNG per page, and the atlas inspector has a page selector. And the texture table's
+per-frame flags, which stopped at 786 432 frames, now cover any atlas the table can hold.
+
+Last, a lesson from the morning: a sprite's pixels depended a little on the atlas's size, because the GPU's smaller copies
+of a texture (its mip levels) do not line up with the frames when a side is not a multiple of a power of two. Padding
+the atlas to multiples of 64 fixed it, and that is what lets a page change size without moving a single pixel.
+
+**The pages stay 4096 a side** (the owner's call, later the same day; the plan had said 8192). Four pages of 4096 draw
+as fast as one of 8192, the packer fills them 6.4 times faster, and a bake on pages of 4096 loads on GPUs whose textures
+stop there, ARM's among them, where a bake on larger pages is refused. So `assets.maxAtlasWidth` and `maxAtlasHeight`
+keep their 4096, and an atlas past them simply gets more pages.
+
+## Sunday 6 December 2026 (late night) — The Same Picture, Packed Once
+
+**The big atlas packs each picture once: frames that show the same pixels share one rectangle.** Every picture a scene
+draws goes into one big texture, and until today a picture that appeared twice was packed twice. That happens more than
+it sounds: an Adobe Animate export lists the same piece under many names (the demo's willian has 1 507 sprites on 511
+rectangles), an LPC sheet repeats its idle frame in several animations, and a crowd of `.lpc` characters carries the
+same weapons, frame for frame, in every character.
+
+Now the atlas builder hashes each frame's pixels while it already has them in hand (the trim reads every sheet once),
+and before packing it groups the frames whose pixels are equal, byte for byte; a hash alone never merges two pictures.
+The first frame of each group is packed and drawn; the others point at its rectangle. Every frame keeps its own entry,
+with its own trim offset, size, pivot and maps window, so nothing after the atlas notices: no id, no index, no save
+changes. A frame with height or normal maps shares only with a frame whose maps match too.
+
+The willian demo's atlas went from 2520x4094 to 1854x1854, two thirds fewer texels to draw, upload and keep on the GPU.
+Predator's LPC civilians and the sunStreet people save about a tenth, the big `.lpc` crowds 3 to 4 %. Where nothing
+repeats, the hashing costs about 1 % of the atlas build. No frame's pixels change, and the capture scenes with no
+repeated picture are identical to the pixel on WebGL and WebGPU. The ones whose atlas changed size taught me something
+I did not know: a sprite's pixels at its edges depend on the size of the atlas it lives in, a little, whatever changes
+that size. Growing the old atlas by one empty row moves them just as much. Noted for later. The atlas inspector outlines
+a shared rectangle once and says how many frames show it.
+
+## Sunday 6 December 2026 (night) — Asking an Entity What It Shows
+
+**A game asks an entity which sprite it shows by name now: `hasSprite()`, `getSpritesheetName()`,
+`getAnimationName()`.** Until today the answer was two numbers in shared memory, `SpriteRenderer.spritesheetId[i]`
+and `animationState[i]`, and Predator turned the first into a name for its death decals by hand. The owner did not want
+a game reaching into the shared buffers for that: it should be a method. So the entity has three, and SpriteRenderer has
+the same three by index for code that loops over indices.
+
+The names come back the way `setSprite` and `setSpritesheet` take them, which was the interesting part. Every still
+picture is stored in the big atlas's ids, so the atlas's own index says nothing about where the picture came from; a
+small table, built the first time someone asks after the atlas loads, gives each of those ids back to the sheet that
+declared it. `setSprite('props', 'barrel')` reads back as 'props' and 'barrel', a walking character as its sheet and
+'walk_left'. One case did not round-trip: an `.lpc` character's head was stored as the rectangle of pixels it shares
+with other parts, so its name was lost. A one-frame animation is now stored as itself; the head draws the same pixels
+on WebGL and WebGPU.
+
+Predator, carScene and littleCity read their sprites through the methods, and the guide no longer mentions the columns.
+The walkers' check every tick got faster (6.6 to 3.9 ns an entity); the rest runs once a death or a state change.
+
+## Sunday 6 December 2026 (evening) — More Than 255 Sheets, and a Head on Its Own
+
+**A scene can have 65 535 sprite sheets now, and a character's head can be drawn by itself.** A sprite names what it
+shows with two numbers in shared memory: which sheet, and which of the sheet's animations. Both were bytes, so a scene
+stopped at 255 sheets, and a picture past a sheet's 256th animation could not be named at all. That second limit had
+been patched over once already: the big atlas, which holds every picture of the scene, was cut into extra sheets of 256
+(`bigAtlas@1`, `bigAtlas@2`, ...), so littleCity's 1 067th house was "sheet 5, picture 43". It worked, but every `.lpc`
+character brings about 1 700 pieces, and a crowd of them ran through the 255 sheet ids. The owner's verdict was short:
+255 sheets is far too few.
+
+Both numbers are 16 bits now. The cut-up sheets are gone: a picture past the 256th is simply the big atlas and its own
+index. The table that turns (sheet, animation) into a picture on the pre-render worker used to be one fixed grid of
+256 by 256 entries; now each sheet has a row exactly as long as its animations, sized from the atlas when it loads. With
+the room that freed, a character's piece became an ordinary sprite: `setSprite('rati', 'part_blown_down_head')` puts
+rati's head next to rati. A crowd of 70 characters holds 115 000 pictures, more than 16 bits can count; a piece past
+the 65 535th is named through its own character's sheet instead, so even the last character's head works.
+
+Saves hold the same two numbers, so the save format moved to 10, and a save from before is refused with a message
+saying which format it is. No converter: the owner wants one format, the current one. The pictures of seven scenes are
+the same to the pixel on both backends, and the kernel that reads the new table runs as fast as the old one.
+
+## Sunday 6 December 2026 (afternoon) — One Way to the Sun's Frames
+
+**A directional sprite's shadow now gets its frame one way, whatever its sheet.** A character drawn in many directions
+casts the frame the sun or a lamp sees, not the one the camera sees, and two WASM kernels pick it for every caster each
+frame. They read the sheets' direction tables from a pool of a fixed 65 536 words, and the direction from a byte: a sheet
+with more than 255 directions, or a scene whose tables passed the pool, was left to JavaScript passes on pre-render, a
+second copy of the same rules kept in step by parity tests. No scene ever got there, so that copy cost nothing at run
+time and plenty in upkeep.
+
+Now the pool is as big as the scene's tables: Predator's 256 KB became 34 KB. It could not simply be sized with the rest
+of the render memory, which lives inside Box2D's block and is fixed when the physics worker starts, long before the atlas
+says what the tables are: waiting for the atlas would have made the start 40 % slower. So once the atlas is packed, the
+page asks the physics worker for a second piece of that memory, one message each way while it is idle, and the start
+stays where it was. The direction column is 16 bits: 65 535 directions a sheet. The JavaScript passes, about 480 lines of
+pre-render, left the engine and live on as the oracle the kernels are tested against. A table that does not fit is now a
+load error instead of a quiet slow path, and the pictures are the same to the pixel on both backends.
+
+One lesson on the way: once the slow path was gone, the lamp kernel's rare cases made their calls from inside its loop
+over the rows. They almost never run, but having calls in the loop at all cost it 7.8 %. Breaking out of the loop to make
+them got it back.
+
+## Sunday 6 December 2026 (late morning) — Lying Down in the Sun
+
+**A character lying on the floor now casts the shadow of a body lying on the floor.** An `.lpc` character's layers all
+stood on one ground: the feet's row of its action. That is right while it stands, walks or jumps, and wrong for a death,
+a fall or a hurt's last frames: the body lies across the cell a dozen rows above the feet, so the sun took it for a body
+standing on its feet and cast a tall shadow from them, off across the grass, under nothing.
+
+The owner's `.lpc` files now say where the floor is in each pose: `groundY` on every entry of `frames`, the row of the
+64×64 cell (the feet's row standing, the top of the drawn body lying). The engine reads it into the clip table: each
+step's word that counts its layers keeps its frame's row in its high half, as an offset from the action's ground in
+sixteenths of a pixel, so the GPU finds it in the same texel, by the same clock, as the layers it is about to cast. A
+step whose row is its action's own ground keeps a zero there and casts exactly as before; so does every file without the
+field.
+
+In the sun's and the lamps' maps a layer of a step with a row stands on that row. What lies below it casts nothing (its
+shadow would fall in place, under the body's own pixels); a layer across it keeps its standing part, its corners moved to
+the row along its column so the picture is cut there and not squeezed; a layer that rises less than two cell rows above
+it counts as lying, because a wide part a row above the floor would cast a long thin card across the sun. And the shadow
+of what still stands starts where it stands: under the layer's own middle on the floor, not under the root's feet, so a
+leg still in the air at the end of a fall casts from the leg. The sheets of a fall forward, a fall backward and a hurt,
+before and after, sun alone and lamps alone, WebGL and WebGPU, show the long shadows of the lying body gone and the falling
+body's shadow shrinking into it.
+
+`cast: 'heightMap'` drew the same shadow as the default on these characters, and that is not this bug: a character made
+of layers never casts by columns (N-487, for the owner to decide what it should mean).
+
+## Sunday 6 December 2026 (morning) — The Same Picture Every Frame
+
+**A still lit scene now draws the same light every frame on WebGL.** The crowd's lit capture (`lpcCrowdScene ?lit=1`)
+sometimes failed against itself: the same 9 217 pixels, soft blobs on the grass along a few rows and columns, a little
+lighter or darker. Reading the light back after every frame of one load told the story: about one frame in a hundred
+took a different light, always the same different light, and the next frame was back. Main did it too, at the same
+rate, so it was older than tonight's work.
+
+Every input of the light pass was the same in the odd frames: its uniforms to the last bit, the lights' texture, the
+tiles, the sun's and the lamps' shadow maps, the G-buffer. Drawing the light pass again a moment later gave the normal
+light. What differed was one tap of the sun's shadow map, 17 levels of 255 (a fifth of the sun's shade), along whole
+rows and columns of the floor. The light is drawn at a quarter of the canvas and the sun's map at half, so a floor
+point's place in the map falls exactly on the corner of four texels, and on WebGL the GPU's texture unit chose which
+of the four to read by its own rounding of that place. On the GTX 1650 it chose differently now and then, more often
+when the GPU had other work right behind the light pass. WebGPU never flickered (4 500 frames): its pass works out the
+texel itself, `floor()` of its own float, and reads it.
+
+So WebGL reads the sun's map that way too: the texel the point lies in, then its neighbours whole texels away. 4 500
+frames over three loads, one light. The floor's shade at those corners now always takes the same texel of the four,
+the one WebGPU takes, so a lit WebGL scene's floor shade moves by one map texel (2 px) in places against the last
+release, where the texture unit had rounded the other way. The two backends come closer for it: the crowd's WebGL and
+WebGPU pictures differed in 220 682 pixels, now in 86 411 (the Adobe pieces' lit capture: 93 352 to 56 399). The
+flipped trees and the DX capture scene draw exactly as before on both.
+
+The instrument stays: `tests/bench/frameStabilityProbe.mjs` reads the light and the canvas back after every present
+of a still scene and counts how many different frames it saw.
+
+## Sunday 6 December 2026 (before dawn) — Seventy Different Characters in One Crowd
+
+**A crowd can now hold as many different characters as the atlas has room for: 70 kinds of `.lpc` character drew
+tonight in an 8192 atlas, 118 583 frames, on WebGL and WebGPU with not a line in the console.** Until tonight a frame's
+place in the atlas was a 16-bit number wherever it travelled, so at 39 characters the ids ran out. Widening it meant
+walking every place that keeps one: the render queue, the piece tables, the shadow casters' records, the shader that
+picks a shadow's frame, the texture table the GPU reads. Each went in its own commit, and after each the pictures were
+compared with main byte for byte, sun and lamp shadow maps included: nothing moved.
+
+The shadow rows needed the most thought. Their frame rode in a float, with the shadow's turn hidden in its fraction and
+a piece's code above the largest id; past 16 bits they would have collided. The frame is now a 32-bit word the shader
+reads as an integer: the id, the turn, the piece flag and the mirror each in their own bits, no wider row.
+
+Then the real test, baking a crowd of 81 kinds, found two walls the map had missed. The atlas itself: 81 characters do
+not fit 8192 pixels a side, about 70 do. And pre-render's tables of frame sizes still stopped at 65 536, which no test
+had reached; they now grow with the characters a scene brings, and cost nothing to a scene without them. Along the
+way the bake tool learned to say when it fails (it used to exit quietly), and the shadow stamp lost its last generic
+path, a 6 KB smaller engine.wasm.
+
+## Sunday 6 December 2026 — Sweeping Up After the Full Rows, and One Sheet Id a Character
+
+**The last pieces of the old 22-float shadow rows are gone, and an `.lpc` character now costs one sprite-sheet id instead
+of about eight.** Last night's change left the full rows' leftovers lying around: the shadow maps still had programs for
+them, the GPU queue still kept room for them, a wasm export had lost its last caller, and the stamp kernel kept a
+special path only its benches used. Each went in a commit of its own. The shadow maps' caster rows got a small class of
+their own instead of borrowing a whole sprite batch, which halves their memory (Predator: about 4.5 MB of CPU and 9 MB
+of GPU buffers), and the queue shrank by 10.4 MB. engine.wasm lost 3.4 KB. Not a pixel or a shadow-map texel changed
+against main, on WebGL or WebGPU.
+
+Then the first wall of a big cast. Every 256 animations of the big atlas get a sheet id of their own, so a static sprite
+fits in two bytes; an `.lpc` brings about 1 700 one-frame animations for its pieces, so each character quietly took
+6.6 of those ids, and at 34 different characters the 255 ran out, with a hundred error lines. But nothing ever reads a
+piece through a sheet: a character draws its pieces by global frame id. So those chunks now skip the pieces, and 255 ids
+hold about 250 characters. The next wall is the 16-bit frame id at 39 characters; the map of every place that holds one
+is written down, and widening it is the next job.
+
+## Sunday 6 December 2026 (after midnight) — Every Shadow Frame from One Kernel
+
+**A sprite's shadow now reaches the shadow maps one way: as a keyed caster row, its frame chosen in wasm.** Until
+tonight pre-render could still send a shadow as a full row of 22 floats (its texture, its rectangle, its terms, all
+over again every frame), with JS passes to pick the frame the sun or a lamp sees; and the keyed kernels, which already
+did almost every caster, handed the rare ones back to the JS: a sheet standing on a contact, a sheet whose directions
+are not evenly spread, a caster with no direction drawn yet, a lamp's ray right on the border between two directions.
+A probe of sixteen runs (Predator, the lit crowd, the trees under the sun and lamps, the decorations, the Adobe pieces,
+both backends, two with a resize) found 0 frames with full rows in 7 053, 0 sun rows left to the JS in 17 million, and
+only lamp rays on a border, 0.01 % of the lamp rows.
+
+So the full rows went with every JS pass that framed them, and so did their packs in wasm (pack_sprites, pack_casters
+and their scatter, framed and general forms) and the scatter's inverse region (4 bytes a queue row). A frame before
+Pixi has registered its keyed casters now simply casts nothing; none of them happens in practice, since Pixi registers
+them before the workers start. The rare cases moved into gpuPack.c, ported operation for operation from the JS, with
+V8's own atan2 (fdlibm, now one header shared with the visibility sweep), round and remainder, so the frames match
+bit for bit. The first try put those calls inside the hot loops and cost the common casters 3 to 4 %; listing the
+rare rows in the loop and finishing them after it made the sun's scan 8 % faster than before instead, and left the
+lamps' kernel where it was.
+
+engine.wasm ended 208 bytes smaller even with the new cases in it; the source lost 460 lines and the tests a thousand.
+Not a pixel or a shadow-map texel changed against main on WebGL or WebGPU, the trees changing ways were filmed with no
+jump, and Predator draws every frame keyed by row. One question is left for later: a sheet too big for the kernels'
+pool (none exists) still gets its frame from the JS. Next: the big cast, with one sheet id per .lpc character and
+frame ids past 16 bits (R-2236).
+
+## Saturday 5 December 2026 (near midnight) — Piece Characters Only on the GPU
+
+**A piece character (Adobe Animate or .lpc) now reaches the GPU one way: its root as one row, which the GPU expands
+into its layers.** Until tonight pre-render could still break a character into a row for each of its layers on the
+CPU, cast each layer's shadow from the CPU, sort the whole queue again because the expansion made it longer, and keep
+every asset's frames and pieces in its own tables for that. A probe of twelve runs over every scene with piece
+characters (crowds, the capture scenes, the painter stress, custom layers, a render-target layer, the platformer, the
+mamushka dig) counted 654 466 roots in 4 802 frames: every one went as a GPU row, none was expanded on the CPU. The
+cases that used to need it are load errors now, and every scene is keyed.
+
+Five commits took it out: a bench of the roots' emit first, then the emit's layer loop (a root the GPU cannot take
+yet is held back, no row), the CPU pieces' shadow rows in wasm and Pixi's programs for them, the presort that only ran
+after an expansion, and the asset tables: a record went from 176 to 48 bytes, and an .lpc character's tables from 603
+to 39 KB. engine.wasm lost 7.2 KB, the source 600 lines; the roots' emit kernel came out 6.5 % faster in its bench, no
+scene being slower for it. On the way, one bug: a frame with piece roots on a custom layer only never told the emit
+whether the GPU takes them.
+
+Not a pixel changed against main on WebGL or WebGPU (crowds lit, Adobe pieces lit, decorations, trees under the sun and
+lamps, with their shadow maps), and Predator draws every frame keyed by row. Next: the full caster rows, whose last
+reason was these pieces (R-2235).
+
+## Saturday 5 December 2026 (late night) — One Road to the GPU
+
+**Every sprite now reaches the GPU one way: as a keyed frame, drawn by queue row.** The GPU keeps each sprite's
+statics by entity; a frame sends the poses and what changed, and each instance carries only its row of the render
+queue, whose pose the shader reads from the queue's own columns. Until tonight two other roads were still in the
+engine, though no scene took them. A keyed batch could also draw from a pose stream gathered in the painter's order
+(the form E-201 replaced because it read 16 bytes a row at random), and Pixi could still pack plain 15-float rows for a
+batch without keys: a custom layer or the added glows in a scene without keyed sprites, which no longer exists.
+
+Three commits took them out. The pose-stream form and its six wasm kernels went first: engine.wasm lost 31.8 KB
+(456 718 to 424 957 bytes). Then Pixi's plain upload: a custom sprite layer and the added glows are always followers of
+the entities' keyed batch now (sharing its statics, by entity), and a batch that cannot be one is an engine bug that
+says so at load instead of drawing some other way. The casters' batch still takes its rows as they come; the plain row
+kernel stays for pre-render, which packs the sun's caster rows with it. Tests that built custom layers without keyed
+entities now build the keyed batch first, as the real init does.
+
+Not a pixel changed against main on WebGL or WebGPU (glows, custom layers, decorations, crowds, trees under the sun and
+lamps), and Predator draws every frame keyed by row. Next in this cleanup: the CPU piece expansion (the last casters
+without a key), then the full caster rows that wait on it (R-2234).
+
+## Saturday 5 December 2026 (night) — A Shadow of Its Own, Without Everyone Paying for It
+
+A shadow caster can ask for its own way: no sun shadow or no lamp shadow, a card that does not turn to the light, a
+paler shadow, a wider base, or a frame of its own (a tree that casts a lamp post). Until today one caster asking for
+any of that sent **every** caster's sun shadow the long way: 22 floats a row instead of 7, two JS passes over them, and
+with piece characters in the scene (Adobe Animate, .lpc) their roots expanded on the CPU. A back-off then gave up on
+the pieces' GPU path for a while.
+
+**Now each caster's way goes by key, like everything else keyed.** The wasm scan that already wrote the keyed caster
+rows reads ShadowCaster's columns, packs each caster's way into a 16-byte record (the code bits, its own frame with
+scale and anchor as halves, its base) and keeps it by entity. It lists only the records that changed since the frame
+the renderer last took, and the renderer keeps them in a table by key (a texture on WebGL, a storage buffer on WebGPU)
+that the sun's and the lamps' programs read. Working out the records costs: about 13 column loads a caster, 0.10 to
+0.26 ms at 22 829 casters in a microbench. Moving the pointers into locals, a bit by entity and a loop of their own
+did not move that number, so the scan only works them out while some caster asks (the same 30-frame check as before),
+or until the renderer's table is back to the default. Predator, whose casters ask for nothing, runs the plain scan.
+
+Not a pixel changed against main on WebGL or WebGPU, sun and lamp maps read back texel by texel, including a new
+scene knob where every column of trees casts another way and, on film, changes way every second. The back-off is gone.
+Left: the long rows' JS passes for the cases that still send them (a caster without a key, a map that does not draw
+keyed rows), then the pose-stream form (R-2233).
+
 ## Saturday 5 December 2026 (evening) — One Way to Draw a Sprite
 
 Since step 2 every real scene drew its sprites as keyed frames: the GPU keeps each sprite's statics by entity, and a

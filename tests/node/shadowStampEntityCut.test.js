@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_CASTER_FLOATS, GPU_CASTER_LIGHT_FLOAT } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_CASTER_FLOATS as KF, GPU_KEYED_STAMP_FLOATS as KS } from '../../src/render/gpuQueueLayout.js';
 import { stampLightRangeWasm } from '../../src/render/shadowStampClient.js';
 import { stampLightRange } from '../reference/shadowStamp.mjs';
 import { setup } from '../helpers/shadowStampFrames.mjs';
@@ -14,27 +14,27 @@ import { setup } from '../helpers/shadowStampFrames.mjs';
 const I = 400;
 const RANGE = 2000;
 
-/** Lights at (x, 0); the caster at the origin, one row of GPU_CASTER_FLOATS. */
+/** Lights at (x, 0); the caster at the origin, one keyed caster row (the stamp's only rows). */
 function stampOne(k, xs, maxPE, extra = {}) {
   const { dst, b, scratch } = k;
-  dst.sun.fill(0, 0, GPU_CASTER_FLOATS);
-  for (let f = 2; f < GPU_CASTER_FLOATS; f++) dst.sun[f] = 0.25;
+  dst.sun.fill(0, 0, KF);
+  for (let f = 2; f < KF; f++) dst.sun[f] = 0.25;
   const lights = xs.map((x) => ({ x, y: 0, intensity: I, rangeSq: RANGE * RANGE, maxShadows: 0, invG2: 1, ...extra }));
   const spec = {
-    sun: dst.sun, sunN: 1, sunFloats: GPU_CASTER_FLOATS, lights, lightBegin: 0, lightEnd: lights.length, lightStride: 1,
-    maxPerLight: 0, maxPerEntity: maxPE, used: null, ...scratch, stamp: dst.stamp, stampFloats: GPU_CASTER_FLOATS,
+    sun: dst.sun, sunN: 1, sunFloats: KF, lights, lightBegin: 0, lightEnd: lights.length, lightStride: 1,
+    maxPerLight: 0, maxPerEntity: maxPE, used: null, ...scratch, stamp: dst.stamp, stampFloats: KS, lightFloat: KF,
     stampCap: 16, stampBase: 0, stampLightIdx: dst.stampLightIdx,
   };
   const js = stampLightRange(spec);
-  const jsRows = dst.stamp.slice(0, js * GPU_CASTER_FLOATS);
+  const jsRows = dst.stamp.slice(0, js * KS);
   const jsIdx = dst.stampLightIdx.slice(0, js);
-  dst.stamp.fill(0, 0, 16 * GPU_CASTER_FLOATS);
+  dst.stamp.fill(0, 0, 16 * KS);
   const n = stampLightRangeWasm(b, spec);
   assert.equal(n, js, 'the kernel writes the rows the JS writes');
-  assert.deepEqual(dst.stamp.slice(0, n * GPU_CASTER_FLOATS), jsRows, 'bit for bit');
+  assert.deepEqual(dst.stamp.slice(0, n * KS), jsRows, 'bit for bit');
   assert.deepEqual(dst.stampLightIdx.slice(0, n), jsIdx);
   const rows = [];
-  for (let r = 0; r < n; r++) rows.push({ light: dst.stampLightIdx[r], intensity: dst.stamp[r * GPU_CASTER_FLOATS + GPU_CASTER_LIGHT_FLOAT + 2] });
+  for (let r = 0; r < n; r++) rows.push({ light: dst.stampLightIdx[r], intensity: dst.stamp[r * KS + KF + 2] });
   return rows;
 }
 

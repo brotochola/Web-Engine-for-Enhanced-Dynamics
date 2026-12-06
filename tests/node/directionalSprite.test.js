@@ -129,6 +129,30 @@ test('a wrong spec names each mistake and keeps the rest', () => {
   assert.match(problems.join('\n'), /directions\.idle: an object of directions/);
 });
 
+test('DX-ONEPATH decision 1: a sheet of 300 directions draws its 300th; past 65 535 is a problem; decision 2: an animation past 255 is not', () => {
+  // Every 1.2° from east, four animations around: the direction column (a u16) holds 299.
+  const ring = {};
+  for (let k = 0; k < 300; k++) ring[(k * 1.2).toFixed(1)] = `a${k % 4}`;
+  const id = sheet('ring', ['a0', 'a1', 'a2', 'a3'], { walk: ring });
+  const ds = entity(0, id, { facing: 358.8 * DEG });
+  assert.equal(DirectionalSprite.setGroup(0, 'walk'), true);
+  assert.equal(ds.directions.length, 300);
+  assert.equal(DirectionalSprite.directionIndex[0], 299);
+  assert.equal(animOf(0), 'a3');
+  ds.facing = 1.2 * DEG;
+  assert.equal(DirectionalSprite.directionIndex[0], 1);
+
+  const problems = [];
+  assert.equal(buildDirectionTable('s', { drive: { count: 65536, anims: 'd{i}' } }, ['d0'], problems), null);
+  assert.match(problems.join('\n'), /count \(1\.\.65535\)/);
+  // DX-ONEPATH decision 2: SpriteRenderer.animationState is a u16: directions naming the sheet's animations 256 to 299 load.
+  const many = Array.from({ length: 300 }, (_, i) => `d${i}`);
+  problems.length = 0;
+  const wide = buildDirectionTable('s', { drive: { count: 300, anims: 'd{i}' } }, many, problems);
+  assert.deepEqual(problems, []);
+  assert.equal(wide.anim[299], 299);
+});
+
 test('the nearest direction, kept until the facing is past the border by the margin', () => {
   const t = buildDirectionTable('civil', undefined, LPC);
   const right = t.names.indexOf('right');

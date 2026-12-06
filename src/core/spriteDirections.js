@@ -11,6 +11,11 @@
 /** The eight names a spec may use, every 45° from east. */
 export const DIRECTION_NAMES = Object.freeze(['right', 'downRight', 'down', 'downLeft', 'left', 'upLeft', 'up', 'upRight']);
 
+/**
+ * DX-ONEPATH (the owner's decision 1 of 2026-12-06): a sheet's directions at most, as DirectionalSprite's direction column (a
+ * u16) holds them, 65535 being none (its NO_DIRECTION).
+ */
+const MAX_DIRECTIONS = 65535;
 const TWO_PI = Math.PI * 2;
 /** Two whole turns: wrapAngle's second fast case ends there. */
 const TWO_TURNS = 2 * TWO_PI;
@@ -74,8 +79,8 @@ function groupEntries(sheetName, group, spec, animIndexOf, problems) {
   const where = `assets.spritesheets.${sheetName}.directions.${group}`;
   if (spec.count !== undefined) {
     const count = spec.count | 0;
-    if (!(count >= 1 && count <= 255) || typeof spec.anims !== 'string') {
-      problems.push(`${where}: a count form needs count (1..255) and anims, such as 'drive_{i}'`);
+    if (!(count >= 1 && count <= MAX_DIRECTIONS) || typeof spec.anims !== 'string') {
+      problems.push(`${where}: a count form needs count (1..${MAX_DIRECTIONS}) and anims, such as 'drive_{i}'`);
       return out;
     }
     const start = Number(spec.startAngle) || 0;
@@ -192,7 +197,7 @@ export function buildDirectionTable(sheetName, spec, animationNames, problems = 
     groups.push(group);
     entries.push(e);
   }
-  if (groups.length === 0 || groups.length > 255) return null;
+  if (groups.length === 0 || groups.length > 65535) return null;
 
   // The sheet's directions: every group's angles, each once, in order from east.
   const all = [];
@@ -203,8 +208,8 @@ export function buildDirectionTable(sheetName, spec, animationNames, problems = 
     }
   }
   all.sort((a, b) => a.r - b.r);
-  if (all.length > 255) {
-    problems.push(`assets.spritesheets.${sheetName}.directions: more than 255 directions`);
+  if (all.length > MAX_DIRECTIONS) {
+    problems.push(`assets.spritesheets.${sheetName}.directions: more than ${MAX_DIRECTIONS} directions`);
     return null;
   }
   const count = all.length;
@@ -259,7 +264,7 @@ function directionsOnScreen(table, scaleY) {
  * (so a facing on a border does not flicker between two). pickDirectionArgs with its doubles passed here.
  * @param {{ count: number, uniform: boolean, start: number, step: number, angles: ArrayLike<number> }} t
  * @param {number} facing radians
- * @param {number} current the direction drawn now, or 255 for none
+ * @param {number} current the direction drawn now, or NO_DIRECTION (65535) for none
  * @param {number} margin radians
  */
 export function pickDirection(t, facing, current, margin) {

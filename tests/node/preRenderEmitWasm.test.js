@@ -146,6 +146,7 @@ async function setup({ ySort, maxItems = MAX, count = MAX, seed = 0x5eed, persis
     : null;
   const m = createRenderQueueMemory(maxItems, computeBufferSize(maxItems), computeGpuQueueBufferSize(caps), {
     entities: N,
+    textureBytes: 1 << 20,
     spriteBytes: SpriteRenderer.getBufferSize(N),
     casterBytes: ShadowCaster.getBufferSize(N),
     decorationBytes: DecorationComponent.getBufferSize(DECOS),
@@ -1661,10 +1662,7 @@ test('a keyed custom layer\'s rows carry their entities\' keys, marked with the 
     const at = (3 - 1) & 1 ? L.queueBByte : L.queueAByte;
     createViews(m.buffer, CLMAX, at).tint[i] = 0;
   }
-  // As the entities queue's emit under K_SKIP leaves it, for the sun's pack after the layers.
-  w._emitSkippedStatics = true;
   q = emit(3, 1, true);
-  assert.equal(w._emitSkippedStatics, true, 'the layer\'s emit leaves the entities\' skipped-statics flag');
   const marked = [];
   for (let i = 0; i < rows; i++) if (q.key[i] >= KEY_CHANGED) marked.push(i);
   assert.deepEqual(marked, [10, 20], 'the two changes marked');

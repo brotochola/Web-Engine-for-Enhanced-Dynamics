@@ -11,6 +11,8 @@
  * --query k=v (repeatable, both sides), --query-a / --query-b (one side), --warmup-ms (default 1500), --seconds
  * (default 6), --ffmpeg <path> (default ffmpeg on PATH, else D:/ffmpeg/ffmpeg.exe), --keep-frames. --full-rev: the
  * worktrees hold the whole revision, its scenes too, not only its src/ (an API change).
+ * --overlay-a / --overlay-b <repo path>=<file> (repeatable): that file copied over the path in that side's worktree (an
+ * asset the change needs, e.g. a .lpc with new data); side b needs --hyp-rev, so the working tree is never written.
  * Audio is muted. Exit 1 on a page error.
  *
  * --jumps (on by default; --no-jumps skips it) counts one-frame jumps per side: a frame whose pixels differ from both
@@ -41,7 +43,7 @@ const GRAY_W = 640;
 const GRAY_H = 360;
 
 function parseCli(argv) {
-  const opts = { query: [], queryA: [], queryB: [], warmupMs: 1500, seconds: 6, keepFrames: false, jumps: true, jumpOptions: {} };
+  const opts = { query: [], queryA: [], queryB: [], overlayA: [], overlayB: [], warmupMs: 1500, seconds: 6, keepFrames: false, jumps: true, jumpOptions: {} };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => argv[++i];
@@ -52,6 +54,8 @@ function parseCli(argv) {
     else if (arg === '--query') opts.query.push(next());
     else if (arg === '--query-a') opts.queryA.push(next());
     else if (arg === '--query-b') opts.queryB.push(next());
+    else if (arg === '--overlay-a') opts.overlayA.push(next());
+    else if (arg === '--overlay-b') opts.overlayB.push(next());
     else if (arg === '--warmup-ms') opts.warmupMs = Number(next());
     else if (arg === '--seconds') opts.seconds = Number(next());
     else if (arg === '--out') opts.out = next();
@@ -67,6 +71,8 @@ function parseCli(argv) {
     else throw new Error(`filmScene: unknown argument ${arg}`);
   }
   if (!opts.scene || !opts.sceneExport || !opts.out) throw new Error('filmScene: --scene, --scene-export and --out are required');
+  if (opts.overlayA.length && !opts.vs) throw new Error('filmScene: --overlay-a needs --vs');
+  if (opts.overlayB.length && !opts.hypRev) throw new Error('filmScene: --overlay-b needs --hyp-rev (the working tree is never written)');
   return opts;
 }
 
@@ -202,6 +208,17 @@ function countJumps(ffmpeg, side, frames, opts) {
   return record;
 }
 
+/** Copies each `<repo path>=<file>` of `list` over that path in the worktree at `root`. */
+function applyOverlays(root, list) {
+  for (const pair of list) {
+    const at = pair.indexOf('=');
+    if (at <= 0) throw new Error(`filmScene: an overlay is <repo path>=<file>, not ${pair}`);
+    const to = path.join(root, pair.slice(0, at));
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(pair.slice(at + 1), to);
+  }
+}
+
 async function main() {
   const opts = parseCli(process.argv.slice(2));
   const ffmpeg = findFfmpeg(opts.ffmpeg);
@@ -214,6 +231,8 @@ async function main() {
     root: opts.hypRev ? ensureRevWorktree(opts.hypRev, { ...wt, tag: 'hyp' }).root : repoRoot,
     query: opts.queryB,
   });
+  if (opts.vs) applyOverlays(sides[0].root, opts.overlayA);
+  if (opts.hypRev) applyOverlays(sides[sides.length - 1].root, opts.overlayB);
   const browser = await chromium.launch({
     headless: false,
     channel: 'chrome',

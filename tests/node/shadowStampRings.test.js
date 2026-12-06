@@ -12,7 +12,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_CASTER_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
 import { stampLightRangeWasm } from '../../src/render/shadowStampClient.js';
 import { stampLightRange } from '../reference/shadowStamp.mjs';
 import { MAX, rng, setup } from '../helpers/shadowStampFrames.mjs';
@@ -20,11 +20,11 @@ import { MAX, rng, setup } from '../helpers/shadowStampFrames.mjs';
 /** Casters at random float positions on a side × side field; float 2 holds the caster's index (its id in a row). */
 function fillCasters(r, sun, n, side, spot) {
   for (let c = 0; c < n; c++) {
-    const b = c * GPU_CASTER_FLOATS;
+    const b = c * GPU_KEYED_CASTER_FLOATS;
     sun[b] = spot ? 1000 + 16 * Math.floor(r() * 8) : r() * side;
     sun[b + 1] = spot ? 1000 + 16 * Math.floor(r() * 8) : r() * side;
     sun[b + 2] = c;
-    for (let f = 3; f < GPU_CASTER_FLOATS; f++) sun[b + f] = r();
+    for (let f = 3; f < GPU_KEYED_CASTER_FLOATS; f++) sun[b + f] = r();
   }
 }
 
@@ -32,7 +32,7 @@ function specOf(dst, scratch, n, lights, maxPerLight, maxPerEntity) {
   return {
     sun: dst.sun,
     sunN: n,
-    sunFloats: GPU_CASTER_FLOATS,
+    sunFloats: GPU_KEYED_CASTER_FLOATS,
     lights,
     lightBegin: 0,
     lightEnd: lights.length,
@@ -42,10 +42,11 @@ function specOf(dst, scratch, n, lights, maxPerLight, maxPerEntity) {
     used: null,
     ...scratch,
     stamp: dst.stamp,
-    stampFloats: GPU_CASTER_FLOATS,
-    stampCap: dst.stamp.length / GPU_CASTER_FLOATS,
+    stampFloats: GPU_KEYED_STAMP_FLOATS,
+    stampCap: dst.stamp.length / GPU_KEYED_STAMP_FLOATS,
     stampBase: 0,
     stampLightIdx: dst.stampLightIdx,
+    lightFloat: GPU_KEYED_CASTER_FLOATS,
   };
 }
 
@@ -108,8 +109,8 @@ test('the ring walk stops early: a light gathers a fraction of the casters in it
   const L = { x: 2000.25, y: 1900.5, intensity: 1, rangeSq: 3000 * 3000, maxShadows: 0 };
   let inRange = 0;
   for (let c = 0; c < MAX; c++) {
-    const dx = dst.sun[c * GPU_CASTER_FLOATS] - L.x;
-    const dy = dst.sun[c * GPU_CASTER_FLOATS + 1] - L.y;
+    const dx = dst.sun[c * GPU_KEYED_CASTER_FLOATS] - L.x;
+    const dy = dst.sun[c * GPU_KEYED_CASTER_FLOATS + 1] - L.y;
     if (dx * dx + dy * dy <= L.rangeSq) inRange++;
   }
   d64.fill(-1);
@@ -138,8 +139,8 @@ test('on frames built on ties the ring walk keeps the lim nearest, ties at the l
     const kept = stampLightRangeWasm(b, specOf(dst, scratch, n, [L], lim, 1));
     const fd = [];
     for (let c = 0; c < n; c++) {
-      const dx = dst.sun[c * GPU_CASTER_FLOATS] - L.x;
-      const dy = dst.sun[c * GPU_CASTER_FLOATS + 1] - L.y;
+      const dx = dst.sun[c * GPU_KEYED_CASTER_FLOATS] - L.x;
+      const dy = dst.sun[c * GPU_KEYED_CASTER_FLOATS + 1] - L.y;
       const d2 = dx * dx + dy * dy;
       if (d2 > L.rangeSq) continue;
       if (L.coneCos !== undefined) {
@@ -155,7 +156,7 @@ test('on frames built on ties the ring walk keeps the lim nearest, ties at the l
     if (fd.length <= lim) continue;
     const F = fd.map((e) => e.f).sort((a, b2) => a - b2)[lim - 1];
     const keptIds = new Set();
-    for (let row = 0; row < kept; row++) keptIds.add(rows[row * GPU_CASTER_FLOATS + 2]);
+    for (let row = 0; row < kept; row++) keptIds.add(rows[row * GPU_KEYED_STAMP_FLOATS + 2]);
     assert.equal(keptIds.size, kept, `frame ${k}: each caster once`);
     const fOf = new Map(fd.map((e) => [e.c, e.f]));
     for (const e of fd) if (e.f < F) assert.ok(keptIds.has(e.c), `frame ${k}: caster ${e.c} under the lim-th kept`);

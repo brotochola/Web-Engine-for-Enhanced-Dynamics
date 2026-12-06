@@ -182,8 +182,9 @@ The newcomer's review of every rendering knob: RENDER_KNOBS_REVIEW.md#DX-ONEPATH
      per character; past a maximum size, pages made automatically (bigAtlas0, bigAtlas1, …). **The owner said yes
      (2026-12-01) to this proposal:** one texture array (TEXTURE_2D_ARRAY / `texture_2d_array`, as the decal tiles already use), a page a layer, the
      frame's page in the frame table, so one bind and one draw as today; always an array (one path) once a GPU
-     measurement on both GPUs shows a one-layer array costs nothing; pages of 8192 by default. It pays on GPUs whose
-     limit is 8192 (WebGPU's guaranteed minimum: about 80 kinds there) and in memory (no 16384² texture half empty).
+     measurement on both GPUs shows a one-layer array costs nothing; pages of 4096 by default (the owner, 2026-12-06
+     evening; the plan said 8192: "The owner's decisions of 2026-12-06, evening" below). It pays on GPUs whose limit is
+     8192 (WebGPU's guaranteed minimum: about 80 kinds there) and in memory (no 16384² texture half empty).
    Not wanted: wider sheet ids. Start-up packing time does not matter (games ship a baked bigAtlas).
 6. Then the other doubles above, one by one.
 
@@ -392,10 +393,28 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
 3. ~~**Piece roots on custom layers**~~ (done, 899aadce; tools 1e97cc53, d52e55e1): a keyed layer's emit leaves roots
    as one row (held back on the same terms), pre-render sums their instances into the keyed header's LAYER_ROOTS0/1, and
    the layer's follower expands them in the pieces form; 0 px on WebGL, WebGPU and `?pack=preRender`, 0 jumps on film.
-4. **The sun's remaining CPU reasons:** `_casterKindsOn` (sunKind / orient / opacity / baseRadius) and `_shadowFramesOn`
-   (N-188) send full sun rows and, with pieces, expand roots on the CPU; keyed caster rows need those values by key
-   (rarely changing: marks, not every frame; not in every sprite's statics row). The back-off `_pieceCastMissed` has no
-   other trigger once the sprite + piece character load error holds (step1d).
+4. ~~**The sun's remaining CPU reasons**~~ (done, b0e94598; tool 6ffd7864; R-2233): `_casterKindsOn` (sunKind / orient /
+   opacity / baseRadius) and `_shadowFramesOn` (N-188) no longer send full sun rows or expand roots on the CPU. The
+   keyed caster scan works out each caster's record (DX-CASTER's code, its own frame with f16 scale and anchor, the
+   corrected base), holds it by entity and lists the ones that moved since the frame Pixi last took (keyed header
+   WAYS_DRAWN); Pixi keeps them by key (casterWays.js: a texture on WebGL, a storage buffer on WebGPU) and the keyed sun
+   and lamp programs read them before the frame table; piece roots ignore them. The records are worked out only while
+   the 30-frame kinds and frames scan finds a caster asking, or while held records still go back to the default
+   (CW_DEFAULTS): Predator runs the plain scan (0.10 ms at 22 829 rows); a scene where casters ask pays 0.26 ms there.
+   `_pieceCastMissed` and GPU_FLAG_CASTER_OWN are gone; a root frame whose rows went full (a caster without a key)
+   keeps the last shadows and says so once. Pictures 0 px / 0 texels against main on both backends (dxCaptureScene,
+   flippedTreesSunScene with lamps and the new `?ways=1`, lpcCrowd `?lit=1`); films with no new jumps.
+   **4b, left:** the full rows' JS passes (computeCasterCodes, the frames a light sees) for maps not drawing keyed rows
+   (LIVE 0) and casters without a key; they go into the kernel or go with those paths.
+   **4b's premise (probe, 2026-12-05, not kept):** the keyed rows the kernels leave to the JS are rare. Predator
+   `?light3d=1`, 480 frames: the sun's scan listed 0 of 6 481 556 rows, the lamps' 378 of 3 303 823 (a sector's border
+   within the margin), no frame went full; lpcCrowd `?lit=1` and flippedTreesSunScene `?lamps=6` none. Porting those
+   cases (non-uniform and contact tables, SF_DEFER, the lamps' border margin) saves no time and removes no JS while the
+   full rows still need sunFrameFor and lampFrameFor. So 4b goes with the full rows: once the CPU piece expansion is
+   gone (part 2's tail: its rows are the only casters without a key) and a LIVE-0 frame waits instead of packing them,
+   the full sun and stamp rows go (the pack's sun form, `_applyShadowTextures`, `_tagCasterRows`, applySunFramesFor,
+   the full stamp form), and the keyed cases move into the kernels then, with sunFrameFor and lampFrameFor kept only as
+   test oracles.
 5. ~~**A sitting on step 2**~~ (done, R-2227; base bf3505f5, hyp a5911fc8, 2 pairs): Predator neutral on the GTX 1650
    and the Radeon; customLayerStress `?rt=1` Pixi 3.13 -> 1.74 ms (-43 %), pre-render 7.67 -> 7.08; lpcCrowd `?lit=1`
    pre-render 3.07 -> 2.71, Pixi 2.80 -> 2.60; glowStress `?glowMode=add` a tie for Pixi. **Found, not chased:** logic's
@@ -424,15 +443,20 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
    geometry and the static stream; 44 bytes a sprite less on the CPU and 88 on the GPU for every keyed batch, 11.0 and
    22.0 MB at 250 000 sprites; the batch's programs start from its own resources, `_makeResources`; a split batch without
    statics throws). Pictures 0 / 921 600 px on both backends (R-2231).
-   **Pixi's plain sprite upload** (`upload`'s pack for a batch that is not split): no real scene reaches it. The custom
-   layers are keyed followers, the glows too wherever keyed frames are drawn by queue row (init always sets it), and the
-   caster batch commits rows (`commitInstances`, `commitKeyedCasterRows`). Tests still do: harnesses that make custom
-   layers without keyed entities (customLayerPainter, layerBlendSinglePass, pixiGpuPack's batches), and the glow batch in
-   the pose-stream form (the constructor's `_keyedPosesByRow = false`; painterRadixWired's Pixi run). It goes with the
-   pose-stream form, whose harness work is the same: the glow batch a follower only, a sprite layer a follower only, and
-   `_sharedRows`, the batch's `packInstancedRowsWasm` call and pixiWorker's unkeyed glow branch (`_commitPackedBatch` of
-   pre-render's glow rows) with them. pack_sprites* stay: pre-render packs its caster rows and the glow rows of its
-   unlisted split with them.
+   **The pose-stream form and Pixi's plain sprite upload** (done, 2026-12-05, R-2234; none of it reachable: Pixi's init
+   always drew keyed frames by queue row, and every real scene's custom sprite layers and added glows are keyed
+   followers): a keyed batch draws by queue row only (7ea5fa7a: GPU_FLAG_KEYED_ROWS and the posesByRow programs gone, the
+   by-row ones named `_rowShader`, `_markRowShader`, `_rowGeometries`; PIXI_KEYED_FORM is `{ ROWS: 1 }`); its kernels
+   (765c3f79: pack_sprites_keyed, _gbuf, _gbuf_statics and their _all forms, sprite_pose; opaque_keyed_slots reads row
+   words only; engine.wasm 456 718 -> 424 957 bytes, gpuPack.wasm 120 275 -> 88 514); the plain upload (0035a17a:
+   `upload()` packs keyed frames alone, `_sharedRows` and the batch's `packInstancedRowsWasm` call gone, an upload to a
+   plain batch throws, the casters' commits rows; pixiWorker's unkeyed glow branch gone; the glow batch and a sprite
+   layer's batch are keyed followers only, an engine bug throwing where they cannot be; the layers' screen-space upload
+   for render targets gone; Pixi's glow rows laid out only with keyed frames). Pictures 0 / 921 600 px against main on
+   both backends; Predator's keyedFramesProbe keyed by row. pack_sprites* stay: pre-render packs its caster rows with
+   them. **Left:** pre-render's unlisted glow pack (`_writePackedGlow`'s 15-float branch, reached only by a frame whose
+   glows its split does not list, which no scene makes) has no reader now; it goes with the GPU queue's glow region (a
+   list of queue rows, not 15-float rows) in a pre-render cleanup.
    **The AdobeAsset directory stays for now:** a root that does not go as one piece-root row still expands on the CPU
    from it (an entity that also draws a sprite, a clip past the record's 15 bits, more layers than qPieces counts), and
    the piece-root path reads its `pad` words (the first global piece clip, the clips' most layers). It goes when
@@ -441,4 +465,632 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
    1.61 -> 1.18) and the Radeon (4 pairs: pre-render 1.84 -> 1.88, noise), customLayerStress, lpcCrowd, glowStress.
    **Merged to main** (09f357e8, 2026-12-05) with DX-NOBUILD: release notes in NEXT_RELEASE.md (41954496), bundles
    rebuilt (1c51488a; test:bundle and test:node:bundle green).
-   **Next:** item 4 (the sun's caster values by key), then the pose-stream form with the plain upload above.
+   **Next:** item 4 done (2026-12-05, R-2233); the pose-stream form and the plain upload done (R-2234); then the CPU
+   piece expansion, then 4b with the full caster rows (item 4's note), then step 5 (a big cast).
+
+## Part 2's tail: the CPU piece expansion goes (2026-12-05, branch `dx/onepath-sprites`)
+
+**Premise (probe, not kept).** A wrapper around `PreRenderWorker.emitSpriteQueue` in the running worker, from before
+its first emit, counted each emit's collector roots (type 6) and the rows it wrote: roots left to the GPU (texture
+PIECE_ROOT_TEXTURE), roots held back, pieces expanded on the CPU (type 6, another texture), frames with CPU piece casters
+(`_emitPieceCasters`). Twelve runs on Playwright's Chromium (Radeon): lpcCrowdScene (default, `?lit=1` on WebGL and
+WebGPU), adobePieceCaptureScene (plain and `?lit=1`), painterAdobeStressScene, customLayerStressScene `?lpc=40` (and
+`&rt=1`: roots on a custom layer, a render-target layer), adobeAnimateScene (WebGL, WebGPU), mamushkaDigScene,
+platformerGameScene (its character on a custom layer). **4 802 frames, 654 466 roots: every one went as one GPU row;
+0 expanded on the CPU, 0 held back, 0 frames with CPU piece casters.** Why none: the kernel's own cases (an entity
+that also draws a sprite, a clip past the record's 15 bits, a frame of more than 255 layers) are load errors since step
+1d (sceneLoadLimits.js); every real scene lays out keyed frames (`packGpuSprites` 'pixi' or 'preRender', its only
+values, and a SpriteRenderer pool) with every custom layer keyed; and Pixi says its clips (PIECES) and its keyed
+casters (LIVE) at load, before pre-render's first emit, so the start-up case (roots expanded while Pixi's batch had not
+said FORM) never came. The path is reached only by Node tests that build the emit without keyed regions or with GPU
+pieces off. So no scene loses CPU work and no sitting can change the verdict; the kernel bench of the roots' emit
+checks that emit_rows' code did not move (R-2216: its register allocation once cost the root loop 12 %).
+
+**Plan, a commit each (suites green at each):**
+1. Tool: preRenderEmitAdobeMicrobench gains `--roots gpu`, the roots as the GPU path emits them (a keyed queue with root
+   records, one row a root), measured before and after the change.
+2. The emit never expands a root: a root it cannot leave to the GPU has no row (as PIECES_HELD held it; the slot goes,
+   no `qPieces` column means held). Pre-render's gate is Pixi's word alone (PIECES and LIVE said): `_piecesCastKeyed`
+   and `_holdPieceRoots`' FORM test go. adobe_root's loop, piece_casters, the overflow result and its warning, the JS
+   reference's `_emitAdobePieces`, the CPU path's tests.
+3. The CPU path's casters: gpuPack.c pack_piece_casters, pre-render's call and `_gpuSunPieceRows`, Pixi's full-row
+   piece casting (expandPieceStampRows, ROW_PIECE_GLSL/WGSL, CAST_CODE_PIECE, PIECE_ROW_FIRST/COUNT), their tests and
+   ASan group.
+4. The presort (E-138, the collector sorted before an emit that wrote twice its rows): no emit expands now.
+5. The AdobeAsset directory keeps what a root row reads (kind, the clips' frame counts and rates, the timing rows and
+   LUT for adobe_frame's check, the pad words); the piece arrays, frame lists and bounds leave the emit's tables.
+No API change and nothing a game can see (no scene reached the path).
+
+**Done (2026-12-05, R-2235; five commits):** the tool (9b7ff93d); the emit (0db999b3: adobe_root writes the root's
+one row or none, held back while GPU pieces are off or with no pieces column; piece_casters, the PIECES_HELD slot, the
+overflow result and warning, `_emitAdobePieces` gone; pre-render's gate is `_pieceRootsGate`, Pixi's PIECES and LIVE,
+the FORM test gone, and it now also runs on a frame whose entities queue is empty, which never set it; preRenderEmit.wasm
+54 615 -> 48 248 bytes; the roots' emit kernel 2 573 -> 2 739 ops/s, +6.5 %, 8 of 8 pairs, same checksum); the casters
+(814c5e89: pack_piece_casters, `_gpuSunPieceRows`, lampMap's expandPieceStampRows branch, the full rows' sun and lamp
+map programs without spriteShadowRowPieces, CAST_CODE_PIECE, PIECE_ROW_FIRST/COUNT; gpuPack.wasm 88 514 -> 87 426);
+the presort (b1b902d9: E-138's collector sort, F_PRESORTED, the emitPresortKeys/Order regions, 8 bytes a queue row;
+kernels flat); the directory (40b352c5: 176 -> 48 bytes a record, the directory 45 056 -> 12 288 bytes, the .lpc
+fixture character's tables 603 248 -> 38 600; planAsset keeps its checks, since the clips' most layers and Pixi's clip
+table read the frames and pieces). engine.wasm 424 957 -> 417 576 bytes; src and wasm 172 lines added, 766 removed,
+tests 146 / 1 036. Pictures 0 / 921 600 px against main on WebGL and WebGPU (lpcCrowd `?lit=1`, adobePieceCapture
+`?lit=1`, dxCaptureScene `?deco=1`, flippedTreesSunScene `?hour=15` with 0 texels of the sun's map and, `?lamps=6`, of
+the lamps'); Predator `?light3d=1` keyedFramesProbe keyed by row on both backends, no errors. No sitting: no scene ran
+the deleted code. **Left:** the pose stash's root frames (the collect writes poses into the stash on a frame with a root;
+a root is one row now, so the queue's own columns would do) and a scene without keyed frames now draws no piece
+character (none exists: keyedSpritesEnabled). **After it:** pre-render's 15-float glow rows (171a33bb: R-2234's
+leftover; the writer sends the split's queue rows only, 0 px with `?pack=preRender` on glowStress and lpcCrowd) and
+`_beginUpload`'s screen-space tile world (c9329237: every upload is world space) went. The casters' batch's plain sprite
+program stays: never compiled or linked (E-494), and dropping it needs the batch's mesh to start on the shadow program.
+
+**Next:** 4b with the full caster rows (item 4's note: a LIVE-0 frame waits, the full sun and stamp rows go, the keyed
+cases move into the kernels), then step 5 (a big cast).
+
+## 4b: the full caster rows go (2026-12-05, branch `dx/onepath-sprites`)
+
+**Premise (probe, not kept).** A wrapper around pre-render's `_packGpuSun`, `_finishKeyedSunFrames` and
+`_applyLampFrames` and Pixi's `_drawSunMap` and `lampMap.draw` in the running workers, patched before pre-render's first
+frame, counted LIVE-0 frames (Pixi's keyed header's LIVE word 0), frames whose casters went full while LIVE (a caster
+without a key below keyBase, or the kernel declining), the keyed rows the kernels left to the JS and why, and the frames
+Pixi drew from full rows. Sixteen runs on the installed Chrome (GTX 1650): Predator `?light3d=1`, lpcCrowd `?lit=1`,
+flippedTreesSunScene `?hour=15` (and `&lamps=6`, `&ways=1`), dxCaptureScene `?deco=1`, adobePieceCapture `?lit=1`, each on
+WebGL and WebGPU, and two with a resize (`window.scene.resize(960, 600)` and back: Predator WebGL, lpcCrowd WebGPU).
+**0 LIVE-0 frames and 0 full frames in 7 053 frames with casters; Pixi drew 0 frames from full rows.** Pre-render's first
+frame already reads LIVE 1: Pixi registers the keyed casters in its initialize (`_initEntitiesLayer`,
+`shadowMaps.registerKeyedCasters`), and the workers start only after every one reported ready; LIVE is never stored 0 after
+(a resize keeps it). A caster without a key cannot come from the emit: only sprite rows (and piece roots) cast, and their key
+is their entity. So waiting on a LIVE-0 frame changes no frame a game draws, and nothing reaches the full rows.
+**Keyed rows left to the JS:** the sun 0 of 8 658 092 rows (Predator WebGL, 695 frames) and 0 of 8 426 497 (WebGPU);
+the lamps 331 of 3 524 526 (WebGL) and 301 of 3 465 772 (WebGPU), every one a ray within the margin of a sector's border
+(sheets 41-44, Predator's 4-direction people); no list overflowed, no call went to the JS passes whole; the other scenes
+list none (no lamp row of a directional caster). Predator's direction tables take 8 504 of the pool's 65 536 words (no
+sheet deferred). The cases the kernels leave are reached by the tests only (castFramesParity.test.js's random tables:
+uneven, on a contact, no direction drawn, a pool too small).
+
+**Done (2026-12-06, R-2236; eight commits after the premise):** the LIVE-0 wait (3f86b388: `_packGpuSun` sends no
+caster rows while LIVE is 0, the lamps' lights still gathered); the full rows (af672938: pre-render's full sun path,
+`_applyShadowTextures`, the full sun and lamp frame passes, computeCasterCodes, now casterWays.test.js's reference,
+`_emitSkippedStatics`; a keyed scan that declines, which no scene makes, keeps last frame's shadows and says so once as
+an engine bug); gpuPack's full packs (ed8eab16: pack_sprites, pack_casters, their scatter and E-394 framed forms, the
+general path; lamp_frames takes keyed rows only; engine.wasm 417 576 -> 408 614); the scatter's inverse region
+(a23642c3, 4 bytes a queue row); the keyed cases into the kernels (tool 37ace14e, ASan headers b11f0cd2, fdlibmAtan2.h
+8697aa7c shared with visibilitySweep.c, then 5fe02f35): a sheet on a contact (uniform: frameOf with N-297's code;
+uneven: the nearest direction turned by the sun), a table that is not uniform or a caster with no direction drawn
+(sunFrameDirection: the aim's or the facing's angle on the sheet's floor), a lamp table without the border geometry and
+a ray within the margin (lampFrameFor's turn), each ported operation for operation. The scan and lamp_frames list those
+rows in their loops and give them after (sun_frames_cold, lamp_frames_cold): a first version that called them inside
+the loops cost the uniform rows 3 to 4 %. Kernels, 4+4 ABAB against 37ace14e, same checksums: sunFramesMicrobench
+`--path scan` 32.8 -> 30.2 ms (-8 %, 4 of 4), lampFramesMicrobench `--path wasm` a tie. engine.wasm 417 576 -> 417 368
+bytes over 4b; src and wasm 786 lines added, 1 245 removed (126 of them moved into fdlibmAtan2.h), tests 787 / 1 805.
+Pictures 0 / 921 600 px against main on WebGL and WebGPU, with 0 texels of the sun's and the lamps' maps
+(flippedTreesSunScene `?hour=15`, `&lamps=6`, `?hour=9&lamps=6&ways=1`; dxCaptureScene `?deco=1`; lpcCrowd `?lit=1`;
+adobePieceCapture `?lit=1`); Predator `?light3d=1` keyedFramesProbe keyed by row on both backends, no errors; the trees
+changing ways filmed against main on both backends, no jump frames. No scene sitting: dead code, and the moved cases took
+0 sun rows and 0.01 % of the lamp rows in the scenes.
+**Held, for the owner:** a sheet whose frames the pool's 65 536 words cannot hold, whose fixed front is no direction, or
+with more than 255 directions (KEYED_SUN_DEFER) still leaves its casters to the JS, so `sunFrameFor` and `lampFrameFor`
+stay in src, not only as test oracles (no scene has such a sheet; Predator uses 8 504 words). Ways out: size the pool
+from the tables (the atlas and the tables load in parallel, SST-4), cast the sprite's own frame past the pool and say so
+once, or keep the JS for those sheets.
+**Left:** Pixi's full-row branches (the sun map's and the lamps' map's full programs, `GPU_CASTER_FLOATS`), reached now
+only on a frame with no caster rows (the volumes alone), and the GPU queue's sun and stamp regions sized for 22-float
+rows; `packKeyedCastersWasm` (pack_casters_keyed) has no caller in src; the stamp benches keep `ROW_FULL`; the pose
+stash's root frames (optional, not started).
+
+**Next:** step 5 (a big cast): one sheet id per .lpc, frame ids past 16 bits, DX-ATLASDEDUP, atlas pages as a texture
+array.
+
+## 4b's leftovers (2026-12-06, branch `dx/onepath-sprites`)
+
+Done, each in its own commit: the sun's and the lamps' maps lost their full-row programs (a63ec8fb: a frame with no
+caster rows needs only the uniforms, the columns' grid and the volumes, so the keyed programs and their passes serve it;
+the pointing helpers, uFoot, uMapsLut and uLampTiles, now reach the keyed passes, which they missed before); the maps'
+caster rows went into a class of their own, `KeyedCasterRows` (72d9586b: InstancedSpriteBatch loses `shadowCast`, its
+full-row program and the GLSL patch in every sprite program, so the plain program E-494 kept never-linked is gone too;
+a caster slot 88 → 44 bytes on the CPU, 176 → 88 in its two GPU buffers, Predator about 4.5 MB and 9 MB less); the GPU
+queue's sun and stamp regions sized for keyed rows (624b1807: a sun row 88 → 48 bytes with its ways update, a stamp row
+88 → 44; Predator's queue buffer 33 607 368 → 28 396 228 bytes, 10.4 MB less for the two); `pack_casters_keyed` and its
+client gone (cfb5d8d2); the stamp kernel's `ROW_FULL` gone and its benches stamping keyed rows, checked against the JS
+reference (f8c52ff4: keyed path a tie, 4+4 kernel pairs). engine.wasm 417 368 → 413 915 bytes. Pictures against main on
+the installed Chrome (GTX 1650), WebGL and WebGPU: the six still scenes 0 pixels and 0 map texels apart; Predator
+`?light3d=1` keyed and drawn by row on both, no errors. Not started: the pose stash's root frames (optional).
+
+## Step 5's ids: the premise (2026-12-06)
+
+**What a kind costs.** The 81 `.lpc` characters lpcCrowdScene deals (rati, then the generator's m01, w01, …, w40) bring
+1 428 to 2 498 one-frame bigAtlas animations each (their distinct piece rects plus 40 to 44 parts), 1 695.5 on average
+(scratchpad count over the fixtures with `decodeLpc` and `lpcPieceAsset`): 1 695.5 global frame ids and, through
+bigAtlas's chunk sheets (`bigAtlas@k`, one every 256 animations, ED-74), 6.62 sheet ids, plus its own proxy sheet: 7.62.
+**The walls with `?variety=V`** (R-2221's runs, the counts above): sheet ids from V = 34 (at V = 38, 1 + 38 own proxies
++ 250 chunks; chunks 217 to 250 get no id and every worker logs "Too many spritesheets", but the characters draw: their
+pieces name global frame ids, and only `setSprite` on an animation in an unregistered chunk is lost); the 16-bit frame
+id at V = 39 (64 023 frames at V = 38, 65 635 at V = 39: a load error since step 1). Past both, the atlas: 81 kinds take
+about 53 M px, inside an 8192 atlas (67 M px) with no filler.
+**What reads a chunk.** `setSprite` and the save's sprite names (a static sprite stores its bigAtlas animation as a
+chunk and an index under 256); the emit's [sheet][state] table maps it back by name. A piece is drawn by its global
+frame id (`pieceTextureId`), particles by animation index: neither reads a chunk. So the chunks need not list the piece
+assets' animations, and an `.lpc` then takes one sheet id: 255 ids hold about 250 kinds.
+**What holds a frame id in 16 bits** (the sweep, by file): `ATLAS_FRAME_IDS_MAX`; `pieceTextureId` and `textureIds`
+(Uint16Array, adobeAnimCompiler.js, animationClips.js); the render queue's `textureId` column (Uint16Array) and every
+C reader of it (gpuPack.c `U16(COL_TEXTURE)` in the keyed packs, the opaque pass and the caster scan; preRenderEmit.c's
+`qTexture`, `aLastTex` and its `(uint16_t)tex` stores, the persist path; preRenderCollect.c's last textures); the last
+texture columns (pre-render's and Pixi's `entityLastTextureId`, `emitLastTexture`, `INVALID_TEXTURE_ID` 0xffff);
+`ShadowCaster.textureId`; the piece-layer word (texture in bits 0-15, alpha 16-23, form 24-26, general 31: only bits
+27-30 are free, so the word is repacked) and its readers in spriteIndexed.js (GLSL and WGSL `& 0xffff`); the caster
+ways record's word 1 (texture + 1 in 16 bits, the radius's f16 above: the radius moves); the keyed codes
+`PIECE_CAST_LAYER0` 65 537 and `PIECE_CAST_ROOT_STEP` 256, which real frame ids past 65 535 would collide with. Two
+limits sit past 16 bits: the sun frame float carries N-297's turn code in 7 fraction bits, exact only while id + 1 is
+under 2^17 (131 072: about 77 kinds; past it only a contact sheet's casters, which carry a code, would lose it), and the
+texture table's flag texels give the soft-or-glow bit to the first 196 608 ids (frameBase.js), its rows to 1 396 736.
+**The baked fixtures** (`crowd/baked`: v7, v20, v38, v38-a16384) stop below the wall: a bake loads through the same
+frame-id check. Past it is tested by baking `?variety=81` (8192, no filler) once the ids are wide.
+**Order:** one sheet id per `.lpc` first (it removes the chunk errors from V = 34 on and touches no kernel), then the
+frame ids.
+
+## Step 5: one sheet id per `.lpc` (2026-12-06, 61b329e9)
+
+**Result, kept.** bigAtlas's chunk sheets no longer list a piece asset's animations (`pieceAnimationNames`: the proxy
+sheet of each compiled `.lpc` or Adobe asset); the others past 255 fill the chunks in index order, and setSprite and the
+save's sprite names find a sprite's chunk through `SpriteSheetRegistry.bigAtlasSpriteKey` instead of `global / 256`. A
+scene without piece characters gets the chunks it had. lpcCrowd `?variety=38&baked=1` on the installed Chrome: 0
+console errors and warnings on WebGL and WebGPU (R-2221 counted 102 "Too many spritesheets" lines; 289 ids were asked
+for, 39 plus the scene's own now). setSprite on a piece's name past bigAtlas's first 256 animations now errors.
+
+**Frame ids past 16 bits: the plan** (done: "Frame ids past 16 bits (B3)" below). One change across the pipeline, landed in steps that each keep the
+pictures (captures against main on both backends) and the C kernels bit-identical to their JS references (ASan for each):
+1. The render queue's `textureId` column and the last-texture columns (`entityLastTextureId` in pre-render and Pixi,
+   `emitLastTexture`, the collect's) to u32, `INVALID_TEXTURE_ID` 0xffffffff; preRenderEmit.c's `qTexture`, `aLastTex`
+   and its `(uint16_t)` stores (persist path too), gpuPack.c's `U16(COL_TEXTURE)` readers (keyed packs, opaque pass,
+   caster scan), preRenderCollect.c; `ShadowCaster.textureId`, `pieceTextureId` and `textureIds` to Uint32Array. Kernel
+   pairs (emit, collect, keyed pack, opaque) against the base, 4+4: the queue row grows 2 bytes.
+2. The piece-layer word repacked: texture bits 0-19, alpha 20-27, form 28-30, general 31 (pieceClipTable.js, both
+   shaders' `& 0xffff` in spriteIndexed.js); `PIECE_ROOT_TEXTURE` a value no frame takes.
+3. The caster ways record (gpuPack.c caster_way, sunShadowMap.js, spriteIndexed.js `weedW.y`): texture + 1 past 16
+   bits, the radius's f16 moved (word 0 has bits 21 and 27-30 free: not enough for it; read the record's four words
+   first).
+4. The keyed codes above the largest id (`PIECE_CAST_LAYER0`, `PIECE_CAST_ROOT_STEP`, still under 2^24), and N-297's turn
+   code out of the frame float's fraction (exact only while id + 1 is under 2^17): its own bits, or the frame as an
+   integer attribute.
+5. The texture table's flag texels for every id (frameBase.js: 96 a row reach 196 608 ids), `ATLAS_FRAME_IDS_MAX` to the
+   new real limit (the table's 1 396 736 or the layer word's 2^20 - 1, the lower), its error text with it.
+6. Show it: bake lpcCrowd `?variety=81` (8192, no filler; about 137 000 frames, 53 M px), capture it on both backends,
+   with the load numbers (kinds, frames, atlas, VRAM, load time).
+
+**Next:** frame ids past 16 bits (above), then DX-ATLASDEDUP, then the atlas pages as a texture array.
+
+## The owner's decisions of 2026-12-06 (queued after the frame ids)
+
+1. **The keyed sun pool has no cap** (owner: no 65 536 limit). `KEYED_SUN_POOL_WORDS` (65 536 words today) goes: the pool
+   is sized from the scene's direction tables at load, or grows when a table does not fit if sizing at load slows the
+   start (measure Predator's load first), with u32 offsets. A table's direction column goes u8 -> u16 (65 535
+   directions); a fixed card whose front is none of its directions is a load error (bad data, not a limit). Then
+   KEYED_SUN_DEFER goes and `sunFrameFor` / `lampFrameFor` leave src (test oracles only). This replaces 4b's **Held**
+   line. **Done** (2026-12-06): "Decision 1: the keyed sun pool without a cap" below.
+2. **More than 255 sheets, and a loose piece as a sprite** (owner: "255 spritesheets es muy poco"; an 8-bit limit is fine
+   only for the count of bigAtlas pages; an `.lpc`'s head must be usable as a sprite). Chosen: SpriteRenderer's
+   `spritesheetId` and `animationState` both go u8 -> u16 (65 535 sheets, 65 535 animations a sheet), same names. Then
+   bigAtlas's chunk sheets (`bigAtlas@k`, ED-74) go, since one sheet holds all its animations, and a piece is set with
+   the existing `setSprite(sheet, animation)` (61b329e9's error on a piece past the first 256 goes with them).
+   Pre-render's (sheet, state) -> global animation table (preRenderEmit.c `global_anim`, `PROXY_STATES` = 256 wide)
+   becomes a per-sheet lookup: measure the emit kernel and Predator. Considered, not taken: one u32 global animation id
+   in place of both columns (a read less in the emit, a read more wherever the sheet is needed, a much bigger change);
+   widening `animationState` alone (keeps 255 sheets).
+   With it, methods so a game never reads the id columns (owner: no SAB access for this): `hasSprite(i)`,
+   `getSpritesheetName(i)` and `getAnimationName(i)` on SpriteRenderer and on the entity (names as proposed on
+   2026-12-06; the owner may rename them). Predator, carScene and littleCity move to them; the id columns leave the guide.
+   **Save games: one format, the current one** (owner, 2026-12-06: no backwards compatibility for old saves). The save's
+   sprite ids follow the u16 columns; a save in an older format is rejected at load, and the old-save paths go in the
+   same change (entitySaveSnapshot.js's load of a save without SPRITE_NAMES "as they are", any version branch);
+   SAVE_GAME.md says so. **First half done** (2026-12-06): the columns, the per-sheet table, the chunk sheets and the
+   saves, "Decision 2, first half: u16 sprite ids" below. **Second half done** (2026-12-06): the three methods, the demos
+   on them and the guide, "Decision 2, second half: sprites read by name" below.
+3. **Particles, decorations, bullets and meshes keep their u16 animation columns** (owner: "dejá las partículas y
+   decoraciones así"): a piece cannot be their texture.
+
+**Order after the frame ids:** a Predator sitting (this branch against main, both GPUs), then 1, then 2, then
+DX-ATLASDEDUP, then the atlas pages as a texture array.
+
+## Frame ids past 16 bits (B3, 2026-12-06)
+
+**Result, kept: the atlas is the wall.** lpcCrowd `?variety=70&baked=1` loads and draws on WebGL and WebGPU (installed
+Chrome, GTX 1650) with 0 console errors and warnings: 70 kinds of `.lpc` character, 118 583 global frame ids (1.8 times
+the old 65 535), 71 sheet ids. 81 kinds do not fit an 8192 atlas: the packer leaves a piece out at 81 and at 78 (a
+character's pieces take about 0.75 M px with their padding, and MaxRects fills about 80 % of the bin), so ~70-77 is the
+most an 8192 atlas holds; past it a 16384 atlas (no knob without lpcCrowd's filler today).
+
+| `?baked=1` | kinds | frame ids | sheet ids | atlas | atlas VRAM (RGBA8 with mips) | PNG / JSON | load to first draw, WebGL / WebGPU |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `variety=38` | 38 | 64 032 | 40 | 5922² | 178 MiB | 24.8 / 26.7 MB | 5.4 / 5.3 s |
+| `variety=70` | 70 | 118 583 | 71 | 8190² | 341 MiB | 48.2 / 49.6 MB | 10.1 / 11.6 s |
+
+The v70 bake packs in 542 s (bakeCrowdAtlases.mjs, in its headless Chrome) and, like the others, stays out of git
+beside the downloaded characters (`tests/fixtures/lpc/crowd/baked/v70`). Captures and a 4 s film of the walking crowd:
+`D:/tmp/films/onepath/b3-bigcast` (not kept in the repo).
+
+**The commits.** Two bugs first: 5ff9a5ef (`ShadowCaster.setSprite({ frame })` stored the animation's index where the
+caster record sends a global frame id: another frame's shadow past the first animation) and f1fc23e7 (the frame-count
+load error counted bigAtlas's chunk sheets twice). Then the plan's steps: 6301486a (step 1: the queue's texture column
+and the last-texture caches to u32), 49078a31 (a piece character's animations last in the atlas, so the components' u16
+animation columns stay, with a load check at 65 534 other animations), d62831e3 (step 2: the piece-layer word's texture
+in 20 bits), 843e0c21 (step 3: the ways record's own frame + 1 in 20 bits, the radius's f16 split around it), be3ae286
+(step 4: the keyed caster rows' frame a u32 word: id + 1 in bits 0-23, N-297's turn code in 24-29, the piece cast code
+in bit 30, the mirror in bit 31; a uint32 attribute, chosen over an 8th float, +14 % row bandwidth), 13555eb0 (step 5:
+`ATLAS_FRAME_IDS_MAX` 2^20 - 1; the texture table grows to 8192 rows of 96 frames before a row holds more, so every frame
+has its flags up to 786 432). The big cast found one more 16-bit wall the plan had missed: 76385cbb, pre-render's emit
+tables (frame counts, first frames, frame sizes) held 65 536 entries; they hold 65 536 of everything but the piece
+characters and the scene's pieces on top, counted from the assets compiled before the memory is made (a scene without
+pieces keeps its memory). Decision 2: 1debb8a6, the stamp kernel takes keyed rows only (ROW_ANY and the table's three
+layout slots gone). Tools: dc460a06, 7d164309 and e15c1620 (the bakes report a failure, and post the atlas instead of
+returning it through evaluate).
+
+**Kernels** (ABAB 4+4 against the base, same checksums): step 1 ties (emit 9.00 -> 9.00 ms, keyed emit 10.33 -> 10.49,
+collect 46.17 -> 46.15, keyed pack 0.104 -> 0.099, opaque 8.66 -> 8.62, caster scan 0.098 -> 0.101 ms); step 3 a tie
+(scan with records 0.314 -> 0.259 ms, 2 of 4); step 4 caster scan 0.100 -> 0.102 ms, sun frames 29.5 -> 30.7 ms and lamp
+frames 18.0 -> 18.5 ms over 50 calls (about 20 us a frame on pre-render, no sitting); ROW_ANY: stamp 6.48 -> 6.21 ms
+(3 of 4), without maxShadowsPerEntity 8.73 -> 8.64 ms. engine.wasm 413 915 -> 407 404 B.
+
+**Verification.** Node suite at every commit (3 962 / 3 962 at the end), test:demos 156 / 156, buildWasm `--check`
+identical, ASan `--quick` between commits and the full run at the end: every group passed. Captures against main
+(installed Chrome, WebGL and WebGPU, the canvas and the sun's or lamps' map): flippedTreesSun `?hour=15`,
+`?hour=15&lamps=6`, `?hour=9&lamps=6&ways=1`, dxCapture `?deco=1`, lpcCrowd `?lit=1`, adobePieceCapture `?lit=1`: 0
+pixels and 0 texels differ on all 12. Predator `?light3d=1`'s keyed frames probe: 0 errors, no frame held, both backends.
+One flake, older than B3: lpcCrowd `?lit=1` on WebGL differs from itself now and then, by the same 9 217 pixels (max
+delta 26, small grid-aligned pieces of the ground, the shadow maps identical): 2 of 6 self-compares at this branch's start
+(6e2dad1e), 1 of 3 at its end; main against itself passed 4 of 4, too few to clear it. Not chased here.
+
+**Left, for the owner** (no API changed beyond more kinds fitting): `ShadowCaster.textureId` is a Uint32Array in
+`types/weed.d.ts` (it was Uint16Array); the components' u16 animation columns put the wall for everything that is not a
+piece at 65 534 animations (with the owner's decision 3 above); the emit tables still hold 65 536 frames of what is not a
+piece (a scene of plain spritesheets with more frames fails at boot naming the counts: sizing them from the atlas needs
+the spritesheets' JSON before the memory is made); the texture table's flags stop at 786 432 frames (soft or glow, not
+additive, past them); the GPU piece clips stay at 32 767 (ANIM_CLIP_MAX). KEYED_SUN_DEFER untouched (decision 1 above).
+
+**Next:** a Predator sitting (this branch against main, both GPUs), then the owner's decisions 1 and 2 above, then
+DX-ATLASDEDUP, then the atlas pages as a texture array.
+
+## Decision 1: the keyed sun pool without a cap (2026-12-06, branch `dx/onepath-sprites`)
+
+**Premise** (R-2243, sunPoolProbe.mjs in 13 scenes): no scene deferred a sheet or left a row to the JS; the most a
+scene's direction tables took of the 65 536-word pool was Predator's 8 688. Sizing the render-queue memory after the atlas
+would have delayed the physics worker's block, about a 40 % slower warm start, so the pool left the fixed layout instead.
+
+**Done, in three steps and a fix:**
+- **The pool's size** (f93cad2f; tools 43e603f6). `KEYED_SUN_POOL_WORDS` is gone: the pool holds what the scene's direction
+  tables take (`keyedSunPoolWords`, the same layout syncKeyedSunTables writes). In a physics scene the page works it out
+  after the atlas and asks the physics worker for a second piece of Box2D's block (`reserveEngineBlock`, part
+  `keyedSunPool`), whose byte goes to pre-render with the layout; a scene whose render-queue memory is its own installs
+  the assets first and lays the pool in that memory. Pre-render checks at init that the region holds the tables. The
+  descriptors already held u32 byte offsets. Predator's pool: 65 536 -> 8 688 words.
+- **One path** (2c2454cc; tools f1cd4e02). KEYED_SUN_DEFER and the listed rows go: the keyed caster scan and lamp_frames
+  write every row's frame (an index past the lights is no light; a row's entity is read as JS's `| 0` reads it; with no
+  list the cold row goes alone). Pre-render's JS frame passes (computeSunFramesInto, sunFrameFor,
+  applyKeyedSunFramesFor, applyListedSunFramesFor, lampFrameFor, applyKeyedLampFramesInto and their helpers, about 480
+  lines) moved verbatim to `tests/helpers/castFrameOracle.mjs`, the oracle the parity tests check the kernels against.
+  New load errors: a pool short of the tables, a table not built for the region, and a fixed card's table with no
+  direction facing the camera (angles that are not numbers). A kernel that declines at run time says so once and writes
+  no frame.
+- **u16 directions** (28247f36; tools 83cf4fc1). `DirectionalSprite.directionIndex` and `notified` are Uint16Array,
+  NO_DIRECTION 65535, a table up to 65 535 directions (the count form's `count` too); the kernels read the direction as a
+  uint16_t. A direction that names the sheet's animation past 255 is a load problem: `SpriteRenderer.animationState` is a
+  byte until decision 2, and the old u8 anim table wrapped such an index without a word.
+- **The fix** (4ba2e563). 2c2454cc's calls inside lamp_frames' row loop (the list's flush, the row with no list, the wide
+  entity float), cold as they are, cost the loop 7.8 % (kernelAb 4+4, 4 of 4); it breaks out to make them again, and
+  `js_int32` needs no call.
+
+src, wasm/ and types: +518 / -716 lines (pre-render -484 in 2c2454cc); tests +976 / -291 (the oracle +332).
+engine.wasm 407 404 -> 406 973 B.
+
+**Pictures**, against bff3293e, installed Chrome (GTX 1650), WebGL and WebGPU, the canvas with the sun's and the lamps' maps
+(compareCaptures `--sun-map --lamp-map`): flippedTreesSun `?hour=15`, `?hour=15&lamps=6`, `?hour=9&lamps=6&ways=1`,
+dxCapture `?deco=1`, adobePieceCapture `?lit=1`, lpcCrowd `?lit=1` and light3dCompare `?still=1` (four `.lpc` direction
+tables under the lamps, 956 025 lamp-map texels written): 0 pixels and 0 texels differ on all 14. sunStreet (the cars'
+48- and 50-direction tables in the sun) cannot be compared: it differs from itself by 482 404-547 235 pixels, and
+3 231-46 046 with `?paused=1&carSpeed=0`. No scene deferred or passed the cap before (R-2243), so no scene has a before
+and after of the old path: it ran in tests only. Captures: `D:/tmp/films/sunpool/cap` (not kept in the repo).
+
+**Predator `?light3d=1`** (installed Chrome): sunPoolProbe pool 8 688 words for the tables' 8 688, no row left; keyed
+frames probe 0 errors, keyed, no frame held, both backends. The warnings are the game's pools (ParticleEmitter's pool
+exhausted, the Flash pool full; the base run showed the particles' and the bullets' impacts a frame) and stay.
+
+**Speed.** Kernels, ABAB 4+4 against bff3293e, same checksums: sun scan 30.04 -> 30.94 ms for 50 calls (+3.0 %, 1 of 4
+faster; commit by commit +0.5, -4.4 and +0.7 %, so the bench's spread), lamp frames 18.37 -> 18.76 ms (+2.1 %, 1 of 4).
+About 18 and 8 us a frame on pre-render, under 0.3 % of its frame: no sitting. Load, Predator `?light3d=1&hour=22`,
+installed Chrome, 4 runs a side interleaved, median first draw after loadScene: cold 2 593 -> 2 581 ms, warm 1 699 ->
+1 645 ms. The pool is placed about 25 ms after the atlas, inside the 51 ms from the atlas to the init message both sides
+take.
+
+**Left:**
+- `KEYED_SUN_SHEETS` (256 sheet descriptors, by the u8 sheet id) goes with decision 2's u16 sheet ids.
+- More than 255 directions needs decision 2 as well: until `animationState` is u16, a sheet past 255 directions loads
+  only when its directions name the sheet's first 256 animations (a test draws a 300-direction sheet that way).
+- B3's hidden limits are not these tables: the emit tables' 65 536 frames of what is not a piece go with decision 2 (the
+  emit's (sheet, state) table becomes per sheet there); the texture table's flags at 786 432 frames go with the atlas
+  pages as a texture array.
+
+**Next:** decision 2 (u16 sheet ids and animations), then DX-ATLASDEDUP, then the atlas pages as a texture array.
+
+## Decision 2, first half: u16 sprite ids (2026-12-06, branch `dx/onepath-sprites`)
+
+**Premise** (R-2245): the emit kernel's share of pre-render and what the per-sheet lookup and the u16 reads might cost;
+chunk sheets made an `.lpc` crowd run through the 255 sheet ids, and no piece past bigAtlas's first 256 animations could
+be a sprite.
+
+**Done, in four steps and a tool:**
+- **The emit's texture tables per sheet** (6d0f2872; tools 7655023c). preRenderEmit.c's fixed (sheet, state) table of
+  256 × 256 (`tProxy`, `PROXY_STATES`) is a span a sheet (u32 base, u32 count) into a map of global animations (-1 for a
+  hole), sized from the texture metadata with no cap (wasmMemoryMap.js `emitTextureTablesLayout`), so B3's hidden
+  65 536 frames of what is not a piece go too. Placed like decision 1's pool: in Box2D's block a part of its own
+  (`reserveEngineBlock`, part `emitTextures`) once the atlas is in; in a memory of the engine's own at its end, sized
+  after the assets are installed (R-2243: nothing waits on that memory).
+- **The sun frames' sheet table in the pool** (4644b06a). `KEYED_SUN_SHEETS` (256 descriptors by the u8 sheet id) goes:
+  the descriptors start the pool, one a sheet id up to the last direction table, and the three kernels bound the sheet
+  id by their count (KEYED_SUN, CASTER_WAYS and LAMP_FRAMES `SHEET_COUNT`).
+- **The columns u16, saves format 10** (412313ca). `SpriteRenderer.spritesheetId` and `animationState`, and
+  `DirectionalSprite.animation`, are Uint16Array; the emit, collect and gpuPack kernels read them as u16.
+  `SPRITE_SHEETS_MAX` and `SPRITE_STATE_NONE` (65 535), `SPRITE_KEY_STATES` (a sprite key is sheet × 65 536 + state);
+  registerSpritesheetId's 255 is 65 535; the frame counts are a table a sheet; a direction may name an animation past
+  255 (decision 1's load problem goes). Saves: the sprite names' ids u16, the remap's keys with them, format 10; a save of
+  any other format is rejected naming its format and this one; the "save without names, ids as they are" path goes
+  (SAVE_GAME.md).
+- **No chunk sheets** (e417fc34; tool f6b64d81). `bigAtlas@k` (ED-74), `BIG_ATLAS_CHUNK`, `bigAtlasChunkName` and
+  `addBigAtlasChunks` go: setSprite stores bigAtlas and the animation's own index for bigAtlas's first 65 535 animations
+  (all but a piece character's pieces, which come last: B3); a piece past them, its character's own sheet and its index
+  there. 61b329e9's refusal of a piece goes; setSprite reads the index from the whole of bigAtlas (getAnimationIndex
+  still refuses pieces for the 16-bit component columns). The texture metadata's sheets end at the u16 state.
+- **The tool**: `tests/bench/stressScenes/pieceSpriteScene.js` (`pieceSprite.html`): a character held still and its head
+  (`part_blown_down_head`) by `setSprite(sheet, animation)` and by its atlas name; `?variety=`, `?lit=1`, `?backend=`.
+
+src, wasm/ and types: +504 / -367 lines (with the comments' commit); tests +725 / -291 (the tool +161).
+engine.wasm 406 973 -> 407 337 B.
+
+**Pictures** against 7f6bf359, installed Chrome (GTX 1650), WebGL and WebGPU, the canvas with the sun's and the lamps'
+maps (compareCaptures `--sun-map --lamp-map`): flippedTreesSun `?hour=15`, `?hour=15&lamps=6`, `?hour=9&lamps=6&ways=1`,
+dxCapture `?deco=1`, adobePieceCapture `?lit=1`, lpcCrowd `?lit=1` and light3dCompare `?still=1`: 0 pixels and 0 texels
+differ on all 14. The piece as a sprite (pieceSpriteScene against 7f6bf359): rati's head by its atlas name is bigAtlas
+animation 1426, which the base refuses ("has no sheet id ... a piece of an .lpc"); drawn now beside rati on WebGL and
+WebGPU, lit and unlit, the (sheet, animation) head (the piece's rectangle, animation 46) on both. With `?variety=70` the
+shown character, m35, has its head at animation 115 862, stored as sheet "m35" (id 70), state 1751, and drawn on WebGL lit
+and WebGPU unlit (the base side cannot load the gitignored crowd from its worktree). lpcCrowd `?variety=70`, 4 s
+walking on the GTX 1650 (filmScene, 239 frames a side), the base from a worktree of 7f6bf359 with the crowd linked in:
+the same crowd on both sides (every character whole, walking, shooting, lying), 1 jump frame on each (33 and 32 px);
+side by side in `lpcCrowd-v70-base-vs-after.mp4`.
+Captures and films: `D:/tmp/films/spriteids` (not kept in the repo).
+
+**Speed.** Kernels, kernelAb against 7f6bf359 (this tree's benches, the same checksums both sides): the emit 0.985 over 12
+rounds (9 of 12 lower, 0.92-1.06), inside the A/A's 1.023 (8 rounds, 0.97-1.10). The sun scan 0.948 (8 of 8; commit by
+commit 0.986 and 0.995, each inside its spread). The lamp frames 0.923 (8 of 8): 0.978 at 4644b06a and 0.920 at 412313ca
+(6 of 6). The two builds of lamp_frames differ by one shift, one constant and one tee: the cost is the bytes, the two id
+columns doubled in a loop that reads eight columns at random entities (38 000 casters, about 380 -> 456 KB); 0.965 with
+3 000 casters. It comes with the owner's u16 columns. In Predator that is about 16 us a frame of emit_rows (R-0963's 63
+ms/s × 1.5 %) and about 1 and 0.6 us of the sun and lamp kernels (decision 1's 18 and 8 us). Predator sitting (4 pairs,
+`--pool --src`, STEP_MS - WAIT_MS): GTX 1650 pre-render 1.681 -> 1.637 ms, renderer 1.176 -> 1.126; Radeon pre-render
+1.659 -> 1.684, renderer 1.250 -> 1.075; every worker under the 6 ms floor, load keys within 1.2 %, none 3 % worse on both
+GPUs. Predator `?light3d=1` keyedFramesProbe: no errors on WebGL and WebGPU (installed Chrome), keyed, 0 frames held,
+0 marked asks (warnings: Predator's particle pool and bullet impacts).
+
+**Limits found** (decision 2's item 6):
+- Lifted: registerSpritesheetId's 255 sheets; the emit's 256 × 256 table and its 65 536 frames (B3's hidden limit);
+  `KEYED_SUN_SHEETS`; the parser's refusal of a direction past animation 255 and its 255 groups (65 535 now);
+  `frameCountOf`'s 256 × 256 table; the save's u8 sprite ids; setSprite's 255-sheet and piece refusals.
+- Kept, not sprite ids: the texture table's flags at 786 432 frames (the atlas pages as a texture array);
+  `COLUMN_ANIMATION_INDEX_MAX` 0xfffe of the decorations', bullets', particles', meshes' and LiquidFun's u16 columns
+  (decision 3: they keep them; it is also why every animation but a piece fits bigAtlas's 65 535 states);
+  `ANIM_CLIP_MAX` 32 767 GPU animation records; `maxAttachedDecorationsPerEntity` (u8, a count); FSM states (u8);
+  ParticleComponent.animCount (u8).
+- Out of reach here: the visual editor (branch `visual_editor`) is not in this tree; its sprite pickers should be checked
+  when it merges. Every texture registered as a sheet id (`individualTextures`) still takes one of the 65 535.
+
+**Left:** the second half of decision 2 (`hasSprite`, `getSpritesheetName`, `getAnimationName`; Predator, carScene and
+littleCity on them; the id columns out of the guide), then DX-ATLASDEDUP, then the atlas pages as a texture array.
+
+## Decision 2, second half: sprites read by name (2026-12-06, branch `dx/onepath-sprites`)
+
+Owner: a game should not read `SpriteRenderer.spritesheetId[i]` (SAB access) to learn which sprite an entity shows.
+
+**The methods** (approved with the plan; the owner may rename them), on the entity and on SpriteRenderer by index:
+- `hasSprite()` / `SpriteRenderer.hasSprite(i)`: `setSprite` or `setSpritesheet` gave it a sprite (`spritesheetId` not
+  0). false without a SpriteRenderer (the entity form checks its class's bits; the static reads the column, 0 there).
+- `getSpritesheetName()` / `SpriteRenderer.getSpritesheetName(i)`: the sheet the sprite comes from, as `setSprite` and
+  `setSpritesheet` take it: the spritesheet, `.lpc` or Adobe asset that declares it however it was set
+  (`setSprite('props', 'barrel')` and `setSprite('props_barrel')` both 'props'); 'bigAtlas' for a texture or a
+  built-in. null without a sprite (the registry's `getSpritesheetName(id)` already answered null for none).
+- `getAnimationName()` / `SpriteRenderer.getAnimationName(i)`: the animation in that sheet: after
+  `setSprite(sheet, animation)` that animation, after `setAnimation` the one it plays (a DirectionalSprite's direction:
+  'walk_left'), a texture's own name. null without a sprite, or a spritesheet with no animation yet.
+
+How: a sprite's ids are (sheet, state). A sheet's own ids name themselves (its indexToName). bigAtlas's ids, where
+setSprite stores every still, are named by a table built at the first lookup after a registration: for each of
+bigAtlas's 65 535 states, the first proxy sheet that lists the animation (bigAtlasSpriteKey's rule) and its name there,
+else bigAtlas and the atlas name (`SpriteSheetRegistry._sheetNameOfSprite`, `_animationNameOfSprite`: underscored, not
+API). Two arrays of strings, built on the worker that asks (a logic worker builds it from its deserialized registry).
+
+**One engine change to make the round trip hold** (cffac0cc): `setSprite(sheet, animation)` of a one-frame animation
+(frame 0 or -1) stores the animation itself, not the animation named after its frame. Every demo sheet's stills are
+named as their frame (the same animation as before); an `.lpc` part's frame is its rectangle's sprite (`r<x>_<y>_<w>_<h>`,
+shared by the parts on it), so `setSprite('rati', 'part_blown_down_head')` was stored as the rectangle and its names
+could not give the part back. A still whose frame has another name, refused before, now shows. A frame past the first of
+a longer animation is stored as before (that frame's own animation, when the atlas has one); a longer animation by its
+atlas name (`setSprite('civil1_walk_down')`) names 'civil1', 'walk_down', which setSpritesheet and setAnimation play.
+
+**Demos**: Predator's animation states ask `SpriteRenderer.hasSprite(i)` (8 places, per state change) and its death decal
+`SpriteRenderer.getSpritesheetName(i)`; carScene's walkers `this.hasSprite()` every tick (twice) and
+`this.getSpritesheetName()` for the decal; littleCity's people `this.hasSprite()` every tick. No other demo, guide page or
+stress scene read the columns for names (pieceSpriteScene prints the ids on purpose). Guide: the bible's objects/ECS
+table and a section "Which sprite it shows"; SAVE_GAME.md no longer names the columns; types/weed.d.ts.
+
+**Speed** (spriteNameReadMicrobench, 4096 entities, ns an entity, the same checksums): carScene's and littleCity's
+per-tick check `e.spriteRenderer?.spritesheetId` 6.59 -> `e.hasSprite()` 3.91; Predator's `spritesheetId[i] === 0` 0.87
+-> `SpriteRenderer.hasSprite(i)` 2.28 (inlined; once a state change, not a frame); the death decal's sheet name by
+column 3.28 -> `getSpritesheetName(i)` 6.16 (once a death); an animation name by columns 11.26 -> `getAnimationName(i)`
+6.40. No allocation. Only the walkers' check runs every tick, and it got cheaper: no sitting (Predator's replaced reads
+are not per frame).
+
+**Tests** (tests/node/spriteNames.test.js, real setters and columns, the registry as the page installs it and again as a
+logic worker does): every kind of still (a texture, by bigAtlas, a built-in, a still named as its frame and one not, an
+Adobe sprite, a longer animation by its atlas name, `.lpc` parts by (sheet, part) and by atlas name, two parts on one
+rectangle), each by the entity and by the static, and `setSprite(its names)` storing the same ids without a word; the
+pieces past bigAtlas's 65 535th held by their character's sheet, the same names; an animated and a directional sprite;
+no sprite (spawned, an `.lpc` clip, no components, a sprite refused). setSpriteIds.test.js: what the one-frame change
+stores.
+
+**Pictures**: pieceSpriteScene against 186643e5 (the head by (sheet, part) now drawn through the part's own animation),
+installed Chrome (GTX 1650), unlit and `?lit=1` with the sun's and lamps' maps, WebGL and WebGPU: 0 pixels and 0 texels
+differ on all 4.
+
+**Demos run**: Predator, carScene and littleCity headless (Playwright's Chromium, Radeon), 20 s each: no console error
+or warning. Predator `?light3d=1` keyedFramesProbe, installed Chrome (GTX 1650), WebGL and WebGPU: no errors (warnings:
+Predator's particle pool).
+
+**Commits**: 186643e5 (the microbench), cffac0cc (setSprite's one-frame animations), 52be8eca (the methods), 68bc53ba
+(the test's walker as carScene's), 39c96111 (the demos), 7a832106 (the guide).
+
+**Added since** (the owner's of 2026-12-06):
+- a58d4e1f: `getAnimationFrame()` and `isAnimation(name)`, on the entity and by index. The frame is the clock's, checked
+  equal to pre-render's emit and to the GPU record (animationFrameEmit.test.js).
+- 1983b733: setSprite of any frame of any animation (N-490: a frame of a longer animation is that animation, its clock
+  frozen on the frame, `isAnimated` 2). Checked on screen on the GTX 1650, WebGL and WebGPU
+  (`D:/tmp/films/setsprite`, not kept in the repo). No save format change.
+- 1f37889c: the dead `SpriteRenderer.animationFrame` column removed. The inspector names getAnimationFrame's frame.
+
+**Limits kept**: engine code keeps reading the columns.
+
+**Next:** DX-ATLASDEDUP (identical pictures packed once), then the atlas pages as a texture array.
+
+## DX-ATLASDEDUP: the same picture packed once (2026-12-06, branch `dx/onepath-sprites`)
+
+Plan and result: ATLAS_DEDUP_PLAN.md#DX-ATLASDEDUP. Premise R-2248, result R-2249.
+
+**What**: buildBigAtlas hashes each frame's texels from the pixels the trim already reads, confirms equal frames byte for
+byte (one sheet's at once, the rest before packing in declaration order, `src/core/atlas/atlasDedup.js`), packs and
+draws the first of each group and gives the others its rectangle. A frame with maps shares only with one whose maps'
+texels match. Every frame keeps its own json entry in its old place: frame ids, the texture table's slots, animation
+indices and saves do not move. No config key, no bake format change.
+
+**Atlas** (one page in every scene, before and after): adobeAnimate -66.7 % texels (1 530 frames on 530 rectangles),
+adobePieceCapture -62.8 %, Predator's sources -14.7 % (4094x1161 -> 2014x2014), `?light3d=1` -10.0 %, sunStreet -9.7 %,
+lpcCrowd `?variety=7` -2.7 %, `?variety=38` -3.9 %, `?variety=70` 41.6 M texels packed instead of 43.2 in its 8190x8190.
+Buenos Aires shares 6 of 2 563 frames (its atlas 9 px wider: the packer's layout). Scenes with no repeat: the same atlas.
+
+**Build time**: the dedup costs about 1 % of a cold build where nothing repeats (hashing 1.1 ns a texel); MaxRects'
+time moves with the layout (`?variety=38` +15 s, `?variety=70` -45 s).
+
+**Pictures**: no frame's texels change. The capture scenes with no repeat are identical to the pixel on WebGL and WebGPU
+(installed Chrome, GTX 1650, canvas, sun map, lamp map); adobePieceCapture and light3dCompare, whose atlases change size,
+differ by sampling exactly as the base does with its atlas one row taller. That dependence on the atlas size is older
+than this row and is noted in the plan's Later.
+
+**Commits**: c76bb658 (atlasBuildProbe), fffce8b5 (the dedup), b9585efd (the inspector).
+
+**Next:** the atlas pages as a texture array (and with them the texture table's flags past 786 432 frames).
+
+## Step 5's last part: the atlas's pages as one texture array (2026-12-06, branch `dx/onepath-sprites`)
+
+Records: R-2250 (N-488: a sprite's pixels depended on the atlas's size), R-2251 (the one-layer array's GPU cost),
+R-2252 (the pages, the flags past 786 432 frames).
+
+**What**: the bigAtlas is one texture array, a layer a page (`src/render/atlasPages.js`: GLSL `sampler2DArray`, WGSL
+`texture_2d_array`, an upload method of our own in each renderer's texture system, premultiplied as Pixi's picture
+was). Every program that reads the atlas binds it and reads its frame's layer: the texture table keeps the page over
+the trim x (`TEX_LUT_PAGE_STRIDE`), the vertex shaders take it out and pass it on in `vTileInv.z` (`weedAt` /
+`weedPage`). One bind and one draw whatever the pages. An atlas whose pictures do not all fit
+`assets.maxAtlasWidth` x `maxAtlasHeight` goes on several pages (`placeAtlasPages`: first fit across pages, at most
+256); one that fits packs as before. `meta.pages` lists the pages, `frames[name].page` says a frame's when it is not
+the first, `meta.size` is the array's (the largest page). Past the side every GPU of the backend holds (4096 WebGL,
+8192 WebGPU) the scene asks the GPU and packs again on pages of its largest texture (a bake past it is refused). Bakes
+write `bigAtlas.png` and `bigAtlas-<i>.png` (named in `meta.pages`), the loader requires `meta.pages` (one format); the
+atlas cache is format 2 (a PNG a page); the inspector shows a page at a time. The texture table keeps every frame's
+flags past 786 432 frames: a row past 96 frames holds whole groups of 96, each with its two flags texels, and every
+shader finds perRow from the width (`textureLutPerRow`: 290 texels a group). Pixi's own sprites (scenery's layers) draw
+a copy of their frame (eb5a1f0a), so the atlas is read by the engine's programs alone.
+
+**GPU cost of the array** (R-2251): Predator `?light3d=1` and lpcCrowd `?lit=1&characters=4000&zoom=0.5`, both GPUs,
+WebGL and WebGPU, ABAB 4 pairs: within ±1.7 % everywhere but lpcCrowd on the GTX 1650's WebGPU (+8.5 %), whose A/A read
++12.5 % and six more A/B pairs -3.6 %: noise (its clocks move between P0, P3 and P5 in a 2 ms frame).
+
+**Several pages**: lpcCrowd `?variety=70` on one 8128x8192 page against four of 4096 (`?page=4096`): every frame's
+texels the same (0 of 115 299 differ), the four packed in 32 s where the one took 204 s. Captures, one page against
+four: Radeon 0 px on WebGL and WebGPU; GTX 1650 WebGL 15 972 px at most 2 levels, WebGPU 97 px at most 1 (filtering's
+rounding of coordinates normalised by another array size). A 4 s film of the crowd walking, one page (7707017d's tree)
+beside four: 60 / 59.5 fps, no jump frame on a second take. GPU cost, four pages against one (2 pairs, A B then B A):
+GTX 1650 WebGL B/A median 0.972, WebGPU 0.965; Radeon WebGL 1.033, WebGPU 1.028; with four pages first 0.990, 0.969,
+1.010, 1.011: noise, opposite ways on the two GPUs.
+
+**Pictures**: 0 px against the base on every capture scene (14 captures, GTX 1650, WebGL and WebGPU, canvas with the
+sun's and lamps' maps) for the array (7707017d), the pages (c51c220d) and the flags (9abcb52b).
+
+**Commits**: b44df5d9 (N-488), eb5a1f0a (scenery's own copies), 7707017d (the array), 3660b85a (lpcCrowd `?page=`),
+c51c220d (the pages), 9abcb52b (the flags past 786 432 frames).
+
+**Answered by the owner** (2026-12-06 evening: "The owner's decisions of 2026-12-06, evening" below):
+- The API changes are OK: `BigAtlasInspector.show` and `toggle` take the pages' canvases,
+  `SpriteSheetRegistry.createBigAtlas` returns `canvases`, the types list `meta.pages`.
+- The default page side stays 4096 (today's; the plan said 8192), so the tracked bakes (Predator, littleCity) stay as
+  they are, one page each.
+
+**Limits kept**:
+- `Scene.extractDecalTextures(canvas, json)` takes one canvas and reads page 0 only: frames on later pages read
+  transparent (nothing in the engine calls it).
+- The height and normal maps' twin page is one 2D texture packed within `assets.maxAtlasWidth` x `maxAtlasHeight`
+  (paintMapsPage): maps that do not fit it are a load error ("The twin page (height and normal maps) does not fit"), not
+  a second page.
+
+**Left before the merge**: the bundles (`make_bundle`, `check:dist`) at the merge.
+
+## N-489 on this branch: lying and falling `.lpc` shadows (2026-12-06, branch `dx/onepath-sprites`)
+
+Not a step of the plan: the fix the owner asked for on N-486's pictures (lying `.lpc` characters cast standing shadows),
+in the keyed caster rows' piece branch, so it goes to main with the branch. Records R-2253 (v1) and R-2255 (v2).
+- N-489 (lying `.lpc` characters cast no shadow, 2026-12-06, e0e07e59 and f2705ee5): a grounded piece layer casts a
+  slab of its footprint (6 cell rows times the root's y scale) blended into N-486's card up to twice that, in the keyed
+  caster rows' piece branch only (PIECE_SUN_GLSL/WGSL, lampPieceGlsl/Wgsl), no new path or knob; the lamps' WebGL slab
+  has its own copy of the outputs so standing layers compile as before (0 map texels apart on adobePieceCapture).
+  Whole-frame LPC sheets (plain sprites, no floor row) still cast the standing card on a lying frame.
+- N-489 v2 (2026-12-06, 3dd0e013 and 44740fe2, after v1's e0e07e59 and f2705ee5): a grounded piece layer casts each
+  vertex from its floor point (as drawn below the row, straight under it above) by its height, the slab's at least; its
+  width about its own middle faces the light in the stand share times its turn's cosine. Keyed caster rows' piece branch
+  only (PIECE_GROUND_GLSL/WGSL, PIECE_SUN_GLSL/WGSL, lampPieceGlsl/Wgsl), no new path or knob; N-486's card and corner cut
+  are gone from the sun and the lamps' floor half (the ceiling half keeps the card). WebGL's sun map on
+  adobePieceCapture ?lit=1: one texel's alpha moved by 9, no picture px (an ANGLE compile difference of the standing
+  branch). lpcDeathScene's `?sunAngle=<deg>` (8afded68) shows it under a sun behind the character or from the side.
+
+## The owner's decisions of 2026-12-06, evening
+
+1. **Atlas pages: the default page side stays 4096** (the plan said 8192: step 5 above). The reasons:
+   - the same GPU cost: the array itself within noise (R-2251), and four pages of 4096 against one of 8128x8192 within
+     3.5 %, opposite ways on the two GPUs (R-2252);
+   - a bake on pages of 4096 loads on GPUs whose textures stop at 4096 (ARM's), where a bake on larger pages is refused;
+   - packing past one page is 6.4 times faster (lpcCrowd `?variety=70`: 32 s on four pages of 4096, 204 s on one of
+     8192).
+
+   `assets.maxAtlasWidth` and `maxAtlasHeight` keep their 4096; an atlas past them gets more pages.
+2. **The pages' API changes are OK:**
+   - `SpriteSheetRegistry.createBigAtlas` returns `canvases`, a canvas a page;
+   - `BigAtlasInspector.show` and `toggle` take that array;
+   - the types gain `meta.pages`, whose doc names a frame's `frames[name].page` (the json's frames stay untyped).
+3. **`getAnimationFrame()` and `isAnimation(name)`: approved**, and built in a58d4e1f, with N-490 (setSprite could not
+   show a frame of a longer animation, 1983b733) and the dead `SpriteRenderer.animationFrame` column's removal
+   (1f37889c): "Decision 2, second half" above.
+4. **Accepted costs:**
+   - the lamp-frames kernel's 8 % in its microbench (0.923 with the u16 id columns, "Decision 2, first half" above),
+     since no scene shows it;
+   - DX-ATLASDEDUP's (the same picture packed once) build about 1 % longer where nothing repeats.
+5. **Visual-editor questions wait until `visual_editor` merges** (its sprite pickers: "Decision 2, first half" above).
+6. **Predator stays as it is.** Its civil sheets are whole-frame and have no floor row, so their lying `hurt` frame still
+   casts the standing card (N-489's open line). Queued instead, the owner's idea of 2026-12-06: a new demo scene, a copy
+   of Predator with `.lpc` characters (which carry `groundY`).
+7. **Open with the owner:**
+   - **The standing vs falling shadow convention.** A standing card turns to face the sun on the side "to the right of
+     someone at the sun", so its silhouette is mirrored when the sun is behind the character. N-489 v2's mid-fall model
+     blends from that turned width to the physical floor positions, and the owner saw the second fall frame look
+     flipped. The options put to him:
+     1. turn toward the sun but never mirrored (recommended);
+     2. all physical, no turn (thin shadows with a side sun);
+     3. keep today's convention.
+   - `SpriteRenderer.isAnimated`'s new documented value 2 (`SPRITE_STILL`: N-490's still of a longer animation).
+   - N-487 (piece roots ignore their ShadowCaster way): proposed that piece roots honour opacity and baseRadius, and that
+     `cast: 'heightMap'` on a piece root be a load error until pieces carry height maps; awaiting his answer.
+
+**Next:**
+1. the merge to main with the bundles (`make_bundle`, `check:dist`, `test:bundle`, `test:node:bundle`, `dist/`
+   committed);
+2. step 6: the other doubles ("Other doubles seen in passing" above), one by one;
+3. the Predator copy with `.lpc` characters.

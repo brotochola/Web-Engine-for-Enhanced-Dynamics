@@ -89,7 +89,7 @@ async function setup(webgpu) {
   const f32 = () => alloc(Float32Array, N);
   const q = {
     count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
-    tint: alloc(Uint32Array, N), textureId: alloc(Uint16Array, N), anchorX: f32(), anchorY: f32(),
+    tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMode: alloc(Uint8Array, N),
     tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
     shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, N), key: alloc(Uint32Array, N),
@@ -124,7 +124,7 @@ async function setup(webgpu) {
   const particlesByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
   // The GPU: each texture or storage buffer's words (by its source), each ring buffer's words as its last update sent
   // them, and what went up this frame.
   const gpu = new Map();
@@ -198,9 +198,8 @@ async function setup(webgpu) {
       };
   const batch = new InstancedSpriteBatch({
     capacity: N, label: 'onepath', useWebGpu: webgpu, shaders: webgpu ? { sprite: readEngineShader('instancedSprite.wgsl') } : spriteGlslShaders(),
-    gpuPack: pack, split: true, data: rows, statics, keyed, posesByRow: true,
+    gpuPack: pack, split: true, data: rows, statics, keyed,
   });
-  assert.equal(batch.posesByRow, true, 'drawn by queue row');
   assert.equal(batch._keyPoses.on, true, 'the poses go up as they change');
   assert.equal(batch._denseStatics, true, 'the statics may go up densely');
   if (webgpu) {

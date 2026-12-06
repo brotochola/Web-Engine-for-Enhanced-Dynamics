@@ -1,12 +1,12 @@
 // E-358 and E-359: the stamp's rows of the nearest lights (each caster's record of (distance, light) pairs, its counts
-// tested sixteen at a time) and its keyed and full rows in fixed stores, against the JS reference
+// tested sixteen at a time) and its keyed rows in fixed stores, against the JS reference
 // (tests/reference/shadowStamp.mjs), bit for bit: the cursor, every stamp row and light index, and not a byte written
 // past them. shadowStampWasm.test.js's random frames (lights in pairs on one spot, more lights over a caster than
 // maxShadowsPerEntity keeps, empty light slots, cone and dim lights, a begin and a stride, few casters under many lights)
 // with up to six lights a caster, a stamp cut at its last row, a row before it or before its base. Each frame is
-// stamped from full rows and from keyed rows (the reference stamps full rows: a keyed row is its caster's seven floats
-// and the reference row's light vec4), in a memory that ends right after the sun rows, the stamp rows, the light
-// indices, the counts or the records, so that a load or a store past one traps.
+// stamped from keyed rows (DX-ONEPATH: the kernel's only rows; the reference stamps full rows: a keyed row is its
+// caster's seven floats and the reference row's light vec4), in a memory that ends right after the sun rows, the
+// stamp rows, the light indices, the counts or the records, so that a load or a store past one traps.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -102,15 +102,11 @@ function reference(f, full, cap) {
 
 const bytesOf = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
 
-/** What the stamp region must hold after the call: the reference's rows (keyed: rebuilt from them), the sentinel elsewhere. */
-function expected(ref, f, keyedWords, keyed, words, cap) {
+/** What the stamp region must hold after the call: the reference's rows rebuilt as keyed rows, the sentinel elsewhere. */
+function expected(ref, f, keyedWords, words, cap) {
   const want = new Uint32Array(words).fill(SENTINEL);
-  const df = keyed ? KS : SF;
+  const df = KS;
   for (let q = f.stampBase; q < ref.cursor && q < cap; q++) {
-    if (!keyed) {
-      want.set(ref.words.subarray(q * SF, q * SF + SF), q * SF);
-      continue;
-    }
     const c = new Float32Array(ref.words.buffer, (q * SF + 2) * 4, 1)[0]; // each caster's row holds its index
     want.set(keyedWords.subarray(c * KF, c * KF + KF), q * df);
     want.set(ref.words.subarray(q * SF + GPU_CASTER_LIGHT_FLOAT, q * SF + GPU_CASTER_LIGHT_FLOAT + 4), q * df + KF);
@@ -118,7 +114,7 @@ function expected(ref, f, keyedWords, keyed, words, cap) {
   return want;
 }
 
-test('E-358, E-359: keyed and full stamp rows, with and without the nearest lights, are the reference\'s, nothing past them', async (t) => {
+test('E-358, E-359: keyed stamp rows, with and without the nearest lights, are the reference\'s, nothing past them', async (t) => {
   const mems = [];
   for (const end of ENDS) mems.push(await memoryEndingWith(end));
   const r = rng(0x358);
@@ -134,7 +130,7 @@ test('E-358, E-359: keyed and full stamp rows, with and without the nearest ligh
   const seen = { rows: 0, perEntityRows: 0, fewCasters: 0, crowdedCasters: 0, emptySlots: 0, cutAtLastRow: 0, cutBefore: 0 };
   const FRAMES = 144;
   for (let k = 0; k < FRAMES; k++) {
-    const f = frame(r, k, caps, { sun: full });
+    const f = frame(r, k, caps, { sun: full }, SF);
     f.maxPerEntity = [0, 1, 3, MAX_PE][Math.floor(k / ENDS.length) % 4];
     for (let c = 0; c < f.nSun; c++) {
       const s = c * SF;
@@ -148,34 +144,32 @@ test('E-358, E-359: keyed and full stamp rows, with and without the nearest ligh
     const cap = cut === 0 ? Math.min(f.stampCap, MAX_CAP) : Math.max(0, all - (cut === 2 ? 1 : 0));
     const ref = reference(f, full, cap);
     const mem = mems[k % ENDS.length];
-    for (const isKeyed of [false, true]) {
-      const sf = isKeyed ? KF : SF;
-      const df = isKeyed ? KS : SF;
-      const views = place(mem, f.nSun, sf, df, cap, f.maxPerEntity);
-      views.sun.set(isKeyed ? keyed.subarray(0, f.nSun * KF) : full.subarray(0, f.nSun * SF));
-      views.stampWords.fill(SENTINEL);
-      views.idxRegion.fill(0xa5a5);
-      const stamp = new Float32Array(views.stampWords.buffer, views.stampWords.byteOffset, cap * df);
-      const stampLightIdx = new Uint16Array(views.idxRegion.buffer, views.idxRegion.byteOffset, cap);
-      const label = `frame ${k} (${f.nSun} casters, ${f.lights.length} lights, ${f.maxPerEntity} a caster, cap ${cap}, ` +
-        `${isKeyed ? 'keyed' : 'full'} rows, the memory ending with ${mem.end ?? 'nothing of the stamp'})`;
-      const cursor = stampLightRangeWasm(mem.b, {
-        sun: views.sun, sunN: f.nSun, sunFloats: sf, lights: f.lights, lightBegin: f.lightBegin, lightEnd: f.lights.length,
-        lightStride: f.lightStride, maxPerLight: f.maxPerLight, maxPerEntity: f.maxPerEntity, used: null, ...scratch,
-        stamp, stampFloats: df, stampCap: cap, stampBase: f.stampBase, stampLightIdx, lightFloat: isKeyed ? KF : GPU_CASTER_LIGHT_FLOAT,
-      });
-      assert.equal(cursor, ref.cursor, `${label}: cursor`);
-      const want = expected(ref, f, keyedWords, isKeyed, views.stampWords.length, cap);
-      if (!bytesOf(views.stampWords).equals(bytesOf(want))) {
-        const at = views.stampWords.findIndex((w, i) => w !== want[i]);
-        assert.fail(`${label}: stamp word ${at} (row ${Math.floor(at / df)}): ${views.stampWords[at]}, not ${want[at]}`);
-      }
-      const wantIdx = new Uint16Array(views.idxRegion.length).fill(0xa5a5);
-      for (let q = f.stampBase; q < ref.cursor && q < cap; q++) wantIdx[q] = ref.stampLightIdx[q];
-      if (!bytesOf(views.idxRegion).equals(bytesOf(wantIdx))) {
-        const q = views.idxRegion.findIndex((w, i) => w !== wantIdx[i]);
-        assert.fail(`${label}: light index ${q}: ${views.idxRegion[q]}, not ${wantIdx[q]}`);
-      }
+    const sf = KF;
+    const df = KS;
+    const views = place(mem, f.nSun, sf, df, cap, f.maxPerEntity);
+    views.sun.set(keyed.subarray(0, f.nSun * KF));
+    views.stampWords.fill(SENTINEL);
+    views.idxRegion.fill(0xa5a5);
+    const stamp = new Float32Array(views.stampWords.buffer, views.stampWords.byteOffset, cap * df);
+    const stampLightIdx = new Uint16Array(views.idxRegion.buffer, views.idxRegion.byteOffset, cap);
+    const label = `frame ${k} (${f.nSun} casters, ${f.lights.length} lights, ${f.maxPerEntity} a caster, cap ${cap}, ` +
+      `the memory ending with ${mem.end ?? 'nothing of the stamp'})`;
+    const cursor = stampLightRangeWasm(mem.b, {
+      sun: views.sun, sunN: f.nSun, lights: f.lights, lightBegin: f.lightBegin, lightEnd: f.lights.length,
+      lightStride: f.lightStride, maxPerLight: f.maxPerLight, maxPerEntity: f.maxPerEntity, used: null, ...scratch,
+      stamp, stampCap: cap, stampBase: f.stampBase, stampLightIdx,
+    });
+    assert.equal(cursor, ref.cursor, `${label}: cursor`);
+    const want = expected(ref, f, keyedWords, views.stampWords.length, cap);
+    if (!bytesOf(views.stampWords).equals(bytesOf(want))) {
+      const at = views.stampWords.findIndex((w, i) => w !== want[i]);
+      assert.fail(`${label}: stamp word ${at} (row ${Math.floor(at / df)}): ${views.stampWords[at]}, not ${want[at]}`);
+    }
+    const wantIdx = new Uint16Array(views.idxRegion.length).fill(0xa5a5);
+    for (let q = f.stampBase; q < ref.cursor && q < cap; q++) wantIdx[q] = ref.stampLightIdx[q];
+    if (!bytesOf(views.idxRegion).equals(bytesOf(wantIdx))) {
+      const q = views.idxRegion.findIndex((w, i) => w !== wantIdx[i]);
+      assert.fail(`${label}: light index ${q}: ${views.idxRegion[q]}, not ${wantIdx[q]}`);
     }
     const rows = Math.max(0, ref.cursor - f.stampBase);
     seen.rows += rows;

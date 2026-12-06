@@ -61,13 +61,14 @@ export function placeBuiltins(frames, width, height, adds, padding) {
 
 /**
  * The json entries of built-ins placed in an atlas, as createBigAtlas writes a built-in's: its frame (untrimmed; marked
- * unshaded when it is), a one-frame animation of its name after the atlas's own, the atlas's size, and meta.unshaded
- * when one is unshaded.
+ * unshaded when it is), a one-frame animation of its name after the atlas's own, the size of the page they went on, and
+ * meta.unshaded when one is unshaded.
  * @param {Array<{ name: string, width: number, height: number, unshaded?: boolean }>} adds
  * @param {{ width: number, height: number, rects: Array<{ x: number, y: number }> }} placed placeBuiltins's
- * @returns {{ frames: Record<string, object>, animations: string[], size: { w: number, h: number }, unshaded: boolean }}
+ * @param {number} [page] DX-ONEPATH step 5: the page they went on
+ * @returns {{ frames: Record<string, object>, animations: string[], page: number, size: { w: number, h: number }, unshaded: boolean }}
  */
-export function builtinJsonEntries(adds, placed) {
+export function builtinJsonEntries(adds, placed, page = 0) {
   const frames = {};
   const animations = [];
   let unshaded = false;
@@ -75,6 +76,7 @@ export function builtinJsonEntries(adds, placed) {
     const r = placed.rects[i];
     frames[a.name] = {
       frame: { x: r.x, y: r.y, w: a.width, h: a.height },
+      ...(page > 0 ? { page } : {}),
       rotated: false,
       trimmed: false,
       spriteSourceSize: { x: 0, y: 0, w: a.width, h: a.height },
@@ -84,26 +86,36 @@ export function builtinJsonEntries(adds, placed) {
     animations.push(a.name);
     if (a.unshaded === true) unshaded = true;
   });
-  return { frames, animations, size: { w: placed.width, h: placed.height }, unshaded };
+  return { frames, animations, page, size: { w: placed.width, h: placed.height }, unshaded };
 }
 
 /**
- * Write builtinJsonEntries's result into an atlas json: frames and animations after its own, its size, its unshaded mark.
+ * Write builtinJsonEntries's result into an atlas json: frames and animations after its own, its page's size and the
+ * texture array's (the largest page's), its unshaded mark.
  * @param {{ frames: object, animations: object, meta?: object }} json
  * @param {ReturnType<typeof builtinJsonEntries>} added
  */
 export function addBuiltinsToJson(json, added) {
   Object.assign(json.frames, added.frames);
   for (const name of added.animations) json.animations[name] = [name];
-  json.meta = { ...(json.meta || {}), size: { ...added.size } };
+  const pages = (json.meta?.pages || [{ w: 0, h: 0 }]).map((p) => ({ ...p }));
+  pages[added.page] = { ...(pages[added.page] || {}), w: added.size.w, h: added.size.h };
+  let w = 0;
+  let h = 0;
+  for (const p of pages) {
+    if (p.w > w) w = p.w;
+    if (p.h > h) h = p.h;
+  }
+  json.meta = { ...(json.meta || {}), size: { w, h }, pages };
   if (added.unshaded) json.meta.unshaded = true;
   return json;
 }
 
 /**
- * A baked atlas's pixel work: the missing built-ins drawn in, then its decal textures and texels read.
+ * A baked atlas's pixel work: the missing built-ins drawn in (DX-ONEPATH step 5: on its last page, among the frames
+ * there), then its decal textures and texels read.
  * @param {{
- *   image: CanvasImageSource & { width: number, height: number },
+ *   images: Array<CanvasImageSource & { width: number, height: number }>,
  *   json: { frames: object, animations: object, meta?: object },
  *   decals: boolean,
  *   builtins?: Array<{ name: string, image: CanvasImageSource & { width: number, height: number }, unshaded?: boolean }>,
@@ -111,29 +123,41 @@ export function addBuiltinsToJson(json, added) {
  *   makeCanvas: (w: number, h: number) => HTMLCanvasElement | OffscreenCanvas,
  * }} opts
  * @returns {Promise<{ decals: object | null, texels: object | null, added: ReturnType<typeof builtinJsonEntries> | null,
- *   bitmap: ImageBitmap | null }>} bitmap: the completed atlas for the renderer, when built-ins were added
+ *   bitmap: ImageBitmap | null }>} bitmap: the completed page for the renderer (added.page), when built-ins were added
  */
-export async function completeBakedPixels({ image, json, decals, builtins = [], padding = 2, makeCanvas }) {
+export async function completeBakedPixels({ images, json, decals, builtins = [], padding = 2, makeCanvas }) {
   const adds = builtins.map((b) => ({ name: b.name, width: b.image.width, height: b.image.height, unshaded: b.unshaded === true }));
+  const last = images.length - 1;
   let full = json;
   let added = null;
   let placed = null;
   if (adds.length > 0) {
-    placed = placeBuiltins(json.frames, image.width, image.height, adds, padding);
-    added = builtinJsonEntries(adds, placed);
+    const onLast = {};
+    for (const [name, f] of Object.entries(json.frames || {})) if (f && (f.page | 0) === last) onLast[name] = f;
+    placed = placeBuiltins(onLast, images[last].width, images[last].height, adds, padding);
+    added = builtinJsonEntries(adds, placed, last);
     full = addBuiltinsToJson({ frames: { ...json.frames }, animations: { ...json.animations }, meta: { ...(json.meta || {}) } }, added);
   }
   if (!decals && adds.length === 0 && !needsFrameTexels(full)) return { decals: null, texels: null, added: null, bitmap: null };
-  const width = placed ? placed.width : image.width;
-  const height = placed ? placed.height : image.height;
-  const canvas = makeCanvas(width, height);
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(image, 0, 0);
-  for (let i = 0; i < adds.length; i++) ctx.drawImage(builtins[i].image, placed.rects[i].x, placed.rects[i].y);
-  const read = readCanvasPixels(ctx, width, height, full, { decals });
+  const pages = [];
+  let lastCanvas = null;
+  for (let p = 0; p < images.length; p++) {
+    const grown = placed !== null && p === last;
+    const width = grown ? placed.width : images[p].width;
+    const height = grown ? placed.height : images[p].height;
+    const canvas = makeCanvas(width, height);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(images[p], 0, 0);
+    if (grown) {
+      for (let i = 0; i < adds.length; i++) ctx.drawImage(builtins[i].image, placed.rects[i].x, placed.rects[i].y);
+      lastCanvas = canvas;
+    }
+    pages.push({ ctx, width, height });
+  }
+  const read = readCanvasPixels(pages, full, { decals });
   let bitmap = null;
-  if (adds.length > 0) {
-    bitmap = typeof canvas.transferToImageBitmap === 'function' ? canvas.transferToImageBitmap() : await createImageBitmap(canvas);
+  if (lastCanvas !== null) {
+    bitmap = typeof lastCanvas.transferToImageBitmap === 'function' ? lastCanvas.transferToImageBitmap() : await createImageBitmap(lastCanvas);
   }
   return { decals: read.decals, texels: read.texels, added, bitmap };
 }

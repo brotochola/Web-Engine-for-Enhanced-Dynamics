@@ -151,7 +151,7 @@ async function programs(srcUrl, file) {
     'indexed shadow WGSL': () => indexed.spriteIndexedWgsl(SW(), { shadow: true, casterRows: true, light: true }),
     'opaque fragment': () => opaque.opaqueFragment(F()),
     'opaque row vertex': () => opaque.opaqueRowVertex(indexed.spriteIndexedVertex(face.faceMapVertex(V())), true),
-    'opaque slots WGSL': () => opaque.opaqueFragmentWgsl(opaque.opaqueSlotsVertexWgsl(opaque.opaqueKeyedDepthWgsl(indexedWgsl(), true))),
+    'opaque slots WGSL': () => opaque.opaqueFragmentWgsl(opaque.opaqueSlotsVertexWgsl(opaque.opaqueKeyedDepthWgsl(indexedWgsl(), true), { poseBlock: 4096 })),
     'opaque keyed depth WGSL': () => opaque.opaqueKeyedDepthWgsl(indexedWgsl(), false),
     'pixel snap GLSL': () => snap.pixelSnapGlsl(V()),
     'pixel snap WGSL': () => snap.pixelSnapWgsl(W()),

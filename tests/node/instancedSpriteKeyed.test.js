@@ -8,12 +8,14 @@ import {
 } from '../../src/render/instancedSpriteBatch.js';
 import {
   GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, gpuIndexedStaticRows,
-  PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP,
+  PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, floatFrameWord, frameWordFloat, keyedFrameWord,
 } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack,
 } from '../../src/render/gpuPackClient.js';
 import { STATICS_TEXELS_PER_ROW, STATICS_TEX_ROW } from '../../src/render/spriteIndexed.js';
+import { CASTER_WAYS_TEX_ROW } from '../../src/render/casterWays.js';
+import { KeyedCasterRows } from '../../src/render/keyedCasterRows.js';
 import { packSplitRows } from '../reference/gpuPackJs.mjs';
 import { PIXI_KEYED_HEADER as H, PIXI_KEYED_HEADER_WORDS } from '../../src/util/wasmMemoryMap.js';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
@@ -93,7 +95,7 @@ async function setup(seed) {
   const f32 = () => alloc(Float32Array, N);
   const q = {
     count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
-    tint: alloc(Uint32Array, N), textureId: alloc(Uint16Array, N), anchorX: f32(), anchorY: f32(),
+    tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMode: alloc(Uint8Array, N),
     tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
     shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, N), key: alloc(Uint32Array, N),
@@ -118,7 +120,7 @@ async function setup(seed) {
   // The world: each entity's statics, and its keyed flag (set, as spawns leave it).
   const world = {
     scaleX: new Float32Array(ENTITIES), scaleY: new Float32Array(ENTITIES), alpha: new Float32Array(ENTITIES),
-    tint: new Uint32Array(ENTITIES), textureId: new Uint16Array(ENTITIES), anchorX: new Float32Array(ENTITIES),
+    tint: new Uint32Array(ENTITIES), textureId: new Uint32Array(ENTITIES), anchorX: new Float32Array(ENTITIES),
     anchorY: new Float32Array(ENTITIES), tileMulX: new Float32Array(ENTITIES), tileMulY: new Float32Array(ENTITIES),
     tileOffsetU: new Uint32Array(ENTITIES), tileOffsetV: new Uint32Array(ENTITIES),
   };
@@ -153,18 +155,32 @@ async function setup(seed) {
   const particlesByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
-  // The statics texture: a stand-in that keeps its texels and scatters each update into its key's row, in order.
-  const tex = { made: [], texels: null, scatters: [], uploads: [], texScattered: 0 };
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
+  // The statics texture: a stand-in that keeps its texels and scatters each update into its key's row, in order. E-201:
+  // the pose texture (each queue row's pose, the keyed program fetches by row) keeps the texels its uploads leave.
+  const tex = { made: [], texels: null, scatters: [], uploads: [], texScattered: 0, ways: null, wayUploads: [], poses: null };
   const ops = {
     maxSize: 16384,
     make(bits, width, height, label) {
+      // DX-ONEPATH item 4: the casters' records' texture, watched apart from the statics'.
+      if (label.endsWith('-caster-ways')) {
+        tex.ways = { bits, width, height, source: new TextureSource({ width, height, label }) };
+        return tex.ways.source;
+      }
+      if (label.endsWith('-poses')) {
+        tex.poses = { width, data: Uint32Array.from(bits.subarray(0, width * height * 4)), source: new TextureSource({ width, height, label }) };
+        return tex.poses.source;
+      }
       tex.made.push({ width, height, label });
       tex.texels = Uint32Array.from(bits.subarray(0, width * height * 4));
       return new TextureSource({ width, height, label });
     },
     upload(source, bits, width, height, y0, rows) {
-      tex.uploads.push([y0, rows]);
+      if (tex.poses !== null && source === tex.poses.source) {
+        const from = y0 * width * 4;
+        tex.poses.data.set(bits.subarray(from, from + rows * width * 4), from);
+      } else if (tex.ways !== null && source === tex.ways.source) tex.wayUploads.push([y0, rows]);
+      else tex.uploads.push([y0, rows]);
     },
     scatter(source, updates, count, width, height, texUpdates, texCount) {
       assert.deepEqual([width, height], [tex.made[0].width, tex.made[0].height], 'the scatter targets the texture');
@@ -307,8 +323,8 @@ function refStreams(s, opts) {
 
 /**
  * Uploads the queue to the keyed batch, told the queue frame it reads and that frame's buffer (as Pixi tells it), and
- * checks it draws the reference's sprites (refStreams), keyed: each slot's pose and depth and its key's texture row.
- * Returns the updates it scattered.
+ * checks it draws the reference's sprites (refStreams), keyed by queue row: each slot's row, that row's pose in the pose
+ * texture, and its key's texture row. Returns the updates it scattered.
  */
 function draw(s, label, opts, frame = s.frame) {
   const n = refStreams(s, opts);
@@ -319,12 +335,19 @@ function draw(s, label, opts, frame = s.frame) {
   assert.equal(k.upload(s.q, { ...opts }), n, `${label}: instances`);
   assert.ok(n > 0, `${label}: the frame was drawn`);
   assert.equal(k.mesh.geometry.instanceCount, n);
-  const sp = new Uint32Array(s.refPose.buffer, 0, n * SPLIT_POSE_FLOATS);
-  const kp = new Uint32Array(k.data.buffer, k.data.byteOffset, n * SPLIT_POSE_FLOATS);
-  for (let w = 0; w < sp.length; w++) if (sp[w] !== kp[w]) assert.fail(`${label}: pose word ${w}`);
+  // Each slot's queue row; the pose texture, as its uploads leave it, holds the reference's pose of that slot at that row
+  // (x, y, rotC, rotS: four blocks).
+  const poses = new Float32Array(s.tex.poses.data.buffer);
+  const block = k._poseBlock;
+  for (let slot = 0; slot < n; slot++) {
+    const row = k.dataU32[slot];
+    for (let b = 0; b < SPLIT_POSE_FLOATS; b++) {
+      if (!Object.is(poses[b * block + row], s.refPose[slot * SPLIT_POSE_FLOATS + b])) assert.fail(`${label}: slot ${slot} (row ${row}) pose word ${b}`);
+    }
+  }
   const ss = s.refStatU32;
-  assert.equal(k.mesh.shader, k._indexedShader, `${label}: drawn keyed`);
-  assert.ok(k._indexedGeometries.includes(k.mesh.geometry), `${label}: an indexed geometry`);
+  assert.equal(k.mesh.shader, k._rowShader, `${label}: drawn keyed, by queue row`);
+  assert.ok(k._rowGeometries.includes(k.mesh.geometry), `${label}: a row geometry`);
   const texels = s.tex.texels;
   for (let slot = 0; slot < n; slot++) {
     const row = k._slotData[slot * GPU_INDEXED_SLOT_FLOATS];
@@ -637,8 +660,30 @@ test('keyed casters: registered once in LIVE, which drawn and kept frames leave 
   assert.equal(Atomics.load(h, H.LIVE), 0, 'no word before the caller draws keyed caster rows');
   assert.equal(s.split.registerKeyedCasters(), false, 'a batch not keyed registers nothing');
   assert.equal(Atomics.load(h, H.LIVE), 0);
+  Atomics.store(h, H.WAYS_DRAWN, 99);
   assert.equal(k.registerKeyedCasters(), true);
   assert.equal(Atomics.load(h, H.LIVE), 1, 'registered');
+  // DX-ONEPATH item 4: and the casters' records by key, a texel a key, every one the default; WAYS_DRAWN from 0.
+  assert.ok(s.tex.ways !== null, "the records' texture");
+  assert.equal(s.tex.ways.width, CASTER_WAYS_TEX_ROW);
+  assert.ok(s.tex.ways.height * CASTER_WAYS_TEX_ROW >= KEY_ROWS, 'a texel a key');
+  assert.ok(s.tex.ways.bits.every((v) => v === 0));
+  assert.equal(Atomics.load(h, H.WAYS_DRAWN), 0, 'a new table takes every record that is not the default');
+  // A scan's updates (the key, then the record) go into the table and up, the texture rows they span; WAYS_DRAWN moves.
+  const list = new Uint32Array(3 * 5);
+  list.set([7, 0x80000001, 5, 6, 8], 0);
+  list.set([CASTER_WAYS_TEX_ROW + 3, 0x80000002, 9, 10, 11], 5);
+  list.set([KEY_ROWS + CASTER_WAYS_TEX_ROW * 64, 1, 1, 1, 1], 10); // past the table: left out
+  k.takeCasterWays(4, list, 3);
+  assert.deepEqual(Array.from(k.casterWays.records.subarray(7 * 4, 8 * 4)), [0x80000001, 5, 6, 8]);
+  assert.deepEqual(Array.from(k.casterWays.records.subarray((CASTER_WAYS_TEX_ROW + 3) * 4, (CASTER_WAYS_TEX_ROW + 4) * 4)), [0x80000002, 9, 10, 11]);
+  assert.deepEqual(s.tex.wayUploads, [[0, 2]], 'the rows the keys span');
+  assert.equal(Atomics.load(h, H.WAYS_DRAWN), 4);
+  k.takeCasterWays(4, list, 1);
+  assert.equal(s.tex.wayUploads.length, 1, 'a scan taken once (a buffer read again, a republished one)');
+  k.takeCasterWays(5, list, 0);
+  assert.equal(s.tex.wayUploads.length, 1, 'a scan with no update uploads nothing');
+  assert.equal(Atomics.load(h, H.WAYS_DRAWN), 5, 'and is taken');
   emit(s);
   draw(s, 'keyed', sortedOpts(s));
   assert.equal(Atomics.load(h, H.LIVE), 1, 'a frame drawn leaves it');
@@ -653,50 +698,54 @@ test('keyed casters: registered once in LIVE, which drawn and kept frames leave 
   }
   assert.ok(k.keyedCounts.framesHeld >= 4, 'four frames kept in a row');
 
+  const casters = new KeyedCasterRows({ capacity: 8, useWebGpu: false });
   const rows = new Float32Array(5 * GPU_KEYED_STAMP_FLOATS).map((_, i) => i + 0.25);
-  const g = s.split.commitKeyedCasterRows(rows, 5, GPU_KEYED_STAMP_FLOATS);
+  const g = casters.commit(rows, 5, GPU_KEYED_STAMP_FLOATS);
   assert.equal(g.instanceCount, 5);
   assert.deepEqual(Object.keys(g.attributes).sort(), ['aInstFrame', 'aInstLight', 'aInstShadow', 'aInstSlot', 'aInstXY', 'aQuad']);
   assert.deepEqual([g.attributes.aInstSlot.offset, g.attributes.aInstFrame.offset, g.attributes.aInstShadow.offset, g.attributes.aInstLight.offset], [8, 12, 16, 28]);
   assert.equal(g.attributes.aInstXY.stride, GPU_KEYED_STAMP_FLOATS * 4);
-  assert.deepEqual(Array.from(s.split.data.subarray(0, rows.length)), Array.from(rows), 'the rows as given');
-  const g2 = s.split.commitKeyedCasterRows(rows, 3, GPU_KEYED_CASTER_FLOATS);
+  assert.deepEqual(Array.from(casters.data.subarray(0, rows.length)), Array.from(rows), 'the rows as given');
+  assert.equal(casters.data.length, 8 * GPU_KEYED_STAMP_FLOATS, 'room for a stamp row a caster');
+  const g2 = casters.commit(rows, 3, GPU_KEYED_CASTER_FLOATS);
   assert.deepEqual(Object.keys(g2.attributes).sort(), ['aInstFrame', 'aInstShadow', 'aInstSlot', 'aInstXY', 'aQuad'], 'a sun row has no light');
   assert.equal(g2.attributes.aInstXY.stride, GPU_KEYED_CASTER_FLOATS * 4);
   assert.notEqual(g2.attributes.aInstXY.buffer, g.attributes.aInstXY.buffer, 'the other ring slot');
-  assert.equal(s.split.commitKeyedCasterRows(rows, 0, GPU_KEYED_CASTER_FLOATS), null, 'none');
+  assert.equal(casters.commit(rows, 0, GPU_KEYED_CASTER_FLOATS), null, 'none');
+  assert.equal(casters.commit(rows, 9, GPU_KEYED_CASTER_FLOATS).instanceCount, 8, 'its capacity at most');
 });
 
 // DX-GPUANIM phase 6 step 7: with `pieces`, a piece root's caster row (its frame float the root code with its layers L)
-// goes up as L rows, layer j's frame float PIECE_CAST_LAYER0 + j, the rest of each copy as sent (a stamp row's lamp tile
-// too), and every other row as it is; the rows grow past the batch's capacity, which counts the rows sent; the columns pass
-// reads what the commit wrote (keyedCasterRowsData).
+// goes up as L rows, layer j's frame word PIECE_CAST_LAYER0 + j, the rest of each copy as sent (a stamp row's lamp tile
+// too), and every other row as it is; the rows grow past the capacity, which counts the rows sent; the columns pass reads
+// what the commit wrote (rowsData).
 test('keyed casters: a piece root\'s row goes up as a row a layer, the others as they are', async () => {
-  const s = await setup(192);
-  const b = s.split;
+  const b = new KeyedCasterRows({ capacity: 192, useWebGpu: false });
   const f = GPU_KEYED_STAMP_FLOATS;
   const sent = 6;
   const rows = new Float32Array(sent * f).map((_, i) => i + 0.25);
   const code = (layers) => PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP * layers;
-  rows[1 * f + 3] = code(3);
-  rows[2 * f + 3] = -42; // a mirrored frame
-  rows[4 * f + 3] = code(255);
+  // B3: the frame words (gpuQueueLayout.js KEYED_FRAME_ID): plain frames, a mirrored one, two roots.
+  for (let k = 0; k < sent; k++) rows[k * f + 3] = frameWordFloat(keyedFrameWord(k * 1000 + 1, 0));
+  rows[1 * f + 3] = frameWordFloat(code(3));
+  rows[2 * f + 3] = frameWordFloat(keyedFrameWord(-42, 0)); // a mirrored frame
+  rows[4 * f + 3] = frameWordFloat(code(255));
   const tiles = Uint16Array.of(4, 4, 7, 7, 9, 9);
-  const g = b.commitKeyedCasterRows(rows, sent, f, tiles, true);
+  const g = b.commit(rows, sent, f, tiles, true);
   const total = 4 + 3 + 255;
   assert.equal(g.instanceCount, total, 'the plain rows and every layer');
-  assert.ok(total > b.capacity || b._pieceCasterData.length >= total * f);
-  assert.equal(b.keyedCasterRowsData, b._pieceCasterData, 'the columns pass reads the expanded rows');
+  assert.ok(total > b.capacity || b._pieceData.length >= total * f);
+  assert.equal(b.rowsData, b._pieceData, 'the columns pass reads the expanded rows');
   assert.equal(g.attributes.aInstXY.stride, f * 4);
   assert.deepEqual(Object.keys(g.attributes).sort(), ['aInstFrame', 'aInstLight', 'aInstShadow', 'aInstSlot', 'aInstXY', 'aQuad']);
-  const out = b.keyedCasterRowsData;
+  const out = b.rowsData;
   const want = [];
   for (let k = 0; k < sent; k++) {
-    const c = rows[k * f + 3];
-    const layers = c > code(1) - 1 ? (c - PIECE_CAST_LAYER0) / PIECE_CAST_ROOT_STEP : 0;
+    const c = floatFrameWord(rows[k * f + 3]);
+    const layers = c >= code(1) && c < code(256) ? (c - PIECE_CAST_LAYER0) / PIECE_CAST_ROOT_STEP : 0;
     for (let j = 0; j < Math.max(layers, 1); j++) {
       const row = Array.from(rows.subarray(k * f, (k + 1) * f));
-      if (layers > 0) row[3] = PIECE_CAST_LAYER0 + j;
+      if (layers > 0) row[3] = frameWordFloat(PIECE_CAST_LAYER0 + j);
       row[GPU_KEYED_CASTER_FLOATS + 2] = tiles[k] + 1;
       want.push(...row);
     }
@@ -704,15 +753,16 @@ test('keyed casters: a piece root\'s row goes up as a row a layer, the others as
   assert.deepEqual(Array.from(out.subarray(0, total * f)), want);
   // The sun's rows next, through the other ring slot, the arrays kept while they hold them.
   const sun = new Float32Array(2 * GPU_KEYED_CASTER_FLOATS);
-  sun[3] = code(2);
-  sun[GPU_KEYED_CASTER_FLOATS + 3] = 5;
-  const g2 = b.commitKeyedCasterRows(sun, 2, GPU_KEYED_CASTER_FLOATS, null, true);
+  sun[3] = frameWordFloat(code(2));
+  sun[GPU_KEYED_CASTER_FLOATS + 3] = frameWordFloat(keyedFrameWord(5, 0));
+  const g2 = b.commit(sun, 2, GPU_KEYED_CASTER_FLOATS, null, true);
   assert.equal(g2.instanceCount, 3);
   assert.notEqual(g2.attributes.aInstXY.buffer, g.attributes.aInstXY.buffer, 'the other ring slot');
   assert.deepEqual(Array.from(out.subarray(0, 3)), [0, 0, 0], 'the first root\'s x, y and key as sent');
-  assert.deepEqual([out[3], out[GPU_KEYED_CASTER_FLOATS + 3], out[2 * GPU_KEYED_CASTER_FLOATS + 3]], [PIECE_CAST_LAYER0, PIECE_CAST_LAYER0 + 1, 5]);
-  // Without the flag the rows go up as before, the batch's own.
-  const g3 = b.commitKeyedCasterRows(rows, 2, f);
+  assert.deepEqual([out[3], out[GPU_KEYED_CASTER_FLOATS + 3], out[2 * GPU_KEYED_CASTER_FLOATS + 3]].map(floatFrameWord),
+    [PIECE_CAST_LAYER0, PIECE_CAST_LAYER0 + 1, 5]);
+  // Without the flag the rows go up as before, into its own.
+  const g3 = b.commit(rows, 2, f);
   assert.equal(g3.instanceCount, 2);
-  assert.equal(b.keyedCasterRowsData, b.data);
+  assert.equal(b.rowsData, b.data);
 });

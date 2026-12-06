@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 
 import { InstancedSpriteBatch, INSTANCED_SPRITE_FLOATS, BATCH_SPACE } from '../../src/render/instancedSpriteBatch.js';
 import { bindGpuPack } from '../../src/render/gpuPackClient.js';
-import { installBatchPackJs } from '../reference/gpuPackJs.mjs';
+import { makePackContext } from '../../src/render/gpuQueueLayout.js';
 import { spriteGlslShaders } from './engineShaderSources.mjs';
 
-// W9d. Pixi's plain sprite batch packs through gpuPack.wasm when its rows live in the render-queue
-// memory: the rows must be the bits the JS pack (tests/reference/gpuPackJs.mjs) writes, a type filter's
-// through the kernel's general entry.
+// W9d. A caster batch on the render-queue memory keeps rows of its own and packs no frame, and a pack call's setup
+// (makePackContext) filters types only when asked. DX-ONEPATH step 3: no sprite batch packs plain rows any more (Pixi's
+// plain upload went; a plain batch commits rows); DX-ONEPATH 4b took out the plain rows' kernel these tests drove.
 
 // GlProgram.from probes shader precision on a canvas; Node has none, and a context of null is enough.
 globalThis.document ??= { createElement: () => ({ getContext: () => null }) };
@@ -41,7 +41,7 @@ async function setup(seed) {
   const f32 = () => alloc(Float32Array, N);
   const q = {
     count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
-    tint: alloc(Uint32Array, N), textureId: alloc(Uint16Array, N), anchorX: f32(), anchorY: f32(),
+    tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMode: alloc(Uint8Array, N),
     tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
     shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, N),
@@ -71,77 +71,30 @@ async function setup(seed) {
   top += N * 4;
   const particlesByte = top;
   top += 16;
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
-  let kernelCalls = 0;
-  let generalCalls = 0;
-  const sprites = pack.sprites;
-  pack.sprites = (...a) => {
-    kernelCalls++;
-    return sprites(...a);
-  };
-  const general = pack.spritesGeneral;
-  pack.spritesGeneral = (...a) => {
-    generalCalls++;
-    return general(...a);
-  };
-  const order = Uint32Array.from({ length: N }, (_, i) => i).sort(() => rng() - 0.5);
-  return { q, rows, pack, order, calls: () => kernelCalls, generalCalls: () => generalCalls };
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
+  return { q, rows, pack };
 }
 
-function batches(s) {
-  const opts = { capacity: N, label: 'w9d', useWebGpu: false, shaders };
-  const wasm = new InstancedSpriteBatch({ ...opts, data: s.rows, gpuPack: s.pack });
-  const js = installBatchPackJs(new InstancedSpriteBatch(opts));
-  for (const b of [...wasm._buffers, ...js._buffers]) b.update = () => {};
-  assert.equal(wasm._sharedRows, s.rows, 'the kernel packs into the shared rows');
-  assert.ok(!(wasm.data.buffer instanceof SharedArrayBuffer), 'and the upload reads a private copy (E-123)');
-  return { wasm, js };
-}
-
-function sameRows(a, b, n, label) {
-  const wa = new Uint32Array(a.data.buffer, a.data.byteOffset, n * INSTANCED_SPRITE_FLOATS);
-  const wb = new Uint32Array(b.data.buffer, b.data.byteOffset, n * INSTANCED_SPRITE_FLOATS);
-  for (let k = 0; k < wa.length; k++) {
-    if (wa[k] !== wb[k]) assert.fail(`${label}: word ${k} (row ${(k / INSTANCED_SPRITE_FLOATS) | 0}) ${wa[k]} vs ${wb[k]}`);
-  }
-}
-
-test('a painter-ordered world upload packs through the kernel, with the JS rows', async () => {
-  const s = await setup(5);
-  const { wasm, js } = batches(s);
-  const opts = { space: BATCH_SPACE.WORLD, type: s.q.type, indices: s.order, indexCount: N, depthDenom: N };
-  const nw = wasm.upload(s.q, opts);
-  const nj = js.upload(s.q, { ...opts });
-  assert.equal(nw, nj);
-  assert.ok(s.calls() > 0, 'the kernel packed it');
-  sameRows(wasm, js, nj, 'indexed');
-});
-
-test('a type-filtered upload packs through the kernel\'s general entry, with the JS rows', async () => {
-  const s = await setup(6);
-  const { wasm, js } = batches(s);
-  const opts = { space: BATCH_SPACE.WORLD, type: s.q.type, excludeType0: 3, depthDenom: N };
-  const nw = wasm.upload(s.q, opts);
-  const nj = js.upload(s.q, { ...opts });
-  assert.equal(nw, nj);
-  assert.equal(s.calls(), 0, 'not the plain entry');
-  assert.equal(s.generalCalls(), 1, 'the general entry packed it');
-  sameRows(wasm, js, nj, 'filtered');
-});
-
-test('a caster batch keeps its own rows', async () => {
+test('a plain batch keeps its own rows and packs no frame: it commits rows', async () => {
   const s = await setup(7);
-  const casters = new InstancedSpriteBatch({ capacity: N, label: 'c', useWebGpu: false, shaders, shadowCast: true, data: s.rows, gpuPack: s.pack });
+  const casters = new InstancedSpriteBatch({ capacity: N, label: 'c', useWebGpu: false, shaders, data: s.rows, gpuPack: s.pack });
   assert.notEqual(casters.data, s.rows);
-  assert.equal(casters._sharedRows.length, 0);
   assert.equal(casters._gpuPack, null);
+  assert.throws(() => casters.upload(s.q, { space: BATCH_SPACE.WORLD, depthDenom: N }), /commits rows \(commitInstances\)/);
+  for (const b of casters._buffers) b.update = () => {};
+  assert.equal(casters.commitInstances(3), 3, 'its rows, written into data, drawn');
+  assert.equal(casters.mesh.geometry.instanceCount, 3);
 });
 
-test('N-102: an upload whose options leave out the type filter packs every row, as the documented -1 says', async () => {
+test('N-102: a pack whose options leave out the type filter filters no row, as the documented -1 says', async () => {
   const s = await setup(11);
-  const { wasm } = batches(s);
   const opts = { space: BATCH_SPACE.WORLD, type: s.q.type, depthDenom: N };
   assert.ok(s.q.type.some((t) => t !== 0), 'the queue has rows of other types');
-  assert.equal(wasm.upload(s.q, opts), N, 'not only the type 0 rows');
-  assert.equal(wasm.upload(s.q, { ...opts, includeType: 0 }), s.q.type.filter((t) => t === 0).length, 'an include filter still filters');
+  const all = makePackContext(s.q, opts, N, {});
+  assert.equal(all.filterTypes, false, 'not only the type 0 rows');
+  assert.equal(all.includeType, -1);
+  const only = makePackContext(s.q, { ...opts, includeType: 0 }, N, {});
+  assert.equal(only.filterTypes, true, 'an include filter still filters');
+  assert.equal(only.hasInclude, true);
+  assert.equal(only.includeType, 0);
 });

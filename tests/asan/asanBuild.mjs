@@ -103,12 +103,14 @@ export function revHash(rev) {
 
 /**
  * Build kernel `name` from `sources` (repo paths) at revision `rev` (null: the working tree) with ASan, unless the
- * build directory already holds a build of the same inputs.
- * @param {{ name: string, sources: string[], exports: string[], rev?: string | null, log?: (s: string) => void }} spec
+ * build directory already holds a build of the same inputs. `headers` (repo paths) are the headers the sources include:
+ * copied beside them, not compiled.
+ * @param {{ name: string, sources: string[], headers?: string[], exports: string[], rev?: string | null,
+ *   log?: (s: string) => void }} spec
  * @returns {{ name: string, dir: string, mjs: string, wasm: string, rev: string | null, srcDir: string, built: boolean,
  *   sources: Array<{ repoPath: string, file: string }> }}
  */
-export function buildAsanKernel({ name, sources, exports, rev = null, log = () => {} }) {
+export function buildAsanKernel({ name, sources, headers = [], exports, rev = null, log = () => {} }) {
   const tag = rev ? `${name}@${revHash(rev)}` : name;
   const dir = path.join(asanResults, tag);
   const srcDir = path.join(dir, 'src');
@@ -120,6 +122,12 @@ export function buildAsanKernel({ name, sources, exports, rev = null, log = () =
     const text = sourceText(repoPath, rev);
     if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text) fs.writeFileSync(file, text);
     return { repoPath, file };
+  });
+  const headerFiles = headers.map((repoPath) => {
+    const file = path.join(srcDir, path.basename(repoPath));
+    const text = sourceText(repoPath, rev);
+    if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') !== text) fs.writeFileSync(file, text);
+    return file;
   });
   const tools = findEmsdk();
   // memalign: a region the product aligns to its cache line (a placed memory checks it) gets the same alignment here.
@@ -134,7 +142,7 @@ export function buildAsanKernel({ name, sources, exports, rev = null, log = () =
   ];
   const hash = crypto.createHash('sha256');
   hash.update(JSON.stringify({ args: args.map((a) => path.relative(dir, a)), emcc: tools.emcc }));
-  for (const f of [...files.map((x) => x.file), driverPath]) hash.update(fs.readFileSync(f));
+  for (const f of [...files.map((x) => x.file), ...headerFiles, driverPath]) hash.update(fs.readFileSync(f));
   const digest = hash.digest('hex');
   const stamp = path.join(dir, 'build.json');
   const mjs = path.join(dir, `${name}.mjs`);

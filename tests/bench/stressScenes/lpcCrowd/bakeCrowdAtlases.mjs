@@ -9,6 +9,8 @@
 // Why not `npm run bake:atlas`: it bakes the scene's textures, spritesheets and Adobe assets, not its LpcCharacters (the
 // .lpc pieces' sheets), and its bake page has no query for the scene's ?variety=.
 // A bake is a browser run: it holds tests/results/SITTING.lock (so no sitting runs beside it) and removes it at the end.
+// The page posts the atlas's JSON and PNG to the bake's server (BAKE_JSON, BAKE_PNG), which writes them: returned
+// through page.evaluate, an atlas of about 115 000 frames (?variety=70) took the page down while Playwright copied it.
 import { rmSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -23,6 +25,8 @@ const SCENE = '/tests/bench/stressScenes/lpcCrowdScene.js';
 const SCENE_EXPORT = 'LpcCrowdScene';
 const DEFAULT_SETS = ['1', '7', '20', '38', '38a16384'];
 const LOCK = path.join(repoRoot, 'tests/results/SITTING.lock');
+const BAKE_JSON = '/__bake/bigAtlas.json';
+const BAKE_PNG = '/__bake/bigAtlas.png';
 
 /** @param {string} set '38' or '38a16384' */
 function parseSet(set) {
@@ -37,8 +41,8 @@ function parseSet(set) {
 }
 
 /** What bakeBigAtlas.mjs does for a scene's textures and spritesheets, with the scene's LpcCharacters added. */
-async function bakeInPage(page, { sceneModule, sceneExport }) {
-  return page.evaluate(async ({ sceneModule, sceneExport }) => {
+async function bakeInPage(page, { sceneModule, sceneExport, jsonRoute, pngRoute }) {
+  return page.evaluate(async ({ sceneModule, sceneExport, jsonRoute, pngRoute }) => {
     const [sceneExports, { unshadedGlowsOf }, { loadPackedAtlas }, { startAssetWorker }] = await Promise.all([
       import(sceneModule),
       import('/src/util/configDefaults.js'),
@@ -77,24 +81,40 @@ async function bakeInPage(page, { sceneModule, sceneExport }) {
     worker.close();
     if (!atlas.json?.meta?.proxySheets) throw new Error('the pack wrote no meta.proxySheets');
     if (atlas.mapsTexels) throw new Error('the crowd has no maps page (a bake of one is bakeBigAtlas.mjs)');
-    const canvas = document.createElement('canvas');
-    canvas.width = atlas.imageBitmap.width;
-    canvas.height = atlas.imageBitmap.height;
-    canvas.getContext('2d').drawImage(atlas.imageBitmap, 0, 0);
-    const blob = await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'));
-    const pngDataUrl = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(blob);
-    });
+    const post = async (route, body) => {
+      const r = await fetch(route, { method: 'POST', body });
+      if (!r.ok) throw new Error(`the bake's server answered ${r.status} for ${route}`);
+    };
+    // DX-ONEPATH step 5: a PNG a page, as bakeBigAtlas.mjs names them (meta.pages[i].image).
+    const pageFile = (i) => (i === 0 ? 'bigAtlas.png' : `bigAtlas-${i}.png`);
+    atlas.json.meta.pages = atlas.json.meta.pages.map((p, i) => ({ ...p, image: pageFile(i) }));
+    for (let i = 0; i < atlas.imageBitmaps.length; i++) {
+      const bitmap = atlas.imageBitmaps[i];
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.getContext('2d').drawImage(bitmap, 0, 0);
+      const blob = await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'));
+      // The pixels are in the PNG now: an 8192 page holds 256 MB twice (the bitmap and the canvas).
+      bitmap.close();
+      canvas.width = 0;
+      canvas.height = 0;
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+      await post(pngRoute, JSON.stringify({ file: pageFile(i), dataUrl }));
+    }
+    await post(jsonRoute, JSON.stringify(atlas.json));
     const size = atlas.json.meta.size;
     return {
-      json: atlas.json, pngDataUrl, size, packMs,
+      size, packMs, pages: atlas.json.meta.pages.length,
       proxyCount: Object.keys(atlas.json.meta.proxySheets).length,
       frameCount: Object.keys(atlas.json.frames).length,
     };
-  }, { sceneModule, sceneExport });
+  }, { sceneModule, sceneExport, jsonRoute, pngRoute });
 }
 
 async function main() {
@@ -106,7 +126,18 @@ async function main() {
   if (existing) throw new Error(`${path.relative(repoRoot, LOCK)} exists: another run holds the machine`);
   await fs.mkdir(path.dirname(LOCK), { recursive: true });
   await fs.writeFile(LOCK, `lpcCrowd atlas bakes, ${new Date().toISOString()}\n`);
-  const server = await createStaticBenchmarkServer(repoRoot);
+  // The set being baked: where the page's posts go.
+  let outDir = null;
+  const server = await createStaticBenchmarkServer(repoRoot, 0, {
+    routes: {
+      [BAKE_JSON]: (body) => fs.writeFile(path.join(outDir, 'bigAtlas.json'), body),
+      [BAKE_PNG]: (body) => {
+        const { file, dataUrl } = JSON.parse(body);
+        if (!/^bigAtlas(-\d+)?\.png$/.test(file)) throw new Error(`a page's file is bigAtlas[-n].png, not ${file}`);
+        return fs.writeFile(path.join(outDir, file), Buffer.from(dataUrl.replace(/^data:image\/png;base64,/, ''), 'base64'));
+      },
+    },
+  });
   let browser = null;
   try {
     browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--mute-audio'] }).catch(() =>
@@ -121,13 +152,11 @@ async function main() {
       await page.goto(`http://127.0.0.1:${server.port}/scripts/bakeBigAtlas.html?${s.query}`, { waitUntil: 'networkidle' });
       await page.waitForFunction(() => document.body.dataset.bakeReady === 'true', undefined, { timeout: 30000 });
       const wall = Date.now();
-      const result = await bakeInPage(page, { sceneModule: SCENE, sceneExport: SCENE_EXPORT });
-      const outDir = path.resolve(repoRoot, s.dir);
+      outDir = path.resolve(repoRoot, s.dir);
       await fs.mkdir(outDir, { recursive: true });
-      await fs.writeFile(path.join(outDir, 'bigAtlas.json'), JSON.stringify(result.json));
-      await fs.writeFile(path.join(outDir, 'bigAtlas.png'), Buffer.from(result.pngDataUrl.replace(/^data:image\/png;base64,/, ''), 'base64'));
+      const result = await bakeInPage(page, { sceneModule: SCENE, sceneExport: SCENE_EXPORT, jsonRoute: BAKE_JSON, pngRoute: BAKE_PNG });
       console.log(
-        `${s.set}: ${s.dir}  ${result.size.w}x${result.size.h}, ${result.frameCount} frames, ${result.proxyCount} proxy sheets, ` +
+        `${s.set}: ${s.dir}  ${result.size.w}x${result.size.h}${result.pages > 1 ? ` (${result.pages} pages)` : ''}, ${result.frameCount} frames, ${result.proxyCount} proxy sheets, ` +
         `packed in ${(result.packMs / 1000).toFixed(1)} s (${((Date.now() - wall) / 1000).toFixed(1)} s with the PNG)`,
       );
       await page.close();
@@ -135,7 +164,7 @@ async function main() {
   } finally {
     await browser?.close();
     rmSync(LOCK, { force: true });
-    await new Promise((resolve) => server.close(resolve));
+    await server.close();
   }
 }
 

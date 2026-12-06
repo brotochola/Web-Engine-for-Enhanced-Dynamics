@@ -1017,7 +1017,14 @@ export interface AdobeAnimSerializedBundle {
 export interface BigAtlasJsonMeta {
   image?: string;
   format?: string;
+  /** The texture array's size: its largest page's. */
   size?: { w: number; h: number };
+  /**
+   * DX-ONEPATH step 5: the atlas's pages, a layer each of one texture array (one while the atlas fits
+   * assets.maxAtlasWidth x maxAtlasHeight); a frame on a page past the first says which (its json frame's `page`). A bake
+   * names each page's PNG past the first (`image`, beside the first).
+   */
+  pages?: Array<{ w: number; h: number; image?: string }>;
   scale?: number;
   /** Proxy sheet metadata for spritesheet name → bigAtlas prefixed lookups */
   proxySheets?: Record<string, unknown>;
@@ -1048,7 +1055,8 @@ export interface SpriteSheetCreateBigAtlasOptions {
 }
 
 export interface BigAtlasCreateResult {
-  canvas: HTMLCanvasElement | OffscreenCanvas;
+  /** The atlas's pages, a canvas each (DX-ONEPATH step 5: json.meta.pages). */
+  canvases: Array<HTMLCanvasElement | OffscreenCanvas>;
   /** DX-MAPS: the twin page (the sheets' height and normal maps), or null when no sheet has maps. */
   mapsCanvas?: HTMLCanvasElement | OffscreenCanvas | null;
   /** The twin page's texels as they are, with `keepMapsTexels`; else null. */
@@ -1927,7 +1935,38 @@ export declare class GameObject {
   static isCollidingWith(i: number, other: number): boolean;
 
   // Sprite and animation
+  /**
+   * A still: a texture ('rock1'), an animation by its atlas name ('civil1_hurt', its first frame) or a frame of one
+   * ('civil1_hurt_5'), or a sheet's animation and its frame (frameIndex 0 first, -1 last: ('civil1', 'hurt', -1)). A frame
+   * of a longer animation stays on that frame whatever the animation speed, until setSpritesheet or setAnimation play it
+   * again; getSpritesheetName(), getAnimationName() and getAnimationFrame() give the three back.
+   */
   setSprite(spriteNameOrSheet: string, animation?: string, frameIndex?: number): this;
+  /** Whether it shows a sprite: setSprite or setSpritesheet gave it one. false without a SpriteRenderer. */
+  hasSprite(): boolean;
+  /**
+   * The sheet its sprite comes from, as setSprite and setSpritesheet take it: the spritesheet, .lpc or Adobe asset that
+   * declares it, however it was set (setSprite('props', 'barrel') and setSprite('props_barrel') both give 'props');
+   * 'bigAtlas' for a texture of assets.textures or a built-in. null without a sprite.
+   */
+  getSpritesheetName(): string | null;
+  /**
+   * The animation it shows, in that sheet: after setSprite(sheet, animation) that animation; the one setAnimation plays
+   * (with a DirectionalSprite, the direction's it draws: 'walk_left'); a texture's own name. null without a sprite, or
+   * with a spritesheet and no animation yet.
+   */
+  getAnimationName(): string | null;
+  /**
+   * The frame of that animation drawn now, 0-based: the animation clock's (its start, its speed, whether it loops: a
+   * play-once animation holds its last frame), the one on screen. A static sprite reads its frame (0 for a texture).
+   * -1 without a sprite or an animation.
+   */
+  getAnimationFrame(): number;
+  /**
+   * Whether it shows the animation `name`, as getAnimationName() names it (with a DirectionalSprite, the direction's:
+   * 'walk_left'). Cheap enough for every tick: no string is compared.
+   */
+  isAnimation(name: string): boolean;
   setSpritesheet(spritesheetName: string): void;
   /** Play an animation of the current spritesheet; loop false = play once (then onAnimationEnd). */
   setAnimation(animationName: string, loop?: boolean): void;
@@ -3828,9 +3867,10 @@ export declare class AdobeAnimRegistry {
 
 export declare class BigAtlasInspector {
   static panel: HTMLDivElement | null;
-  static show(atlasCanvas: HTMLCanvasElement, atlasJson: Record<string, unknown>): void;
+  /** The atlas's pages, a canvas each (`await scene.bigAtlasInspect()`): one shown at a time. */
+  static show(atlasCanvases: HTMLCanvasElement[], atlasJson: Record<string, unknown>): void;
   static hide(): void;
-  static toggle(atlasCanvas: HTMLCanvasElement, atlasJson: Record<string, unknown>): void;
+  static toggle(atlasCanvases: HTMLCanvasElement[], atlasJson: Record<string, unknown>): void;
 }
 
 export declare class SoundManager {
@@ -4364,9 +4404,8 @@ export declare class SpriteRenderer extends Component {
   static readonly ARRAY_SCHEMA: {
     active: typeof Uint8Array;
     isAnimated: typeof Uint8Array;
-    spritesheetId: typeof Uint8Array;
-    animationState: typeof Uint8Array;
-    animationFrame: typeof Uint16Array;
+    spritesheetId: typeof Uint16Array;
+    animationState: typeof Uint16Array;
     animationSpeed: typeof Float32Array;
     loop: typeof Uint8Array;
     animationStart: typeof Uint32Array;
@@ -4399,10 +4438,13 @@ export declare class SpriteRenderer extends Component {
     gbufFlags: typeof Uint8Array;
   };
   static active: Uint8Array;
+  /**
+   * 0: a still of one frame (setSprite of a texture or a one-frame animation); 1: an animation the clock plays
+   * (setSpritesheet); 2: a still of a longer animation, its clock frozen on the frame setSprite asked for.
+   */
   static isAnimated: Uint8Array;
-  static spritesheetId: Uint8Array;
-  static animationState: Uint8Array;
-  static animationFrame: Uint16Array;
+  static spritesheetId: Uint16Array;
+  static animationState: Uint16Array;
   static animationSpeed: Float32Array;
   static loop: Uint8Array;
   /**
@@ -4503,7 +4545,20 @@ export declare class SpriteRenderer extends Component {
   static setAnimationLoop(index: number, loop: boolean): void;
   static setSpritesheet(index: number, spritesheetName: string): void;
   static setAnimation(index: number, animationName: string, loop?: boolean): void;
+  /** Entity i's still (entity.setSprite): a texture, an animation or a frame by its atlas name, or a sheet's animation and a frame. */
   static setSprite(index: number, spriteNameOrSheet: string, animation?: string, frameIndex?: number): void;
+  /**
+   * DX-ONEPATH decision 2: which sprite entity i shows, by name (entity.hasSprite(), getSpritesheetName(),
+   * getAnimationName(), getAnimationFrame(), isAnimation(name)): read these, not spritesheetId and animationState. No
+   * allocation.
+   */
+  static hasSprite(index: number): boolean;
+  static getSpritesheetName(index: number): string | null;
+  static getAnimationName(index: number): string | null;
+  /** Entity i's frame within its animation, drawn now (entity.getAnimationFrame()); -1 without a sprite or an animation. */
+  static getAnimationFrame(index: number): number;
+  /** Whether entity i shows the animation `name`, as getAnimationName names it (entity.isAnimation(name)). */
+  static isAnimation(index: number, name: string): boolean;
   /** E-533: the component's setters by index (spriteRenderer.zIndex = v is SpriteRenderer.setZIndex(i, v)). */
   static setZIndex(index: number, zIndex: number): void;
   static setRepeatX(index: number, px: number): void;
@@ -4996,7 +5051,7 @@ export declare class DirectionalSprite extends Component {
   static readonly requires: readonly [typeof SpriteRenderer];
   static facing: Float32Array;
   static facingFrom: Uint8Array;
-  static directionIndex: Uint8Array;
+  static directionIndex: Uint16Array;
   /** Where it looks, in world radians like `rotation` (π/2 is south). Written by the engine with 'velocity' or 'rotation'. */
   get facing(): number;
   set facing(radians: number);
@@ -5010,7 +5065,7 @@ export declare class DirectionalSprite extends Component {
   readonly direction: string | null;
   /** The direction drawn as world radians (π/2 south), where its picture points on the screen; NaN before the first. */
   readonly directionAngle: number;
-  /** The direction drawn as an index into `directions`; 255 before the first. */
+  /** The direction drawn as an index into `directions`; 65535 before the first. */
   readonly directionIndex: number;
   /** The sheet's directions, from east, clockwise on the screen. */
   readonly directions: string[];
@@ -5049,8 +5104,7 @@ export interface ShadowCasterSpriteOptions {
   orient?: 'light' | 'fixed';
   /**
    * Another frame of the atlas as the silhouette (was setTexture): a tree whose branches are decorations casts its whole
-   * silhouette while its trunk stays the sprite. The frames a caster uses one take pre-render's full caster rows (the keyed
-   * caster paths off those frames).
+   * silhouette while its trunk stays the sprite.
    */
   frame?: string;
   /** With `frame`: its scale (0 or left out: the sprite's). */
@@ -5199,7 +5253,7 @@ export declare class ShadowCaster extends Component {
     heightMultiplier: typeof Float32Array;
     anchorOffsetX: typeof Float32Array;
     anchorOffsetY: typeof Float32Array;
-    textureId: typeof Uint16Array;
+    textureId: typeof Uint32Array;
     textureScaleX: typeof Float32Array;
     textureScaleY: typeof Float32Array;
     textureAnchorX: typeof Float32Array;

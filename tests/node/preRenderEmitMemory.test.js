@@ -18,6 +18,8 @@ function emitMemory(entities) {
   const caps = gpuQueueCaps(MAX, { enabled: false });
   return createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), {
     entities,
+    // DX-ONEPATH decision 2: room for the texture tables of the test's atlas (wasmMemoryMap.js emitTextureTablesLayout).
+    textureBytes: 1 << 20,
     spriteBytes: SpriteRenderer.getBufferSize(entities),
     casterBytes: 0,
     decorationBytes: 0,
@@ -74,7 +76,7 @@ test('pre-render views its collector, animation state and texture cache in the e
   assert.equal(worker._renderableType.length, MAX);
   assert.equal(worker.entityFrameIndex.length, N);
   assert.equal(worker.entityLastTextureId.length, N);
-  assert.ok(worker.entityLastTextureId.every((t) => t === 0xffff), 'the texture cache starts invalid');
+  assert.ok(worker.entityLastTextureId.every((t) => t === 0xffffff), 'the texture cache starts invalid');
   assert.equal(SpriteRenderer.active.buffer, m.buffer);
   assert.equal(SpriteRenderer.active.byteOffset, e.spriteRendererByte);
 });
@@ -88,6 +90,8 @@ test('with the Adobe regions (W27) the pose stash is in the memory too, where th
   const caps = gpuQueueCaps(MAX, { enabled: false });
   const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), {
     entities: N,
+    // DX-ONEPATH decision 2: room for the texture tables of the test's atlas (wasmMemoryMap.js emitTextureTablesLayout).
+    textureBytes: 1 << 20,
     spriteBytes: SpriteRenderer.getBufferSize(N),
     casterBytes: 0,
     decorationBytes: 0,

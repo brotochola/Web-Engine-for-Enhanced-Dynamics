@@ -14,8 +14,11 @@ import {
   TEX_LUT_FLOATS,
   TEX_LUT_MAX_ROWS,
   TEX_LUT_RGBA_WIDTH,
+  TEX_LUT_TALL_ROWS,
   textureLutLayout,
+  textureLutPerRow,
 } from '../../src/render/instancedSpriteBatch.js';
+import { TEX_LUT_FLAGS_PER_ROW } from '../../src/render/frameBase.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -28,7 +31,7 @@ function cpuLut(n) {
 
 /** What a shader reads for textureId `tid` from a texture `width` texels wide (its 12 floats), or null when out. */
 function shaderRead(rgba, width, height, tid) {
-  const perRow = Math.floor(width / 3);
+  const perRow = textureLutPerRow(width);
   if (tid < 0 || tid >= perRow * height) return null;
   const x = 3 * (tid % perRow);
   const y = Math.floor(tid / perRow);
@@ -43,13 +46,33 @@ test('the layout: one frame a row up to TEX_LUT_MAX_ROWS, then several, never a 
   assert.deepEqual(textureLutLayout(2048), { perRow: 1, width: 4, height: 2048 });
   assert.deepEqual(textureLutLayout(2049), { perRow: 2, width: 7, height: 1025 });
   assert.deepEqual(textureLutLayout(9020), { perRow: 5, width: 16, height: 1804 }, "Conurbano-weed's atlas");
-  for (const n of [1, 7, 2047, 2048, 2049, 4097, 9020, 100000, 682 * 2048]) {
+  for (const n of [1, 7, 2047, 2048, 2049, 4097, 9020, 100000, 96 * 2048]) {
     const { perRow, width, height } = textureLutLayout(n);
     assert.ok(width <= TEX_LUT_MAX_ROWS && height <= TEX_LUT_MAX_ROWS, `${n}: ${width} x ${height}`);
     assert.equal(Math.floor(width / 3), perRow, `${n}: the shaders' width / 3 is the frames a row`);
     assert.ok(perRow * height >= n && perRow * (height - 1) < n, `${n}: every frame has a slot, the last row is used`);
   }
-  assert.throws(() => textureLutLayout(682 * 2048 + 1), /the atlas has 1396737 frames; its texture table holds at most 1396736/);
+  // B3: past 96 frames a row (frameBase.js TEX_LUT_FLAGS_PER_ROW: the frames a flags texel has a bit for) the rows grow
+  // instead, 96 a row up to TEX_LUT_TALL_ROWS, then more a row; a smaller limit folds as before. DX-ONEPATH step 5: more
+  // than 96 a row is whole groups of 96, each with its two flags texels (290 texels a group), which the shaders' perRow
+  // reads back from the width (textureLutPerRow).
+  assert.equal(TEX_LUT_TALL_ROWS, 8192, "WebGPU's default maxTextureDimension2D");
+  assert.deepEqual(textureLutLayout(96 * 2048 + 1), { perRow: 96, width: 289, height: 2049 });
+  assert.deepEqual(textureLutLayout(137000), { perRow: 67, width: 202, height: 2045 }, 'lpcCrowd ?variety=81');
+  for (const n of [96 * 2048 + 1, 500000, 96 * 8192, 96 * 8192 + 1, 2 ** 20 - 1, 2688 * 8192]) {
+    const { perRow, width, height } = textureLutLayout(n);
+    assert.ok(width <= TEX_LUT_TALL_ROWS && height <= TEX_LUT_TALL_ROWS, `${n}: ${width} x ${height}`);
+    const rows = Math.max(TEX_LUT_FLAGS_PER_ROW, Math.ceil(n / TEX_LUT_TALL_ROWS));
+    const want = rows > TEX_LUT_FLAGS_PER_ROW ? Math.ceil(rows / TEX_LUT_FLAGS_PER_ROW) * TEX_LUT_FLAGS_PER_ROW : rows;
+    assert.equal(perRow, want, `${n}: 96 a row while the rows hold them, then whole groups of 96`);
+    assert.equal(textureLutPerRow(width), perRow, `${n}: the shaders' perRow from the width`);
+    assert.equal(width, perRow > TEX_LUT_FLAGS_PER_ROW ? 290 * (perRow / TEX_LUT_FLAGS_PER_ROW) : 3 * perRow + 1, `${n}: its flags texels`);
+    assert.ok(perRow * height >= n && perRow * (height - 1) < n, `${n}: every frame has a slot, the last row is used`);
+  }
+  assert.deepEqual(textureLutLayout(2 ** 20 - 1), { perRow: 192, width: 580, height: 5462 }, 'the most frame ids');
+  assert.throws(() => textureLutLayout(2688 * 8192 + 1), /the atlas has 22020097 frames; its texture table holds at most 22020096 \(8192 x 8192/);
+  assert.deepEqual(textureLutLayout(672 * 2047, 2047), { perRow: 672, width: 2030, height: 2047 }, 'another limit: groups too');
+  assert.throws(() => textureLutLayout(672 * 2047 + 1, 2047), /holds at most 1375584 \(2047 x 2047/, 'another limit folds as before');
 });
 
 test('below the limit each row is its frame\'s texels as they always were, bit for bit, then its flags texel', () => {
@@ -93,7 +116,9 @@ test('every shader that reads uTexLut reads it folded, by the texture width', ()
     const src = fs.readFileSync(path.join(dir, f), 'utf8');
     const wgsl = f.endsWith('.wgsl');
     // E-570: gpuParticle.wgsl folds in unsigned integers, the row by one division and the column from it.
-    assert.match(src, wgsl ? /let lutPerRow = (i32\(lutSize\.x\) \/ 3|lutSize\.x \/ 3u);/ : /int lutPerRow = lutSize\.x \/ 3;/, f);
+    assert.match(src, wgsl
+      ? /let lutPerRow = select\((i32\(lutSize\.x\) \/ 3, i32\(lutSize\.x\) \* 96 \/ 290, i32\(lutSize\.x\) > 290|lutSize\.x \/ 3u, lutSize\.x \* 96u \/ 290u, lutSize\.x > 290u)\);/
+      : /int lutPerRow = lutSize\.x > 290 \? lutSize\.x \* 96 \/ 290 : lutSize\.x \/ 3;/, f);
     assert.match(src, /(tid|u32\(tid\)) < lutPerRow \* (i32\(lutSize\.y\)|lutSize\.y)\)/, `${f}: the bound covers the folded table`);
     assert.match(src, /lutAt = (ivec2|vec2<i32>)\(3 \* \(tid % lutPerRow\), tid \/ lutPerRow\)|let row = u32\(tid\) \/ lutPerRow;\n\s+let lutAt = vec2<i32>\(i32\(3u \* \(u32\(tid\) - row \* lutPerRow\)\), i32\(row\)\)/, f);
     assert.doesNotMatch(src, wgsl ? /textureLoad\(uTexLut, vec2<i32>\(\d, tid\)/ : /texelFetch\(uTexLut, ivec2\(\d, tid\)/, `${f}: no unfolded read`);

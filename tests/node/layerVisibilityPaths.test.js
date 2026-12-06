@@ -91,17 +91,15 @@ async function shadowPass(counts) {
   header[GPU_HDR_SUN] = counts.sun;
   header[GPU_HDR_STAMP] = counts.stamp;
   px._gpuQueueRead = { header, sun: null, stamp: null };
-  px.gpuCasterBatch = {
-    mesh: { shader: null, geometry: {} },
-    shadowShader: { resources: {} },
-    setTargetSpace() {},
-  };
+  px.gpuCasterBatch = {};
+  px._useWebGpu = false;
+  px._engineShaders = { shadowVert: 'void main() {}' };
   px.lighting.lampMapRT = { name: 'lampMap' };
   px._lampMapOn = true;
   px._sunMapOn = false;
   px.lampMap.tileCount = counts.tiles;
   px.lighting.shadowPixelScale = () => 1;
-  px.lampMap.draw = (batch, gpu, n) => { lampDraws.push(n); return true; };
+  px.lampMap.draw = (gpu, n) => { lampDraws.push(n); return true; };
   return { px, lampDraws };
 }
 

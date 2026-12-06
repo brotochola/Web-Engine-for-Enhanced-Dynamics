@@ -15,31 +15,31 @@ function pngOf(canvas) {
 }
 
 /**
- * A cache entry as the page gets a packed atlas: the PNG decoded for the renderer, the twin page from its texels (data),
- * the decal textures read from the decoded atlas as the pack reads them from its canvas.
- * @param {{ json: object, png: Blob, maps: Uint8ClampedArray | null }} hit
+ * A cache entry as the page gets a packed atlas: its pages' PNGs decoded for the renderer, the twin page from its texels
+ * (data), the decal textures read from the decoded atlas as the pack reads them from its canvases.
+ * @param {{ json: object, pngs: Blob[], maps: Uint8ClampedArray | null }} hit
  * @param {boolean} decals
  * @param {(w: number, h: number) => HTMLCanvasElement | OffscreenCanvas} makeCanvas
  */
 async function fromEntry(hit, decals, makeCanvas) {
   const size = hit.json.meta?.mapsSize;
-  const [imageBitmap, mapsBitmap] = await Promise.all([
-    createImageBitmap(hit.png),
+  const [imageBitmaps, mapsBitmap] = await Promise.all([
+    Promise.all(hit.pngs.map((png) => createImageBitmap(png))),
     hit.maps && size
       ? createImageBitmap(new ImageData(hit.maps, size.w, size.h), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
       : null,
   ]);
   loadMark('atlas cache decoded');
   // Its frames' texels are in its json (a pack scans them; its built-ins it leaves unscanned): none read here.
-  const read = decals ? readAtlasPixels(imageBitmap, hit.json, { decals: true, texels: false, makeCanvas }) : { decals: null };
-  return { json: hit.json, imageBitmap, mapsBitmap, mapsTexels: hit.maps, decals: read.decals, cache: 'hit' };
+  const read = decals ? readAtlasPixels(imageBitmaps, hit.json, { decals: true, texels: false, makeCanvas }) : { decals: null };
+  return { json: hit.json, imageBitmaps, mapsBitmap, mapsTexels: hit.maps, decals: read.decals, cache: 'hit' };
 }
 
 /** A decoded entry that turned out not to be the atlas asked for: its bitmaps let go. */
 function dropDecoded(decoded) {
   decoded
     .then((r) => {
-      r.imageBitmap?.close?.();
+      for (const bitmap of r.imageBitmaps || []) bitmap?.close?.();
       r.mapsBitmap?.close?.();
     })
     .catch(() => {});
@@ -57,9 +57,10 @@ function dropDecoded(decoded) {
  *   cacheKeyOptions?: object,
  * }} p options: buildBigAtlas's (keepMapsTexels true, mapsCanvas false, decals); cache.bundle: the code is a bundle's
  *   (the engine's version names it); cacheEnv, cacheKeyOptions: tests give their own Cache Storage, fetch and version
- * @returns {Promise<{ result: { json: object, imageBitmap: ImageBitmap, mapsBitmap: ImageBitmap | null,
+ * @returns {Promise<{ result: { json: object, imageBitmaps: ImageBitmap[], mapsBitmap: ImageBitmap | null,
  *   mapsTexels: Uint8ClampedArray | null, decals: object | null, cache: 'hit' | 'miss' | 'off' }, background: Promise<void> | null }>}
- *   mapsTexels: the twin page's texels as computed (the bake writes them; the renderer gets mapsBitmap)
+ *   mapsTexels: the twin page's texels as computed (the bake writes them; the renderer gets mapsBitmap); imageBitmaps: a
+ *   picture a page of the atlas (DX-ONEPATH step 5)
  */
 export async function packAtlas({ assets, options, builtins, cache, makeCanvas, cacheEnv, cacheKeyOptions = {} }) {
   const env = cache?.enabled ? (cacheEnv !== undefined ? cacheEnv : atlasCacheHere()) : null;
@@ -91,14 +92,14 @@ export async function packAtlas({ assets, options, builtins, cache, makeCanvas, 
     }
   }
   const packed = await buildBigAtlas(assets, { ...options, keepMapsTexels: true, builtins });
-  const png = entry ? pngOf(packed.canvas) : null;
-  const { imageBitmap, mapsBitmap } = await packedBitmaps(packed);
+  const pngs = entry ? packed.canvases.map(pngOf) : null;
+  const { imageBitmaps, mapsBitmap } = await packedBitmaps(packed);
   const result = {
-    json: packed.json, imageBitmap, mapsBitmap, mapsTexels: packed.mapsTexels, decals: packed.decals, cache: entry ? 'miss' : 'off',
+    json: packed.json, imageBitmaps, mapsBitmap, mapsTexels: packed.mapsTexels, decals: packed.decals, cache: entry ? 'miss' : 'off',
   };
   const background = entry
     ? (async () => {
-      await writeAtlasCache(env.storage, env.origin, entry.slot, entry.key, { json: packed.json, png: await png, maps: packed.mapsTexels });
+      await writeAtlasCache(env.storage, env.origin, entry.slot, entry.key, { json: packed.json, pngs: await Promise.all(pngs), maps: packed.mapsTexels });
       loadMark('atlas cache written');
     })().catch((error) => debugWorkerLog(`[atlas cache] not written: ${error?.message ?? error}`))
     : null;

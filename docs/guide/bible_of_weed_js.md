@@ -126,6 +126,8 @@ static assets = {
 
 `bigAtlas.json` `meta.proxySheets` (and `meta.individualTextures`) are written by `createBigAtlas` / the bake tool. Boot also overlaps atlas load with audio, tilemaps, flowfields, and shaders; unbaked scenes pack on the main thread at boot.
 
+An atlas larger than `assets.maxAtlasWidth` × `maxAtlasHeight` (within the GPU's largest texture) goes on several pages, the layers of one texture array: still one bind and one draw. Each frame stays on one page (its json frame's `page`, left out on the first) and `meta.pages` lists their sizes. A bake writes the first page to `bigAtlas.png` and the others beside it (`bigAtlas-1.png`, `bigAtlas-2.png`, ..., named in `meta.pages`); `assets.bigAtlas.png` names the first. A bake from before pages lists none and is refused at load: bake it again.
+
 ### Static flowfields
 
 A static flowfield is one direction per cell, baked once (by an editor or a script) and sampled by game code: `NavGrid.requestVectorFromStaticFlowfield(name, x, y, out)` fills `out` with x and y in -1..1, and with 0, 0 where the field has no direction or outside it. List the files in `static assets`:
@@ -257,6 +259,7 @@ Every entity can be written as objects (methods on the instance, `this` the enti
 | A force or an impulse | `this.applyForce(fx, fy)` | `RigidBody.applyForce(i, fx, fy)` |
 | The animation's rate | `this.setAnimationSpeed(s)` | `SpriteRenderer.setAnimationSpeed(i, s)` |
 | The sprite, its animation, its look | `this.setAnimation('walk')`, `this.setTint(c)`, `this.setAlpha(a)` | `SpriteRenderer.setAnimation(i, 'walk')`, `SpriteRenderer.setTint(i, c)`, `SpriteRenderer.setAlpha(i, a)` |
+| Which sprite it shows | `this.hasSprite()`, `this.getSpritesheetName()`, `this.getAnimationName()`, `this.getAnimationFrame()`, `this.isAnimation('walk_left')` | `SpriteRenderer.hasSprite(i)`, `SpriteRenderer.getSpritesheetName(i)`, `SpriteRenderer.getAnimationName(i)`, `SpriteRenderer.getAnimationFrame(i)`, `SpriteRenderer.isAnimation(i, 'walk_left')` |
 | The collider's size | `this.collider.radius = r` | `Collider.setRadius(i, r)` (a write to `Collider.radius[i]` does not reach Box2D) |
 | Where it faces | `this.directionalSprite.facing = a` | `DirectionalSprite.setFacing(i, a)` |
 | A muzzle flash | `Flash.spawn({ x, y })` | `Flash.spawnIndex({ x, y })`, or a preset: `Flash.spawnPreset(MUZZLE_FLASH, x, y)` |
@@ -1247,6 +1250,49 @@ Flip with `this.flipX = true` / `this.flipY` / `this.setFlip(x, y)` (Adobe clips
 
 Sizes come from the sprite's first frame, the size the renderer scales. Call `setDisplaySize` after `setSprite` / `setSpritesheet` (it warns once per class otherwise). `fitToSprite` also sets the collider offset from the sprite anchor, so a sprite anchored at its feet gets a box that sits on the same feet. Polygon and chain colliders keep their shape.
 
+### Which sprite it shows (`hasSprite`, `getSpritesheetName`, `getAnimationName`, `getAnimationFrame`, `isAnimation`)
+
+Ask the entity which sprite it shows by name; the ids the renderer reads are not for games:
+
+- `hasSprite()`: `setSprite` or `setSpritesheet` gave it a sprite. `false` without a SpriteRenderer.
+- `getSpritesheetName()`: the sheet the sprite comes from, as `setSprite` and `setSpritesheet` take it. That is the spritesheet, `.lpc` or Adobe asset that declares it, however it was set: `setSprite('props', 'barrel')` and `setSprite('props_barrel')` both read `'props'`. A texture of `assets.textures` or a built-in (`_white`) reads `'bigAtlas'`.
+- `getAnimationName()`: the animation it shows, in that sheet. After `setSprite(sheet, animation)` it is that animation (an `.lpc` part's included: `'part_blown_down_head'`); after `setAnimation`, the one it plays (with a DirectionalSprite, the direction it draws: `'walk_left'`); a texture reads its own name.
+- `getAnimationFrame()`: the frame of that animation on screen now, from 0. It comes from the animation's clock (where it started, its speed, whether it loops), as the renderer picks it: a play-once animation past its end reads its last frame, one at speed 0 the frame it stopped on. A texture reads 0.
+- `isAnimation(name)`: whether `getAnimationName()` is `name`, without comparing strings (with a DirectionalSprite, the direction's name: `isAnimation('walk_left')`).
+
+Without a sprite both names are `null` and the frame is `-1`; a spritesheet with no animation yet has its sheet's name, a `null` animation and frame `-1`. They allocate nothing, so a tick may call them. ECS-style they take the index: `SpriteRenderer.hasSprite(i)` and the rest.
+
+A still of one frame of an animation reads back the same way. `setSprite('civil1', 'hurt', -1)` (the last frame; `0` is the first) and `setSprite('civil1_hurt_5')` (the frame by its name in the atlas) both read `'civil1'`, `'hurt'` and frame `5` when the animation has six frames. The frame stays put whatever the animation speed, until `setSpritesheet` or `setAnimation` play an animation again. So `this.setSprite(this.getSpritesheetName(), this.getAnimationName(), this.getAnimationFrame())` shows the same still again.
+
+```javascript
+const { GameObject, SpriteRenderer, Decal, rng } = WEED;
+
+class Walker extends GameObject {
+  static components = [SpriteRenderer];
+
+  onSpawned() {
+    this.setSpritesheet(rng() < 0.5 ? 'civil1' : 'civil2');
+    this.setAnimation('walk_down');
+  }
+
+  tick() {
+    // Red on the hurt animation's frame 1 (the blow), at whatever speed it plays.
+    this.setTint(this.isAnimation('hurt') && this.getAnimationFrame() === 1 ? 0xff6666 : 0xffffff);
+  }
+
+  turnAround() {
+    if (!this.hasSprite()) return; // no sheet yet: nothing to turn
+    this.setAnimation(this.isAnimation('walk_down') ? 'walk_up' : 'walk_down');
+  }
+
+  die() {
+    // The body left on the floor: the last frame of the hurt animation of the sheet this walker wears.
+    Decal.stamp({ spritesheet: this.getSpritesheetName(), animation: 'hurt', frame: -1, x: this.x, y: this.y });
+    this.despawn();
+  }
+}
+```
+
 ### Sprite tiling (`setTileWorld` / `setTileLocal`)
 
 `SpriteRenderer.repeatX/Y` is the **world-px period** of one full texture repeat (`0` = stretch the atlas rect across the quad). Three modes:
@@ -1710,6 +1756,7 @@ Scene lighting is `config.lighting` (`enabled`, `baseAmbient`, `sun`, …), and 
 | A wall that stops lamps and headlights (any camera) | `this.shadowCaster.setWall()` and a `Collider`, with `lighting: { enabled: true, walls: true }` |
 | Walls lit along their rim instead of their own sprite lit whole | `lighting.wallDepth: 16` (px the light enters a wall; default 0) |
 | A render with a height map cast pixel by pixel | `this.shadowCaster.setHeightMap()` |
+| An `.lpc` character lying on the floor (a death, a fall) casting no standing shadow | a number `groundY` on each entry of the file's `frames` (in `character-extended.json`): the row of the 64×64 cell where the floor is in that pose, y down from the cell's top as a piece's `at` (the feet's row standing, walking or in the air; the top of the drawn body lying). The character's shadow stands on that row, sun and lamps, WebGL and WebGPU: what is drawn below it (or less than two cell rows above it) casts none, and what stands casts from where it stands on the floor; a frame without it stands on its feet, as every frame did before |
 | No shadow | `this.shadowCaster.clear()` |
 | Particles or liquid that light the floor | `lightRadius` on an emit (`lighting.maxParticleLights`), or on `LiquidFun.emit` |
 | Shadows that fall on sprites and leave the other lights lit | `lighting.shadows: true` (the sun's and the lamps' shadow maps, below), a lamp's `elevation` above 0 |
@@ -2042,7 +2089,7 @@ class Hedge extends GameObject {
 ```
 
 - `setSprite(options)` casts its card, `setHeightMap()` its solid (it needs the sheet's `heightMap`), `clear()` nothing. The same three are on `shadowCaster.sun` and `shadowCaster.lamps`, with `sun.setBox` (a volume for the sun alone) and `lamps.setWall` (a wall for the lamps alone), below.
-- `setSprite`'s options shape the card, for every light that casts it: `heightScale` its height, times (1 by default, 0 casts none); `frame` another frame of the atlas as the silhouette, with `scaleX` / `scaleY` its scale and `anchorX` / `anchorY` its own anchor (left out, the sprite's); while a caster uses one, the shadows come from pre-render's full caster rows (a pass over them, the keyed paths off those frames); without a frame, `anchorX` / `anchorY` move the card's foot from the sprite's anchor, in fractions of the sprite, a rare case since the base is measured.
+- `setSprite`'s options shape the card, for every light that casts it: `heightScale` its height, times (1 by default, 0 casts none); `frame` another frame of the atlas as the silhouette, with `scaleX` / `scaleY` its scale and `anchorX` / `anchorY` its own anchor (left out, the sprite's); without a frame, `anchorX` / `anchorY` move the card's foot from the sprite's anchor, in fractions of the sprite, a rare case since the base is measured.
 - `setSprite({ orient: 'fixed' })` stands the card along the object through its anchor and shows the object face on, for every light: a fence or a wall, whose card turned to face the light is right only when the light is across it. The card runs across where the entity faces (a DirectionalSprite's `facing` turned a quarter; along the screen without one). `orient: 'light'` turns it back. It is one value for the entity, kept until set again.
 - `opacity` (0 to 1, 1 at spawn) is how much light it takes out, in the sun's and the lamps' shadow maps and for a wall.
 - `baseRadius` (px, 0 at spawn: the base measured from the frame) corrects the base its card stands on, and `selfShadow` (`true`, `false` or `'auto'`, the asset's way) whether it shades itself. Both are kept for the 3D shadows.

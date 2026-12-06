@@ -2,7 +2,7 @@
 // the lookup tables from which the particle worker computes a globalTextureId and the Pixi worker finds a texture in one
 // step, built from the registry once bigAtlas and its proxies are registered.
 
-import { SpriteSheetRegistry } from '../spriteSheetRegistry.js';
+import { SpriteSheetRegistry, SPRITE_STATE_NONE } from '../spriteSheetRegistry.js';
 
 /**
  * Build texture metadata for the render queue system.
@@ -39,7 +39,8 @@ export function buildTextureMetadata(registry = SpriteSheetRegistry) {
   const frameDimensions = registry.buildFrameDimensionArrays();
 
   // Build proxy sheet mapping: proxyToGlobalAnim[sheetId][localAnimIdx] = globalAnimIdx
-  // This maps (spritesheetId, animationState) → bigAtlas animation index
+  // This maps (spritesheetId, animationState) → bigAtlas animation index; a state up to the u16 column's (DX-ONEPATH
+  // decision 2: SPRITE_STATE_NONE is none), so bigAtlas maps its first 65 535 (a piece past them goes by its own sheet).
   const proxyToGlobalAnim = {};
   const spritesheetNames = registry.spritesheetNames;
 
@@ -55,6 +56,7 @@ export function buildTextureMetadata(registry = SpriteSheetRegistry) {
       proxyToGlobalAnim[sheetId] = {};
       for (const [, animInfo] of Object.entries(sheet.animations)) {
         const localIdx = animInfo.index;
+        if (!(localIdx < SPRITE_STATE_NONE)) continue;
         const prefixedName = animInfo.prefixedName;
         // Look up the global index in bigAtlas
         const globalAnimData = bigAtlas.animations[prefixedName];
@@ -65,7 +67,8 @@ export function buildTextureMetadata(registry = SpriteSheetRegistry) {
     } else if (sheetName === 'bigAtlas') {
       // bigAtlas itself - direct 1:1 mapping
       proxyToGlobalAnim[sheetId] = {};
-      for (let i = 0; i < animCount; i++) {
+      const states = animCount < SPRITE_STATE_NONE ? animCount : SPRITE_STATE_NONE;
+      for (let i = 0; i < states; i++) {
         proxyToGlobalAnim[sheetId][i] = i;
       }
     }

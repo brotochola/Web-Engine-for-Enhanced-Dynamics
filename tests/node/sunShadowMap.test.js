@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { SUN_MAP_ZMAX, sunMapColumnGrid, sunMapColumnIndex, sunMapMargins, sunMapTerms, sunMapVertex } from '../../src/render/sunShadowMap.js';
-import { GPU_CASTER_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { CASTER_WAY_SET, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
 import { PixiShadowMaps } from '../../src/render/pixi/shadowMaps.js';
 import { Buffer, BufferUsage, State } from '../../src/vendor/pixi.min.js';
 import { sunMapLanding } from '../reference/lightMapsJs.mjs';
@@ -70,19 +70,20 @@ test('the layer shadows\' sun card stands on the frame\'s lowest opaque row, not
   assert.match(src, /foot \+= toSun \* sqrt\(rx \* rx \* toSun\.x \* toSun\.x \+ ry \* ry \* toSun\.y \* toSun\.y\);/);
   assert.match(src, /foot = vec2\(aInstXY\.x, aInstXY\.y \* uGroundInvScaleY\) \+ toView \* reach;/);
   // N-297: a render's card leans back by its frame's height per row (the base's first float's fraction, frameBase.js
-  // HEIGHT_PER_ROW_CODES and _STEPS) and turns by its frame's turn from the sun (the texture float's fraction, 128ths).
+  // HEIGHT_PER_ROW_CODES and _STEPS) and turns by its frame's turn from the sun (its row's frame word's code: B3,
+  // spriteIndexed.js weedTurnCode).
   assert.match(src, /float contactRow = floor\(packed\) \+ 0\.5;/);
   assert.match(src, new RegExp(`float perRowCode = floor\\(fract\\(packed\\) \\* ${HEIGHT_PER_ROW_CODES}\\.0 \\+ 0\\.5\\);`));
   assert.match(src, new RegExp(`float heightShare = clamp\\(\\(perRowCode - 1\\.0\\) / ${HEIGHT_PER_ROW_STEPS}\\.0 \\* uSunK\\.w, 0\\.0, 1\\.0\\);`));
   assert.match(src, /rowDepth = \(1\.0 - heightShare\) \* artInvScaleY;\n        rowHeight = heightShare \* height \/ uSunK\.w;/);
-  assert.match(src, /float turnCode = floor\(fract\(aInstTexId\) \* 128\.0 \+ 0\.5\);/);
+  assert.match(src, /float turnCode = weedTurnCode;/);
   // The old skewed sprite (stretched by shadowLengthRatio, turned on the screen) is gone from the sun's branch.
   assert.doesNotMatch(src, /uSun\.z/);
   const wgsl = shader('instancedSpriteShadow.wgsl');
   assert.match(wgsl, /let sunZ = rows \* rowHeight;/);
   assert.match(wgsl, new RegExp(`let perRowCode = floor\\(fract\\(packed\\) \\* ${HEIGHT_PER_ROW_CODES}\\.0 \\+ 0\\.5\\);`));
   assert.match(wgsl, new RegExp(`let heightShare = clamp\\(\\(perRowCode - 1\\.0\\) / ${HEIGHT_PER_ROW_STEPS}\\.0 \\* uniforms\\.uSunK\\.w, 0\\.0, 1\\.0\\);`));
-  assert.match(wgsl, /let turnCode = floor\(fract\(aInstTexId\) \* 128\.0 \+ 0\.5\);/);
+  assert.match(wgsl, /let turnCode = weedTurnCode;/);
   assert.match(wgsl, /let land = foot \+ \(content\.x - footCol\) \* aInstScale\.x \* sunPerp - toView \* \(rows \* rowDepth\) - sunZ \* uniforms\.uSunK\.xy;/);
   assert.match(wgsl, /uSunK: vec4<f32>,\n  uSunPerp: vec4<f32>,\n\}/);
   assert.doesNotMatch(wgsl, /uSun\.z/);
@@ -238,8 +239,10 @@ test('WebGPU: the map\'s cards\' and columns\' WGSL come from the shadow WGSL as
 });
 
 test('E-379: a columns pass draws the rows that cast columns for its light, a large render as blocks of the grid', async () => {
-  const { COLUMN_CELL_PX, compactColumnRows } = await import('../../src/render/sunShadowMap.js');
-  const F = 22;
+  const { COLUMN_CELL_PX, compactKeyedColumnRows } = await import('../../src/render/sunShadowMap.js');
+  // Keyed caster rows: x, y, the key (a slot of the statics: its texture and scale), the frame a light sees (0: the
+  // sprite's own), the shadow terms; a caster's kinds in its record (casterWays.js).
+  const F = 7;
   const L = 12;
   // The texture table: 0 a card (a standing base), 1 a small render (a contact, casts its solid), 2 a barn-sized render,
   // 3 a render that casts its card for the sun (its base's second float negative).
@@ -250,13 +253,14 @@ test('E-379: a columns pass draws the rows that cast columns for its light, a la
   frame(2, 442, 442, -40, 0);
   frame(3, 90, 70, -9, -0.5);
   const rows = [];
+  const statics = [];
+  const ways = [];
   const row = (tex, sunKind, lampKind, scale = 1) => {
     const r = new Float32Array(F);
     r[0] = rows.length; // x, to know it back
-    r[2] = scale;
-    r[3] = scale;
-    r[8] = sunKind || lampKind ? -((sunKind | (lampKind << 3)) + 1) : 0;
-    r[10] = tex;
+    r[2] = rows.length; // the key
+    statics.push(tex, scale, scale);
+    ways.push(sunKind || lampKind ? (CASTER_WAY_SET | sunKind | (lampKind << 3) | (255 << 7)) >>> 0 : 0, 0, 0, 0);
     rows.push(r);
   };
   row(0, 0, 0); // a person: no columns
@@ -267,9 +271,12 @@ test('E-379: a columns pass draws the rows that cast columns for its light, a la
   row(3, 0, 0); // a render whose sheet casts its card for the sun: none for the sun, its columns for the lamps
   const src = new Float32Array(rows.length * F);
   rows.forEach((r, i) => src.set(r, i * F));
+  const slots = new Float32Array(statics);
+  const records = new Uint32Array(ways);
+  const compact = (light, out, blocks) => compactKeyedColumnRows(src, rows.length, F, slots, lut, L, light, out, blocks, records);
   const out = new Float32Array(64 * F);
   const blocks = new Float32Array(64 * 4);
-  const n = compactColumnRows(src, rows.length, F, lut, L, 0, out, blocks);
+  const n = compact(0, out, blocks);
   assert.equal(n, 1 + 9 + 1);
   assert.deepEqual([...Array(n).keys()].map((i) => out[i * F]), [1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4]);
   assert.deepEqual(Array.from(blocks.subarray(0, 4)), [0, 0, 1, 0]);
@@ -277,12 +284,12 @@ test('E-379: a columns pass draws the rows that cast columns for its light, a la
   assert.deepEqual(Array.from(out.subarray(F, 2 * F)), Array.from(rows[2]), 'a block is its row, copied whole');
   assert.ok(Math.ceil(442 / (24 * COLUMN_CELL_PX)) === 3);
   // The lamps: the render that casts its card for the sun casts columns towards a lamp (its kind there is the sheet's).
-  const lamps = compactColumnRows(src, rows.length, F, lut, L, 1, out, blocks);
+  const lamps = compact(1, out, blocks);
   assert.deepEqual([...Array(lamps).keys()].map((i) => out[i * F]), [1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 5]);
   // Too little room: what fits is written, the count it needs comes back.
   const small = new Float32Array(4 * F);
   const smallBlocks = new Float32Array(4 * 4);
-  assert.equal(compactColumnRows(src, rows.length, F, lut, L, 0, small, smallBlocks), 11);
+  assert.equal(compact(0, small, smallBlocks), 11);
   assert.deepEqual([0, 1, 2, 3].map((i) => small[i * F]), [1, 2, 2, 2]);
 });
 
@@ -312,12 +319,12 @@ test('the sun map margins: below at noon by the tallest point rise, above for lo
 // the ceiling). On WebGL they are STATIC: ANGLE (Direct3D 11) binds only a STATIC buffer directly, and never promoted a
 // DYNAMIC slot of 1 024 rows or more, streaming its rows at every draw. WebGPU's buffers take no such hint.
 test("a columns pass's ring slots are STATIC buffers on WebGL, plain ones on WebGPU", () => {
+  // The keyed stamp rows' layout (the caster batch's keyed geometry).
   const casterLayout = {
     aQuad: { format: 'float32x2', stride: 8, offset: 0 },
-    aInstXY: { format: 'float32x2', stride: GPU_CASTER_FLOATS * 4, offset: 0 },
-    aInstLight: { format: 'float32x4', stride: GPU_CASTER_FLOATS * 4, offset: 72 },
+    aInstXY: { format: 'float32x2', stride: GPU_KEYED_STAMP_FLOATS * 4, offset: 0 },
+    aInstLight: { format: 'float32x4', stride: GPU_KEYED_STAMP_FLOATS * 4, offset: 28 },
   };
-  const batch = { mesh: { geometry: { attributes: casterLayout } } };
   for (const useWebGpu of [false, true]) {
     const maps = new PixiShadowMaps({ _useWebGpu: useWebGpu });
     for (const ceiling of [false, true]) {
@@ -329,13 +336,14 @@ test("a columns pass's ring slots are STATIC buffers on WebGL, plain ones on Web
         index: sunMapColumnIndex(),
         state: new State(),
         blendMode: 'none',
-        rows: new Float32Array(64 * GPU_CASTER_FLOATS),
+        rows: new Float32Array(64 * GPU_KEYED_STAMP_FLOATS),
         blocks: new Float32Array(64 * 4),
         slots: [],
         ring: 0,
         label: ceiling ? 'lamp-map-columns' : 'sun-map-columns',
+        layout: { attributes: casterLayout },
       };
-      const slot = maps._columnsSlot(batch, columns, 0);
+      const slot = maps._columnsSlot(columns, 0);
       for (const buffer of [slot.rowBuffer, slot.blockBuffer]) {
         assert.equal((buffer.descriptor.usage & BufferUsage.STATIC) !== 0, !useWebGpu, `${buffer.label}, WebGPU ${useWebGpu}`);
         assert.ok((buffer.descriptor.usage & BufferUsage.VERTEX) !== 0 && (buffer.descriptor.usage & BufferUsage.COPY_DST) !== 0);

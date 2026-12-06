@@ -8,7 +8,8 @@
  * (emptyInstancedMesh); the lamps' map draws the same buffers once a tile in use (instanceCount the tiles).
  */
 
-import { Geometry, Shader, GpuProgram, GlProgram, Buffer, BufferUsage, Texture } from '../vendor/pixi.min.js';
+import { Geometry, Shader, GpuProgram, GlProgram, Buffer, BufferUsage } from '../vendor/pixi.min.js';
+import { whiteAtlasSource } from './atlasPages.js';
 
 import { colliderFillGpuProgram } from './webgpu/colliderFillWgsl.js';
 import { glProgramFrom } from './webgl/glProgram.js';
@@ -120,7 +121,7 @@ export class MeshUvFillBatch extends FillBatchBase {
     this.geometry = new Geometry({ attributes, indexBuffer: this.indexBuffer });
     this.geometry.instanceCount = 0;
 
-    const atlas = atlasSource || Texture.WHITE.source;
+    const atlas = atlasSource || whiteAtlasSource();
     const lut = lutSource || dummyLutSource(useWebGpu);
     this._sunShadow = new Float32Array(4);
     const resources = {

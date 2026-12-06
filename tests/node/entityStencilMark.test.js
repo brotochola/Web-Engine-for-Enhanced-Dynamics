@@ -86,21 +86,21 @@ test('WebGL: the marking batch draws its mark in a host of its own, colour off, 
     `stencil ${STENCIL_OFF} ref 0 colour 15`,
   ]);
   // The twins: the colour program's vertex shader, the mark's fragment.
-  const colour = batch._indexedShader;
-  const mark = batch._markIndexedShader;
+  const colour = batch._rowShader;
+  const mark = batch._markRowShader;
   assert.equal(named(mark.glProgram.vertex), named(colour.glProgram.vertex));
   assert.match(mark.glProgram.fragment, SOLID_GLSL);
   assert.doesNotMatch(colour.glProgram.fragment, SOLID_GLSL);
-  assert.equal(batch.markShaderFor(batch._indexedShader), batch._markIndexedShader);
-  assert.equal(batch.markMesh.shader, batch._markIndexedShader, 'the mesh starts on the twin of the batch\'s program');
+  assert.equal(batch.markShaderFor(batch._rowShader), batch._markRowShader);
+  assert.equal(batch.markMesh.shader, batch._markRowShader, 'the mesh starts on the twin of the batch\'s program');
   // The colour program as a plain batch's, byte for byte.
-  assert.equal(named(colour.glProgram.fragment), named(plain._indexedShader.glProgram.fragment));
-  assert.equal(named(colour.glProgram.vertex), named(plain._indexedShader.glProgram.vertex));
+  assert.equal(named(colour.glProgram.fragment), named(plain._rowShader.glProgram.fragment));
+  assert.equal(named(colour.glProgram.vertex), named(plain._rowShader.glProgram.vertex));
   assert.equal(batch.mesh.state.data, plain.mesh.state.data);
   // The mesh follows the batch's program and geometry of the frame, and its visibility.
-  batch.mesh.shader = batch._indexedShader;
+  batch.mesh.shader = batch._rowShader;
   batch._pointMarkTwin();
-  assert.equal(batch.markMesh.shader, batch._markIndexedShader);
+  assert.equal(batch.markMesh.shader, batch._markRowShader);
   assert.equal(batch.markMesh.geometry, batch.mesh.geometry);
   assert.equal(batch.markMesh.visible, false, 'hidden until the batch draws');
   batch._show(true);
@@ -110,13 +110,13 @@ test('WebGL: the marking batch draws its mark in a host of its own, colour off, 
 test('WebGPU: the same, the mark an entry of its own over each colour program\'s module', () => {
   const batch = gpuBatch({ stencilMark: true });
   const plain = gpuBatch();
-  const colour = batch._indexedShader;
-  const mark = batch._markIndexedShader;
+  const colour = batch._rowShader;
+  const mark = batch._markRowShader;
   assert.equal(mark.gpuProgram.fragment.entryPoint, ENTITY_MARK_ENTRY);
   assert.match(mark.gpuProgram.fragment.source, /if \(t\.a \* in\.vColor\.a < 0\.5\) \{ discard; \}/);
   assert.ok(mark.gpuProgram.vertex.source.startsWith(colour.gpuProgram.vertex.source.split('\n// N-299')[0]));
   assert.equal(colour.gpuProgram.fragment.entryPoint, 'mainFrag');
-  assert.equal(colour.gpuProgram.fragment.source, plain._indexedShader.gpuProgram.fragment.source);
+  assert.equal(colour.gpuProgram.fragment.source, plain._rowShader.gpuProgram.fragment.source);
   assert.deepEqual(hostSteps(batch.markHost), [
     `stencil ${STENCIL_MARK} ref 1 colour 0`,
     'n299-gpu-mark blend false depth false false',

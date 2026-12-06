@@ -6,7 +6,7 @@ tried, what is planned, and the journal of building the engine. They are not the
 
 ## Current priorities (as of 2026-11-30)
 
-The active work order lives in [`hypotheses.json`](./hypotheses.json) as `rank` (`1..14`, also shown at the top of
+The active work order lives in [`hypotheses.json`](./hypotheses.json) as `rank` (`1..16`, also shown at the top of
 [`hypotheses.html`](./hypotheses.html)'s Backlog view). When starting a new session, pick from the ranked queue in
 order unless the owner asks for something specific:
 
@@ -16,6 +16,10 @@ order unless the owner asks for something specific:
 2. **Etapa 2 — Approved GPU / lighting wins:** `E-400` (atlas mipmaps for Predator people, with before/after captures
    for the owner), `E-585` (lamp shadow map under tolerance: trimmed-frame geometry & `depth16unorm` on WebGPU),
    `DX-LIGHTTICK` (`lighting.updateInterval`).
+   Then, by the owner's call of 2026-12-06: `DX-MESSAGES` (one way to message anything: `send` and `sendFast`,
+   [`MESSAGES_PLAN.md`](./MESSAGES_PLAN.md)) and `DX-CUSTOMWORKER` (a game's own workers,
+   [`CUSTOM_WORKERS_PLAN.md`](./CUSTOM_WORKERS_PLAN.md)), both API changes waiting for the owner's OK on their open
+   questions.
 3. **Etapa 3 — Features for demos / next game:** `DX-FLOORNORMALS` (Option A: tileset height/normal maps and
    `normalFragment` on floor shaders), then `DX-CURBS` / `DX-BARRIOSTREETS` / `DX-PARENTTREE` / `DX-KINEMATIC` as
    product priorities dictate.
@@ -67,9 +71,11 @@ order unless the owner asks for something specific:
 | [`ISOLATION_SERVICE_WORKER_PLAN.md`](./ISOLATION_SERVICE_WORKER_PLAN.md) | SharedArrayBuffer without COOP/COEP headers: our own service worker, test plan, items (SW-xx), open decisions. |
 | [`ADOBE_GPU_PLAN.md`](./ADOBE_GPU_PLAN.md) | E-145: Adobe Animate pieces expanded on the GPU, the design note and the prototype's order of work. Superseded by `GPU_ANIMATION_PLAN.md`. |
 | [`GPU_ANIMATION_PLAN.md`](./GPU_ANIMATION_PLAN.md) | Under way (DX-GPUANIM, started 2026-11-30): every animation frame picked on the GPU, for sheets, `DirectionalSprite`, Adobe Animate and `.lpc` characters (the owner's LPC generator fork); one clock, clip tables, the record in the keyed statics, pieces expanded on the GPU; the owner's decisions, phases 0 to 8 and F, what each kind of scene gains. |
-| [`ATLAS_DEDUP_PLAN.md`](./ATLAS_DEDUP_PLAN.md) | Open (DX-ATLASDEDUP, filed 2026-11-30): the bigAtlas packs identical pictures once (frames of several sheets with the same pixels share one rectangle, every frame keeps its own json entry); how, the premise to count first, tests, what is left for later. |
+| [`ATLAS_DEDUP_PLAN.md`](./ATLAS_DEDUP_PLAN.md) | Done (DX-ATLASDEDUP, built 2026-12-06, fffce8b5): the bigAtlas packs identical pictures once (frames with the same pixels share one rectangle, every frame keeps its own json entry); the plan, the result (Adobe atlases -63 to -67 %, LPC sheet sets -10 to -15 %, the crowd -3 to -4 %), what is left for later. |
 | [`ONE_PATH_REVIEW.md`](./ONE_PATH_REVIEW.md) | Open (DX-ONEPATH, filed 2026-11-30): clean up multiple paths and ways to do the same thing, each reviewed; what was known when filed (the sprite pipeline's keyed, indexed and split paths, the 27 pack entry points, doubles seen in passing) and a first proposal. |
 | [`RENDER_KNOBS_REVIEW.md`](./RENDER_KNOBS_REVIEW.md) | DX-ONEPATH (2026-12-01): a newcomer's review of every rendering config knob, a verdict each (format switches to delete, renames, capacity keys that size themselves); step 0 of the plan does its first half. |
+| [`CUSTOM_WORKERS_PLAN.md`](./CUSTOM_WORKERS_PLAN.md) | Open (DX-CUSTOMWORKER, filed 2026-12-05): a game's own workers, a class that extends `WEED.CustomWorker` declared by the scene, run off the frame chain with a logic worker's access. What the owner decided, the API, why a façade, items CW-0 to CW-7 (every list a worker kind touches, the per-worker pieces, life cycle, guide, weather demo, tests), the open questions. |
+| [`MESSAGES_PLAN.md`](./MESSAGES_PLAN.md) | Open (DX-MESSAGES, filed 2026-12-06): one way to message anything, the receiver's class as the address: `send(data)` with any data to entities, the scene and custom workers, `sendFast(numbers, i)` to entities through the entity ring; the six old calls and `static messages` go. What the owner decided, why `sendFast` is for entities only, the three `SharedResource` recipes, what it removes, items MSG-0 to MSG-7, the open questions. Before DX-CUSTOMWORKER. |
 | [`BOX2D_MEMORY_PLAN.md`](./BOX2D_MEMORY_PLAN.md) | `physics.wasmMemoryMB`: a per-scene size for Box2D's memory, the out-of-memory error, the sizing survey, items (BM-xx). |
 | [`DX_BARRIOS_DESIGN.md`](./DX_BARRIOS_DESIGN.md) | DX-BARRIOS, approved 2026-11-16 and merged 2026-11-17 (its final pass of traces left for the end of the backlog): the barrio editor's package (a format-1 scene file with prefabs, palettes and `parent`), the Buenos Aires demo on it, and the engine pieces: `Transform.parent` (DX-PARENT), faces' plane depth (DX-FACEDEPTH), `emissive` → `unshaded` (DX-UNSHADED), the twin page only where maps are and shared maps (E-496, E-497), the maps fixes (DX-RELIEF), standard objects with height maps (DX-STDOBJECTS); who owns which files. |
 | [`SCENE_STARTUP_TIME_PLAN.md`](./SCENE_STARTUP_TIME_PLAN.md) | Done 2026-11-19 (DX-STARTUP; SST-9, SST-10, SST-14 and SST-20 left): every scene starts sooner with everything ready before the first frame (audio included); how a scene starts today, how load time is measured (the light protocol: the suites on every commit, a quick first-frame number per item, the full matrix once at the end), items SST-0 (the load waterfall) to SST-10 in order with their estimates and the file partition for parallel agents. |

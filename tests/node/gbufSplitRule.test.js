@@ -22,7 +22,7 @@ const N = 400;
 const ENTITIES = 600;
 const KEY_NONE = 0xffffffff;
 
-async function setup(useWebGpu, byRow) {
+async function setup(useWebGpu) {
   const memory = new WebAssembly.Memory({ initial: 128, maximum: 4096, shared: true });
   const buf = memory.buffer;
   let top = 64;
@@ -35,7 +35,7 @@ async function setup(useWebGpu, byRow) {
   const f32 = () => alloc(Float32Array, N);
   const q = {
     count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
-    tint: alloc(Uint32Array, N), textureId: alloc(Uint16Array, N), anchorX: f32(), anchorY: f32(),
+    tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMode: alloc(Uint8Array, N),
     tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
     shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, N), key: alloc(Uint32Array, N),
@@ -63,7 +63,7 @@ async function setup(useWebGpu, byRow) {
   const list = alloc(Uint32Array, N);
   // The entities' G-buffer flags (SpriteRenderer.gbufFlags), in the memory as the pack reads them.
   const flags = alloc(Uint8Array, ENTITIES).fill(1);
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
   const statics = useWebGpu
     ? { maxStorageBytes: 1 << 30, scatter() {}, writeBlocks() {} }
     : { maxSize: 16384, make: (bits, width, height, label) => new TextureSource({ width, height, label }), upload() {}, scatter() {} };
@@ -72,7 +72,7 @@ async function setup(useWebGpu, byRow) {
     : { ...spriteGlslShaders(), faceFrag: readEngineShader('faceMap.frag.glsl') };
   const batch = new InstancedSpriteBatch({
     capacity: N, label: 'e378g', useWebGpu, shaders, gpuPack: pack, split: true, data: rows, statics, keyed,
-    posesByRow: byRow, gbuf: true,
+    gbuf: true,
     pixelDepth: { maps: new TextureSource({ width: 1, height: 1 }), plainEdge: true },
     depthFaces: true, heightFrames: true,
   });
@@ -110,11 +110,10 @@ async function setup(useWebGpu, byRow) {
   return { batch, draw };
 }
 
-for (const [useWebGpu, byRow] of [[false, true], [true, false], [true, true]]) {
-  const backend = `${useWebGpu ? 'WebGPU' : 'WebGL'} (keyed by ${byRow ? 'queue row' : 'pose'})`;
+for (const useWebGpu of [false, true]) {
+  const backend = useWebGpu ? 'WebGPU' : 'WebGL';
   test(`${backend}: the two programs where the target has many texels an instance, the one program elsewhere`, async () => {
-    const { batch, draw } = await setup(useWebGpu, byRow);
-    assert.equal(batch.posesByRow, byRow);
+    const { batch, draw } = await setup(useWebGpu);
     assert.equal(batch._gbufSplit(), GBUF_SPLIT_PIXEL, 'faces and frames with heights');
     const maps = new TextureSource({ width: 1, height: 1 });
     // The target unknown (0): as last, the two at first: the vertex-depth mesh, then the per-pixel one.
@@ -132,9 +131,9 @@ for (const [useWebGpu, byRow] of [[false, true], [true, false], [true, true]]) {
     // E-567: drawn by queue row, every pass's program reads the instance's row, its pose from the pose buffer.
     for (const mesh of [whole, ...entry.host.children]) {
       const program = useWebGpu ? mesh.shader.gpuProgram.vertex.source : mesh.shader.glProgram.vertex;
-      assert.equal(program.includes(useWebGpu ? '@location(1) aInstRow: u32,' : 'in uint aInstRow;'), byRow, mesh.label);
-      if (useWebGpu && byRow) assert.equal(mesh.shader.gpuProgram.layout[2].uPoses, 7, `${mesh.label}: the poses' binding`);
-      assert.equal(mesh.shader.resources.uPoses === batch._poseSource, byRow, `${mesh.label}: the pose buffer`);
+      assert.ok(program.includes(useWebGpu ? '@location(1) aInstRow: u32,' : 'in uint aInstRow;'), mesh.label);
+      if (useWebGpu) assert.equal(mesh.shader.gpuProgram.layout[2].uPoses, 7, `${mesh.label}: the poses' binding`);
+      assert.equal(mesh.shader.resources.uPoses, batch._poseSource, `${mesh.label}: the pose buffer`);
     }
     assert.ok(whole.state.depthTest && whole.state.depthMask);
     // Between the margins (768 to 1024 an instance) it stays as it was; past the upper one, the two again, and they stay.

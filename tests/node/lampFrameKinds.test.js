@@ -1,11 +1,18 @@
 // N-197 / N-203: which frame each light's shadow rows of a directional caster draw. A card takes the frame that light sees
 // (a fixed card its front); columns (a height map, a render's solid) are built from the frame the camera sees, whatever
 // the sheet casts for the other light: a car's sheet casts its card for the sun and its solid for the lamps.
+// DX-ONEPATH (the owner's decision 1 of 2026-12-06): the lamps' rows through the kernel pre-render runs (lamp_frames) and
+// through the JS pass it was held to (tests/helpers/castFrameOracle.mjs); the sun's through that pass (castFramesParity
+// holds the keyed caster scan to its reference).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_CASTER_FLOATS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, keyedFrameOf } from '../../src/render/gpuQueueLayout.js';
+import {
+  GPU_PACK_COLUMNS, bindGpuPack, keyedSunPoolWords, keyedSunRegionBytes, keyedSunTableSizes,
+} from '../../src/render/gpuPackClient.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
+import * as oracle from '../helpers/castFrameOracle.mjs';
 
 const DIRS = 4;
 const FRAMES = 2;
@@ -13,10 +20,6 @@ const FRAMES = 2;
 // for the sun (a car), 3 a render that casts its solid (the barn).
 const SHEETS = { 1: { solid: false, contact: false }, 2: { solid: false, contact: true }, 3: { solid: true, contact: true } };
 const KIND = { AUTO: 0, SPRITE: 1, HEIGHT_MAP: 2 };
-// The shipped row layout's floats pre-render's passes write (preRenderWorker.js GPU_ROW_*).
-const ROW_SCALE_X = 2;
-const ROW_TINT = 9;
-const ROW_TEXTURE = 10;
 
 function tablesSource() {
   const out = {};
@@ -65,6 +68,7 @@ const CASTERS = [
 async function setup() {
   await loadWorker('preRenderWorker.js', 'preRenderWorker');
   const mod = await import('../../src/workers/preRenderWorker.js');
+  oracle.useWorker(mod);
   const n = CASTERS.length;
   const c = {
     mod,
@@ -73,11 +77,11 @@ async function setup() {
     active: new Uint8Array(n).fill(1),
     mode: new Uint8Array(n).fill(1),
     casts: new Uint8Array(n).fill(1),
-    sheets: Uint8Array.from(CASTERS, (x) => x[0]),
+    sheets: Uint16Array.from(CASTERS, (x) => x[0]),
     kinds: Uint8Array.from(CASTERS, (x) => x[1]),
     orients: Uint8Array.from(CASTERS, (x) => x[2]),
-    dirs: new Uint8Array(n),
-    anims: new Uint8Array(n),
+    dirs: new Uint16Array(n),
+    anims: new Uint16Array(n),
     frames: new Uint16Array(n),
     lights: [{ id: 99999, x: 0, y: 0 }],
   };
@@ -90,9 +94,8 @@ function lampArgs(c, rows) {
     c.active, c.mode, c.dirs, c.anims, c.sheets, c.orients, c.kinds];
 }
 
-test('N-203: keyed lamp rows: cards take the frame the lamp sees, columns the sprite\'s own', async () => {
-  const c = await setup();
-  const rows = new Float32Array(CASTERS.length * GPU_KEYED_STAMP_FLOATS);
+/** The lamp rows as the stamp pass copies them from the sun's: each caster 100 px east of the lamp, with a sun frame. */
+function stampRows(rows) {
   for (let e = 0; e < CASTERS.length; e++) {
     const at = e * GPU_KEYED_STAMP_FLOATS;
     rows[at] = 100;
@@ -100,25 +103,58 @@ test('N-203: keyed lamp rows: cards take the frame the lamp sees, columns the sp
     rows[at + 3] = 777; // the sun's frame, copied with the row
     rows[at + 4] = 30;
   }
-  c.mod.applyKeyedLampFramesInto(...lampArgs(c, rows));
-  const got = CASTERS.map((_, e) => rows[e * GPU_KEYED_STAMP_FLOATS + 3]);
-  assert.deepEqual(got, [frameValue(1, 3), 0, frameValue(2, 3), 0, frameValue(2, 1), 0]);
-});
+  return rows;
+}
 
-test('N-203: full lamp rows: cards take the frame the lamp sees, columns the frame the camera sees', async () => {
+/**
+ * The lamps' kernel bound on a memory of its own, c's columns copied into it (DirectionalSprite's facing columns at 0):
+ * pre-render's call (applyLampFramesWasm) on `rows` there.
+ */
+async function lampFramesThroughKernel(c, rows) {
+  const n = CASTERS.length;
+  const memory = new WebAssembly.Memory({ initial: 8, maximum: 8, shared: true });
+  let top = 64;
+  const place = (bytes) => {
+    top = (top + 63) & ~63;
+    const at = top;
+    top += bytes;
+    return at;
+  };
+  const copy = (src) => {
+    const v = new src.constructor(memory.buffer, place(src.byteLength), src.length);
+    v.set(src);
+    return v;
+  };
+  const cols = {
+    active: copy(c.active), mode: copy(c.mode), dirs: copy(c.dirs), anims: copy(c.anims), sheets: copy(c.sheets),
+    orients: copy(c.orients), kinds: copy(c.kinds), frames: copy(c.frames), aimX: copy(new Float32Array(n)),
+    aimY: copy(new Float32Array(n)), facingFrom: copy(new Uint8Array(n)), facing: copy(new Float32Array(n)),
+  };
+  const stamp = copy(rows);
+  const lightIdx = copy(new Uint16Array(n));
+  // The pool the page sizes for these tables (sceneWorkerBootstrap.js).
+  const words = keyedSunPoolWords(keyedSunTableSizes(tablesSource(), c.proxy, c.counts));
+  const keyedSunByte = place(keyedSunRegionBytes(c.lights.length, words));
+  const b = await bindGpuPack(memory, {
+    tableByte: place(4 * GPU_PACK_COLUMNS.length * 4), tableSlots: 4, indexByte: place(64), indexCap: 16,
+    particlesByte: place(144), keyedSunByte, keyedSunLights: c.lights.length,
+    keyedSunPoolByte: keyedSunByte + keyedSunRegionBytes(c.lights.length), keyedSunPoolWords: words,
+  });
+  const ran = c.mod.applyLampFramesWasm(b, stamp, n, lightIdx, c.lights, c.lights.length, 1, c.tables, c.proxy, c.starts,
+    c.counts, cols);
+  assert.equal(ran, true, 'the kernel took the call');
+  return stamp;
+}
+
+test('N-203: keyed lamp rows: cards take the frame the lamp sees, columns the sprite\'s own', async () => {
   const c = await setup();
-  const rows = new Float32Array(CASTERS.length * GPU_CASTER_FLOATS);
-  for (let e = 0; e < CASTERS.length; e++) {
-    const at = e * GPU_CASTER_FLOATS;
-    rows[at] = 100;
-    rows[at + ROW_SCALE_X] = 1;
-    rows[at + ROW_TINT] = e;
-    rows[at + ROW_TEXTURE] = 777; // the sun's frame, copied with the row
-  }
-  c.mod.applyLampFramesInto(...lampArgs(c, rows));
-  const got = CASTERS.map((_, e) => rows[e * GPU_CASTER_FLOATS + ROW_TEXTURE] + 1);
-  const camera = (sheet) => frameValue(sheet, 0);
-  assert.deepEqual(got, [frameValue(1, 3), camera(2), frameValue(2, 3), camera(1), frameValue(2, 1), camera(3)]);
+  const want = [frameValue(1, 3), 0, frameValue(2, 3), 0, frameValue(2, 1), 0];
+  const frameOf = (rows) => CASTERS.map((_, e) => keyedFrameOf(rows[e * GPU_KEYED_STAMP_FLOATS + 3]));
+  const kernel = await lampFramesThroughKernel(c, stampRows(new Float32Array(CASTERS.length * GPU_KEYED_STAMP_FLOATS)));
+  assert.deepEqual(frameOf(kernel), want, 'lamp_frames');
+  const rows = stampRows(new Float32Array(CASTERS.length * GPU_KEYED_STAMP_FLOATS));
+  oracle.applyKeyedLampFramesInto(...lampArgs(c, rows));
+  assert.deepEqual(frameOf(rows), want, 'the JS pass');
 });
 
 test('N-203: the sun: a card takes the frame the sun sees, a height map or a solid keeps the camera\'s', async () => {
@@ -131,11 +167,11 @@ test('N-203: the sun: a card takes the frame the sun sees, a height map or a sol
   const rows = new Float32Array(n * GPU_KEYED_CASTER_FLOATS);
   const zeros = new Uint8Array(n);
   const entities = Int32Array.from({ length: n }, (_, i) => i);
-  c.mod.applyKeyedSunFramesFor(rows, n, n, zeros, new Float32Array(n).fill(30), zeros, entities, c.active, c.mode, c.casts,
+  oracle.applyKeyedSunFramesFor(rows, n, n, zeros, new Float32Array(n).fill(30), zeros, entities, c.active, c.mode, c.casts,
     c.sheets, c.dirs, c.anims, c.frames, c.tables, shift, c.orients, c.kinds);
   const got = CASTERS.map((_, e) => rows[e * GPU_KEYED_CASTER_FLOATS + 3] !== 0);
   // The person and the car take the sun's frame (their sheets cast their cards for the sun), so do the cards asked for;
   // the height map asked of the person's sheet and the barn's solid keep the camera's (0, the sprite's own).
   assert.deepEqual(got, [true, true, true, false, true, false]);
-  assert.equal(rows[4 * GPU_KEYED_CASTER_FLOATS + 3], frameValue(2, 1), 'the fixed card shows its front');
+  assert.equal(keyedFrameOf(rows[4 * GPU_KEYED_CASTER_FLOATS + 3]), frameValue(2, 1), 'the fixed card shows its front');
 });

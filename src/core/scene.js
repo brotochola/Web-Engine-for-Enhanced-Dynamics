@@ -44,7 +44,8 @@ import { CameraInOutListener } from '../components/cameraInOutListener.js';
 import { CollisionListener } from '../components/collisionListener.js';
 import { JointBreakListener } from '../components/jointBreakListener.js';
 import { Grab } from '../components/grab.js';
-import { SpriteSheetRegistry, addBigAtlasChunks } from './spriteSheetRegistry.js';
+import { SpriteSheetRegistry, pieceAnimationNames } from './spriteSheetRegistry.js';
+import { assertColumnAnimations } from './atlas/frameIds.js';
 import { artFloorRatio, foreignArtFloor, sheetArtFloor, sheetCastsSolid, sheetStandsOnContact } from '../render/frameBase.js';
 import { AdobeAnimRegistry } from './adobeAnimRegistry.js';
 import { AdobeAnimCompiler } from '../util/adobeAnimCompiler.js';
@@ -84,7 +85,9 @@ import {
 } from '../util/sceneSharedBuffers.js';
 import { assertSceneLoadLimits } from '../util/sceneLoadLimits.js';
 import { bindEntityIdWidth, resolveEntityIdWidth, declaredEntityCount, EntityIdArray } from '../util/entityIdWidth.js';
-import { bootSceneWorkers, createSceneWorkers, reserveBox2dBlock } from '../util/sceneWorkerBootstrap.js';
+import {
+  bootSceneWorkers, createSceneWorkers, emitTexturesBeforeMemory, keyedSunPoolBeforeMemory, reserveBox2dBlock,
+} from '../util/sceneWorkerBootstrap.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
 import { loadSceneFiles } from '../util/sceneFiles.js';
 import {
@@ -160,8 +163,11 @@ import {
   shaderSourceLf,
   resolveSpritePipeline,
   resolveDefaultRendererBackend,
+  textureSideMax,
+  normalizeRendererBackend,
+  RENDERER_BACKEND_WEBGPU,
 } from '../render/rendererBackend.js';
-import { gpuLimitsForScene } from '../render/gpuLimits.js';
+import { gpuLimitsForScene, probeGpuLimits } from '../render/gpuLimits.js';
 import { lookPassesOf } from '../render/lookPassConfig.js';
 import { isXyOnlySpawnConfig, ringCarriesSpawnConfig } from '../util/createSpawnBatch.js';
 import { warnMissingListenerTags } from '../util/listenerTags.js';
@@ -220,7 +226,10 @@ let warnedIntegratedGpu = false;
  */
 function decalTexturesOfCanvas(canvas, json) {
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  return decalTexturesFrom(json, (x, y, w, h) => (w > 0 && h > 0 ? ctx.getImageData(x, y, w, h).data : new Uint8ClampedArray(0)));
+  // DX-ONEPATH step 5: the canvas is the atlas's first page; a frame on another reads transparent.
+  return decalTexturesFrom(json, (x, y, w, h, page) => (w > 0 && h > 0 && page === 0
+    ? ctx.getImageData(x, y, w, h).data
+    : new Uint8ClampedArray(Math.max(0, w * h * 4))));
 }
 
 class Scene {
@@ -277,8 +286,23 @@ class Scene {
     // Merge static config with any runtime config
     this.config = { ...this.constructor.config };
     this.imageUrls = { ...this.constructor.assets };
-    /** The Adobe Animate assets init fetched and compiled (prepareAdobeAnimateAssets), until preloadAssets takes them. */
+    /**
+     * The Adobe Animate assets init fetched and compiled (prepareAdobeAnimateAssets), until the shared buffers that size
+     * their tables are made and the workers' init takes them.
+     */
     this._preparedAdobeAssets = null;
+    /** Whether the assets are installed (sceneWorkerBootstrap.js installSceneAssets: once a load). */
+    this._assetsInstalled = false;
+    /**
+     * DX-ONEPATH decision 1: the words the scene's direction tables take in pre-render's sun frames' pool, -1 until the
+     * atlas is in (sceneWorkerBootstrap.js keyedSunPoolBeforeMemory, for a render-queue memory of the engine's own).
+     */
+    this._keyedSunPoolWords = -1;
+    /**
+     * DX-ONEPATH decision 2: the bytes of the emit's texture tables (wasmMemoryMap.js emitTextureTablesLayout), -1 until the
+     * atlas is in (sceneWorkerBootstrap.js emitTexturesBeforeMemory, for a render-queue memory of the engine's own).
+     */
+    this._emitTextureBytes = -1;
     /** The renderer's GPU limits (gpuLimits.js), asked in init only for a scene that needs more than the portable ones; null: not asked. */
     this.gpuLimits = null;
     /** SST-4: the asset loads init started at its top (_startAssetLoads), until preloadAssets takes them; null else. */
@@ -1255,11 +1279,23 @@ class Scene {
     this.gpuLimits = await gpuLimitsForScene(this.config, { rows: staticsRowsNeeded(this), lights: lightsWanted(this) });
     resolveMaxLights(this);
 
+    // DX-ONEPATH decision 1: a render-queue memory of the engine's own is laid out with the sun frames' pool, sized from
+    // the atlas's direction tables: without physics the assets are installed first (in Box2D's block the pool comes
+    // once they are, a block of its own: createSceneWorkers).
+    if (!this._physicsEnabled) {
+      await keyedSunPoolBeforeMemory(this);
+      await emitTexturesBeforeMemory(this);
+    }
     // Phase 4: with physics, the physics worker starts here and reserves a block of Box2D's memory, so the
     // render-queue regions the shared buffers make are laid in it. Its size needs the entity count (the classes the
     // constructor registered, not the scripts above) and the Adobe assets' pieces.
     await reserveBox2dBlock(this);
     loadMark('box2d block');
+    // With physics and no block from it, the render-queue memory is the engine's own too.
+    if (this._physicsEnabled && this.box2dBlock === null) {
+      await keyedSunPoolBeforeMemory(this);
+      await emitTexturesBeforeMemory(this);
+    }
 
     this._warnSmallWorld();
 
@@ -1737,7 +1773,7 @@ class Scene {
         const img = await createImageBitmap(new Blob([lpc.png], { type: 'image/png' }));
         // The atlas takes its colour; the lighting maps (relief out of each piece's card, not height above the floor)
         // wait for their own step.
-        spritesheetConfigs[assetName] = { jsonData: pieceSheetJson(asset, { w: img.width, h: img.height }), img };
+        spritesheetConfigs[assetName] = { jsonData: pieceSheetJson(asset, { w: img.width, h: img.height }), img, pieces: true };
         compiledAssets[assetName] = asset;
       } catch (error) {
         console.error(`❌ Failed to prepare .lpc character "${assetName}":`, error);
@@ -1757,6 +1793,7 @@ class Scene {
           spritesheetConfigs[assetName] = {
             jsonData: AdobeAnimCompiler.buildAtlasSpritesheetJson(atlasData),
             img: image,
+            pieces: true,
           };
           compiledAssets[assetName] = AdobeAnimCompiler.compile(
             assetName,
@@ -1792,41 +1829,44 @@ class Scene {
 
   /**
    * Install a packed or prebaked bigAtlas onto the scene + registry.
-   * @param {{ json: object, imageBitmap: ImageBitmap, mapsBitmap?: ImageBitmap | null,
-   *   decals?: { textures: object, frameNameToId: object } | null, inspect?: () => Promise<HTMLCanvasElement> }} atlas
-   *   decals: its decal textures, read with its pixels (SST-5: atlas/atlasFrames.js); inspect: the atlas as a canvas, on
-   *   demand (the inspector, the download)
+   * @param {{ json: object, imageBitmaps: ImageBitmap[], mapsBitmap?: ImageBitmap | null,
+   *   decals?: { textures: object, frameNameToId: object } | null, inspect?: () => Promise<HTMLCanvasElement[]> }} atlas
+   *   imageBitmaps: a picture a page (DX-ONEPATH step 5); decals: its decal textures, read with its pixels (SST-5:
+   *   atlas/atlasFrames.js); inspect: the atlas's pages as canvases, on demand (the inspector, the download)
    * @param {object} [compiledAdobeAssets]
    */
   /**
    * SST-19: the atlas's pictures transferred to the renderer now ('atlasBitmaps'), before the init data is built: it
    * makes their sources and uploads them while the page and the other workers go on. The atlas keeps null in their
    * place (the init carries no picture; loadSpritesheets takes the early ones).
-   * @param {{ imageBitmap?: ImageBitmap | null, mapsBitmap?: ImageBitmap | null }} atlas
+   * @param {{ imageBitmaps?: ImageBitmap[] | null, mapsBitmap?: ImageBitmap | null }} atlas
    */
   _postAtlasEarly(atlas) {
     const renderer = this.workers?.renderer;
-    if (!renderer || !atlas?.imageBitmap) return;
-    const imageBitmap = atlas.imageBitmap;
+    if (!renderer || !atlas?.imageBitmaps) return;
+    const imageBitmaps = atlas.imageBitmaps;
     const mapsBitmap = atlas.mapsBitmap || null;
     renderer.postMessage(
-      { msg: 'atlasBitmaps', sheets: { bigAtlas: { imageBitmap, mapsBitmap } } },
-      mapsBitmap ? [imageBitmap, mapsBitmap] : [imageBitmap],
+      { msg: 'atlasBitmaps', sheets: { bigAtlas: { imageBitmaps, mapsBitmap } } },
+      mapsBitmap ? [...imageBitmaps, mapsBitmap] : [...imageBitmaps],
     );
-    atlas.imageBitmap = null;
+    atlas.imageBitmaps = null;
     atlas.mapsBitmap = null;
   }
 
   _installBigAtlas(atlas, compiledAdobeAssets = {}) {
-    const { json, imageBitmap, mapsBitmap = null, decals = null, inspect = null, inspectMaps = null } = atlas;
-    // A copy: bigAtlas's chunk sheets (ED-74) are added to it, not to the JSON a bake writes out.
+    const { json, imageBitmaps, mapsBitmap = null, decals = null, inspect = null, inspectMaps = null } = atlas;
+    // A copy: the direction tables go on copies of its proxies, not into the JSON a bake writes out.
     const proxySheets = { ...(json?.meta?.proxySheets || {}) };
-    addBigAtlasChunks(json, proxySheets);
+    const pieceNames = pieceAnimationNames(proxySheets, compiledAdobeAssets);
+    // B3: every animation a component's texture column names (all but the pieces') fits it, and a sprite's u16 state with
+    // it (DX-ONEPATH decision 2: setSprite stores a piece past them by its character's sheet).
+    assertColumnAnimations(json, pieceNames);
     const individualTextures = json?.meta?.individualTextures || [];
 
     this.loadedSpritesheets['bigAtlas'] = {
       json,
-      imageBitmap,
+      imageBitmaps,
       mapsBitmap,
     };
 
@@ -1885,13 +1925,16 @@ class Scene {
     }
 
     if (typeof window !== 'undefined') {
-      // A debug view: the atlas made into a canvas when asked (SST-5: the page keeps none).
+      // A debug view: the atlas made into canvases when asked (SST-5: the page keeps none), a PNG a page.
       window.downloadBigAtlas = async () => {
-        const link = document.createElement('a');
         const size = json.meta?.size || {};
-        link.download = `bigAtlas_${size.w || 0}x${size.h || 0}.png`;
-        link.href = (await this.bigAtlasInspect()).toDataURL();
-        link.click();
+        const pages = await this.bigAtlasInspect();
+        pages.forEach((canvas, i) => {
+          const link = document.createElement('a');
+          link.download = `bigAtlas_${size.w || 0}x${size.h || 0}${pages.length > 1 ? `_page${i}` : ''}.png`;
+          link.href = canvas.toDataURL();
+          link.click();
+        });
       };
 
       window.inspectBigAtlas = async () => {
@@ -1920,7 +1963,7 @@ class Scene {
   async _loadBakedBigAtlas(bigAtlasAsset) {
     const worker = await startAssetWorker('atlasWorker');
     try {
-      return await loadBakedAtlas(bigAtlasAsset, {
+      const atlas = await loadBakedAtlas(bigAtlasAsset, {
         decals: Boolean(this.config.particle.decals),
         sceneName: this.constructor.name,
         worker,
@@ -1928,9 +1971,33 @@ class Scene {
         unshadedGlows: unshadedGlowsOf(this.config?.lighting),
         padding: this.config.assets?.atlasPadding ?? ASSETS_DEFAULTS.atlasPadding,
       });
+      // DX-ONEPATH step 5: a bake's pages are what it baked; a GPU whose textures are smaller cannot hold them.
+      const gpuSide = await this._gpuSideUnderAtlas(atlas.json);
+      if (gpuSide > 0) {
+        const { w, h } = atlas.json.meta.size;
+        throw new Error(`${this.constructor.name}: its baked bigAtlas's pages are ${w}x${h} px, past this GPU's largest texture ` +
+          `(${gpuSide} px). Bake it with assets.maxAtlasWidth and maxAtlasHeight at most ${gpuSide}.`);
+      }
+      return atlas;
     } finally {
       this._finishAssetWorker('atlas', worker);
     }
+  }
+
+  /**
+   * DX-ONEPATH step 5: the GPU's largest texture side when the atlas's pages pass it, else 0. The GPU is asked only for
+   * pages past the side every GPU of the scene's backend holds (rendererBackend.js textureSideMax: 4 096 on WebGL, 8 192
+   * on WebGPU), so a scene whose atlas fits it starts without the question.
+   * @param {{ meta?: { size?: { w: number, h: number } } }} json the atlas's
+   * @returns {Promise<number>}
+   */
+  async _gpuSideUnderAtlas(json) {
+    const size = json?.meta?.size;
+    const side = Math.max(size?.w || 0, size?.h || 0);
+    if (side <= textureSideMax(this.config, null)) return 0;
+    const limits = this.gpuLimits ?? await probeGpuLimits(normalizeRendererBackend(this.config?.renderer?.backend) === RENDERER_BACKEND_WEBGPU);
+    const max = limits?.maxTextureSize || 0;
+    return max > 0 && side > max ? max : 0;
   }
 
   /**
@@ -1941,13 +2008,21 @@ class Scene {
   async _packBigAtlas(assetsToLoad, options) {
     const worker = await startAssetWorker('atlasWorker');
     try {
-      return await loadPackedAtlas(assetsToLoad, {
-        options,
+      const pack = (packOptions) => loadPackedAtlas(assetsToLoad, {
+        options: packOptions,
         camera: this.config?.camera ?? null,
         unshadedGlows: unshadedGlowsOf(this.config?.lighting),
         decals: Boolean(this.config.particle.decals),
         worker,
       });
+      const atlas = await pack(options);
+      // DX-ONEPATH step 5: pages within the GPU's largest texture: past it, packed again on pages of its side.
+      const gpuSide = await this._gpuSideUnderAtlas(atlas.json);
+      if (gpuSide === 0) return atlas;
+      for (const bitmap of atlas.imageBitmaps || []) bitmap?.close?.();
+      atlas.mapsBitmap?.close?.();
+      const pick = (k) => options?.[k] ?? ASSETS_DEFAULTS[k];
+      return await pack({ ...options, maxAtlasWidth: Math.min(pick('maxAtlasWidth'), gpuSide), maxAtlasHeight: Math.min(pick('maxAtlasHeight'), gpuSide) });
     } finally {
       this._finishAssetWorker('atlas', worker);
     }
@@ -2042,7 +2117,6 @@ class Scene {
       loads = this._startAssetLoads(imageUrls, audioManifest, adobePrepare, Promise.resolve());
     }
     const { atlas, audioNames, preparedAdobeAssets } = await loads;
-    this._preparedAdobeAssets = null;
     this._installBigAtlas(atlas, preparedAdobeAssets.compiledAssets);
     this.loadedAudioNames = audioNames;
   }
@@ -3078,7 +3152,7 @@ class Scene {
    */
   _releaseBootAssets() {
     for (const sheet of Object.values(this.loadedSpritesheets || {})) {
-      sheet?.imageBitmap?.close?.();
+      for (const bitmap of sheet?.imageBitmaps || []) bitmap?.close?.();
     }
     for (const texture of Object.values(this.loadedTextures || {})) {
       texture?.close?.();

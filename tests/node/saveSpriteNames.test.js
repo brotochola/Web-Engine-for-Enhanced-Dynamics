@@ -4,15 +4,15 @@ import assert from 'node:assert/strict';
 import { buildSaveWorld, liveIndicesOf } from '../helpers/saveWorld.mjs';
 import { GameObject } from '../../src/core/gameObject.js';
 import { SpriteRenderer, resetSpriteLookups } from '../../src/components/spriteRenderer.js';
-import { SpriteSheetRegistry, addBigAtlasChunks } from '../../src/core/spriteSheetRegistry.js';
+import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { captureSavePayload, applySavePayloadToScene, encodeSave, decodeSave } from '../../src/core/save/saveGame.js';
 
 // A save holds SpriteRenderer's spritesheetId and animationState, indices into the scene's atlas. Predator's bigAtlas was
 // re-baked (6b000fce: textures dropped and added, the animations in another order), and a save made before it loaded
 // its houses as the `target` frame, its trees as grass and its lamp posts as a 10 px square: the ids were the old atlas's.
 // A save now carries its sprites' names, and a load finds each one again in the atlas it runs with, past bigAtlas's
-// first 256 animations (a chunk sheet, bigAtlas@k) included. The world is the save kernel's (tests/helpers/saveWorld.mjs):
-// a real logic worker as logic0, the shipped capture, codec and load.
+// first 256 animations included (DX-ONEPATH decision 2: u16 ids, no chunk sheet). The world is the save kernel's
+// (tests/helpers/saveWorld.mjs): a real logic worker as logic0, the shipped capture, codec and load.
 
 class Shed extends GameObject {
   static serializable = true;
@@ -30,22 +30,18 @@ function atlasJson(names) {
   return { frames, animations, meta: {} };
 }
 
-/** The scene's atlas as Scene._installBigAtlas installs it: bigAtlas, then its chunk sheets; `before` takes ids first. */
+/** The scene's atlas as Scene._installBigAtlas installs it; `before` takes ids first. */
 function installAtlas(names, before = []) {
   SpriteSheetRegistry.clearForSceneUnload();
   resetSpriteLookups();
   for (const sheet of before) SpriteSheetRegistry.registerSpritesheetId(sheet);
-  const json = atlasJson(names);
-  const chunks = {};
-  addBigAtlasChunks(json, chunks);
-  SpriteSheetRegistry.register('bigAtlas', json);
-  for (const [name, proxy] of Object.entries(chunks)) SpriteSheetRegistry.registerProxy(name, proxy);
+  SpriteSheetRegistry.register('bigAtlas', atlasJson(names));
 }
 
 const filler = (prefix, n) => Array.from({ length: n }, (_, k) => `${prefix}${k}`);
-// The atlas the save is made with: tree1 past the first 256 animations (in bigAtlas@1).
+// The atlas the save is made with: tree1 past the first 256 animations (bigAtlas's 303rd).
 const ATLAS_BEFORE = ['_empty', 'house1', 'house2', ...filler('grass', 300), 'tree1', 'tallLight'];
-// Re-baked: other names first, every sprite at another index, house2 in bigAtlas@1 now, and another sheet's id ahead.
+// Re-baked: other names first, every sprite at another index, house2 past 255 now, and other sheets' ids ahead.
 const ATLAS_AFTER = ['_empty', 'tree1', 'target', 'square', 'tallLight', ...filler('grass', 260), 'house2', 'house1'];
 
 /** The sprite entity i shows: its sheet's animation name. */
@@ -66,11 +62,13 @@ test('a save loads into a re-baked atlas with each entity showing the sprite it 
     saved.set(live[k], SPRITES[k % SPRITES.length]);
   }
   assert.equal(spriteAt(live[2]), 'tree1');
-  assert.notEqual(SpriteRenderer.spritesheetId[live[2]], SpriteRenderer.spritesheetId[live[0]], 'tree1 is in a chunk sheet');
+  assert.equal(SpriteRenderer.animationState[live[2]], 303, 'tree1: bigAtlas\'s own index past 255');
 
   const bytes = await encodeSave(await captureSavePayload(scene, { staysPaused: true }));
 
-  installAtlas(ATLAS_AFTER, ['loose']);
+  // DX-ONEPATH decision 2: 300 sheets registered first, so bigAtlas's id is past 255 (u16 sprite ids, format 10).
+  installAtlas(ATLAS_AFTER, filler('loose', 300));
+  assert.ok(SpriteSheetRegistry.getSpritesheetId('bigAtlas') > 255);
   const payload = await decodeSave(bytes);
   for (let pass = 0; pass < 2; pass++) {
     // The same payload twice (a lost GPU's restart keeps its save in memory): the second load moves nothing again.

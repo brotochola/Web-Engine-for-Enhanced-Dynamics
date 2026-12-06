@@ -13,7 +13,7 @@ struct ShadowUniforms {
   uSunK: vec4<f32>,
   uSunPerp: vec4<f32>,
 }
-@group(2) @binding(0) var uTexture: texture_2d<f32>;
+@group(2) @binding(0) var uTexture: texture_2d_array<f32>;
 @group(2) @binding(1) var uSampler: sampler;
 @group(2) @binding(2) var uTexLut: texture_2d<f32>;
 @group(2) @binding(3) var<uniform> uniforms: ShadowUniforms;
@@ -24,7 +24,7 @@ struct VertexOut {
   @location(1) vColor: vec4<f32>,
   @location(2) vWorld: vec2<f32>,
   @location(3) vAtlasUV: vec4<f32>,
-  @location(4) vTileInv: vec2<f32>,
+  @location(4) vTileInv: vec3<f32>, // z: the frame's page of the atlas (atlasPages.js)
   @location(5) vTileOff: vec2<f32>,
 }
 
@@ -34,7 +34,7 @@ fn clipOff(out: ptr<function, VertexOut>, aQuad: vec2<f32>, aInstXY: vec2<f32>, 
   (*out).vLocal = aQuad;
   (*out).vWorld = aInstXY;
   (*out).vAtlasUV = aInstUV;
-  (*out).vTileInv = aInstTileInv;
+  (*out).vTileInv = vec3<f32>(aInstTileInv, 0.0);
   (*out).vTileOff = aInstTileOff;
 }
 
@@ -66,10 +66,12 @@ fn mainVert(
   let tid = i32(aInstTexId + 0.5);
   let lutSize = textureDimensions(uTexLut);
   // N-111: lutPerRow textureIds a row, so no side of the LUT passes the device's limit (instancedSpriteBatch.js).
-  let lutPerRow = i32(lutSize.x) / 3;
+  let lutPerRow = select(i32(lutSize.x) / 3, i32(lutSize.x) * 96 / 290, i32(lutSize.x) > 290);
   var aInstSize = vec2<f32>(0.0);
   var aInstUV = vec4<f32>(0.0);
   var aInstTrim = vec4<f32>(0.0);
+  // DX-ONEPATH step 5: the frame's page of the atlas (its layer), over its trim x in the table (TEX_LUT_PAGE_STRIDE).
+  var aInstPage = 0.0;
   // DX-SHADOW3D: where the frame stands (frameBase.js lutBaseFloats), the table's last two floats.
   var aInstBase = vec2<f32>(0.0);
   if (tid >= 0 && tid < lutPerRow * i32(lutSize.y)) {
@@ -79,7 +81,8 @@ fn mainVert(
     let t2 = textureLoad(uTexLut, lutAt + vec2<i32>(2, 0), 0);
     aInstSize = t0.xy;
     aInstUV = vec4<f32>(t0.zw, t1.xy);
-    aInstTrim = vec4<f32>(t1.zw, t2.xy);
+    aInstPage = floor(t1.z / 65536.0);
+    aInstTrim = vec4<f32>(t1.z - aInstPage * 65536.0, t1.w, t2.xy);
     aInstBase = t2.zw;
   }
   let height = aInstShadow.x;
@@ -164,8 +167,9 @@ fn mainVert(
       foot += toSun * sqrt(rx * rx * toSun.x * toSun.x + ry * ry * toSun.y * toSun.y);
     } else if (aInstBase.x < 0.0) {
       // A render: the view from the sun, its lowest contact the one nearest the sun. N-297 (the GLSL says how): the
-      // base's first float keeps the contact's whole row and the frame's height per row; the row's texture float's
-      // fraction, how far the frame's own view is from the sun's; the card leans back by the one and turns by the other.
+      // base's first float keeps the contact's whole row and the frame's height per row; the row's frame word
+      // (weedTurnCode), how far the frame's own view is from the sun's; the card leans back by the one and turns by the
+      // other.
       let packed = -aInstBase.x - 1.0;
       let contactRow = floor(packed) + 0.5;
       let perRowCode = floor(fract(packed) * 512.0 + 0.5);
@@ -175,7 +179,7 @@ fn mainVert(
         toView = normalize(vec2<f32>(toSun.x, toSun.y / art));
         sunPerp = vec2<f32>(toView.y, -toView.x);
       }
-      let turnCode = floor(fract(aInstTexId) * 128.0 + 0.5);
+      let turnCode = weedTurnCode;
       if (turnCode > 0.5) {
         let turn = (turnCode - 32.0) * 0.01308996939;
         let tc = cos(turn);
@@ -220,14 +224,14 @@ fn mainVert(
   out.vColor = vec4<f32>(0.0, 0.0, 0.0, alpha);
   out.vWorld = world;
   out.vAtlasUV = aInstUV;
-  out.vTileInv = aInstTileInv;
+  out.vTileInv = vec3<f32>(aInstTileInv, aInstPage);
   out.vTileOff = aInstTileOff;
   return out;
 }
 
 @fragment
 fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
-  let t = textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff));
+  let t = textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff), weedPage(in.vTileInv));
   let a = t.a * in.vColor.a;
   if (a < 0.01) { discard; }
   return vec4<f32>(t.rgb * in.vColor.rgb * in.vColor.a, a);

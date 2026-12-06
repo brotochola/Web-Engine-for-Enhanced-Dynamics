@@ -14,11 +14,13 @@ import { GameObject } from '../../src/core/gameObject.js';
 import { Layer } from '../../src/core/layer.js';
 import { Query } from '../../src/core/query.js';
 import { Matrix } from '../../src/vendor/pixi.min.js';
-import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS, InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
+import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
+import { makePackContext } from '../../src/render/gpuQueueLayout.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { createSceneSharedBuffers } from '../../src/util/sceneSharedBuffers.js';
 
 import { loadWorker, quietly } from '../bench/workerHarness.mjs';
+import { packInstancedRows } from '../reference/gpuPackJs.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const MAX = 2000;
@@ -86,7 +88,6 @@ async function initPixi(s) {
   px.renderQueueEnabled = true;
   px.renderQueueMaxItems = MAX;
   px._packGpuSpritesOn = 'pixi';
-  px._keyedPosesByRow = true;
   px._lightGlowAdd = false;
   px._ySort = false;
   px.pixiApp = { stage: { addChild() {}, sortChildren() {} }, renderer: null };
@@ -137,7 +138,7 @@ test('in a keyed scene each custom layer\'s batch draws keyed against the entiti
   const s = scene();
   const { px } = await initPixi(s);
   const owner = px.entitiesBatch;
-  assert.ok(owner.keyed && owner.posesByRow, 'the entities batch draws keyed by queue row');
+  assert.ok(owner.keyed, 'the entities batch draws keyed (by queue row)');
   const L = s.renderQueueMemory.layout;
   const emitLayers = L.emit.customLayers;
   assert.equal(emitLayers.length, 2);
@@ -149,7 +150,7 @@ test('in a keyed scene each custom layer\'s batch draws keyed against the entiti
     const cl = layerNamed(px, name);
     const at = emitLayers.find((c) => c.layerId === cl.layerId);
     assert.equal(s.customLayerRenderQueues[cl.layerId].keyBase, at.keyBase, `${name}: the layer's queues carry its key base`);
-    assert.ok(cl.batch.keyed && cl.batch.posesByRow, `${name}: keyed, by queue row`);
+    assert.ok(cl.batch.keyed, `${name}: keyed (by queue row)`);
     assert.equal(cl.batch._keyOwner, owner, `${name}: against the entities batch's statics`);
     assert.equal(cl.batch._keyedPack.keyBase, at.keyBase, `${name}: its keyless rows in its range`);
     assert.equal(cl.batch._rowShader.resources.uStatics, owner._staticsSource);
@@ -220,20 +221,19 @@ test('the camera\'s transform puts each sprite where the screen-space pack put i
   const cl = layerNamed(px, 'fx');
   const ref = cl.readRef;
   fillLayer(ref, 300, 0x5c2e);
-  // The screen pack (pack_general's screen form, the old path) on a plain batch over the same rows.
-  const plain = new InstancedSpriteBatch({
-    capacity: FX_ROWS, label: 'screen', useWebGpu: true, shaders: GPU_SHADERS, gpuPack: px._pixiGpuPack,
-    data: new Float32Array(s.renderQueueMemory.buffer, s.customLayerRenderQueues[cl.layerId].rowsByte, FX_ROWS * INSTANCED_SPRITE_FLOATS),
-  });
-  for (const b of plain._buffers) b.update = () => {};
+  // The screen pack (the old path's rows, as the JS pack writes them: DX-ONEPATH step 3 left no batch that packs plain
+  // rows, and 4b took out their kernel) into the layer's rows.
+  const rows = new Float32Array(s.renderQueueMemory.buffer, s.customLayerRenderQueues[cl.layerId].rowsByte, FX_ROWS * INSTANCED_SPRITE_FLOATS);
   const q = px._entityUploadQ;
   px._bindSpriteQueue(q, ref, 300);
   for (const turn of [0, 0.4, -1.1]) {
     const cam = { zoom: 1.25, x: 700, y: 450, res: 0.5 };
-    const n = plain.upload(q, {
+    const ctx = makePackContext(q, {
       space: BATCH_SPACE.SCREEN, zoom: cam.zoom, cameraX: cam.x, cameraY: cam.y, resolution: cam.res, cameraRot: turn,
       canvasW: 800, canvasH: 600, type: ref.type, depthDenom: FX_ROWS,
-    });
+    }, FX_ROWS, {});
+    const n = packInstancedRows(q, ctx, rows, new Uint32Array(rows.buffer, rows.byteOffset, rows.length), INSTANCED_SPRITE_FLOATS,
+      FX_ROWS, false);
     assert.equal(n, 300);
     px._renderZoom = cam.zoom;
     px._renderCameraX = cam.x;
@@ -244,7 +244,7 @@ test('the camera\'s transform puts each sprite where the screen-space pack put i
     const m = px.customLayers._rtCameraMatrix({ resolution: cam.res });
     let worst = 0;
     for (let i = 0; i < n; i++) {
-      const row = plain.data.subarray(i * INSTANCED_SPRITE_FLOATS, (i + 1) * INSTANCED_SPRITE_FLOATS);
+      const row = rows.subarray(i * INSTANCED_SPRITE_FLOATS, (i + 1) * INSTANCED_SPRITE_FLOATS);
       const x = m.a * ref.x[i] + m.c * ref.y[i] + m.tx;
       const y = m.b * ref.x[i] + m.d * ref.y[i] + m.ty;
       worst = Math.max(worst, Math.abs(x - row[0]), Math.abs(y - row[1]));

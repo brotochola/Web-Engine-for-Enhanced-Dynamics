@@ -31,7 +31,7 @@ out vec2 vLocal;
 out vec4 vColor;
 out vec2 vWorld;
 out vec4 vAtlasUV;
-out vec2 vTileInv;
+out vec3 vTileInv; // z: the frame's page of the atlas (atlasPages.js)
 out vec2 vTileOff;
 
 // A render drawn for another camera than the scene's (frameBase.js ART_FLOOR_CODES): how tall its floor is drawn against the
@@ -46,10 +46,12 @@ void main() {
   int tid = int(aInstTexId + 0.5);
   ivec2 lutSize = textureSize(uTexLut, 0);
   // N-111: lutPerRow textureIds a row, so no side of the LUT passes MAX_TEXTURE_SIZE (instancedSpriteBatch.js).
-  int lutPerRow = lutSize.x / 3;
+  int lutPerRow = lutSize.x > 290 ? lutSize.x * 96 / 290 : lutSize.x / 3;
   vec2 aInstSize = vec2(0.0);
   vec4 aInstUV = vec4(0.0);
   vec4 aInstTrim = vec4(0.0);
+  // DX-ONEPATH step 5: the frame's page of the atlas (its layer), over its trim x in the table (TEX_LUT_PAGE_STRIDE).
+  float aInstPage = 0.0;
   // DX-SHADOW3D: where the frame stands (frameBase.js lutBaseFloats), the table's last two floats.
   vec2 aInstBase = vec2(0.0);
   if (tid >= 0 && tid < lutPerRow * lutSize.y) {
@@ -59,7 +61,8 @@ void main() {
     vec4 t2 = texelFetch(uTexLut, lutAt + ivec2(2, 0), 0);
     aInstSize = t0.xy;
     aInstUV = vec4(t0.zw, t1.xy);
-    aInstTrim = vec4(t1.zw, t2.xy);
+    aInstPage = floor(t1.z / 65536.0);
+    aInstTrim = vec4(t1.z - aInstPage * 65536.0, t1.w, t2.xy);
     aInstBase = t2.zw;
   }
 
@@ -69,7 +72,7 @@ void main() {
     vLocal = aQuad;
     vWorld = aInstXY;
     vAtlasUV = aInstUV;
-    vTileInv = aInstTileInv;
+    vTileInv = vec3(aInstTileInv, aInstPage);
     vTileOff = aInstTileOff;
     return;
   }
@@ -106,7 +109,7 @@ void main() {
       vLocal = aQuad;
       vWorld = aInstXY;
       vAtlasUV = aInstUV;
-      vTileInv = aInstTileInv;
+      vTileInv = vec3(aInstTileInv, aInstPage);
       vTileOff = aInstTileOff;
       return;
     }
@@ -127,7 +130,7 @@ void main() {
       vLocal = aQuad;
       vWorld = aInstXY;
       vAtlasUV = aInstUV;
-      vTileInv = aInstTileInv;
+      vTileInv = vec3(aInstTileInv, aInstPage);
       vTileOff = aInstTileOff;
       return;
     }
@@ -180,9 +183,9 @@ void main() {
       // N-297: the frame is the direction nearest the sun's, up to half a step of the sheet's directions to a side
       // (6 degrees for a car's sheet), and a card that faced the sun turned the whole picture by that much: the shadow
       // turned with the sun and jumped back at each new frame. Pre-render says how far the frame's own view is from the
-      // sun's, in the row's texture float's fraction (preRenderWorker.js sunFrameTurnCode: 128ths, 0 none, else 32 is no
-      // turn and a step 0.75 degrees): the picture's floor stays where the object is, and only its heights fall along the
-      // sun's ray.
+      // sun's, in the row's frame word (preRenderWorker.js sunFrameTurnCode; weedTurnCode, spriteIndexed.js: 0 none, else
+      // 32 is no turn and a step 0.75 degrees): the picture's floor stays where the object is, and only its heights fall
+      // along the sun's ray.
       // The picture's floor is its art's: a render drawn for another camera is worked out there (where the sun is on it, the
       // frame's turn, its depth a row) and its floor then drawn as the picture draws it. Read on the scene's floor (drawn 0.5
       // tall, a car drawn 0.736) the card stood half as far again towards the sun: a dark wedge on the lit side.
@@ -191,7 +194,7 @@ void main() {
         toView = normalize(vec2(toSun.x, toSun.y / art));
         sunPerp = vec2(toView.y, -toView.x);
       }
-      float turnCode = floor(fract(aInstTexId) * 128.0 + 0.5);
+      float turnCode = weedTurnCode;
       if (turnCode > 0.5) {
         float turn = (turnCode - 32.0) * 0.01308996939;
         float tc = cos(turn);
@@ -239,6 +242,6 @@ void main() {
   vColor = vec4(0.0, 0.0, 0.0, alpha);
   vWorld = world;
   vAtlasUV = aInstUV;
-  vTileInv = aInstTileInv;
+  vTileInv = vec3(aInstTileInv, aInstPage);
   vTileOff = aInstTileOff;
 }

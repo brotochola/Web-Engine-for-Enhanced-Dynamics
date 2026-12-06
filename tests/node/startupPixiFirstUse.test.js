@@ -1,13 +1,11 @@
 // E-494: the programs the renderer made the first time a pass drew (the lamps' map, the sun's map, their volumes, the UV
 // meshes, the G-buffer and unshaded passes over the entities) are made at init when the config
 // says the pass runs, and so linked ahead with the rest (E-475); the pass's own first call then gets the very program made
-// at init (GlProgram.from), already linked, instead of a new one to link while the frame waits. A program no mesh draws
-// with is left out of the links.
+// at init (GlProgram.from), already linked, instead of a new one to link while the frame waits.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GlProgram, Shader, Texture } from '../../src/vendor/pixi.min.js';
-import { InstancedSpriteBatch } from '../../src/render/instancedSpriteBatch.js';
+import { GlProgram } from '../../src/vendor/pixi.min.js';
 import { meshUvFillProgram } from '../../src/render/meshUvFillBatch.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 import { readEngineShader, spriteGlslShaders } from './engineShaderSources.mjs';
@@ -58,6 +56,8 @@ async function glRenderer() {
 test("a lit scene's maps, volumes and UV meshes: their programs made at init, and the passes' first calls get them", async () => {
   const px = await glRenderer();
   px.gpuCasterBatch = { mesh: {} };
+  // The maps draw keyed caster rows, which the entity batch's keyed frames give.
+  px.entitiesBatch = { keyed: true };
   px._sunMapOn = true;
   px._lampMapOn = true;
   px._lampCacheOn = true;
@@ -69,16 +69,14 @@ test("a lit scene's maps, volumes and UV meshes: their programs made at init, an
   const made = programsMadeBy(() => px._makeFirstUsePrograms());
   const names = made.map(nameOf).sort();
   assert.deepEqual(names, [
-    'lamp-map', 'lamp-map-columns', 'lamp-map-volume-cache', 'lamp-map-volume-copy', 'lamp-map-volumes',
-    'mesh-uv-6', 'sun-map', 'sun-map-columns', 'sun-map-volumes',
+    'lamp-map-keyed', 'lamp-map-volume-cache', 'lamp-map-volume-copy', 'lamp-map-volumes',
+    'mesh-uv-6', 'sun-map-keyed', 'sun-map-volumes',
   ]);
 
   // The passes, on their first draw, make their programs by the same calls: each gets the one made at init.
   const later = programsMadeBy(() => {
-    assert.ok(made.includes(px.lampMap.mapProgram(false).glProgram), "the lamps' cards");
-    assert.ok(made.includes(px.lampMap.mapProgram(true).glProgram), "the lamps' columns");
-    assert.ok(made.includes(px.shadowMaps.sunShadowProgram('map').glProgram), "the sun's map");
-    assert.ok(made.includes(px.shadowMaps.sunShadowProgram('mapColumns').glProgram), "the sun's map columns");
+    assert.ok(made.includes(px.lampMap.keyedProgram().glProgram), "the lamps' cards");
+    assert.ok(made.includes(px.shadowMaps.sunMapKeyedProgram().glProgram), "the sun's map");
     assert.ok(made.includes(px.shadowMaps.sunMapVolumeProgram().glProgram), "the sun map's volumes");
     assert.ok(made.includes(px.lampMap.cacheCopyProgram().glProgram), "the lamps' cache copy");
     assert.ok(made.includes(meshUvFillProgram(false, px._engineShaders, 'mesh-uv-9').glProgram), 'any layer\'s UV mesh');
@@ -100,14 +98,3 @@ test('without the maps or a UV mesh, no program is made for them', async () => {
   assert.deepEqual(made.map(nameOf), []);
 });
 
-test("the casters' batch's own sprite program, which no mesh draws, is left out of the links ahead", async () => {
-  const px = await glRenderer();
-  const drawn = new Shader({ glProgram: GlProgram.from({ vertex: 'void main() {}', fragment: 'void main() { /* drawn */ }', name: 'drawn' }), resources: {} });
-  const unused = new Shader({ glProgram: GlProgram.from({ vertex: 'void main() {}', fragment: 'void main() { /* unused */ }', name: 'unused' }), resources: {} });
-  px._madePrograms = [drawn.glProgram, unused.glProgram];
-  px._leaveOutOfLinksAhead(unused, [drawn]);
-  assert.deepEqual(px._madePrograms, [drawn.glProgram]);
-  // One another batch draws (the same program through GlProgram.from) stays.
-  px._leaveOutOfLinksAhead(drawn, [drawn]);
-  assert.deepEqual(px._madePrograms, [drawn.glProgram]);
-});

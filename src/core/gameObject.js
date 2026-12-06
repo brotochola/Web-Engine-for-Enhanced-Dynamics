@@ -67,7 +67,7 @@ import { Layer } from './layer.js';
 import { syncColliderFeed } from '../util/layerFeed.js';
 import { Grid } from './grid.js';
 import { SETTER_ARGS, SETTER_ARGS64 } from './setterArgs.js';
-import { bitsOfClass, setEntityClassLookup, typeBitsOf, HAS_BODY, HAS_COLLIDER } from './entityTypes.js';
+import { bitsOfClass, setEntityClassLookup, typeBitsOf, HAS_BODY, HAS_COLLIDER, HAS_SPRITE } from './entityTypes.js';
 import { Joint } from './joint.js';
 import { noteSpawned, setDevLookups, slotReleased } from './debug/devChecks.js';
 import { ColliderFixture } from './colliderFixture.js';
@@ -2445,9 +2445,11 @@ export class GameObject {
   // 1. Static textures from assets.textures: "rock1", "blood", "smoke"
   // 2. Prefixed animation names: "civil1_hurt" (displays first frame)
   // 3. Specific animation frames: "civil1_hurt_5" (displays exact frame)
-  // 4. Resolved frame names: Use helper params (spritesheet, animation, frameIndex)
+  // 4. A frame by parameters (spritesheet, animation, frameIndex)
   //
-  // All of these are entries in the bigAtlas - they're treated uniformly.
+  // All of these are entries in the bigAtlas - they're treated uniformly. N-490: a frame of a longer animation is that
+  // animation, its clock frozen on the frame, so getSpritesheetName / getAnimationName / getAnimationFrame give the
+  // sheet, the animation and the frame back (setSprite(sheet, animation, frame) takes them).
   // ═══════════════════════════════════════════════════════════════════════════
 
   /**
@@ -2471,6 +2473,9 @@ export class GameObject {
    *    this.setSprite("civil1", "hurt", -1);  // -1 = last frame
    *    this.setSprite("civil1", "walk_down", 0);  // 0 = first frame
    *    ```
+   *
+   * A frame of a longer animation stays on that frame whatever its animation speed; setSpritesheet or setAnimation
+   * play it again. It reads back as getSpritesheetName(), getAnimationName() and getAnimationFrame().
    *
    * PERFORMANCE: Uses global cache to avoid repeated lookups.
    * String resolution happens ONCE per unique sprite, then cached.
@@ -2496,6 +2501,65 @@ export class GameObject {
     setSpriteAt(this.index, this._componentBits, spriteNameOrSheet, animation, frameIndex);
     return this;
   }
+
+  // DX-ONEPATH decision 2: which sprite it shows, read through these (SpriteRenderer.hasSprite(i) and the rest by index),
+  // not through the id columns.
+
+  /**
+   * Whether it shows a sprite: setSprite or setSpritesheet gave it one. false without a SpriteRenderer.
+   * @returns {boolean}
+   */
+  hasSprite() {
+    return (this._componentBits & HAS_SPRITE) !== 0 && SpriteRenderer.spritesheetId[this.index] !== 0;
+  }
+
+  /**
+   * The name of the sheet its sprite comes from, as setSprite and setSpritesheet take it: the spritesheet, .lpc or Adobe
+   * asset that declares it ('civil1'), 'bigAtlas' for a texture or a built-in. null without a sprite.
+   * this.setSprite(this.getSpritesheetName(), this.getAnimationName()) shows a static sprite again.
+   * @returns {string|null}
+   *
+   * @example
+   * // The body left on the floor, from the person's own sheet
+   * Decal.stamp({ spritesheet: this.getSpritesheetName(), animation: 'hurt', frame: -1, x: this.x, y: this.y });
+   */
+  getSpritesheetName() {
+    return (this._componentBits & HAS_SPRITE) !== 0 ? SpriteRenderer.getSpritesheetName(this.index) : null;
+  }
+
+  /**
+   * The name of the animation it shows, in that sheet: the one setSprite or setAnimation named (with a DirectionalSprite,
+   * the direction's it draws, 'walk_left'), a texture's own name. null without a sprite or before setAnimation.
+   * @returns {string|null}
+   */
+  getAnimationName() {
+    return (this._componentBits & HAS_SPRITE) !== 0 ? SpriteRenderer.getAnimationName(this.index) : null;
+  }
+
+  /**
+   * The frame of that animation drawn now, 0-based: the one on screen, from the animation's clock (where it started, its
+   * speed, whether it loops: a play-once animation holds its last frame). A static sprite reads its frame (0 for a
+   * texture). -1 without a sprite or an animation.
+   * @returns {number}
+   *
+   * @example
+   * // Red on the hurt animation's frame 1 (the blow), at whatever speed it plays
+   * this.setTint(this.isAnimation('hurt') && this.getAnimationFrame() === 1 ? 0xff6666 : 0xffffff);
+   */
+  getAnimationFrame() {
+    return (this._componentBits & HAS_SPRITE) !== 0 ? SpriteRenderer.getAnimationFrame(this.index) : -1;
+  }
+
+  /**
+   * Whether it shows the animation `name`, as getAnimationName() names it (with a DirectionalSprite, the direction's:
+   * 'walk_left'). Cheap enough for every tick: no string is compared.
+   * @param {string} name
+   * @returns {boolean}
+   */
+  isAnimation(name) {
+    return (this._componentBits & HAS_SPRITE) !== 0 && SpriteRenderer.isAnimation(this.index, name);
+  }
+
   /**
    * LIFECYCLE: Called every spawn from the pool (and the first spawn).
    * Override to set type defaults and this life's state (sprite, pose, HP).
@@ -3490,11 +3554,12 @@ export class GameObject {
       SpriteRenderer.tileMode[i] = 0;
       SpriteRenderer.tileOffsetU[i] = 0;
       SpriteRenderer.tileOffsetV[i] = 0;
-      // Invisible until setSprite (avoids sheetId=0 / anim=255 in queue with stale lastTexture).
+      // Invisible until setSprite (avoids sheetId=0 / anim=65535 in queue with stale lastTexture).
       SpriteRenderer.renderVisible[i] = 0;
       SpriteRenderer.isItOnScreen[i] = 0;
       SpriteRenderer.animationState[i] = -1;
       SpriteRenderer.spritesheetId[i] = 0;
+      SpriteRenderer.isAnimated[i] = 0; // N-490: no last owner's still (SPRITE_STILL)
       SpriteRenderer.loop[i] = 1; // Default: animations loop
       SpriteRenderer.animationSpeed[i] = DEFAULT_ANIMATION_SPEED;
       // DX-GPUANIM: its clock starts at the spawn, at the default speed's rate (a pooled slot keeps no last owner's frame).

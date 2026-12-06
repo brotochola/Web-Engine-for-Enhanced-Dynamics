@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_GBUF_FLOATS, GPU_INDEXED_SLOT_FLOATS, GPU_POSE_FLOATS, GPU_SPACE_WORLD, makePackContext } from '../../src/render/gpuQueueLayout.js';
+import { GPU_GBUF_FLOATS, GPU_INDEXED_SLOT_FLOATS, GPU_SPACE_WORLD, makePackContext } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_WORDS, GPU_KEYED_ROW_WORDS, GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack,
-  keyedMarksBytes, packKeyedRowsByRowWasm as packByRowHeld, packKeyedRowsWasm as packHeld, resetKeyedHeld,
+  keyedMarksBytes, packKeyedRowsByRowWasm as packHeld, resetKeyedHeld,
 } from '../../src/render/gpuPackClient.js';
 import { GBUF_MAX_BANDS, writeGbufWords } from '../../src/render/gbufWord.js';
 import { run as runKeyedMicrobench } from '../bench/gpuPackKeyedMicrobench.mjs';
@@ -32,8 +32,7 @@ const fromUnknown = (pack) => (b, q, ctx, at, slots, keyed, cap) => {
   resetKeyedHeld(b.buffer, keyed, true);
   return pack(b, q, ctx, at, slots, keyed, cap);
 };
-const packKeyedRowsWasm = fromUnknown(packHeld);
-const packKeyedRowsByRowWasm = fromUnknown(packByRowHeld);
+const packKeyed = fromUnknown(packHeld);
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -59,7 +58,7 @@ async function setup(seed) {
   const f32 = () => alloc(Float32Array, N);
   const q = {
     count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
-    tint: alloc(Uint32Array, N), textureId: alloc(Uint16Array, N), anchorX: f32(), anchorY: f32(),
+    tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMulX: f32(), tileMulY: f32(),
     tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
     shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, N), key: alloc(Uint32Array, N),
@@ -120,7 +119,6 @@ async function setup(seed) {
   };
   const zOrder = alloc(Uint32Array, N);
   zOrder.set(Array.from(order).sort((a, b) => zOf(a) - zOf(b)));
-  const pose = alloc(Float32Array, N * GPU_POSE_FLOATS);
   const rows = alloc(Float32Array, N);
   const slots = alloc(Float32Array, N * GPU_INDEXED_SLOT_FLOATS);
   const updates = alloc(Uint32Array, N * GPU_KEYED_ROW_WORDS);
@@ -136,9 +134,9 @@ async function setup(seed) {
   const particlesByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
-  const b = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
+  const b = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
   return {
-    rng, q, b, order, zOrder, flags, selfShadow, zIndex, pose, rows, slots, updates, texUpdates, gbufOut,
+    rng, q, b, order, zOrder, flags, selfShadow, zIndex, rows, slots, updates, texUpdates, gbufOut,
     held: { heldByte: held.byteOffset, heldKeys: HELD_KEYS, marksByte: marks.byteOffset, markRows: N },
   };
 }
@@ -146,9 +144,9 @@ async function setup(seed) {
 const u32 = (a, n) => new Uint32Array(a.buffer, a.byteOffset, n);
 
 /** Everything a keyed pack writes but the words, copied: what a pack with the words must write too. */
-function packOutput(s, n, byRow, keyed) {
+function packOutput(s, n, keyed) {
   return {
-    first: Uint32Array.from(byRow ? u32(s.rows, n) : u32(s.pose, n * GPU_POSE_FLOATS)),
+    rows: Uint32Array.from(u32(s.rows, n)),
     slots: Uint32Array.from(u32(s.slots, n * GPU_INDEXED_SLOT_FLOATS)),
     updates: Uint32Array.from(s.updates.subarray(0, keyed.updates * GPU_KEYED_ROW_WORDS)),
     texUpdates: Uint32Array.from(s.texUpdates.subarray(0, (keyed.texUpdates | 0) * GPU_KEYED_TEX_WORDS)),
@@ -161,27 +159,25 @@ function packOutput(s, n, byRow, keyed) {
  * frame's rows. `cols`: the selfShadow column and the zIndex column (null for none) the pack and writeGbufWords take;
  * `kernelZ`, what the pack is handed for no bands (null or an empty column), or the zIndex column.
  */
-function checkWords(s, label, { opts, cap = N, byRow = false, texUpdates = false, self, z, kernelZ = z }) {
+function checkWords(s, label, { opts, cap = N, texUpdates = false, self, z, kernelZ = z }) {
   const keyed = {
     keyBase: KEY_BASE, updatesByte: s.updates.byteOffset, updates: 0,
     texUpdatesByte: texUpdates ? s.texUpdates.byteOffset : 0, texUpdates: 0, ...s.held,
   };
-  const pack = byRow ? packKeyedRowsByRowWasm : packKeyedRowsWasm;
-  const first = byRow ? s.rows : s.pose;
-  const n = pack(s.b, s.q, makePackContext(s.q, opts, cap, {}), first, s.slots, keyed, cap);
+  const n = packKeyed(s.b, s.q, makePackContext(s.q, opts, cap, {}), s.rows, s.slots, keyed, cap);
   assert.equal(n, Math.min(opts.indices ? opts.indexCount : N, cap), `${label}: rows`);
   assert.equal(keyed.gbufWritten, false, `${label}: no columns, no words`);
   assert.equal(keyed.gbufChanged, true, `${label}: no words, none to keep (E-455)`);
-  const plain = packOutput(s, n, byRow, keyed);
+  const plain = packOutput(s, n, keyed);
   s.gbufOut.fill(-7);
   keyed.gbufOut = s.gbufOut;
   keyed.gbufFlags = s.flags;
   keyed.gbufSelf = self;
   keyed.gbufZ = kernelZ;
   s.wordSelf = self && self.length > 0 ? self : null;
-  assert.equal(pack(s.b, s.q, makePackContext(s.q, opts, cap, {}), first, s.slots, keyed, cap), n, `${label}: rows with the words`);
+  assert.equal(packKeyed(s.b, s.q, makePackContext(s.q, opts, cap, {}), s.rows, s.slots, keyed, cap), n, `${label}: rows with the words`);
   assert.equal(keyed.gbufWritten, true, `${label}: the pack wrote the words`);
-  const withWords = packOutput(s, n, byRow, keyed);
+  const withWords = packOutput(s, n, keyed);
   // E-455 step 3: each update's third texel's last lane holds its slot's word (its key's entity, as writeGbufWords makes
   // it; 0 for a row that is no entity), where the plain pack leaves a zero; every other word as without them.
   checkUpdateWords(s, withWords.updates, label);
@@ -203,11 +199,11 @@ function checkWords(s, label, { opts, cap = N, byRow = false, texUpdates = false
   // E-455: over the -7s the words changed; the same frame again finds every slot's in place, and one slot's word
   // touched in between is found.
   assert.equal(keyed.gbufChanged, n === 0 ? false : true, `${label}: the words changed`);
-  pack(s.b, s.q, makePackContext(s.q, opts, cap, {}), first, s.slots, keyed, cap);
+  packKeyed(s.b, s.q, makePackContext(s.q, opts, cap, {}), s.rows, s.slots, keyed, cap);
   assert.equal(keyed.gbufChanged, false, `${label}: the same words again`);
   if (n > 0) {
     s.gbufOut[(n - 1) * GPU_GBUF_FLOATS + 1] += 1;
-    pack(s.b, s.q, makePackContext(s.q, opts, cap, {}), first, s.slots, keyed, cap);
+    packKeyed(s.b, s.q, makePackContext(s.q, opts, cap, {}), s.rows, s.slots, keyed, cap);
     assert.equal(keyed.gbufChanged, true, `${label}: a band touched in place`);
     assert.deepEqual(Array.from(u32(s.gbufOut, n * GPU_GBUF_FLOATS)), Array.from(wantBits), `${label}: and written again`);
   }
@@ -239,37 +235,34 @@ function checkUpdateWords(s, updates, label) {
   }
 }
 
-test('the keyed pack writes writeGbufWords\' words and bands, bit for bit, on both forms and with every column', async () => {
+test('the keyed pack writes writeGbufWords\' words and bands, bit for bit, with every column', async () => {
   for (const seed of [387, 388]) {
     const s = await setup(seed);
     const painter = { space: GPU_SPACE_WORLD, indices: s.order, indexCount: N, type: s.q.type };
     const zFirst = { space: GPU_SPACE_WORLD, indices: s.zOrder, indexCount: N, type: s.q.type };
-    for (const byRow of [false, true]) {
-      const form = byRow ? 'by row' : 'pose';
-      const c = (label, o) => checkWords(s, `${form}, ${label}`, { byRow, ...o });
-      const all = c('painter order, no bands', { opts: painter, self: s.selfShadow, z: null });
-      assert.ok(all.entityRows > N * 0.8 && all.entityRows < N, `entities and rows that are none (${all.entityRows})`);
-      assert.equal(all.maxBand, 0, 'no bands without a zIndex column');
-      c('no bands, an empty zIndex column', { opts: painter, self: s.selfShadow, z: null, kernelZ: new Int16Array(0) });
-      const sat = c('painter order, bands', { opts: painter, self: s.selfShadow, z: s.zIndex });
-      assert.equal(sat.maxBand, GBUF_MAX_BANDS - 1, 'a zIndex that changes every few rows reaches the most bands');
-      const few = c('zIndex first, bands', { opts: zFirst, self: s.selfShadow, z: s.zIndex });
-      assert.ok(few.maxBand > 0 && few.maxBand < GBUF_MAX_BANDS - 1, `bands below the most (${few.maxBand})`);
-      c('selfShadow shorter than the flags', { opts: painter, self: selfShort(s), z: s.zIndex });
-      c('no selfShadow', { opts: painter, self: null, z: s.zIndex });
-      c('an empty selfShadow', { opts: painter, self: new Uint8Array(0), z: null });
-      c('texture updates', { opts: painter, self: s.selfShadow, z: s.zIndex, texUpdates: true });
-      c('no bands, a short selfShadow column', { opts: zFirst, self: selfShort(s), z: null });
-      c('capacity under count', { opts: painter, cap: 3210, self: s.selfShadow, z: s.zIndex });
-      c('capacity under count, no bands', { opts: zFirst, cap: 1777, self: s.selfShadow, z: null });
-      c('no list', { opts: { space: GPU_SPACE_WORLD, type: s.q.type }, self: s.selfShadow, z: s.zIndex });
-      c('no type column', { opts: { space: GPU_SPACE_WORLD, indices: s.order, indexCount: N }, self: s.selfShadow, z: s.zIndex });
-      c('indices copied', {
-        opts: { space: GPU_SPACE_WORLD, indices: Uint32Array.from(s.zOrder), indexCount: N, type: s.q.type },
-        self: s.selfShadow, z: s.zIndex,
-      });
-      c('a short list', { opts: { space: GPU_SPACE_WORLD, indices: s.zOrder, indexCount: 999, type: s.q.type }, self: s.selfShadow, z: s.zIndex });
-    }
+    const c = (label, o) => checkWords(s, label, o);
+    const all = c('painter order, no bands', { opts: painter, self: s.selfShadow, z: null });
+    assert.ok(all.entityRows > N * 0.8 && all.entityRows < N, `entities and rows that are none (${all.entityRows})`);
+    assert.equal(all.maxBand, 0, 'no bands without a zIndex column');
+    c('no bands, an empty zIndex column', { opts: painter, self: s.selfShadow, z: null, kernelZ: new Int16Array(0) });
+    const sat = c('painter order, bands', { opts: painter, self: s.selfShadow, z: s.zIndex });
+    assert.equal(sat.maxBand, GBUF_MAX_BANDS - 1, 'a zIndex that changes every few rows reaches the most bands');
+    const few = c('zIndex first, bands', { opts: zFirst, self: s.selfShadow, z: s.zIndex });
+    assert.ok(few.maxBand > 0 && few.maxBand < GBUF_MAX_BANDS - 1, `bands below the most (${few.maxBand})`);
+    c('selfShadow shorter than the flags', { opts: painter, self: selfShort(s), z: s.zIndex });
+    c('no selfShadow', { opts: painter, self: null, z: s.zIndex });
+    c('an empty selfShadow', { opts: painter, self: new Uint8Array(0), z: null });
+    c('texture updates', { opts: painter, self: s.selfShadow, z: s.zIndex, texUpdates: true });
+    c('no bands, a short selfShadow column', { opts: zFirst, self: selfShort(s), z: null });
+    c('capacity under count', { opts: painter, cap: 3210, self: s.selfShadow, z: s.zIndex });
+    c('capacity under count, no bands', { opts: zFirst, cap: 1777, self: s.selfShadow, z: null });
+    c('no list', { opts: { space: GPU_SPACE_WORLD, type: s.q.type }, self: s.selfShadow, z: s.zIndex });
+    c('no type column', { opts: { space: GPU_SPACE_WORLD, indices: s.order, indexCount: N }, self: s.selfShadow, z: s.zIndex });
+    c('indices copied', {
+      opts: { space: GPU_SPACE_WORLD, indices: Uint32Array.from(s.zOrder), indexCount: N, type: s.q.type },
+      self: s.selfShadow, z: s.zIndex,
+    });
+    c('a short list', { opts: { space: GPU_SPACE_WORLD, indices: s.zOrder, indexCount: 999, type: s.q.type }, self: s.selfShadow, z: s.zIndex });
   }
 });
 
@@ -281,8 +274,8 @@ test('a G-buffer column the pack cannot read declines the words, not the frame',
   const pack = (cols) => {
     const keyed = { ...base, ...cols };
     s.gbufOut.fill(-7);
-    const n = packKeyedRowsWasm(s.b, s.q, makePackContext(s.q, opts, N, {}), s.pose, s.slots, keyed, N);
-    return { n, keyed, out: packOutput(s, n, false, keyed) };
+    const n = packKeyed(s.b, s.q, makePackContext(s.q, opts, N, {}), s.rows, s.slots, keyed, N);
+    return { n, keyed, out: packOutput(s, n, keyed) };
   };
   const plain = pack({});
   assert.equal(plain.n, N);
@@ -325,33 +318,29 @@ test('gpuPackKeyedMicrobench\'s G-buffer cases agree on a small frame', async ()
 test('the words in the statics: each sent slot carries its word, no drawn instance writes any, bands keep theirs', async () => {
   const s = await setup(455);
   const opts = { space: GPU_SPACE_WORLD, indices: s.order, indexCount: N, type: s.q.type };
-  for (const byRow of [false, true]) {
-    const pack = byRow ? packKeyedRowsByRowWasm : packKeyedRowsWasm;
-    const first = byRow ? s.rows : s.pose;
-    const base = {
-      keyBase: KEY_BASE, updatesByte: s.updates.byteOffset, updates: 0, texUpdatesByte: s.texUpdates.byteOffset, texUpdates: 0,
-      ...s.held,
-    };
-    const plainKeyed = { ...base };
-    const n = pack(s.b, s.q, makePackContext(s.q, opts, N, {}), first, s.slots, plainKeyed, N);
-    const plain = packOutput(s, n, byRow, plainKeyed);
-    s.gbufOut.fill(-7);
-    s.wordSelf = s.selfShadow;
-    const keyed = { ...base, gbufOut: s.gbufOut, gbufFlags: s.flags, gbufSelf: s.selfShadow, gbufZ: null, gbufStatics: true };
-    assert.equal(pack(s.b, s.q, makePackContext(s.q, opts, N, {}), first, s.slots, keyed, N), n);
-    assert.equal(keyed.gbufInStatics, true, 'the words went to the statics');
-    assert.equal(keyed.gbufWritten, false, 'no drawn instance\'s words');
-    assert.equal(keyed.gbufChanged, false, 'nothing for the renderer to copy');
-    assert.ok(s.gbufOut.every((v) => v === -7), 'the destination untouched');
-    const out = packOutput(s, n, byRow, keyed);
-    assert.ok(out.updates.length > 0, 'some slots sent');
-    checkUpdateWords(s, out.updates, byRow ? 'by row' : 'pose');
-    for (let u = 0; u < out.updates.length; u += GPU_KEYED_ROW_WORDS) out.updates[u + 11] = 0;
-    assert.deepEqual(out, plain, 'the rest as the plain pack');
-    // With bands: the words a drawn instance, as before.
-    const banded = { ...keyed, gbufZ: s.zIndex };
-    pack(s.b, s.q, makePackContext(s.q, opts, N, {}), first, s.slots, banded, N);
-    assert.equal(banded.gbufInStatics, false);
-    assert.equal(banded.gbufWritten, true);
-  }
+  const base = {
+    keyBase: KEY_BASE, updatesByte: s.updates.byteOffset, updates: 0, texUpdatesByte: s.texUpdates.byteOffset, texUpdates: 0,
+    ...s.held,
+  };
+  const plainKeyed = { ...base };
+  const n = packKeyed(s.b, s.q, makePackContext(s.q, opts, N, {}), s.rows, s.slots, plainKeyed, N);
+  const plain = packOutput(s, n, plainKeyed);
+  s.gbufOut.fill(-7);
+  s.wordSelf = s.selfShadow;
+  const keyed = { ...base, gbufOut: s.gbufOut, gbufFlags: s.flags, gbufSelf: s.selfShadow, gbufZ: null, gbufStatics: true };
+  assert.equal(packKeyed(s.b, s.q, makePackContext(s.q, opts, N, {}), s.rows, s.slots, keyed, N), n);
+  assert.equal(keyed.gbufInStatics, true, 'the words went to the statics');
+  assert.equal(keyed.gbufWritten, false, 'no drawn instance\'s words');
+  assert.equal(keyed.gbufChanged, false, 'nothing for the renderer to copy');
+  assert.ok(s.gbufOut.every((v) => v === -7), 'the destination untouched');
+  const out = packOutput(s, n, keyed);
+  assert.ok(out.updates.length > 0, 'some slots sent');
+  checkUpdateWords(s, out.updates, 'in the statics');
+  for (let u = 0; u < out.updates.length; u += GPU_KEYED_ROW_WORDS) out.updates[u + 11] = 0;
+  assert.deepEqual(out, plain, 'the rest as the plain pack');
+  // With bands: the words a drawn instance, as before.
+  const banded = { ...keyed, gbufZ: s.zIndex };
+  packKeyed(s.b, s.q, makePackContext(s.q, opts, N, {}), s.rows, s.slots, banded, N);
+  assert.equal(banded.gbufInStatics, false);
+  assert.equal(banded.gbufWritten, true);
 });

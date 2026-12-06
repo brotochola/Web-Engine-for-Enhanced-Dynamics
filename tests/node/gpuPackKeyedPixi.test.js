@@ -22,7 +22,6 @@ import { pieceClipBases } from '../../src/render/pieceClipTable.js';
 import { createViews } from '../../src/render/renderQueueLayout.js';
 import { GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, gpuIndexedStaticRows } from '../../src/render/gpuQueueLayout.js';
 import { GPU_KEYED_CHANGED, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS } from '../../src/render/gpuPackClient.js';
-import { SPLIT_POSE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
 import { spriteYSortKey } from '../../src/util/sortIndexByKey.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { createSceneSharedBuffers } from '../../src/util/sceneSharedBuffers.js';
@@ -106,15 +105,13 @@ function pixiScene(backend, renderer = {}) {
 
 /**
  * Pixi bound to the scene's render queues as its init binds them; on WebGL a statics texture that keeps its texels.
- * `byRow`: its keyed frames drawn by queue row (pixiWorker's `_keyedPosesByRow`, which init sets true).
  */
-async function bindPixi(px, scene, webgpu, { byRow = false } = {}) {
+async function bindPixi(px, scene, webgpu) {
   const m = scene.renderQueueMemory;
   const data = { renderQueueMemory: m.memory, renderQueueLayout: m.layout };
   px.config = scene.config;
-  px._keyedPosesByRow = byRow;
-  // As init keeps it (_initCastedShadows): the batches' arenas copy out of it (W30); the by-row case looks at its arena.
-  if (byRow) px._renderQueueMemory = m.memory;
+  // As init keeps it (_initCastedShadows): the batches' arenas copy out of it (W30).
+  px._renderQueueMemory = m.memory;
   px._ySort = true;
   px._packGpuSpritesOn = 'pixi';
   px._queueInterp = false;
@@ -209,7 +206,7 @@ function makeWorld(r) {
   const w = {
     x: new Float32Array(MAX), y: new Float32Array(MAX), scaleX: new Float32Array(MAX), scaleY: new Float32Array(MAX),
     rotC: new Float32Array(MAX).fill(1), rotS: new Float32Array(MAX), alpha: new Float32Array(MAX), tint: new Uint32Array(MAX),
-    textureId: new Uint16Array(MAX), anchorX: new Float32Array(MAX), anchorY: new Float32Array(MAX), type: new Uint8Array(MAX),
+    textureId: new Uint32Array(MAX), anchorX: new Float32Array(MAX), anchorY: new Float32Array(MAX), type: new Uint8Array(MAX),
     key: new Uint32Array(MAX), sortKey: new Float32Array(MAX),
   };
   for (let k = 0; k < MAX; k++) {
@@ -327,13 +324,12 @@ for (const backend of ['webgl', 'webgpu']) test(`Pixi draws a scene's sprites as
     assert.ok(order && order.length === n, `frame ${f}: the painter's order`);
     // E-312: every frame keyed, the first and the one after the frame Pixi did not draw included.
     const split = false;
-    assert.equal(batch.mesh.shader, split ? batch.shader : batch._indexedShader, `frame ${f}: drawn ${split ? 'split' : 'keyed'}`);
+    assert.equal(batch.mesh.shader, split ? batch.shader : batch._rowShader, `frame ${f}: drawn ${split ? 'split' : 'keyed'}`);
     const taken = new Set();
     for (let k = 0; k < n; k++) {
       const i = order[k];
-      if (batch.data[k * SPLIT_POSE_FLOATS] !== q.x[i] || batch.data[k * SPLIT_POSE_FLOATS + 1] !== q.y[i]) {
-        assert.fail(`frame ${f}: slot ${k}'s pose is not row ${i}'s`);
-      }
+      // Drawn by queue row (E-201): each slot carries its row.
+      if (batch.dataU32[k] !== i) assert.fail(`frame ${f}: slot ${k} carries row ${batch.dataU32[k]}, not row ${i}`);
       if (split) continue;
       const row = batch._slotData[k * GPU_INDEXED_SLOT_FLOATS];
       const key = q.key[i] === KEY_NONE ? KEY_NONE : (q.key[i] & ~GPU_KEYED_CHANGED) >>> 0;
@@ -401,9 +397,8 @@ for (const backend of ['webgl', 'webgpu']) test(`a by-row keyed batch sends its 
   const scene = await quietly(() => pixiScene(backend));
   const layout = scene.renderQueueMemory.layout;
   assert.ok(layout.pixiKeyPosesByte > 0 && layout.pixiKeyPoseRecordsByte > 0 && layout.pixiKeyExtraByte > 0, 'the regions');
-  await quietly(() => bindPixi(px, scene, backend === 'webgpu', { byRow: true }));
+  await quietly(() => bindPixi(px, scene, backend === 'webgpu'));
   const batch = px.entitiesBatch;
-  assert.equal(batch.posesByRow, true, 'drawn by queue row');
   // DX-ONEPATH step 3: the opaque pass, built from its keyed programs (Pixi's helper on WebGPU; the fake's make on WebGL).
   assert.equal(batch.opaqueOn, true, 'the opaque pass over its keyed frames');
   assert.equal(batch._opRowShader, batch.opaqueMesh.shader);
@@ -429,26 +424,25 @@ for (const backend of ['webgl', 'webgpu']) test(`a by-row keyed batch sends its 
 
 // DX-ONEPATH step 2: Pixi tells pre-render its piece clips (the keyed header's PIECES) as its clip table is filled, at
 // load: a by-row batch made says them before any frame is uploaded (pre-render's first frame then sends a root as one
-// row, never its layers), and an atlas's clips set again tell them again; a batch drawn by its pose stream says 0.
+// row, never its layers), and an atlas's clips set again tell them again.
 test('a by-row keyed batch stores its piece clips in PIECES when it is made, before the first upload', async () => {
   AdobeAnimRegistry.clearForSceneUnload();
   AdobeAnimRegistry.register('lpc', lpcPieceAsset('lpc', await lpcFixtureDoc()));
   try {
     const clips = pieceClipBases(AdobeAnimRegistry.assetById).clips;
     assert.ok(clips > 0, 'a registry with piece clips');
-    for (const byRow of [true, false]) {
+    {
       const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
       const scene = await quietly(() => pixiScene('webgl'));
       const m = scene.renderQueueMemory;
       const h = new Uint32Array(m.buffer, m.layout.pixiKeyHeaderByte, PIXI_KEYED_HEADER_WORDS);
       // The worker is the module's one instance: an earlier test made its clip table from an empty registry.
       px._animClips = null;
-      await quietly(() => bindPixi(px, scene, false, { byRow }));
+      await quietly(() => bindPixi(px, scene, false));
       assert.equal(px.entitiesBatch.keyed, true);
       assert.equal(px.entitiesBatch.geometry.instanceCount | 0, 0, 'nothing uploaded yet');
       assert.equal(Atomics.load(h, H.DRAWN), 0, 'none drawn');
-      assert.equal(Atomics.load(h, H.PIECES), byRow ? clips : 0, byRow ? 'told as the batch is made' : 'a pose stream: 0');
-      if (!byRow) continue;
+      assert.equal(Atomics.load(h, H.PIECES), clips, 'told as the batch is made');
       // The atlas's clips set again (rebuildInstancedTextureLut) with another registry: told at once.
       AdobeAnimRegistry.register('lpc2', lpcPieceAsset('lpc2', await lpcFixtureDoc()));
       px._setAnimClips();
@@ -470,15 +464,19 @@ test('with shadows, the keyed casters are registered in LIVE when the entity bat
   const h = new Uint32Array(m.buffer, m.layout.pixiKeyHeaderByte, PIXI_KEYED_HEADER_WORDS);
   const before = { shadows: px.shadowsEnabled, casters: px.gpuCasterBatch };
   px.shadowsEnabled = true;
-  // The casters' batch is made before the entity batch (_initCastedShadows); its mesh and shadow program are what count.
-  px.gpuCasterBatch = { mesh: {}, shadowShader: {} };
+  // The keyed caster rows' copy is made before the entity batch (_initCastedShadows); and the shadow programs' sources
+  // count (this test's shaders are the sprite's alone).
+  px.gpuCasterBatch = {};
+  const sourcesLoaded = px.shadowMaps.shadowSourcesLoaded;
+  px.shadowMaps.shadowSourcesLoaded = () => true;
   try {
-    await quietly(() => bindPixi(px, scene, false, { byRow: true }));
+    await quietly(() => bindPixi(px, scene, false));
     assert.equal(px.entitiesBatch.geometry.instanceCount | 0, 0, 'nothing uploaded yet');
     assert.equal(Atomics.load(h, H.LIVE), 1, 'registered');
     assert.equal(px.entitiesBatch.keyedCasters, true);
   } finally {
     px.shadowsEnabled = before.shadows;
     px.gpuCasterBatch = before.casters;
+    px.shadowMaps.shadowSourcesLoaded = sourcesLoaded;
   }
 });

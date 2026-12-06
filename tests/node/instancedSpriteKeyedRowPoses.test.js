@@ -52,7 +52,7 @@ async function setup(seed, webgpu = false) {
   const f32 = () => alloc(Float32Array, N);
   const q = {
     count: N, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
-    tint: alloc(Uint32Array, N), textureId: alloc(Uint16Array, N), anchorX: f32(), anchorY: f32(),
+    tint: alloc(Uint32Array, N), textureId: alloc(Uint32Array, N), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, N), repeatY: alloc(Uint16Array, N), tileMode: alloc(Uint8Array, N),
     tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, N), tileOffsetV: alloc(Uint32Array, N),
     shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, N), key: alloc(Uint32Array, N),
@@ -79,7 +79,7 @@ async function setup(seed, webgpu = false) {
   const particlesByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte });
   // The record textures as the GPU holds them: each made from its bits, then the rows each upload sends. E-567: on WebGPU
   // the pose buffer as made (zeros) and then as each block write leaves it.
   const gpu = new Map();
@@ -110,7 +110,7 @@ async function setup(seed, webgpu = false) {
       };
   const batch = new InstancedSpriteBatch({
     capacity: N, label: 'n202', useWebGpu: webgpu, shaders: webgpu ? gpuShaders : shaders, gpuPack: pack, split: true, data: rows,
-    statics, keyed, posesByRow: true,
+    statics, keyed,
   });
   for (const x of [...batch._buffers, ...batch._slotBuffers]) x.update = () => {};
   if (webgpu) {
@@ -183,7 +183,6 @@ for (const webgpu of [false, true]) {
   const backend = webgpu ? 'WebGPU' : 'WebGL';
   test(`N-202: a keyed frame drawn by queue row has every listed row's pose of that frame, the list shorter than the queue (${backend})`, async () => {
     const s = await setup(202, webgpu);
-    assert.equal(s.batch.posesByRow, true, 'drawn by queue row');
     if (webgpu) {
       // E-567: the program reads each instance's row and slot, its pose from the pose buffer (storage) at that row.
       const program = s.batch._rowShader.gpuProgram;
@@ -194,7 +193,6 @@ for (const webgpu of [false, true]) {
       assert.equal(program.layout[2].uPoses, POSES_BINDING);
       assert.ok(s.batch._poseSource instanceof Buffer, 'a buffer');
       assert.equal(s.batch._rowShader.resources.uPoses, s.batch._poseSource);
-      assert.equal(s.batch._rowShader.resources.uStatics, s.batch._indexedShader.resources.uStatics);
     }
     const opts = (list) => ({
       space: BATCH_SPACE.WORLD, type: s.q.type, indices: list, indexCount: list.length, depthDenom: N, includeType: -1,

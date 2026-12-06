@@ -71,6 +71,8 @@ export async function setupBulletEmit({ trails = false, seed = 0xb011e7 } = {}) 
   };
   const m = createRenderQueueMemory(MAX_ITEMS, computeBufferSize(MAX_ITEMS), computeGpuQueueBufferSize(caps), {
     entities: N,
+    // DX-ONEPATH decision 2: room for the texture tables of the test's atlas (wasmMemoryMap.js emitTextureTablesLayout).
+    textureBytes: 1 << 20,
     spriteBytes: SpriteRenderer.getBufferSize(N),
     casterBytes: ShadowCaster.getBufferSize(N),
     decorationBytes: DecorationComponent.getBufferSize(1),

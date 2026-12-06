@@ -562,6 +562,10 @@
     frameRateStride: 1,
     // Phase 4: the engine block malloc'd in Box2D's memory (its raw pointer), 0 without one.
     engineBlockRaw: 0,
+    // DX-ONEPATH decision 1: the sun frames' pool, a block of its own asked once the atlas is in (its raw pointer).
+    keyedSunPoolRaw: 0,
+    // DX-ONEPATH decision 2: the emit's texture tables, a block of their own asked once the atlas is in (its raw pointer).
+    emitTexturesRaw: 0,
     // Running totals of every step, on the frame clock's slot (ftAdd).
     ftI32: null,
     ftF64: null,
@@ -1451,7 +1455,11 @@
   // Phase 4 (WASM_HYPOTHESES): a block of Box2D's memory for the engine's regions (the render-queue memory),
   // asked for before init. Allocated once the module runs, 64-byte aligned and zeroed, and posted back with the
   // memory itself, which every kernel then imports. memory null: no block, and the engine makes its own memory.
-  function reserveEngineBlock(bytes) {
+  // DX-ONEPATH decision 1: part 'keyedSunPool', the sun frames' pool, a second block asked once the atlas is in (the
+  // words the scene's direction tables take); decision 2: part 'emitTextures', the emit's texture tables, likewise; each
+  // part once.
+  function reserveEngineBlock(bytes, part) {
+    var key = part === 'keyedSunPool' ? 'keyedSunPoolRaw' : part === 'emitTextures' ? 'emitTexturesRaw' : 'engineBlockRaw';
     var whenReady = typeof global.weedjsWhenModuleReady === 'function'
       ? global.weedjsWhenModuleReady
       : function (cb) { cb(); };
@@ -1465,7 +1473,7 @@
       var freshFrom = typeof Module !== 'undefined' && typeof Module._weedjs_memory_peak_bytes === 'function'
         ? Module._weedjs_memory_peak_bytes() >>> 0
         : 0;
-      if (memory && bytes > 0 && !state.engineBlockRaw && typeof Module._malloc === 'function') {
+      if (memory && bytes > 0 && !state[key] && typeof Module._malloc === 'function') {
         try {
           raw = Module._malloc(bytes + 64);
         } catch (err) {
@@ -1473,7 +1481,7 @@
         }
       }
       if (!raw) {
-        self.postMessage({ msg: 'engineBlock', memory: null, byte: 0, bytes: 0, loadMarks: takeLoadMarks() });
+        self.postMessage({ msg: 'engineBlock', part: part, memory: null, byte: 0, bytes: 0, loadMarks: takeLoadMarks() });
         return;
       }
       var byte = (raw + 63) & ~63;
@@ -1482,8 +1490,8 @@
       var dirtyEnd = freshFrom > 0 ? Math.min(byte + bytes, freshFrom) : byte + bytes;
       if (dirtyEnd > byte) new Uint8Array(memory.buffer, byte, dirtyEnd - byte).fill(0);
       loadMark('block zeroed');
-      state.engineBlockRaw = raw;
-      self.postMessage({ msg: 'engineBlock', memory: memory, byte: byte, bytes: bytes, loadMarks: takeLoadMarks() });
+      state[key] = raw;
+      self.postMessage({ msg: 'engineBlock', part: part, memory: memory, byte: byte, bytes: bytes, loadMarks: takeLoadMarks() });
     });
   }
 
@@ -1507,7 +1515,7 @@
         state.isPaused = true;
         initializeFromWeedInit(data);
       } else if (data.msg === 'reserveEngineBlock') {
-        reserveEngineBlock(data.bytes | 0);
+        reserveEngineBlock(data.bytes | 0, data.part === 'keyedSunPool' || data.part === 'emitTextures' ? data.part : 'engine');
       } else if (data.msg === 'start') {
         startGameLoop();
       } else if (data.msg === 'pause') {

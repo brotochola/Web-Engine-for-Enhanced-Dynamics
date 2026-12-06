@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  TEX_LUT_FLOATS, TEX_LUT_RGBA_WIDTH, lutFlagTexels, packTextureLutRgba, textureLutLayout,
+  TEX_LUT_FLOATS, TEX_LUT_RGBA_WIDTH, lutFlagTexels, packTextureLutRgba, textureLutLayout, textureLutPerRow,
 } from '../../src/render/instancedSpriteBatch.js';
 import { TEX_LUT_FLAG_BITS } from '../../src/render/frameBase.js';
 import { BUILTIN_TEXTURES } from '../../src/core/atlas/atlasBuiltins.js';
@@ -35,6 +35,27 @@ test('a table with an additive frame holds a second flags texel with its bit; on
     assert.equal(((v >>> (slot % TEX_LUT_FLAG_BITS)) & 1) === 1, i === 3, `frame ${i}`);
   }
   assert.equal(packTextureLutRgba(lut, n).length, plain.width * plain.height * 4);
+});
+
+test('DX-ONEPATH step 5: past 786 432 frames each group of 96 in a row has its additive texel, after its soft-or-glow one', () => {
+  const n = 800000;
+  const additive = new Uint8Array(n);
+  const marked = [5, 95, 96, 191, 96 * 8192 + 7, n - 1];
+  for (const i of marked) additive[i] = 1;
+  const rgba = packTextureLutRgba(new Float32Array(0), n, undefined, additive);
+  const { perRow, width, height } = textureLutLayout(n, undefined, lutFlagTexels(additive));
+  assert.equal(rgba.length, width * height * 4);
+  assert.equal(textureLutPerRow(width), perRow, 'the shaders find perRow from the width');
+  // What instancedSprite's vertex shader reads: the group's additive texel at 3 * perRow + 2 * group + 1.
+  const read = (i) => {
+    const rowSlot = i % perRow;
+    const g = Math.floor(rowSlot / 96);
+    const s = rowSlot - 96 * g;
+    const v = rgba[(Math.floor(i / perRow) * width + perRow * TEX_LUT_RGBA_WIDTH + 2 * g + 1) * 4 + ((s / TEX_LUT_FLAG_BITS) | 0)];
+    return (v >>> (s % TEX_LUT_FLAG_BITS)) & 1;
+  };
+  for (const i of marked) assert.equal(read(i), 1, `frame ${i} additive`);
+  for (const i of [0, 4, 6, 97, 190, 192, 96 * 8192 + 6, n - 2]) assert.equal(read(i), 0, `frame ${i} not`);
 });
 
 test("the halos' frame is a built-in of its own, drawn as the compact glow, unshaded where the halos join the entities", () => {

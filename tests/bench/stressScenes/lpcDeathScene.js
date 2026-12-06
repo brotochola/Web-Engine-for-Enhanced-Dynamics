@@ -1,0 +1,156 @@
+// One rati.lpc character dying, under lpcCrowdScene's `?lit=1` light (the same low sun, a warm lamp, the grass floor), to
+// look at a lying character's shadow up close. The character stands a moment, plays a death, stays on the floor, then
+// the next death; every death in the four directions, in turn. Open tests/bench/stressScenes/lpcDeath.html.
+//   ?action=<name>  only that death (hurt, fall_forward, fall_backward, die_shot_gut, die_shot_knockback, die_shot_spin)
+//   ?dir=<name>     only that direction (down, left, up, right)
+//   ?rate=<r>       the deaths' playback rate (default 1; 0.25 to watch the fall slowly)
+//   ?lamp=0         the sun alone (no lamp)
+//   ?sun=0          the lamp alone (no sun)
+//   ?sunAngle=<deg> where the sun's shadows go (degrees: 0 east, 90 south, the default 135 south-west, down-left)
+//   ?cast=heightMap the character casts its height map's solid instead of its silhouette (the sheet ships one)
+//   ?zoom=<z>       the camera's zoom (default 4)
+//   ?backend=webgpu the renderer (default WebGL)
+import WEED from '/src/index.js';
+
+const { Scene, Camera, Sun, GameObject, LpcAnimComponent, ShadowCaster, LightEmitter, LAYER_KIND } = WEED;
+
+const params = WEED.params;
+/** Every death the sheet has (its actions that end on the floor), in the order they play. */
+const DEATHS = ['hurt', 'fall_forward', 'fall_backward', 'die_shot_gut', 'die_shot_knockback', 'die_shot_spin'];
+const DIRECTIONS = ['down', 'left', 'up', 'right'];
+const ONLY_ACTION = params?.get('action');
+const ONLY_DIRECTION = params?.get('dir');
+const ACTIONS = ONLY_ACTION ? [ONLY_ACTION] : DEATHS;
+const FACINGS = ONLY_DIRECTION ? [ONLY_DIRECTION] : DIRECTIONS;
+const RATE = Number(params?.get('rate') ?? 1) || 1;
+const LAMP = params?.get('lamp') !== '0';
+const SUN = params?.get('sun') !== '0';
+const CAST_HEIGHT_MAP = params?.get('cast') === 'heightMap';
+const ZOOM = Number(params?.get('zoom') ?? 4) || 4;
+const BACKEND = params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
+
+/** lpcCrowdScene's `?lit=1` light: the sun's direction (degrees: 0 east, 90 south) and elevation, and its lamps'. */
+const SUN_ANGLE = Number(params?.get('sunAngle') ?? 135);
+const SUN_ELEVATION = 28;
+const LAMP_ELEVATION = 110;
+const LAMP_RADIUS = 200;
+/** Brighter than lpcCrowdScene's (2): alone (?sun=0) under the ambient, that lamp left the character and its shadow dark. */
+const LAMP_BRIGHTNESS = 12;
+
+const WORLD_W = 1200;
+const WORLD_H = 675;
+/** Where the character stands (its feet). */
+const STAND_X = WORLD_W / 2;
+const STAND_Y = WORLD_H / 2 + 20;
+
+/** One step of the show, in frames at 60 fps: standing, then the death and the time on the floor. */
+const STAND_FRAMES = 60;
+const STEP_FRAMES = Math.round(STAND_FRAMES + 180 / Math.min(RATE, 1));
+
+/** The character: stands, dies, lies, and goes on to the next death. */
+class DyingCharacter extends GameObject {
+  static components = [LpcAnimComponent, ShadowCaster];
+
+  /** Frames since this step began. */
+  clock = 0;
+  /** Which (death, direction) is playing: deaths outer, directions inner. */
+  step = 0;
+  /** Whether this step's death has started. */
+  dying = false;
+
+  onSpawned() {
+    // As lpcCrowdScene's characters cast: the root's own silhouette, or with ?cast=heightMap the sheet's height map.
+    if (CAST_HEIGHT_MAP) this.shadowCaster.setHeightMap();
+    else this.shadowCaster.setSprite({ heightScale: 1 });
+    this.lpcAnimComponent.setAsset('rati', 'idle', this.facing());
+    this.startStep();
+  }
+
+  /** Stand facing this step's direction; the death starts after STAND_FRAMES. */
+  startStep() {
+    this.clock = 0;
+    this.dying = false;
+    this.lpcAnimComponent.playbackRate = 1;
+    this.lpcAnimComponent.play('idle', this.facing(), true);
+    console.log(`lpcDeathScene: ${this.action()} facing ${this.facing()} (${this.step % (ACTIONS.length * FACINGS.length) + 1} of ${ACTIONS.length * FACINGS.length})`);
+  }
+
+  action() {
+    return ACTIONS[Math.floor(this.step / FACINGS.length) % ACTIONS.length];
+  }
+
+  facing() {
+    return FACINGS[this.step % FACINGS.length];
+  }
+
+  tick(dtRatio) {
+    this.clock += dtRatio;
+    if (!this.dying && this.clock >= STAND_FRAMES) {
+      this.dying = true;
+      // Played once: the death ends on its last frame, the body on the floor, until the next step.
+      this.lpcAnimComponent.playbackRate = RATE;
+      this.lpcAnimComponent.play(this.action(), this.facing(), false);
+    }
+    if (this.clock >= STEP_FRAMES) {
+      this.step++;
+      this.startStep();
+    }
+  }
+}
+
+/** lpcCrowdScene's lamp, brighter: warm, casting shadows. */
+class Lamp extends GameObject {
+  static components = [LightEmitter];
+
+  onSpawned() {
+    const light = this.lightEmitter;
+    light.radius = LAMP_RADIUS;
+    light.color = 0xffd08a;
+    light.brightness = LAMP_BRIGHTNESS;
+    light.elevation = LAMP_ELEVATION;
+    light.castShadows = 1;
+  }
+}
+
+export class LpcDeathScene extends Scene {
+  static config = {
+    worldWidth: WORLD_W,
+    worldHeight: WORLD_H,
+    physics: { gravity: { x: 0, y: 0 } },
+    particle: { maxParticles: 0, decals: false },
+    renderer: { ySort: true, backend: BACKEND },
+    layers: { ground: { kind: LAYER_KIND.TILING, texture: 'pasto', tileScale: 1, parallax: 1, zIndex: 0 } },
+    lighting: {
+      enabled: true,
+      baseAmbient: 0.12,
+      shadows: true,
+      maxLights: 16,
+      maxShadowCastingLights: 8,
+      maxShadowsPerLight: 64,
+      sun: {
+        enabled: SUN, angle: SUN_ANGLE, elevation: SUN_ELEVATION, intensity: 0.45, color: 0xfff4e0,
+        shadowAlpha: 0.75, dayCycle: { enabled: false },
+      },
+    },
+  };
+
+  static assets = {
+    LpcCharacters: { rati: '/tests/fixtures/lpc/rati.lpc' },
+    textures: { pasto: '/demos/lightBenchScene/assets/pasto.png' },
+  };
+
+  static entities = [[DyingCharacter, 1], [Lamp, 1]];
+
+  create() {
+    if (SUN) {
+      Sun.angle = SUN_ANGLE;
+      Sun.elevation = SUN_ELEVATION;
+    }
+    DyingCharacter.spawn({ x: STAND_X, y: STAND_Y });
+    // Up and to the left of the character, so its lamp shadow falls the other way from the sun's.
+    if (LAMP) Lamp.spawn({ x: STAND_X - 70, y: STAND_Y - 50 });
+    Camera.centerOn(STAND_X, STAND_Y - 16);
+    Camera.setZoom(ZOOM);
+    Camera.centerOn(STAND_X, STAND_Y - 16);
+  }
+}

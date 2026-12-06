@@ -937,6 +937,10 @@ function emitBlocks(scene) {
   const keyedLiquidFun = pixiKeyed ? lfMax : 0;
   return {
     entities: n,
+    // DX-ONEPATH decision 2: the bytes of the emit's texture tables (wasmMemoryMap.js emitTextureTablesLayout), from the
+    // texture metadata (Scene._emitTextureBytes: -1 until the atlas is in, the tables then a block of their own in Box2D's
+    // memory).
+    textureBytes: scene._emitTextureBytes >= 0 ? scene._emitTextureBytes | 0 : -1,
     spriteBytes: pools.SpriteRenderer?.ComponentClass ? SpriteRenderer.getBufferSize(n) : 0,
     casterBytes: pools.ShadowCaster?.ComponentClass ? ShadowCaster.getBufferSize(n) : 0,
     decorationBytes: maxDecorations > 0 ? DecorationComponent.getBufferSize(maxDecorations) : 0,
@@ -945,15 +949,23 @@ function emitBlocks(scene) {
     // E-372: DirectionalSprite's columns, where pre-render's keyed caster scan reads them for the sun's frames (with the
     // frames' tables: renderQueueMemory.js withSunFrameRegions).
     directionalBytes: pools.DirectionalSprite?.ComponentClass ? DirectionalSprite.getBufferSize(n) : 0,
+    // DX-ONEPATH decision 1: the region's light table, a light for each the stamp goes through, and the words the scene's
+    // direction tables take in its pool (Scene._keyedSunPoolWords: -1 until the atlas is in, the pool then a block of its
+    // own in Box2D's memory).
+    keyedSunLights: Math.max(0, config.lighting?.maxShadowCastingLights | 0),
+    keyedSunPoolWords: scene._keyedSunPoolWords >= 0 ? scene._keyedSunPoolWords | 0 : -1,
+    // DX-ONEPATH item 4: the caster ways pre-render's keyed caster scan holds by entity (renderQueueMemory.js
+    // withCasterWaysRegion), in a keyed scene whose sun and lamps cast ShadowCaster's rows.
+    casterWays: pixiKeyed && pools.ShadowCaster?.ComponentClass && config.lighting?.enabled && config.lighting?.shadows ? n : 0,
     // The particle rows' ParticleComponent, in the particle memory's regions.
     particleBytes: maxParticles > 0 ? particleMemoryBytes(maxParticles, ParticleComponent.getBufferSize(maxParticles)) : 0,
     // The LiquidFun rows' render buffer and previous positions.
     liquidFun: lfMax > 0 ? { maxCount: lfMax, renderBytes: liquidFunRenderByteSize(lfMax) } : null,
     // The custom sprite layers' queues and collectors (and the rows Pixi packs each into).
     customLayers: customLayerQueueSpecs().map((c) => ({ ...c, queueBytes: computeRenderQueueBufferSize(c.maxItems) })),
-    // Pixi's glow batch's rows, where it packs the glow rows (additive glows): in pixi pack mode, and with keyed frames in
-    // either (DX-ONEPATH step 2: the glows draw keyed as a follower of the entity batch).
-    pixiGlowRows: (config.preRender?.packGpuSprites === 'pixi' || keyedSpritesEnabled(config))
+    // Pixi's glow batch's rows, where its keyed pack writes the glow rows (additive glows; DX-ONEPATH step 2, step 3: the
+    // glows draw keyed as a follower of the entity batch, in either pack mode, and only so).
+    pixiGlowRows: keyedSpritesEnabled(config)
       && (config.lighting?.lightGlow ?? LIGHTING_DEFAULTS.lightGlow) !== 'sorted'
       ? resolveMaxVisibleRenderables(scene) : 0,
     adobe: adobeOn || lpcOn ? {
@@ -1097,7 +1109,7 @@ function initializeLightingAndRenderBuffers(scene) {
   // The texture each entity last drew: pre-render writes it, Pixi reads it. In the emit memory it is
   // the kernel's emitLastTexture region (E-112).
   const emitLayout = rqm?.layout.emit;
-  buffers.entityTextureData = emitLayout ? rqm.buffer : new SharedArrayBuffer(scene.totalEntityCount * 2);
+  buffers.entityTextureData = emitLayout ? rqm.buffer : new SharedArrayBuffer(scene.totalEntityCount * 4);
   buffers.entityTextureByte = emitLayout ? emitLayout.lastTextureByte : 0;
 }
 

@@ -217,9 +217,21 @@ export function frameMapsImage(page, json, frameName, mode) {
   return { rgba, width: w, height: h, maxZ };
 }
 
+/** DX-ATLASDEDUP: the frames other than `name` whose rectangle is `r`. */
+function framesOnRect(json, name, r) {
+  const out = [];
+  for (const other in json.frames) {
+    if (other === name) continue;
+    const f = json.frames[other].frame;
+    if (f.x === r.x && f.y === r.y && f.w === r.w && f.h === r.h) out.push(other);
+  }
+  return out;
+}
+
 /**
  * What lies under atlas point (x, y): the frame there (its name and marks), and when it has a map there, the twin texel
- * (its height in px and stored normal). Null outside every frame.
+ * (its height in px and stored normal); DX-ATLASDEDUP: `shared`, the other frames that show the same picture (their json
+ * entries name the same rectangle). Null outside every frame.
  * @param {{ texels: Uint8ClampedArray, width: number, height: number } | null} page
  * @param {object} json
  * @param {number} x
@@ -234,7 +246,7 @@ export function atlasMapsAt(page, json, x, y) {
     const r = data.frame;
     if (x < r.x || y < r.y || x >= r.x + r.w || y >= r.y + r.h) continue;
     const win = frameWindow(data, atlasLayout);
-    const out = { name, frame: r, marks: marksOf(data, win), texel: null };
+    const out = { name, frame: r, marks: marksOf(data, win), texel: null, shared: framesOnRect(json, name, r) };
     if (page && win !== null) {
       const tx = win.x + (x - r.x);
       const ty = win.y + (y - r.y);

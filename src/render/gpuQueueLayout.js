@@ -3,12 +3,17 @@
  * pixi copies those bytes into the Mesh buffer and draws.
  *
  * Regions (after the header): sprites, glows, sun casters, point-light
- * stamped casters. Caster rows are the 15 sprite floats plus shadowH/off and a
- * light vec4 (22 floats).
+ * stamped casters. Caster rows are keyed (GPU_FLAG_KEYED_CASTERS): a pose, a key, the
+ * frame a light sees and the shadow terms (GPU_KEYED_CASTER_FLOATS), a stamp row's
+ * light vec4 after them (GPU_KEYED_STAMP_FLOATS).
  */
 
 export const GPU_SPRITE_FLOATS = 15;
-/** x, y, intensity, rangeSq. Sits after shadowH, shadowOffX, shadowOffY. */
+/**
+ * The full caster rows' layout (the 15 sprite floats, shadowH and its offsets, the light vec4: x, y, intensity, rangeSq),
+ * which pre-render wrote until DX-ONEPATH 4b: the shadow stamp kernel still reads any row layout it is given (its tests'
+ * frames and the JS reference's), and its light float defaults to this one.
+ */
 export const GPU_CASTER_LIGHT_FLOAT = GPU_SPRITE_FLOATS + 3;
 export const GPU_CASTER_FLOATS = GPU_CASTER_LIGHT_FLOAT + 4;
 /**
@@ -40,7 +45,12 @@ export const GPU_HDR_SPRITE = 0;
 export const GPU_HDR_GLOW = 1;
 export const GPU_HDR_SUN = 2;
 export const GPU_HDR_STAMP = 3;
-// 4: free (the light cookies' count until E-531).
+/**
+ * DX-ONEPATH item 4: with keyed caster rows, the caster ways' updates this frame (gpuPack.c caster_way_mark): in the sun
+ * region past its keyed rows (sunWays: this pack's frame number, then GPU_CASTER_WAY_UPDATE_WORDS u32 an update), the
+ * records Pixi's ways table takes by key (src/render/pixi/casterWays.js). Was the light cookies' count until E-531.
+ */
+export const GPU_HDR_CASTER_WAYS = 4;
 export const GPU_HDR_PARTICLE = 5;
 export const GPU_HDR_FLAGS = 6;
 export const GPU_HDR_VERSION = 7;
@@ -67,50 +77,96 @@ export const GPU_FLAG_KEYED_CASTERS = 8;
  */
 export const GPU_FLAG_GBUF = 16;
 /**
- * N-188: the sun rows carry casters' own ways (a frame of their own, setSprite({ frame }); a kind or a code, DX-CASTER):
- * Pixi draws pre-render's rows, not the entity batch's keyed instances, which hold the sprites' own statics only.
- */
-export const GPU_FLAG_CASTER_OWN = 32;
-/**
  * DX-GPUANIM phase 6 step 7: the keyed caster rows hold piece roots the GPU expands (gpuPack.c casters_keyed_scan): a
- * root's row has PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP · L in its frame float (L its clip's most layers), and Pixi
- * writes it as L rows, layer j's frame float PIECE_CAST_LAYER0 + j (instancedSpriteBatch.js commitKeyedCasterRows), which
- * the shadow programs draw as that layer of its clip standing on the clip's ground (spriteIndexed.js PIECE_CAST_GLSL).
- * The codes are past any frame (±(textureId + 1), at most 65 536), so a sprite's statics with one draw nothing. A root's
- * row carries its turn (rotC, rotS) in its last two floats, where a sprite's has its shadow offsets.
+ * root's row has PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP · L in its frame word (L its clip's most layers), and Pixi
+ * writes it as L rows, layer j's frame word PIECE_CAST_LAYER0 + j (keyedCasterRows.js), which the shadow programs draw
+ * as that layer of its clip standing on the clip's ground (spriteIndexed.js PIECE_CAST_GLSL). The codes have the
+ * word's bit 30, which no frame has (KEYED_FRAME_ID), so a sprite's statics with one draw nothing. A root's row carries
+ * its turn (rotC, rotS) in its last two floats, where a sprite's has its shadow offsets.
  */
 export const GPU_FLAG_PIECE_CASTERS = 64;
 /**
  * DX-ONEPATH step 1(c): the sprite region holds a keyed frame pre-render packed (preRender.packGpuSprites 'preRender',
- * gpuPackClient.packKeyedAllWasm): GPU_HDR_SPRITE instances, each one's queue row (a u32, GPU_FLAG_KEYED_ROWS) or pose at
- * spritePose and its slot at spriteSlots, and GPU_HDR_IXUP updates and GPU_HDR_IXUP_TEX texture updates (every row marked
+ * gpuPackClient.packKeyedAllByRowWasm): GPU_HDR_SPRITE instances, each one's queue row (a u32) at spritePose and its
+ * slot at spriteSlots, and GPU_HDR_IXUP updates and GPU_HDR_IXUP_TEX texture updates (every row marked
  * since the keyed header's SINCE for this buffer, and every row without a key) in spriteIxUpdates and
  * spriteIxTexUpdates. With GPU_FLAG_GBUF the instances' G-buffer words are in spriteGbuf; with GPU_FLAG_GBUF_STATICS
  * they ride in the slots' statics.
  */
 export const GPU_FLAG_KEYED = 128;
-export const GPU_FLAG_KEYED_ROWS = 256;
 export const GPU_FLAG_GBUF_STATICS = 512;
 /**
  * DX-ONEPATH step 3: pre-render's keyed pack declined the frame (gpuPack.wasm's keyed kernel did not take it): no sprite
  * rows, and Pixi's keyed entity batch keeps the frame before and asks for a frame with every row marked.
  */
 export const GPU_FLAG_KEYED_DECLINED = 1024;
-export const PIECE_CAST_LAYER0 = 65537;
-export const PIECE_CAST_ROOT_STEP = 256;
 /**
- * DX-GPUANIM phase 6: the bit of DX-CASTER's code (a full caster row's depth float, -(code + 1)) that makes the row a
- * piece the CPU expanded, cast as the GPU path casts a root's layer (gpuPack.c pack_piece_casters): x and y its root's
- * ground, its shadow offsets its position less that ground, the rotation its own. A character's first such row names its
- * other pieces' sun rows in its tile offsets (PIECE_ROW_FIRST: the first, PIECE_ROW_COUNT: how many), and with
- * GPU_FLAG_PIECE_CASTERS on full rows Pixi expands a lamp's stamp row of it into them (lampMap.js).
+ * B3: a keyed caster row's fourth float is a u32 word in a float's bits, which the shadow programs read as a u32
+ * attribute (aInstFrame): the frame a light sees as its global id + 1 (KEYED_FRAME_ID, bits 0-23; 0: the sprite's own),
+ * N-297's turn of that frame from the sun's view (KEYED_FRAME_TURN_SHIFT, bits 24-29: 0 none, else 32 no turn and a
+ * code a step of 0.75 degrees), a piece's cast code (bit 30: PIECE_CAST_LAYER0 and up) and KEYED_FRAME_MIRROR (bit 31:
+ * mirrored). Sign and magnitude: the float the word reads as is never a NaN (a copy through a Float32Array keeps it),
+ * below 0 when mirrored and 0 for none, as the frame floats were.
  */
-export const CAST_CODE_PIECE = 1 << 21;
-export const PIECE_ROW_FIRST = 13;
-export const PIECE_ROW_COUNT = 14;
+export const KEYED_FRAME_ID = 0xffffff;
+export const KEYED_FRAME_TURN_SHIFT = 24;
+export const KEYED_FRAME_TURN = 63;
+export const KEYED_FRAME_MIRROR = 0x80000000;
+export const PIECE_CAST_LAYER0 = 0x40000000;
+export const PIECE_CAST_ROOT_STEP = 256;
+
+const FRAME_WORD_U32 = new Uint32Array(1);
+const FRAME_WORD_F32 = new Float32Array(FRAME_WORD_U32.buffer);
+
+/** The frame word of frame v (±(id + 1), negative mirrored, 0 none) and N-297's turn code `turn` (0 none). */
+export function keyedFrameWord(v, turn) {
+  return ((v < 0 ? KEYED_FRAME_MIRROR | -v : v) | (turn << KEYED_FRAME_TURN_SHIFT)) >>> 0;
+}
+
+/** The float whose bits are frame word `word` (what a row's fourth float holds). */
+export function frameWordFloat(word) {
+  FRAME_WORD_U32[0] = word;
+  return FRAME_WORD_F32[0];
+}
+
+/** The frame word a row's fourth float `f` holds. */
+export function floatFrameWord(f) {
+  FRAME_WORD_F32[0] = f;
+  return FRAME_WORD_U32[0];
+}
+
+/** The frame (±(id + 1), negative mirrored, 0 none; a piece's code as it is) a row's fourth float `f` holds. */
+export function keyedFrameOf(f) {
+  const word = floatFrameWord(f);
+  if ((word & PIECE_CAST_LAYER0) !== 0 && (word & KEYED_FRAME_MIRROR) === 0) return word;
+  const id = word & KEYED_FRAME_ID;
+  return (word & KEYED_FRAME_MIRROR) !== 0 ? -id : id;
+}
 export const GPU_GBUF_FLOATS = 3;
 export const GPU_KEYED_CASTER_FLOATS = 7;
 export const GPU_KEYED_STAMP_FLOATS = GPU_KEYED_CASTER_FLOATS + 4;
+/**
+ * DX-ONEPATH item 4: a keyed caster's record of its own way (gpuPack.c caster_way: CASTER_WAY_RECORD_WORDS u32), and an
+ * update of Pixi's records (CW_UPDATE_WORDS: the key, then the record). The record's first word: CASTER_WAY_SET (not the
+ * default), DX-CASTER's code (CASTER_WAY_CODE, the bits of a full row's code), and which of a frame of its own's scale
+ * and anchor and the corrected base it sets, and the base's f16's low 4 bits (CASTER_WAY_RADIUS_LOW_SHIFT); the second
+ * its own frame's global id + 1 (CASTER_WAY_FRAME, 20 bits: 0, the sprite's) | the base's f16's high 12 bits <<
+ * CASTER_WAY_FRAME_BITS (a base is above 0: its sign bit is 0); the third its frame's scale (x, y as f16), the fourth
+ * its anchor (x, y as f16). casterWays.js and sunShadowMap.js compactKeyedColumnRows read it on the CPU,
+ * spriteIndexed.js on the GPU.
+ */
+export const CASTER_WAY_RECORD_WORDS = 4;
+export const GPU_CASTER_WAY_UPDATE_WORDS = 5;
+export const CASTER_WAY_SET = 0x80000000;
+export const CASTER_WAY_CODE = 0x1fffff;
+export const CASTER_WAY_SCALE_X = 1 << 22;
+export const CASTER_WAY_SCALE_Y = 1 << 23;
+export const CASTER_WAY_ANCHOR_X = 1 << 24;
+export const CASTER_WAY_ANCHOR_Y = 1 << 25;
+export const CASTER_WAY_RADIUS = 1 << 26;
+export const CASTER_WAY_RADIUS_LOW_SHIFT = 27;
+export const CASTER_WAY_FRAME_BITS = 20;
+export const CASTER_WAY_FRAME = (1 << CASTER_WAY_FRAME_BITS) - 1;
 export const GPU_HDR_INDEXED_ROWS = 9;
 /**
  * E-162. An indexed frame's slot pairs' generation: the same while the painter's order, the slots and the depth
@@ -212,8 +268,8 @@ export function computeGpuQueueBufferSize(caps) {
   let offset = GPU_HEADER_INTS * 4;
   offset += gpuSpriteRegionFloats(c.maxSprites, c.indexedSprites) * 4;
   offset += (c.maxGlow | 0) * GPU_SPRITE_FLOATS * 4;
-  offset += (c.maxSun | 0) * GPU_CASTER_FLOATS * 4;
-  offset += (c.maxStamp | 0) * GPU_CASTER_FLOATS * 4;
+  offset += gpuSunRegionWords(c.maxSun) * 4;
+  offset += (c.maxStamp | 0) * GPU_KEYED_STAMP_FLOATS * 4;
   offset = align4(offset);
   offset += (c.maxStamp | 0) * 2;
   offset = align4(offset);
@@ -230,6 +286,16 @@ export function computeGpuQueueBufferSize(caps) {
 const GPU_IXUP_ROW_WORDS = 16;
 // DX-GPUANIM phase 4: a texture update carries words 4 and 6 (its row, then both).
 const GPU_IXUP_TEX_WORDS = 3;
+
+/**
+ * DX-ONEPATH 4b's leftovers: the sun region's words for `maxSun` keyed rows: the rows (GPU_KEYED_CASTER_FLOATS each), then
+ * the pack's frame number and room for an update of the casters' ways a row (GPU_CASTER_WAY_UPDATE_WORDS each: a scan
+ * lists one a caster row it wrote at most, gpuPack.c caster_ways_rows, and one past its room goes in a later frame).
+ */
+function gpuSunRegionWords(maxSun) {
+  const n = maxSun | 0;
+  return n > 0 ? n * GPU_KEYED_CASTER_FLOATS + 1 + n * GPU_CASTER_WAY_UPDATE_WORDS : 0;
+}
 
 function regionF32(sab, offset, count) {
   const n = count | 0;
@@ -259,9 +325,15 @@ export function createGpuQueueViews(sab, caps, base = 0) {
   offset += gpuSpriteRegionFloats(c.maxSprites, indexed) * 4;
   const glow = regionF32(sab, offset, (c.maxGlow | 0) * GPU_SPRITE_FLOATS);
   offset = glow.next;
-  const sun = regionF32(sab, offset, (c.maxSun | 0) * GPU_CASTER_FLOATS);
-  offset = sun.next;
-  const stamp = regionF32(sab, offset, (c.maxStamp | 0) * GPU_CASTER_FLOATS);
+  const sunN = c.maxSun | 0;
+  const sun = regionF32(sab, offset, sunN * GPU_KEYED_CASTER_FLOATS);
+  // DX-ONEPATH item 4: the sun region past its keyed rows: the pack's frame number, then the caster ways' updates
+  // (GPU_HDR_CASTER_WAYS of them, one a row at most: gpuSunRegionWords).
+  const waysByte = sun.next;
+  const sunWaysFrame = sunN > 0 ? new Uint32Array(sab, waysByte, 1) : new Uint32Array(0);
+  const sunWays = sunN > 0 ? new Uint32Array(sab, waysByte + 4, sunN * GPU_CASTER_WAY_UPDATE_WORDS) : new Uint32Array(0);
+  offset += gpuSunRegionWords(sunN) * 4;
+  const stamp = regionF32(sab, offset, (c.maxStamp | 0) * GPU_KEYED_STAMP_FLOATS);
   offset = stamp.next;
   offset = align4(stamp.next);
   const stampN = c.maxStamp | 0;
@@ -300,6 +372,8 @@ export function createGpuQueueViews(sab, caps, base = 0) {
     glowU32: glow.u32,
     sun: sun.view,
     sunU32: sun.u32,
+    sunWaysFrame,
+    sunWays,
     stamp: stamp.view,
     stampU32: stamp.u32,
     stampLightIdx,
@@ -319,6 +393,7 @@ export function clearGpuQueueHeader(header) {
   header[GPU_HDR_GLOW] = 0;
   header[GPU_HDR_SUN] = 0;
   header[GPU_HDR_STAMP] = 0;
+  header[GPU_HDR_CASTER_WAYS] = 0;
   header[GPU_HDR_PARTICLE] = 0;
   header[GPU_HDR_FLAGS] = 0;
   header[GPU_HDR_VERSION] = GPU_QUEUE_VERSION;
@@ -340,6 +415,7 @@ export function writeGpuQueueHeader(header, counts, flags) {
   header[GPU_HDR_GLOW] = counts.glow | 0;
   header[GPU_HDR_SUN] = counts.sun | 0;
   header[GPU_HDR_STAMP] = counts.stamp | 0;
+  header[GPU_HDR_CASTER_WAYS] = counts.casterWays | 0;
   header[GPU_HDR_PARTICLE] = counts.particle | 0;
   header[GPU_HDR_FLAGS] = flags | 0;
   header[GPU_HDR_VERSION] = GPU_QUEUE_VERSION;

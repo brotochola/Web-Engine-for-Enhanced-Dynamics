@@ -26,8 +26,8 @@ const FACING_FROM_NAMES = ['manual', 'velocity', 'rotation'];
 const MODE_NONE = 0;
 const MODE_GROUP = 1;
 const MODE_PINNED = 2;
-/** No direction drawn (directionIndex), or none told to the game yet (notified). */
-export const NO_DIRECTION = 255;
+/** No direction drawn (directionIndex), or none told to the game yet (notified): a table has at most 65 535 directions. */
+export const NO_DIRECTION = 65535;
 
 /** Under this speed (px/s with a body; px a frame from the pose without one) an entity keeps the facing it had. */
 export const FACING_MIN_SPEED = 4;
@@ -59,7 +59,7 @@ function tableOf(sheetId) {
       names: src.names.slice(),
       groups: src.groups.slice(),
       groupIndex: new Map(src.groups.map((g, k) => [g, k])),
-      anim: Uint8Array.from(src.anim),
+      anim: Uint16Array.from(src.anim),
       flip: Uint8Array.from(src.flip),
       hasFlip: src.hasFlip === true,
       groupOfAnim: Int16Array.from(src.groupOfAnim),
@@ -95,9 +95,9 @@ export class DirectionalSprite extends Component {
     aimY: Float32Array,
     turnMargin: Float32Array, // radians past the border before the direction changes; NaN = TURN_MARGIN_SHARE of a step
     mode: Uint8Array, // MODE_*
-    animation: Uint8Array, // the group (MODE_GROUP) or the sheet's animation (MODE_PINNED)
-    directionIndex: Uint8Array, // the direction drawn, NO_DIRECTION before the first
-    notified: Uint8Array, // the direction onDirectionChanged last heard, NO_DIRECTION before the first
+    animation: Uint16Array, // the group (MODE_GROUP) or the sheet's animation (MODE_PINNED; u16 as animationState's)
+    directionIndex: Uint16Array, // the direction drawn, NO_DIRECTION before the first
+    notified: Uint16Array, // the direction onDirectionChanged last heard, NO_DIRECTION before the first
     lastX: Float32Array, // the pose at the last resolve: velocity for an entity without a body
     lastY: Float32Array,
   };
@@ -232,7 +232,7 @@ export class DirectionalSprite extends Component {
     return k < t.count ? t.angles[k] : Number.NaN;
   }
 
-  /** The direction drawn as a number (an index into the sheet's directions, from east), NO_DIRECTION (255) before the first. */
+  /** The direction drawn as a number (an index into the sheet's directions, from east), NO_DIRECTION (65535) before the first. */
   get directionIndex() {
     return DirectionalSprite.directionIndex[this.index];
   }

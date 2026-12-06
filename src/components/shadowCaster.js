@@ -17,7 +17,6 @@ import { Component } from '../core/component.js';
 import { HAS_MESH, typeBitsOf } from '../core/entityTypes.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
 import { LightOccluder } from './lightOccluder.js';
-import { MESH_NO_TEXTURE, resolveMeshTextureId } from './meshRenderer.js';
 import { SpriteRenderer } from './spriteRenderer.js';
 import { Transform } from './transform.js';
 import { VolumeShadowCaster, holdsVolume } from './volumeShadowCaster.js';
@@ -126,14 +125,41 @@ export function resetCasterWall(i) {
   LightOccluder.block[i] = 1;
 }
 
+/** atlasFrameStart's table by bigAtlas record: each animation's first global frame id (a new record makes a new one). */
+const _frameStarts = new WeakMap();
+
+/**
+ * The global frame id of bigAtlas animation `name`'s first frame (the texture table's row the shadow programs read, not
+ * the animation's index: they differ past any animation of more than one frame), -1 for none. Counted as the renderer
+ * counts them (textureMetadata.js animationFrameStart).
+ */
+function atlasFrameStart(name) {
+  const atlas = name ? SpriteSheetRegistry.spritesheets?.get?.('bigAtlas') : undefined;
+  const anim = atlas?.animations?.[name];
+  if (!anim || !(anim.index >= 0)) return -1;
+  let starts = _frameStarts.get(atlas);
+  if (!starts) {
+    const n = atlas.totalAnimations | 0;
+    starts = new Uint32Array(n);
+    let at = 0;
+    for (let a = 0; a < n; a++) {
+      starts[a] = at;
+      at += atlas.animations[atlas.indexToName[a]]?.frameCount ?? 1;
+    }
+    _frameStarts.set(atlas, starts);
+  }
+  return anim.index < starts.length ? starts[anim.index] : -1;
+}
+
 /**
  * setSprite({ frame }): a frame of the atlas cast instead of the sprite, with its own anchor (NaN: the sprite's) and scale (0:
- * the sprite's). Pre-render swaps it into the caster rows the frames it finds one in use (N-188: its caster scan; those
- * frames take the full rows).
+ * the sprite's). It goes to Pixi with the caster's other values, by entity, when it changes (DX-ONEPATH item 4: the keyed
+ * caster scan's records), and the shadow programs cast it in place of the sprite's frame.
  */
 function writeFrame(i, name, anchorX, anchorY, scaleX, scaleY) {
-  const id = resolveMeshTextureId(name);
-  ShadowCaster.textureId[i] = id === MESH_NO_TEXTURE ? 0 : id + 1;
+  const frame = atlasFrameStart(name);
+  if (frame < 0) console.warn(`shadowCaster.setSprite: frame "${name}" is no animation of the atlas`);
+  ShadowCaster.textureId[i] = frame + 1;
   ShadowCaster.textureScaleX[i] = scaleX;
   ShadowCaster.textureScaleY[i] = scaleY;
   ShadowCaster.textureAnchorX[i] = anchorX;
@@ -309,8 +335,8 @@ class CastSide {
   /**
    * The silhouette: a card standing on its base, the frame the light sees (the default for one view).
    * @param {{ frame?: string, anchorX?: number, anchorY?: number, scaleX?: number, scaleY?: number, heightScale?: number,
-   *   orient?: 'light'|'fixed' }} [options] frame: another frame of the atlas as the silhouette (the
-   *   frames one is in use take pre-render's full caster rows), with scaleX/scaleY (0: the sprite's) and anchorX/anchorY its own anchor (0 to 1 of
+   *   orient?: 'light'|'fixed' }} [options] frame: another frame of the atlas as the silhouette,
+   *   with scaleX/scaleY (0: the sprite's) and anchorX/anchorY its own anchor (0 to 1 of
    *   it; left out, the sprite's); without a frame, anchorX/anchorY move the foot from the sprite's anchor, in fractions of
    *   the sprite (rare: baseRadius corrects the measured base); heightScale: the card's height, times (0: no shadow);
    *   orient 'fixed': the card along the object (a fence, a wall)
@@ -367,7 +393,7 @@ export class ShadowCaster extends Component {
     heightMultiplier: Float32Array, // setSprite's heightScale: the card's height, times (0 = no shadow, 1 at spawn)
     anchorOffsetX: Float32Array, // setSprite's anchorX without a frame: the foot moved from the sprite's anchor (0-1 of it)
     anchorOffsetY: Float32Array, // setSprite's anchorY without a frame
-    textureId: Uint16Array, // setSprite's frame + 1; 0 = the shadow is the sprite's
+    textureId: Uint32Array, // setSprite's global frame id + 1; 0 = the shadow is the sprite's
     textureScaleX: Float32Array, // setSprite's scaleX with a frame; 0 = the sprite's scale
     textureScaleY: Float32Array,
     textureAnchorX: Float32Array, // setSprite's anchorX with a frame: its own anchor; NaN = the sprite's

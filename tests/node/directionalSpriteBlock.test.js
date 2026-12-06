@@ -35,7 +35,7 @@ function scene(pools) {
         rowsPerBlock: 2,
         numberOfSpatialWorkers: 1,
       },
-      lighting: { enabled: true, maxLights: 10, shadows: true },
+      lighting: { enabled: true, maxLights: 10, shadows: true, maxShadowCastingLights: 12 },
       logic: { staggeredUpdates: false },
       debug: { maxDebugDrawEntries: 1 },
       navigation: { enabled: false },
@@ -78,7 +78,31 @@ test('DirectionalSprite\'s block is a region of the render-queue memory, the sun
     }
     const sun = rqm.layout.keyedSunByte;
     assert.ok(sun >= at + DirectionalSprite.getBufferSize(s.totalEntityCount), `the sun frames' region past it (${sun})`);
-    assert.ok(sun + keyedSunRegionBytes() <= rqm.buffer.byteLength);
+    const lights = rqm.layout.keyedSunLights;
+    assert.equal(lights, s.config.lighting.maxShadowCastingLights, 'a light for each the stamp goes through');
+    assert.ok(sun + keyedSunRegionBytes(lights) <= rqm.buffer.byteLength);
+    // DX-ONEPATH decision 1: its pool's words not known when the memory was made (no atlas yet): placed later.
+    assert.equal(rqm.layout.keyedSunPoolWords, -1);
+    assert.equal(rqm.layout.keyedSunPoolByte, -1);
+  } finally {
+    clearComponents();
+  }
+});
+
+test('DX-ONEPATH decision 1: with its words known before the memory is made, the sun frames\' pool is the region\'s end', () => {
+  const s = scene({
+    SpriteRenderer: { ComponentClass: SpriteRenderer },
+    ShadowCaster: { ComponentClass: ShadowCaster },
+    DirectionalSprite: { ComponentClass: DirectionalSprite },
+  });
+  s._keyedSunPoolWords = 70001;
+  try {
+    createSceneSharedBuffers(s);
+    const L = s.renderQueueMemory.layout;
+    assert.equal(L.keyedSunPoolWords, 70001, 'past the old cap of 65 536 words');
+    assert.equal(L.keyedSunPoolByte, L.keyedSunByte + keyedSunRegionBytes(12));
+    assert.equal(L.keyedSunPoolByte % 8, 0, 'doubles on their boundary');
+    assert.ok(L.keyedSunPoolByte + 70001 * 4 <= s.renderQueueMemory.buffer.byteLength, 'the pool fits the memory');
   } finally {
     clearComponents();
   }

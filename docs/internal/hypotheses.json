@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-05",
+  "updated": "2026-12-06",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -12970,7 +12970,7 @@
       "records": [
         "R-1890"
       ],
-      "rank": 13
+      "rank": 15
     },
     {
       "id": "N-165",
@@ -12999,7 +12999,7 @@
         "R-0993",
         "R-1890"
       ],
-      "rank": 14
+      "rank": 16
     },
     {
       "id": "N-166",
@@ -21353,7 +21353,7 @@
       "records": [
         "R-2197"
       ],
-      "rank": 8
+      "rank": 10
     },
     {
       "id": "DX-CURBS",
@@ -21373,7 +21373,7 @@
       "records": [
         "R-1890"
       ],
-      "rank": 9
+      "rank": 11
     },
     {
       "id": "DX-KINEMATIC",
@@ -21390,7 +21390,7 @@
       ],
       "next": "Etapa 3 (pairs with DX-PARENTTREE): expose Box2D kinematic bodies in RigidBody so body-bearing children can follow a parent.",
       "records": [],
-      "rank": 12
+      "rank": 14
     },
     {
       "id": "N-259",
@@ -21845,7 +21845,7 @@
       "date": "2026-11-17",
       "title": "The Editor de Barrios lays streets only in the directions the standard cars are drawn in (their frames' screen angles at 30 deg, no shear), so a car always lines up with its street",
       "statusText": "the owner's rule 2026-11-17 (not an engine change: the assets are as they are, the editor adapts); Parque Chas' real streets are in real_*.js (snapped to the old K=0.16 headings); left for the end of the backlog (owner, 2026-11-23, R-1890)",
-      "rank": 10
+      "rank": 12
     },
     {
       "refs": [],
@@ -21880,7 +21880,7 @@
       "date": "2026-11-17",
       "title": "Entity hierarchies as a game engine has them: an entity with N children, children with children to any depth, parents with or without a body; each pose composed down the tree once a frame (parents before children)",
       "statusText": "approved by the owner 2026-11-17 for the backlog, not now: \"the best version of this feature\", tested and measured to the end (DX-PARENTBENCH). v1 (DX-PARENT) has one level: the parent needs a body, the child has none, so a child is never a parent; designed 2026-11-23 (owner left it to e8): the tree composed in physics after the step and before the pose is published (writeChildPoses), a depth-ordered walk with body-less parents; a child with a body uses DX-KINEMATIC; to WASM or the pool threads if DX-PARENTBENCH shows big trees costing the step",
-      "rank": 11
+      "rank": 13
     },
     {
       "refs": [],
@@ -27285,19 +27285,34 @@
         "R-2226",
         "R-2227",
         "R-2231",
-        "R-2232"
+        "R-2232",
+        "R-2233",
+        "R-2234",
+        "R-2235",
+        "R-2236",
+        "R-2237",
+        "R-2238",
+        "R-2239",
+        "R-2240",
+        "R-2243",
+        "R-2244",
+        "R-2245",
+        "R-2246",
+        "R-2247",
+        "R-2251",
+        "R-2252"
       ]
     },
     {
       "id": "DX-ATLASDEDUP",
       "title": "The bigAtlas packs identical pictures once: frames of several sheets (or images) with the same pixels share one rectangle",
-      "status": "open",
-      "statusText": "filed 2026-11-30 by the owner; plan ATLAS_DEDUP_PLAN.md, nothing built or measured",
+      "status": "kept",
+      "statusText": "kept 2026-12-06 (fffce8b5, R-2249): frames with the same picture share one rectangle; next step of DX-ONEPATH: the atlas pages as a texture array",
       "date": "2026-11-30",
       "area": "load",
       "kind": "feature",
-      "result": "",
-      "next": "Premise first: count identical frames (exact RGBA of the trimmed rectangle) in the demos' and weed-games' assets and the atlas area they take. Then in buildBigAtlas: hash the pixels the trim already reads, confirm hits byte by byte, pack the first of each group and give the rest its rectangle (every frame keeps its own json entry, ids and indices unchanged), no compose draw for an alias; no config key. Report atlas size before -> after, cold build time on Buenos Aires (4 386 frames), pixel-identical captures.",
+      "result": "Adobe atlases -63..-67 % texels, LPC sheet sets -10..-15 %, the crowd -3..-4 %; ids and saves unchanged; about 1 % of a cold build where nothing repeats (fffce8b5)",
+      "next": "Done. Later, each its own row if wanted (ATLAS_DEDUP_PLAN.md, Later): mirrored duplicates (a flip bit per frame), one texture-table slot per picture, the packer's time on the crowd (it moves with the layout: ?variety=38's content-sized bin 35 -> 55 s), and a sprite's pixels depending on the atlas's size (the base's atlas one row taller changes light3dCompare at 620 620 px).",
       "refs": [
         "ATLAS_DEDUP_PLAN.md#DX-ATLASDEDUP"
       ],
@@ -27307,7 +27322,9 @@
         "repeated sprites"
       ],
       "records": [
-        "R-2230"
+        "R-2230",
+        "R-2248",
+        "R-2249"
       ]
     },
     {
@@ -27373,6 +27390,244 @@
         "esm door"
       ],
       "records": []
+    },
+    {
+      "id": "E-593",
+      "title": "A lamp's shadow tile spends its texels on the circle round the lamp (twice its reach), wherever the camera looks: past about 820 floor px of reach at shadowResolution 1 the tile caps at 1024 texels a half and coarsens (reach 2 400: about 6 floor px a texel; 20 000: about 49), while much of the circle can be off screen",
+      "status": "open",
+      "kind": "gpu",
+      "area": "renderer",
+      "date": "2026-12-05",
+      "result": "",
+      "statusText": "Filed 2026-12-05 at the owner's request from weed-games/editor-de-barrios (the tree workshop: one lamp, a tree about 1 300 px tall, the lamp below the treetop, so the crown's shadow runs far across the floor; shadowRange 2 400 cut it, 20 000 drew it whole in blocks). Nothing built or measured. The sun's map is already laid out on the screen (sunShadowMap.js); the lamps' tiles (DX-LAMPPANO, sized by E-551 and N-196's lampShadowTile 'auto') are laid out round each lamp.",
+      "next": "Premise first: the share of each casting lamp's tile texels whose floor point is off screen (Predator by night, lampShadowStressScene, the light bench), and the floor px a texel at the default shadowResolution 0.5 and at 1. Then the options, each with pixel captures and the lamps' map pass in gpuPassBench as N-196 and E-551 did: (a) a lamp's tile covers only its reach's circle cut by the view, plus the casters that land in it, the tile's floor rect carried in the lamp's tile data; (b) cascades round the camera for a lamp whose reach is much wider than the view; (c) a tile side past 1024 (lampRectCode holds 1024 at most) for a scene with one or two casting lamps.",
+      "refs": [],
+      "aliases": [
+        "lamp shadows where the camera looks",
+        "view-fitted lamp map",
+        "lamp shadow cascades",
+        "long lamp shadows coarse"
+      ],
+      "records": []
+    },
+    {
+      "id": "DX-CUSTOMWORKER",
+      "title": "A game's own workers: a class that extends WEED.CustomWorker, declared by the scene (static customWorkers), run off the frame chain, with the same access as a logic worker",
+      "status": "open",
+      "statusText": "filed 2026-12-05 by the owner after a talk on the DX; plan CUSTOM_WORKERS_PLAN.md, nothing built; 2026-12-06: messages are WeatherWorker.send(data, workerIndex) with any data (structured-cloned, no names table, no sender), workerIndex optional; a simple demo scene; comes after DX-MESSAGES (the way back to entities and the scene); an API change, the owner's OK before merging",
+      "date": "2026-12-05",
+      "area": "workers",
+      "kind": "feature",
+      "result": "",
+      "next": "The owner answers the plan's open questions (facade or inheritance, the static's name, the engine's choice of copy: fewest unfinished messages or round robin, options beyond count/fixedFps/noLimitFPS, saves). Then CW-0 (survey of every list a worker kind touches, estimate) to CW-7: the host worker and CustomWorker with its static send, the declaration, a custom kind in every list (frame clock slots after spatial's, stats, the E-298 thread count), the per-worker pieces (send's MessagePorts and unfinished counters, the way back through DX-MESSAGES, spawn ring, Box2D commands, sync queries), life cycle, guide + demos/customWorkerScene (HeatWorker writes a SharedResource the dots read; SlowMathWorker x2 answers send requests) + worker-harness tests, the four suites and one Predator --early run as a guard.",
+      "refs": [
+        "CUSTOM_WORKERS_PLAN.md#DX-CUSTOMWORKER"
+      ],
+      "aliases": [
+        "custom workers",
+        "user workers",
+        "game workers",
+        "CustomWorker",
+        "weather worker"
+      ],
+      "records": [],
+      "rank": 9
+    },
+    {
+      "id": "DX-MESSAGES",
+      "title": "One way to message anything: the receiver's class is the address, Recipient.send(data) with any data everywhere (entities, scene, custom workers) and Entity.sendFast(numbers, i) through the entity ring; static messages and the six old calls go",
+      "status": "open",
+      "statusText": "filed 2026-12-06 with the owner's decisions; plan MESSAGES_PLAN.md, nothing built; every open question answered on 2026-12-06; the tween's onComplete leaves in DX-TWEENEND (before this, or inside MSG-5); a second agent's review folded in the same day; before DX-CUSTOMWORKER; an API change, the owner's OK before merging",
+      "date": "2026-12-06",
+      "area": "logic",
+      "kind": "feature",
+      "result": "",
+      "next": "MSG-0 (inventory: the plan's list) to MSG-7: the tools first in their own commit (messageRingMicrobench with a mixed-length case, messageStormScene with a probe that side B took the new path and a load key), sendFast's ring with records of any length (zeroed consumed space, a publish word never 0, Int32-safe positions on a power-of-two capacity, READ freed per record, parity with today's ring for up to four numbers), send to entities over ports in its own envelope, Scene.send shared by the real Scene and workerWeed's stand-in, onMessage(data) and the removals, DX-TWEENEND if still open, demos, guide with the three SharedResource recipes, NEXT_RELEASE old -> new table; runKernelVariants on the kernel, messageStormScene ABAB on logic (STEP_MS - WAIT_MS, baseline >= 6 ms, the session's A/A), Predator --early, the four suites.",
+      "refs": [
+        "MESSAGES_PLAN.md#DX-MESSAGES"
+      ],
+      "aliases": [
+        "messages",
+        "send",
+        "sendFast",
+        "sendTo",
+        "sendToEntity",
+        "emit",
+        "sendMessageToScene",
+        "static messages",
+        "onMessage"
+      ],
+      "records": [],
+      "rank": 8
+    },
+    {
+      "id": "DX-TWEENEND",
+      "title": "A tween's end as an entity hook: onTweenEnd(slot) with an instance, static onTweenEnd(i, slot) without, on the entity's logic worker when one of its tweens ends; Tween.to's onComplete option (a static messages name) goes",
+      "status": "open",
+      "statusText": "filed 2026-12-06 by the owner, standalone, with his API (`onTweenEnd(slot) { this.despawn(); }`, `static onTweenEnd(i, slot) { ... }`) after he called `{ onComplete: FADED }` a horrible API; nothing built. Do it before DX-MESSAGES or inside its MSG-5 (DX-MESSAGES removes static messages, the names onComplete needs). An API change whose shape he gave; his OK on the branch before merging",
+      "date": "2026-12-06",
+      "area": "core",
+      "kind": "feature",
+      "result": "",
+      "next": "The hook in entityHooks.js (gate null, presenceReadOnce, runs on the entity's logic worker the frame after the end, before the ticks; scripts/syncEntityHooks.mjs regenerates the types), resolved per type like onAnimationEnd (E-528 (every entity hook has a static form)): a type without it costs nothing. Called when a tween ends its last cycle (after delay, repeat, yoyo, Time.scale), not when Tween.cancel or a despawn frees it; once for an xy + paint pair, with the slot Tween.to returned; never for Tween.toZoom. The slot is already free when the hook runs: it says which tween ended, compared with the one the game kept. The worker that ends the tween may not run the entity: it pushes an engine record on the target's inbox (a reserved kind on today's message ring, kept by DX-MESSAGES' MSG-2), sent even when no type defines onMessage. Remove onComplete: Tween.to's option and withoutDone, the doneMsg column (a FLAG_REPORT_END bit in flags marks the slot that reports), Messages.sendId, its field in save/tweenRecord.js (a new layout; old saves unsupported), types/weed.d.ts TweenOptions. Migrate docs/guide (first-game/coinRushScene.js, FIRST_GAME.md, bible_of_weed_js.md's tween options, COMING_FROM.md) and demos/tests/firstGameGuide.test.js; NEXT_RELEASE.md and a DEVLOG entry. Tests with workerHarness: the hook runs once on the entity's worker, after a repeat/yoyo, not after a cancel or a despawn, once for a pair, static and instance forms. test:node, test:demos, test:bundle, test:node:bundle; no speed claim, so no sitting.",
+      "refs": [],
+      "aliases": [
+        "onTweenEnd",
+        "tween end",
+        "tween onComplete",
+        "onComplete"
+      ],
+      "records": []
+    },
+    {
+      "id": "N-484",
+      "kind": "bug",
+      "area": "core",
+      "status": "open",
+      "date": "2026-12-06",
+      "title": "The entity message inbox, the Box2D command ring and the spawn command ring count WRITE and READ in Int32 and index with `write % cap`: after 2^31 pushes in one scene the counter turns negative, and the ring throws (a negative index) or stalls (a slot's seq never equals read + 1)",
+      "aliases": [
+        "ring wrap",
+        "int32 wrap",
+        "ring counter overflow",
+        "write % cap"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-06 by a second agent reviewing DX-MESSAGES (MSG-2's variable-length ring), checked in the code, not reproduced. messageRing.js, box2dCommandRingImpl.js and spawnCommandRing.js claim with compareExchange(WRITE, write, write + 1): past 2^31 - 1 the stored value wraps to -2^31, `write % cap` goes negative and `write - read >= cap` stops seeing a full ring. The Box2D and spawn rings reset their counters only when a scene binds them; the message inbox never. How soon it arrives depends on the pushes per frame: 10 000 Box2D commands a frame at 60 fps get there in about an hour, a few hundred a frame in days. Not seen in any run so far.",
+      "next": "First the rate: read each ring's WRITE at the end of a Predator run and of the busiest physics scene, to say how long a session must last. Then, if it is within reach: `(write - read) | 0` for fullness, `pos & mask` on a power-of-two capacity (as DX-MESSAGES' MSG-2 does for its new ring), seq compared with `| 0`; a test that starts the counters near 2^31 and pushes past it. A fix off the hot path in shape, but the push is hot: the Box2D and spawn kernels confirm no change in speed."
+    },
+    {
+      "id": "N-485",
+      "kind": "bug",
+      "area": "render",
+      "status": "kept-hygiene",
+      "date": "2026-12-06",
+      "title": "On WebGL a still lit scene's floor shade flickered: about one frame in a hundred, the light pass read the sun's shadow map one texel over along some rows and columns (lpcCrowdScene ?lit=1's self-compare failed with the same 9 217 px); the texture unit's nearest filter chose among four texels whose shared corner the floor point lands on",
+      "aliases": [
+        "flaky capture",
+        "self-compare fails",
+        "nondeterministic light",
+        "sun map texel corner",
+        "9217 px",
+        "light flicker"
+      ],
+      "refs": [],
+      "records": [
+        "R-2241"
+      ],
+      "result": "Fixed 206afe25: a still lit scene draws one light every frame on WebGL (frameStabilityProbe 3 of 3 loads, 4 500 frames); WebGL's sun shade edges on the floor move one map texel toward WebGPU's (lpcCrowd lit WebGL vs WebGPU 220 682 -> 86 411 px)",
+      "statusText": "Seen 2026-12-06 by the DX-ONEPATH B3 agent: lpcCrowdScene ?lit=1's compareCaptures self-compare on WebGL (installed Chrome, GTX 1650) differed from itself in 2 of 6 loads at 6e2dad1e and 1 of 3 at 5502aa23, always the same 9 217 px, max delta 26, sun and lamp maps identical. Fixed the same day (206afe25): the GLSL light pass read the sun's map with textureLod at a point on a corner of four texels and the texture unit's rounding chose among them; it now floor()s the point and texelFetches, as the WGSL does. frameStabilityProbe (ff7aaab4): WebGL 3 of 3 loads steady over 4 500 frames.",
+      "next": ""
+    },
+    {
+      "id": "N-486",
+      "kind": "bug",
+      "area": "render",
+      "status": "kept-hygiene",
+      "date": "2026-12-06",
+      "title": "Lying .lpc characters cast standing shadows: a piece root's layers all stood on the clip's ground (the feet's row), so a death, a fall or a hurt's last frames cast a long card from the feet as if the body stood; the .lpc files now carry each frame's floor row (`groundY` on every entry of character-extended.json's frames) and the sun's and the lamps' maps did not read it",
+      "aliases": [
+        "groundY",
+        "lying shadow",
+        "death shadow",
+        "fall shadow",
+        "lpc floor row",
+        "piece seam"
+      ],
+      "refs": [],
+      "records": [
+        "R-2242"
+      ],
+      "result": "Fixed 6613258e: piece roots' sun and lamp shadows stand on each .lpc frame's groundY (lying bodies cast none; 0 px on scenes without it; WebGL sun map 0.617 -> 0.568 ms, WebGPU 0.333 -> 0.293 ms at 22 706 piece rows)",
+      "statusText": "Seen 2026-12-06 in lpcDeathScene (one rati.lpc character dying under lpcCrowd's lit=1 light): every death's lying frames cast a tall detached shadow from the feet, sun and lamp, WebGL and WebGPU. The owner's .lpc files (rati and the 84 crowd files) now carry groundY on every frame. Fixed the same day: the clip table carries each step's floor row and the sun's and lamps' maps stand grounded layers on it (record has the pictures, captures and GPU numbers). ?cast=heightMap drawing the same shadow is N-487, not this.",
+      "next": ""
+    },
+    {
+      "id": "N-487",
+      "kind": "feature",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-06",
+      "title": "Piece roots (.lpc and Adobe characters) take nothing from their own ShadowCaster way: `cast: 'heightMap'` casts the same card shadow as the default (the columns program has no piece placement, piece rows are left out of the keyed column rows and the statics copy marks their slot as none), and the caster-way reads skip a row with ANIM_PIECE by design (a piece casts its sheet's way, as the CPU's expanded rows did), so a per-entity code, frame or radius does not reach them either",
+      "aliases": [
+        "heightMap piece",
+        "cast heightMap lpc",
+        "piece caster way",
+        "shadow caster ignored"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Found 2026-12-06 by the N-486 agent while checking why lpcDeathScene ?cast=heightMap drew the same shadow as the default: a piece root's caster rows are always cards (PIECE_SUN_GLSL, lampPieceGlsl); CASTER_WAY_GLSL/WGSL skip a row with ANIM_PIECE (a piece casts its sheet's way), compactKeyedColumnRows drops piece rows and instancedSpriteBatch._mirrorKeyedStatics sets a piece root's column slot to 0. Not a plain bug: a heightMap cast for pieces was never built (each layer would need its own column placement). Open with the owner: what heightMap means for a character made of layers, and which per-entity ShadowCaster setters should reach piece roots.",
+      "next": "Proposed to the owner 2026-12-06: piece roots honour opacity and baseRadius; `cast: 'heightMap'` on a piece root becomes a load error until pieces carry height maps; awaiting his answer."
+    },
+    {
+      "id": "N-488",
+      "kind": "bug",
+      "area": "render",
+      "status": "kept",
+      "date": "2026-12-06",
+      "title": "A sprite's pixels depended on the bigAtlas's size: the atlas's sides were its packing's bounding box (any number), and the mip levels the GPU makes of a side that is not a multiple of 2^levels map a normalized UV to texels whose footprints drift with the side, so one empty row more moved light3dCompare ?still=1 by 630 619 px (max 60) and adobePieceCapture ?lit=1 by 72 150 px (max 64)",
+      "aliases": [
+        "atlas size pixels",
+        "atlas mip drift",
+        "atlas padding",
+        "mipAlignedSide",
+        "ATLAS_MIP_ALIGN"
+      ],
+      "refs": [],
+      "records": [
+        "R-2250"
+      ],
+      "result": "Fixed b44df5d9: the atlas's sides are padded to multiples of 64 (one-row control on light3dCompare ?still=1 630 619 px max 60 -> 64-row control 38 419 px max 4; adobePieceCapture ?lit=1 72 150 px max 64 -> 11 141 px max 30); pictures moved once against the base",
+      "statusText": "Found 2026-12-06 while preparing the bigAtlas's pages (DX-ONEPATH step 5): a control that only made the atlas one empty row taller changed most of a mipmapped scene. With ?mipmaps=0 the same control moved light3dCompare 4 547 px, so the mip chain was the cause; reading the atlas's whole texels at a frame's place (instead of UV x size) changed nothing. Fixed by padding the atlas's sides to multiples of 64 (atlasBuild.js mipAlignedSide).",
+      "next": ""
+    },
+    {
+      "id": "N-489",
+      "kind": "bug",
+      "area": "render",
+      "status": "kept-hygiene",
+      "date": "2026-12-06",
+      "title": "Lying .lpc characters cast no shadow at all: N-486 (lying .lpc characters cast standing shadows) left out every grounded layer reaching under two cell rows above its frame's floor row, so a body on the floor cast nothing, sun or lamp; it should cast a short shadow that hugs it, and the falling body's card should shrink into that without a pop",
+      "aliases": [
+        "slab shadow",
+        "lying slab",
+        "groundY slab",
+        "falling shadow",
+        "mid-fall shadow"
+      ],
+      "refs": [],
+      "records": [
+        "R-2253",
+        "R-2255"
+      ],
+      "result": "v1 e0e07e59 and f2705ee5: a lying grounded layer casts a slab of its footprint (PIECE_GROUND_SLAB_ROWS, 6 cell rows times the root's y scale), blended into N-486's card up to twice that. v2 after the owner's look at the mid-fall frames (the card shadow pointed the wrong way, a smear under a tilted body): 3dd0e013 and 44740fe2. Every point of a grounded layer casts from over the floor (below its row where it is drawn, above it the row straight under it) along the sun's or the lamp's ray by its height, the slab's at least; only the layer's width about its own middle keeps facing the light, in the share it still stands (x squared, x = top / slab - 1), times its turn's cosine; the slab thins by the same share so an upright base touches the floor. Lying: v1's slab exactly; upright on its row: the standing card; no step jumps (a 10x40 body swept 0 to 90 degrees in 0.01-degree steps moves no corner more than 0.013 px a step; N-486's cut jumped 20.6 px at 76 degrees). lpcDeathScene, v1 against v2 (installed Chrome, GTX 1650): standing and lying shots 0 px, WebGL and WebGPU, sun and lamp, sun at 135, 90 and 180 degrees; mid-fall shots 0.9 to 28 k px. See the v2 record for the crowd and adobePieceCapture compares.",
+      "statusText": "Seen by the owner 2026-12-06 on N-486's pictures (lpcDeathScene, fall_backward down, fall_forward right, hurt down): \"las que quedaron (abajo) no tienen sombra cuando está tirado en el piso\". The cause is N-486's early out: in PIECE_SUN_GLSL/WGSL and lampPieceGlsl/Wgsl a grounded layer whose top is under weedPieceLow (two cell rows times the root's y scale) was sent off screen, and the lamps' tile test dropped it too. A lying body reaches about one to two rows above its floor row, so all of it went. Correctness, no speed claim: the suites and before/after captures decide (no timing sitting). Followed up the same day (v2): the owner, on v1's film-ff-right.mp4, saw the frame where the body is tilted in the air cast its shadow straight under it, leaning down-right, while the standing one went down-left: N-486's card, which v1 blended into from one slab up, puts a tilted layer's whole screen x extent across the sun about its centre with low heights.",
+      "next": "Open with the owner (2026-12-06 evening): the standing vs falling shadow convention. A standing card turns to face the sun on the side to the right of someone at the sun, so its silhouette is mirrored when the sun is behind the character; v2's mid-fall model blends from that turned width to the physical floor positions, and the owner saw the second fall frame look flipped. Options put to him: turn toward the sun but never mirrored (recommended), all physical with no turn (thin shadows with a side sun), or today's convention. Also open: whole-frame LPC sheets (no floor row) still cast the standing card on a lying frame; the lamps' ceiling half keeps N-486's card for a grounded part above the lamp; on WebGL (ANGLE, D3D11) adobePieceCapture ?lit=1 moved one sun-map texel's alpha by 9 (no picture px), a compile difference of the standing branch."
+    },
+    {
+      "id": "N-490",
+      "kind": "bug",
+      "area": "core",
+      "status": "kept-hygiene",
+      "date": "2026-12-06",
+      "title": "setSprite(sheet, animation, frameIndex) and setSprite('<sheet>_<animation>_<k>') could not show a frame of an animation longer than one frame: they looked the frame up as a one-frame animation of its own name (oneFrameAnimationName), which a whole-frame sheet packed on load (Predator's civil1..7 and poli) does not have, so the call logged \"Sprite ... not found in bigAtlas\" and the sprite kept what it showed",
+      "aliases": [
+        "setSprite frame",
+        "sprite still",
+        "SPRITE_STILL",
+        "frozen frame"
+      ],
+      "refs": [],
+      "records": [
+        "R-2254"
+      ],
+      "result": "Fixed 1983b733: a frame of a longer animation is stored as that animation with its clock frozen on frame k (isAnimated SPRITE_STILL 2, animationRate 0, animationStart k), which the emit, the GPU record and getAnimationFrame read as frame k; k = -1 counts from the end, a frame the animation does not have is refused naming its frame count; a speed leaves it on its frame, setSpritesheet, setAnimation and a DirectionalSprite's turn play the animation again; getSpritesheetName, getAnimationName and getAnimationFrame (a58d4e1f) give the three back; no save format change. On screen (GTX 1650, WebGL and WebGPU): setSprite('civil1', 'hurt', -1) shows hurt's last frame where walk_down stayed. 1f37889c: the dead SpriteRenderer.animationFrame column removed (the golden save 17 462 -> 17 302 bytes).",
+      "statusText": "Found 2026-12-06 while writing animationFrameEmit.test.js for getAnimationFrame (a58d4e1f). On screen before the fix, at 8afded68 (GTX 1650, WebGL and WebGPU): an entity frozen on walk_down, then setSprite('civil1', 'hurt', -1), still showed walk_down; 'civil1_hurt_5', ('civil1', 'hurt', 2) and ('civil1', 'walk_down', 0) all kept walking. Also setSprite('civil1_walk_down'), the animation by its atlas name, kept isAnimated 0, so the emit showed a stale entityFrameIndex instead of frame 0. Correctness, off the hot path: the suites and on-screen captures decide (no timing sitting).",
+      "next": "Open with the owner (2026-12-06): SpriteRenderer.isAnimated's new documented value 2 (SPRITE_STILL)."
     }
   ],
   "records": [
@@ -47962,6 +48217,297 @@
       "title": "Step 3's sitting: neutral on Predator (both GPUs) and the stress scenes; R-2227's logic rise not reproduced (bisect of 3e05314e)",
       "verdict": "kept",
       "text": "End-of-step-3 sitting, 2026-12-05 18:41-18:55 (times from the result files). Runner: runPredatorAbab `--pool --full-rev`,\nheaded. Base a5911fc8 (all of step 2), hyp ada85699 (step 3 so far: COMPLETE, both keys, pre-render's old packs, the\nkernels, Pixi's split upload, the pose kind, the split program). Numbers are medians of STEP_MS − WAIT_MS,\nbase -> hyp, with each pair's delta in brackets. With 2 pairs this gives a direction only, not the 3 % protocol.\n\nPredator, the regression guard, from the restore save: NEUTRAL on both GPUs.\n- GTX 1650 (installed Chrome): pre-render 2.79 -> 2.36 (-28.0, -1.0), Pixi 1.61 -> 1.18 (-38.4, -13.5), logic 0.92 -> 0.87,\n  spatial 3.49 -> 3.24, physics 2.02 -> 1.69. The runner called it FAIL (load), for one load key only: GPU_SHADOW_LIGHTS\n  rose 9 % (cv 12 / 9 %). The hyp side drew more shadow lights and was still faster.\n- Radeon (Playwright's Chromium), 2 pairs: pre-render 1.88 -> 2.16 (+8.5, +21.8). Physics rose too (+3.6, +29.5),\n  though none of its code changed. Rerun with 4 pairs: pre-render 1.84 -> 1.88 (+16.8, -9.2, -0.9, +4.0), Pixi\n  1.11 -> 1.01 (+14.4, -8.7, -8.9, -12.0), logic 0.84 -> 0.90. In the first pair every worker read worse. Noise.\n\nStress scenes, GTX 1650, load keys equal on both sides: NEUTRAL.\n- customLayerStressScene `sprites=20000&rt=1`: pre-render 7.46 -> 7.11 (-1.6, -7.4), Pixi 1.87 -> 1.85, logic\n  2.32 -> 1.97.\n- lpcCrowdScene `characters=20000&zoom=0.05&lit=1`: Pixi 2.88 -> 3.05 (+10.4, +2.1), under the 3 ms floor. Step 2's\n  sitting read a5911fc8 itself at 2.60 there, so this is within the scene's spread from one sitting to the next.\n  Pre-render 2.75 -> 2.81, logic 0.43 -> 0.43.\n- glowStressScene `glowMode=add`: Pixi 1.35 -> 1.37, pre-render 1.06 -> 1.03.\n\nR-2227's logic suspect, 1 pair each. Base: f06b2ac5 (3e05314e's first parent) with 3e05314e's customLayerStressScene.js\ncommitted onto it, because the scene did not exist there yet (a temporary local commit, 68f01fde). Hyp: 3e05314e.\n- customLayerStress: logic 1.73 -> 1.76 (+1.8).\n- lpcCrowd: logic 0.52 -> 0.52 (-1.6).\n\nThe merge that grew the regions does not move logic. The rise R-2227 read (2.04 -> 2.48 and 0.48 -> 0.74) does not\ncome back: in customLayerStress, logic read 1.73 to 2.48 ms across these sittings. Closed as the scene's spread from\none sitting to the next. The same pair has the merge's own render readings: Pixi 2.71 -> 1.71 (-37 %) and pre-render\n6.46 -> 7.32 (+13 %), as the layers' keys moved work from Pixi into pre-render's emit. Step 2 as a whole was already\n-7 % for pre-render there (R-2227).\n\nHousekeeping: two stale holder markers (pid 2192, from a runner that died on 2026-12-02 at 12:31) blocked the pool\nworktrees; that pid now belonged to an unrelated console. Both markers were deleted.\n\nVerdict: kept. Step 3 costs nothing on any worker in Predator, on either GPU, or in the stress scenes it touches."
+    },
+    {
+      "id": "R-2233",
+      "date": "2026-12-05",
+      "time": "20:50",
+      "timeFrom": "recorded",
+      "title": "Item 4: a shadow caster's own way (kinds, orient, opacity, base, own frame) goes by key; no full rows or CPU roots, the back-off gone",
+      "verdict": "kept",
+      "text": "DX-ONEPATH item 4: a shadow caster's own way goes by key. Before, one caster asking for anything (`_casterKindsOn`: a sun or lamp kind, `orient: 'fixed'`, an opacity under 1, a base radius; `_shadowFramesOn`: N-188's frame of its own) sent every caster's sun rows full (22 floats instead of 7, JS passes over them for the codes and frames) and, with piece characters in the scene, expanded the roots on the CPU; `_pieceCastMissed` backed off from that.\n\nHow: the keyed caster scan (gpuPack.c, pack_casters_keyed_scan and its _xy form) works out each caster's record from ShadowCaster's columns (DirectionalSprite's and the sheet table for a fixed card's axis): DX-CASTER's code, its own frame (texture + 1, scale and anchor as f16, mirrored with the sprite), the corrected base (f16). It holds them by entity and lists the ones that moved after the frame Pixi last took (the keyed header's WAYS_DRAWN, the scan's number in the GPU queue buffer; a full list carries to the next frame). Pixi keeps them in a table by key (a texture on WebGL, a storage buffer on WebGPU, casterWays.js) that the keyed sun and lamp programs read before the frame table; piece roots ignore them, as the CPU-expanded pieces did. The scan works out records only while the kinds and frames scan (every 30 frames, as main's) finds a caster asking for its own way, or while records Pixi holds still have to go back to the default (CW_DEFAULTS); main's keyed rows carried none and its full rows every one. Full rows are left only for Pixi's maps not drawing keyed rows (LIVE 0) and casters without a key; the back-off is gone (a root frame whose rows went full keeps the last shadows and says so once). No API change; the guide's and the types' notes that a frame of its own sends full rows are gone.\n\nCost (gpuPackCastersKeyedMicrobench, Node, 22 829 caster rows of 42 633 entities, Predator crowd 1.5's shape, median of 121 frames, 3 runs): the scan 0.100-0.108 ms; with records on a still frame 0.255-0.270 ms. Neither the column pointers in locals, a set bit by entity (no held record read for a default caster) nor the records in their own loop moved it: about 13 loads of entity columns a row. So a scene whose casters ask for nothing (Predator) runs the plain scan; one where any asks pays about 7 ns a caster, where main packed and uploaded full rows.\n\nPictures (compareCaptures --vs main, installed Chrome on the GTX 1650, sun and lamp maps read back): 0 differing pixels and 0 texels on WebGL and WebGPU in dxCaptureScene (default, propShadow=ground&animated=1, propWalls=1), flippedTreesSunScene hour=9 with and without lamps=6, lpcCrowdScene lit=1, and flippedTreesSunScene ?ways=1 (a new knob: per column the default, a frame of its own mirrored, orient fixed, opacity 0.45, base radius 30, no sun / no lamps' shadow), which differs from the scene without it by 134 808 px.\n\nFilms (filmScene --vs main --jumps, 8 s): flippedTreesSunScene, a day in 20 s with lamps (R-2223's mirrored trees), 0 / 0 one-frame jumps on WebGL and WebGPU; ?ways=1&waysEvery=1 the same jump frames on both sides (the steps); Predator light3d=1, 4 / 0 (WebGL) and 0 / 3 (WebGPU), its battle's flashes.\n\nChecks: test:node 3988/3988, test:demos 156/156, ASan gpuPack (a new group of 56 cases: every column a block of its own, update lists of exactly their room, the defaults pass), a new casterWays.test.js (records against computeCasterCodes and the full rows' frames and bases, the list's rule, the counts, pre-render's gate).\n\nCommits: 6ffd7864 (the scene knob and the microbench case), b0e94598 (the change).\n\nFound on the way: the sun map's read-back size at flippedTreesSunScene hour=11&zoom=0.55 on WebGPU differs between runs (736x440 against 816x488) on main and this tree alike, without the ways knob too: compareCaptures then says \"not comparable\" though the canvas differs by 0 px. Rerun it, or pin the size, before reading that capture. gpuPackCastersKeyedMicrobench's check failed on main too (the scan writes the frame float, pack_casters_keyed leaves 0): it now leaves that float out.\n\nVerdict: kept. Why: caster values no longer send the scene's sun rows full or expand roots on the CPU, the pictures are the same, and a scene that asks for none pays nothing."
+    },
+    {
+      "id": "R-2234",
+      "date": "2026-12-05",
+      "time": "21:57",
+      "timeFrom": "recorded",
+      "title": "Step 3, part 2: the pose-stream form, its kernels and Pixi's plain sprite upload go; engine.wasm -31.8 KB",
+      "verdict": "kept",
+      "text": "DX-ONEPATH step 3, part 2: the pose-stream form and Pixi's plain sprite upload go. Three commits on\ndx/onepath-sprites. None of it was reachable: Pixi's init always drew keyed frames by queue row, every real scene's\nentity batch is keyed in both pack modes, its custom sprite layers and its added glows are keyed followers, and the\ncasters' batch commits rows.\n\n- The pose-stream form (7ea5fa7a): GPU_FLAG_KEYED_ROWS, the batch's posesByRow and indexed programs (the by-row ones\n  renamed `_rowShader`, `_markRowShader`, `_rowGeometries`); pre-render always packs keyed by row; PIXI_KEYED_FORM is\n  `{ ROWS: 1 }`. src 281 lines added, 418 removed.\n- Its kernels (765c3f79): gpuPack.c lost pack_sprites_keyed, _gbuf, _gbuf_statics and their _all forms, sprite_pose\n  and the pose/byRow switches; opaque_keyed_slots always reads row words; gpuPackClient.js lost packKeyedRowsWasm and\n  packKeyedAllWasm. engine.wasm 456 718 -> 424 957 bytes (-31.8 KB), gpuPack.wasm 120 275 -> 88 514. 459 lines added,\n  745 removed (src and wasm 169 / 345). ASan gpuPack --quick: every group passes; buildWasm --check identical.\n- The plain upload (0035a17a): InstancedSpriteBatch.upload() packs keyed frames alone (the plain pack into\n  `_sharedRows` and the field gone; an upload to a plain batch throws, a plain batch commits rows); pixiWorker's\n  unkeyed glow branch (`_commitPackedBatch` of pre-render's 15-float glow rows) gone; the glow batch and a custom\n  sprite layer's batch are keyed followers only (an engine bug throws where they cannot be); the layers' screen-space\n  upload for render targets gone; glowLayer's bounds read keyed rows only; Pixi's glow rows laid out only with keyed\n  frames. src 72 lines added, 100 removed; tests 101 / 75. No wasm change. packInstancedRowsWasm and pack_sprites*\n  stay: pre-render packs its caster rows with them.\n\nLeft: pre-render's unlisted glow pack (`_writePackedGlow`'s 15-float branch, reached only by a frame whose glows its\nsplit does not list, which no scene makes) has no reader now; it goes with the GPU queue's glow region (a list of\nqueue rows, not 15-float rows) in a pre-render cleanup.\n\nPictures against main (compareCaptures --vs main, installed Chrome, GTX 1650), 0 of 921 600 pixels on WebGL and\nWebGPU for the pose-stream form and again for the plain upload: glowStressScene drift=0, customLayerStressScene move=0,\ndxCaptureScene deco=1; for the pose-stream form also lpcCrowdScene lit=1 and flippedTreesSunScene hour=15 with\n--sun-map and lamps=6 --lamp-map (0 texels of either map). Predator light3d moves, so its check is keyedFramesProbe:\nevery sample keyed and drawn by row on both backends, no errors (after 0035a17a: 4 samples a backend, 12 908 to\n32 569 instances).\n\nSuites after 0035a17a: test:node 3 984 / 0, test:demos 156 / 0.\n\nThere was no sitting: no hot loop changed, only code no scene ran (and, with the kernels, 31.8 KB of engine.wasm).",
+      "commits": [
+        "7ea5fa7a",
+        "765c3f79",
+        "0035a17a"
+      ]
+    },
+    {
+      "id": "R-2235",
+      "date": "2026-12-05",
+      "time": "22:52",
+      "timeFrom": "recorded",
+      "title": "Part 2's tail: the CPU piece expansion goes (emit, casters, presort, asset directory); no scene reached it, engine.wasm -7.2 KB",
+      "verdict": "kept",
+      "text": "DX-ONEPATH part 2's tail: the CPU piece expansion goes. Five commits on dx/onepath-sprites.\n\nPremise (a probe, not kept): a counter wrapped around PreRenderWorker.emitSpriteQueue in the running worker, from\nbefore its first emit, on Playwright's Chromium (Radeon), twelve runs: lpcCrowdScene (default, `?lit=1` on WebGL and\nWebGPU), adobePieceCaptureScene (plain and `?lit=1`), painterAdobeStressScene, customLayerStressScene `?lpc=40` (and\n`&rt=1`), adobeAnimateScene (WebGL, WebGPU), mamushkaDigScene, platformerGameScene. 4 802 frames, 654 466 roots: every\none went as one GPU row; 0 expanded on the CPU, 0 held back, 0 frames with CPU piece casters. The kernel's own CPU\ncases are load errors since step 1d (sceneLoadLimits.js), every real scene lays out keyed frames with every custom\nlayer keyed, and Pixi says its clips and keyed casters before pre-render's first emit.\n\n- Tool (9b7ff93d): preRenderEmitAdobeMicrobench `--roots gpu`, the roots as the GPU path emits them.\n- The emit (0db999b3): adobe_root writes the root's one row or none (held back while GPU pieces are off, or with no\n  pieces column); the layer loop, piece_casters, the PIECES_HELD slot, the overflow result and its warning, the JS\n  reference's `_emitAdobePieces` and the CPU path's tests go. Pre-render's gate (`_pieceRootsGate`) is Pixi's word\n  (PIECES and LIVE), the FORM test gone; it also runs on a frame whose entities queue is empty (custom layers' roots),\n  which never set it. preRenderEmit.wasm 54 615 -> 48 248 bytes, engine.wasm 424 957 -> 418 590.\n  preRenderEmitAdobeMicrobench `--roots gpu` (10 000 rows, Node, 8 interleaved pairs against 9b7ff93d): 2 573 ->\n  2 739 ops/s median (+6.5 %), 8 of 8 pairs, checksum 3592352316 on both.\n- The casters (814c5e89): gpuPack.c pack_piece_casters, pre-render's packPieceCastersWasm and `_gpuSunPieceRows`,\n  lampMap's expandPieceStampRows branch, the full rows' sun and lamp map programs without spriteShadowRowPieces\n  (ROW_PIECE_GLSL / WGSL), CAST_CODE_PIECE, PIECE_ROW_FIRST and PIECE_ROW_COUNT, pieceCasters.test.js, the ASan group.\n  gpuPack.wasm 88 514 -> 87 426 bytes, engine.wasm -> 417 502.\n- The presort (b1b902d9): E-138's collector sort ran only after an emit that wrote twice its rows; gone with\n  F_PRESORTED, EMIT_PRESORTED and the emitPresortKeys/emitPresortOrder regions (8 bytes a queue row). Kernels against\n  814c5e89, 8 pairs, same checksums: the roots' emit 2 740 -> 2 752 ops/s (+0.4 %), preRenderEmitWasmMicrobench\n  2 184 -> 2 212 (+1.3 %): flat.\n- The directory (40b352c5): an AdobeAsset record keeps what adobe_root reads (kind, the clips' frame counts and rates,\n  the .lpc timing rows and LUT, the first global piece clip, the clips' most layers): 176 -> 48 bytes, the directory\n  45 056 -> 12 288 bytes, the .lpc fixture character's tables 603 248 -> 38 600. planAsset keeps its checks (a\n  malformed asset is still not drawn, and said): the clips' most layers and Pixi's clip table read those arrays.\n\nTotals: engine.wasm 424 957 -> 417 576 bytes; src and wasm 172 lines added, 766 removed; tests 146 / 1 036.\n\nPictures against main (compareCaptures --vs main, installed Chrome, GTX 1650), 0 of 921 600 pixels on WebGL and\nWebGPU: lpcCrowdScene `?lit=1`, adobePieceCaptureScene `?lit=1`, dxCaptureScene `?deco=1`, flippedTreesSunScene\n`?hour=15` (sun's map 0 texels) and `?hour=15&lamps=6` (lamps' map 0 texels). Predator `?light3d=1` keyedFramesProbe:\nevery sample keyed and drawn by row on both backends, no errors. ASan preRenderEmit (full) and gpuPack (--quick) pass;\nbuildWasm --check identical. Suites after 40b352c5: test:node 3 973 / 0, test:demos 156 / 0.\n\nNo sitting: no scene ran the deleted code, and the one kernel every piece scene runs (the roots' emit) was benched.\n\nLeft: the pose stash's root frames (the collect writes the poses into the stash on a frame with a root, E-98d; a root\nis one row now, so the queue's own columns would do); a scene without keyed frames would draw no piece character (none\nexists: keyedSpritesEnabled). Next: 4b with the full caster rows, then step 5.",
+      "commits": [
+        "9b7ff93d",
+        "0db999b3",
+        "814c5e89",
+        "b1b902d9",
+        "40b352c5"
+      ]
+    },
+    {
+      "id": "R-2236",
+      "date": "2026-12-06",
+      "time": "00:59",
+      "timeFrom": "recorded",
+      "title": "4b: the full caster rows go; the keyed sun and lamp kernels give every frame but a deferred sheet's (scan -8 %)",
+      "verdict": "kept",
+      "text": "DX-ONEPATH 4b: the full caster rows go. Eight commits on dx/onepath-sprites after the premise (6de94bfb).\n\nPremise (a probe, not kept; ONE_PATH_REVIEW.md, 4b): sixteen runs on the installed Chrome (GTX 1650), Predator\n`?light3d=1`, lpcCrowd `?lit=1`, flippedTreesSunScene `?hour=15` (`&lamps=6`, `&ways=1`), dxCaptureScene `?deco=1`,\nadobePieceCapture `?lit=1` on WebGL and WebGPU, two with a resize: 0 LIVE-0 frames and 0 full caster frames in 7 053\nframes with casters; Pixi drew 0 frames from full rows. Keyed rows left to the JS: the sun 0 of 8 658 092 (Predator\nWebGL) and 0 of 8 426 497 (WebGPU); the lamps 331 of 3 524 526 and 301 of 3 465 772, every one a ray within the margin\nof a sector's border. Predator's direction tables take 8 504 of the pool's 65 536 words.\n\n- The LIVE-0 wait (3f86b388): `_packGpuSun` sends no caster rows while Pixi's keyed header's LIVE is 0 (the lamps'\n  lights are still gathered), not the full rows.\n- The full rows (af672938): pre-render's full sun path, `_applyShadowTextures`, the full sun and lamp frame passes\n  (applySunFramesFor and its forms, finishFullSunFrames, applyLampFramesInto, applyListedLampFramesFor,\n  dropOwnStampsInto), computeCasterCodes (now casterWays.test.js's reference), `_emitSkippedStatics`, the GPU_ROW_*\n  floats. A keyed scan that declines (a caster without a key, which the emit cannot make; a column outside the\n  render-queue memory) keeps last frame's shadows and says so once as an engine bug.\n- gpuPack's full packs (ed8eab16): pack_sprites, pack_casters, their scatter and framed (E-394) forms and the general\n  path; lamp_frames takes keyed rows only. engine.wasm 417 576 -> 408 614 bytes; gpuPackWasmMicrobench and\n  gpuPackScatter.test.js go with them.\n- The scatter's inverse region (a23642c3): 4 bytes a queue row of render-queue memory.\n- The keyed cases into the kernels (tool 37ace14e, ASan headers b11f0cd2, fdlibmAtan2.h 8697aa7c, 5fe02f35): a sheet on\n  a contact (uniform: frameOf with N-297's turn code; uneven: the direction nearest the drawn one turned by the sun), a\n  table that is not uniform or a caster with no direction drawn (sunFrameDirection: the aim's or the facing's angle on\n  the sheet's own floor), a lamp table without the border geometry and a lamp's ray within the margin (lampFrameFor's\n  turn), ported operation for operation (fdlibm's atan2, V8's round and %). The cold rows are listed in the loops and\n  given after them: a first version that called them from inside the loops cost the uniform rows 3 to 4 %. engine.wasm\n  408 614 -> 417 368 bytes. Kernels, 4+4 ABAB against 37ace14e from a worktree (Node 22, AC power, no other sitting,\n  checksums identical): sunFramesMicrobench `--path scan` 32.8 -> 30.2 ms (-8 %, 4 of 4 pairs), lampFramesMicrobench\n  `--path wasm` 18.0 -> 18.0 ms (tie, 2 of 4).\n\nTotals: engine.wasm 417 576 -> 417 368 bytes (the gpuPack fixture 87 426 -> 88 678); src and wasm 786 lines added,\n1 245 removed (126 of the added moved from visibilitySweep.c into fdlibmAtan2.h); tests 787 / 1 805. Suites green at\neach commit (node 3 956 / 3 956, test:demos 156 / 156); ASan gpuPack --quick between commits; the full run at the end: 11 groups, 560 cases, every one passed.\n\nPictures against main (compareCaptures --vs main, installed Chrome, GTX 1650), 0 of 921 600 pixels on WebGL and\nWebGPU, with 0 texels of the sun's map and the lamps' map: flippedTreesSunScene `?hour=15`, `?hour=15&lamps=6`,\n`?hour=9&lamps=6&ways=1`; dxCaptureScene `?deco=1`; lpcCrowd `?lit=1`; adobePieceCapture `?lit=1`. Predator `?light3d=1`\nkeyedFramesProbe keyed by row on both backends, 0 frames held, no errors. The trees changing ways (`?hour=11&zoom=0.55&ways=1&waysEvery=1&lamps=6`) filmed against main\non both backends: no jump frames on either side.\n\nNo scene sitting: the removals are dead code (0 full frames), and the cases moved into the kernels took 0 sun rows and\n0.01 % of the lamp rows in the scenes.\n\nHeld (a question for the owner): a sheet whose frames do not fit the pool's 65 536 words, whose fixed front is no\ndirection, or with more than 255 directions (KEYED_SUN_DEFER) still leaves its casters to the JS, so sunFrameFor and\nlampFrameFor stay in src, not only as test oracles. No scene has one. Left: Pixi's full-row branches (the sun map's and\nthe lamps' map's full programs, reached now only on a frame with no caster rows), the GPU queue sized for 22-float\nrows, pack_casters_keyed with no src caller.",
+      "commits": [
+        "3f86b388",
+        "af672938",
+        "ed8eab16",
+        "a23642c3",
+        "37ace14e",
+        "b11f0cd2",
+        "8697aa7c",
+        "5fe02f35"
+      ]
+    },
+    {
+      "id": "R-2237",
+      "date": "2026-12-06",
+      "time": "02:12",
+      "timeFrom": "recorded",
+      "title": "4b's leftovers gone (dead code, pictures unchanged) and one sheet id per .lpc kept; frame ids past 16 bits planned, not started",
+      "verdict": "kept",
+      "text": "DX-ONEPATH 4b's leftovers and step 5's first id (branch `dx/onepath-sprites`, 2026-12-06).\n\n**4b's leftovers, done (dead code; no sitting).** a63ec8fb: the sun's and the lamps' maps lose their full-row programs (a\nframe with no caster rows needs only uniforms, the columns' grid and the volumes). 72d9586b: the maps' caster rows in a\nclass of their own (`KeyedCasterRows`): a caster slot 88 → 44 bytes on the CPU, 176 → 88 in its two GPU buffers\n(Predator about 4.5 MB and 9 MB less); InstancedSpriteBatch loses `shadowCast` and its programs. 624b1807: the GPU queue's\nsun and stamp regions sized for keyed rows: Predator's queue buffer 33 607 368 → 28 396 228 bytes (10.4 MB less for the\ntwo). cfb5d8d2: `pack_casters_keyed` and its client go. f8c52ff4: the stamp kernel's `ROW_FULL` goes, its benches stamp\nkeyed rows checked against the JS reference; keyed path, 4+4 alternating kernel processes, same checksums: stampWasm\n3 089 → 3 191 ops/s (+3.3 %, inside A's spread), lampWasm -0.6 %, lampWasmPerEntity -0.4 %: a tie. engine.wasm\n417 368 → 413 915 bytes. Pictures against main, installed Chrome (GTX 1650), WebGL and WebGPU: flippedTreesSun\n`?hour=15`, `&lamps=6`, `?hour=9&lamps=6&ways=1`, dxCapture `?deco=1`, lpcCrowd `?lit=1`, adobePieceCapture `?lit=1`:\n0 pixels and 0 map texels apart; Predator `?light3d=1` keyed, drawn by row, no errors on both. src+wasm +427 -817 lines,\ntests +250 -267.\n\n**Step 5's premise** (ONE_PATH_REVIEW.md, \"Step 5's ids: the premise\"): an `.lpc` of the 81 fixtures brings 1 428 to\n2 498 one-frame bigAtlas animations, 1 695.5 on average: as many frame ids and 7.62 sheet ids (its proxy and 6.62\nchunks). Sheet ids run out from 34 kinds (errors; the characters still draw), the 16-bit frame id at 39 (64 023 frames\nat 38, 65 635 at 39).\n\n**One sheet id per `.lpc`, kept** (61b329e9): no chunk sheet lists a piece asset's animations (drawn by global frame id;\nparticles by animation index); setSprite and the save's names find a chunk through `bigAtlasSpriteKey`. lpcCrowd\n`?variety=38&baked=1`: 0 console errors and warnings on both backends (102 \"Too many spritesheets\" lines before; 289 ids\nasked for at 38 kinds, 39 plus the scene's own now). 255 ids hold about 250 kinds. setSprite on a piece's name past\nbigAtlas's first 256 animations now errors (approved: one sheet id per `.lpc`).\n\n**Not done: frame ids past 16 bits.** The sweep (in the premise) lists every site: the queue's `textureId` column and its\nthree C readers, `pieceTextureId`, the piece-layer word (repacked: 20 bits of texture), the caster ways record's word 1,\nthe keyed codes, the last-texture columns, `ShadowCaster.textureId`, and two limits past 16 bits (N-297's turn code in\nthe sun frame float's 7 fraction bits, exact under 2^17; the texture table's flag texels, 196 608 ids). Left for a\nsession of its own with the plan in ONE_PATH_REVIEW.md.\n\nVerdict: kept. Why: dead code gone with no picture changed and the keyed kernels where they were, and the chunk sheets no\nlonger spend sheet ids on pieces nothing reads through them.",
+      "commits": [
+        "a63ec8fb",
+        "72d9586b",
+        "624b1807",
+        "cfb5d8d2",
+        "f8c52ff4",
+        "61b329e9"
+      ]
+    },
+    {
+      "id": "R-2238",
+      "date": "2026-12-06",
+      "time": "04:30",
+      "timeFrom": "recorded",
+      "title": "frame ids past 16 bits (B3): the atlas is the wall; ROW_ANY gone; emit tables sized for pieces",
+      "verdict": "kept",
+      "text": "DX-ONEPATH, frame ids past 16 bits (B3) and the stamp's ROW_ANY path (branch `dx/onepath-sprites`, 2026-12-06).\n\n**Two bugs first.** 5ff9a5ef: `ShadowCaster.setSprite({ frame })` stored the bigAtlas animation's index where the\ncaster record sends a global frame id, so any animation past the first cast another frame's shadow (real, fixed: the\nanimation's first global frame id + 1). f1fc23e7: the frame-count load error counted bigAtlas's chunk sheets' frames\ntwice and named `bigAtlas@1` (real, in the message only, fixed).\n\n**B3, the plan's six steps, each its own commit, pictures unchanged against main.** 6301486a: the render queue's\ntexture column and the last-texture caches to u32 (emit, collect, keyed packs, opaque, caster scan). 49078a31: a piece\ncharacter's animations after every other one in the atlas, so the components' u16 animation columns (particles,\ndecorations, bullets, meshes, LiquidFun) stay 16 bits, with a load check at 65 534 animations that are not pieces.\nd62831e3: the piece-layer word, texture id in 20 bits. 843e0c21: the caster ways record, own frame id + 1 in 20 bits,\nthe radius's f16 split around it. be3ae286: keyed caster rows carry the frame as a u32 word (id + 1 in 24 bits, N-297's\nturn code in 6, the piece cast code and the mirror in their own bits; a uint32 attribute), chosen over an 8th float\n(+14 % row bandwidth). 13555eb0: `ATLAS_FRAME_IDS_MAX` 2^20 - 1, the texture table's rows past 2048 (96 frames a row\nup to 8192 rows: every frame's flags up to 786 432 frames). 1debb8a6 (decision 2): the stamp kernel takes keyed rows\nonly, its generic path and the table's three layout slots gone.\n\n**Kernels (ABAB 4+4 against the base, same checksums).** Step 1: emit 9.00 -> 9.00 ms, keyed emit 10.33 -> 10.49,\ncollect 46.17 -> 46.15, keyed pack 0.104 -> 0.099, opaque 8.66 -> 8.62, caster scan 0.098 -> 0.101 ms: ties. Step 3:\nscan with records 0.314 -> 0.259 ms (2 of 4, a tie). Step 4: caster scan 0.100 -> 0.102 ms, sun frames 29.5 -> 30.7 ms\n(50 calls), lamp frames 18.0 -> 18.5 ms (50 calls): about 20 us a frame on pre-render's 6 ms, no sitting. ROW_ANY:\nstamp 6.48 -> 6.21 ms (-4.2 %, 3 of 4), without maxShadowsPerEntity 8.73 -> 8.64 ms (3 of 4). engine.wasm 413 915 ->\n407 404 B.\n\n**Verification.** Node suite green at each commit (3 962 / 3 962 at the end), test:demos 156 / 156, buildWasm --check identical, ASan\nquick between commits and full at the end: every group passed. Captures against main on the installed Chrome (GTX\n1650), WebGL and WebGPU, canvas and the sun's or lamps' map: flippedTreesSun `?hour=15`, `?hour=15&lamps=6`,\n`?hour=9&lamps=6&ways=1`, dxCapture `?deco=1`, lpcCrowd `?lit=1`, adobePieceCapture `?lit=1`: 0 pixels and 0 texels\ndiffer on all 12. Predator `?light3d=1` keyed frames probe: 0 errors, no frame held, no zero-scale statics, both\nbackends. A flake older than B3: lpcCrowd `?lit=1` WebGL against itself differs by the same 9 217 px (max delta 26,\nmaps identical) in 2 of 6 runs at 6e2dad1e and 1 of 3 at the end; main 4 of 4 clean (too few to clear it).\n\n**The big cast.** lpcCrowd `?variety=81` does not fit an 8192 atlas (the packer leaves a piece out at 81 and at 78: a\ncharacter takes about 0.75 M px with padding, MaxRects fills about 80 %); `?variety=70&baked=1` (8190², 118 583 global\nframe ids, 70 kinds, 71 sheet ids, 341 MiB of atlas with mips, PNG 48 MB, JSON 50 MB) loads with 0 console errors and\nwarnings on WebGL and WebGPU, first draw 10.1 s and 11.6 s after loadScene (v38: 5.4 and 5.3 s, 0 errors). It found a\nwall the plan had missed: pre-render's emit tables (frame counts, first frames, frame sizes) held 65 536 entries; 76385cbb\nsizes them for the scene's piece characters on top of 65 536 (a scene without pieces keeps its memory). Bake tools:\n7d164309 (a failed bake exited 0 silently), e15c1620 (the page posts the atlas instead of returning it). Left: 65 536\nframes of what is not a piece in the emit tables, the u16 animation columns (65 534 non-piece animations), the texture\ntable's flags to 786 432 frames, ANIM_CLIP_MAX 32 767.\n\n**Next:** a Predator sitting (this branch against main, both GPUs), then the owner's decisions 1 and 2 of 2026-12-06,\nthen DX-ATLASDEDUP, then the atlas pages as a texture array.\n\n**Verdict: kept.** The atlas is the only wall for kinds of sprite now.",
+      "commits": [
+        "5ff9a5ef",
+        "f1fc23e7",
+        "dc460a06",
+        "6301486a",
+        "49078a31",
+        "d62831e3",
+        "843e0c21",
+        "be3ae286",
+        "13555eb0",
+        "1debb8a6",
+        "7d164309",
+        "e15c1620",
+        "76385cbb"
+      ]
+    },
+    {
+      "id": "R-2239",
+      "date": "2026-12-06",
+      "time": "04:46",
+      "timeFrom": "recorded",
+      "title": "Branch against main, Predator on both GPUs: runner NEUTRAL; Pixi -5.6 % GTX / -9.5 % Radeon; logic +7.7 % on the GTX only (4/4), open",
+      "verdict": "mixed",
+      "text": "**Mixed.** The owner asked whether Predator is better, the same or worse on dx/onepath-sprites than on main. Sitting of\n2026-12-06, 04:35-04:41 (times from the result files). Runner: runPredatorAbab `--vs fb49c206 --hyp-rev 5502aa23 --pool\n--pairs 4`, `--src`, headed, default query, the restore save (predator-1c34f7377983, the same one as R-2232). Base fb49c206\nis main (steps 0-3 merged). Hyp 5502aa23 is the branch: about 60 commits, step 4 onwards up to B3. Both GPUs, WebGL. The\nGTX 1650 ran in the installed Chrome, the Radeon iGPU in Playwright's Chromium (`--channel chromium`). The machine was\nquiet: on AC power, no other bench running, the owner's Chrome open but idle, and the whole machine at about 0.4 % CPU\njust before the sitting.\nNumbers are medians of STEP_MS − WAIT_MS, base -> branch, then the paired median and each pair's delta. Every worker is\nbelow the 6 ms floor, so the runner judged none of them. No A/A was run, so there is no detection limit; R-2224 measured\nthis machine's Predator noise at about ±8 % a pair on pre-render.\n\nGTX 1650 (installed Chrome), WebGL. The runner's verdict: NEUTRAL.\n- Pixi 1.045 -> 0.967 ms, -5.6 % (-4.1, -7.1, +1.3, -12.0), better in 3 of 4 pairs.\n- pre-render 1.739 -> 1.755, -1.1 % (-9.0, -2.1, +4.5, -0.1): a tie.\n- physics 1.216 -> 1.146, -6.0 % (-9.1, -4.5, -1.5, -7.5), better in 4 of 4.\n- spatial 2.287 -> 2.257, -1.3 %: a tie.\n- logic 0.671 -> 0.717, **+7.7 % (+8.7, +8.0, +5.6, +7.3), worse in 4 of 4, cv 2 %**. Both logic workers rose in every\n  pair (logic1 +2 to +6 %). That is +46 µs a frame.\n- particle 0.343 -> 0.359, +4.9 % (+3.6, +11.9, +6.2, -5.6), worse in 3 of 4.\n- Against the median of the other workers in each pair, logic reads +4 to +15 % in every pair.\n\nRadeon iGPU (Playwright's Chromium), WebGL. The runner's verdict: NEUTRAL.\n- Pixi 1.137 -> 1.029, -9.5 % (-20.2, -17.9, -1.2, +0.5), better in 3 of 4 (split: two large pairs, two flat).\n- pre-render 1.868 -> 1.776, -5.6 % (-9.3, +5.4, -1.8, -9.5), better in 3 of 4.\n- physics 1.146 -> 1.155, +1.8 % (worse in 4 of 4, all under +9 %).\n- logic 0.739 -> 0.744, -0.2 %; spatial -0.3 %; particle -0.1 %.\n\nLoad keys were within 5 % on both GPUs: BODY_COUNT, GPU_CASTERS, VISIBLE_ENTITIES and RENDER_QUEUE_SIZE moved at most\n0.1 %, GPU_SHADOW_LIGHTS +1.3 % (GTX) and +0.6 % (Radeon). Presented and drawn frames: 60 fps on both sides. No page\nerror, retry or minimized window.\n\nReading: Predator is the same as on main, with Pixi a little cheaper on both GPUs and pre-render cheaper on the Radeon.\nThe one reading against the branch is logic on the GTX: +7.7 % in 4 of 4 pairs. The same code on the Radeon reads -0.2 %.\nNone of the branch's diff runs in logic every frame: it changes render, emit, memory layout and load-time atlas code.\nR-2227 saw the same kind of logic rise and closed it as noise; R-2232 could not reproduce it.\nOpen: an A/A on the GTX would tell whether this is side bias or noise. Nothing was bisected."
+    },
+    {
+      "id": "R-2240",
+      "date": "2026-12-06",
+      "time": "04:53",
+      "timeFrom": "recorded",
+      "title": "A/A on the GTX 1650: R-2239's logic +7.7 % is inside the A/A limit (9.2 %), Predator a tie on both GPUs",
+      "verdict": "tie",
+      "text": "R-2239's open reading (logic +7.7 % on the GTX 1650, 4 of 4 pairs) checked with an A/A on the same machine, right after:\n`runPredatorAbab.mjs --name onepath-aa-gtx --vs 5502aa23 --hyp-rev 5502aa23 --pool --pairs 4` (installed Chrome, GTX 1650,\nWebGL, the restore save of R-2239), then `--name onepath-vs-main-gtx … --aa onepath-aa-gtx --decide-only`.\n\nA/A, identical code on both sides: logic's paired deltas -6.1, -8.4, +8.1, -0.7 % (spread 7.3 %), so its detection limit for\n4 pairs is 2.5 x 7.3 / 2 = 9.2 %. The other kinds' A/A medians: spatial 2.464 -> 2.525, physics 1.125 -> 1.273 (+13 %),\nparticle 0.382 -> 0.375, pre-render 1.865 -> 1.971. Every kind stays under the 6 ms floor.\n\nVerdict: logic's +7.7 % against main is inside the A/A limit, so neither a regression nor a keep; R-2239 reads neutral on\nboth GPUs. Noted, not chased (about 46 us a frame): if it shows again, the suspects are the logic-side code the branch\ntouched, `SpriteRenderer.setSprite`'s chunk lookup through `SpriteSheetRegistry.bigAtlasSpriteKey` (61b329e9) and\n`ShadowCaster.setSprite({ frame })`'s frame id (5ff9a5ef); both go or change with the u16 sprite ids (the owner's decision 2)."
+    },
+    {
+      "id": "R-2241",
+      "date": "2026-12-06",
+      "time": "06:03",
+      "timeFrom": "recorded",
+      "title": "Fixed: the GLSL light pass reads the sun's map texel by texel (floor + texelFetch, as the WGSL); WebGL 3 of 3 loads steady over 4 500 frames (before: 1 % of frames odd on main)",
+      "verdict": "kept-hygiene",
+      "text": "The bug: on WebGL (installed Chrome, GTX 1650, ANGLE D3D11) a still lit scene now and then drew a different light for\none frame, always the same different light: lpcCrowdScene ?lit=1's compareCaptures self-compare failed in some loads\nwith the same 9 217 px, max delta 26, soft blobs on the grass along rows and columns.\n\nHow it was found: the light pass's target (lighting.lightingRT) and the canvas read back after every present of one load.\nThe odd frames' every input of the pass was bit-identical (uniforms, the lights' texture, the tiles, the sun's and the\nlamps' maps, the G-buffer); drawing the pass again gave the normal light. The light is drawn at resolution 0.25 and the\nsun's map at shadowResolution 0.5 (plus margins: 960 x 552), so a floor point's place in the map is exactly a corner of\nfour texels. sunTap's textureLod (nearest) left the texel to the texture unit's rounding, and on this GPU about one frame\nin a hundred took the other texel along some rows and columns (more often with the GPU busy behind the pass). WGSL's\nsunVisibility, floor() of its own float and textureLoad, never flickered.\n\nThe rate before (frame probes, WebGL, lpcCrowdScene ?lit=1): main 31 of 3 000 frames odd (1.0 %), 5 of 6 loads; the\nbranch 0.2-0.7 % (14 of 2 000, 8 of 3 600, 17 of 4 500). frameStabilityProbe (ff7aaab4) on the branch before the fix:\n2 of 3 loads steady, the third 8 odd frames of 1 500. WebGPU: 0 of 4 500.\n\nThe fix (206afe25): sunTap takes a texel (clamped to the map) and texelFetches it; sunVisibility floor()s the point into\nthe map and reads the neighbours whole texels away, as the WGSL does. tests/node/shadowSamples.test.js reads the GLSL's\nsun taps as integer offsets (fails on the old textureLod form).\n\nAfter, frameStabilityProbe, 3 loads x 1 500 frames: WebGL 3 of 3 steady (one light, one canvas state in 4 500 frames),\nWebGPU 3 of 3 steady. compareCaptures self-compare, 10 runs each: WebGL 10 of 10 and WebGPU 10 of 10 pass (0 px), though\nthe same loop also passed 10 of 10 before the fix and on main this session: it catches the flicker only now and then.\n\nAgainst main (compareCaptures --vs main --sun-map --lamp-map, installed Chrome, GTX 1650): flippedTreesSunScene hour=15,\nhour=15&lamps=6, hour=9&lamps=6&ways=1 and dxCaptureScene deco=1 0 px on WebGL and WebGPU; every WebGPU capture 0 px.\nWebGL lpcCrowdScene lit=1 156 225 px (max delta 47) and adobePieceCaptureScene lit=1 51 138 px (max 42), shadow maps\n0 texels: the edges of the sun's shade on the floor, where the point lands on a corner, take WebGPU's texel, one map texel\n(2 px) over. WebGL against WebGPU on one tree: lpcCrowd 220 682 px on main, 86 411 after; adobePiece 93 352 -> 56 399.\nPredator ?light3d=1 keyedFramesProbe: no errors on either backend. test:node 3 962 of 3 962, test:demos 156 of 156.\n\nNo speed sitting: a GPU shader change (five texelFetch in place of five nearest textureLod), no JS path.\n\nVerdict: kept-hygiene. A still scene draws the same light every frame on WebGL, read the way WebGPU reads it.",
+      "commits": [
+        "ff7aaab4",
+        "206afe25"
+      ]
+    },
+    {
+      "id": "R-2242",
+      "date": "2026-12-06",
+      "time": "07:10",
+      "timeFrom": "recorded",
+      "title": "Lying .lpc characters' shadows stand on each frame's groundY: fixed, captures 0 px where no groundY, no GPU cost seen",
+      "verdict": "kept-hygiene",
+      "text": "N-486 (lying .lpc characters cast standing shadows), fixed on dx/onepath-sprites.\n\nWhat: the .lpc files' per-frame `groundY` (the floor's row in the 64x64 cell) is read (animationClips.js lpcPieceAsset ->\nframeGroundY; adobeAnimRegistry serializes it) and packed into the clip table: each step's count word keeps its frame's\nground code in its high 16 bits (pieceClipTable.js pieceStepGroundCodes: 0 = none, else 0x8000 + round((groundY - clip\nground y) * 16); a frame whose row is the clip's ground gets 0). The piece read masks the count and, in the cast forms\nonly, reads the code from the same texel by the same clock. In the sun's map (PIECE_SUN_GLSL/WGSL) and the lamps'\n(lampPieceGlsl/Wgsl) a grounded layer stands on that row: heights from the row, the part below it cut off (corners moved\nalong the column, or the row past 45 degrees; the colour sampled at the moved corner), a layer under two cell rows above\nit left out (a wide part about a row above the floor cast a long thin card: fall_forward_*_4, fall_backward_up/down_4,\nblast_land_down_1/3 stand 1-1.34 rows), and the shadow's foot under the layer's centre on the row (a raised leg cast from\nthe root's foot, detached). Only death, fall, hurt and blast_land clips get codes in rati and the crowd files.\n\nPictures (D:/tmp/films/groundY, base 377def6a top, this tree below): fall_backward down, fall_forward right and hurt, sun\nalone and lamp alone, WebGL and WebGPU (lamp sheets with a third row, |before - after| amplified): standing frames 0 px,\nthe lying frames' long shadows gone. Films film-fb-down.mp4 and film-ff-right.mp4 (left before, right after).\n\nCaptures against 377def6a (compareCaptures --sun-map --lamp-map, installed Chrome, GTX 1650, WebGL / WebGPU): 0 px\ncanvas, sun and lamp maps on flippedTreesSun ?hour=15, ?hour=15&lamps=6, ?hour=9&lamps=6&ways=1, dxCapture ?deco=1,\nadobePieceCapture ?lit=1. lpcCrowd ?lit=1: 135 288 / 136 945 px, sun map 17 774 texels, the lying characters' shadows\ngone (and the standing neighbours they fell on); ?lit=1&variety=7: 168 854 / 143 605 px, the same plus noise (that\nscene differs from itself by 39 803 px on WebGL in a self-compare). Predator ?light3d=1 keyedFramesProbe: no errors.\n\nGPU (lpcCrowd ?lit=1&characters=4000&zoom=0.5, 22 706 piece rows a frame; ABAB 4 pairs a backend, glFrameRecorder\n--gpu-draws and webgpuFrameRecorder pass timestamps, installed Chrome, GTX 1650; the owner's Chrome was open; GPU clocks\n435-1380 MHz between runs): WebGL sun map 0.617 -> 0.568 ms, lamp map 0.089 -> 0.083, frame 3.53 -> 3.26 ms, every pass\n2 of 4 pairs; WebGPU (8 runs a side) sun map 0.333 -> 0.293 ms, lamp map 0.03-0.10 -> 0.02 ms (lying layers left out),\nunshaded-mask pass 0.164 -> 0.257 ms (7 of 8 tree runs above base's median) though its program differs from base by one\nAND (generated WGSL diffed): a pass-time shift not explained, suspects the pass timestamps' attribution next to the\ncheaper lamp pass; not chased (WebGL's same pass 0.231 -> 0.223 ms).\n\nVerdict kept-hygiene: a correctness fix; the shadow maps' piece work did not grow measurably.",
+      "commits": [
+        "6613258e",
+        "1732cc58"
+      ]
+    },
+    {
+      "id": "R-2243",
+      "date": "2026-12-06",
+      "time": "07:37",
+      "timeFrom": "recorded",
+      "title": "Premise of the keyed sun pool without a cap: no scene defers; sizing before physics would slow the start 40 %",
+      "verdict": "answered",
+      "text": "**Measured: the premise of the owner's decision 1 (the keyed sun pool without a cap).** Base bff3293e, branch\ndx/onepath-sprites.\n\nWhat the JS fallback costs today: nothing in any scene. sunPoolProbe.mjs (new tool) read pre-render's worker in 13\nscenes (Playwright's Chromium, Radeon): Predator `?light3d=1`, buenosAires, littleCity, carScene, sunStreet,\nheadlights, lightBench, directionalSpriteStress, light3dCompare, spriteMapsStress, flippedTreesSun `?hour=15`,\ndxCapture `?deco=1`, lpcCrowd `?variety=70&baked=1&lit=1`. 0 deferred sheets (KEYED_SUN_DEFER), 0 keyed sun rows and 0\nlamp rows left to the JS in every sample. The most a scene's direction tables take of the pool's 65 536 words:\nPredator 8 688 (9 tables), sunStreet 6 766, buenosAires 3 504, lightBench 3 070, headlights 1 230; lpcCrowd, littleCity,\ncarScene, directionalSpriteStress, flippedTrees and dxCapture have no direction tables (lpcCrowd and light3dCompare no\nsun frames' region either). So no scene runs the deferred path: the change removes code and a cap, and no frame of a\nscene moves; the kernels' benches check that the scan and the lamp kernel did not get slower.\n\nWhat sizing the pool at load would cost: the direction tables come from the atlas's JSON, and the render-queue memory is\nlaid in Box2D's block, whose size the physics worker takes at its creation (its memory has initial = maximum pages). Load\nwaterfall, Predator `?light3d=1&hour=22`, source, installed Chrome, 2 runs, medians after loadScene: physics made 9 ms\nwarm / 47 cold, its block 663 / 659, the atlas 828 / 1 630, init sent 875 / 1 681. The physics worker takes about 650\nms from its creation to its block; made after the atlas, its block would come at about 1 480 ms warm and 2 280 cold,\ninit sent about 650 ms (warm) and 600 ms (cold) later: a 40 % slower warm start. Not taken.\n\nInstead: the pool leaves the fixed layout. After the atlas, the page works out its words from the same tables\npre-render gets (directionTables and the texture metadata) and asks the physics worker for a second block of Box2D's\nmemory (a malloc, one message each way, the worker idle by then), whose byte goes to pre-render with the layout. A scene\nwhose render-queue memory is its own (no physics) is laid out with the pool, which it then sizes from the atlas before\nits memory is made (nothing waits on that memory)."
+    },
+    {
+      "id": "R-2244",
+      "date": "2026-12-06",
+      "time": "09:01",
+      "timeFrom": "recorded",
+      "title": "Decision 1: the keyed sun pool sized from the tables (no cap), one path for sun and lamp frames, u16 directions; pictures 0 px, load and kernels a tie",
+      "verdict": "kept",
+      "text": "**Decision 1 done: the keyed sun pool without a cap, one path for the sun's and lamps' frames, u16 directions.** Branch\ndx/onepath-sprites, base bff3293e. Commits: f93cad2f (the pool sized from the scene's direction tables, a second piece of\nBox2D's block after the atlas; tools 43e603f6), 2c2454cc (KEYED_SUN_DEFER and pre-render's JS frame passes go, now\ntests/helpers/castFrameOracle.mjs; tools f1cd4e02), 28247f36 (DirectionalSprite's direction column u16, NO_DIRECTION\n65535; a direction naming an animation past 255 is a load problem; tools 83cf4fc1), 4ba2e563 (lamp_frames without calls\nin its rows' loop). src + wasm + types +536 / -730 lines; engine.wasm 407 404 -> 406 973 B.\n\nKernels, ABAB 4+4 against bff3293e, same checksums: sun scan 30.04 -> 30.94 ms for 50 calls (+3.0 %, 1 of 4 faster;\ncommit by commit +0.5 / -4.4 / +0.7 %: the bench's spread), lamp frames 18.37 -> 18.76 ms (+2.1 %, 1 of 4), about 18 and\n8 us a frame on pre-render. 2c2454cc alone had cost lamp_frames 7.8 % (18.33 -> 19.77 ms, 4 of 4): calls inside the\nrows' loop, cold as they were; 4ba2e563 took them out (20.06 -> 18.55 ms, 4 of 4). No sitting: nothing near 3 % of a\nworker's frame.\n\nLoad, Predator `?light3d=1&hour=22`, installed Chrome, 4 runs a side interleaved, median first draw after loadScene: cold\n2 593 -> 2 581 ms, warm 1 699 -> 1 645 ms: a tie (the pool is placed about 25 ms after the atlas, inside the 51 ms both\nsides take from the atlas to the init message).\n\nPictures against bff3293e, installed Chrome (GTX 1650), WebGL and WebGPU, canvas + sun's map + lamps' map: flippedTreesSun\n`?hour=15`, `?hour=15&lamps=6`, `?hour=9&lamps=6&ways=1`, dxCapture `?deco=1`, adobePieceCapture `?lit=1`, lpcCrowd\n`?lit=1`, light3dCompare `?still=1`: 0 pixels and 0 texels on all 14. sunStreet not comparable (differs from itself by\n482 404-547 235 px; 3 231-46 046 paused with stopped cars). sunPoolProbe in the same 13 scenes as the premise (Radeon):\nthe pool holds exactly what the tables take in each (Predator 8 688, sunStreet 6 766, buenosAires 3 504, lightBench\n3 070, headlights 1 230, spriteMaps 96), 0 errors. Predator `?light3d=1` keyed frames probe: 0 errors, no frame held,\nboth backends; the warnings are the game's pools (particles, Flash), as on the base.\n\nWhy kept: one path and no cap, at the same pictures, the same load and kernel times within their spread."
+    },
+    {
+      "id": "R-2245",
+      "date": "2026-12-06",
+      "time": "09:14",
+      "timeFrom": "recorded",
+      "title": "Premise of decision 2 (first half): sprite sheet and animation ids to u16, the emit's sheet table per sheet; emit_rows is 18 % of pre-render, the lookup expected under 1 % of it",
+      "verdict": "note",
+      "text": "**Premise of the owner's decision 2, first half: SpriteRenderer's sheet and animation ids to u16, the emit's (sheet,\nstate) table per sheet.** Branch dx/onepath-sprites, base 7f6bf359.\n\nWhat it touches on the hot path: pre-render's emit kernel (emit_rows, persist_frame) reads `spritesheetId` and\n`animationState` for every sprite row and maps them to a global animation (preRenderEmit.c `global_anim`: one load,\n`proxy[sheet * 256 + anim]`). Its share: emit_rows 63.2 of pre-render's 353 busy ms/s in Predator's CPU trace (R-0963,\n18 %). The collect (collect_sprites, 39.5 ms/s) reads the sheet id as a nonzero test, the keyed caster scan and the lamp\nframes read it to index the sheet descriptors.\n\nWhat may cost: the u16 reads are the same instructions as the u8 ones (load16_u for load8_u), the columns twice as many\nbytes (17 600 entities: 35 KB more over two columns). The per-sheet lookup turns one load into three dependent ones (the\nsheet's base and count, then the map), in tables of a few hundred entries for Predator (8 sheets), L1-resident. Expected:\nunder 1 % of the emit kernel, under 0.2 % of pre-render's frame. Gain in speed: none. Gain in capacity: 65 535 sheets and\n65 535 animations a sheet (255 and 256 today), bigAtlas's chunk sheets gone (an `.lpc` piece set as a sprite through its\nown sheet), and the emit's texture tables sized from the atlas, so B3's hidden 65 536 non-piece frames goes.\n\nOrder: the emit kernel's microbench ABAB 4+4 against the base (same checksums); a Predator sitting on both GPUs only if\nthe kernel moves by more than about 1 %."
+    },
+    {
+      "id": "R-2246",
+      "date": "2026-12-06",
+      "time": "11:01",
+      "timeFrom": "recorded",
+      "title": "Decision 2, first half: u16 sprite sheet and animation ids, emit tables per sheet, no chunk sheets, saves format 10; pictures 0 px, kernels emit tie / sun -5 % / lamps -8 % (bytes), Predator no regression",
+      "verdict": "kept",
+      "text": "**Decision 2, first half, done: SpriteRenderer's spritesheetId and animationState u16, the emit's texture tables per\nsheet, no chunk sheets, saves format 10.** Branch dx/onepath-sprites, base 7f6bf359; commits 7655023c (kernel benches),\n6d0f2872 (emit tables per sheet), 4644b06a (sun frames' sheet table in the pool), 412313ca (columns u16, saves format 10),\nf6b64d81 (pieceSpriteScene tool), e417fc34 (no chunk sheets). Premise R-2245.\n\n**What changed.** The emit's (sheet, state) table of 256 × 256 is a span a sheet into a map of global animations, sized\nfrom the texture metadata with no cap (B3's hidden 65 536 non-piece frames go); laid in Box2D's block as a part of its\nown (`emitTextures`) once the atlas is in, or at the end of a memory of the engine's own. KEYED_SUN_SHEETS (256) goes:\nthe sheet descriptors start the keyed sun pool, one a sheet id up to the last table. Both columns and\nDirectionalSprite.animation are Uint16Array (65 535 sheets, 65 535 animations a sheet; SPRITE_STATE_NONE 65 535). bigAtlas's\nchunk sheets (bigAtlas@k, ED-74) go: setSprite stores bigAtlas and the animation's index for its first 65 535 animations,\na piece past them its character's own sheet. Saves: format 10, u16 sprite names, another format rejected naming it.\n\n**Pictures** against 7f6bf359, installed Chrome (GTX 1650), WebGL and WebGPU, canvas plus the sun's and the lamps'\nmaps (compareCaptures --sun-map --lamp-map): flippedTreesSun ?hour=15, ?hour=15&lamps=6, ?hour=9&lamps=6&ways=1, dxCapture\n?deco=1, adobePieceCapture ?lit=1, lpcCrowd ?lit=1, light3dCompare ?still=1: 0 pixels and 0 texels differ on all 14.\nlpcCrowd ?variety=70, 4 s walking (filmScene, GTX 1650, 239 frames a side; the base from a worktree with the crowd\nlinked): the same crowd, 1 jump frame on each side (33 / 32 px); D:/tmp/films/spriteids/lpcCrowd-v70-base-vs-after.mp4.\nPredator ?light3d=1 keyedFramesProbe: no errors on WebGL and WebGPU, keyed, 0 frames held.\n\n**The piece as a sprite** (pieceSpriteScene, installed Chrome, GTX 1650): rati's head by its atlas name is bigAtlas\nanimation 1426 (refused by the base: \"has no sheet id ... a piece\"), drawn now on WebGL and WebGPU, lit and unlit\n(D:/tmp/films/spriteids/head/rati-*); with ?variety=70 m35's head is animation 115 862, stored as sheet \"m35\" (id 70),\nstate 1751, drawn on WebGL lit and WebGPU unlit (head/v70-*).\n\n**Speed.** Kernels, kernelAb against 7f6bf359 (this tree's benches, same checksums on both sides):\n- emit (preRenderEmitWasm): 12 rounds, ratio 0.985 (9 of 12 lower, spread 0.92-1.06); A/A of 8 rounds 1.023 (0.97-1.10):\n  inside this machine's A/A. A1 alone had read 0.992 over 14 pairs.\n- sun scan (sunFrames --path scan): 0.948, 8 of 8 lower (0.91-0.97); commit by commit 0.986 (4644b06a) and 0.995\n  (412313ca), each inside its spread.\n- lamp frames (lampFrames --path wasm): 0.923, 8 of 8 lower (0.88-0.95). 4644b06a 0.978 (5 of 6); 412313ca 0.920 (6 of 6,\n  0.916-0.933). The two builds of lamp_frames differ by one shift, one constant and one tee: the cost is the bytes, the two\n  id columns doubled in a loop that reads eight columns at random entities (38 000 casters: about 380 -> 456 KB); with\n  3 000 casters it is 0.965 (4 of 6). Inherent to the u16 columns.\nIn Predator: emit_rows' 63 ms/s (R-0963) × 1.5 % is about 16 us a frame; decision 1's sun scan (18 us) and lamp frames\n(8 us) × their moves about 1 and 0.6 us: under 20 us of pre-render's 1.64-1.68 ms STEP_MS - WAIT_MS, about 1 %, inside\nthe sitting's noise. Predator sitting, runPredatorAbab --vs 7f6bf359 --hyp-rev e417fc34 --pool --pairs 4 --src,\nSTEP_MS - WAIT_MS: GTX 1650 (installed Chrome) preRender 1.681 -> 1.637 ms, renderer 1.176 -> 1.126, physics 1.802 ->\n1.837, spatial 2.871 -> 2.783, logic 0.905 -> 0.950; Radeon (Playwright Chromium) preRender 1.659 -> 1.684, renderer 1.250\n-> 1.075, physics 2.214 -> 1.789, spatial 3.034 -> 2.893, logic 1.022 -> 0.985. Every worker under the 6 ms floor (not\njudged), load keys within 1.2 %, no worker 3 % worse on both GPUs: no regression a sitting sees.\n\n**Verdict:** kept (the owner's decision; a hygiene and capacity change with no visible cost). Limits found and their fate:\nONE_PATH_REVIEW.md \"Decision 2, first half\".",
+      "commits": [
+        "7655023c",
+        "6d0f2872",
+        "4644b06a",
+        "412313ca",
+        "f6b64d81",
+        "e417fc34",
+        "152711f3"
+      ]
+    },
+    {
+      "id": "R-2247",
+      "date": "2026-12-06",
+      "time": "11:34",
+      "timeFrom": "recorded",
+      "title": "Decision 2, second half: hasSprite, getSpritesheetName, getAnimationName; demos and guide on them",
+      "verdict": "kept",
+      "text": "DX-ONEPATH decision 2, second half: a game reads which sprite an entity shows through methods, not the id columns\n(owner: no SAB access for this). `hasSprite()`, `getSpritesheetName()`, `getAnimationName()` on the entity, and the\nsame three on SpriteRenderer by index (52be8eca). Names as `setSprite` / `setSpritesheet` take them: bigAtlas's ids are\nnamed by a table built at the first lookup after a registration (first proxy listing the animation, else 'bigAtlas');\nfalse / null without a sprite. To make the round trip hold, `setSprite(sheet, animation)` of a one-frame animation stores\nthe animation itself (cffac0cc): an `.lpc` part was stored as its shared rectangle; pieceSpriteScene against 186643e5,\ninstalled Chrome (GTX 1650), unlit and lit, WebGL and WebGPU: 0 px and 0 texels differ.\n\nSpeed (spriteNameReadMicrobench, 4096 entities, ns an entity, same checksums): carScene's and littleCity's per-tick\n`e.spriteRenderer?.spritesheetId` 6.59 -> `e.hasSprite()` 3.91; Predator's `spritesheetId[i] === 0` 0.87 ->\n`SpriteRenderer.hasSprite(i)` 2.28 (inlined; once a state change); death decal's sheet name 3.28 -> 6.16 (once a death);\nanimation name by columns 11.26 -> 6.40. No allocation. Only the walkers' check runs every tick, and it got cheaper: no\nPredator sitting.\n\nPredator, carScene, littleCity moved to the methods; the guide (bible, SAVE_GAME.md) no longer names the columns.\nDemos headless: no console errors; Predator `?light3d=1` keyedFramesProbe WebGL and WebGPU: no errors.\n\nVerdict: kept, the API the owner asked for, cheaper where it runs every tick. Next: DX-ATLASDEDUP, then the atlas\npages as a texture array."
+    },
+    {
+      "id": "R-2248",
+      "date": "2026-12-06",
+      "time": "11:51",
+      "timeFrom": "recorded",
+      "title": "Premise count over every scene's atlas sources: Adobe sprite maps -64 % area, LPC sheet sets -10 %, the crowd -5 % area (-12 % frames), the rest about 0",
+      "verdict": "answered",
+      "text": "**Premise count, every scene's atlas sources: exact duplicates are where the frames repeat inside a sheet (Adobe sprite maps, LPC sheets) and across `.lpc` characters.** Counted in a headless Chromium page with buildBigAtlas's own helpers (loadSpritesheet, readImagePixels, getTrimBoundsInPixels, the scene's textures, sheets, Adobe and `.lpc` assets as Scene._startAssetLoads hands them to the pack): each frame's trimmed rectangle, its RGBA exactly (alpha-0 texels as 0), FNV hash then byte compare; area with the packer's padding ((w + 4)(h + 4)). \"With maps\": a frame with maps matches only one whose height, normal and relief texels under the same rectangle match too. No packer run.\n\n| scene | frames | padded area | duplicate frames | area saved | where |\n| --- | --- | --- | --- | --- | --- |\n| adobeAnimateScene (willian) | 1 521 | 7.79 M | 1 000 (65.7 %) | 64.5 % | inside willian's sprite map: 1 507 sprites on 511 rectangles |\n| adobePieceCapture `?lit=1` | 1 522 | 7.80 M | 1 000 | 64.3 % | the same |\n| Predator `?light3d=1` (and its bake) | 1 962 | 4.55 M | 259 (13.2 %) | 10.4 % | inside the LPC civilian sheets (civil1, civil2, poli, ...) |\n| sunStreetScene | 1 407 | 3.03 M | 178 (12.7 %) | 10.4 % | inside its LPC people sheets |\n| buenosAiresScene | 2 554 | 11.88 M | 6 | 0.11 % | grafitis, civil1 (1 009 frames carry maps: the same 6) |\n| light3dCompare | 186 | 0.74 M | 1 | 0.25 % | civil1 |\n| every other demo (19 scenes), flippedTreesSun, dxCapture `?deco=1` | | | 0 | 0 | |\n| lpcCrowd `?variety=1` (rati) | 1 386 | 0.76 M | 0 | 0 | |\n| lpcCrowd `?variety=7` | 11 199 | 6.00 M | 690 (6.2 %) | 2.97 % (with maps 2.95 %) | across characters |\n| lpcCrowd `?variety=38` | 62 495 | 33.30 M | 6 463 (10.3 %) | 4.39 % (with maps 3.65 %) | across characters |\n| lpcCrowd `?variety=70` | 115 290 | 61.33 M | 13 815 (12.0 %) | 4.94 % (with maps 3.86 %) | across characters |\n| lpcCrowd `?variety=81` | 133 742 | 71.26 M | 16 587 (12.4 %) | 5.11 % (with maps 3.90 %) | across characters |\n| weed-games/weedcraft2 (all its sheets and textures) | 1 372 | 3.63 M | 6 | 0.35 % | |\n| weed-games/thechaosmachine (runScene's sheets and textures) | 3 649 | 10.06 M | 40 | 0.68 % | inside its LPC people sheets |\n| weed-games/editor-de-barrios's vista (HOJAS_ESCENA) | 1 781 | 9.05 M | 10 | 0.14 % | grafitis |\n| weed-games/weed-lpc-local (m35.lpc, w40.lpc) | 3 234 | 1.74 M | 115 | 1.73 % | across the two |\n| weed-games/rio-bravo | 37 | 2.78 M | 0 | 0 | |\n\nThe crowd is the 84 `.lpc` files regenerated today (groundY); R-2230 counted the 81 of the day before (-4.65 % at 81).\nThe `.lpc` maps are not in the atlas today (Scene.prepareAdobeAnimateAssets hands the pack their colour alone): their\nframes compare by colour; the \"with maps\" column is what the rule gives once they are. In the atlas a sheet's maps are\nits `maps` (height, normal, relief images, read through the frame's sourceRect into the twin page, a window per frame):\na frame with maps matches only one whose maps' texels match. The Buenos Aires demo packs 2 563 frames now (its 4 386 of\n2026-11-10 were an older sheet set). The count's hash (FNV-1a a 32-bit word, the size beside it) collided twice in Buenos\nAires and 2-3 times in the crowds: the byte compare kept those pictures apart, as the build must.\n\nVerdict: the premise holds for Adobe characters (-64 % of their area), LPC sheet sets (-10 %) and the crowd (-5 % area,\n-12 % frames, which also cuts the MaxRects time: 76 of the 79 s of `?variety=38`'s cold build is the pack); the rest\npacks as before. Building it."
+    },
+    {
+      "id": "R-2249",
+      "date": "2026-12-06",
+      "time": "12:35",
+      "timeFrom": "recorded",
+      "title": "Built: identical pictures packed once; Adobe atlases -63 to -67 %, LPC sheet sets -10 to -15 %, the crowd -3 to -4 %, ids unchanged, about 1 % build cost where nothing repeats",
+      "verdict": "kept",
+      "text": "**Built: the bigAtlas packs each picture once.** buildBigAtlas hashes each frame's texels from the pixels the trim already reads, confirms frames of one sheet byte for byte there and then, and before packing groups the rest in declaration order (`atlasDedup.js` markSharedPictures: the same file's same rectangle without a compare, else a byte compare after one re-read of each source involved; a frame with maps only with one whose height, normal and relief texels match too). Each group's first frame is packed and drawn, the others take its rectangle and draw nothing. Every frame keeps its own json entry in the same order: ids, animation indices and saves unchanged. No config key; no bake format change.\n\nAtlas before -> after (one page everywhere; atlasBuildProbe: the atlas worker, atlasCache off):\n\n| scene | atlas | texels | frames on rectangles |\n| --- | --- | --- | --- |\n| adobeAnimate (willian) | 2520x4094 -> 1854x1854 | -66.7 % | 1530 on 530 |\n| adobePieceCapture ?lit=1 | 3034x3064 -> 1860x1860 | -62.8 % | 1531 on 531 |\n| Predator (its sources, as the bake) | 4094x1161 -> 2014x2014 | -14.7 % | 1953 on 1694 |\n| Predator ?light3d=1 | 2325x2325 -> 2206x2206 | -10.0 % | 1971 on 1712 |\n| sunStreet | 1907x1907 -> 1812x1812 | -9.7 % | 1416 on 1238 |\n| lpcCrowd ?variety=7 | 2548x2548 -> 2514x2514 | -2.7 % | 11208 on 10518 |\n| lpcCrowd ?variety=38 | 5939x5939 -> 5821x5821 | -3.9 % | 62504 on 56041 |\n| lpcCrowd ?variety=70 | 8190x8190 both | 43.2 -> 41.6 M packed | 115299 on 101484 |\n| Buenos Aires | 3658x4094 -> 3667x4094 | +0.2 % (layout) | 2563 on 2557 |\n| light3dCompare ?still=1 | 1018x1018 -> 1008x1017 | -1.1 % | 195 on 194 |\n| lightBench, lpcCrowd ?variety=1, every scene without a repeat | the same | 0 | golden: same json and texels |\n\nCold build, 'atlas built' median ms, ABAB against 2fb5d820 (Playwright's Chromium): lightBench (nothing repeats) 981.5 -> 1000 (8 pairs), lpcCrowd ?variety=1 (nothing repeats) 120.5 -> 125 (8), Buenos Aires 894 -> 913.5 (8), adobeAnimate 244 -> 230 (8), Predator 346.5 -> 362 (6), sunStreet 244 -> 256 (6), ?variety=7 2368.5 -> 2657.5 (4). The dedup's own work, timed inside the worker (3 runs each): hashing 1.1 ns a texel (lightBench 8.6 ms over 7.4 M texels, rati 1.8 ms, Buenos Aires 10.6 ms, ?variety=7 7.7 ms) plus the grouping (1 ms, 1 ms, 4.4 ms, 25 ms): about 1 % of a build where nothing repeats, 2.3 % for rati. A four-lane hash was slower in Node (1.2 against 0.9 ns). The rest of the differences is the packer: MaxRects' time moves with the layout. ?variety=38: first bin 40.6 -> 38.6 s, the content-sized bin 35.2 -> 54.9 s although it holds 10 % fewer rectangles (the build 78.4 -> 93.9 s, single runs); ?variety=70 182.2 -> 137.5 s; Predator's pack +13 ms, adobeAnimate's -13 ms.\n\nPictures: every frame shows the same texels (atlasBuildProbe --frame-texels against 2fb5d820: Buenos Aires 2563 frames, adobePieceCapture 1531, light3dCompare 195; 0 differ). compareCaptures against 2fb5d820, installed Chrome (GTX 1650), canvas, sun map and lamp map: flippedTreesSun ?hour=15, ?hour=15&lamps=6, ?hour=9&lamps=6&ways=1, dxCapture ?deco=1 and lpcCrowd ?lit=1, 0 px and 0 texels on WebGL and WebGPU (no repeated picture: the same atlas). adobePieceCapture ?lit=1 (WebGL 113 256 px, max 94; WebGPU 80 151) and light3dCompare ?still=1 (684 197 px, max 60; WebGPU 417 226), whose atlases change size, differ by sampling: both are identical to themselves, and the base with its atlas one row taller (nothing moved, nothing shared) differs the same way (adobePieceCapture 63 928 px max 58, WebGPU 53 242; light3dCompare 620 620 px max 61, WebGPU 382 772; a 4 px shift of every rectangle: 65 365 px max 2). So a sprite's pixels depend on the atlas's size today, whatever adds or removes a picture: a finding of its own, not chased.\n\nBakes and cache: the tracked bakes (Predator, littleCity) load and run as before (headless, no error); a crowd ?variety=7 bake made now (shared rectangles in its json) loads with ?baked=1 and draws the whole crowd; atlasDedup.test.js: an atlas with shared rectangles comes back from an atlas-cache hit the same (json, texels, decals). Tracked bakes not rebaked (format unchanged): Predator's would go 4094x1161 -> 2014x2014.\n\nNo page change, so no draw changes: no GPU or frame measure. Pictures in D:\\tmp\\films\\atlasdedup\\.\n\nVerdict: kept. Adobe characters' atlases shrink by two thirds, LPC sheet sets by a tenth, the crowd by 3-4 %; builds where nothing repeats pay about 1 %.",
+      "commits": [
+        "c76bb658",
+        "fffce8b5",
+        "b9585efd"
+      ]
+    },
+    {
+      "id": "R-2250",
+      "date": "2026-12-06",
+      "time": "13:14",
+      "timeFrom": "recorded",
+      "title": "bigAtlas sides padded to multiples of 64: a frame's pixels no longer depend on the atlas's size",
+      "verdict": "kept",
+      "text": "**Claim:** a sprite's pixels depended on the bigAtlas's size (its packing's bounding box): the GPU's mip levels of a side that is not a multiple of 2^levels drift against normalized UVs. Padding the atlas's sides to multiples of 64 (`atlasBuild.js` `mipAlignedSide`, `ATLAS_MIP_ALIGN`) makes the levels a frame reads independent of the size up to level 6.\n\n**How:** `compareCaptures.mjs --gbuf --sun-map --lamp-map`, GTX 1650 (installed Chrome), the same tree on both sides with the atlas taller on side B (a control: nothing moves in the atlas).\n\n**Before (control: one empty row more):** light3dCompare `?still=1` WebGL 630 619 px max 60, WebGPU 387 946 px max 60; adobePieceCapture `?lit=1` WebGL 72 150 px max 64, WebGPU 62 141 px max 64; unlit WebGL 94 087 px max 41, WebGPU 94 288 px max 41. With `?mipmaps=0` light3dCompare moved 4 547 px: the mip chain was the cause. Reading whole texels at a frame's place (twinCoord / texelFetch from the frame's corner) instead of UV x size changed nothing (0 px A/B): reverted, not committed.\n\n**After (control: 64 rows more, so the padded size changes too):** light3dCompare WebGL 38 419 px max 4, WebGPU 26 697 px max 3; adobePieceCapture lit WebGL 11 141 px max 30 (lamp map 324 texels, sun 7, G-buffer face 1), WebGPU 2 151 px max 30; unlit WebGL 4 307 px max 3, WebGPU 4 313 px max 3. What is left is linear filtering's rounding of a UV normalized by another size. The same tree with a side one row off a multiple of 64 brings the drift back (light3dCompare WebGL 620 342 px max 61, WebGPU 387 328 px max 60; adobe lit 69 393 / 60 884 px max 78).\n\n**Against the base (0fc3ce5e):** every scene's atlas grew to the next multiple of 64, so pictures moved once. GTX 1650 WebGL / WebGPU: flippedTreesSun `?hour=15` 4 644 / 2 544 px (sun map 217 / 4 texels: cells on a texel's edge in the trees' shadows), `?hour=15&lamps=6` 4 557 / 2 539 px, `?hour=9&lamps=6&ways=1` 3 184 / 2 437 px; dxCapture `?deco=1` 1 492 / 1 389 px max 2; adobePieceCapture `?lit=1` 47 478 / 27 077 px (lamp and sun column cells, floor tile seams); lpcCrowd `?lit=1` 75 334 / 29 546 px; light3dCompare `?still=1` 624 476 / 387 888 px (a minified scene: every mip level changed once, 52 780 px past 8 levels). Diff pictures under `D:\\tmp\\films\\atlaspages\\step0\\vs-base\\`.\n\n**Cost:** each side grows by under 64 texels (a 2014-square atlas becomes 2048). Baked atlases keep their old size until rebaked. Suites green (node, demos).\n\n**Verdict:** kept as a fix (`b44df5d9`): from now on a frame's pixels do not move when the atlas changes size by whole multiples of 64, which the pages work needs to keep pictures at 0 px.",
+      "commits": [
+        "b44df5d9"
+      ]
+    },
+    {
+      "id": "R-2251",
+      "date": "2026-12-06",
+      "time": "14:15",
+      "timeFrom": "recorded",
+      "title": "Step 5's base: the bigAtlas as a one-layer texture array costs nothing past noise (GPU ABAB, both GPUs and backends)",
+      "verdict": "kept",
+      "text": "**Premise (step 5, the bigAtlas's pages as one texture array):** an atlas past the GPU's largest texture (lpcCrowd `?variety=70` packs about 8 190 px a side; more characters do not fit at all) must go on several pages, and one bind and one draw stay only if the pages are one texture array, a layer a page. Before building the pages, the cost of the array itself: every atlas reader moves from a 2D texture to a one-layer array (GLSL `sampler2DArray`, WGSL `texture_2d_array`) and reads its frame's layer (the page kept over the trim x in the texture table, `TEX_LUT_PAGE_STRIDE`). Expected: no cost a frame; a cost past noise on either GPU stops the step.\n\n**How:** `glFrameRecorder.mjs` / `webgpuFrameRecorder.mjs --gpu-draws`, ABAB 4 pairs, each side from its own worktree (A `eb5a1f0a`, B the array with one page), warm-up 10 s (lpcCrowd) / 14 s (Predator), 4 s recorded. WebGL: the draws' timer queries a frame; WebGPU: the passes' timestamps a drawn frame (this device has no timestamps inside passes). GTX 1650 = installed Chrome, Radeon = Playwright's Chromium. On AC power; the owner's Chrome played a video during the second sitting.\n\n**Result (A -> B, B/A median, pairs B cheaper):**\n- Predator `?light3d=1`, GTX 1650: WebGL 5.887 -> 5.797 ms (0.987, 4/4); WebGPU 5.385 -> 5.430 ms (1.007, 1/4). Radeon: WebGL 14.536 -> 14.667 ms (1.010, 0/4); WebGPU 13.966 -> 13.857 ms (0.995, 3/4).\n- lpcCrowd `?lit=1&characters=4000&zoom=0.5`, Radeon: WebGL 2.399 -> 2.358 ms (0.983, 3/4); WebGPU 2.114 -> 2.130 ms (1.013, 1/4). GTX 1650: WebGL 3.424 -> 3.596 ms (pairs 0.946 0.826 1.053 1.213, median 1.000, 2/4); WebGPU 2.302 -> 2.473 ms (pairs 1.042 1.128 1.013 1.127, median 1.085, 0/4).\n- The GTX's lpcCrowd WebGPU case, checked: its clocks move between P0, P3 and P5 within each run of this light scene (a 2 ms frame), and every pass moves with them, the lighting pass that reads no atlas +10 %, the G-buffer +20 %. An A/A, `eb5a1f0a` on both sides: B/A 1.101 1.150 1.175 0.981, median 1.126, 1/4: the second side of a pair reads slower with the same code, more than the A/B did. Six more A/B pairs right after: B/A 0.855 1.077 1.015 0.862 0.912 1.031, median 0.964, 3/6 cheaper.\n\n**Verdict:** kept, the array costs nothing past noise on either GPU or backend (Predator, at P0 throughout, within ±1.3 % both ways); built on as step 5's base. The same pictures: 0 px on 14 captures against `eb5a1f0a` (GTX 1650, WebGL and WebGPU, canvas with the G-buffer and the sun and lamp maps)."
+    },
+    {
+      "id": "R-2252",
+      "date": "2026-12-06",
+      "time": "16:03",
+      "timeFrom": "recorded",
+      "title": "Step 5: the atlas's pages as one texture array, and the texture table's flags past 786 432 frames",
+      "verdict": "kept",
+      "text": "**Premise (step 5, the pages):** an atlas past its largest side (lpcCrowd `?variety=70`: 115 299 frames in 8128 x 8192; more characters did not fit at all, and a GPU of 4096 could not load it) goes on several pages, the layers of one texture array (R-2251: the array costs nothing past noise), so one bind and one draw stay. Expected: the same texels for every frame, the same pictures where an atlas fits one page, and no GPU cost a frame from the pages themselves.\n\n**What (c51c220d):** an atlas whose pictures do not all fit `assets.maxAtlasWidth` x `maxAtlasHeight` goes on pages (`placeAtlasPages`: first fit across pages, at most 256); one that fits packs as before. The frame's page rides over the trim x in the texture table (`TEX_LUT_PAGE_STRIDE`); `meta.pages` lists the pages, `frames[name].page` a frame's past the first, `meta.size` the array's. Past the side every GPU of the backend holds (4096 WebGL, 8192 WebGPU) the scene asks the GPU and packs again at its largest texture; a bake past it is refused. Bakes write a PNG a page (`bigAtlas.png`, `bigAtlas-<i>.png`, named in `meta.pages`; one format), the atlas cache is format 2, the inspector shows a page at a time. 9abcb52b: the texture table keeps every frame's flags past 786 432 frames (a row past 96 frames holds whole groups of 96, each with its two flags texels; the shaders find perRow from the width).\n\n**Checks:**\n- Texels: lpcCrowd `?variety=70` on one 8128 x 8192 page against four of 4096 (`?page=4096`, 3660b85a): 0 of 115 299 frames differ (`atlasBuildProbe.mjs`). Packing: one page 204 s, four pages 32 s (MaxRects slows as its bin grows).\n- Pictures, one page against four (same scene): Radeon 0 px on WebGL and WebGPU; GTX 1650 WebGL 15 972 px at most 2 levels, WebGPU 97 px at most 1 (filtering rounds coordinates normalised by another array size). 4 s film of the crowd walking, one page beside four: 60 / 59.5 fps, no jump frame (second take).\n- Scenes that fit one page: 0 px on 14 captures against the base for the pages (c51c220d) and the flags (9abcb52b) (GTX 1650, WebGL and WebGPU, canvas with the sun's and lamps' maps). Predator (baked, `?light3d=1`) and littleCity boot with no error (`keyedFramesProbe`).\n\n**GPU cost of four pages against one** (lpcCrowd `?lit=1&characters=4000&zoom=0.5&variety=70`, A one 8128 x 8192 page, B `?page=4096` four pages, same tree 37a44723, 2 pairs, warm-up 10 s, 4 s recorded; WebGL the draws' timer queries, WebGPU the passes' timestamps; A -> B, B/A median, pairs B cheaper):\n- GTX 1650: WebGL 5.116 -> 4.973 ms (B/A 0.954 0.990, median 0.972, 2/2); WebGPU 4.929 -> 4.755 ms (0.960 0.969, median 0.965, 2/2).\n- Radeon: WebGL 3.472 -> 3.585 ms (1.056 1.010, median 1.033, 0/2); WebGPU 3.624 -> 3.724 ms (1.044 1.011, median 1.028, 0/2).\n- Pairs ran A B, B A; with four pages first (the second pair) B/A reads 0.990 and 0.969 on the GTX, 1.010 and 1.011 on the Radeon. Within ±3.5 %, opposite ways on the two GPUs: no cost from the pages past noise (four 4096 layers hold 67 M texels, the one page 66.6 M).\n\n**Verdict:** kept; pages draw the same frames in one bind and one draw, at no GPU cost past noise. Open with the owner: the default page side (8192 in the plan; 4096 packs 6.4 x faster where an atlas passes it and asks no GPU on WebGL), then the tracked bakes baked again."
+    },
+    {
+      "id": "R-2253",
+      "date": "2026-12-06",
+      "time": "17:21",
+      "timeFrom": "recorded",
+      "title": "Lying .lpc bodies cast a slab of their footprint, blended into N-486's card as they rise: lying frames cast again, standing frames and scenes with no one lying 0 px",
+      "verdict": "kept-hygiene",
+      "text": "N-489 (lying .lpc characters cast no shadow at all), fixed on dx/onepath-sprites in e0e07e59 and f2705ee5.\n\nVerdict: kept-hygiene. Why: a body on the floor now casts a short shadow that hugs it, the falling card blends into it\nwith no pop, and every scene or frame where nothing lies draws to the pixel as before.\n\nWhat: N-486's early out is gone (PIECE_SUN_GLSL/WGSL, lampPieceGlsl/Wgsl and the lamps' tile test dropped a grounded\nlayer under two cell rows above its floor row). A grounded layer now casts a slab of PIECE_GROUND_SLAB_ROWS = 6 cell rows\ntimes the root's y scale (weedPieceSlab): each vertex lands on its own drawn point laid on the floor (y times\nuGroundInvScaleY), lifted to the slab's top along the sun's ray (- z uSunK.xy) or the lamp's (one w for the slab). The\ncard's share is weedPieceCardShare = x squared, x = clamp(top / slab - 1, 0, 1): the slab alone up to one slab, N-486's\ncard alone from two; between, each vertex mixes the two landings, its frame point (the sampled quad) and its height. The\nshare is eased in because a linear one pulled a fall's frame-3 corners (top 7-8 rows, share 0.16-0.33) to the card's cut\nand the shadow shrank. The lamps' ceiling half still leaves a grounded layer under the lamp out. f2705ee5 gives the\nlamps' WebGL slab its own copy of the outputs: reassigning the card's land, w and quad had cost a standing layer 1 in the\nlamp map's red channel on ANGLE's D3D11 (3 texels in adobePieceCapture ?lit=1).\n\nT = 6 rows: a 48-row LPC body is about 1.75 m, so 6 rows is about 22 cm, a torso lying down. By eye on the fall sheets T = 4\nhugs too tight to read at sun 28 degrees, T = 8 starts lifting thin parts (hurt's feet) off their shadow. One copy, no\nsecond draw: at sun 28 degrees the slab's shift is about 6 / tan 28 = 11 world px, less than a torso is deep, so the\nmain shadow stays attached; hands and feet can show a sliver of grass between part and shadow, gone above about 45\ndegrees.\n\nTests: lpcGroundY.test.js has a JS twin of the sun's landings: lying corners land at their own point minus 6 k with z 6,\nan upright layer casts its card (share 1, z 40), and a 10x40 body falling from 77 to 90 degrees in 0.01-degree steps\nmoves no corner more than 0.5 px a step (over 100 steps in the blend). spriteIndexed.test.js checks the GLSL and WGSL\nforms. npm run test:node 3 999 of 3 999 (# fail 0), npm run test:demos 156 of 156 (# fail 0).\n\nPictures (D:/tmp/films/lyingshadow, installed Chrome, GTX 1650; side A 3660b85a, side B this tree; offsets 1.6-10 s at\nrate 0.1): fall_backward down, fall_forward right, hurt down, sun alone and lamp alone, WebGL and WebGPU. Standing and\nfalling-card frames 0 px; the lying frames now cast: sun 9 600-9 800 px differ (fb-down), 8 700-9 500 (ff-right),\n7 100-8 700 (hurt), the same counts on WebGL and WebGPU; lamp 7 000-12 500 px (the scene's lamp is dim: lamp sheets\ngained 4x with a third row of |A - B| times 24). Films film-fb-down.mp4 and film-ff-right.mp4 (left before, right after):\n3/3 and 4/3 jump frames, the pose steps, no pop.\n\nCaptures (compareCaptures --sun-map --lamp-map, --vs 3660b85a): adobePieceCapture ?lit=1 0 px, sun map 0, lamp map 0\ntexels, WebGL and WebGPU. lpcCrowd ?lit=1 (60 characters, 12 of them on a grounded step, die_shot_knockback 4/5): WebGL\n46 187 px, WebGPU 48 478 px differ, every one inside boxes 44 world px each side, 56 up, 28 down of a lying character's\nfeet (35.8 % of the picture), 0 outside; sun map 5 747 texels, lamp map 1 167 / 1 222. The bodies are not darkened by\ntheir own slab (the light pass skips its own entity's texels).\n\nThe lamps' lying shots are the same to the pixel on e0e07e59 and f2705ee5 (WebGL, 21 shots), so the lamp sheets above\nhold for both commits.\n\nWhole-frame LPC sheets: the crowd's baked atlases are piece rectangles (rati_r274_1_21_48 and the like) drawn through\nthe piece path, so they take this fix (the lit crowd above). Plain whole-frame LPC sheets (demos/img/civil1.json, Predator's\ncivilians and the light bench's civil7) carry no floor row: a scratch scene playing civil7's 'hurt' under the same sun\n(D:/tmp/films/lyingshadow/wholeframe/civil7-hurt-sun.png, WebGL over WebGPU) shows the lying frame still casting the tall\nstanding card. Fixing that needs a floor row per frame in plain sheets and the sprite cast path reading it: a data and API\nquestion for the owner, not done here.\n\nNo timing sitting: one more mix per vertex in the grounded branch only; standing frames carry no ground code and take the\nold path.",
+      "commits": [
+        "e0e07e59",
+        "f2705ee5"
+      ]
+    },
+    {
+      "id": "R-2254",
+      "date": "2026-12-06",
+      "time": "17:21",
+      "timeFrom": "recorded",
+      "title": "setSprite of a frame of a longer animation stores that animation frozen on the frame (SPRITE_STILL); getAnimationFrame and isAnimation; the dead animationFrame column gone",
+      "verdict": "kept-hygiene",
+      "text": "N-490 (setSprite could not show a frame of an animation longer than one frame), fixed on dx/onepath-sprites in 1983b733,\nwith getAnimationFrame() and isAnimation(name) before it (a58d4e1f, DX-ONEPATH decision 2's further methods, which the\nowner approved) and the dead SpriteRenderer.animationFrame column removed after it (1f37889c).\n\nVerdict: kept-hygiene. Why: setSprite(sheet, animation, k) now shows frame k on any sheet and reads back as the same\nsheet, animation and frame; no hot path changed and the save format did not move.\n\nPremise: setSprite(sheet, animation, frameIndex) and setSprite('<sheet>_<animation>_<k>') looked the frame up as a\none-frame animation of its own name (oneFrameAnimationName). A whole-frame sheet packed on load (Predator's civil1..7 and\npoli) has no such animations, so every form except a texture or a one-frame animation logged \"Sprite ... not found in\nbigAtlas\" and left the sprite as it was. Found while writing animationFrameEmit.test.js for getAnimationFrame. On screen\nbefore the fix, at 8afded68 (GTX 1650, WebGL and WebGPU): an entity frozen on walk_down, then\nsetSprite('civil1', 'hurt', -1), still showed walk_down; 'civil1_hurt_5', ('civil1', 'hurt', 2) and\n('civil1', 'walk_down', 0) all kept walking (D:/tmp/films/setsprite/before-webgl.png, before-webgpu.png). Also\nsetSprite('civil1_walk_down'), the animation by its atlas name, kept isAnimated 0, so the emit showed a stale\nentityFrameIndex instead of frame 0.\n\nWhat (a58d4e1f): getAnimationFrame(), the frame of the current animation drawn now, 0-based, from the animation clock\n(animationStart, animationRate, loop and the frame count) by the emit's rule, clockFrame(clockUnits(now, start, rate),\nloop, frames); 0 for a sprite the clock does not play, -1 without a sprite or an animation. isAnimation(name):\ngetAnimationName() === name with no string compared (each sheet's names numbered once, then a Map lookup and two numbers\ncompared). SpriteRenderer.getAnimationFrame(i) and isAnimation(i, name) the same by index; types/weed.d.ts and the guide's\n\"Which sprite it shows\".\n\nWhat (1983b733): a frame of a longer animation is stored as that animation with its clock frozen on frame k: isAnimated =\nSPRITE_STILL (2), animationRate = 0, animationStart = k, which the emit, the GPU record and getAnimationFrame already read\nas frame k. k = -1 counts from the end; a frame the animation does not have is refused with an error that names the frame\ncount. A speed leaves a still on its frame; setSpritesheet, setAnimation and a DirectionalSprite's turn play the animation\nagain at its speed's rate; setSprite to a one-frame sprite gives the rate back; a spawn clears the last owner's still.\ngetSpritesheetName, getAnimationName and getAnimationFrame return the sheet, the animation and k, so\nsetSprite(sheet, animation, frame) shows the same still again. Save: no format change; a save holds the columns as they\nare and remaps the sprite by name.\n\nWhat (1f37889c): nothing had written SpriteRenderer.animationFrame since DX-GPUANIM (the frame comes from the animation\nclock), so the debug inspector's \"Frame <name>\" section always named frame 0; it now names getAnimationFrame(i)'s frame,\nand the column leaves ARRAY_SCHEMA and weed.d.ts. A load copies columns by name and skips one the schema no longer has.\nThe golden save body 17 462 -> 17 302 bytes (size and hash re-taken).\n\nTests: animationFrameEmit.test.js (the frame equals preRenderEmit.wasm's texture and frame and the GPU record's, every row\nof 17 emits, stills included); animationFrame.test.js (looping, played once past its end, frozen, speed changes, a\nDirectionalSprite through a turn, statics, -1, isAnimation against getAnimationName on the page's and a logic worker's\nregistry; a still holds through speeds and plays again on a restart; bad frames refused; the inspector's frame through a\nwalk, on a still and on a texture); spriteNames.test.js (every setSprite form reads back and round-trips, past bigAtlas's\nfirst 65 535 animations too); saveSpriteStill.test.js (stills survive a save and a load into a re-baked atlas). npm run\ntest:node 4 011 of 4 011 and npm run test:demos 156 of 156 (# fail 0) on the tree of 44740fe2, which holds all three.\n\nPictures (same scene, GTX 1650, WebGL and WebGPU): after the fix, hurt's last frame, the same as a play-once hurt beside\nit (D:/tmp/films/setsprite/after-webgl.png, after-webgpu.png).\n\nNo timing sitting: setters and getters called by the game, no per-frame path changed.",
+      "commits": [
+        "a58d4e1f",
+        "1983b733",
+        "1f37889c"
+      ]
+    },
+    {
+      "id": "R-2255",
+      "date": "2026-12-06",
+      "time": "17:21",
+      "timeFrom": "recorded",
+      "title": "v2: a falling .lpc body casts each point from over the floor, its width across the light as it stands: mid-fall shadows lean with the light, standing and lying frames 0 px against v1",
+      "verdict": "kept-hygiene",
+      "text": "N-489 (lying .lpc characters cast no shadow at all), v2 on dx/onepath-sprites: 3dd0e013 and 44740fe2 (scene knobs\n8afded68).\n\nVerdict: kept-hygiene. Why: a tilted body over the floor now casts from where it is over the floor along the light, its\nwidth across the light as much as it still stands, so the mid-fall frames no longer smear under the body the wrong way,\nand standing and lying frames draw to the pixel as v1.\n\nPremise: the owner, on v1's film-ff-right.mp4: in the frame where the body is tilted in the air the shadow sits straight\nunder it and leans down-right, while the standing one goes down-left. Cause, checked: N-486's card regime (v1 blended\ninto it from one slab up) puts a tilted layer's whole screen x extent across the sun about its centre with low heights.\n\nWhat: weedPieceCardShare, weedPieceGroundQuad and the cut of the sampled quad are gone. weedPieceGroundPoint gives each\nvertex of a grounded layer its floor point (below its row where it is drawn, its y over the floor's scale; above it the\nrow straight under it), its height (over the row, the slab's at least) and its width's share: stand * cos(turn) * its x\nfrom the layer's own middle, stand = weedPieceStandShare = x squared, x = clamp(top / slab - 1, 0, 1). That share comes\nout of x and goes across the light (uSunPerp, or for a lamp the perpendicular of the lamp's direction from the root's foot\non the row); the slab thins by stand * |cos turn|. The lamps' floor half casts each vertex with its own w on its own copy\nof the outputs; the ceiling half keeps N-486's card. 44740fe2: the width about the layer's own middle, not its pivot\n(fall_forward_right_2's head is 4 to 29 cell columns right of the shared pivot; turned about the pivot, a sun behind\nmirrored its shadow about 60 px to the body's other side).\n\nWhy not the owner's model as stated (floor point own or straight below, height max(T, row - y), no turn): a cutout has\nno depth, so with a side sun an upright or tilted layer lands on one line along the ray (the first grounded frame would\npop from the standing card's ~10 px width to none), and max(T, h) lifts an upright body's shadow T * k (about 11 px)\noff its feet. Turning the width back in about the root also turned the lean (a horizontal streak at 25 degrees).\n\nTests: lpcGroundY.test.js's JS twin: lying corners at their own point (or the row) minus 6 k, z 6; upright on its row the\nstanding card (z 40 at the top, 0 at the base); a tilted top casts from straight under itself; a part held off the pivot,\ntilted 55 degrees, the sun behind, casts its middle from straight under itself, its width about it; 0 to 90 degrees in\n0.01-degree steps, worst corner step 0.013 px (N-486's cut: 20.6 px at 75.96 degrees). spriteIndexed.test.js checks the\nGLSL and WGSL forms. npm run test:node 4 011 of 4 011, npm run test:demos 156 of 156 (# fail 0), in a clean worktree.\n\nPictures (D:/tmp/films/lyingshadow/v2, installed Chrome on the GTX 1650; rows: f2705ee5 (v1), 44740fe2, |A - B|;\noffsets 1.6 to 10 s at rate 0.1): fall_backward down, fall_forward right, hurt down; sun and lamp, WebGL and WebGPU;\nsun-only WebGL at sunAngle 90 (behind the character) and 180 (side-on). Standing and lying shots 0 px everywhere; the\nmid-fall shots differ: fb-down sun 1.9 k-16.4 k px, lamp 3.1 k-14.6 k; ff-right sun 0.15 k-17.5 k, lamp 1.3 k-28.1 k;\nhurt-down one shot, 0.9 k (sun) and 1.9 k-2.3 k (lamp); WebGL and WebGPU within 2 % of each other on the sun. Films\nfilm-fb-down.mp4, film-ff-right.mp4 (sun 135) and the -sun90 pair (left v1, right v2).\n\nCaptures (compareCaptures --sun-map --lamp-map, --vs f2705ee5 --hyp-rev 44740fe2): adobePieceCapture ?lit=1 0 px both\nbackends; WebGPU maps 0; WebGL sun map 1 texel of 297 781 written, alpha only, delta 9 (an A/A of f2705ee5 is 0; the\nstanding branch's code is the same text, ANGLE's D3D11 compiles it a hair differently; moving the grounded branch after\nthe standing landing did not bring it back). lpcCrowd ?lit=1 (12 of 60 characters on a grounded step, most lying): 669\npx WebGL, 534 WebGPU, all within the grounded characters' boxes, 0 elsewhere; sun map 24 texels, lamp map 5.\n\nNo timing sitting: the grounded branch only; standing frames carry no ground code.\n\nThe model built (spriteIndexed.js weedPieceGroundPoint, the lamps' copy in lampShadowMap.js):\nstand = x * x, x = clamp(top / T - 1, 0, 1) (top: the layer's highest point over its row; 0 up to one slab, 1 from two);\np = where the point is drawn; u = its x from the layer's own middle, unturned ((q.x - 0.5) * trim width);\nwide = stand * cos(turn) * u (the share of its own width still standing, as placed);\nfloor point = (p.x - wide, max(p.y, row)) (the width taken out of x...);\nlanding = floor point + wide * across - z * k (...and put back across the light: uSunPerp, or for a lamp the\nperpendicular of the lamp's direction from the root's foot on the row);\nz = max(T * (1 - stand * |cos(turn)|), row - p.y).\nLying (stand 0): v1's slab exactly. Upright on its row (stand 1, turn 0): the standing card, a part held off the pivot at\nits own x. Between: the width about the layer's middle keeps facing the light in the share it still stands; its lean and\nwhere its middle is stay physical. Every term is continuous in the turn and the top.\n\nPhysics note: a body leaning towards the light gets a shorter shadow that swings under it (ff-right at sun 135: the head\nis over the floor nearer the sun, its shadow partly under the body); leaning away lengthens it (fb-down). That is what a\nreal body does.",
+      "commits": [
+        "8afded68",
+        "3dd0e013",
+        "44740fe2"
+      ]
     }
   ],
   "leads": [

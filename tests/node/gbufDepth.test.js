@@ -55,7 +55,7 @@ test('N-189: the painter step counts from the first instance in the colour pass 
 test('N-274: the G-buffer\'s fragment writes that depth for every texel past its alpha cut', () => {
   for (const unshaded of [false, true]) {
     const f = gbufDepthFragment(faceGbufFragment(shader('faceMap.frag.glsl'), { unshaded }));
-    const cut = f.indexOf('  if (texture(uTexture, uv).a * vColor.a < 0.5) discard;\n');
+    const cut = f.indexOf('  if (texture(uTexture, vec3(uv, vTileInv.z)).a * vColor.a < 0.5) discard;\n');
     const write = f.indexOf('  gl_FragDepth = weedGbufDepth(uv);\n');
     assert.ok(cut > 0 && write > cut, 'right after the cut');
     // Before any other way out of main (the unshaded texel's early return, the discards past the cut).
@@ -117,7 +117,7 @@ test('N-266: with pixel depth the unshaded pass is the colour pass\'s two passes
   assert.doesNotMatch(faceUnshadedFragment(), /discard/);
   // The opaque one: the solid texels that are not unshaded, black, writing the depth after the cut.
   const opaque = gbufDepthFragment(faceUnshadedFragment({ depth: true }));
-  const cut = opaque.indexOf('  if (texture(uTexture, uv).a * vColor.a < 0.5) discard;\n');
+  const cut = opaque.indexOf('  if (texture(uTexture, vec3(uv, vTileInv.z)).a * vColor.a < 0.5) discard;\n');
   const write = opaque.indexOf('  gl_FragDepth = weedGbufDepth(uv);\n');
   const notUnshaded = opaque.indexOf('  if (unshadedOf(vGbuf) > 0.0) discard;\n');
   assert.ok(cut > 0 && write > cut && notUnshaded > write);

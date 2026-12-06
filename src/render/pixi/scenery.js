@@ -85,7 +85,7 @@ export class PixiScenery {
   }
 
   createStatic(layerId, layerName, textureId, parallaxX, parallaxY) {
-    const texture = this.worker.assets.textures[textureId];
+    const texture = this.worker.assets.standaloneTexture(textureId);
     if (!texture) {
       console.warn(`PIXI WORKER: Texture "${textureId}" not found for static scenery`);
       return;
@@ -102,7 +102,7 @@ export class PixiScenery {
   }
 
   createCover(layerId, layerName, textureId, { parallaxX, parallaxY, margin, zoomParallax } = {}) {
-    const texture = this.worker.assets.textures[textureId];
+    const texture = this.worker.assets.standaloneTexture(textureId);
     if (!texture) {
       console.warn(`PIXI WORKER: Texture "${textureId}" not found for cover scenery`);
       return;
@@ -120,7 +120,7 @@ export class PixiScenery {
   }
 
   createTiling(layerId, layerName, textureId, tileScale = 1, parallaxX, parallaxY) {
-    const texture = this.worker.assets.textures[textureId];
+    const texture = this.worker.assets.standaloneTexture(textureId);
     if (!texture) {
       console.warn(`PIXI WORKER: Texture "${textureId}" not found for tiling scenery`);
       return;

@@ -1,41 +1,15 @@
 import { gpuStageF, gpuStageVF, pixiGroupsGpuLayout, pixiGroupsLayout } from './pixiMeshWgsl.js';
-import { ANIM_CLIPS_BINDING, POSES_BINDING, gbufWordFromStaticsWgsl } from '../spriteIndexed.js';
+import { ANIM_CLIPS_BINDING, CASTER_WAYS_BINDING, POSES_BINDING, gbufWordFromStaticsWgsl } from '../spriteIndexed.js';
 import { MAPS_TABLE_BINDING } from '../twinTexel.js';
 import { OPAQUE_RECTS_BINDING } from '../opaquePass.js';
-
-export function instancedSpriteShadowGpuProgram(GpuProgram, source, name) {
-  if (!source) {
-    throw new Error('WeedJS: Shadow sprite WGSL was not loaded before GpuProgram creation.');
-  }
-  const vf = gpuStageVF();
-  const f = gpuStageF();
-  return GpuProgram.from({
-    name,
-    vertex: { source, entryPoint: 'mainVert' },
-    fragment: { source, entryPoint: 'mainFrag' },
-    layout: pixiGroupsLayout({ uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3 }),
-    gpuLayout: [
-      ...pixiGroupsGpuLayout(),
-      [
-        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: '2d', multisampled: false } },
-        { binding: 1, visibility: f, sampler: { type: 'filtering' } },
-        {
-          binding: 2,
-          visibility: vf,
-          texture: { sampleType: 'unfilterable-float', viewDimension: '2d', multisampled: false },
-        },
-        { binding: 3, visibility: vf, buffer: { type: 'uniform' } },
-      ],
-    ],
-  });
-}
+import { ATLAS_VIEW } from '../atlasPages.js';
 
 /**
  * DX-SHADOW3D: the sun map's programs and the renders' solids (sunShadowMap.js sunMapWgsl / sunMapColumnsWgsl): the
  * shadow program's bindings, the atlas readable from the vertex stage (a column reads its cell's alpha there) and, with
  * `maps`, the atlas's twin page as binding 5 (a column's height); with `lampTiles` (F7, the lamps' map, lampShadowMap.js)
  * the tiles' lamps as binding 6; with `statics` (E-395, a map over keyed caster rows, spriteIndexedWgsl) the statics as
- * binding 4, a read-only storage buffer.
+ * binding 4, a read-only storage buffer (DX-ONEPATH item 4: and the casters' own ways by key as CASTER_WAYS_BINDING).
  * @param {string} fragEntry 'mainFragMap' (the map: the height), 'mainFragLamp' (the lamps' map) or 'mainFrag' (the
  *   shadows' layer)
  */
@@ -58,6 +32,7 @@ export function sunShadowGpuProgram(GpuProgram, source, fragEntry, name, { maps 
     group2.uStatics = 4;
     // DX-GPUANIM phase 4: the clip table the statics' animation records are read with (spriteIndexed.js weedAnimTex).
     group2.uAnimClips = ANIM_CLIPS_BINDING;
+    group2.uCasterWays = CASTER_WAYS_BINDING;
   }
   return GpuProgram.from({
     name,
@@ -67,7 +42,7 @@ export function sunShadowGpuProgram(GpuProgram, source, fragEntry, name, { maps 
     gpuLayout: [
       ...pixiGroupsGpuLayout(),
       [
-        { binding: 0, visibility: vf, texture: { sampleType: 'float', viewDimension: '2d', multisampled: false } },
+        { binding: 0, visibility: vf, texture: { sampleType: 'float', viewDimension: ATLAS_VIEW, multisampled: false } },
         { binding: 1, visibility: f, sampler: { type: 'filtering' } },
         {
           binding: 2,
@@ -86,7 +61,7 @@ export function sunShadowGpuProgram(GpuProgram, source, fragEntry, name, { maps 
           ? [{ binding: 7, visibility: vf, texture: { sampleType: 'unfilterable-float', viewDimension: '2d', multisampled: false } }]
           : []),
         ...(maps ? [mapsTableBinding(vf)] : []),
-        ...(statics ? [animClipsBinding(vf)] : []),
+        ...(statics ? [animClipsBinding(vf), { binding: CASTER_WAYS_BINDING, visibility: vf, buffer: { type: 'read-only-storage' } }] : []),
       ],
     ],
   });
@@ -132,7 +107,7 @@ export function instancedSpriteGpuProgram(GpuProgram, source, fragEntry, name, {
     gpuLayout: [
       ...pixiGroupsGpuLayout(),
       [
-        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: '2d', multisampled: false } },
+        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: ATLAS_VIEW, multisampled: false } },
         { binding: 1, visibility: f, sampler: { type: 'filtering' } },
         {
           binding: 2,
@@ -147,23 +122,22 @@ export function instancedSpriteGpuProgram(GpuProgram, source, fragEntry, name, {
 }
 
 /**
- * E-569: the opaque pass's program (opaquePass.js opaqueSlotsVertexWgsl, opaqueFragmentWgsl: a keyed frame drawn by its
- * pose stream), the sprite program's bindings, the statics at binding 4 as the indexed program has them, then the pose
- * stream at 5 and the slot stream at 6, all read-only storage; E-567: with `poses` (a keyed frame drawn by queue row: its
- * pose stream holds each slot's queue row), the queue's pose columns at POSES_BINDING. E-576: with `inner` (opaquePass.js
- * opaqueInnerWgsl, the inner draw), the frames' solid rectangles at OPAQUE_RECTS_BINDING and the atlas readable from the
- * vertex stage too (its size and levels).
+ * E-569: the opaque pass's program over a keyed frame (opaquePass.js opaqueSlotsVertexWgsl, opaqueFragmentWgsl), the
+ * sprite program's bindings, the statics at binding 4 as the indexed program has them, then the row stream (each slot's
+ * row word) at 5, the slot stream at 6 and (E-567) the queue's pose columns at POSES_BINDING, all read-only storage.
+ * E-576: with `inner` (opaquePass.js opaqueInnerWgsl, the inner draw), the frames' solid rectangles at
+ * OPAQUE_RECTS_BINDING and the atlas readable from the vertex stage too (its size and levels).
  */
-export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { poses = false, inner = false } = {}) {
+export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { inner = false } = {}) {
   if (!source) {
     throw new Error('WeedJS: Instanced sprite WGSL was not loaded before GpuProgram creation.');
   }
   const vf = gpuStageVF();
   const f = gpuStageF();
   const group2 = {
-    uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uStatics: 4, uOpPoses: 5, uOpSlots: 6, uAnimClips: ANIM_CLIPS_BINDING,
+    uTexture: 0, uSampler: 1, uTexLut: 2, uniforms: 3, uStatics: 4, uOpPoses: 5, uOpSlots: 6, uPoses: POSES_BINDING,
+    uAnimClips: ANIM_CLIPS_BINDING,
   };
-  if (poses) group2.uPoses = POSES_BINDING;
   if (inner) group2.uOpRects = OPAQUE_RECTS_BINDING;
   const storage = (binding) => ({ binding, visibility: vf, buffer: { type: 'read-only-storage' } });
   return GpuProgram.from({
@@ -174,7 +148,7 @@ export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { pose
     gpuLayout: [
       ...pixiGroupsGpuLayout(),
       [
-        { binding: 0, visibility: inner ? vf : f, texture: { sampleType: 'float', viewDimension: '2d', multisampled: false } },
+        { binding: 0, visibility: inner ? vf : f, texture: { sampleType: 'float', viewDimension: ATLAS_VIEW, multisampled: false } },
         { binding: 1, visibility: f, sampler: { type: 'filtering' } },
         {
           binding: 2,
@@ -185,7 +159,7 @@ export function instancedSpriteOpaqueGpuProgram(GpuProgram, source, name, { pose
         storage(4),
         storage(5),
         storage(6),
-        ...(poses ? [storage(POSES_BINDING)] : []),
+        storage(POSES_BINDING),
         ...(inner ? [storage(OPAQUE_RECTS_BINDING)] : []),
         storage(ANIM_CLIPS_BINDING),
       ],
@@ -221,7 +195,7 @@ export function instancedSpriteIndexedGpuProgram(GpuProgram, source, fragEntry, 
     gpuLayout: [
       ...pixiGroupsGpuLayout(),
       [
-        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: '2d', multisampled: false } },
+        { binding: 0, visibility: f, texture: { sampleType: 'float', viewDimension: ATLAS_VIEW, multisampled: false } },
         { binding: 1, visibility: f, sampler: { type: 'filtering' } },
         {
           binding: 2,

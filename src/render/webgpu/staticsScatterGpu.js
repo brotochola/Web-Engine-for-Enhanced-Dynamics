@@ -1,5 +1,5 @@
 // E-187: a keyed sprite batch's changed statics into its statics storage buffer on WebGPU. The keyed pack lists them as
-// updates (gpuPack.c pack_sprites_keyed: three vec4<u32> of words, then the key, GPU_KEYED_ROW_WORDS u32 each) and its
+// updates (gpuPack.c pack_sprites_keyed_rows: three vec4<u32> of words, then the key, GPU_KEYED_ROW_WORDS u32 each) and its
 // texture updates (KEYED_TEX_WORDS: a key's row, then its words 4 and 6, DX-GPUANIM phase 4's animation record or the
 // depth term and the texture's float bits); the indexed sprite program reads the buffer as array<vec4<u32>>, three a key
 // (spriteIndexed.js spriteIndexedWgsl). WebGL draws the updates into its statics texture (staticsScatterGl.js); here two

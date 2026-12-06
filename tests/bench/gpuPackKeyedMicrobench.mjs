@@ -4,12 +4,9 @@
  * sprite rows' keys are entities of 42 600, ascending in the queue's order; 200 rows without a key; a twentieth of the
  * sprites change a static every frame, E-177 step 0), through gpuPack.wasm on one shared memory, as Pixi packs it (a
  * gather: Pixi's binding has no inverse, W9c):
- *   - split: the old frame (pack_sprites_split, gone in DX-ONEPATH step 3): not timed, only its pose stream, from the JS
- *            oracle packSplitRows, as the keyed pose stream's check;
- *   - keyed: E-177's, pack_sprites_keyed (gathering in the painter's order): the pose and the slot pair in draw order (24 bytes a sprite), the statics
- *            compared with the key table and the changed ones listed as updates (64 bytes each).
- *   - keyedScatter: E-193's, the same through the inverse of the painter's list (the queue read in order), where the
- *            tree's gpuPack has pack_sprites_keyed_scatter.
+ *   - keyed: E-177's, pack_sprites_keyed_rows (gathering in the painter's order; E-201: the instance is the slot's queue
+ *            row, its pose read by row): the row and the slot in draw order (8 bytes a sprite), the statics compared with
+ *            the key table and the changed ones listed as updates (64 bytes each). Its rows must be the painter's list.
  * Each frame changes its rows' textures outside the timed call. `order` is `random` (the painter's order unrelated to
  * the queue's, Predator's) or `near` (the queue's order with a tenth of the rows moved a little). E-189: `marked` also
  * sets the changed bit on each frame's changed rows (clearing the frame before's), as pre-render's emit marks a sprite
@@ -44,13 +41,12 @@
  *     [--marked [texture]] [--particles 0] [--gbuf [bands]] [--evict 0] [--frames 61] [--output path]
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/gpuPackKeyedMicrobench.mjs --args '{"order":"random"}'
  *
- * Reports the median ms of a pack, a checksum of the pose stream (the same on every case) and the keyed case's updates
- * a frame. Browser-safe (chromeKernel.mjs runs `run`); the Node helpers load only from the command line.
+ * Reports the median ms of a pack, a checksum of the rows drawn (the painter's list) or of the words, and the keyed case's
+ * updates a frame. Browser-safe (chromeKernel.mjs runs `run`); the Node helpers load only from the command line.
  */
-import { GPU_INDEXED_SLOT_FLOATS, GPU_POSE_FLOATS, GPU_SPACE_WORLD, GPU_STATIC_FLOATS, makePackContext } from '../../src/render/gpuQueueLayout.js';
+import { GPU_INDEXED_SLOT_FLOATS, GPU_SPACE_WORLD, makePackContext } from '../../src/render/gpuQueueLayout.js';
 import * as client from '../../src/render/gpuPackClient.js';
 import { writeGbufWords } from '../../src/render/gbufWord.js';
-import { packSplitRows } from '../reference/gpuPackJs.mjs';
 
 const KEY_NONE = 0xffffffff;
 const KEY_CHANGED = 0x80000000;
@@ -87,7 +83,7 @@ export async function setup(rows, entities, orderKind, particleRows = 0) {
   const f32 = () => alloc(Float32Array, rows);
   const q = {
     count: rows, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
-    tint: alloc(Uint32Array, rows), textureId: alloc(Uint16Array, rows), anchorX: f32(), anchorY: f32(),
+    tint: alloc(Uint32Array, rows), textureId: alloc(Uint32Array, rows), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, rows), repeatY: alloc(Uint16Array, rows), tileMulX: f32(), tileMulY: f32(),
     tileOffsetU: alloc(Uint32Array, rows), tileOffsetV: alloc(Uint32Array, rows),
     shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, rows), key: alloc(Uint32Array, rows),
@@ -146,17 +142,14 @@ export async function setup(rows, entities, orderKind, particleRows = 0) {
       order[j] = t;
     }
   }
-  const splitPose = alloc(Float32Array, rows * GPU_POSE_FLOATS);
-  const splitStat = alloc(Float32Array, rows * GPU_STATIC_FLOATS);
-  const pose = alloc(Float32Array, rows * GPU_POSE_FLOATS);
+  // E-201: each drawn instance's queue row, in draw order.
+  const drawRows = alloc(Uint32Array, rows);
   const slots = alloc(Float32Array, rows * GPU_INDEXED_SLOT_FLOATS);
   const keyTable = alloc(Uint32Array, keyRows * ROW_WORDS);
   const stamps = alloc(Uint32Array, keyRows);
   const updates = alloc(Uint32Array, rows * ROW_WORDS);
   // E-189: the texture updates (gpuPack.c KEYED_TEX_WORDS each), for a tree whose pack writes them.
   const texUpdates = alloc(Uint32Array, rows * 2);
-  // E-193: the keyed pack's inverse of the painter's list, for a tree whose kernel reads the queue through it.
-  const inverse = alloc(Uint32Array, rows);
   // E-191: the slots' shadow terms, for a caller that asks the keyed pack for them (the tests).
   const shadow = alloc(Float32Array, rows * 3);
   const tableByte = (top = (top + 63) & ~63);
@@ -189,17 +182,18 @@ export async function setup(rows, entities, orderKind, particleRows = 0) {
   if (top > buf.byteLength) throw new Error('gpuPackKeyedMicrobench: the memory is too small');
   // Pixi's binding: no inverse, so every pack gathers in the painter's order.
   const b = await client.bindGpuPack(memory, {
-    tableByte, tableSlots: 4, indexByte, indexCap: rows, particlesByte, inverseByte: 0, keyedInverseByte: inverse.byteOffset,
+    tableByte, tableSlots: 4, indexByte, indexCap: rows, particlesByte,
   });
   return {
-    q, b, order, splitPose, splitStat, pose, slots, keyTable, stamps, updates, texUpdates, shadow, rng, gbufFlags, selfShadow,
+    q, b, order, drawRows, slots, keyTable, stamps, updates, texUpdates, shadow, rng, gbufFlags, selfShadow,
     zIndex, gbufOut, gbufData, held, keyRows, marks, spriteRows, heldTex,
   };
 }
 
-function poseSum(pose, n) {
+/** E-201: a checksum of the rows drawn, in their order. */
+function rowSum(rows, n) {
   let s = 0;
-  for (let k = 0; k < n * GPU_POSE_FLOATS; k += 97) s += pose[k];
+  for (let k = 0; k < n; k++) s = (Math.imul(s, 31) + rows[k]) >>> 0;
   return s;
 }
 
@@ -267,11 +261,9 @@ export async function run({
     }
   };
   const cases = {};
-  // The pose stream the keyed packs must write (the poses do not change from frame to frame: the frames change textures).
-  const splitStatU32 = new Uint32Array(s.splitStat.buffer, s.splitStat.byteOffset, s.splitStat.length);
-  if (packSplitRows(s.q, ctx(), s.splitPose, s.splitStat, splitStatU32, rows) !== rows) throw new Error('the oracle did not take the frame');
-  const splitCheck = poseSum(s.splitPose, rows);
-  if (client.packKeyedRowsWasm && s.b.spritesKeyed) {
+  // The rows the keyed pack must write: the painter's list (the frames change textures, not the order).
+  const rowCheck = rowSum(s.order, rows);
+  if (client.packKeyedRowsByRowWasm && s.b.spritesKeyedRows) {
     const keyed = {
       tableByte: s.keyTable.byteOffset, stampByte: s.stamps.byteOffset, keyBase: entities, epoch: 0,
       updatesByte: s.updates.byteOffset, updates: 0,
@@ -285,7 +277,7 @@ export async function run({
     let calls = 0;
     const pack = () => {
       keyed.epoch = (keyed.epoch + 1) >>> 0 || 1;
-      const n = client.packKeyedRowsWasm(s.b, s.q, ctx(), s.pose, s.slots, keyed, rows);
+      const n = client.packKeyedRowsByRowWasm(s.b, s.q, ctx(), s.drawRows, s.slots, keyed, rows);
       updates += keyed.updates;
       texUpdates += keyed.texUpdates | 0;
       calls++;
@@ -294,28 +286,14 @@ export async function run({
     if (pack() !== rows) throw new Error('the keyed pack did not take the frame');
     updates = 0;
     calls = 0;
-    // keyed gathers in the painter's order (the binding without its inverse); E-193's keyedScatter, where the tree has
-    // it, reads the queue in order through the inverse. Both write the same pose stream.
-    const scatterB = s.b;
-    const gatherB = { ...s.b, keyedInverseByte: 0 };
-    s.b = gatherB;
     texUpdates = 0;
     cases.keyed = {
-      ms: framesMs(change, pack, frames), check: poseSum(s.pose, rows), updatesPerFrame: updates / calls,
+      ms: framesMs(change, pack, frames), check: rowSum(s.drawRows, rows), updatesPerFrame: updates / calls,
       texUpdatesPerFrame: texUpdates / calls,
     };
-    if (cases.keyed.check !== splitCheck) throw new Error('the keyed pose stream is not the split one');
-    if (scatterB.spritesKeyedScatter) {
-      s.b = scatterB;
-      updates = 0;
-      calls = 0;
-      cases.keyedScatter = { ms: framesMs(change, pack, frames), check: poseSum(s.pose, rows), updatesPerFrame: updates / calls };
-      if (cases.keyedScatter.check !== splitCheck) throw new Error('the keyed scatter pose stream is not the split one');
-    }
-    s.b = scatterB;
+    if (cases.keyed.check !== rowCheck) throw new Error('the keyed pack\'s rows are not the painter\'s list');
     if (gbuf) {
       // E-387: Pixi's keyed frame with its instances' G-buffer words, gathering in the painter's order.
-      s.b = gatherB;
       const zIndex = gbuf === 'bands' ? s.zIndex : null;
       const words = (n) => writeGbufWords(s.gbufData, n, s.order, null, null, s.q.key, entities, s.gbufFlags, s.selfShadow, zIndex);
       // The words' loop compiled by short calls first, as the game's frames compile it (warmNormalCompile, N-28).
@@ -354,7 +332,7 @@ export async function run({
         keyed.gbufStatics = true;
         pack();
         if (keyed.gbufInStatics === true) {
-          cases.keyedGbufStatics = { ms: framesMs(change, pack, frames), check: poseSum(s.pose, rows) };
+          cases.keyedGbufStatics = { ms: framesMs(change, pack, frames), check: rowSum(s.drawRows, rows) };
         }
         keyed.gbufStatics = false;
       }
@@ -362,7 +340,6 @@ export async function run({
       keyed.gbufFlags = null;
       keyed.gbufSelf = null;
       keyed.gbufZ = null;
-      s.b = scatterB;
     }
   }
   return {

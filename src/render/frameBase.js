@@ -62,8 +62,10 @@ export function frameBaseWithBuiltinTexels(name, base) {
  * texel of alpha 1 to 127 or a glowing one (or was not scanned): the frames whose pixels DX-DEPTH's edge pass may draw
  * with an opaque tint besides the soft edges linear filtering makes. A bit a frame, at its slot in its row (t % perRow),
  * in a flags texel after the row's frames (textureLutLayout), TEX_LUT_FLAG_BITS a channel (whole numbers a float32 holds
- * exactly), so TEX_LUT_FLAGS_PER_ROW slots a row have one; a shader reads a slot past them, or a table without the texel,
- * as set. Every shader that reads the table still finds perRow as its width / 3.
+ * exactly), so TEX_LUT_FLAGS_PER_ROW slots have one (B3: the table grows its rows rather than pass them, up to 786 432
+ * frames: instancedSpriteBatch.js TEX_LUT_TALL_ROWS; DX-ONEPATH step 5: past them a row holds groups of
+ * TEX_LUT_FLAGS_PER_ROW, each with its own flags texels); a shader reads a table without the texel as set. Every shader
+ * that reads the table finds perRow from its width (instancedSpriteBatch.js textureLutPerRow).
  */
 export const TEX_LUT_SOFT_OR_GLOW = FRAME_SOFT | FRAME_GLOW | FRAME_UNSCANNED;
 export const TEX_LUT_FLAG_BITS = 24;
@@ -176,12 +178,12 @@ export function frameSolidRect(pixels, fx, fy, w, h) {
  * H-EDGE (E-448): a baked atlas's frames' `base.texels` and `base.solidTexels`, which a bake from before H-EDGE (or E-448) did
  * not write (Predator's: every frame read as FRAME_UNSCANNED, so neither DX-DEPTH's edge pass nor the opaque pass knew
  * one binary). Each frame without them gets frameAlphaKinds and frameSolidTexels of its rectangle in the atlas, read by
- * `readPixels` (called once, only when one is missing: { data, x: 0, y: 0, width, height }). A sheet with maps may glow,
- * which only its twin page told before DX-UNSHADED, so an atlas with maps (meta.maps) is left as it is. Returns the frames
- * filled.
- * @param {{ frames?: Record<string, { frame?: { x: number, y: number, w: number, h: number }, base?: object }>,
+ * `readPixels` (called once a page, DX-ONEPATH step 5, only when a frame on it is missing: { data, x: 0, y: 0, width,
+ * height }). A sheet with maps may glow, which only its twin page told before DX-UNSHADED, so an atlas with maps
+ * (meta.maps) is left as it is. Returns the frames filled.
+ * @param {{ frames?: Record<string, { frame?: { x: number, y: number, w: number, h: number }, page?: number, base?: object }>,
  *   meta?: { maps?: boolean } }} json
- * @param {() => { data: Uint8ClampedArray, x: number, y: number, width: number, height: number } | null} readPixels
+ * @param {(page: number) => { data: Uint8ClampedArray, x: number, y: number, width: number, height: number } | null} readPixels
  * @returns {number}
  */
 export function fillFrameTexels(json, readPixels) {
@@ -190,17 +192,23 @@ export function fillFrameTexels(json, readPixels) {
   const missing = Object.values(frames).filter((f) => f && f.frame
     && (typeof f.base?.texels !== 'number' || typeof f.base?.solidTexels !== 'number'));
   if (missing.length === 0) return 0;
-  const pixels = readPixels();
-  if (!pixels) return 0;
+  // DX-ONEPATH step 5: each frame read on its page (readPixels(page), each page read once).
+  const read = [];
+  let filled = 0;
   for (const f of missing) {
+    const page = f.page | 0;
+    if (read[page] === undefined) read[page] = readPixels(page) || null;
+    const pixels = read[page];
+    if (!pixels) continue;
     const r = f.frame;
     const texels = typeof f.base?.texels === 'number' ? f.base.texels : frameAlphaKinds(pixels, r.x, r.y, r.w, r.h);
     f.base = { ...(f.base || {}), texels, solidTexels: frameSolidTexels(pixels, r.x, r.y, r.w, r.h) };
     // E-576: its largest solid rectangle (WebGPU's inner draw), read with them.
     const rect = frameSolidRect(pixels, r.x, r.y, r.w, r.h);
     if (rect !== null) f.base.solidRect = rect;
+    filled++;
   }
-  return missing.length;
+  return filled;
 }
 
 /**
@@ -497,7 +505,7 @@ export function sheetCastsSolid(json, proxy) {
 
 /**
  * N-203: whether a sheet of the big atlas stands on a contact (a render with height maps), whatever its json says the sun
- * casts. Left to its sheet, such a sheet casts its solid for the lamps (sunShadowMap.js compactColumnRows: a render's frame
+ * casts. Left to its sheet, such a sheet casts its solid for the lamps (sunShadowMap.js compactKeyedColumnRows: a render's frame
  * casts columns for them even when the sun takes its card), so the lamps' rows keep the frame the camera sees.
  * @param {{ animations?: object, frames?: object } | null | undefined} json the big atlas's
  * @param {{ animations?: Record<string, { prefixedName?: string }> } | null | undefined} proxy the sheet's proxy entry

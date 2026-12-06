@@ -20,17 +20,19 @@ out vec2 vLocal;
 out vec4 vColor;
 out vec2 vWorld;
 out vec4 vAtlasUV;
-out vec2 vTileInv;
+out vec3 vTileInv; // z: the frame's page of the atlas (atlasPages.js)
 out vec2 vTileOff;
 
 void main() {
   int tid = int(aInstTexId + 0.5);
   ivec2 lutSize = textureSize(uTexLut, 0);
   // N-111: lutPerRow textureIds a row, so no side of the LUT passes MAX_TEXTURE_SIZE (instancedSpriteBatch.js).
-  int lutPerRow = lutSize.x / 3;
+  int lutPerRow = lutSize.x > 290 ? lutSize.x * 96 / 290 : lutSize.x / 3;
   vec2 aInstSize = vec2(0.0);
   vec4 aInstUV = vec4(0.0);
   vec4 aInstTrim = vec4(0.0);
+  // DX-ONEPATH step 5: the frame's page of the atlas (its layer), over its trim x in the table (TEX_LUT_PAGE_STRIDE).
+  float aInstPage = 0.0;
   if (tid >= 0 && tid < lutPerRow * lutSize.y) {
     ivec2 lutAt = ivec2(3 * (tid % lutPerRow), tid / lutPerRow);
     vec4 t0 = texelFetch(uTexLut, lutAt, 0);
@@ -38,7 +40,8 @@ void main() {
     vec4 t2 = texelFetch(uTexLut, lutAt + ivec2(2, 0), 0);
     aInstSize = t0.xy;
     aInstUV = vec4(t0.zw, t1.xy);
-    aInstTrim = vec4(t1.zw, t2.xy);
+    aInstPage = floor(t1.z / 65536.0);
+    aInstTrim = vec4(t1.z - aInstPage * 65536.0, t1.w, t2.xy);
   }
 
   uint tintBits = floatBitsToUint(aInstTintBits);
@@ -69,9 +72,12 @@ void main() {
   // _lightHalo) sends its alpha negative: the fragment shaders add its colour (alpha 0 out) and read its size as coverage.
   float weedAddSign = 1.0;
   if (tid >= 0 && tid < lutPerRow * lutSize.y && lutSize.x > 3 * lutPerRow + 1) {
-    int weedAs = tid % lutPerRow;
-    if (weedAs < 96) {
-      vec4 weedAf = texelFetch(uTexLut, ivec2(3 * lutPerRow + 1, tid / lutPerRow), 0);
+    // Past 96 frames a row, each 96 has two flags texels of its own (textureLutLayout).
+    int weedArow = tid % lutPerRow;
+    int weedAg = weedArow / 96;
+    int weedAs = weedArow - 96 * weedAg;
+    {
+      vec4 weedAf = texelFetch(uTexLut, ivec2(3 * lutPerRow + 2 * weedAg + 1, tid / lutPerRow), 0);
       int weedAc = weedAs / 24;
       float weedAv = weedAc == 0 ? weedAf.x : (weedAc == 1 ? weedAf.y : (weedAc == 2 ? weedAf.z : weedAf.w));
       if (((uint(weedAv) >> uint(weedAs - 24 * weedAc)) & 1u) != 0u) weedAddSign = -1.0;
@@ -80,6 +86,6 @@ void main() {
   vColor = vec4(rgb, instA * uColor.a * weedAddSign);
   vWorld = uTileWorld.w > 0.5 ? world * uTileWorld.z + uTileWorld.xy : world;
   vAtlasUV = aInstUV;
-  vTileInv = aInstTileInv;
+  vTileInv = vec3(aInstTileInv, aInstPage);
   vTileOff = aInstTileOff;
 }

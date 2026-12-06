@@ -121,7 +121,9 @@ const f32Bits = (v) => {
  * (a bit per name in `eventNames`, fired as the step starts), `stepTime` (where it starts in its clip, ms) and
  * `stepFrame` (its frame, an index in `frameNames`). Per
  * frame: `framePoints`, x and y per name in `pointNames` in the cell (NaN where it has none; the clip's ground is
- * subtracted where they are read).
+ * subtracted where they are read), and `frameGroundY`, the frame's `groundY`: the cell's row where the floor is in that
+ * pose (what is drawn below it lies on the floor, what is above stands on it: a lying body's top row, a standing one's
+ * feet), NaN for a frame without one (pieceClipTable.js packs it into the steps for the shadows).
  * Pieces are placed as Pixi places a layer (the fork's format.ts): anchor = pivot / rect size, position = at + (x, y) +
  * pivot, rotation r degrees clockwise, scale (sx, sy). Pieces sharing a rect share a sprite (`rectSprites`), one atlas
  * frame. `pieceTextureId` is zero until finalizeTextureIds resolves the sprites.
@@ -334,6 +336,12 @@ export function lpcPieceAsset(name, doc) {
       framePoints[(f * pointNames.length + k) * 2 + 1] = +at[1];
     });
   });
+  // N-486: the frames' floor rows (a number in the file, else none).
+  const frameGroundY = new Float32Array(frameNames.length).fill(NaN);
+  frameNames.forEach((id, f) => {
+    const g = docFrames[id].groundY;
+    if (typeof g === 'number' && Number.isFinite(g)) frameGroundY[f] = g;
+  });
   const clips = clipNames.length;
   if (clips > 0xffff) throw new Error(`WeedJS: .lpc ${name} has ${clips} clips (at most 65535)`);
   const f32 = (a) => Float32Array.from(a);
@@ -369,7 +377,7 @@ export function lpcPieceAsset(name, doc) {
     framePieceStart: Uint32Array.from(framePieceStart),
     framePieceCount: Uint16Array.from(framePieceCount),
     pieceSpriteNames: piece.sprite,
-    pieceTextureId: new Uint16Array(piece.x.length),
+    pieceTextureId: new Uint32Array(piece.x.length),
     pieceX: f32(piece.x),
     pieceY: f32(piece.y),
     pieceRotation: f32(piece.rot),
@@ -391,6 +399,7 @@ export function lpcPieceAsset(name, doc) {
     stepTime: Uint32Array.from(stepTime),
     pointNames,
     framePoints,
+    frameGroundY,
     rectSprites: sprites,
     // The parts' named frames (pieceSheetJson's extra animations) and, by set, direction and fragment, each piece's
     // texture name (the atlas's) and rest position from the ground.

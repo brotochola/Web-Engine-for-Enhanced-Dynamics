@@ -46,7 +46,7 @@ enum {
 
 enum { MODE_BODIES = 1, MODE_SORT_Y = 2 };
 
-#define INVALID_TEXTURE_ID 0xFFFFu
+#define INVALID_TEXTURE_ID 0xFFFFFFu
 
 #define PTR(T, c) ((T *)(uintptr_t)t[c])
 
@@ -69,7 +69,8 @@ typedef struct {
   const float *x, *y, *rotC, *rotS;
   const uint8_t *sActive, *sVisible;
   const float *halfW, *halfH;
-  const uint8_t *sSheet;
+  /* DX-ONEPATH decision 2: SpriteRenderer.spritesheetId is u16. */
+  const uint16_t *sSheet;
   const uint16_t *sMask;
   const float *visualRange;
   float *oY;
@@ -84,7 +85,8 @@ typedef struct {
   const float *anchorX, *anchorY, *scaleX, *scaleY;
   const uint8_t *inherit;
   const float *faceC, *faceS;
-  const uint16_t *lastTexture, *frameW, *frameH;
+  const uint32_t *lastTexture;
+  const uint16_t *frameW, *frameH;
   uint32_t frames;
 } cols_t;
 
@@ -103,7 +105,7 @@ INLINE cols_t columns(uint32_t table) {
   k.sVisible = PTR(const uint8_t, S_VISIBLE);
   k.halfW = PTR(const float, S_HALF_W);
   k.halfH = PTR(const float, S_HALF_H);
-  k.sSheet = PTR(const uint8_t, S_SHEET);
+  k.sSheet = PTR(const uint16_t, S_SHEET);
   k.sMask = PTR(const uint16_t, S_MASK);
   k.visualRange = PTR(const float, C_VISUAL_RANGE);
   k.oY = PTR(float, O_Y);
@@ -131,7 +133,7 @@ INLINE cols_t columns(uint32_t table) {
   k.inherit = PTR(const uint8_t, S_INHERIT);
   k.faceC = PTR(const float, S_FACE_C);
   k.faceS = PTR(const float, S_FACE_S);
-  k.lastTexture = PTR(const uint16_t, E_LAST_TEXTURE);
+  k.lastTexture = PTR(const uint32_t, E_LAST_TEXTURE);
   k.frameW = PTR(const uint16_t, E_FRAME_W);
   k.frameH = PTR(const uint16_t, E_FRAME_H);
   k.frames = t[E_FRAMES];

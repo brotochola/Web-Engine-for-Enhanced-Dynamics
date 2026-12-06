@@ -15,12 +15,13 @@ const FLAGS = { faces: true, sunMap: true, selfShadow: true, lampMap: true, ids:
 const LANGS = [
   {
     file: 'lightingBasic.frag.glsl',
-    sites: [/lit \+= sunTap\(uv(.*?), above, selfId\);/g, /lit \+= lampTap\(cell, uv(.*?), h, toAtlas, bound, selfId\);/g,
+    // N-485: the sun's map texel by texel, from the point's texel, as the WGSL reads it.
+    sites: [/lit \+= sunTap\(c(.*?), size, above, selfId\);/g, /lit \+= lampTap\(cell, uv(.*?), h, toAtlas, bound, selfId\);/g,
       /lit \+= lampTap\(cell, uv(.*?), h, toAtlas, 0\.5 \+ 0\.5 \/ 255\.0, 0\.0\);/g],
     offsets: [
-      { '': [0, 0], ' + vec2(texel.x, 0.0)': [1, 0], ' - vec2(texel.x, 0.0)': [-1, 0], ' + vec2(0.0, texel.y)': [0, 1],
-        ' - vec2(0.0, texel.y)': [0, -1], ' + texel': [1, 1], ' - texel': [-1, -1], ' + vec2(texel.x, -texel.y)': [1, -1],
-        ' - vec2(texel.x, -texel.y)': [-1, 1] },
+      { '': [0, 0], ' + ivec2(1, 0)': [1, 0], ' - ivec2(1, 0)': [-1, 0], ' + ivec2(0, 1)': [0, 1],
+        ' - ivec2(0, 1)': [0, -1], ' + ivec2(1, 1)': [1, 1], ' - ivec2(1, 1)': [-1, -1],
+        ' + ivec2(1, -1)': [1, -1], ' - ivec2(1, -1)': [-1, 1] },
       { '': [0, 0], ' + vec2(2.0 * h, 0.0)': [1, 0], ' - vec2(2.0 * h, 0.0)': [-1, 0], ' + vec2(0.0, 2.0 * h)': [0, 1],
         ' - vec2(0.0, 2.0 * h)': [0, -1], ' + vec2(2.0 * h)': [1, 1], ' - vec2(2.0 * h)': [-1, -1],
         ' + vec2(2.0 * h, -2.0 * h)': [1, -1], ' - vec2(2.0 * h, -2.0 * h)': [-1, 1] },

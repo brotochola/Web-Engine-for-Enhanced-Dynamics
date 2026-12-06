@@ -123,16 +123,16 @@ for (const useWebGpu of [false, true]) {
     // Some frame has heights: the batch's own program keeps those, its twin the others.
     const two = makeBatch({ useWebGpu, heightFrames: true });
     commit(two, 10);
-    assert.equal(assertEachOnce(two, two._indexedShader, `${backend} ${kind}, heights`, true).length, 2, 'two walks');
+    assert.equal(assertEachOnce(two, two._rowShader, `${backend} ${kind}, heights`, true).length, 2, 'two walks');
     assert.equal(two.vdepthMesh.geometry, two.mesh.geometry, 'both walks over the same instances');
 
     // None has: one walk, the batch's own program the vertex-depth one, no twin drawn.
     const one = makeBatch({ useWebGpu, heightFrames: false });
     commit(one, 10);
-    assert.equal(one.vdepthShaderFor(one._indexedShader), null, 'no twin');
+    assert.equal(one.vdepthShaderFor(one._rowShader), null, 'no twin');
     assert.equal(one.vdepthMesh, null, 'no twin mesh made');
     assert.equal(one.pixelDepthMeshes().before, null);
-    assert.deepEqual(assertEachOnce(one, one._indexedShader, `${backend} ${kind}, no heights`, false), [one._indexedShader], 'one walk');
+    assert.deepEqual(assertEachOnce(one, one._rowShader, `${backend} ${kind}, no heights`, false), [one._rowShader], 'one walk');
 
     // The atlas changes: the programs are made again, and the twin made then is drawn right before the batch's mesh.
     assert.equal(one.setHeightFrames(false), false, 'unchanged: nothing made');
@@ -140,11 +140,11 @@ for (const useWebGpu of [false, true]) {
     commit(one, 10);
     assert.ok(one.vdepthMesh !== null && one.vdepthMesh.visible);
     assert.equal(one.pixelDepthMeshes().before, one.vdepthMesh);
-    assert.equal(assertEachOnce(one, one._indexedShader, `${backend} ${kind}, heights again`, true).length, 2);
+    assert.equal(assertEachOnce(one, one._rowShader, `${backend} ${kind}, heights again`, true).length, 2);
     assert.equal(two.setHeightFrames(false), true);
     commit(two, 10);
     assert.equal(two.vdepthMesh.visible, false, 'the twin no longer drawn');
-    assert.deepEqual(assertEachOnce(two, two._indexedShader, `${backend} ${kind}, heights gone`, false), [two._indexedShader]);
+    assert.deepEqual(assertEachOnce(two, two._rowShader, `${backend} ${kind}, heights gone`, false), [two._rowShader]);
   });
 }
 
@@ -159,8 +159,8 @@ test('without faces, height frames change nothing: one opaque program over every
       for (const x of [...batch._buffers, ...batch._slotBuffers]) x.update = () => {};
       commit(batch, 4);
       assert.equal(batch.vdepthMesh, null);
-      assert.ok(keeps(batch._indexedShader, true) && keeps(batch._indexedShader, false));
-      assert.ok(writesPixelDepth(batch._indexedShader));
+      assert.ok(keeps(batch._rowShader, true) && keeps(batch._rowShader, false));
+      assert.ok(writesPixelDepth(batch._rowShader));
       assert.equal(batch.setHeightFrames(!heightFrames), false, 'nothing made again without faces');
     }
   }

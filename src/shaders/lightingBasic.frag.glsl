@@ -169,10 +169,10 @@ uniform vec4 uSunMapK; // kx, ky (a px of height's landing shift on the floor), 
 // N-317: the screen's uv into the map, which reaches past the screen by margins (pixiWorker _fitSunMap): times xy, plus zw.
 uniform vec4 uSunMapRect;
 
-// One tap of the sun's map: 1 lit, under a higher caster that is not the pixel's own entity (selfId) what its opacity
-// (G, DX-CASTER) leaves.
-float sunTap(vec2 uv, float above, float selfId) {
-  vec4 m = textureLod(uSunMap, uv, 0.0);
+// One tap of the sun's map, texel c (held inside the map, as the texture's clamp held a coordinate): 1 lit, under a
+// higher caster that is not the pixel's own entity (selfId) what its opacity (G, DX-CASTER) leaves.
+float sunTap(ivec2 c, ivec2 size, float above, float selfId) {
+  vec4 m = texelFetch(uSunMap, clamp(c, ivec2(0), size - 1), 0);
   return m.r * 512.0 > above && !ownTexel(m, selfId) ? 1.0 - m.g : 1.0;
 }
 
@@ -184,7 +184,14 @@ float sunVisibility(vec3 p, float selfId) {
   // N-317: the map reaches past the screen as far as the tallest point's ray lands; a ray that lands past even that has
   // nothing to read: lit. Read at the edge (the texture clamps), the edge row's shade ran up the roofs in vertical bands.
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
-  vec2 texel = 1.0 / vec2(textureSize(uSunMap, 0));
+  // N-485: the texel the point lies in by floor(), its neighbours whole texels away, as the WGSL reads the map. A floor
+  // point lands exactly on a corner of four texels (the light at a quarter of the canvas, the map at half: a light texel's
+  // centre is a map texel's corner), and the texture unit's nearest filter picked one of them by its own rounding of the
+  // coordinate: on a GTX 1650 (ANGLE, D3D11) about one frame in a hundred took the other texel along some rows and columns,
+  // so a still scene's floor shade flickered by a tap there (lpcCrowdScene ?lit=1). floor() of the shader's own float is
+  // the same every frame.
+  ivec2 size = textureSize(uSunMap, 0);
+  ivec2 c = ivec2(floor(uv * vec2(size)));
   // N-192: a floor point (z 0) takes no bias: the floor casts nothing, so its only shade is other casters', and with
   // the bias their bottom 4 px cast none (each shadow stood 4 |k| px off its caster's base). A pixel above the floor keeps it.
   // N-210: a pixel of an entity (its id known) skips its own entity's texels (ownTexel), so it keeps only the map's
@@ -197,23 +204,23 @@ float sunVisibility(vec3 p, float selfId) {
   // snapped the point to the art pixel's), so the shade is crisp on the art's grid.
   float lit = 0.0;
 // #if SHADOW_TAP_CENTER
-  lit += sunTap(uv, above, selfId);
+  lit += sunTap(c, size, above, selfId);
 // #endif SHADOW_TAP_CENTER
 // #if SHADOW_TAPS_X
-  lit += sunTap(uv + vec2(texel.x, 0.0), above, selfId);
-  lit += sunTap(uv - vec2(texel.x, 0.0), above, selfId);
+  lit += sunTap(c + ivec2(1, 0), size, above, selfId);
+  lit += sunTap(c - ivec2(1, 0), size, above, selfId);
 // #endif SHADOW_TAPS_X
 // #if SHADOW_TAPS_Y
-  lit += sunTap(uv + vec2(0.0, texel.y), above, selfId);
-  lit += sunTap(uv - vec2(0.0, texel.y), above, selfId);
+  lit += sunTap(c + ivec2(0, 1), size, above, selfId);
+  lit += sunTap(c - ivec2(0, 1), size, above, selfId);
 // #endif SHADOW_TAPS_Y
 // #if SHADOW_TAPS_DIAGONAL
-  lit += sunTap(uv + texel, above, selfId);
-  lit += sunTap(uv - texel, above, selfId);
+  lit += sunTap(c + ivec2(1, 1), size, above, selfId);
+  lit += sunTap(c - ivec2(1, 1), size, above, selfId);
 // #endif SHADOW_TAPS_DIAGONAL
 // #if SHADOW_TAPS_ANTIDIAGONAL
-  lit += sunTap(uv + vec2(texel.x, -texel.y), above, selfId);
-  lit += sunTap(uv - vec2(texel.x, -texel.y), above, selfId);
+  lit += sunTap(c + ivec2(1, -1), size, above, selfId);
+  lit += sunTap(c - ivec2(1, -1), size, above, selfId);
 // #endif SHADOW_TAPS_ANTIDIAGONAL
   return 1.0 - uSunMapK.w * (1.0 - lit * SHADOW_TAP_WEIGHT);
 }

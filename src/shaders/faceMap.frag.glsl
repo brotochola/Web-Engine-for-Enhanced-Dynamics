@@ -4,7 +4,7 @@ in vec2 vLocal;
 in vec4 vColor;
 in vec2 vWorld;
 in vec4 vAtlasUV;
-in vec2 vTileInv;
+in vec3 vTileInv;
 in vec2 vTileOff;
 flat in vec2 vFaceOct;
 in float vFaceZ;
@@ -19,7 +19,7 @@ flat in vec4 vNormalTurn;
 flat in vec2 vGbuf;
 in float vFootY;
 // #endif GBUF
-uniform sampler2D uTexture;
+uniform lowp sampler2DArray uTexture;
 // DX-MAPS: the atlas's twin page (spriteMaps.js): height in R, G (1/64 px) and a camera-space normal in B, A.
 uniform sampler2D uMaps;
 uniform vec4 uFaceSpace; // heightScaleY, groundScaleY
@@ -79,7 +79,7 @@ vec3 heightNormal(ivec2 c, float z) {
 // (x along the screen, y across the floor towards the camera, z up), and the twin's height.
 void main() {
   vec2 uv = weedUv();
-  if (texture(uTexture, uv).a * vColor.a < 0.5) discard;
+  if (texture(uTexture, vec3(uv, vTileInv.z)).a * vColor.a < 0.5) discard;
   // DX-UNSHADED: a pixel of an unshaded sheet (the maps table's mark), face or not. With the unshaded pass (UNSHADED) it
   // writes nothing here, and what is behind it is lit; without, (1/255, 0) in the face map, which the light pass lights
   // fully.

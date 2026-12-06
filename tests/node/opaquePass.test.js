@@ -166,7 +166,7 @@ async function keyedBatch(extra = {}, label = 'e448-keyed') {
   const f32 = () => alloc(Float32Array, K);
   const q = {
     count: K, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
-    tint: alloc(Uint32Array, K), textureId: alloc(Uint16Array, K), anchorX: f32(), anchorY: f32(),
+    tint: alloc(Uint32Array, K), textureId: alloc(Uint32Array, K), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, K), repeatY: alloc(Uint16Array, K), tileMode: alloc(Uint8Array, K),
     tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, K), tileOffsetV: alloc(Uint32Array, K),
     shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, K), key: alloc(Uint32Array, K),
@@ -202,11 +202,11 @@ async function keyedBatch(extra = {}, label = 'e448-keyed') {
   top += K * 4;
   const particlesByte = (top = (top + 63) & ~63);
   top += 160;
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: K, particlesByte, inverseByte: 0 });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: K, particlesByte });
   const textures = recordTextures();
   const batch = new InstancedSpriteBatch({
     capacity: K, label, useWebGpu: false, shaders, gpuPack: pack, split: true, data: rows, statics: textures,
-    keyed, posesByRow: true, opaquePass: textures, depthTest: false, depthMask: false, ...extra,
+    keyed, opaquePass: textures, depthTest: false, depthMask: false, ...extra,
   });
   for (const x of [...batch._buffers, ...batch._slotBuffers, ...(batch._opKeyedBuffers ?? [])]) x.update = () => {};
   return { q, batch, textures, K };
@@ -227,7 +227,7 @@ test('the opaque pass stays off where it cannot draw the same picture', async ()
 
 test('a keyed batch draws its frames by queue row with the opaque pass, at the painter depth of each draw slot', async () => {
   const { q, batch, textures, K } = await keyedBatch();
-  assert.ok(batch.keyed && batch.posesByRow && batch.opaqueOn && batch._opRowShader !== null);
+  assert.ok(batch.keyed && batch.opaqueOn && batch._opRowShader !== null);
   // The by-row program at the painter's depth of its draw slot, the opaque twin at the slot each row carries.
   assert.match(batch._rowShader.glProgram.vertex, /aInstDepth = 1\.0 - \(float\(gl_InstanceID\) \+ 1\.0\) \* uOpDepth;/);
   assert.match(batch._opRowShader.glProgram.vertex, /aInstDepth = 1\.0 - \(aInstPainter \+ 1\.0\) \* uOpDepth;/);
@@ -275,7 +275,7 @@ test('E-577: WebGL\'s inner draw, the opaque programs without a discard over the
   const rowsVertex = (vert) => opaqueRowVertex(spriteIndexedVertex(vert, { poseBlock: 1024 }), true);
   const source = rowsVertex(shaders.spriteVert);
   const inner = opaqueInnerGlsl(source, shaders.spriteFrag);
-  assert.match(inner, /uniform highp usampler2D uOpRects;\nuniform sampler2D uTexture;\nuniform vec2 uResolution;\nvoid main\(\) \{/);
+  assert.match(inner, /uniform highp usampler2D uOpRects;\nuniform lowp sampler2DArray uTexture;\nuniform vec2 uResolution;\nvoid main\(\) \{/);
   assert.match(inner, /vec2 weedQ = weedRect\.xy \+ weedInset \+ aQuad \* max\(weedSize, vec2\(0\.0\)\);\n {2}vec2 content = aInstTrim\.xy \+ weedQ \* aInstTrim\.zw;/);
   assert.match(inner, /weedRect = uintBitsToFloat\(texelFetch\(uOpRects, ivec2\(tid % weedRects\.x, tid \/ weedRects\.x\), 0\)\);/);
   assert.match(inner, /vLocal = weedQ;/);

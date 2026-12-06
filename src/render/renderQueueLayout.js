@@ -25,15 +25,17 @@ const FIELDS = [
     ['rotS',        Float32Array,           4,   0],
     ['alpha',       Float32Array,           4,   0],
     ['tint',        Uint32Array,            4,   0],
-    ['textureId',   Uint16Array,            2,   0],
+    ['textureId',   Uint32Array,            4,   0],
     ['anchorX',     Float32Array,           4,   0],
     ['anchorY',     Float32Array,           4,   0],
-    ['type',        Uint8Array,             1,   0],
     // Composite collector key (worldY*K+innerZ / -z / glow bias) — CPU painter when the layer y-sorts
     ['sortKey',     Float32Array,           4,   0],
     // World-space tile period in px; 0 = stretch. A u16 pair.
     ['repeatX',     Uint16Array,            2,   0],
     ['repeatY',     Uint16Array,            2,   0],
+    // After the u16 pair (E-113): with textureId a u32, a u8 column before them put repeatY in count's L1 set at
+    // capacities that are multiples of 1 024.
+    ['type',        Uint8Array,             1,   0],
     // SPRITE_TILE_MODE; offset 0..65535 = UV 0..1; signed mul written by pre_render. N-271: u32, so that a face's 24-bit
     // codes (its normal, its height and innerZ: faceMap.js) ride in them; the packs send code / 65536 to the GPU.
     ['tileMode',    Uint8Array,             1,   0],

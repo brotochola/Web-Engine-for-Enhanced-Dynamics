@@ -55,7 +55,7 @@ async function setup({ sendAll = false } = {}) {
     const f32 = () => alloc(Float32Array, rows);
     return {
       count: rows, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
-      tint: alloc(Uint32Array, rows), textureId: alloc(Uint16Array, rows), anchorX: f32(), anchorY: f32(),
+      tint: alloc(Uint32Array, rows), textureId: alloc(Uint32Array, rows), anchorX: f32(), anchorY: f32(),
       repeatX: alloc(Uint16Array, rows), repeatY: alloc(Uint16Array, rows), tileMode: alloc(Uint8Array, rows),
       tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, rows), tileOffsetV: alloc(Uint32Array, rows),
       shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, rows), key: alloc(Uint32Array, rows),
@@ -91,7 +91,7 @@ async function setup({ sendAll = false } = {}) {
   const particlesByte = (top = (top + 63) & ~63);
   top += 16 + 16 * 8;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
-  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 8, indexByte, indexCap: updateRows, particlesByte, inverseByte: 0 });
+  const pack = await bindGpuPack(memory, { tableByte, tableSlots: 8, indexByte, indexCap: updateRows, particlesByte });
   // The record textures as the GPU holds them: each made from its bits, then every upload and scatter into it. A
   // statics row is a key's 12 words, 1 024 keys a texture row; a pose texture four blocks.
   const gpu = new Map();
@@ -129,15 +129,14 @@ async function setup({ sendAll = false } = {}) {
   };
   const owner = new InstancedSpriteBatch({
     capacity: N, label: 'entities', useWebGpu: false, shaders, gpuPack: pack, split: true, data: rowsE, statics, keyed,
-    posesByRow: true,
   });
   const layer = new InstancedSpriteBatch({
     capacity: L, label: 'layer', useWebGpu: false, shaders, gpuPack: pack, split: true, data: rowsL, statics,
-    posesByRow: true, keyShare: { owner, keyBase: LAYER_KEY_BASE, sendAll },
+    keyShare: { owner, keyBase: LAYER_KEY_BASE, sendAll },
   });
   const glow = new InstancedSpriteBatch({
     capacity: N, label: 'glow', useWebGpu: false, shaders, gpuPack: pack, split: true, data: rowsG, statics,
-    posesByRow: true, premultiplyAlpha: false, blendMode: 'add', keyShare: { owner, tail: true, poses: true, sendAll },
+    premultiplyAlpha: false, blendMode: 'add', keyShare: { owner, tail: true, poses: true, sendAll },
   });
   for (const b of [owner, layer, glow]) {
     for (const x of [...b._buffers, ...b._slotBuffers]) x.update = () => {};
@@ -189,7 +188,6 @@ test('a custom layer draws keyed against the entities\' statics: one statics row
   const s = await setup();
   const { owner, layer, qE, qL, header, rng } = s;
   assert.equal(layer.keyed, true, 'the layer\'s batch is keyed');
-  assert.equal(layer.posesByRow, true, 'by queue row');
   assert.equal(layer._staticsSource, owner._staticsSource, 'it reads the entities\' statics texture');
   assert.equal(layer._rowShader.resources.uStatics, owner._staticsSource);
   assert.notEqual(layer._poseSource, owner._poseSource, 'and its own poses (its own queue)');

@@ -3,7 +3,7 @@
 struct TileUniforms {
   uTileWorld: vec4<f32>,
 }
-@group(2) @binding(0) var uTexture: texture_2d<f32>;
+@group(2) @binding(0) var uTexture: texture_2d_array<f32>;
 @group(2) @binding(1) var uSampler: sampler;
 @group(2) @binding(2) var uTexLut: texture_2d<f32>;
 @group(2) @binding(3) var<uniform> uniforms: TileUniforms;
@@ -14,7 +14,7 @@ struct VertexOut {
   @location(1) vColor: vec4<f32>,
   @location(2) vWorld: vec2<f32>,
   @location(3) vAtlasUV: vec4<f32>,
-  @location(4) vTileInv: vec2<f32>,
+  @location(4) vTileInv: vec3<f32>, // z: the frame's page of the atlas (atlasPages.js)
   @location(5) vTileOff: vec2<f32>,
 }
 
@@ -37,10 +37,12 @@ fn mainVert(
   let tid = i32(aInstTexId + 0.5);
   let lutSize = textureDimensions(uTexLut);
   // N-111: lutPerRow textureIds a row, so no side of the LUT passes the device's limit (instancedSpriteBatch.js).
-  let lutPerRow = i32(lutSize.x) / 3;
+  let lutPerRow = select(i32(lutSize.x) / 3, i32(lutSize.x) * 96 / 290, i32(lutSize.x) > 290);
   var aInstSize = vec2<f32>(0.0);
   var aInstUV = vec4<f32>(0.0);
   var aInstTrim = vec4<f32>(0.0);
+  // DX-ONEPATH step 5: the frame's page of the atlas (its layer), over its trim x in the table (TEX_LUT_PAGE_STRIDE).
+  var aInstPage = 0.0;
   if (tid >= 0 && tid < lutPerRow * i32(lutSize.y)) {
     let lutAt = vec2<i32>(3 * (tid % lutPerRow), tid / lutPerRow);
     let t0 = textureLoad(uTexLut, lutAt, 0);
@@ -48,7 +50,8 @@ fn mainVert(
     let t2 = textureLoad(uTexLut, lutAt + vec2<i32>(2, 0), 0);
     aInstSize = t0.xy;
     aInstUV = vec4<f32>(t0.zw, t1.xy);
-    aInstTrim = vec4<f32>(t1.zw, t2.xy);
+    aInstPage = floor(t1.z / 65536.0);
+    aInstTrim = vec4<f32>(t1.z - aInstPage * 65536.0, t1.w, t2.xy);
   }
   let tintBits = bitcast<u32>(aInstTintBits);
   let rgb = vec3<f32>(
@@ -77,9 +80,12 @@ fn mainVert(
   // _lightHalo) sends its alpha negative: the fragment shaders add its colour (alpha 0 out) and read its size as coverage.
   var weedAddSign = 1.0;
   if (tid >= 0 && tid < lutPerRow * i32(lutSize.y) && i32(lutSize.x) > 3 * lutPerRow + 1) {
-    let weedAs = tid % lutPerRow;
-    if (weedAs < 96) {
-      let weedAf = textureLoad(uTexLut, vec2<i32>(3 * lutPerRow + 1, tid / lutPerRow), 0);
+    // Past 96 frames a row, each 96 has two flags texels of its own (textureLutLayout).
+    let weedArow = tid % lutPerRow;
+    let weedAg = weedArow / 96;
+    let weedAs = weedArow - 96 * weedAg;
+    {
+      let weedAf = textureLoad(uTexLut, vec2<i32>(3 * lutPerRow + 2 * weedAg + 1, tid / lutPerRow), 0);
       let weedAc = weedAs / 24;
       let weedAv = select(select(select(weedAf.w, weedAf.z, weedAc == 2), weedAf.y, weedAc == 1), weedAf.x, weedAc == 0);
       if (((u32(weedAv) >> u32(weedAs - 24 * weedAc)) & 1u) != 0u) { weedAddSign = -1.0; }
@@ -88,14 +94,14 @@ fn mainVert(
   out.vColor = vec4<f32>(rgb, instA * localUniforms.uColor.a * weedAddSign); // the layer's alpha
   out.vWorld = select(world, world * uniforms.uTileWorld.z + uniforms.uTileWorld.xy, uniforms.uTileWorld.w > 0.5);
   out.vAtlasUV = aInstUV;
-  out.vTileInv = aInstTileInv;
+  out.vTileInv = vec3<f32>(aInstTileInv, aInstPage);
   out.vTileOff = aInstTileOff;
   return out;
 }
 
 @fragment
 fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
-  let t = textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff));
+  let t = textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff), weedPage(in.vTileInv));
   // N-418: a negative alpha is an additive frame's: its colour added, alpha 0.
   let ia = abs(in.vColor.a);
   let a = select(t.a * ia, 0.0, in.vColor.a < 0.0);
@@ -104,6 +110,6 @@ fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn mainFragAdd(in: VertexOut) -> @location(0) vec4<f32> {
-  let t = textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff));
+  let t = textureSample(uTexture, uSampler, weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff), weedPage(in.vTileInv));
   return vec4<f32>(t.rgb * in.vColor.rgb * abs(in.vColor.a), 0.0);
 }

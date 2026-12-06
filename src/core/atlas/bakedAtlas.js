@@ -81,7 +81,30 @@ export function bitmapTexels(bitmap) {
 
 /** What the pixel readers use of an atlas's JSON (a smaller structured clone to the worker). */
 export function pixelJsonOf(json) {
-  return { frames: json.frames, animations: json.animations, meta: { maps: json.meta?.maps, size: json.meta?.size } };
+  return { frames: json.frames, animations: json.animations, meta: { maps: json.meta?.maps, size: json.meta?.size, pages: json.meta?.pages } };
+}
+
+/**
+ * DX-ONEPATH step 5: a baked atlas's pages' PNGs: the first is `assets.bigAtlas.png`, each other the file its JSON names
+ * (meta.pages[i].image), beside the first. A bake whose JSON lists no pages is from before them: it is baked again.
+ * @param {{ png: string }} bigAtlasAsset
+ * @param {object} json the baked JSON
+ * @param {string} sceneName for the error
+ * @returns {string[]} a URL a page, the first the asset's own
+ */
+export function bakedPageUrls(bigAtlasAsset, json, sceneName) {
+  const pages = json?.meta?.pages;
+  if (!Array.isArray(pages) || pages.length === 0) {
+    throw new Error(`${sceneName}: its baked bigAtlas JSON lists no pages (meta.pages), a bake from before atlas pages. ` +
+      'Bake it again (npm run bake:atlas).');
+  }
+  return pages.map((p, i) => {
+    if (i === 0) return bigAtlasAsset.png;
+    if (typeof p?.image !== 'string' || p.image === '') {
+      throw new Error(`${sceneName}: its baked bigAtlas JSON names no file for page ${i} (meta.pages[${i}].image). Bake it again (npm run bake:atlas).`);
+    }
+    return siblingAssetUrl(bigAtlasAsset.png, p.image);
+  });
 }
 
 /**
@@ -91,18 +114,20 @@ export function pixelJsonOf(json) {
  *   unshadedGlows?: boolean, padding?: number }} opts
  *   decals: the scene stamps decals (config.particle.decals), so every frame's pixels are read for them;
  *   unshadedGlows and padding: for the built-ins a bake from before them lacks (createBigAtlas's options)
- * @returns {Promise<{ json: object, imageBitmap: ImageBitmap, mapsBitmap: ImageBitmap | null,
- *   decals: { textures: object, frameNameToId: object } | null, inspect: () => Promise<HTMLCanvasElement | OffscreenCanvas> }>}
+ * @returns {Promise<{ json: object, imageBitmaps: ImageBitmap[], mapsBitmap: ImageBitmap | null,
+ *   decals: { textures: object, frameNameToId: object } | null, inspect: () => Promise<Array<HTMLCanvasElement | OffscreenCanvas>> }>}
+ *   imageBitmaps and inspect's canvases: a page each (DX-ONEPATH step 5)
  */
 export async function loadBakedAtlas(bigAtlasAsset, { decals, sceneName, worker, unshadedGlows = false, padding = 2 }) {
   const jsonPromise = fetchAssetJson(bigAtlasAsset.json, 'baked bigAtlas JSON');
   // DX-MAPS: the twin page the bake wrote beside the atlas, fetched once the JSON names it, while the atlas loads.
   const mapsPromise = jsonPromise.then((json) => loadBakedMapsPage(bigAtlasAsset, json, sceneName));
-  const [json, png, mapsBitmap] = await Promise.all([
-    jsonPromise,
-    fetchAssetRead(bigAtlasAsset.png, 'baked bigAtlas PNG', (r) => r.blob()).then((r) => r.body),
-    mapsPromise,
-  ]);
+  const fetchPng = (url) => fetchAssetRead(url, 'baked bigAtlas PNG', (r) => r.blob()).then((r) => r.body);
+  // The first page fetched with the JSON; the others once it names them.
+  const firstPng = fetchPng(bigAtlasAsset.png);
+  const pngsPromise = jsonPromise.then((json) => Promise.all(bakedPageUrls(bigAtlasAsset, json, sceneName)
+    .map((url, i) => (i === 0 ? firstPng : fetchPng(url)))));
+  const [json, pngs, mapsBitmap] = await Promise.all([jsonPromise, pngsPromise, mapsPromise]);
   loadMark('atlas fetched');
   // The built-ins the bake lacks (the engine added them since): drawn here, placed and drawn into the atlas with its
   // pixel work; the completed atlas is then the renderer's bitmap.
@@ -110,13 +135,13 @@ export async function loadBakedAtlas(bigAtlasAsset, { decals, sceneName, worker,
   const builtins = missing.length > 0 ? drawBuiltinTextures({ unshadedGlows, only: missing }) : [];
   if (missing.length > 0) debugWorkerLog(`[Scene] The baked bigAtlas lacks the built-ins ${missing.join(', ')}: added at load.`);
   const builtinBitmaps = await Promise.all(builtins.map((b) => createImageBitmap(b.canvas)));
-  // Otherwise the renderer's texture is the PNG decoded by the browser off this thread; the worker decodes its own copy.
-  const bitmapPromise = builtins.length > 0 ? null : createImageBitmap(png);
+  // Otherwise the renderer's texture is the PNGs decoded by the browser off this thread; the worker decodes its own copy.
+  const bitmapPromise = builtins.length > 0 ? null : Promise.all(pngs.map((png) => createImageBitmap(png)));
   const pixelsPromise = runJobOrHere(
     worker,
     'bakedPixels',
     {
-      png,
+      pngs,
       json: pixelJsonOf(json),
       decals: decals === true,
       builtins: builtins.map((b, i) => ({ name: b.name, image: builtinBitmaps[i], unshaded: b.unshaded === true })),
@@ -125,7 +150,7 @@ export async function loadBakedAtlas(bigAtlasAsset, { decals, sceneName, worker,
     builtinBitmaps,
     // On this thread: the built-ins' canvases (their bitmaps went to the worker).
     async () => completeBakedPixels({
-      image: bitmapPromise ? await bitmapPromise : await createImageBitmap(png),
+      images: bitmapPromise ? await bitmapPromise : await Promise.all(pngs.map((png) => createImageBitmap(png))),
       json,
       decals: decals === true,
       builtins: builtins.map((b) => ({ name: b.name, image: b.canvas, unshaded: b.unshaded === true })),
@@ -140,17 +165,19 @@ export async function loadBakedAtlas(bigAtlasAsset, { decals, sceneName, worker,
   const pixels = await pixelsPromise;
   loadMark('atlas pixels');
   if (pixels.added) addBuiltinsToJson(json, pixels.added);
-  const imageBitmap = pixels.bitmap || (await bitmapPromise);
+  // The pages decoded here; the page the built-ins went on, the worker's completed one.
+  const imageBitmaps = bitmapPromise ? await bitmapPromise : await Promise.all(pngs.map((png, i) =>
+    (pixels.bitmap && i === pixels.added.page ? pixels.bitmap : createImageBitmap(png))));
   // H-EDGE (E-448): a bake from before H-EDGE wrote no frame texels; read from its pixels, once.
   if (pixels.texels) applyFrameTexels(json, pixels.texels);
   return {
     json,
-    imageBitmap,
+    imageBitmaps,
     mapsBitmap,
     decals: pixels.decals,
-    // The inspector and the download, on demand: the bake's PNG decoded again into a canvas (the built-ins added at load
-    // are in the renderer's bitmap, not in it).
-    inspect: () => canvasOf(png),
+    // The inspector and the download, on demand: the bake's PNGs decoded again into canvases (the built-ins added at load
+    // are in the renderer's bitmaps, not in them).
+    inspect: () => Promise.all(pngs.map((png) => canvasOf(png))),
     // DBG-6: the maps page's texels for the inspector, read again and back exactly (null: the bake has none).
     inspectMaps: async () => {
       const bitmap = await loadBakedMapsPage(bigAtlasAsset, json, sceneName);

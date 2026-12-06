@@ -21,6 +21,8 @@ uniform vec4 uGpuParticles; // x: now (ms on this ring's epoch), y: pixel snap
 out vec2 vLocal;
 out vec4 vColor;
 out vec4 vAtlasUV;
+// DX-ONEPATH step 5: the frame's page of the atlas (atlasPages.js), over its trim x in the table.
+flat out float vPage;
 
 float easeOf(float t, uint id) {
   if (t <= 0.0) return 0.0;
@@ -74,6 +76,7 @@ void main() {
   vLocal = aQuad;
   vColor = vec4(0.0);
   vAtlasUV = vec4(0.0);
+  vPage = 0.0;
   float age = uGpuParticles.x - aTime.x;
   if (age < 0.0 || age >= aTime.y) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // unborn or dead: outside clip space, no fragments
@@ -108,7 +111,7 @@ void main() {
   if (anim < animSize.x * animSize.y) tid = int(texelFetch(uAnimStart, ivec2(anim % animSize.x, anim / animSize.x), 0).r + 0.5);
   ivec2 lutSize = textureSize(uTexLut, 0);
   // N-111: lutPerRow textureIds a row, so no side of the LUT passes MAX_TEXTURE_SIZE (instancedSpriteBatch.js).
-  int lutPerRow = lutSize.x / 3;
+  int lutPerRow = lutSize.x > 290 ? lutSize.x * 96 / 290 : lutSize.x / 3;
   vec2 size = vec2(0.0);
   vec4 uv = vec4(0.0);
   vec4 trim = vec4(0.0);
@@ -119,7 +122,8 @@ void main() {
     vec4 t2 = texelFetch(uTexLut, lutAt + ivec2(2, 0), 0);
     size = t0.xy;
     uv = vec4(t0.zw, t1.xy);
-    trim = vec4(t1.zw, t2.xy);
+    vPage = floor(t1.z / 65536.0);
+    trim = vec4(t1.z - vPage * 65536.0, t1.w, t2.xy);
   }
 
   vec2 center = vec2(x, y + z);

@@ -217,6 +217,11 @@ Since v0.16.0:
   render-target layer under a turned camera can differ by a few pixels on sprite edges (the GPU computes in floats what
   the CPU did in doubles). Every other sprite format is gone, with their keys (below): a sprite holds 44 bytes less on
   the CPU and 88 less on the GPU (11 and 22 MB at 250 000 sprites), and engine.wasm is 14 KB smaller.
+- **A caster's own shadow way no longer costs every shadow** (DX-ONEPATH). One `ShadowCaster` asking for anything (a sun or
+  lamp kind, `orient: 'fixed'`, an opacity under 1, a base radius, a frame of its own with `setSprite`) used to send every
+  caster's sun shadow the long way (three times the bytes, JS passes over them) and, with piece characters in the scene,
+  expanded them on the CPU. Now each caster's values go to the GPU by entity, and only when they change; the pictures
+  are the same. A scene whose casters ask for nothing pays nothing.
 - **Rendering keys removed** (DX-ONEPATH). Each picked between ways to draw the same picture, or did nothing; the engine
   keeps the way it measured best. A config that still sets one gets the unknown-key line at load:
   `renderer.indexedSprites`, `renderer.keyedPosesByRow`, `lighting.keyedCasters`, `lighting.gbuffer` (always two targets
@@ -252,10 +257,35 @@ Since v0.16.0:
 - **New load errors instead of a wrong picture or a silent fallback** (DX-ONEPATH): more than 1 048 575 entities; a class
   with both a SpriteRenderer and a piece character; more than 32 768 piece clips, or a clip frame of more than 255
   layers; more than 16 layers, the config's and the engine's own (a layer past them was left out with a console line); an
-  atlas of 65 536 frames or more (a character drew another's pieces); more sprites and queue rows than the GPU's statics
+  atlas of more than 1 048 575 frames (a character drew another's pieces); more sprites and queue rows than the GPU's statics
   table holds (2 795 520 on WebGPU and 4 194 304 on WebGL by the portable limits; past them the GPU is asked for its
   own), where frames used to fall back to another format without a word; a GPU that cannot make the G-buffer's
   two-target render target. None of the engine's 170 scenes fails.
+- **An `.lpc` or Adobe Animate character takes one sprite-sheet id** (DX-ONEPATH). The atlas gives every 256 of its
+  animations a sheet id of their own (`bigAtlas@1`, `bigAtlas@2`, …), so `setSprite` can store any static sprite in
+  two bytes, and a character's pieces, about 1 700 animations an `.lpc`, took about 6.6 of them: past about 34
+  different `.lpc` characters the 255 ids ran out, every worker logged "Too many spritesheets" and `setSprite` failed
+  on the static sprites past the last id. Pieces are drawn by their character, never by `setSprite`, so those sheets no
+  longer list them: 255 ids hold about 250 characters. `setSprite` with the name of a character's piece (past the
+  atlas's first 256 animations) now logs an error and leaves the sprite as it was.
+- **An atlas holds up to 1 048 575 frames** (DX-ONEPATH, frame ids past 16 bits). A frame's id in the atlas was 16 bits
+  wherever it was kept: an atlas of 65 536 frames or more (about 39 different `.lpc` characters) would have drawn a
+  character with another's pieces. It is 20 bits now, so the atlas's size is the wall: about 70 different `.lpc`
+  characters fit an 8192 atlas.
+  - `ShadowCaster.textureId` is a Uint32Array (it was a Uint16Array).
+  - The particles', decorations', bullets' and meshes' texture columns stay 16 bits: the atlas puts every piece
+    character's animations after the others, and an atlas whose other animations pass 65 534 does not load. A
+    character's piece named as such a texture is none, with a warning.
+- **A sheet may have up to 65 535 directions** (DX-ONEPATH). `DirectionalSprite.directionIndex` is a Uint16Array (it was a
+  Uint8Array) and holds 65535 before the first direction (it was 255); a count form takes `count` up to 65 535. A
+  directional caster's frame in the sun's and the lamps' shadows always comes from the WASM kernels now: a sheet past
+  255 directions, or direction tables past a fixed pool of 65 536 words, fell back to JS passes on pre-render every
+  frame. The pool is sized from the scene's tables (Predator's 256 KB -> 34 KB). New load errors: a direction that names
+  one of the sheet's animations past its first 256 (a sprite holds its animation's index in a byte, so such a direction
+  drew another animation), and a direction table with no direction facing the camera (angles that are not numbers).
+- **Fixed: `ShadowCaster.setSprite({ frame })` cast another frame's shadow** when the frame's animation was not the
+  atlas's first: it stored the animation's index where the shadow programs read a frame id. A name that is no
+  animation of the atlas now warns.
 - **A save holds its sprites' names** (SPRITE_NAMES): `SpriteRenderer.spritesheetId` and `animationState` are indices into
   the atlas, which a re-baked atlas or a changed asset list reorders, so an old save drew other sprites (Predator's houses
   as a target frame). A load now finds each name in the atlas it runs with; a sprite the atlas lacks keeps its ids, with
@@ -409,3 +439,78 @@ Before it:
   load (more often in a browser that had loaded a page before).
 - **Keyed shadows on WebGPU too** (E-220): the sun's and the lights' shadow passes over keyed sprites, which WebGL had
   (E-191), now run on WebGPU as well. Predator on WebGPU: pre-render about -12 %, the renderer about -22 %.
+- **Fixed: on WebGL a still lit scene's floor shade could flicker** (N-485): about one frame in a hundred on a GTX 1650,
+  the sun's shade on the floor jumped by one shadow-map texel along a few rows and columns, and back the next frame. The
+  light pass now reads the sun's shadow map texel by texel, as WebGPU's does, so where a floor point lands on the corner
+  of four map texels it always takes the same one: on WebGL the edges of the sun's shade on the floor move by one map
+  texel (2 px at the default `shadowResolution`) in places. WebGPU draws as before.
+- **Lying and falling `.lpc` characters cast their shadows from the floor** (N-486, N-489): an `.lpc` file's frames may
+  carry `groundY`, the row of the 64×64 cell where the floor is in that pose (the feet's row standing, the top of the body
+  lying). A pose whose row is not its action's ground casts each point from where it is over the floor, along the sun's
+  or the lamp's ray, by its height, on WebGL and WebGPU: at least a slab six cell rows thick, so a body on the floor casts
+  a short shadow that hugs it, shifted away from the light; its width faces the light as much as it still stands. A
+  death, a fall or a hurt's last frames no longer cast a tall shadow from the feet, and a falling body's shadow leans
+  with the light from frame to frame instead of smearing under it. Frames without the field, and frames whose row is the
+  action's own ground (standing, walking), cast exactly as before.
+- **More than 255 sprite sheets** (DX-ONEPATH decision 2). `SpriteRenderer.spritesheetId` and `animationState` are
+  Uint16Array: a scene may register 65 535 sheets (it stopped at 255, with an error), a sheet's animations are shown
+  up to its 65 535th, and `DirectionalSprite.animation` is a Uint16Array too. A direction table may name a sheet's
+  animation past the 256th (it was a load problem). A game that writes the columns itself gets values past 255 kept,
+  where a byte wrapped them.
+- **A character's piece is a plain sprite** (DX-ONEPATH decision 2). `setSprite('rati', 'part_blown_down_head')`, or
+  `setSprite` with the piece's atlas name, draws an `.lpc` or Adobe Animate character's piece (its head, say) on its
+  own; past the atlas's 256th animation it was refused. bigAtlas's chunk sheets (`bigAtlas@1`, `bigAtlas@2`, …) are
+  gone: a static sprite past the 256th animation is stored as `bigAtlas` and its own index, so the sheet name read
+  back from `spritesheetId` is `bigAtlas` where it was `bigAtlas@k`. Past bigAtlas's 65 535th animation (only a
+  crowd's pieces get there) the piece is stored as its character's sheet.
+- **Which sprite an entity shows, by name** (DX-ONEPATH decision 2): `entity.hasSprite()`, `entity.getSpritesheetName()`
+  and `entity.getAnimationName()`, and `SpriteRenderer.hasSprite(i)`, `getSpritesheetName(i)`, `getAnimationName(i)`
+  by index, so a game no longer reads `spritesheetId` and `animationState`. The names are the ones `setSprite` and
+  `setSpritesheet` take (`setSprite('props', 'barrel')` reads back 'props', 'barrel'; a texture reads 'bigAtlas' and
+  its name; a playing animation its name, a DirectionalSprite's direction included); null (false) without a sprite.
+  `setSprite(sheet, animation)` of a one-frame animation now stores that animation, not the one named after its frame:
+  an `.lpc` part is drawn through its own animation (the same pixels), and a still whose frame has another name, refused
+  before, shows.
+- **Saves: format 10, earlier saves do not load** (DX-ONEPATH decision 2). The save holds the sprite ids as 16 bits; a
+  save made by an earlier version is rejected at load with `SaveGame: this save is format 9; this build loads format 10
+  only`.
+- **The big atlas packs each picture once** (DX-ATLASDEDUP): frames that show the same pixels (an Adobe Animate piece under
+  several names, an LPC sheet's repeated frames, the same part in several `.lpc` characters) share one rectangle, so the
+  atlas is smaller (an Adobe character's by about two thirds, an LPC sheet set's by a tenth). Frame names, ids and saves
+  are as they were; a game reading the atlas json finds those frames on the same rectangle. Where the atlas changes size,
+  sprites sampled between texels can move by a few levels at their edges, as when a game adds or removes a picture.
+- **The big atlas goes on pages past its largest side** (DX-ONEPATH step 5). An atlas whose pictures do not fit
+  `assets.maxAtlasWidth` x `maxAtlasHeight` is no longer an error: it goes on several pages, the layers of one texture
+  array, and still draws in one bind and one draw. A GPU whose textures are smaller than the pages gets the atlas packed
+  again at its own largest side. An atlas that fits one page is packed and drawn as before.
+  - A page is at most `assets.maxAtlasWidth` x `maxAtlasHeight`, 4096 by default as before: four pages of 4096 draw as
+    fast as one of 8192 and pack several times faster, and a bake on them loads on GPUs whose textures stop at 4096.
+  - Baked atlases have a new format: `bigAtlas.png` is the first page, the others `bigAtlas-1.png`, `bigAtlas-2.png`, ...
+    beside it, listed in `meta.pages`. A bake made by an earlier version is refused at load: bake it again
+    (`npm run bake:atlas`).
+  - `SpriteSheetRegistry.createBigAtlas` returns `canvases`, a canvas a page, instead of `canvas`;
+    `BigAtlasInspector.show` and `toggle` take that array. The atlas json lists `meta.pages`, and a frame on a page past
+    the first has `page`.
+  - `scene.extractDecalTextures(canvas, json)` reads the first page only.
+  - Atlases kept in Cache Storage by an earlier version are packed again once (the cache's format changed).
+- **The texture table keeps every frame's flags past 786 432 frames** (DX-ONEPATH step 5): a frame past them in a row
+  was drawn as soft and never additive; now it is drawn as its pixels say.
+- **`getAnimationFrame()` and `isAnimation(name)`**: which frame of its animation a sprite shows now (0-based; -1 with no
+  sprite or no animation yet), and whether it plays the animation `name`, which compares indices, not strings. Both are
+  on the entity and on `SpriteRenderer` by index (`SpriteRenderer.getAnimationFrame(i)`,
+  `SpriteRenderer.isAnimation(i, name)`). The frame comes from the animation clock, the same way the renderer picks it:
+  a play-once animation past its end reads its last frame, one at speed 0 the frame it stopped on, a texture 0, a
+  DirectionalSprite the frame of the direction it draws.
+- **`setSprite(sheet, animation, frameIndex)` shows the frame on any sheet** (N-490: before, a frame of an animation
+  longer than one frame was refused on sheets packed as whole frames, such as Predator's civilians, and the sprite kept
+  what it showed).
+  - `setSprite('civil1', 'hurt', -1)` (the last frame; `0` the first) and `setSprite('civil1_hurt_5')` (a frame by its
+    atlas name) show that frame.
+  - The frame reads back as `getSpritesheetName()`, `getAnimationName()` and `getAnimationFrame()`.
+  - It stays on its frame whatever the animation speed, until `setSpritesheet` or `setAnimation` play an animation
+    again.
+  - A frame the animation does not have is refused with an error, and the sprite stays as it was.
+  - `SpriteRenderer.isAnimated` is 2 for such a still. It is 0 for a texture or a one-frame animation, and 1 for a
+    playing animation.
+- **`SpriteRenderer.animationFrame` is gone.** Nothing had written it since animations follow a clock: read
+  `getAnimationFrame()`.

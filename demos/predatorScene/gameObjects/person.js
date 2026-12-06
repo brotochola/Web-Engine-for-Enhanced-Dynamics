@@ -24,7 +24,6 @@ import {
 } from '../effectPresets.js';
 import {
   ParticleEmitter,
-  SpriteSheetRegistry,
   Flash,
   SoundManager,
   GameObject,
@@ -470,7 +469,7 @@ export class Person extends Lootable {
    */
   static onDeathAnimationComplete(i) {
     // The spritesheet this person uses (e.g., "civil1"), by name: the decal draws from it
-    const spritesheetName = SpriteSheetRegistry.getSpritesheetName(SpriteRenderer.spritesheetId[i]);
+    const spritesheetName = SpriteRenderer.getSpritesheetName(i);
 
     // Stamp the last frame of the hurt animation as a dead body decal: (spritesheet, animation, frame)
     Decal.stamp({

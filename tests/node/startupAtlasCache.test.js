@@ -52,7 +52,7 @@ test('the key\'s text: the format, version, code, assets, resolved options and s
   const text = JSON.parse(atlasCacheKeyText({
     assets: { a: '/a.png' }, options: {}, builtins: [{ name: '_lightGlow', unshaded: true }], sources: [['/a.png', 'ff']], version: '9', code: 'c0de',
   }));
-  assert.equal(text.format, 1);
+  assert.equal(text.format, 2);
   assert.equal(text.version, '9');
   assert.equal(text.code, 'c0de');
   assert.deepEqual(text.options, {
@@ -93,7 +93,7 @@ function run(assets, storage, { version = '1.0.0', enabled = true, extra = {} } 
 
 const summary = (r) => ({
   json: JSON.stringify(r.json),
-  pixels: hashBytes(toStraight(r.imageBitmap)),
+  pixels: r.imageBitmaps.map((b) => hashBytes(toStraight(b))).join(','),
   maps: r.mapsBitmap ? hashBytes(r.mapsBitmap.data) : null,
   decals: decalHashes(r.decals),
 });
@@ -116,7 +116,7 @@ test('a miss packs and writes after; a hit is the same atlas; a changed byte mis
     assert.equal(storage.urls(ATLAS_CACHE_NAME).length, 0, 'nothing written before');
     await miss.background;
     const written = storage.urls(ATLAS_CACHE_NAME);
-    assert.deepEqual(written.map((u) => u.split('/').pop()).sort(), ['atlas.json', 'atlas.png', 'maps.rgba']);
+    assert.deepEqual(written.map((u) => u.split('/').pop()).sort(), ['atlas-0.png', 'atlas.json', 'maps.rgba']);
     assert.ok(written.every((u) => u.startsWith('http://game.test/__weedjs/atlas-cache/')));
 
     const hit = await run(assets, storage);

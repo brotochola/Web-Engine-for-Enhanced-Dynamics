@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { CAST_CODE_PIECE, GPU_INDEXED_STATIC_FLOATS, GPU_STATIC_FLOATS } from '../../src/render/gpuQueueLayout.js';
+import { GPU_INDEXED_STATIC_FLOATS, GPU_STATIC_FLOATS } from '../../src/render/gpuQueueLayout.js';
 import { lampMapVertex, lampMapWgsl } from '../../src/render/lampShadowMap.js';
 import { sunMapVertex, sunMapWgsl } from '../../src/render/sunShadowMap.js';
 import {
@@ -10,8 +10,7 @@ import {
   STATICS_TEX_ROW_SHIFT,
   spriteIndexedVertex,
   spriteIndexedWgsl,
-  spriteShadowRowPieces,
-  spriteShadowRowPiecesWgsl,
+  spriteRowsWgsl,
   staticsTextureHeight,
 } from '../../src/render/spriteIndexed.js';
 import { readEngineShader } from './engineShaderSources.mjs';
@@ -108,10 +107,12 @@ test('the caster rows\' forms have no rotation, and the stamp form keeps the row
     assert.match(out, /^in float aInstSlot;/m);
     assert.match(out, /^in vec3 aInstShadow;/m);
     for (const name of STATICS) assert.match(out, new RegExp(`^\\s+${name} = `, 'm'), `${name} is filled in main`);
-    // DX-SHADOW3D (plan §17.2): the row's frame, when it carries one, replaces the sprite's and mirrors it.
-    assert.match(out, /^in float aInstFrame;/m);
-    assert.ok(out.includes('    aInstTexId = abs(aInstFrame) - 1.0;\n'), 'the frame the light sees');
-    assert.ok(out.includes('    aInstScale.x = aInstFrame < 0.0 ? -abs(aInstScale.x) : abs(aInstScale.x);\n'), 'mirrored when negative');
+    // DX-SHADOW3D (plan §17.2): the row's frame, when it carries one, replaces the sprite's and mirrors it. B3: a u32
+    // word (gpuQueueLayout.js KEYED_FRAME_ID): a piece's cast code is no frame; N-297's turn code from its bits.
+    assert.match(out, /^in uint aInstFrame;/m);
+    assert.ok(out.includes('    aInstTexId = (aInstFrame & 1073741824u) != 0u ? -1.0 : float(aInstFrame & 16777215u) - 1.0;\n'), 'the frame the light sees');
+    assert.ok(out.includes('    aInstScale.x = (aInstFrame & 2147483648u) != 0u ? -abs(aInstScale.x) : abs(aInstScale.x);\n'), 'mirrored by its bit');
+    assert.ok(out.includes('    weedTurnCode = float((aInstFrame >> 24u) & 63u);\n'), 'its turn code');
   }
   assert.doesNotMatch(spriteIndexedVertex(shippedShadow, { shadow: true }), /aInstFrame/, 'the instances carry no frame');
   assert.match(sun, /^const vec4 aInstLight = vec4\(0\.0\);/m, 'a sun row has no light');
@@ -146,8 +147,9 @@ test('the shadow WGSL forms read the statics by key and keep what each pass stre
     const locations = names.map((m) => m[1]);
     assert.equal(new Set(locations).size, locations.length, `${form}: one input a location (${locations})`);
     assert.match(out, /^@group\(2\) @binding\(4\) var<storage, read> uStatics: array<vec4<u32>>;/m, form);
-    // DX-GPUANIM phase 6 step 7: a caster row's piece layer sets its scale, anchor and texture (PIECE_CAST_WGSL).
-    const set = form === 'sun' ? [] : ['aInstScale', 'aInstAnchor', 'aInstTexId'];
+    // DX-GPUANIM phase 6 step 7: a caster row's piece layer sets its scale, anchor and texture (PIECE_CAST_WGSL);
+    // DX-ONEPATH item 4: its caster's record its code (in the depth) and base radius (in the tile offset) too.
+    const set = form === 'sun' ? [] : ['aInstScale', 'aInstAnchor', 'aInstDepth', 'aInstTexId', 'aInstTileOff'];
     for (const name of STATICS) {
       const kind = set.includes(name) ? 'var' : 'let';
       assert.match(out, new RegExp(`^  ${kind} ${name} = `, 'm'), `${form}: ${name} is a ${kind}`);
@@ -157,40 +159,75 @@ test('the shadow WGSL forms read the statics by key and keep what each pass stre
     else assert.match(out, /^  let aInstTintBits = aInstSlot;/m, `${form}: the row's entity, its key`);
     assert.equal(/^  let aInstRotCS = /m.test(out), form !== 'sun', `${form}: the rotation`);
     assert.equal(/^  let aInstLight = /m.test(out), form !== 'stampRows', `${form}: the light`);
-    // DX-SHADOW3D (plan §17.2): a caster row's frame, when it carries one, replaces the sprite's and mirrors it.
+    // DX-SHADOW3D (plan §17.2): a caster row's frame, when it carries one and its caster casts no frame of its own
+    // (DX-ONEPATH item 4: the record's), replaces the sprite's and mirrors it.
     const rows = form !== 'sun';
-    assert.equal(out.includes('var aInstTexId = select(weedAnimTex(weedS1), abs(aInstFrame) - 1.0, aInstFrame != 0.0);'), rows, `${form}: the row's frame`);
+    assert.equal(out.includes('if (aInstFrame != 0u && !weedOwn) {'), rows, `${form}: the row's frame`);
+    assert.equal(out.includes('    aInstTexId = select(f32(aInstFrame & 16777215u) - 1.0, -1.0, (aInstFrame & 1073741824u) != 0u);'), rows,
+      `${form}: its texture`);
+    assert.equal(out.includes('    weedTurnCode = f32((aInstFrame >> 24u) & 63u);'), rows, `${form}: its turn code`);
+    // DX-ONEPATH item 4: the caster's record by key, from its own storage buffer.
+    assert.equal(out.includes('let weedW = uCasterWays[u32(aInstSlot + 0.5)];'), rows, `${form}: the caster's record`);
+    assert.equal(out.includes('\n@group(2) @binding(10) var<storage, read> uCasterWays: array<vec4<u32>>;\n'), rows, `${form}: the records' buffer`);
     assert.equal(out.includes('weedCast = weedPieceCast(weedS0, weedS1, aInstFrame, aInstShadow.yz);'), rows, `${form}: a piece root's layer`);
-    assert.equal(out.includes('select(abs(weedScale.x), -abs(weedScale.x), aInstFrame < 0.0)'), rows, `${form}: its mirror`);
+    assert.equal(out.includes('select(abs(weedScale.x), -abs(weedScale.x), (aInstFrame & 2147483648u) != 0u)'), rows, `${form}: its mirror`);
   }
   assert.throws(() => spriteIndexedWgsl(shippedShadowWgsl), /TileUniforms|tintBits/, 'the sprite form refuses the shadow WGSL');
 });
 
-// DX-GPUANIM phase 6: the full caster rows' cards cast a piece the CPU expanded (CAST_CODE_PIECE in its row's code) as the
-// keyed rows cast a root's layer: its terms from the row (the shadow offsets its offset from the ground, the row's x, y),
-// set before weed:afterAnchor (the lamps' programs keep the source's head up to it), the sun card's landing before
-// weed:sunOut, and the lamps' strip of a piece (lampMapVertex finds weedPiecePoint). The rows without the code cast as
-// before; the browser compiles every form (tests/bench/compareCaptures.mjs fails on a page error).
-test('the full rows\' piece form: the cast terms from the row, the sun card and the lamps\' strip of a piece', () => {
-  const glsl = spriteShadowRowPieces(shippedShadow);
-  const set = `  weedPiece = (castCode & ${CAST_CODE_PIECE}) != 0;\n`;
-  assert.ok(glsl.includes(set), 'the piece from the row\'s code');
-  for (const line of ['weedPieceOff = aInstShadow.yz;', 'weedPieceRot = aInstRotCS;', 'weedPieceScale = aInstScale;', 'aInstBase = vec2(0.0);']) {
-    const at = glsl.indexOf(line, glsl.indexOf(set));
-    assert.ok(at > glsl.indexOf(set) && at < glsl.indexOf('// weed:afterAnchor'), `${line} before the anchor mark`);
-  }
-  const land = glsl.indexOf('      sunZ = max(-wpPt.y, 0.0) * height / uSunK.w;');
-  assert.ok(land > glsl.indexOf('float sunZ = rows * rowHeight;') && land < glsl.indexOf('// weed:sunOut'), 'the card lands each point');
-  const sun = sunMapVertex(glsl);
-  assert.ok(sun.indexOf('vSunZ = sunZ;') > sun.indexOf('      sunZ = max(-wpPt.y'), 'the map keeps the piece\'s height');
-  assert.ok(lampMapVertex(glsl).includes('vec2 wpTop = weedPiecePoint(vec2(aQuad.x, 0.0), aInstTrim, aInstSize);'), 'the lamps\' strip');
-  assert.ok(!lampMapVertex(shippedShadow).includes('weedPiece'), 'a source without the form: no piece');
+// DX-ONEPATH: no full caster row is a piece (the CPU expansion is gone): the full rows' maps' cards are the shipped
+// source's, with no piece branch; the keyed rows' cast a root's layers (PIECE_CAST_GLSL).
+test('the full rows\' map cards have no piece branch', () => {
+  assert.ok(!sunMapVertex(shippedShadow).includes('weedPiece'), 'the sun\'s');
+  assert.ok(!lampMapVertex(shippedShadow).includes('weedPiece'), 'the lamps\'');
+  assert.ok(!sunMapWgsl(shippedShadowWgsl).includes('weedCast'), 'the sun\'s, WGSL');
+  assert.ok(!lampMapWgsl(shippedShadowWgsl).includes('weedCast'), 'the lamps\', WGSL');
+});
 
-  const wgsl = spriteShadowRowPiecesWgsl(shippedShadowWgsl);
-  assert.ok(wgsl.includes(`  let weedCast = WeedCast((castCode & ${CAST_CODE_PIECE}) != 0, aInstShadow.yz, aInstRotCS, aInstScale, aInstAnchor, aInstTexId);\n`));
-  assert.ok(wgsl.indexOf('let weedCast = ') < wgsl.indexOf('// weed:afterAnchor'));
-  assert.ok(wgsl.includes('    var sunZ = rows * rowHeight;\n'), 'the card\'s height can be the piece\'s');
-  assert.ok(sunMapWgsl(wgsl).includes('      sunZ = max(-wpPt.y, 0.0) * height / uniforms.uSunK.w;'));
-  assert.ok(lampMapWgsl(wgsl).includes('let wpTop = weedPiecePoint(weedCast, vec2<f32>(aQuad.x, 0.0), aInstTrim, aInstSize);'));
-  assert.ok(!lampMapWgsl(shippedShadowWgsl).includes('weedCast'));
+// N-486: a step's count word holds its frame's ground code in its high half (pieceClipTable.js pieceStepGroundCodes):
+// every form that reads a piece layer takes the count from the low half; the keyed casters' maps (the sun's card and the
+// lamps' strip, GLSL and WGSL) stand a grounded layer on its frame's floor row. N-489: none leaves a lying layer out; each
+// corner casts from where it is over the floor, its width across the light by how much it stands, the slab (six cell rows)
+// its least height (tests/node/lpcGroundY.test.js has the landings' oracle).
+test('the piece forms read the step\'s ground code; the casters\' maps stand a grounded layer on its floor row', () => {
+  const colour = [spriteIndexedVertex(shipped, { poseBlock: 4096 }), spriteRowsWgsl(spriteIndexedWgsl(shippedWgsl), 4096)];
+  assert.ok(colour[0].includes('if (j >= (wpLayers.y & 0xffffu)) return false;'), 'the colour form\'s count');
+  assert.ok(!colour[0].includes('weedPieceGrounded') && !colour[1].includes('grounded'), 'the colour forms read no ground');
+  const sun = sunMapVertex(spriteIndexedVertex(shippedShadow, { shadow: true, casterRows: true }));
+  const lamp = lampMapVertex(spriteIndexedVertex(shippedShadow, { shadow: true, casterRows: true, light: true }));
+  const sunWgsl = sunMapWgsl(spriteIndexedWgsl(shippedShadowWgsl, { shadow: true, casterRows: true }));
+  const lampWgsl = lampMapWgsl(spriteIndexedWgsl(shippedShadowWgsl, { shadow: true, casterRows: true, light: true }));
+  for (const [form, out] of Object.entries({ sun, lamp })) {
+    assert.ok(out.includes('if (j >= (wpLayers.y & 0xffffu)) return false;'), `${form}: the count`);
+    assert.ok(out.includes('weedPieceGrounded = wpGround != 0u;'), `${form}: the ground code`);
+    assert.ok(out.includes('weedPieceSeam = vec2(-wpR.y, wpR.x) * weedPieceSeamY;'), `${form}: the row turned with the root`);
+    assert.ok(out.includes('weedPieceSlab = max(6.0 * abs(wpS.y), 1e-3);'), `${form}: the slab, six cell rows`);
+    assert.ok(!out.includes('weedPieceLow'), `${form}: no low cut`);
+  }
+  assert.ok(sun.includes('if (weedPiece && weedPieceGrounded) {'), 'the sun: a grounded layer on its own path');
+  assert.ok(sun.includes('vec4 wpG = weedPieceGroundPoint(aQuad, aInstTrim, aInstSize, weedPieceStandShare(aInstTrim, aInstSize));'), 'the sun: each corner from over the floor');
+  assert.ok(sun.includes('vec2 wpLand = vec2(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uGroundInvScaleY) + wpG.w * uSunPerp.xy - sunZ * uSunK.xy;'), 'the sun: its width across the ray, lifted along it');
+  assert.ok(sun.includes('float x = clamp(weedPieceGroundTop(trim, size) / weedPieceSlab - 1.0, 0.0, 1.0);\n  return x * x;'), 'how much it stands, eased in');
+  assert.ok(sun.includes('  float wide = stand * weedPieceRot.x * (q.x - 0.5) * trim.z * weedPieceScale.x;\n'), 'its width\'s share of its x, from its own middle');
+  assert.ok(sun.includes('  return vec4(p.x - wide, max(p.y, weedPieceSeam.y), max(slab, weedPieceSeam.y - p.y), wide);\n'), 'the floor point: the row above it, as drawn below; the slab at least');
+  assert.ok(sun.includes('  vLocal = aQuad;\n') && !sun.includes('weedQuad') && !sun.includes('GroundQuad'), 'the sun: the whole layer sampled, no cut');
+  assert.ok(lamp.includes('(uTileWorld.z > 0.5 && zPerRow <= lamp.z)') && !lamp.includes('weedPieceGrounded && zPerRow'), 'the lamps: no grounded layer left out');
+  assert.ok(lamp.includes('if (weedPiece && weedPieceGrounded && uTileWorld.z < 0.5) {'), 'the lamps: a grounded layer on its own path in the floor\'s half');
+  assert.ok(lamp.includes('vec2 wpFloor = vec2(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uGroundInvScaleY) + wpG.w * vec2(wpDir.y, -wpDir.x);'), 'the lamps: its width across the lamp\'s ray');
+  assert.ok(lamp.includes('vec2 tuv = lampPanoUv(wpLand - lamp.xy, lamp.w);') && lamp.includes('  vLocal = aQuad;\n'), 'the lamps: the grounded layer\'s own outputs');
+  assert.ok(lamp.includes('vec2 tuv = lampPanoUv(land - lamp.xy, lamp.w);') && !/\n\s*(land|w|lampQuad) = mix/.test(lamp), 'the lamps: the card\'s outputs as before, nothing reassigned');
+  assert.ok(lamp.includes('    wpPt -= wpFrom;\n'), 'the lamps\' ceiling half: N-486\'s card from the row');
+  for (const [form, out] of Object.entries({ sunWgsl, lampWgsl })) {
+    assert.ok(out.includes('if (j >= (wpLayers.y & 0xffffu)) { return wp; }'), `${form}: the count`);
+    assert.ok(out.includes('vec2<f32>(-r.y, r.x) * t.seamY, t.slab'), `${form}: the row turned with the root, the slab`);
+    assert.ok(out.includes('wp.slab = max(6.0 * abs(wpS.y), 1e-3);'), `${form}: the slab, six cell rows`);
+    assert.ok(out.includes('weedPieceGroundPoint(weedCast, aQuad, aInstTrim, aInstSize, weedPieceStandShare(weedCast, aInstTrim, aInstSize))'), `${form}: each corner from over the floor`);
+    assert.ok(out.includes('let x = clamp(weedPieceGroundTop(c, trim, size) / c.slab - 1.0, 0.0, 1.0);\n  return x * x;'), `${form}: how much it stands, eased in`);
+    assert.ok(out.includes('  let wide = stand * c.rot.x * (q.x - 0.5) * trim.z * c.scale.x;\n'), `${form}: its width from its own middle`);
+    assert.ok(out.includes('  return vec4<f32>(p.x - wide, max(p.y, c.seam.y), max(slab, c.seam.y - p.y), wide);\n'), `${form}: the floor point`);
+    assert.ok(!out.includes('.low') && !out.includes('weedQuad') && !out.includes('GroundQuad'), `${form}: no low cut, no corner cut`);
+  }
+  assert.ok(sunWgsl.includes('  out.vLocal = aQuad;\n'), 'the sun, WGSL: the whole layer sampled');
+  assert.ok(lampWgsl.includes('if (weedCast.on && weedCast.grounded && uniforms.uTileWorld.z < 0.5) {'), 'the lamps, WGSL: the floor\'s half');
+  assert.ok(colour[1].includes('if (j >= (wpLayers.y & 0xffffu)) { return wp; }'), 'the colour WGSL\'s count');
 });

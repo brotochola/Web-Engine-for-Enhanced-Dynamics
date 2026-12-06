@@ -2,12 +2,12 @@
 // Handles animation, tinting, transparency, and sprite effects
 
 import { Component } from '../core/component.js';
-import { SpriteSheetRegistry, BIG_ATLAS_CHUNK, bigAtlasChunkName } from '../core/spriteSheetRegistry.js';
+import { SpriteSheetRegistry, SPRITE_STATE_NONE, SPRITE_KEY_STATES, SPRITE_SHEETS_MAX } from '../core/spriteSheetRegistry.js';
 import { SPRITE_TILE_MODE } from '../util/configDefaults.js';
 import { staticSceneryChangedAt as staticSceneryChangedAtImport } from '../core/staticScenery.js';
 import { GBUF_FLAGS, SPRITE_NORMALS, SPRITE_NORMALS_NAMES } from '../render/gbufWord.js';
 import { SETTER_ARGS as SETTER_ARGSImport } from '../core/setterArgs.js';
-import { RETIME, clockCycleStart, clockNow, clockRate, clockRetime } from '../util/animationClock.js';
+import { RETIME, clockCycleStart, clockFrame, clockNow, clockRate, clockRetime, clockUnits } from '../util/animationClock.js';
 import {
   HAS_SPRITE as HAS_SPRITEImport,
   HAS_MESH as HAS_MESHImport,
@@ -73,6 +73,13 @@ export function packTileOffset01(u) {
 export const DEFAULT_ANIMATION_SPEED = 0.2;
 /** DX-GPUANIM: the clock rate (frames a ms, an f16) of DEFAULT_ANIMATION_SPEED: what a spawn starts with. */
 export const DEFAULT_ANIMATION_RATE = clockRate(DEFAULT_ANIMATION_SPEED);
+/**
+ * N-490: isAnimated's value for a still of a longer animation: setSprite(sheet, animation, k) or a frame's atlas name
+ * stores the animation itself, its clock frozen on frame k (animationRate 0, animationStart k), which the emit and the GPU
+ * draw as they draw any frozen animation. Its speed changes nothing while it is a still; setSpritesheet, another
+ * animation or a DirectionalSprite's restart plays it again at its animationSpeed.
+ */
+export const SPRITE_STILL = 2;
 
 export function unpackTileOffset01(u16) {
   return (u16 & 65535) / 65535;
@@ -93,10 +100,13 @@ export class SpriteRenderer extends Component {
     active: Uint8Array, // 0 = entity doesn't have this component, 1 = active
 
     // Animation control
-    isAnimated: Uint8Array, // 0 = static sprite (single frame), 1 = animated sprite (multi-frame)
-    spritesheetId: Uint8Array, // Which spritesheet to use (civil1, civil2, bunny, etc.) - proxies to bigAtlas
-    animationState: Uint8Array, // Current animation index (0-255)
-    animationFrame: Uint16Array, // Current frame within the animation
+    // 0: a still of one frame (setSprite of a texture or a one-frame animation); 1: an animation the clock plays
+    // (setSpritesheet); SPRITE_STILL (2): a still of a longer animation, its clock frozen on the frame setSprite asked for.
+    // The emit and the GPU take the frame from the clock for 1 and 2 alike.
+    isAnimated: Uint8Array,
+    // DX-ONEPATH decision 2 (the owner's of 2026-12-06): u16, 65 535 sheets and 65 535 animations a sheet.
+    spritesheetId: Uint16Array, // Which spritesheet (civil1, bunny, …; a proxy of bigAtlas): 1 to 65 535, 0 none
+    animationState: Uint16Array, // The sheet's animation by index: 0 to 65 534 (SPRITE_STATE_NONE: none)
     animationSpeed: Float32Array, // Frames per 1/60 s (0.2 = 12 fps, 1 = 60 fps); spawn sets DEFAULT_ANIMATION_SPEED
     loop: Uint8Array, // 0 = no loop, 1 = loop
     // DX-GPUANIM: the animation's clock anchor (src/util/animationClock.js), which the setters keep and pre-render's emit
@@ -394,7 +404,8 @@ export class SpriteRenderer extends Component {
   }
 
   /**
-   * Entity i's static sprite (entity.setSprite): a texture or frame name, or a spritesheet, an animation and a frame.
+   * Entity i's static sprite (entity.setSprite): a texture, an animation or a frame by its atlas name, or a spritesheet,
+   * an animation and a frame (a longer animation frozen on it: SPRITE_STILL).
    * @param {number} i
    * @param {string} spriteNameOrSheet
    * @param {string} [animation]
@@ -402,6 +413,81 @@ export class SpriteRenderer extends Component {
    */
   static setSprite(i, spriteNameOrSheet, animation, frameIndex) {
     setSpriteAt(i, bitsAt(i), spriteNameOrSheet, animation, frameIndex);
+  }
+
+  /**
+   * Whether entity i shows a sprite: setSprite or setSpritesheet gave it one (entity.hasSprite()). false for an entity
+   * without a SpriteRenderer, or before either call. DX-ONEPATH decision 2: a game asks this, not spritesheetId[i].
+   * @param {number} i
+   * @returns {boolean}
+   */
+  static hasSprite(i) {
+    return SpriteRenderer.spritesheetId[i] !== 0;
+  }
+
+  /**
+   * The name of the sheet entity i's sprite comes from, as setSprite and setSpritesheet take it
+   * (entity.getSpritesheetName()): the spritesheet, .lpc or Adobe asset that declares it, however it was set
+   * (setSprite('props', 'barrel') and setSprite('props_barrel') both give 'props', setSpritesheet('civil1') 'civil1');
+   * 'bigAtlas' for a texture of assets.textures or a built-in (_white). null without a sprite. With getAnimationName,
+   * what setSprite(sheet, animation) takes to show it again. No allocation: names from the registry's tables.
+   * @param {number} i
+   * @returns {string|null}
+   */
+  static getSpritesheetName(i) {
+    return SpriteSheetRegistry._sheetNameOfSprite(SpriteRenderer.spritesheetId[i], SpriteRenderer.animationState[i]);
+  }
+
+  /**
+   * The name of the animation entity i shows, in the sheet getSpritesheetName names (entity.getAnimationName()): 'barrel'
+   * for both setSprite calls above, a texture's own name ('rock1'), an .lpc part's ('part_blown_down_head'), the
+   * animation setAnimation plays; with a DirectionalSprite, the direction's it draws ('walk_left'). null without a
+   * sprite, or with a spritesheet and no animation yet.
+   * @param {number} i
+   * @returns {string|null}
+   */
+  static getAnimationName(i) {
+    return SpriteSheetRegistry._animationNameOfSprite(SpriteRenderer.spritesheetId[i], SpriteRenderer.animationState[i]);
+  }
+
+  /**
+   * The frame entity i draws now within the animation getAnimationName names, 0-based (entity.getAnimationFrame()). It
+   * is the animation clock's (src/util/animationClock.js), the rule pre-render's emit and the GPU pick it by: the frames
+   * run since animationStart at animationRate, wrapped when it loops, held on its last when it plays once, its frozen
+   * frame while the rate is 0. With a DirectionalSprite, the frame of the direction's animation it draws; a still of a
+   * longer animation (setSprite(sheet, animation, k)), k. A sprite the clock does not play (isAnimated 0: setSprite's
+   * one-frame sprites) shows its frame 0. -1 without a sprite or an animation (a spritesheet and no setAnimation yet, an
+   * animation the atlas does not have).
+   * @param {number} i
+   * @returns {number}
+   */
+  static getAnimationFrame(i) {
+    const sheetId = SpriteRenderer.spritesheetId[i];
+    if (sheetId === 0) return -1;
+    const frames = SpriteSheetRegistry.frameCountOf(sheetId, SpriteRenderer.animationState[i]);
+    if (frames === 0) return -1;
+    if (frames === 1 || SpriteRenderer.isAnimated[i] === 0) return 0;
+    const units = clockUnits(clockNow(), SpriteRenderer.animationStart[i], SpriteRenderer.animationRate[i]);
+    return clockFrame(units, SpriteRenderer.loop[i] === 1, frames);
+  }
+
+  /**
+   * Whether entity i shows the animation `name`, as getAnimationName names it (entity.isAnimation(name)): with a
+   * DirectionalSprite, the direction's ('walk_left', not 'walk'). For a tick to call every frame: the sheet's names are
+   * numbered once (animationNamesOf), then a call is one lookup of `name` and two numbers compared, no string.
+   * @param {number} i
+   * @param {string} name
+   * @returns {boolean}
+   */
+  static isAnimation(i, name) {
+    const sheetId = SpriteRenderer.spritesheetId[i];
+    if (sheetId === 0) return false;
+    let names = animationNamesBySheet[sheetId];
+    if (names === undefined) names = animationNamesOf(sheetId);
+    const id = names.byName.get(name);
+    if (id === undefined) return false;
+    const state = SpriteRenderer.animationState[i];
+    return state < names.ids.length && names.ids[state] === id;
   }
 
   /**
@@ -1139,10 +1225,14 @@ export function setAnimationSpeedAt(i, bits) {
 
 /**
  * DX-GPUANIM: entity i's animation clock starts again now (src/util/animationClock.js): frame 0 now, or frame 0 held while
- * its rate is 0.
+ * its rate is 0. N-490: a still of a longer animation plays again, at its animationSpeed's rate.
  * @param {number} i
  */
 export function startAnimationAt(i) {
+  if (SpriteRenderer.isAnimated[i] === SPRITE_STILL) {
+    SpriteRenderer.isAnimated[i] = 1;
+    SpriteRenderer.animationRate[i] = clockRate(SpriteRenderer.animationSpeed[i]);
+  }
   SpriteRenderer.animationStart[i] = SpriteRenderer.animationRate[i] > 0 ? clockNow() : 0;
   SpriteRenderer.keyedDirty[i] |= KEYED_DIRTY_RECORD;
 }
@@ -1156,11 +1246,13 @@ const KEYED_DIRTY_RECORD = 2;
 
 /**
  * DX-GPUANIM: entity i's clock after its animationSpeed became `speed`: re-anchored where it is (the frame it shows stays)
- * when the rate moved by 1/64 or more, else left (animationClock.js clockRetime).
+ * when the rate moved by 1/64 or more, else left (animationClock.js clockRetime). N-490: a still keeps its frame (its
+ * speed is the one it plays at again).
  * @param {number} i
  * @param {number} speed
  */
 export function retimeAnimationAt(i, speed) {
+  if (SpriteRenderer.isAnimated[i] === SPRITE_STILL) return;
   const start = SpriteRenderer.animationStart[i];
   if (!clockRetime(start, SpriteRenderer.animationRate[i], speed)) return;
   // The same play: an end already told stays told.
@@ -1225,18 +1317,64 @@ export function setSpritesheetAt(i, bits, spritesheetName) {
 let animIndexBySheet = [];
 
 /**
- * setSprite's sprite name → the sheet and the index it stores, packed (sheet · BIG_ATLAS_CHUNK + index): bigAtlas for
- * its first 256 animations, a chunk sheet bigAtlas@k past them (ED-74: both columns are bytes). Keyed by the name alone:
+ * setSprite's sprite name → the sheet and the index it stores, packed (sheet · SPRITE_KEY_STATES + index): bigAtlas and
+ * the animation's index for bigAtlas's first 65 535 animations, a piece past them its character's sheet and its index there
+ * (DX-ONEPATH decision 2: both columns u16; SpriteSheetRegistry.bigAtlasSpriteKey). Keyed by the name alone:
  * a "bigAtlas:name" key built per call was a new string per spawn (E-93). No prototype, so a sprite named "constructor"
  * is an ordinary key.
  */
 let spriteByName = Object.create(null);
 
+/**
+ * N-490: setSprite's names of a frame within an animation ("civil1_hurt_5": not an animation of bigAtlas, a frame of
+ * civil1_hurt) → that frame's index there. spriteByName holds the animation's key for the same name. No prototype.
+ */
+let frameByName = Object.create(null);
+
+/**
+ * isAnimation's tables, per sheet id: `ids`, each of the sheet's states' names as a number (0: none), and `byName`, each
+ * name's number. One number a name, so a name several of bigAtlas's states share (setSprite stores civil1's 'hurt' and
+ * civil2's both as bigAtlas) matches each of them, as getAnimationName reads them.
+ * @type {Array<{ ids: Uint16Array, byName: Map<string, number> }|undefined>}
+ */
+let animationNamesBySheet = [];
+
 /** A scene's teardown (and a test's new atlas): the sprite and animation lookups setSprite and setAnimation keep. */
 export function resetSpriteLookups() {
   animIndexBySheet = [];
   spriteByName = Object.create(null);
+  frameByName = Object.create(null);
+  animationNamesBySheet = [];
   _warnedNoSprite.clear(); // a scene's "needs a sprite" warnings, once each per scene
+}
+
+/**
+ * isAnimation's first call on a sheet: its states' names (getAnimationName's, from the registry's tables) numbered, and
+ * kept. A sheet's states are its animations, bigAtlas's its first SPRITE_STATE_NONE.
+ * @param {number} sheetId
+ */
+function animationNamesOf(sheetId) {
+  const sheet = SpriteSheetRegistry.spritesheets.get(SpriteSheetRegistry.getSpritesheetName(sheetId));
+  let states = 0;
+  if (sheet !== undefined && sheet.indexToName) {
+    states = typeof sheet.totalAnimations === 'number' ? sheet.totalAnimations : Object.keys(sheet.indexToName).length;
+  }
+  if (states > SPRITE_STATE_NONE) states = SPRITE_STATE_NONE;
+  const ids = new Uint16Array(states);
+  const byName = new Map();
+  for (let s = 0; s < states; s++) {
+    const name = SpriteSheetRegistry._animationNameOfSprite(sheetId, s);
+    if (name === null) continue;
+    let id = byName.get(name);
+    if (id === undefined) {
+      id = byName.size + 1;
+      byName.set(name, id);
+    }
+    ids[s] = id;
+  }
+  const names = { ids, byName };
+  animationNamesBySheet[sheetId] = names;
+  return names;
 }
 
 /**
@@ -1256,6 +1394,14 @@ function lookUpAnimation(className, spritesheetId, animationName) {
     console.error(
       `❌ ${className}: Animation "${animationName}" not found in "${spritesheet}". ` +
       `Available: ${availableAnims.slice(0, 10).join(', ')}${availableAnims.length > 10 ? '...' : ''}`
+    );
+    return undefined;
+  }
+  // DX-ONEPATH decision 2: animationState is a u16 whose top value is no animation.
+  if (animIndex >= SPRITE_STATE_NONE) {
+    console.error(
+      `❌ ${className}: Animation "${animationName}" is animation ${animIndex} of "${spritesheet}": a sprite shows its sheet's ` +
+      `first ${SPRITE_STATE_NONE} (SpriteRenderer.animationState is a u16)`
     );
     return undefined;
   }
@@ -1330,55 +1476,127 @@ function setDirectionalAnimation(i, spritesheetId, animationName, loop) {
   DirectionalSprite.pin(i, animIndex);
 }
 
+/** frameOfAtlasName's answer: a global animation and a frame of it, packed (animation · FRAME_KEY + frame). */
+const FRAME_KEY = 65536;
+
 /**
- * setSprite: a static (one frame) sprite from bigAtlas: a texture or frame name ("rock1", "civil1_hurt_5"), or with
- * `animation`, the frame `frameIndex` (0 first, -1 last) of a spritesheet's animation. Each name is resolved once.
+ * N-490: the animation of bigAtlas one of whose frames is named `name`, and the frame's index in it, packed
+ * (FRAME_KEY); the first animation in the atlas's order that lists it. -1 for none. A walk over every animation's frames:
+ * setSprite's first call for a name that is no animation, kept after (frameByName).
+ * @param {string} name
+ * @returns {number}
+ */
+function frameOfAtlasName(name) {
+  const atlas = SpriteSheetRegistry.spritesheets.get('bigAtlas');
+  if (atlas === undefined || !atlas.animations) return -1;
+  for (const animation in atlas.animations) {
+    const data = atlas.animations[animation];
+    const k = data && data.frames ? data.frames.indexOf(name) : -1;
+    if (k >= 0 && k < FRAME_KEY) return data.index * FRAME_KEY + k;
+  }
+  return -1;
+}
+
+/**
+ * setSprite's first call for a name: the key (spriteByName's) of bigAtlas's animation of that name; else of the
+ * animation one of whose frames it names ("civil1_hurt_5"), the frame's index kept in frameByName. Kept; -1 when there is
+ * none (reported).
+ * @param {number} i
+ * @param {string} name
+ * @returns {number}
+ */
+function lookUpSprite(i, name) {
+  // Its index in the whole of bigAtlas, a piece's past the components' 16-bit columns too (getAnimationIndex refuses
+  // those: B3); bigAtlasSpriteKey stores it by its character's sheet then.
+  let globalIndex = SpriteSheetRegistry.getAnimationData('bigAtlas', name)?.index;
+  if (globalIndex === undefined) {
+    const found = frameOfAtlasName(name);
+    if (found < 0) {
+      console.error(
+        `❌ ${nameOf(i)}: Sprite "${name}" not found in bigAtlas. ` +
+        `Make sure it's included in your assets config (textures or spritesheets).`
+      );
+      return -1;
+    }
+    globalIndex = Math.floor(found / FRAME_KEY);
+    frameByName[name] = found % FRAME_KEY;
+  }
+  const key = SpriteSheetRegistry.bigAtlasSpriteKey(globalIndex);
+  if (key < 0) {
+    console.error(
+      `❌ ${nameOf(i)}: Sprite "${name}" has no sheet id: bigAtlas is not loaded yet, or the scene has more than ` +
+      `${SPRITE_SHEETS_MAX} sheets, or it is past bigAtlas's first ${SPRITE_STATE_NONE} animations and no sheet lists it`
+    );
+    return -1;
+  }
+  spriteByName[name] = key;
+  return key;
+}
+
+/**
+ * N-490: entity i shows its animation frozen on `frame` (SPRITE_STILL): rate 0 and the frame as its start, the anchor of
+ * any frozen animation, which the emit and the GPU record draw. Its record changed (the keyed flag).
+ * @param {number} i
+ * @param {number} frame
+ */
+function stillAt(i, frame) {
+  SpriteRenderer.isAnimated[i] = SPRITE_STILL;
+  SpriteRenderer.animationRate[i] = 0;
+  SpriteRenderer.animationStart[i] = frame;
+  SpriteRenderer.renderDirty[i] = 1;
+  SpriteRenderer.keyedDirty[i] |= KEYED_DIRTY_RECORD;
+}
+
+/**
+ * setSprite: a still from bigAtlas. By a name: a texture ("rock1"), an animation by its atlas name (its first frame:
+ * "civil1_walk_down") or a frame of one ("civil1_hurt_5"); with `animation`, the frame `frameIndex` (0 first, -1 last) of
+ * a sheet's animation. N-490: it stores the animation itself, so its names (getSpritesheetName, getAnimationName) are what
+ * setSprite takes and getAnimationFrame is the frame: a longer one frozen on the frame (stillAt), a one-frame one not
+ * animated. Each name is resolved once.
  */
 export function setSpriteAt(i, bits, spriteNameOrSheet, animation, frameIndex) {
   if ((bits & HAS_SPRITE) === 0) return;
 
-  let spriteName;
+  let packed;
+  let frame = 0;
   if (animation !== undefined) {
-    // (spritesheet, animation, frameIndex): the frame's name in bigAtlas
-    spriteName = SpriteSheetRegistry.getFrameName(spriteNameOrSheet, animation, frameIndex ?? 0);
-    if (!spriteName) {
+    const atlasName = SpriteSheetRegistry.getBigAtlasAnimName(spriteNameOrSheet, animation);
+    const data = atlasName === null ? undefined : SpriteSheetRegistry.getAnimationData('bigAtlas', atlasName);
+    const frames = data !== undefined ? data.frameCount | 0 : 0;
+    const asked = frameIndex ?? 0;
+    frame = asked < 0 ? frames + asked : asked;
+    if (!(frames > 0 && Number.isInteger(frame) && frame >= 0 && frame < frames)) {
       console.error(
         `❌ ${nameOf(i)}: Could not resolve frame for ` +
-        `spritesheet="${spriteNameOrSheet}", animation="${animation}", frameIndex=${frameIndex ?? 0}`
+        `spritesheet="${spriteNameOrSheet}", animation="${animation}", frameIndex=${asked}` +
+        (frames > 0 ? `: the animation has ${frames} frames` : ': no such animation in bigAtlas')
       );
       return;
     }
+    packed = spriteByName[atlasName];
+    if (packed === undefined) packed = lookUpSprite(i, atlasName);
   } else {
-    spriteName = spriteNameOrSheet;
+    packed = spriteByName[spriteNameOrSheet];
+    if (packed === undefined) packed = lookUpSprite(i, spriteNameOrSheet);
+    const k = frameByName[spriteNameOrSheet];
+    if (k !== undefined) frame = k;
   }
+  if (packed < 0) return;
 
-  // Static sprites use bigAtlas directly
-  const sheetName = 'bigAtlas';
-  let packed = spriteByName[spriteName];
-  if (packed === undefined) {
-    const globalIndex = SpriteSheetRegistry.getAnimationIndex(sheetName, spriteName);
-    if (globalIndex === undefined) {
-      console.error(
-        `❌ ${nameOf(i)}: Sprite "${spriteName}" not found in bigAtlas. ` +
-        `Make sure it's included in your assets config (textures or spritesheets).`
-      );
-      return;
-    }
-    const sheetId = SpriteSheetRegistry.getSpritesheetId(
-      globalIndex < BIG_ATLAS_CHUNK ? sheetName : bigAtlasChunkName((globalIndex / BIG_ATLAS_CHUNK) | 0),
-    );
-    if (sheetId === 0) {
-      console.error(`❌ ${nameOf(i)}: bigAtlas not loaded yet`);
-      return;
-    }
-    packed = sheetId * BIG_ATLAS_CHUNK + (globalIndex % BIG_ATLAS_CHUNK);
-    spriteByName[spriteName] = packed;
-  }
-
-  // The sheet (bigAtlas, or its chunk) and the frame as a one-frame "animation", not animated.
-  SpriteRenderer.spritesheetId[i] = (packed / BIG_ATLAS_CHUNK) | 0;
-  SpriteRenderer.isAnimated[i] = 0;
+  // The sheet (bigAtlas, or a piece's character sheet) and the animation.
+  const sheetId = (packed / SPRITE_KEY_STATES) | 0;
+  const state = packed % SPRITE_KEY_STATES;
+  SpriteRenderer.spritesheetId[i] = sheetId;
   SpriteRenderer.active[i] = 1;
   SpriteRenderer.renderVisible[i] = 1;
-  setAnimationStateAt(i, bits, packed % BIG_ATLAS_CHUNK);
+  if (SpriteSheetRegistry.frameCountOf(sheetId, state) > 1) {
+    stillAt(i, frame);
+  } else {
+    // One frame, not animated. A still before gets its speed's rate back, for when it is animated again.
+    if (SpriteRenderer.isAnimated[i] === SPRITE_STILL) {
+      SpriteRenderer.animationRate[i] = clockRate(SpriteRenderer.animationSpeed[i]);
+    }
+    SpriteRenderer.isAnimated[i] = 0;
+  }
+  setAnimationStateAt(i, bits, state);
 }

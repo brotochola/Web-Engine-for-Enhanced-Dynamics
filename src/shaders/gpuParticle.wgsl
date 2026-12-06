@@ -7,7 +7,7 @@
 struct GpuParticleUniforms {
   uGpuParticles: vec4<f32>, // x: now (ms on this ring's epoch), y: pixel snap
 }
-@group(2) @binding(0) var uTexture: texture_2d<f32>;
+@group(2) @binding(0) var uTexture: texture_2d_array<f32>;
 @group(2) @binding(1) var uSampler: sampler;
 @group(2) @binding(2) var uTexLut: texture_2d<f32>;
 @group(2) @binding(3) var<uniform> uniforms: GpuParticleUniforms;
@@ -18,6 +18,8 @@ struct VertexOut {
   @location(0) vLocal: vec2<f32>,
   @location(1) vColor: vec4<f32>,
   @location(2) vAtlasUV: vec4<f32>,
+  // DX-ONEPATH step 5: the frame's page of the atlas (atlasPages.js), over its trim x in the table.
+  @location(3) @interpolate(flat) vPage: f32,
 }
 
 // E-570: an if chain, as the GLSL has it. As a switch it cost gpuGalaxy's draws on the Radeon (Vega, Ryzen 7 4800H)
@@ -86,6 +88,7 @@ fn mainVert(
   out.vLocal = aQuad;
   out.vColor = vec4<f32>(0.0);
   out.vAtlasUV = vec4<f32>(0.0);
+  out.vPage = 0.0;
   let age = uniforms.uGpuParticles.x - aTime.x;
   if (age < 0.0 || age >= aTime.y) {
     out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
@@ -127,7 +130,7 @@ fn mainVert(
   }
   let lutSize = textureDimensions(uTexLut);
   // N-111: lutPerRow textureIds a row, so no side of the LUT passes the device's limit (instancedSpriteBatch.js).
-  let lutPerRow = lutSize.x / 3u;
+  let lutPerRow = select(lutSize.x / 3u, lutSize.x * 96u / 290u, lutSize.x > 290u);
   var size = vec2<f32>(0.0);
   var uv = vec4<f32>(0.0);
   var trim = vec4<f32>(0.0);
@@ -139,7 +142,8 @@ fn mainVert(
     let t2 = textureLoad(uTexLut, lutAt + vec2<i32>(2, 0), 0);
     size = t0.xy;
     uv = vec4<f32>(t0.zw, t1.xy);
-    trim = vec4<f32>(t1.zw, t2.xy);
+    out.vPage = floor(t1.z / 65536.0);
+    trim = vec4<f32>(t1.z - out.vPage * 65536.0, t1.w, t2.xy);
   }
 
   var center = vec2<f32>(x, y + z);
@@ -159,12 +163,12 @@ fn mainVert(
 
 @fragment
 fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
-  let t = textureSample(uTexture, uSampler, mix(in.vAtlasUV.xy, in.vAtlasUV.zw, in.vLocal));
+  let t = textureSample(uTexture, uSampler, mix(in.vAtlasUV.xy, in.vAtlasUV.zw, in.vLocal), i32(in.vPage + 0.5));
   return vec4<f32>(t.rgb * in.vColor.rgb * in.vColor.a, t.a * in.vColor.a);
 }
 
 @fragment
 fn mainFragAdd(in: VertexOut) -> @location(0) vec4<f32> {
-  let t = textureSample(uTexture, uSampler, mix(in.vAtlasUV.xy, in.vAtlasUV.zw, in.vLocal));
+  let t = textureSample(uTexture, uSampler, mix(in.vAtlasUV.xy, in.vAtlasUV.zw, in.vLocal), i32(in.vPage + 0.5));
   return vec4<f32>(t.rgb * in.vColor.rgb * in.vColor.a, 0.0);
 }

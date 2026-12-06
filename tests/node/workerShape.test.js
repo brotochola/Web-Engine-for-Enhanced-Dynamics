@@ -117,7 +117,7 @@ for (const [file, className, minFields, make] of [
   ['render/pixi/lookShaders.js', 'PixiLookShaders', -1, async () => new (await import('../../src/render/pixi/lookShaders.js')).PixiLookShaders({})],
   ['render/pixi/lookPasses.js', 'PixiLookPasses', -1, async () => new (await import('../../src/render/pixi/lookPasses.js')).PixiLookPasses({})],
   ['render/pixi/glowLayer.js', 'PixiGlowLayer', 4, async () => new (await import('../../src/render/pixi/glowLayer.js')).PixiGlowLayer({})],
-  ['render/pixi/shadowMaps.js', 'PixiShadowMaps', 10, async () => new (await import('../../src/render/pixi/shadowMaps.js')).PixiShadowMaps({})],
+  ['render/pixi/shadowMaps.js', 'PixiShadowMaps', 8, async () => new (await import('../../src/render/pixi/shadowMaps.js')).PixiShadowMaps({})],
   ['render/pixi/lampMap.js', 'PixiLampMap', 15, async () => new (await import('../../src/render/pixi/lampMap.js')).PixiLampMap({})],
   ['render/pixi/lighting.js', 'PixiLighting', 20, async () => new (await import('../../src/render/pixi/lighting.js')).PixiLighting({})],
   ['render/pixi/decalTiles.js', 'PixiDecalTiles', 1, async () => new (await import('../../src/render/pixi/decalTiles.js')).PixiDecalTiles({})],

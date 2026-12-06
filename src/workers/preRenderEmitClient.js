@@ -9,16 +9,17 @@
 // W4c: persist_frame (the check and the poses-only pass in one walk, E-116) and persist_remember are the
 // entity queue's persist path, on the same table with the rows each queue buffer last held
 // (writePersistColumns); persist_take_dirty takes the sprites' renderDirty before a full emit (N-408).
-// W27: with the Adobe regions, emit_rows also expands Adobe Animate roots into their pieces, from
-// AdobeAnimComponent (writeEmitAdobeColumns) and a copy of the registry's assets (writeEmitAdobeAssets); a root's
-// frame comes from its clock (DX-GPUANIM phase 3), which nothing advances.
+// W27, DX-GPUANIM phase 6: with the Adobe regions, emit_rows also writes each piece root (AdobeAnimComponent and
+// LpcAnimComponent: writeEmitAdobeColumns) as one row the GPU expands, read with a copy of the registry's assets
+// (writeEmitAdobeAssets), or none while the keyed queue holds them back (no pieces column). DX-ONEPATH: it never
+// expands a root on the CPU.
 
 import { CLIP_TIMING_WORDS } from '../core/animationClips.js';
 import { pieceClipBases, pieceClipMaxLayers } from '../render/pieceClipTable.js';
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import {
-  EMIT_ADOBE_ASSET_BYTES, EMIT_ADOBE_MAX_ASSETS, EMIT_PROXY_SHEETS, EMIT_PROXY_STATES, EMIT_MAX_ANIMATIONS, EMIT_MAX_FRAMES,
-  EMIT_PARAM_DOUBLES, EMIT_TABLE_SLOTS,
+  EMIT_ADOBE_ASSET_BYTES, EMIT_ADOBE_MAX_ASSETS, EMIT_PARAM_DOUBLES, EMIT_TABLE_SLOTS, emitTextureTablesLayout,
+  sheetStateSpan,
 } from '../util/wasmMemoryMap.js';
 import { engineWasmUrl } from '../wasm/engine.js';
 
@@ -32,7 +33,7 @@ export const EMIT_SLOTS = [
   'scActive', 'scH', 'scOffX', 'scOffY',
   'dScaleX', 'dScaleY', 'dAlpha', 'dTint', 'dTexture', 'dAnchorX', 'dAnchorY',
   'aFrame', 'aLastTex',
-  'tProxy', 'tSheets', 'tFrameCount', 'tFrameStart', 'tAnims', 'tFrameW', 'tFrameH', 'tFrames',
+  'tSheetSpans', 'tSheets', 'tFrameCount', 'tFrameStart', 'tAnims', 'tFrameW', 'tFrameH', 'tFrames',
   'qX', 'qY', 'qScaleX', 'qScaleY', 'qRotC', 'qRotS', 'qAlpha', 'qTint', 'qTexture', 'qAnchorX', 'qAnchorY',
   'qType', 'qSortKey', 'qRepeatX', 'qRepeatY', 'qTileMode', 'qTileOffU', 'qTileOffV', 'qTileMulX',
   'qTileMulY', 'qShadowH', 'qShadowOffX', 'qShadowOffY',
@@ -80,11 +81,11 @@ export const EMIT_SLOTS = [
   // DX-GPUANIM phase 5: LpcAnimComponent's columns (EMIT_LPC_COLUMNS), in the Adobe ones' order.
   'lpActive', 'lpStart', 'lpRate', 'lpLoop', 'lpAsset', 'lpClip',
   'lpScaleX', 'lpScaleY', 'lpAnchorX', 'lpAnchorY', 'lpRotC', 'lpRotS', 'lpAlpha', 'lpTint',
-  // DX-GPUANIM phase 6: the instance counts of a keyed queue whose piece roots the GPU expands, SpriteRenderer.active and
-  // the roots' last emitted records.
+  // DX-GPUANIM phase 6: the instance counts of a keyed queue whose piece roots the GPU expands (none: the roots have no
+  // row), SpriteRenderer.active and the roots' last emitted records.
   'qPieces', 'sActive', 'rootKeyed',
-  // DX-ONEPATH step 2: 1 while the keyed queue's piece roots are held back (a value: setEmitPiecesHeld).
-  'piecesHeld',
+  // DX-ONEPATH decision 2: the sheet map, the global animation of each (sheet, state) from its sheet's span (tSheetSpans).
+  'tSheetMap',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -96,8 +97,6 @@ export const EMIT_TILES_DIRTY = 4;
 export const EMIT_BOUNDS = 8;
 /** persist_frame's flag for a scene without ShadowCaster (E-117): the shadow terms stay the full emit's zeros. */
 export const EMIT_NO_CASTERS = 16;
-/** E-138: a presorted frame's emit_rows leaves the sort keys and the shadow terms, which nothing reads that frame. */
-export const EMIT_PRESORTED = 64;
 /** A persist frame's emit_rows: every row but the sprites, which persist_frame (or the JS persist path) wrote. */
 export const EMIT_OTHERS_ONLY = 128;
 /** E-557: persist_frame's, for a keyed queue: every sprite of the buffer's rows was in the queue frame before. */
@@ -172,20 +171,16 @@ export const EMIT_LF_COLUMNS = [
 export const EMIT_ADOBE_NONE = 0;
 export const EMIT_ADOBE_IN = 1;
 /**
- * The record's u32 words (preRenderEmit.c AdobeAsset); its four doubles start at word 32. DX-GPUANIM phase 5: words
- * 40 to 43, a `.lpc` asset's clip timing rows (animationClips.js CLIP_TIMING_WORDS a clip) and its LUT (u16).
+ * The record's u32 words (preRenderEmit.c AdobeAsset). DX-GPUANIM phase 5: a `.lpc` asset's clip timing rows
+ * (animationClips.js CLIP_TIMING_WORDS a clip) and its LUT (u16); phase 6: its first global piece clip and its clips'
+ * most layers (u16).
  */
 const REC = {
-  kind: 0, clipStartLen: 1, clipStart: 2, clipCountLen: 3, clipCount: 4, clipRateLen: 5, clipRate: 6,
-  minXLen: 7, minX: 8, minYLen: 9, minY: 10, maxXLen: 11, maxX: 12, maxYLen: 13, maxY: 14,
-  frames: 15, frameStart: 16, frameCount: 17, pieces: 18,
-  px: 19, py: 20, psx: 21, psy: 22, prc: 23, prs: 24, palpha: 25, pax: 26, pay: 27, ptex: 28,
-  timingLen: 40, timing: 41, lutLen: 42, lut: 43,
-  // DX-GPUANIM phase 6: the struct's pad words.
-  pieceBase: 29, maxLayersLen: 30, maxLayers: 31,
+  kind: 0, clipCountLen: 1, clipCount: 2, clipRateLen: 3, clipRate: 4,
+  timingLen: 5, timing: 6, lutLen: 7, lut: 8,
+  pieceBase: 9, maxLayersLen: 10, maxLayers: 11,
 };
 const REC_WORDS = EMIT_ADOBE_ASSET_BYTES / 4;
-const REC_BOUNDS_DOUBLE = 16;
 
 /** Queue columns pre-render may not have (0 in the table, the kernel skips them). */
 export const EMIT_OPTIONAL_QUEUE_COLUMNS = [
@@ -207,11 +202,6 @@ export async function bindPreRenderEmit(memory, emit) {
   table[SLOT.rWarns] = emit.warnsByte;
   table[SLOT.rForeign] = emit.foreignByte;
   table[SLOT.rCounts] = emit.resultsByte;
-  table[SLOT.tProxy] = emit.proxyByte;
-  table[SLOT.tFrameCount] = emit.frameCountByte;
-  table[SLOT.tFrameStart] = emit.frameStartByte;
-  table[SLOT.tFrameW] = emit.frameWidthByte;
-  table[SLOT.tFrameH] = emit.frameHeightByte;
   table[SLOT.eParams] = emit.paramsByte;
   return {
     buffer,
@@ -225,8 +215,8 @@ export async function bindPreRenderEmit(memory, emit) {
     tableByte: emit.tableByte,
     // The emit's doubles (E_PARAMS), written with the particle columns.
     params: new Float64Array(buffer, emit.paramsByte, EMIT_PARAM_DOUBLES),
-    // [piece instances (DX-GPUANIM phase 6: the roots the GPU expands), warnings, a tiled sprite, rows left to the JS,
-    // an Adobe expansion past the queue's end].
+    // [piece instances (DX-GPUANIM phase 6: the roots the GPU expands), warnings, a tiled sprite, rows left to the JS];
+    // persist_frame's own words (persistFrameWasm).
     results: new Uint32Array(buffer, emit.resultsByte, 8),
     // The lists are read by index up to the counts in results.
     u32: new Uint32Array(buffer),
@@ -263,15 +253,15 @@ export async function bindPreRenderEmit(memory, emit) {
     // DX-GPUANIM phase 4: the keyed queue carries its animated sprites' records, which Pixi's keyed frames draw
     // (setEmitGpuFrames turns it off).
     gpuFrames: emit.keyHeaderByte >= 0,
-    // DX-GPUANIM phase 6: piece roots as one row each (setEmitGpuPieces turns it on), and their records (-1: none, a
-    // scene without keyed frames or without piece components).
+    // DX-GPUANIM phase 6: piece roots as one row each (setEmitGpuPieces turns it on; off, they have no row), and their
+    // records (-1: none, a scene without keyed frames or without piece components).
     gpuPieces: false,
-    // DX-ONEPATH step 2: the keyed queue's piece roots held back, no row (setEmitPiecesHeld turns it on).
-    piecesHeld: false,
     rootKeyedByte: emit.keyHeaderByte >= 0 && emit.rootKeyedByte >= 0 ? emit.rootKeyedByte : -1,
     keySkip: 0,
     texturesReady: false,
-    // The frame sizes' length in the kernel's copy (frameWidthByte, frameHeightByte), once written.
+    // The frame sizes in the kernel's copy (their bytes and length), once written (writeEmitTextures).
+    frameWidthByte: 0,
+    frameHeightByte: 0,
     frames: 0,
     // W27: the Adobe tables are bound (bindEmitAdobe); the directory holds the registry's assets
     // (writeEmitAdobeAssets), copied from this assetById array when it had this length; the directory's byte.
@@ -326,9 +316,11 @@ function arrayLength(a) {
 }
 
 /**
- * What the tables need of one asset: the lengths of its arrays and the bytes they take, or null when it is
+ * What the tables need of one asset: the lengths of its arrays and the bytes the copied ones take, or null when it is
  * malformed (an array that is not one, frame lists of two lengths, pieces past the piece arrays, bounds that are
- * not numbers): its characters are then not drawn, and pre-render says so.
+ * not numbers): its characters are then not drawn, and pre-render says so. DX-ONEPATH: the tables hold the clips'
+ * frame counts and rates, timing rows, LUT and most layers; the checks cover the frames and pieces too, which the
+ * clips' most layers and Pixi's clip table read.
  */
 function planAsset(asset) {
   const L = {
@@ -373,11 +365,8 @@ function planAsset(asset) {
     }
   }
   const line = (bytes) => Math.ceil(bytes / 8) * 8;
-  const clips = line(L.clipStart * 4) + line(L.clipCount * 2) + line(L.clipRate * 4)
-    + line(L.minX * 4) + line(L.minY * 4) + line(L.maxX * 4) + line(L.maxY * 4);
-  const bytes = clips + line(frames * 4) + line(frames * 2) + 7 * line(pieces * 4) + 2 * pieces * 8 + line(pieces * 2)
-    + line(L.timing * 4) + line(L.lut * 2) + line(L.clipCount * 2);
-  return { L, frames, pieces, bounds, bytes };
+  const bytes = line(L.clipCount * 2) + line(L.clipRate * 4) + line(L.timing * 4) + line(L.lut * 2) + line(L.clipCount * 2);
+  return { L, bytes };
 }
 
 /**
@@ -392,7 +381,7 @@ export function emitAdobeTablesBytes(compiledAssets) {
   for (const asset of Object.values(compiledAssets || {})) {
     if (!asset) continue;
     // The texture ids are one per piece sprite name (finalizeTextureIds): their bytes are the same whatever the ids.
-    const plan = planAsset(asset.pieceTextureId ? asset : { ...asset, pieceTextureId: new Uint16Array(Math.max(0, arrayLength(asset.pieceSpriteNames))) });
+    const plan = planAsset(asset.pieceTextureId ? asset : { ...asset, pieceTextureId: new Uint32Array(Math.max(0, arrayLength(asset.pieceSpriteNames))) });
     if (plan) bytes += plan.bytes;
   }
   return bytes;
@@ -400,10 +389,9 @@ export function emitAdobeTablesBytes(compiledAssets) {
 
 /**
  * W27. Copy the registry's assets (AdobeAnimRegistry.assetById) into the asset directory and the tables after
- * it, every array as the kernel reads it: the piece rotations as doubles (an asset without pieceRotC/pieceRotS
- * gets Math.cos/Math.sin of pieceRotation, as the JS emit computes them). An asset that does not fit, that
- * planAsset turns down, or past the directory's ids is left out: its roots draw nothing and its clocks stand,
- * and the caller reports it. Called when pre-render binds the kernel and whenever the registry's array changes.
+ * it, every array as the kernel reads it. An asset that does not fit, that planAsset turns down, or past the
+ * directory's ids is left out: its roots draw nothing and its clocks stand, and the caller reports it. Called when
+ * pre-render binds the kernel and whenever the registry's array changes.
  * @param {Array<object | null | undefined>} assets by asset id
  * @returns {Array<{ name: string, bytes: number, reason: 'room' | 'malformed' | 'ids' }>} the assets left out
  */
@@ -412,7 +400,6 @@ export function writeEmitAdobeAssets(b, assets) {
   const dirByte = L.adobeAssetsByte;
   const dirBytes = EMIT_ADOBE_MAX_ASSETS * EMIT_ADOBE_ASSET_BYTES;
   const words = new Uint32Array(b.buffer, dirByte, dirBytes / 4);
-  const doubles = new Float64Array(b.buffer, dirByte, dirBytes / 8);
   words.fill(0);
   b.adobeFrom = assets;
   b.adobeAssets = assets.length;
@@ -440,16 +427,6 @@ export function writeEmitAdobeAssets(b, assets) {
     at += Math.ceil((n * Ctor.BYTES_PER_ELEMENT) / 8) * 8;
     return byte;
   };
-  /** The piece rotation column: the prebaked one widened, or the trig of pieceRotation. */
-  const putRotation = (baked, rotation, n, trig) => {
-    if (n === 0) return 0;
-    const byte = at;
-    const dst = new Float64Array(buffer, byte, n);
-    if (baked != null) dst.set(first(baked, n));
-    else for (let p = 0; p < n; p++) dst[p] = trig(rotation[p]);
-    at += n * 8;
-    return byte;
-  };
   for (let id = 0; id < ids; id++) {
     const asset = assets[id];
     if (!asset) continue;
@@ -464,35 +441,11 @@ export function writeEmitAdobeAssets(b, assets) {
       skipped.push({ name: String(asset.name ?? id), bytes: plan.bytes, reason: 'room' });
       continue;
     }
-    const { L: n, frames, pieces } = plan;
-    words[r + REC.clipStartLen] = n.clipStart;
-    words[r + REC.clipStart] = put(Uint32Array, asset.clipFrameStart, n.clipStart);
+    const n = plan.L;
     words[r + REC.clipCountLen] = n.clipCount;
     words[r + REC.clipCount] = put(Uint16Array, asset.clipFrameCount, n.clipCount);
     words[r + REC.clipRateLen] = n.clipRate;
     words[r + REC.clipRate] = put(Float32Array, asset.clipFrameRate, n.clipRate);
-    words[r + REC.minXLen] = n.minX;
-    words[r + REC.minX] = put(Float32Array, asset.clipBoundsMinX, n.minX);
-    words[r + REC.minYLen] = n.minY;
-    words[r + REC.minY] = put(Float32Array, asset.clipBoundsMinY, n.minY);
-    words[r + REC.maxXLen] = n.maxX;
-    words[r + REC.maxX] = put(Float32Array, asset.clipBoundsMaxX, n.maxX);
-    words[r + REC.maxYLen] = n.maxY;
-    words[r + REC.maxY] = put(Float32Array, asset.clipBoundsMaxY, n.maxY);
-    words[r + REC.frames] = frames;
-    words[r + REC.frameStart] = put(Uint32Array, asset.framePieceStart, frames);
-    words[r + REC.frameCount] = put(Uint16Array, asset.framePieceCount, frames);
-    words[r + REC.pieces] = pieces;
-    words[r + REC.px] = put(Float32Array, asset.pieceX, pieces);
-    words[r + REC.py] = put(Float32Array, asset.pieceY, pieces);
-    words[r + REC.psx] = put(Float32Array, asset.pieceScaleX, pieces);
-    words[r + REC.psy] = put(Float32Array, asset.pieceScaleY, pieces);
-    words[r + REC.prc] = putRotation(asset.pieceRotC, asset.pieceRotation, pieces, Math.cos);
-    words[r + REC.prs] = putRotation(asset.pieceRotS, asset.pieceRotation, pieces, Math.sin);
-    words[r + REC.palpha] = put(Float32Array, asset.pieceAlpha, pieces);
-    words[r + REC.pax] = put(Float32Array, asset.pieceAnchorX, pieces);
-    words[r + REC.pay] = put(Float32Array, asset.pieceAnchorY, pieces);
-    words[r + REC.ptex] = put(Uint16Array, asset.pieceTextureId, pieces);
     words[r + REC.timingLen] = n.timing;
     words[r + REC.timing] = put(Uint32Array, asset.clipTiming, n.timing);
     words[r + REC.lutLen] = n.lut;
@@ -500,7 +453,6 @@ export function writeEmitAdobeAssets(b, assets) {
     words[r + REC.pieceBase] = bases[id];
     words[r + REC.maxLayersLen] = n.clipCount;
     words[r + REC.maxLayers] = put(Uint16Array, pieceClipMaxLayers(asset), n.clipCount);
-    doubles.set(plan.bounds, r / 2 + REC_BOUNDS_DOUBLE);
     words[r + REC.kind] = EMIT_ADOBE_IN;
   }
   b.table[SLOT.adAssets] = ids;
@@ -576,13 +528,12 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   // DX-GPUANIM phase 4: where Pixi picks keyed sprites' frames on the GPU (b.gpuFrames), their records.
   const records = keyed && b.gpuFrames;
   // DX-GPUANIM phase 6: and where it expands piece roots (b.gpuPieces), one row a root, with its instance count (the main
-  // queue's, and DX-ONEPATH step 2 a keyed layer's: its follower batch expands them the same way).
+  // queue's, and DX-ONEPATH step 2 a keyed layer's: its follower batch expands them the same way). DX-ONEPATH: elsewhere
+  // a root has no row (held back), never its layers.
   const pieces = records && b.gpuPieces && b.rootKeyedByte >= 0;
   if (!putSlot(b, 'qPieces', pieces ? w.renderQueuePieces : null, true)) return false;
   if (!putSlot(b, 'sActive', pieces ? SpriteRenderer.active : null, true)) return false;
   b.table[SLOT.rootKeyed] = pieces ? b.rootKeyedByte : 0;
-  // DX-ONEPATH step 2: or holds them back (no row), never both.
-  b.table[SLOT.piecesHeld] = keyed && b.piecesHeld && !pieces ? 1 : 0;
   if (!putSlot(b, 'qAnimStart', records ? w.renderQueueAnimStart : null, true)) return false;
   if (!putSlot(b, 'qAnimWord', records ? w.renderQueueAnimWord : null, true)) return false;
   // E-188: the main queue's decoration rows keyed by pool slot, where the scene laid out their records.
@@ -623,21 +574,12 @@ export function setEmitGpuFrames(b, on) {
 
 /**
  * DX-GPUANIM phase 6: whether the keyed queue with records carries a piece root as one row that Pixi expands on the GPU,
- * from the next emit on. Off, the emit expands it into a row a layer.
+ * from the next emit on. DX-ONEPATH: off, its roots are held back (no row: Pixi's by-row batch has not said its clips or
+ * its keyed casters yet); the emit never expands them into their layers.
  * @param {boolean} on
  */
 export function setEmitGpuPieces(b, on) {
   b.gpuPieces = !!on;
-}
-
-/**
- * DX-ONEPATH step 2: whether the keyed queue holds its piece roots back from the next emit on: no row for a root, neither
- * one Pixi expands nor its layers (while Pixi's by-row batch has not said its clips or its keyed casters). Off with
- * setEmitGpuPieces on.
- * @param {boolean} on
- */
-export function setEmitPiecesHeld(b, on) {
-  b.piecesHeld = !!on;
 }
 
 /**
@@ -773,10 +715,64 @@ export function writePersistColumns(b, w, SpriteRenderer, buf) {
     && putSlot(b, 'sDirty', SpriteRenderer.renderDirty, true);
 }
 
+/** The texture tables' slots placeEmitTextureTables returns. */
+const TEXTURE_SLOTS = ['tSheetSpans', 'tSheetMap', 'tSheets', 'tFrameCount', 'tFrameStart', 'tAnims', 'tFrameW', 'tFrameH', 'tFrames'];
+
 /**
- * The texture metadata as the kernel's tables: proxyToGlobalAnim[sheet][state] flattened, the frame
- * count and first frame per global animation, the frame sizes. Called when the metadata arrives.
- * @returns {boolean} false when the metadata does not fit the tables (the JS keeps the emit)
+ * DX-ONEPATH decision 2: the texture metadata as the kernel's tables (wasmMemoryMap.js emitTextureTablesLayout) in the
+ * `bytes` bytes at `byte` of `buffer`: each sheet's span of the sheet map, the sheet map (proxyToGlobalAnim[sheet][state],
+ * -1 in its holes), the frame count and first frame of each global animation, the frame sizes.
+ * @returns {Record<string, number>|null} the table's values for TEXTURE_SLOTS, or null when the metadata does not fit
+ *   the region or has a hole the kernel cannot hold
+ */
+export function placeEmitTextureTables(buffer, byte, bytes, meta) {
+  if (!meta) return null;
+  const T = emitTextureTablesLayout(meta);
+  if (T.bytes > bytes) return null;
+  const starts = meta.animationFrameStart || [];
+  const counts = meta.animationFrameCount || [];
+  if (counts.length !== T.animations) return null;
+  for (let g = 0; g < T.animations; g++) {
+    // The JS reads a hole as undefined; the kernel has no hole, so such metadata stays JS.
+    if (!Number.isInteger(starts[g]) || !Number.isInteger(counts[g])) return null;
+  }
+  // No table (no sheet, animation or frame): every count 0, so the kernel reads none.
+  const base = T.bytes > 0 ? byte : 0;
+  const spans = new Uint32Array(buffer, base + T.spanByte, T.sheets * 2);
+  const map = new Int32Array(buffer, base + T.mapByte, T.entries);
+  map.fill(-1);
+  const proxy = meta.proxyToGlobalAnim || {};
+  let at = 0;
+  for (let sheet = 0; sheet < T.sheets; sheet++) {
+    const states = proxy[sheet];
+    const span = sheetStateSpan(states);
+    spans[2 * sheet] = at;
+    spans[2 * sheet + 1] = span;
+    for (const [stateKey, g] of Object.entries(states || {})) {
+      const state = Number(stateKey);
+      if (!Number.isInteger(state) || state < 0) continue;
+      if (!Number.isInteger(g) || g < 0) return null;
+      map[at + state] = g;
+    }
+    at += span;
+  }
+  new Int32Array(buffer, base + T.frameCountByte, T.animations).set(counts);
+  new Int32Array(buffer, base + T.frameStartByte, T.animations).set(starts);
+  if (T.frames > 0) {
+    new Uint16Array(buffer, base + T.frameWidthByte, T.frames).set(meta.frameWidth.subarray(0, T.frames));
+    new Uint16Array(buffer, base + T.frameHeightByte, T.frames).set(meta.frameHeight.subarray(0, T.frames));
+  }
+  return {
+    tSheetSpans: base + T.spanByte, tSheetMap: base + T.mapByte, tSheets: T.sheets,
+    tFrameCount: base + T.frameCountByte, tFrameStart: base + T.frameStartByte, tAnims: T.animations,
+    tFrameW: base + T.frameWidthByte, tFrameH: base + T.frameHeightByte, tFrames: T.frames,
+  };
+}
+
+/**
+ * The texture metadata as the kernel's tables (placeEmitTextureTables), in the region the layout gives them
+ * (texturesByte and texturesBytes: the page sized it from this metadata). Called when the metadata arrives.
+ * @returns {boolean} false when the metadata does not fit the region or has a hole (the init throws)
  */
 export function writeEmitTextures(b, meta) {
   b.texturesReady = false;
@@ -784,47 +780,16 @@ export function writeEmitTextures(b, meta) {
   bumpEmitLiquidFunCompare(b);
   const L = b.layout;
   const t = b.table;
-  const proxy = new Int32Array(b.buffer, L.proxyByte, EMIT_PROXY_SHEETS * EMIT_PROXY_STATES);
-  proxy.fill(-1);
   t[SLOT.tSheets] = 0;
   t[SLOT.tAnims] = 0;
   t[SLOT.tFrames] = 0;
   b.frames = 0;
-  if (!meta) return false;
-  const starts = meta.animationFrameStart || [];
-  const counts = meta.animationFrameCount || [];
-  const anims = starts.length;
-  if (anims > EMIT_MAX_ANIMATIONS || counts.length !== anims) return false;
-  const width = meta.frameWidth || null;
-  const height = meta.frameHeight || null;
-  const frames = width && height ? Math.min(width.length, height.length) : 0;
-  if (frames > EMIT_MAX_FRAMES) return false;
-  for (let g = 0; g < anims; g++) {
-    // The JS reads a hole as undefined; the kernel has no hole, so such metadata stays JS.
-    if (!Number.isInteger(starts[g]) || !Number.isInteger(counts[g])) return false;
-  }
-  let sheets = 0;
-  for (const [sheetKey, states] of Object.entries(meta.proxyToGlobalAnim || {})) {
-    const sheet = Number(sheetKey);
-    if (!Number.isInteger(sheet) || sheet < 0 || sheet >= EMIT_PROXY_SHEETS) return false;
-    for (const [stateKey, g] of Object.entries(states || {})) {
-      const state = Number(stateKey);
-      if (!Number.isInteger(state) || state < 0 || state >= EMIT_PROXY_STATES) continue;
-      if (!Number.isInteger(g) || g < 0) return false;
-      proxy[sheet * EMIT_PROXY_STATES + state] = g;
-    }
-    if (sheet + 1 > sheets) sheets = sheet + 1;
-  }
-  new Int32Array(b.buffer, L.frameCountByte, anims).set(counts);
-  new Int32Array(b.buffer, L.frameStartByte, anims).set(starts);
-  if (frames > 0) {
-    new Uint16Array(b.buffer, L.frameWidthByte, frames).set(width.subarray(0, frames));
-    new Uint16Array(b.buffer, L.frameHeightByte, frames).set(height.subarray(0, frames));
-  }
-  t[SLOT.tSheets] = sheets;
-  t[SLOT.tAnims] = anims;
-  t[SLOT.tFrames] = frames;
-  b.frames = frames;
+  const slots = placeEmitTextureTables(b.buffer, L.texturesByte, L.texturesBytes, meta);
+  if (slots === null) return false;
+  for (let k = 0; k < TEXTURE_SLOTS.length; k++) t[SLOT[TEXTURE_SLOTS[k]]] = slots[TEXTURE_SLOTS[k]];
+  b.frameWidthByte = slots.tFrameW;
+  b.frameHeightByte = slots.tFrameH;
+  b.frames = slots.tFrames;
   b.texturesReady = true;
   return true;
 }

@@ -156,8 +156,8 @@ export function opaqueRowVertex(source, painter) {
 export const OPAQUE_KEYED_ROW_FLOATS = 3;
 
 /**
- * E-569: an opaque row of a keyed frame drawn by its pose stream (WebGPU, gpuPack.c opaque_keyed_slots): the draw slot (a
- * float), whose key and pose the vertex shader reads from the batch's slot and pose streams.
+ * E-569: an opaque row of a keyed frame on WebGPU (gpuPack.c opaque_keyed_slots): the draw slot (a float), whose row word
+ * and key the vertex shader reads from the batch's row and slot streams, the pose at that row.
  */
 export const OPAQUE_SLOT_FLOATS = 1;
 
@@ -176,8 +176,8 @@ export function opaqueFragmentWgsl(source) {
 }
 
 /**
- * E-569: opaqueRowVertex on WebGPU, for a keyed frame drawn by its pose stream (spriteIndexedWgsl's program, which leaves
- * the depth at 0): `painter` false, the batch's own program, its draw slot its instance; true, the opaque pass's, the slot
+ * E-569: opaqueRowVertex on WebGPU, for a keyed frame (spriteIndexedWgsl's program, which leaves the depth at 0, before
+ * spriteRowsWgsl makes it read by row): `painter` false, the batch's own program, its draw slot its instance; true, the opaque pass's, the slot
  * its row carries (aInstPainter, which opaqueSlotsVertexWgsl reads). Both 1 - (k + 1) * uOpDepth (a field of the batch's
  * uniforms, 1 / denom) by the same expression, so a row tests equal against the depth its own solid pixels wrote.
  * @param {string} source
@@ -196,39 +196,35 @@ export function opaqueKeyedDepthWgsl(source, painter) {
 }
 
 /**
- * E-569: the opaque pass's vertex shader for a keyed frame drawn by its pose stream, from its indexed program
- * (opaqueKeyedDepthWgsl's painter form): its one input is the row's draw slot (aInstPainter), and the slot's key and pose
- * are read first at that slot from the batch's slot and pose streams bound as storage (uOpSlots, uOpPoses), before the
- * program reads the statics by the key as the batch's own does. E-567: with `poseBlock` (a keyed frame drawn by queue row,
- * spriteIndexed.js spriteRowsWgsl), the pose stream holds each slot's row word (a u32), and the pose is read at its row
- * from the queue's pose columns (uPoses: four blocks of `poseBlock` floats) as the batch's by-row program reads it.
+ * E-569, E-567: the opaque pass's vertex shader for a keyed frame, from its indexed program (opaqueKeyedDepthWgsl's painter
+ * form): its one input is the row's draw slot (aInstPainter); the slot's row word (a u32) and key are read first at that
+ * slot from the batch's row and slot streams bound as storage (uOpPoses, uOpSlots), and the pose at its row from the
+ * queue's pose columns (uPoses: four blocks of `poseBlock` floats) as the batch's by-row program (spriteIndexed.js
+ * spriteRowsWgsl) reads it, before the program reads the statics by the key as the batch's own does.
  * @param {string} source
- * @param {{ poseBlock?: number }} [opts]
+ * @param {{ poseBlock: number }} opts
  * @returns {string}
  */
-export function opaqueSlotsVertexWgsl(source, { poseBlock = 0 } = {}) {
+export function opaqueSlotsVertexWgsl(source, { poseBlock }) {
   const block = poseBlock | 0;
+  if (block <= 0) throw new Error('WeedJS: the opaque pass\'s rows read the queue\'s pose columns, which need their block size');
   let out = replaceOnce(source, '  @location(1) aInstXY: vec2<f32>,\n', '', OPAQUE_WGSL);
   out = replaceOnce(out, '  @location(4) aInstRotCS: vec2<f32>,\n', '', OPAQUE_WGSL);
   out = replaceOnce(out, '  @location(2) aInstSlot: f32,\n', '', OPAQUE_WGSL);
   out = replaceOnce(out, '  @location(0) aQuad: vec2<f32>,\n', '  @location(0) aQuad: vec2<f32>,\n  @location(1) aInstPainter: f32,\n',
     OPAQUE_WGSL);
   const statics = '@group(2) @binding(4) var<storage, read> uStatics: array<vec4<u32>>;\n';
-  out = replaceOnce(out, statics, `${statics}// E-569: the batch's pose and slot streams, read at each row's draw slot.\n` +
-    `@group(2) @binding(5) var<storage, read> uOpPoses: ${block > 0 ? 'array<u32>' : 'array<vec4<f32>>'};\n` +
+  out = replaceOnce(out, statics, `${statics}// E-569: the batch's row and slot streams, read at each row's draw slot.\n` +
+    '@group(2) @binding(5) var<storage, read> uOpPoses: array<u32>;\n' +
     '@group(2) @binding(6) var<storage, read> uOpSlots: array<f32>;\n' +
-    (block > 0
-      ? `// E-567: the queue's pose columns (x, y, rotC, rotS), four blocks of ${block} floats.\n` +
-        `@group(2) @binding(${POSES_BINDING}) var<storage, read> uPoses: array<f32>;\n`
-      : ''), OPAQUE_WGSL);
+    `// E-567: the queue's pose columns (x, y, rotC, rotS), four blocks of ${block} floats.\n` +
+    `@group(2) @binding(${POSES_BINDING}) var<storage, read> uPoses: array<f32>;\n`, OPAQUE_WGSL);
   const row = '  let weedRow = u32(aInstSlot + 0.5) * 3u;\n';
   // DX-GPUANIM phase 6: a by-row slot's word is row | layer << 24 (spriteIndexed.js ROW_LAYER_SHIFT); the pass draws no
   // piece layer (gpuPack.c leaves a root's instances out), so the row alone.
-  const pose = block > 0
-    ? '  let weedPr = uOpPoses[weedOpSlot] & 0xffffffu;\n' +
-      `  let aInstXY = vec2<f32>(uPoses[weedPr], uPoses[weedPr + ${block}u]);\n` +
-      `  let aInstRotCS = vec2<f32>(uPoses[weedPr + ${2 * block}u], uPoses[weedPr + ${3 * block}u]);\n`
-    : '  let weedOpPose = uOpPoses[weedOpSlot];\n  let aInstXY = weedOpPose.xy;\n  let aInstRotCS = weedOpPose.zw;\n';
+  const pose = '  let weedPr = uOpPoses[weedOpSlot] & 0xffffffu;\n' +
+    `  let aInstXY = vec2<f32>(uPoses[weedPr], uPoses[weedPr + ${block}u]);\n` +
+    `  let aInstRotCS = vec2<f32>(uPoses[weedPr + ${2 * block}u], uPoses[weedPr + ${3 * block}u]);\n`;
   return replaceOnce(out, row, `  let weedOpSlot = u32(aInstPainter + 0.5);\n  let aInstSlot = uOpSlots[weedOpSlot];\n${pose}${row}`,
     OPAQUE_WGSL);
 }
@@ -350,7 +346,7 @@ export function opaqueInnerWgsl(source, { depthPast = OPAQUE_INNER_DEPTH_PAST } 
 export const OPAQUE_INNER_GL_MAX_ROWS = OPAQUE_MAX_ROWS >> 1;
 
 /** The GLSL atlas read of the sprite fragment shader with the bias mipmapBias.js gives it (none: a bias of 0). */
-const BIAS_READ_GLSL = /texture\(uTexture, weedUv\(\), (-?\d+(?:\.\d+)?)\)/;
+const BIAS_READ_GLSL = /texture\(uTexture, weedAt\(\), (-?\d+(?:\.\d+)?)\)/;
 
 /** The shader the inner draw's GLSL edits expect (replaceOnce's error names it). */
 const OPAQUE_GLSL = 'the opaque pass\'s sprite vertex shader (GLSL)';
@@ -378,7 +374,7 @@ export function opaqueInnerGlsl(source, fragment) {
   const at = source.indexOf(main);
   if (at < 0 || source.indexOf(main, at + 1) >= 0) throw new Error(`WeedJS: ${OPAQUE_GLSL} needs one "void main() {"`);
   const head = '// E-577: each textureId\'s solid rectangle in its frame\'s 0..1 (opaqueInnerGlsl), the atlas (its size), the target.\n' +
-    'uniform highp usampler2D uOpRects;\nuniform sampler2D uTexture;\nuniform vec2 uResolution;\n';
+    'uniform highp usampler2D uOpRects;\nuniform lowp sampler2DArray uTexture;\nuniform vec2 uResolution;\n';
   let out = source.slice(0, at) + head + source.slice(at);
   out = replaceOnce(out, '  vec2 content = aInstTrim.xy + aQuad * aInstTrim.zw;\n',
     '  // E-577: the corner on the frame\'s solid rectangle, half an atlas texel and a 64th inside it (opaqueInnerGlsl).\n' +
