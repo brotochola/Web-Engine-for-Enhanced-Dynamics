@@ -291,6 +291,17 @@ function makeOp(caseName, form) {
   return { op, sink: () => sink };
 }
 
+/**
+ * N-479: a tween column (rotFrom, rotTo, tintFrom) holds meaning only for a tweened or spinning particle (tweenMask or
+ * hasAngularVel): the others' entries count as 0, whatever a slot's last particle left there.
+ */
+function tweenedOnly(column) {
+  const c = ParticleComponent;
+  const out = column.slice();
+  for (let i = 0; i < out.length; i++) if (c.tweenMask[i] === 0 && c.hasAngularVel[i] === 0) out[i] = 0;
+  return out;
+}
+
 /** A checksum of what 64 ops from the seed wrote: the columns a spawn writes, over the whole pool. */
 function checksumOf(caseName, form) {
   setup();
@@ -298,12 +309,14 @@ function checksumOf(caseName, form) {
   for (let k = 0; k < 64; k++) op();
   const c = ParticleComponent;
   let h = 0;
-  for (const name of ['x', 'y', 'z', 'vx', 'vy', 'vz', 'gravity', 'scaleX', 'scaleY', 'alpha', 'rotC', 'rotS', 'rotFrom', 'rotTo']) {
+  for (const name of ['x', 'y', 'z', 'vx', 'vy', 'vz', 'gravity', 'scaleX', 'scaleY', 'alpha', 'rotC', 'rotS']) {
     h = (Math.imul(h, 31) + checksumFloats(c[name])) >>> 0;
   }
-  for (const name of ['active', 'lifespan', 'tint', 'tintFrom', 'textureId', 'tweenMask', 'stayOnTheFloor', 'despawnOnGroundContact', 'layerMask']) {
+  for (const name of ['rotFrom', 'rotTo']) h = (Math.imul(h, 31) + checksumFloats(tweenedOnly(c[name]))) >>> 0;
+  for (const name of ['active', 'lifespan', 'tint', 'textureId', 'tweenMask', 'stayOnTheFloor', 'despawnOnGroundContact', 'layerMask']) {
     h = (Math.imul(h, 31) + checksumInts(c[name])) >>> 0;
   }
+  h = (Math.imul(h, 31) + checksumInts(tweenedOnly(c.tintFrom))) >>> 0;
   return h >>> 0;
 }
 
