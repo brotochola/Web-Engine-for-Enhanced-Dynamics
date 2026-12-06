@@ -46,7 +46,7 @@ enum {
 
 enum { MODE_BODIES = 1, MODE_SORT_Y = 2 };
 
-#define INVALID_TEXTURE_ID 0xFFFFu
+#define INVALID_TEXTURE_ID 0xFFFFFFu
 
 #define PTR(T, c) ((T *)(uintptr_t)t[c])
 
@@ -84,7 +84,8 @@ typedef struct {
   const float *anchorX, *anchorY, *scaleX, *scaleY;
   const uint8_t *inherit;
   const float *faceC, *faceS;
-  const uint16_t *lastTexture, *frameW, *frameH;
+  const uint32_t *lastTexture;
+  const uint16_t *frameW, *frameH;
   uint32_t frames;
 } cols_t;
 
@@ -131,7 +132,7 @@ INLINE cols_t columns(uint32_t table) {
   k.inherit = PTR(const uint8_t, S_INHERIT);
   k.faceC = PTR(const float, S_FACE_C);
   k.faceS = PTR(const float, S_FACE_S);
-  k.lastTexture = PTR(const uint16_t, E_LAST_TEXTURE);
+  k.lastTexture = PTR(const uint32_t, E_LAST_TEXTURE);
   k.frameW = PTR(const uint16_t, E_FRAME_W);
   k.frameH = PTR(const uint16_t, E_FRAME_H);
   k.frames = t[E_FRAMES];

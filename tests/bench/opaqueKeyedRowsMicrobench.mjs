@@ -43,7 +43,7 @@ export async function setupOpaqueRows({ n = 250000, kind = 'bunny', frames = FRA
   const q = { count: n };
   for (const name of F32_COLUMNS) q[name] = alloc(Float32Array, n);
   Object.assign(q, {
-    tint: alloc(Uint32Array, n), textureId: alloc(Uint16Array, n), repeatX: alloc(Uint16Array, n), repeatY: alloc(Uint16Array, n),
+    tint: alloc(Uint32Array, n), textureId: alloc(Uint32Array, n), repeatX: alloc(Uint16Array, n), repeatY: alloc(Uint16Array, n),
     tileMode: alloc(Uint8Array, n), tileOffsetU: alloc(Uint32Array, n), tileOffsetV: alloc(Uint32Array, n), type: alloc(Uint8Array, n),
   });
   for (let i = 0; i < n; i++) {

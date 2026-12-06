@@ -57,7 +57,7 @@ test('a texture past the frames, a frame of each kind of texels and an area tabl
   for (let t = 0; t < 40; t++) s.texels[t] = t % 16;
   for (let i = 0; i < 500; i++) {
     s.q.alpha[i] = 1;
-    s.q.textureId[i] = i % 7 === 0 ? 65535 : i % 45;
+    s.q.textureId[i] = i % 7 === 0 ? 0xffffff : i % 45;
     s.q.scaleX[i] = (i % 5) - 2;
   }
   s.area = s.area.subarray(0, 20);
@@ -118,7 +118,7 @@ test('the slot rows at the packed 255 line, a texture past the frames and a shor
   for (let t = 0; t < 40; t++) s.texels[t] = t % 16;
   for (let i = 0; i < 500; i++) {
     s.q.alpha[i] = values[i % values.length];
-    s.q.textureId[i] = i % 7 === 0 ? 65535 : i % 45;
+    s.q.textureId[i] = i % 7 === 0 ? 0xffffff : i % 45;
     s.q.scaleX[i] = (i % 5) - 2;
   }
   s.area = s.area.subarray(0, 20);
@@ -132,7 +132,7 @@ test("DX-GPUANIM phase 6: by row, each slot's queue row comes from its row word,
   for (const kind of ['bunny', 'mixed', 'none']) {
     const s = await setupOpaqueRows({ n: 2000, kind, seed: 0x606, frames: 40 });
     // A piece root's row: no frame (preRenderEmit.c PIECE_ROOT_TEXTURE), so none of its instances is opaque.
-    for (let i = 0; i < 2000; i += 11) s.q.textureId[i] = 0xffff;
+    for (let i = 0; i < 2000; i += 11) s.q.textureId[i] = 0xffffff;
     assert.equal(kind === 'mixed', s.ownRows.some((w) => w >>> 24 !== 0), `${kind}: layers above some rows`);
     const q = s.q;
     for (const n of [0, 1, 3, 4, 5, 64, 65, 1999, 2000]) {

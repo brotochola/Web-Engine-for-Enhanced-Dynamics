@@ -14,11 +14,11 @@ test('N-188: the caster scan finds a frame of its own on an active caster, and n
   await loadWorker('preRenderWorker.js', 'preRenderWorker');
   const { casterFramesInUse } = await import('../../src/workers/preRenderWorker.js');
   const active = new Uint8Array([1, 1, 0, 1]);
-  const textureId = new Uint16Array([0, 0, 7, 0]);
+  const textureId = new Uint32Array([0, 0, 7, 0]);
   assert.equal(casterFramesInUse(active, textureId), false, 'the one with a frame is not active');
   textureId[3] = 4;
   assert.equal(casterFramesInUse(active, textureId), true);
-  assert.equal(casterFramesInUse(new Uint8Array(0), new Uint16Array(0)), false);
+  assert.equal(casterFramesInUse(new Uint8Array(0), new Uint32Array(0)), false);
 });
 
 test('setSprite({ frame }) writes the frame + 1 with its own anchor and scale; setSprite() goes back to the sprite', () => {

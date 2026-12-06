@@ -118,7 +118,7 @@ INLINE uint32_t statics_diff(const v128_t s0, const v128_t s1, const v128_t s2, 
 typedef struct {
   const float *SX, *SY, *AX, *AY, *A, *TMX, *TMY;
   const uint32_t *TINT, *TOU, *TOV;
-  const uint16_t *TEX;
+  const uint32_t *TEX;
   /* DX-GPUANIM phase 4: the record columns (0: a queue without them), and the keys that may carry one (the entities':
      the emit writes a record on a marked sprite row alone, so any other row's slot may hold a stale one). */
   const uint32_t *AS, *AW;
@@ -334,7 +334,7 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
   c.TINT = U32(t, COL_TINT);
   c.TOU = U32(t, COL_TILE_OFF_U);
   c.TOV = U32(t, COL_TILE_OFF_V);
-  c.TEX = U16(t, COL_TEXTURE);
+  c.TEX = U32(t, COL_TEXTURE);
   c.AS = t[COL_ANIM_START] ? U32(t, COL_ANIM_START) : 0;
   c.AW = t[COL_ANIM_WORD] && t[COL_ANIM_START] ? U32(t, COL_ANIM_WORD) : 0;
   c.recordKeys = recordKeys;
@@ -853,7 +853,7 @@ uint32_t opaque_keyed_rows(uint32_t table, uint32_t rowsByte, uint32_t slotsByte
                            uint32_t coverByte) {
   const uint32_t *t = (const uint32_t *)(uintptr_t)table;
   const float *A = F32(t, COL_ALPHA), *SX = F32(t, COL_SCALE_X), *SY = F32(t, COL_SCALE_Y);
-  const uint16_t *TX = U16(t, COL_TEXTURE);
+  const uint32_t *TX = U32(t, COL_TEXTURE);
   /* DX-GPUANIM phase 6: a slot's row word is row | layer << 24; a piece root's instances stay out (its row's texture,
      PIECE_ROOT_TEXTURE in preRenderEmit.c, is no frame), and the word goes to the opaque row as it is. */
   const uint32_t *rows = (const uint32_t *)(uintptr_t)rowsByte;
@@ -940,7 +940,7 @@ uint32_t opaque_keyed_rows(uint32_t table, uint32_t rowsByte, uint32_t slotsByte
 INLINE uint32_t opaque_slots(const uint32_t *t, const uint32_t *idx, uint32_t n, const uint8_t *texels, uint32_t frames,
                              const float *area, uint32_t areas, uint32_t mask, float *out, uint32_t coverByte) {
   const float *A = F32(t, COL_ALPHA), *SX = F32(t, COL_SCALE_X), *SY = F32(t, COL_SCALE_Y);
-  const uint16_t *TX = U16(t, COL_TEXTURE);
+  const uint32_t *TX = U32(t, COL_TEXTURE);
   float *const start = out;
   const v128_t limit = wasm_f32x4_const_splat(OPAQUE_ALPHA);
   double cover = 0.0;
@@ -1368,7 +1368,7 @@ static __attribute__((noinline)) uint32_t sun_frames_cold(uint32_t *S, float *d,
    (instancedSpriteBatch.js commitKeyedCasterRows), and no shadow program draws unexpanded. Its last two floats carry
    its turn (rotC, rotS: the body's with the component's) instead of the shadow offsets, which a composite of pieces has
    no use for (they are fractions of a frame's size): its layers are cast turned as they are drawn. */
-#define PIECE_ROOT_TEXTURE 0xffffu
+#define PIECE_ROOT_TEXTURE 0xffffffu
 #define PIECE_CAST_LAYER0 65537
 #define PIECE_CAST_ROOT_STEP 256
 
@@ -1441,7 +1441,7 @@ INLINE uint32_t way_half(float v) {
 typedef struct {
   const uint8_t *active, *sunKind, *lampKind, *orient, *dsActive, *dsDirection, *sheet;
   const float *opacity, *radius, *scaleX, *scaleY, *anchorX, *anchorY, *dsFacing;
-  const uint16_t *tex;
+  const uint32_t *tex;
   const uint32_t *sheets;
   uint32_t *held, *changed, *up, *setBits;
   uint32_t entities, dsCount, frame, since, cap, n, moved, setCount, defaults;
@@ -1462,7 +1462,7 @@ INLINE void caster_ways_open(const uint32_t *W, CasterWays *c) {
   c->anchorX = (const float *)(uintptr_t)W[CW_TEX_ANCHOR_X];
   c->anchorY = (const float *)(uintptr_t)W[CW_TEX_ANCHOR_Y];
   c->dsFacing = (const float *)(uintptr_t)W[CW_DS_FACING];
-  c->tex = (const uint16_t *)(uintptr_t)W[CW_TEXTURE];
+  c->tex = (const uint32_t *)(uintptr_t)W[CW_TEXTURE];
   c->sheets = W[CW_SHEET] ? (const uint32_t *)(uintptr_t)W[CW_SHEETS] : 0;
   c->held = (uint32_t *)(uintptr_t)W[CW_HELD];
   c->changed = (uint32_t *)(uintptr_t)W[CW_CHANGED];
@@ -1620,7 +1620,7 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
                                    float *ys, double *bounds, const int xy, uint32_t *W, const int ways) {
   const float *X = F32(t, COL_X), *Y = F32(t, COL_Y);
   const float *SH = F32(t, COL_SHADOW_H), *SOX = F32(t, COL_SHADOW_OFF_X), *SOY = F32(t, COL_SHADOW_OFF_Y);
-  const uint16_t *TEX = U16(t, COL_TEXTURE);
+  const uint32_t *TEX = U32(t, COL_TEXTURE);
   const float *SX = F32(t, COL_SCALE_X);
   /* Read only at a root's row (its texture says so): a frame without roots may leave the column stale or absent. */
   const uint8_t *P = U8(t, COL_PIECES);

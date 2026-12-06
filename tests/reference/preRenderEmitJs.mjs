@@ -18,7 +18,7 @@ import { clockFrame, clockUnits } from '../../src/util/animationClock.js';
 import { LIGHT_GLOW_COMPACT_SPAN, LIGHT_GRADIENT_TEXTURE_RADIUS, lightGlowScale } from '../../src/util/utils.js';
 
 // As in preRenderWorker.js (that module installs its worker when it is imported, so it is not imported here).
-const INVALID_TEXTURE_ID = 0xFFFF;
+const INVALID_TEXTURE_ID = 0xFFFFFF;
 const TILE_MODE_LOCAL = SPRITE_TILE_MODE.LOCAL;
 const ANIM_LABEL_TAG = Object.freeze({
     PARTICLE: 0,

@@ -92,7 +92,7 @@ test('pre-render binds the stamp kernel and its stamp is the one the JS made', a
         dataBByte: m.layout.queueBByte,
         cameraA: new SharedArrayBuffer(RENDER_QUEUE_CAMERA_BYTES),
         cameraB: new SharedArrayBuffer(RENDER_QUEUE_CAMERA_BYTES),
-        entityTextureData: new SharedArrayBuffer(N * 2),
+        entityTextureData: new SharedArrayBuffer(N * 4),
       },
       gpuQueue: { dataA: m.buffer, dataAByte: m.layout.gpuAByte, dataB: m.buffer, dataBByte: m.layout.gpuBByte, caps },
     },

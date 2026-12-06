@@ -206,7 +206,7 @@ function makeWorld(r) {
   const w = {
     x: new Float32Array(MAX), y: new Float32Array(MAX), scaleX: new Float32Array(MAX), scaleY: new Float32Array(MAX),
     rotC: new Float32Array(MAX).fill(1), rotS: new Float32Array(MAX), alpha: new Float32Array(MAX), tint: new Uint32Array(MAX),
-    textureId: new Uint16Array(MAX), anchorX: new Float32Array(MAX), anchorY: new Float32Array(MAX), type: new Uint8Array(MAX),
+    textureId: new Uint32Array(MAX), anchorX: new Float32Array(MAX), anchorY: new Float32Array(MAX), type: new Uint8Array(MAX),
     key: new Uint32Array(MAX), sortKey: new Float32Array(MAX),
   };
   for (let k = 0; k < MAX; k++) {

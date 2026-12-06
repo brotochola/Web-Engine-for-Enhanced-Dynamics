@@ -166,7 +166,7 @@ async function keyedBatch(extra = {}, label = 'e448-keyed') {
   const f32 = () => alloc(Float32Array, K);
   const q = {
     count: K, x: f32(), y: f32(), scaleX: f32(), scaleY: f32(), rotC: f32(), rotS: f32(), alpha: f32(),
-    tint: alloc(Uint32Array, K), textureId: alloc(Uint16Array, K), anchorX: f32(), anchorY: f32(),
+    tint: alloc(Uint32Array, K), textureId: alloc(Uint32Array, K), anchorX: f32(), anchorY: f32(),
     repeatX: alloc(Uint16Array, K), repeatY: alloc(Uint16Array, K), tileMode: alloc(Uint8Array, K),
     tileMulX: f32(), tileMulY: f32(), tileOffsetU: alloc(Uint32Array, K), tileOffsetV: alloc(Uint32Array, K),
     shadowH: f32(), shadowOffX: f32(), shadowOffY: f32(), type: alloc(Uint8Array, K), key: alloc(Uint32Array, K),

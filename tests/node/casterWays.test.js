@@ -58,7 +58,7 @@ async function waysMemory({ ways = true } = {}) {
     orient: alloc(Uint8Array, N),
     opacity: alloc(Float32Array, N),
     baseRadius: alloc(Float32Array, N),
-    textureId: alloc(Uint16Array, N),
+    textureId: alloc(Uint32Array, N),
     textureScaleX: alloc(Float32Array, N),
     textureScaleY: alloc(Float32Array, N),
     textureAnchorX: alloc(Float32Array, N),

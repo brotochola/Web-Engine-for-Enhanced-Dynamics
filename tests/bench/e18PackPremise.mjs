@@ -33,7 +33,7 @@ function buildQueue(fx, rows) {
     x: f32(), y: f32(), scaleX: f32(), scaleY: f32(),
     rotC: f32(), rotS: f32(), alpha: f32(),
     tint: new Uint32Array(n),
-    textureId: new Uint16Array(n),
+    textureId: new Uint32Array(n),
     anchorX: f32(), anchorY: f32(),
     repeatX: f32(), repeatY: f32(),
     tileMulX: f32(), tileMulY: f32(),

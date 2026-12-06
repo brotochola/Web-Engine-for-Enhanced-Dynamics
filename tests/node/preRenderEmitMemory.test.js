@@ -74,7 +74,7 @@ test('pre-render views its collector, animation state and texture cache in the e
   assert.equal(worker._renderableType.length, MAX);
   assert.equal(worker.entityFrameIndex.length, N);
   assert.equal(worker.entityLastTextureId.length, N);
-  assert.ok(worker.entityLastTextureId.every((t) => t === 0xffff), 'the texture cache starts invalid');
+  assert.ok(worker.entityLastTextureId.every((t) => t === 0xffffff), 'the texture cache starts invalid');
   assert.equal(SpriteRenderer.active.buffer, m.buffer);
   assert.equal(SpriteRenderer.active.byteOffset, e.spriteRendererByte);
 });

@@ -393,7 +393,7 @@ export class ShadowCaster extends Component {
     heightMultiplier: Float32Array, // setSprite's heightScale: the card's height, times (0 = no shadow, 1 at spawn)
     anchorOffsetX: Float32Array, // setSprite's anchorX without a frame: the foot moved from the sprite's anchor (0-1 of it)
     anchorOffsetY: Float32Array, // setSprite's anchorY without a frame
-    textureId: Uint16Array, // setSprite's frame + 1; 0 = the shadow is the sprite's
+    textureId: Uint32Array, // setSprite's global frame id + 1; 0 = the shadow is the sprite's
     textureScaleX: Float32Array, // setSprite's scaleX with a frame; 0 = the sprite's scale
     textureScaleY: Float32Array,
     textureAnchorX: Float32Array, // setSprite's anchorX with a frame: its own anchor; NaN = the sprite's
