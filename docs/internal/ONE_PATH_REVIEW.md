@@ -679,7 +679,8 @@ pictures (captures against main on both backends) and the C kernels bit-identica
    **Save games: one format, the current one** (owner, 2026-12-06: no backwards compatibility for old saves). The save's
    sprite ids follow the u16 columns; a save in an older format is rejected at load, and the old-save paths go in the
    same change (entitySaveSnapshot.js's load of a save without SPRITE_NAMES "as they are", any version branch);
-   SAVE_GAME.md says so.
+   SAVE_GAME.md says so. **First half done** (2026-12-06): the columns, the per-sheet table, the chunk sheets and the
+   saves, "Decision 2, first half: u16 sprite ids" below; the three methods, the demos on them and the guide are left.
 3. **Particles, decorations, bullets and meshes keep their u16 animation columns** (owner: "dejá las partículas y
    decoraciones así"): a piece cannot be their texture.
 
@@ -804,3 +805,77 @@ take.
   pages as a texture array.
 
 **Next:** decision 2 (u16 sheet ids and animations), then DX-ATLASDEDUP, then the atlas pages as a texture array.
+
+## Decision 2, first half: u16 sprite ids (2026-12-06, branch `dx/onepath-sprites`)
+
+**Premise** (R-2245): the emit kernel's share of pre-render and what the per-sheet lookup and the u16 reads might cost;
+chunk sheets made an `.lpc` crowd run through the 255 sheet ids, and no piece past bigAtlas's first 256 animations could
+be a sprite.
+
+**Done, in four steps and a tool:**
+- **The emit's texture tables per sheet** (6d0f2872; tools 7655023c). preRenderEmit.c's fixed (sheet, state) table of
+  256 × 256 (`tProxy`, `PROXY_STATES`) is a span a sheet (u32 base, u32 count) into a map of global animations (-1 for a
+  hole), sized from the texture metadata with no cap (wasmMemoryMap.js `emitTextureTablesLayout`), so B3's hidden
+  65 536 frames of what is not a piece go too. Placed like decision 1's pool: in Box2D's block a part of its own
+  (`reserveEngineBlock`, part `emitTextures`) once the atlas is in; in a memory of the engine's own at its end, sized
+  after the assets are installed (R-2243: nothing waits on that memory).
+- **The sun frames' sheet table in the pool** (4644b06a). `KEYED_SUN_SHEETS` (256 descriptors by the u8 sheet id) goes:
+  the descriptors start the pool, one a sheet id up to the last direction table, and the three kernels bound the sheet
+  id by their count (KEYED_SUN, CASTER_WAYS and LAMP_FRAMES `SHEET_COUNT`).
+- **The columns u16, saves format 10** (412313ca). `SpriteRenderer.spritesheetId` and `animationState`, and
+  `DirectionalSprite.animation`, are Uint16Array; the emit, collect and gpuPack kernels read them as u16.
+  `SPRITE_SHEETS_MAX` and `SPRITE_STATE_NONE` (65 535), `SPRITE_KEY_STATES` (a sprite key is sheet × 65 536 + state);
+  registerSpritesheetId's 255 is 65 535; the frame counts are a table a sheet; a direction may name an animation past
+  255 (decision 1's load problem goes). Saves: the sprite names' ids u16, the remap's keys with them, format 10; a save of
+  any other format is rejected naming its format and this one; the "save without names, ids as they are" path goes
+  (SAVE_GAME.md).
+- **No chunk sheets** (e417fc34; tool f6b64d81). `bigAtlas@k` (ED-74), `BIG_ATLAS_CHUNK`, `bigAtlasChunkName` and
+  `addBigAtlasChunks` go: setSprite stores bigAtlas and the animation's own index for bigAtlas's first 65 535 animations
+  (all but a piece character's pieces, which come last: B3); a piece past them, its character's own sheet and its index
+  there. 61b329e9's refusal of a piece goes; setSprite reads the index from the whole of bigAtlas (getAnimationIndex
+  still refuses pieces for the 16-bit component columns). The texture metadata's sheets end at the u16 state.
+- **The tool**: `tests/bench/stressScenes/pieceSpriteScene.js` (`pieceSprite.html`): a character held still and its head
+  (`part_blown_down_head`) by `setSprite(sheet, animation)` and by its atlas name; `?variety=`, `?lit=1`, `?backend=`.
+
+src, wasm/ and types: +504 / -367 lines (with the comments' commit); tests +725 / -291 (the tool +161).
+engine.wasm 406 973 -> 407 337 B.
+
+**Pictures** against 7f6bf359, installed Chrome (GTX 1650), WebGL and WebGPU, the canvas with the sun's and the lamps'
+maps (compareCaptures `--sun-map --lamp-map`): flippedTreesSun `?hour=15`, `?hour=15&lamps=6`, `?hour=9&lamps=6&ways=1`,
+dxCapture `?deco=1`, adobePieceCapture `?lit=1`, lpcCrowd `?lit=1` and light3dCompare `?still=1`: 0 pixels and 0 texels
+differ on all 14. The piece as a sprite (pieceSpriteScene against 7f6bf359): rati's head by its atlas name is bigAtlas
+animation 1426, which the base refuses ("has no sheet id ... a piece of an .lpc"); drawn now beside rati on WebGL and
+WebGPU, lit and unlit, the (sheet, animation) head (the piece's rectangle, animation 46) on both. With `?variety=70` the
+shown character, m35, has its head at animation 115 862, stored as sheet "m35" (id 70), state 1751, and drawn on WebGL lit
+and WebGPU unlit (the base side cannot load the gitignored crowd from its worktree). lpcCrowd `?variety=70`, 4 s
+walking on the GTX 1650 (filmScene, 239 frames a side), the base from a worktree of 7f6bf359 with the crowd linked in:
+the same crowd on both sides (every character whole, walking, shooting, lying), 1 jump frame on each (33 and 32 px);
+side by side in `lpcCrowd-v70-base-vs-after.mp4`.
+Captures and films: `D:/tmp/films/spriteids` (not kept in the repo).
+
+**Speed.** Kernels, kernelAb against 7f6bf359 (this tree's benches, the same checksums both sides): the emit 0.985 over 12
+rounds (9 of 12 lower, 0.92-1.06), inside the A/A's 1.023 (8 rounds, 0.97-1.10). The sun scan 0.948 (8 of 8; commit by
+commit 0.986 and 0.995, each inside its spread). The lamp frames 0.923 (8 of 8): 0.978 at 4644b06a and 0.920 at 412313ca
+(6 of 6). The two builds of lamp_frames differ by one shift, one constant and one tee: the cost is the bytes, the two id
+columns doubled in a loop that reads eight columns at random entities (38 000 casters, about 380 -> 456 KB); 0.965 with
+3 000 casters. It comes with the owner's u16 columns. In Predator that is about 16 us a frame of emit_rows (R-0963's 63
+ms/s × 1.5 %) and about 1 and 0.6 us of the sun and lamp kernels (decision 1's 18 and 8 us). Predator sitting (4 pairs,
+`--pool --src`, STEP_MS - WAIT_MS): GTX 1650 pre-render 1.681 -> 1.637 ms, renderer 1.176 -> 1.126; Radeon pre-render
+1.659 -> 1.684, renderer 1.250 -> 1.075; every worker under the 6 ms floor, load keys within 1.2 %, none 3 % worse on both
+GPUs. Predator `?light3d=1` keyedFramesProbe: no errors on WebGL and WebGPU (installed Chrome), keyed, 0 frames held,
+0 marked asks (warnings: Predator's particle pool and bullet impacts).
+
+**Limits found** (decision 2's item 6):
+- Lifted: registerSpritesheetId's 255 sheets; the emit's 256 × 256 table and its 65 536 frames (B3's hidden limit);
+  `KEYED_SUN_SHEETS`; the parser's refusal of a direction past animation 255 and its 255 groups (65 535 now);
+  `frameCountOf`'s 256 × 256 table; the save's u8 sprite ids; setSprite's 255-sheet and piece refusals.
+- Kept, not sprite ids: the texture table's flags at 786 432 frames (the atlas pages as a texture array);
+  `COLUMN_ANIMATION_INDEX_MAX` 0xfffe of the decorations', bullets', particles', meshes' and LiquidFun's u16 columns
+  (decision 3: they keep them; it is also why every animation but a piece fits bigAtlas's 65 535 states);
+  `ANIM_CLIP_MAX` 32 767 GPU animation records; `maxAttachedDecorationsPerEntity` (u8, a count); FSM states (u8);
+  ParticleComponent.animCount (u8).
+- Out of reach here: the visual editor (branch `visual_editor`) is not in this tree; its sprite pickers should be checked
+  when it merges. Every texture registered as a sheet id (`individualTextures`) still takes one of the 65 535.
+
+**Left:** the second half of decision 2 (`hasSprite`, `getSpritesheetName`, `getAnimationName`; Predator, carScene and
+littleCity on them; the id columns out of the guide), then DX-ATLASDEDUP, then the atlas pages as a texture array.

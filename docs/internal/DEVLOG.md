@@ -6,6 +6,27 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 6 December 2026 (evening) — More Than 255 Sheets, and a Head on Its Own
+
+**A scene can have 65 535 sprite sheets now, and a character's head can be drawn by itself.** A sprite names what it
+shows with two numbers in shared memory: which sheet, and which of the sheet's animations. Both were bytes, so a scene
+stopped at 255 sheets, and a picture past a sheet's 256th animation could not be named at all. That second limit had
+been patched over once already: the big atlas, which holds every picture of the scene, was cut into extra sheets of 256
+(`bigAtlas@1`, `bigAtlas@2`, ...), so littleCity's 1 067th house was "sheet 5, picture 43". It worked, but every `.lpc`
+character brings about 1 700 pieces, and a crowd of them ran through the 255 sheet ids. The owner's verdict was short:
+255 sheets is far too few.
+
+Both numbers are 16 bits now. The cut-up sheets are gone: a picture past the 256th is simply the big atlas and its own
+index. The table that turns (sheet, animation) into a picture on the pre-render worker used to be one fixed grid of
+256 by 256 entries; now each sheet has a row exactly as long as its animations, sized from the atlas when it loads. With
+the room that freed, a character's piece became an ordinary sprite: `setSprite('rati', 'part_blown_down_head')` puts
+rati's head next to rati. A crowd of 70 characters holds 115 000 pictures, more than 16 bits can count; a piece past
+the 65 535th is named through its own character's sheet instead, so even the last character's head works.
+
+Saves hold the same two numbers, so the save format moved to 10, and a save from before is refused with a message
+saying which format it is. No converter: the owner wants one format, the current one. The pictures of seven scenes are
+the same to the pixel on both backends, and the kernel that reads the new table runs as fast as the old one.
+
 ## Sunday 6 December 2026 (afternoon) — One Way to the Sun's Frames
 
 **A directional sprite's shadow now gets its frame one way, whatever its sheet.** A character drawn in many directions
