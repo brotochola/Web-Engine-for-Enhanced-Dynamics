@@ -8,13 +8,17 @@
 // last setter wins: the sprite rows, a volume or a wall an earlier setter gave the entity go when no light kind casts them any
 // more.
 //
+// N-487: a character of layers (a class that lists LpcAnimComponent or AdobeAnimComponent) casts its layers' card, which
+// takes the kinds (clear() for every light or one), opacity, setSprite({ heightScale }) and baseRadius; setHeightMap(),
+// setSprite({ frame }) and setSprite({ orient: 'fixed' }) throw on one (refuseOnCharacter).
+//
 // E-533: each setter is a static that takes the entity's index (ShadowCaster.setBox(i, w, d, h), ShadowCaster.lamps.setWall(i)),
 // and the instance's methods call them. Nothing is kept per instance but the two CastSide objects of shadowCaster.sun and
 // .lamps: the volume's work takes the index (VolumeShadowCaster's statics), and whether the entity's class lists MeshRenderer
 // comes from its type's component bits.
 
 import { Component } from '../core/component.js';
-import { HAS_MESH, typeBitsOf } from '../core/entityTypes.js';
+import { HAS_ADOBE, HAS_LPC, HAS_MESH, classNameOfType, typeBitsOf } from '../core/entityTypes.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
 import { LightOccluder } from './lightOccluder.js';
 import { SpriteRenderer } from './spriteRenderer.js';
@@ -83,6 +87,31 @@ function wallsOn() {
 function ownsMesh(i) {
   const types = Transform.entityType;
   return types != null && (typeBitsOf(types[i]) & HAS_MESH) !== 0;
+}
+
+/**
+ * N-487: refuses, with an error at the call, what a character of layers cannot cast: entity i's class lists
+ * LpcAnimComponent or AdobeAnimComponent (a .lpc or Adobe Animate character, from its type's component bits). Its shadow
+ * is its layers' card, which takes the kinds (clear() for every light or one), opacity, setSprite({ heightScale }) and
+ * baseRadius; no layer carries heights or a column placement (setHeightMap), the layers are the silhouette (a frame of its
+ * own) and their card faces each light (orient 'fixed'). An error, not a warning: a silent card would look like the call
+ * worked. The setters run in onSpawned, so the scene's load cannot catch it.
+ * @param {number} i
+ * @param {string} call the call as the game wrote it, for the message
+ * @param {string} why what a character of layers lacks for it
+ */
+function refuseOnCharacter(i, call, why) {
+  const types = Transform.entityType;
+  if (types == null || (typeBitsOf(types[i]) & (HAS_ADOBE | HAS_LPC)) === 0) return;
+  throw new Error(
+    `WeedJS: ${call} on ${classNameOfType(types[i])}, a character of layers (.lpc or Adobe Animate): ${why}. A character's ` +
+      'shadow is its layers\' card: it takes clear() (sun., lamps.), opacity, setSprite({ heightScale }) and baseRadius',
+  );
+}
+
+/** The ShadowCaster a setter for these light kinds is called on, as a game writes it: for refuseOnCharacter's message. */
+function callerName(sun, lamps) {
+  return sun && lamps ? 'shadowCaster' : sun ? 'shadowCaster.sun' : 'shadowCaster.lamps';
 }
 
 /**
@@ -197,13 +226,23 @@ function writeSprite(i, { frame, anchorX, anchorY, scaleX = 0, scaleY = 0, heigh
   return true;
 }
 
-/** The silhouette for the light kinds (CastSide.setSprite's options); options that warn leave everything as it was. */
+/**
+ * The silhouette for the light kinds (CastSide.setSprite's options); options that warn leave everything as it was. N-487:
+ * a frame of its own or a fixed card on a character of layers throws, before anything is written.
+ */
 function castSprite(i, sun, lamps, options) {
+  if (options != null && (options.frame != null || options.orient === 'fixed')) {
+    const call = `${callerName(sun, lamps)}.setSprite({ ${options.frame != null ? 'frame' : "orient: 'fixed'"} })`;
+    refuseOnCharacter(i, call, options.frame != null
+      ? 'its layers are its silhouette, and no other frame stands in for them'
+      : 'its layers\' card faces each light, and none lies along the character');
+  }
   if (writeSprite(i, options)) writeKinds(i, sun, lamps, CAST_KIND.SPRITE);
 }
 
-/** Each pixel where it is in 3D, for the light kinds (needs the sheet's heightMap). */
+/** Each pixel where it is in 3D, for the light kinds (needs the sheet's heightMap). N-487: a character of layers throws. */
 function castHeightMap(i, sun, lamps) {
+  refuseOnCharacter(i, `${callerName(sun, lamps)}.setHeightMap()`, 'no layer carries heights or a column placement');
   if (ShadowCaster.heightMultiplier[i] === 0) ShadowCaster.heightMultiplier[i] = 1;
   writeKinds(i, sun, lamps, CAST_KIND.HEIGHT_MAP);
 }
@@ -339,14 +378,15 @@ class CastSide {
    *   with scaleX/scaleY (0: the sprite's) and anchorX/anchorY its own anchor (0 to 1 of
    *   it; left out, the sprite's); without a frame, anchorX/anchorY move the foot from the sprite's anchor, in fractions of
    *   the sprite (rare: baseRadius corrects the measured base); heightScale: the card's height, times (0: no shadow);
-   *   orient 'fixed': the card along the object (a fence, a wall)
+   *   orient 'fixed': the card along the object (a fence, a wall). A character of layers (.lpc, Adobe) throws on `frame`
+   *   and on orient 'fixed' (N-487).
    */
   setSprite(options) {
     this._side.setSprite(this._caster.index, options);
     return this._caster;
   }
 
-  /** Each pixel where it is in 3D (needs the sheet's heightMap). */
+  /** Each pixel where it is in 3D (needs the sheet's heightMap; a character of layers throws, N-487). */
   setHeightMap() {
     this._side.setHeightMap(this._caster.index);
     return this._caster;
@@ -536,7 +576,7 @@ export const CASTER_METHODS = {
     return this;
   },
 
-  /** Each pixel where it is in 3D, for every light (needs the sheet's heightMap). */
+  /** Each pixel where it is in 3D, for every light (needs the sheet's heightMap; a character of layers throws, N-487). */
   setHeightMap() {
     ShadowCaster.setHeightMap(this.index);
     return this;

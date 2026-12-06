@@ -5098,12 +5098,14 @@ export interface ShadowCasterLightSideByIndex {
 export interface ShadowCasterSpriteOptions {
   /**
    * 'light' (the default): the card faces each light. 'fixed': it stands along the object through its anchor and shows the
-   * object face on, for every light: a fence, a wall. One value for the entity, kept until set again.
+   * object face on, for every light: a fence, a wall. One value for the entity, kept until set again. A character of
+   * layers (.lpc, Adobe Animate) throws on 'fixed': its layers' card faces each light.
    */
   orient?: 'light' | 'fixed';
   /**
    * Another frame of the atlas as the silhouette (was setTexture): a tree whose branches are decorations casts its whole
-   * silhouette while its trunk stays the sprite.
+   * silhouette while its trunk stays the sprite. A character of layers (.lpc, Adobe Animate) throws: its layers are its
+   * silhouette.
    */
   frame?: string;
   /** With `frame`: its scale (0 or left out: the sprite's). */
@@ -5113,7 +5115,8 @@ export interface ShadowCasterSpriteOptions {
   /**
    * With `frame`, that frame's own anchor, 0 to 1 of it (left out: the sprite's), as setTexture took it. Without one, how far
    * the foot moves from the sprite's anchor, in fractions of the sprite (was anchorOffsetX): a rare case, since the base is
-   * measured from the frame and `baseRadius` corrects it.
+   * measured from the frame and `baseRadius` corrects it. Without a frame it does not move a character of layers' card,
+   * which stands on its feet (or on its frame's groundY).
    */
   anchorX?: number;
   /** See anchorX (was anchorOffsetY without a frame). */
@@ -5126,7 +5129,10 @@ export interface ShadowCasterSpriteOptions {
 export interface ShadowCasterLightSide {
   /** Its card for this kind of light: standing on its base, the frame that light sees. */
   setSprite(options?: ShadowCasterSpriteOptions): ShadowCaster;
-  /** Its solid for this kind of light: each pixel where it is in 3D (needs the sheet's heightMap). */
+  /**
+   * Its solid for this kind of light: each pixel where it is in 3D (needs the sheet's heightMap). A character of layers
+   * (.lpc, Adobe Animate) throws: no layer carries heights.
+   */
   setHeightMap(): ShadowCaster;
   /** No shadow from this kind of light. */
   clear(): ShadowCaster;
@@ -5158,7 +5164,10 @@ export interface ShadowCasterLightSide {
  * Casts the entity's shadow from the sun and from the lamps that cast (LightEmitter.castShadows), each light its own way
  * (DX-CASTER): by default its sheet's (CAST_KIND.AUTO), else what the setters say for every light, or for the sun or the
  * lamps alone (`sun`, `lamps`); the last setter wins. A DirectionalSprite casts the frame each light sees, and a lamp is
- * not shaded by its own entity, into the sun's and the lamps' shadow maps (lighting.shadows).
+ * not shaded by its own entity, into the sun's and the lamps' shadow maps (lighting.shadows). A character of layers (a
+ * class with LpcAnimComponent or AdobeAnimComponent) casts its layers' card: it takes clear() (sun., lamps.), opacity,
+ * setSprite({ heightScale }) and baseRadius; setHeightMap(), setSprite({ frame }) and setSprite({ orient: 'fixed' }) throw
+ * at the call.
  */
 export declare class ShadowCaster extends Component {
   // E-533: everything the instance's methods do, by index (they call these), for code that holds an index.
@@ -5177,7 +5186,10 @@ export declare class ShadowCaster extends Component {
   static setSelfShadow(index: number, value: boolean | 'auto' | 'off' | null): void;
   /** Its card for every light: standing on its base, the frame each light sees (`orient: 'fixed'`: along the object). */
   setSprite(options?: ShadowCasterSpriteOptions): this;
-  /** Its solid for every light: each pixel where it is in 3D (needs the sheet's heightMap). */
+  /**
+   * Its solid for every light: each pixel where it is in 3D (needs the sheet's heightMap). A character of layers (.lpc,
+   * Adobe Animate) throws: no layer carries heights.
+   */
   setHeightMap(): this;
   /** No shadow from any light. */
   clear(): this;
@@ -5186,8 +5198,8 @@ export declare class ShadowCaster extends Component {
   /** The setters for the lamps (and headlights) alone. */
   readonly lamps: ShadowCasterLightSide;
   /**
-   * How much light it takes out, 0 to 1 (1 at spawn); a wall under 1 lets `1 - opacity` of what it stops through. The
-   * layer shadows read it (the sun's in 'layer' mode, the lamps' stamps); the shadow maps do not yet.
+   * How much light it takes out, 0 to 1 (1 at spawn), in the sun's and the lamps' shadow maps (a character of layers'
+   * card too); a wall under 1 lets `1 - opacity` of what it stops through.
    */
   get opacity(): number;
   set opacity(value: number);
@@ -5244,7 +5256,8 @@ export declare class ShadowCaster extends Component {
   set selfShadow(value: boolean | 'auto' | 'on' | 'off' | null);
   /**
    * The base's radius in px, correcting the one measured from the frame; 0 (the default) keeps the measured base. Replaces
-   * anchorOffsetX / anchorOffsetY. Kept for the 3D shadows.
+   * anchorOffsetX / anchorOffsetY. Kept for the 3D shadows. On a character of layers, a round base about its feet: the
+   * card stands that far towards each light.
    */
   baseRadius: number;
   static readonly ARRAY_SCHEMA: {
