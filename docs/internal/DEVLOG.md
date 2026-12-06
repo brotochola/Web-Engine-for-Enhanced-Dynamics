@@ -6,6 +6,26 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Saturday 5 December 2026 (late night) — One Road to the GPU
+
+**Every sprite now reaches the GPU one way: as a keyed frame, drawn by queue row.** The GPU keeps each sprite's
+statics by entity; a frame sends the poses and what changed, and each instance carries only its row of the render
+queue, whose pose the shader reads from the queue's own columns. Until tonight two other roads were still in the
+engine, though no scene took them. A keyed batch could also draw from a pose stream gathered in the painter's order
+(the form E-201 replaced because it read 16 bytes a row at random), and Pixi could still pack plain 15-float rows for a
+batch without keys: a custom layer or the added glows in a scene without keyed sprites, which no longer exists.
+
+Three commits took them out. The pose-stream form and its six wasm kernels went first: engine.wasm lost 31.8 KB
+(456 718 to 424 957 bytes). Then Pixi's plain upload: a custom sprite layer and the added glows are always followers of
+the entities' keyed batch now (sharing its statics, by entity), and a batch that cannot be one is an engine bug that
+says so at load instead of drawing some other way. The casters' batch still takes its rows as they come; the plain row
+kernel stays for pre-render, which packs the sun's caster rows with it. Tests that built custom layers without keyed
+entities now build the keyed batch first, as the real init does.
+
+Not a pixel changed against main on WebGL or WebGPU (glows, custom layers, decorations, crowds, trees under the sun and
+lamps), and Predator draws every frame keyed by row. Next in this cleanup: the CPU piece expansion (the last casters
+without a key), then the full caster rows that wait on it (R-2234).
+
 ## Saturday 5 December 2026 (night) — A Shadow of Its Own, Without Everyone Paying for It
 
 A shadow caster can ask for its own way: no sun shadow or no lamp shadow, a card that does not turn to the light, a

@@ -442,15 +442,20 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
    geometry and the static stream; 44 bytes a sprite less on the CPU and 88 on the GPU for every keyed batch, 11.0 and
    22.0 MB at 250 000 sprites; the batch's programs start from its own resources, `_makeResources`; a split batch without
    statics throws). Pictures 0 / 921 600 px on both backends (R-2231).
-   **Pixi's plain sprite upload** (`upload`'s pack for a batch that is not split): no real scene reaches it. The custom
-   layers are keyed followers, the glows too wherever keyed frames are drawn by queue row (init always sets it), and the
-   caster batch commits rows (`commitInstances`, `commitKeyedCasterRows`). Tests still do: harnesses that make custom
-   layers without keyed entities (customLayerPainter, layerBlendSinglePass, pixiGpuPack's batches), and the glow batch in
-   the pose-stream form (the constructor's `_keyedPosesByRow = false`; painterRadixWired's Pixi run). It goes with the
-   pose-stream form, whose harness work is the same: the glow batch a follower only, a sprite layer a follower only, and
-   `_sharedRows`, the batch's `packInstancedRowsWasm` call and pixiWorker's unkeyed glow branch (`_commitPackedBatch` of
-   pre-render's glow rows) with them. pack_sprites* stay: pre-render packs its caster rows and the glow rows of its
-   unlisted split with them.
+   **The pose-stream form and Pixi's plain sprite upload** (done, 2026-12-05, R-2234; none of it reachable: Pixi's init
+   always drew keyed frames by queue row, and every real scene's custom sprite layers and added glows are keyed
+   followers): a keyed batch draws by queue row only (7ea5fa7a: GPU_FLAG_KEYED_ROWS and the posesByRow programs gone, the
+   by-row ones named `_rowShader`, `_markRowShader`, `_rowGeometries`; PIXI_KEYED_FORM is `{ ROWS: 1 }`); its kernels
+   (765c3f79: pack_sprites_keyed, _gbuf, _gbuf_statics and their _all forms, sprite_pose; opaque_keyed_slots reads row
+   words only; engine.wasm 456 718 -> 424 957 bytes, gpuPack.wasm 120 275 -> 88 514); the plain upload (0035a17a:
+   `upload()` packs keyed frames alone, `_sharedRows` and the batch's `packInstancedRowsWasm` call gone, an upload to a
+   plain batch throws, the casters' commits rows; pixiWorker's unkeyed glow branch gone; the glow batch and a sprite
+   layer's batch are keyed followers only, an engine bug throwing where they cannot be; the layers' screen-space upload
+   for render targets gone; Pixi's glow rows laid out only with keyed frames). Pictures 0 / 921 600 px against main on
+   both backends; Predator's keyedFramesProbe keyed by row. pack_sprites* stay: pre-render packs its caster rows with
+   them. **Left:** pre-render's unlisted glow pack (`_writePackedGlow`'s 15-float branch, reached only by a frame whose
+   glows its split does not list, which no scene makes) has no reader now; it goes with the GPU queue's glow region (a
+   list of queue rows, not 15-float rows) in a pre-render cleanup.
    **The AdobeAsset directory stays for now:** a root that does not go as one piece-root row still expands on the CPU
    from it (an entity that also draws a sprite, a clip past the record's 15 bits, more layers than qPieces counts), and
    the piece-root path reads its `pad` words (the first global piece clip, the clips' most layers). It goes when
@@ -459,5 +464,5 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
    1.61 -> 1.18) and the Radeon (4 pairs: pre-render 1.84 -> 1.88, noise), customLayerStress, lpcCrowd, glowStress.
    **Merged to main** (09f357e8, 2026-12-05) with DX-NOBUILD: release notes in NEXT_RELEASE.md (41954496), bundles
    rebuilt (1c51488a; test:bundle and test:node:bundle green).
-   **Next:** item 4 done (2026-12-05, R-2233); the pose-stream form with the plain upload above, then the CPU piece
-   expansion, then 4b with the full caster rows (item 4's note).
+   **Next:** item 4 done (2026-12-05, R-2233); the pose-stream form and the plain upload done (R-2234); then the CPU
+   piece expansion, then 4b with the full caster rows (item 4's note), then step 5 (a big cast).
