@@ -7,8 +7,9 @@
  * long as the call's casters and its stampCap. The ASan kernel runs, then the shipped one (engine.wasm, bound by the
  * same client on the same memory), each after its scratch is filled with a byte of its own: the two must write the same
  * cursor, rows and light indices, so a kernel that read scratch it had not written shows too.
- * Frames: shadowStampWasm.test.js's random frames (tests/helpers/shadowStampFrames.mjs), the same frames as keyed rows
- * (shadowStampKeyed.test.js), shadowStampSelect.test.js's selection frames (ported below), and edge cases: caster counts
+ * The kernel stamps keyed rows only (DX-ONEPATH): a case's full rows go in as the keyed rows made from them (keyedRows).
+ * Frames: shadowStampWasm.test.js's random frames (tests/helpers/shadowStampFrames.mjs), two seeds of them,
+ * shadowStampSelect.test.js's selection frames (ported below), and edge cases: caster counts
  * around the sizes the kernel treats apart (16, 64, 256), budgets around them, a grid of exactly 128 x 128 cells and one
  * past it, short scratch, a stamp that ends exactly at its last row or one before, cursors at or past the cap, no lights,
  * empty light slots, begins and strides past the end, lights out of the casters' box or at the ring walk's bounds.
@@ -19,7 +20,6 @@ const MAX = 3000;
 const LIGHTS = 24;
 const PER_ENTITY = 3;
 const SF = 22;
-const LIGHT_FLOAT = 18;
 const KF = 7;
 const KS = 11;
 const GRID_CELLS = 128 * 128;
@@ -54,23 +54,24 @@ function productStampLayout(S, stamp) {
 }
 
 /**
- * One stamp call under ASan and on the shipped kernel. f: { nSun, rows (the casters' rows, f.sf floats each), sf, df,
- * lightFloat, lights, lightBegin, lightStride, maxPerLight, maxPerEntity, stampCap, stampBase } and optionally maxSun /
+ * One stamp call under ASan and on the shipped kernel. f: { nSun, rows (the casters' full rows, SF floats each, or keyed
+ * rows with sf KF), lights, lightBegin, lightStride, maxPerLight, maxPerEntity, stampCap, stampBase } and optionally maxSun /
  * maxLights / maxPerEntityCap (the regions' caps, else the call's own), tmpLen, gridCountsLen, gridItemsLen, noGrid,
  * noLightIdx, exact (the stamp sized to the rows the call writes: 0 that many, -1 one fewer).
  */
 async function stampCall(ctx, S, f) {
   const { session } = ctx;
-  const sf = f.sf ?? SF;
-  const df = f.df ?? SF;
+  const rows = f.sf === KF ? f.rows : keyedRows(f.rows, f.nSun);
+  const sf = KF;
+  const df = KS;
   const maxSun = f.maxSun ?? f.nSun;
   const maxLights = f.maxLights ?? f.lights.length;
   const maxPE = f.maxPerEntityCap ?? Math.max(0, f.maxPerEntity | 0);
   const stampSpec = { maxSun, maxPerEntity: maxPE, maxLights };
   const product = productStampLayout(S, stampSpec);
   const { layout, placed } = relocateLayout(session, product.map, product.layout, 'stamp');
-  const sun = session.alloc(Float32Array, maxSun * sf, 'sun rows', maxSun * SF);
-  sun.set(f.rows.subarray(0, f.nSun * sf));
+  const sun = session.alloc(Float32Array, maxSun * sf, 'sun rows', maxSun * KF);
+  sun.set(rows.subarray(0, f.nSun * sf));
   const b = await S.client.bindShadowStamp(session.memory, layout);
   const shipped = b.stampRange;
   const asanFn = session.fn('stamp_light_range');
@@ -83,7 +84,6 @@ async function stampCall(ctx, S, f) {
   const spec = (stamp, lightIdx, cap) => ({
     sun,
     sunN: f.nSun,
-    sunFloats: sf,
     lights: f.lights,
     lightBegin: f.lightBegin | 0,
     lightEnd: f.lights.length,
@@ -100,11 +100,9 @@ async function stampCall(ctx, S, f) {
     gridItems: f.noGrid ? null : new Uint32Array(f.gridItemsLen ?? maxSun),
     lightVec: new Float32Array(4),
     stamp,
-    stampFloats: df,
     stampCap: cap,
     stampBase: f.stampBase | 0,
     stampLightIdx: lightIdx,
-    lightFloat: f.lightFloat,
   });
   let cap = f.stampCap;
   if (f.exact !== undefined) {
@@ -115,7 +113,7 @@ async function stampCall(ctx, S, f) {
     const end = S.client.stampLightRangeWasm(b, spec(room, idx, cap));
     cap = Math.max(0, end + f.exact);
   }
-  const stamp = session.alloc(Float32Array, cap * df, 'stamp rows', f.productStamp ? f.productStamp * SF : 0);
+  const stamp = session.alloc(Float32Array, cap * df, 'stamp rows', f.productStamp ? f.productStamp * KS : 0);
   const lightIdx = f.noLightIdx ? null : session.alloc(Uint16Array, cap, 'stamp light index', f.productStamp ?? 0);
   const scratch = placedViews(session, placed, ['stampLights', 'stampTable']);
   const run = (fn, fill) => {
@@ -497,7 +495,7 @@ function edgeCases(r) {
     for (const maxPE of [0, PER_ENTITY]) one(`lights far out and at the ring walk's bounds, maxPE ${maxPE}`, { ...base, nSun: n, rows, lights: far, maxPerEntity: maxPE, stampCap: 3 * n });
   }
   // E-359 (opt/stamp-rows): the light vec4s go into dist when 4 x the lights fit in min(tmpCap, casters): exactly, one
-  // light past it; and rows of a layout that is neither full nor keyed (copy_row, the light float by float).
+  // light past it; and 300 casters under a point and a cone light.
   for (const [n, capL] of [[8, 2], [12, 3], [11, 3], [16, 4], [17, 4], [15, 4]]) {
     const rows = casterRows(r, n, 0, 0, 200, 200);
     const lights = [];
@@ -511,7 +509,7 @@ function edgeCases(r) {
     const rows = casterRows(r, n, 0, 0, 900, 900);
     const lights = [lightAt(400, 400, 500, 0), lightAt(200, 600, 300, 10, { coneDirX: 0, coneDirYW: 1, coneCos: 0.1, coneInvSpan: 4, invG2: 1 })];
     for (const maxPE of [0, 1]) {
-      one(`rows of their own layout (22 floats, the light at 20 of 26), maxPE ${maxPE}`, { ...base, nSun: n, rows, lights, maxPerEntity: maxPE, stampCap: 2 * n, df: 26, lightFloat: 20 });
+      one(`300 casters, a point and a cone light, maxPE ${maxPE}`, { ...base, nSun: n, rows, lights, maxPerEntity: maxPE, stampCap: 2 * n });
     }
   }
   // Many lights over few casters with every one at the same distance (maxShadowsPerEntity's replacement and its ties).
@@ -538,7 +536,7 @@ export default {
     const allCaps = S.gql.gpuQueueCaps(MAX, { ...lighting, maxShadowsPerLight: 0, maxShadowsPerEntity: 0 });
     const groups = [];
 
-    // shadowStampWasm.test.js's frames (its generator), full rows then keyed rows (shadowStampKeyed.test.js).
+    // shadowStampWasm.test.js's frames (its generator), two seeds, as keyed rows (keyedRows: here or in stampCall).
     const nFrames = quick ? 40 : 240;
     const randomCases = (keyed) => {
       const r = S.frames.rng(keyed ? 191 : 0x5ea1);
@@ -552,14 +550,14 @@ export default {
           label: `frame ${k} (${f.nSun} casters, ${f.lights.length} lights, maxPL ${f.maxPerLight}, maxPE ${f.maxPerEntity})`,
           run: (c) => stampCall(c, S, {
             ...f, rows, stampCap, productStamp: caps.maxStamp,
-            ...(keyed ? { sf: KF, df: KS, lightFloat: KF } : {}),
+            ...(keyed ? { sf: KF } : {}),
           }),
         });
       }
       return cases;
     };
-    groups.push({ label: 'shadowStampWasm frames, full rows', cases: randomCases(false) });
-    groups.push({ label: 'shadowStampWasm frames, keyed rows', cases: randomCases(true) });
+    groups.push({ label: 'shadowStampWasm frames', cases: randomCases(false) });
+    groups.push({ label: 'shadowStampWasm frames, seed 191', cases: randomCases(true) });
 
     // shadowStampSelect.test.js's selection frames.
     {

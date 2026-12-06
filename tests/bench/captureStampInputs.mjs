@@ -23,6 +23,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
+import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS } from '../../src/render/gpuQueueLayout.js';
 import { createStaticBenchmarkServer } from '../helpers/createStaticBenchmarkServer.mjs';
 import { parseArgs } from './microbenchHelpers.mjs';
 import { encodeStampCapture } from './stampCapture.mjs';
@@ -41,8 +42,11 @@ const out = path.resolve(repoRoot, String(args.output ?? 'tests/results/stamp-ca
 const serveRoot = args.root ? path.resolve(String(args.root)) : repoRoot;
 const windowMs = Number(args['window-ms'] ?? 5000);
 
-/** Installed in the pre-render worker: the wrapper and its store (self.__stampCapture). */
-function installCapture({ max, every: k }) {
+/**
+ * Installed in the pre-render worker: the wrapper and its store (self.__stampCapture). sunFloats and stampFloats: the
+ * stamp's rows, keyed caster rows into keyed stamp rows (shadowStampClient.js).
+ */
+function installCapture({ max, every: k, sunFloats, stampFloats }) {
   const w = self.preRenderWorker;
   if (!w || typeof w._stampRange !== 'function') throw new Error('no pre-render worker with a _stampRange');
   const orig = w._stampRange;
@@ -58,8 +62,8 @@ function installCapture({ max, every: k }) {
     if (cap.frames.length >= max) return written;
     if (cap.calls++ % k !== 0) return written;
     const n = sunN | 0;
-    const sf = spec.sunFloats | 0;
-    const df = spec.stampFloats | 0;
+    const sf = sunFloats;
+    const df = stampFloats;
     const capL = spec.lightEnd | 0;
     const b = this._stampWasm;
     // The table the call just read, record for record (its record size is the table's over its slots).
@@ -148,7 +152,7 @@ try {
   await page.waitForTimeout(warmupMs);
   const worker = page.workers().find((w) => w.url().includes('preRenderWorker'));
   if (!worker) throw new Error(`no pre-render worker among ${page.workers().map((w) => w.url()).join(', ')}`);
-  await worker.evaluate(installCapture, { max: frames, every });
+  await worker.evaluate(installCapture, { max: frames, every, sunFloats: GPU_KEYED_CASTER_FLOATS, stampFloats: GPU_KEYED_STAMP_FLOATS });
   await page.waitForTimeout(settleMs);
   await worker.evaluate(() => {
     self.__stampCapture.recording = true;

@@ -2,20 +2,22 @@
 // the stamp there with the bits of the JS one it replaced (stampLightRange, now tests/reference/shadowStamp.mjs). The
 // sun rows and the stamp output are the GPU queue's regions of that memory, and the scratch and a light table are
 // its stamp regions (renderQueueMemoryRegions). It is pre-render's only stamp: a call it cannot take (an array
-// elsewhere, or more casters, lights or slots per entity than the regions were made for) is an error.
+// elsewhere, or more casters, lights or slots per entity than the regions were made for) is an error. It stamps the
+// rows pre-render writes, keyed caster rows (gpuQueueLayout.js GPU_KEYED_CASTER_FLOATS) into keyed stamp rows
+// (GPU_KEYED_STAMP_FLOATS, the light after the caster's floats): a spec's sunFloats, stampFloats and lightFloat are
+// the JS reference's, not read here.
 
 import { loadWasmKernel } from '../util/wasmKernel.js';
 import { STAMP_GRID_CELLS, STAMP_LIGHT_DOUBLES, STAMP_TABLE_SLOTS, stampNearPairs } from '../util/wasmMemoryMap.js';
-import { GPU_CASTER_LIGHT_FLOAT } from './gpuQueueLayout.js';
 import { engineWasmUrl } from '../wasm/engine.js';
 
 
 /** wasm/shadowStamp.c's column table, slot for slot. */
 export const STAMP_SLOTS = [
-  'sun', 'sunN', 'sunFloats', 'lights', 'lightBegin', 'lightEnd', 'lightStride', 'maxPL', 'maxPE',
+  'sun', 'sunN', 'lights', 'lightBegin', 'lightEnd', 'lightStride', 'maxPL', 'maxPE',
   'tmpIdx', 'dist', 'order', 'keep', 'tmpCap',
   'gridCounts', 'gridStarts', 'gridItems', 'gridCountsCap', 'gridItemsCap',
-  'stamp', 'stampFloats', 'stampCap', 'stampBase', 'stampLightIdx', 'lightFloat',
+  'stamp', 'stampCap', 'stampBase', 'stampLightIdx',
   // E-358: 'nearDist' is the casters' records of nearest lights (maxPerEntity pairs of a float distance and an int32
   // light, 8 bytes a pair); the stamp does not read 'nearSlot' (the float32 test module keeps its slots there).
   'nearDist', 'nearSlot', 'nearCount',
@@ -29,39 +31,36 @@ if (STAMP_SLOTS.length > STAMP_TABLE_SLOTS) throw new Error('shadowStamp: the co
 
 const SUN = 0;
 const SUN_N = 1;
-const SUN_FLOATS = 2;
-const LIGHTS = 3;
-const LIGHT_BEGIN = 4;
-const LIGHT_END = 5;
-const LIGHT_STRIDE = 6;
-const MAX_PL = 7;
-const MAX_PE = 8;
-const TMP_IDX = 9;
-const DIST = 10;
-const ORDER = 11;
-const KEEP = 12;
-const TMP_CAP = 13;
-const GRID_COUNTS = 14;
-const GRID_STARTS = 15;
-const GRID_ITEMS = 16;
-const GRID_COUNTS_CAP = 17;
-const GRID_ITEMS_CAP = 18;
-const STAMP = 19;
-const STAMP_FLOATS = 20;
-const STAMP_CAP = 21;
-const STAMP_BASE = 22;
-const STAMP_LIGHT_IDX = 23;
-const LIGHT_FLOAT = 24;
-const NEAR_DIST = 25;
-const NEAR_SLOT = 26;
-const NEAR_COUNT = 27;
-const PACKED_X = 28;
-const PACKED_Y = 29;
-const CELL_OF = 30;
-const DIST64 = 31;
-const SCAN_X = 32;
-const SCAN_Y = 33;
-const SCAN_BOUNDS = 34;
+const LIGHTS = 2;
+const LIGHT_BEGIN = 3;
+const LIGHT_END = 4;
+const LIGHT_STRIDE = 5;
+const MAX_PL = 6;
+const MAX_PE = 7;
+const TMP_IDX = 8;
+const DIST = 9;
+const ORDER = 10;
+const KEEP = 11;
+const TMP_CAP = 12;
+const GRID_COUNTS = 13;
+const GRID_STARTS = 14;
+const GRID_ITEMS = 15;
+const GRID_COUNTS_CAP = 16;
+const GRID_ITEMS_CAP = 17;
+const STAMP = 18;
+const STAMP_CAP = 19;
+const STAMP_BASE = 20;
+const STAMP_LIGHT_IDX = 21;
+const NEAR_DIST = 22;
+const NEAR_SLOT = 23;
+const NEAR_COUNT = 24;
+const PACKED_X = 25;
+const PACKED_Y = 26;
+const CELL_OF = 27;
+const DIST64 = 28;
+const SCAN_X = 29;
+const SCAN_Y = 30;
+const SCAN_BOUNDS = 31;
 
 /**
  * Bind the kernel to the render-queue memory.
@@ -77,7 +76,6 @@ export async function bindShadowStamp(memory, stamp) {
   table[DIST] = stamp.distByte;
   table[ORDER] = stamp.orderByte;
   table[KEEP] = stamp.keepByte;
-  table[LIGHT_FLOAT] = GPU_CASTER_LIGHT_FLOAT;
   table[NEAR_DIST] = stamp.nearByte;
   // The region's second half: wasm/test/shadowStampF32.c's float32 stamps keep their distances in its first half and
   // their light slots there.
@@ -172,7 +170,6 @@ export function stampLightRangeWasm(b, spec) {
   const t = b.table;
   t[SUN] = sun.byteOffset;
   t[SUN_N] = nSun;
-  t[SUN_FLOATS] = spec.sunFloats | 0;
   t[LIGHT_BEGIN] = spec.lightBegin | 0;
   t[LIGHT_END] = capL;
   t[LIGHT_STRIDE] = spec.lightStride | 0;
@@ -198,9 +195,6 @@ export function stampLightRangeWasm(b, spec) {
     t[GRID_ITEMS] = 0;
   }
   t[STAMP] = stamp.byteOffset;
-  t[STAMP_FLOATS] = spec.stampFloats | 0;
-  // E-191 step 2: a keyed stamp row's light follows its caster row's seven floats; a full row's, its 18.
-  t[LIGHT_FLOAT] = spec.lightFloat > 0 ? spec.lightFloat | 0 : GPU_CASTER_LIGHT_FLOAT;
   t[STAMP_CAP] = spec.stampCap | 0;
   t[STAMP_BASE] = base;
   t[STAMP_LIGHT_IDX] = lightIdx ? lightIdx.byteOffset : 0;

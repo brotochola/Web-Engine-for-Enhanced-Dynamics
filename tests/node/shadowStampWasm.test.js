@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { GPU_KEYED_CASTER_FLOATS, computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
+import { GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS, computeGpuQueueBufferSize, gpuQueueCaps } from '../../src/render/gpuQueueLayout.js';
 import { computeBufferSize } from '../../src/render/renderQueueLayout.js';
 import { stampLightRange } from '../reference/shadowStamp.mjs';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
@@ -103,15 +103,17 @@ test('pre-render binds the stamp kernel and its stamp is the one the JS made', a
   assert.equal(dst.sun.buffer, m.buffer, 'the sun rows are in the memory');
   const r = rng(0xfa11);
   for (let k = 0; k < 12; k++) {
-    // DX-ONEPATH 4b: pre-render's sun rows are keyed caster rows (its stamp's spec says so).
+    // DX-ONEPATH 4b: pre-render's sun rows are keyed caster rows (the stamp's only rows).
     const f = frame(r, k, caps, dst, GPU_KEYED_CASTER_FLOATS);
     worker._collectStampLights = function collectTestLights() {
       this._stampLights = f.lights.map((L) => (L ? { ...L } : L));
       this._stampLightCount = f.lights.length;
     };
     const stampBytes = new Uint8Array(dst.stamp.buffer, dst.stamp.byteOffset, dst.stamp.byteLength);
-    // The JS stamp the engine shipped, on the spec pre-render builds, in place of its kernel call.
-    worker._stampRange = (spec, sunN, stampBase) => ((sunN | 0) > 0 ? stampLightRange(spec) : stampBase);
+    // The JS stamp the engine shipped, on the spec pre-render builds (with the keyed layout the reference takes as
+    // arguments), in place of its kernel call.
+    const keyed = { sunFloats: GPU_KEYED_CASTER_FLOATS, stampFloats: GPU_KEYED_STAMP_FLOATS, lightFloat: GPU_KEYED_CASTER_FLOATS };
+    worker._stampRange = (spec, sunN, stampBase) => ((sunN | 0) > 0 ? stampLightRange({ ...spec, ...keyed }) : stampBase);
     stampBytes.fill(0xa5);
     const js = worker._stampAgainstSun(dst, dst.sun, f.nSun, 0, 0, 1);
     const jsBytes = stampBytes.slice();
