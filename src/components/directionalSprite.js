@@ -95,7 +95,7 @@ export class DirectionalSprite extends Component {
     aimY: Float32Array,
     turnMargin: Float32Array, // radians past the border before the direction changes; NaN = TURN_MARGIN_SHARE of a step
     mode: Uint8Array, // MODE_*
-    animation: Uint8Array, // the group (MODE_GROUP) or the sheet's animation (MODE_PINNED)
+    animation: Uint16Array, // the group (MODE_GROUP) or the sheet's animation (MODE_PINNED; u16 as animationState's)
     directionIndex: Uint16Array, // the direction drawn, NO_DIRECTION before the first
     notified: Uint16Array, // the direction onDirectionChanged last heard, NO_DIRECTION before the first
     lastX: Float32Array, // the pose at the last resolve: velocity for an entity without a body

@@ -134,8 +134,8 @@ test('setSprite\'s key: a chunk past the pieces maps its index back to the globa
   const chunk = SpriteSheetRegistry.getSpritesheetId(bigAtlasChunkName(1));
   const atlas = SpriteSheetRegistry.getSpritesheetId('bigAtlas');
   assert.ok(chunk > 0 && atlas > 0);
-  assert.equal(SpriteSheetRegistry.bigAtlasSpriteKey(10), (atlas << 8) | 10, 'bigAtlas\'s own first 256');
-  assert.equal(SpriteSheetRegistry.bigAtlasSpriteKey(1067), (chunk << 8) | 167, 'past the pieces');
+  assert.equal(SpriteSheetRegistry.bigAtlasSpriteKey(10), atlas * 65536 + 10, 'bigAtlas\'s own first 256');
+  assert.equal(SpriteSheetRegistry.bigAtlasSpriteKey(1067), chunk * 65536 + 167, 'past the pieces');
   assert.equal(SpriteSheetRegistry.bigAtlasSpriteKey(300), -1, 'a piece');
   assert.equal(SpriteSheetRegistry.getSpritesheetId(bigAtlasChunkName(2)), 0, 'no second chunk');
   const meta = Scene.prototype.buildTextureMetadata.call({});
@@ -143,5 +143,5 @@ test('setSprite\'s key: a chunk past the pieces maps its index back to the globa
   assert.deepEqual(SpriteSheetRegistry.frameSizeOf(chunk, 167), { w: 1068, h: 2 });
   // A new registration (a worker's) drops the map: the keys follow the sheets registered.
   install(atlasJson(1100));
-  assert.equal(SpriteSheetRegistry.bigAtlasSpriteKey(300), (SpriteSheetRegistry.getSpritesheetId(bigAtlasChunkName(1)) << 8) | 44);
+  assert.equal(SpriteSheetRegistry.bigAtlasSpriteKey(300), SpriteSheetRegistry.getSpritesheetId(bigAtlasChunkName(1)) * 65536 + 44);
 });

@@ -11,7 +11,7 @@ import { VERSION } from '../../version.js';
 import { BODY_DIRTY, markBodyDirty } from '../../box2d/box2dBodySync.js';
 import { Joint } from '../joint.js';
 import { entityIdNone } from '../../util/entityIdWidth.js';
-import { SpriteSheetRegistry } from '../spriteSheetRegistry.js';
+import { SpriteSheetRegistry, SPRITE_KEY_STATES } from '../spriteSheetRegistry.js';
 import { encodeBinarySaveBody, decodeBinarySaveBody } from './binarySaveCodec.js';
 import { fnv1a32 } from './schemaHash.js';
 import {
@@ -26,9 +26,11 @@ import {
 } from './worldBufferSave.js';
 
 export const SAVE_MAGIC = 'WEEDSAVE1';
-/** 9: META without the layout hint nothing read (N-303 CR-33); 8: the sim clock's time (N-329); 7: decal tiles deflated, not
- * PNG (N-314); 6: entities by columns, one table per type (E-539). A save of any other version does not load. */
-export const SAVE_FORMAT_VERSION = 9;
+/** 10: SpriteRenderer's spritesheetId and animationState u16, and the sprite names' ids with them (DX-ONEPATH decision 2);
+ * 9: META without the layout hint nothing read (N-303 CR-33); 8: the sim clock's time (N-329); 7: decal tiles deflated, not
+ * PNG (N-314); 6: entities by columns, one table per type (E-539). A save of any other version does not load (unframeSave
+ * says which it is). */
+export const SAVE_FORMAT_VERSION = 10;
 
 /** @param {Function} EntityClass */
 export function isEntityClassSerializable(EntityClass) {
@@ -509,7 +511,7 @@ export function collectSpriteNames(tables) {
     for (let r = 0; r < n; r++) {
       const sheetId = sheets[r];
       const animationIndex = anims[r];
-      const key = (sheetId << 8) | animationIndex;
+      const key = sheetId * SPRITE_KEY_STATES + animationIndex;
       if (sheetId === 0 || seen.has(key)) continue;
       seen.add(key);
       const sheet = SpriteSheetRegistry.getSpritesheetName(sheetId);
@@ -522,7 +524,7 @@ export function collectSpriteNames(tables) {
 }
 
 /**
- * The live (sheet id << 8 | animation index) of a saved sprite's names, or -1 when this atlas lacks it. A bigAtlas
+ * The live (sheet id × SPRITE_KEY_STATES + animation index) of a saved sprite's names, or -1 when this atlas lacks it. A bigAtlas
  * sprite is found by its name in the whole of bigAtlas: a re-bake can move it to another chunk sheet, as setSprite
  * stores it.
  */
@@ -534,14 +536,14 @@ function liveSpriteKey(sheet, animation) {
   }
   const id = SpriteSheetRegistry.getSpritesheetId(sheet);
   const anim = id === 0 ? undefined : SpriteSheetRegistry.getAnimationData(sheet, animation);
-  return anim ? (id << 8) | anim.index : -1;
+  return anim ? id * SPRITE_KEY_STATES + anim.index : -1;
 }
 
 /**
  * Before a load: the saved SpriteRenderer rows' spritesheetId and animationState rewritten, in the tables, to the ids
  * their sprites' names have in this scene's registry, and the names' ids with them (a second load of the same payload
- * then moves nothing). A sprite this atlas lacks keeps its saved ids, with one warning. A save without names (made before
- * they were saved) loads its ids as they are.
+ * then moves nothing). A sprite this atlas lacks keeps its saved ids, with one warning. No names: no saved row shows a
+ * sprite.
  * @param {object[]} tables the save's entity tables
  * @param {Array<{ sheetId: number, animationIndex: number, sheet: string, animation: string }>|null|undefined} names
  * @returns {number} the rows rewritten
@@ -557,11 +559,11 @@ export function remapSpriteNames(tables, names) {
       missing.push(`${e.sheet}:${e.animation}`);
       continue;
     }
-    const saved = (e.sheetId << 8) | e.animationIndex;
+    const saved = e.sheetId * SPRITE_KEY_STATES + e.animationIndex;
     if (live === saved) continue;
     moves.set(saved, live);
-    e.sheetId = live >> 8;
-    e.animationIndex = live & 0xff;
+    e.sheetId = (live / SPRITE_KEY_STATES) | 0;
+    e.animationIndex = live % SPRITE_KEY_STATES;
   }
   if (missing.length > 0) {
     console.warn(
@@ -577,10 +579,10 @@ export function remapSpriteNames(tables, names) {
     if (sheets === null || anims === null) continue;
     const n = sheets.length < anims.length ? sheets.length : anims.length;
     for (let r = 0; r < n; r++) {
-      const live = moves.get((sheets[r] << 8) | anims[r]);
+      const live = moves.get(sheets[r] * SPRITE_KEY_STATES + anims[r]);
       if (live === undefined) continue;
-      sheets[r] = live >> 8;
-      anims[r] = live & 0xff;
+      sheets[r] = (live / SPRITE_KEY_STATES) | 0;
+      anims[r] = live % SPRITE_KEY_STATES;
       moved++;
     }
   }
@@ -773,7 +775,10 @@ function unframeSave(data) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const formatVersion = view.getUint32(magicBytes.length, true);
   if (formatVersion !== SAVE_FORMAT_VERSION) {
-    throw new Error(`SaveGame: unsupported formatVersion ${formatVersion}`);
+    throw new Error(
+      `SaveGame: this save is format ${formatVersion}; this build loads format ${SAVE_FORMAT_VERSION} only (a save made by ` +
+        'another build of WeedJS does not load: make it again)',
+    );
   }
   return bytes.subarray(magicBytes.length + 4);
 }

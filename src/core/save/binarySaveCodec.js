@@ -27,7 +27,7 @@ export const SECTION = Object.freeze({
   CUSTOM: 20,
   /** u8 layout, then JSON: plain JS fields of instances, per logic worker. Hot reload saves only. */
   INSTANCE_FIELDS: 21,
-  /** u8 layout, u32 count, then per sprite the saved u8 sheet id and u8 animation index and the two names. */
+  /** u8 layout, u32 count, then per sprite the saved u16 sheet id and u16 animation index and the two names (format 10). */
   SPRITE_NAMES: 22,
 });
 
@@ -811,8 +811,8 @@ function writeSpriteNames(w, list) {
   w.u32(list.length);
   for (let k = 0; k < list.length; k++) {
     const e = list[k];
-    w.u8(e.sheetId);
-    w.u8(e.animationIndex);
+    w.u16(e.sheetId);
+    w.u16(e.animationIndex);
     w.str(e.sheet);
     w.str(e.animation);
   }
@@ -822,8 +822,8 @@ function readSpriteNames(r) {
   const n = r.u32();
   const out = new Array(n);
   for (let k = 0; k < n; k++) {
-    const sheetId = r.u8();
-    const animationIndex = r.u8();
+    const sheetId = r.u16();
+    const animationIndex = r.u16();
     out[k] = { sheetId, animationIndex, sheet: r.str(), animation: r.str() };
   }
   return out;
@@ -1000,7 +1000,7 @@ export function decodeBinarySaveBody(bytes) {
     // A save whose scene had no onSaveGame has no CUSTOM section: null, not an error.
     custom: readVersioned(map, SECTION.CUSTOM, 'custom', readCustom),
     instanceFields: readVersioned(map, SECTION.INSTANCE_FIELDS, 'instance fields', readCustom),
-    // Absent in a save made before the section: its sprites load with the ids it holds.
+    // Absent: no saved row shows a sprite.
     spriteNames: readVersioned(map, SECTION.SPRITE_NAMES, 'sprite name', readSpriteNames),
   };
 }

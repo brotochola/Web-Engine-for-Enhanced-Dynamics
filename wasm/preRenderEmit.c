@@ -335,7 +335,9 @@ typedef struct {
   const uint8_t *sTileMode;
   const uint16_t *sTileOffU, *sTileOffV;
   float *sHalfW, *sHalfH;
-  const uint8_t *sSheet, *sAnim, *sAnimated;
+  /* DX-ONEPATH decision 2: SpriteRenderer's spritesheetId and animationState are u16. */
+  const uint16_t *sSheet, *sAnim;
+  const uint8_t *sAnimated;
   const float *sRate;
   const uint8_t *sLoop;
   const int16_t *sZ;
@@ -447,8 +449,8 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->sTileOffV = PTR(const uint16_t, S_TILE_OFF_V);
   e->sHalfW = PTR(float, S_HALF_W);
   e->sHalfH = PTR(float, S_HALF_H);
-  e->sSheet = PTR(const uint8_t, S_SHEET);
-  e->sAnim = PTR(const uint8_t, S_ANIM);
+  e->sSheet = PTR(const uint16_t, S_SHEET);
+  e->sAnim = PTR(const uint16_t, S_ANIM);
   e->sAnimated = PTR(const uint8_t, S_ANIMATED);
   e->sRate = PTR(const float, S_RATE);
   e->sLoop = PTR(const uint8_t, S_LOOP);
@@ -1554,8 +1556,8 @@ INLINE uint32_t persist_walk(uint32_t table, uint32_t count, uint32_t maxItems, 
   const float *sRotS = PTR(const float, S_ROT_S);
   float *sHalfW = PTR(float, S_HALF_W);
   float *sHalfH = PTR(float, S_HALF_H);
-  const uint8_t *sSheet = PTR(const uint8_t, S_SHEET);
-  const uint8_t *sAnim = PTR(const uint8_t, S_ANIM);
+  const uint16_t *sSheet = PTR(const uint16_t, S_SHEET);
+  const uint16_t *sAnim = PTR(const uint16_t, S_ANIM);
   const uint8_t *sAnimated = PTR(const uint8_t, S_ANIMATED);
   const float *sRate = PTR(const float, S_RATE);
   const uint8_t *sLoop = PTR(const uint8_t, S_LOOP);
@@ -1869,7 +1871,7 @@ void persist_remember(uint32_t table, uint32_t count, uint32_t maxItems) {
   int32_t *pEntity = PTR(int32_t, P_ENTITY);
   uint16_t *pFrame = PTR(uint16_t, P_FRAME);
   uint16_t *pAnim = PTR(uint16_t, P_ANIM);
-  const uint8_t *sAnim = PTR(const uint8_t, S_ANIM);
+  const uint16_t *sAnim = PTR(const uint16_t, S_ANIM);
   const uint16_t *aFrame = PTR(const uint16_t, A_FRAME);
   const uint32_t nEntities = t[A_ENTITIES];
 

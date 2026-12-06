@@ -15,6 +15,8 @@ import { entityTable, tableField } from '../helpers/saveTable.mjs';
 // DX-GPUANIM: SpriteRenderer.animationStart and animationRate, each sprite's animation clock (a load goes on from the saved
 // sim time, so the anchor keeps its meaning): 16 822 -> 17 206; size and hash re-taken. DX-GPUANIM phase 2:
 // SpriteRenderer.animationEndSeen, the play whose end onAnimationEnd told: 17 206 -> 17 398; size and hash re-taken.
+// DX-ONEPATH decision 2 (format 10): SpriteRenderer.spritesheetId and animationState u16: 17 398 -> 17 462; size and hash
+// re-taken.
 
 function payloadOf(entities) {
   return {
@@ -30,10 +32,10 @@ function payloadOf(entities) {
 test('a fixed population saves to the same bytes as before', () => {
   const entities = collectSerializableEntities(savePopulation(24, 0x5a7e));
   const bytes = encodeBinarySaveBody(payloadOf(entities));
-  assert.equal(bytes.length, 17398);
+  assert.equal(bytes.length, 17462);
   assert.equal(
     createHash('sha256').update(bytes).digest('hex'),
-    '3c1baa16e204fc4b4cf5020e6c3d80886412c6cfd770ea3c456d0e281e74acc1',
+    '6dfdb10ba47caa248e81bddb67296045d404b283c9c0a5621b88486f44e17bb2',
   );
 });
 

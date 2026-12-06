@@ -148,3 +148,43 @@ test('placeEmitTextures asks Box2D\'s memory for the tables once the atlas is in
   full.workers.physics = fakePhysics(() => 0);
   await assert.rejects(placeEmitTextures(full), /physics\.wasmMemoryMB/);
 });
+
+// DX-ONEPATH decision 2: SpriteRenderer's spritesheetId and animationState are u16: a sprite of sheet 300 showing its
+// animation 700 draws that animation's frame through the emit kernel; a state in a hole of its sheet, or past it, none.
+test('the emit kernel draws a sprite of sheet 300 at animation 700 (u16 ids), and nothing for a state its sheet lacks', async () => {
+  const { bootEmitWorker } = await import('../helpers/preRenderEmitBoot.mjs');
+  const { SpriteRenderer } = await import('../../src/components/spriteRenderer.js');
+  const { Transform } = await import('../../src/components/transform.js');
+  const { Layer } = await import('../../src/core/layer.js');
+  assert.equal(SpriteRenderer.ARRAY_SCHEMA.spritesheetId, Uint16Array);
+  assert.equal(SpriteRenderer.ARRAY_SCHEMA.animationState, Uint16Array);
+  Layer.reset();
+  Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
+  const { worker: w } = await bootEmitWorker(4, { textureMetadata: wideMeta() });
+  const show = [[300, 700], [300, 0], [300, 699], [300, 701]];
+  for (let e = 0; e < show.length; e++) {
+    Transform.active[e] = 1;
+    Transform.x[e] = 100 + 50 * e;
+    Transform.y[e] = 100;
+    Transform.rotC[e] = 1;
+    SpriteRenderer.active[e] = 1;
+    SpriteRenderer.renderVisible[e] = 1;
+    SpriteRenderer.spritesheetId[e] = show[e][0];
+    SpriteRenderer.animationState[e] = show[e][1];
+    SpriteRenderer.scaleX[e] = 1;
+    SpriteRenderer.scaleY[e] = 1;
+    SpriteRenderer.alpha[e] = 1;
+    w.entityLastTextureId[e] = 0xffffff;
+  }
+  w._renderableCount = 0;
+  w._bindCollectPoses();
+  for (let e = 0; e < show.length; e++) w.collectRenderable(0, e);
+  w.buildRenderQueue(1000 / 60);
+  assert.equal(SpriteRenderer.spritesheetId[0], 300, 'the column holds the id');
+  assert.equal(SpriteRenderer.animationState[0], 700);
+  // Global animation 3 starts at frame 4; animation 2 (sheet 300's state 0) at frame 3.
+  assert.equal(w.entityLastTextureId[0], 4, 'sheet 300, state 700: global animation 3, frame 4');
+  assert.equal(w.entityLastTextureId[1], 3, 'sheet 300, state 0: global animation 2, frame 3');
+  assert.equal(w.entityLastTextureId[2], 0xffffff, 'a hole in sheet 300: no texture');
+  assert.equal(w.entityLastTextureId[3], 0xffffff, 'past sheet 300\'s states: no texture');
+});

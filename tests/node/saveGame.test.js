@@ -86,8 +86,8 @@ test('a serializable class can leave some of its entities out of a save (N-5)', 
   assert.equal(shouldSaveEntity(Chunk, 2, { active }), true);
 });
 
-test('SAVE_FORMAT_VERSION is 9 (N-303 CR-33: META without the layout hint; N-329: the sim clock; N-314: decal tiles deflated; E-539: entities by columns)', () => {
-  assert.equal(SAVE_FORMAT_VERSION, 9);
+test('SAVE_FORMAT_VERSION is 10 (DX-ONEPATH decision 2: u16 sprite ids; N-303 CR-33: META without the layout hint; N-329: the sim clock; N-314: decal tiles deflated; E-539: entities by columns)', () => {
+  assert.equal(SAVE_FORMAT_VERSION, 10);
 });
 
 test('binary uncompressed roundtrip', () => {
@@ -95,7 +95,7 @@ test('binary uncompressed roundtrip', () => {
   const bytes = encodeSaveUncompressed(payload);
   const decoded = decodeSaveUncompressed(bytes);
   assert.equal(decoded.magic, SAVE_MAGIC);
-  assert.equal(decoded.formatVersion, 9);
+  assert.equal(decoded.formatVersion, 10);
   assert.equal(decoded.sceneName, 'TestScene');
   assert.equal(decoded.entities.length, 1);
   assert.deepEqual([...decoded.entities[0].indices], [7]);
@@ -115,7 +115,7 @@ test('binary deflate roundtrip', async () => {
   assert.ok(compressed.byteLength > 0);
   const decoded = await decodeSave(compressed);
   assert.equal(decoded.entities[0].typeName, 'A');
-  assert.equal(decoded.formatVersion, 9);
+  assert.equal(decoded.formatVersion, 10);
 });
 
 test('applyEntitySaveRestore writes a row of SoA fields', () => {
@@ -146,7 +146,10 @@ test('decode rejects wrong format version', () => {
   const bad = good.slice();
   const magicLen = new TextEncoder().encode(SAVE_MAGIC).length;
   new DataView(bad.buffer, bad.byteOffset, bad.byteLength).setUint32(magicLen, 2, true);
-  assert.throws(() => decodeSaveUncompressed(bad), /formatVersion/);
+  assert.throws(() => decodeSaveUncompressed(bad), /this save is format 2; this build loads format 10 only/);
+  // DX-ONEPATH decision 2: format 9 (u8 sprite ids) is an older format: rejected, saying so.
+  new DataView(bad.buffer, bad.byteOffset, bad.byteLength).setUint32(magicLen, 9, true);
+  assert.throws(() => decodeSaveUncompressed(bad), /this save is format 9; this build loads format 10 only \(a save made by another build/);
 });
 
 test('isEntityClassSerializable own false wins over ancestor true', () => {
@@ -183,7 +186,7 @@ test('joints + entityIndex binary roundtrip', () => {
   });
   const bytes = encodeSaveUncompressed(payload);
   const decoded = decodeSaveUncompressed(bytes);
-  assert.equal(decoded.formatVersion, 9);
+  assert.equal(decoded.formatVersion, 10);
   assert.deepEqual([...decoded.entities[0].indices], [7]);
   assert.equal(decoded.joints.length, 1);
   assert.equal(decoded.joints[0].entityA, 7);
