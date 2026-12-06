@@ -27,7 +27,7 @@ export function collectMemory(pre, n, maxItems, { mask = true, visualRange = tru
     ['tActive', Uint8Array, n], ['x', Float32Array, n], ['y', Float32Array, n],
     ['rotC', Float32Array, n], ['rotS', Float32Array, n],
     ['sActive', Uint8Array, n], ['sVisible', Uint8Array, n], ['halfW', Float32Array, n], ['halfH', Float32Array, n],
-    ['sheet', Uint8Array, n], ['mask', Uint16Array, mask ? n : 0], ['visualRange', Float32Array, visualRange ? n : 0],
+    ['sheet', SpriteRenderer.ARRAY_SCHEMA.spritesheetId, n], ['mask', Uint16Array, mask ? n : 0], ['visualRange', Float32Array, visualRange ? n : 0],
     ['anchorX', Float32Array, n], ['anchorY', Float32Array, n],
     ['scaleX', Float32Array, n], ['scaleY', Float32Array, n], ['inherit', Uint8Array, n],
     ['faceC', Float32Array, n], ['faceS', Float32Array, n], ['lastTexture', Uint32Array, n],

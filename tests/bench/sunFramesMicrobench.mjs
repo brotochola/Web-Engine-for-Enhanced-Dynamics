@@ -103,18 +103,21 @@ async function scanMemory(rows, slots, keyed, floats = GPU_KEYED_CASTER_FLOATS) 
 /**
  * The tree's sun frames' region: its bytes and the layout bindGpuPack takes for it at a byte. DX-ONEPATH decision 1: a
  * tree that sizes it (keyedSunPoolWords) gets a light table of 1 024 lights (the old region's) and the pool its tables
- * take (`sizes`, keyedSunTableSizes' arguments); an older tree its fixed region; none before E-372.
+ * take (`sizes`, keyedSunTableSizes' arguments); an older tree its fixed region; none before E-372. DX-ONEPATH decision 2:
+ * the pool holds the sheet descriptors too, one a sheet id of the scene's (the bench's SHEETS and id 0); an older tree
+ * takes no count.
  */
 function sunRegionOf(client, sizes) {
   if (typeof client.keyedSunRegionBytes !== 'function') return { bytes: 0, layout: () => ({ keyedSunByte: -1 }) };
   if (typeof client.keyedSunPoolWords !== 'function') {
     return { bytes: client.keyedSunRegionBytes(), layout: (byte) => ({ keyedSunByte: byte }) };
   }
-  const words = client.keyedSunPoolWords(client.keyedSunTableSizes(...sizes));
+  const words = client.keyedSunPoolWords(client.keyedSunTableSizes(...sizes), SHEETS + 1);
   return {
     bytes: client.keyedSunRegionBytes(1024, words),
     layout: (byte) => ({
       keyedSunByte: byte, keyedSunLights: 1024, keyedSunPoolByte: byte + client.keyedSunRegionBytes(1024), keyedSunPoolWords: words,
+      keyedSunSheets: SHEETS + 1,
     }),
   };
 }
@@ -137,11 +140,13 @@ export async function setup({ slots = 57633, casters = 38000, others = 9000, cha
   const active = column(Uint8Array, slots);
   const modeCol = column(Uint8Array, slots);
   const casts = column(Uint8Array, slots);
-  const sheets = column(Uint8Array, slots);
-  // DirectionalSprite's direction column as the tree has it (DX-ONEPATH decision 1: u16; u8 before).
+  // SpriteRenderer's sheet column and DirectionalSprite's direction and animation columns as the tree has them
+  // (DX-ONEPATH decision 1: the direction u16; decision 2: the sheet and the animation u16; u8 before).
+  const { SpriteRenderer } = await import(pathToFileURL(path.resolve('src/components/spriteRenderer.js')).href);
   const { DirectionalSprite } = await import(pathToFileURL(path.resolve('src/components/directionalSprite.js')).href);
+  const sheets = column(SpriteRenderer.ARRAY_SCHEMA.spritesheetId, slots);
   const dirs = column(DirectionalSprite.ARRAY_SCHEMA.directionIndex === Uint16Array ? Uint16Array : Uint8Array, slots);
-  const anims = column(Uint8Array, slots);
+  const anims = column(DirectionalSprite.ARRAY_SCHEMA.animation, slots);
   const frames = column(Uint16Array, slots);
   const orients = column(Uint8Array, slots);
   // DirectionalSprite's facing columns (DX-ONEPATH 4b: the scan reads them for a caster with no direction drawn; each
