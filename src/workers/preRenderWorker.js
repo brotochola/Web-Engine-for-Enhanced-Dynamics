@@ -3640,27 +3640,7 @@ class PreRenderWorker extends AbstractWorker {
         if (this._staticsCheck) staticsAfterEmit(SpriteRenderer, this._renderableType, this._renderableIndex, checkRows, this.globalEntityCount);
         this.renderQueueCount[0] = writeCount;
         this._emitWriteCount = writeCount;
-        // DX-GBUF: where Pixi packs the sprites of a scene that does not key its frames, the rows' entities for its
-        // G-buffer words, in the key column the emit leaves unwritten there (a keyed scene's emit writes them).
-        if (this._gbufOn && !this._keyedFrames && this._packGpuSpritesOn !== PACK_GPU_SPRITES_PRERENDER) {
-            this._writeGbufKeys(writeCount === count ? writeCount : 0);
-        }
         this._renderableCount = 0;
-    }
-
-    /**
-     * DX-GBUF: the main queue's key column as a keyed scene's emit writes it (E-177), for Pixi's G-buffer words: a sprite
-     * row's entity, KEY_NONE for any other row. Rows past `rows` (a frame whose emit wrote fewer rows than it was given,
-     * piece roots held back, matches no row to its entity) read KEY_NONE: their sprites are lit as they always were.
-     */
-    _writeGbufKeys(rows) {
-        const keys = this.renderQueueKey;
-        const n = Math.min(this.renderQueueCount[0] | 0, keys.length);
-        const types = this._renderableType;
-        const entities = this._renderableIndex;
-        const r = rows < n ? rows : n;
-        for (let i = 0; i < r; i++) keys[i] = types[i] === 0 ? entities[i] : 0xffffffff;
-        if (r < n) keys.fill(0xffffffff, r, n);
     }
 
     _fillEmitSource(count, maxItems, collectorY, collectorType, collectorIndex, stashX, stashY, stashRotC, stashRotS, persist, hasOrder, ySort) {

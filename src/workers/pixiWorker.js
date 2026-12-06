@@ -1577,7 +1577,7 @@ class PixiRenderer extends AbstractWorker {
 
   /**
    * DX-GBUF: the G-buffer words of the `count` instances Pixi just packed (`order`: their queue rows, null: row k), from
-   * the queue's key column (a sprite row's entity: a keyed scene's emit writes it, pre-render writes it for the others),
+   * the queue's key column (a sprite row's entity, which the keyed emit writes; every scene with sprites keys its frames),
    * SpriteRenderer.gbufFlags and ShadowCaster.selfShadow, with zIndex bands when the painter ordered them. E-387: a
    * frame drawn keyed has them from its pack (the columns _writeEntitySprites hands the batch); the others, here.
    */
