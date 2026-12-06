@@ -241,3 +241,33 @@ test('the piece forms read the step\'s ground code; the casters\' maps stand a g
   assert.ok(lampWgsl.includes('if (weedCast.on && weedCast.grounded && uniforms.uTileWorld.z < 0.5) {'), 'the lamps, WGSL: the floor\'s half');
   assert.ok(colour[1].includes('if (j >= (wpLayers.y & 32767u)) { return wp; }'), 'the colour WGSL\'s count');
 });
+
+// N-487 (R-2263): a piece root's caster rows take its caster's record as a sprite's do: its code (the kinds, a kind none
+// collapsing its layers in the maps' early outs; its opacity) and its base, not a frame of its own (a character of layers
+// has none). The base stands the layers' card on its edge towards the light, a grounded layer's by how much it stands.
+test('a piece root\'s caster rows take its record\'s code and base, not a frame of its own', () => {
+  const sun = sunMapVertex(spriteIndexedVertex(shippedShadow, { shadow: true, casterRows: true }));
+  const lamp = lampMapVertex(spriteIndexedVertex(shippedShadow, { shadow: true, casterRows: true, light: true }));
+  const sunWgsl = sunMapWgsl(spriteIndexedWgsl(shippedShadowWgsl, { shadow: true, casterRows: true }));
+  const lampWgsl = lampMapWgsl(spriteIndexedWgsl(shippedShadowWgsl, { shadow: true, casterRows: true, light: true }));
+  for (const [form, out] of Object.entries({ sun, lamp })) {
+    assert.ok(out.includes('\n  uvec4 weedW = texelFetch(uCasterWays, ivec2(weedRow & 1023, weedRow >> 10), 0);\n  if ((weedW.x & 0x80000000u) != 0u) {\n'),
+      `${form}: every row's record, a piece root's too`);
+    assert.ok(out.includes('    if ((weedW.y & 1048575u) != 0u && (weedS1.x & 0x80000000u) == 0u) {\n      weedOwn = true;\n'), `${form}: no frame of its own for a root`);
+    assert.ok(!out.includes('  if ((weedS1.x & 0x80000000u) == 0u) {\n    uvec4 weedW'), `${form}: no root left out`);
+    assert.ok(out.includes('float weedPieceBaseShare() {\n  float s = weedPieceRot.y * weedPieceRot.y;\n  return 1.0 - s * s;\n}'), `${form}: the base's share, 1 - lean`);
+  }
+  assert.ok(sun.includes('      wpLand += toSun * (castBaseRadius * weedPieceBaseShare());\n'), 'the sun: a grounded layer on its base\'s edge');
+  assert.ok(sun.includes('      vec2 wpFoot = vec2(aInstXY.x, aInstXY.y * uGroundInvScaleY) + toSun * castBaseRadius;\n'), 'the sun: a layer on its base\'s edge');
+  assert.ok(lamp.includes('    wpFloor += wpDir * (castBaseRadius * weedPieceBaseShare());\n'), 'the lamps: a grounded layer on its base\'s edge');
+  assert.ok(lamp.includes('    foot += dir * (weedPieceGrounded ? castBaseRadius * weedPieceBaseShare() : castBaseRadius);\n'), 'the lamps\' card');
+  for (const [form, out] of Object.entries({ sunWgsl, lampWgsl })) {
+    assert.ok(out.includes('\n  let weedW = uCasterWays[u32(aInstSlot + 0.5)];\n  if ((weedW.x & 0x80000000u) != 0u) {\n'), `${form}: every row's record`);
+    assert.ok(out.includes('    if ((weedW.y & 1048575u) != 0u && (weedS1.x & 0x80000000u) == 0u) {\n      weedOwn = true;\n'), `${form}: no frame of its own for a root`);
+    assert.ok(out.includes('fn weedPieceBaseShare(c: WeedCast) -> f32 {\n  let s = c.rot.y * c.rot.y;\n  return 1.0 - s * s;\n}'), `${form}: the base's share`);
+  }
+  assert.ok(sunWgsl.includes('        sunZ * uniforms.uSunK.xy + toSun * (castBaseRadius * weedPieceBaseShare(weedCast));\n'), 'the sun, WGSL: grounded');
+  assert.ok(sunWgsl.includes('      let wpFoot = vec2<f32>(aInstXY.x, aInstXY.y * uniforms.uGroundInvScaleY) + toSun * castBaseRadius;\n'), 'the sun, WGSL');
+  assert.ok(lampWgsl.includes('      wpDir * (castBaseRadius * weedPieceBaseShare(weedCast));\n'), 'the lamps, WGSL: grounded');
+  assert.ok(lampWgsl.includes('    foot += dir * select(castBaseRadius, castBaseRadius * weedPieceBaseShare(weedCast), weedCast.grounded);\n'), 'the lamps\' card, WGSL');
+});

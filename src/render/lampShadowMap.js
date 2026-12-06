@@ -361,7 +361,9 @@ const LAMP_OUT_GLSL = `${LAMP_OUT_BODY_GLSL}}
  * row, so what lies below casts nothing in the card. N-489: in the floor's half such a layer casts each vertex of its
  * strip from where it is over the floor (weedPieceGroundPoint, its width's share across the lamp's ray from the root's
  * foot on the row), along the lamp's ray by its own height (its own w), as the sun's map does; the ceiling's half keeps
- * N-486's card for a part above the lamp.
+ * N-486's card for a part above the lamp. N-487: the layer takes its caster's record as a sprite row does (its kind for
+ * the lamps, none cut by the early out above; its opacity), and its baseRadius stands it on its base's edge towards the
+ * lamp (spriteIndexed.js PIECE_SUN_GLSL).
  */
 const lampPieceGlsl = () => `  if (weedPiece && weedPieceGrounded && uTileWorld.z < 0.5) {
     // N-489: from over the floor along the lamp's ray (spriteIndexed.js PIECE_GROUND_GLSL); its own copy of the outputs, so
@@ -374,6 +376,8 @@ const lampPieceGlsl = () => `  if (weedPiece && weedPieceGrounded && uTileWorld.
     vec2 wpAcross = wpDir.y < 0.0 ? vec2(-wpDir.y, wpDir.x) : vec2(wpDir.y, -wpDir.x);
     vec4 wpG = weedPieceGroundPoint(aQuad, aInstTrim, aInstSize, weedPieceStandShare(aInstTrim, aInstSize), wpAcross);
     vec2 wpFloor = vec2(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uGroundInvScaleY) + wpG.w * wpAcross;
+    // N-487: on its base's edge towards the lamp, by how much it stands (spriteIndexed.js PIECE_SUN_GLSL).
+    wpFloor += wpDir * (castBaseRadius * weedPieceBaseShare());
     float wpZ = min(wpG.z * height / uSunK.w, lamp.z * ${(1 - 1 / LAMP_MAP_MAX_STRETCH).toFixed(6)});
     float wpW = (lamp.z - wpZ) / lamp.z;
     vec2 wpLand = lamp.xy + (wpFloor - lamp.xy) / wpW;
@@ -399,6 +403,8 @@ ${lampOutBodyGlsl('wpLand', 'wpW', 'aQuad')}    return;
     vec2 toLamp = lamp.xy - foot;
     float dl = length(toLamp);
     vec2 dir = dl > 1e-3 ? toLamp / dl : vec2(0.0, -1.0);
+    // N-487: the card on its base's edge towards the lamp (spriteIndexed.js PIECE_SUN_GLSL).
+    foot += dir * (weedPieceGrounded ? castBaseRadius * weedPieceBaseShare() : castBaseRadius);
     vec2 across = vec2(dir.y, -dir.x);
     // Never mirrored: the sense across the lamp whose x is not negative (sunShadowMap.js sunMapTerms).
     vec2 acrossN = across.x < 0.0 ? -across : across;
@@ -640,7 +646,9 @@ const lampPieceWgsl = () => `  if (weedCast.on && weedCast.grounded && uniforms.
     // Never mirrored: the sense across the ray whose x is not negative.
     let wpAcross = select(vec2<f32>(wpDir.y, -wpDir.x), vec2<f32>(-wpDir.y, wpDir.x), wpDir.y < 0.0);
     let wpG = weedPieceGroundPoint(weedCast, aQuad, aInstTrim, aInstSize, weedPieceStandShare(weedCast, aInstTrim, aInstSize), wpAcross);
-    let wpFloor = vec2<f32>(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uniforms.uGroundInvScaleY) + wpG.w * wpAcross;
+    // N-487: on its base's edge towards the lamp, by how much it stands (lampPieceGlsl).
+    let wpFloor = vec2<f32>(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uniforms.uGroundInvScaleY) + wpG.w * wpAcross +
+      wpDir * (castBaseRadius * weedPieceBaseShare(weedCast));
     let wpZ = min(wpG.z * height / uniforms.uSunK.w, lamp.z * ${(1 - 1 / LAMP_MAP_MAX_STRETCH).toFixed(6)});
     let wpW = (lamp.z - wpZ) / lamp.z;
     let wpLand = lamp.xy + (wpFloor - lamp.xy) / wpW;
@@ -667,6 +675,8 @@ ${lampOutBodyWgsl('wpLand', 'wpW', 'aQuad')}  }
     let dl = length(toLamp);
     var dir = vec2<f32>(0.0, -1.0);
     if (dl > 1e-3) { dir = toLamp / dl; }
+    // N-487: the card on its base's edge towards the lamp (lampPieceGlsl).
+    foot += dir * select(castBaseRadius, castBaseRadius * weedPieceBaseShare(weedCast), weedCast.grounded);
     let across = vec2<f32>(dir.y, -dir.x);
     // Never mirrored: the sense across the lamp whose x is not negative.
     let acrossN = select(across, -across, across.x < 0.0);
