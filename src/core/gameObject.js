@@ -2530,6 +2530,31 @@ export class GameObject {
   getAnimationName() {
     return (this._componentBits & HAS_SPRITE) !== 0 ? SpriteRenderer.getAnimationName(this.index) : null;
   }
+
+  /**
+   * The frame of that animation drawn now, 0-based: the one on screen, from the animation's clock (where it started, its
+   * speed, whether it loops: a play-once animation holds its last frame). A static sprite reads its frame (0 for a
+   * texture). -1 without a sprite or an animation.
+   * @returns {number}
+   *
+   * @example
+   * // Red on the hurt animation's frame 1 (the blow), at whatever speed it plays
+   * this.setTint(this.isAnimation('hurt') && this.getAnimationFrame() === 1 ? 0xff6666 : 0xffffff);
+   */
+  getAnimationFrame() {
+    return (this._componentBits & HAS_SPRITE) !== 0 ? SpriteRenderer.getAnimationFrame(this.index) : -1;
+  }
+
+  /**
+   * Whether it shows the animation `name`, as getAnimationName() names it (with a DirectionalSprite, the direction's:
+   * 'walk_left'). Cheap enough for every tick: no string is compared.
+   * @param {string} name
+   * @returns {boolean}
+   */
+  isAnimation(name) {
+    return (this._componentBits & HAS_SPRITE) !== 0 && SpriteRenderer.isAnimation(this.index, name);
+  }
+
   /**
    * LIFECYCLE: Called every spawn from the pool (and the first spawn).
    * Override to set type defaults and this life's state (sprite, pose, HP).

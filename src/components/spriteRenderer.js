@@ -7,7 +7,7 @@ import { SPRITE_TILE_MODE } from '../util/configDefaults.js';
 import { staticSceneryChangedAt as staticSceneryChangedAtImport } from '../core/staticScenery.js';
 import { GBUF_FLAGS, SPRITE_NORMALS, SPRITE_NORMALS_NAMES } from '../render/gbufWord.js';
 import { SETTER_ARGS as SETTER_ARGSImport } from '../core/setterArgs.js';
-import { RETIME, clockCycleStart, clockNow, clockRate, clockRetime } from '../util/animationClock.js';
+import { RETIME, clockCycleStart, clockFrame, clockNow, clockRate, clockRetime, clockUnits } from '../util/animationClock.js';
 import {
   HAS_SPRITE as HAS_SPRITEImport,
   HAS_MESH as HAS_MESHImport,
@@ -438,6 +438,45 @@ export class SpriteRenderer extends Component {
    */
   static getAnimationName(i) {
     return SpriteSheetRegistry._animationNameOfSprite(SpriteRenderer.spritesheetId[i], SpriteRenderer.animationState[i]);
+  }
+
+  /**
+   * The frame entity i draws now within the animation getAnimationName names, 0-based (entity.getAnimationFrame()). It
+   * is the animation clock's (src/util/animationClock.js), the rule pre-render's emit and the GPU pick it by: the frames
+   * run since animationStart at animationRate, wrapped when it loops, held on its last when it plays once, its frozen
+   * frame while the rate is 0. With a DirectionalSprite, the frame of the direction's animation it draws. A sprite the
+   * clock does not play (isAnimated 0: setSprite's one-frame sprites) shows its frame 0. -1 without a sprite or an
+   * animation (a spritesheet and no setAnimation yet, an animation the atlas does not have).
+   * @param {number} i
+   * @returns {number}
+   */
+  static getAnimationFrame(i) {
+    const sheetId = SpriteRenderer.spritesheetId[i];
+    if (sheetId === 0) return -1;
+    const frames = SpriteSheetRegistry.frameCountOf(sheetId, SpriteRenderer.animationState[i]);
+    if (frames === 0) return -1;
+    if (frames === 1 || SpriteRenderer.isAnimated[i] === 0) return 0;
+    const units = clockUnits(clockNow(), SpriteRenderer.animationStart[i], SpriteRenderer.animationRate[i]);
+    return clockFrame(units, SpriteRenderer.loop[i] === 1, frames);
+  }
+
+  /**
+   * Whether entity i shows the animation `name`, as getAnimationName names it (entity.isAnimation(name)): with a
+   * DirectionalSprite, the direction's ('walk_left', not 'walk'). For a tick to call every frame: the sheet's names are
+   * numbered once (animationNamesOf), then a call is one lookup of `name` and two numbers compared, no string.
+   * @param {number} i
+   * @param {string} name
+   * @returns {boolean}
+   */
+  static isAnimation(i, name) {
+    const sheetId = SpriteRenderer.spritesheetId[i];
+    if (sheetId === 0) return false;
+    let names = animationNamesBySheet[sheetId];
+    if (names === undefined) names = animationNamesOf(sheetId);
+    const id = names.byName.get(name);
+    if (id === undefined) return false;
+    const state = SpriteRenderer.animationState[i];
+    return state < names.ids.length && names.ids[state] === id;
   }
 
   /**
@@ -1269,11 +1308,49 @@ let animIndexBySheet = [];
  */
 let spriteByName = Object.create(null);
 
+/**
+ * isAnimation's tables, per sheet id: `ids`, each of the sheet's states' names as a number (0: none), and `byName`, each
+ * name's number. One number a name, so a name several of bigAtlas's states share (setSprite stores civil1's 'hurt' and
+ * civil2's both as bigAtlas) matches each of them, as getAnimationName reads them.
+ * @type {Array<{ ids: Uint16Array, byName: Map<string, number> }|undefined>}
+ */
+let animationNamesBySheet = [];
+
 /** A scene's teardown (and a test's new atlas): the sprite and animation lookups setSprite and setAnimation keep. */
 export function resetSpriteLookups() {
   animIndexBySheet = [];
   spriteByName = Object.create(null);
+  animationNamesBySheet = [];
   _warnedNoSprite.clear(); // a scene's "needs a sprite" warnings, once each per scene
+}
+
+/**
+ * isAnimation's first call on a sheet: its states' names (getAnimationName's, from the registry's tables) numbered, and
+ * kept. A sheet's states are its animations, bigAtlas's its first SPRITE_STATE_NONE.
+ * @param {number} sheetId
+ */
+function animationNamesOf(sheetId) {
+  const sheet = SpriteSheetRegistry.spritesheets.get(SpriteSheetRegistry.getSpritesheetName(sheetId));
+  let states = 0;
+  if (sheet !== undefined && sheet.indexToName) {
+    states = typeof sheet.totalAnimations === 'number' ? sheet.totalAnimations : Object.keys(sheet.indexToName).length;
+  }
+  if (states > SPRITE_STATE_NONE) states = SPRITE_STATE_NONE;
+  const ids = new Uint16Array(states);
+  const byName = new Map();
+  for (let s = 0; s < states; s++) {
+    const name = SpriteSheetRegistry._animationNameOfSprite(sheetId, s);
+    if (name === null) continue;
+    let id = byName.get(name);
+    if (id === undefined) {
+      id = byName.size + 1;
+      byName.set(name, id);
+    }
+    ids[s] = id;
+  }
+  const names = { ids, byName };
+  animationNamesBySheet[sheetId] = names;
+  return names;
 }
 
 /**

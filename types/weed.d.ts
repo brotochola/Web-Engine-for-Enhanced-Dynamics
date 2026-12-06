@@ -1950,6 +1950,17 @@ export declare class GameObject {
    * with a spritesheet and no animation yet.
    */
   getAnimationName(): string | null;
+  /**
+   * The frame of that animation drawn now, 0-based: the animation clock's (its start, its speed, whether it loops: a
+   * play-once animation holds its last frame), the one on screen. A static sprite reads its frame (0 for a texture).
+   * -1 without a sprite or an animation.
+   */
+  getAnimationFrame(): number;
+  /**
+   * Whether it shows the animation `name`, as getAnimationName() names it (with a DirectionalSprite, the direction's:
+   * 'walk_left'). Cheap enough for every tick: no string is compared.
+   */
+  isAnimation(name: string): boolean;
   setSpritesheet(spritesheetName: string): void;
   /** Play an animation of the current spritesheet; loop false = play once (then onAnimationEnd). */
   setAnimation(animationName: string, loop?: boolean): void;
@@ -4529,11 +4540,16 @@ export declare class SpriteRenderer extends Component {
   static setSprite(index: number, spriteNameOrSheet: string, animation?: string, frameIndex?: number): void;
   /**
    * DX-ONEPATH decision 2: which sprite entity i shows, by name (entity.hasSprite(), getSpritesheetName(),
-   * getAnimationName()): read these, not spritesheetId and animationState. No allocation.
+   * getAnimationName(), getAnimationFrame(), isAnimation(name)): read these, not spritesheetId and animationState. No
+   * allocation.
    */
   static hasSprite(index: number): boolean;
   static getSpritesheetName(index: number): string | null;
   static getAnimationName(index: number): string | null;
+  /** Entity i's frame within its animation, drawn now (entity.getAnimationFrame()); -1 without a sprite or an animation. */
+  static getAnimationFrame(index: number): number;
+  /** Whether entity i shows the animation `name`, as getAnimationName names it (entity.isAnimation(name)). */
+  static isAnimation(index: number, name: string): boolean;
   /** E-533: the component's setters by index (spriteRenderer.zIndex = v is SpriteRenderer.setZIndex(i, v)). */
   static setZIndex(index: number, zIndex: number): void;
   static setRepeatX(index: number, px: number): void;

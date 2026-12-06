@@ -259,7 +259,7 @@ Every entity can be written as objects (methods on the instance, `this` the enti
 | A force or an impulse | `this.applyForce(fx, fy)` | `RigidBody.applyForce(i, fx, fy)` |
 | The animation's rate | `this.setAnimationSpeed(s)` | `SpriteRenderer.setAnimationSpeed(i, s)` |
 | The sprite, its animation, its look | `this.setAnimation('walk')`, `this.setTint(c)`, `this.setAlpha(a)` | `SpriteRenderer.setAnimation(i, 'walk')`, `SpriteRenderer.setTint(i, c)`, `SpriteRenderer.setAlpha(i, a)` |
-| Which sprite it shows | `this.hasSprite()`, `this.getSpritesheetName()`, `this.getAnimationName()` | `SpriteRenderer.hasSprite(i)`, `SpriteRenderer.getSpritesheetName(i)`, `SpriteRenderer.getAnimationName(i)` |
+| Which sprite it shows | `this.hasSprite()`, `this.getSpritesheetName()`, `this.getAnimationName()`, `this.getAnimationFrame()`, `this.isAnimation('walk_left')` | `SpriteRenderer.hasSprite(i)`, `SpriteRenderer.getSpritesheetName(i)`, `SpriteRenderer.getAnimationName(i)`, `SpriteRenderer.getAnimationFrame(i)`, `SpriteRenderer.isAnimation(i, 'walk_left')` |
 | The collider's size | `this.collider.radius = r` | `Collider.setRadius(i, r)` (a write to `Collider.radius[i]` does not reach Box2D) |
 | Where it faces | `this.directionalSprite.facing = a` | `DirectionalSprite.setFacing(i, a)` |
 | A muzzle flash | `Flash.spawn({ x, y })` | `Flash.spawnIndex({ x, y })`, or a preset: `Flash.spawnPreset(MUZZLE_FLASH, x, y)` |
@@ -1250,15 +1250,17 @@ Flip with `this.flipX = true` / `this.flipY` / `this.setFlip(x, y)` (Adobe clips
 
 Sizes come from the sprite's first frame, the size the renderer scales. Call `setDisplaySize` after `setSprite` / `setSpritesheet` (it warns once per class otherwise). `fitToSprite` also sets the collider offset from the sprite anchor, so a sprite anchored at its feet gets a box that sits on the same feet. Polygon and chain colliders keep their shape.
 
-### Which sprite it shows (`hasSprite`, `getSpritesheetName`, `getAnimationName`)
+### Which sprite it shows (`hasSprite`, `getSpritesheetName`, `getAnimationName`, `getAnimationFrame`, `isAnimation`)
 
 Ask the entity which sprite it shows by name; the ids the renderer reads are not for games:
 
 - `hasSprite()`: `setSprite` or `setSpritesheet` gave it a sprite. `false` without a SpriteRenderer.
 - `getSpritesheetName()`: the sheet the sprite comes from, as `setSprite` and `setSpritesheet` take it. That is the spritesheet, `.lpc` or Adobe asset that declares it, however it was set: `setSprite('props', 'barrel')` and `setSprite('props_barrel')` both read `'props'`. A texture of `assets.textures` or a built-in (`_white`) reads `'bigAtlas'`.
 - `getAnimationName()`: the animation it shows, in that sheet. After `setSprite(sheet, animation)` it is that animation (an `.lpc` part's included: `'part_blown_down_head'`); after `setAnimation`, the one it plays (with a DirectionalSprite, the direction it draws: `'walk_left'`); a texture reads its own name.
+- `getAnimationFrame()`: the frame of that animation on screen now, from 0. It comes from the animation's clock (where it started, its speed, whether it loops), as the renderer picks it: a play-once animation past its end reads its last frame, one at speed 0 the frame it stopped on. A texture reads 0.
+- `isAnimation(name)`: whether `getAnimationName()` is `name`, without comparing strings (with a DirectionalSprite, the direction's name: `isAnimation('walk_left')`).
 
-Without a sprite both names are `null`; a spritesheet with no animation yet has its sheet's name and a `null` animation. So `this.setSprite(this.getSpritesheetName(), this.getAnimationName())` shows a still again. They allocate nothing, so a tick may call them. ECS-style they take the index: `SpriteRenderer.hasSprite(i)` and the rest.
+Without a sprite both names are `null` and the frame is `-1`; a spritesheet with no animation yet has its sheet's name, a `null` animation and frame `-1`. So `this.setSprite(this.getSpritesheetName(), this.getAnimationName())` shows a still again. They allocate nothing, so a tick may call them. ECS-style they take the index: `SpriteRenderer.hasSprite(i)` and the rest.
 
 ```javascript
 const { GameObject, SpriteRenderer, Decal, rng } = WEED;
@@ -1271,9 +1273,14 @@ class Walker extends GameObject {
     this.setAnimation('walk_down');
   }
 
+  tick() {
+    // Red on the hurt animation's frame 1 (the blow), at whatever speed it plays.
+    this.setTint(this.isAnimation('hurt') && this.getAnimationFrame() === 1 ? 0xff6666 : 0xffffff);
+  }
+
   turnAround() {
     if (!this.hasSprite()) return; // no sheet yet: nothing to turn
-    this.setAnimation(this.getAnimationName() === 'walk_down' ? 'walk_up' : 'walk_down');
+    this.setAnimation(this.isAnimation('walk_down') ? 'walk_up' : 'walk_down');
   }
 
   die() {
