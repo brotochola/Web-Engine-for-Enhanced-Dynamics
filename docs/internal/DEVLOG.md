@@ -6,6 +6,25 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 6 December 2026 (before dawn) — Seventy Different Characters in One Crowd
+
+**A crowd can now hold as many different characters as the atlas has room for: 70 kinds of `.lpc` character drew
+tonight in an 8192 atlas, 118 583 frames, on WebGL and WebGPU with not a line in the console.** Until tonight a frame's
+place in the atlas was a 16-bit number wherever it travelled, so at 39 characters the ids ran out. Widening it meant
+walking every place that keeps one: the render queue, the piece tables, the shadow casters' records, the shader that
+picks a shadow's frame, the texture table the GPU reads. Each went in its own commit, and after each the pictures were
+compared with main byte for byte, sun and lamp shadow maps included: nothing moved.
+
+The shadow rows needed the most thought. Their frame rode in a float, with the shadow's turn hidden in its fraction and
+a piece's code above the largest id; past 16 bits they would have collided. The frame is now a 32-bit word the shader
+reads as an integer: the id, the turn, the piece flag and the mirror each in their own bits, no wider row.
+
+Then the real test, baking a crowd of 81 kinds, found two walls the map had missed. The atlas itself: 81 characters do
+not fit 8192 pixels a side, about 70 do. And pre-render's tables of frame sizes still stopped at 65 536, which no test
+had reached; they now grow with the characters a scene brings, and cost nothing to a scene without them. Along the
+way the bake tool learned to say when it fails (it used to exit quietly), and the shadow stamp lost its last generic
+path, a 6 KB smaller engine.wasm.
+
 ## Sunday 6 December 2026 — Sweeping Up After the Full Rows, and One Sheet Id a Character
 
 **The last pieces of the old 22-float shadow rows are gone, and an `.lpc` character now costs one sprite-sheet id instead
