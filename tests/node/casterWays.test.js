@@ -317,7 +317,12 @@ async function fixedCardAxis(facingDeg, drawn, withTable) {
   q.key.fill(0);
   q.textureId[0] = 5;
   q.scaleX[0] = 1;
-  if (withTable) m.syncKeyedSunTables(b.keyedSun, m.sunFrameTables({ 1: FENCE }));
+  if (withTable) {
+    // Its slots and frames built, as the frame passes build them before the sync (no animations here: none).
+    const tables = m.sunFrameTables({ 1: FENCE });
+    m.prepareSunFrames(tables, {}, [], [], new Int16Array(2), new Float64Array(2).fill(NaN), 0);
+    m.syncKeyedSunTables(b.keyedSun, tables);
+  }
   const ways = waysOf(sm, 1, 0, withTable ? b.keyedSun.sheetsByte : 0);
   assert.equal(packKeyedCastersScanWasm(b, q, 1, sm.rows, KEY_BASE, ROWS, null, null, ways), 1);
   assert.ok(ways.updated >= 0, 'records worked out');
