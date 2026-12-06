@@ -22,8 +22,8 @@ import { readEngineShader } from './engineShaderSources.mjs';
 
 const wgsl = readEngineShader('instancedSprite.wgsl');
 
-/** The opaque program's vertex source over a sprite WGSL: a keyed frame by its pose stream, or by queue row with `poseBlock`. */
-const slotsVertex = (source, poseBlock = 0) => opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(spriteIndexedWgsl(source), true), { poseBlock });
+/** The opaque program's vertex source over a sprite WGSL (a keyed frame, its poses blocks of `poseBlock` floats). */
+const slotsVertex = (source, poseBlock = 512) => opaqueSlotsVertexWgsl(opaqueKeyedDepthWgsl(spriteIndexedWgsl(source), true), { poseBlock });
 
 /** w × h RGBA pixels whose alpha is solid(x, y) ? 255 : another (0 or a soft one). */
 function pixels(w, h, solid, x0 = 0, y0 = 0) {
@@ -104,7 +104,7 @@ test('the json base keeps the scan\'s rectangle, and the texture table keeps it 
 });
 
 test('the inner program: the corner on the solid rectangle, a little past its row\'s depth, no discard, and its guard', () => {
-  const sources = { slots: slotsVertex(wgsl), rows: slotsVertex(wgsl, 512) };
+  const sources = { 512: slotsVertex(wgsl), 4096: slotsVertex(wgsl, 4096) };
   for (const [name, source] of Object.entries(sources)) {
     const inner = opaqueInnerWgsl(source);
     assert.ok(!inner.includes('discard'), `${name}: no discard`);
@@ -133,8 +133,8 @@ test('the inner program: the corner on the solid rectangle, a little past its ro
   // Its program's layout names what the WGSL declares, the rectangles and the atlas readable from the vertex stage.
   const GpuProgram = { from: (o) => o };
   const declared = (source) => new Map([...source.matchAll(/@group\((\d+)\)\s*@binding\((\d+)\)\s*var(?:<[^>]+>)?\s+(\w+)/g)].map((m) => [m[3], `${m[1]}:${m[2]}`]));
-  for (const [poses, source] of [[false, sources.slots], [true, sources.rows]]) {
-    const program = instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueInnerWgsl(source), 'e576', { poses, inner: true });
+  for (const source of Object.values(sources)) {
+    const program = instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueInnerWgsl(source), 'e576', { inner: true });
     const have = declared(program.vertex.source);
     for (const [name, binding] of Object.entries(program.layout[2])) {
       assert.equal(have.get(name), `2:${binding}`, `${name}`);
@@ -142,7 +142,7 @@ test('the inner program: the corner on the solid rectangle, a little past its ro
     }
     assert.equal(program.layout[2].uOpRects, OPAQUE_RECTS_BINDING);
     assert.equal(program.gpuLayout[2].find((e) => e.binding === 0).visibility, gpuStageVF());
-    const plain = instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(source), 'e569', { poses });
+    const plain = instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(source), 'e569');
     assert.equal(plain.layout[2].uOpRects, undefined, 'the opaque program has none');
   }
 });

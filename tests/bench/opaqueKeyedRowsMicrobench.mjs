@@ -7,9 +7,9 @@
  *         upload reads (E-123), as the batch does
  *   wasm-cover  the same with the rows' cover worked out (one frame in OPAQUE_RECHECK_FRAMES)
  *   js    the loop it replaced (tests/reference/opaqueKeyedRowsJs.mjs), from the batch's own copies into that array
- *   wasm-slots  E-569: opaqueKeyedSlotsWasm (gpuPack.c opaque_keyed_slots), the rows of a keyed frame drawn by its pose
- *         stream (WebGPU): each a draw slot, the queue rows from the pack's index list (none for bunny: slot k is row k),
- *         then the copy of its rows; js-slots its reference loop
+ *   wasm-slots  E-569: opaqueKeyedSlotsWasm (gpuPack.c opaque_keyed_slots), the rows of a keyed frame on WebGPU: each a
+ *         draw slot, its queue row from its row word (the same words as wasm's), then the copy of its rows; js-slots its
+ *         reference loop
  *
  *   node tests/bench/runKernelVariants.mjs --script tests/bench/opaqueKeyedRowsMicrobench.mjs --variants js,wasm --rounds 5
  *   node tests/bench/opaqueKeyedRowsMicrobench.mjs [--variant wasm|wasm-cover|js|wasm-slots|js-slots] [--n 250000] [--case bunny|mixed|none] [--output path]
@@ -75,9 +75,7 @@ export async function setupOpaqueRows({ n = 250000, kind = 'bunny', frames = FRA
   const rowWords = new Uint32Array(pose.buffer, pose.byteOffset, n);
   for (let k = 0; k < n; k++) rowWords[k] = order[k] | (kind === 'mixed' && k % 13 === 0 ? (k % 5) << 24 : 0);
   for (let k = 0; k < n; k++) slots[k] = (order[k] * 7) % n;
-  // E-569: the same order as the keyed pack's index list (u32), and room for the slot rows.
-  const indices = alloc(Uint32Array, n);
-  for (let k = 0; k < n; k++) indices[k] = order[k];
+  // E-569: room for the slot rows.
   const slotsShared = alloc(Float32Array, n);
   const tableByte = (top = (top + 63) & ~63);
   top += 4 * 32 * 4;
@@ -88,8 +86,7 @@ export async function setupOpaqueRows({ n = 250000, kind = 'bunny', frames = FRA
   return {
     n, q, pack, texels, area, rows: pose.subarray(0, n), slots, outShared: pose.subarray(n, n * 4), tables,
     ownRows: rowWords.slice(), ownSlots: slots.slice(), out: new Float32Array(n * 3), cover: new Float64Array(1),
-    // E-569: a bunny frame has no index list (slot k is queue row k), the others the painter's.
-    indices: kind === 'bunny' ? null : indices, ownIndices: kind === 'bunny' ? null : indices.slice(), slotsShared,
+    slotsShared,
   };
 }
 
@@ -106,12 +103,11 @@ export function runOpaqueRowsWasm(s, n = s.n, cover = null) {
 
 export function runOpaqueSlotsJs(s, n = s.n) {
   const q = s.q;
-  return buildOpaqueKeyedSlots(s.ownIndices, n, q.alpha, q.textureId, q.scaleX, q.scaleY, s.texels, s.area, s.out, s.cover);
+  return buildOpaqueKeyedSlots(s.ownRows, n, q.alpha, q.textureId, q.scaleX, q.scaleY, s.texels, s.area, s.out, s.cover);
 }
 
 export function runOpaqueSlotsWasm(s, n = s.n, cover = null) {
-  const indexByte = s.indices !== null ? s.indices.byteOffset : 0;
-  const m = opaqueKeyedSlotsWasm(s.pack, s.q, indexByte, n, s.texels, s.area, OPAQUE_FRAME_MASK, s.tables, s.slotsShared, cover);
+  const m = opaqueKeyedSlotsWasm(s.pack, s.q, s.rows, n, s.texels, s.area, OPAQUE_FRAME_MASK, s.tables, s.slotsShared, cover);
   if (m > 0) s.out.set(s.slotsShared.subarray(0, m));
   return m;
 }

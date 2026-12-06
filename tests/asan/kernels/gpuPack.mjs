@@ -3,11 +3,11 @@
  * the revision's when the harness runs a branch). Each case builds its queue with every column in its own malloc'd
  * block of exactly the queue's rows (the tests' setups, which lay them out back to back in one memory), binds the client
  * on the ASan module's memory with its tables, index scratch, inverse and results malloc'd at the product's sizes, and
- * gives each call outputs of exactly the rows it may write (min(count, capacity): the pose, slots, updates, texture
+ * gives each call outputs of exactly the rows it may write (min(count, capacity): the rows, slots, updates, texture
  * updates, G-buffer words, keyed caster rows). Each call runs on the ASan build, then on the shipped kernel,
  * the scratch (the scatter's inverse) filled with a byte of its own each time: the same return, counts and outputs.
  * Groups: gpuPackKeyed.test.js's keyed pack (painter order, capacity under count, no list, no type column, indices
- * copied, a short list; texture updates on and off; the pose and the by-row form), gpuPackKeyedGbuf's
+ * copied, a short list; texture updates on and off; by queue row, the one form since E-201), gpuPackKeyedGbuf's
  * G-buffer words (every column variant, bands, ids past the wrap), pack_casters_keyed and the keyed caster scan
  * (gpuPackKeyed's cases, plus outputs exactly as long as the casters, caps of 0 and 1), the other forms (gpuPackWasm,
  * Scatter's cases: the gather and the scatter, the slow path), edge cases (one-row queues, keys at keyBase, every key missing, keyBase 0, entity ids at the
@@ -25,7 +25,7 @@
  * DX-GPUANIM phase 6: the by-row keyed packs (pack_sprites_keyed_rows and its G-buffer forms) with `pieces` and the queue's
  * pieces column (roots of 0 to 255 layers, the instances' streams in blocks of exactly what the expansion writes, capacities
  * under, at and over the instances so the drop path runs), and opaque_keyed_rows / opaque_keyed_slots over u32 row words
- * (row | layer << 24), an index list and no list.
+ * (row | layer << 24).
  * DX-GPUANIM phase 6: pack_piece_casters after the full caster pack (pieceCasters.test.js's rows): characters of 1 to 20
  * pieces among random rows, some running to the queue's last row, GPU roots and characters that cast nothing among them,
  * the list in the memory or copied into the scratch, the sun rows a block of exactly the capacity, capacities that cut
@@ -42,14 +42,12 @@ const FNS = {
   casters: 'pack_casters',
   spritesScatter: 'pack_sprites_scatter',
   castersScatter: 'pack_casters_scatter',
-  spritesKeyed: 'pack_sprites_keyed',
   spritesKeyedRows: 'pack_sprites_keyed_rows',
-  // E-387: the keyed pack's forms with the G-buffer words, exports of their own (gbufGroup's and edgeGroup's calls).
-  spritesKeyedGbuf: 'pack_sprites_keyed_gbuf',
+  // E-387: the keyed pack's form with the G-buffer words, an export of its own (gbufGroup's and edgeGroup's calls).
   spritesKeyedRowsGbuf: 'pack_sprites_keyed_rows_gbuf',
   // E-455 step 3: the by-row keyed pack with each slot's G-buffer word in its statics update.
   spritesKeyedRowsGbufStatics: 'pack_sprites_keyed_rows_gbuf_statics',
-  // E-479, E-569, DX-GPUANIM phase 6: the opaque pass's rows of a by-row keyed frame (u32 row words) and of a draw-slot frame.
+  // E-479, E-569, DX-GPUANIM phase 6: the opaque pass's rows of a keyed frame (u32 row words), with their keys or the slots alone.
   opaqueKeyedRows: 'opaque_keyed_rows',
   opaqueKeyedSlots: 'opaque_keyed_slots',
   castersKeyed: 'pack_casters_keyed',
@@ -274,7 +272,7 @@ const markWords = (session, rows) => session.alloc(Uint32Array, (rows + 31) >>> 
 
 // --- gpuPackKeyed.test.js: the keyed pack ----------------------------------------------------------------------------
 
-function keyedCase(S, seed, variant, { tex, byRow }) {
+function keyedCase(S, seed, variant, { tex }) {
   return async (ctx) => {
     const { session } = ctx;
     const N = 5000;
@@ -287,14 +285,14 @@ function keyedCase(S, seed, variant, { tex, byRow }) {
     const { opts, cap } = variant(q, order, N);
     const n = nOf(opts, N, cap);
     const G = S.gql;
-    const first = session.alloc(Float32Array, n * (byRow ? 1 : G.GPU_POSE_FLOATS), byRow ? 'rows' : 'pose');
+    const rowsOut = session.alloc(Uint32Array, n, 'rows');
     const slots = session.alloc(Float32Array, n * G.GPU_INDEXED_SLOT_FLOATS, 'slots');
     const updates = session.alloc(Uint32Array, n * S.client.GPU_KEYED_ROW_WORDS, 'updates');
     const texUpdates = tex ? session.alloc(Uint32Array, n * S.client.GPU_KEYED_TEX_WORDS, 'texture updates') : null;
     // E-492: the held words, keyBase and a slot a row (each call starts from the fill dual writes: no row's words).
     const held = heldWords(session, S, ENTITIES + n);
     const marks = markWords(session, N);
-    const outs = [[byRow ? 'rows' : 'pose', first], ['slots', slots], ['updates', updates], ['held words', held]];
+    const outs = [['rows', rowsOut], ['slots', slots], ['updates', updates], ['held words', held]];
     if (texUpdates) outs.push(['texture updates', texUpdates]);
     const m2 = dual(session, P, outs, () => {
       const keyed = {
@@ -303,8 +301,7 @@ function keyedCase(S, seed, variant, { tex, byRow }) {
         heldByte: held.byteOffset, heldKeys: ENTITIES + n, marksByte: marks.byteOffset, markRows: N,
       };
       const c = G.makePackContext(q, opts, cap, {});
-      const pack = byRow ? S.client.packKeyedRowsByRowWasm : S.client.packKeyedRowsWasm;
-      const got = pack(P.b, q, c, first, slots, keyed, cap);
+      const got = S.client.packKeyedRowsByRowWasm(P.b, q, c, rowsOut, slots, keyed, cap);
       return [got, c.particleCount, keyed.updates, keyed.texUpdates];
     });
     return { calls: P.counter.n, rows: n, mismatch: firstMismatch([m2]) };
@@ -325,13 +322,7 @@ function keyedGroup(S, quick) {
   for (const seed of quick ? [177] : [177, 178]) {
     for (const [label, v] of variants) {
       for (const tex of [false, true]) {
-        for (const byRow of [false, true]) {
-          if (quick && tex !== byRow) continue;
-          cases.push({
-            label: `seed ${seed}, ${label}${tex ? ', texture updates' : ''}${byRow ? ', by row' : ''}`,
-            run: keyedCase(S, seed, v, { tex, byRow }),
-          });
-        }
+        cases.push({ label: `seed ${seed}, ${label}${tex ? ', texture updates' : ''}`, run: keyedCase(S, seed, v, { tex }) });
       }
     }
   }
@@ -340,7 +331,7 @@ function keyedGroup(S, quick) {
 
 // --- gpuPackKeyedGbuf.test.js: the G-buffer words ----------------------------------------------------------------------
 
-function gbufCase(S, seed, byRow, variant) {
+function gbufCase(S, seed, variant) {
   return async (ctx) => {
     const { session } = ctx;
     const N = 4000;
@@ -379,7 +370,7 @@ function gbufCase(S, seed, byRow, variant) {
     const cap = v.cap ?? N;
     const n = nOf(v.opts, N, cap);
     const G = S.gql;
-    const first = session.alloc(Float32Array, n * (byRow ? 1 : G.GPU_POSE_FLOATS), byRow ? 'rows' : 'pose');
+    const rowsOut = session.alloc(Uint32Array, n, 'rows');
     const slots = session.alloc(Float32Array, n, 'slots');
     const updates = session.alloc(Uint32Array, n * S.client.GPU_KEYED_ROW_WORDS, 'updates');
     const texUpdates = v.texUpdates ? session.alloc(Uint32Array, n * S.client.GPU_KEYED_TEX_WORDS, 'texture updates') : null;
@@ -387,8 +378,7 @@ function gbufCase(S, seed, byRow, variant) {
     // E-492: the held words, as keyedCase's.
     const held = heldWords(session, S, KEY_BASE + n);
     const marks = markWords(session, N);
-    const outs = [[byRow ? 'rows' : 'pose', first], ['slots', slots], ['updates', updates], ['G-buffer words', gbufOut],
-      ['held words', held]];
+    const outs = [['rows', rowsOut], ['slots', slots], ['updates', updates], ['G-buffer words', gbufOut], ['held words', held]];
     if (texUpdates) outs.push(['texture updates', texUpdates]);
     let mismatch = dual(session, P, outs, () => {
       const keyed = {
@@ -398,12 +388,11 @@ function gbufCase(S, seed, byRow, variant) {
         gbufOut, gbufFlags: flags, gbufSelf: v.self, gbufZ: v.z,
       };
       const c = G.makePackContext(q, v.opts, cap, {});
-      const pack = byRow ? S.client.packKeyedRowsByRowWasm : S.client.packKeyedRowsWasm;
-      const got = pack(P.b, q, c, first, slots, keyed, cap);
+      const got = S.client.packKeyedRowsByRowWasm(P.b, q, c, rowsOut, slots, keyed, cap);
       return [got, c.particleCount, keyed.updates, keyed.texUpdates, keyed.gbufWritten];
     });
     // E-387: the words' own export ran (a pack that declined the words would run the plain one).
-    if (!mismatch) mismatch = ranExports(P, [byRow ? 'spritesKeyedRowsGbuf' : 'spritesKeyedGbuf'], ['spritesKeyed', 'spritesKeyedRows']);
+    if (!mismatch) mismatch = ranExports(P, ['spritesKeyedRowsGbuf'], ['spritesKeyedRows']);
     return { calls: P.counter.n, rows: n, mismatch };
   };
 }
@@ -431,12 +420,7 @@ function gbufGroup(S, quick) {
   ];
   const cases = [];
   for (const seed of quick ? [387] : [387, 388]) {
-    for (const byRow of [false, true]) {
-      for (const [label, v] of variants) {
-        if (quick && byRow && label !== 'painter order, bands') continue;
-        cases.push({ label: `seed ${seed}, ${byRow ? 'by row' : 'pose'}, ${label}`, run: gbufCase(S, seed, byRow, v) });
-      }
-    }
+    for (const [label, v] of variants) cases.push({ label: `seed ${seed}, ${label}`, run: gbufCase(S, seed, v) });
   }
   return { label: 'gpuPackKeyedGbuf: the G-buffer words', cases };
 }
@@ -624,7 +608,7 @@ function edgeGroup(S) {
   const W = S.gql.GPU_SPACE_WORLD;
   const add = (label, run) => cases.push({ label, run });
   /** A keyed pack on a queue of `rows` with `keyOf(i)` for keys, entity columns of `entities`. */
-  const keyedEdge = (label, { rows, cap, keyBase, keyOf, entities = 64, selfN = entities, zN = entities, listed = true, byRow = false }) => add(label, async (ctx) => {
+  const keyedEdge = (label, { rows, cap, keyBase, keyOf, entities = 64, selfN = entities, zN = entities, listed = true }) => add(label, async (ctx) => {
     const { session } = ctx;
     const r = rng(rows * 31 + cap);
     const q = queueColumns(session, S, rows);
@@ -641,7 +625,7 @@ function edgeGroup(S) {
     const opts = listed ? { space: W, indices: order, indexCount: rows, type: q.type } : { space: W, type: q.type };
     const n = nOf(opts, rows, cap);
     const G = S.gql;
-    const first = session.alloc(Float32Array, n * (byRow ? 1 : G.GPU_POSE_FLOATS), byRow ? 'rows' : 'pose');
+    const rowsOut = session.alloc(Uint32Array, n, 'rows');
     const slots = session.alloc(Float32Array, n, 'slots');
     const updates = session.alloc(Uint32Array, n * S.client.GPU_KEYED_ROW_WORDS, 'updates');
     const texUpdates = session.alloc(Uint32Array, n * S.client.GPU_KEYED_TEX_WORDS, 'texture updates');
@@ -650,7 +634,7 @@ function edgeGroup(S) {
     // them it declined every case here and called no kernel.
     const held = heldWords(session, S, keyBase + n);
     const marks = markWords(session, rows);
-    const outs = [['pose', first], ['slots', slots], ['updates', updates], ['texture updates', texUpdates], ['G-buffer words', gbufOut],
+    const outs = [['rows', rowsOut], ['slots', slots], ['updates', updates], ['texture updates', texUpdates], ['G-buffer words', gbufOut],
       ['held words', held]];
     let mismatch = dual(session, P, outs, () => {
       const keyed = {
@@ -659,17 +643,17 @@ function edgeGroup(S) {
         heldByte: held.byteOffset, heldKeys: keyBase + n, marksByte: marks.byteOffset, markRows: rows,
       };
       const c = G.makePackContext(q, opts, cap, {});
-      const pack = byRow ? S.client.packKeyedRowsByRowWasm : S.client.packKeyedRowsWasm;
-      return [pack(P.b, q, c, first, slots, keyed, cap), c.particleCount, keyed.updates, keyed.texUpdates, keyed.gbufWritten];
+      return [S.client.packKeyedRowsByRowWasm(P.b, q, c, rowsOut, slots, keyed, cap), c.particleCount, keyed.updates, keyed.texUpdates,
+        keyed.gbufWritten];
     });
-    if (!mismatch) mismatch = ranExports(P, [byRow ? 'spritesKeyedRowsGbuf' : 'spritesKeyedGbuf'], ['spritesKeyed', 'spritesKeyedRows']);
+    if (!mismatch) mismatch = ranExports(P, ['spritesKeyedRowsGbuf'], ['spritesKeyedRows']);
     return { calls: P.counter.n, rows: n, mismatch };
   });
   const KC = 0x80000000;
   const KT = 0x40000000;
   keyedEdge('one row, capacity 1', { rows: 1, cap: 1, keyBase: 64, keyOf: () => 5 | KC });
   keyedEdge('one row, capacity 0', { rows: 1, cap: 0, keyBase: 64, keyOf: () => 5 });
-  keyedEdge('one row, by row, no list', { rows: 1, cap: 1, keyBase: 64, keyOf: () => 63 | KC | KT, listed: false, byRow: true });
+  keyedEdge('one row, no list', { rows: 1, cap: 1, keyBase: 64, keyOf: () => 63 | KC | KT, listed: false });
   keyedEdge('every key missing', { rows: 300, cap: 300, keyBase: 64, keyOf: () => KEY_NONE });
   keyedEdge('every key at keyBase', { rows: 300, cap: 300, keyBase: 64, keyOf: () => 64 });
   keyedEdge('every key at keyBase - 1, changed and texture-only', { rows: 300, cap: 300, keyBase: 64, keyOf: (i) => 63 | KC | (i & 1 ? KT : 0) });
@@ -1584,7 +1568,7 @@ function piecesCase(S, seed, o) {
         keyed.gbufChanged];
     });
     const want = { plain: 'spritesKeyedRows', gbuf: 'spritesKeyedRowsGbuf', bands: 'spritesKeyedRowsGbuf', statics: 'spritesKeyedRowsGbufStatics' }[o.form];
-    const others = ['spritesKeyedRows', 'spritesKeyedRowsGbuf', 'spritesKeyedRowsGbufStatics', 'spritesKeyed', 'spritesKeyedGbuf'].filter((f) => f !== want);
+    const others = ['spritesKeyedRows', 'spritesKeyedRowsGbuf', 'spritesKeyedRowsGbufStatics'].filter((f) => f !== want);
     if (!mismatch) mismatch = ranExports(P, [want], others);
     if (!mismatch && last.got !== m) mismatch = `the pack wrote ${last.got} instances, the expansion's ${m}`;
     if (!mismatch && last.dropped !== sim.dropped) mismatch = `piecesDropped ${last.dropped}, the expansion's ${sim.dropped}`;
@@ -1647,8 +1631,8 @@ const OPAQUE_MASK = 3;
  * opaque_keyed_rows and opaque_keyed_slots over `slots` instances of a queue of fewer rows (several instances a row, a
  * layer above bit 24 on most): each form at counts of 1 to all the slots, its inputs and outputs in blocks of exactly the
  * count (the row words, the slot keys, the rows written: 3 floats an opaque instance, the slots 1), with the cover asked
- * for on alternate counts. Forms: the by-row rows kernel, the slot kernel with row words, with an index list (the old form,
- * no layer bits) and with neither (slot k is row k, the queue's rows).
+ * for on alternate counts. Forms: the rows kernel (each row's word, key and slot) and the slot kernel (the slots alone), both
+ * from the same row words.
  */
 function opaqueCase(S, seed, o) {
   return async (ctx) => {
@@ -1677,13 +1661,11 @@ function opaqueCase(S, seed, o) {
     for (let t = 0; t < areas; t++) area[t] = r() * 100;
     const words = new Uint32Array(SLOTS);
     const keys = new Float32Array(SLOTS);
-    const list = new Uint32Array(SLOTS);
     for (let k = 0; k < SLOTS; k++) {
       const row = (r() * Q) | 0;
       const layer = r() < 0.4 ? 0 : (r() * 256) | 0;
       words[k] = (row | (layer << 24)) >>> 0;
       keys[k] = r() * 50000;
-      list[k] = (r() * Q) | 0;
     }
     const P = await bindPack(session, S, { rows: Q });
     const tables = session.alloc(Float32Array, areas + ((frames + 3) >> 2), 'opaque tables');
@@ -1694,11 +1676,10 @@ function opaqueCase(S, seed, o) {
       return v;
     };
     let rows = 0;
-    const forms = o.forms ?? ['rows', 'slotsRows', 'slotsList', 'slotsDense'];
+    const forms = o.forms ?? ['rows', 'slots'];
     for (const form of forms) {
       let j = 0;
       for (const n of counts(ctx.quick)) {
-        if (form === 'slotsDense' && n > Q) continue;
         const cover = (j++ & 1) === 0 ? new Float64Array(1) : null;
         const outs = cover ? [['cover', cover]] : [];
         let call;
@@ -1708,20 +1689,11 @@ function opaqueCase(S, seed, o) {
           const out = session.alloc(Float32Array, n * 3, 'opaque rows');
           outs.push(['opaque rows', out]);
           call = () => [C.opaqueKeyedRowsWasm(P.b, q, w, s, n, texels, area, OPAQUE_MASK, tables, out, cover)];
-        } else if (form === 'slotsRows') {
+        } else {
           const w = inMemory(Uint32Array, words, n, 'row words');
           const out = session.alloc(Float32Array, n, 'opaque slots');
           outs.push(['opaque slots', out]);
-          call = () => [C.opaqueKeyedSlotsWasm(P.b, q, 0, n, texels, area, OPAQUE_MASK, tables, out, cover, w)];
-        } else if (form === 'slotsList') {
-          const l = inMemory(Uint32Array, list, n, 'index list');
-          const out = session.alloc(Float32Array, n, 'opaque slots');
-          outs.push(['opaque slots', out]);
-          call = () => [C.opaqueKeyedSlotsWasm(P.b, q, l.byteOffset, n, texels, area, OPAQUE_MASK, tables, out, cover)];
-        } else {
-          const out = session.alloc(Float32Array, n, 'opaque slots');
-          outs.push(['opaque slots', out]);
-          call = () => [C.opaqueKeyedSlotsWasm(P.b, q, 0, n, texels, area, OPAQUE_MASK, tables, out, cover)];
+          call = () => [C.opaqueKeyedSlotsWasm(P.b, q, w, n, texels, area, OPAQUE_MASK, tables, out, cover)];
         }
         const mismatch = dual(session, P, outs, call);
         if (mismatch) return { calls: P.counter.n, rows, mismatch: `${form}, ${n} slots: ${mismatch}` };
@@ -1741,12 +1713,12 @@ function opaqueGroup(S, quick) {
   add('every instance opaque (whole blocks)', { kind: 'opaque' });
   add('nothing opaque', { kind: 'none' });
   add('more instances than rows, a short area table', { kind: 'mixed', queueRows: 64, slots: 600, areas: 5 });
-  add('a one-row queue, instances all of it', { kind: 'opaque', queueRows: 1, slots: 300, frames: 1, areas: 1, forms: ['rows', 'slotsRows', 'slotsList'] });
+  add('a one-row queue, instances all of it', { kind: 'opaque', queueRows: 1, slots: 300, frames: 1, areas: 1 });
   if (!quick) {
     add('mixed, again', { kind: 'mixed', queueRows: 2000, slots: 2000, frames: 100, areas: 100 });
-    add('the by-row words alone, a frame table of 3 frames', { kind: 'mixed', frames: 3, areas: 2, forms: ['rows', 'slotsRows'] });
+    add('a frame table of 3 frames', { kind: 'mixed', frames: 3, areas: 2 });
   }
-  return { label: 'DX-GPUANIM phase 6: opaque_keyed_rows and opaque_keyed_slots (u32 row words, index list, no list)', cases };
+  return { label: 'DX-GPUANIM phase 6: opaque_keyed_rows and opaque_keyed_slots (u32 row words)', cases };
 }
 
 // --- DX-GPUANIM phase 6: pack_piece_casters ------------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 // The opaque pass's rows of a by-row keyed frame as Pixi built them in JavaScript until E-479 (gpuPack.c
-// opaque_keyed_rows), and E-569's rows of a keyed frame drawn by its pose stream (opaque_keyed_slots): the kernels write
-// the same rows and the same cover.
+// opaque_keyed_rows), and E-569's rows of a keyed frame on WebGPU (opaque_keyed_slots): the kernels write the same rows
+// and the same cover.
 import { OPAQUE_FRAME_MASK, OPAQUE_KEYED_ROW_FLOATS } from '../../src/render/opaquePass.js';
 
 /**
@@ -47,10 +47,10 @@ export function buildOpaqueKeyedRows(rows, slots, n, alpha, texture, scaleX, sca
 }
 
 /**
- * E-569: the opaque rows of a keyed frame drawn by its pose stream (gpuPack.c opaque_keyed_slots), `n` draw slots: draw
- * slot k's queue row indices[k] (u32, as the keyed pack reads it), or k with `indices` null; the slots buildOpaqueKeyedRows
- * takes, nearest first, each slot as a float into `out`. Returns how many, and their cover in cover[0], as there.
- * @param {Uint32Array|null} indices
+ * E-569: the opaque rows of a keyed frame on WebGPU (gpuPack.c opaque_keyed_slots), `n` draw slots: draw slot k's row word
+ * rows[k] (row | layer << 24, a u32, as buildOpaqueKeyedRows takes it); the slots buildOpaqueKeyedRows takes, nearest
+ * first, each slot as a float into `out`. Returns how many, and their cover in cover[0], as there.
+ * @param {Uint32Array} rows
  * @param {number} n
  * @param {Float32Array} alpha
  * @param {Uint16Array} texture
@@ -62,13 +62,13 @@ export function buildOpaqueKeyedRows(rows, slots, n, alpha, texture, scaleX, sca
  * @param {Float64Array} cover
  * @returns {number}
  */
-export function buildOpaqueKeyedSlots(indices, n, alpha, texture, scaleX, scaleY, texels, area, out, cover) {
+export function buildOpaqueKeyedSlots(rows, n, alpha, texture, scaleX, scaleY, texels, area, out, cover) {
   const frames = texels.length;
   const areas = area.length;
   let sum = 0;
   let m = 0;
   for (let k = n - 1; k >= 0; k--) {
-    const i = indices !== null ? indices[k] : k;
+    const i = rows[k] & 0xffffff;
     if (!(alpha[i] * 255 + 0.5 >= 255)) continue;
     const tex = texture[i];
     if (tex >= frames || (texels[tex] & OPAQUE_FRAME_MASK) !== 0) continue;

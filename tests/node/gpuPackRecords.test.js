@@ -13,11 +13,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  GPU_INDEXED_SLOT_FLOATS, GPU_KEYED_CASTER_FLOATS, GPU_POSE_FLOATS, PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, makePackContext,
+  GPU_INDEXED_SLOT_FLOATS, GPU_KEYED_CASTER_FLOATS, PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP, makePackContext,
 } from '../../src/render/gpuQueueLayout.js';
 import {
   GPU_KEYED_CHANGED, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_ROW_WORDS,
-  GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedMarksBytes, packKeyedCastersScanWasm, packKeyedRowsWasm,
+  GPU_KEYED_TEX_ONLY, GPU_KEYED_TEX_WORDS, bindGpuPack, keyedMarksBytes, packKeyedCastersScanWasm, packKeyedRowsByRowWasm,
   resetKeyedHeld,
 } from '../../src/render/gpuPackClient.js';
 import { ANIM_LOOP, ANIM_RECORD } from '../../src/render/animRecord.js';
@@ -64,7 +64,7 @@ async function setup() {
       q.animStart[i] = (12345 + i) | (i % 4 === 0 ? ANIM_LOOP : 0);
     }
   }
-  const pose = alloc(Float32Array, N * GPU_POSE_FLOATS);
+  const rows = alloc(Uint32Array, N);
   const slots = alloc(Float32Array, N * GPU_INDEXED_SLOT_FLOATS);
   const updates = alloc(Uint32Array, N * GPU_KEYED_ROW_WORDS);
   const texUpdates = alloc(Uint32Array, N * GPU_KEYED_TEX_WORDS);
@@ -86,7 +86,7 @@ async function setup() {
     recordKeys: KEY_BASE,
   };
   resetKeyedHeld(b.buffer, keyed);
-  const pack = () => packKeyedRowsWasm(b, q, makePackContext(q, {}, N, {}), pose, slots, keyed, N);
+  const pack = () => packKeyedRowsByRowWasm(b, q, makePackContext(q, {}, N, {}), rows, slots, keyed, N);
   return { b, q, keyed, updates, texUpdates, held, heldTex, casters, pack };
 }
 

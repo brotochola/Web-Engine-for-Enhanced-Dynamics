@@ -162,14 +162,11 @@ export async function bindGpuPack(memory, layout) {
   const k = await loadWasmKernel('gpuPack', engineWasmUrl, memory, [
     'pack_sprites', 'pack_casters', 'pack_sprites_scatter', 'pack_casters_scatter',
     'pack_sprites_general', 'pack_casters_general',
-    'pack_sprites_keyed', 'pack_casters_keyed', 'pack_casters_keyed_scan',
-    'pack_casters_keyed_scan_xy',
-    'pack_sprites_keyed_rows', 'pack_sprites_keyed_gbuf', 'pack_sprites_keyed_rows_gbuf', 'lamp_frames',
+    'pack_casters_keyed', 'pack_casters_keyed_scan', 'pack_casters_keyed_scan_xy',
+    'pack_sprites_keyed_rows', 'pack_sprites_keyed_rows_gbuf', 'lamp_frames',
     'pack_casters_framed', 'pack_casters_scatter_framed',
-    'pack_sprites_keyed_gbuf_statics',
     'pack_sprites_keyed_rows_gbuf_statics', 'opaque_keyed_rows', 'opaque_keyed_slots', 'pack_piece_casters',
-    'keyed_pose_diff', 'keyed_held_merge', 'keyed_pose_take', 'pack_sprites_keyed_all', 'pack_sprites_keyed_gbuf_all',
-    'pack_sprites_keyed_gbuf_statics_all', 'pack_sprites_keyed_rows_all', 'pack_sprites_keyed_rows_gbuf_all',
+    'keyed_pose_diff', 'keyed_held_merge', 'keyed_pose_take', 'pack_sprites_keyed_rows_all', 'pack_sprites_keyed_rows_gbuf_all',
     'pack_sprites_keyed_rows_gbuf_statics_all',
   ]);
   return {
@@ -181,27 +178,21 @@ export async function bindGpuPack(memory, layout) {
     // E-394: the caster rows with their sun frames and entities from the sun frames' region (exports of their own).
     castersFramed: k.pack_casters_framed,
     castersScatterFramed: k.pack_casters_scatter_framed,
-    // E-177: the pose and the statics' key in draw order, the statics that changed as updates of a table by key.
-    spritesKeyed: k.pack_sprites_keyed,
-    // E-201: the same with each drawn instance's queue row instead of its pose (the shader fetches the pose by row).
+    // E-177, E-201: each drawn instance's queue row (the shader fetches the pose by row) and its statics' key in draw
+    // order, the statics that changed as updates of a table by key.
     spritesKeyedRows: k.pack_sprites_keyed_rows,
-    // E-387: the two with the instances' G-buffer words too (exports of their own: the plain ones keep their code).
-    spritesKeyedGbuf: k.pack_sprites_keyed_gbuf,
+    // E-387: the same with the instances' G-buffer words too (an export of its own: the plain one keeps its code).
     spritesKeyedRowsGbuf: k.pack_sprites_keyed_rows_gbuf,
-    // E-455 step 3: the two with each slot's word in its statics updates and none a drawn instance (no bands).
-    spritesKeyedGbufStatics: k.pack_sprites_keyed_gbuf_statics,
+    // E-455 step 3: the same with each slot's word in its statics updates and none a drawn instance (no bands).
     spritesKeyedRowsGbufStatics: k.pack_sprites_keyed_rows_gbuf_statics,
-    // DX-ONEPATH step 1(c): the six as pre-render runs them, every marked row listed with no held words (exports of their
-    // own: Pixi's keep their code).
-    spritesKeyedAll: k.pack_sprites_keyed_all,
-    spritesKeyedGbufAll: k.pack_sprites_keyed_gbuf_all,
-    spritesKeyedGbufStaticsAll: k.pack_sprites_keyed_gbuf_statics_all,
+    // DX-ONEPATH step 1(c): the three as pre-render runs them, every marked row listed with no held words (exports of
+    // their own: Pixi's keep their code).
     spritesKeyedRowsAll: k.pack_sprites_keyed_rows_all,
     spritesKeyedRowsGbufAll: k.pack_sprites_keyed_rows_gbuf_all,
     spritesKeyedRowsGbufStaticsAll: k.pack_sprites_keyed_rows_gbuf_statics_all,
     // E-479: the opaque pass's rows of a by-row keyed frame.
     opaqueKeyedRows: k.opaque_keyed_rows,
-    // E-569: the same of a keyed frame drawn by its pose stream (WebGPU), a draw slot a row.
+    // E-569: the same as WebGPU draws them, a draw slot a row.
     opaqueKeyedSlots: k.opaque_keyed_slots,
     // DX-ONEPATH: a by-row keyed frame's poses against what the GPU holds, the quads that changed listed; and the held
     // words' texture words put back over a range, for a dense rewrite of the statics.
@@ -307,15 +298,14 @@ export function opaqueKeyedRowsWasm(b, q, rows, slots, n, texels, area, mask, ta
 }
 
 /**
- * E-569: the opaque pass's rows of a keyed frame of `n` draw slots just packed by its pose stream (packKeyedRowsWasm, as
- * WebGPU draws them): the slots opaqueKeyedRowsWasm takes, nearest first, each slot as a float into `out` (the vertex
- * shader reads its key and pose from the batch's streams), and with `cover` their cover in cover[0]. Draw slot k's queue
- * row is the pack's: at `indexByte` the index list it read (keyed.indexByte), or k with 0. `tables` as there. -1, nothing
- * written, when a view is outside the memory or a table does not fit. DX-GPUANIM phase 6: `rows` (null: none), a by-row
- * frame's row words (packKeyedRowsByRowWasm's, its slots its instances), which name each slot's queue row instead.
+ * E-569: the opaque pass's rows of a keyed frame of `n` draw slots just packed (packKeyedRowsByRowWasm, as WebGPU draws
+ * them): the slots opaqueKeyedRowsWasm takes, nearest first, each slot as a float into `out` (the vertex shader reads its
+ * row word and key from the batch's streams, the pose at that row), and with `cover` their cover in cover[0]. `rows`, the
+ * frame's row words (DX-GPUANIM phase 6: its slots its instances), name each slot's queue row. `tables` as there. -1,
+ * nothing written, when a view is outside the memory or a table does not fit.
  * @param {object} b bindGpuPack's
  * @param {object} q the queue
- * @param {number} indexByte
+ * @param {Float32Array} rows
  * @param {number} n
  * @param {Uint8Array} texels
  * @param {Float32Array} area
@@ -323,21 +313,19 @@ export function opaqueKeyedRowsWasm(b, q, rows, slots, n, texels, area, mask, ta
  * @param {Float32Array} tables
  * @param {Float32Array} out
  * @param {Float64Array|null} cover null: not worked out
- * @param {Float32Array|null} [rows]
  * @returns {number} the rows written, or -1
  */
-export function opaqueKeyedSlotsWasm(b, q, indexByte, n, texels, area, mask, tables, out, cover, rows = null) {
+export function opaqueKeyedSlotsWasm(b, q, rows, n, texels, area, mask, tables, out, cover) {
   if (!b.opaqueKeyedSlots || out.buffer !== b.buffer || tables.buffer !== b.buffer) return -1;
   const areas = area.length;
   const frames = texels.length;
   if (out.length < n || (areas + ((frames + 3) >> 2)) > tables.length) return -1;
-  if (indexByte < 0 || (indexByte > 0 && indexByte + n * 4 > b.buffer.byteLength)) return -1;
-  if (rows !== null && (rows.buffer !== b.buffer || rows.length < n)) return -1;
+  if (rows.buffer !== b.buffer || rows.length < n) return -1;
   const table = tableFor(b, q);
   if (table < 0) return -1;
   const texelsByte = opaqueTables(b, tables, area, texels);
-  const m = b.opaqueKeyedSlots(table, indexByte, n, texelsByte, frames, tables.byteOffset, areas, mask, out.byteOffset,
-    cover !== null ? b.paramsByte : 0, rows !== null ? rows.byteOffset : 0);
+  const m = b.opaqueKeyedSlots(table, rows.byteOffset, n, texelsByte, frames, tables.byteOffset, areas, mask, out.byteOffset,
+    cover !== null ? b.paramsByte : 0);
   if (cover !== null) cover[0] = b.params[0];
   return m;
 }
@@ -607,9 +595,10 @@ function keyedGbufByte(b, keyed, n) {
 }
 
 /**
- * E-177: a split frame whose statics stay with their key, through the kernel. Each drawn row's pose (GPU_POSE_FLOATS)
- * and slot (GPU_INDEXED_SLOT_FLOATS: its key's row of the statics texture, as a float; E-186: no depth) at its draw
- * slot. A sprite row's key is its entity, with GPU_KEYED_CHANGED set when the emit found
+ * E-177: a split frame whose statics stay with their key, through the kernel. E-201: each drawn instance's queue row at
+ * `rows` (the keyed program fetches the pose from the queue's own pose columns by that row; DX-GPUANIM phase 6: a u32,
+ * row | layer << 24) and its slot (GPU_INDEXED_SLOT_FLOATS: its key's row of the statics texture, as a float; E-186: no
+ * depth) at its draw slot. A sprite row's key is its entity, with GPU_KEYED_CHANGED set when the emit found
  * its statics changed since the emit before; a row without one, or with one at or past `keyed.keyBase`, takes keyBase
  * plus its slot. The changed rows and the rows without a key list their statics as updates at `keyed.updatesByte` (room
  * for capacity updates of GPU_KEYED_ROW_WORDS: the statics, then the key at GPU_KEYED_KEY_WORD); the update count goes
@@ -634,57 +623,37 @@ function keyedGbufByte(b, keyed, n) {
  * `keyed.markRows` rows (keyedMarksBytes): scratch, in which the pack marks the rows whose statics it reads, to read them
  * in the queue's order. So the updates list the rows without a key first (in draw order), then the marked rows by queue
  * row, a row listed twice once.
- * @returns {number} the rows written, or -1 when this call is not one the kernel packs
- */
-export function packKeyedRowsWasm(b, q, ctx, pose, slots, keyed, capacity) {
-  if (!b || !b.spritesKeyed) return -1;
-  return keyedPack(b, q, ctx, pose, slots, keyed, capacity, b.spritesKeyed, b.spritesKeyedGbuf, b.spritesKeyedGbufStatics, false);
-}
-
-/**
- * E-201: packKeyedRowsWasm with each drawn instance's queue row at `rows` instead of its pose: the keyed program fetches
- * the pose from the queue's own pose columns by that row. The rest as packKeyedRowsWasm (E-387: the G-buffer words too).
- * DX-GPUANIM phase 6: each instance's word is a u32 (`rows`' bits), row | layer << 24. With `keyed.pieces` (the queue's
- * pieces column written this frame: pre-render's emit expanded no piece root), a row whose pieces byte is L > 0 is L
- * instances, layers 0 to L - 1, each with the row's key; `capacity` bounds the instances, and `keyed.piecesDropped` says
- * whether a root's did not fit (that root is not drawn).
+ * DX-GPUANIM phase 6: with `keyed.pieces` (the queue's pieces column written this frame: pre-render's emit expanded no
+ * piece root), a row whose pieces byte is L > 0 is L instances, layers 0 to L - 1, each with the row's key; `capacity`
+ * bounds the instances, and `keyed.piecesDropped` says whether a root's did not fit (that root is not drawn).
  * @returns {number} the instances written, or -1 when this call is not one the kernel packs
  */
 export function packKeyedRowsByRowWasm(b, q, ctx, rows, slots, keyed, capacity) {
   if (!b || !b.spritesKeyedRows) return -1;
-  return keyedPack(b, q, ctx, rows, slots, keyed, capacity, b.spritesKeyedRows, b.spritesKeyedRowsGbuf, b.spritesKeyedRowsGbufStatics,
-    true);
+  return keyedPack(b, q, ctx, rows, slots, keyed, capacity, b.spritesKeyedRows, b.spritesKeyedRowsGbuf, b.spritesKeyedRowsGbufStatics);
 }
 
 /**
- * DX-ONEPATH step 1(c): packKeyedRowsWasm as pre-render runs it (preRender.packGpuSprites 'preRender'): no held words, no
- * results' words (`keyed.heldByte`, `heldTexByte`, `extraByte` and `recordLimit` unread), every row marked (the
- * emit marks the changes since the frame Pixi last drew keyed) and every row without a key listed, its updates and texture
- * updates with room for `capacity` of each. `keyed.streamChanged` and `keyed.gbufChanged` say nothing here (true): the
- * destination is a queue buffer, which held another frame's. The rest as packKeyedRowsWasm.
- * @returns {number} the rows written, or -1 when this call is not one the kernel packs
+ * DX-ONEPATH step 1(c): packKeyedRowsByRowWasm as pre-render runs it (preRender.packGpuSprites 'preRender'): no held
+ * words, no results' words (`keyed.heldByte`, `heldTexByte`, `extraByte` and `recordLimit` unread), every row marked
+ * (the emit marks the changes since the frame Pixi last drew keyed) and every row without a key listed, its updates and
+ * texture updates with room for `capacity` of each. `keyed.streamChanged` and `keyed.gbufChanged` say nothing here
+ * (true): the destination is a queue buffer, which held another frame's. The rest as packKeyedRowsByRowWasm.
+ * @returns {number} the instances written, or -1 when this call is not one the kernel packs
  */
-export function packKeyedAllWasm(b, q, ctx, pose, slots, keyed, capacity) {
-  if (!b || !b.spritesKeyedAll) return -1;
-  return keyedPack(b, q, ctx, pose, slots, keyed, capacity, b.spritesKeyedAll, b.spritesKeyedGbufAll, b.spritesKeyedGbufStaticsAll,
-    false, true);
-}
-
-/** DX-ONEPATH step 1(c): packKeyedRowsByRowWasm as pre-render runs it (packKeyedAllWasm's terms). */
 export function packKeyedAllByRowWasm(b, q, ctx, rows, slots, keyed, capacity) {
   if (!b || !b.spritesKeyedRowsAll) return -1;
   return keyedPack(b, q, ctx, rows, slots, keyed, capacity, b.spritesKeyedRowsAll, b.spritesKeyedRowsGbufAll,
-    b.spritesKeyedRowsGbufStaticsAll, true, true);
+    b.spritesKeyedRowsGbufStaticsAll, true);
 }
 
 /**
- * The keyed packs' one body (N-303 CR-18): `at` is each drawn instance's pose (packKeyedRowsWasm) or its queue row
- * (packKeyedRowsByRowWasm), `pack` and `packGbuf` the kernel pair for it, without and with the G-buffer words, and
- * `packGbufStatics` the form with each slot's word in its statics updates alone (E-455 step 3); `byRow` whether they are
- * the by-row forms (they take `pieces` before the results' byte). `all` (DX-ONEPATH step 1(c)): the _all forms, which
- * take no held words and no results' words.
+ * The keyed packs' one body (N-303 CR-18): `at` is each drawn instance's queue row (packKeyedRowsByRowWasm), `pack`
+ * and `packGbuf` the kernel pair for it, without and with the G-buffer words, and
+ * `packGbufStatics` the form with each slot's word in its statics updates alone (E-455 step 3). `all` (DX-ONEPATH step
+ * 1(c)): the _all forms, which take no held words and no results' words.
  */
-function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGbufStatics, byRow, all = false) {
+function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGbufStatics, all = false) {
   if (!q || !at || !slots || !ctx || !keyed) return -1;
   if (ctx.useScreen || ctx.filterTypes) return -1;
   const key = q.key;
@@ -712,8 +681,6 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   const markRows = typeof queueRows === 'number' && queueRows >= 0 && queueRows < markCap ? queueRows | 0 : markCap;
   const indexByte = indexByteFor(b, ctx, count, capacity);
   if (indexByte < 0) return -1;
-  // E-569: the index list the pack read its rows by (0: none), which the opaque rows read them by after it.
-  keyed.indexByte = indexByte;
   const depthDenom = ctx.depthDenom || 1;
   const invDepthDenom = 1 / (depthDenom > 0 ? depthDenom : 1);
   // E-387: the slots' G-buffer words too where the caller hands their columns (the kernel packs min(count, capacity)).
@@ -722,7 +689,7 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
   // E-455 step 3: with keyed.gbufStatics and no bands, the words ride in the slots' statics (every gbuf form writes them
   // there), none a drawn instance: keyed.gbufInStatics says so.
   const inStatics = gbufByte > 0 && keyed.gbufStatics === true && !(keyed.gbufZ && keyed.gbufZ.length > 0) && !!packGbufStatics;
-  // DX-GPUANIM phase 6: the by-row kernels expand piece roots when told (the pose ones take no such argument).
+  // DX-GPUANIM phase 6: the kernels expand piece roots when told.
   const pieces = keyed.pieces === true ? 1 : 0;
   // DX-ONEPATH: where the pack says whether the instance stream changed and which keys it sent (0: it says nothing, and
   // the stream counts as changed, the keys as spanning every key).
@@ -730,19 +697,16 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
     ? keyed.extraByte : 0;
   // The records the pack may list (keyed.recordLimit; past them the frame's statics must go up densely).
   if (extraByte > 0) b.u32[(extraByte >> 2) + KEYED_EXTRA_LIMIT_WORD] = keyed.recordLimit >>> 0;
-  // The pose forms take no `pieces`: the results' byte goes where it would.
-  const tail0 = byRow ? pieces : extraByte;
-  const tail1 = byRow ? extraByte : 0;
   let out = all
-    ? keyedPackAll(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGbufStatics, byRow, table, key, indexByte, count,
+    ? keyedPackAll(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGbufStatics, table, key, indexByte, count,
       invDepthDenom, gbufByte, inStatics, texByte, marksByte, markRows, recordKeys, pieces)
     : gbufByte > 0
     ? (inStatics ? packGbufStatics : packGbuf)(table, key.byteOffset, indexByte, count, capacity | 0, invDepthDenom, at.byteOffset,
       slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows,
-      gbufByte, heldTexByte, recordKeys, tail0, tail1)
+      gbufByte, heldTexByte, recordKeys, pieces, extraByte)
     : pack(table, key.byteOffset, indexByte, count, capacity | 0, invDepthDenom, at.byteOffset,
       slots.byteOffset, keyed.keyBase >>> 0, keyed.updatesByte, b.particlesByte, texByte, heldByte, marksByte, markRows,
-      heldTexByte, recordKeys, tail0, tail1);
+      heldTexByte, recordKeys, pieces, extraByte);
   // Bit 31 (a negative i32 here): a piece root's instances did not fit.
   keyed.piecesDropped = out < 0;
   if (out < 0) out &= 0x7fffffff;
@@ -776,23 +740,16 @@ function keyedPack(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGb
 }
 
 /** DX-ONEPATH step 1(c): keyedPack's call of an _all form (their arguments: no held words, no results' words). */
-function keyedPackAll(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGbufStatics, byRow, table, key, indexByte, count,
+function keyedPackAll(b, q, ctx, at, slots, keyed, capacity, pack, packGbuf, packGbufStatics, table, key, indexByte, count,
   invDepthDenom, gbufByte, inStatics, texByte, marksByte, markRows, recordKeys, pieces) {
   const cap = capacity | 0;
   const keyBase = keyed.keyBase >>> 0;
   if (gbufByte > 0) {
-    const f = inStatics ? packGbufStatics : packGbuf;
-    return byRow
-      ? f(table, key.byteOffset, indexByte, count, cap, invDepthDenom, at.byteOffset, slots.byteOffset, keyBase, keyed.updatesByte,
-        b.particlesByte, texByte, marksByte, markRows, gbufByte, recordKeys, pieces)
-      : f(table, key.byteOffset, indexByte, count, cap, invDepthDenom, at.byteOffset, slots.byteOffset, keyBase, keyed.updatesByte,
-        b.particlesByte, texByte, marksByte, markRows, gbufByte, recordKeys);
+    return (inStatics ? packGbufStatics : packGbuf)(table, key.byteOffset, indexByte, count, cap, invDepthDenom, at.byteOffset,
+      slots.byteOffset, keyBase, keyed.updatesByte, b.particlesByte, texByte, marksByte, markRows, gbufByte, recordKeys, pieces);
   }
-  return byRow
-    ? pack(table, key.byteOffset, indexByte, count, cap, invDepthDenom, at.byteOffset, slots.byteOffset, keyBase, keyed.updatesByte,
-      b.particlesByte, texByte, marksByte, markRows, recordKeys, pieces)
-    : pack(table, key.byteOffset, indexByte, count, cap, invDepthDenom, at.byteOffset, slots.byteOffset, keyBase, keyed.updatesByte,
-      b.particlesByte, texByte, marksByte, markRows, recordKeys);
+  return pack(table, key.byteOffset, indexByte, count, cap, invDepthDenom, at.byteOffset, slots.byteOffset, keyBase, keyed.updatesByte,
+    b.particlesByte, texByte, marksByte, markRows, recordKeys, pieces);
 }
 
 /**

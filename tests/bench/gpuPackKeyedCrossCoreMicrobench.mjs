@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * E-193 step 0: Pixi's keyed pack (gpuPackKeyedMicrobench's frame, pack_sprites_keyed through gpuPack.wasm) with the
+ * E-193 step 0: Pixi's keyed pack (gpuPackKeyedMicrobench's frame, pack_sprites_keyed_rows through gpuPack.wasm) with the
  * queue's columns written just before each pack, as pre-render's emit writes them on another core in the scene. In the
  * worker the pack reads about 0.7 ms a frame at Predator's defaults where this kernel reads 0.075 (R-0813); if the
  * cost is in reading rows another core has just written, `--writer other` shows it and `none` does not.
@@ -10,7 +10,7 @@
  *   --writer other  a worker thread rewrites them and signals (fresh data, written on another core), then the pack
  *
  *   node tests/bench/gpuPackKeyedCrossCoreMicrobench.mjs [--writer none|same|other] [--order random|near|queue]
- *     [--pack gather|scatter|table|rows|byrow]
+ *     [--pack byrow|table|rows]
  *     [--rows 14000] [--entities 42600] [--frames 61] [--output path]
  *
  * Node only (worker_threads). `queue` packs in the queue's own order (no gather): the bound for an inverse.
@@ -23,8 +23,8 @@
  * the painter's order: the
  * shader would fetch the pose by row and the statics by key. Statics updates left out as for `table`.
  * `--pack byrow` (E-337): the shipped keyed pack by queue row (packKeyedRowsByRowWasm, pack_sprites_keyed_rows), what
- * Pixi runs where its batch draws poses by row; the rows go where `gather` writes its poses. `checkSlots` sums the slot
- * stream, which both keyed packs write.
+ * Pixi runs (every keyed batch draws by row since E-201), gathering in the painter's order; the default. `check` sums
+ * the rows drawn, `checkSlots` the slot stream.
  */
 import { Worker } from 'node:worker_threads';
 
@@ -60,12 +60,9 @@ for (;;) {
 }
 `;
 
-export async function run({ writer = 'none', order = 'random', pack: packKind = 'gather', rows = 14000, entities = 42600, frames = 61 } = {}) {
+export async function run({ writer = 'none', order = 'random', pack: packKind = 'byrow', rows = 14000, entities = 42600, frames = 61 } = {}) {
   const s = await setup(rows | 0, entities | 0, order === 'queue' ? 'near' : order);
-  // gather: the painter's order (the binding without its inverse); scatter: E-193's, through the inverse, where the
-  // tree's gpuPack has it.
-  if (packKind === 'gather' || packKind === 'table' || packKind === 'rows' || packKind === 'byrow') s.b = { ...s.b, keyedInverseByte: 0 };
-  else if (!s.b.spritesKeyedScatter) throw new Error('this tree has no pack_sprites_keyed_scatter');
+  if (packKind !== 'byrow' && packKind !== 'table' && packKind !== 'rows') throw new Error(`no pack ${packKind} (byrow, table or rows)`);
   if (packKind === 'byrow' && !s.b.spritesKeyedRows) throw new Error('this tree has no pack_sprites_keyed_rows');
   // E-201: the pose table by key, in the queue's shared memory (so the writer rewrites it), and Pixi's private copy.
   const tableShared = packKind === 'table' ? new Float32Array(new SharedArrayBuffer(entities * 4 * 4)) : null;
@@ -153,14 +150,9 @@ export async function run({ writer = 'none', order = 'random', pack: packKind = 
         }
         return rows;
       }
-    : packKind === 'byrow'
-    ? () => {
-        keyed.epoch = (keyed.epoch + 1) >>> 0 || 1;
-        return client.packKeyedRowsByRowWasm(s.b, s.q, ctx(), s.pose, s.slots, keyed, rows);
-      }
     : () => {
         keyed.epoch = (keyed.epoch + 1) >>> 0 || 1;
-        return client.packKeyedRowsWasm(s.b, s.q, ctx(), s.pose, s.slots, keyed, rows);
+        return client.packKeyedRowsByRowWasm(s.b, s.q, ctx(), s.drawRows, s.slots, keyed, rows);
       };
   if (pack() !== rows) throw new Error('the keyed pack did not take the frame');
   const warm = 20;
@@ -187,7 +179,7 @@ export async function run({ writer = 'none', order = 'random', pack: packKind = 
     await worker2.terminate();
   }
   let check = 0;
-  for (let k = 0; k < s.pose.length; k += 97) check += s.pose[k];
+  for (let k = 0; k < s.drawRows.length; k += 97) check += s.drawRows[k];
   let checkSlots = 0;
   for (let k = 0; k < s.slots.length; k++) checkSlots += s.slots[k];
   return {
@@ -208,7 +200,7 @@ export async function run({ writer = 'none', order = 'random', pack: packKind = 
 const args = parseArgs();
 const report = await run({
   writer: String(args.writer ?? 'none'),
-  pack: String(args.pack ?? 'gather'),
+  pack: String(args.pack ?? 'byrow'),
   order: String(args.order ?? 'random'),
   rows: Number(args.rows ?? 14000),
   entities: Number(args.entities ?? 42600),

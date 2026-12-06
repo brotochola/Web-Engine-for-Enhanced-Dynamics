@@ -1958,7 +1958,7 @@ export class InstancedSpriteBatch {
     };
     const label = `${name}-opaque-rows`;
     this._opRowShader = new Shader({
-      gpuProgram: instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(vertex), label, { poses: true }),
+      gpuProgram: instancedSpriteOpaqueGpuProgram(GpuProgram, opaqueFragmentWgsl(vertex), label),
       resources,
     });
     // E-576: the inner draw's program over the same source, the frames' solid rectangles beside (setFrameTexels fills them).
@@ -1966,7 +1966,7 @@ export class InstancedSpriteBatch {
     if (inner !== null) {
       this._opRectBuffer = new Buffer({ data: this._opRects, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST, label: `${name}-opaque-rects` });
       this._opInnerRowShader = new Shader({
-        gpuProgram: instancedSpriteOpaqueGpuProgram(GpuProgram, inner, `${label}-inner`, { poses: true, inner: true }),
+        gpuProgram: instancedSpriteOpaqueGpuProgram(GpuProgram, inner, `${label}-inner`, { inner: true }),
         resources: { ...resources, uOpRects: this._opRectBuffer },
       });
     }
@@ -2147,15 +2147,14 @@ export class InstancedSpriteBatch {
    * and uploaded every frame (the painter's order moves), at the painter's depth step of `ctx`. E-569: on WebGPU the rows
    * are the draw slots alone, whose program reads that ring slot's slot and row streams; DX-GPUANIM phase 6: the slots
    * name their queue rows in the row stream, whose slots are instances (a piece root's are left out). DX-ONEPATH step
-   * 1(c): `rows`, `slots` and `indexByte` the frame's (pre-render's keyed frames carry their own).
+   * 1(c): `rows` and `slots` the frame's (pre-render's keyed frames carry their own).
    * @param {number} n
    * @param {object} q
    * @param {object} ctx
    * @param {Float32Array} [rows]
    * @param {Float32Array} [slots]
-   * @param {number} [indexByte]
    */
-  _commitOpaqueRows(n, q, ctx, rows = this._sharedPose, slots = this._sharedSlots, indexByte = this._keyedPack.indexByte) {
+  _commitOpaqueRows(n, q, ctx, rows = this._sharedPose, slots = this._sharedSlots) {
     if (n <= 0 || !this._opAllowed || this.mesh.blendMode !== 'normal' || this._opRowShader === null) {
       this.dropOpaquePass();
       return;
@@ -2166,8 +2165,8 @@ export class InstancedSpriteBatch {
       || Math.abs(n - this._opCoverRows) * 8 > this._opCoverRows;
     const gpu = this._useWebGpu;
     const m = gpu
-      ? opaqueKeyedSlotsWasm(this._gpuPack, q, indexByte, n, this._opTexels, this._opArea, OPAQUE_FRAME_MASK,
-        this._sharedTables, this._sharedOpaque, recheck ? this._opCover : null, rows)
+      ? opaqueKeyedSlotsWasm(this._gpuPack, q, rows, n, this._opTexels, this._opArea, OPAQUE_FRAME_MASK,
+        this._sharedTables, this._sharedOpaque, recheck ? this._opCover : null)
       : opaqueKeyedRowsWasm(this._gpuPack, q, rows, slots, n, this._opTexels, this._opArea,
         OPAQUE_FRAME_MASK, this._sharedTables, this._sharedOpaque, recheck ? this._opCover : null);
     if (recheck) {
@@ -2732,7 +2731,7 @@ export class InstancedSpriteBatch {
     if (this.opaqueOn) {
       const ctx = this._uploadCtx;
       ctx.depthDenom = depthDenom;
-      this._commitOpaqueRows(drawn, q, ctx, src.spritePose, src.spriteSlots, 0);
+      this._commitOpaqueRows(drawn, q, ctx, src.spritePose, src.spriteSlots);
     } else {
       this.dropOpaquePass();
     }

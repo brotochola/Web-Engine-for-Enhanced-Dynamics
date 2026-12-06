@@ -1,5 +1,5 @@
 // E-177: a keyed sprite batch's changed statics into its statics texture on WebGL. The keyed pack lists them as updates
-// (gpuPack.c pack_sprites_keyed: three texels' words, then the key, GPU_KEYED_ROW_WORDS u32 each); this draws each one
+// (gpuPack.c pack_sprites_keyed_rows: three texels' words, then the key, GPU_KEYED_ROW_WORDS u32 each); this draws each one
 // as the 3 x 1 rectangle of its key's texels (spriteIndexed.js: three RGBA32UI texels a statics row, STATICS_TEX_ROW
 // rows a texture row), instanced over a buffer holding the updates, into a framebuffer over the texture. Integer render
 // targets do not blend, and the rectangles of one draw land in order, so a key's last update is the one it keeps. Raw
