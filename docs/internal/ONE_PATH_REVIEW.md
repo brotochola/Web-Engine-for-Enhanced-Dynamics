@@ -773,7 +773,7 @@ would have delayed the physics worker's block, about a 40 % slower warm start, s
   entity float), cold as they are, cost the loop 7.8 % (kernelAb 4+4, 4 of 4); it breaks out to make them again, and
   `js_int32` needs no call.
 
-src, wasm/ and types: +536 / -730 lines (pre-render -484 in 2c2454cc); tests +971 / -289 (the oracle +332).
+src, wasm/ and types: +518 / -716 lines (pre-render -484 in 2c2454cc); tests +976 / -291 (the oracle +332).
 engine.wasm 407 404 -> 406 973 B.
 
 **Pictures**, against bff3293e, installed Chrome (GTX 1650), WebGL and WebGPU, the canvas with the sun's and the lamps' maps
