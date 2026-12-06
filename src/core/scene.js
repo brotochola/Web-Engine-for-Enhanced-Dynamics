@@ -44,7 +44,7 @@ import { CameraInOutListener } from '../components/cameraInOutListener.js';
 import { CollisionListener } from '../components/collisionListener.js';
 import { JointBreakListener } from '../components/jointBreakListener.js';
 import { Grab } from '../components/grab.js';
-import { SpriteSheetRegistry, addBigAtlasChunks, pieceAnimationNames } from './spriteSheetRegistry.js';
+import { SpriteSheetRegistry, pieceAnimationNames } from './spriteSheetRegistry.js';
 import { assertColumnAnimations } from './atlas/frameIds.js';
 import { artFloorRatio, foreignArtFloor, sheetArtFloor, sheetCastsSolid, sheetStandsOnContact } from '../render/frameBase.js';
 import { AdobeAnimRegistry } from './adobeAnimRegistry.js';
@@ -1850,13 +1850,12 @@ class Scene {
 
   _installBigAtlas(atlas, compiledAdobeAssets = {}) {
     const { json, imageBitmap, mapsBitmap = null, decals = null, inspect = null, inspectMaps = null } = atlas;
-    // A copy: bigAtlas's chunk sheets (ED-74) are added to it, not to the JSON a bake writes out. DX-ONEPATH step 5: none
-    // lists a piece character's pieces (they go by global frame id), so a character takes one sheet id.
+    // A copy: the direction tables go on copies of its proxies, not into the JSON a bake writes out.
     const proxySheets = { ...(json?.meta?.proxySheets || {}) };
     const pieceNames = pieceAnimationNames(proxySheets, compiledAdobeAssets);
-    // B3: every animation a component's texture column names (all but the pieces') fits it.
+    // B3: every animation a component's texture column names (all but the pieces') fits it, and a sprite's u16 state with
+    // it (DX-ONEPATH decision 2: setSprite stores a piece past them by its character's sheet).
     assertColumnAnimations(json, pieceNames);
-    addBigAtlasChunks(json, proxySheets, pieceNames);
     const individualTextures = json?.meta?.individualTextures || [];
 
     this.loadedSpritesheets['bigAtlas'] = {

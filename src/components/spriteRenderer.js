@@ -2,7 +2,7 @@
 // Handles animation, tinting, transparency, and sprite effects
 
 import { Component } from '../core/component.js';
-import { SpriteSheetRegistry, SPRITE_STATE_NONE, SPRITE_KEY_STATES } from '../core/spriteSheetRegistry.js';
+import { SpriteSheetRegistry, SPRITE_STATE_NONE, SPRITE_KEY_STATES, SPRITE_SHEETS_MAX } from '../core/spriteSheetRegistry.js';
 import { SPRITE_TILE_MODE } from '../util/configDefaults.js';
 import { staticSceneryChangedAt as staticSceneryChangedAtImport } from '../core/staticScenery.js';
 import { GBUF_FLAGS, SPRITE_NORMALS, SPRITE_NORMALS_NAMES } from '../render/gbufWord.js';
@@ -1226,9 +1226,9 @@ export function setSpritesheetAt(i, bits, spritesheetName) {
 let animIndexBySheet = [];
 
 /**
- * setSprite's sprite name → the sheet and the index it stores, packed (sheet · SPRITE_KEY_STATES + index): bigAtlas for
- * its first 256 animations, the chunk sheet that lists it past them (ED-74: both columns are bytes;
- * SpriteSheetRegistry.bigAtlasSpriteKey). Keyed by the name alone:
+ * setSprite's sprite name → the sheet and the index it stores, packed (sheet · SPRITE_KEY_STATES + index): bigAtlas and
+ * the animation's index for bigAtlas's first 65 535 animations, a piece past them its character's sheet and its index there
+ * (DX-ONEPATH decision 2: both columns u16; SpriteSheetRegistry.bigAtlasSpriteKey). Keyed by the name alone:
  * a "bigAtlas:name" key built per call was a new string per spawn (E-93). No prototype, so a sprite named "constructor"
  * is an ordinary key.
  */
@@ -1366,7 +1366,9 @@ export function setSpriteAt(i, bits, spriteNameOrSheet, animation, frameIndex) {
   const sheetName = 'bigAtlas';
   let packed = spriteByName[spriteName];
   if (packed === undefined) {
-    const globalIndex = SpriteSheetRegistry.getAnimationIndex(sheetName, spriteName);
+    // Its index in the whole of bigAtlas, a piece's past the components' 16-bit columns too (getAnimationIndex refuses
+    // those: B3); bigAtlasSpriteKey stores it by its character's sheet then.
+    const globalIndex = SpriteSheetRegistry.getAnimationData(sheetName, spriteName)?.index;
     if (globalIndex === undefined) {
       console.error(
         `❌ ${nameOf(i)}: Sprite "${spriteName}" not found in bigAtlas. ` +
@@ -1377,8 +1379,8 @@ export function setSpriteAt(i, bits, spriteNameOrSheet, animation, frameIndex) {
     const key = SpriteSheetRegistry.bigAtlasSpriteKey(globalIndex);
     if (key < 0) {
       console.error(
-        `❌ ${nameOf(i)}: Sprite "${spriteName}" has no sheet id: bigAtlas is not loaded yet, or it is a piece of an .lpc ` +
-        'or Adobe Animate character (drawn by the character, not by setSprite), or the scene has more than 255 sheets'
+        `❌ ${nameOf(i)}: Sprite "${spriteName}" has no sheet id: bigAtlas is not loaded yet, or the scene has more than ` +
+        `${SPRITE_SHEETS_MAX} sheets, or it is past bigAtlas's first ${SPRITE_STATE_NONE} animations and no sheet lists it`
       );
       return;
     }
@@ -1386,7 +1388,7 @@ export function setSpriteAt(i, bits, spriteNameOrSheet, animation, frameIndex) {
     spriteByName[spriteName] = packed;
   }
 
-  // The sheet (bigAtlas, or its chunk) and the frame as a one-frame "animation", not animated.
+  // The sheet (bigAtlas, or a piece's character sheet) and the frame as a one-frame "animation", not animated.
   SpriteRenderer.spritesheetId[i] = (packed / SPRITE_KEY_STATES) | 0;
   SpriteRenderer.isAnimated[i] = 0;
   SpriteRenderer.active[i] = 1;

@@ -51,16 +51,6 @@ test('a big atlas of 1 048 576 frames or more is a load error: how many, and whi
   });
 });
 
-test('the load error names no bigAtlas chunk sheet: a chunk lists animations a proxy sheet already holds', () => {
-  const reg = registry({ crowd_a: 1000000, crowd_b: 43040, hero_head: 5536 }, { crowd: ['a', 'b'], hero: ['head'] });
-  // ED-74: a registered chunk lists bigAtlas's animations past its first 256 by their own names.
-  reg.spritesheets.set('bigAtlas@1', { isProxy: true, animations: { crowd_a: { prefixedName: 'crowd_a' }, crowd_b: { prefixedName: 'crowd_b' } } });
-  assert.throws(() => AdobeAnimCompiler.finalizeTextureIds(asset(['head']), 'hero', reg), (e) => {
-    assert.match(e.message, /the atlas holds 1048576 frames \(crowd: 1043040, hero: 5536\)/);
-    return true;
-  });
-});
-
 test('an animation of no frames counts one, as the ids do', () => {
   const reg = registry({ s_a: 0 }, { s: ['a'] });
   const out = AdobeAnimCompiler.finalizeTextureIds(asset(['a']), 's', reg);
