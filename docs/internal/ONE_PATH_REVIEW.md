@@ -466,3 +466,36 @@ keep last frame's shadows) never fired; only the entities queue sets it now.
    rebuilt (1c51488a; test:bundle and test:node:bundle green).
    **Next:** item 4 done (2026-12-05, R-2233); the pose-stream form and the plain upload done (R-2234); then the CPU
    piece expansion, then 4b with the full caster rows (item 4's note), then step 5 (a big cast).
+
+## Part 2's tail: the CPU piece expansion goes (2026-12-05, branch `dx/onepath-sprites`)
+
+**Premise (probe, not kept).** A wrapper around `PreRenderWorker.emitSpriteQueue` in the running worker, from before
+its first emit, counted each emit's collector roots (type 6) and the rows it wrote: roots left to the GPU (texture
+PIECE_ROOT_TEXTURE), roots held back, pieces expanded on the CPU (type 6, another texture), frames with CPU piece casters
+(`_emitPieceCasters`). Twelve runs on Playwright's Chromium (Radeon): lpcCrowdScene (default, `?lit=1` on WebGL and
+WebGPU), adobePieceCaptureScene (plain and `?lit=1`), painterAdobeStressScene, customLayerStressScene `?lpc=40` (and
+`&rt=1`: roots on a custom layer, a render-target layer), adobeAnimateScene (WebGL, WebGPU), mamushkaDigScene,
+platformerGameScene (its character on a custom layer). **4 802 frames, 654 466 roots: every one went as one GPU row;
+0 expanded on the CPU, 0 held back, 0 frames with CPU piece casters.** Why none: the kernel's own cases (an entity
+that also draws a sprite, a clip past the record's 15 bits, a frame of more than 255 layers) are load errors since step
+1d (sceneLoadLimits.js); every real scene lays out keyed frames (`packGpuSprites` 'pixi' or 'preRender', its only
+values, and a SpriteRenderer pool) with every custom layer keyed; and Pixi says its clips (PIECES) and its keyed
+casters (LIVE) at load, before pre-render's first emit, so the start-up case (roots expanded while Pixi's batch had not
+said FORM) never came. The path is reached only by Node tests that build the emit without keyed regions or with GPU
+pieces off. So no scene loses CPU work and no sitting can change the verdict; the kernel bench of the roots' emit
+checks that emit_rows' code did not move (R-2216: its register allocation once cost the root loop 12 %).
+
+**Plan, a commit each (suites green at each):**
+1. Tool: preRenderEmitAdobeMicrobench gains `--roots gpu`, the roots as the GPU path emits them (a keyed queue with root
+   records, one row a root), measured before and after the change.
+2. The emit never expands a root: a root it cannot leave to the GPU has no row (as PIECES_HELD held it; the slot goes,
+   no `qPieces` column means held). Pre-render's gate is Pixi's word alone (PIECES and LIVE said): `_piecesCastKeyed`
+   and `_holdPieceRoots`' FORM test go. adobe_root's loop, piece_casters, the overflow result and its warning, the JS
+   reference's `_emitAdobePieces`, the CPU path's tests.
+3. The CPU path's casters: gpuPack.c pack_piece_casters, pre-render's call and `_gpuSunPieceRows`, Pixi's full-row
+   piece casting (expandPieceStampRows, ROW_PIECE_GLSL/WGSL, CAST_CODE_PIECE, PIECE_ROW_FIRST/COUNT), their tests and
+   ASan group.
+4. The presort (E-138, the collector sorted before an emit that wrote twice its rows): no emit expands now.
+5. The AdobeAsset directory keeps what a root row reads (kind, the clips' frame counts and rates, the timing rows and
+   LUT for adobe_frame's check, the pad words); the piece arrays, frame lists and bounds leave the emit's tables.
+No API change and nothing a game can see (no scene reached the path).
