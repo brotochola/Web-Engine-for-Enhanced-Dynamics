@@ -25,6 +25,7 @@ import {
   RenderTexture,
   Shader,
   State,
+  UniformGroup,
 } from '../../vendor/pixi.min.js';
 import {
   GPU_CASTER_FLOATS,
@@ -47,7 +48,6 @@ import {
   SUN_MAP_MARGIN_MAX,
   SUN_MAP_ZMAX,
   VOLUME_MAP_FRAGMENT,
-  compactColumnRows,
   compactKeyedColumnRows,
   sunMapColumnGrid,
   sunMapColumnIndex,
@@ -90,17 +90,16 @@ export class PixiShadowMaps {
     // World px to the sun map's texels, (world - camera) · screenScale as its cards land, for the volumes (written when
     // it changes: a Matrix's fields are tagged, each double written a heap number).
     this.volumeMapTransform = new Matrix();
-    this.sunMapMesh = null;
-    // E-395: the sun's map over keyed caster rows, and its host; the columns over keyed rows (_keyedColumnsFor).
+    // E-395: the sun's map over keyed caster rows, and its host (the mesh inside a container: a mesh drawn as the render's
+    // root takes the root's blend mode, not its own).
     this.sunMapKeyedMesh = null;
     this.sunMapKeyedHost = null;
-    // The map's card mesh inside a container: a mesh drawn as the render's root takes the root's blend mode (normal), not
-    // its own; as a child it draws with max.
-    this.sunMapHost = null;
-    this.sunMapColumns = null; // { shader, grid, meshes: one a caster geometry } (sunMapColumnsVertex)
+    // The sun map's columns' grid, its indices and depth state (sunMapColumnGrid), which its columns pass draws.
+    this.sunMapColumnGrid = null;
     // E-395: the columns passes over keyed caster rows, made on first use (_keyedColumnsFor, which picks one by name).
     this.sunMapKeyedColumns = null;
     this.lampMapKeyedColumns = null;
+    // The sun map's programs' uniforms (made with the map's passes, _makeSunMapPasses).
     this.sunMapUniforms = null;
     this.sunMapTerms = new Float32Array(4);
     this.sunMapNeed = new Float64Array(4);
@@ -241,7 +240,7 @@ export class PixiShadowMaps {
       if (stampN > 0) {
         // DX-SHADOW3D (F7): each lamp's casters into its tile of the lamps' map; the light pass takes each lamp out alone.
         // E-395: keyed stamp rows too.
-        lampMap.mapDrew = lampMap.draw(batch, gpu, stampN, keyedRows, pieceRows);
+        lampMap.mapDrew = lampMap.draw(gpu, stampN, keyedRows, pieceRows);
       } else if ((lampMap.tileCount | 0) > 0) {
         // OL-5: lamps with tiles and no stamp row (no sprite caster in any lamp's reach): the volumes alone.
         lampMap.mapDrew = lampMap.drawVolumes(gpu);
@@ -332,8 +331,32 @@ export class PixiShadowMaps {
   }
 
   /**
-   * DX-SHADOW3D: this frame's sun rows drawn into the sun's map (max blending): the caster batch's geometry with the map's
-   * program (instancedSpriteShadow.vert.glsl turned by sunMapVertex), made on first use.
+   * DX-SHADOW3D: the sun map's programs' uniforms (the keyed cards' and columns' programs share them) and its columns'
+   * grid, made on the map's first draw. DX-ONEPATH: the programs over full caster rows they were made with went, with
+   * those rows (4b).
+   */
+  _makeSunMapPasses() {
+    this.sunMapUniforms = new UniformGroup({
+      uTileWorld: { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
+      uSun: { value: new Float32Array(4), type: 'vec4<f32>' },
+      uLight: { value: new Float32Array(4), type: 'vec4<f32>' },
+      uCam: { value: new Float32Array(4), type: 'vec4<f32>' },
+      uPointScale: { value: 0, type: 'f32' },
+      uGroundInvScaleY: { value: 1, type: 'f32' },
+      uSunK: { value: new Float32Array(4), type: 'vec4<f32>' },
+      uSunPerp: { value: new Float32Array(4), type: 'vec4<f32>' },
+    });
+    this.sunMapColumnGrid = {
+      grid: new Buffer({ data: sunMapColumnGrid(), usage: BufferUsage.VERTEX }),
+      index: sunMapColumnIndex(SUN_MAP_COLUMNS),
+      state: mapDepthState(),
+    };
+  }
+
+  /**
+   * DX-SHADOW3D: this frame's sun rows drawn into the sun's map (a depth test keeps the highest point): pre-render's keyed
+   * caster rows through the map's keyed program (_sunMapKeyedMeshFor), the rows that cast columns through the keyed
+   * columns pass, then the volumes.
    * @returns {boolean} whether it drew
    */
   _drawSunMap(batch, gpu, sunN, screenScale, keyedRows = false, pieceRows = false) {
@@ -343,78 +366,22 @@ export class PixiShadowMaps {
     this.worker.lighting.writeFaceSun();
     sunMapTerms(this.worker.lighting.faceSun, this.sunMapTerms, Sun.shadowMaxLengthRatio);
     this._fitSunMap(screenScale);
-    if (this.sunMapMesh === null) {
-      const r = batch.shadowShader.resources;
-      const uniforms = {
-        uTileWorld: { value: new Float32Array([0, 0, 0, 0]), type: 'vec4<f32>' },
-        uSun: { value: new Float32Array(4), type: 'vec4<f32>' },
-        uLight: { value: new Float32Array(4), type: 'vec4<f32>' },
-        uCam: { value: new Float32Array(4), type: 'vec4<f32>' },
-        uPointScale: { value: 0, type: 'f32' },
-        uGroundInvScaleY: { value: 1, type: 'f32' },
-        uSunK: { value: new Float32Array(4), type: 'vec4<f32>' },
-        uSunPerp: { value: new Float32Array(4), type: 'vec4<f32>' },
-      };
-      const shader = new PIXI.Shader({
-        ...this.sunShadowProgram('map'),
-        // No uMaps: the map's cards program does not read the twin page (its WGSL does not declare it, and Pixi warned).
-        resources: { uTexture: r.uTexture, uSampler: r.uSampler, uTexLut: r.uTexLut, uniforms },
-      });
-      // Pixi made the group from the object.
-      this.sunMapUniforms = shader.resources.uniforms;
-      const state = mapDepthState();
-      this.sunMapMesh = new PIXI.Mesh({ geometry: batch.mesh.geometry, shader, state, label: 'sun-map' });
-      // DX-GBUF: a depth test keeps the highest caster point and its entity (sunShadowMap.frag.glsl), no blending. A mesh's
-      // blend mode is its own only as a child (as the root it draws normal).
-      this.sunMapMesh.blendMode = 'none';
-      this.sunMapHost = new PIXI.Container();
-      this.sunMapHost.addChild(this.sunMapMesh);
-      // Casters with height maps: their columns, over the same instances (one geometry a caster geometry).
-      this.sunMapColumns = {
-        shader: new PIXI.Shader({
-          ...this.sunShadowProgram('mapColumns'),
-          // Named one by one: a shader's resources are not plain properties to spread.
-          resources: {
-            uTexture: r.uTexture,
-            uSampler: r.uSampler,
-            uTexLut: r.uTexLut,
-            uMaps: this.worker.assets.atlasMapsSource ?? this.worker.lighting.emptyMapsSource(),
-            uMapsLut: this.worker.assets.mapsTableSourceOrEmpty(),
-            uFoot: this.worker.assets.footSourceOrEmpty(),
-            uniforms: this.sunMapUniforms,
-          },
-        }),
-        grid: new Buffer({ data: sunMapColumnGrid(), usage: BufferUsage.VERTEX }),
-        index: sunMapColumnIndex(SUN_MAP_COLUMNS),
-        state,
-        blendMode: 'none',
-        rows: new Float32Array(64 * GPU_CASTER_FLOATS),
-        blocks: new Float32Array(64 * 4),
-        slots: [],
-        ring: 0,
-        label: 'sun-map-columns',
-      };
-    }
+    if (this.sunMapUniforms === null) this._makeSunMapPasses();
     // N-190: with no sprite caster's row this frame the volumes still cast (a scene of boxes alone): the cards' and the
-    // columns' passes are left out, the map is cleared by the first of what draws.
-    // E-395: keyed rows (7 floats a caster, the statics by key) through the keyed program; full rows as before.
-    const keyedMesh = keyedRows ? this._sunMapKeyedMeshFor(batch) : null;
-    if (keyedRows && keyedMesh === null) return false;
+    // columns' passes are left out, the map is cleared by the first of what draws. A frame without keyed rows has no
+    // caster row (pre-render sends none until Pixi's maps registered them: DX-ONEPATH 4b).
+    // E-395: keyed rows (7 floats a caster, the statics by key) through the keyed program.
     let rows = 0;
-    if (keyedMesh !== null) {
-      const geometry = sunN > 0
-        ? this.worker.gpuCasterBatch.commitKeyedCasterRows(gpu.sun, sunN, GPU_KEYED_CASTER_FLOATS, null, pieceRows)
-        : null;
+    if (keyedRows && sunN > 0) {
+      const keyedMesh = this._sunMapKeyedMeshFor(batch);
+      if (keyedMesh === null) return false;
+      const geometry = this.worker.gpuCasterBatch.commitKeyedCasterRows(gpu.sun, sunN, GPU_KEYED_CASTER_FLOATS, null, pieceRows);
       if (geometry !== null) {
         keyedMesh.geometry = geometry;
         rows = geometry.instanceCount | 0;
       }
-    } else {
-      rows = sunN > 0 ? this.worker._commitPackedBatch(batch, gpu.sun, sunN, GPU_CASTER_FLOATS) : 0;
     }
     if (rows <= 0 && !this._volumesCast()) return false;
-    const mesh = this.sunMapMesh;
-    if (keyedMesh === null) mesh.geometry = batch.mesh.geometry;
     const u = this.sunMapUniforms.uniforms;
     // N-317: from the camera moved by the map's top-left margin (_fitSunMap), so the screen sits inside the map.
     u.uCam[0] = this.sunMapCamX;
@@ -436,7 +403,7 @@ export class PixiShadowMaps {
     // intensity). Sun.shadowOpacity is a black layer's alpha that darkens the floor about as much (N-468).
     k[3] = Math.max(0, Math.min(1, Sun.shadowAlpha));
     const rtOpts = this.worker._rtRenderOpts;
-    rtOpts.container = rows > 0 ? (keyedMesh !== null ? this.sunMapKeyedHost : this.sunMapHost) : this.worker._rtEmptyContainer;
+    rtOpts.container = rows > 0 ? this.sunMapKeyedHost : this.worker._rtEmptyContainer;
     rtOpts.target = this.worker.sunMapRT;
     rtOpts.clear = true;
     rtOpts.clearColor = this.worker._clearTransparent;
@@ -444,9 +411,7 @@ export class PixiShadowMaps {
     // E-379: the rows that cast columns, as their own instances.
     const sunColumns = rows <= 0 || this.worker.assets.atlasMapsSource === null
       ? null
-      : keyedMesh !== null
-        ? this._keyedColumnsHost(rows, this._keyedColumnsFor('sun', batch), 0)
-        : this._columnsHost(batch, rows, this.sunMapColumns, 0);
+      : this._keyedColumnsHost(rows, this._keyedColumnsFor('sun', batch), 0);
     if (sunColumns !== null) {
       rtOpts.container = sunColumns;
       rtOpts.clear = false;
@@ -516,24 +481,6 @@ export class PixiShadowMaps {
     rtOpts.clearColor = this.worker._clearTransparent;
     this.worker._submitRender(rtOpts);
     this.sunMapClear = true;
-  }
-
-  /**
-   * DX-SHADOW3D: a sun map pass's program as a Shader's options: 'map' (the map's cards, with their heights) or
-   * 'mapColumns' (a render's columns into the map). GLSL on WebGL (sunMapVertex / sunMapColumnsVertex), WGSL on WebGPU
-   * (sunMapWgsl / sunMapColumnsWgsl).
-   * @param {'map'|'mapColumns'} kind
-   */
-  sunShadowProgram(kind) {
-    const shaders = this.worker._engineShaders;
-    const columns = kind === 'mapColumns';
-    const name = columns ? 'sun-map-columns' : 'sun-map';
-    if (this.worker._useWebGpu) {
-      const source = columns ? sunMapColumnsWgsl(shaders.shadowWgsl, SUN_MAP_COLUMNS) : sunMapWgsl(shaders.shadowWgsl);
-      return { gpuProgram: sunShadowGpuProgram(GpuProgram, source, 'mainFragMap', name, { maps: columns }) };
-    }
-    const vertex = columns ? sunMapColumnsVertex(shaders.shadowVert, SUN_MAP_COLUMNS) : sunMapVertex(shaders.shadowVert);
-    return { glProgram: glProgramFrom(PIXI.GlProgram, vertex, shaders.sunMapFrag, name) };
   }
 
   /** N-190: whether a sun-projected volumes' layer has a volume this frame (they cast into the maps without sprite rows). */
@@ -644,17 +591,17 @@ export class PixiShadowMaps {
 
   /**
    * E-395: a columns pass over keyed caster rows (`kind` 'sun': the sun's map, 'lamp': the lamps' map), made on first use
-   * and kept: the columns programs composed over spriteIndexed's keyed rows (statics by key) on either backend, the full
-   * columns' resources and uniform groups, grid and state, and the caster batch's keyed geometry as the rows' layout.
-   * Null where the entity batch keeps no keyed frames or the full pass is not made yet.
+   * and kept: the columns programs composed over spriteIndexed's keyed rows (statics by key) on either backend, the map's
+   * uniform groups, its columns' grid and state, and the caster batch's keyed geometry as the rows' layout. Null where the
+   * entity batch keeps no keyed frames or the map's passes are not made yet.
    */
   _keyedColumnsFor(kind, batch) {
     const key = kind === 'sun' ? 'sunMapKeyedColumns' : 'lampMapKeyedColumns';
     if (this[key] !== null) return this[key];
-    const full = kind === 'sun' ? this.sunMapColumns : this.worker.lampMap.columns;
+    const grid = kind === 'sun' ? this.sunMapColumnGrid : this.worker.lampMap.columnGrid;
     const entities = this.worker.entitiesBatch;
     const shaders = this.worker._engineShaders;
-    if (!full || !entities || !entities.keyed) return null;
+    if (!grid || !entities || !entities.keyed) return null;
     const lamp = kind === 'lamp';
     const name = lamp ? 'lamp-map-columns-keyed' : 'sun-map-columns-keyed';
     let program;
@@ -687,9 +634,9 @@ export class PixiShadowMaps {
     this[key] = {
       shader,
       ...(lamp ? { shaderCeil } : {}),
-      grid: full.grid,
-      index: full.index,
-      state: full.state,
+      grid: grid.grid,
+      index: grid.index,
+      state: grid.state,
       blendMode: 'none',
       rows: new Float32Array(64 * floats),
       blocks: new Float32Array(64 * 4),
@@ -703,8 +650,12 @@ export class PixiShadowMaps {
   }
 
   /**
-   * E-395: _columnsHost over this frame's keyed rows (in the caster batch's data, committed by commitKeyedCasterRows): the
-   * rows whose frame casts columns, picked with the entity batch's copy of the slots' statics (compactKeyedColumnRows).
+   * E-379, E-395: a columns pass's container over its own instances: of this frame's keyed rows (in the caster batch's
+   * data, committed by commitKeyedCasterRows), the ones whose frame casts columns for `light` (0 the sun, 1 the lamps),
+   * picked with the entity batch's copy of the slots' statics (compactKeyedColumnRows), a large render as blocks of the
+   * grid. The programs ran their grid for every caster row and threw away the rows that cast none (2 000 cards beside 20
+   * renders: 5.1 ms of the sun map's columns against 0.1). The instances go up into two ring slots, as the batch's do; null
+   * when no row casts columns.
    */
   _keyedColumnsHost(rows, columns, light) {
     const lut = this.worker.assets.texLut;
@@ -729,7 +680,7 @@ export class PixiShadowMaps {
     }
     if (n <= 0) return null;
     if (columns.slots.length === 0) {
-      for (let k = 0; k < 2; k++) columns.slots.push(this._columnsSlot(this.worker.gpuCasterBatch, columns, k));
+      for (let k = 0; k < 2; k++) columns.slots.push(this._columnsSlot(columns, k));
     }
     const slot = columns.slots[columns.ring];
     columns.ring ^= 1;
@@ -740,41 +691,7 @@ export class PixiShadowMaps {
   }
 
   /**
-   * E-379: a columns pass's container over its own instances: of the batch's first `rows` caster rows, the ones that cast
-   * columns for `light` (0 the sun, 1 the lamps), a large render as blocks of the grid (sunShadowMap.js
-   * compactColumnRows). The programs ran their grid for every caster row and threw away the rows that cast none (2 000
-   * cards beside 20 renders: 5.1 ms of the sun map's columns against 0.1). The instances go up into two ring slots, as the
-   * batch's do; null when no row casts columns.
-   */
-  _columnsHost(batch, rows, columns, light) {
-    const lut = this.worker.assets.texLut;
-    const src = batch.data;
-    if (!lut || !src || rows <= 0) return null;
-    const F = GPU_CASTER_FLOATS;
-    let n = compactColumnRows(src, rows, F, lut, TEX_LUT_FLOATS, light, columns.rows, columns.blocks);
-    if (n > columns.blocks.length / 4) {
-      let cap = Math.max(64, columns.blocks.length / 4);
-      while (cap < n) cap *= 2;
-      columns.rows = new Float32Array(cap * F);
-      columns.blocks = new Float32Array(cap * 4);
-      for (const slot of columns.slots) slot.dispose();
-      columns.slots = [];
-      n = compactColumnRows(src, rows, F, lut, TEX_LUT_FLOATS, light, columns.rows, columns.blocks);
-    }
-    if (n <= 0) return null;
-    if (columns.slots.length === 0) {
-      for (let k = 0; k < 2; k++) columns.slots.push(this._columnsSlot(batch, columns, k));
-    }
-    const slot = columns.slots[columns.ring];
-    columns.ring ^= 1;
-    slot.rowBuffer.update(n * F * 4);
-    slot.blockBuffer.update(n * 16);
-    slot.mesh.geometry.instanceCount = n;
-    return slot.host;
-  }
-
-  /**
-   * E-379: one ring slot of a columns pass: buffers over the pass's instance arrays (the batch's row layout, and aBlock)
+   * E-379: one ring slot of a columns pass: buffers over the pass's instance arrays (its keyed rows' layout, and aBlock)
    * and the mesh over them and the grid.
    *
    * E-565: STATIC on WebGL, as the mesh batches' (E-466, E-477). ANGLE (Direct3D 11) binds only a STATIC buffer directly,
@@ -786,7 +703,7 @@ export class PixiShadowMaps {
    * columns, 2 573 rows, 6.55 -> 6.37 ms; ?lamps=256, 3 840 rows, 8.23 -> 7.68 and 6.90 -> 6.34), on the Radeon iGPU it
    * is level, and smaller slots were promoted already.
    */
-  _columnsSlot(batch, columns, k) {
+  _columnsSlot(columns, k) {
     const usage = BufferUsage.VERTEX | BufferUsage.COPY_DST | (this.worker._useWebGpu ? 0 : BufferUsage.STATIC);
     const rowBuffer = new Buffer({ data: columns.rows, usage, label: `${columns.label}-rows-${k}` });
     const blockBuffer = new Buffer({ data: columns.blocks, usage, label: `${columns.label}-blocks-${k}` });
@@ -794,8 +711,8 @@ export class PixiShadowMaps {
       aCell: { buffer: columns.grid, format: 'float32x4', stride: 16, offset: 0 },
       aBlock: { buffer: blockBuffer, format: 'float32x4', stride: 16, offset: 0, instance: true },
     };
-    // E-395: the rows' layout is the batch's own, or the keyed rows' (a keyed columns pass names it).
-    for (const [name, a] of Object.entries((columns.layout || batch.mesh.geometry).attributes)) {
+    // E-395: the rows' layout, the keyed rows' (the caster batch's keyed geometry).
+    for (const [name, a] of Object.entries(columns.layout.attributes)) {
       if (name === 'aQuad') continue;
       attributes[name] = { buffer: rowBuffer, format: a.format, stride: a.stride, offset: a.offset, instance: true };
     }
@@ -832,7 +749,7 @@ export class PixiShadowMaps {
    */
   pointFootPrograms() {
     const source = this.worker.assets.footSource;
-    const holders = [this.sunMapColumns, this.worker.lampMap.columns];
+    const holders = [this.sunMapKeyedColumns, this.lampMapKeyedColumns];
     for (let i = 0; i < holders.length; i++) {
       const c = holders[i];
       if (c && c.shader && c.shader.resources.uFoot !== source) c.shader.resources.uFoot = source;
@@ -843,7 +760,7 @@ export class PixiShadowMaps {
   /** E-496: every program that binds the maps table (uMapsLut) on the current source: the columns', the entities'. */
   pointMapsTablePrograms() {
     const source = this.worker.assets.mapsTableSource;
-    const holders = [this.sunMapColumns, this.worker.lampMap.columns];
+    const holders = [this.sunMapKeyedColumns, this.lampMapKeyedColumns];
     for (let i = 0; i < holders.length; i++) {
       const c = holders[i];
       if (c && c.shader && c.shader.resources.uMapsLut !== undefined) c.shader.resources.uMapsLut = source;

@@ -314,7 +314,7 @@ function frameTexels(tex) {
 
 /**
  * H-EDGE: a CPU LUT's frames' texels (frameBase.js FRAME_*), a byte a slot, for the LUTs buildTextureLut made: kept beside
- * the LUT, so it stays TEX_LUT_FLOATS a textureId for every reader (sunShadowMap.js compactColumnRows bounds its ids by
+ * the LUT, so it stays TEX_LUT_FLOATS a textureId for every reader (sunShadowMap.js compactKeyedColumnRows bounds its ids by
  * its length). packTextureLutRgba puts their soft-or-glow bit in each row's flags texel; textureLutTexels reads them.
  */
 const LUT_TEXELS = new WeakMap();

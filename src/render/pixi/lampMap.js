@@ -1,7 +1,7 @@
 /**
  * N-256: the lamps' shadow map, moved out of shadowMaps.js as it was. Its tiles (a lamp each, its floor point, height and
- * reach; DX-LAMPPANO: a floor half and a ceiling half), the cards and the columns drawn into them over the stamp rows (full
- * or keyed, E-395), the volumes drawn once a tile in use (E-389, E-453) and kept in a cache under the movers (E-508).
+ * reach; DX-LAMPPANO: a floor half and a ceiling half), the cards and the columns drawn into them over the keyed stamp
+ * rows (E-395), the volumes drawn once a tile in use (E-389, E-453) and kept in a cache under the movers (E-508).
  *
  * What it shares with the sun's map (the columns' hosts and passes over keyed rows, the volumes' resources, whether the
  * volumes cast) stays in shadowMaps.js, reached through `this.worker.shadowMaps`; the rest of the renderer through
@@ -11,11 +11,9 @@
 import { LightEmitter } from '../../components/lightEmitter.js';
 import { Transform } from '../../components/transform.js';
 import {
-  Buffer, BufferUsage, Container, Geometry, GlProgram, GpuProgram, Mesh, RenderTexture, Shader, TextureSource,
+  Buffer, BufferUsage, Container, Geometry, GlProgram, GpuProgram, Mesh, RenderTexture, Shader, TextureSource, UniformGroup,
 } from '../../vendor/pixi.min.js';
 import {
-  GPU_CASTER_FLOATS,
-  GPU_CASTER_LIGHT_FLOAT,
   GPU_HDR_STAMP,
   GPU_HDR_STAMP_LIGHTS,
   GPU_KEYED_STAMP_FLOATS,
@@ -29,8 +27,6 @@ import {
   lampCardStrip,
   lampColumnGrid,
   lampColumnIndex,
-  lampMapColumnsVertex,
-  lampMapColumnsWgsl,
   lampMapFragment,
   lampMapVertex,
   lampMapWgsl,
@@ -69,9 +65,6 @@ import { mapDepthState } from './shadowMaps.js';
 
 // The Pixi classes the moved bodies name as PIXI.X, as pixiWorker.js's namespace does.
 const PIXI = Object.freeze({ Container, Geometry, GlProgram, Mesh, RenderTexture, Shader, TextureSource });
-
-/** DX-LAMPPANO: how many of the stamp batch's geometries keep a lamp card strip of their own (its ring's slots, then some). */
-const LAMP_STRIP_SOURCES = 8;
 
 /**
  * The frames a much smaller lamps' map must be asked for, in a row, before the atlas is made again (E-551: past twice the
@@ -130,26 +123,20 @@ export class PixiLampMap {
     this.lights = 0;
     // The frames in a row another layout than the map's has been asked for (LAMP_MAP_SETTLE_FRAMES).
     this.settleFrames = 0;
-    this.mesh = null;
-    // E-395: the lamps' map over keyed stamp rows (either backend): its two halves' meshes and host, and a strip a ring
-    // geometry.
+    // E-395: the lamps' map over keyed stamp rows (either backend): its two halves' meshes (DX-LAMPPANO: the ceiling's
+    // with its own uniforms, uTileWorld.z 1) and host, and a strip a ring geometry.
     this.keyedMesh = null;
     this.keyedMeshCeil = null;
     this.keyedHost = null;
     this.keyedStrips = new Map();
-    /** DX-LAMPPANO: the cards drawn into the ceiling's half (their own uniforms: uTileWorld.z 1). */
-    this.meshCeil = null;
-    this.host = null;
-    this.columns = null;
+    // The two halves' uniforms, which the cards' and the columns' programs share (made with the map's passes, _makePasses).
     this.uniforms = null;
     this.uniformsCeil = null;
-    /** DX-LAMPPANO: the cards' strip (lampCardStrip) and its geometry over the batch's instance attributes. */
+    // The lamps' columns' grid, its indices and depth state (lampColumnGrid), which the columns pass draws.
+    this.columnGrid = null;
+    /** DX-LAMPPANO: the cards' strip (lampCardStrip): its vertices and indices. */
     this.stripBuffer = null;
     this.stripIndex = new Uint16Array(0);
-    this.stripGeometry = null;
-    this.stripSource = null;
-    /** The strip's geometry for each geometry of the batch's ring it was drawn over (made once each, a few at most). */
-    this.stripBySource = new Map();
     this.mapClear = false;
     this.mapDrew = false;
     // Each tile's lamp (floor point, height, reach) as RGBA32F, a texel a tile, and below it (row 1) its owner (E-389);
@@ -286,11 +273,12 @@ export class PixiLampMap {
    */
   _pointTilePrograms() {
     const source = this.tileSource;
+    const columns = this.worker.shadowMaps ? this.worker.shadowMaps.lampMapKeyedColumns : null;
     const shaders = [
-      this.mesh && this.mesh.shader,
-      this.meshCeil && this.meshCeil.shader,
-      this.columns && this.columns.shader,
-      this.columns && this.columns.shaderCeil,
+      this.keyedMesh && this.keyedMesh.shader,
+      this.keyedMeshCeil && this.keyedMeshCeil.shader,
+      columns && columns.shader,
+      columns && columns.shaderCeil,
     ];
     for (let i = 0; i < this.volumeEntries.length; i++) {
       shaders.push(this.volumeEntries[i].mesh.shader, this.volumeEntries[i].paintMesh.shader);
@@ -497,169 +485,49 @@ export class PixiLampMap {
   }
 
   /**
-   * DX-SHADOW3D (F7): a lamps' map program as a Shader's options: the cards (lampMapVertex: the casters facing their lamp)
-   * or a render's columns (lampMapColumnsVertex), GLSL on WebGL and WGSL on WebGPU.
-   * @param {boolean} columns
+   * DX-SHADOW3D (F7): the lamps' map's programs' uniforms, a group a half (DX-LAMPPANO), the cards' strip and the columns'
+   * grid, made on the map's first draw. DX-ONEPATH: the programs over full stamp rows they were made with went, with those
+   * rows (4b).
    */
-  mapProgram(columns) {
-    const shaders = this.worker._engineShaders;
-    const name = columns ? 'lamp-map-columns' : 'lamp-map';
-    if (this.worker._useWebGpu) {
-      const source = columns ? lampMapColumnsWgsl(shaders.shadowWgsl) : lampMapWgsl(shaders.shadowWgsl);
-      return { gpuProgram: sunShadowGpuProgram(GpuProgram, source, 'mainFragLamp', name, { maps: columns, lampTiles: true }) };
-    }
-    const vertex = columns ? lampMapColumnsVertex(shaders.shadowVert) : lampMapVertex(shaders.shadowVert);
-    return { glProgram: glProgramFrom(PIXI.GlProgram, vertex, lampMapFragment(shaders.sunMapFrag), name) };
+  _makePasses() {
+    const lampUniforms = () => new UniformGroup({
+      uTileWorld: { value: new Float32Array(4), type: 'vec4<f32>' },
+      uSun: { value: new Float32Array(4), type: 'vec4<f32>' },
+      uLight: { value: new Float32Array(4), type: 'vec4<f32>' },
+      uCam: { value: new Float32Array(4), type: 'vec4<f32>' },
+      uPointScale: { value: 0, type: 'f32' },
+      uGroundInvScaleY: { value: 1, type: 'f32' },
+      uSunK: { value: new Float32Array(4), type: 'vec4<f32>' },
+      uSunPerp: { value: new Float32Array(4), type: 'vec4<f32>' },
+    });
+    this.uniforms = lampUniforms();
+    this.uniformsCeil = lampUniforms();
+    // DX-LAMPPANO: the cards on a strip of three rows (lampCardStrip) over the stamp rows' instance attributes.
+    const strip = lampCardStrip();
+    this.stripBuffer = new Buffer({ data: strip.vertices, usage: BufferUsage.VERTEX, label: 'lamp-card-strip' });
+    this.stripIndex = strip.indices;
+    this.columnGrid = {
+      grid: new Buffer({ data: lampColumnGrid(LAMP_MAP_COLUMNS), usage: BufferUsage.VERTEX }),
+      index: lampColumnIndex(LAMP_MAP_COLUMNS),
+      state: mapDepthState(),
+    };
   }
 
   /**
-   * DX-SHADOW3D (F7): this frame's stamp rows drawn into the lamps' map: each caster's card in its lamp's tile (max
-   * blending: the highest point landing at each texel), a render's columns too. The rows are pre-render's full rows; their
-   * light's z, which the lamps' programs do not read, carries the tile + 1 (stampLightIdx).
+   * DX-SHADOW3D (F7), E-395: this frame's keyed stamp rows drawn into the lamps' map: each caster's card in its lamp's
+   * tile (a depth test keeps the highest point landing at each texel), their light's z the tile + 1
+   * (commitKeyedCasterRows), the cards' strip over the caster batch's keyed ring geometry (one a ring slot, made once), the
+   * two halves' keyed programs (lampMapVertex over spriteIndexedVertex's keyed stamp rows), the rows that cast columns
+   * towards their lamp, then the volumes. A frame without keyed rows has no stamp row (pre-render sends none until Pixi's
+   * maps registered them: DX-ONEPATH 4b).
    * @returns {boolean} whether it drew
    */
-  draw(batch, gpu, stampN, keyedRows = false, pieceRows = false) {
+  draw(gpu, stampN, keyedRows = false, pieceRows = false) {
     const shaders = this.worker._engineShaders;
     if (!(this.worker._useWebGpu ? shaders?.shadowWgsl : shaders?.shadowVert && shaders?.sunMapFrag)) return false;
-    if (!gpu.stampLightIdx || !this._ensureMap(gpu)) return false;
+    if (!keyedRows || !gpu.stampLightIdx || !this._ensureMap(gpu)) return false;
     if (this.tileSource === null) this._uploadTiles();
-    if (this.mesh === null) {
-      const r = batch.shadowShader.resources;
-      const lampUniforms = () => ({
-        uTileWorld: { value: new Float32Array(4), type: 'vec4<f32>' },
-        uSun: { value: new Float32Array(4), type: 'vec4<f32>' },
-        uLight: { value: new Float32Array(4), type: 'vec4<f32>' },
-        uCam: { value: new Float32Array(4), type: 'vec4<f32>' },
-        uPointScale: { value: 0, type: 'f32' },
-        uGroundInvScaleY: { value: 1, type: 'f32' },
-        uSunK: { value: new Float32Array(4), type: 'vec4<f32>' },
-        uSunPerp: { value: new Float32Array(4), type: 'vec4<f32>' },
-      });
-      // DX-LAMPPANO: one program set for each half of the tiles, the ceiling's with uTileWorld.z 1.
-      const cardShader = (uniforms) => new PIXI.Shader({
-        ...this.mapProgram(false),
-        resources: { uTexture: r.uTexture, uSampler: r.uSampler, uTexLut: r.uTexLut, uLampTiles: this.tileSource, uniforms },
-      });
-      const shader = cardShader(lampUniforms());
-      const shaderCeil = cardShader(lampUniforms());
-      this.uniforms = shader.resources.uniforms;
-      this.uniformsCeil = shaderCeil.resources.uniforms;
-      const state = mapDepthState();
-      // DX-LAMPPANO: the cards on a strip of three rows (lampCardStrip) over the stamp rows' instance attributes.
-      const strip = lampCardStrip();
-      this.stripBuffer = new Buffer({ data: strip.vertices, usage: BufferUsage.VERTEX, label: 'lamp-card-strip' });
-      this.stripIndex = strip.indices;
-      this.stripGeometry = this._cardGeometry(batch);
-      this.stripSource = batch.mesh.geometry;
-      this.stripBySource.set(this.stripSource, this.stripGeometry);
-      this.mesh = new PIXI.Mesh({ geometry: this.stripGeometry, shader, state, label: 'lamp-map' });
-      this.meshCeil = new PIXI.Mesh({ geometry: this.stripGeometry, shader: shaderCeil, state, label: 'lamp-map-ceiling' });
-      // A depth test keeps the highest caster point and its entity; a mesh's blend mode holds only as a child (the sun
-      // map's host says why). Both halves in one render: they write apart.
-      this.mesh.blendMode = 'none';
-      this.meshCeil.blendMode = 'none';
-      this.host = new PIXI.Container();
-      this.host.addChild(this.mesh);
-      this.host.addChild(this.meshCeil);
-      const columnShader = (uniforms) => new PIXI.Shader({
-        ...this.mapProgram(true),
-        resources: {
-          uTexture: r.uTexture,
-          uSampler: r.uSampler,
-          uTexLut: r.uTexLut,
-          uMaps: this.worker.assets.atlasMapsSource ?? this.worker.lighting.emptyMapsSource(),
-          uMapsLut: this.worker.assets.mapsTableSourceOrEmpty(),
-          uFoot: this.worker.assets.footSourceOrEmpty(),
-          uLampTiles: this.tileSource,
-          uniforms,
-        },
-      });
-      this.columns = {
-        shader: columnShader(this.uniforms),
-        shaderCeil: columnShader(this.uniformsCeil),
-        grid: new Buffer({ data: lampColumnGrid(LAMP_MAP_COLUMNS), usage: BufferUsage.VERTEX }),
-        index: lampColumnIndex(LAMP_MAP_COLUMNS),
-        state,
-        blendMode: 'none',
-        rows: new Float32Array(64 * GPU_CASTER_FLOATS),
-        blocks: new Float32Array(64 * 4),
-        slots: [],
-        ring: 0,
-        label: 'lamp-map-columns',
-      };
-    }
-    // E-395: keyed stamp rows (11 floats, the statics by key) through the keyed cards; full rows as below.
-    if (keyedRows) return this._drawKeyed(gpu, stampN, pieceRows);
-    // The stamp rows, their light's z the tile + 1.
-    const n = stampN | 0;
-    const cap = batch.capacity | 0;
-    const keep = n > cap ? cap : n;
-    const len = keep * GPU_CASTER_FLOATS;
-    if (keep <= 0 || len > batch.data.length) return false;
-    const tiles = gpu.stampLightIdx;
-    const data = batch.data;
-    batch.copyIn(data, gpu.stamp, len);
-    for (let i = 0, at = GPU_CASTER_LIGHT_FLOAT + 2; i < keep; i++, at += GPU_CASTER_FLOATS) data[at] = tiles[i] + 1;
-    if (!batch.commitInstances(keep)) return false;
-    // DX-LAMPPANO: the strip's geometry follows the batch's (a new one when the batch grows), drawn for these rows.
-    const source = batch.mesh.geometry;
-    if (this.stripSource !== source) {
-      // The batch draws from a ring of geometries, a slot each frame: a strip over each, made once. Made again whenever
-      // the slot changed, it was a geometry a frame (96 KB/s of Pixi's garbage in Predator ?light3d=1). A batch that grew
-      // makes new ones: past a few, the strips go and are made again.
-      let strip = this.stripBySource.get(source);
-      if (strip === undefined) {
-        if (this.stripBySource.size >= LAMP_STRIP_SOURCES) {
-          for (const g of this.stripBySource.values()) g.destroy();
-          this.stripBySource.clear();
-        }
-        strip = this._cardGeometry(batch);
-        this.stripBySource.set(source, strip);
-      }
-      this.stripGeometry = strip;
-      this.stripSource = source;
-      this.mesh.geometry = strip;
-      this.meshCeil.geometry = strip;
-    }
-    this.stripGeometry.instanceCount = keep;
-    for (let half = 0; half < 2; half++) {
-      const group = half === 0 ? this.uniforms : this.uniformsCeil;
-      const u = group.uniforms;
-      u.uTileWorld[0] = this.tilesPerRow;
-      u.uTileWorld[1] = this.worker._lampTileSize;
-      u.uTileWorld[2] = half;
-      u.uSunK[3] = this.worker._heightScaleY > 0 ? this.worker._heightScaleY : 1;
-      u.uGroundInvScaleY = this.worker._groundInvScaleY || 1;
-      group.update();
-    }
-    const rtOpts = this.worker._rtRenderOpts;
-    rtOpts.container = this.host;
-    rtOpts.target = this.worker.lighting.lampMapRT;
-    rtOpts.clear = true;
-    rtOpts.clearColor = this.worker._clearTransparent;
-    this.worker._submitRender(rtOpts);
-    this.worker._gpuPassesThisFrame++;
-    // E-379: the rows that cast columns towards their lamp, as their own instances.
-    const lampColumns = this.worker.assets.atlasMapsSource !== null ? this.worker.shadowMaps._columnsHost(batch, keep, this.columns, 1) : null;
-    if (lampColumns !== null) {
-      rtOpts.container = lampColumns;
-      rtOpts.clear = false;
-      this.worker._submitRender(rtOpts);
-      this.worker._gpuPassesThisFrame++;
-    }
-    this._drawVolumes(rtOpts);
-    this.mapClear = false;
-    return true;
-  }
-
-  /**
-   * E-395: draw for keyed stamp rows (either backend): their light's z the tile + 1 (commitKeyedCasterRows), the cards'
-   * strip over the caster batch's keyed ring geometry (one a ring slot, made once), the two halves' keyed programs
-   * (lampMapVertex over spriteIndexedVertex's keyed stamp rows) sharing the full cards' uniform groups, then the volumes.
-   * No columns: keyed rows are sent only while no render casts them (shadowMaps.js registerKeyedCasters).
-   * @returns {boolean} whether it drew
-   */
-  _drawKeyed(gpu, stampN, pieceRows = false) {
+    if (this.uniforms === null) this._makePasses();
     const entities = this.worker.entitiesBatch;
     const casters = this.worker.gpuCasterBatch;
     if (!entities || !entities.keyed || !casters) return false;
@@ -681,6 +549,8 @@ export class PixiLampMap {
       const geometry = this._keyedStripFor(casters.keyedCasterGeometry(true));
       this.keyedMesh = new PIXI.Mesh({ geometry, shader, state, label: 'lamp-map-keyed' });
       this.keyedMeshCeil = new PIXI.Mesh({ geometry, shader: shaderCeil, state, label: 'lamp-map-keyed-ceiling' });
+      // A depth test keeps the highest caster point and its entity; a mesh's blend mode holds only as a child (the sun
+      // map's host says why). Both halves in one render: they write apart.
       this.keyedMesh.blendMode = 'none';
       this.keyedMeshCeil.blendMode = 'none';
       this.keyedHost = new PIXI.Container();
@@ -712,7 +582,7 @@ export class PixiLampMap {
     rtOpts.clearColor = this.worker._clearTransparent;
     this.worker._submitRender(rtOpts);
     this.worker._gpuPassesThisFrame++;
-    // The keyed rows that cast columns towards their lamp, as their own instances (E-379's, over keyed rows).
+    // E-379: the keyed rows that cast columns towards their lamp, as their own instances.
     const lampColumns = this.worker.assets.atlasMapsSource !== null ? this.worker.shadowMaps._keyedColumnsHost(keep, this.worker.shadowMaps._keyedColumnsFor('lamp', casters), 1) : null;
     if (lampColumns !== null) {
       rtOpts.container = lampColumns;
@@ -759,19 +629,6 @@ export class PixiLampMap {
     this._drawVolumes(rtOpts);
     this.mapClear = false;
     return true;
-  }
-
-  /**
-   * DX-LAMPPANO: the cards' geometry: the strip (aQuad: lampCardStrip) per vertex, and the sprite batch's instance
-   * attributes (this frame's stamp rows) per instance, as the columns' slots read them.
-   */
-  _cardGeometry(batch) {
-    const attributes = { aQuad: { buffer: this.stripBuffer, format: 'float32x2', stride: 8, offset: 0 } };
-    for (const [name, a] of Object.entries(batch.mesh.geometry.attributes)) {
-      if (name === 'aQuad') continue;
-      attributes[name] = { buffer: a.buffer, format: a.format, stride: a.stride, offset: a.offset, instance: true };
-    }
-    return new PIXI.Geometry({ attributes, indexBuffer: this.stripIndex });
   }
 
   /**

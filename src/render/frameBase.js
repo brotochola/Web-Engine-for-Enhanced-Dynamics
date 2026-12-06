@@ -497,7 +497,7 @@ export function sheetCastsSolid(json, proxy) {
 
 /**
  * N-203: whether a sheet of the big atlas stands on a contact (a render with height maps), whatever its json says the sun
- * casts. Left to its sheet, such a sheet casts its solid for the lamps (sunShadowMap.js compactColumnRows: a render's frame
+ * casts. Left to its sheet, such a sheet casts its solid for the lamps (sunShadowMap.js compactKeyedColumnRows: a render's frame
  * casts columns for them even when the sun takes its card), so the lamps' rows keep the frame the camera sees.
  * @param {{ animations?: object, frames?: object } | null | undefined} json the big atlas's
  * @param {{ animations?: Record<string, { prefixedName?: string }> } | null | undefined} proxy the sheet's proxy entry
