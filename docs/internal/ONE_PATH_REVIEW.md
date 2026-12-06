@@ -950,3 +950,30 @@ toolManager reads from `animationFrame`), `isAnimation(name)`.
 reading the columns.
 
 **Next:** DX-ATLASDEDUP (identical pictures packed once), then the atlas pages as a texture array.
+
+## DX-ATLASDEDUP: the same picture packed once (2026-12-06, branch `dx/onepath-sprites`)
+
+Plan and result: ATLAS_DEDUP_PLAN.md#DX-ATLASDEDUP. Premise R-2248, result R-2249.
+
+**What**: buildBigAtlas hashes each frame's texels from the pixels the trim already reads, confirms equal frames byte for
+byte (one sheet's at once, the rest before packing in declaration order, `src/core/atlas/atlasDedup.js`), packs and
+draws the first of each group and gives the others its rectangle. A frame with maps shares only with one whose maps'
+texels match. Every frame keeps its own json entry in its old place: frame ids, the texture table's slots, animation
+indices and saves do not move. No config key, no bake format change.
+
+**Atlas** (one page in every scene, before and after): adobeAnimate -66.7 % texels (1 530 frames on 530 rectangles),
+adobePieceCapture -62.8 %, Predator's sources -14.7 % (4094x1161 -> 2014x2014), `?light3d=1` -10.0 %, sunStreet -9.7 %,
+lpcCrowd `?variety=7` -2.7 %, `?variety=38` -3.9 %, `?variety=70` 41.6 M texels packed instead of 43.2 in its 8190x8190.
+Buenos Aires shares 6 of 2 563 frames (its atlas 9 px wider: the packer's layout). Scenes with no repeat: the same atlas.
+
+**Build time**: the dedup costs about 1 % of a cold build where nothing repeats (hashing 1.1 ns a texel); MaxRects'
+time moves with the layout (`?variety=38` +15 s, `?variety=70` -45 s).
+
+**Pictures**: no frame's texels change. The capture scenes with no repeat are identical to the pixel on WebGL and WebGPU
+(installed Chrome, GTX 1650, canvas, sun map, lamp map); adobePieceCapture and light3dCompare, whose atlases change size,
+differ by sampling exactly as the base does with its atlas one row taller. That dependence on the atlas size is older
+than this row and is noted in the plan's Later.
+
+**Commits**: c76bb658 (atlasBuildProbe), fffce8b5 (the dedup), b9585efd (the inspector).
+
+**Next:** the atlas pages as a texture array (and with them the texture table's flags past 786 432 frames).

@@ -472,3 +472,8 @@ Before it:
 - **Saves: format 10, earlier saves do not load** (DX-ONEPATH decision 2). The save holds the sprite ids as 16 bits; a
   save made by an earlier version is rejected at load with `SaveGame: this save is format 9; this build loads format 10
   only`.
+- **The big atlas packs each picture once** (DX-ATLASDEDUP): frames that show the same pixels (an Adobe Animate piece under
+  several names, an LPC sheet's repeated frames, the same part in several `.lpc` characters) share one rectangle, so the
+  atlas is smaller (an Adobe character's by about two thirds, an LPC sheet set's by a tenth). Frame names, ids and saves
+  are as they were; a game reading the atlas json finds those frames on the same rectangle. Where the atlas changes size,
+  sprites sampled between texels can move by a few levels at their edges, as when a game adds or removes a picture.

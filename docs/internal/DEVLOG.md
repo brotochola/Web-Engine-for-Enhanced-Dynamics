@@ -6,6 +6,28 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 6 December 2026 (late night) — The Same Picture, Packed Once
+
+**The big atlas packs each picture once: frames that show the same pixels share one rectangle.** Every picture a scene
+draws goes into one big texture, and until today a picture that appeared twice was packed twice. That happens more than
+it sounds: an Adobe Animate export lists the same piece under many names (the demo's willian has 1 507 sprites on 511
+rectangles), an LPC sheet repeats its idle frame in several animations, and a crowd of `.lpc` characters carries the
+same weapons, frame for frame, in every character.
+
+Now the atlas builder hashes each frame's pixels while it already has them in hand (the trim reads every sheet once),
+and before packing it groups the frames whose pixels are equal, byte for byte; a hash alone never merges two pictures.
+The first frame of each group is packed and drawn; the others point at its rectangle. Every frame keeps its own entry,
+with its own trim offset, size, pivot and maps window, so nothing after the atlas notices: no id, no index, no save
+changes. A frame with height or normal maps shares only with a frame whose maps match too.
+
+The willian demo's atlas went from 2520x4094 to 1854x1854, two thirds fewer texels to draw, upload and keep on the GPU.
+Predator's LPC civilians and the sunStreet people save about a tenth, the big `.lpc` crowds 3 to 4 %. Where nothing
+repeats, the hashing costs about 1 % of the atlas build. No frame's pixels change, and the capture scenes with no
+repeated picture are identical to the pixel on WebGL and WebGPU. The ones whose atlas changed size taught me something
+I did not know: a sprite's pixels at its edges depend on the size of the atlas it lives in, a little, whatever changes
+that size. Growing the old atlas by one empty row moves them just as much. Noted for later. The atlas inspector outlines
+a shared rectangle once and says how many frames show it.
+
 ## Sunday 6 December 2026 (night) — Asking an Entity What It Shows
 
 **A game asks an entity which sprite it shows by name now: `hasSprite()`, `getSpritesheetName()`,
