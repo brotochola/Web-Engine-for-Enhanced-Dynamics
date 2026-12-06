@@ -1,7 +1,9 @@
 // N-486: a `.lpc` frame's `groundY` (the cell's row where the floor is in that pose), from the file to the words the
 // shadow programs read: animationClips.js lpcPieceAsset's frameGroundY, the registry's copy for the workers, and each
 // step's ground code in the clip table's count word (pieceClipTable.js), picked by the same clock as the step's layers.
-// A small document built here, so the test does not depend on a fixture's data.
+// A small document built here, so the test does not depend on a fixture's data. N-489: the sun's landings of a grounded
+// layer (card, slab and the blend between) in a JS twin of spriteIndexed.js PIECE_SUN_GLSL, whose expressions
+// tests/node/spriteIndexed.test.js finds in the programs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -126,4 +128,104 @@ test('the clip table: the clock that picks a step\'s layers picks its ground cod
     assert.equal(plain[w] >>> 16, 0, `word ${w}: no code`);
   }
   assert.equal(differing, codes.filter((c) => c !== PIECE_GROUND_NONE).length);
+});
+
+// N-489: PIECE_SUN_GLSL's grounded branch in JS (no root turn, height 1). A layer is a w x h rectangle turned by `turn`
+// about its centre `c` (screen px from the root's ground point, y down); `seamY` is its frame's floor row from that point.
+const SLAB_ROWS = 6;
+/** The sun's terms (sunMapTerms) for a sun at 28 degrees, its shadows towards the lower left; heightScaleY 1. */
+const SUN = { kx: -1.33, ky: 1.33, perpX: 0.707, perpY: 0.707, hs: 1, inv: 1 };
+
+function layerPoint(L, q) {
+  const lx = (q[0] - 0.5) * L.w;
+  const ly = (q[1] - 0.5) * L.h;
+  const c = Math.cos(L.turn);
+  const s = Math.sin(L.turn);
+  return [L.c[0] + c * lx - s * ly, L.c[1] + s * lx + c * ly];
+}
+
+/** weedPieceGroundTop, weedPieceCardShare and weedPieceGroundQuad. */
+function groundTop(L) {
+  return L.seamY - Math.min(...[[0, 0], [1, 0], [0, 1], [1, 1]].map((q) => layerPoint(L, q)[1]));
+}
+function cardShare(L) {
+  const x = Math.min(Math.max(groundTop(L) / SLAB_ROWS - 1, 0), 1);
+  return x * x;
+}
+function groundQuad(L, q0) {
+  const q = [...q0];
+  const h00 = L.seamY - layerPoint(L, [0, 0])[1];
+  const du = L.seamY - layerPoint(L, [1, 0])[1] - h00;
+  const dv = L.seamY - layerPoint(L, [0, 1])[1] - h00;
+  const h = h00 + du * q[0] + dv * q[1];
+  if (h >= 0) return q;
+  if (Math.abs(dv) >= Math.abs(du)) {
+    const far = h + dv * (1 - 2 * q[1]);
+    if (far > 0) q[1] += (1 - 2 * q[1]) * (h / (h - far));
+  } else {
+    const far = h + du * (1 - 2 * q[0]);
+    if (far > 0) q[0] += (1 - 2 * q[0]) * (h / (h - far));
+  }
+  return q;
+}
+
+/** A corner's landing on the floor (floor px) and the height it writes. */
+function sunLanding(L, q) {
+  const share = cardShare(L);
+  const cut = groundQuad(L, q);
+  const x0 = layerPoint(L, [0.5, 0.5])[0];
+  const p = layerPoint(L, cut);
+  const pt = [p[0] - x0, p[1] - L.seamY];
+  const z = Math.max(-pt[1], 0) / SUN.hs;
+  const card = [x0 + pt[0] * SUN.perpX - z * SUN.kx, L.seamY * SUN.inv + pt[0] * SUN.perpY - z * SUN.ky];
+  const own = layerPoint(L, q);
+  const zS = SLAB_ROWS / SUN.hs;
+  const slab = [own[0] - zS * SUN.kx, own[1] * SUN.inv - zS * SUN.ky];
+  const mix = (a, b) => a + (b - a) * share;
+  return { x: mix(slab[0], card[0]), y: mix(slab[1], card[1]), z: mix(zS, z), share };
+}
+
+/** A body 10 x 40 px falling over about its foot on the floor row, 32 px above the root's ground: turned by `a`. */
+function falling(a) {
+  const half = 20;
+  return { w: 10, h: 40, turn: a, c: [half * Math.sin(a), -32 - half * Math.cos(a)], seamY: -32 };
+}
+
+test('N-489: a lying layer casts its footprint lifted by the slab; a standing one its card; no step drops or jumps', () => {
+  const corners = [[0, 0], [1, 0], [0, 1], [1, 1]];
+  // Lying flat (turned 90 degrees, 5 px above the row): every corner where it is drawn, moved by the slab along the ray.
+  const lying = falling(Math.PI / 2);
+  assert.ok(groundTop(lying) <= SLAB_ROWS);
+  for (const q of corners) {
+    const at = sunLanding(lying, q);
+    const own = layerPoint(lying, q);
+    assert.ok(Math.abs(at.x - (own[0] - SLAB_ROWS * SUN.kx)) < 1e-9 && Math.abs(at.y - (own[1] - SLAB_ROWS * SUN.ky)) < 1e-9);
+    assert.equal(at.z, SLAB_ROWS, 'the slab\'s top');
+  }
+  // Upright: the card alone (N-486's), its top corners as high as the layer.
+  const upright = falling(0);
+  assert.equal(cardShare(upright), 1);
+  assert.equal(sunLanding(upright, [0, 0]).z, 40);
+  // From nearly down (77 degrees, its top 14 px up: the card alone) to flat in 0.01 degree steps: no corner's landing
+  // moves by more than half a px a step (the 2-row cut it replaces dropped the whole shadow in one), and the share runs
+  // from the card to the slab. (Earlier, at 75.96 degrees here, N-486's cut moves a lying corner along its row instead
+  // of its column, where the two are as steep: a jump in the card that is not N-489's.)
+  let prev = null;
+  let shares = 0;
+  for (let deg = 77; deg <= 90; deg += 0.01) {
+    const L = falling((deg * Math.PI) / 180);
+    const now = corners.map((q) => sunLanding(L, q));
+    if (now[0].share > 0 && now[0].share < 1) shares++;
+    if (prev) {
+      for (let k = 0; k < 4; k++) {
+        const dx = now[k].x - prev[k].x;
+        const dy = now[k].y - prev[k].y;
+        const step = Math.sqrt(dx * dx + dy * dy);
+        assert.ok(step < 0.5, `${deg.toFixed(2)} degrees, corner ${k}: its landing moved ${step.toFixed(2)} px`);
+      }
+    }
+    prev = now;
+  }
+  assert.equal(sunLanding(falling((77 * Math.PI) / 180), [0, 0]).share, 1, 'nearly down: the card still');
+  assert.ok(shares > 100, 'the fall passes through the blend');
 });
