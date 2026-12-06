@@ -1,6 +1,8 @@
 /**
  * Bake a scene's textures/spritesheets into bigAtlas.png + bigAtlas.json
  * (proxySheets + individualTextures live in json.meta; each frame's base and footprint in its frame).
+ * DX-ONEPATH step 5: an atlas of several pages writes its first as bigAtlas.png and each other as bigAtlas-<page>.png
+ * beside it, json.meta.pages naming each page's file (image) and size; a frame on a page past the first says so (page).
  * DX-MAPS: when a sheet has height or normal maps, the atlas's twin page goes beside it as bigAtlas_maps.png, its texels
  * as they are (an RGBA PNG written here, not through a canvas), and json.meta.mapsImage names it for the loader.
  *
@@ -135,11 +137,14 @@ async function main() {
             options: { ...packOptions, atlasCache: false }, camera, unshadedGlows, decals: false, worker, withMapsTexels: true,
           });
           worker.close();
-          const canvas = document.createElement('canvas');
-          canvas.width = atlas.imageBitmap.width;
-          canvas.height = atlas.imageBitmap.height;
-          canvas.getContext('2d').drawImage(atlas.imageBitmap, 0, 0);
-          packed = { json: atlas.json, canvas, mapsTexels: atlas.mapsTexels };
+          const canvases = atlas.imageBitmaps.map((bitmap) => {
+            const canvas = document.createElement('canvas');
+            canvas.width = bitmap.width;
+            canvas.height = bitmap.height;
+            canvas.getContext('2d').drawImage(bitmap, 0, 0);
+            return canvas;
+          });
+          packed = { json: atlas.json, canvases, mapsTexels: atlas.mapsTexels };
         } else {
           packed = await SpriteSheetRegistry.createBigAtlas(assetsToLoad, {
             ...packOptions,
@@ -241,7 +246,7 @@ async function main() {
         const mapsSize = packed.json.meta.mapsSize ?? size;
         return {
           json: packed.json,
-          pngDataUrl: packed.canvas.toDataURL('image/png'),
+          pngDataUrls: packed.canvases.map((canvas) => canvas.toDataURL('image/png')),
           mapsPngDataUrl: packed.mapsTexels ? await encodeRgbaPng(mapsSize.w, mapsSize.h, packed.mapsTexels) : null,
           size,
           proxyCount: Object.keys(packed.json.meta.proxySheets).length,
@@ -253,21 +258,28 @@ async function main() {
 
     await fs.mkdir(outDir, { recursive: true });
     const jsonPath = path.join(outDir, 'bigAtlas.json');
-    const pngPath = path.join(outDir, 'bigAtlas.png');
     const mapsPath = path.join(outDir, MAPS_FILE);
     const pngBytes = (dataUrl) => Buffer.from(dataUrl.replace(/^data:image\/png;base64,/, ''), 'base64');
 
     // DX-MAPS: the loader finds the twin page by this name, beside bigAtlas.png (Scene._loadBakedMapsPage).
     if (result.mapsPngDataUrl) result.json.meta.mapsImage = MAPS_FILE;
+    // DX-ONEPATH step 5: each page's file, named in meta.pages (bakedAtlas.js bakedPageUrls).
+    const pageFile = (i) => (i === 0 ? 'bigAtlas.png' : `bigAtlas-${i}.png`);
+    result.json.meta.pages = result.json.meta.pages.map((p, i) => ({ ...p, image: pageFile(i) }));
     await fs.writeFile(jsonPath, JSON.stringify(result.json));
-    await fs.writeFile(pngPath, pngBytes(result.pngDataUrl));
+    for (let i = 0; i < result.pngDataUrls.length; i++) await fs.writeFile(path.join(outDir, pageFile(i)), pngBytes(result.pngDataUrls[i]));
+    // Pages left by an earlier bake with more of them: no JSON names them now.
+    for (const name of await fs.readdir(outDir)) {
+      const m = /^bigAtlas-(\d+)\.png$/.exec(name);
+      if (m && Number(m[1]) >= result.pngDataUrls.length) await fs.rm(path.join(outDir, name), { force: true });
+    }
     if (result.mapsPngDataUrl) await fs.writeFile(mapsPath, pngBytes(result.mapsPngDataUrl));
     // A page left by an earlier bake of a scene that had maps then: no JSON names it now.
     else await fs.rm(mapsPath, { force: true });
 
     console.log(
       `Baked bigAtlas (packed on the ${via === 'worker' ? 'atlas worker' : 'page'}) → ${outRel}\n` +
-        `  ${result.size.w}x${result.size.h}, ${result.frameCount} frames, ` +
+        `  ${result.size.w}x${result.size.h}${result.pngDataUrls.length > 1 ? ` (${result.pngDataUrls.length} pages)` : ''}, ${result.frameCount} frames, ` +
         `${result.proxyCount} proxy sheets` +
         (result.mapsPngDataUrl ? `, maps page ${MAPS_FILE}` : '')
     );

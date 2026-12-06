@@ -37,9 +37,9 @@ export function cutPixels(pixels, x, y, w, h) {
  * first frame (an animation without frames, or whose first frame is not in the json, has none), then ids A, A + 1, … every
  * frame in the json's order. Each frame is read once: an animation's id shares its first frame's pixels (the same
  * ArrayBuffer under both ids; nothing writes them, and a structured clone keeps one copy).
- * @param {{ frames: Record<string, { frame: { x: number, y: number, w: number, h: number } }>, animations: Record<string, string[]> }} json
- * @param {(x: number, y: number, w: number, h: number) => Uint8ClampedArray} readRect the atlas's pixels in a rectangle
- *   (getImageData's, un-premultiplied), w × h × 4 bytes
+ * @param {{ frames: Record<string, { frame: { x: number, y: number, w: number, h: number }, page?: number }>, animations: Record<string, string[]> }} json
+ * @param {(x: number, y: number, w: number, h: number, page: number) => Uint8ClampedArray} readRect the atlas's pixels in a
+ *   rectangle of a page (DX-ONEPATH step 5: the frame's, 0 without one; getImageData's, un-premultiplied), w × h × 4 bytes
  * @returns {{ textures: Record<number, { width: number, height: number, rgba: ArrayBuffer }>, frameNameToId: Record<string, number> }}
  */
 export function decalTexturesFrom(json, readRect) {
@@ -50,10 +50,10 @@ export function decalTexturesFrom(json, readRect) {
   const frameNameToId = {};
   /** @type {Map<string, ArrayBuffer>} */
   const read = new Map();
-  const pixelsOf = (name, frame) => {
+  const pixelsOf = (name, frame, page) => {
     let rgba = read.get(name);
     if (rgba === undefined) {
-      rgba = readRect(frame.x, frame.y, frame.w, frame.h).buffer;
+      rgba = readRect(frame.x, frame.y, frame.w, frame.h, page | 0).buffer;
       read.set(name, rgba);
     }
     return rgba;
@@ -63,7 +63,7 @@ export function decalTexturesFrom(json, readRect) {
     const frameData = frames[frameName];
     if (!frameData) continue;
     const frame = frameData.frame;
-    textures[frameTextureId] = { width: frame.w, height: frame.h, rgba: pixelsOf(frameName, frame) };
+    textures[frameTextureId] = { width: frame.w, height: frame.h, rgba: pixelsOf(frameName, frame, frameData.page) };
     frameNameToId[frameName] = frameTextureId;
     frameTextureId++;
   }
@@ -73,7 +73,7 @@ export function decalTexturesFrom(json, readRect) {
     const frameData = frames[frameList[0]];
     if (!frameData) continue;
     const frame = frameData.frame;
-    textures[textureId] = { width: frame.w, height: frame.h, rgba: pixelsOf(frameList[0], frame) };
+    textures[textureId] = { width: frame.w, height: frame.h, rgba: pixelsOf(frameList[0], frame, frameData.page) };
   }
   return { textures, frameNameToId };
 }
@@ -102,13 +102,14 @@ export function needsFrameTexels(json) {
  * fillFrameTexels on a copy of the frames, returning only what it wrote: { name: [texels, solidTexels, solidRect] } for each
  * frame it filled (solidRect null without one), which applyFrameTexels writes into the json on the other side of a postMessage.
  * @param {{ frames: object, meta?: object }} json
- * @param {{ data: Uint8ClampedArray, x: number, y: number, width: number, height: number }} pixels the whole atlas
+ * @param {(page: number) => { data: Uint8ClampedArray, x: number, y: number, width: number, height: number }} pixelsOf a
+ *   whole page of the atlas (DX-ONEPATH step 5)
  * @returns {Record<string, [number, number, number[]|null]>}
  */
-export function frameTexelsFrom(json, pixels) {
+export function frameTexelsFrom(json, pixelsOf) {
   const frames = {};
-  for (const [name, f] of Object.entries(json.frames || {})) frames[name] = f ? { frame: f.frame, base: f.base } : f;
-  fillFrameTexels({ frames, meta: { maps: json.meta?.maps } }, () => pixels);
+  for (const [name, f] of Object.entries(json.frames || {})) frames[name] = f ? { frame: f.frame, page: f.page, base: f.base } : f;
+  fillFrameTexels({ frames, meta: { maps: json.meta?.maps } }, pixelsOf);
   const out = {};
   for (const [name, f] of Object.entries(frames)) {
     const orig = json.frames[name];
@@ -136,42 +137,49 @@ export function applyFrameTexels(json, texels) {
 
 /**
  * Read a decoded atlas's pixels for the page: its decal textures (when `decals`), and the texels a bake from before
- * H-EDGE lacks. The image is drawn once into a 2D canvas (as the page drew it before SST-5, so the pixels read are the
- * same: un-premultiplied from the canvas's premultiplied store); with texels to fill the whole atlas is read once and the
+ * H-EDGE lacks. Each page is drawn once into a 2D canvas (as the page drew the atlas before SST-5, so the pixels read are
+ * the same: un-premultiplied from the canvas's premultiplied store); with texels to fill each page is read once and the
  * frames cut from it, else each frame is read where it is.
- * @param {CanvasImageSource & { width: number, height: number }} image the decoded atlas (an ImageBitmap)
+ * @param {Array<CanvasImageSource & { width: number, height: number }>} images the decoded atlas, a picture a page (its
+ *   ImageBitmaps)
  * @param {{ frames: object, animations: object, meta?: object }} json
  * @param {{ decals: boolean, texels?: boolean, makeCanvas: (w: number, h: number) => { getContext: Function } }} opts
  *   texels: false reads no texels whatever the json lacks (a packed atlas's built-ins have none, as packed)
  * @returns {{ decals: ReturnType<typeof decalTexturesFrom> | null, texels: Record<string, [number, number]> | null }}
  */
-export function readAtlasPixels(image, json, { decals, texels = true, makeCanvas }) {
+export function readAtlasPixels(images, json, { decals, texels = true, makeCanvas }) {
   if (!decals && !(texels && needsFrameTexels(json))) return { decals: null, texels: null };
-  const ctx = makeCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(image, 0, 0);
-  return readCanvasPixels(ctx, image.width, image.height, json, { decals, texels });
+  const pages = images.map((image) => {
+    const ctx = makeCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(image, 0, 0);
+    return { ctx, width: image.width, height: image.height };
+  });
+  return readCanvasPixels(pages, json, { decals, texels });
 }
 
 /**
- * readAtlasPixels on an atlas already drawn into a 2D context (willReadFrequently) of width × height.
- * @param {CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D} ctx
- * @param {number} width
- * @param {number} height
+ * readAtlasPixels on an atlas already drawn into 2D contexts (willReadFrequently), one a page. A frame whose page is not
+ * there reads transparent.
+ * @param {Array<{ ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, width: number, height: number }>} pages
  * @param {{ frames: object, animations: object, meta?: object }} json
  * @param {{ decals: boolean, texels?: boolean }} opts
  */
-export function readCanvasPixels(ctx, width, height, json, { decals, texels = true }) {
+export function readCanvasPixels(pages, json, { decals, texels = true }) {
   const texelsNeeded = texels && needsFrameTexels(json);
   if (!decals && !texelsNeeded) return { decals: null, texels: null };
   if (texelsNeeded) {
-    const pixels = { data: ctx.getImageData(0, 0, width, height).data, x: 0, y: 0, width, height };
+    const read = pages.map((p) => ({ data: p.ctx.getImageData(0, 0, p.width, p.height).data, x: 0, y: 0, width: p.width, height: p.height }));
+    const none = { data: new Uint8ClampedArray(0), x: 0, y: 0, width: 0, height: 0 };
+    const pixelsOf = (page) => read[page] ?? none;
     return {
-      decals: decals ? decalTexturesFrom(json, (x, y, w, h) => cutPixels(pixels, x, y, w, h)) : null,
-      texels: frameTexelsFrom(json, pixels),
+      decals: decals ? decalTexturesFrom(json, (x, y, w, h, page) => cutPixels(pixelsOf(page), x, y, w, h)) : null,
+      texels: frameTexelsFrom(json, pixelsOf),
     };
   }
   return {
-    decals: decalTexturesFrom(json, (x, y, w, h) => (w > 0 && h > 0 ? ctx.getImageData(x, y, w, h).data : new Uint8ClampedArray(0))),
+    decals: decalTexturesFrom(json, (x, y, w, h, page) => (w > 0 && h > 0 && pages[page]
+      ? pages[page].ctx.getImageData(x, y, w, h).data
+      : new Uint8ClampedArray(Math.max(0, w * h * 4)))),
     texels: null,
   };
 }

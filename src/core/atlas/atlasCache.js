@@ -2,7 +2,7 @@
 // same scene (the developer reloading, the returning player) loads it as a baked one instead of packing it again. The key
 // hashes (SHA-256) the format's version, the engine's version, the code that draws and packs it (in a source build its
 // modules' text, in a bundle the hash of the sources it was built from), the scene's atlas assets as declared, the packer's options as they resolve, and each source file's bytes:
-// a changed byte, option, built-in or engine misses. An entry is the json, the atlas as a PNG (its 2D canvas's own
+// a changed byte, option, built-in or engine misses. An entry is the json, the atlas as a PNG a page (its 2D canvas's own
 // encoding: the pixels getImageData reads, which premultiply back to the canvas's own) and the twin page's texels as they
 // are (data: no PNG, no colour space). A load writes its entry after it handed the atlas over, and drops the entries of
 // the same atlas under other keys. Works on any thread with `caches` and `crypto.subtle` (the atlas worker, the page).
@@ -13,7 +13,7 @@ import { loadMark } from '../../util/loadMarks.js';
 import { resolvedAssetUrl } from '../../util/fetchAsset.js';
 
 /** The entries' format: bump it when what an entry holds, or how it is read, changes. */
-export const ATLAS_CACHE_FORMAT = 1;
+export const ATLAS_CACHE_FORMAT = 2;
 /** The Cache Storage cache the entries live in. */
 export const ATLAS_CACHE_NAME = 'weedjs-atlas';
 /** Where an entry's files are keyed, under the page's origin (Cache Storage keys are URLs; nothing fetches them). */
@@ -184,10 +184,10 @@ export async function hashAtlasSources(urls, fetchFn = (u) => fetch(u)) {
   }));
 }
 
-/** The URLs an entry's files are keyed by: its atlas's slot (its sources' identity) and its key. */
+/** The URLs an entry's files are keyed by: its atlas's slot (its sources' identity) and its key; a page's PNG by its index. */
 function entryUrls(origin, slot, key) {
   const dir = `${origin}${ENTRY_PATH}/${slot}/${key}`;
-  return { json: `${dir}/atlas.json`, png: `${dir}/atlas.png`, maps: `${dir}/maps.rgba` };
+  return { json: `${dir}/atlas.json`, png: (page) => `${dir}/atlas-${page}.png`, maps: `${dir}/maps.rgba` };
 }
 
 /**
@@ -205,19 +205,21 @@ export async function atlasCacheSlot(assets) {
  * @param {string} origin
  * @param {string} slot
  * @param {string} key
- * @returns {Promise<{ json: object, png: Blob, maps: Uint8ClampedArray | null } | null>}
+ * @returns {Promise<{ json: object, pngs: Blob[], maps: Uint8ClampedArray | null } | null>} pngs: a page each (DX-ONEPATH
+ *   step 5: as many as the json's meta.pages)
  */
 export async function readAtlasCache(storage, origin, slot, key) {
   const cache = await storage.open(ATLAS_CACHE_NAME);
   const urls = entryUrls(origin, slot, key);
-  const [jsonResponse, pngResponse, mapsResponse] = await Promise.all([
-    cache.match(urls.json), cache.match(urls.png), cache.match(urls.maps),
-  ]);
-  if (!jsonResponse || !pngResponse) return null;
+  const [jsonResponse, mapsResponse] = await Promise.all([cache.match(urls.json), cache.match(urls.maps)]);
+  if (!jsonResponse) return null;
   const json = await jsonResponse.json();
-  if (json?.meta?.mapsSize && !mapsResponse) return null;
-  const [png, maps] = await Promise.all([pngResponse.blob(), mapsResponse ? mapsResponse.arrayBuffer() : null]);
-  return { json, png, maps: maps ? new Uint8ClampedArray(maps) : null };
+  const pages = Array.isArray(json?.meta?.pages) ? json.meta.pages.length : 0;
+  if (pages === 0 || (json?.meta?.mapsSize && !mapsResponse)) return null;
+  const pngResponses = await Promise.all(Array.from({ length: pages }, (_, p) => cache.match(urls.png(p))));
+  if (pngResponses.some((r) => !r)) return null;
+  const [pngs, maps] = await Promise.all([Promise.all(pngResponses.map((r) => r.blob())), mapsResponse ? mapsResponse.arrayBuffer() : null]);
+  return { json, pngs, maps: maps ? new Uint8ClampedArray(maps) : null };
 }
 
 /**
@@ -227,7 +229,7 @@ export async function readAtlasCache(storage, origin, slot, key) {
  * @param {CacheStorage} storage
  * @param {string} origin
  * @param {string} slot
- * @returns {Promise<{ key: string, hit: { json: object, png: Blob, maps: Uint8ClampedArray | null } } | null>}
+ * @returns {Promise<{ key: string, hit: { json: object, pngs: Blob[], maps: Uint8ClampedArray | null } } | null>}
  */
 export async function readAtlasCacheSlot(storage, origin, slot) {
   const cache = await storage.open(ATLAS_CACHE_NAME);
@@ -264,14 +266,16 @@ export async function atlasCacheSlotOf(given) {
  * @param {string} origin
  * @param {string} slot
  * @param {string} key
- * @param {{ json: object, png: Blob, maps: Uint8ClampedArray | null }} entry
+ * @param {{ json: object, pngs: Blob[], maps: Uint8ClampedArray | null }} entry pngs: a page each
  */
 export async function writeAtlasCache(storage, origin, slot, key, entry) {
   const cache = await storage.open(ATLAS_CACHE_NAME);
   const urls = entryUrls(origin, slot, key);
   // The json last: an entry is read only when its json is there, so a write cut short is a miss, not half an atlas.
   if (entry.maps) await cache.put(urls.maps, new Response(entry.maps, { headers: { 'content-type': 'application/octet-stream' } }));
-  await cache.put(urls.png, new Response(entry.png, { headers: { 'content-type': 'image/png' } }));
+  for (let p = 0; p < entry.pngs.length; p++) {
+    await cache.put(urls.png(p), new Response(entry.pngs[p], { headers: { 'content-type': 'image/png' } }));
+  }
   await cache.put(urls.json, new Response(JSON.stringify(entry.json), { headers: { 'content-type': 'application/json' } }));
   const prefix = `${origin}${ENTRY_PATH}/${slot}/`;
   const mine = `${prefix}${key}/`;

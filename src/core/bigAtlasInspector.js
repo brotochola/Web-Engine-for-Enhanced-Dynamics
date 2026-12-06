@@ -4,18 +4,18 @@ import { ATLAS_MAP_MODES, atlasMapsAt, atlasMapsImage } from './atlasMapsView.js
 
 /**
  * BigAtlasInspector - Shows the generated atlas with frame overlays
- * Usage: BigAtlasInspector.show(await scene.bigAtlasInspect(), scene.bigAtlasJson)
+ * Usage: BigAtlasInspector.show(await scene.bigAtlasInspect(), scene.bigAtlasJson) (the atlas's pages as canvases, DX-ONEPATH step 5)
  */
 class BigAtlasInspector {
   static panel = null;
   /** DBG-6: the twin page read for the maps modes, and the json it belongs to (read once per atlas). */
   static _mapsPage = null;
   static _mapsJson = null;
-  /** DBG-6: the atlas made into a canvas for the entity inspector, and the json it belongs to. */
+  /** DBG-6: the atlas made into canvases (a page each) for the entity inspector, and the json it belongs to. */
   static _atlasCanvas = null;
   static _atlasJson = null;
 
-  /** DBG-6: a scene's atlas as a canvas, made once per atlas json (the page keeps none: SST-5). */
+  /** DBG-6: a scene's atlas as canvases, a page each, made once per atlas json (the page keeps none: SST-5). */
   static async atlasCanvas(scene) {
     if (typeof scene?.bigAtlasInspect !== 'function') return null;
     if (this._atlasJson !== scene.bigAtlasJson) {
@@ -33,12 +33,26 @@ class BigAtlasInspector {
 
   /**
    * Show the bigAtlas in an overlay panel
-   * @param {HTMLCanvasElement} atlasCanvas - The generated atlas canvas
+   * @param {HTMLCanvasElement[]} atlasCanvases - The generated atlas's pages, a canvas each (a select shows one at a time)
    * @param {Object} atlasJson - The atlas metadata (frames, animations)
    * @param {(() => Promise<{ texels: Uint8ClampedArray, width: number, height: number } | null>) | null} [inspectMaps]
    *   DBG-6: the twin page's texels on demand; with it, and a sheet with maps, a mode select shows the maps
    */
-  static show(atlasCanvas, atlasJson, inspectMaps = null) {
+  static show(atlasCanvases, atlasJson, inspectMaps = null) {
+    // DX-ONEPATH step 5: the page shown, and its frames.
+    let pageIndex = 0;
+    let atlasCanvas = atlasCanvases[0];
+    const pageJsons = new Map();
+    const jsonOfPage = (p) => {
+      let j = pageJsons.get(p);
+      if (j === undefined) {
+        const frames = {};
+        for (const [name, f] of Object.entries(atlasJson.frames)) if ((f.page | 0) === p) frames[name] = f;
+        j = { ...atlasJson, frames };
+        pageJsons.set(p, j);
+      }
+      return j;
+    };
     if (this.panel) {
       this.panel.remove();
     }
@@ -107,8 +121,9 @@ class BigAtlasInspector {
     const animCount = Object.keys(atlasJson.animations).length;
     const { w, h } = atlasJson.meta.size;
 
+    const pages = atlasJson.meta.pages || [{ w, h }];
     info.innerHTML = `
-      <strong>Atlas Size:</strong> ${w}x${h}px<br>
+      <strong>Atlas Size:</strong> ${w}x${h}px${pages.length > 1 ? ` (${pages.length} pages: ${pages.map((p) => `${p.w}x${p.h}`).join(', ')})` : ''}<br>
       <strong>Total Frames:</strong> ${frameCount}<br>
       <strong>Total Animations:</strong> ${animCount}<br>
       <strong>Format:</strong> ${atlasJson.meta.format}<br>
@@ -135,7 +150,7 @@ class BigAtlasInspector {
     `;
     downloadBtn.onclick = () => {
       const link = document.createElement('a');
-      link.download = `bigAtlas_${w}x${h}.png`;
+      link.download = pages.length > 1 ? `bigAtlas_${w}x${h}_page${pageIndex}.png` : `bigAtlas_${w}x${h}.png`;
       link.href = atlasCanvas.toDataURL();
       link.click();
     };
@@ -218,7 +233,7 @@ class BigAtlasInspector {
         // DX-ATLASDEDUP: frames that show the same picture share a rectangle: it is outlined once, named by its first frame
         // and how many others show it.
         const onRect = new Map();
-        for (const [frameName, frameData] of Object.entries(atlasJson.frames)) {
+        for (const [frameName, frameData] of Object.entries(jsonOfPage(pageIndex).frames)) {
           const { x, y, w, h } = frameData.frame;
           const key = `${x},${y},${w},${h}`;
           const seen = onRect.get(key);
@@ -252,6 +267,27 @@ class BigAtlasInspector {
 
     canvasContainer.appendChild(displayCanvas);
     canvasContainer.appendChild(overlayCanvas);
+
+    // DX-ONEPATH step 5: one page of the texture array at a time.
+    if (atlasCanvases.length > 1) {
+      const pageSelect = document.createElement('select');
+      pageSelect.style.cssText = 'margin-left: 10px; padding: 6px; font-size: 14px;';
+      atlasCanvases.forEach((c, i) => {
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        opt.textContent = `page ${i} (${c.width}x${c.height})`;
+        pageSelect.appendChild(opt);
+      });
+      pageSelect.onchange = () => {
+        pageIndex = Number(pageSelect.value);
+        atlasCanvas = atlasCanvases[pageIndex];
+        displayCanvas.width = overlayCanvas.width = atlasCanvas.width;
+        displayCanvas.height = overlayCanvas.height = atlasCanvas.height;
+        ctx.drawImage(atlasCanvas, 0, 0);
+        drawFrameOverlays();
+      };
+      controls.appendChild(pageSelect);
+    }
 
     // DBG-6: the maps modes and the readout under the pointer.
     const readout = document.createElement('div');
@@ -292,7 +328,7 @@ class BigAtlasInspector {
       const x = Math.floor(((e.clientX - r.left) * displayCanvas.width) / r.width);
       const y = Math.floor(((e.clientY - r.top) * displayCanvas.height) / r.height);
       const page = this._mapsJson === atlasJson ? this._mapsPage : null;
-      const at = atlasMapsAt(page, atlasJson, x, y);
+      const at = atlasMapsAt(page, jsonOfPage(pageIndex), x, y);
       if (!at) {
         readout.textContent = '';
         return;
@@ -342,12 +378,14 @@ class BigAtlasInspector {
 
   /**
    * Toggle the inspector panel
+   * @param {HTMLCanvasElement[]} atlasCanvases - The atlas's pages, a canvas each (show's)
+   * @param {Object} atlasJson
    */
-  static toggle(atlasCanvas, atlasJson) {
+  static toggle(atlasCanvases, atlasJson) {
     if (this.panel) {
       this.hide();
     } else {
-      this.show(atlasCanvas, atlasJson);
+      this.show(atlasCanvases, atlasJson);
     }
   }
 }

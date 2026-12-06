@@ -93,17 +93,19 @@ const PACK_REFILL_START = 1.25;
  * a .lpc character's 1 395 pieces came out 714 × 2 028 px, 45 % full), again in a square bin sized to them
  * (PACK_REFILL_START times their padded area, grown 5 % until all fit, within the maximum). The one with fewer texels is
  * kept. An atlas packed well the first time (the Buenos Aires demo's, 83 %) is packed once, as before.
+ * DX-ONEPATH step 5: images that do not all fit the bin go on pages, each a maxWidth × maxHeight bin (placeAtlasPages:
+ * each image on the first page it fits, a new page when none holds it), the layers of one texture array.
  * @param {Array<{ name: string, width: number, height: number }>} images
- * @param {number} maxWidth
+ * @param {number} maxWidth a page's
  * @param {number} maxHeight
  * @param {number} padding
- * @returns {{ rects: Array<{ x: number, y: number, width: number, height: number }>, width: number, height: number }}
+ * @returns {{ rects: Array<{ x: number, y: number, width: number, height: number, page: number }>, width: number,
+ *   height: number, pages: Array<{ width: number, height: number }> }} width and height: the largest page's (each page's
+ *   frames' bounding box in `pages`)
  */
 export function packAtlasImages(images, maxWidth, maxHeight, padding) {
   const first = placeAtlasImages(images, maxWidth, maxHeight, padding);
-  if (first.failed >= 0) {
-    throw new Error(`Could not fit "${images[first.failed].name}" into atlas. Try increasing maxWidth/maxHeight.`);
-  }
+  if (first.failed >= 0) return placeAtlasPages(images, maxWidth, maxHeight, padding);
   let area = 0;
   let widest = 0;
   let tallest = 0;
@@ -146,7 +148,10 @@ export function mipAlignedSide(used, max) {
   return aligned <= max ? aligned : Math.max(used, max);
 }
 
-/** Every image into a binW × binH bin, in order: the rectangles and their bounding box, or the first that did not fit. */
+/**
+ * Every image into a binW × binH bin, in order: the rectangles (page 0) and their bounding box, or the first that did not
+ * fit.
+ */
 function placeAtlasImages(images, binW, binH, padding) {
   const packer = new MaxRectsPacker(binW, binH, padding);
   const rects = new Array(images.length);
@@ -155,13 +160,77 @@ function placeAtlasImages(images, binW, binH, padding) {
   for (let k = 0; k < images.length; k++) {
     const d = images[k];
     const rect = packer.insert(d.width, d.height);
-    if (!rect) return { rects, width, height, failed: k };
+    if (!rect) return { rects, width, height, failed: k, pages: [{ width, height }] };
+    rect.page = 0;
     rects[k] = rect;
     if (rect.x + rect.width > width) width = rect.x + rect.width;
     if (rect.y + rect.height > height) height = rect.y + rect.height;
   }
-  return { rects, width, height, failed: -1 };
+  return { rects, width, height, failed: -1, pages: [{ width, height }] };
 }
+
+/**
+ * DX-ONEPATH step 5: the most pages an atlas has: the layers a texture array is sure to hold (WebGL 2's least
+ * MAX_ARRAY_TEXTURE_LAYERS, WebGPU's default maxTextureArrayLayers), and what the texture table's page keeps exactly
+ * (instancedSpriteBatch.js TEX_LUT_PAGE_STRIDE).
+ */
+export const ATLAS_MAX_PAGES = 256;
+
+/**
+ * DX-ONEPATH step 5: images on pages of binW × binH, in order: each on the first page it fits (a page that refused an
+ * image at least as wide and as tall is not asked again: its free space only shrinks), a new page when none holds it.
+ * @returns {{ rects: Array<{ x: number, y: number, width: number, height: number, page: number }>, width: number,
+ *   height: number, pages: Array<{ width: number, height: number }> }}
+ */
+export function placeAtlasPages(images, binW, binH, padding) {
+  const pages = [];
+  const rects = new Array(images.length);
+  for (let k = 0; k < images.length; k++) {
+    const d = images[k];
+    let rect = null;
+    for (let p = 0; p < pages.length && rect === null; p++) {
+      const page = pages[p];
+      if (d.width >= page.refusedW && d.height >= page.refusedH) continue;
+      rect = page.packer.insert(d.width, d.height);
+      if (rect === null) {
+        // The smallest refusal kept: what it refused, anything as large is refused too.
+        if (d.width * d.height < page.refusedW * page.refusedH) {
+          page.refusedW = d.width;
+          page.refusedH = d.height;
+        }
+      } else {
+        rect.page = p;
+      }
+    }
+    if (rect === null) {
+      const page = { packer: new MaxRectsPacker(binW, binH, padding), width: 0, height: 0, refusedW: INF_SIDE, refusedH: INF_SIDE };
+      rect = page.packer.insert(d.width, d.height);
+      if (rect === null) {
+        throw new Error(`The atlas cannot hold "${d.name}" (${d.width}x${d.height} px): its pages are ${binW}x${binH} ` +
+          '(assets.maxAtlasWidth and maxAtlasHeight, within the GPU\'s largest texture).');
+      }
+      rect.page = pages.length;
+      pages.push(page);
+      if (pages.length > ATLAS_MAX_PAGES) {
+        throw new Error(`The atlas needs more than ${ATLAS_MAX_PAGES} pages of ${binW}x${binH} px, the most a texture array holds.`);
+      }
+    }
+    rects[k] = rect;
+    const page = pages[rect.page];
+    if (rect.x + rect.width > page.width) page.width = rect.x + rect.width;
+    if (rect.y + rect.height > page.height) page.height = rect.y + rect.height;
+  }
+  let width = 0;
+  let height = 0;
+  for (const page of pages) {
+    if (page.width > width) width = page.width;
+    if (page.height > height) height = page.height;
+  }
+  return { rects, width, height, pages: pages.map((page) => ({ width: page.width, height: page.height })) };
+}
+
+/** A refusal's side before any (placeAtlasPages): larger than any image. */
+const INF_SIDE = Infinity;
 
 /**
  * Create a unified BigAtlas from individual images and spritesheets
@@ -186,7 +255,7 @@ function placeAtlasImages(images, binW, binH, padding) {
  *   decalTexturesFrom), from the atlas drawn here
  * @param {boolean} [options.mapsCanvas] - the twin page as a 2D canvas too (default: true); false returns its texels alone
  *   (with keepMapsTexels), as the renderer's bitmap is made from them
- * @returns {Promise<{ canvas: HTMLCanvasElement | OffscreenCanvas, mapsCanvas: HTMLCanvasElement | OffscreenCanvas | null,
+ * @returns {Promise<{ canvases: Array<HTMLCanvasElement | OffscreenCanvas>, mapsCanvas: HTMLCanvasElement | OffscreenCanvas | null,
  *   mapsTexels: Uint8ClampedArray | null, mapsSize: { w: number, h: number } | null, json: object, proxySheets: object,
  *   individualTextures: string[], decals: { textures: object, frameNameToId: object } | null }>}
  */
@@ -598,7 +667,9 @@ export async function buildBigAtlas(
 
   // Pack all images (packAtlasImages: a second, content-sized bin when the first packs them loosely).
   const placement = packAtlasImages(packing, maxWidth, maxHeight, padding);
-  // N-488: its sides at multiples of ATLAS_MIP_ALIGN, so its mip levels do not depend on its size.
+  // N-488: its sides at multiples of ATLAS_MIP_ALIGN, so its mip levels do not depend on its size. DX-ONEPATH step 5:
+  // each page's own; the texture array's are the largest page's (every frame's UV is over them).
+  const pageSizes = placement.pages.map((p) => ({ w: mipAlignedSide(p.width, maxWidth), h: mipAlignedSide(p.height, maxHeight) }));
   const actualWidth = mipAlignedSide(placement.width, maxWidth);
   const actualHeight = mipAlignedSide(placement.height, maxHeight);
   let totalTrimmed = 0;
@@ -619,6 +690,8 @@ export async function buildBigAtlas(
 
     frames[imgData.name] = {
       frame: { x: rect.x, y: rect.y, w: rect.width, h: rect.height },
+      // DX-ONEPATH step 5: its page (the texture array's layer), written past the first.
+      ...(rect.page > 0 ? { page: rect.page } : {}),
       rotated: false,
       trimmed: isTrimmed,
       spriteSourceSize: {
@@ -644,11 +717,18 @@ export async function buildBigAtlas(
   // The atlas's pixels: each frame drawn from its source at its rectangle (composeList: what a renderer composing the
   // atlas on the GPU draws). willReadFrequently: the decal textures read it back.
   loadMark('atlas draw');
-  const compose = atlasComposeList(imagesToPack, actualWidth, actualHeight);
-  const canvas = makeCanvas2d(actualWidth, actualHeight);
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.clearRect(0, 0, actualWidth, actualHeight);
-  drawComposeList(ctx, compose);
+  const canvases = [];
+  const contexts = [];
+  for (let p = 0; p < pageSizes.length; p++) {
+    const { w, h } = pageSizes[p];
+    const compose = atlasComposeList(imagesToPack, w, h, p);
+    const canvas = makeCanvas2d(w, h);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.clearRect(0, 0, w, h);
+    drawComposeList(ctx, compose);
+    canvases.push(canvas);
+    contexts.push(ctx);
+  }
 
   // DX-MAPS: the twin page, when a sheet has maps; the bake asks for its texels too (keepMapsTexels). E-496: the page
   // holds the frames with maps alone, each frame's window in its json frame (`maps`), its size in meta.mapsSize.
@@ -712,7 +792,9 @@ export async function buildBigAtlas(
     meta: {
       image: 'bigAtlas.png',
       format: 'RGBA8888',
+      // The texture array's size; DX-ONEPATH step 5: each page's (its picture's) in `pages`, a frame's page in its frame.
       size: { w: actualWidth, h: actualHeight },
+      pages: pageSizes.map((p) => ({ w: p.w, h: p.h })),
       scale: 1,
       proxySheets,
       individualTextures,
@@ -731,24 +813,26 @@ export async function buildBigAtlas(
   const animCount = Object.keys(animations).length;
   const savedKB = Math.round(totalPixelsSaved * 4 / 1024); // 4 bytes per RGBA pixel
 
+  const pagesText = pageSizes.length > 1 ? ` (${pageSizes.length} pages)` : '';
   if (trimImages && totalTrimmed > 0) {
     debugWorkerLog(
-      `✅ BigAtlas created: ${actualWidth}x${actualHeight} with ${frameCount} frames (${packing.length} pictures), ${animCount} animations\n` +
+      `✅ BigAtlas created: ${actualWidth}x${actualHeight}${pagesText} with ${frameCount} frames (${packing.length} pictures), ${animCount} animations\n` +
       `   📐 Trimming: ${totalTrimmed}/${frameCount} frames trimmed, ~${savedKB}KB saved`
     );
   } else {
     debugWorkerLog(
-      `✅ BigAtlas created: ${actualWidth}x${actualHeight} with ${frameCount} frames, ${animCount} animations`
+      `✅ BigAtlas created: ${actualWidth}x${actualHeight}${pagesText} with ${frameCount} frames, ${animCount} animations`
     );
   }
   // The decal textures (Scene.extractDecalTextures read them from this canvas on the page): every frame read once.
   const decalTextures = decals
-    ? decalTexturesFrom(atlasJson, (x, y, w, h) => (w > 0 && h > 0 ? ctx.getImageData(x, y, w, h).data : new Uint8ClampedArray(0)))
+    ? decalTexturesFrom(atlasJson, (x, y, w, h, page) => (w > 0 && h > 0 ? contexts[page].getImageData(x, y, w, h).data : new Uint8ClampedArray(0)))
     : null;
   loadMark('atlas built');
 
   return {
-    canvas: canvas,
+    // DX-ONEPATH step 5: a canvas a page, in page order.
+    canvases,
     mapsCanvas,
     mapsTexels: twin !== null ? mapsTexels : null,
     mapsSize: twin !== null ? { w: twin.width, h: twin.height } : null,
@@ -769,16 +853,17 @@ export async function buildBigAtlas(
  *   sourceRect: { x: number, y: number, w: number, h: number } | null, aliasOf?: object | null }>} imagesToPack
  * @param {number} width
  * @param {number} height
+ * @param {number} [page] DX-ONEPATH step 5: the page whose frames are drawn (a rect's `page`, 0 without one)
  * @returns {{ width: number, height: number, sources: object[], draws: Int32Array }} draws: 7 ints a draw, (source index,
  *   sx, sy, w, h, dx, dy)
  */
-export function atlasComposeList(imagesToPack, width, height) {
+export function atlasComposeList(imagesToPack, width, height, page = 0) {
   const sources = [];
   const index = new Map();
   const draws = [];
   for (const d of imagesToPack) {
     // DX-ATLASDEDUP: an alias's picture is drawn by its group's first frame.
-    if (!d.rect || d.aliasOf) continue;
+    if (!d.rect || d.aliasOf || (d.rect.page | 0) !== page) continue;
     let i = index.get(d.sourceImg);
     if (i === undefined) {
       i = sources.length;

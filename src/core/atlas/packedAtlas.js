@@ -45,8 +45,10 @@ export async function assetsForWorker(assetsToLoad, resolve = resolvedAssetUrl) 
  *   options: config.assets (the packer's options, and atlasCache: false keeps the atlas cache out); camera: config.camera
  *   (DX-MAPCAMERA); unshadedGlows: DX-GLOWRADIUS; decals: read the decal textures; withMapsTexels: the twin page's
  *   texels too, as computed (the bake writes them)
- * @returns {Promise<{ json: object, imageBitmap: ImageBitmap, mapsBitmap: ImageBitmap | null, mapsTexels: Uint8ClampedArray | null,
- *   decals: { textures: object, frameNameToId: object } | null, inspect: () => Promise<HTMLCanvasElement | OffscreenCanvas> }>}
+ * @returns {Promise<{ json: object, imageBitmaps: ImageBitmap[], mapsBitmap: ImageBitmap | null, mapsTexels: Uint8ClampedArray | null,
+ *   decals: { textures: object, frameNameToId: object } | null,
+ *   inspect: () => Promise<Array<HTMLCanvasElement | OffscreenCanvas>> }>} imageBitmaps and inspect's canvases: a page each
+ *   (DX-ONEPATH step 5)
  */
 export async function loadPackedAtlas(assetsToLoad, { options = {}, camera = null, unshadedGlows = false, decals, worker, withMapsTexels = false }) {
   // DX-MAPCAMERA: the scene's heightScaleY, to which a sheet drawn for another camera has its heights scaled.
@@ -91,12 +93,12 @@ export async function loadPackedAtlas(assetsToLoad, { options = {}, camera = nul
   SpriteSheetRegistry.registerPackedAtlasIds(packed.json);
   return {
     json: packed.json,
-    imageBitmap: packed.imageBitmap,
+    imageBitmaps: packed.imageBitmaps,
     mapsBitmap: packed.mapsBitmap,
     mapsTexels: withMapsTexels ? packed.mapsTexels ?? null : null,
     decals: packed.decals ?? null,
     // The inspector and the download, on demand: the atlas packed again on this thread (a debug view: lazy is allowed).
-    inspect: async () => (await SpriteSheetRegistry.createBigAtlas(assetsToLoad, { ...options, camera, unshadedGlows })).canvas,
+    inspect: async () => (await SpriteSheetRegistry.createBigAtlas(assetsToLoad, { ...options, camera, unshadedGlows })).canvases,
     // DBG-6: the twin page's texels for the inspector's maps modes, packed again the same way (null: no sheet has maps).
     inspectMaps: async () => {
       const again = await SpriteSheetRegistry.createBigAtlas(assetsToLoad, { ...options, camera, unshadedGlows, keepMapsTexels: true });

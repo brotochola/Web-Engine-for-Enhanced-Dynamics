@@ -80,31 +80,35 @@ async function probeInPage({ sceneModule, sceneExport, png, pngRoute, frameTexel
   }
   const size = atlas.json.meta.size;
   const out = {
-    size, frames: frameCount, rects: rects.size, texelsPacked, mapsSize: atlas.json.meta.mapsSize ?? null,
+    size, pages: atlas.imageBitmaps.length, frames: frameCount, rects: rects.size, texelsPacked, mapsSize: atlas.json.meta.mapsSize ?? null,
     animations: Object.keys(atlas.json.animations).length, wallMs: Math.round(wallMs), phases,
   };
   if (listShared) out.shared = [...rects].filter(([, names]) => names.length > 1).map(([rect, names]) => ({ rect, names }));
   if (frameTexels) {
-    // Each frame's texels as the atlas holds them, FNV-1a over its rectangle's RGBA rows.
-    const canvas = new OffscreenCanvas(size.w, size.h);
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(atlas.imageBitmap, 0, 0);
-    const data = ctx.getImageData(0, 0, size.w, size.h).data;
+    // Each frame's texels as the atlas holds them (on its page), FNV-1a over its rectangle's RGBA rows.
+    const pages = atlas.imageBitmaps.map((bitmap) => {
+      const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(bitmap, 0, 0);
+      return { data: ctx.getImageData(0, 0, bitmap.width, bitmap.height).data, w: bitmap.width };
+    });
     out.frameTexels = {};
     for (const name in frames) {
       const r = frames[name].frame;
+      const { data, w } = pages[frames[name].page | 0];
       let h = 0x811c9dc5;
       for (let y = r.y; y < r.y + r.h; y++) {
-        for (let i = (y * size.w + r.x) * 4, end = i + r.w * 4; i < end; i++) h = Math.imul(h ^ data[i], 0x01000193);
+        for (let i = (y * w + r.x) * 4, end = i + r.w * 4; i < end; i++) h = Math.imul(h ^ data[i], 0x01000193);
       }
       out.frameTexels[name] = `${r.w}x${r.h}:${(h >>> 0).toString(16)}`;
     }
   }
   if (png) {
+    // The first page's picture.
+    const first = atlas.imageBitmaps[0];
     const canvas = document.createElement('canvas');
-    canvas.width = atlas.imageBitmap.width;
-    canvas.height = atlas.imageBitmap.height;
-    canvas.getContext('2d').drawImage(atlas.imageBitmap, 0, 0);
+    canvas.width = first.width;
+    canvas.height = first.height;
+    canvas.getContext('2d').drawImage(first, 0, 0);
     const blob = await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'));
     canvas.width = 0;
     canvas.height = 0;
@@ -117,7 +121,7 @@ async function probeInPage({ sceneModule, sceneExport, png, pngRoute, frameTexel
     const r = await fetch(pngRoute, { method: 'POST', body: url });
     if (!r.ok) throw new Error(`the probe's server answered ${r.status}`);
   }
-  atlas.imageBitmap.close?.();
+  for (const bitmap of atlas.imageBitmaps) bitmap.close?.();
   atlas.mapsBitmap?.close?.();
   return out;
 }

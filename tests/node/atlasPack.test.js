@@ -123,8 +123,8 @@ test('packAtlasImages: the second bin grows until all fit, stays within the maxi
   const got = packAtlasImages(images, 2048, 2048, 1, 'best-short-side');
   assertPacked(images, got, 1);
   assert.ok(got.width <= 2048 && got.height <= 2048);
-  assert.throws(() => packAtlasImages(imagesOf([5000, 10]), 2048, 2048, 1, 'best-short-side'), /Could not fit "f0"/);
-  assert.deepEqual(packAtlasImages([], 2048, 2048, 1, 'best-short-side'), { rects: [], width: 0, height: 0, failed: -1 });
+  assert.throws(() => packAtlasImages(imagesOf([5000, 10]), 2048, 2048, 1, 'best-short-side'), /cannot hold "f0"/);
+  assert.deepEqual(packAtlasImages([], 2048, 2048, 1, 'best-short-side'), { rects: [], width: 0, height: 0, failed: -1, pages: [{ width: 0, height: 0 }] });
 });
 
 test('N-488: mipAlignedSide rounds an atlas side up to ATLAS_MIP_ALIGN, within the maximum', () => {

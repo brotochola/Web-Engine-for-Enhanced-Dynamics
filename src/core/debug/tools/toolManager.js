@@ -539,7 +539,9 @@ export class ToolManager {
     if (!rect) return;
     button.disabled = true;
     button.textContent = 'reading the atlas...';
-    const [atlas, page] = await Promise.all([BigAtlasInspector.atlasCanvas(scene), BigAtlasInspector.mapsPage(scene)]);
+    const [atlasPages, page] = await Promise.all([BigAtlasInspector.atlasCanvas(scene), BigAtlasInspector.mapsPage(scene)]);
+    // DX-ONEPATH step 5: the frame's page of the atlas.
+    const atlas = atlasPages?.[json.frames[frameName].page | 0] ?? null;
     button.remove();
     const row = elem('div', '');
     row.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end';
