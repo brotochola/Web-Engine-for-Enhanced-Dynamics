@@ -17,7 +17,6 @@ import { GPU_PACK_TABLE_SLOTS } from '../../src/util/renderQueueMemory.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { createSceneSharedBuffers } from '../../src/util/sceneSharedBuffers.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
-import { installBatchPackJs } from '../reference/gpuPackJs.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const MAX = 2000;
@@ -130,7 +129,7 @@ test("in pixi pack mode the glow batch draws the glow rows keyed, against the en
   assert.equal(glow._staticsSource, owner._staticsSource);
   assert.equal(glow._poseSource, owner._poseSource, 'and its poses');
   assert.equal(glow._gpuPack, px._pixiGpuPack, "packed through Pixi's pack");
-  assert.equal(glow._sharedRows.buffer, m.buffer, 'into its rows of the memory');
+  assert.equal(glow._sharedPose.buffer, m.buffer, 'into its rows of the memory');
   assert.ok(px._keyedFollowers.includes(glow), 'a new clip table re-points it');
 
   // The main queue: sprites (keyed, marked) and glow rows (type 3, keyless).

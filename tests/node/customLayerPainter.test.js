@@ -73,7 +73,10 @@ function scene(wasm = {}, sortSprites = 'none') {
   return s;
 }
 
-/** Pixi with the scene's render-queue memory and its pack bound, then its real init of the custom layers. */
+/**
+ * Pixi with the scene's render-queue memory and its pack bound, its keyed entities batch (DX-ONEPATH step 3: a custom
+ * sprite layer draws keyed against its statics, a follower), then its real init of the custom layers.
+ */
 async function initPixi(s, bindEntitiesPainter = false) {
   const m = s.renderQueueMemory;
   const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
@@ -85,10 +88,18 @@ async function initPixi(s, bindEntitiesPainter = false) {
   px.renderQueueEnabled = true;
   px.renderQueueMaxItems = MAX;
   px._packGpuSpritesOn = 'pixi';
+  px._lightGlowAdd = false;
+  px._ySort = false;
   px.pixiApp = { stage: { addChild() {}, sortChildren() {} }, renderer: null };
   px._renderQueueMemory = m.memory;
+  // The statics' and poses' GPU writes (a device's compute pass and writeBuffer): none needed here.
+  px._scatterStaticsGpu = () => {};
+  px._writeRangeGpu = () => {};
+  px._writeBlocksGpu = () => {};
+  px._scatterPosesGpu = () => {};
   await px._bindPixiGpuPack({ renderQueueMemory: m.memory, renderQueueLayout: m.layout });
   if (bindEntitiesPainter) await px._bindPainterRadix({ renderQueueMemory: m.memory, renderQueueLayout: m.layout });
+  px.createEntitiesInstancedBatch(MAX);
   await quietly(() => px.customLayers.initialize({
     config: s.config,
     layerData: Layer.getSerializableData(),
@@ -161,7 +172,10 @@ for (const [label, bindEntitiesPainter, sortSprites] of [
       };
     }
     cl.painter.kernel = wrapped;
-    for (const b of cl.batch._buffers) b.update = () => {};
+    for (const b of [...cl.batch._buffers, ...cl.batch._slotBuffers]) b.update = () => {};
+    assert.ok(cl.batch.keyed && cl.batch._keyOwner === px.entitiesBatch, 'the layer draws keyed, a follower');
+    cl.batch.keyedFrame = 1;
+    cl.batch.keyedBuffer = 0;
     const ref = cl.readRef;
     for (let i = 0; i < n; i++) {
       ref.x[i] = i * 3;
@@ -171,6 +185,8 @@ for (const [label, bindEntitiesPainter, sortSprites] of [
       ref.alpha[i] = 1;
       ref.anchorX[i] = ref.anchorY[i] = 0.5;
       ref.type[i] = 0;
+      // Keyless rows: each takes a slot of the layer's own range.
+      ref.key[i] = 0xffffffff;
       keys[i] = key();
     }
     ref.count[0] = n;

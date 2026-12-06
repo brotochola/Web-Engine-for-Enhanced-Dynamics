@@ -43,7 +43,7 @@ import { ENTITY_MARK_ENTRY, entityMarkGlsl, entityMarkWgsl } from './lightEdges.
 import {
   opaqueKeyedRowsWasm, opaqueKeyedSlotsWasm,
   GPU_KEYED_EXTRA_POSES_WORD, GPU_KEYED_HELD_WORDS, GPU_KEYED_KEY_WORD, GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS,
-  GPU_KEYED_TEX_WORDS, keyedExtraWords, keyedHeldMergeWasm, keyedPoseDiffWasm, keyedPoseTakeWasm, packInstancedRowsWasm,
+  GPU_KEYED_TEX_WORDS, keyedExtraWords, keyedHeldMergeWasm, keyedPoseDiffWasm, keyedPoseTakeWasm,
   packKeyedAllByRowWasm, packKeyedRowsByRowWasm, resetKeyedHeld,
 } from './gpuPackClient.js';
 import {
@@ -493,7 +493,8 @@ export class InstancedSpriteBatch {
    * @param {boolean} [opts.split=false] - E-82b, DX-ONEPATH step 3: a batch of keyed frames (its own, with `keyed`, or its
    *   owner's, with `keyShare`), drawn by the programs that read the statics; needs `statics`. Pixel depth, the marks,
    *   the G-buffer words, the opaque pass and the passes for the light are a split batch's alone. Else a plain batch: its
-   *   rows (INSTANCED_SPRITE_FLOATS, a caster batch's with their shadow terms) with the plain program
+   *   rows (INSTANCED_SPRITE_FLOATS, a caster batch's with their shadow terms) with the plain program, written into
+   *   `data` and committed (commitInstances): it packs no frame
    * @param {object|null} [opts.statics] - E-162, a split batch: what it keeps the keyed frames' statics in. WebGL: Pixi's
    *   RGBA32UI texture helper (`maxSize`, `make`, `upload`: pixiWorker._gpuRecordTexture); WebGPU: `{ maxStorageBytes }`,
    *   the device's storage binding size. E-201, DX-ONEPATH step 3: a split batch draws its frames by queue row, each
@@ -649,16 +650,16 @@ export class InstancedSpriteBatch {
     this.data = (arena && arena.f32(dataFloats)) || new Float32Array(dataFloats);
     // Its bits, over the same words: in the arena, from the array's own place in it, not from the arena's start.
     this.dataU32 = new Uint32Array(this.data.buffer, this.data.byteOffset, this.data.length);
-    // W9d: a plain sprite batch may pack through gpuPack.wasm (`gpuPack`, gpuPackClient.bindGpuPack) into rows
-    // of the render-queue memory (`data`); they are copied into `this.data` before the upload, as
-    // _commitPackedBatch copies pre-render's. Uploading from the shared rows themselves made every other
-    // worker slower in Predator (E-123: physics +9.5 %, spatial +6.3 %, 4/4). A split batch's keyed pack writes the
-    // same region: the row stream first (SPLIT_POSE_FLOATS a sprite), then the slots and what follows them (POSE_STATIC_FLOATS a sprite).
-    const shared = !this.shadowCast && data instanceof Float32Array && data.length >= this.capacity * INSTANCED_SPRITE_FLOATS ? data : null;
-    this._sharedRows = shared || new Float32Array(0);
+    // W9d, E-177: a split batch's keyed pack runs through gpuPack.wasm (`gpuPack`, gpuPackClient.bindGpuPack) into its
+    // region of the render-queue memory (`data`, INSTANCED_SPRITE_FLOATS a row): the row stream first (SPLIT_POSE_FLOATS
+    // a sprite), then the slots and what follows them (POSE_STATIC_FLOATS a sprite). They are copied into `this.data`
+    // before the upload: uploading from the shared rows themselves made every other worker slower in Predator (E-123:
+    // physics +9.5 %, spatial +6.3 %, 4/4). DX-ONEPATH step 3: a plain batch packs nothing (it commits rows:
+    // commitInstances), so it takes neither.
+    const shared = this.split && data instanceof Float32Array && data.length >= this.capacity * INSTANCED_SPRITE_FLOATS ? data : null;
     this._gpuPack = shared && gpuPack ? gpuPack : null;
-    this._sharedPose = shared && this.split ? shared.subarray(0, this.capacity * SPLIT_POSE_FLOATS) : new Float32Array(0);
-    this._sharedStatic = shared && this.split
+    this._sharedPose = shared ? shared.subarray(0, this.capacity * SPLIT_POSE_FLOATS) : new Float32Array(0);
+    this._sharedStatic = shared
       ? new Float32Array(shared.buffer, shared.byteOffset + this.capacity * SPLIT_POSE_FLOATS * 4, this.capacity * POSE_STATIC_FLOATS)
       : new Float32Array(0);
     // W30: the arena's copy, the shared buffer it copies from and the arena's own (null: TypedArray.set).
@@ -2392,8 +2393,8 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * `byRow`: true for a keyed frame (drawn by queue row: E-201), false for a plain batch's rows. A split batch draws only
-   * the first.
+   * `byRow`: true for a keyed frame (drawn by queue row: E-201), false for a plain batch's rows (commitInstances). A split
+   * batch draws only the first.
    */
   _finishUpload(out, stride, byRow = false) {
     this._drawSerial++;
@@ -2443,7 +2444,10 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * Upload SoA views into instance buffer.
+   * A split batch's frame from the queue's SoA views: a keyed frame (_uploadKeyed), or one against its keyed owner's
+   * statics (keyShare: _uploadKeyedShared), or the frame before kept. DX-ONEPATH step 3: a split batch with neither draws
+   * nothing (no frame in two streams without keys), the reason said once; a plain batch packs nothing (its rows are
+   * committed: commitInstances), and an upload to one throws.
    * @param {object} q - typed array views + count
    * @param {object} [opts]
    * @param {number} [opts.space=0] - BATCH_SPACE.WORLD | SCREEN
@@ -2467,25 +2471,7 @@ export class InstancedSpriteBatch {
     this.gbufPacked = false;
     this.gbufInStatics = false;
     this.pieceFrameRows = 0;
-    if (this.split) return this._uploadSplit(q, opts);
-    const ctx = this._beginUpload(q, opts);
-    if (!ctx) return 0;
-    // W9d, close-out group B: gpuPack.wasm packs every call into the batch's rows of the render-queue memory, then
-    // they are copied into its own (E-123); the JS packer it replaced is tests/reference/gpuPackJs.mjs.
-    const out = this._gpuPack !== null
-      ? packInstancedRowsWasm(this._gpuPack, q, ctx, this._sharedRows, this._floats, this.capacity, this.shadowCast)
-      : -1;
-    if (out < 0) return this._packRefused(this._strideBytes);
-    if (out > 0) this.copyIn(this.data, this._sharedRows, out * this._floats);
-    return this._finishUpload(out, this._strideBytes);
-  }
-
-  /**
-   * A split batch's upload: a keyed frame (_uploadKeyed), or one against its keyed owner's statics (keyShare:
-   * _uploadKeyedShared), or the frame before kept. DX-ONEPATH step 3: a split batch with neither draws nothing (no frame
-   * in two streams without keys), the reason said once.
-   */
-  _uploadSplit(q, opts) {
+    if (!this.split) throw new Error(`WeedJS: ${this._label}: a plain batch commits rows (commitInstances), it packs no frame (upload)`);
     const ctx = this._beginUpload(q, opts);
     if (!ctx) return 0;
     if (this._keyOwner !== null) return this._uploadKeyedShared(q, ctx);
@@ -3662,7 +3648,7 @@ export class InstancedSpriteBatch {
    * A call gpuPack.wasm cannot pack (the batch has no rows in the render-queue memory, or the queue's columns are
    * elsewhere; or `reason`): drawn empty, the reason said once.
    */
-  _packRefused(stride, reason = 'its rows or the queue\'s columns are outside the render-queue memory') {
+  _packRefused(stride, reason) {
     if (!this._packRefusedWarned) {
       this._packRefusedWarned = true;
       console.error(`[INSTANCED SPRITES] ${this._label}: gpuPack.wasm cannot pack this upload (${reason}): it is drawn empty`);

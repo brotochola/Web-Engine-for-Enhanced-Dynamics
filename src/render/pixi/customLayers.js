@@ -257,13 +257,18 @@ export class PixiCustomLayers {
         const layerRows = lrq.rowsByte >= 0 && this.worker._pixiGpuPack && lrq.dataA === this.worker._renderQueueMemory?.buffer
           ? new Float32Array(lrq.dataA, lrq.rowsByte, maxItems * INSTANCED_SPRITE_FLOATS)
           : null;
-        // DX-ONEPATH step 2: where the layout gave the layer a slot range in the keyed table, pre-render writes its rows'
-        // keys, and the layer draws keyed against the entities' statics (a by-row batch of its own, its keyless rows in
-        // its range). The two sides decide it from the same layout: a layer that cannot while the entities batch draws
-        // keyed is an engine bug (an entity it held would come back to the entities with statics never sent). Without
-        // a keyed entities batch the layer draws as it always did (its rows carry every statics).
+        // DX-ONEPATH step 2: the layout gives the layer a slot range in the keyed table, pre-render writes its rows' keys,
+        // and the layer draws keyed against the entities' statics (a by-row batch of its own, its keyless rows in its
+        // range). The two sides decide it from the same layout. Step 3: only so (the plain upload went): a layer that
+        // cannot is an engine bug (an entity it held would come back to the entities with statics never sent).
         const keyedLayer = (lrq.keyBase ?? -1) >= 0;
         const follower = keyedLayer && layerRows ? this.worker.keyedFollowerOptions(maxItems, lrq.keyBase) : null;
+        if (follower === null) {
+          throw new Error(`[PIXI WORKER] custom layer "${layerName}" draws keyed against the entities batch's statics, and `
+            + (!keyedLayer ? 'the layout gave it no keyed slots'
+              : !layerRows ? 'its rows are not in the render-queue memory' : 'the entities batch draws no keyed frames')
+            + ': an engine bug, report it.');
+        }
         batch = new InstancedSpriteBatch({
           capacity: maxItems,
           label: `custom-layer-${layerName}`,
@@ -274,15 +279,11 @@ export class PixiCustomLayers {
           useWebGpu: this.worker._useWebGpu,
           shaders: this.worker._engineShaders,
           data: layerRows,
-          gpuPack: layerRows ? this.worker._pixiGpuPack : null,
-          arena: follower !== null ? follower.arena : layerRows ? this.worker._batchArena(maxItems * INSTANCED_SPRITE_FLOATS) : null,
-          ...(follower !== null ? follower.batch : {}),
+          gpuPack: this.worker._pixiGpuPack,
+          arena: follower.arena,
+          ...follower.batch,
         });
-        if (keyedLayer && !batch.keyed && this.worker.entitiesBatch?.keyed) {
-          throw new Error(`[PIXI WORKER] custom layer "${layerName}": pre-render keys its rows, but its batch cannot draw keyed `
-            + 'frames (its rows are not in the render-queue memory?): an engine bug, report it.');
-        }
-        if (batch.keyed) this.worker._keyedFollowers.push(batch);
+        this.worker._keyedFollowers.push(batch);
         batch.mesh.blendMode = containerBlend;
       }
 
@@ -609,7 +610,7 @@ export class PixiCustomLayers {
       if (!layerIsVisible(cl.layerId)) {
         // DX-ONEPATH step 2: pre-render emits no hidden keyed layer, but a frame it emitted while the layer showed (the
         // flag flipped between the two workers) carries marks the shared statics must take, drawn or not.
-        if (cl.batch !== null && cl.batch.keyed && cl.readRef !== null && cl.readRef.count[0] > 0) this._uploadSpriteLayer(cl, false);
+        if (cl.batch !== null && cl.readRef !== null && cl.readRef.count[0] > 0) this._uploadSpriteLayer(cl);
         continue;
       }
       // DX-SHADOW3D (F6): in map mode the volumes cast into the sun's map (_drawVolumesInSunMap); their own layer, which
@@ -619,7 +620,6 @@ export class PixiCustomLayers {
         if (cl.uvFillBatch) cl.uvFillBatch.mesh.renderable = false;
       }
       const uploaded = this._uploadSharedPictures(cl);
-      const renderToRT = !!cl.rt;
       let densityMesh = null;
       let uniformsChanged = false;
 
@@ -708,7 +708,7 @@ export class PixiCustomLayers {
         }
         continue;
       } else if (cl.batch && cl.readRef) {
-        this._uploadSpriteLayer(cl, renderToRT);
+        this._uploadSpriteLayer(cl);
         densityMesh = cl.batch.mesh;
       } else if (cl.fillBatch) {
         const views = this.worker._ensureColliderFillViews();
@@ -950,8 +950,8 @@ export class PixiCustomLayers {
             this.worker._submitRender(rtOpts);
           }
         } else {
-          // DX-ONEPATH step 2: a keyed sprite layer's rows are world space, drawn through the camera's transform.
-          rtOpts.transform = cl.batch !== null && cl.batch.keyed && densityMesh === cl.batch.mesh ? this._rtCameraMatrix(cl) : null;
+          // DX-ONEPATH step 2: a sprite layer's rows (keyed) are world space, drawn through the camera's transform.
+          rtOpts.transform = cl.batch !== null && densityMesh === cl.batch.mesh ? this._rtCameraMatrix(cl) : null;
           rtOpts.container = emptyInstancedMesh(densityMesh)
             ? this.worker._rtEmptyContainer
             : densityMesh;
@@ -974,12 +974,11 @@ export class PixiCustomLayers {
 
   /**
    * A sprite layer's rows from its queue into its batch (Pixi's custom-layer path, _uploadSortedSprites): in painter order
-   * where it y-sorts, world space, or screen space for a render target (`renderToRT`) where the batch is not keyed.
-   * DX-ONEPATH step 2: a keyed layer reads the entities' marks of this queue frame (their keyed header's SINCE) and packs
-   * world space wherever it draws: a render-target layer's mesh draws into its target through the camera's transform
-   * (_rtCameraMatrix), as a MESH layer's does.
+   * where it y-sorts. DX-ONEPATH step 2: the layer (keyed, step 3: always) reads the entities' marks of this queue frame
+   * (their keyed header's SINCE) and packs world space wherever it draws: a render-target layer's mesh draws into its
+   * target through the camera's transform (_rtCameraMatrix), as a MESH layer's does.
    */
-  _uploadSpriteLayer(cl, renderToRT) {
+  _uploadSpriteLayer(cl) {
     const ref = cl.readRef;
     const count = ref.count[0];
     cl.prevCount = count;
@@ -990,27 +989,13 @@ export class PixiCustomLayers {
     opts.depthDenom = cl.maxItems;
     opts.worldHeight = this.worker.config?.worldHeight || 10000;
     opts.type = ref.type;
-    const keyedLayer = cl.batch.keyed;
-    if (keyedLayer) {
-      cl.batch.keyedFrame = this.worker.lastReadFrame;
-      cl.batch.keyedBuffer = (this.worker.lastReadFrame - 1) & 1;
-    }
-    if (renderToRT && !keyedLayer) {
-      opts.space = BATCH_SPACE.SCREEN;
-      opts.zoom = this.worker._renderZoom;
-      opts.cameraX = this.worker._renderCameraX;
-      opts.cameraY = this.worker._renderCameraY;
-      opts.resolution = cl.resolution || 1.0;
-      opts.cameraRot = this.worker._renderCameraRot || 0;
-      opts.canvasW = this.worker.canvasWidth || 0;
-      opts.canvasH = this.worker.canvasHeight || 0;
-    } else {
-      opts.space = BATCH_SPACE.WORLD;
-      opts.zoom = 1;
-      opts.cameraX = 0;
-      opts.cameraY = 0;
-      opts.resolution = 1;
-    }
+    cl.batch.keyedFrame = this.worker.lastReadFrame;
+    cl.batch.keyedBuffer = (this.worker.lastReadFrame - 1) & 1;
+    opts.space = BATCH_SPACE.WORLD;
+    opts.zoom = 1;
+    opts.cameraX = 0;
+    opts.cameraY = 0;
+    opts.resolution = 1;
     // DBG-4: the layer's flag can change at run time (Layer#ySort): unsorted, pre-render writes no sort keys and
     // the rows go in queue order.
     const painter = Layer._ySorting[cl.layerId] === 1 ? cl.painter : null;

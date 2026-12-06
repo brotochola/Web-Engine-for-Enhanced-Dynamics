@@ -80,7 +80,10 @@ function scene() {
   return s;
 }
 
+// DX-ONEPATH step 3: a custom sprite layer draws keyed against the entities batch's statics (a follower), so Pixi binds
+// the scene's render-queue memory and makes its keyed entities batch first, as its init does.
 async function initPixi(s) {
+  const m = s.renderQueueMemory;
   const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
   px.config = s.config;
   px._useWebGpu = true;
@@ -92,7 +95,17 @@ async function initPixi(s) {
   px.renderQueueEnabled = true;
   px.renderQueueMaxItems = 64;
   px._packGpuSpritesOn = 'pixi';
+  px._lightGlowAdd = false;
+  px._ySort = false;
   px.pixiApp = { stage: { addChild() {}, sortChildren() {} }, renderer: null };
+  px._renderQueueMemory = m.memory;
+  // The statics' and poses' GPU writes (a device's compute pass and writeBuffer): none needed here.
+  px._scatterStaticsGpu = () => {};
+  px._writeRangeGpu = () => {};
+  px._writeBlocksGpu = () => {};
+  px._scatterPosesGpu = () => {};
+  await px._bindPixiGpuPack({ renderQueueMemory: m.memory, renderQueueLayout: m.layout });
+  px.createEntitiesInstancedBatch(64);
   await quietly(() => px.customLayers.initialize({
     config: s.config,
     layerData: Layer.getSerializableData(),

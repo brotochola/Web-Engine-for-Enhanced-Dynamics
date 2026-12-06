@@ -2,7 +2,7 @@
 // src/render/gpuQueueLayout.js and InstancedSpriteBatch: packInstancedRows (every call: world and screen space, type
 // filters, casters; N-271: without the pixel snap, which the sprite vertex shaders do now) and packSplitRows (the two
 // streams of a split batch; its kernel went in DX-ONEPATH step 3, the keyed packs compare with it). The kernels' parity tests and the pack benches compare with
-// them; installBatchPackJs gives a batch its JS packing back (every upload in JS, as a batch without a kernel packed before).
+// them (DX-ONEPATH step 3: no batch packs plain rows any more; pre-render's caster and glow rows still do).
 import {
   GPU_CASTER_FLOATS,
   GPU_CASTER_LIGHT_FLOAT,
@@ -317,19 +317,4 @@ export function packSplitRows(q, ctx, pose, stat, statU32, capacity) {
   }
   ctx.particleCount = particles;
   return out;
-}
-
-/** A batch's upload in JS: packInstancedRows into its own arrays (a split batch: its own, keyed). */
-function upload(q, opts) {
-  if (this.split) return this._uploadSplit(q, opts);
-  const ctx = this._beginUpload(q, opts);
-  if (!ctx) return 0;
-  const out = packInstancedRows(q, ctx, this.data, this.dataU32, this._floats, this.capacity, this.shadowCast);
-  return this._finishUpload(out, this._strideBytes);
-}
-
-/** Give `batch` (an InstancedSpriteBatch) its JS packing: every upload packs in JS, into its own arrays. */
-export function installBatchPackJs(batch) {
-  batch.upload = upload;
-  return batch;
 }
