@@ -2375,19 +2375,14 @@ export class InstancedSpriteBatch {
       this._show(false);
       return null;
     }
+    // The tile world is the world's: no upload is in screen space (DX-ONEPATH: the layers' screen-space upload for render
+    // targets went, and every caller passes BATCH_SPACE.WORLD).
     const tw = this._tileWorld;
     if (tw) {
-      if (ctx.useScreen) {
-        tw[0] = ctx.cameraX;
-        tw[1] = ctx.cameraY;
-        tw[2] = ctx.screenScale > 0 ? 1 / ctx.screenScale : 1;
-        tw[3] = 1;
-      } else {
-        tw[0] = 0;
-        tw[1] = 0;
-        tw[2] = 1;
-        tw[3] = 0;
-      }
+      tw[0] = 0;
+      tw[1] = 0;
+      tw[2] = 1;
+      tw[3] = 0;
     }
     return ctx;
   }
