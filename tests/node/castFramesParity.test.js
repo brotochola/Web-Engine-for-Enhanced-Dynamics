@@ -722,6 +722,11 @@ function stubPackRows(q, indices, n, rows) {
 test('E-370: _packGpuSun on the real worker (the pack stood in for): the full sun rows as the old passes left them', async () => {
   const m = await worker();
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  // DX-ONEPATH 4b: a frame before Pixi registers the keyed casters sends no rows; the full rows come after a declined
+  // keyed scan (key base 0: every caster keyless; the cached worker keeps an earlier test's base).
+  pre._keyedCastersLive = () => true;
+  pre._keyedHeader = new Uint32Array(PIXI_KEYED_HEADER_WORDS);
+  pre._keyedKeyBase = 0;
   const { ShadowCaster } = await import('../../src/components/shadowCaster.js');
   const { SpriteRenderer } = await import('../../src/components/spriteRenderer.js');
   const { Sun } = await import('../../src/core/sun.js');
@@ -2131,6 +2136,11 @@ test('E-394: a pool that holds few sheets, or no region: the JS writes their fra
 test('E-394: _packGpuSun full rows on the real worker, the pack writing the frames: the rows as the old passes left them', async () => {
   const m = await worker();
   const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  // DX-ONEPATH 4b: a frame before Pixi registers the keyed casters sends no rows; the full rows come after a declined
+  // keyed scan (key base 0: every caster keyless; the cached worker keeps an earlier test's base).
+  pre._keyedCastersLive = () => true;
+  pre._keyedHeader = new Uint32Array(PIXI_KEYED_HEADER_WORDS);
+  pre._keyedKeyBase = 0;
   const { ShadowCaster } = await import('../../src/components/shadowCaster.js');
   const { SpriteRenderer } = await import('../../src/components/spriteRenderer.js');
   const { Sun } = await import('../../src/core/sun.js');
@@ -2232,7 +2242,8 @@ test('E-394: _packGpuSun full rows on the real worker, the pack writing the fram
         _shadowFramesOn: !!k.textures,
         _casterKindsOn: k.kinds,
       });
-      pre._keyedCastersLive = () => false;
+      // DX-ONEPATH 4b: registered, every caster keyless (no key below keyBase 0): the full rows.
+      pre._keyedCastersLive = () => true;
       framedCalls = 0;
       mem.got.fill(-7);
       const sunN = pre._packGpuSun({ sun: mem.got }, q);

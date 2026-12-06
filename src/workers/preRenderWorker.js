@@ -4943,6 +4943,7 @@ class PreRenderWorker extends AbstractWorker {
     /**
      * E-191 step 2, DX-ONEPATH step 2: whether the sun's and the lamps' rows may go as keyed caster rows: Pixi's shadow
      * maps draw them (its keyed header's LIVE word, registered at load: instancedSpriteBatch.js registerKeyedCasters).
+     * DX-ONEPATH 4b: until then a frame sends no caster rows (_packGpuSun).
      * Pixi uploads a queue frame's statics before it draws that frame's casters, so the rows read their own frame's
      * statics; a frame it keeps from before casts from the statics it holds. (The word was the frame of Pixi's last keyed
      * upload, read within two frames of the one written: it covered the split frames and the loss check's pause, both
@@ -5059,31 +5060,34 @@ class PreRenderWorker extends AbstractWorker {
             // N-188: whether any caster casts a frame of its own (setSprite({ frame })).
             this._shadowFramesOn = !!ShadowCaster.textureId && casterFramesInUse(ShadowCaster.active, ShadowCaster.textureId);
         }
-        if (count > 0 && this._keyedCastersLive()) {
-            // E-191 step 2: a pose, a key and the shadow terms a caster, for the casters the kernel finds in the queue
-            // (E-192); -1 when a caster has no entity key (its statics are not in Pixi's texture), and the frame lists
-            // the casters and packs the full rows. DX-SHADOW3D (plan §17.2): a DirectionalSprite's row carries the frame
-            // the sun sees (its fourth float); E-372: the kernel writes it with the row, and the JS the rows it leaves.
-            // E-331: with the stamp kernel, the scan also writes the casters' x, y and bounds where the stamp's grid takes them.
-            const sun = this._keyedSunFrames(q);
-            const scan = this._stampScan !== null && caps.maxSun <= this._stampScan.maxSun ? this._stampScan : null;
-            // DX-ONEPATH item 4: and each caster's own way by key, listed where it moved since Pixi last took them (none
-            // while no caster asks for one and Pixi holds every record as the default).
-            const ways = this._casterWaysFor(dst);
-            const keyedN = packKeyedCastersScanWasm(this._gpuPackWasm, q, count, dst.sun, this._keyedKeyBase, caps.maxSun, sun,
-                scan, ways);
-            if (keyedN >= 0) {
-                this._gpuSunKeyed = true;
-                this._gpuSunScanXY = scan !== null;
-                // The last scan's number with records (Pixi takes each once; without records this frame, the one it has).
-                dst.sunWaysFrame[0] = this._casterWaysFrame;
-                if (ways !== null) {
-                    if (ways.updated > 0) this._gpuSunWays = ways.updated;
-                    else if (ways.updated < 0) this._casterWaysMissing();
-                }
-                if (sun !== null && keyedN > 0) this._finishKeyedSunFrames(q, dst.sun, keyedN, count, sun);
-                return keyedN;
+        if (count <= 0) return 0;
+        // DX-ONEPATH 4b: until Pixi's shadow maps draw keyed caster rows (its keyed header's LIVE, registered at load, before
+        // the workers start), a frame waits: no caster rows (the lamps' lights are still gathered), not the full rows. No
+        // scene's frame waits (ONE_PATH_REVIEW.md, 4b's premise).
+        if (!this._keyedCastersLive()) return 0;
+        // E-191 step 2: a pose, a key and the shadow terms a caster, for the casters the kernel finds in the queue
+        // (E-192); -1 when a caster has no entity key (its statics are not in Pixi's texture), and the frame lists
+        // the casters and packs the full rows. DX-SHADOW3D (plan §17.2): a DirectionalSprite's row carries the frame
+        // the sun sees (its fourth float); E-372: the kernel writes it with the row, and the JS the rows it leaves.
+        // E-331: with the stamp kernel, the scan also writes the casters' x, y and bounds where the stamp's grid takes them.
+        const sun = this._keyedSunFrames(q);
+        const scan = this._stampScan !== null && caps.maxSun <= this._stampScan.maxSun ? this._stampScan : null;
+        // DX-ONEPATH item 4: and each caster's own way by key, listed where it moved since Pixi last took them (none
+        // while no caster asks for one and Pixi holds every record as the default).
+        const ways = this._casterWaysFor(dst);
+        const keyedN = packKeyedCastersScanWasm(this._gpuPackWasm, q, count, dst.sun, this._keyedKeyBase, caps.maxSun, sun,
+            scan, ways);
+        if (keyedN >= 0) {
+            this._gpuSunKeyed = true;
+            this._gpuSunScanXY = scan !== null;
+            // The last scan's number with records (Pixi takes each once; without records this frame, the one it has).
+            dst.sunWaysFrame[0] = this._casterWaysFrame;
+            if (ways !== null) {
+                if (ways.updated > 0) this._gpuSunWays = ways.updated;
+                else if (ways.updated < 0) this._casterWaysMissing();
             }
+            if (sun !== null && keyedN > 0) this._finishKeyedSunFrames(q, dst.sun, keyedN, count, sun);
+            return keyedN;
         }
         let sunN = compactShadowCasterIndices(q.shadowH, typeArr, count, this._gpuCasterIdx);
         if (sunN > caps.maxSun) sunN = caps.maxSun;

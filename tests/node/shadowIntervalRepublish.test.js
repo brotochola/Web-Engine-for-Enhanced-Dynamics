@@ -142,3 +142,36 @@ test('the GPU pack\'s view of the main queue carries its keys', async () => {
   pre.renderQueueKey = key;
   assert.equal(pre._gpuSoAFromBound().key, key);
 });
+
+// DX-ONEPATH 4b: until Pixi's shadow maps register the keyed casters (LIVE 0: at load, before the workers start, so no
+// scene's frame meets it), a frame waits: no caster rows, not the full rows (the lamps' lights are still gathered).
+test('a frame before Pixi registers the keyed casters sends no caster rows', async () => {
+  const pre = await loadWorker('preRenderWorker.js', 'preRenderWorker');
+  delete pre._packGpuSun; // the tests above stood in for it
+  const header = new Uint32Array(PIXI_KEYED_HEADER_WORDS);
+  Object.assign(pre, {
+    _keyedFrames: true,
+    _keyedHeader: header,
+    _keyedKeyBase: 100,
+    shadowsEnabled: true,
+    gpuQueueCaps: { maxSun: 8, maxStamp: 8 },
+    shadowUpdateInterval: 1,
+    _shadowUpdateTick: 0,
+    _gpuShadowsFrom: null,
+    _gpuShadowsResult: null,
+    _casterScanTick: 1e9,
+  });
+  let stamped = -1;
+  pre._stampAgainstSun = (dst, sun, sunN) => {
+    stamped = sunN;
+    return 0;
+  };
+  const q = { count: 3, type: new Uint8Array(3), shadowH: Float32Array.of(5, 6, 7), key: Uint32Array.of(0, 1, 2) };
+  const dst = buffer();
+  dst.sun.fill(-1);
+  const res = pre._packGpuShadows(dst, q);
+  assert.equal(res.sun, 0, 'no sun rows');
+  assert.equal(res.keyed, false);
+  assert.equal(stamped, 0, 'the stamp still gathers the lamps\' lights, with no caster');
+  assert.ok(dst.sun.every((v) => v === -1), 'nothing written');
+});
