@@ -634,7 +634,7 @@ scene without piece characters gets the chunks it had. lpcCrowd `?variety=38&bak
 console errors and warnings on WebGL and WebGPU (R-2221 counted 102 "Too many spritesheets" lines; 289 ids were asked
 for, 39 plus the scene's own now). setSprite on a piece's name past bigAtlas's first 256 animations now errors.
 
-**Frame ids past 16 bits: not started; the plan.** One change across the pipeline, landed in steps that each keep the
+**Frame ids past 16 bits: the plan** (done: "Frame ids past 16 bits (B3)" below). One change across the pipeline, landed in steps that each keep the
 pictures (captures against main on both backends) and the C kernels bit-identical to their JS references (ASan for each):
 1. The render queue's `textureId` column and the last-texture columns (`entityLastTextureId` in pre-render and Pixi,
    `emitLastTexture`, the collect's) to u32, `INVALID_TEXTURE_ID` 0xffffffff; preRenderEmit.c's `qTexture`, `aLastTex`
@@ -684,4 +684,62 @@ pictures (captures against main on both backends) and the C kernels bit-identica
    decoraciones así"): a piece cannot be their texture.
 
 **Order after the frame ids:** a Predator sitting (this branch against main, both GPUs), then 1, then 2, then
+DX-ATLASDEDUP, then the atlas pages as a texture array.
+
+## Frame ids past 16 bits (B3, 2026-12-06)
+
+**Result, kept: the atlas is the wall.** lpcCrowd `?variety=70&baked=1` loads and draws on WebGL and WebGPU (installed
+Chrome, GTX 1650) with 0 console errors and warnings: 70 kinds of `.lpc` character, 118 583 global frame ids (1.8 times
+the old 65 535), 71 sheet ids. 81 kinds do not fit an 8192 atlas: the packer leaves a piece out at 81 and at 78 (a
+character's pieces take about 0.75 M px with their padding, and MaxRects fills about 80 % of the bin), so ~70-77 is the
+most an 8192 atlas holds; past it a 16384 atlas (no knob without lpcCrowd's filler today).
+
+| `?baked=1` | kinds | frame ids | sheet ids | atlas | atlas VRAM (RGBA8 with mips) | PNG / JSON | load to first draw, WebGL / WebGPU |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `variety=38` | 38 | 64 032 | 40 | 5922² | 178 MiB | 24.8 / 26.7 MB | 5.4 / 5.3 s |
+| `variety=70` | 70 | 118 583 | 71 | 8190² | 341 MiB | 48.2 / 49.6 MB | 10.1 / 11.6 s |
+
+The v70 bake packs in 542 s (bakeCrowdAtlases.mjs, in its headless Chrome) and, like the others, stays out of git
+beside the downloaded characters (`tests/fixtures/lpc/crowd/baked/v70`). Captures and a 4 s film of the walking crowd:
+`D:/tmp/films/onepath/b3-bigcast` (not kept in the repo).
+
+**The commits.** Two bugs first: 5ff9a5ef (`ShadowCaster.setSprite({ frame })` stored the animation's index where the
+caster record sends a global frame id: another frame's shadow past the first animation) and f1fc23e7 (the frame-count
+load error counted bigAtlas's chunk sheets twice). Then the plan's steps: 6301486a (step 1: the queue's texture column
+and the last-texture caches to u32), 49078a31 (a piece character's animations last in the atlas, so the components' u16
+animation columns stay, with a load check at 65 534 other animations), d62831e3 (step 2: the piece-layer word's texture
+in 20 bits), 843e0c21 (step 3: the ways record's own frame + 1 in 20 bits, the radius's f16 split around it), be3ae286
+(step 4: the keyed caster rows' frame a u32 word: id + 1 in bits 0-23, N-297's turn code in 24-29, the piece cast code
+in bit 30, the mirror in bit 31; a uint32 attribute, chosen over an 8th float, +14 % row bandwidth), 13555eb0 (step 5:
+`ATLAS_FRAME_IDS_MAX` 2^20 - 1; the texture table grows to 8192 rows of 96 frames before a row holds more, so every frame
+has its flags up to 786 432). The big cast found one more 16-bit wall the plan had missed: 76385cbb, pre-render's emit
+tables (frame counts, first frames, frame sizes) held 65 536 entries; they hold 65 536 of everything but the piece
+characters and the scene's pieces on top, counted from the assets compiled before the memory is made (a scene without
+pieces keeps its memory). Decision 2: 1debb8a6, the stamp kernel takes keyed rows only (ROW_ANY and the table's three
+layout slots gone). Tools: dc460a06, 7d164309 and e15c1620 (the bakes report a failure, and post the atlas instead of
+returning it through evaluate).
+
+**Kernels** (ABAB 4+4 against the base, same checksums): step 1 ties (emit 9.00 -> 9.00 ms, keyed emit 10.33 -> 10.49,
+collect 46.17 -> 46.15, keyed pack 0.104 -> 0.099, opaque 8.66 -> 8.62, caster scan 0.098 -> 0.101 ms); step 3 a tie
+(scan with records 0.314 -> 0.259 ms, 2 of 4); step 4 caster scan 0.100 -> 0.102 ms, sun frames 29.5 -> 30.7 ms and lamp
+frames 18.0 -> 18.5 ms over 50 calls (about 20 us a frame on pre-render, no sitting); ROW_ANY: stamp 6.48 -> 6.21 ms
+(3 of 4), without maxShadowsPerEntity 8.73 -> 8.64 ms. engine.wasm 413 915 -> 407 404 B.
+
+**Verification.** Node suite at every commit (3 962 / 3 962 at the end), test:demos 156 / 156, buildWasm `--check`
+identical, ASan `--quick` between commits and the full run at the end: every group passed. Captures against main
+(installed Chrome, WebGL and WebGPU, the canvas and the sun's or lamps' map): flippedTreesSun `?hour=15`,
+`?hour=15&lamps=6`, `?hour=9&lamps=6&ways=1`, dxCapture `?deco=1`, lpcCrowd `?lit=1`, adobePieceCapture `?lit=1`: 0
+pixels and 0 texels differ on all 12. Predator `?light3d=1`'s keyed frames probe: 0 errors, no frame held, both backends.
+One flake, older than B3: lpcCrowd `?lit=1` on WebGL differs from itself now and then, by the same 9 217 pixels (max
+delta 26, small grid-aligned pieces of the ground, the shadow maps identical): 2 of 6 self-compares at this branch's start
+(6e2dad1e), 1 of 3 at its end; main against itself passed 4 of 4, too few to clear it. Not chased here.
+
+**Left, for the owner** (no API changed beyond more kinds fitting): `ShadowCaster.textureId` is a Uint32Array in
+`types/weed.d.ts` (it was Uint16Array); the components' u16 animation columns put the wall for everything that is not a
+piece at 65 534 animations (with the owner's decision 3 above); the emit tables still hold 65 536 frames of what is not a
+piece (a scene of plain spritesheets with more frames fails at boot naming the counts: sizing them from the atlas needs
+the spritesheets' JSON before the memory is made); the texture table's flags stop at 786 432 frames (soft or glow, not
+additive, past them); the GPU piece clips stay at 32 767 (ANIM_CLIP_MAX). KEYED_SUN_DEFER untouched (decision 1 above).
+
+**Next:** a Predator sitting (this branch against main, both GPUs), then the owner's decisions 1 and 2 above, then
 DX-ATLASDEDUP, then the atlas pages as a texture array.
