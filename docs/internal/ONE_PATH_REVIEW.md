@@ -676,6 +676,10 @@ pictures (captures against main on both backends) and the C kernels bit-identica
    With it, methods so a game never reads the id columns (owner: no SAB access for this): `hasSprite(i)`,
    `getSpritesheetName(i)` and `getAnimationName(i)` on SpriteRenderer and on the entity (names as proposed on
    2026-12-06; the owner may rename them). Predator, carScene and littleCity move to them; the id columns leave the guide.
+   **Save games: one format, the current one** (owner, 2026-12-06: no backwards compatibility for old saves). The save's
+   sprite ids follow the u16 columns; a save in an older format is rejected at load, and the old-save paths go in the
+   same change (entitySaveSnapshot.js's load of a save without SPRITE_NAMES "as they are", any version branch);
+   SAVE_GAME.md says so.
 3. **Particles, decorations, bullets and meshes keep their u16 animation columns** (owner: "dejá las partículas y
    decoraciones así"): a piece cannot be their texture.
 
