@@ -842,7 +842,7 @@ function keyedSunByte(b, sun, count) {
   const n = sun.active.length;
   if (!kernelColumn(sun.types, buf, count) || !kernelColumn(sun.entities, buf, count)) return 0;
   if (!kernelColumn(sun.active, buf, n) || !kernelColumn(sun.mode, buf, n) || !lampColumn(sun.dirs, buf, n, 2)
-    || !kernelColumn(sun.anims, buf, n) || !kernelColumn(sun.sheets, buf, n)) return 0;
+    || !lampColumn(sun.anims, buf, n, 2) || !lampColumn(sun.sheets, buf, n, 2)) return 0;
   if (!facingColumns(sun, buf, n)) return 0;
   if (sun.casts !== null && !kernelColumn(sun.casts, buf, n)) return 0;
   if (sun.orients !== null && !kernelColumn(sun.orients, buf, n)) return 0;
@@ -947,7 +947,7 @@ function casterWaysByte(b, ways) {
   const dsN = ways.dsActive ? ways.dsActive.length : 0;
   const ds = dsN > 0 && kernelColumn(ways.dsActive, buf, dsN) && kernelColumn(ways.dsFacing, buf, dsN)
     && lampColumn(ways.dsDirection, buf, dsN, 2);
-  const sheets = ways.sheets !== null && kernelColumn(ways.sheets, buf, n);
+  const sheets = ways.sheets !== null && lampColumn(ways.sheets, buf, n, 2);
   const up = ways.updates;
   if (!up || up.buffer !== buf) return 0;
   const B = region.block;
@@ -1026,8 +1026,8 @@ export function lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, in
   if (rows.buffer !== buf || rows.length < n * GPU_KEYED_STAMP_FLOATS || !lampColumn(lightIdx, buf, n, 2)) return false;
   const entities = cols.active.length;
   if (!lampColumn(cols.active, buf, entities, 1) || !lampColumn(cols.mode, buf, entities, 1)
-    || !lampColumn(cols.dirs, buf, entities, 2) || !lampColumn(cols.anims, buf, entities, 1)
-    || !lampColumn(cols.sheets, buf, entities, 1)) return false;
+    || !lampColumn(cols.dirs, buf, entities, 2) || !lampColumn(cols.anims, buf, entities, 2)
+    || !lampColumn(cols.sheets, buf, entities, 2)) return false;
   if (cols.orients !== null && !lampColumn(cols.orients, buf, entities, 1)) return false;
   if (cols.kinds !== null && !lampColumn(cols.kinds, buf, entities, 1)) return false;
   if (cols.frames !== null && !lampColumn(cols.frames, buf, entities, 2)) return false;

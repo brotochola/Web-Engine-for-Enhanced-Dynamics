@@ -3490,7 +3490,7 @@ export class GameObject {
       SpriteRenderer.tileMode[i] = 0;
       SpriteRenderer.tileOffsetU[i] = 0;
       SpriteRenderer.tileOffsetV[i] = 0;
-      // Invisible until setSprite (avoids sheetId=0 / anim=255 in queue with stale lastTexture).
+      // Invisible until setSprite (avoids sheetId=0 / anim=65535 in queue with stale lastTexture).
       SpriteRenderer.renderVisible[i] = 0;
       SpriteRenderer.isItOnScreen[i] = 0;
       SpriteRenderer.animationState[i] = -1;

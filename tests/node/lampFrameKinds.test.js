@@ -77,11 +77,11 @@ async function setup() {
     active: new Uint8Array(n).fill(1),
     mode: new Uint8Array(n).fill(1),
     casts: new Uint8Array(n).fill(1),
-    sheets: Uint8Array.from(CASTERS, (x) => x[0]),
+    sheets: Uint16Array.from(CASTERS, (x) => x[0]),
     kinds: Uint8Array.from(CASTERS, (x) => x[1]),
     orients: Uint8Array.from(CASTERS, (x) => x[2]),
     dirs: new Uint16Array(n),
-    anims: new Uint8Array(n),
+    anims: new Uint16Array(n),
     frames: new Uint16Array(n),
     lights: [{ id: 99999, x: 0, y: 0 }],
   };

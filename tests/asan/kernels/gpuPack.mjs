@@ -732,6 +732,11 @@ function facingColumns(session, r, n) {
   return c;
 }
 
+/** A sheet id without a table: past the tables' ids, to the column's top (DX-ONEPATH decision 2: u16 ids). */
+function pastSheet(r, dir) {
+  return dir.idTop > 255 && r() < 0.5 ? 256 + ((r() * (dir.idTop - 255)) | 0) : 200 + ((r() * 56) | 0);
+}
+
 /**
  * The entity columns sunFrameFor reads, and the collector's row types and entities for `rows` queue rows, each in a block
  * of its own; values past every end now and then. `tables` by sheet id, `sheetIds` the ids that have one.
@@ -742,12 +747,12 @@ function sunEntityColumns(session, r, tables, sheetIds, rows, n, dir) {
     types: session.alloc(Uint8Array, rows, 'row types'),
     entities: session.alloc(Int32Array, rows, 'row entities'),
     active: u8('DirectionalSprite.active'), mode: u8('DirectionalSprite.mode'), casts: u8('ShadowCaster.active'),
-    sheets: u8('spritesheetId'), kinds: u8('ShadowCaster.sunKind'), orients: u8('ShadowCaster.orient'),
-    dirs: session.alloc(dir.Ctor, n, 'directionIndex'), anims: u8('animation'),
+    sheets: session.alloc(dir.Sheet, n, 'spritesheetId'), kinds: u8('ShadowCaster.sunKind'), orients: u8('ShadowCaster.orient'),
+    dirs: session.alloc(dir.Ctor, n, 'directionIndex'), anims: session.alloc(dir.Anim, n, 'animation'),
     frames: session.alloc(Uint16Array, n, 'entity frames'), ...facingColumns(session, r, n),
   };
   for (let i = 0; i < n; i++) {
-    const id = r() < 0.1 ? 200 + ((r() * 56) | 0) : sheetIds[(r() * sheetIds.length) | 0];
+    const id = r() < 0.1 ? pastSheet(r, dir) : sheetIds[(r() * sheetIds.length) | 0];
     const t = tables[id];
     e.active[i] = r() < 0.05 ? 0 : r() < 0.02 ? 2 : 1;
     e.mode[i] = r() < 0.05 ? 0 : 1;
@@ -759,7 +764,7 @@ function sunEntityColumns(session, r, tables, sheetIds, rows, n, dir) {
     const x = r();
     e.dirs[i] = x < 0.05 ? count : x < 0.08 ? dir.none : x < 0.2 ? Math.max(0, count - 1) : (r() * Math.max(1, count)) | 0;
     const groups = t ? t.groups : 1;
-    e.anims[i] = r() < 0.05 ? groups : r() < 0.03 ? 255 : (r() * groups) | 0;
+    e.anims[i] = r() < 0.05 ? groups : r() < 0.03 ? (dir.Anim === Uint16Array ? 65535 : 255) : (r() * groups) | 0;
     const most = t ? t.maxFrames : 1;
     e.frames[i] = r() < 0.05 ? most : r() < 0.02 ? 65535 : (r() * most) | 0;
   }
@@ -1013,7 +1018,7 @@ function lampEntityColumns(session, r, T, n, dir) {
   const u8 = (name) => session.alloc(Uint8Array, n, name);
   const e = {
     active: u8('DirectionalSprite.active'), mode: u8('DirectionalSprite.mode'), dirs: session.alloc(dir.Ctor, n, 'directionIndex'),
-    anims: u8('animation'), sheets: u8('spritesheetId'), orients: u8('ShadowCaster.orient'),
+    anims: session.alloc(dir.Anim, n, 'animation'), sheets: session.alloc(dir.Sheet, n, 'spritesheetId'), orients: u8('ShadowCaster.orient'),
     kinds: u8('ShadowCaster.lampKind'), frames: session.alloc(Uint16Array, n, 'entity frames'),
     ...facingColumns(session, r, n),
   };
@@ -1026,7 +1031,7 @@ function lampEntityColumns(session, r, T, n, dir) {
     return weights.length - 1;
   };
   for (let i = 0; i < n; i++) {
-    const id = r() < 0.9 ? T.ids[(r() * T.ids.length) | 0] : (r() * 256) | 0;
+    const id = r() < 0.9 ? T.ids[(r() * T.ids.length) | 0] : (r() * (dir.idTop + 1)) | 0;
     const t = T.tables[id];
     e.active[i] = pick([0.1, 0.85, 0.05]);
     e.mode[i] = pick([0.08, 0.87, 0.05]);
@@ -1605,7 +1610,7 @@ function wayColumns(session, r, n, dsN, sheetIds, dir) {
     textureScaleY: f32('ShadowCaster.textureScaleY'), textureAnchorX: f32('ShadowCaster.textureAnchorX'),
     textureAnchorY: f32('ShadowCaster.textureAnchorY'), dsActive: u8('DirectionalSprite.active', dsN),
     dsFacing: f32('DirectionalSprite.facing', dsN), dsDirection: session.alloc(dir.Ctor, dsN, 'DirectionalSprite.directionIndex'),
-    sheets: u8('spritesheetId'),
+    sheets: session.alloc(dir.Sheet, n, 'spritesheetId'),
   };
   const odd = [NaN, -1, 0, 0.5, 1, 2, 1e9, -0];
   for (let e = 0; e < n; e++) {
@@ -1620,7 +1625,7 @@ function wayColumns(session, r, n, dsN, sheetIds, dir) {
     c.textureScaleY[e] = r() < 0.4 ? 0 : odd[(r() * odd.length) | 0];
     c.textureAnchorX[e] = odd[(r() * odd.length) | 0];
     c.textureAnchorY[e] = odd[(r() * odd.length) | 0];
-    c.sheets[e] = r() < 0.1 ? (r() * 256) | 0 : sheetIds[(r() * sheetIds.length) | 0];
+    c.sheets[e] = r() < 0.1 ? (r() * (dir.idTop + 1)) | 0 : sheetIds[(r() * sheetIds.length) | 0];
   }
   for (let e = 0; e < dsN; e++) {
     c.dsActive[e] = r() < 0.1 ? 0 : r() < 0.02 ? 3 : 1;
@@ -1731,6 +1736,12 @@ export default {
       S.dir = DirectionalSprite.ARRAY_SCHEMA.directionIndex === Uint16Array
         ? { Ctor: Uint16Array, none: 65535 }
         : { Ctor: Uint8Array, none: 255 };
+      // SpriteRenderer.spritesheetId and DirectionalSprite.animation as the revision has them: u8, or (DX-ONEPATH decision 2)
+      // u16; `idTop`, a sheet id's top value.
+      const { SpriteRenderer } = await ctx.importRepo('src/components/spriteRenderer.js');
+      S.dir.Sheet = SpriteRenderer.ARRAY_SCHEMA.spritesheetId;
+      S.dir.Anim = DirectionalSprite.ARRAY_SCHEMA.animation;
+      S.dir.idTop = S.dir.Sheet === Uint16Array ? 65535 : 255;
       groups.push(sunFramesGroup(S, ctx.quick), onFreshModule(scanXyGroup(S, ctx.quick)));
       if (typeof S.client.lampFramesWasm === 'function') groups.push(onFreshModule(lampFramesGroup(S, ctx.quick)));
       if (typeof S.client.casterWaysRegionBytes === 'function') groups.push(onFreshModule(casterWaysGroup(S, ctx.quick)));

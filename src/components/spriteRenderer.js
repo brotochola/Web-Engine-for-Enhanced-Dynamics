@@ -2,7 +2,7 @@
 // Handles animation, tinting, transparency, and sprite effects
 
 import { Component } from '../core/component.js';
-import { SpriteSheetRegistry, BIG_ATLAS_CHUNK } from '../core/spriteSheetRegistry.js';
+import { SpriteSheetRegistry, SPRITE_STATE_NONE, SPRITE_KEY_STATES } from '../core/spriteSheetRegistry.js';
 import { SPRITE_TILE_MODE } from '../util/configDefaults.js';
 import { staticSceneryChangedAt as staticSceneryChangedAtImport } from '../core/staticScenery.js';
 import { GBUF_FLAGS, SPRITE_NORMALS, SPRITE_NORMALS_NAMES } from '../render/gbufWord.js';
@@ -94,8 +94,9 @@ export class SpriteRenderer extends Component {
 
     // Animation control
     isAnimated: Uint8Array, // 0 = static sprite (single frame), 1 = animated sprite (multi-frame)
-    spritesheetId: Uint8Array, // Which spritesheet to use (civil1, civil2, bunny, etc.) - proxies to bigAtlas
-    animationState: Uint8Array, // Current animation index (0-255)
+    // DX-ONEPATH decision 2 (the owner's of 2026-12-06): u16, 65 535 sheets and 65 535 animations a sheet.
+    spritesheetId: Uint16Array, // Which spritesheet (civil1, bunny, …; a proxy of bigAtlas): 1 to 65 535, 0 none
+    animationState: Uint16Array, // The sheet's animation by index: 0 to 65 534 (SPRITE_STATE_NONE: none)
     animationFrame: Uint16Array, // Current frame within the animation
     animationSpeed: Float32Array, // Frames per 1/60 s (0.2 = 12 fps, 1 = 60 fps); spawn sets DEFAULT_ANIMATION_SPEED
     loop: Uint8Array, // 0 = no loop, 1 = loop
@@ -1225,7 +1226,7 @@ export function setSpritesheetAt(i, bits, spritesheetName) {
 let animIndexBySheet = [];
 
 /**
- * setSprite's sprite name → the sheet and the index it stores, packed (sheet · BIG_ATLAS_CHUNK + index): bigAtlas for
+ * setSprite's sprite name → the sheet and the index it stores, packed (sheet · SPRITE_KEY_STATES + index): bigAtlas for
  * its first 256 animations, the chunk sheet that lists it past them (ED-74: both columns are bytes;
  * SpriteSheetRegistry.bigAtlasSpriteKey). Keyed by the name alone:
  * a "bigAtlas:name" key built per call was a new string per spawn (E-93). No prototype, so a sprite named "constructor"
@@ -1257,6 +1258,14 @@ function lookUpAnimation(className, spritesheetId, animationName) {
     console.error(
       `❌ ${className}: Animation "${animationName}" not found in "${spritesheet}". ` +
       `Available: ${availableAnims.slice(0, 10).join(', ')}${availableAnims.length > 10 ? '...' : ''}`
+    );
+    return undefined;
+  }
+  // DX-ONEPATH decision 2: animationState is a u16 whose top value is no animation.
+  if (animIndex >= SPRITE_STATE_NONE) {
+    console.error(
+      `❌ ${className}: Animation "${animationName}" is animation ${animIndex} of "${spritesheet}": a sprite shows its sheet's ` +
+      `first ${SPRITE_STATE_NONE} (SpriteRenderer.animationState is a u16)`
     );
     return undefined;
   }
@@ -1378,9 +1387,9 @@ export function setSpriteAt(i, bits, spriteNameOrSheet, animation, frameIndex) {
   }
 
   // The sheet (bigAtlas, or its chunk) and the frame as a one-frame "animation", not animated.
-  SpriteRenderer.spritesheetId[i] = (packed / BIG_ATLAS_CHUNK) | 0;
+  SpriteRenderer.spritesheetId[i] = (packed / SPRITE_KEY_STATES) | 0;
   SpriteRenderer.isAnimated[i] = 0;
   SpriteRenderer.active[i] = 1;
   SpriteRenderer.renderVisible[i] = 1;
-  setAnimationStateAt(i, bits, packed % BIG_ATLAS_CHUNK);
+  setAnimationStateAt(i, bits, packed % SPRITE_KEY_STATES);
 }

@@ -197,7 +197,7 @@ export function buildDirectionTable(sheetName, spec, animationNames, problems = 
     groups.push(group);
     entries.push(e);
   }
-  if (groups.length === 0 || groups.length > 255) return null;
+  if (groups.length === 0 || groups.length > 65535) return null;
 
   // The sheet's directions: every group's angles, each once, in order from east.
   const all = [];
@@ -242,13 +242,6 @@ export function buildDirectionTable(sheetName, spec, animationNames, problems = 
       if (best.flip) hasFlip = true;
     }
     for (const d of e) if (groupOfAnim[d.anim] < 0) groupOfAnim[d.anim] = g;
-  }
-  // A sprite draws an animation by its index in a byte (SpriteRenderer.animationState): its sheet's first 256.
-  const past = anim.find((a) => a > 255);
-  if (past !== undefined) {
-    problems.push(`assets.spritesheets.${sheetName}.directions: they name the sheet's animation ${past}; a sprite draws its `
-      + 'first 256 (SpriteRenderer.animationState is a byte)');
-    return null;
   }
   const table = { count, angles, names, uniform, start: angles[0], step, groups, anim, flip, hasFlip, groupOfAnim };
   return artFloorScaleY > 0 ? directionsOnScreen(table, artFloorScaleY) : table;

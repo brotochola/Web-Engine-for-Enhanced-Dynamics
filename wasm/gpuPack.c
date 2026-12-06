@@ -1032,7 +1032,8 @@ INLINE void put_word(float *at, uint32_t w) {
    frame the sun sees, ±(textureId + 1), negative mirrored; 0 for the sprite's own. The region starts with the block,
    KS_WORDS u32: the collector's row types (u8) and entities (i32) by queue row, the entity count (DirectionalSprite's
    active's length), DirectionalSprite's active, mode, directionIndex (u16: DX-ONEPATH decision 1) and animation,
-   ShadowCaster's active, orient and sunKind (0: none), SpriteRenderer's spritesheetId (u8 each but the direction), the
+   ShadowCaster's active, orient and sunKind (0: none), SpriteRenderer's spritesheetId (u8 each but the direction, the
+   animation and the sheet: u16, DX-ONEPATH decision 2), the
    entities' frames of the cycle (u16, 0: none), the sheet
    table (SF_WORDS u32 a sheet id up to KS_SHEET_COUNT, DX-ONEPATH decision 2: a sheet id past them has no table; flags, the direction count, groups, the frames axis, a fixed card's direction, the
    bytes of a uniform table's frames for the sun's turn (frameOf) and of the frames by absolute direction (frameAt), each
@@ -1231,7 +1232,7 @@ INLINE int32_t table_frame(const uint32_t *t, uint32_t at, uint32_t d, uint32_t 
    0 for none. The columns from the block at S. Out of the scan's loop: the scenes' casters take the uniform path. */
 static __attribute__((noinline)) uint32_t sun_frame_cold(uint32_t e, const uint32_t *t, uint32_t flags, const uint32_t *S) {
   const uint16_t *direction = (const uint16_t *)(uintptr_t)S[KS_DIRECTION];
-  const uint8_t *animation = (const uint8_t *)(uintptr_t)S[KS_ANIMATION];
+  const uint16_t *animation = (const uint16_t *)(uintptr_t)S[KS_ANIMATION];
   const uint16_t *frame = (const uint16_t *)(uintptr_t)S[KS_FRAME];
   const uint32_t count = t[SF_COUNT];
   const uint32_t cur = direction[e];
@@ -1270,9 +1271,9 @@ static __attribute__((noinline)) uint32_t sun_frame_cold(uint32_t e, const uint3
    in frameAt (what sunFrameFor's slot path gives there), or a uniform table's at the direction drawn in frameOf, the
    frame of the cycle 0 past the frames axis; DX-ONEPATH 4b: SUN_FRAME_COLD for any other caster (sun_frame_cold's). */
 INLINE int32_t keyed_sun_frame(uint32_t e, uint32_t entities, const uint8_t *active, const uint8_t *mode,
-                               const uint8_t *casts, const uint8_t *sheet, const uint32_t *sheets, uint32_t nSheets,
+                               const uint8_t *casts, const uint16_t *sheet, const uint32_t *sheets, uint32_t nSheets,
                                const uint8_t *kind,
-                               const uint8_t *orient, const uint16_t *direction, const uint8_t *animation,
+                               const uint8_t *orient, const uint16_t *direction, const uint16_t *animation,
                                const uint16_t *frame) {
   if (e >= entities || active[e] != 1 || mode[e] != 1) return 0;
   if (casts && casts[e] != 1) return 0;
@@ -1309,7 +1310,7 @@ static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uin
   const uint32_t *list = (const uint32_t *)(uintptr_t)S[KS_LIST];
   const uint32_t listCap = S[KS_LIST_CAP];
   const uint32_t *sheets = (const uint32_t *)(uintptr_t)S[KS_SHEETS];
-  const uint8_t *sheet = (const uint8_t *)(uintptr_t)S[KS_SHEET];
+  const uint16_t *sheet = (const uint16_t *)(uintptr_t)S[KS_SHEET];
   if (listed <= listCap) {
     for (uint32_t m = 0; m < listed; m++) {
       const uint32_t row = list[2 * m];
@@ -1326,7 +1327,7 @@ static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uin
   const uint8_t *active = (const uint8_t *)(uintptr_t)S[KS_ACTIVE];
   const uint8_t *mode = (const uint8_t *)(uintptr_t)S[KS_MODE];
   const uint16_t *direction = (const uint16_t *)(uintptr_t)S[KS_DIRECTION];
-  const uint8_t *animation = (const uint8_t *)(uintptr_t)S[KS_ANIMATION];
+  const uint16_t *animation = (const uint16_t *)(uintptr_t)S[KS_ANIMATION];
   const uint8_t *casts = (const uint8_t *)(uintptr_t)S[KS_CASTS];
   const uint8_t *orient = (const uint8_t *)(uintptr_t)S[KS_ORIENT];
   const uint8_t *kind = (const uint8_t *)(uintptr_t)S[KS_KIND];
@@ -1439,8 +1440,8 @@ INLINE uint32_t way_half(float v) {
 
 /* The block's columns and regions, read once a scan. */
 typedef struct {
-  const uint8_t *active, *sunKind, *lampKind, *orient, *dsActive, *sheet;
-  const uint16_t *dsDirection;
+  const uint8_t *active, *sunKind, *lampKind, *orient, *dsActive;
+  const uint16_t *dsDirection, *sheet;
   const float *opacity, *radius, *scaleX, *scaleY, *anchorX, *anchorY, *dsFacing;
   const uint32_t *tex;
   const uint32_t *sheets;
@@ -1455,7 +1456,7 @@ INLINE void caster_ways_open(const uint32_t *W, CasterWays *c) {
   c->orient = (const uint8_t *)(uintptr_t)W[CW_ORIENT];
   c->dsActive = (const uint8_t *)(uintptr_t)W[CW_DS_ACTIVE];
   c->dsDirection = (const uint16_t *)(uintptr_t)W[CW_DS_DIRECTION];
-  c->sheet = W[CW_SHEETS] ? (const uint8_t *)(uintptr_t)W[CW_SHEET] : 0;
+  c->sheet = W[CW_SHEETS] ? (const uint16_t *)(uintptr_t)W[CW_SHEET] : 0;
   c->opacity = (const float *)(uintptr_t)W[CW_OPACITY];
   c->radius = (const float *)(uintptr_t)W[CW_BASE_RADIUS];
   c->scaleX = (const float *)(uintptr_t)W[CW_TEX_SCALE_X];
@@ -1636,11 +1637,11 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
   const uint8_t *active = framed ? (const uint8_t *)(uintptr_t)S[KS_ACTIVE] : 0;
   const uint8_t *mode = framed ? (const uint8_t *)(uintptr_t)S[KS_MODE] : 0;
   const uint16_t *direction = framed ? (const uint16_t *)(uintptr_t)S[KS_DIRECTION] : 0;
-  const uint8_t *animation = framed ? (const uint8_t *)(uintptr_t)S[KS_ANIMATION] : 0;
+  const uint16_t *animation = framed ? (const uint16_t *)(uintptr_t)S[KS_ANIMATION] : 0;
   const uint8_t *casts = framed ? (const uint8_t *)(uintptr_t)S[KS_CASTS] : 0;
   const uint8_t *orient = framed ? (const uint8_t *)(uintptr_t)S[KS_ORIENT] : 0;
   const uint8_t *kind = framed ? (const uint8_t *)(uintptr_t)S[KS_KIND] : 0;
-  const uint8_t *sheet = framed ? (const uint8_t *)(uintptr_t)S[KS_SHEET] : 0;
+  const uint16_t *sheet = framed ? (const uint16_t *)(uintptr_t)S[KS_SHEET] : 0;
   const uint16_t *frame = framed ? (const uint16_t *)(uintptr_t)S[KS_FRAME] : 0;
   const uint32_t *sheets = framed ? (const uint32_t *)(uintptr_t)S[KS_SHEETS] : 0;
   const uint32_t nSheets = framed ? S[KS_SHEET_COUNT] : 0;
@@ -1775,7 +1776,8 @@ uint32_t pack_casters_keyed_scan_xy(uint32_t table, uint32_t keyByte, uint32_t t
    lamps' turn reads without an arctangent (lampTurnGeometry), SF_LAMP_GEO and the byte of that geometry (SF_GEO: the cos
    and sin of half a step, then each border's in the first quarter), and the lamp block at B, LF_WORDS u32: DirectionalSprite's
    active, mode, directionIndex (u16) and animation, ShadowCaster's orient and lampKind (0: none), SpriteRenderer's
-   spritesheetId (u8 each but the direction), the entities' frames of the cycle (u16, 0: none), the entity count (DirectionalSprite's active's length), the
+   spritesheetId (u8 each but the direction, the animation and the sheet: u16), the entities' frames of the cycle (u16, 0:
+   none), the entity count (DirectionalSprite's active's length), the
    sheet table (DX-ONEPATH decision 2: its descriptors at LF_SHEET_COUNT, past the others), the light table (LAMP_LIGHT_DOUBLES a stamp light index: x, y, the light's entity, 1 for a light and 0 for
    none), the list of the rows lamp_frame_cold takes (a u32 each: the stamp row) and its capacity; and the quarter turns' table (8 f64: castFrameOracle.mjs QUARTER_C then QUARTER_S), read
    by index as the JS reads it: a select between those constants was a branch on the ray's quarter in TurboFan's code, a
@@ -1804,8 +1806,8 @@ enum {
 #define LAMP_TURN_MIN 1e-200
 
 typedef struct {
-  const uint8_t *active, *mode, *animation, *orient, *kind, *sheet;
-  const uint16_t *direction, *frame;
+  const uint8_t *active, *mode, *orient, *kind;
+  const uint16_t *direction, *frame, *animation, *sheet;
   uint32_t entities, nSheets;
   const uint32_t *sheets;
   const double *quarter;
@@ -1819,7 +1821,7 @@ typedef struct {
 static __attribute__((noinline)) int32_t lamp_frame_cold(uint32_t e, const uint32_t *t, uint32_t flags, const uint32_t *B,
                                                           double dx, double dy) {
   const uint16_t *direction = (const uint16_t *)(uintptr_t)B[LF_DIRECTION];
-  const uint8_t *animation = (const uint8_t *)(uintptr_t)B[LF_ANIMATION];
+  const uint16_t *animation = (const uint16_t *)(uintptr_t)B[LF_ANIMATION];
   const uint16_t *frame = (const uint16_t *)(uintptr_t)B[LF_FRAME];
   const uint32_t count = t[SF_COUNT];
   const uint32_t cur = direction[e];
@@ -1920,7 +1922,7 @@ INLINE int lamp_frame_row(float *r, const LampCols *c, int present, double lid, 
 /* DX-ONEPATH 4b: the frame of stamp row k, which lamp_frame_row left to lamp_frame_cold, as lampFrameFor gives it for its
    lamp's ray (the lamp block at B). */
 INLINE void lamp_frame_cold_row(float *rows, uint32_t k, const uint16_t *lightIdx, double invG, const uint32_t *B) {
-  const uint8_t *sheet = (const uint8_t *)(uintptr_t)B[LF_SHEET];
+  const uint16_t *sheet = (const uint16_t *)(uintptr_t)B[LF_SHEET];
   const uint32_t *sheets = (const uint32_t *)(uintptr_t)B[LF_SHEETS];
   const double *lights = (const double *)(uintptr_t)B[LF_LIGHTS];
   float *r = rows + k * KEYED_STAMP_FLOATS;
@@ -1955,10 +1957,10 @@ INLINE void lamp_frame_rows(float *rows, uint32_t stampN, const uint16_t *lightI
   c.active = (const uint8_t *)(uintptr_t)B[LF_ACTIVE];
   c.mode = (const uint8_t *)(uintptr_t)B[LF_MODE];
   c.direction = (const uint16_t *)(uintptr_t)B[LF_DIRECTION];
-  c.animation = (const uint8_t *)(uintptr_t)B[LF_ANIMATION];
+  c.animation = (const uint16_t *)(uintptr_t)B[LF_ANIMATION];
   c.orient = (const uint8_t *)(uintptr_t)B[LF_ORIENT];
   c.kind = (const uint8_t *)(uintptr_t)B[LF_KIND];
-  c.sheet = (const uint8_t *)(uintptr_t)B[LF_SHEET];
+  c.sheet = (const uint16_t *)(uintptr_t)B[LF_SHEET];
   c.frame = (const uint16_t *)(uintptr_t)B[LF_FRAME];
   c.entities = B[LF_ENTITY_COUNT];
   c.sheets = (const uint32_t *)(uintptr_t)B[LF_SHEETS];

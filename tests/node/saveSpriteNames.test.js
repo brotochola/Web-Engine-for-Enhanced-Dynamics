@@ -70,7 +70,9 @@ test('a save loads into a re-baked atlas with each entity showing the sprite it 
 
   const bytes = await encodeSave(await captureSavePayload(scene, { staysPaused: true }));
 
-  installAtlas(ATLAS_AFTER, ['loose']);
+  // DX-ONEPATH decision 2: 300 sheets registered first, so bigAtlas's id is past 255 (u16 sprite ids, format 10).
+  installAtlas(ATLAS_AFTER, filler('loose', 300));
+  assert.ok(SpriteSheetRegistry.getSpritesheetId('bigAtlas') > 255);
   const payload = await decodeSave(bytes);
   for (let pass = 0; pass < 2; pass++) {
     // The same payload twice (a lost GPU's restart keeps its save in memory): the second load moves nothing again.

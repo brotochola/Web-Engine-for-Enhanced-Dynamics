@@ -69,7 +69,8 @@ typedef struct {
   const float *x, *y, *rotC, *rotS;
   const uint8_t *sActive, *sVisible;
   const float *halfW, *halfH;
-  const uint8_t *sSheet;
+  /* DX-ONEPATH decision 2: SpriteRenderer.spritesheetId is u16. */
+  const uint16_t *sSheet;
   const uint16_t *sMask;
   const float *visualRange;
   float *oY;
@@ -104,7 +105,7 @@ INLINE cols_t columns(uint32_t table) {
   k.sVisible = PTR(const uint8_t, S_VISIBLE);
   k.halfW = PTR(const float, S_HALF_W);
   k.halfH = PTR(const float, S_HALF_H);
-  k.sSheet = PTR(const uint8_t, S_SHEET);
+  k.sSheet = PTR(const uint16_t, S_SHEET);
   k.sMask = PTR(const uint16_t, S_MASK);
   k.visualRange = PTR(const float, C_VISUAL_RANGE);
   k.oY = PTR(float, O_Y);

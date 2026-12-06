@@ -67,7 +67,7 @@ async function waysMemory({ ways = true } = {}) {
     dsActive: alloc(Uint8Array, DS_N),
     dsFacing: alloc(Float32Array, DS_N),
     dsDirection: alloc(Uint16Array, DS_N),
-    sheets: alloc(Uint8Array, N),
+    sheets: alloc(Uint16Array, N),
   };
   const rows = alloc(Float32Array, ROWS * GPU_KEYED_CASTER_FLOATS);
   const updates = alloc(Uint32Array, ROWS * GPU_CASTER_WAY_UPDATE_WORDS);

@@ -103,7 +103,21 @@ function columnIndexMissing(name) {
   return undefined;
 }
 
-/** SpriteSheetRegistry._frameCounts before its first lookup (and after the sheets change). */
+/**
+ * DX-ONEPATH decision 2 (the owner's of 2026-12-06): SpriteRenderer.spritesheetId and animationState are u16: sheet ids 1
+ * to SPRITE_SHEETS_MAX (0: none) and animation states 0 to SPRITE_STATE_NONE - 1 (SPRITE_STATE_NONE: none, what a sprite
+ * without one holds).
+ */
+export const SPRITE_SHEETS_MAX = 65535;
+export const SPRITE_STATE_NONE = 65535;
+
+/**
+ * A sprite's (sheet id, animation state) as one number, setSprite's and a save's key: sheet × SPRITE_KEY_STATES + state.
+ * It reaches 2^32: divide and take the remainder, never `<<` or `| 0` the key itself.
+ */
+export const SPRITE_KEY_STATES = 65536;
+
+/** A sheet's entry of SpriteSheetRegistry._frameCounts before its first lookup. */
 const NO_FRAME_COUNTS = new Uint16Array(0);
 
 class SpriteSheetRegistry {
@@ -175,7 +189,7 @@ class SpriteSheetRegistry {
     };
 
     this.spritesheets.set(name, metadata);
-    this._frameCounts = NO_FRAME_COUNTS;
+    this._frameCounts = [];
 
     // The global frame id is 20 bits (frameIds.js ATLAS_FRAME_IDS_MAX): an atlas of more frames does not load.
     if (name === 'bigAtlas') assertAtlasFrameIds(jsonData);
@@ -384,27 +398,37 @@ class SpriteSheetRegistry {
   /** (spritesheetId, animIndex) → { w, h }; see frameSizeOf. */
   static _frameSizeCache = new Map();
 
-  /** (spritesheetId × 256 + animIndex) → frame count + 1, 0 while not looked up; see frameCountOf. */
-  static _frameCounts = NO_FRAME_COUNTS;
+  /** By sheet id, by animation index: frame count + 1, 0 while not looked up; see frameCountOf. */
+  static _frameCounts = [];
 
   /**
    * DX-GPUANIM: the frames of animation `animIndex` of sheet `spritesheetId` as the renderer plays them (its bigAtlas
    * animation's, the emit's frame count), 0 when unknown. A numeric table filled on first use, so the logic worker's
    * end scan (logicWorker.js _scanAnimationEnds) allocates nothing.
-   * @param {number} spritesheetId SpriteRenderer.spritesheetId (u8)
-   * @param {number} animIndex SpriteRenderer.animationState (u8)
+   * @param {number} spritesheetId SpriteRenderer.spritesheetId (u16)
+   * @param {number} animIndex SpriteRenderer.animationState (u16)
    * @returns {number}
    */
   static frameCountOf(spritesheetId, animIndex) {
-    if (!(spritesheetId >= 0 && spritesheetId < 256 && animIndex >= 0 && animIndex < 256)) return 0;
-    let table = this._frameCounts;
-    if (table.length === 0) table = this._frameCounts = new Uint16Array(65536);
-    const key = (spritesheetId << 8) | animIndex;
-    const known = table[key];
+    if (!(spritesheetId >= 0 && spritesheetId <= SPRITE_SHEETS_MAX && animIndex >= 0 && animIndex < SPRITE_STATE_NONE)) return 0;
+    let table = this._frameCounts[spritesheetId];
+    if (table === undefined || animIndex >= table.length) table = this._frameCountTable(spritesheetId, animIndex);
+    const known = table[animIndex];
     if (known !== 0) return known - 1;
     const count = Math.min(this._lookUpFrameCount(spritesheetId, animIndex), 65534);
-    table[key] = count + 1;
+    table[animIndex] = count + 1;
     return count;
+  }
+
+  /** frameCountOf's table of a sheet, made (or grown) to hold `animIndex` and every animation the sheet names. */
+  static _frameCountTable(spritesheetId, animIndex) {
+    const old = this._frameCounts[spritesheetId] || NO_FRAME_COUNTS;
+    const sheet = this.spritesheets.get(this.getSpritesheetName(spritesheetId));
+    const named = sheet && sheet.indexToName ? Object.keys(sheet.indexToName).length : 0;
+    const table = new Uint16Array(Math.min(SPRITE_STATE_NONE, Math.max(animIndex + 1, named, old.length)));
+    table.set(old);
+    this._frameCounts[spritesheetId] = table;
+    return table;
   }
 
   /** frameCountOf's lookup by names: a proxy's animation is its bigAtlas one (textureMetadata.js proxyToGlobalAnim). */
@@ -511,7 +535,7 @@ class SpriteSheetRegistry {
     this.spritesheets.clear();
     this.frameDimensions.clear();
     this._frameSizeCache.clear();
-    this._frameCounts = NO_FRAME_COUNTS;
+    this._frameCounts = [];
     this._chunkKeys = null;
 
     // Restore spritesheet ID mappings
@@ -551,7 +575,7 @@ class SpriteSheetRegistry {
     this.spritesheets.clear();
     this.frameDimensions.clear();
     this._frameSizeCache.clear();
-    this._frameCounts = NO_FRAME_COUNTS;
+    this._frameCounts = [];
     this._chunkKeys = null;
     this.spritesheetNames = [''];
     this.spritesheetNameToId.clear();
@@ -668,7 +692,7 @@ class SpriteSheetRegistry {
    * Called during asset loading to build the string → ID map
    *
    * @param {string} name - Spritesheet name to register
-   * @returns {number} The assigned ID (1-255)
+   * @returns {number} The assigned ID (1 to SPRITE_SHEETS_MAX), 0 past them
    */
   static registerSpritesheetId(name) {
     if (this.spritesheetNameToId.has(name)) {
@@ -676,8 +700,8 @@ class SpriteSheetRegistry {
     }
 
     const id = this.spritesheetNames.length;
-    if (id > 255) {
-      console.error(`❌ Too many spritesheets (max 255). Cannot register "${name}"`);
+    if (id > SPRITE_SHEETS_MAX) {
+      console.error(`❌ Too many spritesheets (max ${SPRITE_SHEETS_MAX}). Cannot register "${name}"`);
       return 0;
     }
 
@@ -692,14 +716,14 @@ class SpriteSheetRegistry {
    * Used when setting per-instance spritesheet
    *
    * @param {string} name - Spritesheet name
-   * @returns {number} Spritesheet ID (0 = not found/use default, 1-255 = valid)
+   * @returns {number} Spritesheet ID (0 = not found/use default, 1 to SPRITE_SHEETS_MAX = valid)
    */
   static getSpritesheetId(name) {
     return this.spritesheetNameToId.get(name) || 0;
   }
 
   /**
-   * The key (sheet id << 8 | index) setSprite stores for bigAtlas's animation `g`: bigAtlas itself for its first 256,
+   * The key (sheet id × SPRITE_KEY_STATES + index) setSprite stores for bigAtlas's animation `g`: bigAtlas itself for its first 256,
    * else the chunk sheet that lists it (addBigAtlasChunks); -1 for none: bigAtlas not registered, a piece character's
    * piece (no chunk lists one), or a chunk past the 255 sheet ids.
    * @param {number} g
@@ -708,7 +732,7 @@ class SpriteSheetRegistry {
   static bigAtlasSpriteKey(g) {
     if (g < BIG_ATLAS_CHUNK) {
       const id = this.getSpritesheetId('bigAtlas');
-      return id === 0 ? -1 : (id << 8) | g;
+      return id === 0 ? -1 : id * SPRITE_KEY_STATES + g;
     }
     if (this._chunkKeys === null) this._chunkKeys = this._bigAtlasChunkKeys();
     const key = this._chunkKeys.get(g);
@@ -726,7 +750,7 @@ class SpriteSheetRegistry {
       if (id === 0) continue;
       for (const [local, animName] of Object.entries(sheet.indexToName)) {
         const g = atlas.animations[animName]?.index;
-        if (g !== undefined) keys.set(g, (id << 8) | (local | 0));
+        if (g !== undefined) keys.set(g, id * SPRITE_KEY_STATES + (local | 0));
       }
     }
     return keys;
@@ -749,7 +773,7 @@ class SpriteSheetRegistry {
    * Get spritesheet name from numeric ID
    * Used by pixi worker to resolve spritesheet from SharedArrayBuffer
    *
-   * @param {number} id - Spritesheet ID (1-255)
+   * @param {number} id - Spritesheet ID (1 to SPRITE_SHEETS_MAX)
    * @returns {string|null} Spritesheet name or null if invalid
    */
   static getSpritesheetName(id) {
@@ -841,7 +865,7 @@ class SpriteSheetRegistry {
    */
   static registerProxy(sheetName, proxyData) {
     this.spritesheets.set(sheetName, proxyData);
-    this._frameCounts = NO_FRAME_COUNTS;
+    this._frameCounts = [];
     this._chunkKeys = null;
 
     // Auto-register spritesheet ID for per-instance switching

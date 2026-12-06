@@ -935,11 +935,11 @@ class PreRenderWorker extends AbstractWorker {
             active: EMPTY_U8,
             mode: EMPTY_U8,
             dirs: EMPTY_U16,
-            anims: EMPTY_U8,
+            anims: EMPTY_U16,
             casts: null,
             orients: null,
             kinds: null,
-            sheets: EMPTY_U8,
+            sheets: EMPTY_U16,
             frames: null,
             // DX-ONEPATH 4b: DirectionalSprite's facing columns (gpuPack.c sun_frame_cold's), for the frames the uniform
             // path does not give.
@@ -954,8 +954,8 @@ class PreRenderWorker extends AbstractWorker {
             active: EMPTY_U8,
             mode: EMPTY_U8,
             dirs: EMPTY_U16,
-            anims: EMPTY_U8,
-            sheets: EMPTY_U8,
+            anims: EMPTY_U16,
+            sheets: EMPTY_U16,
             orients: null,
             kinds: null,
             frames: null,
@@ -980,7 +980,7 @@ class PreRenderWorker extends AbstractWorker {
         this._casterWays = {
             active: EMPTY_U8, sunKind: EMPTY_U8, lampKind: EMPTY_U8, orient: EMPTY_U8, opacity: EMPTY_F32, baseRadius: EMPTY_F32,
             textureId: EMPTY_U32, textureScaleX: EMPTY_F32, textureScaleY: EMPTY_F32, textureAnchorX: EMPTY_F32,
-            textureAnchorY: EMPTY_F32, dsActive: EMPTY_U8, dsFacing: EMPTY_F32, dsDirection: EMPTY_U16, sheets: EMPTY_U8,
+            textureAnchorY: EMPTY_F32, dsActive: EMPTY_U8, dsFacing: EMPTY_F32, dsDirection: EMPTY_U16, sheets: EMPTY_U16,
             sheetsByte: 0, sheetCount: 0, frame: 0, since: 0, updates: EMPTY_U32, updated: 0, defaults: false,
         };
         this._casterWaysFrame = 0;
@@ -4421,7 +4421,7 @@ class PreRenderWorker extends AbstractWorker {
         w.dsActive = DirectionalSprite.active || EMPTY_U8;
         w.dsFacing = DirectionalSprite.facing || EMPTY_F32;
         w.dsDirection = DirectionalSprite.directionIndex || EMPTY_U16;
-        w.sheets = SpriteRenderer.spritesheetId || EMPTY_U8;
+        w.sheets = SpriteRenderer.spritesheetId || EMPTY_U16;
         const region = this._gpuPackWasm ? this._gpuPackWasm.keyedSun : null;
         const synced = region && this._sunFrameTables !== null && region.tables === this._sunFrameTables;
         w.sheetsByte = synced ? region.sheetsByte : 0;
