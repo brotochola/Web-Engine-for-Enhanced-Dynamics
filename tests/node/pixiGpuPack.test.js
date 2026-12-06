@@ -75,9 +75,9 @@ async function setup(seed) {
   return { q, rows, pack };
 }
 
-test('a caster batch keeps its own rows, and a plain batch packs no frame: it commits rows', async () => {
+test('a plain batch keeps its own rows and packs no frame: it commits rows', async () => {
   const s = await setup(7);
-  const casters = new InstancedSpriteBatch({ capacity: N, label: 'c', useWebGpu: false, shaders, shadowCast: true, data: s.rows, gpuPack: s.pack });
+  const casters = new InstancedSpriteBatch({ capacity: N, label: 'c', useWebGpu: false, shaders, data: s.rows, gpuPack: s.pack });
   assert.notEqual(casters.data, s.rows);
   assert.equal(casters._gpuPack, null);
   assert.throws(() => casters.upload(s.q, { space: BATCH_SPACE.WORLD, depthDenom: N }), /commits rows \(commitInstances\)/);

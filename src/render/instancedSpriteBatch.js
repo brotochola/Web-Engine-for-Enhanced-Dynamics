@@ -29,14 +29,12 @@ import {
   instancedSpriteGpuProgram,
   instancedSpriteIndexedGpuProgram,
   instancedSpriteOpaqueGpuProgram,
-  instancedSpriteShadowGpuProgram,
 } from './webgpu/instancedSpriteWgsl.js';
 import { glProgramFrom } from './webgl/glProgram.js';
 import { pickInstancedSpriteFragmentGlsl } from './webgl/instancedSpriteGlsl.js';
 import {
-  GPU_GBUF_FLOATS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS, GPU_KEYED_CASTER_FLOATS, GPU_KEYED_STAMP_FLOATS,
+  GPU_GBUF_FLOATS, GPU_INDEXED_SLOT_FLOATS, GPU_INDEXED_STATIC_FLOATS,
   GPU_INDEXED_TEX_WORD, GPU_POSE_FLOATS, GPU_STATIC_FLOATS, gpuIndexedStaticRows, gpuIndexedUpdateRows, makePackContext,
-  PIECE_CAST_LAYER0, PIECE_CAST_ROOT_STEP,
 } from './gpuQueueLayout.js';
 import { STENCIL_MARK, STENCIL_MASK_ACTIVE, STENCIL_MASK_ADD, STENCIL_OFF, stencilStep } from './renderStep.js';
 import { ENTITY_MARK_ENTRY, entityMarkGlsl, entityMarkWgsl } from './lightEdges.js';
@@ -493,7 +491,7 @@ export class InstancedSpriteBatch {
    * @param {boolean} [opts.split=false] - E-82b, DX-ONEPATH step 3: a batch of keyed frames (its own, with `keyed`, or its
    *   owner's, with `keyShare`), drawn by the programs that read the statics; needs `statics`. Pixel depth, the marks,
    *   the G-buffer words, the opaque pass and the passes for the light are a split batch's alone. Else a plain batch: its
-   *   rows (INSTANCED_SPRITE_FLOATS, a caster batch's with their shadow terms) with the plain program, written into
+   *   rows (INSTANCED_SPRITE_FLOATS) with the plain program, written into
    *   `data` and committed (commitInstances): it packs no frame
    * @param {object|null} [opts.statics] - E-162, a split batch: what it keeps the keyed frames' statics in. WebGL: Pixi's
    *   RGBA32UI texture helper (`maxSize`, `make`, `upload`: pixiWorker._gpuRecordTexture); WebGPU: `{ maxStorageBytes }`,
@@ -560,7 +558,6 @@ export class InstancedSpriteBatch {
     lutSource = null,
     useWebGpu = true,
     shaders = null,
-    shadowCast = false,
     data = null,
     gpuPack = null,
     split = false,
@@ -580,10 +577,9 @@ export class InstancedSpriteBatch {
     keyShare = null,
   }) {
     this.capacity = Math.max(1, capacity | 0);
-    this.shadowCast = !!shadowCast;
     // DX-ONEPATH step 3: a split batch draws keyed frames alone, with the programs that read the statics (no frame in two
     // streams without keys), so it needs the statics helper.
-    this.split = !!split && !this.shadowCast;
+    this.split = !!split;
     if (this.split && statics === null) {
       throw new Error(`WeedJS: ${label || 'instanced-sprites'}: a split sprite batch draws keyed frames, which need the statics helper (statics)`);
     }
@@ -642,7 +638,6 @@ export class InstancedSpriteBatch {
     this._keyedRegions = keyed;
     this._posesFrame = 0;
     this._floats = this.split ? SPLIT_POSE_FLOATS : INSTANCED_SPRITE_FLOATS;
-    if (this.shadowCast) this._floats += 7;
     this._strideBytes = this._floats * 4;
     // W30: in a private memory (sharedCopy.createPrivateArena) when Pixi passes one, so the copies out of the
     // render-queue memory run as memory.copy (copyIn); else arrays of the batch's own.
@@ -895,8 +890,7 @@ export class InstancedSpriteBatch {
     // The piece clips the keyed header's PIECES last said (setPieceClips).
     this._pieceClips = 0;
     // E-191 step 2, DX-ONEPATH step 2: whether the caller draws keyed caster rows (the shadow maps, E-531), registered
-    // at load in the header's LIVE word (registerKeyedCasters). On a caster batch, its geometries over each ring slot
-    // for those rows (commitKeyedCasterRows: the sun's, then the stamps').
+    // at load in the header's LIVE word (registerKeyedCasters).
     this.keyedCasters = false;
     // DX-ONEPATH item 4: the keyed casters' own ways by key (casterWays.js), which the shadow maps' keyed programs read
     // (makeKeyedRowsShader), made when the casters register: the CPU copy and its texture (WebGL) or storage buffer.
@@ -918,16 +912,6 @@ export class InstancedSpriteBatch {
     // DX-UNSHADED: the unshaded pass draws the unshaded pixels (unshadedMesh), so the G-buffer's passes leave them out;
     // false: the face map's code for them. Set by the caller before a light pass is first drawn.
     this.unshadedOn = false;
-    this._keyedCasterGeometries = null;
-    // DX-GPUANIM phase 6 step 7: keyed caster rows with piece roots expanded into their layers' rows
-    // (_commitPieceCasterRows): a CPU array that grows as the layers ask, two ring buffers over it and their geometries
-    // (sun rows', stamp rows'), made on first use.
-    this._pieceCasterData = new Float32Array(0);
-    this._pieceCasterBuffers = [];
-    this._pieceCasterGeometries = [];
-    this._pieceCasterRing = 0;
-    // The rows the last keyed commit wrote (`data`, or the expanded rows), which the keyed columns pass reads.
-    this.keyedCasterRowsData = this.data;
     // DX-GPUANIM phase 6 step 6: this frame's packed rows when it drew piece roots as their layers (instanceStarts), 0
     // for a frame of a row an instance, -1 for one that kept the frame before's instances.
     this.pieceFrameRows = 0;
@@ -1043,43 +1027,6 @@ export class InstancedSpriteBatch {
       this._columnSlot = new Uint8Array(mirrorSlots);
     }
     this._rowShader = this.split ? this._makeRowShader(labelName) : null;
-    this.shadowShader = null;
-    if (this.shadowCast && (shaders?.shadowVert || shaders?.shadowWgsl)) {
-      const sunUniforms = {
-        uTileWorld: { value: this._tileWorld, type: 'vec4<f32>' },
-        uSun: { value: new Float32Array([1, 0, 1, 0.4]), type: 'vec4<f32>' },
-        uLight: { value: new Float32Array([-1, 0, 0, 0]), type: 'vec4<f32>' },
-        uCam: { value: new Float32Array(4), type: 'vec4<f32>' },
-        uPointScale: { value: 0, type: 'f32' },
-        uGroundInvScaleY: { value: 1, type: 'f32' },
-        // DX-SHADOW3D: the sun's card (sunShadowMap.js sunMapTerms): kx, ky, 0, heightScaleY; the columns' direction.
-        uSunK: { value: new Float32Array([0, 0, 0, 1]), type: 'vec4<f32>' },
-        uSunPerp: { value: new Float32Array([1, 0, 0, 0]), type: 'vec4<f32>' },
-      };
-      this._sunUniforms = sunUniforms;
-      const resources = {
-        uTexture: atlas,
-        uSampler: atlas.style,
-        uTexLut: lut,
-        uniforms: sunUniforms,
-      };
-      if (this._useWebGpu && shaders.shadowWgsl) {
-        const gpuProgram = instancedSpriteShadowGpuProgram(
-          GpuProgram,
-          shaders.shadowWgsl,
-          (label || 'instanced-sprites') + '-sun'
-        );
-        this.shadowShader = new Shader({ gpuProgram, resources });
-      } else if (shaders.shadowVert) {
-        const glProgram = glProgramFrom(
-          GlProgram,
-          shaders.shadowVert,
-          pickInstancedSpriteFragmentGlsl(true, shaders),
-          (label || 'instanced-sprites') + '-sun'
-        );
-        this.shadowShader = new Shader({ glProgram, resources });
-      }
-    }
 
     const state = new State();
     state.blend = true;
@@ -1349,10 +1296,6 @@ export class InstancedSpriteBatch {
       aInstTileInv: { buffer: buf, format: 'float32x2', stride, offset: 44, instance: true },
       aInstTileOff: { buffer: buf, format: 'float32x2', stride, offset: 52, instance: true },
     };
-    if (this.shadowCast) {
-      attributes.aInstShadow = { buffer: buf, format: 'float32x3', stride, offset: 60, instance: true };
-      attributes.aInstLight = { buffer: buf, format: 'float32x4', stride, offset: 72, instance: true };
-    }
     const geometry = new Geometry({ attributes, indexBuffer: this._index });
     geometry.instanceCount = 0;
     return geometry;
@@ -1720,16 +1663,7 @@ export class InstancedSpriteBatch {
       const fragEntry = this._premultiplyAlpha ? 'mainFrag' : 'mainFragAdd';
       return new Shader({ gpuProgram: instancedSpriteGpuProgram(GpuProgram, shaders?.sprite, fragEntry, name), resources });
     }
-    let vert = shaders?.spriteVert;
-    if (this.shadowCast && vert) {
-      vert = vert
-        .replace('in vec2 aInstTileOff;\n', 'in vec2 aInstTileOff;\nin vec3 aInstShadow;\n')
-        .replace(
-          'gl_Position = vec4(clip.xy, aInstDepth, 1.0);',
-          'gl_Position = vec4(clip.xy, aInstDepth, 1.0);\n  if (aInstShadow.x < -1000.0) gl_Position.x += aInstShadow.y + aInstShadow.z;'
-        );
-    }
-    const glProgram = glProgramFrom(GlProgram, vert, pickInstancedSpriteFragmentGlsl(this._premultiplyAlpha, shaders), name);
+    const glProgram = glProgramFrom(GlProgram, shaders?.spriteVert, pickInstancedSpriteFragmentGlsl(this._premultiplyAlpha, shaders), name);
     return new Shader({ glProgram, resources });
   }
 
@@ -2291,11 +2225,6 @@ export class InstancedSpriteBatch {
       this.shader.resources.uTexture = source;
       this.shader.resources.uSampler = source.style;
     }
-    const sh = this.shadowShader;
-    if (sh) {
-      sh.resources.uTexture = source;
-      sh.resources.uSampler = source.style;
-    }
     if (this._rowShader !== null) {
       this._rowShader.resources.uTexture = source;
       this._rowShader.resources.uSampler = source.style;
@@ -2317,7 +2246,6 @@ export class InstancedSpriteBatch {
     if (!source) return;
     this._resources.uTexLut = source;
     if (this.shader !== null) this.shader.resources.uTexLut = source;
-    if (this.shadowShader) this.shadowShader.resources.uTexLut = source;
     const aux = this._auxShaders();
     for (let i = 0; i < aux.length; i++) aux[i].resources.uTexLut = source;
     if (this._rowShader !== null) this._rowShader.resources.uTexLut = source;
@@ -3341,104 +3269,6 @@ export class InstancedSpriteBatch {
   }
 
   /**
-   * E-191 step 2: `count` keyed caster rows of `floats` floats (GPU_KEYED_CASTER_FLOATS, or GPU_KEYED_STAMP_FLOATS with
-   * the light) from `src` into this batch's next ring slot, and their geometry (the maps' keyed programs' attributes over
-   * them), or null for none or more than the batch holds. The batch's own mesh and geometry stay as they were.
-   * DX-GPUANIM phase 6 step 7: `pieces` (the header's GPU_FLAG_PIECE_CASTERS) when piece roots' rows are among them.
-   * @returns {Geometry|null}
-   */
-  commitKeyedCasterRows(src, count, floats, tiles = null, pieces = false) {
-    if (pieces) return this._commitPieceCasterRows(src, count, floats, tiles);
-    const f = floats | 0;
-    const n = count | 0;
-    const keep = n > this.capacity ? this.capacity : n;
-    if (keep <= 0 || !src || keep * f > this.data.length) return null;
-    this.copyIn(this.data, src, keep * f);
-    this.keyedCasterRowsData = this.data;
-    // E-395: the lamps' map's stamp rows carry their lamp's tile + 1 in the light's z, which its programs read as the tile.
-    if (tiles !== null) {
-      const data = this.data;
-      for (let k = 0, at = GPU_KEYED_CASTER_FLOATS + 2; k < keep; k++, at += f) data[at] = tiles[k] + 1;
-    }
-    const ring = this._ring;
-    this._ring = ring ^ 1;
-    this._buffers[ring].update(keep * f * 4);
-    const geometry = this.keyedCasterGeometry(f > GPU_KEYED_CASTER_FLOATS, ring);
-    geometry.instanceCount = keep;
-    return geometry;
-  }
-
-  /**
-   * DX-GPUANIM phase 6 step 7: commitKeyedCasterRows for rows among which are piece roots the GPU expands (gpuPack.c
-   * casters_keyed_scan): a root's row (frame float PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP · L) goes as L rows, layer j's
-   * frame float PIECE_CAST_LAYER0 + j, every other row as it is, so the shadow programs cast each layer (spriteIndexed.js
-   * PIECE_CAST_GLSL). This batch's capacity counts the rows pre-render sent (characters, as maxSun and a lamp's casters
-   * do); the layers go into rows of their own, which grow as they ask, with geometries of their own.
-   * @returns {Geometry|null}
-   */
-  _commitPieceCasterRows(src, count, floats, tiles) {
-    const f = floats | 0;
-    const n = count | 0;
-    const keep = n > this.capacity ? this.capacity : n;
-    if (keep <= 0 || !src || keep * f > src.length) return null;
-    const rootMin = PIECE_CAST_LAYER0 + PIECE_CAST_ROOT_STEP - 0.5;
-    let rows = 0;
-    for (let k = 0, at = 3; k < keep; k++, at += f) {
-      const code = src[at];
-      rows += code >= rootMin ? ((code - PIECE_CAST_LAYER0) / PIECE_CAST_ROOT_STEP) | 0 : 1;
-    }
-    if (rows <= 0) return null;
-    this._ensurePieceCasterRows(rows * f);
-    const data = this._pieceCasterData;
-    const tileAt = GPU_KEYED_CASTER_FLOATS + 2;
-    let w = 0;
-    for (let k = 0; k < keep; k++) {
-      const at = k * f;
-      const code = src[at + 3];
-      const layers = code >= rootMin ? ((code - PIECE_CAST_LAYER0) / PIECE_CAST_ROOT_STEP) | 0 : 0;
-      if (layers === 0) {
-        for (let i = 0; i < f; i++) data[w + i] = src[at + i];
-        // E-395: a stamp row's light z, its lamp's tile + 1.
-        if (tiles !== null) data[w + tileAt] = tiles[k] + 1;
-        w += f;
-        continue;
-      }
-      for (let j = 0; j < layers; j++) {
-        for (let i = 0; i < f; i++) data[w + i] = src[at + i];
-        data[w + 3] = PIECE_CAST_LAYER0 + j;
-        if (tiles !== null) data[w + tileAt] = tiles[k] + 1;
-        w += f;
-      }
-    }
-    this.keyedCasterRowsData = data;
-    const ring = this._pieceCasterRing;
-    this._pieceCasterRing = ring ^ 1;
-    this._pieceCasterBuffers[ring].update(w * 4);
-    const geometry = this._pieceCasterGeometries[ring][f > GPU_KEYED_CASTER_FLOATS ? 1 : 0];
-    geometry.instanceCount = rows;
-    return geometry;
-  }
-
-  /** DX-GPUANIM phase 6 step 7: room for `floats` floats of expanded caster rows, the ring and its geometries made once. */
-  _ensurePieceCasterRows(floats) {
-    if (this._pieceCasterData.length >= floats) return;
-    // Grown by half again at least, whole stamp rows: a frame or two of growth, not one a frame.
-    const want = Math.max(floats, Math.ceil(this._pieceCasterData.length * 1.5), 64 * GPU_KEYED_STAMP_FLOATS);
-    this._pieceCasterData = new Float32Array(Math.ceil(want / GPU_KEYED_STAMP_FLOATS) * GPU_KEYED_STAMP_FLOATS);
-    if (this._pieceCasterBuffers.length === 0) {
-      const label = `${this._label}-piece-casters`;
-      this._pieceCasterBuffers = this._ringBuffers(this._pieceCasterData, label);
-      this._pieceCasterGeometries = this._pieceCasterBuffers.map((buf) => [
-        this._keyedCasterGeometryFor(buf, GPU_KEYED_CASTER_FLOATS, false),
-        this._keyedCasterGeometryFor(buf, GPU_KEYED_STAMP_FLOATS, true),
-      ]);
-      return;
-    }
-    // A larger array: Pixi makes each buffer's GPU copy again, and the geometries over them stay.
-    for (let r = 0; r < this._pieceCasterBuffers.length; r++) this._pieceCasterBuffers[r].data = this._pieceCasterData;
-  }
-
-  /**
    * E-395: whether the batch keeps a CPU copy of each keyed slot's texture and scale (staticsMirror), for the renders'
    * columns over keyed caster rows: a keyed batch does, from its first frame (N-417), on either backend (E-562).
    * @returns {boolean}
@@ -3581,18 +3411,6 @@ export class InstancedSpriteBatch {
     }
   }
 
-  /** E-191 step 2: a ring slot's geometry for keyed caster rows (the stamps' with `light`), made on first use. */
-  keyedCasterGeometry(light, ring = 0) {
-    if (this._keyedCasterGeometries === null) {
-      this._keyedCasterGeometries = this._buffers.map((buf) => [
-        this._keyedCasterGeometryFor(buf, GPU_KEYED_CASTER_FLOATS, false),
-        this._keyedCasterGeometryFor(buf, GPU_KEYED_STAMP_FLOATS, true),
-      ]);
-    }
-    return this._keyedCasterGeometries[ring & 1][light ? 1 : 0];
-  }
-
-  /** E-191 step 2: a ring slot's keyed caster rows of `floats` floats: x and y, the key's slot pair, the shadow terms. */
   /**
    * SST-7 step 3: what the batch's mesh draws with (a plain batch's rows, or a split batch's keyed frames): its program and
    * a geometry of that layout (both ring slots share it), for building the render pipelines ahead.
@@ -3621,22 +3439,6 @@ export class InstancedSpriteBatch {
     const own = this.drawVariants();
     for (let i = 0; i < own.length; i++) out.push({ shader: own[i].shader, geometry: own[i].geometry, state: this._depthState });
     return out;
-  }
-
-  _keyedCasterGeometryFor(buf, floats, light) {
-    const ds = floats * 4;
-    const attributes = {
-      aQuad: { buffer: this._quad, format: 'float32x2' },
-      aInstXY: { buffer: buf, format: 'float32x2', stride: ds, offset: 0, instance: true },
-      aInstSlot: { buffer: buf, format: 'float32', stride: ds, offset: 8, instance: true },
-      // DX-SHADOW3D (plan §17.2): the frame the light sees, ±(textureId + 1), 0 the sprite's own (pre-render writes it).
-      aInstFrame: { buffer: buf, format: 'float32', stride: ds, offset: 12, instance: true },
-      aInstShadow: { buffer: buf, format: 'float32x3', stride: ds, offset: 16, instance: true },
-    };
-    if (light) attributes.aInstLight = { buffer: buf, format: 'float32x4', stride: ds, offset: GPU_KEYED_CASTER_FLOATS * 4, instance: true };
-    const geometry = new Geometry({ attributes, indexBuffer: this._index });
-    geometry.instanceCount = 0;
-    return geometry;
   }
 
   /**

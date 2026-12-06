@@ -96,7 +96,9 @@ test('the map draws whenever the sun casts and shadowAlpha is above 0, whatever 
   maps._drawSunMap = () => ++drew > 0;
   maps._clearSunMapIfEmpty = () => {};
   maps.worker = {
-    gpuCasterBatch: { mesh: {}, shadowShader: {}, setTargetSpace() {} },
+    gpuCasterBatch: {},
+    _useWebGpu: false,
+    _engineShaders: { shadowVert: 'void main() {}' },
     _gpuQueueRead: null,
     _sunMapOn: true,
     _lampMapOn: false,
