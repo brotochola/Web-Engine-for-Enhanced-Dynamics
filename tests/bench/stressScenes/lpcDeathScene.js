@@ -6,6 +6,7 @@
 //   ?rate=<r>       the deaths' playback rate (default 1; 0.25 to watch the fall slowly)
 //   ?lamp=0         the sun alone (no lamp)
 //   ?sun=0          the lamp alone (no sun)
+//   ?sunAngle=<deg> where the sun's shadows go (degrees: 0 east, 90 south, the default 135 south-west, down-left)
 //   ?cast=heightMap the character casts its height map's solid instead of its silhouette (the sheet ships one)
 //   ?zoom=<z>       the camera's zoom (default 4)
 //   ?backend=webgpu the renderer (default WebGL)
@@ -29,10 +30,12 @@ const ZOOM = Number(params?.get('zoom') ?? 4) || 4;
 const BACKEND = params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 
 /** lpcCrowdScene's `?lit=1` light: the sun's direction (degrees: 0 east, 90 south) and elevation, and its lamps'. */
-const SUN_ANGLE = 135;
+const SUN_ANGLE = Number(params?.get('sunAngle') ?? 135);
 const SUN_ELEVATION = 28;
 const LAMP_ELEVATION = 110;
 const LAMP_RADIUS = 200;
+/** Brighter than lpcCrowdScene's (2): alone (?sun=0) under the ambient, that lamp left the character and its shadow dark. */
+const LAMP_BRIGHTNESS = 12;
 
 const WORLD_W = 1200;
 const WORLD_H = 675;
@@ -95,7 +98,7 @@ class DyingCharacter extends GameObject {
   }
 }
 
-/** lpcCrowdScene's lamp: warm, casting shadows. */
+/** lpcCrowdScene's lamp, brighter: warm, casting shadows. */
 class Lamp extends GameObject {
   static components = [LightEmitter];
 
@@ -103,7 +106,7 @@ class Lamp extends GameObject {
     const light = this.lightEmitter;
     light.radius = LAMP_RADIUS;
     light.color = 0xffd08a;
-    light.brightness = 2;
+    light.brightness = LAMP_BRIGHTNESS;
     light.elevation = LAMP_ELEVATION;
     light.castShadows = 1;
   }
