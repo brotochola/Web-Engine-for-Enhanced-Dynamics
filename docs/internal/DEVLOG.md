@@ -6,6 +6,27 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 6 December 2026 (afternoon) — One Way to the Sun's Frames
+
+**A directional sprite's shadow now gets its frame one way, whatever its sheet.** A character drawn in many directions
+casts the frame the sun or a lamp sees, not the one the camera sees, and two WASM kernels pick it for every caster each
+frame. They read the sheets' direction tables from a pool of a fixed 65 536 words, and the direction from a byte: a sheet
+with more than 255 directions, or a scene whose tables passed the pool, was left to JavaScript passes on pre-render, a
+second copy of the same rules kept in step by parity tests. No scene ever got there, so that copy cost nothing at run
+time and plenty in upkeep.
+
+Now the pool is as big as the scene's tables: Predator's 256 KB became 34 KB. It could not simply be sized with the rest
+of the render memory, which lives inside Box2D's block and is fixed when the physics worker starts, long before the atlas
+says what the tables are: waiting for the atlas would have made the start 40 % slower. So once the atlas is packed, the
+page asks the physics worker for a second piece of that memory, one message each way while it is idle, and the start
+stays where it was. The direction column is 16 bits: 65 535 directions a sheet. The JavaScript passes, about 480 lines of
+pre-render, left the engine and live on as the oracle the kernels are tested against. A table that does not fit is now a
+load error instead of a quiet slow path, and the pictures are the same to the pixel on both backends.
+
+One lesson on the way: once the slow path was gone, the lamp kernel's rare cases made their calls from inside its loop
+over the rows. They almost never run, but having calls in the loop at all cost it 7.8 %. Breaking out of the loop to make
+them got it back.
+
 ## Sunday 6 December 2026 (late morning) — Lying Down in the Sun
 
 **A character lying on the floor now casts the shadow of a body lying on the floor.** An `.lpc` character's layers all

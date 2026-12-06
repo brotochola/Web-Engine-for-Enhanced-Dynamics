@@ -276,6 +276,13 @@ Since v0.16.0:
   - The particles', decorations', bullets' and meshes' texture columns stay 16 bits: the atlas puts every piece
     character's animations after the others, and an atlas whose other animations pass 65 534 does not load. A
     character's piece named as such a texture is none, with a warning.
+- **A sheet may have up to 65 535 directions** (DX-ONEPATH). `DirectionalSprite.directionIndex` is a Uint16Array (it was a
+  Uint8Array) and holds 65535 before the first direction (it was 255); a count form takes `count` up to 65 535. A
+  directional caster's frame in the sun's and the lamps' shadows always comes from the WASM kernels now: a sheet past
+  255 directions, or direction tables past a fixed pool of 65 536 words, fell back to JS passes on pre-render every
+  frame. The pool is sized from the scene's tables (Predator's 256 KB -> 34 KB). New load errors: a direction that names
+  one of the sheet's animations past its first 256 (a sprite holds its animation's index in a byte, so such a direction
+  drew another animation), and a direction table with no direction facing the camera (angles that are not numbers).
 - **Fixed: `ShadowCaster.setSprite({ frame })` cast another frame's shadow** when the frame's animation was not the
   atlas's first: it stored the animation's index where the shadow programs read a frame id. A name that is no
   animation of the atlas now warns.

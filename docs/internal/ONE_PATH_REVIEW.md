@@ -663,7 +663,7 @@ pictures (captures against main on both backends) and the C kernels bit-identica
    start (measure Predator's load first), with u32 offsets. A table's direction column goes u8 -> u16 (65 535
    directions); a fixed card whose front is none of its directions is a load error (bad data, not a limit). Then
    KEYED_SUN_DEFER goes and `sunFrameFor` / `lampFrameFor` leave src (test oracles only). This replaces 4b's **Held**
-   line.
+   line. **Done** (2026-12-06): "Decision 1: the keyed sun pool without a cap" below.
 2. **More than 255 sheets, and a loose piece as a sprite** (owner: "255 spritesheets es muy poco"; an 8-bit limit is fine
    only for the count of bigAtlas pages; an `.lpc`'s head must be usable as a sprite). Chosen: SpriteRenderer's
    `spritesheetId` and `animationState` both go u8 -> u16 (65 535 sheets, 65 535 animations a sheet), same names. Then
@@ -743,3 +743,64 @@ additive, past them); the GPU piece clips stay at 32 767 (ANIM_CLIP_MAX). KEYED_
 
 **Next:** a Predator sitting (this branch against main, both GPUs), then the owner's decisions 1 and 2 above, then
 DX-ATLASDEDUP, then the atlas pages as a texture array.
+
+## Decision 1: the keyed sun pool without a cap (2026-12-06, branch `dx/onepath-sprites`)
+
+**Premise** (R-2243, sunPoolProbe.mjs in 13 scenes): no scene deferred a sheet or left a row to the JS; the most a
+scene's direction tables took of the 65 536-word pool was Predator's 8 688. Sizing the render-queue memory after the atlas
+would have delayed the physics worker's block, about a 40 % slower warm start, so the pool left the fixed layout instead.
+
+**Done, in three steps and a fix:**
+- **The pool's size** (f93cad2f; tools 43e603f6). `KEYED_SUN_POOL_WORDS` is gone: the pool holds what the scene's direction
+  tables take (`keyedSunPoolWords`, the same layout syncKeyedSunTables writes). In a physics scene the page works it out
+  after the atlas and asks the physics worker for a second piece of Box2D's block (`reserveEngineBlock`, part
+  `keyedSunPool`), whose byte goes to pre-render with the layout; a scene whose render-queue memory is its own installs
+  the assets first and lays the pool in that memory. Pre-render checks at init that the region holds the tables. The
+  descriptors already held u32 byte offsets. Predator's pool: 65 536 -> 8 688 words.
+- **One path** (2c2454cc; tools f1cd4e02). KEYED_SUN_DEFER and the listed rows go: the keyed caster scan and lamp_frames
+  write every row's frame (an index past the lights is no light; a row's entity is read as JS's `| 0` reads it; with no
+  list the cold row goes alone). Pre-render's JS frame passes (computeSunFramesInto, sunFrameFor,
+  applyKeyedSunFramesFor, applyListedSunFramesFor, lampFrameFor, applyKeyedLampFramesInto and their helpers, about 480
+  lines) moved verbatim to `tests/helpers/castFrameOracle.mjs`, the oracle the parity tests check the kernels against.
+  New load errors: a pool short of the tables, a table not built for the region, and a fixed card's table with no
+  direction facing the camera (angles that are not numbers). A kernel that declines at run time says so once and writes
+  no frame.
+- **u16 directions** (28247f36; tools 83cf4fc1). `DirectionalSprite.directionIndex` and `notified` are Uint16Array,
+  NO_DIRECTION 65535, a table up to 65 535 directions (the count form's `count` too); the kernels read the direction as a
+  uint16_t. A direction that names the sheet's animation past 255 is a load problem: `SpriteRenderer.animationState` is a
+  byte until decision 2, and the old u8 anim table wrapped such an index without a word.
+- **The fix** (4ba2e563). 2c2454cc's calls inside lamp_frames' row loop (the list's flush, the row with no list, the wide
+  entity float), cold as they are, cost the loop 7.8 % (kernelAb 4+4, 4 of 4); it breaks out to make them again, and
+  `js_int32` needs no call.
+
+src, wasm/ and types: +536 / -730 lines (pre-render -484 in 2c2454cc); tests +971 / -289 (the oracle +332).
+engine.wasm 407 404 -> 406 973 B.
+
+**Pictures**, against bff3293e, installed Chrome (GTX 1650), WebGL and WebGPU, the canvas with the sun's and the lamps' maps
+(compareCaptures `--sun-map --lamp-map`): flippedTreesSun `?hour=15`, `?hour=15&lamps=6`, `?hour=9&lamps=6&ways=1`,
+dxCapture `?deco=1`, adobePieceCapture `?lit=1`, lpcCrowd `?lit=1` and light3dCompare `?still=1` (four `.lpc` direction
+tables under the lamps, 956 025 lamp-map texels written): 0 pixels and 0 texels differ on all 14. sunStreet (the cars'
+48- and 50-direction tables in the sun) cannot be compared: it differs from itself by 482 404-547 235 pixels, and
+3 231-46 046 with `?paused=1&carSpeed=0`. No scene deferred or passed the cap before (R-2243), so no scene has a before
+and after of the old path: it ran in tests only. Captures: `D:/tmp/films/sunpool/cap` (not kept in the repo).
+
+**Predator `?light3d=1`** (installed Chrome): sunPoolProbe pool 8 688 words for the tables' 8 688, no row left; keyed
+frames probe 0 errors, keyed, no frame held, both backends. The warnings are the game's pools (ParticleEmitter's pool
+exhausted, the Flash pool full; the base run showed the particles' and the bullets' impacts a frame) and stay.
+
+**Speed.** Kernels, ABAB 4+4 against bff3293e, same checksums: sun scan 30.04 -> 30.94 ms for 50 calls (+3.0 %, 1 of 4
+faster; commit by commit +0.5, -4.4 and +0.7 %, so the bench's spread), lamp frames 18.37 -> 18.76 ms (+2.1 %, 1 of 4).
+About 18 and 8 us a frame on pre-render, under 0.3 % of its frame: no sitting. Load, Predator `?light3d=1&hour=22`,
+installed Chrome, 4 runs a side interleaved, median first draw after loadScene: cold 2 593 -> 2 581 ms, warm 1 699 ->
+1 645 ms. The pool is placed about 25 ms after the atlas, inside the 51 ms from the atlas to the init message both sides
+take.
+
+**Left:**
+- `KEYED_SUN_SHEETS` (256 sheet descriptors, by the u8 sheet id) goes with decision 2's u16 sheet ids.
+- More than 255 directions needs decision 2 as well: until `animationState` is u16, a sheet past 255 directions loads
+  only when its directions name the sheet's first 256 animations (a test draws a 300-direction sheet that way).
+- B3's hidden limits are not these tables: the emit tables' 65 536 frames of what is not a piece go with decision 2 (the
+  emit's (sheet, state) table becomes per sheet there); the texture table's flags at 786 432 frames go with the atlas
+  pages as a texture array.
+
+**Next:** decision 2 (u16 sheet ids and animations), then DX-ATLASDEDUP, then the atlas pages as a texture array.
