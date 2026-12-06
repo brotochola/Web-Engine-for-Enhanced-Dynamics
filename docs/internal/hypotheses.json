@@ -27295,7 +27295,8 @@
         "R-2239",
         "R-2240",
         "R-2243",
-        "R-2244"
+        "R-2244",
+        "R-2245"
       ]
     },
     {
@@ -48305,6 +48306,15 @@
       "title": "Decision 1: the keyed sun pool sized from the tables (no cap), one path for sun and lamp frames, u16 directions; pictures 0 px, load and kernels a tie",
       "verdict": "kept",
       "text": "**Decision 1 done: the keyed sun pool without a cap, one path for the sun's and lamps' frames, u16 directions.** Branch\ndx/onepath-sprites, base bff3293e. Commits: f93cad2f (the pool sized from the scene's direction tables, a second piece of\nBox2D's block after the atlas; tools 43e603f6), 2c2454cc (KEYED_SUN_DEFER and pre-render's JS frame passes go, now\ntests/helpers/castFrameOracle.mjs; tools f1cd4e02), 28247f36 (DirectionalSprite's direction column u16, NO_DIRECTION\n65535; a direction naming an animation past 255 is a load problem; tools 83cf4fc1), 4ba2e563 (lamp_frames without calls\nin its rows' loop). src + wasm + types +536 / -730 lines; engine.wasm 407 404 -> 406 973 B.\n\nKernels, ABAB 4+4 against bff3293e, same checksums: sun scan 30.04 -> 30.94 ms for 50 calls (+3.0 %, 1 of 4 faster;\ncommit by commit +0.5 / -4.4 / +0.7 %: the bench's spread), lamp frames 18.37 -> 18.76 ms (+2.1 %, 1 of 4), about 18 and\n8 us a frame on pre-render. 2c2454cc alone had cost lamp_frames 7.8 % (18.33 -> 19.77 ms, 4 of 4): calls inside the\nrows' loop, cold as they were; 4ba2e563 took them out (20.06 -> 18.55 ms, 4 of 4). No sitting: nothing near 3 % of a\nworker's frame.\n\nLoad, Predator `?light3d=1&hour=22`, installed Chrome, 4 runs a side interleaved, median first draw after loadScene: cold\n2 593 -> 2 581 ms, warm 1 699 -> 1 645 ms: a tie (the pool is placed about 25 ms after the atlas, inside the 51 ms both\nsides take from the atlas to the init message).\n\nPictures against bff3293e, installed Chrome (GTX 1650), WebGL and WebGPU, canvas + sun's map + lamps' map: flippedTreesSun\n`?hour=15`, `?hour=15&lamps=6`, `?hour=9&lamps=6&ways=1`, dxCapture `?deco=1`, adobePieceCapture `?lit=1`, lpcCrowd\n`?lit=1`, light3dCompare `?still=1`: 0 pixels and 0 texels on all 14. sunStreet not comparable (differs from itself by\n482 404-547 235 px; 3 231-46 046 paused with stopped cars). sunPoolProbe in the same 13 scenes as the premise (Radeon):\nthe pool holds exactly what the tables take in each (Predator 8 688, sunStreet 6 766, buenosAires 3 504, lightBench\n3 070, headlights 1 230, spriteMaps 96), 0 errors. Predator `?light3d=1` keyed frames probe: 0 errors, no frame held,\nboth backends; the warnings are the game's pools (particles, Flash), as on the base.\n\nWhy kept: one path and no cap, at the same pictures, the same load and kernel times within their spread."
+    },
+    {
+      "id": "R-2245",
+      "date": "2026-12-06",
+      "time": "09:14",
+      "timeFrom": "recorded",
+      "title": "Premise of decision 2 (first half): sprite sheet and animation ids to u16, the emit's sheet table per sheet; emit_rows is 18 % of pre-render, the lookup expected under 1 % of it",
+      "verdict": "note",
+      "text": "**Premise of the owner's decision 2, first half: SpriteRenderer's sheet and animation ids to u16, the emit's (sheet,\nstate) table per sheet.** Branch dx/onepath-sprites, base 7f6bf359.\n\nWhat it touches on the hot path: pre-render's emit kernel (emit_rows, persist_frame) reads `spritesheetId` and\n`animationState` for every sprite row and maps them to a global animation (preRenderEmit.c `global_anim`: one load,\n`proxy[sheet * 256 + anim]`). Its share: emit_rows 63.2 of pre-render's 353 busy ms/s in Predator's CPU trace (R-0963,\n18 %). The collect (collect_sprites, 39.5 ms/s) reads the sheet id as a nonzero test, the keyed caster scan and the lamp\nframes read it to index the sheet descriptors.\n\nWhat may cost: the u16 reads are the same instructions as the u8 ones (load16_u for load8_u), the columns twice as many\nbytes (17 600 entities: 35 KB more over two columns). The per-sheet lookup turns one load into three dependent ones (the\nsheet's base and count, then the map), in tables of a few hundred entries for Predator (8 sheets), L1-resident. Expected:\nunder 1 % of the emit kernel, under 0.2 % of pre-render's frame. Gain in speed: none. Gain in capacity: 65 535 sheets and\n65 535 animations a sheet (255 and 256 today), bigAtlas's chunk sheets gone (an `.lpc` piece set as a sprite through its\nown sheet), and the emit's texture tables sized from the atlas, so B3's hidden 65 536 non-piece frames goes.\n\nOrder: the emit kernel's microbench ABAB 4+4 against the base (same checksums); a Predator sitting on both GPUs only if\nthe kernel moves by more than about 1 %."
     }
   ],
   "leads": [
