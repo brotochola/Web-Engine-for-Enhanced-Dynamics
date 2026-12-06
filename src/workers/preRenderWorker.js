@@ -92,7 +92,7 @@ import { Layer } from '../core/layer.js';
 import { createViews as createRenderQueueViews, createRenderQueueCameraViews } from '../render/renderQueueLayout.js';
 import {
     bindGpuPack, keyedSunPoolWords, lampFramesWasm, packKeyedAllByRowWasm, packKeyedCastersScanWasm,
-    CASTER_WAYS, KEYED_SUN_CONTACT, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEETS, KEYED_SUN_SHEET_WORDS,
+    CASTER_WAYS, KEYED_SUN_CONTACT, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEET_WORDS,
     KEYED_SUN_SOLID, KEYED_SUN_TABLE, KEYED_SUN_UNIFORM,
 } from '../render/gpuPackClient.js';
 import { bindPainterRadix, createWasmPainterState, painterSlotList } from '../render/painterRadixClient.js';
@@ -349,18 +349,22 @@ export function syncKeyedSunTables(sun, tables) {
         keyedSunTurns(sun, tables);
         return;
     }
-    const desc = sun.sheets;
     const pool = sun.pool;
     const words = keyedSunPoolWords(tables);
     if (words > pool.length) {
         throw new Error(`[PRE_RENDER] the sun frames' pool holds ${pool.length} words where the direction tables take ${words}`);
     }
+    // DX-ONEPATH decision 2: the sheet table at the pool's start, a descriptor a sheet id up to the last table.
+    const n = tables.length;
+    const desc = new Uint32Array(pool.buffer, pool.byteOffset, n * KEYED_SUN_SHEET_WORDS);
     desc.fill(0);
-    sun.frameOf.fill(null);
-    sun.frameAt.fill(null);
-    sun.frameShift.fill(-2);
-    let at = 0;
-    const n = tables.length < KEYED_SUN_SHEETS ? tables.length : KEYED_SUN_SHEETS;
+    sun.sheets = desc;
+    sun.sheetsByte = n > 0 ? sun.poolByte : 0;
+    sun.sheetCount = n;
+    sun.frameOf = new Array(n).fill(null);
+    sun.frameAt = new Array(n).fill(null);
+    sun.frameShift = new Int32Array(n).fill(-2);
+    let at = n * KEYED_SUN_SHEET_WORDS;
     // DX-ONEPATH item 4: first, each table's fixed-card axis codes by direction (a word a direction, from the table's
     // angles), which the keyed scan's caster records read (gpuPack.c caster_way).
     for (let sheet = 0; sheet < n; sheet++) {
@@ -468,7 +472,7 @@ function poolDouble(pool, at, v) {
  */
 function keyedSunTurns(sun, tables) {
     const desc = sun.sheets;
-    const n = tables.length < KEYED_SUN_SHEETS ? tables.length : KEYED_SUN_SHEETS;
+    const n = tables.length < sun.sheetCount ? tables.length : sun.sheetCount;
     for (let sheet = 0; sheet < n; sheet++) {
         const t = tables[sheet];
         if (t === undefined) continue;
@@ -481,7 +485,8 @@ function keyedSunTurns(sun, tables) {
 
 /** E-372: whether a table's frames are not the ones syncKeyedSunTables last copied for its sheet. */
 function keyedSunTablesMoved(sun, tables) {
-    const n = tables.length < KEYED_SUN_SHEETS ? tables.length : KEYED_SUN_SHEETS;
+    const n = tables.length;
+    if (n !== sun.sheetCount) return true;
     for (let sheet = 0; sheet < n; sheet++) {
         const t = tables[sheet];
         if (t === undefined) continue;
@@ -976,7 +981,7 @@ class PreRenderWorker extends AbstractWorker {
             active: EMPTY_U8, sunKind: EMPTY_U8, lampKind: EMPTY_U8, orient: EMPTY_U8, opacity: EMPTY_F32, baseRadius: EMPTY_F32,
             textureId: EMPTY_U32, textureScaleX: EMPTY_F32, textureScaleY: EMPTY_F32, textureAnchorX: EMPTY_F32,
             textureAnchorY: EMPTY_F32, dsActive: EMPTY_U8, dsFacing: EMPTY_F32, dsDirection: EMPTY_U16, sheets: EMPTY_U8,
-            sheetsByte: 0, frame: 0, since: 0, updates: EMPTY_U32, updated: 0, defaults: false,
+            sheetsByte: 0, sheetCount: 0, frame: 0, since: 0, updates: EMPTY_U32, updated: 0, defaults: false,
         };
         this._casterWaysFrame = 0;
         this._gpuSunWays = 0;
@@ -4418,7 +4423,9 @@ class PreRenderWorker extends AbstractWorker {
         w.dsDirection = DirectionalSprite.directionIndex || EMPTY_U16;
         w.sheets = SpriteRenderer.spritesheetId || EMPTY_U8;
         const region = this._gpuPackWasm ? this._gpuPackWasm.keyedSun : null;
-        w.sheetsByte = region && this._sunFrameTables !== null && region.tables === this._sunFrameTables ? region.sheetsByte : 0;
+        const synced = region && this._sunFrameTables !== null && region.tables === this._sunFrameTables;
+        w.sheetsByte = synced ? region.sheetsByte : 0;
+        w.sheetCount = synced ? region.sheetCount : 0;
         w.frame = ++this._casterWaysFrame;
         w.since = drawn < w.frame ? drawn : 0;
         w.updates = dst.sunWays;

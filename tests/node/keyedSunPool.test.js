@@ -64,9 +64,10 @@ test('requestBox2dBlock takes the answer of the part it asked for', async () => 
 
 test('placeKeyedSunPool asks the physics worker for the pool\'s words once the atlas is in, and lays its byte in the layout', async () => {
   const { scene } = poolScene(1);
-  // 8 directions (axes), frames 8 x 2 x 5 twice (uniform), the angles and doubles, the lamps' geometry (a quarter of 2).
+  // DX-ONEPATH decision 2: the sheet table (sheet ids 0 and 1, 16 words each); 8 directions (axes), frames 8 x 2 x 5 twice
+  // (uniform), the angles and doubles, the lamps' geometry (a quarter of 2).
   const words = sceneKeyedSunPoolWords(scene);
-  assert.equal(words, 8 + (160 + 0 + 2 * (8 + 4)) + (0 + 2 * (4 + 4)));
+  assert.equal(words, 2 * 16 + 8 + (160 + 0 + 2 * (8 + 4)) + (0 + 2 * (4 + 4)));
   scene.workers.physics = fakePhysics(() => 1 << 20);
   await placeKeyedSunPool(scene);
   const L = scene.renderQueueMemory.layout;

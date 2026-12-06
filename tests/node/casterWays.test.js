@@ -222,9 +222,10 @@ function refRecord(e, cols, codes) {
 }
 
 /** The scan's `ways` (preRenderWorker _casterWaysFor's) over the memory's columns. */
-function waysOf(sm, frame, since, sheetsByte, cap = ROWS) {
+function waysOf(sm, frame, since, sheetsByte, cap = ROWS, sheetCount = 0) {
   return {
-    ...sm.cols, sheetsByte, frame, since, updates: sm.updates.subarray(0, cap * GPU_CASTER_WAY_UPDATE_WORDS), updated: 0,
+    ...sm.cols, sheetsByte, sheetCount, frame, since, updates: sm.updates.subarray(0, cap * GPU_CASTER_WAY_UPDATE_WORDS),
+    updated: 0,
   };
 }
 
@@ -260,7 +261,7 @@ test('a keyed caster\'s record is the code, own frame and base the full rows car
     fillQueue(q, r);
     // Without the sheet table (round 0: the facing gives a fixed card's axis), then with it.
     const withTable = round > 0;
-    const ways = waysOf(sm, round + 1, round, withTable ? b.keyedSun.sheetsByte : 0);
+    const ways = waysOf(sm, round + 1, round, withTable ? b.keyedSun.sheetsByte : 0, ROWS, b.keyedSun.sheetCount);
     const n = packKeyedCastersScanWasm(b, q, ROWS, sm.rows, KEY_BASE, ROWS, null, null, ways);
     assert.ok(n > 0, `round ${round}: rows`);
     assert.ok(ways.updated >= 0, `round ${round}: records worked out`);
@@ -323,7 +324,7 @@ async function fixedCardAxis(facingDeg, drawn, withTable) {
     m.prepareSunFrames(tables, {}, [], [], new Int16Array(2), new Float64Array(2).fill(NaN), 0);
     m.syncKeyedSunTables(b.keyedSun, tables);
   }
-  const ways = waysOf(sm, 1, 0, withTable ? b.keyedSun.sheetsByte : 0);
+  const ways = waysOf(sm, 1, 0, withTable ? b.keyedSun.sheetsByte : 0, ROWS, b.keyedSun.sheetCount);
   assert.equal(packKeyedCastersScanWasm(b, q, 1, sm.rows, KEY_BASE, ROWS, null, null, ways), 1);
   assert.ok(ways.updated >= 0, 'records worked out');
   return (b.casterWays.held[0] >>> 15) & 63;

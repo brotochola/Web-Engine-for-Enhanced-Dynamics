@@ -1034,7 +1034,7 @@ INLINE void put_word(float *at, uint32_t w) {
    active's length), DirectionalSprite's active, mode, directionIndex (u16: DX-ONEPATH decision 1) and animation,
    ShadowCaster's active, orient and sunKind (0: none), SpriteRenderer's spritesheetId (u8 each but the direction), the
    entities' frames of the cycle (u16, 0: none), the sheet
-   table (SF_WORDS u32 a sheet id: flags, the direction count, groups, the frames axis, a fixed card's direction, the
+   table (SF_WORDS u32 a sheet id up to KS_SHEET_COUNT, DX-ONEPATH decision 2: a sheet id past them has no table; flags, the direction count, groups, the frames axis, a fixed card's direction, the
    bytes of a uniform table's frames for the sun's turn (frameOf) and of the frames by absolute direction (frameAt), each
    (direction, group, frame) as sunFrameFor indexes them) and the list of the casters the uniform path does not give
    (keyed row, entity) and its capacity in pairs; DX-ONEPATH 4b: then DirectionalSprite's aimX, aimY, facingFrom and
@@ -1044,7 +1044,8 @@ INLINE void put_word(float *at, uint32_t w) {
    after the scan's loop (out of it: a call in the loop cost the scenes' rows 3 to 4 %). */
 enum {
   KS_TYPES, KS_ENTITIES, KS_ENTITY_COUNT, KS_ACTIVE, KS_MODE, KS_DIRECTION, KS_ANIMATION, KS_CASTS, KS_ORIENT, KS_KIND,
-  KS_SHEET, KS_FRAME, KS_SHEETS, KS_LIST, KS_LIST_CAP, KS_AIM_X, KS_AIM_Y, KS_FACING_FROM, KS_FACING, KS_WORDS
+  KS_SHEET, KS_FRAME, KS_SHEETS, KS_LIST, KS_LIST_CAP, KS_AIM_X, KS_AIM_Y, KS_FACING_FROM, KS_FACING, KS_SHEET_COUNT,
+  KS_WORDS
 };
 /* DX-ONEPATH item 4: SF_AXES, the byte of the table's fixed-card axis codes by direction (an i32 each: the 64ths of a turn
    pre-render's computeCasterCodes gives a card along that direction's angle), written for every sheet with a table; 0:
@@ -1269,11 +1270,13 @@ static __attribute__((noinline)) uint32_t sun_frame_cold(uint32_t e, const uint3
    in frameAt (what sunFrameFor's slot path gives there), or a uniform table's at the direction drawn in frameOf, the
    frame of the cycle 0 past the frames axis; DX-ONEPATH 4b: SUN_FRAME_COLD for any other caster (sun_frame_cold's). */
 INLINE int32_t keyed_sun_frame(uint32_t e, uint32_t entities, const uint8_t *active, const uint8_t *mode,
-                               const uint8_t *casts, const uint8_t *sheet, const uint32_t *sheets, const uint8_t *kind,
+                               const uint8_t *casts, const uint8_t *sheet, const uint32_t *sheets, uint32_t nSheets,
+                               const uint8_t *kind,
                                const uint8_t *orient, const uint16_t *direction, const uint8_t *animation,
                                const uint16_t *frame) {
   if (e >= entities || active[e] != 1 || mode[e] != 1) return 0;
   if (casts && casts[e] != 1) return 0;
+  if ((uint32_t)sheet[e] >= nSheets) return 0;
   const uint32_t *t = sheets + (uint32_t)sheet[e] * SF_WORDS;
   const uint32_t flags = t[SF_FLAGS];
   if (!(flags & SF_TABLE)) return 0;
@@ -1335,8 +1338,8 @@ static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uin
     const uint32_t row = k++;
     if (rowType[i] != 0) continue;
     const uint32_t e = (uint32_t)rowEntity[i];
-    const int32_t v = keyed_sun_frame(e, entities, active, mode, casts, sheet, sheets, kind, orient, direction, animation,
-                                      frame);
+    const int32_t v = keyed_sun_frame(e, entities, active, mode, casts, sheet, sheets, S[KS_SHEET_COUNT], kind, orient,
+                                      direction, animation, frame);
     if (v == SUN_FRAME_COLD) {
       const uint32_t *t = sheets + (uint32_t)sheet[e] * SF_WORDS;
       const uint32_t c = sun_frame_cold(e, t, t[SF_FLAGS], S);
@@ -1376,7 +1379,7 @@ static __attribute__((noinline)) void sun_frames_cold(uint32_t *S, float *d, uin
    for a fixed card's axis), as pre-render's computeCasterCodes and _applyShadowTextures did for the full rows. The block
    W, CW_WORDS u32: ShadowCaster's slots and the byte of each column it reads, DirectionalSprite's slots (0: none) and the
    columns of its a fixed card's axis reads, SpriteRenderer's spritesheetId (0: none), the sun frames' sheet table (0:
-   none; SF_AXES), the records held by entity (CW_RECORD_WORDS u32 each) and the frame each last moved in (u32), this
+   none; SF_AXES; DX-ONEPATH decision 2: its descriptors at CW_SHEET_COUNT, past the others), the records held by entity (CW_RECORD_WORDS u32 each) and the frame each last moved in (u32), this
    frame's number and the frame whose ways Pixi last took (CW_SINCE: 0 for none), the update list (CW_UPDATE_WORDS u32 an update: the key, then
    the record) and its room, and how many it wrote; the latest frame any record moved in (CW_MOVED, kept from one scan to
    the next: 0 in a new region); a bit by entity, set while its held record is not the default (CW_SET_BITS, u32 words: a
@@ -1389,7 +1392,7 @@ enum {
   CW_ENTITIES, CW_ACTIVE, CW_SUN_KIND, CW_LAMP_KIND, CW_ORIENT, CW_OPACITY, CW_BASE_RADIUS, CW_TEXTURE, CW_TEX_SCALE_X,
   CW_TEX_SCALE_Y, CW_TEX_ANCHOR_X, CW_TEX_ANCHOR_Y, CW_DS_COUNT, CW_DS_ACTIVE, CW_DS_FACING, CW_DS_DIRECTION, CW_SHEET,
   CW_SHEETS, CW_HELD, CW_CHANGED, CW_FRAME, CW_SINCE, CW_UPDATES, CW_UPDATE_CAP, CW_UPDATED, CW_MOVED, CW_SET_BITS,
-  CW_SET_COUNT, CW_DEFAULTS, CW_WORDS
+  CW_SET_COUNT, CW_DEFAULTS, CW_SHEET_COUNT, CW_WORDS
 };
 #define CW_RECORD_WORDS 4u
 #define CW_UPDATE_WORDS 5u
@@ -1442,7 +1445,7 @@ typedef struct {
   const uint32_t *tex;
   const uint32_t *sheets;
   uint32_t *held, *changed, *up, *setBits;
-  uint32_t entities, dsCount, frame, since, cap, n, moved, setCount, defaults;
+  uint32_t entities, dsCount, frame, since, cap, n, moved, setCount, defaults, nSheets;
 } CasterWays;
 
 INLINE void caster_ways_open(const uint32_t *W, CasterWays *c) {
@@ -1475,6 +1478,7 @@ INLINE void caster_ways_open(const uint32_t *W, CasterWays *c) {
   c->moved = W[CW_MOVED];
   c->setCount = W[CW_SET_COUNT];
   c->defaults = W[CW_DEFAULTS];
+  c->nSheets = c->sheets ? W[CW_SHEET_COUNT] : 0;
 }
 
 /* Entity e's record into w (CW_RECORD_WORDS): computeCasterCodes' code, the corrected base, a frame of its own. */
@@ -1495,7 +1499,7 @@ INLINE void caster_way(const CasterWays *c, uint32_t e, uint32_t *w) {
     if (e < c->dsCount && c->dsActive[e] == 1) {
       const double facing = (double)c->dsFacing[e];
       int fromTable = 0;
-      if (c->sheets && c->sheet) {
+      if (c->sheets && c->sheet && (uint32_t)c->sheet[e] < c->nSheets) {
         const uint32_t *t = c->sheets + (uint32_t)c->sheet[e] * SF_WORDS;
         const uint32_t d = c->dsDirection[e];
         if ((t[SF_FLAGS] & SF_TABLE) && t[SF_AXES] && d < t[SF_COUNT]) {
@@ -1639,6 +1643,7 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
   const uint8_t *sheet = framed ? (const uint8_t *)(uintptr_t)S[KS_SHEET] : 0;
   const uint16_t *frame = framed ? (const uint16_t *)(uintptr_t)S[KS_FRAME] : 0;
   const uint32_t *sheets = framed ? (const uint32_t *)(uintptr_t)S[KS_SHEETS] : 0;
+  const uint32_t nSheets = framed ? S[KS_SHEET_COUNT] : 0;
   uint32_t *list = framed ? (uint32_t *)(uintptr_t)S[KS_LIST] : 0;
   const uint32_t listCap = framed ? S[KS_LIST_CAP] : 0;
   uint32_t listed = 0;
@@ -1667,7 +1672,8 @@ INLINE uint32_t casters_keyed_scan(const uint32_t *t, const uint32_t *key, const
     int32_t v = 0;
     if (framed && rowType[i] == 0) {
       const uint32_t e = (uint32_t)rowEntity[i];
-      v = keyed_sun_frame(e, entities, active, mode, casts, sheet, sheets, kind, orient, direction, animation, frame);
+      v = keyed_sun_frame(e, entities, active, mode, casts, sheet, sheets, nSheets, kind, orient, direction, animation,
+                          frame);
       /* SUN_FRAME_COLD: listed, its own frame for now. */
       if (v == SUN_FRAME_COLD) {
         if (listed < listCap) {
@@ -1770,7 +1776,7 @@ uint32_t pack_casters_keyed_scan_xy(uint32_t table, uint32_t keyByte, uint32_t t
    and sin of half a step, then each border's in the first quarter), and the lamp block at B, LF_WORDS u32: DirectionalSprite's
    active, mode, directionIndex (u16) and animation, ShadowCaster's orient and lampKind (0: none), SpriteRenderer's
    spritesheetId (u8 each but the direction), the entities' frames of the cycle (u16, 0: none), the entity count (DirectionalSprite's active's length), the
-   sheet table, the light table (LAMP_LIGHT_DOUBLES a stamp light index: x, y, the light's entity, 1 for a light and 0 for
+   sheet table (DX-ONEPATH decision 2: its descriptors at LF_SHEET_COUNT, past the others), the light table (LAMP_LIGHT_DOUBLES a stamp light index: x, y, the light's entity, 1 for a light and 0 for
    none), the list of the rows lamp_frame_cold takes (a u32 each: the stamp row) and its capacity; and the quarter turns' table (8 f64: castFrameOracle.mjs QUARTER_C then QUARTER_S), read
    by index as the JS reads it: a select between those constants was a branch on the ray's quarter in TurboFan's code, a
    mispredicted one on every other row. Each row in the JS's order: a row of its lamp's own entity drops its shadow (its shadow
@@ -1785,7 +1791,7 @@ uint32_t pack_casters_keyed_scan_xy(uint32_t table, uint32_t keyByte, uint32_t t
    reads it (js_int32), and the region holds every sheet's frames. */
 enum {
   LF_ACTIVE, LF_MODE, LF_DIRECTION, LF_ANIMATION, LF_ORIENT, LF_KIND, LF_SHEET, LF_FRAME, LF_ENTITY_COUNT, LF_SHEETS,
-  LF_LIGHTS, LF_LIST, LF_LIST_CAP, LF_QUARTER, LF_AIM_X, LF_AIM_Y, LF_FACING_FROM, LF_FACING, LF_WORDS
+  LF_LIGHTS, LF_LIST, LF_LIST_CAP, LF_QUARTER, LF_AIM_X, LF_AIM_Y, LF_FACING_FROM, LF_FACING, LF_SHEET_COUNT, LF_WORDS
 };
 #define SF_LAMP_GEO 32u
 /* A sheet descriptor's word for its lamp geometry's byte (E-372 left it free). */
@@ -1800,7 +1806,7 @@ enum {
 typedef struct {
   const uint8_t *active, *mode, *animation, *orient, *kind, *sheet;
   const uint16_t *direction, *frame;
-  uint32_t entities;
+  uint32_t entities, nSheets;
   const uint32_t *sheets;
   const double *quarter;
 } LampCols;
@@ -1852,6 +1858,7 @@ INLINE int lamp_frame_row(float *r, const LampCols *c, int present, double lid, 
   const int32_t e = js_int32(r[2]);
   if (present && (double)e == lid) r[4] = 0.0f;
   if (e < 0 || (uint32_t)e >= c->entities || c->active[e] != 1 || c->mode[e] != 1) return 0;
+  if ((uint32_t)c->sheet[e] >= c->nSheets) return 0;
   const uint32_t *t = c->sheets + (uint32_t)c->sheet[e] * SF_WORDS;
   const uint32_t flags = t[SF_FLAGS];
   if (!(flags & SF_TABLE)) return 0;
@@ -1955,6 +1962,7 @@ INLINE void lamp_frame_rows(float *rows, uint32_t stampN, const uint16_t *lightI
   c.frame = (const uint16_t *)(uintptr_t)B[LF_FRAME];
   c.entities = B[LF_ENTITY_COUNT];
   c.sheets = (const uint32_t *)(uintptr_t)B[LF_SHEETS];
+  c.nSheets = B[LF_SHEET_COUNT];
   c.quarter = (const double *)(uintptr_t)B[LF_QUARTER];
   const double *lights = (const double *)(uintptr_t)B[LF_LIGHTS];
   uint32_t *list = (uint32_t *)(uintptr_t)B[LF_LIST];

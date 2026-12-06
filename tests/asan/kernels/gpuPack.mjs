@@ -641,17 +641,46 @@ function sunTables(r, deferring = true) {
   return tables;
 }
 
+/**
+ * The sheet table's part of a separate region (keyedSunViews'): before DX-ONEPATH decision 2, a block of the fixed
+ * KEYED_SUN_SHEETS descriptors; since, none until syncKeyedSunTables lays the table at the pool's start (isolateSheetTable
+ * then moves it into a block of exactly its descriptors).
+ */
+function sheetTablePart(session, C) {
+  if (C.KEYED_SUN_SHEETS === undefined) {
+    return { sheets: new Uint32Array(0), sheetsByte: 0, sheetCount: 0, frameOf: [], frameAt: [], frameShift: new Int32Array(0) };
+  }
+  const sheets = session.alloc(Uint32Array, C.KEYED_SUN_SHEETS * C.KEYED_SUN_SHEET_WORDS, 'keyedSun sheets');
+  return {
+    sheets, sheetsByte: sheets.byteOffset, frameOf: new Array(C.KEYED_SUN_SHEETS).fill(null),
+    frameAt: new Array(C.KEYED_SUN_SHEETS).fill(null), frameShift: new Int32Array(C.KEYED_SUN_SHEETS).fill(-2),
+  };
+}
+
+/** The sheet ids a region's sheet table holds: decision 2's descriptors (sheetCount), the fixed 256 before. */
+const sheetSlots = (C, region) => (C.KEYED_SUN_SHEETS ?? region.sheetCount) | 0;
+
+/**
+ * DX-ONEPATH decision 2: the synced sheet table (at the pool's start) moved into a block of exactly its descriptors, so a
+ * sheet id read past them reports; nothing before decision 2 (a block of its own already).
+ */
+function isolateSheetTable(session, C, region) {
+  if (C.KEYED_SUN_SHEETS !== undefined || !(region.sheetCount > 0)) return;
+  const own = session.alloc(Uint32Array, region.sheets.length, `keyedSun sheets (${region.sheetCount} ids)`);
+  own.set(region.sheets);
+  region.sheets = own;
+  region.sheetsByte = own.byteOffset;
+}
+
 /** The sun frames' region with each sub-table in a block of its own (keyedSunViews' shape, one block a part). */
 function separateRegion(session, C, listCap) {
   const block = session.alloc(Uint32Array, C.KEYED_SUN_BLOCK_WORDS, 'keyedSun block');
-  const sheets = session.alloc(Uint32Array, C.KEYED_SUN_SHEETS * C.KEYED_SUN_SHEET_WORDS, 'keyedSun sheets');
+  const sheetTable = sheetTablePart(session, C);
   const list = session.alloc(Uint32Array, 2 * listCap, `keyedSun list (${listCap} pairs)`);
   const pool = session.alloc(Int32Array, sunPoolWords(C), 'keyedSun pool');
   return {
-    byte: block.byteOffset, block, sheets, sheetsByte: sheets.byteOffset, list, listByte: list.byteOffset, listCap,
+    byte: block.byteOffset, block, ...sheetTable, list, listByte: list.byteOffset, listCap,
     pool, poolByte: pool.byteOffset, tables: null,
-    frameOf: new Array(C.KEYED_SUN_SHEETS).fill(null), frameAt: new Array(C.KEYED_SUN_SHEETS).fill(null),
-    frameShift: new Int32Array(C.KEYED_SUN_SHEETS).fill(-2),
   };
 }
 
@@ -662,7 +691,8 @@ function separateRegion(session, C, listCap) {
 function isolateFrameTables(session, C, region) {
   const SW = C.KEYED_SUN_SHEET_WORDS;
   const D = C.KEYED_SUN_SHEET;
-  for (let sheet = 0; sheet < C.KEYED_SUN_SHEETS; sheet++) {
+  isolateSheetTable(session, C, region);
+  for (let sheet = 0; sheet < sheetSlots(C, region); sheet++) {
     const w = sheet * SW;
     const flags = region.sheets[w + D.FLAGS];
     if (!(flags & C.KEYED_SUN_TABLE) || (flags & C.KEYED_SUN_DEFER)) continue;
@@ -1123,7 +1153,7 @@ function aroundRows(T, e, rows, lightIdx, floats, invG) {
  * `lightSlots` lights lampFramesWasm writes (the call's light count, at most the lights and the light table's).
  */
 function separateLampRegion(session, C, listWords, lightSlots) {
-  const sheets = session.alloc(Uint32Array, C.KEYED_SUN_SHEETS * C.KEYED_SUN_SHEET_WORDS, 'keyedSun sheets');
+  const sheetTable = sheetTablePart(session, C);
   const list = session.alloc(Uint32Array, listWords, `lamp list (${listWords} rows)`);
   const pool = session.alloc(Int32Array, sunPoolWords(C), 'keyedSun pool');
   const lampBlock = session.alloc(Uint32Array, C.LAMP_FRAMES_BLOCK_WORDS, 'lamp block');
@@ -1131,10 +1161,9 @@ function separateLampRegion(session, C, listWords, lightSlots) {
   const lights = session.alloc(Float64Array, lightSlots * C.LAMP_LIGHT_DOUBLES, `light table (${lightSlots} lights)`,
     sunLights(C) * C.LAMP_LIGHT_DOUBLES);
   return {
-    sheets, sheetsByte: sheets.byteOffset, list, listByte: list.byteOffset, listCap: listWords >> 1, pool,
+    ...sheetTable, list, listByte: list.byteOffset, listCap: listWords >> 1, pool,
     poolByte: pool.byteOffset, lampBlock, lampByte: lampBlock.byteOffset, quarter, quarterByte: quarter.byteOffset, lights,
-    lightsByte: lights.byteOffset, lightCap: lightSlots, tables: null, frameOf: new Array(C.KEYED_SUN_SHEETS).fill(null),
-    frameAt: new Array(C.KEYED_SUN_SHEETS).fill(null), frameShift: new Int32Array(C.KEYED_SUN_SHEETS).fill(-2),
+    lightsByte: lights.byteOffset, lightCap: lightSlots, tables: null,
   };
 }
 
@@ -1142,7 +1171,7 @@ function separateLampRegion(session, C, listWords, lightSlots) {
 function isolateLampGeometry(session, C, region) {
   const SW = C.KEYED_SUN_SHEET_WORDS;
   const D = C.KEYED_SUN_SHEET;
-  for (let sheet = 0; sheet < C.KEYED_SUN_SHEETS; sheet++) {
+  for (let sheet = 0; sheet < sheetSlots(C, region); sheet++) {
     const w = sheet * SW;
     if (!(region.sheets[w + D.FLAGS] & C.KEYED_SUN_LAMP_GEO)) continue;
     const size = 4 + 2 * (region.sheets[w + D.COUNT] >> 2);
