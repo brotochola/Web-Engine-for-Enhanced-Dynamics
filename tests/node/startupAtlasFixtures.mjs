@@ -24,12 +24,33 @@ export class MemImage {
   }
 }
 
-/** A 2D canvas in memory: premultiplied store, drawImage of a MemImage / MemCanvas / bitmap of either at whole pixels. */
+/**
+ * A 2D canvas in memory: premultiplied store, drawImage of a MemImage / MemCanvas / bitmap of either at whole pixels.
+ * Setting its width or height clears it to that size, as a browser's canvas does (the trim's reused canvas grows so).
+ */
 export class MemCanvas {
   constructor(width, height) {
-    this.width = width;
-    this.height = height;
+    this._width = width;
+    this._height = height;
     this.store = new Uint8ClampedArray(width * height * 4);
+  }
+
+  get width() {
+    return this._width;
+  }
+
+  set width(value) {
+    this._width = value;
+    this.store = new Uint8ClampedArray(this._width * this._height * 4);
+  }
+
+  get height() {
+    return this._height;
+  }
+
+  set height(value) {
+    this._height = value;
+    this.store = new Uint8ClampedArray(this._width * this._height * 4);
   }
 
   /** Its pixels as an image (premultiplied store un-premultiplied), as drawImage reads another canvas. */

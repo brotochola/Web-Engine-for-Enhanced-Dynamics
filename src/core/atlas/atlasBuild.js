@@ -21,6 +21,7 @@ import { loadMark } from '../../util/loadMarks.js';
 import { MaxRectsPacker } from './maxRectsPacker.js';
 import { makeCanvas2d } from './canvas2d.js';
 import { cutPixels, decalTexturesFrom } from './atlasFrames.js';
+import { hashTexels, insideRegion, markSharedPictures, sameTexels, texelWords } from './atlasDedup.js';
 
 /**
  * Put the atlas inputs back in the order the scene declares its assets. Loads
@@ -213,11 +214,15 @@ export async function buildBigAtlas(
         let height = img.height;
         let trimInfo = null;
         let trimResult = null;
+        // DX-ATLASDEDUP: its texels' hash (atlasDedup.js), from the pixels the trim read; -1 (fully transparent): none.
+        let texelHash = -1;
 
         // Apply trimming to individual images (not spritesheet frames)
         if (trimImages) {
           trimResult = trimImage(img, trimAlphaThreshold);
           if (trimResult) {
+            const b = trimResult.bounds;
+            texelHash = hashTexels(texelWords(trimResult.pixels), img.width, b.x, b.y, b.width, b.height);
             if (trimResult.wasTrimmed) {
               sourceImg = trimResult.canvas;
               width = trimResult.bounds.width;
@@ -235,6 +240,7 @@ export async function buildBigAtlas(
           }
         } else {
           debugWorkerLog(`  ✅ Loaded image: ${name} (${img.width}x${img.height})`);
+          texelHash = hashTexels(texelWords(readImagePixels(img)), img.width, 0, 0, img.width, img.height);
         }
 
         imagesToPack.push({
@@ -256,6 +262,10 @@ export async function buildBigAtlas(
           solidTexels: trimImages && trimResult ? trimResult.bounds.solid : undefined,
           // E-576: its largest solid rectangle (the inner draw's, opaquePass.js opaqueInnerWgsl), from the trim's scan.
           solidRect: trimImages && trimResult ? trimResult.bounds.solidRect : undefined,
+          // DX-ATLASDEDUP (atlasDedup.js markSharedPictures): its file, its texels' hash, the frame whose rectangle it takes.
+          sourceUrl: url,
+          texelHash,
+          aliasOf: null,
         });
 
         // Create a single-frame "animation" for this image
@@ -313,19 +323,28 @@ export async function buildBigAtlas(
           // The sheet's pixels under the frames it keeps, read back once: each frame's trim is found in them, and a trimmed
           // frame is drawn into the atlas straight from the sheet, through its trimmed rectangle. A readback and a canvas a
           // frame cost 0.6 s of main thread for the Buenos Aires demo's 4 386 frames.
+          // DX-ATLASDEDUP: with trimming off the same read is made for the frames' hashes alone (hashPixels).
           let sheetPixels = null;
-          if (trimImages) {
-            let rx0 = Infinity, ry0 = Infinity, rx1 = -Infinity, ry1 = -Infinity;
-            for (const [frameName, frameData] of Object.entries(jsonData.frames)) {
-              if (!requiredFrames.has(frameName)) continue;
-              const fr = frameData.frame;
-              if (fr.x < rx0) rx0 = fr.x;
-              if (fr.y < ry0) ry0 = fr.y;
-              if (fr.x + fr.w > rx1) rx1 = fr.x + fr.w;
-              if (fr.y + fr.h > ry1) ry1 = fr.y + fr.h;
-            }
-            if (rx1 > rx0) sheetPixels = readImagePixels(img, rx0, ry0, rx1 - rx0, ry1 - ry0);
+          let rx0 = Infinity, ry0 = Infinity, rx1 = -Infinity, ry1 = -Infinity;
+          for (const [frameName, frameData] of Object.entries(jsonData.frames)) {
+            if (!requiredFrames.has(frameName)) continue;
+            const fr = frameData.frame;
+            if (fr.x < rx0) rx0 = fr.x;
+            if (fr.y < ry0) ry0 = fr.y;
+            if (fr.x + fr.w > rx1) rx1 = fr.x + fr.w;
+            if (fr.y + fr.h > ry1) ry1 = fr.y + fr.h;
           }
+          const read = rx1 > rx0 ? readImagePixels(img, rx0, ry0, rx1 - rx0, ry1 - ry0) : null;
+          if (trimImages) sheetPixels = read;
+
+          // DX-ATLASDEDUP: each frame's texels hashed (atlasDedup.js); two frames of this sheet on one rectangle, or whose
+          // texels are equal (compared here, the pixels in hand), share it. A sheet with maps leaves the compare to
+          // markSharedPictures, which compares the maps too. A frame past the sheet's edge is not hashed.
+          const hashPixels = read;
+          const words = hashPixels !== null ? texelWords(hashPixels) : null;
+          const sheetUrl = typeof config.png === 'string' ? config.png : null;
+          const onRect = new Map();
+          const byHash = new Map();
 
           // Stats for logging
           let trimmedCount = 0;
@@ -386,7 +405,7 @@ export async function buildBigAtlas(
               }
             }
 
-            imagesToPack.push({
+            const entry = {
               name: prefixedName,
               // A frame is drawn from the sheet: the trimmed part of it, when it was trimmed
               sourceImg: img,
@@ -434,7 +453,44 @@ export async function buildBigAtlas(
               renderDirections: isRenderDirections(config.directions ?? jsonDirections),
               // The floor its picture was drawn on (its art camera's floorScaleY; 0: the scene's own).
               artFloor: artCamera !== null ? artCamera.floorScaleY : 0,
-            });
+              // DX-ATLASDEDUP (atlasDedup.js markSharedPictures): its sheet's file, its texels' hash, the frame whose
+              // rectangle it takes.
+              sourceUrl: sheetUrl,
+              texelHash: -1,
+              aliasOf: null,
+            };
+            const sx = frame.x + trimOffsetX;
+            const sy = frame.y + trimOffsetY;
+            if (words !== null && packedWidth > 0 && packedHeight > 0 && insideRegion(hashPixels, sx, sy, packedWidth, packedHeight)) {
+              const rectKey = `${sx},${sy},${packedWidth},${packedHeight}`;
+              const same = onRect.get(rectKey);
+              if (same !== undefined) {
+                entry.texelHash = same.texelHash;
+                entry.aliasOf = same;
+              } else {
+                onRect.set(rectKey, entry);
+                const ox = sx - hashPixels.x;
+                const oy = sy - hashPixels.y;
+                entry.texelHash = hashTexels(words, hashPixels.width, ox, oy, packedWidth, packedHeight);
+                if (!maps) {
+                  const key = `${packedWidth}x${packedHeight}:${entry.texelHash}`;
+                  const list = byHash.get(key);
+                  if (list === undefined) byHash.set(key, [entry]);
+                  else {
+                    for (const c of list) {
+                      const cx = c.sourceRect.x - hashPixels.x;
+                      const cy = c.sourceRect.y - hashPixels.y;
+                      if (sameTexels(words, hashPixels.width, cx, cy, words, hashPixels.width, ox, oy, packedWidth, packedHeight)) {
+                        entry.aliasOf = c;
+                        break;
+                      }
+                    }
+                    if (entry.aliasOf === null) list.push(entry);
+                  }
+                }
+              }
+            }
+            imagesToPack.push(entry);
           }
 
           // 3. Map included animations with prefixed names
@@ -491,6 +547,9 @@ export async function buildBigAtlas(
     sourceWidth: b.image.width,
     sourceHeight: b.image.height,
     isSpritesheetFrame: false,
+    sourceUrl: null,
+    texelHash: -1,
+    aliasOf: null,
   });
   for (const b of builtins) {
     imagesToPack.push(builtinEntry(b));
@@ -498,25 +557,35 @@ export async function buildBigAtlas(
   }
   putPiecesLast(assetsConfig.spritesheets, animations, proxySheets);
 
+  // DX-ATLASDEDUP: frames that show the same picture (atlasDedup.js), grouped in declaration order: each group's first is
+  // packed and drawn, the others take its rectangle.
+  const shared = markSharedPictures(imagesToPack, readImagePixels);
+  if (shared.aliases > 0) {
+    debugWorkerLog(`  🧩 Shared pictures: ${shared.aliases} frames show ${shared.pictures} pictures other frames show, ~${Math.round(shared.texels * 4 / 1024)}KB saved`);
+  }
+
   // Sort images by size (largest first) for better packing
   imagesToPack.sort((a, b) => Math.max(b.width, b.height) - Math.max(a.width, a.height));
+  const packing = shared.aliases > 0 ? imagesToPack.filter((d) => d.aliasOf === null) : imagesToPack;
 
   // No need to wait for intermediate images anymore!
   // We now store references to source images and draw directly to final atlas.
 
-  debugWorkerLog(`🎨 Packing ${imagesToPack.length} images into atlas...`);
+  debugWorkerLog(`🎨 Packing ${packing.length} images into atlas...`);
   loadMark('atlas pack');
 
   // Pack all images (packAtlasImages: a second, content-sized bin when the first packs them loosely).
-  const placement = packAtlasImages(imagesToPack, maxWidth, maxHeight, padding);
+  const placement = packAtlasImages(packing, maxWidth, maxHeight, padding);
   const actualWidth = placement.width;
   const actualHeight = placement.height;
   let totalTrimmed = 0;
   let totalPixelsSaved = 0;
+  for (let k = 0; k < packing.length; k++) packing[k].rect = placement.rects[k];
 
   for (let k = 0; k < imagesToPack.length; k++) {
     const imgData = imagesToPack[k];
-    const rect = placement.rects[k];
+    // An alias's rectangle is its group's first frame's (its own trim offset, sizes and pivot below).
+    const rect = imgData.aliasOf !== null ? imgData.aliasOf.rect : imgData.rect;
 
     // Determine if this frame was trimmed (packed size differs from original size)
     const isTrimmed = imgData.width !== imgData.sourceWidth || imgData.height !== imgData.sourceHeight;
@@ -641,7 +710,7 @@ export async function buildBigAtlas(
 
   if (trimImages && totalTrimmed > 0) {
     debugWorkerLog(
-      `✅ BigAtlas created: ${actualWidth}x${actualHeight} with ${frameCount} frames, ${animCount} animations\n` +
+      `✅ BigAtlas created: ${actualWidth}x${actualHeight} with ${frameCount} frames (${packing.length} pictures), ${animCount} animations\n` +
       `   📐 Trimming: ${totalTrimmed}/${frameCount} frames trimmed, ~${savedKB}KB saved`
     );
   } else {
@@ -669,11 +738,12 @@ export async function buildBigAtlas(
 
 /**
  * The draws that compose a packed atlas, in pack order: each placed frame's source (an image, a sheet, a canvas or their
- * ImageBitmap) and the rectangle of it drawn at the frame's rectangle, at 1:1. The CPU path draws them into a 2D canvas
+ * ImageBitmap) and the rectangle of it drawn at the frame's rectangle, at 1:1; a frame that takes another's rectangle
+ * (DX-ATLASDEDUP, `aliasOf`) none. The CPU path draws them into a 2D canvas
  * (drawComposeList); a renderer composing the atlas on the GPU draws the same list into an empty texture of
  * width × height (each source uploaded once, each draw a copy of its rectangle).
  * @param {Array<{ rect?: { x: number, y: number, width: number, height: number }, sourceImg: object,
- *   sourceRect: { x: number, y: number, w: number, h: number } | null }>} imagesToPack
+ *   sourceRect: { x: number, y: number, w: number, h: number } | null, aliasOf?: object | null }>} imagesToPack
  * @param {number} width
  * @param {number} height
  * @returns {{ width: number, height: number, sources: object[], draws: Int32Array }} draws: 7 ints a draw, (source index,
@@ -684,7 +754,8 @@ export function atlasComposeList(imagesToPack, width, height) {
   const index = new Map();
   const draws = [];
   for (const d of imagesToPack) {
-    if (!d.rect) continue;
+    // DX-ATLASDEDUP: an alias's picture is drawn by its group's first frame.
+    if (!d.rect || d.aliasOf) continue;
     let i = index.get(d.sourceImg);
     if (i === undefined) {
       i = sources.length;
@@ -995,7 +1066,8 @@ export function getTrimBounds(img, alphaThreshold = 0) {
   }
 
   // E-576: the largest solid rectangle, from the trimmed part's corner (what the atlas packs).
-  const rect = frameSolidRect({ data, x: 0, y: 0, width: w, height: h }, 0, 0, w, h);
+  const pixels = { data, x: 0, y: 0, width: w, height: h };
+  const rect = frameSolidRect(pixels, 0, 0, w, h);
   return {
     x: minX,
     y: minY,
@@ -1004,6 +1076,8 @@ export function getTrimBounds(img, alphaThreshold = 0) {
     kinds,
     solid,
     solidRect: rect !== null ? [rect[0] - minX, rect[1] - minY, rect[2], rect[3]] : undefined,
+    // DX-ATLASDEDUP: the pixels read (the whole image), for its texels' hash (trimImage hands them on, not kept).
+    pixels,
   };
 }
 
@@ -1068,16 +1142,21 @@ export function getTrimBoundsInPixels(pixels, fx, fy, width, height, alphaThresh
  * @private
  * @param {HTMLImageElement|HTMLCanvasElement} img - Image to trim
  * @param {number} alphaThreshold - Pixels with alpha <= this are trimmed
- * @returns {{canvas: HTMLCanvasElement, bounds: {x, y, width, height}} | null}
+ * @returns {{canvas: HTMLCanvasElement, bounds: {x, y, width, height}, wasTrimmed: boolean,
+ *   pixels: { data: Uint8ClampedArray, x: number, y: number, width: number, height: number }} | null} pixels: the image's,
+ *   as the trim read them
  */
 export function trimImage(img, alphaThreshold = 0) {
-  const bounds = getTrimBounds(img, alphaThreshold);
-  if (!bounds) return null; // Fully transparent
+  const read = getTrimBounds(img, alphaThreshold);
+  if (!read) return null; // Fully transparent
+  // DX-ATLASDEDUP: the pixels the trim read go beside the bounds (the atlas keeps the bounds; the pixels are hashed and
+  // let go).
+  const { pixels, ...bounds } = read;
 
   // If no trimming needed (bounds = full image), return original
   if (bounds.x === 0 && bounds.y === 0 &&
     bounds.width === img.width && bounds.height === img.height) {
-    return { canvas: img, bounds, wasTrimmed: false };
+    return { canvas: img, bounds, wasTrimmed: false, pixels };
   }
 
   // Create trimmed canvas
@@ -1090,7 +1169,7 @@ export function trimImage(img, alphaThreshold = 0) {
     0, 0, bounds.width, bounds.height
   );
 
-  return { canvas: trimmedCanvas, bounds, wasTrimmed: true };
+  return { canvas: trimmedCanvas, bounds, wasTrimmed: true, pixels };
 }
 
 /**
