@@ -27488,6 +27488,29 @@
       "result": "",
       "statusText": "Found 2026-12-06 by a second agent reviewing DX-MESSAGES (MSG-2's variable-length ring), checked in the code, not reproduced. messageRing.js, box2dCommandRingImpl.js and spawnCommandRing.js claim with compareExchange(WRITE, write, write + 1): past 2^31 - 1 the stored value wraps to -2^31, `write % cap` goes negative and `write - read >= cap` stops seeing a full ring. The Box2D and spawn rings reset their counters only when a scene binds them; the message inbox never. How soon it arrives depends on the pushes per frame: 10 000 Box2D commands a frame at 60 fps get there in about an hour, a few hundred a frame in days. Not seen in any run so far.",
       "next": "First the rate: read each ring's WRITE at the end of a Predator run and of the busiest physics scene, to say how long a session must last. Then, if it is within reach: `(write - read) | 0` for fullness, `pos & mask` on a power-of-two capacity (as DX-MESSAGES' MSG-2 does for its new ring), seq compared with `| 0`; a test that starts the counters near 2^31 and pushes past it. A fix off the hot path in shape, but the push is hot: the Box2D and spawn kernels confirm no change in speed."
+    },
+    {
+      "id": "N-485",
+      "kind": "bug",
+      "area": "render",
+      "status": "kept-hygiene",
+      "date": "2026-12-06",
+      "title": "On WebGL a still lit scene's floor shade flickered: about one frame in a hundred, the light pass read the sun's shadow map one texel over along some rows and columns (lpcCrowdScene ?lit=1's self-compare failed with the same 9 217 px); the texture unit's nearest filter chose among four texels whose shared corner the floor point lands on",
+      "aliases": [
+        "flaky capture",
+        "self-compare fails",
+        "nondeterministic light",
+        "sun map texel corner",
+        "9217 px",
+        "light flicker"
+      ],
+      "refs": [],
+      "records": [
+        "R-2241"
+      ],
+      "result": "Fixed 206afe25: a still lit scene draws one light every frame on WebGL (frameStabilityProbe 3 of 3 loads, 4 500 frames); WebGL's sun shade edges on the floor move one map texel toward WebGPU's (lpcCrowd lit WebGL vs WebGPU 220 682 -> 86 411 px)",
+      "statusText": "Seen 2026-12-06 by the DX-ONEPATH B3 agent: lpcCrowdScene ?lit=1's compareCaptures self-compare on WebGL (installed Chrome, GTX 1650) differed from itself in 2 of 6 loads at 6e2dad1e and 1 of 3 at 5502aa23, always the same 9 217 px, max delta 26, sun and lamp maps identical. Fixed the same day (206afe25): the GLSL light pass read the sun's map with textureLod at a point on a corner of four texels and the texture unit's rounding chose among them; it now floor()s the point and texelFetches, as the WGSL does. frameStabilityProbe (ff7aaab4): WebGL 3 of 3 loads steady over 4 500 frames.",
+      "next": ""
     }
   ],
   "records": [
@@ -48194,6 +48217,19 @@
       "title": "A/A on the GTX 1650: R-2239's logic +7.7 % is inside the A/A limit (9.2 %), Predator a tie on both GPUs",
       "verdict": "tie",
       "text": "R-2239's open reading (logic +7.7 % on the GTX 1650, 4 of 4 pairs) checked with an A/A on the same machine, right after:\n`runPredatorAbab.mjs --name onepath-aa-gtx --vs 5502aa23 --hyp-rev 5502aa23 --pool --pairs 4` (installed Chrome, GTX 1650,\nWebGL, the restore save of R-2239), then `--name onepath-vs-main-gtx … --aa onepath-aa-gtx --decide-only`.\n\nA/A, identical code on both sides: logic's paired deltas -6.1, -8.4, +8.1, -0.7 % (spread 7.3 %), so its detection limit for\n4 pairs is 2.5 x 7.3 / 2 = 9.2 %. The other kinds' A/A medians: spatial 2.464 -> 2.525, physics 1.125 -> 1.273 (+13 %),\nparticle 0.382 -> 0.375, pre-render 1.865 -> 1.971. Every kind stays under the 6 ms floor.\n\nVerdict: logic's +7.7 % against main is inside the A/A limit, so neither a regression nor a keep; R-2239 reads neutral on\nboth GPUs. Noted, not chased (about 46 us a frame): if it shows again, the suspects are the logic-side code the branch\ntouched, `SpriteRenderer.setSprite`'s chunk lookup through `SpriteSheetRegistry.bigAtlasSpriteKey` (61b329e9) and\n`ShadowCaster.setSprite({ frame })`'s frame id (5ff9a5ef); both go or change with the u16 sprite ids (the owner's decision 2)."
+    },
+    {
+      "id": "R-2241",
+      "date": "2026-12-06",
+      "time": "06:03",
+      "timeFrom": "recorded",
+      "title": "Fixed: the GLSL light pass reads the sun's map texel by texel (floor + texelFetch, as the WGSL); WebGL 3 of 3 loads steady over 4 500 frames (before: 1 % of frames odd on main)",
+      "verdict": "kept-hygiene",
+      "text": "The bug: on WebGL (installed Chrome, GTX 1650, ANGLE D3D11) a still lit scene now and then drew a different light for\none frame, always the same different light: lpcCrowdScene ?lit=1's compareCaptures self-compare failed in some loads\nwith the same 9 217 px, max delta 26, soft blobs on the grass along rows and columns.\n\nHow it was found: the light pass's target (lighting.lightingRT) and the canvas read back after every present of one load.\nThe odd frames' every input of the pass was bit-identical (uniforms, the lights' texture, the tiles, the sun's and the\nlamps' maps, the G-buffer); drawing the pass again gave the normal light. The light is drawn at resolution 0.25 and the\nsun's map at shadowResolution 0.5 (plus margins: 960 x 552), so a floor point's place in the map is exactly a corner of\nfour texels. sunTap's textureLod (nearest) left the texel to the texture unit's rounding, and on this GPU about one frame\nin a hundred took the other texel along some rows and columns (more often with the GPU busy behind the pass). WGSL's\nsunVisibility, floor() of its own float and textureLoad, never flickered.\n\nThe rate before (frame probes, WebGL, lpcCrowdScene ?lit=1): main 31 of 3 000 frames odd (1.0 %), 5 of 6 loads; the\nbranch 0.2-0.7 % (14 of 2 000, 8 of 3 600, 17 of 4 500). frameStabilityProbe (ff7aaab4) on the branch before the fix:\n2 of 3 loads steady, the third 8 odd frames of 1 500. WebGPU: 0 of 4 500.\n\nThe fix (206afe25): sunTap takes a texel (clamped to the map) and texelFetches it; sunVisibility floor()s the point into\nthe map and reads the neighbours whole texels away, as the WGSL does. tests/node/shadowSamples.test.js reads the GLSL's\nsun taps as integer offsets (fails on the old textureLod form).\n\nAfter, frameStabilityProbe, 3 loads x 1 500 frames: WebGL 3 of 3 steady (one light, one canvas state in 4 500 frames),\nWebGPU 3 of 3 steady. compareCaptures self-compare, 10 runs each: WebGL 10 of 10 and WebGPU 10 of 10 pass (0 px), though\nthe same loop also passed 10 of 10 before the fix and on main this session: it catches the flicker only now and then.\n\nAgainst main (compareCaptures --vs main --sun-map --lamp-map, installed Chrome, GTX 1650): flippedTreesSunScene hour=15,\nhour=15&lamps=6, hour=9&lamps=6&ways=1 and dxCaptureScene deco=1 0 px on WebGL and WebGPU; every WebGPU capture 0 px.\nWebGL lpcCrowdScene lit=1 156 225 px (max delta 47) and adobePieceCaptureScene lit=1 51 138 px (max 42), shadow maps\n0 texels: the edges of the sun's shade on the floor, where the point lands on a corner, take WebGPU's texel, one map texel\n(2 px) over. WebGL against WebGPU on one tree: lpcCrowd 220 682 px on main, 86 411 after; adobePiece 93 352 -> 56 399.\nPredator ?light3d=1 keyedFramesProbe: no errors on either backend. test:node 3 962 of 3 962, test:demos 156 of 156.\n\nNo speed sitting: a GPU shader change (five texelFetch in place of five nearest textureLod), no JS path.\n\nVerdict: kept-hygiene. A still scene draws the same light every frame on WebGL, read the way WebGPU reads it.",
+      "commits": [
+        "ff7aaab4",
+        "206afe25"
+      ]
     }
   ],
   "leads": [
