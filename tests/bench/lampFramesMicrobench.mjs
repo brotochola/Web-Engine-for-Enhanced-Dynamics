@@ -74,7 +74,7 @@ function animationTables() {
 async function lampMemory(stamps, floats, slots) {
   const client = await import(pathToFileURL(path.resolve('src/render/gpuPackClient.js')).href);
   const region = typeof client.keyedSunRegionBytes === 'function' ? client.keyedSunRegionBytes() : 0;
-  const pages = Math.ceil((stamps * (floats * 4 + 2) + slots * 8 + region + (1 << 20)) / 65536);
+  const pages = Math.ceil((stamps * (floats * 4 + 2) + slots * 24 + region + (1 << 20)) / 65536);
   const memory = new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
   let top = 64;
   const place = (bytes) => {
@@ -106,6 +106,12 @@ export async function setup({ stamps = 20000, casters = 38000, change = 0.25, se
   const dirs = column(Uint8Array, slots);
   const anims = column(Uint8Array, slots);
   const frames = column(Uint16Array, slots);
+  // DirectionalSprite's facing columns (DX-ONEPATH 4b: the kernel reads them for a caster with no direction drawn; each
+  // caster faces somewhere, none from its aim).
+  const aimX = column(Float32Array, slots);
+  const aimY = column(Float32Array, slots);
+  const facingFrom = column(Uint8Array, slots);
+  const facing = column(Float32Array, slots);
   for (let e = 0; e < casters; e++) {
     dsActive[e] = 1;
     dsMode[e] = 1;
@@ -113,6 +119,7 @@ export async function setup({ stamps = 20000, casters = 38000, change = 0.25, se
     dirs[e] = Math.floor(rng() * DIRS);
     anims[e] = Math.floor(rng() * GROUPS.length);
     frames[e] = Math.floor(rng() * FRAMES);
+    facing[e] = rng() * Math.PI * 2;
   }
   // The lamps, as pre-render's _stampLights records (the same fields, doubles from the start).
   const lights = [];
@@ -150,7 +157,8 @@ export async function setup({ stamps = 20000, casters = 38000, change = 0.25, se
       tableByte, tableSlots: 4, indexByte, indexCap: 16, particlesByte, keyedSunByte,
     });
     const cols = {
-      active: dsActive, mode: dsMode, dirs, anims, sheets, orients: null, kinds: null, frames, listed: 0,
+      active: dsActive, mode: dsMode, dirs, anims, sheets, orients: null, kinds: null, frames, aimX, aimY, facingFrom, facing,
+      listed: 0,
     };
     wasm = { b, cols };
   }

@@ -82,7 +82,7 @@ function animationTables() {
 async function scanMemory(rows, slots, keyed, floats = GPU_KEYED_CASTER_FLOATS) {
   const client = await import(pathToFileURL(path.resolve('src/render/gpuPackClient.js')).href);
   const region = typeof client.keyedSunRegionBytes === 'function' ? client.keyedSunRegionBytes() : 0;
-  const pages = Math.ceil((rows * 100 + slots * 16 + keyed * floats * 4 + region + (1 << 20)) / 65536);
+  const pages = Math.ceil((rows * 100 + slots * 32 + keyed * floats * 4 + region + (1 << 20)) / 65536);
   const memory = new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
   let top = 64;
   const place = (bytes) => {
@@ -116,6 +116,12 @@ export async function setup({ slots = 57633, casters = 38000, others = 9000, cha
   const anims = column(Uint8Array, slots);
   const frames = column(Uint16Array, slots);
   const orients = column(Uint8Array, slots);
+  // DirectionalSprite's facing columns (DX-ONEPATH 4b: the scan reads them for a caster with no direction drawn; each
+  // caster faces somewhere, none from its aim).
+  const aimX = column(Float32Array, slots);
+  const aimY = column(Float32Array, slots);
+  const facingFrom = column(Uint8Array, slots);
+  const facing = column(Float32Array, slots);
   // Directional casters and others spread over the slots, as pools of several types fill them.
   const order = Array.from({ length: slots }, (_, k) => k);
   for (let k = slots - 1; k > 0; k--) {
@@ -136,6 +142,7 @@ export async function setup({ slots = 57633, casters = 38000, others = 9000, cha
       dirs[e] = Math.floor(rng() * DIRS);
       anims[e] = Math.floor(rng() * GROUPS.length);
       frames[e] = Math.floor(rng() * FRAMES);
+      facing[e] = rng() * Math.PI * 2;
     } else {
       sheets[e] = 1 + Math.floor(rng() * SHEETS);
     }
@@ -200,7 +207,8 @@ export async function setup({ slots = 57633, casters = 38000, others = 9000, cha
     const framed = Boolean(b.keyedSun) && typeof syncKeyedSunTables === 'function';
     const sun = framed
       ? {
-          types, entities, active, mode: modeCol, dirs, anims, casts, orients, kinds: null, sheets, frames, framed: false, listed: 0,
+          types, entities, active, mode: modeCol, dirs, anims, casts, orients, kinds: null, sheets, frames, aimX, aimY,
+          facingFrom, facing, framed: false, listed: 0,
         }
       : null;
     scan = { b, q, pack: client.packKeyedCastersScanWasm, framed, sun };
