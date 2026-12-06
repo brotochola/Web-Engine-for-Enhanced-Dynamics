@@ -255,14 +255,20 @@ A static on `Scene`, so `PredatorsScene.send(data)` works wherever the scene mod
 From a worker it goes through the `postMessage` `SceneBridge` uses today; on the page, a copy in a microtask (above).
 It calls `onMessage(data)` on the scene instance.
 
-Two traps the review found:
-- **The bundle's workers do not have the real `Scene`.** `src/workers/workerWeed.js` gives them an empty
-  `class Scene {}` stand-in, so a `static send` written only on the real class is undefined there. One implementation
-  (a small module, no page imports) is installed on both the real `Scene` and the stand-in; a `test:bundle` case calls
-  `PredatorsScene.send` from an entity in a bundle worker.
-- **An import cycle.** An entity that imports its scene's module to call `PredatorsScene.send` makes the scene module
-  import the entity and the entity import the scene. The guide shows `Scene.send(data)` from entity code (there is one
-  scene, so the base class reaches it), and keeps `PredatorsScene.send` for code that already has the scene's class.
+**The bundle's workers do not have the real `Scene`** (from the review). `src/workers/workerWeed.js` gives them an
+empty `class Scene {}` stand-in, so a `static send` written only on the real class is undefined there. One
+implementation (a small module, no page imports) is installed on both the real `Scene` and the stand-in; a
+`test:bundle` case calls `PredatorsScene.send` from an entity in a bundle worker.
+
+**An entity that imports its scene** to call `PredatorsScene.send` closes an import cycle (the scene imports the
+entity for `static entities`). That works in all three loaders, checked on 2026-12-06: on the page and in source
+workers the scene module is the entry (`collectWorkerScriptsToLoad` loads only the scene's URL for an ES module
+scene), so the entity module runs first and reads `PredatorsScene` later, inside its methods; in bundle workers an
+import of the same name reads the worker global when the code runs (`blobImportBinding`), in any order. Predator
+already has such a cycle (MySoldier → soldierBehaviorFsm → Destination → MySoldier). The one rule, as for any ES
+module cycle: the entity names the scene only inside functions, never at its module's top level (no
+`static x = PredatorsScene.y`). The guide says it beside the example. `Scene.send(data)` is the same inherited static,
+for code that does not want the import.
 
 ### MSG-5: the hooks and the removals
 
