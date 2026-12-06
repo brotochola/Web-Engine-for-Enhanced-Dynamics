@@ -544,3 +544,36 @@ the lamps 331 of 3 524 526 (WebGL) and 301 of 3 465 772 (WebGPU), every one a ra
 list none (no lamp row of a directional caster). Predator's direction tables take 8 504 of the pool's 65 536 words (no
 sheet deferred). The cases the kernels leave are reached by the tests only (castFramesParity.test.js's random tables:
 uneven, on a contact, no direction drawn, a pool too small).
+
+**Done (2026-12-06, R-2236; eight commits after the premise):** the LIVE-0 wait (3f86b388: `_packGpuSun` sends no
+caster rows while LIVE is 0, the lamps' lights still gathered); the full rows (af672938: pre-render's full sun path,
+`_applyShadowTextures`, the full sun and lamp frame passes, computeCasterCodes, now casterWays.test.js's reference,
+`_emitSkippedStatics`; a keyed scan that declines, which no scene makes, keeps last frame's shadows and says so once as
+an engine bug); gpuPack's full packs (ed8eab16: pack_sprites, pack_casters, their scatter and E-394 framed forms, the
+general path; lamp_frames takes keyed rows only; engine.wasm 417 576 -> 408 614); the scatter's inverse region
+(a23642c3, 4 bytes a queue row); the keyed cases into the kernels (tool 37ace14e, ASan headers b11f0cd2, fdlibmAtan2.h
+8697aa7c shared with visibilitySweep.c, then 5fe02f35): a sheet on a contact (uniform: frameOf with N-297's code;
+uneven: the nearest direction turned by the sun), a table that is not uniform or a caster with no direction drawn
+(sunFrameDirection: the aim's or the facing's angle on the sheet's floor), a lamp table without the border geometry and
+a ray within the margin (lampFrameFor's turn), each ported operation for operation. The scan and lamp_frames list those
+rows in their loops and give them after (sun_frames_cold, lamp_frames_cold): a first version that called them inside
+the loops cost the uniform rows 3 to 4 %. Kernels, 4+4 ABAB against 37ace14e, same checksums: sunFramesMicrobench
+`--path scan` 32.8 -> 30.2 ms (-8 %, 4 of 4), lampFramesMicrobench `--path wasm` a tie. engine.wasm 417 576 -> 417 368
+bytes over 4b; src and wasm 786 lines added, 1 245 removed (126 of them moved into fdlibmAtan2.h), tests 787 / 1 805.
+Pictures 0 / 921 600 px against main on WebGL and WebGPU, with 0 texels of the sun's and the lamps' maps
+(flippedTreesSunScene `?hour=15`, `&lamps=6`, `?hour=9&lamps=6&ways=1`; dxCaptureScene `?deco=1`; lpcCrowd `?lit=1`;
+adobePieceCapture `?lit=1`); Predator `?light3d=1` keyedFramesProbe keyed by row on both backends, no errors; the trees
+changing ways filmed against main on both backends, no jump frames. No scene sitting: dead code, and the moved cases took
+0 sun rows and 0.01 % of the lamp rows in the scenes.
+**Held, for the owner:** a sheet whose frames the pool's 65 536 words cannot hold, whose fixed front is no direction, or
+with more than 255 directions (KEYED_SUN_DEFER) still leaves its casters to the JS, so `sunFrameFor` and `lampFrameFor`
+stay in src, not only as test oracles (no scene has such a sheet; Predator uses 8 504 words). Ways out: size the pool
+from the tables (the atlas and the tables load in parallel, SST-4), cast the sprite's own frame past the pool and say so
+once, or keep the JS for those sheets.
+**Left:** Pixi's full-row branches (the sun map's and the lamps' map's full programs, `GPU_CASTER_FLOATS`), reached now
+only on a frame with no caster rows (the volumes alone), and the GPU queue's sun and stamp regions sized for 22-float
+rows; `packKeyedCastersWasm` (pack_casters_keyed) has no caller in src; the stamp benches keep `ROW_FULL`; the pose
+stash's root frames (optional, not started).
+
+**Next:** step 5 (a big cast): one sheet id per .lpc, frame ids past 16 bits, DX-ATLASDEDUP, atlas pages as a texture
+array.

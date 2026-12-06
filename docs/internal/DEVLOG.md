@@ -6,6 +6,32 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 6 December 2026 (after midnight) — Every Shadow Frame from One Kernel
+
+**A sprite's shadow now reaches the shadow maps one way: as a keyed caster row, its frame chosen in wasm.** Until
+tonight pre-render could still send a shadow as a full row of 22 floats (its texture, its rectangle, its terms, all
+over again every frame), with JS passes to pick the frame the sun or a lamp sees; and the keyed kernels, which already
+did almost every caster, handed the rare ones back to the JS: a sheet standing on a contact, a sheet whose directions
+are not evenly spread, a caster with no direction drawn yet, a lamp's ray right on the border between two directions.
+A probe of sixteen runs (Predator, the lit crowd, the trees under the sun and lamps, the decorations, the Adobe pieces,
+both backends, two with a resize) found 0 frames with full rows in 7 053, 0 sun rows left to the JS in 17 million, and
+only lamp rays on a border, 0.01 % of the lamp rows.
+
+So the full rows went with every JS pass that framed them, and so did their packs in wasm (pack_sprites, pack_casters
+and their scatter, framed and general forms) and the scatter's inverse region (4 bytes a queue row). A frame before
+Pixi has registered its keyed casters now simply casts nothing; none of them happens in practice, since Pixi registers
+them before the workers start. The rare cases moved into gpuPack.c, ported operation for operation from the JS, with
+V8's own atan2 (fdlibm, now one header shared with the visibility sweep), round and remainder, so the frames match
+bit for bit. The first try put those calls inside the hot loops and cost the common casters 3 to 4 %; listing the
+rare rows in the loop and finishing them after it made the sun's scan 8 % faster than before instead, and left the
+lamps' kernel where it was.
+
+engine.wasm ended 208 bytes smaller even with the new cases in it; the source lost 460 lines and the tests a thousand.
+Not a pixel or a shadow-map texel changed against main on WebGL or WebGPU, the trees changing ways were filmed with no
+jump, and Predator draws every frame keyed by row. One question is left for later: a sheet too big for the kernels'
+pool (none exists) still gets its frame from the JS. Next: the big cast, with one sheet id per .lpc character and
+frame ids past 16 bits (R-2236).
+
 ## Saturday 5 December 2026 (near midnight) — Piece Characters Only on the GPU
 
 **A piece character (Adobe Animate or .lpc) now reaches the GPU one way: its root as one row, which the GPU expands
