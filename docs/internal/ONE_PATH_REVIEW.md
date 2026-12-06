@@ -523,3 +523,24 @@ program stays: never compiled or linked (E-494), and dropping it needs the batch
 
 **Next:** 4b with the full caster rows (item 4's note: a LIVE-0 frame waits, the full sun and stamp rows go, the keyed
 cases move into the kernels), then step 5 (a big cast).
+
+## 4b: the full caster rows go (2026-12-05, branch `dx/onepath-sprites`)
+
+**Premise (probe, not kept).** A wrapper around pre-render's `_packGpuSun`, `_finishKeyedSunFrames` and
+`_applyLampFrames` and Pixi's `_drawSunMap` and `lampMap.draw` in the running workers, patched before pre-render's first
+frame, counted LIVE-0 frames (Pixi's keyed header's LIVE word 0), frames whose casters went full while LIVE (a caster
+without a key below keyBase, or the kernel declining), the keyed rows the kernels left to the JS and why, and the frames
+Pixi drew from full rows. Sixteen runs on the installed Chrome (GTX 1650): Predator `?light3d=1`, lpcCrowd `?lit=1`,
+flippedTreesSunScene `?hour=15` (and `&lamps=6`, `&ways=1`), dxCaptureScene `?deco=1`, adobePieceCapture `?lit=1`, each on
+WebGL and WebGPU, and two with a resize (`window.scene.resize(960, 600)` and back: Predator WebGL, lpcCrowd WebGPU).
+**0 LIVE-0 frames and 0 full frames in 7 053 frames with casters; Pixi drew 0 frames from full rows.** Pre-render's first
+frame already reads LIVE 1: Pixi registers the keyed casters in its initialize (`_initEntitiesLayer`,
+`shadowMaps.registerKeyedCasters`), and the workers start only after every one reported ready; LIVE is never stored 0 after
+(a resize keeps it). A caster without a key cannot come from the emit: only sprite rows (and piece roots) cast, and their key
+is their entity. So waiting on a LIVE-0 frame changes no frame a game draws, and nothing reaches the full rows.
+**Keyed rows left to the JS:** the sun 0 of 8 658 092 rows (Predator WebGL, 695 frames) and 0 of 8 426 497 (WebGPU);
+the lamps 331 of 3 524 526 (WebGL) and 301 of 3 465 772 (WebGPU), every one a ray within the margin of a sector's border
+(sheets 41-44, Predator's 4-direction people); no list overflowed, no call went to the JS passes whole; the other scenes
+list none (no lamp row of a directional caster). Predator's direction tables take 8 504 of the pool's 65 536 words (no
+sheet deferred). The cases the kernels leave are reached by the tests only (castFramesParity.test.js's random tables:
+uneven, on a contact, no direction drawn, a pool too small).
