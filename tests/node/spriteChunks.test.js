@@ -2,11 +2,13 @@
 // and animationState are bytes, as is the pre-render emit's [sheet][state] table, and littleCity's houses sit at
 // bigAtlas indices up to 1,067, so a house past 255 drew another sprite. Each further 256 of bigAtlas's animations is
 // a proxy sheet (bigAtlas@1, @2, …); setSprite stores that sheet and an index under 256; the texture metadata maps it
-// back to the global index; frame sizes resolve through it.
+// back to the global index; frame sizes resolve through it. DX-ONEPATH step 5: a piece character's pieces get no chunk.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SpriteSheetRegistry, addBigAtlasChunks, bigAtlasChunkName, BIG_ATLAS_CHUNK } from '../../src/core/spriteSheetRegistry.js';
+import {
+  SpriteSheetRegistry, addBigAtlasChunks, bigAtlasChunkName, BIG_ATLAS_CHUNK, pieceAnimationNames,
+} from '../../src/core/spriteSheetRegistry.js';
 import { GameObject } from '../../src/core/gameObject.js';
 import { SpriteRenderer, resetSpriteLookups } from '../../src/components/spriteRenderer.js';
 import { Transform } from '../../src/components/transform.js';
@@ -24,8 +26,8 @@ function atlasJson(n) {
   return { animations, frames, meta: { proxySheets: { walker: { isProxy: true, targetSheet: 'bigAtlas', prefix: 'walker_', animations: {}, indexToName: {} } } } };
 }
 
-/** The registry as Scene._installBigAtlas leaves it. */
-function install(json) {
+/** The registry as Scene._installBigAtlas leaves it (`pieceAssets`: the compiled piece assets, by name). */
+function install(json, pieceAssets = {}) {
   SpriteSheetRegistry.spritesheets.clear();
   SpriteSheetRegistry.frameDimensions.clear();
   SpriteSheetRegistry._frameSizeCache.clear();
@@ -33,7 +35,7 @@ function install(json) {
   SpriteSheetRegistry.spritesheetNameToId = new Map();
   resetSpriteLookups();
   const proxySheets = { ...(json.meta?.proxySheets || {}) };
-  addBigAtlasChunks(json, proxySheets);
+  addBigAtlasChunks(json, proxySheets, pieceAnimationNames(proxySheets, pieceAssets));
   SpriteSheetRegistry.register('bigAtlas', json);
   for (const [name, proxy] of Object.entries(proxySheets)) SpriteSheetRegistry.registerProxy(name, proxy);
   return proxySheets;
@@ -95,4 +97,51 @@ test('the pre-render’s table maps a chunk’s index back to the global one; fr
     assert.deepEqual(SpriteSheetRegistry.frameSizeOf(id, global % 256), { w: global + 1, h: 2 }, `the size of a${global}`);
   }
   assert.equal(SpriteSheetRegistry.getAnimationName(bigAtlasChunkName(2), 3), 'a515');
+});
+
+/** atlasJson(n) whose walker sheet holds a256 … a{last}: a piece character's pieces (its proxy sheet of its name). */
+function piecesAtlasJson(n, last) {
+  const json = atlasJson(n);
+  const walker = json.meta.proxySheets.walker;
+  for (let g = 256; g <= last; g++) {
+    walker.animations[`p${g}`] = { originalName: `p${g}`, prefixedName: `a${g}`, index: g - 256 };
+    walker.indexToName[g - 256] = `p${g}`;
+  }
+  return json;
+}
+
+// DX-ONEPATH step 5: an .lpc's pieces (about 1 700 one-frame animations) are drawn by global frame id, never by sheet and
+// state, so no chunk lists them: the animations past 255 that are not a piece fill the chunks in order, 256 each, and a
+// character takes one sheet id (its own proxy) instead of about 7.6.
+test('a piece character\'s pieces get no chunk sheet; the other animations fill the chunks in order', () => {
+  const json = piecesAtlasJson(1100, 899);
+  const pieces = pieceAnimationNames(json.meta.proxySheets, { walker: {} });
+  assert.equal(pieces.size, 644);
+  assert.ok(pieces.has('a256') && pieces.has('a899') && !pieces.has('a900'));
+  assert.equal(pieceAnimationNames(json.meta.proxySheets, {}).size, 0, 'no piece assets: no pieces');
+  assert.equal(pieceAnimationNames(json.meta.proxySheets, { other: {} }).size, 0, 'an asset without a sheet: none');
+  const proxies = {};
+  assert.equal(addBigAtlasChunks(json, proxies, pieces), 1, 'the 200 animations past the pieces: one chunk, not four');
+  const one = proxies[bigAtlasChunkName(1)];
+  assert.deepEqual(one.animations.a900, { originalName: 'a900', prefixedName: 'a900', index: 0 });
+  assert.equal(one.indexToName[199], 'a1099');
+  assert.equal(Object.keys(one.animations).length, 200);
+  assert.equal(proxies[bigAtlasChunkName(2)], undefined);
+});
+
+test('setSprite\'s key: a chunk past the pieces maps its index back to the global one; a piece has none', () => {
+  install(piecesAtlasJson(1100, 899), { walker: {} });
+  const chunk = SpriteSheetRegistry.getSpritesheetId(bigAtlasChunkName(1));
+  const atlas = SpriteSheetRegistry.getSpritesheetId('bigAtlas');
+  assert.ok(chunk > 0 && atlas > 0);
+  assert.equal(SpriteSheetRegistry.bigAtlasSpriteKey(10), (atlas << 8) | 10, 'bigAtlas\'s own first 256');
+  assert.equal(SpriteSheetRegistry.bigAtlasSpriteKey(1067), (chunk << 8) | 167, 'past the pieces');
+  assert.equal(SpriteSheetRegistry.bigAtlasSpriteKey(300), -1, 'a piece');
+  assert.equal(SpriteSheetRegistry.getSpritesheetId(bigAtlasChunkName(2)), 0, 'no second chunk');
+  const meta = Scene.prototype.buildTextureMetadata.call({});
+  assert.equal(meta.proxyToGlobalAnim[chunk][167], 1067);
+  assert.deepEqual(SpriteSheetRegistry.frameSizeOf(chunk, 167), { w: 1068, h: 2 });
+  // A new registration (a worker's) drops the map: the keys follow the sheets registered.
+  install(atlasJson(1100));
+  assert.equal(SpriteSheetRegistry.bigAtlasSpriteKey(300), (SpriteSheetRegistry.getSpritesheetId(bigAtlasChunkName(1)) << 8) | 44);
 });
