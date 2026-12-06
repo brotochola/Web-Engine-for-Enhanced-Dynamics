@@ -14,9 +14,10 @@
  * its persist path (persist_frame and persist_remember on alternating buffers, with dirty sprites, changed animations,
  * swapped rows and a frame past its animation's end on schedule), Y-sorted and not, the stash in the queue and not.
  * DX-GPUANIM phase 6: piece roots (collector type 6, Adobe and .lpc) on preRenderEmitPieceRoots.test.js's scene, frame
- * after frame, as one row for the GPU to expand (setEmitGpuPieces on) or a row a layer (off, a queue or capacity that
- * overflows included): roots that also draw a sprite, a root slot that turns into a sprite and back, roots out of the
- * queue for a frame, clips out of range, with no layers or of more than 255, GPU pieces switched on and off between frames.
+ * after frame, as one row for the GPU to expand (setEmitGpuPieces on) or none (off: held back; DX-ONEPATH, the CPU
+ * expansion is gone), small queues and capacities included: roots that also draw a sprite, a root slot that turns into a
+ * sprite and back, roots out of the queue for a frame, clips out of range, with no layers or of more than 255, GPU pieces
+ * switched on and off between frames.
  */
 import { relocateTree } from '../asanCases.mjs';
 
@@ -620,7 +621,8 @@ function persistCase(S, opts, frames) {
 // LpcAnimComponent in a keyed render-queue memory (every region relocated, the Adobe asset tables' too), assets registered
 // as there (a uniform Adobe one, a wide one with a frame of no layers, a clip of 300 layers that no u8 counts, and the
 // .lpc fixture), roots driven frame after frame: the emit writes a root as one row for the GPU to expand (setEmitGpuPieces
-// on) or a row a layer on the CPU (off), and keeps each root's last record, statics and frame in rootKeyed.
+// on) or holds it back, no row (off, or a queue that is not keyed), and keeps each root's last record, statics and frame
+// in rootKeyed.
 
 const PN = 40;
 const PNOW = 100000;
@@ -790,8 +792,9 @@ function writeRoot(P, S, root, k, now) {
 /**
  * Frames of the roster through emit_rows, each run twice (dualCall): the first frame marks every root; a root's play
  * (clip, clock start), statics, loop and a clip out of range change between frames; roots leave the queue for a frame and
- * come back; the entities of two roots draw a sprite too (the CPU path), one root's slot becomes a sprite and goes back,
- * and a sprite row and a root row of one entity meet in both orders. `o.gpu(f)` says whether GPU pieces are on in frame f.
+ * come back; the entities of two roots draw a sprite too (their roots have no row then), one root's slot becomes a sprite
+ * and goes back, and a sprite row and a root row of one entity meet in both orders. `o.gpu(f)` says whether GPU pieces are
+ * on in frame f; a frame with them off (or a queue that is not keyed) writes the sprites' rows alone.
  */
 function pieceCase(S, o) {
   return async (ctx) => {
@@ -810,7 +813,6 @@ function pieceCase(S, o) {
     const TURNS = [2, 9];
     let rows = 0;
     let instances = 0;
-    let overflowed = 0;
     let gpuFrames = 0;
     worker._clockNow = PNOW;
     roster.forEach((root, n) => writeRoot(P, S, root, n, PNOW));
@@ -870,6 +872,8 @@ function pieceCase(S, o) {
       });
       const gpu = !!o.gpu(f);
       if (gpu) gpuFrames++;
+      const held = !gpu || o.keyed === false;
+      const sprites = entries.slice(0, Math.min(count, capacity)).filter(([, type]) => type === 0).length;
       if (o.keyed !== false) {
         C.setEmitGpuPieces(b, gpu);
         C.setEmitKeyFrames(b, frame, since);
@@ -881,14 +885,14 @@ function pieceCase(S, o) {
       const d = dualCall(session, `frame ${f}`, () => K.asan.emitRows(...args), () => K.shipped.emitRows(...args));
       if (d.mismatch) return { calls: K.counter.n, rows, mismatch: d.mismatch };
       if (d.value === C.EMIT_DECLINED) return { calls: K.counter.n, rows, mismatch: `frame ${f}: the kernel declined the frame` };
+      if (held && (d.value > sprites || b.results[0] !== 0)) {
+        return { calls: K.counter.n, rows, mismatch: `frame ${f}: held roots wrote rows (${d.value} rows, ${sprites} sprites)` };
+      }
       rows += d.value;
       instances += b.results[0];
-      overflowed += b.results[4];
     }
     // The case must have run the path it is named for (a case that took another would pass for nothing).
     if (o.expect === 'gpu' && instances === 0) return { calls: K.counter.n, rows, mismatch: 'no frame wrote a root for the GPU' };
-    if (o.expect === 'cpu' && instances !== 0) return { calls: K.counter.n, rows, mismatch: `${instances} instances written with GPU pieces off` };
-    if (o.overflow && overflowed === 0) return { calls: K.counter.n, rows, mismatch: 'no frame overflowed the queue' };
     if (gpuFrames === 0 && o.expect === 'gpu') return { calls: K.counter.n, rows, mismatch: 'no frame had GPU pieces on' };
     return { calls: K.counter.n, rows, mismatch: null };
   };
@@ -899,16 +903,16 @@ function writeRootPlay(P, root, now) {
   (root.lpc ? P.Lpc : P.Adobe).animationStart[root.entity] = (now - root.back) & P.CLOCK_MASK;
 }
 
+// Quick runs take the even ones: on, off, a small queue, a queue that is not keyed.
 const PIECE_CASES = [
   ['GPU pieces on: a row a root, instances, marks across frames', { gpu: () => true, expect: 'gpu', seed: 0x9101 }],
-  ['GPU pieces off: a row a layer, on the CPU', { gpu: () => false, expect: 'cpu', seed: 0x9102 }],
   ['GPU pieces on and off in turn (the roots\' records kept across)', { gpu: (f) => f % 2 === 0, expect: 'gpu', seed: 0x9103 }],
+  ['GPU pieces off: the roots held back, no row', { gpu: () => false, expect: 'held', seed: 0x9102 }],
   ['GPU pieces on for a few frames in the middle', { gpu: (f) => f >= 4 && f < 9, expect: 'gpu', seed: 0x9104 }],
-  ['GPU pieces off, a queue that overflows (96 rows)', { gpu: () => false, expect: 'cpu', overflow: true, maxItems: 96, seed: 0x9105 }],
-  ['GPU pieces on, a queue of 48 rows that the 300-layer root overflows', { gpu: () => true, expect: 'gpu', overflow: true, maxItems: 48, seed: 0x9106 }],
-  ['GPU pieces off, a capacity of 150 in a queue of 1024', { gpu: () => false, expect: 'cpu', overflow: true, capacity: 150, seed: 0x9107 }],
+  ['GPU pieces on, a queue of 16 rows (the collector cut there)', { gpu: () => true, expect: 'gpu', maxItems: 16, seed: 0x9106 }],
+  ['GPU pieces off, a capacity of 12 in a queue of 1024', { gpu: () => false, expect: 'held', capacity: 12, seed: 0x9107 }],
+  ['GPU pieces asked for on a queue that is not keyed: held back', { gpu: () => true, keyed: false, expect: 'held', seed: 0x9109 }],
   ['GPU pieces on, a capacity of 12 in a queue of 1024', { gpu: () => true, expect: 'gpu', capacity: 12, seed: 0x9108 }],
-  ['GPU pieces asked for on a queue that is not keyed (the CPU expands)', { gpu: () => true, keyed: false, expect: 'cpu', seed: 0x9109 }],
 ];
 
 const EMIT_CASES = [
@@ -958,7 +962,7 @@ export default {
     if (!ctx.rev && typeof S.client.setEmitGpuPieces === 'function') {
       const roots = (ctx.quick ? PIECE_CASES.filter((_, i) => i % 2 === 0) : PIECE_CASES)
         .map(([label, o]) => ({ label, run: pieceCase(S, o) }));
-      groups.push({ label: 'DX-GPUANIM phase 6: piece roots as one row for the GPU or a row a layer (rootKeyed across frames)', cases: roots });
+      groups.push({ label: 'DX-GPUANIM phase 6: piece roots as one row for the GPU or held back (rootKeyed across frames)', cases: roots });
     }
     return groups;
   },

@@ -1,11 +1,10 @@
 // The JS emit pre-render ran before preRenderEmit.wasm took every queue (E-112, W4a-W4d, W27; close-out group B): the
-// row loop of emitSpriteQueue for every row type, the entities queue's persist path (W4c: the check, the poses-only pass,
-// the remember) and the Adobe expansion (_emitAdobePieces), as they were in src/workers/preRenderWorker.js, the frames
-// on DX-GPUANIM's clocks. The kernel's parity tests compare it with them: installEmitJs puts it on a pre-render worker,
+// row loop of emitSpriteQueue for every row type and the entities queue's persist path (W4c: the check, the poses-only
+// pass, the remember), as they were in src/workers/preRenderWorker.js, the frames on DX-GPUANIM's clocks. A piece root
+// (type 6) has no row here, as the kernel holds it back without a pieces column (DX-ONEPATH: the CPU expansion,
+// _emitAdobePieces, is gone; the GPU path's root row is the kernel's alone). The kernel's parity tests compare it with them: installEmitJs puts it on a pre-render worker,
 // which then emits through this JS while its _emitWasm is null and through its kernel (its own emitSpriteQueue)
 // otherwise.
-import { AdobeAnimComponent } from '../../src/components/adobeAnimComponent.js';
-import { LpcAnimComponent } from '../../src/components/lpcAnimComponent.js';
 import { BulletComponent } from '../../src/components/bulletComponent.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
@@ -13,8 +12,6 @@ import { ParticleComponent } from '../../src/components/particleComponent.js';
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Transform } from '../../src/components/transform.js';
-import { AdobeAnimRegistry } from '../../src/core/adobeAnimRegistry.js';
-import { CLIP_TIMING_WORDS, pieceClipFrame } from '../../src/core/animationClips.js';
 import { depthFootCode } from '../../src/render/pixelDepth.js';
 import { CAMERA_TYPES, SPRITE_TILE_MODE } from '../../src/util/configDefaults.js';
 import { clockFrame, clockUnits } from '../../src/util/animationClock.js';
@@ -267,18 +264,8 @@ function emitSpriteQueue(deltaTime, source) {
         const yKey = collectorY[i];
         const sk = writeSortKey ? this._orderKey(type, idx, yKey, ySort) : yKey;
 
-        if (type === 6) {
-            if (stashPx) {
-                stashPose[0] = stashPx[i];
-                stashPose[1] = stashPy[i];
-                stashPose[2] = stashRc[i];
-                stashPose[3] = stashRs[i];
-                writeCount = this._emitAdobePieces(ref, writeCount, idx, sk, stashPose);
-            } else {
-                writeCount = this._emitAdobePieces(ref, writeCount, idx, sk, null);
-            }
-            continue;
-        }
+        // A piece root: no row (the kernel's without a pieces column).
+        if (type === 6) continue;
 
         const out = writeCount++;
         if (writeSortKey) rqSortKey[out] = sk;
@@ -662,9 +649,8 @@ function _type0PersistHit(bufIdx, count, collectorType, collectorIndex) {
         const type = collectorType[i];
         const idx = collectorIndex[i];
         if (prevT[i] !== type || prevE[i] !== idx) return false;
-        // Adobe (type 6) expands to N queue rows. Persist writes at the
-        // collector index, which is not the emit write index once any
-        // expanded row is in the list — skip persist for that frame.
+        // A piece root (type 6): persist writes at the collector index, which is not the emit's write index once a
+        // root is held back (no row) — skip persist for that frame, as the kernel's walk does.
         if (type === 6) return false;
         if (type !== 0) continue;
         if (dirty && dirty[idx]) return false;
@@ -744,24 +730,6 @@ function _writeQueueShadow(out, entityIndex, ref) {
     const scOy = (ref && ref.scOy) || ShadowCaster.anchorOffsetY;
     if (offX) offX[out] = cast ? (scOx ? (scOx[i] || 0) : 0) : 0;
     if (offY) offY[out] = cast ? (scOy ? (scOy[i] || 0) : 0) : 0;
-}
-
-/**
- * DX-GPUANIM phase 6 (preRenderEmit.c piece_casters): an expanded root's rows [first, end) cast standing on its ground
- * (rootX, rootY): the first with the root's height, the rest with it negated (pre-render casts them, the character counts
- * once), each with its offset from the ground; all 0 when the root does not cast.
- */
-function writePieceCasters(ref, entityIndex, first, end, rootX, rootY) {
-    const i = entityIndex | 0;
-    const scActive = ref.scActive || ShadowCaster.active;
-    const scH = ref.scH || ShadowCaster.heightMultiplier;
-    const h = scActive && scActive[i] && scH ? Math.fround(scH[i] || 0) : 0;
-    const cast = h > 0 && end > first;
-    for (let r = first; r < end; r++) {
-        ref.shadowH[r] = cast ? (r === first ? h : -h) : 0;
-        if (ref.shadowOffX) ref.shadowOffX[r] = cast ? ref.x[r] - rootX : 0;
-        if (ref.shadowOffY) ref.shadowOffY[r] = cast ? ref.y[r] - rootY : 0;
-    }
 }
 
 function _writeType0PosesOnly(count, collectorType, collectorIndex, collectorY, stashPx, stashPy, stashRc, stashRs, deltaTime) {
@@ -859,169 +827,13 @@ function _advancePersistFrame(i, idx) {
     return 1;
 }
 
-/** DX-GPUANIM phase 5: the root's component, LpcAnimComponent for a .lpc character (preRenderEmit.c PieceCols). */
-function pieceComponentOf(entityIndex) {
-    return LpcAnimComponent.active && LpcAnimComponent.active[entityIndex] ? LpcAnimComponent : AdobeAnimComponent;
-}
-
-function _resolveAdobeFrameIndex(entityIndex) {
-    const r = this._adobeFrameResult;
-    const C = pieceComponentOf(entityIndex);
-    const assetId = C.assetId[entityIndex];
-    const clipId = C.clipId[entityIndex];
-    const frameCount = AdobeAnimRegistry.getClipFrameCount(assetId, clipId);
-    const frameRate = AdobeAnimRegistry.getClipFrameRate(assetId, clipId);
-
-    if (frameCount <= 0 || !(frameRate > 0)) {
-        r.asset = null; r.clipId = 0; r.frameIndex = 0;
-        return r;
-    }
-
-    const asset = AdobeAnimRegistry.getAsset(assetId);
-    if (!asset) {
-        r.asset = null; r.clipId = 0; r.frameIndex = 0;
-        return r;
-    }
-
-    // DX-GPUANIM phase 3: the frame its clock shows now (the kernel's adobe_frame, through clock_units and sprite_frame);
-    // phase 5: a .lpc clip's through its timing row and LUT.
-    const units = clockUnits(this._clockNow, C.animationStart[entityIndex], C.animationRate[entityIndex]);
-    const frameIndex = pieceClipFrame(asset, clipId, units, C.loop[entityIndex] !== 0);
-    if (frameIndex < 0) {
-        r.asset = null; r.clipId = 0; r.frameIndex = 0;
-        return r;
-    }
-
-    r.asset = asset; r.clipId = clipId; r.frameIndex = frameIndex;
-    return r;
-}
-
-function _emitAdobePieces(ref, writeIndex, entityIndex, sortKey = 0, stashedPose = null) {
-    const resolved = this._resolveAdobeFrameIndex(entityIndex);
-    const PC = pieceComponentOf(entityIndex);
-    const asset = resolved.asset;
-    if (!asset) return writeIndex;
-
-    const clipFrameStart = asset.clipFrameStart;
-    const framePieceCount = asset.framePieceCount;
-    const framePieceStart = asset.framePieceStart;
-    const pieceX = asset.pieceX;
-    const pieceY = asset.pieceY;
-    const pieceScaleX = asset.pieceScaleX;
-    const pieceScaleY = asset.pieceScaleY;
-    const pieceRotation = asset.pieceRotation;
-    const pieceRotCArr = asset.pieceRotC;
-    const pieceRotSArr = asset.pieceRotS;
-    const pieceAlpha = asset.pieceAlpha;
-    const pieceAnchorX = asset.pieceAnchorX;
-    const pieceAnchorY = asset.pieceAnchorY;
-    const textureIds = asset.pieceTextureId;
-    const clipId = resolved.clipId;
-    const clipBoundsMinX = asset.clipBoundsMinX;
-    const clipBoundsMinY = asset.clipBoundsMinY;
-    const clipBoundsMaxX = asset.clipBoundsMaxX;
-    const clipBoundsMaxY = asset.clipBoundsMaxY;
-    const assetBoundsMinX = asset.assetBoundsMinX;
-    const assetBoundsMinY = asset.assetBoundsMinY;
-    const assetBoundsMaxX = asset.assetBoundsMaxX;
-    const assetBoundsMaxY = asset.assetBoundsMaxY;
-
-    let rootX, rootY, poseC, poseS;
-    if (stashedPose) {
-        rootX = stashedPose[0];
-        rootY = stashedPose[1];
-        poseC = stashedPose[2];
-        poseS = stashedPose[3];
-    } else {
-        const pose = this._displayPoseOut;
-        this._displayPose(entityIndex, pose);
-        rootX = pose[0];
-        rootY = pose[1];
-        poseC = pose[2];
-        poseS = pose[3];
-    }
-    // body pose CS × AdobeAnimComponent CS (inline — hot piece loop)
-    const ac = PC.rotC[entityIndex];
-    const as = PC.rotS[entityIndex];
-    const rootC = poseC * ac - poseS * as;
-    const rootS = poseS * ac + poseC * as;
-    const rootScaleX = PC.scaleX[entityIndex];
-    const rootScaleY = PC.scaleY[entityIndex];
-    const rootAnchorX = PC.anchorX[entityIndex];
-    const rootAnchorY = PC.anchorY[entityIndex];
-    const rootAlpha = PC.alpha[entityIndex];
-    const rootTint = PC.tint[entityIndex];
-
-    const frameIndex = resolved.frameIndex;
-    const absoluteFrame = (clipFrameStart?.[clipId] ?? 0) + frameIndex;
-    const pieceCount = framePieceCount?.[absoluteFrame] ?? 0;
-    const start = framePieceStart?.[absoluteFrame] ?? 0;
-    const end = start + pieceCount;
-    const maxItems = ref.textureId.length;
-    const minX = clipBoundsMinX?.[clipId] ?? assetBoundsMinX ?? 0;
-    const minY = clipBoundsMinY?.[clipId] ?? assetBoundsMinY ?? 0;
-    const maxX = clipBoundsMaxX?.[clipId] ?? assetBoundsMaxX ?? 0;
-    const maxY = clipBoundsMaxY?.[clipId] ?? assetBoundsMaxY ?? 0;
-    // DX-GPUANIM phase 5: a clip with a timing row has its pieces placed from its ground (the entity's position).
-    const grounded = asset.clipTiming != null && (clipId + 1) * CLIP_TIMING_WORDS <= asset.clipTiming.length;
-    const pivotX = grounded ? 0 : minX + (maxX - minX) * rootAnchorX;
-    const pivotY = grounded ? 0 : minY + (maxY - minY) * rootAnchorY;
-
-    // Mirror sign: -1 when exactly one of the parent scales is negative
-    // (a reflection). Required because S(-1,1)*R(θ) = R(-θ)*S(-1,1), so a
-    // piece's local rotation must be negated under a single-axis flip,
-    // otherwise rotated pieces (e.g. tilted hands in a "running" clip)
-    // appear mirrored to the wrong side after a horizontal flip.
-    const mirrorSign = ((rootScaleX < 0) !== (rootScaleY < 0)) ? -1 : 1;
-
-    const firstRow = writeIndex;
-    let p = start;
-    for (; p < end && writeIndex < maxItems; p++) {
-        const localX = (pieceX[p] - pivotX) * rootScaleX;
-        const localY = (pieceY[p] - pivotY) * rootScaleY;
-
-        ref.x[writeIndex] = rootX + rootC * localX - rootS * localY;
-        ref.y[writeIndex] = rootY + rootS * localX + rootC * localY;
-        ref.scaleX[writeIndex] = pieceScaleX[p] * rootScaleX;
-        ref.scaleY[writeIndex] = pieceScaleY[p] * rootScaleY;
-        // Prebaked piece CS; mirrorSign flips sin under single-axis reflection
-        const pc = pieceRotCArr ? pieceRotCArr[p] : Math.cos(pieceRotation[p]);
-        const ps = (pieceRotSArr ? pieceRotSArr[p] : Math.sin(pieceRotation[p])) * mirrorSign;
-        ref.rotC[writeIndex] = rootC * pc - rootS * ps;
-        ref.rotS[writeIndex] = rootS * pc + rootC * ps;
-        ref.alpha[writeIndex] = pieceAlpha[p] * rootAlpha;
-        ref.tint[writeIndex] = rootTint;
-        ref.textureId[writeIndex] = textureIds[p];
-        ref.anchorX[writeIndex] = pieceAnchorX[p];
-        ref.anchorY[writeIndex] = pieceAnchorY[p];
-        this._setQueueType(ref, writeIndex, 6, entityIndex);
-        if (ref.tilesDirty) {
-            if (ref.repeatX) ref.repeatX[writeIndex] = 0;
-            if (ref.repeatY) ref.repeatY[writeIndex] = 0;
-            clearTileFields(ref, writeIndex);
-        }
-        if (ref.sortKey) ref.sortKey[writeIndex] = sortKey;
-        writeIndex++;
-    }
-
-    if (ref.shadowH) writePieceCasters(ref, entityIndex, firstRow, writeIndex, rootX, rootY);
-
-    if (p < end && !this._adobeRenderQueueOverflowWarned) {
-        this._adobeRenderQueueOverflowWarned = true;
-        console.warn('[PRE_RENDER] Adobe Animate piece expansion exceeded render queue capacity. Increase renderer.maxVisibleRenderables.');
-    }
-
-    return writeIndex;
-}
-
-const JS_METHODS = { _setQueueType, _type0PersistHit, _repairPersistFrame, _rememberType0Set, _writeQueueShadow, _writeType0PosesOnly, _advancePersistFrame, _resolveAdobeFrameIndex, _emitAdobePieces };
+const JS_METHODS = { _setQueueType, _type0PersistHit, _repairPersistFrame, _rememberType0Set, _writeQueueShadow, _writeType0PosesOnly, _advancePersistFrame };
 
 /** Put the JS emit on a pre-render worker: it emits through it while its _emitWasm is null, through its kernel otherwise. */
 export function installEmitJs(worker) {
     const kernelEmit = Object.getPrototypeOf(worker).emitSpriteQueue;
     Object.assign(worker, JS_METHODS);
     // The objects the JS reused frame after frame (pre-render's constructor made them).
-    worker._adobeFrameResult = { asset: null, clipId: 0, frameIndex: 0 };
     worker._emitRef = {
         x: null, y: null, scaleX: null, scaleY: null,
         rotC: null, rotS: null, alpha: null, tint: null, textureId: null,
