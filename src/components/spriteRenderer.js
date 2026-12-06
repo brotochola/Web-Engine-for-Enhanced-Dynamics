@@ -107,7 +107,6 @@ export class SpriteRenderer extends Component {
     // DX-ONEPATH decision 2 (the owner's of 2026-12-06): u16, 65 535 sheets and 65 535 animations a sheet.
     spritesheetId: Uint16Array, // Which spritesheet (civil1, bunny, …; a proxy of bigAtlas): 1 to 65 535, 0 none
     animationState: Uint16Array, // The sheet's animation by index: 0 to 65 534 (SPRITE_STATE_NONE: none)
-    animationFrame: Uint16Array, // Current frame within the animation
     animationSpeed: Float32Array, // Frames per 1/60 s (0.2 = 12 fps, 1 = 60 fps); spawn sets DEFAULT_ANIMATION_SPEED
     loop: Uint8Array, // 0 = no loop, 1 = loop
     // DX-GPUANIM: the animation's clock anchor (src/util/animationClock.js), which the setters keep and pre-render's emit

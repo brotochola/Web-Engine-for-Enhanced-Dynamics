@@ -5,7 +5,8 @@
 // several times: looping, played once past its end, frozen (speed 0), after a speed change, a DirectionalSprite through a
 // turn, a texture, a still of a longer animation (N-490: setSprite(sheet, animation, k), frozen on k whatever its speed
 // until setSpritesheet or setAnimation plays it again). isAnimation(name) says what getAnimationName() === name says, on
-// every kind of sprite, with the registry as the page installs it and as a logic worker does. tests/node/animationFrameEmit.test.js checks the frame
+// every kind of sprite, with the registry as the page installs it and as a logic worker does. The debug inspector names
+// that frame (its "Frame <name>" section, which read the dead animationFrame column before). tests/node/animationFrameEmit.test.js checks the frame
 // against pre-render's emit and the GPU record.
 import { test, before, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -139,6 +140,7 @@ function spawn(C) {
   const i = nextRow++;
   assert.ok(i < N, 'rows enough');
   Transform.entityType[i] = typeOf.get(C);
+  SpriteRenderer.active[i] = C === Prop || C === Walker ? 1 : 0;
   SpriteRenderer.spritesheetId[i] = 0;
   SpriteRenderer.animationState[i] = SPRITE_STATE_NONE;
   SpriteRenderer.isAnimated[i] = 0;
@@ -405,4 +407,57 @@ test('isAnimation(name) says what getAnimationName() === name says, for every ki
   walker.directionalSprite.facing = Math.PI;
   installOnLogicWorker();
   check('logic worker');
+});
+
+test("the debug inspector names the frame on screen (getAnimationFrame's): an animation as it plays, a still, a texture", async () => {
+  const { ToolManager } = await import('../../src/core/debug/tools/toolManager.js');
+  /** A DOM element as far as the inspector's section builds one. */
+  class El {
+    constructor(tag) {
+      this.tag = tag;
+      this.children = [];
+      this.className = '';
+      this.textContent = '';
+    }
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    }
+  }
+  const savedDocument = globalThis.document;
+  globalThis.document = { createElement: (tag) => new El(tag) };
+  const json = atlasJson();
+  try {
+    /** The frame the inspector's "Frame <name>" section names for entity e, or null without one. */
+    const inspected = (e) => {
+      const container = new El('div');
+      const tools = Object.create(ToolManager.prototype);
+      tools.debugUI = { scene: { bigAtlasJson: json } };
+      tools._inspectorComponentsContainer = container;
+      tools._addFrameMapsSection(e.index);
+      if (container.children.length === 0) return null;
+      return container.children[0].children[0].textContent.replace(/^Frame /, '');
+    };
+    clockAt(2000);
+    const walking = spawn(Prop);
+    walking.setSpritesheet('civil1');
+    walking.setAnimation('walk_down');
+    const still = spawn(Prop);
+    still.setSprite('civil1', 'hurt', -1);
+    const rock = spawn(Prop);
+    rock.setSprite('rock1');
+    const seen = new Set();
+    for (const dt of TIMES) {
+      clockAt(2000 + dt);
+      const frame = frameOf(walking);
+      assert.equal(inspected(walking), `civil1_walk_down_${frame}`, `${dt} ms in: the walk's frame`);
+      seen.add(frame);
+      assert.equal(inspected(still), 'civil1_hurt_3', `${dt} ms in: the still's frame`);
+      assert.equal(inspected(rock), 'rock1', `${dt} ms in: a texture is its own frame`);
+    }
+    assert.ok(seen.size >= 4, `the inspector followed the walk (${[...seen]})`);
+    assert.equal(inspected(spawn(Prop)), null, 'no sprite, no frame');
+  } finally {
+    globalThis.document = savedDocument;
+  }
 });

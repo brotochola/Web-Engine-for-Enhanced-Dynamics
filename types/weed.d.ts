@@ -4406,7 +4406,6 @@ export declare class SpriteRenderer extends Component {
     isAnimated: typeof Uint8Array;
     spritesheetId: typeof Uint16Array;
     animationState: typeof Uint16Array;
-    animationFrame: typeof Uint16Array;
     animationSpeed: typeof Float32Array;
     loop: typeof Uint8Array;
     animationStart: typeof Uint32Array;
@@ -4446,7 +4445,6 @@ export declare class SpriteRenderer extends Component {
   static isAnimated: Uint8Array;
   static spritesheetId: Uint16Array;
   static animationState: Uint16Array;
-  static animationFrame: Uint16Array;
   static animationSpeed: Float32Array;
   static loop: Uint8Array;
   /**

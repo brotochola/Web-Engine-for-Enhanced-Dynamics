@@ -27,8 +27,8 @@ import { BigAtlasInspector } from '../../bigAtlasInspector.js';
 import { frameMapsImage } from '../../atlasMapsView.js';
 
 /**
- * DBG-6: the atlas frame sprite `i` draws now: a texture is its own frame; a sheet's is its animation's current frame.
- * Null when the registry does not know it.
+ * DBG-6: the atlas frame sprite `i` draws now: a texture is its own frame; a sheet's is its animation's frame on screen
+ * (getAnimationFrame: the clock's, as the renderer picks it). Null when the registry does not know it.
  */
 function spriteFrameName(i, json) {
   const sheet = SpriteSheetRegistry.getSpritesheetName(SpriteRenderer.spritesheetId[i]);
@@ -36,7 +36,9 @@ function spriteFrameName(i, json) {
   if (json.frames[sheet]) return sheet;
   const anim = SpriteSheetRegistry.getAnimationName(sheet, SpriteRenderer.animationState[i]);
   if (anim === undefined) return null;
-  return SpriteSheetRegistry.getFrameName(sheet, anim, SpriteRenderer.animationFrame[i]);
+  const frame = SpriteRenderer.getAnimationFrame(i);
+  if (frame < 0) return null;
+  return SpriteSheetRegistry.getFrameName(sheet, anim, frame);
 }
 
 const PICK_CAP = 64;
