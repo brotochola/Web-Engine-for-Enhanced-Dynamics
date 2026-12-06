@@ -655,3 +655,29 @@ pictures (captures against main on both backends) and the C kernels bit-identica
    with the load numbers (kinds, frames, atlas, VRAM, load time).
 
 **Next:** frame ids past 16 bits (above), then DX-ATLASDEDUP, then the atlas pages as a texture array.
+
+## The owner's decisions of 2026-12-06 (queued after the frame ids)
+
+1. **The keyed sun pool has no cap** (owner: no 65 536 limit). `KEYED_SUN_POOL_WORDS` (65 536 words today) goes: the pool
+   is sized from the scene's direction tables at load, or grows when a table does not fit if sizing at load slows the
+   start (measure Predator's load first), with u32 offsets. A table's direction column goes u8 -> u16 (65 535
+   directions); a fixed card whose front is none of its directions is a load error (bad data, not a limit). Then
+   KEYED_SUN_DEFER goes and `sunFrameFor` / `lampFrameFor` leave src (test oracles only). This replaces 4b's **Held**
+   line.
+2. **More than 255 sheets, and a loose piece as a sprite** (owner: "255 spritesheets es muy poco"; an 8-bit limit is fine
+   only for the count of bigAtlas pages; an `.lpc`'s head must be usable as a sprite). Chosen: SpriteRenderer's
+   `spritesheetId` and `animationState` both go u8 -> u16 (65 535 sheets, 65 535 animations a sheet), same names. Then
+   bigAtlas's chunk sheets (`bigAtlas@k`, ED-74) go, since one sheet holds all its animations, and a piece is set with
+   the existing `setSprite(sheet, animation)` (61b329e9's error on a piece past the first 256 goes with them).
+   Pre-render's (sheet, state) -> global animation table (preRenderEmit.c `global_anim`, `PROXY_STATES` = 256 wide)
+   becomes a per-sheet lookup: measure the emit kernel and Predator. Considered, not taken: one u32 global animation id
+   in place of both columns (a read less in the emit, a read more wherever the sheet is needed, a much bigger change);
+   widening `animationState` alone (keeps 255 sheets).
+   With it, methods so a game never reads the id columns (owner: no SAB access for this): `hasSprite(i)`,
+   `getSpritesheetName(i)` and `getAnimationName(i)` on SpriteRenderer and on the entity (names as proposed on
+   2026-12-06; the owner may rename them). Predator, carScene and littleCity move to them; the id columns leave the guide.
+3. **Particles, decorations, bullets and meshes keep their u16 animation columns** (owner: "dejá las partículas y
+   decoraciones así"): a piece cannot be their texture.
+
+**Order after the frame ids:** a Predator sitting (this branch against main, both GPUs), then 1, then 2, then
+DX-ATLASDEDUP, then the atlas pages as a texture array.
