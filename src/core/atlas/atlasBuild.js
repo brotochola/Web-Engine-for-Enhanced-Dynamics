@@ -124,6 +124,28 @@ export function packAtlasImages(images, maxWidth, maxHeight, padding) {
   }
 }
 
+/**
+ * N-488: an atlas's sides are multiples of this (2^6, past its frames' bounding box, transparent), so the GPU's mip
+ * levels 1-6 halve it exactly: each texel of a level is the mean of the four under it in the level above, at the same
+ * place, wherever a frame sits. With a side that is not (an odd height, say), generateMipmap's floor(size / 2) levels,
+ * read through coordinates normalised by the atlas's size, drift against the frames by up to a texel of the level above
+ * (most at the far side of the atlas), and a sprite drawn smaller than its frame changed when the atlas only grew a row
+ * (light3dCompare ?still=1 at 630 619 px).
+ */
+export const ATLAS_MIP_ALIGN = 64;
+
+/**
+ * N-488: an atlas side of `used` texels (its frames' bounding box) rounded up to ATLAS_MIP_ALIGN, within `max` (a
+ * maximum that is not a multiple of it gives the maximum itself).
+ * @param {number} used
+ * @param {number} max
+ * @returns {number}
+ */
+export function mipAlignedSide(used, max) {
+  const aligned = Math.ceil(Math.max(1, used) / ATLAS_MIP_ALIGN) * ATLAS_MIP_ALIGN;
+  return aligned <= max ? aligned : Math.max(used, max);
+}
+
 /** Every image into a binW × binH bin, in order: the rectangles and their bounding box, or the first that did not fit. */
 function placeAtlasImages(images, binW, binH, padding) {
   const packer = new MaxRectsPacker(binW, binH, padding);
@@ -576,8 +598,9 @@ export async function buildBigAtlas(
 
   // Pack all images (packAtlasImages: a second, content-sized bin when the first packs them loosely).
   const placement = packAtlasImages(packing, maxWidth, maxHeight, padding);
-  const actualWidth = placement.width;
-  const actualHeight = placement.height;
+  // N-488: its sides at multiples of ATLAS_MIP_ALIGN, so its mip levels do not depend on its size.
+  const actualWidth = mipAlignedSide(placement.width, maxWidth);
+  const actualHeight = mipAlignedSide(placement.height, maxHeight);
   let totalTrimmed = 0;
   let totalPixelsSaved = 0;
   for (let k = 0; k < packing.length; k++) packing[k].rect = placement.rects[k];
