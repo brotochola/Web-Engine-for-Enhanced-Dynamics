@@ -23,12 +23,12 @@ import {
   computeGpuQueueBufferSize, GPU_FLAG_SORTED, GPU_HDR_FLAGS, GPU_HDR_GLOW, GPU_HDR_SPRITE, GPU_SPRITE_FLOATS,
   gpuQueueCaps, makePackContext,
 } from '../../src/render/gpuQueueLayout.js';
-import { packInstancedRowsWasm } from '../../src/render/gpuPackClient.js';
 import { spriteYSortKey } from '../../src/util/sortIndexByKey.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { createRenderQueueMemory } from '../../src/util/renderQueueMemory.js';
 import { createSceneSharedBuffers } from '../../src/util/sceneSharedBuffers.js';
 import { coreComponentData, emitSpec, emitSpriteBuffers, initWorker, loadWorker, quietly } from '../bench/workerHarness.mjs';
+import { packInstancedRows } from '../reference/gpuPackJs.mjs';
 import { createPainterState, orderPainterSlots, radixSortIndicesBySortKey } from '../reference/painterJs.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
@@ -156,7 +156,7 @@ function sameFrames(want, got, frames, label) {
 /**
  * DX-ONEPATH step 3: pre-render packs its sprites as keyed frames (queue rows, in draw order). These tests look at
  * the painter's order and the pack spec's glow split, so the sprites and the glows (with keyed frames their queue rows
- * too) go through a writer of 15-float rows instead (the kernel pre-render packs the layers with), x and y first.
+ * too) go through a writer of 15-float rows instead (the JS pack, tests/reference/gpuPackJs.mjs), x and y first.
  */
 function rowsWriter(pre, glow = false) {
   return (opts) => {
@@ -166,8 +166,8 @@ function rowsWriter(pre, glow = false) {
     const ctx = makePackContext(q, opts, cap, pre._gpuPackCtx);
     if (!ctx) return 0;
     return glow
-      ? packInstancedRowsWasm(pre._gpuPackWasm, q, ctx, dst.glow, GPU_SPRITE_FLOATS, cap, false)
-      : packInstancedRowsWasm(pre._gpuPackWasm, q, ctx, dst.sprites, GPU_SPRITE_FLOATS, cap, false);
+      ? packInstancedRows(q, ctx, dst.glow, dst.glowU32, GPU_SPRITE_FLOATS, cap, false)
+      : packInstancedRows(q, ctx, dst.sprites, dst.spritesU32, GPU_SPRITE_FLOATS, cap, false);
   };
 }
 

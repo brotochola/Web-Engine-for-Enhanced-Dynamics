@@ -834,7 +834,7 @@ export function applyLampFramesWasm(b, rows, stampN, lightIdx, lights, lightCoun
     if (!region || !b.lampFrames) return false;
     prepareLampFrames(tables, proxy, starts, counts);
     syncKeyedSunTables(region, tables);
-    const done = lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, invG, cols, true);
+    const done = lampFramesWasm(b, rows, stampN, lightIdx, lights, lightCount, invG, cols);
     if (done < 0) return false;
     const listed = cols.listed;
     if (listed > 0) {

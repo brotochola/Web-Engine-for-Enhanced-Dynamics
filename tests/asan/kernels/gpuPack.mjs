@@ -1,24 +1,22 @@
 /**
- * The instanced-row pack (wasm/gpuPack.c) under ASan, every export through the product's own client (gpuPackClient.js,
+ * The GPU rows' pack (wasm/gpuPack.c) under ASan, every export through the product's own client (gpuPackClient.js,
  * the revision's when the harness runs a branch). Each case builds its queue with every column in its own malloc'd
  * block of exactly the queue's rows (the tests' setups, which lay them out back to back in one memory), binds the client
- * on the ASan module's memory with its tables, index scratch, inverse and results malloc'd at the product's sizes, and
+ * on the ASan module's memory with its tables, index scratch and results malloc'd at the product's sizes, and
  * gives each call outputs of exactly the rows it may write (min(count, capacity): the rows, slots, updates, texture
- * updates, G-buffer words, keyed caster rows). Each call runs on the ASan build, then on the shipped kernel,
- * the scratch (the scatter's inverse) filled with a byte of its own each time: the same return, counts and outputs.
+ * updates, G-buffer words, keyed caster rows). Each call runs on the ASan build, then on the shipped kernel: the same
+ * return, counts and outputs.
  * Groups: gpuPackKeyed.test.js's keyed pack (painter order, capacity under count, no list, no type column, indices
  * copied, a short list; texture updates on and off; by queue row, the one form since E-201), gpuPackKeyedGbuf's
  * G-buffer words (every column variant, bands, ids past the wrap), pack_casters_keyed and the keyed caster scan
- * (gpuPackKeyed's cases, plus outputs exactly as long as the casters, caps of 0 and 1), the other forms (gpuPackWasm,
- * Scatter's cases: the gather and the scatter, the slow path), edge cases (one-row queues, keys at keyBase, every key missing, keyBase 0, entity ids at the
+ * (gpuPackKeyed's cases, plus outputs exactly as long as the casters, caps of 0 and 1), edge cases (one-row queues, keys
+ * at keyBase, every key missing, keyBase 0, entity ids at the
  * G-buffer columns' ends), and on a revision whose scan writes the sun frames (E-372), the scan with them: tables of
  * every shape synced by the revision's own syncKeyedSunTables, in the product's one region and each sub-table and frame
  * table in a block of its own, entities and directions past every table's ends, lists that overflow their capacity.
  * E-331: the scan that also writes the stamp's x,
- * y and bounds (x and y of exactly the rows written; odd x and y; with the sun frames too). E-394: the full caster
- * rows' pack with their sun frames (_packGpuSun's list copied in or in the memory, the gather and the scatter, a row
- * twice, capacities under count; hand-made tables and the revision's own sunFrameTables). E-393: lamp_frames on keyed
- * and full stamp rows (tables made by the revision's sunFrameTables with the lamps' border geometry; the lamps' block,
+ * y and bounds (x and y of exactly the rows written; odd x and y; with the sun frames too). E-393: lamp_frames on keyed
+ * stamp rows (tables made by the revision's sunFrameTables with the lamps' border geometry; the lamps' block,
  * quarter turns, light table, list, frame tables and geometries each in a block of exactly its size; lists that run out,
  * light counts past or under the lights, lights missing or at NaN, light indices past the table, entity floats that are
  * no int32, rays along the borders). Every case of these checks that the ASan build ran its export (ranExports).
@@ -30,14 +28,12 @@
  * and the sheets' columns each in a block of exactly its entities (DirectionalSprite's fewer), the records' region at its
  * product size, the update list a block of exactly the room the case gives it (0 to every caster), keys past the records
  * (under keyBase), directions past every table and sheets with none, the sheet table synced or not, `since` 0 and later.
+ * DX-ONEPATH 4b took out the full rows' packs (the gather, the scatter, the slow path, E-394's framed forms) and
+ * lamp_frames' full rows, and their groups with them.
  */
 import { bytesOf, firstDifference, rng, snapshot } from '../asanCases.mjs';
 
 const FNS = {
-  sprites: 'pack_sprites',
-  casters: 'pack_casters',
-  spritesScatter: 'pack_sprites_scatter',
-  castersScatter: 'pack_casters_scatter',
   spritesKeyedRows: 'pack_sprites_keyed_rows',
   // E-387: the keyed pack's form with the G-buffer words, an export of its own (gbufGroup's and edgeGroup's calls).
   spritesKeyedRowsGbuf: 'pack_sprites_keyed_rows_gbuf',
@@ -48,11 +44,6 @@ const FNS = {
   opaqueKeyedSlots: 'opaque_keyed_slots',
   castersKeyed: 'pack_casters_keyed',
   castersKeyedScan: 'pack_casters_keyed_scan',
-  spritesGeneral: 'pack_sprites_general',
-  castersGeneral: 'pack_casters_general',
-  // E-394: the full caster rows with their sun frames and entities.
-  castersFramed: 'pack_casters_framed',
-  castersScatterFramed: 'pack_casters_scatter_framed',
   // E-331: the keyed caster scan that also writes the stamp's x, y and bounds.
   castersKeyedScanXy: 'pack_casters_keyed_scan_xy',
   // E-393: the lamps' frames of the stamp rows.
@@ -137,11 +128,10 @@ function shuffledRows(session, r, n, name = 'indices') {
 }
 
 /**
- * The client bound on the ASan module's memory: its column tables, index scratch (indexCap u32), results (144 bytes,
- * the packResults region) and, with `inverse`, the scatter's inverse (a u32 a queue row) each malloc'd; and the
- * revision's sun frames' region when keyedSunByte is asked for. The shipped kernel's exports, and the ASan build's.
+ * The client bound on the ASan module's memory: its column tables, index scratch (indexCap u32) and results (144 bytes,
+ * the packResults region) each malloc'd; and the revision's sun frames' region when keyedSunByte is asked for. The shipped kernel's exports, and the ASan build's.
  */
-async function bindPack(session, S, { rows, indexCap = rows, inverse = false, keyedSun = false, ways = 0 }) {
+async function bindPack(session, S, { rows, indexCap = rows, keyedSun = false, ways = 0 }) {
   const cols = S.client.GPU_PACK_COLUMNS.length;
   const layout = {
     tableByte: session.malloc(4 * cols * 4, 'packTables'),
@@ -149,7 +139,6 @@ async function bindPack(session, S, { rows, indexCap = rows, inverse = false, ke
     indexByte: session.malloc(indexCap * 4, 'packIndices'),
     indexCap,
     particlesByte: session.malloc(144, 'packResults'),
-    inverseByte: inverse ? session.malloc(rows * 4, 'packInverse') : 0,
   };
   if (keyedSun) layout.keyedSunByte = session.malloc(S.client.keyedSunRegionBytes(), 'keyedSun');
   // DX-ONEPATH item 4: the casters' records' region for `ways` entities.
@@ -174,7 +163,7 @@ async function bindPack(session, S, { rows, indexCap = rows, inverse = false, ke
       return fn(...args);
     };
   }
-  return { b, shipped, asan, counter, inverse: inverse ? new Uint8Array(session.buffer, layout.inverseByte, rows * 4) : null };
+  return { b, shipped, asan, counter };
 }
 
 /**
@@ -184,18 +173,17 @@ async function bindPack(session, S, { rows, indexCap = rows, inverse = false, ke
  */
 function dual(session, P, outs, call) {
   const res = new Uint8Array(session.buffer, P.b.particlesByte, 16);
-  const once = (fns, fill) => {
+  const once = (fns) => {
     for (const [, v] of outs) bytesOf(v).fill(0xa5);
     res.fill(0xa5);
-    if (P.inverse) P.inverse.fill(fill);
     Object.assign(P.b, fns);
     const state = JSON.stringify(call());
     return { state, outs: outs.map(([, v]) => snapshot(v)), res: snapshot(res) };
   };
   const before = P.counter.n;
-  const got = once(P.asan, 0xa5);
+  const got = once(P.asan);
   if (P.counter.n === before) return `the client called no kernel (it returned ${got.state})`;
-  const want = once(P.shipped, 0x5a);
+  const want = once(P.shipped);
   if (got.state !== want.state) return `returned ${got.state}; the shipped kernel ${want.state}`;
   for (let i = 0; i < outs.length; i++) {
     const at = firstDifference(got.outs[i], want.outs[i]);
@@ -534,67 +522,6 @@ function castersGroup(S) {
   return { label: 'pack_casters_keyed and the keyed caster scan', cases };
 }
 
-// --- the other forms: gpuPackWasm, gpuPackScatter -------------------------------------------
-
-function formsCase(S, seed, label, make) {
-  return async (ctx) => {
-    const { session } = ctx;
-    const N = 5000;
-    const r = rng(seed);
-    const q = queueColumns(session, S, N);
-    fillQueue(q, r, { entities: 12000, keyBase: 12000, decorations: 0 });
-    const order = shuffledRows(session, r, N);
-    const P = await bindPack(session, S, { rows: N, inverse: true });
-    return make({ session, P, q, order, N, r, G: S.gql, C: S.client });
-  };
-}
-
-function formsGroup(S, quick) {
-  const cases = [];
-  const W = S.gql.GPU_SPACE_WORLD;
-  const SCREEN = S.gql.GPU_SPACE_SCREEN;
-  const cam = { zoom: 0.73, cameraX: -812.5, cameraY: 333.25, resolution: 1.5, canvasW: 1280, canvasH: 720 };
-  let seed = 1;
-  const add = (label, make) => cases.push({ label, run: formsCase(S, seed++, label, make) });
-  // packInstancedRowsWasm: the gather, the scatter (a list over most of the queue), the slow path.
-  const instanced = [
-    ['indices in memory', (s) => ({ opts: { space: W, zoom: 0.5, indices: s.order, indexCount: s.N, type: s.q.type }, cap: s.N })],
-    ['indices copied', (s) => ({ opts: { space: W, indices: Uint32Array.from(s.order), indexCount: s.N, type: s.q.type }, cap: s.N })],
-    ['dense', (s) => ({ opts: { space: W, type: s.q.type }, cap: s.N })],
-    ['no type column', (s) => ({ opts: { space: W, indices: s.order, indexCount: s.N }, cap: s.N })],
-    ['capacity under count', (s) => ({ opts: { space: W, indices: s.order, indexCount: s.N, type: s.q.type }, cap: 1234 })],
-    ['a list with a repeated row (the scatter declines, the gather packs)', (s) => {
-      s.order[17] = s.order[18];
-      return { opts: { space: W, indices: s.order, indexCount: s.N, type: s.q.type }, cap: s.N };
-    }],
-    ['a short list, a depth denominator', (s) => ({ opts: { space: W, indices: s.order, indexCount: 777, type: s.q.type, depthDenom: 5000 }, cap: s.N })],
-    ['screen', () => ({ opts: { ...cam, space: SCREEN }, cap: 1500 })],
-    ['screen, turned, listed', (s) => ({ opts: { ...cam, space: SCREEN, cameraRot: 0.61, indices: s.order, indexCount: s.N, type: s.q.type }, cap: s.N })],
-    ['world, snapped', () => ({ opts: { ...cam, space: W, pixelSnap: true, snapCameraX: 17.3, snapCameraY: -9.75, snapZoom: 2.5 }, cap: 1500 })],
-    ['screen, turned, snapped', () => ({ opts: { ...cam, space: SCREEN, cameraRot: -1.2, pixelSnap: true }, cap: 1500 })],
-    ['include a type', (s) => ({ opts: { space: W, type: s.q.type, includeType: 3 }, cap: 1500 })],
-    ['exclude two types', (s) => ({ opts: { space: W, type: s.q.type, excludeType0: 1, excludeType1: 5 }, cap: 1500 })],
-    ['include, screen, snapped', (s) => ({ opts: { ...cam, space: SCREEN, type: s.q.type, includeType: 1, pixelSnap: true }, cap: 1500 })],
-  ];
-  for (const shadowCast of [false, true]) {
-    for (const [label, v] of instanced) {
-      if (quick && label.startsWith('screen')) continue;
-      add(`${shadowCast ? 'casters' : 'sprites'}: ${label}`, (s) => {
-        const { opts, cap } = v(s);
-        const fp = shadowCast ? s.G.GPU_CASTER_FLOATS : s.G.GPU_SPRITE_FLOATS;
-        const n = nOf(opts, s.N, cap);
-        const dst = s.session.alloc(Float32Array, n * fp, 'rows');
-        const mismatch = dual(s.session, s.P, [['rows', dst]], () => {
-          const c = s.G.makePackContext(s.q, opts, cap, {});
-          return [s.C.packInstancedRowsWasm(s.P.b, s.q, c, dst, fp, cap, shadowCast), c.particleCount];
-        });
-        return { calls: s.P.counter.n, rows: n, mismatch };
-      });
-    }
-  }
-  return { label: 'the other forms: gather, scatter, slow path', cases };
-}
-
 // --- edge cases ------------------------------------------------------------------------------------------------------
 
 function edgeGroup(S) {
@@ -920,8 +847,6 @@ const TABLE_KINDS = [
   { count: 4 }, { count: 32 }, { count: 8 }, { count: 16 }, { count: 12 }, { count: 6 }, { count: 3 }, { count: 1 },
   { count: 5, uneven: true }, { count: 8, oddStep: true }, { count: 4 },
 ];
-/** The sun's turns of castFramesParity's scenes. */
-const SUN_TURNS = [0, Math.PI / 2, -2.2, 0.31, 3.9, -7.5, 13.1];
 
 /** A direction table as the scene sends it (spriteDirections.js buildDirectionTable's fields). */
 function tableSource(r, kind) {
@@ -981,127 +906,6 @@ function sceneTables(S, r) {
     proxy[id] = map;
   }
   return { tables: S.worker.sunFrameTables(sources), ids, proxy, starts, counts };
-}
-
-/** sceneTables at a sun's turn: pre-render's _prepareSunFrames (prepareSunFrames: the slots, frameAt, frameOf). */
-function sunSceneTables(S, r, turn) {
-  const T = sceneTables(S, r);
-  S.worker.prepareSunFrames(T.tables, T.proxy, T.starts, T.counts, new Int16Array(256), new Float64Array(256).fill(NaN), turn);
-  return T;
-}
-
-/** sunTables' hand-made tables (fronts past their directions, tables without frames) as sceneTables gives tables. */
-function handTables(r) {
-  const tables = sunTables(r);
-  return { tables, ids: tables.map((t, id) => (t ? id : -1)).filter((id) => id >= 0) };
-}
-
-// --- E-394: the full caster rows' pack writing their sun frames (pack_casters_framed, pack_casters_scatter_framed) ---------
-
-/**
- * pre-render's _packGpuSun full rows: compactShadowCasterIndices' list of the queue's casters (type not 3, shadowH above
- * 0; pre-render's _gpuCasterIdx, outside the memory, copied into the index scratch), world space, the depth over the
- * queue, capacity maxSun, through packInstancedRowsWasm with `sun` (the columns _keyedSunFrames binds), the region's
- * tables synced. The queue's scales mirrored, NaN and ±0 now and then (a NaN scale's mirrored frame is left to the JS);
- * the tables hand-made (sunTables) or the revision's own at a sun's turn (`real`).
- */
-function framedCase(S, seed, { path, layout, variant, real }) {
-  return async (ctx) => {
-    const { session } = ctx;
-    const C = S.client;
-    const G = S.gql;
-    const rows = path.rows;
-    const n = 1500;
-    const r = rng(seed);
-    const q = queueColumns(session, S, rows);
-    fillQueue(q, r, { entities: n, keyBase: 1 << 20, decorations: 0 });
-    for (let i = 0; i < rows; i++) {
-      q.shadowH[i] = r() < 0.15 ? 0 : 0.05 + r() * 2;
-      const x = r();
-      q.scaleX[i] = x < 0.02 ? 0 : x < 0.04 ? -0 : x < 0.06 ? NaN : (r() < 0.3 ? -1 : 1) * (0.25 + r() * 2);
-    }
-    const T = real ? sunSceneTables(S, r, SUN_TURNS[seed % SUN_TURNS.length]) : handTables(r);
-    const e = sunEntityColumns(session, r, T.tables, T.ids, rows, n);
-    const P = await bindPack(session, S, { rows, inverse: true, keyedSun: !layout.separate });
-    const region = placeSunRegion(session, S, P, T.tables, layout);
-    const sun = sunColumnsOf(e, variant);
-    const list = castersOf(q, rows, true);
-    if (path.repeat) list[17] = list[18];
-    const count = list.length;
-    let indices = null;
-    if (!path.dense) {
-      indices = path.inMemory ? session.alloc(Uint32Array, count, 'caster list') : new Uint32Array(count);
-      indices.set(list);
-    }
-    const cap = path.cap ?? count;
-    const opts = {
-      includeType: -1, excludeType0: -1, excludeType1: -1, sortKey: null, space: G.GPU_SPACE_WORLD, zoom: 1, cameraX: 0,
-      cameraY: 0, resolution: 1, depthDenom: rows, pixelSnap: false,
-    };
-    if (!(variant & 16)) opts.type = q.type;
-    if (indices) {
-      opts.indices = indices;
-      opts.indexCount = count;
-    }
-    const out = Math.min(indices ? count : rows, cap);
-    const dst = session.alloc(Float32Array, out * G.GPU_CASTER_FLOATS, 'caster rows');
-    const listView = new Uint8Array(session.buffer, region.listByte, 2 * layout.listCap * 4);
-    const outs = [['caster rows', dst], ['the list', listView], ['the block', region.block]];
-    let mismatch = dual(session, P, outs, () => {
-      const c = G.makePackContext(q, opts, cap, {});
-      const got = C.packInstancedRowsWasm(P.b, q, c, dst, G.GPU_CASTER_FLOATS, cap, true, sun);
-      return [got, c.particleCount, sun.framed, sun.listed];
-    });
-    const forms = ['castersFramed', 'castersScatterFramed', 'casters', 'castersScatter'];
-    if (!mismatch) mismatch = ranExports(P, path.want, forms.filter((f) => !path.want.includes(f)));
-    if (!mismatch && !sun.framed) mismatch = 'the client handed the pack no sun frames (sun.framed false)';
-    // The pack wrote frames (a texture other than its queue row's; the shipped kernel's run is the one left in dst) and
-    // left rows to the JS, as sunFramesCase asks of the keyed scan.
-    if (!mismatch && out > 100) {
-      let framedRows = 0;
-      for (let k = 0; k < out; k++) if (dst[k * G.GPU_CASTER_FLOATS + 10] !== q.textureId[indices ? list[k] : k]) framedRows++;
-      if (framedRows === 0 || sun.listed === 0) mismatch = `the pack wrote ${framedRows} frames and listed ${sun.listed} rows`;
-    }
-    return { calls: P.counter.n, rows: out, mismatch };
-  };
-}
-
-function framedGroup(S, quick) {
-  const LIST = S.client.KEYED_SUN_LIST_CAP;
-  // The gather under SCATTER_MIN_ROWS casters, the scatter over it (and over half the queue).
-  const paths = [
-    { label: 'the gather, the list copied in', rows: 3000, want: ['castersFramed'] },
-    { label: 'the gather, the list in the memory', rows: 3000, inMemory: true, want: ['castersFramed'] },
-    { label: 'the gather, capacity under count', rows: 3000, cap: 1234, want: ['castersFramed'] },
-    { label: 'the gather, capacity 1', rows: 3000, cap: 1, want: ['castersFramed'] },
-    { label: 'the gather, no list', rows: 3000, dense: true, want: ['castersFramed'] },
-    { label: 'the scatter, the list copied in', rows: 8000, want: ['castersScatterFramed'] },
-    { label: 'the scatter, the list in the memory', rows: 8000, inMemory: true, want: ['castersScatterFramed'] },
-    { label: 'the scatter, capacity under count', rows: 8000, cap: 4321, want: ['castersScatterFramed'] },
-    { label: 'a row twice: the scatter declines, the gather packs', rows: 8000, repeat: true, want: ['castersScatterFramed', 'castersFramed'] },
-  ];
-  const layouts = [
-    { label: 'one region', separate: false, isolate: false, listCap: LIST },
-    { label: 'one region, list of 3', separate: false, isolate: false, listCap: 3 },
-    { label: 'own blocks', separate: true, isolate: false, listCap: LIST },
-    { label: 'own blocks, frame tables apart, list of 1', separate: true, isolate: true, listCap: 1 },
-    { label: 'own blocks, frame tables apart, no list', separate: true, isolate: true, listCap: 0 },
-  ];
-  const cases = [];
-  let seed = 394;
-  for (const path of paths) {
-    layouts.forEach((layout, li) => {
-      if (quick && li % 2 === 1) return;
-      for (const variant of quick ? [li ? 31 : 0] : [0, 31, [1, 2, 4, 8, 16][li]]) {
-        const real = (seed & 1) === 1;
-        cases.push({
-          label: `${path.label}, ${layout.label}, columns ${variant}, ${real ? 'sunFrameTables\' tables' : 'hand-made tables'}`,
-          run: framedCase(S, seed++, { path, layout, variant, real }),
-        });
-      }
-    });
-  }
-  return { label: 'E-394: the full caster rows\' pack writing their sun frames', cases };
 }
 
 // --- E-393: the lamps' frames of the stamp rows (lamp_frames) ------------------------------------------------------------
@@ -1210,11 +1014,11 @@ function lampRay(r) {
 /**
  * Stamp rows as the stamp leaves them (castFramesParity's stampRows and oddStampRows): runs of a light's rows (indices up
  * to `lightSpan`, past the lights now and then), each a caster near its lamp, its entity in its entity float (none, out of
- * range, not a whole number, no int32, the lamp's own now and then), keyed frames or full rows' scales (NaN, ±0 among
- * them), random floats elsewhere.
+ * range, not a whole number, no int32, the lamp's own now and then), keyed frames (NaN, ±0 among them), random floats
+ * elsewhere.
  */
-function fillStampRows(r, rows, lightIdx, stampN, floats, keyed, lights, lightSpan, invG, n) {
-  const entityFloat = keyed ? 2 : 9;
+function fillStampRows(r, rows, lightIdx, stampN, floats, lights, lightSpan, invG, n) {
+  const entityFloat = 2;
   for (let i = 0; i < stampN * floats; i++) rows[i] = rowFloat(r);
   let l = 0;
   for (let k = 0; k < stampN; k++) {
@@ -1231,15 +1035,10 @@ function fillStampRows(r, rows, lightIdx, stampN, floats, keyed, lights, lightSp
       rows[at] = L.x + dx;
       rows[at + 1] = L.y + dy / invG;
     }
-    if (keyed) rows[at + 3] = r() < 0.5 ? 0 : (r() < 0.5 ? -1 : 1) * Math.floor(1 + r() * 300);
-    else rows[at + 2] = (r() < 0.3 ? -1 : 1) * (0.5 + r());
+    rows[at + 3] = r() < 0.5 ? 0 : (r() < 0.5 ? -1 : 1) * Math.floor(1 + r() * 300);
     if (r() < 0.01) rows[at + entityFloat] = ODD_ENTITY[(r() * ODD_ENTITY.length) | 0];
     const y = r();
-    if (keyed) {
-      if (y < 0.02) rows[at + 3] = y < 0.01 ? NaN : -0;
-    } else if (y < 0.03) {
-      rows[at + 2] = y < 0.01 ? NaN : y < 0.02 ? 0 : -0;
-    }
+    if (y < 0.02) rows[at + 3] = y < 0.01 ? NaN : -0;
   }
 }
 
@@ -1248,7 +1047,7 @@ function fillStampRows(r, rows, lightIdx, stampN, floats, keyed, lights, lightSp
  * i, one lamp at the origin, AROUND_PER rays a caster, half of them sweeping the whole turn, half within 2e-4 rad of a
  * border.
  */
-function aroundRows(T, e, rows, lightIdx, floats, keyed, invG) {
+function aroundRows(T, e, rows, lightIdx, floats, invG) {
   rows.fill(0);
   for (let i = 0; i < T.ids.length; i++) {
     const count = T.tables[T.ids[i]].count;
@@ -1265,8 +1064,7 @@ function aroundRows(T, e, rows, lightIdx, floats, keyed, invG) {
       const phi = k & 1 ? (k / AROUND_PER) * TWO_PI : (Math.floor((k / AROUND_PER) * count) + 0.5) * step + ((k % 97) - 48) * 4e-6;
       rows[at] = -Math.sin(phi) * 250;
       rows[at + 1] = (-Math.cos(phi) * 250) / invG;
-      rows[at + (keyed ? 2 : 9)] = i;
-      if (!keyed) rows[at + 2] = k % 3 === 0 ? -1.25 : 0.75;
+      rows[at + 2] = i;
     }
   }
   lightIdx.fill(0);
@@ -1309,8 +1107,8 @@ function isolateLampGeometry(session, C, region) {
 
 /**
  * applyLampFramesWasm's kernel call (pre-render's _applyLampFrames): the tables' slots and frames (prepareLampFrames) and
- * the tables synced into the region, then lampFramesWasm on `stampN` stamp rows, keyed (GPU_KEYED_STAMP_FLOATS) or full
- * (GPU_CASTER_FLOATS), their u16 light index, the lights (the call's light count of them in the light table) and the
+ * the tables synced into the region, then lampFramesWasm on `stampN` keyed stamp rows (GPU_KEYED_STAMP_FLOATS), their
+ * u16 light index, the lights (the call's light count of them in the light table) and the
  * columns _applyLampFrames binds, each in a block of exactly its length. The rows are the kernel's input and its output:
  * each run starts from the same rows.
  */
@@ -1319,8 +1117,7 @@ function lampCase(S, seed, o) {
     const { session } = ctx;
     const C = S.client;
     const G = S.gql;
-    const keyed = o.keyed;
-    const floats = keyed ? G.GPU_KEYED_STAMP_FLOATS : G.GPU_CASTER_FLOATS;
+    const floats = G.GPU_KEYED_STAMP_FLOATS;
     const invG = o.invG ?? 1;
     const r = rng(seed);
     const T = lampSceneTables(S, r);
@@ -1336,18 +1133,18 @@ function lampCase(S, seed, o) {
       lights[2].id = NaN;
       lights[3].y = -Infinity;
     }
-    const rows = session.alloc(Float32Array, stampN * floats, keyed ? 'keyed stamp rows' : 'stamp rows');
+    const rows = session.alloc(Float32Array, stampN * floats, 'keyed stamp rows');
     const lightIdx = session.alloc(Uint16Array, stampN, 'stamp light index');
     if (o.around) {
       lights = [{ id: -5, x: 0, y: 0 }];
-      aroundRows(T, e, rows, lightIdx, floats, keyed, invG);
+      aroundRows(T, e, rows, lightIdx, floats, invG);
     } else {
-      fillStampRows(r, rows, lightIdx, stampN, floats, keyed, lights, o.lightSpan ?? lights.length + 2, invG, n);
+      fillStampRows(r, rows, lightIdx, stampN, floats, lights, o.lightSpan ?? lights.length + 2, invG, n);
     }
     if (o.ownRows) {
       for (let k = 0; k < stampN; k++) {
         const L = lights[lightIdx[k]];
-        if (L) rows[k * floats + (keyed ? 2 : 9)] = L.id;
+        if (L) rows[k * floats + 2] = L.id;
       }
     }
     const lightCount = o.lightCount ?? lights.length;
@@ -1368,19 +1165,20 @@ function lampCase(S, seed, o) {
       listed: 0,
     };
     const input = rows.slice();
-    const outs = [[keyed ? 'keyed stamp rows' : 'stamp rows', rows], ['the list', region.list], ['the lamp block', region.lampBlock]];
+    const outs = [['keyed stamp rows', rows], ['the list', region.list], ['the lamp block', region.lampBlock]];
     let mismatch = dual(session, P, outs, () => {
       rows.set(input);
       cols.listed = -1;
-      const done = C.lampFramesWasm(P.b, rows, stampN, lightIdx, lights, lightCount, invG, cols, keyed);
+      // (The last argument is the keyed flag older revisions take.)
+      const done = C.lampFramesWasm(P.b, rows, stampN, lightIdx, lights, lightCount, invG, cols, true);
       return [done, cols.listed];
     });
     if (!mismatch) mismatch = ranExports(P, ['lampFrames']);
     if (!mismatch && o.expect) {
       // The kernel wrote rows (a frame, or its lamp's own row dropped; the shipped kernel's run is the one left in rows)
       // and left rows to the JS.
-      const frameFloat = keyed ? 3 : 10;
-      const dropFloat = keyed ? 4 : 15;
+      const frameFloat = 3;
+      const dropFloat = 4;
       let written = 0;
       for (let k = 0; k < stampN; k++) {
         const at = k * floats;
@@ -1412,18 +1210,16 @@ function lampFramesGroup(S, quick) {
   ];
   const cases = [];
   let seed = 393;
-  for (const keyed of [true, false]) {
-    layouts.forEach((layout, li) => {
-      for (const variant of quick ? [0, 14] : [0, 2, 4, 8, 14]) {
-        const [mode, lights] = lightModes[(li + variant) % lightModes.length];
-        const invG = seed & 1 ? 1 / 0.7364 : 1;
-        cases.push({
-          label: `${keyed ? 'keyed' : 'full'} rows, ${layout.label}, columns ${variant}, ${mode}`,
-          run: lampCase(S, seed++, { keyed, ...layout, variant, invG, ...lights, expect: !(layout.listWords < 4096) }),
-        });
-      }
-    });
-  }
+  layouts.forEach((layout, li) => {
+    for (const variant of quick ? [0, 14] : [0, 2, 4, 8, 14]) {
+      const [mode, lights] = lightModes[(li + variant) % lightModes.length];
+      const invG = seed & 1 ? 1 / 0.7364 : 1;
+      cases.push({
+        label: `keyed rows, ${layout.label}, columns ${variant}, ${mode}`,
+        run: lampCase(S, seed++, { ...layout, variant, invG, ...lights, expect: !(layout.listWords < 4096) }),
+      });
+    }
+  });
   const edges = [
     ['no rows', { stampN: 0 }],
     ['one row', { stampN: 1 }],
@@ -1440,16 +1236,14 @@ function lampFramesGroup(S, quick) {
     ['a lamp all around, the floor scaled', { around: true, invG: 1 / 0.7364, expect: true }],
     ['one entity', { entities: 1 }],
   ];
-  for (const keyed of [true, false]) {
-    for (const [label, o] of edges) {
-      for (const separate of [true, false]) {
-        if (quick && !separate) continue;
-        const layout = separate ? { separate, isolate: true, listWords: o.listWords ?? 4096 } : { separate, listWords: o.listWords };
-        cases.push({
-          label: `${keyed ? 'keyed' : 'full'} rows, ${separate ? 'own blocks, tables apart' : 'one region'}: ${label}`,
-          run: lampCase(S, seed++, { keyed, variant: 0, ...o, ...layout }),
-        });
-      }
+  for (const [label, o] of edges) {
+    for (const separate of [true, false]) {
+      if (quick && !separate) continue;
+      const layout = separate ? { separate, isolate: true, listWords: o.listWords ?? 4096 } : { separate, listWords: o.listWords };
+      cases.push({
+        label: `keyed rows, ${separate ? 'own blocks, tables apart' : 'one region'}: ${label}`,
+        run: lampCase(S, seed++, { variant: 0, ...o, ...layout }),
+      });
     }
   }
   return { label: 'E-393: the lamps\' frames of the stamp rows', cases };
@@ -1843,14 +1637,14 @@ export default {
   async groups(ctx) {
     const S = await imports(ctx);
     const groups = [
-      keyedGroup(S, ctx.quick), gbufGroup(S, ctx.quick), castersGroup(S), formsGroup(S, ctx.quick), edgeGroup(S),
+      keyedGroup(S, ctx.quick), gbufGroup(S, ctx.quick), castersGroup(S), edgeGroup(S),
     ];
     if (typeof S.client.keyedSunViews === 'function') {
       // The revision's syncKeyedSunTables, from its pre-render worker (loaded as the tests load it).
       const { loadWorker } = await ctx.importRepo('tests/bench/workerHarness.mjs');
       await loadWorker('preRenderWorker.js', 'preRenderWorker');
       S.worker = await ctx.importRepo('src/workers/preRenderWorker.js');
-      groups.push(sunFramesGroup(S, ctx.quick), onFreshModule(scanXyGroup(S, ctx.quick)), onFreshModule(framedGroup(S, ctx.quick)));
+      groups.push(sunFramesGroup(S, ctx.quick), onFreshModule(scanXyGroup(S, ctx.quick)));
       if (typeof S.client.lampFramesWasm === 'function') groups.push(onFreshModule(lampFramesGroup(S, ctx.quick)));
       if (typeof S.client.casterWaysRegionBytes === 'function') groups.push(onFreshModule(casterWaysGroup(S, ctx.quick)));
     }

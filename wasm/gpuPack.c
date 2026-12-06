@@ -1,11 +1,11 @@
-/* The instanced-row pack (E-76 W9): packInstancedRows (src/render/gpuQueueLayout.js) on its two fast
-   paths, world space, no pixel snap, no type filter: sprite rows (15 floats) and caster rows (22). Its slow path too (close-out
-   group B): pack_sprites_general and pack_casters_general take a type filter, screen space (with the camera's turn)
-   and pixel snap, from a block of doubles the client writes.
+/* The GPU's rows from the render queue (E-76 W9's kernel): the keyed sprite pack by queue row (E-177 on) and its
+   G-buffer words, the held poses (DX-ONEPATH), the opaque pass's rows (E-479, E-569), the keyed caster rows with their
+   sun frames and ways (E-191, E-372, DX-ONEPATH item 4) and the lamps' frames of the stamp rows (E-393). DX-ONEPATH 4b
+   took out the full rows' packs (15-float sprite rows and 22-float caster rows, gathered, scattered, framed or on the
+   general path): every row the GPU draws is keyed.
    The render-queue columns and the destination are byte offsets into the imported shared memory, the
    columns through a table written once per queue (src/render/gpuPackClient.js). Arithmetic as JS
-   does it: alpha clamped and rounded in double, depth and the tile-offset scale in double, each
-   stored as float. */
+   does it: alpha clamped and rounded in double, the tile-offset scale in double, each stored as float. */
 #include <stdint.h>
 #include <wasm_simd128.h>
 
@@ -38,120 +38,6 @@ INLINE uint32_t packed_tint(double a, uint32_t tint) {
   else if (a > 1) a = 1;
   const int32_t a8 = (int32_t)(a * 255.0 + 0.5);
   return ((uint32_t)(a8 & 255) << 24) | (tint & 0xffffff);
-}
-
-/* One row's first 15 floats. */
-INLINE void sprite_row(const uint32_t *t, uint32_t i, float *d, double depth) {
-  d[0] = F32(t, COL_X)[i];
-  d[1] = F32(t, COL_Y)[i];
-  d[2] = F32(t, COL_SCALE_X)[i];
-  d[3] = F32(t, COL_SCALE_Y)[i];
-  d[4] = F32(t, COL_ANCHOR_X)[i];
-  d[5] = F32(t, COL_ANCHOR_Y)[i];
-  d[6] = F32(t, COL_ROT_C)[i];
-  d[7] = F32(t, COL_ROT_S)[i];
-  d[8] = (float)depth;
-  ((uint32_t *)d)[9] = packed_tint((double)F32(t, COL_ALPHA)[i], ((const uint32_t *)(uintptr_t)t[COL_TINT])[i]);
-  d[10] = (float)U16(t, COL_TEXTURE)[i];
-  d[11] = F32(t, COL_TILE_MUL_X)[i];
-  d[12] = F32(t, COL_TILE_MUL_Y)[i];
-  d[13] = (float)((double)U32(t, COL_TILE_OFF_U)[i] * TILE_OFF_SCALE);
-  d[14] = (float)((double)U32(t, COL_TILE_OFF_V)[i] * TILE_OFF_SCALE);
-}
-
-/* E-394: the columns of E-372's sun frames' region a framed caster pack reads (sun_cols, defined with the region below),
-   and a full caster row's sun frame and entity (full_row_sun_frame). */
-typedef struct {
-  const uint8_t *rowType;
-  const int32_t *rowEntity;
-  uint32_t entities;
-  const uint8_t *active, *mode, *direction, *animation, *casts, *orient, *kind, *sheet;
-  const uint16_t *frame;
-  const uint32_t *sheets;
-  uint32_t *list;
-  uint32_t listCap;
-} SunCols;
-INLINE void sun_cols(const uint32_t *S, SunCols *c);
-INLINE void full_row_sun_frame(float *d, uint32_t i, uint32_t k, const SunCols *c, uint32_t *listed);
-INLINE void sun_cols_listed(uint32_t *S, uint32_t listed);
-
-/* Writes min(count, cap) rows, row k from queue row indices[k] (or k when indices is 0), at dst.
-   The rows whose type is 1 are counted into *particles when type is not 0. caster: 22-float rows. E-394: framed (a
-   constant, so each form is a copy) writes each caster row's sun frame and entity from the region's block at S. */
-INLINE uint32_t pack(const uint32_t *t, uint32_t indices, uint32_t count, uint32_t cap, double invDepthDenom,
-                     float *dst, uint32_t typeByte, uint32_t *particles, int caster, uint32_t *S, const int framed) {
-  const uint8_t *type = (const uint8_t *)(uintptr_t)typeByte;
-  const uint32_t *idx = (const uint32_t *)(uintptr_t)indices;
-  const uint32_t n = count < cap ? count : cap;
-  const uint32_t stride = caster ? 22 : 15;
-  SunCols sc;
-  uint32_t listed = 0;
-  if (framed) sun_cols(S, &sc);
-  uint32_t p = 0;
-  for (uint32_t k = 0; k < n; k++) {
-    const uint32_t i = indices ? idx[k] : k;
-    if (type) p += type[i] == 1;
-    float *d = dst + k * stride;
-    sprite_row(t, i, d, 1.0 - (double)(k + 1) * invDepthDenom);
-    if (caster) {
-      d[15] = F32(t, COL_SHADOW_H)[i];
-      d[16] = F32(t, COL_SHADOW_OFF_X)[i];
-      d[17] = F32(t, COL_SHADOW_OFF_Y)[i];
-      d[18] = 0;
-      d[19] = 0;
-      d[20] = 0;
-      d[21] = 0;
-    }
-    if (framed) full_row_sun_frame(d, i, k, &sc, &listed);
-  }
-  if (framed) sun_cols_listed(S, listed);
-  *particles = p;
-  return n;
-}
-
-/* W9b. The same rows through the inverse of the index list: inv[queue row] = output slot, then the
-   queue read in order and each listed row written to its slot. The reads go in order instead of
-   jumping across the queue; the writes jump instead. The output is the gather's when every listed row
-   is listed once and below rowCount; otherwise nothing is written and 0xffffffff comes back, and the
-   caller gathers. inv holds rowCount u32. */
-INLINE uint32_t pack_scatter(const uint32_t *t, uint32_t indices, uint32_t count, uint32_t cap, double invDepthDenom,
-                             float *dst, uint32_t typeByte, uint32_t *particles, uint32_t invByte, uint32_t rowCount,
-                             int caster, uint32_t *S, const int framed) {
-  const uint8_t *type = (const uint8_t *)(uintptr_t)typeByte;
-  const uint32_t *idx = (const uint32_t *)(uintptr_t)indices;
-  uint32_t *inv = (uint32_t *)(uintptr_t)invByte;
-  const uint32_t n = count < cap ? count : cap;
-  const uint32_t stride = caster ? 22 : 15;
-  for (uint32_t i = 0; i < rowCount; i++) inv[i] = 0xffffffffu;
-  for (uint32_t k = 0; k < n; k++) {
-    const uint32_t r = idx[k];
-    if (r >= rowCount || inv[r] != 0xffffffffu) return 0xffffffffu;
-    inv[r] = k;
-  }
-  SunCols sc;
-  uint32_t listed = 0;
-  if (framed) sun_cols(S, &sc);
-  uint32_t p = 0;
-  for (uint32_t i = 0; i < rowCount; i++) {
-    const uint32_t k = inv[i];
-    if (k == 0xffffffffu) continue;
-    if (type) p += type[i] == 1;
-    float *d = dst + k * stride;
-    sprite_row(t, i, d, 1.0 - (double)(k + 1) * invDepthDenom);
-    if (caster) {
-      d[15] = F32(t, COL_SHADOW_H)[i];
-      d[16] = F32(t, COL_SHADOW_OFF_X)[i];
-      d[17] = F32(t, COL_SHADOW_OFF_Y)[i];
-      d[18] = 0;
-      d[19] = 0;
-      d[20] = 0;
-      d[21] = 0;
-    }
-    if (framed) full_row_sun_frame(d, i, k, &sc, &listed);
-  }
-  if (framed) sun_cols_listed(S, listed);
-  *particles = p;
-  return n;
 }
 
 /* The G-buffer words (E-387's keyed pack): with withGbuf (a constant, so each form is a
@@ -638,34 +524,6 @@ INLINE uint32_t pack_keyed_gbuf_forms(const uint32_t *t, const uint32_t *key, ui
   }
   return pack_keyed(t, key, indices, count, cap, invDepthDenom, slots, keyBase, updates, results, texUpdates, held,
                     heldTex, marks, markRows, rows, G, 1, 0, gbufStatics, recordKeys, pieces, extra, sendAll);
-}
-
-__attribute__((export_name("pack_sprites")))
-uint32_t pack_sprites(uint32_t table, uint32_t indices, uint32_t count, uint32_t cap, double invDepthDenom,
-                      uint32_t dst, uint32_t typeByte, uint32_t particlesOut) {
-  return pack((const uint32_t *)(uintptr_t)table, indices, count, cap, invDepthDenom,
-              (float *)(uintptr_t)dst, typeByte, (uint32_t *)(uintptr_t)particlesOut, 0, 0, 0);
-}
-
-__attribute__((export_name("pack_casters")))
-uint32_t pack_casters(uint32_t table, uint32_t indices, uint32_t count, uint32_t cap, double invDepthDenom,
-                      uint32_t dst, uint32_t typeByte, uint32_t particlesOut) {
-  return pack((const uint32_t *)(uintptr_t)table, indices, count, cap, invDepthDenom,
-              (float *)(uintptr_t)dst, typeByte, (uint32_t *)(uintptr_t)particlesOut, 1, 0, 0);
-}
-
-__attribute__((export_name("pack_sprites_scatter")))
-uint32_t pack_sprites_scatter(uint32_t table, uint32_t indices, uint32_t count, uint32_t cap, double invDepthDenom,
-                              uint32_t dst, uint32_t typeByte, uint32_t particlesOut, uint32_t invByte, uint32_t rowCount) {
-  return pack_scatter((const uint32_t *)(uintptr_t)table, indices, count, cap, invDepthDenom,
-                      (float *)(uintptr_t)dst, typeByte, (uint32_t *)(uintptr_t)particlesOut, invByte, rowCount, 0, 0, 0);
-}
-
-__attribute__((export_name("pack_casters_scatter")))
-uint32_t pack_casters_scatter(uint32_t table, uint32_t indices, uint32_t count, uint32_t cap, double invDepthDenom,
-                              uint32_t dst, uint32_t typeByte, uint32_t particlesOut, uint32_t invByte, uint32_t rowCount) {
-  return pack_scatter((const uint32_t *)(uintptr_t)table, indices, count, cap, invDepthDenom,
-                      (float *)(uintptr_t)dst, typeByte, (uint32_t *)(uintptr_t)particlesOut, invByte, rowCount, 1, 0, 0);
 }
 
 /* E-177, E-201: each drawn instance's queue row at dstRows (a u32: row | layer << 24) and its slot at dstSlots, the
@@ -1651,79 +1509,8 @@ uint32_t pack_casters_keyed_scan_xy(uint32_t table, uint32_t keyByte, uint32_t t
   return casters_keyed_scan(t, key, type, count, cap, d, keyBase, 0, 0, xs, ys, bounds, 1, 0, 0);
 }
 
-/* E-394: the full caster rows' sun frames in the pack (pack and pack_scatter framed), from the block at S (KS_*, as the
-   keyed scan reads it): each row's entity in its tint float as pre-render's applySunFramesFor writes it (-1 for a row
-   that is not an entity's sprite) and, for a DirectionalSprite, the frame the sun sees (keyed_sun_frame): its texture
-   (|frame| - 1) and its scale's sign flipped when the frame is mirrored the other way. A row the descriptors do not decide
-   (keyed_sun_frame's SUN_FRAME_JS), or whose mirrored frame would flip a NaN scale, keeps the pack's texture and scale and
-   is listed (output row, entity); past the list's capacity it is only counted, and the JS writes every row's frame. */
-INLINE void sun_cols(const uint32_t *S, SunCols *c) {
-  c->rowType = (const uint8_t *)(uintptr_t)S[KS_TYPES];
-  c->rowEntity = (const int32_t *)(uintptr_t)S[KS_ENTITIES];
-  c->entities = S[KS_ENTITY_COUNT];
-  c->active = (const uint8_t *)(uintptr_t)S[KS_ACTIVE];
-  c->mode = (const uint8_t *)(uintptr_t)S[KS_MODE];
-  c->direction = (const uint8_t *)(uintptr_t)S[KS_DIRECTION];
-  c->animation = (const uint8_t *)(uintptr_t)S[KS_ANIMATION];
-  c->casts = (const uint8_t *)(uintptr_t)S[KS_CASTS];
-  c->orient = (const uint8_t *)(uintptr_t)S[KS_ORIENT];
-  c->kind = (const uint8_t *)(uintptr_t)S[KS_KIND];
-  c->sheet = (const uint8_t *)(uintptr_t)S[KS_SHEET];
-  c->frame = (const uint16_t *)(uintptr_t)S[KS_FRAME];
-  c->sheets = (const uint32_t *)(uintptr_t)S[KS_SHEETS];
-  c->list = (uint32_t *)(uintptr_t)S[KS_LIST];
-  c->listCap = S[KS_LIST_CAP];
-}
-
-INLINE void sun_cols_listed(uint32_t *S, uint32_t listed) { S[KS_LISTED] = listed; }
-
-/* Output row k (d), queue row i. */
-INLINE void full_row_sun_frame(float *d, uint32_t i, uint32_t k, const SunCols *c, uint32_t *listed) {
-  if (c->rowType[i] != 0) {
-    d[9] = -1.0f;
-    return;
-  }
-  const int32_t e = c->rowEntity[i];
-  d[9] = (float)e;
-  const int32_t v = keyed_sun_frame((uint32_t)e, c->entities, c->active, c->mode, c->casts, c->sheet, c->sheets, c->kind,
-                                    c->orient, c->direction, c->animation, c->frame);
-  if (v == 0) return;
-  if (v != SUN_FRAME_JS) {
-    const float sx = d[2];
-    if (!(v < 0 && sx != sx)) {
-      d[10] = (float)((v < 0 ? -v : v) - 1);
-      if ((v < 0) != (sx < 0.0f)) d[2] = -sx;
-      return;
-    }
-  }
-  const uint32_t m = *listed;
-  if (m < c->listCap) {
-    c->list[2 * m] = k;
-    c->list[2 * m + 1] = (uint32_t)e;
-  }
-  *listed = m + 1;
-}
-
-/* E-394: pack_casters with the rows' sun frames and entities from the sun frames' region at sunByte. */
-__attribute__((export_name("pack_casters_framed")))
-uint32_t pack_casters_framed(uint32_t table, uint32_t indices, uint32_t count, uint32_t cap, double invDepthDenom,
-                             uint32_t dst, uint32_t typeByte, uint32_t particlesOut, uint32_t sunByte) {
-  return pack((const uint32_t *)(uintptr_t)table, indices, count, cap, invDepthDenom, (float *)(uintptr_t)dst, typeByte,
-              (uint32_t *)(uintptr_t)particlesOut, 1, (uint32_t *)(uintptr_t)sunByte, 1);
-}
-
-/* E-394: pack_casters_scatter with the rows' sun frames and entities from the sun frames' region at sunByte. */
-__attribute__((export_name("pack_casters_scatter_framed")))
-uint32_t pack_casters_scatter_framed(uint32_t table, uint32_t indices, uint32_t count, uint32_t cap, double invDepthDenom,
-                                     uint32_t dst, uint32_t typeByte, uint32_t particlesOut, uint32_t invByte,
-                                     uint32_t rowCount, uint32_t sunByte) {
-  return pack_scatter((const uint32_t *)(uintptr_t)table, indices, count, cap, invDepthDenom, (float *)(uintptr_t)dst,
-                      typeByte, (uint32_t *)(uintptr_t)particlesOut, invByte, rowCount, 1, (uint32_t *)(uintptr_t)sunByte,
-                      1);
-}
-
-/* E-393: the lamps' frames of directional casters in the stamp rows, as pre-render's applyKeyedLampFramesInto (keyed rows)
-   and applyLampFramesInto (full rows) write them (preRenderWorker.js), from the sun frames' region: E-372's sheet table,
+/* E-393: the lamps' frames of directional casters in the keyed stamp rows, as pre-render's applyKeyedLampFramesInto
+   writes them (preRenderWorker.js), from the sun frames' region: E-372's sheet table,
    whose descriptors also say whether a sheet stands on a contact (SF_CONTACT) and, for a uniform table whose borders the
    lamps' turn reads without an arctangent (lampTurnGeometry), SF_LAMP_GEO and the byte of that geometry (SF_GEO: the cos
    and sin of half a step, then each border's in the first quarter), and the lamp block at B, LF_WORDS u32: DirectionalSprite's
@@ -1737,11 +1524,10 @@ uint32_t pack_casters_scatter_framed(uint32_t table, uint32_t indices, uint32_t 
    height 0); an active DirectionalSprite playing a group whose sheet has a table takes, when its kind for the lamps is a
    card, the frame its lamp sees: a fixed card its table's front, any other the direction drawn turned by the ray from the
    lamp, told from the quarter and the borders it has passed as the JS tells it (the same doubles, the same operations); a
-   full row whose kind is no card the camera's direction, a keyed one frame 0. A row the kernel does not decide goes in
-   the list untouched but for its drop: a light index past the table, an entity float that is not an int32, a sheet whose
-   frames the region does not hold, a table without the geometry, no direction drawn, a ray within the margin of a
-   border (lampFrameFor's arctangent), a full row whose mirrored frame flips a NaN scale. A row that finds the list full
-   ends the call: it and the rows after it stay as they were, for the JS. */
+   row whose kind is no card frame 0. A row the kernel does not decide goes in the list untouched but for its drop: a
+   light index past the table, an entity float that is not an int32, a sheet whose frames the region does not hold, a
+   table without the geometry, no direction drawn, a ray within the margin of a border (lampFrameFor's arctangent). A
+   row that finds the list full ends the call: it and the rows after it stay as they were, for the JS. */
 enum {
   LF_ACTIVE, LF_MODE, LF_DIRECTION, LF_ANIMATION, LF_ORIENT, LF_KIND, LF_SHEET, LF_FRAME, LF_ENTITY_COUNT, LF_SHEETS,
   LF_LIGHTS, LF_LIST, LF_LIST_CAP, LF_LISTED, LF_DONE, LF_QUARTER, LF_WORDS
@@ -1751,9 +1537,8 @@ enum {
 /* A sheet descriptor's word for its lamp geometry's byte (E-372 left it free). */
 #define SF_GEO 7
 #define LAMP_LIGHT_DOUBLES 4
-/* The stamp rows: keyed (KEYED_CASTER_FLOATS and the light) and full (gpuQueueLayout.js GPU_CASTER_FLOATS). */
+/* The keyed stamp rows: KEYED_CASTER_FLOATS, then the light. */
 #define KEYED_STAMP_FLOATS (KEYED_CASTER_FLOATS + 4)
-#define FULL_STAMP_FLOATS 22
 /* preRenderWorker.js LAMP_TURN_MARGIN and LAMP_TURN_MIN. */
 #define LAMP_TURN_MARGIN 1e-4
 #define LAMP_TURN_MIN 1e-200
@@ -1767,32 +1552,31 @@ typedef struct {
 } LampCols;
 
 /* One stamp row (r) for its light (present: a light; its entity lid at lx, ly): 1 when it is left to the JS. */
-INLINE int lamp_frame_row(float *r, const LampCols *c, int present, double lid, double lx, double ly, double invG,
-                          const int keyed) {
-  const float ef = r[keyed ? 2 : 9];
+INLINE int lamp_frame_row(float *r, const LampCols *c, int present, double lid, double lx, double ly, double invG) {
+  const float ef = r[2];
   /* The JS reads the entity with `| 0`: past the int32 range (NaN too) it is its own. */
   if (!(ef >= -2147483648.0f && ef < 2147483648.0f)) return 1;
   const int32_t e = (int32_t)ef;
-  if (present && (double)e == lid) r[keyed ? 4 : 15] = 0.0f;
+  if (present && (double)e == lid) r[4] = 0.0f;
   if (e < 0 || (uint32_t)e >= c->entities || c->active[e] != 1 || c->mode[e] != 1) return 0;
   const uint32_t *t = c->sheets + (uint32_t)c->sheet[e] * SF_WORDS;
   const uint32_t flags = t[SF_FLAGS];
   if (!(flags & SF_TABLE)) return 0;
   const uint32_t k = c->kind ? c->kind[e] : 0;
   const int card = k == CAST_CARD || (k == 0 && !(flags & SF_CONTACT));
-  if (keyed && !card) {
+  if (!card) {
     if (!(r[3] == 0.0f)) r[3] = 0.0f;
     return 0;
   }
   const int fixed = c->orient && c->orient[e] == 1;
   const uint32_t count = t[SF_COUNT];
   uint32_t d;
-  if (card && !fixed) {
+  if (!fixed) {
     if (!present) return 0;
     if ((flags & (SF_DEFER | SF_LAMP_GEO)) != SF_LAMP_GEO) return 1;
     const uint32_t cur = c->direction[e];
     if (cur >= count) return 1;
-    /* applyLampFramesInto's turn: (-dy, -dx) turned on by half a step, its quarter from the signs, its sector from the
+    /* lampTurnFrame's turn: (-dy, -dx) turned on by half a step, its quarter from the signs, its sector from the
        borders it has passed, kept when both of the sector's borders are farther than the margin. */
     const double *geo = (const double *)(uintptr_t)t[SF_GEO];
     const double dx = (double)r[0] - lx;
@@ -1821,8 +1605,8 @@ INLINE int lamp_frame_row(float *r, const LampCols *c, int present, double lid, 
     if (d >= count) d -= count;
   } else {
     if (flags & SF_DEFER) return 1;
-    /* frameFacing: a fixed card's front, the camera's direction for columns; none past the table's directions. */
-    d = card ? t[SF_FRONT] : c->direction[e];
+    /* frameFacing: a fixed card's front; none past the table's directions. */
+    d = t[SF_FRONT];
     if (d >= count) return 0;
   }
   const uint32_t groups = t[SF_GROUPS];
@@ -1831,23 +1615,15 @@ INLINE int lamp_frame_row(float *r, const LampCols *c, int present, double lid, 
   uint32_t f = c->frame ? c->frame[e] : 0;
   if (f >= most) f = 0;
   const int32_t v = ((const int32_t *)(uintptr_t)t[SF_FRAME_AT])[(d * groups + (g < groups ? g : 0)) * most + f];
-  if (keyed) {
-    if (v != 0) r[3] = (float)v;
-    return 0;
-  }
-  if (v == 0) return 0;
-  const float sx = r[2];
-  if (v < 0 && sx != sx) return 1;
-  r[10] = (float)((v < 0 ? -v : v) - 1);
-  if ((v < 0) != (sx < 0.0f)) r[2] = -sx;
+  if (v != 0) r[3] = (float)v;
   return 0;
 }
 
-/* E-393: stampN rows (keyed, a constant, so each form is a copy) whose light is lightIdx[k] (u16): the lamp block at B,
+/* E-393: stampN keyed stamp rows whose light is lightIdx[k] (u16): the lamp block at B,
    the light table's first lightCount lights. The light is read once a run of its rows (the stamp lists come by light).
    Returns the rows gone through (B[LF_DONE] too). */
 INLINE uint32_t lamp_frame_rows(float *rows, uint32_t stampN, const uint16_t *lightIdx, uint32_t lightCount, double invG,
-                                uint32_t *B, const int keyed) {
+                                uint32_t *B) {
   LampCols c;
   c.active = (const uint8_t *)(uintptr_t)B[LF_ACTIVE];
   c.mode = (const uint8_t *)(uintptr_t)B[LF_MODE];
@@ -1863,7 +1639,6 @@ INLINE uint32_t lamp_frame_rows(float *rows, uint32_t stampN, const uint16_t *li
   const double *lights = (const double *)(uintptr_t)B[LF_LIGHTS];
   uint32_t *list = (uint32_t *)(uintptr_t)B[LF_LIST];
   const uint32_t listCap = B[LF_LIST_CAP];
-  const uint32_t stride = keyed ? KEYED_STAMP_FLOATS : FULL_STAMP_FLOATS;
   uint32_t listed = 0;
   uint32_t li = 0xffffffffu;
   int known = 0;
@@ -1883,7 +1658,7 @@ INLINE uint32_t lamp_frame_rows(float *rows, uint32_t stampN, const uint16_t *li
         present = L[3] != 0.0;
       }
     }
-    if (known && !lamp_frame_row(rows + k * stride, &c, present, lid, lx, ly, invG, keyed)) continue;
+    if (known && !lamp_frame_row(rows + k * KEYED_STAMP_FLOATS, &c, present, lid, lx, ly, invG)) continue;
     if (listed == listCap) break;
     list[listed++] = k;
   }
@@ -1894,108 +1669,7 @@ INLINE uint32_t lamp_frame_rows(float *rows, uint32_t stampN, const uint16_t *li
 
 __attribute__((export_name("lamp_frames")))
 uint32_t lamp_frames(uint32_t rowsByte, uint32_t stampN, uint32_t lightIdxByte, uint32_t lightCount, double invG,
-                     uint32_t blockByte, uint32_t keyed) {
-  float *rows = (float *)(uintptr_t)rowsByte;
-  const uint16_t *lightIdx = (const uint16_t *)(uintptr_t)lightIdxByte;
-  uint32_t *B = (uint32_t *)(uintptr_t)blockByte;
-  if (keyed) return lamp_frame_rows(rows, stampN, lightIdx, lightCount, invG, B, 1);
-  return lamp_frame_rows(rows, stampN, lightIdx, lightCount, invG, B, 0);
-}
-
-/* packInstancedRows' slow path, its parameters as doubles at `params` (gpuPackClient.js GENERAL_PARAMS): flags
-   (screen 1, a turned camera 2, a type filter 8, an include type 16), the camera's x and y, the screen scale, the
-   turn's cos and sin, its focus x and y, half the canvas in pixels, three unused, and the include and two exclude
-   types (-1 for none). A filtered row does not take a slot; the depth and the particle count follow the rows
-   written. Arithmetic as the JS: float32 columns widened, every operation in double, each value stored as a
-   Float32Array stores it. N-271: no pixel snap here; the sprite vertex shaders snap where they draw (pixelSnap.js). */
-#define G_SCREEN 1u
-#define G_TURNED 2u
-#define G_FILTER 8u
-#define G_INCLUDE 16u
-
-INLINE uint32_t pack_general(const uint32_t *t, uint32_t indices, uint32_t count, uint32_t cap, double invDepthDenom,
-                             float *dst, uint32_t typeByte, uint32_t *particles, const double *P, int caster) {
-  const uint8_t *type = (const uint8_t *)(uintptr_t)typeByte;
-  const uint32_t *idx = (const uint32_t *)(uintptr_t)indices;
-  const uint32_t stride = caster ? 22 : 15;
-  const uint32_t flags = (uint32_t)P[0];
-  const int screen = (flags & G_SCREEN) != 0;
-  const int turned = (flags & G_TURNED) != 0;
-  const int filter = (flags & G_FILTER) != 0 && type;
-  const int hasInclude = (flags & G_INCLUDE) != 0;
-  const double camX = P[1], camY = P[2], scale = P[3], camC = P[4], camS = P[5];
-  const double focusX = P[6], focusY = P[7], halfW = P[8], halfH = P[9];
-  const int32_t include = (int32_t)P[13], exclude0 = (int32_t)P[14], exclude1 = (int32_t)P[15];
-  const float *X = F32(t, COL_X), *Y = F32(t, COL_Y), *SX = F32(t, COL_SCALE_X), *SY = F32(t, COL_SCALE_Y);
-  const float *RC = F32(t, COL_ROT_C), *RS = F32(t, COL_ROT_S);
-  uint32_t out = 0;
-  uint32_t p = 0;
-  for (uint32_t k = 0; k < count; k++) {
-    const uint32_t i = indices ? idx[k] : k;
-    if (filter) {
-      const int32_t ty = type[i];
-      if (hasInclude && ty != include) continue;
-      if ((exclude0 >= 0 && ty == exclude0) || (exclude1 >= 0 && ty == exclude1)) continue;
-    }
-    if (out >= cap) break;
-    if (type) p += type[i] == 1;
-    double x = X[i];
-    double y = Y[i];
-    double sx = SX[i];
-    double sy = SY[i];
-    double rc = RC[i];
-    double rs = RS[i];
-    if (screen) {
-      if (turned) {
-        const double dx = x - focusX;
-        const double dy = y - focusY;
-        x = halfW + (dx * camC - dy * camS) * scale;
-        y = halfH + (dx * camS + dy * camC) * scale;
-        const double nrc = rc * camC - rs * camS;
-        rs = rs * camC + rc * camS;
-        rc = nrc;
-      } else {
-        x = (x - camX) * scale;
-        y = (y - camY) * scale;
-      }
-      sx *= scale;
-      sy *= scale;
-    }
-    float *d = dst + out * stride;
-    sprite_row(t, i, d, 1.0 - (double)(out + 1) * invDepthDenom);
-    d[0] = (float)x;
-    d[1] = (float)y;
-    d[2] = (float)sx;
-    d[3] = (float)sy;
-    d[6] = (float)rc;
-    d[7] = (float)rs;
-    if (caster) {
-      d[15] = F32(t, COL_SHADOW_H)[i];
-      d[16] = F32(t, COL_SHADOW_OFF_X)[i];
-      d[17] = F32(t, COL_SHADOW_OFF_Y)[i];
-      d[18] = 0;
-      d[19] = 0;
-      d[20] = 0;
-      d[21] = 0;
-    }
-    out++;
-  }
-  *particles = p;
-  return out;
-}
-
-__attribute__((export_name("pack_sprites_general")))
-uint32_t pack_sprites_general(uint32_t table, uint32_t indices, uint32_t count, uint32_t cap, double invDepthDenom,
-                              uint32_t dstByte, uint32_t typeByte, uint32_t particlesByte, uint32_t paramsByte) {
-  return pack_general((const uint32_t *)(uintptr_t)table, indices, count, cap, invDepthDenom,
-                      (float *)(uintptr_t)dstByte, typeByte, (uint32_t *)(uintptr_t)particlesByte,
-                      (const double *)(uintptr_t)paramsByte, 0);
-}
-
-__attribute__((export_name("pack_casters_general")))
-uint32_t pack_casters_general(uint32_t table, uint32_t indices, uint32_t count, uint32_t cap, double invDepthDenom,
-                              uint32_t dstByte, uint32_t typeByte, uint32_t particlesByte, uint32_t paramsByte) {
-  return pack_general((const uint32_t *)(uintptr_t)table, indices, count, cap, invDepthDenom,
-                      (float *)(uintptr_t)dstByte, typeByte, (uint32_t *)(uintptr_t)particlesByte,
-                      (const double *)(uintptr_t)paramsByte, 1);
+                     uint32_t blockByte) {
+  return lamp_frame_rows((float *)(uintptr_t)rowsByte, stampN, (const uint16_t *)(uintptr_t)lightIdxByte, lightCount, invG,
+                         (uint32_t *)(uintptr_t)blockByte);
 }

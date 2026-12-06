@@ -15,12 +15,12 @@ import { Layer } from '../../src/core/layer.js';
 import { Query } from '../../src/core/query.js';
 import { Matrix } from '../../src/vendor/pixi.min.js';
 import { BATCH_SPACE, INSTANCED_SPRITE_FLOATS } from '../../src/render/instancedSpriteBatch.js';
-import { packInstancedRowsWasm } from '../../src/render/gpuPackClient.js';
 import { makePackContext } from '../../src/render/gpuQueueLayout.js';
 import { WASM_DEFAULTS } from '../../src/util/configDefaults.js';
 import { createSceneSharedBuffers } from '../../src/util/sceneSharedBuffers.js';
 
 import { loadWorker, quietly } from '../bench/workerHarness.mjs';
+import { packInstancedRows } from '../reference/gpuPackJs.mjs';
 import { readEngineShader } from './engineShaderSources.mjs';
 
 const MAX = 2000;
@@ -221,8 +221,8 @@ test('the camera\'s transform puts each sprite where the screen-space pack put i
   const cl = layerNamed(px, 'fx');
   const ref = cl.readRef;
   fillLayer(ref, 300, 0x5c2e);
-  // The screen pack (pack_general's screen form, the old path; DX-ONEPATH step 3: no batch packs plain rows now, so the
-  // kernel is called as pre-render calls it) into the layer's rows.
+  // The screen pack (the old path's rows, as the JS pack writes them: DX-ONEPATH step 3 left no batch that packs plain
+  // rows, and 4b took out their kernel) into the layer's rows.
   const rows = new Float32Array(s.renderQueueMemory.buffer, s.customLayerRenderQueues[cl.layerId].rowsByte, FX_ROWS * INSTANCED_SPRITE_FLOATS);
   const q = px._entityUploadQ;
   px._bindSpriteQueue(q, ref, 300);
@@ -232,7 +232,8 @@ test('the camera\'s transform puts each sprite where the screen-space pack put i
       space: BATCH_SPACE.SCREEN, zoom: cam.zoom, cameraX: cam.x, cameraY: cam.y, resolution: cam.res, cameraRot: turn,
       canvasW: 800, canvasH: 600, type: ref.type, depthDenom: FX_ROWS,
     }, FX_ROWS, {});
-    const n = packInstancedRowsWasm(px._pixiGpuPack, q, ctx, rows, INSTANCED_SPRITE_FLOATS, FX_ROWS, false);
+    const n = packInstancedRows(q, ctx, rows, new Uint32Array(rows.buffer, rows.byteOffset, rows.length), INSTANCED_SPRITE_FLOATS,
+      FX_ROWS, false);
     assert.equal(n, 300);
     px._renderZoom = cam.zoom;
     px._renderCameraX = cam.x;
