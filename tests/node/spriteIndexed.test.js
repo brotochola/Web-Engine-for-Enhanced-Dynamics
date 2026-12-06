@@ -208,7 +208,7 @@ test('the piece forms read the step\'s ground code; the casters\' maps stand a g
   assert.ok(sun.includes('vec4 wpG = weedPieceGroundPoint(aQuad, aInstTrim, aInstSize, weedPieceStandShare(aInstTrim, aInstSize));'), 'the sun: each corner from over the floor');
   assert.ok(sun.includes('vec2 wpLand = vec2(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uGroundInvScaleY) + wpG.w * uSunPerp.xy - sunZ * uSunK.xy;'), 'the sun: its width across the ray, lifted along it');
   assert.ok(sun.includes('float x = clamp(weedPieceGroundTop(trim, size) / weedPieceSlab - 1.0, 0.0, 1.0);\n  return x * x;'), 'how much it stands, eased in');
-  assert.ok(sun.includes('  float wide = stand * weedPieceRot.x * l.x;\n'), 'its width\'s share of its x');
+  assert.ok(sun.includes('  float wide = stand * weedPieceRot.x * (q.x - 0.5) * trim.z * weedPieceScale.x;\n'), 'its width\'s share of its x, from its own middle');
   assert.ok(sun.includes('  return vec4(p.x - wide, max(p.y, weedPieceSeam.y), max(slab, weedPieceSeam.y - p.y), wide);\n'), 'the floor point: the row above it, as drawn below; the slab at least');
   assert.ok(sun.includes('  vLocal = aQuad;\n') && !sun.includes('weedQuad') && !sun.includes('GroundQuad'), 'the sun: the whole layer sampled, no cut');
   assert.ok(lamp.includes('(uTileWorld.z > 0.5 && zPerRow <= lamp.z)') && !lamp.includes('weedPieceGrounded && zPerRow'), 'the lamps: no grounded layer left out');
@@ -223,6 +223,7 @@ test('the piece forms read the step\'s ground code; the casters\' maps stand a g
     assert.ok(out.includes('wp.slab = max(6.0 * abs(wpS.y), 1e-3);'), `${form}: the slab, six cell rows`);
     assert.ok(out.includes('weedPieceGroundPoint(weedCast, aQuad, aInstTrim, aInstSize, weedPieceStandShare(weedCast, aInstTrim, aInstSize))'), `${form}: each corner from over the floor`);
     assert.ok(out.includes('let x = clamp(weedPieceGroundTop(c, trim, size) / c.slab - 1.0, 0.0, 1.0);\n  return x * x;'), `${form}: how much it stands, eased in`);
+    assert.ok(out.includes('  let wide = stand * c.rot.x * (q.x - 0.5) * trim.z * c.scale.x;\n'), `${form}: its width from its own middle`);
     assert.ok(out.includes('  return vec4<f32>(p.x - wide, max(p.y, c.seam.y), max(slab, c.seam.y - p.y), wide);\n'), `${form}: the floor point`);
     assert.ok(!out.includes('.low') && !out.includes('weedQuad') && !out.includes('GroundQuad'), `${form}: no low cut, no corner cut`);
   }

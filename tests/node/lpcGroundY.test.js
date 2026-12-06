@@ -131,15 +131,18 @@ test('the clip table: the clock that picks a step\'s layers picks its ground cod
 });
 
 // N-489: PIECE_SUN_GLSL's grounded branch in JS (no root turn, height 1). A layer is a w x h rectangle turned by `turn`
-// about its anchor, the middle of its bottom edge, at `foot` (screen px from the root's ground point, y down), as an .lpc
-// fall turns its pieces about the feet; `seamY` is its frame's floor row from that point.
+// about its anchor on its bottom edge (`ax` of its width from the left, the middle unless given) at `foot` (screen px
+// from the root's ground point, y down), as an .lpc fall turns its pieces about the feet; `seamY` is its frame's floor
+// row from that point.
 const SLAB_ROWS = 6;
 /** The sun's terms (sunMapTerms) for a sun at 28 degrees, its shadows towards the lower left; heightScaleY 1. */
 const SUN = { kx: -1.33, ky: 1.33, perpX: 0.707, perpY: 0.707, hs: 1, inv: 1 };
+/** The same sun behind the character: its shadows straight down the screen, across them the screen's x mirrored. */
+const SUN_BEHIND = { kx: 0, ky: -1.88, perpX: -1, perpY: 0, hs: 1, inv: 1 };
 
 /** Corner q's offset from the anchor, unturned (weedPieceGroundPoint's l), and where it is drawn. */
 function layerLocal(L, q) {
-  return [(q[0] - 0.5) * L.w, (q[1] - 1) * L.h];
+  return [(q[0] - (L.ax ?? 0.5)) * L.w, (q[1] - 1) * L.h];
 }
 function layerPoint(L, q) {
   const [lx, ly] = layerLocal(L, q);
@@ -157,20 +160,19 @@ function standShare(L) {
   return x * x;
 }
 function groundPoint(L, q, stand) {
-  const lx = layerLocal(L, q)[0];
   const p = layerPoint(L, q);
   const c = Math.cos(L.turn);
-  const wide = stand * c * lx;
+  const wide = stand * c * (q[0] - 0.5) * L.w;
   const slab = SLAB_ROWS * (1 - stand * Math.abs(c));
   return [p[0] - wide, Math.max(p[1], L.seamY), Math.max(slab, L.seamY - p[1]), wide];
 }
 
-/** A corner's landing on the floor (floor px) and the height it writes. */
-function sunLanding(L, q) {
+/** A point's landing on the floor (floor px) and the height it writes. */
+function sunLanding(L, q, sun = SUN) {
   const stand = standShare(L);
   const [gx, gy, gz, wide] = groundPoint(L, q, stand);
-  const z = gz / SUN.hs;
-  return { x: gx + wide * SUN.perpX - z * SUN.kx, y: gy * SUN.inv + wide * SUN.perpY - z * SUN.ky, z, stand };
+  const z = gz / sun.hs;
+  return { x: gx + wide * sun.perpX - z * sun.kx, y: gy * sun.inv + wide * sun.perpY - z * sun.ky, z, stand };
 }
 
 /** A body 10 x 40 px falling over about its foot on the floor row, 32 px above the root's ground: turned by `a`. */
@@ -209,6 +211,17 @@ test('N-489: a grounded layer casts each point from over the floor; lying, its f
   const atTop = sunLanding(tilted, [0.5, 0]);
   assert.ok(Math.abs(atTop.z - (tilted.seamY - top[1])) < 1e-9);
   assert.ok(Math.abs(atTop.x - (top[0] - atTop.z * SUN.kx)) < 1e-9 && Math.abs(atTop.y - (tilted.seamY - atTop.z * SUN.ky)) < 1e-9);
+  // A part held off the pivot (a head leaning forward in the pose's art: its middle 0.3 of its width right of the
+  // pivot), tilted 55 degrees, the sun behind: its middle casts from straight under itself, and its width turns about
+  // that middle, so its shadow stays under it (turned about the pivot, the sun's mirror threw it to the other side).
+  const head = { w: 20, h: 16, ax: 0.2, turn: (55 * Math.PI) / 180, foot: [0, -30], seamY: -32 };
+  const mid = layerPoint(head, [0.5, 0]);
+  const atMid = sunLanding(head, [0.5, 0], SUN_BEHIND);
+  assert.ok(mid[1] < head.seamY && atMid.z >= head.seamY - mid[1], 'over the row, at its height or the slab\'s');
+  assert.ok(Math.abs(atMid.x - mid[0]) < 1e-9 && Math.abs(atMid.y - (head.seamY - atMid.z * SUN_BEHIND.ky)) < 1e-9);
+  const left = sunLanding(head, [0, 0], SUN_BEHIND);
+  const right = sunLanding(head, [1, 0], SUN_BEHIND);
+  assert.ok(Math.abs((left.x + right.x) / 2 - atMid.x) < 1e-9, 'its width about its own middle');
   // From upright to flat in 0.01 degree steps: no corner's landing moves by more than half a px a step (N-486's cut
   // jumped 20.6 px at 75.96 degrees here, where it moved a lying corner along its row instead of its column), and the
   // fall passes from standing to lying.
