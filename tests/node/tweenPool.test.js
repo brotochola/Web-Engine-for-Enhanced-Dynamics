@@ -200,7 +200,7 @@ test('an ease that is not a PARTICLE_EASE value throws on every path and claims 
   bind(2);
   for (const ease of ['quad.out', 1.5, PARTICLE_EASE.BOUNCE_OUT + 1]) {
     assert.throws(() => Tween.to(0, { alpha: 0 }, 100, ease), TypeError);
-    assert.throws(() => Tween.to(0, { alpha: 0 }, 100, ease, { delay: 10, onComplete: 'nope' }), TypeError);
+    assert.throws(() => Tween.to(0, { alpha: 0 }, 100, ease, { delay: 10, repeat: 1 }), TypeError);
     assert.throws(() => Tween.to(0, { alpha: 0 }, 0, ease), TypeError, 'the immediate path too');
     assert.throws(() => Tween.toZoom(2, 100, ease), TypeError);
     assert.throws(() => Tween.toZoom(2, 0, ease), TypeError);

@@ -566,10 +566,11 @@ export type SceneConfig = Record<string, unknown> & {
     /**
      * SPMC contact/sensor/hit event ring capacity. `'auto'` (default, N-478) derives it from the
      * scene's body pools (`4×` bodies, rounded up, floor `8192`) when any entity has
-     * `CollisionListener`, or `256` without one. An explicit number is clamped to at least `256`.
+     * `CollisionListener`, or `256` without one. An explicit number is clamped to at least `256`. The rings are made
+     * with the next power of two at or above it.
      */
     contactRingCapacity?: number | 'auto';
-    /** MPSC transform/velocity/rotation command ring capacity (boot-time only; default `4096`). */
+    /** MPSC transform/velocity/rotation command ring capacity (boot-time only; default `4096`; rounded up to a power of two). */
     commandRingCapacity?: number;
     /**
      * Whether Box2D's pool threads spin through a step instead of sleeping between its phases (E-298, E-426): 'auto'
@@ -1295,8 +1296,6 @@ export interface TweenOptions {
   repeat?: number;
   /** Every other cycle runs backwards. */
   yoyo?: boolean;
-  /** A name from the scene's static messages: the entity gets onMessage(name, -1, slot) after the last cycle. */
-  onComplete?: string;
 }
 
 export declare class Tween {
@@ -1310,10 +1309,11 @@ export declare class Tween {
    * `tick`: do not tween a prop the entity's own `tick` also writes (reading it is fine).
    * @returns the slot, or -1 (immediate, refused, pool full or nothing to animate). With
    * both xy and paint props two slots are used and the xy slot is returned when claimed.
+   * When its last cycle ends the entity's `onTweenEnd(slot)` runs with this slot (not after a cancel or a despawn).
    */
   static to(entityIndex: number, props: TweenProps, ms: number, ease?: ParticleEase, options?: TweenOptions): number;
-  /** Tween `Camera.targetZoom`. `ms <= 0` sets it at once and returns -1. */
-  static toZoom(zoom: number, ms: number, ease?: ParticleEase, options?: Omit<TweenOptions, 'onComplete'>): number;
+  /** Tween `Camera.targetZoom`. `ms <= 0` sets it at once and returns -1. Its end calls no hook. */
+  static toZoom(zoom: number, ms: number, ease?: ParticleEase, options?: TweenOptions): number;
   /** Cancel live tweens of an entity; `kind` is 0 paint, 1 xy, 2 zoom, omitted = all. */
   static cancel(entityIndex: number, kind?: number | null): void;
   /** Advance this worker's slot block by `dt` ms. Returns live slots advanced. */
@@ -1883,6 +1883,13 @@ export declare class GameObject {
    */
   onMessage(name: string, from: number, a: number, b: number, c: number, d: number): void;
   static onMessage?(entityIndex: number, name: string, from: number, a: number, b: number, c: number, d: number): void;
+  /**
+   * One of its tweens ended its last cycle (after its delay, repeats and yoyo, on scaled time); slot is the one
+   * Tween.to returned, already free. Not after Tween.cancel or a despawn; once for an xy + paint pair; never for
+   * Tween.toZoom. Runs on its logic worker, before the ticks, the frame the tween ended or the next.
+   */
+  onTweenEnd(slot: number): void;
+  static onTweenEnd?(entityIndex: number, slot: number): void;
   /**
    * A play-once animation (setAnimation(name, false)) or an Adobe clip played without loop finished, on screen or off.
    * Runs on the logic worker that ticks it, after the ticks.
@@ -4772,6 +4779,11 @@ export declare class ParticleComponent extends Component {
   static initialAlpha: Float32Array;
   static stayOnTheFloor: Uint8Array;
   static despawnOnGroundContact: Uint8Array;
+  /**
+   * The tweened properties (PARTICLE_TWEEN bits). The tween columns (easeId, the From/To pairs, angularVelFrom/To,
+   * easeIds) hold meaning only for a particle with tweenMask or hasAngularVel set; an untweened particle's hold whatever
+   * its slot's last particle left.
+   */
   static tweenMask: Uint16Array;
   static easeId: Uint8Array;
   static alphaFrom: Float32Array;
@@ -5098,12 +5110,14 @@ export interface ShadowCasterLightSideByIndex {
 export interface ShadowCasterSpriteOptions {
   /**
    * 'light' (the default): the card faces each light. 'fixed': it stands along the object through its anchor and shows the
-   * object face on, for every light: a fence, a wall. One value for the entity, kept until set again.
+   * object face on, for every light: a fence, a wall. One value for the entity, kept until set again. A character of
+   * layers (.lpc, Adobe Animate) throws on 'fixed': its layers' card faces each light.
    */
   orient?: 'light' | 'fixed';
   /**
    * Another frame of the atlas as the silhouette (was setTexture): a tree whose branches are decorations casts its whole
-   * silhouette while its trunk stays the sprite.
+   * silhouette while its trunk stays the sprite. A character of layers (.lpc, Adobe Animate) throws: its layers are its
+   * silhouette.
    */
   frame?: string;
   /** With `frame`: its scale (0 or left out: the sprite's). */
@@ -5113,7 +5127,8 @@ export interface ShadowCasterSpriteOptions {
   /**
    * With `frame`, that frame's own anchor, 0 to 1 of it (left out: the sprite's), as setTexture took it. Without one, how far
    * the foot moves from the sprite's anchor, in fractions of the sprite (was anchorOffsetX): a rare case, since the base is
-   * measured from the frame and `baseRadius` corrects it.
+   * measured from the frame and `baseRadius` corrects it. Without a frame it does not move a character of layers' card,
+   * which stands on its feet (or on its frame's groundY).
    */
   anchorX?: number;
   /** See anchorX (was anchorOffsetY without a frame). */
@@ -5126,7 +5141,10 @@ export interface ShadowCasterSpriteOptions {
 export interface ShadowCasterLightSide {
   /** Its card for this kind of light: standing on its base, the frame that light sees. */
   setSprite(options?: ShadowCasterSpriteOptions): ShadowCaster;
-  /** Its solid for this kind of light: each pixel where it is in 3D (needs the sheet's heightMap). */
+  /**
+   * Its solid for this kind of light: each pixel where it is in 3D (needs the sheet's heightMap). A character of layers
+   * (.lpc, Adobe Animate) throws: no layer carries heights.
+   */
   setHeightMap(): ShadowCaster;
   /** No shadow from this kind of light. */
   clear(): ShadowCaster;
@@ -5158,7 +5176,10 @@ export interface ShadowCasterLightSide {
  * Casts the entity's shadow from the sun and from the lamps that cast (LightEmitter.castShadows), each light its own way
  * (DX-CASTER): by default its sheet's (CAST_KIND.AUTO), else what the setters say for every light, or for the sun or the
  * lamps alone (`sun`, `lamps`); the last setter wins. A DirectionalSprite casts the frame each light sees, and a lamp is
- * not shaded by its own entity, into the sun's and the lamps' shadow maps (lighting.shadows).
+ * not shaded by its own entity, into the sun's and the lamps' shadow maps (lighting.shadows). A character of layers (a
+ * class with LpcAnimComponent or AdobeAnimComponent) casts its layers' card: it takes clear() (sun., lamps.), opacity,
+ * setSprite({ heightScale }) and baseRadius; setHeightMap(), setSprite({ frame }) and setSprite({ orient: 'fixed' }) throw
+ * at the call.
  */
 export declare class ShadowCaster extends Component {
   // E-533: everything the instance's methods do, by index (they call these), for code that holds an index.
@@ -5177,7 +5198,10 @@ export declare class ShadowCaster extends Component {
   static setSelfShadow(index: number, value: boolean | 'auto' | 'off' | null): void;
   /** Its card for every light: standing on its base, the frame each light sees (`orient: 'fixed'`: along the object). */
   setSprite(options?: ShadowCasterSpriteOptions): this;
-  /** Its solid for every light: each pixel where it is in 3D (needs the sheet's heightMap). */
+  /**
+   * Its solid for every light: each pixel where it is in 3D (needs the sheet's heightMap). A character of layers (.lpc,
+   * Adobe Animate) throws: no layer carries heights.
+   */
   setHeightMap(): this;
   /** No shadow from any light. */
   clear(): this;
@@ -5186,8 +5210,8 @@ export declare class ShadowCaster extends Component {
   /** The setters for the lamps (and headlights) alone. */
   readonly lamps: ShadowCasterLightSide;
   /**
-   * How much light it takes out, 0 to 1 (1 at spawn); a wall under 1 lets `1 - opacity` of what it stops through. The
-   * layer shadows read it (the sun's in 'layer' mode, the lamps' stamps); the shadow maps do not yet.
+   * How much light it takes out, 0 to 1 (1 at spawn), in the sun's and the lamps' shadow maps (a character of layers'
+   * card too); a wall under 1 lets `1 - opacity` of what it stops through.
    */
   get opacity(): number;
   set opacity(value: number);
@@ -5244,7 +5268,8 @@ export declare class ShadowCaster extends Component {
   set selfShadow(value: boolean | 'auto' | 'on' | 'off' | null);
   /**
    * The base's radius in px, correcting the one measured from the frame; 0 (the default) keeps the measured base. Replaces
-   * anchorOffsetX / anchorOffsetY. Kept for the 3D shadows.
+   * anchorOffsetX / anchorOffsetY. Kept for the 3D shadows. On a character of layers, a round base about its feet: the
+   * card stands that far towards each light.
    */
   baseRadius: number;
   static readonly ARRAY_SCHEMA: {

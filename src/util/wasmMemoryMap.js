@@ -114,8 +114,6 @@ export function spatialPublishRegions(entityCount, maxNeighbors, spatialWorkers,
  *   held, for the persist check (W4c; u8, i32, u16, u16, the two buffers back to back).
  * With `emit.adobe` (W27, the Adobe Animate emit in the same kernel), what it reads besides:
  * - adobeAnim: the AdobeAnimComponent block (Component.initializeArrays at the region's byte, as above);
- * - emitStashX, emitStashY, emitStashRotC, emitStashRotS: the collector's pose stash (f32 per row), where the
- *   collect writes the poses when a frame has Adobe roots (the queue's own columns otherwise, E-98d);
  * - emitAdobeAssets: the Adobe assets' tables, a directory of EMIT_ADOBE_MAX_ASSETS records
  *   (EMIT_ADOBE_ASSET_BYTES each, preRenderEmitClient.js writes them) and the clip arrays after it
  *   (`emit.adobe.tableBytes`, sized from the compiled assets: emitAdobeTablesBytes); an asset that does not fit is not
@@ -230,12 +228,8 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
     if (emit.adobe) {
       regions.push(
         { name: 'adobeAnim', owner: 'every worker (AdobeAnimComponent)', bytes: emit.adobe.animBytes | 0 },
-        // DX-GPUANIM phase 5: the .lpc characters' component, beside Adobe's (they share the asset tables and the stash).
+        // DX-GPUANIM phase 5: the .lpc characters' component, beside Adobe's (they share the asset tables).
         ...((emit.adobe.lpcAnimBytes | 0) > 0 ? [{ name: 'lpcAnim', owner: 'every worker (LpcAnimComponent)', bytes: emit.adobe.lpcAnimBytes | 0 }] : []),
-        { name: 'emitStashX', owner: 'pre-render', bytes: n * 4 },
-        { name: 'emitStashY', owner: 'pre-render', bytes: n * 4 },
-        { name: 'emitStashRotC', owner: 'pre-render', bytes: n * 4 },
-        { name: 'emitStashRotS', owner: 'pre-render', bytes: n * 4 },
         { name: 'emitAdobeAssets', owner: 'pre-render', bytes: EMIT_ADOBE_MAX_ASSETS * EMIT_ADOBE_ASSET_BYTES + (emit.adobe.tableBytes | 0) },
       );
     }

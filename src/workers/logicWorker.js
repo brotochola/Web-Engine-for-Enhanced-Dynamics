@@ -15,7 +15,7 @@ import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { CLIP_TIMING_WORDS } from '../core/animationClips.js';
-import { drainMessages } from '../util/messageRing.js';
+import { drainMessages, MESSAGE_ID_TWEEN_END } from '../util/messageRing.js';
 import {
   clearStaticHookTables,
   createStaticHookTables,
@@ -695,6 +695,8 @@ class LogicWorker extends AbstractWorker {
     this.markActiveTypes = [];
     this._entityClassByType = [];
     clearStaticHookTables(this.staticHooks);
+    // DX-TWEENEND: the types whose tweens tell their end (this worker's Tween.tick finds ends of any entity's tweens).
+    Tween.endHookByType.fill(0);
 
     for (const classInfo of this.registeredClasses) {
       const { name, poolSize, startIndex, endIndex, entityType } = classInfo;
@@ -712,6 +714,7 @@ class LogicWorker extends AbstractWorker {
         noteEntityType(entityType, EntityClass);
         resolveStaticHooks(this.staticHooks, EntityClass, entityType, GameObject);
         this.gotShotMethodByType[entityType] = definesMethodBelow(EntityClass, GameObject, 'onGotShot') ? 1 : 0;
+        Tween.endHookByType[entityType] = definesHook(EntityClass, GameObject, 'onTweenEnd') ? 1 : 0;
 
         // Pre-computed typed array of all entity indices for this class
         // Uses Uint16 since max entities = 65535 (fits in 16 bits)
@@ -2496,6 +2499,10 @@ class LogicWorker extends AbstractWorker {
   _onMessageEvent(target, from, nameId, gen, a, b, c, d) {
     if (Transform.active[target] === 0 || Messages.spawnGen[target] !== gen) return;
     const type = Transform.entityType[target];
+    if (nameId === MESSAGE_ID_TWEEN_END) {
+      this._onTweenEnd(target, type, a | 0);
+      return;
+    }
     if (this.messageListenerByType[type] !== 1) return;
     // E-528: the type's static form, with no instance, else the instance's method.
     const onMessage = this.staticHooks.onMessage[type];
@@ -2508,6 +2515,23 @@ class LogicWorker extends AbstractWorker {
       }
     } catch (error) {
       this._entityThrew(error, target, 'onMessage');
+    }
+  }
+
+  /** DX-TWEENEND: the engine record a tween's end left on this inbox (Tween._cycleEnd): the entity's onTweenEnd(slot). */
+  _onTweenEnd(target, type, slot) {
+    if (Tween.endHookByType[type] !== 1) return;
+    // E-528: the type's static form, with no instance, else the instance's method.
+    const onTweenEnd = this.staticHooks.onTweenEnd[type];
+    try {
+      if (onTweenEnd !== null) {
+        onTweenEnd.call(this._entityClassByType[type], target, slot);
+      } else {
+        const obj = this.gameObjects[target] ?? this._makeInstance(target);
+        if (obj) obj.onTweenEnd(slot);
+      }
+    } catch (error) {
+      this._entityThrew(error, target, 'onTweenEnd');
     }
   }
 

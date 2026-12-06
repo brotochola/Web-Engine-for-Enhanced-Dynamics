@@ -26,7 +26,10 @@
 //                of its clock
 //   ?lit=1       lit and still: a fixed low sun and 4 lamps cast every character's shadow (each root a ShadowCaster) over
 //                a grass floor; implies ?still=1, and ?characters defaults to 60 instead of 2000 (lighting is off without it)
+//   ?casterWays=1  with ?lit=1: the characters take, in turn, the ShadowCaster ways a character of layers honours (N-487,
+//                casterWaysKnob.js): the default, sun.clear(), lamps.clear(), opacity 0.4, heightScale 1.8, baseRadius 10
 import WEED from '/src/index.js';
+import { CASTER_WAYS } from './casterWaysKnob.js';
 import { LPC_CROWD_ACTIONS, LpcCrowdCharacter, LpcCrowdLamp } from './lpcCrowd/lpcCrowdEntities.js';
 
 const { Scene, Camera, Sun, seededRandom, LAYER_KIND } = WEED;
@@ -75,7 +78,7 @@ const LAMP_AT = [[0.2, 0.3], [0.8, 0.3], [0.2, 0.8], [0.8, 0.8]];
 export const stressSceneConfig = {
   requested: {
     characters: COUNT, zoom: ZOOM, seed: SEED, keyed: KEYED ? 1 : 0, still: STILL ? 1 : 0, backend: BACKEND, lit: LIT ? 1 : 0,
-    variety: VARIETY, atlas: ATLAS_SIDE, page: PAGE_SIDE, baked: BAKED ? 1 : 0,
+    variety: VARIETY, atlas: ATLAS_SIDE, page: PAGE_SIDE, baked: BAKED ? 1 : 0, casterWays: CASTER_WAYS ? 1 : 0,
   },
 };
 
@@ -149,6 +152,8 @@ export class LpcCrowdScene extends Scene {
         walkVy: STILL ? 0 : Math.sin(angle) * speed,
         // One more draw of the seed a character: a still crowd's layout is its own.
         ...(STILL ? { stillUnits: Math.floor(rng() * 3000) } : {}),
+        // ?casterWays=1: its turn in the crowd, which picks its ShadowCaster way (no draw of the seed).
+        order: i,
       });
     }
     if (LIT) {

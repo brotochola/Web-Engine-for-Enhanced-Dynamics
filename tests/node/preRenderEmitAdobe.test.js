@@ -202,7 +202,7 @@ function registerAssets({ plain = false } = {}) {
 
 async function setup({
   ySort = true, hasOrder = true, maxItems = 8000, count = 1200, seed = 0xad0, tablesBytes = 4 * 1048576,
-  plain = false, shadows = true,
+  plain = false, shadows = true, poses = 'apart',
 }) {
   registerAssets({ plain });
   const caps = gpuQueueCaps(maxItems, { enabled: false });
@@ -292,7 +292,6 @@ async function setup({
   for (const C of [LightEmitter, ParticleComponent, BulletComponent]) assert.equal(Object.values(C).find(ArrayBuffer.isView)?.buffer, m.buffer, `${C.name} is in the memory`);
   assert.equal(AdobeAnimComponent.scaleX.buffer, m.buffer, 'AdobeAnimComponent is in the memory');
   assert.equal(LpcAnimComponent.scaleX.buffer, m.buffer, 'LpcAnimComponent is in the memory');
-  assert.equal(worker._renderablePx.buffer, m.buffer, 'the pose stash is in the memory');
   assert.ok(worker._emitWasm, 'the worker bound the kernel');
   worker._decorationZoomAlpha = 0.6;
   worker._animEndByType = new Uint8Array(256).fill(1);
@@ -395,7 +394,8 @@ async function setup({
     DecorationComponent.anchorY[d] = r();
   }
 
-  // The collector: roots, sprites, decorations and rows of other types, poses in the stash (a frame with a root).
+  // The collector: roots, sprites, decorations and rows of other types (a frame with roots), and its poses: in queue A's
+  // own columns with `poses: 'queue'`, where the collect writes them (N-501); else apart, in queue B's.
   const types = [];
   const indices = [];
   for (let q = 0; q < count; q++) {
@@ -416,7 +416,9 @@ async function setup({
     worker._renderableIndex[q] = indices[q];
     worker._renderableY[q] = Math.round(r() * 3000) * 128 + (q % 3 === 0 ? -0 : 0);
   }
-  const stash = { x: worker._renderablePx, y: worker._renderablePy, rc: worker._renderableRotC, rs: worker._renderableRotS };
+  const into = poses === 'queue' ? worker.renderQueueBuffers[0] : worker.renderQueueBuffers[1];
+  assert.equal(worker.renderQueueX, worker.renderQueueBuffers[0].x, 'the emit writes queue A');
+  const stash = { x: into.x, y: into.y, rc: into.rotC, rs: into.rotS };
   const source = () => worker._fillEmitSource(count, maxItems, worker._renderableY, worker._renderableType,
     worker._renderableIndex, stash.x, stash.y, stash.rc, stash.rs, true, hasOrder, hasOrder && ySort);
 
@@ -627,20 +629,31 @@ test('frames without a root after the asset tables keep row i at queue row i', a
   assert.ok(calls.every((c) => c === k.count), 'one queue row per collector row');
 });
 
-// DX-GPUANIM phase 5: the collector put its poses straight into the queue's pose columns in a frame with no Adobe
-// character, though .lpc ones had roots: their pieces wrote those columns over the later roots' poses, and every
-// character was drawn where the first ones stood.
-test('a frame with .lpc roots and no Adobe one collects its poses apart from the queue', async () => {
+// N-501: a root is one row or none (DX-ONEPATH), so the rows after a held root move up and each collector row's pose is
+// read before a later row writes over it: the poses go straight into the queue's own columns in a frame with roots too.
+// (DX-GPUANIM phase 5 found them overwritten there while the emit still expanded a root into its pieces.)
+test('a frame with piece roots collects its poses into the queue itself', async () => {
   const k = await setup({ seed: 0xadb });
   const w = k.worker;
-  w._frameAdobeEntities = [];
-  w._frameLpcEntities = [];
-  w._bindCollectPoses();
-  assert.equal(w._collectPx, w.renderQueueX, 'no piece roots: the poses go straight into the queue');
-  w._frameLpcEntities = [0, 1, 2];
-  w._bindCollectPoses();
-  assert.notEqual(w._collectPx, w.renderQueueX, '.lpc roots: the poses go to the stash');
-  assert.equal(w._collectPx, w._renderablePx);
+  for (const [adobe, lpc] of [[[], []], [[], [0, 1, 2]], [[3, 4], []]]) {
+    w._frameAdobeEntities = adobe;
+    w._frameLpcEntities = lpc;
+    w._bindCollectPoses();
+    assert.equal(w._collectPx, w.renderQueueX, `Adobe roots ${adobe.length}, .lpc roots ${lpc.length}`);
+    assert.equal(w._collectRotS, w.renderQueueRotS);
+  }
+});
+
+test("held roots with the poses in the queue's own columns: the rows move up and read each pose before it is overwritten", async (t) => {
+  for (const [ySort, seed] of [[true, 0xae1], [false, 0xae2]]) {
+    const k = await setup({ ySort, seed, poses: 'queue' });
+    assert.equal(k.source().stashX, k.worker.renderQueueX, "the stash is the queue's own x column");
+    const { calls, js } = compare(k, 6);
+    assert.ok(calls.every((c) => c !== EMIT_DECLINED), `ySort ${ySort}: the kernel took every frame`);
+    const roots = k.types.filter((x) => x === 6).length;
+    assert.ok(roots > 0 && js.out[0].written === k.count - roots, 'every root held, the rows after each moved up');
+    t.diagnostic(`ySort ${ySort}: ${k.count} collector rows, ${roots} roots held`);
+  }
 });
 
 test('a LiquidFun row still declines the frame', async () => {

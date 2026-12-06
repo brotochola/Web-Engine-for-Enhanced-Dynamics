@@ -126,8 +126,7 @@ function tweenReference(n, idBytes) {
   col('entity', idBytes);
   for (const name of ['duration', 'elapsed', 'from0', 'to0', 'from1', 'to1', 'from2', 'to2', 'from3', 'to3', 'tintFrom', 'tintTo']) col(name, 4);
   col('repeat', 2);
-  col('doneMsg', 2);
-  col('flags', 1);
+  col('flags', 1); // DX-TWEENEND: the doneMsg column (2 bytes a slot) before it went with onComplete
   return { columns: out, bytes: o };
 }
 

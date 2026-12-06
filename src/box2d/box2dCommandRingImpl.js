@@ -7,6 +7,9 @@
 // Sequence-slot MPSC: HDR_WRITE/HDR_READ are monotonic claim counters.
 // Per-slot seq at base+0; payload at base+1..6. Init seq[i]=i.
 // Publish stores claim+1; consumer frees with read+cap.
+// N-484: the counters and sequences are Int32 and wrap past 2^31 - 1 (about 66 hours at Predator's 9 000 commands a
+// second). The capacity is a power of two, so the slot (count & (cap - 1)) stays in order across the wrap, and every
+// comparison of two counts goes through | 0.
 
 (function (global) {
   var BOX2D_CMD = Object.freeze({
@@ -89,7 +92,9 @@
   }
 
   function createCommandRingSab(cmdCapacity) {
-    var cap = Math.max(64, (cmdCapacity == null ? BOX2D_CMD_DEFAULT_CAPACITY : cmdCapacity) | 0);
+    var want = Math.max(64, (cmdCapacity == null ? BOX2D_CMD_DEFAULT_CAPACITY : cmdCapacity) | 0);
+    var cap = 64;
+    while (cap < want) cap *= 2;
     var bytes = (BOX2D_CMD_HEADER_I32 + cap * BOX2D_CMD_STRIDE_I32) * 4;
     var sab = new SharedArrayBuffer(bytes);
     var i32 = new Int32Array(sab);
@@ -125,14 +130,14 @@
     for (;;) {
       var write = Atomics.load(ringI32, HDR_WRITE);
       var read = Atomics.load(ringI32, HDR_READ);
-      if (write - read >= cap) {
+      if (((write - read) | 0) >= cap) {
         Atomics.add(ringI32, HDR_OVERFLOW, 1);
         return false;
       }
       if (Atomics.compareExchange(ringI32, HDR_WRITE, write, write + 1) !== write) {
         continue;
       }
-      var base = BOX2D_CMD_HEADER_I32 + (write % cap) * BOX2D_CMD_STRIDE_I32;
+      var base = BOX2D_CMD_HEADER_I32 + (write & (cap - 1)) * BOX2D_CMD_STRIDE_I32;
       // Slot free when seq == claim (producer owns after CAS).
       while (Atomics.load(ringI32, base) !== write) {
         /* wait prior lap consumer / slower peer publish */
@@ -163,14 +168,14 @@
     for (;;) {
       var write = Atomics.load(ringI32, HDR_WRITE);
       var read = Atomics.load(ringI32, HDR_READ);
-      if (write - read >= cap) {
+      if (((write - read) | 0) >= cap) {
         Atomics.add(ringI32, HDR_OVERFLOW, 1);
         return -1;
       }
       if (Atomics.compareExchange(ringI32, HDR_WRITE, write, write + 1) !== write) {
         continue;
       }
-      var base = BOX2D_CMD_HEADER_I32 + (write % cap) * BOX2D_CMD_STRIDE_I32;
+      var base = BOX2D_CMD_HEADER_I32 + (write & (cap - 1)) * BOX2D_CMD_STRIDE_I32;
       // Slot free when seq == claim (producer owns after CAS).
       while (Atomics.load(ringI32, base) !== write) {
         /* wait prior lap consumer / slower peer publish */
@@ -565,8 +570,8 @@
     var n = 0;
     for (;;) {
       var read = Atomics.load(i32, HDR_READ);
-      var base = BOX2D_CMD_HEADER_I32 + (read % cap) * BOX2D_CMD_STRIDE_I32;
-      if (Atomics.load(i32, base) !== read + 1) break;
+      var base = BOX2D_CMD_HEADER_I32 + (read & (cap - 1)) * BOX2D_CMD_STRIDE_I32;
+      if (Atomics.load(i32, base) !== ((read + 1) | 0)) break;
       var op = i32[base + 1] | 0;
       var entity = i32[base + 2] | 0;
       var aI = i32[base + 3] | 0;

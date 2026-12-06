@@ -45,8 +45,8 @@ What follows from that:
 | Neighbors | — | — | — | `this.neighborCount`, `this.getNeighbor(i)` (precomputed by the spatial workers) |
 | Messages between objects | `SendMessage`, events | signals | events | `this.sendTo(other, 'hit', 10)` → `onMessage(name, from, a, b, c, d)`; names in the scene's `static messages` |
 | Tell the UI | events | signals | events | `this.emit('died', data)` → `scene.on('died', fn)` |
-| Delays and timers | coroutines, `Invoke` | `Timer`, `await` | `time.delayedCall` | `Tween.to(…, { delay, onComplete: 'name' })`, or a counter in a component field |
-| Tweens | DOTween | `Tween` | `this.tweens.add` | `Tween.to(index, props, ms, ease, { delay, repeat, yoyo, onComplete })` |
+| Delays and timers | coroutines, `Invoke` | `Timer`, `await` | `time.delayedCall` | `Tween.to(…, { delay })` and the entity's `onTweenEnd(slot)`, or a counter in a component field |
+| Tweens | DOTween | `Tween` | `this.tweens.add` | `Tween.to(index, props, ms, ease, { delay, repeat, yoyo })` → `onTweenEnd(slot)` on the entity |
 | Sprite animation | Animator | `AnimationPlayer` | `anims.play` | `setSpritesheet('hero')`, `setAnimation('run', loop)`, `setAnimationSpeed(0.25)`, `onAnimationEnd(name)` |
 | Flip | `flipX` | `flip_h` | `setFlipX` | `this.flipX = true`, `this.setFlip(x, y)` |
 | Size | `transform.localScale` | `scale` | `setDisplaySize` | `this.setDisplaySize(w, h)`, `this.setScale(sx, sy)`; `this.collider.fitToSprite()` |

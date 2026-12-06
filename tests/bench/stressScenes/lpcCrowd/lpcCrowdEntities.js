@@ -1,4 +1,5 @@
 import WEED from '/src/index.js';
+import { CASTER_WAYS, applyCasterWay } from '../casterWaysKnob.js';
 
 const { GameObject, LpcAnimComponent, ShadowCaster, LightEmitter } = WEED;
 
@@ -28,8 +29,12 @@ export class LpcCrowdCharacter extends GameObject {
   originY = 0;
 
   onSpawned(spawnConfig = {}) {
-    // `?lit=1`: the root casts its own silhouette (the normal ShadowCaster path).
-    if (LIT) this.shadowCaster.setSprite({ heightScale: 1 });
+    // `?lit=1`: the root casts its own silhouette (the normal ShadowCaster path); with `?casterWays=1` the way its turn in
+    // the crowd gives it (casterWaysKnob.js).
+    if (LIT) {
+      this.shadowCaster.setSprite({ heightScale: 1 });
+      if (CASTER_WAYS) applyCasterWay(this.shadowCaster, spawnConfig.order ?? 0);
+    }
     const action = spawnConfig.action ?? 'walk';
     const walks = WALK && action.endsWith('walk');
     this.walkVx = walks ? spawnConfig.walkVx ?? 0 : 0;

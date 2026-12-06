@@ -65,13 +65,13 @@ test('an animated sprite keeps animating in a scene where nothing else changes',
 
 // E-98b. A persist frame of sprites only skips the emit loop, which would only count the rows: the
 // count it publishes and the poses the persist pass wrote must be what the loop gave.
-// E-98d. With no Adobe root the collect writes poses straight into the queue; with one, into the
-// stash the emit copies from. Both arrangements must publish the same queue.
-for (const adobe of [null, [N + 7]]) test(`a persist frame of sprites only publishes every row and its pose (${adobe ? 'stash' : 'poses in the queue'})`, async () => {
+// E-98d, N-501. The collect writes poses straight into the queue, with or without Adobe characters in the frame (it used
+// to write them into a stash apart when there was one). Both frames must publish the same queue.
+for (const adobe of [null, [N + 7]]) test(`a persist frame of sprites only publishes every row and its pose (${adobe ? 'an Adobe character in the frame' : 'none'})`, async () => {
   Layer.reset();
   Layer.initializeFromConfig({}, { decals: {}, castedShadows: {}, entities: {}, lighting: {} }, true);
   try {
-    // The stash is in the memory with the Adobe regions, as a scene with Adobe characters has it.
+    // With the Adobe regions, as a scene with Adobe characters has them.
     const { worker: w } = await bootEmitWorker(N, { adobe: adobe !== null });
     for (let e = 0; e < N; e++) {
       Transform.active[e] = 1;
@@ -91,7 +91,7 @@ for (const adobe of [null, [N + 7]]) test(`a persist frame of sprites only publi
       w._renderableCount = 0;
       w._frameAdobeEntities = adobe;
       w._bindCollectPoses();
-      assert.equal(w._collectPx === w.renderQueueX, adobe === null, 'where the collect writes poses');
+      assert.equal(w._collectPx, w.renderQueueX, 'the collect writes the poses into the queue');
       for (let e = 0; e < N; e++) w.collectRenderable(0, e);
       w.buildRenderQueue(1000 / 60);
       assert.equal(w.renderQueueCount[0], N, `frame ${f}: every row published`);

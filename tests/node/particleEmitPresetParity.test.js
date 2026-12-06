@@ -85,14 +85,24 @@ function ulp32(a, b) {
   return 2 ** (Math.floor(Math.log2(m)) - 23);
 }
 
+/**
+ * N-479: the tween columns hold meaning only for a tweened or spinning particle (tweenMask or hasAngularVel): the emit
+ * leaves an untweened one's as they were, where the old emit wrote them.
+ */
+const TWEEN_COLUMNS = new Set(['easeId', 'alphaFrom', 'alphaTo', 'scaleXFrom', 'scaleXTo', 'scaleYFrom', 'scaleYTo', 'tintFrom',
+  'tintTo', 'rotFrom', 'rotTo', 'angularVelFrom', 'angularVelTo', 'easeIds']);
+const untweened = (columns, i) => columns.tweenMask[i] === 0 && columns.hasAngularVel[i] === 0;
+
 function assertSame(a, b, label) {
   assert.equal(b.returned, a.returned, `${label}: particles spawned`);
   for (const key of COLUMNS) {
     const x = a.columns[key];
     const y = b.columns[key];
     const trig = TRIG_COLUMNS.has(key);
+    const tween = TWEEN_COLUMNS.has(key);
     for (let i = 0; i < x.length; i++) {
       if (Object.is(x[i], y[i])) continue;
+      if (tween && untweened(a.columns, i)) continue;
       if (trig && Math.abs(x[i] - y[i]) <= TRIG_ULPS * ulp32(x[i], y[i])) continue;
       assert.fail(`${label}: ${key}[${i}] ${y[i]} where the old emit wrote ${x[i]}`);
     }
@@ -458,4 +468,26 @@ test('presets outlive a scene change: reset() keeps them', () => {
   setup();
   assert.equal(run(ParticleEmitter, 1, (E) => E.emitPreset(id)).returned, 2);
   assert.equal(ParticleComponent.x[liveSlots()[0]], 5);
+});
+
+test('an untweened spark leaves its slot\'s tween columns; a tweened or a spinning one writes them (N-479)', () => {
+  setup();
+  for (const [label, cfg, writes] of [
+    ['untweened', { x: 10, y: 20, speed: 3, alpha: 0.5, scale: { min: 1, max: 2 }, rotation: 30, tint: 0x336699 }, false],
+    ['an alpha tween', { x: 10, y: 20, alpha: { from: 1, to: 0 } }, true],
+    ['a spin', { x: 10, y: 20, angularVelocity: 90 }, true],
+  ]) {
+    for (const key of TWEEN_COLUMNS) ParticleComponent[key].fill(7);
+    ParticleEmitter.resetFreeListInterleaved(1);
+    globalThis.rng = seededRandom(1, 'n479');
+    const n = ParticleEmitter.emit({ ...cfg, count: 4, lifespan: 500 });
+    assert.equal(n, 4, `${label}: spawned`);
+    const slots = liveSlots();
+    for (const key of TWEEN_COLUMNS) {
+      const kept = slots.filter((i) => ParticleComponent[key][i] === 7).length;
+      if (writes) assert.equal(kept, 0, `${label}: ${key} written`);
+      else assert.equal(kept, slots.length, `${label}: ${key} left as it was`);
+    }
+    for (const i of slots) ParticleComponent.active[i] = 0;
+  }
 });

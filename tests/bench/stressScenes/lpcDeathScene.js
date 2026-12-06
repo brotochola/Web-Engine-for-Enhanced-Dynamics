@@ -7,7 +7,6 @@
 //   ?lamp=0         the sun alone (no lamp)
 //   ?sun=0          the lamp alone (no sun)
 //   ?sunAngle=<deg> where the sun's shadows go (degrees: 0 east, 90 south, the default 135 south-west, down-left)
-//   ?cast=heightMap the character casts its height map's solid instead of its silhouette (the sheet ships one)
 //   ?zoom=<z>       the camera's zoom (default 4)
 //   ?backend=webgpu the renderer (default WebGL)
 import WEED from '/src/index.js';
@@ -25,7 +24,6 @@ const FACINGS = ONLY_DIRECTION ? [ONLY_DIRECTION] : DIRECTIONS;
 const RATE = Number(params?.get('rate') ?? 1) || 1;
 const LAMP = params?.get('lamp') !== '0';
 const SUN = params?.get('sun') !== '0';
-const CAST_HEIGHT_MAP = params?.get('cast') === 'heightMap';
 const ZOOM = Number(params?.get('zoom') ?? 4) || 4;
 const BACKEND = params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 
@@ -59,9 +57,9 @@ class DyingCharacter extends GameObject {
   dying = false;
 
   onSpawned() {
-    // As lpcCrowdScene's characters cast: the root's own silhouette, or with ?cast=heightMap the sheet's height map.
-    if (CAST_HEIGHT_MAP) this.shadowCaster.setHeightMap();
-    else this.shadowCaster.setSprite({ heightScale: 1 });
+    // As lpcCrowdScene's characters cast: the root's own silhouette (a character of layers has no height map to cast:
+    // setHeightMap throws on one, N-487).
+    this.shadowCaster.setSprite({ heightScale: 1 });
     this.lpcAnimComponent.setAsset('rati', 'idle', this.facing());
     this.startStep();
   }

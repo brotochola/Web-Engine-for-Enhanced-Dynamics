@@ -220,6 +220,7 @@ Each hook has two forms. The method runs on the entity's instance (`this`). The 
 | `onScreenExit()` | `static onScreenExit(entityIndex)` | `CameraInOutListener` | The camera's view no longer holds it. Runs on a logic worker, after its tick (after the ticks for a type without tick()). |
 | `onGotShot(damage, hitX, hitY, ownerId, shooterEntityType)` | `static onGotShot(entityIndex, damage, hitX, hitY, ownerId, shooterEntityType)` |  | A BulletPool bullet hit this entity: the damage, where, the shooter and its entity type. Runs on a logic worker, at the start of its frame. |
 | `onMessage(name, from, a, b, c, d)` | `static onMessage(entityIndex, name, from, a, b, c, d)` |  | A message from sendTo or scene.sendToEntity (the scene lists its name in static messages); from is the sender's index, -1 for the scene. Runs on a logic worker, the frame after it was sent, before the ticks. |
+| `onTweenEnd(slot)` | `static onTweenEnd(entityIndex, slot)` |  | One of its tweens ended its last cycle (after its delay, repeats and yoyo, on scaled time); slot is the one Tween.to returned, already free. Not after Tween.cancel or a despawn; once for an xy + paint pair; never for Tween.toZoom. Runs on its logic worker, before the ticks, the frame the tween ended or the next. |
 | `onAnimationEnd(name)` | `static onAnimationEnd(entityIndex, name)` |  | A play-once animation (setAnimation(name, false)) or an Adobe clip played without loop finished, on screen or off. Runs on the logic worker that ticks it, after the ticks. |
 | `onAnimationEvent(name)` | `static onAnimationEvent(entityIndex, name)` | `LpcAnimComponent` | A step of its .lpc action that names an event (the file's step events: fire, hit, land...) started: every one its clock passed since the frame before, loops included, on screen or off. Runs on the logic worker that ticks it, after the ticks. |
 | `onDirectionChanged(direction)` | `static onDirectionChanged(entityIndex, direction)` | `DirectionalSprite` | The direction its DirectionalSprite draws changed (and once when it draws its first): the sheet's name of it. Runs on a logic worker, after the ticks. |
@@ -706,7 +707,7 @@ scene.sendToEntity(heroIndex, 'heal', 25);          // from the scene: from = -1
 
 - `onMessage(name, from, a, b, c, d)` runs **next frame, before `tick`**, on the logic worker that owns the target (`target % numberOfLogicWorkers`, like collision callbacks). `from` is the sender's index, `-1` for the scene.
 - Names must be in the scene's `static messages` (every worker maps them to the same id); an unknown name throws and says what to add. A class with `onMessage` in a scene without `static messages` gets a warning at load.
-- Payload: up to four numbers. Nothing is allocated to send or deliver. Each logic worker's inbox holds `logic.maxMessages` (default 4096) between two frames; a full inbox warns once and drops.
+- Payload: up to four numbers. Nothing is allocated to send or deliver. Each logic worker's inbox holds `logic.maxMessages` (default 4096, rounded up to a power of two) between two frames; a full inbox warns once and drops.
 - A message to an entity that despawns before delivery is dropped, even if a new entity took its index.
 - The inboxes exist only when some type defines `onMessage`; otherwise `sendTo` warns once and does nothing.
 - `emit(name, data)` goes to the main thread by `postMessage` (`data` is structured-cloned): for rare events (died, level won), not every frame. `scene.on` returns a function that removes the listener.
@@ -1594,10 +1595,12 @@ WEED.Camera.setDeadzone(80, 60); // world-pixel box; the camera holds while the 
 WEED.Camera.shake(12, 180);      // punch added when the camera is packed; decays on sim time
 WEED.Tween.to(this.index, { alpha: 0 }, 200, WEED.PARTICLE_EASE.QUAD_OUT); // sprite or mesh; not a dynamic body's x/y
 // The ease is a WEED.PARTICLE_EASE value (default LERP); a name such as 'quad.out' throws.
-// Options: delay (ms), repeat (extra cycles; -1 = forever), yoyo, onComplete (a static messages name):
+// Options: delay (ms), repeat (extra cycles; -1 = forever), yoyo:
 WEED.Tween.to(this.index, { scaleX: 1.2, scaleY: 1.2 }, 150, WEED.PARTICLE_EASE.QUAD_OUT, { repeat: -1, yoyo: true }); // pulse
-WEED.Tween.to(this.index, { alpha: 0 }, 300, WEED.PARTICLE_EASE.LERP, { delay: 500, onComplete: 'faded' });
-//   → onMessage('faded', -1, slot) on this entity after the last cycle. A despawn cancels the entity's tweens.
+this.fade = WEED.Tween.to(this.index, { alpha: 0 }, 300, WEED.PARTICLE_EASE.LERP, { delay: 500 });
+onTweenEnd(slot) { if (slot === this.fade) this.despawn(); } // static onTweenEnd(i, slot) without an instance
+//   → after the last cycle, on the entity's logic worker before the ticks; slot is what Tween.to returned, already free.
+//   Not after Tween.cancel or a despawn (a despawn cancels the entity's tweens); once for an xy + paint pair; never for toZoom.
 WEED.Tween.toZoom(0.5, 400, WEED.PARTICLE_EASE.QUAD_OUT);
 WEED.Camera.targetZoom = 0.5; // then follow / followEntity — lerps zoom, keeps screen center
 WEED.Camera.setZoom(1.5);     // snap zoom (do not call every tick while following)
@@ -1757,6 +1760,7 @@ Scene lighting is `config.lighting` (`enabled`, `baseAmbient`, `sun`, …), and 
 | Walls lit along their rim instead of their own sprite lit whole | `lighting.wallDepth: 16` (px the light enters a wall; default 0) |
 | A render with a height map cast pixel by pixel | `this.shadowCaster.setHeightMap()` |
 | An `.lpc` character lying on the floor (a death, a fall) casting no standing shadow | a number `groundY` on each entry of the file's `frames` (in `character-extended.json`): the row of the 64×64 cell where the floor is in that pose, y down from the cell's top as a piece's `at` (the feet's row standing, walking or in the air; the top of the drawn body lying). The character's shadow stands on that row, sun and lamps, WebGL and WebGPU: what is drawn below it (or less than two cell rows above it) casts none, and what stands casts from where it stands on the floor; a frame without it stands on its feet, as every frame did before |
+| A character's (`.lpc`, Adobe Animate) shadow: what it takes | `clear()` (`sun.`, `lamps.`), `opacity`, `setSprite({ heightScale })` and `baseRadius`; `setHeightMap()`, `setSprite({ frame })` and `orient: 'fixed'` throw ("A character of layers", in "How each asset casts") |
 | No shadow | `this.shadowCaster.clear()` |
 | Particles or liquid that light the floor | `lightRadius` on an emit (`lighting.maxParticleLights`), or on `LiquidFun.emit` |
 | Shadows that fall on sprites and leave the other lights lit | `lighting.shadows: true` (the sun's and the lamps' shadow maps, below), a lamp's `elevation` above 0 |
@@ -2096,6 +2100,18 @@ class Hedge extends GameObject {
 - `type` reads what the sun casts: `'sprite'`, `'heightMap'`, `'box'`, `'hull'`, `'wall'` or `'none'`. With nothing set it is the sheet's way: `'heightMap'` for a render that casts its solid, else `'sprite'`.
 - `CAST_KIND` (`AUTO`, `SPRITE`, `HEIGHT_MAP`, `BOX`, `HULL`, `WALL`, `NONE`) holds the values of the columns `ShadowCaster.sunKind` and `ShadowCaster.lampKind`, for code that reads them in bulk. A spawn sets both to `AUTO`, the sheet's way.
 - Once one caster in the scene sets any of this (a kind, a fixed card, an opacity under 1), the sun's shadow rows carry each caster's choice: they are written whole each frame instead of by key, as the shadow maps' rows always are. Any setter writes a kind, `setSprite({ heightScale })` included: a crowd left at its sheet's way keeps the keyed rows.
+
+**A character of layers.** An `.lpc` or Adobe Animate character (a class with `LpcAnimComponent` or `AdobeAnimComponent`) casts one card from its layers as drawn that frame, for the sun and for the lamps, WebGL and WebGPU. Its `ShadowCaster` takes what shapes that card and refuses what would need another picture:
+
+| On a character of layers | What it does |
+| --- | --- |
+| `clear()`, `sun.clear()`, `lamps.clear()` | no shadow from any light, from the sun, from the lamps |
+| `opacity` | a paler shadow, in the sun's and the lamps' shadow maps |
+| `setSprite({ heightScale })` | a longer or a shorter card (0 casts none) |
+| `baseRadius` | a round base about the feet: the card stands that many px towards each light; a layer lying on the floor (a death, a fall) takes it by as much as it stands |
+| `setSprite()` | its card, again (the default) |
+| `setHeightMap()`, `setSprite({ frame })`, `setSprite({ orient: 'fixed' })` | an error at the call: no layer carries heights, the layers are the silhouette, and their card faces each light |
+| `setSprite({ anchorX, anchorY })` without a frame | nothing: the card stands on the feet, or on the floor row its frame says (`groundY`) |
 
 **A volume.** A house or a car seen from an angle is a volume more than a picture: say what it is, and the engine works out its shadow, for the sun and, in the shadow maps, for the lamps. It moves and turns with the entity, with no second entity, no layer and no mesh code; the volume replaces the silhouette, and a later setter that casts something else clears it.
 

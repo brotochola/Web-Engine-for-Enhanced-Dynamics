@@ -40,7 +40,9 @@ export function turnFrameNormal(n, c, s, sx, sy, out) {
 
 /**
  * JS twin of edgeLight, for the tests: the light at a canvas point `(u, v)` (0..1) from `texels` (RGBA floats, row-major,
- * `width` x `height`), the texels of kind `kind` only (all four when none is).
+ * `width` x `height`), the texels of kind `kind` only. None of its kind among the four: for the floor (kind 0, N-481) its
+ * texels among the 4 x 4 round the point, by a tent twice as wide (1 - f, 2 - f, 1 + f, f for the offsets -1 .. 2);
+ * otherwise, or none there either, all four.
  */
 export function edgeLightAt(texels, width, height, u, v, kind) {
   const px = u * width - 0.5;
@@ -61,6 +63,21 @@ export function edgeLightAt(texels, width, height, u, v, kind) {
     sum += keep;
     return keep;
   });
+  if (sum < 1e-5 && kind === 0) {
+    const tent = (o, f) => [1 - f, 2 - f, 1 + f, f][o + 1];
+    const ring = [0, 0, 0];
+    let ringSum = 0;
+    for (let oy = -1; oy <= 2; oy++) {
+      for (let ox = -1; ox <= 2; ox++) {
+        const o = at(bx + ox, by + oy);
+        if (Math.abs(texels[o + 3] - kind) > 0.5) continue;
+        const w = tent(ox, fx) * tent(oy, fy);
+        for (let c = 0; c < 3; c++) ring[c] += texels[o + c] * w;
+        ringSum += w;
+      }
+    }
+    if (ringSum > 0) return ring.map((v) => v / ringSum);
+  }
   const weights = sum < 1e-5 ? taps.map((t) => t[2]) : own;
   const total = sum < 1e-5 ? 1 : sum;
   const out = [0, 0, 0];

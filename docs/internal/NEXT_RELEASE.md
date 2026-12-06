@@ -519,3 +519,43 @@ Before it:
     playing animation.
 - **`SpriteRenderer.animationFrame` is gone.** Nothing had written it since animations follow a clock: read
   `getAnimationFrame()`.
+- **A tween's end is an entity hook** (DX-TWEENEND). `Tween.to`'s `onComplete` option is gone: an entity hears its
+  tweens end through `onTweenEnd(slot)`, or `static onTweenEnd(i, slot)` with no instance, like `onAnimationEnd`.
+
+  | Before | Now |
+  |---|---|
+  | `Tween.to(i, props, ms, ease, { onComplete: 'faded' })` + `static messages = ['faded']` + `onMessage(name, from, slot) { if (name === 'faded') ... }` | `Tween.to(i, props, ms, ease)` + `onTweenEnd(slot) { ... }` on the entity (or `static onTweenEnd(i, slot)`) |
+  | `TweenOptions.onComplete` | gone (`delay`, `repeat`, `yoyo` remain) |
+  | `Tween.toZoom(..., options: Omit<TweenOptions, 'onComplete'>)` | `options: TweenOptions`; a zoom's end calls no hook |
+  | `Messages.sendId(target, id, from, a)` | gone |
+  | Saves: tween section layout 2 | layout 3; a save with layout 2 loads without its tweens (warning) |
+
+  - It runs once the last cycle is over (after delay, repeats and yoyo, in scaled time), on the entity's logic worker
+    before its ticks, with the slot `Tween.to` returned, already free.
+  - Not after `Tween.cancel` or a despawn; once for an xy + paint pair; never for `toZoom`.
+  - A type that defines only `onTweenEnd` gets the message inboxes (`logic.maxMessages` counts these records too).
+  - A scene's `static messages` may hold up to 65 534 names (the last id is the engine's).
+- **A spark with no tween and no spin leaves its tween columns alone** (N-479). `ParticleEmitter` no longer writes
+  `scaleXFrom` ... `easeId` for a particle whose `tweenMask` is 0 and that does not spin: those columns hold meaning only
+  for a tweened or spinning particle, and a game reading them for another reads what the slot's last tweened particle
+  left.
+- **Rings keep working past 2^31 records** (N-484). The Box2D command ring, the spawn command ring, the entity message
+  inboxes, the decal stamp ring and the contact, hit and joint-break rings counted in Int32 and broke when the count
+  passed 2^31 - 1 (about three days of Box2D commands in a busy scene; six of contact events). Their capacities now
+  round up to a power of two: `physics.commandRingCapacity`, `physics.contactRingCapacity` and `logic.maxMessages`
+  given as another number get the next power of two (the defaults already were).
+- **Characters' shadows take their ShadowCaster** (N-487). An `.lpc` or Adobe Animate character's shadow, the card of
+  its layers, now honours what shapes a card, for the sun and the lamps, WebGL and WebGPU: `sun.clear()` and
+  `lamps.clear()` (one kind of light without its shadow; `clear()` already worked), `opacity` (a paler shadow in both
+  shadow maps) and `baseRadius` (a round base about the feet: the card stands that many px towards each light; a layer
+  lying on the floor takes it by as much as it stands). `setSprite({ heightScale })` works as before.
+  - What a character cannot cast now throws at the call, naming the class, instead of leaving a card that looked like it
+    worked: `setHeightMap()` (no layer carries heights), `setSprite({ frame })` (the layers are the silhouette) and
+    `setSprite({ orient: 'fixed' })` (the card faces each light). Remove the call.
+  - A scene that sets nothing on its characters' `ShadowCaster` draws the same, pixel for pixel.
+- **No lit line beside a sprite on a nearest atlas** (N-481). With `renderer.atlasScaleMode: 'nearest'` and
+  `lighting.resolution` under 1, the floor pixel along one side of a sprite no longer takes the sprite's light. Where
+  none of the four light texels round a floor pixel is the floor's, it takes the floor's light from the texels just
+  beyond them; so the floor seen through small gaps in a sprite (a tree's canopy, between a person's legs) takes the
+  floor's light too, not the sprite's (about 5 300 pixels of light3dCompare's night street change, by 7 levels on
+  average).

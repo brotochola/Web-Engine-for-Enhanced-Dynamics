@@ -672,6 +672,9 @@ function writeBatch(batch, got) {
   const lightSqrt = pc.lightSqrt;
   const quarterC = QUARTER_C;
   const quarterS = QUARTER_S;
+  // N-479: the tween columns (from, to, the eases) hold meaning only for a tweened or spinning particle: the integrator
+  // reads them under tweenMask or hasAngularVel alone. A spark with neither leaves its slot's as they were.
+  const tweened = maskValue !== 0 || spinSet !== 0 ? 1 : 0;
 
   let r = 0;
   for (let b = 0; b < got; b++) {
@@ -762,33 +765,27 @@ function writeBatch(batch, got) {
     gravity[i] = gravityValue;
 
     // Visual ops: number | {min,max} | {from,to[,ease]} (endpoints may nest {min,max}), each drawn from, then to.
+    let fromX;
+    let toX;
+    let fromY;
+    let toY;
     if (split !== 0) {
-      const fromX = sxFk !== 0 ? sxFlo + RND[r++] * sxFspan : sxFlo;
-      const toX = sxTween !== 0 ? (sxTk !== 0 ? sxTlo + RND[r++] * sxTspan : sxTlo) : fromX;
-      const fromY = syFk !== 0 ? syFlo + RND[r++] * syFspan : syFlo;
-      const toY = syTween !== 0 ? (syTk !== 0 ? syTlo + RND[r++] * syTspan : syTlo) : fromY;
-      scaleX[i] = fromX;
-      scaleY[i] = fromY;
-      scaleXFrom[i] = fromX;
-      scaleXTo[i] = toX;
-      scaleYFrom[i] = fromY;
-      scaleYTo[i] = toY;
+      fromX = sxFk !== 0 ? sxFlo + RND[r++] * sxFspan : sxFlo;
+      toX = sxTween !== 0 ? (sxTk !== 0 ? sxTlo + RND[r++] * sxTspan : sxTlo) : fromX;
+      fromY = syFk !== 0 ? syFlo + RND[r++] * syFspan : syFlo;
+      toY = syTween !== 0 ? (syTk !== 0 ? syTlo + RND[r++] * syTspan : syTlo) : fromY;
     } else {
-      const from = sxFk !== 0 ? sxFlo + RND[r++] * sxFspan : sxFlo;
-      const to = sxTween !== 0 ? (sxTk !== 0 ? sxTlo + RND[r++] * sxTspan : sxTlo) : from;
-      scaleX[i] = from;
-      scaleY[i] = from;
-      scaleXFrom[i] = from;
-      scaleXTo[i] = to;
-      scaleYFrom[i] = from;
-      scaleYTo[i] = to;
+      fromX = sxFk !== 0 ? sxFlo + RND[r++] * sxFspan : sxFlo;
+      toX = sxTween !== 0 ? (sxTk !== 0 ? sxTlo + RND[r++] * sxTspan : sxTlo) : fromX;
+      fromY = fromX;
+      toY = toX;
     }
+    scaleX[i] = fromX;
+    scaleY[i] = fromY;
 
     const aFrom = alFk !== 0 ? alFlo + RND[r++] * alFspan : alFlo;
     const aTo = alTween !== 0 ? (alTk !== 0 ? alTlo + RND[r++] * alTspan : alTlo) : aFrom;
     alpha[i] = aFrom;
-    alphaFrom[i] = aFrom;
-    alphaTo[i] = aTo;
 
     let cFrom = tiFmin;
     if (tiFk !== 0) {
@@ -805,31 +802,26 @@ function writeBatch(batch, got) {
     }
     tint[i] = cFrom;
     baseTint[i] = cFrom;
-    tintFrom[i] = cFrom;
-    tintTo[i] = cTo;
 
+    let rFrom = 0;
+    let rTo = 0;
     if (rotMode === ROT_CS) {
       rotCArr[i] = csC;
       rotSArr[i] = csS;
-      rotFrom[i] = 0;
-      rotTo[i] = 0;
     } else if (rotMode === ROT_FACE) {
       rotCArr[i] = faceC;
       rotSArr[i] = faceS;
-      rotFrom[i] = 0;
-      rotTo[i] = 0;
     } else if (roFixed) {
-      rotFrom[i] = roFromRad;
-      rotTo[i] = roToRad;
+      rFrom = roFromRad;
+      rTo = roToRad;
       rotCArr[i] = roC;
       rotSArr[i] = roS;
     } else {
       const from = roFk !== 0 ? roFlo + RND[r++] * roFspan : roFlo;
       const to = roTween !== 0 ? (roTk !== 0 ? roTlo + RND[r++] * roTspan : roTlo) : from;
       const fromRad = (from * Math.PI) / 180;
-      const toRad = (to * Math.PI) / 180;
-      rotFrom[i] = fromRad;
-      rotTo[i] = toRad;
+      rFrom = fromRad;
+      rTo = (to * Math.PI) / 180;
       // Its sine and cosine (E-589: see INV_PIO2).
       const fn = fromRad * INV_PIO2 + TO_INT - TO_INT;
       const q = fn & 3;
@@ -845,21 +837,37 @@ function writeBatch(batch, got) {
       rotSArr[i] = ks * qc + kc * qs;
     }
 
+    let avFrom = 0;
+    let avTo = 0;
     if (spinSet !== 0) {
       const from = spFk !== 0 ? spFlo + RND[r++] * spFspan : spFlo;
-      const fromRad = (from * Math.PI) / 180;
-      angularVelFrom[i] = fromRad;
+      avFrom = (from * Math.PI) / 180;
       if (spTween !== 0) {
         const to = spTk !== 0 ? spTlo + RND[r++] * spTspan : spTlo;
-        angularVelTo[i] = (to * Math.PI) / 180;
+        avTo = (to * Math.PI) / 180;
       } else {
-        angularVelTo[i] = fromRad;
+        avTo = avFrom;
       }
       hasAngularVel[i] = 1;
     } else {
-      angularVelFrom[i] = 0;
-      angularVelTo[i] = 0;
       hasAngularVel[i] = 0;
+    }
+    tweenMask[i] = maskValue;
+    if (tweened !== 0) {
+      scaleXFrom[i] = fromX;
+      scaleXTo[i] = toX;
+      scaleYFrom[i] = fromY;
+      scaleYTo[i] = toY;
+      alphaFrom[i] = aFrom;
+      alphaTo[i] = aTo;
+      tintFrom[i] = cFrom;
+      tintTo[i] = cTo;
+      rotFrom[i] = rFrom;
+      rotTo[i] = rTo;
+      angularVelFrom[i] = avFrom;
+      angularVelTo[i] = avTo;
+      easeIdsArr[i] = easeIdsValue;
+      easeIdArr[i] = easeIdValue;
     }
 
     flipX[i] = flipXValue;
@@ -867,9 +875,6 @@ function writeBatch(batch, got) {
     fadeOnTheFloor[i] = fadeValue;
     timeOnFloor[i] = 0;
     initialAlpha[i] = 0;
-    easeIdsArr[i] = easeIdsValue;
-    tweenMask[i] = maskValue;
-    easeIdArr[i] = easeIdValue;
 
     animCountArr[i] = 0;
     animModeArr[i] = 0;

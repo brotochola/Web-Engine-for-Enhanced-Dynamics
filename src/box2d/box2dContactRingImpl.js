@@ -2,6 +2,9 @@
 // Per-record commit sequence; each consumer keeps a private read cursor.
 // Producer overwrites freely. Consumer detects write-read > capacity as overrun
 // and jumps cursor (caller must clear pair state).
+// N-484: WRITE, the cursors and the sequences are Int32 counts that wrap past 2^31 - 1 (about 140 hours at Predator's
+// 4 200 events a second). The capacity is a power of two, so the slot (count & (cap - 1)) stays in order across the
+// wrap, and every comparison of two counts goes through | 0.
 
 (function (global) {
   var BOX2D_CONTACT_KIND = Object.freeze({
@@ -26,10 +29,12 @@
   var capacity = 0;
 
   function createContactRingSab(eventCapacity) {
-    var cap = Math.max(
+    var want = Math.max(
       256,
       (eventCapacity == null ? BOX2D_CONTACT_DEFAULT_CAPACITY : eventCapacity) | 0,
     );
+    var cap = 256;
+    while (cap < want) cap *= 2;
     var bytes = (BOX2D_CONTACT_HEADER_I32 + cap * BOX2D_CONTACT_STRIDE_I32) * 4;
     var sab = new SharedArrayBuffer(bytes);
     var i32 = new Int32Array(sab);
@@ -60,7 +65,7 @@
     if (!ringI32) return false;
     var cap = capacity;
     var write = Atomics.add(ringI32, HDR_WRITE, 1);
-    var base = BOX2D_CONTACT_HEADER_I32 + (write % cap) * BOX2D_CONTACT_STRIDE_I32;
+    var base = BOX2D_CONTACT_HEADER_I32 + (write & (cap - 1)) * BOX2D_CONTACT_STRIDE_I32;
     ringI32[base + 1] = kind | 0;
     ringI32[base + 2] = entityA | 0;
     ringI32[base + 3] = entityB | 0;
@@ -90,7 +95,7 @@
     }
     var write = Atomics.load(i32, HDR_WRITE);
     var read = consumerCursor | 0;
-    if (write - read > cap) {
+    if (((write - read) | 0) > cap) {
       Atomics.add(i32, HDR_OVERFLOW, 1);
       _drainResult.nextCursor = write;
       _drainResult.count = 0;
@@ -98,9 +103,9 @@
       return _drainResult;
     }
     var n = 0;
-    while (read < write) {
-      var base = BOX2D_CONTACT_HEADER_I32 + (read % cap) * BOX2D_CONTACT_STRIDE_I32;
-      if (Atomics.load(i32, base) !== read + 1) break;
+    while (((write - read) | 0) > 0) {
+      var base = BOX2D_CONTACT_HEADER_I32 + (read & (cap - 1)) * BOX2D_CONTACT_STRIDE_I32;
+      if (Atomics.load(i32, base) !== ((read + 1) | 0)) break;
       onEvent(
         i32[base + 1] | 0,
         i32[base + 2] | 0,
@@ -108,7 +113,7 @@
         i32[base + 4] | 0,
         i32[base + 5] | 0,
       );
-      read++;
+      read = (read + 1) | 0;
       n++;
     }
     _drainResult.nextCursor = read;

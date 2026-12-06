@@ -139,6 +139,17 @@ export const ENTITY_HOOKS = Object.freeze([
     presenceReadOnce: true,
   },
   {
+    name: 'onTweenEnd',
+    params: [['slot', 'number']],
+    gate: null,
+    runs: 'on its logic worker, before the ticks, the frame the tween ended or the next',
+    summary:
+      'One of its tweens ended its last cycle (after its delay, repeats and yoyo, on scaled time); slot is the one ' +
+      'Tween.to returned, already free. Not after Tween.cancel or a despawn; once for an xy + paint pair; never for ' +
+      'Tween.toZoom.',
+    presenceReadOnce: true,
+  },
+  {
     name: 'onAnimationEnd',
     params: [['name', 'string']],
     gate: null,

@@ -6,6 +6,8 @@ import { LAP, ROAD_CX, ROAD_CY, WORLD_H, WORLD_W, roadPoint } from '../streetLay
 const { GameObject, MeshRenderer } = WEED;
 
 const point = new Float64Array(3);
+// ?still=1 (sunStreetScene.js): the flag holds its first wave.
+const STILL = WEED.params?.get('still') === '1';
 
 /** One still mesh of many triangles, ?tufts= of them: the flag's setVertices must not send it again. */
 export class GrassTufts extends GameObject {
@@ -109,6 +111,7 @@ export class StreetFlag extends GameObject {
   }
 
   tick(_dtRatio, _deltaTime, accumulatedTime) {
+    if (STILL) return;
     this._wave((accumulatedTime || 0) * 0.001);
   }
 

@@ -44,6 +44,41 @@ test('a pixel takes only the light texels of its own kind; none of its kind roun
   assert.equal(+edgeLightAt(floor, 2, 1, between, 0.5, LIGHT_EDGES_ENTITY)[0].toFixed(5), 0.4);
 });
 
+/** A 4 x 4 light, rows from the top, each texel [light, kind]. */
+function grid(rows) {
+  return row(...rows.flat());
+}
+
+test("N-481: a floor pixel whose four texels are all the entity's takes the floor's of the 4 x 4 round it, by a tent twice as wide; the entity's pixel keeps its four", () => {
+  const E = [0.9, LIGHT_EDGES_ENTITY];
+  const dark = [0.1, LIGHT_EDGES_FLOOR];
+  const lit = [0.5, LIGHT_EDGES_FLOOR];
+  // A lit sprite two texels wide (the middle columns), the floor dark on its left and lighter on its right.
+  const texels = grid([[dark, E, E, lit], [dark, E, E, lit], [dark, E, E, lit], [dark, E, E, lit]]);
+  // A quarter texel left of the middle: the four are the middle ones, all the sprite's; the tent weighs the left
+  // column 1 - 0.25 and the right one 0.25 (each column's four rows weigh the same, 4 in all).
+  const u = 1.75 / 4;
+  const v = 0.5;
+  assert.equal(+edgeLightAt(texels, 4, 4, u, v, LIGHT_EDGES_FLOOR)[0].toFixed(5), 0.2, 'the floor round it');
+  assert.equal(+edgeLightAt(texels, 4, 4, u, v, LIGHT_EDGES_ENTITY)[0].toFixed(5), 0.9, "the sprite's own");
+  // No floor texel in the 4 x 4: all four, as before.
+  const covered = grid([[E, E, E, E], [E, E, E, E], [E, E, E, E], [E, E, E, E]]);
+  assert.equal(+edgeLightAt(covered, 4, 4, u, v, LIGHT_EDGES_FLOOR)[0].toFixed(5), 0.9);
+  // On a texel's centre the right column's bilinear weight is 0; a floor texel there counts (the tent's 1 + 0 by 2 - 0).
+  const zeroWeight = grid([[E, E, E, E], [E, E, [0.3, LIGHT_EDGES_FLOOR], E], [E, E, E, E], [E, E, E, E]]);
+  assert.equal(+edgeLightAt(zeroWeight, 4, 4, 1.5 / 4, 1.5 / 4, LIGHT_EDGES_FLOOR)[0].toFixed(5), 0.3);
+  // The programs: the floor's halves read the 12 texels of the next ring in the fallback, the entities' do not.
+  const reads = (s, call) => s.split(call).length - 1;
+  for (const kind of ['lightFloor', 'unshadedFloor', 'lightUnshadedFloor']) {
+    assert.equal(reads(lightEdgesGlsl(kind).fragment, 'texelFetch(uLight'), 16, `${kind} GLSL`);
+    assert.equal(reads(lightEdgesWgsl(kind), 'textureLoad(uLight'), 16, `${kind} WGSL`);
+  }
+  for (const kind of ['lightEntity', 'unshadedEntity', 'lightUnshadedEntity']) {
+    assert.equal(reads(lightEdgesGlsl(kind).fragment, 'texelFetch(uLight'), 4, `${kind} GLSL`);
+    assert.equal(reads(lightEdgesWgsl(kind), 'textureLoad(uLight'), 4, `${kind} WGSL`);
+  }
+});
+
 test('each variant bakes its kind and the mark its depth, in both languages, with balanced text', () => {
   const balanced = (s, label) => {
     for (const [o, c] of [['(', ')'], ['{', '}'], ['[', ']']]) {

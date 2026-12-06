@@ -19,11 +19,11 @@ test('Coin Rush registers without a missing-tag warning', () => {
   assert.deepEqual(warnings, []);
 });
 
-test('every message name the code sends is in static messages', () => {
+test('static messages lists the names the code sends, and only those', () => {
   const src = readFileSync(url, 'utf8');
   const used = new Set();
   for (const m of src.matchAll(/sendTo\([^,]+,\s*'([^']+)'/g)) used.add(m[1]);
-  for (const m of src.matchAll(/onComplete:\s*'([^']+)'/g)) used.add(m[1]);
-  assert.ok(used.size >= 3, `found ${[...used]}`);
+  assert.ok(used.size >= 2, `found ${[...used]}`);
   for (const name of used) assert.ok(CoinRushScene.messages.includes(name), `'${name}' is not declared`);
+  for (const name of CoinRushScene.messages) assert.ok(used.has(name), `'${name}' is declared but never sent`);
 });

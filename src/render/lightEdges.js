@@ -31,7 +31,9 @@
  * outline took the entity's light, a pixel-wide bright line over its own shadow (1366 pixels brighter than the light at
  * the canvas's size by more than 12 levels round dxCaptureScene's walls, against 747 for the stretched light's rim).
  *
- * A pixel none of whose four texels is of its kind (a thin thing smaller than a texel) takes all four, as before. Each
+ * A pixel none of whose four texels is of its kind (a thin thing smaller than a texel) takes all four, as before; N-481:
+ * a floor pixel first takes the floor's texels of the 4 x 4 block round it (nextRingLines: with a nearest atlas a
+ * sprite's G-buffer covers a canvas pixel more on one side, so the floor pixel beside it had only the entity's). Each
  * mesh is a variant with its kind baked in (no uniform buffer of its own on WebGPU). Pixi compares depth with less only
  * (both backends), hence the stencil for the entities' half. Two quads more than the plain stretch, four texel reads a
  * pixel instead of one filtered read.
@@ -170,8 +172,67 @@ void main() {
 `;
 }
 
-/** GLSL: the light at vUV from the four texels round it of kind KIND (all four when none is). */
+/**
+ * N-481: the next ring round a pixel's four texels, as offsets from the first (b): with the four, the 4 x 4 block whose
+ * middle the pixel stands in.
+ */
+const NEXT_RING = Object.freeze([
+  [-1, -1], [0, -1], [1, -1], [2, -1], [-1, 0], [2, 0], [-1, 1], [2, 1], [-1, 2], [0, 2], [1, 2], [2, 2],
+]);
+/** The tent's component (wx, wy) for an offset of -1, 0, 1 or 2. */
+const TENT_PART = Object.freeze({ '-1': 'x', 0: 'y', 1: 'z', 2: 'w' });
+
+/**
+ * N-481: the floor halves' fallback. A floor pixel none of whose four texels the floor lit (a sprite's G-buffer, drawn
+ * at the light's size from a nearest atlas, covers one canvas pixel more than the canvas does on one side, so the four
+ * round that floor pixel are all the entity's: a one-pixel lit line) takes the floor's texels of the 4 x 4 block round
+ * it, weighed by a tent twice as wide as the bilinear one (wx, wy: 1 - f, 2 - f, 1 + f, f for the offsets -1, 0, 1, 2);
+ * the four count too (a floor texel among them whose bilinear weight is 0). Lines for both languages: `fetch(ox, oy)`
+ * reads the texel at that offset from b; `ringLight` / `ringSum` end holding the floor's light and its weight.
+ * @param {number} kindValue
+ * @param {{ fetch: (ox: number, oy: number) => string, vec4: string, vec3: string, decl: (type: string, mutable?: boolean) => string }} lang
+ */
+function nextRingLines(kindValue, lang) {
+  const { fetch, vec4, vec3, decl } = lang;
+  const lines = [
+    '    // N-481 (lightEdges.js): the floor\'s texels among the 4 x 4 round the pixel, by a tent twice as wide.',
+    `    ${decl(vec4)} wx = ${vec4}(1.0 - f.x, 2.0 - f.x, 1.0 + f.x, f.x);`,
+    `    ${decl(vec4)} wy = ${vec4}(1.0 - f.y, 2.0 - f.y, 1.0 + f.y, f.y);`,
+    `    ${decl(vec4)} innerW = ${vec4}(wx.y * wy.y, wx.z * wy.y, wx.y * wy.z, wx.z * wy.z) * mine;`,
+    `    ${decl(vec3, true)} ringLight = t00.rgb * innerW.x + t10.rgb * innerW.y + t01.rgb * innerW.z + t11.rgb * innerW.w;`,
+    `    ${decl('float', true)} ringSum = innerW.x + innerW.y + innerW.z + innerW.w;`,
+  ];
+  NEXT_RING.forEach(([ox, oy], k) => {
+    lines.push(`    ${decl(vec4)} r${k} = ${fetch(ox, oy)};`);
+    lines.push(`    ${decl('float')} k${k} = wx.${TENT_PART[ox]} * wy.${TENT_PART[oy]} * step(abs(r${k}.a - ${lit(kindValue)}), 0.5);`);
+    lines.push(`    ringLight += r${k}.rgb * k${k};`);
+    lines.push(`    ringSum += k${k};`);
+  });
+  return lines.join('\n');
+}
+
+const GLSL_LANG = Object.freeze({
+  fetch: (ox, oy) => `texelFetch(uLight, clamp(i + ivec2(${ox}, ${oy}), ivec2(0), hi), 0)`,
+  vec4: 'vec4',
+  vec3: 'vec3',
+  decl: (type) => type,
+});
+
+const WGSL_LANG = Object.freeze({
+  fetch: (ox, oy) => `textureLoad(uLight, clamp(i + vec2<i32>(${ox}, ${oy}), vec2<i32>(0), hi), 0)`,
+  vec4: 'vec4<f32>',
+  vec3: 'vec3<f32>',
+  decl: (type, mutable = false) => (mutable ? 'var' : 'let'),
+});
+
+/**
+ * GLSL: the light at vUV from the four texels round it of kind KIND. None of its kind: the floor's halves look further
+ * (N-481, nextRingLines); otherwise, and where the 4 x 4 holds none either, all four (a thin thing smaller than a texel).
+ */
 function edgeLightGlsl(kindValue) {
+  const ring = kindValue === LIGHT_EDGES_FLOOR
+    ? `${nextRingLines(kindValue, GLSL_LANG)}\n    if (ringSum > 0.0) return ringLight / ringSum;\n`
+    : '';
   return `vec3 edgeLight(vec2 uv) {
   ivec2 size = textureSize(uLight, 0);
   vec2 p = uv * vec2(size) - 0.5;
@@ -184,10 +245,40 @@ function edgeLightGlsl(kindValue) {
   vec4 t01 = texelFetch(uLight, clamp(i + ivec2(0, 1), ivec2(0), hi), 0);
   vec4 t11 = texelFetch(uLight, clamp(i + ivec2(1, 1), ivec2(0), hi), 0);
   vec4 w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
-  vec4 own = w * step(abs(vec4(t00.a, t10.a, t01.a, t11.a) - ${lit(kindValue)}), vec4(0.5));
+  vec4 mine = step(abs(vec4(t00.a, t10.a, t01.a, t11.a) - ${lit(kindValue)}), vec4(0.5));
+  vec4 own = w * mine;
   float sum = own.x + own.y + own.z + own.w;
   if (sum < 1e-5) {
-    own = w;
+${ring}    own = w;
+    sum = 1.0;
+  }
+  return (t00.rgb * own.x + t10.rgb * own.y + t01.rgb * own.z + t11.rgb * own.w) / sum;
+}
+`;
+}
+
+/** WGSL: edgeLightGlsl's function. */
+function edgeLightWgsl(kindValue) {
+  const ring = kindValue === LIGHT_EDGES_FLOOR
+    ? `${nextRingLines(kindValue, WGSL_LANG)}\n    if (ringSum > 0.0) {\n      return ringLight / ringSum;\n    }\n`
+    : '';
+  return `fn edgeLight(uv: vec2<f32>) -> vec3<f32> {
+  let size = vec2<i32>(textureDimensions(uLight));
+  let p = uv * vec2<f32>(size) - 0.5;
+  let b = floor(p);
+  let f = p - b;
+  let i = vec2<i32>(b);
+  let hi = size - vec2<i32>(1);
+  let t00 = textureLoad(uLight, clamp(i, vec2<i32>(0), hi), 0);
+  let t10 = textureLoad(uLight, clamp(i + vec2<i32>(1, 0), vec2<i32>(0), hi), 0);
+  let t01 = textureLoad(uLight, clamp(i + vec2<i32>(0, 1), vec2<i32>(0), hi), 0);
+  let t11 = textureLoad(uLight, clamp(i + vec2<i32>(1, 1), vec2<i32>(0), hi), 0);
+  let w = vec4<f32>((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+  let mine = step(abs(vec4<f32>(t00.a, t10.a, t01.a, t11.a) - ${lit(kindValue)}), vec4<f32>(0.5));
+  var own = w * mine;
+  var sum = own.x + own.y + own.z + own.w;
+  if (sum < 1e-5) {
+${ring}    own = w;
     sum = 1.0;
   }
   return (t00.rgb * own.x + t10.rgb * own.y + t01.rgb * own.z + t11.rgb * own.w) / sum;
@@ -286,24 +377,7 @@ ${readsUnshaded(kind) ? '@group(2) @binding(1) var uUnshaded: texture_2d<f32>;\n
   }
   const body = mark
     ? '  return vec4<f32>(0.0);'
-    : `${unshadedFirst}  let size = vec2<i32>(textureDimensions(uLight));
-  let p = in.vUV * vec2<f32>(size) - 0.5;
-  let b = floor(p);
-  let f = p - b;
-  let i = vec2<i32>(b);
-  let hi = size - vec2<i32>(1);
-  let t00 = textureLoad(uLight, clamp(i, vec2<i32>(0), hi), 0);
-  let t10 = textureLoad(uLight, clamp(i + vec2<i32>(1, 0), vec2<i32>(0), hi), 0);
-  let t01 = textureLoad(uLight, clamp(i + vec2<i32>(0, 1), vec2<i32>(0), hi), 0);
-  let t11 = textureLoad(uLight, clamp(i + vec2<i32>(1, 1), vec2<i32>(0), hi), 0);
-  let w = vec4<f32>((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
-  var own = w * step(abs(vec4<f32>(t00.a, t10.a, t01.a, t11.a) - ${lit(kindClass(kind))}), vec4<f32>(0.5));
-  var sum = own.x + own.y + own.z + own.w;
-  if (sum < 1e-5) {
-    own = w;
-    sum = 1.0;
-  }
-  let light = (t00.rgb * own.x + t10.rgb * own.y + t01.rgb * own.z + t11.rgb * own.w) / sum;
+    : `${unshadedFirst}  let light = edgeLight(in.vUV);
 ${result}`;
   // E-575: the dual-source outputs, both at location 0: blend_src(1) is the blend's src1.
   const fragOut = dual
@@ -311,7 +385,7 @@ ${result}`;
     : '';
   return `${dual ? 'enable dual_source_blending;\n\n' : ''}${PIXI_GROUPS_WGSL}
 
-${textures}
+${textures}${mark ? '' : `\n${edgeLightWgsl(kindClass(kind))}`}
 ${fragOut}struct VertexOut {
   @builtin(position) position: vec4<f32>,
   @location(0) vUV: vec2<f32>,
