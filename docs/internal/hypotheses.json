@@ -27403,12 +27403,12 @@
       "id": "DX-CUSTOMWORKER",
       "title": "A game's own workers: a class that extends WEED.CustomWorker, declared by the scene (static customWorkers), run off the frame chain, with the same access as a logic worker",
       "status": "open",
-      "statusText": "filed 2026-12-05 by the owner after a talk on the DX; plan CUSTOM_WORKERS_PLAN.md, nothing built; 2026-12-06: messages are WeatherWorker.send(data, workerIndex) with any data (structured-cloned, no names table, no sender), workerIndex optional; a simple demo scene; an API change, the owner's OK before merging",
+      "statusText": "filed 2026-12-05 by the owner after a talk on the DX; plan CUSTOM_WORKERS_PLAN.md, nothing built; 2026-12-06: messages are WeatherWorker.send(data, workerIndex) with any data (structured-cloned, no names table, no sender), workerIndex optional; a simple demo scene; comes after DX-MESSAGES (the way back to entities and the scene); an API change, the owner's OK before merging",
       "date": "2026-12-05",
       "area": "workers",
       "kind": "feature",
       "result": "",
-      "next": "The owner answers the plan's open questions (facade or inheritance, the static's name, the engine's choice of copy: fewest unfinished messages or round robin, options beyond count/fixedFps/noLimitFPS, saves, the way back to entities). Then CW-0 (survey of every list a worker kind touches, estimate) to CW-7: the host worker and CustomWorker with its static send, the declaration, a custom kind in every list (frame clock slots after spatial's, stats, the E-298 thread count), the per-worker pieces (send's MessagePorts and unfinished counters, the way back, spawn ring, Box2D commands, sync queries), life cycle, guide + demos/customWorkerScene (HeatWorker writes a SharedResource the dots read; SlowMathWorker x2 answers send requests) + worker-harness tests, the four suites and one Predator --early run as a guard.",
+      "next": "The owner answers the plan's open questions (facade or inheritance, the static's name, the engine's choice of copy: fewest unfinished messages or round robin, options beyond count/fixedFps/noLimitFPS, saves). Then CW-0 (survey of every list a worker kind touches, estimate) to CW-7: the host worker and CustomWorker with its static send, the declaration, a custom kind in every list (frame clock slots after spatial's, stats, the E-298 thread count), the per-worker pieces (send's MessagePorts and unfinished counters, the way back through DX-MESSAGES, spawn ring, Box2D commands, sync queries), life cycle, guide + demos/customWorkerScene (HeatWorker writes a SharedResource the dots read; SlowMathWorker x2 answers send requests) + worker-harness tests, the four suites and one Predator --early run as a guard.",
       "refs": [
         "CUSTOM_WORKERS_PLAN.md#DX-CUSTOMWORKER"
       ],
@@ -27418,6 +27418,32 @@
         "game workers",
         "CustomWorker",
         "weather worker"
+      ],
+      "records": []
+    },
+    {
+      "id": "DX-MESSAGES",
+      "title": "One way to message anything: the receiver's class is the address, Recipient.send(data) with any data everywhere (entities, scene, custom workers) and Entity.sendFast(numbers, i) through the entity ring; static messages and the six old calls go",
+      "status": "open",
+      "statusText": "filed 2026-12-06 with the owner's decisions; plan MESSAGES_PLAN.md, nothing built; before DX-CUSTOMWORKER; an API change, the owner's OK before merging",
+      "date": "2026-12-06",
+      "area": "logic",
+      "kind": "feature",
+      "result": "",
+      "next": "The owner answers the plan's open questions (sendFast's cap, logic.maxMessages' new name and unit, the tween's onComplete, when the scene's onMessage runs, the debug class check). Then MSG-0 (inventory) to MSG-7: the tools first (messageRingMicrobench, messageStormScene), sendFast's ring with records of any length (parity with today's for up to four numbers), send to entities over ports, Scene.send, onMessage(data) and the removals (sendTo, sendToEntity, emit/on/off, sendMessageToScene/onMessageFromGameObject, static messages), demos, guide with the three SharedResource recipes, NEXT_RELEASE old -> new table; kernel + messageStormScene ABAB on logic + Predator --early + the four suites.",
+      "refs": [
+        "MESSAGES_PLAN.md#DX-MESSAGES"
+      ],
+      "aliases": [
+        "messages",
+        "send",
+        "sendFast",
+        "sendTo",
+        "sendToEntity",
+        "emit",
+        "sendMessageToScene",
+        "static messages",
+        "onMessage"
       ],
       "records": []
     }

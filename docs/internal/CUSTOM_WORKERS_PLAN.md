@@ -2,7 +2,8 @@
 
 Filed 2026-12-05 at the owner's request, after a talk about the DX. Nothing is built yet. It changes the public API
 (a new export, a new scene static, new message calls), so the owner approves the shape before anything merges. The
-questions still open are at the end, each with a recommendation.
+questions still open are at the end, each with a recommendation. It comes after DX-MESSAGES (MESSAGES_PLAN.md: one way
+to message anything, `send` everywhere and `sendFast` to entities), whose calls a custom worker uses.
 
 ## What it is
 
@@ -75,7 +76,7 @@ export class WeatherWorker extends WEED.CustomWorker {
 
   onMessage(data) {
     // data is whatever the sender passed; this game sends { kind, entity, cell }
-    if (data.kind === COLD) this.sendToEntity(data.entity, 'freeze', WorldMap.temperatureAt(data.cell));
+    if (data.kind === COLD) Farmer.sendFast([FREEZE, WorldMap.temperatureAt(data.cell)], data.entity); // DX-MESSAGES
   }
 }
 ```
@@ -83,7 +84,6 @@ export class WeatherWorker extends WEED.CustomWorker {
 ```js
 // the scene
 class FarmScene extends WEED.Scene {
-  static messages = ['freeze']; // only for the way back: entity messages (open question 6)
   static sharedResources = [[WorldMap, { temperature: { type: Float32Array, length: CELLS }, /* ... */ }]];
   static customWorkers = [
     [WeatherWorker, { fixedFps: 2 }],
@@ -105,7 +105,8 @@ RoutingWorker.send(42);                                   // anything structured
   `update(dtRatio, deltaTime)` and `onMessage(data)`. A class with no `update` gets no frames: it sleeps until a
   message arrives (the message event wakes it), so a request/answer worker needs no extra option.
 - **On the instance:** `this.workerIndex` and `this.workerCount` (the copy and how many there are, like a logic
-  worker's), and `this.sendToEntity(index, name, a, b, c, d)` (the scene's call, for the way back). On every thread the
+  worker's). It answers an entity, the scene or another worker with DX-MESSAGES's calls (`Farmer.send(data, i)`,
+  `Farmer.sendFast(numbers, i)`, `FarmScene.send(data)`, `OtherWorker.send(data)`). On every thread the
   engine sets the class's `workerCount` static to the declared count, so a sender can pick a copy
   (`RoutingWorker.send(data, i % RoutingWorker.workerCount)`).
 - **`WeatherWorker.send(data, workerIndex)`**, the one way to message a custom worker:
@@ -202,9 +203,9 @@ spawns lost, answers crossed.
   it, so no wait word is needed).
 - **The unfinished counters** for the engine's choice of copy: one small SAB, an `Int32` per copy. `send` adds 1 to the
   copy it picks; the host subtracts 1 when `onMessage` returns, not when the message arrives.
-- **The way back to an entity**: `this.sendToEntity` writes into the inbox of the logic worker that runs the entity,
-  as `scene.sendToEntity` does (check the inbox is multi-writer, as logic workers already write into each other's). It
-  uses the entity messages as they are today, `static messages` included, until open question 6 says otherwise.
+- **The way back** uses DX-MESSAGES (built first): a custom worker's `sendFast` to an entity is one more writer on the
+  entity ring, which already takes several; its `send` to an entity needs a port from each custom worker copy to each
+  logic worker, and its `send` to the scene goes through the `postMessage` `SceneBridge` uses.
 - **Spawn and despawn**: the spawn command ring is multi-writer with logic0 consuming it (`spawnCommandRing.js`), so
   a custom worker is one more writer, and its spawns are live on the next frame like the page's. Check what
   `Enemy.spawn(cfg)` returns there (the instance through `GameObject.get`) and `noteSpawned`'s per-worker checks.
@@ -245,7 +246,7 @@ not saved (see the open questions).
     entities.
   - **`SlowMathWorker`** (`count: 2`, no `update`). Space makes 20 random dots call
     `SlowMathWorker.send({ dot: i, n })`; each copy works about 100 ms on purpose and answers the dot with its
-    `workerIndex`, and the dot flashes in that copy's colour. Keys 1 and 2 send the same requests to copy 0 or copy 1
+    `workerIndex` (`Dot.sendFast(this.workerIndex, data.dot)`), and the dot flashes in that copy's colour. Keys 1 and 2 send the same requests to copy 0 or copy 1
     (`SlowMathWorker.send(data, 0)`). This shows `send` with any data, the way back, the engine's choice of copy against
     the sender's, a worker that only wakes for messages, and the game staying at 60 fps while a copy works for 100 ms.
   - An HTML line on screen says what each key does and which copy answered last.
@@ -296,15 +297,8 @@ worker costs the engine's workers; that number goes in the guide.
      the same field;
    - the worker's own counters in the performance panel.
 5. **Saves:** only what is in `SharedResource`s and components (recommended), or an `onSaveGame` on the worker too.
-6. **The way back** (a custom worker answering an entity). Today's entity messages (`onMessage(name, from, a, b, c,
-   d)`) need `static messages`, which `send` no longer does. Three roads:
-   - keep them as they are (`this.sendToEntity`);
-   - answer through a `SharedResource` (the worker writes the result in the entity's row, the entity reads it in its
-     tick), which needs no message at all;
-   - drop the names table from entity messages too: the game sends its own number where the name goes, the ring stays
-     as fast and allocates nothing. That changes an API that exists, so it gets its own row.
-
-   Recommended: the first for this plan, and the third as a row of its own if the owner wants it.
+6. ~~The way back~~: settled on 2026-12-06 by DX-MESSAGES (one way to message anything: `send` everywhere, `sendFast`
+   to entities), which is built before this plan.
 
 ## Done when
 
