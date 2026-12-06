@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { atlasComposeList, buildBigAtlas } from '../../src/core/atlas/atlasBuild.js';
+import { atlasComposeList, buildBigAtlas, mipAlignedSide } from '../../src/core/atlas/atlasBuild.js';
 import { drawBuiltinTextures } from '../../src/core/atlas/atlasBuiltins.js';
 import { hashTexels, markSharedPictures, texelWords } from '../../src/core/atlas/atlasDedup.js';
 import { packAtlas } from '../../src/core/atlas/atlasPackJob.js';
@@ -74,6 +74,17 @@ function canvasTexels(pic) {
 
 const rectKey = (f) => `${f.frame.x},${f.frame.y},${f.frame.w},${f.frame.h}`;
 
+/** The bounding box of an atlas json's frames' rectangles, from the atlas's corner. */
+function framesBox(json) {
+  let w = 0;
+  let h = 0;
+  for (const f of Object.values(json.frames)) {
+    w = Math.max(w, f.frame.x + f.frame.w);
+    h = Math.max(h, f.frame.y + f.frame.h);
+  }
+  return { w, h };
+}
+
 async function build(files, assets, options = OPTIONS) {
   return withMemCanvas(() => withFetch(files, () => buildBigAtlas(assets, { ...options, builtins: [] })));
 }
@@ -131,7 +142,11 @@ test('the atlas is smaller, and each picture is drawn once (no compose draw for 
     assert.equal(rectKey(shared.json.frames[`twin_f${i}`]), rectKey(shared.json.frames[`one_f${i}`]));
     assert.notEqual(rectKey(apart.json.frames[`near_f${i}`]), rectKey(apart.json.frames[`one_f${i}`]), 'one texel apart: not the same picture');
   }
-  const area = (p) => p.json.meta.size.w * p.json.meta.size.h;
+  // The frames' bounding box (N-488 pads the atlas to multiples of 64 past it, the same on both sides here).
+  const area = (p) => {
+    const b = framesBox(p.json);
+    return b.w * b.h;
+  };
   assert.ok(area(shared) < area(apart), `the shared atlas ${area(shared)} texels, the unshared ${area(apart)}`);
   const px = framePixels(apart);
   for (let i = 0; i < 8; i++) assert.notEqual(px[`near_f${i}`], px[`one_f${i}`]);
@@ -276,8 +291,22 @@ test('a scene without a repeated picture: the json and the texels as before', as
   };
   const packed = await build(files, { t: '/t.png', u: '/u.png', spritesheets: { a: { json: '/a.json', png: '/a.png' }, b: { json: '/b.json', png: '/b.png' } } });
   assert.equal(new Set(Object.values(packed.json.frames).map(rectKey)).size, Object.keys(packed.json.frames).length, 'nothing shared');
-  assert.equal(hashJson(packed.json), GOLDEN.json);
-  assert.equal(hashBytes(packed.canvas.store), GOLDEN.texels);
+  // N-488: the atlas is the old one with a transparent margin to multiples of ATLAS_MIP_ALIGN: its json with the old size
+  // (the frames' bounding box) and its texels inside that box are the golden's.
+  const box = framesBox(packed.json);
+  assert.deepEqual(packed.json.meta.size, { w: mipAlignedSide(box.w, OPTIONS.maxAtlasWidth), h: mipAlignedSide(box.h, OPTIONS.maxAtlasHeight) });
+  assert.equal(hashJson({ ...packed.json, meta: { ...packed.json.meta, size: box } }), GOLDEN.json);
+  const W = packed.canvas.width;
+  const store = packed.canvas.store;
+  const inside = new Uint8ClampedArray(box.w * box.h * 4);
+  for (let y = 0; y < box.h; y++) inside.set(store.subarray(y * W * 4, (y * W + box.w) * 4), y * box.w * 4);
+  assert.equal(hashBytes(inside), GOLDEN.texels);
+  const all = store;
+  let margin = 0;
+  for (let y = 0; y < packed.canvas.height; y++) {
+    for (let x = y < box.h ? box.w : 0; x < packed.canvas.width; x++) margin += all[(y * packed.canvas.width + x) * 4 + 3];
+  }
+  assert.equal(margin, 0, 'the margin is transparent');
 });
 
 /** Read from 2fb5d820's buildBigAtlas, this test's scene (with this fixture's canvas). */
