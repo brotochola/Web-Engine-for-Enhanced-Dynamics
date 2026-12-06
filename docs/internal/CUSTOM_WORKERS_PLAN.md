@@ -211,8 +211,8 @@ spawns lost, answers crossed.
   copy it picks; the host subtracts 1 when `onMessage` returns, not when the message arrives.
 - **The way back** uses DX-MESSAGES (built first): a custom worker's `sendFast` to an entity is one more writer on the
   entity ring, which already takes several; its `send` to an entity needs a port from each custom worker copy to each
-  logic worker, and its `send` to the scene is DX-MESSAGES' `Scene.send` (its one implementation also lives on the
-  bundle workers' `Scene` stand-in, so the host has it).
+  logic worker, and its `send` to the scene is DX-MESSAGES' `Scene.send`, which lives on `SceneCore`, the base class
+  of the real `Scene` and the bundle workers' `Scene`, so the host has it in source and in the bundle.
 - **Spawn and despawn**: the spawn command ring is multi-writer with logic0 consuming it (`spawnCommandRing.js`), so
   a custom worker is one more writer, and its spawns are live on the next frame like the page's. Check what
   `Enemy.spawn(cfg)` returns there (the instance through `GameObject.get`) and `noteSpawned`'s per-worker checks.

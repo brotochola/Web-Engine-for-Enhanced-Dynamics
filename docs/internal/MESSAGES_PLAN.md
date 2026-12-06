@@ -256,9 +256,17 @@ From a worker it goes through the `postMessage` `SceneBridge` uses today; on the
 It calls `onMessage(data)` on the scene instance.
 
 **The bundle's workers do not have the real `Scene`** (from the review). `src/workers/workerWeed.js` gives them an
-empty `class Scene {}` stand-in, so a `static send` written only on the real class is undefined there. One
-implementation (a small module, no page imports) is installed on both the real `Scene` and the stand-in; a
-`test:bundle` case calls `PredatorsScene.send` from an entity in a bundle worker.
+empty `class Scene {}` stand-in (commit c670831c, 2026-10-21: workers only read a scene class's statics, and the real
+`scene.js`, 3 400 lines with 109 imports, many of them page-only, would ride in every worker blob). So a
+`static send` written only on the real class is undefined there. Source workers, on the other hand, get the real
+`Scene` through `/src/index.js`: today a scene's base class differs between source and bundle.
+
+The fix (owner, 2026-12-06): **a small base class, `SceneCore`** (`src/core/sceneCore.js`, no page imports), holds
+what a scene class needs on every thread, `static send(data)` for now. The real `Scene` extends it, and the bundle
+workers' `WEED.Scene` is `SceneCore` in place of the empty stand-in. A scene then has the same statics in source and
+in the bundle, and what later needs them (DX-CUSTOMWORKER) goes in one place. `SceneCore` is not a public name: games
+keep writing `extends Scene`. Tests: `workerWeed.test.js` (the worker's `Scene` is `SceneCore`, and the real `Scene`
+extends it), a `test:bundle` case that calls `PredatorsScene.send` from an entity in a bundle worker.
 
 **An entity that imports its scene** to call `PredatorsScene.send` closes an import cycle (the scene imports the
 entity for `static entities`). That works in all three loaders, checked on 2026-12-06: on the page and in source
@@ -313,6 +321,8 @@ with MSG-1's numbers), NEXT_RELEASE.md (the old → new table), a DEVLOG entry.
    own item, DX-TWEENEND (a tween's end as an entity hook), whose register row holds the details. Today's users: the
    guide's first game (the coin's `onComplete: 'gone'`) and three in thechaosmachine (`D:\weed-games`), all "fade out,
    then despawn"; none in the demos.
+6. **`SceneCore`:** a small base class with what a scene class needs on every thread (`send`), extended by the real
+   `Scene` and given to the bundle workers as their `Scene`, in place of today's empty stand-in (MSG-4).
 
 ## Open questions for the owner
 
