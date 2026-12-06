@@ -61,7 +61,7 @@ import {
     unbindSolidSegments,
 } from '../render/visibility/solidSegmentsClient.js';
 import { VISIBILITY_MAX_OCCLUDERS, createVisibilityMemory, visibilityMemoryOpts } from '../util/visibilityMemory.js';
-import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS } from '../util/wasmMemoryMap.js';
+import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS, emitTextureTablesLayout } from '../util/wasmMemoryMap.js';
 import { Grid as GridImport } from '../core/grid.js';
 import { Sun } from '../core/sun.js';
 import {
@@ -1824,15 +1824,12 @@ class PreRenderWorker extends AbstractWorker {
             this.animationNameToIndex = data.textureMetadata.animationNameToIndex;
             this.frameWidth = data.textureMetadata.frameWidth;   // Uint16Array[textureId]
             this.frameHeight = data.textureMetadata.frameHeight; // Uint16Array[textureId]
-            // E-112: the kernel's copy of it (u8 sheets and states; B3: the tables hold the animations and frames of
-            // everything but the piece characters up to 65 536 each, and the scene's pieces on top).
+            // E-112: the kernel's copy of it, in the region the page sized from this metadata (DX-ONEPATH decision 2).
             if (this._emitWasm !== null && !writeEmitTextures(this._emitWasm, data.textureMetadata)) {
-                const m = data.textureMetadata;
                 const L = this._emitWasm.layout;
-                throw new Error('[PRE_RENDER] the texture metadata does not fit the emit kernel\'s tables: a sheet past 255, '
-                    + `${m.animationFrameStart?.length} animations or ${Math.min(m.frameWidth?.length, m.frameHeight?.length)} frames `
-                    + `where they hold ${L.maxAnimations} and ${L.maxFrames} (65 536 each and the piece characters'), `
-                    + 'or a hole in animationFrameStart/animationFrameCount');
+                throw new Error('[PRE_RENDER] the texture metadata does not fit the emit kernel\'s tables: they need '
+                    + `${emitTextureTablesLayout(data.textureMetadata).bytes} bytes where the page gave ${L.texturesBytes}, `
+                    + 'or animationFrameStart/animationFrameCount have a hole');
             }
         }
 

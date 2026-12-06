@@ -160,6 +160,25 @@ function withCasterWaysRegion(map, emit) {
   };
 }
 
+/**
+ * DX-ONEPATH decision 2: with emit.textureBytes 0 or more (the bytes of the scene's texture tables, wasmMemoryMap.js
+ * emitTextureTablesLayout, known when the atlas was in before the memory was made), the layout `map` and after every
+ * region of it the emit's texture tables, so no other region moves for them; -1 (Box2D's block, made before the atlas):
+ * no region, the tables go in a block of their own once the atlas is in (sceneWorkerBootstrap.js placeEmitTextures).
+ * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
+ */
+function withEmitTextureRegion(map, emit) {
+  if (!emit || !(emit.textureBytes >= 0)) return map;
+  const bytes = emit.textureBytes | 0;
+  const byte = alignToLine(map.bytes);
+  const end = bytes > 0 ? alignToLine(byte + bytes) : map.bytes;
+  return {
+    regions: { ...map.regions, emitTextures: { byte, bytes, owner: 'pre-render' } },
+    bytes: end,
+    pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
+  };
+}
+
 /** DX-ONEPATH: the pose records a queue of `rows` rows can need (gpuPack.c keyed_pose_diff: one a quad of rows). */
 export function keyedPoseRecordCap(rows) {
   return (Math.max(0, rows | 0) + 3) >>> 2;
@@ -368,14 +387,12 @@ function emitLayout(r, entities, rows, customLayers, keyedParticles, layerKeys =
     collectorTypeByte: r.emitCollectorType.byte,
     collectorIndexByte: r.emitCollectorIndex.byte,
     collectorYByte: r.emitCollectorY.byte,
-    proxyByte: r.emitProxy.byte,
-    frameCountByte: r.emitFrameCount.byte,
-    // B3: the animations and frames the texture tables hold (wasmMemoryMap.js emitTextureCaps).
-    maxAnimations: r.emitFrameCount.bytes / 4,
-    maxFrames: r.emitFrameWidth.bytes / 2,
-    frameStartByte: r.emitFrameStart.byte,
-    frameWidthByte: r.emitFrameWidth.byte,
-    frameHeightByte: r.emitFrameHeight.byte,
+    // DX-ONEPATH decision 2: the texture tables' region (wasmMemoryMap.js emitTextureTablesLayout): at the memory's end
+    // when the page knew its size (emit.textureBytes 0 or more: the atlas in before the memory was made), else -1 and
+    // placed in a block of Box2D's memory of its own before the workers' init (sceneWorkerBootstrap.js
+    // placeEmitTextures).
+    texturesByte: r.emitTextures && r.emitTextures.bytes > 0 ? r.emitTextures.byte : -1,
+    texturesBytes: r.emitTextures ? r.emitTextures.bytes : -1,
     warnsByte: r.emitWarns.byte,
     foreignByte: r.emitForeign.byte,
     resultsByte: r.emitResults.byte,
@@ -483,7 +500,7 @@ export function renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emit =
   const n = maxItems | 0;
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   const pixiExtra = pixiExtraSpec(emit, n);
-  return withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra), pixiExtra, n), emit);
+  return withEmitTextureRegion(withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra), pixiExtra, n), emit), emit);
 }
 
 function stampLayout(r, stamp) {

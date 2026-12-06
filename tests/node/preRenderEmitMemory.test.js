@@ -18,6 +18,8 @@ function emitMemory(entities) {
   const caps = gpuQueueCaps(MAX, { enabled: false });
   return createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), {
     entities,
+    // DX-ONEPATH decision 2: room for the texture tables of the test's atlas (wasmMemoryMap.js emitTextureTablesLayout).
+    textureBytes: 1 << 20,
     spriteBytes: SpriteRenderer.getBufferSize(entities),
     casterBytes: 0,
     decorationBytes: 0,
@@ -88,6 +90,8 @@ test('with the Adobe regions (W27) the pose stash is in the memory too, where th
   const caps = gpuQueueCaps(MAX, { enabled: false });
   const m = createRenderQueueMemory(MAX, computeBufferSize(MAX), computeGpuQueueBufferSize(caps), {
     entities: N,
+    // DX-ONEPATH decision 2: room for the texture tables of the test's atlas (wasmMemoryMap.js emitTextureTablesLayout).
+    textureBytes: 1 << 20,
     spriteBytes: SpriteRenderer.getBufferSize(N),
     casterBytes: 0,
     decorationBytes: 0,
