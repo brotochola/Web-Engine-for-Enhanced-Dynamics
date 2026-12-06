@@ -177,12 +177,12 @@ export function frameSolidRect(pixels, fx, fy, w, h) {
  * H-EDGE (E-448): a baked atlas's frames' `base.texels` and `base.solidTexels`, which a bake from before H-EDGE (or E-448) did
  * not write (Predator's: every frame read as FRAME_UNSCANNED, so neither DX-DEPTH's edge pass nor the opaque pass knew
  * one binary). Each frame without them gets frameAlphaKinds and frameSolidTexels of its rectangle in the atlas, read by
- * `readPixels` (called once, only when one is missing: { data, x: 0, y: 0, width, height }). A sheet with maps may glow,
- * which only its twin page told before DX-UNSHADED, so an atlas with maps (meta.maps) is left as it is. Returns the frames
- * filled.
- * @param {{ frames?: Record<string, { frame?: { x: number, y: number, w: number, h: number }, base?: object }>,
+ * `readPixels` (called once a page, DX-ONEPATH step 5, only when a frame on it is missing: { data, x: 0, y: 0, width,
+ * height }). A sheet with maps may glow, which only its twin page told before DX-UNSHADED, so an atlas with maps
+ * (meta.maps) is left as it is. Returns the frames filled.
+ * @param {{ frames?: Record<string, { frame?: { x: number, y: number, w: number, h: number }, page?: number, base?: object }>,
  *   meta?: { maps?: boolean } }} json
- * @param {() => { data: Uint8ClampedArray, x: number, y: number, width: number, height: number } | null} readPixels
+ * @param {(page: number) => { data: Uint8ClampedArray, x: number, y: number, width: number, height: number } | null} readPixels
  * @returns {number}
  */
 export function fillFrameTexels(json, readPixels) {
@@ -191,17 +191,23 @@ export function fillFrameTexels(json, readPixels) {
   const missing = Object.values(frames).filter((f) => f && f.frame
     && (typeof f.base?.texels !== 'number' || typeof f.base?.solidTexels !== 'number'));
   if (missing.length === 0) return 0;
-  const pixels = readPixels();
-  if (!pixels) return 0;
+  // DX-ONEPATH step 5: each frame read on its page (readPixels(page), each page read once).
+  const read = [];
+  let filled = 0;
   for (const f of missing) {
+    const page = f.page | 0;
+    if (read[page] === undefined) read[page] = readPixels(page) || null;
+    const pixels = read[page];
+    if (!pixels) continue;
     const r = f.frame;
     const texels = typeof f.base?.texels === 'number' ? f.base.texels : frameAlphaKinds(pixels, r.x, r.y, r.w, r.h);
     f.base = { ...(f.base || {}), texels, solidTexels: frameSolidTexels(pixels, r.x, r.y, r.w, r.h) };
     // E-576: its largest solid rectangle (WebGPU's inner draw), read with them.
     const rect = frameSolidRect(pixels, r.x, r.y, r.w, r.h);
     if (rect !== null) f.base.solidRect = rect;
+    filled++;
   }
-  return missing.length;
+  return filled;
 }
 
 /**

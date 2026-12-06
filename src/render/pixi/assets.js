@@ -78,7 +78,7 @@ export class PixiAssets {
     this.atlasMapsSource = null; // DX-MAPS: the atlas's twin page (src/render/spriteMaps.js), when a sheet has maps
     /**
      * SST-19: the atlas sheets' pictures the page posted before the init ('atlasBitmaps'), by sheet name:
-     * { imageBitmap, mapsBitmap, source, mapsSource }, the sources made and uploaded once the renderer is booted;
+     * { imageBitmaps (a page each), mapsBitmap, source, mapsSource }, the sources made and uploaded once the renderer is booted;
      * loadSpritesheets takes them. Empty after it.
      */
     this.earlyAtlas = {};
@@ -129,12 +129,12 @@ export class PixiAssets {
 
         // SST-19: the pictures the page posted before the init, uploaded already (or made here if not yet).
         const early = this.earlyAtlas[name] || null;
-        if ((!data.imageBitmap && !early) || !data.json) {
-          throw new Error(`Missing imageBitmap or json for ${name}`);
+        if ((!data.imageBitmaps && !early) || !data.json) {
+          throw new Error(`Missing imageBitmaps or json for ${name}`);
         }
         const source = early !== null
-          ? (early.source ?? (early.source = this._atlasSourceOf(early.imageBitmap, name)))
-          : this._atlasSourceOf(data.imageBitmap, name);
+          ? (early.source ?? (early.source = this._atlasSourceOf(early.imageBitmaps)))
+          : this._atlasSourceOf(data.imageBitmaps);
         const jsonData = data.json;
 
         // Manually create textures for each frame. SST-7 step 4: one frame rectangle and one options object for all of
@@ -359,23 +359,13 @@ export class PixiAssets {
   }
 
   /**
-   * The atlas's Pixi source over its picture. PixiJS 8's default alphaMode premultiplies on upload (PMA on the GPU):
-   * InstancedSpriteBatch's fragment does not premultiply again (that darkens soft alpha). DX-ONEPATH step 5: the
-   * bigAtlas's is an array of its pages (atlasPages.js), which every atlas reader binds.
-   * @param {ImageBitmap} bitmap
-   * @param {string} name the sheet's
+   * The atlas's Pixi source over its pages' pictures: a texture array, a layer a page (atlasPages.js, DX-ONEPATH step 5),
+   * which every atlas reader binds. It premultiplies on upload (PMA on the GPU, as PixiJS 8's default alphaMode did for the
+   * one picture): InstancedSpriteBatch's fragment does not premultiply again (that darkens soft alpha).
+   * @param {ImageBitmap[]} bitmaps a page each
    */
-  _atlasSourceOf(bitmap, name) {
-    if (name === 'bigAtlas') {
-      return atlasPagesSource([bitmap], { scaleMode: this.worker.atlasScaleMode, mipmaps: this.worker.autoGenerateMipmaps });
-    }
-    const source = new PIXI.ImageSource({
-      resource: bitmap,
-      autoGenerateMipmaps: this.worker.autoGenerateMipmaps,
-      scaleMode: this.worker.atlasScaleMode,
-    });
-    if (source.style) source.style.scaleMode = this.worker.atlasScaleMode;
-    return source;
+  _atlasSourceOf(bitmaps) {
+    return atlasPagesSource(bitmaps, { scaleMode: this.worker.atlasScaleMode, mipmaps: this.worker.autoGenerateMipmaps });
   }
 
   /**
@@ -395,13 +385,13 @@ export class PixiAssets {
   /**
    * SST-19: the atlas sheets' pictures the page posted as soon as its atlas was in ('atlasBitmaps'), before it built the
    * init data: kept now, made Pixi sources and uploaded once the renderer is booted. loadSpritesheets takes them.
-   * @param {Record<string, { imageBitmap: ImageBitmap, mapsBitmap: ImageBitmap | null }>} sheets
+   * @param {Record<string, { imageBitmaps: ImageBitmap[], mapsBitmap: ImageBitmap | null }>} sheets
    */
   takeEarlyAtlas(sheets) {
     for (const name in sheets) {
       const sheet = sheets[name];
-      if (!sheet?.imageBitmap) continue;
-      this.earlyAtlas[name] = { imageBitmap: sheet.imageBitmap, mapsBitmap: sheet.mapsBitmap || null, source: null, mapsSource: null };
+      if (!sheet?.imageBitmaps) continue;
+      this.earlyAtlas[name] = { imageBitmaps: sheet.imageBitmaps, mapsBitmap: sheet.mapsBitmap || null, source: null, mapsSource: null };
     }
     const booted = this.worker._bootPromise ?? Promise.resolve();
     booted.then(() => this._uploadEarlyAtlas(), () => {});
@@ -412,7 +402,7 @@ export class PixiAssets {
     const textures = this.worker.pixiApp?.renderer?.texture;
     for (const name in this.earlyAtlas) {
       const early = this.earlyAtlas[name];
-      if (early.source === null) early.source = this._atlasSourceOf(early.imageBitmap, name);
+      if (early.source === null) early.source = this._atlasSourceOf(early.imageBitmaps);
       if (early.mapsBitmap && early.mapsSource === null) early.mapsSource = this._atlasMapsSourceOf(early.mapsBitmap);
       if (textures && typeof textures.initSource === 'function') {
         textures.initSource(early.source);

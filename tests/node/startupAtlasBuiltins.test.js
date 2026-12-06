@@ -70,7 +70,7 @@ function staleBake(seed, lacks) {
     frames[name] = { frame: { x: 140, y: 2 + Object.keys(frames).length * 10, w: 8, h: 8 } };
     animations[name] = [name];
   }
-  return { image, json: { frames, animations, meta: { size: { w: W, h: H }, proxySheets: {} } } };
+  return { image, json: { frames, animations, meta: { size: { w: W, h: H }, pages: [{ w: W, h: H, image: 'bigAtlas.png' }], proxySheets: {} } } };
 }
 
 test('a stale bake gets its missing built-ins at load: json, renderer bitmap and decals, through the worker or the page', async () => {
@@ -105,8 +105,10 @@ test('a stale bake gets its missing built-ins at load: json, renderer bitmap and
       assert.equal(got.frames._metaball.unshaded, undefined);
       assert.equal(got.meta.unshaded, true);
       // The renderer's bitmap: the bake's pixels where they were, the built-ins where the json says.
-      const bmp = atlas.imageBitmap;
+      const bmp = atlas.imageBitmaps[0];
+      assert.equal(atlas.imageBitmaps.length, 1);
       assert.deepEqual([bmp.width, bmp.height], [got.meta.size.w, got.meta.size.h]);
+      assert.deepEqual(got.meta.pages.map((p) => [p.w, p.h]), [[got.meta.size.w, got.meta.size.h]], 'its page grown with it');
       const canvas = canvasOfImage(bmp);
       const ctx = canvas.getContext('2d');
       const old = canvasOfImage(image).getContext('2d');
@@ -143,7 +145,7 @@ test('a bake with every built-in loads as it is: the PNG decoded for the rendere
     worker.close();
     assert.deepEqual(Object.keys(atlas.json.animations), Object.keys(json.animations));
     assert.deepEqual(atlas.json.meta.size, json.meta.size);
-    assert.equal(hashBytes(atlas.imageBitmap.data), hashBytes(image.data), 'the decoded PNG, not a canvas copy');
+    assert.equal(hashBytes(atlas.imageBitmaps[0].data), hashBytes(image.data), 'the decoded PNG, not a canvas copy');
     assert.equal(atlas.decals, null);
   });
 });

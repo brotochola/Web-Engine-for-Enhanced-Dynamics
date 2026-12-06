@@ -81,30 +81,36 @@ async function bakeInPage(page, { sceneModule, sceneExport, jsonRoute, pngRoute 
     worker.close();
     if (!atlas.json?.meta?.proxySheets) throw new Error('the pack wrote no meta.proxySheets');
     if (atlas.mapsTexels) throw new Error('the crowd has no maps page (a bake of one is bakeBigAtlas.mjs)');
-    const canvas = document.createElement('canvas');
-    canvas.width = atlas.imageBitmap.width;
-    canvas.height = atlas.imageBitmap.height;
-    canvas.getContext('2d').drawImage(atlas.imageBitmap, 0, 0);
-    const blob = await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'));
-    // The pixels are in the PNG now: an 8192 atlas holds 256 MB twice (the bitmap and the canvas).
-    atlas.imageBitmap.close();
-    canvas.width = 0;
-    canvas.height = 0;
-    const pngDataUrl = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(blob);
-    });
     const post = async (route, body) => {
       const r = await fetch(route, { method: 'POST', body });
       if (!r.ok) throw new Error(`the bake's server answered ${r.status} for ${route}`);
     };
+    // DX-ONEPATH step 5: a PNG a page, as bakeBigAtlas.mjs names them (meta.pages[i].image).
+    const pageFile = (i) => (i === 0 ? 'bigAtlas.png' : `bigAtlas-${i}.png`);
+    atlas.json.meta.pages = atlas.json.meta.pages.map((p, i) => ({ ...p, image: pageFile(i) }));
+    for (let i = 0; i < atlas.imageBitmaps.length; i++) {
+      const bitmap = atlas.imageBitmaps[i];
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.getContext('2d').drawImage(bitmap, 0, 0);
+      const blob = await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob failed'))), 'image/png'));
+      // The pixels are in the PNG now: an 8192 page holds 256 MB twice (the bitmap and the canvas).
+      bitmap.close();
+      canvas.width = 0;
+      canvas.height = 0;
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+      await post(pngRoute, JSON.stringify({ file: pageFile(i), dataUrl }));
+    }
     await post(jsonRoute, JSON.stringify(atlas.json));
-    await post(pngRoute, pngDataUrl);
     const size = atlas.json.meta.size;
     return {
-      size, packMs,
+      size, packMs, pages: atlas.json.meta.pages.length,
       proxyCount: Object.keys(atlas.json.meta.proxySheets).length,
       frameCount: Object.keys(atlas.json.frames).length,
     };
@@ -125,7 +131,11 @@ async function main() {
   const server = await createStaticBenchmarkServer(repoRoot, 0, {
     routes: {
       [BAKE_JSON]: (body) => fs.writeFile(path.join(outDir, 'bigAtlas.json'), body),
-      [BAKE_PNG]: (body) => fs.writeFile(path.join(outDir, 'bigAtlas.png'), Buffer.from(body.replace(/^data:image\/png;base64,/, ''), 'base64')),
+      [BAKE_PNG]: (body) => {
+        const { file, dataUrl } = JSON.parse(body);
+        if (!/^bigAtlas(-\d+)?\.png$/.test(file)) throw new Error(`a page's file is bigAtlas[-n].png, not ${file}`);
+        return fs.writeFile(path.join(outDir, file), Buffer.from(dataUrl.replace(/^data:image\/png;base64,/, ''), 'base64'));
+      },
     },
   });
   let browser = null;
@@ -146,7 +156,7 @@ async function main() {
       await fs.mkdir(outDir, { recursive: true });
       const result = await bakeInPage(page, { sceneModule: SCENE, sceneExport: SCENE_EXPORT, jsonRoute: BAKE_JSON, pngRoute: BAKE_PNG });
       console.log(
-        `${s.set}: ${s.dir}  ${result.size.w}x${result.size.h}, ${result.frameCount} frames, ${result.proxyCount} proxy sheets, ` +
+        `${s.set}: ${s.dir}  ${result.size.w}x${result.size.h}${result.pages > 1 ? ` (${result.pages} pages)` : ''}, ${result.frameCount} frames, ${result.proxyCount} proxy sheets, ` +
         `packed in ${(result.packMs / 1000).toFixed(1)} s (${((Date.now() - wall) / 1000).toFixed(1)} s with the PNG)`,
       );
       await page.close();

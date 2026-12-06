@@ -126,6 +126,8 @@ static assets = {
 
 `bigAtlas.json` `meta.proxySheets` (and `meta.individualTextures`) are written by `createBigAtlas` / the bake tool. Boot also overlaps atlas load with audio, tilemaps, flowfields, and shaders; unbaked scenes pack on the main thread at boot.
 
+An atlas larger than `assets.maxAtlasWidth` × `maxAtlasHeight` (within the GPU's largest texture) goes on several pages, the layers of one texture array: still one bind and one draw. Each frame stays on one page (its json frame's `page`, left out on the first) and `meta.pages` lists their sizes. A bake writes the first page to `bigAtlas.png` and the others beside it (`bigAtlas-1.png`, `bigAtlas-2.png`, ..., named in `meta.pages`); `assets.bigAtlas.png` names the first. A bake from before pages lists none and is refused at load: bake it again.
+
 ### Static flowfields
 
 A static flowfield is one direction per cell, baked once (by an editor or a script) and sampled by game code: `NavGrid.requestVectorFromStaticFlowfield(name, x, y, out)` fills `out` with x and y in -1..1, and with 0, 0 where the field has no direction or outside it. List the files in `static assets`:

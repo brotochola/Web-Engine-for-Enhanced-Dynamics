@@ -6,6 +6,10 @@ import assert from 'node:assert/strict';
 
 import { Rectangle, Texture } from '../../src/vendor/pixi.min.js';
 import { proxyTexturesByPrefix } from '../../src/render/atlasProxyTextures.js';
+import { ATLAS_VIEW } from '../../src/render/atlasPages.js';
+import {
+  buildTextureLut, packTextureLutRgba, textureLutLayout, TEX_LUT_FLOATS, TEX_LUT_PAGE_STRIDE, TEX_LUT_RGBA_WIDTH,
+} from '../../src/render/instancedSpriteBatch.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
 globalThis.OffscreenCanvas ??= class {
@@ -71,7 +75,7 @@ test("the atlas's frames: a texture each, its own frame, orig and trim as the sh
     meta: {},
   };
   px.rebuildInstancedTextureLut = () => {};
-  px.assets.loadSpritesheets({ bigAtlas: { imageBitmap: bitmap, json } }, {
+  px.assets.loadSpritesheets({ bigAtlas: { imageBitmaps: [bitmap], json } }, {
     a: { prefix: 'a_', animations: { walk: { prefixedName: 'a_walk' } } },
     b: { prefix: 'b_', animations: { idle: { prefixedName: 'b_idle' } } },
   });
@@ -96,4 +100,46 @@ test("the atlas's frames: a texture each, its own frame, orig and trim as the sh
   assert.equal(assets.spritesheets.a.textures['2'], t2);
   assert.deepEqual(assets.spritesheets.a.animations.walk, [t1, t2]);
   assert.deepEqual(Object.keys(assets.spritesheets.b.textures), ['1']);
+});
+
+test("DX-ONEPATH step 5: the atlas's pages one array, each frame's page in the texture table over its trim x", async () => {
+  const px = await renderer();
+  // Three pages, the second and third smaller than the first: the array is as large as the largest.
+  const bitmaps = [{ width: 64, height: 32 }, { width: 32, height: 32 }, { width: 64, height: 16 }];
+  const json = {
+    frames: {
+      a_1: { frame: { x: 0, y: 0, w: 16, h: 16 } },
+      a_2: { frame: { x: 5, y: 3, w: 10, h: 12 }, page: 1, sourceSize: { w: 16, h: 16 }, spriteSourceSize: { x: 3, y: 2, w: 10, h: 12 } },
+      b_1: { frame: { x: 32, y: 8, w: 8, h: 8 }, page: 2 },
+    },
+    animations: { a_walk: ['a_1', 'a_2'], b_idle: ['b_1'] },
+    meta: { size: { w: 64, h: 32 }, pages: [{ w: 64, h: 32 }, { w: 32, h: 32 }, { w: 64, h: 16 }] },
+  };
+  px.rebuildInstancedTextureLut = () => {};
+  px.assets.loadSpritesheets({ bigAtlas: { imageBitmaps: bitmaps, json } }, {
+    a: { prefix: 'a_', animations: { walk: { prefixedName: 'a_walk' } } },
+    b: { prefix: 'b_', animations: { idle: { prefixedName: 'b_idle' } } },
+  });
+  const { assets } = px;
+  const source = assets.spritesheets.bigAtlas.source;
+  assert.equal(source.viewDimension, ATLAS_VIEW, 'an array');
+  assert.equal(source.arrayLayerCount, 3, 'a layer a page');
+  assert.deepEqual([source.width, source.height], [64, 32], 'the largest page\'s size');
+  assert.deepEqual(source.resource, bitmaps, 'the pages in their order');
+  const flat = assets.flatTextures;
+  assert.deepEqual(flat.map((t) => t.weedPage | 0), [0, 1, 2], 'each texture its frame\'s page');
+  for (const t of flat) assert.equal(t.source, source, 'every frame on the one source');
+  const lut = buildTextureLut(flat, Texture.WHITE);
+  const rgba = packTextureLutRgba(lut, flat.length, undefined, null, assets._framePages());
+  const { perRow, width } = textureLutLayout(flat.length);
+  for (let i = 0; i < flat.length; i++) {
+    const at = (((i / perRow) | 0) * width + (i % perRow) * TEX_LUT_RGBA_WIDTH) * 4;
+    const packed = rgba[at + 6];
+    // What the vertex shaders do: the page is floor(t1.z / 65536), the trim x what is left.
+    const page = Math.floor(packed / TEX_LUT_PAGE_STRIDE);
+    assert.equal(page, i, `textureId ${i}: its page`);
+    assert.equal(packed - page * TEX_LUT_PAGE_STRIDE, lut[i * TEX_LUT_FLOATS + 6], `textureId ${i}: its trim x`);
+    for (const k of [0, 1, 2, 3, 4, 5, 7]) assert.equal(rgba[at + k], lut[i * TEX_LUT_FLOATS + k], `textureId ${i}: float ${k} as it was`);
+  }
+  assert.equal(assets._framePages.call({ flatTextures: [flat[0]] }), null, 'every frame on page 0: no pages to keep');
 });

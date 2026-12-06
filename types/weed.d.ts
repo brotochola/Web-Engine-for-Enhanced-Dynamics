@@ -1017,7 +1017,14 @@ export interface AdobeAnimSerializedBundle {
 export interface BigAtlasJsonMeta {
   image?: string;
   format?: string;
+  /** The texture array's size: its largest page's. */
   size?: { w: number; h: number };
+  /**
+   * DX-ONEPATH step 5: the atlas's pages, a layer each of one texture array (one while the atlas fits
+   * assets.maxAtlasWidth x maxAtlasHeight); a frame on a page past the first says which (its json frame's `page`). A bake
+   * names each page's PNG past the first (`image`, beside the first).
+   */
+  pages?: Array<{ w: number; h: number; image?: string }>;
   scale?: number;
   /** Proxy sheet metadata for spritesheet name → bigAtlas prefixed lookups */
   proxySheets?: Record<string, unknown>;
@@ -1048,7 +1055,8 @@ export interface SpriteSheetCreateBigAtlasOptions {
 }
 
 export interface BigAtlasCreateResult {
-  canvas: HTMLCanvasElement | OffscreenCanvas;
+  /** The atlas's pages, a canvas each (DX-ONEPATH step 5: json.meta.pages). */
+  canvases: Array<HTMLCanvasElement | OffscreenCanvas>;
   /** DX-MAPS: the twin page (the sheets' height and normal maps), or null when no sheet has maps. */
   mapsCanvas?: HTMLCanvasElement | OffscreenCanvas | null;
   /** The twin page's texels as they are, with `keepMapsTexels`; else null. */
@@ -3842,9 +3850,10 @@ export declare class AdobeAnimRegistry {
 
 export declare class BigAtlasInspector {
   static panel: HTMLDivElement | null;
-  static show(atlasCanvas: HTMLCanvasElement, atlasJson: Record<string, unknown>): void;
+  /** The atlas's pages, a canvas each (`await scene.bigAtlasInspect()`): one shown at a time. */
+  static show(atlasCanvases: HTMLCanvasElement[], atlasJson: Record<string, unknown>): void;
   static hide(): void;
-  static toggle(atlasCanvas: HTMLCanvasElement, atlasJson: Record<string, unknown>): void;
+  static toggle(atlasCanvases: HTMLCanvasElement[], atlasJson: Record<string, unknown>): void;
 }
 
 export declare class SoundManager {

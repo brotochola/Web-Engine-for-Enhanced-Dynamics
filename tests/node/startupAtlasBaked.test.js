@@ -44,7 +44,7 @@ function bakedAtlas(seed, { texels = false, lacks = [] } = {}) {
     frames[name] = { frame: { x: (r() * (W - 9)) | 0, y: (r() * (H - 9)) | 0, w: 8, h: 8 }, ...(texels ? { base: { texels: 0, solidTexels: 64 } } : {}) };
     animations[name] = [name];
   }
-  return { image, json: { frames, animations, meta: { size: { w: W, h: H } } } };
+  return { image, json: { frames, animations, meta: { size: { w: W, h: H }, pages: [{ w: W, h: H, image: 'bigAtlas.png' }] } } };
 }
 
 test('cutPixels reads a rectangle as getImageData does: transparent outside the read region', () => {
@@ -90,7 +90,7 @@ test('readAtlasPixels: decals per frame when the bake has texels, the whole atla
       const ctx = canvas.getContext('2d');
       fillFrameTexels(wantJson, () => ({ data: ctx.getImageData(0, 0, image.width, image.height).data, x: 0, y: 0, width: image.width, height: image.height }));
       assert.equal(needsFrameTexels(json), !texels, texels ? 'every frame has its texels' : 'the frames lack texels');
-      const read = readAtlasPixels(image, json, { decals: true, makeCanvas: (w, h) => new MemCanvas(w, h) });
+      const read = readAtlasPixels([image], json, { decals: true, makeCanvas: (w, h) => new MemCanvas(w, h) });
       assert.deepEqual(decalHashes(read.decals), decalHashes(want), `seed ${seed} texels ${texels}`);
       assert.equal(read.texels === null, texels, 'texels read only for a bake without them');
       const filled = structuredClone(json);
@@ -106,7 +106,7 @@ test('readAtlasPixels: decals per frame when the bake has texels, the whole atla
   const { image, json } = bakedAtlas(3);
   for (const f of Object.values(json.frames)) f.base = { texels: 0, solidTexels: 1 };
   let made = 0;
-  const none = readAtlasPixels(image, json, { decals: false, makeCanvas: (w, h) => (made++, new MemCanvas(w, h)) });
+  const none = readAtlasPixels([image], json, { decals: false, makeCanvas: (w, h) => (made++, new MemCanvas(w, h)) });
   assert.deepEqual(none, { decals: null, texels: null });
   assert.equal(made, 0, 'no canvas');
   // An atlas with maps keeps its frames as they are (fillFrameTexels leaves it).
@@ -120,7 +120,7 @@ test('the atlas worker\'s bakedPixels job decodes the PNG and returns what the p
     const { image, json } = bakedAtlas(21);
     const canvas = canvasOfImage(image);
     const want = extractDecalTexturesReference(canvas, json);
-    const { message, transfer } = await runAtlasJob({ id: 4, job: 'bakedPixels', png: memPng(image), json, decals: true });
+    const { message, transfer } = await runAtlasJob({ id: 4, job: 'bakedPixels', pngs: [memPng(image)], json, decals: true });
     assert.equal(message.ok, true, message.error?.message);
     assert.equal(message.id, 4);
     assert.deepEqual(decalHashes(message.result.decals), decalHashes(want));
@@ -149,15 +149,59 @@ test('loadBakedAtlas: the same json, decals and bitmap through the worker, on th
       assert.equal(hashJson(atlas.json), hashJson(wantJson), `${kind}: the json with the texels filled`);
       assert.deepEqual(decalHashes(atlas.decals), decalHashes(want), `${kind}: the decal textures`);
       assert.deepEqual(atlas.decals.frameNameToId, want.frameNameToId);
-      assert.equal(hashBytes(atlas.imageBitmap.data), hashBytes(image.data), `${kind}: the PNG decoded for the renderer as it is`);
+      assert.equal(atlas.imageBitmaps.length, 1);
+      assert.equal(hashBytes(atlas.imageBitmaps[0].data), hashBytes(image.data), `${kind}: the PNG decoded for the renderer as it is`);
       assert.equal(atlas.mapsBitmap, null);
       const shown = await atlas.inspect();
-      assert.equal(shown.width, image.width, 'the inspector gets a canvas on demand');
+      assert.equal(shown[0].width, image.width, 'the inspector gets a canvas a page on demand');
       if (raw) assert.equal(raw.posted, 1);
       results.push(atlas);
       worker?.close();
       if (raw) assert.equal(raw.terminated, true);
     }
+  });
+});
+
+test('DX-ONEPATH step 5: a bake of three pages loads back: each page\'s PNG from meta.pages, its frames\' decals and texels read on their page', async () => {
+  await withMemCanvas(async () => {
+    const pages = [bakedAtlas(41, { texels: false }), bakedAtlas(42, { texels: false }), bakedAtlas(43, { texels: false })];
+    // One json over the three pictures: page 1's and page 2's frames renamed and marked with their page.
+    const json = structuredClone(pages[0].json);
+    for (let p = 1; p < 3; p++) {
+      for (const [name, f] of Object.entries(pages[p].json.frames)) json.frames[`p${p}_${name}`] = { ...f, page: p };
+      json.animations[`p${p}_anim`] = ['p' + p + '_f1', 'p' + p + '_f2'];
+    }
+    json.meta.pages = pages.map((p, i) => ({ w: p.image.width, h: p.image.height, image: i === 0 ? 'bigAtlas.png' : `bigAtlas-${i}.png` }));
+    json.meta.size = { w: Math.max(...pages.map((p) => p.image.width)), h: Math.max(...pages.map((p) => p.image.height)) };
+    // What each frame should read: its own page's pixels.
+    const canvases = pages.map((p) => canvasOfImage(p.image));
+    const want = decalTexturesFrom(json, (x, y, w, h, page) => (w > 0 && h > 0 ? canvases[page].getContext('2d').getImageData(x, y, w, h).data : new Uint8ClampedArray(0)));
+    const wantJson = structuredClone(json);
+    fillFrameTexels(wantJson, (page) => ({ data: canvases[page].getContext('2d').getImageData(0, 0, pages[page].image.width, pages[page].image.height).data, x: 0, y: 0, width: pages[page].image.width, height: pages[page].image.height }));
+    const files = {
+      '/baked/bigAtlas.json': JSON.stringify(json),
+      '/baked/bigAtlas.png': memPng(pages[0].image),
+      '/baked/bigAtlas-1.png': memPng(pages[1].image),
+      '/baked/bigAtlas-2.png': memPng(pages[2].image),
+    };
+    for (const kind of ['worker', 'page']) {
+      const raw = kind === 'page' ? null : fakeWorker({ loads: true });
+      const worker = raw ? new AssetWorker(raw) : null;
+      const atlas = await withFetch(files, () => loadBakedAtlas({ json: '/baked/bigAtlas.json', png: '/baked/bigAtlas.png' }, { decals: true, sceneName: 'Test', worker }));
+      assert.equal(atlas.imageBitmaps.length, 3, `${kind}: a bitmap a page`);
+      for (let p = 0; p < 3; p++) assert.equal(hashBytes(atlas.imageBitmaps[p].data), hashBytes(pages[p].image.data), `${kind}: page ${p}`);
+      assert.deepEqual(decalHashes(atlas.decals), decalHashes(want), `${kind}: each frame's decal from its page`);
+      assert.equal(hashJson(atlas.json), hashJson(wantJson), `${kind}: each frame's texels from its page`);
+      assert.deepEqual((await atlas.inspect()).map((c) => c.width), pages.map((p) => p.image.width), `${kind}: the inspector's pages`);
+      worker?.close();
+    }
+    // A bake from before pages (no meta.pages) is baked again.
+    const old = structuredClone(json);
+    delete old.meta.pages;
+    await assert.rejects(
+      withFetch({ ...files, '/baked/bigAtlas.json': JSON.stringify(old) }, () => loadBakedAtlas({ json: '/baked/bigAtlas.json', png: '/baked/bigAtlas.png' }, { decals: false, sceneName: 'Test', worker: null })),
+      /lists no pages \(meta\.pages\).*Bake it again/,
+    );
   });
 });
 

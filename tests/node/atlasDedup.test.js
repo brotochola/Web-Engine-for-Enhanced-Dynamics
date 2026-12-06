@@ -58,7 +58,7 @@ function sheetOf(cells, cellW, cellH) {
 
 /** The atlas's texels under each frame's rectangle, by frame name. */
 function framePixels(packed) {
-  const ctx = packed.canvas.getContext('2d');
+  const ctx = packed.canvases[0].getContext('2d');
   const out = {};
   for (const [name, f] of Object.entries(packed.json.frames)) out[name] = hashBytes(ctx.getImageData(f.frame.x, f.frame.y, f.frame.w, f.frame.h).data);
   return out;
@@ -295,16 +295,19 @@ test('a scene without a repeated picture: the json and the texels as before', as
   // (the frames' bounding box) and its texels inside that box are the golden's.
   const box = framesBox(packed.json);
   assert.deepEqual(packed.json.meta.size, { w: mipAlignedSide(box.w, OPTIONS.maxAtlasWidth), h: mipAlignedSide(box.h, OPTIONS.maxAtlasHeight) });
-  assert.equal(hashJson({ ...packed.json, meta: { ...packed.json.meta, size: box } }), GOLDEN.json);
-  const W = packed.canvas.width;
-  const store = packed.canvas.store;
+  // DX-ONEPATH step 5: one page, the atlas's size, listed beside the golden's meta.
+  const { pages, ...meta } = packed.json.meta;
+  assert.deepEqual(pages, [packed.json.meta.size]);
+  assert.equal(hashJson({ ...packed.json, meta: { ...meta, size: box } }), GOLDEN.json);
+  const W = packed.canvases[0].width;
+  const store = packed.canvases[0].store;
   const inside = new Uint8ClampedArray(box.w * box.h * 4);
   for (let y = 0; y < box.h; y++) inside.set(store.subarray(y * W * 4, (y * W + box.w) * 4), y * box.w * 4);
   assert.equal(hashBytes(inside), GOLDEN.texels);
   const all = store;
   let margin = 0;
-  for (let y = 0; y < packed.canvas.height; y++) {
-    for (let x = y < box.h ? box.w : 0; x < packed.canvas.width; x++) margin += all[(y * packed.canvas.width + x) * 4 + 3];
+  for (let y = 0; y < packed.canvases[0].height; y++) {
+    for (let x = y < box.h ? box.w : 0; x < packed.canvases[0].width; x++) margin += all[(y * packed.canvases[0].width + x) * 4 + 3];
   }
   assert.equal(margin, 0, 'the margin is transparent');
 });
@@ -348,7 +351,7 @@ test('the atlas cache: an atlas whose frames share rectangles comes back from a 
     const hit = await run();
     assert.equal(hit.result.cache, 'hit');
     assert.equal(JSON.stringify(hit.result.json), JSON.stringify(miss.result.json), 'the same json, shared rectangles and all');
-    assert.equal(pixelsOf(hit.result.imageBitmap), pixelsOf(miss.result.imageBitmap), 'the same texels');
+    assert.equal(pixelsOf(hit.result.imageBitmaps[0]), pixelsOf(miss.result.imageBitmaps[0]), 'the same texels');
     assert.deepEqual(decalHashes(hit.result.decals), decalHashes(miss.result.decals), 'the same decal textures');
   }));
 });

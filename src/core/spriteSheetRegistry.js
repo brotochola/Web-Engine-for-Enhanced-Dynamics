@@ -852,7 +852,7 @@ class SpriteSheetRegistry {
    * @param {Object} options - Packing options from config.assets (buildBigAtlas's), and:
    * @param {object} [options.camera] - DX-MAPCAMERA: the scene's camera (config.camera)
    * @param {boolean} [options.unshadedGlows] - DX-GLOWRADIUS: the glows' frames unshaded (configDefaults.js unshadedGlowsOf)
-   * @returns {Promise<Object>} - buildBigAtlas's { canvas, mapsCanvas, mapsTexels, mapsSize, json, proxySheets, decals }
+   * @returns {Promise<Object>} - buildBigAtlas's { canvases (a page each), mapsCanvas, mapsTexels, mapsSize, json, proxySheets, decals }
    *
    * @example
    * const bigAtlas = await SpriteSheetRegistry.createBigAtlas({
