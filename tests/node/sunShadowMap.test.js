@@ -30,19 +30,57 @@ test('the sun\'s terms: a px of height shifts its landing away from the sun, and
   assert.ok(Number.isFinite(low[0]) && low[0] > 10, 'a sun on the horizon is clamped, not infinite');
 });
 
-test('a card\'s columns run to the right of someone at the sun, as the light bench\'s', () => {
+test('a card\'s columns are never mirrored: the picture\'s right stays on the screen\'s right', () => {
   // From the south (behind the camera): the sun sees what the camera sees, the picture's right is the screen's.
-  const south = sunMapTerms([0, 1, 1], new Float32Array(4));
+  const south = sunMapTerms([0, 1, 1], new Float32Array(6));
   close(south[2], 1);
   close(south[3], 0);
-  // From the north: the sun sees the back, so the picture's right lands on the screen's left.
-  const north = sunMapTerms([0, -1, 1], new Float32Array(4));
-  close(north[2], -1);
+  // From the north (behind the character): still the screen's right, where the sun's own right is the screen's left.
+  const north = sunMapTerms([0, -1, 1], new Float32Array(6));
+  close(north[2], 1);
   close(north[3], 0);
-  // From the east: the right of someone looking west is the north (y down).
-  const east = sunMapTerms([1, 0, 1], new Float32Array(4));
+  close(north[4], -1, 1e-9);
+  close(north[5], 0);
+  // Due east (the perpendicular's x is 0): (y, -x) / h as it is, the north (y down).
+  const east = sunMapTerms([1, 0, 1], new Float32Array(6));
   close(east[2], 0);
   close(east[3], -1);
+});
+
+test('the owner\'s convention (2026-12-06): a sun behind the caster turns its card without mirroring it; a render keeps the sun\'s right', () => {
+  // The perpendicular the cards took before: to the right of someone at the sun looking at the caster.
+  const sunRight = (x, y) => {
+    const h = Math.sqrt(x * x + y * y);
+    return [y / h, -x / h];
+  };
+  for (let deg = 0; deg < 360; deg += 7.5) {
+    const a = (deg * Math.PI) / 180;
+    // The sun's direction on the floor at 40 degrees up (y towards the camera: sin < 0 is behind the caster, the north).
+    const x = Math.cos(a) * Math.cos(0.7);
+    const y = Math.sin(a) * Math.cos(0.7);
+    const t = sunMapTerms([x, y, Math.sin(0.7)], new Float32Array(6));
+    const what = `sun at ${deg} degrees`;
+    assert.ok(t[2] >= 0, `${what}: the columns' x is never negative (${t[2]})`);
+    close(t[2] * x + t[3] * y, 0, 1e-6);
+    close(Math.sqrt(t[2] * t[2] + t[3] * t[3]), 1, 1e-6);
+    const old = sunRight(x, y);
+    // The render's direction (out[4], out[5]) is the old one, bit for bit in the float32 the uniform carries.
+    assert.equal(t[4], Math.fround(old[0]), `${what}: a render keeps the sun's right (x)`);
+    assert.equal(t[5], Math.fround(old[1]), `${what}: a render keeps the sun's right (y)`);
+    if (old[0] >= 0) {
+      // In front of the caster (or due east or west): the same as before.
+      assert.equal(t[2], t[4], `${what}: in front, as before (x)`);
+      assert.equal(t[3], t[5], `${what}: in front, as before (y)`);
+    } else {
+      // Behind it: the opposite sense, the same line.
+      assert.equal(t[2], -t[4], `${what}: behind, turned, not mirrored (x)`);
+      assert.equal(t[3], -t[5], `${what}: behind, turned, not mirrored (y)`);
+    }
+  }
+  // Four entries: the cards' direction alone, the rest of `out` untouched.
+  const four = sunMapTerms([0.3, -0.8, 0.5], new Float32Array(4));
+  assert.equal(four.length, 4);
+  assert.ok(four[2] > 0);
 });
 
 test('the sun\'s shift stops at the longest shadow it is given (Sun.shadowMaxLengthRatio)', () => {
@@ -77,6 +115,8 @@ test('the layer shadows\' sun card stands on the frame\'s lowest opaque row, not
   assert.match(src, new RegExp(`float heightShare = clamp\\(\\(perRowCode - 1\\.0\\) / ${HEIGHT_PER_ROW_STEPS}\\.0 \\* uSunK\\.w, 0\\.0, 1\\.0\\);`));
   assert.match(src, /rowDepth = \(1\.0 - heightShare\) \* artInvScaleY;\n        rowHeight = heightShare \* height \/ uSunK\.w;/);
   assert.match(src, /float turnCode = weedTurnCode;/);
+  // A render's frame is the view from the sun: its columns take the sun's right (uSunPerp.zw, sunMapTerms out[4..5]).
+  assert.match(src, /\} else if \(aInstBase\.x < 0\.0\) \{\n(?: *\/\/[^\n]*\n)*      sunPerp = uSunPerp\.zw;\n/);
   // The old skewed sprite (stretched by shadowLengthRatio, turned on the screen) is gone from the sun's branch.
   assert.doesNotMatch(src, /uSun\.z/);
   const wgsl = shader('instancedSpriteShadow.wgsl');
@@ -84,6 +124,7 @@ test('the layer shadows\' sun card stands on the frame\'s lowest opaque row, not
   assert.match(wgsl, new RegExp(`let perRowCode = floor\\(fract\\(packed\\) \\* ${HEIGHT_PER_ROW_CODES}\\.0 \\+ 0\\.5\\);`));
   assert.match(wgsl, new RegExp(`let heightShare = clamp\\(\\(perRowCode - 1\\.0\\) / ${HEIGHT_PER_ROW_STEPS}\\.0 \\* uniforms\\.uSunK\\.w, 0\\.0, 1\\.0\\);`));
   assert.match(wgsl, /let turnCode = weedTurnCode;/);
+  assert.match(wgsl, /\} else if \(aInstBase\.x < 0\.0\) \{\n(?: *\/\/[^\n]*\n)*      sunPerp = uniforms\.uSunPerp\.zw;\n/);
   assert.match(wgsl, /let land = foot \+ \(content\.x - footCol\) \* aInstScale\.x \* sunPerp - toView \* \(rows \* rowDepth\) - sunZ \* uniforms\.uSunK\.xy;/);
   assert.match(wgsl, /uSunK: vec4<f32>,\n  uSunPerp: vec4<f32>,\n\}/);
   assert.doesNotMatch(wgsl, /uSun\.z/);

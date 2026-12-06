@@ -101,7 +101,8 @@ export class PixiShadowMaps {
     this.lampMapKeyedColumns = null;
     // The sun map's programs' uniforms (made with the map's passes, _makeSunMapPasses).
     this.sunMapUniforms = null;
-    this.sunMapTerms = new Float32Array(4);
+    // sunMapTerms: kx, ky, the cards' never-mirrored perpendicular and the sun's right (a render's card, uSunPerp.zw).
+    this.sunMapTerms = new Float32Array(6);
     this.sunMapNeed = new Float64Array(4);
     this.sunMapTallestPx = 0;
     this.sunMapCamX = 0.5;
@@ -388,6 +389,9 @@ export class PixiShadowMaps {
     u.uSunK[3] = this.worker._heightScaleY > 0 ? this.worker._heightScaleY : 1;
     u.uSunPerp[0] = this.sunMapTerms[2];
     u.uSunPerp[1] = this.sunMapTerms[3];
+    // A render's frame is the view from the sun: its card keeps the sun's right (sunMapTerms).
+    u.uSunPerp[2] = this.sunMapTerms[4];
+    u.uSunPerp[3] = this.sunMapTerms[5];
     this.sunMapUniforms.update();
     const k = this.worker.lighting.sunMapK;
     k[0] = this.sunMapTerms[0];

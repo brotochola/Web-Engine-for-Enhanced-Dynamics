@@ -10,8 +10,9 @@
  * with the same coordinates.
  *
  * A caster without a height map is a card standing on its foot that faces the sun: its picture's columns along the floor
- * across the sun's direction, its rows up (a px of the picture's height is 1 / heightScaleY px of height), its alpha the
- * silhouette. A caster with one casts columns (sunMapColumnsVertex): each cell of its picture where it is in 3D, with
+ * across the sun's direction, never mirrored (the picture's right on the screen's right, sunMapTerms), its rows up (a px of
+ * the picture's height is 1 / heightScaleY px of height), its alpha the silhouette; a render's frame, the view from the
+ * sun, keeps the sun's right. A caster with one casts columns (sunMapColumnsVertex): each cell of its picture where it is in 3D, with
  * the column under it, so its shadow is its solid's, turned as it is.
  */
 
@@ -44,11 +45,17 @@ export const SUN_MAP_MIN_ELEVATION = 0.05;
 
 /**
  * The sun's terms for a frame: the landing shift per px of height (kx, ky) and the floor direction a card's columns run
- * along: across the sun, to the right of someone at the sun looking at the caster (as the light bench's cards), so a
- * caster seen from the sun's side casts its picture the right way round, and one lit from behind the camera casts it as
- * the camera sees it.
+ * along. That direction is across the sun, the one of its two senses whose screen x is not negative (the owner's
+ * convention, 2026-12-06): a card turns towards the sun but is never mirrored, so the picture's right stays on the
+ * screen's right whatever side the sun is on. Its columns ran to the right of someone at the sun looking at the caster,
+ * and a sun behind the character (north of it) cast the silhouette mirrored against what the camera sees (a cap's brim
+ * pointing the wrong way). With the sun due east or west (that x is 0) it is (y, -x) / h: the columns flip as the sun
+ * crosses there, which the owner accepted.
+ * With six entries in `out`, out[4] and out[5] keep the old direction, to the right of someone at the sun: a render's
+ * frame is the view from the sun (pre-render keys the frame the sun sees), its picture's right the sun's right, so its card
+ * takes that one (instancedSpriteShadow's render branch, uSunPerp.zw).
  * @param {ArrayLike<number>} towardsSun the sun's direction in the floor's space (x, y, z), any length
- * @param {Float32Array|number[]} out kx, ky, perpX, perpY
+ * @param {Float32Array|number[]} out kx, ky, perpX, perpY, and with six entries the sun's right: x, y
  * @param {number} [maxLength] the longest shadow, in px per px of height (Sun.shadowMaxLengthRatio)
  */
 export function sunMapTerms(towardsSun, out, maxLength = Infinity) {
@@ -57,10 +64,18 @@ export function sunMapTerms(towardsSun, out, maxLength = Infinity) {
   const z = Math.max(towardsSun[2], SUN_MAP_MIN_ELEVATION * Math.sqrt(x * x + y * y + towardsSun[2] * towardsSun[2]));
   const h = Math.sqrt(x * x + y * y);
   const k = h > maxLength * z ? maxLength / h : 1 / z;
+  // To the right of someone at the sun looking at the caster.
+  const rightX = h > 1e-9 ? y / h : 1;
+  const rightY = h > 1e-9 ? -x / h : 0;
   out[0] = x * k;
   out[1] = y * k;
-  out[2] = h > 1e-9 ? y / h : 1;
-  out[3] = h > 1e-9 ? -x / h : 0;
+  // Never mirrored: that direction, or its opposite where its x is negative.
+  out[2] = rightX < 0 ? -rightX : rightX;
+  out[3] = rightX < 0 ? -rightY : rightY;
+  if (out.length >= 6) {
+    out[4] = rightX;
+    out[5] = rightY;
+  }
   return out;
 }
 

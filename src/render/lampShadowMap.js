@@ -367,11 +367,13 @@ const lampPieceGlsl = () => `  if (weedPiece && weedPieceGrounded && uTileWorld.
     // N-489: from over the floor along the lamp's ray (spriteIndexed.js PIECE_GROUND_GLSL); its own copy of the outputs, so
     // the card's path below compiles as it did (f2705ee5: on ANGLE's D3D11 a shared one moved a standing layer's map).
     vec4 wpG = weedPieceGroundPoint(aQuad, aInstTrim, aInstSize, weedPieceStandShare(aInstTrim, aInstSize));
-    // Its width across the lamp's ray from the root's foot on the row, as the standing card turns.
+    // Its width across the lamp's ray from the root's foot on the row, as the standing card turns: never mirrored (the
+    // sense whose x is not negative, sunShadowMap.js sunMapTerms).
     vec2 wpToLamp = lamp.xy - vec2(aInstXY.x + weedPieceSeam.x, (aInstXY.y + weedPieceSeam.y) * uGroundInvScaleY);
     float wpDl = length(wpToLamp);
     vec2 wpDir = wpDl > 1e-3 ? wpToLamp / wpDl : vec2(0.0, -1.0);
-    vec2 wpFloor = vec2(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uGroundInvScaleY) + wpG.w * vec2(wpDir.y, -wpDir.x);
+    vec2 wpAcross = wpDir.y < 0.0 ? vec2(-wpDir.y, wpDir.x) : vec2(wpDir.y, -wpDir.x);
+    vec2 wpFloor = vec2(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uGroundInvScaleY) + wpG.w * wpAcross;
     float wpZ = min(wpG.z * height / uSunK.w, lamp.z * ${(1 - 1 / LAMP_MAP_MAX_STRETCH).toFixed(6)});
     float wpW = (lamp.z - wpZ) / lamp.z;
     vec2 wpLand = lamp.xy + (wpFloor - lamp.xy) / wpW;
@@ -398,13 +400,15 @@ ${lampOutBodyGlsl('wpLand', 'wpW', 'aQuad')}    return;
     float dl = length(toLamp);
     vec2 dir = dl > 1e-3 ? toLamp / dl : vec2(0.0, -1.0);
     vec2 across = vec2(dir.y, -dir.x);
+    // Never mirrored: the sense across the lamp whose x is not negative (sunShadowMap.js sunMapTerms).
+    vec2 acrossN = across.x < 0.0 ? -across : across;
     // This half's band of the column's heights: the floor's from its base to its top or near the lamp; the ceiling's, the
     // part above the lamp mirrored (z' = 2E - z). A band the half lacks is one height, its strip a line.
     bool lampCeil = uTileWorld.z > 0.5;
     float lampNear = lamp.z * ${(1 - 1 / LAMP_MAP_MAX_STRETCH).toFixed(6)};
     float zB = lampCeil ? min(2.0 * lamp.z - wpLo, lampNear) : min(wpHi, lampNear);
     float zA = min(lampCeil ? 2.0 * lamp.z - wpHi : wpLo, zB);
-    float zR = clamp(lamp.z * (1.0 - length(foot + wpBot.x * across - lamp.xy) / lamp.w), zA, zB);
+    float zR = clamp(lamp.z * (1.0 - length(foot + wpBot.x * acrossN - lamp.xy) / lamp.w), zA, zB);
     float zm = aQuad.y < 0.25 ? zA : (aQuad.y < 0.75 ? zR : zB);
     float zReal = lampCeil ? 2.0 * lamp.z - zm : zm;
     float w = max(lamp.z - zm, lamp.z / ${LAMP_MAP_MAX_STRETCH.toFixed(1)}) / lamp.z;
@@ -412,7 +416,7 @@ ${lampOutBodyGlsl('wpLand', 'wpW', 'aQuad')}    return;
     vec2 wpPt = weedPiecePoint(vec2(aQuad.x, wpV), aInstTrim, aInstSize);
     wpPt -= wpFrom;
     vec2 lampQuad = vec2(aQuad.x, wpV);
-    vec2 land = lamp.xy + (foot + wpPt.x * across - lamp.xy) / w;
+    vec2 land = lamp.xy + (foot + wpPt.x * acrossN - lamp.xy) / w;
     vSunZ = zReal;
 ${LAMP_OUT_BODY_GLSL}    return;
   }
@@ -483,7 +487,8 @@ ${lampTileGlsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBas
     toFoot.y *= art;
     foot = anchorFloor + toFoot;
   }
-  // Its columns run across the lamp (to the right of someone at the lamp looking at it).
+  // Its columns run across the lamp, never mirrored: the sense whose x is not negative, the picture's right on the screen's
+  // right (sunShadowMap.js sunMapTerms; a lamp's card never takes a frame drawn from the lamp).
   if (castFixed) {
     // DX-CASTER: a fixed card stands along the object through its anchor.
     foot = vec2(aInstXY.x, aInstXY.y * uGroundInvScaleY);
@@ -497,7 +502,8 @@ ${lampTileGlsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBas
     vec2 artDir = normalize(vec2(dir.x, dir.y / art));
     across = vec2(artDir.y, -artDir.x * art);
   }
-  vec2 p = foot + (content.x - footCol) * aInstScale.x * (castFixed ? castAxis : across);
+  vec2 acrossN = across.x < 0.0 ? -across : across;
+  vec2 p = foot + (content.x - footCol) * aInstScale.x * (castFixed ? castAxis : acrossN);
 ${lampRowsGlsl('zPerRow', 'length(p - lamp.xy)', 'aQuad.y')}  vec2 lampQuad = vec2(aQuad.x, 1.0 - zReal / max(zPerRow, 1e-3));
   vec2 land = lamp.xy + (p - lamp.xy) / w;
   vSunZ = zReal;
@@ -632,7 +638,9 @@ const lampPieceWgsl = () => `  if (weedCast.on && weedCast.grounded && uniforms.
     let wpDl = length(wpToLamp);
     var wpDir = vec2<f32>(0.0, -1.0);
     if (wpDl > 1e-3) { wpDir = wpToLamp / wpDl; }
-    let wpFloor = vec2<f32>(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uniforms.uGroundInvScaleY) + wpG.w * vec2<f32>(wpDir.y, -wpDir.x);
+    // Never mirrored: the sense across the ray whose x is not negative.
+    let wpAcross = select(vec2<f32>(wpDir.y, -wpDir.x), vec2<f32>(-wpDir.y, wpDir.x), wpDir.y < 0.0);
+    let wpFloor = vec2<f32>(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uniforms.uGroundInvScaleY) + wpG.w * wpAcross;
     let wpZ = min(wpG.z * height / uniforms.uSunK.w, lamp.z * ${(1 - 1 / LAMP_MAP_MAX_STRETCH).toFixed(6)});
     let wpW = (lamp.z - wpZ) / lamp.z;
     let wpLand = lamp.xy + (wpFloor - lamp.xy) / wpW;
@@ -660,12 +668,14 @@ ${lampOutBodyWgsl('wpLand', 'wpW', 'aQuad')}  }
     var dir = vec2<f32>(0.0, -1.0);
     if (dl > 1e-3) { dir = toLamp / dl; }
     let across = vec2<f32>(dir.y, -dir.x);
+    // Never mirrored: the sense across the lamp whose x is not negative.
+    let acrossN = select(across, -across, across.x < 0.0);
     // This half's band of the column's heights (lampPieceGlsl says how).
     let lampCeil = uniforms.uTileWorld.z > 0.5;
     let lampNear = lamp.z * ${(1 - 1 / LAMP_MAP_MAX_STRETCH).toFixed(6)};
     let zB = select(min(wpHi, lampNear), min(2.0 * lamp.z - wpLo, lampNear), lampCeil);
     let zA = min(select(wpLo, 2.0 * lamp.z - wpHi, lampCeil), zB);
-    let zR = clamp(lamp.z * (1.0 - length(foot + wpBot.x * across - lamp.xy) / lamp.w), zA, zB);
+    let zR = clamp(lamp.z * (1.0 - length(foot + wpBot.x * acrossN - lamp.xy) / lamp.w), zA, zB);
     let zm = select(select(zB, zR, aQuad.y < 0.75), zA, aQuad.y < 0.25);
     let zReal = select(zm, 2.0 * lamp.z - zm, lampCeil);
     let w = max(lamp.z - zm, lamp.z / ${LAMP_MAP_MAX_STRETCH.toFixed(1)}) / lamp.z;
@@ -674,7 +684,7 @@ ${lampOutBodyWgsl('wpLand', 'wpW', 'aQuad')}  }
     var wpPt = weedPiecePoint(weedCast, vec2<f32>(aQuad.x, wpV), aInstTrim, aInstSize);
     wpPt -= wpFrom;
     let lampQuad = vec2<f32>(aQuad.x, wpV);
-    let land = lamp.xy + (foot + wpPt.x * across - lamp.xy) / w;
+    let land = lamp.xy + (foot + wpPt.x * acrossN - lamp.xy) / w;
     out.vSunZ = zReal;
 ${LAMP_OUT_BODY_WGSL}  }
 `;
@@ -765,7 +775,9 @@ ${lampTileWgsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBas
     let artDir = normalize(vec2<f32>(dir.x, dir.y / art));
     across = vec2<f32>(artDir.y, -artDir.x * art);
   }
-  let p = foot + (content.x - footCol) * aInstScale.x * select(across, castAxis, castFixed);
+  // Never mirrored (lampMapVertex says why).
+  let acrossN = select(across, -across, across.x < 0.0);
+  let p = foot + (content.x - footCol) * aInstScale.x * select(acrossN, castAxis, castFixed);
   // DX-LAMPPANO: the strip's three rows in this half (lampMapVertex says how).
 ${lampRowsWgsl('zPerRow', 'length(p - lamp.xy)', 'aQuad.y')}  let lampQuad = vec2<f32>(aQuad.x, 1.0 - zReal / max(zPerRow, 1e-3));
   let land = lamp.xy + (p - lamp.xy) / w;

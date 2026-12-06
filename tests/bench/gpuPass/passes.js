@@ -259,7 +259,8 @@ export function buildFrame(p, sh, sc, backend) {
   const shh = Math.max(1, Math.round(H * p.shadowRes));
   const g = sc.camera.floorScaleY;
   const c = sc.camera.heightScaleY;
-  const [kx, ky, px, py] = sc.sun.terms;
+  // The cards' never-mirrored perpendicular (px, py) and the sun's right (rx, ry: a render's card), sunMapTerms.
+  const [kx, ky, px, py, rx, ry] = sc.sun.terms;
   const [sx, sy, sz] = sc.sun.towards;
   const tiles = sc.tileLayout;
 
@@ -335,7 +336,7 @@ export function buildFrame(p, sh, sc, backend) {
     uPointScale: 1,
     uGroundInvScaleY: 1 / g,
     uSunK: [kx, ky, 0, c],
-    uSunPerp: [px, py, 0, 0],
+    uSunPerp: [px, py, rx, ry],
     ...extra,
   });
   const spriteTextures = { uTexture: 'atlas', uTexLut: 'lutCard', uMaps: 'twin', uMapsLut: 'mapsTable' };

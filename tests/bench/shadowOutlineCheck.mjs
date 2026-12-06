@@ -86,7 +86,8 @@ function expectedShadows(casters, light) {
         const dx = lamp.x - card.foot[0];
         const dy = lamp.y - card.foot[1];
         const dl = Math.sqrt(dx * dx + dy * dy) || 1;
-        const perp = [dy / dl, -dx / dl];
+        // Across the lamp, never mirrored (lampShadowMap.js: the sense whose x is not negative).
+        const perp = dy < 0 ? [-dy / dl, dx / dl] : [dy / dl, -dx / dl];
         pts = [];
         for (const uu of card.u) {
           for (const z of [0, card.top]) pts.push(lampLandingPoint([card.foot[0] + uu * perp[0], card.foot[1] + uu * perp[1], z], lamp));

@@ -213,7 +213,7 @@ test('the piece forms read the step\'s ground code; the casters\' maps stand a g
   assert.ok(sun.includes('  vLocal = aQuad;\n') && !sun.includes('weedQuad') && !sun.includes('GroundQuad'), 'the sun: the whole layer sampled, no cut');
   assert.ok(lamp.includes('(uTileWorld.z > 0.5 && zPerRow <= lamp.z)') && !lamp.includes('weedPieceGrounded && zPerRow'), 'the lamps: no grounded layer left out');
   assert.ok(lamp.includes('if (weedPiece && weedPieceGrounded && uTileWorld.z < 0.5) {'), 'the lamps: a grounded layer on its own path in the floor\'s half');
-  assert.ok(lamp.includes('vec2 wpFloor = vec2(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uGroundInvScaleY) + wpG.w * vec2(wpDir.y, -wpDir.x);'), 'the lamps: its width across the lamp\'s ray');
+  assert.ok(lamp.includes('vec2 wpFloor = vec2(aInstXY.x + wpG.x, (aInstXY.y + wpG.y) * uGroundInvScaleY) + wpG.w * wpAcross;'), 'the lamps: its width across the lamp\'s ray');
   assert.ok(lamp.includes('vec2 tuv = lampPanoUv(wpLand - lamp.xy, lamp.w);') && lamp.includes('  vLocal = aQuad;\n'), 'the lamps: the grounded layer\'s own outputs');
   assert.ok(lamp.includes('vec2 tuv = lampPanoUv(land - lamp.xy, lamp.w);') && !/\n\s*(land|w|lampQuad) = mix/.test(lamp), 'the lamps: the card\'s outputs as before, nothing reassigned');
   assert.ok(lamp.includes('    wpPt -= wpFrom;\n'), 'the lamps\' ceiling half: N-486\'s card from the row');
