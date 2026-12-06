@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>WeedJS: a character's piece as a plain sprite (pieceSpriteScene)</title>
+  <style>html, body { margin: 0; height: 100%; background: #111; overflow: hidden; }</style>
+</head>
+<body>
+  <!-- pieceSpriteScene.js: an .lpc character and its head drawn as a plain sprite beside it (DX-ONEPATH decision 2). Its
+       query parameters (?variety=, ?piece=, ?lit=1, ?zoom=, ?backend=webgpu) are listed there. The browser console says
+       which sheet and state setSprite stored. -->
+  <script type="module">
+    import WEED from '/src/index.js';
+
+    const game = new WEED.GameEngine({ autoResize: true, debug: new URLSearchParams(location.search).get('debug') === '1' });
+    window.game = game;
+    game.loadScene('/tests/bench/stressScenes/pieceSpriteScene.js', { export: 'PieceSpriteScene' });
+  </script>
+</body>
+</html>
