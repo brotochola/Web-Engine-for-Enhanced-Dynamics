@@ -510,34 +510,22 @@ __attribute__((unused)) INLINE uint32_t take_closest(const uint32_t *tmpIdx, con
   return m;
 }
 
-/* One caster row into a stamp row: a caster row's 22 floats in five v128 and a 64-bit lane when both strides are
-   that (a memcpy of 88 bytes would be memory.copy, a runtime call in V8); otherwise float by float. put_row copies
-   the rows of any layout but its own two through it. */
+/* One caster row into a stamp row, float by float: put_row copies the rows of any layout but the keyed one through it.
+   DX-ONEPATH 4b's leftovers: a full row's 22 floats in five v128 and a 64-bit lane went with the full rows. */
 INLINE void copy_row(float *d, const float *s, uint32_t sf, uint32_t df) {
-  if (sf == 22 && df == 22) {
-    wasm_v128_store(d, wasm_v128_load(s));
-    wasm_v128_store(d + 4, wasm_v128_load(s + 4));
-    wasm_v128_store(d + 8, wasm_v128_load(s + 8));
-    wasm_v128_store(d + 12, wasm_v128_load(s + 12));
-    wasm_v128_store(d + 16, wasm_v128_load(s + 16));
-    wasm_v128_store64_lane(d + 20, wasm_v128_load64_zero(s + 20), 0);
-    return;
-  }
   const uint32_t row = sf < df ? sf : df;
   for (uint32_t f = 0; f < row; f++) d[f] = s[f];
 }
 
 /* E-359: the stamp rows pre-render writes (gpuQueueLayout.js): a keyed row (E-191 step 2) is the caster's 7 floats
-   with the light vec4 after them, 11 floats; a full row is the caster's 22 floats with the light over its last 4. */
+   with the light vec4 after them, 11 floats. DX-ONEPATH 4b's leftovers: the full rows' own stores (22 floats, the light
+   over the last 4), which only the benches and tests still stamped, went: such rows take the stores of any layout. */
 #define KEYED_CASTER_FLOATS 7
 #define KEYED_STAMP_FLOATS 11
-#define CASTER_FLOATS 22
-#define CASTER_LIGHT_FLOAT 18
-enum { ROW_ANY, ROW_KEYED, ROW_FULL };
+enum { ROW_ANY, ROW_KEYED };
 
 INLINE int row_kind(uint32_t sf, uint32_t df, uint32_t lightAt) {
   if (sf == KEYED_CASTER_FLOATS && df == KEYED_STAMP_FLOATS && lightAt == KEYED_CASTER_FLOATS) return ROW_KEYED;
-  if (sf == CASTER_FLOATS && df == CASTER_FLOATS && lightAt == CASTER_LIGHT_FLOAT) return ROW_FULL;
   return ROW_ANY;
 }
 
@@ -547,24 +535,14 @@ INLINE v128_t light_vec(const double *L) {
 }
 
 /* One stamp row: caster row s with light vec4 lv (kind: row_kind's). A keyed row in fixed stores (the caster's floats
-   as a v128, a 64-bit and a 32-bit lane, then the light in one v128), a full row its first 18 floats and then the light,
-   each byte stored once and nothing read or written past either row; any other layout as it always went: copy_row,
-   then the light float by float. */
+   as a v128, a 64-bit and a 32-bit lane, then the light in one v128), each byte stored once and nothing read or written
+   past either row; any other layout as it always went: copy_row, then the light float by float. */
 INLINE void put_row(float *d, const float *s, uint32_t sf, uint32_t df, uint32_t lightAt, int kind, v128_t lv) {
   if (kind == ROW_KEYED) {
     wasm_v128_store(d, wasm_v128_load(s));
     wasm_v128_store64_lane(d + 4, wasm_v128_load64_zero(s + 4), 0);
     wasm_v128_store32_lane(d + 6, wasm_v128_load32_zero(s + 6), 0);
     wasm_v128_store(d + KEYED_CASTER_FLOATS, lv);
-    return;
-  }
-  if (kind == ROW_FULL) {
-    wasm_v128_store(d, wasm_v128_load(s));
-    wasm_v128_store(d + 4, wasm_v128_load(s + 4));
-    wasm_v128_store(d + 8, wasm_v128_load(s + 8));
-    wasm_v128_store(d + 12, wasm_v128_load(s + 12));
-    wasm_v128_store64_lane(d + 16, wasm_v128_load64_zero(s + 16), 0);
-    wasm_v128_store(d + CASTER_LIGHT_FLOAT, lv);
     return;
   }
   copy_row(d, s, sf, df);
