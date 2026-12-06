@@ -72,7 +72,10 @@ async function runKernel(spec, log) {
   }
   const rev = kernel.workingTree ? null : spec.rev;
   const root = rev ? revisionRoot(rev) : repoRoot;
-  const build = buildAsanKernel({ name: kernel.name, sources: kernel.sources, exports: kernel.exports, rev, log: (s) => console.log(`  ${s}`) });
+  const build = buildAsanKernel({
+    name: kernel.name, sources: kernel.sources, headers: kernel.headers, exports: kernel.exports, rev,
+    log: (s) => console.log(`  ${s}`),
+  });
   console.log(`\n${kernel.name}${kernel.workingTree ? '' : at}: ${kernel.sources.join(', ')} with ASan${build.built ? ' (built now)' : ''}`);
   const session = new AsanSession(build);
   await session.start();
