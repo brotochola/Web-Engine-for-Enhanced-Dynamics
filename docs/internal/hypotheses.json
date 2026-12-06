@@ -11594,11 +11594,11 @@
     {
       "id": "DX-LINT",
       "title": "eslint-plugin-weed, shipped with create-weed-game",
-      "status": "open",
-      "statusText": "An idea from a code review (R-0854), not built",
+      "status": "parked",
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): nice to have. Before: An idea from a code review (R-0854), not built",
       "date": "2026-11-10",
       "result": "",
-      "next": "Deferred (nice to have): eslint-plugin-weed for external games.",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
       "area": "tools",
       "kind": "dx",
       "refs": [
@@ -11610,17 +11610,18 @@
         "create-weed-game"
       ],
       "records": [
-        "R-0854"
+        "R-0854",
+        "R-2261"
       ]
     },
     {
       "id": "DX-CONFIGCHECK",
       "title": "Config validation and a size advisor",
-      "status": "open",
-      "statusText": "built 2026-11-22 except the end-of-session advisor (R-1839, R-1846)",
+      "status": "parked",
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): built but the end-of-session advisor, which is nice to have. Before: built 2026-11-22 except the end-of-session advisor (R-1839, R-1846)",
       "date": "2026-11-10",
       "result": "",
-      "next": "Deferred (nice to have): session-end config advisor; silent drop warnings already landed.",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
       "area": "engine",
       "kind": "dx",
       "refs": [
@@ -11635,17 +11636,18 @@
       "records": [
         "R-0854",
         "R-1839",
-        "R-1846"
+        "R-1846",
+        "R-2261"
       ]
     },
     {
       "id": "DX-AUTOQUALITY",
       "title": "Workers 'auto' and a quality governor",
-      "status": "open",
-      "statusText": "An idea from a code review (R-0854), not built",
+      "status": "parked",
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): nice to have. Before: An idea from a code review (R-0854), not built",
       "date": "2026-11-10",
       "result": "",
-      "next": "Deferred (nice to have): wait until release/product polish.",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
       "area": "engine",
       "kind": "dx",
       "refs": [
@@ -11670,7 +11672,8 @@
         "R-1278",
         "R-1314",
         "R-1588",
-        "R-1625"
+        "R-1625",
+        "R-2261"
       ]
     },
     {
@@ -11706,11 +11709,11 @@
     {
       "id": "DX-ELASTIC",
       "title": "Elastic workers: park and wake workers at run time from the stages' times and the free CPU (nice to have)",
-      "status": "open",
-      "statusText": "Nice to have (owner, 2026-11-17); a pseudo-plan in ELASTIC_WORKERS_PLAN.md; left for the end of the backlog (owner, 2026-11-23, R-1890)",
+      "status": "parked",
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): nice to have. Before: Nice to have (owner, 2026-11-17); a pseudo-plan in ELASTIC_WORKERS_PLAN.md; left for the end of the backlog (owner, 2026-11-23, R-1890)",
       "date": "2026-11-17",
       "result": "",
-      "next": "Deferred (nice to have): wait until game/release workloads require dynamic worker parking.",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
       "area": "engine",
       "kind": "dx",
       "refs": [
@@ -11738,7 +11741,8 @@
         "R-1627",
         "R-1628",
         "R-1629",
-        "R-1890"
+        "R-1890",
+        "R-2261"
       ]
     },
     {
@@ -12820,13 +12824,13 @@
     {
       "id": "N-158",
       "title": "Per-frame allocations left in pre-render (61 KB/s) and Pixi in the flashlight trace: frame loop, waits, camera bounds, gather columns",
-      "status": "open",
-      "statusText": "rounds 3 and 4 2026-11-22 on the ASUS (R-1758, R-1760): the visibility kernels take no doubles; the frame loop's _runFrame about halved in every worker (R-1830)",
+      "status": "parked",
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): about 16 KB/s left on pre-render, one heap number a site: no GC cost seen. Before: rounds 3 and 4 2026-11-22 on the ASUS (R-1758, R-1760): the visibility kernels take no doubles; the frame loop's _runFrame about halved in every worker (R-1830)",
       "date": "2026-11-12",
       "area": "engine",
       "kind": "speed",
       "result": "Pre-render on the flashlight scene 127 -> 54.6 KB/s (2 605 -> 930 B a frame): the gather's and the sweep's doubles go through their tables (E-85).",
-      "next": "Pre-render after a 70 s warm-up (R-1763): 15.7 KB/s on the flashlight scene, _runFrame 100 B a frame (main's cb0cad0d takes it to 31-48), the other sites one heap number a frame each (_waitForPose, resetFrameCounters, the pack and collect calls, _writeEmitTable). update()'s doubles, addFrame's and the wait meter's are main's (abstractWorker).",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
       "refs": [
         "REVIEW_PLAN.md#N-158"
       ],
@@ -12848,7 +12852,8 @@
         "R-1830",
         "R-1838",
         "R-1763",
-        "R-2188"
+        "R-2188",
+        "R-2261"
       ]
     },
     {
@@ -14228,13 +14233,13 @@
     {
       "id": "E-267",
       "title": "The full grid rebuild writes its cells in entity order: a cell-ordered pass (bin, then write) or W6's C port where the rebuild is a third to a half of spatial (Boids, stationarySpatialWide)",
-      "status": "open",
-      "statusText": "ceiling measured 2026-11-14 (R-1015): -15 % of the rebuild with perfect cell order; waits for bigger scenes",
+      "status": "parked",
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): a ceiling of -15 % of the rebuild (R-1015) that waits for scenes far bigger than today's. Before: ceiling measured 2026-11-14 (R-1015): -15 % of the rebuild with perfect cell order; waits for bigger scenes",
       "date": "2026-11-13",
       "area": "spatial",
       "kind": "speed",
       "result": "CPU sweep: rebuildOwnedRows is 28 to 32 % of Boids' spatial and 48 to 51 % of stationarySpatialWide's (12.5 % in Predator when W6 was screened). Boids' hot lines: the owned-list append 26 % (the stall of the loads before it), localCounts[cellIndex] 22 %, the cell write 6 %: scattered cell accesses. W6's bit-exact C port ran +10.9 % in its kernel on Predator's mix and 1.48x on a mix of every shape, screened then because the rebuild was small in Predator.",
-      "next": "Waits with E-295 for scenes of tens of thousands of entities per worker. Seen: every spatial worker computes every entity's bounds (three times with three workers).",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
       "refs": [
         "EXECUTION_PLAN.md#E-267"
       ],
@@ -14246,7 +14251,8 @@
       ],
       "records": [
         "R-1015",
-        "R-1201"
+        "R-1201",
+        "R-2261"
       ]
     },
     {
@@ -19110,19 +19116,20 @@
     {
       "id": "E-427",
       "title": "The workers move between the 4800H's two core complexes (CPUs 0-7 and 8-15, a separate L3 each) 24 to 50 times a second: each move starts on a cold L2 and L3",
-      "status": "open",
-      "statusText": "proposed 2026-11-16 from a WPR capture with CSwitch and ReadyThread (cswitchStats.mjs, wprPmc.mjs) on Predator crowd 2.5",
+      "status": "parked",
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): a browser cannot pin worker threads to a core complex. Before: proposed 2026-11-16 from a WPR capture with CSwitch and ReadyThread (cswitchStats.mjs, wprPmc.mjs) on Predator crowd 2.5",
       "date": "2026-11-16",
       "area": "engine",
       "kind": "speed",
       "result": "CCX moves a second: physics 28, pool threads 45 to 50, logic 33 and 33, spatial and pre-render 31 and 29, Pixi 47; moves overall 73 to 128 a second a thread.",
-      "next": "Deferred / not actionable from JS: browsers cannot pin worker threads to Ryzen CCX complexes.",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
       "refs": [],
       "aliases": [
         "ccx migrations"
       ],
       "records": [
-        "R-1184"
+        "R-1184",
+        "R-2261"
       ]
     },
     {
@@ -19350,20 +19357,21 @@
     {
       "id": "E-438",
       "title": "Hits write the victim's columns from logic worker targetId % workers, and panic spreads from the hit civilian's worker, while each entity's tick runs on the worker owning its half: two logic workers write the same lines in a frame (an estimated 300 transfers)",
-      "status": "open",
-      "statusText": "proposed 2026-11-16 from falseSharingAudit.mjs on Predator crowd 2.5 (an estimate from the real layouts and a writer map read from the code: nothing measured)",
+      "status": "parked",
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): an estimate of tens of microseconds a frame, in Predator's own hit code. Before: proposed 2026-11-16 from falseSharingAudit.mjs on Predator crowd 2.5 (an estimate from the real layouts and a writer map read from the code: nothing measured)",
       "date": "2026-11-16",
       "area": "logic",
       "kind": "speed",
       "result": "Candidate 8: logicWorker.js (targetId % totalWorkers; pairs by minE % workers), logicOwner.js (tick halves), person.js, civilian.js, explosion.js; about 150 lines a frame (20 impacts, about 6 columns each, 3 panic writes).",
-      "next": "Route impacts to the worker that ticks the target (the same logicBlockRange split), or hand cross-entity writes to the owner through a per-worker queue.",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
       "refs": [],
       "aliases": [
         "hit routing false sharing"
       ],
       "records": [
         "R-1188",
-        "R-2153"
+        "R-2153",
+        "R-2261"
       ]
     },
     {
@@ -20210,19 +20218,20 @@
     {
       "id": "E-470",
       "title": "vx, vy, angularVelocity and setAnimationSpeed compare and store inline as set x and set y do since E-459: +5.0 % on Node's setter frame (4 rounds), -5.8 % on d8 16's (3 rounds), once bundle bytecode sizes are checked (they are 69 to 70 bytes from source, 73 to 77 after esbuild and terser, past the 75-byte heap-number rule)",
-      "status": "open",
-      "statusText": "found 2026-11-16 by the E-459 agent (opt/setter-inline), in d8 16, Node 22 and Chrome 157",
+      "status": "parked",
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): opposite signs on two engines (+5.0 % Node, -5.8 % d8) and fragile to the minifier's inline limit. Before: found 2026-11-16 by the E-459 agent (opt/setter-inline), in d8 16, Node 22 and Chrome 157",
       "date": "2026-11-16",
       "area": "engine",
       "kind": "speed",
       "result": "measured 2026-11-16 by the E-459 agent (opt/setter-inline), in d8 16, Node 22 and Chrome 157",
-      "next": "Deferred (low ROI, fragile to minifier 75-byte inline limit).",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
       "refs": [],
       "aliases": [
         "compare-inline velocity setters"
       ],
       "records": [
-        "R-1217"
+        "R-1217",
+        "R-2261"
       ]
     },
     {
@@ -21121,13 +21130,13 @@
     {
       "id": "N-256",
       "title": "Split src/workers/pixiWorker.js (11 140 lines, 269 methods, a 779-line constructor, 110 commits since 2026-11-01) into subsystem classes under src/render/pixi/, so Pixi work can run in parallel and agents read only what they change",
-      "status": "open",
-      "statusText": "done 2026-11-22 but the later items: PW-1 to PW-10 and the subsystems' splits (lampMap.js, lookShaders.js), pixiWorker.js 11 481 -> 4 413 lines, every src/render/pixi/ module under 1 500; Predator NEUTRAL each time (R-1852 to R-1857, R-1863); left: PW-11 (the backend seam), PW-12 (preRenderWorker.js)",
+      "status": "parked",
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): PW-1 to PW-10 done 2026-11-22 (pixiWorker.js 11 481 -> 4 519 lines); PW-11 and PW-12 not needed by any work. Before: done 2026-11-22 but the later items: PW-1 to PW-10 and the subsystems' splits (lampMap.js, lookShaders.js), pixiWorker.js 11 481 -> 4 413 lines, every src/render/pixi/ module under 1 500; Predator NEUTRAL each time (R-1852 to R-1857, R-1863); left: PW-11 (the backend seam), PW-12 (preRenderWorker.js)",
       "date": "2026-11-16",
       "area": "pixi",
       "kind": "refactor",
       "result": "Not started. The plan: whole subsystems as classes (not mixins), pure moves, the shape rules in every class, hot paths kept with their data, one phase at a time with Pixi frozen meanwhile; items PW-1 to PW-12.",
-      "next": "Deferred (low priority): PW-1..PW-10 done 2026-11-22 (pixiWorker.js 11 481 -> 4 519 lines). PW-11 (backend seam) and PW-12 (preRenderWorker split) wait unless parallel work is blocked.",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
       "refs": [
         "PIXI_WORKER_SPLIT_PLAN.md"
       ],
@@ -21142,7 +21151,8 @@
         "R-1855",
         "R-1856",
         "R-1857",
-        "R-1863"
+        "R-1863",
+        "R-2261"
       ]
     },
     {
@@ -22003,17 +22013,18 @@
         "R-1287",
         "R-1291",
         "R-1301",
-        "R-2050"
+        "R-2050",
+        "R-2261"
       ],
       "result": "Partly kept 2026-11-28 (0fed1cbe): one opaque program when no frame has heights; the by-kind partition needs a painter-slot order stream (E-378's mechanism), 1-2 days for 0.1-0.3 ms in the barrio",
-      "next": "Deferred (low ROI): estimated 1-2 days for 0.1-0.3 ms in the barrio.",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
       "id": "E-500",
       "kind": "gpu",
       "area": "render",
-      "status": "open",
+      "status": "parked",
       "date": "2026-11-17",
       "title": "Faces on, the batch draws its instances twice (the flat ones at their plane's depth, the ones with heights at their pixels'), each draw walking every instance: partition them so each walks its own",
-      "statusText": "found by DX-FACESBENCH 2026-11-17"
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): an estimated 1-2 days for 0.1-0.3 ms in the barrio. Before: found by DX-FACESBENCH 2026-11-17"
     },
     {
       "id": "E-501",
@@ -22510,11 +22521,11 @@
     {
       "id": "DX-PIXIUPSTREAM",
       "title": "Send upstream the Pixi patches the build still carries (E-475's parallel links, the pass-garbage patches, the WebGL sync stub), so an upgrade stops porting them (nice to have)",
-      "status": "open",
-      "statusText": "Nice to have, no rush (owner, 2026-11-17); Pixi took the same class of fix in 8.22 and 8.23 (E-152's and N-95's patches now upstream); left for the end of the backlog (owner, 2026-11-23, R-1890)",
+      "status": "parked",
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): nice to have. Before: Nice to have, no rush (owner, 2026-11-17); Pixi took the same class of fix in 8.22 and 8.23 (E-152's and N-95's patches now upstream); left for the end of the backlog (owner, 2026-11-23, R-1890)",
       "date": "2026-11-17",
       "result": "",
-      "next": "Deferred (nice to have): upstream Pixi 8.23 patches when convenient.",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
       "area": "pixi",
       "kind": "dx",
       "refs": [
@@ -22527,7 +22538,8 @@
         "buildPixi patches upstream"
       ],
       "records": [
-        "R-1890"
+        "R-1890",
+        "R-2261"
       ]
     },
     {
@@ -22556,11 +22568,11 @@
     {
       "id": "DX-AGENTEVAL",
       "title": "An eval of agents building WeedJS games: fixed tasks done with and without the WeedJS skill, scored on steps, cost and a game that runs (nice to have)",
-      "status": "open",
-      "statusText": "Nice to have, no rush (owner, 2026-11-17); from PixiJS 3D's creation-evals (its docs/skills.md: a recipe-style skill cut the cost per working result from $0.23 to $0.14 and the steps from 11.6 to 6.5); left for the end of the backlog (owner, 2026-11-23, R-1890)",
+      "status": "parked",
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): nice to have. Before: Nice to have, no rush (owner, 2026-11-17); from PixiJS 3D's creation-evals (its docs/skills.md: a recipe-style skill cut the cost per working result from $0.23 to $0.14 and the steps from 11.6 to 6.5); left for the end of the backlog (owner, 2026-11-23, R-1890)",
       "date": "2026-11-17",
       "result": "",
-      "next": "Deferred (nice to have): tooling eval, not blocking engine or demos.",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
       "area": "tools",
       "kind": "tools",
       "refs": [
@@ -22573,7 +22585,8 @@
         "agent usability"
       ],
       "records": [
-        "R-1890"
+        "R-1890",
+        "R-2261"
       ]
     },
     {
@@ -24188,13 +24201,13 @@
     {
       "id": "N-303",
       "title": "Less code in src/ without losing speed: about 5 000 to 6 500 of its 97 517 code lines go and about 1 000 test-only lines move to tests/; cold removals as hygiene keeps, hot copies measured, no backwards compatibility, the public API kept whole except its deprecated aliases",
-      "status": "open",
-      "statusText": "Under way: of the plan's 40 items 35 were done by 2026-11-23, CR-27 dropped (R-1773), CR-28 gone before it, CR-36 stays; left CR-17 (pixiWorker's cold copies, after N-256), CR-39 (the physics worker as a module) and the rests of CR-5, CR-12 and CR-21",
+      "status": "parked",
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): 35 of its 40 items done by 2026-11-23; the rest (CR-17, CR-39, the rests of CR-5, CR-12, CR-21) low value against their risk. Before: Under way: of the plan's 40 items 35 were done by 2026-11-23, CR-27 dropped (R-1773), CR-28 gone before it, CR-36 stays; left CR-17 (pixiWorker's cold copies, after N-256), CR-39 (the physics worker as a module) and the rests of CR-5, CR-12 and CR-21",
       "date": "2026-11-18",
       "area": "engine",
       "kind": "refactor",
       "result": "Phases A to D but the items left (R-1816 to R-1905), each batch through Predator, NEUTRAL; engine.wasm 356 323 -> 329 082 B with CR-11. src/ read 103 551 code lines at CR-0's baseline (2026-11-22) and 101 747 on 2026-11-25, with the features merged between",
-      "next": "Deferred (low priority): 35 of 40 items done 2026-11-23. Remaining CR-17/CR-39 have low ROI vs regression risk; do not resume unasked.",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
       "refs": [
         "CODE_REDUCTION_PLAN.md",
         "REVIEW_PLAN.md#N-303"
@@ -24239,7 +24252,8 @@
         "R-1849",
         "R-1851",
         "R-1900",
-        "R-1905"
+        "R-1905",
+        "R-2261"
       ]
     },
     {
@@ -24449,17 +24463,18 @@
       "records": [
         "R-1515",
         "R-2103",
-        "R-2162"
+        "R-2162",
+        "R-2261"
       ],
       "refs": [],
       "id": "SST-20",
       "title": "logic0 spawns the whole flushed world alone at the start (114 to 144 ms in Predator by night): _spawnAt's per-component resets, the game's onSpawned, first-use instances, and two SET_TRANSFORMs a body that physics then dropped",
-      "status": "open",
+      "status": "parked",
       "kind": "speed",
       "area": "load",
       "date": "2026-11-19",
-      "statusText": "first cut 2026-11-19 (09e6c553, R-1515): no SET_TRANSFORM inside a spawn; the split by owner left",
-      "next": "Deferred (only 9.1 ms left in _spawnAt at Predator start)."
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): about 9 ms left in _spawnAt, once at start. Before: first cut 2026-11-19 (09e6c553, R-1515): no SET_TRANSFORM inside a spawn; the split by owner left",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06)."
     },
     {
       "records": [
@@ -25304,17 +25319,18 @@
     },
     {
       "records": [
-        "R-1819"
+        "R-1819",
+        "R-2261"
       ],
       "refs": [],
       "id": "E-545",
       "title": "N-323's first-build stagger by place, not by id: a frame's rebuilds in one compact region of the map, so the gather keeps E-81's cell locality (the ASUS read N-323's spread at +41 % exact mean, about 2.5 times a rebuild, against all lists at once)",
-      "status": "open",
+      "status": "parked",
       "kind": "speed",
       "area": "spatial",
       "date": "2026-11-22",
-      "statusText": "2026-11-22 (R-1819): the premise does not hold in stationarySpatialScene (ids row-ordered). Branch perf/e545-first-age-by-cell kept, unmeasured; Predator never runs this path (E-200's schedule).",
-      "next": "The first-build age from the entity's home cell (a block of cells per frame, rows of the grid in turn) instead of its id block; same flat tail. stationarySpatialScene ?entities=40000 exact-frame mean and p95 on both PCs, then Predator mix=1 spatial."
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): its premise did not hold in stationarySpatialScene (R-1819) and Predator never runs this path. Before: 2026-11-22 (R-1819): the premise does not hold in stationarySpatialScene (ids row-ordered). Branch perf/e545-first-age-by-cell kept, unmeasured; Predator never runs this path (E-200's schedule).",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06)."
     },
     {
       "records": [
@@ -25920,17 +25936,18 @@
     },
     {
       "records": [
-        "R-1987"
+        "R-1987",
+        "R-2261"
       ],
       "refs": [],
       "id": "N-455",
       "title": "On macOS a bounded wait of under 1 ms that runs out takes 5 to 6 ms: frameChainWait fails 93 of 112 runs on an Apple M1 VM",
-      "status": "open",
+      "status": "parked",
       "kind": "bug",
       "area": "workers",
       "result": "",
-      "statusText": "Found 2026-11-24 on one GitHub M1 VM; not told apart from the VM's own scheduling",
-      "next": "A probe of Atomics.wait timeouts (0.2 to 5 ms) on several M1 VMs and, if one is at hand, a real Mac; if it holds, the waits measure one expiry and stay off where it overshoots",
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): macOS is not a target (Chrome on Windows, Linux and ARM). Before: Found 2026-11-24 on one GitHub M1 VM; not told apart from the VM's own scheduling",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
       "aliases": [
         "Atomics.wait macOS",
         "timer coalescing"
@@ -25992,16 +26009,18 @@
       "date": "2026-11-24"
     },
     {
-      "records": [],
+      "records": [
+        "R-2261"
+      ],
       "refs": [],
       "id": "E-554",
       "title": "E-184's whole-block shortcuts cost the sparse list build 25 to 29 % on x64 (Predator's pool: 150 live of 10 000)",
-      "status": "open",
+      "status": "parked",
       "kind": "speed",
       "area": "particle",
       "result": "",
-      "statusText": "Found 2026-11-24 measuring e7111409 against its parent on Zen 2, Zen 3, Zen 5 and Xeon 6975P; ARM unchanged. About 0.5 us a frame in Predator",
-      "next": "Low: read build_lists_f32x4 on blocks of one or two live slots (the empty-slot sweep lost its early exit, or the copies cost registers); the three cases of particleListsWasmMicrobench must not lose",
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): about 0.5 us a frame in Predator. Before: Found 2026-11-24 measuring e7111409 against its parent on Zen 2, Zen 3, Zen 5 and Xeon 6975P; ARM unchanged. About 0.5 us a frame in Predator",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06).",
       "aliases": [
         "particle lists sparse"
       ],
@@ -27634,7 +27653,7 @@
       "id": "N-500",
       "kind": "speed",
       "area": "render",
-      "status": "open",
+      "status": "parked",
       "date": "2026-12-06",
       "title": "A scene whose entities queue is empty never moves the keyed header's DRAWN (only the entity batch stores it), so its custom layers' marked rows are sent again every frame until an entity draws",
       "aliases": [
@@ -27643,10 +27662,12 @@
         "layer marks resent"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2261"
+      ],
       "result": "",
-      "statusText": "Found 2026-12-02 building the keyed layers (ONE_PATH_REVIEW.md, \"Step 2, first bullet\", Open). Correct (the sends are compared with the held words), about the cost the layers had before keyed. Filed as its own row when DX-ONEPATH closed.",
-      "next": "Premise first: a scene that runs with an empty entities queue and custom sprite layers (customLayerStressScene with no entities?) and the share of Pixi its layer sends take. If it shows, let a follower store DRAWN when the owner batch drew nothing."
+      "statusText": "Parked 2026-12-06 by the owner's triage (R-2261): no real scene has custom sprite layers with an empty entities queue, and the sends are correct already. Before: Found 2026-12-02 building the keyed layers (ONE_PATH_REVIEW.md, \"Step 2, first bullet\", Open). Correct (the sends are compared with the held words), about the cost the layers had before keyed. Filed as its own row when DX-ONEPATH closed.",
+      "next": "Parked: not reopened until the owner says so explicitly (2026-12-06)."
     },
     {
       "id": "N-501",
@@ -48611,6 +48632,15 @@
         "3768184d",
         "d57abaed"
       ]
+    },
+    {
+      "id": "R-2261",
+      "date": "2026-12-06",
+      "time": "18:34",
+      "timeFrom": "recorded",
+      "title": "The owner's triage of 2026-12-06: 19 rows not worth their time parked until he reopens one explicitly; next, DX-ONEPATH to the end, then the small rows worth it",
+      "verdict": "note",
+      "text": "The owner's triage of the open rows, 2026-12-06 evening, after DX-ONEPATH closed: the rows a quick read found not worth\ntheir time (a gain far under what a sitting sees, no code removed, nothing simpler, no hygiene) are parked, and stay\nparked until the owner reopens one explicitly (\"dejar estacionadas sin reabrirlas hasta que yo lo diga explícitamente\").\n\nParked (19), with the reason written in each row:\n- speed too small for its cost: E-554 (about 0.5 us a frame), E-470 (opposite signs on two engines, fragile to the\n  minifier), E-500 (1-2 days for 0.1-0.3 ms), N-158 (about 16 KB/s of garbage left), SST-20 (about 9 ms once at start),\n  E-438 (tens of microseconds, Predator's own code), E-267 (a -15 % ceiling of the rebuild for far bigger scenes);\n- premise gone or not reachable: E-545 (premise failed, Predator never runs it), E-427 (no thread pinning from a\n  browser), N-455 (macOS not a target), N-500 (no real scene has it, and it is correct);\n- refactors whose rest has low value: N-303 (35 of 40 items done), N-256 (PW-1 to PW-10 done);\n- nice to have: DX-AGENTEVAL, DX-AUTOQUALITY, DX-LINT, DX-ELASTIC, DX-PIXIUPSTREAM, DX-CONFIGCHECK's advisor.\n\nNext, the owner's order: finish DX-ONEPATH to the end first (the N-489 fall shadow and the second merge to main), then\nthe small rows that are worth it: N-187 (dead after DX-ONEPATH: remove the unkeyed G-buffer key path), N-501, N-479,\nN-481, N-504, N-484, DX-TWEENEND; N-502 and N-487 wait for his answer."
     }
   ],
   "leads": [
