@@ -1007,37 +1007,11 @@ uint32_t opaque_keyed_slots(uint32_t table, uint32_t rowsByte, uint32_t n, uint3
                       (float *)(uintptr_t)outByte, coverByte);
 }
 
-/* E-191: a keyed caster row (KEYED_CASTER_FLOATS) for each queue row listed at indices: its x and y, its key as a float
-   and a zero (the slot pair the shadow program reads the row's statics by, from the keyed frames' statics texture), and
-   its shadow terms (shadowH, offX, offY). 0xffffffff, and the rows not to be trusted, when a listed row has no key below
-   keyBase: its statics are not in the texture. */
+/* E-191: a keyed caster row (KEYED_CASTER_FLOATS): its x and y, its key as a float and the frame a light sees (the slot
+   the shadow program reads the row's statics by, from the keyed frames' statics texture), and its shadow terms (shadowH,
+   offX, offY). The keyed caster scan (casters_keyed_scan) writes them. DX-ONEPATH 4b's leftovers: pack_casters_keyed,
+   which wrote them for a list of queue rows, went with its last caller. */
 #define KEYED_CASTER_FLOATS 7
-
-__attribute__((export_name("pack_casters_keyed")))
-uint32_t pack_casters_keyed(uint32_t table, uint32_t keyByte, uint32_t indices, uint32_t count, uint32_t cap, uint32_t dst,
-                            uint32_t keyBase) {
-  const uint32_t *t = (const uint32_t *)(uintptr_t)table;
-  const uint32_t *key = (const uint32_t *)(uintptr_t)keyByte;
-  const uint32_t *idx = (const uint32_t *)(uintptr_t)indices;
-  const float *X = F32(t, COL_X), *Y = F32(t, COL_Y);
-  const float *SH = F32(t, COL_SHADOW_H), *SOX = F32(t, COL_SHADOW_OFF_X), *SOY = F32(t, COL_SHADOW_OFF_Y);
-  float *d = (float *)(uintptr_t)dst;
-  const uint32_t n = count < cap ? count : cap;
-  for (uint32_t k = 0; k < n; k++) {
-    const uint32_t i = idx[k];
-    const uint32_t s = key[i] & ~KEY_FLAGS;
-    if (s >= keyBase) return 0xffffffffu;
-    float *r = d + k * KEYED_CASTER_FLOATS;
-    r[0] = X[i];
-    r[1] = Y[i];
-    r[2] = (float)s;
-    r[3] = 0.0f;
-    r[4] = SH[i];
-    r[5] = SOX[i];
-    r[6] = SOY[i];
-  }
-  return n;
-}
 
 /* E-372: with the sun frames' region (sunByte, gpuPackClient.js keyedSunViews), the scan writes each keyed row's sun
    frame in its fourth float as pre-render's sunFrameFor (preRenderWorker.js) works it out for a DirectionalSprite: the
@@ -1378,9 +1352,9 @@ static __attribute__((noinline)) uint32_t sun_frames_cold(uint32_t *S, float *d,
   return kept;
 }
 
-/* E-192: pack_casters_keyed over the casters it finds itself: the queue rows whose shadowH is above 0 and whose type is
-   not a glow's (compactShadowCasterIndices' test), in the queue's order, until cap rows; the same rows the compaction
-   and pack_casters_keyed write. 0xffffffff at a caster with no key below keyBase. typeByte 0: no type column. E-372:
+/* E-192: keyed caster rows (KEYED_CASTER_FLOATS) for the casters the scan finds itself: the queue rows whose shadowH is
+   above 0 and whose type is not a glow's (compactShadowCasterIndices' test), in the queue's order, until cap rows.
+   0xffffffff at a caster with no key below keyBase. typeByte 0: no type column. E-372:
    framed (a constant, so each form is a copy) writes each row's sun frame from the block at S. xy (E-331, a constant
    too): also each row's x and y into xs and ys, and at bounds the six doubles the shadow stamp's grid build would work
    out of the rows (wasm/shadowStamp.c, grid_from_xy): minX, minY, maxX, maxY over the x and y as doubles (its

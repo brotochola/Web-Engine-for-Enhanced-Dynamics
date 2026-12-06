@@ -8,7 +8,7 @@
  * return, counts and outputs.
  * Groups: gpuPackKeyed.test.js's keyed pack (painter order, capacity under count, no list, no type column, indices
  * copied, a short list; texture updates on and off; by queue row, the one form since E-201), gpuPackKeyedGbuf's
- * G-buffer words (every column variant, bands, ids past the wrap), pack_casters_keyed and the keyed caster scan
+ * G-buffer words (every column variant, bands, ids past the wrap), the keyed caster scan
  * (gpuPackKeyed's cases, plus outputs exactly as long as the casters, caps of 0 and 1), edge cases (one-row queues, keys
  * at keyBase, every key missing, keyBase 0, entity ids at the
  * G-buffer columns' ends), and on a revision whose scan writes the sun frames (E-372), the scan with them: tables of
@@ -42,7 +42,6 @@ const FNS = {
   // E-479, E-569, DX-GPUANIM phase 6: the opaque pass's rows of a keyed frame (u32 row words), with their keys or the slots alone.
   opaqueKeyedRows: 'opaque_keyed_rows',
   opaqueKeyedSlots: 'opaque_keyed_slots',
-  castersKeyed: 'pack_casters_keyed',
   castersKeyedScan: 'pack_casters_keyed_scan',
   // E-331: the keyed caster scan that also writes the stamp's x, y and bounds.
   castersKeyedScanXy: 'pack_casters_keyed_scan_xy',
@@ -407,7 +406,7 @@ function gbufGroup(S, quick) {
   return { label: 'gpuPackKeyedGbuf: the G-buffer words', cases };
 }
 
-// --- pack_casters_keyed and the keyed caster scan ----------------------------------------------------------------------
+// --- the keyed caster scan ----------------------------------------------------------------------
 
 /** The scan's casters among the first `count` rows (compactShadowCasterIndices' test), in order. */
 function castersOf(q, count, typed) {
@@ -439,19 +438,6 @@ function castersCase(S, seed, what) {
     const P = await bindPack(session, S, { rows: N });
     const G = S.gql;
     const KF = G.GPU_KEYED_CASTER_FLOATS;
-    if (what.list) {
-      const keyedRows = [];
-      for (let i = 0; i < N; i++) if (((q.key[i] & ~0xc0000000) >>> 0) < KEY_BASE) keyedRows.push(i);
-      const picked = keyedRows.slice(0, what.list).sort(() => r() - 0.5);
-      if (what.keyless) picked.push(keyless);
-      const inMemory = session.alloc(Uint32Array, picked.length, 'caster list');
-      inMemory.set(picked);
-      const list = what.outside ? Uint32Array.from(picked) : inMemory;
-      const n = Math.min(list.length, what.cap ?? N);
-      const dst = session.alloc(Float32Array, n * KF, 'keyed caster rows');
-      const mismatch = dual(session, P, [['keyed caster rows', dst]], () => [S.client.packKeyedCastersWasm(P.b, q, list, list.length, dst, KEY_BASE, what.cap ?? N)]);
-      return { calls: P.counter.n, rows: n, mismatch };
-    }
     if (what.keylessCasts) q.shadowH[keyless] = 1;
     // The xy scan's caster without a key is one (a glow's row is none): the scan stops there and writes no bounds.
     if (what.keylessCasts && what.xy) q.type[keyless] = 0;
@@ -501,11 +487,6 @@ function castersCase(S, seed, what) {
 function castersGroup(S) {
   const cases = [];
   const add = (label, what) => cases.push({ label, run: castersCase(S, label.length * 7919 + 192, what) });
-  add('a list of 3000 keyed rows', { list: 3000 });
-  add('a list copied into the index scratch', { list: 3000, outside: true });
-  add('a list with a row without a key', { list: 10, keyless: true });
-  add('a list over the capacity', { list: 3000, cap: 1234 });
-  add('a list, capacity 1', { list: 50, cap: 1 });
   add('the scan, every row', {});
   add('the scan, a cap under the casters', { cap: 1000 });
   add('the scan, a prefix of the queue', { count: 1777 });
@@ -519,7 +500,7 @@ function castersGroup(S) {
   add('the scan, piece roots, a cap under the casters', { roots: true, cap: 777 });
   add('the scan, piece roots, a queue without the pieces column', { roots: true, noPieces: true });
   add('the scan with x and y, piece roots', { roots: true, xy: true });
-  return { label: 'pack_casters_keyed and the keyed caster scan', cases };
+  return { label: 'the keyed caster scan', cases };
 }
 
 // --- edge cases ------------------------------------------------------------------------------------------------------

@@ -3,16 +3,15 @@
  * E-192: pre-render's keyed sun rows on Predator's shape at ?crowd=1.5 (23 400 queue rows, 98.8 % of them casters with an
  * entity key of 42 633, 280 glow rows that cast nothing), through gpuPack.wasm on one shared memory, as pre-render packs
  * them (E-191 step 2):
- *   - compactKeyed: today's, compactShadowCasterIndices (JavaScript) lists the casters, packKeyedCastersWasm copies the
- *                   list into the memory and pack_casters_keyed writes a keyed row for each (7 floats);
- *   - scan:         E-192's, one kernel scans the shadow and type columns and writes the same rows (on a tree that has
- *                   packKeyedCastersScanWasm).
+ *   - scan:         E-192's, one kernel scans the shadow and type columns and writes a keyed row a caster (7 floats).
+ *                   DX-ONEPATH 4b's leftovers: `compactKeyed`, the JS list of the casters and pack_casters_keyed's rows
+ *                   for it, went with pack_casters_keyed; the scan's rows are checked against the same list's rows
+ *                   worked out in JS.
  *   - scanWays:     DX-ONEPATH item 4's, the scan with each caster's record (ShadowCaster's columns: every caster
  *                   active, one in 50 with an orient or an opacity of its own), held by entity, on a steady frame (Pixi
  *                   took the last one: nothing moved, nothing listed); on a tree that has casterWaysRegionBytes.
  *                   Pre-render asks for them only while some caster asks for a way of its own (else it runs `scan`).
- * Each frame moves a tenth of the rows outside the timed call. The compaction warms through short calls first, so the
- * timed code is a normal compile, not OSR.
+ * Each frame moves a tenth of the rows outside the timed call.
  *
  *   node tests/bench/gpuPackCastersKeyedMicrobench.mjs [--rows 23400] [--entities 42633] [--frames 61] [--output path]
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/gpuPackCastersKeyedMicrobench.mjs
@@ -130,7 +129,7 @@ async function setup(rows, entities) {
 
 /**
  * A checksum of n rows; `noFrame` leaves out each row's fourth float, the frame a light sees, which the scan writes (the
- * queue's texture + 1, mirrored) and pack_casters_keyed leaves at 0.
+ * queue's texture + 1, mirrored) and the JS rows (keyedRowsOf) leave at 0.
  */
 function rowsSum(dst, n, noFrame = false) {
   let s = 0;
@@ -139,6 +138,14 @@ function rowsSum(dst, n, noFrame = false) {
     s += dst[k] * ((k % 13) + 1);
   }
   return s;
+}
+
+/** The casters' keyed rows, as the scan must write them but the frame (0): x, y, the key, 0, the shadow terms. */
+function keyedRowsOf(q, idx, n, out) {
+  for (let k = 0; k < n; k++) {
+    const i = idx[k];
+    out.set([q.x[i], q.y[i], (q.key[i] & ~0xc0000000) >>> 0, 0, q.shadowH[i], q.shadowOffX[i], q.shadowOffY[i]], k * GPU_KEYED_CASTER_FLOATS);
+  }
 }
 
 /** The median ms of `pack` over `frames` frames after `warm` more, each frame's change made before its timed call. */
@@ -170,28 +177,17 @@ export async function run({ rows = 23400, entities = 42633, frames = 61 } = {}) 
       q.y[i] += s.rng() - 0.5;
     }
   };
-  // The compaction's normal compile, from short calls.
-  const { warmNormalCompile } = await import('./microbenchHelpers.mjs').catch(() => ({ warmNormalCompile: (f, n = 3000) => { for (let i = 0; i < n; i++) f(); } }));
-  warmNormalCompile(() => compactShadowCasterIndices(q.shadowH, q.type, 64, idx));
   let written = 0;
-  const compactKeyed = () => {
-    const n = compactShadowCasterIndices(q.shadowH, q.type, rows, idx);
-    written = client.packKeyedCastersWasm(b, q, idx, n, dst, entities, cap);
+  const cases = {};
+  const scan = () => {
+    written = client.packKeyedCastersScanWasm(b, q, rows, dst, entities, cap);
     return written;
   };
-  const cases = {};
-  if (compactKeyed() <= 0) throw new Error('the keyed caster pack did not take the frame');
-  cases.compactKeyed = { ms: framesMs(change, compactKeyed, frames) };
-  const scan = typeof client.packKeyedCastersScanWasm === 'function'
-    ? () => {
-      written = client.packKeyedCastersScanWasm(b, q, rows, dst, entities, cap);
-      return written;
-    }
-    : null;
-  if (scan !== null) cases.scan = { ms: framesMs(change, scan, frames) };
+  if (scan() <= 0) throw new Error('the keyed caster scan did not take the frame');
+  cases.scan = { ms: framesMs(change, scan, frames) };
   // DX-ONEPATH item 4: each frame the next scan number, `since` the one before (Pixi took it), as pre-render runs it.
   const ways = s.ways;
-  const scanWays = scan !== null && ways !== null
+  const scanWays = ways !== null
     ? () => {
       ways.frame++;
       ways.since = ways.frame - 1;
@@ -202,16 +198,15 @@ export async function run({ rows = 23400, entities = 42633, frames = 61 } = {}) 
     }
     : null;
   if (scanWays !== null) cases.scanWays = { ms: framesMs(change, scanWays, frames) };
-  // The checks, each case on the frame the timing ended on.
-  compactKeyed();
-  Object.assign(cases.compactKeyed, { rows: written, check: rowsSum(dst, written) });
-  const compactNoFrame = rowsSum(dst, written, true);
-  if (scan !== null) {
-    scan();
-    Object.assign(cases.scan, { rows: written, check: rowsSum(dst, written) });
-    if (cases.scan.rows !== cases.compactKeyed.rows || rowsSum(dst, written, true) !== compactNoFrame) {
-      throw new Error('the scan\'s rows are not the compaction\'s');
-    }
+  // The checks, each case on the frame the timing ended on: the scan's rows the casters' (compactShadowCasterIndices'
+  // list, its rows worked out in JS) but for the frame float.
+  const listed = Math.min(compactShadowCasterIndices(q.shadowH, q.type, rows, idx), cap);
+  const want = new Float32Array(listed * GPU_KEYED_CASTER_FLOATS);
+  keyedRowsOf(q, idx, listed, want);
+  scan();
+  Object.assign(cases.scan, { rows: written, check: rowsSum(dst, written) });
+  if (written !== listed || rowsSum(dst, written, true) !== rowsSum(want, listed, true)) {
+    throw new Error('the scan\'s rows are not the casters\'');
   }
   if (scanWays !== null) {
     scanWays();
