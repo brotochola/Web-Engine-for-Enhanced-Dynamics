@@ -109,8 +109,6 @@ test("in pixi pack mode the glow batch draws the glow rows keyed, against the en
   px._engineShaders = GPU_SHADERS;
   px.renderQueueEnabled = true;
   px.renderQueueMaxItems = MAX;
-  // As init sets it: the keyed frames drawn by queue row.
-  px._keyedPosesByRow = true;
   px.pixiApp = null;
   // The statics' and poses' GPU writes (a device's compute pass and writeBuffer), counted.
   const sent = [];
@@ -126,8 +124,8 @@ test("in pixi pack mode the glow batch draws the glow rows keyed, against the en
   px.createEntitiesInstancedBatch(MAX);
   const owner = px.entitiesBatch;
   const glow = px.entitiesGlowBatch;
-  assert.ok(owner.keyed && owner.posesByRow, 'the entities draw keyed by queue row');
-  assert.ok(glow.keyed && glow.posesByRow, 'and so do the glows');
+  assert.ok(owner.keyed, 'the entities draw keyed (by queue row)');
+  assert.ok(glow.keyed, 'and so do the glows');
   assert.equal(glow._keyOwner, owner, "against the entities batch's statics");
   assert.equal(glow._staticsSource, owner._staticsSource);
   assert.equal(glow._poseSource, owner._poseSource, 'and its poses');

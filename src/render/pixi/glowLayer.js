@@ -189,7 +189,7 @@ export class PixiGlowLayer {
     const n = batch !== null ? mesh.geometry.instanceCount | 0 : 0;
     if (n <= 0 || !lut) return false;
     // DX-ONEPATH step 2: a glow batch drawn keyed by queue row holds each instance's queue row, not its row's terms.
-    const rows = batch.posesByRow && batch.mesh.shader === batch._rowShader ? this._keyedGlowRows(batch.dataU32, n) : batch.data;
+    const rows = batch.split && batch.mesh.shader === batch._rowShader ? this._keyedGlowRows(batch.dataU32, n) : batch.data;
     const F = INSTANCED_SPRITE_FLOATS;
     const ids = (lut.length / TEX_LUT_FLOATS) | 0;
     let x0 = GLOW_BOUND_INF;

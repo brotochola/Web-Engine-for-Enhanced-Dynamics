@@ -129,15 +129,14 @@ async function setup({ sendAll = false } = {}) {
   };
   const owner = new InstancedSpriteBatch({
     capacity: N, label: 'entities', useWebGpu: false, shaders, gpuPack: pack, split: true, data: rowsE, statics, keyed,
-    posesByRow: true,
   });
   const layer = new InstancedSpriteBatch({
     capacity: L, label: 'layer', useWebGpu: false, shaders, gpuPack: pack, split: true, data: rowsL, statics,
-    posesByRow: true, keyShare: { owner, keyBase: LAYER_KEY_BASE, sendAll },
+    keyShare: { owner, keyBase: LAYER_KEY_BASE, sendAll },
   });
   const glow = new InstancedSpriteBatch({
     capacity: N, label: 'glow', useWebGpu: false, shaders, gpuPack: pack, split: true, data: rowsG, statics,
-    posesByRow: true, premultiplyAlpha: false, blendMode: 'add', keyShare: { owner, tail: true, poses: true, sendAll },
+    premultiplyAlpha: false, blendMode: 'add', keyShare: { owner, tail: true, poses: true, sendAll },
   });
   for (const b of [owner, layer, glow]) {
     for (const x of [...b._buffers, ...b._slotBuffers]) x.update = () => {};
@@ -189,7 +188,6 @@ test('a custom layer draws keyed against the entities\' statics: one statics row
   const s = await setup();
   const { owner, layer, qE, qL, header, rng } = s;
   assert.equal(layer.keyed, true, 'the layer\'s batch is keyed');
-  assert.equal(layer.posesByRow, true, 'by queue row');
   assert.equal(layer._staticsSource, owner._staticsSource, 'it reads the entities\' statics texture');
   assert.equal(layer._rowShader.resources.uStatics, owner._staticsSource);
   assert.notEqual(layer._poseSource, owner._poseSource, 'and its own poses (its own queue)');

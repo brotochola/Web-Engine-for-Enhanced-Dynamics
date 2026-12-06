@@ -198,9 +198,8 @@ async function setup(webgpu) {
       };
   const batch = new InstancedSpriteBatch({
     capacity: N, label: 'onepath', useWebGpu: webgpu, shaders: webgpu ? { sprite: readEngineShader('instancedSprite.wgsl') } : spriteGlslShaders(),
-    gpuPack: pack, split: true, data: rows, statics, keyed, posesByRow: true,
+    gpuPack: pack, split: true, data: rows, statics, keyed,
   });
-  assert.equal(batch.posesByRow, true, 'drawn by queue row');
   assert.equal(batch._keyPoses.on, true, 'the poses go up as they change');
   assert.equal(batch._denseStatics, true, 'the statics may go up densely');
   if (webgpu) {

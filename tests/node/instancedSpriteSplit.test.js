@@ -33,21 +33,21 @@ test('the batch\'s streams are the GPU queue\'s', () => {
   assert.equal(POSE_STATIC_FLOATS, GPU_STATIC_FLOATS);
 });
 
-test('a split batch draws keyed frames alone: the indexed program over the pose and slot streams, no plain program', () => {
+test('a split batch draws keyed frames alone: the by-row program over the row and slot streams, no plain program', () => {
   assert.throws(() => makeBatch({ split: true }), /split sprite batch draws keyed frames, which need the statics helper/);
   const batch = makeBatch({ split: true, statics: STATICS });
   assert.equal(batch.shader, null, 'no plain program');
   assert.deepEqual(batch._geometries, [], 'no plain geometry');
-  assert.equal(batch.mesh.shader, batch._indexedShader);
-  assert.equal(batch.geometry, batch._indexedGeometries[0]);
+  assert.equal(batch.mesh.shader, batch._rowShader);
+  assert.equal(batch.geometry, batch._rowGeometries[0]);
   const attrs = batch.geometry.attributes;
-  assert.equal(attrs.aInstXY.offset, 0);
-  assert.equal(attrs.aInstRotCS.offset, 8);
-  assert.equal(attrs.aInstXY.stride, SPLIT_POSE_FLOATS * 4);
+  assert.equal(attrs.aInstRow.offset, 0);
+  assert.equal(attrs.aInstRow.stride, 4, 'a queue row an instance');
   assert.ok(attrs.aInstSlot, 'the slot stream');
+  assert.equal(attrs.aInstXY, undefined, 'no pose stream');
   assert.equal(attrs.aInstScale, undefined, 'no static stream');
   assert.equal(batch.data.length, N * SPLIT_POSE_FLOATS);
-  assert.deepEqual(batch.drawVariants().map((v) => v.shader), [batch._indexedShader]);
+  assert.deepEqual(batch.drawVariants().map((v) => v.shader), [batch._rowShader]);
   assert.throws(() => batch.commitInstances(1), /draws keyed frames, not rows/);
 
   // A plain batch: its rows (15 floats) with the plain program, and nothing a split batch alone takes.

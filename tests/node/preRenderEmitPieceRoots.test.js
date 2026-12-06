@@ -493,8 +493,8 @@ test('step 8: the worker leaves roots to the GPU while Pixi can expand them (PIE
 });
 
 // DX-ONEPATH step 2: a batch drawn by queue row (FORM) says its piece clips and registers its keyed casters at load;
-// until both are said, its roots are held back (no row), never expanded on the CPU. The pose-stream form still expands
-// them (DX-ONEPATH item 4: a caster's own way no longer does). Held for 120 frames in a row is said once.
+// until both are said, its roots are held back (no row), never expanded on the CPU. Before the batch is made (FORM 0) the
+// emit still expands them (DX-ONEPATH item 4: a caster's own way no longer does). Held for 120 frames in a row is said once.
 test("step 2: a by-row batch's roots are held back until Pixi says its clips and keyed casters, never expanded", async () => {
   const { worker: w, pose } = await boot();
   const H = w._keyedHeader;
@@ -540,9 +540,9 @@ test("step 2: a by-row batch's roots are held back until Pixi says its clips and
     w._casterKindsOn = true;
     assert.deepEqual(run(), onGpu, "a caster's own way: by key, a row a root");
     w._casterKindsOn = false;
-    H[PIXI_KEYED_HEADER.FORM] = PIXI_KEYED_FORM.POSES;
+    H[PIXI_KEYED_HEADER.FORM] = 0;
     H[PIXI_KEYED_HEADER.PIECES] = 0;
-    assert.deepEqual(run(), expanded, 'the pose-stream form: expanded');
+    assert.deepEqual(run(), expanded, 'no keyed batch made yet: expanded');
     // Held frame after frame (a Pixi that never says): said once, at the 120th.
     H[PIXI_KEYED_HEADER.FORM] = PIXI_KEYED_FORM.ROWS;
     const said = [];

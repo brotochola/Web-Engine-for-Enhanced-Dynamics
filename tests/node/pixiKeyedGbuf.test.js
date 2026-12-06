@@ -103,7 +103,7 @@ function pixiScene(backend) {
 }
 
 /** Pixi bound as its init binds it, its config's lighting asking for the G-buffer (gbufWanted: unshaded sprites). */
-async function bindPixi(px, scene, webgpu, byRow) {
+async function bindPixi(px, scene, webgpu) {
   const m = scene.renderQueueMemory;
   const data = { renderQueueMemory: m.memory, renderQueueLayout: m.layout };
   px.config = { ...scene.config, lighting: { ...scene.config.lighting, enabled: true, unshaded: true } };
@@ -112,7 +112,6 @@ async function bindPixi(px, scene, webgpu, byRow) {
   px._queueInterp = false;
   px._lightGlowAdd = false;
   px._useWebGpu = webgpu;
-  px._keyedPosesByRow = byRow;
   px._engineShaders = webgpu ? GPU_SHADERS : GL_SHADERS;
   px.atlasScaleMode = 'linear';
   px.renderQueueEnabled = true;
@@ -200,8 +199,8 @@ function assertWords(label, got, n, order, keys, flags, self, z) {
 }
 
 // E-567: WebGPU draws keyed frames by queue row too (the pose buffer written by Pixi's block writes).
-for (const [backend, byRow] of [['webgl', false], ['webgl', true], ['webgpu', false], ['webgpu', true]]) {
-  test(`Pixi's keyed frames commit the pack's G-buffer words, a frame kept from before keeps its words (${backend}${byRow ? ', by row' : ''})`, async () => {
+for (const backend of ['webgl', 'webgpu']) {
+  test(`Pixi's keyed frames commit the pack's G-buffer words, a frame kept from before keeps its words (${backend})`, async () => {
     const px = await loadWorker('pixiWorker.js', 'pixiRenderer');
     const scene = await quietly(() => pixiScene(backend));
     const m = scene.renderQueueMemory;
@@ -210,11 +209,10 @@ for (const [backend, byRow] of [['webgl', false], ['webgl', true], ['webgpu', fa
       assert.equal(col.buffer, m.buffer, `${name} is in the render-queue memory`);
       assert.equal(col.length, ENTITIES, `${name}: an entity each`);
     }
-    await quietly(() => bindPixi(px, scene, backend === 'webgpu', byRow));
+    await quietly(() => bindPixi(px, scene, backend === 'webgpu'));
     const batch = px.entitiesBatch;
     assert.equal(batch.keyed, true, 'the entity batch goes keyed');
     assert.equal(batch.gbuf, true, 'with the G-buffer words');
-    assert.equal(batch.posesByRow, byRow);
     assert.equal(batch.packedGbuf.buffer, px._pixiGpuPack.buffer, 'the pack writes the words in its memory');
     const r = rng(388);
     for (let e = 0; e < ENTITIES; e++) {

@@ -91,7 +91,7 @@ import { ySortEnabled, resolveSpritePipeline, PACK_GPU_SPRITES_PRERENDER, SORT_S
 import { Layer } from '../core/layer.js';
 import { createViews as createRenderQueueViews, createRenderQueueCameraViews } from '../render/renderQueueLayout.js';
 import {
-    bindGpuPack, lampFramesWasm, packInstancedRowsWasm, packKeyedAllByRowWasm, packKeyedAllWasm, packKeyedCastersScanWasm, packPieceCastersWasm,
+    bindGpuPack, lampFramesWasm, packInstancedRowsWasm, packKeyedAllByRowWasm, packKeyedCastersScanWasm, packPieceCastersWasm,
     CASTER_WAYS, KEYED_SUN_CONTACT, KEYED_SUN_DEFER, KEYED_SUN_LAMP_GEO, KEYED_SUN_SHEET, KEYED_SUN_SHEETS, KEYED_SUN_SHEET_WORDS,
     KEYED_SUN_SOLID, KEYED_SUN_TABLE, KEYED_SUN_UNIFORM,
 } from '../render/gpuPackClient.js';
@@ -147,7 +147,6 @@ import {
     GPU_FLAG_PIECE_CASTERS,
     GPU_FLAG_KEYED,
     GPU_FLAG_KEYED_DECLINED,
-    GPU_FLAG_KEYED_ROWS,
     GPU_FLAG_GBUF_STATICS,
     GPU_GBUF_FLOATS,
     createGpuQueueViews,
@@ -1662,15 +1661,14 @@ class PreRenderWorker extends AbstractWorker {
         this._gpuSunScanXY = false;
         /**
          * DX-ONEPATH step 1(c): pre-render runs the keyed pack (preRender.packGpuSprites 'preRender' with keyed frames,
-         * the GPU queue's caps.keyedPack), with these terms (gpuPackClient.packKeyedAllWasm's `keyed`, made in initialize);
-         * whether this frame's sprites went keyed, by queue row, their updates and texture updates, and where their G-buffer
+         * the GPU queue's caps.keyedPack), with these terms (gpuPackClient.packKeyedAllByRowWasm's `keyed`, made in
+         * initialize); whether this frame's sprites went keyed, their updates and texture updates, and where their G-buffer
          * words went (the instances', or the slots' statics); whether the frame's sprites go in the painter's order (the
          * words' zIndex bands), and whether a piece root left out was warned.
          */
         this._keyedPackOn = false;
         this._keyedPackSpec = null;
         this._packKeyedUsed = false;
-        this._packKeyedRows = false;
         this._packKeyedUpdates = 0;
         this._packKeyedTexUpdates = 0;
         this._packKeyedGbuf = false;
@@ -4467,9 +4465,9 @@ class PreRenderWorker extends AbstractWorker {
             setEmitKeyFrames(this._emitWasm, keyFrame, keySince, keySkip);
             // DX-GPUANIM phase 6: a piece root goes as one row that Pixi expands while its entity batch can (PIECES: its clip
             // table holds this registry's piece clips) and its shadows can be cast from its layers (step 7:
-            // _piecesCastKeyed). Else the emit expands it, a row a layer. DX-ONEPATH step 2: a batch drawn by queue row
-            // (FORM) says its clips and registers its keyed casters at load; until both are said its roots are held back
-            // (no row), never expanded. The pose-stream form expands them (step 3 deletes both).
+            // _piecesCastKeyed). Else the emit expands it, a row a layer. DX-ONEPATH step 2: the keyed batch, once made
+            // (FORM), says its clips and registers its keyed casters at load; until both are said its roots are held back
+            // (no row), never expanded.
             const pieceClips = this._emitPieceClips;
             const castsKeyed = pieceClips > 0 && this._piecesCastKeyed();
             const told = Atomics.load(keyHeader, PIXI_KEYED_HEADER.PIECES) === pieceClips && this._keyedCastersTold();
@@ -5813,9 +5811,8 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * DX-ONEPATH step 1(c): the main sprites as a keyed frame through gpuPack.wasm's _all forms (packKeyedAllWasm), into
-     * this GPU queue buffer (GPU_FLAG_KEYED): each instance's queue row (in the form the keyed header's FORM says Pixi's
-     * batch draws: by queue row unless by pose stream) or pose, its slot, and as updates every row the emit marked (the
+     * DX-ONEPATH step 1(c): the main sprites as a keyed frame through gpuPack.wasm's _all form (packKeyedAllByRowWasm),
+     * into this GPU queue buffer (GPU_FLAG_KEYED): each instance's queue row (Pixi's batch draws by queue row), its slot, and as updates every row the emit marked (the
      * changes since the queue frame Pixi last drew keyed, the header's DRAWN as this frame's emit read it into SINCE) and
      * every row without a key, with room for an update a row. Pixi uploads it as it is (InstancedSpriteBatch.commitKeyed).
      * The words as Pixi's own pack writes them (its setGbufColumns): SpriteRenderer.gbufFlags, ShadowCaster.selfShadow,
@@ -5825,10 +5822,9 @@ class PreRenderWorker extends AbstractWorker {
      */
     _packSpritesKeyed(q, ctx, dst, cap) {
         const k = this._keyedPackSpec;
-        const byRow = Atomics.load(this._keyedHeader, PIXI_KEYED_HEADER.FORM) !== PIXI_KEYED_FORM.POSES;
         k.updatesByte = dst.spriteIxUpdates.byteOffset;
         k.texUpdatesByte = this._keyedTexUpdates ? dst.spriteIxTexUpdates.byteOffset : 0;
-        k.pieces = byRow && this._emitPieceInstances > 0;
+        k.pieces = this._emitPieceInstances > 0;
         const flags = SpriteRenderer.gbufFlags;
         if (this._gbufOn && flags && dst.spriteGbuf.length > 0) {
             k.gbufOut = dst.spriteGbuf;
@@ -5842,9 +5838,7 @@ class PreRenderWorker extends AbstractWorker {
             k.gbufZ = EMPTY_I16;
         }
         const b = this._gpuPackWasm;
-        const n = byRow
-            ? packKeyedAllByRowWasm(b, q, ctx, dst.spritePose, dst.spriteSlots, k, cap)
-            : packKeyedAllWasm(b, q, ctx, dst.spritePose, dst.spriteSlots, k, cap);
+        const n = packKeyedAllByRowWasm(b, q, ctx, dst.spritePose, dst.spriteSlots, k, cap);
         if (n < 0) return -1;
         if (k.piecesDropped && !this._keyedPiecesDroppedWarned) {
             this._keyedPiecesDroppedWarned = true;
@@ -5852,7 +5846,6 @@ class PreRenderWorker extends AbstractWorker {
                 + 'Raise renderer.maxVisibleRenderables.');
         }
         this._packKeyedUsed = true;
-        this._packKeyedRows = byRow;
         this._packKeyedUpdates = k.updates;
         this._packKeyedTexUpdates = k.texUpdates;
         this._packKeyedGbuf = k.gbufWritten;
@@ -5920,7 +5913,7 @@ class PreRenderWorker extends AbstractWorker {
         res.glow = packed.glow;
         res.particle = this._packParticles | 0;
         res.flags = packed.flags | (presorted ? GPU_FLAG_SORTED : 0)
-            | (this._packKeyedUsed ? GPU_FLAG_KEYED | (this._packKeyedRows ? GPU_FLAG_KEYED_ROWS : 0) : 0)
+            | (this._packKeyedUsed ? GPU_FLAG_KEYED : 0)
             | (this._packKeyedDeclined ? GPU_FLAG_KEYED_DECLINED : 0);
         res.indices = packed.spriteIndices;
         return res;

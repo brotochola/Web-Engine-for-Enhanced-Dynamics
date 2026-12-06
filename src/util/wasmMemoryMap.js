@@ -523,9 +523,8 @@ export const PIXI_KEYED_HELD_BYTES = 48;
 // two before the one in that buffer when the buffer holds exactly what it held then (its rows, their order, poses, keys
 // and the other words Pixi's keyed pack reads: pre-render's collect and persist walk compare each word they write), else
 // 0; Pixi keeps its keyed frame (no pack, no pose diff) when it knows that frame's content is the one its GPU holds.
-// DX-ONEPATH step 1(c): FORM, how Pixi's keyed batch draws its frames (PIXI_KEYED_FORM: by queue row, or by pose stream;
-// 0 before it is made), which pre-render packs them in where it runs the keyed pack (preRender.packGpuSprites
-// 'preRender'). A batch made stores it and DRAWN 0 (its statics are new). DX-ONEPATH step 2: LAYER_ROOTS0 /
+// DX-ONEPATH step 1(c): FORM, PIXI_KEYED_FORM.ROWS once Pixi's keyed batch is made (it draws its frames by queue row,
+// E-201; 0 before), which pre-render's piece roots wait for. A batch made stores it and DRAWN 0 (its statics are new). DX-ONEPATH step 2: LAYER_ROOTS0 /
 // LAYER_ROOTS1, the piece instances of the custom layers' queues in that buffer (0: none, their pieces columns stale),
 // which Pixi's layer batches expand. DX-ONEPATH item 4: WAYS_DRAWN, the frame number of the last caster ways' updates
 // Pixi's ways table took (a GPU queue buffer's sunWaysFrame; 0: none, or its table is new); pre-render's keyed caster
@@ -536,8 +535,8 @@ export const PIXI_KEYED_HEADER = Object.freeze({
 });
 /** The header's words, the view each worker takes of its line. */
 export const PIXI_KEYED_HEADER_WORDS = 13;
-/** DX-ONEPATH step 1(c): the keyed header's FORM: Pixi's keyed frames drawn by queue row (E-201), or by their pose stream. */
-export const PIXI_KEYED_FORM = Object.freeze({ ROWS: 1, POSES: 2 });
+/** DX-ONEPATH step 1(c): the keyed header's FORM: Pixi's keyed batch made, its frames drawn by queue row (E-201). */
+export const PIXI_KEYED_FORM = Object.freeze({ ROWS: 1 });
 
 /**
  * The navigation memory (W14 `navFlowfield.wasm`, created by navigationMemory.js). NavGrid reads its

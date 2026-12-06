@@ -180,10 +180,9 @@ test('a keyed batch handed the G-buffer columns commits its pack\'s words, write
     space: BATCH_SPACE.WORLD, type: s.q.type, indices: order, indexCount: N, depthDenom: N, includeType: -1,
     excludeType0: -1, excludeType1: -1,
   };
-  for (const [form, extra] of [['by pose', { gbuf: true }], ['by queue row', { gbuf: true, posesByRow: true }]]) {
+  for (const [form, extra] of [['by queue row', { gbuf: true }]]) {
     const batch = s.make(extra);
     assert.equal(batch.keyed, true, `${form}: keyed`);
-    assert.equal(batch.posesByRow, form === 'by queue row');
     assert.equal(batch.packedGbuf.length, N * GPU_GBUF_FLOATS, `${form}: room for every instance's words`);
     assert.equal(batch.packedGbuf.buffer, s.pack.buffer, `${form}: in the render-queue memory`);
     // Not handed the columns: drawn keyed, the words left to the caller.
@@ -255,7 +254,7 @@ test('a keyed batch sends unchanged words to each ring slot once, and changed on
   };
   const row = order.find((r) => s.q.key[r] !== KEY_NONE && (s.q.key[r] & 0x3fffffff) < ENTITIES);
   const entity = s.q.key[row] & 0x3fffffff;
-  for (const [form, extra] of [['by pose', { gbuf: true }], ['by queue row', { gbuf: true, posesByRow: true }]]) {
+  for (const [form, extra] of [['by queue row', { gbuf: true }]]) {
     const batch = s.make(extra);
     const sent = [0, 0];
     batch._gbufBuffers.forEach((b, r) => {

@@ -155,8 +155,9 @@ async function setup(seed) {
   top += 16 + 16 * 8;
   if (top > buf.byteLength) throw new Error('the test memory is too small');
   const pack = await bindGpuPack(memory, { tableByte, tableSlots: 4, indexByte, indexCap: N, particlesByte, inverseByte: 0 });
-  // The statics texture: a stand-in that keeps its texels and scatters each update into its key's row, in order.
-  const tex = { made: [], texels: null, scatters: [], uploads: [], texScattered: 0, ways: null, wayUploads: [] };
+  // The statics texture: a stand-in that keeps its texels and scatters each update into its key's row, in order. E-201:
+  // the pose texture (each queue row's pose, the keyed program fetches by row) keeps the texels its uploads leave.
+  const tex = { made: [], texels: null, scatters: [], uploads: [], texScattered: 0, ways: null, wayUploads: [], poses: null };
   const ops = {
     maxSize: 16384,
     make(bits, width, height, label) {
@@ -165,12 +166,19 @@ async function setup(seed) {
         tex.ways = { bits, width, height, source: new TextureSource({ width, height, label }) };
         return tex.ways.source;
       }
+      if (label.endsWith('-poses')) {
+        tex.poses = { width, data: Uint32Array.from(bits.subarray(0, width * height * 4)), source: new TextureSource({ width, height, label }) };
+        return tex.poses.source;
+      }
       tex.made.push({ width, height, label });
       tex.texels = Uint32Array.from(bits.subarray(0, width * height * 4));
       return new TextureSource({ width, height, label });
     },
     upload(source, bits, width, height, y0, rows) {
-      if (tex.ways !== null && source === tex.ways.source) tex.wayUploads.push([y0, rows]);
+      if (tex.poses !== null && source === tex.poses.source) {
+        const from = y0 * width * 4;
+        tex.poses.data.set(bits.subarray(from, from + rows * width * 4), from);
+      } else if (tex.ways !== null && source === tex.ways.source) tex.wayUploads.push([y0, rows]);
       else tex.uploads.push([y0, rows]);
     },
     scatter(source, updates, count, width, height, texUpdates, texCount) {
@@ -314,8 +322,8 @@ function refStreams(s, opts) {
 
 /**
  * Uploads the queue to the keyed batch, told the queue frame it reads and that frame's buffer (as Pixi tells it), and
- * checks it draws the reference's sprites (refStreams), keyed: each slot's pose and depth and its key's texture row.
- * Returns the updates it scattered.
+ * checks it draws the reference's sprites (refStreams), keyed by queue row: each slot's row, that row's pose in the pose
+ * texture, and its key's texture row. Returns the updates it scattered.
  */
 function draw(s, label, opts, frame = s.frame) {
   const n = refStreams(s, opts);
@@ -326,12 +334,19 @@ function draw(s, label, opts, frame = s.frame) {
   assert.equal(k.upload(s.q, { ...opts }), n, `${label}: instances`);
   assert.ok(n > 0, `${label}: the frame was drawn`);
   assert.equal(k.mesh.geometry.instanceCount, n);
-  const sp = new Uint32Array(s.refPose.buffer, 0, n * SPLIT_POSE_FLOATS);
-  const kp = new Uint32Array(k.data.buffer, k.data.byteOffset, n * SPLIT_POSE_FLOATS);
-  for (let w = 0; w < sp.length; w++) if (sp[w] !== kp[w]) assert.fail(`${label}: pose word ${w}`);
+  // Each slot's queue row; the pose texture, as its uploads leave it, holds the reference's pose of that slot at that row
+  // (x, y, rotC, rotS: four blocks).
+  const poses = new Float32Array(s.tex.poses.data.buffer);
+  const block = k._poseBlock;
+  for (let slot = 0; slot < n; slot++) {
+    const row = k.dataU32[slot];
+    for (let b = 0; b < SPLIT_POSE_FLOATS; b++) {
+      if (!Object.is(poses[b * block + row], s.refPose[slot * SPLIT_POSE_FLOATS + b])) assert.fail(`${label}: slot ${slot} (row ${row}) pose word ${b}`);
+    }
+  }
   const ss = s.refStatU32;
-  assert.equal(k.mesh.shader, k._indexedShader, `${label}: drawn keyed`);
-  assert.ok(k._indexedGeometries.includes(k.mesh.geometry), `${label}: an indexed geometry`);
+  assert.equal(k.mesh.shader, k._rowShader, `${label}: drawn keyed, by queue row`);
+  assert.ok(k._rowGeometries.includes(k.mesh.geometry), `${label}: a row geometry`);
   const texels = s.tex.texels;
   for (let slot = 0; slot < n; slot++) {
     const row = k._slotData[slot * GPU_INDEXED_SLOT_FLOATS];

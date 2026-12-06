@@ -110,7 +110,7 @@ async function setup(seed, webgpu = false) {
       };
   const batch = new InstancedSpriteBatch({
     capacity: N, label: 'n202', useWebGpu: webgpu, shaders: webgpu ? gpuShaders : shaders, gpuPack: pack, split: true, data: rows,
-    statics, keyed, posesByRow: true,
+    statics, keyed,
   });
   for (const x of [...batch._buffers, ...batch._slotBuffers]) x.update = () => {};
   if (webgpu) {
@@ -183,7 +183,6 @@ for (const webgpu of [false, true]) {
   const backend = webgpu ? 'WebGPU' : 'WebGL';
   test(`N-202: a keyed frame drawn by queue row has every listed row's pose of that frame, the list shorter than the queue (${backend})`, async () => {
     const s = await setup(202, webgpu);
-    assert.equal(s.batch.posesByRow, true, 'drawn by queue row');
     if (webgpu) {
       // E-567: the program reads each instance's row and slot, its pose from the pose buffer (storage) at that row.
       const program = s.batch._rowShader.gpuProgram;
@@ -194,7 +193,6 @@ for (const webgpu of [false, true]) {
       assert.equal(program.layout[2].uPoses, POSES_BINDING);
       assert.ok(s.batch._poseSource instanceof Buffer, 'a buffer');
       assert.equal(s.batch._rowShader.resources.uPoses, s.batch._poseSource);
-      assert.equal(s.batch._rowShader.resources.uStatics, s.batch._indexedShader.resources.uStatics);
     }
     const opts = (list) => ({
       space: BATCH_SPACE.WORLD, type: s.q.type, indices: list, indexCount: list.length, depthDenom: N, includeType: -1,
