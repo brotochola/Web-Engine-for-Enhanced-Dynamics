@@ -29,7 +29,7 @@ class Bare extends GameObject {
   static components = [];
 }
 class Walker extends GameObject {
-  static components = [SpriteRenderer, DirectionalSprite];
+  static components = [DirectionalSprite]; // SpriteRenderer comes with it (requires), as carScene's walkers have it
 }
 const CLASSES = [Prop, Clip, Bare, Walker];
 
