@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { ShadowCaster } from '../../src/components/shadowCaster.js';
+import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
 const N = 6;
@@ -42,4 +43,20 @@ test('setSprite({ frame }) writes the frame + 1 with its own anchor and scale; s
   assert.equal(ShadowCaster.anchorOffsetY[3], Math.fround(0.17), 'without a frame, the foot moved from the sprite\'s anchor');
   assert.equal(ShadowCaster.heightMultiplier[3], 2, 'heightScale');
   ShadowCaster.clearArrays();
+});
+
+test('setSprite({ frame }) writes the global frame id of the animation\'s first frame + 1, not its animation index', () => {
+  ShadowCaster.initializeArrays(new SharedArrayBuffer(ShadowCaster.getBufferSize(N)), N);
+  SpriteSheetRegistry.clearForSceneUnload();
+  SpriteSheetRegistry.register('bigAtlas', { animations: { walk: ['w0', 'w1', 'w2', 'w3'], idle: ['i0', 'i1'], tree: ['t0'] } });
+  try {
+    const caster = new ShadowCaster(2);
+    caster.setSprite({ frame: 'tree' });
+    assert.equal(ShadowCaster.textureId[2], 7, 'tree is animation 2 but frame 6: the shadow programs read a frame id');
+    caster.setSprite({ frame: 'walk' });
+    assert.equal(ShadowCaster.textureId[2], 1);
+  } finally {
+    SpriteSheetRegistry.clearForSceneUnload();
+    ShadowCaster.clearArrays();
+  }
 });

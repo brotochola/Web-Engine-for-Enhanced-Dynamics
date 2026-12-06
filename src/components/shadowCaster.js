@@ -17,7 +17,6 @@ import { Component } from '../core/component.js';
 import { HAS_MESH, typeBitsOf } from '../core/entityTypes.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
 import { LightOccluder } from './lightOccluder.js';
-import { MESH_NO_TEXTURE, resolveMeshTextureId } from './meshRenderer.js';
 import { SpriteRenderer } from './spriteRenderer.js';
 import { Transform } from './transform.js';
 import { VolumeShadowCaster, holdsVolume } from './volumeShadowCaster.js';
@@ -126,14 +125,41 @@ export function resetCasterWall(i) {
   LightOccluder.block[i] = 1;
 }
 
+/** atlasFrameStart's table by bigAtlas record: each animation's first global frame id (a new record makes a new one). */
+const _frameStarts = new WeakMap();
+
+/**
+ * The global frame id of bigAtlas animation `name`'s first frame (the texture table's row the shadow programs read, not
+ * the animation's index: they differ past any animation of more than one frame), -1 for none. Counted as the renderer
+ * counts them (textureMetadata.js animationFrameStart).
+ */
+function atlasFrameStart(name) {
+  const atlas = name ? SpriteSheetRegistry.spritesheets?.get?.('bigAtlas') : undefined;
+  const anim = atlas?.animations?.[name];
+  if (!anim || !(anim.index >= 0)) return -1;
+  let starts = _frameStarts.get(atlas);
+  if (!starts) {
+    const n = atlas.totalAnimations | 0;
+    starts = new Uint32Array(n);
+    let at = 0;
+    for (let a = 0; a < n; a++) {
+      starts[a] = at;
+      at += atlas.animations[atlas.indexToName[a]]?.frameCount ?? 1;
+    }
+    _frameStarts.set(atlas, starts);
+  }
+  return anim.index < starts.length ? starts[anim.index] : -1;
+}
+
 /**
  * setSprite({ frame }): a frame of the atlas cast instead of the sprite, with its own anchor (NaN: the sprite's) and scale (0:
  * the sprite's). It goes to Pixi with the caster's other values, by entity, when it changes (DX-ONEPATH item 4: the keyed
  * caster scan's records), and the shadow programs cast it in place of the sprite's frame.
  */
 function writeFrame(i, name, anchorX, anchorY, scaleX, scaleY) {
-  const id = resolveMeshTextureId(name);
-  ShadowCaster.textureId[i] = id === MESH_NO_TEXTURE ? 0 : id + 1;
+  const frame = atlasFrameStart(name);
+  if (frame < 0) console.warn(`shadowCaster.setSprite: frame "${name}" is no animation of the atlas`);
+  ShadowCaster.textureId[i] = frame + 1;
   ShadowCaster.textureScaleX[i] = scaleX;
   ShadowCaster.textureScaleY[i] = scaleY;
   ShadowCaster.textureAnchorX[i] = anchorX;
