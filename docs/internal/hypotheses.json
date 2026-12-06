@@ -27298,7 +27298,8 @@
         "R-2244",
         "R-2245",
         "R-2246",
-        "R-2247"
+        "R-2247",
+        "R-2251"
       ]
     },
     {
@@ -48403,6 +48404,15 @@
       "commits": [
         "b44df5d9"
       ]
+    },
+    {
+      "id": "R-2251",
+      "date": "2026-12-06",
+      "time": "14:15",
+      "timeFrom": "recorded",
+      "title": "Step 5's base: the bigAtlas as a one-layer texture array costs nothing past noise (GPU ABAB, both GPUs and backends)",
+      "verdict": "kept",
+      "text": "**Premise (step 5, the bigAtlas's pages as one texture array):** an atlas past the GPU's largest texture (lpcCrowd `?variety=70` packs about 8 190 px a side; more characters do not fit at all) must go on several pages, and one bind and one draw stay only if the pages are one texture array, a layer a page. Before building the pages, the cost of the array itself: every atlas reader moves from a 2D texture to a one-layer array (GLSL `sampler2DArray`, WGSL `texture_2d_array`) and reads its frame's layer (the page kept over the trim x in the texture table, `TEX_LUT_PAGE_STRIDE`). Expected: no cost a frame; a cost past noise on either GPU stops the step.\n\n**How:** `glFrameRecorder.mjs` / `webgpuFrameRecorder.mjs --gpu-draws`, ABAB 4 pairs, each side from its own worktree (A `eb5a1f0a`, B the array with one page), warm-up 10 s (lpcCrowd) / 14 s (Predator), 4 s recorded. WebGL: the draws' timer queries a frame; WebGPU: the passes' timestamps a drawn frame (this device has no timestamps inside passes). GTX 1650 = installed Chrome, Radeon = Playwright's Chromium. On AC power; the owner's Chrome played a video during the second sitting.\n\n**Result (A -> B, B/A median, pairs B cheaper):**\n- Predator `?light3d=1`, GTX 1650: WebGL 5.887 -> 5.797 ms (0.987, 4/4); WebGPU 5.385 -> 5.430 ms (1.007, 1/4). Radeon: WebGL 14.536 -> 14.667 ms (1.010, 0/4); WebGPU 13.966 -> 13.857 ms (0.995, 3/4).\n- lpcCrowd `?lit=1&characters=4000&zoom=0.5`, Radeon: WebGL 2.399 -> 2.358 ms (0.983, 3/4); WebGPU 2.114 -> 2.130 ms (1.013, 1/4). GTX 1650: WebGL 3.424 -> 3.596 ms (pairs 0.946 0.826 1.053 1.213, median 1.000, 2/4); WebGPU 2.302 -> 2.473 ms (pairs 1.042 1.128 1.013 1.127, median 1.085, 0/4).\n- The GTX's lpcCrowd WebGPU case, checked: its clocks move between P0, P3 and P5 within each run of this light scene (a 2 ms frame), and every pass moves with them, the lighting pass that reads no atlas +10 %, the G-buffer +20 %. An A/A, `eb5a1f0a` on both sides: B/A 1.101 1.150 1.175 0.981, median 1.126, 1/4: the second side of a pair reads slower with the same code, more than the A/B did. Six more A/B pairs right after: B/A 0.855 1.077 1.015 0.862 0.912 1.031, median 0.964, 3/6 cheaper.\n\n**Verdict:** kept, the array costs nothing past noise on either GPU or backend (Predator, at P0 throughout, within ±1.3 % both ways); built on as step 5's base. The same pictures: 0 px on 14 captures against `eb5a1f0a` (GTX 1650, WebGL and WebGPU, canvas with the G-buffer and the sun and lamp maps)."
     }
   ],
   "leads": [
