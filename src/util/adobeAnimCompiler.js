@@ -717,8 +717,8 @@ export class AdobeAnimCompiler {
   }
 
   /**
-   * The pieces' texture ids: the first global frame of each piece sprite in the big atlas, a u16 in the piece tables and
-   * the rows. An atlas of ATLAS_FRAME_IDS_MAX + 1 frames or more does not fit it (the id would wrap and a character
+   * The pieces' texture ids: the first global frame of each piece sprite in the big atlas, 20 bits in the piece tables'
+   * layer words (frameIds.js). An atlas of ATLAS_FRAME_IDS_MAX + 1 frames or more does not fit them (a character would
    * draw another's pieces): the scene does not load.
    */
   static finalizeTextureIds(compiledAsset, sheetName, spriteSheetRegistry) {

@@ -200,9 +200,18 @@ export const TEX_LUT_RGBA_WIDTH = 3;
  * textureSize(uTexLut).x / TEX_LUT_RGBA_WIDTH of them a row.
  */
 export const TEX_LUT_MAX_ROWS = 2048;
+/**
+ * B3: the rows the table grows to before a row holds more than TEX_LUT_FLAGS_PER_ROW frames (frameBase.js: the frames
+ * a flags texel has a bit for), so every frame of an atlas up to 786 432 frames keeps its flags: WebGPU's default
+ * maxTextureDimension2D and SwiftShader's MAX_TEXTURE_SIZE. Past 196 608 frames (TEX_LUT_MAX_ROWS rows of 96) the
+ * rows hold 96 until there are this many; past 786 432 more again, their slots past 96 without a bit (soft or glow, not
+ * additive, as a table without the texel reads).
+ */
+export const TEX_LUT_TALL_ROWS = 8192;
 
 /**
- * N-111. The LUT texture for `count` textureIds: `perRow` of them a row (1 until count passes `maxRows`), `width` texels
+ * N-111. The LUT texture for `count` textureIds: `perRow` of them a row (1 until count passes `maxRows`; B3: at the
+ * default `maxRows`, 96 a row from there up to TEX_LUT_TALL_ROWS rows), `width` texels
  * (TEX_LUT_RGBA_WIDTH each, then H-EDGE's flags texel: frameBase.js TEX_LUT_SOFT_OR_GLOW, and N-418's additive one where a
  * frame is: lutFlagTexels) and `height` rows. textureId t is at texel (TEX_LUT_RGBA_WIDTH * (t % perRow), t / perRow), its
  * row's flags at (TEX_LUT_RGBA_WIDTH * perRow, t / perRow), its additive flags one texel on.
@@ -213,11 +222,16 @@ export const TEX_LUT_MAX_ROWS = 2048;
  */
 export function textureLutLayout(count, maxRows = TEX_LUT_MAX_ROWS, flags = 1) {
   const n = Math.max(1, count | 0);
-  const perRow = Math.ceil(n / maxRows);
+  let rows = maxRows;
+  let perRow = Math.ceil(n / rows);
+  if (perRow > TEX_LUT_FLAGS_PER_ROW && maxRows === TEX_LUT_MAX_ROWS) {
+    rows = TEX_LUT_TALL_ROWS;
+    perRow = Math.max(TEX_LUT_FLAGS_PER_ROW, Math.ceil(n / rows));
+  }
   const width = perRow * TEX_LUT_RGBA_WIDTH + flags;
-  if (width > maxRows) {
+  if (width > rows) {
     throw new Error(
-      `WeedJS: the atlas has ${n} frames; its texture table holds at most ${Math.floor((maxRows - 1) / TEX_LUT_RGBA_WIDTH) * maxRows} (${maxRows} x ${maxRows} texels)`
+      `WeedJS: the atlas has ${n} frames; its texture table holds at most ${Math.floor((rows - 1) / TEX_LUT_RGBA_WIDTH) * rows} (${rows} x ${rows} texels)`
     );
   }
   return { perRow, width, height: Math.ceil(n / perRow) };

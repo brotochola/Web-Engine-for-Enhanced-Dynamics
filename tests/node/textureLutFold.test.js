@@ -14,8 +14,10 @@ import {
   TEX_LUT_FLOATS,
   TEX_LUT_MAX_ROWS,
   TEX_LUT_RGBA_WIDTH,
+  TEX_LUT_TALL_ROWS,
   textureLutLayout,
 } from '../../src/render/instancedSpriteBatch.js';
+import { TEX_LUT_FLAGS_PER_ROW } from '../../src/render/frameBase.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -43,13 +45,27 @@ test('the layout: one frame a row up to TEX_LUT_MAX_ROWS, then several, never a 
   assert.deepEqual(textureLutLayout(2048), { perRow: 1, width: 4, height: 2048 });
   assert.deepEqual(textureLutLayout(2049), { perRow: 2, width: 7, height: 1025 });
   assert.deepEqual(textureLutLayout(9020), { perRow: 5, width: 16, height: 1804 }, "Conurbano-weed's atlas");
-  for (const n of [1, 7, 2047, 2048, 2049, 4097, 9020, 100000, 682 * 2048]) {
+  for (const n of [1, 7, 2047, 2048, 2049, 4097, 9020, 100000, 96 * 2048]) {
     const { perRow, width, height } = textureLutLayout(n);
     assert.ok(width <= TEX_LUT_MAX_ROWS && height <= TEX_LUT_MAX_ROWS, `${n}: ${width} x ${height}`);
     assert.equal(Math.floor(width / 3), perRow, `${n}: the shaders' width / 3 is the frames a row`);
     assert.ok(perRow * height >= n && perRow * (height - 1) < n, `${n}: every frame has a slot, the last row is used`);
   }
-  assert.throws(() => textureLutLayout(682 * 2048 + 1), /the atlas has 1396737 frames; its texture table holds at most 1396736/);
+  // B3: past 96 frames a row (frameBase.js TEX_LUT_FLAGS_PER_ROW: the frames a flags texel has a bit for) the rows grow
+  // instead, 96 a row up to TEX_LUT_TALL_ROWS, then more a row; a smaller limit folds as before.
+  assert.equal(TEX_LUT_TALL_ROWS, 8192, "WebGPU's default maxTextureDimension2D");
+  assert.deepEqual(textureLutLayout(96 * 2048 + 1), { perRow: 96, width: 289, height: 2049 });
+  assert.deepEqual(textureLutLayout(137000), { perRow: 67, width: 202, height: 2045 }, 'lpcCrowd ?variety=81');
+  for (const n of [96 * 2048 + 1, 500000, 96 * 8192, 96 * 8192 + 1, 2 ** 20 - 1, 2730 * 8192]) {
+    const { perRow, width, height } = textureLutLayout(n);
+    assert.ok(width <= TEX_LUT_TALL_ROWS && height <= TEX_LUT_TALL_ROWS, `${n}: ${width} x ${height}`);
+    assert.equal(perRow, Math.max(TEX_LUT_FLAGS_PER_ROW, Math.ceil(n / TEX_LUT_TALL_ROWS)), `${n}: 96 a row while the rows hold them`);
+    assert.equal(Math.floor(width / 3), perRow, `${n}: the shaders' width / 3 is the frames a row`);
+    assert.ok(perRow * height >= n && perRow * (height - 1) < n, `${n}: every frame has a slot, the last row is used`);
+  }
+  assert.deepEqual(textureLutLayout(2 ** 20 - 1), { perRow: 128, width: 385, height: 8192 }, 'the most frame ids');
+  assert.throws(() => textureLutLayout(2730 * 8192 + 1), /the atlas has 22364161 frames; its texture table holds at most 22364160 \(8192 x 8192/);
+  assert.throws(() => textureLutLayout(682 * 2048 + 1, 2047), /holds at most 1396054 \(2047 x 2047/, 'another limit folds as before');
 });
 
 test('below the limit each row is its frame\'s texels as they always were, bit for bit, then its flags texel', () => {
