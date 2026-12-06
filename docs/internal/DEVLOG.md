@@ -120,6 +120,11 @@ Last, a lesson from the morning: a sprite's pixels depended a little on the atla
 of a texture (its mip levels) do not line up with the frames when a side is not a multiple of a power of two. Padding
 the atlas to multiples of 64 fixed it, and that is what lets a page change size without moving a single pixel.
 
+**The pages stay 4096 a side** (the owner's call, later the same day; the plan had said 8192). Four pages of 4096 draw
+as fast as one of 8192, the packer fills them 6.4 times faster, and a bake on pages of 4096 loads on GPUs whose textures
+stop there, ARM's among them, where a bake on larger pages is refused. So `assets.maxAtlasWidth` and `maxAtlasHeight`
+keep their 4096, and an atlas past them simply gets more pages.
+
 ## Sunday 6 December 2026 (late night) — The Same Picture, Packed Once
 
 **The big atlas packs each picture once: frames that show the same pixels share one rectangle.** Every picture a scene

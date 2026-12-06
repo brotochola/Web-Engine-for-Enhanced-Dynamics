@@ -182,8 +182,9 @@ The newcomer's review of every rendering knob: RENDER_KNOBS_REVIEW.md#DX-ONEPATH
      per character; past a maximum size, pages made automatically (bigAtlas0, bigAtlas1, …). **The owner said yes
      (2026-12-01) to this proposal:** one texture array (TEXTURE_2D_ARRAY / `texture_2d_array`, as the decal tiles already use), a page a layer, the
      frame's page in the frame table, so one bind and one draw as today; always an array (one path) once a GPU
-     measurement on both GPUs shows a one-layer array costs nothing; pages of 8192 by default. It pays on GPUs whose
-     limit is 8192 (WebGPU's guaranteed minimum: about 80 kinds there) and in memory (no 16384² texture half empty).
+     measurement on both GPUs shows a one-layer array costs nothing; pages of 4096 by default (the owner, 2026-12-06
+     evening; the plan said 8192: "The owner's decisions of 2026-12-06, evening" below). It pays on GPUs whose limit is
+     8192 (WebGPU's guaranteed minimum: about 80 kinds there) and in memory (no 16384² texture half empty).
    Not wanted: wider sheet ids. Start-up packing time does not matter (games ship a baked bigAtlas).
 6. Then the other doubles above, one by one.
 
@@ -1019,14 +1020,20 @@ sun's and lamps' maps) for the array (7707017d), the pages (c51c220d) and the fl
 **Commits**: b44df5d9 (N-488), eb5a1f0a (scenery's own copies), 7707017d (the array), 3660b85a (lpcCrowd `?page=`),
 c51c220d (the pages), 9abcb52b (the flags past 786 432 frames).
 
-**Left before the merge**:
-- The owner's OK on the API changes: `BigAtlasInspector.show` and `toggle` take the pages' canvases,
-  `SpriteSheetRegistry.createBigAtlas` returns `canvases`, the types list `meta.pages`. `Scene.extractDecalTextures(canvas,
-  json)` still takes one canvas: frames on later pages read transparent (nothing in the engine calls it).
-- The default page side: 8192 was the plan; 4096 (today's) packs four times faster where an atlas passes it and asks no
-  GPU on WebGL. The owner's call; the tracked bakes (Predator, littleCity) are baked again once it is made (their JSON
-  lists their one page meanwhile).
-- The bundles (`make_bundle`, `check:dist`) at the merge.
+**Answered by the owner** (2026-12-06 evening: "The owner's decisions of 2026-12-06, evening" below):
+- The API changes are OK: `BigAtlasInspector.show` and `toggle` take the pages' canvases,
+  `SpriteSheetRegistry.createBigAtlas` returns `canvases`, the types list `meta.pages`.
+- The default page side stays 4096 (today's; the plan said 8192), so the tracked bakes (Predator, littleCity) stay as
+  they are, one page each.
+
+**Limits kept**:
+- `Scene.extractDecalTextures(canvas, json)` takes one canvas and reads page 0 only: frames on later pages read
+  transparent (nothing in the engine calls it).
+- The height and normal maps' twin page is one 2D texture packed within `assets.maxAtlasWidth` x `maxAtlasHeight`
+  (paintMapsPage): maps that do not fit it are a load error ("The twin page (height and normal maps) does not fit"), not
+  a second page.
+
+**Left before the merge**: the bundles (`make_bundle`, `check:dist`) at the merge.
 
 ## N-489 on this branch: lying and falling `.lpc` shadows (2026-12-06, branch `dx/onepath-sprites`)
 
@@ -1044,3 +1051,46 @@ in the keyed caster rows' piece branch, so it goes to main with the branch. Reco
   are gone from the sun and the lamps' floor half (the ceiling half keeps the card). WebGL's sun map on
   adobePieceCapture ?lit=1: one texel's alpha moved by 9, no picture px (an ANGLE compile difference of the standing
   branch). lpcDeathScene's `?sunAngle=<deg>` (8afded68) shows it under a sun behind the character or from the side.
+
+## The owner's decisions of 2026-12-06, evening
+
+1. **Atlas pages: the default page side stays 4096** (the plan said 8192: step 5 above). The reasons:
+   - the same GPU cost: the array itself within noise (R-2251), and four pages of 4096 against one of 8128x8192 within
+     3.5 %, opposite ways on the two GPUs (R-2252);
+   - a bake on pages of 4096 loads on GPUs whose textures stop at 4096 (ARM's), where a bake on larger pages is refused;
+   - packing past one page is 6.4 times faster (lpcCrowd `?variety=70`: 32 s on four pages of 4096, 204 s on one of
+     8192).
+
+   `assets.maxAtlasWidth` and `maxAtlasHeight` keep their 4096; an atlas past them gets more pages.
+2. **The pages' API changes are OK:**
+   - `SpriteSheetRegistry.createBigAtlas` returns `canvases`, a canvas a page;
+   - `BigAtlasInspector.show` and `toggle` take that array;
+   - the types gain `meta.pages`, whose doc names a frame's `frames[name].page` (the json's frames stay untyped).
+3. **`getAnimationFrame()` and `isAnimation(name)`: approved**, and built in a58d4e1f, with N-490 (setSprite could not
+   show a frame of a longer animation, 1983b733) and the dead `SpriteRenderer.animationFrame` column's removal
+   (1f37889c): "Decision 2, second half" above.
+4. **Accepted costs:**
+   - the lamp-frames kernel's 8 % in its microbench (0.923 with the u16 id columns, "Decision 2, first half" above),
+     since no scene shows it;
+   - DX-ATLASDEDUP's (the same picture packed once) build about 1 % longer where nothing repeats.
+5. **Visual-editor questions wait until `visual_editor` merges** (its sprite pickers: "Decision 2, first half" above).
+6. **Predator stays as it is.** Its civil sheets are whole-frame and have no floor row, so their lying `hurt` frame still
+   casts the standing card (N-489's open line). Queued instead, the owner's idea of 2026-12-06: a new demo scene, a copy
+   of Predator with `.lpc` characters (which carry `groundY`).
+7. **Open with the owner:**
+   - **The standing vs falling shadow convention.** A standing card turns to face the sun on the side "to the right of
+     someone at the sun", so its silhouette is mirrored when the sun is behind the character. N-489 v2's mid-fall model
+     blends from that turned width to the physical floor positions, and the owner saw the second fall frame look
+     flipped. The options put to him:
+     1. turn toward the sun but never mirrored (recommended);
+     2. all physical, no turn (thin shadows with a side sun);
+     3. keep today's convention.
+   - `SpriteRenderer.isAnimated`'s new documented value 2 (`SPRITE_STILL`: N-490's still of a longer animation).
+   - N-487 (piece roots ignore their ShadowCaster way): proposed that piece roots honour opacity and baseRadius, and that
+     `cast: 'heightMap'` on a piece root be a load error until pieces carry height maps; awaiting his answer.
+
+**Next:**
+1. the merge to main with the bundles (`make_bundle`, `check:dist`, `test:bundle`, `test:node:bundle`, `dist/`
+   committed);
+2. step 6: the other doubles ("Other doubles seen in passing" above), one by one;
+3. the Predator copy with `.lpc` characters.

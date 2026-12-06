@@ -483,6 +483,8 @@ Before it:
   `assets.maxAtlasWidth` x `maxAtlasHeight` is no longer an error: it goes on several pages, the layers of one texture
   array, and still draws in one bind and one draw. A GPU whose textures are smaller than the pages gets the atlas packed
   again at its own largest side. An atlas that fits one page is packed and drawn as before.
+  - A page is at most `assets.maxAtlasWidth` x `maxAtlasHeight`, 4096 by default as before: four pages of 4096 draw as
+    fast as one of 8192 and pack several times faster, and a bake on them loads on GPUs whose textures stop at 4096.
   - Baked atlases have a new format: `bigAtlas.png` is the first page, the others `bigAtlas-1.png`, `bigAtlas-2.png`, ...
     beside it, listed in `meta.pages`. A bake made by an earlier version is refused at load: bake it again
     (`npm run bake:atlas`).
