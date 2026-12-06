@@ -27393,6 +27393,28 @@
         "long lamp shadows coarse"
       ],
       "records": []
+    },
+    {
+      "id": "DX-CUSTOMWORKER",
+      "title": "A game's own workers: a class that extends WEED.CustomWorker, declared by the scene (static customWorkers), run off the frame chain, with the same access as a logic worker",
+      "status": "open",
+      "statusText": "filed 2026-12-05 by the owner after a talk on the DX; plan CUSTOM_WORKERS_PLAN.md, nothing built; an API change, the owner's OK before merging",
+      "date": "2026-12-05",
+      "area": "workers",
+      "kind": "feature",
+      "result": "",
+      "next": "The owner answers the plan's open questions (facade or inheritance, the static's name, which copy gets a message, options beyond count/fixedFps/noLimitFPS, saves). Then CW-0 (survey of every list a worker kind touches, estimate) to CW-7: the host worker and CustomWorker, the declaration, a custom kind in every list (frame clock slots after spatial's, stats, the E-298 thread count), the per-worker pieces (message inbox, spawn ring, Box2D commands, sync queries), life cycle, guide + weather demo + worker-harness tests, the four suites and one Predator --early run as a guard.",
+      "refs": [
+        "CUSTOM_WORKERS_PLAN.md#DX-CUSTOMWORKER"
+      ],
+      "aliases": [
+        "custom workers",
+        "user workers",
+        "game workers",
+        "CustomWorker",
+        "weather worker"
+      ],
+      "records": []
     }
   ],
   "records": [
