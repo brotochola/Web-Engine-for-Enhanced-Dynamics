@@ -55,6 +55,24 @@ export function orderAtlasByDeclaration(assetsConfig, imagesToPack, animations, 
   reorderKeys(proxySheets, declaredSheets);
 }
 
+/**
+ * B3: a piece character's animations (a compiled .lpc or Adobe asset's sheet, marked `pieces`: drawn by global frame id)
+ * after every other one, the built-ins too, so the components' 16-bit texture columns, which name an animation by its
+ * index (decorations, bullets, particles, meshes, LiquidFun), hold every animation they can name (frameIds.js
+ * assertColumnAnimations), whatever the number of characters. Each group keeps its order.
+ * @param {Record<string, object>|undefined} spritesheets the atlas's sheet configs
+ * @param {Record<string, string[]>} animations reordered in place
+ * @param {Record<string, { animations?: Record<string, { prefixedName?: string }> }>} proxySheets
+ */
+export function putPiecesLast(spritesheets, animations, proxySheets) {
+  const pieceNames = new Set();
+  for (const [sheetName, config] of Object.entries(spritesheets || {})) {
+    if (!config || !config.pieces) continue;
+    for (const a of Object.values(proxySheets[sheetName]?.animations || {})) if (a && a.prefixedName) pieceNames.add(a.prefixedName);
+  }
+  if (pieceNames.size > 0) reorderKeys(animations, Object.keys(animations).filter((name) => !pieceNames.has(name)));
+}
+
 /** Rebuild obj's key order: keys in `order` first (missing ones skipped), then the rest. */
 function reorderKeys(obj, order) {
   const copy = { ...obj };
@@ -478,6 +496,7 @@ export async function buildBigAtlas(
     imagesToPack.push(builtinEntry(b));
     if (b.name !== '_empty') animations[b.name] = [b.name];
   }
+  putPiecesLast(assetsConfig.spritesheets, animations, proxySheets);
 
   // Sort images by size (largest first) for better packing
   imagesToPack.sort((a, b) => Math.max(b.width, b.height) - Math.max(a.width, a.height));
