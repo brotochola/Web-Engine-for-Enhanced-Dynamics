@@ -1260,7 +1260,9 @@ Ask the entity which sprite it shows by name; the ids the renderer reads are not
 - `getAnimationFrame()`: the frame of that animation on screen now, from 0. It comes from the animation's clock (where it started, its speed, whether it loops), as the renderer picks it: a play-once animation past its end reads its last frame, one at speed 0 the frame it stopped on. A texture reads 0.
 - `isAnimation(name)`: whether `getAnimationName()` is `name`, without comparing strings (with a DirectionalSprite, the direction's name: `isAnimation('walk_left')`).
 
-Without a sprite both names are `null` and the frame is `-1`; a spritesheet with no animation yet has its sheet's name, a `null` animation and frame `-1`. So `this.setSprite(this.getSpritesheetName(), this.getAnimationName())` shows a still again. They allocate nothing, so a tick may call them. ECS-style they take the index: `SpriteRenderer.hasSprite(i)` and the rest.
+Without a sprite both names are `null` and the frame is `-1`; a spritesheet with no animation yet has its sheet's name, a `null` animation and frame `-1`. They allocate nothing, so a tick may call them. ECS-style they take the index: `SpriteRenderer.hasSprite(i)` and the rest.
+
+A still of one frame of an animation reads back the same way. `setSprite('civil1', 'hurt', -1)` (the last frame; `0` is the first) and `setSprite('civil1_hurt_5')` (the frame by its name in the atlas) both read `'civil1'`, `'hurt'` and frame `5` when the animation has six frames. The frame stays put whatever the animation speed, until `setSpritesheet` or `setAnimation` play an animation again. So `this.setSprite(this.getSpritesheetName(), this.getAnimationName(), this.getAnimationFrame())` shows the same still again.
 
 ```javascript
 const { GameObject, SpriteRenderer, Decal, rng } = WEED;

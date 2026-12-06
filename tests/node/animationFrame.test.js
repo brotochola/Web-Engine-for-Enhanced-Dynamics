@@ -3,8 +3,9 @@
 // columns animationStart, animationRate and loop, so getAnimationFrame reads it from them by the emit's rule. Checked here
 // on real columns through the real setters, against the frame worked out from the time, the start and the rate at
 // several times: looping, played once past its end, frozen (speed 0), after a speed change, a DirectionalSprite through a
-// turn, a texture. isAnimation(name) says what getAnimationName() === name says, on every kind of sprite, with the
-// registry as the page installs it and as a logic worker does. tests/node/animationFrameEmit.test.js checks the frame
+// turn, a texture, a still of a longer animation (N-490: setSprite(sheet, animation, k), frozen on k whatever its speed
+// until setSpritesheet or setAnimation plays it again). isAnimation(name) says what getAnimationName() === name says, on
+// every kind of sprite, with the registry as the page installs it and as a logic worker does. tests/node/animationFrameEmit.test.js checks the frame
 // against pre-render's emit and the GPU record.
 import { test, before, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,6 +15,7 @@ import { Transform } from '../../src/components/transform.js';
 import {
   DEFAULT_ANIMATION_RATE,
   DEFAULT_ANIMATION_SPEED,
+  SPRITE_STILL,
   SpriteRenderer,
   resetSpriteLookups,
 } from '../../src/components/spriteRenderer.js';
@@ -279,6 +281,75 @@ test('a static sprite reads 0; a DirectionalSprite, the frame of the direction i
     clockAt(700 + 1000 + dt);
     assert.equal(frameOf(w), expectedFrame(700 + 1000 + dt, 700, rate, 4, true), `${dt} ms after the turn`);
   }
+});
+
+test('N-490: a still of a longer animation keeps its frame whatever the clock and its speed; a restart plays it again', () => {
+  clockAt(30000);
+  const e = spawn(Prop);
+  e.setSpritesheet('civil1');
+  e.setAnimation('walk_down');
+  clockAt(30000 + 1337);
+  e.setSprite('civil1', 'hurt', -1);
+  assert.equal(SpriteRenderer.isAnimated[e.index], SPRITE_STILL);
+  assert.deepEqual([e.getSpritesheetName(), e.getAnimationName()], ['civil1', 'hurt']);
+  for (const dt of TIMES) {
+    clockAt(30000 + 1337 + dt);
+    assert.equal(frameOf(e), 3, `${dt} ms on: the last hurt frame`);
+  }
+  // Its speed is the one it plays at later, not a clock now; nor does a loop flag move it.
+  e.setAnimationSpeed(DEFAULT_ANIMATION_SPEED * 2.5);
+  e.setAnimationLoop(false);
+  e.setAnimationLoop(true);
+  clockAt(30000 + 99999);
+  assert.equal(frameOf(e), 3, 'a speed and a loop flag later: the same frame');
+  assert.equal(SpriteRenderer.animationRate[e.index], 0, 'frozen');
+  // Another frame of the same animation, by its atlas name.
+  e.setSprite('civil1_hurt_1');
+  assert.equal(frameOf(e), 1);
+  // setSpritesheet and setAnimation play again, from frame 0 at the speed it was given.
+  const t1 = 30000 + 99999;
+  e.setSpritesheet('civil1');
+  e.setAnimation('walk_down');
+  assert.equal(SpriteRenderer.isAnimated[e.index], 1);
+  const rate = clockRate(DEFAULT_ANIMATION_SPEED * 2.5);
+  assert.equal(SpriteRenderer.animationRate[e.index], rate);
+  for (const dt of TIMES) {
+    clockAt(t1 + dt);
+    assert.equal(frameOf(e), expectedFrame(t1 + dt, t1, rate, 6, true), `${dt} ms playing again`);
+  }
+  // A still, then a texture, then a sheet: it plays at its speed, not frozen.
+  e.setSprite('civil1', 'walk_down', 4);
+  e.setSprite('rock1');
+  assert.equal(SpriteRenderer.isAnimated[e.index], 0);
+  const t2 = t1 + 50000;
+  clockAt(t2);
+  e.setSpritesheet('civil2');
+  e.setAnimation('walk_down');
+  clockAt(t2 + 1000);
+  assert.equal(frameOf(e), expectedFrame(t2 + 1000, t2, rate, 5, true), 'a second in, at its speed');
+});
+
+test('N-490: setSprite refuses a frame the animation does not have, and the sprite stays', () => {
+  clockAt(100);
+  const e = spawn(Prop);
+  e.setSprite('civil1', 'walk_down', 2);
+  const errors = [];
+  const error = console.error;
+  console.error = (...a) => errors.push(a.join(' '));
+  try {
+    e.setSprite('civil1', 'hurt', 4);
+    e.setSprite('civil1', 'hurt', -5);
+    e.setSprite('civil1', 'hurt', 1.5);
+    e.setSprite('civil1', 'nope', 0);
+    e.setSprite('civil1_hurt_9');
+  } finally {
+    console.error = error;
+  }
+  assert.equal(errors.length, 5, errors.join('\n'));
+  assert.match(errors[0], /frameIndex=4: the animation has 4 frames/);
+  assert.match(errors[3], /no such animation in bigAtlas/);
+  assert.match(errors[4], /"civil1_hurt_9" not found in bigAtlas/);
+  assert.deepEqual([e.getAnimationName(), frameOf(e)], ['walk_down', 2], 'the sprite it had');
 });
 
 test('-1 without a sprite or an animation', () => {

@@ -1935,6 +1935,12 @@ export declare class GameObject {
   static isCollidingWith(i: number, other: number): boolean;
 
   // Sprite and animation
+  /**
+   * A still: a texture ('rock1'), an animation by its atlas name ('civil1_hurt', its first frame) or a frame of one
+   * ('civil1_hurt_5'), or a sheet's animation and its frame (frameIndex 0 first, -1 last: ('civil1', 'hurt', -1)). A frame
+   * of a longer animation stays on that frame whatever the animation speed, until setSpritesheet or setAnimation play it
+   * again; getSpritesheetName(), getAnimationName() and getAnimationFrame() give the three back.
+   */
   setSprite(spriteNameOrSheet: string, animation?: string, frameIndex?: number): this;
   /** Whether it shows a sprite: setSprite or setSpritesheet gave it one. false without a SpriteRenderer. */
   hasSprite(): boolean;
@@ -4433,6 +4439,10 @@ export declare class SpriteRenderer extends Component {
     gbufFlags: typeof Uint8Array;
   };
   static active: Uint8Array;
+  /**
+   * 0: a still of one frame (setSprite of a texture or a one-frame animation); 1: an animation the clock plays
+   * (setSpritesheet); 2: a still of a longer animation, its clock frozen on the frame setSprite asked for.
+   */
   static isAnimated: Uint8Array;
   static spritesheetId: Uint16Array;
   static animationState: Uint16Array;
@@ -4537,6 +4547,7 @@ export declare class SpriteRenderer extends Component {
   static setAnimationLoop(index: number, loop: boolean): void;
   static setSpritesheet(index: number, spritesheetName: string): void;
   static setAnimation(index: number, animationName: string, loop?: boolean): void;
+  /** Entity i's still (entity.setSprite): a texture, an animation or a frame by its atlas name, or a sheet's animation and a frame. */
   static setSprite(index: number, spriteNameOrSheet: string, animation?: string, frameIndex?: number): void;
   /**
    * DX-ONEPATH decision 2: which sprite entity i shows, by name (entity.hasSprite(), getSpritesheetName(),

@@ -22,7 +22,8 @@ for (const k of ['alpha', 'animationSpeed', 'scaleX', 'scaleY', 'animationRate']
 // re-anchor carries).
 SpriteRenderer.animationStart = new Uint32Array(N);
 SpriteRenderer.animationEndSeen = new Uint32Array(N);
-for (const k of ['renderDirty', 'keyedDirty', 'flip']) SpriteRenderer[k] = new Uint8Array(N);
+// N-490: whether a still (SPRITE_STILL), which a speed leaves on its frame.
+for (const k of ['renderDirty', 'keyedDirty', 'flip', 'isAnimated']) SpriteRenderer[k] = new Uint8Array(N);
 SpriteRenderer.updateBounds = () => {};
 for (const k of ['alpha', 'scaleX', 'scaleY']) AdobeAnimComponent[k] = new Float32Array(N);
 AdobeAnimComponent.flip = new Uint8Array(N);

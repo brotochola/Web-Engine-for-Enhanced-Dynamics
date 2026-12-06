@@ -3,21 +3,23 @@
 // on SpriteRenderer by index. The names are those setSprite and setSpritesheet take: after setSprite(sheet, animation)
 // they are that sheet and that animation, whichever way the columns hold it (bigAtlas and its index, or past bigAtlas's
 // first 65 535 animations a piece's character sheet and its index there), and setSprite(name) of a sheet's sprite names
-// the sheet that declares it. These set real columns through the real setters on an atlas laid out as atlasBuild lays
-// it, installed as the page installs it and again as a logic worker does (serialize, deserialize, the proxies).
+// the sheet that declares it. N-490: a frame of a longer animation (setSprite(sheet, animation, k), its atlas name) is
+// that animation frozen on the frame, so getAnimationFrame reads k and setSprite(names, k) shows it again. These set real
+// columns through the real setters on an atlas laid out as atlasBuild lays it, installed as the page installs it and
+// again as a logic worker does (serialize, deserialize, the proxies).
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { GameObject } from '../../src/core/gameObject.js';
 import { Transform } from '../../src/components/transform.js';
-import { SpriteRenderer, resetSpriteLookups } from '../../src/components/spriteRenderer.js';
+import { SpriteRenderer, SPRITE_STILL, resetSpriteLookups } from '../../src/components/spriteRenderer.js';
 import { LpcAnimComponent } from '../../src/components/lpcAnimComponent.js';
 import { DirectionalSprite } from '../../src/components/directionalSprite.js';
 import { SpriteSheetRegistry, SPRITE_STATE_NONE } from '../../src/core/spriteSheetRegistry.js';
 import { noteEntityType } from '../../src/core/entityTypes.js';
 import { buildDirectionTable } from '../../src/core/spriteDirections.js';
 
-const N = 64;
+const N = 256;
 
 class Prop extends GameObject {
   static components = [SpriteRenderer];
@@ -151,8 +153,8 @@ function stored(i) {
 }
 
 /**
- * Each static sprite: what sets it, what the names are, and whether setSprite(names) shows it again (a longer animation
- * by its atlas name shows its first frame; its names are what setSpritesheet and setAnimation play).
+ * Each static sprite: what sets it, what the names are, the frame it shows (N-490: a frame of a longer animation is that
+ * animation frozen on it), and whether setSprite(names, frame) shows it again.
  */
 const STATIC_SPRITES = [
   ['a texture', (e) => e.setSprite('rock1'), ['bigAtlas', 'rock1']],
@@ -161,45 +163,60 @@ const STATIC_SPRITES = [
   ['a one-frame animation', (e) => e.setSprite('civil1', 'portrait'), ['civil1', 'portrait']],
   ['a one-frame animation by its atlas name', (e) => e.setSprite('civil1_portrait'), ['civil1', 'portrait']],
   ['a one-frame animation whose frame has another name', (e) => e.setSprite('props', 'barrel'), ['props', 'barrel']],
+  ['a one-frame animation by its frame\'s atlas name', (e) => e.setSprite('props_barrel_0'), ['props', 'barrel']],
   ['an Adobe asset\'s sprite', (e) => e.setSprite('hero', 'arm'), ['hero', 'arm']],
-  ['an animation of bigAtlas by its atlas name (its first frame)', (e) => e.setSprite('civil1_walk_down'), ['civil1', 'walk_down'], 'animated'],
+  ['an animation of bigAtlas by its atlas name (its first frame)', (e) => e.setSprite('civil1_walk_down'), ['civil1', 'walk_down'], 0],
+  ['the first frame of a longer animation', (e) => e.setSprite('civil1', 'walk_down', 0), ['civil1', 'walk_down'], 0],
+  ['a frame of a longer animation', (e) => e.setSprite('civil1', 'walk_down', 2), ['civil1', 'walk_down'], 2],
+  ['the last frame (-1)', (e) => e.setSprite('civil1', 'hurt', -1), ['civil1', 'hurt'], 1],
+  ['a frame by its atlas name', (e) => e.setSprite('civil1_hurt_1'), ['civil1', 'hurt'], 1],
+  ['a frame of a directional sheet', (e) => e.setSprite('walker', 'walk_left', 1), ['walker', 'walk_left'], 1],
   ['an .lpc part', (e) => e.setSprite('rati', 'part_blown_down_head'), ['rati', 'part_blown_down_head']],
   ['an .lpc part on another part\'s rectangle', (e) => e.setSprite('rati', 'part_blown_left_head'), ['rati', 'part_blown_left_head']],
   ['an .lpc part by its atlas name', (e) => e.setSprite('rati_part_blown_down_torso'), ['rati', 'part_blown_down_torso']],
 ];
 
-/** Each static sprite on an entity and by the static setter: its names, then setSprite(names) stores the same ids. */
+/** setSprite on entity e, console.error's lines returned. */
+function setSpriteQuietly(e, ...args) {
+  const errors = [];
+  const error = console.error;
+  console.error = (...a) => errors.push(a.join(' '));
+  try {
+    e.setSprite(...args);
+  } finally {
+    console.error = error;
+  }
+  return errors;
+}
+
+/**
+ * Each static sprite on an entity and by the static setter: its names and frame, then setSprite(names) (and with the
+ * frame, setSprite(names, frame)) stores the same ids and shows the same frame, without a word.
+ */
 function checkStaticSprites(label) {
   const seen = [];
-  for (const [what, set, expected, animated] of STATIC_SPRITES) {
+  for (const [what, set, expected, still] of STATIC_SPRITES) {
     const e = spawn(Prop);
     set(e);
     assert.deepEqual(names(e), [true, ...expected], `${label}: ${what}`);
+    const frame = still ?? 0;
+    assert.equal(e.getAnimationFrame(), frame, `${label}: ${what}: its frame`);
+    assert.equal(SpriteRenderer.getAnimationFrame(e.index), frame, `${label}: ${what}: its frame by index`);
+    // A longer animation is a still of its own (SPRITE_STILL), frozen on the frame; a one-frame one is not animated.
+    assert.equal(SpriteRenderer.isAnimated[e.index], still === undefined ? 0 : SPRITE_STILL, `${label}: ${what}: isAnimated`);
     const ids = stored(e.index);
-    seen.push([e, ids, expected]);
-    if (animated) {
-      // Its names play it: the sheet's animation of that name, the same one in bigAtlas.
-      const player = spawn(Prop);
-      player.setSpritesheet(e.getSpritesheetName());
-      player.setAnimation(e.getAnimationName());
-      assert.deepEqual(names(player), [true, ...expected], `${label}: ${what}: setSpritesheet and setAnimation of its names`);
-    } else {
-      // The names give the sprite back: setSprite(sheet, animation) stores what was there, and says nothing.
-      const errors = [];
-      const error = console.error;
-      console.error = (...a) => errors.push(a.join(' '));
-      try {
-        e.setSprite(e.getSpritesheetName(), e.getAnimationName());
-      } finally {
-        console.error = error;
-      }
-      assert.deepEqual(errors, [], `${label}: ${what}: setSprite(its names) is taken`);
-      assert.deepEqual(stored(e.index), ids, `${label}: ${what}: setSprite(its names) stores the same ids`);
-    }
+    seen.push([e, ids, expected, frame]);
+    // The names give the sprite back: setSprite(sheet, animation, frame) stores what was there, and says nothing.
+    const args = still === undefined ? [e.getSpritesheetName(), e.getAnimationName()] : [e.getSpritesheetName(), e.getAnimationName(), e.getAnimationFrame()];
+    const again = spawn(Prop);
+    assert.deepEqual(setSpriteQuietly(again, ...args), [], `${label}: ${what}: setSprite(its names) is taken`);
+    assert.deepEqual(stored(again.index), ids, `${label}: ${what}: setSprite(its names) stores the same ids`);
+    assert.equal(again.getAnimationFrame(), frame, `${label}: ${what}: setSprite(its names) shows the same frame`);
     // The static setter, on another entity: the same ids, the same names.
     const other = spawn(Prop);
     SpriteRenderer.setSprite(other.index, ...setterArgs(set));
     assert.deepEqual(stored(other.index), ids, `${label}: ${what}: by SpriteRenderer.setSprite`);
+    assert.equal(other.getAnimationFrame(), frame, `${label}: ${what}: by SpriteRenderer.setSprite, its frame`);
   }
   return seen;
 }
@@ -219,7 +236,10 @@ test('a static sprite of every kind: its sheet and animation as setSprite took t
   for (const [e, ids] of seen) assert.equal(ids[0], atlas, `${e.index} is bigAtlas's`);
   // A logic worker's registry names them alike.
   installOnLogicWorker();
-  for (const [e, , expected] of seen) assert.deepEqual(names(e), [true, ...expected], `logic worker: ${expected.join(' ')}`);
+  for (const [e, , expected, frame] of seen) {
+    assert.deepEqual(names(e), [true, ...expected], `logic worker: ${expected.join(' ')}`);
+    assert.equal(e.getAnimationFrame(), frame, `logic worker: ${expected.join(' ')}: its frame`);
+  }
 });
 
 test('past bigAtlas\'s first 65 535 animations a piece is held by its character\'s sheet: the same names', () => {
@@ -233,7 +253,10 @@ test('past bigAtlas\'s first 65 535 animations a piece is held by its character\
     assert.equal(SpriteSheetRegistry.getAnimationName('rati', ids[1]), expected[1], 'by its own index there');
   }
   installOnLogicWorker();
-  for (const [e, , expected] of seen) assert.deepEqual(names(e), [true, ...expected], `logic worker: ${expected.join(' ')}`);
+  for (const [e, , expected, frame] of seen) {
+    assert.deepEqual(names(e), [true, ...expected], `logic worker: ${expected.join(' ')}`);
+    assert.equal(e.getAnimationFrame(), frame, `logic worker: ${expected.join(' ')}: its frame`);
+  }
 });
 
 test('an animated sprite: its spritesheet and the animation it plays; a directional one, the direction it draws', () => {

@@ -2445,9 +2445,11 @@ export class GameObject {
   // 1. Static textures from assets.textures: "rock1", "blood", "smoke"
   // 2. Prefixed animation names: "civil1_hurt" (displays first frame)
   // 3. Specific animation frames: "civil1_hurt_5" (displays exact frame)
-  // 4. Resolved frame names: Use helper params (spritesheet, animation, frameIndex)
+  // 4. A frame by parameters (spritesheet, animation, frameIndex)
   //
-  // All of these are entries in the bigAtlas - they're treated uniformly.
+  // All of these are entries in the bigAtlas - they're treated uniformly. N-490: a frame of a longer animation is that
+  // animation, its clock frozen on the frame, so getSpritesheetName / getAnimationName / getAnimationFrame give the
+  // sheet, the animation and the frame back (setSprite(sheet, animation, frame) takes them).
   // ═══════════════════════════════════════════════════════════════════════════
 
   /**
@@ -2471,6 +2473,9 @@ export class GameObject {
    *    this.setSprite("civil1", "hurt", -1);  // -1 = last frame
    *    this.setSprite("civil1", "walk_down", 0);  // 0 = first frame
    *    ```
+   *
+   * A frame of a longer animation stays on that frame whatever its animation speed; setSpritesheet or setAnimation
+   * play it again. It reads back as getSpritesheetName(), getAnimationName() and getAnimationFrame().
    *
    * PERFORMANCE: Uses global cache to avoid repeated lookups.
    * String resolution happens ONCE per unique sprite, then cached.
@@ -3554,6 +3559,7 @@ export class GameObject {
       SpriteRenderer.isItOnScreen[i] = 0;
       SpriteRenderer.animationState[i] = -1;
       SpriteRenderer.spritesheetId[i] = 0;
+      SpriteRenderer.isAnimated[i] = 0; // N-490: no last owner's still (SPRITE_STILL)
       SpriteRenderer.loop[i] = 1; // Default: animations loop
       SpriteRenderer.animationSpeed[i] = DEFAULT_ANIMATION_SPEED;
       // DX-GPUANIM: its clock starts at the spawn, at the default speed's rate (a pooled slot keeps no last owner's frame).

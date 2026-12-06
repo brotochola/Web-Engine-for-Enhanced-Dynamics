@@ -3,7 +3,8 @@
 // vertex shader decodes it: src/render/animRecord.js) draw at the same clock time. Sprites of every kind, set through the
 // real setters on the emit's own columns, an atlas registered as the page registers it and its texture metadata built
 // from it (Scene.buildTextureMetadata's): looping, played once past its end, frozen, after a speed change, a
-// DirectionalSprite through a turn, a texture and a one-frame animation; each frame of the run, every row checked.
+// DirectionalSprite through a turn, a texture and a one-frame animation, stills of longer animations (N-490: frozen on
+// the frame setSprite asked for, SPRITE_STILL), one of them walking before and after; each frame of the run, every row.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -123,15 +124,28 @@ test('getAnimationFrame is the frame the emit and the GPU record draw, every row
     DirectionalSprite.setFacing(e, Math.PI);
     setAnimationAt(e, b, 'walk', true);
   }, HAS_DIRECTIONAL);
+  // N-490: stills of longer animations, frozen on their frame (SPRITE_STILL): the emit and the GPU draw that frame.
+  add('a still, hurt\'s last frame', (e, b) => setSpriteAt(e, b, 'civil1', 'hurt', -1));
+  add('a still by its frame\'s atlas name', (e, b) => setSpriteAt(e, b, 'civil1_walk_down_4'));
+  add('walking, a still from 1000 ms, a speed at 1500, walking again at 4000', (e, b) => {
+    setSpritesheetAt(e, b, 'civil1');
+    setAnimationAt(e, b, 'walk_down', true);
+  });
   const count = rows.length;
   const changes = {
     700: () => speed(3, 0.5),
+    1000: () => setSpriteAt(10, HAS_SPRITE, 'civil1', 'walk_down', 2),
     1337: () => speed(2, 0),
+    1500: () => speed(10, 0.7),
     2000: () => DirectionalSprite.setFacing(7, 0),
+    4000: () => { setSpritesheetAt(10, HAS_SPRITE, 'civil1'); setAnimationAt(10, HAS_SPRITE, 'hurt', true); },
   };
+  /** The frame a still row draws, from (ms) until (ms). */
+  const stills = [[8, 3, 0, Infinity], [9, 4, 0, Infinity], [10, 2, 1000, 4000]];
   const H = w._keyedHeader;
   let records = 0;
   let moved = 0;
+  let stillsChecked = 0;
   const last = new Int32Array(count).fill(-1);
   for (const dt of [0, 16, 83, 84, 250, 500, 700, 701, 1000, 1337, 1500, 2000, 2016, 2500, 4000, 9999, 60000]) {
     Time._setSimNow(T0 + dt);
@@ -172,12 +186,19 @@ test('getAnimationFrame is the frame the emit and the GPU record draw, every row
       if (last[e] !== -1 && last[e] !== frame) moved++;
       last[e] = frame;
     }
+    for (const [e, frame, from, until] of stills) {
+      if (dt < from || dt >= until) continue;
+      assert.equal(S.getAnimationFrame(e), frame, `${dt} ms, ${rows[e]}: its frame`);
+      stillsChecked++;
+    }
     w.renderQueueFrame++;
     w._queueBuf ^= 1;
   }
   assert.ok(records > 60, `the GPU records checked (${records})`);
   assert.ok(moved > 20, `the frames moved (${moved})`);
   assert.equal(S.getAnimationFrame(1), 3, 'played once: its last frame');
+  assert.ok(stillsChecked > 30, `the stills checked (${stillsChecked})`);
+  assert.equal(S.isAnimated[10], 1, 'walking again');
   Time.unbind();
   Layer.reset();
 });
