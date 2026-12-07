@@ -1,0 +1,35 @@
+chromium 151.0.7922.34 {"isolated":true,"threads":4,"userAgent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/151.0.0.0 Safari/537.36","webgl":"ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)","maxTextureSize":8192,"timerQuery":false,"webgpu":"google / swiftshader","webgpuFallback":true,"webgpuTimestamps":true,"sharedIdentity":{"mainStable":true,"sameObject":true,"viewSameObject":true,"bufferStable":true,"aliased":true,"sabIsView":true,"plainSabSame":true},"bitmapAlpha":{"pngDefault":{"unpackOn":"128,128","unpackOff":"128,128"},"pngPremultiply":{"unpackOn":"128,128","unpackOff":"128,128"},"pngNone":{"unpackOn":"255,128","unpackOff":"255,128"},"canvasDefault":{"unpackOn":"128,128","unpackOff":"128,128"},"canvasPremultiply":{"unpackOn":"128,128","unpackOff":"128,128"},"imageDataDefault":{"unpackOn":"128,128","unpackOff":"128,128"},"imageDataPremultiply":{"unpackOn":"128,128","unpackOff":"128,128"},"imageDataNone":{"unpackOn":"255,128","unpackOff":"255,128"},"transferred":{"unpackOn":"128,128","unpackOff":"128,128"},"canvasItself":{"unpackOn":"128,128","unpackOff":"255,128"}}}
+ok   adobeAnimateScene              boot 2031 ms  fps {"spatial0":60.2,"physics":59.9,"renderer":16.5,"particle":60.2,"logic0":60.2,"preRender":16.5}
+ok   badPiggiesScene                boot 1982 ms  fps {"spatial0":60.2,"physics":60.2,"renderer":0,"particle":60.2,"logic0":60.2,"preRender":60.2}
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (32) is too large for the implementation when mappedAtCreation == true
+    at rs.createGPUBuffer (http://127.0.0.1:36303/src/vendor/pixi.min.js:
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (262140) is too large for the implementation when mappedAtCreation == true
+    at rs.createGPUBuffer (http://127.0.0.1:36303/src/vendor/pixi.min
+ok   buenosAiresScene               boot 4320 ms  fps {"spatial0":54.4,"physics":53.9,"renderer":1,"particle":54.2,"logic0":53.9,"logic1":53.9,"preRender":1.2}
+ok   boidsScene                     boot 2231 ms  fps {"spatial0":59.9,"spatial1":59.6,"physics":60.1,"renderer":18.5,"particle":60.1,"logic0":57.1,"logic1":60.1,"logic2":60.1,"logic3":60.1,"preRender":18.5}
+ok   bunnyMarkScene                 boot 1585 ms  fps {"renderer":0.2,"particle":60,"logic0":60.2,"preRender":0.2}
+ok   carScene                       boot 12063 ms  fps {"spatial0":59.9,"physics":59.9,"renderer":27.4,"particle":59.9,"logic0":59.9,"preRender":27.4}
+ok   constraintsTestScene           boot 1736 ms  fps {"spatial0":60,"spatial1":60,"physics":60,"renderer":59.7,"particle":60,"logic0":60,"preRender":59.7}
+ok   gearChainScene                 boot 1432 ms  fps {"physics":60,"renderer":0,"particle":60,"logic0":60,"preRender":60}
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (32) is too large for the implementation when mappedAtCreation == true
+    at rs.createGPUBuffer (http://127.0.0.1:36303/src/vendor/pixi.min.js:
+       [page error] OperationError: A valid external Instance reference no longer exists.
+ok   headlightsScene                boot 1644 ms  fps {"spatial0":51.7,"physics":51.7,"renderer":3,"particle":51.7,"logic0":51.7,"preRender":3.2}
+ok   liquidFunStressScene           boot 1512 ms  fps {"spatial0":60,"physics":60,"renderer":5.5,"particle":60,"logic0":60,"preRender":5.5}
+ok   littleCityScene                boot 2405 ms  fps {"spatial0":60.5,"spatial1":60.2,"physics":60.2,"renderer":14.9,"particle":60,"logic0":60.2,"preRender":15.2}
+ok   meshGalleryScene               boot 1622 ms  fps {"spatial0":60,"physics":60,"renderer":6.7,"particle":60,"logic0":60,"preRender":6.7}
+       [page error] OperationError: A valid external Instance reference no longer exists. (x29)
+ok   particleLabScene               boot 1555 ms  fps {"spatial0":60,"physics":60,"renderer":60,"particle":60,"logic0":60,"preRender":60}
+ok   planetPhysicsScene             boot 3251 ms  fps {"spatial0":60.1,"physics":60.1,"renderer":6.5,"particle":60.1,"logic0":60.1,"logic1":60.1,"preRender":6.5}
+ok   predatorScene                  boot 2621 ms  fps {"spatial0":59.4,"physics":58.4,"renderer":0.5,"particle":59.9,"logic0":55.4,"logic1":56.9,"preRender":1}
+       [warning] WeedJS: the Flash pool is full (32 slots), so spawns return null until one despawns. Raise its count in static entities ([Flash, N]). Further failed spawns are counted (getPoolStats(Flash).dropped), not logged.
+       [warning] ParticleEmitter.emit: pool exhausted; spawned 10/12. Increase particle.maxParticles.
+       [warning] ParticleEmitter.emit: pool exhausted; spawned 0/1. Increase particle.maxParticles.
+ok   sunStreetScene                 boot 2379 ms  fps {"spatial0":45.7,"physics":45.7,"renderer":1.2,"particle":45.7,"logic0":45.7,"preRender":1.5}
+       [warning] PixiJS Warning:  [BindGroup] a 'textureSource' was destroyed while still bound to a shader. Remove it from the shader before destroying it.
+ok   waterAndBoxesScene             boot 2188 ms  fps {"spatial0":59.9,"spatial1":59.9,"physics":59.9,"renderer":12,"particle":59.9,"logic0":60.2,"preRender":12.2}
+ok   ySortOverlayScene              boot 1258 ms  fps {"renderer":6,"particle":60,"logic0":60,"preRender":12}
+       [page error] OperationError: A valid external Instance reference no longer exists. (x26)
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (32) is too large for the implementation when mappedAtCreation == true
+    at rs.createGPUBuffer (http://127.0.0.1:36303/src/vendor/pixi.min.js:
+18 of 18 booted

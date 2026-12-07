@@ -1,0 +1,27 @@
+{
+ "id": "kernels-linux-4-s4",
+ "task": "sweep",
+ "args": {
+  "plan": "ci-request.json",
+  "rounds": 5,
+  "shard": "4/4"
+ },
+ "machineKey": "linux",
+ "machine": {
+  "platform": "linux",
+  "arch": "x64",
+  "release": "7.0.0-1020-azure",
+  "cpu": "AMD EPYC 9V45 96-Core Processor",
+  "threads": 4,
+  "memoryGB": 15.6,
+  "node": "v22.16.0",
+  "v8": "12.4.254.21-node.26",
+  "image": "ubuntu24 20261129.29.1",
+  "sha": "11f6d4b0546a77d6b8baec5aae8393c574aad7c6",
+  "threadsPerCore": 2,
+  "caches": "L1d 96 KiB (2 instances), L2 2 MiB (2 instances), L3 32 MiB (1 instance)"
+ },
+ "started": "2026-12-07T20:25:22.351Z",
+ "status": 0,
+ "minutes": 5.8
+}

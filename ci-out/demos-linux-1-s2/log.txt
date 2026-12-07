@@ -1,0 +1,30 @@
+chromium 151.0.7922.34 {"isolated":true,"threads":4,"userAgent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/151.0.0.0 Safari/537.36","webgl":"ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)","maxTextureSize":8192,"timerQuery":false,"webgpu":"google / swiftshader","webgpuFallback":true,"webgpuTimestamps":true,"sharedIdentity":{"mainStable":true,"sameObject":true,"viewSameObject":true,"bufferStable":true,"aliased":true,"sabIsView":true,"plainSabSame":true},"bitmapAlpha":{"pngDefault":{"unpackOn":"128,128","unpackOff":"128,128"},"pngPremultiply":{"unpackOn":"128,128","unpackOff":"128,128"},"pngNone":{"unpackOn":"255,128","unpackOff":"255,128"},"canvasDefault":{"unpackOn":"128,128","unpackOff":"128,128"},"canvasPremultiply":{"unpackOn":"128,128","unpackOff":"128,128"},"imageDataDefault":{"unpackOn":"128,128","unpackOff":"128,128"},"imageDataPremultiply":{"unpackOn":"128,128","unpackOff":"128,128"},"imageDataNone":{"unpackOn":"255,128","unpackOff":"255,128"},"transferred":{"unpackOn":"128,128","unpackOff":"128,128"},"canvasItself":{"unpackOn":"128,128","unpackOff":"255,128"}}}
+ok   bichosScene                    boot 3516 ms  fps {"spatial0":60.1,"spatial1":60.1,"physics":59.9,"renderer":2.5,"particle":60.1,"logic0":58.6,"preRender":3.2}
+ok   ballsScene                     boot 2925 ms  fps {"spatial0":60.1,"physics":54.6,"renderer":12,"particle":60.1,"logic0":59.8,"preRender":12.2}
+ok   blastforgeScene                boot 3019 ms  fps {"spatial0":59.9,"renderer":2,"particle":59.9,"logic0":59.9,"preRender":2}
+ok   box2dQueryAabbScene            boot 2310 ms  fps {"spatial0":60.2,"physics":60.2,"renderer":59.9,"particle":60.2,"logic0":60.2,"preRender":60.2}
+ok   burningBoxesScene              boot 3794 ms  fps {"spatial0":60,"spatial1":60,"physics":60,"renderer":0,"particle":60,"logic0":60,"preRender":60}
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (32) is too large for the implementation when mappedAtCreation == true
+    at rs.createGPUBuffer (http://127.0.0.1:34527/src/vendor/pixi.min.js:
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (262140) is too large for the implementation when mappedAtCreation == true
+    at rs.createGPUBuffer (http://127.0.0.1:34527/src/vendor/pixi.min
+ok   constraintBoxScene             boot 2311 ms  fps {"spatial0":60.2,"physics":60.2,"renderer":42.7,"particle":60.2,"logic0":60.2,"preRender":42.9}
+ok   destructibleTerrainScene       boot 3323 ms  fps {"spatial0":60.2,"physics":60.2,"renderer":6,"particle":60.2,"logic0":60.2,"logic1":60.5,"preRender":12}
+       [page error] OperationError: A valid external Instance reference no longer exists. (x26)
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (32) is too large for the implementation when mappedAtCreation == true
+    at rs.createGPUBuffer (http://127.0.0.1:34527/src/vendor/pixi.min.js:
+ok   gpuGalaxyScene                 boot 2706 ms  fps {"renderer":0,"particle":60,"logic0":60.2,"logic1":60,"logic2":60.5,"logic3":60.2,"preRender":59}
+       [page error] OperationError: A valid external Instance reference no longer exists. (x2)
+       [error] WeedJS: frame threw (worker). Later repeats are counted, not logged. RangeError: Failed to execute 'createBuffer' on 'GPUDevice': createBuffer failed, size (32) is too large for the implementation when mappedAtCreation == true
+    at rs.createGPUBuffer (http://127.0.0.1:34527/src/vendor/pixi.min.js:
+ok   liquidFunDemoScene             boot 2209 ms  fps {"spatial0":58.9,"physics":58.9,"renderer":9.7,"particle":58.9,"logic0":58.9,"preRender":10}
+ok   lightBenchScene                boot 4170 ms  fps {"spatial0":57.5,"physics":57.5,"renderer":1.5,"particle":57.5,"logic0":57.5,"preRender":1.7}
+ok   mamushkaDigScene               boot 2360 ms  fps {"spatial0":60.1,"physics":60.1,"renderer":4.2,"particle":60.1,"logic0":60.1,"preRender":4.5}
+ok   orientedBoxScene               boot 2272 ms  fps {"spatial0":59.9,"physics":59.9,"renderer":44.5,"particle":59.9,"logic0":59.9,"preRender":44.5}
+ok   planetScene                    boot 2192 ms  fps {"spatial0":60.2,"renderer":6.7,"particle":59.9,"logic0":60.2,"preRender":7}
+ok   platformerGameScene            boot 2351 ms  fps {"spatial0":59.9,"physics":59.9,"renderer":3.5,"particle":59.9,"logic0":59.9,"preRender":3.5}
+ok   proceduralTreeScene            boot 2263 ms  fps {"physics":59.9,"renderer":3.7,"particle":59.9,"logic0":59.9,"preRender":4}
+ok   uChainScene                    boot 2223 ms  fps {"spatial0":60.1,"physics":60.1,"renderer":12.2,"particle":60.1,"logic0":60.1,"preRender":12.5}
+ok   weldBreakScene                 boot 2209 ms  fps {"spatial0":60,"physics":60,"renderer":60,"particle":60,"logic0":60,"preRender":59.7}
+ok   zenithalParticleTestScene      boot 2295 ms  fps {"spatial0":60.1,"physics":60.1,"renderer":3.2,"particle":59.8,"logic0":59.8,"preRender":3.5}
+18 of 18 booted

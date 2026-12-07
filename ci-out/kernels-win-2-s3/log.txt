@@ -1,0 +1,36 @@
+0.5 min  astar 4 rates, 26.4 s
+0.6 min  audioMetrics 2 rates, 2.5 s
+0.7 min  auditFix 13 rates, 7.8 s
+0.7 min  bodyPack 1 rates, 2.4 s
+0.8 min  cameraDeadzone 1 rates, 2 s
+1.6 min  collisionHooks 28 rates, 51.2 s
+1.7 min  computePack 12 rates, 6.7 s
+2.4 min  decorationSway 6 rates, 40.8 s
+2.5 min  directionalSprite 12 rates, 5.8 s
+2.6 min  fl4Head 4 rates, 6.4 s
+4.6 min  gpuPackKeyedCrossCore 1 rates, 1 s
+9.8 min  keyboardInput 3 rates, 310.8 s
+11.1 min  liquidFunBodyCouple 0 rates, 77.8 s
+12.2 min  liquidFunOverlapSubstep 0 rates, 62.1 s
+12.2 min  liquidFunSparseStep 0 rates, 3.8 s
+12.4 min  meshCornersWasm wasm 1 rates, 12 s
+12.5 min  neighborAccess 3 rates, 4 s
+12.8 min  pairKeySmi 2 rates, 20 s
+13.6 min  particleIntegrateWasm 1 rates, 46.7 s
+13.6 min  physicsImportCalls 1 rates, 2.4 s
+13.8 min  preRenderEmitBullet 1 rates, 8.8 s
+14.0 min  preRenderPersistWasm keyed 1 rates, 13.5 s
+14.6 min  ray 6 rates, 37.7 s
+14.7 min  saveEncode 4 rates, 2.9 s
+14.7 min  setter 2 rates, 3.2 s
+14.9 min  shadowStampWasm 1 rates, 8.2 s
+14.9 min  spatialPublishRecount 3 rates, 1.8 s
+14.9 min  spawnCommandRing 2 rates, 2.6 s
+15.0 min  spriteBounds 2 rates, 3.2 s
+15.0 min  textureUpload 1 rates, 1.3 s
+15.1 min  tilemapGid 2 rates, 2.4 s
+15.1 min  visibilityPolar 2 rates, 3.8 s
+15.1 min  decalStampWasm FAILED b: exit 1: Error: ENOENT: no such file or directory, open 'D:\a\Web-Engine-for-Enhanced-Dynamics\weed-sweep\b\demos\img\blood.png' || as it was at a: b: exit 1:
+17.1 min  gatherInstancedRows FAILED b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe ETIMEDOUT || as it was at a: b: spawnSync C:\hostedtoolcache\windows\node\22.16.0\x64\node.exe
+17.1 min  spatialGatherReplay FAILED b: exit 0:  || as it was at a: b: exit 0: 
+32 of 35 comparisons ran

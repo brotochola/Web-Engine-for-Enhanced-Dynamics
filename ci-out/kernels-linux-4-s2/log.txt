@@ -1,0 +1,36 @@
+0.2 min  angularSweep 5 rates, 5.1 s
+0.3 min  attachedSway 3 rates, 6.1 s
+0.6 min  audioSlot 6 rates, 16 s
+0.8 min  bodyForceCall 18 rates, 12.5 s
+0.9 min  bulletTickWasm wasm_lean 2 rates, 8.6 s
+1.0 min  colliderFixtureBounds 2 rates, 3.4 s
+1.3 min  compoundSolid 5 rates, 19.2 s
+1.4 min  despawnBatch 3 rates, 4.3 s
+1.4 min  entityInstanceBoot 2 rates, 4.2 s
+1.6 min  gameObjectAccess 2 rates, 12.5 s
+1.7 min  gpuPackIndexed 3 rates, 2.9 s
+1.8 min  gpuQueuePack 3 rates, 7.8 s
+1.8 min  layerFeed 2 rates, 2.4 s
+2.8 min  liquidFunExtract 3 rates, 54.6 s
+3.0 min  liquidFunRigidDamping 0 rates, 12.8 s
+3.0 min  navGrid 1 rates, 1.9 s
+3.1 min  painterRadixWasm simd_inplace 5 rates, 6.8 s
+4.6 min  particleIntegrate 14 rates, 88.6 s
+4.7 min  particleShot 6 rates, 6.6 s
+5.0 min  preRenderEmitAdobe wasm 2 rates, 15.2 s
+5.1 min  preRenderPersistWasm wasm 2 rates, 9 s
+5.2 min  querySystem 3 rates, 5 s
+5.2 min  replacePolygons 1 rates, 1.9 s
+5.3 min  setAnimation 2 rates, 5.6 s
+5.6 min  sortPrefix 18 rates, 17 s
+5.8 min  spatial 2 rates, 9.5 s
+5.9 min  spatialWorker 1 rates, 10.7 s
+6.2 min  spawnSoA 3 rates, 14.4 s
+6.2 min  swayBucket 2 rates, 3.1 s
+6.3 min  tileMap 6 rates, 3.1 s
+6.3 min  tweenPool 2 rates, 2.5 s
+6.4 min  decalPremultiplyWasm FAILED b: exit 1: Error: ENOENT: no such file or directory, open '/home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/b/demos/img/blood.png' || as it was at 
+6.4 min  decorationSway FAILED b: exit 0:  || as it was at a: b: exit 0: 
+6.4 min  meshApi FAILED b: exit 0: Wrote /home/runner/work/Web-Engine-for-Enhanced-Dynamics/weed-sweep/b/tests/results/mesh-api-trace/kernel.json || as it was at a: b: exit 0: Wrote /h
+6.4 min  shadowStampReplay FAILED b: exit 1:   if (!fs.existsSync(file)) throw new Error(`missing ${file} (run captureStampInputs.mjs)`); || as it was at a: b: exit 1:   if (!fs.existsSync(file)
+31 of 35 comparisons ran

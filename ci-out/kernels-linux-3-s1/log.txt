@@ -1,0 +1,37 @@
+0.1 min  accessorTables 3 rates, 1.9 s
+0.1 min  attachedDecorationScan 2 rates, 3.6 s
+0.2 min  audioPanel 2 rates, 2.5 s
+0.5 min  bodyDirtyFlush 6 rates, 20.8 s
+3.6 min  bulletTick 32 rates, 181.3 s
+3.7 min  colliderFillPack 9 rates, 10.6 s
+3.8 min  componentGetter 2 rates, 2.7 s
+3.9 min  decal 5 rates, 9.7 s
+4.0 min  decorationSpatial 1 rates, 1 s
+4.0 min  decorationVisibility 2 rates, 3.7 s
+4.2 min  emitGpuCall 2 rates, 11.2 s
+4.2 min  fsmTick 1 rates, 2.7 s
+4.3 min  gpuPackCastersKeyed 2 rates, 1.2 s
+4.3 min  gpuPackWasm wasm 2 rates, 3.4 s
+4.6 min  layerCollect 2 rates, 15.7 s
+4.9 min  liquidFunComputeDepth 1 rates, 19.1 s
+4.9 min  liquidFunReactive 0 rates, 1.2 s
+4.9 min  logicBlockRange 2 rates, 1.4 s
+5.0 min  navFlowfieldWasm 2 rates, 3.2 s
+5.1 min  painterRadix 3 rates, 5.9 s
+6.1 min  particleEmit 10 rates, 57.6 s
+6.3 min  particleListsWasm 4 rates, 13.7 s
+6.6 min  preRenderCollectWasm wasm 4 rates, 21.7 s
+6.7 min  preRenderEmitWasm wasmKeyedSkip 1 rates, 5.1 s
+6.8 min  querySnapshotRead 2 rates, 4 s
+6.9 min  rebuildOwnedRows 3 rates, 6.4 s
+6.9 min  sceneryCam 2 rates, 1.3 s
+7.4 min  shadowStamp 6 rates, 27.6 s
+7.5 min  solidSegmentsWasm 1 rates, 9.6 s
+8.6 min  spatialGridMovers auto 5 rates, 60.8 s
+8.7 min  spatialRebuildWasm 1 rates, 7.4 s
+8.8 min  spawnPath 6 rates, 4.5 s
+8.8 min  tickLoop 2 rates, 4 s
+8.9 min  treiber 2 rates, 2.3 s
+9.9 min  wallRow 6 rates, 64.8 s
+10.0 min  swayBucketCache FAILED b: exit 0:   hit rate after one frame: 100.00%  (0 misses - these are the cold-start recomputes, expected once) || as it was at a: b: exit 0:   hit rate after o
+35 of 36 comparisons ran

@@ -1,0 +1,41 @@
+{
+ "kind": "tests",
+ "suites": {
+  "node": {
+   "status": [
+    1,
+    0,
+    0
+   ],
+   "seconds": 114.8,
+   "files": 730,
+   "tests": 3675,
+   "pass": 3671,
+   "fail": 1,
+   "skipped": 3,
+   "cancelled": 0,
+   "failed": [
+    {
+     "name": "the committed dist/weed-sw.js matches its source",
+     "where": "D:\\\\a\\\\Web-Engine-for-Enhanced-Dynamics\\\\Web-Engine-for-Enhanced-Dynamics\\\\tests\\\\node\\\\isolationServiceWorkerArtifact.test.js:28:1",
+     "error": "\"ENOENT: no such file or directory, open 'D:\\\\a\\\\Web-Engine-for-Enhanced-Dynamics\\\\Web-Engine-for-Enhanced-Dynamics\\\\dist\\\\weed-sw.js'\"",
+     "expected": null,
+     "actual": null
+    }
+   ]
+  },
+  "demos": {
+   "status": [
+    0
+   ],
+   "seconds": 7.4,
+   "files": 30,
+   "tests": 149,
+   "pass": 149,
+   "fail": 0,
+   "skipped": 0,
+   "cancelled": 0,
+   "failed": []
+  }
+ }
+}

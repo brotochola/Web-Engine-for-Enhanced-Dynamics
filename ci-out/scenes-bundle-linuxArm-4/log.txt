@@ -1,0 +1,11 @@
+Preparing worktree (detached HEAD dd23b64)
+Preparing worktree (detached HEAD faaec88)
+0.0 min  bunnyMark@bundle FAILED a: exit 1: Error: [distVersion] runIntegratedWorkerBenchmark refused to start (missing).
+0.0 min  predator@bundle FAILED b: exit 1: Error: [distVersion] runIntegratedWorkerBenchmark refused to start (missing).
+0.0 min  predatorCrowd@bundle FAILED a: exit 1: Error: [distVersion] runIntegratedWorkerBenchmark refused to start (missing).
+0.0 min  boids@bundle FAILED b: exit 1: Error: [distVersion] runIntegratedWorkerBenchmark refused to start (missing).
+0.0 min  balls@bundle FAILED a: exit 1: Error: [distVersion] runIntegratedWorkerBenchmark refused to start (missing).
+0.0 min  littleCity@bundle FAILED b: exit 1: Error: [distVersion] runIntegratedWorkerBenchmark refused to start (missing).
+0.0 min  particles@bundle FAILED a: exit 1: Error: [distVersion] runIntegratedWorkerBenchmark refused to start (missing).
+0.1 min  decals@bundle FAILED b: exit 1: Error: [distVersion] runIntegratedWorkerBenchmark refused to start (missing).
+0.1 min  ray@bundle FAILED a: exit 1: Error: [distVersion] runIntegratedWorkerBenchmark refused to start (missing).
