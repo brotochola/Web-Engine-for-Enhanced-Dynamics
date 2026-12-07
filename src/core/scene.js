@@ -7,6 +7,7 @@ import { cameraFloorScaleY, resolveCamera } from '../util/cameraView.js';
 import { GameObject, emptyInstanceTable } from './gameObject.js';
 import { SceneCore, SCENE_SEND_MSG } from './sceneCore.js';
 import { popEntity } from '../util/atomicFreeList.js';
+import { Messages } from './messages.js';
 import { resolveForceProcessOnLogicWorker } from '../util/logicOwner.js';
 import { Transform } from '../components/transform.js';
 import { RigidBody } from '../components/rigidBody.js';
@@ -3313,6 +3314,8 @@ class Scene extends SceneCore {
       reportPoolExhausted(EntityClass);
       return -1;
     }
+    // N-507: a new life of the slot, reserved until its logic worker sets it up: a message sent to it now waits for it.
+    Messages.reserveGeneration(entityIndex);
 
     // Not active yet: the owner sets Transform.active after the setup (the
     // spatial worker would grid an entity that is not listed). The position is

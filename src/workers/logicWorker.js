@@ -10,12 +10,18 @@ self.postMessage({
 import { GameObject, bindLogicWorkerRef, childOrphaned, relinkRestoredChild, emptyInstanceTable } from '../core/gameObject.js';
 import { debugWorkerLog } from '../util/debugLog.js';
 import { reportWorkerError } from '../util/errorReport.js';
-import { Messages } from '../core/messages.js';
+import { Messages, MESSAGE_HOLD_FRAMES, MESSAGE_STAMP_PENDING } from '../core/messages.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { CLIP_TIMING_WORDS } from '../core/animationClips.js';
-import { drainMessages, MESSAGE_KIND_NUMBER, MESSAGE_KIND_TWEEN_END } from '../util/messageRing.js';
+import {
+  drainMessages,
+  pushMessage,
+  MESSAGE_HDR_NUMBERS,
+  MESSAGE_KIND_NUMBER,
+  MESSAGE_KIND_TWEEN_END,
+} from '../util/messageRing.js';
 import {
   clearStaticHookTables,
   createStaticHookTables,
@@ -232,6 +238,21 @@ const LIST_UPDATE_MAX_BATCH_PENDING = 2048;
 /** N-327: how long a load waits for a worker that took a pinned class's spawns to answer its barrier. */
 const RESTORE_BARRIER_MS = 10000;
 
+/** N-507: what becomes of a message stamped while its target was reserved (_pendingFate). */
+const FATE_DROP = 0;
+const FATE_HOLD = 1;
+const FATE_DELIVER = 2;
+/** N-507: a held record's kind word: the kind in the low byte, the frames it waited above it. */
+const HELD_KIND_MASK = 0xff;
+const HELD_FRAMES_SHIFT = 8;
+
+/** N-507: one more (delta 1) or one fewer (-1) message held for `target` in `map` (target → count). */
+function countHeld(map, target, delta) {
+  const n = (map.get(target) || 0) + delta;
+  if (n > 0) map.set(target, n);
+  else map.delete(target);
+}
+
 class LogicWorker extends AbstractWorker {
   constructor(selfRef) {
     super(selfRef);
@@ -358,6 +379,8 @@ class LogicWorker extends AbstractWorker {
     this._onHitRingEvent = this._onHitRingEvent.bind(this);
     this._onJointBreakRingEvent = this._onJointBreakRingEvent.bind(this);
     this._onMessageEvent = this._onMessageEvent.bind(this);
+    // N-507: one held record of the hold's ring (its state is Messages', with this realm's send queue).
+    this._onHeldFastEvent = this._onHeldFastEvent.bind(this);
 
     // Box2D sequenced contact ring (msg box2dReady)
     this.box2dContactRingI32 = null;
@@ -1451,8 +1474,10 @@ class LogicWorker extends AbstractWorker {
     // Entity messages sent since the last frame: sendFast's and the engine's records, then send()'s copies.
     if (Messages.enabled) {
       const w = this.workerIndex;
+      // N-507: the records held for targets that were not active yet go first, in the order they came.
+      if (Messages.heldFastCount !== 0) this._releaseHeldFast();
       drainMessages(Messages.inboxI32[w], Messages.inboxF64[w], Messages.views, this._onMessageEvent);
-      if (Messages.queue.length !== 0) this._deliverSends();
+      if (Messages.queue.length !== 0 || Messages.heldSends.length !== 0) this._deliverSends();
     }
 
     // Count active entities while processing
@@ -2505,7 +2530,11 @@ class LogicWorker extends AbstractWorker {
    * engine's (onTweenEnd).
    */
   _onMessageEvent(target, gen, kind, numbers) {
-    if (Transform.active[target] === 0 || Messages.spawnGen[target] !== gen) return;
+    if (Transform.active[target] === 0 || Messages.spawnGen[target] !== gen) {
+      // N-507: stamped while the target was reserved (never equal to a generation): held until it is active, or dropped.
+      if (gen >= MESSAGE_STAMP_PENDING) this._pendingFast(target, gen, kind, numbers);
+      return;
+    }
     const type = Transform.entityType[target];
     if (kind === MESSAGE_KIND_TWEEN_END) {
       this._onTweenEnd(target, type, numbers[0] | 0);
@@ -2517,18 +2546,157 @@ class LogicWorker extends AbstractWorker {
   /**
    * DX-MESSAGES: the send() copies that reached this worker since its last frame (Messages.queue), in the order they
    * came, each dropped if its target despawned since it was sent. One sent from a delivery waits for the next frame.
+   * N-507: the ones held for targets that were not active yet go first; one stamped while its target was reserved is
+   * held until the target is active.
    */
   _deliverSends() {
     const queue = Messages.queue;
     const n = queue.length;
+    if (Messages.heldSends.length !== 0) this._releaseHeldSends();
     const spawnGen = Messages.spawnGen;
     for (let k = 0; k < n; k++) {
       const envelope = queue[k];
       const target = envelope.target;
-      if (Transform.active[target] === 0 || spawnGen[target] !== envelope.gen) continue;
+      if (Transform.active[target] === 0 || spawnGen[target] !== envelope.gen) {
+        if (envelope.gen >= MESSAGE_STAMP_PENDING) this._pendingSend(envelope);
+        continue;
+      }
       this._deliverMessage(target, Transform.entityType[target], envelope.data);
     }
     queue.splice(0, n);
+  }
+
+  /**
+   * N-507: what becomes of a message stamped while `target` was reserved. Dropped when that life ended (a despawn, or a
+   * spawn undone: the generation went past it); held while the target is not active, or while messages of the same
+   * kind sent to it earlier still wait (`behind`), so one sender's keep their order; delivered once it is active.
+   * @param {number} target
+   * @param {number} stamp - the sender's: the reserved generation with MESSAGE_STAMP_PENDING
+   * @param {boolean} behind
+   */
+  _pendingFate(target, stamp, behind) {
+    const gen = stamp & 0xffff;
+    const now = Messages.spawnGen[target];
+    if (now !== gen && now !== ((gen + 1) & 0xffff)) return FATE_DROP;
+    if (behind || Transform.active[target] === 0) return FATE_HOLD;
+    return FATE_DELIVER;
+  }
+
+  /** N-507: an inbox record stamped while its target was reserved. */
+  _pendingFast(target, stamp, kind, numbers) {
+    const fate = this._pendingFate(target, stamp, Messages.heldFastByTarget.has(target));
+    if (fate === FATE_DELIVER) this._deliverRecord(target, kind, numbers);
+    else if (fate === FATE_HOLD) this._holdFast(target, stamp, kind, numbers, 0);
+  }
+
+  /** An inbox record's delivery, for live entity `target`: onTweenEnd for the engine's, else onMessage. */
+  _deliverRecord(target, kind, numbers) {
+    const type = Transform.entityType[target];
+    if (kind === MESSAGE_KIND_TWEEN_END) this._onTweenEnd(target, type, numbers[0] | 0);
+    else this._deliverMessage(target, type, kind === MESSAGE_KIND_NUMBER ? numbers[0] : numbers);
+  }
+
+  /**
+   * N-507: hold an inbox record (its numbers copied into the hold's ring, as large as the inbox, made on the first one),
+   * `frames` the frames it waited so far. A full hold warns once and drops.
+   * @returns {boolean} false when it was dropped
+   */
+  _holdFast(target, stamp, kind, numbers, frames) {
+    if (Messages.heldI32.length === 0) Messages.makeHold(this.workerIndex);
+    const word = kind | (frames << HELD_FRAMES_SHIFT);
+    if (!pushMessage(Messages.heldI32, Messages.heldF64, target, stamp, word, numbers, numbers.length)) {
+      if (!Messages._warnedHoldFull) {
+        Messages._warnedHoldFull = true;
+        console.warn(
+          `WeedJS: logic${this.workerIndex} holds sendFast messages for entities that are not active yet, and their ` +
+            `room is full (logic.messageInboxNumbers = ${Messages.heldI32[MESSAGE_HDR_NUMBERS]}); more are dropped ` +
+            'until those are delivered.'
+        );
+      }
+      return false;
+    }
+    Messages.heldFastCount++;
+    countHeld(Messages.heldFastByTarget, target, 1);
+    return true;
+  }
+
+  /** N-507: the held inbox records, at the start of this frame's delivery: each delivered, held again or dropped. */
+  _releaseHeldFast() {
+    Messages.heldAgain.clear();
+    drainMessages(Messages.heldI32, Messages.heldF64, Messages.views, this._onHeldFastEvent);
+  }
+
+  /** One held inbox record (_releaseHeldFast); `word` holds its kind and the frames it waited. */
+  _onHeldFastEvent(target, stamp, word, numbers) {
+    Messages.heldFastCount--;
+    countHeld(Messages.heldFastByTarget, target, -1);
+    const kind = word & HELD_KIND_MASK;
+    const fate = this._pendingFate(target, stamp, Messages.heldAgain.has(target));
+    if (fate === FATE_DELIVER) {
+      this._deliverRecord(target, kind, numbers);
+    } else if (fate === FATE_HOLD) {
+      const frames = (word >> HELD_FRAMES_SHIFT) + 1;
+      if (frames >= MESSAGE_HOLD_FRAMES) {
+        this._holdExpired(target, frames);
+        return;
+      }
+      // Its later ones wait behind it this frame, even if the target turned active meanwhile.
+      Messages.heldAgain.add(target);
+      this._holdFast(target, stamp, kind, numbers, frames);
+    }
+  }
+
+  /** N-507: a send() envelope stamped while its target was reserved. */
+  _pendingSend(envelope) {
+    const target = envelope.target;
+    const fate = this._pendingFate(target, envelope.gen, Messages.heldSendByTarget.has(target));
+    if (fate === FATE_DELIVER) {
+      this._deliverMessage(target, Transform.entityType[target], envelope.data);
+    } else if (fate === FATE_HOLD) {
+      Messages.heldSends.push(envelope);
+      Messages.heldSendFrames.push(0);
+      countHeld(Messages.heldSendByTarget, target, 1);
+    }
+  }
+
+  /** N-507: the held send() envelopes, in the order they came: each delivered, held again or dropped. */
+  _releaseHeldSends() {
+    const held = Messages.heldSends;
+    const waited = Messages.heldSendFrames;
+    const again = Messages.heldAgain;
+    again.clear();
+    const n = held.length;
+    let kept = 0;
+    for (let k = 0; k < n; k++) {
+      const envelope = held[k];
+      const target = envelope.target;
+      const fate = this._pendingFate(target, envelope.gen, again.has(target));
+      if (fate === FATE_HOLD) {
+        const frames = waited[k] + 1;
+        if (frames < MESSAGE_HOLD_FRAMES) {
+          held[kept] = envelope;
+          waited[kept] = frames;
+          kept++;
+          again.add(target);
+          continue;
+        }
+        this._holdExpired(target, frames);
+      }
+      countHeld(Messages.heldSendByTarget, target, -1);
+      if (fate === FATE_DELIVER) this._deliverMessage(target, Transform.entityType[target], envelope.data);
+    }
+    held.length = kept;
+    waited.length = kept;
+  }
+
+  /** N-507: a held message whose target never became active: dropped, said once. */
+  _holdExpired(target, frames) {
+    if (Messages._warnedHoldExpired) return;
+    Messages._warnedHoldExpired = true;
+    console.warn(
+      `WeedJS: a message to entity ${target} waited ${frames} frames on logic${this.workerIndex} for its spawn to finish ` +
+        'and was dropped: the entity never became active.'
+    );
   }
 
   /** A message for live entity `target`: its type's onMessage(data), the static form with no instance (E-528). */

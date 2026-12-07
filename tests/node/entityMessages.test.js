@@ -58,12 +58,12 @@ test('sendFast: a number arrives as that number, numbers of any length up to 256
     const big = new Uint8Array(256).fill(9);
     assert.equal(Messages.sendFast(4, big), true);
     assert.equal(Messages.sendFast(4, []), true, 'no numbers: an empty message');
-    Messages.bumpGeneration(5);
+    Messages.releaseGeneration(5); // 5 despawned: its next stamps carry generation 4 (the next free value)
     assert.equal(Messages.sendFast(5, 1), true);
     assert.deepEqual(drain(1), [
       [5, 0, MESSAGE_KIND_NUMBER, [7]],
       [5, 0, MESSAGE_KIND_NUMBERS, [1, 2.5, -3]],
-      [5, 1, MESSAGE_KIND_NUMBER, [1]],
+      [5, 4, MESSAGE_KIND_NUMBER, [1]],
     ]);
     const even = drain(0);
     assert.deepEqual(even.slice(0, 2), [
@@ -134,14 +134,14 @@ test('send: a target on this logic worker gets a copy queued here; one on anothe
     assert.equal(Messages.send(4, data), true); // 4 % 2: logic0, here
     data.reward = 0;
     assert.deepEqual(Messages.queue, [{ msg: SEND_ENVELOPE, target: 4, gen: 0, data: { quest: 'rescue', reward: 50 } }]);
-    Messages.bumpGeneration(5);
+    Messages.releaseGeneration(5);
     assert.equal(Messages.send(5, data), true); // logic1: its port, stamped with 5's generation
     // What logic1 and the page send this worker lands in its queue; anything else on the ports is not a send.
     ports.logic[1].peers[0].postMessage({ msg: SEND_ENVELOPE, target: 6, gen: 0, data: [1, 2] });
     ports.page[0].postMessage({ msg: SEND_ENVELOPE, target: 2, gen: 0, data: 'from the page' });
     ports.page[0].postMessage({ msg: 'somethingElse' });
     await portsDeliver();
-    assert.deepEqual(atLogic1, [{ msg: SEND_ENVELOPE, target: 5, gen: 1, data: { quest: 'rescue', reward: 0 } }]);
+    assert.deepEqual(atLogic1, [{ msg: SEND_ENVELOPE, target: 5, gen: 4, data: { quest: 'rescue', reward: 0 } }]);
     assert.deepEqual(
       Messages.queue.map((e) => [e.target, e.data]),
       [[4, { quest: 'rescue', reward: 50 }], [6, [1, 2]], [2, 'from the page']]
@@ -225,7 +225,7 @@ test('the logic worker delivers the ring, then the sends, before its ticks; drop
     Messages.sendFast(1, [1, 2]);
     Messages.sendFast(3, 9);
     Messages.send(3, { stale: true });
-    Messages.bumpGeneration(3); // entity 3 despawned and came back: both its messages are stale
+    Messages.releaseGeneration(3); // entity 3 despawned and came back: both its messages are stale
     Messages.send(0, 'boom');
     const before = postedMessages().length;
     const original = console.error;

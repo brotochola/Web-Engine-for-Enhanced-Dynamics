@@ -231,6 +231,8 @@ class CustomWorkerHost extends AbstractWorker {
       reportPoolExhausted(EntityClass);
       return -1;
     }
+    // N-507: a new life of the slot, reserved until its logic worker sets it up: a message sent to it now waits for it.
+    Messages.reserveGeneration(index);
     const x = spawnConfig.x ?? 0;
     const y = spawnConfig.y ?? 0;
     Transform.x[index] = x;

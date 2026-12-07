@@ -7,6 +7,16 @@
 // in its next frame, before its tick, and are dropped when the target despawned since they were sent (its spawn
 // generation, stamped by the sender). The engine's own records ride the inboxes under a kind of their own (a tween's
 // end, delivered as onTweenEnd(slot)).
+//
+// N-507: a message to an entity whose spawn is not set up yet (the page's spawn, a custom worker's, one pinned to
+// another logic worker) waits for it. Each index's generation tells its slot's state by its value mod 4:
+//   0 free   1 reserved (taken from the pool, not set up yet)   2 live (set up: Transform.active)
+// reserveGeneration (the thread that takes the index), activateGeneration (the logic worker that sets it up, after
+// Transform.active) and releaseGeneration (a despawn, a spawn undone) move it to the next value of the state, so a stamp
+// names one life of its slot. A sender stamps a reserved target with MESSAGE_STAMP_PENDING on top of its generation: no
+// generation equals it, so the receiver's usual test (active and the same generation) sends it down its own road, which
+// delivers it once the target is active, holds it until then (at most MESSAGE_HOLD_FRAMES of the receiver's frames) and
+// drops it when the life it was sent to ended (logicWorker.js, _pendingFate).
 
 import {
   createMessageInbox,
@@ -29,6 +39,24 @@ const TWEEN_END = new Float64Array(1);
 export const SEND_ENVELOPE = 'weedSend';
 /** Debug: a logic worker warns once when more send() messages than this wait for its frames. */
 const SEND_QUEUE_WARN = 10000;
+/**
+ * N-507: on a message's stamp, its target was reserved and not set up when it was sent (the generation is the low 16
+ * bits). Above every Uint16 generation, so the receiver's "same generation" test never passes for it.
+ */
+export const MESSAGE_STAMP_PENDING = 0x10000;
+/**
+ * N-507: the receiver's frames a message waits for its target to become active before it is dropped (a spawn sets up
+ * the frame after the index was taken, two at most; one that never does is a spawn lost on its way).
+ */
+export const MESSAGE_HOLD_FRAMES = 60;
+
+/**
+ * N-507: what the sender stamps: the target's generation, with MESSAGE_STAMP_PENDING when it is reserved (odd: 1 mod 4,
+ * the only odd state).
+ */
+function stampOf(gen) {
+  return gen | ((gen & 1) << 16);
+}
 
 /** What sendFast was given, when it is not numbers. */
 function notNumbers(numbers) {
@@ -87,9 +115,26 @@ export class Messages {
   static self = -1;
   /** send() envelopes waiting for this logic worker's next frame. */
   static queue = [];
+  /**
+   * N-507: this logic worker's hold, the messages stamped while their target was reserved, kept until it is active (at
+   * most MESSAGE_HOLD_FRAMES of its frames; logicWorker.js runs it). sendFast's records in a ring of its own, as large
+   * as the inbox and made on the first one held (makeHold), with heldFastCount records in it; send's envelopes in
+   * heldSends with the frames each waited. Per target, how many of each kind are held: a new message for that target
+   * waits behind them. heldAgain: the targets one release held again, whose later records wait too.
+   */
+  static heldI32 = new Int32Array(0);
+  static heldF64 = new Float64Array(0);
+  static heldFastCount = 0;
+  static heldFastByTarget = new Map();
+  static heldSends = [];
+  static heldSendFrames = [];
+  static heldSendByTarget = new Map();
+  static heldAgain = new Set();
   static _warnedUnbound = false;
   static _warnedNoPort = false;
   static _warnedQueue = false;
+  static _warnedHoldFull = false;
+  static _warnedHoldExpired = false;
 
   /**
    * Scene side: one inbox per logic worker, plus the generation column.
@@ -185,6 +230,23 @@ export class Messages {
     this.queue = [];
     this._warnedNoPort = false;
     this._warnedQueue = false;
+    this.heldI32 = new Int32Array(0);
+    this.heldF64 = new Float64Array(0);
+    this.heldFastCount = 0;
+    this.heldFastByTarget = new Map();
+    this.heldSends = [];
+    this.heldSendFrames = [];
+    this.heldSendByTarget = new Map();
+    this.heldAgain = new Set();
+    this._warnedHoldFull = false;
+    this._warnedHoldExpired = false;
+  }
+
+  /** N-507: the hold's ring for sendFast records, as large as logic worker `w`'s inbox (made on the first one held). */
+  static makeHold(w) {
+    const sab = createMessageInbox(this.inboxI32[w][MESSAGE_HDR_NUMBERS]);
+    this.heldI32 = new Int32Array(sab);
+    this.heldF64 = new Float64Array(sab);
   }
 
   static _unbindInboxes() {
@@ -207,10 +269,44 @@ export class Messages {
     return this.inboxI32.length > 0;
   }
 
-  /** A despawn: messages already sent to this slot will not reach its next occupant. */
-  static bumpGeneration(index) {
+  /**
+   * N-507: entity `index` was taken from its pool (the page's spawn, a custom worker's, a logic worker's): its generation
+   * moves to the next reserved value (1 mod 4), a new life. The thread that took it calls this before the index leaves it.
+   */
+  static reserveGeneration(index) {
     const gen = this.spawnGen;
-    if (index < gen.length) gen[index]++;
+    if (index < gen.length) {
+      const g = gen[index];
+      gen[index] = (g & 3) === 0 ? g + 1 : (g | 3) + 2;
+    }
+  }
+
+  /**
+   * N-507: entity `index` is set up (Transform.active was just written): reserved becomes live (2 mod 4), the same life.
+   * From free (an index placed without a reservation: a hot restore) it moves to the next life's live value.
+   */
+  static activateGeneration(index) {
+    const gen = this.spawnGen;
+    if (index < gen.length) {
+      const g = gen[index];
+      const state = g & 3;
+      if (state !== 2) gen[index] = state === 1 ? g + 1 : state === 0 ? g + 2 : g + 3;
+    }
+  }
+
+  /**
+   * A despawn, or a spawn undone: the generation moves to the next free value (0 mod 4), so messages already sent to this
+   * slot reach neither it nor its next occupant.
+   */
+  static releaseGeneration(index) {
+    const gen = this.spawnGen;
+    if (index < gen.length) gen[index] = (gen[index] | 3) + 1;
+  }
+
+  /** N-507: entity `index` is taken from its pool and not set up yet (a message to it waits for it). */
+  static isReserved(index) {
+    const gen = this.spawnGen;
+    return index < gen.length && (gen[index] & 3) === 1;
   }
 
   /** The logic worker that runs entity `target`: a pinned entity's onMessage runs on its worker, as its tick does. */
@@ -242,7 +338,7 @@ export class Messages {
   static send(target, data) {
     if (!this.listeners) return this._noListener();
     const w = this.workerOf(target);
-    const gen = target < this.spawnGen.length ? this.spawnGen[target] : 0;
+    const gen = target < this.spawnGen.length ? stampOf(this.spawnGen[target]) : 0;
     if (w === this.self) {
       this._arrived({ msg: SEND_ENVELOPE, target, gen, data: structuredClone(data) });
       return true;
@@ -299,7 +395,7 @@ export class Messages {
   static _push(target, kind, src, length) {
     const w = this.workerOf(target);
     const i32 = this.inboxI32[w];
-    const gen = target < this.spawnGen.length ? this.spawnGen[target] : 0;
+    const gen = target < this.spawnGen.length ? stampOf(this.spawnGen[target]) : 0;
     if (pushMessage(i32, this.inboxF64[w], target, gen, kind, src, length)) return true;
     if (Atomics.add(i32, MESSAGE_HDR_OVERFLOW, 1) === 0) {
       console.warn(

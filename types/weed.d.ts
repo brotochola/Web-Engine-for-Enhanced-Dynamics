@@ -2161,15 +2161,18 @@ export declare class GameObject {
    * DX-MESSAGES: send entity `index` anything structured-cloneable; its onMessage(data) runs on the logic worker that
    * runs it, in its next frame, before its tick, with its own copy. The receiver's class is the address:
    * `MySoldier.send(data, i)`, or `GameObject.send(data, other)` when the class is not known. A clone on both sides:
-   * for data sent now and then (numbers sent often: sendFast; data every frame: a SharedResource). In debug mode an
-   * index that is not one of this class (or a subclass) throws.
-   * @returns false when nothing was sent (no type defines onMessage, or index is not a live entity)
+   * for data sent now and then (numbers sent often: sendFast; data every frame: a SharedResource). To an entity spawned
+   * and not set up yet (a spawn from the page) it waits until the entity is active; dropped if it despawns first. In
+   * debug mode an index that is not one of this class (or a subclass) throws.
+   * @returns false when nothing was sent (no type defines onMessage, or index is neither a live entity nor one being
+   *   spawned)
    */
   static send(data: unknown, index: number): boolean;
   /**
    * DX-MESSAGES: send entity `index` numbers through its logic worker's inbox ring, nothing made on either side: a
    * number (it arrives as that number), a numeric typed array or an array of numbers, up to 256 (they arrive as a
    * Float64Array of their count, reused by the engine: valid during onMessage). Strings and objects throw (use send).
+   * To an entity spawned and not set up yet it waits until the entity is active; dropped if it despawns first.
    * @returns false when not sent (no type defines onMessage, or the inbox is full: it warns once and drops)
    */
   static sendFast(numbers: number | ArrayLike<number>, index: number): boolean;
