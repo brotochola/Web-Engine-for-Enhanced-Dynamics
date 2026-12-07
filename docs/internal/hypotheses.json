@@ -21369,8 +21369,8 @@
     {
       "id": "DX-CURBS",
       "title": "Buenos Aires demo: the curb's shadow strip and the cobbles' relief by the sun, drawn in the floor shader with the sun through Layer.setUniform (no engine change)",
-      "status": "open",
-      "statusText": "backlog (owner 2026-11-16: \"si es muy caro no\"; not in the first version); left for the end of the backlog (owner, 2026-11-23, R-1890)",
+      "status": "parked",
+      "statusText": "backlog (owner 2026-11-16: \"si es muy caro no\"; not in the first version); left for the end of the backlog (owner, 2026-11-23, R-1890) Parked by the owner 2026-12-07 (\"hasta que yo te diga\").",
       "date": "2026-11-16",
       "area": "demos",
       "kind": "feature",
@@ -21382,15 +21382,15 @@
       ],
       "next": "Etapa 3 (if city/barrio focus continues): curb shadow strip and cobbles relief in floor shader via Layer.setUniform (no engine change).",
       "records": [
-        "R-1890"
-      ],
-      "rank": 11
+        "R-1890",
+        "R-2296"
+      ]
     },
     {
       "id": "DX-KINEMATIC",
       "title": "Kinematic bodies: Box2D has them, WeedJS's RigidBody.static holds dynamic, static and chain only; with them a child with a body could follow a parent (DX-PARENT)",
-      "status": "open",
-      "statusText": "backlog, from DX-PARENT's design (2026-11-16)",
+      "status": "parked",
+      "statusText": "backlog, from DX-PARENT's design (2026-11-16) Parked by the owner 2026-12-07 (\"hasta que yo te diga\").",
       "date": "2026-11-16",
       "area": "physics",
       "kind": "feature",
@@ -21400,8 +21400,9 @@
         "kinematic rigid body"
       ],
       "next": "Etapa 3 (pairs with DX-PARENTTREE): expose Box2D kinematic bodies in RigidBody so body-bearing children can follow a parent.",
-      "records": [],
-      "rank": 14
+      "records": [
+        "R-2296"
+      ]
     },
     {
       "id": "N-259",
@@ -21845,18 +21846,18 @@
       "refs": [],
       "aliases": [],
       "records": [
-        "R-1890"
+        "R-1890",
+        "R-2296"
       ],
       "result": "",
       "next": "Etapa 3 (if city/barrio focus continues): Barrio Editor lays streets aligned to standard car 30 deg angles.",
       "id": "DX-BARRIOSTREETS",
       "kind": "feature",
       "area": "demo",
-      "status": "open",
+      "status": "parked",
       "date": "2026-11-17",
       "title": "The Editor de Barrios lays streets only in the directions the standard cars are drawn in (their frames' screen angles at 30 deg, no shear), so a car always lines up with its street",
-      "statusText": "the owner's rule 2026-11-17 (not an engine change: the assets are as they are, the editor adapts); Parque Chas' real streets are in real_*.js (snapped to the old K=0.16 headings); left for the end of the backlog (owner, 2026-11-23, R-1890)",
-      "rank": 12
+      "statusText": "the owner's rule 2026-11-17 (not an engine change: the assets are as they are, the editor adapts); Parque Chas' real streets are in real_*.js (snapped to the old K=0.16 headings); left for the end of the backlog (owner, 2026-11-23, R-1890) Parked by the owner 2026-12-07 (\"hasta que yo te diga\")."
     },
     {
       "refs": [],
@@ -49244,6 +49245,15 @@
         "cd48d1e8",
         "9c31a633"
       ]
+    },
+    {
+      "id": "R-2296",
+      "date": "2026-12-07",
+      "time": "14:05",
+      "timeFrom": "recorded",
+      "title": "Parked by the owner until he says: DX-CURBS, DX-BARRIOSTREETS, DX-KINEMATIC; Predator and the barrio keep a flat floor",
+      "verdict": "note",
+      "text": "The owner, 2026-12-07 afternoon: \"estas las estacionamos, hasta que yo te diga: DX-CURBS, DX-BARRIOSTREETS, DX-KINEMATIC\". Parked until he reopens one explicitly. Also decided: Predator and the Buenos Aires demo stay without a floor in relief (DX-FLOORNORMALS lives in its own demos). Note: DX-PARENTTREE's design gives a child with a body to DX-KINEMATIC, so a tree with bodied children waits with it."
     }
   ],
   "leads": [
