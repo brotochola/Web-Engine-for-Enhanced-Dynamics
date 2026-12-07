@@ -22,6 +22,10 @@
  * rounding: under 0.1 % of the texels written apart, no height apart by more than one step, and every texel written on one
  * side only at height 128 or less (a point at the floor's height in the floor's half, where the light pass shades no
  * floor point under it: lightingBasic's bound there is 128 / 255; at twice the lamp's height in the ceiling's).
+ * E-594: `--map sun` does the same for the sun's shadow map (PixiShadowMaps._drawSunMap wrapped, the Pixi worker's sunMapRT
+ * read; `--switch` a boolean field of the Pixi worker's shadowMaps, E-594's `sunMapDepth16`). Its rounding: under 0.1 %
+ * of the texels written apart, no height apart by more than one step, and every texel written on one side only at the
+ * least height (1 of 255, N-192's step: a caster's base at the floor).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,19 +39,23 @@ import { benchWindowArgs, rememberBenchWindow } from './benchWindow.mjs';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 /** Runs in the Pixi worker: the next `frames` lamps' map draws, each twice, compared; resolves with a row a frame. */
-export async function lampParityInWorker({ frames, field, aa, timeoutMs }) {
+export async function lampParityInWorker({ frames, field, aa, timeoutMs, map = 'lamp' }) {
   const px = self.pixiRenderer;
-  const lm = px?.lampMap;
+  const sun = map === 'sun';
+  // E-594: the sun's map's draw and switches are the shadow maps' (shadowMaps.js), the lamps' the lamps' map's.
+  const lm = sun ? px?.shadowMaps : px?.lampMap;
+  const drawName = sun ? '_drawSunMap' : 'draw';
+  const mapName = sun ? 'the sun\'s map' : 'the lamps\' map';
   const r = px?.pixiApp?.renderer;
-  if (!lm || !r) return { error: 'no lamps\' map or renderer in the Pixi worker' };
-  if (!aa && typeof lm[field] !== 'boolean') return { error: `the lamps' map has no boolean field '${field}' (a revision without it: --aa)` };
+  if (!lm || !r) return { error: `no ${mapName} or renderer in the Pixi worker` };
+  if (!aa && typeof lm[field] !== 'boolean') return { error: `${mapName} has no boolean field '${field}' (a revision without it: --aa)` };
   const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
   const pending = [];
   const reads = [];
   // The map's colour texels now: bytes on WebGL; on WebGPU a buffer the frame's commands copy them into, mapped later.
   const readMap = () => {
-    const rt = px.lighting.lampMapRT;
-    if (!rt) return { error: 'no lamps\' map' };
+    const rt = sun ? px.sunMapRT : px.lighting.lampMapRT;
+    if (!rt) return { error: `no ${mapName}` };
     const src = rt.source;
     const w = src.pixelWidth;
     const h = src.pixelHeight;
@@ -86,8 +94,8 @@ export async function lampParityInWorker({ frames, field, aa, timeoutMs }) {
     return { w: m.w, h: m.h, bytes };
   };
   let left = frames | 0;
-  const orig = lm.draw;
-  lm.draw = function parityDraw(...args) {
+  const orig = lm[drawName];
+  lm[drawName] = function parityDraw(...args) {
     if (left <= 0) return orig.apply(this, args);
     left--;
     const cacheWas = px._lampCacheOn;
@@ -101,12 +109,13 @@ export async function lampParityInWorker({ frames, field, aa, timeoutMs }) {
     const b = readMap();
     if (!aa) this[field] = was;
     px._lampCacheOn = cacheWas;
-    reads.push({ frame: px.frameNumber | 0, drewA, drewB, a, b, keyed: !!args[3], rows: args[2] | 0 });
+    // The rows: the lamps' draw(gpu, stampN, keyedRows); the sun's _drawSunMap(batch, gpu, sunN, screenScale, keyedRows).
+    reads.push({ frame: px.frameNumber | 0, drewA, drewB, a, b, keyed: !!args[sun ? 4 : 3], rows: args[2] | 0 });
     return drewB;
   };
   const deadline = performance.now() + timeoutMs;
   while (left > 0 && performance.now() < deadline) await sleep(50);
-  lm.draw = orig;
+  lm[drawName] = orig;
   // The frames' commands submitted (WebGPU), then each pair mapped and compared.
   await sleep(300);
   for (const f of reads) {
@@ -181,7 +190,7 @@ export async function lampParityInWorker({ frames, field, aa, timeoutMs }) {
   } catch {
     atlasMips = null;
   }
-  return { backend: r.gl ? 'webgl' : 'webgpu', framesAsked: frames, timedOut: left > 0, atlasMips, rows: pending };
+  return { backend: r.gl ? 'webgl' : 'webgpu', map: sun ? 'sun' : 'lamp', framesAsked: frames, timedOut: left > 0, atlasMips, rows: pending };
 }
 
 export async function runLampParity(opts) {
@@ -206,7 +215,7 @@ export async function runLampParity(opts) {
     await page.waitForTimeout(opts.warmupMs);
     const worker = page.workers().find((w) => w.url().includes('pixiWorker'));
     if (!worker) throw new Error('no Pixi worker');
-    const result = await worker.evaluate(lampParityInWorker, { frames: opts.frames, field: opts.field, aa: !!opts.aa, timeoutMs: 60000 });
+    const result = await worker.evaluate(lampParityInWorker, { frames: opts.frames, field: opts.field, aa: !!opts.aa, timeoutMs: 60000, map: opts.map });
     result.errors = errors.slice(0, 5);
     if (!opts.headless) await rememberBenchWindow(page);
     return result;
@@ -216,19 +225,19 @@ export async function runLampParity(opts) {
   }
 }
 
-/** E-585: --tolerance rounding (the header says what it accepts). */
-function withinRounding(row) {
+/** E-585: --tolerance rounding (the header says what it accepts); E-594: the sun's map's one-side texels at its least height. */
+function withinRounding(row, map) {
   const oneSide = row.onlyA + row.onlyB;
   return row.differing < 0.001 * Math.max(row.written, row.writtenB)
     && row.maxHeightDelta <= 1
-    && (oneSide === 0 || row.onlyHeights[1] <= 128);
+    && (oneSide === 0 || row.onlyHeights[1] <= (map === 'sun' ? 1 : 128));
 }
 
 async function main() {
   const args = parseArgs();
   if (!args.scene || !args['scene-export'] || (typeof args.switch !== 'string' && !args.aa)) {
     console.error('usage: lampMapParity.mjs --scene <module> --scene-export <Class> (--switch field | --aa) [--query k=v] [--frames N] ' +
-      '[--warmup-ms N] [--channel chrome|chromium] [--headless] [--tolerance rounding] [--output file]');
+      '[--warmup-ms N] [--channel chrome|chromium] [--headless] [--tolerance rounding] [--map lamp|sun] [--output file]');
     process.exit(2);
   }
   const opts = {
@@ -242,6 +251,7 @@ async function main() {
     warmupMs: Number(args['warmup-ms'] ?? 15000),
     channel: typeof args.channel === 'string' ? args.channel : 'chrome',
     headless: !!args.headless,
+    map: args.map === 'sun' ? 'sun' : 'lamp',
   };
   const r = await runLampParity(opts);
   if (args.output) fs.writeFileSync(String(args.output), JSON.stringify(r, null, 1));
@@ -257,13 +267,13 @@ async function main() {
       console.log(`  frame ${row.frame}: ${row.error}`);
       continue;
     }
-    if (row.differing !== 0 && !(opts.tolerance === 'rounding' && withinRounding(row))) ok = false;
+    if (row.differing !== 0 && !(opts.tolerance === 'rounding' && withinRounding(row, opts.map))) ok = false;
     console.log(`  frame ${row.frame} (${row.keyed ? 'keyed' : 'full'} rows ${row.rows}, drew ${row.drew.join('/')}): map ${row.size.join(' x ')}, ` +
       `${row.written} / ${row.writtenB} texels written, ${row.differing} differ, max delta ${row.maxDelta}${row.box ? ` in [${row.box.join(', ')}]` : ''}` +
       (row.differing ? ` (written on one side ${row.onlyA} / ${row.onlyB}${row.onlyHeights ? ` at heights ${row.onlyHeights.join(' to ')}` : ''}, height apart ${row.heightApart} by at most ${row.maxHeightDelta}, ` +
         `the same height with another winner ${row.otherWinner})` : ''));
   }
-  console.log(`${ok ? 'PASS' : 'FAIL'} ${opts.sceneExport} [${opts.query}] ${r.backend} ${opts.channel}${opts.headless ? ' headless' : ''} ` +
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${opts.map === 'sun' ? 'sun\'s map' : 'lamps\' map'} ${opts.sceneExport} [${opts.query}] ${r.backend} ${opts.channel}${opts.headless ? ' headless' : ''} ` +
     `${opts.aa ? 'A/A' : `switch ${opts.field}`}${opts.tolerance ? ` (tolerance ${opts.tolerance})` : ''}: ${rows.length} of ${opts.frames} frames compared${r.timedOut ? ' (timed out)' : ''}, ` +
     `atlas mip levels ${r.atlasMips ?? '?'}` +
     (r.errors?.length ? `; page errors: ${r.errors.join(' | ')}` : ''));
