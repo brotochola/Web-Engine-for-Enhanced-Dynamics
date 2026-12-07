@@ -63,7 +63,7 @@ function box2dReadyMessage() {
  * A copy of `GameClass` booted and initialized as sceneWorkerBootstrap.js does it, with a sender that plays the page
  * (its routes to the copy, counting as the page's do), logic0's end of the copy's ports, and the scene's message buffers.
  */
-async function startHost(GameClass, { fixedFps = 0, noLimitFPS = false, physics = false, extra = {} } = {}) {
+async function startHost(GameClass, { fixedFps = 0, noLimitFPS = false, physics = false, extra = {}, readyDuringInit = null } = {}) {
   const name = GameClass.name;
   const host = await freshHost();
   globalThis.self[name] = GameClass;
@@ -90,7 +90,7 @@ async function startHost(GameClass, { fixedFps = 0, noLimitFPS = false, physics 
   const customStats = new SharedArrayBuffer(CUSTOM_STATS.BUFFER_SIZE_PER_WORKER);
   const before = postedMessages().length;
 
-  await initWorker(host, {
+  const init = initWorker(host, {
     config: { logic: { numberOfLogicWorkers: 1 }, physics: { enabled: physics } },
     globalEntityCount: N,
     buffers: {
@@ -116,6 +116,9 @@ async function startHost(GameClass, { fixedFps = 0, noLimitFPS = false, physics 
       ...extra,
     },
   });
+  // Box2D's box2dReady can reach a copy while its init still waits (the page forwards it as physics posts it).
+  if (readyDuringInit !== null) await quietly(() => host.handleMessage({ data: readyDuringInit }));
+  await init;
 
   const view = new Int32Array(counters);
   return {
@@ -170,6 +173,20 @@ test('init: the class is found by name and made; with physics its create() runs 
     assert.equal(h.game.createdAs, '0 of 1', 'create() ran, awaited, with workerIndex and workerCount set');
     assert.equal(h.host.created, true);
     assert.equal(h.ready(), 1);
+  } finally {
+    h.close();
+  }
+});
+
+test(`a box2dReady that comes during the init: create() runs once at its end, on Box2D's pose`, async () => {
+  const ready = box2dReadyMessage();
+  const h = await startHost(EchoWorker, { physics: true, readyDuringInit: ready });
+  try {
+    await delay(30);
+    assert.equal(h.host.created, true);
+    assert.equal(h.game.createdAs, '0 of 1');
+    assert.equal(h.ready(), 1, 'ready once');
+    assert.equal(Transform.x.buffer, ready.sab, `the init's component views do not hide the pose Box2D bound`);
   } finally {
     h.close();
   }

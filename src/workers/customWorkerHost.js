@@ -46,6 +46,13 @@ class CustomWorkerHost extends AbstractWorker {
     this.gameHasUpdate = false;
     this.gameHasOnMessage = false;
     this.created = false;
+    // create() runs once, when the init is done and the pose is bound (at init without physics, box2dReady with it).
+    // box2dReady can come while the init still waits for the scene's scripts: the init's end creates then.
+    this._initDone = false;
+    this._box2dReady = false;
+    this._createStarted = false;
+    // That early box2dReady, bound again after the init's own component views (they would hide Box2D's pose).
+    this._earlyBox2dReady = null;
 
     // The unfinished-message counters (customWorkerRoutes.js) and this copy's.
     this.counters = new Int32Array(0);
@@ -129,7 +136,12 @@ class CustomWorkerHost extends AbstractWorker {
     this._bindEntityRealm();
 
     // create() may use RigidBody and the pose: with physics, it runs once Box2D's fields are bound (box2dReady).
-    if (this._weedPoseBound) await this._createGame();
+    this._initDone = true;
+    if (this._earlyBox2dReady !== null) {
+      super.handleCustomMessage(this._earlyBox2dReady);
+      this._earlyBox2dReady = null;
+    }
+    if (this._weedPoseBound || this._box2dReady) await this._createGame();
   }
 
   shouldReportReadyAfterInit() {
@@ -138,16 +150,21 @@ class CustomWorkerHost extends AbstractWorker {
 
   handleCustomMessage(data) {
     super.handleCustomMessage(data);
-    if (data?.msg === 'box2dReady' && !this.created && this.game !== null) {
+    if (data?.msg !== 'box2dReady') return;
+    this._box2dReady = true;
+    if (!this._initDone) this._earlyBox2dReady = data;
+    // During the init, its end creates (it reads _box2dReady); after it, create now. _createGame reports a throw.
+    if (this._initDone && !this._createStarted) {
       this._createGame().then(
         () => this.reportReady(),
-        (error) => this.reportError(`${this.className}.create() threw`, error),
+        () => {},
       );
     }
   }
 
   /** The game's create(), awaited (the scene starts once every copy's has resolved). */
   async _createGame() {
+    this._createStarted = true;
     try {
       await this.game.create();
     } catch (error) {
