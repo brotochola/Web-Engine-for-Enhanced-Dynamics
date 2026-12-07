@@ -20,7 +20,7 @@ import {
   enqueueSetVelocity,
   drainCommandRing,
 } from '../../src/box2d/box2dCommandRing.js';
-import { createMessageInbox, pushMessage, drainMessages } from '../../src/util/messageRing.js';
+import { createMessageInbox, createMessageViews, pushMessage, drainMessages } from '../../src/util/messageRing.js';
 import { Decal } from '../../src/core/decal.js';
 import {
   createContactRingSab,
@@ -72,8 +72,9 @@ test('a requested capacity rounds up to a power of two (N-484)', () => {
   assert.equal(new Int32Array(createSpawnCommandRingSab(4096))[2], 4096);
   assert.equal(new Int32Array(createCommandRingSab(5000))[2], 8192);
   assert.equal(new Int32Array(createCommandRingSab())[2], 4096);
-  assert.equal(new Int32Array(createMessageInbox(100))[2], 128);
-  assert.equal(new Int32Array(createMessageInbox(1))[2], 16);
+  // DX-MESSAGES: the inbox counts 8-byte units, at least two records of 256 numbers (1 024 units).
+  assert.equal(new Int32Array(createMessageInbox(16384))[2], 32768);
+  assert.equal(new Int32Array(createMessageInbox(1))[2], 1024);
   assert.equal(new Int32Array(Decal.createStampRingSab(1000))[2], 1024);
   assert.equal(new Int32Array(createContactRingSab(10000))[1], 16384);
   assert.equal(new Int32Array(createContactHitRingSab(300))[1], 512);
@@ -123,16 +124,24 @@ test('the Box2D command ring keeps order and its full check across 2^31 (N-484)'
 });
 
 test('an entity message inbox keeps order and its full check across 2^31 (N-484)', () => {
-  const sab = createMessageInbox(16);
-  const cap = primeMpsc(sab, 12, START);
+  // DX-MESSAGES: records of any length in a ring of 8-byte units (messageRing.js); counts are units. Records of two
+  // numbers take four units, so 256 of them fill the smallest inbox (1 024 units) exactly, lap after lap.
+  const sab = createMessageInbox(0);
   const i32 = new Int32Array(sab);
   const f64 = new Float64Array(sab);
+  const units = i32[2];
+  // A start on a record's boundary (four units), two records before the wrap.
+  const start = (START - (START % 4)) | 0;
+  i32[0] = start;
+  i32[1] = start;
+  const views = createMessageViews();
+  const per = units / 4;
   let sent = 0;
   let got = 0;
   for (let lap = 0; lap < 4; lap++) {
-    for (let k = 0; k < cap; k++) assert.equal(pushMessage(i32, f64, sent++, -1, 3, 0, 0, 0, 0, 0), true);
-    assert.equal(pushMessage(i32, f64, 999, -1, 3, 0, 0, 0, 0, 0), false, 'a full inbox refuses across the wrap');
-    assert.equal(drainMessages(i32, f64, (target) => assert.equal(target, got++)), cap);
+    for (let k = 0; k < per; k++) assert.equal(pushMessage(i32, f64, sent++, 0, 0, [3, 0], 2), true);
+    assert.equal(pushMessage(i32, f64, 999, 0, 0, [3, 0], 2), false, 'a full inbox refuses across the wrap');
+    assert.equal(drainMessages(i32, f64, views, (target) => assert.equal(target, got++)), per);
     assert.equal(got, sent);
   }
   assert.ok(i32[0] < 0, 'the write count wrapped');

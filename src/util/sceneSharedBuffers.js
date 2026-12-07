@@ -1360,7 +1360,11 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
 
   // Entity messages: only when a registered type defines onMessage, or onTweenEnd (a tween's end is a record on them).
   if (scene._needsMessageInboxes) {
-    const mb = Messages.createBuffers(scene.numberOfLogicWorkers, config.logic?.maxMessages ?? 4096, totalEntityCount);
+    const mb = Messages.createBuffers(
+      scene.numberOfLogicWorkers,
+      config.logic?.messageInboxNumbers ?? 16384,
+      totalEntityCount
+    );
     buffers.messageInboxes = mb.inboxes;
     buffers.messageSpawnGen = mb.spawnGen;
     Messages.bind(mb, scene.constructor.messages);

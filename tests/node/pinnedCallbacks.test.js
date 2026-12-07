@@ -40,7 +40,7 @@ test('a message to a pinned entity goes to its worker\'s inbox', () => {
     Messages.send(3, 'hit', -1, 3); // not pinned: 3 % 2 = logic1
     const got = [0, 1].map((w) => {
       const out = [];
-      drainMessages(Messages.inboxI32[w], Messages.inboxF64[w], (target, from, id, gen, a) => out.push(`${target}:${a}`));
+      drainMessages(Messages.inboxI32[w], Messages.inboxF64[w], Messages.views, (target, gen, kind, nums) => out.push(`${target}:${nums[2]}`));
       return out;
     });
     assert.deepEqual(got, [['5:2'], ['5:1', '3:3']]);

@@ -154,7 +154,7 @@ test('a type with only static hooks gets each one with its index first and its c
   Messages.bind(Messages.createBuffers(1, 32, PER_TYPE), ['hit']);
   try {
     Messages.send(7, 'hit', 2, 1.5, 0, 0, 0);
-    drainMessages(Messages.inboxI32[0], Messages.inboxF64[0], lw._onMessageEvent);
+    drainMessages(Messages.inboxI32[0], Messages.inboxF64[0], Messages.views, lw._onMessageEvent);
     // DX-GPUANIM: an end is the logic worker's own scan's (_scanAnimationEnds), told through _deliverAnimationEnd.
     lw._deliverAnimationEnd(7, 0, 3);
   } finally {

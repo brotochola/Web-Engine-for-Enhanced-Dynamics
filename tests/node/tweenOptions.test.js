@@ -7,7 +7,7 @@ import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { Transform } from '../../src/components/transform.js';
 import { Camera } from '../../src/core/camera.js';
 import { Messages } from '../../src/core/messages.js';
-import { drainMessages, MESSAGE_ID_TWEEN_END } from '../../src/util/messageRing.js';
+import { drainMessages, MESSAGE_KIND_TWEEN_END } from '../../src/util/messageRing.js';
 import { encodeBinarySaveBody, decodeBinarySaveBody, SECTION } from '../../src/core/save/binarySaveCodec.js';
 import { TWEEN_RECORD_FIELDS } from '../../src/core/save/tweenRecord.js';
 
@@ -75,7 +75,8 @@ test('the last cycle leaves one engine record on the entity\'s inbox when its ty
   Messages.bind(Messages.createBuffers(1, 16, E), []);
   try {
     const got = [];
-    const drain = () => drainMessages(Messages.inboxI32[0], Messages.inboxF64[0], (...m) => got.push(m));
+    const drain = () =>
+      drainMessages(Messages.inboxI32[0], Messages.inboxF64[0], Messages.views, (t, gen, kind, nums) => got.push([t, gen, kind, ...nums]));
     Transform.entityType[2] = 1;
     Tween.endHookByType[1] = 1;
     const slot = Tween.to(2, { alpha: 0 }, 100, PARTICLE_EASE.LERP, { repeat: 1 });
@@ -85,7 +86,7 @@ test('the last cycle leaves one engine record on the entity\'s inbox when its ty
     assert.deepEqual(got, [], 'not after the first cycle');
     Tween.tick(100);
     drain();
-    assert.deepEqual(got, [[2, -1, MESSAGE_ID_TWEEN_END, 0, slot, 0, 0, 0]]);
+    assert.deepEqual(got, [[2, 0, MESSAGE_KIND_TWEEN_END, slot]]);
   } finally {
     Tween.endHookByType.fill(0);
     Transform.entityType.fill(0);

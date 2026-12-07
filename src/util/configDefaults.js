@@ -594,8 +594,11 @@ export const LOGIC_DEFAULTS = Object.freeze({
   staggeredUpdates: false,
   noLimitFPS: false,
   fixedFps: 0,
-  /** Entity messages each logic worker's inbox holds between two frames (sendTo / sendToEntity). */
-  maxMessages: 4096,
+  /**
+   * DX-MESSAGES: the numbers each logic worker's entity message inbox holds between two frames. Each message also takes
+   * a 16-byte header; the inbox is sized for a header every four numbers and rounded up to a power of two.
+   */
+  messageInboxNumbers: 16384,
   /**
    * E-219: each logic worker waits, at the start of its frame, for the main thread's frame of the same vsync (at most
    * an eighth of the frame and under a millisecond), so it reads the pointer events Chrome dispatched with it this

@@ -15,7 +15,7 @@ import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { CLIP_TIMING_WORDS } from '../core/animationClips.js';
-import { drainMessages, MESSAGE_ID_TWEEN_END } from '../util/messageRing.js';
+import { drainMessages, MESSAGE_KIND_TWEEN_END } from '../util/messageRing.js';
 import {
   clearStaticHookTables,
   createStaticHookTables,
@@ -1448,7 +1448,8 @@ class LogicWorker extends AbstractWorker {
 
     // Entity messages sent since the last frame (sendTo / sendToEntity / engine).
     if (Messages.enabled) {
-      drainMessages(Messages.inboxI32[this.workerIndex], Messages.inboxF64[this.workerIndex], this._onMessageEvent);
+      const w = this.workerIndex;
+      drainMessages(Messages.inboxI32[w], Messages.inboxF64[w], Messages.views, this._onMessageEvent);
     }
 
     // Count active entities while processing
@@ -2495,23 +2496,27 @@ class LogicWorker extends AbstractWorker {
     }
   }
 
-  /** One inbox message: dropped if its target despawned since it was sent. */
-  _onMessageEvent(target, from, nameId, gen, a, b, c, d) {
+  /**
+   * One inbox record (messageRing.js): dropped if its target despawned since it was sent. A message's numbers are
+   * [name id, from, a, b, c, d]; a tween end's, [slot].
+   */
+  _onMessageEvent(target, gen, kind, numbers) {
     if (Transform.active[target] === 0 || Messages.spawnGen[target] !== gen) return;
     const type = Transform.entityType[target];
-    if (nameId === MESSAGE_ID_TWEEN_END) {
-      this._onTweenEnd(target, type, a | 0);
+    if (kind === MESSAGE_KIND_TWEEN_END) {
+      this._onTweenEnd(target, type, numbers[0] | 0);
       return;
     }
     if (this.messageListenerByType[type] !== 1) return;
+    const name = Messages.names[numbers[0]];
     // E-528: the type's static form, with no instance, else the instance's method.
     const onMessage = this.staticHooks.onMessage[type];
     try {
       if (onMessage !== null) {
-        onMessage.call(this._entityClassByType[type], target, Messages.names[nameId], from, a, b, c, d);
+        onMessage.call(this._entityClassByType[type], target, name, numbers[1], numbers[2], numbers[3], numbers[4], numbers[5]);
       } else {
         const obj = this.gameObjects[target] ?? this._makeInstance(target);
-        if (obj) obj.onMessage(Messages.names[nameId], from, a, b, c, d);
+        if (obj) obj.onMessage(name, numbers[1], numbers[2], numbers[3], numbers[4], numbers[5]);
       }
     } catch (error) {
       this._entityThrew(error, target, 'onMessage');

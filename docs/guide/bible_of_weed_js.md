@@ -707,7 +707,7 @@ scene.sendToEntity(heroIndex, 'heal', 25);          // from the scene: from = -1
 
 - `onMessage(name, from, a, b, c, d)` runs **next frame, before `tick`**, on the logic worker that owns the target (`target % numberOfLogicWorkers`, like collision callbacks). `from` is the sender's index, `-1` for the scene.
 - Names must be in the scene's `static messages` (every worker maps them to the same id); an unknown name throws and says what to add. A class with `onMessage` in a scene without `static messages` gets a warning at load.
-- Payload: up to four numbers. Nothing is allocated to send or deliver. Each logic worker's inbox holds `logic.maxMessages` (default 4096, rounded up to a power of two) between two frames; a full inbox warns once and drops.
+- Payload: up to four numbers. Nothing is allocated to send or deliver. Each logic worker's inbox holds `logic.messageInboxNumbers` numbers between two frames (default 16 384, with room for a 16-byte header every four numbers, rounded up to a power of two); a full inbox warns once and drops.
 - A message to an entity that despawns before delivery is dropped, even if a new entity took its index.
 - The inboxes exist only when some type defines `onMessage`; otherwise `sendTo` warns once and does nothing.
 - `emit(name, data)` goes to the main thread by `postMessage` (`data` is structured-cloned): for rare events (died, level won), not every frame. `scene.on` returns a function that removes the listener.

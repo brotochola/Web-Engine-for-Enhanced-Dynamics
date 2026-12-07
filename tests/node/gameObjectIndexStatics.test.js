@@ -75,10 +75,10 @@ test('E-537: GameObject.sendTo(from, to, ...) sends what entity.sendTo(to, ...) 
     assert.equal(GameObject.sendTo(2, 6, 'heal'), true);
     assert.equal(GameObject.sendTo(-1, 7, 'heal', 9), true, 'from the scene');
     const got = [];
-    drainMessages(Messages.inboxI32[0], Messages.inboxF64[0], (...m) => got.push(m));
+    drainMessages(Messages.inboxI32[0], Messages.inboxF64[0], Messages.views, (t, gen, kind, nums) => got.push([t, ...nums]));
     assert.deepEqual(got.slice(0, 2), got.slice(2, 4), 'the instance and the static sent the same');
-    assert.deepEqual(got[0], [5, 2, 0, 0, 1.5, -2, 3, 4]);
-    assert.deepEqual(got[4], [7, -1, 1, 0, 9, 0, 0, 0]);
+    assert.deepEqual(got[0], [5, 0, 2, 1.5, -2, 3, 4]);
+    assert.deepEqual(got[4], [7, 1, -1, 9, 0, 0, 0]);
   } finally {
     Messages.unbind();
   }

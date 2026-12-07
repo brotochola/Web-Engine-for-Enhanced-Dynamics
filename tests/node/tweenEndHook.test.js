@@ -106,13 +106,13 @@ function teardown() {
 }
 
 /** Deliver logic worker `w`'s inbox through the worker's own message callback; how many records it held. */
-const drain = (lw, w) => drainMessages(Messages.inboxI32[w], Messages.inboxF64[w], lw._onMessageEvent);
+const drain = (lw, w) => drainMessages(Messages.inboxI32[w], Messages.inboxF64[w], Messages.views, lw._onMessageEvent);
 
 /** Every record still in the inboxes, raw. */
 function leftInInboxes() {
   const left = [];
   for (let w = 0; w < Messages.inboxI32.length; w++) {
-    drainMessages(Messages.inboxI32[w], Messages.inboxF64[w], (...record) => left.push([w, ...record]));
+    drainMessages(Messages.inboxI32[w], Messages.inboxF64[w], Messages.views, (t, gen, kind, nums) => left.push([w, t, gen, kind, ...nums]));
   }
   return left;
 }
