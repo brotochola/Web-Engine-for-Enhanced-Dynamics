@@ -24,8 +24,8 @@ order unless the owner asks for something specific:
    `N-507` (a `send` right after a spawn held until the entity is active) merged (R-2287); `N-508` merged (R-2302: the
    scene's config live at run time, `Scene.config.lighting.updateInterval` and `Scene.config.lighting.sun.*`, load-only
    keys throw; Predator and the barrio at 2); `E-595` (a nearest mip filter): the per-sheet version was neutral for
-   Predator's people (R-2303) and is dropped; by the owner's call (R-2307) one scene config key for the whole atlas is
-   being built on `opt/e595-global`, Predator stays trilinear.
+   Predator's people (R-2303) and is dropped; by the owner's call (R-2307) one scene config key for the whole atlas,
+   `renderer.atlasMipmapFilter`, live, merged (R-2309); Predator stays trilinear.
 3. **Etapa 3 — Features for demos / next game:** `DX-FLOORNORMALS` merged (R-2288: a floor in relief, shown in the Floor
    Relief demo, not in the barrio or Predator); `N-512` (a worldRect layer without textures drew black) and `N-511`
    (relief for a tiling floor and a single picture floor) merged with the demo's every way (R-2306); open from it:
