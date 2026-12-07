@@ -681,3 +681,7 @@ Before it:
   Predator by night: -5 % (WebGL) and -7 % (WebGPU) of the GPU's frame on a Radeon iGPU, within noise on a GTX 1650;
   a third of the pixels change at zoom 0.3, a step in sharpness while zooming. A value other than 'linear', 'nearest' or
   null throws at load.
+- **The bundles are no longer in git** (N-164). `dist/` is ignored and built by `npm run make_bundle`: by the release
+  (npm ships the same files), by Vercel's deploy (`vercel.json`'s build command) and on a developer's machine. The npm
+  package and the CDN links are unchanged. A fresh clone runs the demos from `src/` (`npm run dev`); the bundle's own
+  pages (`dist/index.html`, `dist/smoke.html`) and `npm run test:bundle` need `npm run make_bundle` first.
