@@ -28,6 +28,7 @@ const scenes = [
   { name: '🔥 Burning Boxes', url: '/demos/burningBoxesScene/burningBoxesScene.js', export: 'BurningBoxesScene' },
   { name: '🚗 Car', url: '/demos/carScene/carScene.js' },
   { name: 'Constraint Boxes', url: '/demos/constraintBoxScene/constraintBoxScene.js' },
+  { name: '🧵 Custom workers', url: '/demos/customWorkerScene/customWorkerScene.js', export: 'CustomWorkerScene' },
   { name: '🔗 Constraints', url: '/demos/constraintsTestScene/constraintsTestScene.js' },
   { name: '⛰️ Destructible Terrain', url: '/demos/destructibleTerrainScene/destructibleTerrainScene.js' },
   { name: '⚙️ Gear Chain', url: '/demos/gearChainScene/gearChainScene.js' },
