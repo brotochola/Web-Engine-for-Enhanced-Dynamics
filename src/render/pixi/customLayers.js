@@ -51,7 +51,8 @@ import {
   worldRectCacheStep,
   worldRectGivesUp,
 } from '../worldRectCache.js';
-import { createSharedTextureSource, createWorldRectMesh } from '../worldTextureMesh.js';
+import { createSharedTextureSource, createWorldRectMesh, createWorldRectShader } from '../worldTextureMesh.js';
+import { floorNormalFragmentGlsl, floorNormalFragmentWgsl } from '../floorNormals.js';
 import {
   applyComputeTexSizeUniform, applyEngineLookUniforms, applyTexelSizeUniform, copyLookUniforms, finiteOrZero, layerIsVisible,
 } from './layerHelpers.js';
@@ -123,6 +124,11 @@ export class PixiCustomLayers {
       const old = prev[i];
       // E-504: the paint mesh shares the stage mesh's geometry and shader, which the stage mesh's destroy takes.
       if (old && old.worldPaintMesh) old.worldPaintMesh.destroy(false);
+      // DX-FLOORNORMALS: its normals off the floor normal target (on the stage mesh's geometry, which that destroy takes).
+      if (old && old.floorNormalMesh) {
+        this.worker.lighting?.floorNormals.remove(old.floorNormalMesh);
+        old.floorNormalMesh.destroy(false);
+      }
       if (old && old.worldMesh) old.worldMesh.destroy(true);
       if (old && old.worldRt) {
         old.displaySprite?.destroy();
@@ -379,6 +385,9 @@ export class PixiCustomLayers {
         worldHolder: null,
         worldCache: null,
         worldEveryFrame: false,
+        // DX-FLOORNORMALS: a shader floor's normals (shader.normalFragment), a mesh on its quad with its uniforms and pictures,
+        // drawn into the floor normal target (floorNormalPass.js); null without.
+        floorNormalMesh: null,
         uniformEntries: config.uniformMap ? Object.entries(config.uniformMap) : null,
         uniformStore: null,
         shaderBypass: false,
@@ -649,6 +658,8 @@ export class PixiCustomLayers {
       frameUniforms.gbufH = 0;
       applyEngineLookUniforms(cl, frameUniforms);
       if (cl.earlierPasses === null) applyTexelSizeUniform(cl, cl.lookSource || (cl.rt !== null ? cl.rt.source : null));
+      // DX-FLOORNORMALS: the floor's normals read these uniforms and pictures too: drawn again.
+      if (cl.floorNormalMesh !== null && (uploaded > 0 || uniformsChanged)) this.worker.lighting.floorNormals.changed = true;
       // E-504: a cached worldRect layer draws its target when what it shows changed; nothing else of it runs here.
       if (cl.worldRt !== null) {
         this._drawWorldRectCache(cl, uploaded > 0 || uniformsChanged, uploaded > 0);
@@ -1488,6 +1499,27 @@ export class PixiCustomLayers {
     cl.worldMesh = built.mesh;
     cl.shader = built.shader;
     cl.uniformStore = built.shader.resources?.customUniforms?.uniforms || null;
+    // DX-FLOORNORMALS: the floor's normals for the light, its normalFragment over the same quad, uniforms and pictures.
+    const floorNormals = this.worker.lighting?.floorNormals;
+    const normalFragment = config.shaderNormalFragment;
+    if (typeof normalFragment === 'string' && floorNormals && floorNormals.on) {
+      const useWebGpu = this.worker._useWebGpu;
+      const shader = createWorldRectShader({
+        useWebGpu,
+        fragmentSource: useWebGpu
+          ? floorNormalFragmentWgsl(normalFragment, cl.layerName)
+          : floorNormalFragmentGlsl(normalFragment, cl.layerName),
+        sharedUniforms: built.shader.resources.customUniforms,
+        uniformMap: config.uniformMap,
+        uniformTypes: config.uniformTypes,
+        pictures,
+        name: `${cl.layerName}-floor-normals`,
+      });
+      cl.floorNormalMesh = new PIXI.Mesh({ geometry: built.mesh.geometry, shader });
+      cl.floorNormalMesh.eventMode = 'none';
+      cl.floorNormalMesh.cullable = false;
+      floorNormals.add(cl.layerId, cl.floorNormalMesh, null, readsFrameTime(normalFragment));
+    }
     cl.uniformEntries = config.uniformMap ? Object.entries(config.uniformMap) : null;
     if (config.shaderCache === true) {
       // E-504: painted into a target the canvas' size when what it shows changes (_drawWorldRectCache), by a mesh on the

@@ -243,6 +243,11 @@ function injectLoadedShaderSources(scene) {
         layerMeta.shaderEarlier[p].name = fragRef;
       }
     }
+    // DX-FLOORNORMALS: a shader floor's normals, loaded as its fragment.
+    const normalRef = layerConfig.shader?.normalFragment
+      ? shaderFragmentKey(layerConfig.shader.normalFragment, scene.config.renderer?.backend)
+      : null;
+    if (normalRef && scene._loadedShaderSources[normalRef]) layerMeta.shaderNormalFragment = scene._loadedShaderSources[normalRef];
   }
 
   for (const [layerName, layerConfig] of Object.entries(scene.config.layers)) {
@@ -834,8 +839,11 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
   debugWorkerLog('[Scene]   → Initializing renderer worker...');
   // SST-1: the canvas went with the renderer's boot.
   const tilesetBitmaps = {};
+  // DX-FLOORNORMALS: each tileset's normal page, where its tilemap brings maps (tileMapLoad.js).
+  const tilesetNormalPages = {};
   for (const [id, loaded] of Object.entries(scene.loadedTilemaps || {})) {
     tilesetBitmaps[id] = loaded.tilesetBitmap;
+    if (loaded.normalPage) tilesetNormalPages[id] = loaded.normalPage;
   }
 
   const transferables = [
@@ -844,6 +852,7 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
     ...Object.values(scene.loadedSpritesheets).flatMap((sheet) => sheet.imageBitmaps || []).filter(Boolean),
     ...Object.values(scene.loadedSpritesheets).map((sheet) => sheet.mapsBitmap).filter(Boolean),
     ...Object.values(tilesetBitmaps),
+    ...Object.values(tilesetNormalPages).map((page) => page.data.buffer),
     ...(workerPorts.renderer ? Object.values(workerPorts.renderer) : []),
   ];
 
@@ -854,6 +863,7 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
       textures: scene.loadedTextures,
       spritesheets: scene.loadedSpritesheets,
       tilesetBitmaps,
+      tilesetNormalPages,
       bigAtlasProxySheets: scene.bigAtlasProxySheets || {},
       frameRateIndex: rendererIndex,
       frameClockSlot: frameClockSlot('renderer'),

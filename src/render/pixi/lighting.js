@@ -79,6 +79,7 @@ import {
 import { LF_SPLAT_STRIDE, LiquidFunDensitySplat } from '../liquidFunDensitySplat.js';
 import { packParticleLights } from '../particleLightSplat.js';
 import { layerIsVisible } from '../pixi/layerHelpers.js';
+import { PixiFloorNormals } from './floorNormalPass.js';
 import { towardsSunInFloor } from '../sunShadowMap.js';
 import {
   UNSHADED_COMPOSITE_FRAG,
@@ -166,6 +167,9 @@ export class PixiLighting {
     // N-272: the face map is drawn a texel inside its edges, so its edge ring stays empty (cleared): the light pass's
     // self-shadow march, which samples with clamp-to-edge, reads nothing past the screen instead of the wall at its edge.
     this.faceRtFrame = new PIXI.Rectangle(1, 1, 1, 1);
+    // DX-FLOORNORMALS: the floor normal target and its pass (floorNormalPass.js), drawn after the face map where a floor
+    // layer brings maps.
+    this.floorNormals = new PixiFloorNormals(worker);
     this.lightingDisplaySprite = null; // Sprite to display the lightingRT on stage
     // DX-LIGHTEDGES (lightEdges.js): the light shown without crossing the floor's edges, where the entities write depth:
     // its host in the lighting layer's place (the sprite above then stays off the stage), the unshaded layer's two
@@ -397,6 +401,13 @@ export class PixiLighting {
       this.wallTerms[1] = lightBehindWallsOf(this.worker.config?.lighting);
       lightingResources.uniforms.uWalls = { value: this.wallTerms, type: 'vec4<f32>' };
     }
+    // DX-FLOORNORMALS: the floor's relief, read where the face map says the floor shows (floorNormals.js); its share at
+    // this zoom after every other uniform (the WGSL struct's order).
+    const floorNormalsOn = facesOn && this.floorNormals.on;
+    if (floorNormalsOn) {
+      lightingResources.uniforms.uFloorRelief = { value: this.floorNormals.relief, type: 'vec4<f32>' };
+      lightingResources.uFloorNormals = PIXI.Texture.EMPTY.source;
+    }
     // DX-LIGHTEDGES: the light at a share of the canvas over entities that write depth (pixel depth), or N-299 mark the
     // stencil in a draw of their own (a flat view with walls), is shown without crossing the floor's edges;
     // lighting.lightEdges false stretches it as a plain texture.
@@ -417,6 +428,7 @@ export class PixiLighting {
       dither: this.worker.config?.lighting?.dither === true,
       walls: wallsOn,
       shadowSamples: this.worker._shadowSamples,
+      floorNormals: floorNormalsOn,
     }).replace(
       /MAX_LIGHTS/g,
       String(this.worker.maxLights | 0)
@@ -427,6 +439,7 @@ export class PixiLighting {
       }
       const makeProgram = (Gp) => lightingGpuProgram(
         Gp, lightingSrc, 'lighting-basic', facesOn, this.worker._sunMapOn, this.worker._lampMapOn, this.faceIdsOn, wallsOn,
+        floorNormalsOn,
       );
       // E-205: the tiles' texture at binding 8 of the pass's group.
       const gpuProgram = lightTilesGpuProgram(GpuProgram, makeProgram);
@@ -563,6 +576,8 @@ export class PixiLighting {
     this._writeSunUniforms(uniformGroup.uniforms, rgb);
     // DX-LIGHTTICK: the sun's map was drawn on an earlier frame, around that frame's camera: read where the camera is now.
     if (!mapsThisFrame && this.worker._sunMapOn) this.worker.shadowMaps.sunMapFollowCamera();
+    // DX-FLOORNORMALS: how much of the floor's relief shows at this zoom.
+    if (this.floorNormals.rt !== null) this.floorNormals.writeStrength();
 
     if (typeof uniformGroup.update === 'function') uniformGroup.update();
   }
@@ -589,6 +604,8 @@ export class PixiLighting {
         tick.followCamera();
       } else {
         if (this.faceRT !== null) this._renderFaceMap();
+        // DX-FLOORNORMALS: the floor's relief, where it changed.
+        if (this.floorNormals.rt !== null) this.floorNormals.render();
         const renderOptions = this.worker._rtRenderOpts;
         renderOptions.transform = null;
         renderOptions.container = this.lightingMesh;
@@ -966,6 +983,8 @@ export class PixiLighting {
       if (res.uFaceMap) res.uFaceMap = empty;
       if (res.uFaceIds) res.uFaceIds = empty;
     }
+    // DX-FLOORNORMALS: its target goes with the face map's (createFaceMap makes it again).
+    this.floorNormals.releaseTarget(res);
     // DX-LIGHTTICK: the light's copies off the target that goes (a test's worker may have no tick).
     this.worker.lightTick?.unbind();
     if (this.unshadedComposite !== null) {
@@ -1279,6 +1298,8 @@ export class PixiLighting {
       this.faceIdsRT = PIXI.RenderTexture.create({ width, height, scaleMode: 'nearest' });
       if (res) res.uFaceIds = this.faceIdsRT.source;
     }
+    // DX-FLOORNORMALS: the floor normal target, the face map's size and place.
+    if (this.floorNormals.on) this.floorNormals.createTarget(width, height, res && res.uFloorNormals ? res : null);
   }
 
   /**

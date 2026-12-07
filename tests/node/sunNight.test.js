@@ -157,21 +157,22 @@ test('both lighting shaders add the night term, and the WGSL struct lists what t
   assert.match(wgsl, /totalLight \+= vec3<f32>\(uniforms\.uNightR, uniforms\.uNightG, uniforms\.uNightB\)/);
   const fields = (source) => [...source.match(/struct LightingUniforms \{([^}]*)\}/)[1].matchAll(/^\s*(u\w+):/gm)].map((m) => m[1]);
   const flags = (source, on) =>
-    ['FACES', 'SUNMAP', 'SELFSHADOW', 'LAMPMAP', 'WALLS'].reduce((s, name) => shaderWithFlag(s, name, on), source);
+    ['FACES', 'SUNMAP', 'SELFSHADOW', 'LAMPMAP', 'WALLS', 'FLOORNORMALS'].reduce((s, name) => shaderWithFlag(s, name, on), source);
   const names = fields(flags(wgsl, false));
   // lighting.faces adds its three at the end of the group (OL-6: uNormalShade), then the sun map's terms, self-shadow's, the lamps' map's
-  // (DX-SHADOW3D F7) and the walls' (OL-4), as the worker does (the light tiles' two, E-205, are in the group).
+  // (DX-SHADOW3D F7), the walls' (OL-4) and the floor's relief (DX-FLOORNORMALS), as the worker does (the light tiles' two,
+  // E-205, are in the group).
   const facesOnly = flags(shaderWithFlag(wgsl, 'FACES', true), false);
   assert.deepEqual(fields(facesOnly), [...names, 'uFaceLight', 'uFaceSun', 'uNormalShade']);
   assert.deepEqual(
     fields(flags(wgsl, true)),
-    [...names, 'uFaceLight', 'uFaceSun', 'uNormalShade', 'uSunMapK', 'uSunMapRect', 'uSelfShadow', 'uLampAtlas', 'uWalls'],
+    [...names, 'uFaceLight', 'uFaceSun', 'uNormalShade', 'uSunMapK', 'uSunMapRect', 'uSelfShadow', 'uLampAtlas', 'uWalls', 'uFloorRelief'],
   );
   const start = pixi.indexOf('uCameraPos:');
   const end = pixi.indexOf('\n      },\n', start);
   const declared = [...pixi.slice(start, end).matchAll(/^\s*(u\w+):/gm)].map((m) => m[1]);
   assert.deepEqual(declared, names, 'Pixi lays the buffer out in the group order');
-  const added = ['uFaceLight', 'uFaceSun', 'uNormalShade', 'uSunMapK', 'uSunMapRect', 'uSelfShadow', 'uLampAtlas', 'uWalls'].map((name) =>
+  const added = ['uFaceLight', 'uFaceSun', 'uNormalShade', 'uSunMapK', 'uSunMapRect', 'uSelfShadow', 'uLampAtlas', 'uWalls', 'uFloorRelief'].map((name) =>
     pixi.indexOf(`lightingResources.uniforms.${name} =`),
   );
   assert.ok(added.every((at, k) => at > end && (k === 0 || at > added[k - 1])), 'the worker adds the optional ones in that order');

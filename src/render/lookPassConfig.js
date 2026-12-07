@@ -45,6 +45,21 @@ export function assertLookPasses(layerName, builtIn, kind, shader) {
     throw new Error(`WeedJS: layer "${layerName}": shader.pointwise is for a LAYER_KIND.SCREEN layer of one fragment (weedPass): ` +
       'it has no passes of its own, and what is under it is the layer before it.');
   }
+  // DX-FLOORNORMALS: a shader floor's normals for the light (src/render/floorNormals.js), drawn over its worldRect with its
+  // uniforms and textures.
+  if (shader.normalFragment !== undefined) {
+    const nf = shader.normalFragment;
+    const named = typeof nf === 'string' && nf !== '';
+    const paths = nf !== null && typeof nf === 'object' && (typeof nf.webgl === 'string' || typeof nf.webgpu === 'string');
+    if (!named && !paths) {
+      throw new Error(`WeedJS: layer "${layerName}": shader.normalFragment is ${JSON.stringify(nf)}: an assets.shaders name or ` +
+        '{ webgl, webgpu } paths, as shader.fragment.');
+    }
+    if (builtIn || !shader.worldRect || !shader.fragment) {
+      throw new Error(`WeedJS: layer "${layerName}": shader.normalFragment is the normals of a shader floor: a layer with ` +
+        'shader.worldRect and shader.fragment, whose uniforms and textures it reads as well.');
+    }
+  }
   if (shader.passes === undefined) return;
   const bad = (why) => new Error(`WeedJS: layer "${layerName}": ${why}`);
   const passes = shader.passes;

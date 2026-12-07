@@ -4,9 +4,13 @@
 // (src/core/assetWorkerClient.js):
 //   { id, job: 'tilemap', bytes: ArrayBuffer, tilemapId, index, what, url }
 //     → { id, ok: true, result: { sab, meta }, marks } or { id, ok: false, error, marks }
+// DX-FLOORNORMALS, a second job for a tilemap that brings maps (floorNormals.js tilesetNormalPageFromBlobs):
+//   { id, job: 'tilemapNormals', name, color: Blob, normalMap: Blob|null, heightMap: Blob|null, gray, tileWidth, tileHeight }
+//     → { id, ok: true, result: { width, height, data }, marks } (data's buffer transferred)
 
 import { TileMap, tiledFromBytes } from '../core/tileMap.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
+import { tilesetNormalPageFromBlobs } from '../render/floorNormals.js';
 
 /**
  * Parse a tilemap's JSON and lay its tile layers out (TileMap.buffersFromTiled).
@@ -21,6 +25,20 @@ export function tilemapJob(msg) {
   return out;
 }
 
+/**
+ * DX-FLOORNORMALS: a tileset's normal page, its answer (a promise: its pictures decode first).
+ * @param {object} msg
+ */
+export async function runTilemapNormalsMessage(msg) {
+  try {
+    const result = await tilesetNormalPageFromBlobs(msg);
+    loadMark('tilemap normals made');
+    return { id: msg.id, ok: true, result, marks: takeLoadMarks() };
+  } catch (error) {
+    return { id: msg?.id, ok: false, error: { message: error?.message ?? String(error), stack: error?.stack ?? '' }, marks: takeLoadMarks() };
+  }
+}
+
 /** Answer one message. */
 export function runTilemapMessage(msg) {
   try {
@@ -33,5 +51,11 @@ export function runTilemapMessage(msg) {
 
 if (typeof self !== 'undefined' && typeof self.postMessage === 'function' && typeof WorkerGlobalScope !== 'undefined') {
   loadMark('tilemap worker modules');
-  self.onmessage = (e) => self.postMessage(runTilemapMessage(e.data));
+  self.onmessage = (e) => {
+    if (e.data?.job !== 'tilemapNormals') {
+      self.postMessage(runTilemapMessage(e.data));
+      return;
+    }
+    runTilemapNormalsMessage(e.data).then((answer) => self.postMessage(answer, answer.ok ? [answer.result.data.buffer] : []));
+  };
 }

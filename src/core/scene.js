@@ -2038,7 +2038,10 @@ class Scene extends SceneCore {
     if (this.config.layers) {
       const inlinePromises = [];
       for (const layerConfig of Object.values(this.config.layers)) {
-        for (const pass of lookPassesOf(layerConfig.shader)) {
+        // DX-FLOORNORMALS: a shader floor's normals (shader.normalFragment) load as its passes do.
+        const normal = layerConfig.shader?.normalFragment;
+        const fragments = normal ? [...lookPassesOf(layerConfig.shader), { fragment: normal }] : lookPassesOf(layerConfig.shader);
+        for (const pass of fragments) {
           // A string names an assets.shaders entry (loaded above); a { webgl, webgpu } map holds the paths itself.
           if (typeof pass.fragment !== 'object') continue;
           const fragRef = shaderFragmentKey(pass.fragment, backend);

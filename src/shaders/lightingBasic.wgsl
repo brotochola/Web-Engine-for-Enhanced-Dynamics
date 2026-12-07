@@ -42,6 +42,9 @@ struct LightingUniforms {
 // #if WALLS
   uWalls: vec4<f32>, // OL-4: lighting.wallDepth (px the light enters a wall from its edge; 0: its own sprite, whole), lighting.lightBehindWalls
 // #endif WALLS
+// #if FLOORNORMALS
+  uFloorRelief: vec4<f32>, // DX-FLOORNORMALS: x how much of the floor's relief shows (0..1: it fades out as a light texel covers more world)
+// #endif FLOORNORMALS
 }
 @group(2) @binding(0) var uLightData: texture_2d<f32>;
 @group(2) @binding(1) var<uniform> uniforms: LightingUniforms;
@@ -67,6 +70,10 @@ struct LightingUniforms {
 // OL-4: the walls' rows (src/render/visibility/lampWallRow.js), a row a lamp with walls in its reach.
 @group(2) @binding(9) var uWallRows: texture_2d<f32>;
 // #endif WALLS
+// #if FLOORNORMALS
+// DX-FLOORNORMALS (src/render/floorNormals.js): the floor's relief at this pass's size and place (the face map's).
+@group(2) @binding(10) var uFloorNormals: texture_2d<f32>;
+// #endif FLOORNORMALS
 
 struct VertexOut {
   @builtin(position) position: vec4<f32>,
@@ -639,6 +646,31 @@ fn faceLight(world: vec2<f32>, face: vec4<f32>, selfId: f32, selfOn: bool) -> ve
 }
 // #endif FACES
 
+// #if FLOORNORMALS
+// DX-FLOORNORMALS: the floor's normal at this texel as its tilt from flat times the relief's share, 0 where no layer drew
+// (lightingBasic.frag.glsl's floorReliefTilt says how).
+fn floorReliefTilt(at: vec2<i32>) -> vec3<f32> {
+  let m = textureLoad(uFloorNormals, at, 0);
+  if (m.a < 0.5) { return vec3<f32>(0.0); }
+  var d = m.rgb * 255.0 - 127.5;
+  d = select(d, vec3<f32>(0.0), abs(d) <= vec3<f32>(0.5));
+  let n = normalize(vec3<f32>(d.x, -d.y / uniforms.uGroundInvScaleY, d.z));
+  return uniforms.uFloorRelief.x * (n - vec3<f32>(0.0, 0.0, 1.0));
+}
+
+// A lamp's light on the floor tilted by the relief (lightingBasic.frag.glsl's floorReliefLamp).
+fn floorReliefLamp(tilt: vec3<f32>, toLamp: vec2<f32>, h: f32) -> f32 {
+  let l = vec3<f32>(toLamp, h) * inverseSqrt(max(dot(toLamp, toLamp) + h * h, 1e-6));
+  return clamp(1.0 + dot(tilt, l) / max(l.z, 0.3), 0.0, 2.0);
+}
+
+// The sun on the floor tilted by the relief, as a face takes it (lightingBasic.frag.glsl's floorReliefSun).
+fn floorReliefSun(tilt: vec3<f32>) -> f32 {
+  let lit = uniforms.uFaceLight.w;
+  return 1.0 - lit + lit * clamp(1.0 + dot(tilt, uniforms.uFaceSun.xyz) * uniforms.uFaceSun.w, 0.0, 1.6);
+}
+// #endif FLOORNORMALS
+
 // N-277 (lighting.dither): half an 8-bit step of noise on the light before its 8-bit target stores it (lightingBasic.frag.glsl
 // says how). Without DITHER, the light as it is.
 fn weedDither(c: vec3<f32>, p: vec2<f32>) -> vec3<f32> {
@@ -691,14 +723,31 @@ fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
   }
   // N-482: a decoration's pixel is lit as the floor at its foot (lightingBasic.frag.glsl says why).
   fragWorld.y += faceHeight(face) * uniforms.uFaceLight.x;
+// #if FLOORNORMALS
+  // DX-FLOORNORMALS: the floor's relief where nothing stands on it and while it shows at this zoom
+  // (lightingBasic.frag.glsl says why).
+  var reliefTilt = vec3<f32>(0.0);
+  if (face.g < 0.5 / 255.0 && uniforms.uFloorRelief.x > 0.0) { reliefTilt = floorReliefTilt(faceAt); }
+// #endif FLOORNORMALS
 // #endif FACES
   fragWorld.y *= uniforms.uGroundInvScaleY;
   var totalLight = vec3<f32>(uniforms.uBaseAmbient);
 // #if SUNMAP
+// #if !FLOORNORMALS
   totalLight += vec3<f32>(uniforms.uSunR, uniforms.uSunG, uniforms.uSunB) * uniforms.uSunIntensity * sunVisibility(vec3<f32>(fragWorld, 0.0), 0.0);
+// #endif !FLOORNORMALS
+// #if FLOORNORMALS
+  totalLight += vec3<f32>(uniforms.uSunR, uniforms.uSunG, uniforms.uSunB) * uniforms.uSunIntensity * sunVisibility(vec3<f32>(fragWorld, 0.0), 0.0)
+    * floorReliefSun(reliefTilt);
+// #endif FLOORNORMALS
 // #endif SUNMAP
 // #if !SUNMAP
+// #if !FLOORNORMALS
   totalLight += vec3<f32>(uniforms.uSunR, uniforms.uSunG, uniforms.uSunB) * uniforms.uSunIntensity;
+// #endif !FLOORNORMALS
+// #if FLOORNORMALS
+  totalLight += vec3<f32>(uniforms.uSunR, uniforms.uSunG, uniforms.uSunB) * uniforms.uSunIntensity * floorReliefSun(reliefTilt);
+// #endif FLOORNORMALS
 // #endif !SUNMAP
   totalLight += vec3<f32>(uniforms.uNightR, uniforms.uNightG, uniforms.uNightB);
 // #if WALLS
@@ -741,6 +790,9 @@ fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
 // #if WALLS
     if (attenuation > 0.0) { attenuation *= wallVisibility(fragWorld, textureLoad(uLightData, vec2<i32>(i, 3), 0).z, wallSelf); }
 // #endif WALLS
+// #if FLOORNORMALS
+    attenuation *= floorReliefLamp(reliefTilt, posInt.xy - fragWorld, col.a);
+// #endif FLOORNORMALS
     totalLight += col.rgb * attenuation * coneFactor(vec3<f32>(deltaScaled, -col.a * DISTANCE_SCALE), cone);
     } else {
     let posInt = textureLoad(uLightData, vec2<i32>(i, 0), 0);
@@ -760,6 +812,9 @@ fn mainFrag(in: VertexOut) -> @location(0) vec4<f32> {
 // #if WALLS
       if (attenuation > 0.0) { attenuation *= wallVisibility(fragWorld, textureLoad(uLightData, vec2<i32>(i, 3), 0).z, wallSelf); }
 // #endif WALLS
+// #if FLOORNORMALS
+      attenuation *= floorReliefLamp(reliefTilt, lightWorld - fragWorld, col.a);
+// #endif FLOORNORMALS
       totalLight += col.rgb * attenuation;
     }
     }

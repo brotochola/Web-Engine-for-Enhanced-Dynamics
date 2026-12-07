@@ -1156,12 +1156,31 @@ export interface SceneSpritesheetAsset extends Record<string, unknown> {
   unshaded?: boolean;
 }
 
+/** A tilemap (`assets.tilemaps`): its Tiled JSON, its tileset, and the tileset's maps for the light. */
+export interface SceneTilemapAsset {
+  json: string;
+  png: string;
+  /**
+   * DX-FLOORNORMALS: a twin of the tileset (same tiles, same places) with each pixel's normal as the floor lies: RGB, x
+   * right, y up the picture, z out of the floor (green up, as a sheet's normalMap). With lighting, the floor drawn from
+   * these tiles under the entities takes each lamp's and the sun's light with that relief. A tile's flips turn its
+   * normals with it. Wins over a heightMap.
+   */
+  normalMap?: string;
+  /**
+   * DX-FLOORNORMALS: a twin of the tileset with each pixel's height: R·256 + G in 1/64 px, or `{ png, gray }` for a
+   * greyscale picture whose white is `gray` px (as a sheet's heightMap). Its slopes inside each tile give the floor's
+   * normals; the floor itself stays at height 0.
+   */
+  heightMap?: string | { png: string; gray?: number };
+}
+
 export interface SceneAssetsManifest {
   bigAtlas?: SceneBigAtlasAsset;
   textures?: Record<string, string>;
   spritesheets?: Record<string, SceneSpritesheetAsset>;
   AdobeAnimateAnimations?: Record<string, Record<string, unknown>>;
-  tilemaps?: Record<string, { json: string; png: string }>;
+  tilemaps?: Record<string, SceneTilemapAsset>;
   /**
    * Static flowfields: name → URL of a binary flowfield (`.bin`, WeedJS's "WEFF" format, used as it
    * comes) or a JSON one. The format is read from the file's first bytes. See the guide's
@@ -3544,6 +3563,13 @@ export interface LayerSceneConfigEntry {
     uniforms?: Record<string, LayerUniformDef>;
     /** One world-sized rectangle under the fragment shader, moved by the camera. */
     worldRect?: { width: number; height: number };
+    /**
+     * DX-FLOORNORMALS: with `worldRect`, a shader floor's normals for the light: a fragment like `fragment`, over the same
+     * rectangle, uniforms and textures, that writes the floor's normal at each pixel as n · 0.5 + 0.5 (x right, y up the
+     * picture, z out of the floor) and alpha under 0.5 where it has none. With lighting, the floor takes each lamp's and the
+     * sun's light with that relief, under the entities.
+     */
+    normalFragment?: string | { webgl?: string; webgpu?: string };
     /**
      * With `worldRect`: paint the layer into a canvas-sized texture, again only when the camera, the canvas size, its
      * uniforms or its pictures change; a view that keeps changing (a moving camera, a picture updated every frame, a

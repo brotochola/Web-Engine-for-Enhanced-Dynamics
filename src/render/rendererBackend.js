@@ -622,6 +622,14 @@ export function assertLoadedShadersCompatible({ backend, layers, shaderAssets, l
         if (problem !== null) throw new Error(`WeedJS: layer "${layerName}" is pointwise and ${problem} (shader "${asset}").`);
       }
     }
+    // DX-FLOORNORMALS: a shader floor's normals, checked as its fragment.
+    if (shader.normalFragment) {
+      const asset = shaderFragmentKey(shader.normalFragment, backend);
+      const path = resolveShaderPath(asset, assets, backend);
+      const source = loaded[asset];
+      if (!source) throw errorLookMissing(layerName, asset);
+      assertLookShaderCompatible({ backend, layerName, asset, path, source });
+    }
     if (shader.compute) {
       const names = collectComputeAssetNames(shader);
       for (let i = 0; i < names.length; i++) {

@@ -49,7 +49,9 @@ export function pixiGroupsGpuLayout() {
  * The light pass (lightingBasic.wgsl). `faces`: the face map at binding 4 (DX-FACES, DX-MAPS); `sunMap`: the sun's shadow
  * map at binding 5 (DX-SHADOW3D), both read with textureLoad.
  */
-export function lightingGpuProgram(GpuProgram, source, name, faces = false, sunMap = false, lampMap = false, ids = false, walls = false) {
+export function lightingGpuProgram(
+  GpuProgram, source, name, faces = false, sunMap = false, lampMap = false, ids = false, walls = false, floorNormals = false,
+) {
   const vf = gpuStageVF();
   const f = gpuStageF();
   return GpuProgram.from({
@@ -68,6 +70,8 @@ export function lightingGpuProgram(GpuProgram, source, name, faces = false, sunM
       ...(faces && ids ? { uFaceIds: 7 } : {}),
       // OL-4: the walls' rows (lampWallRow.js); binding 8 is the light tiles' (lightTiles.js).
       ...(faces && ids && walls ? { uWallRows: 9 } : {}),
+      // DX-FLOORNORMALS: the floor's relief (floorNormals.js), with the faces.
+      ...(faces && floorNormals ? { uFloorNormals: 10 } : {}),
     }),
     gpuLayout: [
       ...pixiGroupsGpuLayout(),
@@ -92,6 +96,9 @@ export function lightingGpuProgram(GpuProgram, source, name, faces = false, sunM
           : []),
         ...(faces && ids && walls
           ? [{ binding: 9, visibility: f, texture: { sampleType: 'unfilterable-float', viewDimension: '2d', multisampled: false } }]
+          : []),
+        ...(faces && floorNormals
+          ? [{ binding: 10, visibility: f, texture: { sampleType: 'unfilterable-float', viewDimension: '2d', multisampled: false } }]
           : []),
       ],
     ],

@@ -134,6 +134,10 @@ void main() {
         return;
       }
       finalColor = vec4(0.0);
+// #if FLOORCOVER
+      // DX-FLOORNORMALS: lit as the floor, but the floor's relief does not show through it (faceMap.js FACE_COVER_CODE).
+      finalColor.g = 1.0 / 255.0;
+// #endif FLOORCOVER
       return;
     }
 // #endif GBUF
@@ -152,4 +156,8 @@ void main() {
 
   }
   finalColor = faceTexel(oct, z, false);
+// #if FLOORCOVER
+  // DX-FLOORNORMALS: no face (lit as the floor, or at its foot): the floor's relief does not show through it either.
+  if (oct == vec2(0.0)) finalColor.g = 1.0 / 255.0;
+// #endif FLOORCOVER
 }
