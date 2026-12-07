@@ -119,7 +119,9 @@ Setters write SoA and `markBodyDirty` with `LIFECYCLE|GEOMETRY|MASS` (Collider) 
 
 WASM sibling (`Box2d_3.2_C_-_liquidfun`): `create_body`, `body_add_shape_{box,circle,polygon}`, `body_set_chain`, `body_clear_shapes`. `box2d/` is a subtree of Box2D 3.2.0 (`BOX2D_UPSTREAM.txt`); the pose export is `patches/weed-state-export.patch`. Rebuild: `weedjs\build_for_weed.bat` → copies into `src/box2d/`. Correctness: `tests/node/rbColliderComposition.wasm.test.js` (WASM attach/detach); dirty-flag publish: `tests/node/box2dBodyJointSync.test.js`.
 
-**Not in v1:** kinematic type exposure (enum exists, Weed still passes static/dynamic only); Collider as Weed-grid-only without a Box2D body (would let dynamics tunnel “walls”).
+Body type: `RigidBody.static` makes a static body, `RigidBody.kinematic` (DX-KINEMATIC; `entity.isKinematic`, spawn key `isKinematic`) a kinematic one, else dynamic; the two flags exclude each other (`bodyTypeOf` in weedjsPost.js, for create and `BODY_TYPE` sync). `moveKinematicTo(x, y, rotation)` is ring op `MOVE_KINEMATIC`: physics keeps the last target of the frame, sets `v = (target − pos) / T` and `w = Δangle / T` before the frame's steps (T = their total time; a kinematic body's local centre is 0, so this is `b2Body_SetTargetTransform`) and zeroes them after; a paused frame places it. A kinematic child of a `transform.parent` tree is driven the same way to the pose its parent will have at the end of the steps (the child-links block's `driveKinematicChildren`); an ancestor's teleport places it.
+
+**Not in v1:** Collider as Weed-grid-only without a Box2D body (would let dynamics tunnel “walls”).
 
 Command ring `setVelocity` works once `hasBody` (RB-only included). Col-only static: velocity commands are no-ops in the solver.
 

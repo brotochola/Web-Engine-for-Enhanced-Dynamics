@@ -276,6 +276,8 @@
       rotation: null,
       rbActive: desc.rbActive,
       rbStatic: desc.rbStatic,
+      // DX-KINEMATIC: RigidBody.kinematic (1: a kinematic body, unless static).
+      rbKinematic: desc.rbKinematic || null,
       vx: null,
       vy: null,
       ax: desc.ax,
@@ -820,7 +822,7 @@
   /** DX-PARENT: Transform's link views from the init payload (physicsHostImpl's links), or none. */
   function bindChildLinks(desc, entityCount) {
     if (!desc || !desc.words || !desc.parent) {
-      useChildLinks(null, null, 0xffff, null, null, null, null, null, null, 0);
+      useChildLinks(null, null, 0xffff, null, null, null, null, null, null, null, 0);
       return;
     }
     useChildLinks(
@@ -830,7 +832,8 @@
       desc.localX,
       desc.localY,
       desc.localRotation,
-      desc.parentGen,
+      desc.parentLife,
+      desc.life,
       desc.list,
       desc.orphans,
       entityCount,
@@ -839,17 +842,37 @@
 
   // child-links-start (tests/node/transformParent.test.js runs this block as shipped)
   const linkFence = new Int32Array(typeof SharedArrayBuffer === 'function' ? new SharedArrayBuffer(4) : new ArrayBuffer(4));
-  // DX-PARENT: Transform.parent. Physics is the one writer of a linked child's pose: after the step and before the pose
-  // is published (doStep's writeChildPoses), every child goes where its parent is: parent.xy + rotate(parent.rotation,
-  // local.xy), turned by parent.rotation + localRotation. Every reader of a light's owner (pre-render's and Pixi's light
-  // gathering, the WASM glow rows) runs after the pose is published, so it finds the child where its parent is in the
-  // same frame. The child list is rebuilt from Transform.parent only when logic moves the link version: an entity
-  // without a parent costs nothing, and with no link at all a step reads one word. A child whose parent is not active,
-  // or whose parent's body generation moved (it despawned, maybe respawned in the same frame), is an orphan: it is no
-  // longer written and goes in the ring logic0 drains (it despawns it), so it never follows the slot's next occupant.
-  // Links are one level deep: a parent has a body and a child has none, so no child is a parent.
+  // DX-PARENT / DX-PARENTTREE: Transform.parent, entity trees of any depth, composed by physics once a frame, parents
+  // before children. Any entity can be a parent: a body (its pose is Box2D's), a body-less entity (logic poses it before
+  // physics steps), or another child. The child list is rebuilt from Transform.parent only when logic moves the link
+  // version (links change rarely): every child, ordered by depth (the children of root parents, then theirs, ...), so
+  // one walk finds each parent written before its children read it. An entity without a parent costs nothing, and with
+  // no link at all a step reads one word.
+  // - After the step and before the pose is published (doStep's writeChildPoses), each body-less child goes where its
+  //   parent is: parent.xy + rotate(parent.rotation, local.xy), turned by parent.rotation + localRotation. Every reader
+  //   of a child (pre-render's and Pixi's light gathering, the WASM glow rows, logic's next frame) runs after the pose is
+  //   published, so it finds the child where its parent is in the same frame.
+  // - DX-KINEMATIC: a child with a kinematic body is not written. Before the step (driveKinematicChildren) it gets the
+  //   velocity that takes it, by the end of the frame's steps, to where its parent will be then (a body parent's pose
+  //   moved on by its velocity), so it pushes the dynamic bodies in its way as a moving body does; a teleport of an
+  //   ancestor's body places it there instead. A child with any other body is left to Box2D (logic refuses that link,
+  //   and unlinks a child whose body stops being kinematic).
+  // - A child whose parent's life moved (the parent despawned, maybe respawned in the same frame) is an orphan: no longer
+  //   written, it goes in the ring logic0 drains (logic0 despawns it), and so do its own children in the same walk: a
+  //   despawn takes its subtree within a frame. A parent that is not active with the same life is still spawning (or its
+  //   despawn is under way, which moves its life): its children wait.
+  // - A loop (two workers each linking the other's entity at once; logic refuses a loop it can see) is left out, with a
+  //   warning: its entities stay where they are.
   const CHILD_PI = Math.PI;
   const CHILD_TWO_PI = 2 * Math.PI;
+  // An entry's kind: a body-less child (physics writes its pose), a kinematic body (driven by velocity), another body.
+  const CHILD_BODYLESS = 0;
+  const CHILD_KINEMATIC = 1;
+  const CHILD_OTHER_BODY = 2;
+  // The rebuild's depths: not known yet, on the walk up now, in a loop or under one.
+  const DEPTH_UNKNOWN = -1;
+  const DEPTH_WALKING = -2;
+  const DEPTH_LOOP = -3;
   // Transform's link words and columns (src/components/transform.js: LINK_* and the region after the columns).
   let linkWords = null;
   let linkParent = null;
@@ -857,80 +880,285 @@
   let linkLocalX = null;
   let linkLocalY = null;
   let linkLocalRot = null;
-  let linkParentGen = null;
+  let linkParentLife = null;
+  let linkLife = null;
   let linkPublished = null;
   let linkOrphans = null;
-  // Physics' compact child list, its length, and the link version it was built from (0: none was ever made).
+  // The entities the links cover; the arrays below are made at the first rebuild (none in a scene without links).
+  let linkEntityCount = 0;
+  // Physics' child list in depth order, its length, and the link version it was built from (0: none was ever made).
   let childList = new Int32Array(0);
   let childCount = 0;
   let childVersion = 0;
-  // 1 for a child queued as an orphan since the list was built: neither written nor published.
+  // Per entry: its kind, and the entry of its parent when that parent is a child too (-1: a root parent).
+  let childKind = new Uint8Array(0);
+  let childParentEntry = new Int32Array(0);
+  // Entries with a body: with none, the walk takes its copy that writes every entry.
+  let childBodied = 0;
+  // Per entity: 1 for a child queued as an orphan since the list was built: neither written nor published.
   let childQueued = new Uint8Array(0);
-  // cos and sin of each listed child's localRotation, and the value they are of (NaN: not computed yet).
+  // cos and sin of each entry's localRotation, and the value they are of (NaN: not computed yet).
   let childCos = new Float64Array(0);
   let childSin = new Float64Array(0);
   let childTurn = new Float64Array(0);
   // The published list is behind physics' own (a rebuild, a new orphan).
   let childPublishDue = false;
+  // The rebuild's scratch: per entity its depth and its entry; the children gathered; the walk up; entries per depth.
+  let childDepth = new Int32Array(0);
+  let childEntryOf = new Int32Array(0);
+  let childGathered = new Int32Array(0);
+  let childWalk = new Int32Array(0);
+  let childDepthStart = new Int32Array(8);
+  // DX-KINEMATIC: the entries driveKinematicChildren walks (each kinematic child and the listed ancestors it is posed
+  // from) in depth order, and per entry [x, y, cos, sin] where it will be after the frame's steps and whether a teleport
+  // of an ancestor's body places it this frame (made with the first kinematic child).
+  let driveList = new Int32Array(0);
+  let driveCount = 0;
+  let drivePose = new Float64Array(0);
+  let driveJump = new Uint8Array(0);
+  let childLoopWarned = false;
 
-  function useChildLinks(words, parent, none, localX, localY, localRot, parentGen, published, orphans, entityCount) {
+  function useChildLinks(words, parent, none, localX, localY, localRot, parentLife, life, published, orphans, entityCount) {
     linkWords = words;
     linkParent = parent;
     linkNone = none;
     linkLocalX = localX;
     linkLocalY = localY;
     linkLocalRot = localRot;
-    linkParentGen = parentGen;
+    linkParentLife = parentLife;
+    linkLife = life;
     linkPublished = published;
     linkOrphans = orphans;
-    const n = words !== null ? entityCount | 0 : 0;
+    linkEntityCount = words !== null ? entityCount | 0 : 0;
+    childList = new Int32Array(0);
+    childKind = new Uint8Array(0);
+    childParentEntry = new Int32Array(0);
+    childQueued = new Uint8Array(0);
+    childCos = new Float64Array(0);
+    childSin = new Float64Array(0);
+    childTurn = new Float64Array(0);
+    childDepth = new Int32Array(0);
+    childEntryOf = new Int32Array(0);
+    childGathered = new Int32Array(0);
+    childWalk = new Int32Array(0);
+    driveList = new Int32Array(0);
+    drivePose = new Float64Array(0);
+    driveJump = new Uint8Array(0);
+    childCount = 0;
+    childBodied = 0;
+    driveCount = 0;
+    childVersion = 0;
+    childPublishDue = false;
+    childLoopWarned = false;
+  }
+
+  /** The rebuild's arrays for n entities, made once (the first rebuild: a link was made). */
+  function sizeChildLinks(n) {
     childList = new Int32Array(n);
+    childKind = new Uint8Array(n);
+    childParentEntry = new Int32Array(n);
     childQueued = new Uint8Array(n);
     childCos = new Float64Array(n);
     childSin = new Float64Array(n);
     childTurn = new Float64Array(n);
-    childCount = 0;
-    childVersion = 0;
-    childPublishDue = false;
+    childDepth = new Int32Array(n);
+    childEntryOf = new Int32Array(n);
+    childGathered = new Int32Array(n);
+    childWalk = new Int32Array(n);
+    driveList = new Int32Array(n);
+    driveJump = new Uint8Array(n);
   }
 
-  /** After the step, before publishPose: every linked child where its parent is. */
-  function writeChildPoses() {
+  /**
+   * DX-KINEMATIC, before the step (T: the frame's steps, in seconds; 0 while paused): the list again if a link changed,
+   * then each kinematic child driven to where its parent will be.
+   */
+  function prepareChildLinks(T) {
     const words = linkWords;
-    if (words === null || bodyGeneration === null) return;
+    if (words === null) return;
     const version = Atomics.load(words, 0);
     if (version !== childVersion) rebuildChildList(version);
-    if (childCount > 0) walkChildren(childCount);
+    if (driveCount > 0) driveKinematicChildren(T);
+  }
+
+  /** After the step, before publishPose: every body-less child where its parent is. */
+  function writeChildPoses() {
+    const words = linkWords;
+    if (words === null) return;
+    const version = Atomics.load(words, 0);
+    if (version !== childVersion) rebuildChildList(version);
+    const n = childCount;
+    if (n > 0) {
+      if (childBodied === 0) walkChildren(n);
+      else walkMixedChildren(n);
+    }
     if (childPublishDue) publishChildList();
   }
 
-  /** The child list from Transform.parent: every slot with a parent (a spawning child too; the walk skips it). */
+  /**
+   * The child list from Transform.parent: every slot with a parent (a spawning child too; the walk skips it), parents
+   * before children, each entry's kind, its parent's entry, and the kinematic children's drive list.
+   */
   function rebuildChildList(version) {
     childVersion = version;
     const parent = linkParent;
     const none = linkNone;
-    const list = childList;
-    const turn = childTurn;
-    const n = parent.length < list.length ? parent.length : list.length;
+    const n = parent.length < linkEntityCount ? parent.length : linkEntityCount;
+    if (childList.length !== n) sizeChildLinks(n);
     childQueued.fill(0);
+    const gathered = childGathered;
+    const depth = childDepth;
     let count = 0;
     for (let c = 0; c < n; c++) {
       if (parent[c] === none) continue;
-      list[count] = c;
-      turn[count] = NaN;
-      count++;
+      depth[c] = DEPTH_UNKNOWN;
+      gathered[count++] = c;
     }
-    childCount = count;
+    let maxDepth = -1;
+    let looped = 0;
+    for (let k = 0; k < count; k++) {
+      const d = childDepthOf(gathered[k], n);
+      if (d > maxDepth) maxDepth = d;
+      else if (d === DEPTH_LOOP) looped++;
+    }
+    if (looped > 0) warnChildLoop(gathered, count);
+    // Parents before children: a counting sort by depth, stable in index order.
+    if (childDepthStart.length < maxDepth + 2) childDepthStart = new Int32Array((maxDepth + 2) * 2);
+    const start = childDepthStart;
+    start.fill(0, 0, maxDepth + 2);
+    for (let k = 0; k < count; k++) {
+      const d = depth[gathered[k]];
+      if (d >= 0) start[d + 1]++;
+    }
+    for (let d = 1; d <= maxDepth + 1; d++) start[d] += start[d - 1];
+    const list = childList;
+    const entryOf = childEntryOf;
+    for (let k = 0; k < count; k++) {
+      const c = gathered[k];
+      const d = depth[c];
+      if (d < 0) continue;
+      const e = start[d]++;
+      list[e] = c;
+      entryOf[c] = e;
+    }
+    const listed = count - looped;
+    // Each entry's parent entry and kind.
+    const up = childParentEntry;
+    const kind = childKind;
+    const turn = childTurn;
+    const rbActive = views.rbActive || null;
+    const colActive = views.colActive || null;
+    const rbStatic = views.rbStatic || null;
+    const rbKinematic = views.rbKinematic || null;
+    let bodied = 0;
+    let kinematic = 0;
+    for (let e = 0; e < listed; e++) {
+      const c = list[e];
+      const p = parent[c];
+      up[e] = p < n && parent[p] !== none ? entryOf[p] : -1;
+      turn[e] = NaN;
+      const rb = rbActive !== null && rbActive[c] !== 0;
+      if (!rb && !(colActive !== null && colActive[c] !== 0)) {
+        kind[e] = CHILD_BODYLESS;
+        continue;
+      }
+      bodied++;
+      if (rb && rbKinematic !== null && rbKinematic[c] !== 0 && rbStatic[c] === 0) {
+        kind[e] = CHILD_KINEMATIC;
+        kinematic++;
+      } else {
+        kind[e] = CHILD_OTHER_BODY;
+      }
+    }
+    childCount = listed;
+    childBodied = bodied;
+    driveCount = kinematic > 0 ? buildDriveList(listed) : 0;
     childPublishDue = true;
   }
 
+  /**
+   * Child c's depth (0 under a root parent, one that follows nobody), set for every child on its way up as well; or
+   * DEPTH_LOOP for a child in a loop or under one. A walk up to the first child whose depth is known, then back down.
+   */
+  function childDepthOf(c, n) {
+    const parent = linkParent;
+    const none = linkNone;
+    const depth = childDepth;
+    const walk = childWalk;
+    let top = 0;
+    let q = c;
+    let base = -1;
+    for (;;) {
+      const known = depth[q];
+      if (known >= 0 || known === DEPTH_LOOP) {
+        base = known;
+        break;
+      }
+      if (known === DEPTH_WALKING) {
+        base = DEPTH_LOOP;
+        break;
+      }
+      depth[q] = DEPTH_WALKING;
+      walk[top++] = q;
+      const p = parent[q];
+      // A parent out of range, or one that follows nobody, is a root: q is at depth 0.
+      if (!(p < n) || parent[p] === none) {
+        base = -1;
+        break;
+      }
+      q = p;
+    }
+    let d = base;
+    for (let k = top - 1; k >= 0; k--) {
+      if (base !== DEPTH_LOOP) d++;
+      depth[walk[k]] = d;
+    }
+    return depth[c];
+  }
+
+  /** A loop in the links: said once, with the entities in it (or under it). */
+  function warnChildLoop(gathered, count) {
+    if (childLoopWarned) return;
+    childLoopWarned = true;
+    const names = [];
+    for (let k = 0; k < count && names.length < 8; k++) {
+      if (childDepth[gathered[k]] === DEPTH_LOOP) names.push(gathered[k]);
+    }
+    console.warn(
+      `[weedjs-box2d] Transform.parent: entities ${names.join(', ')} are in a loop of parents (or under one); they no ` +
+        'longer follow anyone until a link changes.',
+    );
+  }
+
+  /** The drive list: each kinematic entry and every listed ancestor it is posed from, in depth order. Its length. */
+  function buildDriveList(listed) {
+    if (drivePose.length !== childList.length * 4) drivePose = new Float64Array(childList.length * 4);
+    const kind = childKind;
+    const up = childParentEntry;
+    const mark = driveJump;
+    mark.fill(0, 0, listed);
+    for (let e = 0; e < listed; e++) {
+      if (kind[e] !== CHILD_KINEMATIC) continue;
+      let a = e;
+      while (a >= 0 && mark[a] === 0) {
+        mark[a] = 1;
+        a = up[a];
+      }
+    }
+    const list = driveList;
+    let m = 0;
+    for (let e = 0; e < listed; e++) if (mark[e] !== 0) list[m++] = e;
+    return m;
+  }
+
+  /** The post-step walk when every entry is body-less: orphans found, each child written. */
   function walkChildren(n) {
     const list = childList;
     const parent = linkParent;
     const none = linkNone;
     const active = views.entityActive;
-    const gen = bodyGeneration;
-    const parentGen = linkParentGen;
+    const life = linkLife;
+    const parentLife = linkParentLife;
     const queued = childQueued;
     const x = views.x;
     const y = views.y;
@@ -950,12 +1178,13 @@
       const p = parent[c];
       // Unlinked since the list was built: the version moved, the next step rebuilds.
       if (p === none) continue;
-      // A plain read of the generation: a bump it misses is seen the next step. A link kept at generation 0 waits for
-      // its parent, still spawning on a logic worker (a body's generation is 1 or more once it has spawned).
-      if (active[p] !== 1 || gen[p] !== parentGen[c]) {
-        if (parentGen[c] !== 0) queueOrphan(c);
+      // Its parent's life moved (it despawned), or its parent is an orphan this walk queued: the subtree goes.
+      if (life[p] !== parentLife[c] || queued[p] !== 0) {
+        queueOrphan(c);
         continue;
       }
+      // Not active in the same life: still spawning (on a logic worker), or its despawn is under way.
+      if (active[p] !== 1) continue;
       const lr = localRot[c];
       if (lr !== turn[k]) {
         turn[k] = lr;
@@ -979,6 +1208,184 @@
     }
   }
 
+  /**
+   * walkChildren's copy for a list with bodies: the same orphan checks for every entry, and only the body-less ones
+   * written (a kinematic child is Box2D's after the step; the hot copy above has no kind test).
+   */
+  function walkMixedChildren(n) {
+    const list = childList;
+    const kind = childKind;
+    const parent = linkParent;
+    const none = linkNone;
+    const active = views.entityActive;
+    const life = linkLife;
+    const parentLife = linkParentLife;
+    const queued = childQueued;
+    const x = views.x;
+    const y = views.y;
+    const rotation = views.rotation;
+    const rotC = views.rotC;
+    const rotS = views.rotS;
+    const localX = linkLocalX;
+    const localY = linkLocalY;
+    const localRot = linkLocalRot;
+    const cosT = childCos;
+    const sinT = childSin;
+    const turn = childTurn;
+    for (let k = 0; k < n; k++) {
+      const c = list[k];
+      if (active[c] !== 1 || queued[c] !== 0) continue;
+      const p = parent[c];
+      if (p === none) continue;
+      if (life[p] !== parentLife[c] || queued[p] !== 0) {
+        queueOrphan(c);
+        continue;
+      }
+      if (active[p] !== 1 || kind[k] !== CHILD_BODYLESS) continue;
+      const lr = localRot[c];
+      if (lr !== turn[k]) {
+        turn[k] = lr;
+        cosT[k] = Math.cos(lr);
+        sinT[k] = Math.sin(lr);
+      }
+      const pc = rotC[p];
+      const ps = rotS[p];
+      const lx = localX[c];
+      const ly = localY[c];
+      x[c] = x[p] + pc * lx - ps * ly;
+      y[c] = y[p] + ps * lx + pc * ly;
+      const lc = cosT[k];
+      const ls = sinT[k];
+      rotC[c] = pc * lc - ps * ls;
+      rotS[c] = ps * lc + pc * ls;
+      let r = rotation[p] + lr;
+      if (r > CHILD_PI) r -= CHILD_TWO_PI;
+      else if (r <= -CHILD_PI) r += CHILD_TWO_PI;
+      rotation[c] = r;
+    }
+  }
+
+  /**
+   * DX-KINEMATIC, before the step: each kinematic child's velocity, the one that takes it to where its parent will be
+   * after the frame's steps (T seconds): a body parent's pose moved on by its velocity (exact for a kinematic parent;
+   * a dynamic one's forces this step are not foreseen, and the next frame starts from where the child got to), a
+   * body-less parent's pose as logic left it this frame, a child parent's where it is driven or composed to (it comes
+   * first in the list). A kinematic body's mass center is its origin, so (target - position) / T is Box2D's own
+   * b2Body_SetTargetTransform. A teleport of an ancestor's body this frame (its SET_TRANSFORM), or T of 0 (a paused
+   * frame), places the child there instead, still. A velocity that is the one Box2D holds is not sent again.
+   */
+  function driveKinematicChildren(T) {
+    const m = driveCount;
+    const list = childList;
+    const drive = driveList;
+    const kind = childKind;
+    const up = childParentEntry;
+    const parent = linkParent;
+    const none = linkNone;
+    const active = views.entityActive;
+    const life = linkLife;
+    const parentLife = linkParentLife;
+    const queued = childQueued;
+    const x = views.x;
+    const y = views.y;
+    const rotC = views.rotC;
+    const rotS = views.rotS;
+    const vx = views.vx;
+    const vy = views.vy;
+    const w = views.angularVelocity;
+    const fixed = views.fixedRotation || null;
+    const bodies = hasBody;
+    const teleported = pendingTeleportBits;
+    const localX = linkLocalX;
+    const localY = linkLocalY;
+    const localRot = linkLocalRot;
+    const cosT = childCos;
+    const sinT = childSin;
+    const turn = childTurn;
+    const pose = drivePose;
+    const jump = driveJump;
+    const still = !(T > 0);
+    const invT = still ? 0 : 1 / T;
+    for (let j = 0; j < m; j++) {
+      const e = drive[j];
+      const c = list[e];
+      const p = parent[c];
+      const at = e * 4;
+      if (p === none) {
+        jump[e] = 0;
+        continue;
+      }
+      // Where its parent will be, and whether the parent jumped there.
+      let px = 0;
+      let py = 0;
+      let pc = 1;
+      let ps = 0;
+      let jumped = still ? 1 : 0;
+      const pe = up[e];
+      if (pe >= 0 && kind[pe] !== CHILD_OTHER_BODY) {
+        const pa = pe * 4;
+        px = pose[pa];
+        py = pose[pa + 1];
+        pc = pose[pa + 2];
+        ps = pose[pa + 3];
+        if (jump[pe] !== 0) jumped = 1;
+      } else if (bodies !== null && p < bodies.length && bodies[p] !== 0) {
+        const by = still ? 0 : w[p] * T;
+        const bc = Math.cos(by);
+        const bs = Math.sin(by);
+        px = x[p] + (still ? 0 : vx[p] * T);
+        py = y[p] + (still ? 0 : vy[p] * T);
+        pc = rotC[p] * bc - rotS[p] * bs;
+        ps = rotS[p] * bc + rotC[p] * bs;
+        if (teleported !== null && teleported[p] !== 0) jumped = 1;
+      } else {
+        px = x[p];
+        py = y[p];
+        pc = rotC[p];
+        ps = rotS[p];
+      }
+      const lr = localRot[c];
+      if (lr !== turn[e]) {
+        turn[e] = lr;
+        cosT[e] = Math.cos(lr);
+        sinT[e] = Math.sin(lr);
+      }
+      const lx = localX[c];
+      const ly = localY[c];
+      const lc = cosT[e];
+      const ls = sinT[e];
+      const tx = px + pc * lx - ps * ly;
+      const ty = py + ps * lx + pc * ly;
+      const tc = pc * lc - ps * ls;
+      const ts = ps * lc + pc * ls;
+      pose[at] = tx;
+      pose[at + 1] = ty;
+      pose[at + 2] = tc;
+      pose[at + 3] = ts;
+      jump[e] = jumped;
+      if (kind[e] !== CHILD_KINEMATIC) continue;
+      // Driven only while it and its parent are alive in the lives they were linked in (the walk after the step
+      // queues an orphan), and once Box2D has its body.
+      if (active[c] !== 1 || queued[c] !== 0 || active[p] !== 1 || life[p] !== parentLife[c]) continue;
+      if (bodies === null || bodies[c] === 0) continue;
+      if (jumped !== 0) {
+        bodySetTransformFn(c, tx, ty, tc, ts);
+        bodySetLinearVelocityFn(c, 0, 0);
+        bodySetAngularVelocityFn(c, 0);
+        markTeleportMoved(c);
+        continue;
+      }
+      const nvx = (tx - x[c]) * invT;
+      const nvy = (ty - y[c]) * invT;
+      if (vx[c] !== Math.fround(nvx) || vy[c] !== Math.fround(nvy)) bodySetLinearVelocityFn(c, nvx, nvy);
+      if (fixed !== null && fixed[c] !== 0) continue;
+      const cc = rotC[c];
+      const cs = rotS[c];
+      const nw = Math.atan2(cc * ts - cs * tc, cc * tc + cs * ts) * invT;
+      if (w[c] !== Math.fround(nw)) bodySetAngularVelocityFn(c, nw);
+    }
+  }
+
   /** Child c lost its parent: into the ring for logic0 (which checks it again and despawns it). Full: next step. */
   function queueOrphan(c) {
     const words = linkWords;
@@ -992,12 +1399,16 @@
     childPublishDue = true;
   }
 
-  /** The children physics writes, for pre-render (which composes them from their parent's drawn pose), under a seqlock. */
+  /**
+   * The body-less children physics writes, in depth order, for pre-render (which composes them from their parent's
+   * drawn pose, parents first), under a seqlock. A kinematic child is drawn at its body's pose.
+   */
   function publishChildList() {
     childPublishDue = false;
     const words = linkWords;
     const out = linkPublished;
     const list = childList;
+    const kind = childKind;
     const queued = childQueued;
     const n = childCount;
     const seq = words[2];
@@ -1007,7 +1418,7 @@
     let m = 0;
     for (let k = 0; k < n; k++) {
       const c = list[k];
-      if (queued[c] === 0) out[m++] = c;
+      if (queued[c] === 0 && kind[k] === CHILD_BODYLESS) out[m++] = c;
     }
     Atomics.store(words, 3, m);
     Atomics.store(words, 2, (seq + 2) | 0);
@@ -1209,8 +1620,7 @@
     const shape = views.shapeType[i] | 0;
     // Collider-only → implicit static. Chains are static in Box2D 3.
     const chain = shape === ShapeType.Chain;
-    const isStatic = !rb || views.rbStatic[i] !== 0 || chain;
-    const type = isStatic ? Box2dBodyType.STATIC : Box2dBodyType.DYNAMIC;
+    const type = bodyTypeOf(i, rb, chain);
     const rawFriction = views.friction[i];
     const friction = rawFriction >= 0 ? rawFriction : 0;
     const restitution = views.restitution[i] || 0;
@@ -1300,6 +1710,16 @@
     return true;
   }
 
+  /**
+   * Box2D's type for entity i's body: static for a Collider alone, a chain or RigidBody.static; kinematic for
+   * RigidBody.kinematic (DX-KINEMATIC); dynamic otherwise.
+   */
+  function bodyTypeOf(i, rb, chain) {
+    if (!rb || chain || views.rbStatic[i] !== 0) return Box2dBodyType.STATIC;
+    const kinematic = views.rbKinematic;
+    return kinematic !== null && kinematic[i] !== 0 ? Box2dBodyType.KINEMATIC : Box2dBodyType.DYNAMIC;
+  }
+
   // sync-body-geometry-start
   function syncBodyGeometry(i) {
     const shapeNow = views.shapeType[i] | 0;
@@ -1356,11 +1776,7 @@
     if (flags & BODY_DIRTY.BODY_TYPE) {
       // Collider-only stays static even if rbStatic SoA is stale.
       // A chain stays static even if the flag is still dynamic.
-      const chain = (views.shapeType[i] | 0) === ShapeType.Chain;
-      bodySetTypeFn(
-        i,
-        !rb || views.rbStatic[i] || chain ? Box2dBodyType.STATIC : Box2dBodyType.DYNAMIC,
-      );
+      bodySetTypeFn(i, bodyTypeOf(i, rb, (views.shapeType[i] | 0) === ShapeType.Chain));
     }
     if (flags & BODY_DIRTY.DAMPING) {
       bodySetLinearDampingFn(i, views.linearDamping[i]);
@@ -1860,6 +2276,99 @@
     pendingTeleportList[pendingTeleportCount++] = e >>> 0;
   }
 
+  // kinematic-targets-start
+  // DX-KINEMATIC: moveKinematicTo's targets, gathered by the command drain (the last target of a frame wins) and used
+  // before the step: the entities, and per entity its mark (1 while listed) and [x, y, cos, sin]. Made at the first.
+  let kinematicTargets = new Int32Array(0);
+  let kinematicTargetCount = 0;
+  let kinematicTargetMark = new Uint8Array(0);
+  let kinematicTargetPose = new Float64Array(0);
+
+  /** A MOVE_KINEMATIC command: kept for the step, for a kinematic body Box2D holds. */
+  function noteKinematicTarget(entity, x, y, c, s) {
+    const bodies = hasBody;
+    const kinematic = views.rbKinematic;
+    if (bodies === null || !(entity < bodies.length) || bodies[entity] === 0) return;
+    if (kinematic === null || kinematic[entity] === 0 || views.rbStatic[entity] !== 0) return;
+    const n = bodies.length;
+    if (kinematicTargetMark.length !== n) {
+      kinematicTargets = new Int32Array(n);
+      kinematicTargetMark = new Uint8Array(n);
+      kinematicTargetPose = new Float64Array(n * 4);
+      kinematicTargetCount = 0;
+    }
+    if (kinematicTargetMark[entity] === 0) {
+      kinematicTargetMark[entity] = 1;
+      kinematicTargets[kinematicTargetCount++] = entity;
+    }
+    const at = entity * 4;
+    const pose = kinematicTargetPose;
+    pose[at] = x;
+    pose[at + 1] = y;
+    pose[at + 2] = c;
+    pose[at + 3] = s;
+  }
+
+  /**
+   * Before the step: each target's body gets the velocity that takes it there by the end of the frame's steps (T
+   * seconds): (target - position) / T, which is Box2D's b2Body_SetTargetTransform (a kinematic body's mass center is
+   * its origin), and the turn to the target's rotation / T. T of 0 (a paused frame): placed there, and done.
+   */
+  function driveKinematicTargets(T) {
+    const n = kinematicTargetCount;
+    if (n === 0) return;
+    const list = kinematicTargets;
+    const pose = kinematicTargetPose;
+    const bodies = hasBody;
+    const x = views.x;
+    const y = views.y;
+    const rotC = views.rotC;
+    const rotS = views.rotS;
+    const fixed = views.fixedRotation || null;
+    if (!(T > 0)) {
+      for (let k = 0; k < n; k++) {
+        const e = list[k];
+        kinematicTargetMark[e] = 0;
+        if (bodies[e] === 0) continue;
+        const at = e * 4;
+        bodySetTransformFn(e, pose[at], pose[at + 1], pose[at + 2], pose[at + 3]);
+        markTeleportMoved(e);
+      }
+      kinematicTargetCount = 0;
+      return;
+    }
+    const invT = 1 / T;
+    for (let k = 0; k < n; k++) {
+      const e = list[k];
+      if (bodies[e] === 0) continue;
+      const at = e * 4;
+      bodySetLinearVelocityFn(e, (pose[at] - x[e]) * invT, (pose[at + 1] - y[e]) * invT);
+      if (fixed !== null && fixed[e] !== 0) continue;
+      const cc = rotC[e];
+      const cs = rotS[e];
+      const tc = pose[at + 2];
+      const ts = pose[at + 3];
+      bodySetAngularVelocityFn(e, Math.atan2(cc * ts - cs * tc, cc * tc + cs * ts) * invT);
+    }
+  }
+
+  /** After the step: each target is reached; its body stops there (velocity 0), and the list is cleared. */
+  function stopKinematicTargets() {
+    const n = kinematicTargetCount;
+    if (n === 0) return;
+    const list = kinematicTargets;
+    const bodies = hasBody;
+    for (let k = 0; k < n; k++) {
+      const e = list[k];
+      kinematicTargetMark[e] = 0;
+      if (bodies[e] === 0) continue;
+      bodySetLinearVelocityFn(e, 0, 0);
+      bodySetAngularVelocityFn(e, 0);
+    }
+    kinematicTargetCount = 0;
+  }
+  // kinematic-targets-end
+
   // Hoisted once — drainCommands must not allocate a fresh handlers object every step
   const cmdHandlers = {
     applyImpulse: applyImpulseToBody,
@@ -1900,6 +2409,7 @@
       if (!hasBody[entity]) return;
       bodySetAngularVelocityFn(entity, w);
     },
+    moveKinematic: noteKinematicTarget,
     setFixedRotation(entity, flag) {
       if (!hasBody[entity]) return;
       const f = flag ? 1 : 0;
@@ -3387,10 +3897,15 @@
       serviceCastRayAll();
       serviceLiquidFunQuery();
       serviceLiquidFunExtract();
+      // DX-KINEMATIC: moveKinematicTo's targets, as velocities for this frame's steps; then the kinematic children,
+      // driven to where their parents will be (a parent moved by moveKinematicTo has its velocity by then).
+      driveKinematicTargets(dt * (hostSteps > 1 ? hostSteps : 1));
+      prepareChildLinks(dt * (hostSteps > 1 ? hostSteps : 1));
       snapshotPrevPose(entityCount);
       applyAccelerations();
       cullLiquidFunOutsideWorld();
       stepWorld(dt, solverSteps);
+      stopKinematicTargets();
       writeChildPoses();
       maybePublishPose(entityCount);
       afterStep();
@@ -3411,11 +3926,14 @@
     serviceCastRayAll();
     serviceLiquidFunQuery();
     serviceLiquidFunExtract();
+    driveKinematicTargets(dt * (hostSteps > 1 ? hostSteps : 1));
+    prepareChildLinks(dt * (hostSteps > 1 ? hostSteps : 1));
     snapshotPrevPose(entityCount);
     applyAccelerations();
     const t4 = performance.now();
     cullLiquidFunOutsideWorld();
     stepWorld(dt, solverSteps);
+    stopKinematicTargets();
     const t5 = performance.now();
     writeChildPoses();
     maybePublishPose(entityCount);
@@ -3805,7 +4323,11 @@
     serviceCastRayAll();
     serviceLiquidFunQuery();
     serviceLiquidFunExtract();
+    // DX-KINEMATIC: no time passes: a kinematic body's target places it (a teleport the moved list carries).
+    driveKinematicTargets(0);
     if (changes === 0 && pendingTeleportCount === 0) return 0;
+    // No time passes: a kinematic child is placed where its parent puts it (a teleported parent's moved it).
+    prepareChildLinks(0);
     snapshotPrevPose(entityCount);
     writeChildPoses();
     maybePublishPose(entityCount);

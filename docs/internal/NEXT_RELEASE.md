@@ -651,3 +651,26 @@ Before it:
 - **Fixed: a WGSL number's exponent read as a name** (found by DX-FLOORNORMALS). The use-before-declare check that runs
   before a WGSL look shader or compute pass is compiled read `1e-4` as the name `e`, and threw "'e' used before
   declaration" when the function declared an `e` further down. Numbers are skipped now.
+- **`transform.parent` makes trees of any depth, with body-less parents and kinematic children** (DX-PARENTTREE). A
+  parent may have no body (a pivot, a group, a crane's hub moved by logic) and any number of children, which may be
+  parents too; physics composes each tree once a frame, parents before children, and a despawn takes the whole subtree.
+  Guide: "Entities that follow others: trees" in `bible_of_weed_js.md`; demo: Parent Trees (`demos/parentTreeScene/`).
+  - `this.transform.parent = p` at run time now keeps the child where it is: its `localX`, `localY` and
+    `localRotation` are worked out from the two poses (they used to stay as they were, and the child jumped to them).
+    Set them after the link to seat it. The spawn key `parent` still places the child by its offsets.
+  - A link that would close a loop (an entity following itself, directly or through its descendants) throws an `Error`
+    naming the chain; before, only the parent's body and the child's lack of one were checked.
+  - A child may have a kinematic body (`isKinematic`): the engine drives it by velocity to where its parent puts it, so
+    it pushes what it meets. A dynamic or static child is still refused (warned once).
+  - A parent spawned in the same frame from the page (or a custom worker) can be linked to at once: the link waits for
+    its setup. It was refused as "not alive" when its setup came after the child's. For this the spawn generations
+    (2 bytes an entity) now exist in every scene, not only those with `onMessage`.
+- **Kinematic bodies** (DX-KINEMATIC, new). The spawn key `isKinematic`, `entity.isKinematic`, `rigidBody.kinematic`,
+  the column `RigidBody.kinematic` and `RigidBody.setKinematic(i, on)` make a body kinematic: moved by its velocity alone,
+  it pushes dynamic bodies and is not pushed. `entity.moveKinematicTo(x, y, rotation?)` (by index
+  `RigidBody.moveKinematicTo`) sets the velocity that reaches that pose by the end of the frame's steps and stops it
+  there: called every tick, it drives a platform, a door or a lift along a path. `isStatic` and `isKinematic` exclude
+  each other (setting one clears the other). Guide: "Kinematic bodies" in `bible_of_weed_js.md`.
+  - Saves hold the new column: one made before loads with the schema-drift warning, its bodies dynamic or static as
+    they were.
+  - The grab tool (`grabSystem`) leaves kinematic bodies alone, as it does static ones.

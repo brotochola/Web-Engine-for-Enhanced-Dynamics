@@ -99,6 +99,8 @@ function pausedSync(changes, teleportsInDrain = []) {
     function serviceCastRayAll() { calls.push('ray all'); }
     function serviceLiquidFunQuery() { calls.push('lf query'); }
     function serviceLiquidFunExtract() { calls.push('lf extract'); }
+    function driveKinematicTargets(T) { calls.push('kinematic targets ' + T); }
+    function prepareChildLinks(T) { calls.push('child links ' + T); }
     function snapshotPrevPose(n) { calls.push('prev pose ' + n); }
     function writeChildPoses() { calls.push('children'); }
     function maybePublishPose(n) { calls.push('pose ' + n); }
@@ -120,7 +122,8 @@ test('a body spawned while paused is in Box2D before the queries are answered, a
   const { calls, weedjsSyncPaused } = pausedSync({ bodies: 1, commands: 0, joints: 0 });
   assert.equal(weedjsSyncPaused(), 1);
   assert.deepEqual(calls, [
-    'bodies 16', 'commands', 'joints', ...SERVICES, 'prev pose 16', 'children', 'pose 16', 'moved 0 []',
+    'bodies 16', 'commands', 'joints', ...SERVICES, 'kinematic targets 0', 'child links 0', 'prev pose 16', 'children',
+    'pose 16', 'moved 0 []',
   ]);
 });
 
@@ -134,5 +137,5 @@ test('a teleport while paused goes out in the moved list, alone, and is spent', 
 test('a paused frame that changes nothing answers the queries and publishes nothing', () => {
   const { calls, weedjsSyncPaused } = pausedSync({ bodies: 0, commands: 0, joints: 0 });
   assert.equal(weedjsSyncPaused(), 0);
-  assert.deepEqual(calls, ['bodies 16', 'commands', 'joints', ...SERVICES]);
+  assert.deepEqual(calls, ['bodies 16', 'commands', 'joints', ...SERVICES, 'kinematic targets 0']);
 });

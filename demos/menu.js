@@ -43,6 +43,7 @@ const scenes = [
   { name: '🧱 Mamushka Dig', url: '/demos/mamushkaDigScene/mamushkaDigScene.js' },
   { name: '🔷 Mesh Gallery', url: '/demos/meshGalleryScene/meshGalleryScene.js' },
   { name: 'Oriented Boxes', url: '/demos/orientedBoxScene/orientedBoxScene.js' },
+  { name: '🏗️ Parent Trees', url: '/demos/parentTreeScene/parentTreeScene.js', export: 'ParentTreeScene' },
   { name: '✨ Particle Lab', url: '/demos/particleLabScene/particleLabScene.js' },
   { name: '🪐 Planet', url: '/demos/planetScene/planetScene.js' },
   { name: '🪐 Planet Box2D', url: '/demos/planetPhysicsScene/planetPhysicsScene.js' },

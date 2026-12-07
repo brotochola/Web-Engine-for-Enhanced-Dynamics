@@ -425,40 +425,104 @@ class CountedGuard extends Guard {
 }
 ```
 
-### An entity that follows another (`transform.parent`)
+### Entities that follow others: trees (`transform.parent`)
 
-An entity can ride on another: a car's second headlight, a police car's beacon, a lamp on a cart. Set its `transform.parent` to that entity (or its index), and its place in the parent's frame with `transform.localX`, `localY` (px) and `localRotation` (radians). After each step, physics puts it at the parent's position plus that offset, turned by the parent's rotation, with the parent's rotation plus `localRotation`; pre-render draws it where its parent is drawn, in the same frame.
+An entity can ride on another: a car's second headlight, a police car's beacon, a turret on a cart and the cannon on the turret. Set its `transform.parent` to that entity (or its index), and its place in the parent's frame with `transform.localX`, `localY` (px) and `localRotation` (radians). Each frame, parents before children, the engine puts every child at its parent's position plus that offset, turned by the parent's rotation, with the parent's rotation plus `localRotation`; pre-render draws it where its parent is drawn, in the same frame.
+
+Links make trees of any depth: a parent has any number of children, and a child may be a parent itself. Turning or moving a parent carries its whole subtree.
 
 ```javascript
-const { GameObject, RigidBody, Collider, SpriteRenderer, LightEmitter } = WEED;
+const { GameObject, RigidBody, Collider, SpriteRenderer, Keyboard } = WEED;
 
-// A headlight with no body of its own.
-class CarLight extends GameObject {
-  static components = [LightEmitter];
+// A dynamic cart: two wheels and a turret ride on it, and a cannon rides on the turret. Three levels.
+class Cart extends GameObject {
+  static components = [RigidBody, Collider, SpriteRenderer];
   onSpawned() {
-    Object.assign(this.lightEmitter, { radius: 420, color: 0xfff1c4, coneAngle: Math.PI / 3, coneSoftness: 0.3 });
+    this.setSprite('cart');
+    const turret = Turret.spawn({ parent: this, localY: -30 });
+    Cannon.spawn({ parent: turret, localX: 34 });
+    Wheel.spawn({ parent: this, localX: -48, localY: 30 });
+    Wheel.spawn({ parent: this, localX: 48, localY: 30 });
   }
 }
 
-class Car extends GameObject {
-  static components = [RigidBody, Collider, SpriteRenderer];
+class Turret extends GameObject {
+  static components = [SpriteRenderer];
   onSpawned() {
-    this.setSprite('car'); // drawn facing +x
-    // Two headlights at the front bumper, 12 px each side of the middle: they turn with the car.
-    CarLight.spawn({ parent: this, localX: 50, localY: -12 });
-    CarLight.spawn({ parent: this, localX: 50, localY: 12 });
+    this.setSprite('turret');
+  }
+  // Its own turn only: the cannon on it turns with it, and the cart carries both.
+  tick(dtRatio, deltaTime) {
+    const dir = (Keyboard.isDown('e') ? 1 : 0) - (Keyboard.isDown('q') ? 1 : 0);
+    this.transform.localRotation += dir * 2 * deltaTime * 0.001;
+  }
+}
+
+class Cannon extends GameObject {
+  static components = [SpriteRenderer];
+  onSpawned() {
+    this.setSprite('cannon');
+  }
+}
+
+class Wheel extends GameObject {
+  static components = [SpriteRenderer];
+  onSpawned() {
+    this.setSprite('wheel');
   }
 }
 ```
 
-- The spawn keys `parent`, `localX`, `localY` and `localRotation` are applied after the other keys and before `onSpawned`. A parent's `onSpawned` may spawn its children with `parent: this`: the link waits until the parent is live.
-- `this.transform.parent` reads the parent's index (`GameObject.get(index)` gives the entity), or `null`. `this.transform.parent = null` unlinks it, and it stays where it is.
-- For now the parent needs a body (`RigidBody` or `Collider`): a body-less entity moves in logic, which runs before physics on another worker. The child must have none: a class that lists `RigidBody` or `Collider` is refused, since a body's position belongs to physics (join two bodies with a joint: `Joint.addWeld`, `Joint.addRevolute`). The scene needs physics (`physics.enabled`, the default). Each refusal warns once per class and links nothing.
-- A child's pose is its parent's: a write to its `x`, `y` or `rotation`, or `setPosition`, is ignored with a warning. Move it with `localX`, `localY` and `localRotation`.
-- A child never outlives its parent by more than a frame: when the parent despawns, physics finds the child orphaned and logic0 despawns it. It never follows the next entity in its parent's slot.
-- A saved game remaps `parent` as any entity id ([SAVE_GAME.md](./SAVE_GAME.md)).
+- **A parent may have a body or none.** A body-less parent (no `RigidBody` or `Collider`: a pivot, a group, a crane's hub) moves where logic puts it, and its children follow in the same frame. An entity with no components at all makes a pure pivot: spin it and everything under it orbits.
+- **A child has no body, or a kinematic one.** A body-less child is placed. A child with a collider of its own is a kinematic body (spawn key `isKinematic: true`, or `entity.isKinematic = true`, see Kinematic bodies below): before each step the engine gives it the velocity that takes it to where its parent puts it, so it pushes the dynamic bodies it meets and nothing pushes it off. A dynamic or static child is refused (join two dynamic bodies with a joint: `Joint.addWeld`, `Joint.addRevolute`). A kinematic child collides with its own tree's dynamic bodies like with any other (a crane's magnet with the crate it lifts, a cart's bumper with the cart): filter them with a shared negative `collisionGroupIndex` (Collision Filtering, below) when they must not touch.
+- The spawn keys `parent`, `localX`, `localY` and `localRotation` are applied after the other keys and before `onSpawned`, and place the child by its offset. A parent's `onSpawned` may spawn its children with `parent: this`, and two spawns in one frame (from the page, or a custom worker) may link the second to the first: the link waits until the parent is live.
+- **Re-parenting.** `this.transform.parent = other` at run time keeps the child where it is: its offset in the new parent's frame is worked out from the two poses. Set `localX`, `localY` or `localRotation` after it to seat it somewhere else. Its own children come along. `this.transform.parent = null` unlinks it, and it stays where it is (a kinematic child also stops).
+- `this.transform.parent` reads the parent's index (`GameObject.get(index)` gives the entity), or `null`.
+- **No loops.** A link that would make an entity follow itself, directly or through its descendants, throws an `Error` naming the chain, and links nothing.
+- A child's pose is its parent's: a write to its `x`, `y` or `rotation`, `setPosition`, or `moveKinematicTo`, is ignored with a warning. Move it with `localX`, `localY` and `localRotation`.
+- **A despawn takes the subtree.** When a parent despawns, its children and theirs go within a frame: physics finds them orphaned and logic0 despawns them. A child never follows the next entity in its parent's slot.
+- The scene needs physics (`physics.enabled`, the default): physics composes the trees. Each refusal other than a loop warns once per class and links nothing.
+- A saved game keeps its trees: `parent` is remapped as any entity id, and the offsets and kinematic flags come back with them ([SAVE_GAME.md](./SAVE_GAME.md)).
 - An entity without a parent pays nothing for this, and while no link exists nothing does.
 - One light off an entity's centre needs no child: `LightEmitter.offsetX` / `offsetY` place it (Lights and shadows, below). A child is for a second light, or one that turns on its own.
+
+The demo `demos/parentTreeScene` (menu: Parent Trees) shows each of these: a cart with a turret and its cannon, a crane whose body-less hub turns a boom holding a kinematic magnet, a kinematic lift, a spinning chandelier of orbs and moons, and re-parenting by key.
+
+### Kinematic bodies (`isKinematic`, `moveKinematicTo`)
+
+A kinematic body moves by its velocity alone: gravity, forces and contacts do not move it, and it pushes every dynamic body in its way, which rides on it by friction. It is the body for moving platforms, doors, lifts, elevators and conveyor parts. Make one with the spawn key `isKinematic: true` or `entity.isKinematic = true` (it clears `isStatic`; `false` makes it dynamic again). By index: `RigidBody.setKinematic(i, on)`, or the column `RigidBody.kinematic[i]`.
+
+Move it two ways:
+
+- **By velocity.** `setVelocity(vx, vy)` and `this.angularVelocity = w` (radians a second; by index `RigidBody.setVelocity`, `RigidBody.setAngularVelocity`): it keeps that velocity until it is changed.
+- **To a pose.** `moveKinematicTo(x, y, rotation?)` gives it the velocity that reaches `(x, y)` (and `rotation`, radians; its own when omitted) at the end of the frame's physics steps, and stops it there. Called every tick with a point on a path, it follows the path, and what rides on it is carried. A paused game places it at once.
+
+```javascript
+const { GameObject, RigidBody, Collider, SpriteRenderer } = WEED;
+
+// A lift that swings across a chasm and bobs, carrying whatever stands on it.
+class Lift extends GameObject {
+  static components = [RigidBody, Collider, SpriteRenderer];
+  onSpawned() {
+    this.collider.shapeType = WEED.enums.ShapeType.Box;
+    this.collider.width = 240;
+    this.collider.height = 26;
+    this.collider.friction = 1;
+    this.setSprite('platform');
+  }
+  // accumulatedTime (ms) is the logic clock: one point of the path each tick.
+  tick(dtRatio, deltaTime, accumulatedTime) {
+    const t = accumulatedTime * 0.001;
+    this.moveKinematicTo(1800 + 170 * Math.sin(t * 0.45), 1290 + 30 * Math.sin(t * 0.9));
+  }
+}
+
+// In the scene's create():  Lift.spawn({ x: 1800, y: 1290, isKinematic: true });
+```
+
+- `moveKinematicTo` belongs in a tick (logic runs in step with physics); the page's `update()` runs at its own pace, so a target set there arrives in jumps.
+- It moves a kinematic body that follows no parent: a kinematic child's pose comes from its parent, and a dynamic or static body is not moved (each warns once per class). Teleport any body with `setPosition`.
+- A kinematic body does not collide with static bodies or other kinematic ones: it goes through walls, so its path is the game's to keep clear.
 
 ### Attached decorations (`addDecoration`)
 

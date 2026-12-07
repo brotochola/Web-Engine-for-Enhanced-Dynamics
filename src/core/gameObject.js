@@ -22,6 +22,8 @@ import {
   accelerateTowardsAt,
   fixedRotationAt,
   bodyStaticAt,
+  bodyKinematicAt,
+  moveKinematicAt,
   awakeAt,
 } from '../components/rigidBody.js';
 import { poseMovedAt, positionAt, rotationAt, rotationCSAt } from '../components/transform.js';
@@ -112,8 +114,6 @@ import {
   endSpawnDirtyWindow,
   releaseSpawnMarks,
   publishSpawnLifecycle,
-  bodyGenerationOf,
-  setBodyRemadeHook,
 } from '../box2d/box2dBodySync.js';
 import {
   FORCE_PROCESS_ON_LOGIC_WORKER_NONE,
@@ -279,6 +279,9 @@ function applySpawnKeysAt(i, has, spawnConfig) {
       case 'isStatic':
         RigidBody.setStatic(i, spawnConfig.isStatic);
         break;
+      case 'isKinematic':
+        RigidBody.setKinematic(i, spawnConfig.isKinematic);
+        break;
       case 'alpha':
         SpriteRenderer.setAlpha(i, spawnConfig.alpha);
         break;
@@ -379,16 +382,18 @@ function applySpawnLayers(i, has, spawnConfig) {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// DX-PARENT: Transform.parent. What may link, the warnings (they name the class), and the links made while their
-// parent is still spawning. The mechanics (columns, words, the first pose) are Transform's; physics writes a child's
-// pose after each step and finds the orphans, which logic0 despawns (childOrphaned, logicWorker).
+// DX-PARENT / DX-PARENTTREE: Transform.parent, entity trees of any depth. What may link, the warnings (they name the
+// class), the loop check. The mechanics (columns, words, lives) are Transform's; physics composes the tree after each
+// step (a kinematic child is driven by velocity before it) and finds the orphans, which logic0 despawns
+// (childOrphaned, logicWorker).
 // ═══════════════════════════════════════════════════════════════════════════
 
 // Entities in their spawn's config and onSpawned on this worker: spawningHere.js (Transform's setters read it too).
-/** Links held until their parent, spawning on this worker, activates (its generation moves then): child, parent. */
-let pendingLinkChild = new Int32Array(8);
-let pendingLinkParent = new Int32Array(8);
-let pendingLinkCount = 0;
+
+/** How a link places its child: where its local offset puts it (the spawn keys, a restored save)... */
+const LINK_KEEP_LOCAL = 0;
+/** ... or where it is, its local offset taken from the two poses (`transform.parent = p` at run time). */
+const LINK_KEEP_WORLD = 1;
 
 /** The class name of entity i, for a warning. */
 function entityName(i) {
@@ -452,72 +457,72 @@ function flagsAt(i) {
   return C !== undefined ? typePlanOf(C).has : NO_FLAGS;
 }
 
-/** Whether entity i has a body now (RigidBody or Collider on: dynamic, static or chain). */
-function slotHasBody(i) {
-  return !!((RigidBody.active && RigidBody.active[i]) || (Collider.active && Collider.active[i]));
+/**
+ * DX-KINEMATIC: whether entity i's body (if it has one now) may follow a parent: none at all, or a kinematic one (the
+ * engine drives it by velocity). A dynamic or static body moves on its own (a Collider alone is a static body).
+ */
+function childBodyFollows(i) {
+  const rb = RigidBody.active !== null && RigidBody.active !== undefined && RigidBody.active[i] !== 0;
+  const col = Collider.active !== null && Collider.active !== undefined && Collider.active[i] !== 0;
+  if (!rb) return !col;
+  return RigidBody.kinematic[i] === 1 && RigidBody.static[i] === 0;
+}
+
+/** The warning for a child whose body cannot follow (said once per class). */
+function warnChildBody(i) {
+  const name = entityName(i);
+  warnOnce(
+    name,
+    'parent-child-body',
+    `${name}: a child follows its parent only without a body or with a kinematic one (isKinematic: true, which the ` +
+      'engine moves by velocity so it pushes what it meets); a dynamic or static body moves on its own: join it with a ' +
+      'joint (Joint.addWeld, Joint.addRevolute) instead. Not linked.',
+  );
 }
 
 /**
- * Whether child i may have a body, now or later: one is on, or its class lists RigidBody or Collider (a body turned on
- * later needs one of them, so refusing the class covers it).
+ * Whether p is c or follows c, at any depth up (linking c to p would close a loop). The walk is bounded by the column's
+ * length, so a loop made meanwhile by another worker ends it too.
  */
-function childMayHaveBody(i) {
-  if (slotHasBody(i)) return true;
-  // E-533: from its type's components, not an instance made to read them.
-  return (typeBitsOf(Transform.entityType[i]) & (HAS_BODY | HAS_COLLIDER)) !== 0;
-}
-
-function rememberPendingLink(c, p) {
-  if (pendingLinkCount === pendingLinkChild.length) {
-    const child = new Int32Array(pendingLinkCount * 2);
-    const parent = new Int32Array(pendingLinkCount * 2);
-    child.set(pendingLinkChild);
-    parent.set(pendingLinkParent);
-    pendingLinkChild = child;
-    pendingLinkParent = parent;
+function followsOrIs(p, c) {
+  const parent = Transform.parent;
+  let q = p;
+  for (let guard = parent.length; guard >= 0 && q < entityIdNone; guard--) {
+    if (q === c) return true;
+    q = parent[q];
   }
-  pendingLinkChild[pendingLinkCount] = c;
-  pendingLinkParent[pendingLinkCount] = p;
-  pendingLinkCount++;
+  return false;
 }
 
-/**
- * Parent p activated (its generation moved there): the links made to it while it spawned take that generation and go
- * to physics. `settle` false: its spawn ended without it (aborted, or threw), and physics finds those children orphans.
- */
-function endPendingLinks(p, settle) {
-  let changed = false;
-  let k = 0;
-  while (k < pendingLinkCount) {
-    if (pendingLinkParent[k] !== p) {
-      k++;
-      continue;
-    }
-    const c = pendingLinkChild[k];
-    // Still this parent's child: not unlinked or linked elsewhere since (that moved the version already).
-    if (Transform.parent[c] === p) {
-      if (settle) Transform.settleLink(c, bodyGenerationOf(p));
-      else {
-        // No life of its parent has this generation: an orphan, which physics queues and logic0 despawns.
-        Transform.parentGen[c] = -1;
-        changed = true;
-      }
-    }
-    const last = --pendingLinkCount;
-    pendingLinkChild[k] = pendingLinkChild[last];
-    pendingLinkParent[k] = pendingLinkParent[last];
+/** The error for a link that would close a loop: the chain from p up to c, by class and index. */
+function loopError(c, p) {
+  const childName = entityName(c);
+  const parentName = entityName(p);
+  if (p === c) return new Error(`WeedJS: ${childName} (entity ${c}): an entity cannot be its own parent. Not linked.`);
+  const chain = [];
+  const parent = Transform.parent;
+  let q = p;
+  for (let guard = 0; guard < 16 && q < entityIdNone && q !== c; guard++) {
+    chain.push(`${entityName(q)} ${q}`);
+    q = parent[q];
   }
-  if (changed) Transform.bumpLinks();
+  chain.push(`${childName} ${c}`);
+  return new Error(
+    `WeedJS: ${childName} (entity ${c}) cannot follow ${parentName} (entity ${p}): ${parentName} already follows ` +
+      `${childName} (${chain.join(' → ')}), and a tree has no loops. Not linked.`,
+  );
 }
 
 /**
- * What `transform.parent = value` and the spawn key `parent` run for child i: value is an entity, its index, or null
- * (unlink: it stays where it is). v1: the parent has a body (a body-less one moves in logic, which runs before physics
- * on another worker); the child has none (its position would be physics' twice).
+ * What `transform.parent = value` (LINK_KEEP_WORLD), the spawn key `parent` and a restored save (LINK_KEEP_LOCAL) run
+ * for child i: value is an entity, its index, or null (unlink: it stays where it is). Any live entity may be a parent
+ * (with a body or without one), or one whose onSpawned is spawning this child. The child has no body or a kinematic
+ * one; a child still in its spawn is checked when it activates (its onSpawned may make its body kinematic). A link that
+ * would close a loop throws.
  */
-function linkParent(i, value) {
+function linkParent(i, value, mode) {
   if (value === null || value === undefined) {
-    Transform.clearLink(i);
+    unlinkChild(i);
     return;
   }
   const p = typeof value === 'number' ? value : typeof value === 'object' ? value.index : NaN;
@@ -531,32 +536,44 @@ function linkParent(i, value) {
     warnOnce(name, 'parent-physics', `${name}: transform.parent needs physics, and this scene has it off (physics.enabled false): not linked.`);
     return;
   }
-  if (childMayHaveBody(i)) {
-    warnOnce(name, 'parent-child-body', `${name}: a body's position belongs to physics; attach it with a joint (Joint.addWeld, Joint.addRevolute), not with transform.parent: not linked.`);
+  if (followsOrIs(p, i)) throw loopError(i, p);
+  if (Transform.active[i] === 1 && !childBodyFollows(i)) {
+    warnChildBody(i);
     return;
   }
-  if (p === i) {
-    warnOnce(name, 'parent-self', `${name}: an entity cannot be its own parent: not linked.`);
-    return;
-  }
-  if (!slotHasBody(p)) {
-    const parentName = entityName(p);
-    warnOnce(name, 'parent-no-body', `${name}: its parent, a ${parentName}, has no body (RigidBody or Collider); transform.parent follows a body for now: not linked.`);
-    return;
-  }
+  // Its life before its state: a despawn on another worker that this check does not see yet moves the life past it.
+  // A parent not set up yet is one too: spawning on this worker, or taken from its pool on another thread whose setup
+  // has not run (two spawns from the page in one frame travel by different roads). The link waits for it; a spawn
+  // undone ends that life, which orphans the child. Reserved before active: a setup between the two reads is seen.
+  const life = Transform.life[p];
+  const reserved = Messages.isReserved(p);
   const state = Transform.active[p];
-  if (state === 1) {
-    Transform.writeLink(i, p, bodyGenerationOf(p), true);
+  if (state !== 1 && !(state === 0 && (reserved || isSpawningHere(p)))) {
+    const parentName = entityName(p);
+    warnOnce(name, 'parent-dead', `${name}: its parent, a ${parentName} (entity ${p}), is not alive: not linked.`);
     return;
   }
-  if (state === 0 && isSpawningHere(p)) {
-    // Its onSpawned spawns its children (LuzAuto.spawn({ parent: this })): the link waits for its activation.
-    Transform.writeLink(i, p, 0, false);
-    rememberPendingLink(i, p);
-    return;
+  if (mode === LINK_KEEP_WORLD) Transform.localFromWorld(i, p);
+  Transform.writeLink(i, p, life);
+  // Placed now, so it is right before physics' next step (a body made from these columns starts there too).
+  if (mode === LINK_KEEP_LOCAL) Transform.composeChildPose(i);
+}
+
+/** `transform.parent = p` at run time: linked where it is. */
+function linkParentKeepingPose(i, value) {
+  linkParent(i, value, LINK_KEEP_WORLD);
+}
+
+/**
+ * Child i lets its parent go and stays where it is. A kinematic child stops there too: the velocity the engine drove
+ * it with is the game's to set again.
+ */
+function unlinkChild(i) {
+  if (!Transform.clearLink(i)) return;
+  if (Transform.active[i] === 1 && RigidBody.active && RigidBody.active[i] && RigidBody.kinematic[i] === 1) {
+    RigidBody.setVelocity(i, 0, 0);
+    RigidBody.setAngularVelocity(i, 0);
   }
-  const parentName = entityName(p);
-  warnOnce(name, 'parent-dead', `${name}: its parent, a ${parentName} (entity ${p}), is not alive: not linked.`);
 }
 
 /** The spawn keys parent, localX, localY and localRotation, after the others (before onSpawned). */
@@ -565,7 +582,31 @@ function applySpawnLink(i, spawnConfig) {
   if (spawnConfig.localY !== undefined) Transform.localY[i] = +spawnConfig.localY || 0;
   if (spawnConfig.localRotation !== undefined) Transform.localRotation[i] = +spawnConfig.localRotation || 0;
   const parent = spawnConfig.parent;
-  if (parent !== undefined && parent !== null) linkParent(i, parent);
+  if (parent !== undefined && parent !== null) linkParent(i, parent, LINK_KEEP_LOCAL);
+}
+
+/**
+ * Child i, linked in its spawn (its config or its onSpawned), activates now: its body as onSpawned left it must be
+ * none or a kinematic one, else the link goes (said once per class). One shared word read with no link anywhere.
+ */
+function checkSpawnedChild(i) {
+  if (!anyChildLinked() || !hasParent(i) || childBodyFollows(i)) return;
+  warnChildBody(i);
+  Transform.clearLink(i);
+}
+
+/**
+ * DX-KINEMATIC: child i's body changed (its type, or RigidBody or Collider turned on or off): one that can no longer
+ * follow lets its parent go (said once per class); one that can is listed again by physics with its new kind.
+ */
+function childBodyChanged(i) {
+  if (!hasParent(i)) return;
+  if (childBodyFollows(i)) {
+    Transform.bumpLinks();
+    return;
+  }
+  warnChildBody(i);
+  Transform.clearLink(i);
 }
 
 /** A pose write to child i from logic: its pose is physics' (from its parent); said once per class, not written. */
@@ -579,42 +620,22 @@ function ignoreChildPoseWrite(i) {
 }
 
 /**
- * remakeBody gave live entity p a new generation (its sensor flag or hit events changed): it is still its children's
- * parent. Rare, so a scan of the parent column, and only while some link exists.
- */
-function relinkChildrenOf(p) {
-  if (Atomics.load(Transform.links, LINK_COUNT) === 0) return;
-  const parent = Transform.parent;
-  const gen = bodyGenerationOf(p);
-  let found = false;
-  for (let c = 0; c < parent.length; c++) {
-    if (parent[c] !== p) continue;
-    Transform.parentGen[c] = gen;
-    found = true;
-  }
-  if (found) Transform.bumpLinks();
-}
-
-/**
- * DX-PARENT (logic0): whether child c, which physics queued as an orphan, still is one: alive, linked, and its parent
- * not alive or not the life it was linked to (its body generation moved). False after a relink, a despawn, or a
- * parent whose generation remakeBody moved.
+ * DX-PARENT (logic0): whether child c, which physics queued as an orphan, still is one: alive, linked, and its parent's
+ * life moved since the link (it despawned; physics also queues the children of an orphan it queued, whose despawn by
+ * logic0, before theirs in the ring, moves its life). False after a relink or a despawn.
  * @param {number} c
  */
 export function childOrphaned(c) {
   if (Transform.active[c] !== 1) return false;
   const p = Transform.parent[c];
   if (!(p < entityIdNone)) return false;
-  const gen = Transform.parentGen[c];
-  // Generation 0: the link waits for its parent, still spawning (on another logic worker).
-  if (gen === 0) return false;
-  return Transform.active[p] !== 1 || bodyGenerationOf(p) !== gen;
+  return Transform.life[p] !== Transform.parentLife[c];
 }
 
 /**
  * DX-PARENT: a restored entity's link. The save wrote its parent column raw, then its id was remapped to this load's;
- * linked here as a game links (the parent's generation is this life's). `hadParent`: the save had one, and it was not
- * restored (not serializable, or no room): the child stays where it is, with a warning.
+ * linked here as a game links, with its saved local offset (its parent's life is this load's). `hadParent`: the save
+ * had one, and it was not restored (not serializable, or no room): the child stays where it is, with a warning.
  * @param {number} i
  * @param {boolean} hadParent
  */
@@ -623,7 +644,7 @@ export function relinkRestoredChild(i, hadParent) {
   // Raw, as the save wrote it: that write was never counted as a link.
   Transform.parent[i] = entityIdNone;
   if (p < entityIdNone) {
-    linkParent(i, p);
+    linkParent(i, p, LINK_KEEP_LOCAL);
     return;
   }
   if (hadParent) {
@@ -1772,6 +1793,19 @@ export class GameObject {
   }
 
   /**
+   * DX-KINEMATIC: a kinematic body moves by its velocity alone (setVelocity, angularVelocity, moveKinematicTo): forces,
+   * gravity and contacts do not move it, and it pushes the dynamic bodies it meets (a moving platform, a door, a lift).
+   * On clears isStatic; off makes the body dynamic. Spawn key `isKinematic`.
+   */
+  get isKinematic() {
+    if (!this._hasComponents.RigidBody) return false;
+    return RigidBody.kinematic[this.index] !== 0 && RigidBody.static[this.index] === 0;
+  }
+  set isKinematic(value) {
+    bodyKinematicAt(this.index, this._componentBits, value);
+  }
+
+  /**
    * Speed (px/s): sqrt(vx² + vy²), which Box2D writes with the velocities after each step (0 once the body sleeps)
    * when a registered type sets `static deriveSpeed = true`; 0 in a scene where none does, or without physics.
    */
@@ -2250,6 +2284,25 @@ export class GameObject {
     a[0] = x;
     a[1] = y;
     positionAt(this.index, this._componentBits);
+    return this;
+  }
+
+  /**
+   * DX-KINEMATIC: a kinematic body goes to (x, y), turned to `rotation` (radians; its own rotation when omitted), over
+   * the next physics step, by velocity: it pushes what is in its way as a moving body does, and stops there. Call it
+   * each tick to move along a path (a door that slides, a platform, a lift). Only for a kinematic body that follows no
+   * parent; otherwise a warning, once per class.
+   * @param {number} x - px
+   * @param {number} y - px
+   * @param {number} [rotation] - radians
+   * @returns {this} For chaining
+   */
+  moveKinematicTo(x, y, rotation) {
+    const a = SETTER_ARGS64;
+    a[0] = x;
+    a[1] = y;
+    a[2] = rotation === undefined ? NaN : rotation;
+    moveKinematicAt(this.index, this._componentBits);
     return this;
   }
 
@@ -2755,8 +2808,9 @@ export class GameObject {
    * @param {number} i
    */
   static _releaseSlotResources(i) {
-    // DX-PARENT: a child lets its parent go (one read for any other entity). A parent's own children are physics' to
-    // find orphaned, by its generation, which the despawn moves.
+    // DX-PARENT: its life ends (with any link alive), so its own children are orphans that physics finds; as a child it
+    // lets its parent go (one read for any other entity).
+    Transform.endLife(i);
     if (hasParent(i)) Transform.clearLink(i);
     if (Collider.layerMask) {
       const old = Collider.layerMask[i] | 0;
@@ -3431,6 +3485,7 @@ export class GameObject {
     if (has.RigidBody) {
       RigidBody.active[i] = 1;
       RigidBody.static[i] = 0;
+      RigidBody.kinematic[i] = 0;
       RigidBody.ax[i] = 0;
       RigidBody.ay[i] = 0;
       // vx, vy, angularVelocity, sleeping and speed are views of Box2D's heap (bindBox2dHotFields): without physics
@@ -3774,8 +3829,8 @@ export class GameObject {
         abortedHere = innermostSpawnAborted();
         leaveSpawnHere();
       }
-      // A throw out of the spawn (outside a worker): the links waiting for it end, their children orphans.
-      if (!spawnSetUp && pendingLinkCount !== 0) endPendingLinks(i, false);
+      // A throw out of the spawn (outside a worker): its life ends, and the children its onSpawned linked are orphans.
+      if (!spawnSetUp) Transform.endLife(i);
     }
 
     // Initialize tick decimation countdown (if staggeredUpdates enabled)
@@ -3794,8 +3849,8 @@ export class GameObject {
       // E-487: the marks its window kept go out now, as its window's end sent them.
       releaseSpawnMarks(i);
       if (instance !== null) instance._spawnAborted = false;
-      // DX-PARENT: children it spawned are orphans (physics finds them and logic0 despawns them).
-      if (pendingLinkCount !== 0) endPendingLinks(i, false);
+      // DX-PARENT: its life ends here (_releaseSlotResources): children it spawned are orphans, which physics finds
+      // and logic0 despawns.
       GameObject._releaseSlotResources(i);
       Transform.active[i] = 0;
       // N-507: the life ends here: messages sent to it while it was being set up are dropped.
@@ -3825,8 +3880,8 @@ export class GameObject {
     // N-507: reserved becomes live, after active: a sender that sees the live generation finds the entity active, and
     // messages stamped while it was reserved go down the receiver's road that waits for active (logicWorker.js).
     Messages.activateGeneration(i);
-    // DX-PARENT: the children its onSpawned linked take the generation it lives with, and go to physics.
-    if (pendingLinkCount !== 0) endPendingLinks(i, true);
+    // DX-PARENTTREE: a child linked in its spawn keeps its link only with no body or a kinematic one.
+    checkSpawnedChild(i);
     // A ShadowCaster's volume given in onSpawned draws with the entity's MeshRenderer row, its own or the volume's.
     if (has.MeshRenderer || (has.ShadowCaster && holdsVolume(i))) MeshRenderer.active[i] = 1;
     // E-487: with the marks its window kept, in one publish (a body-less one's marks go out as its window sent them).
@@ -4103,8 +4158,7 @@ setDevLookups(
   classAt,
 );
 
-// DX-PARENT: what transform.parent and a pose write to a child run, and the children of a parent whose body
-// remakeBody made again (its generation moved without a despawn).
-Transform._linkPolicy = linkParent;
+// DX-PARENT: what transform.parent, a pose write to a child and a change of a child's body run.
+Transform._linkPolicy = linkParentKeepingPose;
 Transform._poseWriteIgnored = ignoreChildPoseWrite;
-setBodyRemadeHook(relinkChildrenOf);
+Transform._childBodyChanged = childBodyChanged;

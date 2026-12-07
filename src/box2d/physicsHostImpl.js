@@ -183,14 +183,17 @@
   function bindTransformLinks(buffer, count, byte, schema) {
     var n = count | 0;
     var at = (byte | 0) + ((plainSchemaBytes(n, schema) + 7) & ~7);
-    var parentGen = at + LINK_WORDS * 4;
-    var list = parentGen + n * 4;
+    var parentLife = at + LINK_WORDS * 4;
+    var list = parentLife + n * 4;
     var orphans = list + n * 4;
+    // DX-PARENTTREE: each entity's life, appended after the orphan ring.
+    var life = orphans + LINK_ORPHAN_CAP * 4;
     return {
       words: new Int32Array(buffer, at, LINK_WORDS),
-      parentGen: new Int32Array(buffer, parentGen, n),
+      parentLife: new Int32Array(buffer, parentLife, n),
       list: new Int32Array(buffer, list, n),
       orphans: new Int32Array(buffer, orphans, LINK_ORPHAN_CAP),
+      life: new Int32Array(buffer, life, n),
     };
   }
   // transform-links-end
@@ -213,6 +216,8 @@
     fixedRotation: Uint8Array,
     // E-353: no speed column: RigidBody.speed is Box2D's state channel (STATE_CHANNELS.SPEED).
     sleepThreshold: Float32Array,
+    // DX-KINEMATIC, appended.
+    kinematic: Uint8Array,
   };
 
   var COLLIDER_SCHEMA = {
@@ -888,7 +893,8 @@
           localX: T.localX,
           localY: T.localY,
           localRotation: T.localRotation,
-          parentGen: state.transformLinks.parentGen,
+          parentLife: state.transformLinks.parentLife,
+          life: state.transformLinks.life,
           list: state.transformLinks.list,
           orphans: state.transformLinks.orphans,
         }
@@ -897,6 +903,7 @@
         entityActive: T.active,
         rbActive: R.active,
         rbStatic: R.static,
+        rbKinematic: R.kinematic,
         ax: R.ax,
         ay: R.ay,
         px: R.px,

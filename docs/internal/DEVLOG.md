@@ -6,6 +6,41 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 7 December 2026 (evening) — A Crane, a Lift and a Chandelier
+
+**`transform.parent` now builds trees: any depth, parents with a body or none, and children that may have a collider of
+their own (DX-PARENTTREE).** The first version followed one level: a body's headlight, a car's beacon. The parent had to
+be a body and the child could not be one. Now a cart carries a turret that carries a cannon; a crane's hub with no body at
+all turns a boom that holds a magnet; a pivot with no components spins orbs that spin their moons. Physics composes every
+tree once a frame, parents before children (one sort by depth when a link changes, then a straight walk), and a despawn
+takes the whole subtree in one walk. A link that would close a loop throws, naming the chain.
+
+The children with a collider are the interesting part. A child that physics just placed would tunnel through whatever it
+met, so a child with a body has to be **kinematic (DX-KINEMATIC, the other half of this)**: before each step the engine
+gives it the velocity that takes it to where its parent will be after the step, so the crane's magnet sweeps through the
+crates and knocks them over, and nothing pushes it off its boom. Box2D needed nothing new: its wrapper already made
+kinematic bodies, and since a kinematic body's centre of mass is its origin, the JS velocity is exactly what
+`b2Body_SetTargetTransform` would set. The same glue gives games `moveKinematicTo(x, y, rotation)`: called every tick, a
+lift follows its path and carries what stands on it, by friction alone.
+
+Two things changed for games that used the first version: `transform.parent = p` at run time keeps the child where it is
+(its offsets are worked out from the two poses) instead of snapping it to its old offsets, and lifetime moved from the
+parent's body generation to a life counter every despawn moves. The second closed a race: a despawn on one worker and a
+link on another could each miss the other.
+
+**The demo, Parent Trees, found a bug before anyone else could.** Rebuilding the chandelier from the scene's `update()`
+spawns the pivot and then its orbs in one frame, from the page; the pivot travels by the spawn ring and the orbs, whose
+config names a parent, by message, so an orb could be set up first and was refused: its parent "was not alive". It was
+alive, only not set up yet. The fix uses what the messages already knew: a slot's generation says when it is taken from
+its pool but not set up (reserved), and a link to such a parent now waits for it. Those generations, 2 bytes an entity,
+now exist in every scene.
+
+What it costs: physics composes 36 000 children in trees three deep (3000 parents, each with four chains of three) in about
+1.1 ms more than the same parents alone (0.90 to 2.04 ms, about 32 ns a child), and pre-render 2.8 ms more, most of it
+drawing 26 600 more sprites. Where the first version ran, one level, nothing changed: physics and pre-render read the
+same as before the branch at 12 000 and at 40 000 children, and Predator was neutral (4 pairs each, the GTX 1650, both
+sides from worktrees).
+
 ## Monday 7 December 2026 (evening) — Every Floor In Relief
 
 **The floor's relief now comes with the two kinds of floor that are only a picture: one that repeats, and one big one

@@ -980,8 +980,11 @@ export class AbstractWorker {
     if (data.buffers?.poolExhaustionData) {
       bindPoolExhaustion(data.buffers.poolExhaustionData);
     }
+    // The generations come in every scene (a link waits on a reserved parent); the inboxes only with onMessage.
     Messages.bind(
-      data.buffers?.messageInboxes ? { inboxes: data.buffers.messageInboxes, spawnGen: data.buffers.messageSpawnGen } : null,
+      data.buffers?.messageSpawnGen
+        ? { inboxes: data.buffers.messageInboxes || [], spawnGen: data.buffers.messageSpawnGen }
+        : null,
       data.messageListeners === true
     );
     if (data.buffers?.frameClock && Number.isInteger(data.frameClockSlot)) {

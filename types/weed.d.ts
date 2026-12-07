@@ -132,8 +132,10 @@ export type SpawnConfig = Record<string, any> & {
   /** Worker index that must run this entity’s logic. Omit or −1 to keep stride. */
   forceProcessOnLogicWorker?: number;
   /**
-   * DX-PARENT: the entity this one follows (an entity or its index), as `transform.parent`; applied after the other keys
-   * and before onSpawned. A parent's onSpawned may spawn its children with `parent: this`.
+   * DX-PARENT: the entity this one follows (an entity or its index), placed by `localX`, `localY` and
+   * `localRotation` in the parent's frame (unlike `transform.parent = p` at run time, which keeps it where it is);
+   * applied after the other keys and before onSpawned. A parent's onSpawned may spawn its children with `parent: this`,
+   * and a parent spawned earlier in the same frame (from the page, a custom worker) may be named: the link waits for it.
    */
   parent?: GameObject | number | null;
   /** Its offset in the parent's frame, px (`transform.localX`). */
@@ -1859,6 +1861,13 @@ export declare class GameObject {
   set vy(value: number);
   get isStatic(): boolean;
   set isStatic(value: boolean);
+  /**
+   * DX-KINEMATIC: a kinematic body moves by its velocity alone (setVelocity, angularVelocity, moveKinematicTo): forces,
+   * gravity and contacts do not move it, and it pushes the dynamic bodies it meets (a moving platform, a door, a lift).
+   * On clears isStatic; off makes the body dynamic. Spawn key `isKinematic`.
+   */
+  get isKinematic(): boolean;
+  set isKinematic(value: boolean);
   get speed(): number;
   get alpha(): number;
   set alpha(value: number);
@@ -2005,6 +2014,12 @@ export declare class GameObject {
   /** Unit vector to the entity's right. */
   get rightX(): number;
   get rightY(): number;
+  /**
+   * DX-KINEMATIC: a kinematic body goes to (x, y), turned to `rotation` (radians; its own when omitted), over the next
+   * physics step, by velocity (it pushes what is in its way), and stops there. Call it each tick to follow a path. Only
+   * for a kinematic body that follows no parent.
+   */
+  moveKinematicTo(x: number, y: number, rotation?: number): this;
   /** Absolute velocity (px/s). */
   setVelocity(vx: number, vy: number): this;
   /** Add to velocity once (px/s), ignoring mass: a jump, a dash. */
@@ -4195,13 +4210,15 @@ export declare class Transform extends Component {
   static rotC: Float32Array;
   static rotS: Float32Array;
   /**
-   * DX-PARENT: the entity this one follows, as its index (`GameObject.get(index)` gives the entity), or null. Set an
-   * entity or its index to link it (physics then puts it at the parent's position plus its local offset, turned by the
-   * parent's rotation, after each step); null unlinks it, and it stays where it is. v1: the parent must have a body
-   * (RigidBody or Collider) and be alive, the child must have none (its class may not list RigidBody or Collider: attach
-   * a body with a joint), and the scene needs physics; otherwise it warns once and does not link. A child's own pose
-   * writes (x, y, rotation, setPosition) are ignored with a warning, and a child is despawned within a frame of its
-   * parent's despawn.
+   * DX-PARENT / DX-PARENTTREE: the entity this one follows, as its index (`GameObject.get(index)` gives the entity), or
+   * null. Set an entity or its index to link it where it is: its local offset is taken from the two poses, and from then
+   * on physics puts it at the parent's position plus that offset, turned by the parent's rotation, every frame. Trees of
+   * any depth: a parent may follow another; any live entity may be a parent, with a body or without one (a group, a
+   * pivot). The child has no body, or a kinematic one (`isKinematic`, driven by velocity so it pushes what it meets);
+   * a dynamic or static child warns once and does not link (join it with a joint), as does a scene without physics. A
+   * link that would close a loop (an entity under itself) throws. null unlinks it, and it stays where it is. A child's
+   * own pose writes (x, y, rotation, setPosition, moveKinematicTo) are ignored with a warning; a despawn takes the whole
+   * subtree within a frame.
    */
   get parent(): number | null;
   set parent(value: GameObject | number | null);
@@ -4235,10 +4252,16 @@ export declare class RigidBody extends Component {
     fixedRotation: typeof Uint8Array;
     speed: typeof Float32Array;
     sleepThreshold: typeof Float32Array;
+    kinematic: typeof Uint8Array;
   };
   static active: Uint8Array;
   /** SoA column: `RigidBody.static[index]` — `0` dynamic, `1` static. */
   static static: Uint8Array;
+  /**
+   * DX-KINEMATIC: `1` for a kinematic body: moved by its velocity alone (forces, gravity and contacts do not move it), it
+   * pushes the dynamic bodies it meets. Static and kinematic exclude each other.
+   */
+  static kinematic: Uint8Array;
   /** HEAP-bound after `box2dReady`. */
   static vx: Float32Array;
   static vy: Float32Array;
@@ -4285,6 +4308,10 @@ export declare class RigidBody extends Component {
   static accelerateTowards(index: number, x: number, y: number, acc: number): void;
   static setFixedRotation(index: number, on: boolean | number): void;
   static setStatic(index: number, on: boolean | number): void;
+  /** entity.isKinematic = on by index: on clears static, off makes the body dynamic. */
+  static setKinematic(index: number, on: boolean | number): void;
+  /** entity.moveKinematicTo(x, y, rotation) by index. */
+  static moveKinematicTo(index: number, x: number, y: number, rotation?: number): void;
   static setAwake(index: number, awake?: boolean): void;
   static setActive(index: number, on: boolean | number): void;
   static setLinearDamping(index: number, damping: number): void;
@@ -4301,6 +4328,9 @@ export declare class RigidBody extends Component {
   get inertia(): number;
   get static(): number;
   set static(value: number | boolean);
+  /** `1` for a kinematic body; setting it clears `static`, as setting `static` clears it. */
+  get kinematic(): number;
+  set kinematic(value: number | boolean);
 }
 
 export declare class Collider extends Component {

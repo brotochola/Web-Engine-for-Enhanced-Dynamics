@@ -17,6 +17,7 @@ export const enqueueSetRotCS = R.enqueueSetRotCS;
 export const enqueueSetAngularVelocity = R.enqueueSetAngularVelocity;
 export const enqueueApplyImpulse = R.enqueueApplyImpulse;
 export const enqueueApplyAngularImpulse = R.enqueueApplyAngularImpulse;
+export const enqueueMoveKinematic = R.enqueueMoveKinematic;
 export const enqueueSetFixedRotation = R.enqueueSetFixedRotation;
 export const enqueueExplode = R.enqueueExplode;
 export const enqueueSetSleepThreshold = R.enqueueSetSleepThreshold;
