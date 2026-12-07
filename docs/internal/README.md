@@ -14,12 +14,14 @@ order unless the owner asks for something specific:
    Predator's opening fight, R-2274, merged f36e548e), `N-478` (the `physics.contactRingCapacity` default from body pools, R-2202), `N-187` (G-buffer words kept when queue
    rows expand, e.g. Adobe Animate, R-2264) and `N-479` (`ParticleEmitter` skips untweened sparks' tween columns,
    R-2266), both merged in a0751232.
-2. **Etapa 2 — Approved GPU / lighting wins:** `DX-LIGHTTICK` (`lighting.updateInterval`). Done: `E-400` answered (the
-   people already read mip levels since E-204, R-2275), `E-585` kept (the lamps' map in 16-bit depth, R-2276).
+2. **Etapa 2 — Approved GPU / lighting wins (done):** `DX-LIGHTTICK` kept (`lighting.updateInterval`: at 2 the light's
+   GPU passes -35 to -38 % on the Radeon iGPU, the renderer's step -5 to -38 %, R-2277, merged 0de856ad), `E-400`
+   answered (the people already read mip levels since E-204, R-2275), `E-585` kept (the lamps' map in 16-bit depth,
+   R-2276).
    Then, by the owner's call of 2026-12-06: `DX-MESSAGES` (one way to message anything: `send` and `sendFast`,
-   [`MESSAGES_PLAN.md`](./MESSAGES_PLAN.md)) and `DX-CUSTOMWORKER` (a game's own workers,
-   [`CUSTOM_WORKERS_PLAN.md`](./CUSTOM_WORKERS_PLAN.md)), both API changes waiting for the owner's OK on their open
-   questions.
+   [`MESSAGES_PLAN.md`](./MESSAGES_PLAN.md): every question answered on 2026-12-06, so it can be built; the owner sees
+   the final shape before it merges) and `DX-CUSTOMWORKER` (a game's own workers,
+   [`CUSTOM_WORKERS_PLAN.md`](./CUSTOM_WORKERS_PLAN.md), after DX-MESSAGES; five questions open for the owner).
 3. **Etapa 3 — Features for demos / next game:** `DX-FLOORNORMALS` (Option A: tileset height/normal maps and
    `normalFragment` on floor shaders), then `DX-CURBS` / `DX-BARRIOSTREETS` / `DX-PARENTTREE` / `DX-KINEMATIC` as
    product priorities dictate.
@@ -27,7 +29,7 @@ order unless the owner asks for something specific:
    `N-164` (stop committing `dist/` to git) and `N-165` (clean unused repo assets / history), plus preventive checks
    from [`REVIEW_PLAN.md`](./REVIEW_PLAN.md) (`M15` bit-packing, `M17` shader reserved words, `M16` soak test).
 
-**Explicitly deferred (do not start unasked):** `E-563` (lighting worker, wait until `DX-LIGHTTICK` is measured),
+**Explicitly deferred (do not start unasked):** `E-563` (lighting worker; `DX-LIGHTTICK` is measured now, R-2277: the owner decides),
 `N-256` `PW-11`/`PW-12` (backend seam & `preRenderWorker.js` split), `N-303` remaining cold cleanups (`CR-17`/`CR-39`),
 `E-500` (batch split), `E-427`, `E-470`, `DX-ELASTIC`, `DX-AUTOQUALITY`, `DX-AGENTEVAL`, `E-145`/`E-203`/`E-206`/`E-521`/`E-522`,
 `SST-9`/`SST-10`/`SST-14`/`SST-20`, and the five `blocked` items (`DX-PARTICLEOPTIONS`, `DX-GPCLEAR`, `DX-GPFOLLOW`,
