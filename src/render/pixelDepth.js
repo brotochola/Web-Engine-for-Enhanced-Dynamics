@@ -405,11 +405,13 @@ function depthBodyGlsl({ edge, gbuf, faces }) {
     // DX-DEPTH: this pixel's place on the floor: at its own height when its frame has a height map, its own when the
     // sprite lies flat, else its sprite's foot; the zIndex band first and the painter's order last (pixelDepth.js).
     vec2 uvd = weedUv();
+    // E-596: the twin page's level for this pixel's rate (twinTexel.js twinLevel), read before any discard.
+    int twinL = twinLevel(fwidth(uvd * vec2(textureSize(uTexture, 0))));
     float ad = texture(uTexture, vec3(uvd, vTileInv.z)).a * abs(vColor.a);
     if (${EARLY_DISCARD(edge)}) discard;
     // E-422: only a frame with heights reads the twin page (one without keeps its surface's place below); the heights mark
-    // implies a window (mapsTable.js), so this one test is the read's only branch.
-    vec4 md = twinHeights(vMapsWin) ? twinRaw(twinCoord(uvd, vMapsWin)) : vec4(0.0);
+    // implies a window (mapsTable.js), so this one test is the read's only branch. E-596: on its level.
+    vec4 md = twinHeights(vMapsWin) ? twinRawAt(twinCoord(uvd, vMapsWin), twinL) : vec4(0.0);
     float zd = twinZ(md) * vPainter.y;
     // DX-UNSHADED: an unshaded sheet's pixel (the maps table's mark) or entity's writes no depth: the edge pass draws it.
     bool glow = twinUnshaded(vMapsWin);
@@ -532,11 +534,13 @@ struct WeedDepthOut {
 // (EARLY_DISCARD; edge: the pass) leaves before the twin page and the depth.
 fn weedPixelDepth(in: VertexOut, edge: bool) -> vec2<f32> {
   let uvd = weedUv(in.vLocal, in.vWorld, in.vAtlasUV, in.vTileInv, in.vTileOff);
+  // E-596: the twin page's level for this pixel's rate, before the discard (fwidth in uniform control flow).
+  let twinL = twinLevel(fwidth(uvd * vec2<f32>(textureDimensions(uTexture))));
   let ad = textureSample(uTexture, uSampler, uvd, weedPage(in.vTileInv)).a * abs(in.vColor.a);
   if (select(${EARLY_DISCARD(false)}, ${EARLY_DISCARD(true, 'in.vPlain')}, edge)) { discard; }
-  // E-422: only a frame with heights reads the twin page, one test (the GLSL's twin).
+  // E-422: only a frame with heights reads the twin page, one test (the GLSL's twin). E-596: on its level.
   var md = vec4<f32>(0.0);
-  if (twinHeights(in.vMapsWin)) { md = twinRaw(twinCoord(uvd, in.vMapsWin)); }
+  if (twinHeights(in.vMapsWin)) { md = twinRawAt(twinCoord(uvd, in.vMapsWin), twinL); }
   let zd = twinZ(md) * in.vDepthFoot.z;
   var glow = twinUnshaded(in.vMapsWin);
   var band = 0.0;

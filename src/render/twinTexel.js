@@ -26,6 +26,18 @@ import { HEIGHT_UNITS, TWIN_FORMATS } from './spriteMaps.js';
 import { MAPS_HEIGHTS, MAPS_RELIEF, MAPS_TWIN, MAPS_UNSHADED } from './mapsTable.js';
 import { hasOnce } from './shaderEdit.js';
 
+/**
+ * E-596: the deepest level of the twin page pixel depth reads (a quarter of the page's side; twinLevels.js makes the
+ * chain). 2 because the page's layout keeps every level-2 texel inside one window: the windows' rectangles sit at even
+ * texels with even sides, TWIN_PAD on each side (the packer's padding: 2 x TWIN_PAD = 4 texels between two), and the
+ * page's sides are even with TWIN_PAD past the last one (atlasBuild.js paintMapsPage). So a level-1 or level-2 block
+ * (2 or 4 texels a side, at multiples of its side) never holds texels of two windows, and every texel of a window is in a
+ * whole level-2 block. A level-3 block could take a neighbour's heights at a window's border, and a side halved past an
+ * odd length drops its last texels (twinPickLevels). (heightAndNormal's texels: pixel depth reads heights alone at a
+ * level, and a page with heights is in that format.)
+ */
+export const TWIN_MAX_LEVEL = 2;
+
 /** The maps table's binding in a WGSL program's group 2 (the twin page is 5; the shadow programs take 6 and 7). */
 export const MAPS_TABLE_BINDING = 8;
 
@@ -90,13 +102,36 @@ function rawGlsl(format) {
   vec4 q = texelFetch(uMaps, ivec2(c.x >> 1, c.y), 0);
   return vec4(0.0, 0.0, (c.x & 1) != 0 ? q.ba : q.rg);
 }
-`;
+vec4 twinRawAt(ivec2 c, int level) {
+  ivec2 cl = c >> level;
+  vec4 q = texelFetch(uMaps, ivec2(cl.x >> 1, cl.y), level);
+  return vec4(0.0, 0.0, (cl.x & 1) != 0 ? q.ba : q.rg);
+}
+${LEVEL_GLSL}`;
   }
   return `vec4 twinRaw(ivec2 c) {
   return texelFetch(uMaps, c, 0);
 }
-`;
+vec4 twinRawAt(ivec2 c, int level) {
+  return texelFetch(uMaps, c >> level, level);
 }
+${LEVEL_GLSL}`;
+}
+
+/**
+ * E-596 (twinLevels.js): the twin page's level for a pixel whose atlas texels step `rate` a screen px (fwidth of the atlas
+ * UV in texels, read in uniform control flow), the GPU's nearest level for it (the alpha pixel depth tests is read at the
+ * GPU's own level too), at most TWIN_MAX_LEVEL and the page's last (GLSL has no level count: the chain runs to 1 x 1, so
+ * its side's log2; the only page of one level a program binds is the 1 x 1 "no maps" one, 0). twinRawAt reads a texel at
+ * full-resolution coordinate c on that level (each of its texels one of the level above's, never an average).
+ */
+const LEVEL_GLSL = `int twinLevel(vec2 rate) {
+  ivec2 ts = textureSize(uMaps, 0);
+  int top = int(floor(log2(float(max(ts.x, ts.y)))));
+  int l = int(floor(log2(max(max(rate.x, rate.y), 1.0)) + 0.5));
+  return min(l, min(${TWIN_MAX_LEVEL}, top));
+}
+`;
 
 /** twinZ in GLSL: the height bytes of a heightAndNormal texel (normalOnly's twinRaw leaves them 0). */
 function zGlsl() {
@@ -165,13 +200,29 @@ function rawWgsl(format) {
   let q = textureLoad(uMaps, vec2<i32>(c.x >> 1u, c.y), 0);
   return vec4<f32>(0.0, 0.0, select(q.rg, q.ba, (c.x & 1) != 0));
 }
-`;
+fn twinRawAt(c: vec2<i32>, level: i32) -> vec4<f32> {
+  let cl = c >> vec2<u32>(u32(level));
+  let q = textureLoad(uMaps, vec2<i32>(cl.x >> 1u, cl.y), level);
+  return vec4<f32>(0.0, 0.0, select(q.rg, q.ba, (cl.x & 1) != 0));
+}
+${LEVEL_WGSL}`;
   }
   return `fn twinRaw(c: vec2<i32>) -> vec4<f32> {
   return textureLoad(uMaps, c, 0);
 }
-`;
+fn twinRawAt(c: vec2<i32>, level: i32) -> vec4<f32> {
+  return textureLoad(uMaps, c >> vec2<u32>(u32(level)), level);
 }
+${LEVEL_WGSL}`;
+}
+
+/** LEVEL_GLSL in WGSL (the page's levels counted by textureNumLevels). */
+const LEVEL_WGSL = `fn twinLevel(rate: vec2<f32>) -> i32 {
+  let top = i32(textureNumLevels(uMaps)) - 1;
+  let l = i32(floor(log2(max(max(rate.x, rate.y), 1.0)) + 0.5));
+  return min(l, min(${TWIN_MAX_LEVEL}, top));
+}
+`;
 
 /** zGlsl in WGSL. */
 function zWgsl() {
