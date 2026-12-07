@@ -26,6 +26,7 @@ import { resetFreeList, getFreeListCount, popFreeIndex } from '../../src/util/at
 import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
+import { Messages } from '../../src/core/messages.js';
 
 // DX-PARENT / DX-PARENTTREE (Transform.parent): an entity follows another (a car's lights follow the car), in trees of
 // any depth, with a body or without one. Physics writes each body-less child's pose after its step, parents before
@@ -495,6 +496,52 @@ test('a waiting link (its parent still spawning) is neither written nor orphaned
   physics.writeChildPoses();
   assert.equal(logic._drainOrphanedChildren(), 1, 'physics queued it and logic0 despawned it');
   assert.equal(Transform.active[orphan], 0);
+});
+
+test('a parent taken from its pool on another thread (the page) and not set up yet: the link waits for it', () => {
+  const { physics } = world();
+  Messages.spawnGen = new Uint16Array(N);
+  try {
+    // The page's two spawns in one frame: the parent's index is reserved, its setup still on its way to logic0, and
+    // the child (spawned by message, on another road) is set up first.
+    const take = () => {
+      const i = popFreeIndex(Car.freeListTop, Car.freeList, Car.startIndex);
+      Messages.reserveGeneration(i);
+      return i;
+    };
+    const p = take();
+    const warnings = captureWarnings(() => {
+      const light = Light.spawn({ parent: p, localX: 30 });
+      assert.equal(Transform.parent[light.index], p, 'linked to the parent on its way');
+      physics.writeChildPoses();
+      assert.equal(Transform.links[LINK_ORPHAN_HEAD], 0, 'waiting, not orphaned');
+      GameObject._spawnAt(Car, { x: 100, y: 50, width: 40, height: 20 }, p);
+      moveBody(p, 120, 50, 0);
+      physics.writeChildPoses();
+      near(light.x, 150, 'follows once its parent is set up');
+    });
+    assert.deepEqual(warnings, []);
+
+    // A parent whose setup gives up (its spawn undone): that life ends, and the child is an orphan.
+    const q = take();
+    const orphan = Light.spawn({ parent: q, localX: 5 }).index;
+    class GiveUp extends GameObject {
+      onSpawned() {
+        this.despawn();
+      }
+    }
+    GiveUp.components = [RigidBody, Collider];
+    GameObject._assignComponentClassMap(GiveUp);
+    Object.assign(GiveUp, { startIndex: Car.startIndex, endIndex: Car.endIndex, poolSize: Car.poolSize, entityType: 0 });
+    Object.assign(GiveUp, { freeListTop: Car.freeListTop, freeList: Car.freeList, instances: [] });
+    new GiveUp(q);
+    assert.equal(GameObject._spawnAt(GiveUp, { x: 0, y: 0, width: 40, height: 20 }, q), null, 'its spawn undone');
+    physics.writeChildPoses();
+    assert.equal(logic._drainOrphanedChildren(), 1, 'physics queued it and logic0 despawned it');
+    assert.equal(Transform.active[orphan], 0);
+  } finally {
+    Messages.spawnGen = new Uint16Array(0);
+  }
 });
 
 test("a parent whose body is made again (its sensor flag changed) keeps its children", () => {

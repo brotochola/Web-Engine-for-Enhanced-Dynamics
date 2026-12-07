@@ -542,9 +542,13 @@ function linkParent(i, value, mode) {
     return;
   }
   // Its life before its state: a despawn on another worker that this check does not see yet moves the life past it.
+  // A parent not set up yet is one too: spawning on this worker, or taken from its pool on another thread whose setup
+  // has not run (two spawns from the page in one frame travel by different roads). The link waits for it; a spawn
+  // undone ends that life, which orphans the child. Reserved before active: a setup between the two reads is seen.
   const life = Transform.life[p];
+  const reserved = Messages.isReserved(p);
   const state = Transform.active[p];
-  if (state !== 1 && !(state === 0 && isSpawningHere(p))) {
+  if (state !== 1 && !(state === 0 && (reserved || isSpawningHere(p)))) {
     const parentName = entityName(p);
     warnOnce(name, 'parent-dead', `${name}: its parent, a ${parentName} (entity ${p}), is not alive: not linked.`);
     return;

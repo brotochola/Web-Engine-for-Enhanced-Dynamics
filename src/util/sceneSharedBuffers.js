@@ -1372,8 +1372,12 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
     Messages.bind(mb, scene._messageListeners === true);
   } else {
     buffers.messageInboxes = null;
-    buffers.messageSpawnGen = null;
     Messages.unbind();
+    // The generations still (2 bytes an entity): they tell every thread a slot taken from its pool whose setup has not
+    // run (reserved), and a link to such a parent waits for it (DX-PARENTTREE: two page spawns in one frame).
+    const mb = Messages.createBuffers(0, 0, totalEntityCount);
+    buffers.messageSpawnGen = mb.spawnGen;
+    Messages.bind(mb, false);
   }
 
   const maxTweens = config.tween?.maxTweens | 0;
