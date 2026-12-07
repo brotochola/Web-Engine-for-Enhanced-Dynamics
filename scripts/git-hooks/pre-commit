@@ -36,5 +36,6 @@ NODE_BIN="$(resolve_node)" || {
 }
 
 "$NODE_BIN" scripts/bumpPatchVersion.js
-git add package.json src/version.js
-# package-lock.json is gitignored in this repo — do not git add it.
+# The bump writes the version into package-lock.json too (committed since R-0993): staged with it, the lock no longer
+# shows as modified after every commit.
+git add package.json package-lock.json src/version.js
