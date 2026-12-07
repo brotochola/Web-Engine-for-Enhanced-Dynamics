@@ -601,6 +601,7 @@ export class RigidBody extends Component {
     if (RigidBody.active[index] === next) return;
     RigidBody.active[index] = next;
     markBodyDirty(index, BODY_DIRTY.LIFECYCLE | BODY_DIRTY.BODY_TYPE | BODY_DIRTY.MASS);
+    Transform.bodyChanged(index);
   }
 
   /** rigidBody.linearDamping = d by index (0 or more). @param {number} index @param {number} d */
@@ -794,6 +795,7 @@ export function bodyStaticAt(i, bits, on) {
   if (on) RigidBodyClass.kinematic[i] = 0;
   RigidBody.syncMassFromCollider(i);
   markBodyDirty(i, BODY_DIRTY.BODY_TYPE);
+  Transform.bodyChanged(i);
 }
 
 /**
@@ -820,6 +822,7 @@ export function bodyKinematicAt(i, bits, on) {
   if (v === 1 && B.static[i] === 1) B.static[i] = 0;
   RigidBody.syncMassFromCollider(i);
   markBodyDirty(i, BODY_DIRTY.BODY_TYPE);
+  Transform.bodyChanged(i);
 }
 
 /**

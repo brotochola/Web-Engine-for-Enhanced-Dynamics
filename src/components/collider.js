@@ -332,6 +332,8 @@ class Collider extends Component {
     if (Collider.active[index] === next) return;
     Collider.active[index] = next;
     markBodyDirty(index, BODY_DIRTY.LIFECYCLE | BODY_DIRTY.GEOMETRY | BODY_DIRTY.MASS);
+    // DX-KINEMATIC: a child with a Collider alone has a static body, which cannot follow its parent.
+    Transform.bodyChanged(index);
   }
 
   /**

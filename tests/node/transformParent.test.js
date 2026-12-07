@@ -27,12 +27,15 @@ import { bindEntityIdWidth } from '../../src/util/entityIdWidth.js';
 import { resetWarnOnce } from '../../src/util/dxWarn.js';
 import { loadWorker } from '../bench/workerHarness.mjs';
 
-// DX-PARENT (Transform.parent): an entity follows another (a car's lights follow the car). Physics writes each linked
-// child's pose after its step, before it publishes the pose (weedjsPost.js, its child-links block, run here as
-// shipped); it finds the children whose parent despawned (the parent's body generation moved, or it is not active) and
-// queues them for logic0, which despawns them (the real logic worker's _drainOrphanedChildren). Pre-render composes a
-// child from its parent's drawn pose (the real pre-render worker's _composeChildren and _displayPose). Logic links and
-// unlinks through GameObject: spawn keys, transform.parent, the warnings, and the slot claimed once per despawn.
+// DX-PARENT / DX-PARENTTREE (Transform.parent): an entity follows another (a car's lights follow the car), in trees of
+// any depth, with a body or without one. Physics writes each body-less child's pose after its step, parents before
+// children, before it publishes the pose (weedjsPost.js, its child-links block, run here as shipped); it drives a
+// kinematic child by velocity before the step (DX-KINEMATIC); it finds the children whose parent despawned (the
+// parent's life moved) and queues them, and their own children, for logic0, which despawns them (the real logic
+// worker's _drainOrphanedChildren). Pre-render composes a body-less child from its parent's drawn pose (the real
+// pre-render worker's _composeChildren and _displayPose). Logic links and unlinks through GameObject: spawn keys,
+// transform.parent (which keeps the child where it is), the loop check, the warnings, and the slot claimed once per
+// despawn.
 
 const NONE = 0xffff;
 const N = 10;
@@ -47,14 +50,36 @@ function block(src, name) {
   return src.slice(start, end);
 }
 
-/** weedjsPost's child-links block as shipped, on the given physics views and body generations. */
-function physicsChildLinks(views, generation) {
-  return new Function(
-    'views',
-    'bodyGeneration',
-    `${block(post, 'child-links')}
-    return { useChildLinks, writeChildPoses, counts: () => ({ childCount, childVersion }) };`,
-  )(views, generation);
+/**
+ * weedjsPost's child-links block as shipped, on the given physics views; Box2D's body setters record what they are sent
+ * (`sent`), and `hasBody` / `pendingTeleportBits` stand for the host's.
+ */
+function physicsChildLinks(views) {
+  const sent = [];
+  const env = {
+    views,
+    hasBody: new Uint8Array(N),
+    pendingTeleportBits: new Uint8Array(N),
+    bodySetTransformFn: (i, x, y, c, s) => sent.push(['transform', i, x, y, c, s]),
+    bodySetLinearVelocityFn: (i, vx, vy) => sent.push(['velocity', i, vx, vy]),
+    bodySetAngularVelocityFn: (i, w) => sent.push(['angular', i, w]),
+    markTeleportMoved: (i) => sent.push(['teleport', i]),
+    console,
+  };
+  const api = new Function(
+    'env',
+    `const { views, hasBody, pendingTeleportBits, bodySetTransformFn, bodySetLinearVelocityFn, bodySetAngularVelocityFn,
+      markTeleportMoved, console } = env;
+    ${block(post, 'child-links')}
+    return {
+      useChildLinks,
+      prepareChildLinks,
+      writeChildPoses,
+      counts: () => ({ childCount, childVersion }),
+      order: () => Array.from(childList.subarray(0, childCount)),
+    };`,
+  )(env);
+  return { ...api, sent, hasBody: env.hasBody, pendingTeleportBits: env.pendingTeleportBits };
 }
 
 const logic = await loadWorker('logicWorker.js', 'logicWorker');
@@ -65,6 +90,7 @@ Car.components = [RigidBody, Collider];
 class Light extends GameObject {}
 class Crate extends GameObject {}
 Crate.components = [Collider];
+/** A body-less entity: a group, a pivot. */
 class Sign extends GameObject {}
 /** A car whose onSpawned spawns its two lights, as a game spawns a car with its headlights. */
 class LitCar extends GameObject {
@@ -127,17 +153,22 @@ function world() {
   pool(Sign, 8, 1, 3);
   pool(LitCar, 9, 1, 4);
   const generation = new Int32Array(sync.bodyGeneration);
-  const physics = physicsChildLinks(
-    {
-      entityActive: Transform.active,
-      x: Transform.x,
-      y: Transform.y,
-      rotation: Transform.rotation,
-      rotC: Transform.rotC,
-      rotS: Transform.rotS,
-    },
-    generation,
-  );
+  const physics = physicsChildLinks({
+    entityActive: Transform.active,
+    x: Transform.x,
+    y: Transform.y,
+    rotation: Transform.rotation,
+    rotC: Transform.rotC,
+    rotS: Transform.rotS,
+    vx: RigidBody.vx,
+    vy: RigidBody.vy,
+    angularVelocity: RigidBody.angularVelocity,
+    rbActive: RigidBody.active,
+    colActive: Collider.active,
+    rbStatic: RigidBody.static,
+    rbKinematic: RigidBody.kinematic,
+    fixedRotation: RigidBody.fixedRotation,
+  });
   physics.useChildLinks(
     Transform.links,
     Transform.parent,
@@ -145,7 +176,8 @@ function world() {
     Transform.localX,
     Transform.localY,
     Transform.localRotation,
-    Transform.parentGen,
+    Transform.parentLife,
+    Transform.life,
     Transform.childList,
     Transform.orphans,
     N,
@@ -220,16 +252,17 @@ test("Transform's link region: physics binds the same bytes (16- and 32-bit ids,
       const links = h.bindTransformLinks(sab, n, byte, schema);
       for (const [name, mine] of [
         ['links', links.words],
-        ['parentGen', links.parentGen],
+        ['parentLife', links.parentLife],
         ['childList', links.list],
         ['orphans', links.orphans],
+        ['life', links.life],
       ]) {
         assert.equal(mine.byteOffset, Transform[name].byteOffset, `${name} at the same byte (${width}-bit ids)`);
         assert.equal(mine.length, Transform[name].length, `${name} the same length`);
       }
-      const end = Transform.orphans.byteOffset + Transform.orphans.byteLength;
+      const end = Transform.life.byteOffset + Transform.life.byteLength;
       assert.equal(end, sab.byteLength, 'the region ends the block getBufferSize sized');
-      assert.equal(linkRegionLayout(n).bytes, LINK_WORDS * 4 + n * 8 + LINK_ORPHAN_CAP * 4);
+      assert.equal(linkRegionLayout(n).bytes, LINK_WORDS * 4 + n * 12 + LINK_ORPHAN_CAP * 4);
     }
   } finally {
     bindEntityIdWidth(16);
@@ -316,15 +349,18 @@ test('a child follows its rotated parent in the same frame', () => {
   assert.equal(car.transform.parent, null, 'the parent has none');
 });
 
-test('transform.parent on a live entity links it; null unlinks it, and it stays where it is', () => {
+test('transform.parent on a live entity links it where it is; null unlinks it, and it stays where it is', () => {
   const { physics } = world();
   const car = Car.spawn({ x: 0, y: 0, width: 40, height: 20 });
   const light = Light.spawn({ x: 5, y: 5 });
-  light.transform.localX = 10;
   light.transform.parent = car;
+  assert.deepEqual([light.transform.localX, light.transform.localY], [5, 5], 'its offset from where it is');
   moveBody(car.index, 100, 100, 0);
   physics.writeChildPoses();
-  near(light.x, 110, 'follows');
+  near(light.x, 105, 'follows');
+  light.transform.localX = 10;
+  physics.writeChildPoses();
+  near(light.x, 110, 'at its new offset');
   light.transform.parent = null;
   assert.equal(light.transform.parent, null);
   assert.equal(Atomics.load(Transform.links, LINK_COUNT), 0);
@@ -373,11 +409,12 @@ test('a reused slot inherits nothing: no child follows the next car in its slot,
   const before = { x: light.x, y: light.y };
 
   // In one logic frame the car despawns and another spawns into its slot (the free list hands the same one back).
-  const gen0 = generation[carIndex];
+  const life0 = Transform.life[carIndex];
   car.despawn();
   const next = Car.spawn({ x: 900, y: 900, width: 40, height: 20 });
   assert.equal(next.index, carIndex, 'the same slot');
-  assert.equal(generation[carIndex], gen0 + 2, 'two new body lives');
+  assert.equal(Transform.life[carIndex], life0 + 1, 'the despawn ended its life');
+  assert.notEqual(generation[carIndex], 0);
   moveBody(carIndex, 905, 900, 0.3);
   physics.writeChildPoses();
   near(light.x, before.x, 'did not jump to the new car');
@@ -405,7 +442,8 @@ test("a link made in the parent's onSpawned waits for its activation, and then f
   const lights = [];
   for (let i = Light.startIndex; i < Light.endIndex; i++) if (Transform.parent[i] === car.index) lights.push(i);
   assert.equal(lights.length, 2);
-  for (const l of lights) assert.equal(Transform.parentGen[l], generation[car.index], 'the life it activated with');
+  for (const l of lights) assert.equal(Transform.parentLife[l], Transform.life[car.index], 'the life it lives in');
+  assert.ok(generation);
   assert.ok(Atomics.load(Transform.links, LINK_VERSION) > 0);
   moveBody(car.index, 320, 210, Math.PI);
   physics.writeChildPoses();
@@ -421,7 +459,7 @@ test('a waiting link (its parent still spawning) is neither written nor orphaned
   class StepCar extends GameObject {
     onSpawned() {
       const light = Light.spawn({ parent: this, localX: 5 });
-      midSpawn = { light: light.index, gen: Transform.parentGen[light.index] };
+      midSpawn = { light: light.index, life: Transform.parentLife[light.index] };
       Transform.bumpLinks(); // another link changed meanwhile: physics lists this one too
       physics.writeChildPoses();
     }
@@ -429,7 +467,7 @@ test('a waiting link (its parent still spawning) is neither written nor orphaned
   StepCar.components = [RigidBody, Collider];
   pool(StepCar, 9, 1, 4);
   const car = StepCar.spawn({ x: 10, y: 10, width: 40, height: 20 });
-  assert.equal(midSpawn.gen, 0, 'the link waited at generation 0');
+  assert.equal(midSpawn.life, Transform.life[car.index], 'the link waited, in the life its parent activated in');
   assert.equal(Transform.links[LINK_ORPHAN_HEAD], 0, 'not taken for an orphan mid-spawn');
   assert.equal(logic._drainOrphanedChildren(), 0);
   moveBody(car.index, 60, 10, 0);
@@ -453,7 +491,7 @@ test('a waiting link (its parent still spawning) is neither written nor orphaned
   pool(GiveUpCar, 9, 1, 4);
   assert.equal(GiveUpCar.spawn({ x: 0, y: 0, width: 40, height: 20 }), null, 'its spawn aborted');
   assert.equal(Transform.parent[orphan], GiveUpCar.startIndex, 'the light is still linked to the slot');
-  assert.equal(Transform.parentGen[orphan], -1, 'to no life of it');
+  assert.notEqual(Transform.parentLife[orphan], Transform.life[GiveUpCar.startIndex], 'to a life that ended');
   physics.writeChildPoses();
   assert.equal(logic._drainOrphanedChildren(), 1, 'physics queued it and logic0 despawned it');
   assert.equal(Transform.active[orphan], 0);
@@ -464,20 +502,21 @@ test("a parent whose body is made again (its sensor flag changed) keeps its chil
   const car = Car.spawn({ x: 0, y: 0, width: 40, height: 20 });
   const light = Light.spawn({ parent: car, localX: 15 });
   const gen0 = generation[car.index];
-  car.collider.isTrigger = true; // remakeBody: a new generation for a live entity
+  const life0 = Transform.life[car.index];
+  car.collider.isTrigger = true; // remakeBody: a new body generation for a live entity, the same life
   assert.equal(generation[car.index], gen0 + 1);
-  assert.equal(Transform.parentGen[light.index], generation[car.index], 'its children take it');
+  assert.equal(Transform.life[car.index], life0, 'its life goes on');
+  assert.equal(Transform.parentLife[light.index], life0);
   moveBody(car.index, 50, 0, 0);
   physics.writeChildPoses();
   near(light.x, 65, 'still follows');
   assert.equal(Transform.links[LINK_ORPHAN_HEAD], 0, 'not an orphan');
 });
 
-test('the warnings, once each: a child with a body, a parent without one, physics off, a write to a child', () => {
+test('the warnings, once each: a child with a static body, physics off, a write to a child', () => {
   const { physics } = world();
   const car = Car.spawn({ x: 0, y: 0, width: 40, height: 20 });
   const crate = Crate.spawn({ x: 1, y: 1, width: 4, height: 4 });
-  const sign = Sign.spawn({ x: 2, y: 2 });
   const light = Light.spawn({ x: 3, y: 3 });
 
   let warnings = captureWarnings(() => {
@@ -485,16 +524,8 @@ test('the warnings, once each: a child with a body, a parent without one, physic
     crate.transform.parent = car;
   });
   assert.equal(warnings.length, 1, 'once');
-  assert.match(warnings[0], /^WeedJS: Crate: a body's position belongs to physics; attach it with a joint/);
+  assert.match(warnings[0], /^WeedJS: Crate: a child follows its parent only without a body or with a kinematic one/);
   assert.equal(crate.transform.parent, null, 'not linked');
-
-  warnings = captureWarnings(() => {
-    light.transform.parent = sign;
-    light.transform.parent = sign.index;
-  });
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /Light: its parent, a Sign, has no body/);
-  assert.equal(light.transform.parent, null);
 
   Box2d.physicsWorkerAbsent = true;
   try {
@@ -509,8 +540,9 @@ test('the warnings, once each: a child with a body, a parent without one, physic
   assert.equal(light.transform.parent, null);
   assert.equal(Atomics.load(Transform.links, LINK_COUNT), 0, 'no link made by any of them');
 
-  light.transform.localX = 10;
   light.transform.parent = car;
+  light.transform.localX = 10;
+  light.transform.localY = 0;
   moveBody(car.index, 100, 0, 0);
   physics.writeChildPoses();
   warnings = captureWarnings(() => {
@@ -632,7 +664,8 @@ test('a saved game remaps parent: the child follows its parent at their new indi
   const newLight = map.get(light.index);
   assert.notEqual(newCar, car.index, 'the car came back at another index');
   assert.equal(Transform.parent[newLight], newCar, 'parent remapped');
-  assert.equal(Transform.parentGen[newLight], generation[newCar], 'linked to its parent\'s life now');
+  assert.equal(Transform.parentLife[newLight], Transform.life[newCar], 'linked to its parent\'s life now');
+  assert.ok(generation);
   assert.equal(Atomics.load(Transform.links, LINK_COUNT), 1, 'one link, counted once');
   moveBody(newCar, 40, 40, Math.PI / 2);
   physics.writeChildPoses();
@@ -644,6 +677,7 @@ test("pre-render composes a child from its parent's drawn pose (interpolated), i
   const { physics } = world();
   const car = Car.spawn({ x: 0, y: 0, width: 40, height: 20 });
   const light = Light.spawn({ parent: car, localX: 10, localY: 0 });
+  const tip = Light.spawn({ parent: light, localX: 5, localY: 0 });
   moveBody(car.index, 100, 0, Math.PI / 2);
   physics.writeChildPoses();
 
@@ -683,6 +717,11 @@ test("pre-render composes a child from its parent's drawn pose (interpolated), i
     near(drawn[1], parent[1] + parent[3] * 10, 'y from the drawn parent');
     near(drawn[2], parent[2], 'facing the drawn parent');
     near(drawn[3], parent[3], 'facing the drawn parent');
+    // DX-PARENTTREE: a grandchild comes after its parent in the list, from its parent's composed pose.
+    const tipDrawn = new Float64Array(4);
+    pre._displayPose(tip.index, tipDrawn);
+    near(tipDrawn[0], drawn[0] + drawn[2] * 5, 'a grandchild from its parent\'s drawn pose: x');
+    near(tipDrawn[1], drawn[1] + drawn[3] * 5, 'y');
 
     // Unlinked: its live pose again from the next frame on.
     light.transform.parent = null;
@@ -705,4 +744,279 @@ test("pre-render composes a child from its parent's drawn pose (interpolated), i
     pre._childMark = saved.mark;
     pre._childMarkedCount = 0;
   }
+});
+
+// ─── DX-PARENTTREE: trees of any depth, body-less parents, re-parenting, loops, subtrees ───────────────────────────
+
+test('a tree of any depth is written in one walk, parents before children, whatever their indices', () => {
+  const { physics } = world();
+  const root = Sign.spawn({ x: 100, y: 100 });
+  const lights = [];
+  for (let k = 0; k < 5; k++) lights.push(Light.spawn({ x: 0, y: 0 }));
+  // root → lights[4] → lights[3] → ... → lights[0]: each child's index is below its parent's.
+  let up = root;
+  for (let k = 4; k >= 0; k--) {
+    lights[k].transform.parent = up;
+    lights[k].transform.localX = 10;
+    lights[k].transform.localY = 0;
+    lights[k].transform.localRotation = 0.8;
+    up = lights[k];
+  }
+  assert.equal(Atomics.load(Transform.links, LINK_COUNT), 5);
+  // The body-less root moves in logic, before physics steps; one walk after the step places all five levels.
+  root.setPosition(200, 50);
+  root.rotation = 0.25;
+  physics.writeChildPoses();
+  let parent = root.index;
+  for (let k = 4; k >= 0; k--) {
+    assertFollows(lights[k].index, parent, 10, 0, 0.8);
+    parent = lights[k].index;
+  }
+  const depthOrder = [4, 3, 2, 1, 0].map((k) => lights[k].index);
+  assert.deepEqual(physics.order(), depthOrder, 'physics lists parents first');
+  assert.deepEqual(publishedList(), depthOrder, 'and so does the list pre-render composes');
+  near(Transform.rotation[lights[0].index], 0.25 + 5 * 0.8 - 2 * Math.PI, 'turns add up, wrapped');
+});
+
+test('re-parenting at run time keeps the child where it is, and its subtree comes with it', () => {
+  const { physics } = world();
+  const a = Car.spawn({ x: 0, y: 0, width: 40, height: 20 });
+  const b = Car.spawn({ x: 300, y: 0, width: 40, height: 20 });
+  moveBody(b.index, 300, 0, Math.PI / 2);
+  const arm = Light.spawn({ parent: a, localX: 50, localY: 0 });
+  const tip = Light.spawn({ parent: arm, localX: 20, localY: 0 });
+  physics.writeChildPoses();
+  near(tip.x, 70, 'the tip at the end of the arm');
+
+  arm.transform.parent = b;
+  near(arm.x, 50, 'it did not move: x');
+  near(arm.y, 0, 'y');
+  near(arm.transform.localX, 0, 'its offset from b, in b\'s frame: x');
+  near(arm.transform.localY, 250, 'y');
+  near(arm.transform.localRotation, -Math.PI / 2, 'and its turn relative to b');
+  physics.writeChildPoses();
+  near(arm.x, 50, 'still there after the step');
+  near(tip.x, 70, 'its child too');
+  assert.equal(Atomics.load(Transform.links, LINK_COUNT), 2, 'a new parent is not a new link');
+
+  moveBody(b.index, 400, 100, Math.PI);
+  physics.writeChildPoses();
+  assertFollows(arm.index, b.index, 0, 250, -Math.PI / 2);
+  assertFollows(tip.index, arm.index, 20, 0);
+  moveBody(a.index, -500, 0, 0);
+  physics.writeChildPoses();
+  assertFollows(arm.index, b.index, 0, 250, -Math.PI / 2);
+});
+
+test('a link that would close a loop throws, naming the chain, and links nothing', () => {
+  world();
+  const sign = Sign.spawn({ x: 0, y: 0 });
+  const a = Light.spawn({ parent: sign });
+  const b = Light.spawn({ parent: a });
+  const c = Light.spawn({ parent: b });
+  assert.throws(
+    () => {
+      sign.transform.parent = c;
+    },
+    new RegExp(
+      `^Error: WeedJS: Sign \\(entity ${sign.index}\\) cannot follow Light \\(entity ${c.index}\\): Light already follows ` +
+        `Sign \\(Light ${c.index} → Light ${b.index} → Light ${a.index} → Sign ${sign.index}\\), and a tree has no loops`,
+    ),
+  );
+  assert.throws(() => {
+    a.transform.parent = a;
+  }, /Light \(entity \d+\): an entity cannot be its own parent/);
+  assert.throws(() => {
+    a.transform.parent = c.index;
+  }, /cannot follow/);
+  assert.equal(sign.transform.parent, null);
+  assert.equal(a.transform.parent, sign.index);
+  assert.equal(Atomics.load(Transform.links, LINK_COUNT), 3, 'the tree as it was');
+});
+
+test('a loop written behind logic\'s back (two workers at once) is left out with one warning; the rest goes on', () => {
+  const { physics } = world();
+  const car = Car.spawn({ x: 0, y: 0, width: 40, height: 20 });
+  const fine = Light.spawn({ parent: car, localX: 7 });
+  const a = Light.spawn({ x: 1, y: 1 });
+  const b = Light.spawn({ x: 2, y: 2 });
+  const under = Light.spawn({ x: 3, y: 3 });
+  Transform.writeLink(a.index, b.index, Transform.life[b.index]);
+  Transform.writeLink(b.index, a.index, Transform.life[a.index]);
+  Transform.writeLink(under.index, b.index, Transform.life[b.index]);
+  let warnings = captureWarnings(() => {
+    moveBody(car.index, 100, 0, 0);
+    physics.writeChildPoses();
+  });
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Transform\.parent: entities .* are in a loop of parents \(or under one\)/);
+  assert.deepEqual(physics.order(), [fine.index], 'the loop and what hangs from it are left out');
+  near(fine.x, 107, 'the rest is written');
+  near(under.x, 3, 'under the loop: where it was');
+  warnings = captureWarnings(() => {
+    Transform.bumpLinks();
+    physics.writeChildPoses();
+  });
+  assert.equal(warnings.length, 0, 'said once');
+});
+
+test('a despawn takes its whole subtree: one walk queues every level, and logic0 despawns them', () => {
+  const { physics } = world();
+  const root = Sign.spawn({ x: 0, y: 0 });
+  const a = Light.spawn({ parent: root, localX: 5 });
+  const b = Light.spawn({ parent: a, localX: 5 });
+  const c = Light.spawn({ parent: b, localX: 5 });
+  const free = Light.spawn({ x: 1, y: 1 });
+  physics.writeChildPoses();
+  near(c.x, 15, 'three levels down');
+
+  root.despawn();
+  physics.writeChildPoses();
+  assert.equal(Transform.links[LINK_ORPHAN_HEAD] - Transform.links[LINK_ORPHAN_TAIL], 3, 'all three levels in one walk');
+  assert.deepEqual(publishedList(), []);
+  assert.equal(logic._drainOrphanedChildren(), 3);
+  for (const e of [a, b, c]) assert.equal(Transform.active[e.index], 0, 'gone');
+  assert.equal(Transform.active[free.index], 1, 'an entity outside the tree stays');
+  assert.equal(Atomics.load(Transform.links, LINK_COUNT), 0);
+});
+
+test('a body-less parent leads its children; every despawn ends a life', () => {
+  const { physics } = world();
+  const lone = Sign.spawn({ x: 0, y: 0 });
+  const life0 = Transform.life[lone.index];
+  lone.despawn();
+  assert.equal(Transform.life[lone.index], life0 + 1, 'with no link anywhere too');
+  const pivot = Sign.spawn({ x: 50, y: 50 });
+  const moon = Light.spawn({ parent: pivot, localX: 0, localY: -30 });
+  pivot.rotation = Math.PI / 2;
+  physics.writeChildPoses();
+  near(moon.x, 80, 'turned a quarter about the pivot: x');
+  near(moon.y, 50, 'y');
+  const life1 = Transform.life[pivot.index];
+  pivot.despawn();
+  assert.equal(Transform.life[pivot.index], life1 + 1, 'its life ends: its children are orphans');
+});
+
+// ─── DX-KINEMATIC children: a child with its own collider ─────────────────────────────────────────────────────────
+
+class Arm extends GameObject {}
+Arm.components = [RigidBody, Collider];
+
+test('a kinematic child gets the velocity that takes it to where its parent will be; a parent\'s teleport places it', () => {
+  const { physics } = world();
+  pool(Arm, 9, 1, 4);
+  const car = Car.spawn({ x: 0, y: 0, width: 40, height: 20 });
+  const arm = Arm.spawn({ parent: car, localX: 30, localY: 0, isKinematic: true, width: 10, height: 10 });
+  assert.ok(arm);
+  assert.equal(arm.transform.parent, car.index, 'a kinematic body may follow');
+  assert.equal(arm.isKinematic, true);
+  near(arm.x, 30, 'placed at its offset');
+  // Box2D holds both bodies; the car moves at 60 px/s.
+  physics.hasBody[car.index] = 1;
+  physics.hasBody[arm.index] = 1;
+  moveBody(car.index, 100, 0, 0);
+  RigidBody.vx[car.index] = 60;
+
+  physics.prepareChildLinks(0.5);
+  // The car will be at 130 after the frame's steps, the arm at 160: (160 - 30) / 0.5.
+  assert.deepEqual(physics.sent, [['velocity', arm.index, 260, 0]], 'no turn: no angular velocity sent');
+  physics.sent.length = 0;
+  RigidBody.vx[arm.index] = 260; // what Box2D holds now
+  physics.prepareChildLinks(0.5);
+  assert.deepEqual(physics.sent, [], 'the same velocity is not sent again');
+
+  physics.pendingTeleportBits[car.index] = 1; // the car's SET_TRANSFORM this frame
+  physics.prepareChildLinks(0.5);
+  assert.deepEqual(physics.sent, [
+    ['transform', arm.index, 160, 0, 1, 0],
+    ['velocity', arm.index, 0, 0],
+    ['angular', arm.index, 0],
+    ['teleport', arm.index],
+  ], 'placed where its parent will be, still');
+  physics.sent.length = 0;
+  physics.pendingTeleportBits[car.index] = 0;
+  physics.prepareChildLinks(0);
+  assert.deepEqual(physics.sent[0], ['transform', arm.index, 130, 0, 1, 0], 'a paused frame places it where its parent is');
+
+  moveBody(car.index, 200, 0, 0);
+  physics.writeChildPoses();
+  near(arm.x, 30, 'the walk after the step leaves a kinematic child to Box2D');
+  assert.deepEqual(publishedList(), [], 'pre-render draws it at its body\'s pose');
+});
+
+test('a child whose body stops being kinematic lets its parent go; a dynamic or static child is refused', () => {
+  world();
+  pool(Arm, 9, 1, 4);
+  const car = Car.spawn({ x: 0, y: 0, width: 40, height: 20 });
+  const arm = Arm.spawn({ parent: car, localX: 30, isKinematic: true, width: 10, height: 10 });
+  let warnings = captureWarnings(() => arm.moveKinematicTo(5, 5));
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Arm: moveKinematicTo on a child: its pose comes from its parent/);
+  const version = Atomics.load(Transform.links, LINK_VERSION);
+  arm.rigidBody.static = false; // still kinematic: listed again, nothing said
+  assert.ok(Atomics.load(Transform.links, LINK_VERSION) > version);
+  warnings = captureWarnings(() => {
+    arm.isKinematic = false;
+  });
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /^WeedJS: Arm: a child follows its parent only without a body or with a kinematic one/);
+  assert.equal(arm.transform.parent, null, 'let go');
+  assert.equal(Atomics.load(Transform.links, LINK_COUNT), 0);
+
+  const other = Car.spawn({ x: 5, y: 5, width: 40, height: 20 });
+  warnings = captureWarnings(() => {
+    other.transform.parent = car;
+  });
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Car: a child follows its parent only without a body or with a kinematic one/);
+  assert.equal(other.transform.parent, null);
+});
+
+test('a saved tree loads as a tree: a body-less root, two levels under it, and a kinematic child', () => {
+  const { physics } = world();
+  pool(Arm, 9, 1, 4);
+  const root = Sign.spawn({ x: 10, y: 10 });
+  const a = Light.spawn({ parent: root, localX: 20 });
+  const b = Light.spawn({ parent: a, localX: 0, localY: 15 });
+  const car = Car.spawn({ x: 300, y: 0, width: 40, height: 20 });
+  const arm = Arm.spawn({ parent: car, localX: 30, isKinematic: true, width: 10, height: 10 });
+  const records = [
+    gatherEntityTable(Sign, [root.index]),
+    gatherEntityTable(Light, [a.index, b.index]),
+    gatherEntityTable(Car, [car.index]),
+    gatherEntityTable(Arm, [arm.index]),
+  ];
+  // Despawned first; the load spawns them again and links each child to its parent's new index.
+  const names = ['Sign', 'Light', 'Car', 'Arm'];
+  const saved = { process: logic.processListUpdates };
+  for (const [k, C] of [Sign, Light, Car, Arm].entries()) {
+    saved[names[k]] = globalThis.self[names[k]];
+    globalThis.self[names[k]] = C;
+  }
+  logic.processListUpdates = () => {};
+  let reply;
+  try {
+    for (const e of [root, a, b, car, arm]) e.despawn();
+    logic._drainOrphanedChildren();
+    reply = logic._restoreSave({ serializableClassNames: names, entities: records, chains: null, fixtures: null, meshes: null });
+  } finally {
+    for (const name of names) globalThis.self[name] = saved[name];
+    logic.processListUpdates = saved.process;
+  }
+  assert.equal(reply.restored, 5);
+  const map = new Map();
+  for (let k = 0; k < reply.idPairs.length; k += 2) map.set(reply.idPairs[k], reply.idPairs[k + 1]);
+  const [nRoot, nA, nB, nCar, nArm] = [root, a, b, car, arm].map((e) => map.get(e.index));
+  assert.equal(Transform.parent[nA], nRoot);
+  assert.equal(Transform.parent[nB], nA);
+  assert.equal(Transform.parent[nArm], nCar);
+  assert.equal(Transform.parent[nRoot], NONE);
+  assert.equal(RigidBody.kinematic[nArm], 1, 'kinematic, as saved');
+  assert.equal(Atomics.load(Transform.links, LINK_COUNT), 3);
+  Transform.x[nRoot] = 100;
+  Transform.y[nRoot] = 100;
+  physics.writeChildPoses();
+  assertFollows(nA, nRoot, 20, 0);
+  assertFollows(nB, nA, 0, 15);
+  assert.equal(Transform.links[LINK_ORPHAN_HEAD] - Transform.links[LINK_ORPHAN_TAIL], 0, 'no orphan');
 });

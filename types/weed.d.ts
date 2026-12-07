@@ -132,8 +132,9 @@ export type SpawnConfig = Record<string, any> & {
   /** Worker index that must run this entity’s logic. Omit or −1 to keep stride. */
   forceProcessOnLogicWorker?: number;
   /**
-   * DX-PARENT: the entity this one follows (an entity or its index), as `transform.parent`; applied after the other keys
-   * and before onSpawned. A parent's onSpawned may spawn its children with `parent: this`.
+   * DX-PARENT: the entity this one follows (an entity or its index), placed by `localX`, `localY` and
+   * `localRotation` in the parent's frame (unlike `transform.parent = p` at run time, which keeps it where it is);
+   * applied after the other keys and before onSpawned. A parent's onSpawned may spawn its children with `parent: this`.
    */
   parent?: GameObject | number | null;
   /** Its offset in the parent's frame, px (`transform.localX`). */
@@ -4173,13 +4174,15 @@ export declare class Transform extends Component {
   static rotC: Float32Array;
   static rotS: Float32Array;
   /**
-   * DX-PARENT: the entity this one follows, as its index (`GameObject.get(index)` gives the entity), or null. Set an
-   * entity or its index to link it (physics then puts it at the parent's position plus its local offset, turned by the
-   * parent's rotation, after each step); null unlinks it, and it stays where it is. v1: the parent must have a body
-   * (RigidBody or Collider) and be alive, the child must have none (its class may not list RigidBody or Collider: attach
-   * a body with a joint), and the scene needs physics; otherwise it warns once and does not link. A child's own pose
-   * writes (x, y, rotation, setPosition) are ignored with a warning, and a child is despawned within a frame of its
-   * parent's despawn.
+   * DX-PARENT / DX-PARENTTREE: the entity this one follows, as its index (`GameObject.get(index)` gives the entity), or
+   * null. Set an entity or its index to link it where it is: its local offset is taken from the two poses, and from then
+   * on physics puts it at the parent's position plus that offset, turned by the parent's rotation, every frame. Trees of
+   * any depth: a parent may follow another; any live entity may be a parent, with a body or without one (a group, a
+   * pivot). The child has no body, or a kinematic one (`isKinematic`, driven by velocity so it pushes what it meets);
+   * a dynamic or static child warns once and does not link (join it with a joint), as does a scene without physics. A
+   * link that would close a loop (an entity under itself) throws. null unlinks it, and it stays where it is. A child's
+   * own pose writes (x, y, rotation, setPosition, moveKinematicTo) are ignored with a warning; a despawn takes the whole
+   * subtree within a frame.
    */
   get parent(): number | null;
   set parent(value: GameObject | number | null);
