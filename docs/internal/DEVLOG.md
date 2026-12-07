@@ -10,7 +10,7 @@ Demos are how the engine gets tested. They are not the product. The engine is th
 
 **The bundles left git (N-164).** Every merge to main used to commit `dist/`, the three minified bundles: about twenty
 megabytes each time, more than half of what a fresh clone downloaded. They are built now where they are needed: the
-release builds and checks them before `npm publish` (the package carries the same files as before), Vercel builds them on
+release builds and checks them before `npm publish` (the package carries the same files as before), Vercel and the GitHub Pages workflow build them on
 each deploy, and a developer builds them with `npm run make_bundle`. The demos never needed them: under `/demos/` they run
 from `src/`. A merge to main is now its code, its tests and its notes, nothing generated.
 
