@@ -27822,7 +27822,7 @@
     {
       "id": "E-595",
       "title": "The atlas read through a nearest mip filter (LINEAR_MIPMAP_NEAREST: bilinear in one level instead of trilinear): -12 % of Predator's people's night draws on both GPUs (WebGL), at the cost of a step in sharpness while zooming",
-      "status": "running",
+      "status": "kept",
       "kind": "speed",
       "area": "render",
       "date": "2026-12-07",
@@ -27835,9 +27835,9 @@
         "R-2303",
         "R-2304",
         "R-2305",
-        "R-2307"
-      ],
-      "rank": 6
+        "R-2307",
+        "R-2309"
+      ]
     },
     {
       "id": "E-596",
@@ -49396,6 +49396,23 @@
         "cabba1d2",
         "672d549a",
         "751f3cf1"
+      ]
+    },
+    {
+      "id": "R-2309",
+      "date": "2026-12-07",
+      "time": "16:34",
+      "timeFrom": "recorded",
+      "title": "E-595 merged: renderer.atlasMipmapFilter ('nearest' one level for the whole atlas, live through Scene.config; unset follows atlasScaleMode); Predator by night -5 % (WebGL) and -7 % (WebGPU) of the Radeon iGPU's frame, within noise on the GTX 1650",
+      "verdict": "kept",
+      "text": "E-595 global (2026-12-07, agent e595-global; worktree weed-light, branch opt/e595-global from origin/main 171c1d2d, not\nmerged, not pushed): one scene config key for the whole atlas's mip filter, as the owner asked (R-2307).\n\nCommits: 25c67100 predatorScene `?atlasMip=nearest|linear` (the pairs' knob; without it the key is left out, trilinear);\nba1bf33f engine; 061cd0be docs (bible \"Sprites seen small\", live-key bullet, NEXT_RELEASE); c4be8934 DEVLOG.\n\nBuilt: `renderer.atlasMipmapFilter: 'linear' | 'nearest' | null`. null (default) follows `atlasScaleMode` (Pixi's\nscaleMode sets the mip filter too: a nearest atlas with forced mip levels already read them point-sampled; a plain\n'linear' default would have changed it), resolved at load; any other value throws a RangeError at load. The atlas's Pixi\nstyle takes it when made (atlasPagesSource), and so do the loose textures and the scenery's copies of atlas frames; every\natlas reader binds that style, no shader edits (WebGL LINEAR_MIPMAP_NEAREST, WebGPU sampler mipmapFilter 'nearest'). The\ntwin page keeps its own point-sampled chain (data). Live: `Scene.config.renderer.atlasMipmapFilter = 'nearest'` from any\nthread (rendererControl.js: a 16-byte SAB every scene makes, bound on every worker; the Pixi worker compares the word at\nthe start of each frame and restyles once on a change). Fixed on the way: loadTextures put the scale mode back after\nmaking the source, resetting the mip filter. Test: tests/node/atlasMipmapFilter.test.js (real _bootRenderer for both\nbackends, the frame's real update, load errors). Suites: test:node 4136/0, test:demos 172/0, check:types clean.\n\nDefault parity vs 171c1d2d: dxCaptureScene hour=22 --gbuf 0 px and 0 G-buffer texels on the GTX 1650 and the Radeon iGPU,\nWebGL and WebGPU. In a browser (Predator night frozen, zoom 0.3): the live write to 'nearest' changes 37.5 % of the pixels\n(GTX 1650 WebGL and WebGPU), 33.4 % (Radeon WebGL), 0 px apart from the style set in the worker directly; back to 'linear'\n0 px from the start. Loaded with ?atlasMip=nearest the worker's atlas style reads 'nearest'.\n\nGPU pairs, Predator crowd=2.5 light3d=1 hour=22 from e585-night, zoom 0.216 (1920 x 1080), ?atlasMip=linear vs nearest\nalternated (odd pairs linear first), glFrameRecorder --gpu-draws / webgpuFrameRecorder --split-passes, 15 s warm-up, 4 s\nrecorded, medians, GPU ms a frame (frame's draws; entity draws in every pass), SITTING.lock per run, AC power:\n- Radeon iGPU (Vega, Playwright Chromium) WebGL, 8 pairs: frame 14.18 -> 13.61 (-5.0 %, 7 of 8 fell); entity draws 9.13 ->\n  8.46 (-8.4 %, 7 of 8). Pair 3 reversed (linear side ran low).\n- Radeon iGPU WebGPU, 4 pairs: frame 13.35 -> 12.22 (-7.0 %, 4 of 4); entity draws 8.60 -> 7.39 (-12.1 %, 4 of 4).\n- GTX 1650 (installed Chrome) WebGL, 4 pairs: frame 5.71 -> 5.65 (-0.5 %, 2 of 4); entity draws 3.91 -> 3.83 (-1.8 %, 4 of 4).\n- GTX 1650 WebGPU, 4 pairs: frame 5.16 -> 5.14 (-0.2 %, 4 of 4); entity draws 3.73 -> 3.68 (-1.3 %, 4 of 4).\nThe GTX clocked lower on the nearest side in every pair (WebGL 1140-1155 vs 1185-1200 MHz; WebGPU 1515-1545 vs 1650-1680)\nat about 39 % busy, so its ms understate the work saved. No CPU sitting: no per-frame CPU code but one Atomics.load.\n\nVerdict: kept (built as a look/speed option; default pixel-identical; Predator stays trilinear; waits for merge).\nWhy: one atlas-wide switch, no shader rewritten, pays 5-7 % of the GPU's frame on the Radeon iGPU (within noise on the\nGTX 1650), and it is live from Scene.config, so a game can offer it in a graphics menu.\n\nMerged in the main folder 2026-12-07 by the owner's call (R-2307: \"un knob para todo el atlas, parte de la config global\nde la escena\"): 357d52cc (NEXT_RELEASE and DEVLOG kept both sides); on the merge test:node 4155 of 4155, test:demos 175 of\n175, check:types clean; bundles 7b883fe6 (check:dist matching, test:node:bundle 384 of 384 in all three, test:bundle under\nSITTING.lock: all 3 OK). The per-sheet branch opt/e595-perclass is dropped (not merged).",
+      "commits": [
+        "25c67100",
+        "ba1bf33f",
+        "061cd0be",
+        "c4be8934",
+        "357d52cc",
+        "7b883fe6"
       ]
     }
   ],
