@@ -58,6 +58,7 @@
     SET_RADIAL_GRAVITY: 43, // a=x, b=y, c=accel (px/s², 0 = off): pull every particle toward (x, y)
     APPLY_IMPULSE: 44, // entity, ix, iy, px, py (mass·px/s; NaN point = centre of mass); wakes
     APPLY_ANGULAR_IMPULSE: 45, // entity, impulse; wakes
+    MOVE_KINEMATIC: 46, // entity, x, y, rotC, rotS: a kinematic body's target for the next step (DX-KINEMATIC)
   });
 
   var BOX2D_CMD_HEADER_I32 = 4;
@@ -225,6 +226,17 @@
 
   function enqueueApplyAngularImpulse(entity, impulse) {
     return enqueue(BOX2D_CMD.APPLY_ANGULAR_IMPULSE, entity, impulse, 0, 0, 0);
+  }
+
+  /**
+   * DX-KINEMATIC: a kinematic body's target pose. Physics gives it the velocity that reaches the pose at the end of the
+   * frame's steps (it pushes what is in its way) and stops it there; the last target of a frame wins.
+   */
+  function enqueueMoveKinematic(entity, x, y, rotC, rotS) {
+    var c = rotC == null ? 1 : rotC;
+    var s = rotS == null ? 0 : rotS;
+    checkRotCS(c, s);
+    return enqueue(BOX2D_CMD.MOVE_KINEMATIC, entity, x, y, c, s);
   }
 
   function enqueueSetFixedRotation(entity, flag) {
@@ -600,6 +612,9 @@
         case BOX2D_CMD.APPLY_ANGULAR_IMPULSE:
           if (handlers.applyAngularImpulse) handlers.applyAngularImpulse(entity, a);
           break;
+        case BOX2D_CMD.MOVE_KINEMATIC:
+          if (handlers.moveKinematic) handlers.moveKinematic(entity, a, b, c, d);
+          break;
         case BOX2D_CMD.SET_FIXED_ROTATION:
           if (handlers.setFixedRotation) handlers.setFixedRotation(entity, a);
           break;
@@ -742,6 +757,7 @@
     enqueueSetAngularVelocity: enqueueSetAngularVelocity,
     enqueueApplyImpulse: enqueueApplyImpulse,
     enqueueApplyAngularImpulse: enqueueApplyAngularImpulse,
+    enqueueMoveKinematic: enqueueMoveKinematic,
     enqueueSetFixedRotation: enqueueSetFixedRotation,
     enqueueExplode: enqueueExplode,
     enqueueSetSleepThreshold: enqueueSetSleepThreshold,

@@ -1851,6 +1851,13 @@ export declare class GameObject {
   set vy(value: number);
   get isStatic(): boolean;
   set isStatic(value: boolean);
+  /**
+   * DX-KINEMATIC: a kinematic body moves by its velocity alone (setVelocity, angularVelocity, moveKinematicTo): forces,
+   * gravity and contacts do not move it, and it pushes the dynamic bodies it meets (a moving platform, a door, a lift).
+   * On clears isStatic; off makes the body dynamic. Spawn key `isKinematic`.
+   */
+  get isKinematic(): boolean;
+  set isKinematic(value: boolean);
   get speed(): number;
   get alpha(): number;
   set alpha(value: number);
@@ -1997,6 +2004,12 @@ export declare class GameObject {
   /** Unit vector to the entity's right. */
   get rightX(): number;
   get rightY(): number;
+  /**
+   * DX-KINEMATIC: a kinematic body goes to (x, y), turned to `rotation` (radians; its own when omitted), over the next
+   * physics step, by velocity (it pushes what is in its way), and stops there. Call it each tick to follow a path. Only
+   * for a kinematic body that follows no parent.
+   */
+  moveKinematicTo(x: number, y: number, rotation?: number): this;
   /** Absolute velocity (px/s). */
   setVelocity(vx: number, vy: number): this;
   /** Add to velocity once (px/s), ignoring mass: a jump, a dash. */
@@ -4200,10 +4213,16 @@ export declare class RigidBody extends Component {
     fixedRotation: typeof Uint8Array;
     speed: typeof Float32Array;
     sleepThreshold: typeof Float32Array;
+    kinematic: typeof Uint8Array;
   };
   static active: Uint8Array;
   /** SoA column: `RigidBody.static[index]` — `0` dynamic, `1` static. */
   static static: Uint8Array;
+  /**
+   * DX-KINEMATIC: `1` for a kinematic body: moved by its velocity alone (forces, gravity and contacts do not move it), it
+   * pushes the dynamic bodies it meets. Static and kinematic exclude each other.
+   */
+  static kinematic: Uint8Array;
   /** HEAP-bound after `box2dReady`. */
   static vx: Float32Array;
   static vy: Float32Array;
@@ -4250,6 +4269,10 @@ export declare class RigidBody extends Component {
   static accelerateTowards(index: number, x: number, y: number, acc: number): void;
   static setFixedRotation(index: number, on: boolean | number): void;
   static setStatic(index: number, on: boolean | number): void;
+  /** entity.isKinematic = on by index: on clears static, off makes the body dynamic. */
+  static setKinematic(index: number, on: boolean | number): void;
+  /** entity.moveKinematicTo(x, y, rotation) by index. */
+  static moveKinematicTo(index: number, x: number, y: number, rotation?: number): void;
   static setAwake(index: number, awake?: boolean): void;
   static setActive(index: number, on: boolean | number): void;
   static setLinearDamping(index: number, damping: number): void;
@@ -4266,6 +4289,9 @@ export declare class RigidBody extends Component {
   get inertia(): number;
   get static(): number;
   set static(value: number | boolean);
+  /** `1` for a kinematic body; setting it clears `static`, as setting `static` clears it. */
+  get kinematic(): number;
+  set kinematic(value: number | boolean);
 }
 
 export declare class Collider extends Component {

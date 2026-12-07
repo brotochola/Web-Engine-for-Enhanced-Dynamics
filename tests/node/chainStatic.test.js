@@ -40,8 +40,9 @@ test('a dynamic chain is stored as a static body', () => {
 
   const post = readFileSync(join(root, 'src/box2d/weedjsPost.js'), 'utf8');
   assert.match(post, /const chain = shape === ShapeType\.Chain;/);
-  assert.match(post, /views\.rbStatic\[i\] !== 0 \|\| chain/);
-  assert.match(post, /views\.rbStatic\[i\] \|\| chain \? Box2dBodyType\.STATIC/);
+  assert.match(post, /const type = bodyTypeOf\(i, rb, chain\);/);
+  assert.match(post, /if \(!rb \|\| chain \|\| views\.rbStatic\[i\] !== 0\) return Box2dBodyType\.STATIC;/);
+  assert.match(post, /bodySetTypeFn\(i, bodyTypeOf\(i, rb, \(views\.shapeType\[i\] \| 0\) === ShapeType\.Chain\)\);/);
 });
 
 test('setChain warns once when the outline is too short', () => {

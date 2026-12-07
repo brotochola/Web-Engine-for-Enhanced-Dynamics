@@ -276,6 +276,8 @@
       rotation: null,
       rbActive: desc.rbActive,
       rbStatic: desc.rbStatic,
+      // DX-KINEMATIC: RigidBody.kinematic (1: a kinematic body, unless static).
+      rbKinematic: desc.rbKinematic || null,
       vx: null,
       vy: null,
       ax: desc.ax,
@@ -1209,8 +1211,7 @@
     const shape = views.shapeType[i] | 0;
     // Collider-only → implicit static. Chains are static in Box2D 3.
     const chain = shape === ShapeType.Chain;
-    const isStatic = !rb || views.rbStatic[i] !== 0 || chain;
-    const type = isStatic ? Box2dBodyType.STATIC : Box2dBodyType.DYNAMIC;
+    const type = bodyTypeOf(i, rb, chain);
     const rawFriction = views.friction[i];
     const friction = rawFriction >= 0 ? rawFriction : 0;
     const restitution = views.restitution[i] || 0;
@@ -1300,6 +1301,16 @@
     return true;
   }
 
+  /**
+   * Box2D's type for entity i's body: static for a Collider alone, a chain or RigidBody.static; kinematic for
+   * RigidBody.kinematic (DX-KINEMATIC); dynamic otherwise.
+   */
+  function bodyTypeOf(i, rb, chain) {
+    if (!rb || chain || views.rbStatic[i] !== 0) return Box2dBodyType.STATIC;
+    const kinematic = views.rbKinematic;
+    return kinematic !== null && kinematic[i] !== 0 ? Box2dBodyType.KINEMATIC : Box2dBodyType.DYNAMIC;
+  }
+
   // sync-body-geometry-start
   function syncBodyGeometry(i) {
     const shapeNow = views.shapeType[i] | 0;
@@ -1356,11 +1367,7 @@
     if (flags & BODY_DIRTY.BODY_TYPE) {
       // Collider-only stays static even if rbStatic SoA is stale.
       // A chain stays static even if the flag is still dynamic.
-      const chain = (views.shapeType[i] | 0) === ShapeType.Chain;
-      bodySetTypeFn(
-        i,
-        !rb || views.rbStatic[i] || chain ? Box2dBodyType.STATIC : Box2dBodyType.DYNAMIC,
-      );
+      bodySetTypeFn(i, bodyTypeOf(i, rb, (views.shapeType[i] | 0) === ShapeType.Chain));
     }
     if (flags & BODY_DIRTY.DAMPING) {
       bodySetLinearDampingFn(i, views.linearDamping[i]);
@@ -1860,6 +1867,99 @@
     pendingTeleportList[pendingTeleportCount++] = e >>> 0;
   }
 
+  // kinematic-targets-start
+  // DX-KINEMATIC: moveKinematicTo's targets, gathered by the command drain (the last target of a frame wins) and used
+  // before the step: the entities, and per entity its mark (1 while listed) and [x, y, cos, sin]. Made at the first.
+  let kinematicTargets = new Int32Array(0);
+  let kinematicTargetCount = 0;
+  let kinematicTargetMark = new Uint8Array(0);
+  let kinematicTargetPose = new Float64Array(0);
+
+  /** A MOVE_KINEMATIC command: kept for the step, for a kinematic body Box2D holds. */
+  function noteKinematicTarget(entity, x, y, c, s) {
+    const bodies = hasBody;
+    const kinematic = views.rbKinematic;
+    if (bodies === null || !(entity < bodies.length) || bodies[entity] === 0) return;
+    if (kinematic === null || kinematic[entity] === 0 || views.rbStatic[entity] !== 0) return;
+    const n = bodies.length;
+    if (kinematicTargetMark.length !== n) {
+      kinematicTargets = new Int32Array(n);
+      kinematicTargetMark = new Uint8Array(n);
+      kinematicTargetPose = new Float64Array(n * 4);
+      kinematicTargetCount = 0;
+    }
+    if (kinematicTargetMark[entity] === 0) {
+      kinematicTargetMark[entity] = 1;
+      kinematicTargets[kinematicTargetCount++] = entity;
+    }
+    const at = entity * 4;
+    const pose = kinematicTargetPose;
+    pose[at] = x;
+    pose[at + 1] = y;
+    pose[at + 2] = c;
+    pose[at + 3] = s;
+  }
+
+  /**
+   * Before the step: each target's body gets the velocity that takes it there by the end of the frame's steps (T
+   * seconds): (target - position) / T, which is Box2D's b2Body_SetTargetTransform (a kinematic body's mass center is
+   * its origin), and the turn to the target's rotation / T. T of 0 (a paused frame): placed there, and done.
+   */
+  function driveKinematicTargets(T) {
+    const n = kinematicTargetCount;
+    if (n === 0) return;
+    const list = kinematicTargets;
+    const pose = kinematicTargetPose;
+    const bodies = hasBody;
+    const x = views.x;
+    const y = views.y;
+    const rotC = views.rotC;
+    const rotS = views.rotS;
+    const fixed = views.fixedRotation || null;
+    if (!(T > 0)) {
+      for (let k = 0; k < n; k++) {
+        const e = list[k];
+        kinematicTargetMark[e] = 0;
+        if (bodies[e] === 0) continue;
+        const at = e * 4;
+        bodySetTransformFn(e, pose[at], pose[at + 1], pose[at + 2], pose[at + 3]);
+        markTeleportMoved(e);
+      }
+      kinematicTargetCount = 0;
+      return;
+    }
+    const invT = 1 / T;
+    for (let k = 0; k < n; k++) {
+      const e = list[k];
+      if (bodies[e] === 0) continue;
+      const at = e * 4;
+      bodySetLinearVelocityFn(e, (pose[at] - x[e]) * invT, (pose[at + 1] - y[e]) * invT);
+      if (fixed !== null && fixed[e] !== 0) continue;
+      const cc = rotC[e];
+      const cs = rotS[e];
+      const tc = pose[at + 2];
+      const ts = pose[at + 3];
+      bodySetAngularVelocityFn(e, Math.atan2(cc * ts - cs * tc, cc * tc + cs * ts) * invT);
+    }
+  }
+
+  /** After the step: each target is reached; its body stops there (velocity 0), and the list is cleared. */
+  function stopKinematicTargets() {
+    const n = kinematicTargetCount;
+    if (n === 0) return;
+    const list = kinematicTargets;
+    const bodies = hasBody;
+    for (let k = 0; k < n; k++) {
+      const e = list[k];
+      kinematicTargetMark[e] = 0;
+      if (bodies[e] === 0) continue;
+      bodySetLinearVelocityFn(e, 0, 0);
+      bodySetAngularVelocityFn(e, 0);
+    }
+    kinematicTargetCount = 0;
+  }
+  // kinematic-targets-end
+
   // Hoisted once — drainCommands must not allocate a fresh handlers object every step
   const cmdHandlers = {
     applyImpulse: applyImpulseToBody,
@@ -1900,6 +2000,7 @@
       if (!hasBody[entity]) return;
       bodySetAngularVelocityFn(entity, w);
     },
+    moveKinematic: noteKinematicTarget,
     setFixedRotation(entity, flag) {
       if (!hasBody[entity]) return;
       const f = flag ? 1 : 0;
@@ -3387,10 +3488,13 @@
       serviceCastRayAll();
       serviceLiquidFunQuery();
       serviceLiquidFunExtract();
+      // DX-KINEMATIC: moveKinematicTo's targets, as velocities for this frame's steps.
+      driveKinematicTargets(dt * (hostSteps > 1 ? hostSteps : 1));
       snapshotPrevPose(entityCount);
       applyAccelerations();
       cullLiquidFunOutsideWorld();
       stepWorld(dt, solverSteps);
+      stopKinematicTargets();
       writeChildPoses();
       maybePublishPose(entityCount);
       afterStep();
@@ -3411,11 +3515,13 @@
     serviceCastRayAll();
     serviceLiquidFunQuery();
     serviceLiquidFunExtract();
+    driveKinematicTargets(dt * (hostSteps > 1 ? hostSteps : 1));
     snapshotPrevPose(entityCount);
     applyAccelerations();
     const t4 = performance.now();
     cullLiquidFunOutsideWorld();
     stepWorld(dt, solverSteps);
+    stopKinematicTargets();
     const t5 = performance.now();
     writeChildPoses();
     maybePublishPose(entityCount);
@@ -3805,6 +3911,8 @@
     serviceCastRayAll();
     serviceLiquidFunQuery();
     serviceLiquidFunExtract();
+    // DX-KINEMATIC: no time passes: a kinematic body's target places it (a teleport the moved list carries).
+    driveKinematicTargets(0);
     if (changes === 0 && pendingTeleportCount === 0) return 0;
     snapshotPrevPose(entityCount);
     writeChildPoses();

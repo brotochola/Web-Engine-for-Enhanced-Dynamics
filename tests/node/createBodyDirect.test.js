@@ -129,6 +129,8 @@ function randomViews(seed) {
     fixedRotation: new Uint8Array(N).map(() => (rng() < 0.3 ? 1 : 0)),
     density: new Float32Array(N).map(() => rng() * 3),
     category: new Uint32Array(N).map(() => 1 << ((rng() * 31) | 0)),
+    // DX-KINEMATIC (drawn last: the columns above keep their values).
+    rbKinematic: new Uint8Array(N).map(() => (rng() < 0.2 ? 1 : 0)),
   };
   return views;
 }
@@ -150,7 +152,7 @@ function referenceCalls(views, i) {
   const isStatic = !rb || views.rbStatic[i] !== 0 || shape === ShapeType.Chain;
   const rawFriction = views.friction[i];
   const opts = {
-    type: isStatic ? Box2dBodyType.STATIC : Box2dBodyType.DYNAMIC,
+    type: isStatic ? Box2dBodyType.STATIC : views.rbKinematic[i] !== 0 ? Box2dBodyType.KINEMATIC : Box2dBodyType.DYNAMIC,
     x: views.x[i],
     y: views.y[i],
     angle: h.isFixedRotation(i) ? 0 : views.rotation[i],

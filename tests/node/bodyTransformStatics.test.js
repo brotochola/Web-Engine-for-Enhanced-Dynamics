@@ -99,6 +99,7 @@ function drain(i) {
     setAwake: rec('setAwake'),
     applyImpulse: rec('applyImpulse'),
     applyAngularImpulse: rec('applyAngularImpulse'),
+    moveKinematic: rec('moveKinematic'),
   });
   return out;
 }
@@ -375,6 +376,56 @@ test('RigidBody.setFixedRotation, setStatic and setAwake: what the entity\'s met
   assert.equal(r.columns['RigidBody.static'], 1);
   assert.equal(r.columns['RigidBody.invMass'], 0);
   assert.equal(r.columns.dirty, BODY_DIRTY.BODY_TYPE);
+});
+
+test('RigidBody.setKinematic and moveKinematicTo: what isKinematic and moveKinematicTo write, mark, send and warn', () => {
+  const kinematic = (i) => RigidBody.setKinematic(i, true);
+  for (const kind of ALL) {
+    for (const on of [true, false, 1, 0, 'yes']) {
+      twin(`isKinematic = ${on}`, kind, null, (e) => (e.isKinematic = on), (i) => RigidBody.setKinematic(i, on));
+      twin(`isKinematic = ${on} on a static body`, kind, (i) => RigidBody.setStatic(i, true), (e) => (e.isKinematic = on), (i) =>
+        RigidBody.setKinematic(i, on),
+      );
+    }
+    for (const prepare of [null, kinematic, (i) => (kinematic(i), linkChild(i))]) {
+      twin('moveKinematicTo(x, y, r)', kind, prepare, (e) => e.moveKinematicTo(30, -40, 1.25), (i) =>
+        RigidBody.moveKinematicTo(i, 30, -40, 1.25),
+      );
+      twin('moveKinematicTo(x, y)', kind, prepare, (e) => e.moveKinematicTo(30, -40), (i) => RigidBody.moveKinematicTo(i, 30, -40));
+    }
+  }
+  const made = twin('isKinematic', 'crate', (i) => RigidBody.setStatic(i, true), (e) => (e.isKinematic = true), (i) =>
+    RigidBody.setKinematic(i, true),
+  );
+  assert.equal(made.columns['RigidBody.kinematic'], 1);
+  assert.equal(made.columns['RigidBody.static'], 0, 'kinematic clears static');
+  assert.equal(made.columns['RigidBody.invMass'], 0, 'immovable by forces and contacts');
+  assert.equal(made.columns.dirty, BODY_DIRTY.BODY_TYPE);
+  const back = twin('isStatic after isKinematic', 'crate', kinematic, (e) => (e.isStatic = true), (i) => RigidBody.setStatic(i, true));
+  assert.deepEqual([back.columns['RigidBody.static'], back.columns['RigidBody.kinematic']], [1, 0], 'static clears kinematic');
+  const off = twin('isKinematic = false', 'crate', kinematic, (e) => (e.isKinematic = false), (i) => RigidBody.setKinematic(i, false));
+  assert.ok(off.columns['RigidBody.invMass'] > 0, 'dynamic again: its mass back');
+
+  const moved = twin('moveKinematicTo', 'crate', kinematic, (e) => e.moveKinematicTo(30, -40, 1.25), (i) =>
+    RigidBody.moveKinematicTo(i, 30, -40, 1.25),
+  );
+  assert.deepEqual(moved.sent, [['moveKinematic', 'E', 30, -40, f(Math.cos(1.25)), f(Math.sin(1.25))]]);
+  assert.equal(moved.columns['Transform.x'], 4, 'the pose is physics\' to move: no write here');
+  const own = twin('moveKinematicTo, its own rotation', 'crate', kinematic, (e) => e.moveKinematicTo(1, 2), (i) =>
+    RigidBody.moveKinematicTo(i, 1, 2),
+  );
+  assert.deepEqual(own.sent, [['moveKinematic', 'E', 1, 2, f(Math.cos(0.25)), f(Math.sin(0.25))]]);
+  const dynamic = twin('moveKinematicTo on a dynamic body', 'crate', null, (e) => e.moveKinematicTo(1, 2), (i) =>
+    RigidBody.moveKinematicTo(i, 1, 2),
+  );
+  assert.deepEqual(dynamic.sent, []);
+  assert.equal(dynamic.warned.length, 1);
+  assert.match(dynamic.warned[0], /moveKinematicTo moves a kinematic body only/);
+  const child = twin('moveKinematicTo on a child', 'crate', (i) => (kinematic(i), linkChild(i)), (e) => e.moveKinematicTo(1, 2), (i) =>
+    RigidBody.moveKinematicTo(i, 1, 2),
+  );
+  assert.deepEqual(child.sent, []);
+  assert.match(child.warned[0], /moveKinematicTo on a child/);
 });
 
 test('the RigidBody facade\'s setters run its statics: active, static, damping, sleep threshold, mass', () => {

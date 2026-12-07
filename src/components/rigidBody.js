@@ -6,17 +6,20 @@
 import { Component } from '../core/component.js';
 import { Collider } from './collider.js';
 import { ColliderFixture } from '../core/colliderFixture.js';
-import { Transform as TransformImport, componentBitsAt as componentBitsAtImport } from './transform.js';
+import { Transform as TransformImport, componentBitsAt as componentBitsAtImport, LINK_COUNT } from './transform.js';
+import { entityIdNone } from '../util/entityIdWidth.js';
 import { updateMassFromCircle, updateMassFromBox } from '../util/utils.js';
 import { ShapeType } from '../util/configDefaults.js';
 import { BODY_DIRTY, markBodyDirty } from '../box2d/box2dBodySync.js';
 import { lateBodyWrite, massFromCollider, massSetByHand } from '../core/debug/devChecks.js';
 import { SETTER_ARGS as SETTER_ARGSImport, SETTER_ARGS64 as SETTER_ARGS64Import } from '../core/setterArgs.js';
-import { HAS_BODY as HAS_BODYImport } from '../core/entityTypes.js';
+import { HAS_BODY as HAS_BODYImport, classNameOfType } from '../core/entityTypes.js';
+import { warnOnce } from '../util/dxWarn.js';
 import {
   enqueueSetAngularVelocity as enqueueSetAngularVelocityImport,
   enqueueSetAwake as enqueueSetAwakeImport,
   enqueueSetFixedRotation as enqueueSetFixedRotationImport,
+  enqueueMoveKinematic as enqueueMoveKinematicImport,
   enqueueSetSleepThreshold as enqueueSetSleepThresholdImport,
   enqueueSetVelocity as enqueueSetVelocityImport,
   isCommandRingBound as isCommandRingBoundImport,
@@ -33,6 +36,7 @@ const HAS_BODY = HAS_BODYImport;
 const enqueueSetAngularVelocity = enqueueSetAngularVelocityImport;
 const enqueueSetAwake = enqueueSetAwakeImport;
 const enqueueSetFixedRotation = enqueueSetFixedRotationImport;
+const enqueueMoveKinematic = enqueueMoveKinematicImport;
 const enqueueSetSleepThreshold = enqueueSetSleepThresholdImport;
 const enqueueSetVelocity = enqueueSetVelocityImport;
 const isCommandRingBound = isCommandRingBoundImport;
@@ -89,6 +93,11 @@ export class RigidBody extends Component {
 
     // Linear sleep speed (length units/s ≈ px/s). 0 = Box2D default
     sleepThreshold: Float32Array,
+
+    // DX-KINEMATIC: 1 = a kinematic body. It moves by its velocity alone (setVelocity, angularVelocity,
+    // moveKinematicTo): forces, gravity and contacts do not move it, and it pushes the dynamic bodies it meets. Static
+    // and kinematic exclude each other (the last one set wins). Appended: physicsHostImpl.js mirrors this schema.
+    kinematic: Uint8Array,
   };
 
   static clearArrays() {
@@ -154,14 +163,15 @@ export class RigidBody extends Component {
       massByHand[index] = 0;
       const shape = Collider.active && Collider.active[index] ? Collider.shapeType[index] : -1;
       if (shape !== ShapeType.Chain) {
-        const isStaticBody = RigidBody.static[index] !== 0;
+        const isStaticBody = immovableAt(index);
         RigidBody.invMass[index] = isStaticBody || !(massBefore > 0) ? 0 : 1 / massBefore;
         RigidBody.syncInertiaFromCollider(index, shape, isStaticBody);
         return true;
       }
     }
 
-    let isStatic = RigidBody.static[index] !== 0;
+    // A kinematic body is immovable as a static one is (invMass 0): only its velocity moves it.
+    let isStatic = immovableAt(index);
     let massInitialized = false;
     let shapeType = -1;
 
@@ -253,7 +263,7 @@ export class RigidBody extends Component {
   static syncInertiaFromCollider(index, shapeType = -1, isStatic = null) {
     if (!RigidBody.active || !RigidBody.active[index]) return;
 
-    if (isStatic === null) isStatic = RigidBody.static[index] !== 0;
+    if (isStatic === null) isStatic = immovableAt(index);
     if (shapeType < 0 && Collider.active && Collider.active[index]) {
       shapeType = Collider.shapeType[index];
     }
@@ -316,6 +326,17 @@ export class RigidBody extends Component {
   set static(value) {
     // A RigidBody's own: no component check (RigidBody.setStatic, by type, checks).
     bodyStaticAt(this.index, HAS_BODY, value);
+  }
+
+  /**
+   * DX-KINEMATIC: 1 for a kinematic body (moved by its velocity alone, pushing the dynamic bodies it meets), 0 for a
+   * dynamic or static one. Setting it clears static, as setting static clears it.
+   */
+  get kinematic() {
+    return RigidBody.kinematic[this.index];
+  }
+  set kinematic(value) {
+    bodyKinematicAt(this.index, HAS_BODY, value);
   }
 
   get linearDamping() {
@@ -537,6 +558,34 @@ export class RigidBody extends Component {
     bodyStaticAt(index, componentBitsAt(index), on);
   }
 
+  /**
+   * entity.isKinematic = on by index (DX-KINEMATIC): a kinematic body moves by its velocity alone, is not pushed by
+   * forces or contacts, and pushes the dynamic bodies it meets. On clears static; off makes it dynamic.
+   * @param {number} index
+   * @param {number | boolean} on
+   */
+  static setKinematic(index, on) {
+    bodyKinematicAt(index, componentBitsAt(index), on);
+  }
+
+  /**
+   * entity.moveKinematicTo(x, y, rotation) by index (DX-KINEMATIC): a kinematic body goes to (x, y) and the rotation
+   * given (its own when omitted) over the next physics step, by velocity, so it pushes what is in its way as a moving
+   * body does, and stops there. Call it every tick for a path (a door, a platform, a lift). Only for a kinematic body
+   * that follows no parent (a child goes where its parent puts it).
+   * @param {number} index
+   * @param {number} x - px
+   * @param {number} y - px
+   * @param {number} [rotation] - radians
+   */
+  static moveKinematicTo(index, x, y, rotation) {
+    const a = SETTER_ARGS64;
+    a[0] = x;
+    a[1] = y;
+    a[2] = rotation === undefined ? NaN : rotation;
+    moveKinematicAt(index, componentBitsAt(index));
+  }
+
   /** entity.setAwake(awake) by index: wake (or put to sleep) Box2D's body. @param {number} index @param {boolean} [awake] */
   static setAwake(index, awake = true) {
     awakeAt(index, componentBitsAt(index), awake);
@@ -741,8 +790,89 @@ export function fixedRotationAt(i, bits, on) {
 export function bodyStaticAt(i, bits, on) {
   if ((bits & HAS_BODY) === 0) return;
   RigidBodyClass.static[i] = on ? 1 : 0;
+  // DX-KINEMATIC: static and kinematic exclude each other.
+  if (on) RigidBodyClass.kinematic[i] = 0;
   RigidBody.syncMassFromCollider(i);
   markBodyDirty(i, BODY_DIRTY.BODY_TYPE);
+}
+
+/**
+ * DX-KINEMATIC: whether entity i's body is static or kinematic: immovable by forces and contacts (invMass 0). A chain's
+ * static (RIGID_BODY_CHAIN_STATIC) counts.
+ * @param {number} i
+ */
+function immovableAt(i) {
+  return RigidBodyClass.static[i] !== 0 || RigidBodyClass.kinematic[i] !== 0;
+}
+
+/**
+ * The body's type (entity.isKinematic = on, rigidBody.kinematic = on): kinematic, or dynamic when off. On clears
+ * static; the mass is synced from the collider again.
+ * @param {number} i
+ * @param {number} bits
+ * @param {number | boolean} on
+ */
+export function bodyKinematicAt(i, bits, on) {
+  if ((bits & HAS_BODY) === 0) return;
+  const B = RigidBodyClass;
+  const v = on ? 1 : 0;
+  B.kinematic[i] = v;
+  if (v === 1 && B.static[i] === 1) B.static[i] = 0;
+  RigidBody.syncMassFromCollider(i);
+  markBodyDirty(i, BODY_DIRTY.BODY_TYPE);
+}
+
+/**
+ * moveKinematicTo's work, x, y and the rotation in SETTER_ARGS64 (NaN: keep its own). The target goes to physics, which
+ * gives the body the velocity that reaches it at the end of the frame's steps and stops it there.
+ * @param {number} i
+ * @param {number} bits
+ */
+export function moveKinematicAt(i, bits) {
+  const x = SETTER_ARGS64[0];
+  const y = SETTER_ARGS64[1];
+  const r = SETTER_ARGS64[2];
+  if ((bits & HAS_BODY) === 0) return;
+  const B = RigidBodyClass;
+  if (B.kinematic[i] !== 1 || B.static[i] !== 0) {
+    kinematicMoveRefused(i, 'not-kinematic');
+    return;
+  }
+  const T = Transform;
+  if (T.links[LINK_COUNT] !== 0 && T.parent[i] < entityIdNone) {
+    kinematicMoveRefused(i, 'child');
+    return;
+  }
+  let c = 1;
+  let s = 0;
+  if (r === r) {
+    c = Math.cos(r);
+    s = Math.sin(r);
+  } else if (T.rotC) {
+    c = T.rotC[i];
+    s = T.rotS[i];
+  }
+  if (isCommandRingBound()) enqueueMoveKinematic(i, x, y, c, s);
+}
+
+/** moveKinematicTo on entity i refused (reason 'not-kinematic' or 'child'), said once per class and reason. */
+function kinematicMoveRefused(i, reason) {
+  const name = classNameOfType(Transform.entityType[i]);
+  if (reason === 'child') {
+    warnOnce(
+      name,
+      'kinematic-move-child',
+      `${name}: moveKinematicTo on a child: its pose comes from its parent (transform.parent); set transform.localX, ` +
+        'localY or localRotation instead. Not moved.',
+    );
+    return;
+  }
+  warnOnce(
+    name,
+    'kinematic-move-type',
+    `${name}: moveKinematicTo moves a kinematic body only (isKinematic: true); move a dynamic body with setVelocity or ` +
+      'forces, a static one with setPosition. Not moved.',
+  );
 }
 
 /**
@@ -768,7 +898,7 @@ function massAt(i) {
   B.mass[i] = m;
   RigidBody.markMassByHand(i);
   massSetByHand(i);
-  const isStatic = B.static[i] !== 0;
+  const isStatic = immovableAt(i);
   B.invMass[i] = isStatic || !(m > 0) ? 0 : 1 / m;
   RigidBody.syncInertiaFromCollider(i, -1, isStatic);
   markBodyDirty(i, BODY_DIRTY.MASS);

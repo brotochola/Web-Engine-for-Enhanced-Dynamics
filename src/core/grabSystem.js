@@ -13,8 +13,9 @@ function isExplicitStatic(i) {
   return !!(RigidBody.active && RigidBody.active[i] && RigidBody.static[i]);
 }
 
+/** A dynamic body: a kinematic one (DX-KINEMATIC) keeps the velocity it is given, so it is not tossed. */
 function isDynamicRigidBody(i) {
-  return !!(RigidBody.active && RigidBody.active[i] && !RigidBody.static[i]);
+  return !!(RigidBody.active && RigidBody.active[i] && !RigidBody.static[i] && !RigidBody.kinematic[i]);
 }
 
 function pointInSprite(i, x, y) {

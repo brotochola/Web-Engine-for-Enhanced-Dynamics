@@ -213,6 +213,8 @@
     fixedRotation: Uint8Array,
     // E-353: no speed column: RigidBody.speed is Box2D's state channel (STATE_CHANNELS.SPEED).
     sleepThreshold: Float32Array,
+    // DX-KINEMATIC, appended.
+    kinematic: Uint8Array,
   };
 
   var COLLIDER_SCHEMA = {
@@ -897,6 +899,7 @@
         entityActive: T.active,
         rbActive: R.active,
         rbStatic: R.static,
+        rbKinematic: R.kinematic,
         ax: R.ax,
         ay: R.ay,
         px: R.px,

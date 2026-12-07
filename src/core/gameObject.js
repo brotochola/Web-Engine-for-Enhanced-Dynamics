@@ -22,6 +22,8 @@ import {
   accelerateTowardsAt,
   fixedRotationAt,
   bodyStaticAt,
+  bodyKinematicAt,
+  moveKinematicAt,
   awakeAt,
 } from '../components/rigidBody.js';
 import { poseMovedAt, positionAt, rotationAt, rotationCSAt } from '../components/transform.js';
@@ -278,6 +280,9 @@ function applySpawnKeysAt(i, has, spawnConfig) {
         break;
       case 'isStatic':
         RigidBody.setStatic(i, spawnConfig.isStatic);
+        break;
+      case 'isKinematic':
+        RigidBody.setKinematic(i, spawnConfig.isKinematic);
         break;
       case 'alpha':
         SpriteRenderer.setAlpha(i, spawnConfig.alpha);
@@ -1772,6 +1777,19 @@ export class GameObject {
   }
 
   /**
+   * DX-KINEMATIC: a kinematic body moves by its velocity alone (setVelocity, angularVelocity, moveKinematicTo): forces,
+   * gravity and contacts do not move it, and it pushes the dynamic bodies it meets (a moving platform, a door, a lift).
+   * On clears isStatic; off makes the body dynamic. Spawn key `isKinematic`.
+   */
+  get isKinematic() {
+    if (!this._hasComponents.RigidBody) return false;
+    return RigidBody.kinematic[this.index] !== 0 && RigidBody.static[this.index] === 0;
+  }
+  set isKinematic(value) {
+    bodyKinematicAt(this.index, this._componentBits, value);
+  }
+
+  /**
    * Speed (px/s): sqrt(vx² + vy²), which Box2D writes with the velocities after each step (0 once the body sleeps)
    * when a registered type sets `static deriveSpeed = true`; 0 in a scene where none does, or without physics.
    */
@@ -2250,6 +2268,25 @@ export class GameObject {
     a[0] = x;
     a[1] = y;
     positionAt(this.index, this._componentBits);
+    return this;
+  }
+
+  /**
+   * DX-KINEMATIC: a kinematic body goes to (x, y), turned to `rotation` (radians; its own rotation when omitted), over
+   * the next physics step, by velocity: it pushes what is in its way as a moving body does, and stops there. Call it
+   * each tick to move along a path (a door that slides, a platform, a lift). Only for a kinematic body that follows no
+   * parent; otherwise a warning, once per class.
+   * @param {number} x - px
+   * @param {number} y - px
+   * @param {number} [rotation] - radians
+   * @returns {this} For chaining
+   */
+  moveKinematicTo(x, y, rotation) {
+    const a = SETTER_ARGS64;
+    a[0] = x;
+    a[1] = y;
+    a[2] = rotation === undefined ? NaN : rotation;
+    moveKinematicAt(this.index, this._componentBits);
     return this;
   }
 
@@ -3431,6 +3468,7 @@ export class GameObject {
     if (has.RigidBody) {
       RigidBody.active[i] = 1;
       RigidBody.static[i] = 0;
+      RigidBody.kinematic[i] = 0;
       RigidBody.ax[i] = 0;
       RigidBody.ay[i] = 0;
       // vx, vy, angularVelocity, sleeping and speed are views of Box2D's heap (bindBox2dHotFields): without physics
