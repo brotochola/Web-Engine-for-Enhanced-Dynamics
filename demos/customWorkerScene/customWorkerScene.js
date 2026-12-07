@@ -15,7 +15,7 @@ import { SlowMathWorker } from './slowMathWorker.js';
 const { Scene, Camera, rng } = WEED;
 
 // Bench knobs (CUSTOM_WORKERS_PLAN.md CW-7): `?dots=<n>` (200 by default, up to 10 000) and `?heat=off` (no HeatWorker) or
-// `?heat=busy` (HeatWorker as fast as it can, its core kept busy: heatWorker.js).
+// `?heat=busy` (HeatWorker as fast as it can, its core kept busy, the grid still written ten times a second: heatWorker.js).
 const DOTS = Math.max(1, Math.min(10000, Number(WEED.params?.get('dots') ?? 200) | 0));
 const HEAT = WEED.params?.get('heat') ?? 'on';
 const REQUESTS_PER_KEY = 20;
