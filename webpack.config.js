@@ -32,6 +32,53 @@ const workerEntries = {
 };
 const ASSET_WORKER_CHUNKS = new Set(['workers/atlasWorker', 'workers/tilemapWorker']);
 
+// DX-BUNDLE: the page's code is built in the same pass as the workers', so a module both use is written once, in
+// worker_common, and the single-file bundle carries it once. The bundle evaluates worker_common and then this entry,
+// from their text (scripts/buildBundle.js): the entry's JSONP runtime takes a chunk pushed before it ran (the workers'
+// importScripts runtime does not), its base URI is fixed because in a bundle the page names no file by URL (engine.wasm
+// is a data URL, the worklet and the CSS come from the bundle's strings), and its exports are a variable the bundle reads.
+const PAGE_CHUNK = 'page';
+const pageEntry = {
+    import: './src/index.js',
+    chunkLoading: 'jsonp',
+    publicPath: '',
+    baseUri: 'about:blank',
+    library: { type: 'var', name: '__weedPage' },
+};
+
+/** In how many scene workers' chunks (not the page's, not an asset worker's) a module is. */
+function sceneWorkerChunkCount(module, chunkGraph) {
+    let count = 0;
+    for (const chunk of chunkGraph.getModuleChunksIterable(module)) {
+        if (chunk.name && chunk.name !== PAGE_CHUNK && !ASSET_WORKER_CHUNKS.has(chunk.name)) count++;
+    }
+    return count;
+}
+
+/**
+ * The page entry's export names, beside its chunk (page.exports.json): the ESM bundle declares each one, since it
+ * takes them from the page code it evaluates and not from an import.
+ */
+class PageExportsPlugin {
+    apply(compiler) {
+        compiler.hooks.thisCompilation.tap('PageExportsPlugin', (compilation) => {
+            compilation.hooks.processAssets.tap(
+                { name: 'PageExportsPlugin', stage: webpack.Compilation.PROCESS_ASSETS_STAGE_ADDITIONAL },
+                () => {
+                    const entry = compilation.entries.get(PAGE_CHUNK);
+                    const module = entry && compilation.moduleGraph.getModule(entry.dependencies[0]);
+                    const names = module && compilation.moduleGraph.getExportsInfo(module).getProvidedExports();
+                    if (!Array.isArray(names)) {
+                        compilation.errors.push(new webpack.WebpackError('PageExportsPlugin: the page entry has no static export list'));
+                        return;
+                    }
+                    compilation.emitAsset(`${PAGE_CHUNK}.exports.json`, new webpack.sources.RawSource(JSON.stringify(names)));
+                },
+            );
+        });
+    }
+}
+
 // Check if we should obfuscate
 const shouldObfuscate = process.env.OBFUSCATE === 'true';
 // The build's input hash (scripts/buildBundle.js sets it): the atlas cache's key names the bundle's code by it.
@@ -77,34 +124,58 @@ const TERSER_PARALLEL = Math.max(
     Math.min(4, (os.cpus().length || 2) - 1)
 );
 
-// Common optimization
+/** Terser's options; `console` says which console calls go. */
+function terserOptions(compressConsole) {
+    return {
+        keep_classnames: true,
+        compress: {
+            ...compressConsole,
+            drop_debugger: true,
+            // E-469: terser writes a function with one caller in another scope into that caller as a function
+            // expression called on the spot: a closure made at each call. reduce_funcs: false keeps it a function
+            // (terser 5 still reads this "legacy" option for exactly that); one whose body is an expression is still inlined.
+            reduce_funcs: false,
+        },
+        mangle: {
+            reserved: MINIFY_RESERVED_NAMES,
+        },
+        format: {
+            comments: false
+        }
+    };
+}
+const PAGE_ASSET = new RegExp(`^${PAGE_CHUNK}\\.min\\.js$`);
+const COMMON_ASSET = /^workers\/worker_common\.min\.js$/;
+
 const optimization = {
     minimize: true,
     minimizer: [
+        // The workers' own code. The debug build keeps console.warn and console.error: the engine's warnings and
+        // DX-GUARDS' run-time checks speak from the workers. Production drops every console call.
         new TerserPlugin({
             parallel: TERSER_PARALLEL,
-            terserOptions: {
-                keep_classnames: true,
-                compress: {
-                    // The debug build's workers keep console.warn and console.error: the engine's warnings and
-                    // DX-GUARDS' run-time checks speak from the workers. Production drops every console call.
-                    drop_console: isProd,
-                    drop_debugger: true,
-                    // E-469: terser writes a function with one caller in another scope into that caller as a function
-                    // expression called on the spot: a closure made at each call. reduce_funcs: false keeps it a function
-                    // (terser 5 still reads this "legacy" option for exactly that); one whose body is an expression is still inlined.
-                    reduce_funcs: false,
-                    pure_funcs: ['console.debug', 'console.log']
-                },
-                mangle: {
-                    reserved: MINIFY_RESERVED_NAMES,
-                },
-                format: {
-                    comments: false
-                }
-            },
+            exclude: [PAGE_ASSET, COMMON_ASSET],
+            terserOptions: terserOptions({ drop_console: isProd, pure_funcs: ['console.debug', 'console.log'] }),
             extractComments: false
-        })
+        }),
+        // The code the workers share, which the page runs too (DX-BUNDLE): console.warn and console.error stay in
+        // production, as the page's code always kept them (Layer and others use them as API).
+        new TerserPlugin({
+            parallel: TERSER_PARALLEL,
+            include: COMMON_ASSET,
+            terserOptions: terserOptions({ drop_console: false, pure_funcs: ['console.debug', 'console.log'] }),
+            extractComments: false
+        }),
+        // The page's own code: console.warn and console.error in production, console.log too in the debug build.
+        new TerserPlugin({
+            parallel: TERSER_PARALLEL,
+            include: PAGE_ASSET,
+            terserOptions: terserOptions({
+                drop_console: false,
+                pure_funcs: isProd ? ['console.debug', 'console.log'] : ['console.debug'],
+            }),
+            extractComments: false
+        }),
     ]
 };
 
@@ -126,72 +197,30 @@ const babelLoader = {
     }
 };
 
-// Main UMD bundle configuration
-const mainConfig = {
-    mode: 'production',
-    devtool: false,
-    entry: {
-        'weed': './src/index.js'
-    },
-    output: {
-        path: path.resolve(__dirname, 'dist'),
-        filename: '[name].min.js',
-        library: {
-            name: 'WEED',
-            type: 'umd',
-            export: 'default'
-        },
-        globalObject: 'typeof self !== "undefined" ? self : this',
-        clean: false
-    },
-    module: {
-        rules: [
-            babelLoader,
-            {
-                test: /\.css$/,
-                use: ['style-loader', 'css-loader']
-            }
-        ]
-    },
-    optimization,
-    plugins: [
-        ...(shouldObfuscate ? [new WebpackObfuscator(obfuscatorOptions, [])] : []),
-        authorBanner,
-        buildInputsDefine,
-        // One file: a dynamic import (the debug overlay, the save code) is inlined, never a chunk of its own.
-        new webpack.optimize.LimitChunkCountPlugin({ maxChunks: 1 }),
-    ],
-    resolve: {
-        extensions: ['.js'],
-        alias: debugStubAliases,
-        symlinks: false,
-    },
-    // N-251: modules and loaders by the path they were found at, not through a symlink (and Node's own resolution the
-    // same way: buildBundle.js runs webpack with --preserve-symlinks). A worktree whose node_modules is a junction to
-    // the main folder's resolved babel-loader and style-loader's runtime into the main folder, and those paths went
-    // into module identifiers and assets, so its bundles differed from the main folder's build of the same sources.
-    resolveLoader: { symlinks: false },
-};
-
-// Workers bundle configuration.
-// Shared AbstractWorker graph is extracted once into workers/worker_common.min.js
-// (import-scripts). buildBundle.js embeds that chunk once and rewrites the
-// importScripts URL to a blob URL at createWorker() time.
+// The engine's code for the single-file bundles: the workers, and the page's code (DX-BUNDLE, see pageEntry).
+// The scene workers' shared modules are extracted once into workers/worker_common.min.js (import-scripts), which the
+// page's code uses too. buildBundle.js embeds that chunk once and rewrites the workers' importScripts URL to a blob URL
+// at createWorker() time.
 const workersConfig = {
     mode: 'production',
     devtool: false,
-    entry: workerEntries,
+    entry: { ...workerEntries, [PAGE_CHUNK]: pageEntry },
     output: {
         path: path.resolve(__dirname, 'dist'),
         filename: '[name].min.js',
         chunkFilename: '[name].min.js',
-        globalObject: 'self',
+        // The page evaluates these chunks too, and in Node (the bundle's tests) there is no self.
+        globalObject: 'globalThis',
+        // The debug and the production chunks never share a registry when both bundles are evaluated in one page.
+        chunkLoadingGlobal: isProd ? 'weedChunks' : 'weedDebugChunks',
         chunkLoading: 'import-scripts',
-        enabledChunkLoadingTypes: ['import-scripts'],
+        enabledChunkLoadingTypes: ['import-scripts', 'jsonp'],
     },
     target: 'webworker',
     module: {
-        rules: [babelLoader]
+        rules: [babelLoader],
+        // One chunk per entry: a dynamic import (the debug overlay, the save code) is part of its importer's chunk.
+        parser: { javascript: { dynamicImportMode: 'eager' } },
     },
     optimization: {
         ...optimization,
@@ -204,11 +233,15 @@ const workersConfig = {
                 defaultVendors: false,
                 workerCommon: {
                     name: 'workers/worker_common',
-                    test: /[\\/]src[\\/]/,
+                    // A module two scene workers use. The page counts for nothing here (a module of the page and one
+                    // worker stays in both, so no worker reaches its code across chunks for the page's sake), but the
+                    // page takes from worker_common every module that lands there.
+                    test: (module, { chunkGraph }) =>
+                        /[\\/]src[\\/]/.test(module.nameForCondition() || '') && sceneWorkerChunkCount(module, chunkGraph) >= 2,
                     // The asset workers stay whole: an atlas pack or a tilemap parse should not start by loading
-                    // the scene workers' 600 KB of common code for the few modules it shares with them.
+                    // the scene workers' common code for the few modules it shares with them.
                     chunks: (chunk) => !ASSET_WORKER_CHUNKS.has(chunk.name),
-                    minChunks: 2,
+                    minChunks: 1,
                     priority: 10,
                     reuseExistingChunk: true,
                     enforce: true,
@@ -220,6 +253,7 @@ const workersConfig = {
         ...(shouldObfuscate ? [new WebpackObfuscator(obfuscatorOptions, [])] : []),
         authorBanner,
         buildInputsDefine,
+        new PageExportsPlugin(),
     ],
     resolve: {
         extensions: ['.js'],
@@ -233,5 +267,4 @@ const workersConfig = {
     resolveLoader: { symlinks: false },
 };
 
-// Export main and workers configs
-export default [mainConfig, workersConfig];
+export default [workersConfig];

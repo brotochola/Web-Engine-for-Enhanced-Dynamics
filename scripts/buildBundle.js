@@ -11,6 +11,11 @@
  * Workers share one worker_common chunk (AbstractWorker graph). Box2D WASM is
  * gzip'd then base64-embedded in every artifact.
  *
+ * DX-BUNDLE: the page's code comes from the same webpack pass as the workers' (webpack.config.js's page entry), and
+ * takes the modules it shares with them from worker_common, so each module is in the bundle once. worker_common and
+ * the page chunk are gzipped in a stream of their own, inflated synchronously as the bundle is evaluated
+ * (scripts/bundleInflate.js) and run from their text.
+ *
  * --files adds the file mode (SST-8) in dist/files/: the three bundles again, each starting its
  * workers, Box2D and engine.wasm from files in a folder beside it (debug-<hash>/, prod-<hash>/).
  */
@@ -23,6 +28,7 @@ import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import { BUILD_INPUTS_FILE, bundleInputsHash } from './distVersion.js';
 import { stripBundleShaders } from './shaderStrip.js';
+import { weedGunzipSync } from './bundleInflate.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -50,6 +56,10 @@ export const SCENE_WORKER_NAMES = [
  */
 export const ASSET_WORKER_NAMES = ['atlasWorker', 'tilemapWorker'];
 export const WORKER_NAMES = [...SCENE_WORKER_NAMES, ...ASSET_WORKER_NAMES];
+
+/** The page's chunk of webpack.config.js's pass (DX-BUNDLE), in dist/, and its export names beside it. */
+export const PAGE_CHUNK_FILE = 'page.min.js';
+export const PAGE_EXPORTS_FILE = 'page.exports.json';
 
 /**
  * Marker written next to the bundles recording which engine they were built
@@ -348,13 +358,15 @@ export function readEngineShaders() {
  */
 function stripProdShaders(engineShaders) {
     const scripts = {};
-    for (const name of [...WORKER_NAMES, 'worker_common']) {
-        const filePath = path.join(workersDir, `${name}.min.js`);
+    const filePaths = {};
+    for (const name of [...WORKER_NAMES, 'worker_common']) filePaths[name] = path.join(workersDir, `${name}.min.js`);
+    filePaths.page = path.join(distDir, PAGE_CHUNK_FILE);
+    for (const [name, filePath] of Object.entries(filePaths)) {
         if (fs.existsSync(filePath)) scripts[name] = fs.readFileSync(filePath, 'utf8');
     }
     const { scripts: stripped, files, stats } = stripBundleShaders({ scripts, files: engineShaders });
     for (const [name, code] of Object.entries(stripped)) {
-        if (code !== scripts[name]) fs.writeFileSync(path.join(workersDir, `${name}.min.js`), code);
+        if (code !== scripts[name]) fs.writeFileSync(filePaths[name], code);
     }
     console.log(
         `   shaders stripped: ${stats.files} files ${kb(stats.fileBytes)} → ${kb(stats.fileStripped)}, ` +
@@ -396,7 +408,16 @@ function readWorkerArtifacts() {
         fs.readFileSync(path.join(rootDir, 'src', 'wasm', 'engine.wasm')),
     );
 
-    return { workers, workerCommon, engineWasmSpan, sizes };
+    // DX-BUNDLE: the page's chunk, which takes engine.js (and its wasm) from worker_common: a wasm it named itself
+    // would be a second copy in the bundle.
+    const pageChunk = fs.readFileSync(path.join(distDir, PAGE_CHUNK_FILE), 'utf8');
+    if (wasmAssetNames(pageChunk).length) {
+        throw new Error(`${PAGE_CHUNK_FILE} names a wasm asset itself (${wasmAssetNames(pageChunk).join(', ')}): it should come from worker_common`);
+    }
+    sizes.page = Buffer.byteLength(pageChunk, 'utf8');
+    const pageExports = JSON.parse(fs.readFileSync(path.join(distDir, PAGE_EXPORTS_FILE), 'utf8'));
+
+    return { workers, workerCommon, pageChunk, pageExports, engineWasmSpan, sizes };
 }
 
 function embedPayload(text, compressed) {
@@ -444,9 +465,14 @@ export function rewriteWorkerPublicPathForFileMode(source) {
     return { code, count };
 }
 
+/** A JavaScript identifier, as an export name of the page entry must be to be declared by the ESM bundle. */
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+
 export function writeBundleEntry({
     workers,
     workerCommon,
+    pageChunk,
+    pageExports,
     engineWasmSpan,
     box2dWorkerSource,
     audioWorkletSource,
@@ -455,13 +481,25 @@ export function writeBundleEntry({
     compressed,
     prod,
 }) {
-    // N-172: compressed, every payload goes into one gzip stream, sliced back by its lengths at run time: one base64
-    // decode, one DecompressionStream and one TextDecoder instead of one each for every worker and shader (a page's
-    // repeat visit started 25-30 ms later with them inflated one by one). Uncompressed, the strings sit in the entry.
+    // DX-BUNDLE: the page's code is not compiled into this entry. It is the page chunk of the workers' pass, which takes
+    // the modules it shares with the workers from worker_common, so the bundle carries each module once. Compressed,
+    // the two are one gzip stream of their own, inflated synchronously while the bundle is evaluated (a classic
+    // script's WEED must be whole when the script ends), then run from their text. Uncompressed, their text sits here.
+    const pageParts = [['common', workerCommon], ['page', pageChunk]];
+    const pageText = pageParts.map(([, text]) => text).join('');
+    const pagePacked = compressed ? gzipB64(pageText) : '';
+    const pageIndex = pageParts.map(([key, text]) => [key, text.length]);
+    const exportNames = pageExports.filter((name) => name !== 'default');
+    const badName = exportNames.find((name) => !IDENTIFIER.test(name));
+    if (badName !== undefined) throw new Error(`the page entry exports ${JSON.stringify(badName)}, which is no identifier`);
+    // Aliased: an export may share its name with one of this entry's own bindings.
+    const exportAliases = exportNames.map((name, i) => [name, `__weedExport${i}`]);
+    // N-172: compressed, every other payload goes into one gzip stream, sliced back by its lengths at run time: one
+    // base64 decode, one DecompressionStream and one TextDecoder instead of one each for every worker and shader (a
+    // page's repeat visit started 25-30 ms later with them inflated one by one). Uncompressed, the strings sit here.
     const css = prod ? '' : debugUICSS;
     const parts = [
         ...WORKER_NAMES.map((name) => [`w:${name}`, workers[name]]),
-        ['common', workerCommon],
         ['box2d', box2dWorkerSource],
         ['audio', audioWorkletSource],
         ['css', css],
@@ -474,7 +512,6 @@ export function writeBundleEntry({
     for (const name of WORKER_NAMES) {
         embeddedWorkers[name] = inline(workers[name]);
     }
-    const embeddedCommon = inline(workerCommon);
     const embeddedBox2d = inline(box2dWorkerSource);
     const embeddedAudio = inline(audioWorkletSource);
     const embeddedCss = inline(css);
@@ -489,23 +526,45 @@ export function writeBundleEntry({
 
     return `/**
  * WeedJS Single-File Bundle Entry Point
- * Workers + Box2D classic physics host are embedded as strings in WEED.*
+ * The page's code and the workers' are embedded as strings: the page's is run as the bundle is evaluated (DX-BUNDLE),
+ * the workers' and the Box2D classic physics host are in WEED.*.
  * AUTO-GENERATED - DO NOT EDIT
  */
 
-import WEED_BASE from './index.js';
-export * from './index.js';
+${weedGunzipSync.toString()}
+
+function weedB64ToU8(b64) {
+  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(b64);
+  var binary = atob(b64);
+  var bytes = new Uint8Array(binary.length);
+  for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+// DX-BUNDLE: worker_common and the page's chunk (webpack.config.js's page entry), one gzip stream (base64) and each
+// one's [key, length] in the order they were joined.
+const PAGE_PACKED = ${JSON.stringify(pagePacked)};
+const PAGE_INDEX = ${JSON.stringify(pageIndex)};
+let pageText = PAGE_PACKED ? new TextDecoder().decode(weedGunzipSync(weedB64ToU8(PAGE_PACKED))) : ${JSON.stringify(compressed ? '' : pageText)};
+const workerCommonSource = pageText.slice(0, PAGE_INDEX[0][1]);
+// worker_common registers its modules; the page chunk's runtime takes them and runs the page's entry, whose exports it
+// leaves in a variable. Indirect eval: the global scope, as a script of their own would have.
+(0, eval)(workerCommonSource + '\\n//# sourceURL=weedjs-common.js');
+const pageExports = (0, eval)('(function () {' + pageText.slice(PAGE_INDEX[0][1]) + '\\nreturn __weedPage;\\n})\\n//# sourceURL=weedjs-page.js')();
+pageText = '';
+const WEED_BASE = pageExports.default;
+const { ${exportAliases.map(([name, alias]) => `${name}: ${alias}`).join(', ')} } = pageExports;
+export { ${exportAliases.map(([name, alias]) => `${alias} as ${name}`).join(', ')} };
 
 let workerSources = Object.freeze({
 ${workerSourceLines}
 });
 
-let workerCommonSource = ${JSON.stringify(embeddedCommon)};
 let box2dWorkerSource = ${JSON.stringify(embeddedBox2d)};
 let audioWorkletSource = ${JSON.stringify(embeddedAudio)};
 let debugUICSS = ${JSON.stringify(embeddedCss)};
 let engineShaders = Object.freeze(${JSON.stringify(embeddedShaders)});
-// engine.wasm's gzipped data URL inside workerCommonSource (once inflated): WEED.EngineWasmUrl.
+// engine.wasm's gzipped data URL inside workerCommonSource: WEED.EngineWasmUrl.
 const ENGINE_WASM_URL_AT = ${engineWasmSpan.at};
 const ENGINE_WASM_URL_LENGTH = ${engineWasmSpan.length};
 
@@ -519,14 +578,6 @@ let box2dWorkerBlobUrl = null;
 let workerCommonBlobUrl = null;
 
 ${rewriteWorkerCommonImportScripts.toString()}
-
-function weedB64ToU8(b64) {
-  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(b64);
-  var binary = atob(b64);
-  var bytes = new Uint8Array(binary.length);
-  for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes;
-}
 
 function weedGunzipUtf8(b64) {
   if (!b64) return Promise.resolve('');
@@ -553,7 +604,6 @@ function ensureEmbeddedSources() {
       at += EMBED_INDEX[i][1];
       if (key.slice(0, 2) === 'w:') workers[key.slice(2)] = value;
       else if (key.slice(0, 2) === 's:') shaders[key.slice(2)] = value;
-      else if (key === 'common') workerCommonSource = value;
       else if (key === 'box2d') box2dWorkerSource = value;
       else if (key === 'audio') audioWorkletSource = value;
       else if (key === 'css') debugUICSS = value;
@@ -577,11 +627,11 @@ const WEED = Object.freeze({
   /** Engine shader sources by /src/shaders/… path, for the renderer worker. */
   get EngineShaders() { return engineShaders; },
   /**
-   * engine.wasm as the gzipped data URL the workers carry, for the page to compile it once (SST-2); null until
-   * ensureEmbeddedSources() has inflated a compressed bundle.
+   * engine.wasm as the gzipped data URL the workers carry, for the page to compile it once (SST-2): in worker_common,
+   * which the page's code came with, so it is there as soon as the bundle is evaluated.
    */
   get EngineWasmUrl() {
-    return embedReady ? workerCommonSource.slice(ENGINE_WASM_URL_AT, ENGINE_WASM_URL_AT + ENGINE_WASM_URL_LENGTH) : null;
+    return workerCommonSource.slice(ENGINE_WASM_URL_AT, ENGINE_WASM_URL_AT + ENGINE_WASM_URL_LENGTH);
   },
   BUNDLE_MODE: true,
   EMBED_COMPRESSED,
@@ -838,6 +888,7 @@ function printSizeBreakdown(label, sizes, box2dSourceLen) {
     if (sizes.worker_common) {
         console.log(`   worker_common:     ${kb(sizes.worker_common)}`);
     }
+    console.log(`   page:              ${kb(sizes.page)}`);
     for (const name of WORKER_NAMES) {
         const pad = ' '.repeat(Math.max(1, 18 - name.length));
         console.log(`   ${name}:${pad}${kb(sizes[name])}`);
@@ -845,7 +896,7 @@ function printSizeBreakdown(label, sizes, box2dSourceLen) {
     console.log(`   Box2dWorkerSource: ${kb(box2dSourceLen)}`);
 }
 
-function webpackBundle({ prod, compressed, workers, workerCommon, engineWasmSpan, box2dWorkerSource, audioWorkletSource, debugUICSS, engineShaders }) {
+function webpackBundle({ prod, compressed, workers, workerCommon, pageChunk, pageExports, engineWasmSpan, box2dWorkerSource, audioWorkletSource, debugUICSS, engineShaders }) {
     const env = makeBuildEnv(prod, compressed);
     const label = `${prod ? 'prod' : 'debug'} ${compressed ? 'compressed' : 'raw'}`;
     const bundleEntryPath = path.join(rootDir, 'src', 'index.bundle.js');
@@ -856,6 +907,8 @@ function webpackBundle({ prod, compressed, workers, workerCommon, engineWasmSpan
         writeBundleEntry({
             workers,
             workerCommon,
+            pageChunk,
+            pageExports,
             engineWasmSpan,
             box2dWorkerSource,
             audioWorkletSource,
@@ -892,7 +945,7 @@ function buildProdAxis({ prod, box2dWorkerSource, box2dFileSource, audioWorkletS
     if (prod) engineShaders = stripProdShaders(engineShaders);
 
     console.log('\n📝 Step 2: Reading compiled workers...');
-    const { workers, workerCommon, engineWasmSpan, sizes } = readWorkerArtifacts();
+    const { workers, workerCommon, pageChunk, pageExports, engineWasmSpan, sizes } = readWorkerArtifacts();
 
     const debugUICSS = prod
         ? ''
@@ -907,6 +960,8 @@ function buildProdAxis({ prod, box2dWorkerSource, box2dFileSource, audioWorkletS
         compressed: true,
         workers,
         workerCommon,
+        pageChunk,
+        pageExports,
         engineWasmSpan,
         box2dWorkerSource,
         audioWorkletSource,
