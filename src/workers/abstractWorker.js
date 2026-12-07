@@ -35,6 +35,7 @@ import {
 import { Camera } from '../core/camera.js';
 import { Sun } from '../core/sun.js';
 import { LightingControl } from '../core/lightingControl.js';
+import { RendererControl } from '../core/rendererControl.js';
 import { Layer } from '../core/layer.js';
 import { TileMap } from '../core/tileMap.js';
 import { Ray } from '../core/ray.js';
@@ -920,6 +921,9 @@ export class AbstractWorker {
     // DX-LIGHTTICK: the lighting's live controls (lighting.updateInterval), read by pre-render and the renderer each frame.
     if (data.buffers?.lightingControl) LightingControl.bind(data.buffers.lightingControl);
     else LightingControl.unbind();
+    // E-595: the renderer's live controls (renderer.atlasMipmapFilter): any thread writes them, the renderer reads them.
+    if (data.buffers?.rendererControl) RendererControl.bind(data.buffers.rendererControl);
+    else RendererControl.unbind();
 
     // Initialize Layer static class (rendering layers shared across workers)
     if (data.layerData) {

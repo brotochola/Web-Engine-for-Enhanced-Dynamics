@@ -67,11 +67,11 @@ export function registerAtlasPagesUpload(renderer) {
 
 /**
  * The atlas's source over its pages' bitmaps: an array of the largest page's size, a layer a page, with the style and
- * the levels the one picture had (the worker's atlasScaleMode and mipmaps).
+ * the levels the one picture had (the worker's atlasScaleMode, mipmaps and atlasMipmapFilter, E-595).
  * @param {ImageBitmap[]} pages
- * @param {{ scaleMode: string, mipmaps: boolean }} opts
+ * @param {{ scaleMode: string, mipmaps: boolean, mipmapFilter: 'linear' | 'nearest' }} opts
  */
-export function atlasPagesSource(pages, { scaleMode, mipmaps }) {
+export function atlasPagesSource(pages, { scaleMode, mipmaps, mipmapFilter }) {
   let width = 1;
   let height = 1;
   for (let i = 0; i < pages.length; i++) {
@@ -86,6 +86,7 @@ export function atlasPagesSource(pages, { scaleMode, mipmaps }) {
     arrayLayerCount: Math.max(1, pages.length),
     autoGenerateMipmaps: mipmaps,
     scaleMode,
+    mipmapFilter,
     label: 'weed-atlas',
   });
   source.uploadMethodId = ATLAS_PAGES_UPLOAD;

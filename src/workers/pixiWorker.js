@@ -31,6 +31,7 @@ import { MeshRenderer } from '../components/meshRenderer.js';
 import { MeshGeometry } from '../core/meshGeometry.js';
 import { meshUvFillProgram } from '../render/meshUvFillBatch.js';
 import { Sun } from '../core/sun.js';
+import { RendererControl } from '../core/rendererControl.js';
 
 import {
   DEFAULT_LAYERS,
@@ -445,6 +446,11 @@ class PixiRenderer extends AbstractWorker {
     this.autoGenerateMipmaps = false;
     /** From renderer.atlasScaleMode. bigAtlas + loose textures. Both sprite passes share it. */
     this.atlasScaleMode = RENDERER_DEFAULTS.atlasScaleMode;
+    /**
+     * E-595: renderer.atlasMipmapFilter as the atlas's style has it ('linear' or 'nearest'): read at boot, then the
+     * renderer's live word (RendererControl) at each frame.
+     */
+    this.atlasMipmapFilter = RENDERER_DEFAULTS.atlasMipmapFilter;
     /** From renderer.pixelSnapCorners (N-302): with a nearest atlas, an axis-aligned sprite's corners on the pixel grid. */
     this.pixelSnapCorners = RENDERER_DEFAULTS.pixelSnapCorners;
 
@@ -3092,6 +3098,11 @@ class PixiRenderer extends AbstractWorker {
     // the frame throws, in the finally.
     this._frameEncoder.beginFrame();
     try {
+      // E-595: renderer.atlasMipmapFilter written while the game runs (Scene.config): the atlas restyled for this frame.
+      const atlasMipmapFilter = RendererControl.atlasMipmapFilter;
+      if (atlasMipmapFilter !== null && atlasMipmapFilter !== this.atlasMipmapFilter) {
+        this.assets.setAtlasMipmapFilter(atlasMipmapFilter);
+      }
       this.ensureCameraBeforeFirstFrame();
       this.updateCameraTransform();
       this.updateGpuParticleLayers();
@@ -3761,6 +3772,9 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     // E-204: null (the default) is on with a linear atlas, off with a nearest one.
     const mipmaps = rendererConfig.mipmaps ?? RENDERER_DEFAULTS.mipmaps;
     this.autoGenerateMipmaps = mipmaps === null ? this.atlasScaleMode === 'linear' : !!mipmaps;
+    // E-595: how those levels are read (renderer.atlasMipmapFilter, resolved as the scene loaded; unset, as the scale mode).
+    const mipmapFilter = rendererConfig.atlasMipmapFilter;
+    this.atlasMipmapFilter = mipmapFilter === 'nearest' || mipmapFilter === 'linear' ? mipmapFilter : this.atlasScaleMode;
 
     const shadersFetched = this._fetchEngineShaders().then(() => loadMark('shaders fetched'));
     await Promise.all([shadersFetched, this._startPixi(config, backend)]);

@@ -287,6 +287,8 @@ export function buildSceneSharedBuffers(scene) {
     visibleLightsData: scene.buffers.visibleLightsData || null,
     // DX-LIGHTTICK: the lighting's live controls (lightingControl.js: lighting.updateInterval).
     lightingControl: scene.buffers.lightingControl || null,
+    // E-595: the renderer's live controls (rendererControl.js: renderer.atlasMipmapFilter).
+    rendererControl: scene.buffers.rendererControl || null,
     inputData: scene.buffers.inputData,
     // E-197: the input-to-screen latency stamp.
     latencyStamp: scene.buffers.latencyStamp || null,
