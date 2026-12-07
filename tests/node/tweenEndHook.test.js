@@ -92,7 +92,7 @@ async function setup(classes, inboxes = 2) {
     SpriteRenderer.active[i] = 1;
     SpriteRenderer.alpha[i] = 1;
   }
-  Messages.bind(Messages.createBuffers(inboxes, 64, n), []);
+  Messages.bind(Messages.createBuffers(inboxes, 64, n), false);
   Tween.bind(new SharedArrayBuffer(tweenBufferBytes(SLOTS, n)), SLOTS, n);
   heard = [];
   return lw;

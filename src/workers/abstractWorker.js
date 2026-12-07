@@ -99,6 +99,7 @@ import { PoolSlotArray } from '../util/poolSlotWidth.js';
 import { bindPublishedList } from '../util/publishedList.js';
 import { reportWorkerError } from '../util/errorReport.js';
 import { Messages } from '../core/messages.js';
+import { bindWorkerSceneClass } from '../core/sceneCore.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import { setDevChecks } from '../core/debug/devChecks.js';
 import { delayTo, nextFixedDeadline } from '../util/fixedRate.js';
@@ -380,11 +381,6 @@ export class AbstractWorker {
     self.postMessage({ msg: 'log', message, when: Date.now() });
   }
 
-  postMessageToScene(data) {
-    self.postMessage(data);
-    return true;
-  }
-
   reportError(title, error) {
     console.error(`❌ [${this.constructor.name}] ${title}:`, error);
     self.postMessage({
@@ -626,6 +622,8 @@ export class AbstractWorker {
     if (data.sceneClassName && self[data.sceneClassName]) {
       bindSceneGraph(self[data.sceneClassName], self, GameObject, SharedResource);
     }
+    // DX-MESSAGES: Scene.send's debug check compares the class it was called on with the scene this worker runs.
+    bindWorkerSceneClass(data.sceneClassName ? self[data.sceneClassName] : null);
 
     const missingEntities = missingWorkerEntityClasses(data.registeredClasses, self);
     if (missingEntities.length > 0) {
@@ -978,7 +976,7 @@ export class AbstractWorker {
     }
     Messages.bind(
       data.buffers?.messageInboxes ? { inboxes: data.buffers.messageInboxes, spawnGen: data.buffers.messageSpawnGen } : null,
-      data.messageNames
+      data.messageListeners === true
     );
     if (data.buffers?.frameClock && Number.isInteger(data.frameClockSlot)) {
       this._frameClock = bindFrameClock(data.buffers.frameClock);

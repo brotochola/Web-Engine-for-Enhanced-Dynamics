@@ -31,16 +31,16 @@ function pinFive() {
 }
 
 test('a message to a pinned entity goes to its worker\'s inbox', () => {
-  Messages.bind(Messages.createBuffers(2, 16, N), ['hit']);
+  Messages.bind(Messages.createBuffers(2, 16, N), true);
   Messages.pins = pinFive();
   try {
-    Messages.send(5, 'hit', -1, 1); // 5 % 2 is logic1 anyway; pin it elsewhere below
+    Messages.sendFast(5, 1); // 5 % 2 is logic1 anyway; pin it elsewhere below
     Messages.pins[5] = 0;
-    Messages.send(5, 'hit', -1, 2);
-    Messages.send(3, 'hit', -1, 3); // not pinned: 3 % 2 = logic1
+    Messages.sendFast(5, 2);
+    Messages.sendFast(3, 3); // not pinned: 3 % 2 = logic1
     const got = [0, 1].map((w) => {
       const out = [];
-      drainMessages(Messages.inboxI32[w], Messages.inboxF64[w], Messages.views, (target, gen, kind, nums) => out.push(`${target}:${nums[2]}`));
+      drainMessages(Messages.inboxI32[w], Messages.inboxF64[w], Messages.views, (target, gen, kind, nums) => out.push(`${target}:${nums[0]}`));
       return out;
     });
     assert.deepEqual(got, [['5:2'], ['5:1', '3:3']]);

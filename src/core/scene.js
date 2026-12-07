@@ -5,6 +5,7 @@
 import { noteEntityType } from './entityTypes.js';
 import { cameraFloorScaleY, resolveCamera } from '../util/cameraView.js';
 import { GameObject, emptyInstanceTable } from './gameObject.js';
+import { SceneCore, SCENE_SEND_MSG } from './sceneCore.js';
 import { popEntity } from '../util/atomicFreeList.js';
 import { resolveForceProcessOnLogicWorker } from '../util/logicOwner.js';
 import { Transform } from '../components/transform.js';
@@ -179,7 +180,6 @@ import { lpcPieceAsset, pieceSheetJson } from './animationClips.js';
 import { duplicateEntityClassText, warnEntityClassMistakes } from '../util/classGuards.js';
 import { darkLightingText, smallWorldText } from '../util/sceneGuards.js';
 import { checkFirstInstance, setDevChecks } from './debug/devChecks.js';
-import { Messages } from './messages.js';
 import { sharedArrayBufferMissing } from '../util/crossOriginIsolation.js';
 import { reportPoolExhausted, droppedSpawns } from '../util/poolExhaustion.js';
 import {
@@ -218,7 +218,9 @@ const SECTION_DEFAULTS = [
 /** DX-IGPUWARN: the integrated GPU's warning, said once a page. */
 let warnedIntegratedGpu = false;
 
-class Scene {
+// DX-MESSAGES MSG-4: SceneCore holds what a scene class needs on every thread (Scene.send); the bundle's workers have
+// only it.
+class Scene extends SceneCore {
   /** Steps onLoadProgress reports, in boot order (the asset ones overlap). */
   static LOAD_STEPS = Object.freeze([
     'audio', 'scripts', 'buffers', 'adobe', 'atlas', 'tilemaps',
@@ -245,10 +247,9 @@ class Scene {
   static entities = []; // [[EntityClass, poolSize], ...]
   static sharedResources = []; // [[SharedResourceClass, schema], ...]
   static queries = []; // [[ComponentClass, ...], ...] custom active queries to precompute
-  /** Names entities may send each other (sendTo / onMessage): ['hit', 'heal', …]. */
-  static messages = [];
 
   constructor(game) {
+    super();
     this.game = game; // Reference to GameEngine orchestrator
     this.loadedTextures = null;
     /** Absolute scene module href for workers. Set by GameEngine.loadScene. */
@@ -338,8 +339,8 @@ class Scene {
     this._entityErrors = new Map();
     /** True when a registered type defines onMessage or onTweenEnd (its record rides them): the inboxes exist. */
     this._needsMessageInboxes = false;
-    /** gameObject.emit listeners: name → fn[]. */
-    this._eventListeners = new Map();
+    /** DX-MESSAGES: a registered type defines onMessage, so send and sendFast deliver (and send's ports exist). */
+    this._messageListeners = false;
     this._entityErrorsDismissed = false;
     /** Pending pauseAndSettle barrier: { id, left, resolve }. */
     this._barrier = null;
@@ -680,16 +681,10 @@ class Scene {
     warnMissingListenerTags(this.registeredClasses, GameObject);
     // DX-GUARDS C3, C4: a tickInterval that needs staggeredUpdates, an empty tick the workers still call.
     warnEntityClassMistakes(this.registeredClasses, GameObject, this.config);
-    const messageNames = this.constructor.messages || [];
     for (const r of this.registeredClasses) {
       const onMessage = definesHook(r.class, GameObject, 'onMessage');
+      if (onMessage) this._messageListeners = true;
       if (onMessage || definesHook(r.class, GameObject, 'onTweenEnd')) this._needsMessageInboxes = true;
-      if (onMessage && messageNames.length === 0) {
-        console.warn(
-          `WeedJS: ${r.class.name} defines onMessage but ${this.constructor.name} declares no static messages, ` +
-            "so nothing can be sent to it. Add static messages = ['hit', …] to the scene."
-        );
-      }
     }
 
     // Lighting / flash flags may need optional SoA even with no entity listing them yet
@@ -1616,42 +1611,18 @@ class Scene {
   }
 
   /**
-   * Send an entity a message from the scene (main thread): it runs
-   * onMessage(name, -1, a, b, c, d) next frame. `name` must be in static messages.
-   * @returns {boolean} false when not sent
+   * DX-MESSAGES: a message from Scene.send (`PredatorsScene.send(data)` on any thread: an entity's code, a worker, the
+   * page). Runs on the main thread as it arrives, with its own copy of data. Override it.
+   * @param {*} data
    */
-  sendToEntity(index, name, a = 0, b = 0, c = 0, d = 0) {
-    return Messages.send(index, name, -1, a, b, c, d);
-  }
+  onMessage(data) {}
 
-  /**
-   * Listen to gameObject.emit(name, data): fn(data, entityIndex, className).
-   * @param {string} name
-   * @param {(data: *, entityIndex: number, className: string) => void} fn
-   * @returns {() => void} removes the listener
-   */
-  on(name, fn) {
-    let list = this._eventListeners.get(name);
-    if (list === undefined) {
-      list = [];
-      this._eventListeners.set(name, list);
-    }
-    list.push(fn);
-    return () => this.off(name, fn);
-  }
-
-  off(name, fn) {
-    const list = this._eventListeners.get(name);
-    if (list === undefined) return;
-    const i = list.indexOf(fn);
-    if (i >= 0) list.splice(i, 1);
-  }
-
-  /** Run the scene.on listeners of an entity's emit (from a worker, or a page instance). */
-  _dispatchEntityEvent(name, data, entityIndex, className) {
-    const list = this._eventListeners.get(name);
-    if (list !== undefined) {
-      for (let i = 0; i < list.length; i++) list[i](data, entityIndex, className);
+  /** @internal A Scene.send message: onMessage, a throw caught and reported with the scene's class. */
+  _deliverMessage(data) {
+    try {
+      this.onMessage(data);
+    } catch (error) {
+      console.error(`WeedJS: ${this.constructor.name}.onMessage threw:`, error);
     }
   }
 
@@ -1704,18 +1675,6 @@ class Scene {
    */
   update(dtRatio, deltaTime, accumulatedTime, frameNumber) {
     // Override this for per-frame scene logic
-  }
-
-  /**
-   * Worker → main: entity posted via `GameObject.sendMessageToScene` / SceneBridge.
-   * @param {*} data
-   * @param {number} entityIndex
-   * @param {string} className
-   * @param {string} workerName
-   * @param {number} workerIndex
-   */
-  onMessageFromGameObject(data, entityIndex, className, workerName, workerIndex) {
-    // Override this in scenes that want to react to worker-side entity messages.
   }
 
   createSharedBuffers() {
@@ -2306,8 +2265,8 @@ class Scene {
 
       // Show a visible error message on the page
       this._showFatalErrorMessage(workerName, title, message);
-    } else if (e.data.msg === 'gameObjectEvent') {
-      this._dispatchEntityEvent(e.data.name, e.data.data, e.data.entityIndex, e.data.className);
+    } else if (e.data.msg === SCENE_SEND_MSG) {
+      this._deliverMessage(e.data.data);
     } else if (e.data.msg === 'entityError' || e.data.msg === 'entityErrorCount') {
       this._onEntityError(e.data, e.currentTarget.name);
     } else if (e.data.msg === 'box2dReady') {
@@ -2435,14 +2394,6 @@ class Scene {
         this._pendingSpawnBatch.delete(workerIndex);
         pending.resolve(e.data);
       }
-    } else if (e.data.msg === 'messageFromGameObject') {
-      this.onMessageFromGameObject(
-        e.data.data,
-        e.data.entityIndex,
-        e.data.className,
-        e.currentTarget.name,
-        e.data.workerIndex
-      );
     } else {
       // Log unexpected messages for debugging
       debugWorkerLog(`[Scene] 📨 Received message from ${e.currentTarget.name}:`, e.data.msg, e.data);

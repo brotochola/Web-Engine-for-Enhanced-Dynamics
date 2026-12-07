@@ -1,8 +1,6 @@
-// E-537: the APIs only an instance had, by index. GameObject.sendTo(from, to, ...), GameObject.emit(i, ...),
-// GameObject.sendMessageToScene(i, ...), GameObject.isCollidingWith(i, other), the layer and feed-bit statics and
-// GameObject.addDecoration(i, ...) do what the entity's methods do. Each case runs the method on one entity and the
-// static on a twin from the same columns, and compares what they wrote: the columns, the messages sent, the payloads
-// posted.
+// E-537: the APIs only an instance had, by index. GameObject.isCollidingWith(i, other), the layer and feed-bit statics
+// and GameObject.addDecoration(i, ...) do what the entity's methods do. Each case runs the method on one entity and
+// the static on a twin from the same columns, and compares what they wrote.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -13,14 +11,11 @@ import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
 import { MeshRenderer } from '../../src/components/meshRenderer.js';
 import { AdobeAnimComponent } from '../../src/components/adobeAnimComponent.js';
 import { DecorationComponent } from '../../src/components/decorationComponent.js';
-import { Messages } from '../../src/core/messages.js';
 import { Layer } from '../../src/core/layer.js';
 import { noteEntityType } from '../../src/core/entityTypes.js';
-import { drainMessages } from '../../src/util/messageRing.js';
 import { collisionPairKey } from '../../src/util/utils.js';
 import { decorationFacadeCount } from '../../src/util/decorationFacades.js';
 import { bindDecorationPool, decorationRow } from '../helpers/decorationPoolWorld.mjs';
-import { loadWorker, postedMessages } from '../bench/workerHarness.mjs';
 
 const N = 16;
 const D = DecorationComponent;
@@ -63,49 +58,6 @@ function withLogicSelf(frameCollisions, fn) {
     else globalThis.self = previous;
   }
 }
-
-test('E-537: GameObject.sendTo(from, to, ...) sends what entity.sendTo(to, ...) sends', () => {
-  bindEntities();
-  Messages.bind(Messages.createBuffers(1, 64, N), ['hit', 'heal']);
-  try {
-    const a = entity(Walker, 2);
-    assert.equal(a.sendTo(5, 'hit', 1.5, -2, 3, 4), true);
-    assert.equal(a.sendTo(entity(Walker, 6), 'heal'), true);
-    assert.equal(GameObject.sendTo(2, 5, 'hit', 1.5, -2, 3, 4), true);
-    assert.equal(GameObject.sendTo(2, 6, 'heal'), true);
-    assert.equal(GameObject.sendTo(-1, 7, 'heal', 9), true, 'from the scene');
-    const got = [];
-    drainMessages(Messages.inboxI32[0], Messages.inboxF64[0], Messages.views, (t, gen, kind, nums) => got.push([t, ...nums]));
-    assert.deepEqual(got.slice(0, 2), got.slice(2, 4), 'the instance and the static sent the same');
-    assert.deepEqual(got[0], [5, 0, 2, 1.5, -2, 3, 4]);
-    assert.deepEqual(got[4], [7, 1, -1, 9, 0, 0, 0]);
-  } finally {
-    Messages.unbind();
-  }
-});
-
-test('E-537: GameObject.emit(i, ...) and sendMessageToScene(i, ...) post what the entity\'s methods post', async () => {
-  bindEntities();
-  await loadWorker('particleWorker.js', 'particleWorker'); // a worker-like self that records what it posts
-  const e = entity(Clip, 9);
-  const before = postedMessages().length;
-  e.emit('died', { score: 40 });
-  GameObject.emit(9, 'died', { score: 40 });
-  e.sendMessageToScene({ kind: 'ping' });
-  GameObject.sendMessageToScene(9, { kind: 'ping' });
-  const posted = postedMessages().slice(before);
-  assert.equal(posted.length, 4);
-  assert.deepEqual(posted[0], posted[1]);
-  assert.deepEqual(posted[0], { msg: 'gameObjectEvent', name: 'died', data: { score: 40 }, entityIndex: 9, className: 'Clip' });
-  assert.deepEqual(posted[2], posted[3]);
-  assert.equal(posted[2].msg, 'messageFromGameObject');
-  assert.equal(posted[2].entityIndex, 9);
-  assert.equal(posted[2].className, 'Clip');
-  // An index no registered type holds: no class name, as an entity without one sent.
-  Transform.entityType[10] = 60;
-  GameObject.emit(10, 'died');
-  assert.equal(postedMessages().at(-1).className, null);
-});
 
 test('E-537: GameObject.isCollidingWith(i, other) reads the pair the instance reads', () => {
   const pairs = new Set([collisionPairKey(3, 12)]);

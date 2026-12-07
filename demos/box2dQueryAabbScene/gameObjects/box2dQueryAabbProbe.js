@@ -1,6 +1,6 @@
 import WEED from '/src/index.js';
 
-const { GameObject, RigidBody, Collider, SpriteRenderer, Box2d, enums } = WEED;
+const { GameObject, RigidBody, Collider, SpriteRenderer, Box2d, enums, Scene } = WEED;
 const { ShapeType } = enums;
 
 /**
@@ -86,7 +86,7 @@ export class Box2dQueryAabbProbe extends GameObject {
           `[Box2dQueryAabbProbe] FAIL expectedMin=${this._expectedMin} count=${count} circle=${circleCount} rays=${rayHits.length} foundSelf=${foundSelf} foundSelfCircle=${foundSelfCircle} foundRay=${foundRay}`,
         );
       }
-      this.sendMessageToScene({
+      Scene.send({
         type: 'box2dQueryAabbSelfCheck',
         ok,
         count,

@@ -219,7 +219,7 @@ Each hook has two forms. The method runs on the entity's instance (`this`). The 
 | `onScreenEnter()` | `static onScreenEnter(entityIndex)` | `CameraInOutListener` | The camera's view now holds the entity. Runs on a logic worker, after its tick (after the ticks for a type without tick()). |
 | `onScreenExit()` | `static onScreenExit(entityIndex)` | `CameraInOutListener` | The camera's view no longer holds it. Runs on a logic worker, after its tick (after the ticks for a type without tick()). |
 | `onGotShot(damage, hitX, hitY, ownerId, shooterEntityType)` | `static onGotShot(entityIndex, damage, hitX, hitY, ownerId, shooterEntityType)` |  | A BulletPool bullet hit this entity: the damage, where, the shooter and its entity type. Runs on a logic worker, at the start of its frame. |
-| `onMessage(name, from, a, b, c, d)` | `static onMessage(entityIndex, name, from, a, b, c, d)` |  | A message from sendTo or scene.sendToEntity (the scene lists its name in static messages); from is the sender's index, -1 for the scene. Runs on a logic worker, the frame after it was sent, before the ticks. |
+| `onMessage(data)` | `static onMessage(entityIndex, data)` |  | A message from Type.send(data, i), its own copy, or from Type.sendFast(numbers, i): the number sent, or a Float64Array of the numbers that the engine reuses (valid during the call). Runs on the logic worker that runs it, the frame after it was sent, before the ticks. |
 | `onTweenEnd(slot)` | `static onTweenEnd(entityIndex, slot)` |  | One of its tweens ended its last cycle (after its delay, repeats and yoyo, on scaled time); slot is the one Tween.to returned, already free. Not after Tween.cancel or a despawn; once for an xy + paint pair; never for Tween.toZoom. Runs on its logic worker, before the ticks, the frame the tween ended or the next. |
 | `onAnimationEnd(name)` | `static onAnimationEnd(entityIndex, name)` |  | A play-once animation (setAnimation(name, false)) or an Adobe clip played without loop finished, on screen or off. Runs on the logic worker that ticks it, after the ticks. |
 | `onAnimationEvent(name)` | `static onAnimationEvent(entityIndex, name)` | `LpcAnimComponent` | A step of its .lpc action that names an event (the file's step events: fire, hit, land...) started: every one its clock passed since the frame before, loops included, on screen or off. Runs on the logic worker that ticks it, after the ticks. |
@@ -264,8 +264,8 @@ Every entity can be written as objects (methods on the instance, `this` the enti
 | The collider's size | `this.collider.radius = r` | `Collider.setRadius(i, r)` (a write to `Collider.radius[i]` does not reach Box2D) |
 | Where it faces | `this.directionalSprite.facing = a` | `DirectionalSprite.setFacing(i, a)` |
 | A muzzle flash | `Flash.spawn({ x, y })` | `Flash.spawnIndex({ x, y })`, or a preset: `Flash.spawnPreset(MUZZLE_FLASH, x, y)` |
-| A message to another entity | `this.sendTo(other, 'hit', 10)` | `GameObject.sendTo(i, other, 'hit', 10)` |
-| Tell the page | `this.emit('died', data)`, `this.sendMessageToScene(data)` | `GameObject.emit(i, 'died', data)`, `GameObject.sendMessageToScene(i, data)` |
+| A message to another entity | `Hero.sendFast(numbers, other)`, `Hero.send(data, other)` | the same: the receiver's class is the address |
+| Tell the page | `MyScene.send(data)` | the same |
 | Touching another one now? | `this.isCollidingWith(other)` | `GameObject.isCollidingWith(i, other)` |
 | Its layers | `this.setLayer('fx')`, `this.setLayers(names)`, `this.layerName` | `GameObject.setLayer(i, 'fx')`, `GameObject.setLayers(i, names)`, `GameObject.layerName(i)` |
 | Attach a decoration | `this.addDecoration('hat', 0, -20, 1, 1, 1)` | `GameObject.addDecoration(i, 'hat', 0, -20, 1, 1, 1)` (its pool id; no facade made) |
@@ -312,10 +312,10 @@ class Walker extends GameObject {
 }
 ```
 
-What makes an instance on the ECS way: nothing it calls. `spawnIndex` sets the entity up by index (the config's engine keys through the component statics, a static `onSpawned(i, config)` for the rest; a class whose `onSpawned` is a method gets the instance that method runs on), FSM states get the index, every entity method has its component's static by index (`SpriteRenderer.setAlpha(i, a)`, `Collider.setRadius(i, r)`, `RigidBody.setVelocity(i, vx, vy)`, `Transform.setPosition(i, x, y)`, `AdobeAnimComponent.play(i, clip)`, `MeshRenderer.setTint(i, c)`) or GameObject's (`GameObject.sendTo(i, other, name)`, `GameObject.emit(i, name, data)`, `GameObject.setLayer(i, name)`, `GameObject.addDecoration(i, ...)`), a decoration's setters take its pool id (`Decoration.setAlpha(id, a)`), and `GameObject.get(i)` makes the instance where code asks for it. The statics and the methods do the same work and write the same columns, and the class of entity `i` comes from its type, so a static needs no instance to know which renderers or body the entity has. A decoration's pool id is a raw slot: `Decoration.setAlpha(id, a)` writes whatever decoration the slot holds now, where a facade kept from `Decoration.get(id)` stops writing once its decoration despawns.
+What makes an instance on the ECS way: nothing it calls. `spawnIndex` sets the entity up by index (the config's engine keys through the component statics, a static `onSpawned(i, config)` for the rest; a class whose `onSpawned` is a method gets the instance that method runs on), FSM states get the index, every entity method has its component's static by index (`SpriteRenderer.setAlpha(i, a)`, `Collider.setRadius(i, r)`, `RigidBody.setVelocity(i, vx, vy)`, `Transform.setPosition(i, x, y)`, `AdobeAnimComponent.play(i, clip)`, `MeshRenderer.setTint(i, c)`) or GameObject's (`GameObject.setLayer(i, name)`, `GameObject.addDecoration(i, ...)`), a decoration's setters take its pool id (`Decoration.setAlpha(id, a)`), and `GameObject.get(i)` makes the instance where code asks for it. The statics and the methods do the same work and write the same columns, and the class of entity `i` comes from its type, so a static needs no instance to know which renderers or body the entity has. A decoration's pool id is a raw slot: `Decoration.setAlpha(id, a)` writes whatever decoration the slot holds now, where a facade kept from `Decoration.get(id)` stops writing once its decoration despawns.
 
 ```javascript
-const { GameObject, SpriteRenderer, Collider, CollisionListener, Transform, Decoration, Time } = WEED;
+const { Scene, GameObject, SpriteRenderer, Collider, CollisionListener, Transform, Decoration, Time } = WEED;
 
 // A lantern written ECS-style: it hangs a glow decoration, flickers it, and tells the player who touches it. Its own
 // state is a column of the class (one slot per entity of its pool), its work statics by index: no instance is made.
@@ -339,15 +339,15 @@ class Lantern extends GameObject {
   }
   static onCollisionEnter(i, other) {
     if (!GameObject.is(other, Player)) return;
-    GameObject.sendTo(i, other, 'lit'); // the scene lists 'lit' in its static messages
-    GameObject.emit(i, 'lanternLit', { x: Transform.x[i], y: Transform.y[i] }); // the page: scene.on('lanternLit', fn)
+    Player.sendFast(1, other); // any number: being lit is the only message a player gets
+    Scene.send({ event: 'lanternLit', x: Transform.x[i], y: Transform.y[i] }); // the page: the scene's onMessage(data)
   }
 }
 
 class Player extends GameObject {
   static components = [SpriteRenderer, Collider];
-  static onMessage(i, name) {
-    if (name === 'lit') SpriteRenderer.setTint(i, 0xffe0a0);
+  static onMessage(i, data) {
+    SpriteRenderer.setTint(i, 0xffe0a0);
   }
 }
 ```
@@ -676,42 +676,107 @@ if (this.isCollidingWith(playerIndex)) {
 
 Use collision **callbacks** for edge-triggered logic (enter/exit). Use `isCollidingWith()` inside `tick()` when you need "am I currently overlapping?" without maintaining your own state.
 
-### Messages between entities (`sendTo` / `onMessage`), and to the scene (`emit` / `on`)
+### Messages: `send`, `sendFast` and `onMessage`
 
-An entity can tell another one something without sharing a component field:
+The receiver's class is the address. An entity, the scene's code or the page sends with one call, and the receiver's
+`onMessage(data)` runs:
 
 ```javascript
-class Arena extends WEED.Scene {
-  static messages = ['hit', 'heal'];   // the names entities may send
-  static entities = [[Hero, 1], [Slime, 200]];
-}
+const HIT = 1;
+const hit = new Float64Array(3); // made once and reused: then sendFast makes nothing at all
 
 class Slime extends GameObject {
+  static components = [CollisionListener];
   onCollisionEnter(other) {
-    if (GameObject.is(other, Hero)) this.sendTo(other, 'hit', 10); // name, then up to 4 numbers
+    if (!GameObject.is(other, Hero)) return;
+    hit[0] = HIT;
+    hit[1] = 10;
+    hit[2] = this.index; // no sender is added: put it in the message
+    Hero.sendFast(hit, other); // numbers, through shared memory
   }
 }
 
 class Hero extends GameObject {
   static components = [Health, CollisionListener];
-  onMessage(name, from, a) {
-    if (name === 'hit') this.health.hp -= a;
-    if (this.health.hp <= 0) this.emit('died', { score: this.health.score }); // to the main thread
+  onMessage(data) {
+    if (data[0] === HIT) this.health.hp -= data[1]; // from sendFast: a Float64Array, valid during this call
+    else if (data.quest) this.startQuest(data); // from send: its own copy, kept if it likes
+    if (this.health.hp <= 0) Arena.send({ event: 'died', score: this.health.score }); // to the page
   }
 }
 
-// main thread
-scene.on('died', (data, entityIndex, className) => showGameOver(data.score));
-scene.sendToEntity(heroIndex, 'heal', 25);          // from the scene: from = -1
+class Arena extends WEED.Scene {
+  static entities = [[Hero, 1], [Slime, 200]];
+  onMessage(data) {
+    if (data.event === 'died') showGameOver(data.score); // the main thread, as the message arrives
+  }
+}
+
+// from the scene's code, or any entity: anything structured-cloneable
+Hero.send({ quest: 'rescue', reward: 50 }, heroIndex);
 ```
 
-- `onMessage(name, from, a, b, c, d)` runs **next frame, before `tick`**, on the logic worker that owns the target (`target % numberOfLogicWorkers`, like collision callbacks). `from` is the sender's index, `-1` for the scene.
-- Names must be in the scene's `static messages` (every worker maps them to the same id); an unknown name throws and says what to add. A class with `onMessage` in a scene without `static messages` gets a warning at load.
-- Payload: up to four numbers. Nothing is allocated to send or deliver. Each logic worker's inbox holds `logic.messageInboxNumbers` numbers between two frames (default 16 384, with room for a 16-byte header every four numbers, rounded up to a power of two); a full inbox warns once and drops.
-- A message to an entity that despawns before delivery is dropped, even if a new entity took its index.
-- The inboxes exist only when some type defines `onMessage`; otherwise `sendTo` warns once and does nothing.
-- `emit(name, data)` goes to the main thread by `postMessage` (`data` is structured-cloned): for rare events (died, level won), not every frame. `scene.on` returns a function that removes the listener.
-- By index, with no instance: `GameObject.sendTo(from, to, name, a, b, c, d)`, `GameObject.emit(i, name, data)` and `GameObject.sendMessageToScene(i, data)` send what the methods send (the listener gets entity `i` and its class's name).
+- **`Type.sendFast(numbers, i)`**: a number, a numeric typed array (`Float64Array`, `Float32Array`, `Int32Array`,
+  `Uint8Array`…) or an array of numbers, up to 256 a message; anything else throws and points to `send`. It goes
+  through the inbox of the target's logic worker, in shared memory: nothing is made to send or to deliver. It arrives as
+  a number when one number was sent, else as a `Float64Array` of the length sent, which the engine reuses (one per
+  length): copy it to keep it. Entities only.
+- **`Type.send(data, i)`**: anything structured-cloneable, through a `MessagePort` to the target's logic worker (a
+  target on the sender's own worker gets a `structuredClone`): the receiver gets its own copy. A clone, and garbage on
+  both sides: for messages sent once or now and then. It works from the page and from the logic workers; from another
+  thread it warns once and returns `false`.
+- Both return `false` when nothing was sent: no entity type of the scene defines `onMessage` (a warning, once), the
+  inbox is full (`sendFast`), or `i` is not a live entity (`send`; an entity a page `spawn` made this frame is live on
+  its logic worker's next frame).
+- `onMessage(data)`, or `static onMessage(i, data)` without an instance, runs **next frame, before `tick`**, on the
+  logic worker that runs the target (its pinned worker, else `target % numberOfLogicWorkers`, like collision
+  callbacks). A message sent while that worker delivers waits for its next frame. A message to an entity that despawns
+  before delivery is dropped, even if a new entity took its index. Messages of one kind from one sender keep their
+  order; a `send` and a `sendFast` travel by different roads and keep none between them.
+- The index is required. In debug mode `Hero.send` or `Hero.sendFast` with an `i` that is not a `Hero` (nor a
+  subclass) throws and names its class; `GameObject.send(data, i)` and `GameObject.sendFast(numbers, i)` take any
+  entity.
+- Each logic worker's inbox holds `logic.messageInboxNumbers` numbers between two frames (16 384 by default). A message
+  of n numbers takes the room of n + 2 (a 16-byte header), so the default holds about 10 900 messages of one number,
+  5 460 of four or 1 820 of sixteen. A full inbox warns once and drops until it drains. While the game is paused, `send`
+  messages wait in the receiving worker's queue, with no cap (debug mode warns past 10 000).
+- **`MyScene.send(data)`**, or `Scene.send(data)` from code that does not know the scene's class: the scene's
+  `onMessage(data)` runs on the main thread as the message arrives, with its own copy (sent from the page too: in a
+  microtask). A throw in it is caught and reported with the scene's class. In debug mode `MyScene.send` while another
+  scene runs throws.
+- Imports: an entity's file may import its scene class and use it inside its functions only. The scene's file imports
+  the entities, so while an entity's file loads the scene class is not defined yet.
+
+#### Data that changes every frame goes in a `SharedResource`
+
+Messages are events. What changes every frame (a position others follow, the score, the wind) goes in a
+[`SharedResource`](#sharedresource-world-blobs), which every thread reads with no message at all. Three recipes:
+
+```javascript
+// 1. Events that add up: one atomic add from any thread, read and cleared by the target
+static sharedResources = [[Hits, { damage: { type: Int32Array, length: ENTITY_COUNT, mailbox: true } }]];
+Hits.damage.add(10, hero); // many senders, many threads, at once
+const damage = Hits.damage.exchange(0, this.index); // the hero, in its tick
+// a push: fixed point in integers (Math.round(dx * 1000)), divided back by the reader
+
+// 2. The last one wins: data, then a flag
+Panic.x[i] = fromX; // Float32Array fields: plain writes
+Panic.y[i] = fromY;
+Panic.flag.store(1, i); // an integer mailbox: publishes the writes above
+if (Panic.flag.exchange(0, this.index)) this.flee(Panic.x[this.index], Panic.y[this.index]);
+// with several writers in one frame the fields may mix two of them: use it when any of them will do
+
+// 3. Any data from one writer, read whenever: a version around it
+Weather.version.add(1); // odd: being written
+Weather.windX[0] = 3.7;
+Weather.windY[0] = -1.2;
+Weather.version.add(1); // even: done
+// the reader reads the version, the data, the version again, and keeps the data when both are the same even number
+```
+
+Atomics work on integer arrays only (a JavaScript rule, so `SharedResource` refuses `mailbox` on float fields); plain
+fields take any value, float included, and an integer flag or version published after them makes them visible to the
+reader that sees it.
 
 ### When a play-once animation ends (`onAnimationEnd`)
 
@@ -726,7 +791,7 @@ onAnimationEnd(name) {
 }
 ```
 
-Spritesheet animations and Adobe clips played without loop (`adobeAnimComponent.play(name, false)`) call it once their last frame has had its time, on screen or off (a frame comes from the time since the animation started, at its speed): on the logic worker that ticks the entity, after that frame's ticks, once per play. A speed change (`setAnimationSpeed`, `adobeAnimComponent.playbackRate`) moves the end, and a paused clip waits; a looping sprite animation set to play once (`setAnimation` with the animation it plays and `false`, or `setAnimationLoop(false)`) finishes the cycle it is in first. `static messages` is not needed for it.
+Spritesheet animations and Adobe clips played without loop (`adobeAnimComponent.play(name, false)`) call it once their last frame has had its time, on screen or off (a frame comes from the time since the animation started, at its speed): on the logic worker that ticks the entity, after that frame's ticks, once per play. A speed change (`setAnimationSpeed`, `adobeAnimComponent.playbackRate`) moves the end, and a paused clip waits; a looping sprite animation set to play once (`setAnimation` with the animation it plays and `false`, or `setAnimationLoop(false)`) finishes the cycle it is in first.
 
 ### Sprites drawn from several directions (`DirectionalSprite`)
 

@@ -136,14 +136,18 @@ function anchorOn(go, sheet) {
   if (s !== 1) go.setScale(s, s);
 }
 
-/** The page's messages to an element: 'move' to a point, 'turn' to a facing (a volume turns with it). */
-function onBenchMessage(go, name, a, b) {
-  if (name === 'move') {
-    go.x = a;
-    go.y = b;
-  } else if (name === 'turn' && go.directionalSprite) {
-    go.directionalSprite.facing = a;
-    if (go._volume) go.rotation = volumeRotation(go._sheet, a);
+// What the panel tells an element, from the scene (GameObject.sendFast): [MOVE, x, y] or [TURN, facing].
+const MOVE = 1;
+const TURN = 2;
+
+/** The page's messages to an element: move to a point, turn to a facing (a volume turns with it). */
+function onBenchMessage(go, data) {
+  if (data[0] === MOVE) {
+    go.x = data[1];
+    go.y = data[2];
+  } else if (data[0] === TURN && go.directionalSprite) {
+    go.directionalSprite.facing = data[1];
+    if (go._volume) go.rotation = volumeRotation(go._sheet, data[1]);
   }
 }
 
@@ -165,8 +169,8 @@ class Prop extends GameObject {
     applyLook(this, sheet, l, hull, facing);
   }
 
-  onMessage(name, from, a, b) {
-    onBenchMessage(this, name, a, b);
+  onMessage(data) {
+    onBenchMessage(this, data);
   }
 }
 
@@ -187,8 +191,8 @@ class Car extends GameObject {
     applyLook(this, sheet, l, hull, facing);
   }
 
-  onMessage(name, from, a, b) {
-    onBenchMessage(this, name, a, b);
+  onMessage(data) {
+    onBenchMessage(this, data);
   }
 }
 
@@ -205,8 +209,8 @@ class Tree extends GameObject {
     applyLook(this, 'arboles', look ?? defaultLook('arboles'), null, 0);
   }
 
-  onMessage(name, from, a, b) {
-    onBenchMessage(this, name, a, b);
+  onMessage(data) {
+    onBenchMessage(this, data);
   }
 }
 
@@ -225,8 +229,8 @@ class Walker extends GameObject {
     applyLook(this, 'civil7', look ?? defaultLook('civil7'), null, facing);
   }
 
-  onMessage(name, from, a, b) {
-    onBenchMessage(this, name, a, b);
+  onMessage(data) {
+    onBenchMessage(this, data);
   }
 
   tick(dtRatio) {
@@ -267,11 +271,11 @@ class Lamp extends GameObject {
     this.setPosition(cx + Math.cos(phase) * r, cy + Math.sin(phase) * r * FLOOR_SCALE_Y);
   }
 
-  onMessage(name, from, a, b) {
-    if (name !== 'move') return;
-    this.cx = a;
-    this.cy = b;
-    this.setPosition(a + Math.cos(this.phase) * this.r, b + Math.sin(this.phase) * this.r * FLOOR_SCALE_Y);
+  onMessage(data) {
+    if (data[0] !== MOVE) return;
+    this.cx = data[1];
+    this.cy = data[2];
+    this.setPosition(this.cx + Math.cos(this.phase) * this.r, this.cy + Math.sin(this.phase) * this.r * FLOOR_SCALE_Y);
   }
 
   tick(dtRatio, dt) {
@@ -378,8 +382,6 @@ export class LightBenchScene extends Scene {
 
   // Room for what the panel adds, and for an element spawned again while the old one goes.
   static entities = [[Prop, 48], [Car, 16], [Tree, 24], [Walker, 2], [Lamp, 16]];
-
-  static messages = ['move', 'turn'];
 
   _panel = null;
   _overlay = null;
@@ -549,7 +551,8 @@ export class LightBenchScene extends Scene {
   _turn(el, by) {
     if (el.kind !== 'prop' && el.kind !== 'car') return;
     el.facing += by;
-    if (el.index >= 0) this.sendToEntity(el.index, 'turn', el.facing);
+    // Any element's class: the scene sends through GameObject.
+    if (el.index >= 0) GameObject.sendFast([TURN, el.facing], el.index);
     this._ui?.facing?.set(Math.round(((((el.facing / DEG) % 360) + 360) % 360) * 10) / 10);
     this._refreshCode();
   }
@@ -686,7 +689,7 @@ export class LightBenchScene extends Scene {
             t.x = nx;
             t.y = ny;
           }
-          if (t.index >= 0) this.sendToEntity(t.index, 'move', nx, ny);
+          if (t.index >= 0) GameObject.sendFast([MOVE, nx, ny], t.index);
         }
       }
     }

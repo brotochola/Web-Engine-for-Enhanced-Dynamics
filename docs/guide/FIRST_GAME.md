@@ -25,7 +25,7 @@ If you know Unity, Godot or Phaser, keep [COMING_FROM.md](./COMING_FROM.md) open
 
 ## 2. The scene
 
-A scene declares its settings, how many of each entity it may hold, and the message names its entities send each other.
+A scene declares its settings and how many of each entity it may hold.
 
 The file does not import the engine. The workers load it too, and `WEED` is already defined: by the page's import, and by each worker for itself. So the file starts with the names it uses:
 
@@ -44,7 +44,6 @@ export class CoinRushScene extends Scene {
     lighting: { enabled: false },
   };
 
-  static messages = ['hit', 'collect'];
   static entities = [
     [Player, 1],
     [Coin, 64],
@@ -138,15 +137,18 @@ class Coin extends GameObject {
   }
 }
 
+// at the top of the file
+const COLLECT = 1;
+
 // in Player
 onCollisionEnter(other) {
-  if (GameObject.is(other, Coin)) this.sendTo(other, 'collect');
+  if (GameObject.is(other, Coin)) Coin.sendFast(COLLECT, other);
 }
 ```
 
 - `onCollisionEnter` only runs for types that list `CollisionListener` (the scene warns at load if you forget it). `other` is the other entity's **index**.
 - `GameObject.is(other, Coin)` asks what the entity at that index is (subclasses count). `this.is(Coin)` asks about this one.
-- `sendTo(other, 'collect')` delivers `onMessage('collect', …)` on the coin, next frame, on the thread that owns the coin. Names come from the scene's `static messages`, and the payload is up to four numbers.
+- `Coin.sendFast(COLLECT, other)` delivers `onMessage(COLLECT)` on the coin, next frame, before its `tick`, on the thread that runs the coin. The class is the address: in debug mode, an `other` that is not a `Coin` throws. `sendFast` carries numbers (one, or up to 256 in an array) and makes nothing; `Coin.send(data, other)` carries anything, as a copy, for messages that need more than numbers.
 
 ## 8. Tweens: a pulse and a fade
 
@@ -158,10 +160,10 @@ Tween.to(this.index, { scaleX: this.scaleX * 1.3, scaleY: this.scaleY * 1.3 }, 4
 });
 
 // in Coin
-onMessage(name) {
-  if (name === 'collect' && this.collider.active) {
+onMessage(data) {
+  if (data === COLLECT && this.collider.active) {
     this.collider.active = 0; // no second pickup while it fades
-    this.emit('coin');
+    CoinRushScene.send({ event: 'coin' });
     Tween.cancel(this.index); // the pulse: a cancelled tween does not call onTweenEnd
     Tween.to(this.index, { alpha: 0 }, 200, PARTICLE_EASE.QUAD_OUT);
   }
@@ -189,7 +191,7 @@ class Slime extends GameObject {
 
   onCollisionEnter(other) {
     if (!GameObject.is(other, Player)) return;
-    this.sendTo(other, 'hit', 1);
+    Player.sendFast(1, other); // the damage
     const dx = this.x - Transform.x[other];
     const dy = this.y - Transform.y[other];
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -203,17 +205,25 @@ class Slime extends GameObject {
 ## 10. The HUD is HTML
 
 ```js
-// in Player.onMessage
-this.emit('hp', { hp: this.health.hp });
+// in Player
+onMessage(damage) {
+  if (this.health.hp <= 0) return;
+  this.health.hp -= damage;
+  CoinRushScene.send({ event: 'hp', hp: this.health.hp });
+  // …at 0: CoinRushScene.send({ event: 'died' }) and despawn
+}
 
-// in the scene's create()
-this.on('hp', ({ hp }) => {
-  hud('hp', `HP ${hp}`);
-  Camera.shake(10, 160);
-});
+// in the scene
+onMessage(data) {
+  if (data.event === 'hp') {
+    hud('hp', `HP ${data.hp}`);
+    Camera.shake(10, 160);
+  }
+  // …'coin' and 'died'
+}
 ```
 
-Entities run on workers, which cannot touch the page. `this.emit(name, data)` posts to the main thread, where `scene.on(name, fn)` gets it. The HUD is a few `<div>`s (see `hud()` at the end of the file). Use `emit` for events, not for something that changes every frame.
+Entities run on workers, which cannot touch the page. `CoinRushScene.send(data)` posts a copy of `data` to the main thread, where the scene's `onMessage(data)` runs as it arrives. In a game split into files, an entity's file may import its scene and use it inside its methods only: the scene's file imports the entities too, so the scene class is not defined yet while an entity's file loads. Code that does not know the scene's class sends `Scene.send(data)`. The HUD is a few `<div>`s (see `hud()` at the end of the file). Send events, not something that changes every frame: that goes in a `SharedResource` the page reads.
 
 ## 11. Levels and restarting
 
@@ -221,11 +231,14 @@ Entities run on workers, which cannot touch the page. `this.emit(name, data)` po
 create(data) {
   this.level = data?.level ?? 1;
   this.score = data?.score ?? 0;
-  this.on('coin', () => {
+}
+
+onMessage(data) {
+  if (data.event === 'coin') {
     this.score++;
     this.coinsLeft--;
     if (this.coinsLeft === 0) this.next({ level: this.level + 1, score: this.score });
-  });
+  }
 }
 
 next(data) {

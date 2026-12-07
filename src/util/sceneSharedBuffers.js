@@ -1367,7 +1367,7 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
     );
     buffers.messageInboxes = mb.inboxes;
     buffers.messageSpawnGen = mb.spawnGen;
-    Messages.bind(mb, scene.constructor.messages);
+    Messages.bind(mb, scene._messageListeners === true);
   } else {
     buffers.messageInboxes = null;
     buffers.messageSpawnGen = null;

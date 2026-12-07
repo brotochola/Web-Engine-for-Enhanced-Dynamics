@@ -507,12 +507,14 @@ Slot word `+7` is the bus in bits 0..7 and that bus's list index in bits 8..23. 
 | `fps`         | Any    | FPS + active entity counts    |
 | `error`       | Any    | `{ title, message, stack }`   |
 | `playSound`   | Logic  | `{ name, options }`           |
+| `weedSceneSend` | Any  | `{ data }`: `MyScene.send(data)`, delivered to the scene's `onMessage(data)` |
 
 ### Worker ↔ Worker (MessagePort)
 
 | From       | To       | Message                | Purpose                                                    |
 | ---------- | -------- | ---------------------- | ---------------------------------------------------------- |
 | Logic 1..N | Logic 0  | `listUpdates`          | `{ spawns, despawns }` -- merged by logic 0 at frame start |
+| Main, Logic 0..N | Logic 0..N | `weedSend`     | `{ target, gen, data }`: `Type.send(data, i)` to an entity, queued for the target worker's next frame (the page has a port to each logic worker; the logic workers have one to each other) |
 | Logic 0..N | Particle | `REQUEST_FLOWFIELD`    | Request flowfield for `targetCell`                         |
 | Logic 0..N | Particle | `REQUEST_PATH`         | Request A\* path `fromCell → toCell`                       |
 | Logic 0..N | Particle | `REBUILD`              | Rebuild walkability from static entities                   |

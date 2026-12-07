@@ -123,19 +123,12 @@ export const ENTITY_HOOKS = Object.freeze([
   },
   {
     name: 'onMessage',
-    params: [
-      ['name', 'string'],
-      ['from', 'number'],
-      ['a', 'number'],
-      ['b', 'number'],
-      ['c', 'number'],
-      ['d', 'number'],
-    ],
+    params: [['data', 'any']],
     gate: null,
-    runs: 'on a logic worker, the frame after it was sent, before the ticks',
+    runs: 'on the logic worker that runs it, the frame after it was sent, before the ticks',
     summary:
-      'A message from sendTo or scene.sendToEntity (the scene lists its name in static messages); from is the ' +
-      'sender\'s index, -1 for the scene.',
+      'A message from Type.send(data, i), its own copy, or from Type.sendFast(numbers, i): the number sent, or a ' +
+      'Float64Array of the numbers that the engine reuses (valid during the call).',
     presenceReadOnce: true,
   },
   {

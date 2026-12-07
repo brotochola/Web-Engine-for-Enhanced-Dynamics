@@ -1,7 +1,7 @@
 import WEED from '/src/index.js';
 import { Bunny } from './bunny.js';
 
-const { GameObject, Mouse } = WEED;
+const { GameObject, Mouse, Scene } = WEED;
 
 const BATCH = 1000;
 const HOLD_EVERY = 8;
@@ -33,7 +33,7 @@ export class BunnySpawner extends GameObject {
         for (let i = 0; i < BATCH; i++) {
             if (!Bunny.spawn({ x, y })) break;
         }
-        this.sendMessageToScene({
+        Scene.send({
             msg: 'bunnyCount',
             count: GameObject.getPoolStats(Bunny).active,
         });

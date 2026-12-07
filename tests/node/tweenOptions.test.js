@@ -72,7 +72,7 @@ test('repeat: -1 runs until cancelled', () => {
 
 test('the last cycle leaves one engine record on the entity\'s inbox when its type listens to onTweenEnd, none otherwise', () => {
   setup();
-  Messages.bind(Messages.createBuffers(1, 16, E), []);
+  Messages.bind(Messages.createBuffers(1, 16, E), false);
   try {
     const got = [];
     const drain = () =>

@@ -1,6 +1,7 @@
 import { DirectionalSprite } from '../components/directionalSprite.js';
 import { ShadowCaster } from '../components/shadowCaster.js';
 import { fetchScriptGraph, getPortTransferables, postWorkerInitMessage } from './utils.js';
+import { Messages } from '../core/messages.js';
 import { debugWorkerLog } from './debugLog.js';
 import { sceneParams } from '../core/sceneParams.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
@@ -456,7 +457,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
     scriptTexts,
     sceneScriptUrl: scene.sceneScriptUrl || null,
     sceneClassName: scene.constructor.name,
-    messageNames: scene.constructor.messages || [],
+    messageListeners: scene._messageListeners === true,
     registeredClasses: buildRegisteredClassesInfo(scene),
     componentPools: buildComponentPoolsInfo(scene),
     sharedResources: buildSharedResourcesInit(scene),
@@ -663,7 +664,7 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
   };
 }
 
-function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts) {
+function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, messagePorts) {
   const numberOfSpatialWorkers = scene.config.spatial.numberOfSpatialWorkers;
   const physicsIndex = numberOfSpatialWorkers;
   const rendererIndex = numberOfSpatialWorkers + 1;
@@ -688,17 +689,23 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts) {
   for (let i = 0; i < scene.numberOfLogicWorkers; i++) {
     debugWorkerLog(`[Scene]   → Initializing logic worker ${i}...`);
     const logicPorts = workerPorts[`logic${i}`];
+    // DX-MESSAGES: send()'s ports, its own (Messages.bindPorts reads them; AbstractWorker's workerPorts do not).
+    const sendPorts = messagePorts ? messagePorts.logic[i] : null;
     postWorkerInitMessage(
       scene.workers.logicWorkers[i],
       initData,
       {
         workerPorts: logicPorts,
+        messagePorts: sendPorts,
         workerIndex: i,
         frameRateIndex: logicStartIndex + i,
         frameClockSlot: frameClockSlot('logic', i),
         bigAtlasProxySheets: scene.bigAtlasProxySheets || {},
       },
-      getPortTransferables(logicPorts)
+      [
+        ...getPortTransferables(logicPorts),
+        ...(sendPorts ? [sendPorts.page, ...sendPorts.peers.filter((port) => port !== null)] : []),
+      ]
     );
   }
 
@@ -1042,11 +1049,15 @@ export async function createSceneWorkers(scene) {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const scriptsToLoad = collectWorkerScriptsToLoad(scene, origin);
   const workerPorts = scene.setupWorkerCommunication();
+  // DX-MESSAGES: the ports Type.send(data, i) travels on, from the page and between the logic workers, when some type
+  // defines onMessage.
+  const messagePorts = scene._messageListeners ? Messages.createPorts(scene.numberOfLogicWorkers) : null;
+  Messages.bindPorts(messagePorts ? messagePorts.page : null, -1);
   const sharedBuffers = buildSceneSharedBuffers(scene);
   const initData = buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scene._inlineScriptTexts || null);
 
   loadMark('init data');
-  initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts);
+  initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, messagePorts);
   attachSceneWorkerRuntimeHandlers(scene);
   loadMark('init sent');
 }

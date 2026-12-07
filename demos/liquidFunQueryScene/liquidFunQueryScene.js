@@ -61,7 +61,7 @@ export class LiquidFunQueryScene extends Scene {
     });
   }
 
-  onMessageFromGameObject(data) {
+  onMessage(data) {
     if (data?.type === 'liquidFunQuerySelfCheck') {
       console.log('[LiquidFunQueryScene] self-check', data);
       this._liquidFunQuerySelfCheck = data;
