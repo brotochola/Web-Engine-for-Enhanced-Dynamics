@@ -335,7 +335,9 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    * second while everything else draws at 60: the shadow maps on one frame, the light pass on the next, so each frame
    * carries about half of it; the frames between show the last light, moved with the camera. Lights, shadows and the
    * shading of moving sprites follow at that rate (a car's headlights trail it by up to N - 1 frames); a zoom, a turn of
-   * the camera, a jump of it or a resize computes it at once. The debug UI's Light tab changes it while the scene runs.
+   * the camera, a jump of it or a resize computes it at once. Live: `Scene.config.lighting.updateInterval = 2` while the
+   * scene runs, from any thread (a quality menu), reaches every worker from its next frame; an integer from 1 to 60, a
+   * RangeError otherwise. The debug UI's Light tab writes it the same way.
    */
   updateInterval?: number;
   /**
@@ -449,7 +451,13 @@ export interface SceneLightingConfig extends Record<string, unknown> {
    * frame. `Layer.get('lightGlows').resolution` changes it at run time.
    */
   lightGlowResolution?: number;
-  /** The sun and the day (src/util/configDefaults.js SUN_DEFAULTS). */
+  /**
+   * The sun and the day (src/util/configDefaults.js SUN_DEFAULTS). Live while the scene runs, from any thread
+   * (`Scene.config.lighting.sun.skyLight = 0.5`): every key but `startHour` and `colors`, each the word Sun's accessor of
+   * the same name writes (night's keys: Sun.nightIntensity, nightColor, nightFrom, nightTo), so `Sun.skyLight = 0.3` and
+   * the config read the same value; and the day cycle's two keys (minutes above 0, a RangeError otherwise). Sun is also
+   * where the sun's computed state is read (Sun.hour, Sun.nightFactor, the shadows' direction).
+   */
   sun?: SunInitConfig & { dayCycle?: { enabled?: boolean; dayDurationMinutes?: number } };
 }
 
@@ -2449,6 +2457,14 @@ export interface SceneGpu {
 
 export declare class Scene {
   static WORKER_INDICES: Readonly<Record<string, number>>;
+  /**
+   * A scene class's own `static config` is its declaration. `Scene.config` itself, the base class's, is the running
+   * scene's config, resolved over the engine's defaults, the same on every thread (the page, an entity on a logic worker,
+   * a custom worker; null when none runs there); on the page a scene's `this.config` is the same once it runs. Live keys
+   * (`lighting.updateInterval`, `lighting.sun`'s but startHour and colors, `lighting.sun.dayCycle`'s) read their value now
+   * and take a write from the next frame on every worker: `Scene.config.lighting.updateInterval = 2`. Any other key
+   * applies when the scene loads: a write to it while the scene runs throws a TypeError naming it.
+   */
   static config: SceneConfig;
   static assets: SceneAssetsManifest;
   static audios: string[];
@@ -2470,6 +2486,7 @@ export declare class Scene {
   loadedTextures: unknown;
   /** Absolute scene module href workers import(), or null when using leftover entity scriptUrl. */
   sceneScriptUrl: string | null;
+  /** The scene's resolved config; once the scene runs, the same live view as {@link Scene.config}. */
   config: SceneConfig;
   imageUrls: SceneAssetsManifest;
   /** N-312: the scene's own files (static assets.files) by name, as each entry reads it; filled before preload(). */

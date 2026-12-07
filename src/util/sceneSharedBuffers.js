@@ -1000,6 +1000,10 @@ function initializeLightingAndRenderBuffers(scene) {
     buffers.lightingControl = new SharedArrayBuffer(LightingControl.BYTE_LENGTH);
     LightingControl.bind(buffers.lightingControl);
     LightingControl.updateInterval = lightUpdateIntervalOf(config.lighting.updateInterval);
+    // N-508: the day cycle's keys, live there too (Scene.config.lighting.sun.dayCycle, from any thread; the page reads them).
+    const dayCycle = config.lighting.sun?.dayCycle;
+    LightingControl.dayCycleEnabled = !!dayCycle?.enabled;
+    LightingControl.dayDurationMinutes = dayCycle?.dayDurationMinutes > 0 ? dayCycle.dayDurationMinutes : 1440;
   } else {
     LightingControl.unbind();
   }

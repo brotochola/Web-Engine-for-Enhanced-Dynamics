@@ -99,7 +99,7 @@ import { PoolSlotArray } from '../util/poolSlotWidth.js';
 import { bindPublishedList } from '../util/publishedList.js';
 import { reportWorkerError } from '../util/errorReport.js';
 import { Messages } from '../core/messages.js';
-import { bindWorkerSceneClass } from '../core/sceneCore.js';
+import { bindWorkerSceneClass, bindWorkerSceneConfig } from '../core/sceneCore.js';
 import { customWorkerRoutes } from '../core/customWorkerRoutes.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import { setDevChecks } from '../core/debug/devChecks.js';
@@ -567,6 +567,8 @@ export class AbstractWorker {
     // Store config for worker access
     this.config = data.config || {};
     setDevChecks(this.config.debug?.checks !== false);
+    // N-508: Scene.config on this thread: the same config, through the live view (this.config stays the engine's).
+    bindWorkerSceneConfig(this.config);
     VolumeShadowCaster.defaultFloorScaleY = cameraFloorScaleY(this.config);
     bindEntityIdWidth(resolveEntityIdWidth(this.config));
     this._noParent = entityIdNone;
@@ -1327,6 +1329,7 @@ export class AbstractWorker {
   async boot(data) {
     useEngineWasmModule(data.engineWasm);
     this.config = data.config || {};
+    bindWorkerSceneConfig(this.config);
     if (data.pageOrigin) self.__weedPageOrigin = data.pageOrigin;
     const scripts = data.scriptsToLoad;
     if (!Array.isArray(scripts) || scripts.length === 0) return;

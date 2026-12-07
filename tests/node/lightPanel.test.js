@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 
 import { Sun } from '../../src/core/sun.js';
 import { LightingControl } from '../../src/core/lightingControl.js';
+import { liveSceneConfig } from '../../src/core/sceneConfig.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { LIGHTING_DEFAULTS } from '../../src/util/configDefaults.js';
 import { DebugFlags, DEBUG_FLAGS } from '../../src/core/debug/debugFlags.js';
@@ -98,11 +99,13 @@ test('every sun slider is a Sun property with a setter, and moving one sets it',
   }
 });
 
-test('DX-LIGHTTICK: the "Light every" row writes lighting.updateInterval into LightingControl live and shows its value', () => {
+test('DX-LIGHTTICK, N-508: the "Light every" row writes lighting.updateInterval through the scene config, live, and shows its value', () => {
   LightingControl.bind(new SharedArrayBuffer(LightingControl.BYTE_LENGTH));
   try {
     withDom(() => {
-      const panel = new LightPanel({ scene: { config: { lighting: { enabled: true, sun: { dayCycle: { enabled: false, dayDurationMinutes: 5 } } } } } });
+      // A running scene's config: the live view a game writes too (Scene.config).
+      const config = liveSceneConfig({ lighting: { enabled: true, updateInterval: 1, sun: { dayCycle: { enabled: false, dayDurationMinutes: 5 } } } });
+      const panel = new LightPanel({ scene: { config } });
       panel.create();
       panel.updateInterval.value = '3';
       panel.updateInterval.onchange();
@@ -110,7 +113,7 @@ test('DX-LIGHTTICK: the "Light every" row writes lighting.updateInterval into Li
       panel.updateInterval.value = '500';
       panel.updateInterval.onchange();
       assert.equal(LightingControl.updateInterval, 60, 'clamped as the config key is');
-      LightingControl.updateInterval = 2;
+      config.lighting.updateInterval = 2; // a game, from any thread
       Sun.initialize(new SharedArrayBuffer(Sun.BYTE_LENGTH));
       try {
         panel.update();

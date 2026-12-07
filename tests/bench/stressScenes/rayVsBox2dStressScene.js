@@ -82,10 +82,8 @@ export class RayVsBox2dStressScene extends Scene {
   create() {
     const backend = this.constructor.backend;
     const busy = (queryParam('physicsLoad') || this.constructor.physicsLoad) === 'busy';
-
-    if (busy) {
-      this.config.physics.gravity = { x: 0, y: 980 };
-    }
+    // The busy balls once set physics.gravity here, after the physics worker had its config: it never reached Box2D
+    // (gravity applies at load), and every sitting on record ran with the static config's zero gravity, which stays.
 
     let a = SEED >>> 0;
     const rng = () => {
