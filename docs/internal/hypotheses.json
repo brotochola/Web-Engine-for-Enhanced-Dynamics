@@ -27959,6 +27959,30 @@
       "result": "",
       "statusText": "Seen by the owner 2026-12-07 on n492FeetScene's captures (a lying rati at 500 %): \"hay un halo sin sombra alrededor de los personajes. Si es inevitable tener un halo quisiera q sea inwards, y q haya un halo oscuro hacia adentro del sprite\". Not measured. Suspects, none confirmed: the light computed at a quarter of the canvas (lighting.resolution 0.25) and shown through DX-LIGHTEDGES's floor/entity split (lightEdges.js), the sun's map at shadowResolution 0.5, and the soft edge of lighting.shadowSamples (5 by default). Part of what N-492 shows as a foot off its shadow may be this rim.",
       "next": "Three captures that change only the scene's config (lighting.resolution 1, lighting.shadowResolution 1, lighting.shadowSamples 1) on n492FeetScene (branch fix/n492) to find which makes the rim; then the doubtful texel at the floor/entity edge takes the floor's shade, so a rim, if any, falls inside the sprite. Pictures to the owner before and after. Browser only in a slot agreed with the merging session."
+    },
+    {
+      "id": "N-511",
+      "kind": "feature",
+      "area": "render",
+      "rank": 9,
+      "title": "A tiling floor (LAYER_KIND.TILING) and a single big floor picture bring relief with the same normalMap / heightMap keys as a tilemap's tileset (DX-FLOORNORMALS's next kinds)",
+      "statusText": "The owner, 2026-12-07: \"no es lo mismo que un tileset con normalMap, o un tilingSprite con normalMap para la imagen que se repite\"; \"sí, misma API\". Agent on dx/floor-maps-more (worktree weed-floor).",
+      "status": "open",
+      "date": "2026-12-07",
+      "result": "",
+      "records": []
+    },
+    {
+      "id": "N-512",
+      "kind": "bug",
+      "area": "render",
+      "rank": 3,
+      "title": "A worldRect shader layer without shader.textures draws black: customLayers.js takes it for a world rect only when it has textures, and the full-screen path it falls into does not link a #version 300 es fragment",
+      "statusText": "Found by the Floor Relief demo (R-2288). The owner, 2026-12-07: no default texture; decide by the worldRect key alone, with a test. On dx/floor-maps-more, its first commit.",
+      "status": "open",
+      "date": "2026-12-07",
+      "result": "",
+      "records": []
     }
   ],
   "records": [
