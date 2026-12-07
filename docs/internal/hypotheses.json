@@ -27832,7 +27832,8 @@
         "R-2280",
         "R-2282",
         "R-2286",
-        "R-2303"
+        "R-2303",
+        "R-2304"
       ],
       "rank": 6
     },
@@ -27875,7 +27876,8 @@
       "result": "",
       "records": [
         "R-2286",
-        "R-2302"
+        "R-2302",
+        "R-2304"
       ]
     },
     {
@@ -49299,6 +49301,15 @@
         "5c4ca43f",
         "2460aac5"
       ]
+    },
+    {
+      "id": "R-2304",
+      "date": "2026-12-07",
+      "time": "14:37",
+      "timeFrom": "recorded",
+      "title": "The owner: no physics config at run time; update the docs; E-595 wait, pictures with trees first",
+      "verdict": "answered",
+      "text": "The owner's answers of 2026-12-07 about 14:35, after N-508's merge (R-2302):\n- Physics config live at run time (gravity and the rest through Scene.config.physics): no. Physics keys stay load-only.\n- The docs that still said \"no public setter yet\" for lighting.updateInterval: update them (REVIEW_PLAN's DX-LIGHTTICK\n  row and the release note now name Scene.config.lighting.updateInterval).\n- The other N-508 points stand as built: an entity's this.config stays the plain object; lighting.sun.colors load-only;\n  live keys without lighting keep their value and change nothing; Sun's keys clamp as Sun does, updateInterval throws.\n- E-595 (a nearest mip filter per spritesheet): he likes the API (`spritesheets: { civil1: { json, png, mipmapFilter:\n  'nearest' } }`) but sees no difference on the people in the pictures; he asks whether one global switch would do\n  instead, and for before/after pictures with trees. Nothing decided; pictures of the trees (trees only on nearest vs the\n  whole atlas on nearest vs today) asked of the E-595 agent."
     }
   ],
   "leads": [
