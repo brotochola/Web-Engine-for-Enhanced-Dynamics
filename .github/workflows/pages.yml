@@ -1,0 +1,45 @@
+# GitHub Pages (N-164): the bundles are not in git, so the site is built here on each push to main: the repo's files
+# plus dist/ (npm run make_bundle), uploaded as the Pages artifact. The demos below the site root
+# (/Web-Engine-for-Enhanced-Dynamics/demos/) load dist/weed.bundle.esm.min.js, and dist/weed-sw.js gives the page its
+# cross-origin isolation where Pages sends no COOP/COEP headers. Needs Settings → Pages → Source: GitHub Actions.
+name: pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run make_bundle
+      - name: The site, the tracked files and the bundles
+        run: |
+          mkdir _site
+          git archive HEAD | tar -x -C _site
+          cp -r dist _site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
