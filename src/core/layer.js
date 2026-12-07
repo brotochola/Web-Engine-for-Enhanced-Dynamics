@@ -1759,6 +1759,9 @@ export class Layer {
                 // the default, shader.cache false paints every frame.
                 shaderCache: !!worldRectOf(config.shader) && config.shader.cache !== false,
                 shaderTextures: shaderTextureList(config.shader),
+                // DX-FLOORNORMALS: a shader floor's normals for the light (src/render/floorNormals.js): its reference, the
+                // loader puts its source in.
+                shaderNormalFragment: worldRectOf(config.shader) ? config.shader.normalFragment || null : null,
                 // LAYER_KIND.GPU_PARTICLES: the rings are GpuParticles' (gpuParticles.js); these are the draw options.
                 gpuParticles: layer._kind === LAYER_KIND.GPU_PARTICLES
                     ? {

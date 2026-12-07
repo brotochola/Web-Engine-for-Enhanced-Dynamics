@@ -1858,6 +1858,7 @@ Scene lighting is `config.lighting` (`enabled`, `baseAmbient`, `sun`, …), and 
 | Particles or liquid that light the floor | `lightRadius` on an emit (`lighting.maxParticleLights`), or on `LiquidFun.emit` |
 | Shadows that fall on sprites and leave the other lights lit | `lighting.shadows: true` (the sun's and the lamps' shadow maps, below), a lamp's `elevation` above 0 |
 | A sprite lit as the surface it shows | `heightMap` / `normalMap` on its sheet, or `reliefMap` (a bump map from a 2D tool) |
+| A floor in relief under the lamps (cobbles, kerbs, tiles) | `normalMap` or `heightMap` on its `assets.tilemaps` entry, or `shader.normalFragment` on a shader floor (no switch) |
 | A sheet drawn for another camera than the scene's | `artCamera: { floorScaleY, heightScaleY }` on its sheet (or in its json's `meta`) |
 | Walls and roofs that light as the faces of a volume | decorations with `faceNormalX`, `faceNormalY`, `faceNormalZ` and `faceHeight` (no switch) |
 | More or less of the sun on every surface alike (sky light) | `lighting.sun.skyLight` (0 to 1, default 0.4), or `Sun.skyLight` |
@@ -2122,6 +2123,62 @@ static assets = {
 - The maps are packed into a second page, the twin page, that holds only the frames with maps (one more texture on the GPU): each frame has its own window in it, and sheets that name the same map files share one. The outline pixels a height map mixes with the background are raised to the surface they border. Its format follows the maps the sheets bring, by itself: 2 bytes a texel where every sheet with maps brings a `normalMap` alone, with the same picture, and 4 (a height and a normal a texel) otherwise.
 - They go through the G-buffer pass, which a sheet with maps turns on. A prebaked `assets.bigAtlas` carries them (`npm run bake:atlas` writes `bigAtlas_maps.png` beside it; `assets.bigAtlas.maps` names another file).
 - `tests/bench/stressScenes/maps/makeShapes.mjs` writes a sheet and both maps from shapes it ray-traces: a model of what an exporter writes.
+
+### A floor in relief: a tilemap's `normalMap` and `heightMap`, a shader floor's `normalFragment`
+
+Without maps the floor is lit flat: a lamp's pool is a smooth circle over cobbles, tiles and kerbs alike. A floor layer that brings maps is lit as the surface they say, by the lamps and by the sun: each cobble catches the lamp on its near side, a kerb's edge facing away from the lamp darkens, grass and sand get a grain. There is no switch: the relief is on when a floor brings maps.
+
+A tilemap brings them on its `assets.tilemaps` entry, as twins of its tileset (same size, the tiles in the same places):
+
+```javascript
+static config = {
+  lighting: { enabled: true },
+  layers: {
+    ground: { kind: LAYER_KIND.TILEMAP, tilemap: 'town', zIndex: 0.5 },
+  },
+};
+static assets = {
+  tilemaps: {
+    town: {
+      json: '/maps/town.json',
+      png: '/maps/town_tiles.png',
+      heightMap: { png: '/maps/town_tiles_height.png', gray: 4 }, // greyscale: white is 4 px above the floor
+      // or normalMap: '/maps/town_tiles_n.png',                  // RGB normals, x right, y up (green up), z out
+    },
+  },
+};
+```
+
+- `heightMap` is WeedJS's 16 bits (R·256 + G in 1/64 px, as a sheet's) or `{ png, gray }`, a greyscale picture whose white is `gray` px. Its normals are a Sobel of the heights inside each tile: a tile's relief never leans on the tile drawn next to it in the tileset. `normalMap` is standard RGB, green up, as a sheet's. With both, the `normalMap` gives the normals.
+- A tile turns its normals with it (Tiled's H, V and D flips). Where layers stack, the topmost opaque tile's relief shows; a see-through overlay (dust, cracks drawn half transparent) leaves the relief under it.
+- A map of another size than its tileset is an error at load; a map that does not load drops the tilemap with a console error, as a broken tileset does.
+
+A shader floor (a `worldRect` layer, its `fragment` painting the floor) brings its relief as a second fragment, `normalFragment`, in the same forms as `fragment` (an asset name, or `{ webgl, webgpu }` paths). It runs over the same quad with the same uniforms and pictures, and writes the floor's normal at each pixel as `n · 0.5 + 0.5` in the picture's space (x right, y up the screen, z out of the floor), alpha under 0.5 where it has none:
+
+```javascript
+layers: {
+  floor: {
+    zIndex: 0.5,
+    shader: {
+      fragment: { webgl: '/shaders/floor.frag', webgpu: '/shaders/floor.wgsl' },
+      normalFragment: { webgl: '/shaders/floorNormal.frag', webgpu: '/shaders/floorNormal.wgsl' },
+      worldRect: { width: WORLD_W, height: WORLD_H },
+      textures: [{ name: 'cells', format: 'rgba8unorm', size: { width: CELLS_W, height: CELLS_H } }], // both read them
+    },
+  },
+},
+```
+
+The GLSL one has one `main()` and one `out vec4`; the WGSL one one `@fragment fn mainFrag(in: VertexOut) -> @location(0) vec4<f32>`, as the `fragment`. A `normalFragment` without `worldRect` is an error at load.
+
+The Floor Relief demo (`demos/floorReliefScene/`, `/demos/?scene=floorRelief`) shows the three side by side under a flashlight you move with the mouse (a cone light with `tilt`): a street whose `cobblesNormal.frag` and `.wgsl` find the same cobbles as its colour shader and write each stone's dome, a terrace of clay pavers whose tileset comes with a `normalMap`, and a garden whose tileset comes with a `heightMap`, with the tools that drew them. There is no switch to turn the relief off, so its R key compares by showing, in each tilemap's place, a twin entry without maps (the same `json` and `png`) and by setting a uniform its `normalFragment` reads to write no normal.
+
+How it is drawn and what it costs:
+
+- The floor layers with maps draw their normals into a target of their own, the size of the light's G-buffer (the face map: `lighting.resolution` of the canvas), right after it, and only when what they show changes (the camera, the size, the layers shown, a layer's uniforms, pictures or tiles; every frame for a `normalFragment` that reads the time). Bringing maps turns the G-buffer pass on, as a sheet with maps does.
+- It costs GPU time only. The light pass reads one more picture and tilts each light by it: about 0.1 ms more at 960 by 540 in the Floor Relief demo (from about 0.25 ms), on a GTX 1650 and on a Radeon iGPU, WebGL and WebGPU alike. The normals' pass costs what its shaders cost at the face map's size each time it redraws, so only while the view changes: a tilemap's is a texture read per pixel, a `normalFragment` decides every pixel as its colour shader does; the demo's view of its three floors takes 0.2 to 0.4 ms (0.19 and 0.33 ms on a GTX 1650, WebGPU and WebGL; 0.40 and 0.33 ms on a Radeon iGPU).
+- The relief shows where a light texel covers 2 world px or less, and fades out by 4 (a texel is 1 / (zoom · `lighting.resolution`) world px): at `lighting.resolution: 0.5` from zoom 1 up, at 0.25 from zoom 2. Faded out, the target is not drawn.
+- Only floor layers under the entities give relief; one above them warns once and is left out. What is lit as the floor but stands on it (a sprite lying on the floor, a decoration at its foot) keeps the flat floor's light: the relief does not show through it. The floor stays at height 0: the relief tilts the light, it casts no shadow of its own.
 
 ### The sun's shadows
 

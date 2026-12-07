@@ -244,6 +244,17 @@ function scanWgslFnUseBeforeDeclare(body, paramNames, lineBaseSrc, bodyStart) {
       while (i < body.length && /[A-Za-z0-9_]/.test(body[i])) i++;
       continue;
     }
+    // A number (1e-4, 2.5f, 0x1Fu, 0x1p-3): its letters are no names (`max(d, 1e-4)` before a `let e` is no use of e).
+    if (c >= 48 && c <= 57) {
+      const exponent = body[i] === '0' && (body[i + 1] === 'x' || body[i + 1] === 'X') ? /[pP]/ : /[eE]/;
+      i++;
+      while (i < body.length) {
+        if (/[A-Za-z0-9_.]/.test(body[i])) i++;
+        else if ((body[i] === '-' || body[i] === '+') && exponent.test(body[i - 1])) i++;
+        else break;
+      }
+      continue;
+    }
     if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95) {
       let j = i + 1;
       while (j < body.length && /[A-Za-z0-9_]/.test(body[j])) j++;

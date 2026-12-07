@@ -65,10 +65,15 @@ export function createSharedTextureSource(spec, renderer, useWebGpu) {
   return source;
 }
 
-export function createWorldRectMesh(opts) {
+/**
+ * A worldRect layer's shader over the engine's vertex: its fragment, its uniforms (uniformDefs, or `sharedUniforms`: another
+ * shader's UniformGroup, so both read the same values) and its pictures by name.
+ * @param {{ useWebGpu: boolean, fragmentSource: string, uniformDefs?: object, sharedUniforms?: object|null, uniformMap?: object,
+ *   uniformTypes?: object, pictures?: Array<{ name: string, format: string, source: object }>, name?: string }} opts
+ */
+export function createWorldRectShader(opts) {
   const pictures = opts.pictures || [];
-  const uniformDefs = opts.uniformDefs || {};
-  let shader;
+  const uniforms = opts.sharedUniforms || opts.uniformDefs || {};
   if (opts.useWebGpu) {
     const wgsl = buildWorldRectWgsl(
       opts.fragmentSource,
@@ -86,7 +91,7 @@ export function createWorldRectMesh(opts) {
     const f = gpuStageF();
     const layout2 = { customUniforms: 0 };
     const gpuGroup = [{ binding: 0, visibility: vf, buffer: { type: 'uniform' } }];
-    const resources = { customUniforms: uniformDefs };
+    const resources = { customUniforms: uniforms };
     for (let i = 0; i < pictures.length; i++) {
       const pic = pictures[i];
       layout2[pic.name] = i + 1;
@@ -107,17 +112,20 @@ export function createWorldRectMesh(opts) {
         gpuGroup,
       ],
     });
-    shader = new Shader({ gpuProgram, resources });
-  } else {
-    const resources = { customUniforms: uniformDefs };
-    for (let i = 0; i < pictures.length; i++) resources[pictures[i].name] = pictures[i].source;
-    const glProgram = GlProgram.from({
-      name: opts.name || 'world-rect',
-      vertex: VERT_GLSL,
-      fragment: opts.fragmentSource,
-    });
-    shader = new Shader({ glProgram, resources });
+    return new Shader({ gpuProgram, resources });
   }
+  const resources = { customUniforms: uniforms };
+  for (let i = 0; i < pictures.length; i++) resources[pictures[i].name] = pictures[i].source;
+  const glProgram = GlProgram.from({
+    name: opts.name || 'world-rect',
+    vertex: VERT_GLSL,
+    fragment: opts.fragmentSource,
+  });
+  return new Shader({ glProgram, resources });
+}
+
+export function createWorldRectMesh(opts) {
+  const shader = createWorldRectShader(opts);
   const worldW = opts.worldW | 0;
   const worldH = opts.worldH | 0;
   const geometry = new Geometry({

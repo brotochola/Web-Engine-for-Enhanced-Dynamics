@@ -185,6 +185,7 @@ import { PixiLightTick } from '../render/pixi/lightTick.js';
 import { PixiDecalTiles } from '../render/pixi/decalTiles.js';
 import { PixiScreenLayers } from '../render/pixi/screenLayers.js';
 import { layerIsVisible } from '../render/pixi/layerHelpers.js';
+import { floorBringsMaps } from '../render/floorNormals.js';
 import { packSpriteLayer } from '../render/packSpriteLayer.js';
 import { GPU_KEYED_POSE_RECORD_WORDS, GPU_KEYED_ROW_WORDS, bindGpuPack } from '../render/gpuPackClient.js';
 import { createStaticsScatterGl, scatterPosesGl, scatterStaticsGl } from '../render/webgl/staticsScatterGl.js';
@@ -887,6 +888,8 @@ class PixiRenderer extends AbstractWorker {
         if (this.pixiApp === null) return;
         this._framePacer.reset();
         this.scenery.invalidateTilemapCaches();
+        // DX-FLOORNORMALS: the floor normal target lost its pixels too.
+        this.lighting.floorNormals.invalidate();
         self.postMessage({ msg: 'gpuRestored', backend: 'webgl' });
       },
       false
@@ -4074,6 +4077,10 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         fetchEngineShader('/src/shaders/tilemapGid.wgsl').then((s) => {
           sh.tilemapGid = s;
         }),
+        // DX-FLOORNORMALS: a tilemap's relief for the floor normal target.
+        fetchEngineShader('/src/shaders/tilemapGidNormal.wgsl').then((s) => {
+          sh.tilemapGidNormal = s;
+        }),
         fetchEngineShader('/src/shaders/decalTile.wgsl').then((s) => {
           sh.decalTile = s;
         })
@@ -4131,6 +4138,10 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         }),
         fetchEngineShader('/src/shaders/tilemapGid.frag.glsl').then((s) => {
           sh.tilemapGidFrag = s;
+        }),
+        // DX-FLOORNORMALS: a tilemap's relief for the floor normal target.
+        fetchEngineShader('/src/shaders/tilemapGidNormal.frag.glsl').then((s) => {
+          sh.tilemapGidNormalFrag = s;
         }),
         fetchEngineShader('/src/shaders/decalTile.vert.glsl').then((s) => {
           sh.decalTileVert = s;
@@ -4354,7 +4365,7 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     loadMark('spritesheets');
 
     // Load tileset textures (tile data comes from TileMap SAB via AbstractWorker)
-    this.assets.loadTilesetBitmaps(data.tilesetBitmaps);
+    this.assets.loadTilesetBitmaps(data.tilesetBitmaps, data.tilesetNormalPages);
     this.reportLog('finished loading tileset textures');
     // SST-7: on the GPU now, while the programs link, not at the first frame that draws them.
     this.assets.uploadAssetTextures();
@@ -4581,6 +4592,14 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       // is every entity's in the shadow maps' modes (a card standing on its foot, plan §5.4): the maps keep their highest
       // caster's entity, and a caster's own shadow never paints its own sprite.
       if (this.assets.atlasMapsSource !== null || this._sunMapOn || this._lampMapOn) this._facesOn = true;
+      // DX-FLOORNORMALS: a floor layer brings maps (a tilemap's normalMap or heightMap, a shader floor's normalFragment):
+      // the floor normal target and the face map it is read through, where what is lit as the floor but stands on it
+      // (a sprite, a decoration's foot) writes its cover code. No switch.
+      if (floorBringsMaps(this.assets.tilemaps, data.layerData?.metadata)) {
+        this.lighting.floorNormals.on = true;
+        this._facesOn = true;
+        if (this.entitiesBatch) this.entitiesBatch.floorCoverOn = true;
+      }
       // OL-4: walls (lighting.walls) read by this pass: pre-render's rows and their texture, and the G-buffer, since a
       // wall's own pixels are told by their entity's id.
       const wallRows = data.visibilityPolygons;

@@ -658,6 +658,38 @@ vec3 faceLight(vec2 world, vec4 face, float selfId, bool selfOn) {
 }
 // #endif FACES
 
+// #if FLOORNORMALS
+// DX-FLOORNORMALS (src/render/floorNormals.js): the floor's relief, drawn by the floor layers that bring maps at this
+// pass's size and place (the face map's): RGB the picture's normal (n · 0.5 + 0.5, x right, y up), A 1 where one drew.
+uniform sampler2D uFloorNormals;
+uniform vec4 uFloorRelief; // x: how much of the relief shows (0..1: it fades out as a light texel covers more world)
+
+// The floor's normal at this texel in the floor's space (y towards the camera, the picture's foreshortened y undone), as
+// its tilt from flat times the relief's share: 0 where no layer drew. The bytes 127 and 128 both read 0
+// (floorNormals.js decodeNormalByte), so a flat normal is exactly flat.
+vec3 floorReliefTilt(vec2 at) {
+  vec4 m = textureLod(uFloorNormals, at, 0.0);
+  if (m.a < 0.5) return vec3(0.0);
+  vec3 d = m.rgb * 255.0 - 127.5;
+  d = mix(d, vec3(0.0), lessThanEqual(abs(d), vec3(0.5)));
+  vec3 n = normalize(vec3(d.x, -d.y / uGroundInvScaleY, d.z));
+  return uFloorRelief.x * (n - vec3(0.0, 0.0, 1.0));
+}
+
+// A lamp's light on the floor tilted by the relief: its cosine on the tilted floor over the flat floor's (1 for a flat
+// one), the flat one's taken from 0.3 up for a low lamp (a grazing light would blow small slopes up), held in 0..2.
+float floorReliefLamp(vec3 tilt, vec2 toLamp, float h) {
+  vec3 l = vec3(toLamp, h) * inversesqrt(max(dot(toLamp, toLamp) + h * h, 1e-6));
+  return clamp(1.0 + dot(tilt, l) / max(l.z, 0.3), 0.0, 2.0);
+}
+
+// The sun on the floor tilted by the relief, as a face takes it (faceLight): the sky's share whole, the direct share
+// (uFaceLight.w) by its cosine over the flat floor's, at most 1.6.
+float floorReliefSun(vec3 tilt) {
+  return 1.0 - uFaceLight.w + uFaceLight.w * clamp(1.0 + dot(tilt, uFaceSun.xyz) * uFaceSun.w, 0.0, 1.6);
+}
+// #endif FLOORNORMALS
+
 vec2 weedScreenToWorld(vec2 screenPos) {
   vec2 focus = uCameraPos + uFullCanvasSize / (2.0 * uZoom);
   vec2 sxy = screenPos - uFullCanvasSize * 0.5;
@@ -721,15 +753,30 @@ void main() {
   // floor at its foot: a tuft in front of a person takes the light where it grows, not that of the floor drawn behind it.
   // The floor's own texels hold 0.
   fragWorld.y += faceHeight(face) * uFaceLight.x;
+// #if FLOORNORMALS
+  // DX-FLOORNORMALS: the floor's relief where nothing stands on it: the face map's (0, 0) (what is lit as the floor writes
+  // (0, 1/255) with relief on, faceMap.frag.glsl's FLOORCOVER), and while the relief shows at this zoom.
+  vec3 reliefTilt = face.g < 0.5 / 255.0 && uFloorRelief.x > 0.0 ? floorReliefTilt(faceAt) : vec3(0.0);
+// #endif FLOORNORMALS
 // #endif FACES
   fragWorld.y *= uGroundInvScaleY;
   vec3 totalLight = vec3(uBaseAmbient);
   vec3 sunColor = vec3(uSunR, uSunG, uSunB);
 // #if SUNMAP
+// #if !FLOORNORMALS
   totalLight += sunColor * uSunIntensity * sunVisibility(vec3(fragWorld, 0.0), 0.0);
+// #endif !FLOORNORMALS
+// #if FLOORNORMALS
+  totalLight += sunColor * uSunIntensity * sunVisibility(vec3(fragWorld, 0.0), 0.0) * floorReliefSun(reliefTilt);
+// #endif FLOORNORMALS
 // #endif SUNMAP
 // #if !SUNMAP
+// #if !FLOORNORMALS
   totalLight += sunColor * uSunIntensity;
+// #endif !FLOORNORMALS
+// #if FLOORNORMALS
+  totalLight += sunColor * uSunIntensity * floorReliefSun(reliefTilt);
+// #endif FLOORNORMALS
 // #endif !SUNMAP
   totalLight += vec3(uNightR, uNightG, uNightB);
 // #if WALLS
@@ -773,6 +820,9 @@ void main() {
 // #if WALLS
     if (attenuation > 0.0) attenuation *= wallVisibility(fragWorld, texelFetch(uLightData, ivec2(i, 3), 0).z, wallSelf);
 // #endif WALLS
+// #if FLOORNORMALS
+    attenuation *= floorReliefLamp(reliefTilt, posInt.xy - fragWorld, col.a);
+// #endif FLOORNORMALS
     totalLight += col.rgb * attenuation * coneFactor(vec3(deltaScaled, -col.a * DISTANCE_SCALE), cone);
     } else {
 
@@ -796,6 +846,9 @@ void main() {
 // #if WALLS
       if (attenuation > 0.0) attenuation *= wallVisibility(fragWorld, texelFetch(uLightData, ivec2(i, 3), 0).z, wallSelf);
 // #endif WALLS
+// #if FLOORNORMALS
+      attenuation *= floorReliefLamp(reliefTilt, lightWorld - fragWorld, col.a);
+// #endif FLOORNORMALS
       totalLight += color * attenuation;
     }
     }

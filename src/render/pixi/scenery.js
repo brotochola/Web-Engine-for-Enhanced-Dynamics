@@ -39,6 +39,8 @@ export class PixiScenery {
     /** @type {Array<{kind:string, displayObject:*, parallaxX:number, parallaxY:number, cover?:object, tilemap?:object}|null>} */
     this.layers = [];
     this.tilemapGidProgramOpts = null;
+    // DX-FLOORNORMALS: the program that draws a tilemap's relief into the floor normal target (tilemapGidNormal).
+    this.tilemapGidNormalProgramOpts = null;
     this.camDirty = true;
     this.camZoom = NaN;
     this.camX = NaN;
@@ -58,6 +60,13 @@ export class PixiScenery {
     if (s.tilemap) {
       this._destroyTilemapCache(s.tilemap);
       this._destroyTilemapPages(s.tilemap);
+      // DX-FLOORNORMALS: its relief off the floor normal target.
+      const normals = s.tilemap.normalContainer;
+      if (normals !== null) {
+        this.worker.lighting?.floorNormals.remove(normals);
+        normals.destroy({ children: true });
+        s.tilemap.normalContainer = null;
+      }
     }
     if (s.displayObject) {
       if (s.displayObject.parent) s.displayObject.parent.removeChild(s.displayObject);
@@ -246,6 +255,9 @@ export class PixiScenery {
       cacheSprite: null,
       paintRoot: null,
       paintCamera: null,
+      // DX-FLOORNORMALS: its pages' relief (a mesh a page over the tileset's normal page), drawn into the floor normal
+      // target with the camera of its container; null without a normal page.
+      normalContainer: null,
     };
   }
 
@@ -356,6 +368,11 @@ export class PixiScenery {
     if (!tm?.pages) return;
     for (let i = 0; i < tm.pages.length; i++) {
       const entry = tm.pages[i];
+      // DX-FLOORNORMALS: the page's relief mesh (its geometry is the page mesh's).
+      if (entry.normalMesh) {
+        if (entry.normalMesh.parent) entry.normalMesh.parent.removeChild(entry.normalMesh);
+        entry.normalMesh.destroy(false);
+      }
       if (entry.mesh) {
         if (entry.mesh.parent) entry.mesh.parent.removeChild(entry.mesh);
         entry.mesh.destroy();
@@ -364,6 +381,9 @@ export class PixiScenery {
         entry.gidSource.destroy();
       }
     }
+    // DX-FLOORNORMALS: its relief drawn again (the pages are rebuilt, or go).
+    const floorNormals = tm.normalContainer ? this.worker.lighting?.floorNormals : null;
+    if (floorNormals) floorNormals.changed = true;
     tm.pages.length = 0;
   }
 
@@ -385,6 +405,36 @@ export class PixiScenery {
     this.tilemapGidProgramOpts = {
       glProgram: new GlProgram({ vertex: vert, fragment: frag, name: 'tilemap-gid' }),
     };
+  }
+
+  /** DX-FLOORNORMALS: tilemapGidNormal's program, once (tilemapGid's vertex on WebGL). */
+  initTilemapGidNormalProgram() {
+    if (this.tilemapGidNormalProgramOpts) return;
+    const sh = this.worker._engineShaders;
+    if (this.worker._useWebGpu) {
+      if (!sh?.tilemapGidNormal) throw new Error('WeedJS: tilemapGidNormal.wgsl was not loaded before tilemap creation.');
+      this.tilemapGidNormalProgramOpts = { gpuProgram: gpuFromWgsl(sh.tilemapGidNormal, 'tilemap-gid-normal') };
+      return;
+    }
+    if (!sh?.tilemapGidVert || !sh?.tilemapGidNormalFrag) {
+      throw new Error('WeedJS: tilemapGidNormal GLSL was not loaded before tilemap creation.');
+    }
+    this.tilemapGidNormalProgramOpts = {
+      glProgram: new GlProgram({ vertex: sh.tilemapGidVert, fragment: sh.tilemapGidNormalFrag, name: 'tilemap-gid-normal' }),
+    };
+  }
+
+  /**
+   * DX-FLOORNORMALS: a page's relief shader: the page's own resources (its stack, the tileset, the uniforms its colour
+   * shader made) and the tileset's normal page.
+   */
+  _createTilemapNormalShader(colorShader, normalSource) {
+    this.initTilemapGidNormalProgram();
+    const r = colorShader.resources;
+    const resources = this.worker._useWebGpu
+      ? { uGid: r.uGid, uTileset: r.uTileset, uTilesetSampler: r.uTilesetSampler, uniforms: r.uniforms, uTileNormals: normalSource }
+      : { uGid: r.uGid, uTileset: r.uTileset, uniforms: r.uniforms, uTileNormals: normalSource };
+    return new Shader({ ...this.tilemapGidNormalProgramOpts, resources });
   }
 
   _createTilemapGidShader(gidSource, tilesetSource, uniforms) {
@@ -425,6 +475,13 @@ export class PixiScenery {
       .getLayers()
       .filter((layer) => layer.visible && (!layersFilter || layersFilter.includes(layer.name)));
     const maxSide = this._maxTextureSide();
+    // DX-FLOORNORMALS: the tileset's normal page, where its tilemap brings maps and the light reads the floor's relief.
+    const floorNormals = this.worker.lighting?.floorNormals;
+    const normalSource = floorNormals && floorNormals.on ? this.worker.assets.tilemaps[tm.tilemapId]?.normalSource ?? null : null;
+    if (normalSource !== null && tm.normalContainer === null) {
+      tm.normalContainer = new PIXI.Container();
+      tm.normalContainer.eventMode = 'none';
+    }
     for (let pi = 0; pi < pages.length; pi++) {
       const page = pages[pi];
       const { pageW, pageH } = gidPageSize(page);
@@ -482,7 +539,14 @@ export class PixiScenery {
         const mesh = new Mesh({ geometry, shader });
         mesh.eventMode = 'none';
         tm.container.addChild(mesh);
-        tm.pages.push({ mesh, gidSource });
+        let normalMesh = null;
+        if (normalSource !== null) {
+          normalMesh = new Mesh({ geometry, shader: this._createTilemapNormalShader(shader, normalSource) });
+          normalMesh.eventMode = 'none';
+          normalMesh.cullable = false;
+          tm.normalContainer.addChild(normalMesh);
+        }
+        tm.pages.push({ mesh, gidSource, normalMesh });
       }
     }
   }
@@ -543,5 +607,7 @@ export class PixiScenery {
     tm.container.scale.set(zoom * tm.scale.x, zoom * tm.scale.y);
     this._fillTilemapPages(tm, tileMapData);
     if (tm.holder) this._buildTilemapCache(tm);
+    // DX-FLOORNORMALS: its relief drawn into the floor normal target, placed as its container is (applyCamera).
+    if (tm.normalContainer !== null) this.worker.lighting.floorNormals.add(layerId, tm.normalContainer, tm.container);
   }
 }

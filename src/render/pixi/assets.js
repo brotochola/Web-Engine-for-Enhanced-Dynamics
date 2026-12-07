@@ -329,8 +329,12 @@ export class PixiAssets {
   /**
    * Load tileset bitmaps and create PIXI Textures for tilemap rendering.
    * Tile data is accessed via TileMap static class (SAB-backed, initialized by AbstractWorker).
+   * DX-FLOORNORMALS: a tileset's normal page (tileMapLoad.js, from its normalMap or heightMap) as its tilemap's
+   * normalSource: data, linear, no mipmaps, no premultiplied alpha, sampled at the tileset's UV (tilemapGidNormal).
+   * @param {Record<string, ImageBitmap>} tilesetBitmaps
+   * @param {Record<string, { width: number, height: number, data: Uint8Array }>} [normalPages]
    */
-  loadTilesetBitmaps(tilesetBitmaps) {
+  loadTilesetBitmaps(tilesetBitmaps, normalPages = {}) {
     if (!tilesetBitmaps || Object.keys(tilesetBitmaps).length === 0) {
       return;
     }
@@ -349,8 +353,19 @@ export class PixiAssets {
           source.style.addressMode = 'clamp-to-edge';
         }
         const tilesetTexture = new PIXI.Texture({ source });
+        const page = normalPages ? normalPages[tilemapId] : null;
+        const normalSource = page && page.data ? PIXI.TextureSource.from({
+          resource: page.data,
+          width: page.width,
+          height: page.height,
+          format: 'rgba8unorm',
+          scaleMode: 'linear',
+          addressMode: 'clamp-to-edge',
+          autoGenerateMipmaps: false,
+          alphaMode: 'no-premultiply-alpha',
+        }) : null;
 
-        this.tilemaps[tilemapId] = { tilesetTexture };
+        this.tilemaps[tilemapId] = { tilesetTexture, normalSource };
 
         debugWorkerLog(`  ✅ Loaded tileset texture: ${tilemapId}`);
       } catch (error) {
@@ -430,6 +445,8 @@ export class PixiAssets {
     for (const id in this.tilemaps) {
       const tileset = this.tilemaps[id]?.tilesetTexture;
       if (tileset && tileset.source) sources.add(tileset.source);
+      const normals = this.tilemaps[id]?.normalSource;
+      if (normals) sources.add(normals);
     }
     for (const source of sources) textures.initSource(source);
   }

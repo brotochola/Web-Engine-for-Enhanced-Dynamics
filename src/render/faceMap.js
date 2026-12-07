@@ -59,6 +59,13 @@ export const FACE_DEFAULTS = Object.freeze({
  */
 export const FACE_FLAT_CODE = 254;
 export const FACE_K_BIT = 32768;
+/**
+ * DX-FLOORNORMALS: (0, FACE_COVER_CODE) in the face map's normal bytes: a pixel lit as the floor (no face: a sprite lying
+ * on it, a decoration on its foot) that the floor's relief must not show through. Written instead of (0, 0) only where
+ * a floor layer brings maps (faceMap.frag.glsl's FLOORCOVER); the light pass reads the floor's relief where it finds
+ * (0, 0), the floor itself.
+ */
+export const FACE_COVER_CODE = 1;
 export const FACE_Z_MAX_CODE = FACE_K_BIT - 1;
 
 /**
@@ -94,14 +101,15 @@ const UNSHADED_OF_GLSL = `float unshadedOf(vec2 gbuf) {
 
 /**
  * faceMap.frag.glsl with its blocks for a batch's options: GBUF (the words: normals and surface) and UNSHADED / !UNSHADED
- * (DX-UNSHADED: an unshaded pixel writes nothing, the unshaded pass draws it; without the pass, the face map's code), and
- * the twin texel's helpers (twinTexel.js) at its "// weed:twin" line.
+ * (DX-UNSHADED: an unshaded pixel writes nothing, the unshaded pass draws it; without the pass, the face map's code),
+ * FLOORCOVER (DX-FLOORNORMALS: what is lit as the floor writes FACE_COVER_CODE, so the floor's relief does not show
+ * through it), and the twin texel's helpers (twinTexel.js) at its "// weed:twin" line.
  * @param {string} faceFrag
- * @param {{ gbuf?: boolean, unshaded?: boolean }} [opts]
+ * @param {{ gbuf?: boolean, unshaded?: boolean, floorCover?: boolean }} [opts]
  */
-export function faceFragmentGlsl(faceFrag, { gbuf = false, unshaded = false } = {}) {
+export function faceFragmentGlsl(faceFrag, { gbuf = false, unshaded = false, floorCover = false } = {}) {
   const flagged = shaderWithFlag(shaderWithFlag(faceFrag, 'UNSHADED', unshaded), '!UNSHADED', !unshaded);
-  return withTwinGlsl(shaderWithFlag(flagged, 'GBUF', gbuf));
+  return withTwinGlsl(shaderWithFlag(shaderWithFlag(flagged, 'GBUF', gbuf), 'FLOORCOVER', floorCover));
 }
 
 /**
@@ -203,8 +211,8 @@ export function unshadedMaskVertex(source) {
  * @param {string} faceFrag faceMap.frag.glsl
  * @returns {string}
  */
-export function faceGbufFragment(faceFrag, { unshaded = false } = {}) {
-  const src = faceFragmentGlsl(faceFrag, { gbuf: true, unshaded });
+export function faceGbufFragment(faceFrag, { unshaded = false, floorCover = false } = {}) {
+  const src = faceFragmentGlsl(faceFrag, { gbuf: true, unshaded, floorCover });
   const out = 'out vec4 finalColor;\n';
   const cut = '  if (texture(uTexture, vec3(uv, vTileInv.z)).a * vColor.a < 0.5) discard;\n';
   requireMarks(src, [out, cut], `the G-buffer's one pass needs faceMap.frag.glsl`);
@@ -333,13 +341,13 @@ ${FOOT_SORT_GLSL}  vRender = 0.0;
  * DX-GBUF: with `gbuf`, the instance's words (vGbuf) and its foot's world y (vFootY), as faceMapVertex passes them.
  * E-457: with `unshadedMask` (and `gbuf`), the unshaded mask's vertex half (unshadedMaskVertex's cut); its entry is
  * mainFragUnshadedMask. DX-UNSHADED: with `unshaded`, the unshaded pass draws the unshaded pixels, so the G-buffer's
- * entries leave them out.
+ * entries leave them out. DX-FLOORNORMALS: with `floorCover`, what is lit as the floor writes FACE_COVER_CODE.
  * @param {string} source instancedSprite.wgsl or its pose variant (shaderVariants.js)
- * @param {{ gbuf?: boolean, unshaded?: boolean, unshadedMask?: boolean }} [opts]
+ * @param {{ gbuf?: boolean, unshaded?: boolean, unshadedMask?: boolean, floorCover?: boolean }} [opts]
  * @returns {string}
  */
-export function faceMapWgsl(source, { gbuf = false, unshaded = false, unshadedMask = false } = {}) {
-  return `${faceVertexWgsl(source, { gbuf, unshadedMask })}${faceFunctionsWgsl({ gbuf, unshaded })}
+export function faceMapWgsl(source, { gbuf = false, unshaded = false, unshadedMask = false, floorCover = false } = {}) {
+  return `${faceVertexWgsl(source, { gbuf, unshadedMask })}${faceFunctionsWgsl({ gbuf, unshaded, floorCover })}
 // DX-FACES: faceMap.frag.glsl
 @fragment
 fn mainFragFace(in: VertexOut) -> @location(0) vec4<f32> {
@@ -542,12 +550,15 @@ const FLOOR_FOOT_WGSL = ` else if (noFace && !twinHas(in.vMapsWin) && uniforms.u
 /**
  * The face map's fragment functions in WGSL (faceMap.frag.glsl): the twin page's binding (group 2, binding 5: the indexed
  * program takes 4), the octahedral codes, the texel, and weedFace, which discards what the map does not take and returns
- * the texel of what it does. DX-GBUF: with `gbuf`, an entity's sprite as its normals and surface say.
- * @param {{ gbuf?: boolean }} [opts]
+ * the texel of what it does. DX-GBUF: with `gbuf`, an entity's sprite as its normals and surface say. DX-FLOORNORMALS:
+ * with `floorCover`, what is lit as the floor writes FACE_COVER_CODE (faceMap.frag.glsl's FLOORCOVER).
+ * @param {{ gbuf?: boolean, unshaded?: boolean, floorCover?: boolean }} [opts]
  * @returns {string}
  */
-export function faceFunctionsWgsl({ gbuf = false, unshaded = false } = {}) {
+export function faceFunctionsWgsl({ gbuf = false, unshaded = false, floorCover = false } = {}) {
   const flat = `vec2<f32>(${FACE_FLAT_CODE}.0 / 255.0)`;
+  // DX-FLOORNORMALS: what is lit as the floor, (0, FACE_COVER_CODE) with relief on.
+  const cover = floorCover ? `vec4<f32>(0.0, ${FACE_COVER_CODE}.0 / 255.0, 0.0, 0.0)` : 'vec4<f32>(0.0)';
   const gbufBlock = gbuf
     ? `  // DX-GBUF (plan §5.4): an entity's sprite as its normals and surface say (faceMap.frag.glsl's GBUF block).
   let word = u32(in.vGbuf.x + 0.5);
@@ -571,7 +582,7 @@ ${unshaded ? '  // DX-UNSHADED: an unshaded entity writes nothing here.\n  if ((
     if ((flags & 4u) == 0u && uniforms.uFaceSpace.x > 0.0) {
       return faceTexel(${flat}, max(in.vFootY - in.vWorld.y, 0.0) / uniforms.uFaceSpace.x, false);
     }
-    return vec4<f32>(0.0);
+    return ${cover};
   }
 `
     : '';
@@ -635,7 +646,11 @@ ${gbufBlock}  if (noFace && twinPresent(m)) {
     // N-257: without words a frame without heights lies on the floor (faceMap.frag.glsl).
     z = select(0.0, twinZ(m) * in.vMapScale, twinHeights(in.vMapsWin));
   }${gbuf ? `${FLOOR_FOOT_WGSL}` : ''}
-  return faceTexel(oct, z, false);
+${floorCover
+    ? `  var weedTexel = faceTexel(oct, z, false);
+  if (all(oct == vec2<f32>(0.0))) { weedTexel.g = ${FACE_COVER_CODE}.0 / 255.0; }
+  return weedTexel;`
+    : '  return faceTexel(oct, z, false);'}
 }
 `;
 }
@@ -661,14 +676,16 @@ export function shaderWithFlag(source, name, on) {
  * kept by SHADOW_TAP_CENTER and the pairs SHADOW_TAPS_X, _Y, _DIAGONAL and _ANTIDIAGONAL, with SHADOW_TAP_WEIGHT written
  * as 1 over their count (shadowTapsOf says which taps each count takes). E-423: SELFSHADOW_DDA / !SELFSHADOW_DDA
  * (lighting.selfShadowMarch: 'everyCell' walks every cell the ray crosses, 'steps' reads it at fixed steps), inside SELFSHADOW,
- * cut first (SELFSHADOW's end mark would match theirs).
+ * cut first (SELFSHADOW's end mark would match theirs). DX-FLOORNORMALS: FLOORNORMALS / !FLOORNORMALS (with FACES: the floor's
+ * relief tilts each lamp's and the sun's light on the floor, src/render/floorNormals.js), cut last.
  * @param {string} source lightingBasic.frag.glsl or lightingBasic.wgsl
  * @param {{ faces: boolean, sunMap: boolean, selfShadow?: boolean, selfShadowMarch?: 'steps' | 'everyCell', lampMap?: boolean,
- *   ids?: boolean, pixelArt?: boolean, edges?: boolean, dither?: boolean, walls?: boolean, shadowSamples?: number }} flags
+ *   ids?: boolean, pixelArt?: boolean, edges?: boolean, dither?: boolean, walls?: boolean, shadowSamples?: number,
+ *   floorNormals?: boolean }} flags
  */
 export function lightingSource(source, {
   faces, sunMap, selfShadow = false, selfShadowMarch = 'steps', lampMap = false, ids = false, pixelArt = false, edges = false,
-  dither = false, walls = false, shadowSamples = 5,
+  dither = false, walls = false, shadowSamples = 5, floorNormals = false,
 }) {
   const dda = selfShadowMarch === 'everyCell';
   const marched = shaderWithFlag(shaderWithFlag(source, 'SELFSHADOW_DDA', dda), '!SELFSHADOW_DDA', !dda);
@@ -685,6 +702,8 @@ export function lightingSource(source, {
   out = shaderWithFlag(out, 'SHADOW_TAPS_Y', taps.y);
   out = shaderWithFlag(out, 'SHADOW_TAPS_DIAGONAL', taps.diagonal);
   out = shaderWithFlag(out, 'SHADOW_TAPS_ANTIDIAGONAL', taps.antidiagonal);
+  const relief = faces && floorNormals;
+  out = shaderWithFlag(shaderWithFlag(out, 'FLOORNORMALS', relief), '!FLOORNORMALS', !relief);
   // A literal with its point in GLSL and WGSL alike (GLSL ES has no int-to-float conversion): 1.000000000 for one tap.
   return out.replace(/SHADOW_TAP_WEIGHT/g, (1 / taps.count).toFixed(9));
 }

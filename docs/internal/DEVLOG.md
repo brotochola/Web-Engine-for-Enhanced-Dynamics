@@ -6,6 +6,42 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 7 December 2026 (afternoon) — A Flashlight Over Cobbles
+
+**A floor can now be lit in relief: each cobble catches the light on the side that faces it, a paver's bevel darkens
+where it turns away, the garden's stones and grass get their grain (DX-FLOORNORMALS).** Until now the floor wrote nothing
+into the light's G-buffer, so a lamp's pool was a smooth circle over cobbles, pavers and grass alike, the one flat thing in
+a lit 3D street. A floor layer now brings its normals the way a sprite does: a tilemap takes a `heightMap` or a
+`normalMap` beside its tileset on its `assets.tilemaps` entry (the tilemap worker turns it into the tileset's normals at
+load, and the tiles' flips turn them), and a shader floor takes a second fragment, `shader.normalFragment`, run over the
+same quad with the same uniforms and pictures. There is no switch: the relief is on when a floor brings maps.
+
+The renderer draws those normals into a target of their own, the face map's size and place, right after it and only when
+the view changes; the light pass then tilts each lamp's and the sun's light on the floor by them, where the face map says
+the floor is what shows. What is lit as the floor but stands on it (a sprite lying down, a decoration's foot) writes a
+cover code instead of nothing, so the relief does not show through a person's legs. The relief fades out as a light texel
+covers 2 to 4 world px, since a slope smaller than a texel only shimmers; faded out, the target is not drawn at all. A
+scene without floor maps runs the very shaders it ran before: four scenes drew byte for byte as main, canvas and G-buffer,
+on WebGL and WebGPU.
+
+**It has a demo of its own, Floor Relief.** The barrio and Predator stay as they were; the feature got its own stage. By
+night a watchman walks after the mouse with a flashlight, a cone light that opens in 3D from his hand, and points it where
+the mouse is. He stops a few steps short, so the beam meets the floor low and the mouse sits in the bright middle of the
+pool. Three floors lie side by side, one per way to bring the relief: a street of granite cobbles painted per pixel, whose
+`normalFragment` finds the same stones and writes each one's worn dome; a terrace of clay pavers in a herringbone, a
+tileset drawn by a tool with its normal map; and a garden on Predator's tileset with a greyscale height map. R swaps in
+the same floors without their maps, N brings a low sun that lights every floor's relief at once.
+
+Two things the demo taught. A `worldRect` layer with no picture is not drawn as a world rectangle at all: the engine takes
+it for a full-screen layer, whose old GLSL vertex does not link with a `#version 300 es` fragment, so the street was black
+until it got a picture of its own (a granite grain both fragments read, which it needed anyway). And a height map read off
+a tileset must not ramp down to the edge of a fill square: the square repeats, so every second row of tiles got a groove.
+
+What it costs, at 1920 by 1080 with the light at half (960 by 540): the light pass about 0.1 ms more, from about 0.25 ms,
+on a GTX 1650 and on a Radeon iGPU, WebGL and WebGPU alike; the normals' pass 0.2 to 0.4 ms, only on frames where the view
+moved (0.19 ms WebGPU and 0.33 ms WebGL on the GTX 1650, 0.40 and 0.33 ms on the Radeon). A still view pays the light
+pass's tenth of a millisecond and nothing else.
+
 ## Monday 7 December 2026 (morning) — The Game's Own Threads
 
 **A game can now run workers of its own beside the engine's: a class that extends `WEED.CustomWorker`, listed in the

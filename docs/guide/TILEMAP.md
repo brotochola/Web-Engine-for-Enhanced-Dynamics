@@ -21,15 +21,18 @@ assets: {
   tilemaps: {
     myTilemap: {
       json: '/assets/maps/overworld.json',
-      tileset: '/assets/maps/overworld_tileset.png',
+      png: '/assets/maps/overworld_tileset.png',
     },
     dungeon: {
       json: '/assets/maps/dungeon.json',
-      tileset: '/assets/maps/dungeon_tiles.png',
+      png: '/assets/maps/dungeon_tiles.png',
+      heightMap: { png: '/assets/maps/dungeon_tiles_height.png', gray: 4 }, // optional: the floor's relief in the light
     },
   },
 }
 ```
+
+`png` is the tileset picture (the map's `tilesets[0]`). With lighting on, a tilemap layer under the entities is lit in relief when its entry brings a twin of the tileset: `heightMap` (WeedJS's R·256 + G in 1/64 px, or `{ png, gray }`, a greyscale picture whose white is `gray` px) or `normalMap` (RGB, green up). The tilemap worker turns it into the tileset's normals at load (a Sobel of the heights inside each tile), and the tiles' flips turn them. The bible's "A floor in relief" says how it is drawn and when it shows; the Floor Relief demo (`demos/floorReliefScene/`) has a tilemap with each.
 
 The engine loads each tilemap off the page's main thread while the scene starts: the JSON is fetched as bytes and a tilemap worker parses it and lays its tile layers out in a SharedArrayBuffer (`TileMap.buffersFromTiled`), while the tileset PNG is fetched and decoded; the page then builds its TileMaps over those buffers (`TileMap.initializeFromBuffers`), as the workers do. Workers receive the SAB references at init time via `AbstractWorker`.
 

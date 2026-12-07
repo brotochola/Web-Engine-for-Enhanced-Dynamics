@@ -958,6 +958,9 @@ export class InstancedSpriteBatch {
     // DX-UNSHADED: the unshaded pass draws the unshaded pixels (unshadedMesh), so the G-buffer's passes leave them out;
     // false: the face map's code for them. Set by the caller before a light pass is first drawn.
     this.unshadedOn = false;
+    // DX-FLOORNORMALS: a floor layer brings maps, so what the G-buffer lights as the floor writes FACE_COVER_CODE (faceMap.js)
+    // and the floor's relief does not show through it. Set by the caller before a light pass is first drawn.
+    this.floorCoverOn = false;
     // DX-GPUANIM phase 6 step 6: this frame's packed rows when it drew piece roots as their layers (instanceStarts), 0
     // for a frame of a row an instance, -1 for one that kept the frame before's instances.
     this.pieceFrameRows = 0;
@@ -3237,7 +3240,10 @@ export class InstancedSpriteBatch {
     const name = `${this._label}-${AUX_NAMES[kind]}`;
     // DX-GBUF: with words, each entity's sprite as its normals and surface say (faceMap.frag.glsl's GBUF block); every kind
     // past the face map reads them.
-    const gbuf = { gbuf: kind === AUX_FACE ? this.gbuf : true, unshaded: this.unshadedOn, unshadedMask: kind === AUX_UNSHADED_MASK };
+    const gbuf = {
+      gbuf: kind === AUX_FACE ? this.gbuf : true, unshaded: this.unshadedOn, unshadedMask: kind === AUX_UNSHADED_MASK,
+      floorCover: this.floorCoverOn,
+    };
     const entry = AUX_ENTRIES[kind];
     // N-274: the G-buffer's one pass takes the colour pass's depth (pixelDepth.js gbufDepthVertex, gbufDepthFragment,
     // gbufDepthWgsl), so it keeps the surface the canvas shows at each texel; N-266: so does the unshaded pass, so a lit
@@ -3296,11 +3302,14 @@ export class InstancedSpriteBatch {
   _auxFragment(kind, depth) {
     const shaders = this._engineShaders;
     const unshaded = this.unshadedOn;
-    if (kind === AUX_GBUF || kind === AUX_GBUF_VDEPTH || kind === AUX_GBUF_WHOLE) return faceGbufFragment(shaders.faceFrag, { unshaded });
+    const floorCover = this.floorCoverOn;
+    if (kind === AUX_GBUF || kind === AUX_GBUF_VDEPTH || kind === AUX_GBUF_WHOLE) {
+      return faceGbufFragment(shaders.faceFrag, { unshaded, floorCover });
+    }
     if (kind === AUX_UNSHADED) return faceUnshadedFragment({ depth });
     if (kind === AUX_UNSHADED_EDGE) return faceUnshadedFragment({ depth: true, edge: true });
     if (kind === AUX_UNSHADED_MASK) return faceUnshadedMaskFragment();
-    return faceFragmentGlsl(shaders.faceFrag, { gbuf: this.gbuf, unshaded });
+    return faceFragmentGlsl(shaders.faceFrag, { gbuf: this.gbuf, unshaded, floorCover });
   }
 
   /** DX-GBUF: every program of the batch's passes for the light, for the atlas and LUT setters. */

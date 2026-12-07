@@ -39,6 +39,21 @@ fn raster_particles(@builtin(global_invocation_id) gid: vec3<u32>) {
   assert.deepEqual(findWgslUseBeforeDeclare(wgsl), []);
 });
 
+test('findWgslUseBeforeDeclare: a number\'s exponent is no name (1e-4 before let e)', () => {
+  const wgsl = `
+fn f(d: f32) -> f32 {
+  let k = max(d, 1e-4) + 2.5e+3 + f32(0x1Fu) + 0x1p-3;
+  let e = k * 2.0;
+  let p = 3.0;
+  return e + p;
+}
+`;
+  assert.deepEqual(findWgslUseBeforeDeclare(wgsl), []);
+  // A real use before its let is still found after a number.
+  const broken = 'fn g() -> f32 {\n  let k = 1e-4 + e;\n  let e = 2.0;\n  return k + e;\n}\n';
+  assert.deepEqual(findWgslUseBeforeDeclare(broken).map((i) => i.name), ['e']);
+});
+
 test('ComputeLayer.compile checks use-before-declare and names the pass', () => {
   const src = readFileSync(join(root, 'src/render/webgpu/computeLayer.js'), 'utf8');
   const compileAt = src.indexOf('async compile()');
