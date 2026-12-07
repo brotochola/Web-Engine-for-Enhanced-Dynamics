@@ -902,7 +902,8 @@ export class Layer {
                 _content: this._extractContent(config),
             });
             if (!layer) continue;
-            layer._sharedPictures = shaderTextureList(config.shader).length > 0;
+            // A layer that draws its own pictures or its own rectangle (worldRect) takes no sprites.
+            layer._sharedPictures = takesNoSprites(config);
             // LF density, compute, GPU particles and scenery skip the sprite render queue.
             this._hasRenderQueue[layer.id] = (
                 densitySource === LAYER_DENSITY_SOURCE.LIQUID_FUN
@@ -910,7 +911,7 @@ export class Layer {
                 || kind === LAYER_KIND.MESH
                 || kind === LAYER_KIND.GPU_PARTICLES
                 || kind === LAYER_KIND.SCREEN
-                || hasSharedPictures(config)
+                || takesNoSprites(config)
                 || isSceneryKind(kind)
             ) ? 0 : 1;
 
@@ -1730,7 +1731,7 @@ export class Layer {
                     || layer._kind === LAYER_KIND.MESH
                     || layer._kind === LAYER_KIND.GPU_PARTICLES
                     || layer._kind === LAYER_KIND.SCREEN
-                    || hasSharedPictures(config)
+                    || takesNoSprites(config)
                     || isSceneryKind(layer._kind)
                     ? 0
                     : (config.maxItems || DEFAULT_MAX_ITEMS_PER_LAYER),
@@ -2047,6 +2048,11 @@ function sourceName(from) {
 
 function hasSharedPictures(config) {
     return shaderTextureList(config && config.shader).length > 0;
+}
+
+/** A layer whose shader draws its pictures or its world rectangle (with or without pictures): no sprite queue. */
+function takesNoSprites(config) {
+    return hasSharedPictures(config) || worldRectOf(config && config.shader) !== null;
 }
 
 function worldRectOf(shader) {

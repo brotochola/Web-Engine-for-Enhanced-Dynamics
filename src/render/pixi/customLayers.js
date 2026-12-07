@@ -183,7 +183,8 @@ export class PixiCustomLayers {
       const isLfDensity = config.densitySource === LAYER_DENSITY_SOURCE.LIQUID_FUN;
       const isCompute = !!config.compute;
       const isMesh = config.kind === LAYER_KIND.MESH;
-      const isWorldRect = !!(config.worldRect && config.shaderTextures && config.shaderTextures.length);
+      // A shader floor by its worldRect alone: its pictures (shader.textures) are optional.
+      const isWorldRect = !!config.worldRect;
       const isGpu = config.kind === LAYER_KIND.GPU_PARTICLES;
       if (config.kind === LAYER_KIND.SCREEN) {
         this.worker.screenLayers.initLayer(config);
@@ -1458,8 +1459,8 @@ export class PixiCustomLayers {
     const fragment = config.shaderFragment;
     const rect = config.worldRect;
     const pics = config.shaderTextures || [];
-    if (typeof fragment !== 'string' || !rect || !pics.length) {
-      console.warn(`PIXI WORKER: world-rect layer "${cl.layerName}" is missing its shader or pictures`);
+    if (typeof fragment !== 'string' || !rect) {
+      console.warn(`PIXI WORKER: world-rect layer "${cl.layerName}" is missing its shader`);
       return;
     }
     const renderer = this.worker.pixiApp.renderer;
