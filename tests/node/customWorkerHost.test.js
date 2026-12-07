@@ -10,7 +10,7 @@ import { SharedResource } from '../../src/core/sharedResource.js';
 import { Scene } from '../../src/core/scene.js';
 import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
-import { Messages, SEND_ENVELOPE } from '../../src/core/messages.js';
+import { Messages, MESSAGE_STAMP_PENDING, SEND_ENVELOPE } from '../../src/core/messages.js';
 import { SCENE_SEND_MSG } from '../../src/core/sceneCore.js';
 import { Time } from '../../src/core/timeScale.js';
 import { createWeedPosePayload } from '../../src/box2d/box2dHotFields.js';
@@ -393,8 +393,13 @@ test('a SharedResource the custom worker writes is the memory every worker reads
 test('a spawn from a custom worker takes the index here and has logic0 set it up; a RigidBody command reaches Box2D\'s ring', async () => {
   class SpawnerWorker extends CustomWorker {
     onMessage(data) {
-      if (data === 'spawn') this.spawned = Dot.spawn({ x: 40, y: 50, tint: 0xff0000 });
-      else RigidBody.applyImpulse(data.dot, 5, -6);
+      if (data === 'spawn') {
+        this.spawned = Dot.spawn({ x: 40, y: 50, tint: 0xff0000 });
+        // N-507: sent at once, before logic0 sets it up: taken, to wait for the entity there.
+        this.sent = Dot.send({ hello: 1 }, this.spawned.index);
+      } else {
+        RigidBody.applyImpulse(data.dot, 5, -6);
+      }
     }
   }
   const h = await startHost(SpawnerWorker, { physics: true });
@@ -411,6 +416,13 @@ test('a spawn from a custom worker takes the index here and has logic0 set it up
     assert.equal(Transform.x[spawned.index], 40);
     assert.equal(Transform.y[spawned.index], 50);
     assert.deepEqual(h.toLogic0, [{ msg: 'spawn', className: 'Dot', spawnConfig: { x: 40, y: 50, tint: 0xff0000 }, entityIndex: spawned.index }]);
+    assert.equal(Messages.isReserved(spawned.index), true, 'reserved until logic0 sets it up');
+    assert.equal(h.game.sent, true);
+    assert.deepEqual(
+      h.sentToEntities.map((e) => [e.target, e.gen >= MESSAGE_STAMP_PENDING, e.data]),
+      [[spawned.index, true, { hello: 1 }]],
+      'stamped as sent to a reserved target'
+    );
 
     h.send({ dot: 2 });
     await portsDeliver();

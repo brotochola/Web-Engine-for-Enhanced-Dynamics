@@ -1501,16 +1501,19 @@ export class GameObject {
    * runs it, in its next frame, before its tick, with its own copy (the receiver may keep it). The receiver's class is
    * the address: `MySoldier.send(data, i)`; `GameObject.send(data, other)` when the sender does not know the class.
    * A clone and garbage on both sides: for data sent once or now and then (numbers sent often: sendFast; data every
-   * frame: a SharedResource). Dropped if the target despawns first. In debug mode an `index` that is not one of this
+   * frame: a SharedResource). To an entity spawned and not set up yet (a spawn from the page, say) it waits until the
+   * entity is active (N-507). Dropped if the target despawns first. In debug mode an `index` that is not one of this
    * class (or a subclass) throws, naming its class.
    * @param {*} data
    * @param {number} index - the target entity's index
-   * @returns {boolean} false when nothing was sent (no type defines onMessage, or `index` is not a live entity)
+   * @returns {boolean} false when nothing was sent (no type defines onMessage, or `index` is neither a live entity nor
+   *   one being spawned)
    */
   static send(data, index) {
     messageIndex(this, index, 'send');
     const active = Transform.active;
-    if (active === null || active === undefined || index >= active.length || active[index] === 0) return false;
+    if (active === null || active === undefined || index >= active.length) return false;
+    if (active[index] === 0 && !Messages.isReserved(index)) return false;
     return Messages.send(index, data);
   }
 
@@ -1519,8 +1522,9 @@ export class GameObject {
    * its onMessage(data) runs in its next frame, before its tick. `numbers` is a number (it arrives as that number), a
    * numeric typed array or an array of numbers, up to 256 (they arrive as a Float64Array of their count that the engine
    * reuses: valid during onMessage, copy it to keep it). Strings and objects throw: send them with send(). In order
-   * from one sender; no order between a send and a sendFast. Dropped if the target despawns first. In debug mode an
-   * `index` that is not one of this class (or a subclass) throws, naming its class.
+   * from one sender; no order between a send and a sendFast. To an entity spawned and not set up yet it waits until the
+   * entity is active (N-507). Dropped if the target despawns first. In debug mode an `index` that is not one of this
+   * class (or a subclass) throws, naming its class.
    * @param {number | ArrayLike<number>} numbers
    * @param {number} index - the target entity's index
    * @returns {boolean} false when not sent (no type defines onMessage, or the inbox is full: it warns once and drops)
@@ -2781,7 +2785,7 @@ export class GameObject {
   static _deactivateSlotComponents(i) {
     Transform.active[i] = 0;
     staticSceneryChangedAt(i);
-    Messages.bumpGeneration(i);
+    Messages.releaseGeneration(i);
     Tween.cancelForDespawn(i);
     if (RigidBody.active) RigidBody.active[i] = 0;
     // HEAP slot hygiene — destroy is markBodyDirty. Do not setAwake.
@@ -3358,6 +3362,8 @@ export class GameObject {
         reportPoolExhausted(EntityClass);
         return fail;
       }
+      // N-507: a new life of the slot, reserved until its setup below (or its owner's, when it goes to another worker).
+      Messages.reserveGeneration(i);
     }
 
     // The slot's instance, made on its first use (E-209)
@@ -3792,6 +3798,8 @@ export class GameObject {
       if (pendingLinkCount !== 0) endPendingLinks(i, false);
       GameObject._releaseSlotResources(i);
       Transform.active[i] = 0;
+      // N-507: the life ends here: messages sent to it while it was being set up are dropped.
+      Messages.releaseGeneration(i);
       if (has.RigidBody) {
         RigidBody.active[i] = 0;
         RigidBody.sleeping[i] = 0;
@@ -3814,6 +3822,9 @@ export class GameObject {
     const hasBody = has.RigidBody || has.Collider;
     if (hasBody) advanceBodyGeneration(i);
     Transform.active[i] = 1;
+    // N-507: reserved becomes live, after active: a sender that sees the live generation finds the entity active, and
+    // messages stamped while it was reserved go down the receiver's road that waits for active (logicWorker.js).
+    Messages.activateGeneration(i);
     // DX-PARENT: the children its onSpawned linked take the generation it lives with, and go to physics.
     if (pendingLinkCount !== 0) endPendingLinks(i, true);
     // A ShadowCaster's volume given in onSpawned draws with the entity's MeshRenderer row, its own or the volume's.

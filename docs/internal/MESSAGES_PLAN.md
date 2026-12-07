@@ -111,7 +111,8 @@ class PredatorsScene extends Scene {
 - For data sent once or now and then: a clone and garbage on both sides.
 - The index is required for an entity: `MySoldier.send(data)` with no index throws (only the scene and custom workers
   take none).
-- Returns `false` when nothing was sent (no class defines `onMessage`, or the index is not a live entity), else `true`.
+- Returns `false` when nothing was sent (no class defines `onMessage`, or the index is neither a live entity nor one
+  being spawned: N-507), else `true`.
 
 **`sendFast(numbers, index)`**
 - `numbers`: a number, any numeric typed array (`Float64Array`, `Float32Array`, `Int32Array`, `Uint8Array`…) or a
@@ -132,6 +133,29 @@ class PredatorsScene extends Scene {
   spawn generation).
 - In order within one kind from one sender. **No order between a `send` and a `sendFast`**: they travel by different
   roads.
+- **To an entity spawned and not set up yet** (N-507, the owner on 2026-12-07: "habría que guardar ese mensaje hasta
+  que la entidad esté activa"): held by the receiving worker and delivered on the first frame the target is active,
+  before the messages sent to it after; dropped if the target despawns first. One rule for both kinds and every sender
+  (the page, the logic workers, the custom workers). How:
+  - The generation says the slot's state by its value mod 4: 0 free, 1 reserved (taken from the pool, not set up), 2
+    live. The thread that takes the index moves it to the next reserved value (`_spawnFromPage`, `spawnRemote`,
+    `_spawnAt`'s own pop), the logic worker that sets it up to live just after `Transform.active`, and a despawn or a
+    spawn undone in `onSpawned` to the next free value. A value names one life of its slot.
+  - A sender stamps a reserved target with 0x10000 on top of its generation. No generation equals that stamp, so the
+    receiver's usual test (active, the same generation) sends it down its own road with no new test on the live path:
+    the record's life ended (the generation is neither the stamp's nor its live value) → dropped; the target active and
+    nothing of that kind held for it → delivered; else held. The stamp costs the sender three integer operations.
+  - Held `sendFast` records go to a ring of the worker's own, as large as its inbox and made on the first one held;
+    held `send` envelopes to a list. Each frame releases them first, in order, before the inbox and the queue. A count
+    per target makes a new message wait behind the held ones, and a release that holds one again holds that target's
+    later ones too, so a target that turns active in the middle of a delivery (set up on another worker) cannot take a
+    later message before an earlier one.
+  - Bounds: a message waits at most 60 of the receiving worker's frames (a spawn is set up within two; one that never is
+    was lost on its way), then it is dropped with one warning. A full `sendFast` hold warns once and drops. `send`'s
+    hold has no count cap, as its queue has none, but nothing stays past the 60 frames. Nothing runs per frame when
+    nothing is held (two integer tests).
+  - `send` takes a reserved target (true); a free slot still returns false. `sendFast` still checks nothing at the
+    sender: one to a free slot is dropped where it arrives.
 - In debug mode, `MySoldier.send(data, i)` or `sendFast` with an `i` that is not a `MySoldier` (or a subclass) throws
   and names its class. `GameObject.send` and `GameObject.sendFast` take any entity.
 
