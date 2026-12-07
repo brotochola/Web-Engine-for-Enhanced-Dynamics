@@ -95,6 +95,10 @@ export class ConstraintsTestScene extends Scene {
         this.builderMode = false;
         this.builderNeighborRadius = 100; // Max distance to connect neighbors
         this.builderConstraintStiffness = 0.99; // Stiffness for builder constraints
+
+        // The gravity G toggles to: the scene's config is what it loaded with (gravity applies at load), so the demo
+        // keeps the current direction itself.
+        this.gravityY = this.config.physics.gravity.y;
     }
 
     create() {
@@ -348,13 +352,12 @@ export class ConstraintsTestScene extends Scene {
         if (kb.g && !this._gPressed) {
             this._gPressed = true;
             // Toggle gravity (send message to physics worker)
-            const currentGravity = this.config.physics.gravity;
-            const newGravityY = currentGravity.y > 0 ? -1800 : 1800;
+            const newGravityY = this.gravityY > 0 ? -1800 : 1800;
             this.workers.physics.postMessage({
                 msg: 'updatePhysicsConfig',
                 config: { gravity: { x: 0, y: newGravityY } }
             });
-            this.config.physics.gravity.y = newGravityY;
+            this.gravityY = newGravityY;
             console.log(`Gravity toggled to y=${newGravityY}`);
         }
         if (!kb.g) this._gPressed = false;

@@ -6,6 +6,7 @@ import { noteEntityType } from './entityTypes.js';
 import { cameraFloorScaleY, resolveCamera } from '../util/cameraView.js';
 import { GameObject, emptyInstanceTable } from './gameObject.js';
 import { SceneCore, SCENE_SEND_MSG } from './sceneCore.js';
+import { liveSceneConfig } from './sceneConfig.js';
 import { popEntity } from '../util/atomicFreeList.js';
 import { Messages } from './messages.js';
 import { resolveForceProcessOnLogicWorker } from '../util/logicOwner.js';
@@ -222,6 +223,19 @@ const SECTION_DEFAULTS = [
 /** DX-IGPUWARN: the integrated GPU's warning, said once a page. */
 let warnedIntegratedGpu = false;
 
+/**
+ * N-508: what a scene class declares as its config: its own static config or its nearest parent's, never SceneCore's
+ * `config` getter (the running scene's).
+ * @param {Function} SceneClass
+ * @returns {object}
+ */
+function declaredSceneConfig(SceneClass) {
+  for (let C = SceneClass; C && C !== SceneCore; C = Object.getPrototypeOf(C)) {
+    if (Object.hasOwn(C, 'config')) return C.config;
+  }
+  return {};
+}
+
 // DX-MESSAGES MSG-4: SceneCore holds what a scene class needs on every thread (Scene.send); the bundle's workers have
 // only it.
 class Scene extends SceneCore {
@@ -244,8 +258,8 @@ class Scene extends SceneCore {
     // PRE_RENDER_START: numberOfSpatialWorkers + 3 + numberOfLogicWorkers
   };
 
-  // Static declarations - override these in subclasses
-  static config = {};
+  // Static declarations - override these in subclasses (static config too: Scene.config itself is the running scene's,
+  // SceneCore's getter)
   static assets = {};
   static audios = [];
   static entities = []; // [[EntityClass, poolSize], ...]
@@ -275,7 +289,12 @@ class Scene extends SceneCore {
     this._loadMarks = { main: [], workers: {} };
 
     // Merge static config with any runtime config
-    this.config = { ...this.constructor.config };
+    this.config = { ...declaredSceneConfig(this.constructor) };
+    /**
+     * N-508: the resolved config itself once the workers have it, when this.config becomes its live view for game code
+     * (sceneConfig.js); null until then. The engine's own writes after the start go here (a resize, physics updates).
+     */
+    this._rawConfig = null;
     this.imageUrls = { ...this.constructor.assets };
     /**
      * The Adobe Animate assets init fetched and compiled (prepareAdobeAnimateAssets), until the shared buffers that size
@@ -799,7 +818,7 @@ class Scene extends SceneCore {
    * canvas. Once the game has set config.canvasWidth/Height (GameEngine.loadScene does, before init).
    */
   _warnSmallWorld() {
-    const text = smallWorldText(this.constructor.name, this.constructor.config, this.config.canvasWidth, this.config.canvasHeight);
+    const text = smallWorldText(this.constructor.name, declaredSceneConfig(this.constructor), this.config.canvasWidth, this.config.canvasHeight);
     if (text) warnOnce(this.constructor.name, 'small-world', text);
   }
 
@@ -1021,7 +1040,7 @@ class Scene extends SceneCore {
     this.config.lighting.maxShadowSprites =
       this.config.lighting.maxShadowCastingLights * this.config.lighting.maxShadowsPerLight;
     // DX-GUARDS C8: lighting on, the default ambient and no sun: what no light reaches is almost black.
-    const dark = darkLightingText(sceneName, this.constructor.config);
+    const dark = darkLightingText(sceneName, declaredSceneConfig(this.constructor));
     if (dark) warnOnce(sceneName, 'dark-lighting', dark);
     // The light on, and shadows asked for: both (the Scene getter shadowsEnabled)
     this.config.lighting.shadows =
@@ -1316,6 +1335,10 @@ class Scene extends SceneCore {
     // Wait for all workers to be ready (workers stay paused until we send 'start')
     await this.readyPromise;
     this._loadStep('workers');
+    // N-508: from here every worker has the config: game code sees it through the live view (Scene.config too), where a
+    // live key changes the running scene and any other key throws; the engine keeps the plain object.
+    this._rawConfig = this.config;
+    this.config = liveSceneConfig(this._rawConfig);
 
     // Expose scene and component references globally for console access
     this.exposeGlobalReferences();
@@ -2824,7 +2847,7 @@ class Scene extends SceneCore {
   updatePhysicsConfig(partialConfig = {}) {
     if (!partialConfig || typeof partialConfig !== 'object') return;
 
-    Object.assign(this.config.physics, partialConfig);
+    Object.assign((this._rawConfig || this.config).physics, partialConfig);
     const updatePayload = { ...partialConfig };
 
     if (this.workers.physics && this.workerReadyStates && this.workerReadyStates.physics) {
@@ -3217,8 +3240,10 @@ class Scene extends SceneCore {
    */
   resize(width, height) {
     if (!usableCanvasSize(width, height)) return;
-    this.config.canvasWidth = width;
-    this.config.canvasHeight = height;
+    // N-508: the engine's own keys, in the plain config (this.config is game code's view once the scene runs).
+    const config = this._rawConfig || this.config;
+    config.canvasWidth = width;
+    config.canvasHeight = height;
 
     Camera.canvasWidth = width;
     Camera.canvasHeight = height;

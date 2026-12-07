@@ -240,6 +240,11 @@ adds process CPU per presented frame to every gate, and each milestone runs once
   latest profile; under 1 % of every Predator worker means the gate measures only drift) or touches
   shared infrastructure (scene buffers, the boot payload, a worker's frame loop, a component layout).
   Gate a batch of changes that each passed their owner pair, not each change.
+- **Predator computes the light every second frame since N-508** (`lighting.updateInterval: 2` by default, 2026-12-07;
+  the Buenos Aires demo too). Its renderer and pre-render numbers from then on are taken at interval 2 and are not
+  comparable with earlier records; `--query lightInterval=1` gives the old light. Both sides of a sitting serve the
+  runner's `demos/`, so they share its interval; with `--full-rev` and one side older than N-508, pin `lightInterval=`
+  in `--query`, or the two sides differ in the light's rate.
 - **A kernel win that no scene runs is not an engine win.** A claim that "emit is cheaper" needs the
   kernel win and a scene that runs emit not getting 3 % worse.
 

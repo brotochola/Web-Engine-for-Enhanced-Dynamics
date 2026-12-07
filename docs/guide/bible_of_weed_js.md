@@ -60,6 +60,30 @@ class MyScene extends WEED.Scene {
 }
 ```
 
+### The scene's config while it runs (`Scene.config`)
+
+`Scene.config` is the running scene's config, resolved: its `static config` over the engine's defaults. It is the same on every thread, like `Scene.send`: the page, an entity on a logic worker, a custom worker. Inside the scene, `this.config` is the same object once the workers have started, from `preload()` on. A scene class's own `static config` stays its declaration.
+
+A few keys are live. Reading one gives its value now, and writing one reaches every worker from its next frame:
+
+- `lighting.updateInterval`: an integer from 1 to 60; anything else throws a RangeError.
+- `lighting.sun`: every key except `startHour` and `colors`. Each one writes the word the `Sun` accessor of the same name writes (the night's keys are `Sun.nightIntensity`, `nightColor`, `nightFrom` and `nightTo`), with Sun's ranges, so the two ways read the same value.
+- `lighting.sun.dayCycle.enabled` and `dayDurationMinutes` (minutes above 0; anything else throws a RangeError).
+
+```javascript
+// A quality menu, on the page or in an entity: the light every second frame from the next one.
+Scene.config.lighting.updateInterval = quality === 'high' ? 1 : 2;
+
+// The sun, both ways: the config's key and Sun's accessor write the same word.
+Scene.config.lighting.sun.skyLight = 0.5;
+Sun.skyLight = 0.3;
+Scene.config.lighting.sun.skyLight; // 0.3 (as a float32: 0.30000001192092896)
+```
+
+`Sun` stays where the sun's computed state is read while it runs: `Sun.hour`, `Sun.nightFactor`, the shadows' direction and length. While the day cycle runs it sets the sun's angle, elevation, intensity and colour every frame, through the config as through Sun. In a scene without lighting (or without a sun) a live key keeps what you write and changes nothing.
+
+Every other key applies when the scene loads. Writing it while the scene runs throws a TypeError that names the key, for example `config.renderer.resolution applies when the scene loads: set it in the scene's static config`. So do a key the scene never had and a `delete`. Such a write used to change the page's copy and none of the workers. To change such a key, set it in `static config` and load the scene again. An entity's `this.config` (`GameObject.config`) is the config as it loaded: it is fast to read in a hot loop, and live values come from `Scene.config`.
+
 ### Scene boot lifecycle
 
 After workers are ready, `Scene.init()` calls hooks in this order (workers still paused until the end):
@@ -279,7 +303,7 @@ Every entity can be written as objects (methods on the instance, `this` the enti
 | Its FSMs | `this.walkFSM.tick(dtRatio)` | `FSM.tickAll(list, count, dtRatio, this)` |
 | Ask an FSM for a state | `this.walkFSM.changeState(WalkFSM.states.RUN)` | `WalkFSM.changeState(i, WalkFSM.states.RUN)` |
 | The class's tuning | `this.constructor.speed` | `this.speed` (in a static), or `GameObject.classByType[Transform.entityType[i]].speed` |
-| The scene's config | `this.config` | `this.config` (in a static), `GameObject.config` |
+| The scene's config | `this.config` (as it loaded); `Scene.config` for the live keys | `this.config` (in a static), `GameObject.config`; `Scene.config` for the live keys |
 | End it | `this.despawn()` | `this.despawn(i)` (in a static) |
 
 ```javascript
@@ -2534,7 +2558,7 @@ static config = {
 };
 ```
 
-`Sun.nightFactor` reads 0 by day and 1 by night, for glows, layers or music; `Sun.nightIntensity` and `Sun.nightColor` change the light at run time. The main thread writes the sun on its own copy and publishes it once a frame, after `update`, so a scene that overrides the day cycle in `update` never shows the cycle's value: workers read what you left there, one frame later than the write.
+`Sun.nightFactor` reads 0 by day and 1 by night, for glows, layers or music. `Sun.nightIntensity` and `Sun.nightColor` change the light at run time, and so do the same keys of the scene's config (`Scene.config.lighting.sun.night.intensity`), which write the same words ("The scene's config while it runs"). The main thread writes the sun on its own copy and publishes it once a frame, after `update`, so a scene that overrides the day cycle in `update` never shows the cycle's value: workers read what you left there, one frame later than the write.
 
 ### Walls: which ones stop a light
 
@@ -2753,9 +2777,13 @@ scene.getMemoryUsageReport();  // summary + per-component allocation metadata
 - Flash pool is finite (`lighting.maxFlashes`). Flashes also compete for `lighting.maxLights`; persistent lights win when the list is capped. Short muzzle flashes should use `Flash.spawn({ castShadows: false })` so they light without point-shadow grid work.
 - Rendering caps are finite too. One-shot pre-render warnings for visible lights, shadow casters, shadow sprites, and the walls one light sweeps mean the scene is truncating work. Tune `lighting.maxLights` (or leave it null: automatic), `lighting.maxFlashes`, `lighting.maxShadowCastingLights`, `lighting.maxShadowsPerLight`, or reduce light/wall density.
 - Tiled light culling: the light pass sorts its lights into screen tiles of 16 px, and each pixel loops over its tile's lights only. It is not a resolution: each tile lists every light that reaches it, so the picture is the same at any size and only the work changes (how sharp shadows are is `shadowResolution`, `lampShadowTile` and `shadowSamples`). The engine doubles the size by itself when the grid would not fit its texture. In Predator at night (big lamps, 1080p, the light at half the canvas, a GTX 1650) 8, 16 and 32 px drew the light pass in the same time within the noise (1.08 to 1.13 ms), so the size is fixed at 16.
-- The light at a lower rate: `lighting.updateInterval: 2` computes the light (the shadow maps, the light pass, the particle and LiquidFun lights) every second frame while sprites, physics and the rest draw every frame. The maps are drawn on one frame and the light pass on the next, so each frame carries about half of the light's GPU work; the frames between show the last light, moved with the camera. What moves on its own shows its light and shadows at that rate (headlights trail their car by up to N - 1 frames, a lamp switched on shows a frame later); a zoom, a turn or a jump of the camera, and a resize, compute it at once. 1 (the default) is every frame, as before. The debug UI's Light tab ("Light every N frames") changes it while the scene runs.
+- The light at a lower rate: `lighting.updateInterval: 2` computes the light (the shadow maps, the light pass, the particle and LiquidFun lights) every second frame while sprites, physics and the rest draw every frame. The maps are drawn on one frame and the light pass on the next, so each frame carries about half of the light's GPU work; the frames between show the last light, moved with the camera. What moves on its own shows its light and shadows at that rate (headlights trail their car by up to N - 1 frames, a lamp switched on shows a frame later); a zoom, a turn or a jump of the camera, and a resize, compute it at once. 1 (the default) is every frame, as before. `Scene.config.lighting.updateInterval` changes it while the game runs, from any thread (a quality menu): every worker follows from its next frame, which computes the light at once. It takes an integer from 1 to 60 and throws a RangeError for anything else (the key in `static config` is clamped instead). The debug UI's Light tab ("Light every N frames") writes it the same way.
   ```js
   lighting: { enabled: true, shadows: true, updateInterval: 2 },
+  ```
+  ```js
+  // A quality menu: the light every frame on "high", every second frame on "medium".
+  Scene.config.lighting.updateInterval = quality === 'high' ? 1 : 2;
   ```
 - Sound slots are finite (default 128). One-shot SFX are cheap; don't forget `stop()` on loops. A full bus drops or steals a voice on that bus; `droppedCount` counts plays that found no slot.
 - Spatial sound culls anything a full viewport-width outside the camera. Keep that in mind for ambient loops.

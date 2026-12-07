@@ -70,10 +70,11 @@ const STILL = WEED.params?.get('still') === '1';
  */
 const SELF_SHADOW = WEED.params?.get('selfShadow') !== '0';
 /**
- * `?lightInterval=2`: the light (its shadow maps and its pass) computed every second frame, the rest every frame
- * (lighting.updateInterval), to weigh what it saves and see what it shows. Without it, every frame.
+ * The light (its shadow maps and its pass) computed every second frame, the rest every frame (lighting.updateInterval,
+ * N-508). `?lightInterval=1` computes it every frame, to weigh what the interval saves and see what it shows;
+ * `?lightInterval=3` every third.
  */
-const LIGHT_INTERVAL = param('lightInterval', 1);
+const LIGHT_INTERVAL = param('lightInterval', 2);
 /** `?pan=40`: the camera drifts right that many world px a second by itself, to measure a view that never holds. */
 const PAN_DRIFT = param('pan', 0);
 /** `?panY=-60`: the same drift up or down the screen (negative: north), to film what a vertical pan does to walls. */

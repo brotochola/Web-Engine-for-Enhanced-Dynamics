@@ -1,9 +1,10 @@
 /**
- * DX-LIGHTTICK: the lighting's live controls, one Int32 word each in a small SharedArrayBuffer the scene makes with the
- * lighting (scene.buffers.lightingControl), read by pre-render and the renderer at every frame. The scene writes
- * lighting.updateInterval into it when it starts; the debug UI's Light tab changes it at run time, and the next frame of
- * each worker follows without the scene loading again. Not public API (game code sets lighting.updateInterval in its
- * config).
+ * DX-LIGHTTICK: the lighting's live controls, one word each in a small SharedArrayBuffer the scene makes with the
+ * lighting (scene.buffers.lightingControl). The scene writes the config's values into it when it starts; a running
+ * scene's config changes them (N-508: Scene.config.lighting.updateInterval, Scene.config.lighting.sun.dayCycle's keys,
+ * from any thread, through sceneConfig.js), and so does the debug UI's Light tab, through the same path. Pre-render and
+ * the renderer read the interval at every frame, the page the day cycle at every frame, so the next frame of each follows
+ * without the scene loading again. Not public API: games write Scene.config.
  *
  * Kept apart from Sun's buffer on purpose: a save holds the sun's words by index and puts them back, and a save made at
  * one interval would set it on load.
@@ -12,17 +13,22 @@
 import { lightUpdateIntervalOf } from '../util/configDefaults.js';
 
 export class LightingControl {
-  /** Bytes of the buffer: four words (one used). */
+  /** Bytes of the buffer: four words (three used). */
   static BYTE_LENGTH = 16;
 
   /** The words. */
   static WORDS = Object.freeze({
-    /** lighting.updateInterval: the frames between two computations of the light (1: every frame). */
+    /** lighting.updateInterval: the frames between two computations of the light (1: every frame). Int32. */
     UPDATE_INTERVAL: 0,
+    /** N-508: lighting.sun.dayCycle.enabled, 1 or 0 (the page advances the hour each frame while 1). Int32. */
+    DAY_CYCLE: 1,
+    /** N-508: lighting.sun.dayCycle.dayDurationMinutes, the real minutes of a whole day. Float32. */
+    DAY_MINUTES: 2,
   });
 
-  /** The words' view, or null where no scene with lighting bound one (every frame computes the light). */
+  /** The words' views, or null where no scene with lighting bound one (every frame computes the light). */
   static _i32 = null;
+  static _f32 = null;
 
   /**
    * Bind a scene's buffer (the main thread when it makes it, each worker at init).
@@ -33,11 +39,18 @@ export class LightingControl {
       throw new Error(`LightingControl needs a SharedArrayBuffer of at least ${LightingControl.BYTE_LENGTH} bytes`);
     }
     this._i32 = new Int32Array(sab, 0, LightingControl.BYTE_LENGTH / 4);
+    this._f32 = new Float32Array(sab, 0, LightingControl.BYTE_LENGTH / 4);
   }
 
   /** Let go of the buffer (a scene's teardown, a test): every frame computes the light again. */
   static unbind() {
     this._i32 = null;
+    this._f32 = null;
+  }
+
+  /** Whether a scene's buffer is bound (a scene with lighting runs on this thread). */
+  static get isBound() {
+    return this._i32 !== null;
   }
 
   /** lighting.updateInterval now, 1 to LIGHT_UPDATE_INTERVAL_MAX (1 with no buffer bound). */
@@ -53,5 +66,31 @@ export class LightingControl {
     const w = this._i32;
     if (w === null) return;
     Atomics.store(w, LightingControl.WORDS.UPDATE_INTERVAL, lightUpdateIntervalOf(v));
+  }
+
+  /** N-508: lighting.sun.dayCycle.enabled now (false with no buffer bound). */
+  static get dayCycleEnabled() {
+    const w = this._i32;
+    return w !== null && Atomics.load(w, LightingControl.WORDS.DAY_CYCLE) !== 0;
+  }
+
+  /** Set it (any truthy value is on, as the config's key); nothing with no buffer bound. */
+  static set dayCycleEnabled(v) {
+    const w = this._i32;
+    if (w === null) return;
+    Atomics.store(w, LightingControl.WORDS.DAY_CYCLE, v ? 1 : 0);
+  }
+
+  /** N-508: lighting.sun.dayCycle.dayDurationMinutes now (0 with no buffer bound). */
+  static get dayDurationMinutes() {
+    const f = this._f32;
+    return f === null ? 0 : f[LightingControl.WORDS.DAY_MINUTES];
+  }
+
+  /** Set it (minutes, above 0: the caller checks); nothing with no buffer bound. */
+  static set dayDurationMinutes(v) {
+    const f = this._f32;
+    if (f === null) return;
+    f[LightingControl.WORDS.DAY_MINUTES] = v;
   }
 }

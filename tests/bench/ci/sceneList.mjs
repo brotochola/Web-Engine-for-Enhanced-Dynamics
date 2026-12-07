@@ -9,10 +9,13 @@ import path from 'node:path';
 
 import { DEMOS, SCENE_EXPORTS, STRESS } from '../profileSceneSweep.mjs';
 
-/** Scenes whose default load is far past four threads (or draws nothing without a knob): the load they run at here. */
+/**
+ * Scenes whose default load is far past four threads (or draws nothing without a knob): the load they run at here.
+ * Predator's light every frame, as sceneAb.mjs pins it (N-508).
+ */
 const QUERIES = Object.freeze({
   bunnyMarkScene: 'bunnies=60000',
-  predatorScene: 'crowd=0.4',
+  predatorScene: 'crowd=0.4&lightInterval=1',
   particleIntegrateStressScene: 'tween=1',
 });
 

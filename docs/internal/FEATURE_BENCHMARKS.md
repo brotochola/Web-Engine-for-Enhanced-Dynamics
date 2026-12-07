@@ -101,6 +101,9 @@ sprites), `demos/boidsScene`, `demos/liquidFunDemoScene`, and `demos/buenosAires
 light: the game scene a claim about the light's GPU time is read in). Predator is not deterministic from run to run;
 see [HOW_WE_MEASURE.md](./HOW_WE_MEASURE.md#three-instruments) for what it can and cannot decide. Its sittings start
 from a save (E-210), and `?light3d=1&hour=22` and `?crowd=2.5` are the queries most of November's records name.
+Since N-508 (2026-12-07) Predator and the Buenos Aires demo compute the light every second frame (`lighting.updateInterval:
+2`); their renderer and pre-render numbers from then on are not comparable with earlier records, and `?lightInterval=1`
+gives the light every frame. The CI scene A/B (`ci/sceneAb.mjs`, `ci/sceneList.mjs`) pins `lightInterval=1` on Predator.
 
 ## GPU benches
 
