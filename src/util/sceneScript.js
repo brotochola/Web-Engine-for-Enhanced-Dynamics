@@ -121,6 +121,14 @@ export function bindSceneGraph(SceneClass, globalRef, GameObject, SharedResource
   for (let i = 0; i < resources.length; i++) {
     expose(resources[i][0]);
   }
+  // DX-CUSTOMWORKER: the custom worker classes, so entity code reaches WeatherWorker.send in every worker (a bundle's
+  // imports read these globals) and the host finds its class by name. CustomWorker itself, at the top of the walk, is
+  // put back on the global it already is.
+  const customWorkers = Array.isArray(SceneClass.customWorkers) ? SceneClass.customWorkers : [];
+  for (let i = 0; i < customWorkers.length; i++) {
+    const row = customWorkers[i];
+    expose(Array.isArray(row) ? row[0] : null);
+  }
   return seen;
 }
 
@@ -279,7 +287,7 @@ export async function inferClassicSceneClassUrls(SceneClass, sceneScriptUrl, opt
  */
 export function sceneClassesWithoutScript(SceneClass) {
   const classes = [];
-  for (const rows of [SceneClass.entities, SceneClass.sharedResources]) {
+  for (const rows of [SceneClass.entities, SceneClass.sharedResources, SceneClass.customWorkers]) {
     if (!Array.isArray(rows)) continue;
     for (let i = 0; i < rows.length; i++) {
       const C = Array.isArray(rows[i]) ? rows[i][0] : null;

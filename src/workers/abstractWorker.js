@@ -100,6 +100,7 @@ import { bindPublishedList } from '../util/publishedList.js';
 import { reportWorkerError } from '../util/errorReport.js';
 import { Messages } from '../core/messages.js';
 import { bindWorkerSceneClass } from '../core/sceneCore.js';
+import { customWorkerRoutes } from '../core/customWorkerRoutes.js';
 import { GpuParticles } from '../core/gpuParticles.js';
 import { setDevChecks } from '../core/debug/devChecks.js';
 import { delayTo, nextFixedDeadline } from '../util/fixedRate.js';
@@ -624,6 +625,9 @@ export class AbstractWorker {
     }
     // DX-MESSAGES: Scene.send's debug check compares the class it was called on with the scene this worker runs.
     bindWorkerSceneClass(data.sceneClassName ? self[data.sceneClassName] : null);
+    // DX-CUSTOMWORKER: this thread's routes to the scene's custom workers (RoutingWorker.send), and each class's
+    // workerCount. The logic workers and the custom worker copies get a port to each copy; the others none.
+    customWorkerRoutes.bind(data.customWorkers || null, data.customWorkerPorts || null, (name) => self[name]);
 
     const missingEntities = missingWorkerEntityClasses(data.registeredClasses, self);
     if (missingEntities.length > 0) {

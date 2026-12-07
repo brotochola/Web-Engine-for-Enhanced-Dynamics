@@ -1,7 +1,8 @@
 # DX-CUSTOMWORKER — a game's own workers (`WEED.CustomWorker`)
 
-Filed 2026-12-05 at the owner's request, after a talk about the DX. Nothing is built yet. It changes the public API
-(a new export, a new scene static, new message calls), so the owner approves the shape before anything merges. He
+Filed 2026-12-05 at the owner's request, after a talk about the DX. **Built on `dx/customworker` on 2026-12-07
+(CW-0 to CW-7, "State" below); not merged.** It changes the public API (a new export, a new scene static, new message
+calls), so the owner approves the shape before anything merges. He
 answered every open question on 2026-12-07 (at the end). It comes after DX-MESSAGES (MESSAGES_PLAN.md: one way
 to message anything, `send` everywhere and `sendFast` to entities), whose calls a custom worker uses.
 
@@ -153,6 +154,38 @@ registry of worker kinds; each kind is written into about fifteen lists by hand)
 needs. Estimate the rest in hours from that. Nothing is measured: no premise is needed, because a scene without custom
 workers runs no new code on any hot path.
 
+**The survey (2026-12-07).** Of the lighting plan's lists, a custom kind needs:
+
+- creation, the ready states and `totalWorkers`, the early error handlers, `bootedWorkers` and the boot messages: yes,
+  a worker per copy, every one running `customWorkerHost`, named after its class and copy;
+- `buildSceneSharedBuffers` (the stats rows and the unfinished counters), the init data (the routes table, the thread
+  count), `initializeSceneWorkers` and `maxWorkers`: yes;
+- `setupWorkerCommunication`: each copy gets a port to every logic worker (spawns by message) and to particle
+  (`NavGrid`'s requests); the lockstep `stepFrame` steps the copies last;
+- the frame clock: `custom0`…`custom7` after the spatial slots (`MAX_CUSTOM = 8`, the declaration's check names it);
+- stats: `CUSTOM_STATS`, `WORKER_ROW_ORDER`, `WORKER_DISPLAY_CONFIG`, `statsCollector.js`, `performancePanel.js` (a
+  `MULTI_TYPES` set in place of three checks), `debugUi.css`, `readWorkerStepMs`: yes;
+- build: `webpack.config.js`'s entry and `SCENE_WORKER_NAMES`: yes; one entry for every class;
+- tests: `workerShape.test.js` yes; `startupBundleFileMode.test.js` reads the list and needs no change;
+- config: no section (the declaration is a scene static); `types/weed.d.ts`'s `SceneWorkers` gets `customWorkers`;
+  `sceneBridge.js` is gone (DX-MESSAGES);
+- the name: `AbstractWorker` reads a config section named `customworkerhost`, which no config has; the host sets its
+  pace from the declaration after that;
+- bench: CW-7 compares the engine's workers, which the readers have already; a custom kind in them can come later.
+
+Lists the lighting survey did not have, which a kind that runs game code needs: the physics pool's thread sum
+(`physicsHostImpl.js`, E-298 (the pool spins only where each engine thread has a CPU)), the scene module's graph
+(`sceneScript.js`'s `bindSceneGraph` and its scriptless check), hot swap's `SHAPE_STATICS` and `ENGINE_STATICS`,
+`GameObject`'s spawn and despawn branches for a thread that is neither the page nor a logic worker, DX-MESSAGES'
+`createPorts` (a copy's ports to the logic workers), and the routes every thread binds in `AbstractWorker`.
+
+Per logic worker (CW-4): the spawn and despawn rings and Box2D's command ring take any writer; the sync queries claim
+their slot with a compare-exchange; pool exhaustion is one shared word; `NavGrid`'s requests go to particle by port;
+the list update queues are logic0's own. A custom worker's GPU particle emit is refused by the warning that names the
+threads with a ring (the page, a logic worker, the particle worker).
+
+Estimate: about ten hours for CW-1…CW-5 with their tests, and three for the demo, the guide and CW-7.
+
 ### CW-1: the host worker and the class
 
 - `src/workers/customWorkerHost.js`: an `AbstractWorker` subclass with every field in its constructor. After init it
@@ -288,6 +321,40 @@ worker costs the engine's workers; that number goes in the guide.
 - Moving the engine's own worker kinds onto a registry. CW-3 adds one kind to the lists as they are. A registry
   would help E-563 (the lighting worker) too, but it is a refactor of its own.
 
+## State (2026-12-07)
+
+Built on `dx/customworker`, on top of DX-MESSAGES:
+
+- **CW-0**: the survey above.
+- **CW-1, CW-2**: `src/core/customWorker.js` (`CustomWorker`, in `weedNames.js` and `types/weed.d.ts`),
+  `src/core/customWorkerRoutes.js` (the declaration's checks, the ports, the least busy copy, `send`),
+  `src/workers/customWorkerHost.js`; hot swap's statics; the bundle's entry.
+- **CW-3**: the lists of the survey, and `types/weed.d.ts`'s `SceneWorkers.customWorkers`.
+- **CW-4**: the send ports and the unfinished counters; the way back through DX-MESSAGES (a copy's port to each logic
+  worker, the entity rings, `Scene.send`); spawns and despawns as the page's (`bindRemoteRealm` in
+  `gameObject.js`); `RigidBody` through the command ring; `GameObject.get(i)` on first use. Not done: the test of a
+  custom worker and a logic worker casting rays at once (it needs two real threads; the slot is claimed with a
+  compare-exchange, `box2dSyncSlotImpl.js`).
+- **CW-5**: pause, resume, lockstep `step`, teardown through `getAllWorkers`; errors through `reportWorkerError`; a
+  `box2dReady` that comes while a copy's init still waits creates at the init's end.
+- **CW-6**: [`docs/guide/CUSTOM_WORKERS.md`](../guide/CUSTOM_WORKERS.md), sections in `bible_of_weed_js.md` and
+  `WORKERS_ARCHITECTURE.md`, `demos/customWorkerScene/` ("Custom workers"); the dots are Box2D bodies, so
+  physics has a step to compare and `create` runs after `box2dReady`. Tests: `customWorkerRoutes.test.js`,
+  `customWorkerHost.test.js` (the rate with `fixedFps` 50 and 0.5, not 2: the same code, a shorter test),
+  `workerShape.test.js`, `demos/tests/customWorkerScene.test.js`.
+- **CW-7**: the Predator guard, `--early`, base `4b631867` against `33aa89fe` (both from worktrees, 4 pairs, Ryzen 7
+  4800H): NEUTRAL at crowd 1 and at crowd 2.5, every worker under the 6 ms floor. At crowd 2.5, STEP_MS − WAIT_MS
+  base → branch: logic 1.82 → 1.81 ms, spatial 4.24 → 4.27, physics 3.38 → 3.50 (pairs −2.5, +13.1, +7.9, −2.6 %),
+  renderer 2.21 → 2.25, particle 0.48 → 0.48, pre-render 3.36 → 3.41 (+0.6 to +1.6 %, 4 pairs of 4); 60 fps and the
+  load keys alike. A scene without custom workers runs no new per-frame code (the frame clock has 8 more slots; the
+  stats buffers, the counters and the ports exist only with copies). What a busy custom worker costs:
+  `customWorkerScene` at `?dots=10000`, `heat=on` (`fixedFps: 10`, 0.03 ms a step) against `heat=busy`
+  (`noLimitFPS`, 10.0 ms a step at 67 steps a second, the grid still written ten times a second), one build, 4 pairs:
+  NEUTRAL, under the floor; physics 4.20 → 4.35 ms (+3.6 % paired, 3 pairs of 4), logic 0.79 → 0.73 (−7.5 %, 4 of 4),
+  spatial 0.55 → 0.53, renderer 0.36 → 0.37, pre-render 0.51 → 0.51, 60 fps on both. On 16 logical CPUs the busy
+  core costs the engine's workers no more than the pairs' noise; the guide says so, and that it costs more where
+  the threads outnumber the cores.
+
 ## Decided on 2026-12-07 (owner, R-2278)
 
 1. **A façade.** `CustomWorker` is what a game's developers extend, with everything they need; `AbstractWorker` stays
@@ -306,7 +373,20 @@ worker costs the engine's workers; that number goes in the guide.
 
 ## Open questions for the owner
 
-None open.
+The owner's answers of 2026-12-07 settle the plan's own questions. These came up in the build (2026-12-07), and each
+was built the conservative way:
+
+1. **A copy without `update` in the panel.** It runs no frames, so it publishes each message's time as its STEP_MS
+   (and its LOAD against a 60 fps frame) until the next message: a copy that took 100 ms reads 100 ms while it idles.
+   The other choice: the share of the last second it spent working. Recommendation: keep, it is what a step is for it.
+2. **A `create()` that throws** stops the scene's start, with the error on screen, as an engine worker's failed init
+   does. The other choice: start without that copy. Recommendation: keep.
+3. **At most 8 copies** in a scene (a fixed table of frame-clock slots). Recommendation: keep; a 16-thread machine
+   already runs about nine engine threads.
+4. **Lockstep `scene.stepFrame()`** steps the copies after the engine's workers, and a step delivers the messages a
+   paused copy holds. Recommendation: keep.
+5. **`send` from a thread with no ports** (spatial, particle, pre-render, renderer) warns once and returns false.
+   Recommendation: keep; they run no game code of the kind that sends.
 
 ## Done when
 

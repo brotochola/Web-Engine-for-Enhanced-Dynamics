@@ -552,6 +552,7 @@
 
   var state = {
     config: {},
+    customWorkerThreads: 0,
     settings: null,
     sleepingEnabled: true,
     globalEntityCount: 0,
@@ -827,14 +828,15 @@
       maximumLinearSpeed: s.maximumLinearSpeed,
       numberOfPhysicsWorkers: s.numberOfPhysicsWorkers,
       // E-298: the pool spins through a step only where each engine thread has a logical CPU: the spatial and logic
-      // workers, the renderer, particle and pre-render workers, and Box2D's threads (this one and its pool). E-426:
-      // physics.stepSpin true or false forces it.
+      // workers, the renderer, particle and pre-render workers, the game's custom workers (DX-CUSTOMWORKER), and Box2D's
+      // threads (this one and its pool). E-426: physics.stepSpin true or false forces it.
       stepSpin: s.stepSpin === true || s.stepSpin === false
         ? s.stepSpin
         : PhysicsConfig.stepSpinPays(
           (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) | 0,
           ((state.config.spatial && state.config.spatial.numberOfSpatialWorkers) || 1) +
-            ((state.config.logic && state.config.logic.numberOfLogicWorkers) || 1) + 3 + (s.numberOfPhysicsWorkers | 0),
+            ((state.config.logic && state.config.logic.numberOfLogicWorkers) || 1) + 3 + (s.numberOfPhysicsWorkers | 0) +
+            (state.customWorkerThreads | 0),
         ),
       // E-322: Box2D's awake bodies back in body id order every this many steps (0: never).
       awakeReorderInterval: s.awakeReorderInterval,
@@ -1036,6 +1038,8 @@
     state.config = data.config || {};
     installSeededRng(data);
     state.globalEntityCount = data.globalEntityCount | 0;
+    // DX-CUSTOMWORKER: the scene's custom worker copies, one thread each (E-298's count).
+    state.customWorkerThreads = data.customWorkerThreads | 0;
     state.posePublish = data.posePublish || null;
     state.collectDetailedStats = !!(state.config.debug && state.config.debug.collectDetailedStats);
     if (!(state.config.debug && state.config.debug.verboseWorkers) && typeof console !== 'undefined') {

@@ -72,6 +72,7 @@ import {
   PHYSICS_STATS,
   SPATIAL_STATS,
   LOGIC_STATS,
+  CUSTOM_STATS,
   PRE_RENDER_STATS,
 } from './workersUtils.js';
 import { createFrameClockBuffer } from './frameClock.js';
@@ -88,6 +89,7 @@ import { createMeshMemory, meshLayerCapacities, meshLayerIds } from './meshMemor
 import { SoundManager } from '../core/soundManager.js';
 import { Query } from '../core/query.js';
 import { SharedResource } from '../core/sharedResource.js';
+import { customWorkerRoutes } from '../core/customWorkerRoutes.js';
 import { Decal } from '../core/decal.js';
 import { MAX_COMPONENTS, MAX_ENTITIES, MAX_ENTITY_TYPES } from '../core/querySystem.js';
 import {
@@ -1405,7 +1407,9 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
   DebugDraw.initialize(buffers.debugDrawData, maxDebugDrawEntries);
 
   const numberOfSpatialWorkers = config.spatial.numberOfSpatialWorkers;
-  const maxWorkers = numberOfSpatialWorkers + 3 + scene.numberOfLogicWorkers + 1; // +1 preRender
+  // +1 preRender; DX-CUSTOMWORKER: the custom worker copies after it (no engine row moves).
+  const customCopies = scene.customWorkerCopies ? scene.customWorkerCopies.length : 0;
+  const maxWorkers = numberOfSpatialWorkers + 3 + scene.numberOfLogicWorkers + 1 + customCopies;
   const frameRateStrideFloats = 16;
   buffers.frameRateData = new SharedArrayBuffer(maxWorkers * frameRateStrideFloats * 4);
   views.frameRate = new Float32Array(buffers.frameRateData);
@@ -1495,6 +1499,10 @@ function initializeInputCameraDebugSpatialAndStatsBuffers(scene) {
     LOGIC_STATS.BUFFER_SIZE_PER_WORKER * scene.numberOfLogicWorkers
   );
   buffers.preRenderStats = new SharedArrayBuffer(PRE_RENDER_STATS.BUFFER_SIZE_PER_WORKER);
+  // DX-CUSTOMWORKER: a stats stride per custom worker copy, and an unfinished-message counter per copy (the engine's
+  // choice of copy for RoutingWorker.send reads them: customWorkerRoutes.js). None without custom workers.
+  buffers.customStats = customCopies > 0 ? new SharedArrayBuffer(CUSTOM_STATS.BUFFER_SIZE_PER_WORKER * customCopies) : null;
+  buffers.customWorkerCounters = customCopies > 0 ? new SharedArrayBuffer(4 * customCopies) : null;
   // E-24. One absolute clock for every worker's step start/end. Not a stats
   // slot: Float32 cannot hold an epoch millisecond, and the benchmark average
   // would erase the phase the buffer exists to show.
@@ -1674,6 +1682,7 @@ export function teardownSceneSharedState(scene) {
   Tween.unbind();
   unbindPoolExhaustion();
   Messages.unbind();
+  customWorkerRoutes.unbind();
   Mouse._data = null;
   Gamepad.initialize(null);
   Ray.debugFlags = null;

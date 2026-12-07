@@ -301,6 +301,27 @@ export const PRE_RENDER_STATS = Object.freeze({
 });
 
 /**
+ * DX-CUSTOMWORKER: a game's own worker copy (static customWorkers), one stride each, in declaration order. A copy
+ * without update() has no frames: its STEP_MS is its last onMessage, and FPS stays 0.
+ */
+export const CUSTOM_STATS = Object.freeze({
+  FPS: 0,
+  STEP_MS: 1,
+  /** Wall ms blocked on a sibling inside the step (a sync physics query). See E-01. */
+  WAIT_MS: 2,
+  /** Wall ms between the end of the previous frame and the start of this one. See E-01/E-06. */
+  IDLE_MS: 3,
+  /** Wall ms in onMessage since the last frame (a copy without update(): the last message). */
+  MSG_MS: 4,
+  /** Messages through onMessage since the scene started. */
+  MESSAGES: 5,
+  /** Messages sent to this copy and not yet through its onMessage (the engine's choice of copy reads the same count). */
+  UNFINISHED: 6,
+  STRIDE_FLOATS: 7,
+  BUFFER_SIZE_PER_WORKER: 7 * 4,
+});
+
+/**
  * Display configuration for worker stats
  * Defines which stats to show in DebugUI and how to format them
  */
@@ -314,6 +335,7 @@ export const WORKER_ROW_ORDER = Object.freeze([
   'renderer',
   'spatial',
   'particle',
+  'custom',
 ]);
 
 const fmtMs = (v) => (v == null || Number.isNaN(v) ? '—' : v.toFixed(2) + ' ms');
@@ -573,6 +595,22 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
       { key: 'SKIPPED_FRAMES', label: 'Skipped', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'VISIBLE_ENTITIES', label: 'Visible', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'SHADOWS_UPDATED', label: 'Shadows', format: fmtNum, kind: STAT_KIND.COUNT },
+    ],
+  },
+  // DX-CUSTOMWORKER: each row is titled with its class (WeatherWorker, RoutingWorker #1).
+  custom: {
+    label: 'Custom',
+    color: 'custom',
+    stats: [
+      { key: 'STEP_MS', label: 'Step', format: fmtMs },
+      LOAD_STAT,
+      { key: 'FPS', label: 'Fps', format: fmtFps },
+      // A copy with update() handles its messages between frames, outside the step.
+      { key: 'MSG_MS', label: 'Msg', format: fmtMs, kind: STAT_KIND.OUTSIDE },
+      { key: 'WAIT_MS', label: 'Wait', format: fmtMs, kind: STAT_KIND.NESTED },
+      { key: 'IDLE_MS', label: 'Idle', format: fmtMs, kind: STAT_KIND.OUTSIDE },
+      { key: 'MESSAGES', label: 'Messages', format: fmtNum, kind: STAT_KIND.COUNT },
+      { key: 'UNFINISHED', label: 'Unfinished', format: fmtNum, kind: STAT_KIND.COUNT },
     ],
   },
 });

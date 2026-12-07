@@ -604,3 +604,10 @@ Before it:
   about half of it; the frames between show the last light moved with the camera. Lights, shadows and the shading of
   moving sprites follow at that rate (headlights trail their car by up to N - 1 frames); a zoom, a turn or a jump of the
   camera, and a resize, compute it at once. The debug UI's Light tab changes it while the scene runs.
+- **A game's own workers: `WEED.CustomWorker` and `static customWorkers`** (DX-CUSTOMWORKER). A class that extends
+  `CustomWorker`, listed on the scene (`static customWorkers = [[HeatWorker, { fixedFps: 10 }], [RouteWorker, { count:
+  2 }]]`), runs each copy in a worker of its own, off the frame chain: `create()` (awaited before the scene starts),
+  `update(dtRatio, deltaTime)` at its own pace (none: it wakes only for messages), `onMessage(data)`.
+  `HeatWorker.send(data, workerIndex?)` from the page, an entity or another copy; with no index, the copy with the
+  fewest unfinished messages. A scene without it runs as before. New: the performance panel's custom rows, and
+  `scene.workers.customWorkers`. Guide: `docs/guide/CUSTOM_WORKERS.md`.

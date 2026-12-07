@@ -41,6 +41,7 @@ export const SCENE_WORKER_NAMES = [
     'pixiWorker',
     'particleWorker',
     'preRenderWorker',
+    'customWorkerHost',
 ];
 /**
  * The short-lived workers a scene's load starts for its assets (src/core/assetWorkerClient.js: the atlas pack, the

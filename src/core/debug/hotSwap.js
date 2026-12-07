@@ -21,6 +21,7 @@
 import { isEngineAccessor } from '../engineAccessors.js';
 import { ENGINE_INSTANCE_KEYS } from '../save/instanceFields.js';
 import { ENTITY_HOOKS } from '../entityHooks.js';
+import { CustomWorker } from '../customWorker.js';
 
 /** Statics the engine writes on registered classes; the running class keeps them. */
 const ENGINE_STATICS = new Set([
@@ -47,6 +48,8 @@ const ENGINE_STATICS = new Set([
   'sharedBuffer',
   'clearValue',
   'scriptUrl',
+  // DX-CUSTOMWORKER: a custom worker class's copies, set on every thread from the scene's declaration.
+  'workerCount',
 ]);
 
 /** Flags the engine writes on game classes' prototypes; the running class keeps them (`_hasComponents`: E-167). */
@@ -60,6 +63,7 @@ const SHAPE_STATICS = [
   'config',
   'assets',
   'sharedResources',
+  'customWorkers',
   'queries',
   'tickInterval',
   'forceProcessOnLogicWorker',
@@ -146,6 +150,14 @@ export function shapeChange(old, fresh) {
   }
   if ((typeof old.tickAll === 'function') !== (typeof fresh.tickAll === 'function')) {
     return `${old.name}: tickAll was added or removed`;
+  }
+  // DX-CUSTOMWORKER: a custom worker's host reads once whether its class has update() (its frames) and onMessage.
+  if (old.prototype instanceof CustomWorker) {
+    for (const hook of ['update', 'onMessage']) {
+      if ((typeof old.prototype[hook] === 'function') !== (typeof fresh.prototype[hook] === 'function')) {
+        return `${old.name}: ${hook}() was added or removed`;
+      }
+    }
   }
   // A field the new class declares would be missing on the running instances
   // (or start undefined instead of at its initializer).

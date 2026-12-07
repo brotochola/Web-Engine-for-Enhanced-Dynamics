@@ -6,6 +6,41 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 7 December 2026 (morning) — The Game's Own Threads
+
+**A game can now run workers of its own beside the engine's: a class that extends `WEED.CustomWorker`, listed in the
+scene's `static customWorkers`, each copy in a worker of its own and off the frame chain (DX-CUSTOMWORKER, on its
+branch until the owner OKs the API).** A logic worker is in the chain: physics waits for every one of them on every
+frame, so a 200 ms job in an entity's `tick` is a 200 ms frame. In a custom worker the same job leaves the game at
+60 fps, because no frame waits for it.
+
+The class is a façade. A game writes `create`, `update(dtRatio, deltaTime)` and `onMessage(data)` and nothing else; the
+worker that runs it is one of the engine's, a host built on `AbstractWorker` like the others, so it gets the same
+common buffers, components, `SharedResource`s, Box2D's command ring and messaging. Each row of the declaration is a
+class and its options: `count` copies, `fixedFps` steps a second (`0.5` is one every two seconds) or `noLimitFPS`.
+
+`HeatWorker.send(data)` works the same on the page, in an entity and in another custom worker. With no copy named, the
+engine picks the one with the fewest unfinished messages, ties in turn; the counts live in a SharedArrayBuffer, a
+counter per copy that the sender raises and the copy lowers when its `onMessage` returns, so a copy stuck on a long
+request is passed over without anyone asking it. The way back is DX-MESSAGES' own: `Dot.sendFast(numbers, i)` into an
+entity's ring, `Dot.send(data, i)` through a port to the logic worker, `Scene.send(data)` to the page.
+
+The demo has a `HeatWorker` that moves a warm spot ten times a second through a `SharedResource` the dots read for
+their tint, and two `SlowMathWorker` copies that take 100 ms a request and flash the dot that asked in the colour of
+the copy that answered. Press 2 a few times and every answer comes from copy 1, the one that was idle.
+
+Building it found a race in the start. The page forwards Box2D's ready message to every worker the moment physics
+sends it, so it can reach a worker whose start is still loading the game's scripts; the custom worker then never ran
+its `create`, and its component views, bound after the message, hid the pose Box2D had just bound. It now keeps an
+early message and binds it again at the end of its start.
+
+What does a busy one cost the engine? On the 8-core, 16-thread laptop, with 10 000 Box2D dots, a `HeatWorker` that
+burned two thirds of a core (10 ms of work a step, 67 steps a second) against one that stepped ten times a second for
+0.03 ms: physics 4.20 against 4.35 ms a frame, logic 0.79 against 0.73, pre-render 0.51 on both, 60 fps on both.
+Inside the noise, because the machine had cores to spare; the guide says that a machine with fewer cores than threads
+pays for each busy copy. A scene without custom workers runs no new code a frame, and Predator read the same with
+and without the branch.
+
 ## Monday 7 December 2026 (small hours, later) — One Way to Send a Message
 
 **A game now has one way to message anything: the receiver's class and `send`. `Hero.send(data, i)` sends an entity

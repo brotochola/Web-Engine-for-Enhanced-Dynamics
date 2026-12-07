@@ -147,7 +147,10 @@ import {
   SPATIAL_STATS,
   LOGIC_STATS,
   PRE_RENDER_STATS,
+  CUSTOM_STATS,
 } from '../util/workersUtils.js';
+import { CustomWorker } from './customWorker.js';
+import { parseCustomWorkers } from './customWorkerRoutes.js';
 import { ParticleEmitter } from './particleEmitter.js';
 import { Joint } from './joint.js';
 import { SoundManager } from './soundManager.js';
@@ -363,6 +366,8 @@ class Scene extends SceneCore {
       renderer: null,
       particle: null,
       preRenderWorkers: [],
+      // DX-CUSTOMWORKER: the game's own workers (static customWorkers), a copy each, in declaration order.
+      customWorkers: [],
     };
 
     // Query system for component-based entity filtering (owned by Query facade)
@@ -415,6 +420,19 @@ class Scene extends SceneCore {
     for (let i = 0; i < numberOfLogicWorkers; i++) {
       this.workerReadyStates[`logic${i}`] = false;
     }
+    // DX-CUSTOMWORKER: the scene's static customWorkers, checked at load. Each copy is a worker named after its class and
+    // copy (WeatherWorker0, RoutingWorker1); the performance panel titles its row WeatherWorker, RoutingWorker #1.
+    this.customWorkerRows = parseCustomWorkers(this.constructor.customWorkers, CustomWorker, this.constructor.name);
+    this.customWorkerCopies = [];
+    this.customWorkerRowNames = [];
+    for (const row of this.customWorkerRows) {
+      for (let c = 0; c < row.count; c++) {
+        const workerName = `${row.name}${c}`;
+        this.customWorkerCopies.push({ row, copy: c, workerName });
+        this.customWorkerRowNames.push(row.count > 1 ? `${row.name} #${c}` : row.name);
+        this.workerReadyStates[workerName] = false;
+      }
+    }
     // Particle worker always runs - it handles particles, decals, navigation, derived properties
     this.workerReadyStates.particle = false;
 
@@ -424,7 +442,8 @@ class Scene extends SceneCore {
       3 +
       this.numberOfSpatialWorkers +
       numberOfLogicWorkers +
-      1;
+      1 +
+      this.customWorkerCopies.length;
 
     // Boot only: false skips box2dWasm.js. Hot loops bind pose once and do not re-read this.
     this._physicsEnabled = this.config.physics.enabled !== false;
@@ -466,6 +485,9 @@ class Scene extends SceneCore {
       physicsStats: null,
       spatialStats: null,
       logicStats: null,
+      // DX-CUSTOMWORKER: a stride per custom worker copy (CUSTOM_STATS), and its unfinished-message counters.
+      customStats: null,
+      customWorkerCounters: null,
       // Query system SABs (for component-based entity queries)
       queryResults: null,
       queryVersion: null,
@@ -1557,6 +1579,7 @@ class Scene extends SceneCore {
       const rec = resourceRegs[i];
       if (rec?.class?.name) window[rec.name] = rec.class;
     }
+    for (const row of this.customWorkerRows) window[row.name] = row.Class;
     GameObject.scene = this;
   }
 
@@ -2223,6 +2246,13 @@ class Scene extends SceneCore {
       connections.push({ from: 'particle', to: `logic${i}` });
     }
 
+    // DX-CUSTOMWORKER: each custom worker copy reaches every logic worker, for its spawns and despawns (the messages the
+    // page posts for its own, on a port), and the particle worker, for NavGrid's requests as a logic worker sends them.
+    for (const { workerName } of this.customWorkerCopies) {
+      for (let i = 0; i < this.numberOfLogicWorkers; i++) connections.push({ from: workerName, to: `logic${i}` });
+      connections.push({ from: workerName, to: 'particle' });
+    }
+
     return setupWorkerCommunication(connections);
   }
 
@@ -2643,6 +2673,8 @@ class Scene extends SceneCore {
     await this._stepWorkerGroup(this.workers.particle ? [this.workers.particle] : [], dt);
     await this._stepWorkerGroup(this.workers.preRenderWorkers, dt);
     await this._stepWorkerGroup(this.workers.renderer ? [this.workers.renderer] : [], dt);
+    // DX-CUSTOMWORKER: off the frame chain, after it: a step runs a copy's update and the messages it has waiting.
+    await this._stepWorkerGroup(this.workers.customWorkers, dt);
   }
 
   /**
@@ -2776,6 +2808,7 @@ class Scene extends SceneCore {
       preRender: one(this.buffers.preRenderStats, PRE_RENDER_STATS.STEP_MS),
       spatial: multi(this.buffers.spatialStats, SPATIAL_STATS, this.numberOfSpatialWorkers),
       logic: multi(this.buffers.logicStats, LOGIC_STATS, logicCount),
+      custom: multi(this.buffers.customStats, CUSTOM_STATS, this.customWorkerCopies.length),
       main: this.mainStepMs || 0,
     };
   }

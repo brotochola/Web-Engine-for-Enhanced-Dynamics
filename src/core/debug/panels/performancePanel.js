@@ -17,6 +17,7 @@ import {
   SPATIAL_STATS,
   LOGIC_STATS,
   PRE_RENDER_STATS,
+  CUSTOM_STATS,
   WORKER_DISPLAY_CONFIG,
   WORKER_ROW_ORDER,
   workerLoadPct,
@@ -34,7 +35,11 @@ const SCHEMA_BY_TYPE = {
   spatial: SPATIAL_STATS,
   logic: LOGIC_STATS,
   preRender: PRE_RENDER_STATS,
+  custom: CUSTOM_STATS,
 };
+
+/** The worker kinds with a row per worker (a stats view each). */
+const MULTI_TYPES = new Set(['spatial', 'logic', 'preRender', 'custom']);
 
 
 const GPU_ROW_TIP = 'The GPU the page got (scene.gpu), the backend, and whether E-448\'s opaque pass suits this GPU '
@@ -160,7 +165,7 @@ export class PerformancePanel extends DebugPanel {
     for (const type of WORKER_ROW_ORDER) {
       if (type === 'physics' && !caps.physics) continue;
       if (type === 'spatial' && !caps.spatial) continue;
-      if (type === 'spatial' || type === 'logic' || type === 'preRender') {
+      if (MULTI_TYPES.has(type)) {
         const views = stats.workerStatViews[type];
         if (!views || views.length === 0) continue;
         this.elements.workerStats[type] = [];
@@ -309,11 +314,11 @@ export class PerformancePanel extends DebugPanel {
   _createWorkerStatRow(workerType, workerIndex) {
     const stats = this.debugUI.stats;
     const config = WORKER_DISPLAY_CONFIG[workerType];
-    const count =
-      workerType === 'spatial' || workerType === 'logic' || workerType === 'preRender'
-        ? stats.workerStatViews[workerType].length
-        : 1;
-    const title = count > 1 ? `${config.label} #${workerIndex}` : config.label;
+    const count = MULTI_TYPES.has(workerType) ? stats.workerStatViews[workerType].length : 1;
+    // DX-CUSTOMWORKER: a custom worker's row is titled with its class and copy.
+    const title = workerType === 'custom'
+      ? stats.customRowNames[workerIndex] || `${config.label} #${workerIndex}`
+      : count > 1 ? `${config.label} #${workerIndex}` : config.label;
     const detailed = this._collectDetailedStatsEnabled();
     const hasClock = config.stats.some((s) => s.key === 'STEP_MS');
     const headKeys = hasClock ? displayHeadKeys(config, detailed) : [];
@@ -396,7 +401,7 @@ export class PerformancePanel extends DebugPanel {
     for (const type of WORKER_ROW_ORDER) {
       const schema = SCHEMA_BY_TYPE[type];
       if (!schema) continue;
-      if (type === 'spatial' || type === 'logic' || type === 'preRender') {
+      if (MULTI_TYPES.has(type)) {
         this._updateMultiWorkerStats(type, schema, stats);
       } else {
         this._updateSingleWorkerStats(type, schema, stats);
@@ -622,10 +627,9 @@ export class PerformancePanel extends DebugPanel {
     if (!stats.prevWorker[workerType][workerIndex]) stats.prevWorker[workerType][workerIndex] = {};
     const prevCache = stats.prevWorker[workerType][workerIndex];
 
-    const smoother =
-      workerType === 'spatial' || workerType === 'logic' || workerType === 'preRender'
-        ? stats.fpsSmoothing[workerType][workerIndex]
-        : stats.fpsSmoothing[workerType];
+    const smoother = MULTI_TYPES.has(workerType)
+      ? stats.fpsSmoothing[workerType][workerIndex]
+      : stats.fpsSmoothing[workerType];
 
     for (let s = 0; s < config.stats.length; s++) {
       const stat = config.stats[s];
