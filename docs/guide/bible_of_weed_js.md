@@ -1595,7 +1595,7 @@ WEED.Camera.setDeadzone(80, 60); // world-pixel box; the camera holds while the 
 WEED.Camera.shake(12, 180);      // punch added when the camera is packed; decays on sim time
 WEED.Tween.to(this.index, { alpha: 0 }, 200, WEED.PARTICLE_EASE.QUAD_OUT); // sprite or mesh; not a dynamic body's x/y
 // The ease is a WEED.PARTICLE_EASE value (default LERP); a name such as 'quad.out' throws.
-// Options: delay (ms), repeat (extra cycles; -1 = forever), yoyo:
+// Options: delay (ms), repeat (extra cycles; -1 = forever), yoyo. An onComplete option throws (onTweenEnd below):
 WEED.Tween.to(this.index, { scaleX: 1.2, scaleY: 1.2 }, 150, WEED.PARTICLE_EASE.QUAD_OUT, { repeat: -1, yoyo: true }); // pulse
 this.fade = WEED.Tween.to(this.index, { alpha: 0 }, 300, WEED.PARTICLE_EASE.LERP, { delay: 500 });
 onTweenEnd(slot) { if (slot === this.fade) this.despawn(); } // static onTweenEnd(i, slot) without an instance

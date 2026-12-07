@@ -525,11 +525,14 @@ Before it:
   | Before | Now |
   |---|---|
   | `Tween.to(i, props, ms, ease, { onComplete: 'faded' })` + `static messages = ['faded']` + `onMessage(name, from, slot) { if (name === 'faded') ... }` | `Tween.to(i, props, ms, ease)` + `onTweenEnd(slot) { ... }` on the entity (or `static onTweenEnd(i, slot)`) |
-  | `TweenOptions.onComplete` | gone (`delay`, `repeat`, `yoyo` remain) |
+  | `TweenOptions.onComplete` | gone (`delay`, `repeat`, `yoyo` remain): options that still hold it throw at the call |
   | `Tween.toZoom(..., options: Omit<TweenOptions, 'onComplete'>)` | `options: TweenOptions`; a zoom's end calls no hook |
   | `Messages.sendId(target, id, from, a)` | gone |
   | Saves: tween section layout 2 | layout 3; a save with layout 2 loads without its tweens (warning) |
 
+  - `Tween.to` or `Tween.toZoom` given options with an `onComplete` key throws an error at the call, before anything is
+    written, instead of ignoring it: a game would wait for an end that never comes. Move the code to `onTweenEnd`; a
+    zoom's end calls no hook.
   - It runs once the last cycle is over (after delay, repeats and yoyo, in scaled time), on the entity's logic worker
     before its ticks, with the slot `Tween.to` returned, already free.
   - Not after `Tween.cancel` or a despawn; once for an xy + paint pair; never for `toZoom`.
