@@ -139,6 +139,15 @@ export class PixiLampMap {
     this.stripIndex = new Uint16Array(0);
     this.mapClear = false;
     this.mapDrew = false;
+    // E-585: the map's depth in 16 bits (depth16unorm, no stencil) instead of Pixi's depth24plus-stencil8 (D24S8 on WebGL,
+    // a 32-bit float with its stencil under Dawn on D3D), whose test and write were two fifths of the map's time on the
+    // Radeon; and what the map made last has (a change makes it again). The depth runs from the floor (1) to the lamp's
+    // height (0) as 1 / w does (lampClipZGlsl), so a 16-bit step ties caster points within E / 1040 px of height at the floor
+    // (less nearer the lamp): there a texel keeps the first drawn rather than the higher, and a caster's base within that
+    // step of the floor rounds to the cleared depth and is not drawn (its height, 128, shades no floor point). Off, the map is
+    // main's: lampMapParity.mjs --switch depth16 --tolerance rounding compares the two in one frame.
+    this.depth16 = true;
+    this.mapDepth16 = false;
     // Each tile's lamp (floor point, height, reach) as RGBA32F, a texel a tile, and below it (row 1) its owner (E-389);
     // entity -> tile; last frame's lamps.
     // E-508: a third row, the volumes' draws' lists (lampVolumeCache.js).
@@ -434,7 +443,8 @@ export class PixiLampMap {
     if (this.planLights === 0) this._planLayout(gpu, this.tileCount);
     const lights = this.planLights;
     const size = this.planSize;
-    if (this.worker.lighting.lampMapRT !== null && this.mapWidth === this.planWidth && this.mapHeight === this.planHeight) {
+    if (this.worker.lighting.lampMapRT !== null && this.mapWidth === this.planWidth && this.mapHeight === this.planHeight
+      && this.mapDepth16 === this.depth16) {
       this.lights = lights;
       this.worker._lampTileSize = size;
       return true;
@@ -451,8 +461,10 @@ export class PixiLampMap {
       this.worker._unbindRenderView();
       old.destroy(true);
     }
-    // DX-GBUF: its programs keep the highest caster point by a depth test, as the sun's.
-    this.worker._ensureTargetDepth(this.worker.lighting.lampMapRT);
+    // DX-GBUF: its programs keep the highest caster point by a depth test, as the sun's. E-585: in 16 bits (depth16).
+    if (this.depth16) this.worker._ensureTargetDepth16(this.worker.lighting.lampMapRT);
+    else this.worker._ensureTargetDepth(this.worker.lighting.lampMapRT);
+    this.mapDepth16 = this.depth16;
     this.lights = lights;
     this.tilesPerRow = layout.perRow;
     this.mapWidth = layout.width;

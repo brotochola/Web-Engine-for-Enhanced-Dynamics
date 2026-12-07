@@ -9,14 +9,19 @@
  * cards left: a depth that differed would show in the volumes' texels. The frame then goes on with the second map.
  * `--aa` draws both with the switch as it was (the tool's own check: 0 texels apart). A change to the lamps' map that is
  * meant to keep its texels gives the map a boolean field that turns it off for this tool (E-585's depth pre-fill had
- * `innerAllowed`; it was not kept, so no field of main's map takes --switch today: --aa there).
+ * `innerAllowed`, not kept; E-585's 16-bit depth has `depth16`).
  *
  *   node tests/bench/lampMapParity.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene
  *     --query "crowd=2.5&light3d=1&hour=22" (--switch <field> | --aa) [--frames 3] [--warmup-ms 15000]
- *     [--channel chrome|chromium] [--headless] [--output parity.json]
+ *     [--channel chrome|chromium] [--headless] [--tolerance rounding] [--output parity.json]
  * The map is read exactly: readPixels of a framebuffer over it on WebGL, a copy to a mapped buffer on WebGPU (recorded
  * in the frame's command encoder where Pixi keeps one open, mapped once the frame has been submitted). From Git Bash
- * set MSYS_NO_PATHCONV=1. Exit 0 when every frame compared has 0 texels apart, 1 otherwise.
+ * set MSYS_NO_PATHCONV=1. Exit 0 when every frame compared has 0 texels apart, 1 otherwise. E-585: each frame says how
+ * its texels apart differ (written on one side only and at which heights, the height apart, or the same height with
+ * another winner: a tie resolved the other way), and `--tolerance rounding` passes a frame whose maps are equal up to
+ * rounding: under 0.1 % of the texels written apart, no height apart by more than one step, and every texel written on one
+ * side only at height 128 or less (a point at the floor's height in the floor's half, where the light pass shades no
+ * floor point under it: lightingBasic's bound there is 128 / 255; at twice the lamp's height in the ceiling's).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -115,6 +120,19 @@ export async function lampParityInWorker({ frames, field, aa, timeoutMs }) {
     let writtenB = 0;
     let differing = 0;
     let maxDelta = 0;
+    // E-585: how the texels apart differ: written on one side only, the height channel apart (its most), or the same height
+    // with another winner (a tie the depth test resolved the other way: the caster's opacity or id). The height is R, which
+    // WebGPU's bgra8unorm map keeps third.
+    const hc = r.gl ? 0 : 2;
+    let onlyA = 0;
+    let onlyB = 0;
+    let heightApart = 0;
+    let maxHeightDelta = 0;
+    let otherWinner = 0;
+    // The heights the texels written on one side only hold (the light pass shades a floor point only under one above 128).
+    let onlyLo = 255;
+    let onlyHi = 0;
+    const samples = [];
     let x0 = Infinity;
     let y0 = Infinity;
     let x1 = -1;
@@ -132,6 +150,20 @@ export async function lampParityInWorker({ frames, field, aa, timeoutMs }) {
       const t = i >> 2;
       const tx = t % a.w;
       const ty = (t / a.w) | 0;
+      const wa = (p[i] | p[i + 1] | p[i + 2] | p[i + 3]) !== 0;
+      const wb = (q[i] | q[i + 1] | q[i + 2] | q[i + 3]) !== 0;
+      if (wa !== wb) {
+        const hv = wa ? p[i + hc] : q[i + hc];
+        if (hv < onlyLo) onlyLo = hv;
+        if (hv > onlyHi) onlyHi = hv;
+      }
+      if (wa && !wb) onlyA++;
+      else if (wb && !wa) onlyB++;
+      else if (p[i + hc] !== q[i + hc]) {
+        heightApart++;
+        maxHeightDelta = Math.max(maxHeightDelta, Math.abs(p[i + hc] - q[i + hc]));
+      } else otherWinner++;
+      if (samples.length < 6) samples.push([tx, ty, Array.from(p.subarray(i, i + 4)), Array.from(q.subarray(i, i + 4))]);
       if (tx < x0) x0 = tx;
       if (tx > x1) x1 = tx;
       if (ty < y0) y0 = ty;
@@ -139,7 +171,7 @@ export async function lampParityInWorker({ frames, field, aa, timeoutMs }) {
     }
     pending.push({
       frame: f.frame, keyed: f.keyed, rows: f.rows, drew: [f.drewA, f.drewB], size: [a.w, a.h], written, writtenB, differing, maxDelta,
-      box: differing ? [x0, y0, x1, y1] : null,
+      box: differing ? [x0, y0, x1, y1] : null, onlyA, onlyB, onlyHeights: onlyA + onlyB ? [onlyLo, onlyHi] : null, heightApart, maxHeightDelta, otherWinner, samples,
     });
   }
   // The atlas's mip levels: WebGL's lamps' map reads them (its fragment's texture() takes the derivatives' level).
@@ -184,11 +216,19 @@ export async function runLampParity(opts) {
   }
 }
 
+/** E-585: --tolerance rounding (the header says what it accepts). */
+function withinRounding(row) {
+  const oneSide = row.onlyA + row.onlyB;
+  return row.differing < 0.001 * Math.max(row.written, row.writtenB)
+    && row.maxHeightDelta <= 1
+    && (oneSide === 0 || row.onlyHeights[1] <= 128);
+}
+
 async function main() {
   const args = parseArgs();
   if (!args.scene || !args['scene-export'] || (typeof args.switch !== 'string' && !args.aa)) {
     console.error('usage: lampMapParity.mjs --scene <module> --scene-export <Class> (--switch field | --aa) [--query k=v] [--frames N] ' +
-      '[--warmup-ms N] [--channel chrome|chromium] [--headless] [--output file]');
+      '[--warmup-ms N] [--channel chrome|chromium] [--headless] [--tolerance rounding] [--output file]');
     process.exit(2);
   }
   const opts = {
@@ -198,6 +238,7 @@ async function main() {
     field: typeof args.switch === 'string' ? args.switch : '',
     frames: Number(args.frames ?? 3),
     aa: !!args.aa,
+    tolerance: typeof args.tolerance === 'string' ? args.tolerance : '',
     warmupMs: Number(args['warmup-ms'] ?? 15000),
     channel: typeof args.channel === 'string' ? args.channel : 'chrome',
     headless: !!args.headless,
@@ -216,12 +257,14 @@ async function main() {
       console.log(`  frame ${row.frame}: ${row.error}`);
       continue;
     }
-    if (row.differing !== 0) ok = false;
+    if (row.differing !== 0 && !(opts.tolerance === 'rounding' && withinRounding(row))) ok = false;
     console.log(`  frame ${row.frame} (${row.keyed ? 'keyed' : 'full'} rows ${row.rows}, drew ${row.drew.join('/')}): map ${row.size.join(' x ')}, ` +
-      `${row.written} / ${row.writtenB} texels written, ${row.differing} differ, max delta ${row.maxDelta}${row.box ? ` in [${row.box.join(', ')}]` : ''}`);
+      `${row.written} / ${row.writtenB} texels written, ${row.differing} differ, max delta ${row.maxDelta}${row.box ? ` in [${row.box.join(', ')}]` : ''}` +
+      (row.differing ? ` (written on one side ${row.onlyA} / ${row.onlyB}${row.onlyHeights ? ` at heights ${row.onlyHeights.join(' to ')}` : ''}, height apart ${row.heightApart} by at most ${row.maxHeightDelta}, ` +
+        `the same height with another winner ${row.otherWinner})` : ''));
   }
   console.log(`${ok ? 'PASS' : 'FAIL'} ${opts.sceneExport} [${opts.query}] ${r.backend} ${opts.channel}${opts.headless ? ' headless' : ''} ` +
-    `${opts.aa ? 'A/A' : `switch ${opts.field}`}: ${rows.length} of ${opts.frames} frames compared${r.timedOut ? ' (timed out)' : ''}, ` +
+    `${opts.aa ? 'A/A' : `switch ${opts.field}`}${opts.tolerance ? ` (tolerance ${opts.tolerance})` : ''}: ${rows.length} of ${opts.frames} frames compared${r.timedOut ? ' (timed out)' : ''}, ` +
     `atlas mip levels ${r.atlasMips ?? '?'}` +
     (r.errors?.length ? `; page errors: ${r.errors.join(' | ')}` : ''));
   process.exitCode = ok ? 0 : 1;
