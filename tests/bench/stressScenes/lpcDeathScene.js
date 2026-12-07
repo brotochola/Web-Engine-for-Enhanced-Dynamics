@@ -9,6 +9,9 @@
 //   ?sunAngle=<deg> where the sun's shadows go (degrees: 0 east, 90 south, the default 135 south-west, down-left)
 //   ?zoom=<z>       the camera's zoom (default 4)
 //   ?backend=webgpu the renderer (default WebGL)
+//   ?hold=<n>       the death stops on its n-th frame (1-based) and stays there, no next death (pictures of one pose;
+//                   ?action=idle&hold=1 stands)
+//   ?lpc=<url>      the character's .lpc file (default the test fixture; another export of it, to compare)
 import WEED from '/src/index.js';
 
 const { Scene, Camera, Sun, GameObject, LpcAnimComponent, ShadowCaster, LightEmitter, LAYER_KIND } = WEED;
@@ -26,6 +29,8 @@ const LAMP = params?.get('lamp') !== '0';
 const SUN = params?.get('sun') !== '0';
 const ZOOM = Number(params?.get('zoom') ?? 4) || 4;
 const BACKEND = params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
+const HOLD = Math.max(0, Math.floor(Number(params?.get('hold') ?? 0) || 0));
+const LPC_URL = params?.get('lpc') || '/tests/fixtures/lpc/rati.lpc';
 
 /** lpcCrowdScene's `?lit=1` light: the sun's direction (degrees: 0 east, 90 south) and elevation, and its lamps'. */
 const SUN_ANGLE = Number(params?.get('sunAngle') ?? 135);
@@ -55,6 +60,8 @@ class DyingCharacter extends GameObject {
   step = 0;
   /** Whether this step's death has started. */
   dying = false;
+  /** Whether ?hold's frame is on screen: the show stops there. */
+  held = false;
 
   onSpawned() {
     // As lpcCrowdScene's characters cast: the root's own silhouette (a character of layers has no height map to cast:
@@ -82,12 +89,20 @@ class DyingCharacter extends GameObject {
   }
 
   tick(dtRatio) {
+    if (this.held) return;
     this.clock += dtRatio;
     if (!this.dying && this.clock >= STAND_FRAMES) {
       this.dying = true;
       // Played once: the death ends on its last frame, the body on the floor, until the next step.
       this.lpcAnimComponent.playbackRate = RATE;
       this.lpcAnimComponent.play(this.action(), this.facing(), false);
+    }
+    if (this.dying && HOLD > 0 && this.lpcAnimComponent.currentFrame >= HOLD) {
+      // ?hold: the frame from now on (every frame of a death lasts several ticks, so this is the one asked for).
+      this.lpcAnimComponent.pause();
+      this.held = true;
+      console.log(`lpcDeathScene: holding ${this.action()} facing ${this.facing()} on frame ${this.lpcAnimComponent.currentFrame}`);
+      return;
     }
     if (this.clock >= STEP_FRAMES) {
       this.step++;
@@ -133,7 +148,7 @@ export class LpcDeathScene extends Scene {
   };
 
   static assets = {
-    LpcCharacters: { rati: '/tests/fixtures/lpc/rati.lpc' },
+    LpcCharacters: { rati: LPC_URL },
     textures: { pasto: '/demos/lightBenchScene/assets/pasto.png' },
   };
 
