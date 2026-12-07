@@ -611,3 +611,17 @@ Before it:
   `HeatWorker.send(data, workerIndex?)` from the page, an entity or another copy; with no index, the copy with the
   fewest unfinished messages. A scene without it runs as before. New: the performance panel's custom rows, and
   `scene.workers.customWorkers`. Guide: `docs/guide/CUSTOM_WORKERS.md`.
+- **A floor in relief under the lamps** (DX-FLOORNORMALS, new; on only where a floor brings maps). A tilemap whose
+  `assets.tilemaps` entry has a `heightMap` (16 bits, or `{ png, gray }`) or a `normalMap` beside its `png`, or a
+  `worldRect` shader floor with `shader.normalFragment`, is lit by the lamps and the sun as the surface its maps say.
+  The relief shows where a light texel covers 2 world px or less (zoom · `lighting.resolution` of 0.5 or more) and fades
+  out by 4. Guide: "A floor in relief" in `bible_of_weed_js.md`, and `TILEMAP.md`; demo: Floor Relief
+  (`demos/floorReliefScene/`, a flashlight you move with the mouse over the three kinds of floor, R to compare flat).
+  - A scene without floor maps draws as before, pixel for pixel, on WebGL and WebGPU.
+  - With floor maps, the G-buffer pass is on, and what is lit as the floor but stands on it (a sprite lying on it, a
+    decoration's foot) writes (0, 1/255) in the face map's normal bytes instead of (0, 0): a screen pass that reads the
+    face map (`gbuf`) and tests for (0, 0) to find the floor should test `r == 0` instead.
+  - `TILEMAP.md`'s example named the tileset `tileset:`; the key the engine reads is `png`.
+- **Fixed: a WGSL number's exponent read as a name** (found by DX-FLOORNORMALS). The use-before-declare check that runs
+  before a WGSL look shader or compute pass is compiled read `1e-4` as the name `e`, and threw "'e' used before
+  declaration" when the function declared an `e` further down. Numbers are skipped now.
