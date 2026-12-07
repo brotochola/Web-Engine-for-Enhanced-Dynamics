@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-06",
+  "updated": "2026-12-07",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -23830,18 +23830,18 @@
         "light decimation"
       ],
       "records": [
-        "R-2198"
+        "R-2198",
+        "R-2277"
       ],
       "result": "",
       "next": "Etapa 2 (owner OK R-2198): implement lighting.updateInterval (fold shadowUpdateInterval in), handle moving lights, measure barrio and Predator light3d at N=1 and N=2.",
       "id": "DX-LIGHTTICK",
       "kind": "feature",
       "area": "render",
-      "status": "open",
+      "status": "kept",
       "date": "2026-11-18",
       "title": "A tick interval for the whole lighting system (a dev knob): the light pass, the shadow maps and the shading recomputed every N frames (30 fps at N = 2) while everything else draws at 60; today only the sprites' cast shadows have one (lighting.shadowUpdateInterval)",
-      "statusText": "Approved by the owner 2026-11-29: the new config key (lighting.updateInterval) is his OK; design as in REVIEW_PLAN.md#DX-LIGHTTICK",
-      "rank": 7
+      "statusText": "Approved by the owner 2026-11-29: the new config key (lighting.updateInterval) is his OK; design as in REVIEW_PLAN.md#DX-LIGHTTICK"
     },
     {
       "id": "DX-GBUFSHADER",
@@ -48896,6 +48896,21 @@
         "4263cbc4",
         "5ce1e6d4",
         "bfd695e8"
+      ]
+    },
+    {
+      "id": "R-2277",
+      "date": "2026-12-07",
+      "time": "01:26",
+      "timeFrom": "recorded",
+      "title": "Kept: lighting.updateInterval; at 2 the renderer's step -5 to -38 % and the light's GPU passes -35 to -38 % on the Radeon iGPU, -18 to -22 % on the GTX 1650; the default 1 draws 0 px apart and costs nothing",
+      "verdict": "kept",
+      "text": "DX-LIGHTTICK built on `dx/lighttick` (2026-12-07): `lighting.updateInterval` (1..60, default 1; `shadowUpdateInterval` folded in, removed). Commits: `b1d83155` (runner prints LIGHT_FRAMES), `c013431f` (the engine), `af38f02a` (barrio `?lightInterval=N`), `73ed2132` (REVIEW_PLAN row, DEVLOG).\n\nDesign: at N > 1 two halves on two frames: maps frame (frame % N = 0; pre-render packs casters, Pixi draws sun map, lamp map + tiles, sprites' cast shadows), light frame (next: light data, G-buffer, light pass, LF/particle lights; sun-map rect follows the camera). Other frames: light target redrawn shifted by the camera move/zoom from a kept copy (texelFetch, no filter; nothing when under half a texel; ~0.05 ms per copy on the Radeon iGPU). Forced both: first frame, resume, new N, camera turn, move/zoom > 32 canvas px, resize/rebuild, layer shown again. Lights added/removed/moving not forced (<= N-1 frames late).\n\nPictures, N = 1 vs main (`compareCaptures --vs main~0`, GTX 1650): dxCapture hour=22, sunStreet still=1 hour=22, lpcCrowd lit=1, WebGL and WebGPU: 0 px each. Predator by night is not byte-reproducible (main vs main: 898 379 px differ), judged by eye.\n\nRenderer STEP_MS - WAIT_MS, N = 1 -> 2, 4 pairs each, by night (barrio pan=40, Predator light3d=1), all 4/4 pairs better, all below the 6 ms floor, 60 fps both sides:\n- GTX 1650 (Chrome): Predator WebGL 1.333 -> 1.181 ms (-14.9 %), WebGPU 1.844 -> 1.470 (-19.8 %); barrio WebGL 1.343 -> 1.219 (-4.9 %), WebGPU 2.065 -> 1.565 (-22.4 %).\n- Radeon iGPU (Playwright Chromium): Predator WebGL 1.656 -> 1.034 (-37.5 %), WebGPU 1.825 -> 1.250 (-30.0 %); barrio WebGL 1.358 -> 1.204 (-11.4 %), WebGPU 1.546 -> 1.426 (-7.6 %).\n- Pre-render too: -4 to -36 % (casters' pack every other frame). On the Radeon every worker dropped (shared APU power budget).\n- Sittings print FAIL (load): GPU_CASTERS / GPU_SHADOW_LIGHTS count the sampled frame, 0 on frames without maps. Expected.\n\nGPU (recorders `--gpu-passes`, 14 s warmup, 4 s record), passes off the canvas, N = 1 -> 2:\n- GTX 1650: Predator WebGL 3.765 -> 3.098 ms (-18 %), WebGPU 2.641 -> 2.066 (-22 %); barrio WebGL 2.321 -> 1.826 (-21 %), WebGPU 1.294 -> 1.024 (-21 %). Whole frame flat: the GTX clocks down (1740 -> 1350 MHz) and the canvas pass stretches.\n- Radeon iGPU: Predator WebGL 7.816 -> 4.819 (-38 %), WebGPU 6.999 -> 4.426 (-37 %; all passes 13.287 -> 10.394, frame span 13.84 -> 10.76); barrio WebGL 3.391 -> 2.152 (-37 %), WebGPU 2.988 -> 1.947 (-35 %; all passes 9.039 -> 7.892).\n- Light pass halves (Radeon Predator WebGPU 2.873 -> 1.436); unshaded mask stays per frame by design.\n\nN = 1 vs main (GTX 1650, WebGL, --full-rev, 4 pairs): Predator 1.464 -> 1.445 ms (pairs -2.9 -5.7 +0.5 +0.1 %), barrio 1.423 -> 1.468 (paired -0.8 %, pairs +5.5 -7.0 -13.3 +6.5): neutral.\n\nVerdict: kept. Why: the default is free (0 px, neutral STEP_MS) and N = 2 cuts the light's GPU passes 35-38 % on the Radeon iGPU and the renderer's step 5-38 % on both GPUs, at the cost of moving lights trailing up to N - 1 frames.",
+      "commits": [
+        "b1d83155",
+        "c013431f",
+        "af38f02a",
+        "0de856ad"
       ]
     }
   ],
