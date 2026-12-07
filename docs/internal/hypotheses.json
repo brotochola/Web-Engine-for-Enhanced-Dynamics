@@ -27822,7 +27822,7 @@
     {
       "id": "E-595",
       "title": "The atlas read through a nearest mip filter (LINEAR_MIPMAP_NEAREST: bilinear in one level instead of trilinear): -12 % of Predator's people's night draws on both GPUs (WebGL), at the cost of a step in sharpness while zooming",
-      "status": "running",
+      "status": "open",
       "kind": "speed",
       "area": "render",
       "date": "2026-12-07",
@@ -27831,7 +27831,8 @@
       "records": [
         "R-2280",
         "R-2282",
-        "R-2286"
+        "R-2286",
+        "R-2303"
       ],
       "rank": 6
     },
@@ -27866,15 +27867,15 @@
     {
       "id": "N-508",
       "title": "lighting.updateInterval changed while the game runs (a runtime setter for a quality menu), and Predator and the barrio demo at 2 by default (the engine stays at 1)",
-      "status": "open",
+      "status": "kept",
       "kind": "feature",
       "area": "render",
       "statusText": "The owner, 2026-12-07 (DX-LIGHTTICK questions 11 and 12): yes to both, \"dejalos en 2\". The SAB word of LightingControl already carries the interval; the setter is the public face.",
-      "rank": 7,
       "date": "2026-12-07",
       "result": "",
       "records": [
-        "R-2286"
+        "R-2286",
+        "R-2302"
       ]
     },
     {
@@ -49266,6 +49267,38 @@
       "title": "The owner starts DX-PARENTTREE (entity trees of any depth) with DX-KINEMATIC (kinematic bodies) and a demo scene of their own",
       "verdict": "note",
       "text": "The owner, 2026-12-07 afternoon: \"DX-PARENTTREE: hagámosla\". On DX-KINEMATIC (explained: a kinematic body moves by its velocity, is not pushed by forces or collisions, and pushes dynamic bodies properly, which a teleported static or dynamic body does not): \"si DX-KINEMATIC tiene que entrar junto con DX-PARENTTREE, ok entonces\", with a scene that shows the new features, with clear code and comments. DX-KINEMATIC is reopened (it was parked earlier the same day, R-2300) and goes with DX-PARENTTREE."
+    },
+    {
+      "id": "R-2302",
+      "date": "2026-12-07",
+      "time": "14:24",
+      "timeFrom": "recorded",
+      "title": "N-508 merged: the scene's config live at run time (Scene.config.lighting.updateInterval and Scene.config.lighting.sun.*, load-only keys throw by name); Predator and the barrio at updateInterval 2",
+      "verdict": "kept",
+      "text": "N-508 (the light's interval changed while the game runs, and the demos at 2), rebuilt as the scene's config after\nthe owner turned down the `Lighting` export (\"Mejor Scene.config.lighting.updateInterval: la config es parte de la\nescena\"; then \"dejá Sun como está, pero agregá Scene.config.lighting.sun\"). Branch dx/n507-n508 (worktree weed-small),\nrebased on main 9f7f5324, not merged, not pushed: Scene.config daff9633, CI pin 978a918e, demos a07779c8, docs\n834e4603. The first build (Lighting.updateInterval, a public static) is gone from the branch.\n\nThe API, as a game writes it:\n    Scene.config.lighting.updateInterval = 2;   // page, entity on a logic worker, custom worker: next frame everywhere\n    this.config.lighting.updateInterval = 2;    // inside the scene, the same object once it runs\n    Scene.config.lighting.sun.skyLight = 0.5;   // the word Sun.skyLight writes; Sun.skyLight = 0.3 reads back 0.3\n- `Scene.config` (SceneCore's static getter) is the running scene's resolved config on every thread, as Scene.send:\n  window.scene.config on the page, the config a worker's boot and init carry on a worker (null where none runs). A\n  scene class's own static config stays its declaration; Scene no longer declares an empty one.\n- Live keys (read their value now, write from the next frame): lighting.updateInterval (an integer 1..60, RangeError\n  otherwise; LightingControl's word); lighting.sun.dayCycle.enabled and .dayDurationMinutes (minutes above 0, RangeError\n  otherwise; two new words in LightingControl's buffer, which the page reads each frame, so a worker can turn the day on);\n  every lighting.sun key Sun changes at run time (enabled, angle, elevation, intensity, color, shadowAlpha, skyLight,\n  maxElevation, shadowAngleOffset, shadowMaxLengthRatio, night.intensity/color/from/to) through Sun's own accessors,\n  with Sun's ranges. Sun is unchanged. Without lighting or a sun a live key keeps its value and changes nothing.\n- The load-only rule: once the workers have the config (from preload on), a write to any other key throws a TypeError\n  naming it (\"config.renderer.resolution applies when the scene loads: set it in the scene's static config\"), with a\n  hint for startHour (Sun.hour) and canvasWidth/Height (the engine's); a new key and a delete throw too; replacing an\n  object that holds live keys says to set its keys one by one. Survey behind it: the engine writes the config only\n  during the load (constructor, defaults, buffers, worker init data) except a resize (canvasWidth/Height) and\n  updatePhysicsConfig, which now write the plain object (scene._rawConfig); the workers keep their plain config; the\n  debug UI writes only live keys (the day cycle, the interval). Two scenes wrote load-only keys while running:\n  constraintsTestScene's gravity toggle (now keeps its own state) and rayVsBox2dStressScene's create (a gravity that\n  never reached Box2D; removed, the measured scene is unchanged). The view is a Proxy for game code only; an entity's\n  this.config (GameObject.config) stays the plain object for hot loops.\n- The debug UI's Light tab writes the interval through the same path (clamped first, as the config key).\n- Demos: Predator and buenosAiresScene at updateInterval 2 by default; ?lightInterval=1 gives the old light. From the\n  demos commit on, Predator's renderer and pre-render numbers (runPredatorAbab serves the runner's demos/, so both sides\n  of a gate share its interval) are taken at interval 2 and are not comparable with earlier history; --query\n  lightInterval=1 reproduces the old light (HOW_WE_MEASURE \"Three instruments\", FEATURE_BENCHMARKS). The CI scene A/B\n  (ci/sceneAb.mjs's two Predator rows, ci/sceneList.mjs) pins lightInterval=1: each side runs its whole revision and\n  v0.16.0 has no knob.\n\nTests: sceneConfigLive.test.js (8 tests: the interval's range, another thread's write read back, the value kept\nwithout lighting; the renderer's halves and pre-render's packs follow from the next frame, MLP MLP MLP | MLP L- MP L- MP\n| MLP MLP; load-only writes, new keys, deletes, startHour, canvasWidth and live-key objects throw naming the key; every\nlighting.sun key but startHour and colors is live; each writes Sun's word and reads Sun's value on a worker and through\nthe page's publish; the day cycle turned on from a worker advances the page's hour; Scene.config on a worker and the\npage, and a class with and without its own static config); lightPanel.test.js. test:node 4116 of 4116, test:demos\n167 of 167, check:types clean. Chrome smoke (headless, installed Chrome, under SITTING.lock 14:11): Predator and the\nBuenos Aires demo, the interval 1 -> 2, the sun's skyLight through the config read by Sun, a load-only write's\nTypeError, a RangeError, a resize, a physics update and the barrio's day-cycle toggle, no page error.\n\nMeasured: nothing new. Off the hot path: the live writes are stores into words the workers already read each frame;\nthe view is for game code (the page's frame reads three keys through it, the day cycle's). The demos' interval is\nDX-LIGHTTICK's own measurement (Predator light3d=1 by night, GTX 1650, Chrome: renderer STEP_MS - WAIT_MS 1.333 ->\n1.181 ms WebGL, 1.844 -> 1.470 ms WebGPU; pre-render 4 to 36 % cheaper).\n\nVerdict: built — the scene's config is the one run-time path (live keys from the next frame, the rest refused by name),\nand the demos take the measured interval 2 by default.\n\nMerged to main 2026-12-07: merge 06cf6510 (package.json and src/version.js kept main's higher version); on the merge\ntest:node 4116 of 4116, test:demos 167 of 167, check:types clean; bundles 0e5aa009 (make_bundle, check:dist matching,\ntest:node:bundle 384 of 384 in all three, test:bundle in headless Chromium under SITTING.lock: all 3 OK).",
+      "commits": [
+        "daff9633",
+        "978a918e",
+        "a07779c8",
+        "834e4603",
+        "06cf6510",
+        "0e5aa009"
+      ]
+    },
+    {
+      "id": "R-2303",
+      "date": "2026-12-07",
+      "time": "14:24",
+      "timeFrom": "recorded",
+      "title": "E-595 per sheet: spritesheets' mipmapFilter 'nearest' built (opt/e595-perclass, default pixel-identical to main); Predator's people alone on nearest gain nothing on either GPU or backend (GTX 1650 WebGL +1.7 %, others -1.4..0 %)",
+      "verdict": "tie",
+      "text": "E-595 per sheet (2026-12-07, agent e595-perclass; branch opt/e595-perclass: 606880f1 tool, 55a577f7 knob, 5c4ca43f engine,\n2460aac5 docs).\n\nBuilt: `spritesheets: { name: { json, png, mipmapFilter: 'nearest' } }` ('linear' default). A flag over each frame's trim y\nin the texture table; only when a sheet asks, the boot edits the six table decoders and the sprite vertex shader (the\nframe's level from its corners, in the page varying's fraction), and every atlas read of the programs over it goes through\none read whose bias rounds a flagged frame's level (+1/16). Branch between two reads rejected: +22 % on the GTX 1650's\ntrilinear side (vsb0 2.494 vs 2.046 ms).\n\nDefault parity against 79aa3ec7: Predator night (crowd 2.5 light3d hour 22) SAME engine shaders and texture table on WebGL\nand WebGPU (probe of the Pixi worker); dxCaptureScene hour=22 --gbuf 0 px and 0 G-buffer texels on the GTX 1650 and the\nRadeon iGPU, WebGL and WebGPU.\n\nGPU pairs, Predator crowd=2.5 light3d=1 hour=22 zoom=0.216, peopleMip=linear vs nearest, 4 pairs each, entity draws in\nevery pass (colour, G-buffer, unshaded), glFrameRecorder --gpu-draws / webgpuFrameRecorder --split-passes:\n- GTX 1650 WebGL: 3.251 -> 3.309 ms, +1.7 %, 0/4 fell; frame 5.761 -> 5.827.\n- GTX 1650 WebGPU: 4.030 -> 4.052, 0.0 %, 2/4; frame 6.400 -> 6.450.\n- Radeon iGPU WebGL: 8.126 -> 8.086, -0.1 %, 2/4 (canvas draws 4.911 -> 4.816, -1.1 %, 3/4); frame 15.39 -> 15.41.\n- Radeon iGPU WebGPU: 7.817 -> 7.730, -1.4 %, 3/4; frame 14.23 -> 14.08 (-1.6 %, 3/4).\nProbe with the level exactly rounded (no 1/16): GTX WebGL +0.9 % (1/4), Radeon WebGL -0.5 % (4/4): no better.\nFor scale, one run each from the mechanism experiment (WebGL): every frame of the atlas flagged, -3.2 % (GTX 1650, 2.046 ->\n1.980) and -6.9 % (Radeon, 4.872 -> 4.538); the hardware nearest sampler on the whole atlas, -7.0 % on the GTX.\n\nCPU guard (runPredatorAbab --vs 79aa3ec7 --hyp-rev 5c4ca43f --full-rev, crowd=2.5 light3d=1 hour=22, B with\npeopleMip=nearest, --early): NEUTRAL after 2 pairs. Renderer 4.004 -> 4.182 ms (below the 6 ms floor, not judged);\nspatial +14.5 %, physics +27.4 %, preRender +17.2 % with cv up to 44 %: code those workers run is the same on both sides;\npair 1 side B was disturbed (physics p99 44 ms, 39 long frames, logic late 65), against the others spatial -7.8 %,\npreRender -3.8 %. Machine noise, not the change (no per-frame CPU code: the flags are written once with the table).\n\nVerdict: neutral (no gain for the people alone; not made Predator's default).\nWhy: Predator's 40 000 people are ten-pixel sprites whose cost is vertices and coverage, not texels; the texel cost the\nnearest filter saves is in the big sprites (trees, houses, halos) that the owner wants smooth.\n\nPictures (D:/xampp/htdocs/multithreadad-game-engine/tests/results/e595-perclass/, atlasMipFilterShow --toggle sheets, one\nfrozen night moment, restore e585-night, look-at predator-lamp; left main's trilinear read, right the people on nearest;\nfreeze check 0 px on every zoom), pixels apart (only on people, the yellow masks):\n- GTX 1650 WebGL: zoom 1 0.3 %, 0.4 21.4 %, 0.3 25.8 %, 0.216 17.0 %.\n- GTX 1650 WebGPU: 0.1 %, 19.1 %, 24.0 %, 17.1 %.\n- Radeon WebGL: 0.0 % (74 px), 19.0 %, 19.2 %, 14.9 %.\n- Radeon WebGPU: 0.1 %, 27.0 %, 22.5 %, 14.3 %.\nThe people look a little crisper and darker on the right; at zoom 1 the same.\nFilm: gtx1650-webgl-pelicula-zoom-hoy-izq-nearest-der.mp4 (zoom 1 -> 0.15 -> 1 in 12 s, 30 fps, each step frame-locked on\nboth sides).\n\nNot merged: the branch waits for the owner's call (merge as a look option that changes nothing by default, try the trees\nand houses on nearest through the same key, or close E-595 as neutral).",
+      "commits": [
+        "606880f1",
+        "55a577f7",
+        "5c4ca43f",
+        "2460aac5"
+      ]
     }
   ],
   "leads": [
