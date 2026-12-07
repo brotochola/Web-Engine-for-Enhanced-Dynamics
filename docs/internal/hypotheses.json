@@ -12954,7 +12954,7 @@
     {
       "id": "N-164",
       "title": "The bundles live in git: every merge to main commits dist/ (105 versions, about 90 MB of history); build them at release and at deploy instead",
-      "status": "open",
+      "status": "kept",
       "statusText": "owner 2026-11-13: bundles only at release, none in the repo; backlog, not started; not yet (owner, 2026-11-23, R-1890)",
       "date": "2026-11-13",
       "area": "build",
@@ -12973,14 +12973,14 @@
         "merge ships bundles"
       ],
       "records": [
-        "R-1890"
-      ],
-      "rank": 15
+        "R-1890",
+        "R-2310"
+      ]
     },
     {
       "id": "N-165",
       "title": "A fresh clone is 606 MB: unused files, node_modules and old bundles in the history, and no lockfile (lockfile done)",
-      "status": "open",
+      "status": "kept",
       "statusText": "found 2026-11-13 cloning GitHub main to check a friend's report that demos failed; owner: put the repo in order; backlog; not yet (owner, 2026-11-23, R-1890)",
       "date": "2026-11-13",
       "area": "build",
@@ -13002,9 +13002,9 @@
       ],
       "records": [
         "R-0993",
-        "R-1890"
-      ],
-      "rank": 16
+        "R-1890",
+        "R-2311"
+      ]
     },
     {
       "id": "N-166",
@@ -27979,7 +27979,8 @@
       "date": "2026-12-07",
       "result": "",
       "records": [
-        "R-2306"
+        "R-2306",
+        "R-2312"
       ]
     },
     {
@@ -28016,6 +28017,19 @@
       "date": "2026-12-07",
       "result": "",
       "records": []
+    },
+    {
+      "id": "N-515",
+      "kind": "feature",
+      "area": "render",
+      "title": "LPC frames' tilt (how far a pose has gone over away from the camera, 90 flat) read by the engine in place of groundY for lying bodies' shadows, and the fixture rati.lpc re-exported with it",
+      "statusText": "The generator writes tilt since 2026-12-07 (character.lpc fork, local commit 8e173e9a3d, not pushed; export D:/temp/rati_tilt_2026-12-07.lpc); the engine still reads groundY (N-486, N-489). The owner, 2026-12-07: re-export rati.lpc with the new format once the engine reads it. After the pause.",
+      "status": "open",
+      "date": "2026-12-07",
+      "result": "",
+      "records": [
+        "R-2312"
+      ]
     }
   ],
   "records": [
@@ -49413,6 +49427,49 @@
         "ee92fe0b",
         "912ba467",
         "cc701c13"
+      ]
+    },
+    {
+      "id": "R-2310",
+      "date": "2026-12-07",
+      "time": "17:29",
+      "timeFrom": "recorded",
+      "title": "N-164 done: dist/ out of git; Vercel and a GitHub Pages workflow build it, the release no longer stages it",
+      "verdict": "kept",
+      "text": "N-164 done (2026-12-07; the owner: \"con cada push no mandemos los dist\"). dist/ is ignored and out of git (50da8f27):\nVercel builds it on each deploy (vercel.json: installCommand `npm ci --ignore-scripts`, buildCommand `npm run make_bundle`,\noutputDirectory \".\"), a GitHub Pages workflow builds the site with its bundles on each push to main (065e36af,\n.github/workflows/pages.yml; the owner keeps Pages to test the service worker there; Settings -> Pages -> Source: GitHub\nActions), and release.mjs no longer stages dist (npm publish packs it as built; package.json files unchanged). The\ndemos under /demos/ never needed it (they run from src/); the landing page and Pages' demos below the site root do.\nChecked: a clean export without dist/ (git archive) installs in 8 s and builds the three bundles in 81 s on this PC;\nVercel's preview of the branch (Linux) completed; test:node without dist/ 4152 of 4152 after dropping the check of a\ncommitted dist/weed-sw.js (4f10f55a; the build's own copy is still checked). The first Pages run failed until the\nowner switched the source; the run on e923d98f (old id) succeeded. Docs b2e45936, bc7993e2; merge 993ed8e2. Also: the\npre-commit hook now stages package-lock.json with the version it writes (28b9da86), so the lock no longer shows modified\nafter every commit.",
+      "commits": [
+        "50da8f27",
+        "b2e45936",
+        "065e36af",
+        "bc7993e2",
+        "993ed8e2",
+        "4f10f55a",
+        "28b9da86"
+      ]
+    },
+    {
+      "id": "R-2311",
+      "date": "2026-12-07",
+      "time": "17:29",
+      "timeFrom": "recorded",
+      "title": "N-165 done: the history cleaned with BFG (dist/, node_modules/, js_docs/, a trace, an old gif): a clone 724 -> 321 MB; 96 old branches deleted, networking kept",
+      "verdict": "kept",
+      "text": "N-165 done (2026-12-07; the owner: \"limpiar el history de git\", \"borrá las ramas viejas que no usamos\", \"ok para force\npush\"). BFG Repo-Cleaner 1.14.0 (Java 8, sha1 checked against Maven Central; git-filter-repo needs Python) on a fresh\nmirror of GitHub: dist/, node_modules/, js_docs/, engine_trace.json and the old screen-capture.gif (16 MB) removed from\nevery commit (--private: no Former-commit-id lines). 13 731 objects changed; main's files identical (tree b83ee1ac),\n6 834 commits kept. Kept as asked: trailer2.mp4 (R-0993), _extra/ (the owner's logos), screenshot.jpg (the landing's\nog:image), screenshot2.jpg.\n- Size: the pack of branches and tags 721 MB -> 300 MB; a fresh bare clone of GitHub 321 MB (was about 724 MB).\n- Branches: 96 of 100 deleted on GitHub (71 merged into main, 25 old unmerged ones); kept main, visual_editor,\n  ci/measure-pixi823, ci-results/measure-pixi823. networking and networking_cars were deleted by mistake and restored\n  the same day, rewritten with the same options (BFG is deterministic: their bases are commits of the new main); the\n  local networking had 5 commits of 2026-05-16 never pushed (the multiplayer scene, the network panel), now on GitHub\n  too (14bf903e); the old local pointer kept as networking-local-old.\n- Commit ids in the docs and the register rewritten with the old-new map (784ec5aa: 8 499 ids in 80 files; ids of\n  local-only branches stay as they were). Tags v0.12.210..v0.16.0 rewritten; npm is unaffected.\n- Backups on D: D:/weed-backups/github-before-history-cleanup-2026-12-07.bundle (105 refs, verified),\n  local-branches-before-history-cleanup-2026-12-07.bundle (156 refs, verified), and the map\n  history-cleanup-2026-12-07-commit-map.old-new.txt.\n- Every other clone (the ASUS, any friend's) must clone again. Local branches on this PC keep the old history (backed\n  up); they cannot be merged into the new main.",
+      "commits": [
+        "784ec5aa"
+      ]
+    },
+    {
+      "id": "R-2312",
+      "date": "2026-12-07",
+      "time": "17:29",
+      "timeFrom": "recorded",
+      "title": "The owner: heightMap's gray renamed maxHeight; Pages kept; rati.lpc's tilt waits for the engine (N-515); the release after the cleanup",
+      "verdict": "answered",
+      "text": "The owner, 2026-12-07 ~17:00-17:30:\n- heightMap { png, gray } renamed { png, maxHeight } (\"maxHeight: 4 tiene más sentido\"): 658710fc, merge 76721497; no\n  alias; `npm run maps --max-height`; a { png } object without maxHeight above 0 throws at load naming the key, on sprite\n  sheets, tilemaps and floor layers (test:node 4156, test:demos 175, check:types clean before the merge).\n- GitHub Pages stays (\"ahí pruebo el service worker\"): built by the Pages workflow (N-164).\n- rati.lpc: his uncommitted copy (groundY, 12-06) discarded by him; the fixture stays main's. The generator's tilt export\n  (D:/temp/rati_tilt_2026-12-07.lpc, fork commit 8e173e9a3d unpushed) waits for the engine to read tilt: row N-515.\n- package-lock.json: \"commitealo o hacé lo que consideres\": the hook now stages it (N-164's record).\n- The release after N-164 and N-165: he logs in to npm and runs the publish himself; then a pause.",
+      "commits": [
+        "658710fc",
+        "76721497"
       ]
     }
   ],
