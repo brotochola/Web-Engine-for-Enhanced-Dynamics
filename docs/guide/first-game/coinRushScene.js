@@ -9,6 +9,9 @@ const { Keyboard, Camera, Tween, Transform, ShapeType, PARTICLE_EASE } = WEED;
 const WORLD_W = 1600;
 const WORLD_H = 1000;
 
+// The player tells a coin it was picked up with this number (sendFast carries numbers, and makes nothing).
+const COLLECT = 1;
+
 // --- Data lives in components: every worker sees it, saves keep it ---------
 
 class Health extends Component {
@@ -54,15 +57,16 @@ class Player extends GameObject {
   }
 
   onCollisionEnter(other) {
-    if (GameObject.is(other, Coin)) this.sendTo(other, 'collect');
+    if (GameObject.is(other, Coin)) Coin.sendFast(COLLECT, other);
   }
 
-  onMessage(name, from, amount) {
-    if (name !== 'hit' || this.health.hp <= 0) return;
-    this.health.hp -= amount;
-    this.emit('hp', { hp: this.health.hp });
+  // A slime hit us: it sent the damage, one number.
+  onMessage(damage) {
+    if (this.health.hp <= 0) return;
+    this.health.hp -= damage;
+    CoinRushScene.send({ event: 'hp', hp: this.health.hp }); // to the page: the HUD
     if (this.health.hp <= 0) {
-      this.emit('died');
+      CoinRushScene.send({ event: 'died' });
       this.despawn();
     }
   }
@@ -88,10 +92,10 @@ class Coin extends GameObject {
     });
   }
 
-  onMessage(name) {
-    if (name === 'collect' && this.collider.active) {
+  onMessage(data) {
+    if (data === COLLECT && this.collider.active) {
       this.collider.active = 0; // no second pickup while it fades
-      this.emit('coin');
+      CoinRushScene.send({ event: 'coin' });
       Tween.cancel(this.index); // the pulse: a cancelled tween does not call onTweenEnd
       Tween.to(this.index, { alpha: 0 }, 200, PARTICLE_EASE.QUAD_OUT);
     }
@@ -124,7 +128,7 @@ class Slime extends GameObject {
 
   onCollisionEnter(other) {
     if (!GameObject.is(other, Player)) return;
-    this.sendTo(other, 'hit', 1);
+    Player.sendFast(1, other); // the damage
     // Bounce back: one kick, heavier slimes would move less.
     const dx = this.x - Transform.x[other];
     const dy = this.y - Transform.y[other];
@@ -144,7 +148,6 @@ export class CoinRushScene extends Scene {
     lighting: { enabled: false },
   };
 
-  static messages = ['hit', 'collect'];
   static entities = [
     [Player, 1],
     [Coin, 64],
@@ -161,20 +164,6 @@ export class CoinRushScene extends Scene {
     this.score = data?.score ?? 0;
     this.coinsLeft = 0;
     this.dead = false;
-    this.on('coin', () => {
-      this.score++;
-      this.coinsLeft--;
-      this.showScore();
-      if (this.coinsLeft === 0) this.next({ level: this.level + 1, score: this.score });
-    });
-    this.on('hp', ({ hp }) => {
-      hud('hp', `HP ${hp}`);
-      Camera.shake(10, 160);
-    });
-    this.on('died', () => {
-      this.dead = true;
-      hud('msg', 'Game over: press R');
-    });
     const t = 20;
     Wall.spawn({ x: WORLD_W / 2, y: t / 2, w: WORLD_W, h: t });
     Wall.spawn({ x: WORLD_W / 2, y: WORLD_H - t / 2, w: WORLD_W, h: t });
@@ -195,6 +184,22 @@ export class CoinRushScene extends Scene {
     }
     this.coinsLeft = coins;
     this.showScore();
+  }
+
+  // What the entities tell the page (CoinRushScene.send on a worker): it runs here, on the main thread.
+  onMessage(data) {
+    if (data.event === 'coin') {
+      this.score++;
+      this.coinsLeft--;
+      this.showScore();
+      if (this.coinsLeft === 0) this.next({ level: this.level + 1, score: this.score });
+    } else if (data.event === 'hp') {
+      hud('hp', `HP ${data.hp}`);
+      Camera.shake(10, 160);
+    } else if (data.event === 'died') {
+      this.dead = true;
+      hud('msg', 'Game over: press R');
+    }
   }
 
   // Scene state outside entities: saved with them, back in onLoadGame.

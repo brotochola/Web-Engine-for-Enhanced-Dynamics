@@ -39,7 +39,10 @@ test('worker WEED shares the engine objects; Scene and DebugUI are worker stand-
   );
   assert.deepEqual(differ.sort(), ['DebugUI', 'Scene']);
   assert.equal(WORKER_WEED.DebugUI, WEED.DebugDraw);
-  assert.equal(typeof WORKER_WEED.Scene, 'function');
+  // DX-MESSAGES MSG-4: the workers' Scene is SceneCore, which the page's Scene extends: the same send on both.
+  assert.equal(WORKER_WEED.Scene, Object.getPrototypeOf(WEED.Scene));
+  assert.equal(typeof WORKER_WEED.Scene.send, 'function');
+  assert.equal(WEED.Scene.send, WORKER_WEED.Scene.send);
 });
 
 test('transformBlobScript keeps WEED destructuring as var, renames and nesting included', () => {

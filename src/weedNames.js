@@ -5,7 +5,7 @@
  * index.js (and in workerWeed.test.js's MAIN_THREAD_ONLY).
  */
 export { VERSION } from './version.js';
-export { GameObject, Keyboard, SceneBridge } from './core/gameObject.js';
+export { GameObject, Keyboard } from './core/gameObject.js';
 export { Component } from './core/component.js';
 export { FSM } from './core/fsm.js';
 export { FSMState } from './core/fsmState.js';

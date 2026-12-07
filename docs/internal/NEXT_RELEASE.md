@@ -536,8 +536,41 @@ Before it:
   - It runs once the last cycle is over (after delay, repeats and yoyo, in scaled time), on the entity's logic worker
     before its ticks, with the slot `Tween.to` returned, already free.
   - Not after `Tween.cancel` or a despawn; once for an xy + paint pair; never for `toZoom`.
-  - A type that defines only `onTweenEnd` gets the message inboxes (`logic.maxMessages` counts these records too).
-  - A scene's `static messages` may hold up to 65 534 names (the last id is the engine's).
+  - A type that defines only `onTweenEnd` gets the message inboxes (`logic.messageInboxNumbers` counts these records
+    too).
+- **One way to message anything: `send`, `sendFast` and `onMessage`** (DX-MESSAGES). The receiver's class is the
+  address: `Hero.send(data, i)` sends an entity anything (structured-cloned), `Hero.sendFast(numbers, i)` sends it
+  numbers with nothing made, `MyScene.send(data)` sends the scene anything, and the receiver's `onMessage(data)` runs.
+  Message names, `static messages` and the sender's index are gone: a game puts what it needs in the message.
+
+  | Before | Now |
+  |---|---|
+  | `this.sendTo(other, 'hit', 10)`, `GameObject.sendTo(i, other, 'hit', 10)` | `Hero.sendFast([HIT, 10], other)` (numbers, up to 256; a `Float64Array` made once and reused makes nothing), or `Hero.send({ hit: 10 }, other)` (anything); `GameObject.sendFast` / `GameObject.send` when the class is not known |
+  | `scene.sendToEntity(i, 'heal', 25)` | the same calls from the scene's code: `Hero.sendFast([HEAL, 25], i)`, `Hero.send(data, i)` |
+  | `onMessage(name, from, a, b, c, d)`, `static onMessage(i, name, from, a, b, c, d)` | `onMessage(data)`, `static onMessage(i, data)`: the number sent, a `Float64Array` of the numbers (sendFast; the engine reuses it, valid during the call) or the receiver's own copy (send) |
+  | `static messages = ['hit', 'heal']` on the scene | gone |
+  | `this.emit('died', data)`, `GameObject.emit(i, 'died', data)` + `scene.on('died', fn)`, `scene.off` | `MyScene.send({ event: 'died', ... })` (or `Scene.send(data)`) + the scene's `onMessage(data)` |
+  | `this.sendMessageToScene(data)`, `GameObject.sendMessageToScene(i, data)` + `onMessageFromGameObject(data, entityIndex, className, workerName, workerIndex)` | `MyScene.send(data)` + `onMessage(data)` (put the index in `data` when the scene needs it) |
+  | `this.sceneBridge`, `WEED.SceneBridge` | gone |
+  | `logic.maxMessages` (messages of four numbers, 4 096) | `logic.messageInboxNumbers` (numbers, 16 384: about 5 460 messages of four numbers, 10 900 of one) |
+
+  - The index is required: `Hero.send(data)` with none throws. In debug mode an `i` that is not a `Hero` (nor a
+    subclass) throws and names its class; `GameObject.send` and `GameObject.sendFast` take any entity. In debug mode
+    `MyScene.send` while another scene runs throws, naming it.
+  - `sendFast` takes a number, a numeric typed array or an array of numbers, up to 256 a message. A string, an object, a
+    `BigInt64Array` or 257 numbers throw, pointing to `send`.
+  - `send` returns `false` for an `i` that is not a live entity, and from a thread other than the page and the logic
+    workers (a warning, once). An entity a page `spawn` made is live from its logic worker's next frame: a `send` to it
+    in the same frame returns `false` (a `sendFast` reaches it).
+  - Both arrive next frame, before the target's tick, on the logic worker that runs it, and are dropped when the target
+    despawns first, as before. A `send` and a `sendFast` keep no order between them.
+  - The scene's `onMessage` runs on the main thread as the message arrives, with its own copy, also when the page sends
+    it (in a microtask; `emit` from a page instance called the listeners at once with the sender's object). A throw in
+    it is caught and reported with the scene's class (a throw in a `scene.on` listener escaped).
+  - In the bundle's workers `Scene` is the class that holds `send` (the page's `Scene` extends it), so `MyScene.send`
+    works the same in source and in the bundle.
+  - While the game is paused, `send` messages wait in the receiving worker's queue, with no cap (debug mode warns past
+    10 000).
 - **A spark with no tween and no spin leaves its tween columns alone** (N-479). `ParticleEmitter` no longer writes
   `scaleXFrom` ... `easeId` for a particle whose `tweenMask` is 0 and that does not spin: those columns hold meaning only
   for a tweened or spinning particle, and a game reading them for another reads what the slot's last tweened particle
@@ -545,8 +578,9 @@ Before it:
 - **Rings keep working past 2^31 records** (N-484). The Box2D command ring, the spawn command ring, the entity message
   inboxes, the decal stamp ring and the contact, hit and joint-break rings counted in Int32 and broke when the count
   passed 2^31 - 1 (about three days of Box2D commands in a busy scene; six of contact events). Their capacities now
-  round up to a power of two: `physics.commandRingCapacity`, `physics.contactRingCapacity` and `logic.maxMessages`
-  given as another number get the next power of two (the defaults already were).
+  round up to a power of two: `physics.commandRingCapacity` and `physics.contactRingCapacity` given as another number
+  get the next power of two (the defaults already were), and an entity inbox's room (`logic.messageInboxNumbers`) is
+  rounded up the same way.
 - **Characters' shadows take their ShadowCaster** (N-487). An `.lpc` or Adobe Animate character's shadow, the card of
   its layers, now honours what shapes a card, for the sun and the lamps, WebGL and WebGPU: `sun.clear()` and
   `lamps.clear()` (one kind of light without its shadow; `clear()` already worked), `opacity` (a paler shadow in both

@@ -15,7 +15,7 @@ import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { AdobeAnimComponent } from '../components/adobeAnimComponent.js';
 import { LpcAnimComponent } from '../components/lpcAnimComponent.js';
 import { CLIP_TIMING_WORDS } from '../core/animationClips.js';
-import { drainMessages, MESSAGE_ID_TWEEN_END } from '../util/messageRing.js';
+import { drainMessages, MESSAGE_KIND_NUMBER, MESSAGE_KIND_TWEEN_END } from '../util/messageRing.js';
 import {
   clearStaticHookTables,
   createStaticHookTables,
@@ -506,6 +506,8 @@ class LogicWorker extends AbstractWorker {
   initialize(data) {
     // Set worker index for identification
     this.workerIndex = data.workerIndex || 0;
+    // DX-MESSAGES: send()'s ports (the page's and the other logic workers'), when some type defines onMessage.
+    Messages.bindPorts(data.messagePorts || null, this.workerIndex);
     // This worker's ring in every GPU particle layer (ParticleEmitter.emitGpu).
     GpuParticles.writerSlot = gpuLogicWriterSlot(this.workerIndex);
 
@@ -1446,9 +1448,11 @@ class LogicWorker extends AbstractWorker {
       this.systemsExecutedThisFrame++;
     }
 
-    // Entity messages sent since the last frame (sendTo / sendToEntity / engine).
+    // Entity messages sent since the last frame: sendFast's and the engine's records, then send()'s copies.
     if (Messages.enabled) {
-      drainMessages(Messages.inboxI32[this.workerIndex], Messages.inboxF64[this.workerIndex], this._onMessageEvent);
+      const w = this.workerIndex;
+      drainMessages(Messages.inboxI32[w], Messages.inboxF64[w], Messages.views, this._onMessageEvent);
+      if (Messages.queue.length !== 0) this._deliverSends();
     }
 
     // Count active entities while processing
@@ -2495,23 +2499,48 @@ class LogicWorker extends AbstractWorker {
     }
   }
 
-  /** One inbox message: dropped if its target despawned since it was sent. */
-  _onMessageEvent(target, from, nameId, gen, a, b, c, d) {
+  /**
+   * One inbox record (messageRing.js): dropped if its target despawned since it was sent. sendFast's numbers arrive as
+   * the number it was given, or as the ring's Float64Array of their count (valid during onMessage); a tween end is the
+   * engine's (onTweenEnd).
+   */
+  _onMessageEvent(target, gen, kind, numbers) {
     if (Transform.active[target] === 0 || Messages.spawnGen[target] !== gen) return;
     const type = Transform.entityType[target];
-    if (nameId === MESSAGE_ID_TWEEN_END) {
-      this._onTweenEnd(target, type, a | 0);
+    if (kind === MESSAGE_KIND_TWEEN_END) {
+      this._onTweenEnd(target, type, numbers[0] | 0);
       return;
     }
+    this._deliverMessage(target, type, kind === MESSAGE_KIND_NUMBER ? numbers[0] : numbers);
+  }
+
+  /**
+   * DX-MESSAGES: the send() copies that reached this worker since its last frame (Messages.queue), in the order they
+   * came, each dropped if its target despawned since it was sent. One sent from a delivery waits for the next frame.
+   */
+  _deliverSends() {
+    const queue = Messages.queue;
+    const n = queue.length;
+    const spawnGen = Messages.spawnGen;
+    for (let k = 0; k < n; k++) {
+      const envelope = queue[k];
+      const target = envelope.target;
+      if (Transform.active[target] === 0 || spawnGen[target] !== envelope.gen) continue;
+      this._deliverMessage(target, Transform.entityType[target], envelope.data);
+    }
+    queue.splice(0, n);
+  }
+
+  /** A message for live entity `target`: its type's onMessage(data), the static form with no instance (E-528). */
+  _deliverMessage(target, type, data) {
     if (this.messageListenerByType[type] !== 1) return;
-    // E-528: the type's static form, with no instance, else the instance's method.
     const onMessage = this.staticHooks.onMessage[type];
     try {
       if (onMessage !== null) {
-        onMessage.call(this._entityClassByType[type], target, Messages.names[nameId], from, a, b, c, d);
+        onMessage.call(this._entityClassByType[type], target, data);
       } else {
         const obj = this.gameObjects[target] ?? this._makeInstance(target);
-        if (obj) obj.onMessage(Messages.names[nameId], from, a, b, c, d);
+        if (obj) obj.onMessage(data);
       }
     } catch (error) {
       this._entityThrew(error, target, 'onMessage');

@@ -326,6 +326,8 @@
           publishedPose: publishedPoseCheck(scene),
           // Entities with a published neighbour row (spatial's output, where logic reads it).
           neighborRows: neighborRowsCheck(scene),
+          // A stress scene's own probe (what its code path did: messageStormScene's deliveries and road), or null.
+          sceneProbe: typeof scene.benchProbe === 'function' ? scene.benchProbe() : null,
           worldWidth: config.worldWidth,
           worldHeight: config.worldHeight,
           warmupMs: config.warmupMs,

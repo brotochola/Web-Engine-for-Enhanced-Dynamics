@@ -1,6 +1,6 @@
 import WEED from '/src/index.js';
 
-const { GameObject, RigidBody, Collider, LiquidFun } = WEED;
+const { GameObject, RigidBody, Collider, LiquidFun, Scene } = WEED;
 
 /**
  * Per-tick sync LiquidFun.queryAABB + rayCast (logic worker).
@@ -50,7 +50,7 @@ export class LiquidFunQueryChurn extends GameObject {
     this._checked = true;
     const ok = count > 0;
     console.log(`[LiquidFunQueryChurn] self-check count=${count} particles=${n} ok=${ok}`);
-    this.sendMessageToScene({
+    Scene.send({
       type: 'liquidFunQuerySelfCheck',
       ok,
       count,

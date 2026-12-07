@@ -215,7 +215,7 @@ export class ProceduralTreeScene extends Scene {
     if (this._clock) this._setClock(this._clock.year, this._clock.season, speed);
   }
 
-  onMessageFromGameObject(data) {
+  onMessage(data) {
     if (data?.msg === 'clock') this._setClock(data.year, data.season, data.timeScale);
   }
 

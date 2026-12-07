@@ -1,63 +1,192 @@
-// Messages.js — entity-to-entity messages over per-logic-worker SAB inboxes.
-// this.sendTo(other, 'hit', a, b, c, d) → other.onMessage('hit', from, a, b, c, d)
-// on the logic worker that owns the target (its pinned worker, else target %
-// workers), next frame,
-// before tick. Names are the scene's `static messages`, so every realm maps a
-// name to the same id. Numbers only: no allocation to send or deliver.
-// The engine's own records ride the same inboxes under a reserved id (a tween's
+// Messages.js — a game's messages to its entities (DX-MESSAGES). The receiver's class is the address:
+//   MySoldier.sendFast(numbers, i)  numbers through the inbox ring of the logic worker that runs i (messageRing.js):
+//                                   nothing made to send or deliver
+//   MySoldier.send(data, i)         anything, structured-cloned, through a MessagePort to that worker (a target on the
+//                                   sender's own worker gets a structuredClone queued here)
+// Both arrive as onMessage(data) on the logic worker that runs the target (its pinned worker, else target % workers),
+// in its next frame, before its tick, and are dropped when the target despawned since they were sent (its spawn
+// generation, stamped by the sender). The engine's own records ride the inboxes under a kind of their own (a tween's
 // end, delivered as onTweenEnd(slot)).
 
-import { createMessageInbox, pushMessage, MESSAGE_HDR_OVERFLOW, MESSAGE_ID_TWEEN_END } from '../util/messageRing.js';
+import {
+  createMessageInbox,
+  createMessageViews,
+  pushMessage,
+  MESSAGE_HDR_NUMBERS,
+  MESSAGE_HDR_OVERFLOW,
+  MESSAGE_KIND_NUMBER,
+  MESSAGE_KIND_NUMBERS,
+  MESSAGE_KIND_TWEEN_END,
+  MESSAGE_MAX_NUMBERS,
+} from '../util/messageRing.js';
+import { devChecksOn } from './debug/devChecks.js';
+
+/** sendFast's one number on its way into the ring. */
+const ONE = new Float64Array(1);
+/** A tween end's one number: its slot. */
+const TWEEN_END = new Float64Array(1);
+/** The envelope of a send(): { msg, target, gen, data }. Its own name, read only where a worker reads its send ports. */
+export const SEND_ENVELOPE = 'weedSend';
+/** Debug: a logic worker warns once when more send() messages than this wait for its frames. */
+const SEND_QUEUE_WARN = 10000;
+
+/** What sendFast was given, when it is not numbers. */
+function notNumbers(numbers) {
+  const what =
+    numbers === null ? 'null' : ArrayBuffer.isView(numbers) ? numbers.constructor.name : typeof numbers;
+  return new TypeError(
+    `WeedJS: sendFast takes a number, a numeric typed array or an array of numbers (got ${what}). Send anything else ` +
+      'with send(data, i).'
+  );
+}
+
+/** The count of numbers in what sendFast was given (a typed array or an array); throws for anything else. */
+function numbersLength(numbers) {
+  let length;
+  if (numbers instanceof Float64Array) {
+    length = numbers.length;
+  } else if (Array.isArray(numbers)) {
+    length = numbers.length;
+    for (let k = 0; k < length; k++) if (typeof numbers[k] !== 'number') throw notNumbers(numbers[k]);
+  } else if (
+    ArrayBuffer.isView(numbers) &&
+    !(numbers instanceof DataView) &&
+    !(numbers instanceof BigInt64Array) &&
+    !(numbers instanceof BigUint64Array)
+  ) {
+    length = numbers.length;
+  } else {
+    throw notNumbers(numbers);
+  }
+  if (length > MESSAGE_MAX_NUMBERS) {
+    throw new RangeError(
+      `WeedJS: sendFast carries up to ${MESSAGE_MAX_NUMBERS} numbers a message (${length} given). Split it, or send ` +
+        'the data with send(data, i).'
+    );
+  }
+  return length;
+}
 
 export class Messages {
   /** Int32 / Float64 views of each logic worker's inbox. */
   static inboxI32 = [];
   static inboxF64 = [];
-  /** id → name (the scene's static messages). */
-  static names = [];
-  static nameToId = new Map();
   /** Per-entity spawn generation (Uint16); bumped on every despawn. */
   static spawnGen = new Uint16Array(0);
+  /** The consumer's arrays, one per record length (drainMessages): this realm's. */
+  static views = createMessageViews();
   /** GameObject.forceProcessOnLogicWorker (Int16, −1 = not pinned), set with it. */
   static pins = null;
+  /** Some entity type of the scene defines onMessage: without one, send and sendFast deliver nothing. */
+  static listeners = false;
+  /** send(): this realm's port to each logic worker, null for its own (the page has one to each). */
+  static ports = [];
+  /** The ports this logic worker hears send() on (the page's and the other logic workers'). */
+  static heard = [];
+  /** This realm's logic worker index, -1 on any other thread. */
+  static self = -1;
+  /** send() envelopes waiting for this logic worker's next frame. */
+  static queue = [];
   static _warnedUnbound = false;
+  static _warnedNoPort = false;
+  static _warnedQueue = false;
 
-  /** Scene side: one inbox per logic worker, plus the generation column. */
-  static createBuffers(logicWorkerCount, capacity, entityCount) {
+  /**
+   * Scene side: one inbox per logic worker, plus the generation column.
+   * @param {number} numbers - logic.messageInboxNumbers: the numbers each inbox holds between two frames
+   */
+  static createBuffers(logicWorkerCount, numbers, entityCount) {
     const inboxes = [];
-    for (let w = 0; w < logicWorkerCount; w++) inboxes.push(createMessageInbox(capacity));
+    for (let w = 0; w < logicWorkerCount; w++) inboxes.push(createMessageInbox(numbers));
     return { inboxes, spawnGen: new SharedArrayBuffer(Math.max(2, (entityCount | 0) * 2)) };
   }
 
   /**
-   * @param {{ inboxes: SharedArrayBuffer[], spawnGen: SharedArrayBuffer } | null} buffers
-   * @param {string[]} names
+   * Scene side: the MessagePorts send() travels on. `page[w]` is the page's port to logic worker w; `logic[w]` is what
+   * worker w gets in its init: `page`, the other end of the page's, and `peers[v]`, its port to worker v (null for v = w).
+   * @param {number} logicWorkerCount
+   * @returns {{ page: MessagePort[], logic: { page: MessagePort, peers: (MessagePort|null)[] }[] }}
    */
-  static bind(buffers, names) {
-    this.unbind();
+  static createPorts(logicWorkerCount) {
+    const page = [];
+    const logic = [];
+    for (let w = 0; w < logicWorkerCount; w++) {
+      const channel = new MessageChannel();
+      page.push(channel.port1);
+      logic.push({ page: channel.port2, peers: new Array(logicWorkerCount).fill(null) });
+    }
+    for (let a = 0; a < logicWorkerCount; a++) {
+      for (let b = a + 1; b < logicWorkerCount; b++) {
+        const channel = new MessageChannel();
+        logic[a].peers[b] = channel.port1;
+        logic[b].peers[a] = channel.port2;
+      }
+    }
+    return { page, logic };
+  }
+
+  /**
+   * The inboxes (the ports are bindPorts').
+   * @param {{ inboxes: SharedArrayBuffer[], spawnGen: SharedArrayBuffer } | null} buffers
+   * @param {boolean} listeners - some entity type defines onMessage
+   */
+  static bind(buffers, listeners) {
+    this._unbindInboxes();
     if (!buffers) return;
     for (const sab of buffers.inboxes) {
       this.inboxI32.push(new Int32Array(sab));
       this.inboxF64.push(new Float64Array(sab));
     }
     this.spawnGen = new Uint16Array(buffers.spawnGen);
-    const list = names || [];
-    if (list.length >= MESSAGE_ID_TWEEN_END) {
-      throw new Error(`WeedJS: a scene declares at most ${MESSAGE_ID_TWEEN_END} static messages (${list.length} here).`);
+    this.listeners = listeners === true;
+  }
+
+  /**
+   * send()'s ports. The page: its port to each logic worker (`self` -1). Logic worker `self`: its { page, peers } from
+   * createPorts; it sends through `peers` and queues what arrives on any of them.
+   * @param {MessagePort[] | { page: MessagePort, peers: (MessagePort|null)[] } | null} ports
+   * @param {number} self
+   */
+  static bindPorts(ports, self) {
+    this._closePorts();
+    this.self = self | 0;
+    if (!ports) return;
+    if (this.self < 0) {
+      this.ports = ports.slice();
+      return;
     }
-    for (let i = 0; i < list.length; i++) {
-      this.names.push(list[i]);
-      this.nameToId.set(list[i], i);
+    this.ports = ports.peers.slice();
+    const arrived = (e) => this._arrived(e.data);
+    for (const port of [ports.page, ...ports.peers]) {
+      if (!port) continue;
+      port.onmessage = arrived;
+      this.heard.push(port);
     }
   }
 
   static unbind() {
+    this._unbindInboxes();
+    this._closePorts();
+    this.self = -1;
+    this.queue = [];
+    this._warnedNoPort = false;
+    this._warnedQueue = false;
+  }
+
+  static _unbindInboxes() {
     this.inboxI32 = [];
     this.inboxF64 = [];
-    this.names = [];
-    this.nameToId = new Map();
     this.spawnGen = new Uint16Array(0);
+    this.views = createMessageViews();
+    this.listeners = false;
     this._warnedUnbound = false;
+  }
+
+  static _closePorts() {
+    for (const port of this.ports) if (port) port.close();
+    for (const port of this.heard) port.close();
+    this.ports = [];
+    this.heard = [];
   }
 
   static get enabled() {
@@ -70,57 +199,95 @@ export class Messages {
     if (index < gen.length) gen[index]++;
   }
 
+  /** The logic worker that runs entity `target`: a pinned entity's onMessage runs on its worker, as its tick does. */
+  static workerOf(target) {
+    const pins = this.pins;
+    const pin = pins !== null && target < pins.length ? pins[target] : -1;
+    return pin >= 0 ? pin : target % this.inboxI32.length;
+  }
+
   /**
-   * @param {number} target - entity index
-   * @param {string} name - one of the scene's static messages
-   * @param {number} from - sender entity index, -1 for the scene
-   * @returns {boolean} false when not delivered (no listener in the scene, inbox full)
+   * sendFast: `numbers` (a number, a numeric typed array or an array of numbers, up to MESSAGE_MAX_NUMBERS) to entity
+   * `target`'s inbox. Throws for anything else.
+   * @returns {boolean} false when not sent (no type defines onMessage, or the inbox is full)
    */
-  static send(target, name, from, a, b, c, d) {
-    if (this.inboxI32.length === 0) {
-      if (!this._warnedUnbound) {
-        this._warnedUnbound = true;
-        console.warn(
-          `WeedJS: message '${name}' was not sent: no entity type in this scene defines onMessage.`
-        );
+  static sendFast(target, numbers) {
+    if (!this.listeners) return this._noListener();
+    if (typeof numbers === 'number') {
+      ONE[0] = numbers;
+      return this._push(target, MESSAGE_KIND_NUMBER, ONE, 1);
+    }
+    return this._push(target, MESSAGE_KIND_NUMBERS, numbers, numbersLength(numbers));
+  }
+
+  /**
+   * send: `data` (anything structured-cloneable) to entity `target`, through the port to its logic worker, or queued
+   * here as a copy when this logic worker runs it.
+   * @returns {boolean} false when not sent (no type defines onMessage, or this thread has no way to that worker)
+   */
+  static send(target, data) {
+    if (!this.listeners) return this._noListener();
+    const w = this.workerOf(target);
+    const gen = target < this.spawnGen.length ? this.spawnGen[target] : 0;
+    if (w === this.self) {
+      this._arrived({ msg: SEND_ENVELOPE, target, gen, data: structuredClone(data) });
+      return true;
+    }
+    const port = w < this.ports.length ? this.ports[w] : null;
+    if (!port) {
+      if (!this._warnedNoPort) {
+        this._warnedNoPort = true;
+        console.warn('WeedJS: send(data, i) to an entity works from the page and the logic workers; nothing was sent.');
       }
       return false;
     }
-    return this._push(target, from, this.idOf(name), a, b, c, d);
+    port.postMessage({ msg: SEND_ENVELOPE, target, gen, data });
+    return true;
   }
 
-  /** Id of a declared name; throws (with the fix) for one the scene does not list. */
-  static idOf(name) {
-    const id = this.nameToId.get(name);
-    if (id !== undefined) return id;
-    throw new Error(
-      `WeedJS: message '${name}' is not declared. Add it to the scene's static messages = [${this.names
-        .map((n) => `'${n}'`)
-        .join(', ')}${this.names.length ? ', ' : ''}'${name}'].`
-    );
+  /** A send() for this logic worker: queued until its next frame delivers it. */
+  static _arrived(envelope) {
+    if (envelope === null || typeof envelope !== 'object' || envelope.msg !== SEND_ENVELOPE) return;
+    const queue = this.queue;
+    queue.push(envelope);
+    if (queue.length > SEND_QUEUE_WARN && !this._warnedQueue && devChecksOn()) {
+      this._warnedQueue = true;
+      console.warn(
+        `WeedJS: ${queue.length} messages from send() wait for logic${this.self}'s next frame (the game is paused, or ` +
+          'they come faster than frames). send is for occasional messages: numbers sent often go by sendFast, data ' +
+          'every frame in a SharedResource.'
+      );
+    }
+  }
+
+  static _noListener() {
+    if (!this._warnedUnbound) {
+      this._warnedUnbound = true;
+      console.warn('WeedJS: a message was not sent: no entity type in this scene defines onMessage.');
+    }
+    return false;
   }
 
   /**
-   * DX-TWEENEND: tween `slot` of entity `target` ended. An engine record on the target's inbox (no name), so its worker
-   * runs onTweenEnd(slot) whether or not any type defines onMessage.
+   * DX-TWEENEND: tween `slot` of entity `target` ended. An engine record on the target's inbox (a kind of its own), so
+   * its worker runs onTweenEnd(slot) whether or not any type defines onMessage.
    */
   static sendTweenEnd(target, slot) {
     if (this.inboxI32.length === 0) return false;
-    return this._push(target, -1, MESSAGE_ID_TWEEN_END, slot, 0, 0, 0);
+    TWEEN_END[0] = slot;
+    return this._push(target, MESSAGE_KIND_TWEEN_END, TWEEN_END, 1);
   }
 
-  static _push(target, from, id, a, b, c, d) {
-    // A pinned entity's onMessage runs on its worker, as its tick does.
-    const pins = this.pins;
-    const pin = pins !== null && target < pins.length ? pins[target] : -1;
-    const w = pin >= 0 ? pin : target % this.inboxI32.length;
+  /** One record of `length` numbers from `src` into the inbox of the worker that runs `target`. */
+  static _push(target, kind, src, length) {
+    const w = this.workerOf(target);
     const i32 = this.inboxI32[w];
     const gen = target < this.spawnGen.length ? this.spawnGen[target] : 0;
-    if (pushMessage(i32, this.inboxF64[w], target, from, id, gen, +a || 0, +b || 0, +c || 0, +d || 0)) return true;
+    if (pushMessage(i32, this.inboxF64[w], target, gen, kind, src, length)) return true;
     if (Atomics.add(i32, MESSAGE_HDR_OVERFLOW, 1) === 0) {
       console.warn(
-        `WeedJS: logic${w}'s message inbox is full (logic.maxMessages = ${i32[2]}); messages are dropped until it drains. ` +
-          'Raise logic.maxMessages or send fewer per frame.'
+        `WeedJS: logic${w}'s message inbox is full (logic.messageInboxNumbers = ${i32[MESSAGE_HDR_NUMBERS]}); messages ` +
+          'are dropped until it drains. Raise logic.messageInboxNumbers or send fewer per frame.'
       );
     }
     return false;

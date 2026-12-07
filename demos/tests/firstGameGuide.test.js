@@ -19,11 +19,26 @@ test('Coin Rush registers without a missing-tag warning', () => {
   assert.deepEqual(warnings, []);
 });
 
-test('static messages lists the names the code sends, and only those', () => {
+test('every class the game sends a message to is in the scene and has its own onMessage', () => {
   const src = readFileSync(url, 'utf8');
-  const used = new Set();
-  for (const m of src.matchAll(/sendTo\([^,]+,\s*'([^']+)'/g)) used.add(m[1]);
-  assert.ok(used.size >= 2, `found ${[...used]}`);
-  for (const name of used) assert.ok(CoinRushScene.messages.includes(name), `'${name}' is not declared`);
-  for (const name of CoinRushScene.messages) assert.ok(used.has(name), `'${name}' is declared but never sent`);
+  const byName = new Map(CoinRushScene.entities.map(([C]) => [C.name, C]));
+  byName.set(CoinRushScene.name, CoinRushScene);
+  const receivers = new Set([...src.matchAll(/(\w+)\.send(?:Fast)?\(/g)].map((m) => m[1]));
+  assert.deepEqual([...receivers].sort(), ['Coin', 'CoinRushScene', 'Player']);
+  for (const name of receivers) {
+    assert.ok(Object.hasOwn(byName.get(name).prototype, 'onMessage'), `${name} has no onMessage`);
+  }
+});
+
+test('the scene keeps the score from the coins it hears about, and goes on to the next level', () => {
+  const scene = Object.create(CoinRushScene.prototype);
+  Object.assign(scene, { level: 1, score: 0, coinsLeft: 2, dead: false });
+  const next = [];
+  scene.next = (data) => next.push(data);
+  scene.onMessage({ event: 'coin' });
+  assert.deepEqual([scene.score, scene.coinsLeft, next.length], [1, 1, 0]);
+  scene.onMessage({ event: 'coin' });
+  assert.deepEqual(next, [{ level: 2, score: 2 }]);
+  scene.onMessage({ event: 'died' });
+  assert.equal(scene.dead, true);
 });

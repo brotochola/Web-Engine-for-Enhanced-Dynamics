@@ -96,8 +96,8 @@ class Coin extends GameObject {
   static onGotShot(i, damage, hitX, hitY, ownerId, shooterEntityType) {
     heard.push(['onGotShot', this, i, damage, hitX, hitY, ownerId, shooterEntityType]);
   }
-  static onMessage(i, name, from, a, b, c, d) {
-    heard.push(['onMessage', this, i, name, from, a, b, c, d]);
+  static onMessage(i, data) {
+    heard.push(['onMessage', this, i, typeof data === 'number' ? data : Array.from(data)]);
   }
   static onAnimationEnd(i, name) {
     heard.push(['onAnimationEnd', this, i, name]);
@@ -151,17 +151,19 @@ test('a type with only static hooks gets each one with its index first and its c
   assert.deepEqual(heard, [['onGotShot', Coin, 6, 25, 1, 2, 7, 0]]);
 
   heard = [];
-  Messages.bind(Messages.createBuffers(1, 32, PER_TYPE), ['hit']);
+  Messages.bind(Messages.createBuffers(1, 32, PER_TYPE), true);
   try {
-    Messages.send(7, 'hit', 2, 1.5, 0, 0, 0);
-    drainMessages(Messages.inboxI32[0], Messages.inboxF64[0], lw._onMessageEvent);
+    Messages.sendFast(7, [2, 1.5]);
+    Messages.sendFast(7, 4);
+    drainMessages(Messages.inboxI32[0], Messages.inboxF64[0], Messages.views, lw._onMessageEvent);
     // DX-GPUANIM: an end is the logic worker's own scan's (_scanAnimationEnds), told through _deliverAnimationEnd.
     lw._deliverAnimationEnd(7, 0, 3);
   } finally {
     Messages.unbind();
   }
   assert.deepEqual(heard, [
-    ['onMessage', Coin, 7, 'hit', 2, 1.5, 0, 0, 0],
+    ['onMessage', Coin, 7, [2, 1.5]],
+    ['onMessage', Coin, 7, 4],
     ['onAnimationEnd', Coin, 7, ''],
   ]);
 

@@ -36,7 +36,7 @@ import { bindImpactRing, IMPACT_FLOATS, impactRingBytes, publishImpacts } from '
 import { bindListUpdateRing, createListUpdateRings, listUpdateRecordOffset, listUpdatesPending, listUpdatesRead,
   markListUpdatesRead, pushListUpdates } from '../../../src/util/listUpdateRing.js';
 import { memoryFence } from '../../../src/util/memoryFence.js';
-import { createMessageInbox, drainMessages, pushMessage } from '../../../src/util/messageRing.js';
+import { createMessageInbox, createMessageViews, drainMessages, pushMessage } from '../../../src/util/messageRing.js';
 import { bindNavRequestRing, createNavRequestRings, drainNavRequests, pushNavRequest }
   from '../../../src/util/navRequestRing.js';
 import { backPublishedList, bindPublishedList, createPublishedList, publishList, takePublishedList }
@@ -417,31 +417,39 @@ export const CASES = {
   messageRing: {
     kind: 'engine',
     writers: 2,
-    setup: () => ({ sab: createMessageInbox(256) }),
+    // DX-MESSAGES: records of any length; each writer's lengths cycle 1..6 (the skip records at the lap's end race too).
+    setup: () => ({ sab: createMessageInbox(1024) }),
     write({ sab }, stop, id) {
       const i32 = new Int32Array(sab);
       const f64 = new Float64Array(sab);
+      const src = new Float64Array(6);
       let sent = 0;
       loop(stop, () => {
         const v = sent & 0xfffffff;
-        if (pushMessage(i32, f64, v, id, 7, v & 0xffff, v, v + 1, v + 2, v + 3)) sent++;
+        const n = 1 + (v % 6);
+        src[0] = id;
+        for (let k = 1; k < n; k++) src[k] = v + k;
+        if (pushMessage(i32, f64, v, v & 0xffff, 7, src, n)) sent++;
       });
       return sent;
     },
     read({ sab }, until) {
       const i32 = new Int32Array(sab);
       const f64 = new Float64Array(sab);
+      const views = createMessageViews();
       const next = [0, 0];
       let accepted = 0;
       let bad = 0;
       while (performance.now() < until) {
         for (let i = 0; i < 64; i++) {
-          drainMessages(i32, f64, (target, from, nameId, gen, a, b, c, d) => {
+          drainMessages(i32, f64, views, (target, gen, kind, numbers) => {
             accepted++;
+            const from = numbers[0];
             const want = next[from] & 0xfffffff;
             next[from]++;
-            if (target !== want || nameId !== 7 || gen !== (want & 0xffff) || a !== want || b !== want + 1 ||
-              c !== want + 2 || d !== want + 3) bad++;
+            let ok = target === want && kind === 7 && gen === (want & 0xffff) && numbers.length === 1 + (want % 6);
+            for (let k = 1; ok && k < numbers.length; k++) ok = numbers[k] === want + k;
+            if (!ok) bad++;
           });
         }
       }

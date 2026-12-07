@@ -78,9 +78,12 @@ function runtimeMembers(Cls) {
     }
     if (Object.getPrototypeOf(p) === Object.prototype) break;
   }
+  // Statics are inherited too (Scene's send is SceneCore's).
   const stat = new Set();
-  for (const k of Object.getOwnPropertyNames(Cls)) {
-    if (!['length', 'name', 'prototype'].includes(k) && !k.startsWith('_')) stat.add(k);
+  for (let C = Cls; typeof C === 'function' && C !== Function.prototype; C = Object.getPrototypeOf(C)) {
+    for (const k of Object.getOwnPropertyNames(C)) {
+      if (!['length', 'name', 'prototype'].includes(k) && !k.startsWith('_')) stat.add(k);
+    }
   }
   return { inst, stat };
 }

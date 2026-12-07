@@ -279,6 +279,45 @@ try {
     console.log(`${bundle} attached decorations: ${nonBlack} pixels ${ok ? 'OK' : 'FAIL'}`);
     if (!ok) failed = true;
   }
+
+  // DX-MESSAGES: sendFast and send between entities on two logic workers, send from the page, and MyScene.send /
+  // Scene.send from an entity in a bundle worker (whose Scene is SceneCore) back to the page's scene.
+  for (const bundle of [...BUNDLE_ARTIFACTS, ...fileModeBundles].filter((name) => name.includes('.esm.'))) {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    const url = `http://127.0.0.1:${server.port}/tests/bench/integratedWorkerBenchmark.html?weedBundle=${encodeURIComponent(bundle)}`;
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.waitForFunction(() => Boolean(window.__WEED_BENCHMARK__), undefined, { timeout: 60000 });
+    await page.evaluate(() =>
+      window.__WEED_BENCHMARK__.prepare({
+        warmupMs: 1500,
+        durationMs: 500,
+        sampleIntervalMs: 100,
+        sceneModule: '/tests/helpers/messagesSmokeScene.js',
+        sceneExport: 'MessagesSmokeScene',
+        canvasWidth: 640,
+        canvasHeight: 360,
+      }),
+    );
+    const heard = await page
+      .waitForFunction(
+        () => {
+          const h = window.__messagesSmoke;
+          return h && h.viaScene.length === h.count && h.viaOwnClass.length === h.count ? h : null;
+        },
+        undefined,
+        { timeout: 30000 },
+      )
+      .then((h) => h.jsonValue(), async () => page.evaluate(() => window.__messagesSmoke ?? null));
+    await page.close();
+    const ok = Boolean(heard) && heard.viaScene.length === heard.count && heard.viaOwnClass.length === heard.count;
+    console.log(`${bundle} messages: ${JSON.stringify(heard)} ${ok ? 'OK' : 'FAIL'}`);
+    if (!ok) {
+      failed = true;
+      for (const e of errors.slice(0, 8)) console.log('   ', e);
+    }
+  }
 } finally {
   await browser.close();
   await server.close();

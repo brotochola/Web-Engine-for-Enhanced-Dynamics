@@ -69,7 +69,7 @@ import { Grid } from './grid.js';
 import { SETTER_ARGS, SETTER_ARGS64 } from './setterArgs.js';
 import { bitsOfClass, setEntityClassLookup, typeBitsOf, HAS_BODY, HAS_COLLIDER, HAS_SPRITE } from './entityTypes.js';
 import { Joint } from './joint.js';
-import { noteSpawned, setDevLookups, slotReleased } from './debug/devChecks.js';
+import { checkMessageTarget, noteSpawned, setDevLookups, slotReleased } from './debug/devChecks.js';
 import { ColliderFixture } from './colliderFixture.js';
 import { ChainPoints } from './chainPoints.js';
 import { MeshGeometry } from './meshGeometry.js';
@@ -99,7 +99,6 @@ import Keyboard from './keyboard.js';
 import { DecorationPool } from './decorationPool.js';
 import { Decoration } from './decoration.js';
 import { AdobeAnimRegistry } from './adobeAnimRegistry.js';
-import { SceneBridge } from './sceneBridge.js';
 import {
   isCommandRingBound as isCommandRingBoundImport,
 } from '../box2d/box2dCommandRing.js';
@@ -140,7 +139,7 @@ const isCommandRingBound = isCommandRingBoundImport;
 
 // Export Keyboard for easy access (Mouse imported separately to avoid circular dep)
 // Note: SpriteSheetRegistry is registered globally in AbstractWorker.registerCoreClasses()
-export { Keyboard, SpriteSheetRegistry, SceneBridge };
+export { Keyboard, SpriteSheetRegistry };
 
 // SETTER_ARGS: why the setters hand their doubles over in a Float32Array (N-215, E-459, E-473), see setterArgs.js.
 
@@ -408,6 +407,25 @@ function classAt(i) {
 function classNameAt(i) {
   const C = classAt(i);
   return C !== undefined ? C.name : null;
+}
+
+/**
+ * DX-MESSAGES: Type.send / sendFast's `index`: an entity's index (it is required: only the scene's send takes none),
+ * and in debug mode one of the sender's class (checkMessageTarget).
+ */
+function messageIndex(Sender, index, call) {
+  if (typeof index !== 'number' || (index | 0) !== index || index < 0) {
+    const what = call === 'send' ? 'data' : 'numbers';
+    throw new TypeError(
+      index === undefined
+        ? `WeedJS: ${Sender.name}.${call}(${what}, index) needs the entity's index: ${Sender.name}.${call}(${what}, i). ` +
+            'Only the scene\'s send takes none.'
+        : `WeedJS: ${Sender.name}.${call}(${what}, index): index must be an entity's index, not ${
+            index instanceof GameObject ? 'the entity (pass its .index)' : String(index)
+          }.`
+    );
+  }
+  if (Sender !== GameObject) checkMessageTarget(Sender, index, call);
 }
 
 /** isCollidingWith's work: whether entities a and b touch in the latest completed frame, on this logic worker. */
@@ -1279,7 +1297,7 @@ export class GameObject {
   /**
    * True when the entity at `index` is an EntityClass or a subclass of it.
    * For the index a collision callback or a message gets:
-   *   onCollisionEnter(other) { if (GameObject.is(other, Coin)) this.sendTo(other, 'collect'); }
+   *   onCollisionEnter(other) { if (GameObject.is(other, Coin)) Coin.sendFast(COLLECT, other); }
    * O(1) for the exact class, a short prototype walk for a base class; no allocation.
    * @param {number} index
    * @param {Function} EntityClass
@@ -1466,72 +1484,37 @@ export class GameObject {
   }
 
   /**
-   * Send a message to another entity: it runs other.onMessage(name, this.index,
-   * a, b, c, d) next frame, before its tick, on the logic worker that owns it.
-   * `name` must be in the scene's static messages; a, b, c, d are numbers.
-   * Dropped if the target despawns first. No allocation.
-   * @param {number|GameObject} other
-   * @param {string} name
-   * @returns {boolean} false when not sent (no listener in the scene, inbox full)
-   */
-  sendTo(other, name, a = 0, b = 0, c = 0, d = 0) {
-    return Messages.send(typeof other === 'number' ? other : other.index, name, this.index, a, b, c, d);
-  }
-
-  /**
-   * E-537: entity.sendTo(to, name, ...) by index: entity `to` runs onMessage(name, from, a, b, c, d) next frame, before
-   * its tick, on the logic worker that owns it. No allocation, no instance.
-   * @param {number} from the sender's index (-1: the scene)
-   * @param {number} to the target's index
-   * @param {string} name one of the scene's static messages
-   * @returns {boolean} false when not sent (no listener in the scene, inbox full)
-   */
-  static sendTo(from, to, name, a = 0, b = 0, c = 0, d = 0) {
-    return Messages.send(to, name, from, a, b, c, d);
-  }
-
-  /**
-   * Tell the main thread something happened: scene.on(name, fn) gets
-   * fn(data, entityIndex, className). `data` is structured-cloned (allocates):
-   * for rare events (died, won, picked up), not every frame.
-   * @param {string} name
-   * @param {*} [data]
-   */
-  emit(name, data) {
-    return SceneBridge.emitToScene(name, data, this.index, this.constructor.name);
-  }
-
-  /**
-   * E-537: entity.emit(name, data) by index: scene.on(name, fn) gets fn(data, i, className), the class's name from
-   * entity i's type. `data` is structured-cloned: for rare events, not every frame.
-   * @param {number} i
-   * @param {string} name
-   * @param {*} [data]
-   */
-  static emit(i, name, data) {
-    return SceneBridge.emitToScene(name, data, i, classNameAt(i));
-  }
-
-  /** Worker→Scene postMessage helper (`SceneBridge`). */
-  get sceneBridge() {
-    return SceneBridge;
-  }
-
-  /**
-   * Post a message from this entity to Scene.onMessageFromGameObject on the main thread.
+   * DX-MESSAGES: send entity `index` anything structured-cloneable: its onMessage(data) runs on the logic worker that
+   * runs it, in its next frame, before its tick, with its own copy (the receiver may keep it). The receiver's class is
+   * the address: `MySoldier.send(data, i)`; `GameObject.send(data, other)` when the sender does not know the class.
+   * A clone and garbage on both sides: for data sent once or now and then (numbers sent often: sendFast; data every
+   * frame: a SharedResource). Dropped if the target despawns first. In debug mode an `index` that is not one of this
+   * class (or a subclass) throws, naming its class.
    * @param {*} data
+   * @param {number} index - the target entity's index
+   * @returns {boolean} false when nothing was sent (no type defines onMessage, or `index` is not a live entity)
    */
-  sendMessageToScene(data) {
-    return SceneBridge.sendMessageToScene(data, this.index, this.constructor.name);
+  static send(data, index) {
+    messageIndex(this, index, 'send');
+    const active = Transform.active;
+    if (active === null || active === undefined || index >= active.length || active[index] === 0) return false;
+    return Messages.send(index, data);
   }
 
   /**
-   * E-537: entity.sendMessageToScene(data) by index (Scene.onMessageFromGameObject gets entity i and its class's name).
-   * @param {number} i
-   * @param {*} data
+   * DX-MESSAGES: send entity `index` numbers through its logic worker's inbox ring, with nothing made on either side:
+   * its onMessage(data) runs in its next frame, before its tick. `numbers` is a number (it arrives as that number), a
+   * numeric typed array or an array of numbers, up to 256 (they arrive as a Float64Array of their count that the engine
+   * reuses: valid during onMessage, copy it to keep it). Strings and objects throw: send them with send(). In order
+   * from one sender; no order between a send and a sendFast. Dropped if the target despawns first. In debug mode an
+   * `index` that is not one of this class (or a subclass) throws, naming its class.
+   * @param {number | ArrayLike<number>} numbers
+   * @param {number} index - the target entity's index
+   * @returns {boolean} false when not sent (no type defines onMessage, or the inbox is full: it warns once and drops)
    */
-  static sendMessageToScene(i, data) {
-    return SceneBridge.sendMessageToScene(data, i, classNameAt(i));
+  static sendFast(numbers, index) {
+    messageIndex(this, index, 'sendFast');
+    return Messages.sendFast(index, numbers);
   }
 
   /**
@@ -3058,12 +3041,12 @@ export class GameObject {
    * @param {number} otherIndex - Index of the other entity in collision
    */
   /**
-   * A message from sendTo / scene.sendToEntity (override it; the scene must
-   * list the name in static messages). Runs before tick on the owning worker.
-   * @param {string} name
-   * @param {number} from - sender's entity index, -1 for the scene
+   * DX-MESSAGES: a message from Type.send(data, i) (its own copy) or Type.sendFast(numbers, i) (the number sent, or a
+   * Float64Array the engine reuses: valid during this call). Runs on the logic worker that runs the entity, in the frame
+   * after it was sent, before the ticks. Override it.
+   * @param {*} data
    */
-  onMessage(name, from, a, b, c, d) {}
+  onMessage(data) {}
 
   /**
    * DX-TWEENEND: one of its tweens ended its last cycle (after its delay, repeats and yoyo). Not after Tween.cancel or a
@@ -4078,6 +4061,7 @@ GameObject.prototype.logicWorker = null;
 setDevLookups(
   (i) => GameObject.classByType[Transform.entityType?.[i]]?.name ?? 'An entity',
   (i) => Transform.active?.[i] === 1 && !!(RigidBody.active?.[i] || Collider.active?.[i]) && !bodyLifecyclePending(i),
+  classAt,
 );
 
 // DX-PARENT: what transform.parent and a pose write to a child run, and the children of a parent whose body

@@ -7,6 +7,8 @@ export function checkFirstInstance() {}
 export function noteSpawned() {}
 export function auditFields() {}
 export function setDevLookups() {}
+export function checkMessageTarget() {}
+export function checkSceneTarget() {}
 export function lateBodyWrite() {}
 export function massSetByHand() {}
 export function massFromCollider() {}

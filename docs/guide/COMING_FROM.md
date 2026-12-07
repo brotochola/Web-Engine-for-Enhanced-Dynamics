@@ -6,7 +6,7 @@ WeedJS uses ideas you already know (entities, components, scenes, physics callba
 
 | Thread | What runs there | Your code |
 | --- | --- | --- |
-| Main thread (the page) | The `Scene` class, the DOM, input listeners | `preload`, `create`, `createNewGame`, `update`, `scene.on(…)`, the HTML HUD |
+| Main thread (the page) | The `Scene` class, the DOM, input listeners | `preload`, `create`, `createNewGame`, `update`, the scene's `onMessage(data)`, the HTML HUD |
 | Logic workers (1…N) | Every entity's `tick` and callbacks | your `GameObject` subclasses |
 | Physics worker | Box2D (WebAssembly) | none; you push bodies with forces and impulses |
 | Spatial, particle, pre-render, render workers | Neighbors, particles, sprite queues, drawing | none |
@@ -16,7 +16,7 @@ What follows from that:
 - **State lives in components, not in plain fields.** Each logic worker has its own copy of every `GameObject`, and so does the page. An entity's code does not always run on the same one: with two or more logic workers its `tick` moves between workers as entities come and go, and its collision callbacks and messages can run on another. So `this.hp = 3` written in `tick` can be missing in `onCollisionEnter` or in a later `tick`, and a save does not keep it. Declare the data on a component (`static ARRAY_SCHEMA = { hp: Float32Array }`) and use `this.health.hp`, or `Health.hp[index]` for another entity: that memory is shared by every thread, and saves keep it. Plain fields are per-thread scratch: caches and temp buffers that can be rebuilt.
 - **On the page, entities are frozen.** Scene code gets real entities (`Enemy.spawn`, `GameObject.get(i)`), and writes through them work (`enemy.x = 5`, `enemy.health.hp = 2`, `enemy.setTint(…)`). A plain field (`enemy.hp = 2`) throws: no `tick` would ever read it.
 - **Entities are referred to by index.** Collision callbacks and messages give you a number. Ask about it with `GameObject.is(other, Enemy)` and `GameObject.hasComponent(other, Shield)`, and read its data from component arrays (`Transform.x[other]`). An index is reused once its entity despawns, so do not keep one across frames as if it were the same entity.
-- **Entities cannot touch the page.** Use `this.emit('died', data)` and `scene.on('died', fn)`.
+- **Entities cannot touch the page.** Send it a message: `MyScene.send({ event: 'died' })` runs the scene's `onMessage(data)` on the page.
 - **The workers load your scene file too.** It reads the engine from the global `WEED` (`const { Scene, GameObject } = WEED;`) instead of importing it. Put page-only code (the DOM, starting the engine) in the page or in scene methods, not at the top of the file.
 - **Pools are fixed.** `static entities = [[Enemy, 500]]` reserves 500 enemies up front, and spawning takes one from the pool. Spawning into a full pool returns `null`, and warns once.
 
@@ -43,8 +43,8 @@ What follows from that:
 | Raycast | `Physics2D.Raycast` | `RayCast2D` / `intersect_ray` | — | `Box2d.castRayClosest` (bodies), `Ray.cast` / `Ray.castWithInfo` (spatial grid) |
 | Area query | `OverlapCircle` | `intersect_shape` | `overlapCirc` | `Box2d.overlapCircle`, `Box2d.queryAABB` |
 | Neighbors | — | — | — | `this.neighborCount`, `this.getNeighbor(i)` (precomputed by the spatial workers) |
-| Messages between objects | `SendMessage`, events | signals | events | `this.sendTo(other, 'hit', 10)` → `onMessage(name, from, a, b, c, d)`; names in the scene's `static messages` |
-| Tell the UI | events | signals | events | `this.emit('died', data)` → `scene.on('died', fn)` |
+| Messages between objects | `SendMessage`, events | signals | events | `Enemy.send(data, other)` (anything, copied) or `Enemy.sendFast(numbers, other)` (numbers, nothing made) → `onMessage(data)` on the entity |
+| Tell the UI | events | signals | events | `MyScene.send(data)` → the scene's `onMessage(data)`, on the page |
 | Delays and timers | coroutines, `Invoke` | `Timer`, `await` | `time.delayedCall` | `Tween.to(…, { delay })` and the entity's `onTweenEnd(slot)`, or a counter in a component field |
 | Tweens | DOTween | `Tween` | `this.tweens.add` | `Tween.to(index, props, ms, ease, { delay, repeat, yoyo })` → `onTweenEnd(slot)` on the entity |
 | Sprite animation | Animator | `AnimationPlayer` | `anims.play` | `setSpritesheet('hero')`, `setAnimation('run', loop)`, `setAnimationSpeed(0.25)`, `onAnimationEnd(name)` |

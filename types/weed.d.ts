@@ -1773,10 +1773,6 @@ export declare class GameObject {
   get lightEmitter(): LightEmitter | null;
   get flashComponent(): FlashComponent | null;
   get shadowCaster(): ShadowCaster | null;
-  get sceneBridge(): typeof SceneBridge;
-  sendMessageToScene(data: unknown): boolean;
-  /** E-537: entity.sendMessageToScene(data) by index: Scene.onMessageFromGameObject gets entity i and its class's name. */
-  static sendMessageToScene(i: number, data: unknown): boolean;
   get active(): number;
   set active(value: number);
   get entityType(): number;
@@ -1893,11 +1889,12 @@ export declare class GameObject {
     shooterEntityType: number,
   ): void;
   /**
-   * A message from sendTo or scene.sendToEntity (the scene lists its name in static messages); from is the sender's
-   * index, -1 for the scene. Runs on a logic worker, the frame after it was sent, before the ticks.
+   * A message from Type.send(data, i), its own copy, or from Type.sendFast(numbers, i): the number sent, or a
+   * Float64Array of the numbers that the engine reuses (valid during the call). Runs on the logic worker that runs it,
+   * the frame after it was sent, before the ticks.
    */
-  onMessage(name: string, from: number, a: number, b: number, c: number, d: number): void;
-  static onMessage?(entityIndex: number, name: string, from: number, a: number, b: number, c: number, d: number): void;
+  onMessage(data: any): void;
+  static onMessage?(entityIndex: number, data: any): void;
   /**
    * One of its tweens ended its last cycle (after its delay, repeats and yoyo, on scaled time); slot is the one
    * Tween.to returned, already free. Not after Tween.cancel or a despawn; once for an xy + paint pair; never for
@@ -2119,19 +2116,21 @@ export declare class GameObject {
   /** True when the entity type at index lists ComponentClass (tags included). */
   static hasComponent(index: number, ComponentClass: Function): boolean;
   /**
-   * Send a message: other.onMessage(name, this.index, a, b, c, d) runs next frame, before its tick,
-   * on the logic worker that owns it. name must be in the scene's static messages. Numbers only.
+   * DX-MESSAGES: send entity `index` anything structured-cloneable; its onMessage(data) runs on the logic worker that
+   * runs it, in its next frame, before its tick, with its own copy. The receiver's class is the address:
+   * `MySoldier.send(data, i)`, or `GameObject.send(data, other)` when the class is not known. A clone on both sides:
+   * for data sent now and then (numbers sent often: sendFast; data every frame: a SharedResource). In debug mode an
+   * index that is not one of this class (or a subclass) throws.
+   * @returns false when nothing was sent (no type defines onMessage, or index is not a live entity)
    */
-  sendTo(other: number | GameObject, name: string, a?: number, b?: number, c?: number, d?: number): boolean;
+  static send(data: unknown, index: number): boolean;
   /**
-   * E-537: entity.sendTo by index: entity `to` runs onMessage(name, from, a, b, c, d) next frame (from -1: the scene).
-   * No allocation, no instance.
+   * DX-MESSAGES: send entity `index` numbers through its logic worker's inbox ring, nothing made on either side: a
+   * number (it arrives as that number), a numeric typed array or an array of numbers, up to 256 (they arrive as a
+   * Float64Array of their count, reused by the engine: valid during onMessage). Strings and objects throw (use send).
+   * @returns false when not sent (no type defines onMessage, or the inbox is full: it warns once and drops)
    */
-  static sendTo(from: number, to: number, name: string, a?: number, b?: number, c?: number, d?: number): boolean;
-  /** Tell the main thread: scene.on(name, fn) gets fn(data, entityIndex, className). Structured-cloned. */
-  emit(name: string, data?: unknown): boolean;
-  /** E-537: entity.emit by index: scene.on(name, fn) gets fn(data, i, className), the class's from i's type. */
-  static emit(i: number, name: string, data?: unknown): boolean;
+  static sendFast(numbers: number | ArrayLike<number>, index: number): boolean;
   /** Is this entity an EntityClass or a subclass? Another entity: GameObject.is(index, EntityClass). */
   is(EntityClass: Function): boolean;
   /** Does this entity's type list ComponentClass? Another entity: GameObject.hasComponent(index, ComponentClass). */
@@ -2484,25 +2483,21 @@ export declare class Scene {
   }): void | Promise<void>;
   /** While a save is built: scene state outside entities (score, flags, level), as JSON data. */
   onSaveGame(): unknown;
-  /** Names entities may send each other (sendTo / onMessage). */
-  static messages: string[];
-  /** Send an entity a message from the scene: onMessage(name, -1, a, b, c, d) next frame. */
-  sendToEntity(index: number, name: string, a?: number, b?: number, c?: number, d?: number): boolean;
-  /** Listen to gameObject.emit(name, data). Returns a function that removes the listener. */
-  on(name: string, fn: (data: unknown, entityIndex: number, className: string) => void): () => void;
-  off(name: string, fn: (data: unknown, entityIndex: number, className: string) => void): void;
+  /**
+   * DX-MESSAGES: send the running scene anything structured-cloneable, from any thread (an entity's code, a worker, the
+   * page): its onMessage(data) runs on the main thread with its own copy, as the message arrives (a send on the page
+   * arrives in a microtask). `PredatorsScene.send(data)`, or `Scene.send(data)` without importing the scene. In debug
+   * mode a scene class the running scene is not (nor extends) throws.
+   * @returns false when nothing was sent (no scene runs on the page)
+   */
+  static send(data: unknown): boolean;
+  /** DX-MESSAGES: a message from Scene.send, on the main thread, with its own copy of data. Override it. */
+  onMessage(data: any): void;
   /** Steps onLoadProgress reports, in boot order. */
   static readonly LOAD_STEPS: readonly string[];
   /** Once per finished boot step (main thread): drive an HTML loading screen. Last call: 'world'. */
   onLoadProgress(done: number, total: number, stage: string): void;
   update(dtRatio: number, deltaTime: number, accumulatedTime: number, frameNumber: number): void;
-  onMessageFromGameObject(
-    data: unknown,
-    entityIndex: number,
-    className: string,
-    workerName: string,
-    workerIndex: number
-  ): void;
   createSharedBuffers(): void;
   preInitializeEntityTypeArrays(): void;
   prepareAdobeAnimateAssets(adobeConfigs?: Record<string, unknown>): Promise<void>;
@@ -4044,12 +4039,6 @@ export declare class Keyboard {
   static isDown(key: string): boolean;
   static isPressed(key: string): boolean;
   static updateEdgeFlags(): void;
-}
-
-/** Worker → page messages of an entity, by its index and its class's name (E-537): no instance needed. */
-export declare class SceneBridge {
-  static emitToScene(name: string, data: unknown, entityIndex?: number, className?: string | null): boolean;
-  static sendMessageToScene(data: unknown, entityIndex?: number, className?: string | null): boolean;
 }
 
 // --- Components ---
@@ -6069,7 +6058,6 @@ export interface WeedNamespace extends WeedEnums {
   Layer: typeof Layer;
   TileMap: typeof TileMap;
   Keyboard: typeof Keyboard;
-  SceneBridge: typeof SceneBridge;
   SpriteSheetRegistry: typeof SpriteSheetRegistry;
   AdobeAnimRegistry: typeof AdobeAnimRegistry;
   BigAtlasInspector: typeof BigAtlasInspector;

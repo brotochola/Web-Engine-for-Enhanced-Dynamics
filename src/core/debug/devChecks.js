@@ -16,6 +16,8 @@ let on = false;
 let classNameOf = () => 'An entity';
 /** (entity index) → its Box2D body is made, no creation waiting; gameObject.js sets it. */
 let bodyMade = () => false;
+/** (entity index) → its class, or undefined; gameObject.js sets it. */
+let classOf = () => undefined;
 /** Turn the checks on or off in this thread. */
 export function setDevChecks(enabled) {
   on = enabled === true;
@@ -29,10 +31,46 @@ export function devChecksOn() {
   return on;
 }
 
-/** gameObject.js gives the lookups from an entity index to its class's name and to whether its body is made. */
-export function setDevLookups(className, isBodyMade) {
+/** gameObject.js gives the lookups from an entity index to its class's name, to whether its body is made, to its class. */
+export function setDevLookups(className, isBodyMade, entityClass) {
   classNameOf = typeof className === 'function' ? className : () => 'An entity';
   bodyMade = typeof isBodyMade === 'function' ? isBodyMade : () => false;
+  classOf = typeof entityClass === 'function' ? entityClass : () => undefined;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// DX-MESSAGES decision 4: a message addressed to a class the receiver is not.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * MySoldier.send(data, i) or sendFast with an entity i that is not a MySoldier (nor a subclass): throws, naming the
+ * class it is. GameObject.send / sendFast take any entity (the caller does not check them).
+ * @param {Function} Sender - the class send was called on
+ * @param {number} index
+ * @param {string} call - 'send' or 'sendFast'
+ */
+export function checkMessageTarget(Sender, index, call) {
+  if (!on) return;
+  const C = classOf(index);
+  if (typeof C !== 'function' || C === Sender || C.prototype instanceof Sender) return;
+  throw new Error(
+    `WeedJS: ${Sender.name}.${call}(…, ${index}): entity ${index} is a ${C.name}, not a ${Sender.name}. Send through ` +
+      `${C.name}.${call}, or GameObject.${call} when the class is not known.`
+  );
+}
+
+/**
+ * PredatorsScene.send(data) while the running scene is not a PredatorsScene (nor a subclass): throws, naming the scene
+ * that runs. Scene.send takes any scene.
+ * @param {Function} Sender - the scene class send was called on
+ * @param {Function} Running - the running scene's class
+ */
+export function checkSceneTarget(Sender, Running) {
+  if (!on || typeof Running !== 'function' || Running === Sender || Running.prototype instanceof Sender) return;
+  throw new Error(
+    `WeedJS: ${Sender.name}.send(data): the running scene is a ${Running.name}, not a ${Sender.name}. Send through ` +
+      `${Running.name}.send, or Scene.send.`
+  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -164,6 +164,24 @@ Box2D still writes begin/end into WASM HEAP buffers each step. Nested `weedjsPos
 | --------------- | ------------- |
 | Particle worker | Logic workers |
 
+### Entity message inboxes (`Messages.inboxI32` / `inboxF64`) and `spawnGen`
+
+One inbox per logic worker, made only when some entity type defines `onMessage` or `onTweenEnd`: what `Type.sendFast(numbers, i)` and the engine's own records (a tween's end) carry to the worker that runs `i`. `Type.send(data, i)` does not use it: it travels on `MessagePort`s (see WORKERS_ARCHITECTURE.md, Message Protocol).
+
+| Property         | Value |
+| ---------------- | ----- |
+| **Size**         | 32-byte header + `units * 8` bytes. `units` = `logic.messageInboxNumbers` + 2 per 4 numbers, at least 1 032 (two 256-number records), rounded up to a power of two: 32 768 units (256 KB) for the default 16 384 |
+| **Header**       | Int32 `[WRITE, READ, UNITS, OVERFLOW, NUMBERS, 3 spare]`: WRITE and READ count units and wrap past 2^31 (position = count & (units − 1)) |
+| **Record**       | 2 header units, Int32 `[publish (numbers + 1, −1 for a skip record, 0 unwritten), target, spawn generation, kind]`, then the numbers as Float64, one unit each. A record never wraps: one that would cross the end leaves a skip record and starts at unit 0 |
+| **Typed arrays** | `Int32Array` (header and record headers), `Float64Array` (numbers; unit 0 at Float64 index 4) |
+| **Sync**         | Producers claim with `Atomics.compareExchange` on WRITE and publish with one `Atomics.store` of the publish word. The owning worker drains in order at the start of its frame: copies the numbers into its own `Float64Array` for that length, zeroes the record, stores READ, then delivers |
+
+`spawnGen` (Uint16, one per entity) is bumped on every despawn; a sender stamps the target's value in the record (and in a `send` envelope), and the receiving worker drops a message whose stamp no longer matches.
+
+| Writer                                | Reader                  |
+| ------------------------------------- | ----------------------- |
+| Page, logic workers (and their tween ends) | The owning logic worker |
+
 ---
 
 ## 5. Joint Buffers

@@ -5,15 +5,15 @@
  * entity may use at runtime is here: the names the page's WEED has too
  * (weedNames.js, N-303 CR-13). Main-thread-only names (GameEngine, saves, the
  * atlas inspector) are not. Bundled workers do not carry the main-thread
- * Scene: `class MyScene extends Scene` extends the empty stand-in below, and
- * the worker only reads its statics (`entities`, `sharedResources`).
+ * Scene (3 400 lines, many of its imports page-only): `class MyScene extends
+ * Scene` extends SceneCore, the part of a scene class every thread needs
+ * (DX-MESSAGES MSG-4: Scene.send), and the worker reads its statics
+ * (`entities`, `sharedResources`). The page's Scene extends SceneCore too.
  */
 import { sceneParams } from '../core/sceneParams.js';
 import * as shared from '../weedNames.js';
 import { enums } from '../weedEnums.js';
-
-/** Stand-in for the main-thread Scene: workers only read a scene class's statics. */
-class Scene {}
+import { SceneCore } from '../core/sceneCore.js';
 
 export const WORKER_WEED = Object.freeze({
   /** The page's URL parameters: `location` here is this worker's script. */
@@ -23,6 +23,6 @@ export const WORKER_WEED = Object.freeze({
   ...enums,
   ...shared,
   enums,
-  Scene,
+  Scene: SceneCore,
   DebugUI: shared.DebugDraw, // workers draw through DebugDraw; DebugUI.drawLine(...) still works
 });

@@ -98,7 +98,7 @@ export class BunnyMarkScene extends Scene {
         this._setCount(GameObject.getPoolStats(Bunny).active);
     }
 
-    onMessageFromGameObject(data) {
+    onMessage(data) {
         if (data?.msg === 'bunnyCount') {
             this._setCount(data.count);
         }

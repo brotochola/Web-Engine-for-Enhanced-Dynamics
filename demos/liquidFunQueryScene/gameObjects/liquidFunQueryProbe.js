@@ -1,6 +1,6 @@
 import WEED from '/src/index.js';
 
-const { GameObject, RigidBody, Collider, LiquidFun } = WEED;
+const { GameObject, RigidBody, Collider, LiquidFun, Scene } = WEED;
 
 /**
  * Runs sync LiquidFun.queryAABB + rayCast once particles exist.
@@ -49,7 +49,7 @@ export class LiquidFunQueryProbe extends GameObject {
       console.log(
         `[LiquidFunQueryProbe] aabb=${aabbCount} ray=${rayCount} particles=${n} ok=${ok}`,
       );
-      this.sendMessageToScene({
+      Scene.send({
         type: 'liquidFunQuerySelfCheck',
         ok,
         aabbCount,

@@ -59,7 +59,6 @@ const SHAPE_STATICS = [
   'entities',
   'config',
   'assets',
-  'messages',
   'sharedResources',
   'queries',
   'tickInterval',

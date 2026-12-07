@@ -5,6 +5,7 @@ import { applyGenome, TreeComponent } from '../components/treeComponent.js';
 
 const {
   GameObject,
+  Scene,
   Keyboard,
   SharedResource,
   Transform,
@@ -220,7 +221,7 @@ export class ProceduralTree extends GameObject {
   }
 
   _postClock() {
-    this.sendMessageToScene({
+    Scene.send({
       msg: 'clock',
       year: this._yearIndex + 1,
       season: SEASON_NAMES[this.season] || '',

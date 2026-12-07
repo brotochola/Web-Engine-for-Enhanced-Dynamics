@@ -63,7 +63,7 @@ export class Box2dQueryAabbScene extends Scene {
     Camera.setZoom(1);
   }
 
-  onMessageFromGameObject(data) {
+  onMessage(data) {
     if (data?.type === 'box2dQueryAabbSelfCheck') {
       console.log('[Box2dQueryAabbScene] self-check', data);
       this._queryAabbSelfCheck = data;

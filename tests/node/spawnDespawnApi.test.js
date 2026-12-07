@@ -226,23 +226,19 @@ test('on the page Enemy.spawn returns the entity (null when the pool is full)', 
   assert.deepEqual(configs.map(([C, c]) => [C.name, c.x]), [['Crate', 5], ['Lamp', undefined], ['Crate', 6]]);
 });
 
-test('a page instance despawns through logic0 and emits to the scene directly', { concurrency: false }, () => {
+test('a page instance despawns through logic0', { concurrency: false }, () => {
   buildPageInstances();
   Transform.entityType.fill(0);
   GameObject.classByType = [Crate];
   const despawned = [];
-  const events = [];
   const scene = {
     _despawnFromPage: (i) => despawned.push(i),
-    _dispatchEntityEvent: (name, data, index, className) => events.push([name, data, index, className]),
   };
   onPage(scene, () => {
     const crate = GameObject.get(2);
     crate.despawn();
-    assert.equal(crate.emit('opened', { gold: 3 }), true);
   });
   assert.deepEqual(despawned, [2]);
-  assert.deepEqual(events, [['opened', { gold: 3 }, 2, 'Crate']]);
 });
 
 test('spawn is called on the entity class', { concurrency: false }, () => {
