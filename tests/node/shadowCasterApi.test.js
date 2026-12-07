@@ -310,7 +310,7 @@ function character(index, type) {
 function casterColumns(i) {
   return [
     ShadowCaster.sunKind[i], ShadowCaster.lampKind[i], ShadowCaster.orient[i], ShadowCaster.textureId[i],
-    ShadowCaster.heightMultiplier[i], ShadowCaster.active[i],
+    ShadowCaster.heightMultiplier[i], ShadowCaster.active[i], ShadowCaster.anchorOffsetX[i], ShadowCaster.anchorOffsetY[i],
   ];
 }
 
@@ -342,6 +342,44 @@ test('N-487: on a character of layers, setHeightMap, setSprite({ frame }) and or
       assert.deepEqual(casterColumns(2), before, `${name}: ${call} writes nothing`);
     }
   }
+});
+
+test('N-487: on a character of layers, setSprite({ anchorX, anchorY }) without a frame throws at the call, every form', (t) => {
+  setEntityClassLookup((type) => (type === TYPE_LPC ? LpcPerson : type === TYPE_ADOBE ? AdobePerson : undefined));
+  t.after(() => setEntityClassLookup(null));
+  for (const [type, name] of [[TYPE_LPC, 'LpcPerson'], [TYPE_ADOBE, 'AdobePerson']]) {
+    const c = character(5, type);
+    c.setSprite({ heightScale: 1.25 });
+    const before = casterColumns(5);
+    const calls = [
+      ['shadowCaster.setSprite({ anchorX })', () => c.setSprite({ anchorX: 0.3 })],
+      ['shadowCaster.setSprite({ anchorY })', () => c.setSprite({ anchorY: 0.2, heightScale: 2 })],
+      ['shadowCaster.setSprite({ anchorX, anchorY })', () => c.setSprite({ anchorX: 0.3, anchorY: 0.2 })],
+      ['shadowCaster.sun.setSprite({ anchorX })', () => c.sun.setSprite({ anchorX: -0.1 })],
+      ['shadowCaster.lamps.setSprite({ anchorY })', () => c.lamps.setSprite({ anchorY: 0.4, orient: 'light' })],
+      ['shadowCaster.setSprite({ anchorX, anchorY })', () => ShadowCaster.setSprite(5, { anchorX: 0.3, anchorY: 0.2 })],
+      ['shadowCaster.sun.setSprite({ anchorY })', () => ShadowCaster.sun.setSprite(5, { anchorY: 0.17, heightScale: 2 })],
+      ['shadowCaster.lamps.setSprite({ anchorX })', () => ShadowCaster.lamps.setSprite(5, { anchorX: 0.3 })],
+    ];
+    for (const [call, run] of calls) {
+      assert.throws(run, (err) => {
+        assert.ok(err instanceof Error);
+        assert.ok(err.message.startsWith(`WeedJS: ${call} on ${name}, a character of layers (.lpc or Adobe Animate): `), err.message);
+        assert.match(err.message, /card stands on its feet, or on the floor row its frame says \(groundY\), and no anchor moves it/);
+        assert.match(err.message, /opacity, setSprite\(\{ heightScale \}\) and baseRadius/);
+        return true;
+      }, `${name}: ${call}`);
+      assert.deepEqual(casterColumns(5), before, `${name}: ${call} writes nothing`);
+    }
+    // A frame's own anchors still meet the frame's refusal first; options without anchors are written.
+    assert.throws(() => c.setSprite({ frame: 'treeSilhouette', anchorY: 1 }), /setSprite\(\{ frame \}\)/);
+    c.setSprite({ heightScale: 0.5, anchorX: undefined });
+    assert.equal(ShadowCaster.heightMultiplier[5], 0.5);
+  }
+  // A sprite's class still moves its foot with them.
+  const sprite = caster(4);
+  sprite.lamps.setSprite({ anchorX: 0.25, anchorY: -0.5 });
+  assert.deepEqual([ShadowCaster.anchorOffsetX[4], ShadowCaster.anchorOffsetY[4]], [0.25, -0.5]);
 });
 
 test('N-487: on a character of layers, the kinds, opacity, heightScale and baseRadius are written as on a sprite', () => {

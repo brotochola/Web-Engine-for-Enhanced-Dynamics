@@ -10,7 +10,8 @@
 //
 // N-487: a character of layers (a class that lists LpcAnimComponent or AdobeAnimComponent) casts its layers' card, which
 // takes the kinds (clear() for every light or one), opacity, setSprite({ heightScale }) and baseRadius; setHeightMap(),
-// setSprite({ frame }) and setSprite({ orient: 'fixed' }) throw on one (refuseOnCharacter).
+// setSprite({ frame }), setSprite({ orient: 'fixed' }) and setSprite({ anchorX, anchorY }) without a frame throw on one
+// (refuseOnCharacter).
 //
 // E-533: each setter is a static that takes the entity's index (ShadowCaster.setBox(i, w, d, h), ShadowCaster.lamps.setWall(i)),
 // and the instance's methods call them. Nothing is kept per instance but the two CastSide objects of shadowCaster.sun and
@@ -94,8 +95,8 @@ function ownsMesh(i) {
  * LpcAnimComponent or AdobeAnimComponent (a .lpc or Adobe Animate character, from its type's component bits). Its shadow
  * is its layers' card, which takes the kinds (clear() for every light or one), opacity, setSprite({ heightScale }) and
  * baseRadius; no layer carries heights or a column placement (setHeightMap), the layers are the silhouette (a frame of its
- * own) and their card faces each light (orient 'fixed'). An error, not a warning: a silent card would look like the call
- * worked. The setters run in onSpawned, so the scene's load cannot catch it.
+ * own), their card faces each light (orient 'fixed') and stands on its feet (an anchor without a frame). An error, not a
+ * warning: a silent card would look like the call worked. The setters run in onSpawned, so the scene's load cannot catch it.
  * @param {number} i
  * @param {string} call the call as the game wrote it, for the message
  * @param {string} why what a character of layers lacks for it
@@ -228,14 +229,23 @@ function writeSprite(i, { frame, anchorX, anchorY, scaleX = 0, scaleY = 0, heigh
 
 /**
  * The silhouette for the light kinds (CastSide.setSprite's options); options that warn leave everything as it was. N-487:
- * a frame of its own or a fixed card on a character of layers throws, before anything is written.
+ * on a character of layers, a frame of its own, a fixed card, or an anchor without a frame throws, before anything is
+ * written.
  */
 function castSprite(i, sun, lamps, options) {
-  if (options != null && (options.frame != null || options.orient === 'fixed')) {
-    const call = `${callerName(sun, lamps)}.setSprite({ ${options.frame != null ? 'frame' : "orient: 'fixed'"} })`;
-    refuseOnCharacter(i, call, options.frame != null
-      ? 'its layers are its silhouette, and no other frame stands in for them'
-      : 'its layers\' card faces each light, and none lies along the character');
+  if (options != null) {
+    const ownFrame = options.frame != null;
+    const fixed = options.orient === 'fixed';
+    const anchorX = options.anchorX !== undefined;
+    const anchorY = options.anchorY !== undefined;
+    if (ownFrame || fixed || anchorX || anchorY) {
+      const asked = ownFrame ? 'frame' : fixed ? "orient: 'fixed'" : anchorX && anchorY ? 'anchorX, anchorY' : anchorX ? 'anchorX' : 'anchorY';
+      refuseOnCharacter(i, `${callerName(sun, lamps)}.setSprite({ ${asked} })`, ownFrame
+        ? 'its layers are its silhouette, and no other frame stands in for them'
+        : fixed
+          ? 'its layers\' card faces each light, and none lies along the character'
+          : 'its layers\' card stands on its feet, or on the floor row its frame says (groundY), and no anchor moves it');
+    }
   }
   if (writeSprite(i, options)) writeKinds(i, sun, lamps, CAST_KIND.SPRITE);
 }

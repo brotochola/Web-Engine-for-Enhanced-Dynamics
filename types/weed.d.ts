@@ -5134,8 +5134,8 @@ export interface ShadowCasterSpriteOptions {
   /**
    * With `frame`, that frame's own anchor, 0 to 1 of it (left out: the sprite's), as setTexture took it. Without one, how far
    * the foot moves from the sprite's anchor, in fractions of the sprite (was anchorOffsetX): a rare case, since the base is
-   * measured from the frame and `baseRadius` corrects it. Without a frame it does not move a character of layers' card,
-   * which stands on its feet (or on its frame's groundY).
+   * measured from the frame and `baseRadius` corrects it. Without a frame a character of layers (.lpc, Adobe Animate)
+   * throws, anchorX or anchorY: its card stands on its feet (or on its frame's groundY), and no anchor moves it.
    */
   anchorX?: number;
   /** See anchorX (was anchorOffsetY without a frame). */
@@ -5185,8 +5185,8 @@ export interface ShadowCasterLightSide {
  * lamps alone (`sun`, `lamps`); the last setter wins. A DirectionalSprite casts the frame each light sees, and a lamp is
  * not shaded by its own entity, into the sun's and the lamps' shadow maps (lighting.shadows). A character of layers (a
  * class with LpcAnimComponent or AdobeAnimComponent) casts its layers' card: it takes clear() (sun., lamps.), opacity,
- * setSprite({ heightScale }) and baseRadius; setHeightMap(), setSprite({ frame }) and setSprite({ orient: 'fixed' }) throw
- * at the call.
+ * setSprite({ heightScale }) and baseRadius; setHeightMap(), setSprite({ frame }), setSprite({ orient: 'fixed' }) and
+ * setSprite({ anchorX, anchorY }) without a frame throw at the call.
  */
 export declare class ShadowCaster extends Component {
   // E-533: everything the instance's methods do, by index (they call these), for code that holds an index.

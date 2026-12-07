@@ -553,8 +553,10 @@ Before it:
   shadow maps) and `baseRadius` (a round base about the feet: the card stands that many px towards each light; a layer
   lying on the floor takes it by as much as it stands). `setSprite({ heightScale })` works as before.
   - What a character cannot cast now throws at the call, naming the class, instead of leaving a card that looked like it
-    worked: `setHeightMap()` (no layer carries heights), `setSprite({ frame })` (the layers are the silhouette) and
-    `setSprite({ orient: 'fixed' })` (the card faces each light). Remove the call.
+    worked: `setHeightMap()` (no layer carries heights), `setSprite({ frame })` (the layers are the silhouette),
+    `setSprite({ orient: 'fixed' })` (the card faces each light) and `setSprite({ anchorX })` or `{ anchorY }` without
+    a frame (the card stands on the feet, or on its frame's `groundY`; the anchors used to do nothing). Remove the
+    call, or the anchors (`baseRadius` sets how far the card stands towards each light).
   - A scene that sets nothing on its characters' `ShadowCaster` draws the same, pixel for pixel.
 - **No lit line beside a sprite on a nearest atlas** (N-481). With `renderer.atlasScaleMode: 'nearest'` and
   `lighting.resolution` under 1, the floor pixel along one side of a sprite no longer takes the sprite's light. Where
