@@ -153,6 +153,38 @@ registry of worker kinds; each kind is written into about fifteen lists by hand)
 needs. Estimate the rest in hours from that. Nothing is measured: no premise is needed, because a scene without custom
 workers runs no new code on any hot path.
 
+**The survey (2026-12-07).** Of the lighting plan's lists, a custom kind needs:
+
+- creation, the ready states and `totalWorkers`, the early error handlers, `bootedWorkers` and the boot messages: yes,
+  a worker per copy, every one running `customWorkerHost`, named after its class and copy;
+- `buildSceneSharedBuffers` (the stats rows and the unfinished counters), the init data (the routes table, the thread
+  count), `initializeSceneWorkers` and `maxWorkers`: yes;
+- `setupWorkerCommunication`: each copy gets a port to every logic worker (spawns by message) and to particle
+  (`NavGrid`'s requests); the lockstep `stepFrame` steps the copies last;
+- the frame clock: `custom0`…`custom7` after the spatial slots (`MAX_CUSTOM = 8`, the declaration's check names it);
+- stats: `CUSTOM_STATS`, `WORKER_ROW_ORDER`, `WORKER_DISPLAY_CONFIG`, `statsCollector.js`, `performancePanel.js` (a
+  `MULTI_TYPES` set in place of three checks), `debugUi.css`, `readWorkerStepMs`: yes;
+- build: `webpack.config.js`'s entry and `SCENE_WORKER_NAMES`: yes; one entry for every class;
+- tests: `workerShape.test.js` yes; `startupBundleFileMode.test.js` reads the list and needs no change;
+- config: no section (the declaration is a scene static); `types/weed.d.ts`'s `SceneWorkers` gets `customWorkers`;
+  `sceneBridge.js` is gone (DX-MESSAGES);
+- the name: `AbstractWorker` reads a config section named `customworkerhost`, which no config has; the host sets its
+  pace from the declaration after that;
+- bench: CW-7 compares the engine's workers, which the readers have already; a custom kind in them can come later.
+
+Lists the lighting survey did not have, which a kind that runs game code needs: the physics pool's thread sum
+(`physicsHostImpl.js`, E-298 (the pool spins only where each engine thread has a CPU)), the scene module's graph
+(`sceneScript.js`'s `bindSceneGraph` and its scriptless check), hot swap's `SHAPE_STATICS` and `ENGINE_STATICS`,
+`GameObject`'s spawn and despawn branches for a thread that is neither the page nor a logic worker, DX-MESSAGES'
+`createPorts` (a copy's ports to the logic workers), and the routes every thread binds in `AbstractWorker`.
+
+Per logic worker (CW-4): the spawn and despawn rings and Box2D's command ring take any writer; the sync queries claim
+their slot with a compare-exchange; pool exhaustion is one shared word; `NavGrid`'s requests go to particle by port;
+the list update queues are logic0's own. A custom worker's GPU particle emit is refused by the warning that names the
+threads with a ring (the page, a logic worker, the particle worker).
+
+Estimate: about ten hours for CW-1…CW-5 with their tests, and three for the demo, the guide and CW-7.
+
 ### CW-1: the host worker and the class
 
 - `src/workers/customWorkerHost.js`: an `AbstractWorker` subclass with every field in its constructor. After init it
