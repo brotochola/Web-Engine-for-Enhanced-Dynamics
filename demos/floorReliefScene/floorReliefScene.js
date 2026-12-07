@@ -37,9 +37,9 @@
 import WEED from '/src/index.js';
 import {
   FLOORS,
-  SIDEWALK_GRAY,
-  TERRACE_BROWSER_GRAY,
-  TERRACE_GRAY,
+  SIDEWALK_MAX_HEIGHT,
+  TERRACE_BROWSER_MAX_HEIGHT,
+  TERRACE_MAX_HEIGHT,
   TERRACE_WAYS,
   WORLD_H,
   WORLD_W,
@@ -121,7 +121,7 @@ export class FloorReliefScene extends Scene {
         kind: LAYER_KIND.TILING,
         texture: 'sidewalk',
         zIndex: 0.3,
-        ...(MAPS ? { heightMap: { png: ASSETS + 'sidewalk_height.png', gray: SIDEWALK_GRAY } } : {}),
+        ...(MAPS ? { heightMap: { png: ASSETS + 'sidewalk_height.png', maxHeight: SIDEWALK_MAX_HEIGHT } } : {}),
       },
       sidewalkFlat: { kind: LAYER_KIND.TILING, texture: 'sidewalk', zIndex: 0.3 },
       plaza: { kind: LAYER_KIND.STATIC, texture: 'plaza', zIndex: 0.35, ...(MAPS ? { normalMap: ASSETS + 'plaza_n.png' } : {}) },
@@ -147,20 +147,20 @@ export class FloorReliefScene extends Scene {
       terraceHeights: {
         json: ASSETS + 'terrace.json',
         png: ASSETS + 'terrace.png',
-        ...(MAPS ? { heightMap: { png: ASSETS + 'terrace_height.png', gray: TERRACE_GRAY } } : {}),
+        ...(MAPS ? { heightMap: { png: ASSETS + 'terrace_height.png', maxHeight: TERRACE_MAX_HEIGHT } } : {}),
       },
       // Made in the browser: heights from the tileset's pixels, a blob: URL made as the page loaded the scene
       // (terraceBrowserHeights.js), named as a heightMap like a shipped one.
       terraceBrowser: {
         json: ASSETS + 'terrace.json',
         png: ASSETS + 'terrace.png',
-        ...(MAPS ? { heightMap: { png: TERRACE_BROWSER_HEIGHTS, gray: TERRACE_BROWSER_GRAY } } : {}),
+        ...(MAPS ? { heightMap: { png: TERRACE_BROWSER_HEIGHTS, maxHeight: TERRACE_BROWSER_MAX_HEIGHT } } : {}),
       },
       // A height map: greyscale, white 4 px above the floor; the engine derives the normals inside each tile.
       garden: {
         json: ASSETS + 'garden.json',
         png: PREDATOR_TILESET,
-        ...(MAPS ? { heightMap: { png: ASSETS + 'garden_height.png', gray: 4 } } : {}),
+        ...(MAPS ? { heightMap: { png: ASSETS + 'garden_height.png', maxHeight: 4 } } : {}),
       },
       // The same two without maps: what R (and the terrace's fourth way) shows, the floors lit flat.
       terraceFlat: { json: ASSETS + 'terrace.json', png: ASSETS + 'terrace.png' },

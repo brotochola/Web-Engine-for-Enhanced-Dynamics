@@ -50,7 +50,7 @@
  *   --grid <w>x<h>              a png's frames are the cells of this grid (LPC sheets without a json)
  *   --height <png>              the sheet's own height map instead of a relief (rg16 in 1/64 px; the profile, relief,
  *                               surface and base options do not apply). <name>_h.png may be this file: fixed in place
- *   --gray <px>                 the --height picture is greyscale, white this many px (as heightMap: { png, gray });
+ *   --max-height <px>           the --height picture is greyscale, white this many px (as heightMap: { png, maxHeight });
  *                               what it writes is rg16
  *   --no-normal                 writes the height map only
  *   --directions <group>:<count>[:<startAngle>[:cw|ccw[:<anims>]]]
@@ -76,7 +76,7 @@ const PROFILES = {
 };
 const VALUE_FLAGS = new Set([
   'profile', 'relief', 'radius', 'neighbour', 'smooth', 'close', 'surface', 'base', 'pitch', 'height-scale-y',
-  'floor-scale-y', 'normals', 'strength', 'alpha', 'grid', 'directions', 'out', 'height', 'gray',
+  'floor-scale-y', 'normals', 'strength', 'alpha', 'grid', 'directions', 'out', 'height', 'max-height',
 ]);
 const BOOLEAN_FLAGS = new Set(['no-normal', 'dry-run', 'help']);
 /** The distance transform's "no background yet": finite, so two of them subtract to a number. */
@@ -484,7 +484,7 @@ function processSheet(input, s, args) {
     let heights;
     if (given !== null) {
       // A render's heights, as the engine reads them (spriteMaps.js readHeights), where the frame is opaque.
-      heights = readHeights(cutFrame(given, W, f), w, h, s.gray);
+      heights = readHeights(cutFrame(given, W, f), w, h, s.maxHeight);
       for (let q = 0; q < w * h; q++) if (!opaque[q]) heights[q] = 0;
     } else {
       const base = s.base === 'auto' ? common.get(f.cellH) - f.top : s.base === 'frame' ? f.bottom : s.base - f.top;
@@ -529,8 +529,8 @@ function processSheet(input, s, args) {
   for (const p of [heightPath, normalPath]) {
     if (path.resolve(p) === path.resolve(pngPath)) fail(`${p} is the sheet itself: give --out`);
   }
-  if (given !== null && s.gray > 0 && path.resolve(heightPath) === path.resolve(args.height)) {
-    fail(`${heightPath} would turn from greyscale into rg16 under the scene's { png, gray } entry: give --out`);
+  if (given !== null && s.maxHeight > 0 && path.resolve(heightPath) === path.resolve(args.height)) {
+    fail(`${heightPath} would turn from greyscale into rg16 under the scene's { png, maxHeight } entry: give --out`);
   }
 
   // DX-DIRSPRITE: the json's directions, in the count form (spriteDirections.js), when asked.
@@ -609,7 +609,7 @@ function main() {
     normals: choiceArg(args, 'normals', ['height', 'relief']),
     strength: numberArg(args, 'strength', 1, 0, 100),
     alpha: numberArg(args, 'alpha', 127, 0, 254) | 0,
-    gray: numberArg(args, 'gray', 0, 0, HEIGHT_MAX),
+    maxHeight: numberArg(args, 'max-height', 0, 0, HEIGHT_MAX),
     writeNormal: !args['no-normal'],
     heightScaleY: resolveHeightScaleY(camera),
     floorScaleY: resolveFloorScaleY(camera),
@@ -617,9 +617,9 @@ function main() {
   if (args.height !== undefined) {
     if (args.inputs.length > 1) fail('--height is one sheet\'s height map: give one sheet');
     if (s.normals === 'relief') fail('--normals relief needs the relief, and --height replaces it');
-    console.log(`weed maps: the heights of ${args.height}${s.gray > 0 ? ` (greyscale, white ${s.gray} px)` : ''}`);
+    console.log(`weed maps: the heights of ${args.height}${s.maxHeight > 0 ? ` (greyscale, white ${s.maxHeight} px)` : ''}`);
   } else {
-    if (args.gray !== undefined) fail('--gray describes a --height picture');
+    if (args['max-height'] !== undefined) fail('--max-height describes a --height picture');
     if (s.surface === 'standing' && !(s.heightScaleY > 1e-3)) {
       fail('a camera straight down shows no height: a standing card needs heightScaleY > 0 (or --surface floor)');
     }

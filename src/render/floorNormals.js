@@ -16,7 +16,7 @@
  * target is not drawn once it is gone.
  */
 
-import { normalsFromHeight, opaqueMask, readHeights } from './spriteMaps.js';
+import { heightMapObjectProblem, normalsFromHeight, opaqueMask, readHeights } from './spriteMaps.js';
 
 /** World px a light texel covers up to which the floor's relief shows whole. */
 export const FLOOR_RELIEF_FULL_TEXEL = 2;
@@ -45,17 +45,17 @@ export function tilemapHasMaps(entry) {
 }
 
 /**
- * A tilemap entry's heightMap as { url, gray }: a string is R·256 + G in 1/64 px (gray 0), `{ png, gray }` a greyscale
- * picture whose white is `gray` px (a sheet's heightMap, spriteMaps.js readHeights). Null without one.
+ * A tilemap entry's heightMap as { url, maxHeight }: a string is R·256 + G in 1/64 px (maxHeight 0), `{ png, maxHeight }` a
+ * greyscale picture whose white is `maxHeight` px (a sheet's heightMap, spriteMaps.js readHeights). Null without one.
  * @param {object|null|undefined} entry
- * @returns {{ url: string, gray: number } | null}
+ * @returns {{ url: string, maxHeight: number } | null}
  */
 export function floorHeightSpec(entry) {
   const spec = entry && entry.heightMap;
-  if (typeof spec === 'string' && spec) return { url: spec, gray: 0 };
+  if (typeof spec === 'string' && spec) return { url: spec, maxHeight: 0 };
   if (spec && typeof spec === 'object' && typeof spec.png === 'string' && spec.png) {
-    const gray = Number(spec.gray);
-    return { url: spec.png, gray: gray > 0 && Number.isFinite(gray) ? gray : 0 };
+    const maxHeight = Number(spec.maxHeight);
+    return { url: spec.png, maxHeight: maxHeight > 0 && Number.isFinite(maxHeight) ? maxHeight : 0 };
   }
   return null;
 }
@@ -100,10 +100,11 @@ export function floorMapsProblem(owner, entry, picture) {
   const h = entry.heightMap;
   if (h !== undefined && floorHeightSpec(entry) === null) {
     return `${owner}.heightMap is the URL of a PNG twin of its ${picture} (R·256 + G in 1/64 px) or ` +
-      `{ png, gray } (a greyscale picture whose white is gray px), not ${JSON.stringify(h)}`;
+      `{ png, maxHeight } (a greyscale picture whose white is maxHeight px), not ${JSON.stringify(h)}`;
   }
-  if (h && typeof h === 'object' && h.gray !== undefined && !(Number(h.gray) > 0)) {
-    return `${owner}.heightMap.gray is the px white stands for, above 0, not ${JSON.stringify(h.gray)}`;
+  if (h && typeof h === 'object') {
+    const problem = heightMapObjectProblem(h);
+    if (problem !== null) return `${owner}.${problem}`;
   }
   return null;
 }
@@ -125,11 +126,11 @@ export function tilemapMapsProblem(name, entry) {
  * the tile's edge or transparent counts as the pixel itself, so a tile's relief never leans on the tile drawn next to it
  * in the tileset). With both, the normal map's normals (as on a sheet; the heights are not read in this version).
  * @param {{ color: Uint8ClampedArray|Uint8Array, normalMap?: Uint8ClampedArray|Uint8Array|null,
- *   heightMap?: Uint8ClampedArray|Uint8Array|null, gray?: number, width: number, height: number, tileWidth: number,
+ *   heightMap?: Uint8ClampedArray|Uint8Array|null, maxHeight?: number, width: number, height: number, tileWidth: number,
  *   tileHeight: number }} spec the tileset's and its maps' pixels (RGBA, width · height · 4 each)
  * @returns {Uint8Array} width · height · 4
  */
-export function tilesetNormalPage({ color, normalMap = null, heightMap = null, gray = 0, width, height, tileWidth, tileHeight }) {
+export function tilesetNormalPage({ color, normalMap = null, heightMap = null, maxHeight = 0, width, height, tileWidth, tileHeight }) {
   const w = width | 0;
   const h = height | 0;
   const out = new Uint8Array(w * h * 4);
@@ -146,7 +147,7 @@ export function tilesetNormalPage({ color, normalMap = null, heightMap = null, g
     return out;
   }
   if (heightMap === null) return out;
-  const heights = readHeights(heightMap, w, h, gray);
+  const heights = readHeights(heightMap, w, h, maxHeight);
   const tw = Math.max(1, tileWidth | 0);
   const th = Math.max(1, tileHeight | 0);
   for (let ty = 0; ty < h; ty += th) {
@@ -183,26 +184,26 @@ export function tilesetNormalPage({ color, normalMap = null, heightMap = null, g
  * A tileset's normal page from its pictures as fetched (tileMapLoad.js: the tilemap worker's 'tilemapNormals' job, or the
  * page where no worker runs): decoded without premultiplied alpha or colour conversion, read, checked to be the
  * tileset's twins (its size), then tilesetNormalPage.
- * @param {{ name: string, color: Blob, normalMap?: Blob|null, heightMap?: Blob|null, gray?: number, tileWidth: number,
+ * @param {{ name: string, color: Blob, normalMap?: Blob|null, heightMap?: Blob|null, maxHeight?: number, tileWidth: number,
  *   tileHeight: number }} spec
  * @returns {Promise<{ width: number, height: number, data: Uint8Array }>}
  */
-export async function tilesetNormalPageFromBlobs({ name, color, normalMap = null, heightMap = null, gray = 0, tileWidth, tileHeight }) {
+export async function tilesetNormalPageFromBlobs({ name, color, normalMap = null, heightMap = null, maxHeight = 0, tileWidth, tileHeight }) {
   return twinPixels(`assets.tilemaps.${name}`, 'tileset', ', each tile in the same place', color, normalMap, heightMap,
-    (px, width, height) => tilesetNormalPage({ ...px, gray, width, height, tileWidth, tileHeight }));
+    (px, width, height) => tilesetNormalPage({ ...px, maxHeight, width, height, tileWidth, tileHeight }));
 }
 
 /**
  * The floor normal page of a tiling or static layer's picture (pictureNormalPage) from its pictures as fetched
  * (floorPictureLoad.js: the tilemap worker's 'pictureNormals' job, or the page where no worker runs): decoded as a
  * tileset's are, checked to be the picture's twins (its size), then pictureNormalPage.
- * @param {{ name: string, color: Blob, normalMap?: Blob|null, heightMap?: Blob|null, gray?: number, wrap?: boolean }} spec
+ * @param {{ name: string, color: Blob, normalMap?: Blob|null, heightMap?: Blob|null, maxHeight?: number, wrap?: boolean }} spec
  *   name: the layer's
  * @returns {Promise<{ width: number, height: number, data: Uint8Array }>}
  */
-export async function pictureNormalPageFromBlobs({ name, color, normalMap = null, heightMap = null, gray = 0, wrap = false }) {
+export async function pictureNormalPageFromBlobs({ name, color, normalMap = null, heightMap = null, maxHeight = 0, wrap = false }) {
   return twinPixels(`layers.${name}`, 'picture', '', color, normalMap, heightMap,
-    (px, width, height) => pictureNormalPage({ ...px, gray, width, height, wrap }));
+    (px, width, height) => pictureNormalPage({ ...px, maxHeight, width, height, wrap }));
 }
 
 /**
@@ -244,11 +245,11 @@ async function twinPixels(owner, picture, more, color, normalMap, heightMap, mak
  * pixel across it (`wrap`: a picture that repeats, so its seams do not show) or the pixel itself (a picture drawn once).
  * With both, the normal map's normals, as a tileset's.
  * @param {{ color: Uint8ClampedArray|Uint8Array, normalMap?: Uint8ClampedArray|Uint8Array|null,
- *   heightMap?: Uint8ClampedArray|Uint8Array|null, gray?: number, width: number, height: number, wrap?: boolean }} spec
+ *   heightMap?: Uint8ClampedArray|Uint8Array|null, maxHeight?: number, width: number, height: number, wrap?: boolean }} spec
  *   the picture's and its maps' pixels (RGBA, width · height · 4 each)
  * @returns {Uint8Array} width · height · 4
  */
-export function pictureNormalPage({ color, normalMap = null, heightMap = null, gray = 0, width, height, wrap = false }) {
+export function pictureNormalPage({ color, normalMap = null, heightMap = null, maxHeight = 0, width, height, wrap = false }) {
   const w = width | 0;
   const h = height | 0;
   const out = new Uint8Array(w * h * 4);
@@ -269,7 +270,7 @@ export function pictureNormalPage({ color, normalMap = null, heightMap = null, g
     return out;
   }
   if (heightMap === null) return out;
-  pictureHeightNormals(readHeights(heightMap, w, h, gray), opaque, w, h, wrap, out);
+  pictureHeightNormals(readHeights(heightMap, w, h, maxHeight), opaque, w, h, wrap, out);
   return out;
 }
 

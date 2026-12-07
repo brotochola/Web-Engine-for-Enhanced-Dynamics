@@ -198,7 +198,7 @@ test('the twin page without its canvas: the same texels', () => {
   for (let p = 0; p < 32; p++) sheet.data[p * 4 + 3] = 255;
   const frame = () => [{
     sourceImg: sheet, sourceRect: { x: 0, y: 0, w: 8, h: 4 }, frameRect: { x: 0, y: 0, w: 8, h: 4 }, rect: { x: 0, y: 0, width: 8, height: 4 },
-    maps: { heightImg: heights, normalImg: null, gray: 0, key: 'k' },
+    maps: { heightImg: heights, normalImg: null, maxHeight: 0, key: 'k' },
   }];
   return withMemCanvas(() => {
     const withCanvas = paintMapsPage(frame(), 64, 64, true);
@@ -214,14 +214,14 @@ test('assetsForWorker: every file URL resolved against the page, the rest as it 
   const { assets } = await assetsForWorker({
     rock: 'img/rock.png',
     spritesheets: {
-      hero: { json: 'img/hero.json', png: '/img/hero.png', heightMap: { png: 'img/hero_h.png', gray: 3 }, normalMap: 'img/hero_n.png', reliefMap: 'img/r.png', excludeAnimations: ['x'] },
+      hero: { json: 'img/hero.json', png: '/img/hero.png', heightMap: { png: 'img/hero_h.png', maxHeight: 3 }, normalMap: 'img/hero_n.png', reliefMap: 'img/r.png', excludeAnimations: ['x'] },
     },
   }, resolve);
   assert.equal(assets.rock, 'https://game.test/img/rock.png');
   assert.deepEqual(assets.spritesheets.hero, {
     json: 'https://game.test/img/hero.json',
     png: 'https://game.test/img/hero.png',
-    heightMap: { png: 'https://game.test/img/hero_h.png', gray: 3 },
+    heightMap: { png: 'https://game.test/img/hero_h.png', maxHeight: 3 },
     normalMap: 'https://game.test/img/hero_n.png',
     reliefMap: 'https://game.test/img/r.png',
     excludeAnimations: ['x'],

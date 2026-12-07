@@ -5,11 +5,11 @@
 //   { id, job: 'tilemap', bytes: ArrayBuffer, tilemapId, index, what, url }
 //     → { id, ok: true, result: { sab, meta }, marks } or { id, ok: false, error, marks }
 // DX-FLOORNORMALS, a second job for a tilemap that brings maps (floorNormals.js tilesetNormalPageFromBlobs):
-//   { id, job: 'tilemapNormals', name, color: Blob, normalMap: Blob|null, heightMap: Blob|null, gray, tileWidth, tileHeight }
+//   { id, job: 'tilemapNormals', name, color: Blob, normalMap: Blob|null, heightMap: Blob|null, maxHeight, tileWidth, tileHeight }
 //     → { id, ok: true, result: { width, height, data }, marks } (data's buffer transferred)
 // and a third for a tiling or static layer whose config brings maps (floorNormals.js pictureNormalPageFromBlobs), the
 // same answer:
-//   { id, job: 'pictureNormals', name, color: Blob, normalMap: Blob|null, heightMap: Blob|null, gray, wrap }
+//   { id, job: 'pictureNormals', name, color: Blob, normalMap: Blob|null, heightMap: Blob|null, maxHeight, wrap }
 
 import { TileMap, tiledFromBytes } from '../core/tileMap.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';

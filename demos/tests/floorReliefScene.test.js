@@ -15,7 +15,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const { FloorReliefScene } = await import('../floorReliefScene/floorReliefScene.js');
 const { Watchman, roundAimAt, FLASHLIGHT, ART_FLOOR_SCALE_Y } = await import('../floorReliefScene/watchman.js');
 const {
-  ZONES, ZONE_W, WORLD_W, WORLD_H, GARDEN_TILE, TERRACE_TILE, TERRACE_GRAY, TERRACE_BROWSER_GRAY, SIDEWALK_GRAY, SIDEWALK_TILE,
+  ZONES, ZONE_W, WORLD_W, WORLD_H, GARDEN_TILE, TERRACE_TILE, TERRACE_MAX_HEIGHT, TERRACE_BROWSER_MAX_HEIGHT, SIDEWALK_MAX_HEIGHT, SIDEWALK_TILE,
   TERRACE_WAYS, FLOORS, zoneAt,
 } = await import('../floorReliefScene/floorLayout.js');
 const { tilemapHasMaps, tilemapMapsProblem, floorHeightSpec, tilesetNormalPage, pictureNormalPage } = await import(
@@ -40,7 +40,7 @@ test('the three zones bring their relief their ways, each tilemap with a flat tw
   const { terrace, garden, terraceFlat, gardenFlat } = assets.tilemaps;
   for (const [name, entry] of Object.entries(assets.tilemaps)) assert.equal(tilemapMapsProblem(name, entry), null, name);
   assert.ok(typeof terrace.normalMap === 'string' && floorHeightSpec(terrace) === null);
-  assert.deepEqual(floorHeightSpec(garden), { url: garden.heightMap.png, gray: 4 });
+  assert.deepEqual(floorHeightSpec(garden), { url: garden.heightMap.png, maxHeight: 4 });
   assert.ok(!tilemapHasMaps(terraceFlat) && !tilemapHasMaps(gardenFlat), 'the twins bring no maps');
   assert.deepEqual([terraceFlat.json, terraceFlat.png], [terrace.json, terrace.png]);
   assert.deepEqual([gardenFlat.json, gardenFlat.png], [garden.json, garden.png]);
@@ -58,13 +58,13 @@ test("the terrace's four ways are one tilemap: an artist's normalMap, the engine
     assert.ok(way.title && way.api && way.note && way.label, way.key);
   }
   assert.ok(typeof artist.normalMap === 'string' && floorHeightSpec(artist) === null);
-  assert.deepEqual(floorHeightSpec(engine), { url: engine.heightMap.png, gray: TERRACE_GRAY });
+  assert.deepEqual(floorHeightSpec(engine), { url: engine.heightMap.png, maxHeight: TERRACE_MAX_HEIGHT });
   assert.ok(engine.heightMap.png.endsWith('terrace_height.png') && engine.normalMap === undefined);
   // Out of a page (here, and in the engine's workers) the page's heights are the shipped ones' URL.
-  assert.deepEqual(floorHeightSpec(browser), { url: engine.heightMap.png, gray: TERRACE_BROWSER_GRAY });
+  assert.deepEqual(floorHeightSpec(browser), { url: engine.heightMap.png, maxHeight: TERRACE_BROWSER_MAX_HEIGHT });
   assert.ok(!tilemapHasMaps(flat));
   assert.ok(artist.normalMap.endsWith(TERRACE_WAYS[0].api.match(/'([^']+)'/)[1]), 'the HUD names the map shipped');
-  assert.ok(TERRACE_WAYS[1].api.includes(`gray: ${TERRACE_GRAY}`) && TERRACE_WAYS[2].api.includes(`gray: ${TERRACE_BROWSER_GRAY}`));
+  assert.ok(TERRACE_WAYS[1].api.includes(`maxHeight: ${TERRACE_MAX_HEIGHT}`) && TERRACE_WAYS[2].api.includes(`maxHeight: ${TERRACE_BROWSER_MAX_HEIGHT}`));
 });
 
 test("F's floors: a tiling layer with a heightMap, a static picture with a normalMap, each with a flat twin", () => {
@@ -72,7 +72,7 @@ test("F's floors: a tiling layer with a heightMap, a static picture with a norma
   const { sidewalk, sidewalkFlat, plaza, plazaFlat } = config.layers;
   assert.equal(sidewalk.kind, LAYER_KIND.TILING);
   assert.equal(plaza.kind, LAYER_KIND.STATIC);
-  assert.deepEqual(sidewalk.heightMap, { png: '/demos/floorReliefScene/assets/sidewalk_height.png', gray: SIDEWALK_GRAY });
+  assert.deepEqual(sidewalk.heightMap, { png: '/demos/floorReliefScene/assets/sidewalk_height.png', maxHeight: SIDEWALK_MAX_HEIGHT });
   assert.equal(plaza.normalMap, '/demos/floorReliefScene/assets/plaza_n.png');
   for (const [name, layer] of Object.entries({ sidewalk, sidewalkFlat, plaza, plazaFlat })) {
     assert.equal(layerFloorMapsProblem(name, layer, assets.textures), null, name);
@@ -141,7 +141,7 @@ function tilemapPage(entry, tile) {
     color: color.data,
     normalMap: entry.normalMap ? png(entry.normalMap).data : null,
     heightMap: spec ? png(spec.url).data : null,
-    gray: spec ? spec.gray : 0,
+    maxHeight: spec ? spec.maxHeight : 0,
     width: color.width,
     height: color.height,
     tileWidth: tile,
@@ -158,7 +158,7 @@ function layerPage(layer) {
     color: color.data,
     normalMap: layer.normalMap ? png(layer.normalMap).data : null,
     heightMap: spec ? png(spec.url).data : null,
-    gray: spec ? spec.gray : 0,
+    maxHeight: spec ? spec.maxHeight : 0,
     width: color.width,
     height: color.height,
     wrap: layer.kind === LAYER_KIND.TILING,

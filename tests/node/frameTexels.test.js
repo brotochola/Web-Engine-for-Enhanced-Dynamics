@@ -108,8 +108,8 @@ test('an unshaded sheet glows by its mark, with or without a twin page', () => {
     const img = (data) => ({ width: W, height: H, data });
     const hm = img(heights(W, H));
     const frames = [
-      { name: 'a', sourceImg: img(binary), sourceRect: { x: 0, y: 0, w: W, h: H }, rect: { x: 0, y: 0, width: W, height: H }, maps: { heightImg: hm, normalImg: null, gray: 0 } },
-      { name: 'b', sourceImg: img(soft), sourceRect: { x: 0, y: 0, w: W, h: H }, rect: { x: 8, y: 0, width: W, height: H }, maps: { heightImg: hm, normalImg: null, gray: 0 } },
+      { name: 'a', sourceImg: img(binary), sourceRect: { x: 0, y: 0, w: W, h: H }, rect: { x: 0, y: 0, width: W, height: H }, maps: { heightImg: hm, normalImg: null, maxHeight: 0 } },
+      { name: 'b', sourceImg: img(soft), sourceRect: { x: 0, y: 0, w: W, h: H }, rect: { x: 8, y: 0, width: W, height: H }, maps: { heightImg: hm, normalImg: null, maxHeight: 0 } },
       { name: 'c', sourceImg: img(binary), sourceRect: { x: 0, y: 0, w: W, h: H }, rect: { x: 0, y: 6, width: W, height: H }, maps: null, unshaded: true, glow: true },
     ];
     const twin = SpriteSheetRegistry._paintMapsPage(frames, 64, 64);

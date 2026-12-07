@@ -44,15 +44,21 @@ test('floorReliefStrength: whole up to FULL world px a light texel, gone from GO
 test('tilemap maps: which entries bring them, their height spec, and what is wrong at load', () => {
   assert.equal(tilemapHasMaps({ json: 'a', png: 'b' }), false);
   assert.equal(tilemapHasMaps({ json: 'a', png: 'b', normalMap: 'n.png' }), true);
-  assert.equal(tilemapHasMaps({ json: 'a', png: 'b', heightMap: { png: 'h.png', gray: 4 } }), true);
-  assert.deepEqual(floorHeightSpec({ heightMap: 'h.png' }), { url: 'h.png', gray: 0 });
-  assert.deepEqual(floorHeightSpec({ heightMap: { png: 'h.png', gray: 4 } }), { url: 'h.png', gray: 4 });
-  assert.equal(floorHeightSpec({ heightMap: { gray: 4 } }), null);
+  assert.equal(tilemapHasMaps({ json: 'a', png: 'b', heightMap: { png: 'h.png', maxHeight: 4 } }), true);
+  assert.deepEqual(floorHeightSpec({ heightMap: 'h.png' }), { url: 'h.png', maxHeight: 0 });
+  assert.deepEqual(floorHeightSpec({ heightMap: { png: 'h.png', maxHeight: 4 } }), { url: 'h.png', maxHeight: 4 });
+  assert.equal(floorHeightSpec({ heightMap: { maxHeight: 4 } }), null);
   assert.equal(tilemapMapsProblem('town', { json: 'a', png: 'b' }), null);
-  assert.equal(tilemapMapsProblem('town', { json: 'a', png: 'b', normalMap: 'n.png', heightMap: { png: 'h.png', gray: 2 } }), null);
+  assert.equal(tilemapMapsProblem('town', { json: 'a', png: 'b', normalMap: 'n.png', heightMap: { png: 'h.png', maxHeight: 2 } }), null);
   assert.match(tilemapMapsProblem('town', { normalMap: 3 }), /assets\.tilemaps\.town\.normalMap/);
   assert.match(tilemapMapsProblem('town', { heightMap: 5 }), /assets\.tilemaps\.town\.heightMap/);
-  assert.match(tilemapMapsProblem('town', { heightMap: { png: 'h.png', gray: -1 } }), /heightMap\.gray/);
+  assert.match(tilemapMapsProblem('town', { heightMap: { png: 'h.png', maxHeight: -1 } }),
+    /^assets\.tilemaps\.town\.heightMap \{ png, maxHeight \}: maxHeight is how many px white stands for/);
+  // An object needs maxHeight: without it, or with the key an older version read (gray), it fails at load and says so.
+  assert.match(tilemapMapsProblem('town', { heightMap: { png: 'h.png' } }),
+    /heightMap \{ png, maxHeight \}: maxHeight is how many px white stands for/);
+  assert.match(tilemapMapsProblem('town', { heightMap: { png: 'h.png', gray: 4 } }),
+    /maxHeight is how many px white stands for, a number above 0 \(got \{"png":"h\.png","gray":4\}\)/);
 });
 
 test('normal bytes: 0 is 128, and 127 and 128 both read flat', () => {
@@ -83,7 +89,7 @@ test('tilesetNormalPage: a heightMap\'s slopes inside each tile, never leaning o
   // Two 4 × 4 tiles: the left one rises to the right (1 px a pixel, greyscale white = 255 px), the right one flat and high.
   const color = picture(8, 4, () => [0, 0, 0, 255]);
   const heightMap = picture(8, 4, (x) => (x < 4 ? [x, 0, 0, 255] : [100, 0, 0, 255]));
-  const page = tilesetNormalPage({ color, heightMap, gray: 255, width: 8, height: 4, tileWidth: 4, tileHeight: 4 });
+  const page = tilesetNormalPage({ color, heightMap, maxHeight: 255, width: 8, height: 4, tileWidth: 4, tileHeight: 4 });
   const at = (x, y) => [...page.slice((y * 8 + x) * 4, (y * 8 + x) * 4 + 4)];
   const [r, g, b, a] = at(1, 1);
   assert.ok(r < 128, `rising to the right leans left (r ${r})`);

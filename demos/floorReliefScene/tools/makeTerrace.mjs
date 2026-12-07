@@ -6,7 +6,7 @@
 //   terrace_n.png   its normal map, the twin a tilemap's assets entry names as normalMap (RGB, x right, y up the
 //                   picture, z out of the floor, each as n * 0.5 + 0.5: a sheet's normal map's convention);
 //   terrace_height.png  the same relief as a height map, the twin an entry names as heightMap: greyscale, white
-//                   TERRACE_GRAY px above the joints (the scene's "engine" way: the engine derives the normals from it);
+//                   TERRACE_MAX_HEIGHT px above the joints (the scene's "engine" way: the engine derives the normals from it);
 //   terrace.json    the map: the terrace's zone (floorLayout.js) paved with those tiles, the rest empty.
 //
 // Each paver is 24 x 12 px (the garden's tile is 24), its top a plateau 2 px above the joints with a rounded bevel, a
@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng } from '../../lightBenchScene/tools/png.mjs';
-import { TERRACE_GRAY, TERRACE_TILE, WORLD_H, WORLD_W, ZONE_W, ZONES } from '../floorLayout.js';
+import { TERRACE_MAX_HEIGHT, TERRACE_TILE, WORLD_H, WORLD_W, ZONE_W, ZONES } from '../floorLayout.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = path.resolve(here, '../assets');
@@ -191,7 +191,7 @@ for (let py = 0; py < PERIOD; py++) {
     normal[o + 1] = Math.round((ny / l) * 127.5 + 127.5);
     normal[o + 2] = Math.round((nz / l) * 127.5 + 127.5);
     normal[o + 3] = 255;
-    const grey = Math.max(0, Math.min(255, Math.round((hs / k / TERRACE_GRAY) * 255)));
+    const grey = Math.max(0, Math.min(255, Math.round((hs / k / TERRACE_MAX_HEIGHT) * 255)));
     height[o] = grey;
     height[o + 1] = grey;
     height[o + 2] = grey;

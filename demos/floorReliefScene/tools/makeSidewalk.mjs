@@ -3,7 +3,7 @@
 //   node demos/floorReliefScene/tools/makeSidewalk.mjs
 // It writes, in demos/floorReliefScene/assets/:
 //   sidewalk.png          the picture the layer repeats: 2 x 2 tiles of 48 px, a 96 px square with no seam;
-//   sidewalk_height.png   its height map, the twin the layer names as heightMap: greyscale, white SIDEWALK_GRAY px above the
+//   sidewalk_height.png   its height map, the twin the layer names as heightMap: greyscale, white SIDEWALK_MAX_HEIGHT px above the
 //                       floor. The engine takes the normals from its slopes, wrapping round the square's edges as the
 //                       picture repeats, so a joint that crosses the edge is lit as one joint.
 //
@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng } from '../../lightBenchScene/tools/png.mjs';
-import { SIDEWALK_GRAY, SIDEWALK_TILE } from '../floorLayout.js';
+import { SIDEWALK_MAX_HEIGHT, SIDEWALK_TILE } from '../floorLayout.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = path.resolve(here, '../assets');
@@ -173,7 +173,7 @@ for (let py = 0; py < PERIOD; py++) {
     colour[o + 1] = Math.round(g / k);
     colour[o + 2] = Math.round(b / k);
     colour[o + 3] = 255;
-    const grey = Math.max(0, Math.min(255, Math.round((hs / k / SIDEWALK_GRAY) * 255)));
+    const grey = Math.max(0, Math.min(255, Math.round((hs / k / SIDEWALK_MAX_HEIGHT) * 255)));
     height[o] = grey;
     height[o + 1] = grey;
     height[o + 2] = grey;
@@ -183,4 +183,4 @@ for (let py = 0; py < PERIOD; py++) {
 
 fs.writeFileSync(path.join(OUT_DIR, 'sidewalk.png'), encodePng(PERIOD, PERIOD, colour));
 fs.writeFileSync(path.join(OUT_DIR, 'sidewalk_height.png'), encodePng(PERIOD, PERIOD, height));
-console.log(`wrote sidewalk.png and sidewalk_height.png (${PERIOD} x ${PERIOD}, white = ${SIDEWALK_GRAY} px) in ${path.relative(process.cwd(), OUT_DIR)}`);
+console.log(`wrote sidewalk.png and sidewalk_height.png (${PERIOD} x ${PERIOD}, white = ${SIDEWALK_MAX_HEIGHT} px) in ${path.relative(process.cwd(), OUT_DIR)}`);

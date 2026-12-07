@@ -36,7 +36,7 @@ test('pictureNormalPage: a normalMap as it is where the picture is opaque; flat 
   assert.deepEqual([...page], [200, 60, 230, 255, 128, 128, 255, 0]);
   // With both maps, the normalMap's normals, as a tileset's.
   const heightMap = picture(2, 1, (x) => [x * 100, 0, 0, 255]);
-  assert.deepEqual([...pictureNormalPage({ color, normalMap, heightMap, gray: 255, width: 2, height: 1 })], [...page]);
+  assert.deepEqual([...pictureNormalPage({ color, normalMap, heightMap, maxHeight: 255, width: 2, height: 1 })], [...page]);
 });
 
 // A triangle wave along x, period 8 (0 1 2 3 4 3 2 1), white = 255 px: a picture that repeats without a seam.
@@ -46,8 +46,8 @@ const waveHeights = (w, h) => picture(w, h, (x) => [WAVE[x % 8], 0, 0, 255]);
 test('pictureNormalPage: a repeating picture\'s heights wrap at its edges, a picture drawn once\'s do not', () => {
   const color = picture(8, 4, () => [0, 0, 0, 255]);
   const heightMap = waveHeights(8, 4);
-  const wrapped = pictureNormalPage({ color, heightMap, gray: 255, width: 8, height: 4, wrap: true });
-  const once = pictureNormalPage({ color, heightMap, gray: 255, width: 8, height: 4, wrap: false });
+  const wrapped = pictureNormalPage({ color, heightMap, maxHeight: 255, width: 8, height: 4, wrap: true });
+  const once = pictureNormalPage({ color, heightMap, maxHeight: 255, width: 8, height: 4, wrap: false });
   // Column 0 is the wave's valley: flat across it when the picture repeats (its left neighbour is column 7, 1 px up).
   assert.equal(decodeNormalByte(texel(wrapped, 8, 0, 1)[0]), 0, 'the valley at the seam is flat');
   assert.ok(texel(once, 8, 0, 1)[0] < 128, 'drawn once, its edge reads itself: it rises to the right');
@@ -63,11 +63,11 @@ test('pictureNormalPage: wrapped, the picture\'s normals are those of its middle
   // Heights along both axes, periodic in the picture: the wave in x plus a step pattern in y.
   const heightAt = (x, y) => WAVE[x % 8] * 3 + [0, 2, 5, 2, 0][y % 5];
   const one = picture(w, h, (x, y) => [heightAt(x, y), 0, 0, 255]);
-  const page = pictureNormalPage({ color: picture(w, h, () => [0, 0, 0, 255]), heightMap: one, gray: 255, width: w, height: h, wrap: true });
+  const page = pictureNormalPage({ color: picture(w, h, () => [0, 0, 0, 255]), heightMap: one, maxHeight: 255, width: w, height: h, wrap: true });
   const W = w * 3;
   const H = h * 3;
   const tiled = picture(W, H, (x, y) => [heightAt(x, y), 0, 0, 255]);
-  const big = pictureNormalPage({ color: picture(W, H, () => [0, 0, 0, 255]), heightMap: tiled, gray: 255, width: W, height: H });
+  const big = pictureNormalPage({ color: picture(W, H, () => [0, 0, 0, 255]), heightMap: tiled, maxHeight: 255, width: W, height: H });
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) assert.deepEqual(texel(page, w, x, y), texel(big, W, x + w, y + h), `texel ${x}, ${y}`);
   }
@@ -78,8 +78,8 @@ test('pictureNormalPage: drawn once, its Sobel is a tileset\'s whose one tile is
   const h = 4;
   const color = picture(w, h, (x, y) => [0, 0, 0, x === 4 && y === 2 ? 0 : 255]);
   const heightMap = picture(w, h, (x, y) => [(x * 37 + y * 91) % 200, 0, 0, 255]);
-  const page = pictureNormalPage({ color, heightMap, gray: 16, width: w, height: h });
-  const tiles = tilesetNormalPage({ color, heightMap, gray: 16, width: w, height: h, tileWidth: w, tileHeight: h });
+  const page = pictureNormalPage({ color, heightMap, maxHeight: 16, width: w, height: h });
+  const tiles = tilesetNormalPage({ color, heightMap, maxHeight: 16, width: w, height: h, tileWidth: w, tileHeight: h });
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       if (x === 4 && y === 2) assert.deepEqual(texel(page, w, x, y), [128, 128, 255, 0], 'transparent: flat, alpha 0');
@@ -94,7 +94,7 @@ test('the checks: a tiling or static layer brings the maps beside an assets.text
   assert.equal(layerBringsFloorMaps(tiling), false);
   assert.equal(layerFloorMapsProblem('ground', tiling, textures), null, 'no maps: nothing to check');
   assert.equal(layerFloorMapsProblem('ground', { ...tiling, normalMap: '/img/stones_n.png' }, textures), null);
-  assert.equal(layerFloorMapsProblem('ground', { ...tiling, heightMap: { png: '/img/h.png', gray: 3 } }, textures), null);
+  assert.equal(layerFloorMapsProblem('ground', { ...tiling, heightMap: { png: '/img/h.png', maxHeight: 3 } }, textures), null);
   assert.equal(layerFloorMapsProblem('plaza', { kind: LAYER_KIND.STATIC, texture: 'stones', heightMap: '/img/h16.png' }, textures), null);
   assert.match(layerFloorMapsProblem('sky', { kind: LAYER_KIND.COVER, texture: 'stones', normalMap: 'n.png' }, textures),
     /layers\.sky brings normalMap or heightMap, which a layer of kind LAYER_KIND\.TILING or LAYER_KIND\.STATIC takes/);
@@ -103,8 +103,11 @@ test('the checks: a tiling or static layer brings the maps beside an assets.text
   assert.match(layerFloorMapsProblem('ground', { ...tiling, texture: 'missing', normalMap: 'n.png' }, textures),
     /layers\.ground .*assets\.textures entry .*"missing"/);
   assert.match(layerFloorMapsProblem('ground', { ...tiling, normalMap: 3 }, textures), /layers\.ground\.normalMap is the URL of a PNG twin of its picture/);
-  assert.match(layerFloorMapsProblem('ground', { ...tiling, heightMap: { gray: 2 } }, textures), /layers\.ground\.heightMap/);
-  assert.match(layerFloorMapsProblem('ground', { ...tiling, heightMap: { png: 'h.png', gray: 0 } }, textures), /heightMap\.gray/);
+  assert.match(layerFloorMapsProblem('ground', { ...tiling, heightMap: { maxHeight: 2 } }, textures), /layers\.ground\.heightMap/);
+  assert.match(layerFloorMapsProblem('ground', { ...tiling, heightMap: { png: 'h.png', maxHeight: 0 } }, textures),
+    /layers\.ground\.heightMap \{ png, maxHeight \}: maxHeight is how many px white stands for/);
+  assert.match(layerFloorMapsProblem('ground', { ...tiling, heightMap: { png: 'h.png', gray: 3 } }, textures),
+    /layers\.ground\.heightMap \{ png, maxHeight \}: maxHeight is how many px white stands for/);
   // A tilemap's messages are as they were.
   assert.match(floorMapsProblem('assets.tilemaps.town', { normalMap: 3 }, 'tileset'), /assets\.tilemaps\.town\.normalMap is the URL of a PNG twin of its tileset/);
 });
@@ -130,7 +133,7 @@ function fakeFetch(files) {
 function fakeWorkers(jobs) {
   return async () => ({
     run: async (job, args) => {
-      jobs.push({ job, name: args.name, wrap: args.wrap, gray: args.gray, normalMap: !!args.normalMap, heightMap: !!args.heightMap });
+      jobs.push({ job, name: args.name, wrap: args.wrap, maxHeight: args.maxHeight, normalMap: !!args.normalMap, heightMap: !!args.heightMap });
       return { width: 2, height: 2, data: new Uint8Array(16) };
     },
     takeMarks: () => [],
@@ -154,7 +157,7 @@ test('loadFloorPictures: no layer with maps starts nothing; each one\'s page mad
     assert.equal(started, 0, 'no worker without maps');
     const layers = {
       ground: { kind: LAYER_KIND.TILING, texture: 's', normalMap: '/s_n.png' },
-      plaza: { kind: LAYER_KIND.STATIC, texture: 'p', heightMap: { png: '/p_h.png', gray: 6 } },
+      plaza: { kind: LAYER_KIND.STATIC, texture: 'p', heightMap: { png: '/p_h.png', maxHeight: 6 } },
       sky: { kind: LAYER_KIND.COVER, texture: 'p' },
     };
     const { loaded } = await loadFloorPictures(layers, { s: '/s.png', p: '/p.png' }, { startWorker });
@@ -165,8 +168,8 @@ test('loadFloorPictures: no layer with maps starts nothing; each one\'s page mad
     assert.equal(loaded.plaza.page.width, 2);
     assert.deepEqual(asked.sort(), ['/p.png', '/p_h.png', '/s.png', '/s_n.png']);
     const byName = Object.fromEntries(jobs.map((j) => [j.name, j]));
-    assert.deepEqual(byName.ground, { job: 'pictureNormals', name: 'ground', wrap: true, gray: 0, normalMap: true, heightMap: false });
-    assert.deepEqual(byName.plaza, { job: 'pictureNormals', name: 'plaza', wrap: false, gray: 6, normalMap: false, heightMap: true });
+    assert.deepEqual(byName.ground, { job: 'pictureNormals', name: 'ground', wrap: true, maxHeight: 0, normalMap: true, heightMap: false });
+    assert.deepEqual(byName.plaza, { job: 'pictureNormals', name: 'plaza', wrap: false, maxHeight: 6, normalMap: false, heightMap: true });
   } finally {
     globalThis.fetch = saved;
   }

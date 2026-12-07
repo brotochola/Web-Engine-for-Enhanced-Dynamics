@@ -7,7 +7,8 @@
 // registerPackedAtlasIds).
 
 import {
-  RELIEF_STRENGTH, artCameraHeightScale, maskTwinTexels, opaqueMask, readArtCamera, readHeights, twinPageInFormat,
+  RELIEF_STRENGTH, artCameraHeightScale, heightMapObjectProblem, maskTwinTexels, opaqueMask, readArtCamera, readHeights,
+  twinPageInFormat,
 } from '../../render/spriteMaps.js';
 import { evenTexels, TWIN_PAD } from '../../render/mapsTable.js';
 import {
@@ -979,7 +980,7 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
       relief: g.maps.reliefImg ? cut(pixelsOf(g.maps.reliefImg), src) : null,
       w: gw,
       h: gh,
-      gray: g.maps.gray,
+      maxHeight: g.maps.maxHeight,
       reliefStrength: g.maps.reliefStrength,
       heightScale: g.maps.heightScale ?? 1,
     });
@@ -993,7 +994,7 @@ export function paintMapsPage(imagesToPack, maxWidth, maxHeight, keep = false, w
       if (!d.renderDirections) continue;
       const sr = d.sourceRect;
       const opaque = opaqueMask(colours.get(d), sr.w, sr.h);
-      const heights = readHeights(cut(pixelsOf(g.maps.heightImg), sr), sr.w, sr.h, g.maps.gray);
+      const heights = readHeights(cut(pixelsOf(g.maps.heightImg), sr), sr.w, sr.h, g.maps.maxHeight);
       const k = g.maps.heightScale ?? 1;
       if (k !== 1) for (let p = 0; p < heights.length; p++) heights[p] *= k;
       const isOpaque = (i, j) => opaque[j * sr.w + i] !== 0;
@@ -1293,8 +1294,13 @@ export async function loadSpritesheet(name, config) {
     throw new Error(`Invalid spritesheet config for "${name}": missing json or png`);
   }
 
-  // DX-GUARDS C6: a 404 used to reach .json() and read "Unexpected token '<'".
   const heightSpec = config.heightMap;
+  // A heightMap written as { png, maxHeight } fails the sheet before anything loads (a plain URL is WeedJS's 16 bits).
+  if (heightSpec && typeof heightSpec === 'object') {
+    const problem = heightMapObjectProblem(heightSpec);
+    if (problem !== null) throw new Error(`WeedJS: assets.spritesheets.${name}.${problem}`);
+  }
+  // DX-GUARDS C6: a 404 used to reach .json() and read "Unexpected token '<'".
   const heightUrl = typeof heightSpec === 'string' ? heightSpec : heightSpec?.png;
   // DX-RELIEF: a greyscale relief map, `{ png, strength }` (or its url): its normals, its surface's height.
   const reliefSpec = config.reliefMap;
@@ -1310,11 +1316,11 @@ export async function loadSpritesheet(name, config) {
   // DX-UNSHADED: a sheet no light touches (its assets config or its json's meta): a mark a frame in the maps table, no
   // twin page.
   const unshaded = config.unshaded === true || jsonData?.meta?.unshaded === true;
-  const gray = Number(heightSpec?.gray) > 0 ? Number(heightSpec.gray) : 0;
+  const maxHeight = Number(heightSpec?.maxHeight) > 0 ? Number(heightSpec.maxHeight) : 0;
   const reliefStrength = Number(reliefSpec?.strength) > 0 ? Number(reliefSpec.strength) : RELIEF_STRENGTH;
   // E-496: which map files these are: sheets with the same key share the twin page's rectangles (_paintMapsPage).
-  const key = JSON.stringify([heightUrl || '', config.normalMap || '', gray, reliefUrl || '', reliefUrl ? reliefStrength : 0]);
-  const maps = heightImg || normalImg || reliefImg ? { heightImg, normalImg, reliefImg, gray, reliefStrength, key, heightScale: 1 } : null;
+  const key = JSON.stringify([heightUrl || '', config.normalMap || '', maxHeight, reliefUrl || '', reliefUrl ? reliefStrength : 0]);
+  const maps = heightImg || normalImg || reliefImg ? { heightImg, normalImg, reliefImg, maxHeight, reliefStrength, key, heightScale: 1 } : null;
   // DX-MAPCAMERA: the camera its art was drawn for: its assets entry's, else its json's (createBigAtlas scales to it).
   const artCamera = readArtCamera(config.artCamera) ?? readArtCamera(jsonData?.meta?.artCamera);
   return { img, jsonData, maps, unshaded, artCamera };

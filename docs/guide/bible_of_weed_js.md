@@ -2209,7 +2209,7 @@ static assets = {
   spritesheets: {
     props: {
       json: 'props.json', png: 'props.png',
-      heightMap: 'props_h.png',         // R·256 + G in 1/64 px above the floor; or { png: 'props_h.png', gray: 120 }
+      heightMap: 'props_h.png',         // R·256 + G in 1/64 px above the floor; or { png: 'props_h.png', maxHeight: 120 }
       normalMap: 'props_n.png',         // optional: RGB in the camera's space, x right, y up (green up), z out of the screen
     },
     crates: {
@@ -2224,7 +2224,7 @@ static assets = {
 };
 ```
 
-- `heightMap` is WeedJS's 16 bits, R·256 + G in 1/64 px (what `npm run maps` writes), or an 8-bit greyscale picture with `{ png, gray }`, `gray` the px that white stands for (a 16-bit greyscale PNG loses its low byte in the browser).
+- `heightMap` is WeedJS's 16 bits, R·256 + G in 1/64 px (what `npm run maps` writes), or an 8-bit greyscale picture with `{ png, maxHeight }`, `maxHeight` the px that white stands for (black is the floor) (a 16-bit greyscale PNG loses its low byte in the browser).
 - `normalMap` is standard RGB in OpenGL's convention, green up; a DirectX map (green down) is not supported, so flip its green channel first. The normals mirror and turn with the sprite (`flipX`, `flipY`, its rotation).
 - `reliefMap` is a greyscale picture of how far the shape bulges, not how high it is above the floor: what many 2D tools give as a bump or depth map. White bulges `strength` px (default 8). It gives the normals only; a `normalMap`'s win over it.
 - Without `normalMap` or `reliefMap` the normals come from the heights (a Sobel gradient): good for relief, rougher on outlines.
@@ -2254,17 +2254,17 @@ static assets = {
     town: {
       json: '/maps/town.json',
       png: '/maps/town_tiles.png',
-      heightMap: { png: '/maps/town_tiles_height.png', gray: 4 }, // greyscale: white is 4 px above the floor
+      heightMap: { png: '/maps/town_tiles_height.png', maxHeight: 4 }, // greyscale: white is 4 px above the floor
       // or normalMap: '/maps/town_tiles_n.png',                  // RGB normals, x right, y up (green up), z out
     },
   },
 };
 ```
 
-- `heightMap` is WeedJS's 16 bits (R·256 + G in 1/64 px, as a sheet's) or `{ png, gray }`, a greyscale picture whose white is `gray` px. Its normals are a Sobel of the heights inside each tile: a tile's relief never leans on the tile drawn next to it in the tileset. `normalMap` is standard RGB, green up, as a sheet's. With both, the `normalMap` gives the normals.
+- `heightMap` is WeedJS's 16 bits (R·256 + G in 1/64 px, as a sheet's) or `{ png, maxHeight }`, a greyscale picture whose white is `maxHeight` px. Its normals are a Sobel of the heights inside each tile: a tile's relief never leans on the tile drawn next to it in the tileset. `normalMap` is standard RGB, green up, as a sheet's. With both, the `normalMap` gives the normals.
 - A tile turns its normals with it (Tiled's H, V and D flips). Where layers stack, the topmost opaque tile's relief shows; a see-through overlay (dust, cracks drawn half transparent) leaves the relief under it.
 - A map of another size than its tileset is an error at load; a map that does not load drops the tilemap with a console error, as a broken tileset does.
-- Any URL loads, a `blob:` one too: a page can make a height map (from the tileset's own pixels, say) and name it as `heightMap: { png: URL.createObjectURL(blob), gray }`. The scene copies its `static assets` when it is made, so the URL has to be there first (a top-level `await` in the scene's module; the engine's workers import that module too, where there is no `document`).
+- Any URL loads, a `blob:` one too: a page can make a height map (from the tileset's own pixels, say) and name it as `heightMap: { png: URL.createObjectURL(blob), maxHeight: 4 }`. The scene copies its `static assets` when it is made, so the URL has to be there first (a top-level `await` in the scene's module; the engine's workers import that module too, where there is no `document`).
 
 A tiling or a static layer brings them beside its `texture` (an `assets.textures` entry), with the same keys and forms, as twins of its picture:
 
@@ -2276,7 +2276,7 @@ static config = {
     pavement: {
       kind: LAYER_KIND.TILING,
       texture: 'slabs',
-      heightMap: { png: '/img/slabs_height.png', gray: 3 }, // or normalMap: '/img/slabs_n.png'
+      heightMap: { png: '/img/slabs_height.png', maxHeight: 3 }, // or normalMap: '/img/slabs_n.png'
       zIndex: 0.3,
     },
     // One big picture as the floor, drawn at its own size from the world's corner.

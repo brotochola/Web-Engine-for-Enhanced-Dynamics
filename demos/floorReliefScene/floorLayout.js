@@ -25,13 +25,13 @@ export const WORLD_W = ZONE_W * 3;
 export const TERRACE_TILE = 32;
 export const GARDEN_TILE = 24;
 /** The px the terrace's height map's white stands for (its pavers stand 2 px above the joints, leaning up to 0.7 px). */
-export const TERRACE_GRAY = 3;
+export const TERRACE_MAX_HEIGHT = 3;
 /** The px of the terrace's heights the page makes from its tileset: dark joints low, light faces high. */
-export const TERRACE_BROWSER_GRAY = 2.5;
+export const TERRACE_BROWSER_MAX_HEIGHT = 2.5;
 
 /** The sidewalk's tile (a nine-pane slab) in px, its picture 2 x 2 of them; its height map's white in px. */
 export const SIDEWALK_TILE = 48;
-export const SIDEWALK_GRAY = 3;
+export const SIDEWALK_MAX_HEIGHT = 3;
 
 /**
  * The zones, left to right: what the HUD says while the beam is on one. `api` is the line of the config that gives the
@@ -49,7 +49,7 @@ export const ZONES = [
   {
     key: 'garden',
     title: 'Garden: a tilemap with a heightMap',
-    api: "assets.tilemaps.garden = { json, png, heightMap: { png: 'garden_height.png', gray: 4 } }",
+    api: "assets.tilemaps.garden = { json, png, heightMap: { png: 'garden_height.png', maxHeight: 4 } }",
     note: 'Greyscale heights, white = 4 px; the engine derives the normals inside each tile.',
   },
 ];
@@ -72,15 +72,15 @@ export const TERRACE_WAYS = [
     label: 'made by the engine',
     layer: 'terraceHeights',
     title: 'Terrace: a heightMap, the normals made by the engine',
-    api: `assets.tilemaps.terrace = { json, png, heightMap: { png: 'terrace_height.png', gray: ${TERRACE_GRAY} } }`,
-    note: `Greyscale heights from the same tool, white = ${TERRACE_GRAY} px; the engine derives the normals inside each tile as it loads.`,
+    api: `assets.tilemaps.terrace = { json, png, heightMap: { png: 'terrace_height.png', maxHeight: ${TERRACE_MAX_HEIGHT} } }`,
+    note: `Greyscale heights from the same tool, white = ${TERRACE_MAX_HEIGHT} px; the engine derives the normals inside each tile as it loads.`,
   },
   {
     key: 'browser',
     label: 'made in the browser',
     layer: 'terraceBrowser',
     title: "Terrace: heights the page makes from the tileset's pixels",
-    api: `assets.tilemaps.terrace = { json, png, heightMap: { png: URL.createObjectURL(blob), gray: ${TERRACE_BROWSER_GRAY} } }`,
+    api: `assets.tilemaps.terrace = { json, png, heightMap: { png: URL.createObjectURL(blob), maxHeight: ${TERRACE_BROWSER_MAX_HEIGHT} } }`,
     note: 'No map shipped: before the scene loads, browserHeights.js turns terrace.png into heights (dark low) and a PNG blob.',
   },
   {
@@ -105,7 +105,7 @@ export const FLOORS = [
     relief: 'sidewalk',
     flat: 'sidewalkFlat',
     title: 'Sidewalk: a TILING layer with a heightMap',
-    api: `layers.sidewalk = { kind: LAYER_KIND.TILING, texture: 'sidewalk', heightMap: { png: 'sidewalk_height.png', gray: ${SIDEWALK_GRAY} } }`,
+    api: `layers.sidewalk = { kind: LAYER_KIND.TILING, texture: 'sidewalk', heightMap: { png: 'sidewalk_height.png', maxHeight: ${SIDEWALK_MAX_HEIGHT} } }`,
     note: 'Nine-pane slabs, one 96 px picture repeated; the engine derives the normals wrapping round its edges: no seams.',
   },
   {

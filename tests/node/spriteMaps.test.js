@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  HEIGHT_UNITS, RELIEF_STRENGTH, decodeOctahedral, encodeOctahedral, fixOutline, frameTwinTexels, normalsFromHeight, readHeights,
+  HEIGHT_UNITS, RELIEF_STRENGTH, decodeOctahedral, encodeOctahedral, fixOutline, frameTwinTexels, heightMapObjectProblem, normalsFromHeight,
+  readHeights,
 } from '../../src/render/spriteMaps.js';
 import { SpriteSheetRegistry } from '../../src/core/spriteSheetRegistry.js';
 import { MAPS_HEIGHTS, MAPS_RELIEF, MAPS_TWIN, MAPS_UNSHADED, TWIN_PAD, mapsTableLayout, packMapsTable } from '../../src/render/mapsTable.js';
@@ -149,7 +150,7 @@ test('the twin page holds each frame\'s maps in a window of its own, padded and 
       const z = (x < 4 ? 2 : 5) * HEIGHT_UNITS;
       return [z >> 8, z & 255, 0, 255];
     });
-    const maps = { heightImg: heights, normalImg: null, gray: 0 };
+    const maps = { heightImg: heights, normalImg: null, maxHeight: 0 };
     const frames = [
       { sourceImg: sheet, sourceRect: { x: 0, y: 0, w: 4, h: 2 }, frameRect: { x: 0, y: 0, w: 4, h: 2 }, rect: { x: 10, y: 3, width: 4, height: 2 }, maps },
       { sourceImg: sheet, sourceRect: { x: 6, y: 0, w: 2, h: 2 }, frameRect: { x: 4, y: 0, w: 4, h: 2 }, sourceX: 2, rect: { x: 1, y: 8, width: 2, height: 2 }, maps },
@@ -189,7 +190,7 @@ test('sheets with the same map files share one rectangle of the twin page, each 
     const heights = image(6, 2, () => [0, 3 * HEIGHT_UNITS, 0, 255]);
     const p = image(6, 2, (x) => [255, 0, 0, x <= 3 ? 255 : 0]);
     const q = image(6, 2, (x) => [0, 0, 255, x >= 2 ? 255 : 0]);
-    const shared = (key) => ({ heightImg: heights, normalImg: null, gray: 0, key });
+    const shared = (key) => ({ heightImg: heights, normalImg: null, maxHeight: 0, key });
     const fr = { x: 0, y: 0, w: 6, h: 2 };
     const fp = { sourceImg: p, sourceRect: { x: 0, y: 0, w: 4, h: 2 }, frameRect: fr, sourceX: 0, rect: { x: 0, y: 0, width: 4, height: 2 }, maps: shared('body') };
     const fq = { sourceImg: q, sourceRect: { x: 2, y: 0, w: 4, h: 2 }, frameRect: fr, sourceX: 2, rect: { x: 8, y: 0, width: 4, height: 2 }, maps: shared('body') };
@@ -246,7 +247,7 @@ test('a relief map gives normals from its bulge and is marked relief, not height
     // A 4 x 1 frame bulging to the right: grey 0, 85, 170, 255 (white 12 px).
     const relief = image(4, 1, (x) => [x * 85, x * 85, x * 85, 255]);
     const color = image(4, 1, () => [255, 255, 255, 255]);
-    const maps = { heightImg: null, normalImg: null, reliefImg: relief, gray: 0, reliefStrength: 12, key: 'r' };
+    const maps = { heightImg: null, normalImg: null, reliefImg: relief, maxHeight: 0, reliefStrength: 12, key: 'r' };
     const frame = { sourceImg: color, sourceRect: { x: 0, y: 0, w: 4, h: 1 }, frameRect: { x: 0, y: 0, w: 4, h: 1 }, rect: { x: 0, y: 0, width: 4, height: 1 }, maps };
     const twin = SpriteSheetRegistry._paintMapsPage([frame], 64, 64, true);
     const at = (x) => ((frame.mapsAt.y * twin.width) + frame.mapsAt.x + x) * 4;
@@ -359,4 +360,26 @@ test('the twin page in normalOnly reads back heightAndNormal\'s normals and pres
   assert.equal(SpriteSheetRegistry._twinFormatFor([n, h]), 'heightAndNormal', 'both kinds: heightAndNormal');
   assert.equal(SpriteSheetRegistry._twinFormatFor([{ maps: { normalImg: {}, reliefImg: {} } }]), 'heightAndNormal', 'a normal and a relief map: heightAndNormal');
   assert.equal(SpriteSheetRegistry._twinFormatFor([{ name: 'no maps' }]), 'heightAndNormal');
+});
+
+test('a heightMap object is { png, maxHeight }: any other fails a sheet at load, naming maxHeight, before anything loads', async () => {
+  assert.equal(heightMapObjectProblem({ png: 'h.png', maxHeight: 4 }), null);
+  assert.equal(heightMapObjectProblem({ png: 'h.png', maxHeight: '2.5' }), null, 'a number written as text is read');
+  const says = /heightMap \{ png, maxHeight \}: maxHeight is how many px white stands for, a number above 0/;
+  assert.match(heightMapObjectProblem({ png: 'h.png' }), says);
+  assert.match(heightMapObjectProblem({ png: 'h.png', maxHeight: 0 }), says);
+  assert.match(heightMapObjectProblem({ png: 'h.png', maxHeight: Infinity }), says);
+  assert.match(heightMapObjectProblem({ maxHeight: 4 }), /heightMap \{ png, maxHeight \}: png is the URL/);
+  // The old key is not read: the sheet throws, with the object it got in the message, and fetches nothing.
+  const saved = globalThis.fetch;
+  globalThis.fetch = async () => assert.fail('a sheet with a wrong heightMap fetches nothing');
+  try {
+    await assert.rejects(SpriteSheetRegistry._loadSpritesheet('hero', { json: 'hero.json', png: 'hero.png', heightMap: { png: 'hero_h.png', gray: 3 } }), {
+      message: 'WeedJS: assets.spritesheets.hero.heightMap { png, maxHeight }: maxHeight is how many px white stands for, a number above 0 ' +
+        '(got {"png":"hero_h.png","gray":3})',
+    });
+    await assert.rejects(SpriteSheetRegistry._loadSpritesheet('hero', { json: 'hero.json', png: 'hero.png', heightMap: { png: 'hero_h.png' } }), /maxHeight is how many px white stands for/);
+  } finally {
+    globalThis.fetch = saved;
+  }
 });
