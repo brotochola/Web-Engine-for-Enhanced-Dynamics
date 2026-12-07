@@ -6,6 +6,28 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 7 December 2026 (night, last) — A Bundle That Carries the Engine Once
+
+**Most of the engine was in the bundle twice (DX-BUNDLE).** The single-file bundle came out of two webpack passes, one
+for the page's code and one for the workers', and it carried both. They share most of the engine: 202 of the page's 237
+modules were in the workers' code too, 1.3 MB of source before minifying. The page's copy went in as plain JavaScript,
+right beside the workers' gzipped one.
+
+**Now one pass builds both, and each module is in it once.** The page is one more entry of the workers' build. What two
+or more scene workers use goes in `worker_common`, as before, and the page takes its modules from there instead of
+having its own. The bundle gzips `worker_common` and the page's own chunk into a stream of their own and inflates it
+while the bundle is evaluated, with a 200-line gunzip written into the bundle: the browser's DecompressionStream is
+asynchronous, and the page's exports have to exist the moment the import returns. The workers, the WASM, the shaders and
+the CSS stay in the stream the bundle already had. ESM and UMD are still two files.
+
+**Bytes (bytes/1024):** the production ESM bundle went from 2 398 to 1 559 KB (−35 %); gzipped 1 372 → 1 170 KB
+(−15 %), brotli 1 312 → 1 163 KB (−11 %). The UMD and the debug bundle fell the same way.
+
+**What it costs:** inflating the page takes 10 to 18 ms. A first visit draws its first frame 7 to 20 ms later counted
+from the page's prepare (from navigation it is mixed, −19 to +8 ms); a repeat visit is as soon or sooner (Predator
+−24 ms). The workers measured flat in Predator. One detail changed: production's `worker_common` keeps `console.warn`
+and `console.error`, since the page runs it now and Layer's warnings are part of its API.
+
 ## Monday 7 December 2026 (night, later) — A Clone Half the Size, and a Height Map Key That Says What It Means
 
 **The history let go of what we never wrote (N-165).** Stopping the bundle commits kept the repository from growing;
