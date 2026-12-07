@@ -6,6 +6,19 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 7 December 2026 (small hours) — The Light at Thirty Frames
+
+**A game can now compute its light every N frames while everything else draws every frame: `lighting.updateInterval`
+(DX-LIGHTTICK).** The old knob, `shadowUpdateInterval`, covered only the sprites' cast shadows; the new one covers the
+shadow maps, the G-buffer and the light pass, and the old key is gone. At N = 2 the work is split in two halves on two
+frames instead of skipped on one: the maps on one frame, the light on the next, so neither frame carries all of it. The
+frames between show the last light moved with the camera, a texel-exact copy, so a pan does not drag the light behind
+it. A turn, a jump or a resize computes everything at once. By night, on the integrated Radeon, the light's GPU passes
+went from 7.8 to 4.8 ms a frame in Predator and from 3.4 to 2.2 in the barrio, and Predator's renderer step lost a third
+(the barrio's 8 to 11 %); on the GTX 1650 the renderer step lost 5 to 22 %. At the default, 1, the pictures are main's byte for byte and the cost is
+nil. Lights that move (headlights) can trail by a frame at N = 2: the price of the knob, and why it stays a developer's
+choice.
+
 ## Sunday 6 December 2026 (late) — Sixteen Bits for the Lamps
 
 **The lamps' shadow map now keeps its depth in 16 bits, and it costs the Radeon iGPU 8 to 13 % less (E-585).** The map
