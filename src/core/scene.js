@@ -7,6 +7,7 @@ import { cameraFloorScaleY, resolveCamera } from '../util/cameraView.js';
 import { GameObject, emptyInstanceTable } from './gameObject.js';
 import { SceneCore, SCENE_SEND_MSG } from './sceneCore.js';
 import { liveSceneConfig } from './sceneConfig.js';
+import { resolveAtlasMipmapFilter } from './rendererControl.js';
 import { popEntity } from '../util/atomicFreeList.js';
 import { Messages } from './messages.js';
 import { resolveForceProcessOnLogicWorker } from '../util/logicOwner.js';
@@ -1008,6 +1009,11 @@ class Scene extends SceneCore {
     this.config.decoration.maxAttachedDecorationsPerEntity = ma < 1 ? 1 : ma > 255 ? 255 : ma;
 
     this.config.renderer.backend = assertSceneRendererConfig(this.config);
+    // E-595: the atlas's mip filter, 'linear' or 'nearest' (null: as atlasScaleMode); anything else throws here, at load.
+    this.config.renderer.atlasMipmapFilter = resolveAtlasMipmapFilter(
+      this.config.renderer.atlasMipmapFilter,
+      this.config.renderer.atlasScaleMode
+    );
     // DX-ONEPATH: the values that went are errors, not defaults.
     const interpolation = this.config.preRender.interpolation;
     if (interpolation != null && typeof interpolation !== 'boolean') {

@@ -649,6 +649,16 @@ export const RENDERER_DEFAULTS = Object.freeze({
   /** Sampler for the big atlas and loose textures. 'nearest' keeps binary PNG alpha. */
   atlasScaleMode: 'linear',
   /**
+   * E-595: with mip levels, how a sprite drawn smaller than its picture reads them. 'linear': the two levels nearest its
+   * size on the screen, blended (trilinear), so it changes smoothly while the camera zooms. 'nearest': the one level
+   * nearest its size: fewer texels a pixel, and a step in sharpness where a sprite's size crosses from one level to the
+   * next. null (default): as atlasScaleMode ('linear' with a linear atlas, 'nearest' with a nearest one), resolved at
+   * load. The whole atlas (every reader binds its sampler) and the textures made with its sampling (the loose ones, the
+   * scenery's copies of its frames); without mip levels it changes nothing. Anything else throws at load. Live:
+   * Scene.config.renderer.atlasMipmapFilter (rendererControl.js).
+   */
+  atlasMipmapFilter: null,
+  /**
    * N-302: with atlasScaleMode 'nearest', where the pixel snap puts an axis-aligned sprite on the screen's pixel grid.
    * true (default): its corners, so sprites laid edge to edge (a floor of tiles) share their edges' pixels; at a
    * fractional zoom a sprite is then a pixel wider or narrower from place to place, and one that moves can change by a

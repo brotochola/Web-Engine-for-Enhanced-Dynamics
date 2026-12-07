@@ -52,6 +52,7 @@ import {
 } from './configDefaults.js';
 import { Sun } from '../core/sun.js';
 import { LightingControl } from '../core/lightingControl.js';
+import { RendererControl } from '../core/rendererControl.js';
 import { Layer } from '../core/layer.js';
 import { TileMap } from '../core/tileMap.js';
 import { computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../render/renderQueueLayout.js';
@@ -1007,6 +1008,10 @@ function initializeLightingAndRenderBuffers(scene) {
   } else {
     LightingControl.unbind();
   }
+  // E-595: the renderer's live controls (rendererControl.js), every scene's: renderer.atlasMipmapFilter to start with.
+  buffers.rendererControl = new SharedArrayBuffer(RendererControl.BYTE_LENGTH);
+  RendererControl.bind(buffers.rendererControl);
+  RendererControl.atlasMipmapFilter = config.renderer.atlasMipmapFilter;
 
   const maxShadowSprites = config.lighting.maxShadowSprites;
   if (config.lighting.shadows && maxShadowSprites > 0) {

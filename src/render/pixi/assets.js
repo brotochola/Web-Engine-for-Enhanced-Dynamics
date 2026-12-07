@@ -109,8 +109,13 @@ export class PixiAssets {
         resource: imageBitmap,
         autoGenerateMipmaps: this.worker.autoGenerateMipmaps,
         scaleMode: this.worker.atlasScaleMode,
+        mipmapFilter: this.worker.atlasMipmapFilter,
       });
-      if (source.style) source.style.scaleMode = this.worker.atlasScaleMode;
+      // Pixi's scaleMode sets the mip filter too: the atlas's own put back after it (E-595).
+      if (source.style) {
+        source.style.scaleMode = this.worker.atlasScaleMode;
+        source.style.mipmapFilter = this.worker.atlasMipmapFilter;
+      }
       this.textures[name] = new PIXI.Texture({ source });
 
       // console.log(`✅ Loaded texture: ${name}`);
@@ -423,7 +428,42 @@ export class PixiAssets {
    * @param {ImageBitmap[]} bitmaps a page each
    */
   _atlasSourceOf(bitmaps) {
-    return atlasPagesSource(bitmaps, { scaleMode: this.worker.atlasScaleMode, mipmaps: this.worker.autoGenerateMipmaps });
+    return atlasPagesSource(bitmaps, {
+      scaleMode: this.worker.atlasScaleMode,
+      mipmaps: this.worker.autoGenerateMipmaps,
+      mipmapFilter: this.worker.atlasMipmapFilter,
+    });
+  }
+
+  /**
+   * E-595: renderer.atlasMipmapFilter changed while the game runs (Scene.config). The atlas's style takes it, and so does
+   * every texture made with the atlas's sampling (the loose ones, the scenery's copies of its frames); one made later
+   * takes it too (the worker's field). Every atlas reader binds the atlas's style, so WebGL's texture gets its min filter
+   * again and WebGPU a sampler of that filter, from the next draw. The twin page keeps its own (data, read nearest).
+   * @param {'linear' | 'nearest'} filter
+   */
+  setAtlasMipmapFilter(filter) {
+    this.worker.atlasMipmapFilter = filter;
+    const sources = new Set();
+    for (const name in this.spritesheets) {
+      const source = this.spritesheets[name]?.source;
+      if (source) sources.add(source);
+    }
+    for (const name in this.earlyAtlas) {
+      const source = this.earlyAtlas[name].source;
+      if (source) sources.add(source);
+    }
+    for (const name in this.textures) {
+      const source = this.textures[name]?.source;
+      if (source) sources.add(source);
+    }
+    for (const copy of this.standaloneTextures.values()) sources.add(copy.source);
+    for (const source of sources) {
+      const style = source.style;
+      if (!style || style.mipmapFilter === filter) continue;
+      style.mipmapFilter = filter;
+      style.update();
+    }
   }
 
   /**
@@ -531,6 +571,7 @@ export class PixiAssets {
       resource: canvas.transferToImageBitmap(),
       autoGenerateMipmaps: this.worker.autoGenerateMipmaps,
       scaleMode: this.worker.atlasScaleMode,
+      mipmapFilter: this.worker.atlasMipmapFilter,
     });
     const copy = new PIXI.Texture({
       source,

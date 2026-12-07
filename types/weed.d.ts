@@ -479,6 +479,17 @@ export interface SceneRendererConfig extends Record<string, unknown> {
    */
   mipmaps?: boolean | null;
   /**
+   * E-595: with mip levels, how a sprite drawn smaller than its picture reads them. 'linear': the two levels nearest its
+   * size on the screen, blended (trilinear), smooth while the camera zooms. 'nearest': the one level nearest its size:
+   * fewer texels a pixel, and a step in sharpness where a sprite's size crosses from one level to the next. Unset or null
+   * (the default): as atlasScaleMode, trilinear on the default linear atlas; the running config holds the value it
+   * resolved to. The whole atlas (every sprite, particle and fill reads it) and the scenery's copies of its frames;
+   * without mip levels it changes nothing. Anything else throws when the scene loads. Live:
+   * `Scene.config.renderer.atlasMipmapFilter = 'nearest'` (or 'linear') while the scene runs restyles the atlas from the
+   * renderer's next frame.
+   */
+  atlasMipmapFilter?: 'linear' | 'nearest' | null;
+  /**
    * DX-DEPTH: each entity pixel's place on the floor corrects the painter: a pixel with a height map at its own height,
    * a face (a decoration with a normal) at its plane's depth, every other pixel at its sprite's foot, the painter breaking
    * ties. Unset (the default), on with an oblique camera (floorScaleY under 1) when a sheet has maps (heightMap, normalMap
@@ -2476,8 +2487,9 @@ export declare class Scene {
    * A scene class's own `static config` is its declaration. `Scene.config` itself, the base class's, is the running
    * scene's config, resolved over the engine's defaults, the same on every thread (the page, an entity on a logic worker,
    * a custom worker; null when none runs there); on the page a scene's `this.config` is the same once it runs. Live keys
-   * (`lighting.updateInterval`, `lighting.sun`'s but startHour and colors, `lighting.sun.dayCycle`'s) read their value now
-   * and take a write from the next frame on every worker: `Scene.config.lighting.updateInterval = 2`. Any other key
+   * (`lighting.updateInterval`, `lighting.sun`'s but startHour and colors, `lighting.sun.dayCycle`'s,
+   * `renderer.atlasMipmapFilter`) read their value now and take a write from the next frame on every worker:
+   * `Scene.config.lighting.updateInterval = 2`. Any other key
    * applies when the scene loads: a write to it while the scene runs throws a TypeError naming it.
    */
   static config: SceneConfig;

@@ -4,8 +4,9 @@
  * It is the scene's resolved config (its static config over the engine's defaults), seen through a view:
  *
  * - A live key reads its value now and takes a write from the next frame on every worker: lighting.updateInterval and
- *   the day cycle's keys (LightingControl's words), and the sun's keys Sun changes at run time (Sun's words: a write is
- *   `Sun.skyLight = v`, a read is `Sun.skyLight`, so the two ways see each other).
+ *   the day cycle's keys (LightingControl's words), the sun's keys Sun changes at run time (Sun's words: a write is
+ *   `Sun.skyLight = v`, a read is `Sun.skyLight`, so the two ways see each other), and renderer.atlasMipmapFilter
+ *   (E-595, RendererControl's word: the renderer restyles the atlas at its next frame).
  * - Every other key applies when the scene loads: a write after the start throws, naming the key (a write that changed
  *   nothing on the workers was a silent no-op before). So do a new key and a delete.
  *
@@ -15,6 +16,7 @@
  */
 
 import { LightingControl } from './lightingControl.js';
+import { RendererControl, atlasMipmapFilterOf } from './rendererControl.js';
 import { Sun } from './sun.js';
 import { LIGHT_UPDATE_INTERVAL_MAX } from '../util/configDefaults.js';
 
@@ -99,6 +101,19 @@ const LIVE_KEYS = new Map([
   ['lighting.sun.night.color', sunKey('nightColor')],
   ['lighting.sun.night.from', sunKey('nightFrom')],
   ['lighting.sun.night.to', sunKey('nightTo')],
+  [
+    'renderer.atlasMipmapFilter',
+    {
+      read(raw, key) {
+        return RendererControl.isBound ? RendererControl.atlasMipmapFilter : raw[key];
+      },
+      write(raw, key, value) {
+        const filter = atlasMipmapFilterOf(value);
+        RendererControl.atlasMipmapFilter = filter;
+        raw[key] = filter;
+      },
+    },
+  ],
 ]);
 
 /** The paths of the live keys, for the guide, the types and the tests. */
@@ -130,8 +145,8 @@ function loadOnlyError(path) {
   }
   return new TypeError(
     `WeedJS: config.${path} applies when the scene loads: set it in the scene's static config` +
-      `${LOAD_ONLY_HINTS.get(path) || ''}. While it runs, the scene's config takes lighting.updateInterval and the ` +
-      `sun's keys (lighting.sun; see the guide's "The scene's config while it runs").`
+      `${LOAD_ONLY_HINTS.get(path) || ''}. While it runs, the scene's config takes lighting.updateInterval, the ` +
+      `sun's keys (lighting.sun) and renderer.atlasMipmapFilter (see the guide's "The scene's config while it runs").`
   );
 }
 

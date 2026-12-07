@@ -69,6 +69,7 @@ A few keys are live. Reading one gives its value now, and writing one reaches ev
 - `lighting.updateInterval`: an integer from 1 to 60; anything else throws a RangeError.
 - `lighting.sun`: every key except `startHour` and `colors`. Each one writes the word the `Sun` accessor of the same name writes (the night's keys are `Sun.nightIntensity`, `nightColor`, `nightFrom` and `nightTo`), with Sun's ranges, so the two ways read the same value.
 - `lighting.sun.dayCycle.enabled` and `dayDurationMinutes` (minutes above 0; anything else throws a RangeError).
+- `renderer.atlasMipmapFilter`: `'linear'` or `'nearest'` (anything else throws a RangeError); the renderer reads the atlas that way from its next frame ("Sprites seen small" below).
 
 ```javascript
 // A quality menu, on the page or in an entity: the light every second frame from the next one.
@@ -152,6 +153,27 @@ static assets = {
 `bigAtlas.json` `meta.proxySheets` (and `meta.individualTextures`) are written by `createBigAtlas` / the bake tool. Boot also overlaps atlas load with audio, tilemaps, flowfields, and shaders; unbaked scenes pack on the main thread at boot.
 
 An atlas larger than `assets.maxAtlasWidth` × `maxAtlasHeight` (within the GPU's largest texture) goes on several pages, the layers of one texture array: still one bind and one draw. Each frame stays on one page (its json frame's `page`, left out on the first) and `meta.pages` lists their sizes. A bake writes the first page to `bigAtlas.png` and the others beside it (`bigAtlas-1.png`, `bigAtlas-2.png`, ..., named in `meta.pages`); `assets.bigAtlas.png` names the first. A bake from before pages lists none and is refused at load: bake it again.
+
+### Sprites seen small: the atlas's mip filter (`renderer.atlasMipmapFilter`)
+
+With mip levels (`renderer.mipmaps`, on by default with a linear atlas) a sprite drawn smaller than its picture reads a smaller copy of the atlas. `renderer.atlasMipmapFilter` says how, for the whole atlas: every sprite, particle and fill, and the static, cover and tiling layers made from its frames.
+
+```javascript
+static config = {
+  renderer: { atlasMipmapFilter: 'nearest' }, // one copy a sprite: cheaper on the GPU, a step in sharpness while zooming
+};
+
+// Or while the game runs, from any thread (a graphics menu): the renderer's next frame reads it.
+Scene.config.renderer.atlasMipmapFilter = lowQuality ? 'nearest' : 'linear';
+```
+
+- `'linear'` blends the two copies nearest the sprite's size on the screen (trilinear): it changes smoothly while the camera zooms.
+- `'nearest'` reads only the copy nearest its size: fewer texels a pixel. The price is a step in sharpness: while the zoom moves, a sprite turns a little sharper or softer at once where its size crosses from one copy to the next, instead of gradually. At a fixed zoom it looks much like trilinear, a little crisper at some zooms and softer at others. It is the whole atlas, so the lamps' halos and the lit trees and houses change too, not only the small sprites: in Predator by night a third of the pixels change at zoom 0.3.
+- Unset (`null`, the default): as `renderer.atlasScaleMode`, so trilinear on the default linear atlas. `Scene.config.renderer.atlasMipmapFilter` reads the value it resolved to.
+- What it saves, Predator by night (crowd 2.5, the light in 3D, zoom 0.216 at 1920 × 1080), GPU time a frame trilinear → nearest: on a Radeon iGPU 14.2 → 13.6 ms with WebGL (-5 %) and 13.4 → 12.2 ms with WebGPU (-7 %), the entities' draws -8 % and -12 %; on a GTX 1650 the entities' draws 1 to 2 % less and the frame within its noise.
+- Anything else throws when the scene loads; a write while it runs takes `'linear'` or `'nearest'` (a RangeError otherwise).
+- Without mip levels (`renderer.mipmaps: false`, or a nearest atlas without them) there is one level and it changes nothing.
+- WebGL and WebGPU.
 
 ### Static flowfields
 
