@@ -103,3 +103,17 @@ test('extractEmbeddedSources returns raw and gzip-embedded worker sources', asyn
   assert.equal(sources[0].text, worker);
   assert.equal(sources[1].text, common);
 });
+
+test('extractEmbeddedSources cuts a packed stream (N-172) into its payloads by its index', async () => {
+  const worker = 'class GameObject{}' + ' '.repeat(30000);
+  const common = `var common=${JSON.stringify(randomBytes(20000).toString('hex'))};`;
+  const shader = '#version 300 es\nprecision highp float;';
+  const index = [['w:logicWorker', worker.length], ['common', common.length], ['s:/src/shaders/a.frag', shader.length]];
+  const packed = zlib.gzipSync(Buffer.from(worker + common + shader)).toString('base64');
+  const bundle = `const P=${JSON.stringify(packed)},I=${JSON.stringify(index)};export{P,I};`;
+  const sources = await extractEmbeddedSources(bundle);
+  assert.deepEqual(sources.map((s) => s.label), ['logicWorker', 'worker_common', 's:/src/shaders/a.frag']);
+  assert.equal(sources[0].text, worker);
+  assert.equal(sources[1].text, common);
+  assert.equal(sources[2].text, shader);
+});

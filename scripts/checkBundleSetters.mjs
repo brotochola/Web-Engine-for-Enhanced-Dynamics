@@ -79,7 +79,28 @@ function inflateIfGzipB64(s) {
 }
 
 /**
- * The big string literals of a bundle (the worker sources it embeds), inflated where gzipped.
+ * An array literal of [key, length] pairs: the index of the one gzip stream every bundle packs its payloads in since
+ * N-172 (buildBundle.js's EMBED_INDEX; the names are minified, the shape is not).
+ * @returns {[string, number][] | null}
+ */
+function packedIndexOf(node) {
+  if (node.type !== 'ArrayExpression' || node.elements.length < 2) return null;
+  const index = [];
+  for (const e of node.elements) {
+    if (!e || e.type !== 'ArrayExpression' || e.elements.length !== 2) return null;
+    const [key, length] = e.elements;
+    if (!key || key.type !== 'StringLiteral' || !length || length.type !== 'NumericLiteral') return null;
+    index.push([key.value, length.value]);
+  }
+  return index;
+}
+
+/** A packed payload's label: a worker by its name, the shared chunk as before, the rest by their key. */
+const packedLabel = (key) => (key === 'common' ? 'worker_common' : key.startsWith('w:') ? key.slice(2) : key);
+
+/**
+ * The big string literals of a bundle (the worker sources it embeds), inflated where gzipped. A packed stream (N-172)
+ * is cut into its payloads by its index.
  * @returns {Promise<{ label: string, text: string }[]>}
  */
 export async function extractEmbeddedSources(bundleText) {
@@ -89,8 +110,11 @@ export async function extractEmbeddedSources(bundleText) {
   } catch {
     ast = await babelParse(bundleText, 'script');
   }
-  const out = [];
+  const big = [];
+  const indexes = [];
   walk(ast, (node, parent) => {
+    const index = packedIndexOf(node);
+    if (index) indexes.push(index);
     if (node.type !== 'StringLiteral' || node.value.length < BIG_STRING) return;
     let label = `string at ${node.start}`;
     if (parent && parent.type === 'ObjectProperty' && parent.value === node) {
@@ -99,8 +123,21 @@ export async function extractEmbeddedSources(bundleText) {
     const text = inflateIfGzipB64(node.value);
     // The shared chunk (workerCommonSource) is a variable's value: its webpack chunk push names it.
     if (label.startsWith('string at') && text.includes('webpackChunk') && text.includes('.push([[')) label = 'worker_common';
-    out.push({ label, text });
+    big.push({ label, text });
   });
+  const out = [];
+  for (const source of big) {
+    const index = indexes.find((ix) => ix.reduce((sum, [, length]) => sum + length, 0) === source.text.length);
+    if (!index) {
+      out.push(source);
+      continue;
+    }
+    let at = 0;
+    for (const [key, length] of index) {
+      out.push({ label: packedLabel(key), text: source.text.slice(at, at + length) });
+      at += length;
+    }
+  }
   return out;
 }
 
