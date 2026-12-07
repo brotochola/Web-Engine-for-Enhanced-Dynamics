@@ -7,9 +7,10 @@
 //     published;
 //  3. the 3 bundles (make_bundle), then every check: check:dist, the embed and browser smokes, the
 //     node tests against the bundles, and the node suite;
-//  4. one commit, "release vX.Y.Z", with exactly those files, and the tag vX.Y.Z;
+//  4. one commit, "release vX.Y.Z", with exactly those files, and the tag vX.Y.Z (dist/ is built, never committed:
+//     N-164; npm publish packs it as built);
 //  5. npm publish, then git push of main and the tag.
-// Before step 4 nothing is committed: `git checkout -- package.json package-lock.json src/version.js dist
+// Before step 4 nothing is committed: `git checkout -- package.json package-lock.json src/version.js
 // packages/create-weed-game/template/package.json` undoes a failed run.
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -107,7 +108,7 @@ function main() {
   step('node suite', 'npm', ['run', 'test:node']);
 
   // 4. commit and tag
-  step('stage the release', 'git', ['add', 'package.json', 'package-lock.json', 'src/version.js', 'dist', TEMPLATE_PACKAGE]);
+  step('stage the release', 'git', ['add', 'package.json', 'package-lock.json', 'src/version.js', TEMPLATE_PACKAGE]);
   // The pre-commit hook bumps the patch on every commit; the release commit carries the release version as is.
   process.env.WEED_RELEASE = '1';
   step('commit', 'git', ['commit', '-m', `release v${version}`]);

@@ -45,3 +45,5 @@ ci-out/
 tests/fixtures/lpc/crowd/
 # lpcCrowdScene ?baked=1's atlas for rati alone (bakeCrowdAtlases.mjs writes it; a generated copy, not committed)
 tests/fixtures/lpc/baked/
+# N-164: the bundles are built, never committed: npm run make_bundle here; Vercel's build and the release build them
+/dist/

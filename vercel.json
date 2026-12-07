@@ -1,4 +1,7 @@
 {
+  "installCommand": "npm ci --ignore-scripts",
+  "buildCommand": "npm run make_bundle",
+  "outputDirectory": ".",
   "trailingSlash": true,
   "headers": [
     {
