@@ -3,7 +3,25 @@
 What a game built on the last release may see differently. Whoever writes the release's notes reads this file, then
 empties it.
 
-Since v0.16.0:
+In v0.17.0 (since v0.16.0):
+
+**In short.** New: one way to message anything (`send`, `sendFast`, `onMessage`); a game's own workers
+(`WEED.CustomWorker`); `Scene.config`, the running scene's config with live keys; `transform.parent` trees of any depth
+and kinematic bodies; floors in relief (height and normal maps on tilemaps and floor layers); neighbour aggregates from the
+spatial grid; a game in one HTML file and `config.container`; `renderer.atlasMipmapFilter`; more than 255 sprite sheets
+and atlases of up to 1 048 575 frames on several pages. Faster: sprite and Adobe Animate animations on a clock (DX-GPUANIM), the
+light every N frames (`lighting.updateInterval`), WebGPU's opaque pass and fewer uploads, Box2D's tree rebuild and step,
+far less garbage in the renderer and spatial. Pixi 8.23; three bundles instead of eight; WebGL the default backend; the
+bundles are built, no longer in git.
+
+**What a game must change** (each in its item below): animation frames follow a clock (`setAnimation` to another
+animation starts at frame 0; writing `animationSpeed` or `playbackRate` columns no longer changes speed;
+`AdobeAnimComponent.time` and `SpriteRenderer.animationFrame` are gone); `particle.deriveSpeed` moved with
+`RigidBody.speed`; the bundle file names (three bundles); the rendering keys DX-ONEPATH removed, renamed or turned into load
+errors, and `Sun.shadowAngleOffset` in degrees; saves are format 10 (earlier saves do not load); `Tween.to`'s
+`onComplete` is gone (`onTweenEnd`); `sendTo`, `emit`, `static messages` and message names are gone (`send`,
+`sendFast`); `lighting.shadowUpdateInterval` is `lighting.updateInterval`; `transform.parent` set at run time keeps the
+child where it is; `heightMap: { png, gray }` is `{ png, maxHeight }`.
 
 - **Sprite animations follow a clock** (DX-GPUANIM phase 1). A sprite's frame comes from the sim time since its
   animation started (`SpriteRenderer.animationStart`) at its rate (`animationRate`, frames a ms).
@@ -309,38 +327,6 @@ Since v0.16.0:
   follows the element's size (a sidebar or a grid that resizes it), not the window's. A selector that matches nothing
   throws. With a container, `injectStyles` defaults to false: the host page's body keeps its own margin, scroll and
   background.
-
-In v0.16.0:
-
-- **A lamp's halo no longer flickers off its own post** (N-462): with pixel depth on, a halo drawn just after its lamp
-  could land behind it at some frames and leave the post dark; unshaded pixels (halos, fires) now always go in front of
-  what stands at their own place.
-- **The atlas has mip levels by default** (E-204): `renderer.autoGenerateMipmaps` is null, which is on with a linear atlas
-  and off with a nearest one (pixel art stays as it was). Zoomed out, sprites read a small copy of the atlas: Predator's
-  people at a crowd of 35 000 drew in 1.73 ms instead of 3.07 on an integrated Radeon. They are read one level sharper than
-  the GPU's own choice (`renderer.mipmapBias`, default -1; 0 is softer, -2 sharper). The atlas takes a third more video
-  memory. `autoGenerateMipmaps: false` gives the old look.
-- **A tilemap is drawn once while the camera holds** (E-400): its pages are painted into a picture the canvas's size and
-  shown from it. Predator's floor: 1.15 to 0.33 ms of GPU a frame on an integrated Radeon. A moving camera draws as before;
-  `cache: false` in the tilemap layer's options keeps the old way.
-- **`renderer.interpolation` is gone** (E-556). It blended the entity sprites between the last two queues pre-render
-  published, and only meant something with `preRender.fixedFps` under the display's rate; at the display's rate it drew the
-  frame before. A scene that still sets it gets a line at load saying that it does nothing. `preRender.interpolation` (the
-  physics poses) is as it was.
-- **A sprite's change is never lost** (N-459). A color, scale, alpha or anchor set just as pre-render walked the
-  sprite, in a frame where nothing else changed, could stay undrawn until the sprite changed again (scenes whose sprites Pixi
-  packs, `preRender.packGpuSprites: 'pixi'`).
-- **A GPU lost while a scene loads is handled** (N-458): the canvas stayed black without a word, or the load waited for ever.
-  The scene restarts when the browser gives the context back; after 10 s without it, the fatal error says so.
-- **Scenes without Y-sort draw with less CPU** (E-448): the renderer built the opaque pass's rows every frame even where
-  the pass did not draw. Boids' renderer takes 0.5 ms a frame instead of 1.2 (40 000 boids), 0.8 instead of 2.0 (65 000).
-- **Big meshes on WebGL no longer hold Chrome back** (E-466): their buffers were copied whole at every draw. A town of 38 000
-  volume houses draws at 60 fps instead of 40 on a GTX 1650 and on an integrated Radeon; Chrome's GPU process does a fifth of
-  the work.
-- **Sprites out of the view are cheaper** (N-140): the cull's test is SIMD and has no branches. A scene of 60 000 sprites
-  with 5 000 in view: pre-render 1.36 to 1.19 ms a frame.
-- **Torn reads on ARM are gone** (N-452): a worker could read half of a camera's or a clock's write on ARM processors
-  (phones, ARM laptops). x86 never did.
 - **No light line round sprites at night** (N-480, N-482), with pixel depth (an oblique camera with maps, faces or walls):
   a sprite's pixels of alpha 0.5 and up are drawn solid, its own colour (the tint's alpha still applies; the softer rim is
   blended as before), where a texel covers up to 4 screen px: edges look a touch crisper, and by day no longer wash with
@@ -349,96 +335,6 @@ In v0.16.0:
   the shadow drawn behind them. A decoration whose sort line is above it (a floor sheet hung from the north edge) is lit
   as the floor under each pixel, as before. In a SCREEN pass, `uGbufFace` with no face (0 0) may now hold a height: the
   pixel's height over that line. GPU: about 0.05 ms a frame more on a GTX 1650 in Predator light3d.
-
-Before it:
-
-- **Mouse's alias names are gone** (N-303 CR-34): `Mouse.isDown`, `isLeftButtonDown`, `isMiddleButtonDown`,
-  `isRightButtonDown`, `clicked`, `isLeftButtonPressed`/`Released`, `isMiddleButtonPressed`/`Released`,
-  `isRightButtonPressed`/`Released` and `isInWorld`. Use `isButton0Down` (primary), `isButton1Down` (middle),
-  `isButton2Down` (right), their `Pressed`/`Released` forms, and `isPresent`.
-- **Other deprecated names are gone** (N-303 CR-34): `NavGrid.loadStaticFlowfieldsFromJSON` (use
-  `loadStaticFlowfields`), `LiquidFun.getParticleViews` and `getParticleGroups` (use `getViews` and `getGroups`), and
-  `DECORATION_NO_PARENT`, a fixed `0xffff` that was wrong with 32-bit entity ids (use `decorationNoParent()`),
-  `BODY_TYPE` (use `Box2dBodyType`), and the config key `physics.maxFixtures` (use `physics.maxFixturePoolSize`; the
-  old key is now reported as retired).
-- **Pixel snap rounds an axis-aligned sprite's corners** (N-302, `renderer.atlasScaleMode: 'nearest'`). It rounded each
-  sprite's origin alone and kept its fractional size, so at some fractional zooms (16 px pieces at 1.2 or 1.45) tiles laid
-  edge to edge showed a column of background every few pieces. Now neighbours share their edges' pixels, and a sprite is a
-  pixel wider or narrower from place to place (one that moves can change by a pixel as it goes); its texels shift by a
-  pixel inside it. `renderer.pixelSnapCorners: false` keeps the old snap. Turned and sheared sprites are unchanged.
-- **A layer drawn in one pass takes its `blendMode`** (N-79). A sprite layer without a look, a MESH layer without a
-  look and a world-rect layer used to draw with `shader.containerBlend`, normal when the config had no shader, so
-  `blendMode` did nothing on them. They now draw with `blendMode`, unless the config sets `shader.containerBlend`. A MESH
-  layer's look now composes with `blendMode` too. A layer that asked for `BLEND_MODES.ADD` and was tuned while it drew
-  normal now draws additive: look at its alpha and tint. A game that used `shader: { containerBlend }` with no fragment
-  as the workaround keeps drawing the same.
-- **Despawn removes the entity's joints** (N-130), after `onDespawned`. They used to stay in the joint pool, and the
-  entity spawned next into that index was born jointed to the old partner. A game that calls
-  `Joint.removeAllForEntity(this.index)` in `onDespawned` keeps working; the call is no longer needed.
-- **New warnings** (DX-GUARDS, `docs/guide/COMMON_MISTAKES.md`): a game that was quiet may now see `WeedJS:` lines,
-  each once, naming a mistake it already had. At load, in both builds: config keys the engine does not read, a
-  `tickInterval` without `staggeredUpdates`, an empty `tick()`, a skipped entity class, `lighting` with the default
-  ambient and no sun, no world size under a bigger canvas. While the game runs, in the debug build only, with
-  `debug: { checks: false }` to turn them off: a field that hides an accessor, a field first written after
-  `onSpawned`, a plain field the spawn sets on an unpinned class with two or more logic workers (N-471), body flags or a hand-set mass that do not reach the body, particles born on the floor, emit keys that
-  are ignored, unknown key names, neighbour lists cut at `spatial.maxNeighbors`. In both builds, once each, what the
-  engine drops (DX-CONFIGCHECK): a full physics command ring (`physics.commandRingCapacity`), a logic worker a whole
-  contact ring behind (`physics.contactRingCapacity`), more than Box2D's 10 000 contacts of a kind in one step, and a
-  frame that fills `bullet.maxImpactsPerFrame`.
-- **Errors that say what happened** (DX-GUARDS): an asset that does not load names its URL and the HTTP status; a
-  scene file a worker cannot import, or one that imports a second copy of the engine, says so.
-- **The debug bundle's workers print their warnings and errors.** Their build dropped every console call, so a
-  worker's `console.warn` and `console.error` never reached the console with `@weed.js/engine/debug`; now only
-  `console.log` and `console.debug` are dropped there. The production bundle is as before.
-- **Body flags and hand-set masses reach the body** (N-131, N-135, N-132). Changing `collider.isTrigger` or
-  `collider.enableHitEvents` on a live entity makes its body again with the new flag (it used to do nothing); a mass set
-  with `rigidBody.mass` in `onSpawned` holds (the spawn used to replace it with the collider's area). Predator's money
-  becomes a trigger a second after it drops, the landing page's crates float, weldBreakScene's dropper is heavy.
-- **The key map reads pageup, pagedown, home and end.**
-- **Sprites near the screen's edges are drawn while any part of them shows** (N-140). The cull padded the view with half
-  a sprite's larger side around its position, but a sprite is drawn from its anchor, by default its foot (0.5, 1), so
-  houses, trees and anything tall went missing at the bottom edge with their tops still on screen (at the sides too for
-  an anchor off centre). The pad is now the sprite's reach from its anchor to its farthest corner. A few more sprites
-  near the edges are queued each frame; `setAnchor` on a static (`isStatic`) sprite now re-bins it.
-- **LiquidFun particles keep their own tint, texture and scale after others die** (N-142). When particles died (a
-  lifespan, `destroyParticle`, leaving the world) or groups were joined, split or extracted, the survivors moved to
-  other indices and were drawn with the statics of the particle that had been there: two emits of different colours
-  traded colours. Each particle's statics now follow it. Needs the Box2D build of this release.
-- **Full-screen passes: `LAYER_KIND.SCREEN`** (DX-POST, new). A layer of this kind is a look over the whole finished
-  frame: its fragment's `uTexture` is everything drawn under it, `uScene` the frame before the first pass, and several
-  chain in zIndex order over every other layer (colour grading, a vignette, a blur). A scene without one draws as before.
-  A SCREEN layer without a fragment, or a layer at or over a SCREEN layer's zIndex, is an error at load. Guide:
-  "Full-screen passes" in `bible_of_weed_js.md`; Sun Street grades its frame by the hour.
-- **A camera that follows an entity without a body follows it** (N-143). `Camera.followEntity` on a bodiless entity
-  (a networked puppet, a sprite moved by hand) centred the view on the world origin, and froze while every body
-  slept. It now follows the entity's Transform.
-- **An asset whose download fails on the network is tried once more** (N-144), past the HTTP cache: two tabs loading
-  one large tilemap at once could fail one with `net::ERR_CACHE_WRITE_FAILURE`. HTTP errors and bad JSON still fail
-  at once, with the same messages.
-- **A scene with no entity types loads** (N-145). A menu scene, or one with LiquidFun or decorations alone, failed
-  at load with "Cannot read properties of null (reading 'buffer')". It now keeps one entity slot nothing uses.
-- **Large decorations near the screen's edges are drawn while any part of them shows** (N-141). Decorations were
-  culled at their position, so a tree or a wall piece drawn from its foot went missing at the bottom edge. The particle
-  worker now pads the decorations' test with the largest reach any decoration of the pool has: a scene with a few huge
-  decorations keeps a few more small ones near the edges in its queue.
-- **An input reaches the screen about a frame and a half sooner** (E-198). Physics now waits for the logic workers'
-  frame, pre-render for physics's pose and Pixi for pre-render's queue, each of the same vsync, instead of each reading
-  what the one before it published a vsync earlier: in Boids and Predator about 51 → 24 ms from an input to the frame
-  drawn with it. Each wait has a budget and turns itself off for two seconds when the chain does not fit the frame.
-  `physics.waitForLogic`, `preRender.waitForPose` and `renderer.waitForQueue` (all true) turn them off.
-- **And about a frame sooner again** (E-219): Chrome dispatches pointer events just before the main thread's animation
-  frame, and the workers woke a fraction of a millisecond earlier, so logic read each input a frame late. Each logic
-  worker now waits (under a millisecond) for the main thread's frame of the same vsync: Boids 23 → 7 ms, Predator
-  25 → 9 ms from an input to the frame drawn with it. `logic.waitForInput` (true) turns it off. Gamepads still reach
-  logic a frame later.
-- **Keyed frames on WebGPU too** (E-187): where Pixi packs the sprites (`preRender.packGpuSprites: 'pixi'`), the default
-  backend now keeps each sprite's statics on the GPU and sends only the changed ones, as WebGL did (a compute pass
-  writes them). A LiquidFun scene of 70 000 particles on WebGPU: the renderer worker 3.7 → 1.7 ms a frame.
-- **Fixed: sprites that never changed could stay invisible** (N-148): with keyed frames (Pixi packing the sprites,
-  `preRender.packGpuSprites: 'pixi'`), a scene whose sprites never changed could draw them all at scale 0, at random on
-  load (more often in a browser that had loaded a page before).
-- **Keyed shadows on WebGPU too** (E-220): the sun's and the lights' shadow passes over keyed sprites, which WebGL had
-  (E-191), now run on WebGPU as well. Predator on WebGPU: pre-render about -12 %, the renderer about -22 %.
 - **Fixed: on WebGL a still lit scene's floor shade could flicker** (N-485): about one frame in a hundred on a GTX 1650,
   the sun's shade on the floor jumped by one shadow-map texel along a few rows and columns, and back the next frame. The
   light pass now reads the sun's shadow map texel by texel, as WebGPU's does, so where a floor point lands on the corner
@@ -690,3 +586,125 @@ Before it:
   `heightMap`, a tilemap's, and a `LAYER_KIND.TILING` or `STATIC` layer's. The object needs a `maxHeight` above 0: one
   without it (the old `gray` key included) throws at load, naming `maxHeight`. A plain URL is unchanged (WeedJS's 16
   bits). `npm run maps` takes `--max-height <px>` instead of `--gray <px>`.
+
+In v0.16.0:
+
+- **A lamp's halo no longer flickers off its own post** (N-462): with pixel depth on, a halo drawn just after its lamp
+  could land behind it at some frames and leave the post dark; unshaded pixels (halos, fires) now always go in front of
+  what stands at their own place.
+- **The atlas has mip levels by default** (E-204): `renderer.autoGenerateMipmaps` is null, which is on with a linear atlas
+  and off with a nearest one (pixel art stays as it was). Zoomed out, sprites read a small copy of the atlas: Predator's
+  people at a crowd of 35 000 drew in 1.73 ms instead of 3.07 on an integrated Radeon. They are read one level sharper than
+  the GPU's own choice (`renderer.mipmapBias`, default -1; 0 is softer, -2 sharper). The atlas takes a third more video
+  memory. `autoGenerateMipmaps: false` gives the old look.
+- **A tilemap is drawn once while the camera holds** (E-400): its pages are painted into a picture the canvas's size and
+  shown from it. Predator's floor: 1.15 to 0.33 ms of GPU a frame on an integrated Radeon. A moving camera draws as before;
+  `cache: false` in the tilemap layer's options keeps the old way.
+- **`renderer.interpolation` is gone** (E-556). It blended the entity sprites between the last two queues pre-render
+  published, and only meant something with `preRender.fixedFps` under the display's rate; at the display's rate it drew the
+  frame before. A scene that still sets it gets a line at load saying that it does nothing. `preRender.interpolation` (the
+  physics poses) is as it was.
+- **A sprite's change is never lost** (N-459). A color, scale, alpha or anchor set just as pre-render walked the
+  sprite, in a frame where nothing else changed, could stay undrawn until the sprite changed again (scenes whose sprites Pixi
+  packs, `preRender.packGpuSprites: 'pixi'`).
+- **A GPU lost while a scene loads is handled** (N-458): the canvas stayed black without a word, or the load waited for ever.
+  The scene restarts when the browser gives the context back; after 10 s without it, the fatal error says so.
+- **Scenes without Y-sort draw with less CPU** (E-448): the renderer built the opaque pass's rows every frame even where
+  the pass did not draw. Boids' renderer takes 0.5 ms a frame instead of 1.2 (40 000 boids), 0.8 instead of 2.0 (65 000).
+- **Big meshes on WebGL no longer hold Chrome back** (E-466): their buffers were copied whole at every draw. A town of 38 000
+  volume houses draws at 60 fps instead of 40 on a GTX 1650 and on an integrated Radeon; Chrome's GPU process does a fifth of
+  the work.
+- **Sprites out of the view are cheaper** (N-140): the cull's test is SIMD and has no branches. A scene of 60 000 sprites
+  with 5 000 in view: pre-render 1.36 to 1.19 ms a frame.
+- **Torn reads on ARM are gone** (N-452): a worker could read half of a camera's or a clock's write on ARM processors
+  (phones, ARM laptops). x86 never did.
+
+Before it:
+
+- **Mouse's alias names are gone** (N-303 CR-34): `Mouse.isDown`, `isLeftButtonDown`, `isMiddleButtonDown`,
+  `isRightButtonDown`, `clicked`, `isLeftButtonPressed`/`Released`, `isMiddleButtonPressed`/`Released`,
+  `isRightButtonPressed`/`Released` and `isInWorld`. Use `isButton0Down` (primary), `isButton1Down` (middle),
+  `isButton2Down` (right), their `Pressed`/`Released` forms, and `isPresent`.
+- **Other deprecated names are gone** (N-303 CR-34): `NavGrid.loadStaticFlowfieldsFromJSON` (use
+  `loadStaticFlowfields`), `LiquidFun.getParticleViews` and `getParticleGroups` (use `getViews` and `getGroups`), and
+  `DECORATION_NO_PARENT`, a fixed `0xffff` that was wrong with 32-bit entity ids (use `decorationNoParent()`),
+  `BODY_TYPE` (use `Box2dBodyType`), and the config key `physics.maxFixtures` (use `physics.maxFixturePoolSize`; the
+  old key is now reported as retired).
+- **Pixel snap rounds an axis-aligned sprite's corners** (N-302, `renderer.atlasScaleMode: 'nearest'`). It rounded each
+  sprite's origin alone and kept its fractional size, so at some fractional zooms (16 px pieces at 1.2 or 1.45) tiles laid
+  edge to edge showed a column of background every few pieces. Now neighbours share their edges' pixels, and a sprite is a
+  pixel wider or narrower from place to place (one that moves can change by a pixel as it goes); its texels shift by a
+  pixel inside it. `renderer.pixelSnapCorners: false` keeps the old snap. Turned and sheared sprites are unchanged.
+- **A layer drawn in one pass takes its `blendMode`** (N-79). A sprite layer without a look, a MESH layer without a
+  look and a world-rect layer used to draw with `shader.containerBlend`, normal when the config had no shader, so
+  `blendMode` did nothing on them. They now draw with `blendMode`, unless the config sets `shader.containerBlend`. A MESH
+  layer's look now composes with `blendMode` too. A layer that asked for `BLEND_MODES.ADD` and was tuned while it drew
+  normal now draws additive: look at its alpha and tint. A game that used `shader: { containerBlend }` with no fragment
+  as the workaround keeps drawing the same.
+- **Despawn removes the entity's joints** (N-130), after `onDespawned`. They used to stay in the joint pool, and the
+  entity spawned next into that index was born jointed to the old partner. A game that calls
+  `Joint.removeAllForEntity(this.index)` in `onDespawned` keeps working; the call is no longer needed.
+- **New warnings** (DX-GUARDS, `docs/guide/COMMON_MISTAKES.md`): a game that was quiet may now see `WeedJS:` lines,
+  each once, naming a mistake it already had. At load, in both builds: config keys the engine does not read, a
+  `tickInterval` without `staggeredUpdates`, an empty `tick()`, a skipped entity class, `lighting` with the default
+  ambient and no sun, no world size under a bigger canvas. While the game runs, in the debug build only, with
+  `debug: { checks: false }` to turn them off: a field that hides an accessor, a field first written after
+  `onSpawned`, a plain field the spawn sets on an unpinned class with two or more logic workers (N-471), body flags or a hand-set mass that do not reach the body, particles born on the floor, emit keys that
+  are ignored, unknown key names, neighbour lists cut at `spatial.maxNeighbors`. In both builds, once each, what the
+  engine drops (DX-CONFIGCHECK): a full physics command ring (`physics.commandRingCapacity`), a logic worker a whole
+  contact ring behind (`physics.contactRingCapacity`), more than Box2D's 10 000 contacts of a kind in one step, and a
+  frame that fills `bullet.maxImpactsPerFrame`.
+- **Errors that say what happened** (DX-GUARDS): an asset that does not load names its URL and the HTTP status; a
+  scene file a worker cannot import, or one that imports a second copy of the engine, says so.
+- **The debug bundle's workers print their warnings and errors.** Their build dropped every console call, so a
+  worker's `console.warn` and `console.error` never reached the console with `@weed.js/engine/debug`; now only
+  `console.log` and `console.debug` are dropped there. The production bundle is as before.
+- **Body flags and hand-set masses reach the body** (N-131, N-135, N-132). Changing `collider.isTrigger` or
+  `collider.enableHitEvents` on a live entity makes its body again with the new flag (it used to do nothing); a mass set
+  with `rigidBody.mass` in `onSpawned` holds (the spawn used to replace it with the collider's area). Predator's money
+  becomes a trigger a second after it drops, the landing page's crates float, weldBreakScene's dropper is heavy.
+- **The key map reads pageup, pagedown, home and end.**
+- **Sprites near the screen's edges are drawn while any part of them shows** (N-140). The cull padded the view with half
+  a sprite's larger side around its position, but a sprite is drawn from its anchor, by default its foot (0.5, 1), so
+  houses, trees and anything tall went missing at the bottom edge with their tops still on screen (at the sides too for
+  an anchor off centre). The pad is now the sprite's reach from its anchor to its farthest corner. A few more sprites
+  near the edges are queued each frame; `setAnchor` on a static (`isStatic`) sprite now re-bins it.
+- **LiquidFun particles keep their own tint, texture and scale after others die** (N-142). When particles died (a
+  lifespan, `destroyParticle`, leaving the world) or groups were joined, split or extracted, the survivors moved to
+  other indices and were drawn with the statics of the particle that had been there: two emits of different colours
+  traded colours. Each particle's statics now follow it. Needs the Box2D build of this release.
+- **Full-screen passes: `LAYER_KIND.SCREEN`** (DX-POST, new). A layer of this kind is a look over the whole finished
+  frame: its fragment's `uTexture` is everything drawn under it, `uScene` the frame before the first pass, and several
+  chain in zIndex order over every other layer (colour grading, a vignette, a blur). A scene without one draws as before.
+  A SCREEN layer without a fragment, or a layer at or over a SCREEN layer's zIndex, is an error at load. Guide:
+  "Full-screen passes" in `bible_of_weed_js.md`; Sun Street grades its frame by the hour.
+- **A camera that follows an entity without a body follows it** (N-143). `Camera.followEntity` on a bodiless entity
+  (a networked puppet, a sprite moved by hand) centred the view on the world origin, and froze while every body
+  slept. It now follows the entity's Transform.
+- **An asset whose download fails on the network is tried once more** (N-144), past the HTTP cache: two tabs loading
+  one large tilemap at once could fail one with `net::ERR_CACHE_WRITE_FAILURE`. HTTP errors and bad JSON still fail
+  at once, with the same messages.
+- **A scene with no entity types loads** (N-145). A menu scene, or one with LiquidFun or decorations alone, failed
+  at load with "Cannot read properties of null (reading 'buffer')". It now keeps one entity slot nothing uses.
+- **Large decorations near the screen's edges are drawn while any part of them shows** (N-141). Decorations were
+  culled at their position, so a tree or a wall piece drawn from its foot went missing at the bottom edge. The particle
+  worker now pads the decorations' test with the largest reach any decoration of the pool has: a scene with a few huge
+  decorations keeps a few more small ones near the edges in its queue.
+- **An input reaches the screen about a frame and a half sooner** (E-198). Physics now waits for the logic workers'
+  frame, pre-render for physics's pose and Pixi for pre-render's queue, each of the same vsync, instead of each reading
+  what the one before it published a vsync earlier: in Boids and Predator about 51 → 24 ms from an input to the frame
+  drawn with it. Each wait has a budget and turns itself off for two seconds when the chain does not fit the frame.
+  `physics.waitForLogic`, `preRender.waitForPose` and `renderer.waitForQueue` (all true) turn them off.
+- **And about a frame sooner again** (E-219): Chrome dispatches pointer events just before the main thread's animation
+  frame, and the workers woke a fraction of a millisecond earlier, so logic read each input a frame late. Each logic
+  worker now waits (under a millisecond) for the main thread's frame of the same vsync: Boids 23 → 7 ms, Predator
+  25 → 9 ms from an input to the frame drawn with it. `logic.waitForInput` (true) turns it off. Gamepads still reach
+  logic a frame later.
+- **Keyed frames on WebGPU too** (E-187): where Pixi packs the sprites (`preRender.packGpuSprites: 'pixi'`), the default
+  backend now keeps each sprite's statics on the GPU and sends only the changed ones, as WebGL did (a compute pass
+  writes them). A LiquidFun scene of 70 000 particles on WebGPU: the renderer worker 3.7 → 1.7 ms a frame.
+- **Fixed: sprites that never changed could stay invisible** (N-148): with keyed frames (Pixi packing the sprites,
+  `preRender.packGpuSprites: 'pixi'`), a scene whose sprites never changed could draw them all at scale 0, at random on
+  load (more often in a browser that had loaded a page before).
+- **Keyed shadows on WebGPU too** (E-220): the sun's and the lights' shadow passes over keyed sprites, which WebGL had
+  (E-191), now run on WebGPU as well. Predator on WebGPU: pre-render about -12 %, the renderer about -22 %.

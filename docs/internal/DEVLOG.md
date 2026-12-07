@@ -6,6 +6,26 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 7 December 2026 (night, later) — A Clone Half the Size, and a Height Map Key That Says What It Means
+
+**The history let go of what we never wrote (N-165).** Stopping the bundle commits kept the repository from growing;
+the old ones were still in every clone. BFG took out of all 6 834 commits the `dist/` folders, a `node_modules/` and a
+`js_docs/` committed long ago, a trace file and an old screen-capture GIF. A fresh clone went from about 724 MB to
+321 MB. Main's files are the same to the byte (its tree's id did not change); only the commit ids did, so the docs and
+the register were rewritten with the old-to-new map (13 731 objects), and the five release tags were moved to their new
+commits. GitHub kept six branches: main, the visual editor, the two CI measure branches and the two networking branches
+(the local networking held five commits from May that had never been pushed; they are on GitHub now). Everything that
+was there before lives in two git bundles on D:, and any old clone has to clone again.
+
+**`heightMap: { png, gray }` became `{ png, maxHeight }`.** The 8-bit height map takes a grey PNG and needs to know how
+many pixels of height white stands for; the key said "gray", which read like a colour, not a height. Asked what it was,
+the owner chose the name that answers the question: `maxHeight: 4` means white is 4 px up, black the floor. No alias:
+an object without `maxHeight` (the old key included) fails at load and names the new one, and `npm run maps` takes
+`--max-height`. The 16-bit format, a plain URL, is unchanged.
+
+**And the release is ready to cut.** v0.17.0's notes open with a summary and the list of what a game must change since
+v0.16.0. Thirty-two items written after v0.16.0 had been appended under its heading; they are under v0.17.0 now.
+
 ## Monday 7 December 2026 (night) — A Repository That Holds Only What We Write
 
 **The bundles left git (N-164).** Every merge to main used to commit `dist/`, the three minified bundles: about twenty
