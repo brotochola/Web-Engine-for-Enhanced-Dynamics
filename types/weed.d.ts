@@ -5286,7 +5286,7 @@ export interface ShadowCasterSpriteOptions {
    * With `frame`, that frame's own anchor, 0 to 1 of it (left out: the sprite's), as setTexture took it. Without one, how far
    * the foot moves from the sprite's anchor, in fractions of the sprite (was anchorOffsetX): a rare case, since the base is
    * measured from the frame and `baseRadius` corrects it. Without a frame a character of layers (.lpc, Adobe Animate)
-   * throws, anchorX or anchorY: its card stands on its feet (or on its frame's groundY), and no anchor moves it.
+   * throws, anchorX or anchorY: its card stands on its feet (a frame's tilt lays it down), and no anchor moves it.
    */
   anchorX?: number;
   /** See anchorX (was anchorOffsetY without a frame). */

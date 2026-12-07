@@ -356,9 +356,10 @@ const LAMP_OUT_GLSL = `${LAMP_OUT_BODY_GLSL}}
  * cards' rows take (lampRowsGlsl: the band's base, its cut at the reach, its top) within the band of heights the column
  * spans, and each the layer's point at that height on the column, its x across the lamp. A turned layer's rows are lines of
  * one height, so the strip lands as its own picture; a column of one height (a layer laid flat) lands as a line.
- * N-486: a layer whose frame has a floor row (weedPieceGrounded) stands on that row instead (its heights from it,
- * spriteIndexed.js PIECE_GROUND_GLSL; its foot under its centre on that row): a column's base row is where it crosses the
- * row, so what lies below casts nothing in the card. N-489: in the floor's half such a layer casts each vertex of its
+ * N-486: a grounded layer (weedPieceGrounded: a turned pose or a tilted one) stands on its seam's row instead (its
+ * heights from it, times a tilt's cosine, spriteIndexed.js PIECE_GROUND_GLSL; its foot under its centre on that row): a
+ * column's base row is where it crosses the row, so what lies below casts nothing in the card. N-489: in the floor's half
+ * such a layer casts each vertex of its
  * strip from where it is over the floor (weedPieceGroundPoint, its width's share across the lamp's ray from the root's
  * foot on the row), along the lamp's ray by its own height (its own w), as the sun's map does; the ceiling's half keeps
  * N-486's card for a part above the lamp. N-487: the layer takes its caster's record as a sprite row does (its kind for
@@ -394,6 +395,9 @@ ${lampOutBodyGlsl('wpLand', 'wpW', 'aQuad')}    return;
       wpFrom = weedPieceSeam + vec2(weedPiecePoint(vec2(0.5), aInstTrim, aInstSize).x - weedPieceSeam.x, 0.0);
       wpTop -= wpFrom;
       wpBot -= wpFrom;
+      // N-515: a tilted step's heights, its tilt's cosine of the drawn ones (1 without a tilt).
+      wpTop.y *= weedPieceTiltK;
+      wpBot.y *= weedPieceTiltK;
       foot = vec2(aInstXY.x + wpFrom.x, (aInstXY.y + wpFrom.y) * uGroundInvScaleY);
     }
     float wpZT = -wpTop.y * wpK;
@@ -665,6 +669,9 @@ ${lampOutBodyWgsl('wpLand', 'wpW', 'aQuad')}  }
       wpFrom = weedCast.seam + vec2<f32>(weedPiecePoint(weedCast, vec2<f32>(0.5), aInstTrim, aInstSize).x - weedCast.seam.x, 0.0);
       wpTop -= wpFrom;
       wpBot -= wpFrom;
+      // N-515: a tilted step's heights (lampPieceGlsl).
+      wpTop.y *= weedCast.tiltK;
+      wpBot.y *= weedCast.tiltK;
       foot = vec2<f32>(aInstXY.x + wpFrom.x, (aInstXY.y + wpFrom.y) * uniforms.uGroundInvScaleY);
     }
     let wpZT = -wpTop.y * wpK;

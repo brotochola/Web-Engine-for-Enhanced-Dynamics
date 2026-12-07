@@ -10,7 +10,8 @@
 //                       zeros for a clip with a timing row, whose layers are placed from its ground)
 //   then a block an asset:
 //   steps         two a texel: the step's first layer, its layer count | its ground code << 16 (steps that reuse a frame
-//                   share its layers; the code is PIECE_GROUND_NONE or the frame's floor row, pieceStepGroundCodes)
+//                   share its layers; the code is PIECE_GROUND_NONE, a turned pose's floor row or a tilt's cosine,
+//                   pieceStepGroundCodes)
 //   LUT           eight u16 a texel: the step within its clip that each q-long slot shows
 //   side rows     two texels a GENERAL layer: [A00, A01, A10, A11], [Px, Py, alpha, 0] (f32 bits)
 //   layers        one texel each: [0] texture id (20 bits) | alpha u8 << 20 | form << 28 | PIECE_LAYER_GENERAL
@@ -37,16 +38,25 @@ export const PIECE_LAYER_ALPHA_SHIFT = 20;
 export const PIECE_LAYER_FORM_SHIFT = 28;
 /** A compact layer's position: i16 in 1/16 px. */
 export const PIECE_POSITION_SCALE = 16;
-/** N-486: a step's ground code (its count word's high 16 bits) for a frame without a floor row (`groundY`). */
+/**
+ * N-486: a step's ground code (its count word's high 16 bits) for a frame that stands on its clip's ground as a card (no
+ * tilt, not a turned pose).
+ */
 export const PIECE_GROUND_NONE = 0;
-/** N-486: a ground code's zero: the code is PIECE_GROUND_ZERO + the floor row's offset from the clip's ground, in 1/16 px. */
+/** N-489: a turned pose's code's zero: the code is PIECE_GROUND_ZERO + its floor row's offset from the clip's ground, in 1/16 px. */
 export const PIECE_GROUND_ZERO = 0x8000;
 export const PIECE_GROUND_SHIFT = 16;
+/**
+ * N-515: a tilted step's code is 1 + its tilt's cosine times PIECE_TILT_STEPS, rounded (1 lying flat; the shaders read
+ * (code - 1) / PIECE_TILT_STEPS); a cosine that rounds to 1 is no tilt.
+ */
+export const PIECE_TILT_STEPS = 0xfffe;
 /** A step's count word's low half: its layer count (at most PIECE_STEP_LAYERS) ... */
 export const PIECE_STEP_LAYERS = 0x7fff;
 /**
- * ... and N-489's flag: the step's whole pose is turned and it has a ground code (pieceStepTurnedPoses); the shadow
- * programs tip its grounded layers about their own pivots (spriteIndexed.js weedPieceSeamX).
+ * ... and N-489's flag: the step's whole pose is turned and it has no tilt (pieceStepTurnedPoses): its ground code is
+ * its floor row, and the shadow programs tip its layers about their own pivots (spriteIndexed.js weedPieceSeamX). A
+ * step with a code and no flag is tilted.
  */
 export const PIECE_STEP_TURNED_POSE = 0x8000;
 
@@ -119,46 +129,44 @@ function stepWholeTurned(asset, s) {
 }
 
 /**
- * N-486: each step's ground code, from its frame's floor row (animationClips.js frameGroundY: the cell's row, NaN for
- * none) and its clip's ground (the timing row's y): PIECE_GROUND_ZERO + (groundY - ground y) in 1/16 px, at least 1 and
- * at most 0xffff, or PIECE_GROUND_NONE for a frame without one (every step of an asset that has no frameGroundY: an
- * Adobe one, or a `.lpc` file without the field). A frame whose row is its clip's ground stands on that ground: unturned
- * (standing, walking, a jump in the air) or partly turned (a weapon or a baton spinning), it casts as a frame without a
- * row does, PIECE_GROUND_NONE; N-489: with its whole pose turned (every layer of the step by the same turn, not a whole
- * number of turns: the generator's falls) it stands on its layers' lowest pivot row, the point the pose was turned about
- * (the generator turns the side-view pose about the feet and lifts it, so the drawn feet are there, not on the ground),
- * and the shadow programs tip its standing card over about that row, under each layer's pivot (pieceStepTurnedPoses;
- * spriteIndexed.js PIECE_GROUND_GLSL).
+ * N-515: step `s`'s tilt code (1 + its frame's tilt cosine times PIECE_TILT_STEPS, animationClips.js frameTiltCos), or
+ * PIECE_GROUND_NONE for a frame without a tilt (or one whose cosine rounds to 1).
+ */
+function stepTiltCode(asset, s) {
+  const code = 1 + Math.round(asset.frameTiltCos[asset.stepFrame[s]] * PIECE_TILT_STEPS);
+  return code <= PIECE_TILT_STEPS ? code : PIECE_GROUND_NONE;
+}
+
+/**
+ * Each step's ground code, for the `.lpc` view (an asset with animationClips.js frameTiltCos; every step of any other, an
+ * Adobe one, PIECE_GROUND_NONE). N-515: a step whose frame has a tilt (its pose gone over away from the camera, 90 lying
+ * flat) has its tilt code (stepTiltCode): it stands on its clip's ground, each point of it `up * cos(tilt)` above the
+ * floor for `up` drawn above the ground, and the shadow programs lay it down by that (spriteIndexed.js PIECE_GROUND_GLSL),
+ * whatever its layers' turns. A step without one stands as drawn: unturned (standing, walking, a jump in the air) or
+ * partly turned (a weapon or a baton spinning) it casts as the clip's card, PIECE_GROUND_NONE; N-489: with its whole pose
+ * turned (every layer of the step by the same turn, not a whole number of turns: the generator's side falls) it stands
+ * on its layers' lowest pivot row, the point the pose was turned about (the generator turns the side-view pose about the
+ * feet and lifts it, so the drawn feet are there, not on the ground): PIECE_GROUND_ZERO + that row's offset from the
+ * clip's ground in 1/16 px, at least 1 and at most 0xffff, and the shadow programs tip its standing card over about that
+ * row, under each layer's pivot (pieceStepTurnedPoses).
  * @param {object} asset
  * @returns {Uint16Array} by step
  */
 export function pieceStepGroundCodes(asset) {
   const steps = asset.framePieceCount?.length ?? 0;
   const codes = new Uint16Array(steps);
-  const rows = asset.frameGroundY;
-  const T = asset.clipTiming;
-  if (!rows || !asset.stepFrame || !T) return codes;
-  const clips = asset.clipFrameCount.length;
-  for (let c = 0; c < clips && (c + 1) * CLIP_TIMING_WORDS <= T.length; c++) {
-    // The clip's ground y (the timing row's last word, f32 bits): its layers are placed from it.
-    F32_BITS[0] = T[c * CLIP_TIMING_WORDS + 5];
-    const clipGroundY = F32[0];
-    const first = asset.clipFrameStart?.[c] ?? 0;
-    const end = Math.min(first + asset.clipFrameCount[c], steps);
-    for (let s = first; s < end; s++) {
-      const row = rows[asset.stepFrame[s]];
-      if (!Number.isFinite(row)) continue;
-      const code = PIECE_GROUND_ZERO + Math.round((row - clipGroundY) * PIECE_POSITION_SCALE);
-      if (code !== PIECE_GROUND_ZERO) codes[s] = Math.min(Math.max(code, 1), 0xffff);
-      else if (stepWholeTurned(asset, s)) codes[s] = turnedPoseCode(asset, s);
-    }
+  if (!asset.frameTiltCos || !asset.stepFrame) return codes;
+  for (let s = 0; s < steps; s++) {
+    const tilt = stepTiltCode(asset, s);
+    if (tilt !== PIECE_GROUND_NONE) codes[s] = tilt;
+    else if (stepWholeTurned(asset, s)) codes[s] = turnedPoseCode(asset, s);
   }
   return codes;
 }
 
 /**
- * N-489: a whole-turned step's ground code: its layers' lowest pivot row (their y from the clip's ground, pieceY), as
- * pieceStepGroundCodes codes a frame's row, PIECE_GROUND_ZERO when that row is the ground.
+ * N-489: a whole-turned step's ground code: its layers' lowest pivot row (their y from the clip's ground, pieceY), in
+ * 1/16 px from PIECE_GROUND_ZERO (that code when the row is the ground).
  */
 function turnedPoseCode(asset, s) {
   const first = asset.framePieceStart[s];
@@ -169,15 +177,18 @@ function turnedPoseCode(asset, s) {
 }
 
 /**
- * N-489: each step's turned-pose flag, 1 where its whole pose is turned (every layer by the same turn, not whole turns)
- * and it has a ground code: the generator's falls, which turn the side-view pose about the feet, every layer's pivot.
+ * N-489: each step's turned-pose flag, 1 where its whole pose is turned (every layer by the same turn, not whole turns),
+ * it has a ground code and no tilt (N-515: a tilted step lies by its tilt, its turns as drawn): the generator's side
+ * falls, which turn the side-view pose about the feet, every layer's pivot.
  * @param {object} asset
  * @param {Uint16Array} [codes] its pieceStepGroundCodes
  * @returns {Uint8Array} by step
  */
 export function pieceStepTurnedPoses(asset, codes = pieceStepGroundCodes(asset)) {
   const flags = new Uint8Array(codes.length);
-  for (let s = 0; s < codes.length; s++) if (codes[s] !== PIECE_GROUND_NONE && stepWholeTurned(asset, s)) flags[s] = 1;
+  for (let s = 0; s < codes.length; s++) {
+    if (codes[s] !== PIECE_GROUND_NONE && stepTiltCode(asset, s) === PIECE_GROUND_NONE && stepWholeTurned(asset, s)) flags[s] = 1;
+  }
   return flags;
 }
 

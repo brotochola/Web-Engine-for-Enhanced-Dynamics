@@ -13,6 +13,7 @@
  */
 
 import { clockFrame } from '../util/animationClock.js';
+import { warnOnce } from '../util/dxWarn.js';
 
 /** The `.lpc` clip unit: milliseconds, as frames at 1000 fps (an Adobe clip's frame rate slot). */
 export const LPC_CLIP_FPS = 1000;
@@ -107,6 +108,25 @@ const f32Bits = (v) => {
 };
 
 /**
+ * N-515: a document exported before `tilt` (its frames carry `groundY`, which nothing reads, and no `tilt`): one warning,
+ * since its lying frames would cast standing shadows.
+ */
+function warnGroundY(name, docFrames) {
+  let groundY = false;
+  for (const id in docFrames) {
+    const frame = docFrames[id];
+    if (frame?.tilt !== undefined) return;
+    if (frame?.groundY !== undefined) groundY = true;
+  }
+  if (!groundY) return;
+  warnOnce(
+    `.lpc ${name}`,
+    'lpc-groundY',
+    `.lpc character "${name}" has frames with groundY, which WeedJS no longer reads: frames carry tilt now (how far a pose has gone over away from the camera, 90 lying flat). Export it again from the generator, or its lying frames cast standing shadows.`,
+  );
+}
+
+/**
  * A `.lpc` document, version 3 (src/core/lpcFile.js decodeLpc's `doc`), as a piece asset: the shape
  * AdobeAnimCompiler.compile returns, so Adobe's CPU path draws it (one queue row per layer), plus what a `.lpc` clip
  * has that an Adobe one lacks:
@@ -121,9 +141,12 @@ const f32Bits = (v) => {
  * (a bit per name in `eventNames`, fired as the step starts), `stepTime` (where it starts in its clip, ms) and
  * `stepFrame` (its frame, an index in `frameNames`). Per
  * frame: `framePoints`, x and y per name in `pointNames` in the cell (NaN where it has none; the clip's ground is
- * subtracted where they are read), and `frameGroundY`, the frame's `groundY`: the cell's row where the floor is in that
- * pose (what is drawn below it lies on the floor, what is above stands on it: a lying body's top row, a standing one's
- * feet), NaN for a frame without one (pieceClipTable.js packs it into the steps for the shadows).
+ * subtracted where they are read), and `frameTiltCos`, the cosine of the frame's `tilt` (N-515): how far its pose has
+ * gone over away from the camera, in degrees, 90 lying flat (LPC's 3/4 camera, `meta.camera.view` 'lpc': a pixel `up` px
+ * above the action's ground row stands `up * cos(tilt)` px above the floor, on the floor point drawn the rest of `up`
+ * above the ground point), 1 for a frame without one (upright, in the air, or turned in the screen plane, whose drawn
+ * height is its height; pieceClipTable.js packs it into the steps for the shadows). A document whose frames carry
+ * `groundY` (the field `tilt` replaced) and no `tilt` loads with one warning.
  * Pieces are placed as Pixi places a layer (the fork's format.ts): anchor = pivot / rect size, position = at + (x, y) +
  * pivot, rotation r degrees clockwise, scale (sx, sy). Pieces sharing a rect share a sprite (`rectSprites`), one atlas
  * frame. `pieceTextureId` is zero until finalizeTextureIds resolves the sprites.
@@ -336,12 +359,13 @@ export function lpcPieceAsset(name, doc) {
       framePoints[(f * pointNames.length + k) * 2 + 1] = +at[1];
     });
   });
-  // N-486: the frames' floor rows (a number in the file, else none).
-  const frameGroundY = new Float32Array(frameNames.length).fill(NaN);
+  // N-515: the cosine of each frame's tilt, once here (a number in the file, 0 to 90 degrees; else 1, upright).
+  const frameTiltCos = new Float32Array(frameNames.length).fill(1);
   frameNames.forEach((id, f) => {
-    const g = docFrames[id].groundY;
-    if (typeof g === 'number' && Number.isFinite(g)) frameGroundY[f] = g;
+    const tilt = docFrames[id].tilt;
+    if (typeof tilt === 'number' && tilt > 0) frameTiltCos[f] = tilt >= 90 ? 0 : Math.cos((tilt * Math.PI) / 180);
   });
+  warnGroundY(name, docFrames);
   const clips = clipNames.length;
   if (clips > 0xffff) throw new Error(`WeedJS: .lpc ${name} has ${clips} clips (at most 65535)`);
   const f32 = (a) => Float32Array.from(a);
@@ -399,7 +423,7 @@ export function lpcPieceAsset(name, doc) {
     stepTime: Uint32Array.from(stepTime),
     pointNames,
     framePoints,
-    frameGroundY,
+    frameTiltCos,
     rectSprites: sprites,
     // The parts' named frames (pieceSheetJson's extra animations) and, by set, direction and fragment, each piece's
     // texture name (the atlas's) and rest position from the ground.

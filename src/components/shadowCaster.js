@@ -244,7 +244,7 @@ function castSprite(i, sun, lamps, options) {
         ? 'its layers are its silhouette, and no other frame stands in for them'
         : fixed
           ? 'its layers\' card faces each light, and none lies along the character'
-          : 'its layers\' card stands on its feet, or on the floor row its frame says (groundY), and no anchor moves it');
+          : 'its layers\' card stands on its feet (a frame\'s tilt lays it down), and no anchor moves it');
     }
   }
   if (writeSprite(i, options)) writeKinds(i, sun, lamps, CAST_KIND.SPRITE);
