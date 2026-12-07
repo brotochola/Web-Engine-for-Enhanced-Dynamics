@@ -23,6 +23,7 @@ import { cameraFloorScaleY } from '../../util/cameraView.js';
 import { LIGHTING_DEFAULTS } from '../../util/configDefaults.js';
 import { packMapsTable } from '../mapsTable.js';
 import { setTwinFormat } from '../twinTexel.js';
+import { twinLevelsSource } from '../twinLevels.js';
 import { atlasPagesSource, whiteAtlasSource } from '../atlasPages.js';
 import { writeRgba32Float } from '../webgpu/pinGpuTexture.js';
 
@@ -204,8 +205,8 @@ export class PixiAssets {
           for (const [frameName, texture] of Object.entries(frameTextures)) {
             this.textures[frameName] = texture;
           }
-          // DX-MAPS: the atlas's twin page (heights and normals at the same rectangles), data: nearest, no mipmaps,
-          // no premultiplied alpha. The G-buffer pass samples it with the colour's UV.
+          // DX-MAPS: the atlas's twin page (heights and normals at the same rectangles), data: nearest, no premultiplied
+          // alpha, E-596's point-sampled levels (_atlasMapsSourceOf). The G-buffer pass samples it with the colour's UV.
           // DX-UNSHADED: a sheet of the atlas is unshaded (spriteSheetRegistry createBigAtlas's meta.unshaded).
           this.atlasUnshaded = jsonData.meta?.unshaded === true;
           // E-497: the twin page's format (meta.mapsFormat; heightAndNormal without one), before any reader's program is made.
@@ -369,17 +370,13 @@ export class PixiAssets {
   }
 
   /**
-   * DX-MAPS: the twin page's source (heights and normals at the atlas's rectangles): data, nearest, no mipmaps, no
-   * premultiplied alpha. The G-buffer pass samples it with the colour's UV.
+   * DX-MAPS: the twin page's source (heights and normals at the atlas's rectangles): data, nearest, no premultiplied
+   * alpha. The G-buffer pass samples it with the colour's UV. E-596: with a point-sampled level chain (twinLevels.js),
+   * which pixel depth reads at its pixel's level; every other reader reads level 0.
    * @param {ImageBitmap} bitmap
    */
   _atlasMapsSourceOf(bitmap) {
-    return new PIXI.ImageSource({
-      resource: bitmap,
-      autoGenerateMipmaps: false,
-      scaleMode: 'nearest',
-      alphaMode: 'no-premultiply-alpha',
-    });
+    return twinLevelsSource(bitmap);
   }
 
   /**

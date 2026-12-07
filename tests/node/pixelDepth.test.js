@@ -63,7 +63,9 @@ test('H-EDGE: each pass leaves before the twin page and the depth for the pixels
       assert.ok(at > 0, `edge ${edge}, gbuf ${gbuf}: ${early}`);
       assert.ok(at > src.indexOf('float ad = texture(uTexture, vec3(uvd, vTileInv.z)).a * abs(vColor.a);'), 'after the alpha');
       // E-422: the read, a frame with heights' alone.
-      assert.ok(at < src.indexOf('twinHeights(vMapsWin) ? twinRaw(twinCoord(uvd, vMapsWin))'), 'before the twin page (E-496: through its window)');
+      // E-596: on the level its rate asks for (twinLevel, before the discard: derivatives in uniform control flow).
+      assert.ok(at < src.indexOf('twinHeights(vMapsWin) ? twinRawAt(twinCoord(uvd, vMapsWin), twinL)'), 'before the twin page (E-496: through its window)');
+      assert.ok(at > src.indexOf('int twinL = twinLevel(fwidth(uvd * vec2(textureSize(uTexture, 0))));'), 'the level before the discard');
       assert.ok(at < src.indexOf('gl_FragDepth ='), 'before the depth');
       assert.match(src, /bool solid = ad >= 0\.5 && !glow;/, 'the pass keeps its pixels as before');
       assert.equal(src.split('texture(uTexture, vec3(uvd, vTileInv.z))').length, 2, 'the alpha read once in the depth body');
@@ -72,7 +74,8 @@ test('H-EDGE: each pass leaves before the twin page and the depth for the pixels
   const wgsl = pixelDepthWgsl(shader('instancedSprite.wgsl'), { gbuf: true });
   const early = wgsl.indexOf('if (select(ad < 0.5, ad <= 0.0 || (ad >= 0.5 && in.vPlain > 0.5), edge)) { discard; }');
   assert.ok(early > wgsl.indexOf('let ad = textureSample(uTexture, uSampler, uvd, weedPage(in.vTileInv)).a * abs(in.vColor.a);'), 'after the alpha');
-  assert.ok(early < wgsl.indexOf('if (twinHeights(in.vMapsWin)) { md = twinRaw(twinCoord(uvd, in.vMapsWin)); }'), 'before the twin page (E-496: through its window)');
+  assert.ok(early < wgsl.indexOf('if (twinHeights(in.vMapsWin)) { md = twinRawAt(twinCoord(uvd, in.vMapsWin), twinL); }'), 'before the twin page (E-496: through its window)');
+  assert.ok(early > wgsl.indexOf('let twinL = twinLevel(fwidth(uvd * vec2<f32>(textureDimensions(uTexture))));'), 'the level before the discard (fwidth in uniform control flow)');
   assert.match(wgsl, /fn mainFrag\(in: VertexOut\) -> WeedDepthOut \{[^}]*weedPixelDepth\(in, false\)/);
   assert.match(wgsl, /fn mainFragEdge\(in: VertexOut\) -> WeedDepthOut \{[^}]*weedPixelDepth\(in, true\)/);
   // The colour's textureSample still comes first, in uniform control flow.
