@@ -33,9 +33,13 @@ order unless the owner asks for something specific:
    at load). `DX-PARENTTREE` with `DX-KINEMATIC` merged (R-2308: `transform.parent` trees of any depth, kinematic
    bodies, the Parent Trees demo).
    `DX-CURBS` and `DX-BARRIOSTREETS` parked by the owner until he says (R-2300).
-4. **Etapa 4 — Release & repo hygiene:** cut the next release from [`NEXT_RELEASE.md`](./NEXT_RELEASE.md), then
-   `N-164` (stop committing `dist/` to git) and `N-165` (clean unused repo assets / history), plus preventive checks
-   from [`REVIEW_PLAN.md`](./REVIEW_PLAN.md) (`M15` bit-packing, `M17` shader reserved words, `M16` soak test).
+4. **Etapa 4 — Release & repo hygiene:** `N-164` kept (R-2310: `dist/` is built, never committed; Vercel, the Pages
+   workflow and the release build it) and `N-165` kept (R-2311: the history cleaned of `dist/`, `node_modules/`,
+   `js_docs/` and old captures, a fresh clone 724 → 321 MB; old clones must re-clone; backups in `D:/weed-backups/`).
+   `N-511`'s 8-bit height map key renamed `{ png, maxHeight }` (R-2312). Next: the owner cuts v0.17.0 from
+   [`NEXT_RELEASE.md`](./NEXT_RELEASE.md) (`npm run release -- minor`), then a pause. After it: `N-515` (the engine reads
+   LPC frames' tilt in place of `groundY`, rati.lpc re-exported) and the preventive checks from
+   [`REVIEW_PLAN.md`](./REVIEW_PLAN.md) (`M15` bit-packing, `M17` shader reserved words, `M16` soak test).
 
 **Explicitly deferred (do not start unasked):** `E-563` (lighting worker; `DX-LIGHTTICK` is measured now, R-2277: the owner decides),
 `N-256` `PW-11`/`PW-12` (backend seam & `preRenderWorker.js` split), `N-303` remaining cold cleanups (`CR-17`/`CR-39`),
