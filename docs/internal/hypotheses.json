@@ -27822,7 +27822,7 @@
     {
       "id": "E-595",
       "title": "The atlas read through a nearest mip filter (LINEAR_MIPMAP_NEAREST: bilinear in one level instead of trilinear): -12 % of Predator's people's night draws on both GPUs (WebGL), at the cost of a step in sharpness while zooming",
-      "status": "open",
+      "status": "running",
       "kind": "speed",
       "area": "render",
       "date": "2026-12-07",
@@ -27834,7 +27834,8 @@
         "R-2286",
         "R-2303",
         "R-2304",
-        "R-2305"
+        "R-2305",
+        "R-2307"
       ],
       "rank": 6
     },
@@ -27972,21 +27973,45 @@
       "id": "N-511",
       "kind": "feature",
       "area": "render",
-      "rank": 9,
       "title": "A tiling floor (LAYER_KIND.TILING) and a single big floor picture bring relief with the same normalMap / heightMap keys as a tilemap's tileset (DX-FLOORNORMALS's next kinds)",
       "statusText": "The owner, 2026-12-07: \"no es lo mismo que un tileset con normalMap, o un tilingSprite con normalMap para la imagen que se repite\"; \"sí, misma API\". Agent on dx/floor-maps-more (worktree weed-floor).",
+      "status": "kept",
+      "date": "2026-12-07",
+      "result": "",
+      "records": [
+        "R-2306"
+      ]
+    },
+    {
+      "id": "N-512",
+      "kind": "bug",
+      "area": "render",
+      "title": "A worldRect shader layer without shader.textures draws black: customLayers.js takes it for a world rect only when it has textures, and the full-screen path it falls into does not link a #version 300 es fragment",
+      "statusText": "Found by the Floor Relief demo (R-2288). The owner, 2026-12-07: no default texture; decide by the worldRect key alone, with a test. On dx/floor-maps-more, its first commit.",
+      "status": "kept",
+      "date": "2026-12-07",
+      "result": "",
+      "records": [
+        "R-2306"
+      ]
+    },
+    {
+      "id": "N-513",
+      "kind": "bug",
+      "area": "render",
+      "title": "A LAYER_KIND.STATIC floor is drawn at its picture's size from (0, 0), not stretched to the world: applyCamera overwrites width = worldWidth (as on main before N-511); a fix also moves the relief's rect (floorPictureNormals)",
+      "statusText": "Found by the N-511 agent (2026-12-07, dx/floor-maps-more question 3); already so on main. The owner was told it would be a row of its own.",
       "status": "open",
       "date": "2026-12-07",
       "result": "",
       "records": []
     },
     {
-      "id": "N-512",
+      "id": "N-514",
       "kind": "bug",
       "area": "render",
-      "rank": 3,
-      "title": "A worldRect shader layer without shader.textures draws black: customLayers.js takes it for a world rect only when it has textures, and the full-screen path it falls into does not link a #version 300 es fragment",
-      "statusText": "Found by the Floor Relief demo (R-2288). The owner, 2026-12-07: no default texture; decide by the worldRect key alone, with a test. On dx/floor-maps-more, its first commit.",
+      "title": "A LAYER_KIND.TILING floor whose picture has transparent borders repeats the atlas's trimmed frame, so its relief maps (full size) would not line up: throw a clear error at load when such a floor brings normalMap or heightMap",
+      "statusText": "Found by the N-511 agent (2026-12-07, question 4); the trimmed repeat is main's already. Proposed to the owner: a load error when maps come with a trimmed tiling picture (or document \"opaque floors\").",
       "status": "open",
       "date": "2026-12-07",
       "result": "",
@@ -49323,6 +49348,35 @@
       "commits": [
         "f3d64905",
         "3659ad51"
+      ]
+    },
+    {
+      "id": "R-2306",
+      "date": "2026-12-07",
+      "time": "15:47",
+      "timeFrom": "recorded",
+      "title": "N-511 and N-512 merged: relief on tiling and static floors (normalMap / heightMap on the layer), worldRect shader floors by their worldRect key alone; Floor Relief shows every way",
+      "verdict": "kept",
+      "text": "N-512 and N-511 (DX-FLOORNORMALS on two more kinds of floor), and the Floor Relief demo with every way in one scene,\nbranch dx/floor-maps-more from main 9f7f5324, 2026-12-07 evening.\n\nCommits: 30bf64d8 N-512 (a worldRect shader layer is a world rectangle by its worldRect key alone, with or without\nshader.textures; tests/node/worldRectNoTextures.test.js), d51092f9 N-511 engine (normalMap / heightMap on\nLAYER_KIND.TILING and LAYER_KIND.STATIC layers beside their texture; tests/node/floorPictureNormals.test.js, 13 tests),\ne7f9b4e4 demo (the terrace's four ways on one tilemap with M, a tiling sidewalk and a static plaza with F; 11 demo\ntests), eb3d27fa docs (bible, LAYER_ROUTING, NEXT_RELEASE, DEVLOG).\n\nAPI (keys need the owner's OK):\n- layers.<name> = { kind: LAYER_KIND.TILING, texture, tileScale?, normalMap?: url, heightMap?: url | { png, gray } }\n- layers.<name> = { kind: LAYER_KIND.STATIC, texture, normalMap?, heightMap? }\n  The texture an assets.textures URL entry; the maps twins of that picture. Loaded at scene load for the configured\n  picture; drawn while the layer shows it. Another size / another kind: error at load; a map that fails: the layer left\n  out with a console error. TILING heights wrap round the picture's edges; STATIC clamp.\n- A heightMap URL can be a blob: URL (no engine change): the demo's \"made in the browser\" way.\n\nNumbers:\n- Suites: test:node 4124/0, test:demos 172/0, check:types OK.\n- N-512 in Chrome: base 9f7f5324 draws black with a shader error (WebGL \"'attribute': Illegal use of reserved word\",\n  WebGPU an invalid shader module), the branch draws the 960 x 540 checker at the world's corner, both backends.\n- Scenes without floor maps vs 9f7f5324, installed Chrome (GTX 1650), canvas + G-buffer face/ids: 0 px in all 8\n  (dxCapture hour=22, sunStreet still=1 hour=22, light3dCompare still=1, lpcCrowd lit=1; WebGL and WebGPU). dxCapture\n  WebGL read 4 px of max delta 1 once (G-buffer equal); run again it was 0 px, and an A/A 0 px.\n- GPU, Floor Relief zone=2 pan=40, 4 s windows, --gpu-draws: normals pass while the view moves / light pass maps=0 ->\n  maps=1 (ms a frame):\n    GTX 1650 (installed Chrome) WebGL: sidewalk 0.053 / 0.334 -> 0.411, plaza 0.119 / 0.267 -> 0.364\n    GTX 1650 WebGPU:                   sidewalk 0.046 / 0.300 -> 0.406, plaza 0.081 / 0.301 -> 0.382\n    Radeon iGPU (Playwright Chromium) WebGL: sidewalk 0.086 / 0.242 -> 0.307, plaza 0.115 / 0.277 -> 0.293\n    Radeon iGPU WebGPU:                      sidewalk 0.058 / 0.222 -> 0.336, plaza 0.093 / 0.233 -> 0.348\n  The normals pass is a texture read a pixel (cheaper than the tilemap and shader floors' 0.2-0.4 ms); the light pass\n  pays its known +0.02 to +0.12 ms.\n- The terrace's ways: the engine's normals from terrace_height.png against the artist's terrace_n.png, mean cosine 0.987;\n  the page's heights from terrace.png's pixels, normals' mean cosine 0.931 to the artist's, heights r = 0.63 to the tool's.\n- Predator --early guard, 9f7f5324 vs e7f9b4e4, both from worktrees, two sittings of 4 pairs: the first FAIL (load):\n  the load key GPU_SHADOW_LIGHTS moved -5.4 % (its cv 10-13 %), workers not judged; the second NEUTRAL (load keys\n  within 5 %). Every worker is under the 6 ms floor in both, so none is judged (medians B over A by 2-12 % in the\n  second, pairs swinging -30 to +42 %: the machine's spread). No code of the change runs per frame without floor maps.\n- Pictures and films (installed Chrome, GTX 1650) in D:/xampp/htdocs/multithreadad-game-engine/tests/results/floor-maps-more/:\n  relief vs flat for the sidewalk and the plaza on WebGL and WebGPU, the terrace's ways, and three side-by-side films\n  with the camera swaying (?pan=40): the relief stays on the floor as the view moves.\n\nVerdict: done (awaiting the owner's OK on the keys and the merge).\nWhy: the relief shows on tiling and static floors on both backends (pictures and films), costs 0.05-0.12 ms of normals\npass only while the view moves plus the light pass's known 0.1 ms, and scenes without floor maps draw byte for byte as\nthe base.\n\nThe owner, 2026-12-07 ~15:40: \"lo que esté listo mergealo a main\" after the keys were shown (normalMap / heightMap on the\nlayer beside its texture, the agent's and my recommendation). Merged: 75effad3 (DEVLOG kept both entries; package.json and\nsrc/version.js main's higher version); on the merge test:node 4132 of 4132, test:demos 172 of 172, check:types clean;\nbundles fe769042 (check:dist matching, test:node:bundle 384 of 384 in all three, test:bundle in headless Chromium under\nSITTING.lock: all 3 OK). Left as built: setTiling / setStatic take no maps yet (until a game asks), normals not rescaled\nby tileScale, the plaza's 2.2 MB of pictures kept. Filed as rows: N-513 (a static floor not stretched to the world),\nN-514 (a trimmed tiling picture with relief maps should fail at load).",
+      "commits": [
+        "30bf64d8",
+        "d51092f9",
+        "e7f9b4e4",
+        "eb3d27fa",
+        "75effad3",
+        "fe769042"
+      ]
+    },
+    {
+      "id": "R-2307",
+      "date": "2026-12-07",
+      "time": "15:47",
+      "timeFrom": "recorded",
+      "title": "The owner: Predator stays trilinear; the engine gets one scene config key for the whole atlas's mip filter; the per-sheet version dropped",
+      "verdict": "answered",
+      "text": "The owner, 2026-12-07 ~15:40, after the full-screen pictures (tests/results/e595-trees-full/, 1920x1080, today | trees on\nnearest | whole atlas on nearest, flipped in a viewer page; atlasMipFilterShow c6b44124 writes each side whole): \"me gusta\nmás a mí, para esta escena, trilinear, pero para weedjs dejémoslo que sea un knob para todo el atlas, que sea parte de la\nconfig global de la escena.\"\n- Predator stays trilinear.\n- The engine gets one key in the scene's config for the whole atlas's mip filter (default today's trilinear); built by an\n  agent on opt/e595-global (worktree weed-light), with GPU pairs for its docs.\n- The per-sheet version (opt/e595-perclass: spritesheets.x.mipmapFilter, shader rewrites) is dropped, not merged.\nPixels apart at 1920x1080 (GTX 1650 WebGL), trees only / whole atlas: zoom 1 3.8 / 4.6 %, 0.4 8.6 / 29.9 %, 0.3\n17.0 / 41.5 %, 0.216 14.4 / 33.8 %; freeze check 0 px.",
+      "commits": [
+        "c6b44124"
       ]
     }
   ],
