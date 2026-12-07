@@ -28,13 +28,17 @@ import { scenesOfBoth, changedModules } from './sceneList.mjs';
 import { predatorMetrics } from '../runPredatorAbab.mjs';
 
 const RUN_TIMEOUT_MS = 180000;
-/** Scenes both a release and the one before have, at loads four threads carry. */
+/**
+ * Scenes both a release and the one before have, at loads four threads carry. Predator pins `lightInterval=1`: its
+ * default is 2 since N-508, and v0.16.0 has no knob (it computes the light every frame), so both sides of an A/B, and
+ * the history, compute the light at one rate.
+ */
 export const SCENES = Object.freeze([
   { key: 'bunnyMark', path: '/demos/bunnyMarkScene/bunnyMarkScene.js', exportName: 'BunnyMarkScene', query: 'bunnies=60000' },
-  { key: 'predator', path: '/demos/predatorScene/predatorScene.js', exportName: 'PredatorScene', query: 'crowd=0.4' },
+  { key: 'predator', path: '/demos/predatorScene/predatorScene.js', exportName: 'PredatorScene', query: 'crowd=0.4&lightInterval=1' },
   // A crowd (about 57 000 entities): where the logic, spatial and particle workers' per-entity code is most of the frame
   // (N-172's esbuild bundle read 26 % more logic there and level at crowd 0.4).
-  { key: 'predatorCrowd', path: '/demos/predatorScene/predatorScene.js', exportName: 'PredatorScene', query: 'crowd=2.5' },
+  { key: 'predatorCrowd', path: '/demos/predatorScene/predatorScene.js', exportName: 'PredatorScene', query: 'crowd=2.5&lightInterval=1' },
   { key: 'boids', path: '/demos/boidsScene/boidsScene.js', exportName: 'BoidsScene', query: '' },
   { key: 'balls', path: '/demos/ballsScene/ballsScene.js', exportName: 'BallsScene', query: '' },
   { key: 'littleCity', path: '/demos/littleCity/littleCityScene.js', exportName: 'LittleCityScene', query: '' },
