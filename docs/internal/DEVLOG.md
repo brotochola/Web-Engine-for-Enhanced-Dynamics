@@ -6,6 +6,19 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 6 December 2026 (late) — Sixteen Bits for the Lamps
+
+**The lamps' shadow map now keeps its depth in 16 bits, and it costs the Radeon iGPU 8 to 13 % less (E-585).** The map
+took the depth Pixi gives every render target, depth24plus-stencil8, which Dawn turns into a 32-bit float with its
+stencil on D3D: eight bytes a texel tested and written for each caster pixel, and on the integrated Radeon that test and
+write were two fifths of the map's time. Its programs never touch the stencil, so the map got a depth16unorm target of
+its own, as the canvas did in E-578. The map now differs from the exact one in a few hundred of 1.8 million texels
+(ties within a 16-bit step, and characters' bases flush with the floor that shade nothing), and the lit picture by at
+most 29 pixels by one level. The other idea the owner approved, geometry hugging each sprite's visible pixels, was
+measured before it was built: the LPC frames are 63 % opaque and a ten-vertex outline would cover 80 %, worth 0.05 ms.
+The same night an agent sent to give Predator's people atlas mipmaps found they had had them since E-204: their 6 ms by
+night is pixel-depth fill, not texture reads (E-400 answered).
+
 ## Sunday 6 December 2026 (night, later) — Box2D Reads Ahead
 
 **Box2D's narrow phase now asks for its memory before it needs it, and physics, the longest worker of Predator's opening

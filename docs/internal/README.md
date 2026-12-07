@@ -14,9 +14,8 @@ order unless the owner asks for something specific:
    Predator's opening fight, R-2274, merged f36e548e), `N-478` (the `physics.contactRingCapacity` default from body pools, R-2202), `N-187` (G-buffer words kept when queue
    rows expand, e.g. Adobe Animate, R-2264) and `N-479` (`ParticleEmitter` skips untweened sparks' tween columns,
    R-2266), both merged in a0751232.
-2. **Etapa 2 — Approved GPU / lighting wins:** `E-400` (atlas mipmaps for Predator people, with before/after captures
-   for the owner), `E-585` (lamp shadow map under tolerance: trimmed-frame geometry & `depth16unorm` on WebGPU),
-   `DX-LIGHTTICK` (`lighting.updateInterval`).
+2. **Etapa 2 — Approved GPU / lighting wins:** `DX-LIGHTTICK` (`lighting.updateInterval`). Done: `E-400` answered (the
+   people already read mip levels since E-204, R-2275), `E-585` kept (the lamps' map in 16-bit depth, R-2276).
    Then, by the owner's call of 2026-12-06: `DX-MESSAGES` (one way to message anything: `send` and `sendFast`,
    [`MESSAGES_PLAN.md`](./MESSAGES_PLAN.md)) and `DX-CUSTOMWORKER` (a game's own workers,
    [`CUSTOM_WORKERS_PLAN.md`](./CUSTOM_WORKERS_PLAN.md)), both API changes waiting for the owner's OK on their open
