@@ -92,8 +92,13 @@ export const RENDERER_STATS = Object.freeze({
   INPUT_LAG_MS: 39,
   INPUT_LAG_P95_MS: 40,
   INPUT_LAG_N: 41,
-  STRIDE_FLOATS: 42,
-  BUFFER_SIZE: 42 * 4,
+  /**
+   * DX-LIGHTTICK: the share of the recent frames (an average over about 16) that computed the light (the light pass into
+   * its target) rather than show the last one moved with the camera: 1 at lighting.updateInterval 1, about 1/N above.
+   */
+  LIGHT_FRAMES: 42,
+  STRIDE_FLOATS: 43,
+  BUFFER_SIZE: 43 * 4,
 });
 
 /**
@@ -427,6 +432,8 @@ export const WORKER_DISPLAY_CONFIG = Object.freeze({
       { key: 'GPU_PASSES', label: 'Passes', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'GPU_CASTERS', label: 'Casters', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'GPU_SHADOW_LIGHTS', label: 'ShadowLights', format: fmtNum, kind: STAT_KIND.COUNT },
+      // DX-LIGHTTICK: the share of frames that computed the light (lighting.updateInterval).
+      { key: 'LIGHT_FRAMES', label: 'LightFrames', format: fmtNum, kind: STAT_KIND.COUNT },
       // DBG-11: the renderer's always-on counters (the Render row's chips need detailed stats).
       { key: 'MESH_FILL_INSTANCES', label: 'MeshFill', format: fmtNum, kind: STAT_KIND.COUNT },
       { key: 'MESH_RT_DRAWS', label: 'MeshRT', format: fmtNum, kind: STAT_KIND.COUNT },

@@ -180,6 +180,7 @@ import { PixiGlowLayer } from '../render/pixi/glowLayer.js';
 import { PixiShadowMaps } from '../render/pixi/shadowMaps.js';
 import { PixiLampMap } from '../render/pixi/lampMap.js';
 import { PixiLighting } from '../render/pixi/lighting.js';
+import { PixiLightTick } from '../render/pixi/lightTick.js';
 import { PixiDecalTiles } from '../render/pixi/decalTiles.js';
 import { PixiScreenLayers } from '../render/pixi/screenLayers.js';
 import { layerIsVisible } from '../render/pixi/layerHelpers.js';
@@ -593,6 +594,12 @@ class PixiRenderer extends AbstractWorker {
     this.lightingEnabled = false;
     // N-256 PW-6: the light pass, its lights, tiles, splats, walls, face map, G-buffer and composites (src/render/pixi/lighting.js).
     this.lighting = new PixiLighting(this);
+    // DX-LIGHTTICK: lighting.updateInterval, which frames draw the shadow maps and compute the light (src/render/pixi/lightTick.js).
+    this.lightTick = new PixiLightTick(this);
+    // 1 when this frame computed the light, and the share of the recent frames that did (RENDERER_STATS.LIGHT_FRAMES: an
+    // average, as the stats are read every few frames, which would see one phase of the interval). A double from the start.
+    this._lightComputedThisFrame = 0;
+    this._lightFrameShare = 0.5;
     this.baseAmbient = 0.05; // Base ambient light level (0-1), read from config (night/minimum light)
     this.maxLights = 128; // Light-data texture width / capacity (config.lighting.maxLights)
     this.maxShadowCastingLights = LIGHTING_DEFAULTS.maxShadowCastingLights;
@@ -1029,6 +1036,10 @@ class PixiRenderer extends AbstractWorker {
       this.stats[RENDERER_STATS.GPU_PASSES] = this._gpuPassesThisFrame;
       this.stats[RENDERER_STATS.GPU_CASTERS] = this._gpuCastersThisFrame;
       this.stats[RENDERER_STATS.GPU_SHADOW_LIGHTS] = this._gpuShadowLightsThisFrame;
+      if (this.stats.length > RENDERER_STATS.LIGHT_FRAMES) {
+        this._lightFrameShare += (this._lightComputedThisFrame - this._lightFrameShare) * 0.0625;
+        this.stats[RENDERER_STATS.LIGHT_FRAMES] = this._lightFrameShare;
+      }
       this.stats[RENDERER_STATS.GPU_FPS] = this.currentFPS;
     }
 
@@ -2710,9 +2721,9 @@ class PixiRenderer extends AbstractWorker {
     if (started) this.miscTimeThisFrame += performance.now() - started;
   }
 
-  drawFrameShadows() {
+  drawFrameShadows(drawMaps = true) {
     const started = this.collectDetailedStats ? performance.now() : 0;
-    this.shadowMaps.update();
+    this.shadowMaps.update(drawMaps);
     if (started) this.shadowsTimeThisFrame = performance.now() - started;
   }
 
@@ -3071,6 +3082,7 @@ class PixiRenderer extends AbstractWorker {
     this._gpuPassesThisFrame = 0;
     this._gpuCastersThisFrame = 0;
     this._gpuShadowLightsThisFrame = 0;
+    this._lightComputedThisFrame = 0;
 
     // E-464b: the frame's render calls into one encoder, submitted after the present (before the pacer's mark) or, when
     // the frame throws, in the finally.
@@ -3086,13 +3098,17 @@ class PixiRenderer extends AbstractWorker {
         this.uploadTextureLookupIfNeeded();
         // DX-BARRIOS: the first decoration with a normal turns faces on (the G-buffer, the depth's planes).
         if (!this._facesUsed && DecorationPool.facesInUse()) this.lighting.useFaces();
-        this.lighting.drawFrameLights();
+        // DX-LIGHTTICK: which halves of the light this frame does (lighting.updateInterval: both every frame at 1).
+        const tick = this.lightTick;
+        tick.begin(this.lastReadFrame, resuming);
+        this._lightComputedThisFrame = tick.drawLight && this.lightingEnabled ? 1 : 0;
+        this.lighting.drawFrameLights(tick.drawLight, tick.drawMaps);
         // E-191: the sprites first, so a keyed frame's statics texture and instances are this frame's when the sun's
         // shadow pass draws them.
         this.drawFrameSprites();
-        this.drawFrameShadows();
+        this.drawFrameShadows(tick.drawMaps);
         this.drawFrameCustomLayers();
-        this.lighting.renderLightingToTexture();
+        this.lighting.renderLightingToTexture(tick);
         this.glowLayer.draw();
       }
       this.applyLayerVisibility();
@@ -3581,6 +3597,8 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         this.lighting.createFaceMap(lw, lh);
       }
       this.lighting.unbindUnshadedLayer();
+      // DX-LIGHTTICK: its copies off the old target too; the next frame computes the light into the new one.
+      this.lightTick.unbind();
       if (this.lighting.lightEdges !== null) {
         // DX-LIGHTEDGES: off the old target before _replaceRT destroys its bind groups; the canvas quad at the new size.
         this.lighting.bindLightEdges(PIXI.Texture.EMPTY.source, PIXI.Texture.EMPTY.source);

@@ -48,8 +48,10 @@ import {
   DEFAULT_LAYERS,
   LIGHTING_DEFAULTS,
   lightGlowResolutionOf,
+  lightUpdateIntervalOf,
 } from './configDefaults.js';
 import { Sun } from '../core/sun.js';
+import { LightingControl } from '../core/lightingControl.js';
 import { Layer } from '../core/layer.js';
 import { TileMap } from '../core/tileMap.js';
 import { computeBufferSize as computeRenderQueueBufferSize, RENDER_QUEUE_CAMERA_BYTES } from '../render/renderQueueLayout.js';
@@ -992,6 +994,12 @@ function initializeLightingAndRenderBuffers(scene) {
     // [count, light ids…] as Uint32: a light's entity id passes 65 535 in a scene of more entities.
     buffers.visibleLightsData = new SharedArrayBuffer(4 + maxLights * 4);
     new Uint32Array(buffers.visibleLightsData)[0] = 0;
+    // DX-LIGHTTICK: the lighting's live controls (lightingControl.js), lighting.updateInterval to start with.
+    buffers.lightingControl = new SharedArrayBuffer(LightingControl.BYTE_LENGTH);
+    LightingControl.bind(buffers.lightingControl);
+    LightingControl.updateInterval = lightUpdateIntervalOf(config.lighting.updateInterval);
+  } else {
+    LightingControl.unbind();
   }
 
   const maxShadowSprites = config.lighting.maxShadowSprites;

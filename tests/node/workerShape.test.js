@@ -120,6 +120,7 @@ for (const [file, className, minFields, make] of [
   ['render/pixi/shadowMaps.js', 'PixiShadowMaps', 8, async () => new (await import('../../src/render/pixi/shadowMaps.js')).PixiShadowMaps({})],
   ['render/pixi/lampMap.js', 'PixiLampMap', 15, async () => new (await import('../../src/render/pixi/lampMap.js')).PixiLampMap({})],
   ['render/pixi/lighting.js', 'PixiLighting', 20, async () => new (await import('../../src/render/pixi/lighting.js')).PixiLighting({})],
+  ['render/pixi/lightTick.js', 'PixiLightTick', 8, async () => new (await import('../../src/render/pixi/lightTick.js')).PixiLightTick({})],
   ['render/pixi/decalTiles.js', 'PixiDecalTiles', 1, async () => new (await import('../../src/render/pixi/decalTiles.js')).PixiDecalTiles({})],
   ['render/pixi/screenLayers.js', 'PixiScreenLayers', 1, async () => new (await import('../../src/render/pixi/screenLayers.js')).PixiScreenLayers({})],
 ]) {

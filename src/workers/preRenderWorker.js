@@ -64,6 +64,7 @@ import { VISIBILITY_MAX_OCCLUDERS, createVisibilityMemory, visibilityMemoryOpts 
 import { PIXI_KEYED_HEADER, PIXI_KEYED_HEADER_WORDS, emitTextureTablesLayout } from '../util/wasmMemoryMap.js';
 import { Grid as GridImport } from '../core/grid.js';
 import { Sun } from '../core/sun.js';
+import { LightingControl } from '../core/lightingControl.js';
 import {
     calculateCameraScreenBounds,
     screenBoundsToWorldBounds,
@@ -1191,8 +1192,9 @@ class PreRenderWorker extends AbstractWorker {
         this.maxShadowCastingLights = 20;
         this.maxShadowsPerLight = 15;
         this.maxShadowsPerEntity = 0;
-        this.shadowUpdateInterval = 1;
-        this._shadowUpdateTick = 0;
+        // DX-LIGHTTICK: the lighting.updateInterval the last shadow pack ran at, and the frame it packed (_packGpuShadows).
+        this._shadowPackInterval = 1;
+        this._shadowPackFrame = 0;
 
         // GC OPTIMIZATION: Pre-allocated buffer for Y-sorted light indices
         this._sortedLightEntities = [];
@@ -1851,10 +1853,8 @@ class PreRenderWorker extends AbstractWorker {
                 this.proxyToGlobalAnim, this.animationFrameStart, this.animationFrameCount, this.maxShadowCastingLights);
             this.maxShadowsPerLight = data.shadows.maxShadowsPerLight;
             this.maxShadowsPerEntity = data.shadows.maxShadowsPerEntity || 0;
-            this.shadowUpdateInterval = (data.shadows.shadowUpdateInterval | 0)
-                || (this.config.lighting?.shadowUpdateInterval | 0)
-                || 1;
-            this._shadowUpdateTick = 0;
+            this._shadowPackInterval = 1;
+            this._shadowPackFrame = 0;
         }
 
         // ========================================
@@ -4711,13 +4711,20 @@ class PreRenderWorker extends AbstractWorker {
             res.ways = 0;
             return res;
         }
-        const interval = this.shadowUpdateInterval | 0;
-        const skip = interval > 1 && (this._shadowUpdateTick % interval) !== 0;
-        this._shadowUpdateTick++;
+        // DX-LIGHTTICK: with lighting.updateInterval N above 1, the casters' rows are packed on the frames the renderer draws
+        // the shadow maps from (a frame number that is a multiple of N: lightTick.js), and on the first frame at a new N; the
+        // frames between publish the last pack again (the renderer draws no map from them unless a camera jump or a resize
+        // makes it, and then the last pack is at most N - 1 frames old).
+        const interval = LightingControl.updateInterval;
+        const frame = this.renderQueueFrame + 1;
+        const skip = interval > 1 && interval === this._shadowPackInterval && this._gpuShadowsFrom !== null
+            && frame % interval !== 0 && frame - this._shadowPackFrame < interval;
+        this._shadowPackInterval = interval;
         if (skip) {
             this._republishGpuShadows(dst, res);
             return res;
         }
+        this._shadowPackFrame = frame;
         const sunN = this._packGpuSun(dst, q);
         // DX-ONEPATH 4b: a keyed scan that declined (no full rows to take its frame): last frame's shadows stand, said once.
         if (sunN < 0) {
@@ -4768,7 +4775,7 @@ class PreRenderWorker extends AbstractWorker {
     }
 
     /**
-     * A skipped shadow frame (shadowUpdateInterval > 1) reports the last
+     * A skipped shadow frame (lighting.updateInterval > 1) reports the last
      * pack's counts, but the queue buffer alternates every frame: this one
      * holds rows from an older pack, or none (interval 2 always packs into the
      * same buffer). Copy the last pack's rows in. Plain loops: no per-frame view.

@@ -2,7 +2,7 @@
  * DBG-1: the Layers panel's Vis box hides everything a layer draws, on every render path. The real Pixi worker in Node
  * (workerHarness), its GPU passes stubbed:
  *   - castedShadows hidden clears the sun's and the lamps' maps once (the light pass samples them), and the first frame
- *     shown again draws them whatever shadowUpdateInterval is;
+ *     shown again draws them whatever lighting.updateInterval is (DX-LIGHTTICK);
  *   - a hidden entities layer casts nothing: its sun and stamp rows are left out;
  *   - a hidden lighting layer hides the unshaded composite;
  *   - a MESH layer's textured rows (the uvFill mesh on the stage) follow the layer's visibility.
@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 
 import { loadWorker, cloneWorker } from '../bench/workerHarness.mjs';
 import { Layer } from '../../src/core/layer.js';
+import { LightingControl } from '../../src/core/lightingControl.js';
 import { GPU_HDR_STAMP, GPU_HDR_SUN, GPU_HEADER_INTS } from '../../src/render/gpuQueueLayout.js';
 
 const IDS = { entities: 0, castedShadows: 1, lighting: 2, floor: 3 };
@@ -60,26 +61,45 @@ test('castedShadows hidden: the sun and lamp maps cleared once, drawn again the 
   px.lighting.lampMapRT = { name: 'lampMap' };
   px._sunMapOn = true;
   px._lampMapOn = true;
-  px.shadowMaps.shadowUpdateInterval = 3;
-  px.shadowMaps.shadowUpdateTick = 2;
+  // A light target, so lighting.updateInterval 3 draws the maps one frame of three (lightTick.js).
+  px.lighting.lightingRT = { width: 64, source: { pixelWidth: 64, pixelHeight: 36 } };
+  px._renderCameraX = 0;
+  px._renderCameraY = 0;
+  px._renderZoom = 1;
+  px._renderCameraRot = 0;
+  LightingControl.bind(new SharedArrayBuffer(LightingControl.BYTE_LENGTH));
+  LightingControl.updateInterval = 3;
   px.shadowMaps._drawMaps = function draw() {
-    draws.push(this.shadowUpdateTick - 1);
+    draws.push(px.lastReadFrame);
     // What a drawn frame leaves: the maps hold shadows again.
     this.sunMapDrew = true;
     this.sunMapClear = false;
     px.lampMap.mapClear = false;
   };
-  const layers = withLayers(['castedShadows']);
+  const frame = (n) => {
+    px.lastReadFrame = n;
+    px.lightTick.begin(n, false);
+    px.shadowMaps.update(px.lightTick.drawMaps);
+  };
+  const layers = withLayers([]);
   try {
-    px.shadowMaps.update();
-    px.shadowMaps.update();
+    frame(1);
+    frame(2);
+    assert.deepEqual(draws, [1], 'the first frame draws, the next waits its turn');
+    Layer._visible[IDS.castedShadows] = 0;
+    frame(3);
+    frame(4);
     assert.deepEqual(px.submits.map((t) => t.name), ['sunMap', 'lampMap'], 'cleared once, not every frame');
-    assert.deepEqual(draws, []);
+    assert.deepEqual(draws, [1]);
     layers.show('castedShadows');
-    px.shadowMaps.update();
-    assert.deepEqual(draws, [0], 'the first frame shown draws, though the interval is 3');
+    frame(5);
+    assert.deepEqual(draws, [1, 5], 'the first frame shown draws, though the interval is 3 and 5 is not its turn');
+    frame(6);
+    frame(7);
+    assert.deepEqual(draws, [1, 5, 6], 'then one frame of three again');
   } finally {
     layers.restore();
+    LightingControl.unbind();
   }
 });
 
