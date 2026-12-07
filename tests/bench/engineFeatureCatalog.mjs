@@ -701,6 +701,27 @@ export const ENGINE_FEATURES = [
     primary: ['logic0_STEP_MS'],
     load: [],
   },
+  // DX-MESSAGES: the entity message inbox, sent and drained through Messages (one script, a row per case). Its scene is
+  // messageStormScene (?kind=fast), timed by runPredatorAbab --scene: it is no scoreboard row.
+  ...[
+    ['messageRing1', 'fast1', 'one number'],
+    ['messageRing4', 'fast4', 'four numbers'],
+    ['messageRing16', 'fast16', 'sixteen numbers'],
+    ['messageRingMixed', 'mixed', 'lengths 1 to 16 interleaved'],
+    ['messageRingWriters4', 'writers4', 'four writers at once, four numbers'],
+  ].map(([id, kernelCase, what]) => ({
+    id,
+    name: `Entity message inbox: ${what}`,
+    module: 'src/util/messageRing.js',
+    kernel: {
+      script: 'tests/bench/messageRingMicrobench.mjs',
+      opsKey: `cases.${kernelCase}.opsPerSec`,
+      touches: ['src/core/messages.js'],
+    },
+    scene: null,
+    primary: ['logic0_STEP_MS'],
+    load: [],
+  })),
   {
     id: 'shadowStamp',
     name: 'Shadow caster stamp',

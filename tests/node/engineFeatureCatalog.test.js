@@ -70,6 +70,11 @@ const REQUIRED = [
   'unshaded',
   'tweenPool',
   'despawnLists',
+  'messageRing1',
+  'messageRing4',
+  'messageRing16',
+  'messageRingMixed',
+  'messageRingWriters4',
 ];
 
 test('catalog has one unique row per hot engine feature', () => {
