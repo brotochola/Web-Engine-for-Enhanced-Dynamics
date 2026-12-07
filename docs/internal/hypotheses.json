@@ -28068,6 +28068,17 @@
       "date": "2026-12-07",
       "result": "",
       "records": []
+    },
+    {
+      "id": "N-519",
+      "kind": "feature",
+      "area": "render",
+      "title": ".lpc shadows from the relief map: a layer casts from its pixels' height in the file's height map on top of N-515's tilt (the pose laid down by cos(tilt)), so a body on all fours (hurt_4) or curled up casts its own shape, and the relief replaces N-489's fixed slab (6 cell rows) as a lying body's thickness",
+      "statusText": "The owner, 2026-12-07, while N-515 (the engine reads each .lpc frame's tilt in place of groundY) was planned: one tilt per frame is enough, and \"anotalo al backlog\" for the relief. Every .lpc carries a normal and a height map beside its atlas (meta.maps, heightScale 16; lpcFile.js decodeLpc reads them), but scene.js does not load an .lpc's maps yet (\"wait for their own step\"), and ShadowCaster.setHeightMap throws on a character of layers (N-487). With tilt, a layer's point stands up * cos(tilt) above the floor; its relief would add the body's own depth, which tilt alone cannot know (hurt_4 at 45 is a body on hands and knees, cast as one card leaning back). First step: load the maps with the atlas (the same frames), then pictures of hurt_4, hurt_5 and the falls, slab against relief, before any code in the shadow programs.",
+      "status": "open",
+      "date": "2026-12-07",
+      "result": "",
+      "records": []
     }
   ],
   "records": [
