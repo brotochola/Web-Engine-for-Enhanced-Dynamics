@@ -21389,8 +21389,8 @@
     {
       "id": "DX-KINEMATIC",
       "title": "Kinematic bodies: Box2D has them, WeedJS's RigidBody.static holds dynamic, static and chain only; with them a child with a body could follow a parent (DX-PARENT)",
-      "status": "parked",
-      "statusText": "backlog, from DX-PARENT's design (2026-11-16) Parked by the owner 2026-12-07 (\"hasta que yo te diga\").",
+      "status": "open",
+      "statusText": "backlog, from DX-PARENT's design (2026-11-16) Parked by the owner 2026-12-07 (\"hasta que yo te diga\"). Reopened the same day: it goes with DX-PARENTTREE (owner, 2026-12-07).",
       "date": "2026-11-16",
       "area": "physics",
       "kind": "feature",
@@ -21401,8 +21401,10 @@
       ],
       "next": "Etapa 3 (pairs with DX-PARENTTREE): expose Box2D kinematic bodies in RigidBody so body-bearing children can follow a parent.",
       "records": [
-        "R-2300"
-      ]
+        "R-2300",
+        "R-2301"
+      ],
+      "rank": 5
     },
     {
       "id": "N-259",
@@ -21881,7 +21883,8 @@
         "nested children"
       ],
       "records": [
-        "R-1890"
+        "R-1890",
+        "R-2301"
       ],
       "result": "",
       "next": "Etapa 3 (when a game needs multi-level parent-child hierarchies): design pose composition down entity trees before coding.",
@@ -21891,8 +21894,8 @@
       "status": "open",
       "date": "2026-11-17",
       "title": "Entity hierarchies as a game engine has them: an entity with N children, children with children to any depth, parents with or without a body; each pose composed down the tree once a frame (parents before children)",
-      "statusText": "approved by the owner 2026-11-17 for the backlog, not now: \"the best version of this feature\", tested and measured to the end (DX-PARENTBENCH). v1 (DX-PARENT) has one level: the parent needs a body, the child has none, so a child is never a parent; designed 2026-11-23 (owner left it to e8): the tree composed in physics after the step and before the pose is published (writeChildPoses), a depth-ordered walk with body-less parents; a child with a body uses DX-KINEMATIC; to WASM or the pool threads if DX-PARENTBENCH shows big trees costing the step",
-      "rank": 13
+      "statusText": "approved by the owner 2026-11-17 for the backlog, not now: \"the best version of this feature\", tested and measured to the end (DX-PARENTBENCH). v1 (DX-PARENT) has one level: the parent needs a body, the child has none, so a child is never a parent; designed 2026-11-23 (owner left it to e8): the tree composed in physics after the step and before the pose is published (writeChildPoses), a depth-ordered walk with body-less parents; a child with a body uses DX-KINEMATIC; to WASM or the pool threads if DX-PARENTBENCH shows big trees costing the step Started 2026-12-07 by the owner (\"hagámosla\"), with DX-KINEMATIC and a demo scene of its own.",
+      "rank": 4
     },
     {
       "refs": [],
@@ -49254,6 +49257,15 @@
       "title": "Parked by the owner until he says: DX-CURBS, DX-BARRIOSTREETS, DX-KINEMATIC; Predator and the barrio keep a flat floor",
       "verdict": "note",
       "text": "The owner, 2026-12-07 afternoon: \"estas las estacionamos, hasta que yo te diga: DX-CURBS, DX-BARRIOSTREETS, DX-KINEMATIC\". Parked until he reopens one explicitly. Also decided: Predator and the Buenos Aires demo stay without a floor in relief (DX-FLOORNORMALS lives in its own demos). Note: DX-PARENTTREE's design gives a child with a body to DX-KINEMATIC, so a tree with bodied children waits with it."
+    },
+    {
+      "id": "R-2301",
+      "date": "2026-12-07",
+      "time": "14:13",
+      "timeFrom": "recorded",
+      "title": "The owner starts DX-PARENTTREE (entity trees of any depth) with DX-KINEMATIC (kinematic bodies) and a demo scene of their own",
+      "verdict": "note",
+      "text": "The owner, 2026-12-07 afternoon: \"DX-PARENTTREE: hagámosla\". On DX-KINEMATIC (explained: a kinematic body moves by its velocity, is not pushed by forces or collisions, and pushes dynamic bodies properly, which a teleported static or dynamic body does not): \"si DX-KINEMATIC tiene que entrar junto con DX-PARENTTREE, ok entonces\", with a scene that shows the new features, with clear code and comments. DX-KINEMATIC is reopened (it was parked earlier the same day, R-2300) and goes with DX-PARENTTREE."
     }
   ],
   "leads": [
