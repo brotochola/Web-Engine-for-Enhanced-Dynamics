@@ -26231,7 +26231,8 @@
         "R-2009",
         "R-2016",
         "R-2056",
-        "R-2314"
+        "R-2314",
+        "R-2315"
       ],
       "refs": [],
       "id": "DX-BUNDLE",
@@ -26240,8 +26241,8 @@
       "kind": "tools",
       "area": "tools",
       "result": "",
-      "statusText": "Asked by the owner 2026-11-24. Done: shaders stripped (E-560), every part in one gzip stream (R-2056), the engine once (R-2314, 945fba7f: production ESM 1 559 KB, gzip 1 170). Left: private names minified",
-      "next": "Private names (owner 2026-12-07: small gains do not interest him; measure what it saves now, after the dedup, before any work). A first visit starts 7 to 20 ms later from prepare since R-2314 (the synchronous inflate, 10 to 18 ms in Node): noted, not chased. Keep: one file (no wasm apart), ESM and UMD apart, debug and production, class and component names that saves and scenes read. Each step: every kind boots every demo, and a scene's start time is not worse against the bundle before.",
+      "statusText": "Asked by the owner 2026-11-24. Done: shaders stripped (E-560), every part in one gzip stream (R-2056), the engine once (R-2314, 945fba7f: production ESM 1 559 KB, gzip 1 170). Left: private names minified (R-2315: 1.6 to 4.4 %, waits on the owner)",
+      "next": "Private names: R-2315 measured 19 KB gzip (only \"_\" names) to at most 51 (every name not in weed.d.ts), 1.6 to 4.4 %; waits on the owner (small gains do not interest him, 2026-12-07). A first visit starts 7 to 20 ms later from prepare since R-2314 (the synchronous inflate, 10 to 18 ms in Node): noted, not chased. Keep: one file (no wasm apart), ESM and UMD apart, debug and production, class and component names that saves and scenes read. Each step: every kind boots every demo, and a scene's start time is not worse against the bundle before.",
       "aliases": [
         "bundle size",
         "minify"
@@ -49500,6 +49501,15 @@
       "commits": [
         "945fba7f"
       ]
+    },
+    {
+      "id": "R-2315",
+      "date": "2026-12-07",
+      "time": "19:14",
+      "timeFrom": "recorded",
+      "title": "Private names minified would save 19 KB gzip (only '_' names) to at most 51 (every name not in weed.d.ts): 1.6 to 4.4 % of the bundle",
+      "verdict": "answered",
+      "text": "What minifying property names would save, after R-2314 (the engine once in each bundle): a size probe, nothing made to run. terser 5.46 over the production webpack output of 945fba7f (worker_common, the page chunk and the 8 webpack workers, before buildBundle packs them), compress off, one nameCache for every file, gzip -9 of the two streams the bundle builds. The bundle carries them as base64 of gzip, so its raw bytes move by about 4/3 of the gzip change and its transfer by about the gzip change.\n- **None** (the same terser pass, no property names): JS streams 751.3 KB gzip (page 331.2, workers 420.1); the whole production ESM bundle is 1 559 KB raw, 1 170 gzip.\n- **Names starting with \"_\"** (2 915 names; keep_quoted): 732.3 KB gzip, -19.1 KB (the bundle about -25 KB raw, -1.6 %). The safe floor, but not proven safe: Pixi's own \"_\" fields are in it, and anything that reads one by a computed name would break.\n- **Every property but terser's DOM list, the 4 232 identifiers in types/weed.d.ts and quoted names** (10 735 names): 700.1 KB gzip, -51.3 KB (the bundle about -68 KB raw, -4.4 %). An upper bound: message keys and fields read by name would break; making it work means a reserved list kept by hand.\n- Reading: 1.6 to 4.4 % of the bundle. The owner said on 2026-12-07 that small gains do not interest him; this waits on his word."
     }
   ],
   "leads": [
