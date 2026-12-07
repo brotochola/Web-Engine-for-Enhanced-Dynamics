@@ -27833,7 +27833,8 @@
         "R-2282",
         "R-2286",
         "R-2303",
-        "R-2304"
+        "R-2304",
+        "R-2305"
       ],
       "rank": 6
     },
@@ -49310,6 +49311,19 @@
       "title": "The owner: no physics config at run time; update the docs; E-595 wait, pictures with trees first",
       "verdict": "answered",
       "text": "The owner's answers of 2026-12-07 about 14:35, after N-508's merge (R-2302):\n- Physics config live at run time (gravity and the rest through Scene.config.physics): no. Physics keys stay load-only.\n- The docs that still said \"no public setter yet\" for lighting.updateInterval: update them (REVIEW_PLAN's DX-LIGHTTICK\n  row and the release note now name Scene.config.lighting.updateInterval).\n- The other N-508 points stand as built: an entity's this.config stays the plain object; lighting.sun.colors load-only;\n  live keys without lighting keep their value and change nothing; Sun's keys clamp as Sun does, updateInterval throws.\n- E-595 (a nearest mip filter per spritesheet): he likes the API (`spritesheets: { civil1: { json, png, mipmapFilter:\n  'nearest' } }`) but sees no difference on the people in the pictures; he asks whether one global switch would do\n  instead, and for before/after pictures with trees. Nothing decided; pictures of the trees (trees only on nearest vs the\n  whole atlas on nearest vs today) asked of the E-595 agent."
+    },
+    {
+      "id": "R-2305",
+      "date": "2026-12-07",
+      "time": "15:02",
+      "timeFrom": "recorded",
+      "title": "E-595 pictures with trees: trees on nearest change 15-17 % of pixels at zoom 0.3-0.216, the whole atlas 25-40 %; a little crisper, nothing blocky, halos the same",
+      "verdict": "note",
+      "text": "E-595 (a nearest mip filter), pictures with trees for the owner (agent e595-perclass, 2026-12-07; branch\nopt/e595-perclass: f3d64905 Predator's ?treeMip=nearest|linear knob, which puts the `arboles` and `granero` sheets on\nnearest under ?light3d=1; 3659ad51 the capture tool's --toggle three, --look-at predator-trees, --sheets-label; test:node\n4087/0, test:demos 161/0 before the commits). No GPU pairs.\n\nPredator by night, the frozen moment of e585-night, the camera on the lamp with the most trees round it (36 within\n320 px), three sides at the same moment: today (trilinear) | trees and barns on nearest (per sheet) | the whole atlas on\nnearest (the global sampler). Freeze check 0 px at every zoom. Pixels apart from today, zoom 1 / 0.4 / 0.3 / 0.216:\n- GTX 1650 WebGL, trees only: 5.0 / 5.8 / 16.6 / 15.0 %; whole atlas: 6.3 / 30.6 / 39.9 / 34.5 %.\n- Radeon iGPU WebGL, trees only: 4.3 / 2.5 / 16.2 / 9.5 %; whole atlas: 5.5 / 26.5 / 35.1 / 24.8 %.\nSeen: the canopies a little crisper, more contrast between leaf clusters; nothing blocky; the lamp's halo the same on\nboth; at zoom 1 almost no change. Sharpness measured frame by frame in a 12 s zoom film (today left, trees nearest\nright): the ratio stays 0.97-1.01, its jumps on the same frames on both sides (the zoom, not the filter).\nThe agent's opinion: the difference on trees is small (seen side by side at x3), the global switch looks acceptable and is\nthe simple way (the atlas's sampler, no shader rewrite) where the gain was (-3 % GTX 1650, -7 % Radeon, single runs);\npairs needed before deciding. Pictures in tests/results/e595-trees/ (main folder, not linked from docs).",
+      "commits": [
+        "f3d64905",
+        "3659ad51"
+      ]
     }
   ],
   "leads": [
