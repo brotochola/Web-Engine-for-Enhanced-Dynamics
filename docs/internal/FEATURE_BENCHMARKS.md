@@ -48,7 +48,7 @@ knobs. By area:
   `painterAdobeStressScene`, `ySortOverlayScene`, `gpuYSortProbeScene`, `tweenStressScene`,
   `keyedPackStressScene` (pre-render's keyed and split pack; `gbuf=1` adds its G-buffer words),
   `bigWorldCullStressScene` (a world far larger than the view: the regime a cull grid pays in, E-127),
-  `directionalSpriteStressScene` (`mode=ds` or `hand`), `parentStressScene` (`Transform.parent` under load),
+  `directionalSpriteStressScene` (`mode=ds` or `hand`), `parentStressScene` (`Transform.parent` under load, `depth` for trees),
   `spriteMapsStressScene` (sprites with height and normal maps).
 - **Full-screen passes:** `screenPassStressScene` (`post`, the number of LAYER_KIND.SCREEN passes over Bunny Mark C, 0 by default; `amount`, 0 for copies; `backend`).
 - **Lighting and visibility:** `visPolyStressScene`, `compoundVisPolyStressScene` (`boxes`, `remeshEvery`,
