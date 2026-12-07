@@ -67,6 +67,13 @@ export class PixiAssets {
     this.textures = {}; // Store simple PIXI textures by name
     this.spritesheets = {}; // Store loaded spritesheets by name
     this.tilemaps = {}; // Store PIXI tileset textures by tilemap name (tile data comes from TileMap SAB)
+    /**
+     * DX-FLOORNORMALS: the tiling and static layers' floor pictures, by layer name (loadFloorPictures): the texture their
+     * maps are twins of, its normal page's source (null: the maps did not load, the layer is left out) and whether it
+     * repeats.
+     * @type {Record<string, { texture: string, source: object|null, wrap: boolean }>}
+     */
+    this.floorPictures = {};
     // The atlas's frames copied for Pixi's own sprites, by name (standaloneTexture).
     this.standaloneTextures = new Map();
     // ========================================
@@ -375,6 +382,41 @@ export class PixiAssets {
   }
 
   /**
+   * DX-FLOORNORMALS: the tiling and static layers' floor pictures (floorPictureLoad.js), each normal page a source: data,
+   * linear, no mipmaps, no premultiplied alpha, repeated for a TILING picture (its sampler wraps where the picture does)
+   * and clamped for a STATIC one. A scene's pictures replace the last scene's (SST-9 keeps the worker).
+   * @param {Record<string, { texture: string, wrap: boolean, page: { width: number, height: number, data: Uint8Array }
+   *   | null }>} [pictures]
+   */
+  loadFloorPictures(pictures = {}) {
+    for (const name in this.floorPictures) this.floorPictures[name].source?.destroy();
+    this.floorPictures = {};
+    for (const name in pictures || {}) {
+      const p = pictures[name];
+      if (!p) continue;
+      const page = p.page;
+      const source = page && page.data ? PIXI.TextureSource.from({
+        resource: page.data,
+        width: page.width,
+        height: page.height,
+        format: 'rgba8unorm',
+        scaleMode: 'linear',
+        addressMode: p.wrap ? 'repeat' : 'clamp-to-edge',
+        autoGenerateMipmaps: false,
+        alphaMode: 'no-premultiply-alpha',
+      }) : null;
+      if (source !== null) {
+        source.autoGarbageCollect = false;
+        if (source.style) {
+          source.style.scaleMode = 'linear';
+          source.style.addressMode = p.wrap ? 'repeat' : 'clamp-to-edge';
+        }
+      }
+      this.floorPictures[name] = { texture: p.texture, source, wrap: p.wrap === true };
+    }
+  }
+
+  /**
    * The atlas's Pixi source over its pages' pictures: a texture array, a layer a page (atlasPages.js, DX-ONEPATH step 5),
    * which every atlas reader binds. It premultiplies on upload (PMA on the GPU, as PixiJS 8's default alphaMode did for the
    * one picture): InstancedSpriteBatch's fragment does not premultiply again (that darkens soft alpha).
@@ -447,6 +489,10 @@ export class PixiAssets {
       if (tileset && tileset.source) sources.add(tileset.source);
       const normals = this.tilemaps[id]?.normalSource;
       if (normals) sources.add(normals);
+    }
+    for (const name in this.floorPictures) {
+      const source = this.floorPictures[name].source;
+      if (source) sources.add(source);
     }
     for (const source of sources) textures.initSource(source);
   }

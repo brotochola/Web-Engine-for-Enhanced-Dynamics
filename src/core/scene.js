@@ -72,6 +72,7 @@ import { startAssetWorker } from './assetWorkerClient.js';
 import { loadBakedAtlas } from './atlas/bakedAtlas.js';
 import { loadPackedAtlas } from './atlas/packedAtlas.js';
 import { loadTilemaps } from './tileMapLoad.js';
+import { loadFloorPictures } from './floorPictureLoad.js';
 import { buildTextureMetadata } from './atlas/textureMetadata.js';
 import { Camera } from './camera.js';
 import { Time, simClockStepMs } from './timeScale.js';
@@ -256,6 +257,11 @@ class Scene extends SceneCore {
     super();
     this.game = game; // Reference to GameEngine orchestrator
     this.loadedTextures = null;
+    /**
+     * DX-FLOORNORMALS: the floor maps of the tiling and static layers that bring them, by layer name (floorPictureLoad.js):
+     * the texture they are twins of and its normal page (null: they did not load, the layer is left out).
+     */
+    this.loadedFloorPictures = {};
     /** Absolute scene module href for workers. Set by GameEngine.loadScene. */
     this.sceneScriptUrl = null;
     /**
@@ -2004,6 +2010,13 @@ class Scene extends SceneCore {
     this._takeWorkerLoadMarks('tilemap', marks);
   }
 
+  /** DX-FLOORNORMALS: the tiling and static layers' floor maps made normal pages in tilemap workers (floorPictureLoad.js). */
+  async _loadFloorPicturesParallel(layers, textures) {
+    const { loaded, marks } = await loadFloorPictures(layers, textures);
+    Object.assign(this.loadedFloorPictures, loaded);
+    this._takeWorkerLoadMarks('tilemap', marks);
+  }
+
   async _loadShaderSources(imageUrls) {
     this._loadedShaderSources = {};
     // Tag-at-load: names used as a compute source anywhere in config.layers are
@@ -2108,6 +2121,7 @@ class Scene extends SceneCore {
     this.loadedTextures = {};
     this.loadedSpritesheets = {};
     this.loadedTilemaps = {};
+    this.loadedFloorPictures = {};
     this.loadedAdobeAnimateAssets = {};
 
     const textures = imageUrls?.textures || {};
@@ -2167,7 +2181,11 @@ class Scene extends SceneCore {
 
     const loads = Promise.all([
       atlasPromise.then(step('atlas')),
-      this._loadTilemapsParallel(imageUrls?.tilemaps).then(step('tilemaps')),
+      // DX-FLOORNORMALS: the layers' floor maps load beside the tilemaps, in the same step.
+      Promise.all([
+        this._loadTilemapsParallel(imageUrls?.tilemaps),
+        this._loadFloorPicturesParallel(this.config.layers, textures),
+      ]).then(step('tilemaps')),
       flowfieldsPromise.then(step('flowfields')),
       this._loadShaderSources(imageUrls).then(step('shaders')),
       audioPromise.then(step('sounds')),
@@ -3131,6 +3149,7 @@ class Scene extends SceneCore {
     this.loadedSpritesheets = {};
     this.loadedTextures = {};
     this.loadedTilemaps = {};
+    this.loadedFloorPictures = {};
     this.loadedAdobeAnimateAssets = {};
     this.decalTextureData = null;
     this.decalMemory = null;

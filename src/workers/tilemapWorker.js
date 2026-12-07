@@ -7,10 +7,13 @@
 // DX-FLOORNORMALS, a second job for a tilemap that brings maps (floorNormals.js tilesetNormalPageFromBlobs):
 //   { id, job: 'tilemapNormals', name, color: Blob, normalMap: Blob|null, heightMap: Blob|null, gray, tileWidth, tileHeight }
 //     → { id, ok: true, result: { width, height, data }, marks } (data's buffer transferred)
+// and a third for a tiling or static layer whose config brings maps (floorNormals.js pictureNormalPageFromBlobs), the
+// same answer:
+//   { id, job: 'pictureNormals', name, color: Blob, normalMap: Blob|null, heightMap: Blob|null, gray, wrap }
 
 import { TileMap, tiledFromBytes } from '../core/tileMap.js';
 import { loadMark, takeLoadMarks } from '../util/loadMarks.js';
-import { tilesetNormalPageFromBlobs } from '../render/floorNormals.js';
+import { pictureNormalPageFromBlobs, tilesetNormalPageFromBlobs } from '../render/floorNormals.js';
 
 /**
  * Parse a tilemap's JSON and lay its tile layers out (TileMap.buffersFromTiled).
@@ -26,12 +29,13 @@ export function tilemapJob(msg) {
 }
 
 /**
- * DX-FLOORNORMALS: a tileset's normal page, its answer (a promise: its pictures decode first).
+ * DX-FLOORNORMALS: a tileset's normal page ('tilemapNormals') or a layer picture's ('pictureNormals'), its answer (a
+ * promise: its pictures decode first).
  * @param {object} msg
  */
 export async function runTilemapNormalsMessage(msg) {
   try {
-    const result = await tilesetNormalPageFromBlobs(msg);
+    const result = msg.job === 'pictureNormals' ? await pictureNormalPageFromBlobs(msg) : await tilesetNormalPageFromBlobs(msg);
     loadMark('tilemap normals made');
     return { id: msg.id, ok: true, result, marks: takeLoadMarks() };
   } catch (error) {
@@ -52,7 +56,7 @@ export function runTilemapMessage(msg) {
 if (typeof self !== 'undefined' && typeof self.postMessage === 'function' && typeof WorkerGlobalScope !== 'undefined') {
   loadMark('tilemap worker modules');
   self.onmessage = (e) => {
-    if (e.data?.job !== 'tilemapNormals') {
+    if (e.data?.job !== 'tilemapNormals' && e.data?.job !== 'pictureNormals') {
       self.postMessage(runTilemapMessage(e.data));
       return;
     }

@@ -55,6 +55,8 @@ const LAYER = {
     'zIndex', 'kind', 'maxItems', 'alphaBySun', 'dynamicResolution', 'margin', 'parallax', 'zoomParallax', 'pixelSnap',
     'resource', 'scale', 'sortWithEntities', 'sunProjected', 'volumeFloor', 'texture', 'textureId', 'tileScale',
     'tilemap', 'maxParticles', 'gpuRings',
+    // DX-FLOORNORMALS: a tiling or static layer's floor maps, beside its texture.
+    'normalMap', 'heightMap',
   ]),
   shader: ANY,
 };
