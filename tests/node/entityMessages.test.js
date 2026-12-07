@@ -37,8 +37,17 @@ function warnings(fn) {
   return lines;
 }
 
-/** Let the MessagePorts deliver what was posted. */
-const portsDeliver = () => new Promise((resolve) => setTimeout(resolve, 20));
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Let the MessagePorts deliver what was posted: until `arrived()` holds (at most 5 s), then 20 ms more, for a message that
+ * should not arrive to show itself. A fixed 20 ms was too short on a loaded VM (Windows ARM, measure:all of v0.17.0).
+ */
+async function portsDeliver(arrived) {
+  const end = Date.now() + 5000;
+  while (!arrived() && Date.now() < end) await delay(5);
+  await delay(20);
+}
 
 function closeAll(ports) {
   for (const port of ports.page) port.close();
@@ -140,7 +149,7 @@ test('send: a target on this logic worker gets a copy queued here; one on anothe
     ports.logic[1].peers[0].postMessage({ msg: SEND_ENVELOPE, target: 6, gen: 0, data: [1, 2] });
     ports.page[0].postMessage({ msg: SEND_ENVELOPE, target: 2, gen: 0, data: 'from the page' });
     ports.page[0].postMessage({ msg: 'somethingElse' });
-    await portsDeliver();
+    await portsDeliver(() => atLogic1.length >= 1 && Messages.queue.length >= 3);
     assert.deepEqual(atLogic1, [{ msg: SEND_ENVELOPE, target: 5, gen: 4, data: { quest: 'rescue', reward: 0 } }]);
     assert.deepEqual(
       Messages.queue.map((e) => [e.target, e.data]),
@@ -164,7 +173,7 @@ test('send from the page goes through its port to each logic worker; a thread wi
     Messages.send(3, 'a');
     Messages.send(2, 'b');
     Messages.send(7, 'c');
-    await portsDeliver();
+    await portsDeliver(() => heard[0].length + heard[1].length >= 3);
     assert.deepEqual(heard, [[2], [3, 7]]);
   } finally {
     Messages.unbind();
