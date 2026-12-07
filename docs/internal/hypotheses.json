@@ -27844,7 +27844,7 @@
       ]
     },
     {
-      "id": "N-505",
+      "id": "N-507",
       "title": "send(data, i) right after a spawn holds the message until the entity is active, then delivers it (dropped if the entity died first): today send from the page returns false while the new entity is not active yet, and sendFast arrives",
       "status": "open",
       "kind": "feature",
@@ -27858,7 +27858,7 @@
       ]
     },
     {
-      "id": "N-506",
+      "id": "N-508",
       "title": "lighting.updateInterval changed while the game runs (a runtime setter for a quality menu), and Predator and the barrio demo at 2 by default (the engine stays at 1)",
       "status": "open",
       "kind": "feature",
@@ -49090,7 +49090,7 @@
       "timeFrom": "recorded",
       "title": "The owner's answers: merge DX-MESSAGES, DX-CUSTOMWORKER and E-596; the floor's relief in a scene of its own (a mouse flashlight), not the barrio or Predator; E-595 chosen per entity type; send held until the entity is active; updateInterval settable at run time, demos at 2",
       "verdict": "note",
-      "text": "The owner's answers, 2026-12-07 about 11:45, after the night's work was shown to him:\n\n- DX-MESSAGES: merge it (\"metelo en main, sí; no me importa que rompa la API vieja\"). Merged (R-2283).\n- A send right after a spawn: \"habría que guardar ese mensaje hasta que la entidad esté activa\". Filed as N-505.\n- E-596: \"genial\", \"sí\". Merged (R-2285).\n- DX-CUSTOMWORKER: the API and its five calls as built, yes. Merged (R-2284).\n- DX-FLOORNORMALS: yes to the engine and its API, \"me encanta que WeedJS lo tenga\", but not in these games and demos (the\n  barrio, Predator): a scene of its own that shows the API and the result, e.g. a flashlight moved with the mouse, a 3D\n  cone light. It merges with that scene; the barrio's and Predator's relief commits stay off main.\n- E-595: a nearest mip filter chosen per entity type or the like: flexibility for the developers, easy to use, all\n  optimized, \"linda API, siempre\".\n- DX-LIGHTTICK: yes to a setter of lighting.updateInterval while the game runs, and Predator and the barrio at 2\n  (\"dejalos en 2\"). Filed as N-506.\n- He watched the custom workers scene, the floor in relief, the light every second frame (DX-LIGHTTICK: \"genial\") and\n  E-595's pictures."
+      "text": "The owner's answers, 2026-12-07 about 11:45, after the night's work was shown to him:\n\n- DX-MESSAGES: merge it (\"metelo en main, sí; no me importa que rompa la API vieja\"). Merged (R-2283).\n- A send right after a spawn: \"habría que guardar ese mensaje hasta que la entidad esté activa\". Filed as N-507.\n- E-596: \"genial\", \"sí\". Merged (R-2285).\n- DX-CUSTOMWORKER: the API and its five calls as built, yes. Merged (R-2284).\n- DX-FLOORNORMALS: yes to the engine and its API, \"me encanta que WeedJS lo tenga\", but not in these games and demos (the\n  barrio, Predator): a scene of its own that shows the API and the result, e.g. a flashlight moved with the mouse, a 3D\n  cone light. It merges with that scene; the barrio's and Predator's relief commits stay off main.\n- E-595: a nearest mip filter chosen per entity type or the like: flexibility for the developers, easy to use, all\n  optimized, \"linda API, siempre\".\n- DX-LIGHTTICK: yes to a setter of lighting.updateInterval while the game runs, and Predator and the barrio at 2\n  (\"dejalos en 2\"). Filed as N-508.\n- He watched the custom workers scene, the floor in relief, the light every second frame (DX-LIGHTTICK: \"genial\") and\n  E-595's pictures."
     }
   ],
   "leads": [

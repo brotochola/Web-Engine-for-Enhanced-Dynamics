@@ -21,8 +21,8 @@ order unless the owner asks for something specific:
    Then, by the owner's call of 2026-12-06, done and merged on 2026-12-07: `DX-MESSAGES` (one way to message anything:
    `send` and `sendFast`, R-2283), `DX-CUSTOMWORKER` (a game's own workers, R-2284) and `E-596` (the twin page with a
    point-sampled mip chain, R-2285); `E-594` dropped (R-2281). Open from the owner's answers of 2026-12-07 (R-2286):
-   `E-595` (a nearest mip filter chosen per entity type), `N-506` (`lighting.updateInterval` at run time, the demos at
-   2) and `N-505` (a `send` right after a spawn held until the entity is active).
+   `E-595` (a nearest mip filter chosen per entity type), `N-508` (`lighting.updateInterval` at run time, the demos at
+   2) and `N-507` (a `send` right after a spawn held until the entity is active).
 3. **Etapa 3 — Features for demos / next game:** `DX-FLOORNORMALS` (built on `dx/floornormals`; the owner wants it out
    of the barrio and Predator and shown in a scene of its own, a mouse flashlight with a 3D cone, before it merges),
    then `DX-CURBS` / `DX-BARRIOSTREETS` / `DX-PARENTTREE` / `DX-KINEMATIC` as product priorities dictate.
