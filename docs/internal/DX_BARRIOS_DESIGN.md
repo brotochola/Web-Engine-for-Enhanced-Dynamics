@@ -301,7 +301,7 @@ Height and normal maps get three fixes.
 
 Today's inputs, for the guide: `normalMap` is standard RGB in OpenGL's convention (green up; DirectX's is not supported);
 `heightMap` is WeedJS's 16 bits (R·256 + G in 1/64 px, what `npm run maps` writes) or greyscale 8-bit with
-`{ png, gray: <px of white> }` (a 16-bit greyscale PNG loses its low byte in the browser).
+`{ png, maxHeight: <px of white> }` (a 16-bit greyscale PNG loses its low byte in the browser).
 
 ## DX-STDOBJECTS
 

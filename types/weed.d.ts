@@ -1146,10 +1146,11 @@ export interface SceneSpritesheetAsset extends Record<string, unknown> {
   directions?: Record<string, SpriteDirectionGroup> | false;
   /**
    * DX-MAPS: a twin of the sheet (same frames, same places) with each pixel's height above the floor: R·256 + G in 1/64
-   * px, or `{ png, gray }` for a greyscale picture whose white is `gray` px. With lighting, the sheet's sprites are lit as
-   * the surface it says (and the normals come from it when there is no normalMap or reliefMap).
+   * px, or `{ png, maxHeight }` for a greyscale picture whose white is `maxHeight` px (black is the floor). With
+   * lighting, the sheet's sprites are lit as the surface it says (and the normals come from it when there is no
+   * normalMap or reliefMap).
    */
-  heightMap?: string | { png: string; gray?: number };
+  heightMap?: string | { png: string; maxHeight: number };
   /**
    * DX-MAPS: a twin of the sheet with each pixel's normal, RGB in the camera's space: x right, y up, z out of the screen
    * (OpenGL's convention, green up; DirectX's is not supported). Without a heightMap the pixels stand where the sprite's
@@ -1189,11 +1190,11 @@ export interface SceneTilemapAsset {
    */
   normalMap?: string;
   /**
-   * DX-FLOORNORMALS: a twin of the tileset with each pixel's height: R·256 + G in 1/64 px, or `{ png, gray }` for a
-   * greyscale picture whose white is `gray` px (as a sheet's heightMap). Its slopes inside each tile give the floor's
-   * normals; the floor itself stays at height 0.
+   * DX-FLOORNORMALS: a twin of the tileset with each pixel's height: R·256 + G in 1/64 px, or `{ png, maxHeight }` for
+   * a greyscale picture whose white is `maxHeight` px (as a sheet's heightMap). Its slopes inside each tile give the
+   * floor's normals; the floor itself stays at height 0.
    */
-  heightMap?: string | { png: string; gray?: number };
+  heightMap?: string | { png: string; maxHeight: number };
 }
 
 export interface SceneAssetsManifest {
@@ -3554,10 +3555,10 @@ export interface LayerSceneConfigEntry {
   normalMap?: string;
   /**
    * DX-FLOORNORMALS, `kind: LAYER_KIND.TILING` or `STATIC`: the floor's relief as heights, a twin of `texture`: WeedJS's
-   * 16-bit heights (R·256 + G in 1/64 px) or `{ png, gray }`, a greyscale picture whose white is `gray` px. Its slopes
-   * give the normals; a tiling picture's wrap round its edges, so its relief repeats without seams.
+   * 16-bit heights (R·256 + G in 1/64 px) or `{ png, maxHeight }`, a greyscale picture whose white is `maxHeight` px.
+   * Its slopes give the normals; a tiling picture's wrap round its edges, so its relief repeats without seams.
    */
-  heightMap?: string | { png: string; gray?: number };
+  heightMap?: string | { png: string; maxHeight: number };
   /**
    * `kind: LAYER_KIND.GPU_PARTICLES`: particles across the writer rings (main thread, each logic worker, particle worker),
    * split by `gpuRings`; each ring rounds down to a power of two. Default 100000.

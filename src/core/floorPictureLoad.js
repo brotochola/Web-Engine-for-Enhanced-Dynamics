@@ -76,7 +76,7 @@ export async function loadFloorPictures(layers, textures, { startWorker = (scrip
       ]);
       const spec = {
         name, color: color.body, normalMap: normalMap ? normalMap.body : null, heightMap: heightMap ? heightMap.body : null,
-        gray: heightSpec ? heightSpec.gray : 0, wrap,
+        maxHeight: heightSpec ? heightSpec.maxHeight : 0, wrap,
       };
       const page = await runJobOrHere(worker, 'pictureNormals', spec, [], () => pictureNormalPageFromBlobs(spec));
       loadMark('floor picture normals');

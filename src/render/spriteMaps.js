@@ -11,7 +11,7 @@
  *
  * What a sheet gives (assets.spritesheets.<name>):
  * - `heightMap`: a PNG twin of its sheet (same frames, same places). Its height is R·256 + G in 1/64 px by default; a
- *   greyscale picture says so, `heightMap: { png, gray: 120 }` (white is 120 px).
+ *   greyscale picture says so, `heightMap: { png, maxHeight: 120 }` (white is 120 px, black the floor).
  * - `normalMap`: a PNG twin in the usual RGB encoding, in the camera's space: x right, y up, z out of the screen (OpenGL's
  *   convention, green up; DirectX's is not supported).
  * - `reliefMap` (DX-RELIEF): a greyscale PNG twin of how far the shape bulges, not how high it is (what many 2D tools give),
@@ -108,15 +108,33 @@ export function decodeOctahedral(a, b) {
  * @param {Uint8ClampedArray} rgba the heightMap's pixels for the frame, w·h·4
  * @param {number} w
  * @param {number} h
- * @param {number} gray 0 for R·256 + G in 1/64 px; else the px that white is (a greyscale picture, R)
+ * @param {number} maxHeight 0 for R·256 + G in 1/64 px; else the px that white is (a greyscale picture, R)
  * @returns {Float32Array}
  */
-export function readHeights(rgba, w, h, gray = 0) {
+export function readHeights(rgba, w, h, maxHeight = 0) {
   const out = new Float32Array(w * h);
   for (let p = 0, q = 0; p < w * h; p++, q += 4) {
-    out[p] = gray > 0 ? (rgba[q] / 255) * gray : (rgba[q] * 256 + rgba[q + 1]) / HEIGHT_UNITS;
+    out[p] = maxHeight > 0 ? (rgba[q] / 255) * maxHeight : (rgba[q] * 256 + rgba[q + 1]) / HEIGHT_UNITS;
   }
   return out;
+}
+
+/**
+ * What is wrong with a heightMap written as an object, `{ png, maxHeight }` (an 8-bit greyscale picture, `maxHeight` the
+ * px that white stands for, black the floor): a missing or non-positive `maxHeight`, or no `png`. Null when it is right.
+ * A heightMap given as a plain URL (WeedJS's 16 bits) has no `maxHeight` and is not checked here.
+ * @param {object} spec the heightMap object
+ * @returns {string|null}
+ */
+export function heightMapObjectProblem(spec) {
+  if (typeof spec.png !== 'string' || !spec.png) {
+    return `heightMap { png, maxHeight }: png is the URL of the greyscale picture, not ${JSON.stringify(spec.png)} (got ${JSON.stringify(spec)})`;
+  }
+  const maxHeight = Number(spec.maxHeight);
+  if (!(maxHeight > 0) || !Number.isFinite(maxHeight)) {
+    return `heightMap { png, maxHeight }: maxHeight is how many px white stands for, a number above 0 (got ${JSON.stringify(spec)})`;
+  }
+  return null;
 }
 
 /**
@@ -247,15 +265,15 @@ export function opaqueMask(rgba, w, h, threshold = 127) {
 /**
  * Everything above for one frame: its colour, its maps (either may be null), and the twin texels for its rectangle.
  * @param {{ color: Uint8ClampedArray, height: Uint8ClampedArray|null, normal: Uint8ClampedArray|null,
- *   relief?: Uint8ClampedArray|null, w: number, h: number, gray?: number, strength?: number, reliefStrength?: number,
+ *   relief?: Uint8ClampedArray|null, w: number, h: number, maxHeight?: number, strength?: number, reliefStrength?: number,
  *   heightScale?: number }} frame
  * @returns {Uint8ClampedArray|null} null when the frame has no map
  */
 export function frameTwinTexels({
-  color, height, normal, relief = null, w, h, gray = 0, strength = 1, reliefStrength = RELIEF_STRENGTH, heightScale = 1,
+  color, height, normal, relief = null, w, h, maxHeight = 0, strength = 1, reliefStrength = RELIEF_STRENGTH, heightScale = 1,
 }) {
   if (height === null && normal === null && relief === null) return null;
-  return maskTwinTexels({ opaque: opaqueMask(color, w, h), height, normal, relief, w, h, gray, strength, reliefStrength, heightScale });
+  return maskTwinTexels({ opaque: opaqueMask(color, w, h), height, normal, relief, w, h, maxHeight, strength, reliefStrength, heightScale });
 }
 
 /**
@@ -264,17 +282,17 @@ export function frameTwinTexels({
  * unless a normal map does, and where the frame has no height map its relief goes where the heights go. DX-MAPCAMERA: the
  * heights and the relief times `heightScale` (artCameraHeightScale), before anything reads them, the Sobel's normals too.
  * @param {{ opaque: Uint8Array, height: Uint8ClampedArray|null, normal: Uint8ClampedArray|null,
- *   relief?: Uint8ClampedArray|null, w: number, h: number, gray?: number, strength?: number, reliefStrength?: number,
+ *   relief?: Uint8ClampedArray|null, w: number, h: number, maxHeight?: number, strength?: number, reliefStrength?: number,
  *   heightScale?: number }} frame
  * @returns {Uint8ClampedArray|null} null when the frame has no map
  */
 export function maskTwinTexels({
-  opaque, height, normal, relief = null, w, h, gray = 0, strength = 1, reliefStrength = RELIEF_STRENGTH, heightScale = 1,
+  opaque, height, normal, relief = null, w, h, maxHeight = 0, strength = 1, reliefStrength = RELIEF_STRENGTH, heightScale = 1,
 }) {
   if (height === null && normal === null && relief === null) return null;
   let heights = null;
   if (height !== null) {
-    heights = scaleHeights(readHeights(height, w, h, gray), heightScale);
+    heights = scaleHeights(readHeights(height, w, h, maxHeight), heightScale);
     fixOutline(heights, opaque, w, h);
   }
   const reliefs = relief !== null

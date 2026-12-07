@@ -59,11 +59,11 @@ test('the key\'s text: the format, version, code, assets, resolved options and s
     maxAtlasWidth: 4096, maxAtlasHeight: 4096, atlasPadding: 2, trimImages: true, trimAlphaThreshold: 0,
     sceneHeightScaleY: null, builtins: [['_lightGlow', true]],
   });
-  assert.deepEqual(atlasCacheSources({ b: '/b.png', a: '/a.png', spritesheets: { s: { json: '/s.json', png: '/s.png', heightMap: { png: '/h.png' }, reliefMap: '/r.png' } } }),
+  assert.deepEqual(atlasCacheSources({ b: '/b.png', a: '/a.png', spritesheets: { s: { json: '/s.json', png: '/s.png', heightMap: { png: '/h.png', maxHeight: 2 }, reliefMap: '/r.png' } } }),
     ['/a.png', '/b.png', '/h.png', '/r.png', '/s.json', '/s.png']);
   assert.equal(atlasCacheSources({ spritesheets: { adobe: { jsonData: {}, img: {} } } }), null, 'an Adobe Animate sheet: no cache');
-  assert.deepEqual(resolveAssetUrls({ a: 'x.png', spritesheets: { s: { png: 'y.png', heightMap: { png: 'h.png', gray: 2 } } } }, (u) => `/r/${u}`),
-    { a: '/r/x.png', spritesheets: { s: { png: '/r/y.png', heightMap: { png: '/r/h.png', gray: 2 } } } });
+  assert.deepEqual(resolveAssetUrls({ a: 'x.png', spritesheets: { s: { png: 'y.png', heightMap: { png: 'h.png', maxHeight: 2 } } } }, (u) => `/r/${u}`),
+    { a: '/r/x.png', spritesheets: { s: { png: '/r/y.png', heightMap: { png: '/r/h.png', maxHeight: 2 } } } });
 });
 
 test('a source build\'s key holds its atlas code: a changed module misses', async () => {

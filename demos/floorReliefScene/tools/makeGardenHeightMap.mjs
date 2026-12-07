@@ -18,7 +18,7 @@ import { decodePng, encodePng } from '../../lightBenchScene/tools/png.mjs';
 const repo = `${path.resolve(fileURLToPath(new URL('../../../', import.meta.url)))}/`;
 const SOURCE = repo + 'demos/img/tilemap/2.png';
 const OUTPUT = repo + 'demos/floorReliefScene/assets/garden_height.png';
-/** The px white stands for in the output (assets.tilemaps.garden.heightMap.gray). */
+/** The px white stands for in the output (assets.tilemaps.garden.heightMap.maxHeight). */
 export const HEIGHT_OF_WHITE = 4;
 
 const BLOCK_W = 96;

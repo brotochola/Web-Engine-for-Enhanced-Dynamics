@@ -104,7 +104,7 @@ function pictureKey(d) {
 
 /** The maps' settings that change their texels in the twin page, beside the texels (paintMapsPage's maskTwinTexels). */
 function mapsSettings(maps) {
-  return `${maps.gray ?? 0}|${maps.reliefStrength ?? 0}|${maps.heightScale ?? 1}|${maps.heightImg ? 1 : 0}${maps.normalImg ? 1 : 0}${maps.reliefImg ? 1 : 0}`;
+  return `${maps.maxHeight ?? 0}|${maps.reliefStrength ?? 0}|${maps.heightScale ?? 1}|${maps.heightImg ? 1 : 0}${maps.normalImg ? 1 : 0}${maps.reliefImg ? 1 : 0}`;
 }
 
 const MAP_IMAGES = ['heightImg', 'normalImg', 'reliefImg'];

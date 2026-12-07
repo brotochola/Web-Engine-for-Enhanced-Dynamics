@@ -65,7 +65,7 @@ test('every level pixel depth reads keeps each window\'s texels its own: the pag
       for (let p = 0; p < w * h; p++) heights.data.set([z >> 8, z & 255, 0, 255], p * 4);
       return {
         sourceImg: colour, sourceRect: { x: 0, y: 0, w, h }, frameRect: { x: 0, y: 0, w, h }, rect: { x: 0, y: 0, width: w, height: h },
-        maps: { heightImg: heights, normalImg: null, gray: 0 },
+        maps: { heightImg: heights, normalImg: null, maxHeight: 0 },
       };
     });
     const twin = paintMapsPage(frames, 64, 64, true, false);

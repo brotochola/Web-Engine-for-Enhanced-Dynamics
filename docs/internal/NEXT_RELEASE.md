@@ -627,7 +627,7 @@ Before it:
   fewest unfinished messages. A scene without it runs as before. New: the performance panel's custom rows, and
   `scene.workers.customWorkers`. Guide: `docs/guide/CUSTOM_WORKERS.md`.
 - **A floor in relief under the lamps** (DX-FLOORNORMALS, new; on only where a floor brings maps). A tilemap whose
-  `assets.tilemaps` entry has a `heightMap` (16 bits, or `{ png, gray }`) or a `normalMap` beside its `png`, or a
+  `assets.tilemaps` entry has a `heightMap` (16 bits, or `{ png, maxHeight }`) or a `normalMap` beside its `png`, or a
   `worldRect` shader floor with `shader.normalFragment`, is lit by the lamps and the sun as the surface its maps say.
   The relief shows where a light texel covers 2 world px or less (zoom · `lighting.resolution` of 0.5 or more) and fades
   out by 4. Guide: "A floor in relief" in `bible_of_weed_js.md`, and `TILEMAP.md`; demo: Floor Relief
@@ -686,3 +686,7 @@ Before it:
   (`.github/workflows/pages.yml`) and on a developer's machine. The npm
   package and the CDN links are unchanged. A fresh clone runs the demos from `src/` (`npm run dev`); the bundle's own
   pages (`dist/index.html`, `dist/smoke.html`) and `npm run test:bundle` need `npm run make_bundle` first.
+- **`heightMap: { png, gray }` is now `{ png, maxHeight }`** (the px white stands for; breaking, no alias). On a sheet's
+  `heightMap`, a tilemap's, and a `LAYER_KIND.TILING` or `STATIC` layer's. The object needs a `maxHeight` above 0: one
+  without it (the old `gray` key included) throws at load, naming `maxHeight`. A plain URL is unchanged (WeedJS's 16
+  bits). `npm run maps` takes `--max-height <px>` instead of `--gray <px>`.

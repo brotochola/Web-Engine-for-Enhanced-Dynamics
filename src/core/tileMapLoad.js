@@ -14,7 +14,7 @@ import { floorHeightSpec, tilemapMapsProblem, tilesetNormalPageFromBlobs } from 
 /**
  * Load a scene's tilemaps (config assets.tilemaps) and initialize TileMap on this thread. A tilemap that fails to load is
  * logged and left out, as before; the others keep their ids in the order the scene declares them.
- * @param {Record<string, { json: string, png: string, normalMap?: string, heightMap?: string | { png: string, gray?: number } }>
+ * @param {Record<string, { json: string, png: string, normalMap?: string, heightMap?: string | { png: string, maxHeight?: number } }>
  *   | null | undefined} tilemaps
  * @param {{ startWorker?: (script: string) => Promise<import('./assetWorkerClient.js').AssetWorker | null> }} [opts]
  * @returns {Promise<{ loaded: Record<string, { tilesetBitmap: ImageBitmap, normalPage?: { width: number, height: number,
@@ -59,7 +59,7 @@ export async function loadTilemaps(tilemaps, { startWorker = (script) => startAs
       if (normalMap || heightMap) {
         const spec = {
           name: tilemapId, color: tileset.body, normalMap: normalMap ? normalMap.body : null, heightMap: heightMap ? heightMap.body : null,
-          gray: heightSpec ? heightSpec.gray : 0, tileWidth: built.meta.tileWidth, tileHeight: built.meta.tileHeight,
+          maxHeight: heightSpec ? heightSpec.maxHeight : 0, tileWidth: built.meta.tileWidth, tileHeight: built.meta.tileHeight,
         };
         normalPage = await runJobOrHere(worker, 'tilemapNormals', spec, [], () => tilesetNormalPageFromBlobs(spec));
         loadMark('tilemap normals');
