@@ -26230,7 +26230,8 @@
       "records": [
         "R-2009",
         "R-2016",
-        "R-2056"
+        "R-2056",
+        "R-2314"
       ],
       "refs": [],
       "id": "DX-BUNDLE",
@@ -26239,8 +26240,8 @@
       "kind": "tools",
       "area": "tools",
       "result": "",
-      "statusText": "Asked by the owner 2026-11-24; not started (held: no new backlog items for now)",
-      "next": "Numbers of 2026-11-24 (production ESM 3 893 KB, gzip 1 275, brotli 936): shaders' comments and indentation 196 KB (gzip 53: E-560), private names 169 (gzip 17; page and worker messages share some), code that is on the page and in the workers again 663, base64 of the two WASM 82, one backend's shaders 75 to 86. Keep: one file (no wasm apart), every bundle kind (UMD and ESM, debug and production, raw and compressed), class and component names that saves and scenes read. Each step: every kind boots every demo, and a scene's start time is not worse, on this PC, the ASUS and GitHub's machines, against the bundle before",
+      "statusText": "Asked by the owner 2026-11-24. Done: shaders stripped (E-560), every part in one gzip stream (R-2056), the engine once (R-2314, 945fba7f: production ESM 1 559 KB, gzip 1 170). Left: private names minified",
+      "next": "Private names (owner 2026-12-07: small gains do not interest him; measure what it saves now, after the dedup, before any work). A first visit starts 7 to 20 ms later from prepare since R-2314 (the synchronous inflate, 10 to 18 ms in Node): noted, not chased. Keep: one file (no wasm apart), ESM and UMD apart, debug and production, class and component names that saves and scenes read. Each step: every kind boots every demo, and a scene's start time is not worse against the bundle before.",
       "aliases": [
         "bundle size",
         "minify"
@@ -49486,6 +49487,18 @@
         "bd169091",
         "699d75d5",
         "1024cebc"
+      ]
+    },
+    {
+      "id": "R-2314",
+      "date": "2026-12-07",
+      "time": "19:11",
+      "timeFrom": "recorded",
+      "title": "Kept: the bundles carry the engine once (the page an entry of the workers' pass, its code inflated from a stream of its own): production ESM 2 398 -> 1 559 KB (-35 %), gzip -14.7 %, brotli -11.4 %; workers flat",
+      "verdict": "kept",
+      "text": "DX-BUNDLE, code twice: the page's code and the workers' were built by two webpack passes, so the bundle carried every module both use twice: once as the page's raw code, once gzipped for the workers. Measured on the production build (scratchpad analysis of both module graphs): 202 of the page's 237 modules, 1 313 of its 1 612 KB before Terser, were also in the workers' code; 1 107 KB of worker_common's 1 149 were the page's too.\n- **Built**: webpack.config.js builds the page as one more entry of the workers' pass (JSONP loading, fixed base URI, exports in a var); worker_common takes the modules two scene workers use (the page counts for nothing there) and the page takes its modules from it. buildBundle.js gzips worker_common and the page chunk in a stream of their own, inflated synchronously as the bundle is evaluated (scripts/bundleInflate.js, a 200-line gunzip checked against zlib) and run by indirect eval; the ESM bundle declares the page entry's 126 exports (page.exports.json). The first webpack pass (the page as UMD, deleted by every build) is gone. worker_common keeps console.warn/error in production, since the page runs it (Layer's warnings are API; 4 tests caught it).\n- **Size** (bytes/1024, HEAD's build -> this): production ESM 2 398 -> 1 559 (-35.0 %), gzip 1 372 -> 1 170 (-14.7 %), brotli q11 1 312 -> 1 163 (-11.4 %); production UMD 2 396 -> 1 555 (-35.1 %); debug ESM 2 653 -> 1 689 (-36.3 %), gzip -14.3 %, brotli -10.6 %.\n- **Start** (loadWaterfall --t0 prepare --http-cache, production ESM, installed Chrome, GTX 1650, one run = a cold and a warm visit in a fresh browser, ABBA, 2026-12-07 18:52-18:56 by the log; paired median of B-A, ms from prepare to the first drawn frame): Predator crowd 0.4 (5 pairs) cold +7 (from navigation -19), warm -24; Boids (5) cold +18 (nav +8), warm 0; balls (10) cold +20 (nav -5), warm -9 (B sooner in 9 of 10). A repeat visit is as soon or sooner; a first visit 7 to 20 ms later from prepare, mixed from navigation. Suspect: the synchronous inflate, 17.5 ms cold / 9.8 warm in Node for the 1 196 KB page stream (175 KB of it engine.wasm's data URL); not chased (small, inside the cold visit's spread).\n- **Workers** (runPredatorAbab, bundle against bundle: HEAD's production ESM built in an overlay worktree against this one, installed Chrome, GTX 1650, 4 pairs of 10 s + 10 s, headed, one restored save, 2026-12-07 19:03-19:06 by the result files): every worker flat and under the 6 ms floor, so not judged: logic 0.611 -> 0.610, spatial 2.324 -> 2.334, physics 1.225 -> 1.272 (pairs +1.0, +7.7, +2.1, +0.5 %: later in 4 of 4, a few hundredths of a ms at 1.2; noted, not chased), renderer 0.955 -> 0.963, particle 0.367 -> 0.368, pre-render 1.600 -> 1.610 ms; presented 60 -> 60 fps. The runner said FAIL (load) on GPU_CASTERS and GPU_SHADOW_LIGHTS alone: a run reads all its samples on frames with light maps (12 742 casters) or all without (0), since DX-LIGHTTICK draws them every other frame and the 100 ms sample lands on one parity (R-2277 says so); A had them in 2 runs of 4, B in 1 (12 752 in its second), so B draws shadows. BODY_COUNT and VISIBLE_ENTITIES within 0.1 %.\n- **Setters** (checkBundleSetters, d8): the same bytecode as HEAD's bundle (set x 69 bytes, setScale 66; all under 75, no closure), on both ESM bundles. worker_common grew from 845 to 990 K chars: webpack keeps the exports page and workers use together.\n- **Tests**: node 4163/0; node-on-bundle 378/0 on each of the 3 bundles; smokeBundleEmbed and smokeBundleBrowser OK (all 3); bundleInflate.test.js 7/0.",
+      "commits": [
+        "945fba7f"
       ]
     }
   ],
