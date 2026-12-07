@@ -5,6 +5,8 @@
 //   terrace.png     the tileset: 6 x 6 tiles of 32 px that repeat as one 192 px square, so the pattern has no seam;
 //   terrace_n.png   its normal map, the twin a tilemap's assets entry names as normalMap (RGB, x right, y up the
 //                   picture, z out of the floor, each as n * 0.5 + 0.5: a sheet's normal map's convention);
+//   terrace_height.png  the same relief as a height map, the twin an entry names as heightMap: greyscale, white
+//                   TERRACE_GRAY px above the joints (the scene's "engine" way: the engine derives the normals from it);
 //   terrace.json    the map: the terrace's zone (floorLayout.js) paved with those tiles, the rest empty.
 //
 // Each paver is 24 x 12 px (the garden's tile is 24), its top a plateau 2 px above the joints with a rounded bevel, a
@@ -14,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng } from '../../lightBenchScene/tools/png.mjs';
-import { TERRACE_TILE, WORLD_H, WORLD_W, ZONE_W, ZONES } from '../floorLayout.js';
+import { TERRACE_GRAY, TERRACE_TILE, WORLD_H, WORLD_W, ZONE_W, ZONES } from '../floorLayout.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = path.resolve(here, '../assets');
@@ -150,6 +152,7 @@ if (uncovered > 0) throw new Error(`the herringbone left ${uncovered} samples un
 // round as the tiles do). A surface z = h(x, y) with y down: (-dh/dx, +dh/dy, 1), as the engine's own height maps.
 const colour = new Uint8Array(PERIOD * PERIOD * 4);
 const normal = new Uint8Array(PERIOD * PERIOD * 4);
+const height = new Uint8Array(PERIOD * PERIOD * 4);
 const hAt = (sx, sy) => heights[wrap(sy, N) * N + wrap(sx, N)];
 for (let py = 0; py < PERIOD; py++) {
   for (let px = 0; px < PERIOD; px++) {
@@ -159,6 +162,7 @@ for (let py = 0; py < PERIOD; py++) {
     let nx = 0;
     let ny = 0;
     let nz = 0;
+    let hs = 0;
     for (let j = 0; j < SS; j++) {
       for (let i = 0; i < SS; i++) {
         const sx = px * SS + i;
@@ -167,6 +171,7 @@ for (let py = 0; py < PERIOD; py++) {
         r += colours[q * 3];
         g += colours[q * 3 + 1];
         b += colours[q * 3 + 2];
+        hs += heights[q];
         const dx = (hAt(sx + 1, sy) - hAt(sx - 1, sy)) * (SS / 2);
         const dy = (hAt(sx, sy + 1) - hAt(sx, sy - 1)) * (SS / 2);
         const l = Math.sqrt(dx * dx + dy * dy + 1);
@@ -186,6 +191,11 @@ for (let py = 0; py < PERIOD; py++) {
     normal[o + 1] = Math.round((ny / l) * 127.5 + 127.5);
     normal[o + 2] = Math.round((nz / l) * 127.5 + 127.5);
     normal[o + 3] = 255;
+    const grey = Math.max(0, Math.min(255, Math.round((hs / k / TERRACE_GRAY) * 255)));
+    height[o] = grey;
+    height[o + 1] = grey;
+    height[o + 2] = grey;
+    height[o + 3] = 255;
   }
 }
 
@@ -220,5 +230,6 @@ const tiled = {
 
 fs.writeFileSync(path.join(OUT_DIR, 'terrace.png'), encodePng(PERIOD, PERIOD, colour));
 fs.writeFileSync(path.join(OUT_DIR, 'terrace_n.png'), encodePng(PERIOD, PERIOD, normal));
+fs.writeFileSync(path.join(OUT_DIR, 'terrace_height.png'), encodePng(PERIOD, PERIOD, height));
 fs.writeFileSync(path.join(OUT_DIR, 'terrace.json'), JSON.stringify(tiled));
-console.log(`wrote terrace.png, terrace_n.png (${PERIOD} x ${PERIOD}) and terrace.json (${MAP_W} x ${MAP_H} tiles) in ${path.relative(process.cwd(), OUT_DIR)}`);
+console.log(`wrote terrace.png, terrace_n.png, terrace_height.png (${PERIOD} x ${PERIOD}) and terrace.json (${MAP_W} x ${MAP_H} tiles) in ${path.relative(process.cwd(), OUT_DIR)}`);
