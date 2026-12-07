@@ -11,7 +11,8 @@
 //
 // URL: ?hour=17.5, ?dayMinutes=8 (0 stops the clock), ?people=5000 (default 5000, 2000 on 4 logical cores or fewer),
 // ?resolution=0.5, ?backend=webgpu, ?floorCache=0
-// (paint the floor every frame), ?pan=40 (the camera drifts right by itself, world px a second).
+// (paint the floor every frame), ?still=1 (cars and people stopped where they are born, the panel's C and P: two loads
+// show the same street), ?pan=40 (the camera drifts right by itself, world px a second).
 // The camera is WeedJS's free camera (WASD or the arrows, the wheel toward the pointer; the barrio always fills the screen), plus
 // dragging and pinching; Z and X move the hour while held; H hides the panel.
 
@@ -61,6 +62,8 @@ const BACKEND = WEED.params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
  * frame, to compare.
  */
 const FLOOR_CACHE = WEED.params?.get('floorCache') !== '0';
+/** `?still=1`: the cars and the people stopped from the start (the panel's C and P), so two loads compare picture for picture. */
+const STILL = WEED.params?.get('still') === '1';
 /**
  * A lid's shadow on its own box, an arm's on its body (lighting.selfShadow): the light pass walks each pixel's ray toward
  * the sun and every lamp over the faces' heights. `?selfShadow=0` turns it off, to weigh it.
@@ -481,7 +484,7 @@ export class BuenosAiresScene extends Scene {
     Camera.setZoom(this.zoomTarget);
     Camera.centerOn(this.focusX, this.focusY);
     Camera.setFreeTarget(this.focusX, this.focusY);
-    for (let which = 0; which < 4; which++) TownSwitches.off.store(0, which);
+    for (let which = 0; which < 4; which++) TownSwitches.off.store(STILL && (which === OFF.CARS || which === OFF.PEOPLE) ? 1 : 0, which);
     this.panel = new SunPanel([
       { key: ' ', keyName: 'Space', label: 'Clock', note: 'Z and X move the hour while held', press: () => this.togglePause() },
       { key: 'j', keyName: 'J', label: 'Jump to', note: 'noon, dusk, night, dawn', press: () => this.jumpHour() },
