@@ -6,6 +6,35 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 7 December 2026 (night) — One Switch for How the Far-Off Atlas Is Read
+
+**The owner looked at the pictures full screen and chose: Predator stays trilinear, but WeedJS gets one knob for the
+whole atlas, in the scene's config (E-595).** The day had tried it the fine way first: a mip filter chosen per sprite
+sheet, so a game could put its crowd on one level and keep the trees and the halos smooth. It worked, and it bought
+nothing: Predator's people are ten-pixel sprites whose cost is vertices and coverage, not texels (R-2303). The texels
+the cheaper filter saves are in the big sprites, the trees, the houses, the halos, and there one switch for the whole
+atlas does it with no shader rewritten at all.
+
+**`renderer.atlasMipmapFilter: 'nearest'` reads one mip level a sprite instead of two blended.** It is the atlas's own
+sampler style, which every reader of the atlas already binds (the sprites, pixel depth, the G-buffer, the unshaded pass,
+particles, fills) and the scenery's copies of its frames take too, so WebGL gets LINEAR_MIPMAP_NEAREST and WebGPU a sampler
+with a nearest mip filter. Unset it follows `atlasScaleMode`, which is what Pixi did all along: its scale mode sets the
+mip filter too, so a pixel-art atlas with forced mip levels was already reading them point-sampled, and a plain
+'linear' default would have changed it. That same quirk had one more trap in it: the loose textures put their scale
+mode back after they were made, which quietly reset the filter; a test caught it.
+
+**It changes while the game runs.** N-508 had just made `Scene.config` the run-time path, and this key costs one word:
+a small renderer control buffer every scene makes, written from any thread, compared by the Pixi worker at the start of
+each frame, the atlas restyled once when it changes. In a real browser the live write gives exactly the pixels of the
+style set by hand in the worker, and going back to 'linear' gives the first picture to the pixel. A graphics menu can
+offer it.
+
+**What it buys, Predator by night at zoom 0.216:** on the Radeon iGPU the GPU's frame drops 14.18 -> 13.61 ms with
+WebGL (-5 %, 7 of 8 pairs) and 13.35 -> 12.22 with WebGPU (-7 %, 4 of 4), the entities' draws -8 and -12 %. On the
+GTX 1650 the entities' draws drop 1 to 2 % and the frame stays within its noise; that GPU even clocked itself down on the
+nearest side in every pair. What it costs: a third of the pixels change at zoom 0.3 and the sharpness steps while the
+camera zooms. The default draws exactly as before (0 px on both GPUs and both backends), and Predator keeps it.
+
 ## Monday 7 December 2026 (evening) — Every Floor In Relief
 
 **The floor's relief now comes with the two kinds of floor that are only a picture: one that repeats, and one big one
