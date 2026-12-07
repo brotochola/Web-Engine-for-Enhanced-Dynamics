@@ -26935,7 +26935,8 @@
       "records": [
         "R-2179",
         "R-2195",
-        "R-2276"
+        "R-2276",
+        "R-2279"
       ],
       "refs": [],
       "result": "",
@@ -27452,7 +27453,9 @@
         "CustomWorker",
         "weather worker"
       ],
-      "records": [],
+      "records": [
+        "R-2278"
+      ],
       "rank": 9
     },
     {
@@ -27792,6 +27795,45 @@
       "result": "",
       "statusText": "Found 2026-12-06 in DX-ONEPATH's decision 1 (the cars' 48- and 50-direction tables in the sun could not be compared before and after). Filed as its own row when DX-ONEPATH closed.",
       "next": "Two captures of ?paused=1&carSpeed=0 on one tree, diff the pictures and the sun map: what moves (cars spawned at random, the animation clock, lights, the sun map itself)? Make the paused scene deterministic or give it a seed knob."
+    },
+    {
+      "id": "E-594",
+      "title": "The sun's shadow map takes a 16-bit depth (depth16unorm, no stencil), as E-585 did for the lamps' map: today it uses depth24plus-stencil8 (_ensureTargetDepth) and no stencil",
+      "status": "running",
+      "kind": "speed",
+      "area": "render",
+      "date": "2026-12-07",
+      "result": "",
+      "statusText": "Filed 2026-12-07 from E-585's lead (R-2276: the lamps' map in 16 bits, -7.9 % Radeon WebGL, -12.9 % Radeon WebGPU, -12.7 % GTX WebGPU, a tie on GTX WebGL). The owner said try it (2026-12-07). Measure by day (the sun's map's pass on both GPUs, both backends), the map equal up to rounding (lampMapParity-style check or captures), pictures against main.",
+      "records": [
+        "R-2280"
+      ]
+    },
+    {
+      "id": "E-595",
+      "title": "The atlas read through a nearest mip filter (LINEAR_MIPMAP_NEAREST: bilinear in one level instead of trilinear): -12 % of Predator's people's night draws on both GPUs (WebGL), at the cost of a step in sharpness while zooming",
+      "status": "running",
+      "kind": "speed",
+      "area": "render",
+      "date": "2026-12-07",
+      "result": "",
+      "statusText": "Filed 2026-12-07 from E-400's lead (R-2275: Radeon 6.22-6.34 -> 5.51 / 5.53 ms, GTX 2.01 -> 1.76, diagnostic runs). The owner said make captures and show him (2026-12-07): near and far by night, and a film zooming, before anything is decided.",
+      "records": [
+        "R-2280"
+      ]
+    },
+    {
+      "id": "E-596",
+      "title": "The twin page (heights and normals, uMaps) with a point-sampled mip chain: its read at level 0 is 18 % of Predator's people's night draws; data-safe, but a distant sprite's heights (so its depth) change",
+      "status": "running",
+      "kind": "speed",
+      "area": "render",
+      "date": "2026-12-07",
+      "result": "",
+      "statusText": "Filed 2026-12-07 from E-400's lead (R-2275: without the twin page's read 6.52 -> 5.36 ms, -18 %, a diagnostic). The owner said try it (2026-12-07): measure the people's draws on both GPUs and show pictures near and far.",
+      "records": [
+        "R-2280"
+      ]
     }
   ],
   "records": [
@@ -48912,6 +48954,33 @@
         "af38f02a",
         "0de856ad"
       ]
+    },
+    {
+      "id": "R-2278",
+      "date": "2026-12-07",
+      "time": "01:32",
+      "timeFrom": "recorded",
+      "title": "The owner's answers: a façade (CustomWorker for developers, AbstractWorker the engine's base), static customWorkers, the copy with the fewest unfinished messages counted in a SAB, the worker's counters in the performance panel, saves from SharedResources and components only",
+      "verdict": "note",
+      "text": "The owner's answers to CUSTOM_WORKERS_PLAN.md's open questions, 2026-12-07 about 01:45 (each the recommendation, with his additions):\n1. **A façade.** `CustomWorker` is what a game's developers extend, with everything they need (full access, as decided on 2026-12-05); `AbstractWorker` stays the base of every engine worker (init and the rest they share), and the engine's host worker for a custom worker is one of them.\n2. **`static customWorkers`.**\n3. **Without a `workerIndex`, the copy with the fewest unfinished messages, ties round robin**, its counts in a SharedArrayBuffer (a counter per copy: the sender adds 1, the copy subtracts 1 when onMessage returns), so any sender sees at once which copy has the fewest.\n4. **Options:** no run-while-paused, no start without waiting for an async create(), no `writes:` check (\"free what each worker writes: the developers' problem\"); **yes to the worker's own counters in the performance panel** (its STEP_MS and the like, as the engine's workers show).\n5. **Saves:** only what is in SharedResources and components; a worker's own fields are not saved."
+    },
+    {
+      "id": "R-2279",
+      "date": "2026-12-07",
+      "time": "01:32",
+      "timeFrom": "recorded",
+      "title": "The owner: E-585 stays; 16-bit ties and the floor bases leaving the lamps' map are within equal up to rounding",
+      "verdict": "note",
+      "text": "The owner, 2026-12-07 about 01:45: E-585's changes stay (\"ok, queda\"). With 16 bits, two shadow points within about 0.14 px of height tie and the first drawn wins, and casters' bases at the floor (height 127-128, which shade no floor point) leave the lamps' map: both are within \"equal up to rounding\" (R-2195's tolerance gate). He also said try the same 16-bit depth on the sun's map (filed as E-594)."
+    },
+    {
+      "id": "R-2280",
+      "date": "2026-12-07",
+      "time": "01:32",
+      "timeFrom": "recorded",
+      "title": "The owner's calls: try the sun's map in 16 bits (E-594) and the twin page's mip chain (E-596); captures of a nearest mip filter shown before deciding (E-595)",
+      "verdict": "note",
+      "text": "The owner's calls on the leads of E-585 (R-2276) and E-400 (R-2275), 2026-12-07 about 01:45, filed as rows: E-594 (the sun's map in 16-bit depth: \"probemoslo, sí\"), E-595 (the atlas through a nearest mip filter: make captures and show him before anything is decided), E-596 (the twin page with a point-sampled mip chain: \"probalo\"). Lighting work goes first (the owner's standing order)."
     }
   ],
   "leads": [
