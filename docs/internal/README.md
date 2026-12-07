@@ -21,11 +21,12 @@ order unless the owner asks for something specific:
    Then, by the owner's call of 2026-12-06, done and merged on 2026-12-07: `DX-MESSAGES` (one way to message anything:
    `send` and `sendFast`, R-2283), `DX-CUSTOMWORKER` (a game's own workers, R-2284) and `E-596` (the twin page with a
    point-sampled mip chain, R-2285); `E-594` dropped (R-2281). Open from the owner's answers of 2026-12-07 (R-2286):
-   `E-595` (a nearest mip filter chosen per entity type), `N-508` (`lighting.updateInterval` at run time, the demos at
-   2) and `N-507` (a `send` right after a spawn held until the entity is active).
-3. **Etapa 3 — Features for demos / next game:** `DX-FLOORNORMALS` (built on `dx/floornormals`; the owner wants it out
-   of the barrio and Predator and shown in a scene of its own, a mouse flashlight with a 3D cone, before it merges),
-   then `DX-CURBS` / `DX-BARRIOSTREETS` / `DX-PARENTTREE` / `DX-KINEMATIC` as product priorities dictate.
+   `E-595` (a nearest mip filter chosen per entity type) and `N-508` (`lighting.updateInterval` at run time as
+   `Lighting.updateInterval`, the demos at 2: built, its export waits for the owner's OK); `N-507` (a `send` right after a
+   spawn held until the entity is active) merged (R-2287).
+3. **Etapa 3 — Features for demos / next game:** `DX-FLOORNORMALS` merged (R-2288: a floor in relief, shown in the Floor
+   Relief demo, not in the barrio or Predator), then `DX-CURBS` / `DX-BARRIOSTREETS` / `DX-PARENTTREE` / `DX-KINEMATIC`
+   as product priorities dictate.
 4. **Etapa 4 — Release & repo hygiene:** cut the next release from [`NEXT_RELEASE.md`](./NEXT_RELEASE.md), then
    `N-164` (stop committing `dist/` to git) and `N-165` (clean unused repo assets / history), plus preventive checks
    from [`REVIEW_PLAN.md`](./REVIEW_PLAN.md) (`M15` bit-packing, `M17` shader reserved words, `M16` soak test).
