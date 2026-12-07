@@ -23,11 +23,15 @@ order unless the owner asks for something specific:
    point-sampled mip chain, R-2285); `E-594` dropped (R-2281). From the owner's answers of 2026-12-07 (R-2286):
    `N-507` (a `send` right after a spawn held until the entity is active) merged (R-2287); `N-508` merged (R-2302: the
    scene's config live at run time, `Scene.config.lighting.updateInterval` and `Scene.config.lighting.sun.*`, load-only
-   keys throw; Predator and the barrio at 2); `E-595` (a nearest mip filter per spritesheet) built on
-   `opt/e595-perclass` and neutral for Predator's people (R-2303): the owner decides whether it merges.
+   keys throw; Predator and the barrio at 2); `E-595` (a nearest mip filter): the per-sheet version was neutral for
+   Predator's people (R-2303) and is dropped; by the owner's call (R-2307) one scene config key for the whole atlas is
+   being built on `opt/e595-global`, Predator stays trilinear.
 3. **Etapa 3 — Features for demos / next game:** `DX-FLOORNORMALS` merged (R-2288: a floor in relief, shown in the Floor
-   Relief demo, not in the barrio or Predator); `N-512` (a worldRect layer without textures draws black) and `N-511`
-   (relief for a tiling floor and a single picture floor) running; `DX-PARENTTREE` with `DX-KINEMATIC` running (R-2301).
+   Relief demo, not in the barrio or Predator); `N-512` (a worldRect layer without textures drew black) and `N-511`
+   (relief for a tiling floor and a single picture floor) merged with the demo's every way (R-2306); open from it:
+   `N-513` (a static floor not stretched to the world) and `N-514` (a trimmed tiling picture with relief maps should fail
+   at load). `DX-PARENTTREE` with `DX-KINEMATIC` built on `dx/parenttree` (the Parent Trees demo): its API waits for the
+   owner's OK.
    `DX-CURBS` and `DX-BARRIOSTREETS` parked by the owner until he says (R-2300).
 4. **Etapa 4 — Release & repo hygiene:** cut the next release from [`NEXT_RELEASE.md`](./NEXT_RELEASE.md), then
    `N-164` (stop committing `dist/` to git) and `N-165` (clean unused repo assets / history), plus preventive checks
