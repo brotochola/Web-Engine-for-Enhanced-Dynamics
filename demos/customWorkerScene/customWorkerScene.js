@@ -14,9 +14,9 @@ import { SlowMathWorker } from './slowMathWorker.js';
 
 const { Scene, Camera, rng } = WEED;
 
-// Bench knobs (CUSTOM_WORKERS_PLAN.md CW-7): `?dots=<n>` (200 by default) and `?heat=off` (no HeatWorker) or
+// Bench knobs (CUSTOM_WORKERS_PLAN.md CW-7): `?dots=<n>` (200 by default, up to 10 000) and `?heat=off` (no HeatWorker) or
 // `?heat=busy` (HeatWorker as fast as it can, its core kept busy: heatWorker.js).
-const DOTS = Math.max(1, Math.min(60000, Number(WEED.params?.get('dots') ?? 200) | 0));
+const DOTS = Math.max(1, Math.min(10000, Number(WEED.params?.get('dots') ?? 200) | 0));
 const HEAT = WEED.params?.get('heat') ?? 'on';
 const REQUESTS_PER_KEY = 20;
 
@@ -29,7 +29,8 @@ export class CustomWorkerScene extends Scene {
   static config = {
     worldWidth: WORLD_W,
     worldHeight: WORLD_H,
-    physics: { gravity: { x: 0, y: 0 } },
+    // A spawned dot is about eight Box2D commands: the ring holds the whole first frame's spawns.
+    physics: { gravity: { x: 0, y: 0 }, commandRingCapacity: Math.max(4096, 2 ** Math.ceil(Math.log2(DOTS * 8))) },
     logic: { numberOfLogicWorkers: 2 },
     renderer: { backend: 'webgl' },
     lighting: { enabled: false },
