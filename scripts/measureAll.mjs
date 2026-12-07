@@ -331,9 +331,10 @@ function main() {
   const shaA = git(['rev-parse', '--verify', `${o.a}^{commit}`]).trim();
   const shaB = git(['rev-parse', '--verify', `${o.b}^{commit}`]).trim();
   o.name ??= `measure-${`${o.a}-${o.b}`.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`.slice(0, 40).replace(/-$/, '');
-  // The health jobs run the checked-out commit's suites: they speak for b when b is that commit, or has the same src/ (a
-  // release with the measuring tools committed after it).
-  const health = o.health && (shaB === git(['rev-parse', 'HEAD']).trim() || git(['rev-parse', `${shaB}:src`]).trim() === git(['rev-parse', 'HEAD:src']).trim());
+  // The health jobs run the checked-out commit's suites: they speak for b when b is that commit, or has the same src/ but
+  // the version every commit bumps (a release with the measuring tools committed after it).
+  const sameSrc = spawnSync('git', ['diff', '--quiet', shaB, 'HEAD', '--', 'src', ':(exclude)src/version.js'], { cwd: root }).status === 0;
+  const health = o.health && (shaB === git(['rev-parse', 'HEAD']).trim() || sameSrc);
   const outDir = path.join(root, 'tests/results/measure-all', o.name);
   fs.mkdirSync(outDir, { recursive: true });
   const ciDir = path.join(root, 'tests/results/ci', o.name, 'ci-out');
