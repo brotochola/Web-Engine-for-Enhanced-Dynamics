@@ -30,8 +30,8 @@ order unless the owner asks for something specific:
    Relief demo, not in the barrio or Predator); `N-512` (a worldRect layer without textures drew black) and `N-511`
    (relief for a tiling floor and a single picture floor) merged with the demo's every way (R-2306); open from it:
    `N-513` (a static floor not stretched to the world) and `N-514` (a trimmed tiling picture with relief maps should fail
-   at load). `DX-PARENTTREE` with `DX-KINEMATIC` built on `dx/parenttree` (the Parent Trees demo): its API waits for the
-   owner's OK.
+   at load). `DX-PARENTTREE` with `DX-KINEMATIC` merged (R-2308: `transform.parent` trees of any depth, kinematic
+   bodies, the Parent Trees demo).
    `DX-CURBS` and `DX-BARRIOSTREETS` parked by the owner until he says (R-2300).
 4. **Etapa 4 — Release & repo hygiene:** cut the next release from [`NEXT_RELEASE.md`](./NEXT_RELEASE.md), then
    `N-164` (stop committing `dist/` to git) and `N-165` (clean unused repo assets / history), plus preventive checks
