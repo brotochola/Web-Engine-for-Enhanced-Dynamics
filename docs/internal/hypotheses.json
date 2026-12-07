@@ -26209,7 +26209,8 @@
         "R-2008",
         "R-2020",
         "R-2024",
-        "R-2031"
+        "R-2031",
+        "R-2316"
       ],
       "refs": [],
       "id": "DX-MEASURES",
@@ -28034,6 +28035,39 @@
       "records": [
         "R-2312"
       ]
+    },
+    {
+      "id": "N-516",
+      "kind": "bug",
+      "area": "tools",
+      "title": "raceStress's childList case copies publishChildList without childKind (added by DX-PARENTTREE): every race job of v0.17.0's measure:all stopped with a ReferenceError and no result",
+      "statusText": "Found 2026-12-07 in measure-v0-16-0-v0-17-0 (race-linux-1, race-linuxArm-1, race-winArm-1). A tool fault, not the engine: shippedPublishChildList (tests/bench/ci/raceStress.mjs) evals the shipped function without the module variable it now reads. Fix the copy, then run the race task again on linux, linuxArm and winArm.",
+      "status": "open",
+      "date": "2026-12-07",
+      "result": "",
+      "records": []
+    },
+    {
+      "id": "N-517",
+      "kind": "bug",
+      "area": "tests",
+      "title": "Tests that wait a fixed 20 ms for MessagePort delivery fail on loaded or ARM machines: entityMessages failed on Linux x64, Linux ARM and Windows ARM in v0.17.0's measure:all",
+      "statusText": "entityMessages waits for the messages since 69298ee0 (at most 5 s), not yet run on ARM. customWorkerHost and customWorkerRoutes still wait a fixed 20 ms. Next: a repeatTests request on linuxArm and winArm with the three files; if a message never arrives there, DX-MESSAGES has a real fault on ARM.",
+      "status": "open",
+      "date": "2026-12-07",
+      "result": "",
+      "records": []
+    },
+    {
+      "id": "N-518",
+      "kind": "speed",
+      "area": "render",
+      "title": "v0.17.0 against v0.16.0 on GitHub (measure-v0-16-0-v0-17-0): the slower rows to read on a GPU machine (particles' and balls' renderer, Predator crowd's renderer, particle and pre-render, the keyed pack kernels, spawnPath) and the bundles' gzip +7.5 %",
+      "statusText": "Scenes without drawing (STEP_MS less WAIT_MS, 3 machines): particles renderer +115 to +175 % (0.54 -> 1.2 ms), balls renderer +22 to +46 %, predatorCrowd renderer +21 to +31 %, particle +24 to +94 %, pre-render +14 to +94 % (its scene changed: *). Kernels: gpuPackKeyedCrossCore -52 to -64 %, gpuPackCastersKeyed -31 to -43 %, spawnPath -16 to -19 %, preRenderCollectWasm -6 to -9 %, spriteBounds/spriteNameRead/setAnimation/spawnSoA -3 to -13 %; shadowStampWasm computes something else (checksums differ). Bundles 38 % smaller raw but 7.5 % larger gzipped (the gzip inside does not compress again). The owner runs v0.16.0 and v0.17.0 on this PC when he says: that sitting decides which are real.",
+      "status": "open",
+      "date": "2026-12-07",
+      "result": "",
+      "records": []
     }
   ],
   "records": [
@@ -49510,6 +49544,20 @@
       "title": "Private names minified would save 19 KB gzip (only '_' names) to at most 51 (every name not in weed.d.ts): 1.6 to 4.4 % of the bundle",
       "verdict": "answered",
       "text": "What minifying property names would save, after R-2314 (the engine once in each bundle): a size probe, nothing made to run. terser 5.46 over the production webpack output of 945fba7f (worker_common, the page chunk and the 8 webpack workers, before buildBundle packs them), compress off, one nameCache for every file, gzip -9 of the two streams the bundle builds. The bundle carries them as base64 of gzip, so its raw bytes move by about 4/3 of the gzip change and its transfer by about the gzip change.\n- **None** (the same terser pass, no property names): JS streams 751.3 KB gzip (page 331.2, workers 420.1); the whole production ESM bundle is 1 559 KB raw, 1 170 gzip.\n- **Names starting with \"_\"** (2 915 names; keep_quoted): 732.3 KB gzip, -19.1 KB (the bundle about -25 KB raw, -1.6 %). The safe floor, but not proven safe: Pixi's own \"_\" fields are in it, and anything that reads one by a computed name would break.\n- **Every property but terser's DOM list, the 4 232 identifiers in types/weed.d.ts and quoted names** (10 735 names): 700.1 KB gzip, -51.3 KB (the bundle about -68 KB raw, -4.4 %). An upper bound: message keys and fields read by name would break; making it work means a reserved list kept by hand.\n- Reading: 1.6 to 4.4 % of the bundle. The owner said on 2026-12-07 that small gains do not interest him; this waits on his word."
+    },
+    {
+      "id": "R-2316",
+      "date": "2026-12-07",
+      "time": "19:16",
+      "timeFrom": "recorded",
+      "title": "measure:all of v0.17.0 against v0.16.0 on GitHub, kept: kernels' median level, logic far faster, the slower rows in N-518, two tool faults (N-516, N-517)",
+      "verdict": "note",
+      "text": "measure:all of v0.17.0 against v0.16.0 on GitHub (measure-v0-16-0-v0-17-0, 81 jobs, 72 VMs: Linux x64, Linux ARM, Windows x64, 4 VMs each; kept as docs/internal/measures/2026-12-07-measure-v0-16-0-v0-17-0.json, raw in D:/weed-measures). Since N-164 each side's bundles came from its npm package (3ef54849).\n\n- Exact: production ESM bundle 3 902 -> 2 398 KB raw (-38.5 %) but 1 277 -> 1 372 KB gzipped (+7.5 %: the gzip inside does not compress again); engine.wasm +16.8 %; src lines +10.1 %; engine tests 3 455 -> 3 897.\n- Kernels (112, each the mean of its cases): the median of all 0.0 % on every machine. Faster on all three: decorationCollect +66 to +77 %, rayLosCrowd +44 to +49 %, messageRing +32 to +33 %, particleShot +29 to +35 %, particleEmit +8 to +19 %, ray +5 %. Slower: N-518.\n- Scenes without drawing (STEP_MS less WAIT_MS, from src): Predator's logic -36 to -49 %, Predator crowd's logic -36 to -41 % on Linux, Boids' logic -66 to -76 % with its spatial +16 to +25 % (E-199 moved the neighbours' work there) and its particle worker -88 to -95 %, the particle stress's logic -24 to -34 %, littleCity's particle -16 to -25 %. Slower: particles' and balls' renderer, Predator crowd's renderer, particle and pre-render (N-518). Windows' bundle rows ran few or other frames: not read.\n- Health: node suite 4 152/4 156 on Linux x64, Linux ARM and Windows ARM (one fail each, entityMessages' fixed 20 ms wait: N-517; fixed in 69298ee0, not yet run on ARM), 4 153/4 156 with none on Windows x64; demos 175/175 everywhere. Demo smoke on Linux: 39 of 40 booted (bichosScene did not), 7 logged something. Race stress: no result on any machine, a tool fault (N-516).",
+      "commits": [
+        "3ef54849",
+        "7044b66a",
+        "69298ee0"
+      ]
     }
   ],
   "leads": [
