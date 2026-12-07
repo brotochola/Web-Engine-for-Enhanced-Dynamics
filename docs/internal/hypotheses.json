@@ -27836,6 +27836,28 @@
       "records": [
         "R-2280"
       ]
+    },
+    {
+      "id": "N-505",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-07",
+      "title": "A tree's crown takes the floor's sun shade at the tree's foot, so any shadow on the ground there climbs the whole crown as if its caster were infinitely tall (Buenos Aires: a 2 m tapial's shadow over the trees): attached decorations lost their owner on keyed frames when DX-ONEPATH step 3 removed the packs that wrote it (N-275 and N-273 regressed)",
+      "aliases": [
+        "tree crown shadow",
+        "infinite wall shadow",
+        "tapial shadow on trees",
+        "decoration owner keyed",
+        "N-275 regression",
+        "branches lit as floor"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Seen by the owner 2026-12-07 in buenosairesscene (the sun from the south, a tapial shading the trees in the middle of the screen). Found by reading the code, not yet confirmed by a capture. The tapial is right: its hull is 27-33 px high, and the sun's map is exact for a receiver at its true height. The receiver is wrong. N-275 (2026-11-17) gave an attached decoration its owner's G-buffer id and foot, so a branch was a card standing on the trunk's foot, tested against the sun's map at its real height and skipping the tree's own shade; pre-render's split and indexed packs wrote those words (gpuPack.c gbuf_row_word, gbuf_row_foot). DX-ONEPATH step 3 removed those packs (ced76744, b7fad8ef, 2026-12-05). The keyed pack (wasm/gpuPack.c pack_keyed) writes word 0 and GBUF_FOOT_NONE for every decoration row, and gbufWord.js writeGbufWords reads DecorationComponent.owner only without a key column, which every frame now has. A branch then takes N-482's floor path in lightingBasic (no face): lit as the floor at the line it sorts at, sunVisibility at z 0, so each column of the crown copies the shade of the floor at the trunk's foot (a tapial's, a house's behind, the trunk's own). N-273 (a house's walls and roofs carry the house's id) went the same way: a house's own volume may now shade its roof under a tank or inside a parapet. Rank 1: the owner, 2026-12-07, \"prioridad alta\".",
+      "next": "Confirm with two captures at one place and hour, a commit before ced76744 against main: on main the crown's shade has vertical edges where the tapial's shadow crosses the trunk's foot. Then the keyed pack, in C and in JS (kept equal by gpuPackKeyedGbuf.test.js), writes an owned decoration row's owner id and the owner's Transform y, as gbuf_row_word and gbuf_row_foot did; a test of the owner words on the keyed path (decorationOwner.test.js, gbufWord.test.js); captures of buenosairesscene and Predator light3d against main. The keyed pack runs every frame: pre-render's STEP_MS measured before and after.",
+      "rank": 1
     }
   ],
   "records": [
