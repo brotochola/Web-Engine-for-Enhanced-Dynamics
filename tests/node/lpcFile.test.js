@@ -23,7 +23,7 @@ test('decodeLpc reads the owner\'s export: the document, the atlas, both maps, t
   assert.equal(lpc.doc.format, LPC_DOC_FORMAT);
   assert.equal(lpc.doc.version, 3);
   assert.equal(lpc.doc.meta.cell, 64);
-  assert.deepEqual(lpc.doc.meta.camera, { view: 'lpc', yIsHeight: true });
+  assert.deepEqual(lpc.doc.meta.camera, { view: 'lpc' });
   assert.equal(lpc.doc.meta.maps.heightScale, 16);
   assert.ok(Object.keys(lpc.doc.actions).length > 50, 'its actions');
   assert.ok(Object.keys(lpc.doc.frames).length > 1000, 'its frames');
