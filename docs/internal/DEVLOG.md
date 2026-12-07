@@ -6,6 +6,31 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 7 December 2026 (night, last) — A Body That Goes Over Casts the Shadow of How Far It Has Gone
+
+**The character generator now says how far each pose has fallen, and the shadows read it (N-515).** Until today a lying
+LPC body got its shadow from `groundY`, a row of the frame's cell that said where the floor was: below it the body lay on
+the floor, above it the body stood. It was a guess the generator could only make for a few frames (the last two of
+`hurt`, `blast_land`), and a body halfway down had no honest row at all. Now every frame carries `tilt`: how far the
+pose has gone over away from the camera, 0 standing and 90 lying flat. In LPC's three-quarter camera that is all a
+pixel needs: drawn `up` pixels above the feet, it is `up · cos(tilt)` above the floor, on the floor point under it. The
+engine takes the cosine once when the file loads, packs it into each step's ground code (16 bits, beside the turned
+side falls' floor row), and the shadow programs, sun and lamps, WebGL and WebGPU, scale the heights by it and lay the
+body's card down. Lying flat still casts the short shadow that hugs the body (N-489's slab), not nothing.
+
+**One number was enough.** I asked whether a tilt needed a direction as well; the owner agreed it does not: the falls
+go over away from the camera, and a fall toward it stays unsigned until one needs it. The relief of a body on all fours
+is something else, the height map's job, and it is on the backlog (N-519).
+
+**One format.** `groundY` is not read and has no alias: a file exported before `tilt` loads with one warning that names
+`tilt` and asks for a new export. The test character, `rati.lpc`, is the new export. Frames without a tilt draw exactly as
+before: their steps hash to the same value as main's engine reading the old export (2 323 steps), and the shader terms
+reduce to N-489's when the cosine is 1. In the pictures against main reading the old export (installed Chrome, GTX
+1650), standing, the side falls and `hurt`'s last frame on the floor come out byte-identical by sun, and the same on
+WebGPU; what changed is what goes over: `fall_forward` up lies down now (on main it stood as a card, a long stick on the
+grass), and `hurt`'s frame on all fours leans back by its 45 degrees. Pre-render did not notice: 2 000 characters,
+0.421 against 0.423 ms.
+
 ## Monday 7 December 2026 (night, later) — A Clone Half the Size, and a Height Map Key That Says What It Means
 
 **The history let go of what we never wrote (N-165).** Stopping the bundle commits kept the repository from growing;
