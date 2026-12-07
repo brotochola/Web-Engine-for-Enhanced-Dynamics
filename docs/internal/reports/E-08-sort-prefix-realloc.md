@@ -1,6 +1,6 @@
 # E-08 — `_sortPrefix`: a real reallocation, a wrong first fix, and a test that caught it
 
-**Date:** 2026-10-18. **Anchor:** `d4933190`. **Verdict: kept (hygiene).**
+**Date:** 2026-10-18. **Anchor:** `05556a73`. **Verdict: kept (hygiene).**
 **Plan:** [`../EXECUTION_PLAN.md`](../EXECUTION_PLAN.md) § E-08.
 
 ## Hypothesis, in one sentence

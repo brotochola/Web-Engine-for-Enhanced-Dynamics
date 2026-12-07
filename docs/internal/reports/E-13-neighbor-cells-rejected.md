@@ -1,6 +1,6 @@
 # E-13 — `_getNeighborCells`: rejected by premise, before any measurement
 
-**Date:** 2026-10-18. **Anchor:** `d4933190`. **Verdict: rejected by premise inspection. No `src/` change, no kernel shipped.**
+**Date:** 2026-10-18. **Anchor:** `05556a73`. **Verdict: rejected by premise inspection. No `src/` change, no kernel shipped.**
 **Plan:** [`../EXECUTION_PLAN.md`](../EXECUTION_PLAN.md) § E-13.
 
 ## Hypothesis, in one sentence

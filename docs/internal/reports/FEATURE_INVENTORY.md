@@ -7,7 +7,7 @@ Machine catalog: [`tests/bench/engineFeatureCatalog.mjs`](../../../tests/bench/e
 ## Glossary
 
 - **Catalog row.** A hot subsystem (rays, emit, Box2D, and so on) with an optional Node kernel, a scene that **runs** the code, primary metrics, and load keys.
-- **Current champion of a row.** The code that is in `src/` today for that feature, measured against a candidate (for example `main` `0695a8d` plus the load counters, or a patch of that same feature). Each row is its own tournament. A WORSE row does not "break Box2D"; it says **that** primary was at least 3% more expensive on that run, with comparable load.
+- **Current champion of a row.** The code that is in `src/` today for that feature, measured against a candidate (for example `main` `faa50a0` plus the load counters, or a patch of that same feature). Each row is its own tournament. A WORSE row does not "break Box2D"; it says **that** primary was at least 3% more expensive on that run, with comparable load.
 - **A map per row, not a global champion.** "Best WeedJS" would require **every** row to be KEPT or a tie and none WORSE/FAIL. The five-row smoke already saw box2d and visPoly worse on a short run. The product verdict is a map, not a single yes/no.
 - **Kernel.** Node microbench, ops/s or ms, no Chromium.
 - **Stress scene.** Chromium, often without a window, 2 runs × 8 s warmup / 10 s measure, for screening.
@@ -36,14 +36,14 @@ AABB, TICK, VP, PACT, LIGHT, BULLET, ECB, the full stack, spatial H1–H15 (exce
 
 ## How each row is measured against its champion
 
-1. Baseline: git `0695a8d` plus the load-count patch (same stats visibility, that rev's speed).
+1. Baseline: git `faa50a0` plus the load-count patch (same stats visibility, that rev's speed).
 2. Treatment: working tree (keep HASH + P2 + P6 + hygiene + collision + counters).
 3. Same machine, same sitting, snapshot/restore of `src/`.
 4. Tonight's product command (not Predator):
 
 ```bash
-pnpm bench:scoreboard --vs 0695a8d --only box2d,emit,steadyCombat --headed-only box2d,steadyCombat
-pnpm bench:scoreboard --vs 0695a8d --headed-only box2d,visPoly,steadyCombat --skip-node
+pnpm bench:scoreboard --vs faa50a0 --only box2d,emit,steadyCombat --headed-only box2d,steadyCombat
+pnpm bench:scoreboard --vs faa50a0 --headed-only box2d,visPoly,steadyCombat --skip-node
 ```
 
 ---
@@ -126,7 +126,7 @@ Module: `src/box2d/box2dQueryAabb.js`. Scene: `QueryAabbStressScene`. Primary: `
 
 Module: `src/core/navGrid.js`. Kernel: `navGridMicrobench.mjs`. Scene: `NavStressScene`. Primary: `logic0_STEP_MS`. Load: `ENTITIES_PROCESSED`.
 
-**Gap.** There is a Dijkstra kernel and a stress scene; this branch had no serious tournament of new hypotheses. TICK (`tickFn` cache) **dropped** on Balls (+27%) — do not reopen. Tonight: kernel + stress on the board. The catalog kernel **copies** Dijkstra and does not see `src/`. Hypothesis N1 (`| 0` on cellY): TIE −1.5%, not merged. N2 (local `gridHeight` in `computeFlowfield`): KEPT −5.3% particles at n=2, merged. Not a claim versus `0695a8d`.
+**Gap.** There is a Dijkstra kernel and a stress scene; this branch had no serious tournament of new hypotheses. TICK (`tickFn` cache) **dropped** on Balls (+27%) — do not reopen. Tonight: kernel + stress on the board. The catalog kernel **copies** Dijkstra and does not see `src/`. Hypothesis N1 (`| 0` on cellY): TIE −1.5%, not merged. N2 (local `gridHeight` in `computeFlowfield`): KEPT −5.3% particles at n=2, merged. Not a claim versus `faa50a0`.
 
 ### visPoly — Visibility polygons
 

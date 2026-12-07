@@ -21,22 +21,22 @@ E-112's emit kernel.
 
 ## E-115: the three passes in C (W4c)
 
-- **The memory** (`abac8a72`): the persist arrays (type, entity, frame and animation state per row, both
+- **The memory** (`5d34b8cc`): the persist arrays (type, entity, frame and animation state per row, both
   buffers) become emit regions of the render-queue memory, where pre-render views them.
-- **The kernel** (`00ed7598`): `persist_check`, `persist_poses` and `persist_remember` in `wasm/preRenderEmit.c`, on
+- **The kernel** (`27467f5e`): `persist_check`, `persist_poses` and `persist_remember` in `wasm/preRenderEmit.c`, on
   the emit kernel's column table plus five slots: the sprites' dirty flags, the buffer's remembered rows and the
   frame column's length. Each is the JS function line by line, down to the NaN behaviour of the persist clock (see
   N-65 below) and the JS's reads of `undefined` past the buffer's end.
-- **The kernel sitting** (`1ec43ab7`, `preRenderPersistWasmMicrobench`): BunnyMark's queue on the scene's own
+- **The kernel sitting** (`ffa775a3`, `preRenderPersistWasmMicrobench`): BunnyMark's queue on the scene's own
   memory layout, 5 alternating rounds, Node 22. A persist frame went from **395.8 to 541.1 ops/s (+36.7 %, 25/25
   pairs)**, and a remember from **665.8 to 1 530.6 ops/s (+129.9 %, 25/25)**, with equal checksums. Timed one at a
   time at 250 000 rows, the check was 3.1 times as fast in C (1.74 to 0.57 ms) and the remember 4 times (2.50 to
   0.63 ms). The poses-only pass barely moved (1.38 to 1.26 ms): BunnyMark's version of it writes three shadow terms
   of zero per row and reads two flags, so it is bound by memory traffic in both languages.
-- **The wiring** (`7a839d29`): `emitSpriteQueue` writes the emit table once per frame and runs the persist check,
+- **The wiring** (`43161ec9`): `emitSpriteQueue` writes the emit table once per frame and runs the persist check,
   the poses-only pass and, after a full emit, the remember through the kernel. The play-once ends go through the
   entity-type filter as the JS sends them.
-- **Gate:** BunnyMark against `1cbc02b1`, 4 pairs: **pre-render 6.121 → 5.699 ms, −6.9 %, worse 0/4**, renderer
+- **Gate:** BunnyMark against `6fbd26b0`, 4 pairs: **pre-render 6.121 → 5.699 ms, −6.9 %, worse 0/4**, renderer
   +1.8 % (3/4, under the 3 % flag; the change cannot reach it). The Node kernel predicted about −0.95 ms; the
   scene gave −0.42 ms. The JS in Chrome and the memory bandwidth that the other workers share both narrow it.
 
@@ -49,12 +49,12 @@ every one of those columns. Only the animation clocks cannot go out early, becau
 them a second time. The walk lists the animated sprites' rows and advances them after it has passed every row, in
 row order, as `_writeType0PosesOnly` advances them after the check's repairs.
 
-- Kernel sitting (`84ad00b3`, the variant as a test module): **534.1 → 594.2 ops/s per persist frame (+11.3 %,
+- Kernel sitting (`97920dfb`, the variant as a test module): **534.1 → 594.2 ops/s per persist frame (+11.3 %,
   25/25)**, the same checksum.
 - The tests now hold `persist_frame` to the JS functions with the same full emit and remember after every miss on
   both sides. `persist_frame` misses on an Adobe root (a test of its own), and three mutants fail the tests:
   clocks advanced in reverse row order, shadow terms never written, and the first row's clock skipped. Wired in
-  `b8a3af2c`, which also removed `persist_check` and `persist_poses`.
+  `2e13eafd`, which also removed `persist_check` and `persist_poses`.
 
 ## E-117: no shadow terms without ShadowCaster
 
@@ -62,22 +62,22 @@ When a scene has no ShadowCaster, every sprite row's shadow terms are zero, the 
 buffer last held the row, and nothing else writes those columns. A persist frame therefore rewrites three zeros
 per row for nothing: about 3 MB a frame in BunnyMark. With `EMIT_NO_CASTERS` the walk leaves them. With the
 component present, the casters change without a dirty flag and the walk still refreshes their terms: the test
-schedule now changes casters' heights and active flags with no dirty flag (`e74919fc`), which caught a walk that
+schedule now changes casters' heights and active flags with no dirty flag (`ca769b26`), which caught a walk that
 never wrote them.
 
 - Kernel sitting: **594.2 → 782.5 ops/s per persist frame (+31.7 %, 25/25)**, the same checksum.
 - A wired test runs `emitSpriteQueue` end to end without ShadowCaster, kernel against JS. Setting the flag with
-  casters present fails the other wired test. Wired in `7a06ab3e`.
-- **Gate (E-116 and E-117 together):** BunnyMark against `f0237dd0`, 4 pairs: **pre-render 5.644 → 5.174 ms,
+  casters present fails the other wired test. Wired in `9171f631`.
+- **Gate (E-116 and E-117 together):** BunnyMark against `8780754e`, 4 pairs: **pre-render 5.644 → 5.174 ms,
   −7.7 %, worse 0/4**, renderer +0.1 %.
 
 ## Predator
 
 Predator misses its persist check on most frames, so there the series is the cheaper remember and a check
 that stops at the first changed row. One gate covered it, with W22 (the decoration sway) in the same batch,
-against `1cbc02b1`. Its first sitting read every worker 4 to 12 % worse on B, physics included, which none of
+against `6fbd26b0`. Its first sitting read every worker 4 to 12 % worse on B, physics included, which none of
 these changes reach: B was the main folder, and an agent was editing files there (REVIEW_PLAN M13). With both
-sides in worktrees of their own (`--hyp-rev`, `30f74683`), after an A/A of two worktrees read NEUTRAL with no
+sides in worktrees of their own (`--hyp-rev`, `c1dc1e5a`), after an A/A of two worktrees read NEUTRAL with no
 one-sided drift: **pre-render −3.4 % paired, worse 1/4, KEPT (product)**; spatial +4.5 % and physics +5.9 % at
 2/4 (cv 13 %, not blocking).
 

@@ -1,8 +1,8 @@
 {
- "name": "measure-main-b7fcccbd",
+ "name": "measure-main-9834ddf0",
  "date": "2026-11-25",
- "a": "2f0773874373fe33e31e762ac7db156687e3340f",
- "b": "b7fcccbd7fac025459ed4e5033741a95236c969d",
+ "a": "f0f9d94570a5f0d1e934e65d4ee84b316c078afe",
+ "b": "9834ddf0147696d28cda5c117e47ad8a3c8e1d1d",
  "mode": "shell",
  "exact": {"a":{"version":"0.15.0","bytes":{"weed.prod.bundle.esm.min.js":{"raw":3992339,"gzip":1305725},"weed.prod.bundle.esm.compressed.min.js":{"raw":2283985,"gzip":1327874},"weed.bundle.esm.min.js":{"raw":4263760,"gzip":1387866},"engine.wasm":{"raw":346090,"gzip":87288},"box2dWasm.wasm":{"raw":429737,"gzip":164787}},"lines":{"code":101785,"comment":28473,"files":387},"tests":{"engine":3440,"demos":120}},"b":{"version":"0.15.66","bytes":{"weed.prod.bundle.esm.min.js":{"raw":3992548,"gzip":1306471},"weed.prod.bundle.esm.compressed.min.js":{"raw":2285416,"gzip":1328743},"weed.bundle.esm.min.js":{"raw":4263349,"gzip":1388292},"engine.wasm":{"raw":348528,"gzip":88192},"box2dWasm.wasm":{"raw":429737,"gzip":164787}},"lines":{"code":101747,"comment":28481,"files":388},"tests":{"engine":3445,"demos":120}}},
  "vms": {

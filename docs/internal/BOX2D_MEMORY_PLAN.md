@@ -31,7 +31,7 @@ error that names the key, and the documentation gives a measured size per kind o
 
 - **Where the size is set.** The sibling build, `wasm/CMakeLists.txt` (Weed branch):
   `-sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=512MB`. The comment above it still says 256 MB, the size
-  until f05c9065 (2026-10-17, UChainScene).
+  until 994b3abb (2026-10-17, UChainScene).
 - **Where it is baked in.** The glue's `initMemory()` creates the memory from a literal
   (`initMemory` in `src/box2d/box2dWasm.js`), and the `.wasm` import declares min = max = 8192 pages. No scene
   can change it, and every physics scene commits all 512 MB at boot.
@@ -119,7 +119,7 @@ Taken 2026-10-23, kept in the 2026-10-24 review.
 2. **The default drops after the survey** (BM-13). Proposed rule: the largest recommended size among the
    gameplay scenes (SteadyCombat, Predator); stress and capacity scenes set their own.
 3. **The engine adds its own Phase 4 regions on top of the developer's number** (WASM_HYPOTHESES Phase 4,
-   e6574827). Phase 4 is not built yet, so `box2dMemoryPages` takes no region parameter until it is.
+   a41ecbe7). Phase 4 is not built yet, so `box2dMemoryPages` takes no region parameter until it is.
 4. **Order:** the build change first (one rebuild gives the per-scene size and the exact peak metric),
    then the survey, which confirms each scene runs at its recommended size, then the docs, written from
    the survey's numbers.
@@ -310,7 +310,7 @@ log that a minimized PowerShell window tails. It reads `workers.physics.statsEnd
 ## Review of the first draft (2026-10-24)
 
 The 2026-10-23 draft (items S1, S2, E1–E8) held up against the toolchain. The review changed:
-- the coordination section (the other session's `wasm_hyp` work is merged into `main`, f2a261a0);
+- the coordination section (the other session's `wasm_hyp` work is merged into `main`, 8e2d508e);
 - the pre-js, which tests `ENVIRONMENT_IS_PTHREAD` and must always set the memory (section 2);
 - where the key lives (`PHYSICS_DEFAULTS` only), and what `onAbort` must do and must not call;
 - the early-error path for a failed allocation (a posted message would arrive before `onmessage`);
@@ -322,7 +322,7 @@ The 2026-10-23 draft (items S1, S2, E1–E8) held up against the toolchain. The 
 ## Found during implementation
 
 - `buildBox2dHeapInsight` in `src/util/sceneBufferMemory.js`: the comment said "6× f32 state channels"; the
-  code uses `STATE_CHANNEL_COUNT`, which is 8. Comment fixed (`b675e0d1`).
+  code uses `STATE_CHANNEL_COUNT`, which is 8. Comment fixed (`3c6173e7`).
 - `ContactDrainCap32Scene` (`tests/bench/stressScenes/contactDrainHuntScene.js`) declares 70,000 bodies,
   over the 65,535 that a physics scene allows: review item N-69.
 - `writePhysicsStats` calls mallinfo every step, even with detailed stats off. Its cost is not measured;
@@ -330,4 +330,4 @@ The 2026-10-23 draft (items S1, S2, E1–E8) held up against the toolchain. The 
 - Running out stopped physics silently (N-66, fixed by BM-8); a worker that died while booting hung the bench
   page (N-67, fixed in BM-10); the sibling's `.bat` had LF endings (N-68, fixed); the template test fails
   on `main` since 2026-10-22 (N-70, not this plan's).
-- The node test helper's Box2D instances moved from 512 to 128 MB with the default (`b6ced511`).
+- The node test helper's Box2D instances moved from 512 to 128 MB with the default (`6b1c275a`).

@@ -21,11 +21,11 @@ The vertex shaders are unchanged: the same attributes come from two buffers. Bot
 
 ## The first sitting, and why it was not the last
 
-Against `0937669a`, four pairs: Pixi **13.603 → 3.238 ms, −76.4 %, worse 0/4**. The page went from 55 to 44 frames a second in every pair, though. That was not the split: with the statics forced up every frame, the same layout presented 54.6. A Pixi that finished its CPU work in 3 ms handed the GPU, already full at 250 000 bunnies, more frames than it could finish, and the browser dropped frames it never showed. E-97 fixed that with a fence. The gate has judged presented frames since (`40bd881d`), so this cannot pass silently again.
+Against `0aba2b84`, four pairs: Pixi **13.603 → 3.238 ms, −76.4 %, worse 0/4**. The page went from 55 to 44 frames a second in every pair, though. That was not the split: with the statics forced up every frame, the same layout presented 54.6. A Pixi that finished its CPU work in 3 ms handed the GPU, already full at 250 000 bunnies, more frames than it could finish, and the browser dropped frames it never showed. E-97 fixed that with a fence. The gate has judged presented frames since (`1982e9e8`), so this cannot pass silently again.
 
 ## The second sitting
 
-On top of E-97 (`f59fa284`), `bunnyMarkScene`, headed, four pairs, renderer owner:
+On top of E-97 (`e0b05916`), `bunnyMarkScene`, headed, four pairs, renderer owner:
 
 | | A | B | paired |
 | --- | --- | --- | --- |

@@ -1,6 +1,6 @@
 # DX-LIGHTAPI and DX-SPOT: a clearer light API, then cone lights
 
-**Status (2026-11-28):** done: both merged on 2026-11-13 (ff255c01) and kept in the register. Its sittings asked for
+**Status (2026-11-28):** done: both merged on 2026-11-13 (600767a6) and kept in the register. Its sittings asked for
 an owner worker past 3 ms, the floor of that week; it is 6 ms since 2026-11-13.
 
 Written 2026-11-12, after the owner asked for cone lights (platformer flashlights, top-down headlights) and then for the
@@ -127,14 +127,14 @@ Measurement tools go in their own commit before what they measure. One change pe
   `buildVisibilityPolygons`, the glow layer), the emit kernel (`glow_row`, `EMIT_GLOW_COLUMNS`) and its JS reference,
   the debug renderer, particle and LiquidFun lights, the light helpers, the types.
 - **A2, the honest-radius falloff: dropped** (R-0935, above): it darkened lit scenes.
-- **A3, `castShadows`** (741b616c, N-149): the filter in the stamp and the sweep. The brightness fold came after B3 (above).
-- **A4, `shadowRange`** (5b1d716b, N-153): the stamp's range, and the spatial worker's search for a casting light under
+- **A3, `castShadows`** (b29f0859, N-149): the filter in the stamp and the sweep. The brightness fold came after B3 (above).
+- **A4, `shadowRange`** (431ceead, N-153): the stamp's range, and the spatial worker's search for a casting light under
   raycast, (shadowRange or radius) plus its offset. A light with neither a sprite nor a Collider is not in the spatial
   grid, so under raycast it still finds no occluder (a pre-render walk of the grid for those is open).
-- **A5, quality fixes found reading:** the glow culled by its size (N-150, 5d9fd026); the nearest lights kept on overflow
-  (N-151, 921a255d); a copy loop in `writeRgba32Float` (N-152, 61779fb3). The cookie is not dead (N-154, R-0938): it
+- **A5, quality fixes found reading:** the glow culled by its size (N-150, 538e8b11); the nearest lights kept on overflow
+  (N-151, e2d3d816); a copy loop in `writeRgba32Float` (N-152, 6e3ec299). The cookie is not dead (N-154, R-0938): it
   lightens the sun's shadows in a lamp's pool, up to 44/255; it stays.
-- **Measured:** Predator and `visPolyStressScene ?lights=720`, the old API (91248f19) against 5b1d716b: ties (R-0936,
+- **Measured:** Predator and `visPolyStressScene ?lights=720`, the old API (ea401a62) against 431ceead: ties (R-0936,
   R-0937).
 - **A6, migration and docs:** demos, tests, a "Lights and shadows" section in the bible with a "what you want → what you
   write" table, FLASHES.md, PARTICLE_LIGHTS.md, COMPONENT_STORAGE.md (examples must run). Conurbano is another project:

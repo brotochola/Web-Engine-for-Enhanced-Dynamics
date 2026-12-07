@@ -82,7 +82,7 @@ have the same poses (their transform hash is compared too), headed, WebGL and We
 
 - Without SCREEN layers nothing costs (hygiene): post=0 is the default, against `main`, primary the renderer's
   STEP_MS − WAIT_MS:
-  `MSYS_NO_PATHCONV=1 node tests/bench/runPredatorAbab.mjs --name DX-POST-off --vs f7860aa2 --hyp-rev dx/post --scene /tests/bench/stressScenes/screenPassStressScene.js --scene-export ScreenPassStressScene --owner pixi --pairs 4`
+  `MSYS_NO_PATHCONV=1 node tests/bench/runPredatorAbab.mjs --name DX-POST-off --vs f4fd1c24 --hyp-rev dx/post --scene /tests/bench/stressScenes/screenPassStressScene.js --scene-export ScreenPassStressScene --owner pixi --pairs 4`
   and the same with `--query backend=webgpu`.
 - The feature's cost, one build, post=0 against post=1 (then post=2), each backend:
   `MSYS_NO_PATHCONV=1 node tests/bench/runPredatorAbab.mjs --name DX-POST-cost1 --vs dx/post --scene /tests/bench/stressScenes/screenPassStressScene.js --scene-export ScreenPassStressScene --query-a post=0 --query-b post=1 --owner pixi --pairs 4`

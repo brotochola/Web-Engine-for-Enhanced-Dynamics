@@ -1,6 +1,6 @@
 # E-05 — moving the sprite pack to pre-render: the mechanism works, the bottleneck moves the wrong way
 
-**Date:** 2026-10-18. **Anchor:** `d4933190`. **Verdict: dropped. Predator's `'pixi'` override is correct.**
+**Date:** 2026-10-18. **Anchor:** `05556a73`. **Verdict: dropped. Predator's `'pixi'` override is correct.**
 *(Runner verdict as run: `FAIL (load)`. Re-adjudicated under E-32 on 2026-10-18 →
 `NEUTRAL (below floor)`. The disposition is unchanged — see
 § Re-adjudication.)*

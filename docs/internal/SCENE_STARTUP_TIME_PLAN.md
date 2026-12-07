@@ -140,7 +140,7 @@ until SST-0's baseline: the order below is a bet from reading the code.
 
 ### SST-0 — The load waterfall (measurement tool)
 
-- [x] 36098a8e, b4af7157 (`src/util/loadMarks.js`, `tests/bench/loadWaterfall.mjs`, HOW_WE_MEASURE "Load time"); the
+- [x] 6dd5fd74, 2e30a0ab (`src/util/loadMarks.js`, `tests/bench/loadWaterfall.mjs`, HOW_WE_MEASURE "Load time"); the
   first waterfalls are in section 6
 
 Marks for every phase on one clock (`performance.timeOrigin + performance.now()` on each thread):
@@ -157,7 +157,7 @@ items; the full matrix waits for the end (section 2).
 
 ### SST-1 — Workers start before the assets: boot, then configure
 
-- [x] 67d5c707 (the page and the workers), 4450ca64 (the renderer), d78908f6 (merged): R-1451
+- [x] 093fbfee (the page and the workers), 32f23682 (the renderer), b7a2b9a6 (merged): R-1451
 
 Split each worker's start in two messages:
 - **'boot'**, sent right after `new Worker`, with what depends on neither assets nor buffers: the
@@ -176,7 +176,7 @@ atlas's), all suites, every demo booting (`test:demos`, the scene smoke).
 
 ### SST-2 — engine.wasm compiled once, on the main thread, and shared
 
-- [x] b1750d20: R-1451
+- [x] cc441b86: R-1451
 
 - The main thread starts `WebAssembly.compileStreaming(fetch(engineWasmUrl))` as `loadScene` begins;
   in the bundle it inflates the data URL once.
@@ -191,7 +191,7 @@ in Chrome and Firefox.
 
 ### SST-3 — Game scripts fetched once and in parallel (bundle)
 
-- [x] 3ce60f3f, built; bundle only, not timed yet
+- [x] 6537775b, built; bundle only, not timed yet
 
 - The main thread fetches the scene's script graph once, all files at the same time, and parses each
   file's imports as it arrives.
@@ -205,7 +205,7 @@ dependency, the bundle smokes, SST-0 on the prod bundle.
 
 ### SST-4 — The main thread's start in parallel
 
-- [x] d4bee501: R-1451 (the asset branches start at 8 ms; the page thread stays the critical path, SST-5)
+- [x] 27d72944: R-1451 (the asset branches start at 8 ms; the page thread stays the critical path, SST-5)
 
 Today `Scene.init` awaits in a row: the audio worklet, the entity scripts, Adobe,
 `reserveBox2dBlock`, the buffers, the workers, then the assets. Start everything that does not depend
@@ -223,7 +223,7 @@ end of `loadScene`): it delays `loadScene`'s promise, so a loading screen that w
 
 ### SST-5 — The atlas: its layout apart from its pixels, off the main thread
 
-- [x] 50097fd1 (step 4), 4cb18456 (steps 1-2), 129ad91e (the twin page), merged 49a206db: R-1452 (mixed: the page thread freed; a cold source build pays the atlas worker's module load, SST-13); step 3, the GPU composition, left (decals and the cache need the CPU atlas)
+- [x] 80fc5fa2 (step 4), 5686e73e (steps 1-2), 3423add1 (the twin page), merged 71d51c15: R-1452 (mixed: the page thread freed; a cold source build pays the atlas worker's module load, SST-13); step 3, the GPU composition, left (decals and the cache need the CPU atlas)
 
 1. **Layout first.** The layout (rectangles, trims, bases, texels, proxy sheets: the JSON) is all the
    main thread and the workers need to configure. The pixels are needed only by the renderer, which
@@ -243,7 +243,7 @@ on Buenos Aires.
 
 ### SST-6 — The atlas cached automatically (an automatic bake)
 
-- [x] 7f4ca602: R-1452 (Predator by night warm 3 246 -> 2 005 ms); on by default (`assets.atlasCache`), the owner may say otherwise
+- [x] 11239b1a: R-1452 (Predator by night warm 3 246 -> 2 005 ms); on by default (`assets.atlasCache`), the owner may say otherwise
 
 - **Key:** a hash of the inputs: each source's URL with its bytes' hash (or its validators), the atlas
   options, the atlas format's version.
@@ -258,7 +258,7 @@ and SST-0 warm against cold.
 
 ### SST-7 — The GPU ready before the first frame
 
-- [x] 8a21a209 (step 1), 228bb256 (step 2, E-494), 67bead52 (step 3, WebGPU), 3157f110 (step 4): R-1451, the renderer's longest step after the start 109 -> 36 ms
+- [x] 28f20d32 (step 1), 771cddb5 (step 2, E-494), a43bc479 (step 3, WebGPU), 7d191460 (step 4): R-1451, the renderer's longest step after the start 109 -> 36 ms
 
 1. Upload the atlas, the maps page and the tilesets during init, not at the first draw.
 2. The programs made on first use, built and linked at init: that is **E-494**, which stays the row for
@@ -273,7 +273,7 @@ on both backends.
 
 ### SST-8 — The workers' code: parsed once, cached between visits
 
-- [x] 223612be, 041381c3, 4f63a9ba (`buildBundle.js --files`): R-1460 (Predator by night cold 5 852 -> 3 542 ms, warm and hot a tie); the single-file bundle stays the default
+- [x] ec04617c, 8faa635e, d3fe8eca (`buildBundle.js --files`): R-1460 (Predator by night cold 5 852 -> 3 542 ms, warm and hot a tie); the single-file bundle stays the default
 
 - **Source builds:** every worker imports the whole `src/` tree by itself: hundreds of requests times 7
   or 8 workers.
@@ -299,7 +299,7 @@ again, and A must match a fresh load (state, image). Measured on menu → scene 
 
 ### SST-10 — What the waterfall shows is left
 
-- [ ] open: a first part, 5ad53c8d (the decal textures' pixels no longer go to every worker), R-1457; dd8f11e8 (the
+- [ ] open: a first part, d42530ad (the decal textures' pixels no longer go to every worker), R-1457; 63074f3f (the
   static flowfields' cells in shared memory, one copy for every worker: the barrio's init messages 205 -> 53 ms,
   R-1479); the rest each only if SST-0 shows it
 
@@ -383,7 +383,7 @@ What it says for the order:
 
 ### SST-11 — The tilemap off the critical path
 
-- [x] cdf471fa: R-1452 (Predator by night tilemaps 1 463 -> 218 ms)
+- [x] 9879ab63: R-1452 (Predator by night tilemaps 1 463 -> 218 ms)
 
 Predator's tilemap (`demos/map_n_flowfield/tilemap2.json`, 15.7 MB) is fetched and parsed on the page in about 1.7 s,
 as long as its atlas. Parse it off the main thread (a worker, or a binary format the bake writes beside the JSON, as the
@@ -392,9 +392,9 @@ flowfields have), and hand the workers what they read. Checked by the same tile 
 
 ### SST-12 — Box2D's start off the critical path
 
-- [x] 8f43a111 (the physics worker's load marks; the engine block zeroed only below Box2D's old heap break:
-  440 ms -> 0 of Predator by night's start, R-1470); 4f2cd68f (marks in weedjsPost.js); the siblings' load read, R-1500;
-  415404eb (box2dWorkerEntry.js fetches them at once: Predator by night's block 1 069 -> 677 ms warm, R-1514)
+- [x] 1a722128 (the physics worker's load marks; the engine block zeroed only below Box2D's old heap break:
+  440 ms -> 0 of Predator by night's start, R-1470); 92f6cb6d (marks in weedjsPost.js); the siblings' load read, R-1500;
+  14e4b58c (box2dWorkerEntry.js fetches them at once: Predator by night's block 1 069 -> 677 ms warm, R-1514)
 
 With the page thread free (SST-4, SST-5), the physics worker's answer to the engine block request became the critical
 path (1.1 s in Predator, 1.6 s in the barrio after loadScene). Its marks (2026-11-18): the host's scripts evaluated
@@ -423,17 +423,17 @@ that with the page's own module loads; the bundle's blob workers fetch nothing, 
 
 ### SST-15 — Physics primed before the start
 
-- [x] f3e180ec (R-1503: Predator by night's first physics step 197 -> 56 ms warm, 100 cold; the start about 96 ms later)
+- [x] 6ed1fb94 (R-1503: Predator by night's first physics step 197 -> 56 ms warm, 100 cold; the start about 96 ms later)
 
 The waterfall's longest step after the start read physics at 128 ms or more in every Predator run: its first step made
 the spawned world's bodies (18 248, 91 ms), drained their commands (52 696, 47 ms) and then stepped with every contact
 new (51 ms). Under the owner's rule (everything ready before the start) the scene now sends the physics worker 'prime'
 once the world is spawned and waits for it: the host makes the bodies, joints and commands then. Left: Box2D's first
-step (done: 2b47e8e3, collide_world in the final prime, the first step 59 -> 18 ms warm, R-1516) and the body creation's own cost.
+step (done: e9551c58, collide_world in the final prime, the first step 59 -> 18 ms warm, R-1516) and the body creation's own cost.
 
 ### SST-16 — The atlas cache decoded beside its key
 
-- [x] 6753b301 (R-1504: Predator by night's atlas on the page 1 090 -> 1 006 ms warm from source)
+- [x] 9da1fc86 (R-1504: Predator by night's atlas on the page 1 090 -> 1 006 ms warm from source)
 
 The bundle's critical path on a warm visit was the atlas branch: the key hashed every source (113 ms), then the entry
 was read and decoded (145 ms). A slot holds one entry, so its decode now starts beside the key and is kept when the
@@ -441,7 +441,7 @@ keys match.
 
 ### SST-17 — The spawns' transforms a new body already reflects
 
-- [x] b463325c (R-1505: Predator by night's physics prime 96 -> 62 ms warm)
+- [x] ca3821d8 (R-1505: Predator by night's physics prime 96 -> 62 ms warm)
 
 A spawn's x and y setters each enqueue a SET_TRANSFORM; physics made the body from those columns and then moved it twice
 to where it was (36 496 commands in Predator's prime). A command claimed before the sync is now skipped for a body that
@@ -449,7 +449,7 @@ sync made: its setter wrote the columns before it claimed the slot.
 
 ### SST-18 — The physics prime beside the spawns
 
-- [x] 9d0144cc (R-1507: Predator by night's prime after the spawns 63 -> 4 ms warm)
+- [x] 4476aa99 (R-1507: Predator by night's prime after the spawns 63 -> 4 ms warm)
 
 logic0 spawns the flushed world for 114 ms and the prime then made the bodies for 63 more. The scene now sends
 'primeBegin' after create(), and physics makes the bodies of the spawns done so far every millisecond until the final
@@ -457,12 +457,12 @@ prime, as it does beside logic's spawns during play.
 
 ### SST-19 — The atlas uploaded before the renderer's init
 
-- [x] 908ff6be (R-1508): the page posts the atlas's pictures as soon as the atlas is in, and the renderer makes their sources and
+- [x] f9714be6 (R-1508): the page posts the atlas's pictures as soon as the atlas is in, and the renderer makes their sources and
   uploads them while the page builds the init data (Predator by night: atlas uploaded 1 104 ms, the init 1 147).
 
 ### SST-20 — logic0 spawning the world alone
 
-- [ ] open: first cut 09e6c553 (R-1515): no SET_TRANSFORM from a setter inside its entity's spawn (36 496 fewer at
+- [ ] open: first cut 55551f3a (R-1515): no SET_TRANSFORM from a setter inside its entity's spawn (36 496 fewer at
   Predator's start); the split by owner dropped 2026-11-29 (R-2103: Predator by night's world phase 80 -> 68 ms, but
   every rng-drawn value changes); two cuts that keep the world identical kept 2026-11-29 (R-2162: Predator by night's
   world phase 82 -> 76 ms); left: the _spawnAt call line (9.1 ms of logic0's drain, unexplained)
@@ -477,7 +477,7 @@ resets, the game's onSpawned, first-use instances. Left: the setup split by owne
 
 ### SST-14 — Workers that evaluate the page's engine graph
 
-- [ ] first step 072915a0 (R-1513: the debug overlay loads when shown, 17 modules and 251 KB off each worker); Scene.init's
+- [ ] first step a372aca5 (R-1513: the debug overlay loads when shown, 17 modules and 251 KB off each worker); Scene.init's
   page-only imports left
 
 In a source build each worker's boot loads the scene's module first, and its entity scripts `import WEED from
@@ -490,7 +490,7 @@ page-only imports can be skipped in workers without delaying the page's own star
 
 ## 7. The final matrix (2026-11-19, R-1517)
 
-Main 958f3560 against the base 1351a40b on the main PC, both timed from the bench page's prepare, medians of 3 runs (ms):
+Main 92cfc211 against the base c5991baf on the main PC, both timed from the bench page's prepare, medians of 3 runs (ms):
 
 | scene | build | cold base | cold main | warm base | warm main |
 |---|---|---|---|---|---|

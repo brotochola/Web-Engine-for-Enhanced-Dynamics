@@ -342,7 +342,7 @@ Built on `dx/customworker`, on top of DX-MESSAGES:
   physics has a step to compare and `create` runs after `box2dReady`. Tests: `customWorkerRoutes.test.js`,
   `customWorkerHost.test.js` (the rate with `fixedFps` 50 and 0.5, not 2: the same code, a shorter test),
   `workerShape.test.js`, `demos/tests/customWorkerScene.test.js`.
-- **CW-7**: the Predator guard, `--early`, base `4b631867` against `33aa89fe` (both from worktrees, 4 pairs, Ryzen 7
+- **CW-7**: the Predator guard, `--early`, base `ec090ba1` against `0ee4541f` (both from worktrees, 4 pairs, Ryzen 7
   4800H): NEUTRAL at crowd 1 and at crowd 2.5, every worker under the 6 ms floor. At crowd 2.5, STEP_MS − WAIT_MS
   base → branch: logic 1.82 → 1.81 ms, spatial 4.24 → 4.27, physics 3.38 → 3.50 (pairs −2.5, +13.1, +7.9, −2.6 %),
   renderer 2.21 → 2.25, particle 0.48 → 0.48, pre-render 3.36 → 3.41 (+0.6 to +1.6 %, 4 pairs of 4); 60 fps and the

@@ -1,8 +1,8 @@
 {
  "name": "measure-pixi823",
  "date": "2026-11-28",
- "a": "dd23b6464abcc7a81680575e5bde216f368aab87",
- "b": "faaec88357c0b740c3bd33bef9a0caf9a6a2e31b",
+ "a": "cd3c70d35a950b6a684e20f3ee77b27b846172d8",
+ "b": "b068323ae0afaef58346961c85e470f6bfc6e4cf",
  "mode": "shell",
  "exact": {"a":{"version":"0.16.32","bytes":{"weed.prod.bundle.esm.min.js":{"raw":4014958,"gzip":1315136},"weed.prod.bundle.min.js":{"raw":4012234,"gzip":1313974},"weed.bundle.esm.min.js":{"raw":4286018,"gzip":1396985},"engine.wasm":{"raw":365691,"gzip":90886},"box2dWasm.wasm":{"raw":429798,"gzip":164785}},"lines":{"code":102389,"comment":28841,"files":391},"tests":{"engine":3480,"demos":120}},"b":{"version":"0.16.35","bytes":{"weed.prod.bundle.esm.min.js":{"raw":4049933,"gzip":1325868},"weed.prod.bundle.min.js":{"raw":4047209,"gzip":1324640},"weed.bundle.esm.min.js":{"raw":4322141,"gzip":1405611},"engine.wasm":{"raw":365691,"gzip":90886},"box2dWasm.wasm":{"raw":429798,"gzip":164785}},"lines":{"code":102387,"comment":28841,"files":391},"tests":{"engine":3481,"demos":120}}},
  "vms": {

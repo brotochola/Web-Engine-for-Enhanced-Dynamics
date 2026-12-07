@@ -1,6 +1,6 @@
 # Execution plan — frame-schedule and hot-path campaign, October 2026
 
-**Opened:** 2026-10-18. **Anchor rev:** `d4933190`.
+**Opened:** 2026-10-18. **Anchor rev:** `05556a73`.
 **Protocol:** [`HOW_WE_MEASURE.md`](./HOW_WE_MEASURE.md). Nothing here overrides it.
 
 Living plan. Every hypothesis gets an id, a one-sentence claim, its premise, the primary
@@ -454,10 +454,10 @@ is built, and the sweep ran in Node. Chrome compresses pointers, so there every 
 minE ≥ 16384 is a HeapNumber once it enters `_pairSlot` or `frameCollisions`. The Node
 result stands for Node; the Chrome cost is E-54.)*
 
-### E-54 Pair keys at or above 2^30 are heap numbers in Chrome — **KEPT** (`1a1c4c37`)
+### E-54 Pair keys at or above 2^30 are heap numbers in Chrome — **KEPT** (`ee4c16e0`)
 **Result (2026-10-21).** The premise below is out of date: Predator now has 42,633 entity slots,
 with its soldiers, trees and rocks above 16384, so pairs among them have keys past Chrome's 31-bit
-Smis. A sampling heap profile (`heapSampleWorkers.mjs`, `a5c2e0f7`) put
+Smis. A sampling heap profile (`heapSampleWorkers.mjs`, `8a549343`) put
 `_processBox2dCollisionCallbacks` at **4.2 MB/s** in one logic worker: the stay loop built
 `collisionPairKey(minE, maxE)` and probed the begin Set for every tracked pair every frame. A
 Uint32Array stamp per slot (set when the pair begins, moved by the swap delete, compared with a
@@ -723,18 +723,18 @@ dirty word with bit 31 set does the same. Fix: keep packed heads under 2^30 (a 1
 FL4 to 19 + 11, or test before the atomic op), and read a dirty bit before setting it. Measure:
 `treiberMicrobench` with `heapSampleNode.mjs`, then `spawnStormScene` logic.
 
-### E-88 The heap sampler loses workers in some scenes — **fixed, 2026-10-23 (`e1f207af`)**
+### E-88 The heap sampler loses workers in some scenes — **fixed, 2026-10-23 (`ef8fff9f`)**
 The page ran only 2 s past the sample window and the stops went one after another; a busy worker's
 profile took longer than that to come back, and the scene (with its workers) ended first. The stops
 now go out together and the scene runs 60 s past the window. `bulletStressScene`: all seven workers
 sampled. The entry as opened:
 In `bulletStressScene` the sampler stopped pre-render and one logic worker with "No session with
-given id" (since `43fa7be9` it reports this instead of crashing): the session it attached to ended
+given id" (since `bd120243` it reports this instead of crashing): the session it attached to ended
 mid-sample. Either the page starts a worker twice (a bug worth finding on its own) or the sampler
 attached to a short-lived one. Until fixed, pre-render allocation in that scene is unseen.
 
 ### E-91 The physics JS thread is never heap-sampled — **kept (hygiene), 2026-10-23**
-The sweep samples the Box2D worker now (`a30101ae`). Its allocation in `spawnStormScene` was
+The sweep samples the Box2D worker now (`34647d39`). Its allocation in `spawnStormScene` was
 `createBodyForEntity`: an options object, two spread copies and a handle per body. It calls the wasm
 creators with the numbers; physics allocation at `?storm=5000` **24.08 → 0.41 MB/s**. The pair failed
 on load (B kept 25 % more bodies alive at −0.5 % physics time), so kept as hygiene; a load-matched
@@ -813,7 +813,7 @@ per frame, read two frames later (`src/render/gpuFramePacer.js`): `bunnyMarkScen
 WebGPU has no fence in E-97. A scratch WebGPU `bunnyMarkScene` (with E-82) presents **43.2 fps** with Pixi
 at 2.5 ms: the same oversubscription. `device.queue.onSubmittedWorkDone()` resolves in submission order,
 so completions counted against submissions pace it without a closure per frame. `?backend=webgpu`
-(`e55c15a0`): presented frames **43.4 → 60.0 fps, +38.4 %, 4/4**. The renderer's mean step rose 29 %; a CPU
+(`c7a93a48`): presented frames **43.4 → 60.0 fps, +38.4 %, 4/4**. The renderer's mean step rose 29 %; a CPU
 trace puts Pixi at 3.2 → 2.9 ms per presented frame (it draws 46 % more of them).
 
 ### E-98 Pre-render's full emit at 250 000 sprites takes more than a frame — **closed 2026-10-24: 21.1 → 5.17 ms**
@@ -863,12 +863,12 @@ chain 37 %).
 under a frame. A CPU profile then put `collectVisibleEntities` at 69.9 % self of pre-render (its inlined row writes) and
 the persist kernel at 26.1 %: the rest is W4b, the collect in C (E-128 answered: W3 folds into it).
 
-### E-104 Query type masks walked in BigInt — **KEPT (hygiene)** (`564fccc4`)
+### E-104 Query type masks walked in BigInt — **KEPT (hygiene)** (`fb2d74c0`)
 Every frame the logic worker publishes the precomputed queries, and `copyActiveMatchesToBuffer` walked each
 type mask in BigInt (`countTrailingZeros`, `mask &= mask - 1n`): 199 KB/s in each Predator logic worker. The
 mask's type indices are an `Int32Array` built with the query, lowest first. Measured with E-105.
 
-### E-105 FSM time in whole milliseconds — **KEPT** (`6b2ed599`; supersedes E-68)
+### E-105 FSM time in whole milliseconds — **KEPT** (`32ae33b4`; supersedes E-68)
 `onUpdate(owner, i, dt, FSMClass.time[i] | 0)`: the time crosses the uninlined call as a small integer instead
 of a heap number. The heap profile had charged the boxing to the game ticks that inline `FSM.tick`
 (`civilian.js:76` 1.7 MB/s). Predator logic garbage with E-104: 2.8 → 0.2 MB/s per worker (−92 %); logic
@@ -877,24 +877,24 @@ of a heap number. The heap profile had charged the boxing to the game ticks that
 ### E-106 `rng()` steps the seeded state itself — **no change, reverted 2026-10-23**
 The boxed double is at the uninlined game caller, not inside `rng()`.
 
-### E-107 Decal tile premultiply word views — **KEPT (hygiene)** (`3c806eae`)
+### E-107 Decal tile premultiply word views — **KEPT (hygiene)** (`95391c83`)
 Pixi 3.7 → 0.08 MB/s in `decalBlitStressScene`.
 
-### E-108 `Decal.stamp` doubles through a module array — **KEPT (hygiene)** (`8ad26b2a`)
+### E-108 `Decal.stamp` doubles through a module array — **KEPT (hygiene)** (`a9f95793`)
 Logic 7.9 → 4.7 MB/s in `decalStampStressScene` (the rest is the driver).
 
 ### E-138 A frame that expands its rows sorts the collector before the emit — **KEPT (product), 2026-10-25**
 In `adobeAnimateScene` at the minimum zoom pre-render is saturated and the pack scatters each Adobe character's run of
 pieces to its painter slot (a kernel screen on its 261 744 rows: 5.31 ms scattered, 2.41 ms in order). When last
 frame's emit wrote at least twice the collector's rows, the collector and its pose stash are stably sorted by the
-emit's keys first (`355ee06e`); the queue then comes out in painter order and is packed as it is, with no painter
+emit's keys first (`9a9b627e`); the queue then comes out in painter order and is packed as it is, with no painter
 (GPU_FLAG_SORTED). Not with sun casters (packed in queue order) or a queue that filled. The gate first read a count
-`resetFrameCounters` clears, so the presort never ran (a tie, −1.5 %); fixed in `95e03c4c`, with a test over real
+`resetFrameCounters` clears, so the presort never ran (a tie, −1.5 %); fixed in `e3aca11d`, with a test over real
 frames. 4 pairs: pre-render **20.516 → 15.818 ms, −19.7 %** (0/4 worse). The renderer's step rose 18.4 % while its
 busy time per second stayed flat (366 and 359 ms/s): pre-render now delivers more frames, so more of Pixi's steps
-commit one. Follow-up (`8d67f225`): a presorted frame with no glow rows packs every row with no slot list (the
+commit one. Follow-up (`e4eda214`): a presorted frame with no glow rows packs every row with no slot list (the
 glow split still listed every row and scattered over that identity list): pre-render **16.479 → 14.819 ms, −10.6 %**
-(0/4). Then (`3fa72bbd`) a presorted frame's emit leaves the sort keys and shadow terms, which nothing
+(0/4). Then (`18fa83f0`) a presorted frame's emit leaves the sort keys and shadow terms, which nothing
 reads that frame: pre-render **13.125 → 11.369 ms, −14.5 %** (0/4), but Pixi +5.5 % (4/4, its copy and upload slower
 for the same bytes). Kept: at that zoom pre-render is the worker that bounds the frame (11.4 ms, 65–69 % load,
 against physics 7.7, Pixi 6.9 and spatial 5.4 ms), so 1.76 ms off it is worth 0.35 ms on a worker 4.5 ms below it
@@ -905,9 +905,9 @@ frames.
 E-98c and E-98e for bullets: `collectVisibleBullets` called `collectRenderable` for each visible bullet and trail,
 whose dispatch, bit scan and `_writeRenderable` always end on the main collector for a bullet on the entities layer
 (`_writeRenderable`, `collectVisibleBullets` and `collectRenderable` were 31 % of `bulletStressScene`'s pre-render).
-The loop now writes those rows itself (`59aceb37`), and the last key stays in `COLLECT_Y` where the sprite collect
+The loop now writes those rows itself (`8e214eef`), and the last key stays in `COLLECT_Y` where the sprite collect
 reads it. The first version took mask 0 only and tied (+1.1 %): `BulletPool.spawn` gives every bullet the entities
-layer's bit, not 0; with that bit too (`ece24bf1`), `bulletStressScene?bullets=64000`, 4 pairs against W4d:
+layer's bit, not 0; with that bit too (`23818649`), `bulletStressScene?bullets=64000`, 4 pairs against W4d:
 pre-render **3.623 → 3.016 ms, −17.3 %** (0/4 worse). Parity `bulletCollectShortcut.test.js` (three mutants fail it).
 Lesson: a shortcut on "no mask" must check what the spawn path writes as the default mask.
 
@@ -932,31 +932,31 @@ against the other workers (4/4). Left: the transmit wedges and the circle fan ar
 the batch writes a vertex per triangle.
 
 ### E-123 Pixi's plain sprite pack in WASM, re-gated on one build (E-76 W9d) — **KEPT (product), 2026-10-24**
-W9d behind `wasm.pixiPack` (`6d9c7258`), timed with `--query-a wasmOff=pixiPack` on one worktree. Uploading from the
+W9d behind `wasm.pixiPack` (`609e6798`), timed with `--query-a wasmOff=pixiPack` on one worktree. Uploading from the
 shared rows cost every worker the change cannot reach about 6 % in Predator (physics +9.5 %, spatial +6.3 %, 4/4), the
-flag that had sunk W9d. With the rows copied into the batch's own array before the upload (`365c4b60`): Predator renderer
+flag that had sunk W9d. With the rows copied into the batch's own array before the upload (`17f590ad`): Predator renderer
 4.864 → 3.980 ms, −10.6 % (3/4), −5.4 % against the unreachable workers (4/4), nothing regressed. Lesson for every GPU
 upload: copy out of shared memory first (W11's mesh batches upload from shared views).
 
 ### E-122 The flowfield search in WASM (E-76 W14) — **KEPT (product), 2026-10-24**
-An agent's `wasm/test/navFlowfield.c` (`f0237dd0`): `computeFlowfield`'s search, walls' pass and smoothing,
+An agent's `wasm/test/navFlowfield.c` (`8780754e`): `computeFlowfield`'s search, walls' pass and smoothing,
 bit for bit (23 grids, two mutants caught). Kernel: 710.0 → 11 369.4 flowfields/s (25/25). In navStress the JS
 computes about 6 a frame against an 8 ms deadline (E-38): the gate's owner is the throughput, not STEP_MS
-(`--owner FLOWFIELDS_COMPUTED`, `54b09f41`, the serviced count muted with it, `c9f0377e`). Wired: the nav buffer
-at byte 0 of a WebAssembly.Memory with the scratch after it (`6fe64c1a`), the module and its client
-(`0995b2cf`), the particle worker (`0786a06c`); a test boots a worker on that memory, 60 flowfields bit for bit.
+(`--owner FLOWFIELDS_COMPUTED`, `f7e808b5`, the serviced count muted with it, `137b52e0`). Wired: the nav buffer
+at byte 0 of a WebAssembly.Memory with the scratch after it (`f1e99ef0`), the module and its client
+(`df154580`), the particle worker (`3b3a6f92`); a test boots a worker on that memory, 60 flowfields bit for bit.
 Gate, navStress, both sides in worktrees: FLOWFIELDS_COMPUTED 6.1 → 36.8 a frame (+509 %, 4/4); particle 8.689 → 3.729 ms (−56.9 %, 0/4 worse).
 
 ### E-121 The mesh corner rewrite in WASM (E-76 W11) — **kept 2026-10-24 (R-0575): renderer −7.1 % in meshApiStressScene, kernel +35.7 %**
-An agent's `wasm/test/meshCorners.c` (`517a41bd`), `rewriteExplicitMeshCorners` whole: 688.7 → 934.9 ops/s
+An agent's `wasm/test/meshCorners.c` (`41492240`), `rewriteExplicitMeshCorners` whole: 688.7 → 934.9 ops/s
 (25/25). The rewrite is 53.1 % of Pixi in meshApiStressScene; E-118 first.
 
 ### E-120 Decal stamping in WASM with SIMD (E-76 W26) — **kept 2026-10-24 (R-0576): decalStampStressScene's particle worker −63.7 % (4/4), kernel +377.9 %**
-An agent's `wasm/test/decalStamp.c` (`db9f9f3a`), exact: 304.1 → 1 453.0 ops/s (25/25); the scalar port loses
+An agent's `wasm/test/decalStamp.c` (`e5153d31`), exact: 304.1 → 1 453.0 ops/s (25/25); the scalar port loses
 (−11.4 %). Wiring needs the tiles in a WebAssembly.Memory of their own (every consumer views them at byte 0).
 
 ### E-119 Decoration sway in WASM (E-76 W22) — **KEPT (kernel; product-neutral by the floor), 2026-10-24**
-Kernel +94.5 % (25/25); wired in `0433e6cc`, `f86afae5`, `4bad5d36`. No scene can lift the particle worker past
+Kernel +94.5 % (25/25); wired in `4315e78b`, `680b55e3`, `d4b6b680`. No scene can lift the particle worker past
 the 3 ms floor (65 535 decorations at most, about 1.6 ms). Predator (both sides in worktrees): particle 0.942 → 0.870 ms (−7.6 %, under the floor); nothing regressed.
 
 ### E-118 A UV generation for the mesh corners — **kept (kernel) 2026-10-24 (R-0567): the JS rewrite +24.1 % with the UV generation; in the product with W11**
@@ -965,15 +965,15 @@ of writes in meshApiStressScene). A UV generation next to the vertex generation 
 them, bit-identical. Being built by an agent with the W11 wiring.
 
 ### E-117 Persist frames without shadow casters — **KEPT (product), 2026-10-24**
-Without ShadowCaster the sprite rows' shadow terms stay the full emit's zeros (`7a06ab3e`). Kernel +31.7 %
+Without ShadowCaster the sprite rows' shadow terms stay the full emit's zeros (`9171f631`). Kernel +31.7 %
 (25/25). Gate with E-116, BunnyMark, 4 pairs: pre-render 5.644 → 5.174 ms, −7.7 %, worse 0/4.
 
 ### E-116 The persist check and the poses in one WASM walk — **KEPT (product), 2026-10-24**
-`persist_frame` (`b8a3af2c`): the pose writes as the walk passes each row, the clocks after it. Kernel +11.3 %
+`persist_frame` (`2e13eafd`): the pose writes as the walk passes each row, the clocks after it. Kernel +11.3 %
 (25/25). Gated with E-117 (above).
 
 ### E-115 The persist path in WASM (E-76 W4c) — **KEPT (product), 2026-10-24**
-The persist check, the poses-only pass and the remembered rows in the emit kernel (`7a839d29`). Kernel: a persist
+The persist check, the poses-only pass and the remembered rows in the emit kernel (`43161ec9`). Kernel: a persist
 frame +36.7 %, a remember +129.9 % (25/25 each). BunnyMark gate, 4 pairs: pre-render 6.121 → 5.699 ms, −6.9 %,
 worse 0/4. Predator (with W22, both sides in worktrees): pre-render −3.4 %, worse 1/4.
 Report: [`reports/E-115-preRender-persist-wasm.md`](./reports/E-115-preRender-persist-wasm.md).
@@ -1015,7 +1015,7 @@ module `Int32Array` (and multiplying by the exact 1/256 instead of dividing) rea
 `shadowStampMicrobench` over four sittings, 72–86 % of rounds won, checksums equal: never the 90 %. Rerun on a
 quiet machine (diff `D:\tmp\p4\e111.patch`); W23's port would absorb it.
 
-### E-110 The per-entity stamp skips the per-light index sort — **KEPT** (`5b392b7b`)
+### E-110 The per-entity stamp skips the per-light index sort — **KEPT** (`965bbba9`)
 With `maxShadowsPerEntity` the order of one light's candidates changes nothing, so the comparator sort is skipped.
 Kernel 672 → 916 ops/s (+36.4 %); Predator pair NEUTRAL (pre-render +0.9 %).
 
@@ -1024,10 +1024,10 @@ GameObject instance fields that hold fractional doubles allocate per write in Ch
 21 MB/s, `bichosScene` 7 MB/s in game code): a guide note, or an engine-side per-entity scratch. Pixi's
 vendored WebGL bind (`for…in` per draw, 0.5–0.7 MB/s). `_emscripten_get_now` in the Box2D thread
 (0.2–0.3 MB/s). Pixi `updateLighting` (0.2–0.3 MB/s in Predator). `syncParticleFeed` (0.1–0.2 MB/s).
-**2026-10-28:** the instance fields are a rule in `bible_of_weed_js.md` (fed06cbc). `updateLighting` is done (c8c3fc6a):
+**2026-10-28:** the instance fields are a rule in `bible_of_weed_js.md` (92be7910). `updateLighting` is done (18fbfe14):
 it wrote each light through a call with seven doubles that TurboFan left out, and colours through `_rgbResult`'s
 fields; it writes the texel itself now. Predator's Pixi 443.2 → 342 KB/s, `updateLighting` 93.7 KB/s → not listed.
-**Closed 2026-10-28.** `syncParticleFeed` lost its closures in E-149 (a2398952); the Box2D clock is E-144's (answered: its
+**Closed 2026-10-28.** `syncParticleFeed` lost its closures in E-149 (566f678c); the Box2D clock is E-144's (answered: its
 readers wait for work); Pixi's `bind` is Pixi's own code, after E-148 took its `for…in` out.
 
 ### E-99 Caster positions in bin order for the shadow stamp — **rejected in the kernel, 2026-10-23**
@@ -1414,13 +1414,13 @@ more than ~0.7 %.
 
 ---
 
-## Wave 6 — from the 2026-10-20 review of `8af92002^..80464dc1`
+## Wave 6 — from the 2026-10-20 review of `c16ad20c^..8b7aded6`
 
 Raised by the 47-commit review ([`REVIEW_PLAN.md`](./REVIEW_PLAN.md)). E-40 is skipped
 on purpose: `tests/bench/e40NeighborReadShape.mjs` already uses that number for an E-15
-sitting. Baseline rev for every pair here: `8af92002^` (`main` now equals HEAD).
+sitting. Baseline rev for every pair here: `c16ad20c^` (`main` now equals HEAD).
 
-### E-41 Compound-only lights clip 512 bins against a placeholder full circle — **KEPT** (`634baaab`; kernel case `87528d3c`), **superseded by E-43** (`43b5bc2c`)
+### E-41 Compound-only lights clip 512 bins against a placeholder full circle — **KEPT** (`29807342`; kernel case `826b4960`), **superseded by E-43** (`f1bf4bd0`)
 E-43's arc scatter merges the placeholder faster than this path did (kernel +69.7 % / +20.3 % at
 512 / 128 vertices), so the path and its recogniser are removed. The parity test still holds.
 
@@ -1430,7 +1430,7 @@ of 32. A ray from the centre of a convex polygon only meets the edge whose span 
 neighbour at a corner, so the minimum is the same, bit for bit. The placeholder is recognised by
 its vertices (stateless, Float32 or Float64), in its own copy of the loop; anything else takes the
 full scan. Kernel (`angularSweepMicrobench`, new `polarFullCircle` cases, 9 rounds against
-`7ba494d1`): **+224.9 % at 512 bins, +116.1 % at 128 vertices** (81/81, checksums equal); the
+`2b0d4391`): **+224.9 % at 512 bins, +116.1 % at 128 vertices** (81/81, checksums equal); the
 general merge, nearest and sweep tie. **CompoundVisPolyStressScene, 4 ABAB pairs: pre-render
 6.47 → 4.07 ms (−37.2 %, 4/4)**; every other worker ties. `polarFullCircle.test.js` holds it to
 the full scan on 60 random lights × 8 vertex caps.
@@ -1444,11 +1444,11 @@ merge when the sweep is the full circle makes pre-render ≥3 % cheaper there.
 **Primary:** `preRender_STEP_MS`. Kernel first: add a full-circle case to
 `angularSweepMicrobench.mjs` (today `cases.polar` passes n=0 and cannot see this).
 
-### E-42 The 512 bin directions call cos/sin per segment per bin — **KEPT** (`c8db38ea`)
+### E-42 The 512 bin directions call cos/sin per segment per bin — **KEPT** (`ce33c0a6`)
 **Result (2026-10-21).** One table of 1025 entries covers both kinds of angle: index m is
 `-π + m·½·(2π/512)`, with a bin centre at m = 2b+1 and a group centre at m = b0+b1. Each is built
 with the loops' own expression, so a lookup is the same double as the `Math.cos/sin` it replaces.
-Kernel, 9 rounds against `f404b2d2`: raster (`polar`) **+252.2 %**, full-circle merge +74.7 % /
+Kernel, 9 rounds against `3fda34de`: raster (`polar`) **+252.2 %**, full-circle merge +74.7 % /
 +107.9 % (512 / 128), general merge +5.6 % (79/81), sweep tie; checksums equal. **Compound scene,
 4 pairs: pre-render 4.03 → 2.32 ms (−42.3 %, 4/4).** With E-41 the scene went 6.47 → 2.32 ms.
 A golden test pins 12 merged polygons to hashes of the code before E-41, which they still match.
@@ -1459,7 +1459,7 @@ clip output computes them a third time. A `Float64Array(512)` table built with t
 expression is bit-identical (same pattern as `_fullCircleC/S`; not H-11b). **Primary:**
 `preRender_STEP_MS` on CompoundVisPolyStressScene; kernel checksum must not move.
 
-### E-43 Polar merge is O(bins × sweep vertices) — **KEPT** (`43b5bc2c`; knob `2f6880df`; no input copy `fcdec953`)
+### E-43 Polar merge is O(bins × sweep vertices) — **KEPT** (`f1bf4bd0`; knob `e545c7c2`; no input copy `5c783caa`)
 **Result (2026-10-21).** Not the planned two-pointer walk, but an arc scatter that is bit-identical
 by construction. `raySegT` can only be finite for a ray inside the arc its edge subtends from the
 light, extended by raySegT's own 1e-4 slack at both ends. Each sweep edge now computes that arc (two
@@ -1469,7 +1469,7 @@ NaN, is tested by every ray. A minimum does not depend on order and every skippe
 Infinity, so the output is the full scan's. A visibility polygon's edges tile the circle, so the
 work is about rays + edges instead of rays × edges. It also beat E-41's three-edge path on the
 placeholder circle, so that path is removed.
-Kernel, 7 rounds against `2f6880df`, checksums equal: **polar_merge +1451 %** (3,307 → 51,303
+Kernel, 7 rounds against `e545c7c2`, checksums equal: **polar_merge +1451 %** (3,307 → 51,303
 ops/s, 49/49), full circle +72.7 % / +18.1 % (512 / 128), raster and sweep tie. CompoundVisPolyStressScene
 got `?boxes=N` (plain boxes among the islands, default 0). **`boxes=60`, 4 ABAB pairs: pre-render
 11.61 → 3.46 ms (−69.8 %, 4/4)**, both sides at 60 fps with no skipped frames. The default scene
@@ -1480,7 +1480,7 @@ arbitrary polygons (zero-length edges, edges through and within 1e-3 of the ligh
 bugs (no wrap, a negative pad, a short arc end, no start slack) each fail it. The pad and the
 half-turn list guard rounding when the light is within ~1e-10 of an edge's line. Random data cannot
 reach that, so the test does not fail without them.
-**Follow-up kept (`fcdec953`).** The scatter reads every input vertex before its first output write,
+**Follow-up kept (`5c783caa`).** The scatter reads every input vertex before its first output write,
 so the 8192-entry `_holdX/_holdY` copy, there because input and output alias, is gone with its
 growth path. Kernel, 7 rounds: every case ties (+1.9 % to +4.2 %), checksums equal. Scene `boxes=60`, 4 pairs: pre-render +1.96 % (2/4), a tie; no worker 3 % worse.
 
@@ -1500,16 +1500,16 @@ exact, but cannot reach 3 % there. Not done.
 (360 lights) pays ~184k writes per frame and never uses the bins. Lazy clear on the first
 stamp. **Primary:** visPoly row `preRender_STEP_MS`. Likely under the bar; screen only.
 
-### E-45 `4a7fa4c1` re-landed two rejected ideas on the two hottest functions — **DONE 2026-10-21: X2 kept, H11 reverted**
+### E-45 `4cf66b03` re-landed two rejected ideas on the two hottest functions — **DONE 2026-10-21: X2 kept, H11 reverted**
 - **X2 (pack fast paths): it wins, so it stays.** On the fixed kernel (`gpuQueuePackMicrobench`,
   one case per worker thread), taking the fast path out makes the pack **46 % slower** (0/81,
   both queue orders, sprites and casters, checksums equal). Predator, 4 pairs, without it:
   **renderer +18.7 % (3.46 → 4.05 ms, 4/4)**, pre-render +3.4 % (3/4). The 2026-09-30 rejection
   most likely came from the old same-process kernel. HYPOTHESIS_LOG X2 is corrected.
-- **H11 (emit shadow hoist): it loses, so it's reverted** (`bae431b6`). With the call restored: emit
+- **H11 (emit shadow hoist): it loses, so it's reverted** (`2f27eca8`). With the call restored: emit
   kernel +8.6 % (70/81), Predator pre-render −2.5 % (better in 4/4). The hoisted columns stay on
   the emit ref for the other `_writeQueueShadow` callers. That ref now declares them
-  (`bc14d527`, review V3).
+  (`5cb5d81d`, review V3).
 
 A flag-specialized copy of the `packInstancedRows` loop (HYPOTHESIS_LOG X2, rejected in
 kernel: sprites −23.8 %, casters −46.4 %) and the `_emitRef` ShadowCaster column hoist (H11,
@@ -1517,9 +1517,9 @@ rejected at gate 4), both under a commit titled "Update README". No log row. **C
 test:** each still wins ≥3 % with load matched. Gate 4 (`runKernelsVsRev --overlay`), then
 Predator ABAB with owner `pixi` for the pack and `preRender` for the emit. Revert what fails.
 
-### E-46 Audio `play()` walks the bus list before the O(1) full-bus drop — **CONFIRMED and FIXED** (`4f7e3ff6`; knob `a8b7c482`)
+### E-46 Audio `play()` walks the bus list before the O(1) full-bus drop — **CONFIRMED and FIXED** (`182b072d`; knob `c2eb5845`)
 **The regression (2026-10-21).** At 1200 plays per tick logic0 is 2.25 ms, under the floor, so
-AudioStorm got `?plays=N`. At 2400, 4 ABAB pairs against `8af92002^`: **logic0 0.44 → 4.29 ms,
+AudioStorm got `?plays=N`. At 2400, 4 ABAB pairs against `c16ad20c^`: **logic0 0.44 → 4.29 ms,
 about 10× (4/4)**. Every play walked its bus's whole voice list.
 **The fix.** A list can only gain a dead entry through a release. So releases bump a counter in
 channel header word 6: the mixer's `releaseVoice` when its CAS wins, and the host's `stop`,
@@ -1530,13 +1530,13 @@ bumps like the mixer; the real mixer bumps once per release; a host stop frees r
 bus (that test fails with the bumps removed). **E-46b — measured, not kept (2026-10-21):** the
 `claim` closure hoisted into a static method (`_claimListed`, 9 arguments) ties in
 `audioSlotMicrobench` (storm +1.9 %, 63/81; three-thread occupancy −1.9 %). It was reverted. The
-last 0.13 ms against `8af92002^` is B1's ownership checks.
+last 0.13 ms against `c16ad20c^` is B1's ownership checks.
 
-Since `8af92002`, `_reclaimDeadVoices` runs before the `count >= maxV` early drop. The
+Since `c16ad20c`, `_reclaimDeadVoices` runs before the `count >= maxV` early drop. The
 2026-10-15 keep ("Audio slot scan, per-bus list and quietest cache": AudioStorm logic0
 8.806 → 0.278 ms) depended on that early drop; the full-bus regime was never re-measured
 (the audit kernel used a non-full bus). **Primary:** AudioStorm `logic0_STEP_MS` vs
-`8af92002^`, raising `PLAYS_PER_TICK` until the baseline clears 3 ms.
+`c16ad20c^`, raising `PLAYS_PER_TICK` until the baseline clears 3 ms.
 
 ### E-47 Pixi self-lit pass rewrites every compound triangle for every light — **screened 2026-10-21: low ceiling where it was measured**
 CompoundVisPolyStressScene's lights reach 1500 px (`sqrt(22500) × 10`) and its islands are 80 px
@@ -1550,7 +1550,7 @@ lights over islands, if they go through self-lit), and a renderer ≥ 3 ms.
 triangles whose bounding circle misses the light disc; collapse free-bin runs in the
 512-vertex fan. **Primary:** `pixi_STEP_MS` on CompoundVisPolyStressScene.
 
-### E-48 Tween tick split by `entityIndex % W` scans every slot on every worker — **CLOSED by B11 (`847070be`), no measurement needed**
+### E-48 Tween tick split by `entityIndex % W` scans every slot on every worker — **CLOSED by B11 (`35da0856`), no measurement needed**
 B11's fix gave each logic worker one block of slots (`logicBlockRange` in `Tween.tick`), so no
 worker scans another's slots any more. The total scan is one pass over the pool, as with logic0
 alone, split W ways. The modulo filter this item compared against no longer exists.
@@ -1559,12 +1559,12 @@ Tied to bug B11 (the split is not the tick owner). Compare logic0-only against t
 filter with a W=2 case in `tweenPoolMicrobench.mjs`, then TweenStressScene.
 
 ### E-49 Save encode writes every field name for every entity — **kept (kernel); browser time-to-save not measured**
-**Result (2026-10-21, `62537602`):** no format change. The writer caches each name's UTF-8
+**Result (2026-10-21, `f30296ad`):** no format change. The writer caches each name's UTF-8
 bytes (`nameBytes`, a Map capped at 4096 names, cleared when full) instead of calling
 `TextEncoder` per entity per field. The snapshot builds each component class's field plan
 (fingerprint, names, lengths) once per save instead of per entity. Kernel
 (`saveEncodeMicrobench.mjs`, new, 4000 mixed entities, 49 alternating rounds against
-`89c94e18`): snapshot **109.7 → 42.5 ms** per save (49/49), encode **235.0 → 40.9 ms**
+`10bfd860`): snapshot **109.7 → 42.5 ms** per save (49/49), encode **235.0 → 40.9 ms**
 (49/49), so **345 → 83 ms** of main-thread stall per save. Output is byte for byte the
 same: `saveEncodeGolden.test.js` pins length 51908 and its sha256, which HEAD also
 produces, plus a 5000-name round-trip past the cache cap. The browser time-to-save on
@@ -1580,14 +1580,14 @@ encode (~625 ms `TextEncoder` on repeated names). A per-save string table plus a
 writer. **Primary:** time-to-save on Predator; no STEP_MS claim.
 
 ### E-50 Small review items — **kept 2026-10-28 (R-0645's triage): its two kernel keeps stand**
-**`collectSolidSegments` order — kept (kernel)** `64d0caa9`, kernel cases `6b7ad641`. The facing
+**`collectSolidSegments` order — kept (kernel)** `241c1af7`, kernel cases `44cd7fb3`. The facing
 test (a cross product) runs before the range test (a division). A back-facing edge is range-tested
 only until something hit, because pre-render reads only `hit > 0`. The polar writes are the same,
 in the same order. Kernel, 9 rounds: island +4.9 % (80/81), large outline +22.6 % (81/81), checksums
 equal. Compound scene `ringSegments=64`: pre-render −2.5 % (4/4), a tie in the good direction.
 A golden test pins six lights' polar output and hit flag, one light inside the body.
 **E-48** is closed by B11 (see there).
-**Body-dirty list duplicates — kept** `a18d3918`, kernel case `b4370d95`. A deferred mark is listed
+**Body-dirty list duplicates — kept** `12a08363`, kernel case `205c8914`. A deferred mark is listed
 only when the slot's pending flags go from 0. The flush already skipped repeats, so the published
 flags are the same. Kernel, 9 rounds: a 4096-spawn window with 3 marks each **+21.6 % (81/81)**;
 the empty flush ties. SpawnStormScene: logic0, the owner, ties (+0.07 %, 8 pairs). Physics read
@@ -1625,7 +1625,7 @@ frameClock header seqlock protects one int32; `_snapshotVertGen` copies every en
 littleCity `rng()` jitter is invisible; body-create path allocations (MF3 pattern). Each
 is screened on its own kernel before any scene.
 
-### E-51 A turned camera culls with the box around the view — **KEPT for sprites (2026-10-21)** (`f6063781`; knob `c0ad244c`)
+### E-51 A turned camera culls with the box around the view — **KEPT for sprites (2026-10-21)** (`0b6e04f5`; knob `7fd1fa0b`)
 Rotation 0 hygiene, `camRot=0&spacing=12`, 4 pairs: pre-render −0.08 % (3.38 ms baseline), renderer
 +1.2 %, both ties.
 **Result.** `collectVisibleEntities` runs a copy of its loop when the camera is turned. The copy
@@ -1639,7 +1639,7 @@ Rotation 0 runs the loop it always did. SpritePackStressScene got `?camRot=` (de
 `skipCull.test.js` now counts the two loops. **E-51b (open):** the other culls (particles in the
 particle worker, decorations, glow, Adobe pieces) still use the box; same treatment, each measured
 on its own.
-**E-51b particles — KEPT** (`de5096a4`; knob `652b91b3`). ParticleIntegrateStressScene got
+**E-51b particles — KEPT** (`c4d7bfd2`; knob `b70d47ec`). ParticleIntegrateStressScene got
 `?camRot=`. At 0.785 its render queue hit the scene's 55,000 cap (38,561 at rotation 0), so
 off-screen particles inside the box could crowd on-screen ones out of the frame, and pre-render went
 3.68 → 4.84 ms. `buildActiveAndVisibleListBuffersTurned` (particle worker, rotation ≠ 0 only) turns
@@ -1665,7 +1665,7 @@ always taken costs nothing. Emitters spawn neighbours at neighbouring indices, s
 visible flags come in runs and the branch predicts well. Not taken; the turned path keeps its
 branchless write because it exists for the mixed case.
 
-Found while fixing N-12 (`d7228257`). Culls now keep the axis-aligned box around the
+Found while fixing N-12 (`9d30f076`). Culls now keep the axis-aligned box around the
 turned view, which is ~2.2× the screen area at 45° on 16:9, so pre-render queues and Pixi
 draws off-screen sprites the GPU then clips. An exact test (turn the point into view space:
 two extra mul-adds per entity, behind a loop hoisted on `rot !== 0`) removes that.
@@ -1673,7 +1673,7 @@ two extra mul-adds per entity, behind a loop hoisted on `rot !== 0`) removes tha
 `planetScene` and `planetPhysicsScene` turn the camera every tick); rotation 0 must stay
 bit-identical.
 
-### E-52 Under `particleLights.max` the first lit particles win, not the brightest — **FIXED** (`7aecfd0e`; kernel `c18ac7fa`)
+### E-52 Under `particleLights.max` the first lit particles win, not the brightest — **FIXED** (`d33a1ed5`; kernel `dccc0120`)
 **Result (2026-10-21).** When the main loop fills the cap with candidates left, the rest go through
 their own copy of the per-light work. The main loop is unchanged, so the under-cap path is the same
 code. Each candidate brighter than the dimmest packed light (screen radius × alpha, through a
@@ -1695,12 +1695,12 @@ the under-cap path must tie.
 
 ### E-53 Does the no-pool Box2D runtime cost physics time? — **ANSWERED 2026-10-21: no**
 **Result.** The pool is JS-only glue, so the same tree and the same `box2dWasm.wasm` can run both
-ways: reverse-applying `c9ba6f6f`'s glue diff restores the 4-pthread pool. Balls, 4 Box2D workers,
+ways: reverse-applying `a2c57a40`'s glue diff restores the 4-pthread pool. Balls, 4 Box2D workers,
 8 ABAB pairs, A = no pool (HEAD), B = pool: physics **5.90 vs 5.93 ms (+1.4 % for the pool, 5/8),
 a tie**. Load was identical (9,004 bodies, 9,000 awake). The 5–8 % gap against E-04b was the two
 days of commits between them. Nothing to change; the glue went back.
-Found re-running E-04b for review M5. E-04b (anchor `d4933190`, 2026-10-17) ran on a
-glue that pre-allocated 4 pthreads; since `c9ba6f6f` (10-19) `PThread.initMainThread`
+Found re-running E-04b for review M5. E-04b (anchor `05556a73`, 2026-10-17) ran on a
+glue that pre-allocated 4 pthreads; since `a2c57a40` (10-19) `PThread.initMainThread`
 is empty, so pthreads are created on first use. Re-run 2026-10-20, Balls, headless,
 `--src`, stats off, 2 rounds: physics **10.68/13.76, 8.10/8.03, 6.89/6.39, 6.22/5.98 ms**
 at 1/2/3/4 workers, load 9004/9000 both. **`4` is still best.** The 4-worker step is
@@ -1731,10 +1731,10 @@ would be a runtime switch in the C timer that returns 0 while detailed stats are
 engine reads `b2Profile` through `get_profile_byte_offset` for its physics sub-timers).
 
 ### E-56 Wake physics for every sync query kind, not only QueryAABB — **kept (batch regime); screened elsewhere**
-**Result (2026-10-20, `ffb8e725` then `941b29b1`):** every kind arms the wake; the host
+**Result (2026-10-20, `eb85937c` then `a0a4f62e`):** every kind arms the wake; the host
 answers all kinds when one fires (`QUERY_WAKE_MS`, outside `STEP_MS`); bursts the wake
 starts end on a ~0.1 ms spin, bursts in the step keep the old spin + 2 ms sleep. Headless,
-`--src`, stats off, A = `e7393e27`:
+`--src`, stats off, A = `c6823703`:
 - **Batch scene, 4 pairs: logic0 16.6 → 2.9–3.4 ms (−82 %, 4/4).** Baseline over the 8 ms
   floor: the one protocol-valid verdict. Physics `STEP_MS` −88 % is the batch moving into
   the wake; `STEP_MS + QUERY_WAKE_MS` −1.4 % (2/4), a tie (and under the 3 ms floor).
@@ -1744,9 +1744,9 @@ starts end on a ~0.1 ms spin, bursts in the step keep the old spin + 2 ms sleep.
   18–24 ms); with the wake 6.2–6.4 ms (−71 %, 3/3), physics busy +28 % because it answers
   all 1536 every frame. Load does not match.
 - Balls (no sync queries), 3 pairs: physics −0.33 % (1/3), the wake never fires. Tie.
-- First version (`ffb8e725`, every burst on the short spin): 8 casts physics busy −70 %
+- First version (`eb85937c`, every burst on the short spin): 8 casts physics busy −70 %
   (8/8), logic −73 % (6/8), but 384 casts logic +31 % to +50 % (three tail lengths). That
-  part was taken back in `941b29b1`; it is E-57.
+  part was taken back in `a0a4f62e`; it is E-57.
 
 Found in review N-24. Only QueryAABB arms `Atomics.waitAsync` on its slot between physics
 steps; overlapCircle, closest ray (single and batch), castRayAll, LiquidFun query and
@@ -1775,7 +1775,7 @@ at matched load (count casts answered per frame: the 1536 scene shows the old ca
 changes the load), with a load knob that puts the baseline over the floors without
 saturating logic's frame. Not a gameplay win until some scene issues sync single casts.
 **Tried (2026-10-21):** a step burst that has served fewer than 16 requests ends on the wake's
-short spin; past 16 it is a stream and keeps the spin + 2 ms sleep. Knobs `732a8fc0`
+short spin; past 16 it is a stream and keeps the spin + 2 ms sleep. Knobs `78158dd1`
 (`?singleCasts`, `?physicsLoad=busy`, `?busyBalls`). Headless, 6 ABAB pairs against HEAD:
 - 8 casts per tick, 6000 balls: physics `STEP_MS + QUERY_WAKE_MS` 4.46 → 2.66 ms (**−38 %, 6/6**),
   its tail wait −88 %; but **logic0 `STEP_MS` 1.53 → 1.97 ms (+40 %, 5/6)** (busy part unchanged).
@@ -1792,10 +1792,10 @@ the only shape that frees physics without making logic wait for the step's end.
 the pool revision so the physics host's offsets don't move), bumped by `replaceForEntityFlat`
 and `_freeFixtureChain` for that entity and never reset; the three `ensureCompoundSolid` call
 sites keyed on it. Tests showed one remesh leaving the other bodies' cached outlines alone.
-Suite green. CompoundVisPolyStressScene `remeshEvery=1`, 4 ABAB pairs against `66b82a5a`:
+Suite green. CompoundVisPolyStressScene `remeshEvery=1`, 4 ABAB pairs against `5dac6772`:
 - 36-triangle islands (default): pre-render 6.54 ms, **−0.8 % (1/4), tie**; renderer −5.8 %
   (0/4), but its 1.7 ms baseline is under the floor.
-- 128-triangle islands (`ringSegments=64`, new knob `df614bbf`): pre-render 10.94 ms,
+- 128-triangle islands (`ringSegments=64`, new knob `41f94e4a`): pre-render 10.94 ms,
   **+0.8 % (2/4), tie**; renderer +3.4 % (3/4), 2.0 ms, under the floor.
 - 256 triangles saturates pre-render (19 ms, 116 % load) on the visibility sweep, not on
   rebuilds, so it can't judge this.
@@ -1819,7 +1819,7 @@ held (`benchRemesh=1`) and several lit compound bodies in range; first count reb
 frame before and after, to know the regime exists. Balls and Predator (no compounds) must
 tie.
 
-### E-59 The per-particle and per-tween ease is too big for V8 to inline — **KEPT** (`7e56612e`; tools `e79834c1`)
+### E-59 The per-particle and per-tween ease is too big for V8 to inline — **KEPT** (`a9dc779d`; tools `c64c380d`)
 Predator hygiene, 4 pairs: the owners don't regress (particle +3.4 % but 2/4, under its floor;
 logic −9.7 % / −2.9 %). Physics +4.8 % (3/4) is a worker this change does not touch; the same
 harness gave physics +2.85 % (3/4) in an A/A sitting (review N-34).
@@ -1835,7 +1835,7 @@ harness gave physics +2.85 % (3/4) in an A/A sitting (review N-34).
 budget). `--trace-turbo-inlining` now shows it inlined into `updateParticlePhysicsBuffers` and
 `Tween.tick`. `particleIntegrateMicrobench`, 3 new cases (2048 particles with alpha+scale
 tweened; the kernel calls the integrate function once per step, so it gets a normal compile),
-9 alternating rounds against `e3524a0b`:
+9 alternating rounds against `50306042`:
 
 | Case | Before (steps/s) | After (steps/s) | Change | Rounds won |
 |---|---|---|---|---|
@@ -1871,7 +1871,7 @@ GCs per 1000 steps, and which tier was timed (N-28). Then `tweenPoolMicrobench`.
 particle `STEP_MS` on ParticleIntegrateStressScene, and logic on TweenStressScene. `Tween._apply`
 is a separate step: split it by kind only if the ease front alone does not close the gap.
 
-### E-60 Pixi's circle self-lit fan calls cos/sin of fixed angles per circle per light — **KEPT** (`7c301240`; knob `1d91efac`)
+### E-60 Pixi's circle self-lit fan calls cos/sin of fixed angles per circle per light — **KEPT** (`cca0f3b8`; knob `62f9de90`)
 **Result (2026-10-21).** The constructor builds `_selfLitCircleCos/Sin` (16 entries) with the loop's
 own expression, so each lookup is the same double (checked 16/16). No stress scene had lit circle
 occluders, so VisPolyStressScene got `?occluderShape=circle` (default box). With 700 round
@@ -1884,7 +1884,7 @@ returns the same doubles, as in E-42. **Primary:** renderer `STEP_MS` on a vis-p
 many lit circle occluders (`visPolyStressScene` if its occluders are circles; check first),
 baseline ≥ 3 ms. Kernel first, with a checksum of the fan positions.
 
-### E-61 Rastering a compound edge costs two atan2, and adjacent edges share an end — **KEPT** (`0b8b07f2`)
+### E-61 Rastering a compound edge costs two atan2, and adjacent edges share an end — **KEPT** (`d96d848b`)
 **Result (2026-10-21).** Found in a CPU profile of CompoundVisPolyStressScene `boxes=60` after E-43:
 `writePolarSegment` was 27 % of pre-render busy time, 90 % of it on its two
 `normalizeAngleSigned(Math.atan2(...))` lines (Node: ~23 ns per `atan2`). `ensureCompoundSolid`
@@ -1908,7 +1908,7 @@ raster (now `tests/helpers/polarReference.mjs`) on rings, grids, snapped and tur
 rebuild, a signed-zero end (fails if the −π fold is removed) and two stacked squares (fails if the
 reuse checks only x).
 
-### E-62 The merge finds each sweep edge's arc with two atan2 — **KEPT** (`483f1da7`)
+### E-62 The merge finds each sweep edge's arc with two atan2 — **KEPT** (`a7d6ffe0`)
 **Result (2026-10-21).** In the same profile, 63 % of E-43's `mergeSweep` was its two `atan2` per
 sweep edge, and those angles only choose candidate rays. The arc is now found without them: the
 cross product of the slack-extended ends says which way is short (a sine under 1e-3 with the ends
@@ -1920,7 +1920,7 @@ wrong sign, the ends are within the pad and are taken in order. The polygon stil
 +6.2 % / +10.5 % (512 / 128), all 49/49; raster-only ties. Compound scene `boxes=100`, CPU profiles of 7.6 s with the same total busy time: `mergeSweep` inclusive time **346 → 233 ms (−33 %)**, about 0.25 ms a frame. Its `STEP_MS`, 6 ABAB pairs: −0.5 % (4/6), a tie; the scene's run-to-run load spread (±10 %) hides ~6 %. At `boxes=60` (−7.5 %, 5/6) two tree runs fell under the 3 ms floor, so that row fails. Kept on the kernel; the scene is not worse. (The commit message's −60 % is `mergeSweep`'s self time alone, without its inlined callees.) Injected bugs (shrunk arc,
 wrong way round, no unwrap, no high wrap) each fail `polarMergeScatter.test.js`.
 
-### E-63 The sweep takes cos/sin of an atan2 angle at every event — **KEPT** (`fd15ae95`; gate `64a399e3`)
+### E-63 The sweep takes cos/sin of an atan2 angle at every event — **KEPT** (`d9478499`; gate `42817f43`)
 From the same profile: `buildVisibilityPolygon` was 7.9 % of pre-render busy, 44 % of it on
 `Math.cos(angle)` / `Math.sin(angle)` per event and 28 % on the two tangent `atan2` per occluder.
 Each event now stores its ray direction: `dx/r, dy/r` of the tangent vertex (cos/sin of the angle
@@ -1954,15 +1954,15 @@ code back to its source function, so an inlined callee still shows as a frame (`
 `stampPolarBin` do too, and `--trace-turbo-inlining` inlines them). Reverted, never committed.
 HOW_WE_MEASURE now says so.
 
-### E-66 Pre-render boxed three doubles per drawn entity per frame in Chrome — **KEPT** (`fbaaad81`, `878bc55a`, `7b980c2f`)
+### E-66 Pre-render boxed three doubles per drawn entity per frame in Chrome — **KEPT** (`480be23f`, `9966019e`, `c3194f73`)
 Found by a sampling heap profile of Predator (`heapSampleWorkers.mjs`): pre-render allocated
 **30.1 MB/s**, which is the 35 ms of pre-render GC per 13 s the CPU traces have shown since at least
 10-14. Node runs the same paths without allocating, so this is a Chrome-only cost.
-- **Sort comparators** (`fbaaad81`): `_lightYComparator` and the stamp order returned `a − b`, a
+- **Sort comparators** (`480be23f`): `_lightYComparator` and the stamp order returned `a − b`, a
   double boxed on its way back to the sort (3.5 MB/s). They return ±1, or the difference when it is
   ±0 or NaN, so every `> 0` / `<= 0` test reads the same order (`lightSortOrder.test.js` against
   the old comparators, NaN and ties included). Predator: pre-render −3.7 % (3/4), no worker worse.
-- **The display pose scratch** (`878bc55a`): `_displayPose` stored x, y, rotC, rotS into an object
+- **The display pose scratch** (`9966019e`): `_displayPose` stored x, y, rotC, rotS into an object
   for each of ~13,600 drawn entities: 17.6 MB/s, about two heap numbers a call. Dropping just those
   four stores removed it; initializing the fields as doubles, inlining `poseRotationLive` and
   bounding the Transform loads did not. Every literal that starts with x, y shares map transitions
@@ -1970,7 +1970,7 @@ Found by a sampling heap profile of Predator (`heapSampleWorkers.mjs`): pre-rend
   are most likely tagged fields there. The scratch is a `Float64Array` [x, y, rotC, rotS]. Predator,
   4 pairs: **pre-render 6.90 → 6.30 ms (−8.7 %, 4/4)**; logic1's +11 % was load (matched: +1 µs,
   se 93 µs).
-- **The sort key** (`7b980c2f`): the foot-line helper stayed a call inside collectVisibleEntities
+- **The sort key** (`c3194f73`): the foot-line helper stayed a call inside collectVisibleEntities
   (inlining budget) and its returned double was boxed (8.9 MB/s). `_storeEntitySortY` writes the
   key into the collector's typed array. Predator, 10 pairs over two sittings: +0.6 % (se 1.7 %), a tie.
 Pre-render allocation 30.1 → **0.27 MB/s**.
@@ -2035,9 +2035,9 @@ rounds against HEAD, checksums equal in every case:**
 The Chrome profile's 25 % on the position line is the loop's latency charged to its first load,
 not cache misses worth a layout. Do not reopen without a cache-miss measurement in Chrome.
 
-### E-71 N-32 costs the Node emit kernel ~14 % — **KEPT** (`a49482f4`)
+### E-71 N-32 costs the Node emit kernel ~14 % — **KEPT** (`30121a02`)
 Found by the merge gate against `main` (2026-10-21): `preRenderWorkerMicrobench` emit was −15.8 % against
-`main`, bisected to N-32 (`45886e4a`). **Cause:** N-32 declared 8 render-queue columns (shadow height
+`main`, bisected to N-32 (`418119f6`). **Cause:** N-32 declared 8 render-queue columns (shadow height
 and offsets, tile mode, offsets and multipliers) as `null`. V8 gives a field that starts `null` the
 field type Any, so optimized code checks the array's class before it indexes the field. Before N-32,
 `initialize()` added the same fields with their real views and the type stayed `Class(Float32Array)`
@@ -2050,7 +2050,7 @@ reachable worker 3 % worse. Emit is under 1 ms of Predator's 6.7 ms pre-render, 
 about 0.1 ms there, below what 8 pairs resolve. `workerShape.test.js` ties each column's initial class
 to its view's class.
 
-### E-72 The other pre-render render-queue columns were typed Any from the start — **KEPT** (`4289cbc5`)
+### E-72 The other pre-render render-queue columns were typed Any from the start — **KEPT** (`d3ed03b0`)
 E-71's cause predates N-32: `x`, `y`, scale, rotation, alpha, tint, `textureId`, anchors, `type`,
 `sortKey` and its U32 alias, and `repeatX/Y` were declared `null` too. They now start as empty arrays
 of their view's class. `renderQueueCount` stays `null` (written once a frame; `RENDER_QUEUE_SIZE` reads
@@ -2067,18 +2067,18 @@ neutral. E-71 + E-72 together: the emit kernel is ~37 % faster than before E-71 
 the rev before N-32 (1,709 ops/s in the bisect; different sittings).
 
 ### E-73 Worker fields that start null and later hold typed arrays — **screened 2026-10-21: no change; pose bound parked**
-E-71's mechanism is not specific to the render queue. `tests/bench/fieldTypeAudit.mjs` (`c841379c`)
+E-71's mechanism is not specific to the render queue. `tests/bench/fieldTypeAudit.mjs` (`4f5099db`)
 lists, per worker, the own fields that hold a typed array after a scene's warm-up and were `null`
 right after the constructor. Predator: Pixi 52, pre-render 41 (after E-72), particle 26, spatial 24,
 logic 24; 15 of them come from `AbstractWorker`. **Most of them cost nothing measurable:**
 - **Spatial**, its 15 fixed-class fields typed (`spatialWorkerMicrobench` frame): 242 → 244 ops/s,
   +0.6 %, 35/49, checksums equal. Tie.
 - **Pre-render collector** (`_renderable*`, seven columns `_writeRenderable` writes per entity
-  through `this.`), on a new kernel case `collect` (`788e0ee1`): 1,011 → 1,018, +0.7 %, 25/49. Tie.
+  through `this.`), on a new kernel case `collect` (`13e704ce`): 1,011 → 1,018, +0.7 %, 25/49. Tie.
 - **Pose columns** (`_poseX/Y/RotC/RotS`, `_prevPose*`, `_rbActive`): `_latchPose` writes `null` into
   them every frame, and `null` means "no pose" to about 15 readers in five workers, so a typed start
   alone changes nothing. Upper bound (typed, never reset; not shippable) on a new case `collectPose`
-  (`4ec480c4`, poses published, every entity a live body): 947 → 1,038, **+9.6 %, 58/81**, checksums
+  (`38a6409b`, poses published, every entity a live body): 947 → 1,038, **+9.6 %, 58/81**, checksums
   equal. Parked: in a scene that is ~0.1 ms of pre-render, below what a Predator sitting resolves,
   and shipping it means a new "no pose" sentinel at every reader (a wrong one draws NaN poses).
   Reopen if a profile shows `_displayPose` hot.
@@ -2093,8 +2093,8 @@ five (`poseX && rb && rb[idx] && …`). With a known class, TurboFan folds the t
 has to inspect the value each time. Loops that only index a hoisted local (spatial, collect) did not
 pay. This is consistent with every measurement here, not proven by a trace.
 
-### E-08 (reopened 2026-10-20) — see the E-08 entry above — **kept: adaptive insertion → merge** (`c53f163b`; kernel `7319ff1c`)
-`b69c880e` (titled "load gate") replaced the kept fix with an insertion sort. Review
+### E-08 (reopened 2026-10-20) — see the E-08 entry above — **kept: adaptive insertion → merge** (`a513f058`; kernel `c98f031f`)
+`aac23816` (titled "load gate") replaced the kept fix with an insertion sort. Review
 kernel: insertion 1.7–2.5 µs vs native 5.1–5.6 µs at n=46; 121–132 µs vs 61–62 µs at
 n=360. Plan: hybrid (insertion below ~64, native above), log a row, fix the E-08 text.
 **Result (2026-10-21).** The kept E-08 fix still allocated: `tmp.slice(0, n)` made a new array on
@@ -2147,7 +2147,7 @@ register, ranked 1 to 9, before W7 (10).
 
 `node tests/bench/profileSceneSweep.mjs --pass cpu --set all`:
 - **What ran:** 65 scenes, one at a time, headed, from source, detailed stats off, 6 s of warm-up and an 8 s window.
-- **The code:** v0.13.0 plus comment fixes (7922d724).
+- **The code:** v0.13.0 plus comment fixes (fe7799c5).
 - **Results:** 64 scenes profiled.
   - particleEmitStressScene failed. Another session was writing an import it loads at that moment, so the cause is not a bug of this tree.
 - **Units:** CPU samples, not `STEP_MS`. A row says where a worker spends its busy time, in ms per second of the window.
@@ -2249,7 +2249,7 @@ So there are many shapes and a keyed load by a string that differs per closure.
 
 The ceiling is most of 44 % of Adobe's logic, and 10–14 % of Predator's.
 
-**Kept 2026-10-28 (9fa90154): per-class slots.** `componentGetterMicrobench` 23 → 6.7 ns a read; Predator logic 3.979 →
+**Kept 2026-10-28 (e3c60750): per-class slots.** `componentGetterMicrobench` 23 → 6.7 ns a read; Predator logic 3.979 →
 3.620 ms (−8.0 %, worse 0/4, nothing worse elsewhere); adobeAnimateScene at the minimum zoom logic 2.418 → 1.775 ms (−26.6 %,
 under the 3 ms floor there).
 
@@ -2265,14 +2265,14 @@ painterMove's logic, and `update` 21 % of Adobe's.
 
 The ceiling depends on how much of that self time is the loop rather than inlined game code. `--trace-turbo-inlining` tells which.
 
-**Hygiene 2026-10-28 (d977187b):** the bucket's forced-scan loop, which never ran, is gone.
+**Hygiene 2026-10-28 (b3ee4468):** the bucket's forced-scan loop, which never ran, is gone.
 
-**First change kept 2026-10-28 (e5b2f5d8).** Every path wrote the frame's counters on `this` per ticked entity
+**First change kept 2026-10-28 (7c32ebd9).** Every path wrote the frame's counters on `this` per ticked entity
 (`entitiesProcessedThisFrame++`, and the two detailed-stats timers reset). The count is added once from what the paths
-return, the timers only with detailed stats on. minimalTickScene?props=130000 (the knob, 2259287c: 60 000 props put logic
+return, the timers only with detailed stats on. minimalTickScene?props=130000 (the knob, 65905b7c: 60 000 props put logic
 at 1.8 ms): logic 4.654 → 4.271 ms (−8.7 %, worse 1/4, the worse pair one baseline side at 3.06 ms).
 
-**Second change kept 2026-10-28 (03980fb2).** Every tick path reset the three accelerations whether or not the type has
+**Second change kept 2026-10-28 (3ed8a4f8).** Every tick path reset the three accelerations whether or not the type has
 a RigidBody. Types without one take their own copies of the every-frame loops and of the bucket loop, chosen once per
 type. minimalTickScene?props=130000: logic 4.088 → 3.382 ms (−18.0 %, worse 0/4); minimalTickIntervalBucketScene
 2.683 → 2.130 ms (−20.6 %, below the floor); Predator NEUTRAL. What is left is hygiene: the bucket's forced-scan loop
@@ -2302,17 +2302,17 @@ divides by the tile width and height on each call. Reciprocals stored with the m
 **A correctness bug, filed as N-78.** `| 0` truncates toward zero, so a coordinate in (−tileWidth, 0) reads tile 0
 instead of empty. `Math.floor` fixes it. Use it in the faster version too.
 
-**Decided 2026-10-28: rejected; N-78 fixed.** In `tileMapMicrobench` (44bdf560) the divisions are not the cost: the
+**Decided 2026-10-28: rejected; N-78 fixed.** In `tileMapMicrobench` (cf907932) the divisions are not the cost: the
 shipped call is 2.44 ns, the reciprocal 2.6 ns, and the reciprocal reads one tile low 203 times with 49 px tiles.
 `Math.floor` alone is 3.6 ns and reads `data[NaN]` for NaN. The fix tests the world-pixel bounds first, then truncates:
-2.5 to 2.8 ns in the kernel, and tilemapStressScene logic 8.240 → 8.229 ms (−0.1 %, 4 pairs; 9c6739dc).
+2.5 to 2.8 ns in the kernel, and tilemapStressScene logic 8.240 → 8.229 ms (−0.1 %, 4 pairs; 3500a39c).
 
 ### E-143 Tweens
 
 The tween `tick` (49 %) and `_apply` (35 %) take tweenStressScene's logic (159 ms/s). Read the per-tween work first,
 then decide between JavaScript tuning and a kernel over the tween slots: the tween slots are typed arrays already.
 
-**Kept 2026-10-28 (14d40f19).** The tick handed `_apply` the eased value as an argument, boxed since `_apply` is not inlined: one
+**Kept 2026-10-28 (2d070e1d).** The tick handed `_apply` the eased value as an argument, boxed since `_apply` is not inlined: one
 heap number per live tween per frame. Through a module `Float64Array` instead: `tweenPoolMicrobench` +14.6 %, no allocation in the
 tick; tweenStressScene?entities=131072 logic 3.641 → 3.107 ms (−14.2 %, worse 0/4).
 
@@ -2325,15 +2325,15 @@ tick; tweenStressScene?entities=131072 logic 3.641 → 3.107 ms (−14.2 %, wors
 
 Read the per-event and per-state costs, then a kernel for each.
 
-**The collision dispatch: kept 2026-10-28 (a5eb013e).** The stay walk called `onCollisionStay` for every type that
+**The collision dispatch: kept 2026-10-28 (4cec0b6e).** The stay walk called `onCollisionStay` for every type that
 listens to collisions, so a class that defines only `onCollisionEnter` had the base's empty method called for each of
 its touching pairs, every frame. It now calls only the types whose class defines it. `contactsMicrobench --no-stays`
-(326d5645) +64 % at 7 800 pairs and +34 % at 42 861; waterAndBoxesScene logic 1.833 → 1.378 ms (−23.1 %, worse 0/4,
+(5e93fb5a) +64 % at 7 800 pairs and +34 % at 42 861; waterAndBoxesScene logic 1.833 → 1.378 ms (−23.1 %, worse 0/4,
 below the floor).
 
-**The FSM: kept 2026-10-28 (bc478827).** `tick` read `onUpdate` from the current state class (17 maps in Predator) and
+**The FSM: kept 2026-10-28 (3110bb71).** `tick` read `onUpdate` from the current state class (17 maps in Predator) and
 `owner.constructor.tickInterval` every tick. Each FSM class keeps its states' `onUpdate` by state number, each FSM
-instance its owner's ms per tick. `fsmTickMicrobench` (b26281f6) +6.4 % at 3 000 owners, +11.3 % at 1 000; each half
+instance its owner's ms per tick. `fsmTickMicrobench` (be0d0eac) +6.4 % at 3 000 owners, +11.3 % at 1 000; each half
 alone ties or loses. The FSM is 7 % of Predator's logic, so the scene cannot see it; the Predator gate passed.
 
 **Not now: the spawn path** (`_spawnAt` 40 % and `despawn` 12 % of spawnStorm's logic). It is being changed by the
@@ -2364,7 +2364,7 @@ So what is left is doing less work:
    alone. With the gains elsewhere near 2 %, not shipped; nothing pending in E-147.
 3. **W7 and E-136**, below.
 
-**Step 1 answered 2026-10-28** (`NEIGHBORS_REBUILT` and `NEIGHBORS_PUBLISHED`, 5803ca42, detailed stats off). Rows a
+**Step 1 answered 2026-10-28** (`NEIGHBORS_REBUILT` and `NEIGHBORS_PUBLISHED`, 83337065, detailed stats off). Rows a
 frame per spatial worker, rebuilt / kept by the skin and republished / skipped by the stagger: Boids 6.7 / 0 / 93.3 %,
 Predator 3.7 / 5.9 / 89.5 %, orientedBoxScene 99.1 / 0.9 / 0 %, movedBodiesMixed 1.0 / 99.0 / 0 %, stationarySpatialWide
 3.9 / 96.1 / 0 %.
@@ -2384,7 +2384,7 @@ Predator 3.7 / 5.9 / 89.5 %, orientedBoxScene 99.1 / 0.9 / 0 %, movedBodiesMixed
   **Screened 2026-10-28:** the JS loop is about 8 % of the spatial frame, the rebuild in C ties, and the loop's
   counter writes in locals tie (−0.2 % / −0.9 %): a port's ceiling is under what a sitting resolves.
 - **E-136.** Spatial would leave out of the publish the rows of neighbourhoods where every entity is static. Its owner scene is profiled now: stationarySpatialWideScene's publish is 61 % of 783 ms/s.
-  **Kept 2026-10-28 (64899791), in its wide form:** a row kept within the skin is not published again while no pose
+  **Kept 2026-10-28 (9e7b8f7b), in its wide form:** a row kept within the skin is not published again while no pose
   changed since its last publish. The spatial workers share a pose generation (the publish memory's `sync` region):
   each compares the poses it writes until one differs and moves it after that frame. stationarySpatialWide's spatial
   11.539 → 5.163 ms (−55.2 %), movedBodiesMixed −2.3 %, Predator +0.3 % against its drifting other workers; rows
@@ -2428,7 +2428,7 @@ what keeps the CPU path is there.*
 - **Painter scenes.** `pack_sprites_split_scatter` is 40–48 % of a saturated pre-render in painterSort and painterMove.
   - Pixi there is 40 % in an unnamed module (most likely W30's `memory.copy`) and 47 % in Pixi's own code.
   - The register's lead: the persist path pays only when the visible set is unchanged, which a moving camera rarely gives.
-  - *E-159, kept 2026-10-29 (c2e3e46a):* a painter-sorted frame wrote its statics every time and Pixi uploaded them, the
+  - *E-159, kept 2026-10-29 (4c463622):* a painter-sorted frame wrote its statics every time and Pixi uploaded them, the
     order being unknown. The painter now says when its order moved (orderGen), and a sorted frame keeps its statics
     while it holds: painterSort pre-render 23.377 → 16.380 ms (−29.9 %), renderer 5.140 → 1.794 ms (−65.1 %); painterMove,
     whose keys move every frame, neutral. Left there: the scatter pack of painterMove's moving rows and its reinsert.
@@ -2484,10 +2484,10 @@ physics thread's own path.
   - Boids shows larger shares, so screen them again there.
   *Screened on Boids 2026-10-28 (a CPU trace, 40 000 bodies):* `publishPose` 13 % of the physics thread (0.9 ms a
   step), 42 % of it the per-body generation load, which a fast path skips while no body respawned: it never ran,
-  because the workers' buffer list left the epoch out. With it (a412603f) Boids' physics is 7.182 → 6.669 ms (−7.2 %,
+  because the workers' buffer list left the epoch out. With it (8c49f805) Boids' physics is 7.182 → 6.669 ms (−7.2 %,
   KEPT; Predator NEUTRAL over 8 pairs). `applyForcesAndTorque` is 8.6 % (0.6 ms, 15 ns a body, the call 38 % of it):
   W28's batched export would save part of the call, a ceiling near 4 % of Boids' physics, and needs Box2D's repo.
-  *W28 done 2026-10-28 (62eddb50, Box2D 1a750de):* `bodies_apply_accelerations`, the pass in C over the list and the
+  *W28 done 2026-10-28 (aa33da79, Box2D 1a750de):* `bodies_apply_accelerations`, the pass in C over the list and the
   columns in Box2D's memory: kernel 14.1 → 11.8 ns a body (−16 %), Boids physics −1.9 %, Predator NEUTRAL over 8
   pairs. Kept (kernel, product-neutral).
 
@@ -2511,14 +2511,14 @@ In [`REVIEW_PLAN.md`](./REVIEW_PLAN.md):
 ### Step 6: the register's leftovers
 
 - **E-76.** It was still `running`; it is kept: done 2026-10-26 (R-0642, R-0643).
-- **The older pending rows.** There are 39: status open, mixed, running or blocked, not counting E-76, W7, E-136, E-109 and DX-SW. They were triaged against the code at 7922d724, a desk review with no sitting.
+- **The older pending rows.** There are 39: status open, mixed, running or blocked, not counting E-76, W7, E-136, E-109 and DX-SW. They were triaged against the code at fe7799c5, a desk review with no sitting.
   - 14 are done, by a later hypothesis or by their own record.
-  - 22 are stale: the code they name is gone or rewritten. The multi pre-render rows and the GPU sort went in September (766bf53d, R-0207).
+  - 22 are stale: the code they name is gone or rewritten. The multi pre-render rows and the GPU sort went in September (23d0c8d1, R-0207).
   - 3 are still speed items, all small:
     - **"H-ROW / H-OWN spatial":** about 0.2–0.45 ms in scenes with two or more spatial workers (boidsScene), and zero with one. It goes with step 2's `rebuildOwnedRows` item.
     - **"Floor occlusion (do not project if it covers the ground)":** the share is unknown. First count the casters that cover the ground in Predator at night, and close the row if there are almost none.
     - **E-12 (the flowfield slot scan):** 0.005–0.02 ms a frame. Close it, with that number in its row.
-- **The moves to apply in the register.** Applied 2026-10-28 (de7ede05's record), after checking the code each row names:
+- **The moves to apply in the register.** Applied 2026-10-28 (3813562e's record), after checking the code each row names:
   - **kept:** E-50 (its tail E-50b is E-91) and "preRender.skipCull (AABB vs emit-all)";
   - **kept-hygiene:** E-55 (done as W24, R-0460) and "SAB spawn command ring";
   - **answered:** E-31, "Time scale", "Camera dead zone and shake", "Second batch, not measured", "lightGlow sprite versus add", "Doc+Doubao filter" and "CELL u32";
@@ -2543,11 +2543,11 @@ Every WebGL draw ran `pixi.js/unsafe-eval`'s shader sync, which walked the shade
 `for…in` over integer keys, and V8 builds a key array for each such loop. The build swaps in a plan per shader,
 checked by each group's BindGroup and its key count (`scripts/pixi-stubs/shaderSyncPolyfill.mjs`).
 
-Kept (f2d34f6a): Pixi in Predator 1 214.5 → 522.6 KB/s; in gpuParticlesStressScene 8 073.5 → 663 KB/s.
+Kept (95081b03): Pixi in Predator 1 214.5 → 522.6 KB/s; in gpuParticlesStressScene 8 073.5 → 663 KB/s.
 
 ### E-149 The GPU particle path makes no garbage per frame
 
-The render path (92fdd105), emitGpu (18c99ee5), the feed syncs (a2398952) and the proxy collector's growth (5d625253).
+The render path (5b267bc0), emitGpu (abafed10), the feed syncs (566f678c) and the proxy collector's growth (bf03b0b9).
 
 Kept: gpuParticlesStressScene at 30 columns a second, KB/s sampled per worker:
 
@@ -2559,7 +2559,7 @@ Kept: gpuParticlesStressScene at 30 columns a second, KB/s sampled per worker:
 | particle | 88.7 | 33.9 |
 
 emitGpu also emits 66–80 % faster (Node, 400 particles a call). The same branch fixed WebGL dropping the records of a
-ring that published in a frame that drew none of them (cf88429f).
+ring that published in a frame that drew none of them (162e82ad).
 
 ### E-150 The entities chunks leave the stage still while the batch flips
 
@@ -2567,14 +2567,14 @@ The chunk meshes followed the entities batch's two ring geometries, so every fra
 and Pixi rebuilt the stage's instructions every frame. Pairs of meshes, with the idle one at alpha 0, leave a
 stable frame untouched.
 
-A hygiene keep (6292504b): NEUTRAL in time with 1 000 groups held still (renderer −1.4 %, cv 9/3 %).
+A hygiene keep (e5e6cc19): NEUTRAL in time with 1 000 groups held still (renderer −1.4 %, cv 9/3 %).
 
 ### E-151 A look layer's regions map world to UV in a uniform
 
 Region quads uploaded their positions and their camera-dependent UVs every frame. The world-to-UV map is now a
 uniform of the layer, set once a frame, and a quad uploads only when its rectangle changes.
 
-A hygiene keep (0c51068b): pixel-identical, garbage unchanged; it saves two uploads per region per frame.
+A hygiene keep (ce65be95): pixel-identical, garbage unchanged; it saves two uploads per region per frame.
 
 ### E-152 Pixi's WebGPU draw path makes no garbage
 
@@ -2582,7 +2582,7 @@ Each WebGPU draw walked integer-keyed objects with `for…in` (the encoder, Bind
 string key (the bind group cache), made an options object (the mesh adapter), or boxed a double key (the pipeline
 cache). The build patches them (`scripts/buildPixi.mjs`, `patchPixiDrawGarbage`).
 
-Kept (55c6ba0f), gpuParticlesStressScene on WebGPU:
+Kept (5aa69c7a), gpuParticlesStressScene on WebGPU:
 - Pixi garbage 6 000.7 → 131.2 KB/s;
 - renderer 5.216 → 3.625 ms (−35.6 %, worse 0/4).
 
@@ -2591,7 +2591,7 @@ Kept (55c6ba0f), gpuParticlesStressScene on WebGPU:
 The PR keyed CPU particles in pre-render's collect with `Math.round`. `floor(y + 0.5)` gives the same keys for
 every float32 y.
 
-Kept (159143bc): the PR's +10.9 % on pre-render (particleIntegrateStressScene?tween=1) came down to +2.4 %, under the
+Kept (7c06c190): the PR's +10.9 % on pre-render (particleIntegrateStressScene?tween=1) came down to +2.4 %, under the
 gate.
 
 ### E-154 The y-sort proxies sort their groups by merging runs
@@ -2599,7 +2599,7 @@ gate.
 The proxy collector sorted its groups by insertion. It now insertion-sorts runs of 32 and merges them; a frame
 already in order costs about n compares.
 
-Kept (1fe2d1c2), Node, collect and write per frame with 20 000 entities:
+Kept (215a90bf), Node, collect and write per frame with 20 000 entities:
 - 2 048 groups: 1.48–1.58 → 0.22–0.29 ms;
 - 1 024 groups: 0.43–0.58 → 0.12–0.20 ms.
 
@@ -2611,7 +2611,7 @@ emit writes no key. Pre-render computed every visible particle's key anyway.
 The ground-row key alone cost pre-render 3.1 % against main's key in particleIntegrateStressScene?tween=1, where
 nothing y-sorts (an experiment commit, 0/4 worse). With no layer y-sorting, the particles now take one key.
 
-Kept (c08f3548): pre-render −4.3 % in that scene (worse 0/4). The branch against main went from +7.0 % to −4.6 % there.
+Kept (293ba4fa): pre-render −4.3 % in that scene (worse 0/4). The branch against main went from +7.0 % to −4.6 % there.
 
 ### E-156 A wrapped upload goes up as its two ranges
 
@@ -2619,7 +2619,7 @@ A frame whose new GPU particle records wrapped a ring's end uploaded the whole r
 range per buffer: on WebGPU each `buffer.update()` writes at once, and a ring of 1 048 576 particles is 112 MB. The
 head now goes up before the tail's range replaces it (the Pixi worker's flush); without a flush, the whole array.
 
-Kept (c451e2a6), GPU Galaxy (`demos/gpuGalaxyScene`) at 8 388 608 particles, 8 arms, WebGPU, 4 pairs: renderer
+Kept (50925189), GPU Galaxy (`demos/gpuGalaxyScene`) at 8 388 608 particles, 8 arms, WebGPU, 4 pairs: renderer
 3.870 → 3.229 ms (−16.6 %, worse 0/4), frames drawn 36.2 → 38.1 a second, presented 57.4 → 60.0 fps.
 
 ### E-157 GPU particles on WebGL fall behind WebGPU past a few hundred thousand
@@ -2630,14 +2630,14 @@ is idle, so the GPU side stalls. Suspects: the per-frame `bufferSubData` into a 
 may copy or wait), and the attribute re-pointing for ranged draws without base-instance. Next: a WebGL kernel that
 draws N instances with and without a per-frame update.
 
-**Kept 2026-10-28 (e6ee4ed3).** `webglParticleUploadKernel` (2f27006d, headed): the upload costs nothing (no upload
+**Kept 2026-10-28 (02ec6294).** `webglParticleUploadKernel` (2095bafd, headed): the upload costs nothing (no upload
 50.9 ms a frame at a million records, the frame's records 51.4, a staging copy 51.4); the seven instanced vec4
 attributes are the cost, about 7 ms each per million on ANGLE's D3D11 (one 11.6 ms, seven 51.1). The records as a
 texture read by `gl_InstanceID`: 6.1 ms. So WebGL's rings are RGBA32UI textures now (seven texels a record), the first
 record a uniform of each mesh; WebGPU is unchanged. GPU Galaxy WebGL at 1 048 576: 144 and 141 → 480 and 480 frames in
 8 s (18 → 60 fps); 2 and 4 million draw at 60 too.
 A layer whose rings would need a texture past the GPU's MAX_TEXTURE_SIZE keeps the instance attributes and warns
-(5696abb1); Blastforge on WebGL checked against main by screenshots.
+(d20f3fdd); Blastforge on WebGL checked against main by screenshots.
 
 ### E-158 A GPU particle costs four vertex evaluations and two triangles
 
@@ -2646,7 +2646,7 @@ On the GTX 1650 a frame's GPU time grows about 3.3 ms per million GPU particles 
 of its four vertices, and two triangles go through setup for a pixel or two. Next: one evaluation per particle (a
 WebGPU compute pass), or a point or single-triangle mode for dots this small.
 
-**Screened 2026-10-28.** `webglParticleUploadKernel` (6749b471) at 4 194 304 records from the record texture: one
+**Screened 2026-10-28.** `webglParticleUploadKernel` (f3d34e52) at 4 194 304 records from the record texture: one
 triangle around the quad is slower than the quad (13.0 against 12.4 ms, 8.0 against 7.3 in the other round), and the
 engine's kind of per-vertex work adds about 0.5 ms. The evaluation is not the cost, so neither a compute pass nor a
 single triangle pays; the fetch and the raster of tiny quads grow with the count. Both backends draw 4 million at 60.
@@ -2655,7 +2655,7 @@ single triangle pays; the fetch and the raster of tiny quads grow with the count
 
 **Decided 2026-10-29 by the owner:** add a per-layer clear (DX-GPCLEAR), an emitter that follows an entity
 (DX-GPFOLLOW), wind for GPU particles and drag for CPU ones (DX-GPWIND); document the ring sizing and warn with the
-numbers (DX-GPSIZE, done 6d0de541); move the sim clock off the main thread's frames (DX-GPCLOCK, done cb72506a: it keeps
+numbers (DX-GPSIZE, done 0f36bab2); move the sim clock off the main thread's frames (DX-GPCLOCK, done c283cf4f: it keeps
 wall time times the scale, any thread reads it). Look regions stay as they are.
 
 **Changed later the same day:** speed and bugs come first. DX-GPCLEAR, DX-GPWIND and DX-GPFOLLOW are nice to have and
@@ -2688,7 +2688,7 @@ from a new map of the scenes.
    - The deopt and heap passes, `--only` on the top eight. It is the first deopt pass since the WASM migration.
    - Each scene run also reports its console errors.
    - In parallel, a desk review of the branch's riskiest changes, looking for bugs: E-136's shared generation, the pose
-     epoch's wiring (a412603f), W28's aliasing probe, E-159's `orderGen` and DX-GPCLOCK's seqlock.
+     epoch's wiring (8c49f805), W28's aliasing probe, E-159's `orderGen` and DX-GPCLOCK's seqlock.
    - What the map and the review find becomes register rows, ranked.
 2. **E-160, Predator's shadow stamp (2 h 30).**
 3. **E-161, GPU particles: one group a frame (1 h 15).**
@@ -2722,7 +2722,7 @@ from a new map of the scenes.
   scenes), is a design change to decide. DX-GPCLOCK's cost (GPU Galaxy 8M, R-0707) was resolved after the gates.
 - **Predator's logic** read 306 and 281 ms/s in the morning's map and 273 and 258 after these changes.
 
-**The closing gates** (main bfd7ccf1 against the branch at df2a63a3, 4 pairs each):
+**The closing gates** (main 82593970 against the branch at 1d52f1c3, 4 pairs each):
 - **Predator:** logic −7.8 % (worse 0/4); the runner's physics +3.5 % is its load (the branch's runs moved 10 % more
   bodies; per moved body the two sides differ by −0.2 %); every other worker under 3 %. Passed.
 - **gpuParticlesStressScene `?hold=1000`:** every worker under the floor, presented 60 on both sides: it cannot load
@@ -2733,7 +2733,7 @@ from a new map of the scenes.
 **DX-GPCLOCK, resolved** (R-0725 to R-0727). On the final branch the clock alone cost 3.7 % of Galaxy's presented frames.
 The GPU was not busier a frame (79.6 against 74.9 % NVIDIA use for 29.8 against 27.8 drawn frames a second, same
 clock): the page drew fewer frames, and every worker followed it. The clock now moves once a main frame again, and its
-readers carry it on only past a 100 ms hold without one (`4072de40`): presented 51.8 → 54.7 fps (+6.0 %, 3/4), and a
+readers carry it on only past a 100 ms hold without one (`aa6119dd`): presented 51.8 → 54.7 fps (+6.0 %, 3/4), and a
 stalled page still does not freeze GPU particles.
 
 **After five and a half hours** (a second map of eight scenes, R-0728 on; a review of the day's commits by an agent
@@ -2749,11 +2749,11 @@ that read the code apart from mine):
   and kept old code for a member named like a component). The first review found N-90 and N-91 and read the shadow
   stamp, the clock's hold, rng and the entity commits clean; the second found N-92 and read E-169, E-170, E-172 and
   E-173 clean.
-- **The closing gates on the final tree** (main bfd7ccf1 against 33350fb6): Predator neutral, nothing worse, logic
+- **The closing gates on the final tree** (main 82593970 against bb2f127c): Predator neutral, nothing worse, logic
   −8.1 % (0/4), pre-render −3.9 %. GPU Galaxy 8M at 8 pairs: neutral, presented 56.0 → 55.1 fps (−2.1 %, 6/8)
   and the renderer +1.7 % (7/8), against −4.9 % before the hold; the session's Galaxy A/A read −1.2 % and +2.0 %, so
   about 2 % may remain, at the scene's detection limit (R-0736 to R-0738).
-- **The merge candidate** (13dee3cc, with N-92 and E-174): Predator logic −8.1 % (0/4), nothing worse; GPU Galaxy 8M
+- **The merge candidate** (90e3ba91, with N-92 and E-174): Predator logic −8.1 % (0/4), nothing worse; GPU Galaxy 8M
   at parity, presented +1.6 % and the renderer −2.1 % over 8 pairs (R-0742, R-0743). E-174 took the wall-clock calls
   out of the clock's reads, and with them what the hold had left of DX-GPCLOCK's cost.
 
@@ -2775,7 +2775,7 @@ little.
 
 **How it is decided:** the replay in Node and in Chrome, then Predator's pre-render, ABAB from worktrees.
 
-**Kept (kernel), 2026-10-29 (856cecca; tools 45505141, ed7e1aec).** The capture showed 13 300 casters, not the
+**Kept (kernel), 2026-10-29 (e509dc1c; tools 66dbce1b, 77f41f97).** The capture showed 13 300 casters, not the
 fixture's few, and the time in building the grid (38 %), the selection with the nearest lights (29 %), the append
 (20 %) and the walk (13 %). The grid now packs x and y in its order from one read of each row, the walk keeps each
 candidate's distance, and rows are copied in v128s; the stamp is bit-identical. Replay: Node +14.7 %, Chrome
@@ -2799,7 +2799,7 @@ sortY falls in the group's band can join it.
 - Tests: the records are the same, and the bounds cover them.
 - The sitting: groups a frame and overflows, then Pixi and the renderer in the sorted case.
 
-**Done 2026-10-29 (d2827622; tools a87b16ee).** gpuParticlesStressScene `?trail=300&columns=0`, 300 movers that call
+**Done 2026-10-29 (92ec9bc5; tools 5c0e336a).** gpuParticlesStressScene `?trail=300&columns=0`, 300 movers that call
 emitGpu every tick, `gpuParticleRingProbe` over 5 s: on a plain layer 18 048 → 60 groups a second and 18 048 → 0
 overflows a second; a sorted layer is unchanged, each mover being on its own row. The GPU particle gate covers its
 timings.
@@ -2841,17 +2841,17 @@ fetches its statics by that row from a texture (E-157's way for GPU particle rec
 
 E-145 (Adobe's pieces on the GPU) is the same kind of change, one step further: it can reuse step 3's texture fetch.
 
-**Step 1 done 2026-10-29** (d32354f8, bench 90c67844): `pack_sprites_indexed_scatter`, parity with the split scatter
+**Step 1 done 2026-10-29** (c4fd5e16, bench 7eb07f3b): `pack_sprites_indexed_scatter`, parity with the split scatter
 word for word (the depth aside). At 300 000 rows a moved painter frame's pack goes 4.965 → 1.400 ms in Chrome with
 the statics kept (−71.8 %), 3.675 writing them too. Steps 2 and 3 go together: pre-render cannot send a frame Pixi
 cannot draw.
 
-**Step 3's groundwork, same day** (199bb5be, 3fff9b14): the indexed statics take 12 words a row
+**Step 3's groundwork, same day** (9583f83c, 877937bc): the indexed statics take 12 words a row
 (GPU_INDEXED_STATIC_FLOATS, three RGBA32UI texels), and `spriteIndexedVertex` (src/render/spriteIndexed.js) rewrites
 instancedSprite.vert.glsl to fetch them by row, the depth from the draw slot; it compiles and links with the sprite
 fragment shader in Chrome 156's WebGL2 (`spriteIndexedCompileCheck.mjs`), 4 vertex attributes against 10.
 
-**Steps 2 and 3 done 2026-10-29** (957d7b36, c1e31aa9, 4d690829, fd34cf36; the knob 97e38731), with three changes
+**Steps 2 and 3 done 2026-10-29** (bd13c392, b90c50e5, e04fee29, 2abdf74d; the knob 85455a49), with three changes
 from the map: the slot stream carries the row and the depth (a pair of floats, `aInstSlot`), since a chunk of the
 y-sort painter's proxies restarts `gl_InstanceID`; renderer.indexedSprites (WebGL only for now) lays out the region
 for both workers, so Pixi sends no flag; and each layout draws from geometries of its own, since one geometry with both
@@ -2868,7 +2868,7 @@ layouts' attributes made Pixi warn per attribute, per geometry and program (Enti
 **painterMove on WebGL, 2026-10-29 (R-0750): KEPT.** Indexed against split, one build: pre-render 37.3 → 19.8 ms
 (−43.6 %), Pixi 5.0 → 2.3 ms (−54.4 %), 4/4 pairs; pre-render publishes 52 to 57 frames a second instead of 28 to 32.
 
-**Step 4 done the same day** (7ac90cf5, 768b4ade): `spriteIndexedWgsl` rewrites instancedSprite.wgsl, the statics
+**Step 4 done the same day** (54b6a2c5, 05c4547d): `spriteIndexedWgsl` rewrites instancedSprite.wgsl, the statics
 three vec4<u32> of a read-only storage buffer (group 2, binding 4) over the batch's own copy, sent on a new generation;
 Pixi throws at init past the device's storage binding size. Both shaders now read the tint's bits as the integer they
 are (an opaque white tint is a NaN pattern). Chrome 156 compiles both WGSL programs and makes their pipelines
@@ -2880,11 +2880,11 @@ under its floor): an indexed frame sends the slot pairs (8 bytes a sprite) thoug
 split frame sends the pose alone. The Predator gate with the option off, against main: neutral.
 
 **Done 2026-10-29: kept, on by default** (R-0756 to R-0759).
-- **The slot pairs only when they moved** (00a719e4): pre-render gives them a generation (GPU_HDR_SLOTS_GEN: the
+- **The slot pairs only when they moved** (2c4d88a3): pre-render gives them a generation (GPU_HDR_SLOTS_GEN: the
   painter's orderGen, the slots, the depth scale) and still writes them every frame, the scatter reading the queue in
   order; Pixi copies and sends them only when it moved. painterSort again: pre-render −11.7 %, Pixi 1.80 → 1.55 ms
   (under its floor; +0.49 ms before).
-- **The default** (83f7a34b): renderer.indexedSprites on where pre-render y-sorts, for a queue every GPU of the backend
+- **The default** (01022978): renderer.indexedSprites on where pre-render y-sorts, for a queue every GPU of the backend
   holds (2 796 202 rows on WebGPU, 4 194 304 on WebGL); false, or past that, frames go in draw order. The y-sorted demos
   (bichos, blastforge, car) drew the same pixels before and after, none of them past the scatter's 4 096 rows; the
   check found N-93 in carScene. Predator on pre-render's pack and sort, whose frames go indexed (15 832 sprites):
@@ -2928,7 +2928,7 @@ bound (the page, the other workers, tests that stub `self`).
 ### E-166 The spatial rebuild's ownership branch and grid statics
 
 Wave 9's map put 28 % of Boids' `rebuildOwnedRows` on the owned-row append (rows alternate owners between its two
-spatial workers) and 15–19 % on `Grid.maxEntitiesPerCell` in its cell loop. **Dropped 2026-10-29** (574d7958,
+spatial workers) and 15–19 % on `Grid.maxEntitiesPerCell` in its cell loop. **Dropped 2026-10-29** (5dea3bbd,
 reverted): the append without a branch, the statics hoisted and `_findNeighbors`' counters in locals left Boids'
 spatial at +0.6 % (4 pairs). The lines cost their memory.
 
@@ -2936,8 +2936,8 @@ spatial at +0.6 % (4 pairs). The lines cost their memory.
 
 E-164's eight component fields on every entity cost painterMoveStressScene's logic +13.9 %: its ticks read
 subclass fields over 300 000 entities, and every byte of an entity is read by a loop that walks them. E-164b
-(d5213176) declares one field per component of the class, and the per-entity slot array went with it: against the
-code before E-164, painterMove's logic −12.4 % and minimalTick's −36.7 %. E-167 (da4491b4) takes the rest of what is
+(323cc07b) declares one field per component of the class, and the per-entity slot array went with it: against the
+code before E-164, painterMove's logic −12.4 % and minimalTick's −36.7 %. E-167 (2cef5933) takes the rest of what is
 not the entity's own off it: the scene's config and the realm's LogicWorker to GameObject.prototype, the component
 flags to the class's prototype, the slot array only for a class with more than eight components.
 
@@ -2955,7 +2955,7 @@ and one that steps the generator's state itself, were both 2–4 times slower in
 **Next:** why Chrome's workers do not inline `globalThis.rng()` (its property cell, written twice as `self.rng` and
 `globalThis.rng`); a heap sample of littleCity in Chrome decides any variant.
 
-**Kept (hygiene) 2026-10-29** (1971f620, R-0718): `rng()` steps a seeded generator's state itself when `globalThis.rng` is one.
+**Kept (hygiene) 2026-10-29** (6fabb5cf, R-0718): `rng()` steps a seeded generator's state itself when `globalThis.rng` is one.
 littleCity's logic allocates 10 573 → 6 601 KB/s (−38 %); logic −3.9 % over 4 pairs. One box remains where a large
 tick does not inline `rng()`.
 
@@ -2966,7 +2966,7 @@ self time is two lines of the loop that applies the spawn config: `instance[key]
 check before it, which read `instance[key]` twice (10 %). Keyed reads and writes by the config's names, over every
 class one loop sees, go megamorphic; for an accessor each read is a getter call. Nearly every config is `{ x, y, … }`.
 
-**Kept 2026-10-29** (d11d29f3): x and y are set by name, in their place in the config's order, and every other key
+**Kept 2026-10-29** (de852276): x and y are set by name, in their place in the config's order, and every other key
 reads its current value once. spawnStormScene logic 3.431 → 2.644 ms (−22.4 %, worse 0/4, cv 2/4 %), BODY_COUNT
 −3.5 %. `spawnConfigKeys.test.js` keeps the order and the single read.
 
@@ -2978,7 +2978,7 @@ gives closures of one literal one feedback vector: the getter's keyed load saw e
 (megamorphic), and its element load every column type. E-139's kind, on the component side: every game reads its own
 components' fields this way (`this.health.hp`).
 
-**Kept 2026-10-29** (60bbe557, kernel `componentFieldMicrobench`, 20b0d11f): each field's pair compiled on its own with
+**Kept 2026-10-29** (7ecd8cbe, kernel `componentFieldMicrobench`, 9a84c59b): each field's pair compiled on its own with
 `new Function`, reading its column by a constant name; the shared closures where compiling throws (a CSP without
 'unsafe-eval'). Chrome 156: 26.6 → 8.8 ns a field access; Node 44.7 → 10.0. No scene loads a worker past the floor
 with these reads (Adobe's logic is 91 ms/s): Predator is the regression guard, with E-169. Predator: neutral (logic
@@ -2997,7 +2997,7 @@ Found looking for E-169's and E-170's kind in the engine: `_emit` checked the CP
 (megamorphic), for keys a config normally does not have. The call-per-entity-per-tick pattern (E-161) pays it on
 every call.
 
-**Kept 2026-10-29** (7dda9864, kernel `emitGpuCallMicrobench` ba8b03f5): one condition of named reads, and the warning
+**Kept 2026-10-29** (9d9d4de3, kernel `emitGpuCallMicrobench` a7bee606): one condition of named reads, and the warning
 loop only for a config that has one of them. Kernel 758 → 582 ns a call (−23 %). gpuParticlesStressScene `?trail=1024`
 (the call-per-tick pattern): logic 1.845 → 1.635 ms (−11.4 %, under the floor), renderer −2.5 % (0/4).
 
@@ -3008,7 +3008,7 @@ caller's config into a scratch with a loop of keyed reads and writes by the fort
 (megamorphic), and the scratch was `Object.create(null)`, which V8 keeps as a dictionary: `_spawn` then read the
 config's fields from a hash table, per particle.
 
-**Kept 2026-10-29** (aa8fff46, kernel case `emit_small` 19e896c1): the keys copied by name into a scratch that declares
+**Kept 2026-10-29** (304540d6, kernel case `emit_small` ec0954f2): the keys copied by name into a scratch that declares
 them all (one shape). `particleEmitMicrobench`: emitFlat bursts −36 %, emitZenithal −38 %, emitAlongLine −54 %, one
 particle a call −52 %; the case with no config flat.
 
@@ -3020,7 +3020,7 @@ in a game), each read takes the wall time, `performance.timeOrigin + performance
 read do it, and N-91 added a second read for calls that can join a group: in Chrome a running clock took the call
 from 610 to 1 298 ns.
 
-**Kept 2026-10-29** (c29140c3, kernel 77abb019): each realm's frame loop notes its frame's wall time once a frame,
+**Kept 2026-10-29** (227afa02, kernel 7323cc09): each realm's frame loop notes its frame's wall time once a frame,
 and reads take it (the hold is 100 ms, far coarser than a frame); `timeOrigin` is read once per realm. Chrome, running
 clock: 1 285 → 625 ns an emitGpu call (−51 %).
 
@@ -3029,7 +3029,7 @@ clock: 1 285 → 625 ns an emitGpu call (−51 %).
 The owner's measure for these sessions is every worker's STEP_MS, not the frame rate. rAF holds the page at 60, so a
 saving shows as headroom: more entities and particles before a worker reaches its frame. A worker that does not set
 the frame still counts. Source: R-0751's split of the renderer by layer and its sweep's inventory of every worker
-(predatorScene, adobeAnimateScene at the minimum zoom, bunnyMarkScene, painterMoveStressScene; fd34cf36). Ranked in the
+(predatorScene, adobeAnimateScene at the minimum zoom, bunnyMarkScene, painterMoveStressScene; 2abdf74d). Ranked in the
 register; what it did not turn into rows is in the register's leads.
 
 ### E-175 Predator's decal tiles: up to 800 Pixi sprites re-transformed and re-batched every frame
@@ -3066,7 +3066,7 @@ count every frame. E-176b writes a row only when it is not clear: spatial -30 % 
 +5.7 % (7/8, A/A 2.1 %), mixed; it waits for a logic fit or a second scene before main.
 **Re-sat 2026-11-01 (R-0774), kept:** on a quiet machine spatial -29.2 % (0/4), logic -2.2 %, and a CPU profile pair put
 logic's busy time at -3 %. Those sittings ran twice the characters the knob named: the demo's `create()` called
-`createNewGame()` too (N-101, fixed in 8eb30060).
+`createNewGame()` too (N-101, fixed in 5464474f).
 
 ### E-177 Sprite statics per entity on the GPU, for scenes whose camera scrolls
 
@@ -3104,20 +3104,20 @@ chunks of 16 keys would send 8 000 rows in 310 runs, of 64 keys more rows than t
 kernel lists the changed rows as updates (the statics, then the key: 64 bytes, about 45 KB a frame), and the GPU
 scatters them into its copy of the table: on WebGL a draw of one 3-texel rectangle per update into the statics texture
 (raw GL around Pixi's state, as the record textures are filled), on WebGPU a compute pass. Predator draws with WebGL,
-so WebGL first; a WebGPU batch keeps split frames until its pass exists. Built: the key column (69432150), the keyed
-kernel with a stamp per key for a key two rows take (f185a8c4). The kernel costs 38 % more than the split pack in
+so WebGL first; a WebGPU batch keeps split frames until its pass exists. Built: the key column (ed2f45d0), the keyed
+kernel with a stamp per key for a key two rows take (25ae637c). The kernel costs 38 % more than the split pack in
 Chrome (0.270 against 0.195 ms), all of it the table's reads (900 KB a frame), against 36 bytes a sprite less to copy
 and upload; Predator's sitting weighs the two. If the reads cost more than they save: a statics generation per row
 written by the emit (pre-render compares in entity order, and Pixi compares a u32 a row), at pre-render's expense.
 
-**Built and traced, 2026-11-01 (R-0785): the compare cannot be in Pixi.** Steps 2b to 2d (e6dc7781, 23956a85,
-0d72905b) draw right, and Predator's renderer ran 30 to 44 % slower (single runs and CPU traces, no pairs). The keyed
-pack took 181 ms of the Pixi worker a second against the split pack's 62; a fingerprint a key (8c378075) 164; the copy
+**Built and traced, 2026-11-01 (R-0785): the compare cannot be in Pixi.** Steps 2b to 2d (74e1b7d0, 9612cb56,
+82e3ef79) draw right, and Predator's renderer ran 30 to 44 % slower (single runs and CPU traces, no pairs). The keyed
+pack took 181 ms of the Pixi worker a second against the split pack's 62; a fingerprint a key (1f8b9641) 164; the copy
 and upload fell only 23 %. Kernel variants traced the same way located it: the pose, key and slot alone cost 23, the
 stamps 62: a per-key array read at the address of a key read from the queue is two misses in a chain (about 40 ms/s
 each in Predator, whose other workers fill the caches), where the split pack's column reads run in parallel. Fixed on
 the way: the scatter's gl.getParameter(COLOR_WRITEMASK) waited for the GPU process (1.1 ms a frame; Pixi's caches now,
-1b230b05).
+017b67ba).
 **v4, next:** the change detection moves to pre-render's emit, whose per-entity reads are one level deep (the collector
 gives the entity): each sprite row's statics against an entity-indexed store in the render-queue memory (64 bytes an
 entity), and on a change the store row is written and the entity appended to a ring. Pixi packs the pose and the key
@@ -3133,7 +3133,7 @@ by flags the statics setters set: Predator's walkers set theirs every tick throu
 +12.2 %, 4/4); v5b took the animation speed off them (+6.0 %, 3/4); v6 gave them a column of their own,
 SpriteRenderer.keyedDirty (+7.7 %, 4/4). The renderer read 16 to 20 % lower in all three (0/4). In the kernel, v6's
 store cost the emit 12.3 %: its writes 6.5 points, the per-row checks 4.9, the ring 0.9.
-**v8, kept 2026-11-01 (ce8ad4b9, 2970ba99; R-0791 to R-0793): a changed bit in the key, no store.** The emit marks a
+**v8, kept 2026-11-01 (75346bf4, 18b0322b; R-0791 to R-0793): a changed bit in the key, no store.** The emit marks a
 sprite row's key (KEY_CHANGED) when its keyed flag was set, its clock moved its frame, its texture is not the last one
 the emit wrote for it, or it repeats; a persist hit rewrites the keys the same way. The keyed pack sends the marked
 rows' statics and every row without a key, from the queue. The marks hold for one queue frame, so Pixi draws a frame
@@ -3159,7 +3159,7 @@ JS loop with the square root written in place. Kernel against today's loop on Pr
 whose bodies opt in, past the 3 ms floor (none yet: a knob first, in its own commit).
 *Rewritten 2026-10-29 at the owner's word: computing speed on read would move the work to the logic workers, and game
 code reads the array directly.*
-**Kept on its kernel 2026-11-01 (R-0778, 647f1d6a):** the pass walks the active list of each type that sets
+**Kept on its kernel 2026-11-01 (R-0778, 812ff6b7):** the pass walks the active list of each type that sets
 deriveSpeed instead of every body's query with a type test each; the JS loop's cost was the bodies it should not have
 visited. deriveSpeedMicrobench, 20 000 bodies in Predator's mix: +76 % (5/6). No scene's pass reaches the floor;
 Predator in wave11's gate. The f32x4 kernel is not needed for this step.
@@ -3172,10 +3172,10 @@ Predator's particle worker, beside the sway kernel (`sway_decorations_f32x4`, 23
 decoration moved. Owner: decorationSwayStressScene's particle worker.
 **2026-10-31 (R-0772):** the branchless test, alone, is rejected: x2-3 on Predator's random order, worse where the
 order is predictable (the grid stress scene +18 %). Next: both loops, picked per frame from the last frame's flips.
-**Kept 2026-11-01 (R-0776), the seventh form (9e0d8e58):** `updateDecorationScreenVisibility` stays the shipped method,
+**Kept 2026-11-01 (R-0776), the seventh form (64c92d24):** `updateDecorationScreenVisibility` stays the shipped method,
 byte for byte; `updateDecorationScreen`, which `update()` calls, runs it or the branchless copy (its own functions, the
 candidates in the worker's scratch) and samples the flips on a 512-entry window one frame in 16. decorationSwayStressScene
-(`?order=random`, a19bd027), 4 pairs: random order with a third on screen, particle -10.0 % (0/4); the grid at 400 000,
+(`?order=random`, 9fe87820), 4 pairs: random order with a third on screen, particle -10.0 % (0/4); the grid at 400 000,
 +2.5 % (4/4, under the bar). On the way: counting the flips inside a loop, a whole branchless probe frame and moving the
 shipped loop into a function of its own each cost the predictable case 3 to 10 %, and the shipped loop's own deopt loop
 on stale OSR code became E-183.
@@ -3187,9 +3187,9 @@ on stale OSR code became E-183.
 so any spawn or despawn of any type rebuilds the buckets of every type that ticks on an interval.
 **Plan:** step 0, rebuilds a second per type in Predator. If most are of types whose own list did not change, stamp
 the buckets with the type's own list (a per-type version). Owner: Predator's logic.
-*2026-11-01:* built without step 0 (5262c96f): only logic0 edits the type lists, through three helpers and the spawn
+*2026-11-01:* built without step 0 (17490f4a): only logic0 edits the type lists, through three helpers and the spawn
 batch's merge, so a per-type version is a few lines; the bucket rebuild is at most 2 to 3 % of a Predator logic worker,
-under Predator's noise, so the owner is minimalTickIntervalScene with `?churn=64` (e7363cf7): 160 000 props on a
+under Predator's noise, so the owner is minimalTickIntervalScene with `?churn=64` (fd0a7d70): 160 000 props on a
 tickInterval of 4 while another type's 64 props come and go every frame.
 
 ## Wave 11 candidates (2026-11-01)
@@ -3206,7 +3206,7 @@ N-101) reads Moved 20 000 every frame, so spatial rebuilds the grid (2.1 ms) for
 **Plan:** in the glue, a move event whose transform equals what the state channels hold (Transform.x, y, rotC and rotS
 are those channels) exports the velocities only and is not listed, unless the body fell asleep; teleports keep their
 own list. Owner: adobeAnimateScene's spatial worker; physics there too; Predator, whose bodies move, must stay neutral.
-**Kept 2026-11-01 (R-0775; c21c860a, Box2D 37b75c0):** the comparison is in the solver's finalize export, which WeedJS's
+**Kept 2026-11-01 (R-0775; bc8f3cd4, Box2D 37b75c0):** the comparison is in the solver's finalize export, which WeedJS's
 Box2D runs for every awake body and which had written the channels before the glue looked; the glue leaves a body the
 finalize found still out of the list and out of its second export. adobeAnimateScene at 40 000 still characters, 4
 pairs: physics 5.235 -> 3.965 ms (-24.0 %, 0/4), spatial 2.651 -> 0.431 ms (-84 %, its base under the floor), Moved
@@ -3222,10 +3222,10 @@ time of impact).
 **Plan:** the glue re-exports a listed body only when the event's pose differs from what the channels hold. Owner: the
 physics worker of a scene full of moving bodies (ballsHeavyStressScene); Predator's physics (10 ms, most bodies
 moving) next.
-**Kept on its kernel 2026-11-01 (R-0779; 900098ae, Box2D c37ccc0):** the second export also reads the velocities after
+**Kept on its kernel 2026-11-01 (R-0779; df0edb99, Box2D c37ccc0):** the second export also reads the velocities after
 LiquidFun's coupling changed them, so they are still read; only the pose (an atan2, five stores) waits for a change.
 moveExportMicrobench, 20 000 moving bodies: +2.2 % (6/6); ballsHeavyStressScene physics +0.1 %, neutral. On the way it
-showed E-181's still bodies exporting a push from the water a frame late, fixed in c83315e4.
+showed E-181's still bodies exporting a push from the water a frame late, fixed in 35e5a1b0.
 
 ### E-183 Per-frame loops stuck on stale OSR code
 
@@ -3251,7 +3251,7 @@ clustered by index, so the branch usually predicts). E-179 picks between the two
 outcome's flips, which takes the gain where it exists and keeps the branch where it predicts.
 **Plan:** after E-179's verdict, E-65's branchless write as a second copy, picked the same way; E-179's lesson kept (the
 shipped loop left as it was, the dispatch outside it). Owner: a particle stress scene with random emission.
-**Kept as a kernel change 2026-11-01 (e7111409, R-0797).** The WASM list build has written the visible list without a
+**Kept as a kernel change 2026-11-01 (c455af15, R-0797).** The WASM list build has written the visible list without a
 branch since the migration, so there was no pair of copies to pick between; the shortcut went the other way: a full
 block all on screen writes its visible entries as its active ones (vector stores), one all off writes none. Kernel
 (the catalog's new particleLists rows, 9 rounds): +6.1 % with the whole world in view, +4.4 % with a quarter in no
@@ -3265,7 +3265,7 @@ change gives the same list and flags.
 **Plan:** step 0, how many frames a second hold the camera still in the demos (Predator's follows a player and moves
 nearly every frame). Then a stamp of the bounds and of DecorationPool's spawns, despawns and moves; skip when both
 hold. Owner: a scene with a still camera and many decorations.
-**Kept 2026-11-01 (f890c16a, R-0796): particle -50.9 % with a still camera.** Step 0 from the code: bichos centres its
+**Kept 2026-11-01 (3dba07b3, R-0796): particle -50.9 % with a still camera.** Step 0 from the code: bichos centres its
 camera once, littleCity and proceduralTree hold a free camera between pans, Predator and carScene move every frame.
 The pool's list header (now a cache line) counts the active list's changes and the world-owned decorations' moves;
 the particle worker copies the snapshot only when the list moved and tests only when a count, the camera bounds or an
@@ -3291,7 +3291,7 @@ in slot order (so in cache), would send only the slots whose occupant's statics 
 bytes a sprite (55 KB a Predator frame) and a buffer update.
 **Plan:** after E-177's verdict: the indexed program's variant without the depth (it takes the depth from the instance
 index and a uniform, or a constant), the kernel's slot stream at one word. Owner: Predator's renderer.
-**Result:** kept as hygiene 2026-11-11 (`29a6cf35`, R-0872): a slot is its statics row alone (GPU_INDEXED_SLOT_FLOATS
+**Result:** kept as hygiene 2026-11-11 (`c4f12168`, R-0872): a slot is its statics row alone (GPU_INDEXED_SLOT_FLOATS
 1, `in float aInstSlot`, the depth a constant 0); every batch that reads the slot stream draws without a depth test
 (the five InstancedSpriteBatch Pixi makes). Pixi's keyed pack writes 20 bytes a sprite instead of 24, pre-render's
 indexed pack 20 too; the copy and the upload follow. Kernel in Chrome (gpuPackKeyedMicrobench, 23 500 rows, 3 runs a
@@ -3309,7 +3309,7 @@ computeLayer.js runs its passes), keyedSpritesEnabled widened to WebGPU. Owner: 
 **Since (2026-11-01):** E-177 kept on WebGL (R-0792), and E-191's keyed shadow passes and E-188's keyed decorations
 ride on its texture, so all three stay off on WebGPU until this one: the statics storage buffer scattered by a compute
 pass, then the shadow programs' WGSL forms reading it.
-**Kept 2026-11-12 (R-0930, merge `d9e206ff`): liquidFunQueryStressScene on WebGPU at `?lf=70000`, renderer 3.737 →
+**Kept 2026-11-12 (R-0930, merge `f4d64797`): liquidFunQueryStressScene on WebGPU at `?lf=70000`, renderer 3.737 →
 1.721 ms (-54.1 %, worse 0/4), pre-render +2.9 %; Predator `?crowd=1.5` on WebGPU NEUTRAL (its renderer 1.9 ms both).**
 `staticsScatterGpu.js`: two compute dispatches (the rows, then the texture words) into the storage buffer the indexed
 program reads, submitted before the frame's render; the fits take the backend's keys (`keyedStaticsMax`); the statics
@@ -3327,7 +3327,7 @@ slots that hold an occupant for many frames.
 **Plan:** keys past the entities by type and pool slot (particle, decoration, LiquidFun ranges), and a change mark for
 each type (flags of its own, or the emit comparing the few statics a type has), so those rows send their poses only.
 Owner: liquidFunQueryStressScene's renderer; pre-render pays the marks.
-**Decorations kept 2026-11-01 (3c31583a, R-0810): renderer -38.2 % zoomed in.** A keyed scene keys its decorations by
+**Decorations kept 2026-11-01 (d36e4e88, R-0810): renderer -38.2 % zoomed in.** A keyed scene keys its decorations by
 pool slot past the entities (keyedDecorationsFit: the texture holds them too); the emit marks one changed when the
 statics its row got differ from the ones its slot last emitted (a 32-byte record a slot) or the record is from an earlier
 epoch (a resync). Predator crowd 1.5 zoom 0.6, 4 pairs: renderer 4.075 -> 2.604 ms (-38.2 %, 0/4), pre-render -8.3 %:
@@ -3346,13 +3346,13 @@ one of them changed its texture alone (frames 600 to 1 200; in the first 600, 95
 premise holds: the updates' 42 KB a frame would be 5 KB. Their share of the pack is the open question, since the pack
 gathers every sprite's pose and slot too (E-193); gpuPackKeyedMicrobench sets no marks (its 200 updates are its rows
 without a key), so it needs a case of marked rows before it can size this.
-**Result:** kept 2026-11-11 (`16fe185c`, R-0874): Predator `?crowd=1.5`'s renderer -10.7 % (0/4). The emit marks a
+**Result:** kept 2026-11-11 (`30c83acd`, R-0874): Predator `?crowd=1.5`'s renderer -10.7 % (0/4). The emit marks a
 sprite whose texture alone changed (an animation's step, a wrapped frame, a repair) with KEY_TEX_ONLY beside
 KEY_CHANGED: keyedDirty's bit 1 is the setters' (every static), bit 2 the persist path's clock and repairs (the texture
 alone, an atomic or); a repeating sprite still sends its row whole. The keyed pack writes such a row as a texture update
 (its row, its texture's float bits, 8 bytes) into a region of its own, and Pixi's statics scatter draws those as one
 texel each with the blue channel alone written, not the per-key texture-id texture the plan named: the indexed program
-is untouched. Kernel (`5aae5fe6`: gpuPackKeyedMicrobench `marked: 'texture'`, 23 500 rows, a twentieth marked, Chrome,
+is untouched. Kernel (`1beb0ccb`: gpuPackKeyedMicrobench `marked: 'texture'`, 23 500 rows, a twentieth marked, Chrome,
 3 runs a side): keyed 0.170 / 0.165 / 0.180 → 0.145 / 0.155 / 0.155 ms, 1 336 whole updates a frame → 199 whole and
 1 137 texture updates. The scatter on a real WebGL2 context (a one-off probe): 0 of 49 152 words wrong, the color mask
 back to all four. Predator `?crowd=1.5`, 4 pairs: renderer 3.315 → 2.969 ms (-10.7 %, worse 0/4; -8.2 % against the
@@ -3394,13 +3394,13 @@ streams, already uploaded) with a shadow program that reads the statics and the 
 updateSpritesFromRenderQueue today), a fallback where the keyed texture is not current (a resync, a pause: pre-render
 must know which rows to write), the caster terms by key, and the casters' cull region against the sprites' (a caster
 just off screen whose shadow falls on it). (e) first: the largest saving and no new row format for the sun.
-**Knob:** `?crowd=1.5` (c5003321) loads Predator's renderer to 4.0 ms, pre-render 6.3, physics 9.0, spatial 7.3,
+**Knob:** `?crowd=1.5` (efb5f24e) loads Predator's renderer to 4.0 ms, pre-render 6.3, physics 9.0, spatial 7.3,
 logic 4.7: every worker past the floor.
-**Step 1 kept 2026-11-01 (efce1f5e, ebb4693c; R-0800, R-0801): the sun pass over the keyed instances, renderer
+**Step 1 kept 2026-11-01 (61bb8b6c, 8e0eef8d; R-0800, R-0801): the sun pass over the keyed instances, renderer
 -4.4 %.** On a keyed frame the sun pass draws the entity batch's own instances (their pose and slot streams, a
 shadow stream of three floats a slot from the keyed pack, the statics by key), the sprites drawn before the shadows;
 otherwise pre-render's sun rows. Predator ?crowd=1.5, 8 pairs: renderer -4.4 % (6/8), pre-render -0.1 %. The first
-sitting read +0.0 %: its shadow stream fell outside the arena and went word by word (ebb4693c). Step 2: the stamps as
+sitting read +0.0 %: its shadow stream fell outside the arena and went word by word (8e0eef8d). Step 2: the stamps as
 rows of a pose, a key, the shadow terms and a light, and pre-render's sun pack skipped where Pixi says its keyed
 texture is current.
 **Step 2, the design (2026-11-01):** the prize is pre-render's sun pack (pack_casters_scatter reads 18 columns and
@@ -3414,7 +3414,7 @@ the keyed stamp rows, both with the shadow program reading the statics by key (a
 whose light is an attribute for the stamps). A texture behind by a frame or two (a resync, a pause starting) draws
 shadows from the statics it holds; an empty one (the first frames) draws none. Without the word (a pause, a scene not
 keyed) pre-render writes the 22-float rows as now.
-**Step 2 kept 2026-11-01 (de71ce66, R-0808): keyed caster rows, pre-render -16.8 %.** Built as designed: Pixi's entity
+**Step 2 kept 2026-11-01 (7eb45479, R-0808): keyed caster rows, pre-render -16.8 %.** Built as designed: Pixi's entity
 batch stores each keyed upload's queue frame in the LIVE word once Pixi has the keyed caster passes; pre-render, within
 two frames of it, packs 7-float keyed sun rows (pack_casters_keyed) and 11-float stamp rows, flagged
 GPU_FLAG_KEYED_CASTERS; Pixi draws the sun from the instances (step 1) or those rows, and the stamps from theirs, with
@@ -3434,7 +3434,7 @@ Predator crowd 1.5), the copy of its index list into the memory (packKeyedCaster
 key; the full rows then take the compaction and pack_casters_scatter as now. Kernel against compaction plus
 pack_casters_keyed on the Predator fixture, then Predator ?crowd=1.5's pre-render. About 11 ms/s (3 % of pre-render
 there) at most.
-**Kept 2026-11-01 (acac4bb7, R-0809): pre-render -6.5 %.** pack_casters_keyed_scan writes the keyed rows as it finds the
+**Kept 2026-11-01 (a511127c, R-0809): pre-render -6.5 %.** pack_casters_keyed_scan writes the keyed rows as it finds the
 casters; the compaction and the full rows stay the fallback. Kernel (gpuPackCastersKeyedMicrobench) in Chrome 0.140 ->
 0.070 ms a frame (-53 %); Predator ?crowd=1.5, 4 pairs: pre-render 5.066 -> 4.718 ms (-6.5 %, 0/4), more than the
 kernel's saving: in the worker the JavaScript compaction cost twice the kernel's.
@@ -3454,9 +3454,9 @@ another worker first (a two-worker kernel), and the gather's order (random, near
 step says: the queue read in its own order with an inverse made in C (W9c's order, without the JavaScript passes), a
 prefetch of the rows a few slots ahead, or the pose and slot streams written by pre-render, which holds those rows warm.
 Owner: Predator's renderer at crowd 1.5.
-**Step 1 dropped 2026-11-11 (b442ba45, reverted in 3167b9ee; R-0864): the queue read in its own order does not make
+**Step 1 dropped 2026-11-11 (f1b07daf, reverted in 529cfd03; R-0864): the queue read in its own order does not make
 the pack cheaper.** `pack_sprites_keyed_scatter` (W9b's inverse in C, the same frame as the gather, parity-tested) on an
-inverse of Pixi's own. Kernels (ef08b5d4, kept): warm and single-threaded the gather 0.085 ms and the scatter 0.093 at
+inverse of Pixi's own. Kernels (778d8697, kept): warm and single-threaded the gather 0.085 ms and the scatter 0.093 at
 14 000 rows; with every queue column rewritten on another thread before each pack (`gpuPackKeyedCrossCoreMicrobench
 --writer other`, Node) the gather reads 0.12 to 0.23 ms and the scatter the same, against 0.08 to 0.10 with the
 columns written on the pack's own thread: another core's writes cost something, not ten times. Predator `?crowd=1.5`, 4
@@ -3496,7 +3496,7 @@ renderer.
 ms/s (the records, 7.7 ns a row, read in order). Next: a dense u16 per particle with the compare epoch it was last checked
 at, so the emit reads a record only after a Pixi resync or a LiquidFun statics change physics reports. N-142 first: the
 statics do not follow LiquidFun's compaction today.
-**Result:** kept 2026-11-12 (`84e06cc1`, R-0920) with step 2: physics counts its changes to the statics (`staticsEpoch`,
+**Result:** kept 2026-11-12 (`4c90adee`, R-0920) with step 2: physics counts its changes to the statics (`staticsEpoch`,
 the render buffer header's free word) and the emit keeps a u32 per particle with the epoch its record was last
 checked at. liquidFunQueryStressScene `?lf=60000`, 8 pairs: renderer 2.192 → 1.028 ms (-51.7 %, worse 0/8, under the
 floor: the scene's limit), pre-render +1.1 % (5/8), physics -0.7 %.
@@ -3512,7 +3512,7 @@ pass, the stamp's was never decided in Chrome.
 rows (7-float sun rows, 11-float stamp rows) as well as the full ones; into engine.wasm if faster, and Predator crowd
 1.5's pre-render not 3 % worse. Owner: the kernel, Predator's pre-render the guard.
 **Result:** dropped 2026-11-11 (R-0871): in Chrome both float32 forms are slower than the shipped double kernel.
-shadowStampKernel.mjs through chromeKernel.mjs (`d6a50344`: any variant, full or keyed rows), Chrome 157, the Predator
+shadowStampKernel.mjs through chromeKernel.mjs (`d292180d`: any variant, full or keyed rows), Chrome 157, the Predator
 fixture (16 424 casters, 48 lights, 7 877 stamp rows written by every variant, the same checksum):
 - `stamp_light_range_f32x4` against the shipped kernel, 3 runs a row form, 9 rounds each: full rows -8.5, -9.8, -9.9 %;
   keyed rows -7.3, -9.2, -8.8 %.
@@ -3529,7 +3529,7 @@ DX-DECOSORT, proceduralTreeScene's leaves) paid for every tree of its map.
 gets its facing without the sway, no sine, and an impulse holds its phase, as the world-owned sway does. Its position
 is still placed every frame. Owner: the particle worker; kernel `attachedSway` (40 000 leaves under 400 parents, a
 third in view), then decorationSwayStressScene `?decorations=150000&attached=200` (particle 6.5 ms), 4 pairs.
-**Result:** kept 2026-11-03 (`eb2dc672`, R-0817; Predator's gate NEUTRAL, R-0818). Kernel 663 → 1157 ops/s, +74.4 % (1.51 → 0.86 ms a pass), the same
+**Result:** kept 2026-11-03 (`c31ba932`, R-0817; Predator's gate NEUTRAL, R-0818). Kernel 663 → 1157 ops/s, +74.4 % (1.51 → 0.86 ms a pass), the same
 checksum; scene particle 6.685 → 2.805 ms, paired −57.5 %, 4/4 pairs (−56.6 to −58.9 %), the load the same. A
 decoration that comes on screen is drawn unswayed for one frame, inside the cull margin.
 
@@ -3546,9 +3546,9 @@ reading an input reaches the screen 3 to 4 frames later.
 copies the stamp it consumed into what it publishes, physics, pre-render and the render queue carry the newest one they
 read, and Pixi records its submit time minus the stamp, in ms and frames. The runner prints median and p95. A tool, in
 its own commit before E-198, the first change it measures. Owner: the bench runner.
-**Result:** built 2026-11-12 (`da79c6fb`, R-0924): `RENDERER_STATS.INPUT_LAG_MS`, `INPUT_LAG_P95_MS`, `INPUT_LAG_N`;
+**Result:** built 2026-11-12 (`53ca556b`, R-0924): `RENDERER_STATS.INPUT_LAG_MS`, `INPUT_LAG_P95_MS`, `INPUT_LAG_N`;
 `runIntegratedWorkerBenchmark --input-every <ms>`. Boids, a move every 100 ms: 50.6 ms median (3.04 frames), after
-`5434da27` (logic publishes its stamp at its frame's end; it read 67.1 ms, a frame high, before). Predator's gate NEUTRAL.
+`47a4c1a9` (logic publishes its stamp at its frame's end; it read 67.1 ms, a frame high, before). Predator's gate NEUTRAL.
 
 ### E-198 The wake chain: each stage waits for this vsync's output of the one before it
 
@@ -3565,7 +3565,7 @@ Owner: latency in Boids and Predator, Predator's gate for the workers.
 for the pose, physics for every logic worker) never wait in Boids: each stage's upstream is out when its frame starts,
 and the lag stays 50.4 ms (3 frames: an input reaches logic about a frame late, Chrome dispatching pointers with its
 frame; two frames lie between logic and pre-render without a wait). Next: the frame clock as a timeline.
-**Result:** kept 2026-11-12 (`08a689ce`, R-0927). runFramePhase: the workers wake together, so each wait must wait for
+**Result:** kept 2026-11-12 (`011765e6`, R-0927). runFramePhase: the workers wake together, so each wait must wait for
 an output of this vsync, not just a newer one; pre-render marks the pose out consumed before it waits, physics answers
 sync queries while it waits. 4 pairs each: Predator input lag 51.6 → 24.7 ms, STEP_MS − WAIT_MS spatial -21 %, physics
 -26 %, pre-render -36 %; Boids 50.4 → 23.3 ms, KEPT (product), spatial -20.9 %; liquidFunQueryStressScene 50.4 → 35.0 ms.
@@ -3594,7 +3594,7 @@ up to 15 frames old.
 `tickInterval`; `neighborTickInterval` stays for the types without one. Boids then does about half of today's spatial
 work and civilians read fresh lists (their behaviour changes: the demo must still look right). Owner: spatial in Boids
 and Predator.
-**Result:** kept 2026-11-11 (79065acc, sat as 7d19810e, the same tree; R-0865): Boids at a fixed load, spatial -15.0 % (0/4). The spatial worker reads
+**Result:** kept 2026-11-11 (70dff627, sat as 7d19810e, the same tree; R-0865): Boids at a fixed load, spatial -15.0 % (0/4). The spatial worker reads
 logic 0's frame number from frameRateData and gives a class that ticks every T frames (`logic.staggeredUpdates`, a
 `tick`) its list two logic frames before each tick, every P frames, P the smallest multiple of T not under
 `neighborTickInterval`; the test is stateless (logic's frame modulo P per class, an offset per slot), so a row that
@@ -3602,7 +3602,7 @@ changes owner keeps its phase. Lights and classes that tick every frame keep the
 (`spatialWorkerMicrobench --types`, A B A B in Node, 4 pairs): boids +30.5 % frames/s (4/4, lists gathered 936 → 504 a
 frame), Predator's mix +17.1 % (4/4), no typed class +5.1 % (2/4, the same code: the kernel's noise). On the flocking
 demo spatial read -17.4 % but the flock changed (VISIBLE_ENTITIES -29 %: fresher lists pull a flock less towards
-boids that have left), so the load did: `?steer=0` (ecaa2051) keeps every neighbour read and drops their pull. There,
+boids that have left), so the load did: `?steer=0` (ed528740) keeps every neighbour read and drops their pull. There,
 4 pairs, spatial 7.186 → 5.828 ms (-15.0 %, 0/4, cv 10/10 %), load within 0.2 %; the session's A/A +0.5 % (cv 3/5 %).
 Predator's gate NEUTRAL: spatial -4.8 % (0/4), physics +10.2 % from load (27 % more bodies moved, 17 % cheaper per
 moved body).
@@ -3671,7 +3671,7 @@ the renderer as the guard.
 **Plan:** `computePath` in C beside the flowfield, the open set cleared by a generation stamp instead of a fill. Kernel
 against today's on Predator's map, with the same paths (a golden test); then the scene. Owner: `PATHS_COMPUTED` (E-37)
 and the particle worker's time on a path-heavy scene.
-**Result:** kept 2026-11-11 (`a01fc243`; the JS left src in `bcbdac0f`; R-0892). `astar_path` in navFlowfield.wasm is
+**Result:** kept 2026-11-11 (`73c76a7a`; the JS left src in `078db03f`; R-0892). `astar_path` in navFlowfield.wasm is
 the JS search ported cell for cell (same paths: `navAstarWasm.test.js`), with generation marks instead of the fill and
 the heap keys beside its cells. Kernel (`astarKernel.mjs`, Chrome): 109.1 → 34 µs a path (3.3×). astarStressScene
 `?agents=0` (a fixed 60 paths a frame), 4 pairs, 19:21 to 19:25: **KEPT (product)**, particle 6.770 → 2.523 ms (-63.1 %,
@@ -3684,7 +3684,7 @@ className string per record, and `_receiveListUpdates` allocates one more: garba
 logic0's lists a frame late.
 **Plan:** a SAB ring per worker (entity index, type id), drained by logic0 at the start of its frame. Owner: logic0 in
 spawnStormScene with 2+ logic workers, KB/s (heapSampleWorkers) and STEP_MS; the frame of spawn latency is a side gain.
-**Result:** kept 2026-11-11 (`33732b3b`, R-0881). Step 0 (`3c0b5f5d`: `spawnStormScene ?logicWorkers=N`, the driver on
+**Result:** kept 2026-11-11 (`0f458b48`, R-0881). Step 0 (`d44112c7`: `spawnStormScene ?logicWorkers=N`, the driver on
 logic1): logic0 allocated 33 554 KB/s sampled, 25 809 in `port.onmessage` and 7 705 in `_receiveListUpdates`. The
 change: `src/util/listUpdateRing.js`, a single-writer ring per worker, two words a record (the entity with a despawn bit,
 the type), drained by logic0 into the same queues, each class from `GameObject.classByType`; a frame without room goes by
@@ -3700,7 +3700,7 @@ bounded.
 **Plan:** step 0: boot time and heap per 100 000 slots. Then instances made at the first spawn of a slot and kept, the
 tick loop testing for null. Risk: that test in the tick loop. Owner: boot ms and heap; Predator's logic must not get
 3 % worse.
-**Result:** kept 2026-11-11 (`b93ab8ee`, R-0901; step 0 R-0897). Instances made on a slot's first use (`_makeInstance`,
+**Result:** kept 2026-11-11 (`514323c2`, R-0901; step 0 R-0897). Instances made on a slot's first use (`_makeInstance`,
 the page's `_makePageInstance`); boot writes the pool's types and "not active" at once; `start()` at first use. Boot,
 100 000 slots: logic 40.6 → 4.5 ms and 11.7 → 1.5 MB, page 26.6 → 1.4 ms and 13.7 → 1.5 MB. Predator's gate NEUTRAL
 (logic -7.5 %, 0/4 worse).
@@ -3725,7 +3725,7 @@ in the queue's order): the stamps are cut from them. In Predator Pixi drew the i
 (full rows from pre-render: a caster without a key, the first frames), and the pack writes their shadow terms only for
 a frame whose sun pass will draw them (no keyed rows the frame before, the pass not skipped by shadowUpdateInterval, the
 casted-shadows layer shown). Owner: Predator `?crowd=1.5`'s renderer.
-**Result:** kept 2026-11-11 (`f508c2ed`, sat as 9d507cc6, the same tree; R-0868).
+**Result:** kept 2026-11-11 (`516a1777`, sat as 9d507cc6, the same tree; R-0868).
 - Probe (f3b22400, the instances never drawn), one CPU trace a side, twice: `pack_sprites_keyed` 79 and 119 → 59 and
   57 ms/s; `updateBuffer` 20 and 25 → 27 and 26 ms/s (the rows go up at 28 bytes a caster).
 - The change, 4 pairs, 13:57 to 14:02: **KEPT (product).** Renderer 3.390 → 3.275 ms (-4.5 %, worse 1/4, cv 5/2 %;
@@ -3750,8 +3750,8 @@ stale or moving entry costs a miss, never a wrong path. The particle worker's lo
 numeric key, built only while it holds requests. Owner: astarStressScene's logic; the particle worker must not get 3 %
 worse. Next to it, not in it: requests through a SAB ring instead of a postMessage each (`port.onmessage` is 10 % of
 the particle worker there), and A* in C (E-207, half the particle worker).
-**Result:** kept 2026-11-11 (`501fe3ac`, sat as 36ce347c, the same tree; R-0890). astarStressScene, 4 pairs, 18:35 to
-18:38 (`--vs 16c1d66e --owner logic`): **KEPT (product).** Logic 11.792 → 1.328 ms (-88.8 %, worse 0/4, cv 4/3 %),
+**Result:** kept 2026-11-11 (`6b0f97b2`, sat as 36ce347c, the same tree; R-0890). astarStressScene, 4 pairs, 18:35 to
+18:38 (`--vs 02299070 --owner logic`): **KEPT (product).** Logic 11.792 → 1.328 ms (-88.8 %, worse 0/4, cv 4/3 %),
 particle 3.545 → 3.073 ms (-13.8 %, 0/4: its own scan per request is gone), PATHS_COMPUTED 42.9 → 41.0 (-4.4 %); every
 other worker below the floor. Left in the particle worker: the LRU scan for a new slot and `_hasEmptyPathSlot`.
 
@@ -3764,7 +3764,7 @@ traffic (list updates) with a single-writer SAB ring per logic worker and cut it
 **Plan:** a ring per logic worker in the navigation memory (two words a record: from and to, or a flowfield target with a
 flag), drained by the particle worker at the top of its nav step; the pending map keeps its dedup. Owner:
 astarStressScene's particle worker, at the same PATHS_COMPUTED; logic not 3 % worse.
-**Result:** kept as hygiene 2026-11-11 (`62eebf89`, R-0895). astarStressScene `?agents=0&plans=180`, 4 pairs: NEUTRAL,
+**Result:** kept as hygiene 2026-11-11 (`f335d38e`, R-0895). astarStressScene `?agents=0&plans=180`, 4 pairs: NEUTRAL,
 particle +0.5 % (the trace's 10 % was the handler's slot scan, gone with E-212); logic 0.881 → 0.353 ms, below the floor
 (about 2.9 µs a request). No worker worse, no object or clone a request.
 
@@ -3778,7 +3778,7 @@ with many agents needs many slots, and pays per path for each.
 ones, and an eviction that does not read every slot (a clock hand over the stamps, second chance). With N-139's finer
 clock. Owner: astarStressScene `?agents=0` with `maxPaths` raised (a scene knob, in its own commit); the particle worker at
 the same PATHS_COMPUTED.
-**Result:** kept 2026-11-11 (`8d28ef5b`, R-0894). A stack of the free slots and an eviction over eight slots from a
+**Result:** kept 2026-11-11 (`c494bdf2`, R-0894). A stack of the free slots and an eviction over eight slots from a
 moving hand. astarStressScene `?agents=0&slots=8000`, 4 pairs, 19:31 to 19:36: **KEPT (product)**, particle 7.045 →
 2.450 ms (-65.3 %, worse 0/4), PATHS_COMPUTED 60.0 both.
 
@@ -3805,7 +3805,7 @@ pack's memory, though BunnyMark has no glow row. E-138 skips the split only for 
 **Plan:** the collect counts the glow rows it makes (`_collectEntityGlow` is their only maker); a frame with none packs
 unsplit, in queue order with no list, or with the spec's `fillAll` ordering every row when the painter sorts. A
 parity test: the same rows with and without the split, sorted and unsorted. Owner: BunnyMark C 200 000's pre-render.
-**Result:** kept 2026-11-11 (`672e8434`, R-0904). BunnyMark C 200 000, 4 pairs: **KEPT (product)**, pre-render 5.929 →
+**Result:** kept 2026-11-11 (`65aab165`, R-0904). BunnyMark C 200 000, 4 pairs: **KEPT (product)**, pre-render 5.929 →
 4.951 ms (-16.5 %, worse 0/4). Predator's gate NEUTRAL, pre-render -4.6 % (0/4 worse).
 
 ### E-217 The sprite query's list read where the collect reads, not copied each frame
@@ -3817,7 +3817,7 @@ collect kernel reads only its own memory.
 copy. The snapshots rotate without a reader's mark today (`readPublishedQuerySnapshot`), and the copy is what keeps a
 long collect safe from a publish that comes back round to its copy: the query moves to N-112's published-list protocol
 (a reading mark the writer skips) for that one query. Owner: BunnyMark C 200 000's pre-render; logic not 3 % worse.
-**Result:** kept 2026-11-12 (`ef03a7a1`, R-0911), by a simpler road than the plan: logic republishes the list only when
+**Result:** kept 2026-11-12 (`15327e0d`, R-0911), by a simpler road than the plan: logic republishes the list only when
 the population changes, so a publish sequence in the query header (its reserved int, stored after the index) lets the
 reader hand back the same view while nothing was published, and the collect keeps the copy it holds. BunnyMark C 200 000,
 4 pairs: **KEPT (product)**, pre-render 5.629 → 5.163 ms (-8.1 %, worse 0/4). Predator's gate NEUTRAL. A scene whose
@@ -3831,7 +3831,7 @@ are.
 **Plan:** for a type without a body (nothing to reset) on a contiguous run of the list, a read-only pass over the flags;
 all active, tickAll gets a view of the active list (made once per run start); one inactive, the copy as before. Owner:
 BunnyMark C's logic at 300 000 bunnies (200 000 leaves it under the floor).
-**Result:** kept 2026-11-11 (`6e0fea8d`, R-0906). BunnyMark C 300 000, 4 pairs: **KEPT (product)**, logic 3.055 → 2.425 ms
+**Result:** kept 2026-11-11 (`74113e4d`, R-0906). BunnyMark C 300 000, 4 pairs: **KEPT (product)**, logic 3.055 → 2.425 ms
 (-20.2 %, worse 0/4). Predator's gate NEUTRAL.
 
 ### E-219 Logic reads an input a frame after Chrome dispatches it — **KEPT 2026-11-12 (R-0929)**
@@ -3846,7 +3846,7 @@ clock: before or after the events), with the E-197 stamp and the frame clock's t
 move: logic reads input after a short wait for main's frame (a frame-chain word main writes once it has dispatched the
 frame's events), within a budget like E-198's, or main wakes the workers after its input handlers. Owner: E-197's
 latency in Boids and Predator; Predator's gate for the workers.
-**Kept 2026-11-12 (R-0929, merge `4b0aceb6`): input lag Boids 23.2 → 7.0 ms (3 of 4 runs), Predator 24.8 → 8.9 ms,
+**Kept 2026-11-12 (R-0929, merge `b4dc3aa0`): input lag Boids 23.2 → 7.0 ms (3 of 4 runs), Predator 24.8 → 8.9 ms,
 liquidFunQueryStressScene 35 → 18 to 31 ms, every worker NEUTRAL.** Step 0 answered by a plain page and the engine's:
 Chrome dispatches a pointer move 0.1 to 0.27 ms before main's animation frame, and the workers wake about 0.16 ms
 before it. Main adds one to the frame chain's [1] right after the frame clock's publish; each logic worker, unless
@@ -3867,7 +3867,7 @@ still draws pre-render's full caster rows.
 4) and its GpuProgram, then lift the four `_useWebGpu` checks (`instancedSpriteBatch.makeKeyedSunShader` and
 `makeKeyedCasterShader`, `pixiWorker._keyedSunFor` and the keyed casters' setup); WebGPU captures of dxCaptureScene's
 sun hours and sunMeshParityScene against main. Owner: Predator `?backend=webgpu&crowd=1.5`'s pre-render and renderer.
-**Kept 2026-11-12 (R-0933, merge `4cfde245`):** `spriteIndexedWgsl` takes `shadow`, `casterRows` and `light`,
+**Kept 2026-11-12 (R-0933, merge `df526082`):** `spriteIndexedWgsl` takes `shadow`, `casterRows` and `light`,
 `instancedSpriteShadowIndexedGpuProgram` binds the statics, the batch builds either backend's program
 (`_keyedShadowProgram`), the four checks gone. Predator `?backend=webgpu&crowd=1.5`, 4 pairs: pre-render -11.8 % (worse
 0/4, -17.5 % against the others), renderer -22.3 % (0/4, -26.2 %); logic, spatial and physics +5 to +9 % together, drift
@@ -4197,7 +4197,7 @@ spatial worker's STEP_MS in Predator and Boids.
 of line, and reads its four results from an object; the circle path is already inline. Candidate: the box path inline
 too, results through a Float64Array.
 
-**Kept on the kernel 2026-11-13 (R-0974):** a box's bounds inline in the three grid passes (`7bcc5d8a`): the full
+**Kept on the kernel 2026-11-13 (R-0974):** a box's bounds inline in the three grid passes (`5ea3109c`): the full
 rebuild with 40 000 turned boxes +21.7 %, checksums equal; Boids' spatial 6.373 → 6.152 ms (−1.1 %, NEUTRAL).
 
 ### E-246 Physics' JS around the step: publishPose, snapshotPrevPose, publishMovedBodies
@@ -4207,7 +4207,7 @@ rebuild with 40 000 turned boxes +21.7 %, checksums equal; Boids' spatial 6.373 
 **Plan:** E-222's sites; a kernel each against its current form (`publishPose` has one, E-76's publishPose row). Owner:
 physics' STEP_MS in Predator and Balls.
 **Kept 2026-11-14 (R-1014, R-1019), kernel claim:** publishPose and snapshotPrevPose walk the slots and copy runs of body slots with
-set() when 3/4 hold a body (`8cb36b50`): publishPoseMicrobench 5.4k → 27k ops/s; ballsHeavy physics neutral; Predator batch gate clean.
+set() when 3/4 hold a body (`b8d2c9f4`): publishPoseMicrobench 5.4k → 27k ops/s; ballsHeavy physics neutral; Predator batch gate clean.
 
 ### E-247 The particle worker's JS decoration passes
 
@@ -4250,7 +4250,7 @@ and Pixi only.
 **Plan:** workerShape's check run on the spatial, particle and logic workers; each field declared in the constructor
 with its final representation. Owner: hygiene (the spatial worker's STEP_MS not 3 % worse); the migration sites gone.
 
-**Fixed 2026-11-13 (564351fd):** the shape test on the three workers found logic's detailed-stats times first written as
+**Fixed 2026-11-13 (ef560dbc):** the shape test on the three workers found logic's detailed-stats times first written as
 the Smi 0 by `update()` (and turned double later), spatial's `_noBodyCount` and particle's `_swayBucketCacheK`: declared
 in the constructors. The lists `initialize` binds by width stay there (E-71). Timed with the next Predator gate.
 
@@ -4352,7 +4352,7 @@ data texture in Predator. The same path serves the texture LUT, the animation st
 **Plan:** allocate once, then `texSubImage2D` of the rows written; parameters once. GL calls a frame, then Pixi's STEP_MS in
 the light-heavy scenes. Owner: Pixi.
 
-**Kept (hygiene) 2026-11-13 (R-0976):** written in place with `texSubImage2D` (`fbe0824f`): Predator per frame `texImage2D` 2 → 0,
+**Kept (hygiene) 2026-11-13 (R-0976):** written in place with `texSubImage2D` (`f13ac4ca`): Predator per frame `texImage2D` 2 → 0,
 `texParameteri` 4 → 0, GL calls 533 → 507.5, texture uploads 80 → 32 KB.
 
 ### E-260 The self-lit sprite-mask pass draws a mesh per sprite and light
@@ -4363,8 +4363,8 @@ buffers, calls `update()` on both, sets the light's uniforms and draws; it also 
 **Plan:** the per-item arrays into a module scratch first (heap sample); then one instanced draw for the pass, as the other
 batches. GL calls a frame, then Pixi's STEP_MS in Sun Street and Headlights. Owner: Pixi.
 
-**Kept 2026-11-13 (R-0977):** one mesh per texture source, the terms as flat vertex attributes (`5c18b9d0`; step 1
-`9c96671c`): Pixi 10.353 → 1.381 ms (−86.8 %, 4/4) in `visPolyStressScene ?mask=sprite&selfLit=20000`, pixels identical on
+**Kept 2026-11-13 (R-0977):** one mesh per texture source, the terms as flat vertex attributes (`a8a93638`; step 1
+`685978f0`): Pixi 10.353 → 1.381 ms (−86.8 %, 4/4) in `visPolyStressScene ?mask=sprite&selfLit=20000`, pixels identical on
 WebGL and WebGPU. N-163 found on the way.
 
 ### E-261 The mesh fill pose goes through a scratch object
@@ -4373,7 +4373,7 @@ WebGL and WebGPU. N-163 found on the way.
 c, s into the module object `_livePose` for every mesh every frame (E-66: such fields go tagged, a heap number a store).
 **Plan:** a module Float64Array, the seven callers reading [0..3]; heap sample; the mesh parity tests. Owner: Pixi.
 
-**Kept (hygiene) 2026-11-13 (R-0979):** `60a43855`, Sun Street's Pixi 375.1 → 279.9 KB/s.
+**Kept (hygiene) 2026-11-13 (R-0979):** `fa11a090`, Sun Street's Pixi 375.1 → 279.9 KB/s.
 
 ### E-262 Every entity tick boxes its three doubles
 
@@ -4461,7 +4461,7 @@ all on `outIdx[i] = i` over the whole queue.
 **Plan:** a dirty count the stamping side bumps, or plain reads first; the decal scenes. Owner: Pixi.
 
 **Kept 2026-11-14 (R-1039), hygiene:** the count in Uint32 words with plain loads and a flag read before the claim's
-exchange (e6eb5177, merged 03f0d1b9); carScene renderer 0.466 -> 0.349 ms, under the floor, no worker worse.
+exchange (a6e2c8fc, merged 80c05032); carScene renderer 0.466 -> 0.349 ms, under the floor, no worker worse.
 ### E-273 Logic workers take turns on the decoration list's lock
 
 **Premise (the CPU sweep's hot lines):** decoChurnStressScene's two logic workers spend 65 and 70 ms of the window
@@ -4565,7 +4565,7 @@ kernel, then audioStorm's logic. Owner: logic (audio).
 **Plan:** the API kept; a small entry that inlines into the caller and copies the numbers into a module `Float64Array`
 before calling the body with integers (escape analysis drops the literal); a spawn kernel, then the two scenes' logic.
 Owner: logic.
-**Kept 2026-11-14 (R-1017), kernel claim:** small fronts for BulletPool.spawn and Decal.stamp (`1c3c4763`, `ccf750e8`): the literal goes, bullet
+**Kept 2026-11-14 (R-1017), kernel claim:** small fronts for BulletPool.spawn and Decal.stamp (`2c46432b`, `4750ef03`): the literal goes, bullet
 147 → 4 bytes a call, decalBlit 140 → 4; GameObject.spawn cannot (its object reaches user code).
 
 ### E-287 b2SolverTask's own time: the solver's stage barrier between blocks
@@ -4586,7 +4586,7 @@ body_set_transform 0.8 %, bodies_apply_accelerations 0.6 %: the glue applies eac
 **Plan:** the batch on the body sims by index, the public calls' semantics kept; a glue kernel, then Boids' physics; both
 builds. Owner: physics.
 **Kept 2026-11-14 (R-1018):** the accelerations are added in Box2D's first-substep velocity integration, in parallel (Box2D `88e247b`,
-WeedJS `f44815c0`): about 0.9 ms a frame off Predator's physics thread; same velocities bit for bit; batch gate clean.
+WeedJS `c76e5ca4`): about 0.9 ms a frame off Predator's physics thread; same velocities bit for bit; batch gate clean.
 
 ### E-289 GameObject's instance getters read their fields through megamorphic loads in a scene of many classes
 
@@ -4596,7 +4596,7 @@ with megamorphic load calls (each class its own map), and stores `_neighborReade
 Predator's logic: neighborCount 12 %, getNeighbor 8 % (E-240).
 **Plan:** the offset from `index` and the stride, the reader mark per type: one instance load (`index`); the machine code
 first (no megamorphic call left), then E-240's kernel and Predator's logic. Owner: logic.
-**Kept 2026-11-14 (R-1010), kernel claim:** each class compiles its own copy instead (`0024582f`, E-170's way), so
+**Kept 2026-11-14 (R-1010), kernel claim:** each class compiles its own copy instead (`5f1624a9`, E-170's way), so
 the loads see one map: neighborAccessMicrobench 4.4–4.9 → 3.0–3.3 ns a neighbour read; Predator's gate clean.
 
 ### E-290 Binding an instance to its entity slot runs megamorphic stores and loads and allocates
@@ -4726,8 +4726,8 @@ so every transition pays four builtin calls. `onUpdate` already goes through the
 **Plan:** count Predator's transitions per second first (a few hundred would make this small). Then per-state
 `_onExits` and `_onEnters` arrays built with `_onUpdates` (null where a state defines none), called with `.call`; the
 machine code shows no megamorphic load left in the transition, then fsmTickMicrobench with transitions. Owner: logic.
-**Kept 2026-11-14 (R-1016), kernel claim:** per-state `_onExits` / `_onEnters` (`ed0469d4`): fsmTickMicrobench +17 % at Predator's rate,
-+50–60 % with a transition a tick; hot swap refreshes the hooks (`12afcaa2`); N-168 found.
+**Kept 2026-11-14 (R-1016), kernel claim:** per-state `_onExits` / `_onEnters` (`664658c6`): fsmTickMicrobench +17 % at Predator's rate,
++50–60 % with a transition a tick; hot swap refreshes the hooks (`4879067a`); N-168 found.
 
 ### E-302 The collision-stay walk validates every pair each frame in a scene where nothing listens to stay
 
@@ -4769,7 +4769,7 @@ follow it):
 
 | # | Row | Tier | Why there | Prepared on |
 | --- | --- | --- | --- | --- |
-| 1 | E-256 | debt | Balls heavy (physics over the 6 ms floor) | 12e1acaf (on the branch) |
+| 1 | E-256 | debt | Balls heavy (physics over the 6 ms floor) | dc8cdb97 (on the branch) |
 | 2 | E-268 | 1 | spatial 40 % in stationarySpatialWide; WaterAndBoxes (a demo) 91–96 % of _findNeighbors | w14/e268 |
 | 3 | E-266 | 1 | spatial 48–51 % in stationarySpatialWide | w14/e266 |
 | 4 | E-274 | 1 | planetScene: 79 % of the rebuild | w14/e274 |
@@ -4841,14 +4841,14 @@ stress scenes run far under the 6 ms floor at their default load and take their 
 **Premise (Box2D by name without LTO, Predator):** export_body_move_events calls b2Body_GetLinearVelocity (22.8 ms/s of the physics
 thread), b2Body_GetAngularVelocity and b2ExportBodyVelocity (5.4 ms/s) for every moved body, re-exporting what the finalize exported,
 for LiquidFun's coupling (E-182). Owner: physics.
-**Kept 2026-11-14 (R-1021), kernel claim:** skipped without LiquidFun (Box2D `6cbd009`, WeedJS `92bae6a0`): bodyAccelerationsMicrobench
+**Kept 2026-11-14 (R-1021), kernel claim:** skipped without LiquidFun (Box2D `6cbd009`, WeedJS `d5a8e7b0`): bodyAccelerationsMicrobench
 +2 to +13 %, a 3000-box pile bit-identical, ballsHeavy physics 8 pairs paired -1.6 % (neutral).
 ### E-308 The step's export rewrites an unchanged rotation
 
 **Premise (Predator crowd 2.5):** the finalize exports ~19 000 moved bodies a step, each with an atan2 and writes of its
 angle, rotC and rotS; civilians and soldiers have a fixed rotation, so the writes repeat what the columns hold and take
 the lines from the readers' caches (pre-render, logic). Owner: physics.
-**Kept 2026-11-14 (R-1036):** Box2D f053121, WeedJS 6cdaad9c: only the step's export skips (commands still write all).
+**Kept 2026-11-14 (R-1036):** Box2D f053121, WeedJS 24750c87: only the step's export skips (commands still write all).
 Predator crowd=2.5, 4 pairs: physics -3.2 % (0/4 worse), logic -10.1 %, preRender -7.8 %; pile bit-identical; kernel tie.
 **Read again 2026-11-14 (R-1044):** a crowd-2.5 A/A with --pool reads B -3.1 % physics, -8.0 % logic, -6.3 % preRender on
 identical code, so those gains are within the margin: kept as hygiene (no worker worse, reader refills down).
@@ -4881,7 +4881,7 @@ vertices (the depth test, not the painter, orders the opaque pass); find why Web
 
 **Premise (2026-11-15):** 'pass' was the plan's starting point (§9.5, decision 5) until measured: the face map and the
 entity ids map a pass each over the same instances, where 'mrt' draws both in one with two colour targets.
-**Kept (kernel) 2026-11-15 (R-1129):** 68b0b640 ('mrt' the default; 2511e011 the bench's passes as the engine draws
+**Kept (kernel) 2026-11-15 (R-1129):** c4572459 ('mrt' the default; 7a87c1b6 the bench's passes as the engine draws
 them). gpuPassBench, gbufFace + gbufIds against gbufBoth: light resolution 0.5 WebGL 0.796 -> 0.512 ms, WebGPU 0.749
 -> 0.521; resolution 1 2.458 -> 1.651, 2.668 -> 1.854. Captures 0 px differ, GPU_PASSES 3 -> 2. spriteMapsStressScene
 stays at the display's rate either way up to 12 000 shapes at resolution 1 (no sitting can judge it here).
@@ -4892,7 +4892,7 @@ order: at thousands of renders the vertex shader (two texel reads and the landin
 (sunShadowMapStressScene with 15 000 renders as columns drew 17 fps).
 **Plan:** four corners a cell and the quad index 0 1 2, 0 2 3: the same two triangles, and the vertex cache keeps the
 two corners they share. Owner: the GPU.
-**Kept 2026-11-15 (R-1128):** 7ecde902 (6daf584b first gave the engine and the bench one index function).
+**Kept 2026-11-15 (R-1128):** f87fead6 (5231ae31 first gave the engine and the bench one index function).
 gpuPassBench sunColumns, the same images: 5 000 renders WebGL 6.93 -> 5.65 ms (-19 %), WebGPU 4.95 -> 4.24 (-14 %);
 200 renders 0.717 -> 0.586, 0.533 -> 0.470. sunShadowMapStressScene, 15 000 renders as columns: drawn 17.2 -> 23.8 fps
 (+37.8 %, 4/4 pairs); with E-374, 16.8 -> 23.8 (+41.7 %). Captures of columns on both backends: 0 px differ.
@@ -4904,8 +4904,8 @@ discarded: with lamps lower than the casters (Predator's bonfires at 24 px, its 
 px tall) most of the drawn area is outside.
 **Plan:** each column's top drawn where its ray lands twice the lamp's reach away (the tile's corner is 1.41 reach
 away), with the picture's row at that height; the landing below it is the same projection. Owner: the GPU.
-**Kept (kernel) 2026-11-15 (R-1127):** 6970a9fd. gpuPassBench lampMap WebGL 4.11 -> 1.45 ms (-65 %), WebGPU 4.17 -> 1.40 (-66 %).
-lampShadowStressScene (lampShadows=map, owner presented, --vs 3497ca6d): both sides at the display's rate at the default load (48 lamps, 2 000 walkers) and at 240 lamps and 10 000 walkers (9 055 caster rows; pre-render 5.6 ms holds that frame): neutral, no regression. The light bench at 22 h: 8 655 px by at most 4 / 255, where a tree taller than the lamps crosses the
+**Kept (kernel) 2026-11-15 (R-1127):** 57768b26. gpuPassBench lampMap WebGL 4.11 -> 1.45 ms (-65 %), WebGPU 4.17 -> 1.40 (-66 %).
+lampShadowStressScene (lampShadows=map, owner presented, --vs 70e6bd5f): both sides at the display's rate at the default load (48 lamps, 2 000 walkers) and at 240 lamps and 10 000 walkers (9 055 caster rows; pre-render 5.6 ms holds that frame): neutral, no regression. The light bench at 22 h: 8 655 px by at most 4 / 255, where a tree taller than the lamps crosses the
 cap (whose interpolation gave heights above the true ones). lampSeparationCheck PASS, shadowOutlineCheck's numbers as
 before.
 ### E-374 The shadow maps' depth test costs the sun's map a third more
@@ -4920,9 +4920,9 @@ unchanged (16 bits hold 1 / 65 536 of the height range).
 **Kept 2026-11-15 (kernel; R-1126), and not the way the plan said.** A 16-bit depth buffer changed nothing (1.045 /
 1.053 ms), and the max blend itself would have cost only 4 % less: what cost was that every map fragment wrote its depth
 (gl_FragDepth, frag_depth), which turns the early depth test and the depth compression off for the whole pass. The
-height runs across a card, a column or a volume as the screen does, so the vertices write the same depth (f068966c); a
+height runs across a card, a column or a volume as the screen does, so the vertices write the same depth (e4ec0413); a
 lamp's map, drawn with w = (E - z) / E, gets a depth affine in 1 / w, which the rasterizer interpolates exactly
-(3497ca6d). gpuPassBench, the same images: sunMap WebGL 1.035 -> 0.673 ms, WebGPU 1.025 -> 0.531; sunColumns 1.849 ->
+(70e6bd5f). gpuPassBench, the same images: sunMap WebGL 1.035 -> 0.673 ms, WebGPU 1.025 -> 0.531; sunColumns 1.849 ->
 0.713, 1.766 -> 0.532; lampMap 4.30 -> 4.11, 4.37 -> 4.17. sunShadowMapStressScene: 3 000 casters at the display's rate
 both sides; 15 000 with columns drawn 16.8 -> 17.3 fps (+3.0 %, 4/4 pairs, neutral): the columns' vertices held that
 frame (E-376).
@@ -4930,7 +4930,7 @@ frame (E-376).
 
 **Premise (2026-11-15, gpuPassBench with real waits, N-193):** light3d (32 lights, resolution 0.5, GTX 1650) takes
 1.26 ms on WebGL against 1.13 on WebGPU, while the plain light pass is the same (0.68/0.69) and the ES 3.0 reads
-(8f387ea0) did not move it. The difference is in the 3D terms as ANGLE's HLSL compiles them.
+(dcacf67b) did not move it. The difference is in the 3D terms as ANGLE's HLSL compiles them.
 **Plan:** compare ANGLE's HLSL with Tint's (the light data read per light as texelFetch, the lamp's reach once a
 light instead of a pixel, the loop's exits); time terms one by one in the bench. Owner: the GPU.
 ### E-372 The frames' gather in WASM
@@ -4965,7 +4965,7 @@ angle from the lamp to the caster by `Math.atan2`, only to pick one of a sheet's
 **Plan:** the direction from dot products against the table's bucket borders (as DirectionalSprite.resolve keeps a
 direction), or a fast atan2 (a step is 11.25° at 32 directions: an error of 0.005 rad changes nothing). Owner:
 pre-render. Kernel, then Predator crowd 2.5.
-**Kept 2026-11-15 (R-1121, a2798d07):** with the sun frames' change (E-368), a table by absolute direction (frameAt) and fastAtan2 (within 2e-5
+**Kept 2026-11-15 (R-1121, a28ab7d8):** with the sun frames' change (E-368), a table by absolute direction (frameAt) and fastAtan2 (within 2e-5
 rad); lampFramesMicrobench 805 -> 1 323 ops/s, the same checksum. Predator crowd 2.5 pre-render -9.6 % with E-368.
 ### E-368 The sun frames walk every entity slot each frame
 
@@ -4976,8 +4976,8 @@ though it changes only when the caster's direction, its animation frame or the s
 **Plan:** walk the directional casters' dense lists, and keep each one's last (direction, frame, turn) so an
 unchanged caster costs a compare; at night (sun intensity 0) nothing. Owner: pre-render. Kernel first
 (`computeSunFramesInto` on Predator-like rows), then Predator crowd 2.5 against main.
-**Kept 2026-11-15 (R-1121), three steps:** typed slot tables (8363751c), the passes working out their own rows'
-frames (b2d82cd3), a uniform sheet resolved once a turn step (74aa2616). sunFramesMicrobench: every slot 864 -> 1 778
+**Kept 2026-11-15 (R-1121), three steps:** typed slot tables (f15e3616), the passes working out their own rows'
+frames (122e3598), a uniform sheet resolved once a turn step (8003b0b1). sunFramesMicrobench: every slot 864 -> 1 778
 ops/s, the keyed rows' pass 862 -> 1 441, the same checksums. Predator crowd 2.5 (with E-369): pre-render 8.245 -> 7.497 ms
 (-9.6 %, 4/4, -7.9 % against the others).
 ### E-367 The G-buffer pass costs 66 % more on WebGL than on WebGPU
@@ -5008,9 +5008,9 @@ or the pixel's neighbourhood is flat, a half-resolution pass, and only the caste
 the entity id (DX-SELFSHADOW). Owner: the GPU (presented frames). Measure: `selfShadowStressScene` and `gpuPassBench`.
 **Kept 2026-11-15 (R-1125), two steps.** With the bench's real waits (N-193) the pass took 3.33 ms on WebGL and 3.54 on
 WebGPU, and 96 % of it was the steps towards the 32 lamps (the sun's +0.07 ms, the lamps' +2.0): they ran for every pixel
-facing a lamp, however far. (1) ES 3.0 reads (8f387ea0): texture2D inside a branch of a loop that leaves per pixel made
+facing a lamp, however far. (1) ES 3.0 reads (dcacf67b): texture2D inside a branch of a loop that leaves per pixel made
 ANGLE's D3D11 flatten the branch, so no early out saved anything on WebGL; textureLod at level 0 reads the same image:
-WebGL 3.33 -> 2.91 ms. (2) The steps towards a lamp only inside its radius (23b83f0d), where its map ends too: WebGL
+WebGL 3.33 -> 2.91 ms. (2) The steps towards a lamp only inside its radius (e68036fb), where its map ends too: WebGL
 1.61 ms, WebGPU 1.60. selfShadowStressScene with 32 lamps: drawn frames 41.8 -> 60.0 fps (+43.5 %, 4/4 pairs, at the
 display's rate). Captures: at most 6 / 255 on the light bench, 34 / 255 on 91 px of the stress scene by day.
 ### E-364 DirectionalSprite resolves every entity every frame, also those that tick every N frames
@@ -5023,7 +5023,7 @@ direction only when a person shot.
 buckets `_tickIntervalBucket` walks that frame), after the ticks as now; the setters still resolve at once. Expected:
 about -0.5 ms per logic worker in Predator crowd 2.5. Owner: logic. Measure: `directionalSpriteStressScene` with a
 tickInterval knob, then Predator crowd 2.5 against main.
-**Kept 2026-11-15 (R-1119, eac75740):** directionalSpriteStressScene n=120000 tickInterval=4 (the knob, 8738e59c), owner
+**Kept 2026-11-15 (R-1119, 97035ea5):** directionalSpriteStressScene n=120000 tickInterval=4 (the knob, 4326e581), owner
 logic, 2 pairs with an early stop: logic 7.019 -> 4.745 ms (-32.4 %, 2/2), pre-render +0.2 %, presented 60. Predator is
 gated with the batch.
 ### E-363 DirectionalSprite's setters resolve even when the value does not change
@@ -5042,8 +5042,8 @@ Predator (631 tries, 0 hits). Ceiling (scratch b7f8cfa9): preRender -17.1 % at c
 **Plan:** Pixi still draws split frames (first frame, a gap, the keyed pause, refused keyed passes) that read every row's
 statics: make E-177's flags cumulative since the frame Pixi last drew keyed and request a full resend before any split,
 then skip unchanged rows' statics. Owner: pre-render.
-**Kept 2026-11-14 (R-1047), merged 3a314adb:** step 1 (3b119d47) marks a key for a change after the queue frame Pixi last
-drew keyed (the header's DRAWN), so a gap or a split frame needs no resend; step 2 (9d18efd4) leaves an unmarked keyed row's
+**Kept 2026-11-14 (R-1047), merged 177ad2b7:** step 1 (2dc01bfc) marks a key for a change after the queue frame Pixi last
+drew keyed (the header's DRAWN), so a gap or a split frame needs no resend; step 2 (b3ed2551) leaves an unmarked keyed row's
 six statics unwritten while nothing reads them, each buffer saying whether it holds them all (COMPLETE) and Pixi asking for
 them (FULL) before it draws split. Predator crowd=2.5, 4 pairs against main: pre-render 6.427 -> 5.841 ms (-9.1 %, 4/4),
 -7.2 % against the other workers past the A/A limit (5.3 %), no worker worse; kernel +7.1 % (step 1 alone a tie). Left:
@@ -5053,7 +5053,7 @@ the persist path still never hits in Predator (R-1045), and persist_remember run
 **Premise (the day's heap pass, Predator crowd 1.5):** updateLighting 54.5 KB/s of Pixi's 302.7, about one heap number per
 visible light a frame; its only explicit allocation is cold. Owner: Pixi.
 **Kept 2026-11-14 (R-1043), hygiene:** the per-light pack (_packLightData) and the sun uniforms (_writeSunUniforms) in methods
-of their own (4a5e962d): Pixi 302.7 -> 251.1 KB/s; Predator crowd=1.5 neutral, no worker worse.
+of their own (d312eadf): Pixi 302.7 -> 251.1 KB/s; Predator crowd=1.5 neutral, no worker worse.
 ### E-310 Spatial workers at scale
 
 **Premise (R-1034):** at 57 600 entities one spatial worker spends ~12 ms a frame; the total over 2 workers is 14.6 ms and
@@ -5061,7 +5061,7 @@ over 3 15.2 ms (each rebuilds the grid for all entities), so in parallel ~7.3 an
 worker. Step 1: a crowd knob for Predator's spatial workers and a scene pair at crowd=2.5 (spatial and the workers that
 share its cores). Step 2, if it holds: an engine choice by entity count (numberOfSpatialWorkers 'auto'), and E-267's
 counting pass for the rebuild every worker repeats. Owner: spatial.
-**Step 1 mixed 2026-11-14 (R-1035):** Predator crowd=2.5, two workers (?spatialWorkers=2, 55e0cdaa): spatial 10.767 -> 7.336 ms
+**Step 1 mixed 2026-11-14 (R-1035):** Predator crowd=2.5, two workers (?spatialWorkers=2, ec547b30): spatial 10.767 -> 7.336 ms
 (-32.3 %, 4/4), logic +8.3 % (4/4 worse), physics +2.6 %. Unprofiled, physics (14-16 ms) limits the frame there, so no engine
 default; step 2 waits until spatial is the longest step.
 ### Wave 14, the night of 2026-11-13/14: new readings, kept rows, what is left (R-0994 to R-1003)
@@ -5192,7 +5192,7 @@ material scalars, aabb} first, then the union, padded to 320 bytes; b2Body: the 
 40 bytes, padded to 128; the awake-island bit set by island id (islandCount is in g_counters[4]). Node harness A/B;
 B2_SNAP_VERSION; about 15 % more memory for these structs. Owner: physics.
 **Result (R-2104, kept):** no b2Island read for a body that keeps its island awake, b2Shape's finalize fields first
-(Box2D 9472ddd, WeedJS 1b407e4d): Predator crowd 2.5 fresh battles physics 9.59 -> 8.75 ms (-7.2 %, 0/4 worse); the
+(Box2D 9472ddd, WeedJS bdde0f61): Predator crowd 2.5 fresh battles physics 9.59 -> 8.75 ms (-7.2 %, 0/4 worse); the
 finalize -20.8 % in the crowd harness; bit-identical.
 ### E-324 Box2D's refit owns the moved flags, in parallel
 

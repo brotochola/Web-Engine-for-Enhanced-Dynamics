@@ -28,7 +28,7 @@ One case can still differ: a light that was skipped on early frames and appeared
 
 ## Measured
 
-`runPredatorAbab`, `visPolyStressScene`, headed, four pairs, renderer owner, against `3995c846`:
+`runPredatorAbab`, `visPolyStressScene`, headed, four pairs, renderer owner, against `be2f8060`:
 
 | | A | B | paired |
 | --- | --- | --- | --- |

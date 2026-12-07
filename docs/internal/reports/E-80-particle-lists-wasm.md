@@ -29,9 +29,9 @@ that worker at least 3 % cheaper and publishes the same lists.
   as JS does. The particle worker chooses the path each frame in `buildActiveAndVisibleParticleLists`,
   behind `wasm.particleLists` (default on). With both particle switches off the scene keeps plain SABs.
 - **Two fixes the work needed.** The memory report counted a buffer once per key that held it, so the
-  spatial memory counted three times; it now counts once (`957c34c5`). The stress scene's particle
+  spatial memory counted three times; it now counts once (`ecbaf371`). The stress scene's particle
   worker sat under the 3 ms floor after W12, so the scene takes `?spin=1`, which turns and tints every
-  particle (`60d867d2`).
+  particle (`661fa2b0`).
 
 ## Kernel sitting
 

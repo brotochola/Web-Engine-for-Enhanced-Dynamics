@@ -1,6 +1,6 @@
 # E-17 — the stamp-grid scatter pass: a kernel win that became a loss, and why
 
-**Date:** 2026-10-18. **Anchor:** `d4933190`. **Verdict: REGRESSION. Change REVERTED.**
+**Date:** 2026-10-18. **Anchor:** `05556a73`. **Verdict: REGRESSION. Change REVERTED.**
 **Plan:** [`../EXECUTION_PLAN.md`](../EXECUTION_PLAN.md) § E-17.
 *(Originally recorded as `FAIL (load)`; re-adjudicated under E-32 on 2026-10-18. See
 § Re-adjudication.)*

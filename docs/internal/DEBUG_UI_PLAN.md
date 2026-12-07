@@ -74,7 +74,7 @@ So the plan has three parts:
 
 ## 2. How the debug UI works today
 
-Read on main at 702e6842.
+Read on main at 08336fc9.
 
 - **Ten panels** (`debugUi.js`): Scene, Performance, Audio, Memory, Saves, Visual, Entities, Pools,
   Layers, Nav. Only the open one updates, every `updateInterval` ms, on the main thread.
@@ -110,7 +110,7 @@ Read on main at 702e6842.
 
 ## 3. The three bugs: what reading the code suggests
 
-From a read-only trace of main at 702e6842 (the Pixi worker, the render passes and the vendored
+From a read-only trace of main at 08336fc9 (the Pixi worker, the render passes and the vendored
 Pixi, `src/vendor/pixi.min.js`). **Read** means the path was followed line by line; **suspected**
 means inferred. Nothing was run. Line numbers are where things were on that day: find them by the
 names.

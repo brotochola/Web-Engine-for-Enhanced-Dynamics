@@ -10,7 +10,7 @@ work in. Register row N-256; items PW-1 to PW-12 below.
 
 ## Why
 
-`src/workers/pixiWorker.js` at main 85c52b16 (2026-11-16):
+`src/workers/pixiWorker.js` at main f23cbae0 (2026-11-16):
 
 - **Size.** 11 140 lines and 269 methods. The constructor alone is 779 lines, because the shape rule (every field
   declared in the constructor) puts the state of about ten subsystems in one object. Then come `initialize` (671),
@@ -82,7 +82,7 @@ that owns its state and its methods. The worker creates it in `initialize` and c
 
 ## Items, in order
 
-Line counts are at 85c52b16. "Moves" names the main methods; their small helpers go with them.
+Line counts are at f23cbae0. "Moves" names the main methods; their small helpers go with them.
 
 | item | what | moves | to | lines | risk |
 | --- | --- | --- | --- | --- | --- |

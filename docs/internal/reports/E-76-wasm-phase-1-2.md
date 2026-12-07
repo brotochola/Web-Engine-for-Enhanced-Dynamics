@@ -23,16 +23,16 @@ T4 harness now records the power source in every report and warns on battery.
 
 | Tool | What it is | Commit |
 | --- | --- | --- |
-| T1 | C sources in `wasm/` | `f58b4683` |
-| T2, T6 | `scripts/buildWasm.mjs` (pinned flags, `--check`) and `scripts/wasmKernelRules.mjs` (one import, the shared memory; no start, globals, data, tables, own memory) | `beebfcf7` |
-| T3 | the spatial module rebuilt freestanding (876 bytes against emcc's 1 354) | `96101cb2` |
-| T4 | `tests/bench/wasmKernelHelpers.mjs`: link to the memory only, warm to TurboFan (checked under `--allow-natives-syntax`), alternate the sides in one process, record the machine; `kernelTierAudit.mjs` reads WASM tiers | `ef80e1e6` |
-| T9 | `src/util/wasmMemoryMap.js`: every region declared once, each on its own 64-byte line; the 128 KB emcc header became a 64-byte guard | `b1485853` |
-| T5 | `src/util/wasmKernel.js`: compile once per worker, refuse any import but `env.memory`, data URLs and Node `file:` URLs; every manifest module checked in all 8 bundles | `6e44bdbd` |
-| T7 | `wasm: { spatialPublish }` in the scene config, `?wasmOff=` on the bench page, `metadata.wasmRan` in every result | `95cf489d` |
-| T8 | three modules in four `worker_threads` at once on one memory, byte for byte as a solo run | `05bbdf4d` |
-| T10 | name sections read; `mapWasmFunctions.mjs --module` | `6b44d3fc` |
-| — | `tests/bench/chromeKernel.mjs`: a browser-safe kernel module run in headless Chrome | `7858ac87` |
+| T1 | C sources in `wasm/` | `f2f7e4ab` |
+| T2, T6 | `scripts/buildWasm.mjs` (pinned flags, `--check`) and `scripts/wasmKernelRules.mjs` (one import, the shared memory; no start, globals, data, tables, own memory) | `01c45a0b` |
+| T3 | the spatial module rebuilt freestanding (876 bytes against emcc's 1 354) | `2d547160` |
+| T4 | `tests/bench/wasmKernelHelpers.mjs`: link to the memory only, warm to TurboFan (checked under `--allow-natives-syntax`), alternate the sides in one process, record the machine; `kernelTierAudit.mjs` reads WASM tiers | `0cc6a3ca` |
+| T9 | `src/util/wasmMemoryMap.js`: every region declared once, each on its own 64-byte line; the 128 KB emcc header became a 64-byte guard | `b93fb0c6` |
+| T5 | `src/util/wasmKernel.js`: compile once per worker, refuse any import but `env.memory`, data URLs and Node `file:` URLs; every manifest module checked in all 8 bundles | `f0d84d84` |
+| T7 | `wasm: { spatialPublish }` in the scene config, `?wasmOff=` on the bench page, `metadata.wasmRan` in every result | `71202b39` |
+| T8 | three modules in four `worker_threads` at once on one memory, byte for byte as a solo run | `cde88aa9` |
+| T10 | name sections read; `mapWasmFunctions.mjs --module` | `ef54ee7e` |
+| — | `tests/bench/chromeKernel.mjs`: a browser-safe kernel module run in headless Chrome | `9c6104a9` |
 
 T8 and T9 together are the fix for the first half of N-62. With the header shrunk to a 64-byte guard,
 the old emcc binary's start function writes into the pose region on every instantiate, which is
@@ -58,7 +58,7 @@ never disagreed. Placed one float32 step from the edge, 0.9 % of 3 000 000 pairs
 
 A scalar double kernel, the JS arithmetic in C, publishes exactly the JS rows on every frame tried.
 On the Predator rows it tied with the float32 module in Node (−1.9, +0.5, +0.8 %) and was 2.0–3.2 %
-faster in Chrome; on an arithmetic-bound edge frame it was 22 % slower. It shipped as W8a (`3378e308`,
+faster in Chrome; on an arithmetic-bound edge frame it was 22 % slower. It shipped as W8a (`4fd9c53f`,
 571 bytes). The Predator gate (6 pairs, owner spatial) was NEUTRAL. Spatial read +5.0 % paired, but
 worse in only 4 of 6 pairs, under the gate's 75 % bar, and the load keys matched within 0.0 %. The
 kernel is no slower in Chrome on the scene's own rows, and the rows it publishes are identical, so
@@ -139,7 +139,7 @@ of Predator Pixi, and no painter stress scene is on record.
    tests would move to a bin-tolerance gate); the WASM result as the reference, which is the same on
    every platform while Chrome's `Math.*` may not be; or angles kept in JS, which removes most of W1's
    reason to exist. This is needed before W1/W2a's sittings, not before W5, W12 or W22.
-2. **The `wasm_hyp` branch.** The folder was switched to `wasm_hyp` at 23:01, after T4 (`ef80e1e6`,
+2. **The `wasm_hyp` branch.** The folder was switched to `wasm_hyp` at 23:01, after T4 (`0cc6a3ca`,
    still the tip of `main`). Everything since T9 is on `wasm_hyp`. Merging is the owner's call.
 3. **`dist/` is stale** (0.11.18, emcc module inside). `npm run test:bundle` now fails on it on
    purpose; `test:bundle:build` rebuilds first.

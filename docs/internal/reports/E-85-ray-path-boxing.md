@@ -55,8 +55,8 @@ Node kernel run, collected objects included), showed the same three sites in Nod
 - **Tests on behaviour:** `rayFixtureIndex.test.js` now casts through `castWithInfo` on a one-cell grid
   instead of calling `_shapeRayDistance` with positional arguments.
 - **Before it, in their own commits:** the heap sampler skips workers that end mid-sample
-  (`43fa7be9`), the Node heap sampler (`2568efd2`), and the unused `_collectCellHits` removed
-  (`73a30aa5`).
+  (`bd120243`), the Node heap sampler (`eb17242b`), and the unused `_collectCellHits` removed
+  (`3a2b56b4`).
 
 ## Allocation
 

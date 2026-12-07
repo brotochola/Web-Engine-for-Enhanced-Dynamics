@@ -8,9 +8,9 @@ workers are born with the final way to message.
 
 ## State (2026-12-07)
 
-Built on branch `dx/messages`, not merged: MSG-1 (b83ee3c0, the bench tools), MSG-2 (e2a0e724, the ring of records
-of any length) and MSG-3 to MSG-6 (8a65982c, send, sendFast, SceneCore and Scene.send, the hooks, the removals, every
-caller, the guide, the types, the tests); 8c81d022 keeps the storm scene's own garbage out of its heap sample. MSG-7
+Built on branch `dx/messages`, not merged: MSG-1 (8c958a1f, the bench tools), MSG-2 (9337a966, the ring of records
+of any length) and MSG-3 to MSG-6 (5f36e6bc, send, sendFast, SceneCore and Scene.send, the hooks, the removals, every
+caller, the guide, the types, the tests); 72e1c795 keeps the storm scene's own garbage out of its heap sample. MSG-7
 (measured 2026-12-07): in `messageStormScene` (128 000 messages of four numbers a frame, two logic workers) each logic
 worker's step fell from 16.2 to 14.8 ms (−9.3 %, every pair), and `sendFast` made nothing on the message path; the
 kernel is faster at one, sixteen and mixed lengths (+21 to +129 %) and a tie at four; Predator neutral. The full
@@ -291,7 +291,7 @@ From a worker it goes through the `postMessage` `SceneBridge` uses today; on the
 It calls `onMessage(data)` on the scene instance.
 
 **The bundle's workers do not have the real `Scene`** (from the review). `src/workers/workerWeed.js` gives them an
-empty `class Scene {}` stand-in (commit c670831c, 2026-10-21: workers only read a scene class's statics, and the real
+empty `class Scene {}` stand-in (commit 20e3a4a3, 2026-10-21: workers only read a scene class's statics, and the real
 `scene.js`, 3 400 lines with 109 imports, many of them page-only, would ride in every worker blob). So a
 `static send` written only on the real class is undefined there. Source workers, on the other hand, get the real
 `Scene` through `/src/index.js`: today a scene's base class differs between source and bundle.

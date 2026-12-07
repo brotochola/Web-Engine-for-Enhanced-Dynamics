@@ -16,7 +16,7 @@ three-layer protocol below (Wave B of [`FEATURE_HYP_PROGRAM.md`](./FEATURE_HYP_P
 | **L2** | `pnpm bench:feature:particle-emit` (`ParticleEmitStressScene`) / `pnpm bench:feature:particle-integrate` (`ParticleIntegrateStressScene`) | `particle.PARTICLE_PHYSICS_MS` / `particle.BUILD_ACTIVE_VISIBLE_MS` / `particle.STEP_MS` (workload guard: `ACTIVE_PARTICLES`) |
 | **L3** | `zenithalParticleTestScene` (opt-in, `--include-l3`) | `particle.STEP_MS` |
 
-Tournament (singles → pairs → stacks). Its runner, patch set and L1 merger were removed in `c40821ec` (2026-09-30); the results below are the record.
+Tournament (singles → pairs → stacks). Its runner, patch set and L1 merger were removed in `ae96eb0a` (2026-09-30); the results below are the record.
 
 **Accept (single)** if L1 correctness OK, target metric improves ≥3% median, non-target L1 not
 worse than −5%, `ACTIVE_PARTICLES` workload drift ≤5%.
@@ -63,7 +63,7 @@ than hand-picking winners.
 
 ## Patch layout
 
-Removed in `c40821ec`: the pre-opt baselines (`particle-hyps/baselineParticleEmitter.js`,
+Removed in `ae96eb0a`: the pre-opt baselines (`particle-hyps/baselineParticleEmitter.js`,
 `baselineParticleIntegrate.js`, `baselineSharedAtomicPool.js`, `baselineAtomicFreeList.js`), the
 composable transforms (`particle-hyps/hypPatches.mjs`, `CANONICAL_ORDER = P1→P2→P3→P4→P5→P6`), the
 tournament runner (`runParticleHypTournament.mjs`) and the L1 merger (`particleL1Microbench.mjs`).

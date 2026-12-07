@@ -2,7 +2,7 @@
 
 Status: §2 done on branch `dx/pixi823` (2026-11-28): Pixi 8.23.0 vendored, see "Done" at the end of §2; the Pixi
 worker's STEP_MS on both backends is measured after the merge. Written from a review of PixiJS 3D's open beta and of
-Pixi 8.20.1 → 8.23.0 against `main` at `ef81812d` (0.14.0). Register rows: DX-PIXI823 (`REVIEW_PLAN.md#DX-PIXI823`),
+Pixi 8.20.1 → 8.23.0 against `main` at `b148a1d4` (0.14.0). Register rows: DX-PIXI823 (`REVIEW_PLAN.md#DX-PIXI823`),
 N-270, E-516, E-517; it adds to E-464, N-185, E-148, E-152, N-95 and E-460. Record: R-1315. Test items from the
 commits' lessons (§4): `REVIEW_PLAN.md` M14 to M16.
 

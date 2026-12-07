@@ -1,6 +1,6 @@
 # E-07 — 20 000 strings a frame: real allocation, no measurable cost
 
-**Date:** 2026-10-18. **Anchor:** `d4933190`. **Verdict: NEUTRAL. Kept as hygiene, not a speed keep.**
+**Date:** 2026-10-18. **Anchor:** `05556a73`. **Verdict: NEUTRAL. Kept as hygiene, not a speed keep.**
 **Plan:** [`../EXECUTION_PLAN.md`](../EXECUTION_PLAN.md) § E-07.
 
 ## Hypothesis, in one sentence

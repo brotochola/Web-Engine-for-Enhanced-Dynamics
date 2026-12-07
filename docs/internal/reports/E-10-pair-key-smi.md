@@ -1,6 +1,6 @@
 # E-10 — the contact pair key: the premise is false, and the kernel found it
 
-**Date:** 2026-10-18. **Anchor:** `d4933190`. **Verdict: rejected-in-kernel. No `src/` change.**
+**Date:** 2026-10-18. **Anchor:** `05556a73`. **Verdict: rejected-in-kernel. No `src/` change.**
 **Plan:** [`../EXECUTION_PLAN.md`](../EXECUTION_PLAN.md) § E-10.
 
 ## Hypothesis, in one sentence

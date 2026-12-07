@@ -1,6 +1,6 @@
 # DX-LIGHT3D: sprites con direcciones, mapas de altura y normales, y sombras por pixel
 
-Plan escrito el 2026-11-14 contra `main` en `d1158cc` (versión 0.14.0), después de probar todo esto en el
+Plan escrito el 2026-11-14 contra `main` en `9df0a55` (versión 0.14.0), después de probar todo esto en el
 "Banco de luz y sombras" (la webapp chica donde iteramos la API). Es un plan para que el dueño decida y para que
 las sesiones de código lo ejecuten fase por fase. **Estado (2026-11-28):** construido en la
 rama `dx/light3d`, mergeado a main, y cerrado en el registro el 2026-11-21 (R-1681); lo hecho está en §16 y en el
@@ -412,7 +412,7 @@ No cambia la API (ya es la de DX-LIGHTAPI). Cambia el significado de un campo: e
 **`elevation` es la altura real del foco** y entra en la geometría de la sombra (un auto bajo un farol a 150 px tira
 una sombra corta; bajo uno a 40 px, una larga). `castShadows` y `shadowRange` siguen igual.
 
-> Nota: en la charla se habló de `castsShadows`; el motor ya tiene `castShadows` (DX-LIGHTAPI A3, 741b616c). Se
+> Nota: en la charla se habló de `castsShadows`; el motor ya tiene `castShadows` (DX-LIGHTAPI A3, b29f0859). Se
 > queda ese nombre.
 
 ### 5.7 Un ejemplo completo
@@ -725,7 +725,7 @@ está, pero en esta VM el backend WebGPU falla en cualquier escena (`createBuffe
 
 **Después (2026-11-14):** en una GPU real, toda escena con mapas fallaba en WebGPU: la pasada de caras lee la página
 gemela en el binding 5 del grupo 2, que los layouts explícitos de los programas de sprites no tenían ("Binding doesn't
-exist"). Arreglado (6601e884): el banco anda en WebGPU.
+exist"). Arreglado (52555b32): el banco anda en WebGPU.
 
 ### F5. Profundidad que corrige al pintor (DX-DEPTH)
 
@@ -734,7 +734,7 @@ girada y del granero, los bordes semitransparentes capturan igual que con el pin
 `painterMoveStressScene` y `painterSortStressScene` no empeoran, y la mezcla con partículas GPU (`gpuYSortProbeScene`)
 no cambia.
 
-**Cómo quedó (rama), primera versión (2026-11-15, 72d38271, R-1061):** el pintor sigue igual (orden por el pie, una sola
+**Cómo quedó (rama), primera versión (2026-11-15, dea9345f, R-1061):** el pintor sigue igual (orden por el pie, una sola
 pasada con mezcla). Con cámara oblicua y una página de mapas, los programas de color del lote de entidades (el común, el
 indexado y el que lee por fila) escriben como profundidad el lugar de cada pixel en el piso y la prueban (`less`): un pixel
 con heightmap, a su altura, `(y_pantalla + heightScaleY·z) / floorScaleY`; cualquier otro, el pie de su sprite; el orden
@@ -773,23 +773,23 @@ aprobación del dueño con la captura del árbol sobre el auto.
 
 - §17.1: el cartón parado en su base medida y proyectado a lo largo del sol, en los dos modos; los renders con heightmap
   tiran su sólido (R-1053).
-- §17.2: las filas con clave llevan el cuadro que ve el sol (d5dc4ef6): E-211 vuelve con casters direccionales.
-- WebGPU: el mapa del sol, los sólidos y la autosombra (496587e7). En el banco, modo mapa, WebGPU contra WebGL: 6 149 px
+- §17.2: las filas con clave llevan el cuadro que ve el sol (ec816625): E-211 vuelve con casters direccionales.
+- WebGPU: el mapa del sol, los sólidos y la autosombra (0545e5b8). En el banco, modo mapa, WebGPU contra WebGL: 6 149 px
   distintos, delta máximo 2.
-- Un render que tira su sólido conserva el cuadro de la cámara, no el que ve el sol (265207b5): la sombra de la cerca era
+- Un render que tira su sólido conserva el cuadro de la cámara, no el que ve el sol (c176f8f2): la sombra de la cerca era
   la de una cerca girada un cuarto; ahora es una banda a lo largo de ella (27 947 px cambian en el banco).
-- Cada sheet dice cómo tira la sombra del sol (d352144b): `meta.shadowCast.sun` (o `meta.light3d.cast.sun`, como lo
+- Cada sheet dice cómo tira la sombra del sol (68356d7b): `meta.shadowCast.sun` (o `meta.light3d.cast.sun`, como lo
   escribe el conversor del banco) en `'sprite'` le da a sus renders el cartón en vez del sólido (la vaca, los autos). Con
   huellas en el json (`meta.footprints`), `lighting.footprintSolids` barre cada celda hacia el norte a su altura hasta el
   borde de la huella, como el banco; queda apagado porque al granero le faltan las paredes en la sombra.
-- Sombras más oscuras: el mapa saca `Sun.shadowAlpha` del sol (ac57e08d), no `Sun.shadowOpacity`, que lo volvía a escalar
+- Sombras más oscuras: el mapa saca `Sun.shadowAlpha` del sol (66f49bb2), no `Sun.shadowOpacity`, que lo volvía a escalar
   por la intensidad y aclaraba las sombras largas (a las 16 h el banco sacaba 13 % de la luz del piso). El banco usa
-  `shadowAlpha` 0.7 y `shadowStretchAlphaFactor` 0 en los dos modos (6f074f2f), como el prototipo. El dueño las aprobó.
-- Volúmenes en el mapa (600a434a, WebGL): las cajas, niveles y cascos de `VolumeShadowCaster` se dibujan otra vez en el
+  `shadowAlpha` 0.7 y `shadowStretchAlphaFactor` 0 en los dos modos (d3eb38f1), como el prototipo. El dueño las aprobó.
+- Volúmenes en el mapa (843f6687, WebGL): las cajas, niveles y cascos de `VolumeShadowCaster` se dibujan otra vez en el
   mapa del sol, con su altura y mezcla max; en modo mapa su capa no se dibuja. **En WebGPU, en modo mapa, los volúmenes no
   tiran nada todavía** (la capa se esconde y esa pasada es solo GLSL).
-- Rendimiento en Predator: el cuadro del sol de una tabla uniforme (d869b31a; pre-render −22.5 %, R-1055); los cuadros
-  del sol en orden de entidades, por una función de módulo (8018aa0a; neutro, R-1060).
+- Rendimiento en Predator: el cuadro del sol de una tabla uniforme (eb11d959; pre-render −22.5 %, R-1055); los cuadros
+  del sol en orden de entidades, por una función de módulo (a9822d7e; neutro, R-1060).
 
 **Falta todavía:** la cache de lo quieto, el WGSL de los volúmenes en el mapa, la opacidad del caster en el mapa,
 `footprintSolids` (el bug), las filas con clave en modo mapa (usa las completas), el costo de las columnas en escenas
@@ -803,7 +803,7 @@ grandes, `shadowOutlineCheck`, `sunShadowMapStressScene` y la captura del árbol
 **Hecho cuando** un auto bajo un farol de 150 px tira una sombra corta y bajo uno de 40 px una larga (contra la fórmula
 de DX-VOLLIGHTS), dos faroles se iluminan uno la sombra del otro, y Predator de noche queda dentro de lo fijado.
 
-**Cómo quedó (rama), primera versión (2026-11-15, df3555b0, R-1065):** ni A ni B: una **opción C**, la idea del mapa del
+**Cómo quedó (rama), primera versión (2026-11-15, c9275774, R-1065):** ni A ni B: una **opción C**, la idea del mapa del
 sol llevada a una luz puntual. `lighting.lampShadows: 'map'` (por defecto `'sprite'`, las estampas de siempre). Un punto
 (x, y, z) bajo un farol que está en el punto L del piso y a la altura E cae en el piso en L + ((x, y) − L) · E / (E − z),
 con el estiramiento topeado en 8. Cada farol tiene un mosaico cuadrado (su radio alrededor, en el piso) en un atlas
@@ -815,11 +815,11 @@ En la pasada de luz, el aporte de cada farol con mosaico (piso y caras, conos y 
 (cinco muestras en su mosaico): cada farol se saca por separado y dos faroles se iluminan uno la sombra del otro. Lo que
 está a la altura del farol o más arriba no le tira sombra, y un farol con `elevation` 0 no tira ninguna. GLSL y WGSL.
 
-- Las siluetas de un farol usan el cuadro que ve ese farol (5074f12a; un cartón fijo conserva su cuadro de frente), y un
-  farol no se tapa con su propia entidad (918da75b: sus filas de estampa pierden la altura), en los dos modos. Las dos
-  cosas también en las filas con clave (f764d0ac).
-- La autosombra hacia cada farol con mosaico (F8, 7ac0817b).
-- Escena dueña: `lampShadowStressScene` (72cee65d: `?lampShadows=map|sprite`, `?lamps=` 48, `?walkers=` 2000), sin medir.
+- Las siluetas de un farol usan el cuadro que ve ese farol (40d5c081; un cartón fijo conserva su cuadro de frente), y un
+  farol no se tapa con su propia entidad (df7c7a77: sus filas de estampa pierden la altura), en los dos modos. Las dos
+  cosas también en las filas con clave (85f4f4d5).
+- La autosombra hacia cada farol con mosaico (F8, 876a76bc).
+- Escena dueña: `lampShadowStressScene` (f7e36f03: `?lampShadows=map|sprite`, `?lamps=` 48, `?walkers=` 2000), sin medir.
 
 **Falta:** medir en esa escena el mapa contra las estampas, la prueba contra la fórmula (faroles de 150 y 40 px; dos
 faroles), Predator de noche, los volúmenes para los faroles (`setBox` / `addLevel` / `setHull` de F9, cierra
@@ -837,7 +837,7 @@ vecinos del pixel, el sesgo crece con la distancia y la prueba se apaga cerca de
 quedan unos pocos puntos en el terminador de la esfera (455 px en la captura). Faltan los faroles, WebGPU y el id de
 entidad.
 
-**Después (2026-11-15, R-1062):** WebGPU (496587e7) y los faroles (7ac0817b): con `lampShadows: 'map'` y `selfShadow`,
+**Después (2026-11-15, R-1062):** WebGPU (0545e5b8) y los faroles (876a76bc): con `lampShadows: 'map'` y `selfShadow`,
 una cara o un sprite con mapas da pasos hacia cada farol que tiene mosaico, como hacia el sol (`selfShadowToward`, sin
 pasarse del alcance), donde la luz de ese farol todavía cuenta (coseno mayor que 0.05). GLSL y WGSL. **Falta:** el id de
 entidad (hoy cuenta las alturas de todo lo que está alrededor), medir 1, 2 y 4 rayos en `selfShadowStressScene`, y la
@@ -852,7 +852,7 @@ aprobación del auto y la cama sin damero.
 **Hecho cuando** cada demo migrada captura igual (o mejor, con film y aprobación) y la tabla "what you want, what you
 write" de la guía está reescrita.
 
-**Cómo quedó (rama), primera parte (2026-11-15, fd5b866a, c07b5800, R-1064):** `shadowCaster.setSprite({ orient })`,
+**Cómo quedó (rama), primera parte (2026-11-15, 2b606f20, 01d244b1, R-1064):** `shadowCaster.setSprite({ orient })`,
 `setHeightMap()` y `clear()` valen para todas las luces; `shadowCaster.sun.*` y `shadowCaster.lamps.*`, para un tipo de luz
 solo; gana el último. `opacity` (0 a 1, 1 al nacer) y `type` (se lee). Columnas nuevas `sunKind`, `lampKind` (`CAST_KIND`:
 0 lo del sheet, 1 su cartón, 2 su sólido, 6 nada), `orient` y `opacity`; `CAST_KIND` se exporta (`src/index.js`, los
@@ -864,7 +864,7 @@ tipos).
 - La cabecera de los shaders de sombra lo decodifica, así que todo programa hecho con ellos lo tiene: las sombras de
   sprites saltean un NONE y escalan por la opacidad; los cartones y columnas del sol y de los faroles (GLSL y WGSL) tiran lo
   que pide el caster, y lo del sheet si no pide nada.
-- `orient: 'fixed'` (c07b5800): el cartón queda a lo largo del objeto, por su ancla, muestra el objeto de frente (el cuadro
+- `orient: 'fixed'` (01d244b1): el cartón queda a lo largo del objeto, por su ancla, muestra el objeto de frente (el cuadro
   de la tabla que mira a la cámara) y cada punto cae a lo largo de la luz, como la cerca del banco. El eje (el facing girado
   un cuarto) va en el código del caster en 64 pasos. Las cercas del banco lo usan.
 
@@ -880,7 +880,7 @@ está terminando):** `setBox` / `addLevel` / `setHull` / `setWall`, `selfShadow`
 - Los dos colores por pixel, `spriteRenderer.emissive`.
 - Opcional: siluetas que sacan luz según su alpha (humo, borde de copas).
 
-**Cómo quedó (rama), v1 (2026-11-15, 165f0ff3, R-1063):** `assets.spritesheets.<nombre>.emissive: true` (o
+**Cómo quedó (rama), v1 (2026-11-15, b136244c, R-1063):** `assets.spritesheets.<nombre>.emissive: true` (o
 `meta.emissive` en su json) le da al sheet una página gemela cuyos pixeles opacos llevan el código emisivo donde iría la
 normal (los bytes 0 y 255, que ninguna normal octaédrica alcanza; `emissiveTexels` en `spriteMaps.js`, que conserva las
 alturas si las hay). La pasada de caras (GLSL y WGSL) escribe ese pixel como (1/255, 0) en el face map, en el orden del
@@ -1147,19 +1147,19 @@ Lo que está hecho en la rama, fase por fase, con su commit. Se actualiza con ca
 
 | Fase | Estado | Commits | Notas |
 | --- | --- | --- | --- |
-| Plan en el repo | hecho | e77f734 | este archivo, filas DX-* en REVIEW_PLAN |
-| F1 `camera` | hecho | af40188 | `raycasted` pasa a F9; `frameChainWait` (presupuesto de reloj) falla a veces en esta máquina de 2 núcleos, también en la base |
-| F2 `DirectionalSprite` | hecho (falta el ABAB del dueño) | 4bf4d21 … f439060 | resolución en la lógica, no en el pre-render; forma `frames` pendiente; R-1052: empate contra el selector a mano en esta VM |
-| F3 mapas | en parte | 7d12c25, f4faf77, b2bf7c2, 4ee050f | página gemela y test de alineación; base de cada cuadro (elipse de una sola vista, apoyo de los renders) en la tabla de texturas (`frameBase.js`); faltan bake, `weed maps` (la tubería del banco web usaba Blender: `weed-mapas.zip`, fuera del repo) y medir la carga |
-| F4 G-buffer | primera versión, WebGPU andando | f376849, 6601e884 | face map generalizado; en WebGPU la pasada de caras no validaba (binding 5 fuera del layout): arreglado y visto en GPU real; faltan `normals`/`surface`, id de entidad, MRT, microbench de GPU |
-| F5 profundidad | primera versión, WebGL | 72d38271 | `renderer.pixelDepth`, sola con cámara oblicua y mapas (R-1061); todo pixel dibujado escribe; faltan WebGPU, solo los opacos, franjas de zIndex, `depthSortCheck` |
-| F6 sombras del sol | §17.1 y §17.2 hechos; sombras más oscuras aprobadas | a323a1d, bb18952, 2222a32, 43f3d11, b8b4a24, 31319d4, 658fdd5, 952929f, d5dc4ef6, 496587e7, 265207b5, ac57e08d, d352144b, 600a434a | 17.1 (R-1053); filas con clave con el cuadro del sol (17.2); WebGPU del mapa y de los sólidos; el mapa saca `Sun.shadowAlpha`; cada sheet dice cómo tira (`meta.shadowCast`); volúmenes en el mapa (WebGL); `footprintSolids` apagado (bug); faltan cache, WGSL de los volúmenes, opacidad en el mapa, `shadowOutlineCheck` (R-1065) |
-| F7 sombras de los faroles | primera versión (opción C) | df3555b0, 5074f12a, 918da75b, f764d0ac | `lighting.lampShadows: 'map'`, un mosaico por farol (`lampShadowTile`); cuadro que ve cada farol; sin su propia entidad; WebGL y WebGPU; `lampShadowStressScene` (72cee65d) sin medir (R-1065) |
-| F8 autosombra | primera versión, sol y faroles | 2d1eb1e, d1de9e5, 496587e7, 7ac0817b | `lighting.selfShadow`, WebGL y WebGPU; hacia los faroles con `lampShadows: 'map'` (R-1062); falta el id de entidad |
-| F9 `ShadowCaster` único | primera parte | fd5b866a, c07b5800 | `setSprite({ orient })`, `setHeightMap`, `clear`, `.sun` / `.lamps`, `opacity`, `type`, `CAST_KIND` (R-1064); la segunda parte (volúmenes, `setWall`, `selfShadow`, `baseRadius`, `frame`) la termina otra sesión |
-| F10 emisivos | v1 | 165f0ff3 | `emissive` por sheet: luz plena en la pasada de luz (R-1063); faltan MRT y los dos colores (v2) |
-| F11 vitrina | primera versión | 248fd7e, 3cbb60a, c656266 | `demos/lightBenchScene`: la granja del banco web (Quaternius en 32 direcciones, autos MinZinn, LPC, árboles, con sus mapas), persona con WASD, faroles, mapa del sol, autosombra, teclas para comparar; `?only`, `?lamps`, `?still`, `?zoom` para capturas; después `?fullRows`, `?lampMap=0`, `?sweep=1`, cada asset dice cómo tira (`meta.light3d.cast`), luz y sombras a la resolución del canvas |
-| Rendimiento (Predator crowd 2.5) | la rama contra `main`: neutra por la regla, más cara de verdad | d869b31a, 0dfbc28c, 281c699a, 8018aa0a | R-1054 a R-1060: primer gate, regresión (lógica +25 %, pre-render +54 %); el cuadro del sol de una tabla uniforme (pre-render −22.5 %); doce lugares rápidos de componentes (lógica −13.6 %); segundo gate: lógica 5.85 → 6.65 ms, pre-render 5.89 → 7.34 ms, bases bajo el piso de 6 ms; el costo viene de la gente de Predator con `DirectionalSprite` |
+| Plan en el repo | hecho | 51a3a35 | este archivo, filas DX-* en REVIEW_PLAN |
+| F1 `camera` | hecho | 8890360 | `raycasted` pasa a F9; `frameChainWait` (presupuesto de reloj) falla a veces en esta máquina de 2 núcleos, también en la base |
+| F2 `DirectionalSprite` | hecho (falta el ABAB del dueño) | 122f166 … 5579b52 | resolución en la lógica, no en el pre-render; forma `frames` pendiente; R-1052: empate contra el selector a mano en esta VM |
+| F3 mapas | en parte | 21dbd5e, d1926f1, 7f7075a, fc8d89d | página gemela y test de alineación; base de cada cuadro (elipse de una sola vista, apoyo de los renders) en la tabla de texturas (`frameBase.js`); faltan bake, `weed maps` (la tubería del banco web usaba Blender: `weed-mapas.zip`, fuera del repo) y medir la carga |
+| F4 G-buffer | primera versión, WebGPU andando | 7ff2944, 52555b32 | face map generalizado; en WebGPU la pasada de caras no validaba (binding 5 fuera del layout): arreglado y visto en GPU real; faltan `normals`/`surface`, id de entidad, MRT, microbench de GPU |
+| F5 profundidad | primera versión, WebGL | dea9345f | `renderer.pixelDepth`, sola con cámara oblicua y mapas (R-1061); todo pixel dibujado escribe; faltan WebGPU, solo los opacos, franjas de zIndex, `depthSortCheck` |
+| F6 sombras del sol | §17.1 y §17.2 hechos; sombras más oscuras aprobadas | e44cdee, dac3ffe, 5b8e2e4, e22f9c8, cdf7961, a02d6b7, 281b288, 19e840f, ec816625, 0545e5b8, c176f8f2, 66f49bb2, 68356d7b, 843f6687 | 17.1 (R-1053); filas con clave con el cuadro del sol (17.2); WebGPU del mapa y de los sólidos; el mapa saca `Sun.shadowAlpha`; cada sheet dice cómo tira (`meta.shadowCast`); volúmenes en el mapa (WebGL); `footprintSolids` apagado (bug); faltan cache, WGSL de los volúmenes, opacidad en el mapa, `shadowOutlineCheck` (R-1065) |
+| F7 sombras de los faroles | primera versión (opción C) | c9275774, 40d5c081, df7c7a77, 85f4f4d5 | `lighting.lampShadows: 'map'`, un mosaico por farol (`lampShadowTile`); cuadro que ve cada farol; sin su propia entidad; WebGL y WebGPU; `lampShadowStressScene` (f7e36f03) sin medir (R-1065) |
+| F8 autosombra | primera versión, sol y faroles | d9fbb45, d9d9df6, 0545e5b8, 876a76bc | `lighting.selfShadow`, WebGL y WebGPU; hacia los faroles con `lampShadows: 'map'` (R-1062); falta el id de entidad |
+| F9 `ShadowCaster` único | primera parte | 2b606f20, 01d244b1 | `setSprite({ orient })`, `setHeightMap`, `clear`, `.sun` / `.lamps`, `opacity`, `type`, `CAST_KIND` (R-1064); la segunda parte (volúmenes, `setWall`, `selfShadow`, `baseRadius`, `frame`) la termina otra sesión |
+| F10 emisivos | v1 | b136244c | `emissive` por sheet: luz plena en la pasada de luz (R-1063); faltan MRT y los dos colores (v2) |
+| F11 vitrina | primera versión | 63e1bf5, f504ce3, 3e101a8 | `demos/lightBenchScene`: la granja del banco web (Quaternius en 32 direcciones, autos MinZinn, LPC, árboles, con sus mapas), persona con WASD, faroles, mapa del sol, autosombra, teclas para comparar; `?only`, `?lamps`, `?still`, `?zoom` para capturas; después `?fullRows`, `?lampMap=0`, `?sweep=1`, cada asset dice cómo tira (`meta.light3d.cast`), luz y sombras a la resolución del canvas |
+| Rendimiento (Predator crowd 2.5) | la rama contra `main`: neutra por la regla, más cara de verdad | eb11d959, 46097e0e, af39df9c, a9822d7e | R-1054 a R-1060: primer gate, regresión (lógica +25 %, pre-render +54 %); el cuadro del sol de una tabla uniforme (pre-render −22.5 %); doce lugares rápidos de componentes (lógica −13.6 %); segundo gate: lógica 5.85 → 6.65 ms, pre-render 5.89 → 7.34 ms, bases bajo el piso de 6 ms; el costo viene de la gente de Predator con `DirectionalSprite` |
 
 ## 17. Próximos pasos (para la sesión que sigue)
 
@@ -1182,11 +1182,11 @@ del sol no se aplicaba (arreglado con un contenedor); el WGSL de la pasada de ca
 `@group(2) @binding(5)`) no valida en WebGPU (ya estaba antes: va con 17.3); las sombras del modo mapa salen suaves.
 
 **Después (2026-11-15):** el dueño casi no veía las sombras: a las 16 h el mapa sacaba 13 % de la luz del piso, y las del
-prototipo eran unas 60 % más oscuras que el piso al sol. El mapa saca ahora `Sun.shadowAlpha` del sol (ac57e08d) y el
-banco usa `shadowAlpha` 0.7 y `shadowStretchAlphaFactor` 0 (6f074f2f); el dueño aprobó las sombras más oscuras. Las
-columnas del modo `'sprite'` y el mapa andan también en WebGPU (496587e7), y la pasada de caras con mapas valida
-(6601e884). Las sombras suaves del modo mapa eran la resolución: el banco pasó la luz y las sombras al tamaño del canvas
-(0ccf07b9; su costo va a la fase de medición).
+prototipo eran unas 60 % más oscuras que el piso al sol. El mapa saca ahora `Sun.shadowAlpha` del sol (66f49bb2) y el
+banco usa `shadowAlpha` 0.7 y `shadowStretchAlphaFactor` 0 (d3eb38f1); el dueño aprobó las sombras más oscuras. Las
+columnas del modo `'sprite'` y el mapa andan también en WebGPU (0545e5b8), y la pasada de caras con mapas valida
+(52555b32). Las sombras suaves del modo mapa eran la resolución: el banco pasó la luz y las sombras al tamaño del canvas
+(25258b3b; su costo va a la fase de medición).
 
 Hoy la sombra de un cubo no se parece a la del banco. Faltan dos cosas que el banco tenía:
 
@@ -1212,7 +1212,7 @@ Hoy la sombra de un cubo no se parece a la del banco. Faltan dos cosas que el ba
 
 ### 17.2 Filas con clave que traen el cuadro de la sombra (no perder la optimización)
 
-**Hecho (2026-11-14, d5dc4ef6):** el cuarto número de la fila con clave (era un cero) lleva el cuadro que ve la luz,
+**Hecho (2026-11-14, ec816625):** el cuarto número de la fila con clave (era un cero) lleva el cuadro que ve la luz,
 ±(textureId + 1) con el signo como espejo; el pre-render lo escribe después del barrido (`_applyKeyedSunFrames`), las
 estampas lo copian con la fila y los shaders con clave (GLSL y WGSL) lo usan. Filas con clave contra completas
 (`?fullRows=1` del banco): idénticas byte por byte, con faroles y sin, WebGL y WebGPU. `lighting.directionalCasters`
@@ -1221,24 +1221,24 @@ dio regresión** (Predator crowd 2.5, `--full-rev`, 4 pares): lógica 6.00 → 7
 (+54 %). Perfil de CPU: el cuadro del sol de 38 000 personas (atan2 + `pickDirection` por caster, 30 % del pre-render),
 `DirectionalSprite.resolve` (0.6 ms de cada worker de lógica) y el getter lento de `SpriteRenderer` (`requires` lo
 agregaba al final de la lista, fuera de los 8 lugares rápidos). Arreglos: el cuadro del sol de una tabla uniforme es la
-dirección dibujada más el giro del sol en pasos (d869b31a), y lo requerido va justo antes de lo que lo pide.
+dirección dibujada más el giro del sol en pasos (eb11d959), y lo requerido va justo antes de lo que lo pide.
 
 **Después (2026-11-14 y 15, Predator crowd 2.5, 4 pares cada sesión; límites de detección del A/A: lógica ±13.4 %,
 pre-render ±8.7 %):**
 
 | Cambio | Commit | Resultado | Registro |
 | --- | --- | --- | --- |
-| El cuadro del sol de una tabla uniforme | d869b31a | pre-render 9.34 → 7.21 ms (−22.5 %, 4/4): se queda | R-1055 |
-| Lo requerido justo antes de lo que lo pide, solo | 0dfbc28c | lógica 6.81 → 7.53 ms (+7.8 %, 4/4 peor, dentro del límite): neutro; la gente tiene 11 componentes y el FSM quedó noveno | R-1056 |
-| Doce lugares rápidos de componentes, no ocho | 281c699a | lógica 7.39 → 6.43 ms (−13.6 %, 4/4): se queda | R-1057 |
+| El cuadro del sol de una tabla uniforme | eb11d959 | pre-render 9.34 → 7.21 ms (−22.5 %, 4/4): se queda | R-1055 |
+| Lo requerido justo antes de lo que lo pide, solo | 46097e0e | lógica 6.81 → 7.53 ms (+7.8 %, 4/4 peor, dentro del límite): neutro; la gente tiene 11 componentes y el FSM quedó noveno | R-1056 |
+| Doce lugares rápidos de componentes, no ocho | af39df9c | lógica 7.39 → 6.43 ms (−13.6 %, 4/4): se queda | R-1057 |
 | Los cuadros del sol en orden de entidades, como método del worker | (no entró) | pre-render 7.31 → 9.70 ms (+31 %): regresión (el método quedaba en Maglev) | R-1059 |
-| Lo mismo como función de módulo | 8018aa0a | pre-render 7.51 → 7.76 ms (+1.8 %): neutro; mismos cuadros byte a byte | R-1060 |
+| Lo mismo como función de módulo | a9822d7e | pre-render 7.51 → 7.76 ms (+1.8 %): neutro; mismos cuadros byte a byte | R-1060 |
 
 Segundo gate de la rama contra `main` (R-1058): lógica 5.85 → 6.65 ms, pre-render 5.89 → 7.34 ms, 4/4 peor cada uno;
 las dos bases quedan bajo el piso de 6 ms, así que por la regla es neutro, pero el costo es real y viene de la gente de
 Predator con `DirectionalSprite`. `lighting.directionalCasters` sigue solo para E-191.
 
-`b8b4a24` apagó los caminos con clave (E-191 / E-211) cuando una clase tiene `DirectionalSprite` y `ShadowCaster`
+`cdf7961` apagó los caminos con clave (E-191 / E-211) cuando una clase tiene `DirectionalSprite` y `ShadowCaster`
 (`lighting.directionalCasters`), porque leen el cuadro del propio sprite. Eso no se queda así: el motor tiene que seguir
 igual de optimizado.
 
@@ -1263,16 +1263,16 @@ primera versión (el banco). El detalle, en el «Cómo quedó» de cada fase y e
 **Hecho después, en la primera ronda de agentes (2026-11-15, mergeado en la rama, sin probar todavía salvo lo dicho):**
 
 - WebGPU: la profundidad por pixel (F5), los volúmenes en el mapa del sol y en el de los faroles, la textura de huellas
-  (2d8ef7aa). El error de `uFoot` en WebGPU (el programa de columnas de los faroles nombraba el binding 7 en su layout
-  sin declararlo en su WGSL, c99e57b0) y un test que compara cada layout con su WGSL (cabf1291). El banco a las 16 h da
+  (23dd1726). El error de `uFoot` en WebGPU (el programa de columnas de los faroles nombraba el binding 7 en su layout
+  sin declararlo en su WGSL, e97d5303) y un test que compara cada layout con su WGSL (0538ef35). El banco a las 16 h da
   la misma imagen en los dos backends; a las 22 h cambian 380 px, por 6/255 como mucho.
-- F9, segunda parte (ed4c34e5): `setBox` / `addLevel` / `setHull` (por `VolumeShadowCaster`), `setWall` (por
+- F9, segunda parte (e3c02be1): `setBox` / `addLevel` / `setHull` (por `VolumeShadowCaster`), `setWall` (por
   `LightOccluder`), `setSprite({ frame, scaleX, scaleY, anchorX, anchorY, heightScale, orient })`, columnas
-  `baseRadius` y `selfShadow`; `CAST_KIND` en el WEED de los workers (9a36ef3a).
-- F3 (fcfd0a59): los mapas en el bigAtlas preempaquetado y `npm run maps` (`scripts/bakeBigAtlas.mjs`,
+  `baseRadius` y `selfShadow`; `CAST_KIND` en el WEED de los workers (a9a32030).
+- F3 (7f92b063): los mapas en el bigAtlas preempaquetado y `npm run maps` (`scripts/bakeBigAtlas.mjs`,
   `scripts/weedMaps.mjs`).
 - `footprintSolids`: el granero perdía las paredes porque la página gemela se corrompía al leerla de un canvas
-  premultiplicado (06eaca56); prendido por defecto.
+  premultiplicado (7477e053); prendido por defecto.
 - Filas con clave: los cuadros que ve cada farol y la propia entidad. Claves de config `lampShadowTile` y
   `pixelDepth` con valor por defecto.
 
@@ -1303,8 +1303,8 @@ lote (E-191).
 
 ### 17.5 Cómo quedó la segunda ronda (2026-11-15, mañana)
 
-Las cinco ramas están mergeadas en `dx/light3d` (sin push): C1 (9989e648), C2 (df7fcb2d), B (b8da4adc), D (e5a64592)
-y R (f4e187e0). Ninguna corrió tests; los corrí al juntarlas: `test:node` 2721/2721, `test:demos` 101/101, `check:types`.
+Las cinco ramas están mergeadas en `dx/light3d` (sin push): C1 (4a989903), C2 (1dfbace0), B (b592b4a7), D (bd914c09)
+y R (28b6d4d4). Ninguna corrió tests; los corrí al juntarlas: `test:node` 2721/2721, `test:demos` 101/101, `check:types`.
 
 - **R:** `SpriteRenderer.normals` / `surface` / `emissive` (columna `gbufFlags`), el id de entidad en un segundo destino
   RGBA8 del G-buffer, `lighting.gbuffer: 'pass' | 'mrt'`, emisivos v2 (dos colores, capa de brillo), `baseRadius` y
@@ -1320,7 +1320,7 @@ y R (f4e187e0). Ninguna corrió tests; los corrí al juntarlas: `test:node` 2721
   `?light3d=1`; el banco como vitrina (panel por elemento, código, luces).
 
 **Lo que encontró la fase de pruebas hasta ahora:** N-183 (la autosombra de R en las caras que no ve la luz ennegrecía las
-paredes del granero; arreglado en 8698ed16), N-184 (aviso de `aInstGbuf` en WebGL; 9681e069), la clave
+paredes del granero; arreglado en 8746cf75), N-184 (aviso de `aInstGbuf` en WebGL; c132bb2e), la clave
 `lighting.maxVolumes` en las escenas que tiran volúmenes (Predator light3d, C1, C2), el aviso del bigAtlas de más de 4096
 (salía siempre que una escena lo pedía). Las 21 escenas migradas por B: las quietas dan iguales byte a byte; las que se mueven,
 igual que un A/A. El banco a las 16 y 22 h en los dos backends: mismos números en WebGL y WebGPU.
@@ -1331,7 +1331,7 @@ igual que un A/A. El banco a las 16 y 22 h en los dos backends: mismos números 
 ### 17.6 La fase de pruebas y medición (2026-11-15, mediodía)
 
 **El microbench de GPU medía mal en WebGL (N-193):** `gl.finish()` de Chrome es un flush; un pase medido después de otro
-salía con el tiempo del primero. Ahora espera con una lectura de un píxel (26e860e0). E-366 y E-367 eran eso (rechazadas).
+salía con el tiempo del primero. Ahora espera con una lectura de un píxel (67a2bb2b). E-366 y E-367 eran eso (rechazadas).
 
 **Lo que se ganó, en el bench de GPU (GTX 1650) y en su escena:**
 
@@ -1343,9 +1343,9 @@ salía con el tiempo del primero. Ahora espera con una lectura de un píxel (26e
 | E-376: la grilla de columnas indexada (4 vértices por celda, no 6) | columnas −12 a −19 % | sunShadowMapStressScene 15 000 columnas 17,2 → 23,8 fps |
 | E-377: `lighting.gbuffer: 'mrt'` por defecto (un pase con dos destinos) | 0,80 → 0,51 / 0,75 → 0,52 ms a resolución 0,5 | misma imagen, 3 → 2 pases |
 
-**Bugs:** N-180 (los setters del sol no movían las sombras; dd640931), N-186 (los contadores de zIndex y brillo tras
-restaurar una partida; 88bb89e9), N-192 en parte (el piso tomaba el sesgo de los mapas: toda sombra quedaba 4 |k| px
-despegada de su base; c8963250, contornos 2,6–3,5 → 1,4–1,6 px). N-187 corregido: con conteos distintos las palabras del
+**Bugs:** N-180 (los setters del sol no movían las sombras; 90c6e399), N-186 (los contadores de zIndex y brillo tras
+restaurar una partida; de8cf276), N-192 en parte (el piso tomaba el sesgo de los mapas: toda sombra quedaba 4 |k| px
+despegada de su base; 1562b324, contornos 2,6–3,5 → 1,4–1,6 px). N-187 corregido: con conteos distintos las palabras del
 G-buffer van en cero (con animaciones de Adobe, siempre).
 
 **Sin regresiones contra main** en las 16 filas del catálogo que no usan lo nuevo (R-1132): las dos señales (spotLights,
@@ -1363,14 +1363,14 @@ prototipo es 180 − `Sun.angle` del engine, que dice hacia dónde caen las somb
 
 | Qué | Causa | Arreglo |
 | --- | --- | --- |
-| Silueta de autos, mesa y granero girada | N-197: una hoja que por defecto tira su sólido dejaba a la silueta con el cuadro de la cámara | El cuadro de cada luz se decide por caster (e90de4dc) |
-| Sombra de silueta de la pickup y el colectivo desfasada | N-200: los autos elegían cuadros por los pasos nominales del pack (7,5°); el dibujo no está a esos ángulos | Direcciones por el ángulo medido de cada cuadro, como el prototipo (b48a15f2) |
-| Sombra de farol pixelada | N-196: tile fijo de 256 texels para 2 × alcance | `lampShadowTile: 'auto'` por alcance y resolución (cf3e8ff1) |
-| Escalones en la sombra del granero | La grilla fija de 24 × 24 columnas (celdas de 18 px) | E-379: bloques de grilla para los renders grandes (celdas de 6 px) (ef2e71e0) |
-| Alturas de mapas a escala 1 en un sprite escalado | N-194 | La altura del mapa por `|scale y|` en luz, profundidad y mapas de sombra (67e33035) |
-| Banco borroso al lado del prototipo | Atlas con filtro lineal y autos a 2× | `atlasScaleMode: 'nearest'` en el banco (3cf5c1bf) |
-| Caja y casco sin volumen | N-198: sin `maxVolumes` | 64 volúmenes de 24 vértices (3cf5c1bf) |
-| Muebles un cuarto de vuelta girados | N-201: el banco usaba la convención de los autos para todo | 90° − giro para los props (0adb3656) |
+| Silueta de autos, mesa y granero girada | N-197: una hoja que por defecto tira su sólido dejaba a la silueta con el cuadro de la cámara | El cuadro de cada luz se decide por caster (078a1cb5) |
+| Sombra de silueta de la pickup y el colectivo desfasada | N-200: los autos elegían cuadros por los pasos nominales del pack (7,5°); el dibujo no está a esos ángulos | Direcciones por el ángulo medido de cada cuadro, como el prototipo (0790e289) |
+| Sombra de farol pixelada | N-196: tile fijo de 256 texels para 2 × alcance | `lampShadowTile: 'auto'` por alcance y resolución (cb7bdf26) |
+| Escalones en la sombra del granero | La grilla fija de 24 × 24 columnas (celdas de 18 px) | E-379: bloques de grilla para los renders grandes (celdas de 6 px) (28862eba) |
+| Alturas de mapas a escala 1 en un sprite escalado | N-194 | La altura del mapa por `|scale y|` en luz, profundidad y mapas de sombra (5d805119) |
+| Banco borroso al lado del prototipo | Atlas con filtro lineal y autos a 2× | `atlasScaleMode: 'nearest'` en el banco (76f92be0) |
+| Caja y casco sin volumen | N-198: sin `maxVolumes` | 64 volúmenes de 24 vértices (76f92be0) |
+| Muebles un cuarto de vuelta girados | N-201: el banco usaba la convención de los autos para todo | 90° − giro para los props (cf300d4f) |
 
 **E-379, de paso:** el pase de columnas corría su grilla para cada fila de caster y descartaba en el shader las que no
 tiran columnas (personas, árboles). gpuPassBench: 20 renders, 0,096 ms; los mismos entre 2 000 siluetas, 5,107 ms con la
@@ -1393,11 +1393,11 @@ El dueño miró el banco de noche y de día y fue tirando lo que veía. Hecho:
 
 | Qué | Causa | Arreglo |
 | --- | --- | --- |
-| El auto blanco y la vaca, con mapa de altura para los faroles, tiraban la sombra de sí mismos girados (90° el auto) | N-203: las filas de los faroles tomaban el cuadro que ve el farol salvo en hojas que tiran sólido con el sol; un auto tira cartón con el sol y columnas con los faroles | El cuadro de cada luz por caster, como decide el pase de columnas (d2b8c392) |
-| Las sombras de un farol no se apagaban en su alcance: corrían oscuras hasta el borde cuadrado de su mosaico | N-204: la caída I / (I + d²) nunca llega a cero | La luz termina en su radio: × (1 − (d / radio)⁴)², como Unreal y Godot y como el prototipo (c6880f7e; light3d +5,6 % WebGL, E-380 para recuperarlo) |
-| La sombra del árbol atravesaba el granero hasta su pared de atrás | N-208: el mapa del sol guarda el caster más alto de cada rayo y un pixel salta el de su propia entidad | Una cara a la que no llega el sol no toma sombras de otros (3baefdbc) |
-| La silueta de la cerca no era paralela a la cerca | N-209: el eje del cartón fijo salía del facing (15°) y el dibujo es el cuadro más cercano (11,25°) | El eje sale de la dirección dibujada (65c4a83d) |
-| Las sombras suaves al lado de las del prototipo, nítidas sobre los pixeles del dibujo | La pasada de luz sombrea por pixel de pantalla y promedia cinco muestras | `lighting.pixelArt` (DX-PIXELSHADOW, 8e58d474), prendido en el banco |
+| El auto blanco y la vaca, con mapa de altura para los faroles, tiraban la sombra de sí mismos girados (90° el auto) | N-203: las filas de los faroles tomaban el cuadro que ve el farol salvo en hojas que tiran sólido con el sol; un auto tira cartón con el sol y columnas con los faroles | El cuadro de cada luz por caster, como decide el pase de columnas (56f3bb69) |
+| Las sombras de un farol no se apagaban en su alcance: corrían oscuras hasta el borde cuadrado de su mosaico | N-204: la caída I / (I + d²) nunca llega a cero | La luz termina en su radio: × (1 − (d / radio)⁴)², como Unreal y Godot y como el prototipo (a1c23c46; light3d +5,6 % WebGL, E-380 para recuperarlo) |
+| La sombra del árbol atravesaba el granero hasta su pared de atrás | N-208: el mapa del sol guarda el caster más alto de cada rayo y un pixel salta el de su propia entidad | Una cara a la que no llega el sol no toma sombras de otros (3576b7ad) |
+| La silueta de la cerca no era paralela a la cerca | N-209: el eje del cartón fijo salía del facing (15°) y el dibujo es el cuadro más cercano (11,25°) | El eje sale de la dirección dibujada (5bcc18db) |
+| Las sombras suaves al lado de las del prototipo, nítidas sobre los pixeles del dibujo | La pasada de luz sombrea por pixel de pantalla y promedia cinco muestras | `lighting.pixelArt` (DX-PIXELSHADOW, 24c96add), prendido en el banco |
 
 Explicados sin bug: la casita y la mesa con silueta bajo un farol alto salen iguales que en el prototipo (N-205); el cartón de
 un render es más ancho y más alto que la cosa (N-207, se arregla con lo de abajo). Abierto: N-206 (el gate de Predator con
@@ -1424,9 +1424,9 @@ infinito (el estiramiento topeado en 8 hace los escalones de N-192). El diseño:
 - **Medir:** gpuPassBench lampMap y light3d antes y después, lampShadowStressScene, y capturas: la cerca contra la pared del
   granero bajo un farol de 20 px, un cajón bajo un farol más bajo que él (N-192), la vaca y el auto de N-203.
 
-**Más tarde esa noche:** la sombra de la persona sobre la pared bajo un farol bajo (el sesgo a lo largo del rayo, 4f5451c7;
-el mapa guarda el lugar a lo largo del rayo, N-211, 437d81f3), la persona de espaldas al sol dentro de la sombra del
-granero (N-208 sólo para volúmenes cerrados y el sesgo de 2 px para un pixel con id, N-210, 6083e8be). N-207 queda como
+**Más tarde esa noche:** la sombra de la persona sobre la pared bajo un farol bajo (el sesgo a lo largo del rayo, 28d7ca96;
+el mapa guarda el lugar a lo largo del rayo, N-211, b0fee993), la persona de espaldas al sol dentro de la sombra del
+granero (N-208 sólo para volúmenes cerrados y el sesgo de 2 px para un pixel con id, N-210, c011914f). N-207 queda como
 está por pedido del dueño (el cartón por el ancla arreglaba una cara pero cambiaba la sombra de todos los autos).
 
 ### 17.9 Plan de optimización y mediciones (2026-11-15, noche)
@@ -1475,7 +1475,7 @@ la cámara libre prendida (solo ella pasa de zoom 1), probablemente a mano. Las 
 (`?zoom=0.216`). N-202 sin reproducir: una escena de prueba (keyedStaticsProbeScene) y un chequeo dentro del engine (un
 espejo de la textura de statics) dicen que la pasada principal dibuja cada fila con su textura, en Predator normal y con
 `?light3d=1`; falta la escena del dueño. N-212 (sombras que titilan): en Predator hay 58 a 70 luces con sombra a la vista
-contra el tope de 48, y el grupo cambiaba cada 2 s: ahora las del corte se desvanecen (e47c5442).
+contra el tope de 48, y el grupo cambiaba cada 2 s: ahora las del corte se desvanecen (3511628f).
 
 **Fase 1** espera la ventana quieta (la pestaña del dueño abierta). carScene, littleCity y burningBoxes quedan bajo el piso
 de 6 ms en el worker de la pregunta y sin perilla de carga en main: van como guardas; el costo de DirectionalSprite sale de
@@ -1506,7 +1506,7 @@ ms: su gente pasó a DirectionalSprite) y a las escenas iluminadas como antes ce
 en light3dCompare: todo prendido +46 %; mapa del sol +14 % (Pixi +24 %); mapa de faroles +10 % (Pixi +31 %); self y depth
 cerca de +1 %; DirectionalSprite +33 % de pre-render. Predator `?light3d=1` duplica la CPU de Pixi (1,4 → 3,0 ms).
 
-**La tanda de la fase 4** (opt/integrate, en main como ac73cf48; R-1164 a R-1170): filas 1 (en parte), 2, 3, 4, 5 y un paso
+**La tanda de la fase 4** (opt/integrate, en main como 4290919e; R-1164 a R-1170): filas 1 (en parte), 2, 3, 4, 5 y un paso
 de la 6 de la tabla de arriba.
 
 | Pieza | Kernel | Escena |

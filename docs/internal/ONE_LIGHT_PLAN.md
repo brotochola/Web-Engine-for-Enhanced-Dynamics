@@ -1,9 +1,9 @@
 # One light system for every camera (plan)
 
 **Opened:** 2026-11-17, planned in a chat session with the owner. **Revised:** 2026-11-18 against
-`main` at `4f60d4bd` (section 8 says what changed). **Status (2026-11-28):** done. Built on 2026-11-18 on the
+`main` at `1fcc6d10` (section 8 says what changed). **Status (2026-11-28):** done. Built on 2026-11-18 on the
 branch `dx/one-light`, the code first and every measurement after it (the owner's order, section 8), and merged to
-main that day (85ca7900; the Predator gate at crowd 2.5 is R-1404). **Estimate:** about 16 to 23 hours of work in a
+main that day (82a5b4b2; the Predator gate at crowd 2.5 is R-1404). **Estimate:** about 16 to 23 hours of work in a
 row (section 4).
 **Registry:** `DX-ONELIGHT` and its items `OL-1` to `OL-15`, all closed, in [`hypotheses.json`](./hypotheses.json).
 **Who builds it:** a session of its own (the owner asked for a plan another model can follow without
@@ -45,7 +45,7 @@ light pass as every other camera, and the code that only it uses is deleted.
   how the 3D light was designed, `DX_LIGHT3D_PLAN.md` sections 5 and 6 (in Spanish); for what a game
   sees, the light sections of `docs/guide/bible_of_weed_js.md` ("Lights and shadows: what you want,
   what you write" down to "Raycasted lighting with compound occluders").
-- Section 2 is a reading of `main` at `1951de51`, checked again on 2026-11-18 at `4f60d4bd`. The code
+- Section 2 is a reading of `main` at `9b9ef130`, checked again on 2026-11-18 at `1fcc6d10`. The code
   moves: check each fact against the code before building on it, and correct this file when it is wrong.
 - The items were planned in order, OL-3 deciding how OL-4 is built. On 2026-11-18 the owner chose to
   write the code first and to measure after it (section 8): OL-4 is built as final B, picked by eye,
@@ -97,7 +97,7 @@ the owner:
 
 ## 2. How the light works today
 
-Read in the code on 2026-11-17 (`main` at `1951de51`); nothing here was run.
+Read in the code on 2026-11-17 (`main` at `9b9ef130`); nothing here was run.
 
 ### 2.1 Three questions, and who answers each
 
@@ -270,8 +270,8 @@ it: `src/` 1 529 lines shorter.
 
 ### OL-1 — Names: the layer mode and the sorted glow
 
-- [x] `lighting.sunShadows` and `lighting.lampShadows`: `'layer'` (was `'sprite'`) or `'map'`. (`69f0eb38`)
-- [x] `lighting.lightGlow`: `'add'` or `'sorted'` (was `'sprite'`). (`1bcdf08d`)
+- [x] `lighting.sunShadows` and `lighting.lampShadows`: `'layer'` (was `'sprite'`) or `'map'`. (`86295db0`)
+- [x] `lighting.lightGlow`: `'add'` or `'sorted'` (was `'sprite'`). (`fb9dfffc`)
 
 No picture changes; two commits (the shadows' value, the glow's value).
 
@@ -291,7 +291,7 @@ No picture changes; two commits (the shadows' value, the glow's value).
 `shadowCaster.type`, a sheet's `shadowCast.sun: 'sprite'` (and `light3d.cast.sun`),
 `setWall({ shape: 'sprite' })`. `_lightGlow` in `spriteSheetRegistry.js` is a frame's name.
 
-**Everything else that names the keys** (on `main` at `1951de51`; grep again):
+**Everything else that names the keys** (on `main` at `9b9ef130`; grep again):
 `types/weed.d.ts`; `docs/guide/bible_of_weed_js.md` and `WORKERS_ARCHITECTURE.md`;
 `demos/buenosAiresScene/` (the scene, `townObjects.js`, its README), `demos/lightBenchScene/`
 (`lightBenchScene.js`, `benchCode.js`), `demos/predatorScene/predatorScene.js`;
@@ -310,9 +310,9 @@ rename off the hot path needs no sitting (HOW_WE_MEASURE, "Judgment first"): say
 
 ### OL-2 — A sprite's normals under the sun and under the lamps: the developer's option
 
-- [ ] The option, its default chosen by the owner from pictures. (The option is built, `89e2afcb`, with the
+- [ ] The option, its default chosen by the owner from pictures. (The option is built, `475821c0`, with the
   recommended default; the owner has not picked yet.)
-- [x] The automatic rule (`k`, section 2.6) removed from both shaders. (`89e2afcb`)
+- [x] The automatic rule (`k`, section 2.6) removed from both shaders. (`475821c0`)
 
 **What it must do.** For a pixel that carries a sprite's own normal, the developer says how much that
 normal counts for the sun and how much for the lamps, apart. Faces keep `Sun.skyLight`; flat pixels
@@ -407,12 +407,12 @@ built as final B on this guess, and the race then says whether it stays.
 
 ### OL-4 — The flat view on the common light pass; raycasted lighting's own pass deleted
 
-- [x] The flat view runs the common pass (pitch 90, then pitch 0). (`94e31445`)
-- [x] What stops a lamp there (final A or B). (Final B, by eye: `9186550f`, `e57d6659`, `94e31445`; the race has not
+- [x] The flat view runs the common pass (pitch 90, then pitch 0). (`9b463aa2`)
+- [x] What stops a lamp there (final A or B). (Final B, by eye: `94b6154e`, `ff5ceaad`, `9b463aa2`; the race has not
   run.)
-- [x] The demos and the stress scenes moved; the pictures accepted. (Moved, `94e31445`; accepted by the owner on
+- [x] The demos and the stress scenes moved; the pictures accepted. (Moved, `9b463aa2`; accepted by the owner on
   2026-11-18, with two asks: the sun's default, and the bright rim round a lit wall, OL-14.)
-- [x] The deletion. (OL-15, `27efbf1a`.)
+- [x] The deletion. (OL-15, `5c5ccd0e`.)
 
 **In both finals:**
 
@@ -501,9 +501,9 @@ deletion.
 ### OL-6 — The shading a sprite's normals cause: a strength, and an amount subtracted
 
 - [x] `lighting.normalShading: { sun: { strength, subtract }, lamps: { strength, subtract } }` in place of
-  `lighting.normalStrength`, in both shaders. (`2696eafe`)
+  `lighting.normalStrength`, in both shaders. (`33165b27`)
 - [ ] The light bench's knobs, and the captures from which the owner picks the sun's two numbers. (The knobs
-  and the first captures are there, `2696eafe`; the owner has not picked.)
+  and the first captures are there, `33165b27`; the owner has not picked.)
 
 **Why** (the owner, 2026-11-18, from OL-2's first pictures). At full strength the sun's normals do what the
 owner likes to the barn's roof and darken everything else too much: in the light bench at 16:00 a fifth of the
@@ -575,7 +575,7 @@ the deletion (section 8): OL-14 and OL-15, on 2026-11-18, once the owner accepte
   owner likes the barn's roof and not the rest ("todo se oscurece mucho": in the light bench at 16:00 a fifth of the
   view changes and loses 43.5 % of its light there; 26.1 % at 0.6, 15.3 % at 0.35). The softer shape the
   owner raised became OL-6 the same day (a strength and an amount subtracted). **Decided 2026-11-18, from OL-6's
-  pictures: the sun's default is strength 1 with 0.5 subtracted** (`34f09c20`; he liked strength 1 with 0.3 subtracted
+  pictures: the sun's default is strength 1 with 0.5 subtracted** (`07215b6f`; he liked strength 1 with 0.3 subtracted
   and wanted the trees shaded less). Still open: whether the option is the scene's alone or a sprite's too.
 - OL-3: final A or final B, from the table and the captures. **Final B stands (2026-11-18):** the race read B
   (R-1405); the owner asked what the two were and, told, asked for nothing else. Both techniques stay the
@@ -589,7 +589,7 @@ the deletion (section 8): OL-14 and OL-15, on 2026-11-18, once the owner accepte
 - OL-4, final A: what `setWall({ shape: 'sprite' })` becomes. (Not needed: final B.)
 - OL-4, final B: the names of the keys (`lighting.walls`, `lighting.wallDepth`; the builder's picks).
 - OL-4, final B: whether a wall's shadow keeps a third of the lamp, as the old pass's did, or nothing, or what a key
-  says. **Built as a key, 2026-11-18: `lighting.lightBehindWalls`** (0 to 1, default 0.33, the old look; `d42628bd`),
+  says. **Built as a key, 2026-11-18: `lighting.lightBehindWalls`** (0 to 1, default 0.33, the old look; `a65b897b`),
   since the owner asked for the looks to stay the developer's knobs. He saw Headlights with a third against none
   (`?behindWalls=0`) on 2026-11-18 and changed nothing: 0.33 stays the default.
 - OL-4: `shadowCaster.setWall({ shape })`. Only the old pass read `shape` (its fills' mask). **Gone with the
@@ -662,7 +662,7 @@ the occluders' volumes (`setBox`, 400 px high, lamps at 40) cast nothing in the 
 engine's (**OL-5**, in the register): Pixi gives a lamp its tile from the ids pre-render publishes, and
 `_writeStampLightIds` publishes them only in a frame with a sprite caster's stamp row; this scene has volumes alone
 (lampShadowStressScene has 20 000 walkers). A street of houses with nobody near its lamps is the same case. It
-held up the maps' arm and final A, not final B. **Fixed** (`13c69176`): pre-render orders, fades at the cut and
+held up the maps' arm and final A, not final B. **Fixed** (`69b4669d`): pre-render orders, fades at the cut and
 names the casting lamps without a stamp row when the lamps cast into their map; Pixi gives them tiles for a stamp
 row or a casting volume (none with neither) and, with tiles and no stamp row, clears the map and draws the volumes
 alone. The arm draws its shadows now: before against after 139 473 of 921 600 px, WebGL against WebGPU 0 px, and
@@ -675,7 +675,7 @@ a lamp a frame, every frame, unchanged rows included); pre-render's row build, i
 sweep's kernel with its one more store a vertex; the light pass's lookups (a header, an index and two vertices a
 lamp a pixel, more where vertices crowd one direction); the G-buffer pass, on in every scene with walls.
 
-**OL-6, as built** (`2696eafe`). The four numbers go in one new uniform, `uNormalShade`, after `uFaceSun` in both
+**OL-6, as built** (`33165b27`). The four numbers go in one new uniform, `uNormalShade`, after `uFaceSun` in both
 languages (`uFaceLight`'s two middle numbers are 0 again). The sun's shading is measured against the sun the pixel
 gets as drawn (`sunFlat`, which holds its map's shade and its own), so a cast shadow is not shading; the gain of a
 face that looks at the sun stays, times the strength. A lamp's is taken where the lamp is added, a lamp at a time,
@@ -706,7 +706,7 @@ After them, the old fan pass against the walls on a still scene, one build (R-14
 (-41.6 %), Pixi 1.207 -> 0.662 ms (-44.9 %). With every lamp moving nothing is kept: the walls read +18.9 % and
 +19.4 % over the fans there, and +13.1 % in both workers after OL-11 to OL-13 (R-1408). A profile put what is left
 on `wall_row` (0.59 ms a frame for 720 swept lamps, its cost not understood: a variants pass is owed) and the rows'
-upload. Main is merged into the branch (`02f319b3`); an early look at Predator at its default
+upload. Main is merged into the branch (`f5b051f2`); an early look at Predator at its default
 load shows nothing past its A/A (R-1401), the gate itself runs at `crowd=2.5` before the merge. The shaders pass
 on the four GPUs (the ASUS's jobs 0896d to 0896k; two blank captures on the HD 620 were pages that had drawn
 nothing, and `normalLightCheck` now waits for a frame and says NOFRAME otherwise).
@@ -724,7 +724,7 @@ buffers were the old pass's. N-38 and N-163 are superseded: their code is gone.
 
 ## 8. Revisions
 
-**2026-11-18**, a second reading against `main` at `4f60d4bd`, in a chat with the owner. Nothing had
+**2026-11-18**, a second reading against `main` at `1fcc6d10`, in a chat with the owner. Nothing had
 been built. What changed here, and why:
 
 - **The race is decided on the main machine** (OL-3). The first rule asked for both machines; the
@@ -762,6 +762,6 @@ been built. What changed here, and why:
   `debug.lightFans`. OL-15 deletes it; `src/` is 1 529 lines shorter than main's, the tests and the guide longer.
 - He asked what final A and B were: told, with their costs, and that both techniques stay (section 5).
 
-**2026-11-18, merged:** `dx/one-light` went into main as `85ca7900`, with main merged into it first, its bundles
+**2026-11-18, merged:** `dx/one-light` went into main as `82a5b4b2`, with main merged into it first, its bundles
 rebuilt, tested and timed against the sources (R-1413). Not pushed: main held other sessions' unpushed commits,
 and the push is the owner's word.

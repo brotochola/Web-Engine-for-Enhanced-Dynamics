@@ -24,7 +24,7 @@ Weed `cwrap` is numeric, so those are raw exports), thread start and mailbox, pr
 teardown. The BM-9 timing gate was therefore not run: four ABAB pairs cannot resolve one export call per
 step.
 
-**Against the build before this plan** (`f2a261a0`), function by function
+**Against the build before this plan** (`8e2d508e`), function by function
 (`tests/bench/wasmSameCode.mjs`): all 461 functions of the old `.wasm` have the same body in the new one
 once call targets are mapped. wasm-opt reordered some functions, and the added export shifted indices,
 so 22 bodies differ only in `call` operands. The one new function is `weedjs_memory_peak_bytes` (5 lines).

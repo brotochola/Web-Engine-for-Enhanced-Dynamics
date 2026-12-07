@@ -1,6 +1,6 @@
 # E-03 — `logicBlockRange`: 480 bytes a frame, and the "fix" is slower
 
-**Date:** 2026-10-18. **Anchor:** `d4933190`. **Verdict: rejected-in-kernel. No `src/` change.**
+**Date:** 2026-10-18. **Anchor:** `05556a73`. **Verdict: rejected-in-kernel. No `src/` change.**
 **Plan:** [`../EXECUTION_PLAN.md`](../EXECUTION_PLAN.md) § E-03.
 
 ## Hypothesis, in one sentence

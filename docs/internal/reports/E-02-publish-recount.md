@@ -1,6 +1,6 @@
 # E-02 — the WASM neighbor-publish recount: real pass, negligible cost
 
-**Date:** 2026-10-18. **Anchor:** `d4933190`. **Verdict: kept (hygiene). NOT a speed win.**
+**Date:** 2026-10-18. **Anchor:** `05556a73`. **Verdict: kept (hygiene). NOT a speed win.**
 **Plan:** [`../EXECUTION_PLAN.md`](../EXECUTION_PLAN.md) § E-02.
 
 ## Hypothesis, in one sentence

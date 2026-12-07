@@ -1,6 +1,6 @@
 # DX-VOLUME: an object's volume, for the sun and for point lights
 
-**Status (2026-11-28):** phases 0 and 1 are in main (e54f701f) and went out in 0.14.0; the component a game uses is
+**Status (2026-11-28):** phases 0 and 1 are in main (ff847fca) and went out in 0.14.0; the component a game uses is
 `ShadowCaster` since DX-CASTER. Phases 2 to 4 stay a plan: the lamps' shadows came from DX-LIGHT3D's shadow maps
 instead. Its sittings asked for a renderer past 3 ms, the floor of that week; it is 6 ms since 2026-11-13.
 

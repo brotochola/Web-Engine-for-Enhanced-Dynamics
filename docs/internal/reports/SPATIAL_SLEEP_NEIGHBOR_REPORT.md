@@ -6,7 +6,7 @@
 **Runtime:** Chromium headed (Playwright), background-throttle mitigation on  
 **Baseline under test:** current [`src/workers/spatialWorker.js`](../../../src/workers/spatialWorker.js) with integrated Verlet reuse + `neighborTickInterval` freeze (not the older campaign baseline)  
 **Data:** `tests/results/sleep-neighbor-hyps/campaign-summary.json` (not kept), `confirm-summary.json` (`tests/results/sleep-neighbor-hyps/confirm-summary.json`, not kept)  
-**Patches:** `tests/bench/sleep-neighbor-hyps/sleepHypPatches.mjs` (tree restored to baseline after each campaign; patches and harnesses removed in `c40821ec`)
+**Patches:** `tests/bench/sleep-neighbor-hyps/sleepHypPatches.mjs` (tree restored to baseline after each campaign; patches and harnesses removed in `ae96eb0a`)
 
 ---
 

@@ -20,13 +20,13 @@ with the same bits.
   `pack_casters`, through an index list or dense, from a column table of byte offsets. JS's
   arithmetic: alpha clamped and rounded in double (a NaN alpha packs as 0, as `| 0` makes it), depth
   and the tile-offset scale in double, each stored as float.
-- **The client**, `src/render/gpuPackClient.js` (`1c600679`): queue columns, destination and indices
+- **The client**, `src/render/gpuPackClient.js` (`09ccb9ea`): queue columns, destination and indices
   are views on one memory, so each view's `byteOffset` is the kernel's address. Indices kept elsewhere
   are copied into an index scratch. A column table is written per queue the first time it is packed,
   keyed by the columns themselves, because pre-render reuses one queue object and points it at buffer A
   or B each frame (a test checks exactly that). Anything else returns -1: screen space, pixel snap,
   type filters, a row size it does not pack, data outside the memory.
-- **The render-queue memory** (`f7ad9411`): the render queue's two buffers and the GPU queue's two are
+- **The render-queue memory** (`e999a372`): the render queue's two buffers and the GPU queue's two are
   regions of one shared `WebAssembly.Memory` (`renderQueueMemoryRegions`, `renderQueueMemory.js`), with
   the pack's scratch after them. Every payload buffer has its byte offset beside it, and
   `createViews` / `createGpuQueueViews` take it. Switch `wasm.gpuPack` (default on).

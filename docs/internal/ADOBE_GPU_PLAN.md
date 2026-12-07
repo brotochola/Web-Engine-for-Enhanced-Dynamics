@@ -4,7 +4,7 @@
 GPU too, one table format for Adobe and `.lpc`, pieces expanded by the keyed pack. This note stays for its measurements.
 
 The design note EXECUTION_PLAN's E-145 asks for before a prototype. Written 2026-10-28 from a read of the code at
-04e6c1f8. No sitting yet.
+644eb7ae. No sitting yet.
 
 ## The cost today
 

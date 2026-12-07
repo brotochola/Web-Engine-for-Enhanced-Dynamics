@@ -29,12 +29,12 @@ The light's terms move from uniforms to vertex attributes, as in E-96, and every
   - `visPolyStressScene?selfLit=65536`, on WebGL and on WebGPU;
   - the same with circle occluders;
   - a scratch variant whose occluders block half the light, so every occluder adds a transmit wedge, on WebGL and on WebGPU. No committed scene has `block < 1`.
-- **The lockstep visual suite**, which now holds both lighting scenes (`7fb780bf`): `vispoly` and `compoundvis` (compound occluders, filled from the fixture outline) are identical against a baseline saved on the commit before. `compoundVisPolyStressScene` moves with wall-clock time, so screenshots cannot compare it, but under injected steps it repeats exactly.
+- **The lockstep visual suite**, which now holds both lighting scenes (`ae79ae04`): `vispoly` and `compoundvis` (compound occluders, filled from the fixture outline) are identical against a baseline saved on the commit before. `compoundVisPolyStressScene` moves with wall-clock time, so screenshots cannot compare it, but under injected steps it repeats exactly.
 - The node suite.
 
 ## Measured
 
-`runPredatorAbab`, `visPolyStressScene?selfLit=65536`, headed, four pairs, renderer owner, against `7fb780bf`:
+`runPredatorAbab`, `visPolyStressScene?selfLit=65536`, headed, four pairs, renderer owner, against `ae79ae04`:
 
 | | A | B | paired |
 | --- | --- | --- | --- |

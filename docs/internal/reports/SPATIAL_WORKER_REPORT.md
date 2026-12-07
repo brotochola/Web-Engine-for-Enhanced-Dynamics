@@ -27,7 +27,7 @@ The main result, in line with the Morton REPORT (H5 Verlet / amortizing neighbor
 - Micro-optimizations (cell radius, sampled hash, dense cache, index pack, Morton reorder, `cellSize=96`, and the rest) are **rejected** as defaults under this protocol.
 - A literal port of `AdaptiveSpatial` (hash Map / dense counting / a separate Verlet) was **not** implemented: weed.js's SAB grid + row partition is already dense; the transferable finding is **amortizing the all-neighbors phase**, not the on-demand router.
 
-The source tree was restored to baseline; the patches lived in `tests/bench/spatial-hyps/hypPatches.mjs` (removed in `c40821ec`, with the harnesses below).
+The source tree was restored to baseline; the patches lived in `tests/bench/spatial-hyps/hypPatches.mjs` (removed in `ae96eb0a`, with the harnesses below).
 
 ---
 

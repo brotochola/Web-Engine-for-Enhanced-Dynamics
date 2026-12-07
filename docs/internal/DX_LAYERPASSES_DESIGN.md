@@ -63,7 +63,7 @@ list the layer carries (`earlierPasses`), run just before it:
 
 The platformer's bloom (`bloomRows.frag` / `bloomColumns.frag`, and their WGSL), GPU per pass with
 `glFrameRecorder --gpu-draws`, headed, GTX 1650, 1920 x 1080, against E-450's one-pass version, then at half resolution
-for the rows pass. The picture: `compareCaptures.mjs` against the 289-fetch original (commit before 2d91a4f6), which is
+for the rows pass. The picture: `compareCaptures.mjs` against the 289-fetch original (commit before bc3f5ba9), which is
 the reference both versions approximate. Node: the layers' errors, the metadata, the pass order and targets (a harness
 worker), resizes (bind groups released before a target is destroyed), WGSL prelude bindings (`uSource` after `uScene`).
 

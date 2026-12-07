@@ -1,6 +1,6 @@
 # Decal stamp optimization hypotheses
 
-Falsifiable claims for speeding up blood-decal stamping — `src/util/decalStamp.js` (`stampParticleToTileBuffers`; since `ab581e81` it is `Decal.stampToTileBuffers` in [`src/core/decal.js`](../../../src/core/decal.js)), [`src/workers/particleWorker.js`](../../../src/workers/particleWorker.js) (`stampCollectedParticles`), and [`src/core/particleEmitter.js`](../../../src/core/particleEmitter.js) (`stampDecal`). Test **headless only** with the three-layer protocol below (Wave A of [`FEATURE_HYP_PROGRAM.md`](./FEATURE_HYP_PROGRAM.md)).
+Falsifiable claims for speeding up blood-decal stamping — `src/util/decalStamp.js` (`stampParticleToTileBuffers`; since `426aa630` it is `Decal.stampToTileBuffers` in [`src/core/decal.js`](../../../src/core/decal.js)), [`src/workers/particleWorker.js`](../../../src/workers/particleWorker.js) (`stampCollectedParticles`), and [`src/core/particleEmitter.js`](../../../src/core/particleEmitter.js) (`stampDecal`). Test **headless only** with the three-layer protocol below (Wave A of [`FEATURE_HYP_PROGRAM.md`](./FEATURE_HYP_PROGRAM.md)).
 
 ## Protocol (always headless)
 
@@ -10,7 +10,7 @@ Falsifiable claims for speeding up blood-decal stamping — `src/util/decalStamp
 | **L2** | `pnpm bench:feature:decal` (`DecalStampStressScene`) | `particle.DECAL_STAMP_MS` / `STEP_MS` (workload guard: `PARTICLES_STAMPED`) |
 | **L3** | `zenithalParticleTestScene` (opt-in, `--include-l3`) | `particle.STEP_MS` |
 
-Tournament (singles → pairs → stacks). Its runner and patch set were removed in `c40821ec` (2026-09-30); the results below are the record.
+Tournament (singles → pairs → stacks). Its runner and patch set were removed in `ae96eb0a` (2026-09-30); the results below are the record.
 
 **Accept (single)** if L1 correctness OK, target metric improves ≥3% median, non-target L1 not worse than −5%, `PARTICLES_STAMPED` workload drift ≤5%.
 
@@ -48,7 +48,7 @@ Auto-reject fired on non-target L1 multiply case only. Primary targets (multitil
 
 ## Patch layout
 
-Removed in `c40821ec`: the pre-opt baselines (`decal-hyps/baselineDecalStamp.js`, `baselineParticleEmitter.js`, `baselineParticleWorker.js`), the composable transforms (`decal-hyps/hypPatches.mjs`, `CANONICAL_ORDER = D1→D2→D3→D4→D5→D6`) and the tournament runner (`runDecalHypTournament.mjs`). Still in the tree:
+Removed in `ae96eb0a`: the pre-opt baselines (`decal-hyps/baselineDecalStamp.js`, `baselineParticleEmitter.js`, `baselineParticleWorker.js`), the composable transforms (`decal-hyps/hypPatches.mjs`, `CANONICAL_ORDER = D1→D2→D3→D4→D5→D6`) and the tournament runner (`runDecalHypTournament.mjs`). Still in the tree:
 
 - L1: [`tests/bench/decalMicrobench.mjs`](../../../tests/bench/decalMicrobench.mjs)
 - L2: [`tests/bench/stressScenes/decalStampStressScene.js`](../../../tests/bench/stressScenes/decalStampStressScene.js) + [`decals/decalStampDriver.js`](../../../tests/bench/stressScenes/decals/decalStampDriver.js)

@@ -1,6 +1,6 @@
 # DX-GPUANIM — animation frames picked on the GPU: sheets, DirectionalSprite, Adobe Animate and `.lpc` characters
 
-Written 2026-11-30 from main at 41a8aff8 and the owner's fork at 8a9d357 (the `.lpc` format as the owner fixed it
+Written 2026-11-30 from main at 1dfa910e and the owner's fork at 8a9d357 (the `.lpc` format as the owner fixed it
 that evening), after three code reads and a review of the draft against the code. Register row `DX-GPUANIM`; the owner
 started it on 2026-11-30. It supersedes E-145's note (`ADOBE_GPU_PLAN.md`) and reopens E-361's design A.
 
@@ -389,7 +389,7 @@ numbers.
   moving, with knobs `?count` and `?zoom`. It first runs on phase 5's CPU path.
 
 ### Phase 1 — the frame rule on the CPU for sheets and DirectionalSprite (2a)
-**Built on `dx/gpuanim`** (70df43c5, 0351d74c).
+**Built on `dx/gpuanim`** (5016197d, e7010446).
 - Anchor columns on `SpriteRenderer` (`animationStart`, `animationRate`), kept by the setters in
   `src/components/spriteRenderer.js`:
   - `startAnimationAt`: a new animation, `setSpritesheetAt`, a DirectionalSprite group or pin, and a spawn restart it;
@@ -499,7 +499,7 @@ numbers.
     pre-render at Predator (R-1100): about 1 % of its `STEP_MS`, under the 3 % hygiene bar.
 
 ### Phase 5 — clip tables and `.lpc` on the CPU path
-**Handoff (2026-11-30).** Phases 1–4 are on main (merge f39b261f; records R-2208 to R-2212). Start phase 5 in a fresh
+**Handoff (2026-11-30).** Phases 1–4 are on main (merge 07956d10; records R-2208 to R-2212). Start phase 5 in a fresh
 session on a new branch from main:
 - The owner's export: `d:\temp\character_male_2026-11-30T23-14-02.lpc` (zip version 2, see "Reference material"; 97
   actions expected). Copy it under `tests/fixtures/` with its credits, as the fixture.
@@ -599,8 +599,8 @@ measured, instead of new tables:
 - **Measure:** `preRenderEmitAdobeMicrobench` (no slower), and lpcCrowdScene on the CPU path (the baseline for phase 6).
 
 ### Phase 6 — pieces on the GPU (keyed) = E-145 + `.lpc`
-**In progress (2026-12-01, branch `dx/gpuanim-p6`).** Every step is committed: 1 and 3 (4980b911, 19d315e2, 9158a596),
-2, 4, 5 and 8 (c631af4e), 7 (570ed8d7) and 6 (d9d91cdf); the lit capture knobs ecaeed47; the record R-2217. Piece roots
+**In progress (2026-12-01, branch `dx/gpuanim-p6`).** Every step is committed: 1 and 3 (d61c3bdb, dc900577, e7eb44a9),
+2, 4, 5 and 8 (70c22515), 7 (e2e4d7f3) and 6 (270cb6d1); the lit capture knobs 31148ce8; the record R-2217. Piece roots
 draw and cast on the GPU in keyed frames, on both backends, with shadows on and with GPU particle groups among them.
 - **The table** (`src/render/pieceClipTable.js`, its header is the layout): sections of the clip table every program
   already binds (`uAnimClips`: no new binding), after the sheet clips; the header texel's z and w are the piece clips'
@@ -651,14 +651,14 @@ draw and cast on the GPU in keyed frames, on both backends, with shadows on and 
   overflow, a root with a sprite, bad clips) clean. New tests: `instancedSpriteKeyedPieces.test.js` (expansion, keys,
   records, the drop, step 8's pause and kept frame, `setPieceClips`), the worker's handshake in
   `preRenderEmitPieceRoots.test.js`, the by-row slots in `opaqueKeyedRowsWasm.test.js`.
-- **Pictures** (`compareCaptures --vs 9158a596`, the installed Chrome on the GTX 1650; the HEAD side is the CPU path):
+- **Pictures** (`compareCaptures --vs e7eb44a9`, the installed Chrome on the GTX 1650; the HEAD side is the CPU path):
   lpcCrowdScene `characters=2000&keyed=1&still=1` **0 of 921 600 pixels differ** on WebGL and on WebGPU (pre-render's
   queue 2 000 rows, Pixi 11 654 instances: the GPU path ran); `adobePieceCaptureScene` (new: willian and blue_character,
   mirrored, stretched, turned and translucent roots, held frames) 404 (WebGL) and 478 (WebGPU) of 921 600 differ, at
   most 2 of 255, on the stretched and turned willians: float32 rounding of the decomposed M on linearly filtered edges.
   Bench knobs added: lpcCrowdScene `?still=1` (held clips, no walking) and `?backend=webgpu` (until then a WebGPU query
   ran WebGL).
-- **Measured** (lpcCrowdScene `characters=N&zoom=0.05&keyed=1`, runPredatorAbab `--scene … --vs 9158a596 --fresh`, 3
+- **Measured** (lpcCrowdScene `characters=N&zoom=0.05&keyed=1`, runPredatorAbab `--scene … --vs e7eb44a9 --fresh`, 3
   pairs each, GTX 1650, STEP_MS − WAIT_MS, CPU path → GPU pieces):
 
   | characters | queue rows | Pixi | pre-render | logic | drawn fps |
@@ -668,16 +668,16 @@ draw and cast on the GPU in keyed frames, on both backends, with shadows on and 
   | 20 000 | 118 617 → 20 000 | 8.12 → 1.44 (−82 %, 3/3) | 4.03 → 2.58 | 1.09 → 1.10 | 59.6 → 60.1 |
 
   The runner's verdict reads "FAIL (load)": the queue-size load key moves −83 %, which is the change itself.
-  preRenderEmitAdobeMicrobench (10 000 willians on the CPU path, wasm), main 5d88bd25 against this tree, 8 interleaved
-  pairs: 37.4 → 41.7 ms (**+12 %, 8/8**, the same checksum). It is step 1's (9158a596 against this tree, 4 pairs: 41.4
+  preRenderEmitAdobeMicrobench (10 000 willians on the CPU path, wasm), main d9a50112 against this tree, 8 interleaved
+  pairs: 37.4 → 41.7 ms (**+12 %, 8/8**, the same checksum). It is step 1's (e7eb44a9 against this tree, 4 pairs: 41.4
   → 41.5 ms), and not its loop-invariant test: a build with the roots loop copied per mode (no GPU test in the CPU copy)
   read +16 % (6/6), so it was reverted. Code layout is the suspect (phase 5 read this bench −8 % unexplained).
-- **Fixed (R-2216, ac0d402a):** that +12 % was TurboFan's register allocation, not code layout: the piece loop's wasm
+- **Fixed (R-2216, 0c4cdd76):** that +12 % was TurboFan's register allocation, not code layout: the piece loop's wasm
   is the same in both builds, but in emit_rows (~80 KB of machine code) step 1's live values moved the allocator's
   choices and the loop went from 54 to 62 stack-slot loads a row. The pieces' optional columns (type, key, tiles, sort
   key, shadow) now go in loops of their own after the piece loop (28 slot loads a row): 37.15 → 41.80 → 37.15 ms, a tie
   with main (8 rounds, same checksum); Predator's sprite emit unchanged.
-- **Step 7 (casters, 570ed8d7):** `casters_keyed_scan` sends a GPU root (texture `PIECE_ROOT_TEXTURE`, pieces byte L)
+- **Step 7 (casters, e2e4d7f3):** `casters_keyed_scan` sends a GPU root (texture `PIECE_ROOT_TEXTURE`, pieces byte L)
   as one keyed caster row, frame float `PIECE_CAST_LAYER0 + 256 L` and its turn (rotC, rotS) where a sprite's row has
   its shadow offsets, so maxSun and a lamp's `maxShadowsPerLight` count characters, as the CPU path's one casting piece
   did. With the header's `GPU_FLAG_PIECE_CASTERS`, Pixi's `commitKeyedCasterRows` writes it as L rows (layer j:
@@ -692,11 +692,11 @@ draw and cast on the GPU in keyed frames, on both backends, with shadows on and 
   expanded caster rows 0.9 MB a frame more of uploads. Measured (R-2217, 3 pairs each, 3/3): Adobe lit 2 000, pre-render
   1.721 → 0.639 ms, Pixi 1.822 → 1.236 ms; lpcCrowd lit 10 000, pre-render 3.034 → 1.603 ms, Pixi 2.256 → 1.724 ms.
   Pictures: dxCaptureScene and particleCaptureScene 0 pixels on both backends; the lit scenes cast whole characters.
-- **Step 6 (proxies, d9d91cdf):** the entities batch records a frame's rows when its roots went as their layers and
+- **Step 6 (proxies, 270cb6d1):** the entities batch records a frame's rows when its roots went as their layers and
   maps a row to its first instance from the instances' row words (`instanceStarts`); `ProxyCollector.write` takes those
   starts, so the groups split the chunks between characters, and `setPieceClips` no longer waits for the proxies to be
   off. No scene draws GPU particles among piece characters: no picture.
-- **The CPU path's casters (f6c4db56, R-2219):** the owner's decision, the CPU path casts as the GPU path: every piece
+- **The CPU path's casters (7e1fd7de, R-2219):** the owner's decision, the CPU path casts as the GPU path: every piece
   stands on its root's ground, one caster a character. The emit gives a casting character's first row the height and
   the rest the height negated (the caster lists and the stamp take one row a character), each row its offset from the
   ground; `pack_piece_casters` stands the listed pieces on the ground (DX-CASTER code bit 21) and packs the characters'
@@ -715,7 +715,7 @@ draw and cast on the GPU in keyed frames, on both backends, with shadows on and 
   (a row a layer) could become a per-root row the shadow programs expand themselves; .lpc could cast its body layer
   alone if the GPU time matters there.
 - **Handoff:** next is the owner's look at the lit pictures (`adobePieceCaptureScene ?lit=1`, `lpcCrowdScene
-  ?keyed=1&lit=1`, against f3523309) and the ground question above, then the open items.
+  ?keyed=1&lit=1`, against 52ec5225) and the ground question above, then the open items.
 
 **Refined design (2026-11-30, after a map of the keyed pipeline).** What the code does today, and the order to build in:
 - **Today, in keyed frames:** a piece root's pieces are type-6 rows with `KEY_NONE`, so the keyed pack sends each as a

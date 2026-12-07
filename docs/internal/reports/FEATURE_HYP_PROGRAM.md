@@ -171,7 +171,7 @@ pnpm bench:micro:skip-work
 pnpm bench:micro:body-pack
 ```
 
-The tournament runners, `bench:spatial:campaign`, `bench:micro:pose-skip` and `bench:micro:particle-l1` were removed in `c40821ec`; the waves above keep their results.
+The tournament runners, `bench:spatial:campaign`, `bench:micro:pose-skip` and `bench:micro:particle-l1` were removed in `ae96eb0a`; the waves above keep their results.
 
 ## Related
 

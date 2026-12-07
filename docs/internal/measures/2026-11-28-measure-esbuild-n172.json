@@ -1,7 +1,7 @@
 {
  "name": "measure-esbuild-n172",
  "date": "2026-11-28",
- "a": "6b1603135f26ebb58427928e076b5ba4faf2a4bb",
+ "a": "4f396d2f8a885310d6fe55b73010acfa740e2150",
  "b": "c7bd410da94ecdcaaf1d0588d27949dcefaa26b5",
  "mode": "shell",
  "exact": {"a":{"version":"0.16.0","bytes":{"weed.prod.bundle.esm.min.js":{"raw":3995439,"gzip":1307155},"weed.bundle.esm.min.js":{"raw":4266240,"gzip":1388960},"engine.wasm":{"raw":348838,"gzip":87903},"box2dWasm.wasm":{"raw":429737,"gzip":164787}},"lines":{"code":101880,"comment":28550,"files":389},"tests":{"engine":3455,"demos":120}},"b":{"version":"0.16.4","bytes":{"weed.prod.bundle.esm.min.js":{"raw":3992300,"gzip":1397443},"weed.bundle.esm.min.js":{"raw":4262391,"gzip":1478226},"engine.wasm":{"raw":348838,"gzip":87903},"box2dWasm.wasm":{"raw":429737,"gzip":164787}},"lines":{"code":101880,"comment":28549,"files":389},"tests":{"engine":3441,"demos":120}}},

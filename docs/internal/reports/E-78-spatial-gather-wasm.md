@@ -42,7 +42,7 @@ checks the same over 45 frames at 16 500 entities.
 
 Preparing the C turned up N-63: from stamp frame 4096 the JavaScript dedup marker never matched its
 own stamp, so for half of every 8 191-frame cycle candidates were published once per cell. That was
-fixed in JavaScript first (`20485e8c`), so both gathers implement the same, correct dedup.
+fixed in JavaScript first (`4632c043`), so both gathers implement the same, correct dedup.
 
 ## Kernel
 
@@ -74,7 +74,7 @@ before the wiring):
 `BODY_COUNT`, `VISIBLE_ENTITIES`, `GPU_CASTERS`, `ENTITIES_PROCESSED` and `RENDER_QUEUE_SIZE` matched
 within 0.3 %. The gate first returned FAIL (load) because `FLOWFIELDS_COMPUTED` had a 245 % cv. Its
 median was 0 on both sides; one baseline run of twelve computed one flow field. The nav keys now have
-the same floor treatment the gate gives `ACTIVE_PARTICLES` and `DECAL_TILES_DIRTY` (`452f53c6`; NavStress
+the same floor treatment the gate gives `ACTIVE_PARTICLES` and `DECAL_TILES_DIRTY` (`864c7ffa`; NavStress
 runs about 6 a frame, so nav hypotheses stay gated), and the recorded sitting re-decided as
 **KEPT (product)**. Logic's +4.3 % in 4 of 6 pairs is under the gate's 75 % bar. Logic reads the same
 neighbour rows as before, and its load key matched within 0.05 %; Predator's A/A swings logic by 5–11 %.

@@ -1,6 +1,6 @@
 # Performance, GC Pressure, and API Ergonomics Audit & Optimization Plan
 
-**Audit Target:** Changes introduced since commit [`ae0f178da0fbe5a8e248795bf77b65658f5eee43`](../../..) through branch `improvements_mixed` ([`5c986922`](../../..))  
+**Audit Target:** Changes introduced since commit [`b960b426ab2b4107a3700a60f2b29183202480bd`](../../..) through branch `improvements_mixed` ([`ee36cad7`](../../..))  
 **Measurement Protocol:** Obeying [`docs/internal/HOW_WE_MEASURE.md`](../HOW_WE_MEASURE.md)  
 **Scope:** AudioWorklet thread safety, Box2D WASM memory management, hot-path garbage collection, compute & mesh batching, rendering synchronization, Tween thread partition safety, Camera deadzone/shake mechanics, TimeScale physics clamping, and API ergonomic consistency.
 

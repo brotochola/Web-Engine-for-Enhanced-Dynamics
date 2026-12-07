@@ -29,20 +29,20 @@ bits out.
   are listed for the JS and left alone; a frame with an Adobe root or a LiquidFun row is declined before
   anything is written. Play-once ends and missing textures come back as lists, because the end message,
   its entity-type filter and the warnings belong to the JS.
-- **Components at a byte offset** (`658bdb54`): `Component.initializeArrays(buffer, count, byteOffset)`,
+- **Components at a byte offset** (`efcda293`): `Component.initializeArrays(buffer, count, byteOffset)`,
   every override's tail views after it, and every binder (main thread, every worker, the pool
   components) passing `buffers.componentDataByte[name]`.
-- **The emit memory** (`4e37b91b`): with `wasm.preRenderEmit` on, the render-queue memory is made before
+- **The emit memory** (`3e49117d`): with `wasm.preRenderEmit` on, the render-queue memory is made before
   the component buffers and holds the SpriteRenderer, ShadowCaster and DecorationComponent blocks, bound
   there everywhere, and pre-render's emit state: the collector, the animation frame and clock, the
   texture each entity last drew (Pixi views it at its offset too), the texture tables, the kernel's
   result lists and column table. The lockstep visual suite was identical to the commit before, 0 of
   921 600 pixels in every exact scene.
-- **The client** (`5acea239`), `src/workers/preRenderEmitClient.js`: binds the module, writes the column
+- **The client** (`58843421`), `src/workers/preRenderEmitClient.js`: binds the module, writes the column
   table from the current views every call (the queue buffer alternates, and a scene may rebind its
   components) and refuses when a column it needs is outside the memory; writes the texture tables when
   the metadata arrives, and refuses metadata that does not fit them.
-- **The wiring** (`6dd088e2`): on a frame the persist check missed, `emitSpriteQueue` hands the collector
+- **The wiring** (`b19fe7b3`): on a frame the persist check missed, `emitSpriteQueue` hands the collector
   to the kernel before its loop; the listed rows are written by a copy of the loop's branches for
   particles, glows, bullets and trails, the ends go through the entity-type filter and the warnings are
   replayed under the JS's own keys. Custom layers, persist frames, Adobe and LiquidFun frames and frames
@@ -50,7 +50,7 @@ bits out.
 
 ## The kernel sitting
 
-`preRenderEmitWasmMicrobench` (`f46a8ae3`) builds Predator's mix on a real pre-render worker: 13 532 of
+`preRenderEmitWasmMicrobench` (`cdb475f2`) builds Predator's mix on a real pre-render worker: 13 532 of
 17 600 sprites on screen, on seven proxy sheets of `civil1.json`'s 54 animations (2 to 13 frames, speed
 0.15, 2 % play-once), and 10 120 of 20 000 grass blades after them, shadow casters on every sprite, Y-sort
 on. Both queue buffers and every column the emit reads sit in one shared memory, so both sides read the
@@ -88,7 +88,7 @@ either language; the Node bench reads hot data.
 
 ## The gate
 
-Predator against `22a9aa87`, the commit before the series, owner pre-render. Four pairs read pre-render
+Predator against `e7f4d0c0`, the commit before the series, owner pre-render. Four pairs read pre-render
 **5.107 → 4.916 ms, −2.5 %**, with every other worker 3–5 % worse, physics included, which no part of
 the change reaches. The session's A/A, the same commit on both sides, read REGRESSION too: renderer
 **+6.6 % (4/4)**, physics +3.1 % (3/4). Four more pairs, pooled to eight: **pre-render 5.054 → 4.666 ms,
@@ -104,7 +104,7 @@ switched off (`--override`), side B the same tree with it on. Spatial read +1.0 
 That night the owner found the headed Chrome window had been minimized for about half an hour, which covers the
 A/A and the same-build pair above. With the bench's launch flags a minimized window keeps its page "visible", so
 nothing caught it, but Windows slows a minimized window's processes. The runner now restores a window that opens
-minimized and watches it during the run, measuring a minimized run again (`092abe39`, `b14a6bc6`). E-112 re-gated
+minimized and watches it during the run, measuring a minimized run again (`b1f7532e`, `af6ab40e`). E-112 re-gated
 that way, with the stamp of E-114 switched off (`wasmOff=shadowStamp`) so the sitting holds the emit alone, 4 pairs:
 **pre-render 5.407 → 5.255 ms, −5.2 %, worse 1/4, KEPT (product)**; spatial +0.8 %, logic −2.6 %, physics −0.4 %,
 renderer +3.4 % (2/4). An A/A in the same conditions still read physics +8.5 % (4/4), so a side bias remains

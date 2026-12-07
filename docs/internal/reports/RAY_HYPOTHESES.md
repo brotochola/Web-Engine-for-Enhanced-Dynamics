@@ -10,7 +10,7 @@ Falsifiable claims for speeding up [`src/core/ray.js`](../../../src/core/ray.js)
 | **L2** | `pnpm bench:feature:ray` (RayStressScene) | `logic.RAYCAST_MS` (`RAYCAST_COUNT` ~512) |
 | **L3** | `pnpm bench:feature:ray:predator` | `logic.RAYCAST_MS` / `STEP_MS` |
 
-Tournament (singles → pairs → stacks). Its runner and patch set were removed in `c40821ec` (2026-09-30); the results below are the record.
+Tournament (singles → pairs → stacks). Its runner and patch set were removed in `ae96eb0a` (2026-09-30); the results below are the record.
 
 **Accept (single)** if L1 correctness OK, target metric improves ≥3% median, non-target L1 not worse than −5%, workload ±5%.
 
@@ -60,7 +60,7 @@ Post-merge sanity (RayStress L2): logic STEP ~2.2 ms (was ~2.8 ms BASE).
 
 ## Patch layout
 
-Removed in `c40821ec`: the pre-opt baselines (`ray-hyps/baselineRay.js`, `baselineUtils.js`), the composable transforms (`ray-hyps/hypPatches.mjs`, `CANONICAL_ORDER = H2→H6→H1→H3→H4→H5`) and the tournament runner (`runRayHypTournament.mjs`).
+Removed in `ae96eb0a`: the pre-opt baselines (`ray-hyps/baselineRay.js`, `baselineUtils.js`), the composable transforms (`ray-hyps/hypPatches.mjs`, `CANONICAL_ORDER = H2→H6→H1→H3→H4→H5`) and the tournament runner (`runRayHypTournament.mjs`).
 
 ## Related
 

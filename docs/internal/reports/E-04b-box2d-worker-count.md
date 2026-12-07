@@ -1,6 +1,6 @@
 # E-04b — the Box2D worker-count sweep: the solver really needs the cores, and nothing else benefits
 
-**Date:** 2026-10-18. **Anchor:** `d4933190`. **Verdict: `box2dWorkerCount: 4` confirmed. The confound is resolved.**
+**Date:** 2026-10-18. **Anchor:** `05556a73`. **Verdict: `box2dWorkerCount: 4` confirmed. The confound is resolved.**
 **Plan:** [`../EXECUTION_PLAN.md`](../EXECUTION_PLAN.md) § E-04b.
 
 ## The question
@@ -136,7 +136,7 @@ that fall back to the shipped value, so every existing invocation is unchanged:
 - `tests/bench/stressScenes/stationarySpatialScene.js` —
   `sceneNumberParam('box2dWorkerCount', 4)`.
 
-*(2026-10-20: since `a585e598` both read `numberOfPhysicsWorkers`, and
+*(2026-10-20: since `c6f7e51f` both read `numberOfPhysicsWorkers`, and
 `?box2dWorkerCount=` is ignored, so a re-run passes the new name, as
 `runBox2dWorkerCountSweep.mjs` already does. The re-run on the no-pool runtime is E-53.)*
 

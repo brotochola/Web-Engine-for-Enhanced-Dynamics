@@ -1,6 +1,6 @@
 # Diary of a one-night campaign
 
-Night of 15–16 September 2026. Target: 10 hours, cushion 11. Keep tree (HASH + P2 + P6 + hygiene + collision + counters) versus `main` `0695a8d` plus the same load counters.
+Night of 15–16 September 2026. Target: 10 hours, cushion 11. Keep tree (HASH + P2 + P6 + hygiene + collision + counters) versus `main` `faa50a0` plus the same load counters.
 
 This file is the **human** diary of that night. The runner writes `tests/results/scoreboard/report.md` (not kept). The hypothesis index is [`HYPOTHESIS_LOG.md`](../HYPOTHESIS_LOG.md). The feature map is [`FEATURE_INVENTORY.md`](./FEATURE_INVENTORY.md).
 
@@ -13,8 +13,8 @@ Start: 15 September 2026, ~21:25 Argentina time.
 Planned commands:
 
 ```bash
-pnpm bench:scoreboard --vs 0695a8d --only box2d,emit,steadyCombat --headed-only box2d,steadyCombat
-pnpm bench:scoreboard --vs 0695a8d --headed-only box2d,visPoly,steadyCombat --skip-node
+pnpm bench:scoreboard --vs faa50a0 --only box2d,emit,steadyCombat --headed-only box2d,steadyCombat
+pnpm bench:scoreboard --vs faa50a0 --headed-only box2d,visPoly,steadyCombat --skip-node
 ```
 
 Machine: Chromium headed and visible, not suspended, those windows not minimized.
@@ -51,7 +51,7 @@ Machine: Chromium headed and visible, not suspended, those windows not minimized
 
 **Numbers.** `pnpm test:node`: 437 pass, 0 fail (includes `tilemap has a seeded stress scene` and `--headed-only forces headed only`).
 
-**Verdict.** The tilemap row is no longer NA for lack of a scene. There are still no stress numbers versus `0695a8d` (those go in block D).
+**Verdict.** The tilemap row is no longer NA for lack of a scene. There are still no stress numbers versus `faa50a0` (those go in block D).
 
 **Next.** Block C, the keep as a package.
 
@@ -60,12 +60,12 @@ Machine: Chromium headed and visible, not suspended, those windows not minimized
 **What was done.** Not Predator. Not `runProductConfirm`.
 
 ```bash
-pnpm bench:scoreboard --vs 0695a8d --only box2d,emit,steadyCombat --headed-only box2d,steadyCombat
+pnpm bench:scoreboard --vs faa50a0 --only box2d,emit,steadyCombat --headed-only box2d,steadyCombat
 ```
 
 Durable copy: `tests/results/scoreboard/keep-bundle/report.md` (not kept) (the block D board will rewrite `report.md`).
 
-**Setup.** `test:node` 437/437. Visual lockstep **failed**: `spawn timeout: 0 need 9004` on Balls (0 bodies). The runner continued the speed rows. Headed 5 × 25000/18000 ms on Balls and steady combat. Emit stress 2 × 8 s / 10 s. Baseline `0695a8d` + counters. `src/` restored (`src/` git status clean).
+**Setup.** `test:node` 437/437. Visual lockstep **failed**: `spawn timeout: 0 need 9004` on Balls (0 bodies). The runner continued the speed rows. Headed 5 × 25000/18000 ms on Balls and steady combat. Emit stress 2 × 8 s / 10 s. Baseline `faa50a0` + counters. `src/` restored (`src/` git status clean).
 
 **Numbers.**
 
@@ -80,14 +80,14 @@ Durable copy: `tests/results/scoreboard/keep-bundle/report.md` (not kept) (the b
 ## Block D — Rest of the catalog (closed)
 
 ```bash
-pnpm bench:scoreboard --vs 0695a8d --headed-only visPoly --skip-node --skip-lockstep --only ray,rayVsBox2d,decals,integrate,spatial,liquidfun,liquidfunCouple,liquidfunQuery,queryAabb,nav,visPoly,tilemap,queryPublish,preRender,compute,decorations,bullets,spawn
+pnpm bench:scoreboard --vs faa50a0 --headed-only visPoly --skip-node --skip-lockstep --only ray,rayVsBox2d,decals,integrate,spatial,liquidfun,liquidfunCouple,liquidfunQuery,queryAabb,nav,visPoly,tilemap,queryPublish,preRender,compute,decorations,bullets,spawn
 ```
 
 Report: `tests/results/scoreboard/catalog-rest/report.md` (not kept). ~36 min. `src/` restored when the runner finished.
 
 **Setup.** Stress 2 × 8 s / 10 s. visPoly headed 5 × 25 s / 18 s. compute and zenithal **without** a window. Detailed stats off. `VISIBILITY_MS` came out 0.
 
-**Numbers (map).** Load OK except preRender (`BODY_COUNT` 0: the queue scene does not spawn bodies; the kernel +9.3% does not count). spawn FAIL: the Treiber kernel blew up on the `0695a8d` baseline (the scene did run, logic0 −4.2%).
+**Numbers (map).** Load OK except preRender (`BODY_COUNT` 0: the queue scene does not spawn bodies; the kernel +9.3% does not count). spawn FAIL: the Treiber kernel blew up on the `faa50a0` baseline (the scene did run, logic0 −4.2%).
 
 | Row | Verdict | Primary | Note |
 |------|-----------|----------|------|
@@ -110,7 +110,7 @@ Report: `tests/results/scoreboard/catalog-rest/report.md` (not kept). ~36 min. `
 | bullets | TIE | particle +1.6% | cache of `rayStress` |
 | spawn | FAIL | kernel BASE failed | scene logic0 −4.2% does not count |
 
-**Verdict.** Do not claim a better WeedJS. The actionable finding: the QueryAABB burst was still in `serviceQueryAabb` even though isolation had **dropped** it. WORSE kernels in modules that are not in the diff versus `0695a8d` are noise, not a worse champion.
+**Verdict.** Do not claim a better WeedJS. The actionable finding: the QueryAABB burst was still in `serviceQueryAabb` even though isolation had **dropped** it. WORSE kernels in modules that are not in the diff versus `faa50a0` are noise, not a worse champion.
 
 **Next.** Revert the burst. Remeasure queryAabb only. visPoly with `--detailed-stats` (there is room). Nav: two hypotheses on the production Dijkstra.
 
@@ -119,7 +119,7 @@ Report: `tests/results/scoreboard/catalog-rest/report.md` (not kept). ~36 min. `
 **What was done.** `serviceQueryAabb` in [`src/box2d/weedjsPost.js`](../../../src/box2d/weedjsPost.js) again calls only `servicePendingQuery` (one at a time). The burst was a leftover: AABB isolation **dropped** it (+835%) and the keep package was not supposed to include it.
 
 ```bash
-pnpm bench:scoreboard --vs 0695a8d --only queryAabb --skip-node --skip-lockstep --skip-kernels
+pnpm bench:scoreboard --vs faa50a0 --only queryAabb --skip-node --skip-lockstep --skip-kernels
 ```
 
 **Setup.** Stress 2 × 8 s / 10 s, headless.
@@ -131,7 +131,7 @@ pnpm bench:scoreboard --vs 0695a8d --only queryAabb --skip-node --skip-lockstep 
 ## visPoly with detailed stats (closed)
 
 ```bash
-pnpm bench:scoreboard --vs 0695a8d --only visPoly --headed-only visPoly --skip-node --skip-lockstep --detailed-stats
+pnpm bench:scoreboard --vs faa50a0 --only visPoly --headed-only visPoly --skip-node --skip-lockstep --detailed-stats
 ```
 
 Report: `tests/results/scoreboard/vispoly-detailed/report.md` (not kept).
@@ -150,7 +150,7 @@ Two hypotheses against the current tree. Scene `NavStressScene`, headless 2 × 8
 
 **N2_gridHeight.** Local `gridHeight` in `computeFlowfield`. KEPT: particles 2.263 → 2.143 ms (**−5.3%**), logic0 −2.1%, load OK. n=2 screening. **Merged** in `src/workers/particleWorker.js`.
 
-**Verdict.** N2 is the current champion of that row against tonight's code, not against main. Do not claim Nav cheaper than `0695a8d` (board D was a WORSE from the copied kernel).
+**Verdict.** N2 is the current champion of that row against tonight's code, not against main. Do not claim Nav cheaper than `faa50a0` (board D was a WORSE from the copied kernel).
 
 ## Map at the close of the night
 
@@ -169,8 +169,8 @@ Keep as a package (headed 5 runs): emit KEPT, box2d TIE, steadyCombat KEPT. AABB
 **Remeasure.**
 
 ```bash
-pnpm bench:scoreboard --vs 0695a8d --only queryAabb --skip-node --skip-lockstep --skip-kernels
-pnpm bench:scoreboard --vs 0695a8d --only box2d,emit,steadyCombat --headed-only box2d,steadyCombat
+pnpm bench:scoreboard --vs faa50a0 --only queryAabb --skip-node --skip-lockstep --skip-kernels
+pnpm bench:scoreboard --vs faa50a0 --only box2d,emit,steadyCombat --headed-only box2d,steadyCombat
 ```
 
 - queryAabb: physics +6.3% (0.201→0.213 ms) protocol WORSE; **not** +thousands %. Copy: `tests/results/scoreboard/queryaabb-after-strip/`.

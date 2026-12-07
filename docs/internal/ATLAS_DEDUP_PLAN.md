@@ -1,6 +1,6 @@
 # DX-ATLASDEDUP — identical pictures packed once in the bigAtlas
 
-Filed 2026-11-30 at the owner's request; **built 2026-12-06** (fffce8b5, premise R-2248, result R-2249; the result is
+Filed 2026-11-30 at the owner's request; **built 2026-12-06** (56a25739, premise R-2248, result R-2249; the result is
 below the plan). When a scene loads several spritesheets (or images) that hold the same drawings, the packer
 (`src/core/atlas/atlasBuild.js`, `buildBigAtlas`) placed each copy in the atlas. Now it notices identical pictures,
 packs one and points every frame that shows it at that one rectangle.

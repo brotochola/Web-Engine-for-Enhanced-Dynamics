@@ -23,7 +23,7 @@ to R-1674, R-1680).
 
 ## Work, by agent and file
 
-Each agent works in its own worktree and branch, made from main 510c1df5. No two agents edit the same file, except for
+Each agent works in its own worktree and branch, made from main a5368629. No two agents edit the same file, except for
 the shared files listed at the end. Those get disjoint sections, and their conflicts are merged by hand.
 
 ### Agent A: E-537, then E-540 (branch `ecs/e537-e540`, worktree `D:/xampp/htdocs/weed-par-ecs-a`)
@@ -128,7 +128,7 @@ edits only its own declarations and paragraphs. Conflicts are merged by hand.
 1. Merge each branch into main with `--no-ff` after `npm run test:node` and `npm run test:demos` pass. Then rebuild
    and check the bundles (`make_bundle`, `check:dist`, `test:bundle`, `test:node:bundle`), and commit `dist/`.
 2. Run the final pass on the merged main, with every trace:
-   - STEP_MS per worker, in a Predator gate against 510c1df5;
+   - STEP_MS per worker, in a Predator gate against a5368629;
    - logic and page heap sampling in Chrome during the mixed battle (`heapSampleWorkers.mjs`), before and after;
    - deopts and IC states (`summarizeV8Deopt.mjs`);
    - CPU profiles of logic;

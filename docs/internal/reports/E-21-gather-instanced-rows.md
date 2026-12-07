@@ -1,6 +1,6 @@
 # E-21 — `gatherInstancedRows` is dead in production, and a report claimed otherwise
 
-**Date:** 2026-10-18. **Anchor:** `d4933190`. **Verdict: documentation fixed (hygiene). No behaviour change.**
+**Date:** 2026-10-18. **Anchor:** `05556a73`. **Verdict: documentation fixed (hygiene). No behaviour change.**
 **Plan:** [`../EXECUTION_PLAN.md`](../EXECUTION_PLAN.md) § E-21.
 
 ## Finding

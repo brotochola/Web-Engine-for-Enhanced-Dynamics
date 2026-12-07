@@ -1,6 +1,6 @@
 # E-24 — the frame schedule: instrumented, and the instrument was deleted
 
-**Date:** 2026-10-18. **Anchor:** `d4933190`. **Verdict: screened. Blocked on a working instrument.**
+**Date:** 2026-10-18. **Anchor:** `05556a73`. **Verdict: screened. Blocked on a working instrument.**
 
 The block was lifted the same day by the in-engine clock. The answer is in [`E-24-frame-phase.md`](./E-24-frame-phase.md). This file is the trace attempt only.
 **Plan:** [`../EXECUTION_PLAN.md`](../EXECUTION_PLAN.md) § E-24.

@@ -20,20 +20,20 @@ whole `stampLightRange` call in C, with the same bits out, makes Predator's pre-
   the same casters are kept on ties), the per-caster nearest lights, and the append. Distances are stored as float
   where the JS stores them into a Float32Array, and `Math.floor(..) | 0` goes through an exact ECMAScript ToInt32, so
   casters past 2^31 world units bin as the JS bins them. The lights are a table of five doubles.
-- **The memory** (`1d8ffe1f`): the sun rows and the stamp output were already GPU-queue regions of the render-queue
+- **The memory** (`c1c6450f`): the sun rows and the stamp output were already GPU-queue regions of the render-queue
   memory; the stamp's scratch (candidates, distances, order, kept list, the grid, the nearest lights per caster) and
   the light table become stamp regions there, sized from the GPU queue's sun cap and the lighting config, under
   `wasm.shadowStamp`.
-- **The client** (`688bc147`), `src/render/shadowStampClient.js`: writes the column table and the light table each
+- **The client** (`55b6ae47`), `src/render/shadowStampClient.js`: writes the column table and the light table each
   call, and declines a call the regions cannot hold (more casters, lights or slots per entity than the scene was made
   with, or an array elsewhere), which then stamps in JS.
-- **The wiring** (`d66e192d`): `_stampAgainstSun` stamps through the kernel. A small fix went with it (`510b2783`):
+- **The wiring** (`99698fab`): `_stampAgainstSun` stamps through the kernel. A small fix went with it (`e6c0dd00`):
   the light slots `_collectStampLights` fills now start with every field, the doubles as doubles, so filling them no
   longer moves them to a new map. All 8 dist bundles embed and load the module.
 
 ## The kernel sitting
 
-`shadowStampWasmMicrobench` (`bcaba94e`) on `shadowStampMicrobench`'s Predator fixture: 48 lights, 16 424 casters,
+`shadowStampWasmMicrobench` (`497f74dd`) on `shadowStampMicrobench`'s Predator fixture: 48 lights, 16 424 casters,
 512 shadows per light and 3 per entity, every array in one shared memory, the light table written on every call as a
 product wrapper would. Checksums equal over the stamp rows, their light indices and the cursor. Alternating processes,
 5 rounds, Node 22: **897.7 → 1 794.0 ops/s, +99.8 %, every one of the 25 round pairs won**. The plain path (no
@@ -59,7 +59,7 @@ Two short Predator runs each way with detailed stats on: `SHADOW_Q_MS` 2.569 and
 
 The first gate was taken while the owner's Chrome window was minimized and read physics +17.9 % and renderer
 +11.5 %, which a pre-render change cannot do. The runner then learned to restore and watch the window
-(`092abe39`, `b14a6bc6`). Predator against `ce19b364`, the commit before the light-slot fix and the stamp series, 4
+(`b1f7532e`, `af6ab40e`). Predator against `ea4710ad`, the commit before the light-slot fix and the stamp series, 4
 pairs, window watched: **pre-render 5.287 → 4.692 ms, −10.3 %, worse 0/4**; logic −11.3 % (0/4), spatial +0.8 %,
 physics +2.9 %, renderer +0.1 %, load keys within 0.8 %. The session's watched A/A read physics +8.5 % (4/4) on
 identical code (REVIEW_PLAN M13), which covers every other worker's move here.

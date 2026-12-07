@@ -231,8 +231,8 @@ it: DevTools → Application → Service workers → Unregister.
 a server without isolation headers, with the worker at the root (src mode) or next to
 `dist/index.html` (bundles). The bundle cases need `dist/` rebuilt.
 
-**The bundles, 2026-10-28** (`tests/bench/isolationBundleSmoke.mjs`, 48c26573; Chrome 156, headed): all
-eight bundles built from the working tree at 417b5f0a (`check:dist` matching), each through `dist/weed-sw.js`
+**The bundles, 2026-10-28** (`tests/bench/isolationBundleSmoke.mjs`, c5f37411; Chrome 156, headed): all
+eight bundles built from the working tree at 5cdd5e64 (`check:dist` matching), each through `dist/weed-sw.js`
 on a server without the headers (first visit 2 loads, return visit 1, hard reload 2) and on one with them
 (1 load, nothing registered): **32/32**. Every case isolated, BallsScene running (204 entities, Box2D on four
 threads and the renderer past 10 frames each), drawn, no page error, no overlay. Load time on that build
@@ -258,17 +258,17 @@ threads and the renderer past 10 frames each), drawn, no page error, no overlay.
 | Both of the above with a leftover `weed-sw.js` on the same port | Both still work; the `/__weed/reload` stream never reaches the worker |
 
 **The rows run 2026-10-28.**
-- **Firefox** (`isolationWorkerSmoke.mjs --browser firefox`, 26c24b2e; the installed Firefox 159 through
+- **Firefox** (`isolationWorkerSmoke.mjs --browser firefox`, a472ca5a; the installed Firefox 159 through
   `stockFirefox.mjs`, Playwright's Firefox not being Firefox's speed): first visit (2 loads, isolated, the scene
   drawing, the worker registered), return visit (1 load), real headers (1 load, nothing registered): 3/3.
-- **Audio** (8a67ebe8): through the worker the engine's mixer starts with its shared buffer, and a worklet loaded
+- **Audio** (147ce838): through the worker the engine's mixer starts with its shared buffer, and a worklet loaded
   by URL as the mixer is receives a `SharedArrayBuffer` posted to it (`isolation/sabProbeProcessor.js`).
-- **The allowed frame** (8a67ebe8): **does not work, and cannot.** An isolated parent refuses a frame from another
+- **The allowed frame** (147ce838): **does not work, and cannot.** An isolated parent refuses a frame from another
   site whose response lacks CORP and COEP (`net::ERR_BLOCKED_BY_RESPONSE`), and that first response comes before
   `weed-sw.js` can be installed there (nor does a worker from a direct visit reach a third-party frame). A game in
   an isolated portal needs its host to send the headers (itch.io's SharedArrayBuffer option does). The case
   asserts the refusal; DEPLOY.md's "Game portals" says so.
-- **`npm run dev`** (`isolationDevSmoke.mjs`, 8304e508): a scene script written again is hot swapped with no
+- **`npm run dev`** (`isolationDevSmoke.mjs`, de01e169): a scene script written again is hot swapped with no
   navigation and no worker registered; an asset reloads the page once with the scene's state kept. The same with
   a `weed-sw.js` left registered on the port by `npm run dev:sw`: 4/4. The Chromium smoke is 13/13 with the new
   cases.
@@ -281,7 +281,7 @@ threads and the renderer past 10 frames each), drawn, no page error, no overlay.
   and worker scripts. Keep the narrow version only if it is not slower and passes phase 2.
 
 **Phase 3 done (2026-10-28, Chrome 156, GTX 1650, headed).** `tests/bench/isolationLoadTime.mjs`
-(1ade2dea, e8f4ba74): the time from the navigation to the renderer's first published frame, 10
+(c2ccd619, 8d3a2045): the time from the navigation to the renderer's first published frame, 10
 runs a row in rotating order, a fresh context a run, after one unrecorded warm-up visit (the
 session's first paid 4.7 s for the GPU process). Medians (p25–p75), ms:
 
@@ -300,7 +300,7 @@ The Static Routing column is a second sitting (headers 552 / 442 / 1 181 / 1 118
   visit from source (1 680 against 1 431 ms), where every module request goes through it. Decision 2
   stands.
 - **Source through the worker** (`npm run dev:sw`): a return visit was 330 to 370 ms slower than
-  real headers, and the Static Routing API did not help. **Found and fixed the same day (417b5f0a):**
+  real headers, and the Static Routing API did not help. **Found and fixed the same day (5cdd5e64):**
   a module worker's imports carry the worker's destination (`worker`), so the filter for "worker
   scripts" rewrote all 728 imports of the engine's workers through `fetch` and a new `Response`; the
   Static Routing rules sent them to the fetch handler for the same reason. The imports are mode
@@ -311,7 +311,7 @@ The Static Routing column is a second sitting (headers 552 / 442 / 1 181 / 1 118
   against 1 087), so the worker ships without them. The main thread's own 175 modules were never the
   cost: 140–153 ms to load the graph controlled or not, with or without a fetch handler.
 - **Runtime:** Predator, 4 pairs, one build, real headers against the worker on a return visit
-  (`weedIsolation=sw`, f5eb5417): logic +0.7 %, spatial 0.0 %, renderer −3.1 %, pre-render −3.2 %,
+  (`weedIsolation=sw`, 197c7309): logic +0.7 %, spatial 0.0 %, renderer −3.1 %, pre-render −3.2 %,
   physics −5.9 % (cv 8/12 %), presented 60 both. No difference, as expected: the worker only touches
   loading.
 
@@ -324,23 +324,23 @@ The Static Routing column is a second sitting (headers 552 / 442 / 1 181 / 1 118
 ## 5. Items (one commit each)
 
 - [x] **SW-1** `fix(engine)`: `GameEngine` survives a page without SharedArrayBuffer, so the
-  existing message becomes reachable. Done 2026-10-23 (`2da0511c`): the presenting flag falls back to a plain
+  existing message becomes reachable. Done 2026-10-23 (`1480c146`): the presenting flag falls back to a plain
   `ArrayBuffer`; `tests/node/engineWithoutIsolation.test.js` runs the real constructor and
   `Scene.init` on a fake page with SharedArrayBuffer deleted (the old code throws the ReferenceError).
 - [x] **SW-2** `test(helpers)`: the static server can omit the isolation headers; second origin.
-  Done 2026-10-23 (`36195d0a`): `createStaticBenchmarkServer(root, port, { isolationHeaders: false, files })`;
+  Done 2026-10-23 (`78892090`): `createStaticBenchmarkServer(root, port, { isolationHeaders: false, files })`;
   `files` maps a URL to another file under the root (`/weed-sw.js` → the worker's source). A second
   instance on another port is the second origin. `tests/node/staticBenchmarkServer.test.js`.
 - [x] **SW-3** `feat(engine)`: `weed-sw.js`, the gate and the `GameEngine` wiring, with the
   phase 1 Node tests. Done 2026-10-23: `src/workers/isolationServiceWorker.js`;
   `ensureCrossOriginIsolation()` in `src/util/crossOriginIsolation.js` (the table's rows, reasons in
-  `ISOLATION_REASONS`, the marker `weed.isolationReload`; commit `d8a01c5b`); `GameEngine` starts it in the constructor
+  `ISOLATION_REASONS`, the marker `weed.isolationReload`; commit `928fb7d4`); `GameEngine` starts it in the constructor
   and `loadScene` waits for it; option `isolationServiceWorker` (default `'weed-sw.js'`) in
   `ENGINE_DEFAULTS` and `types/weed.d.ts`. Tests: `isolationServiceWorker.test.js` (the worker in a
   `vm`, restarts included), `crossOriginIsolation.test.js` (every row), `engineWithoutIsolation.test.js`
   (the real constructor, `Scene.init` and `loadScene`).
 - [x] **SW-4** `test(bench)`: the phase 2 end-to-end isolation smoke test. Done 2026-10-23
-  (`ab8dc717`): `tests/bench/isolationWorkerSmoke.mjs`, Chromium, 11 cases, all passing twice in a
+  (`93d50978`): `tests/bench/isolationWorkerSmoke.mjs`, Chromium, 11 cases, all passing twice in a
   row with the gate fix that followed (see "Found during implementation"): first visit (2 loads,
   isolated, the scene draws, no overlay), return visit (1), hard reload (2), stopped worker (1),
   real headers (no registration), a 404 worker, no service worker API, another worker owning the
@@ -351,13 +351,13 @@ The Static Routing column is a second sitting (headers 552 / 442 / 1 181 / 1 118
   and black-until-first-frame screenshots.
 - [x] **SW-5** `build`: the `dist/weed-sw.js` artifact. Done 2026-10-23: `writeIsolationServiceWorker()`
   in `scripts/buildBundle.js` copies the source byte for byte after the bundles, and the cleanup keeps
-  it (`dbe9353d`). `dist/` is committed, so `dist/weed-sw.js` was written by that function alone (no bundle
+  it (`e4ebc022`). `dist/` is committed, so `dist/weed-sw.js` was written by that function alone (no bundle
   rebuild); `isolationServiceWorkerArtifact.test.js` fails when it goes stale.
 - [x] **SW-6** `package.json`: `files` and `exports` for `weed-sw.js`, on its own. Done 2026-10-23
-  (`e27a3f55`): `dist/weed-sw.js` in `files`, `"./weed-sw.js"` in `exports`; `npm pack --dry-run`
+  (`22b3c2c8`): `dist/weed-sw.js` in `files`, `"./weed-sw.js"` in `exports`; `npm pack --dry-run`
   lists it; `packageExports.test.js`.
 - [x] **SW-7** `template`: copy `weed-sw.js`, with its test. Done 2026-10-23: `scripts/build.mjs` copies
-  it next to `dist/index.html` when the installed engine has it, and keeps `_headers` (`93042637`);
+  it next to `dist/index.html` when the installed engine has it, and keeps `_headers` (`d7f8631c`);
   `createWeedGame.test.js` builds once without it (an older engine) and once with it.
 - [x] **SW-8** `docs`: DEPLOY.md and the error text. Done 2026-10-23: DEPLOY.md's opening now offers
   `weed-sw.js` beside the headers, a "Without headers" section (where it goes for npm, the

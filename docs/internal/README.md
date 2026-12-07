@@ -11,11 +11,11 @@ The active work order lives in [`hypotheses.json`](./hypotheses.json) as `rank` 
 order unless the owner asks for something specific:
 
 1. **Etapa 1 — Immediate close-out (done):** `E-591` (Box2D narrow-phase read-ahead: physics -3.4 % and -4.8 % in
-   Predator's opening fight, R-2274, merged f36e548e), `N-478` (the `physics.contactRingCapacity` default from body pools, R-2202), `N-187` (G-buffer words kept when queue
+   Predator's opening fight, R-2274, merged fd310b78), `N-478` (the `physics.contactRingCapacity` default from body pools, R-2202), `N-187` (G-buffer words kept when queue
    rows expand, e.g. Adobe Animate, R-2264) and `N-479` (`ParticleEmitter` skips untweened sparks' tween columns,
-   R-2266), both merged in a0751232.
+   R-2266), both merged in d00119ca.
 2. **Etapa 2 — Approved GPU / lighting wins (done):** `DX-LIGHTTICK` kept (`lighting.updateInterval`: at 2 the light's
-   GPU passes -35 to -38 % on the Radeon iGPU, the renderer's step -5 to -38 %, R-2277, merged 0de856ad), `E-400`
+   GPU passes -35 to -38 % on the Radeon iGPU, the renderer's step -5 to -38 %, R-2277, merged 080e8c01), `E-400`
    answered (the people already read mip levels since E-204, R-2275), `E-585` kept (the lamps' map in 16-bit depth,
    R-2276).
    Then, by the owner's call of 2026-12-06, done and merged on 2026-12-07: `DX-MESSAGES` (one way to message anything:
@@ -81,7 +81,7 @@ order unless the owner asks for something specific:
 | [`ISOLATION_SERVICE_WORKER_PLAN.md`](./ISOLATION_SERVICE_WORKER_PLAN.md) | SharedArrayBuffer without COOP/COEP headers: our own service worker, test plan, items (SW-xx), open decisions. |
 | [`ADOBE_GPU_PLAN.md`](./ADOBE_GPU_PLAN.md) | E-145: Adobe Animate pieces expanded on the GPU, the design note and the prototype's order of work. Superseded by `GPU_ANIMATION_PLAN.md`. |
 | [`GPU_ANIMATION_PLAN.md`](./GPU_ANIMATION_PLAN.md) | Under way (DX-GPUANIM, started 2026-11-30): every animation frame picked on the GPU, for sheets, `DirectionalSprite`, Adobe Animate and `.lpc` characters (the owner's LPC generator fork); one clock, clip tables, the record in the keyed statics, pieces expanded on the GPU; the owner's decisions, phases 0 to 8 and F, what each kind of scene gains. |
-| [`ATLAS_DEDUP_PLAN.md`](./ATLAS_DEDUP_PLAN.md) | Done (DX-ATLASDEDUP, built 2026-12-06, fffce8b5): the bigAtlas packs identical pictures once (frames with the same pixels share one rectangle, every frame keeps its own json entry); the plan, the result (Adobe atlases -63 to -67 %, LPC sheet sets -10 to -15 %, the crowd -3 to -4 %), what is left for later. |
+| [`ATLAS_DEDUP_PLAN.md`](./ATLAS_DEDUP_PLAN.md) | Done (DX-ATLASDEDUP, built 2026-12-06, 56a25739): the bigAtlas packs identical pictures once (frames with the same pixels share one rectangle, every frame keeps its own json entry); the plan, the result (Adobe atlases -63 to -67 %, LPC sheet sets -10 to -15 %, the crowd -3 to -4 %), what is left for later. |
 | [`ONE_PATH_REVIEW.md`](./ONE_PATH_REVIEW.md) | Open (DX-ONEPATH, filed 2026-11-30): clean up multiple paths and ways to do the same thing, each reviewed; what was known when filed (the sprite pipeline's keyed, indexed and split paths, the 27 pack entry points, doubles seen in passing) and a first proposal. |
 | [`RENDER_KNOBS_REVIEW.md`](./RENDER_KNOBS_REVIEW.md) | DX-ONEPATH (2026-12-01): a newcomer's review of every rendering config knob, a verdict each (format switches to delete, renames, capacity keys that size themselves); step 0 of the plan does its first half. |
 | [`CUSTOM_WORKERS_PLAN.md`](./CUSTOM_WORKERS_PLAN.md) | Built on `dx/customworker` (DX-CUSTOMWORKER, filed 2026-12-05, built 2026-12-07; not merged, the owner sees the API first): a game's own workers, a class that extends `WEED.CustomWorker` declared by the scene, run off the frame chain with a logic worker's access. What the owner decided, the API, why a façade, items CW-0 to CW-7 (every list a worker kind touches, the per-worker pieces, life cycle, guide, weather demo, tests), the open questions. |

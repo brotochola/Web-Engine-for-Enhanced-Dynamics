@@ -3053,18 +3053,18 @@ That worker is hot, and it is the wrong function. The catalog row is Box2D `cast
 
 `gpuShadowCasters.js` is still the largest unworked trace entry. It is not a hypothesis in this plan. B-03's per-tile generation counters, B-06's double buffer, and F-01's ring-drain signatures stay deferred.
 
-The scoreboard against `5ef9775e` is the last measurement. Its drift line is the entry after this one.
+The scoreboard against `0b20f3ba` is the last measurement. Its drift line is the entry after this one.
 
 ---
 
-## 2026-10-14 21:45 - Scoreboard vs 5ef9775e. The tree is not claimed faster.
+## 2026-10-14 21:45 - Scoreboard vs 0b20f3ba. The tree is not claimed faster.
 
-`pnpm bench:scoreboard --vs 5ef9775e` died in the lockstep gate:
+`pnpm bench:scoreboard --vs 0b20f3ba` died in the lockstep gate:
 
     spawn timeout: 3004 need 9004
     spawn timeout: 2404 need 9004   (second run, this tree, balls alone)
 
-The same command from the worktree whose `src/` is `5ef9775e` died the same way, at 2104 of 9004. Balls schedules 9000 `setTimeout`s. Headless Chromium does not get them all out inside the 120 s wait, on the code this campaign started from and on the code it ends with. That failure is not a regression in the hygiene above.
+The same command from the worktree whose `src/` is `0b20f3ba` died the same way, at 2104 of 9004. Balls schedules 9000 `setTimeout`s. Headless Chromium does not get them all out inside the 120 s wait, on the code this campaign started from and on the code it ends with. That failure is not a regression in the hygiene above.
 
 The catalog was then run with `--skip-lockstep`. test:node was 964/964 inside that run. Detailed stats off. 38 rows. Report: `tests/results/scoreboard/report.md`.
 
@@ -3074,7 +3074,7 @@ The catalog was then run with `--skip-lockstep`. test:node was 964/964 inside th
 
 Balls is the box2d row. Physics is the primary and it is above the floor: **8.209 → 8.127 ms (−1.0 %), TIE**, `BODY_COUNT` matched. logic0 on that row is 0.314 → 0.330 ms. That base is under 3 ms, so the +5.1 % is the idle-worker percentage this close stopped printing, and it is not a judged regression.
 
-liquidfunQuery is the row that actually got worse above the floor: physics **12.003 → 12.758 ms (+6.3 %)**, load OK. Nothing in the hygiene of this close touches that query. It is the whole tree since `5ef9775e`, and it is why the board is not green.
+liquidfunQuery is the row that actually got worse above the floor: physics **12.003 → 12.758 ms (+6.3 %)**, load OK. Nothing in the hygiene of this close touches that query. It is the whole tree since `0b20f3ba`, and it is why the board is not green.
 
 visPoly, which is where H-04, H-05, and H-06 live, came back KEPT: preRender **9.035 → 7.396 ms (−18.1 %)**, load OK. The scoreboard does not split that among the three hoists and H-19. It is the catalog row, not a new sitting of any one of them.
 
@@ -3086,10 +3086,10 @@ steadyCombat is KEPT on gameplay numbers that sit under a millisecond (particle 
 
 ## 2026-10-14 22:35 - The six WORSE rows, re-sat. None of them held.
 
-The full board was one long sitting. Four of the six WORSE kernels time files `git diff 5ef9775e` does not touch: `ray.js`, `tileMap.js`, `pinGpuTexture.js`, `sortIndexByKey.js`. liquidfunQuery’s physics samples overlapped (11.284–12.721 against 12.350–13.166). So the six were run again, alone:
+The full board was one long sitting. Four of the six WORSE kernels time files `git diff 0b20f3ba` does not touch: `ray.js`, `tileMap.js`, `pinGpuTexture.js`, `sortIndexByKey.js`. liquidfunQuery’s physics samples overlapped (11.284–12.721 against 12.350–13.166). So the six were run again, alone:
 
 ```
-pnpm bench:scoreboard --vs 5ef9775e --only ray,rayVsBox2d,liquidfunQuery,tilemap,decalPremultiply,painterRadix --skip-lockstep --skip-node
+pnpm bench:scoreboard --vs 0b20f3ba --only ray,rayVsBox2d,liquidfunQuery,tilemap,decalPremultiply,painterRadix --skip-lockstep --skip-node
 ```
 
 | row | first sitting | this sitting |
@@ -3102,7 +3102,7 @@ pnpm bench:scoreboard --vs 5ef9775e --only ray,rayVsBox2d,liquidfunQuery,tilemap
 | decalPremultiply | kernel −4.6 % | kernel +6.3 % |
 | painterRadix | kernel −4.2 % | kernel −2.7 %, **TIE** |
 
-`ray.js` and `grid.js` are the same blob in this tree and in the `5ef9775e` worktree (`git hash-object` matches). With detailed stats on, both trees cast 3072 rays a frame and `RAYCAST_MS` was 4.090 → 4.036. The ray functions are not slower. The +5.6 % logic step did not survive the next pair. The B-04 `typeof window` guard was not removed: rayVsBox2d’s kernel came back inside 3 %, and the guard does not run inside the physics step that liquidfunQuery times.
+`ray.js` and `grid.js` are the same blob in this tree and in the `0b20f3ba` worktree (`git hash-object` matches). With detailed stats on, both trees cast 3072 rays a frame and `RAYCAST_MS` was 4.090 → 4.036. The ray functions are not slower. The +5.6 % logic step did not survive the next pair. The B-04 `typeof window` guard was not removed: rayVsBox2d’s kernel came back inside 3 %, and the guard does not run inside the physics step that liquidfunQuery times.
 
 No source edit for those six. `productVerdict` still leaves a step-floor row as FAIL, and it no longer counts that FAIL in the “do not claim a better WeedJS” line. A sub-floor pair is not a regression.
 

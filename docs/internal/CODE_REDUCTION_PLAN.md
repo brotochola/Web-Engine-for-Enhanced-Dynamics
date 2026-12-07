@@ -11,7 +11,7 @@ compatibility, dead code, and code that could be managed better, all without los
 
 ## Where it stands
 
-Main at e3283426. Counted without the generated files (`src/box2d/box2dWasm.js`, `src/wasm/engine.js`,
+Main at b0e52f6f. Counted without the generated files (`src/box2d/box2dWasm.js`, `src/wasm/engine.js`,
 `src/vendor/pixi.min.js`):
 
 | folder | code lines | comment lines |
@@ -55,11 +55,11 @@ The estimate is 5 000 to 6 500 code lines out of `src/` (5 to 7 %), plus about 1
 public API whole (rule 9). Phase E (physics as a module worker) adds about 700 more. The line estimates are the
 audit's; the result is counted (CR-0, and at the end).
 
-**Main moved before this plan landed.** At fa12bc91, `src/` has 97 517 code lines, `engine.wasm` 355 529 bytes and
-the prod bundle 3 800 634 bytes (1 215 877 gzipped). DX-ONELIGHT was merged (85ca7900, OL-15: `src/` 2 783 lines
+**Main moved before this plan landed.** At ca79622b, `src/` has 97 517 code lines, `engine.wasm` 355 529 bytes and
+the prod bundle 3 800 634 bytes (1 215 877 gzipped). DX-ONELIGHT was merged (82a5b4b2, OL-15: `src/` 2 783 lines
 shorter). It deleted the visibility-polygon and self-lit batches with their shaders, which the audit had listed for
 CR-14, CR-17 and CR-28. Those parts are gone from the items below, and CR-28 with them. Line numbers in
-`pixiWorker.js` and `preRenderWorker.js` are e3283426's: rule 1 re-checks them.
+`pixiWorker.js` and `preRenderWorker.js` are b0e52f6f's: rule 1 re-checks them.
 
 ## Rules
 
@@ -243,7 +243,7 @@ CR-37 and CR-38 touch no public API. The owner approved both on 2026-11-23 (R-18
 | CR-35 | **Public API with no caller in the repo.** Scene's config getters (`needsParticleWorker` is always true, `numberOfPreRenderWorkers` always 1). Grid's cell-sleeping methods. spriteSheetRegistry's `validateSpriteConfig`, `getAnimationData` and `getAnimationFrameCount`. Scene's `getMemoryUsageSummary`. NavGrid's `isPositionWalkable` and `setWalkability`. TileMap's `hasTile`, `getLayerNames` and `tileToWorld`. GameObject's `clearTile`, `setAnimationLoop`, `getAllNeighborInstances` and `getJoints`. SoundManager's `unloadMany` and `getSoundId`. LiquidFun's seven range wrappers. DebugFlags' `SHOW_PROFILER`, `SHOW_COLLISION_CANDIDATES`, `enablePerformanceDebug` and `colors`. The workers' `self.PIXI`. The work that remains: a behavioural test for each, so they cannot break unseen (none has one today), and types for the LiquidFun range wrappers, four of which the guide shows. | 0 out, tests added | **Decided 2026-11-18: all of it stays** (rule 9). |
 | CR-36 | **The four `config.wasm.*F32` switches.** They are typed public config. | 0 | **Decided 2026-11-18: they stay** (rule 9). |
 | CR-37 | **The untiled light path.** `_lightTilesOn` is always true. The `!TILES` blocks in `lightingBasic.frag.glsl` and `lightingBasic.wgsl` stay only as `tests/bench/gpuPass/passes.js`'s baseline. | ~30 | **Approved 2026-11-23; done the same day:** the blocks, `_lightTilesOn`, the `tiles` flag of `lightingSource`, the uniforms only those loops read (`uLightCount`, `uLightTexWidth`) and gpuPass's untiled passes are gone; the tiles' two uniforms moved into the pass's base group (~130 lines). |
-| CR-38 | **pre-render's JavaScript visibility gather** (`preRenderWorker.js:6025-6204` at e3283426). It runs when sceneSharedBuffers does not lay out the gather regions: physics on with no RigidBody pool, no Collider pool, or no spatial publish. Laying them out in every case lets it go. The scenes that move onto the kernel get a pre-render owner sitting. | ~180 | **Approved 2026-11-23; done the same day (fc3f5c31, R-1900):** no layout change was needed. RigidBody and Collider are always pooled now, so no scene took the JS gather (a probe over the 9 scenes with walls), and no scene moved onto the kernel: the Predator gate over the batch was NEUTRAL (R-1905). The JS gather went from the worker (-180 lines) to tests/reference/visibilityGatherJs.mjs, the kernel's JS twin the parity tests use. |
+| CR-38 | **pre-render's JavaScript visibility gather** (`preRenderWorker.js:6025-6204` at b0e52f6f). It runs when sceneSharedBuffers does not lay out the gather regions: physics on with no RigidBody pool, no Collider pool, or no spatial publish. Laying them out in every case lets it go. The scenes that move onto the kernel get a pre-render owner sitting. | ~180 | **Approved 2026-11-23; done the same day (ff5e6001, R-1900):** no layout change was needed. RigidBody and Collider are always pooled now, so no scene took the JS gather (a probe over the 9 scenes with walls), and no scene moved onto the kernel: the Predator gate over the batch was NEUTRAL (R-1905). The JS gather went from the worker (-180 lines) to tests/reference/visibilityGatherJs.mjs, the kernel's JS twin the parity tests use. |
 
 ### Phase E: physics as a module worker (large; its own plan when it is reached)
 

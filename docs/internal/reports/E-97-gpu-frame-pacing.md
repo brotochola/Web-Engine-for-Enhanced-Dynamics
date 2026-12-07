@@ -8,7 +8,7 @@ E-82 split the pose-interpolated instance upload into a 24-byte stream sent ever
 
 ## Finding the cause
 
-Pre-render was the first suspect and not the cause. A CPU trace of both sides gave the same busy time (603 and 611 ms/s), so it did no more work. Its step had risen because pre-render published a near-zero step on every frame it skipped for backpressure, and the mean of real and skipped frames moved with how often Pixi kept up. With a slow Pixi most of pre-render's frames were skips, and with a fast one almost none were. That reading is fixed on its own (`0cd085bd`): a skip now publishes nothing.
+Pre-render was the first suspect and not the cause. A CPU trace of both sides gave the same busy time (603 and 611 ms/s), so it did no more work. Its step had risen because pre-render published a near-zero step on every frame it skipped for backpressure, and the mean of real and skipped frames moved with how often Pixi kept up. With a slow Pixi most of pre-render's frames were skips, and with a fast one almost none were. That reading is fixed on its own (`560b6716`): a skip now publishes nothing.
 
 The frame rate was the real loss. Every worker loop ran fewer frames in B (logic 140 → 99 ms/s at the same step), which is what a slower display clock looks like, since the workers run on rAF. Windows' GPU counters put the 3D engine at about 98 % on both sides. The GPU was the limit on both sides, yet one side presented 25 % fewer frames. Two runs separated the possibilities:
 
@@ -32,7 +32,7 @@ A paced tick publishes no stats, as a pre-render skip does not. WebGPU is not pa
 
 ## Measured
 
-`runPredatorAbab --owner presented`, `bunnyMarkScene`, headed, four pairs, against `0cd085bd`:
+`runPredatorAbab --owner presented`, `bunnyMarkScene`, headed, four pairs, against `560b6716`:
 
 | | A | B | paired |
 | --- | --- | --- | --- |
@@ -40,7 +40,7 @@ A paced tick publishes no stats, as a pre-render skip does not. WebGPU is not pa
 | renderer `STEP_MS` | 10.125 ms | 13.161 ms | +31.2 % (cv 36 %) |
 | pre-render `STEP_MS` | 21.682 ms | 20.970 ms | −2.9 % |
 
-Verdict: **KEPT (product)**. Presented frames are now a guard on every pair (`40bd881d`): a 3 % drop in 75 % of the pairs is a regression whatever the owner did.
+Verdict: **KEPT (product)**. Presented frames are now a guard on every pair (`1982e9e8`): a 3 % drop in 75 % of the pairs is a regression whatever the owner did.
 
 Pixi's mean step rose for the same reason pre-render's did before. HEAD's mean mixed full frames with cheap redraws that the compositor then dropped. Paced, Pixi draws 60 full frames at about 13 ms, roughly 790 ms/s, the busy time the CPU trace showed for HEAD (803 ms/s). It does the same work and shows all of it.
 
