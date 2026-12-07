@@ -21,7 +21,9 @@ order unless the owner asks for something specific:
    Then, by the owner's call of 2026-12-06: `DX-MESSAGES` (one way to message anything: `send` and `sendFast`,
    [`MESSAGES_PLAN.md`](./MESSAGES_PLAN.md): every question answered on 2026-12-06, so it can be built; the owner sees
    the final shape before it merges) and `DX-CUSTOMWORKER` (a game's own workers,
-   [`CUSTOM_WORKERS_PLAN.md`](./CUSTOM_WORKERS_PLAN.md), after DX-MESSAGES; five questions open for the owner).
+   [`CUSTOM_WORKERS_PLAN.md`](./CUSTOM_WORKERS_PLAN.md), after DX-MESSAGES; every question answered on 2026-12-07,
+   R-2278). Beside them, lighting first: `E-594` (the sun's map in 16-bit depth), `E-595` (captures of a nearest mip
+   filter for the atlas, shown to the owner before deciding) and `E-596` (the twin page with a mip chain).
 3. **Etapa 3 — Features for demos / next game:** `DX-FLOORNORMALS` (Option A: tileset height/normal maps and
    `normalFragment` on floor shaders), then `DX-CURBS` / `DX-BARRIOSTREETS` / `DX-PARENTTREE` / `DX-KINEMATIC` as
    product priorities dictate.

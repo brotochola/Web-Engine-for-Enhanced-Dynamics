@@ -26935,7 +26935,8 @@
       "records": [
         "R-2179",
         "R-2195",
-        "R-2276"
+        "R-2276",
+        "R-2279"
       ],
       "refs": [],
       "result": "",
@@ -27452,7 +27453,9 @@
         "CustomWorker",
         "weather worker"
       ],
-      "records": [],
+      "records": [
+        "R-2278"
+      ],
       "rank": 9
     },
     {
@@ -27792,6 +27795,47 @@
       "result": "",
       "statusText": "Found 2026-12-06 in DX-ONEPATH's decision 1 (the cars' 48- and 50-direction tables in the sun could not be compared before and after). Filed as its own row when DX-ONEPATH closed.",
       "next": "Two captures of ?paused=1&carSpeed=0 on one tree, diff the pictures and the sun map: what moves (cars spawned at random, the animation clock, lights, the sun map itself)? Make the paused scene deterministic or give it a seed knob."
+    },
+    {
+      "id": "E-594",
+      "title": "The sun's shadow map takes a 16-bit depth (depth16unorm, no stencil), as E-585 did for the lamps' map: today it uses depth24plus-stencil8 (_ensureTargetDepth) and no stencil",
+      "status": "dropped",
+      "kind": "speed",
+      "area": "render",
+      "date": "2026-12-07",
+      "result": "",
+      "statusText": "Filed 2026-12-07 from E-585's lead (R-2276: the lamps' map in 16 bits, -7.9 % Radeon WebGL, -12.9 % Radeon WebGPU, -12.7 % GTX WebGPU, a tie on GTX WebGL). The owner said try it (2026-12-07). Measure by day (the sun's map's pass on both GPUs, both backends), the map equal up to rounding (lampMapParity-style check or captures), pictures against main.",
+      "records": [
+        "R-2280",
+        "R-2281"
+      ]
+    },
+    {
+      "id": "E-595",
+      "title": "The atlas read through a nearest mip filter (LINEAR_MIPMAP_NEAREST: bilinear in one level instead of trilinear): -12 % of Predator's people's night draws on both GPUs (WebGL), at the cost of a step in sharpness while zooming",
+      "status": "running",
+      "kind": "speed",
+      "area": "render",
+      "date": "2026-12-07",
+      "result": "",
+      "statusText": "Filed 2026-12-07 from E-400's lead (R-2275: Radeon 6.22-6.34 -> 5.51 / 5.53 ms, GTX 2.01 -> 1.76, diagnostic runs). The owner said make captures and show him (2026-12-07): near and far by night, and a film zooming, before anything is decided.",
+      "records": [
+        "R-2280",
+        "R-2282"
+      ]
+    },
+    {
+      "id": "E-596",
+      "title": "The twin page (heights and normals, uMaps) with a point-sampled mip chain: its read at level 0 is 18 % of Predator's people's night draws; data-safe, but a distant sprite's heights (so its depth) change",
+      "status": "running",
+      "kind": "speed",
+      "area": "render",
+      "date": "2026-12-07",
+      "result": "",
+      "statusText": "Filed 2026-12-07 from E-400's lead (R-2275: without the twin page's read 6.52 -> 5.36 ms, -18 %, a diagnostic). The owner said try it (2026-12-07): measure the people's draws on both GPUs and show pictures near and far.",
+      "records": [
+        "R-2280"
+      ]
     }
   ],
   "records": [
@@ -48911,6 +48955,58 @@
         "c013431f",
         "af38f02a",
         "0de856ad"
+      ]
+    },
+    {
+      "id": "R-2278",
+      "date": "2026-12-07",
+      "time": "01:32",
+      "timeFrom": "recorded",
+      "title": "The owner's answers: a façade (CustomWorker for developers, AbstractWorker the engine's base), static customWorkers, the copy with the fewest unfinished messages counted in a SAB, the worker's counters in the performance panel, saves from SharedResources and components only",
+      "verdict": "note",
+      "text": "The owner's answers to CUSTOM_WORKERS_PLAN.md's open questions, 2026-12-07 about 01:45 (each the recommendation, with his additions):\n1. **A façade.** `CustomWorker` is what a game's developers extend, with everything they need (full access, as decided on 2026-12-05); `AbstractWorker` stays the base of every engine worker (init and the rest they share), and the engine's host worker for a custom worker is one of them.\n2. **`static customWorkers`.**\n3. **Without a `workerIndex`, the copy with the fewest unfinished messages, ties round robin**, its counts in a SharedArrayBuffer (a counter per copy: the sender adds 1, the copy subtracts 1 when onMessage returns), so any sender sees at once which copy has the fewest.\n4. **Options:** no run-while-paused, no start without waiting for an async create(), no `writes:` check (\"free what each worker writes: the developers' problem\"); **yes to the worker's own counters in the performance panel** (its STEP_MS and the like, as the engine's workers show).\n5. **Saves:** only what is in SharedResources and components; a worker's own fields are not saved."
+    },
+    {
+      "id": "R-2279",
+      "date": "2026-12-07",
+      "time": "01:32",
+      "timeFrom": "recorded",
+      "title": "The owner: E-585 stays; 16-bit ties and the floor bases leaving the lamps' map are within equal up to rounding",
+      "verdict": "note",
+      "text": "The owner, 2026-12-07 about 01:45: E-585's changes stay (\"ok, queda\"). With 16 bits, two shadow points within about 0.14 px of height tie and the first drawn wins, and casters' bases at the floor (height 127-128, which shade no floor point) leave the lamps' map: both are within \"equal up to rounding\" (R-2195's tolerance gate). He also said try the same 16-bit depth on the sun's map (filed as E-594)."
+    },
+    {
+      "id": "R-2280",
+      "date": "2026-12-07",
+      "time": "01:32",
+      "timeFrom": "recorded",
+      "title": "The owner's calls: try the sun's map in 16 bits (E-594) and the twin page's mip chain (E-596); captures of a nearest mip filter shown before deciding (E-595)",
+      "verdict": "note",
+      "text": "The owner's calls on the leads of E-585 (R-2276) and E-400 (R-2275), 2026-12-07 about 01:45, filed as rows: E-594 (the sun's map in 16-bit depth: \"probemoslo, sí\"), E-595 (the atlas through a nearest mip filter: make captures and show him before anything is decided), E-596 (the twin page with a point-sampled mip chain: \"probalo\"). Lighting work goes first (the owner's standing order)."
+    },
+    {
+      "id": "R-2281",
+      "date": "2026-12-07",
+      "time": "03:04",
+      "timeFrom": "recorded",
+      "title": "Dropped: the sun's map in 16-bit depth is a tie on the Radeon iGPU and the GTX 1650's WebGL, and 20 % slower on the GTX 1650's WebGPU (4 of 4 pairs, both scenes); the map costs 0.06-0.52 ms by day",
+      "verdict": "dropped",
+      "text": "**Verdict: dropped.** The sun's map in 16-bit depth (depth16unorm, no stencil) is a tie on the Radeon iGPU and\non the GTX 1650's WebGL. On the GTX 1650's WebGPU it is 20 % slower, 4 of 4 pairs in both scenes. The map is cheap by day\n(0.06 to 0.52 ms), so there is little to gain anywhere.\n\n- **Built:** opt/e594 (from main c70f4f8b, in the weed-light worktree):\n  - 9c9e9685, the tool: lampMapParity `--map sun` wraps PixiShadowMaps._drawSunMap and reads sunMapRT. Under\n    `--tolerance rounding`, a texel written on one side only must hold the least height (1 of 255).\n  - 4846de95, the change: createSunMap takes `_ensureTargetDepth16` (E-585's). The `sunMapDepth16` switch remakes the\n    map at the same size.\n  - Suites on 4846de95: test:node 4048/0, test:demos 156/0.\n  - A probe in the Pixi worker read the map's depth attachment on both backends: depth16unorm with the switch on,\n    depth24plus-stencil8 with it off, toggling live.\n- **Premise** (main, one run each; the sun's map's passes, clear included, in GPU ms a drawn frame):\n\n  | Scene | Radeon WebGL | Radeon WebGPU | GTX WebGL | GTX WebGPU |\n  |---|---|---|---|---|\n  | Predator `crowd=2.5&light3d=1&hour=12`, from a day save (33 919 entities; noon, short shadows) | 0.46 | 0.49 | 0.36 | 0.06 |\n  | Barrio (buenosAiresScene `hour=13&dayMinutes=0`; mostly the houses' volumes, 0.26 of the Radeon's 0.36) | 0.38 | 0.36 | 0.22 | 0.08 |\n\n  Is 16 bits enough? The depth is 1 - h / 512, so a step is 0.008 px of height, against the colour's 2 px a step.\n- **Sitting:** ABAB, 4+4 a configuration, sides alternating (A first in odd pairs), 2026-12-07 02:29 to 02:56, AC, a quiet\n  machine.\n  - A = a worktree at 9c9e9685 (main's src). B = 4846de95.\n  - glFrameRecorder `--gpu-draws` (WebGL), webgpuFrameRecorder `--split-passes` (WebGPU); 15 s warm-up, 4 s recorded.\n  - Radeon = Playwright's Chromium 151 (Vega, Ryzen 7 4800H; ANGLE D3D11 / Dawn D3D12). GTX 1650 = installed\n    Chrome 158.\n  - The sun's map in GPU ms a drawn frame, medians, A -> B:\n\n  | GPU, backend | Predator by day | Barrio by day |\n  |---|---|---|\n  | Radeon WebGL | 0.428 -> 0.431 (+0.7 %, 1 of 4 lower); a tie | 0.378 -> 0.365 (-3.5 %, 3 of 4; pairs -7.1 to +8.8 %); a tie |\n  | Radeon WebGPU | 0.523 -> 0.509 (-2.6 %, 2 of 4); a tie | 0.361 -> 0.357 (-1.0 %, 3 of 4); a tie |\n  | GTX WebGL | 0.327 -> 0.325 (-0.7 %, 2 of 4; 1110 to 1140 MHz both sides); a tie | 0.193 -> 0.191 (-1.1 %, 2 of 4; 555 to 1020 MHz, the GPU barely loaded); a tie |\n  | GTX WebGPU | **0.058 -> 0.070 (+20.5 %, 0 of 4 lower**; pairs +15 to +23 %, 1590 to 1635 MHz) | **0.075 -> 0.091 (+20.6 %, 0 of 4**; pairs +18 to +25 %) |\n\n  - Load: the map's instances within 0.4 % between sides everywhere.\n  - All draws moved within the noise: Predator Radeon WebGPU -4.1 % (4 of 4) but its map -0.014 ms; the barrio's GTX\n    numbers swing with its clocks.\n- **Equal up to rounding:** lampMapParity `--map sun --switch sunMapDepth16 --tolerance rounding` passes on both GPUs and\n  both backends, 3 frames each:\n  - Predator at 12: 5 811 texels, 0 apart.\n  - Predator at 16.5: about 400 000 texels, 0 to 3 apart.\n  - Barrio at 13: 210 000 texels, 3 to 5 apart.\n  - Barrio at 17: 474 000 texels, 12 to 14 apart.\n  - Every texel apart is written on main's side only, at height 1: a caster's base at the floor whose depth rounds to the\n    cleared 1.0 in 16 bits. 0 to 1 ties went to another winner. No height differs.\n- **Captures against main~0 not taken.** With the change dropped they could not change the verdict, and the parity\n  above already holds the map equal up to rounding.\n- **Why:** the 16-bit depth pays nothing measurable on the sun's map, which is small by day, and costs the GTX 1650's\n  WebGPU a consistent fifth of its tiny pass. That is unlike the lamps' map (E-585, -12.7 % there).\n- **The tool commit 9c9e9685 stands alone** if wanted (lampMapParity `--map sun`). The worktree used for side A is\n  kept for E-596's sitting and removed after.",
+      "commits": [
+        "9c9e9685",
+        "4846de95"
+      ]
+    },
+    {
+      "id": "R-2282",
+      "date": "2026-12-07",
+      "time": "03:04",
+      "timeFrom": "recorded",
+      "title": "Pictures for the owner: a nearest mip filter changes 25-39 % of Predator's night pixels at zoom 0.216-0.4 on both GPUs and backends; it also dims the lamps' halos and the light on trees and houses (every atlas reader shares the sampler)",
+      "verdict": "note",
+      "text": "E-595 (the atlas read through a nearest mip filter): pictures for the owner's eye; speed not re-measured (R-2275 has it:\nthe people's night draws -12 %, Radeon WebGL 6.2-6.3 -> 5.5 ms, GTX 1650 WebGL 2.01 -> 1.76 ms).\n\nBuilt: `tests/bench/atlasMipFilterShow.mjs` (fd50413d on opt/e595), a capture tool whose knob is its own (the atlas's\nPixi style gets mipmapFilter 'nearest' in the Pixi worker: WebGL LINEAR_MIPMAP_NEAREST, WebGPU a nearest-mip sampler; no\nengine code, no config key). Predator `crowd=2.5&light3d=1&hour=22` from e585-night.weedsave, 1280 x 720, camera on a\nplaza with lamps and people (world 2390,2290); the world frozen (pause, pre-render and Pixi resumed: the sim clock stands)\nand each zoom captured trilinear, nearest, trilinear again (third vs first: 0 px in every run, so the pictures differ\nonly by the filter). Suite before the commit: test:node 4048 pass, 0 fail.\n\nPixels apart of 921 600 at zoom 1 / 0.4 / 0.3 / 0.216 (max delta 129-199 of 255):\n- GTX 1650, WebGL (ANGLE D3D11): 5.5 / 27.5 / 38.8 / 34.4 %\n- GTX 1650, WebGPU (Dawn D3D12): 4.9 / 26.9 / 38.6 / 34.5 %\n- Radeon (Vega, Ryzen 7 4800H), WebGL: 4.7 / 24.2 / 35.3 / 25.4 %\n- Radeon, WebGPU: 4.9 / 26.3 / 38.1 / 33.9 %\nFilm: gtx1650-webgl-zoom-hoy-izq-nearest-der.mp4 (zoom 1 -> 0.15 -> 1, 16 s, 2568 x 788). All in\ntests/results/e595-show/ (main folder; not linked from docs).\n\nSeen: the people change little; the sampler is shared by every atlas reader, so nearest also dims the lamps' compact\nhalos (atlas frames) and part of the light on trees and houses, and sharpness jumps at level changes (0.4 sharper than\ntoday, 0.3 blurrier). Untried alternative: nearest only in the people's programs (textureLod with a rounded level),\nleaving halos, trees and light as today.\n\nVerdict: answered (pictures shown; the build waits for the owner's eye). Why: nearest on the shared sampler pays 12 % of\nthe people's draws but changes 25-39 % of the pixels at far zooms, halos included, which is the owner's call.",
+      "commits": [
+        "fd50413d"
       ]
     }
   ],

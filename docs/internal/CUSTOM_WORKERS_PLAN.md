@@ -1,8 +1,8 @@
 # DX-CUSTOMWORKER — a game's own workers (`WEED.CustomWorker`)
 
 Filed 2026-12-05 at the owner's request, after a talk about the DX. Nothing is built yet. It changes the public API
-(a new export, a new scene static, new message calls), so the owner approves the shape before anything merges. The
-questions still open are at the end, each with a recommendation. It comes after DX-MESSAGES (MESSAGES_PLAN.md: one way
+(a new export, a new scene static, new message calls), so the owner approves the shape before anything merges. He
+answered every open question on 2026-12-07 (at the end). It comes after DX-MESSAGES (MESSAGES_PLAN.md: one way
 to message anything, `send` everywhere and `sendFast` to entities), whose calls a custom worker uses.
 
 ## What it is
@@ -229,7 +229,7 @@ spawns lost, answers crossed.
 The engine's pause pauses them, resume resumes them, and a scene change or `destroy` terminates them. Hot reload swaps
 the game class's methods (`AbstractWorker.hotSwap` already does it for a module the worker loaded). An error shows in the
 error overlay with the worker's name. Saves: a `SharedResource` is saved whole already. The worker's own JS fields are
-not saved (see the open questions).
+not saved (the owner, 2026-12-07: a worker keeps what a save must hold in a `SharedResource`).
 
 ### CW-6: guide, demo, tests
 
@@ -288,24 +288,25 @@ worker costs the engine's workers; that number goes in the guide.
 - Moving the engine's own worker kinds onto a registry. CW-3 adds one kind to the lists as they are. A registry
   would help E-563 (the lighting worker) too, but it is a refactor of its own.
 
+## Decided on 2026-12-07 (owner, R-2278)
+
+1. **A façade.** `CustomWorker` is what a game's developers extend, with everything they need; `AbstractWorker` stays
+   the base of every engine worker (init and the rest they share), and the host that runs a game's class is one of
+   them (see "Why a façade" above).
+2. **`static customWorkers`** (`scene.workers` is already the engine's map of Worker objects).
+3. **The engine's choice of copy** when `send` gets no `workerIndex`: the copy with the fewest unfinished messages,
+   ties round robin. The counts live in a SharedArrayBuffer, a counter per copy (the sender adds 1, the copy subtracts
+   1 when `onMessage` returns), so any sender sees at once which copy has the fewest.
+4. **Options beyond `count`, `fixedFps`, `noLimitFPS`:** the worker's own counters in the performance panel (its
+   STEP_MS and the like, as the engine's workers show), and nothing else: no running while paused, no start without
+   waiting for an async `create()`, no `writes:` check ("free what each worker writes: the developers' problem").
+5. **Saves:** only what is in `SharedResource`s and components; a worker's own fields are not saved.
+6. **The way back:** settled on 2026-12-06 by DX-MESSAGES (one way to message anything: `send` everywhere, `sendFast`
+   to entities), which is built before this plan.
+
 ## Open questions for the owner
 
-1. **Façade or inheritance:** the game's class extends a small `CustomWorker` and the engine's `AbstractWorker` runs
-   it (recommended, see above), or the game's class is the `AbstractWorker` subclass itself.
-2. **The static's name:** `static customWorkers` (recommended: `scene.workers` is already the engine's map of Worker
-   objects, and the instance property next to a `static workers` would read as the same thing), or `static workers`.
-3. **The engine's choice of copy** when `send` gets no `workerIndex` (the owner decided on 2026-12-06 that the
-   sender may choose and that the engine chooses otherwise): the copy with the fewest unfinished messages, ties round
-   robin (recommended: it skips a copy busy with a long request), or plain round robin in order of arrival.
-4. **Options beyond `count`, `fixedFps`, `noLimitFPS`** (none recommended for the first version):
-   - keep running while the game is paused (map generation in a menu);
-   - start the game without waiting for an async `create()`;
-   - a debug-only `writes: [WorldMap, DecorationComponent.textureId]` that warns once at load when two workers declare
-     the same field;
-   - the worker's own counters in the performance panel.
-5. **Saves:** only what is in `SharedResource`s and components (recommended), or an `onSaveGame` on the worker too.
-6. ~~The way back~~: settled on 2026-12-06 by DX-MESSAGES (one way to message anything: `send` everywhere, `sendFast`
-   to entities), which is built before this plan.
+None open.
 
 ## Done when
 
