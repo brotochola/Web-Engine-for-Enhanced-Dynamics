@@ -41,6 +41,7 @@ Every scene defines:
 - `static entities = [[EntityClass, poolSize], ...]`
 - `static queries = [[ComponentClass, ...], ...]` (optional hot active query combinations)
 - `static sharedResources = [[SharedResourceClass, schema], ...]` (optional world blobs — not SoA × entityCount)
+- `static customWorkers = [[WorkerClass, { count, fixedFps, noLimitFPS }], ...]` (optional: the game's own workers, off the frame chain; [CUSTOM_WORKERS.md](./CUSTOM_WORKERS.md))
 
 ```javascript
 class MyScene extends WEED.Scene {
@@ -539,6 +540,16 @@ GameState.score.view                    // raw Int32Array
 ```
 
 Import `WorldGrid` from the scene module (`game.loadScene('/path/to/digScene.js')`). Workers `import()` that file and `bindFromInit` attaches the views. Layout, bind, and teardown: [MEMORY_STRUCTURE.md](./MEMORY_STRUCTURE.md) §1b. Worker init: [WORKERS_ARCHITECTURE.md](./WORKERS_ARCHITECTURE.md).
+
+### Custom workers (the game's own threads)
+
+A class that extends `WEED.CustomWorker`, listed in `static customWorkers`, runs each copy in a worker of its own,
+off the frame chain: no frame waits for it. `create()` (awaited before the scene starts), `update(dtRatio, deltaTime)`
+at its own pace (none: it runs on messages alone), `onMessage(data)`; `this.workerIndex` / `this.workerCount`.
+`HeatWorker.send(data, workerIndex?)` works on the page, in entities and in other copies; with no index, the copy with
+the fewest unfinished messages. It answers with `Dot.send` / `Dot.sendFast` and `Scene.send`, and shares
+data that changes every frame through a `SharedResource`. Two writers on one field are the game's bug. Guide and rules:
+[CUSTOM_WORKERS.md](./CUSTOM_WORKERS.md); demo: `demos/customWorkerScene/`.
 
 **Screen visibility:** resolved per-type on the `typeInfo` object. `preRenderWorker` clears `Transform.isItOnScreen` once per visual frame and each entity render pass sets it to `1` when that entity is visible. The logic worker reads that single canonical byte only for entity types that have `CameraInOutListener`, so the callback path does not need to know which render component made the entity visible.
 

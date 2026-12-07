@@ -18,6 +18,7 @@ Each worker owns its data region so hot paths can avoid broad locking and per-fr
 | `preRenderWorker`   |     1 | No       | No                  | Animation, visibility, render queue assembly             |
 | `pixiWorker`         |     1 | No       | No                  | PixiJS on OffscreenCanvas. Draws the frame.              |
 | `audioMixerProcessor` |     1 | No       | No                  | Real-time PCM mixing on audio thread (AudioWorklet)      |
+| `customWorkerHost`   |  0..8 | Per copy | **Yes**             | A game's own worker class (`static customWorkers`), off the frame chain |
 
 All workers live in `src/workers/`. They are bootstrapped by `src/util/sceneWorkerBootstrap.js`, invoked from `src/core/scene.js` (`createWorkers()`).
 
@@ -354,6 +355,40 @@ This enables effects like metaball water, fog accumulation, heat distortion -- a
 
 ---
 
+### Custom Worker Host (0..8)
+
+One per copy of each class in the scene's `static customWorkers` (all copies together at most 8), named after its
+class and copy (`HeatWorker0`, `SlowMathWorker1`); the guide is [CUSTOM_WORKERS.md](./CUSTOM_WORKERS.md).
+`src/workers/customWorkerHost.js` is an `AbstractWorker` like the others: boot, init, the shared buffers, pause, the
+frame clock (slots `custom0`…`custom7`, after the spatial ones). After init has loaded the scene module it finds the
+game's class by name, makes it (the game's object is a façade apart from the worker), awaits its `create()` (after
+`box2dReady` when physics is on) and reports ready.
+
+**Off the frame chain.** Nothing waits for it. Its frames run at the declaration's pace (`fixedFps`, `noLimitFPS`, else
+`requestAnimationFrame`); a class without `update` runs no frames and wakes only for messages.
+
+**Messages.** `MyWorker.send(data, workerIndex?)` posts `{ msg: 'weedCustomSend', data }` on a `MessagePort` to the
+copy: the page, every logic worker and every copy hold one to each copy (`createCustomWorkerPorts`,
+`src/core/customWorkerRoutes.js`), and a copy's send to itself goes round a loopback channel. With no `workerIndex`
+the sender picks the copy with the fewest unfinished messages, ties in turn, from an `Int32` per copy in
+`customWorkerCounters` (the sender adds 1, the host subtracts 1 when `onMessage` returns). Messages wait while paused
+and before `start`; a lockstep `step` delivers them.
+
+**The way back and the rest.** A copy has a port to each logic worker for `Type.send(data, i)` (DX-MESSAGES), writes
+the entity inbox rings for `sendFast`, posts `weedSceneSend` for `Scene.send`. Its spawns and despawns go as the
+page's (the spawn ring, else a `spawn` message on its port to the owner logic worker), its `RigidBody` calls through
+Box2D's command ring; `GameObject.get(i)` makes instances on first use, as a logic worker does. Box2D's pool counts
+the copies among the engine's threads (`stepSpinPays`, E-298).
+
+| Buffer                 | Access    | Notes                                              |
+| ---------------------- | --------- | -------------------------------------------------- |
+| Components, SharedResources | Read/Write | What the game's code touches                  |
+| `customStats`          | **Write** | Own stride (`CUSTOM_STATS`): STEP_MS, WAIT_MS, IDLE_MS, MSG_MS, MESSAGES, UNFINISHED |
+| `customWorkerCounters` | Read/Write | Own counter down; every sender adds to the copy it picks |
+| `frameRateData`        | **Write** | Own slot                                           |
+
+---
+
 ### AudioMixerProcessor (AudioWorklet, 1)
 
 Not a Web Worker — an `AudioWorkletProcessor` running on the browser's **audio render thread** at hardware sample rate (typically 44.1/48 kHz, ~128 samples per `process()` call). Communicates with the rest of the engine through a SharedArrayBuffer slot array managed by `SoundManager`.
@@ -514,7 +549,9 @@ Slot word `+7` is the bus in bits 0..7 and that bus's list index in bits 8..23. 
 | From       | To       | Message                | Purpose                                                    |
 | ---------- | -------- | ---------------------- | ---------------------------------------------------------- |
 | Logic 1..N | Logic 0  | `listUpdates`          | `{ spawns, despawns }` -- merged by logic 0 at frame start |
-| Main, Logic 0..N | Logic 0..N | `weedSend`     | `{ target, gen, data }`: `Type.send(data, i)` to an entity, queued for the target worker's next frame (the page has a port to each logic worker; the logic workers have one to each other) |
+| Main, Logic 0..N, Custom | Logic 0..N | `weedSend`     | `{ target, gen, data }`: `Type.send(data, i)` to an entity, queued for the target worker's next frame (the page and each custom worker copy have a port to each logic worker; the logic workers have one to each other) |
+| Main, Logic 0..N, Custom | Custom | `weedCustomSend` | `{ data }`: `MyWorker.send(data, workerIndex?)`, to the copy's `onMessage(data)` |
+| Custom     | Logic 0..N | `spawn`, `despawn`, `despawnAll` | A custom worker's spawns and despawns, as the page posts them |
 | Logic 0..N | Particle | `REQUEST_FLOWFIELD`    | Request flowfield for `targetCell`                         |
 | Logic 0..N | Particle | `REQUEST_PATH`         | Request A\* path `fromCell → toCell`                       |
 | Logic 0..N | Particle | `REBUILD`              | Rebuild walkability from static entities                   |
@@ -558,6 +595,7 @@ Each worker gets a slot in `frameRateData` for aggregate FPS monitoring:
 | `N+2`          | Particle        |
 | `N+3 .. N+2+L` | Logic workers   |
 | `N+3+L` | Pre-render |
+| `N+4+L ..` | Custom worker copies, in declaration order |
 
 Where `N = numberOfSpatialWorkers` and `L = numberOfLogicWorkers`. Pre-render is one slot. Bootstrap assigns these indexes in `initializeSceneWorkers`.
 

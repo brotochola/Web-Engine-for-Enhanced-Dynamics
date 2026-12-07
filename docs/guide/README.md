@@ -12,6 +12,7 @@ A new project: `npm create weed-game my-game`, then `npm install` and `npm run d
 | [`COMING_FROM.md`](./COMING_FROM.md) | Unity / Godot / Phaser names for WeedJS concepts, and where your code runs |
 | [`bible_of_weed_js.md`](./bible_of_weed_js.md) | Scene contract, entity lifecycle, tags, collision, layers, audio, common limits |
 | [`SAVE_GAME.md`](./SAVE_GAME.md) | Sparse save/load, `create` / `createNewGame` / `onLoadGame`, IndexedDB, the Saves tab |
+| [`CUSTOM_WORKERS.md`](./CUSTOM_WORKERS.md) | The game's own workers (`WEED.CustomWorker`, `static customWorkers`): off the frame chain, `send` to them, the rules |
 | [`WORKERS_ARCHITECTURE.md`](./WORKERS_ARCHITECTURE.md) | Worker roles, data flow, scaling, message protocols |
 | [`MEMORY_STRUCTURE.md`](./MEMORY_STRUCTURE.md) | SharedArrayBuffer layouts, who writes, who reads, SharedResource blobs |
 | [`ENTITY_TEMPLATE.js`](./ENTITY_TEMPLATE.js) | A minimal entity, with worker-safe imports and lifecycle hooks |
