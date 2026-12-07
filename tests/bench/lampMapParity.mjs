@@ -9,7 +9,7 @@
  * cards left: a depth that differed would show in the volumes' texels. The frame then goes on with the second map.
  * `--aa` draws both with the switch as it was (the tool's own check: 0 texels apart). A change to the lamps' map that is
  * meant to keep its texels gives the map a boolean field that turns it off for this tool (E-585's depth pre-fill had
- * `innerAllowed`; it was not kept, so no field of main's map takes --switch today: --aa there).
+ * `innerAllowed`, not kept; E-585's 16-bit depth has `depth16`).
  *
  *   node tests/bench/lampMapParity.mjs --scene /demos/predatorScene/predatorScene.js --scene-export PredatorScene
  *     --query "crowd=2.5&light3d=1&hour=22" (--switch <field> | --aa) [--frames 3] [--warmup-ms 15000]

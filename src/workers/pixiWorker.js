@@ -3284,6 +3284,27 @@ class PixiRenderer extends AbstractWorker {
     }
   }
 
+  /**
+   * E-585: `rt`'s render target with a depth16unorm depth texture of its size and no stencil, for a map whose programs
+   * test and write depth and use no stencil (the lamps' map), in place of Pixi's depth24plus-stencil8: half the bytes a
+   * texel of WebGL's D24S8 and a quarter of what Dawn makes of it on D3D (D32F with its stencil). Made with the target, before
+   * its first pass, as _ensureTargetDepth's is.
+   */
+  _ensureTargetDepth16(rt) {
+    const system = this.pixiApp?.renderer?.renderTarget;
+    const target = system && typeof system.getRenderTarget === 'function' ? system.getRenderTarget(rt) : null;
+    if (!target || target.depthStencilAttachment || !target.sizeSource) return;
+    const size = target.sizeSource;
+    const texture = new PIXI.TextureSource({
+      width: size.width, height: size.height, resolution: size._resolution, format: 'depth16unorm', autoGenerateMipmaps: false,
+      antialias: false, mipLevelCount: 1, label: 'weed-map-depth16',
+    });
+    texture.resize(size.width, size.height, size._resolution);
+    target.depthStencilAttachment = { texture };
+    target._managedDepthStencilTexture = true;
+    target.dirtyId++;
+  }
+
   /* =====================
 LIGHTING SYSTEM SETUP
 ===================== */
