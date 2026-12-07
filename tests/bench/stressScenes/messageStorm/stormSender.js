@@ -24,21 +24,23 @@ export const MESSAGES_PER_SENDER = Math.max(1, parseInt(params?.get('k') ?? '', 
 const HAS_SEND_FAST = typeof GameObject.sendFast === 'function';
 export const ROAD = !HAS_SEND_FAST ? ROAD_SEND_TO : KIND === 'send' ? ROAD_SEND : ROAD_SEND_FAST;
 
-// Per logic worker (each has its own copy of this module).
+// Per logic worker (each has its own copy of this module). The checksum and the generator's state live in typed
+// arrays: a double or a full 32-bit integer in a module variable is a heap number made at every write, and the
+// heap sample of the receivers would show the scene's garbage instead of the engine's.
 let delivered = 0;
-let checksum = 0;
-let rngState = 0;
+const checksum = new Float64Array(1);
+const rngState = new Int32Array(1);
 /** The four numbers every message carries: made once, reused by every send. */
 const payload = new Float64Array(4);
 
 /** xorshift32: the same targets on both sides of a sitting. */
 function nextRandom() {
-  let x = rngState;
+  let x = rngState[0];
   x ^= x << 13;
   x ^= x >>> 17;
   x ^= x << 5;
-  rngState = x;
-  return x >>> 0;
+  rngState[0] = x;
+  return x & 0x3fffffff;
 }
 
 /**
@@ -51,7 +53,7 @@ export class StormSender extends GameObject {
   static tickAll(list, n) {
     const worker = self.logicWorker;
     const w = worker ? worker.workerIndex | 0 : 0;
-    if (rngState === 0) rngState = 0x9e3779b9 ^ (w + 1) * 0x85ebca6b;
+    if (rngState[0] === 0) rngState[0] = 0x9e3779b9 ^ ((w + 1) * 0x85ebca6b);
     // What arrived before these ticks: last frame's sends.
     StormStats.delivered[w] = delivered;
     delivered = 0;
@@ -77,6 +79,6 @@ export class StormSender extends GameObject {
   /** With DX-MESSAGES (i, data); before it (i, name, from, a, b, c, d): the first number either way. */
   static onMessage(i, data, from, a) {
     delivered++;
-    checksum += typeof data === 'string' ? a : data[0];
+    checksum[0] += typeof data === 'string' ? a : data[0];
   }
 }
