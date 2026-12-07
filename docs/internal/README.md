@@ -4,7 +4,7 @@ These files are for the people building WeedJS: how a speed claim is kept or dro
 tried, what is planned, and the journal of building the engine. They are not the API; the user guide is
 [`../guide/`](../guide/README.md).
 
-## Current priorities (as of 2026-11-30)
+## Current priorities (as of 2026-12-07)
 
 The active work order lives in [`hypotheses.json`](./hypotheses.json) as `rank` (`1..16`, also shown at the top of
 [`hypotheses.html`](./hypotheses.html)'s Backlog view). When starting a new session, pick from the ranked queue in
@@ -18,15 +18,14 @@ order unless the owner asks for something specific:
    GPU passes -35 to -38 % on the Radeon iGPU, the renderer's step -5 to -38 %, R-2277, merged 0de856ad), `E-400`
    answered (the people already read mip levels since E-204, R-2275), `E-585` kept (the lamps' map in 16-bit depth,
    R-2276).
-   Then, by the owner's call of 2026-12-06: `DX-MESSAGES` (one way to message anything: `send` and `sendFast`,
-   [`MESSAGES_PLAN.md`](./MESSAGES_PLAN.md): every question answered on 2026-12-06, so it can be built; the owner sees
-   the final shape before it merges) and `DX-CUSTOMWORKER` (a game's own workers,
-   [`CUSTOM_WORKERS_PLAN.md`](./CUSTOM_WORKERS_PLAN.md), after DX-MESSAGES; every question answered on 2026-12-07,
-   R-2278). Beside them, lighting first: `E-594` (the sun's map in 16-bit depth), `E-595` (captures of a nearest mip
-   filter for the atlas, shown to the owner before deciding) and `E-596` (the twin page with a mip chain).
-3. **Etapa 3 — Features for demos / next game:** `DX-FLOORNORMALS` (Option A: tileset height/normal maps and
-   `normalFragment` on floor shaders), then `DX-CURBS` / `DX-BARRIOSTREETS` / `DX-PARENTTREE` / `DX-KINEMATIC` as
-   product priorities dictate.
+   Then, by the owner's call of 2026-12-06, done and merged on 2026-12-07: `DX-MESSAGES` (one way to message anything:
+   `send` and `sendFast`, R-2283), `DX-CUSTOMWORKER` (a game's own workers, R-2284) and `E-596` (the twin page with a
+   point-sampled mip chain, R-2285); `E-594` dropped (R-2281). Open from the owner's answers of 2026-12-07 (R-2286):
+   `E-595` (a nearest mip filter chosen per entity type), `N-506` (`lighting.updateInterval` at run time, the demos at
+   2) and `N-505` (a `send` right after a spawn held until the entity is active).
+3. **Etapa 3 — Features for demos / next game:** `DX-FLOORNORMALS` (built on `dx/floornormals`; the owner wants it out
+   of the barrio and Predator and shown in a scene of its own, a mouse flashlight with a 3D cone, before it merges),
+   then `DX-CURBS` / `DX-BARRIOSTREETS` / `DX-PARENTTREE` / `DX-KINEMATIC` as product priorities dictate.
 4. **Etapa 4 — Release & repo hygiene:** cut the next release from [`NEXT_RELEASE.md`](./NEXT_RELEASE.md), then
    `N-164` (stop committing `dist/` to git) and `N-165` (clean unused repo assets / history), plus preventive checks
    from [`REVIEW_PLAN.md`](./REVIEW_PLAN.md) (`M15` bit-packing, `M17` shader reserved words, `M16` soak test).
