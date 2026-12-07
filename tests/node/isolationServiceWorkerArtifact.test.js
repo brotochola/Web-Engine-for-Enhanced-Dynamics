@@ -25,7 +25,4 @@ test('the build writes weed-sw.js byte for byte from its source', () => {
   }
 });
 
-test('the committed dist/weed-sw.js matches its source', () => {
-  const dist = fs.readFileSync(path.join(root, 'dist', 'weed-sw.js'));
-  assert.ok(dist.equals(source), 'dist/weed-sw.js is stale: run node scripts/buildBundle.js');
-});
+// dist/ is built, not committed (N-164): a fresh clone has no dist/weed-sw.js, and the release checks the one it builds.
