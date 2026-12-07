@@ -21350,7 +21350,7 @@
       "id": "DX-FLOORNORMALS",
       "title": "The floor writes the G-buffer (a height and a normal per pixel: curbs, cobbles), so lamps show its relief",
       "status": "open",
-      "statusText": "nice to have, backlog (owner 2026-11-16)",
+      "statusText": "nice to have, backlog (owner 2026-11-16). Built 2026-12-07 on dx/floornormals (engine 46babb47). The owner, 2026-12-07 ~11:45: yes to the engine and its API, but not in the barrio or Predator (\"no me gusta para estos juegos/demos\"); a scene of its own that shows the API and the result, e.g. a flashlight moved with the mouse, a 3D cone light. Merge with that scene.",
       "date": "2026-11-16",
       "area": "render",
       "kind": "feature",
@@ -21361,7 +21361,8 @@
       ],
       "next": "Etapa 3 (owner OK R-2197, Option A): tileset normalMap/heightMap and floor layer normalFragment (~20 h engine + 10 h demos).",
       "records": [
-        "R-2197"
+        "R-2197",
+        "R-2286"
       ],
       "rank": 10
     },
@@ -23831,7 +23832,8 @@
       ],
       "records": [
         "R-2198",
-        "R-2277"
+        "R-2277",
+        "R-2286"
       ],
       "result": "",
       "next": "Etapa 2 (owner OK R-2198): implement lighting.updateInterval (fold shadowUpdateInterval in), handle moving lights, measure barrio and Predator light3d at N=1 and N=2.",
@@ -27436,7 +27438,7 @@
     {
       "id": "DX-CUSTOMWORKER",
       "title": "A game's own workers: a class that extends WEED.CustomWorker, declared by the scene (static customWorkers), run off the frame chain, with the same access as a logic worker",
-      "status": "open",
+      "status": "kept",
       "statusText": "filed 2026-12-05 by the owner after a talk on the DX; plan CUSTOM_WORKERS_PLAN.md, nothing built; 2026-12-06: messages are WeatherWorker.send(data, workerIndex) with any data (structured-cloned, no names table, no sender), workerIndex optional; a simple demo scene; comes after DX-MESSAGES (the way back to entities and the scene); an API change, the owner's OK before merging",
       "date": "2026-12-05",
       "area": "workers",
@@ -27454,14 +27456,14 @@
         "weather worker"
       ],
       "records": [
-        "R-2278"
-      ],
-      "rank": 9
+        "R-2278",
+        "R-2284"
+      ]
     },
     {
       "id": "DX-MESSAGES",
       "title": "One way to message anything: the receiver's class is the address, Recipient.send(data) with any data everywhere (entities, scene, custom workers) and Entity.sendFast(numbers, i) through the entity ring; static messages and the six old calls go",
-      "status": "open",
+      "status": "kept",
       "statusText": "filed 2026-12-06 with the owner's decisions; plan MESSAGES_PLAN.md, nothing built; every open question answered on 2026-12-06; the tween's onComplete leaves in DX-TWEENEND (before this, or inside MSG-5); a second agent's review folded in the same day; before DX-CUSTOMWORKER; an API change, the owner's OK before merging",
       "date": "2026-12-06",
       "area": "logic",
@@ -27482,8 +27484,9 @@
         "static messages",
         "onMessage"
       ],
-      "records": [],
-      "rank": 8
+      "records": [
+        "R-2283"
+      ]
     },
     {
       "id": "DX-TWEENEND",
@@ -27818,23 +27821,54 @@
       "area": "render",
       "date": "2026-12-07",
       "result": "",
-      "statusText": "Filed 2026-12-07 from E-400's lead (R-2275: Radeon 6.22-6.34 -> 5.51 / 5.53 ms, GTX 2.01 -> 1.76, diagnostic runs). The owner said make captures and show him (2026-12-07): near and far by night, and a film zooming, before anything is decided.",
+      "statusText": "Filed 2026-12-07 from E-400's lead (R-2275: Radeon 6.22-6.34 -> 5.51 / 5.53 ms, GTX 2.01 -> 1.76, diagnostic runs). The owner said make captures and show him (2026-12-07): near and far by night, and a film zooming, before anything is decided. The owner, 2026-12-07 ~11:45, after the pictures: a nearest mip filter chosen per entity type (class) or the like, so a game picks it where it pays (the people) and keeps trilinear elsewhere (halos, trees, houses): flexible, easy to use, optimized, \"linda API, siempre\".",
       "records": [
         "R-2280",
-        "R-2282"
-      ]
+        "R-2282",
+        "R-2286"
+      ],
+      "rank": 6
     },
     {
       "id": "E-596",
       "title": "The twin page (heights and normals, uMaps) with a point-sampled mip chain: its read at level 0 is 18 % of Predator's people's night draws; data-safe, but a distant sprite's heights (so its depth) change",
-      "status": "running",
+      "status": "kept",
       "kind": "speed",
       "area": "render",
       "date": "2026-12-07",
       "result": "",
       "statusText": "Filed 2026-12-07 from E-400's lead (R-2275: without the twin page's read 6.52 -> 5.36 ms, -18 %, a diagnostic). The owner said try it (2026-12-07): measure the people's draws on both GPUs and show pictures near and far.",
       "records": [
-        "R-2280"
+        "R-2280",
+        "R-2285"
+      ]
+    },
+    {
+      "id": "N-505",
+      "title": "send(data, i) right after a spawn holds the message until the entity is active, then delivers it (dropped if the entity died first): today send from the page returns false while the new entity is not active yet, and sendFast arrives",
+      "status": "open",
+      "kind": "feature",
+      "area": "core",
+      "statusText": "The owner, 2026-12-07 (DX-MESSAGES question 1): \"habría que guardar ese mensaje hasta que la entidad esté activa\". One rule for send and sendFast.",
+      "rank": 8,
+      "date": "2026-12-07",
+      "result": "",
+      "records": [
+        "R-2286"
+      ]
+    },
+    {
+      "id": "N-506",
+      "title": "lighting.updateInterval changed while the game runs (a runtime setter for a quality menu), and Predator and the barrio demo at 2 by default (the engine stays at 1)",
+      "status": "open",
+      "kind": "feature",
+      "area": "render",
+      "statusText": "The owner, 2026-12-07 (DX-LIGHTTICK questions 11 and 12): yes to both, \"dejalos en 2\". The SAB word of LightingControl already carries the interval; the setter is the public face.",
+      "rank": 7,
+      "date": "2026-12-07",
+      "result": "",
+      "records": [
+        "R-2286"
       ]
     }
   ],
@@ -49008,6 +49042,55 @@
       "commits": [
         "fd50413d"
       ]
+    },
+    {
+      "id": "R-2283",
+      "date": "2026-12-07",
+      "time": "12:07",
+      "timeFrom": "recorded",
+      "title": "Kept and merged: one way to message anything (Class.send(data, i), Class.sendFast(numbers, i), onMessage(data)); logic -10 % in the message storm, Predator neutral",
+      "verdict": "kept",
+      "text": "DX-MESSAGES built on branch dx/messages (not merged, not pushed): MSG-1 b83ee3c0 (bench tools), MSG-2 e2a0e724 (the\nring of records of any length; logic.maxMessages -> logic.messageInboxNumbers), MSG-3..MSG-6 8a65982c (send over\nMessagePorts, sendFast through the ring, SceneCore + Scene.send, onMessage(data) on entities and the scene, the six old\ncalls, static messages and SceneBridge removed, every caller, guide, types, tests, NEXT_RELEASE table), 8c81d022 (the\nstorm scene's own checksum and generator in typed arrays, so its heap sample shows the engine's garbage).\n\n(9d8effd0 and 67addc9a were the first versions of MSG-1 and MSG-2, rewritten before any push: test:demos was red on\nboth, because the storm scene set the other engine's inbox key and DX-GUARDS warns on an unknown key. The scene now sets\nthe key its engine reads.)\n\nMSG-7, 2026-12-07, this PC (AC power, Chrome for the scenes, Node 22 for the kernel), base b83ee3c0 (main's src at the\nbranch point plus the bench tools):\n\n- Kernel (runKernelsVsRev --vs b83ee3c0, 5 rounds; run twice because another agent's browser run overlapped the first,\n  02:58-03:00): fast1 +20.8 % (100 % of rounds) / +28.8 % (100 %) KEPT; fast4 +7.0 % (52 %) / -10.5 % (16 %) TIE both\n  times (the second run lost 21 of 25 rounds, two short of the 23 a regression needs); fast16 +129 % / +91 % KEPT;\n  mixed (lengths 1-16) +73 % (92 %) / +67 % (100 %) KEPT; writers4 +1.8 % / +4.7 % TIE (bimodal, 3-12 M msg/s on both\n  sides). No case slower by the verdict rule; four numbers, the old slot's own size, is a tie.\n- messageStormScene ?kind=fast&n=8000&k=16 (128 000 messages of 4 numbers a frame, 2 logic workers), runPredatorAbab\n  --full-rev (the branch changed a file in the stress scenes' folder; the storm scene and bench page are the same in\n  both revisions), 4 pairs each: A/A msg-aa 16.10 -> 16.04 ms (-0.4 %, cv 2/1 %, limit +-3.5 %); ABAB msg-fast logic\n  16.17 -> 14.79 ms, -9.3 %, worse 0/4, cv 1/3 %: KEPT. Per worker (STEP_MS - WAIT_MS, mean of the 4 runs): logic0\n  15.83 -> 14.23 ms (-10.1 %), logic1 15.65 -> 14.07 ms (-10.1 %); the other workers under 0.4 ms, not judged. Load key\n  ENTITIES_PROCESSED 4000 -> 4000; probe: side A road 0 (sendTo), side B road 1 (sendFast), B delivered exactly\n  128 000 a frame (A 126 000-133 000: its workers ran at 93-98 % load).\n- send against sendFast, one calibration run each (n=4000, k=8: 32 000 messages a frame): sendFast logic0/1 4.0 ms,\n  60 fps; send 46.7 / 31.1 ms, 10 / 29 fps (a clone per message on both sides). Numbers in the guide.\n- heapSampleWorkers, logicWorker, n=4000 k=8, after 8c81d022: ?kind=fast 646 and 605 B a frame per logic worker, all\n  frame meters, nothing on the message path (before 8c81d022 the scene's own onMessage made 191 KB a frame: a double in\n  a module variable); ?kind=send 2.09 MB a frame on logic1 (1.94 MB the senders' clones, 119 KB the local copies,\n  32 KB the queue's splice) and 47 MB/s of arrivals on logic0.\n- Predator --early (--full-rev, from its restore save): NEUTRAL, every worker under the 6 ms floor (logic 0.70 -> 0.74,\n  spatial 2.30 -> 2.32, physics 1.15 -> 1.13, renderer 0.95 -> 1.02, preRender 1.82 -> 1.79 ms); Predator sends no\n  messages (it has no onMessage type, so no inboxes).\n- raceStress --only messageRing, 2 s: 15.1 M records written, 0 bad.\n- Browser smoke (tests/helpers/messagesSmokeScene.js, source, debug checks on): every road delivered (sendFast and send\n  across two logic workers, send from the page, MyScene.send and Scene.send to the page).\n\n- Suites on 8c81d022 (03:14-03:18, under the lock): test:node 4056 pass / 0 fail, test:demos 157 / 0, check:types\n  clean, make_bundle exit 0, test:bundle exit 0 (with the new messages case: both ESM bundles delivered every road),\n  test:node:bundle 384 / 0 for each bundle; dist/ restored afterwards (bundles ship with the merge). Docs: 4b631867.\n\nVerdict: kept. Why: sendFast is 9-10 % cheaper per logic worker than sendTo in a 128 000-message storm and makes\nnothing, the kernel is faster or tied at every length, and the API is the plan's (merging waits for the owner's OK).\n\nMerged to main 2026-12-07 ~12:00 with the owner's OK (\"metelo en main, no me importa que rompa la API vieja\"): merge 7c82d1c2, suites on the merge test:node 4056/0, test:demos 157/0; bundles c1b179e1 (test:bundle OK, test:node:bundle 384/0). The owner's answer on a send right after a spawn: hold the message until the entity is active (filed as its own row).",
+      "commits": [
+        "7c82d1c2",
+        "c1b179e1"
+      ]
+    },
+    {
+      "id": "R-2284",
+      "date": "2026-12-07",
+      "time": "12:07",
+      "timeFrom": "recorded",
+      "title": "Kept and merged: WEED.CustomWorker, static customWorkers, each message to the least busy copy (a SAB counter per copy); Predator neutral, a busy copy neutral",
+      "verdict": "kept",
+      "text": "DX-CUSTOMWORKER built on `dx/customworker` (CW-0 to CW-7), not merged: `WEED.CustomWorker`, `static customWorkers`\n(`count`, `fixedFps`, `noLimitFPS`, at most 8 copies), a host worker per copy (`src/workers/customWorkerHost.js`, an\n`AbstractWorker`), `MyWorker.send(data, workerIndex?)` from the page, a logic worker or another copy, with no index to\nthe copy with the fewest unfinished messages (a SAB counter per copy, ties in turn), and the way back through\nDX-MESSAGES (`Dot.sendFast`, `Dot.send`, `Scene.send`). Commits 3c6740c0 (CW-0 survey), 2c4c2b27 (engine CW-1..CW-5\nand tests), 2683d1c0 + 90223d72 (demo `customWorkerScene`), f09e5d27 (a `box2dReady` that comes during a copy's init:\ncreate once at its end, on Box2D's pose), 33aa89fe (`?heat=busy` keeps the grid at 10 Hz), 34697048 (guide, bible,\narchitecture, plan, release note, DEVLOG).\n\nTests: customWorkerRoutes 7, customWorkerHost 11, workerShape +2 rows, demos/tests/customWorkerScene 4. At 33aa89fe:\ntest:node 4076/0, test:demos 161/0, test:bundle OK (all 3), test:node:bundle 384/0; check:types OK at 2c4c2b27 (types\nuntouched since). From source and from the bundle the demo starts 10 workers with the 3 copies' rows; answers go\n[10, 10] to the copies, then [10, 30] when copy 0 is busy; no console errors.\n\nCW-7, Ryzen 7 4800H (8 cores, 16 threads), installed Chrome, `--src`, 4 pairs each, primary STEP_MS − WAIT_MS:\n- Predator guard `--early`, `--vs 4b631867 --hyp-rev 33aa89fe`, both from worktrees, crowd 2.5, restore save:\n  NEUTRAL, every worker under the 6 ms floor. logic 1.82 → 1.81 ms, spatial 4.24 → 4.27, physics 3.38 → 3.50\n  (pairs −2.5, +13.1, +7.9, −2.6 %), renderer 2.21 → 2.25 (+7.4, +8.3, −1.1, +0.8), particle 0.48 → 0.48, pre-render\n  3.36 → 3.41 (+1.6, +1.6, +1.3, +0.6); presented 60 → 60 fps; load keys within 0.6 %. An earlier sitting at crowd 1\n  (4b631867 against 90223d72) was NEUTRAL too, all under the floor. A scene without custom workers runs no new\n  per-frame code (8 more frame-clock slots; the stats buffers, counters and ports exist only with copies).\n- The cost of a busy custom worker: customWorkerScene `?dots=10000`, `heat=on` (fixedFps 10, 0.03 ms a step) against\n  `heat=busy` (noLimitFPS, 10.0 ms a step at 66.6 steps a second, about 2/3 of a core, the grid still written at\n  10 Hz), one build (`--vs 33aa89fe --query-a/--query-b`): NEUTRAL, under the floor. physics 4.20 → 4.35 ms (−0.1,\n  +8.0, +2.9, +4.4 %), logic 0.79 → 0.73 (−6.9, −2.7, −8.2, −11.7 %), spatial 0.55 → 0.53, renderer 0.36 → 0.37,\n  pre-render 0.51 → 0.51, particle 0.016 → 0.014; 60 fps on both. That number is in docs/guide/CUSTOM_WORKERS.md.\n\nVerdict: built (not merged; the owner sees the API first). Why: the four suites pass, the demo runs from source and\nthe bundle, and neither Predator sitting nor the busy-copy sitting moved an engine worker past the pairs' noise.\n\nMerged to main 2026-12-07 ~12:05 with the owner's OK on the API and the five calls as built: merge b65abca8 (after DX-MESSAGES), suites on the merge test:node 4076/0, test:demos 161/0; bundles c1b179e1 (test:bundle OK, test:node:bundle 384/0).",
+      "commits": [
+        "b65abca8",
+        "c1b179e1"
+      ]
+    },
+    {
+      "id": "R-2285",
+      "date": "2026-12-07",
+      "time": "12:07",
+      "timeFrom": "recorded",
+      "title": "Kept and merged: the twin page's point-sampled level chain; the people's night draws -3 to -4 % on three of four GPU/backend pairs, worse on none; pictures change only far out",
+      "verdict": "kept",
+      "text": "E-596 (the twin page with a point-sampled level chain): pixel depth reads the heights at its pixel's level. Built and\nmeasured; it pays 3-4 % of the people's night draws on three of four GPU/backend pairs and is worse on none. The\npictures change only far out (0.4-0.9 % of the pixels, faint). Not merged: it waits for the owner's eye.\n\n- **Built** on opt/e596 (weed-light worktree, from main c70f4f8b): **da60902f**, one commit (code and tests). The earlier\n  agent wrote it; this session reviewed it and changed three things: TWIN_MAX_LEVEL 4 -> 2, a layout test, a stale comment.\n  - New `src/render/twinLevels.js`. It reads the page's exact bytes through a WebGL 2 context of its own (OffscreenCanvas\n    1 x 1; the context is made and lost again at load). It builds every level down to 1 x 1: each texel of a level is the\n    first texel of its 2 x 2 block above that holds a map, never an average. The levels go up through an upload method of\n    their own on both backends.\n  - `twinTexel.js`: `twinLevel` = round(log2(fwidth of the atlas UV in texels)), at most TWIN_MAX_LEVEL and the page's\n    last level. `twinRawAt` reads that level. Both bodies in `pixelDepth.js` (GLSL and WGSL) compute the level before the\n    discard. Every other reader still reads level 0.\n  - **Why the cap is 2 (the border risk, settled):** the windows sit at even texels with even sides, and the packer's\n    padding leaves 2 x TWIN_PAD = 4 texels between two. The page's sides are even, with TWIN_PAD past the last window. So\n    no level-1 or level-2 block holds texels of two windows, and none falls off a side halved past an odd length. A\n    level-3 block can do both. The new test in `twinLevels.test.js` builds the real page (paintMapsPage, 14 frames of odd\n    and even sizes). Every texel of every window, read as the shader reads it, keeps its own window's heights at levels 1\n    and 2. At level 3 it does not. So no per-window clamp is needed. The cost: below about zoom 0.18 the read stays at\n    level 2.\n  - The extra WebGL 2 context in the Pixi worker (also with the WebGPU backend) lives only during load. Predator's page is\n    2182 x 420. Context, upload and readPixels take 15-21 ms; the levels take 5-15 ms on the CPU; 12 levels. GTX 1650,\n    WebGL and WebGPU pages, 5 runs each. The source keeps the levels in CPU memory for its life: 4.9 MB (level 0 is\n    3.7 MB). If a GPU refuses WebGL 2, the atlas load throws.\n- **Suites** on da60902f: test:node 4053/0, test:demos 156/0.\n- **Sitting** (2026-12-07, 03:32 to 03:45 by the log; AC power; no other bench running; SITTING.lock held):\n  - Setup: ABAB, 4+4 per configuration, sides alternating. A = a worktree at main 0bdbdeb9 (src = c70f4f8b). B = da60902f.\n  - Scene: Predator `crowd=2.5&light3d=1&hour=22` from e585-night.weedsave. The camera stays at the save's minimum zoom,\n    0.216 at 1920 x 1080, so the people read level 2.\n  - Tools: glFrameRecorder `--gpu-draws` (WebGL), webgpuFrameRecorder `--split-passes` (WebGPU); 15 s warm-up, 4 s\n    recorded.\n  - Numbers: the people's draws (pixel-depth opaque + edge), GPU ms per drawn frame, medians A -> B:\n\n  | GPU, backend | people's draws | pairs B lower | all draws |\n  |---|---|---|---|\n  | Radeon iGPU (Vega, Playwright Chromium), WebGL | 4.677 -> 4.476 (-4.3 %) | 4 of 4 | 14.92 -> 14.59 (-2.3 %) |\n  | Radeon iGPU, WebGPU | 5.670 -> 5.553 (-2.1 %) | 2 of 4 (tie) | 16.17 -> 16.04 (-0.8 %) |\n  | GTX 1650 (installed Chrome), WebGL | 2.021 -> 1.959 (-3.1 %) | 4 of 4 | 5.69 -> 5.72 (+0.4 %) |\n  | GTX 1650, WebGPU | 2.437 -> 2.355 (-3.4 %) | 4 of 4 | 6.05 -> 5.99 (-0.9 %) |\n\n  - GTX clocks: WebGPU at 1785 MHz on both sides, every run. On WebGL, B ran at a lower clock than A in every pair: A\n    1545-1605 MHz, B 1485-1500. At equal clocks its gain would likely be larger than 3.1 %.\n  - The people's instances per frame are within 1 % between the sides.\n  - It is much less than the 18 % of R-2275's diagnostic. That run removed the read; here the read is still there, at\n    level 2, plus fwidth and log2 a pixel.\n- **Pictures:** `tests/results/e596-show/` in the main folder (not for linking).\n  - Two pages restored from the save cannot be compared: main against main, both frozen at load, came out 13 % apart at\n    zoom 1 and 3 % at 0.216. So the comparison runs on one page, frozen, toggled in the Pixi worker. WebGPU swaps uMaps\n    for a one-level copy of level 0, which is main's read by construction. WebGL compiles the two pixel-depth programs\n    again with twinLevel's cap at 0.\n  - Checks: the toggle reproduces the exact two-checkout result of light3dCompare (928 px). The chain shot again is 0 px\n    from the first.\n  - Each zoom has a side-by-side, x6 crops (where it changes most, and the centre) and a map of the changed pixels.\n  - Pixels apart of 921 600 at 1280 x 720, GTX 1650 (max delta of 255 in brackets):\n\n  | Scene | zoom | WebGL | WebGPU |\n  |---|---|---|---|\n  | light3dCompareScene `all=1&still=1&hour=22` | 1 | 0 | 0 |\n  | light3dCompareScene (its minimum zoom) | 0.4 | 928 (66) | 928 (66) |\n  | Predator by night, frozen, around world (2390, 2290) | 1 | 0 | 0 |\n  | Predator | 0.4 | 3 862 (55) | 3 833 (45) |\n  | Predator | 0.216 | 7 888 (72) | 7 869 (72) |\n\n  - What changes: zoom 1 is byte-identical on both backends. Far out, the changed pixels in Predator are scattered single\n    pixels, mostly faint (yellow in the map), almost all in the trees' crowns. People hardly change. In light3dCompare at\n    0.4, a few overlapping people swap a pixel at their edges (visible only in the x6 crop). Nothing shows at 1x.\n- **Verdict** (proposed): kept on numbers, held for the owner's eye. Suggested register verdict \"answered\", status\n  \"waits for the owner's look at the pictures\".\n- **Why:** the twin page read on a point-sampled level 2 pays 3.1-4.3 % of the people's night draws on the Radeon WebGL,\n  GTX WebGL and GTX WebGPU, 4 of 4 pairs each. The Radeon WebGPU ties, and it is worse nowhere. The cost is 0.4-0.9 % of\n  pixels changing faintly far out, which the owner asked to see before anything merges.\n- **Commit message:** da60902f carries no numbers (it was committed before the sitting); the merge message should.\n- **Tools:** the scratch tools stay out of the repo (scratchpad `lightmaps/twinShow.mjs`, `e596/`). twinShow's one-page\n  WebGL toggle rewrites the shader source by its text, so it is not general.\n\nMerged to main 2026-12-07 ~12:10 with the owner's OK on the pictures and the load cost (\"genial\", \"si\"): merge 990b7d4a, suites on the merge test:node 4081/0, test:demos 161/0; bundles c1b179e1. E-594's tool (lampMapParity --map sun, 9c9e9685) came with it as b0519dbe.",
+      "commits": [
+        "990b7d4a",
+        "b0519dbe",
+        "c1b179e1"
+      ]
+    },
+    {
+      "id": "R-2286",
+      "date": "2026-12-07",
+      "time": "12:07",
+      "timeFrom": "recorded",
+      "title": "The owner's answers: merge DX-MESSAGES, DX-CUSTOMWORKER and E-596; the floor's relief in a scene of its own (a mouse flashlight), not the barrio or Predator; E-595 chosen per entity type; send held until the entity is active; updateInterval settable at run time, demos at 2",
+      "verdict": "note",
+      "text": "The owner's answers, 2026-12-07 about 11:45, after the night's work was shown to him:\n\n- DX-MESSAGES: merge it (\"metelo en main, sí; no me importa que rompa la API vieja\"). Merged (R-2283).\n- A send right after a spawn: \"habría que guardar ese mensaje hasta que la entidad esté activa\". Filed as N-505.\n- E-596: \"genial\", \"sí\". Merged (R-2285).\n- DX-CUSTOMWORKER: the API and its five calls as built, yes. Merged (R-2284).\n- DX-FLOORNORMALS: yes to the engine and its API, \"me encanta que WeedJS lo tenga\", but not in these games and demos (the\n  barrio, Predator): a scene of its own that shows the API and the result, e.g. a flashlight moved with the mouse, a 3D\n  cone light. It merges with that scene; the barrio's and Predator's relief commits stay off main.\n- E-595: a nearest mip filter chosen per entity type or the like: flexibility for the developers, easy to use, all\n  optimized, \"linda API, siempre\".\n- DX-LIGHTTICK: yes to a setter of lighting.updateInterval while the game runs, and Predator and the barrio at 2\n  (\"dejalos en 2\"). Filed as N-506.\n- He watched the custom workers scene, the floor in relief, the light every second frame (DX-LIGHTTICK: \"genial\") and\n  E-595's pictures."
     }
   ],
   "leads": [
