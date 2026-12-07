@@ -6,6 +6,34 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 7 December 2026 (evening) — Every Floor In Relief
+
+**The floor's relief now comes with the two kinds of floor that are only a picture: one that repeats, and one big one
+(N-511).** A `LAYER_KIND.TILING` or `LAYER_KIND.STATIC` layer takes `normalMap` or `heightMap` beside its `texture`,
+with a tilemap entry's very keys and forms, and is lit in relief by the lamps and the sun. The tilemap worker makes the
+picture's normal page at load, as it does a tileset's; the renderer gives the floor normal pass a quad over the colour
+sprite that copies its transform, so the relief follows the parallax and the zoom. The one thing a tiling picture needed
+of its own: its heights are read round its edges as it repeats, so a joint that crosses the edge is one joint and not a
+seam (a test tiles the picture three by three and compares the middle). It costs a texture read per pixel: 0.05 to
+0.12 ms of normals pass while the view moves, and the light pass's usual 0.02 to 0.12 ms, on the GTX 1650 and the Radeon
+iGPU, WebGL and WebGPU. Scenes without floor maps draw as before.
+
+**The owner asked for one scene that shows every way, so Floor Relief now holds them all.** Its terrace is one tilemap
+whose relief M switches four ways: a normal map drawn with the tileset (the artist's), a height map the engine derives
+the normals from (the engine's: a test checks that the two agree to a mean cosine over 0.97), heights the page makes from
+the tileset's own pixels while the scene loads (the browser's), and none. The browser's way needed nothing new: a
+height map is a URL, and `URL.createObjectURL` of a PNG the page drew is one. The catch was where to wait for it. The
+scene copies its assets when it is made, so the URL must exist first, and a top-level `await` in the scene's module
+would have done it on the page, but a bundled worker evaluates a scene module as a function and reads its names without
+waiting. The wait lives in a little module of its own, which off the page takes the shipped height map's URL and never
+awaits. F puts a sidewalk of Buenos Aires nine-pane slabs (a 96 px picture that repeats) or a plaza of granite round a
+mosaic compass rose (one 1152 by 672 picture) over the whole world.
+
+**Fixed on the way: a shader floor without pictures drew black (N-512).** A `worldRect` layer was taken for a world
+rectangle only if it had `shader.textures`; without them it fell into the full-screen path, whose vertex shader does
+not link with a `#version 300 es` fragment. It is decided by `worldRect` alone now, on both backends; the demo's street
+keeps its grain picture, which its cobbles read for their speckle.
+
 ## Monday 7 December 2026 (afternoon, later) — Talk to What You Just Spawned, and Change the Scene While It Runs
 
 **A message sent to an entity the moment it is spawned now waits for it instead of getting lost (N-507), and the

@@ -3513,6 +3513,24 @@ export interface LayerSceneConfigEntry {
   kind?: string;
   zIndex?: number;
   blendMode?: number;
+  /** A scenery layer's picture (`LAYER_KIND.COVER`, `STATIC`, `TILING`): the name of an `assets.textures` entry. */
+  texture?: string;
+  /** `kind: LAYER_KIND.TILING`: the picture's scale as it repeats (default 1). */
+  tileScale?: number;
+  /**
+   * DX-FLOORNORMALS, `kind: LAYER_KIND.TILING` or `STATIC`: the floor's relief in the light, an RGB normal map twin of
+   * `texture` (the same size; x right, y up the picture: green up, z out of the floor), as a tilemap entry's. With
+   * lighting, the layer, under the entities, takes each lamp's and the sun's light with that relief; a tiling picture's
+   * repeats with it. Wins over a heightMap. Loaded with the scene's assets: a map of another size is an error and a
+   * map that does not load leaves the layer out, both said on the console.
+   */
+  normalMap?: string;
+  /**
+   * DX-FLOORNORMALS, `kind: LAYER_KIND.TILING` or `STATIC`: the floor's relief as heights, a twin of `texture`: WeedJS's
+   * 16-bit heights (R·256 + G in 1/64 px) or `{ png, gray }`, a greyscale picture whose white is `gray` px. Its slopes
+   * give the normals; a tiling picture's wrap round its edges, so its relief repeats without seams.
+   */
+  heightMap?: string | { png: string; gray?: number };
   /**
    * `kind: LAYER_KIND.GPU_PARTICLES`: particles across the writer rings (main thread, each logic worker, particle worker),
    * split by `gpuRings`; each ring rounds down to a power of two. Default 100000.

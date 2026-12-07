@@ -50,6 +50,8 @@ Layer.sky.clear();
 
 `setTilemap` returns a Promise that resolves after the renderer builds the tilemap and completes a warm-up render. Other methods are fire-and-forget. Requests carry a `requestId` so overlapping changes resolve the correct Promise.
 
+With lighting on, a `LAYER_KIND.TILING` or `LAYER_KIND.STATIC` layer declared in `config.layers` can name `normalMap` or `heightMap` beside its `texture`, twins of that picture with a tilemap entry's keys and forms: the layer is then lit in relief, the relief repeating with a tiling picture (the bible's "A floor in relief"). The maps are loaded at scene load for the configured picture; `setTiling` or `setStatic` with another texture shows that one lit flat.
+
 Tilemap layers upload native GID page meshes once (see [TILEMAP.md Rendering](./TILEMAP.md#rendering-pixi-worker)). There is no chunk stream. `config.renderer.tilemapCull` is ignored.
 
 ### How It Works

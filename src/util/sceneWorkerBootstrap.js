@@ -845,6 +845,8 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
     tilesetBitmaps[id] = loaded.tilesetBitmap;
     if (loaded.normalPage) tilesetNormalPages[id] = loaded.normalPage;
   }
+  // DX-FLOORNORMALS: the tiling and static layers' floor pictures, by layer name (floorPictureLoad.js).
+  const floorPictures = scene.loadedFloorPictures || {};
 
   const transferables = [
     ...Object.values(scene.loadedTextures),
@@ -853,6 +855,7 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
     ...Object.values(scene.loadedSpritesheets).map((sheet) => sheet.mapsBitmap).filter(Boolean),
     ...Object.values(tilesetBitmaps),
     ...Object.values(tilesetNormalPages).map((page) => page.data.buffer),
+    ...Object.values(floorPictures).filter((p) => p.page).map((p) => p.page.data.buffer),
     ...(workerPorts.renderer ? Object.values(workerPorts.renderer) : []),
   ];
 
@@ -864,6 +867,7 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
       spritesheets: scene.loadedSpritesheets,
       tilesetBitmaps,
       tilesetNormalPages,
+      floorPictures,
       bigAtlasProxySheets: scene.bigAtlasProxySheets || {},
       frameRateIndex: rendererIndex,
       frameClockSlot: frameClockSlot('renderer'),

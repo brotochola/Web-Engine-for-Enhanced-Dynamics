@@ -4081,6 +4081,10 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         fetchEngineShader('/src/shaders/tilemapGidNormal.wgsl').then((s) => {
           sh.tilemapGidNormal = s;
         }),
+        // DX-FLOORNORMALS: a tiling or static layer's picture's relief for it.
+        fetchEngineShader('/src/shaders/floorPictureNormal.wgsl').then((s) => {
+          sh.floorPictureNormal = s;
+        }),
         fetchEngineShader('/src/shaders/decalTile.wgsl').then((s) => {
           sh.decalTile = s;
         })
@@ -4142,6 +4146,13 @@ UPDATE LIGHTING (NO ZOOM SCALING)
         // DX-FLOORNORMALS: a tilemap's relief for the floor normal target.
         fetchEngineShader('/src/shaders/tilemapGidNormal.frag.glsl').then((s) => {
           sh.tilemapGidNormalFrag = s;
+        }),
+        // DX-FLOORNORMALS: a tiling or static layer's picture's relief for it.
+        fetchEngineShader('/src/shaders/floorPictureNormal.vert.glsl').then((s) => {
+          sh.floorPictureNormalVert = s;
+        }),
+        fetchEngineShader('/src/shaders/floorPictureNormal.frag.glsl').then((s) => {
+          sh.floorPictureNormalFrag = s;
         }),
         fetchEngineShader('/src/shaders/decalTile.vert.glsl').then((s) => {
           sh.decalTileVert = s;
@@ -4367,6 +4378,8 @@ UPDATE LIGHTING (NO ZOOM SCALING)
     // Load tileset textures (tile data comes from TileMap SAB via AbstractWorker)
     this.assets.loadTilesetBitmaps(data.tilesetBitmaps, data.tilesetNormalPages);
     this.reportLog('finished loading tileset textures');
+    // DX-FLOORNORMALS: the tiling and static layers' floor pictures' normal pages.
+    this.assets.loadFloorPictures(data.floorPictures);
     // SST-7: on the GPU now, while the programs link, not at the first frame that draws them.
     this.assets.uploadAssetTextures();
     loadMark('textures uploaded');
@@ -4592,10 +4605,10 @@ UPDATE LIGHTING (NO ZOOM SCALING)
       // is every entity's in the shadow maps' modes (a card standing on its foot, plan §5.4): the maps keep their highest
       // caster's entity, and a caster's own shadow never paints its own sprite.
       if (this.assets.atlasMapsSource !== null || this._sunMapOn || this._lampMapOn) this._facesOn = true;
-      // DX-FLOORNORMALS: a floor layer brings maps (a tilemap's normalMap or heightMap, a shader floor's normalFragment):
-      // the floor normal target and the face map it is read through, where what is lit as the floor but stands on it
-      // (a sprite, a decoration's foot) writes its cover code. No switch.
-      if (floorBringsMaps(this.assets.tilemaps, data.layerData?.metadata)) {
+      // DX-FLOORNORMALS: a floor layer brings maps (a tilemap's normalMap or heightMap, a tiling or static layer's, a shader
+      // floor's normalFragment): the floor normal target and the face map it is read through, where what is lit as the
+      // floor but stands on it (a sprite, a decoration's foot) writes its cover code. No switch.
+      if (floorBringsMaps(this.assets.tilemaps, data.layerData?.metadata, this.assets.floorPictures)) {
         this.lighting.floorNormals.on = true;
         this._facesOn = true;
         if (this.entitiesBatch) this.entitiesBatch.floorCoverOn = true;

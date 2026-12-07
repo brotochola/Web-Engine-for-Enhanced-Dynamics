@@ -1,7 +1,8 @@
 /**
  * N-256 PW-5: the renderer's scenery layers, moved out of pixiWorker.js as they were. A layer's content (LAYER_KIND's
  * scenery types, by handleSetLayerContent): a static sprite, a cover background, a tiling sprite or a tilemap, each
- * following the camera with its parallax. The tilemap is a scenery kind here: its pages and its gid program are made,
+ * following the camera with its parallax. DX-FLOORNORMALS: a tilemap, a tiling or a static layer that brings floor maps
+ * also gives the floor normal target (floorNormalPass.js) a display object of its relief, placed as its colour is. The tilemap is a scenery kind here: its pages and its gid program are made,
  * filled and freed with its layer's entry. (The split plan had a tilemap.js apart; the two share the layer entries'
  * bind and destroy, so they stay one class.)
  *
@@ -41,6 +42,8 @@ export class PixiScenery {
     this.tilemapGidProgramOpts = null;
     // DX-FLOORNORMALS: the program that draws a tilemap's relief into the floor normal target (tilemapGidNormal).
     this.tilemapGidNormalProgramOpts = null;
+    // DX-FLOORNORMALS: the one that draws a tiling or static layer's picture's relief there (floorPictureNormal).
+    this.pictureNormalProgramOpts = null;
     this.camDirty = true;
     this.camZoom = NaN;
     this.camX = NaN;
@@ -67,6 +70,12 @@ export class PixiScenery {
         normals.destroy({ children: true });
         s.tilemap.normalContainer = null;
       }
+    }
+    // DX-FLOORNORMALS: a tiling or static layer's relief off the floor normal target.
+    if (s.normalMesh) {
+      this.worker.lighting?.floorNormals.remove(s.normalMesh);
+      this._destroyPictureNormals(s.normalMesh);
+      s.normalMesh = null;
     }
     if (s.displayObject) {
       if (s.displayObject.parent) s.displayObject.parent.removeChild(s.displayObject);
@@ -99,15 +108,20 @@ export class PixiScenery {
       console.warn(`PIXI WORKER: Texture "${textureId}" not found for static scenery`);
       return;
     }
+    // DX-FLOORNORMALS: its floor maps did not load: the layer is left out (said at load).
+    if (this._pictureMapsFailed(layerName, textureId)) return;
     const sprite = new PIXI.Sprite(texture);
     sprite.width = this.worker.worldWidth;
     sprite.height = this.worker.worldHeight;
-    this._bind(layerId, layerName, {
+    const entry = {
       kind: 'static',
       displayObject: sprite,
       parallaxX: Number.isFinite(parallaxX) ? parallaxX : 1,
       parallaxY: Number.isFinite(parallaxY) ? parallaxY : 1,
-    });
+      normalMesh: null,
+    };
+    this._bind(layerId, layerName, entry);
+    this._addPictureNormals(layerId, layerName, entry, textureId);
   }
 
   createCover(layerId, layerName, textureId, { parallaxX, parallaxY, margin, zoomParallax } = {}) {
@@ -134,6 +148,8 @@ export class PixiScenery {
       console.warn(`PIXI WORKER: Texture "${textureId}" not found for tiling scenery`);
       return;
     }
+    // DX-FLOORNORMALS: its floor maps did not load: the layer is left out (said at load).
+    if (this._pictureMapsFailed(layerName, textureId)) return;
     const sprite = new PIXI.TilingSprite({
       texture,
       width: this.worker.worldWidth,
@@ -142,12 +158,86 @@ export class PixiScenery {
     const scale = Number.isFinite(tileScale) ? tileScale : 1;
     sprite.tileScale.set(scale, scale);
     sprite.tilePosition.set(0, 0);
-    this._bind(layerId, layerName, {
+    const entry = {
       kind: 'tiling',
       displayObject: sprite,
       parallaxX: Number.isFinite(parallaxX) ? parallaxX : 1,
       parallaxY: Number.isFinite(parallaxY) ? parallaxY : 1,
+      normalMesh: null,
+    };
+    this._bind(layerId, layerName, entry);
+    this._addPictureNormals(layerId, layerName, entry, textureId);
+  }
+
+  /** DX-FLOORNORMALS: whether the layer's floor maps, for this picture, failed to load (floorPictureLoad.js). */
+  _pictureMapsFailed(layerName, textureId) {
+    const picture = this.worker.assets.floorPictures[layerName];
+    return picture !== undefined && picture.source === null && picture.texture === textureId;
+  }
+
+  /**
+   * DX-FLOORNORMALS: a tiling or static layer's relief, while it shows the picture its maps were loaded for: a mesh over
+   * its colour sprite's rectangle, in the sprite's own units, that draws the picture's normal page into the floor normal
+   * target and copies the sprite's transform there (its parallax and the zoom, as its colour). A TILING picture's page
+   * repeats as the picture does: a texel per picture px times the sprite's tile scale, from its tile position (its
+   * sampler wraps). A STATIC picture's covers the sprite's rectangle once.
+   * @param {number} layerId
+   * @param {string} layerName
+   * @param {{ kind: string, displayObject: object, normalMesh: object|null }} entry the layer's, bound
+   * @param {string} textureId the picture it shows
+   */
+  _addPictureNormals(layerId, layerName, entry, textureId) {
+    const floorNormals = this.worker.lighting?.floorNormals;
+    const picture = this.worker.assets.floorPictures[layerName];
+    if (!floorNormals || !floorNormals.on || !picture || picture.source === null || picture.texture !== textureId) return;
+    const sprite = entry.displayObject;
+    const uvMap = new Float32Array(4);
+    let w = 1;
+    let h = 1;
+    if (entry.kind === 'tiling') {
+      // The tiling sprite's own size (the world's), its picture repeated at the frame's size times its tile scale.
+      w = sprite.width;
+      h = sprite.height;
+      const frame = sprite.texture.frame;
+      const tileW = frame.width * sprite.tileScale.x;
+      const tileH = frame.height * sprite.tileScale.y;
+      uvMap[0] = 1 / tileW;
+      uvMap[1] = 1 / tileH;
+      uvMap[2] = -sprite.tilePosition.x / tileW;
+      uvMap[3] = -sprite.tilePosition.y / tileH;
+    } else {
+      // The sprite's picture at its own size (its trim inside it), the page over it once.
+      w = sprite.texture.width;
+      h = sprite.texture.height;
+      uvMap[0] = 1 / w;
+      uvMap[1] = 1 / h;
+    }
+    this.initPictureNormalProgram();
+    const source = picture.source;
+    const uniforms = { uUvMap: { value: uvMap, type: 'vec4<f32>' } };
+    const resources = this.worker._useWebGpu
+      ? { uNormals: source, uNormalsSampler: source.style, uniforms }
+      : { uNormals: source, uniforms };
+    const geometry = new Geometry({
+      attributes: { aPosition: { buffer: new Float32Array([0, 0, w, 0, w, h, 0, h]), format: 'float32x2' } },
+      indexBuffer: new Uint32Array([0, 1, 2, 0, 2, 3]),
     });
+    const mesh = new Mesh({ geometry, shader: new Shader({ ...this.pictureNormalProgramOpts, resources }) });
+    mesh.eventMode = 'none';
+    mesh.cullable = false;
+    // Over the entities it is no floor (the pass says so once): nothing of it is kept.
+    if (floorNormals.add(layerId, mesh, sprite)) entry.normalMesh = mesh;
+    else this._destroyPictureNormals(mesh);
+  }
+
+  /** DX-FLOORNORMALS: a picture's relief mesh, its geometry and shader (not the page: the assets'). */
+  _destroyPictureNormals(mesh) {
+    const geometry = mesh.geometry;
+    const shader = mesh.shader;
+    if (mesh.parent) mesh.parent.removeChild(mesh);
+    mesh.destroy(false);
+    geometry.destroy();
+    shader.destroy(false);
   }
 
   applyCamera(zoom, cameraX, cameraY, rot = 0) {
@@ -421,6 +511,23 @@ export class PixiScenery {
     }
     this.tilemapGidNormalProgramOpts = {
       glProgram: new GlProgram({ vertex: sh.tilemapGidVert, fragment: sh.tilemapGidNormalFrag, name: 'tilemap-gid-normal' }),
+    };
+  }
+
+  /** DX-FLOORNORMALS: floorPictureNormal's program, once. */
+  initPictureNormalProgram() {
+    if (this.pictureNormalProgramOpts) return;
+    const sh = this.worker._engineShaders;
+    if (this.worker._useWebGpu) {
+      if (!sh?.floorPictureNormal) throw new Error('WeedJS: floorPictureNormal.wgsl was not loaded before the floor maps.');
+      this.pictureNormalProgramOpts = { gpuProgram: gpuFromWgsl(sh.floorPictureNormal, 'floor-picture-normal') };
+      return;
+    }
+    if (!sh?.floorPictureNormalVert || !sh?.floorPictureNormalFrag) {
+      throw new Error('WeedJS: floorPictureNormal GLSL was not loaded before the floor maps.');
+    }
+    this.pictureNormalProgramOpts = {
+      glProgram: new GlProgram({ vertex: sh.floorPictureNormalVert, fragment: sh.floorPictureNormalFrag, name: 'floor-picture-normal' }),
     };
   }
 
