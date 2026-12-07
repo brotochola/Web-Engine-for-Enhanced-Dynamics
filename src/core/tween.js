@@ -111,6 +111,23 @@ export function tweenBufferBytes(count, entityCount = 0) {
   return layTweenColumns(null, null, count | 0) + (entityCount | 0) * 2; // then the live tweens per entity
 }
 
+/**
+ * DX-TWEENEND: Tween.to's onComplete option is gone, and options that still hold one throw at the call, before anything is
+ * written: ignored, the game would wait for an end that never comes. One property test, nothing allocated on the way.
+ * @param {string} method 'to' or 'toZoom', for the message
+ */
+function refuseOnComplete(options, method) {
+  if (options == null || options.onComplete === undefined) return;
+  throw new Error(
+    method === 'toZoom'
+      ? 'WeedJS: Tween.toZoom\'s onComplete option is gone, and a zoom\'s end calls no hook: count its delay and ms down ' +
+          'in a tick of your own'
+      : 'WeedJS: Tween.to\'s onComplete option is gone: define onTweenEnd(slot) on the entity\'s class (or static ' +
+          'onTweenEnd(i, slot) with no instance); it runs on the entity\'s logic worker when the tween\'s last cycle ends, ' +
+          'with the slot Tween.to returned',
+  );
+}
+
 function repeatCount(options) {
   if (!options || options.repeat === undefined) return 0;
   const r = options.repeat;
@@ -205,11 +222,12 @@ export class Tween {
    *   delay ms before it starts (from values are read now); repeat extra cycles
    *   (-1 or Infinity = forever); yoyo plays every other cycle backwards.
    *   When the last cycle ends, the entity's onTweenEnd(slot) runs on its logic worker (not after
-   *   a cancel or a despawn; once for an xy + paint pair, with the slot returned).
+   *   a cancel or a despawn; once for an xy + paint pair, with the slot returned). An onComplete option throws.
    * @returns {number} slot, or -1
    */
   static to(entityIndex, props, ms, ease, options) {
-    // On every path and before a slot is claimed: an ease that is not a PARTICLE_EASE value throws.
+    // On every path and before a slot is claimed: an onComplete option, or an ease that is not a PARTICLE_EASE value, throws.
+    refuseOnComplete(options, 'to');
     const easeId = resolveEaseId(ease);
     if (!props) return -1;
     const ent = entityIndex | 0;
@@ -239,9 +257,11 @@ export class Tween {
    * @param {number} zoom
    * @param {number} ms
    * @param {number} [ease] a PARTICLE_EASE value (default lerp)
+   * @param {{ delay?: number, repeat?: number, yoyo?: boolean }} [options] as Tween.to's; an onComplete option throws
    * @returns {number}
    */
   static toZoom(zoom, ms, ease, options) {
+    refuseOnComplete(options, 'toZoom');
     const easeId = resolveEaseId(ease);
     if (!(ms > 0)) {
       Camera.targetZoom = +zoom;

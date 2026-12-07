@@ -10,9 +10,10 @@ The active work order lives in [`hypotheses.json`](./hypotheses.json) as `rank` 
 [`hypotheses.html`](./hypotheses.html)'s Backlog view). When starting a new session, pick from the ranked queue in
 order unless the owner asks for something specific:
 
-1. **Etapa 1 — Immediate close-out (in progress):** `E-591` (Box2D narrow-phase read-ahead on `opt/e591`), `N-479`
-   (skip untweened columns in `ParticleEmitter`), `N-187` (preserve G-buffer words when queue rows expand, e.g. Adobe
-   Animate). `N-478` (the `physics.contactRingCapacity` default from body pools) is done (R-2202).
+1. **Etapa 1 — Immediate close-out (in progress):** `E-591` (Box2D narrow-phase read-ahead on `opt/e591`). Done:
+   `N-478` (the `physics.contactRingCapacity` default from body pools, R-2202), `N-187` (G-buffer words kept when queue
+   rows expand, e.g. Adobe Animate, R-2264) and `N-479` (`ParticleEmitter` skips untweened sparks' tween columns,
+   R-2266), both merged in a0751232.
 2. **Etapa 2 — Approved GPU / lighting wins:** `E-400` (atlas mipmaps for Predator people, with before/after captures
    for the owner), `E-585` (lamp shadow map under tolerance: trimmed-frame geometry & `depth16unorm` on WebGPU),
    `DX-LIGHTTICK` (`lighting.updateInterval`).

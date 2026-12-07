@@ -525,11 +525,14 @@ Before it:
   | Before | Now |
   |---|---|
   | `Tween.to(i, props, ms, ease, { onComplete: 'faded' })` + `static messages = ['faded']` + `onMessage(name, from, slot) { if (name === 'faded') ... }` | `Tween.to(i, props, ms, ease)` + `onTweenEnd(slot) { ... }` on the entity (or `static onTweenEnd(i, slot)`) |
-  | `TweenOptions.onComplete` | gone (`delay`, `repeat`, `yoyo` remain) |
+  | `TweenOptions.onComplete` | gone (`delay`, `repeat`, `yoyo` remain): options that still hold it throw at the call |
   | `Tween.toZoom(..., options: Omit<TweenOptions, 'onComplete'>)` | `options: TweenOptions`; a zoom's end calls no hook |
   | `Messages.sendId(target, id, from, a)` | gone |
   | Saves: tween section layout 2 | layout 3; a save with layout 2 loads without its tweens (warning) |
 
+  - `Tween.to` or `Tween.toZoom` given options with an `onComplete` key throws an error at the call, before anything is
+    written, instead of ignoring it: a game would wait for an end that never comes. Move the code to `onTweenEnd`; a
+    zoom's end calls no hook.
   - It runs once the last cycle is over (after delay, repeats and yoyo, in scaled time), on the entity's logic worker
     before its ticks, with the slot `Tween.to` returned, already free.
   - Not after `Tween.cancel` or a despawn; once for an xy + paint pair; never for `toZoom`.
@@ -550,8 +553,10 @@ Before it:
   shadow maps) and `baseRadius` (a round base about the feet: the card stands that many px towards each light; a layer
   lying on the floor takes it by as much as it stands). `setSprite({ heightScale })` works as before.
   - What a character cannot cast now throws at the call, naming the class, instead of leaving a card that looked like it
-    worked: `setHeightMap()` (no layer carries heights), `setSprite({ frame })` (the layers are the silhouette) and
-    `setSprite({ orient: 'fixed' })` (the card faces each light). Remove the call.
+    worked: `setHeightMap()` (no layer carries heights), `setSprite({ frame })` (the layers are the silhouette),
+    `setSprite({ orient: 'fixed' })` (the card faces each light) and `setSprite({ anchorX })` or `{ anchorY }` without
+    a frame (the card stands on the feet, or on its frame's `groundY`; the anchors used to do nothing). Remove the
+    call, or the anchors (`baseRadius` sets how far the card stands towards each light).
   - A scene that sets nothing on its characters' `ShadowCaster` draws the same, pixel for pixel.
 - **No lit line beside a sprite on a nearest atlas** (N-481). With `renderer.atlasScaleMode: 'nearest'` and
   `lighting.resolution` under 1, the floor pixel along one side of a sprite no longer takes the sprite's light. Where

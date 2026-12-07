@@ -27500,7 +27500,8 @@
         "onComplete"
       ],
       "records": [
-        "R-2267"
+        "R-2267",
+        "R-2272"
       ]
     },
     {
@@ -27586,7 +27587,8 @@
       "refs": [],
       "records": [
         "R-2263",
-        "R-2271"
+        "R-2271",
+        "R-2273"
       ],
       "result": "",
       "statusText": "Approved by the owner 2026-12-06 evening, option 2 (R-2263). Before: Found 2026-12-06 by the N-486 agent while checking why lpcDeathScene ?cast=heightMap drew the same shadow as the default: a piece root's caster rows are always cards (PIECE_SUN_GLSL, lampPieceGlsl); CASTER_WAY_GLSL/WGSL skip a row with ANIM_PIECE (a piece casts its sheet's way), compactKeyedColumnRows drops piece rows and instancedSpriteBatch._mirrorKeyedStatics sets a piece root's column slot to 0. Not a plain bug: a heightMap cast for pieces was never built (each layer would need its own column placement). Open with the owner: what heightMap means for a character made of layers, and which per-entity ShadowCaster setters should reach piece roots.",
@@ -48834,6 +48836,30 @@
         "0c82b807",
         "0e1cbb07",
         "248d3fd9"
+      ]
+    },
+    {
+      "id": "R-2272",
+      "date": "2026-12-06",
+      "time": "21:20",
+      "timeFrom": "recorded",
+      "title": "Tween.to and Tween.toZoom throw on an onComplete option, before anything is written (the owner's call, 2026-12-06 night)",
+      "verdict": "kept",
+      "text": "DX-TWEENEND follow-up (the owner's decision, 2026-12-06 night): Tween.to and Tween.toZoom given options with an\nonComplete key throw an Error at the call, before anything is written (4c60ea8b on small/2026-12-06b). Since the option\nwent (R-2267) it was ignored, and a game that still passed it would wait for an end that never comes.\n\n- src/core/tween.js refuseOnComplete(options, method): one property test (options != null && options.onComplete !==\n  undefined), nothing allocated, first thing in Tween.to and Tween.toZoom (before the ease check, a slot claim or an\n  immediate apply at ms 0). Tween.to's message points to onTweenEnd(slot) on the entity's class or static\n  onTweenEnd(i, slot); toZoom's says a zoom's end calls no hook. Only onComplete: no general unknown-key check; an\n  onComplete left undefined runs.\n- Tests: tweenOptions.test.js, five calls (paint; xy + paint with delay and repeat; xy at ms 0; toZoom at ms 100 and 0)\n  each throw with the message and leave the pool's slots, the claim cursor, the live counts, alpha, x and\n  Camera.targetZoom as they were; the other options, an undefined onComplete and no options still start a tween.\n- Docs: types/weed.d.ts (TweenOptions, Tween.to, toZoom), the guide's tween options line, NEXT_RELEASE.md's DX-TWEENEND\n  entry.\n- Suites: test:node 4035/4035, test:demos 156/156, check:types clean. No speed claim, no sitting.\n- weed-games (another repo on the npm package, untouched): thechaosmachine passes onComplete to Tween.to three times\n  (Corpse, Drop, MoveMarker); it runs @weed.js/engine 0.14.0 (^0.14.0), where the option still works, and will throw at\n  those three calls once it moves to a release with this change.",
+      "commits": [
+        "4c60ea8b"
+      ]
+    },
+    {
+      "id": "R-2273",
+      "date": "2026-12-06",
+      "time": "21:20",
+      "timeFrom": "recorded",
+      "title": "setSprite({ anchorX / anchorY }) without a frame throws on a character of layers, every form (the owner's call, 2026-12-06 night)",
+      "verdict": "kept",
+      "text": "N-487 follow-up (the owner's decision, 2026-12-06 night): setSprite({ anchorX }) or setSprite({ anchorY }) without a\nframe on a character of layers (.lpc or Adobe Animate) throws at the call, every form, before anything is written\n(ec5daa33 on small/2026-12-06b). Since R-2271 the anchors did nothing on one, silently: its layers' card stands on its\nfeet, or on the floor row its frame says (groundY).\n\n- src/components/shadowCaster.js castSprite: anchorX or anchorY given (not undefined) sends the call to\n  refuseOnCharacter, like a frame of its own and orient 'fixed'; the message names the class and the option as written\n  (anchorX, anchorY or both) and says the card stands on its feet and no anchor moves it, then lists what a character\n  takes (clear() per light, opacity, heightScale, baseRadius). A frame's own anchors meet the frame's refusal first. A\n  sprite's class moves its foot as before (Predator's rock and trash pass anchorY: not characters).\n- Tests: shadowCasterApi.test.js, both character kinds, eight calls across the six forms (the component's setSprite,\n  .sun., .lamps., ShadowCaster.setSprite(i), ShadowCaster.sun/lamps.setSprite(i)) with anchorX, anchorY and both, mixed\n  with heightScale and orient 'light': each throws with the message and leaves the kinds, orient, frame, heightScale,\n  rows and anchor offsets as they were (casterColumns now holds the anchor offsets, for the earlier refusals too).\n- Docs: ShadowCasterSpriteOptions.anchorX and the ShadowCaster class comment in types/weed.d.ts, the guide's \"A\n  character of layers\" table and quick row, NEXT_RELEASE.md's N-487 entry.\n- Suites: test:node 4036/4036, test:demos 156/156, check:types clean. No speed claim, no sitting. No demo or weed-games\n  character passes anchors.",
+      "commits": [
+        "ec5daa33"
       ]
     }
   ],

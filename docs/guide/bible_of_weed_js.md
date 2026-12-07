@@ -1595,7 +1595,7 @@ WEED.Camera.setDeadzone(80, 60); // world-pixel box; the camera holds while the 
 WEED.Camera.shake(12, 180);      // punch added when the camera is packed; decays on sim time
 WEED.Tween.to(this.index, { alpha: 0 }, 200, WEED.PARTICLE_EASE.QUAD_OUT); // sprite or mesh; not a dynamic body's x/y
 // The ease is a WEED.PARTICLE_EASE value (default LERP); a name such as 'quad.out' throws.
-// Options: delay (ms), repeat (extra cycles; -1 = forever), yoyo:
+// Options: delay (ms), repeat (extra cycles; -1 = forever), yoyo. An onComplete option throws (onTweenEnd below):
 WEED.Tween.to(this.index, { scaleX: 1.2, scaleY: 1.2 }, 150, WEED.PARTICLE_EASE.QUAD_OUT, { repeat: -1, yoyo: true }); // pulse
 this.fade = WEED.Tween.to(this.index, { alpha: 0 }, 300, WEED.PARTICLE_EASE.LERP, { delay: 500 });
 onTweenEnd(slot) { if (slot === this.fade) this.despawn(); } // static onTweenEnd(i, slot) without an instance
@@ -1760,7 +1760,7 @@ Scene lighting is `config.lighting` (`enabled`, `baseAmbient`, `sun`, …), and 
 | Walls lit along their rim instead of their own sprite lit whole | `lighting.wallDepth: 16` (px the light enters a wall; default 0) |
 | A render with a height map cast pixel by pixel | `this.shadowCaster.setHeightMap()` |
 | An `.lpc` character lying on the floor (a death, a fall) casting no standing shadow | a number `groundY` on each entry of the file's `frames` (in `character-extended.json`): the row of the 64×64 cell where the floor is in that pose, y down from the cell's top as a piece's `at` (the feet's row standing, walking or in the air; the top of the drawn body lying). The character's shadow stands on that row, sun and lamps, WebGL and WebGPU: what is drawn below it (or less than two cell rows above it) casts none, and what stands casts from where it stands on the floor; a frame without it stands on its feet, as every frame did before |
-| A character's (`.lpc`, Adobe Animate) shadow: what it takes | `clear()` (`sun.`, `lamps.`), `opacity`, `setSprite({ heightScale })` and `baseRadius`; `setHeightMap()`, `setSprite({ frame })` and `orient: 'fixed'` throw ("A character of layers", in "How each asset casts") |
+| A character's (`.lpc`, Adobe Animate) shadow: what it takes | `clear()` (`sun.`, `lamps.`), `opacity`, `setSprite({ heightScale })` and `baseRadius`; `setHeightMap()`, `setSprite({ frame })`, `orient: 'fixed'` and `anchorX` / `anchorY` without a frame throw ("A character of layers", in "How each asset casts") |
 | No shadow | `this.shadowCaster.clear()` |
 | Particles or liquid that light the floor | `lightRadius` on an emit (`lighting.maxParticleLights`), or on `LiquidFun.emit` |
 | Shadows that fall on sprites and leave the other lights lit | `lighting.shadows: true` (the sun's and the lamps' shadow maps, below), a lamp's `elevation` above 0 |
@@ -2111,7 +2111,7 @@ class Hedge extends GameObject {
 | `baseRadius` | a round base about the feet: the card stands that many px towards each light; a layer lying on the floor (a death, a fall) takes it by as much as it stands |
 | `setSprite()` | its card, again (the default) |
 | `setHeightMap()`, `setSprite({ frame })`, `setSprite({ orient: 'fixed' })` | an error at the call: no layer carries heights, the layers are the silhouette, and their card faces each light |
-| `setSprite({ anchorX, anchorY })` without a frame | nothing: the card stands on the feet, or on the floor row its frame says (`groundY`) |
+| `setSprite({ anchorX })` or `setSprite({ anchorY })` without a frame | an error at the call: the card stands on the feet, or on the floor row its frame says (`groundY`), and no anchor moves it (`baseRadius` sets how far towards each light) |
 
 **A volume.** A house or a car seen from an angle is a volume more than a picture: say what it is, and the engine works out its shadow, for the sun and, in the shadow maps, for the lamps. It moves and turns with the entity, with no second entity, no layer and no mesh code; the volume replaces the silhouette, and a later setter that casts something else clears it.
 

@@ -1288,7 +1288,10 @@ export interface TweenProps {
 }
 
 /** Scene tween pool (slot count is `config.tween.maxTweens`). */
-/** Tween.to / toZoom options (DX 4.2). */
+/**
+ * Tween.to / toZoom options (DX 4.2). An `onComplete` key throws at the call, before anything is written: the option is
+ * gone (DX-TWEENEND), and an entity hears its tweens end through `onTweenEnd(slot)` (or `static onTweenEnd(i, slot)`).
+ */
 export interface TweenOptions {
   /** ms before it starts; the from values are read when Tween.to is called. */
   delay?: number;
@@ -1310,9 +1313,13 @@ export declare class Tween {
    * @returns the slot, or -1 (immediate, refused, pool full or nothing to animate). With
    * both xy and paint props two slots are used and the xy slot is returned when claimed.
    * When its last cycle ends the entity's `onTweenEnd(slot)` runs with this slot (not after a cancel or a despawn).
+   * Options with an `onComplete` key throw (the option is gone: define `onTweenEnd` on the entity).
    */
   static to(entityIndex: number, props: TweenProps, ms: number, ease?: ParticleEase, options?: TweenOptions): number;
-  /** Tween `Camera.targetZoom`. `ms <= 0` sets it at once and returns -1. Its end calls no hook. */
+  /**
+   * Tween `Camera.targetZoom`. `ms <= 0` sets it at once and returns -1. Its end calls no hook; options with an
+   * `onComplete` key throw.
+   */
   static toZoom(zoom: number, ms: number, ease?: ParticleEase, options?: TweenOptions): number;
   /** Cancel live tweens of an entity; `kind` is 0 paint, 1 xy, 2 zoom, omitted = all. */
   static cancel(entityIndex: number, kind?: number | null): void;
@@ -5127,8 +5134,8 @@ export interface ShadowCasterSpriteOptions {
   /**
    * With `frame`, that frame's own anchor, 0 to 1 of it (left out: the sprite's), as setTexture took it. Without one, how far
    * the foot moves from the sprite's anchor, in fractions of the sprite (was anchorOffsetX): a rare case, since the base is
-   * measured from the frame and `baseRadius` corrects it. Without a frame it does not move a character of layers' card,
-   * which stands on its feet (or on its frame's groundY).
+   * measured from the frame and `baseRadius` corrects it. Without a frame a character of layers (.lpc, Adobe Animate)
+   * throws, anchorX or anchorY: its card stands on its feet (or on its frame's groundY), and no anchor moves it.
    */
   anchorX?: number;
   /** See anchorX (was anchorOffsetY without a frame). */
@@ -5178,8 +5185,8 @@ export interface ShadowCasterLightSide {
  * lamps alone (`sun`, `lamps`); the last setter wins. A DirectionalSprite casts the frame each light sees, and a lamp is
  * not shaded by its own entity, into the sun's and the lamps' shadow maps (lighting.shadows). A character of layers (a
  * class with LpcAnimComponent or AdobeAnimComponent) casts its layers' card: it takes clear() (sun., lamps.), opacity,
- * setSprite({ heightScale }) and baseRadius; setHeightMap(), setSprite({ frame }) and setSprite({ orient: 'fixed' }) throw
- * at the call.
+ * setSprite({ heightScale }) and baseRadius; setHeightMap(), setSprite({ frame }), setSprite({ orient: 'fixed' }) and
+ * setSprite({ anchorX, anchorY }) without a frame throw at the call.
  */
 export declare class ShadowCaster extends Component {
   // E-533: everything the instance's methods do, by index (they call these), for code that holds an index.
