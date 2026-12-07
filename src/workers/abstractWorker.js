@@ -34,6 +34,7 @@ import {
 } from '../util/utils.js';
 import { Camera } from '../core/camera.js';
 import { Sun } from '../core/sun.js';
+import { LightingControl } from '../core/lightingControl.js';
 import { Layer } from '../core/layer.js';
 import { TileMap } from '../core/tileMap.js';
 import { Ray } from '../core/ray.js';
@@ -911,6 +912,10 @@ export class AbstractWorker {
       // A tick may call Sun.setTimeOfDay: it reads the scene's table, as the main thread does.
       Sun.setColors(this.config.lighting?.sun?.colors);
     }
+
+    // DX-LIGHTTICK: the lighting's live controls (lighting.updateInterval), read by pre-render and the renderer each frame.
+    if (data.buffers?.lightingControl) LightingControl.bind(data.buffers.lightingControl);
+    else LightingControl.unbind();
 
     // Initialize Layer static class (rendering layers shared across workers)
     if (data.layerData) {

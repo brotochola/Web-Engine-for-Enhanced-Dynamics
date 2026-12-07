@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Sun } from '../../src/core/sun.js';
+import { LightingControl } from '../../src/core/lightingControl.js';
 import { LightEmitter } from '../../src/components/lightEmitter.js';
 import { LIGHTING_DEFAULTS } from '../../src/util/configDefaults.js';
 import { DebugFlags, DEBUG_FLAGS } from '../../src/core/debug/debugFlags.js';
@@ -97,6 +98,33 @@ test('every sun slider is a Sun property with a setter, and moving one sets it',
   }
 });
 
+test('DX-LIGHTTICK: the "Light every" row writes lighting.updateInterval into LightingControl live and shows its value', () => {
+  LightingControl.bind(new SharedArrayBuffer(LightingControl.BYTE_LENGTH));
+  try {
+    withDom(() => {
+      const panel = new LightPanel({ scene: { config: { lighting: { enabled: true, sun: { dayCycle: { enabled: false, dayDurationMinutes: 5 } } } } } });
+      panel.create();
+      panel.updateInterval.value = '3';
+      panel.updateInterval.onchange();
+      assert.equal(LightingControl.updateInterval, 3);
+      panel.updateInterval.value = '500';
+      panel.updateInterval.onchange();
+      assert.equal(LightingControl.updateInterval, 60, 'clamped as the config key is');
+      LightingControl.updateInterval = 2;
+      Sun.initialize(new SharedArrayBuffer(Sun.BYTE_LENGTH));
+      try {
+        panel.update();
+      } finally {
+        Sun.unbind();
+      }
+      assert.equal(panel.updateInterval.value, '2', 'the row follows a change made elsewhere');
+    });
+  } finally {
+    LightingControl.unbind();
+  }
+  assert.equal(LightingControl.updateInterval, 1, 'unbound: every frame');
+});
+
 test('the options table lists every LIGHTING_DEFAULTS key it does not say it leaves out', () => {
   const rows = lightingOptionRows({ shadowResolution: 0.25, maxLights: 32 });
   const keys = rows.map(([k]) => k);
@@ -104,7 +132,7 @@ test('the options table lists every LIGHTING_DEFAULTS key it does not say it lea
     assert.ok(keys.includes(key) || key in LIGHT_OPTIONS_NOT_SHOWN, key);
   }
   assert.deepEqual(rows.find(([k]) => k === 'shadowResolution'), ['shadowResolution', '0.25']);
-  assert.deepEqual(rows.find(([k]) => k === 'shadowUpdateInterval'), ['shadowUpdateInterval', String(LIGHTING_DEFAULTS.shadowUpdateInterval)]);
+  assert.equal(rows.find(([k]) => k === 'updateInterval'), undefined, 'the live row shows it, not the read-only table');
   assert.equal(sliderText(0.456, 0.01), '0.46');
   assert.equal(sliderText(45.5, 0.5), '45.5');
 });

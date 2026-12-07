@@ -603,7 +603,6 @@ test('step 7: a frame with GPU roots whose keyed scan declined keeps last frame\
   w._keyedScanDeclinedWarned = false;
   w._republishGpuShadows = () => calls.push('republish');
   w._stampAgainstSun = () => 0;
-  w.shadowUpdateInterval = 1;
   const said = [];
   const error = console.error;
   console.error = (msg) => said.push(String(msg));

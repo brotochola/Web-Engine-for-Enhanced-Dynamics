@@ -111,6 +111,8 @@ function formatWorkerConsoleLine(worker) {
         ` | GPU_SHADOW_LIGHTS ${Number(avg.GPU_SHADOW_LIGHTS || 0).toFixed(1)}`;
     }
     if (avg.VISIBLE_ENTITIES != null) line += ` | VISIBLE_ENTITIES ${Number(avg.VISIBLE_ENTITIES).toFixed(0)}`;
+    // DX-LIGHTTICK: the share of frames that computed the light (lighting.updateInterval: 1 every frame, about 1/N above).
+    if (avg.LIGHT_FRAMES != null) line += ` | LIGHT_FRAMES ${Number(avg.LIGHT_FRAMES).toFixed(2)}`;
     // E-197: input to screen (--input-every gives the inputs).
     if (Number(avg.INPUT_LAG_N) > 0) {
       line += ` | INPUT_LAG_MS ${Number(avg.INPUT_LAG_MS).toFixed(1)} (p95 ${Number(avg.INPUT_LAG_P95_MS).toFixed(1)}, ` +

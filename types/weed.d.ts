@@ -329,6 +329,14 @@ export interface SceneLightingConfig extends Record<string, unknown> {
   /** The size of the sun's shadow map against the canvas, and how sharp the lamps' tiles are (default 0.5). */
   shadowResolution?: number;
   /**
+   * The frames between two computations of the light, 1 to 60 (default 1: every frame). 2 computes it at 30 frames a
+   * second while everything else draws at 60: the shadow maps on one frame, the light pass on the next, so each frame
+   * carries about half of it; the frames between show the last light, moved with the camera. Lights, shadows and the
+   * shading of moving sprites follow at that rate (a car's headlights trail it by up to N - 1 frames); a zoom, a turn of
+   * the camera, a jump of it or a resize computes it at once. The debug UI's Light tab changes it while the scene runs.
+   */
+  updateInterval?: number;
+  /**
    * DX-CASTER: the ShadowCasters that hold a volume at once (shadowCaster.setBox, addLevel, setHull). Default 0: no volumes,
    * and the scene pays nothing for them (a volume setter warns). Above 0 the scene gets the volumeShadows layer and
    * maxVolumes × maxVolumeVerts vertices of the mesh arena; when that is full, a volume warns.

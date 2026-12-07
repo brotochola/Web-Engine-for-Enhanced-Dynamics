@@ -762,8 +762,16 @@ export const LIGHTING_DEFAULTS = Object.freeze({
   maxVolumeVerts: 16,
   resolution: 0.25,
   shadowResolution: 0.5,
-  /** 1 = the shadow maps drawn every frame; N > 1 keeps them for N-1 frames. */
-  shadowUpdateInterval: 1,
+  /**
+   * DX-LIGHTTICK: the frames between two computations of the light: 1 (the default) every frame; 2 the light at 30 frames a
+   * second while everything else draws at 60. With N above 1 the shadow maps (the sun's and the lamps', pre-render's caster
+   * rows) are drawn on one frame of N and the light pass (the lights' data, the G-buffer, the pass itself) on the next, so
+   * each frame carries about half of it; the frames between show the last light, moved with the camera. Lights, shadows and
+   * moving sprites' shading follow at that rate (a car's headlights trail it by up to N - 1 frames); a zoom, a turn, a
+   * camera jump or a resize computes it at once. 1 to 60; changes at run time without reloading the scene (the debug
+   * UI's Light tab).
+   */
+  updateInterval: 1,
   /** With lighting.walls: the most vertices of a light's visibility polygon (what its sweep of the walls leaves). */
   maxPolygonVertices: 128,
   /**
@@ -930,6 +938,21 @@ export function lampShadowAlphaOf(lighting) {
   const v = lighting?.lampShadowAlpha;
   if (typeof v !== 'number' || !Number.isFinite(v)) return LIGHTING_DEFAULTS.lampShadowAlpha;
   return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+/** DX-LIGHTTICK: lighting.updateInterval's most: the light computed once a second at 60 frames a second. */
+export const LIGHT_UPDATE_INTERVAL_MAX = 60;
+
+/**
+ * DX-LIGHTTICK: a lighting.updateInterval, an integer in 1..LIGHT_UPDATE_INTERVAL_MAX (a number outside clamped, a fraction
+ * rounded down); 1 when it is missing or not a number.
+ * @param {unknown} v
+ * @returns {number}
+ */
+export function lightUpdateIntervalOf(v) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return 1;
+  const n = Math.floor(v);
+  return n < 1 ? 1 : n > LIGHT_UPDATE_INTERVAL_MAX ? LIGHT_UPDATE_INTERVAL_MAX : n;
 }
 
 /** lighting.shadowSamples' range: the 3 x 3 texels around a point. */

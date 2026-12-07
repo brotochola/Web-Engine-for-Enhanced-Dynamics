@@ -269,6 +269,8 @@ export function buildSceneSharedBuffers(scene) {
     neighborData: scene.buffers.neighborData,
     activeEntitiesData: scene.buffers.activeEntitiesData,
     visibleLightsData: scene.buffers.visibleLightsData || null,
+    // DX-LIGHTTICK: the lighting's live controls (lightingControl.js: lighting.updateInterval).
+    lightingControl: scene.buffers.lightingControl || null,
     inputData: scene.buffers.inputData,
     // E-197: the input-to-screen latency stamp.
     latencyStamp: scene.buffers.latencyStamp || null,
@@ -569,7 +571,6 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
           maxShadowsPerLight: scene.config.lighting.maxShadowsPerLight,
           maxShadowsPerEntity: scene.config.lighting.maxShadowsPerEntity,
           maxShadowSprites: scene.config.lighting.maxShadowSprites,
-          shadowUpdateInterval: scene.config.lighting.shadowUpdateInterval || 1,
           maxLights: scene.config.lighting.maxLights,
           maxRenderItems: scene.maxShadowRenderItems,
         }

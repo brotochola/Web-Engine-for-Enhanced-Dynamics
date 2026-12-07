@@ -4,6 +4,7 @@
 // - The sun: sliders over Sun's own setters (they work at run time from the main thread's staged copy, published once
 //   a frame), the hour (Sun.setTimeOfDay), the day cycle (config.lighting.sun.dayCycle, which the scene reads each
 //   frame), the night light, and a dial with the sun's direction and the shadows'.
+// - The light's interval (DX-LIGHTTICK: lighting.updateInterval, live through LightingControl, no reload).
 // - Folded: the lamps (every LightEmitter, each a link that inspects its entity), and the scene's lighting options as
 //   the scene resolved them, read-only (DEBUG_UI_PLAN section 6, decision 2), with the GPU, the backend and the opaque
 //   pass.
@@ -13,7 +14,8 @@ import { DEBUG_FLAGS } from '../debugFlags.js';
 import { RenderViewSection } from './renderViewSection.js';
 import { Sun } from '../../sun.js';
 import { LightEmitter } from '../../../components/lightEmitter.js';
-import { LIGHTING_DEFAULTS } from '../../../util/configDefaults.js';
+import { LIGHTING_DEFAULTS, LIGHT_UPDATE_INTERVAL_MAX } from '../../../util/configDefaults.js';
+import { LightingControl } from '../../lightingControl.js';
 import { gpuRowTitle } from './performancePanel.js';
 import { DebugPanel } from '../ui/debugPanel.js';
 
@@ -38,6 +40,7 @@ export const SUN_SLIDERS = Object.freeze([
 /** Keys of config.lighting the options table leaves out, and why (DBG-12 reads it). */
 export const LIGHT_OPTIONS_NOT_SHOWN = Object.freeze({
   sun: 'the Sun section shows it, live',
+  updateInterval: 'the "Light every" row shows it, live',
 });
 
 function optionText(v) {
@@ -97,6 +100,7 @@ export class LightPanel extends DebugPanel {
     this.nightColor = null;
     this.dayCycle = null;
     this.dayMinutes = null;
+    this.updateInterval = null;
     this.dial = null;
     this.status = null;
     this.lightsBtn = null;
@@ -134,6 +138,7 @@ export class LightPanel extends DebugPanel {
     grid.appendChild(this._hourRow());
     grid.appendChild(this._colorsRow());
     grid.appendChild(this._dayCycleRow());
+    grid.appendChild(this._updateIntervalRow());
     body.appendChild(grid);
     this.dial = document.createElement('canvas');
     this.dial.width = 44;
@@ -262,6 +267,27 @@ export class LightPanel extends DebugPanel {
     return this.debugUI.scene?.config?.lighting?.sun?.dayCycle ?? null;
   }
 
+  /** DX-LIGHTTICK: lighting.updateInterval at run time (LightingControl's word, which both workers read each frame). */
+  _updateIntervalRow() {
+    const cell = elem('div', 'debug-ui-light-inline');
+    cell.appendChild(createStat('Light every'));
+    this.updateInterval = document.createElement('input');
+    this.updateInterval.type = 'number';
+    this.updateInterval.step = '1';
+    this.updateInterval.min = '1';
+    this.updateInterval.max = String(LIGHT_UPDATE_INTERVAL_MAX);
+    this.updateInterval.className = 'debug-ui-light-number';
+    this.updateInterval.title = 'lighting.updateInterval: the light and the shadow maps computed every N frames (1: every '
+      + 'frame); the frames between show the last light, moved with the camera';
+    this.updateInterval.onchange = () => {
+      const v = Number(this.updateInterval.value);
+      if (Number.isFinite(v)) LightingControl.updateInterval = v;
+    };
+    cell.appendChild(this.updateInterval);
+    cell.appendChild(createStat('frames'));
+    return cell;
+  }
+
   /** The lamps' marks on the debug canvas (DebugFlags.showLights): each lamp's floor pool or cone. */
   _toggleLights() {
     const flags = this.debugUI.debugFlags;
@@ -323,6 +349,10 @@ export class LightPanel extends DebugPanel {
     }
     if (document.activeElement !== this.color) this.color.value = hex(Sun.color);
     if (document.activeElement !== this.nightColor) this.nightColor.value = hex(Sun.nightColor);
+    if (document.activeElement !== this.updateInterval) {
+      const n = String(LightingControl.updateInterval);
+      if (this.updateInterval.value !== n) this.updateInterval.value = n;
+    }
     const cycle = this._dayCycleConfig();
     if (cycle) {
       if (this.dayCycle.checked !== !!cycle.enabled) this.dayCycle.checked = !!cycle.enabled;

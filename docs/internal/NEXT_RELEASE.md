@@ -564,3 +564,9 @@ Before it:
   beyond them; so the floor seen through small gaps in a sprite (a tree's canopy, between a person's legs) takes the
   floor's light too, not the sprite's (about 5 300 pixels of light3dCompare's night street change, by 7 levels on
   average).
+- **`lighting.shadowUpdateInterval` is now `lighting.updateInterval`, and covers the whole light** (DX-LIGHTTICK). The
+  old key is gone (it now warns as an unknown key): rename it. `updateInterval: N` computes the light every N frames (1,
+  the default, every frame as before): the shadow maps on one frame and the light pass on the next, so each frame carries
+  about half of it; the frames between show the last light moved with the camera. Lights, shadows and the shading of
+  moving sprites follow at that rate (headlights trail their car by up to N - 1 frames); a zoom, a turn or a jump of the
+  camera, and a resize, compute it at once. The debug UI's Light tab changes it while the scene runs.

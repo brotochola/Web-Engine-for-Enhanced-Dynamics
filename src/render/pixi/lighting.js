@@ -488,10 +488,15 @@ export class PixiLighting {
     }
   }
 
-  updateLighting() {
+  /**
+   * The light pass's inputs for this frame's camera and lights.
+   * @param {boolean} [mapsThisFrame] whether this frame draws the shadow maps (DX-LIGHTTICK: lighting.updateInterval above
+   *   1 draws them on the frame before; the pass reads those, the lamps' tiles as planned for them)
+   */
+  updateLighting(mapsThisFrame = true) {
     if (!this.worker.lightingEnabled || !this.lightingShader) return;
     // DX-SHADOW3D (F7): which lamps have a tile in the lamps' map this frame, before their texels are packed.
-    if (this.worker._lampMapOn) this.worker.lampMap.readTiles();
+    if (mapsThisFrame && this.worker._lampMapOn) this.worker.lampMap.readTiles();
 
     const uniformGroup = this.lightingShader.resources.uniforms;
 
@@ -556,11 +561,20 @@ export class PixiLighting {
     // Sun provides global ambient light that varies with time of day
     // E-311: in its own method, as the per-light pack.
     this._writeSunUniforms(uniformGroup.uniforms, rgb);
+    // DX-LIGHTTICK: the sun's map was drawn on an earlier frame, around that frame's camera: read where the camera is now.
+    if (!mapsThisFrame && this.worker._sunMapOn) this.worker.shadowMaps.sunMapFollowCamera();
 
     if (typeof uniformGroup.update === 'function') uniformGroup.update();
   }
 
-  renderLightingToTexture() {
+  /**
+   * The light pass into the light's target, and what draws into it after (the LiquidFun and the particle lights), then the
+   * unshaded pass.
+   * @param {import('./lightTick.js').PixiLightTick|null} [tick] DX-LIGHTTICK: on a frame whose tick computes no light, the
+   *   target as computed moved with the camera instead (followCamera); a hidden lighting layer computes it on the first
+   *   frame shown. Null: computed (a test's worker).
+   */
+  renderLightingToTexture(tick = null) {
     const started = this.worker.collectDetailedStats ? performance.now() : 0;
     if (!this.unshadedOn && !this.unshadedWarned && (this.worker.frameNumber & 127) === 0 && SpriteRenderer.unshadedUsers() > 0) {
       // DX-UNSHADED: a sprite asks to be unshaded where nothing carries its words: said once, with what turns them on.
@@ -571,28 +585,46 @@ export class PixiLighting {
       );
     }
     if (this.lightingRT && this.lightingMesh && layerIsVisible(Layer.lighting?.id)) {
-      if (this.faceRT !== null) this._renderFaceMap();
-      const renderOptions = this.worker._rtRenderOpts;
-      renderOptions.transform = null;
-      renderOptions.container = this.lightingMesh;
-      renderOptions.target = this.lightingRT;
-      renderOptions.clear = true;
-      renderOptions.clearColor = this.worker._clearTransparent;
-      this.worker._submitRender(renderOptions);
-      this._renderLiquidFunLightingField();
-      this._renderParticleLightingField();
+      if (tick !== null && !tick.drawLight) {
+        tick.followCamera();
+      } else {
+        if (this.faceRT !== null) this._renderFaceMap();
+        const renderOptions = this.worker._rtRenderOpts;
+        renderOptions.transform = null;
+        renderOptions.container = this.lightingMesh;
+        renderOptions.target = this.lightingRT;
+        renderOptions.clear = true;
+        renderOptions.clearColor = this.worker._clearTransparent;
+        this.worker._submitRender(renderOptions);
+        this._renderLiquidFunLightingField();
+        this._renderParticleLightingField();
+      }
+      // The unshaded sprites are this frame's, every frame.
       if (this.unshadedOn) this._renderUnshaded();
-    } else if (this.unshadedComposite !== null && this.unshadedShown) {
-      // DBG-1: the unshaded pixels go with the lighting layer: hidden, it would keep adding the last frame's.
-      this._showUnshaded(false);
+    } else {
+      if (tick !== null) tick.forceNext();
+      if (this.unshadedComposite !== null && this.unshadedShown) {
+        // DBG-1: the unshaded pixels go with the lighting layer: hidden, it would keep adding the last frame's.
+        this._showUnshaded(false);
+      }
     }
     if (started) this.worker.lightsTimeThisFrame += performance.now() - started;
   }
 
-  drawFrameLights() {
+  /**
+   * This frame's lights in view and the light pass's inputs.
+   * @param {boolean} [light] whether this frame computes the light (DX-LIGHTTICK: lightTick.js's drawLight)
+   * @param {boolean} [maps] whether it draws the shadow maps (drawMaps): a frame that draws them and computes no light
+   *   still plans the lamps' tiles for them, which the next light pass reads
+   */
+  drawFrameLights(light = true, maps = true) {
     const started = this.worker.collectDetailedStats ? performance.now() : 0;
-    this.computeVisibleLights();
-    this.updateLighting();
+    if (light) {
+      this.computeVisibleLights();
+      this.updateLighting(maps);
+    } else if (maps && this.worker.lightingEnabled && this.lightingShader && this.worker._lampMapOn) {
+      this.worker.lampMap.readTiles();
+    }
     if (started) this.worker.lightsTimeThisFrame = performance.now() - started;
   }
 
@@ -934,6 +966,8 @@ export class PixiLighting {
       if (res.uFaceMap) res.uFaceMap = empty;
       if (res.uFaceIds) res.uFaceIds = empty;
     }
+    // DX-LIGHTTICK: the light's copies off the target that goes (a test's worker may have no tick).
+    this.worker.lightTick?.unbind();
     if (this.unshadedComposite !== null) {
       this.unbindUnshadedLayer();
       this.unshadedComposite.removeFromParent();

@@ -67,7 +67,8 @@ already lives in its own class, `src/render/pixi/lighting.js`).
        (N-413), and stamps them in `shadowStamp.wasm`.
      - `_applyLampFrames` (the `lamp_frames` kernel) or the drop of each lamp's own entity.
      - `_writeStampLightIds`: each stamp light's entity and its fade.
-     - With `shadowUpdateInterval` above 1, `_republishGpuShadows` copies the last pack's rows instead.
+     - With `lighting.updateInterval` above 1 (DX-LIGHTTICK) it packs on the frames the renderer draws the maps on (a
+       multiple of N); between them `_republishGpuShadows` copies the last pack's rows.
    - `writeGpuQueueHeader`, which writes the sprite words and the shadow words together.
 10. **`buildVisibilityPolygons`** (`VISIBILITY_MS`, only with `lighting.walls`): for each casting lamp, the gather
     (`visibilityGather.wasm`), the sweep (`visibilitySweep.wasm`) and the lamp's row (OL-11), with the frame's
@@ -103,6 +104,11 @@ all of pre-render's time after the emit is items 8 to 10.
    LiquidFun light splat (`packLiquidFunLightSlabs` over the lit groups' particles, then the draw), then the particle
    light splat (`packParticleLights` over **every** active particle, then the draw), then the unshaded pass.
 8. The glow, then the present.
+
+With `lighting.updateInterval` N above 1 (DX-LIGHTTICK, `src/render/pixi/lightTick.js`) the halves alternate: on the
+maps' frame (a multiple of N) only `lampMap.readTiles` of step 3 and step 5 run; on the next frame step 3 without
+`readTiles` (the sun map's rect follows the camera instead) and step 7 run; any other frame runs neither, and step 7 only
+moves the light's target with the camera (a copy kept of it, shifted by whole texels). The unshaded pass runs every frame.
 
 The CPU work in step 3, in the two packs of step 7 and in the stamp rows' tile patch of step 5 needs no GPU context.
 Everything else in steps 3 to 7 is uploads and draws.

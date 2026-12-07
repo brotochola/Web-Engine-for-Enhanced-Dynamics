@@ -62,7 +62,7 @@ Kinds: **place** = work placement (who runs it), **quality**, **capacity**, **fo
 | maxFlashes | 0 | capacity | Flash pool; 0 = off | keep |
 | maxVolumes / maxVolumeVerts | 0 / 16 | capacity | ShadowCaster volumes; 0 = off | keep |
 | resolution / shadowResolution | 0.25 / 0.5 | quality | light pass and shadow maps vs canvas | keep |
-| shadowUpdateInterval | 1 | quality | shadow maps kept N-1 frames | keep |
+| updateInterval | 1 | quality | the light (maps, then pass) computed every N frames, the rest every frame (DX-LIGHTTICK; was shadowUpdateInterval, maps only) | done |
 | maxPolygonVertices | 128 | capacity | a light's wall polygon | keep (maybe `maxWallPolygonVertices`) |
 | keyedCasters | true | format | E-191 keyed caster rows; false = "a diagnostic, the same picture, more work" | **remove** |
 | footprintSolids | true | format | footprints in a sheet's json cast swept solids | **remove** (the sheet's data decides already) |

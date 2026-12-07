@@ -352,7 +352,8 @@ export class PredatorScene extends WEED.Scene {
       // ?light3d=1: the light pass and the shadow maps at half the canvas (the sun's map is sharper).
       resolution: predatorPositiveParam('lightingRes', LIGHT3D ? 0.5 : 0.25),
       shadowResolution: predatorPositiveParam('shadowRes', LIGHT3D ? 0.5 : 0.25),
-      shadowUpdateInterval: predatorPositiveParam('shadowInterval', 1),
+      // `?lightInterval=2`: the light (its shadow maps and its pass) computed every second frame (lighting.updateInterval).
+      updateInterval: predatorPositiveParam('lightInterval', 1),
       // `?shadowSamples=<1..9>` (how soft the shadow maps' edges are), to compare its cost; without it the engine's default.
       ...(predatorSearchParam('shadowSamples') != null ? { shadowSamples: predatorNumberParam('shadowSamples', 5) } : {}),
       // `?lampTile=<px>`: the lamps' map's half tile fixed at that many texels (lighting.lampShadowTile), against the engine's

@@ -11,6 +11,7 @@
 
 import { Layer } from '../../core/layer.js';
 import { Sun } from '../../core/sun.js';
+import { LightingControl } from '../../core/lightingControl.js';
 import { LIGHTING_DEFAULTS } from '../../util/configDefaults.js';
 import { debugWorkerLog } from '../../util/debugLog.js';
 import {
@@ -42,6 +43,7 @@ import { TEX_LUT_FLOATS } from '../instancedSpriteBatch.js';
 import { KeyedCasterRows } from '../keyedCasterRows.js';
 import { lampMapColumnsVertex, lampMapColumnsWgsl, lampMapFragment } from '../lampShadowMap.js';
 import { layerIsVisible } from '../pixi/layerHelpers.js';
+import { LIGHT_FOLLOW_MAX_PX } from './lightTick.js';
 import { spriteIndexedVertex, spriteIndexedWgsl } from '../spriteIndexed.js';
 import {
   SUN_MAP_COLUMNS,
@@ -107,10 +109,12 @@ export class PixiShadowMaps {
     this.sunMapTallestPx = 0;
     this.sunMapCamX = 0.5;
     this.sunMapCamY = 0.5;
+    // DX-LIGHTTICK: the map's world px to texels and the camera's zoom when it was last fitted (_fitSunMap; NaN: not yet),
+    // for a light pass on a later frame (sunMapFollowCamera).
+    this.sunMapScale = NaN;
+    this.sunMapZoom = NaN;
     this.sunMapDrew = false;
     this.sunMapClear = false;
-    this.shadowUpdateInterval = 1;
-    this.shadowUpdateTick = 0;
   }
 
   /**
@@ -120,8 +124,6 @@ export class PixiShadowMaps {
   create() {
     const lightingConfig = this.worker.config.lighting || {};
     this.worker.shadowResolution = lightingConfig.shadowResolution ?? LIGHTING_DEFAULTS.shadowResolution;
-    this.shadowUpdateInterval = lightingConfig.shadowUpdateInterval ?? LIGHTING_DEFAULTS.shadowUpdateInterval ?? 1;
-    this.shadowUpdateTick = 0;
     this.worker.maxLights = lightingConfig.maxLights;
     if (lightingConfig.maxShadowCastingLights !== undefined) {
       this.worker.maxShadowCastingLights = lightingConfig.maxShadowCastingLights;
@@ -153,28 +155,27 @@ export class PixiShadowMaps {
   }
 
   /**
-   * A frame's shadows: the sun's and the lamps' maps drawn from pre-render's rows (every lighting.shadowUpdateInterval
-   * frames), or cleared once while the casted-shadows layer is hidden.
+   * A frame's shadows: the sun's and the lamps' maps drawn from pre-render's rows, or cleared once while the casted-shadows
+   * layer is hidden.
+   * @param {boolean} [drawMaps] whether this frame draws them (DX-LIGHTTICK: lighting.updateInterval above 1 draws them
+   *   one frame of N, lightTick.js); the others keep the last ones drawn
    */
-  update() {
+  update(drawMaps = true) {
     if (!this.worker.shadowsEnabled) return;
     if (!layerIsVisible(Layer.castedShadows?.id)) {
       this._clearShadowMapsWhileHidden();
       return;
     }
-    const interval = this.shadowUpdateInterval | 0;
-    const skip = interval > 1 && (this.shadowUpdateTick % interval) !== 0;
-    this.shadowUpdateTick++;
-    if (!skip) this._drawMaps();
+    if (drawMaps) this._drawMaps();
   }
 
   /**
    * DBG-1: the casted-shadows layer hidden means no shadows. The light pass samples the sun's and the lamps' maps, and
    * only the shadow pass draws or clears them: left alone they would stand on screen, frozen. They are cleared once, and
-   * the tick restarts so the first frame shown again draws them whatever shadowUpdateInterval is.
+   * the first frame shown again draws them and computes the light whatever lighting.updateInterval is (DX-LIGHTTICK).
    */
   _clearShadowMapsWhileHidden() {
-    this.shadowUpdateTick = 0;
+    this.worker.lightTick?.forceNext();
     if (this.worker._sunMapOn) {
       this.sunMapDrew = false;
       this._clearSunMapIfEmpty();
@@ -277,6 +278,12 @@ export class PixiShadowMaps {
     const s = screenScale > 0 ? screenScale : 1;
     const tallest = Math.min(SUN_MAP_ZMAX, this.sunMapTallestPx / hs);
     const need = sunMapMargins(this.sunMapTerms, tallest, hs, this.worker._groundScaleY || 1, s, this.sunMapNeed);
+    // DX-LIGHTTICK: with lighting.updateInterval above 1 the light pass may read the map a frame after it was drawn, the
+    // camera moved by up to LIGHT_FOLLOW_MAX_PX (more computes both at once): the map reaches that much further each way.
+    if (LightingControl.updateInterval > 1) {
+      const follow = LIGHT_FOLLOW_MAX_PX * (w / (this.worker.canvasWidth || w));
+      for (let i = 0; i < 4; i++) need[i] += follow;
+    }
     // At most SUN_MAP_MARGIN_MAX of the screen's side each (a low sun throws a tall frame's ray far).
     const capX = w * SUN_MAP_MARGIN_MAX;
     const capY = h * SUN_MAP_MARGIN_MAX;
@@ -306,6 +313,26 @@ export class PixiShadowMaps {
     r[3] = m[1] / H;
     this.sunMapCamX = this.worker._renderCameraX - m[0] / s;
     this.sunMapCamY = this.worker._renderCameraY - m[1] / s;
+    this.sunMapScale = s;
+    this.sunMapZoom = this.worker._renderZoom;
+  }
+
+  /**
+   * DX-LIGHTTICK: a light pass on a frame that draws no map reads the map drawn on an earlier frame, around that frame's
+   * camera: uSunMapRect from the camera now (a screen pixel's world point, into the map as it was drawn). Its offset is the
+   * camera's corner now in the map's texels; its size the screen's texels in the map scaled by the zoom then over the zoom
+   * now (a camera easing its zoom). With the camera where the map was drawn it is _fitSunMap's own rect.
+   */
+  sunMapFollowCamera() {
+    const s = this.sunMapScale;
+    const rt = this.worker.sunMapRT;
+    if (!(s > 0) || rt === null) return;
+    const r = this.worker.lighting.sunMapRect;
+    const ratio = this.sunMapZoom / this.worker._renderZoom;
+    r[0] = (this.viewWidth() / rt.width) * ratio;
+    r[1] = (this.viewHeight() / rt.height) * ratio;
+    r[2] = ((this.worker._renderCameraX - this.sunMapCamX) * s) / rt.width;
+    r[3] = ((this.worker._renderCameraY - this.sunMapCamY) * s) / rt.height;
   }
 
   /** DX-SHADOW3D: the sun's shadow map, the screen at lighting.shadowResolution and N-317's margins, bound to the light pass. */

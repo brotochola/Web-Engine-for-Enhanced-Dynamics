@@ -66,6 +66,11 @@ const FLOOR_CACHE = WEED.params?.get('floorCache') !== '0';
  * the sun and every lamp over the faces' heights. `?selfShadow=0` turns it off, to weigh it.
  */
 const SELF_SHADOW = WEED.params?.get('selfShadow') !== '0';
+/**
+ * `?lightInterval=2`: the light (its shadow maps and its pass) computed every second frame, the rest every frame
+ * (lighting.updateInterval), to weigh what it saves and see what it shows. Without it, every frame.
+ */
+const LIGHT_INTERVAL = param('lightInterval', 1);
 /** `?pan=40`: the camera drifts right that many world px a second by itself, to measure a view that never holds. */
 const PAN_DRIFT = param('pan', 0);
 /** `?panY=-60`: the same drift up or down the screen (negative: north), to film what a vertical pan does to walls. */
@@ -246,6 +251,7 @@ export class BuenosAiresScene extends Scene {
       maxShadowsPerEntity: 3,
       resolution: RESOLUTION,
       shadowResolution: RESOLUTION,
+      updateInterval: LIGHT_INTERVAL,
 
       // The sun on the camera's side (shadowAngleOffset 0), or every wall the camera sees would be against the light, and
       // no higher than 60°, or at noon it would reach no wall. skyLight 0.5: a wall in the shade keeps half its light,

@@ -32,6 +32,7 @@ export const NOT_SHOWN = Object.freeze({
   }),
   lighting: Object.freeze({
     sun: 'the Light tab\'s sun section shows it live',
+    updateInterval: 'the Light tab\'s "Light every" row shows it and changes it live',
   }),
   camera: Object.freeze({}),
   layerKinds: Object.freeze({}),
