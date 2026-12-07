@@ -609,6 +609,16 @@ Before it:
   about half of it; the frames between show the last light moved with the camera. Lights, shadows and the shading of
   moving sprites follow at that rate (headlights trail their car by up to N - 1 frames); a zoom, a turn or a jump of the
   camera, and a resize, compute it at once. The debug UI's Light tab changes it while the scene runs.
+- **`Scene.config`: the running scene's config, with live keys** (N-508). `Scene.config` is the running scene's resolved
+  config on every thread (the page, an entity, a custom worker), and a scene's `this.config` is the same once it runs.
+  `Scene.config.lighting.updateInterval = 2` (an integer from 1 to 60, a RangeError otherwise) and every `lighting.sun`
+  key but `startHour` and `colors` (`Scene.config.lighting.sun.skyLight = 0.5`, the same word as `Sun.skyLight`) take
+  effect from the next frame on every worker, and read their value now; so do the day cycle's two keys. `Sun` is
+  unchanged. **Breaking:** any other key written while the scene runs (from `preload()` on) throws a TypeError naming it:
+  before, the write changed the page's copy and no worker. Set such keys in `static config`. A scene class's
+  `static config` is still its declaration; `Scene` itself no longer has an empty one.
+- **Predator and the Buenos Aires demo compute the light every second frame** (N-508): `lighting.updateInterval: 2`
+  by default; `?lightInterval=1` gives the old picture (every frame).
 - **A game's own workers: `WEED.CustomWorker` and `static customWorkers`** (DX-CUSTOMWORKER). A class that extends
   `CustomWorker`, listed on the scene (`static customWorkers = [[HeatWorker, { fixedFps: 10 }], [RouteWorker, { count:
   2 }]]`), runs each copy in a worker of its own, off the frame chain: `create()` (awaited before the scene starts),

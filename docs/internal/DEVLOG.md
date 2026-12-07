@@ -6,6 +6,51 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 7 December 2026 (afternoon, later) — Talk to What You Just Spawned, and Change the Scene While It Runs
+
+**A message sent to an entity the moment it is spawned now waits for it instead of getting lost (N-507), and the
+running scene's config is one object on every thread, `Scene.config`, where the light's rate and the sun change from the
+next frame and every other key says it applies at load (N-508).**
+
+`const crate = Crate.spawn({ x, y }); Crate.send({ hello: 1 }, crate.index);` on the page used to return false: a
+spawn from the page takes the entity's slot at once, but a logic worker sets it up on its next frame, and until then
+the slot is not active. `sendFast` was worse, because it said nothing: it arrived only if the setup happened to win
+the race with the receiving worker's drain. Now both wait. The spawn generation, the number that tells one life of a
+slot from the next, also says the slot's state by its value mod 4: free, reserved (taken, not set up yet) or live.
+A sender that sees a reserved target stamps its message with a bit no generation has, so the receiving worker's test
+for a live target, the one every message passes, did not change; only those stamped messages take a new road. The
+logic worker holds them and hands them over on the first frame the entity is active, before anything sent to it
+later; if the entity despawns first, or a new entity takes its slot, they are dropped. A count per target keeps the
+order when the entity is set up on another worker in the middle of a delivery: a later message cannot pass an earlier
+one that is still held.
+
+Two bounds keep a mistake from growing: a held message waits 60 of the receiving worker's frames and is then dropped
+with one warning (an entity that never becomes active), and the `sendFast` hold is as large as the inbox, with one
+warning when it fills. When nothing is held, a frame pays two integer tests. In the message storm (128 000 `sendFast`
+messages a frame on two logic workers), where every sender now does three more integer operations, logic read 13.15
+against 12.78 ms a frame over four pairs: a tie (the three steady pairs within 4.5 % either way), every message
+delivered on both sides.
+
+The light at a lower rate (`lighting.updateInterval: 2`, DX-LIGHTTICK) wanted a switch a quality menu could flip. The
+first try was a `Lighting.updateInterval` static, in the style of `Sun.skyLight`, and the owner turned it down: one
+class per section (`Lighting`, `Physics`, …) is not where config lives. It lives in the scene. So `Scene.config` is now
+the running scene's config, resolved over the defaults, on every thread the way `Scene.send` is, and the scene's own
+`this.config` is the same object once its workers have started. `Scene.config.lighting.updateInterval = 2` stores the
+word pre-render and the renderer read each frame; `Scene.config.lighting.sun.skyLight = 0.5` writes the word
+`Sun.skyLight` writes, so the two ways read the same value, and `Sun` stays where the hour and the night are read. The
+day cycle's switch and its length moved into the same small buffer, so a worker can turn the day on too.
+
+Everything else applies at load, and until now a write to it after the start changed the page's copy and nothing on
+the workers: a silent no-op. Now it throws, naming the key and saying where to set it. Two scenes in the repository
+did that: a constraints demo kept its gravity toggle in the config, and a ray stress scene set a gravity in `create`
+that never reached Box2D (every sitting on record ran without it; the line is gone, so the scene stays what was
+measured). The view is a proxy over the config for game code only: the engine's own code keeps the plain objects, and
+an entity's `this.config` stays the plain one too, because hot loops read it.
+
+Predator and the Buenos Aires demo now run at 2 by default (`?lightInterval=1` brings back the light every frame), so
+Predator's renderer and pre-render numbers from today on are not comparable with the ones before; the CI's scene A/B
+pins Predator at 1, since the last release has no such knob.
+
 ## Monday 7 December 2026 (afternoon) — A Flashlight Over Cobbles
 
 **A floor can now be lit in relief: each cobble catches the light on the side that faces it, a paver's bevel darkens
