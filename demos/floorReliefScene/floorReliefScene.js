@@ -18,8 +18,9 @@
 // URL: ?relief=0 starts flat, ?hour=17 starts with the low sun, ?res=0.5 lighting.resolution (a share of the canvas),
 // ?zone=1..3 starts close on a floor, ?pose=x,y,ax,ay stands the watchman at (x, y) aiming at (ax, ay) (pictures),
 // ?pan=40 sways the camera that many world px a second (a view that never holds: the floor's normals redrawn every
-// frame, to measure their pass), ?maps=0 gives the floors no maps at all (the engine's flat floor, no relief pass: the
-// baseline of what the relief costs), ?backend=webgpu.
+// frame, to measure their pass; in a close view, ?zone=2, since the whole floor fits the canvas and cannot pan),
+// ?maps=0 gives the floors no maps at all (the engine's flat floor, no relief pass: the baseline of what the relief
+// costs), ?backend=webgpu.
 
 import WEED from '/src/index.js';
 import { WORLD_H, WORLD_W, ZONE_W, ZONES, zoneAt } from './floorLayout.js';
