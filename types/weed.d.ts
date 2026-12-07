@@ -134,7 +134,8 @@ export type SpawnConfig = Record<string, any> & {
   /**
    * DX-PARENT: the entity this one follows (an entity or its index), placed by `localX`, `localY` and
    * `localRotation` in the parent's frame (unlike `transform.parent = p` at run time, which keeps it where it is);
-   * applied after the other keys and before onSpawned. A parent's onSpawned may spawn its children with `parent: this`.
+   * applied after the other keys and before onSpawned. A parent's onSpawned may spawn its children with `parent: this`,
+   * and a parent spawned earlier in the same frame (from the page, a custom worker) may be named: the link waits for it.
    */
   parent?: GameObject | number | null;
   /** Its offset in the parent's frame, px (`transform.localX`). */

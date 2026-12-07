@@ -82,7 +82,7 @@ Owns the Box2D tick. Scene’s `workers.physics` **is** the classic `box2dWasm.j
 2. Drain the command ring (set pose/vel, fixedRotation, etc.)
 3. After the step, contact begin/end (+ sensors) land in the sequenced contact ring for logic workers
 4. Sync Weed `Joint` slots into Box2D joints
-5. While any `transform.parent` link exists: write each linked child's pose (its parent's pose plus its local offset, turned by the parent), queue the children whose parent despawned for logic0 to despawn, and publish the child list pre-render composes (rebuilt only when a link changed)
+5. Before the step, give each kinematic body with a `moveKinematicTo` target the velocity that reaches it by the step's end (zeroed after the step). While any `transform.parent` link exists: before the step, give each kinematic child the velocity that takes it to the pose its parent will have after the step; after it, write each body-less child's pose (its parent's pose plus its local offset, turned by the parent), parents before children at any depth, queue the children whose parent despawned (and their subtrees) for logic0 to despawn, and publish the child list pre-render composes (rebuilt, in depth order, only when a link changed)
 6. Publish display pose into `poseDataA/B` + `poseSync` (dense bodies only) **unless** `poseFrame > consumedFrame` — skip publish, never skip the step (see [PHYSICS.md display pose](./PHYSICS.md#display-pose-publish))
 
 Spatial `neighborData` is visual-range only — Box2D does narrowphase itself.
