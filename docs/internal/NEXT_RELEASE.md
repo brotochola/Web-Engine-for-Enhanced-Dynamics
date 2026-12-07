@@ -627,6 +627,17 @@ Before it:
     decoration's foot) writes (0, 1/255) in the face map's normal bytes instead of (0, 0): a screen pass that reads the
     face map (`gbuf`) and tests for (0, 0) to find the floor should test `r == 0` instead.
   - `TILEMAP.md`'s example named the tileset `tileset:`; the key the engine reads is `png`.
+  - A `LAYER_KIND.TILING` or `LAYER_KIND.STATIC` layer in `config.layers` takes the same `normalMap` or `heightMap`
+    beside its `texture` (an `assets.textures` entry), as twins of that picture (N-511). A tiling picture's relief
+    repeats with it and its heights are read round its edges, so it shows no seam; a static picture's stop at its edges.
+    The maps are loaded at scene load for the configured picture: after `setTiling` or `setStatic` with another texture
+    the layer is lit flat. A map of another size, or the keys on another kind of layer, is an error at load; a map that
+    does not load leaves the layer out with a console error. The demo's F key shows a tiling sidewalk and a plaza that
+    is one picture, its M key one tilemap's relief four ways (a `normalMap`, a `heightMap`, heights the page makes from
+    the tileset as a `blob:` URL, none).
+- **Fixed: a `worldRect` shader layer without `shader.textures` drew black** (N-512). A shader floor is now a world
+  rectangle by its `worldRect` key alone, its pictures optional, on WebGL and WebGPU; without pictures it fell into the
+  full-screen path, whose vertex shader did not link with a `#version 300 es` fragment.
 - **Fixed: a WGSL number's exponent read as a name** (found by DX-FLOORNORMALS). The use-before-declare check that runs
   before a WGSL look shader or compute pass is compiled read `1e-4` as the name `e`, and threw "'e' used before
   declaration" when the function declared an `e` further down. Numbers are skipped now.
