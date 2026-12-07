@@ -559,11 +559,16 @@ Before it:
     `MyScene.send` while another scene runs throws, naming it.
   - `sendFast` takes a number, a numeric typed array or an array of numbers, up to 256 a message. A string, an object, a
     `BigInt64Array` or 257 numbers throw, pointing to `send`.
-  - `send` returns `false` for an `i` that is not a live entity, and from a thread other than the page and the logic
-    workers (a warning, once). An entity a page `spawn` made is live from its logic worker's next frame: a `send` to it
-    in the same frame returns `false` (a `sendFast` reaches it).
+  - `send` returns `false` for an `i` that is neither a live entity nor one being spawned, and from a thread other than
+    the page, the logic workers and the custom workers (a warning, once).
   - Both arrive next frame, before the target's tick, on the logic worker that runs it, and are dropped when the target
     despawns first, as before. A `send` and a `sendFast` keep no order between them.
+  - A message to an entity spawned and not set up yet waits for it (N-507): `const c = Crate.spawn(cfg);
+    Crate.send(data, c.index)` from the page (or a custom worker, or a logic worker whose spawn goes to the class's
+    pinned worker) returns `true` and arrives on the first frame the crate is active, before what is sent to it later;
+    if it despawns first, the message is dropped. A message waits at most 60 frames of the receiving worker, then it is
+    dropped with one warning; the `sendFast` messages one worker holds this way share a room as large as its inbox (past
+    it, one warning and drops).
   - The scene's `onMessage` runs on the main thread as the message arrives, with its own copy, also when the page sends
     it (in a microtask; `emit` from a page instance called the listeners at once with the sender's object). A throw in
     it is caught and reported with the scene's class (a throw in a `scene.on` listener escaped).

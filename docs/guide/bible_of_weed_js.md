@@ -737,13 +737,25 @@ Hero.send({ quest: 'rescue', reward: 50 }, heroIndex);
   both sides: for messages sent once or now and then. It works from the page and from the logic workers; from another
   thread it warns once and returns `false`.
 - Both return `false` when nothing was sent: no entity type of the scene defines `onMessage` (a warning, once), the
-  inbox is full (`sendFast`), or `i` is not a live entity (`send`; an entity a page `spawn` made this frame is live on
-  its logic worker's next frame).
+  inbox is full (`sendFast`), or `i` is neither a live entity nor one being spawned (`send`).
 - `onMessage(data)`, or `static onMessage(i, data)` without an instance, runs **next frame, before `tick`**, on the
   logic worker that runs the target (its pinned worker, else `target % numberOfLogicWorkers`, like collision
   callbacks). A message sent while that worker delivers waits for its next frame. A message to an entity that despawns
   before delivery is dropped, even if a new entity took its index. Messages of one kind from one sender keep their
   order; a `send` and a `sendFast` travel by different roads and keep none between them.
+- A message to an entity that is spawned but not set up yet waits for it, from any sender: a spawn from the page or a
+  custom worker is set up by a logic worker on its next frame, and one pinned to another logic worker by that worker.
+  The message is delivered on the first frame the entity is active, before the messages sent to it after, and dropped
+  if the entity despawns first:
+
+  ```javascript
+  const crate = Crate.spawn({ x, y }); // from the page: a logic worker sets it up next frame
+  Crate.send({ loot: 'key' }, crate.index); // true: delivered once the crate is active
+  ```
+
+  It waits at most 60 frames of the receiving worker (a spawn is set up within two); one whose entity never became
+  active is then dropped, with a warning once. The `sendFast` messages a logic worker holds this way share a room as
+  large as its inbox: past it, a warning once and the rest are dropped.
 - The index is required. In debug mode `Hero.send` or `Hero.sendFast` with an `i` that is not a `Hero` (nor a
   subclass) throws and names its class; `GameObject.send(data, i)` and `GameObject.sendFast(numbers, i)` take any
   entity.
