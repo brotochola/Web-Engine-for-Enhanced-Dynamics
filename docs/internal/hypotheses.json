@@ -13003,7 +13003,8 @@
       "records": [
         "R-0993",
         "R-1890",
-        "R-2311"
+        "R-2311",
+        "R-2313"
       ]
     },
     {
@@ -20250,7 +20251,8 @@
       ],
       "records": [
         "R-1217",
-        "R-1235"
+        "R-1235",
+        "R-2313"
       ]
     },
     {
@@ -49470,6 +49472,20 @@
       "commits": [
         "658710fc",
         "76721497"
+      ]
+    },
+    {
+      "id": "R-2313",
+      "date": "2026-12-07",
+      "time": "17:47",
+      "timeFrom": "recorded",
+      "title": "Release checks before v0.17.0: the setter check reads the packed bundles, two numbers the remap changed put back; all green",
+      "verdict": "passed",
+      "text": "The release's own checks (release.mjs step 3: make_bundle, check:dist, checkBundleSetters, the embed and browser smokes, test:node:bundle, test:node), run on main before the owner cuts v0.17.0, found two faults; both fixed, then all green (bundles 378/378 twice, suite 4 156/4 156).\n\n- checkBundleSetters (N-234) could not read a bundle since N-172 packed every payload in one gzip stream: it parsed the whole stream as one script and stopped at a shader's `#version` (exit 2), so `npm run release` would have failed at step 3. It cuts the stream by its [key, length] index now (bd169091, with a test). Every GameObject setter is within the 75-byte limit in both bundles (set x 69, setScale 66).\n- N-165's id remap took two numbers in a measure file for commit ids (5418000 became 65ea7f2) and the file no longer parsed (measures.test.js failed). Put back (699d75d5). An audit of all 8 499 tokens the remap replaced found no other: the other 148 all-digit tokens are real 7- and 8-digit commit ids.\n- The browser smoke now starts Chrome with --mute-audio (1024cebc).",
+      "commits": [
+        "bd169091",
+        "699d75d5",
+        "1024cebc"
       ]
     }
   ],
