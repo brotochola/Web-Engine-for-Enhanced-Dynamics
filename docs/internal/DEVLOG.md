@@ -6,6 +6,18 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Sunday 6 December 2026 (night, later) — Box2D Reads Ahead
+
+**Box2D's narrow phase now asks for its memory before it needs it, and physics, the longest worker of Predator's opening
+fight, is 0.7 to 0.9 ms cheaper a step (E-591).** The collide task walks the contacts in runs of 64, and each contact
+reads two fat AABBs and two body sims scattered through memory: one cache miss after another, each waited for alone.
+Now, before each run, it touches one byte of every line the run will read, so the misses overlap instead of queueing.
+It reads only, so poses and exports stay bit-identical, and the module without SIMD builds and matches too. In the crowd
+harness the collide task fell 19 %; in the opening fight at crowd 2.75 physics went from 19.1 to 18.4 ms in two sittings
+(-3.4 % and -4.8 %, 15 of 16 pairs), Predator at crowd 2.5 did not regress, and LiquidFun read the same. The change
+waited a week parked with its harness numbers; tonight an agent rebuilt it on today's main, checked that the old base
+rebuilt to main's module byte for byte, and ran the sittings.
+
 ## Sunday 6 December 2026 (late night) — The Small Rows After One Path
 
 **With DX-ONEPATH on main, the evening went to the small rows it left behind: dead code out, a tween's end as a hook,
