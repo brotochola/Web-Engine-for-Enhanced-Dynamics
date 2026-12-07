@@ -21383,7 +21383,7 @@
       "next": "Etapa 3 (if city/barrio focus continues): curb shadow strip and cobbles relief in floor shader via Layer.setUniform (no engine change).",
       "records": [
         "R-1890",
-        "R-2296"
+        "R-2300"
       ]
     },
     {
@@ -21401,7 +21401,7 @@
       ],
       "next": "Etapa 3 (pairs with DX-PARENTTREE): expose Box2D kinematic bodies in RigidBody so body-bearing children can follow a parent.",
       "records": [
-        "R-2296"
+        "R-2300"
       ]
     },
     {
@@ -21847,7 +21847,7 @@
       "aliases": [],
       "records": [
         "R-1890",
-        "R-2296"
+        "R-2300"
       ],
       "result": "",
       "next": "Etapa 3 (if city/barrio focus continues): Barrio Editor lays streets aligned to standard car 30 deg angles.",
@@ -49247,7 +49247,7 @@
       ]
     },
     {
-      "id": "R-2296",
+      "id": "R-2300",
       "date": "2026-12-07",
       "time": "14:05",
       "timeFrom": "recorded",
