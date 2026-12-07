@@ -27698,10 +27698,12 @@
         "card base twist"
       ],
       "refs": [],
-      "records": [],
+      "records": [
+        "R-2295"
+      ],
       "result": "",
       "statusText": "Seen by the owner 2026-12-06 night on lpcDeathScene fall_backward down (v3's film): \"un leve offset de tipo 8px arriba y a la derecha ... para que cuando está parado la sombra no esté despegada de uno de sus pies\". He proposed moving every shadow about 8 px towards the light. Proposed back: the card's bottom stays on the drawn feet and turns towards the light as it rises (over the legs), so both feet touch at any sun, zoom and size, and a side sun gives the feet a narrow shadow as real ones; a fixed shift depends on the sun's angle and the zoom and would lift a lying body's shadow off it. Every card shadow (sun and lamps, pieces and sprites, WebGL and WebGPU).",
-      "next": "The owner's answer on the twist vs a shift, then build it with before/after pictures and films."
+      "next": "N-510 first (the lit rim round casters may be part of the gap); then the lower .lpc foot (0.95) as a third prototype in the same sheets, at sun elevations 28, 45 and 60; captures of the twist on Predator light3d, the light bench and sunStreet (expected unchanged for renders); if the twist stays, a cheaper strip and its WebGPU and plain-sprite lamp halves, then the suites. Browser only in a slot agreed with the merging session."
     },
     {
       "id": "N-500",
@@ -27914,6 +27916,49 @@
       "statusText": "The owner decided 2026-12-07 that each .lpc frame says how far its pose has tipped back, not which row its floor is on. The character.lpc editor already writes it (D:/xampp/htdocs/character.lpc, the fork's local commit 8e173e9a3d, not pushed): groundY is gone from the format and meta.camera is { \"view\": \"lpc\" } (no yIsHeight). One format: old files with groundY are not supported. The field: character-extended.json, frames.<name>.tilt, degrees, absent when 0, 90 lying flat on the floor; always backwards (away from the camera), never negative. Falls towards the camera are drawn as LPC's hurt is: the body behind the anchor, the feet sliding back. The rule: G = the frame's floor row (points.ground[1] of the frame, else the action's ground[dir][1], 62). A pixel on row y is h = max(0, G - y) cos(tilt) px of the drawing's height above the floor and rests on the floor at row y + h. Without tilt that is G - y resting on G, exactly groundY = 62's rule; at tilt 90, h = 0: the pixel lies on the floor where it is drawn, no long shadow. For the light, the card's normal looks tilt degrees further towards the sky (standing it faces the camera, lying it faces up). Working reference: cardPoint and cardNormal in the fork's scripts/profile/gpu-light.ts; the format's text in sources/extended/format.ts (ExtendedFileFrame.tilt) and tools/extended/README.md (\"Camera and floor\"). Screen-turned frames (every layer with the same r, one pivot at the feet: side falls, fall_backward facing the camera or up, the side blast) have no tilt and stay as N-489 v3 has them: the action's floor, the contact at the pivot. Frames with a tilt in rati (step: degrees): hurt, all 4 directions, 4:45 5:90; fall_forward down (LPC's hurt) 4:45 5:90; fall_forward up 1:25 2:55 3:80 4:90 5:90; die_shot_gut up 2:15 3:55 4:80 5:90 6:90; die_shot_gut down 5:45 6:90; die_shot_spin up 3:55 4:80 5:90 6:90; die_shot_spin down 5:45 6:90; blast_land down 1-4: 90. New drawing the reader must take: fall_forward up was redrawn to tip back over its feet and shrink vertically, its layers carrying a fractional sy (0.955, 0.832, 0.758) scaled about the piece's pivot (the feet, 32,62); no layer used an sy other than +-1 before. Lying it is hurt_5 with r 180 and y -34 (-35 on the bounce). Filed with \"muy importante\" (the owner, 2026-12-07): rank 2, after N-505.",
       "next": "1. Replace the groundY reading with tilt by the rule; remove groundY's code, no compatibility. 2. Fractional sy on layers, drawn and shadowed, if the .lpc loader does not apply it yet. 3. Copy D:/temp/rati_tilt_2026-12-07.lpc over tests/fixtures/lpc/rati.lpc: it is the owner's file, uncommitted; never commit it. 4. The 84 files of tests/fixtures/lpc/crowd/ still carry groundY and no tilt, so their lying bodies read as standing until they are exported again from the editor: tell the owner, do not touch them. 5. The anchor and the y-sort stay as they are (the anchor is the entity's place). Check in tests/bench/stressScenes/lpcDeath.html with sunAngle=135: action=fall_forward&dir=up, the shadow leaves the feet and shortens as the body tips (25, 55, 80 degrees), lying no long shadow, only the one hugging the body; action=fall_forward&dir=down (hurt), on all fours (45) a middling shadow, lying no long shadow; action=fall_forward&dir=right as today, from the feet down to the left; action=blast_land&dir=down, flat from the hit. The suites that apply (test:node, test:demos), and before/after captures of those four cases for the owner.",
       "rank": 2
+    },
+    {
+      "id": "DX-LPCFACING",
+      "title": "LpcAnimComponent faces as DirectionalSprite does: facing, facingFrom ('manual', 'velocity', 'rotation'), turnMargin, lookAt and onDirectionChanged on the component itself, play(action) with no direction, listed alone; inside the engine one facing core and one resolver for both components; each light casts the direction that faces it",
+      "status": "open",
+      "statusText": "filed 2026-12-07 with the owner's decisions: the API (\"esta api me gusta! es clara\"), facingFrom a property of both components, a dev lists LpcAnimComponent alone (\"no quiero q un dev tenga q poner ambas\"), and inside the engine no code twice where the two do the same (\"no repetir código si termina haciendo lo mismo un componente q el otro\"), no garbage, no leaks; plan LPC_FACING_PLAN.md, nothing built; FC-3 after N-509 (the same piece-cast code); an API change, the owner sees the final shape before it merges",
+      "date": "2026-12-07",
+      "area": "core",
+      "kind": "feature",
+      "result": "",
+      "refs": [
+        "LPC_FACING_PLAN.md#DX-LPCFACING"
+      ],
+      "aliases": [
+        "lpc facing",
+        "lpc facingFrom",
+        "lpc directional",
+        "lpc setDirection",
+        "lpc velocity facing",
+        "facing core"
+      ],
+      "next": "FC-0 (a resolver microbench, today's DirectionalSprite.resolve as the bar, in its own commit), FC-1 (one engine-internal facing core both components require: the columns and the resolver out of directionalSprite.js, one logic-worker pass with the applier chosen per type, DirectionalSprite bit-identical; gate: its tests, the microbench, Predator logic ABAB as hygiene), FC-2 (LpcAnimComponent's API: facing, facingFrom, turnMargin, lookAt, onDirectionChanged, play(action, loop), setAsset(name, action, options); setDirection gone with no alias; lpcCrowdScene walkers on 'velocity'; gate: suites, lpcCrowdScene logic STEP_MS, a heap pass), FC-3 after N-509 (each light casts the clip of the direction it sees, GPU keyed pieces on both backends and the CPU path; gate: captures on both GPUs, sun and lamp map GPU time, pre-render STEP_MS), FC-4 (NEXT_RELEASE, bible, DEVLOG, record). Two open questions in the plan.",
+      "records": [],
+      "rank": 17
+    },
+    {
+      "id": "N-510",
+      "kind": "bug",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-07",
+      "title": "A caster's own shadow leaves a lit rim on the floor round its outline, about one light texel wide (4 canvas px at lighting.resolution 0.25): the owner wants none, or, where a rim cannot be avoided, a dark one inside the sprite's edge instead of a lit one outside it",
+      "aliases": [
+        "lit halo round casters",
+        "shadow halo",
+        "lit rim round sprites",
+        "inward dark halo"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Seen by the owner 2026-12-07 on n492FeetScene's captures (a lying rati at 500 %): \"hay un halo sin sombra alrededor de los personajes. Si es inevitable tener un halo quisiera q sea inwards, y q haya un halo oscuro hacia adentro del sprite\". Not measured. Suspects, none confirmed: the light computed at a quarter of the canvas (lighting.resolution 0.25) and shown through DX-LIGHTEDGES's floor/entity split (lightEdges.js), the sun's map at shadowResolution 0.5, and the soft edge of lighting.shadowSamples (5 by default). Part of what N-492 shows as a foot off its shadow may be this rim.",
+      "next": "Three captures that change only the scene's config (lighting.resolution 1, lighting.shadowResolution 1, lighting.shadowSamples 1) on n492FeetScene (branch fix/n492) to find which makes the rim; then the doubtful texel at the floor/entity edge takes the floor's shade, so a rim, if any, falls inside the sprite. Pictures to the owner before and after. Browser only in a slot agreed with the merging session."
     }
   ],
   "records": [
@@ -49160,6 +49205,20 @@
       "commits": [
         "a5bb1ef0",
         "7afb065b"
+      ]
+    },
+    {
+      "id": "R-2295",
+      "date": "2026-12-07",
+      "time": "13:43",
+      "timeFrom": "recorded",
+      "title": "Two prototypes pictured, shift and twist; a partial GPU sitting: twist +20 % on the sun map's card draw on the Radeon iGPU (GPU frame +5 %), shift level; the owner leans to the twist, then proposes a lower foot for .lpc (0.95 of the cell) instead",
+      "verdict": "screened",
+      "text": "**Screened** 2026-12-07 (worktree D:/xampp/htdocs/weed-n492, local branches, nothing merged).\n\n- fix/n492 ff674738: n492FeetScene, four rati.lpc characters held still (idle down, walk down, walk left, hurt), sun or lamp.\n- fix/n492-shift cd48d1e8, prototype A: every card shadow 3.5 sprite px towards its light (sun card, piece layers, lamp cards and pieces; WebGL).\n- fix/n492-twist 9c31a633, prototype B: the card's base runs along the drawn feet (screen x) and turns to the light over its first 16 sprite px of height; the sun map's cards drawn on lampCardStrip's three rows. WebGL only; a plain sprite's lamp card not twisted; renders and fixed cards unchanged.\n\nCaptures (sun 135, 45, 180 and a lamp; sheets shown to the owner): standing, the twist puts both feet's shadows under the boots at every angle, the shift helps but by an amount that depends on the angle; walking in profile, the twist leaves a small gap under the lifted boot and the shift reads better at sun 45; lying, the twist matches today and the shift pushes the shadow down under the body.\n\nGPU (glFrameRecorder --gpu-draws, lpcCrowdScene ?lit=1&characters=7000&zoom=0.25, 5 runs a side in rotating order), today / shift / twist, medians:\n- Radeon iGPU (Playwright's Chromium): the sun map's card draw 0.932 / 0.949 / 1.121 ms (twist +20 %); GPU frame 3.536 / 3.557 / 3.730 ms (+5 %); runs tight (twist 1.00 to 1.15).\n- GTX 1650 (installed Chrome): 0.588 / 0.573 / 0.750 ms (twist +28 %), GPU frame 3.455 / 3.312 / 3.484: runs from 0.41 to 0.88 ms, too noisy to read.\n- The lamps' map draw unchanged (Radeon 0.05, GTX 0.10 ms): the .lpc lamp path already drew three rows.\n- CPU not measured: the sitting was stopped before its CPU half. By my error it ran interleaved with another agent's ABAB (n507-n508, one browser at a time but in the gaps between its runs); the GTX numbers may carry that.\n\nWhy it costs: the twist doubles the sun map's triangles a layer (12 indices against 6), over about 17 000 layers.\n\nThe owner: \"creo q TORCER va mejor, pero hay q saber cuánto tarda y si trae regresiones\". Then he proposed for .lpc a foot at 0.95 of the cell instead of 1: the bottom 3 cell px count as the foot's length on the floor, not height, so the shadow overlaps the boots under the sprite. Free; along the ray it covers the gap at sun elevations up to about 42 degrees and about half of it at 60; it must fade out with a fall's tilt (N-509). He asked to see the twist with light3d and DirectionalSprite: renders with a height map cast columns or a card drawn from the sun's side, which the twist leaves alone, so they should not change; one-view sprites (trees, posts, hand-drawn sheets) do, and a round base (a trunk) may show its twisted base at its side. He also asked for LPC to face as DirectionalSprite does (DX-LPCFACING): each light casting the direction that faces it closes the gap with a side sun, not on the diagonals.",
+      "commits": [
+        "ff674738",
+        "cd48d1e8",
+        "9c31a633"
       ]
     }
   ],
