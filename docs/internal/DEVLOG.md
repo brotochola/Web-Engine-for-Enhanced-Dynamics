@@ -6,6 +6,34 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Monday 7 December 2026 (small hours, later) — One Way to Send a Message
+
+**A game now has one way to message anything: the receiver's class and `send`. `Hero.send(data, i)` sends an entity
+anything, `Hero.sendFast(numbers, i)` sends it numbers with nothing made, `MyScene.send(data)` sends the scene anything,
+and the receiver's `onMessage(data)` runs (DX-MESSAGES, on its branch until the owner OKs the API).** There used to be
+six ways, each with its rules: `sendTo` with a name the scene had to declare and four numbers, `scene.sendToEntity`,
+`emit` and `scene.on`, `sendMessageToScene` and `onMessageFromGameObject`, and a `SceneBridge` under two of them. They
+are gone, with `static messages`.
+
+The fast road kept what made the old one fast and lost its box. The inbox was a ring of 48-byte slots, a name and four
+numbers each; now it is a ring of records of any length up to 256 numbers, counted in 8-byte units, claimed with one
+compare-exchange and published with one store, as before. A record never wraps: one that would cross the end leaves a
+skip record and starts again at the beginning, so the reader hands the receiver one `Float64Array` per length, made
+once. In the kernel, messages of one number go 21 to 29 % faster than through the old slots, of sixteen numbers twice
+as fast, a mix of lengths 67 to 73 % faster; four numbers, the old slot's exact size, is a tie. In a storm of 128 000
+messages a frame on two logic workers, each worker's step fell from 16.2 to 14.8 ms (−9.3 %, every pair), and a heap
+sample of the receivers found nothing made on the message path.
+
+The other road is a `MessagePort` from the page to each logic worker and between the logic workers, carrying a
+structured clone; a target on the sender's own worker gets a `structuredClone` queued there, so a message is a copy
+wherever it lands. That costs what a clone costs: the same storm at 32 000 messages a frame took each worker 31 to
+47 ms and 2 MB of garbage a frame by `send`, against 4 ms and nothing by `sendFast`. The guide says so beside three
+recipes for data that changes every frame, which belongs in a `SharedResource` and in no message at all.
+
+The scene's road is a `postMessage` to the page, or a microtask when the page sends it to itself. The bundle's workers
+used to hand scene scripts an empty `Scene`; now they hand them `SceneCore`, the small base the page's `Scene` extends,
+which holds `send`, so `PredatorsScene.send` is the same call in source and in the bundle.
+
 ## Monday 7 December 2026 (small hours) — The Light at Thirty Frames
 
 **A game can now compute its light every N frames while everything else draws every frame: `lighting.updateInterval`

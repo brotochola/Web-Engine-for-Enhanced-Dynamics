@@ -740,6 +740,11 @@ Hero.send({ quest: 'rescue', reward: 50 }, heroIndex);
   of n numbers takes the room of n + 2 (a 16-byte header), so the default holds about 10 900 messages of one number,
   5 460 of four or 1 820 of sixteen. A full inbox warns once and drops until it drains. While the game is paused, `send`
   messages wait in the receiving worker's queue, with no cap (debug mode warns past 10 000).
+- What they cost, in a storm of 32 000 messages of four numbers a frame among 4 000 entities on two logic workers
+  (`tests/bench/stressScenes/messageStormScene.js`, Chrome on a desktop CPU): with `sendFast` each logic worker spent
+  4 ms a frame sending, delivering and ticking, at 60 frames a second, and made no garbage; with `send` it spent 31
+  and 47 ms, the workers fell to 29 and 10 frames a second, and each made about 2 MB of garbage a frame. `send` is for
+  a few messages a frame; many go by `sendFast`.
 - **`MyScene.send(data)`**, or `Scene.send(data)` from code that does not know the scene's class: the scene's
   `onMessage(data)` runs on the main thread as the message arrives, with its own copy (sent from the page too: in a
   microtask). A throw in it is caught and reported with the scene's class. In debug mode `MyScene.send` while another
