@@ -482,10 +482,13 @@ async function main() {
     throw new Error(`weedBundle=${bundleFile}: name one of dist/'s ESM bundles (weed[.prod].bundle.esm[.compressed].min.js)`);
   }
   const srcModules = Boolean(cliArgs.src) && bundleFile === null;
+  // --root <dir>: another tree's files (its scenes, its src/ and its bench page) under this tree's runner.
+  const servedRoot = typeof cliArgs.root === 'string' ? path.resolve(cliArgs.root) : repoRoot;
   // Fail before a browser is launched: without --src the page importmaps
-  // /src/index.js to the committed dist/ bundle, and a stale bundle measures a
+  // /src/index.js to the dist/ bundle, and a stale bundle measures a
   // different engine than the working tree with nothing in the output to say so.
-  assertDistFreshForRun(repoRoot, { useSrc: srcModules, label: 'runIntegratedWorkerBenchmark' });
+  // The tree served is the one whose dist/ the page loads, and the bundle named is the one it loads.
+  assertDistFreshForRun(servedRoot, { useSrc: srcModules, bundleName: bundleFile ?? undefined, label: 'runIntegratedWorkerBenchmark' });
 
   // --browser firefox: the installed Firefox, driven over HTTP (stockFirefox.mjs); Chrome's CDP tools are not there.
   const stockFirefox = cliArgs.browser === 'firefox' ? createStockFirefox() : null;
@@ -497,8 +500,6 @@ async function main() {
   // weed-sw.js at the site root, and measures a return visit (the worker registered and active first). The page
   // ignores the parameter; runPredatorAbab can set it on one side (--query-b weedIsolation=sw).
   const isolationSw = new URLSearchParams(extraQuery).get('weedIsolation') === 'sw';
-  // --root <dir>: another tree's files (its scenes, its src/ and its bench page) under this tree's runner.
-  const servedRoot = typeof cliArgs.root === 'string' ? path.resolve(cliArgs.root) : repoRoot;
   const server = await createStaticBenchmarkServer(servedRoot, 0, {
     ...(stockFirefox ? { routes: stockFirefox.routes } : {}),
     ...(cliArgs['no-draw'] ? { append: { '/src/workers/pixiWorker.js': NO_DRAW_SOURCE } } : {}),

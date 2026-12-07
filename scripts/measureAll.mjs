@@ -29,6 +29,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 import { readJobs, sceneTable } from '../tests/bench/ci/collect.mjs';
+import { publishedDist } from '../tests/bench/ci/publishedDist.mjs';
 import { areaOf } from '../tests/bench/ci/shipped.mjs';
 import { countLines } from './codeSize.mjs';
 
@@ -85,8 +86,12 @@ function walk(dir, out = []) {
 export function factsOf(rev) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'weed-facts-'));
   try {
-    extract(rev, ['src', 'dist', 'tests/node', 'demos/tests', 'package.json'], dir);
+    // Only the paths the revision has: since N-164 none holds dist/, and git archive fails on a path it lacks.
+    const paths = ['src', 'dist', 'tests/node', 'demos/tests', 'package.json'].filter((p) => git(['ls-tree', '--name-only', rev, p]).trim());
+    extract(rev, paths, dir);
     const facts = { version: JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version, bytes: {}, lines: {}, tests: {} };
+    // Its bundles as npm has them, when git does not and the version was released.
+    if (!paths.includes('dist')) facts.bundlesFrom = publishedDist(facts.version, path.join(dir, 'dist')) ? `npm ${facts.version}` : null;
     const size = (file) => {
       const p = path.join(dir, file);
       if (!fs.existsSync(p)) return null;
@@ -326,7 +331,9 @@ function main() {
   const shaA = git(['rev-parse', '--verify', `${o.a}^{commit}`]).trim();
   const shaB = git(['rev-parse', '--verify', `${o.b}^{commit}`]).trim();
   o.name ??= `measure-${`${o.a}-${o.b}`.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`.slice(0, 40).replace(/-$/, '');
-  const health = o.health && shaB === git(['rev-parse', 'HEAD']).trim();
+  // The health jobs run the checked-out commit's suites: they speak for b when b is that commit, or has the same src/ (a
+  // release with the measuring tools committed after it).
+  const health = o.health && (shaB === git(['rev-parse', 'HEAD']).trim() || git(['rev-parse', `${shaB}:src`]).trim() === git(['rev-parse', 'HEAD:src']).trim());
   const outDir = path.join(root, 'tests/results/measure-all', o.name);
   fs.mkdirSync(outDir, { recursive: true });
   const ciDir = path.join(root, 'tests/results/ci', o.name, 'ci-out');

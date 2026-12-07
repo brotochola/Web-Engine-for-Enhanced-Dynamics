@@ -54,7 +54,9 @@ times mean nothing on them, unless it draws nothing (`--no-draw`, what `sceneAb`
 `npm run measure:all -- --a v0.14.0 --b v0.15.0` compares two revisions (two releases, or a release and `HEAD`) and writes one
 page, `tests/results/measure-all/<name>/page.md` (git-ignored), and its numbers beside it:
 
-- **Exact**, from git: the bundles' and the WASM modules' bytes, the lines of code, the test cases.
+- **Exact**, from git: the WASM modules' bytes, the lines of code, the test cases; the bundles' bytes from npm (since N-164
+  no revision holds dist/: a released version's package as it shipped, [`publishedDist.mjs`](../../tests/bench/ci/publishedDist.mjs); a
+  revision npm lacks has none). The scenes from each side's production bundle take the same package.
 - **Kernels**: every Node kernel that reaches the engine, with the variant the engine ships
   ([`shipped.mjs`](../../tests/bench/ci/shipped.mjs)), src/ of one against src/ of the other in the same VM (a sweep of
   `{ "revs": { a, b } }`). A kernel written for the second that does not run on the first is tried as it was then; one that

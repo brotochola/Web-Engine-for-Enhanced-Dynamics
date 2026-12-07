@@ -25,6 +25,8 @@ import path from 'node:path';
 import { isCli, parseArgs } from '../microbenchHelpers.mjs';
 import { ensureRevWorktree, repoRoot } from '../revWorktree.mjs';
 import { scenesOfBoth, changedModules } from './sceneList.mjs';
+import { publishedDist } from './publishedDist.mjs';
+import { BUILD_INPUTS_FILE, BUILD_STAMP_FILE, bundleInputsHash } from '../../../scripts/distVersion.js';
 import { predatorMetrics } from '../runPredatorAbab.mjs';
 
 const RUN_TIMEOUT_MS = 180000;
@@ -98,6 +100,19 @@ function main() {
   }
   if (typeof args.query === 'string') scenes = scenes.map((s) => ({ ...s, query: args.query }));
   if (typeof args.bundle === 'string') {
+    // N-164: no revision holds dist/ in git; a released one's bundles come from npm, as they shipped.
+    for (const side of Object.values(sides)) {
+      if (fs.existsSync(path.join(side.root, 'dist', args.bundle))) continue;
+      const version = JSON.parse(fs.readFileSync(path.join(side.root, 'package.json'), 'utf8')).version;
+      const dist = path.join(side.root, 'dist');
+      if (!publishedDist(version, dist)) {
+        throw new Error(`sceneAb: ${side.sha.slice(0, 8)} has no dist/${args.bundle} and npm has no ${version}`);
+      }
+      // The runner's guard asks dist/ which sources built it. The release built this version's package from this
+      // revision's sources (every commit bumps the version), so the stamp is their hash, and the version the page checks.
+      fs.writeFileSync(path.join(dist, BUILD_INPUTS_FILE), `${bundleInputsHash(side.root)}\n`);
+      fs.writeFileSync(path.join(dist, BUILD_STAMP_FILE), `${version}\n`);
+    }
     const bundle = `weedBundle=${args.bundle}`;
     scenes = scenes.map((s) => ({ ...s, key: `${s.key}@bundle`, query: s.query ? `${s.query}&${bundle}` : bundle }));
   }
