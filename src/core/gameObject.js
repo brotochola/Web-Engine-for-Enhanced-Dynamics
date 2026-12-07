@@ -763,6 +763,19 @@ function isMainThread() {
 }
 
 /**
+ * DX-CUSTOMWORKER: a worker that runs game code but no entity's life (a custom worker copy, workers/customWorkerHost.js):
+ * its spawns and despawns go to the logic workers as the page's do, through its spawnRemote, despawnRemote and
+ * despawnAllRemote. Null on the page and on the logic workers.
+ * @type {{ spawnRemote: Function, despawnRemote: Function, despawnAllRemote: Function } | null}
+ */
+let remoteRealm = null;
+
+/** @param {object|null} realm this worker's remote spawner (the custom worker host), or null */
+export function bindRemoteRealm(realm) {
+  remoteRealm = realm || null;
+}
+
+/**
  * N-98: class → the spawn config keys that name a read-only property of its instances (a getter without a setter, such
  * as `speed`). The first spawn's write throws; the key is warned about once and skipped from then on. Null until then,
  * so a spawn tests one variable.
@@ -2798,8 +2811,8 @@ export class GameObject {
   }
 
   despawn() {
-    // The page's instance asks logic0, which runs the despawn.
-    if (this._onPage) {
+    // The page's instance asks logic0, which runs the despawn; so does one made on a custom worker.
+    if (this._onPage || remoteRealm !== null) {
       GameObject.despawn(this.index);
       return;
     }
@@ -2892,6 +2905,11 @@ export class GameObject {
       const scene = window.scene;
       if (!scene) return false;
       scene._despawnFromPage(i);
+      return true;
+    }
+    if (remoteRealm !== null) {
+      // A custom worker: logic0 despawns it, as for the page.
+      remoteRealm.despawnRemote(i);
       return true;
     }
 
@@ -3255,6 +3273,11 @@ export class GameObject {
       const index = scene._spawnFromPage(EntityClass, spawnConfig);
       return index < 0 ? null : GameObject._instanceOf(EntityClass, index);
     }
+    if (remoteRealm !== null) {
+      // A custom worker reserves the index; a logic worker sets the entity up, as for the page.
+      const index = remoteRealm.spawnRemote(EntityClass, spawnConfig);
+      return index < 0 ? null : GameObject._instanceOf(EntityClass, index);
+    }
     return GameObject._spawnAt(EntityClass, spawnConfig, -1);
   }
 
@@ -3283,6 +3306,7 @@ export class GameObject {
       }
       return scene._spawnFromPage(EntityClass, spawnConfig);
     }
+    if (remoteRealm !== null) return remoteRealm.spawnRemote(EntityClass, spawnConfig);
     return GameObject._spawnAt(EntityClass, spawnConfig, -1, false);
   }
 
@@ -3879,6 +3903,10 @@ export class GameObject {
     if (isMainThread()) {
       // logic0 runs it; the page does not know the count (async)
       window.scene?._despawnAllFromPage(EntityClass.name);
+      return;
+    }
+    if (remoteRealm !== null) {
+      remoteRealm.despawnAllRemote(EntityClass.name);
       return;
     }
 

@@ -7,6 +7,7 @@ import {
   SPATIAL_STATS,
   LOGIC_STATS,
   PRE_RENDER_STATS,
+  CUSTOM_STATS,
   WORKER_DISPLAY_CONFIG,
   WORKER_ROW_ORDER,
   createStatsReader,
@@ -70,7 +71,10 @@ export class StatsCollector {
       preRender: [],
       spatial: [],
       logic: [],
+      custom: [],
     };
+    /** DX-CUSTOMWORKER: each custom worker row's title (WeatherWorker, RoutingWorker #1), in the stats' order. */
+    this.customRowNames = [];
 
     // Previous-value caches (shared across panels to avoid duplicate DOM writes)
     this._prevValues = { ...PREV_START };
@@ -88,6 +92,7 @@ export class StatsCollector {
     const spatialCount = scene.config.spatial.numberOfSpatialWorkers;
     const logicCount = scene.numberOfLogicWorkers;
     const preRenderCount = scene.numberOfPreRenderWorkers || 1;
+    const customNames = scene.customWorkerRowNames || [];
 
     this.workerStatViews = {
       renderer: buffers.rendererStats ? createStatsReader(buffers.rendererStats, RENDERER_STATS) : null,
@@ -102,11 +107,16 @@ export class StatsCollector {
       preRender: buffers.preRenderStats
         ? createMultiWorkerStatsReaderArray(buffers.preRenderStats, PRE_RENDER_STATS, preRenderCount)
         : [],
+      custom: buffers.customStats
+        ? createMultiWorkerStatsReaderArray(buffers.customStats, CUSTOM_STATS, customNames.length)
+        : [],
     };
+    this.customRowNames = customNames.slice();
 
     this.fpsSmoothing.spatial = this._createSmoothers(spatialCount);
     this.fpsSmoothing.logic = this._createSmoothers(logicCount);
     this.fpsSmoothing.preRender = this._createSmoothers(preRenderCount);
+    this.fpsSmoothing.custom = this._createSmoothers(customNames.length);
 
     this._prevWorkerStats = {};
 
@@ -154,6 +164,7 @@ export {
   SPATIAL_STATS,
   LOGIC_STATS,
   PRE_RENDER_STATS,
+  CUSTOM_STATS,
   WORKER_DISPLAY_CONFIG,
   WORKER_ROW_ORDER,
   workerLoadPct,

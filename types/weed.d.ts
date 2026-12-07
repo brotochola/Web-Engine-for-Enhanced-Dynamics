@@ -249,6 +249,8 @@ export interface SceneWorkers {
   renderer: Worker | null;
   particle: Worker | null;
   preRender: Worker | null;
+  /** DX-CUSTOMWORKER: a worker per copy of each `static customWorkers` class, in declaration order. */
+  customWorkers: Worker[];
 }
 
 export interface SceneComponentDataBuffers {
@@ -1685,6 +1687,46 @@ export declare class SharedResource {
   ): void;
 }
 
+/**
+ * DX-CUSTOMWORKER: a game's own worker. `class WeatherWorker extends CustomWorker`, declared on the scene with
+ * `static customWorkers = [[WeatherWorker, { fixedFps: 2 }]]`: the engine runs each copy in a worker of its own, off the
+ * frame chain. It reads and writes what a logic worker can (components, SharedResources, Camera, Sun...); two writers
+ * on one field are the game's bug to avoid.
+ */
+export declare class CustomWorker {
+  /** The copies of this class the running scene declared (0 when it declares none), set on every thread. */
+  static workerCount: number;
+  /**
+   * Send this custom worker anything structured-cloneable; its onMessage(data) gets a copy. The same call on the page,
+   * in an entity (a logic worker) and in another custom worker. Throws when the running scene does not declare the
+   * class, or for a workerIndex out of range.
+   * @param workerIndex the copy (0 … workerCount - 1); left out, the copy with the fewest unfinished messages (ties
+   *   round robin)
+   * @returns false when nothing was sent (a thread with no way to the custom workers)
+   */
+  static send(data: unknown, workerIndex?: number): boolean;
+  /** This copy, 0 … workerCount - 1. */
+  workerIndex: number;
+  /** How many copies of this class run. */
+  workerCount: number;
+  /** Once, before the scene starts; the scene waits for a promise it returns. */
+  create(): void | Promise<void>;
+  /** Each frame at its own pace (fixedFps, noLimitFPS, else the display's). A class without it runs on messages alone. */
+  update?(dtRatio: number, deltaTime: number): void;
+  /** What send() brought: a copy this worker may keep. */
+  onMessage?(data: any): void;
+}
+
+/** A `static customWorkers` row's options. */
+export interface CustomWorkerOptions {
+  /** Copies of the class, each a worker of its own (1 by default). */
+  count?: number;
+  /** Steps a second with a constant dt (0.5: one every 2 s). */
+  fixedFps?: number;
+  /** As fast as it can (a frame, then a 2 ms yield). */
+  noLimitFPS?: boolean;
+}
+
 export declare class GameObject {
   static startIndex: number;
   static poolSize: number;
@@ -2394,6 +2436,11 @@ export declare class Scene {
    */
   static entities: ReadonlyArray<SceneEntityDefinitionTuple | ReadonlyArray<typeof GameObject | number>>;
   static sharedResources: Array<[typeof SharedResource, Record<string, unknown>]>;
+  /**
+   * DX-CUSTOMWORKER: the game's own workers, `[Class]` or `[Class, { count, fixedFps, noLimitFPS }]` rows, at most 8
+   * copies in all.
+   */
+  static customWorkers: ReadonlyArray<readonly [typeof CustomWorker] | readonly [typeof CustomWorker, CustomWorkerOptions]>;
   static queries: SceneQueryTuple[];
   /** Optional scene module href. `loadScene(url)` sets this when missing. */
   static scriptUrl?: string | null;
@@ -6116,6 +6163,7 @@ export interface WeedNamespace extends WeedEnums {
   BulletComponent: typeof BulletComponent;
   Joint: typeof Joint;
   SharedResource: typeof SharedResource;
+  CustomWorker: typeof CustomWorker;
   ColliderFixture: typeof ColliderFixture;
   FORCE_PROCESS_ON_LOGIC_WORKER_NONE: typeof FORCE_PROCESS_ON_LOGIC_WORKER_NONE;
   resolveForceProcessOnLogicWorker: typeof resolveForceProcessOnLogicWorker;

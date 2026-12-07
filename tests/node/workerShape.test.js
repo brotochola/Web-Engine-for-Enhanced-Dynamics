@@ -78,6 +78,8 @@ for (const [file, selfKey, className, minFields] of [
   ['spatialWorker.js', 'spatialWorker', 'SpatialWorker', 10],
   ['particleWorker.js', 'particleWorker', 'ParticleWorker', 10],
   ['logicWorker.js', 'logicWorker', 'LogicWorker', 10],
+  // DX-CUSTOMWORKER: the host of a game's own worker class runs AbstractWorker's frame loop and its own message path.
+  ['customWorkerHost.js', 'customWorkerHost', 'CustomWorkerHost', 3],
 ]) {
   test(`${className}: every field a later path writes exists from the constructor`, async () => {
     const worker = await loadWorker(file, selfKey);
@@ -171,6 +173,7 @@ for (const [file, selfKey, className] of [
   ['spatialWorker.js', 'spatialWorker', 'SpatialWorker'],
   ['particleWorker.js', 'particleWorker', 'ParticleWorker'],
   ['logicWorker.js', 'logicWorker', 'LogicWorker'],
+  ['customWorkerHost.js', 'customWorkerHost', 'CustomWorkerHost'],
 ]) {
   test(`${className}: fields that hold fractions start as doubles`, async () => {
     const worker = await loadWorker(file, selfKey);

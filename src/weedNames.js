@@ -88,6 +88,8 @@ export { Joint } from './core/joint.js';
 export { ColliderFixture } from './core/colliderFixture.js';
 export { SharedAtomicPool } from './core/sharedAtomicPool.js';
 export { SharedResource, SharedResourceMailbox } from './core/sharedResource.js';
+// DX-CUSTOMWORKER: a game's own worker class; entities and the scene call WeatherWorker.send on every thread.
+export { CustomWorker } from './core/customWorker.js';
 export { Flash } from './core/flash.js';
 export { Query } from './core/query.js';
 export {

@@ -179,7 +179,7 @@ test('send from the page goes through its port to each logic worker; a thread wi
       assert.equal(Messages.send(3, 'a'), false);
     });
     assert.equal(lines.length, 1);
-    assert.match(lines[0], /works from the page and the logic workers/);
+    assert.match(lines[0], /works from the page, the logic workers and the custom workers/);
     assert.equal(Messages.sendFast(3, 1), true, 'sendFast works from any thread');
   } finally {
     Messages.unbind();

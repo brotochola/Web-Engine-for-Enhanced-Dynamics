@@ -103,17 +103,31 @@ export class Messages {
 
   /**
    * Scene side: the MessagePorts send() travels on. `page[w]` is the page's port to logic worker w; `logic[w]` is what
-   * worker w gets in its init: `page`, the other end of the page's, and `peers[v]`, its port to worker v (null for v = w).
+   * worker w gets in its init: `page`, the other end of the page's, `peers[v]`, its port to worker v (null for v = w),
+   * and `customs`, the ports it hears the custom worker copies on. `custom[c]` is copy c's port to each logic worker
+   * (DX-CUSTOMWORKER: a copy sends to entities as the page does).
    * @param {number} logicWorkerCount
-   * @returns {{ page: MessagePort[], logic: { page: MessagePort, peers: (MessagePort|null)[] }[] }}
+   * @param {number} [customCopies] - the scene's custom worker copies, every class's
+   * @returns {{ page: MessagePort[], logic: { page: MessagePort, peers: (MessagePort|null)[], customs: MessagePort[] }[],
+   *   custom: MessagePort[][] }}
    */
-  static createPorts(logicWorkerCount) {
+  static createPorts(logicWorkerCount, customCopies = 0) {
     const page = [];
     const logic = [];
+    const custom = [];
     for (let w = 0; w < logicWorkerCount; w++) {
       const channel = new MessageChannel();
       page.push(channel.port1);
-      logic.push({ page: channel.port2, peers: new Array(logicWorkerCount).fill(null) });
+      logic.push({ page: channel.port2, peers: new Array(logicWorkerCount).fill(null), customs: [] });
+    }
+    for (let c = 0; c < customCopies; c++) {
+      const toLogic = [];
+      for (let w = 0; w < logicWorkerCount; w++) {
+        const channel = new MessageChannel();
+        toLogic.push(channel.port1);
+        logic[w].customs.push(channel.port2);
+      }
+      custom.push(toLogic);
     }
     for (let a = 0; a < logicWorkerCount; a++) {
       for (let b = a + 1; b < logicWorkerCount; b++) {
@@ -122,7 +136,7 @@ export class Messages {
         logic[b].peers[a] = channel.port2;
       }
     }
-    return { page, logic };
+    return { page, logic, custom };
   }
 
   /**
@@ -142,9 +156,9 @@ export class Messages {
   }
 
   /**
-   * send()'s ports. The page: its port to each logic worker (`self` -1). Logic worker `self`: its { page, peers } from
-   * createPorts; it sends through `peers` and queues what arrives on any of them.
-   * @param {MessagePort[] | { page: MessagePort, peers: (MessagePort|null)[] } | null} ports
+   * send()'s ports. The page or a custom worker copy: its port to each logic worker (`self` -1). Logic worker `self`:
+   * its { page, peers, customs } from createPorts; it sends through `peers` and queues what arrives on any of them.
+   * @param {MessagePort[] | { page: MessagePort, peers: (MessagePort|null)[], customs?: MessagePort[] } | null} ports
    * @param {number} self
    */
   static bindPorts(ports, self) {
@@ -157,7 +171,7 @@ export class Messages {
     }
     this.ports = ports.peers.slice();
     const arrived = (e) => this._arrived(e.data);
-    for (const port of [ports.page, ...ports.peers]) {
+    for (const port of [ports.page, ...ports.peers, ...(ports.customs || [])]) {
       if (!port) continue;
       port.onmessage = arrived;
       this.heard.push(port);
@@ -237,7 +251,10 @@ export class Messages {
     if (!port) {
       if (!this._warnedNoPort) {
         this._warnedNoPort = true;
-        console.warn('WeedJS: send(data, i) to an entity works from the page and the logic workers; nothing was sent.');
+        console.warn(
+          'WeedJS: send(data, i) to an entity works from the page, the logic workers and the custom workers; nothing ' +
+            'was sent.',
+        );
       }
       return false;
     }

@@ -2,6 +2,7 @@ import { DirectionalSprite } from '../components/directionalSprite.js';
 import { ShadowCaster } from '../components/shadowCaster.js';
 import { fetchScriptGraph, getPortTransferables, postWorkerInitMessage } from './utils.js';
 import { Messages } from '../core/messages.js';
+import { createCustomWorkerPorts, customPortsOf, customWorkerRoutes } from '../core/customWorkerRoutes.js';
 import { debugWorkerLog } from './debugLog.js';
 import { sceneParams } from '../core/sceneParams.js';
 import { SpriteSheetRegistry } from '../core/spriteSheetRegistry.js';
@@ -156,6 +157,14 @@ function createSceneWorkerInstances(scene, makeWorker) {
 
   scene.workers.renderer.name = 'renderer';
   scene.workers.particle.name = 'particle';
+
+  // DX-CUSTOMWORKER: a worker per copy of each static customWorkers class, every one running the host
+  // (workers/customWorkerHost.js), named after its class and copy (WeatherWorker0).
+  for (const { workerName } of scene.customWorkerCopies || []) {
+    const worker = makeWorker('customWorkerHost');
+    worker.name = workerName;
+    scene.workers.customWorkers.push(worker);
+  }
 }
 
 /**
@@ -208,6 +217,7 @@ function attachEarlyWorkerErrorHandlers(scene) {
   for (let i = 0; i < scene.workers.logicWorkers.length; i++) {
     scene.workers.logicWorkers[i].onerror = earlyErrorHandler(`logic${i}`);
   }
+  for (const worker of scene.workers.customWorkers || []) worker.onerror = earlyErrorHandler(worker.name);
 }
 
 function injectLoadedShaderSources(scene) {
@@ -299,6 +309,7 @@ export function buildSceneSharedBuffers(scene) {
     physicsStats: scene.buffers.physicsStats,
     spatialStats: scene.buffers.spatialStats,
     logicStats: scene.buffers.logicStats,
+    customStats: scene.buffers.customStats || null,
     navigationData: scene.buffers.navigationData || null,
     nextTickData: scene.buffers.nextTickData || null,
     forceProcessOnLogicWorkerData: scene.buffers.forceProcessOnLogicWorkerData || null,
@@ -381,7 +392,7 @@ function bundleEngineShaders() {
 /** The engine workers a 'boot' message goes to (all but physics, a classic script with a path of its own). */
 function bootedWorkers(scene) {
   const w = scene.workers;
-  return [...w.spatialWorkers, ...w.logicWorkers, w.renderer, w.particle, ...w.preRenderWorkers].filter(Boolean);
+  return [...w.spatialWorkers, ...w.logicWorkers, w.renderer, w.particle, ...w.preRenderWorkers, ...(w.customWorkers || [])].filter(Boolean);
 }
 
 /**
@@ -458,6 +469,10 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
     sceneScriptUrl: scene.sceneScriptUrl || null,
     sceneClassName: scene.constructor.name,
     messageListeners: scene._messageListeners === true,
+    // DX-CUSTOMWORKER: the custom worker classes, their copies and the unfinished-message counters (every thread's
+    // routes for RoutingWorker.send), or null; and their thread count, which Box2D's pool counts (E-298).
+    customWorkers: customWorkerTable(scene),
+    customWorkerThreads: scene.customWorkerCopies ? scene.customWorkerCopies.length : 0,
     registeredClasses: buildRegisteredClassesInfo(scene),
     componentPools: buildComponentPoolsInfo(scene),
     sharedResources: buildSharedResourcesInit(scene),
@@ -664,7 +679,27 @@ function buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scriptTex
   };
 }
 
-function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, messagePorts) {
+/**
+ * DX-CUSTOMWORKER: what every thread binds its routes to the custom workers from (customWorkerRoutes.js): the counters'
+ * buffer, the scene's name, each class's copies and its first counter. Null without custom workers.
+ */
+function customWorkerTable(scene) {
+  const counters = scene.buffers.customWorkerCounters;
+  if (!counters || !scene.customWorkerRows || scene.customWorkerRows.length === 0) return null;
+  return {
+    counters,
+    scene: scene.constructor.name,
+    rows: scene.customWorkerRows.map((row) => ({
+      name: row.name,
+      count: row.count,
+      base: row.base,
+      fixedFps: row.fixedFps,
+      noLimitFPS: row.noLimitFPS,
+    })),
+  };
+}
+
+function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, messagePorts, customPorts = null) {
   const numberOfSpatialWorkers = scene.config.spatial.numberOfSpatialWorkers;
   const physicsIndex = numberOfSpatialWorkers;
   const rendererIndex = numberOfSpatialWorkers + 1;
@@ -691,12 +726,15 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
     const logicPorts = workerPorts[`logic${i}`];
     // DX-MESSAGES: send()'s ports, its own (Messages.bindPorts reads them; AbstractWorker's workerPorts do not).
     const sendPorts = messagePorts ? messagePorts.logic[i] : null;
+    // DX-CUSTOMWORKER: its port to each custom worker copy, by class name.
+    const toCustom = customPorts ? customPorts.logic[i] : null;
     postWorkerInitMessage(
       scene.workers.logicWorkers[i],
       initData,
       {
         workerPorts: logicPorts,
         messagePorts: sendPorts,
+        customWorkerPorts: toCustom,
         workerIndex: i,
         frameRateIndex: logicStartIndex + i,
         frameClockSlot: frameClockSlot('logic', i),
@@ -704,7 +742,8 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
       },
       [
         ...getPortTransferables(logicPorts),
-        ...(sendPorts ? [sendPorts.page, ...sendPorts.peers.filter((port) => port !== null)] : []),
+        ...(sendPorts ? [sendPorts.page, ...sendPorts.peers.filter((port) => port !== null), ...sendPorts.customs] : []),
+        ...customPortsOf(toCustom),
       ]
     );
   }
@@ -759,6 +798,38 @@ function initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, mes
     // DX-SHADOW3D: the sheets' direction tables by sheet id, for the frame the sun sees (DirectionalSprite).
     directionTables: directionTablesById(scene.bigAtlasProxySheets),
   });
+
+  // DX-CUSTOMWORKER: each custom worker copy, its frame-rate row after pre-render's and its clock slot after the
+  // spatial ones. Its ports: to each logic worker (spawns, despawns), to the logic workers' inboxes (an entity's send),
+  // to every copy (null for itself: the host makes its own loopback) and the ones it hears.
+  const customWorkers = scene.workers.customWorkers || [];
+  for (let g = 0; g < customWorkers.length; g++) {
+    const { row, copy, workerName } = scene.customWorkerCopies[g];
+    const ownPorts = workerPorts[workerName] || null;
+    const sendPorts = messagePorts ? messagePorts.custom[g] : null;
+    const copyPorts = customPorts ? customPorts.copies[g] : null;
+    debugWorkerLog(`[Scene]   → Initializing custom worker ${workerName}...`);
+    postWorkerInitMessage(
+      customWorkers[g],
+      initData,
+      {
+        workerPorts: ownPorts,
+        messagePorts: sendPorts,
+        customWorkerPorts: copyPorts ? copyPorts.to : null,
+        customWorkerHeard: copyPorts ? copyPorts.heard : [],
+        customWorker: { name: row.name, copy, count: row.count, statsIndex: g },
+        workerIndex: copy,
+        frameRateIndex: preRenderStart + 1 + g,
+        frameClockSlot: frameClockSlot('custom', g),
+        bigAtlasProxySheets: scene.bigAtlasProxySheets || {},
+      },
+      [
+        ...getPortTransferables(ownPorts),
+        ...(sendPorts || []),
+        ...(copyPorts ? [...customPortsOf(copyPorts.to), ...copyPorts.heard] : []),
+      ],
+    );
+  }
 
   debugWorkerLog('[Scene]   → Initializing renderer worker...');
   // SST-1: the canvas went with the renderer's boot.
@@ -1051,13 +1122,21 @@ export async function createSceneWorkers(scene) {
   const workerPorts = scene.setupWorkerCommunication();
   // DX-MESSAGES: the ports Type.send(data, i) travels on, from the page and between the logic workers, when some type
   // defines onMessage.
-  const messagePorts = scene._messageListeners ? Messages.createPorts(scene.numberOfLogicWorkers) : null;
+  const customCopies = scene.customWorkerCopies ? scene.customWorkerCopies.length : 0;
+  const messagePorts = scene._messageListeners ? Messages.createPorts(scene.numberOfLogicWorkers, customCopies) : null;
   Messages.bindPorts(messagePorts ? messagePorts.page : null, -1);
+  // DX-CUSTOMWORKER: the ports RoutingWorker.send(data) travels on, from the page, each logic worker and each copy to
+  // each copy, and the page's routes on them.
+  const customPorts = customCopies > 0 ? createCustomWorkerPorts(scene.numberOfLogicWorkers, scene.customWorkerRows) : null;
+  customWorkerRoutes.bind(customWorkerTable(scene), customPorts ? customPorts.page : null, (name) => {
+    const row = scene.customWorkerRows.find((r) => r.name === name);
+    return row ? row.Class : undefined;
+  });
   const sharedBuffers = buildSceneSharedBuffers(scene);
   const initData = buildSceneWorkerInitData(scene, sharedBuffers, scriptsToLoad, scene._inlineScriptTexts || null);
 
   loadMark('init data');
-  initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, messagePorts);
+  initializeSceneWorkers(scene, initData, sharedBuffers, workerPorts, messagePorts, customPorts);
   attachSceneWorkerRuntimeHandlers(scene);
   loadMark('init sent');
 }
