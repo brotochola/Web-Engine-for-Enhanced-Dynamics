@@ -50,7 +50,8 @@ if (missingFileMode.length) {
 if (!fileModeBundles.length) console.log(`dist/${FILE_MODE_DIR}/ not built (node scripts/buildBundle.js --files): file mode skipped`);
 
 const server = await createStaticBenchmarkServer(root);
-const browser = await chromium.launch({ headless: true });
+// Muted: a headless Chrome plays on the machine's speakers otherwise.
+const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
 let failed = false;
 
 try {
