@@ -651,3 +651,10 @@ Before it:
 - **Fixed: a WGSL number's exponent read as a name** (found by DX-FLOORNORMALS). The use-before-declare check that runs
   before a WGSL look shader or compute pass is compiled read `1e-4` as the name `e`, and threw "'e' used before
   declaration" when the function declared an `e` further down. Numbers are skipped now.
+- **The whole atlas's mip filter, one key** (E-595, new; nothing changes by default). `renderer.atlasMipmapFilter:
+  'nearest'` reads one mip level a sprite instead of two blended (`'linear'`, trilinear), for every reader of the atlas
+  and the scenery's copies of its frames; unset (`null`) it follows `renderer.atlasScaleMode`, as before. It is live:
+  `Scene.config.renderer.atlasMipmapFilter = 'nearest'` from any thread restyles the atlas at the renderer's next frame.
+  Predator by night: -5 % (WebGL) and -7 % (WebGPU) of the GPU's frame on a Radeon iGPU, within noise on a GTX 1650;
+  a third of the pixels change at zoom 0.3, a step in sharpness while zooming. A value other than 'linear', 'nearest' or
+  null throws at load.
