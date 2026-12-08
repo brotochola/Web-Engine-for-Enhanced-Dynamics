@@ -5,7 +5,11 @@
  *   - moving: x and y to new values, setVelocity to new values, setAnimationSpeed and alpha to the same values as
  *     the frame before (values float32 cannot hold: 0.3 x 0.00277 and 0.3, so only N-170's compare lets them out
  *     early);
- *   - same: every one of those to the value it already has (all early-outs).
+ *   - same: every one of those to the value it already has (all early-outs);
+ *   - walking (N-526): moving's x, y and velocity, and setAnimationSpeed to a speed that moves by more than 1/64 most
+ *     frames, as littleCity's people set theirs from their speed every tick: each such call re-anchors the animation
+ *     clock (animationClock.js clockRetimeRaw), which reads the sim clock, bound here and set once a frame as the main
+ *     thread does.
  * The checksum folds the columns and the dirty flags after a fixed number of frames.
  *
  *   node tests/bench/setterMicrobench.mjs [--n 4096] [--output path]
@@ -19,6 +23,7 @@ import { pathToFileURL } from 'node:url';
 import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 import { SpriteRenderer } from '../../src/components/spriteRenderer.js';
+import { CLOCK_BYTES, Time } from '../../src/core/timeScale.js';
 import { checksumFloats, checksumInts, isCli, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
 
 // E-533: an entity hands its class's component bits to the component cores; a tree from before has no entityTypes.js.
@@ -49,6 +54,11 @@ export function setupSetters(GameObject, n) {
   SpriteRenderer.flip = new Uint8Array(n);
   SpriteRenderer.renderDirty = new Uint8Array(n);
   SpriteRenderer.keyedDirty = new Uint8Array(n);
+  // DX-GPUANIM's clock: every walker animated, its anchor at 0.
+  SpriteRenderer.isAnimated = new Uint8Array(n).fill(1);
+  SpriteRenderer.animationStart = new Uint32Array(n);
+  SpriteRenderer.animationRate = new Float32Array(n);
+  SpriteRenderer.animationEndSeen = new Uint32Array(n);
   const has = { RigidBody: true, SpriteRenderer: true, MeshRenderer: false, adobeAnimComponent: false, Box2dBody: false };
   const entities = [];
   for (let i = 0; i < n; i++) {
@@ -69,8 +79,29 @@ export function setupSetters(GameObject, n) {
 export function resetSetters() {
   for (const a of [Transform.x, Transform.y, Transform.rotation, Transform.rotS, Transform.entityType, RigidBody.vx,
     RigidBody.vy, RigidBody.angularVelocity, SpriteRenderer.animationSpeed, SpriteRenderer.flip, SpriteRenderer.renderDirty,
-    SpriteRenderer.keyedDirty]) a.fill(0);
-  for (const a of [Transform.rotC, SpriteRenderer.alpha, SpriteRenderer.scaleX, SpriteRenderer.scaleY]) a.fill(1);
+    SpriteRenderer.keyedDirty, SpriteRenderer.animationStart, SpriteRenderer.animationRate,
+    SpriteRenderer.animationEndSeen]) a.fill(0);
+  for (const a of [Transform.rotC, SpriteRenderer.alpha, SpriteRenderer.scaleX, SpriteRenderer.scaleY,
+    SpriteRenderer.isAnimated]) a.fill(1);
+}
+
+/** walking's speed factors: consecutive frames of one walker step 5 entries, most of them more than 1/64 apart. */
+const WALK_FACTORS = new Float64Array(64);
+for (let k = 0; k < 64; k++) WALK_FACTORS[k] = 1 + 0.12 * Math.sin((k * 7 * 2 * Math.PI) / 64);
+
+/** One frame of the `walking` case: moving's positions and velocities, each walker's speed new (N-526). */
+function frameWalking(entities, f) {
+  // The main thread moves the sim clock once a frame; every re-anchor in the frame reads it.
+  Time._setSimNow(1000 + (f & 1023) * 16);
+  const n = entities.length;
+  const t = (f & 1023) * 0.37;
+  for (let i = 0; i < n; i++) {
+    const e = entities[i];
+    e.x = i * 0.5 + t;
+    e.y = i * 0.25 - t;
+    e.setVelocity(t * 0.1, -t * 0.2);
+    e.setAnimationSpeed((0.15 + (i % 7) * 0.02) * WALK_FACTORS[(f * 5 + i) & 63]);
+  }
 }
 
 /** One frame of the `moving` case: frame f moves every walker; speed and alpha are set again to the same values. */
@@ -109,6 +140,8 @@ function checksum(n) {
   h = Math.imul(h ^ checksumFloats(SpriteRenderer.alpha, n), 16777619) >>> 0;
   h = Math.imul(h ^ checksumInts(SpriteRenderer.renderDirty, n), 16777619) >>> 0;
   h = Math.imul(h ^ checksumInts(SpriteRenderer.keyedDirty, n), 16777619) >>> 0;
+  h = Math.imul(h ^ checksumInts(SpriteRenderer.animationStart, n), 16777619) >>> 0;
+  h = Math.imul(h ^ checksumFloats(SpriteRenderer.animationRate, n), 16777619) >>> 0;
   return h >>> 0;
 }
 
@@ -121,10 +154,13 @@ async function main() {
   const sums = {};
   // N-237: the columns are bound once; each case starts from them reset.
   const entities = setupSetters(GameObject, n);
-  for (const name of ['moving', 'same']) {
+  Time.bind(new SharedArrayBuffer(CLOCK_BYTES));
+  for (const name of ['moving', 'same', 'walking']) {
     resetSetters();
+    Time._setSimNow(1000);
     let f = 0;
-    const one = name === 'moving' ? () => frameMoving(entities, f++) : () => frameSame(entities);
+    const one = name === 'moving' ? () => frameMoving(entities, f++)
+      : name === 'walking' ? () => frameWalking(entities, f++) : () => frameSame(entities);
     // The flags the first frames set, cleared once: the checksum counts what CHECK_FRAMES frames mark after that.
     one();
     SpriteRenderer.renderDirty.fill(0);
@@ -143,7 +179,10 @@ async function main() {
     cases,
   };
   if (args.output) writeReport(String(args.output), report);
-  else console.log(JSON.stringify({ n, go: report.go, moving: cases.moving.opsPerSec, same: cases.same.opsPerSec, sums }));
+  else {
+    console.log(JSON.stringify({ n, go: report.go, moving: cases.moving.opsPerSec, same: cases.same.opsPerSec,
+      walking: cases.walking.opsPerSec, sums }));
+  }
 }
 
 if (isCli(import.meta.url)) await main();
