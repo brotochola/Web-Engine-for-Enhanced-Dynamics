@@ -38,7 +38,11 @@
  * pack also gets the held texture words (one u32 a key, after the rest), which a tree without them ignores.
  *
  *   node tests/bench/gpuPackKeyedMicrobench.mjs [--rows 14000] [--entities 42600] [--dirty 0.05] [--order random|near]
- *     [--marked [texture]] [--particles 0] [--gbuf [bands]] [--evict 0] [--frames 61] [--output path]
+ *     [--marked [texture]] [--particles 0] [--particle-change 0.333] [--gbuf [bands]] [--evict 0] [--frames 61]
+ *     [--output path]
+ * N-521: `--order queue` draws the queue's order with no index list (the particles stress scene's shape), and
+ * `--particle-change` is the share of particles given a new alpha each frame (0: every marked particle holds still, so the
+ * pack compares them all and sends none).
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/gpuPackKeyedMicrobench.mjs --args '{"order":"random"}'
  *
  * Reports the median ms of a pack, a checksum of the rows drawn (the painter's list) or of the words, and the keyed case's
@@ -133,7 +137,7 @@ export async function setup(rows, entities, orderKind, particleRows = 0) {
       order[i] = order[j];
       order[j] = t;
     }
-  } else {
+  } else if (orderKind !== 'queue') {
     for (let m = 0; m < rows / 10; m++) {
       const i = (rng() * rows) | 0;
       const j = Math.min(rows - 1, i + 1 + ((rng() * 64) | 0));
@@ -223,7 +227,7 @@ export function framesMs(change, pack, frames, warm = 20) {
 
 export async function run({
   rows = 14000, entities = 42600, dirty = 0.05, order = 'random', frames = 61, marked = false, gbuf = false, particles = 0,
-  evict = 0,
+  evict = 0, particleChange = 1 / 3,
 } = {}) {
   const s = await setup(rows | 0, entities | 0, order, Math.round((rows | 0) * Math.max(0, Math.min(1, +particles))));
   // E-361: the buffer walked between frames (a word a 64-byte line), and where its sum goes.
@@ -238,7 +242,9 @@ export async function run({
     }
     evictSink = x;
   };
-  const opts = { space: GPU_SPACE_WORLD, indices: s.order, indexCount: rows, type: s.q.type };
+  // N-521: `queue` draws the queue's own order with no index list (a scene without a painter or an entity list).
+  const opts = order === 'queue' ? { space: GPU_SPACE_WORLD, type: s.q.type }
+    : { space: GPU_SPACE_WORLD, indices: s.order, indexCount: rows, type: s.q.type };
   const ctx = () => makePackContext(s.q, opts, rows, {});
   const changes = Math.round(rows * dirty);
   // E-189: the rows the frame before marked, whose bit the next emit clears.
@@ -253,11 +259,11 @@ export async function run({
       if (marked && s.q.key[i] !== KEY_NONE) s.q.key[i] = (s.q.key[i] | markBits) >>> 0;
       marks[m] = i;
     }
-    // E-193: the particles, every one marked, a third with a new alpha.
+    // E-193: the particles, every one marked, a third (particleChange) with a new alpha.
     for (let i = s.spriteRows; i < rows; i++) {
       if (s.q.key[i] === KEY_NONE) continue;
       s.q.key[i] = ((s.q.key[i] & ~KEY_TEX_ONLY) | KEY_CHANGED) >>> 0;
-      if (s.rng() < 1 / 3) s.q.alpha[i] = s.rng();
+      if (s.rng() < particleChange) s.q.alpha[i] = s.rng();
     }
   };
   const cases = {};
@@ -344,7 +350,7 @@ export async function run({
   }
   return {
     feature: 'gpu-pack-keyed', rows, entities, dirty, order, frames, marked: marked || false, gbuf: gbuf || false,
-    particles: +particles || 0, evict: +evict || 0, cases,
+    particles: +particles || 0, particleChange, evict: +evict || 0, cases,
   };
 }
 
@@ -366,6 +372,7 @@ if (fromCli) {
     gbuf: args.gbuf === 'bands' ? 'bands' : Boolean(args.gbuf),
     particles: Number(args.particles ?? 0),
     evict: Number(args.evict ?? 0),
+    particleChange: Number(args['particle-change'] ?? 1 / 3),
   });
   for (const [name, c] of Object.entries(report.cases)) {
     const extra = c.updatesPerFrame !== undefined ? `, ${c.updatesPerFrame.toFixed(0)} updates a frame` : '';
