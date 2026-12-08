@@ -28139,12 +28139,14 @@
       "id": "N-523",
       "kind": "feature",
       "area": "engine",
-      "title": "Exclude actions from .lpc characters: assets.LpcCharacters entries become { url, excludeActions? }, so a scene that plays a few actions (LPC Blast: idle, walk, blast_launch, blast_fly, blast_land and the blown parts) packs a smaller bigAtlas",
-      "statusText": "Owner's decisions, 2026-12-08: the entry is always an object (no string form left); the default loads every action, excludeActions lists the ones left out (as spritesheets' excludeAnimations). Where: lpcPieceAsset (animationClips.js) already puts in the atlas only the pieces some action's frames or a part use (rectSprite), so leaving actions out there drops the pieces only they draw; the parts stay, placed from the walk's ground or the entity's own point (the owner: a burst's fragments need not fit that frame exactly). Warn once for a name the file lacks, and once per action when play()/setAsset() names one left out (playAt returns silently today). Atlas cache: nothing to do, a scene with .lpc characters is never cached (atlasCache.js leaves decoded sheets alone). With it: types/weed.d.ts (SceneAssetsManifest has no LpcCharacters yet), the guide's assets section, demos/lpc/README.md, every scene that declares LpcCharacters (lpcBlastScene, lpcCrowdScene, lpcDeathScene, pieceSpriteScene, customLayerStressScene), NEXT_RELEASE (an asset shape change) and DEVLOG. Measure: LPC Blast's bigAtlas size and texels before and after (atlasBuildProbe.mjs).",
-      "status": "open",
+      "title": "Exclude actions from .lpc characters: assets.LpcCharacters entries become { url, excludedActions? }, so a scene that plays a few actions (LPC Blast: idle, walk, fall_forward, blast_launch, blast_fly, blast_land, get_up and the blown parts) packs a smaller bigAtlas",
+      "statusText": "Owner's decisions, 2026-12-08: the entry is always an object (no string form left); the default loads every action, excludedActions lists the ones left out (as spritesheets' excludeAnimations). Where: lpcPieceAsset (animationClips.js) already puts in the atlas only the pieces some action's frames or a part use (rectSprite), so leaving actions out there drops the pieces only they draw; the parts stay, placed from the walk's ground or the entity's own point (the owner: a burst's fragments need not fit that frame exactly). Warn once for a name the file lacks, and once per action when play()/setAsset() names one left out (playAt returns silently today). Atlas cache: nothing to do, a scene with .lpc characters is never cached (atlasCache.js leaves decoded sheets alone). With it: types/weed.d.ts (SceneAssetsManifest has no LpcCharacters yet), the guide's assets section, demos/lpc/README.md, every scene that declares LpcCharacters (lpcBlastScene, lpcCrowdScene, lpcDeathScene, pieceSpriteScene, customLayerStressScene), NEXT_RELEASE (an asset shape change) and DEVLOG. Measure: LPC Blast's bigAtlas size and texels before and after (atlasBuildProbe.mjs).",
+      "status": "kept",
       "date": "2026-12-08",
-      "result": "",
-      "records": []
+      "result": "Done on main (897872ea, 5c687d01): LPC Blast keeps 7 of 93 actions, bigAtlas -78 % texels, pack 8.1 s -> 0.5 s",
+      "records": [
+        "R-2336"
+      ]
     },
     {
       "id": "N-524",
@@ -49916,6 +49918,19 @@
       "title": "fix/lpc-tilt-range merged: a tilt outside 0 to 90 fails the load naming the frame; a fall towards the camera tips away too",
       "verdict": "kept",
       "text": "fix/lpc-tilt-range (session LPCs, d3d9d416), merged c4d430aa.\n\n- lpcPieceAsset: a frame's tilt is 0 to 90 degrees with no sign; anything else (negative, over 90, NaN, Infinity, a string, null, a boolean) throws at load naming the character and the frame. Before, such a value was silently upright.\n- Answers the owner's question \"which way does a fall towards the camera tip\": it is drawn behind its ground point, as LPC's hurt is, so it goes over away from the camera too; the generator writes it so (tools/extended/README.md, tilt). All 97 .lpc files in the repo (crowd 84, rati, demos) are within range.\n- bible_of_weed_js.md's row says it; lpcTilt.test.js tests each bad value and 0, -0, 45 and 90.\n- Merge checks: test:node 4181/0, test:demos 181/0.\n\nVerdict: kept (the format's range checked at load, no run-time cost)."
+    },
+    {
+      "id": "R-2336",
+      "date": "2026-12-08",
+      "time": "16:13",
+      "timeFrom": "recorded",
+      "title": "N-523 done: LpcCharacters entries { url, excludedActions }; LPC Blast's bigAtlas 2880² -> 1344² (-78 % texels), pack 8065 -> 514 ms",
+      "verdict": "kept",
+      "text": "N-523 done on main (897872ea engine and characters, 5c687d01 LPC Blast), owner's requests of 2026-12-08.\n\n- API: an entry of assets.LpcCharacters is `{ url, excludedActions? }`; a string or an object without `url` fails that\n  character's load, naming it (scene.js lpcCharacterEntry). Every action loads by default; `excludedActions` names the\n  ones left out (the owner's name, as spritesheets' exclusions: not an include list). lpcPieceAsset(name, doc,\n  excludedActions) keeps the file's order, packs only the rects kept frames and the blown parts use; parts stay placed\n  from walk's ground. A name the file lacks: one warning per character and name. play() of a left-out action: one\n  warning per action, the figure keeps what it played. AdobeAnimRegistry.serialize carries lpcExcludedActions.\n  types/weed.d.ts SceneLpcCharacterAsset; the guide's \"Characters from the generator (LpcCharacters)\".\n- Measure (atlasBuildProbe on LPC Blast's 16 default people, 7 of 93 actions kept vs ?allActions=1):\n  bigAtlas 2880 x 2880 -> 1344 x 1344; 8.29 M -> 1.81 M texels (-78 %); 21 594 -> 2 862 frames (19 157 -> 2 788 rects);\n  pack wall 8 065 -> 514 ms.\n- With it: the 47 characters regenerated from characters.lpc 3575840c90 (get_up starts kneeling: its face-down first\n  frame removed there) into demos/img/lpc, the one folder for demos and tests (w01 is the tests' fixture); demos/lpc and\n  tests/fixtures/lpc deleted; every bench scene on the new names. LPC Blast plays idle, walk, fall_forward, blast_launch,\n  blast_fly, blast_land and get_up, and excludes the other 86 by name (a new generator action loads until listed).\n- Tests: animationClips (kept clips, timing, fewer rects, parts unchanged), lpcExcludedActions (worker side warning),\n  demos/tests/lpcBlastScene (every file action listed as played or excluded, no warnings). Suites on the final tree:\n  test:node 4183/0, test:demos 183/0; on the engine commit's tree alone test:node 4183/0 (3 bundle checks skipped, no dist), test:demos 181/0.\n\nVerdict: kept, a feature; LPC Blast's atlas 78 % smaller and built 16 times faster.",
+      "commits": [
+        "897872ea",
+        "5c687d01"
+      ]
     }
   ],
   "leads": [
