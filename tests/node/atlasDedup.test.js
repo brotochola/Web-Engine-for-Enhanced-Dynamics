@@ -211,6 +211,28 @@ test('a sheet declared twice, or two jsons over one png: the same file\'s rectan
   assert.equal(new Set(Object.values(f).map(rectKey)).size, 2);
 });
 
+test('half-pixel frames (a TexturePacker export, N-520): the atlas builds, and no frame takes another\'s rectangle', async () => {
+  // Two different pictures of one size in a sheet, their frames on half pixels (bicho.json's x 0.5, w 62.5); a second
+  // file with the same png and json, so frames of two sources share a size. Before N-520 the in-sheet compare read
+  // texels at fractional indices (undefined: every same-size frame "equal") and markSharedPictures overran its copy.
+  // The frames read from x 1 over 28 texels: every row's half-pixel index is fractional, so before N-520 both frames
+  // hashed alike and "compared" equal.
+  const r = rng(53);
+  for (const trimImages of [true, false]) {
+    const s = sheetOf([{ name: 'a', pic: picture(r, 12, 14) }, { name: 'b', pic: picture(r, 12, 14) }], 16, 16);
+    s.json.frames.a.frame = { x: 1.5, y: 0.5, w: 12.5, h: 14 };
+    s.json.frames.b.frame = { x: 16.5, y: 0.5, w: 12.5, h: 14 };
+    const files = {
+      '/s.json': JSON.stringify(s.json), '/s.png': memPng(s.image), '/t.json': JSON.stringify(s.json), '/t.png': memPng(s.image),
+    };
+    const packed = await build(files, { spritesheets: { one: { json: '/s.json', png: '/s.png' }, two: { json: '/t.json', png: '/t.png' } } },
+      { ...OPTIONS, trimImages });
+    const f = packed.json.frames;
+    assert.deepEqual(Object.keys(f).sort(), ['one_a', 'one_b', 'two_a', 'two_b']);
+    assert.equal(new Set(Object.values(f).map(rectKey)).size, 4, `trimImages ${trimImages}: every half-pixel frame packed on its own`);
+  }
+});
+
 test('maps: a frame with maps shares only with one whose maps\' texels match too; each keeps its maps window', async () => {
   const r = rng(53);
   const pic = picture(r, 12, 12);
@@ -267,6 +289,19 @@ test('markSharedPictures: an equal hash with other bytes (a collision) is never 
   // An unhashed frame (a built-in, a frame past its sheet's edge) is never shared.
   const lone = [entry(p, -1), entry(new MemImage(6, 5, p.data.slice()), -1)];
   assert.equal(markSharedPictures(lone, read).aliases, 0);
+});
+
+test('markSharedPictures: frames off whole pixels are never shared, and their copy no longer overruns (N-520)', () => {
+  // bichosScene on v0.17.0: 'offset is out of bounds' copying a 12.5 × 3 frame at x 0.5 (13 texels a row into 12.5).
+  const r = rng(67);
+  const p = picture(r, 14, 4);
+  const half = (pic) => ({
+    sourceImg: pic, sourceRect: { x: 0.5, y: 0.5, w: 12.5, h: 3 }, width: 12.5, height: 3, sourceUrl: null, texelHash: 9, aliasOf: null, maps: null,
+  });
+  const entries = [half(p), half(new MemImage(14, 4, p.data.slice())), half(new MemImage(14, 4, p.data.slice()))];
+  const read = (src) => ({ data: src.data.slice(), x: 0, y: 0, width: src.width, height: src.height });
+  assert.deepEqual(markSharedPictures(entries, read), { aliases: 0, pictures: 0, texels: 0 });
+  for (const e of entries) assert.equal(e.aliasOf, null);
 });
 
 test('hashTexels: a rectangle inside a region hashes as the same texels alone', () => {

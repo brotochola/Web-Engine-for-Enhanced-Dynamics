@@ -22,7 +22,7 @@ import { loadMark } from '../../util/loadMarks.js';
 import { MaxRectsPacker } from './maxRectsPacker.js';
 import { makeCanvas2d } from './canvas2d.js';
 import { cutPixels, decalTexturesFrom } from './atlasFrames.js';
-import { hashTexels, insideRegion, markSharedPictures, sameTexels, texelWords } from './atlasDedup.js';
+import { hashTexels, insideRegion, markSharedPictures, onWholePixels, sameTexels, texelWords } from './atlasDedup.js';
 
 /**
  * Put the atlas inputs back in the order the scene declares its assets. Loads
@@ -431,7 +431,8 @@ export async function buildBigAtlas(
 
           // DX-ATLASDEDUP: each frame's texels hashed (atlasDedup.js); two frames of this sheet on one rectangle, or whose
           // texels are equal (compared here, the pixels in hand), share it. A sheet with maps leaves the compare to
-          // markSharedPictures, which compares the maps too. A frame past the sheet's edge is not hashed.
+          // markSharedPictures, which compares the maps too. A frame past the sheet's edge, or off whole pixels (N-520), is
+          // not hashed.
           const hashPixels = read;
           const words = hashPixels !== null ? texelWords(hashPixels) : null;
           const sheetUrl = typeof config.png === 'string' ? config.png : null;
@@ -553,7 +554,8 @@ export async function buildBigAtlas(
             };
             const sx = frame.x + trimOffsetX;
             const sy = frame.y + trimOffsetY;
-            if (words !== null && packedWidth > 0 && packedHeight > 0 && insideRegion(hashPixels, sx, sy, packedWidth, packedHeight)) {
+            if (words !== null && packedWidth > 0 && packedHeight > 0 && onWholePixels(sx, sy, packedWidth, packedHeight)
+              && insideRegion(hashPixels, sx, sy, packedWidth, packedHeight)) {
               const rectKey = `${sx},${sy},${packedWidth},${packedHeight}`;
               const same = onRect.get(rectKey);
               if (same !== undefined) {

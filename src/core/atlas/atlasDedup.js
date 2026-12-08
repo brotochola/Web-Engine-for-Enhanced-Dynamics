@@ -86,6 +86,14 @@ export function insideRegion(pixels, x, y, w, h) {
 }
 
 /**
+ * Whether a frame's rectangle lies on whole pixels. A sheet exported scaled (TexturePacker) can put frames on half pixels
+ * (x 0.5, w 62.5): their texels are no rectangle of words, so they are never hashed nor shared (N-520).
+ */
+export function onWholePixels(x, y, w, h) {
+  return Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(w) && Number.isInteger(h);
+}
+
+/**
  * Where an atlas image's texels come from: its source's rectangle (a sheet frame's sourceRect, else the whole source).
  * @param {{ sourceRect: { x: number, y: number } | null, width: number, height: number }} d
  */
@@ -112,7 +120,7 @@ const MAP_IMAGES = ['heightImg', 'normalImg', 'reliefImg'];
 /**
  * Group the atlas's frames that show the same picture (buildBigAtlas, after the loads, before the pack). Each frame of
  * `images` hashed at load has `texelHash` (−1: not hashed, never shared: a built-in, a fully transparent image, a frame
- * past its sheet's edge) and may have `aliasOf` set already (a frame of its own sheet found equal while the trim read
+ * past its sheet's edge; a frame off whole pixels is never shared either) and may have `aliasOf` set already (a frame of its own sheet found equal while the trim read
  * the sheet). In declaration order: a frame on the same file's same rectangle as an earlier one (`sourceUrl`, the same
  * maps) takes it without a compare; the frames whose hash and size another frame shares are compared byte for byte,
  * each source read once (readPixels, as the trim read it), and their maps too. The first of each group stays (aliasOf
@@ -132,7 +140,7 @@ export function markSharedPictures(images, readPixels) {
   const counts = new Map();
   const free = [];
   for (const d of images) {
-    if (d.texelHash < 0 || d.aliasOf !== null) continue;
+    if (d.texelHash < 0 || d.aliasOf !== null || !onWholePixels(sourceX(d), sourceY(d), d.width, d.height)) continue;
     if (d.sourceUrl !== null) {
       const fileKey = `${d.sourceUrl}|${sourceX(d)},${sourceY(d)},${d.width},${d.height}|${d.maps ? d.maps.key ?? '' : ''}`;
       const first = byFile.get(fileKey);
