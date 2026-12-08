@@ -28035,7 +28035,8 @@
       "result": "Merged in c083e0a8 (branch dx/n515-lpc-tilt, session 38): shadows read each frame's tilt (cosine of how far the pose has gone over), groundY exports load with a warning; a turned layer keeps 3/4 of its width across the light while it stands; a lying body is 2 rows thick; rati.lpc re-exported (characters.lpc 36f683517c). The owner approved the shadows 2026-12-08. Untilted steps pack as main did (parity test).",
       "records": [
         "R-2312",
-        "R-2325"
+        "R-2325",
+        "R-2335"
       ]
     },
     {
@@ -28203,6 +28204,19 @@
       "date": "2026-12-08",
       "result": "",
       "records": []
+    },
+    {
+      "id": "N-529",
+      "kind": "feature",
+      "area": "particles",
+      "title": "Decal stamps turn: Decal.stamp({ rotation }) in degrees (a number or a range) or { rotC, rotS } (no trig), and a stayOnTheFloor particle is stamped at its drawn angle",
+      "statusText": "Asked by the owner (lpcBlastScene: body parts that spin and lie where their spin left them); `rotation` OK'd by the owner, rotC/rotS his suggestion (reuse cos/sin, no trig, no garbage), as relayed by session LPCs. Built by LPCs on dx/decal-rotation: stamp ring slot 9 -> 11 words, kernel record 64 -> 72 bytes; decalStamp.c keeps the upright loops for exactly (1, 0) and sends a turned stamp to stamp_rotated (SIMD 4 px). Merged 2026-12-08 (c55a4313).",
+      "status": "kept",
+      "date": "2026-12-08",
+      "result": "",
+      "records": [
+        "R-2334"
+      ]
     }
   ],
   "records": [
@@ -49884,6 +49898,24 @@
       "title": "CI race-n516: the race task runs on x64, Linux ARM and Windows ARM; every engine case 0 bad",
       "verdict": "answered",
       "text": "CI request race-n516 (2026-12-08, commit d6573f71, the fixed raceStress copy): the race task ran to the end on race-linux-1 (EPYC 7763), race-linuxArm-1 (Neoverse-N2) and race-winArm-1 (Cobalt 200), 12.1 min each, no ReferenceError.\n\n- Controls see races where the hardware allows them: plainMessage 3.06e9 / 3.13e9 bad on the two ARM machines (0 on x64), seqlockStore 157 / 345, seqlockAdd 0 / 29.\n- Every engine case: 0 bad on all three (camera, timeScale, frameClockSlot, frameTotals, movedBodies, childList, publishedList, the six rings), hundreds of millions of reads each.\n- The variants that drop a fence show bad reads on ARM as expected (seqFencePlain 17 917 on linuxArm, 8 on winArm; seqPlainPlain 1 / 5); the engine's orders (fence/RMW/atomic) read 0.\n\nVerdict: the tool fault is fixed and the engine's shared-memory protocols hold on ARM."
+    },
+    {
+      "id": "R-2334",
+      "date": "2026-12-08",
+      "time": "14:46",
+      "timeFrom": "recorded",
+      "title": "dx/decal-rotation merged: stamps turn (rotation / rotC,rotS); upright 1351 vs 1374 frames/s, turned 307; suites green",
+      "verdict": "kept",
+      "text": "dx/decal-rotation (session LPCs, 21f143d0 + e4f8ec6b lpcBlastScene + c1647b33 DEVLOG), merged c55a4313.\n\n- API: Decal.stamp takes `rotation` (degrees, clockwise on screen, a number or {min,max}); `rotC`/`rotS` both given win over it, as emit's do. Without either the stamp is bit for bit what it was (the kernel's upright loops take exactly (1, 0); a ranged stamp draws its rotation last, so its other numbers are unchanged). types/weed.d.ts and PARTICLES.md updated.\n- Kernel: decalStampWasmMicrobench (768 stamps, 8x5 tiles of 128 px) upright main 1351 vs branch 1374 frames/s (no change); turned 307 frames/s (JS reference 166). The JS reference stampRotatedToTileBuffers and the kernel are bit-identical on random batches.\n- E-286 front: stamp() bytecode 325 -> 409 (under 460); spawnOptionsMicrobench --check decalBlit 3.5 vs 3.5 B/call, decal 17.4 vs 17.4; a small caller at 768 stamps a tick: 0 B/call upright, rotation, rotC/rotS and a reused object.\n- Fixed on the way: ringCounterWrap.test.js and spawnOptionsMicrobench primed the ring with the old 9-word stride (now read it off the buffer). particleWorker.js's 37 LF import lines became CRLF like the rest of the file.\n- lpcBlastScene: parts spin (rotation 0..360, |angularVelocity| 0.36..1.08 deg/ms) and lie at their landing angle; filmed with no console errors.\n- Merge checks: buildWasm --check 29 of 29 identical; test:node 4181/0, test:demos 181/0.\n\nVerdict: kept, a feature with no cost to upright stamps."
+    },
+    {
+      "id": "R-2335",
+      "date": "2026-12-08",
+      "time": "14:46",
+      "timeFrom": "recorded",
+      "title": "fix/lpc-tilt-range merged: a tilt outside 0 to 90 fails the load naming the frame; a fall towards the camera tips away too",
+      "verdict": "kept",
+      "text": "fix/lpc-tilt-range (session LPCs, d3d9d416), merged c4d430aa.\n\n- lpcPieceAsset: a frame's tilt is 0 to 90 degrees with no sign; anything else (negative, over 90, NaN, Infinity, a string, null, a boolean) throws at load naming the character and the frame. Before, such a value was silently upright.\n- Answers the owner's question \"which way does a fall towards the camera tip\": it is drawn behind its ground point, as LPC's hurt is, so it goes over away from the camera too; the generator writes it so (tools/extended/README.md, tilt). All 97 .lpc files in the repo (crowd 84, rati, demos) are within range.\n- bible_of_weed_js.md's row says it; lpcTilt.test.js tests each bad value and 0, -0, 45 and 90.\n- Merge checks: test:node 4181/0, test:demos 181/0.\n\nVerdict: kept (the format's range checked at load, no run-time cost)."
     }
   ],
   "leads": [

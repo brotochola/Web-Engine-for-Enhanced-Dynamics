@@ -14,7 +14,12 @@ In the next release (since v0.17.0):
 - `.lpc` characters: the shadows read each frame's `tilt` (how far the pose has gone over away from the camera, 90 lying
   flat) in place of `groundY`. A lying body's shadow is short and hugs it, and a fall's shadow keeps its width. A file
   exported before `tilt` (its frames carry `groundY`) still loads, with one warning, and its lying frames cast standing
-  shadows: export it again from the generator (N-515).
+  shadows: export it again from the generator (N-515). A frame's `tilt` is 0 to 90 degrees with no sign (a fall towards
+  the camera goes over away from it too, as LPC's hurt does); any other value now fails the load, naming the character and
+  the frame, where it was silently upright.
+- Decal stamps turn: `Decal.stamp({ rotation })` in degrees, clockwise on screen, a number or a `{ min, max }` range, or
+  `{ rotC, rotS }` (a cosine and sine you already have, such as `transform.rotC` / `rotS`, with no trig). A
+  `stayOnTheFloor` particle is stamped at the angle it was drawn at. A stamp without them is the same as before (N-529).
 - The bundles carry the engine's code once instead of twice (the page's and the workers' share it): the production
   bundle is 1.56 MB instead of 2.4 MB (-35 %, gzip -15 %). The file names and what they export are the same (DX-BUNDLE).
 - Faster, with the same pictures:
