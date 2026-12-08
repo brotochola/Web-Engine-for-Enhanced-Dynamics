@@ -145,7 +145,9 @@ function warnGroundY(name, docFrames) {
  * gone over away from the camera, in degrees, 90 lying flat (LPC's 3/4 camera, `meta.camera.view` 'lpc': a pixel `up` px
  * above the action's ground row stands `up * cos(tilt)` px above the floor, on the floor point drawn the rest of `up`
  * above the ground point), 1 for a frame without one (upright, in the air, or turned in the screen plane, whose drawn
- * height is its height; pieceClipTable.js packs it into the steps for the shadows). A document whose frames carry
+ * height is its height; pieceClipTable.js packs it into the steps for the shadows). A tilt has no sign: a pose falling
+ * towards the camera is drawn behind its ground point, as LPC's hurt is (the feet slide back), so it too has gone over
+ * away from the camera; a tilt that is not a number from 0 to 90 fails the load. A document whose frames carry
  * `groundY` (the field `tilt` replaced) and no `tilt` loads with one warning.
  * Pieces are placed as Pixi places a layer (the fork's format.ts): anchor = pivot / rect size, position = at + (x, y) +
  * pivot, rotation r degrees clockwise, scale (sx, sy). Pieces sharing a rect share a sprite (`rectSprites`), one atlas
@@ -359,11 +361,18 @@ export function lpcPieceAsset(name, doc) {
       framePoints[(f * pointNames.length + k) * 2 + 1] = +at[1];
     });
   });
-  // N-515: the cosine of each frame's tilt, once here (a number in the file, 0 to 90 degrees; else 1, upright).
+  // N-515: the cosine of each frame's tilt, once here (1, upright, for a frame without one). A tilt is 0 to 90 degrees
+  // and has no sign: anything else is not the format, and the load fails naming the frame.
   const frameTiltCos = new Float32Array(frameNames.length).fill(1);
   frameNames.forEach((id, f) => {
     const tilt = docFrames[id].tilt;
-    if (typeof tilt === 'number' && tilt > 0) frameTiltCos[f] = tilt >= 90 ? 0 : Math.cos((tilt * Math.PI) / 180);
+    if (tilt === undefined) return;
+    if (!(typeof tilt === 'number' && tilt >= 0 && tilt <= 90)) {
+      throw new Error(`WeedJS: .lpc ${name} frame "${id}" has tilt ${JSON.stringify(tilt)}: a tilt is how far the pose has `
+        + 'gone over, 0 to 90 degrees, with no sign (a pose falling towards the camera is drawn behind its ground point, as '
+        + "LPC's hurt is, so it goes over away from the camera too). Export the character again from the generator.");
+    }
+    if (tilt > 0) frameTiltCos[f] = tilt === 90 ? 0 : Math.cos((tilt * Math.PI) / 180);
   });
   warnGroundY(name, docFrames);
   const clips = clipNames.length;
