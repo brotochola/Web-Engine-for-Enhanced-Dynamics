@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs';
 import '../../tests/helpers/registerWebRoot.mjs';
 
 // The LPC Blast demo (demos/lpcBlastScene): the 12 people it loads (demos/lpc/), the body parts a burst throws (their
-// atlas frames and where they start on the body, from the real files), the actions it plays, each part's landing
-// (upright: a whole number of turns, as the decal stamp has no rotation), and the blood. The flight, the push and the
+// atlas frames and where they start on the body, from the real files), the actions it plays, each part's spin and
+// life past its landing (the particle worker stamps it turned as it lands), and the blood. The flight, the push and the
 // stains are seen in Chromium.
 
 const WEED = (await import('../../src/index.js')).default;
@@ -149,9 +149,9 @@ test('a burst: parts spin to land upright, the blood grows with the kick, a pool
       for (const part of parts) {
         const landingMs = framesUntilLanding(part.z, part.vz, part.gravity, part.bounces, part.bounciness) * FRAME_MS;
         assert.ok(part.lifespan > landingMs && part.lifespan <= 65535, `${part.texture} lives past its landing`);
-        const turns = (part.rotation.to * landingMs) / part.lifespan / 360;
-        const whole = Math.round(turns);
-        assert.ok(whole !== 0 && Math.abs(turns - whole) < 1e-9, `${part.texture}: ${turns} turns`);
+        assert.deepEqual(part.rotation, { min: 0, max: 360 }, `${part.texture} starts at any angle`);
+        const spin = Math.abs(part.angularVelocity);
+        assert.ok(spin >= 0.36 && spin <= 1.08, `${part.texture} spins one to three turns a second (${part.angularVelocity} deg/ms)`);
         assert.ok(part.vx > 0, `${part.texture} flies along the kick (+x)`);
       }
       for (const cfg of emits) {
