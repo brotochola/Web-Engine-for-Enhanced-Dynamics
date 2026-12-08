@@ -13,6 +13,7 @@ import {
 } from '../../src/core/customWorkerRoutes.js';
 import { MAX_CUSTOM, CUSTOM_SLOT0, SPATIAL_SLOT0, MAX_SPATIAL, frameClockSlot } from '../../src/util/frameClock.js';
 import { Messages } from '../../src/core/messages.js';
+import { portsDeliver } from '../helpers/portsDeliver.mjs';
 
 // DX-CUSTOMWORKER: a game's own workers. `static customWorkers` is checked at load; every thread that runs game code
 // holds a port to every copy, and `RoutingWorker.send(data)` with no workerIndex goes to the copy with the fewest
@@ -21,9 +22,6 @@ import { Messages } from '../../src/core/messages.js';
 class WeatherWorker extends CustomWorker {}
 class RoutingWorker extends CustomWorker {}
 class NotAWorker {}
-
-/** Let the MessagePorts deliver what was posted. */
-const portsDeliver = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 /** A routes table for the rows, as the page builds it (sceneWorkerBootstrap.js customWorkerTable). */
 function tableOf(rows, counters = new SharedArrayBuffer(4 * MAX_CUSTOM)) {
@@ -126,7 +124,7 @@ test('send: the envelope, the counter of the copy it went to, a workerIndex chos
     assert.throws(() => routes.send(NotAWorker, 'x'), /NotAWorker is not in FarmScene's static customWorkers/);
     assert.throws(() => routes.send(WeatherWorker, () => 1), /could not be cloned/);
     assert.equal(view[0], 4, 'a message that could not be cloned is not counted');
-    await portsDeliver();
+    await portsDeliver(() => weather.heard[0].length >= 4 && routing.heard.reduce((sum, h) => sum + h.length, 0) >= 3);
     assert.deepEqual(weather.heard[0], [
       { msg: CUSTOM_SEND_ENVELOPE, data: 42 },
       { msg: CUSTOM_SEND_ENVELOPE, data: 'cold' },
@@ -184,7 +182,7 @@ test('CustomWorker.send is the thread\'s routes: the page, a logic worker and an
     assert.equal(RoutingWorker.send('page 2', 1), true);
     assert.equal(logic0.send(RoutingWorker, 'logic 2', 1), true);
     assert.equal(copy0.send(RoutingWorker, 'copy0 2', 1), true);
-    await portsDeliver();
+    await portsDeliver(() => heard.length >= 6);
     const from = (who) => heard.filter((d) => d.startsWith(who));
     assert.deepEqual(from('page'), ['page 1', 'page 2']);
     assert.deepEqual(from('logic'), ['logic 1', 'logic 2']);
@@ -205,7 +203,7 @@ test('send ports to entities: a custom worker copy gets one to each logic worker
   const heard = [];
   ports.logic[1].customs[0].onmessage = (e) => heard.push(e.data);
   ports.custom[0][1].postMessage('to logic1');
-  await portsDeliver();
+  await portsDeliver(() => heard.length >= 1);
   assert.deepEqual(heard, ['to logic1']);
   for (const port of [...ports.page, ...ports.custom[0]]) port.close();
 });

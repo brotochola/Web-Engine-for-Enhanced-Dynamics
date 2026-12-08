@@ -19,6 +19,7 @@ import { bindCommandRing, createCommandRingSab, drainCommandRing } from '../../s
 import { resetEntity } from '../../src/util/atomicFreeList.js';
 import { EntityIdArray, entityIdBytes } from '../../src/util/entityIdWidth.js';
 import { drainMessages } from '../../src/util/messageRing.js';
+import { portsDeliver } from '../helpers/portsDeliver.mjs';
 
 // DX-CUSTOMWORKER: the host (workers/customWorkerHost.js) runs one copy of a game's CustomWorker class. It is booted
 // and initialized like every engine worker, finds the class by name, awaits its create() (after box2dReady when there
@@ -37,8 +38,6 @@ const registeredClasses = [
 ];
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-/** Let the MessagePorts deliver what was posted. */
-const portsDeliver = () => delay(20);
 
 let shared = null;
 /** A host of its own for each test (loadWorker hands out one instance). */
@@ -169,7 +168,7 @@ test('init: the class is found by name and made; with physics its create() runs 
     assert.equal(h.ready(), 0, 'not ready before Box2D is');
     assert.equal(EchoWorker.workerCount, 1, 'the class knows its copies');
     await h.message('box2dReady', box2dReadyMessage());
-    await delay(30);
+    await portsDeliver(() => h.ready() >= 1);
     assert.equal(h.game.createdAs, '0 of 1', 'create() ran, awaited, with workerIndex and workerCount set');
     assert.equal(h.host.created, true);
     assert.equal(h.ready(), 1);
@@ -182,7 +181,7 @@ test(`a box2dReady that comes during the init: create() runs once at its end, on
   const ready = box2dReadyMessage();
   const h = await startHost(EchoWorker, { physics: true, readyDuringInit: ready });
   try {
-    await delay(30);
+    await portsDeliver(() => h.ready() >= 1);
     assert.equal(h.host.created, true);
     assert.equal(h.game.createdAs, '0 of 1');
     assert.equal(h.ready(), 1, 'ready once');
@@ -199,7 +198,7 @@ test('messages before the start wait and arrive in order on it; then each arrive
     assert.equal(h.game.createdAs, '0 of 1');
     h.send('a');
     h.send({ cell: 3 });
-    await portsDeliver();
+    await portsDeliver(() => h.host.inbox.length >= 2);
     assert.deepEqual(h.game.got, [], 'not started');
     assert.equal(h.unfinished(), 2, 'unfinished until onMessage returns');
     await h.message('start');
@@ -207,7 +206,7 @@ test('messages before the start wait and arrive in order on it; then each arrive
     assert.equal(h.unfinished(), 0);
     h.send('b');
     EchoWorker.send('to itself'); // this realm's routes are the copy's own: the loopback
-    await portsDeliver();
+    await portsDeliver(() => h.game.got.length >= 4);
     assert.deepEqual(h.game.got.slice(2).sort(), ['b', 'to itself']);
     assert.equal(h.unfinished(), 0);
     assert.equal(h.host.frameNumber, 0, 'a class without update() runs no frames');
@@ -225,13 +224,13 @@ test('a pause holds the messages; resume delivers them, and so does a lockstep s
     await h.message('start');
     await h.message('pause');
     h.send('held');
-    await portsDeliver();
+    await portsDeliver(() => h.host.inbox.length >= 1);
     assert.deepEqual(h.game.got, []);
     await h.message('resume');
     assert.deepEqual(h.game.got, ['held']);
     await h.message('pause');
     h.send('stepped');
-    await portsDeliver();
+    await portsDeliver(() => h.host.inbox.length >= 1);
     await h.message('step', { id: 7, deltaTime: 16 });
     assert.deepEqual(h.game.got, ['held', 'stepped']);
     assert.equal(h.host.isPaused, true);
@@ -255,7 +254,7 @@ test('an onMessage that throws is reported and the counter still drops; a class 
     console.error = () => {};
     try {
       h.send(4);
-      await portsDeliver();
+      await portsDeliver(() => h.host.messagesHandled >= 1);
     } finally {
       console.error = errors;
     }
@@ -279,7 +278,7 @@ test('an onMessage that throws is reported and the counter still drops; a class 
     try {
       s.send(1);
       s.send(2);
-      await portsDeliver();
+      await portsDeliver(() => s.host.messagesHandled >= 2);
     } finally {
       console.warn = warn;
     }
@@ -348,7 +347,7 @@ test('the way back: an entity\'s send and sendFast, the scene\'s send; GameObjec
     Transform.entityType.fill(0); // every slot's type, as the logic workers write it at their boot
     await h.message('start');
     h.send({ dot: 5 });
-    await portsDeliver();
+    await portsDeliver(() => h.host.messagesHandled >= 1 && h.sentToEntities.length >= 1);
     assert.ok(h.game.seen instanceof Dot, 'made on first use');
     assert.equal(h.game.seen.index, 5);
     assert.equal(GameObject.get(5), h.game.seen, 'once');
@@ -406,11 +405,11 @@ test('a spawn from a custom worker takes the index here and has logic0 set it up
   const ready = box2dReadyMessage();
   try {
     await h.message('box2dReady', ready);
-    await delay(30);
+    await portsDeliver(() => h.ready() >= 1);
     Transform.entityType.fill(0);
     await h.message('start');
     h.send('spawn');
-    await portsDeliver();
+    await portsDeliver(() => h.game.spawned !== undefined && h.toLogic0.length >= 1 && h.sentToEntities.length >= 1);
     const spawned = h.game.spawned;
     assert.ok(spawned instanceof Dot);
     assert.equal(Transform.x[spawned.index], 40);
@@ -425,7 +424,7 @@ test('a spawn from a custom worker takes the index here and has logic0 set it up
     );
 
     h.send({ dot: 2 });
-    await portsDeliver();
+    await portsDeliver(() => h.host.messagesHandled >= 2);
     const calls = [];
     drainCommandRing(new Int32Array(ready.commandSab), new Float32Array(ready.commandSab), {
       applyImpulse: (e, ix, iy) => calls.push([e, ix, iy]),
@@ -469,7 +468,7 @@ test('the envelope is the routes\' own: anything else on a copy\'s port is not a
     h.host._arrived({ msg: SEND_ENVELOPE, target: 0, gen: 0, data: 'an entity\'s' });
     assert.deepEqual(h.game.got, []);
     h.send('mine');
-    await portsDeliver();
+    await portsDeliver(() => h.game.got.length >= 1);
     assert.deepEqual(h.game.got, ['mine']);
     assert.equal(h.unfinished(), 0);
   } finally {

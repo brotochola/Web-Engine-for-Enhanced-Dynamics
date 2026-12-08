@@ -8,6 +8,7 @@ import { Scene } from '../../src/core/scene.js';
 import { SCENE_SEND_MSG, bindWorkerSceneClass } from '../../src/core/sceneCore.js';
 import { setDevChecks } from '../../src/core/debug/devChecks.js';
 import { loadWorker, postedMessages } from '../bench/workerHarness.mjs';
+import { portsDeliver } from '../helpers/portsDeliver.mjs';
 import { Transform } from '../../src/components/transform.js';
 import { RigidBody } from '../../src/components/rigidBody.js';
 
@@ -35,18 +36,6 @@ function warnings(fn) {
     console.warn = original;
   }
   return lines;
-}
-
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/**
- * Let the MessagePorts deliver what was posted: until `arrived()` holds (at most 5 s), then 20 ms more, for a message that
- * should not arrive to show itself. A fixed 20 ms was too short on a loaded VM (Windows ARM, measure:all of v0.17.0).
- */
-async function portsDeliver(arrived) {
-  const end = Date.now() + 5000;
-  while (!arrived() && Date.now() < end) await delay(5);
-  await delay(20);
 }
 
 function closeAll(ports) {
