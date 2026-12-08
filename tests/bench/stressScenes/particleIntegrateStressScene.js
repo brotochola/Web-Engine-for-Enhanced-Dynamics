@@ -62,8 +62,22 @@ export const MAX_PARTICLES = (() => {
   }
 })();
 
+/**
+ * `?waitForPose=0`: pre-render does not wait for each vsync's physics pose (preRender.waitForPose false, E-198). The wait
+ * turns itself off for 120 frames after a timeout, and pre-render's own step reads about 0.6 ms longer in the frames it
+ * did not wait (seen in N-521's first A/B): an A/B whose sides spent different
+ * shares of the window waiting reads pre-render's STEP_MS - WAIT_MS apart for the same work (N-521). Default on.
+ */
+export const WAIT_FOR_POSE = (() => {
+  try {
+    return new URLSearchParams(globalThis.location?.search || '').get('waitForPose') !== '0';
+  } catch {
+    return true;
+  }
+})();
+
 export const stressSceneConfig = {
-  requested: { tween: TWEEN, spin: SPIN, camRot: CAM_ROT, maxParticles: MAX_PARTICLES },
+  requested: { tween: TWEEN, spin: SPIN, camRot: CAM_ROT, maxParticles: MAX_PARTICLES, waitForPose: WAIT_FOR_POSE ? 1 : 0 },
 };
 
 /** L2 intermediate bench: large heighted (gravity + despawnOnGroundContact) population. No decals. */
@@ -100,6 +114,9 @@ export class ParticleIntegrateStressScene extends Scene {
     },
     lighting: {
       enabled: false,
+    },
+    preRender: {
+      waitForPose: WAIT_FOR_POSE,
     },
   };
 
