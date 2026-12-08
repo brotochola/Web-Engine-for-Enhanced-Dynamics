@@ -8,6 +8,13 @@ In the next release (since v0.17.0):
 - Sprite sheets whose frames lie on half pixels (a TexturePacker export at a scale: `x: 0.5, w: 62.5`) load again. In
   v0.17.0 the bigAtlas failed on them ("Failed to generate BigAtlas: offset is out of bounds") and the scene never
   started; such frames now keep their own rectangle, as in v0.16.0, instead of sharing one with an equal picture (N-520).
+- On WebGL in Chrome, a scene with `renderer.ySort` and GPU particles sorted among its entities drew only the first
+  chunk of its sprites while particles flew: characters and props vanished for seconds at a time (since v0.17.0's keyed
+  frames by default). They stay on screen again (N-522). WebGPU was not affected.
+- `.lpc` characters: the shadows read each frame's `tilt` (how far the pose has gone over away from the camera, 90 lying
+  flat) in place of `groundY`. A lying body's shadow is short and hugs it, and a fall's shadow keeps its width. A file
+  exported before `tilt` (its frames carry `groundY`) still loads, with one warning, and its lying frames cast standing
+  shadows: export it again from the generator (N-515).
 
 In v0.17.0 (since v0.16.0):
 
