@@ -209,6 +209,9 @@ export function renderQueueMemoryRegions(queueBytes, gpuQueueBytes, maxItems, ta
       { name: 'emitRootKeyed', owner: 'pre-render', bytes: emit.pixiKeyed && emit.adobe ? e * EMIT_ROOT_KEYED_BYTES : 0 },
       { name: 'emitDecoChange', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedDecorations | 0) * 8 : 0 },
       { name: 'emitLfChange', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedLiquidFun | 0) * 8 : 0 },
+      // N-521: the keyed particle slots' records (EMIT_PARTICLE_KEYED_BYTES a slot: the statics it last emitted, their
+      // epoch and its change words, preRenderEmit.c P_KEYED_WORDS).
+      { name: 'emitParticleKeyed', owner: 'pre-render', bytes: emit.pixiKeyed ? (emit.keyedParticles | 0) * EMIT_PARTICLE_KEYED_BYTES : 0 },
     );
     // Each custom sprite layer's two queue buffers (pre-render writes, Pixi reads) and its collector: y and index
     // (u32 each), the pose stash x, y, rotC, rotS (f32 each), then type (u8) per row: CUSTOM_COLLECTOR_ROW_BYTES.
@@ -524,6 +527,9 @@ export const EMIT_ROOT_KEYED_BYTES = 36;
 
 /** E-188: the bytes of a keyed decoration's record (preRenderEmit.c DECO_KEYED_WORDS u32). */
 export const EMIT_DECO_KEYED_BYTES = 32;
+
+/** N-521: the bytes of a keyed particle slot's record (preRenderEmit.c P_KEYED_WORDS u32). */
+export const EMIT_PARTICLE_KEYED_BYTES = 32;
 
 /**
  * E-189: a keyed frame's texture update (gpuPack.c KEYED_TEX_WORDS u32: the statics row, then its words 4 and 6, DX-GPUANIM

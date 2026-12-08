@@ -412,8 +412,10 @@ function emitLayout(r, entities, rows, customLayers, keyedParticles, layerKeys =
     // E-194: the keyed LiquidFun particles' records and how many (-1 and 0: LiquidFun rows keyless).
     lfKeyedByte: r.emitLfKeyed.bytes > 0 ? r.emitLfKeyed.byte : -1,
     keyedLiquidFun: r.emitLfKeyed.bytes / EMIT_DECO_KEYED_BYTES,
-    // E-492: the keyed particle slots (0: particle rows keyless), keyed past the LiquidFun particles; no records.
+    // E-492: the keyed particle slots (0: particle rows keyless), keyed past the LiquidFun particles; N-521: their records
+    // (-1: none).
     keyedParticles: keyedParticles | 0,
+    particleKeyedByte: r.emitParticleKeyed.bytes > 0 ? r.emitParticleKeyed.byte : -1,
     lfCheckedByte: r.emitLfChecked.bytes > 0 ? r.emitLfChecked.byte : -1,
     // E-312: the change frames of the entities, keyed decorations and LiquidFun particles (-1: none).
     keyChangeByte: r.emitKeyChange.bytes > 0 ? r.emitKeyChange.byte : -1,

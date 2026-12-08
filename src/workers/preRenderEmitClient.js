@@ -86,6 +86,8 @@ export const EMIT_SLOTS = [
   'qPieces', 'sActive', 'rootKeyed',
   // DX-ONEPATH decision 2: the sheet map, the global animation of each (sheet, state) from its sheet's span (tSheetSpans).
   'tSheetMap',
+  // N-521: the keyed particle slots' records (preRenderEmit.c P_KEYED_WORDS u32 a slot).
+  'pKeyed',
 ];
 if (EMIT_SLOTS.length > EMIT_TABLE_SLOTS) throw new Error('preRenderEmit: the column table outgrew its region');
 const SLOT = Object.fromEntries(EMIT_SLOTS.map((name, k) => [name, k]));
@@ -238,10 +240,11 @@ export async function bindPreRenderEmit(memory, emit) {
     // changed a static (its counter, lfStaticsSeen), Pixi asked for every statics again, or the texture tables changed.
     lfCheckedByte: emit.keyHeaderByte >= 0 && emit.lfCheckedByte >= 0 ? emit.lfCheckedByte : -1,
     lfCmpEpoch: 1,
-    // E-492: its particles, by slot past the keyed LiquidFun particles (0: keyless), every row marked (Pixi's keyed
-    // pack sends what its texture does not hold).
+    // E-492: its particles, by slot past the keyed LiquidFun particles (0: keyless). N-521: a row marked when its slot's
+    // record (pKeyedByte) says its statics changed; the records share the decorations' epoch.
     pKeyBase: (emit.entities | 0) + (emit.keyedDecorations | 0) + (emit.keyedLiquidFun | 0),
-    pKeyedCount: emit.keyHeaderByte >= 0 ? emit.keyedParticles | 0 : 0,
+    pKeyedCount: emit.keyHeaderByte >= 0 && emit.particleKeyedByte >= 0 ? emit.keyedParticles | 0 : 0,
+    pKeyedByte: emit.keyHeaderByte >= 0 && emit.particleKeyedByte >= 0 ? emit.particleKeyedByte : -1,
     lfStaticsSeen: -1,
     // E-312: the change frames' regions (-1: none) and the frames the next main-queue emit marks keys with (the queue
     // frame it writes and Pixi's last keyed one: setEmitKeyFrames).
@@ -552,6 +555,7 @@ export function writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationC
   const pKeyed = keyed && b.pKeyedCount > 0;
   b.table[SLOT.pKeyBase] = pKeyed ? b.pKeyBase : 0;
   b.table[SLOT.pKeyedCount] = pKeyed ? b.pKeyedCount : 0;
+  b.table[SLOT.pKeyed] = pKeyed ? b.pKeyedByte : 0;
   // E-312: the change frames and the frames (keyed queues only; 0 keeps the old marks, this frame's changes alone).
   b.table[SLOT.kChange] = keyed && b.keyChangeByte >= 0 ? b.keyChangeByte : 0;
   b.table[SLOT.dChange] = decoKeyed && b.decoChangeByte >= 0 ? b.decoChangeByte : 0;
