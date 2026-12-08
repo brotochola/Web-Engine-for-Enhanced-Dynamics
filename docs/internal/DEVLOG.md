@@ -6,6 +6,30 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 8 December 2026 — Half a Million Particles, and the Drawing Thread Skips the Ones That Stood Still
+
+**Since keyed frames became the only sprite path, the drawing thread checks every CPU particle, every frame (N-521).**
+Pre-render marks each particle row as changed, because a particle's look can change at any time. Pixi then compared
+eleven columns for each one before deciding there was nothing to send. In the particles stress scene that compare was
+most of the pack.
+
+**The first fix put the check on pre-render, and it lost.** Pre-render remembered what each particle had sent and
+marked only the ones that changed. Pixi got 32 % faster, but pre-render got 11 % slower, and pre-render is the worker
+that sets the frame rate in most scenes. That fix went back.
+
+**Now Pixi keeps four short words for each particle** (scale, tint, texture) and one bit that says they still hold. A
+small function runs once before the send loop. It compares four marked particles at once and takes the ones that
+stood still out of the marks. It reads only the columns a particle can change: a particle's anchors are always 0.5 and
+it has no tiles. When most particles change in a frame, it stops comparing for 31 frames, so a storm of changes does
+not pay for the check. The send loop itself did not change. In an earlier try, code added inside that loop made every
+row slower, particle or not.
+
+**With 458 752 particles on the GTX 1650, the renderer went from 9.18 to 8.17 ms per frame (−11.9 %), faster in all 4
+pairs, with pre-render level.** Predator, with almost no particles, came out neutral. Measuring it found a bug in the
+bench: since the lights started updating every second frame, the shadow counters read 0 on the frames in between, so
+Predator's check that both sides carry the same load sampled either number and failed sittings (N-525). Those frames
+now report the counts of the frame that drew the maps.
+
 ## Tuesday 8 December 2026 — People Who Stay on Screen While Fire Flies Over Them
 
 **In the LPC Blast demo, every person vanished for a moment (N-522).** It happened whenever an explosion was in the

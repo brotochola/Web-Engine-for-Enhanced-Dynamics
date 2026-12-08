@@ -28113,7 +28113,8 @@
       "result": "",
       "records": [
         "R-2320",
-        "R-2321"
+        "R-2321",
+        "R-2327"
       ]
     },
     {
@@ -28150,6 +28151,19 @@
       "date": "2026-12-08",
       "result": "",
       "records": []
+    },
+    {
+      "id": "N-525",
+      "kind": "bug",
+      "area": "tools",
+      "title": "Predator's load gate sampled GPU_CASTERS and GPU_SHADOW_LIGHTS at either their value or 0: since lighting.updateInterval 2 (N-508, 22e01ff9) the renderer reported 0 casters and lamps' tiles on every frame that keeps the maps, so a side's median fell on either and sittings failed on load (cv over 100 %)",
+      "statusText": "Fixed in 410c8384: a frame that keeps the maps reports the counts of the frame that drew them (shadowMaps.js), reset while the casted-shadows layer is hidden; lightTick.test.js covers it. Sittings between 22e01ff9 and 410c8384 whose verdict was FAIL (load) on these two keys were not about load.",
+      "status": "kept",
+      "date": "2026-12-08",
+      "result": "",
+      "records": [
+        "R-2328"
+      ]
     }
   ],
   "records": [
@@ -49753,6 +49767,31 @@
       "commits": [
         "48f403e6",
         "9f22d53d"
+      ]
+    },
+    {
+      "id": "R-2327",
+      "date": "2026-12-08",
+      "time": "12:33",
+      "timeFrom": "recorded",
+      "title": "Kept: Pixi's keyed pack takes still CPU particle rows out of its marks first, four at once; particles at 458 752 renderer 9.177 -> 8.168 ms (-11.9 %, 0/4 worse), Predator neutral",
+      "verdict": "kept",
+      "text": "Kept: N-521's second change keeps the work on Pixi, as R-2321 says to do next. The change is 7541e519; its measurement tool is f3f2e4eb. With 458 752 CPU particles the renderer drops 9.177 -> 8.168 ms (-11.9 %, worse in 0/4 pairs, runner KEPT). Predator gives NEUTRAL: its load gate passes since N-525, and the renderer is below the floor with pairs 2/2.\n\nHow it works:\n\n- Pixi keeps short held words for each keyed CPU particle (renderQueueMemory.js pixiKeyParticleHeld). Each slot holds the scale x and y, the packed tint and the texture word, 16 bytes. A bit per slot says whether those words hold, and one state word follows.\n- gpuPack.c particle_prefilter is a function of its own, called once per pack between the draw-order loop and the marked rows' loop. It compares four marked particle rows at once against the held words and takes the rows that stood still out of the marks. The rows that stay take their statics in, and the held words hold them after the pack.\n- It reads the key, scale, alpha, tint and texture columns. A keyed particle row's anchors are always 0.5 and it has no tiles (preRenderEmit.c particle_row), so those columns need no reading.\n- When fewer than half of the particles whose short words held stood still in a frame, it clears the words and skips the comparison for the next 31 frames.\n- keyed_send and the pack's loops keep their code. gpuPackClient.js passes the words only when the marks cover the whole queue.\n\nDesigns tried in the kernel first: gpuPackKeyedMicrobench in Node, ABBA 4+4 against HEAD, 38 800 rows in queue order. pc is the share of particles that get a new alpha each frame.\n\n- keyed_send kept the short words, writing them on every send and comparing a quad inside the marked loop: pc0 -39 %, pc1 +23 %, no particles +25 %. The tracking code was inlined into the stream loop; a constant `track` parameter took part of that cost out.\n- A validity bit per slot (a send clears it, a compare with no difference sets it), with the particle loop in exports of its own:\n  - pc0 0.651 -> 0.402 (-38 %);\n  - pc0.333 +15.5 %, pc1 +26 %, predatorLike +24 %, light3dLike +16 %.\n  - The cause was a fixed ~5 ns per row in the particle exports: each grew 55-60 %, with keyed_send inlined into a larger function.\n- The prefilter reading the form columns too (anchors and tiles, 12 columns, as keyed_send does): pc0 -26 %, pc0.333 +10 %, pc1 +28 %. The cooldown cleared bits that the next frame took back.\n- The prefilter as committed:\n  - pc0 0.663 -> 0.425 ms (-35.8 %, 4/4);\n  - pc0.333 0.929 -> 0.933 (+0.4 %);\n  - pc1 0.839 -> 0.927 (+10.6 %, 1/4, outliers on both sides);\n  - predatorLike 0.118 -> 0.121; light3dLike 0.543 -> 0.504;\n  - no particles 0.192 -> 0.205, where the prefilter does not run. That is inside the session's A/A between two folders at HEAD (0.216 -> 0.184, 4/4): the kernel's noise between folders is about 15 %.\n\nengine.wasm 407 337 -> 410 019 bytes. Suites: test:node 4176/4176, test:demos 181/181.\n\nScenes: ABAB with both sides from the pool worktrees, --src, headed Chrome on the GTX 1650, WebGL, AC power, renderer as the owner. Unless a line says otherwise, A is f3f2e4eb with N-525's fix (410c8384's files, a bench commit 76d8952c) and B is 410c8384.\n\n- particleIntegrateStressScene ?waitForPose=0, 38 800 rows, first sitting, A = f3f2e4eb, B = 7541e519:\n  - renderer 1.298 -> 1.196 ms (-7.9 %, better in 4/4 pairs);\n  - preRender 2.089 -> 2.064 and particle 1.063 -> 1.053, both flat;\n  - RENDER_QUEUE 38 396 -> 38 515, a 0.3 % difference.\n  - Below the 6 ms floor, so the runner gave NEUTRAL.\n- particleIntegrateStressScene ?waitForPose=0&maxParticles=458752, 4 pairs:\n  - renderer 9.177 -> 8.168 ms, paired -11.9 %, worse in 0/4, cv 4/2 %; the pairs were 10.00 -> 8.16, 9.16 -> 8.37, 9.15 -> 8.18 and 9.19 -> 7.98;\n  - preRender 11.810 -> 11.719 (-0.5 %, worse in 1/4);\n  - the loads match: RENDER_QUEUE 269 329 -> 269 199, ACTIVE_PARTICLES 454 090 -> 454 077;\n  - runner verdict KEPT (product).\n  - The probes before the sitting put the renderer's STEP_MS - WAIT_MS at 4.19 ms with 262 144 particles. With 524 288 it was 8.5 ms, but pre-render dropped frames.\n- Predator, 4 pairs:\n  - NEUTRAL (below floor);\n  - renderer 0.868 -> 0.945, pairs 0.867 -> 0.803, 0.789 -> 0.952, 0.869 -> 0.950 and 0.997 -> 0.940 (2/2);\n  - preRender 1.680 -> 1.563;\n  - the loads match: GPU_CASTERS 12 831 -> 12 827, VISIBLE_ENTITIES 12 925 -> 12 921, RENDER_QUEUE 13 008 -> 12 999.\n  - Two earlier Predator sittings had no fix on either side:\n    - the first FAILED on load, N-525's bug;\n    - the second stopped at pair 4 when its browser closed; in its 3 pairs B was faster each time (1.114 -> 0.878, 0.860 -> 0.815, 0.869 -> 0.845).\n  - Predator keeps ~4 particles alive. The prefilter's cost there is a walk over the marks' words, about 3 µs in the kernel's predatorLike case, so I read the renderer's spread as noise. Still, two of the three sittings' medians read +9-12 %. If a later Predator run shows the renderer slower, start the suspects here: the held region shifts the buffers after it, and gpuPackClient's fill clears the particle bits on frames where pByte is 0.\n\nkeyedPackStressScene's churn case was not run. It has no CPU particles, so the prefilter never runs there: a branch not taken once per pack.\n\nNext for N-521: keyedPackStressScene's churn case, where every entity row moves every frame. That case is the pose diff and scatter that the status's trace names, and this change does not reach it.",
+      "commits": [
+        "f3f2e4eb",
+        "7541e519"
+      ]
+    },
+    {
+      "id": "R-2328",
+      "date": "2026-12-08",
+      "time": "12:33",
+      "timeFrom": "recorded",
+      "title": "Filed and fixed: on frames that keep the maps, GPU_CASTERS and GPU_SHADOW_LIGHTS read 0, so Predator's load gate failed sittings on load",
+      "verdict": "kept",
+      "text": "Filed and fixed. Since 22e01ff9 (N-508, lighting.updateInterval 2 in Predator), the renderer reported GPU_CASTERS 0 and GPU_SHADOW_LIGHTS 0 on every frame that keeps the maps. runPredatorAbab's load gate then sampled the real counts or 0. In N-521's first Predator sitting (2026-12-08 ~03:30) the sides read casters 1 143 / 762, 12 704 / 12 577, 12 830 / 12 831 and 8 764 / 0, and the sitting FAILED on load.\n\nThe fix is 410c8384. shadowMaps.js keeps the counts of the frame that drew the maps and reports them on the frames that keep the maps. It resets them while the casted-shadows layer is hidden. lightTick.test.js tests this, and test:node passed 4177/4177.\n\nIn N-521's third Predator sitting, with the fix on both sides, the gate held. GPU_CASTERS read 12 831 -> 12 827 (cv 0/0 %) and GPU_SHADOW_LIGHTS 39.0 -> 38.5 (cv 4/1 %).\n\nSittings between 22e01ff9 and 410c8384 that failed on these two keys were not about load.",
+      "commits": [
+        "410c8384"
       ]
     }
   ],
