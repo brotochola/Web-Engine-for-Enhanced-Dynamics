@@ -6,6 +6,32 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 8 December 2026 (evening) — A Character Brings Only the Moves Its Scene Plays
+
+**A `.lpc` character brought all of its 93 actions, whatever the scene played.** LPC Blast plays seven: standing,
+walking, a fall, the three steps of being thrown and getting up. Yet its 16 people packed every frame of every action
+into the bigAtlas, 2880 × 2880 pixels, and building it took eight seconds before the first frame.
+
+**Now an entry of `assets.LpcCharacters` is an object, and it can leave actions out:** `{ url, excludedActions: [...] }`.
+Everything loads by default, as a sprite sheet's animations do; the list says what to drop. The compiler already put
+in the atlas only the pieces some frame used, so dropping actions there drops the pieces only they drew, and the parts
+a blast throws stay. LPC Blast's atlas went to 1344 × 1344 (78 % fewer texels), packed in half a second. A name the
+file lacks warns once, and so does `play()` of an action left out, which keeps playing what it played instead of
+failing in silence.
+
+**The characters came again from the generator, which got better today.** Its frames now say how far the pose has gone
+over (`tilt`), its sheets are tighter, and `get_up` starts kneeling instead of with a frame of the body face down. 47
+of them (22 men, 21 women, the four police) now live in one folder, `demos/img/lpc`, for the demos and the tests
+alike; the old copies in the tests' fixtures and in `demos/lpc` are gone.
+
+**In LPC Blast a kick now has three outcomes, and you can tune them.** A small kick knocks a person down, a bigger one
+throws them, and only a very hard one bursts them into parts; each threshold is a slider, and a spread of toughness
+keeps a crowd from all doing the same thing. Whoever falls or lands lies there a moment and gets up. A thrown person
+flies in height too, like a particle: a height and a vertical speed with negative up, gravity pulling them back, and the
+figure drawn that high above the body that slides along the grass. All of it is the demo's own component, not the
+engine's. And the night has street lamps now: the 3D light mode with LPC's camera, each lamp lighting the people as the
+standing figures they are and laying their shadows on the grass, and every blast a flash.
+
 ## Tuesday 8 December 2026 (later) — A Stain Lies at the Angle It Landed
 
 **A floor stamp could not turn.** `Decal.stamp` took a place, a size, a tint and an alpha, and nothing else: an image
