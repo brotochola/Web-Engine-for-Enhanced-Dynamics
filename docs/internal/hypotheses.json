@@ -28030,11 +28030,12 @@
       "area": "render",
       "title": "LPC frames' tilt (how far a pose has gone over away from the camera, 90 flat) read by the engine in place of groundY for lying bodies' shadows, and the fixture rati.lpc re-exported with it",
       "statusText": "The generator writes tilt since 2026-12-07 (character.lpc fork, local commit 8e173e9a3d, not pushed; export D:/temp/rati_tilt_2026-12-07.lpc); the engine still reads groundY (N-486, N-489). The owner, 2026-12-07: re-export rati.lpc with the new format once the engine reads it. After the pause.",
-      "status": "open",
+      "status": "kept",
       "date": "2026-12-07",
-      "result": "",
+      "result": "Merged in c083e0a8 (branch dx/n515-lpc-tilt, session 38): shadows read each frame's tilt (cosine of how far the pose has gone over), groundY exports load with a warning; a turned layer keeps 3/4 of its width across the light while it stands; a lying body is 2 rows thick; rati.lpc re-exported (characters.lpc 36f683517c). The owner approved the shadows 2026-12-08. Untilted steps pack as main did (parity test).",
       "records": [
-        "R-2312"
+        "R-2312",
+        "R-2325"
       ]
     },
     {
@@ -28113,6 +28114,19 @@
       "records": [
         "R-2320",
         "R-2321"
+      ]
+    },
+    {
+      "id": "N-522",
+      "kind": "bug",
+      "area": "render",
+      "title": "WebGL instance ranges without the base-instance extension skipped any range whose attributes were not floats: since d9e01475 (keyed frames by default) a by-row keyed frame's aInstRow is a uint32, so with renderer.ySort and a GPU particle layer y-sorted among the entities (E-448's chunks) every chunk but the first went undrawn: LPC Blast's people vanished for seconds while explosions flew",
+      "statusText": "",
+      "status": "kept",
+      "date": "2026-12-08",
+      "result": "Fixed in 48f403e6, merged in 9f22d53d (session 38): instanceRangeDraw.js's fallback (no base-instance extension, Chrome WebGL) points uint32/sint32 attributes with vertexAttribIPointer; an unknown format warns once. Since d9e01475 the by-row keyed aInstRow is a uint32, so every y-sort chunk past the first went undrawn. In v0.17.0.",
+      "records": [
+        "R-2326"
       ]
     }
   ],
@@ -49689,6 +49703,35 @@
       "title": "Bisect without drawing: decals renderer's first bad 4ed5d2fd (Merge opt/e565 part 2) at 1 pair a step, not confirmed; littleCity logic's +10 % does not show without drawing",
       "verdict": "note",
       "text": "Bisect of the two rows R-2319 left open, 2026-12-08 02:12-02:19 by the log's times. sceneAb without drawing (A B B A, a worktree each side), first-parent v0.16.0 (4f396d2f) .. v0.17.0 (4fc63bab): 379 commits, 130 that can change a scene (docs, register, dist, version and Node-test-only commits skipped). A step is bad above the square root of the ends' ratio.\n\n- Decals renderer, 1 pair a step, ends 2 pairs: good 1.028 ms, bad 1.112 ms (x1.082 without drawing, against +22 % drawn in R-2319); threshold x1.040.\n  - Steps (A ms > B ms): cc2ec18b bad 1.022 > 1.090; b27ee10f bad 1.109 > 1.221; 6205a3d4 good 1.131 > 1.034; 17e1b7c2 good 1.201 > 1.208; 0469787c bad 1.059 > 1.182; 4ed5d2fd bad 1.053 > 1.103; ac840f1c good 1.240 > 1.042.\n  - First bad: 4ed5d2fd, Merge opt/e565 (part 2) (glFrameRecorder names draws and uploads by their Pixi buffers' labels). Last good: ac840f1c, Merge opt/e565 (part 1).\n  - Not confirmed. At 1 pair the noise is the size of the step: A's own side read 1.02 to 1.24 ms across the steps, and the last steps were decided by 0.05 ms.\n  - Next: bisect inside opt/e565 part 2 (merge-base .. 4ed5d2fd^2) at 2 pairs or more, then 4ed5d2fd against ac840f1c drawn, 4 pairs.\n- littleCity logic, 2 pairs: ends good 2.169 ms, bad 2.181 ms (x1.006), so the bisect stopped. The +10 % of R-2319 (2.366 -> 2.599 drawn) does not show without drawing. Next: the ends drawn (sceneAb --draw), and if they repeat it, a drawn bisect. A logic cost that shows only while drawing is a wait or a shared resource, not logic's own work.\n\nThe machine went to another session's sittings (N-522) right after, so neither next step has run."
+    },
+    {
+      "id": "R-2325",
+      "date": "2026-12-08",
+      "time": "03:05",
+      "timeFrom": "recorded",
+      "title": "The engine reads .lpc frames' tilt in place of groundY; after the owner's look a fall's shadow keeps its width and a lying one hugs the body (merged c083e0a8)",
+      "verdict": "kept",
+      "text": "Done by session multithreadad-game-engine-38 in its worktree (branch dx/n515-lpc-tilt, 8 commits, tip 0ba9b92d), reviewed and merged here (merge c083e0a8).\n\nWhat changed:\n- The engine reads each `.lpc` frame's `tilt` in place of `groundY`: how far the pose has gone over away from the camera, in degrees, 90 lying flat (animationClips.js frameTiltCos).\n- A pixel drawn `up` px above the action's ground row stands `up × cos(tilt)` px above the floor. So the shadow shortens as the body goes over and, lying, hugs the body (sun and lamps, WebGL and WebGPU).\n- A frame without a tilt stands as drawn: upright, or turned in the screen plane (N-489's side falls, on the feet found at the pivot).\n- A file exported before `tilt` (frames with `groundY`) loads with one warning.\n\nThe owner's look of 2026-12-08 gave three more changes:\n- A turned layer keeps three quarters of its width across the light while it stands (PIECE_TURNED_LEAST_SPAN), fading as it lies, so a fall's shadow never thins to a stick.\n- A lying body is two cell rows thick, not six (PIECE_GROUND_SLAB_ROWS), so its shadow hugs it.\n- The fall away from the camera is drawn again from LPC's own pieces: the generator's invented tilt pose was reverted, and `rati.lpc` was re-exported (characters.lpc 36f683517c).\n\nThe owner, 2026-12-08: \"las sombras las vi, estan mucho mejor! creo q eso quedó bien asi ya!\".\n\nChecked:\n- Parity: rati.lpc's 2 337 steps without a tilt pack exactly as main packs the groundY export of 2026-12-06 (lpcTilt.test.js).\n- Pictures, main against the branch (installed Chrome, GTX 1650): standing, by sun and by lamp, 0 pixels differ.\n- Suites in the worktree green, and again here on the merge: test:node 4 172 of 4 172, test:demos 181 of 181.\n- Speed: the terms run on the GPU, so no worker's STEP_MS sees them. Not measured further.",
+      "commits": [
+        "c083e0a8",
+        "0ba9b92d",
+        "16a8749f",
+        "1dab17e1",
+        "41bed2a1"
+      ]
+    },
+    {
+      "id": "R-2326",
+      "date": "2026-12-08",
+      "time": "03:10",
+      "timeFrom": "recorded",
+      "title": "WebGL's repoint fallback points integer instance attributes (vertexAttribIPointer): y-sorted keyed chunks past the first draw again; LPC Blast's frames without a person 275-625 of ~960 -> 0 of 959 (merged 9f22d53d)",
+      "verdict": "kept",
+      "text": "Found and fixed by session multithreadad-game-engine-38 in its worktree (branch fix/n522-keyed-ysort-pieces, 48f403e6 and DEVLOG e9e08020), reviewed and merged here (merge 9f22d53d).\n\nCause: src/render/instanceRangeDraw.js, WebGL's repoint fallback.\n- Chrome has no WEBGL_draw_instanced_base_vertex_base_instance, so a range not starting at instance 0 is drawn by pointing each instance attribute further.\n- point() knew float32..float32x4 only. Any other format returned not-ok, and the range was skipped.\n- Since d9e01475 (12-01, keyed frames by default), the by-row keyed geometry's aInstRow is a uint32. With renderer.ySort and a GPU particle layer y-sorted among the entities (E-448's chunks, sortWithEntities), every chunk past the first went undrawn.\n- WebGPU was not affected (firstInstance).\n\nFix:\n- uint32 and sint32 of 1 to 4 components are pointed with vertexAttribIPointer, as Pixi binds integer attributes.\n- A format it still cannot point skips the range and warns once per format.\n- gpuParticleBatch.test.js has the case; it fails without the fix.\n\nRuled out on the way:\n- Logic: all 18 people active, none hidden, no NaN, all inside the view.\n- maxParticles: 20 000 is still bad.\n- The thread that packs: pre-render's pack is bad too.\n- The opaque pass.\n- ySort off: 0 frames bad. The explosions' sortWithEntities off: 0.\n- Bisect: d88b85ed good, d9e01475 bad.\n\nNumbers (lpcBlastScene ?autoblast=800&preset=fireball&size=0.5&burst=2000, installed Chrome, GTX 1650, WebGL, frames counted from a CDP screencast): frames without a single person 275 to 625 of about 960 before, 0 of 959 after (checked by eye: people whole).\n\nSuites: in the worktree test:node 4 164 of 4 167 (3 skipped, 0 failing) and test:demos 181 of 181; here on the merge test:node 4 173 of 4 173 and test:demos 181 of 181.\n\nEvery game on WebGL in Chrome with renderer.ySort and GPU particles sorted among its entities had this since v0.17.0: a reason for 0.17.1.",
+      "commits": [
+        "48f403e6",
+        "9f22d53d"
+      ]
     }
   ],
   "leads": [
