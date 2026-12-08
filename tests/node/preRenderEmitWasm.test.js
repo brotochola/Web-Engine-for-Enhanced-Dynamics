@@ -2364,99 +2364,36 @@ test('E-194: the emit keys a LiquidFun particle by its index past the keyed deco
   recs.set(saved);
 });
 
-// E-492, N-521: with the keyed particle slots laid out, a particle row's key is its slot past the keyed LiquidFun
-// particles, marked when the statics its row got differ from its slot's record (a new particle in the slot with other
-// statics, a tween's scale, alpha or tint, another texture), when the record is from an earlier epoch, and while Pixi has
-// not drawn the frame of the change; a move marks nothing. Pixi's copy, replayed from the marked rows, always holds every
-// particle row's statics. Without the slots, and past them, the row has no key.
-test('N-521: the emit keys a particle by its slot past the keyed LiquidFun particles, marked when its statics changed', async () => {
-  const off = await setup({ ySort: true, keyed: true, keyedDecorations: true, particles: true, keyedParticles: false });
-  assert.equal(off.b.pKeyedCount, 0, 'no keyed slots');
-  const k = await setup({ ySort: true, keyed: true, keyedDecorations: true, particles: true, keyedParticles: true });
-  const { worker: w, b, source, count, maxItems } = k;
-  assert.equal(b.pKeyedCount, POOL, 'the keyed slots');
-  assert.ok(b.pKeyedByte >= 0, 'their records are laid out');
-  assert.equal(b.pKeyBase, N + DECOS, 'past the keyed decorations (no LiquidFun particles here)');
-  const n = Math.min(count, maxItems);
-  const kernelSource = { ...source, persist: true };
-  const P = ParticleComponent;
-  const white = w._resolveBuiltinTextureId('_whiteCircle');
-  SpriteRenderer.keyedDirty.fill(1);
-  const copy = new Uint32Array(POOL * 12);
-  let queueFrame = 0;
-  // since: the queue frame Pixi last drew keyed (the frame before, unless a test says otherwise).
-  const frame = (since = queueFrame) => {
-    queueFrame++;
-    w._clockNow = clockAt(queueFrame);
-    setEmitKeyFrames(b, queueFrame, since);
-    assert.ok(writeEmitColumns(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
-    assert.ok(writeEmitParticleColumns(b, P, white, w.zenithalMaxHeight, w.zenithalScaleFactor, w.zenithalAlphaFade));
-    const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS;
-    assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
-    const marked = new Map();
-    for (let r = 0; r < n; r++) {
-      if (w._renderableType[r] !== 1) continue;
-      const raw = w.renderQueueKey[r];
-      const p = w._renderableIndex[r];
-      assert.equal((raw & ~KEY_FLAGS) >>> 0, N + DECOS + p, `row ${r}: particle ${p}'s key`);
-      assert.equal(raw & KEY_TEX_ONLY, 0, `row ${r}: a particle's mark is never the texture alone`);
-      if (!marked.has(p)) marked.set(p, raw >= KEY_CHANGED);
-      else assert.ok(raw < KEY_CHANGED, `row ${r}: particle ${p}'s later row is not marked again`);
-      if (raw >= KEY_CHANGED) copy.set(rowStatics(w, r, !!b.gpuFrames), p * 12);
-    }
-    for (let r = 0; r < n; r++) {
-      if (w._renderableType[r] !== 1) continue;
-      const p = w._renderableIndex[r];
-      const want = rowStatics(w, r, !!b.gpuFrames);
-      for (let j = 0; j < 12; j++) {
-        if (copy[p * 12 + j] !== want[j]) assert.fail(`frame ${queueFrame} row ${r}: particle ${p}'s statics word ${j} is stale in the copy`);
+// E-492: with the keyed particle slots laid out, a particle row's key is its slot past the keyed LiquidFun particles,
+// marked on every row (Pixi's keyed pack sends its statics only where its texture does not hold them); without them, and
+// past them, the row has no key.
+test('E-492: the emit keys a particle by its slot past the keyed LiquidFun particles, every row marked', async () => {
+  for (const keyedParticles of [true, false]) {
+    const k = await setup({ ySort: true, keyed: true, keyedDecorations: true, particles: true, keyedParticles });
+    const { worker: w, b, source, count, maxItems } = k;
+    assert.equal(b.pKeyedCount, keyedParticles ? POOL : 0, 'the keyed slots');
+    assert.equal(b.pKeyBase, N + DECOS, 'past the keyed decorations (no LiquidFun particles here)');
+    const n = Math.min(count, maxItems);
+    const kernelSource = { ...source, persist: true };
+    SpriteRenderer.keyedDirty.fill(1);
+    for (let f = 0; f < 3; f++) {
+      w._clockNow = clockAt(f);
+      assert.ok(writeEmitColumnsNext(b, w, SpriteRenderer, ShadowCaster, DecorationComponent, kernelSource));
+      assert.ok(writeEmitParticleColumns(b, ParticleComponent, w._resolveBuiltinTextureId('_whiteCircle'),
+        w.zenithalMaxHeight, w.zenithalScaleFactor, w.zenithalAlphaFade));
+      const flags = EMIT_SORT_KEY | EMIT_Y_SORT | EMIT_BOUNDS;
+      assert.equal(b.emitRows(b.tableByte, count, maxItems, flags, DT / 1000, w._decorationZoomAlpha, w._zBand), n);
+      let rows = 0;
+      for (let r = 0; r < n; r++) {
+        if (w._renderableType[r] !== 1) continue;
+        rows++;
+        const p = w._renderableIndex[r];
+        const want = keyedParticles ? ((N + DECOS + p) | KEY_CHANGED) >>> 0 : 0xffffffff;
+        if (w.renderQueueKey[r] !== want) assert.fail(`frame ${f} row ${r}: particle ${p}'s key ${w.renderQueueKey[r]}, not ${want}`);
       }
+      assert.ok(rows > 20, `frame ${f}: particle rows drawn (${rows})`);
     }
-    return marked;
-  };
-  const all = (m) => [...m.values()].every(Boolean);
-  const none = (m) => [...m.values()].every((x) => !x);
-  const markedOf = (m, list) => list.filter((p) => m.get(p));
-  let m = frame(0);
-  assert.ok(m.size > 20, `particle rows drawn (${m.size})`);
-  assert.ok(all(m), 'the first emit marks every particle');
-  // Moving changes no statics.
-  const move = () => { for (let s = 0; s < POOL; s++) { P.x[s] += 1; P.y[s] -= 1; } };
-  move();
-  assert.ok(none(frame()), 'a frame of moves marks none');
-  const drawn = [...m.keys()];
-  const [p0, p1, p2, p3, p4] = drawn;
-  P.tint[p0] = (P.tint[p0] ^ 0x00ff00) >>> 0;
-  P.scaleX[p1] *= 1.5;
-  P.alpha[p2] *= 0.5;
-  P.flipY[p3] = P.flipY[p3] ? 0 : 1;
-  P.textureId[p4] = P.textureId[p4] === 0 ? 1 : 0;
-  move();
-  m = frame();
-  assert.deepEqual(markedOf(m, drawn), [p0, p1, p2, p3, p4], 'a tint, a scale, an alpha, a flip and a texture mark their slot alone');
-  assert.ok(none(frame()));
-  // A slot whose new particle has another particle's statics: two slots that trade them mark both.
-  const [a, c] = [drawn[6], drawn[7]];
-  for (const key of ['scaleX', 'scaleY', 'alpha', 'tint', 'textureId']) {
-    const t = P[key][a];
-    P[key][a] = P[key][c];
-    P[key][c] = t;
   }
-  m = frame();
-  assert.deepEqual(markedOf(m, drawn).sort((x, y) => x - y), [a, c].sort((x, y) => x - y), 'two slots that traded statics mark both');
-  assert.ok(none(frame()));
-  // E-312: a change in a frame Pixi does not draw stays marked until Pixi draws past it.
-  P.alpha[p0] *= 0.5;
-  const drawnBefore = queueFrame;
-  m = frame(drawnBefore);
-  assert.deepEqual(markedOf(m, drawn), [p0], 'the change marks its slot');
-  m = frame(drawnBefore);
-  assert.deepEqual(markedOf(m, drawn), [p0], 'marked again while Pixi has not drawn the frame of the change');
-  m = frame();
-  assert.ok(none(frame()), 'not marked once Pixi drew past it');
-  bumpEmitDecorationEpoch(b);
-  assert.ok(all(frame()), 'a new epoch marks every particle');
-  assert.ok(none(frame()));
 });
 
 // N-220: the gate slots of the bullets, glows, particles and LiquidFun (bActive, lColor, pcX, lfX) were written only by

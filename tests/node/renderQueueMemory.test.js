@@ -490,8 +490,8 @@ test('E-194: keyed LiquidFun particles take the keys past the keyed decorations 
 });
 
 // E-492: with emit.keyedParticles the particle slots' keys follow the keyed LiquidFun particles (the slots of rows without
-// a key after them). N-521: and a record each, a region of its own (32 bytes a slot, zero: stale from the start).
-test('E-492, N-521: keyed particle slots take the keys past the keyed LiquidFun particles and a record each', () => {
+// a key after them); they keep no records (Pixi's keyed pack compares each row with what its statics hold).
+test('E-492: keyed particle slots take the keys past the keyed LiquidFun particles, without records', () => {
   const caps = gpuQueueCaps(MAX, { enabled: true });
   const queueBytes = computeBufferSize(MAX);
   const gpuBytes = computeGpuQueueBufferSize(caps);
@@ -512,17 +512,7 @@ test('E-492, N-521: keyed particle slots take the keys past the keyed LiquidFun 
   assert.equal(L.pixiKeyBase, entities + decorations + liquidFun + particles, 'the slots\' keys past the LiquidFun particles\'');
   assert.equal(L.pixiKeyRows, Math.ceil((entities + decorations + liquidFun + particles + MAX) / 1024) * 1024);
   assert.ok(L.pixiKeyHeldByte + L.pixiKeyRows * 48 <= m.buffer.byteLength, 'the held words hold every key');
-  assert.equal(without.layout.emit.particleKeyedByte, -1, 'no slots, no records');
-  const records = L.emit.particleKeyedByte;
-  assert.ok(records > 0 && records % 64 === 0, 'the records start on a line');
-  assert.ok(records + particles * 32 <= m.buffer.byteLength);
-  for (const [name, at, bytes] of [['decoration records', L.emit.decoKeyedByte, decorations * 32],
-    ['LiquidFun records', L.emit.lfKeyedByte, liquidFun * 32], ['held words', L.pixiKeyHeldByte, L.pixiKeyRows * 48]]) {
-    assert.ok(records >= at + bytes || records + particles * 32 <= at, `apart from the ${name}`);
-  }
-  assert.ok(new Uint32Array(m.buffer, records, particles * 8).every((x) => x === 0), 'stale from the start (epoch 0)');
   const unkeyed = createRenderQueueMemory(MAX, queueBytes, gpuBytes, spec(false, particles), null, null, true).layout;
   assert.equal(unkeyed.pixiKeyBase, 0, 'no keyed frames, no keys');
   assert.equal(unkeyed.emit.keyedParticles, 0);
-  assert.equal(unkeyed.emit.particleKeyedByte, -1);
 });

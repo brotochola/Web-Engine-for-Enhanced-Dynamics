@@ -116,8 +116,9 @@ enum {
      depth). */
   D_DEPTH_FOOT,
   /* E-492: the key of particle slot 0 (a value: past the keyed LiquidFun particles) and how many particle slots are keyed
-     (a value; 0: particle rows keyless). A particle that holds still sends nothing however the draw order moves it.
-     N-521: a keyed particle row is marked from its slot's record (P_KEYED, particle_key), no longer always. */
+     (a value; 0: particle rows keyless). A keyed particle row is always marked: Pixi's keyed pack sends its statics only
+     where they differ from what its texture holds for the key (gpuPack.c's held words), so a particle that holds still
+     sends nothing however the draw order moves it. */
   P_KEY_BASE, P_KEYED_COUNT,
   /* DX-GPUANIM: the sprites' clock starts (SpriteRenderer.animationStart; S_RATE above is animationRate) and the frame's
      clock time (a value). */
@@ -136,8 +137,6 @@ enum {
   Q_PIECES, S_ACTIVE, ROOT_KEYED,
   /* DX-ONEPATH decision 2: the sheet map (global_anim). */
   T_SHEET_MAP,
-  /* N-521: the keyed particle slots' records (P_KEYED_WORDS u32 a slot; 0 when P_KEYED_COUNT is). */
-  P_KEYED,
   SLOT_COUNT
 };
 
@@ -160,10 +159,6 @@ enum {
    decoration slot's or LiquidFun particle's (D_CHANGE, LF_CHANGE: record frame, last emitted frame). */
 #define K_CHANGE_WORDS 3u
 #define CHANGE_WORDS 2u
-/* N-521: a keyed particle slot's record: scaleX, scaleY, alpha, tint and texture as its row got them, the epoch of that
-   emit, then its change words (CHANGE_WORDS: record frame, last emitted frame), one 32-byte record a slot. */
-#define P_KEYED_WORDS 8u
-#define P_KEYED_CHANGE 6u
 
 /* emitSpriteQueue's loop-invariant switches. */
 #define F_SORT_KEY 1u    /* rqSortKey && source.hasOrder */
@@ -391,9 +386,8 @@ typedef struct {
   uint32_t dKeyBase, dKeyEpoch;
   uint32_t *lfKeyed;
   uint32_t lfKeyBase, lfKeyedCount;
-  /* E-492: the particle slots' keys (P_KEY_BASE, P_KEYED_COUNT); N-521: their records. */
+  /* E-492: the particle slots' keys (P_KEY_BASE, P_KEYED_COUNT). */
   uint32_t pKeyBase, pKeyedCount;
-  uint32_t *pKeyed;
   uint32_t *lfChecked;
   uint32_t lfCmpEpoch;
   /* E-312: the change frames (0 when the scene has none: this frame's changes alone mark a key) and the frames. */
@@ -526,9 +520,7 @@ INLINE void load_emit(Emit *e, const uint32_t *t, uint32_t flags, double deltaSe
   e->lfKeyBase = t[LF_KEY_BASE];
   e->lfKeyedCount = t[LF_KEYED_COUNT];
   e->pKeyBase = t[P_KEY_BASE];
-  e->pKeyed = PTR(uint32_t, P_KEYED);
-  /* N-521: a keyed particle slot is marked from its record: none without the records. */
-  e->pKeyedCount = e->pKeyed ? t[P_KEYED_COUNT] : 0u;
+  e->pKeyedCount = t[P_KEYED_COUNT];
   e->lfChecked = PTR(uint32_t, LF_CHECKED);
   e->lfCmpEpoch = t[LF_CMP_EPOCH];
   e->kChange = PTR(uint32_t, K_CHANGE);
@@ -1140,34 +1132,6 @@ INLINE void glow_row(Emit *e, uint32_t i, uint32_t out) {
   if (e->qKey) e->qKey[out] = KEY_NONE;
 }
 
-/* E-492: a particle row's key, its slot past the keyed LiquidFun particles (P_KEY_BASE); keyless past the keyed slots.
-   N-521: marked as lf_key marks a LiquidFun particle: when the statics its row got (written at `out` just before) differ
-   from its slot's record (P_KEYED: the ones that slot last emitted) or the record is from an earlier epoch (a resync, or
-   never emitted: the records start at zero and the epochs at 1), the record then taking this row's; and through
-   change_mark (the record's change words) while Pixi has not drawn the frame it last changed in, and as it enters the
-   view. Before it every keyed particle row was marked, and Pixi's keyed pack gathered and compared the statics of each
-   (about 16 ns a row: 0.62 ms a frame for 38 800 particles that kept theirs). The anchors are always 0.5 and the tile
-   words the defaults, so the five words are a particle's statics. */
-INLINE uint32_t particle_key(const Emit *e, int32_t idx, uint32_t out) {
-  if ((uint32_t)idx >= e->pKeyedCount) return KEY_NONE;
-  union { float f; uint32_t u; } sx = {e->qScaleX[out]}, sy = {e->qScaleY[out]}, al = {e->qAlpha[out]};
-  uint32_t *r = e->pKeyed + (uint32_t)idx * P_KEYED_WORDS;
-  const uint32_t tint = e->qTint[out];
-  const uint32_t tex = e->qTexture[out];
-  const uint32_t changed = (r[0] != sx.u) | (r[1] != sy.u) | (r[2] != al.u) | (r[3] != tint) | (r[4] != tex)
-                           | (r[5] != e->dKeyEpoch);
-  if (changed) {
-    r[0] = sx.u;
-    r[1] = sy.u;
-    r[2] = al.u;
-    r[3] = tint;
-    r[4] = tex;
-    r[5] = e->dKeyEpoch;
-  }
-  const uint32_t mark = change_mark(e, r + P_KEYED_CHANGE, changed);
-  return (e->pKeyBase + (uint32_t)idx) | (mark << 31);
-}
-
 /* emitSpriteQueue's particle branch (type 1): collector row i, particle slot cIndex[i], at queue row out. A
    zenithal particle that is not flat draws its height as scale (and alpha), a flat one at its y, any other at
    y + z; the doubles as the JS computes them, left to right. */
@@ -1214,7 +1178,8 @@ INLINE void particle_row(Emit *e, uint32_t i, uint32_t out) {
   e->qAnchorX[out] = 0.5f;
   e->qAnchorY[out] = 0.5f;
   if (e->qType) e->qType[out] = 1;
-  if (e->qKey) e->qKey[out] = particle_key(e, idx, out);
+  /* E-492: its slot's key past the keyed LiquidFun particles, always marked (P_KEY_BASE); keyless past the keyed slots. */
+  if (e->qKey) e->qKey[out] = (uint32_t)idx < e->pKeyedCount ? (e->pKeyBase + (uint32_t)idx) | KEY_CHANGED : KEY_NONE;
 }
 
 /* E-194: a LiquidFun row's key: its particle index past the keyed decorations, marked as deco_key marks a decoration
