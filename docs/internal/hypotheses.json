@@ -28139,6 +28139,17 @@
       "date": "2026-12-08",
       "result": "",
       "records": []
+    },
+    {
+      "id": "N-524",
+      "kind": "bug",
+      "area": "load",
+      "title": "The bigAtlas must pack the same every time from the same assets: LPC Blast's atlas came out 3328 x 3328 in one load and 3008 x 4096 in another, likely because .lpc and Adobe sheets enter the pack in the order their downloads finish",
+      "statusText": "Owner, 2026-12-08: important. Likely cause: Scene.prepareAdobeAnimateAssets writes spritesheetConfigs (and compiledAssets) as each .lpc or Adobe asset finishes loading, so their key order is network order; orderAtlasByDeclaration (atlasBuild.js) ranks sheets by assetsConfig.spritesheets' key order, so the 'declared' order of piece sheets changes from load to load, and with it the packing, the atlas size, the dedup's first-of-group and the sheets' animation ids (which saves and baked atlases rely on). Fix: build both maps in the scene's declaration order (assets.LpcCharacters, then AdobeAnimateAnimations, keys as declared) once every load is in. Then look for any other order that comes from completion (textures, spritesheets, atlas worker vs main thread, the pack refill) and make it declared. Test: the same assets loaded with completions shuffled give byte-identical atlas json (every frame's rect) and pixels; atlasBuildProbe.mjs --runs 3 --frame-texels on lpcBlastScene gives one layout.",
+      "status": "open",
+      "date": "2026-12-08",
+      "result": "",
+      "records": []
     }
   ],
   "records": [
