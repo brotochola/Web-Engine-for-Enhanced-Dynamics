@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import { readTextureUpload } from '../../src/core/layerTextureUpload.js';
+import { portsDeliver } from '../helpers/portsDeliver.mjs';
 
 // B29 (texture-upload seqlock is single-writer). Several logic workers can mark
 // the same layer texture. Two writers merged into the pending rectangle at once
@@ -40,7 +41,8 @@ test('a writer waits while another writer holds the slot, then lands its rectang
     // The other writer finishes: its rectangle, then an even generation.
     view.set([50, 50, 1, 1], 1); // X, Y, W, H
     Atomics.store(view, GEN, 2);
-    for (let i = 0; i < 100 && !done; i++) await wait(10);
+    // The worker's message, awaited for up to 5 s (a start on a loaded VM can be late; this waited 1 s).
+    await portsDeliver(() => done, 0);
     assert.equal(done, true);
     assert.equal(Atomics.load(view, GEN), 4, 'its own odd/even pair');
     const out = {};
