@@ -280,6 +280,189 @@ INLINE void keyed_send_marked(KeyedSends *c, uint32_t i, uint32_t raw, uint32_t 
   keyed_send(c, i, raw, s, withGbuf, sendAll);
 }
 
+/* N-521: a keyed CPU particle's held words in short, PHELD_WORDS u32 a key at pack_keyed's extra[EXTRA_PHELD] for the
+   particles' keys (extra[EXTRA_PHELD + 1] to that plus extra[EXTRA_PHELD + 2]): its statics' scale x and y, packed tint
+   (packed_tint's) and texture word, then a bit a key (after the words) that says they hold what the key's held words
+   hold, then a state word (0: compare; past 1, the frames left without; 1: take, then compare). Since E-492 a CPU particle's row is always marked, and keyed_send drops it where its statics stand still after
+   reading eleven queue columns and 56 bytes of held words; particle_prefilter takes such rows out of the marks first,
+   four rows and 64 bytes of short words at once. */
+#define PHELD_WORDS 4u
+#define EXTRA_PHELD 5
+/* N-521: the frames particle_prefilter leaves the particles alone after one where fewer than half the marked particle
+   rows whose short held words held stood still, and the least of those rows that decides it. */
+#define PHELD_SPARSE 32u
+#define PHELD_DECIDE 64u
+
+/* N-521: pack_keyed's marked rows (`marks`, `words` u32, as its draw-order loop left them) that are keyed CPU particles
+   whose statics their short held words hold leave the marks: keyed_send would send nothing for them. Every other
+   marked particle row stays; where its statics may be held short (no KEY_TEX_ONLY; at or past `entities`, so no slot
+   word; no animation record) its short held words take them and its bit is set, since after the pack its held words
+   hold them (keyed_send sends them, into the held words at once and the held texture words after the rows, or finds
+   them there); else its bit is cleared. A keyed particle row's anchors are 0.5 and it has no tiles (preRenderEmit.c
+   particle_row; its tile columns zero or cleared by every untiled row, E-102b), so their columns are not read: the
+   key, the scale, the alpha, the tint and the texture, half the queue columns keyed_send reads. Four marked rows in a
+   row (in one word of the marks) are compared at once where their particles' keys ascend past every particle key the
+   pass saw before (the emit's order); a lone one, or four whose keys do not, only clear their bits, so a key that comes
+   twice in a frame ends with its bit cleared and no row of it left out after another of it stayed. A frame where
+   fewer than half the marked particle rows whose short held words held stood still (at least PHELD_DECIDE of them:
+   their statics tween) clears every bit, and the next PHELD_SPARSE - 1 frames leave the particles to keyed_send
+   uncompared; the frame after takes their statics and the one after it decides again. Its own function, called once
+   a pack, so the pack's loops keep their code. The caller sees to it that the marks cover every row the pack sends
+   from the marks (gpuPackClient.js keyedPack: the marks cover the queue). */
+__attribute__((noinline)) static void particle_prefilter(uint32_t *marks, uint32_t words, const uint32_t *key,
+                                                         const uint32_t *t, uint32_t *pheld, uint32_t pBase,
+                                                         uint32_t pKeys, uint32_t entities, uint32_t recordKeys) {
+  const float *SX = F32(t, COL_SCALE_X);
+  const float *SY = F32(t, COL_SCALE_Y);
+  const float *A = F32(t, COL_ALPHA);
+  const uint32_t *TINT = U32(t, COL_TINT);
+  const uint32_t *TEX = U32(t, COL_TEXTURE);
+  /* DX-GPUANIM phase 4: a row of a key under recordKeys may carry an animation record (record_words). */
+  const uint32_t *AW = t[COL_ANIM_WORD] && t[COL_ANIM_START] && recordKeys > pBase ? U32(t, COL_ANIM_WORD) : 0;
+  uint32_t *const bits = pheld + pKeys * PHELD_WORDS;
+  const uint32_t bitWords = (pKeys + 31u) >> 5;
+  uint32_t *const state = bits + bitWords;
+  if (*state > 1u) {
+    (*state)--;
+    return;
+  }
+  *state = 0;
+  const v128_t vBase = wasm_i32x4_splat((int32_t)pBase);
+  const v128_t vKeys = wasm_i32x4_splat((int32_t)pKeys);
+  const v128_t vEnt = wasm_i32x4_splat((int32_t)entities);
+  const v128_t vRec = wasm_i32x4_splat((int32_t)recordKeys);
+  const v128_t zero = wasm_i32x4_splat(0);
+  const v128_t k255 = wasm_f64x2_splat(255.0);
+  const v128_t kHalf = wasm_f64x2_splat(0.5);
+  /* The marked particle rows whose short held words held, and those of them that stood still. */
+  uint32_t held = 0;
+  uint32_t still = 0;
+  /* The least particle place the next row may have and stay in order (every place before it seen). */
+  uint32_t next = 0;
+  for (uint32_t w = 0; w < words; w++) {
+    uint32_t m = marks[w];
+    if (!m) continue;
+    uint32_t keep = m;
+    while (m) {
+      const uint32_t j = (uint32_t)__builtin_ctz(m);
+      const uint32_t i = (w << 5) | j;
+      if (j > 28u || ((m >> j) & 15u) != 15u) {
+        /* A lone marked row: a particle's bit cleared. */
+        const uint32_t r = (key[i] & ~KEY_FLAGS) - pBase;
+        if (r < pKeys) {
+          bits[r >> 5] &= ~(1u << (r & 31u));
+          next = r >= next ? r + 1u : next;
+        }
+        m &= m - 1u;
+        continue;
+      }
+      m &= ~(15u << j);
+      const v128_t raw = wasm_v128_load(key + i);
+      const v128_t s = wasm_v128_and(raw, wasm_i32x4_splat((int32_t)~KEY_FLAGS));
+      const v128_t rv = wasm_i32x4_sub(s, vBase);
+      const v128_t in = wasm_u32x4_lt(rv, vKeys);
+      const uint32_t inMask = (uint32_t)wasm_i32x4_bitmask(in);
+      if (!inMask) continue;
+      /* The particles' places (a lane out takes place 0, its bits and words left alone). */
+      const v128_t rs = wasm_v128_and(rv, in);
+      const uint32_t r0 = (uint32_t)wasm_i32x4_extract_lane(rs, 0);
+      const uint32_t r1 = (uint32_t)wasm_i32x4_extract_lane(rs, 1);
+      const uint32_t r2 = (uint32_t)wasm_i32x4_extract_lane(rs, 2);
+      const uint32_t r3 = (uint32_t)wasm_i32x4_extract_lane(rs, 3);
+      /* In order: each particle's place at or past `next`, then past the one before. */
+      uint32_t order = 1u;
+      uint32_t at = next;
+      if (inMask & 1u) { order &= (uint32_t)(r0 >= at); at = r0 >= at ? r0 + 1u : at; }
+      if (inMask & 2u) { order &= (uint32_t)(r1 >= at); at = r1 >= at ? r1 + 1u : at; }
+      if (inMask & 4u) { order &= (uint32_t)(r2 >= at); at = r2 >= at ? r2 + 1u : at; }
+      if (inMask & 8u) { order &= (uint32_t)(r3 >= at); at = r3 >= at ? r3 + 1u : at; }
+      next = at;
+      if (!order) {
+        if (inMask & 1u) bits[r0 >> 5] &= ~(1u << (r0 & 31u));
+        if (inMask & 2u) bits[r1 >> 5] &= ~(1u << (r1 & 31u));
+        if (inMask & 4u) bits[r2 >> 5] &= ~(1u << (r2 & 31u));
+        if (inMask & 8u) bits[r3 >> 5] &= ~(1u << (r3 & 31u));
+        continue;
+      }
+      /* Statics held short: no KEY_TEX_ONLY, no slot word, no record. */
+      v128_t form = wasm_v128_andnot(in, wasm_i32x4_shr(wasm_i32x4_shl(raw, 1), 31));
+      form = wasm_v128_and(form, wasm_u32x4_ge(s, vEnt));
+      if (AW) form = wasm_v128_and(form, wasm_v128_or(wasm_i32x4_eq(wasm_v128_load(AW + i), zero), wasm_u32x4_ge(s, vRec)));
+      /* packed_tint: alpha clamped to [0, 1] (NaN to 0), times 255 plus a half in doubles, truncated. */
+      v128_t a = wasm_v128_load(A + i);
+      a = wasm_v128_and(a, wasm_f32x4_ge(a, wasm_f32x4_splat(0.0f)));
+      a = wasm_v128_bitselect(wasm_f32x4_splat(1.0f), a, wasm_f32x4_gt(a, wasm_f32x4_splat(1.0f)));
+      const v128_t lo = wasm_f64x2_add(wasm_f64x2_mul(wasm_f64x2_promote_low_f32x4(a), k255), kHalf);
+      const v128_t aHi = wasm_i32x4_shuffle(a, a, 2, 3, 2, 3);
+      const v128_t hi = wasm_f64x2_add(wasm_f64x2_mul(wasm_f64x2_promote_low_f32x4(aHi), k255), kHalf);
+      const v128_t a8 = wasm_i32x4_shuffle(wasm_i32x4_trunc_sat_f64x2_zero(lo), wasm_i32x4_trunc_sat_f64x2_zero(hi),
+                                           0, 1, 4, 5);
+      const v128_t pt = wasm_v128_or(wasm_i32x4_shl(wasm_v128_and(a8, wasm_i32x4_splat(255)), 24),
+                                     wasm_v128_and(wasm_v128_load(TINT + i), wasm_i32x4_splat(0xffffff)));
+      const v128_t tex = wasm_f32x4_convert_u32x4(wasm_v128_load(TEX + i));
+      const v128_t sx = wasm_v128_load(SX + i);
+      const v128_t sy = wasm_v128_load(SY + i);
+      /* The four's short held words, as columns, and their bits. */
+      const v128_t e0 = wasm_v128_load(pheld + r0 * PHELD_WORDS);
+      const v128_t e1 = wasm_v128_load(pheld + r1 * PHELD_WORDS);
+      const v128_t e2 = wasm_v128_load(pheld + r2 * PHELD_WORDS);
+      const v128_t e3 = wasm_v128_load(pheld + r3 * PHELD_WORDS);
+      const v128_t t0 = wasm_i32x4_shuffle(e0, e1, 0, 4, 1, 5);
+      const v128_t t1 = wasm_i32x4_shuffle(e2, e3, 0, 4, 1, 5);
+      const v128_t t2 = wasm_i32x4_shuffle(e0, e1, 2, 6, 3, 7);
+      const v128_t t3 = wasm_i32x4_shuffle(e2, e3, 2, 6, 3, 7);
+      v128_t eq = wasm_v128_and(wasm_i32x4_eq(wasm_i32x4_shuffle(t0, t1, 0, 1, 4, 5), sx),
+                                wasm_i32x4_eq(wasm_i32x4_shuffle(t0, t1, 2, 3, 6, 7), sy));
+      eq = wasm_v128_and(eq, wasm_v128_and(wasm_i32x4_eq(wasm_i32x4_shuffle(t2, t3, 0, 1, 4, 5), pt),
+                                           wasm_i32x4_eq(wasm_i32x4_shuffle(t2, t3, 2, 3, 6, 7), tex)));
+      const uint32_t have = ((bits[r0 >> 5] >> (r0 & 31u)) & 1u) | (((bits[r1 >> 5] >> (r1 & 31u)) & 1u) << 1)
+                            | (((bits[r2 >> 5] >> (r2 & 31u)) & 1u) << 2) | (((bits[r3 >> 5] >> (r3 & 31u)) & 1u) << 3);
+      const uint32_t formMask = (uint32_t)wasm_i32x4_bitmask(form);
+      const uint32_t leave = (uint32_t)wasm_i32x4_bitmask(wasm_v128_and(eq, form)) & have;
+      keep &= ~(leave << j);
+      held += (uint32_t)__builtin_popcount(formMask & have);
+      still += (uint32_t)__builtin_popcount(leave);
+      /* The particle rows that stay: their statics into their short held words, or their bits cleared. */
+      const uint32_t take = formMask & ~leave;
+      const uint32_t drop = inMask & ~formMask;
+      if (take) {
+        const v128_t u0 = wasm_i32x4_shuffle(sx, sy, 0, 4, 1, 5);
+        const v128_t u1 = wasm_i32x4_shuffle(sx, sy, 2, 6, 3, 7);
+        const v128_t v0 = wasm_i32x4_shuffle(pt, tex, 0, 4, 1, 5);
+        const v128_t v1 = wasm_i32x4_shuffle(pt, tex, 2, 6, 3, 7);
+        if (take & 1u) {
+          wasm_v128_store(pheld + r0 * PHELD_WORDS, wasm_i32x4_shuffle(u0, v0, 0, 1, 4, 5));
+          bits[r0 >> 5] |= 1u << (r0 & 31u);
+        }
+        if (take & 2u) {
+          wasm_v128_store(pheld + r1 * PHELD_WORDS, wasm_i32x4_shuffle(u0, v0, 2, 3, 6, 7));
+          bits[r1 >> 5] |= 1u << (r1 & 31u);
+        }
+        if (take & 4u) {
+          wasm_v128_store(pheld + r2 * PHELD_WORDS, wasm_i32x4_shuffle(u1, v1, 0, 1, 4, 5));
+          bits[r2 >> 5] |= 1u << (r2 & 31u);
+        }
+        if (take & 8u) {
+          wasm_v128_store(pheld + r3 * PHELD_WORDS, wasm_i32x4_shuffle(u1, v1, 2, 3, 6, 7));
+          bits[r3 >> 5] |= 1u << (r3 & 31u);
+        }
+      }
+      if (drop) {
+        if (drop & 1u) bits[r0 >> 5] &= ~(1u << (r0 & 31u));
+        if (drop & 2u) bits[r1 >> 5] &= ~(1u << (r1 & 31u));
+        if (drop & 4u) bits[r2 >> 5] &= ~(1u << (r2 & 31u));
+        if (drop & 8u) bits[r3 >> 5] &= ~(1u << (r3 & 31u));
+      }
+    }
+    marks[w] = keep;
+  }
+  /* Most of them changed: none held, and the next frames leave them alone. */
+  if (held >= PHELD_DECIDE && still * 2u < held) {
+    __builtin_memset(bits, 0, bitWords * 4u);
+    *state = PHELD_SPARSE;
+  }
+}
+
 /* E-201: each drawn instance's queue row goes at rows (a u32: DX-GPUANIM phase 6, row | layer << 24, the layer 0 but for
    a piece root's instances): the shader fetches the pose from the queue's own pose columns by that row.
    DX-GPUANIM phase 6: `pieces` (a constant; the queue's pieces column written this frame) expands each row
@@ -303,7 +486,10 @@ INLINE void keyed_send_marked(KeyedSends *c, uint32_t i, uint32_t raw, uint32_t 
    (0xffffffff and 0: none), the range a dense rewrite of the statics covers. extra[4] (in) is the records the frame may
    list, updates and texture updates together: past them a send goes into the held words alone (a texture word into the
    held texture words at once), extra[3] counts those, and the caller rewrites the frame's statics densely (which it does
-   past a share anyway: the records it would not use are not written). From extra[EXTRA_STALE] on, a bit a texture row
+   past a share anyway: the records it would not use are not written). N-521: extra[EXTRA_PHELD] to
+   extra[EXTRA_PHELD + 2] (in) are the keyed CPU particles' short held words' byte (0: none), their first key and their
+   keys (PHELD_WORDS, above), with which particle_prefilter takes the marked particle rows whose statics stand still out
+   of the marks before the marked rows' loop. From extra[EXTRA_STALE] on, a bit a texture row
    of the statics (STATICS_ROW_KEYS keys) whose held words' texture words are older than the held texture words (E-361:
    a texture update lands in those alone), for keyed_held_merge. */
 #define EXTRA_STALE 16
@@ -355,6 +541,9 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
   c.limit = extra ? extra[4] : 0xffffffffu;
   c.over = 0;
   c.stale = extra && heldTex ? extra + EXTRA_STALE : 0;
+  /* N-521: the keyed CPU particles' short held words (extra[EXTRA_PHELD], 0: none). */
+  uint32_t *const pheld = !sendAll && extra && extra[EXTRA_PHELD] && extra[EXTRA_PHELD + 2]
+                          ? (uint32_t *)(uintptr_t)extra[EXTRA_PHELD] : 0;
   const uint32_t words = (markRows + 31u) >> 5;
   __builtin_memset(marks, 0, words * 4u);
   const uint32_t n = count < cap ? count : cap;
@@ -465,6 +654,9 @@ INLINE uint32_t pack_keyed(const uint32_t *t, const uint32_t *key, uint32_t indi
       gw[2] = GBUF_FOOT_NONE;
     }
   }
+  /* N-521: the marked particle rows whose statics stand still leave the marks first. */
+  if (pheld) particle_prefilter(marks, words, key, t, pheld, extra[EXTRA_PHELD + 1], extra[EXTRA_PHELD + 2], entities,
+                                recordKeys);
   /* E-193: the marked rows, in the queue's order. */
   for (uint32_t w = 0; w < words; w++) {
     uint32_t bits = marks[w];

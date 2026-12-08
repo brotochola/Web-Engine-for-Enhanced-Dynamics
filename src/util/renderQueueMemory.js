@@ -15,8 +15,8 @@ import {
   alignToLine, EMIT_DECO_KEYED_BYTES, painterStateLayout, renderQueueMemoryRegions, SWAY_LIST_CAP, WASM_PAGE_BYTES,
 } from './wasmMemoryMap.js';
 import {
-  casterWaysRegionBytes, GPU_KEYED_HELD_TEX_WORDS, GPU_KEYED_POSE_RECORD_WORDS, GPU_PACK_COLUMNS, keyedExtraWords,
-  keyedMarksBytes, keyedSunRegionBytes,
+  casterWaysRegionBytes, GPU_KEYED_HELD_TEX_WORDS, keyedParticleHeldBytes, GPU_KEYED_POSE_RECORD_WORDS,
+  GPU_PACK_COLUMNS, keyedExtraWords, keyedMarksBytes, keyedSunRegionBytes,
 } from '../render/gpuPackClient.js';
 import { gpuIndexedStaticRows } from '../render/gpuQueueLayout.js';
 import { poseBlockFloats } from '../render/spriteIndexed.js';
@@ -179,6 +179,25 @@ function withEmitTextureRegion(map, emit) {
   };
 }
 
+/**
+ * N-521: with keyed frames and keyed particle slots (emit.keyedParticles), the layout `map` and after every region of it
+ * the keyed CPU particles' short held words (pixiKeyParticleHeld, gpuPackClient.js keyedParticleHeldBytes for the particle
+ * slots, which the keyed pack keeps beside the held words: resetKeyedHeld sets them before the first pack), so no
+ * other region moves for them. An empty region at the map's end otherwise.
+ * @param {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }} map
+ */
+function withKeyedParticleHeldRegion(map, pixiExtra, emit) {
+  const keys = pixiExtra && (pixiExtra.keyRows | 0) > 0 && emit ? emit.keyedParticles | 0 : 0;
+  const bytes = keyedParticleHeldBytes(keys);
+  const byte = alignToLine(map.bytes);
+  const end = bytes > 0 ? alignToLine(byte + bytes) : map.bytes;
+  return {
+    regions: { ...map.regions, pixiKeyParticleHeld: { byte, bytes, owner: 'Pixi' } },
+    bytes: end,
+    pages: Math.max(1, Math.ceil(end / WASM_PAGE_BYTES)),
+  };
+}
+
 /** DX-ONEPATH: the pose records a queue of `rows` rows can need (gpuPack.c keyed_pose_diff: one a quad of rows). */
 export function keyedPoseRecordCap(rows) {
   return (Math.max(0, rows | 0) + 3) >>> 2;
@@ -282,6 +301,11 @@ export function createRenderQueueMemory(maxItems, queueBytes, gpuQueueBytes, emi
         pixiKeyPoseRecordsByte: keyed && r.pixiKeyPoseRecords && r.pixiKeyPoseRecords.bytes > 0 ? r.pixiKeyPoseRecords.byte : -1,
         pixiKeyPoseRecordCap: keyed && r.pixiKeyPoseRecords && r.pixiKeyPoseRecords.bytes > 0 ? keyedPoseRecordCap(n) : 0,
         pixiKeyExtraByte: keyed && r.pixiKeyExtra && r.pixiKeyExtra.bytes > 0 ? r.pixiKeyExtra.byte : -1,
+        // N-521: the keyed CPU particles' short held words (their keys, the keyed particle slots', from
+        // pixiKeyParticleBase); -1 and 0 without keyed frames or keyed particle slots.
+        pixiKeyParticleHeldByte: keyed && r.pixiKeyParticleHeld && r.pixiKeyParticleHeld.bytes > 0 ? r.pixiKeyParticleHeld.byte : -1,
+        pixiKeyParticleBase: keyed && r.pixiKeyParticleHeld && r.pixiKeyParticleHeld.bytes > 0 ? keyedKeys(emit) - (emit.keyedParticles | 0) : 0,
+        pixiKeyParticles: keyed && r.pixiKeyParticleHeld && r.pixiKeyParticleHeld.bytes > 0 ? emit.keyedParticles | 0 : 0,
         // E-372: pre-render's sun frames' region (gpuPackClient.js keyedSunViews), -1 without DirectionalSprite.
         keyedSunByte: r.keyedSun ? r.keyedSun.byte : -1,
         // DX-ONEPATH decision 1: its light table's lights, and its pool: at the region's end when its words were known
@@ -488,7 +512,8 @@ export function renderQueueMemoryBytes(maxItems, queueBytes, gpuQueueBytes, emit
 /**
  * Every region createRenderQueueMemory lays out, from byte 0: wasmMemoryMap's renderQueueMemoryRegions and the regions
  * added after them (sun frames, the decoration list, E-193's keyed marks, E-361's held textures, DX-ONEPATH's held
- * poses, pose records and keyed results, its item 4's caster ways). The ASan cases place
+ * poses, pose records and keyed results, its item 4's caster ways, the emit's texture tables, N-521's particles' short
+ * held words). The ASan cases place
  * a memory's regions one by one from it (tests/asan/kernels/preRenderEmit.mjs).
  * @returns {{ regions: Record<string, { byte: number, bytes: number, owner: string }>, bytes: number, pages: number }}
  */
@@ -496,7 +521,7 @@ export function renderQueueMemoryMap(maxItems, queueBytes, gpuQueueBytes, emit =
   const n = maxItems | 0;
   const tableBytes = GPU_PACK_TABLE_SLOTS * GPU_PACK_COLUMNS.length * 4;
   const pixiExtra = pixiExtraSpec(emit, n);
-  return withEmitTextureRegion(withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra), pixiExtra, n), emit), emit);
+  return withKeyedParticleHeldRegion(withEmitTextureRegion(withCasterWaysRegion(withKeyedPoseRegions(withKeyedHeldTexRegion(withKeyedMarksRegion(withDecorationListRegion(withSunFrameRegions(renderQueueMemoryRegions(queueBytes | 0, gpuQueueBytes | 0, n, tableBytes, emit, stamp, sway, pixiPack ? n : 0, collect, painter, pixiExtra), emit), collect), pixiExtra, n), pixiExtra), pixiExtra, n), emit), emit), pixiExtra, emit);
 }
 
 function stampLayout(r, stamp) {

@@ -557,7 +557,9 @@ export class InstancedSpriteBatch {
    *   the shadow stream's region, which enableKeyedShadows turns on for the sun's pass over these instances. DX-ONEPATH:
    *   `extraByte`, the pack's further results (the instance stream changed, the keys it sent); `posesByte`, `posesBlock`,
    *   `poseRecordsByte` and `poseRecordCap`, the poses a by-row batch's GPU holds and the pose diff's records
-   *   (renderQueueMemory.js pixiKeyPoses, pixiKeyPoseRecords), without which every row's pose goes up every frame
+   *   (renderQueueMemory.js pixiKeyPoses, pixiKeyPoseRecords), without which every row's pose goes up every frame.
+   *   N-521: `particleHeldByte`, `particleKeyBase` and `particleKeys`, the keyed CPU particles' short held words
+   *   (renderQueueMemory.js pixiKeyParticleHeld), with which the pack takes still particle rows out of its marks first
    * @param {object|null} [opts.opaquePass] - E-448 (opaquePass.js): the instances whose frames are binary drawn first,
    *   nearest first, unblended, writing depth (opaqueHost, which the caller puts right before the batch's own mesh), and
    *   the batch's own mesh testing it: on WebGL the record texture helper its rectangles' texture is made with
@@ -785,6 +787,10 @@ export class InstancedSpriteBatch {
       heldKeys: k && k.heldByte > 0 ? k.keyRows | 0 : 0,
       // E-361: their texture words apart, a key's each (byte 0: in the held words).
       heldTexByte: k && k.heldByte > 0 && k.heldTexByte > 0 ? k.heldTexByte | 0 : 0,
+      // N-521: the keyed CPU particles' held words in short, particleKeys keys from particleKeyBase (byte 0: none).
+      particleHeldByte: k && k.heldByte > 0 && k.particleHeldByte > 0 && k.particleKeys > 0 ? k.particleHeldByte | 0 : 0,
+      particleKeyBase: k && k.heldByte > 0 && k.particleHeldByte > 0 && k.particleKeys > 0 ? k.particleKeyBase | 0 : 0,
+      particleKeys: k && k.heldByte > 0 && k.particleHeldByte > 0 && k.particleKeys > 0 ? k.particleKeys | 0 : 0,
       // E-193: the pack's marks, a bit a queue row of markRows (byte 0: none, no keyed frame), its scratch.
       marksByte: k && k.marksByte > 0 ? k.marksByte | 0 : 0,
       markRows: k && k.marksByte > 0 ? k.markRows | 0 : 0,

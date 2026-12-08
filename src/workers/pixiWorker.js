@@ -2270,6 +2270,10 @@ class PixiRenderer extends AbstractWorker {
           poseRecordsByte: layout.pixiKeyPoseRecordsByte ?? -1,
           poseRecordCap: layout.pixiKeyPoseRecordCap | 0,
           extraByte: layout.pixiKeyExtraByte ?? -1,
+          // N-521: the keyed CPU particles' short held words (particleKeys keys from particleKeyBase; -1: none).
+          particleHeldByte: layout.pixiKeyParticleHeldByte ?? -1,
+          particleKeyBase: layout.pixiKeyParticleBase | 0,
+          particleKeys: layout.pixiKeyParticles | 0,
         }
       : null;
   }
