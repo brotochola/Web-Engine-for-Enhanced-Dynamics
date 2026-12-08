@@ -6,6 +6,24 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 8 December 2026 — People Who Stay on Screen While Fire Flies Over Them
+
+**In the LPC Blast demo, every person vanished for a moment (N-522).** It happened whenever an explosion was in the
+air, about a third to two thirds of the frames. Nothing was hidden: logic had them all active, the render queue had
+room, and the chunks were built right. With `renderer.ySort` on and a GPU particle layer that sorts with the entities
+(Blastforge's explosions do), the entities batch is drawn in pieces around the particle groups. Each piece is a range
+of instances, and the first piece starts at instance 0.
+
+**WebGL's way of starting a draw at instance N did not know whole numbers.** Chrome's WebGL has no base instance
+without flags, so a range is drawn by pointing each instance attribute N instances further. That code knew only float
+attributes and skipped the draw when it met anything else. Since 1 December the keyed frames are on by default, and
+their geometry carries each sprite's row as a `uint32`. From then on, every piece past the first was skipped. WebGPU
+never had it: its draw takes the first instance itself.
+
+**Now integer attributes are pointed too**, with `vertexAttribIPointer`, as Pixi binds them. A format the code still
+cannot point says so once in the console instead of emptying the screen in silence. In the demo, on the GTX 1650:
+frames without a single person went from 275–625 of about 960 to 0 of 959.
+
 ## Tuesday 8 December 2026 — A Falling Body's Shadow Never Thins to a Stick, and a Lying One Hugs It
 
 **The owner watched the film of the fall and found three things.** A forward fall's shadow went thin as a stick on

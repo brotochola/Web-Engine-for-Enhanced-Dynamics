@@ -293,6 +293,62 @@ test('instance ranges: WebGL without the extension points the instance attribute
   assert.equal(log[log.length - 1][0], 'pixi-draw', 'no range: Pixi\'s own draw');
 });
 
+test('N-522: WebGL without the extension points an integer instance attribute (a by-row keyed aInstRow) further too', (t) => {
+  // The entities batch's by-row keyed frames read each instance's queue row from a uint32 attribute. The fallback knew
+  // float formats only and skipped the draw of every range not starting at 0: with GPU particle groups y-sorted among
+  // the entities (E-448's chunks), every entity past the first chunk vanished.
+  const log = [];
+  const gl = {
+    TRIANGLES: 4, FLOAT: 0x1406, INT: 0x1404, UNSIGNED_SHORT: 0x1403, UNSIGNED_INT: 0x1405, ARRAY_BUFFER: 0x8892,
+    getExtension: () => null,
+    bindBuffer: () => {},
+    vertexAttribPointer: (loc, size, type, norm, stride, offset) => log.push(['ptr', loc, size, type, stride, offset]),
+    vertexAttribIPointer: (loc, size, type, stride, offset) => log.push(['iptr', loc, size, type, stride, offset]),
+    drawElementsInstanced: (mode, n, type, offset, count) => log.push(['draw', count]),
+  };
+  const rows = {};
+  const slots = {};
+  const geometry = {
+    weedFirstInstance: 5,
+    instanceCount: 7,
+    topology: 'triangle-list',
+    indexBuffer: { data: new Uint16Array(6) },
+    attributes: {
+      aQuad: { buffer: {}, format: 'float32x2', stride: 8, offset: 0 },
+      aInstRow: { buffer: rows, format: 'uint32', stride: 4, offset: 0, instance: true },
+      aInstSlot: { buffer: slots, format: 'float32', stride: 16, offset: 0, instance: true },
+      aInstWay: { buffer: rows, format: 'sint32x2', stride: 12, offset: 4, instance: true },
+    },
+  };
+  const geometrySystem = { _activeGeometry: null, bind(g) { this._activeGeometry = g; }, draw() { log.push(['pixi-draw']); } };
+  const renderer = { gl, geometry: geometrySystem, buffer: { getGlBuffer: () => ({ buffer: 'glbuf' }) } };
+  assert.equal(installInstanceRangeDraw(renderer, false), 'repoint');
+  const program = { _attributeData: { aQuad: { location: 0 }, aInstRow: { location: 1 }, aInstSlot: { location: 2 }, aInstWay: { location: 3 } } };
+  geometrySystem.bind(geometry, program);
+  geometrySystem.draw('triangle-list', 6, 0, 7);
+  assert.deepEqual(log, [
+    ['iptr', 1, 1, gl.UNSIGNED_INT, 4, 5 * 4],
+    ['ptr', 2, 1, gl.FLOAT, 16, 5 * 16],
+    ['iptr', 3, 2, gl.INT, 12, 4 + 5 * 12],
+    ['draw', 7],
+    ['iptr', 1, 1, gl.UNSIGNED_INT, 4, 0],
+    ['ptr', 2, 1, gl.FLOAT, 16, 0],
+    ['iptr', 3, 2, gl.INT, 12, 4],
+  ]);
+
+  // A format it cannot point: the range is not drawn (it would read another instance's words), said once.
+  const warned = [];
+  t.mock.method(console, 'warn', (msg) => warned.push(msg));
+  geometry.attributes.aInstHalf = { buffer: rows, format: 'float16x2', stride: 4, offset: 0, instance: true };
+  program._attributeData.aInstHalf = { location: 4 };
+  log.length = 0;
+  geometrySystem.draw('triangle-list', 6, 0, 7);
+  geometrySystem.draw('triangle-list', 6, 0, 7);
+  assert.equal(log.filter((l) => l[0] === 'draw').length, 0);
+  assert.equal(warned.length, 1);
+  assert.match(warned[0], /aInstHalf has format float16x2/);
+});
+
 test('N-189: a WebGL range gives the program its first instance for the draw, then 0 (base instance or not)', () => {
   for (const withExt of [false, true]) {
     const log = [];

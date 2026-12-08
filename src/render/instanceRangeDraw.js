@@ -10,8 +10,18 @@
 // GPU particle layers draw ring slices with it (gpuParticleBatch.js), and the y-sort painter's proxies draw the
 // entities batch in chunks (gpuParticleProxies.js).
 
-/** Components and GL type of the float formats instance attributes use. */
-const FLOAT_FORMATS = Object.freeze({ float32: 1, float32x2: 2, float32x3: 3, float32x4: 4 });
+/**
+ * The formats instance attributes use: [components, kind], kind FLOAT (vertexAttribPointer, gl.FLOAT) or UINT / SINT
+ * (vertexAttribIPointer, as Pixi binds an integer attribute: N-522, a by-row keyed frame's aInstRow is a uint32).
+ */
+const FLOAT = 0;
+const UINT = 1;
+const SINT = 2;
+const INSTANCE_FORMATS = Object.freeze({
+  float32: [1, FLOAT], float32x2: [2, FLOAT], float32x3: [3, FLOAT], float32x4: [4, FLOAT],
+  uint32: [1, UINT], uint32x2: [2, UINT], uint32x3: [3, UINT], uint32x4: [4, UINT],
+  sint32: [1, SINT], sint32x2: [2, SINT], sint32x3: [3, SINT], sint32x4: [4, SINT],
+});
 
 /**
  * Hook `renderer` once. Returns how ranges are drawn: 'firstInstance' (WebGPU), 'baseInstance' (the WebGL
@@ -66,6 +76,9 @@ export function installInstanceRangeDraw(renderer, useWebGpu) {
   };
   const draw = geometrySystem.draw.bind(geometrySystem);
   const MODES = { 'point-list': gl.POINTS, 'line-list': gl.LINES, 'line-strip': gl.LINE_STRIP, 'triangle-list': gl.TRIANGLES, 'triangle-strip': gl.TRIANGLE_STRIP };
+  // A format the fallback cannot point further leaves the range undrawn (its attributes would read another instance's
+  // words): said once per format, so a new attribute does not silently empty every range again (N-522).
+  const unknownFormats = new Set();
   const point = (geometry, first) => {
     let ok = true;
     for (const name in geometry.attributes) {
@@ -73,14 +86,22 @@ export function installInstanceRangeDraw(renderer, useWebGpu) {
       if (!attribute.instance) continue;
       const data = program?._attributeData?.[name];
       if (!data || data.location < 0) continue;
-      const size = FLOAT_FORMATS[attribute.format];
-      if (!size) {
+      const layout = INSTANCE_FORMATS[attribute.format];
+      if (layout === undefined) {
         ok = false;
+        if (!unknownFormats.has(attribute.format)) {
+          unknownFormats.add(attribute.format);
+          console.warn(`[WeedJS] instance ranges on WebGL: ${name} has format ${attribute.format}, which they cannot point `
+            + 'further without WEBGL_draw_instanced_base_vertex_base_instance: those ranges are not drawn');
+        }
         continue;
       }
       const glBuffer = bufferSystem.getGlBuffer(attribute.buffer);
       gl.bindBuffer(gl.ARRAY_BUFFER, glBuffer.buffer);
-      gl.vertexAttribPointer(data.location, size, gl.FLOAT, false, attribute.stride, (attribute.offset | 0) + first * attribute.stride);
+      const offset = (attribute.offset | 0) + first * attribute.stride;
+      const kind = layout[1];
+      if (kind === FLOAT) gl.vertexAttribPointer(data.location, layout[0], gl.FLOAT, false, attribute.stride, offset);
+      else gl.vertexAttribIPointer(data.location, layout[0], kind === UINT ? gl.UNSIGNED_INT : gl.INT, attribute.stride, offset);
     }
     return ok;
   };
