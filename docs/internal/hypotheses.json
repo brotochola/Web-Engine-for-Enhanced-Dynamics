@@ -28190,6 +28190,17 @@
       "date": "2026-12-08",
       "result": "",
       "records": []
+    },
+    {
+      "id": "N-528",
+      "kind": "speed",
+      "area": "render",
+      "title": "Keyed pack under churn: a statics diff of the packed tint alone sends a 2-word colour record, not the 64-byte row (N-521's follow-up)",
+      "statusText": "Idea from N-521's churn trace (R-2331): keyedPackStressScene ?churn=0.5 goes dense, and Pixi's 2.1 ms is mostly reading, comparing and rewriting the held words; a colour record saves the row's stores, not the reads or compares, so the gain is unsure. Premise not measured yet: time a probe of wasm/gpuPack.c (in pack_keyed, after `c->over += !listed`, when diff is the tint bit alone write [slot, s1 lane 1] and h[5] only, then return) against HEAD with `gpuPackKeyedMicrobench --rows 150000 --entities 150000 --dirty 0.5 --order queue --marked --change tint`. Only if the kernel gains clearly: the records' landing loop and count in keyed_send/extra, gpuPackClient, instancedSpriteBatch's cost model, a GL third draw with colorMask(false,true,false,false), the WebGPU scatter, tests, then ABAB on the stress scene, a Predator gate and pictures on both GPUs. Parked 2026-12-08 at the owner's stop.",
+      "status": "open",
+      "date": "2026-12-08",
+      "result": "",
+      "records": []
     }
   ],
   "records": [
