@@ -63,18 +63,26 @@ function loop(stop, turn) {
   }
 }
 
-/** weedjsPost's publishChildList as shipped (a closure's function: its text, with its variables handed in). */
-function shippedPublishChildList(words, published) {
+/**
+ * weedjsPost's publishChildList as shipped. It lives in a closure and reads the child-links block's module variables
+ * (linkFence, childKind, CHILD_BODYLESS, ...), so the whole block runs here, declarations and all, and the function is
+ * called on the state the block holds. A variable the block does not declare is not guessed: the function body is
+ * strict, so a read or an assignment of a name the block lacks throws a ReferenceError naming it.
+ * Returns publish(list, queued, count): `entries` is the most the list holds, each of them a body-less child.
+ */
+function shippedPublishChildList(words, published, entries) {
   const post = fs.readFileSync(path.join(ROOT, 'src/box2d/weedjsPost.js'), 'utf8');
-  const at = post.indexOf('function publishChildList()');
-  const end = post.indexOf('// child-links-end', at);
-  if (at < 0 || end < 0) throw new Error('publishChildList not found in weedjsPost.js');
-  return new Function('linkWords', 'linkPublished', `
-    const linkFence = new Int32Array(new SharedArrayBuffer(4));
-    let childPublishDue = false, childList = null, childQueued = null, childCount = 0;
-    ${post.slice(at, end)}
+  const start = post.indexOf('// child-links-start');
+  const end = post.indexOf('// child-links-end', start);
+  if (start < 0 || end < 0) throw new Error('child-links block not found in weedjsPost.js');
+  return new Function('words', 'published', 'entries', `
+    'use strict';
+    ${post.slice(start, end)}
+    linkWords = words;
+    linkPublished = published;
+    childKind = new Uint8Array(entries).fill(CHILD_BODYLESS);
     return (list, queued, count) => { childList = list; childQueued = queued; childCount = count; publishChildList(); };
-  `)(words, published);
+  `)(words, published, entries);
 }
 
 const LIST_N = 2000;
@@ -346,7 +354,7 @@ export const CASES = {
     writers: 1,
     setup: () => ({ words: new SharedArrayBuffer(64), list: new SharedArrayBuffer(LIST_N * 4) }),
     write({ words, list }, stop) {
-      const publish = shippedPublishChildList(new Int32Array(words), new Int32Array(list));
+      const publish = shippedPublishChildList(new Int32Array(words), new Int32Array(list), LIST_N);
       const queued = new Uint8Array(LIST_N * 2);
       const lists = [0, 1].map((parity) => Int32Array.from({ length: LIST_N }, (_, i) => i * 2 + parity));
       return loop(stop, (k) => {
