@@ -302,7 +302,17 @@ function standShare(L) {
   const x = Math.min(Math.max(groundTop(L) / SLAB_ROWS - 1, 0), 1);
   return x * x;
 }
-function groundPoint(L, q, stand, across) {
+/** PIECE_TURNED_LEAST_SPAN: a standing untilted layer's least across extent, a share of its width. */
+const LEAST_SPAN = 0.75;
+/** The layer's x edge in u (weedPieceGroundPoint's du): corner (1, y) less corner (0, y), along its tip. */
+function layerSpanU(L) {
+  const [tx, ty] = layerTip(L);
+  const a = layerPoint(L, [1, 0]);
+  const b = layerPoint(L, [0, 0]);
+  return tx * (a[0] - b[0]) + ty * (a[1] - b[1]);
+}
+/** `spread` false: the terms without the least span (what N-489 and N-515's parity compare). */
+function groundPoint(L, q, stand, across, spread = true) {
   const p = layerPoint(L, q);
   const [tx, ty] = layerTip(L);
   const k = tiltK(L);
@@ -316,11 +326,19 @@ function groundPoint(L, q, stand, across) {
   const wide = stand * u * cw;
   const slab = SLAB_ROWS * (1 - stand * Math.abs(tx));
   const facing = Math.min(Math.max(Math.sign(tx) * (across[0] * tx + across[1] * ty) * 5, -1), 1);
+  const fw = 1 + (facing - 1) * lean ** 3;
+  let w = wide * fw;
+  if (spread) {
+    const du = layerSpanU(L);
+    const span = (across[0] * cw * (1 - stand) + across[1] * lean * ty + stand * cw * fw) * du;
+    const least = L.tilt ? 0 : LEAST_SPAN * stand * (1 - lean ** 8) * Math.abs(du);
+    w += (q[0] - 0.5) * (span < 0 ? -1 : 1) * Math.max(least - Math.abs(span), 0);
+  }
   return [
     (L.seamX ?? 0) + lean * v * ty + u * cw - wide,
     L.seamY + Math.max(-h, 0) - (1 - k) * Math.max(h, 0) + lean * u * ty,
     Math.max(slab, k * h),
-    wide * (1 + (facing - 1) * lean ** 3),
+    w,
   ];
 }
 function baseShare(L) {
@@ -387,13 +405,14 @@ function goneOver(tilt, turn = 0) {
 const rad = (deg) => (deg * Math.PI) / 180;
 
 test('N-515: without a tilt every landing term is N-489\'s exactly (a product by 1, a difference less 0)', () => {
+  // The least span (the owner's 2026-12-08 look) is a term of its own, added after these: compared without it.
   let compared = 0;
   for (let deg = -180; deg <= 180; deg += 0.37) {
     for (const L of [falling(rad(deg)), falling(rad(deg), 3), ...pose(rad(deg)), ...pose(rad(deg), true)]) {
       for (const sun of [SUN, SUN_BEHIND, SUN_135]) {
         const stand = standShare(L);
         for (const q of [...CORNERS, [0.5, 0], [0.3, 0.7]]) {
-          assert.deepEqual(groundPoint(L, q, stand, [sun.perpX, sun.perpY]), groundPointN489(L, q, stand, [sun.perpX, sun.perpY]));
+          assert.deepEqual(groundPoint(L, q, stand, [sun.perpX, sun.perpY], false), groundPointN489(L, q, stand, [sun.perpX, sun.perpY]));
           compared++;
         }
       }
@@ -654,5 +673,57 @@ test('N-489: tipping against the across, a pose keeps its width across the light
     const width = acrossRay(sunLanding(body, [0, 0.5], SUN_135), sunLanding(body, [1, 0.5], SUN_135));
     t.diagnostic(`${deg} degrees: ${width.toFixed(1)} px across the ray`);
     assert.ok(width >= 0.4 * body.w, `${deg} degrees: ${width.toFixed(2)} px across the ray`);
+  }
+});
+
+test('The owner, 2026-12-08: a turned layer\'s shadow keeps three quarters of its width across the light while it stands, fading as it lies; no jump', (t) => {
+  // The old forward fall facing away from the camera (the generator's again since that day): shoot_up_2's body, 21 x 48,
+  // its pivot 13 px from its left on its bottom row, mirrored, turned about its feet 3 px right of and 3 px above the
+  // ground point. Without the least span its shadow's top edge went down to 0.1 px across the ray at 62 degrees under
+  // lpcDeathScene's sun (a stick); the never-mirrored sun, one behind and one beside the character, and one from its
+  // other side as well.
+  const SUN_SIDE = { kx: 1.88, ky: 0, perpX: 0, perpY: 1, hs: 1, inv: 1 };
+  const SUN_225 = { kx: 1.33, ky: 1.33, perpX: -0.707, perpY: 0.707, hs: 1, inv: 1 };
+  const body = (deg, mirror) => ({ w: 21, h: 48, ax: 13 / 21, turn: rad(deg), mirror, foot: [3, -3], seamX: 3, seamY: -3 });
+  const topEnds = (L, sun) => [[0, 0], [1, 0]].map((q) => {
+    const at = sunLanding(L, q, sun);
+    return at.x * sun.perpX + at.y * sun.perpY;
+  }).sort((a, b) => a - b);
+  let thinnest = Infinity;
+  let worstStep = 0;
+  for (const sun of [SUN_135, SUN, SUN_BEHIND, SUN_SIDE, SUN_225]) {
+    for (const mirror of [true, false]) {
+      for (const sense of [-1, 1]) {
+        let prev = null;
+        for (let k = 20; k <= 360; k++) {
+          const deg = k / 4;
+          const L = body(sense * deg, mirror);
+          const ends = topEnds(L, sun);
+          const lean = Math.sin(rad(deg)) ** 4;
+          const least = LEAST_SPAN * standShare(L) * (1 - lean ** 8) * L.w;
+          // (The test suns' across, 0.707 a side, is 0.9997 long, as much short of the least as that.)
+          assert.ok(ends[1] - ends[0] >= least * 0.999 - 1e-9, `${deg} degrees: ${(ends[1] - ends[0]).toFixed(2)} px across, ${least.toFixed(2)} at least`);
+          // Past 72 degrees the body nears the floor (its shadow short) and the least fades towards the drawn footprint.
+          if (deg <= 72) thinnest = Math.min(thinnest, ends[1] - ends[0]);
+          // The top edge as a set (its ends sorted): where the span's sense turns its corners swap, the edge does not move.
+          if (prev) worstStep = Math.max(worstStep, Math.abs(ends[0] - prev[0]), Math.abs(ends[1] - prev[1]));
+          prev = ends;
+        }
+      }
+    }
+  }
+  t.diagnostic(`thinnest top edge to 72 degrees: ${thinnest.toFixed(1)} px of 21; worst step ${worstStep.toFixed(2)} px a quarter degree`);
+  assert.ok(thinnest > 0.55 * 21, 'never a stick');
+  assert.ok(worstStep < 0.5, 'no jump');
+  // Lying (lean 1) nothing is added: the footprint is the drawn one. A tilted layer is never spread.
+  for (const L of [body(90, true), body(-90, false), goneOver(45), goneOver(80), goneOver(90, Math.PI)]) {
+    for (const sun of [SUN_135, SUN_SIDE]) {
+      for (const q of CORNERS) {
+        const stand = standShare(L);
+        const a = groundPoint(L, q, stand, [sun.perpX, sun.perpY]);
+        const b = groundPoint(L, q, stand, [sun.perpX, sun.perpY], false);
+        assert.ok(a.every((v, i) => Math.abs(v - b[i]) < 1e-9), 'lying or tilted: no spread');
+      }
+    }
   }
 });

@@ -176,6 +176,10 @@ const PIECE_GROUND_UNIT = (1 / PIECE_POSITION_SCALE).toFixed(4);
 // (a lying torso, 20 to 25 cm of a 48-row body) set it apart from the body under a low sun; the owner, 2026-12-08: it
 // should hug the body closer. Two rows: a limb's thickness, about a third of the gap.
 const PIECE_GROUND_SLAB_ROWS = '2.0';
+// The owner, 2026-12-08: a turned pose's shadow went thin as a stick mid-fall (the old fall_forward up at 55 degrees under
+// lpcDeathScene's sun). A turned layer's shadow keeps at least this share of its own width across the light while it
+// stands, fading as it lies (weedPieceGroundPoint's `least`).
+const PIECE_TURNED_LEAST_SPAN = '0.75';
 const pieceReadGlsl = (ground) =>
   'uvec4 weedClipTexel(uint at) {\n' +
   `  return texelFetch(uAnimClips, ivec2(int(at & ${ANIM_TABLE_TEXELS - 1}u), int(at >> ${ANIM_TABLE_SHIFT}u)), 0);\n` +
@@ -309,7 +313,13 @@ const PIECE_GLSL =
  * cos; by lean³): a pose turned against the across would otherwise put its width down the screen while its drawn depth
  * (u t.y) goes up it, the two cancel, and its shadow is a line (fall_backward_down's 70-degree frame under lpcDeathScene's
  * sun). Some tilt between is edge on to the light (a card turning from facing it to facing away); by lean³ it is about 62
- * degrees, between the generator's 55 and 70.
+ * degrees, between the generator's 55 and 70. That flip and the drawn depth's across share cancel near it, which left a
+ * zero-thickness card's shadow a line for the frames on either side (the top edge 0.1 px of a 21 px body at 62 degrees
+ * under lpcDeathScene's sun). So an untilted layer's shadow keeps an across extent of at least PIECE_TURNED_LEAST_SPAN of
+ * its width (its x edge's u, du) times its stand share, fading by 1 - lean^8 as it lies (lying, its footprint is the
+ * drawn one): `span` is that extent as the terms give it, the spread the rest, half each way about the layer's middle
+ * (q.x - 0.5), so where span's sense turns the region is the same on both sides of it and nothing jumps (the body
+ * swept 5 to 90 degrees in 0.25-degree steps under five suns moves no top end more than 0.4 px a step).
  * The rest of the drawn offset, v's screen x part
  * (v t.y, where its length leans over the floor) and u's screen y part (u t.y, depth on the floor), moves the floor point
  * under the drawn body by `lean`, sin⁴ of the tip (0.03 at 25 degrees, 0.45 at 55, 0.94 at 80, 1 lying): the drawn
@@ -345,7 +355,9 @@ const PIECE_GROUND_GLSL =
   '// its x (from the seam\'s), which the caller turns across the light. t: its tip; u, v: its offset from the seam across\n' +
   '// and up the layer as it would stand; h: v\'s drawn height; lean: sin^4 of the tip; cw: the width\'s share of u, its full\n' +
   '// length (sign cos) leaning to cos; facing: the width\'s sense across `across` (the caller\'s, never mirrored) turning to\n' +
-  '// the drawing\'s own by lean^3. N-515: a tilted point stands h cos(tilt) high, its floor point the rest of h deep.\n' +
+  '// the drawing\'s own by lean^3; spread: an untilted layer\'s across extent kept to its least (PIECE_TURNED_LEAST_SPAN of\n' +
+  '// its width while it stands, none lying), half each way. N-515: a tilted point stands h cos(tilt) high, its floor\n' +
+  '// point the rest of h deep.\n' +
   'vec4 weedPieceGroundPoint(vec2 q, vec4 trim, vec2 size, float stand, vec2 across) {\n' +
   '  vec2 l = (trim.xy + q * trim.zw - weedPieceAnchor * size) * weedPieceScale;\n' +
   '  vec2 d = weedPieceOff + vec2(weedPieceRot.x * l.x - weedPieceRot.y * l.y, weedPieceRot.y * l.x + weedPieceRot.x * l.y) - weedPieceSeam;\n' +
@@ -358,7 +370,15 @@ const PIECE_GROUND_GLSL =
   '  float wide = stand * u * cw;\n' +
   '  float slab = weedPieceSlab * (1.0 - stand * abs(t.x));\n' +
   '  float facing = clamp(sign(t.x) * dot(across, t) * 5.0, -1.0, 1.0);\n' +
-  '  return vec4(weedPieceSeam.x + lean * v * t.y + u * cw - wide, weedPieceSeam.y + max(-h, 0.0) - (1.0 - weedPieceTiltK) * max(h, 0.0) + lean * u * t.y, max(slab, weedPieceTiltK * h), wide * (1.0 + (facing - 1.0) * lean * lean * lean));\n' +
+  '  float fw = 1.0 + (facing - 1.0) * lean * lean * lean;\n' +
+  '  float du = trim.z * weedPieceScale.x * dot(t, weedPieceRot);\n' +
+  '  float span = (across.x * cw * (1.0 - stand) + across.y * lean * t.y + stand * cw * fw) * du;\n' +
+  '  float l8 = lean * lean;\n' +
+  '  l8 *= l8;\n' +
+  '  l8 *= l8;\n' +
+  `  float least = weedPieceTilted ? 0.0 : ${PIECE_TURNED_LEAST_SPAN} * stand * (1.0 - l8) * abs(du);\n` +
+  '  float spread = (span < 0.0 ? -1.0 : 1.0) * max(least - abs(span), 0.0);\n' +
+  '  return vec4(weedPieceSeam.x + lean * v * t.y + u * cw - wide, weedPieceSeam.y + max(-h, 0.0) - (1.0 - weedPieceTiltK) * max(h, 0.0) + lean * u * t.y, max(slab, weedPieceTiltK * h), wide * fw + (q.x - 0.5) * spread);\n' +
   '}\n' +
   '// N-487: the share of ShadowCaster.baseRadius a grounded layer stands on: all of it upright, none lying (1 - lean, as\n' +
   '// weedPieceGroundPoint tips it; N-515: 1 - sin^4 of a tilt), so a lying body\'s footprint stays under it.\n' +
@@ -392,7 +412,14 @@ const PIECE_GROUND_WGSL =
   '  let wide = stand * u * cw;\n' +
   '  let slab = c.slab * (1.0 - stand * abs(t.x));\n' +
   '  let facing = clamp(sign(t.x) * dot(across, t) * 5.0, -1.0, 1.0);\n' +
-  '  return vec4<f32>(c.seam.x + lean * v * t.y + u * cw - wide, c.seam.y + max(-h, 0.0) - (1.0 - c.tiltK) * max(h, 0.0) + lean * u * t.y, max(slab, c.tiltK * h), wide * (1.0 + (facing - 1.0) * lean * lean * lean));\n' +
+  '  let fw = 1.0 + (facing - 1.0) * lean * lean * lean;\n' +
+  '  let du = trim.z * c.scale.x * dot(t, c.rot);\n' +
+  '  let span = (across.x * cw * (1.0 - stand) + across.y * lean * t.y + stand * cw * fw) * du;\n' +
+  '  let l2 = lean * lean;\n' +
+  '  let l8 = l2 * l2 * l2 * l2;\n' +
+  `  let least = select(${PIECE_TURNED_LEAST_SPAN} * stand * (1.0 - l8) * abs(du), 0.0, c.tilted);\n` +
+  '  let spread = select(1.0, -1.0, span < 0.0) * max(least - abs(span), 0.0);\n' +
+  '  return vec4<f32>(c.seam.x + lean * v * t.y + u * cw - wide, c.seam.y + max(-h, 0.0) - (1.0 - c.tiltK) * max(h, 0.0) + lean * u * t.y, max(slab, c.tiltK * h), wide * fw + (q.x - 0.5) * spread);\n' +
   '}\n' +
   '// N-487: the share of ShadowCaster.baseRadius a grounded layer stands on (PIECE_GROUND_GLSL\'s weedPieceBaseShare).\n' +
   'fn weedPieceBaseShare(c: WeedCast) -> f32 {\n' +

@@ -220,8 +220,12 @@ test('the piece forms read the step\'s ground code; the casters\' maps stand a g
     'its tip; its offset from the seam across and up the layer as it would stand');
   assert.ok(sun.includes('  float lean = t.y * t.y * t.y * t.y;\n  float cw = lean * t.x + (1.0 - lean) * sign(t.x);\n  float wide = stand * u * cw;\n  float slab = weedPieceSlab * (1.0 - stand * abs(t.x));\n'), 'lean; its width, full length leaning to cos; its share of its x, from the seam\'s; the slab, thinned as it stands');
   assert.ok(sun.includes('  float facing = clamp(sign(t.x) * dot(across, t) * 5.0, -1.0, 1.0);\n'), 'its width\'s sense: the drawing\'s own beside the across');
-  assert.ok(sun.includes('  return vec4(weedPieceSeam.x + lean * v * t.y + u * cw - wide, weedPieceSeam.y + max(-h, 0.0) - (1.0 - weedPieceTiltK) * max(h, 0.0) + lean * u * t.y, max(slab, weedPieceTiltK * h), wide * (1.0 + (facing - 1.0) * lean * lean * lean));\n'),
-    'the floor point: towards under the drawn one by sin^4 of the tip (as drawn below the row), a tilt\'s rest of h deep; its height times the tilt\'s cosine; the slab at least');
+  assert.ok(sun.includes('  return vec4(weedPieceSeam.x + lean * v * t.y + u * cw - wide, weedPieceSeam.y + max(-h, 0.0) - (1.0 - weedPieceTiltK) * max(h, 0.0) + lean * u * t.y, max(slab, weedPieceTiltK * h), wide * fw + (q.x - 0.5) * spread);\n'),
+    'the floor point: towards under the drawn one by sin^4 of the tip (as drawn below the row), a tilt\'s rest of h deep; its height times the tilt\'s cosine; the slab at least; the width\'s sense, and the spread');
+  assert.ok(sun.includes('  float fw = 1.0 + (facing - 1.0) * lean * lean * lean;\n  float du = trim.z * weedPieceScale.x * dot(t, weedPieceRot);\n  float span = (across.x * cw * (1.0 - stand) + across.y * lean * t.y + stand * cw * fw) * du;\n'),
+    'the layer\'s across extent as the terms give it');
+  assert.ok(sun.includes('  float least = weedPieceTilted ? 0.0 : 0.75 * stand * (1.0 - l8) * abs(du);\n  float spread = (span < 0.0 ? -1.0 : 1.0) * max(least - abs(span), 0.0);\n'),
+    'an untilted layer\'s least across extent, three quarters of its width while it stands, none lying; the spread the rest');
   assert.ok(sun.includes('  vLocal = aQuad;\n') && !sun.includes('weedQuad') && !sun.includes('GroundQuad'), 'the sun: the whole layer sampled, no cut');
   assert.ok(lamp.includes('(uTileWorld.z > 0.5 && zPerRow <= lamp.z)') && !lamp.includes('weedPieceGrounded && zPerRow'), 'the lamps: no grounded layer left out');
   assert.ok(lamp.includes('if (weedPiece && weedPieceGrounded && uTileWorld.z < 0.5) {'), 'the lamps: a grounded layer on its own path in the floor\'s half');
@@ -245,7 +249,8 @@ test('the piece forms read the step\'s ground code; the casters\' maps stand a g
     assert.ok(out.includes('  return (c.seam.y - y) * c.tiltK;\n'), `${form}: its top, its real height`);
     assert.ok(out.includes(' * l.y) - c.seam;\n  let t = c.tip;\n  let u = t.x * d.x + t.y * d.y;\n  let v = t.y * d.x - t.x * d.y;\n  let h = v * t.x;\n'), `${form}: its tip, across and up`);
     assert.ok(out.includes('  let lean = t.y * t.y * t.y * t.y;\n  let cw = lean * t.x + (1.0 - lean) * sign(t.x);\n  let wide = stand * u * cw;\n  let slab = c.slab * (1.0 - stand * abs(t.x));\n'), `${form}: lean, its width from the seam's; the slab`);
-    assert.ok(out.includes('  return vec4<f32>(c.seam.x + lean * v * t.y + u * cw - wide, c.seam.y + max(-h, 0.0) - (1.0 - c.tiltK) * max(h, 0.0) + lean * u * t.y, max(slab, c.tiltK * h), wide * (1.0 + (facing - 1.0) * lean * lean * lean));\n'), `${form}: the floor point`);
+    assert.ok(out.includes('  return vec4<f32>(c.seam.x + lean * v * t.y + u * cw - wide, c.seam.y + max(-h, 0.0) - (1.0 - c.tiltK) * max(h, 0.0) + lean * u * t.y, max(slab, c.tiltK * h), wide * fw + (q.x - 0.5) * spread);\n'), `${form}: the floor point`);
+    assert.ok(out.includes('  let least = select(0.75 * stand * (1.0 - l8) * abs(du), 0.0, c.tilted);\n  let spread = select(1.0, -1.0, span < 0.0) * max(least - abs(span), 0.0);\n'), `${form}: the least across extent, the spread`);
     assert.ok(!out.includes('.low') && !out.includes('weedQuad') && !out.includes('GroundQuad'), `${form}: no low cut, no corner cut`);
   }
   assert.ok(sunWgsl.includes('  out.vLocal = aQuad;\n'), 'the sun, WGSL: the whole layer sampled');
