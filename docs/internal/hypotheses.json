@@ -28256,6 +28256,26 @@
       "result": "",
       "statusText": "Found 2026-12-08 reading the shaders for N-530; the owner: \"shadowCaster.setSprite({ anchorY }) deberia andar!\". shadowCaster.js documents anchorX/anchorY without a frame as moving the foot from the sprite's anchor (the anchorOffsetX/Y columns, which \"the shadow shaders add to the row's anchor\"). The rows carry them (aInstShadow.yz: anchor = aInstAnchor + offset), but the sun card's and the lamps' foot are worked out from aInstAnchor and the trim's bottom (instancedSpriteShadow.vert.glsl weed:sunCard, lampShadowMap.js lampMapVertex): the offset's y is read only by the old 2D point-light shadow, and its x only for the foot's column when the frame has no base. The WGSL twins not read yet. On a character of layers the call throws (N-487), unchanged.",
       "next": "With N-530 (the foot at the anchor, then plus the offset): the sun card and the lamps' card, WebGL and WebGPU; a test that both cards' foot moves by the offset; the doc kept as it is."
+    },
+    {
+      "id": "N-532",
+      "kind": "feature",
+      "area": "render",
+      "status": "open",
+      "date": "2026-12-08",
+      "title": "Height above the floor: Transform.z (px, negative up, as the particles), drawn z x heightScaleY higher but sorted by its floor y, its sun and lamp shadows cast from that height (detached from the body, shifted away from the light); vz and gravity in an optional component with a landing event; Box2D stays 2D",
+      "aliases": [
+        "transform z",
+        "height above floor",
+        "airborne",
+        "flying shadow detached",
+        "entity z"
+      ],
+      "refs": [],
+      "records": [],
+      "result": "",
+      "statusText": "Asked by the owner 2026-12-08 on lpcBlastScene: a thrown person's lamp shadow stays stuck to the figure, not on the floor. The demo lifts a child figure by localY = z (its own BlastedPeople component: z, vz, gravity), so the engine sees raised feet: the shadow and the y-sort come from the raised point. Discussed, nothing built. Proposed: a z column in Transform (every drawing reads it: one add an entity, no branch; z 0 is today; a child adds its parent's), and vz, gravity and a landing event (onLanded(speed)) in an optional component, since Box2D knows no height. What it touches: the drawing (offset up, culling bounds grown up, sort by the floor y); the sun's and the lamps' card raised to z, no floor shadow above a lamp's bulb (the largest part); light3d's heights plus z (a lamp lights a flyer from below and the side); z carried from Transform through pre-render to the GPU rows (WebGL, WebGPU, the wasm row packer); .lpc and Adobe piece layers; LightEmitter.elevation over the entity's z; mouse picking; debug. Physics unchanged: a flyer still collides in the plane unless the game filters it. Fits N-530: the anchor says where the picture meets the floor, z how high it is. The owner considered three.js for real shadows and dropped it (2026-12-08): a sprite there casts a flat card's shadow, which the engine's cards already do per light; it would replace or double the Pixi render, a point light's shadow is six renders, and the bundle grows by hundreds of KB. First estimate 3 to 5 days, before reading the paths.",
+      "next": "Read the paths (15 min) for a real estimate; the API's names are the owner's to OK (names above tentative). Then: Transform.z with the drawing, sort and culling; the shadows; light3d's heights; lpcBlast's BlastedPeople moved onto it (no child figure)."
     }
   ],
   "records": [
