@@ -28043,10 +28043,12 @@
       "area": "tools",
       "title": "raceStress's childList case copies publishChildList without childKind (added by DX-PARENTTREE): every race job of v0.17.0's measure:all stopped with a ReferenceError and no result",
       "statusText": "Found 2026-12-07 in measure-v0-16-0-v0-17-0 (race-linux-1, race-linuxArm-1, race-winArm-1). A tool fault, not the engine: shippedPublishChildList (tests/bench/ci/raceStress.mjs) evals the shipped function without the module variable it now reads. Fix the copy, then run the race task again on linux, linuxArm and winArm.",
-      "status": "open",
+      "status": "kept-hygiene",
       "date": "2026-12-07",
-      "result": "",
-      "records": []
+      "result": "Fixed in f7b5e89c (merge c70263cb): the case evaluates the shipped child-links block with childKind; raceStressShippedCases.test.js runs it in the Node suite. CI's race jobs not yet rerun (the owner submits race-n516.json).",
+      "records": [
+        "R-2322"
+      ]
     },
     {
       "id": "N-517",
@@ -28056,8 +28058,10 @@
       "statusText": "entityMessages waits for the messages since 69298ee0 (at most 5 s), not yet run on ARM. customWorkerHost and customWorkerRoutes still wait a fixed 20 ms. Next: a repeatTests request on linuxArm and winArm with the three files; if a message never arrives there, DX-MESSAGES has a real fault on ARM.",
       "status": "open",
       "date": "2026-12-07",
-      "result": "",
-      "records": []
+      "result": "Every test that waited a fixed 20 ms for MessagePort delivery waits for the messages since c70263cb (tests/helpers/portsDeliver.mjs, at most 5 s). Not yet run on ARM: the repeatTests request (linuxArm, winArm) waits for the owner to submit it.",
+      "records": [
+        "R-2323"
+      ]
     },
     {
       "id": "N-518",
@@ -28067,9 +28071,10 @@
       "statusText": "Read on the GTX 1650 2026-12-08 (R-2319). Particles' renderer x2: DX-ONEPATH's keyed default (d9e01475), now N-521. Not comparable (the scene's load changed): predatorCrowd, predator, boids. Kernels' losses are tens of us or other work (keyed packs, shadowStamp). Still open: decals renderer 0.995 -> 1.220 ms (+22 %, not d9e01475) and littleCity logic 2.366 -> 2.599 ms (+10 %), both 4/4 pairs with equal loads: bisect each like R-2319 (first-parent v0.16.0..v0.17.0, the one scene, 1 pair a step), then name the commit. The bundles' gzip +7.5 % is the packed stream (N-172), known.",
       "status": "open",
       "date": "2026-12-07",
-      "result": "",
+      "result": "Read on the GTX 1650 2026-12-08 (R-2319). Particles' renderer x2: d9e01475, now N-521. Decals renderer +22 %: a bisect without drawing at 1 pair a step names 4ed5d2fd (Merge opt/e565 part 2), not confirmed (noise the size of the step): next, bisect inside that branch at 2+ pairs, then 4ed5d2fd vs ac840f1c drawn. littleCity logic +10 %: level without drawing (2.169 vs 2.181 ms): next, the ends drawn. The bundles' gzip +7.5 % is the packed stream (N-172), known.",
       "records": [
-        "R-2319"
+        "R-2319",
+        "R-2324"
       ]
     },
     {
@@ -28105,7 +28110,10 @@
       "status": "open",
       "date": "2026-12-08",
       "result": "",
-      "records": []
+      "records": [
+        "R-2320",
+        "R-2321"
+      ]
     }
   ],
   "records": [
@@ -49623,6 +49631,64 @@
       "title": "Local sitting v0.16.0 vs v0.17.0 on the GTX 1650: particles' renderer doubled by DX-ONEPATH's keyed default (d9e01475); decals' renderer +22 % and littleCity's logic +10 % open; the rest level or not comparable",
       "verdict": "note",
       "text": "Local sitting 2026-12-08 00:50-01:14 on this PC (installed Chrome, GTX 1650, WebGL, drawing, headed window; sceneAb --draw --channel chrome --mode window, 4 pairs, src), v0.16.0 (4f396d2f) against v0.17.0 (4fc63bab). Primary: each worker's STEP_MS less WAIT_MS. A row counts only where the scene's loads (visible entities, render queue, particles) agree within 5 %:\n\n- Comparable, a real move (4/4 pairs): particles renderer 0.807 -> 1.623 ms (+101 %); decals renderer 0.995 -> 1.220 ms (+22 %); littleCity logic 2.366 -> 2.599 ms (+10 %). Small (4/4 but under 0.06 ms): balls renderer 0.236 -> 0.287, bunnyMark preRender 1.480 -> 1.504, decals logic 0.284 -> 0.347. Level: ray, bunnyMark's other workers.\n- Not comparable (loads differ): predatorCrowd (particles 2 919 -> 6 562, queue +9 %: its particle +17 % and preRender +17 % follow the load), predator (particles 97 -> 61), boids (visible entities 22 544 -> 7 608: boid.js changed). Their logic -39..-60 % stands as the demo as shipped, not as the engine.\n- The production-bundle pass was skipped: it could not say why.\n\nKernels on this CPU (sweep, 5 rounds, b's kernels on both sides' src), all slower in 5/5 or 4/5: gpuPackKeyedCrossCore 0.041 -> 0.096 ms, gpuPackCastersKeyed scan 0.069 -> 0.111 ms (tens of us a frame; and since DX-ONEPATH the keyed kernels write every sun and lamp frame: other work), shadowStampWasm 8 976 -> 2 957 ops/s (stamps keyed rows only since c201f8fb, e4ae6631: other work, checksums differ), spawnPath -11..-16 %, spawnSoA trickle -13 %, spriteBounds -10 %, spriteNameRead facadeCheck -27 %, setAnimation turn -13 %, preRenderCollectWasm -4..-11 %. None shows in a comparable scene above 0.06 ms.\n\nParticles' renderer, bisected (first-parent, particles alone, 1 pair a step, without drawing, bad at x1.4): last good 421307c4, first bad 5c195e95 (Merge dx/onepath-sprites, DX-ONEPATH steps 0-3). Inside it, d9e01475 alone (configDefaults, resolveSpritePipeline: keyed frames by default) against its parent d88b85ed, 2 pairs: renderer 0.98 -> 1.63 ms, preRender 2.58 -> 2.03 ms. The sprite pack moved from pre-render's thread to Pixi's: every one of the scene's ~38 800 queue rows moves every frame, so the keyed pose diff finds them all changed and Pixi packs and scatters them all (R-2222 had this as keyed's churn case: 3.83 / 3.38 ms against pre-render's pack 2.14 / 2.17, GTX / Radeon). Decals did not move at d9e01475 (renderer 1.13 -> 1.10): its +22 %, and littleCity's logic +10 %, come from elsewhere and are still open. Row N-521 holds the churn cost."
+    },
+    {
+      "id": "R-2320",
+      "date": "2026-12-08",
+      "time": "01:42",
+      "timeFrom": "recorded",
+      "title": "Premise: Pixi's keyed pack compares every CPU particle's statics each frame (always marked since E-492); 0.62 ms of a 0.97 ms pack at 38 800 still particles",
+      "verdict": "note",
+      "text": "Premise of N-521's first change, from a trace and the kernel, 2026-12-08 01:25-01:42 (installed Chrome, GTX 1650, WebGL, headed, src, main d65c8b48):\n\n- Trace (`runIntegratedWorkerBenchmark --headed --trace-cpu`, particleIntegrateStressScene, 38 753 queue rows, all CPU particles): Pixi's work outside `_waitForQueue` is ~2.4 ms a frame traced; `pack_sprites_keyed_rows` is 21.4 % of Pixi's busy samples, about 47 % of that work (~1.1 ms a frame traced). `keyed_pose_take` 2.0 % (the pose diff already takes a shifted frame's poses without comparing them), the arena's memory.copy 3.2 %, scatterStaticsGl 1.8 %, `_gpuRecordRowsGl` 2.1 %.\n- Kernel (gpuPackKeyedMicrobench, Node, 38 800 rows in the queue's order, new knobs `--order queue` and `--particle-change`): no particles and no marks 0.348 ms a pack (the stream loop); every row a marked CPU particle, none changed 0.971 ms (0 updates); a third with a new alpha 1.679 ms (12 794 updates). The compare of marked particles that did not change costs ~0.62 ms of the 0.97: ~16 ns a row, since Pixi gathers eleven queue columns that pre-render wrote on another core and 56 bytes of held words for each.\n- Why every particle is compared: since E-492 (R-2058) a keyed CPU particle row is always marked (preRenderEmit.c particle_row) and Pixi's held compare drops the unchanged ones. The particles stress scene's particles keep their statics from spawn (scale 0.4-1 per particle, no tween), so nearly all of the compare finds nothing.\n- Change: pre-render marks a particle slot only when the statics its row got (scale x and y, alpha, tint, texture) differ from a record of the ones that slot last emitted, under the records' epoch, through change_mark's K_SINCE and entrance rules: the pattern decorations (E-188 deco_key) and LiquidFun particles (E-194 lf_key) already use. A record is 32 bytes a slot (five words, the epoch, the two change words), allocated with the keyed particle slots.\n- Production callers: every keyed scene with CPU particles (all sprite scenes since DX-ONEPATH); Predator's particles are about two thirds still a frame (E-492's shape).\n- Gain expected: Pixi's renderer step -0.4 to -0.6 ms in particleIntegrateStressScene (1.62 ms untraced in R-2319: about -30 %), pre-render +0.1 to +0.15 ms (a 32-byte record read and compared for each particle row it already writes); keyedPackStressScene's churn case unchanged (no particles: its sends are real tint changes)."
+    },
+    {
+      "id": "R-2321",
+      "date": "2026-12-08",
+      "time": "02:11",
+      "timeFrom": "recorded",
+      "title": "Dropped: pre-render marks a keyed particle only when its statics changed (a record a slot); Pixi -32.5 % but pre-render +11 %, the scene's slowest worker",
+      "verdict": "dropped",
+      "text": "Tried and dropped: pre-render marks a keyed CPU particle only when its statics changed (765d7450: a 32-byte record a particle slot, the scale, alpha, tint and texture its row got, the epoch and change_mark's two words, as deco_key and lf_key mark decorations and LiquidFun particles), reverted in 53868165. Sittings 2026-12-08 01:51-02:06 by the result files, GTX 1650, installed Chrome, WebGL, headed, src, runPredatorAbab --pool, 4 pairs, particleIntegrateStressScene (38 400 queue rows, all CPU particles, loads within 0.3 %):\n\n- First pair of sittings (A 65685f02, B 765d7450): default load renderer 1.358 -> 0.975 ms (-28 %), pre-render 1.962 -> 2.572 (+31 %); ?maxParticles=200000 renderer 3.699 -> 3.059 (-17 %), pre-render 5.467 -> 6.401 (+17 %). The pre-render rows were not comparable: its WAIT_MS is E-198's wait for the vsync's pose, which turns itself off for 120 frames after a timeout, and A's runs waited (0.47-0.62 ms a frame in 3 of 4) while B's never did; pre-render's whole STEP_MS was the same on both sides (A 2.64 / 2.38 / 2.35 / 2.69, B 2.46 / 2.37 / 2.65 / 2.79) and its own time reads ~0.6 ms longer in a run that does not wait (A's one run without waits: 2.64). A trace of B (--trace-cpu) had emit_rows no larger than A's and Pixi's pack_sprites_keyed_rows down from 21.4 % to 10.7 % of Pixi's busy samples (270 -> 55 ms over the window).\n- Measurement tool added for it (4cc40264): `?waitForPose=0` in particleIntegrateStressScene (preRender.waitForPose false).\n- Decisive sitting, both sides with ?waitForPose=0 (A: 4cc40264 with 765d7450 reverted, B: 4cc40264): renderer 1.492 -> 1.007 ms (-32.5 %, better 4/4), pre-render 2.429 -> 2.700 ms (+11 %, worse 3/4; B 2.68-2.72 in every run), particle 1.329 -> 1.267, the rest under 0.4 ms and level.\n\nVerdict: dropped. The record compare costs pre-render about 7 ns a particle (0.27 ms for 38 400), moving more than half of the 0.49 ms Pixi saved onto the worker that is already the scene's slowest (and the busiest in most scenes: R-2220's typical case pre-render 5.7 against Pixi 2.1), so the scene's capacity drops. Next for N-521: keep the work on Pixi and make its compare of marked particles cheaper (the gather of eleven queue columns and 56 bytes of held words for each row, about 16 ns a row).",
+      "commits": [
+        "765d7450",
+        "4cc40264",
+        "53868165"
+      ]
+    },
+    {
+      "id": "R-2322",
+      "date": "2026-12-08",
+      "time": "01:35",
+      "timeFrom": "recorded",
+      "title": "raceStress's childList case runs weedjsPost's child-links block as shipped (f7b5e89c, merged c70263cb); CI's race jobs not yet rerun",
+      "verdict": "kept",
+      "text": "Fixed in f7b5e89c, merged in c70263cb (branch fix/n516-n517, an agent's worktree, reviewed here).\n\nWhat changed:\n- raceStress's childList case no longer copies publishChildList by hand. shippedPublishChildList evaluates the whole `// child-links-start` .. `// child-links-end` block of src/box2d/weedjsPost.js in strict mode, so the case runs the shipped code and its `childKind` (filled CHILD_BODYLESS here).\n- tests/node/raceStressShippedCases.test.js runs that case once, so a later edit of the block that breaks the copy fails in the Node suite instead of in CI's race jobs.\n\nChecked: Node suite at the merge, 4 166 tests, 0 failing. Not yet checked: CI's race jobs on GitHub. The request is ready (race-n516.json: raceStress on every platform). Submitting it pushes a branch while main has unpushed commits, so it waits for the owner: `node scripts/ciMeasure.mjs submit <request> --base main`, then status / wait / clean.",
+      "commits": [
+        "f7b5e89c",
+        "c70263cb"
+      ]
+    },
+    {
+      "id": "R-2323",
+      "date": "2026-12-08",
+      "time": "01:35",
+      "timeFrom": "recorded",
+      "title": "MessagePort tests wait for the messages (portsDeliver), not a fixed 20 ms (31eb17ee, merged c70263cb); not yet run on ARM",
+      "verdict": "note",
+      "text": "Merged in c70263cb (31eb17ee on branch fix/n516-n517, an agent's worktree, reviewed here). Every test that waited a fixed 20 ms for a MessagePort delivery now waits for the messages through tests/helpers/portsDeliver.mjs (`portsDeliver(arrived, settleMs = 20, limitMs = 5000)`: polls until a condition holds, then settles 20 ms, failing after 5 s):\n- customWorkerHost, customWorkerRoutes and textureUploadWriters.\n- entityMessages, which waited for its messages since 69298ee0, through the same helper.\n\nChecked: Node suite at the merge, 4 166 tests, 0 failing (x64, this PC). Not yet run on ARM, which is where they failed (v0.17.0's measure:all: entityMessages on Linux x64, Linux ARM and Windows ARM). The repeatTests request is ready (repeat-n517.json: the four files on linuxArm and winArm). Submitting it pushes a branch, so it waits for the owner. If a message never arrives there within 5 s, DX-MESSAGES has a real fault on ARM.",
+      "commits": [
+        "31eb17ee",
+        "c70263cb"
+      ]
+    },
+    {
+      "id": "R-2324",
+      "date": "2026-12-08",
+      "time": "02:19",
+      "timeFrom": "recorded",
+      "title": "Bisect without drawing: decals renderer's first bad 4ed5d2fd (Merge opt/e565 part 2) at 1 pair a step, not confirmed; littleCity logic's +10 % does not show without drawing",
+      "verdict": "note",
+      "text": "Bisect of the two rows R-2319 left open, 2026-12-08 02:12-02:19 by the log's times. sceneAb without drawing (A B B A, a worktree each side), first-parent v0.16.0 (4f396d2f) .. v0.17.0 (4fc63bab): 379 commits, 130 that can change a scene (docs, register, dist, version and Node-test-only commits skipped). A step is bad above the square root of the ends' ratio.\n\n- Decals renderer, 1 pair a step, ends 2 pairs: good 1.028 ms, bad 1.112 ms (x1.082 without drawing, against +22 % drawn in R-2319); threshold x1.040.\n  - Steps (A ms > B ms): cc2ec18b bad 1.022 > 1.090; b27ee10f bad 1.109 > 1.221; 6205a3d4 good 1.131 > 1.034; 17e1b7c2 good 1.201 > 1.208; 0469787c bad 1.059 > 1.182; 4ed5d2fd bad 1.053 > 1.103; ac840f1c good 1.240 > 1.042.\n  - First bad: 4ed5d2fd, Merge opt/e565 (part 2) (glFrameRecorder names draws and uploads by their Pixi buffers' labels). Last good: ac840f1c, Merge opt/e565 (part 1).\n  - Not confirmed. At 1 pair the noise is the size of the step: A's own side read 1.02 to 1.24 ms across the steps, and the last steps were decided by 0.05 ms.\n  - Next: bisect inside opt/e565 part 2 (merge-base .. 4ed5d2fd^2) at 2 pairs or more, then 4ed5d2fd against ac840f1c drawn, 4 pairs.\n- littleCity logic, 2 pairs: ends good 2.169 ms, bad 2.181 ms (x1.006), so the bisect stopped. The +10 % of R-2319 (2.366 -> 2.599 drawn) does not show without drawing. Next: the ends drawn (sceneAb --draw), and if they repeat it, a drawn bisect. A logic cost that shows only while drawing is a wait or a shared resource, not logic's own work.\n\nThe machine went to another session's sittings (N-522) right after, so neither next step has run."
     }
   ],
   "leads": [
