@@ -28079,6 +28079,17 @@
       "date": "2026-12-07",
       "result": "",
       "records": []
+    },
+    {
+      "id": "N-520",
+      "kind": "bug",
+      "area": "render",
+      "title": "bigAtlas fails on sheets with half-pixel frames (DX-ATLASDEDUP, new in v0.17.0): markSharedPictures copies a frame's texels as if its rectangle were whole pixels, overruns its buffer, and the scene never loads (bichosScene: bicho.json's frames are x 0.5, w 62.5)",
+      "statusText": "Found 2026-12-07 in measure-v0-16-0-v0-17-0's demo smoke (demos-linux-1-s2): bichosScene DEAD, 'Failed to generate BigAtlas: RangeError: offset is out of bounds' at Uint32Array.set in markSharedPictures (src/core/atlas/atlasDedup.js). All 128 frames of demos/img/bicho/bicho.json have half-pixel x/y/w/h (a TexturePacker export); with x 0.5 a row's subarray takes one texel more than the row holds and the last row overflows. Every machine, every browser: any game whose sheet has fractional frames cannot load on v0.17.0. Fix: the dedup reads the whole-pixel rectangle readImagePixels reads (floor the start, ceil the end) for the copy, the compare and the map cut, or leaves fractional frames out of the dedup; a node test with a half-pixel frame; test:demos did not catch it (only the CI demo smoke boots every scene).",
+      "status": "open",
+      "date": "2026-12-08",
+      "result": "",
+      "records": []
     }
   ],
   "records": [
