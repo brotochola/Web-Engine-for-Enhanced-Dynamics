@@ -6,6 +6,31 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 8 December 2026 (later) — A Stain Lies at the Angle It Landed
+
+**A floor stamp could not turn.** `Decal.stamp` took a place, a size, a tint and an alpha, and nothing else: an image
+meant to lie at 23 degrees was stamped straight. A particle that lands and stays (`stayOnTheFloor`) was stamped straight
+too, whatever angle it was drawn at, so a spinning body part snapped upright as it touched the floor. The LPC Blast demo
+hid it by timing every part's spin to land on a whole number of turns.
+
+**Now `Decal.stamp({ rotation })` turns the stamp**, in degrees, clockwise on screen like a sprite's or a particle's,
+and `{ min, max }` turns each stamp of a `count` its own way. A landing particle is stamped at the angle it is drawn
+at. The demo's parts now spin freely and lie where the spin left them.
+
+**A turn already at hand costs no trig.** An entity keeps its facing as a cosine and a sine (`forwardX`, `forwardY`),
+and emit takes those as `rotC` and `rotS`. `Decal.stamp` takes them too, with the same rule (both given, they win over
+`rotation`), and hands them to the stamp as they are. Nor does the options object cost anything: `stamp` is a small
+front that V8 inlines into its caller (409 bytes of bytecode, under the 460 limit), and once inlined the literal is
+never built. 768 stamps a tick from a small function: 0 bytes allocated a call, with `rotation`, with `rotC` / `rotS`,
+or with neither. With inlining turned off, the worst case, a literal costs 80 to 160 bytes a call and one object
+reused 32.
+
+**The straight stamp did not pay for it.** The WebAssembly stamp only takes the new loop when a stamp is turned; a
+straight one runs exactly the code it ran before (768 blood stamps a frame: 1 351 frames a second before, 1 374 after,
+the same). A turned stamp walks the box around the turned image, keeps on each row only the pixels that can fall
+inside it, and samples four pixels at a time: 307 frames a second for the same 768 stamps, all turned. The first
+version, one pixel at a time, made 135, and plain JavaScript makes 166.
+
 ## Tuesday 8 December 2026 — Two Slowdowns of v0.17.0, Found by Walking the History With the Screen On
 
 **Two rows of the v0.16.0 against v0.17.0 comparison were still unexplained (N-518).** The decals stress scene's

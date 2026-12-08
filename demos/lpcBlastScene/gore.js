@@ -7,21 +7,19 @@
 //
 // Everything here is a CPU particle with height (ParticleEmitter.emit): it starts in the air (z < 0 is up), falls with
 // gravity, may bounce, and when it lands for good (`stayOnTheFloor`) the particle worker stamps it into the decals and
-// frees it. So the parts and the blood stay on the ground as stains, like Blastforge's debris.
+// frees it, turned as it was drawn when it landed. So the parts and the blood stay on the ground as stains, like
+// Blastforge's debris, each part at the angle its spin left it.
 //
 // The engine draws these particles and stamps them, but cannot be asked where a particle is (no read-back) nor have one
-// particle leave others behind (no trails). Two things here work around that:
-//   - Blood trails: each flying part is thrown together with a few dozen drops on the same heading, slower. They fly in
-//     a line behind the part and land in a line behind where it lands: a streak of drops along its path.
-//   - Upright landings: the decal stamp has no rotation (it stamps the frame upright), so a part that spins in the air
-//     and lands at 130° would snap upright when stamped. Each part's spin is timed so that it lands on a whole number
-//     of turns: framesUntilLanding() repeats the particle worker's own steps (gravity, bounce, landing) to know when.
+// particle leave others behind (no trails). The blood trails work around that: each flying part is thrown together
+// with a few dozen drops on the same heading, slower. They fly in a line behind the part and land in a line behind
+// where it lands: a streak of drops along its path.
 //
 // Units are the particle system's: px per frame at 60 fps, px/frame² for gravity, degrees, milliseconds.
 
 import WEED from '/src/index.js';
 
-const { ParticleEmitter, Decal, AdobeAnimRegistry, PARTICLE_EASE, mixTint } = WEED;
+const { ParticleEmitter, Decal, AdobeAnimRegistry, mixTint } = WEED;
 
 const FPS = 60;
 export const FRAME_MS = 1000 / FPS;
@@ -43,11 +41,9 @@ const PART_SPREAD_FROM_BODY = 0.03;
 const PART_BOUNCES = 1;
 const PART_BOUNCINESS = 0.3;
 const PART_BOUNCE_FRICTION = 0.45;
-/**
- * Whole turns a part spins before landing, at most. Few: the worker may count the landing a frame off, and a frame of
- * spin is the angle the part snaps by when it is stamped.
- */
-const MAX_PART_TURNS = 2;
+/** How fast a part spins, degrees per ms, either way: one to three turns a second. */
+const PART_SPIN_MIN = 0.36;
+const PART_SPIN_MAX = 1.08;
 /** Lifespan past the landing a part is given, ms: room for a slower frame rate, which lands it a little later. */
 const LIFESPAN_MARGIN_MS = 3000;
 
@@ -153,7 +149,8 @@ const partConfig = {
   vz: 0,
   gravity: GORE_GRAVITY,
   lifespan: 1000,
-  rotation: { from: 0, to: 0, ease: PARTICLE_EASE.LERP },
+  rotation: { min: 0, max: 360 },
+  angularVelocity: 0,
   bounces: PART_BOUNCES,
   bounciness: PART_BOUNCINESS,
   bounceFriction: PART_BOUNCE_FRICTION,
@@ -300,7 +297,7 @@ export function burstIntoGibs({ x, y, character, direction, kickX, kickY, gibKic
   return emitted;
 }
 
-/** One part, thrown along the kick and fanned out, spinning to land upright; and its trail of drops. */
+/** One part, thrown along the kick and fanned out, spinning; and its trail of drops. */
 function throwPart(piece, x, y, headingX, headingY, partSpeed, gore) {
   // Its heading: the kick's, turned by up to PART_FAN either way and pushed out from the body's middle.
   const turn = (Math.random() + Math.random() - 1) * PART_FAN;
@@ -317,10 +314,9 @@ function throwPart(piece, x, y, headingX, headingY, partSpeed, gore) {
   // heighted particle must start in the air (z < 0), or it counts as landed at once.
   const z = Math.min(-1, piece.y);
 
+  // It lives past its landing, where the particle worker stamps it: framesUntilLanding() steps it as the worker does.
   const landingMs = framesUntilLanding(z, vz, GORE_GRAVITY, PART_BOUNCES, PART_BOUNCINESS) * FRAME_MS;
   const lifespan = Math.min(MAX_LIFESPAN_MS, Math.round(landingMs + LIFESPAN_MARGIN_MS));
-  // Its rotation turns evenly over its life; spun so that at landingMs it has made a whole number of turns.
-  const turns = (1 + Math.floor(Math.random() * MAX_PART_TURNS)) * (Math.random() < 0.5 ? -1 : 1);
 
   const p = partConfig;
   p.texture = piece.texture;
@@ -331,7 +327,7 @@ function throwPart(piece, x, y, headingX, headingY, partSpeed, gore) {
   p.vy = dy * speed;
   p.vz = vz;
   p.lifespan = lifespan;
-  p.rotation.to = (360 * turns * lifespan) / landingMs;
+  p.angularVelocity = random(PART_SPIN_MIN, PART_SPIN_MAX) * (Math.random() < 0.5 ? -1 : 1);
   let emitted = ParticleEmitter.emit(p);
 
   // The trail: drops on the same heading, slower and lower, landing in a line behind the part.

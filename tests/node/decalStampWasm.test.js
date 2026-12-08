@@ -9,11 +9,13 @@
 // fractional; both blend modes and one that is neither; blood.png, dense, sparse, opaque, 1 × 1 and
 // odd-sized textures; tiles of random bytes; a column map narrower than some clips. Each batch: the same
 // tiles and dirty flags as the JS, the tile count the JS loop reaches, and no byte written outside the
-// kernel's tiles, flags and column map. stampToTileBuffers has no rotation, so no stamp here rotates.
+// kernel's tiles, flags and column map. The upright batches carry no turn (cosine 1, sine 0); the turned ones mix in
+// stamps turned at random angles and at the edge turns (a half turn and quarter turns given exactly, a NaN cosine, a
+// zero vector, a sine of 1e-7), against stampRotatedToTileBuffers.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { stampToTileBuffers } from '../reference/decalStamp.mjs';
+import { stampRotatedToTileBuffers, stampToTileBuffers } from '../reference/decalStamp.mjs';
 import { calculateDecalTileBounds, calculateTileClipRegion } from '../../src/util/utils.js';
 import { loadWasmKernel } from '../../src/util/wasmKernel.js';
 import { layoutRegions, NULL_GUARD_BYTES } from '../../src/util/wasmMemoryMap.js';
@@ -72,6 +74,18 @@ function textures(r) {
     make(7, 3, () => (r() * 256) | 0),
     make(33, 17, () => (r() < 0.5 ? 0 : 128 + ((r() * 128) | 0))),
   ];
+}
+
+/** Turns given exactly, as a record holds them (float32 cosine, sine). */
+const EDGE_TURNS = [
+  [-1, 0], [0, 1], [0, -1], [NaN, 0], [0, 0], [1, Math.fround(1e-7)], [Math.fround(Math.SQRT1_2), Math.fround(Math.SQRT1_2)],
+];
+
+/** A turn's float32 cosine and sine: an edge one, or a random angle's. */
+function turn(r) {
+  if (r() < 0.15) return EDGE_TURNS[(r() * EDGE_TURNS.length) | 0];
+  const a = r() * 2 * Math.PI;
+  return [Math.fround(Math.cos(a)), Math.fround(Math.sin(a))];
 }
 
 /** The kernel's vector loop takes a float32 alpha in (0, 256/255) (decalStamp.c). */
@@ -225,6 +239,7 @@ async function setup(cfg, texList, flags) {
     dirty: new Uint8Array(buffer, R.dirty.byte, totalTiles),
     recF64: new Float64Array(buffer, R.stamps.byte, BATCH * (STAMP_BYTES / 8)),
     recU32: new Uint32Array(buffer, R.stamps.byte, BATCH * (STAMP_BYTES / 4)),
+    recF32: new Float32Array(buffer, R.stamps.byte, BATCH * (STAMP_BYTES / 4)),
   };
 }
 
@@ -246,13 +261,18 @@ function outsideWrites(before, now, R, writable) {
   return [first, count];
 }
 
-async function runConfigs(seed, flags) {
+/** turnShare: the share of stamps given a turn (0: the upright batches, which draw no turn from the generator). */
+async function runConfigs(seed, flags, turnShare = 0) {
   const r = rng(seed);
   const texList = textures(r);
   const seen = {
     vectorNormal: 0, vectorMultiply: 0, scalar: 0, outside: 0, multiTile: 0, pastColumn: 0, pastRow: 0, scalarPastColumn: 0,
     changed: 0, tiles: 0,
   };
+  if (turnShare > 0) {
+    seen.turned = 0;
+    seen.turnedTiles = 0;
+  }
   for (const cfg of CONFIGS) {
     const k = await setup(cfg, texList, flags);
     for (let i = 0; i < k.tilesJs.length; i++) k.tilesJs[i] = (r() * 256) | 0;
@@ -271,7 +291,8 @@ async function runConfigs(seed, flags) {
       for (let s = 0; s < n; s++) {
         const st = randomStamp(r, cfg, texList);
         const tex = k.tex[st.texture];
-        stampToTileBuffers({
+        const [rotC, rotS] = turnShare > 0 && r() < turnShare ? turn(r) : [1, 0];
+        const params = {
           worldX: st.worldX,
           worldY: st.worldY,
           tint: st.tint,
@@ -279,6 +300,8 @@ async function runConfigs(seed, flags) {
           scaleY: st.scaleY,
           alpha: st.alpha,
           blendMode: st.blendMode,
+          rotC,
+          rotS,
           textureRgba: tex.rgba,
           texWidth: tex.width,
           texHeight: tex.height,
@@ -289,9 +312,13 @@ async function runConfigs(seed, flags) {
           decalsTilesX: cfg.tilesX,
           decalsTilesY: cfg.tilesY,
           decalsResolution: cfg.resolution,
-        });
-        const f = s * 8;
-        const u = s * 16;
+        };
+        const upright = rotC === 1 && rotS === 0;
+        if (upright) stampToTileBuffers(params);
+        const f = s * (STAMP_BYTES / 8);
+        const u = s * (STAMP_BYTES / 4);
+        k.recF32[u + 15] = rotC;
+        k.recF32[u + 16] = rotS;
         k.recF64[f] = st.worldX;
         k.recF64[f + 1] = st.worldY;
         k.recF64[f + 2] = st.scaleX;
@@ -302,6 +329,13 @@ async function runConfigs(seed, flags) {
         k.recU32[u + 12] = tex.rgba.byteOffset;
         k.recU32[u + 13] = tex.width;
         k.recU32[u + 14] = tex.height;
+        if (!upright) {
+          const tiles = stampRotatedToTileBuffers(params);
+          expected += tiles;
+          seen.turned++;
+          seen.turnedTiles += tiles;
+          continue;
+        }
         const reached = walk(st, tex, cfg, k.tilePixels);
         expected += reached.tiles;
         if (reached.tiles === 0) seen.outside++;
@@ -338,6 +372,41 @@ test('the kernel stamps what stampToTileBuffers stamps, bit for bit', async (t) 
   for (const [key, n] of Object.entries(seen)) assert.ok(n > 0, `the batches reach ${key}`);
   assert.ok(seen.vectorNormal > 1000 && seen.vectorMultiply > 1000, 'most stamps take the vector loop');
   t.diagnostic(JSON.stringify(seen));
+});
+
+test('turned stamps: the kernel stamps what stampRotatedToTileBuffers stamps, bit for bit, beside upright ones', async (t) => {
+  const seen = await runConfigs(0x7a2ed, 0, 0.5);
+  assert.ok(seen.turned > 4000 && seen.turnedTiles > 4000, 'half the stamps turn, and they reach tiles');
+  assert.ok(seen.vectorNormal > 500 && seen.vectorMultiply > 500, 'the upright ones still take the vector loop');
+  assert.ok(seen.changed > 0);
+  t.diagnostic(JSON.stringify(seen));
+});
+
+test('a turned stamp turns clockwise on screen (y down) about its centre, as a sprite with that rotation draws', async () => {
+  const cfg = { tileSize: 64, resolution: 1, tilesX: 1, tilesY: 1 };
+  const bar = { width: 16, height: 2, rgba: new Uint8Array(16 * 2 * 4).fill(255) };
+  const alphaAfter = async (degrees) => {
+    const k = await setup(cfg, [bar], 0);
+    k.tiles.fill(0);
+    k.dirty.fill(0);
+    const a = (degrees * Math.PI) / 180;
+    k.recF64.set([32, 32, 1, 1, 1], 0);
+    k.recU32.set([0xffffff, 0, k.tex[0].rgba.byteOffset, 16, 2], 10);
+    k.recF32[15] = Math.cos(a);
+    k.recF32[16] = Math.sin(a);
+    assert.equal(k.stampTiles(k.R.table.byte, 1, cfg.tileSize, cfg.resolution), 1);
+    return (px, py) => k.tiles[(py * 64 + px) * 4 + 3];
+  };
+  // A bar 16 px long and 2 px thick, its centre on pixel (32, 32)'s corner.
+  const at30 = await alphaAfter(30);
+  assert.equal(at30(37, 35), 255, 'its right end goes down');
+  assert.equal(at30(37, 28), 0, 'not up');
+  assert.equal(at30(27, 28), 255, 'its left end goes up');
+  assert.equal(at30(27, 35), 0);
+  const at90 = await alphaAfter(90);
+  assert.equal(at90(32, 38), 255, 'a quarter turn stands it up');
+  assert.equal(at90(38, 32), 0);
+  assert.equal(at90(32, 25), 255);
 });
 
 test('its scalar loop alone stamps what stampToTileBuffers stamps', async (t) => {

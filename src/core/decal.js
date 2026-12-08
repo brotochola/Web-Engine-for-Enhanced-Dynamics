@@ -13,8 +13,11 @@ const STAMP_HDR_READ = 1;
 const STAMP_HDR_CAP = 2;
 const STAMP_HDR_OVERFLOW = 3;
 const STAMP_HEADER_I32 = 4;
-const STAMP_STRIDE_I32 = 9;
+// A ring slot: its sequence word; i32 texture id, tint, blend mode; f32 x, y, scaleX, scaleY, alpha, and the cosine and
+// sine of the stamp's turn.
+const STAMP_STRIDE_I32 = 11;
 const STAMP_RING_DEFAULT_CAPACITY = 1024;
+const RADIANS_PER_DEGREE = Math.PI / 180;
 
 let stampRingI32 = null;
 let stampRingF32 = null;
@@ -30,13 +33,14 @@ let atlasTilesY = 0;
 
 const stampOpA = { from: 0, to: 0, tween: false, ease: 0 };
 const stampOpB = { from: 0, to: 0, tween: false, ease: 0 };
-// E-108. One stamp's doubles (x, y, scaleX, scaleY, alpha) on their way into the ring: through
-// this array only integers cross the call, which made a heap number per double before.
-const STAMP_IN = new Float64Array(5);
-// E-286. A plain stamp's numbers (x, y, scaleX, scaleY, alpha, tint), defaults applied, from stamp() to its body:
-// stamp() is small enough to be inlined into the caller, and the body never sees the options object, so escape
-// analysis removes the literal games pass (allocated, with a heap number per double field, on every call before).
-const STAMP_PLAIN = new Float64Array(6);
+// E-108. One stamp's doubles (x, y, scaleX, scaleY, alpha, the turn's cosine and sine) on their way into the ring:
+// through this array only integers cross the call, which made a heap number per double before.
+const STAMP_IN = new Float64Array(7);
+// E-286. A plain stamp's numbers (x, y, scaleX, scaleY, alpha, tint, rotation in degrees, rotC, rotS: NaN when not
+// given), defaults applied, from stamp() to its body: stamp() is small enough to be inlined into the caller, and the
+// body never sees the options object, so escape analysis removes the literal games pass (allocated, with a heap number
+// per double field, on every call before).
+const STAMP_PLAIN = new Float64Array(9);
 
 /** A stamp field: a plain number as given, anything else (a range, a from/to) resolved. */
 function stampNumber(value, defaultVal, op) {
@@ -159,7 +163,8 @@ export class Decal {
   /**
    * Particle worker only: apply stamps here (owns textures + tile SAB).
    * Logic / main leave this null so stamp() enqueues the ring.
-   * @param {((x:number,y:number,tint:number,scaleX:number,scaleY:number,textureId:number,alpha:number,blendMode:number)=>void)|null} fn
+   * @param {((x:number,y:number,tint:number,scaleX:number,scaleY:number,textureId:number,alpha:number,blendMode:number,rotC:number,rotS:number)=>void)|null} fn
+   *   rotC, rotS: the cosine and sine of the stamp's turn (1, 0 upright)
    */
   static bindStampApply(fn) {
     stampLocalApply = typeof fn === 'function' ? fn : null;
@@ -203,12 +208,15 @@ export class Decal {
     return ((atlasRgba[off] << 24) | (atlasRgba[off + 1] << 16) | (atlasRgba[off + 2] << 8) | a) >>> 0;
   }
 
-  static enqueueStamp(x, y, textureId, scaleX, scaleY, tint, alpha, blendMode) {
+  /** One stamp into the ring; rotC, rotS: the cosine and sine of its turn (upright when left out). */
+  static enqueueStamp(x, y, textureId, scaleX, scaleY, tint, alpha, blendMode, rotC = 1, rotS = 0) {
     STAMP_IN[0] = x;
     STAMP_IN[1] = y;
     STAMP_IN[2] = scaleX;
     STAMP_IN[3] = scaleY;
     STAMP_IN[4] = alpha;
+    STAMP_IN[5] = rotC;
+    STAMP_IN[6] = rotS;
     return this._enqueueStampIn(textureId, tint, blendMode);
   }
 
@@ -243,13 +251,16 @@ export class Decal {
       stampRingF32[base + 6] = STAMP_IN[2];
       stampRingF32[base + 7] = STAMP_IN[3];
       stampRingF32[base + 8] = STAMP_IN[4];
+      stampRingF32[base + 9] = STAMP_IN[5];
+      stampRingF32[base + 10] = STAMP_IN[6];
       Atomics.store(stampRingI32, base, write + 1);
       return true;
     }
   }
 
   /**
-   * The particle worker's drain: each queued stamp to onStamp(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode).
+   * The particle worker's drain: each queued stamp to onStamp(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode,
+   * rotC, rotS).
    * E-351: `thisArg` is onStamp's `this`, so the worker passes its method and itself instead of a closure a frame.
    */
   static drainStampRing(onStamp, thisArg) {
@@ -274,7 +285,9 @@ export class Decal {
         stampRingF32[base + 7],
         stampRingI32[base + 1] | 0,
         stampRingF32[base + 8],
-        stampRingI32[base + 3] | 0
+        stampRingI32[base + 3] | 0,
+        stampRingF32[base + 9],
+        stampRingF32[base + 10]
       );
       Atomics.store(stampRingI32, base, read + cap);
       Atomics.store(stampRingI32, STAMP_HDR_READ, read + 1);
@@ -286,6 +299,10 @@ export class Decal {
   /**
    * Floor stamp. Particle worker (bindStampApply) blends now.
    * Logic / main enqueue the ring; particle worker drains next tick.
+   * `rotation` turns the stamp about its centre, in degrees (clockwise on screen, as a sprite's or a particle's), a number
+   * or a range drawn per stamp; 0 or left out, upright. `rotC` and `rotS`, both given, win over it, as emit's do: the
+   * turn's cosine and sine as they are (a unit vector, such as Transform.rotC / rotS or an entity's forwardX / forwardY),
+   * with no trig.
    * @param {Object} config
    * @returns {number} applied or enqueued count (0 if nowhere to send)
    */
@@ -293,12 +310,13 @@ export class Decal {
     if (!config) return 0;
     // E-286: the fields are read here, once, and the bodies get only their values: numbers through STAMP_PLAIN when
     // every number a stamp uses is a number (the common stamp), the values as they are otherwise (a range, a from/to).
-    // A missing x, y, tint or alpha takes its default here, which the ranged body resolves alike. Each body checks
-    // first that the stamp has somewhere to go: this front stays small for its callers' inlining budget.
+    // A missing x, y, tint, alpha or rotation takes its default here, which the ranged body resolves alike. Each body
+    // checks first that the stamp has somewhere to go: this front stays small for its callers' inlining budget.
     const x = config.x ?? 0;
     const y = config.y ?? 0;
     const tint = config.tint ?? 0xffffff;
     const alpha = config.alpha ?? 1;
+    const rotation = config.rotation ?? 0;
     const scale = config.scale;
     const scaleX = config.scaleX;
     const scaleY = config.scaleY;
@@ -312,7 +330,7 @@ export class Decal {
       sx = sy = scale ?? scaleX ?? scaleY ?? 1;
     }
     if (typeof x === 'number' && typeof y === 'number' && typeof sx === 'number' && typeof sy === 'number' &&
-      typeof alpha === 'number' && typeof tint === 'number') {
+      typeof alpha === 'number' && typeof tint === 'number' && typeof rotation === 'number') {
       const f = STAMP_PLAIN;
       f[0] = x;
       f[1] = y;
@@ -320,11 +338,14 @@ export class Decal {
       f[3] = sy;
       f[4] = alpha;
       f[5] = tint;
+      f[6] = rotation;
+      f[7] = config.rotC ?? NaN;
+      f[8] = config.rotS ?? NaN;
       return this._stampPlain(config.texture, config.spritesheet, config.animation, config.frame, config.count,
         config.blendMode);
     }
     return this._stampFields(config.texture, config.spritesheet, config.animation, config.frame, config.count, x, y,
-      scale, scaleX, scaleY, tint, alpha, config.blendMode);
+      scale, scaleX, scaleY, tint, alpha, config.blendMode, rotation, config.rotC, config.rotS);
   }
 
   /**
@@ -340,15 +361,28 @@ export class Decal {
     const scaleY = f[3];
     const alpha = f[4];
     const tint = f[5];
+    const rotation = f[6];
+    const givenC = f[7];
+    const givenS = f[8];
     const apply = stampLocalApply;
     if (!apply && !this.isStampRingBound()) return 0;
     const textureId = resolveStampTextureId(texture, spritesheet, animation, frame);
     const count = Math.max(1, Math.round(randomRange(countField, 1)));
     const blendMode = blendModeField ?? 0;
+    // rotC / rotS, both given, as they are; else rotation, upright exactly (1, 0) (the kernel's upright loop) at 0.
+    let rotC = 1;
+    let rotS = 0;
+    if (givenC === givenC && givenS === givenS) {
+      rotC = givenC;
+      rotS = givenS;
+    } else if (rotation !== 0) {
+      rotC = Math.cos(rotation * RADIANS_PER_DEGREE);
+      rotS = Math.sin(rotation * RADIANS_PER_DEGREE);
+    }
     let n = 0;
     for (let i = 0; i < count; i++) {
       if (apply) {
-        apply(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode);
+        apply(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS);
         n++;
         continue;
       }
@@ -357,6 +391,8 @@ export class Decal {
       STAMP_IN[2] = scaleX;
       STAMP_IN[3] = scaleY;
       STAMP_IN[4] = alpha;
+      STAMP_IN[5] = rotC;
+      STAMP_IN[6] = rotS;
       if (!this._enqueueStampIn(textureId, tint, blendMode)) break;
       n++;
     }
@@ -368,11 +404,15 @@ export class Decal {
    * @private
    */
   static _stampFields(texture, spritesheet, animation, frame, countField, xField, yField, scaleField, scaleXField,
-    scaleYField, tintField, alphaField, blendModeField) {
+    scaleYField, tintField, alphaField, blendModeField, rotationField, rotCField, rotSField) {
     const apply = stampLocalApply;
     if (!apply && !this.isStampRingBound()) return 0;
     const textureId = resolveStampTextureId(texture, spritesheet, animation, frame);
     const count = Math.max(1, Math.round(randomRange(countField, 1)));
+    // rotC / rotS read as a plain stamp's are (a number, NaN when not given), so both bodies take the same turn.
+    const givenC = +(rotCField ?? NaN);
+    const givenS = +(rotSField ?? NaN);
+    const given = givenC === givenC && givenS === givenS;
     let n = 0;
     for (let i = 0; i < count; i++) {
       let scaleX;
@@ -392,8 +432,21 @@ export class Decal {
         : resolveParticleColorOp(tintField, 0xffffff, stampOpA).from;
       const alpha = stampNumber(alphaField, 1, stampOpA);
       const blendMode = blendModeField ?? 0;
+      let rotC = 1;
+      let rotS = 0;
+      if (given) {
+        rotC = givenC;
+        rotS = givenS;
+      } else {
+        // Drawn last, so a stamp without a rotation draws the numbers it drew before rotation existed.
+        const rotation = stampNumber(rotationField, 0, stampOpB);
+        if (rotation !== 0) {
+          rotC = Math.cos(rotation * RADIANS_PER_DEGREE);
+          rotS = Math.sin(rotation * RADIANS_PER_DEGREE);
+        }
+      }
       if (apply) {
-        apply(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode);
+        apply(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS);
         n++;
         continue;
       }
@@ -402,6 +455,8 @@ export class Decal {
       STAMP_IN[2] = scaleX;
       STAMP_IN[3] = scaleY;
       STAMP_IN[4] = alpha;
+      STAMP_IN[5] = rotC;
+      STAMP_IN[6] = rotS;
       if (!this._enqueueStampIn(textureId, tint, blendMode)) break;
       n++;
     }

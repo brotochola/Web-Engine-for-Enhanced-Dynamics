@@ -78,6 +78,10 @@ function fillParticles() {
     ParticleComponent.textureId[p] = r < 0.02 ? LOOSE : r < 0.04 ? NONE : BLOOD;
     ParticleComponent.alpha[p] = rng() < 0.05 ? 1 : 0.2 + rng() * 0.8;
     ParticleComponent.blendMode[p] = p % 3 === 0 ? 1 : 0;
+    // A third turned as they are drawn (their stamps turn with them), the rest upright.
+    const a = rng() < 0.33 ? rng() * 2 * Math.PI : 0;
+    ParticleComponent.rotC[p] = Math.cos(a);
+    ParticleComponent.rotS[p] = Math.sin(a);
   }
   const list = new Uint16Array(N);
   for (let i = 0; i < N; i++) list[i] = (i * 7919) % N;
@@ -126,6 +130,7 @@ test('stampCollectedParticles stamps from the columns exactly as stampParticleTo
       worker.stampParticleToTile(
         ParticleComponent.x[p], ParticleComponent.y[p], ParticleComponent.baseTint[p], ParticleComponent.scaleX[p],
         ParticleComponent.scaleY[p], ParticleComponent.textureId[p], ParticleComponent.alpha[p], ParticleComponent.blendMode[p],
+        ParticleComponent.rotC[p], ParticleComponent.rotS[p],
       );
       ParticleEmitter.returnToPool(p);
     }

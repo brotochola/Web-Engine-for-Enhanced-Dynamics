@@ -1675,9 +1675,13 @@ class ParticleWorker extends AbstractWorker {
     const particleTextureId = ParticleComponent.textureId;
     const particleAlpha = ParticleComponent.alpha;
     const particleBlendMode = ParticleComponent.blendMode;
+    // Its turn as it is drawn, so a particle that lands turned stays turned on the floor.
+    const particleRotC = ParticleComponent.rotC;
+    const particleRotS = ParticleComponent.rotS;
     const textures = this.decalTextures;
     const f64 = b.f64;
     const u32 = b.u32;
+    const f32 = b.f32;
     const maxStamps = b.maxStamps;
     let k = b.count;
     for (let i = 0; i < n; i++) {
@@ -1692,8 +1696,8 @@ class ParticleWorker extends AbstractWorker {
             this.flushDecalStamps();
             k = b.count;
           }
-          const f = k << 3;
-          const u = k << 4;
+          const f = k * 9;
+          const u = k * 18;
           f64[f] = particleX[p];
           f64[f + 1] = particleY[p];
           f64[f + 2] = particleScaleX[p];
@@ -1704,6 +1708,8 @@ class ParticleWorker extends AbstractWorker {
           u32[u + 12] = byte;
           u32[u + 13] = texture.width;
           u32[u + 14] = texture.height;
+          f32[u + 15] = particleRotC[p];
+          f32[u + 16] = particleRotS[p];
           k++;
         } else {
           this._decalTextureNotInMemory(textureId);
@@ -1723,7 +1729,7 @@ class ParticleWorker extends AbstractWorker {
     }
   }
 
-  stampParticleToTile(worldX, worldY, tint, scaleX, scaleY, textureId, alpha, blendMode) {
+  stampParticleToTile(worldX, worldY, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS) {
     const texture = this.decalTextures[textureId];
     if (!texture) return;
     // W26: a record for decalStamp.wasm (written here, so no double crosses a call), stamped at the flush.
@@ -1737,8 +1743,8 @@ class ParticleWorker extends AbstractWorker {
     }
     if (b.count === b.maxStamps) this.flushDecalStamps();
     const n = b.count;
-    const f = n << 3;
-    const u = n << 4;
+    const f = n * 9;
+    const u = n * 18;
     b.f64[f] = worldX;
     b.f64[f + 1] = worldY;
     b.f64[f + 2] = scaleX;
@@ -1749,6 +1755,8 @@ class ParticleWorker extends AbstractWorker {
     b.u32[u + 12] = texture.wasmByte;
     b.u32[u + 13] = texture.width;
     b.u32[u + 14] = texture.height;
+    b.f32[u + 15] = rotC;
+    b.f32[u + 16] = rotS;
     b.count = n + 1;
   }
 

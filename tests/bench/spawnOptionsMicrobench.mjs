@@ -199,7 +199,6 @@ class DecalBlitDriver {
 const BULLET_POOL = 512;
 const RING_CAP = 1024;
 const RING_HEADER_I32 = 4;
-const RING_STRIDE_I32 = 9;
 
 function setupBullets() {
   Layer.reset();
@@ -222,6 +221,8 @@ function setupDecals() {
   const sab = Decal.createStampRingSab(RING_CAP);
   Decal.bindStampRing(sab);
   const ring = new Int32Array(sab);
+  // The slot's width read off the buffer: a record that grows must not leave the reset on the wrong words.
+  const RING_STRIDE_I32 = (sab.byteLength / 4 - RING_HEADER_I32) / RING_CAP;
   return {
     ring,
     reset() {

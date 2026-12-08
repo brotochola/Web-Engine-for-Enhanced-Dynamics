@@ -150,7 +150,9 @@ test('an entity message inbox keeps order and its full check across 2^31 (N-484)
 test('the decal stamp ring keeps order and its full check across 2^31 (N-484)', () => {
   const sab = Decal.createStampRingSab(64);
   Decal.bindStampRing(sab);
-  const cap = primeMpsc(sab, 9, START);
+  // The slot's width read off the buffer, so a record that grows cannot leave the priming on the wrong words.
+  const stride = (sab.byteLength / 4 - HEADER_I32) / new Int32Array(sab)[2];
+  const cap = primeMpsc(sab, stride, START);
   const warn = console.warn;
   console.warn = () => {};
   try {

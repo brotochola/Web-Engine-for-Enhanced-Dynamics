@@ -16,7 +16,12 @@
    so the double product is exact and its truncation is (texAlpha * m) >> s, a u32 multiply and a shift.
    Any other alpha (a double from a local Decal.stamp, zero or negative, NaN, past 256/255 where the
    stores clamp) takes the scalar loop, which is the JS line for line. Returns the tiles stamped (one per
-   stamp and tile whose clip region is valid: the dirty-flag stores). */
+   stamp and tile whose clip region is valid: the dirty-flag stores).
+
+   A turned stamp (its record's rotC, rotS not exactly 1, 0) goes to stamp_rotated instead, its own loop: every
+   tile pixel whose centre falls inside the turned texture, sampled nearest by turning the centre back, with
+   the scalar loop's blend (tests/reference/decalStamp.mjs stampRotatedToTileBuffers, operation for
+   operation). An upright stamp never reaches it, so it stamps what it stamped before, bit for bit. */
 #include <stdint.h>
 #include <wasm_simd128.h>
 
@@ -38,13 +43,17 @@ enum {
 /* T_FLAGS: every stamp through the scalar loop (the bench's wasm-scalar variant). */
 #define F_SCALAR 1u
 
-/* One stamp, 64 bytes: f64 x, y, scaleX, scaleY, alpha; u32 tint, blendMode (1 = multiply, the JS
-   `blendMode === 1`), the texture's byte offset, its width and height in pixels, and a pad. */
+/* One stamp, 72 bytes: f64 x, y, scaleX, scaleY, alpha; u32 tint, blendMode (1 = multiply, the JS
+   `blendMode === 1`), the texture's byte offset, its width and height in pixels; f32 the cosine and sine of
+   its turn (1, 0 upright; a positive sine turns it clockwise on screen, y down, as a sprite's rotation does);
+   and a pad. */
 typedef struct {
   double x, y, scaleX, scaleY, alpha;
-  uint32_t tint, blendMode, tex, texW, texH, pad;
+  uint32_t tint, blendMode, tex, texW, texH;
+  float rotC, rotS;
+  uint32_t pad;
 } Stamp;
-_Static_assert(sizeof(Stamp) == 64, "a stamp record is 64 bytes");
+_Static_assert(sizeof(Stamp) == 72, "a stamp record is 72 bytes");
 
 /* ECMAScript ToInt32 (V8's DoubleToInt32): in range a truncation, else the low 32 bits. */
 INLINE int32_t js_to_int32(double x) {
@@ -255,6 +264,242 @@ INLINE void clip_simd(const uint8_t *tex, int32_t texW, int32_t texH, uint8_t *t
   }
 }
 
+/* The scalar loop's blend of one texel over one tile pixel, for any alpha (clip_scalar's inner body). */
+INLINE void blend_pixel(const uint8_t *src, uint8_t *dst, int32_t tintR, int32_t tintG, int32_t tintB, double alpha,
+                        uint32_t multiply) {
+  const int32_t texAlpha = src[3];
+  if (texAlpha < 1) return;
+  if (multiply) {
+    const int32_t tintedR = (src[0] * tintR + 127) >> 8;
+    const int32_t tintedG = (src[1] * tintG + 127) >> 8;
+    const int32_t tintedB = (src[2] * tintB + 127) >> 8;
+    const int32_t luminance = (tintedR * 77 + tintedG * 150 + tintedB * 29) >> 8;
+    const int32_t darkness = 255 - luminance;
+    const int32_t effectiveAlpha = js_to_int32((double)((texAlpha * darkness) >> 8) * alpha);
+    if (effectiveAlpha < 2) return;
+    const uint32_t inv = 255u - (uint32_t)effectiveAlpha;
+    const uint32_t dstA = dst[3];
+    dst[0] = clamp_u8(js_shr8(dst[0] * inv + 127u));
+    dst[1] = clamp_u8(js_shr8(dst[1] * inv + 127u));
+    dst[2] = clamp_u8(js_shr8(dst[2] * inv + 127u));
+    dst[3] = clamp_u8((int64_t)effectiveAlpha + js_shr8(dstA * inv + 127u));
+    return;
+  }
+  const int32_t srcA = js_to_int32((double)texAlpha * alpha);
+  if (srcA < 1) return;
+  const int32_t finalR = (src[0] * tintR + 127) >> 8;
+  const int32_t finalG = (src[1] * tintG + 127) >> 8;
+  const int32_t finalB = (src[2] * tintB + 127) >> 8;
+  const uint32_t invSrcA = 255u - (uint32_t)srcA;
+  const int32_t dstR = dst[0];
+  const int32_t dstG = dst[1];
+  const int32_t dstB = dst[2];
+  const uint32_t dstA = dst[3];
+  dst[0] = clamp_u8(dstR + js_shr8((uint32_t)(finalR - dstR) * (uint32_t)srcA + 127u));
+  dst[1] = clamp_u8(dstG + js_shr8((uint32_t)(finalG - dstG) * (uint32_t)srcA + 127u));
+  dst[2] = clamp_u8(dstB + js_shr8((uint32_t)(finalB - dstB) * (uint32_t)srcA + 127u));
+  dst[3] = clamp_u8((int64_t)srcA + js_shr8(dstA * invSrcA + 127u));
+}
+
+/* A turned row's pixels kLo..kHi - 1 one at a time, for any alpha: pixel k samples (u0 + k * stepU, v0 + k * stepV)
+   in float32, the vector row's lanes exactly, so both loops sample the same texels. */
+static void turned_row_scalar(const uint8_t *tex, int32_t texW, float texWf, float texHf, uint8_t *dst, int32_t kLo,
+                              int32_t kHi, float u0, float v0, float stepU, float stepV, int32_t tintR, int32_t tintG,
+                              int32_t tintB, double alpha, uint32_t multiply) {
+  for (int32_t k = kLo; k < kHi; k++) {
+    const float u = u0 + (float)k * stepU;
+    const float v = v0 + (float)k * stepV;
+    if (!(u >= 0.0f && u < texWf && v >= 0.0f && v < texHf)) continue;
+    const uint8_t *src = tex + (uint32_t)((int32_t)v * texW + (int32_t)u) * 4;
+    blend_pixel(src, dst + (uint32_t)k * 4, tintR, tintG, tintB, alpha, multiply);
+  }
+}
+
+/* A turned row's pixels kLo..kHi - 1 four at a time (the alpha a float32 in (0, 256/255), as the upright vector loop
+   takes it): each lane's sample in float32, its texel gathered where it falls inside the texture (0 elsewhere), then group's
+   blend; lanes that do not draw keep their bytes. */
+INLINE void turned_row_simd(const uint8_t *tex, int32_t texW, float texWf, float texHf, uint8_t *dst, int32_t kLo,
+                            int32_t kHi, float u0, float v0, float stepU, float stepV, v128_t tint, v128_t m, uint32_t s,
+                            int multiply) {
+  const v128_t lanes = wasm_f32x4_make(0.0f, 1.0f, 2.0f, 3.0f);
+  const v128_t u0v = wasm_f32x4_splat(u0);
+  const v128_t v0v = wasm_f32x4_splat(v0);
+  const v128_t stepUv = wasm_f32x4_splat(stepU);
+  const v128_t stepVv = wasm_f32x4_splat(stepV);
+  const v128_t zero = wasm_f32x4_splat(0.0f);
+  const v128_t wv = wasm_f32x4_splat(texWf);
+  const v128_t hv = wasm_f32x4_splat(texHf);
+  const v128_t texWi = wasm_i32x4_splat(texW);
+  for (int32_t k = kLo; k < kHi; k += 4) {
+    const v128_t kv = wasm_f32x4_add(wasm_f32x4_splat((float)k), lanes);
+    const v128_t u = wasm_f32x4_add(u0v, wasm_f32x4_mul(kv, stepUv));
+    const v128_t v = wasm_f32x4_add(v0v, wasm_f32x4_mul(kv, stepVv));
+    const v128_t in = wasm_v128_and(wasm_v128_and(wasm_f32x4_ge(u, zero), wasm_f32x4_lt(u, wv)),
+                                    wasm_v128_and(wasm_f32x4_ge(v, zero), wasm_f32x4_lt(v, hv)));
+    if (!wasm_v128_any_true(in)) continue;
+    const v128_t texelIndex = wasm_i32x4_add(wasm_i32x4_mul(wasm_i32x4_trunc_sat_f32x4(v), texWi),
+                                             wasm_i32x4_trunc_sat_f32x4(u));
+    const v128_t off = wasm_v128_and(wasm_i32x4_shl(texelIndex, 2), in);
+    v128_t texel = wasm_v128_load32_zero(tex + (uint32_t)wasm_i32x4_extract_lane(off, 0));
+    texel = wasm_v128_load32_lane(tex + (uint32_t)wasm_i32x4_extract_lane(off, 1), texel, 1);
+    texel = wasm_v128_load32_lane(tex + (uint32_t)wasm_i32x4_extract_lane(off, 2), texel, 2);
+    texel = wasm_v128_load32_lane(tex + (uint32_t)wasm_i32x4_extract_lane(off, 3), texel, 3);
+    texel = wasm_v128_and(texel, in);
+    const v128_t a = multiply ? multiply_alpha(texel, tint, m, s) : times_alpha(wasm_u32x4_shr(texel, 24), m, s);
+    const v128_t draw = wasm_i32x4_gt(a, wasm_i32x4_splat(multiply ? 1 : 0));
+    if (!wasm_v128_any_true(draw)) continue;
+    uint8_t *d = dst + k * 4;
+    const int32_t r = kHi - k;
+    const v128_t old = r >= 4 ? wasm_v128_load(d) : load_part(d, r);
+    const v128_t out = wasm_v128_bitselect(multiply ? blend_multiply(old, a) : blend_normal(texel, old, a, tint), old, draw);
+    if (r >= 4) wasm_v128_store(d, out);
+    else store_part(d, out, r);
+  }
+}
+
+/* Narrows [*lo, *hi) to the pixels whose sample w0 + k * step can fall in [0, size): the linear bounds widened by a
+   margin past float32's rounding, and a pixel more each side. The loops still test every sample, so the span only
+   skips pixels that cannot draw. */
+INLINE void inside_span(int32_t *lo, int32_t *hi, double w0, double step, double size) {
+  const double e = (__builtin_fabs(w0) + __builtin_fabs(step) * (double)*hi + size) * 1e-5 + 1e-5;
+  if (step == 0.0) {
+    if (!(w0 >= -e && w0 < size + e)) *hi = *lo;
+    return;
+  }
+  double a = (-e - w0) / step;
+  double b = (size + e - w0) / step;
+  if (a > b) {
+    const double t = a;
+    a = b;
+    b = t;
+  }
+  const double first = __builtin_floor(a) - 1.0;
+  const double last = __builtin_ceil(b) + 1.0;
+  if (first > (double)*lo) *lo = first >= (double)*hi ? *hi : (int32_t)first;
+  if (last < (double)*hi) *hi = last <= (double)*lo ? *lo : (int32_t)last;
+}
+
+/* A turned stamp: the turned texture's bounding box over the tiles; in each tile, every pixel of the box whose
+   centre, turned back about the stamp's centre and divided by the scales, lands inside the texture takes that
+   texel. The texel a pixel samples: its row's first sample (u0, v0) in double, rounded to float32, then
+   u0 + k * stepU in float32 along the row. Returns the tiles stamped (their dirty flags stored after their pixels, as
+   the upright loop does). */
+static uint32_t stamp_rotated(const Stamp *s, uint8_t *tiles, uint8_t *dirty, int32_t tilesX, int32_t tilesY,
+                              uint32_t tilePixels, double tileSize, double worldToPixel, uint32_t scalarOnly) {
+  const double worldX = s->x;
+  const double worldY = s->y;
+  const int32_t texW = (int32_t)s->texW;
+  const int32_t texH = (int32_t)s->texH;
+  const double scaleX = s->scaleX;
+  const double scaleY = s->scaleY;
+  const double c = (double)s->rotC;
+  const double sn = (double)s->rotS;
+  const double halfW = __builtin_fabs((double)texW * scaleX) / 2;
+  const double halfH = __builtin_fabs((double)texH * scaleY) / 2;
+  const double extentX = __builtin_fabs(c) * halfW + __builtin_fabs(sn) * halfH;
+  const double extentY = __builtin_fabs(sn) * halfW + __builtin_fabs(c) * halfH;
+  const double inf = __builtin_inf();
+  /* Zero, NaN or infinite sizes, turns and positions stamp nothing. */
+  if (!(extentX > 0.0 && extentY > 0.0 && extentX < inf && extentY < inf)) return 0;
+  const double minWorldX = worldX - extentX;
+  const double maxWorldX = worldX + extentX;
+  const double minWorldY = worldY - extentY;
+  const double maxWorldY = worldY + extentY;
+  if (!(minWorldX > -inf && maxWorldX < inf && minWorldY > -inf && maxWorldY < inf)) return 0;
+  double firstTileX = __builtin_floor(minWorldX / tileSize);
+  double lastTileX = __builtin_floor(maxWorldX / tileSize);
+  double firstTileY = __builtin_floor(minWorldY / tileSize);
+  double lastTileY = __builtin_floor(maxWorldY / tileSize);
+  if (firstTileX < 0.0) firstTileX = 0.0;
+  if (firstTileY < 0.0) firstTileY = 0.0;
+  if (lastTileX > (double)(tilesX - 1)) lastTileX = (double)(tilesX - 1);
+  if (lastTileY > (double)(tilesY - 1)) lastTileY = (double)(tilesY - 1);
+  if (!(firstTileX <= lastTileX && firstTileY <= lastTileY)) return 0;
+
+  const int32_t tintR = (int32_t)((s->tint >> 16) & 0xff);
+  const int32_t tintG = (int32_t)((s->tint >> 8) & 0xff);
+  const int32_t tintB = (int32_t)(s->tint & 0xff);
+  const double alpha = s->alpha;
+  const uint32_t multiply = s->blendMode == 1;
+  const uint8_t *tex = (const uint8_t *)(uintptr_t)s->tex;
+  const double halfTexW = (double)texW / 2;
+  const double halfTexH = (double)texH / 2;
+  const float texWf = (float)texW;
+  const float texHf = (float)texH;
+  /* A tile pixel to the right moves the sample by stepU, stepV texels. */
+  const float stepU = (float)(c / (scaleX * worldToPixel));
+  const float stepV = (float)(-sn / (scaleY * worldToPixel));
+  const double pixels = (double)tilePixels;
+
+  /* The vector rows' alpha, as stamp_tiles takes it for the upright vector loop. */
+  const int simd = !scalarOnly && alpha > 0.0 && alpha * 255.0 < 256.0 && (double)(float)alpha == alpha;
+  uint32_t alphaM = 0;
+  uint32_t shift = 0;
+  if (simd) {
+    union { float f; uint32_t u; } fb = { .f = (float)alpha };
+    const uint32_t biased = fb.u >> 23;
+    alphaM = biased ? (fb.u & 0x7fffffu) | 0x800000u : fb.u;
+    shift = biased ? 150u - biased : 149u;
+    if (shift > 31u) {
+      alphaM = 0;
+      shift = 0;
+    }
+  }
+  const v128_t tint = wasm_i16x8_make((int16_t)tintR, (int16_t)tintG, (int16_t)tintB, 0, (int16_t)tintR,
+                                      (int16_t)tintG, (int16_t)tintB, 0);
+  const v128_t m = wasm_i32x4_splat((int32_t)alphaM);
+  uint32_t stamped = 0;
+
+  for (int32_t ty = (int32_t)firstTileY; ty <= (int32_t)lastTileY; ty++) {
+    for (int32_t tx = (int32_t)firstTileX; tx <= (int32_t)lastTileX; tx++) {
+      const double tileMinWorldX = (double)tx * tileSize;
+      const double tileMinWorldY = (double)ty * tileSize;
+      const double tileMaxWorldX = tileMinWorldX + tileSize;
+      const double tileMaxWorldY = tileMinWorldY + tileSize;
+      const double clipMinWorldX = minWorldX > tileMinWorldX ? minWorldX : tileMinWorldX;
+      const double clipMaxWorldX = maxWorldX < tileMaxWorldX ? maxWorldX : tileMaxWorldX;
+      const double clipMinWorldY = minWorldY > tileMinWorldY ? minWorldY : tileMinWorldY;
+      const double clipMaxWorldY = maxWorldY < tileMaxWorldY ? maxWorldY : tileMaxWorldY;
+      if (clipMinWorldX >= clipMaxWorldX || clipMinWorldY >= clipMaxWorldY) continue;
+      double firstX = __builtin_floor((clipMinWorldX - tileMinWorldX) * worldToPixel);
+      double endX = __builtin_ceil((clipMaxWorldX - tileMinWorldX) * worldToPixel);
+      double firstY = __builtin_floor((clipMinWorldY - tileMinWorldY) * worldToPixel);
+      double endY = __builtin_ceil((clipMaxWorldY - tileMinWorldY) * worldToPixel);
+      if (firstX < 0.0) firstX = 0.0;
+      if (firstY < 0.0) firstY = 0.0;
+      if (endX > pixels) endX = pixels;
+      if (endY > pixels) endY = pixels;
+      const uint32_t tileIndex = (uint32_t)(tx + ty * tilesX);
+      const uint32_t tileByteOffset = tileIndex * tilePixels * tilePixels * 4;
+      const int32_t x0 = (int32_t)firstX;
+      const int32_t n = (int32_t)endX - x0;
+      const double dx0 = (tileMinWorldX + ((double)x0 + 0.5) / worldToPixel) - worldX;
+      for (int32_t py = (int32_t)firstY; py < (int32_t)endY; py++) {
+        const double dy = (tileMinWorldY + ((double)py + 0.5) / worldToPixel) - worldY;
+        const float u0 = (float)((c * dx0 + sn * dy) / scaleX + halfTexW);
+        const float v0 = (float)((c * dy - sn * dx0) / scaleY + halfTexH);
+        int32_t kLo = 0;
+        int32_t kHi = n;
+        inside_span(&kLo, &kHi, (double)u0, (double)stepU, (double)texW);
+        inside_span(&kLo, &kHi, (double)v0, (double)stepV, (double)texH);
+        if (kLo >= kHi) continue;
+        uint8_t *row = tiles + tileByteOffset + ((uint32_t)py * tilePixels + (uint32_t)x0) * 4;
+        if (!simd) {
+          turned_row_scalar(tex, texW, texWf, texHf, row, kLo, kHi, u0, v0, stepU, stepV, tintR, tintG, tintB, alpha,
+                            multiply);
+        } else if (multiply) {
+          turned_row_simd(tex, texW, texWf, texHf, row, kLo, kHi, u0, v0, stepU, stepV, tint, m, shift, 1);
+        } else {
+          turned_row_simd(tex, texW, texWf, texHf, row, kLo, kHi, u0, v0, stepU, stepV, tint, m, shift, 0);
+        }
+      }
+      __atomic_store_n(dirty + tileIndex, (uint8_t)1, __ATOMIC_SEQ_CST);
+      stamped++;
+    }
+  }
+  return stamped;
+}
+
 __attribute__((export_name("stamp_tiles")))
 uint32_t stamp_tiles(uint32_t table, uint32_t count, double tileSize, double resolution) {
   const uint32_t *t = (const uint32_t *)(uintptr_t)table;
@@ -273,6 +518,10 @@ uint32_t stamp_tiles(uint32_t table, uint32_t count, double tileSize, double res
 
   for (uint32_t k = 0; k < count; k++) {
     const Stamp *s = rec + k;
+    if (!(s->rotS == 0.0f && s->rotC == 1.0f)) {
+      stamped += stamp_rotated(s, tiles, dirty, tilesX, tilesY, tilePixels, tileSize, worldToPixel, scalarOnly);
+      continue;
+    }
     const double worldX = s->x;
     const double worldY = s->y;
     const int32_t texW = (int32_t)s->texW;

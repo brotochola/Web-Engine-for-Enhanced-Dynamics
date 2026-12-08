@@ -2,7 +2,8 @@
 // writes each stamp as a record in the decal memory and flushDecalStamps stamps them in one call, then sets the dirty
 // flags of the tiles it touched; the tiles and the flags must come out byte for byte as the JS stamp the engine
 // shipped (tests/reference/decalStamp.mjs) leaves them, frame after frame, including a frame with more stamps than
-// one flush holds. A texture the memory does not hold is skipped, with one warning.
+// one flush holds. A texture the memory does not hold is skipped, with one warning. About a third of the stamps turn
+// (stampRotatedToTileBuffers is their reference).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -10,7 +11,7 @@ import { createDecalMemory, installDecalMemory } from '../../src/util/decalMemor
 import { DECAL_MAX_STAMPS } from '../../src/util/wasmMemoryMap.js';
 import { Decal } from '../../src/core/decal.js';
 import { bloodTexture } from '../bench/decalStampWasmMicrobench.mjs';
-import { stampToTileBuffers } from '../reference/decalStamp.mjs';
+import { stampRotatedToTileBuffers, stampToTileBuffers } from '../reference/decalStamp.mjs';
 import { mulberry32 } from '../bench/microbenchHelpers.mjs';
 import { initWorker, loadWorker } from '../bench/workerHarness.mjs';
 
@@ -67,7 +68,10 @@ async function bootWorker() {
   return { worker, m };
 }
 
-/** A frame of stamps: float32 values (the ring's), doubles, both blends, edges and outside the world. */
+/** A turn's cosine and sine as a record holds them (float32). */
+const turnOf = (a) => [Math.fround(Math.cos(a)), Math.fround(Math.sin(a))];
+
+/** A frame of stamps: float32 values (the ring's), doubles, both blends, edges and outside the world, some turned. */
 function frameStamps(seed, n) {
   const rng = mulberry32(seed);
   const out = [];
@@ -83,6 +87,7 @@ function frameStamps(seed, n) {
       rng() < 0.02 ? LOOSE : BLOOD,
       num(rng() < 0.05 ? 1 : 0.2 + rng() * 0.8),
       i % 3 === 0 ? 1 : 0,
+      ...(rng() < 0.3 ? turnOf(rng() * 2 * Math.PI) : [1, 0]),
     ]);
   }
   return out;
@@ -91,10 +96,12 @@ function frameStamps(seed, n) {
 const FRAMES = [frameStamps(1, 300), frameStamps(2, DECAL_MAX_STAMPS + 500), frameStamps(3, 40)];
 
 /** The JS stamp the engine shipped, on the worker's tiles, as stampParticleToTile called it (the memory's textures only). */
-function stampReference(worker, worldX, worldY, tint, scaleX, scaleY, textureId, alpha, blendMode) {
+function stampReference(worker, worldX, worldY, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS) {
   const texture = worker.decalTextures[textureId];
   if (!texture || texture.wasmByte < 0) return;
-  stampToTileBuffers({
+  (rotC === 1 && rotS === 0 ? stampToTileBuffers : stampRotatedToTileBuffers)({
+    rotC,
+    rotS,
     worldX,
     worldY,
     tint,
