@@ -23,7 +23,7 @@ import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
  * A character of one piece: standing, kneeling (45 degrees) and lying (90) frames; frames of two layers at the clip's
  * ground, the whole pose turned (`tip`: a side fall), turned by whole turns (`round`), partly turned (`spin`: a baton);
  * frames lying with their layers turned (`flatTurned`, hurt_5 half a turn about the feet; `limbs`,
- * blast_land_down_1's legs swung); a tilt so small its cosine rounds to 1 (`slight`) and one that is no number (`odd`).
+ * blast_land_down_1's legs swung); a tilt so small its cosine rounds to 1 (`slight`).
  * `groundY` (the old field) on some frames when asked; `tilt` left out when asked.
  */
 function doc({ tilt = true, groundY = false } = {}) {
@@ -43,7 +43,6 @@ function doc({ tilt = true, groundY = false } = {}) {
       flatTurned: { layers: [{ p: 'body', r: 180, y: -35 }, { p: 'body', r: 180, x: 4, y: -35 }], ...t(90) },
       limbs: { layers: [{ p: 'body', r: -16 }, { p: 'body', r: 16, x: 4 }], ...t(90) },
       slight: { layers: [{ p: 'body' }], ...t(0.1) },
-      odd: { layers: [{ p: 'body' }], ...(tilt ? { tilt: '45' } : {}) },
     },
     actions: {
       die: {
@@ -60,7 +59,7 @@ function doc({ tilt = true, groundY = false } = {}) {
           down: [{ f: 'tip', t: 100 }, { f: 'round', t: 100 }, { f: 'spin', t: 100 }, { f: 'flatTurned', t: 100 }, { f: 'limbs', t: 100 }],
         },
       },
-      idle: { loop: true, directions: { down: [{ f: 'slight', t: 100 }, { f: 'odd', t: 100 }] } },
+      idle: { loop: true, directions: { down: [{ f: 'slight', t: 100 }] } },
     },
   };
 }
@@ -80,9 +79,23 @@ test('lpcPieceAsset reads each frame\'s tilt as its cosine, once (1 where a fram
   assert.equal(cos('lie'), 0, '90 degrees: exactly 0');
   assert.equal(cos('flatTurned'), 0);
   assert.ok(cos('slight') < 1);
-  assert.equal(cos('odd'), 1, 'not a number: none');
   const old = lpcPieceAsset('old', doc({ tilt: false, groundY: true }));
   assert.ok(old.frameTiltCos.every((c) => c === 1), 'groundY alone: every frame upright');
+});
+
+test('a tilt is 0 to 90 degrees with no sign: anything else fails the load, naming the character and the frame', () => {
+  const withTilt = (tilt) => {
+    const d = doc();
+    d.frames.kneel.tilt = tilt;
+    return d;
+  };
+  for (const tilt of [-45, -0.5, 90.5, 180, NaN, Infinity, '45', null, true]) {
+    assert.throws(() => lpcPieceAsset('bad', withTilt(tilt)), (e) => /bad frame "kneel" has tilt/.test(e.message)
+      && /0 to 90 degrees, with no sign/.test(e.message), `tilt ${String(tilt)}`);
+  }
+  for (const tilt of [0, -0, 45, 90]) assert.doesNotThrow(() => lpcPieceAsset('good', withTilt(tilt)), `tilt ${tilt}`);
+  const zero = lpcPieceAsset('zero', withTilt(0));
+  assert.equal(zero.frameTiltCos[zero.frameNames.indexOf('kneel')], 1, 'tilt 0: upright');
 });
 
 test('a file whose frames carry groundY and no tilt loads with one warning naming tilt', (t) => {
@@ -128,7 +141,7 @@ test('each step\'s ground code: a tilt\'s cosine; a turned pose\'s floor row and
   assert.deepEqual(of(flags, 'topple/down'), [1, 0, 0, 0, 0]);
   assert.deepEqual(of(flags, 'die/down'), [0, 0, 0]);
   // A cosine that rounds to 1, and a tilt that is no number: none.
-  assert.deepEqual(of(codes, 'idle/down'), [PIECE_GROUND_NONE, PIECE_GROUND_NONE]);
+  assert.deepEqual(of(codes, 'idle/down'), [PIECE_GROUND_NONE]);
   // A file without tilt: only its turned poses (the half-turned lying frame among them) have codes.
   const plain = lpcPieceAsset('one', doc({ tilt: false }));
   const plainCodes = pieceStepGroundCodes(plain);
