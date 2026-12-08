@@ -365,7 +365,7 @@ test('N-487: on a character of layers, setSprite({ anchorX, anchorY }) without a
       assert.throws(run, (err) => {
         assert.ok(err instanceof Error);
         assert.ok(err.message.startsWith(`WeedJS: ${call} on ${name}, a character of layers (.lpc or Adobe Animate): `), err.message);
-        assert.match(err.message, /card stands on its feet, or on the floor row its frame says \(groundY\), and no anchor moves it/);
+        assert.match(err.message, /card stands on its feet \(a frame's tilt lays it down\), and no anchor moves it/);
         assert.match(err.message, /opacity, setSprite\(\{ heightScale \}\) and baseRadius/);
         return true;
       }, `${name}: ${call}`);
