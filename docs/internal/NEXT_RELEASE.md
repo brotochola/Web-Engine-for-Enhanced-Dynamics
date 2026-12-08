@@ -3,6 +3,12 @@
 What a game built on the last release may see differently. Whoever writes the release's notes reads this file, then
 empties it.
 
+In the next release (since v0.17.0):
+
+- Sprite sheets whose frames lie on half pixels (a TexturePacker export at a scale: `x: 0.5, w: 62.5`) load again. In
+  v0.17.0 the bigAtlas failed on them ("Failed to generate BigAtlas: offset is out of bounds") and the scene never
+  started; such frames now keep their own rectangle, as in v0.16.0, instead of sharing one with an equal picture (N-520).
+
 In v0.17.0 (since v0.16.0):
 
 **In short.** New: one way to message anything (`send`, `sendFast`, `onMessage`); a game's own workers

@@ -28064,11 +28064,13 @@
       "kind": "speed",
       "area": "render",
       "title": "v0.17.0 against v0.16.0 on GitHub (measure-v0-16-0-v0-17-0): the slower rows to read on a GPU machine (particles' and balls' renderer, Predator crowd's renderer, particle and pre-render, the keyed pack kernels, spawnPath) and the bundles' gzip +7.5 %",
-      "statusText": "Scenes without drawing (STEP_MS less WAIT_MS, 3 machines): particles renderer +115 to +175 % (0.54 -> 1.2 ms), balls renderer +22 to +46 %, predatorCrowd renderer +21 to +31 %, particle +24 to +94 %, pre-render +14 to +94 % (its scene changed: *). Kernels: gpuPackKeyedCrossCore -52 to -64 %, gpuPackCastersKeyed -31 to -43 %, spawnPath -16 to -19 %, preRenderCollectWasm -6 to -9 %, spriteBounds/spriteNameRead/setAnimation/spawnSoA -3 to -13 %; shadowStampWasm computes something else (checksums differ). Bundles 38 % smaller raw but 7.5 % larger gzipped (the gzip inside does not compress again). The owner runs v0.16.0 and v0.17.0 on this PC when he says: that sitting decides which are real.",
+      "statusText": "Read on the GTX 1650 2026-12-08 (R-2319). Particles' renderer x2: DX-ONEPATH's keyed default (d9e01475), now N-521. Not comparable (the scene's load changed): predatorCrowd, predator, boids. Kernels' losses are tens of us or other work (keyed packs, shadowStamp). Still open: decals renderer 0.995 -> 1.220 ms (+22 %, not d9e01475) and littleCity logic 2.366 -> 2.599 ms (+10 %), both 4/4 pairs with equal loads: bisect each like R-2319 (first-parent v0.16.0..v0.17.0, the one scene, 1 pair a step), then name the commit. The bundles' gzip +7.5 % is the packed stream (N-172), known.",
       "status": "open",
       "date": "2026-12-07",
       "result": "",
-      "records": []
+      "records": [
+        "R-2319"
+      ]
     },
     {
       "id": "N-519",
@@ -28087,6 +28089,19 @@
       "area": "render",
       "title": "bigAtlas fails on sheets with half-pixel frames (DX-ATLASDEDUP, new in v0.17.0): markSharedPictures copies a frame's texels as if its rectangle were whole pixels, overruns its buffer, and the scene never loads (bichosScene: bicho.json's frames are x 0.5, w 62.5)",
       "statusText": "Found 2026-12-07 in measure-v0-16-0-v0-17-0's demo smoke (demos-linux-1-s2): bichosScene DEAD, 'Failed to generate BigAtlas: RangeError: offset is out of bounds' at Uint32Array.set in markSharedPictures (src/core/atlas/atlasDedup.js). All 128 frames of demos/img/bicho/bicho.json have half-pixel x/y/w/h (a TexturePacker export); with x 0.5 a row's subarray takes one texel more than the row holds and the last row overflows. Every machine, every browser: any game whose sheet has fractional frames cannot load on v0.17.0. Fix: the dedup reads the whole-pixel rectangle readImagePixels reads (floor the start, ceil the end) for the copy, the compare and the map cut, or leaves fractional frames out of the dedup; a node test with a half-pixel frame; test:demos did not catch it (only the CI demo smoke boots every scene).",
+      "status": "kept-hygiene",
+      "date": "2026-12-08",
+      "result": "",
+      "records": [
+        "R-2318"
+      ]
+    },
+    {
+      "id": "N-521",
+      "kind": "speed",
+      "area": "render",
+      "title": "Keyed frames under churn: since DX-ONEPATH made them the only sprite path (d9e01475), a scene whose every row moves every frame packs on Pixi's thread what pre-render packed before: particles stress renderer 0.81 -> 1.62 ms on the GTX 1650 (x2 on GitHub without drawing)",
+      "statusText": "Found 2026-12-08 by bisecting v0.16.0..v0.17.0 (R-2319): d9e01475 alone moves particles' renderer 0.98 -> 1.63 ms and its preRender 2.58 -> 2.03 ms (the work changed thread; the renderer is the drawing worker). R-2222 knew the churn case (keyed 3.83 / 3.38 ms against pre-render's pack 2.14 / 2.17). Owner's direction: one path, no fallbacks (DX-ONEPATH). Next: a trace of Pixi's keyed batch in particleIntegrateStressScene (pose diff, scatter, dense rewrite past KEYED_SCATTER_COST) to find what a frame where every row moved should skip (the diff itself when all moved, a dense upload of the poses), measured on the particles stress scene and keyedPackStressScene's churn case.",
       "status": "open",
       "date": "2026-12-08",
       "result": "",
@@ -49590,6 +49605,24 @@
       "title": "Private names minified, tried for real: the gzip the bundle carries moves +0.6 to -0.4 KB (gzip already shortens repeated names); dropped by the owner",
       "verdict": "dropped",
       "text": "Private names minified, tried for real after R-2315 and dropped by the owner (2026-12-08: \"0.6kb is nothing, dont chase it\"). The pass (a script, never committed) renamed, in the production webpack output of main (page, worker_common, 8 webpack workers) with one name map, the properties whose name starts with one underscore. It kept every name written as a whole string in that code (Layer's columns, the atlas built-ins, the save's ENGINE_INSTANCE_KEYS) and every underscore name in types/weed.d.ts, the Box2D worker's sources, the audio worklet, demos/, tests/bench/ and docs/guide/: 2 472 names renamed, 1 389 kept. New names `_$` + one or two characters, the most used the shortest, so a game's own fields on an engine subclass cannot land on one.\n- **Sizes**, gzip -9 of the two streams the bundle packs (the bundle carries them as base64 of gzip, so gzip is what counts; raw only moves the code before packing):\n  - Original: raw 2 509.8 KB, gzip 754.3.\n  - Reprinted by terser with nothing renamed: gzip 766.1 (+11.8; a second terser pass prints worse).\n  - `_$` + n: raw 2 462.4 (-47.3), gzip 754.9 (+0.6).\n  - `_` + n: gzip 753.8 (-0.4).\n  - Bare n (collides with a game's own fields; for scale only): gzip 751.2 (-3.1).\n- **Why so little:** gzip already writes a repeated long name as a short back-reference, so a short name saves raw bytes and almost no gzip. R-2315's 19 KB came from terser's one-letter names and far fewer kept names. Done inside the build's own terser pass (no reprint), the rename could save at most about 12 to 15 KB gzip, around 1 % of the bundle.\n- Not to be reopened (owner); DX-BUNDLE's last item is closed."
+    },
+    {
+      "id": "R-2318",
+      "date": "2026-12-08",
+      "time": "00:52",
+      "timeFrom": "recorded",
+      "title": "N-520 fixed: frames off whole pixels are never hashed nor shared; bichosScene boots again",
+      "verdict": "kept-hygiene",
+      "text": "N-520 fixed (d1c64ac2): onWholePixels (atlasDedup.js) gates the in-sheet hash and compare (atlasBuild.js) and markSharedPictures, so a frame whose rectangle is off whole pixels (a TexturePacker export scaled: bicho.json's x 0.5, w 62.5) is never hashed nor shared and keeps its own rectangle, as before DX-ATLASDEDUP. Besides the crash, the fractional indices read undefined, so same-size half-pixel frames of one sheet hashed alike and \"compared\" equal: a wrong picture, had the atlas built.\n\nTests: two atlasDedup cases, both failing without the change (markSharedPictures's RangeError 'offset is out of bounds' on a 12.5 × 3 frame at x 0.5; a half-pixel frame of a 28-texel read taking its neighbour's rectangle). Node suite 4165/4165, demos 175/175. bichosScene boots in Playwright's Chromium (sceneSmoke on this PC, Radeon iGPU): 60 fps every worker, where measure-v0-16-0-v0-17-0's demo smoke had it DEAD. v0.17.0 on npm still carries the bug: any game with fractional frames fails to load until the next release."
+    },
+    {
+      "id": "R-2319",
+      "date": "2026-12-08",
+      "time": "01:24",
+      "timeFrom": "recorded",
+      "title": "Local sitting v0.16.0 vs v0.17.0 on the GTX 1650: particles' renderer doubled by DX-ONEPATH's keyed default (d9e01475); decals' renderer +22 % and littleCity's logic +10 % open; the rest level or not comparable",
+      "verdict": "note",
+      "text": "Local sitting 2026-12-08 00:50-01:14 on this PC (installed Chrome, GTX 1650, WebGL, drawing, headed window; sceneAb --draw --channel chrome --mode window, 4 pairs, src), v0.16.0 (4f396d2f) against v0.17.0 (4fc63bab). Primary: each worker's STEP_MS less WAIT_MS. A row counts only where the scene's loads (visible entities, render queue, particles) agree within 5 %:\n\n- Comparable, a real move (4/4 pairs): particles renderer 0.807 -> 1.623 ms (+101 %); decals renderer 0.995 -> 1.220 ms (+22 %); littleCity logic 2.366 -> 2.599 ms (+10 %). Small (4/4 but under 0.06 ms): balls renderer 0.236 -> 0.287, bunnyMark preRender 1.480 -> 1.504, decals logic 0.284 -> 0.347. Level: ray, bunnyMark's other workers.\n- Not comparable (loads differ): predatorCrowd (particles 2 919 -> 6 562, queue +9 %: its particle +17 % and preRender +17 % follow the load), predator (particles 97 -> 61), boids (visible entities 22 544 -> 7 608: boid.js changed). Their logic -39..-60 % stands as the demo as shipped, not as the engine.\n- The production-bundle pass was skipped: it could not say why.\n\nKernels on this CPU (sweep, 5 rounds, b's kernels on both sides' src), all slower in 5/5 or 4/5: gpuPackKeyedCrossCore 0.041 -> 0.096 ms, gpuPackCastersKeyed scan 0.069 -> 0.111 ms (tens of us a frame; and since DX-ONEPATH the keyed kernels write every sun and lamp frame: other work), shadowStampWasm 8 976 -> 2 957 ops/s (stamps keyed rows only since c201f8fb, e4ae6631: other work, checksums differ), spawnPath -11..-16 %, spawnSoA trickle -13 %, spriteBounds -10 %, spriteNameRead facadeCheck -27 %, setAnimation turn -13 %, preRenderCollectWasm -4..-11 %. None shows in a comparable scene above 0.06 ms.\n\nParticles' renderer, bisected (first-parent, particles alone, 1 pair a step, without drawing, bad at x1.4): last good 421307c4, first bad 5c195e95 (Merge dx/onepath-sprites, DX-ONEPATH steps 0-3). Inside it, d9e01475 alone (configDefaults, resolveSpritePipeline: keyed frames by default) against its parent d88b85ed, 2 pairs: renderer 0.98 -> 1.63 ms, preRender 2.58 -> 2.03 ms. The sprite pack moved from pre-render's thread to Pixi's: every one of the scene's ~38 800 queue rows moves every frame, so the keyed pose diff finds them all changed and Pixi packs and scatters them all (R-2222 had this as keyed's churn case: 3.83 / 3.38 ms against pre-render's pack 2.14 / 2.17, GTX / Radeon). Decals did not move at d9e01475 (renderer 1.13 -> 1.10): its +22 %, and littleCity's logic +10 %, come from elsewhere and are still open. Row N-521 holds the churn cost."
     }
   ],
   "leads": [
