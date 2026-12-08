@@ -253,7 +253,7 @@ test('N-515 parity: the fixture\'s frames without a tilt pack exactly as main pa
 // root's ground point, y down), as an .lpc frame places its pieces; `seamY` is its seam's row from that point and `seamX`
 // the seam's x (its own pivot's in a turned pose, PIECE_STEP_TURNED_POSE; 0 unless given); `tilt` (degrees) a tilted
 // step's, whose seam is the ground point.
-const SLAB_ROWS = 6;
+const SLAB_ROWS = 2;
 /** The sun's terms (sunMapTerms) for a sun at 28 degrees in front of the character to the left (south-west), its shadows
  * up and to the right; heightScaleY 1. */
 const SUN = { kx: -1.33, ky: 1.33, perpX: 0.707, perpY: 0.707, hs: 1, inv: 1 };
@@ -487,15 +487,15 @@ test('N-515: going over from standing to flat, no corner jumps, the reach shorte
 });
 
 test('N-489: a grounded layer is a tipping card: lying, its footprint where drawn; upright, the card about the seam; no jump', (t) => {
-  // Lying flat (turned 90 degrees, 5 px above the row at most): every corner on the floor where it is drawn, moved by
-  // the slab along the ray.
+  // Lying flat (turned 90 degrees, its half width, 5 px, above the row: more than the slab, but no width share is left
+  // lying, cos 90 being 0): every corner on the floor where it is drawn, moved by the slab along the ray.
   const lying = falling(Math.PI / 2);
-  assert.ok(groundTop(lying) <= SLAB_ROWS);
+  assert.ok(Math.abs(groundTop(lying) - 5) < 1e-9);
   for (const q of CORNERS) {
     const at = sunLanding(lying, q);
     const own = layerPoint(lying, q);
     assert.ok(Math.abs(at.x - (own[0] - SLAB_ROWS * SUN.kx)) < 1e-9 && Math.abs(at.y - (own[1] - SLAB_ROWS * SUN.ky)) < 1e-9);
-    assert.equal(at.z, SLAB_ROWS, 'the slab\'s top');
+    assert.ok(Math.abs(at.z - SLAB_ROWS) < 1e-9, 'the slab\'s top');
   }
   // Upright on its row, its foot on the anchor or 3 px right of it (a part held off the pivot): the standing card about
   // the seam, as a frame standing as drawn casts (its x from the anchor's across the sun), its top 40 px up, its base on
@@ -529,9 +529,12 @@ test('N-489: a grounded layer is a tipping card: lying, its footprint where draw
   let worstAt = '';
   for (let k = 0; k <= 9000; k++) {
     const deg = k / 100;
-    const layers = [falling(rad(deg)), ...pose(rad(deg))];
+    // A limb 3 px thick last: lying, it reaches less than two slabs above its row, so its fall blends from standing to
+    // lying (a 10 px body stays on the standing side: its width share is what goes, by cos).
+    const layers = [falling(rad(deg)), ...pose(rad(deg)), { ...falling(rad(deg)), w: 3 }];
     const now = layers.flatMap((L) => CORNERS.map((q) => sunLanding(L, q)));
-    if (now[0].stand > 0 && now[0].stand < 1) blends++;
+    const limb = now[now.length - 1];
+    if (limb.stand > 0 && limb.stand < 1) blends++;
     if (prev) {
       for (let i = 0; i < now.length; i++) {
         const dx = now[i].x - prev[i].x;
@@ -547,7 +550,7 @@ test('N-489: a grounded layer is a tipping card: lying, its footprint where draw
     prev = now;
   }
   t.diagnostic(`the sweep's worst step: ${worst.toFixed(3)} px (${worstAt})`);
-  assert.ok(blends > 100, 'the fall passes from standing to lying');
+  assert.ok(blends > 100, 'the limb\'s fall passes from standing to lying');
 });
 
 test('N-489: mid-fall, a whole-turned pose casts along the light as standing, shorter as it tips, coming under its body', () => {

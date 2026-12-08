@@ -171,9 +171,11 @@ export const ROW_LAYER_SHIFT = 24;
  * without a tilt).
  */
 const PIECE_GROUND_UNIT = (1 / PIECE_POSITION_SCALE).toFixed(4);
-// N-489: how thick a body lying on the floor is (cell rows, times the root's y scale): the standing LPC body is about 48
-// rows (1.75 m), a lying torso 20 to 25 cm. A grounded layer's points cast from at least this high (PIECE_GROUND_GLSL).
-const PIECE_GROUND_SLAB_ROWS = '6.0';
+// N-489: how thick a body lying on the floor is (cell rows, times the root's y scale). A grounded layer's points cast
+// from at least this high (PIECE_GROUND_GLSL), so a lying body's shadow sits this height's shadow length off it. Six rows
+// (a lying torso, 20 to 25 cm of a 48-row body) set it apart from the body under a low sun; the owner, 2026-12-08: it
+// should hug the body closer. Two rows: a limb's thickness, about a third of the gap.
+const PIECE_GROUND_SLAB_ROWS = '2.0';
 const pieceReadGlsl = (ground) =>
   'uvec4 weedClipTexel(uint at) {\n' +
   `  return texelFetch(uAnimClips, ivec2(int(at & ${ANIM_TABLE_TEXELS - 1}u), int(at >> ${ANIM_TABLE_SHIFT}u)), 0);\n` +
