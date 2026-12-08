@@ -38,11 +38,14 @@
  * pack also gets the held texture words (one u32 a key, after the rest), which a tree without them ignores.
  *
  *   node tests/bench/gpuPackKeyedMicrobench.mjs [--rows 14000] [--entities 42600] [--dirty 0.05] [--order random|near]
- *     [--marked [texture]] [--particles 0] [--particle-change 0.333] [--gbuf [bands]] [--evict 0] [--frames 61]
+ *     [--marked [texture]] [--particles 0] [--particle-change 0.333] [--particle-held 1] [--gbuf [bands]] [--evict 0]
+ *     [--frames 61]
  *     [--output path]
  * N-521: `--order queue` draws the queue's order with no index list (the particles stress scene's shape), and
  * `--particle-change` is the share of particles given a new alpha each frame (0: every marked particle holds still, so the
- * pack compares them all and sends none).
+ * pack compares them all and sends none). `--particle-held 0` packs without the particles' short held words
+ * (keyed.particleHeldByte 0), which a tree that has them compares four still particle rows at once against; the pack
+ * gets its results' words (keyed.extraByte) and the held texture words as Pixi lays them out (two words a key).
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/gpuPackKeyedMicrobench.mjs --args '{"order":"random"}'
  *
  * Reports the median ms of a pack, a checksum of the rows drawn (the painter's list) or of the words, and the keyed case's
@@ -58,6 +61,10 @@ const KEY_TEX_ONLY = 0x40000000;
 const KEYLESS = 200;
 // The key table and the updates (gpuPack.c KEYED_ROW_WORDS), for a tree that has them.
 const ROW_WORDS = 16;
+// E-361 (DX-GPUANIM phase 4): the held texture words a key (gpuPackClient.js GPU_KEYED_HELD_TEX_WORDS).
+const HELD_TEX_WORDS = 2;
+// N-521: a particle's short held words (gpuPackClient.js GPU_KEYED_PARTICLE_HELD_WORDS).
+const PARTICLE_HELD_WORDS = 4;
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -71,9 +78,10 @@ function mulberry32(seed) {
 
 export async function setup(rows, entities, orderKind, particleRows = 0) {
   const keyRows = entities + rows;
-  // E-492: and the held words (keyRows * 48 bytes); E-193: the marks; E-361: the held texture words (keyRows * 4).
+  // E-492: and the held words (keyRows * 48 bytes); E-193: the marks; E-361: the held texture words (keyRows * 8);
+  // DX-ONEPATH: the results' words; N-521: the particles' short held words (16 bytes a particle).
   const bytes = rows * 160 + keyRows * ROW_WORDS * 4 + rows * ROW_WORDS * 4 + entities * 4 + rows * 8 + keyRows * 48 + rows
-    + keyRows * 4 + (2 << 20);
+    + keyRows * 8 + keyRows / 256 + particleRows * 16 + (2 << 20);
   const memory = new WebAssembly.Memory({ initial: Math.ceil(bytes / 65536) + 16, maximum: 32768, shared: true });
   const buf = memory.buffer;
   let top = 64;
@@ -182,7 +190,12 @@ export async function setup(rows, entities, orderKind, particleRows = 0) {
   const marks = alloc(Uint32Array, (rows + 31) >>> 5);
   // E-361: the held texture words (one u32 a key: the texture word the statics hold), for a tree whose pack takes them;
   // after the rest, whose places stay as they were.
-  const heldTex = alloc(Uint32Array, keyRows);
+  const heldTex = alloc(Uint32Array, keyRows * HELD_TEX_WORDS);
+  // DX-ONEPATH: the keyed pack's results' words (gpuPackClient.js keyedExtraWords), for a tree whose pack takes them.
+  const extra = alloc(Uint32Array, 16 + Math.ceil(Math.ceil(keyRows / 1024) / 32));
+  // N-521: the particles' short held words (their keys spriteKeys to entities), a bit a key and a state word after them,
+  // for a tree whose pack takes them.
+  const particleHeld = alloc(Uint32Array, Math.max(1, particleRows) * PARTICLE_HELD_WORDS + ((particleRows + 31) >>> 5) + 1);
   if (top > buf.byteLength) throw new Error('gpuPackKeyedMicrobench: the memory is too small');
   // Pixi's binding: no inverse, so every pack gathers in the painter's order.
   const b = await client.bindGpuPack(memory, {
@@ -190,7 +203,8 @@ export async function setup(rows, entities, orderKind, particleRows = 0) {
   });
   return {
     q, b, order, drawRows, slots, keyTable, stamps, updates, texUpdates, shadow, rng, gbufFlags, selfShadow,
-    zIndex, gbufOut, gbufData, held, keyRows, marks, spriteRows, heldTex,
+    zIndex, gbufOut, gbufData, held, keyRows, marks, spriteRows, heldTex, extra, particleHeld, particleRows,
+    particleKeyBase: spriteKeys,
   };
 }
 
@@ -227,7 +241,7 @@ export function framesMs(change, pack, frames, warm = 20) {
 
 export async function run({
   rows = 14000, entities = 42600, dirty = 0.05, order = 'random', frames = 61, marked = false, gbuf = false, particles = 0,
-  evict = 0, particleChange = 1 / 3,
+  evict = 0, particleChange = 1 / 3, particleHeld = 1,
 } = {}) {
   const s = await setup(rows | 0, entities | 0, order, Math.round((rows | 0) * Math.max(0, Math.min(1, +particles))));
   // E-361: the buffer walked between frames (a word a 64-byte line), and where its sum goes.
@@ -277,7 +291,13 @@ export async function run({
       heldByte: s.held.byteOffset, heldKeys: s.keyRows, marksByte: s.marks.byteOffset, markRows: rows,
       // E-361: the held texture words, for a tree whose pack takes them.
       heldTexByte: s.heldTex.byteOffset,
+      // DX-ONEPATH: the results' words; N-521: the particles' short held words (0: packed without them).
+      extraByte: s.extra.byteOffset, recordLimit: 4294967295,
+      particleHeldByte: particleHeld && s.particleRows > 0 ? s.particleHeld.byteOffset : 0,
+      particleKeyBase: s.particleKeyBase, particleKeys: particleHeld ? s.particleRows : 0,
     };
+    // The held words as Pixi starts them (zeros; N-521: the short ones none), for a tree that resets them.
+    if (client.resetKeyedHeld) client.resetKeyedHeld(s.b.buffer, keyed);
     let updates = 0;
     let texUpdates = 0;
     let calls = 0;
@@ -350,7 +370,7 @@ export async function run({
   }
   return {
     feature: 'gpu-pack-keyed', rows, entities, dirty, order, frames, marked: marked || false, gbuf: gbuf || false,
-    particles: +particles || 0, particleChange, evict: +evict || 0, cases,
+    particles: +particles || 0, particleChange, particleHeld: particleHeld ? 1 : 0, evict: +evict || 0, cases,
   };
 }
 
@@ -373,6 +393,7 @@ if (fromCli) {
     particles: Number(args.particles ?? 0),
     evict: Number(args.evict ?? 0),
     particleChange: Number(args['particle-change'] ?? 1 / 3),
+    particleHeld: Number(args['particle-held'] ?? 1),
   });
   for (const [name, c] of Object.entries(report.cases)) {
     const extra = c.updatesPerFrame !== undefined ? `, ${c.updatesPerFrame.toFixed(0)} updates a frame` : '';
