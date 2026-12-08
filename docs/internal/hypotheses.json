@@ -28128,6 +28128,17 @@
       "records": [
         "R-2326"
       ]
+    },
+    {
+      "id": "N-523",
+      "kind": "feature",
+      "area": "engine",
+      "title": "Exclude actions from .lpc characters: assets.LpcCharacters entries become { url, excludeActions? }, so a scene that plays a few actions (LPC Blast: idle, walk, blast_launch, blast_fly, blast_land and the blown parts) packs a smaller bigAtlas",
+      "statusText": "Owner's decisions, 2026-12-08: the entry is always an object (no string form left); the default loads every action, excludeActions lists the ones left out (as spritesheets' excludeAnimations). Where: lpcPieceAsset (animationClips.js) already puts in the atlas only the pieces some action's frames or a part use (rectSprite), so leaving actions out there drops the pieces only they draw; the parts stay, placed from the walk's ground or the entity's own point (the owner: a burst's fragments need not fit that frame exactly). Warn once for a name the file lacks, and once per action when play()/setAsset() names one left out (playAt returns silently today). Atlas cache: nothing to do, a scene with .lpc characters is never cached (atlasCache.js leaves decoded sheets alone). With it: types/weed.d.ts (SceneAssetsManifest has no LpcCharacters yet), the guide's assets section, demos/lpc/README.md, every scene that declares LpcCharacters (lpcBlastScene, lpcCrowdScene, lpcDeathScene, pieceSpriteScene, customLayerStressScene), NEXT_RELEASE (an asset shape change) and DEVLOG. Measure: LPC Blast's bigAtlas size and texels before and after (atlasBuildProbe.mjs).",
+      "status": "open",
+      "date": "2026-12-08",
+      "result": "",
+      "records": []
     }
   ],
   "records": [
