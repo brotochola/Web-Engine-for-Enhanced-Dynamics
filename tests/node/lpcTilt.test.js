@@ -22,7 +22,7 @@ import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
 /**
  * A character of one piece: standing, kneeling (45 degrees) and lying (90) frames; frames of two layers at the clip's
  * ground, the whole pose turned (`tip`: a side fall), turned by whole turns (`round`), partly turned (`spin`: a baton);
- * frames lying with their layers turned (`flatTurned`, fall_forward_up_4's hurt_5 half a turn about the feet; `limbs`,
+ * frames lying with their layers turned (`flatTurned`, hurt_5 half a turn about the feet; `limbs`,
  * blast_land_down_1's legs swung); a tilt so small its cosine rounds to 1 (`slight`) and one that is no number (`odd`).
  * `groundY` (the old field) on some frames when asked; `tilt` left out when asked.
  */
@@ -129,7 +129,7 @@ test('each step\'s ground code: a tilt\'s cosine; a turned pose\'s floor row and
   assert.deepEqual(of(flags, 'die/down'), [0, 0, 0]);
   // A cosine that rounds to 1, and a tilt that is no number: none.
   assert.deepEqual(of(codes, 'idle/down'), [PIECE_GROUND_NONE, PIECE_GROUND_NONE]);
-  // A file without tilt: only its turned poses (fall_forward_up_4's half turn among them) have codes.
+  // A file without tilt: only its turned poses (the half-turned lying frame among them) have codes.
   const plain = lpcPieceAsset('one', doc({ tilt: false }));
   const plainCodes = pieceStepGroundCodes(plain);
   assert.deepEqual(of(plainCodes, 'die/down'), [PIECE_GROUND_NONE, PIECE_GROUND_NONE, PIECE_GROUND_NONE]);
@@ -217,14 +217,15 @@ function untiltedStepWords(d, a) {
 }
 
 test('N-515 parity: the fixture\'s frames without a tilt pack exactly as main packed the groundY export', async () => {
-  // The reference: main at 69298ee0 (N-489 v3, groundY) over the generator's groundY export of the same character
+  // The reference: main at d65c8b48 (N-489 v3, groundY) over the generator's groundY export of the same character
   // (2026-12-06), whose frames without a tilt in this export have the same layers step for step and groundY 62, the
-  // clip's ground: the same count words, the turned poses' rows and flags among them (the side falls: 112 steps).
+  // clip's ground: the same count words, the turned poses' rows and flags among them (the side falls and the falls
+  // facing away, turned in the screen's plane: 126 steps).
   const d = await lpcFixtureDoc();
   const a = lpcPieceAsset('rati', d);
-  assert.deepEqual(untiltedStepWords(d, a), { steps: 2323, grounded: 112, fnv: 0xac3e0309 });
-  // ... and its tilted frames: LPC's hurt (45, 90), the forward fall facing away (25 to 90, its last frames hurt_5 turned
-  // half a turn), the shot in the gut's (15), the blast's landing facing the camera (90): their tilt's code, no flag.
+  assert.deepEqual(untiltedStepWords(d, a), { steps: 2337, grounded: 126, fnv: 0xebd025d4 });
+  // ... and its tilted frames, LPC's hurt (45, 90; the falls facing the camera end on it) and the blast's landing facing
+  // the camera (90): their tilt's code, no flag.
   const codes = pieceStepGroundCodes(a);
   const flags = pieceStepTurnedPoses(a);
   const seen = {};
@@ -242,8 +243,7 @@ test('N-515 parity: the fixture\'s frames without a tilt pack exactly as main pa
     }
   }
   assert.deepEqual(seen, {
-    hurt_4: 45, hurt_5: 90, fall_forward_up_1: 25, fall_forward_up_2: 55, fall_forward_up_3: 80, fall_forward_up_4: 90,
-    fall_forward_up_5: 90, die_shot_gut_up_2: 15, blast_land_down_1: 90, blast_land_down_2: 90, blast_land_down_3: 90,
+    hurt_4: 45, hurt_5: 90, blast_land_down_1: 90, blast_land_down_2: 90, blast_land_down_3: 90,
   });
 });
 
@@ -393,9 +393,9 @@ function pose(a, mirror = false) {
 }
 
 /**
- * A body 12 x 47 px standing on the clip's ground point, gone over away from the camera by `tilt` degrees as the
- * generator draws the forward fall facing away: its drawing `1 - 0.25 sin²(tilt)` of its height (fall_forward_up_1 to
- * _3), its seam the ground point. `turn`: its layer turned as drawn (blast_land_down_1's legs, hurt_5 half a turn).
+ * A body 12 x 47 px standing on the clip's ground point, gone over away from the camera by `tilt` degrees, its drawing
+ * `1 - 0.25 sin²(tilt)` of its height (a pose drawn shorter as it goes over), its seam the ground point. `turn`: its
+ * layer turned as drawn (blast_land_down_1's legs, hurt_5 half a turn).
  */
 function goneOver(tilt, turn = 0) {
   const s = Math.sin(rad(tilt));
@@ -439,7 +439,7 @@ test('N-515: a tilted layer is its drawing gone over about the ground row: up co
     assert.ok(Math.abs(at.gx + at.wide - p[0]) < 1e-9, 'its x as drawn, its width across the light');
   }
   // Lying flat (hurt_5, 90 degrees), its layers as drawn or turned (blast_land_down_1's legs at 16 degrees,
-  // fall_forward_up_4's hurt_5 half a turn): every corner lies on the floor where it is drawn, and casts the slab's
+  // hurt_5 half a turn): every corner lies on the floor where it is drawn, and casts the slab's
   // height along the ray: a short shadow hugging it, not none.
   for (const L of [goneOver(90), goneOver(90, rad(16)), goneOver(90, rad(-16)), goneOver(90, Math.PI)]) {
     assert.equal(standShare(L), 0);
@@ -494,8 +494,8 @@ test('N-515: going over from standing to flat, no corner jumps, the reach shorte
     const at = sunLanding(barely, q);
     assert.ok(Math.abs(at.x - (p[0] * SUN.perpX - h * SUN.kx)) < 0.01 && Math.abs(at.y - (p[0] * SUN.perpY - h * SUN.ky)) < 0.01);
   }
-  // The generator's forward fall facing away (25, 55, 80, 90 degrees, drawn shorter as it goes): its reach along the
-  // ray (its highest point) comes down, to the slab lying.
+  // A pose going over by 25, 55, 80 and 90 degrees (drawn shorter as it goes): its reach along the ray (its highest
+  // point) comes down, to the slab lying.
   let last = Infinity;
   for (const deg of [25, 55, 80, 90]) {
     const z = Math.max(...CORNERS.map((q) => sunLanding(goneOver(deg), q).z));
