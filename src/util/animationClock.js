@@ -36,6 +36,8 @@ const UNITS_MAX = 1073741824;
 const F32 = new Float32Array(1);
 const U32 = new Uint32Array(F32.buffer);
 const SIM_NOW = new Float64Array(1);
+/** The smallest normal half, 2^-14: a rate below it rounds through toHalf's subnormal path. */
+const HALF_MIN_NORMAL = 6.103515625e-5;
 
 /**
  * IEEE 754 half bits of v, rounded to nearest even.
@@ -73,12 +75,16 @@ export function toHalf(v) {
  * @returns {number}
  */
 export function fromHalf(h) {
-  const sign = h & 0x8000 ? -1 : 1;
   const exp = (h >>> 10) & 0x1f;
+  if (exp !== 0 && exp !== 0x1f) {
+    // N-526: a normal half is the float32 with its exponent rebased and its mantissa moved up (no 2 ** a call).
+    U32[0] = ((h & 0x8000) << 16) | ((exp + 112) << 23) | ((h & 0x3ff) << 13);
+    return F32[0];
+  }
+  const sign = h & 0x8000 ? -1 : 1;
   const mant = h & 0x3ff;
   if (exp === 0) return sign * mant * 2 ** -24;
-  if (exp === 0x1f) return mant ? NaN : sign * Infinity;
-  return sign * (1 + mant / 1024) * 2 ** (exp - 15);
+  return mant ? NaN : sign * Infinity;
 }
 
 /**
@@ -90,7 +96,16 @@ export function fromHalf(h) {
 export function clockRateOf(raw) {
   const r = Math.fround(raw);
   if (!(r > 0)) return 0;
-  return fromHalf(toHalf(r < CLOCK_RATE_MAX ? r : CLOCK_RATE_MAX));
+  const v = r < CLOCK_RATE_MAX ? r : CLOCK_RATE_MAX;
+  if (v < HALF_MIN_NORMAL) return fromHalf(toHalf(v));
+  // N-526: in the half's normal range fromHalf(toHalf(v)) is the float32's mantissa rounded to 10 bits, ties to even (a
+  // carry steps the exponent, as toHalf's does), at a fifth of the cost: every walker that sets its speed each tick
+  // re-anchors through here.
+  F32[0] = v;
+  const x = U32[0];
+  const rest = x & 0x1fff;
+  U32[0] = rest > 0x1000 || (rest === 0x1000 && (x & 0x2000) !== 0) ? x - rest + 0x2000 : x - rest;
+  return F32[0];
 }
 
 /**

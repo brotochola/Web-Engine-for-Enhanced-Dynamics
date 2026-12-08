@@ -16,6 +16,7 @@ import {
   clockMsFor,
   clockNow,
   clockRate,
+  clockRateOf,
   clockTime,
   clockUnits,
   fromHalf,
@@ -48,6 +49,36 @@ test('every finite half reads back as itself, and a float rounds to its nearest 
   // 1 + 3 · 2^-11 lies halfway between 1 + 2^-10 and 1 + 2^-9: to even, the second.
   assert.equal(fromHalf(toHalf(1 + 3 * 2 ** -11)), 1 + 2 ** -9);
   assert.equal(fromHalf(toHalf(2 ** -24)), 2 ** -24, 'the smallest subnormal');
+});
+
+/** The half's number by its formula (fromHalf before N-526 read it so). */
+function halfByFormula(h) {
+  const sign = h & 0x8000 ? -1 : 1;
+  const exp = (h >>> 10) & 0x1f;
+  const mant = h & 0x3ff;
+  if (exp === 0) return sign * mant * 2 ** -24;
+  if (exp === 0x1f) return mant ? NaN : sign * Infinity;
+  return sign * (1 + mant / 1024) * 2 ** (exp - 15);
+}
+
+test('N-526: fromHalf by bits and clockRateOf by the float32 rounding give the formula\'s numbers', () => {
+  for (let h = 0; h < 0x10000; h++) assert.ok(Object.is(fromHalf(h), halfByFormula(h)), `half ${h.toString(16)}`);
+  const byFormula = (raw) => {
+    const r = Math.fround(raw);
+    return r > 0 ? halfByFormula(toHalf(r < CLOCK_RATE_MAX ? r : CLOCK_RATE_MAX)) : 0;
+  };
+  const edges = [0, -0, -1, NaN, Infinity, CLOCK_RATE_MAX, 4.0001, 3.999, 2 ** -14, 2 ** -14 * (1 - 2 ** -12), 2 ** -15,
+    2 ** -24, 2 ** -25, 1e-9, 1 + 2 ** -11, 1 + 3 * 2 ** -11, 2 - 2 ** -12, 0.012];
+  for (const raw of edges) assert.ok(Object.is(clockRateOf(raw), byFormula(raw)), `rate ${raw}`);
+  // Every float32 the walkers' speeds give (0..4 frames a ms) at a stride, and a sweep below the half's normals.
+  for (let bits = 0x38000000; bits < 0x40800000; bits += 0x3fd) {
+    const r = new Float32Array(new Uint32Array([bits]).buffer)[0];
+    assert.ok(Object.is(clockRateOf(r), byFormula(r)), `rate ${r}`);
+  }
+  for (let k = 1; k < 20000; k++) {
+    const r = k * 3.1e-9;
+    assert.ok(Object.is(clockRateOf(r), byFormula(r)), `rate ${r}`);
+  }
 });
 
 test("the rate: frames a ms from animationSpeed's frames per 1/60 s, an f16, 0 for a speed that holds the frame", () => {
