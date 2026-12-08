@@ -20,6 +20,13 @@ In the next release (since v0.17.0):
 - Decal stamps turn: `Decal.stamp({ rotation })` in degrees, clockwise on screen, a number or a `{ min, max }` range, or
   `{ rotC, rotS }` (a cosine and sine you already have, such as `transform.rotC` / `rotS`, with no trig). A
   `stayOnTheFloor` particle is stamped at the angle it was drawn at. A stamp without them is the same as before (N-529).
+- **`.lpc` characters: an entry of `assets.LpcCharacters` is an object**, `{ url: '/chars/ana.lpc' }`, no longer the
+  bare URL; a string (or an object without `url`) now fails that character's load, naming it. The object can leave
+  actions out, `excludedActions: ['shoot', 'swim', …]`: every action loads by default, as a sprite sheet's animations
+  do, and the bigAtlas packs only the pieces the kept actions and the blown parts draw (LPC Blast's 16 people, keeping
+  7 of 93 actions: a bigAtlas of 1344 × 1344 instead of 2880 × 2880, 78 % fewer texels, packed in 0.5 s instead of
+  8.1). A name the file lacks warns once; `play()` of an action left out warns once and keeps playing what it played.
+  `types/weed.d.ts` has `SceneLpcCharacterAsset` (N-523).
 - The bundles carry the engine's code once instead of twice (the page's and the workers' share it): the production
   bundle is 1.56 MB instead of 2.4 MB (-35 %, gzip -15 %). The file names and what they export are the same (DX-BUNDLE).
 - Faster, with the same pictures:

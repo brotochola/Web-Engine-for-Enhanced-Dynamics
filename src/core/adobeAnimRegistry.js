@@ -137,6 +137,8 @@ export class AdobeAnimRegistry {
           lpcActions: asset.lpcActions,
           lpcActionClips: asset.lpcActionClips,
           lpcActionIndex: asset.lpcActionIndex,
+          // N-523: the actions the scene left out (excludedActions), for play()'s warning.
+          lpcExcludedActions: asset.lpcExcludedActions,
           eventNames: asset.eventNames,
           frameEvents: asset.frameEvents,
           stepFrame: asset.stepFrame,

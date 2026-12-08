@@ -20,7 +20,7 @@
 // overwrites the push before it is read.
 //
 // Knobs (query parameters of the page):
-//   ?people=male_01,female_04   only those of the 12 people (default: all 12, demos/lpc/)
+//   ?people=m01,w04             only those of the 12 people (default: all 12, demos/img/lpc/)
 //   ?crowd=<n>                  how many people (default 18, at most 40)
 //   ?autoblast=<ms>             a blast every <ms> on a random person, and a new crowd when nobody is left: the scene
 //                               plays by itself (films, and a look without a mouse)
@@ -47,21 +47,21 @@ const { Box2d, Mouse, Keyboard, Camera } = WEED;
 // The people
 // ---------------------------------------------------------------------------------------------------------------------
 
-const MEN = ['male_01', 'male_02', 'male_03', 'male_04', 'male_05', 'male_06'];
-const WOMEN = ['female_01', 'female_02', 'female_03', 'female_04', 'female_05', 'female_06'];
-/** The 12 LPC people, a man and a woman in turn, so the crowd (dealt in this order) mixes them. demos/lpc/<name>.lpc */
+const MEN = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06'];
+const WOMEN = ['w01', 'w02', 'w03', 'w04', 'w05', 'w06'];
+/** The 12 LPC people, a man and a woman in turn, so the crowd (dealt in this order) mixes them. demos/img/lpc/<name>.lpc */
 export const LPC_PEOPLE = MEN.flatMap((man, k) => [man, WOMEN[k]]);
 
 /**
- * The scene's LpcCharacters (asset name -> .lpc path) for the ?people= parameter: a comma list of some of the 12, or
+ * The scene's LpcCharacters (asset name -> { url }) for the ?people= parameter: a comma list of some of the 12, or
  * (nothing, or no name of the 12) all 12. Each is an asset of its own: its parts are `${name}_part_blown_...` frames.
  * @param {string|null|undefined} people
- * @returns {Record<string, string>}
+ * @returns {Record<string, { url: string }>}
  */
 export function pickPeople(people) {
   const wanted = (people ?? '').split(',').map((name) => name.trim()).filter((name) => LPC_PEOPLE.includes(name));
   const names = wanted.length > 0 ? wanted : LPC_PEOPLE;
-  return Object.fromEntries(names.map((name) => [name, `/demos/lpc/${name}.lpc`]));
+  return Object.fromEntries(names.map((name) => [name, { url: `/demos/img/lpc/${name}.lpc` }]));
 }
 
 const PEOPLE_ASSETS = pickPeople(WEED.params?.get('people'));

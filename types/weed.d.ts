@@ -1197,11 +1197,25 @@ export interface SceneTilemapAsset {
   heightMap?: string | { png: string; maxHeight: number };
 }
 
+/** N-523: one `.lpc` character of `assets.LpcCharacters`. */
+export interface SceneLpcCharacterAsset {
+  /** The `.lpc` file. */
+  url: string;
+  /** Actions of the file not to load (`play()` of one warns once and keeps what plays). Default: none, all load. */
+  excludedActions?: string[];
+}
+
 export interface SceneAssetsManifest {
   bigAtlas?: SceneBigAtlasAsset;
   textures?: Record<string, string>;
   spritesheets?: Record<string, SceneSpritesheetAsset>;
   AdobeAnimateAnimations?: Record<string, Record<string, unknown>>;
+  /**
+   * Characters from the character generator (`.lpc` files), played with `LpcAnimComponent`: name → `{ url,
+   * excludedActions? }`. Every action of the file loads unless `excludedActions` names it; a piece that only left-out
+   * actions draw takes no room in the atlas. See the guide's "Characters from the generator".
+   */
+  LpcCharacters?: Record<string, SceneLpcCharacterAsset>;
   tilemaps?: Record<string, SceneTilemapAsset>;
   /**
    * Static flowfields: name → URL of a binary flowfield (`.bin`, WeedJS's "WEFF" format, used as it

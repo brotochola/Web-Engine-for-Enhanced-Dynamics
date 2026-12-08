@@ -238,6 +238,25 @@ function declaredSceneConfig(SceneClass) {
   return {};
 }
 
+/**
+ * N-523: an `assets.LpcCharacters` entry, `{ url, excludedActions? }`, checked: its url and the actions not to load
+ * (none when left out). Anything else throws, naming the character.
+ * @param {string} assetName
+ * @param {unknown} entry
+ * @returns {{ url: string, excludedActions: string[] }}
+ */
+function lpcCharacterEntry(assetName, entry) {
+  const shape = `{ url: '/path/${assetName}.lpc', excludedActions: ['action', ...] } (excludedActions optional)`;
+  if (entry === null || typeof entry !== 'object' || typeof entry.url !== 'string') {
+    throw new Error(`assets.LpcCharacters.${assetName} must be ${shape}, got ${JSON.stringify(entry)}`);
+  }
+  const excluded = entry.excludedActions ?? [];
+  if (!Array.isArray(excluded) || excluded.some((a) => typeof a !== 'string')) {
+    throw new Error(`assets.LpcCharacters.${assetName}.excludedActions must be an array of action names, got ${JSON.stringify(excluded)}`);
+  }
+  return { url: entry.url, excludedActions: excluded };
+}
+
 // DX-MESSAGES MSG-4: SceneCore holds what a scene class needs on every thread (Scene.send); the bundle's workers have
 // only it.
 class Scene extends SceneCore {
@@ -1761,19 +1780,21 @@ class Scene extends SceneCore {
 
   /**
    * The piece-animation assets, fetched and compiled: Adobe Animate characters (`adobeConfigs`: name to { atlas,
-   * animation, png }) and, DX-GPUANIM phase 5, the LPC generator fork's `.lpc` characters (`lpcConfigs`: name to the
-   * file's url). Each becomes a compiled asset (AdobeAnimRegistry's shape) and a sprite sheet of its pieces for the atlas.
+   * animation, png }) and, DX-GPUANIM phase 5, the character generator's `.lpc` characters (`lpcConfigs`: name to
+   * { url, excludedActions? }, N-523: the actions not to load). Each becomes a compiled asset (AdobeAnimRegistry's shape)
+   * and a sprite sheet of its pieces for the atlas.
    * @returns {Promise<{ compiledAssets: object, spritesheetConfigs: object }>}
    */
   async prepareAdobeAnimateAssets(adobeConfigs = {}, lpcConfigs = {}) {
     const compiledAssets = {};
     const spritesheetConfigs = {};
 
-    const lpcLoads = Object.entries(lpcConfigs).map(async ([assetName, url]) => {
+    const lpcLoads = Object.entries(lpcConfigs).map(async ([assetName, entry]) => {
       try {
+        const { url, excludedActions } = lpcCharacterEntry(assetName, entry);
         const { body } = await fetchAssetRead(url, `.lpc character "${assetName}"`, (r) => r.arrayBuffer());
         const lpc = await decodeLpc(body);
-        const asset = lpcPieceAsset(assetName, lpc.doc);
+        const asset = lpcPieceAsset(assetName, lpc.doc, excludedActions);
         const img = await createImageBitmap(new Blob([lpc.png], { type: 'image/png' }));
         // The atlas takes its colour; the lighting maps (relief out of each piece's card, not height above the floor)
         // wait for their own step.

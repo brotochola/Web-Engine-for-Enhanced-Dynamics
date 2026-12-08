@@ -1,5 +1,5 @@
 // DX-GPUANIM phase 6: the piece sections of the clip table (src/render/pieceClipTable.js). `readLayer` reads the table's
-// words as the vertex shaders will; every frame and layer it gives for the fixture rati.lpc and for a uniform (Adobe
+// words as the vertex shaders will; every frame and layer it gives for the .lpc fixture and for a uniform (Adobe
 // shaped) asset must be the one the CPU path draws (animationClips.js pieceClipFrame and the placement of
 // preRenderEmit.c adobe_root), under mirrored and stretched roots too.
 import test from 'node:test';
@@ -16,8 +16,7 @@ import { ANIM_TABLE_TEXELS } from '../../src/render/spriteIndexed.js';
 import { CLIP_UNIFORM, lpcPieceAsset, pieceClipFrame } from '../../src/core/animationClips.js';
 import { decodeLpc } from '../../src/core/lpcFile.js';
 import { clockFrame } from '../../src/util/animationClock.js';
-
-const FIXTURE = new URL('../fixtures/lpc/rati.lpc', import.meta.url);
+import { LPC_FIXTURE as FIXTURE } from '../helpers/lpcFixture.mjs';
 
 /** The layer instance `j` of global piece clip `g` after `units` of its clock, or null where the instance draws nothing. */
 function readLayer(data, g, units, loop, j) {
@@ -159,9 +158,9 @@ function checkAsset(data, asset, base, sizeOf, tolerance) {
   return { checked, general };
 }
 
-async function rati() {
+async function fixture() {
   const { doc } = await decodeLpc(readFileSync(FIXTURE), { decodeImages: false });
-  const asset = lpcPieceAsset('rati', doc);
+  const asset = lpcPieceAsset('w01', doc);
   const sprite = new Map(asset.rectSprites.map((s, k) => [s.name, k]));
   for (let p = 0; p < asset.pieceTextureId.length; p++) asset.pieceTextureId[p] = 1000000 + sprite.get(asset.pieceSpriteNames[p]); // B3: past 16 bits
   const sizes = asset.pieceSpriteNames.map((name) => asset.rectSprites[sprite.get(name)].rect.slice(2));
@@ -197,7 +196,7 @@ function uniformAsset() {
 }
 
 test('the fixture: every layer of every step is the CPU path\'s, compact where it is a quarter turn', async () => {
-  const { asset, sizeOf } = await rati();
+  const { asset, sizeOf } = await fixture();
   const { data, pieceClips, clips } = packAnimClips([0, 4], [4, 5], null, [null, asset]);
   assert.equal(pieceClips, asset.clipFrameCount.length);
   assert.deepEqual([...data.subarray(0, 8)], [0, clips, 2, pieceClips, 0, 4, 4, 5], 'the sheet clips stay where they were');
@@ -207,7 +206,7 @@ test('the fixture: every layer of every step is the CPU path\'s, compact where i
 });
 
 test('two assets: global clips in id order; uniform clips, off-grid layers and alphas through side rows', async () => {
-  const { asset: lpc, sizeOf } = await rati();
+  const { asset: lpc, sizeOf } = await fixture();
   const uniform = uniformAsset();
   const assets = [null, uniform, null, lpc];
   const { base, clips } = pieceClipBases(assets);
@@ -231,7 +230,7 @@ test('no piece assets: the table is the sheet clips\' alone; ids past a record\'
 });
 
 test('the table is rebuilt in place at the same size and keeps its clock', async () => {
-  const { asset } = await rati();
+  const { asset } = await fixture();
   let made = 0;
   const table = new AnimClipTable({ webgpu: true, makeBuffer: () => ({ id: ++made, update() {}, destroy() {} }) });
   table.setClips([0], [4], [null, asset]);

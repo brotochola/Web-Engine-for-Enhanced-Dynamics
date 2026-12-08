@@ -107,6 +107,27 @@ const f32Bits = (v) => {
   return F32_BITS[0];
 };
 
+const NO_ACTIONS = Object.freeze([]);
+
+/**
+ * N-523: the document's actions less `excludedActions`, in the file's order. A name the file lacks warns once (a typo, or
+ * an action of another export), and is otherwise ignored.
+ */
+function keptActions(name, docActions, excludedActions) {
+  const left = new Set(excludedActions);
+  for (const a of left) {
+    if (Object.prototype.hasOwnProperty.call(docActions, a)) continue;
+    warnOnce(
+      `.lpc ${name}:${a}`,
+      'lpc-excludedActions',
+      `.lpc character "${name}": excludedActions names "${a}", an action the file does not have.`,
+    );
+  }
+  const kept = {};
+  for (const [a, action] of Object.entries(docActions)) if (!left.has(a)) kept[a] = action;
+  return kept;
+}
+
 /**
  * N-515: a document exported before `tilt` (its frames carry `groundY`, which nothing reads, and no `tilt`): one warning,
  * since its lying frames would cast standing shadows.
@@ -152,13 +173,18 @@ function warnGroundY(name, docFrames) {
  * Pieces are placed as Pixi places a layer (the fork's format.ts): anchor = pivot / rect size, position = at + (x, y) +
  * pivot, rotation r degrees clockwise, scale (sx, sy). Pieces sharing a rect share a sprite (`rectSprites`), one atlas
  * frame. `pieceTextureId` is zero until finalizeTextureIds resolves the sprites.
+ * N-523: the actions named in `excludedActions` are left out, as if the file lacked them: no clip, and no atlas frame for
+ * a piece only they draw (the parts stay, placed from the walk's ground whether or not the walk is left out).
+ * `lpcExcludedActions` lists the ones the file had, for LpcAnimComponent's warning; a name the file lacks warns once.
  * @param {string} name the asset's name (its atlas frames are `${name}_${sprite}`)
  * @param {object} doc the extended document, version 3
+ * @param {string[]} [excludedActions] actions of the file not to load
  * @returns {object} the asset
  */
-export function lpcPieceAsset(name, doc) {
+export function lpcPieceAsset(name, doc, excludedActions = NO_ACTIONS) {
   const pieces = doc.pieces || {};
-  const actions = doc.actions || {};
+  const docActions = doc.actions || {};
+  const actions = excludedActions.length === 0 ? docActions : keptActions(name, docActions, excludedActions);
   const docFrames = doc.frames || {};
   const spriteOf = new Map();
   const sprites = [];
@@ -333,7 +359,7 @@ export function lpcPieceAsset(name, doc) {
     for (const dir of LPC_DIRECTIONS) {
       const fragments = dirs?.[dir];
       if (!fragments) continue;
-      const ground = actions.walk?.ground?.[dir] ?? [32, 62];
+      const ground = docActions.walk?.ground?.[dir] ?? [32, 62];
       lpcParts[set][dir] = {};
       for (const [fragment, list] of Object.entries(fragments)) {
         lpcParts[set][dir][fragment] = [];
@@ -393,6 +419,7 @@ export function lpcPieceAsset(name, doc) {
     lpcActions,
     lpcActionClips: Int32Array.from(lpcActionClips),
     lpcActionIndex,
+    lpcExcludedActions: excludedActions.filter((a) => Object.prototype.hasOwnProperty.call(docActions, a)),
     clipFrameStart: Uint32Array.from(clipFrameStart),
     clipFrameCount: Uint16Array.from(clipFrameCount),
     clipFrameRate: new Float32Array(clips).fill(LPC_CLIP_FPS),

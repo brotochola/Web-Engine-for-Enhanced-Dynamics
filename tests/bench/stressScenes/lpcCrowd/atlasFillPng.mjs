@@ -4,7 +4,7 @@
 // A paletted PNG (two grey squares of 256 px in turn): a few hundred kB on disk for any size, decoded to RGBA as any
 // texture.
 //   node tests/bench/stressScenes/lpcCrowd/atlasFillPng.mjs <width> <height> <out.png>
-// lpcCrowdScene names it tests/fixtures/lpc/crowd/atlas-fill-<side>.png (out of git, beside the downloaded characters).
+// lpcCrowdScene names it tests/results/lpcCrowd/atlas-fill-<side>.png (out of git: lpcCharacters.js LPC_GENERATED_DIR).
 import { createWriteStream } from 'node:fs';
 import { once } from 'node:events';
 import zlib from 'node:zlib';

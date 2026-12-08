@@ -8,6 +8,7 @@ import {
   pieceSheetJson,
 } from '../../src/core/animationClips.js';
 import { lpcFixtureDoc } from '../helpers/lpcFixture.mjs';
+import { resetWarnOnce } from '../../src/util/dxWarn.js';
 
 test('every clip of the owner\'s .lpc picks the reader\'s frame at every ms of two cycles and past them', async () => {
   const doc = await lpcFixtureDoc();
@@ -182,7 +183,7 @@ test('lpcPieceAsset: events as bits a step, points a frame, the frame rule throu
 
 test('lpcPieceAsset: the parts, each piece an atlas frame of its own name with its rest position from the ground', async () => {
   const doc = await lpcFixtureDoc();
-  const a = lpcPieceAsset('rati', doc);
+  const a = lpcPieceAsset('w01', doc);
   const sheet = pieceSheetJson(a, doc.meta.size);
   let pieces = 0;
   for (const [set, dirs] of Object.entries(doc.parts)) {
@@ -194,7 +195,7 @@ test('lpcPieceAsset: the parts, each piece an atlas frame of its own name with i
         list.forEach((pieceName, k) => {
           const pc = doc.pieces[pieceName];
           const alias = `part_${set}_${dir}_${fragment}${k > 0 ? `_${k}` : ''}`;
-          assert.equal(got[k].texture, `rati_${alias}`);
+          assert.equal(got[k].texture, `w01_${alias}`);
           assert.equal(got[k].x, pc.at[0] + pc.rect[2] / 2 - ground[0]);
           assert.equal(got[k].y, pc.at[1] + pc.rect[3] / 2 - ground[1]);
           // Its animation in the sheet, on the frame of its rect.
@@ -207,4 +208,57 @@ test('lpcPieceAsset: the parts, each piece an atlas frame of its own name with i
     }
   }
   assert.ok(pieces >= 40, `${pieces} part pieces`);
+});
+
+test('lpcPieceAsset (N-523): excludedActions leaves those actions and the pieces only they draw out; parts stay; one warning a name', async () => {
+  const doc = await lpcFixtureDoc();
+  const all = lpcPieceAsset('w01', doc);
+  const kept = ['idle', 'walk', 'blast_launch', 'blast_fly', 'blast_land', 'get_up'].filter((a) => doc.actions[a]);
+  assert.ok(kept.length >= 5, kept.join());
+  const excluded = Object.keys(doc.actions).filter((a) => !kept.includes(a));
+  resetWarnOnce();
+  const warn = console.warn;
+  const said = [];
+  console.warn = (m) => said.push(m);
+  let some;
+  try {
+    some = lpcPieceAsset('w01', doc, [...excluded, 'no_such_action', 'no_such_action']);
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(said.length, 1, said.join('\n'));
+  assert.match(said[0], /no_such_action/);
+  // The kept actions, in the file's order, with the clips they had.
+  assert.deepEqual(some.lpcActions, Object.keys(doc.actions).filter((a) => kept.includes(a)));
+  assert.deepEqual(some.lpcExcludedActions, excluded);
+  for (const action of kept) {
+    for (const dir of LPC_DIRECTIONS) {
+      const a = all.clipNameToId[`${action}/${dir}`];
+      const b = some.clipNameToId[`${action}/${dir}`];
+      assert.equal(some.clipFrameCount[b], all.clipFrameCount[a], `${action}/${dir}`);
+      for (let k = 0; k < CLIP_TIMING_WORDS; k++) {
+        if (k === 0) continue; // the LUT base moves with the clips before it
+        assert.equal(some.clipTiming[b * CLIP_TIMING_WORDS + k], all.clipTiming[a * CLIP_TIMING_WORDS + k], `${action}/${dir} word ${k}`);
+      }
+    }
+  }
+  for (const action of excluded) assert.equal(some.lpcActionIndex[action], undefined, action);
+  // Fewer atlas frames: only the rects the kept steps' frames and the parts use.
+  const rects = new Set();
+  for (const action of kept) {
+    for (const dir of LPC_DIRECTIONS) {
+      for (const step of doc.actions[action].directions[dir] || []) {
+        for (const layer of doc.frames[step.f].layers) if (doc.pieces[layer.p]) rects.add(doc.pieces[layer.p].rect.join('_'));
+      }
+    }
+  }
+  for (const dirs of Object.values(doc.parts)) {
+    for (const fragments of Object.values(dirs)) {
+      for (const list of Object.values(fragments)) for (const p of list) if (doc.pieces[p]) rects.add(doc.pieces[p].rect.join('_'));
+    }
+  }
+  assert.equal(some.rectSprites.length, rects.size);
+  assert.ok(some.rectSprites.length < all.rectSprites.length, `${some.rectSprites.length} of ${all.rectSprites.length} rects`);
+  // The parts are the same, placed from the walk's ground even with the walk left out.
+  assert.deepEqual(lpcPieceAsset('w01', doc, ['walk']).lpcParts, all.lpcParts);
 });

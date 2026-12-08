@@ -5,22 +5,23 @@
 // piece's index, or, past bigAtlas's first 65 535 animations, the character's own sheet and the piece's index there. The
 // console says which ("[bench] pieceSpriteScene: ...", which the bench runner prints). Open
 // tests/bench/stressScenes/pieceSprite.html.
-//   ?variety=<n>     rati and n - 1 of tests/fixtures/lpc/crowd's characters loaded, as lpcCrowdScene's ?variety= (out of
-//                    git: scripts/lpcRandomCharacters.mjs downloads them); the character shown is the last one loaded,
-//                    whose pieces are past bigAtlas's first 65 535 animations from about 40 characters. Default 1 (rati)
+//   ?variety=<n>     the first n characters of demos/img/lpc loaded, as lpcCrowdScene's ?variety= (at most 47); the
+//                    character shown is the last one loaded, whose pieces come last in the atlas (past bigAtlas's first
+//                    65 535 animations with enough characters). Default 1 (m01)
 //   ?piece=<name>    the piece shown (default part_blown_down_head)
 //   ?lit=1           a low sun and a warm lamp over a grass floor (lpcCrowdScene's ?lit=1 light), the character and both
 //                    heads casting
 //   ?zoom=<z>        the camera's zoom (default 4)
 //   ?backend=webgpu  the renderer (default WebGL)
 import WEED from '/src/index.js';
+import { LPC_CHARACTERS, lpcCharacterAssets } from './lpcCrowd/lpcCharacters.js';
 
 const { Scene, Camera, Sun, GameObject, LpcAnimComponent, SpriteRenderer, SpriteSheetRegistry, ShadowCaster, LightEmitter, LAYER_KIND } = WEED;
 
 const params = WEED.params;
-const VARIETY = Math.min(Math.max(parseInt(params?.get('variety') ?? '', 10) || 1, 1), 81);
-/** The characters' asset names, as lpcCrowdScene deals them: rati, then a man and a woman in turn (m01, w01, m02, ...). */
-const CHARACTERS = ['rati', ...Array.from({ length: VARIETY - 1 }, (_, k) => `${k % 2 ? 'w' : 'm'}${String((k >> 1) + 1).padStart(2, '0')}`)];
+const VARIETY = Math.min(Math.max(parseInt(params?.get('variety') ?? '', 10) || 1, 1), LPC_CHARACTERS.length);
+/** The characters' asset names, as lpcCrowdScene deals them: the first VARIETY of demos/img/lpc (m01, w01, m02, ...). */
+const CHARACTERS = LPC_CHARACTERS.slice(0, VARIETY);
 /** The character shown: the last one loaded (its pieces come last in the atlas). */
 const SHOWN = CHARACTERS[CHARACTERS.length - 1];
 const PIECE = params?.get('piece') || 'part_blown_down_head';
@@ -115,9 +116,7 @@ export class PieceSpriteScene extends Scene {
   };
 
   static assets = {
-    LpcCharacters: Object.fromEntries(CHARACTERS.map((name) => [
-      name, name === 'rati' ? '/tests/fixtures/lpc/rati.lpc' : `/tests/fixtures/lpc/crowd/${name}.lpc`,
-    ])),
+    LpcCharacters: lpcCharacterAssets(CHARACTERS),
     ...(LIT ? { textures: { pasto: '/demos/lightBenchScene/assets/pasto.png' } } : {}),
   };
 

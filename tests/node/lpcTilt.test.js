@@ -211,6 +211,7 @@ function untiltedStepWords(d, a) {
   const lines = [];
   let grounded = 0;
   for (const [action, act] of Object.entries(d.actions)) {
+    if (action === 'get_up') continue; // newer than the reference export
     for (const [dir, steps] of Object.entries(act.directions || {})) {
       const clip = a.clipNameToId[`${action}/${dir}`];
       steps.forEach((step, i) => {
@@ -237,9 +238,11 @@ test('N-515 parity: the fixture\'s frames without a tilt pack exactly as main pa
   // facing away, turned in the screen's plane: 126 steps). The layer counts are left out: the generator's export of
   // 2026-12-08 01:34 (rati.lpc at ce0c6228) gave main's words with them (FNV 0xebd025d4), and the next one
   // (characters.lpc 2723b47be6: one head piece per direction, the legs apart in every pose) draws most frames with
-  // more layers, 5.35 -> 6.57 a step, the same flags and ground codes step for step.
+  // more layers, 5.35 -> 6.57 a step, the same flags and ground codes step for step. Those words do not depend on the
+  // character: the fixture became demos/img/lpc's w01 (characters.lpc 3575840c90, 2026-12-08) and gives the same ones,
+  // get_up left out (an action the reference did not have).
   const d = await lpcFixtureDoc();
-  const a = lpcPieceAsset('rati', d);
+  const a = lpcPieceAsset('w01', d);
   assert.deepEqual(untiltedStepWords(d, a), { steps: 2337, grounded: 126, fnv: 0x1b8a50d4 });
   // ... and its tilted frames, LPC's hurt (45, 90; the falls facing the camera end on it) and the blast's landing facing
   // the camera (90): their tilt's code, no flag.

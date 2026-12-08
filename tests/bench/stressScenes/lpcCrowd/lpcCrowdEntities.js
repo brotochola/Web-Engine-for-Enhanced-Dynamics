@@ -18,7 +18,7 @@ function directionOf(vx, vy) {
   return vy < 0 ? 0 : 2;
 }
 
-/** A character (rati.lpc, or the one lpcCrowdScene's ?variety= deals it) playing one action; the walks move, the shot and
+/** A character (m01, or the one lpcCrowdScene's ?variety= deals it) playing one action; the walks move, the shot and
  * the death stand. */
 export class LpcCrowdCharacter extends GameObject {
   static components = LIT ? [LpcAnimComponent, ShadowCaster] : [LpcAnimComponent];
@@ -42,7 +42,7 @@ export class LpcCrowdCharacter extends GameObject {
     this.originX = this.x;
     this.originY = this.y;
     const direction = walks ? directionOf(this.walkVx, this.walkVy) : spawnConfig.direction ?? 2;
-    this.lpcAnimComponent.setAsset(spawnConfig.asset ?? 'rati', action, direction, { playbackRate: spawnConfig.rate ?? 1 });
+    this.lpcAnimComponent.setAsset(spawnConfig.asset ?? 'm01', action, direction, { playbackRate: spawnConfig.rate ?? 1 });
     // `stillUnits` (lpcCrowdScene's ?still=1): the action held at that point of its clock (a held clip's start word is
     // the units it shows), so two runs draw the same picture whenever they are captured.
     if (spawnConfig.stillUnits !== undefined) {

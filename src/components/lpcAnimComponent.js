@@ -2,6 +2,7 @@ import { Component } from '../core/component.js';
 import { AdobeAnimRegistry } from '../core/adobeAnimRegistry.js';
 import { LPC_CLIP_FPS, LPC_DIRECTIONS, pieceClipFrame } from '../core/animationClips.js';
 import { Transform } from './transform.js';
+import { warnOnce } from '../util/dxWarn.js';
 import {
   CLOCK_MASK, RETIME, clockMsFor, clockNow, clockRateOf, clockRawFps, clockRetimeRaw, clockUnits,
 } from '../util/animationClock.js';
@@ -297,11 +298,24 @@ function clipLoops(asset, clip) {
   return !!T && (T[clip * 6 + 1] & 0x10000) !== 0;
 }
 
+/** N-523: play() or setAsset() named an action the scene left out of the character (excludedActions): once an action. */
+function warnExcluded(asset, action) {
+  if (!asset.lpcExcludedActions || !asset.lpcExcludedActions.includes(action)) return;
+  warnOnce(
+    `LpcAnimComponent:${asset.name}:${action}`,
+    'lpc-excludedActions',
+    `LpcAnimComponent.play('${action}'): "${asset.name}" was loaded without it (its excludedActions in assets.LpcCharacters), so it keeps playing what it played.`,
+  );
+}
+
 function playAt(i, action, direction, loop) {
   const asset = assetAt(i);
   if (asset === null) return;
   const a = asset.lpcActionIndex ? asset.lpcActionIndex[action] : undefined;
-  if (a === undefined) return;
+  if (a === undefined) {
+    warnExcluded(asset, action);
+    return;
+  }
   const d = directionIndex(direction, LpcAnimComponent.direction[i]);
   if (a === LpcAnimComponent.actionId[i] && LpcAnimComponent.playing[i] !== 0 && clipOf(asset, a, d) === LpcAnimComponent.clipId[i]) {
     if (loop !== undefined) LpcAnimComponent.loop[i] = loop ? 1 : 0;

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 import '../../tests/helpers/registerWebRoot.mjs';
 
-// The LPC Blast demo (demos/lpcBlastScene): the 12 people it loads (demos/lpc/), the body parts a burst throws (their
+// The LPC Blast demo (demos/lpcBlastScene): the 12 people it loads (demos/img/lpc/), the body parts a burst throws (their
 // atlas frames and where they start on the body, from the real files), the actions it plays, each part's spin and
 // life past its landing (the particle worker stamps it turned as it lands), and the blood. The flight, the push and the
 // stains are seen in Chromium.
@@ -26,7 +26,7 @@ const ACTIONS_PLAYED = ['idle', 'walk', 'blast_launch', 'blast_fly', 'blast_land
 /** Each of the 12 people as the engine reads them: name -> { doc, asset }. */
 const PEOPLE = new Map();
 for (const name of LPC_PEOPLE) {
-  const { doc } = await decodeLpc(readFileSync(new URL(`../lpc/${name}.lpc`, import.meta.url)));
+  const { doc } = await decodeLpc(readFileSync(new URL(`../img/lpc/${name}.lpc`, import.meta.url)));
   PEOPLE.set(name, { doc, asset: lpcPieceAsset(name, doc) });
 }
 
@@ -40,15 +40,15 @@ async function withPeople(run) {
   }
 }
 
-test('the crowd mixes the 12 people of demos/lpc, a man and a woman in turn', () => {
+test('the crowd mixes the 12 people of demos/img/lpc, a man and a woman in turn', () => {
   assert.equal(LPC_PEOPLE.length, 12);
-  LPC_PEOPLE.forEach((name, k) => assert.match(name, k % 2 === 0 ? /^male_0[1-6]$/ : /^female_0[1-6]$/));
-  const all = Object.fromEntries(LPC_PEOPLE.map((name) => [name, `/demos/lpc/${name}.lpc`]));
+  LPC_PEOPLE.forEach((name, k) => assert.match(name, k % 2 === 0 ? /^m0[1-6]$/ : /^w0[1-6]$/));
+  const all = Object.fromEntries(LPC_PEOPLE.map((name) => [name, { url: `/demos/img/lpc/${name}.lpc` }]));
   assert.deepEqual(pickPeople(null), all);
   assert.deepEqual(pickPeople('nobody'), all);
-  assert.deepEqual(pickPeople('female_03, male_06'), {
-    female_03: '/demos/lpc/female_03.lpc',
-    male_06: '/demos/lpc/male_06.lpc',
+  assert.deepEqual(pickPeople('w03, m06'), {
+    w03: { url: '/demos/img/lpc/w03.lpc' },
+    m06: { url: '/demos/img/lpc/m06.lpc' },
   });
   // No ?people= here: the scene loads all 12.
   assert.deepEqual(LpcBlastScene.assets.LpcCharacters, all);
@@ -133,19 +133,19 @@ test('a burst: parts spin to land upright, the blood grows with the kick, a pool
     stamps.push({ ...cfg });
     return 1;
   };
-  // female_04 facing left: a head of two pieces.
+  // w01 facing left: a head of two pieces.
   const burst = (kick) => {
     emits.length = 0;
     stamps.length = 0;
-    const where = { x: 500, y: 400, character: 'female_04', direction: 'left' };
+    const where = { x: 500, y: 400, character: 'w01', direction: 'left' };
     return burstIntoGibs({ ...where, kickX: kick, kickY: 0, gibKick: 500 });
   };
   try {
     await withPeople(() => {
       const atThreshold = burst(500);
-      const parts = emits.filter((cfg) => cfg.texture.startsWith('female_04_part_blown_left_'));
-      assert.equal(parts.length, blownParts('female_04', 'left').length);
-      assert.ok(parts.some((cfg) => cfg.texture === 'female_04_part_blown_left_head_1'), 'both pieces of the head fly');
+      const parts = emits.filter((cfg) => cfg.texture.startsWith('w01_part_blown_left_'));
+      assert.equal(parts.length, blownParts('w01', 'left').length);
+      assert.ok(parts.some((cfg) => cfg.texture === 'w01_part_blown_left_head_1'), 'both pieces of the head fly');
       for (const part of parts) {
         const landingMs = framesUntilLanding(part.z, part.vz, part.gravity, part.bounces, part.bounciness) * FRAME_MS;
         assert.ok(part.lifespan > landingMs && part.lifespan <= 65535, `${part.texture} lives past its landing`);

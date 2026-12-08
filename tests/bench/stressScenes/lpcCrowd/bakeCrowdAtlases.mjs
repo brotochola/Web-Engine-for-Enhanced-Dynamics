@@ -1,11 +1,10 @@
 // lpcCrowdScene ?baked=1: bakes the atlases the crowd's measurements use, so a run times the frame, not the packing
-// (38 characters are about 64 000 piece rectangles: 78 s of MaxRects in the atlas worker at every boot).
+// (many characters are tens of thousands of piece rectangles: a long MaxRects in the atlas worker at every boot).
 //   node tests/bench/stressScenes/lpcCrowd/bakeCrowdAtlases.mjs [--sets 1,7,20,38,38a16384]
 // A set is V (the ?variety=) or V + 'a' + side (V with ?atlas=side). Each is baked as the scene packs it (the atlas
 // worker, atlasCache off) with the scene's own config, from the scene's own ?variety=/?atlas= (the bake page gets them as
-// its query). Where they go (the scene reads the same names):
-//   V = 1 (rati alone)  tests/fixtures/lpc/baked/v1/        in git: rati.lpc is
-//   the others          tests/fixtures/lpc/crowd/baked/v<V>[-a<side>]/   out of git, beside the downloaded characters
+// its query). They go to tests/results/lpcCrowd/baked/v<V>[-a<side>]/, out of git (the scene reads the same names:
+// lpcCharacters.js LPC_GENERATED_DIR).
 // Why not `npm run bake:atlas`: it bakes the scene's textures, spritesheets and Adobe assets, not its LpcCharacters (the
 // .lpc pieces' sheets), and its bake page has no query for the scene's ?variety=.
 // A bake is a browser run: it holds tests/results/SITTING.lock (so no sitting runs beside it) and removes it at the end.
@@ -35,7 +34,7 @@ function parseSet(set) {
   const variety = Number(m[1]);
   const atlas = m[2] ? Number(m[2]) : 0;
   const name = `v${variety}${atlas ? `-a${atlas}` : ''}`;
-  const dir = variety === 1 && atlas === 0 ? 'tests/fixtures/lpc/baked/v1' : `tests/fixtures/lpc/crowd/baked/${name}`;
+  const dir = `tests/results/lpcCrowd/baked/${name}`;
   const query = new URLSearchParams({ variety: String(variety), ...(atlas ? { atlas: String(atlas) } : {}) });
   return { set, variety, atlas, dir, query: query.toString() };
 }

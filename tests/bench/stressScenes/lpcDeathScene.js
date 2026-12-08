@@ -1,4 +1,4 @@
-// One rati.lpc character dying, under lpcCrowdScene's `?lit=1` light (the same low sun, a warm lamp, the grass floor), to
+// One .lpc character (demos/img/lpc's w01) dying, under lpcCrowdScene's `?lit=1` light (the same low sun, a warm lamp, the grass floor), to
 // look at a lying character's shadow up close. The character stands a moment, plays a death, stays on the floor, then
 // the next death; every death in the four directions, in turn. Open tests/bench/stressScenes/lpcDeath.html.
 //   ?action=<name>  only that death (hurt, fall_forward, fall_backward, die_shot_gut, die_shot_knockback, die_shot_spin)
@@ -11,7 +11,8 @@
 //   ?backend=webgpu the renderer (default WebGL)
 //   ?hold=<n>       the death stops on its n-th frame (1-based) and stays there, no next death (pictures of one pose;
 //                   ?action=idle&hold=1 stands)
-//   ?lpc=<url>      the character's .lpc file (default the test fixture; another export of it, to compare)
+//   ?lpc=<url>      the character's .lpc file (default demos/img/lpc/w01.lpc, the tests' fixture; another export, to
+//                   compare)
 import WEED from '/src/index.js';
 
 const { Scene, Camera, Sun, GameObject, LpcAnimComponent, ShadowCaster, LightEmitter, LAYER_KIND } = WEED;
@@ -30,7 +31,7 @@ const SUN = params?.get('sun') !== '0';
 const ZOOM = Number(params?.get('zoom') ?? 4) || 4;
 const BACKEND = params?.get('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 const HOLD = Math.max(0, Math.floor(Number(params?.get('hold') ?? 0) || 0));
-const LPC_URL = params?.get('lpc') || '/tests/fixtures/lpc/rati.lpc';
+const LPC_URL = params?.get('lpc') || '/demos/img/lpc/w01.lpc';
 
 /** lpcCrowdScene's `?lit=1` light: the sun's direction (degrees: 0 east, 90 south) and elevation, and its lamps'. */
 const SUN_ANGLE = Number(params?.get('sunAngle') ?? 135);
@@ -67,7 +68,7 @@ class DyingCharacter extends GameObject {
     // As lpcCrowdScene's characters cast: the root's own silhouette (a character of layers has no height map to cast:
     // setHeightMap throws on one, N-487).
     this.shadowCaster.setSprite({ heightScale: 1 });
-    this.lpcAnimComponent.setAsset('rati', 'idle', this.facing());
+    this.lpcAnimComponent.setAsset('character', 'idle', this.facing());
     this.startStep();
   }
 
@@ -148,7 +149,7 @@ export class LpcDeathScene extends Scene {
   };
 
   static assets = {
-    LpcCharacters: { rati: LPC_URL },
+    LpcCharacters: { character: { url: LPC_URL } },
     textures: { pasto: '/demos/lightBenchScene/assets/pasto.png' },
   };
 

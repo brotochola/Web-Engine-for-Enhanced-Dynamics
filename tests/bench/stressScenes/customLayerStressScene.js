@@ -13,7 +13,7 @@ const { Scene, Camera, GameObject, SpriteRenderer, Decoration, LpcAnimComponent 
  * whose tint changes each frame; `?both=` (default 0.1) the share of the entities also on `fx` (one key in two queues);
  * `?hop=` (default 0) the share of the `world` sprites that change layer (world <-> entities) each second; `?zoom=` (default
  * 1), `?turn=` the camera's turn in degrees (default 0), `?backend=webgpu`, `?pack=preRender` (pre-render packs the
- * entities), `?lpc=` (default 0) rati.lpc characters on `world` (piece roots on a custom layer; held at a seeded point of
+ * entities), `?lpc=` (default 0) .lpc characters (demos/img/lpc's w01) on `world` (piece roots on a custom layer; held at a seeded point of
  * their walk when `?move=0`). A revision without a knob ignores its key. Owner workers: pre-render (the layers' emits) and Pixi (their packs).
  */
 function query(key) {
@@ -39,7 +39,8 @@ const TURN = queryNumber('turn', 0) * Math.PI / 180;
 const BACKEND = query('backend') === 'webgpu' ? 'webgpu' : 'webgl';
 const PACK = query('pack') === 'preRender' ? 'preRender' : 'pixi';
 const LPC = Math.max(0, Math.floor(queryNumber('lpc', 0)));
-/** The most layers a rati character's frame draws (the world layer's room where its roots expand into rows or instances). */
+/** At least the most layers a frame of w01 draws (17 for demos/img/lpc's worst): the world layer's room where its roots
+ * expand into rows or instances. */
 const LPC_LAYERS = 24;
 const WORLD_W = 2400;
 const WORLD_H = 1400;
@@ -53,12 +54,12 @@ export const stressSceneConfig = {
   },
 };
 
-/** `?lpc=`: a rati.lpc character on `world`, walking in place, or held at its seed's point of the walk (`?move=0`). */
+/** `?lpc=`: a w01 character on `world`, walking in place, or held at its seed's point of the walk (`?move=0`). */
 class LayerCharacter extends GameObject {
   static components = [LpcAnimComponent];
 
   onSpawned(config = {}) {
-    this.lpcAnimComponent.setAsset('rati', 'walk', config.direction | 0, { playbackRate: 1 });
+    this.lpcAnimComponent.setAsset('w01', 'walk', config.direction | 0, { playbackRate: 1 });
     if (MOVE === 0) {
       this.lpcAnimComponent.pause();
       LpcAnimComponent.animationStart[this.index] = config.units >>> 0;
@@ -140,7 +141,7 @@ export class CustomLayerStressScene extends Scene {
 
   static assets = {
     textures: { box: '/demos/img/box_100_100.png', ball: '/demos/img/bola.png' },
-    ...(LPC > 0 ? { LpcCharacters: { rati: '/tests/fixtures/lpc/rati.lpc' } } : {}),
+    ...(LPC > 0 ? { LpcCharacters: { w01: { url: '/demos/img/lpc/w01.lpc' } } } : {}),
     shaders: {
       dxPass: { webgl: '/tests/bench/stressScenes/shaders/dxPass.frag', webgpu: '/tests/bench/stressScenes/shaders/dxPass.wgsl' },
     },

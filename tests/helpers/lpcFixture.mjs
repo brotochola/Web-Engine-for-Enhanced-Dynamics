@@ -1,11 +1,11 @@
-// DX-GPUANIM phase 5: the owner's .lpc fixture for the tests (rati, a document version 3 export), and a ZIP writer
+// DX-GPUANIM phase 5: the .lpc fixture for the tests (demos/img/lpc's w01, a document version 3 export), and a ZIP writer
 // for the tests that build their own .lpc files.
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 
 import { decodeLpc } from '../../src/core/lpcFile.js';
 
-export const LPC_FIXTURE = new URL('../fixtures/lpc/rati.lpc', import.meta.url);
+export const LPC_FIXTURE = new URL('../../demos/img/lpc/w01.lpc', import.meta.url);
 
 /** The fixture's bytes. */
 export function lpcFixtureBytes() {

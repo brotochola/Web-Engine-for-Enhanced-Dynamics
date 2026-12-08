@@ -36,7 +36,7 @@ Engine-focused notes for the current `src/` architecture.
 Every scene defines:
 
 - `static config` (engine settings)
-- `static assets` (textures/spritesheets; optional prebaked `bigAtlas`; flowfields, shaders, tilemaps; the scene's own `files`)
+- `static assets` (textures/spritesheets; optional prebaked `bigAtlas`; flowfields, shaders, tilemaps; the scene's own `files`; `.lpc` characters, `LpcCharacters`)
 - `static audios` (optional)
 - `static entities = [[EntityClass, poolSize], ...]`
 - `static queries = [[ComponentClass, ...], ...]` (optional hot active query combinations)
@@ -228,6 +228,22 @@ async preload() {
 ```
 
 `as` is `'arrayBuffer'` (the default), `'text'` or `'json'`. `decompress: 'gzip'` gunzips a body that is gzip and leaves alone one a server already decoded (sent with `Content-Encoding`). A file that does not load, or a JSON one that is not JSON, stops the load with its URL. The files stay on the main thread: a worker that needs their data gets it through a `SharedResource` or its entities' spawn config.
+
+### Characters from the generator (`LpcCharacters`)
+
+A character made with the character generator ([characters.lpc](https://github.com/brotochola/characters.lpc), Download → Character file) is one `.lpc` file: its pieces, every action in four directions, the parts a blast throws and the credits of its art. List them in `static assets.LpcCharacters` and play them with `LpcAnimComponent`:
+
+```javascript
+static assets = {
+  LpcCharacters: {
+    m01: { url: '/demos/img/lpc/m01.lpc' }, // every action
+    // only what this scene plays: the rest takes no room in the atlas
+    w01: { url: '/demos/img/lpc/w01.lpc', excludedActions: ['slash', 'thrust', 'spellcast', 'shoot'] },
+  },
+};
+```
+
+Every action of the file loads, as every animation of a spritesheet does. `excludedActions` names the ones not to load: they get no clip, and a piece that only they draw gets no atlas frame, so a scene that plays a few actions of many characters packs a smaller atlas. The parts (`parts.blown`) always load. A name the file does not have warns once at load; `play()` or `setAsset()` of a left-out action warns once and the character keeps playing what it played. `demos/img/lpc/` holds the characters the demos and the tests use (`index.json` lists them); `scripts/lpcRandomCharacters.mjs` makes them again with the generator.
 
 ---
 
