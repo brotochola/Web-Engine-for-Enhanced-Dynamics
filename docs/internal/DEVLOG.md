@@ -6,6 +6,38 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 8 December 2026 — A Falling Body's Shadow Never Thins to a Stick, and a Lying One Hugs It
+
+**The owner watched the film of the fall and found three things.** A forward fall's shadow went thin as a stick on
+one frame; the fall away from the camera was a drawing we do not have; and lying on the floor, the body's shadow sat
+too far from it.
+
+**The drawing went back.** LPC has no art of a body tipping away from the camera: the generator had made one by
+squashing the arms of `spellcast` seen from behind, and it read as invented ("ese dibujo no lo tenemos"). The
+generator (characters.lpc 36f683517c) draws that fall as it did before: the pose seen from behind, turned in the
+screen's plane, lying on its side, no tilt. Since then only LPC's `hurt` (45 and 90 degrees; the falls facing the
+camera end on it) and the blast's landing facing the camera carry a tilt. The rule is the generator's from now on:
+LPC's pieces as they are, turned or mirrored, never a borrowed pose standing in for missing art. `rati.lpc` is that
+export; its 2 337 steps without a tilt pack exactly as main packs the groundY export of 2026-12-06.
+
+**The stick.** A turned pose's shadow is a card turning from facing the light to facing away (N-489's facing flip).
+About 62 degrees into a fall the share of its drawn depth across the light cancels its width's, and the shadow's
+edge came down to a tenth of a pixel. Now a turned layer keeps at least three quarters of its width across the light
+while it stands, and that floor fades out as it lies (by 1 − lean⁸). It is added only where the span is shorter, with
+the span's own sense, so nothing jumps: over five suns, both mirrors, both ways of falling, 5 to 90 degrees in
+quarter-degree steps, the thinnest shadow before 72 degrees keeps more than 55 % of the body's 21 px, and no corner
+moves half a pixel between two steps. Tilted layers (`hurt`) do not get it: they lie by their cosine.
+
+**The gap.** A body on the floor counted six cell rows thick (the slab N-489 gave it so it would cast something), so
+its shadow began six rows off along the ray. Two rows are enough: it hugs the body now.
+
+**Main against the branch** (installed Chrome, GTX 1650, the same rat): standing, by sun and by lamp, 0 pixels
+differ; by lamp, the side fall at 55 degrees and the fall away at 25 and 55, 0. What changed is what the owner asked for: the falls by sun keep
+their width (the fall away at 55 degrees, 11 442 px), every lying pose's shadow hugs it (hurt's last frame,
+9 493 px by sun, the same on WebGPU), and `hurt` on all fours leans back by its 45 degrees. The films of the falls
+are side by side, main on the left. The shader terms run on the GPU, so pre-render does not see them: the 0.42 ms of
+last night's 2 000 characters stand.
+
 ## Monday 7 December 2026 (night, last) — A Body That Goes Over Casts the Shadow of How Far It Has Gone
 
 **The character generator now says how far each pose has fallen, and the shadows read it (N-515).** Until today a lying
