@@ -4,10 +4,10 @@ import { readFileSync } from 'node:fs';
 
 import '../../tests/helpers/registerWebRoot.mjs';
 
-// The LPC Blast demo (demos/lpcBlastScene): the 12 people it loads (demos/img/lpc/), the body parts a burst throws (their
-// atlas frames and where they start on the body, from the real files), the actions it plays, each part's spin and
-// life past its landing (the particle worker stamps it turned as it lands), and the blood. The flight, the push and the
-// stains are seen in Chromium.
+// The LPC Blast demo (demos/lpcBlastScene): the people it loads (demos/img/lpc), only with the actions it plays, the
+// body parts a burst throws (their atlas frames and where they start on the body, from the real files), each part's spin
+// and life past its landing (the particle worker stamps it turned as it lands), the blood, a burst in the air, and the
+// knobs' defaults against the blasts' kicks. The flight, the push, the light and the stains are seen in Chromium.
 
 const WEED = (await import('../../src/index.js')).default;
 const { lpcPieceAsset, pieceSheetJson, LPC_DIRECTIONS } = await import('../../src/core/animationClips.js');
@@ -18,19 +18,19 @@ const { Decal } = await import('../../src/core/decal.js');
 const { resetWarnOnce } = await import('../../src/util/dxWarn.js');
 const { checkFirstInstance } = await import('../../src/core/debug/devChecks.js');
 const { FRAME_MS, blownParts, burstIntoGibs, framesUntilLanding } = await import('../../demos/lpcBlastScene/gore.js');
-const { LPC_PEOPLE, LpcBlastScene, pickPeople } = await import('../../demos/lpcBlastScene/lpcBlastScene.js');
+const {
+  ACTIONS_PLAYED, DEFAULT_PEOPLE, EXCLUDED_ACTIONS, KNOBS, LPC_PEOPLE, LpcBlastScene, PRESET_LIST, blastRadiusOf, coreKickOf,
+  pickPeople,
+} = await import('../../demos/lpcBlastScene/lpcBlastScene.js');
 
-/** The actions the scene plays on a person. */
-const ACTIONS_PLAYED = ['idle', 'walk', 'blast_launch', 'blast_fly', 'blast_land'];
-
-/** Each of the 12 people as the engine reads them: name -> { doc, asset }. */
+/** The scene's default people as the engine reads them, with the actions it plays only: name -> { doc, asset }. */
 const PEOPLE = new Map();
-for (const name of LPC_PEOPLE) {
+for (const name of DEFAULT_PEOPLE) {
   const { doc } = await decodeLpc(readFileSync(new URL(`../img/lpc/${name}.lpc`, import.meta.url)));
-  PEOPLE.set(name, { doc, asset: lpcPieceAsset(name, doc) });
+  PEOPLE.set(name, { doc, asset: lpcPieceAsset(name, doc, EXCLUDED_ACTIONS) });
 }
 
-/** The 12 registered as the scene's assets while `run` runs (blownParts reads the registry, as in a worker). */
+/** The people registered as the scene's assets while `run` runs (blownParts reads the registry, as in a worker). */
 async function withPeople(run) {
   for (const [name, { asset }] of PEOPLE) AdobeAnimRegistry.register(name, asset);
   try {
@@ -40,18 +40,50 @@ async function withPeople(run) {
   }
 }
 
-test('the crowd mixes the 12 people of demos/img/lpc, a man and a woman in turn', () => {
-  assert.equal(LPC_PEOPLE.length, 12);
-  LPC_PEOPLE.forEach((name, k) => assert.match(name, k % 2 === 0 ? /^m0[1-6]$/ : /^w0[1-6]$/));
-  const all = Object.fromEntries(LPC_PEOPLE.map((name) => [name, { url: `/demos/img/lpc/${name}.lpc` }]));
-  assert.deepEqual(pickPeople(null), all);
-  assert.deepEqual(pickPeople('nobody'), all);
-  assert.deepEqual(pickPeople('w03, m06'), {
-    w03: { url: '/demos/img/lpc/w03.lpc' },
-    m06: { url: '/demos/img/lpc/m06.lpc' },
-  });
-  // No ?people= here: the scene loads all 12.
-  assert.deepEqual(LpcBlastScene.assets.LpcCharacters, all);
+test('the people are demos/img/lpc\'s 47; the crowd mixes 6 men, 6 women and the police by default', () => {
+  const index = JSON.parse(readFileSync(new URL('../img/lpc/index.json', import.meta.url), 'utf8'));
+  assert.deepEqual(LPC_PEOPLE, index.characters.map((file) => file.replace(/\.lpc$/, '')));
+  assert.deepEqual(DEFAULT_PEOPLE, ['m01', 'w01', 'm02', 'w02', 'm03', 'w03', 'm04', 'w04', 'm05', 'w05', 'm06', 'w06',
+    'police-man', 'police-woman', 'police-classic-man', 'police-classic-woman']);
+  const entry = (name) => ({ url: `/demos/img/lpc/${name}.lpc`, excludedActions: EXCLUDED_ACTIONS });
+  const byDefault = Object.fromEntries(DEFAULT_PEOPLE.map((name) => [name, entry(name)]));
+  assert.deepEqual(pickPeople(null), byDefault);
+  assert.deepEqual(pickPeople('nobody'), byDefault);
+  assert.deepEqual(Object.keys(pickPeople('all')), LPC_PEOPLE);
+  assert.deepEqual(pickPeople('w03, police-man'), { w03: entry('w03'), 'police-man': entry('police-man') });
+  // No ?people= here: the scene loads the default people.
+  assert.deepEqual(LpcBlastScene.assets.LpcCharacters, byDefault);
+});
+
+test('each person loads the actions the scene plays and no other: excludedActions names all the rest of its file', () => {
+  const saved = console.warn;
+  const lines = [];
+  console.warn = (...a) => lines.push(a.join(' '));
+  try {
+    resetWarnOnce();
+    for (const [name, { doc, asset }] of PEOPLE) {
+      const fileActions = Object.keys(doc.actions);
+      assert.deepEqual([...fileActions].sort(), [...ACTIONS_PLAYED, ...EXCLUDED_ACTIONS].sort(), `${name}: every action listed`);
+      assert.deepEqual([...asset.lpcActions].sort(), [...ACTIONS_PLAYED].sort(), `${name} plays what the scene plays`);
+      // get_up starts kneeling (the generator leaves the lying frame out: the fall before it ends there).
+      assert.equal(doc.actions.get_up.directions.down[0].f, 'hurt_4', name);
+    }
+  } finally {
+    console.warn = saved;
+  }
+  assert.deepEqual(lines, [], 'no name of excludedActions is missing from a file');
+});
+
+test('the knobs\' defaults: a grenade throws the people at its core and bursts nobody; a mega blast bursts them', () => {
+  const kickOf = (key) => coreKickOf(blastRadiusOf(PRESET_LIST.find((p) => p.name.toLowerCase().startsWith(key)), 1));
+  const { fallKick, flyKick, burstKick, toughnessSpread } = Object.fromEntries(Object.entries(KNOBS).map(([k, v]) => [k, v.value]));
+  const toughest = 1 + toughnessSpread;
+  const weakest = 1 - toughnessSpread;
+  assert.ok(fallKick < flyKick && flyKick < burstKick);
+  assert.ok(kickOf('grenade') >= flyKick * toughest, 'a grenade throws even the toughest at its core');
+  assert.ok(kickOf('grenade') < burstKick * weakest, 'and bursts not even the weakest');
+  assert.ok(kickOf('mega') >= burstKick * toughest, 'a mega blast bursts everyone at its core');
+  for (const knob of Object.values(KNOBS)) assert.ok(knob.value >= knob.min && knob.value <= knob.max, knob.label);
 });
 
 test('the scene builds with no warning, and no field of its entities hides an accessor', () => {
@@ -134,10 +166,10 @@ test('a burst: parts spin to land upright, the blood grows with the kick, a pool
     return 1;
   };
   // w01 facing left: a head of two pieces.
-  const burst = (kick) => {
+  const burst = (kick, z = 0) => {
     emits.length = 0;
     stamps.length = 0;
-    const where = { x: 500, y: 400, character: 'w01', direction: 'left' };
+    const where = { x: 500, y: 400, z, character: 'w01', direction: 'left' };
     return burstIntoGibs({ ...where, kickX: kick, kickY: 0, gibKick: 500 });
   };
   try {
@@ -163,6 +195,14 @@ test('a burst: parts spin to land upright, the blood grows with the kick, a pool
       for (const stamp of stamps) assert.equal(stamp.texture, '_whiteCircle_64x64');
       assert.ok(atThreshold > 1000, `${atThreshold} particles at the threshold`);
       assert.ok(burst(1500) > atThreshold * 2, 'a kick 3 times the threshold throws more than twice the blood');
+      // Burst in the air, 40 px up: every part and drop starts 40 px higher than on the ground.
+      burst(500, 0);
+      const onGround = emits.map((cfg) => (typeof cfg.z === 'number' ? cfg.z : cfg.z.max));
+      burst(500, -40);
+      const inAir = emits.map((cfg) => (typeof cfg.z === 'number' ? cfg.z : cfg.z.max));
+      assert.equal(inAir.length, onGround.length);
+      // (within 1 px: on the ground a part is started at least 1 px up, so a heighted particle is in the air)
+      inAir.forEach((z, k) => assert.ok(Math.abs(z - (onGround[k] - 40)) <= 1, `emit ${k}: ${onGround[k]} -> ${z}`));
     });
   } finally {
     ParticleEmitter.emit = saved.emit;

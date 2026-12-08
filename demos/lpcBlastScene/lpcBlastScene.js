@@ -1,32 +1,45 @@
-// lpcBlastScene.js – LPC people on Blastforge's grass, and Blastforge's explosions among them. Click (or tap, or press
-// Space) to set one off at the pointer: the blast pushes every body near it through Box2D, and a person pushed harder
-// than the threshold bursts into its body parts and a lot of blood, which fly along the push and stay on the ground.
+// lpcBlastScene.js – LPC people on Blastforge's grass at night, under street lamps, and Blastforge's explosions among
+// them. Click (or tap, or press Space) to set one off at the pointer: the blast pushes every body near it through Box2D,
+// and each person reacts to how hard it was pushed: a small kick knocks it down, a bigger one throws it through the air,
+// and only a very hard one bursts it into its body parts and a lot of blood, which fly along the push and stay on the
+// ground. Whoever is knocked down or thrown and lands gets up again (the .lpc's get_up).
 //
 // Who does what:
-//   - The panel (main thread, lpcBlastPanel.js) writes its choices into LpcBlastSettings.
+//   - The panel (main thread, lpcBlastPanel.js) writes its choices into LpcBlastSettings: the blast, and every knob of
+//     how people take a kick.
 //   - Detonator (one entity, on a logic worker) turns clicks into blasts: Blastforge's explode() for the look (fire,
-//     smoke, sparks, debris, and on the ground the light, shockwave, haze and scorch: ../blastforgeScene), and
-//     Box2d.explode() with the same centre for the push.
-//   - Each Person (an .lpc character with a Box2D circle at its feet) wanders, and judges the push it got: see below.
+//     smoke, sparks, debris, and on the ground the light, shockwave, haze and scorch: ../blastforgeScene), a flash of
+//     the engine's light, and Box2d.explode() with the same centre for the push.
+//   - Each Person is a Box2D circle at its feet with its state (BlastedPeople); the .lpc character it shows is a child
+//     entity, PersonFigure, which rides on it and is drawn BlastedPeople.z px above it while it flies.
+//   - StreetLamp: the lamp posts whose light and shadows (the 3D light mode) fall on the people.
 //   - gore.js throws the parts and the blood.
 //
-// How hard a blast pushed a person: what Box2D did, read back. Just before the Detonator asks Box2D for the explosion
-// it writes down, for each person in reach, the velocity its body has (PersonState.startVx/Vy). For the next
-// KICK_WATCH_MS each person compares its body's velocity with that one: the difference is the kick the blast gave it
-// (px/s), Box2D's impulse divided by the body's mass. Every person has the same body, so the same kick means the same
-// impulse. Past LpcBlastSettings.gibKick the person bursts, on the tick it sees it; a smaller kick past KNOCKDOWN_KICK
-// throws it (the .lpc's blast_launch, blast_fly and blast_land) and it gets up again. While a person waits for its kick
-// it does not steer, and it only ever steers with a capped acceleration, never by setting its velocity, so nothing
-// overwrites the push before it is read.
+// How hard a blast pushed a person: what Box2D did, read back. Box2d.explode() changes the bodies' velocities but says
+// nothing of how much it gave each one, and the push is the change: a person still sliding from the last blast, or
+// walking into this one, has a velocity of its own. So just before the Detonator asks Box2D for the explosion it writes
+// down, for each person in reach, the velocity its body has (BlastedPeople.startVx/Vy). For the next KICK_WATCH_MS each
+// person compares its body's velocity with that one (Box2D applies the push a physics step or two later, on its own
+// worker): the difference is the kick the blast gave it (px/s), Box2D's impulse divided by the body's mass. Every person
+// has the same body, so the same kick means the same impulse. The kick's size picks the reaction (the panel's
+// thresholds, each person a little tougher or weaker than the next: LpcBlastSettings.toughnessSpread). While a person
+// waits for its kick it does not steer, and it only ever steers with a capped acceleration, never by setting its
+// velocity, so nothing overwrites the push before it is read.
+//
+// A thrown person flies as a particle does (gore.js's parts): a height z (negative is up) and a vertical speed vz, which
+// gravity pulls down, here in px/s and px/s² (the parts' are per frame at 60 fps; the default gravity is theirs). Its
+// body stays a circle on the ground, which Box2D slides along the push, with less damping in the air than on the grass.
+// The figure is drawn z px higher; it sorts, and casts its lamp shadows, from where it is drawn.
 //
 // Knobs (query parameters of the page):
-//   ?people=m01,w04             only those of the 12 people (default: all 12, demos/img/lpc/)
+//   ?people=m01,w04,police-man  only those of demos/img/lpc's 47 (default: 6 men, 6 women and the 4 police; all: all 47)
 //   ?crowd=<n>                  how many people (default 18, at most 40)
 //   ?autoblast=<ms>             a blast every <ms> on a random person, and a new crowd when nobody is left: the scene
 //                               plays by itself (films, and a look without a mouse)
 //   ?preset=fireball            the panel's start values: the blast (a key of blastforgeScene/explosionPresets.js's
-//   ?size=0.5                   PRESETS), its size and the kick past which people burst (px/s), so a link
-//   ?burst=2000                 opens the scene as someone left it
+//   ?size=0.5                   PRESETS), its size and the kicks (px/s) past which people fall, fly and burst, so a
+//   ?fall=70&fly=250&burst=1100 link opens the scene as someone left it
+//   ?allActions=1               every action of the files loaded, none excluded (to weigh what excludedActions saves)
 
 import WEED from '/src/index.js';
 import {
@@ -41,27 +54,59 @@ import { GROUND_LAYER, ScorchMap, groundAssets, groundLayer, scorchSchema } from
 import { burstIntoGibs } from './gore.js';
 
 const { Scene, GameObject, Component, SharedResource, LpcAnimComponent, RigidBody, Collider, Transform } = WEED;
-const { Box2d, Mouse, Keyboard, Camera } = WEED;
+const { SpriteRenderer, LightEmitter, ShadowCaster, Flash, Box2d, Mouse, Keyboard, Camera } = WEED;
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The people
 // ---------------------------------------------------------------------------------------------------------------------
 
-const MEN = ['m01', 'm02', 'm03', 'm04', 'm05', 'm06'];
-const WOMEN = ['w01', 'w02', 'w03', 'w04', 'w05', 'w06'];
-/** The 12 LPC people, a man and a woman in turn, so the crowd (dealt in this order) mixes them. demos/img/lpc/<name>.lpc */
-export const LPC_PEOPLE = MEN.flatMap((man, k) => [man, WOMEN[k]]);
+const two = (k) => String(k).padStart(2, '0');
+const MEN = Array.from({ length: 22 }, (_, k) => `m${two(k + 1)}`);
+const WOMEN = Array.from({ length: 21 }, (_, k) => `w${two(k + 1)}`);
+const POLICE = ['police-man', 'police-woman', 'police-classic-man', 'police-classic-woman'];
+/** demos/img/lpc's 47 characters, as its index.json lists them: a man and a woman in turn, then the police. */
+export const LPC_PEOPLE = [...MEN.flatMap((man, k) => (k < WOMEN.length ? [man, WOMEN[k]] : [man])), ...POLICE];
+/** The crowd's people by default: 6 men and 6 women in turn, then the police. */
+export const DEFAULT_PEOPLE = [...LPC_PEOPLE.slice(0, 12), ...POLICE];
+
+/** The actions a person plays. */
+export const ACTIONS_PLAYED = ['idle', 'walk', 'fall_forward', 'blast_launch', 'blast_fly', 'blast_land', 'get_up'];
+/**
+ * Every action demos/img/lpc's files have (the generator's export of 2026-12-08). The scene loads only ACTIONS_PLAYED
+ * (and the parts): the rest is each character's excludedActions, so their pieces take no room in the atlas. An action a
+ * later export adds loads until it is listed here.
+ */
+const LPC_FILE_ACTIONS = [
+  'shotgun_walk', 'shotgun_run', 'shotgun_shoot', 'shotgun_aim', 'shotgun_aim_walk', 'shotgun_aim_back', 'shotgun_butt',
+  'm16_walk', 'm16_run', 'm16_shoot', 'm16_aim', 'm16_aim_walk', 'm16_aim_back', 'm16_butt',
+  'ak47_walk', 'ak47_run', 'ak47_shoot', 'ak47_aim', 'ak47_aim_walk', 'ak47_aim_back', 'ak47_butt',
+  'pistol_walk', 'pistol_run', 'pistol_shoot', 'pistol_aim', 'pistol_aim_walk', 'pistol_aim_back', 'pistol_whip',
+  'revolver_walk', 'revolver_run', 'revolver_shoot', 'revolver_aim', 'revolver_aim_walk', 'revolver_aim_back',
+  'revolver_whip', 'fall_forward', 'fall_backward', 'get_up', 'die_shot_gut', 'die_shot_knockback', 'die_shot_spin',
+  'walk_look_up', 'walk_look_left', 'walk_look_down', 'walk_look_right', 'run_look_up', 'run_look_left', 'run_look_down',
+  'run_look_right', 'idle_look_up', 'idle_look_left', 'idle_look_down', 'idle_look_right', 'phone_look_idle',
+  'phone_idle', 'phone_look_walk', 'phone_walk', 'hands_up', 'kneel_hands_up', 'hit_front', 'hit_back', 'talk', 'guard',
+  'jab', 'cross', 'kick', 'shove', 'baton_strike', 'bag_walk', 'bag_idle', 'panic_run', 'cower', 'hurt_walk',
+  'blast_launch', 'blast_fly', 'blast_land', 'spellcast', 'thrust', 'walk', 'slash', 'shoot', 'hurt', 'climb', 'idle',
+  'jump', 'sit', 'emote', 'run', 'watering', 'combat', '1h_slash', '1h_backslash', '1h_halfslash',
+];
+export const EXCLUDED_ACTIONS = LPC_FILE_ACTIONS.filter((action) => !ACTIONS_PLAYED.includes(action));
+/** ?allActions=1: no action excluded. */
+const ALL_ACTIONS = WEED.params?.get('allActions') === '1';
 
 /**
- * The scene's LpcCharacters (asset name -> { url }) for the ?people= parameter: a comma list of some of the 12, or
- * (nothing, or no name of the 12) all 12. Each is an asset of its own: its parts are `${name}_part_blown_...` frames.
+ * The scene's LpcCharacters for the ?people= parameter: a comma list of some of the 47, `all`, or (nothing, or no name
+ * of the 47) DEFAULT_PEOPLE. Each is an asset of its own (its parts are `${name}_part_blown_...` frames), loaded with
+ * only the actions the scene plays.
  * @param {string|null|undefined} people
- * @returns {Record<string, { url: string }>}
+ * @returns {Record<string, { url: string, excludedActions: string[] }>}
  */
 export function pickPeople(people) {
-  const wanted = (people ?? '').split(',').map((name) => name.trim()).filter((name) => LPC_PEOPLE.includes(name));
-  const names = wanted.length > 0 ? wanted : LPC_PEOPLE;
-  return Object.fromEntries(names.map((name) => [name, { url: `/demos/img/lpc/${name}.lpc` }]));
+  const asked = (people ?? '').trim();
+  const wanted = asked.split(',').map((name) => name.trim()).filter((name) => LPC_PEOPLE.includes(name));
+  const names = asked === 'all' ? LPC_PEOPLE : wanted.length > 0 ? wanted : DEFAULT_PEOPLE;
+  const excludedActions = ALL_ACTIONS ? [] : EXCLUDED_ACTIONS;
+  return Object.fromEntries(names.map((name) => [name, { url: `/demos/img/lpc/${name}.lpc`, excludedActions }]));
 }
 
 const PEOPLE_ASSETS = pickPeople(WEED.params?.get('people'));
@@ -85,12 +130,12 @@ const PIXEL_ZOOM = 2;
 const ARENA = { left: WORLD_WIDTH / 2 - 280, top: WORLD_HEIGHT / 2 - 150, width: 560, height: 300 };
 /** People start at least this far apart (px). */
 const MIN_SPACING = 42;
+/** LPC_DIRECTIONS' order: what LpcAnimComponent.direction holds. */
 const DIRECTIONS = ['up', 'left', 'down', 'right'];
+const DOWN = 2;
 
 // A person's body: a circle at its feet (the .lpc ground point is the entity's position).
 const PERSON_RADIUS = 7;
-/** Linear damping (1/s): the grass a pushed body slides on. A kick of 400 px/s slides it about 100 px. */
-const PERSON_DAMPING = 4;
 const WALK_SPEED = 24; // px/s
 /** How hard a walker corrects its velocity toward the one it wants (1/s), and the most acceleration it uses (px/s²). */
 const STEER_GAIN = 4;
@@ -98,6 +143,29 @@ const MAX_STEER = 320;
 const ARRIVED = 6; // px from the walk's target
 const MAX_WALK_MS = 12000;
 const IDLE_MS = { min: 1200, max: 5000 };
+
+// The light: night, the street lamps and a flash at each blast. The camera LPC art is drawn with (a floor foreshortened to
+// 0.736, a px of height rising 0.752 px: predatorScene/light3d.js), so the lamps light the people as the standing
+// figures they are and their shadows fall on the grass.
+const ART_FLOOR_SCALE_Y = 0.7364193217154872;
+const ART_HEIGHT_SCALE_Y = 0.7516549042792687;
+const LAMP_BULB_HEIGHT = 110; // px above the post's foot (demos/img/tallLight.png)
+// A light up there spreads its pool: the engine lights the floor brightness × I / (I + h² + d²), I = (radius / 10)²,
+// ending at the radius. 600 and 2.4 give about 0.65 at a post's foot and 0.3 in the middle of the arena from the six
+// together (with the moonlight, 0.9 and 0.5): pools of light, the middle dim. Predator's 1414 lit it all as by day.
+const LAMP_RADIUS = 600;
+const LAMP_SHADOW_RANGE = 400; // px the people's shadows reach: the light goes further, the shadow tiles stay small
+const LAMP_COLOR = 0xffc987;
+const LAMP_BRIGHTNESS = 2.4;
+/** Where the posts stand: round the arena, a little outside it. */
+const LAMP_SPOTS = [
+  [ARENA.left - 50, ARENA.top - 20],
+  [ARENA.left + ARENA.width / 2, ARENA.top - 45],
+  [ARENA.left + ARENA.width + 50, ARENA.top - 20],
+  [ARENA.left - 50, ARENA.top + ARENA.height + 40],
+  [ARENA.left + ARENA.width / 2, ARENA.top + ARENA.height + 60],
+  [ARENA.left + ARENA.width + 50, ARENA.top + ARENA.height + 40],
+];
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The blasts
@@ -120,17 +188,10 @@ const PUSH_REACH = 2.2;
  * the mega blast. Bigger blasts push harder and further.
  */
 const CORE_KICK_PER_SQRT_RADIUS = 156;
-/** Default threshold, px/s: a grenade bursts the people in its core and throws the ones around. */
-const DEFAULT_GIB_KICK = 500;
-/** A kick past this (px/s), under the threshold, throws the person to the ground. */
-const KNOCKDOWN_KICK = 90;
 /** How long after a blast a person keeps reading its kick: Box2D applies it on a physics step a frame or two later. */
 const KICK_WATCH_MS = 300;
-// The throw: blast_launch for at least LAUNCH_MS, blast_fly while faster than LANDING_SPEED (px/s), then blast_land and
-// LIE_MS on the ground before standing up again.
+/** A thrown person shows blast_launch at least this long, then blast_fly until it lands. */
 const LAUNCH_MS = 280;
-const LANDING_SPEED = 45;
-const LIE_MS = 1600;
 
 /** The fireball radius explode() gives a preset at a size (explosions.js). */
 export function blastRadiusOf(preset, size) {
@@ -145,23 +206,48 @@ export function coreKickOf(blastRadius) {
 /**
  * The impulsePerLength to ask Box2D for, so that a person at the core gets `coreKick`. Box2D gives a shape
  * impulsePerLength × its width across the push (2 r for a circle), and a body's mass is its collider's area (π r², the
- * engine's default), so the kick is impulsePerLength × 2 / (π r). This only picks the push; what decides a burst is the
- * kick read back from the body.
+ * engine's default), so the kick is impulsePerLength × 2 / (π r). This only picks the push; what decides a reaction is
+ * the kick read back from the body.
  */
 function impulsePerLengthFor(coreKick) {
   return (coreKick * Math.PI * PERSON_RADIUS) / 2;
 }
 
 /**
+ * The panel's knobs, their defaults and their ranges (the panel's sliders read them). The kicks are px/s; with the
+ * defaults a grenade throws the people at its core and knocks down the ones around, and only the biggest blasts (or a
+ * fuel barrel on the weakest) burst anyone.
+ */
+export const KNOBS = {
+  fallKick: { label: 'Fall past a kick of', min: 10, max: 600, step: 5, value: 70, unit: 'px/s' },
+  flyKick: { label: 'Fly past a kick of', min: 50, max: 1500, step: 10, value: 250, unit: 'px/s' },
+  burstKick: { label: 'Burst past a kick of', min: 100, max: 3000, step: 25, value: 1100, unit: 'px/s' },
+  toughnessSpread: { label: 'Toughness varies ±', min: 0, max: 0.6, step: 0.05, value: 0.2, unit: '%' },
+  liftPerKick: { label: 'Lift a px/s of kick', min: 0, max: 1, step: 0.01, value: 0.35, unit: 'px/s' },
+  gravityZ: { label: 'Gravity', min: 100, max: 3000, step: 20, value: 720, unit: 'px/s²' },
+  airDamping: { label: 'Damping in the air', min: 0, max: 8, step: 0.1, value: 1.5, unit: '1/s' },
+  groundDamping: { label: 'Damping on the grass', min: 0.5, max: 12, step: 0.1, value: 4, unit: '1/s' },
+  lieMs: { label: 'Lies on the ground for', min: 0, max: 5000, step: 100, value: 1200, unit: 'ms' },
+};
+
+/**
  * The panel's choices. One writer: the panel, on the main thread. Readers: the Detonator (preset, size, respawn) and
- * every Person (gibKick).
+ * every Person (the knobs).
  */
 export class LpcBlastSettings extends SharedResource {
   static schema = {
     preset: Uint8Array, // index into PRESET_LIST
     size: Float32Array, // scales the whole blast: its look, its reach and its push
-    gibKick: Float32Array, // px/s: a person whose body a blast kicks harder than this bursts
     respawn: Uint32Array, // the panel adds 1 to ask for a new crowd
+    fallKick: Float32Array, // px/s: a kick past this knocks a person down
+    flyKick: Float32Array, // px/s: past this it throws the person through the air
+    burstKick: Float32Array, // px/s: past this the person bursts into its parts
+    toughnessSpread: Float32Array, // each person's thresholds are theirs × (1 ± this), the same person always as tough
+    liftPerKick: Float32Array, // a thrown person leaves the ground at this × the kick, px/s
+    gravityZ: Float32Array, // px/s², pulling a thrown person down
+    airDamping: Float32Array, // the body's linear damping (1/s) while it flies
+    groundDamping: Float32Array, // and on the grass: how far a kick slides it
+    lieMs: Float32Array, // how long a fallen or landed person lies before it gets up
   };
 }
 
@@ -171,20 +257,38 @@ export class LpcBlastSettings extends SharedResource {
 
 const MODE_IDLE = 0;
 const MODE_WALK = 1;
-const MODE_THROWN = 2;
-const MODE_LANDED = 3;
+const MODE_FALLEN = 2; // knocked down: fall_forward, then lying
+const MODE_THROWN = 3; // in the air
+const MODE_LANDED = 4; // blast_land, then lying
+const MODE_GETTING_UP = 5;
+
+// The reactions to a kick, mildest first.
+const REACT_NONE = 0;
+const REACT_FALL = 1;
+const REACT_FLY = 2;
+const REACT_BURST = 3;
+
+const ACTION_NONE = 255;
+const ACTION_INDEX = Object.fromEntries(ACTIONS_PLAYED.map((action, k) => [action, k]));
 
 /**
- * A person's state. In a component (shared memory) rather than in fields of the instance: the Detonator, on another
- * logic worker, writes the kick fields, and a person may be set up on one worker and ticked on another.
+ * A blasted person's state: what is specific to these people. In a component (shared memory) rather than in fields of
+ * the instance: the Detonator, on another logic worker, writes the kick fields, and a person may be set up on one
+ * worker and ticked on another.
  */
-export class PersonState extends Component {
+export class BlastedPeople extends Component {
   static ARRAY_SCHEMA = {
-    mode: Uint8Array, // MODE_IDLE, MODE_WALK, MODE_THROWN, MODE_LANDED
-    modeMs: Float32Array, // time in that mode
+    figure: Int32Array, // the PersonFigure riding on it, which draws it (-1: none)
+    character: Uint8Array, // its character: an index into LPC_PEOPLE
+    action: Uint8Array, // what the figure plays (an index into ACTIONS_PLAYED; ACTION_NONE before the first)
+    facing: Uint8Array, // and facing which way (an index into DIRECTIONS)
+    mode: Uint8Array, // MODE_IDLE, MODE_WALK, MODE_FALLEN, MODE_THROWN, MODE_LANDED, MODE_GETTING_UP
+    modeMs: Float32Array, // time in that mode (lying: time since it came to rest)
+    lying: Uint8Array, // fallen or landed: 1 once its fall or landing ended
     idleMs: Float32Array, // how long this idle lasts
     targetX: Float32Array, // where this walk goes
     targetY: Float32Array,
+    toughness: Float32Array, // -1..1: where it stands in the crowd's spread (LpcBlastSettings.toughnessSpread)
     // Written by the Detonator before a blast near: how long to keep reading the kick, the velocity before the blast
     // and the blast's centre.
     kickWatchMs: Float32Array,
@@ -192,153 +296,253 @@ export class PersonState extends Component {
     startVy: Float32Array,
     blastX: Float32Array,
     blastY: Float32Array,
-    // The largest kick read since that blast: its size and its components, px/s.
+    // The largest kick read since that blast: its size and its components, px/s; and the part of it already turned into
+    // lift (a kick read growing over two ticks lifts once).
     kick: Float32Array,
     kickX: Float32Array,
     kickY: Float32Array,
+    liftedKick: Float32Array,
+    // Its height above the ground and its vertical speed, as a particle's: negative is up. px and px/s.
+    z: Float32Array,
+    vz: Float32Array,
   };
 }
 
+/** The .lpc character a Person shows: a child of its Person, drawn BlastedPeople.z px above it. */
+export class PersonFigure extends GameObject {
+  static components = [LpcAnimComponent, ShadowCaster];
+
+  onSpawned({ characterName = PEOPLE[0], startDirection = 'down' } = {}) {
+    this.lpcAnimComponent.setAsset(characterName, 'idle', startDirection);
+    // Its layers cast as drawn, at their own height (a character of layers: the guide's ShadowCaster).
+    this.shadowCaster.setSprite({ heightScale: 1 });
+  }
+}
+
 export class Person extends GameObject {
-  static components = [LpcAnimComponent, RigidBody, Collider, PersonState];
+  static components = [RigidBody, Collider, BlastedPeople];
 
   onSpawned({ characterName = PEOPLE[0], startDirection = 'down' } = {}) {
     this.collider.radius = PERSON_RADIUS;
-    this.rigidBody.linearDamping = PERSON_DAMPING;
+    this.rigidBody.linearDamping = LpcBlastSettings.groundDamping[0];
     this.setFixedRotation(1); // an .lpc character does not turn: it changes direction
-    this.lpcAnimComponent.setAsset(characterName, 'idle', startDirection);
     const i = this.index;
+    const figure = PersonFigure.spawn({ parent: this, characterName, startDirection });
+    BlastedPeople.figure[i] = figure ? figure.index : -1;
+    BlastedPeople.character[i] = Math.max(0, LPC_PEOPLE.indexOf(characterName));
+    BlastedPeople.action[i] = ACTION_INDEX.idle;
+    BlastedPeople.facing[i] = Math.max(0, DIRECTIONS.indexOf(startDirection));
+    BlastedPeople.toughness[i] = Math.random() * 2 - 1;
+    BlastedPeople.z[i] = 0;
+    BlastedPeople.vz[i] = 0;
+    BlastedPeople.kickWatchMs[i] = 0;
+    BlastedPeople.kick[i] = 0;
+    BlastedPeople.liftedKick[i] = 0;
     setMode(i, MODE_IDLE);
-    PersonState.idleMs[i] = randomBetween(IDLE_MS);
-    PersonState.kickWatchMs[i] = 0;
-    PersonState.kick[i] = 0;
+    BlastedPeople.idleMs[i] = randomBetween(IDLE_MS);
   }
 
   tick(dtRatio, deltaTimeMs) {
     const i = this.index;
-    if (PersonState.kickWatchMs[i] > 0) {
-      if (this.readKick(i, deltaTimeMs)) return; // burst: gone
-      // Waiting for the blast's kick, it does not steer: only the blast changes its velocity until the kick is read.
-      if (PersonState.mode[i] !== MODE_THROWN) return;
-    }
-    PersonState.modeMs[i] += deltaTimeMs;
-    const mode = PersonState.mode[i];
+    if (BlastedPeople.kickWatchMs[i] > 0 && this.readKick(i, deltaTimeMs)) return; // burst: gone
+    const mode = BlastedPeople.mode[i];
+    // Waiting for a blast's kick, a person on its feet does not steer: only the blast changes its velocity until the
+    // kick is read.
+    if (BlastedPeople.kickWatchMs[i] > 0 && (mode === MODE_IDLE || mode === MODE_WALK)) return;
+    BlastedPeople.modeMs[i] += deltaTimeMs;
     if (mode === MODE_IDLE) this.standAround(i);
     else if (mode === MODE_WALK) this.walk(i);
-    else if (mode === MODE_THROWN) this.fly(i);
+    else if (mode === MODE_THROWN) this.fly(i, deltaTimeMs);
+    else if (mode === MODE_GETTING_UP) this.finishGettingUp(i);
     else this.lieDown(i);
   }
 
-  /** The kick the last blast gave the body so far. Past the threshold the person bursts: returns true, despawned. */
+  /** The kick the last blast gave the body so far, and what it does. Bursts: returns true, despawned. */
   readKick(i, deltaTimeMs) {
-    const kickX = RigidBody.vx[i] - PersonState.startVx[i];
-    const kickY = RigidBody.vy[i] - PersonState.startVy[i];
+    const kickX = RigidBody.vx[i] - BlastedPeople.startVx[i];
+    const kickY = RigidBody.vy[i] - BlastedPeople.startVy[i];
     const kick = Math.sqrt(kickX * kickX + kickY * kickY);
-    if (kick > PersonState.kick[i]) {
-      PersonState.kick[i] = kick;
-      PersonState.kickX[i] = kickX;
-      PersonState.kickY[i] = kickY;
+    if (kick > BlastedPeople.kick[i]) {
+      BlastedPeople.kick[i] = kick;
+      BlastedPeople.kickX[i] = kickX;
+      BlastedPeople.kickY[i] = kickY;
     }
-    const gibKick = LpcBlastSettings.gibKick[0];
-    if (PersonState.kick[i] >= gibKick) {
-      const lpc = this.lpcAnimComponent;
-      burstIntoGibs({
-        x: this.x,
-        y: this.y,
-        character: lpc.assetName,
-        direction: lpc.direction,
-        kickX: PersonState.kickX[i],
-        kickY: PersonState.kickY[i],
-        gibKick,
-      });
-      this.despawn();
+    const reaction = reactionTo(i, BlastedPeople.kick[i]);
+    if (reaction === REACT_BURST) {
+      this.burst(i);
       return true;
     }
-    if (PersonState.kick[i] >= KNOCKDOWN_KICK && PersonState.mode[i] !== MODE_THROWN) this.getThrown(i);
-    PersonState.kickWatchMs[i] -= deltaTimeMs;
+    if (reaction === REACT_FLY) this.launch(i);
+    else if (reaction === REACT_FALL) this.knockDown(i);
+    BlastedPeople.kickWatchMs[i] -= deltaTimeMs;
     return false;
   }
 
+  burst(i) {
+    const figure = BlastedPeople.figure[i];
+    burstIntoGibs({
+      x: this.x,
+      y: this.y,
+      z: BlastedPeople.z[i],
+      character: LPC_PEOPLE[BlastedPeople.character[i]],
+      direction: DIRECTIONS[BlastedPeople.facing[i]],
+      kickX: BlastedPeople.kickX[i],
+      kickY: BlastedPeople.kickY[i],
+      gibKick: LpcBlastSettings.burstKick[0],
+    });
+    // The figure goes with it on this frame (a parent's despawn takes its children a frame later).
+    if (figure >= 0) PersonFigure.despawn(figure);
+    this.despawn();
+  }
+
+  /** Thrown, or thrown higher if it flies already: it faces away from the blast, the way the push sends it flying. */
+  launch(i) {
+    const lift = BlastedPeople.kick[i] - BlastedPeople.liftedKick[i];
+    if (lift > 0) {
+      BlastedPeople.vz[i] -= LpcBlastSettings.liftPerKick[0] * lift;
+      BlastedPeople.liftedKick[i] = BlastedPeople.kick[i];
+    }
+    if (BlastedPeople.mode[i] === MODE_THROWN) return;
+    setMode(i, MODE_THROWN);
+    this.rigidBody.linearDamping = LpcBlastSettings.airDamping[0];
+    this.play(i, 'blast_launch', this.awayFromBlast(i), false);
+  }
+
+  /** Knocked down where it stands, falling away from the blast. A person already down or in the air stays as it is. */
+  knockDown(i) {
+    const mode = BlastedPeople.mode[i];
+    if (mode !== MODE_IDLE && mode !== MODE_WALK && mode !== MODE_GETTING_UP) return;
+    setMode(i, MODE_FALLEN);
+    this.play(i, 'fall_forward', this.awayFromBlast(i), false);
+  }
+
+  /** In the air: gravity first, then the height, as the particle worker steps a heighted particle; it lands at 0. */
+  fly(i, deltaTimeMs) {
+    const s = deltaTimeMs * 0.001;
+    BlastedPeople.vz[i] += LpcBlastSettings.gravityZ[0] * s;
+    let z = BlastedPeople.z[i] + BlastedPeople.vz[i] * s;
+    const landed = z >= 0 && BlastedPeople.vz[i] > 0;
+    if (landed) z = 0;
+    BlastedPeople.z[i] = z;
+    const figure = BlastedPeople.figure[i];
+    if (figure >= 0) Transform.localY[figure] = z;
+    if (landed) {
+      BlastedPeople.vz[i] = 0;
+      this.rigidBody.linearDamping = LpcBlastSettings.groundDamping[0];
+      setMode(i, MODE_LANDED);
+      this.play(i, 'blast_land', BlastedPeople.facing[i], false);
+      return;
+    }
+    if (BlastedPeople.modeMs[i] >= LAUNCH_MS) this.show(i, 'blast_fly', BlastedPeople.facing[i]);
+  }
+
+  /** On the ground after a fall or a landing: once it ends, LpcBlastSettings.lieMs lying there, then it gets up. */
+  lieDown(i) {
+    if (BlastedPeople.lying[i] === 0) {
+      if (!this.figureDone(i)) return;
+      BlastedPeople.lying[i] = 1;
+      BlastedPeople.modeMs[i] = 0;
+      return;
+    }
+    if (BlastedPeople.modeMs[i] < LpcBlastSettings.lieMs[0]) return;
+    // get_up is the same drawing whichever way it faced (LPC draws hurt facing the camera only): it ends facing it.
+    setMode(i, MODE_GETTING_UP);
+    BlastedPeople.liftedKick[i] = 0;
+    this.play(i, 'get_up', DOWN, false);
+  }
+
+  finishGettingUp(i) {
+    if (!this.figureDone(i)) return;
+    this.show(i, 'idle', DOWN);
+    setMode(i, MODE_IDLE);
+    BlastedPeople.idleMs[i] = randomBetween(IDLE_MS);
+  }
+
   standAround(i) {
-    if (PersonState.modeMs[i] < PersonState.idleMs[i]) return;
+    if (BlastedPeople.modeMs[i] < BlastedPeople.idleMs[i]) return;
     // Off for a stroll to some spot of the arena.
-    PersonState.targetX[i] = ARENA.left + Math.random() * ARENA.width;
-    PersonState.targetY[i] = ARENA.top + Math.random() * ARENA.height;
+    BlastedPeople.targetX[i] = ARENA.left + Math.random() * ARENA.width;
+    BlastedPeople.targetY[i] = ARENA.top + Math.random() * ARENA.height;
     setMode(i, MODE_WALK);
   }
 
   walk(i) {
-    const dx = PersonState.targetX[i] - this.x;
-    const dy = PersonState.targetY[i] - this.y;
+    const dx = BlastedPeople.targetX[i] - this.x;
+    const dy = BlastedPeople.targetY[i] - this.y;
     const distance = Math.sqrt(dx * dx + dy * dy);
-    if (distance < ARRIVED || PersonState.modeMs[i] > MAX_WALK_MS) {
-      this.show('idle', this.lpcAnimComponent.direction);
+    if (distance < ARRIVED || BlastedPeople.modeMs[i] > MAX_WALK_MS) {
+      this.show(i, 'idle', BlastedPeople.facing[i]);
       setMode(i, MODE_IDLE);
-      PersonState.idleMs[i] = randomBetween(IDLE_MS);
+      BlastedPeople.idleMs[i] = randomBetween(IDLE_MS);
       return;
     }
     // The velocity it wants, reached with a capped acceleration that also beats the damping: never setVelocity, which
     // would wipe out a blast's push on a frame the kick is not read yet.
+    const damping = LpcBlastSettings.groundDamping[0];
     const wantVx = (dx / distance) * WALK_SPEED;
     const wantVy = (dy / distance) * WALK_SPEED;
-    let ax = PERSON_DAMPING * wantVx + STEER_GAIN * (wantVx - RigidBody.vx[i]);
-    let ay = PERSON_DAMPING * wantVy + STEER_GAIN * (wantVy - RigidBody.vy[i]);
+    let ax = damping * wantVx + STEER_GAIN * (wantVx - RigidBody.vx[i]);
+    let ay = damping * wantVy + STEER_GAIN * (wantVy - RigidBody.vy[i]);
     const accel = Math.sqrt(ax * ax + ay * ay);
     if (accel > MAX_STEER) {
       ax *= MAX_STEER / accel;
       ay *= MAX_STEER / accel;
     }
     this.addAcceleration(ax, ay);
-    this.show('walk', directionOf(wantVx, wantVy));
+    this.show(i, 'walk', directionOf(wantVx, wantVy));
+    // The grass's damping as the panel has it now (a walker is on the ground).
+    this.rigidBody.linearDamping = damping;
   }
 
-  /** Thrown by a blast: it faces away from the blast, the way the push sends it flying (the owner, 2026-12-08). */
-  getThrown(i) {
-    setMode(i, MODE_THROWN);
-    const facing = directionOf(this.x - PersonState.blastX[i], this.y - PersonState.blastY[i]);
-    this.lpcAnimComponent.play('blast_launch', facing, false);
+  /** The direction away from the last blast (DIRECTIONS index). */
+  awayFromBlast(i) {
+    return directionOf(this.x - BlastedPeople.blastX[i], this.y - BlastedPeople.blastY[i]);
   }
 
-  fly(i) {
-    if (PersonState.modeMs[i] < LAUNCH_MS) return;
-    const vx = RigidBody.vx[i];
-    const vy = RigidBody.vy[i];
-    if (vx * vx + vy * vy > LANDING_SPEED * LANDING_SPEED) {
-      this.show('blast_fly', this.lpcAnimComponent.direction);
-      return;
-    }
-    this.lpcAnimComponent.play('blast_land', undefined, false);
-    setMode(i, MODE_LANDED);
+  /** The figure plays `action` facing `facing` from its first frame (a turn keeps the phase of the action it plays). */
+  play(i, action, facing, loop) {
+    BlastedPeople.action[i] = ACTION_INDEX[action];
+    BlastedPeople.facing[i] = facing;
+    const figure = BlastedPeople.figure[i];
+    if (figure >= 0) LpcAnimComponent.play(figure, action, DIRECTIONS[facing], loop);
   }
 
-  lieDown(i) {
-    if (PersonState.modeMs[i] < LIE_MS) return;
-    this.show('idle', this.lpcAnimComponent.direction);
-    setMode(i, MODE_IDLE);
-    PersonState.idleMs[i] = randomBetween(IDLE_MS);
+  /** A looping action, unless the figure already plays it that way (play() would start it over). */
+  show(i, action, facing) {
+    if (BlastedPeople.action[i] !== ACTION_INDEX[action] || BlastedPeople.facing[i] !== facing) this.play(i, action, facing, true);
   }
 
-  /** Plays a looping action, unless it already plays it in that direction (play() would start it over). */
-  show(action, direction) {
-    const lpc = this.lpcAnimComponent;
-    if (lpc.action !== action || lpc.direction !== direction) lpc.play(action, direction, true);
+  /** Whether the figure's play-once action is on its last frame. */
+  figureDone(i) {
+    const figure = BlastedPeople.figure[i];
+    return figure < 0 || LpcAnimComponent.currentFrame(figure) >= LpcAnimComponent.frameCount(figure);
   }
 }
 
 function setMode(i, mode) {
-  PersonState.mode[i] = mode;
-  PersonState.modeMs[i] = 0;
+  BlastedPeople.mode[i] = mode;
+  BlastedPeople.modeMs[i] = 0;
+  BlastedPeople.lying[i] = 0;
 }
 
-/** The .lpc direction closest to a heading: the larger of its two axes. */
+/** What a kick of this size does to person i: the panel's thresholds, scaled by how tough this person is. */
+function reactionTo(i, kick) {
+  const toughness = 1 + LpcBlastSettings.toughnessSpread[0] * BlastedPeople.toughness[i];
+  if (kick >= LpcBlastSettings.burstKick[0] * toughness) return REACT_BURST;
+  if (kick >= LpcBlastSettings.flyKick[0] * toughness) return REACT_FLY;
+  if (kick >= LpcBlastSettings.fallKick[0] * toughness) return REACT_FALL;
+  return REACT_NONE;
+}
+
+/** The .lpc direction closest to a heading (a DIRECTIONS index): the larger of its two axes. */
 function directionOf(dx, dy) {
-  if (Math.abs(dx) > Math.abs(dy)) return dx < 0 ? 'left' : 'right';
-  return dy < 0 ? 'up' : 'down';
+  if (Math.abs(dx) > Math.abs(dy)) return dx < 0 ? 1 : 3;
+  return dy < 0 ? 0 : 2;
 }
 
 /** A new crowd in the arena, people at least MIN_SPACING apart, the characters dealt in turn from a random one. */
 function spawnCrowd() {
-  const taken = [];
+  const taken = LAMP_SPOTS.map(([x, y]) => ({ x, y }));
   const first = Math.floor(Math.random() * PEOPLE.length);
   for (let k = 0; k < CROWD; k++) {
     const spot = freeSpot(taken);
@@ -361,6 +565,31 @@ function freeSpot(taken) {
     if (taken.every((spot) => (spot.x - x) ** 2 + (spot.y - y) ** 2 >= MIN_SPACING * MIN_SPACING)) break;
   }
   return { x, y };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Street lamps
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** A lamp post (predatorScene's tall light): a warm light up on its bulb, casting the people's shadows; its post stops
+ * people and the other lamps' light. */
+export class StreetLamp extends GameObject {
+  static components = [Collider, SpriteRenderer, LightEmitter, ShadowCaster];
+
+  onSpawned() {
+    this.setSprite('tallLight');
+    const light = this.lightEmitter;
+    light.color = LAMP_COLOR;
+    light.radius = LAMP_RADIUS;
+    light.brightness = LAMP_BRIGHTNESS;
+    // The bulb: the pool is lit from up there (centred on the foot, flatter than a light on the ground), the glow on it.
+    light.elevation = LAMP_BULB_HEIGHT;
+    light.glowOffsetY = -LAMP_BULB_HEIGHT;
+    light.glow = 0.3; // times the brightness: about the halo predatorScene's lamps show
+    light.castShadows = 1;
+    light.shadowRange = LAMP_SHADOW_RANGE;
+    this.collider.radius = 12;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -417,8 +646,14 @@ export class Detonator extends GameObject {
 
     const blastRadius = blastRadiusOf(preset, size);
     const pushRadius = blastRadius * PUSH_REACH;
-    // Everyone Box2D may reach (its radius, the falloff past it, the body's own radius) notes its velocity first.
-    // Nothing can be pushed before this: the explosion is queued for the physics worker after it.
+    // The blast lights the people and the lamp posts round it for a moment, and throws their shadows away from it.
+    Flash.spawn({
+      x, y, z: blastRadius * 0.5, radius: blastRadius * 14, color: 0xffb35c, brightness: 2.5, glow: 0, lifespan: 260,
+      castShadows: true, elevation: blastRadius,
+    });
+    // Everyone Box2D may reach (its radius, the falloff past it, the body's own radius) notes its velocity first: the
+    // kick is the change Box2D makes to it (see the top of this file). Nothing can be pushed before this: the explosion is
+    // queued for the physics worker after it.
     const reach = pushRadius * 1.5 + PERSON_RADIUS;
     const people = Person.getAllActive();
     for (let k = 0; k < people.length; k++) {
@@ -426,14 +661,15 @@ export class Detonator extends GameObject {
       const dx = Transform.x[i] - x;
       const dy = Transform.y[i] - y;
       if (dx * dx + dy * dy > reach * reach) continue;
-      PersonState.startVx[i] = RigidBody.vx[i];
-      PersonState.startVy[i] = RigidBody.vy[i];
-      PersonState.blastX[i] = x;
-      PersonState.blastY[i] = y;
-      PersonState.kick[i] = 0;
-      PersonState.kickX[i] = 0;
-      PersonState.kickY[i] = 0;
-      PersonState.kickWatchMs[i] = KICK_WATCH_MS; // last: the person reads its kick once the rest is written
+      BlastedPeople.startVx[i] = RigidBody.vx[i];
+      BlastedPeople.startVy[i] = RigidBody.vy[i];
+      BlastedPeople.blastX[i] = x;
+      BlastedPeople.blastY[i] = y;
+      BlastedPeople.kick[i] = 0;
+      BlastedPeople.kickX[i] = 0;
+      BlastedPeople.kickY[i] = 0;
+      BlastedPeople.liftedKick[i] = 0;
+      BlastedPeople.kickWatchMs[i] = KICK_WATCH_MS; // last: the person reads its kick once the rest is written
     }
     Box2d.explode({ x, y, radius: pushRadius, impulsePerLength: impulsePerLengthFor(coreKickOf(blastRadius)) });
   }
@@ -442,6 +678,12 @@ export class Detonator extends GameObject {
 // ---------------------------------------------------------------------------------------------------------------------
 // Scene
 // ---------------------------------------------------------------------------------------------------------------------
+
+/** ?<name>=<number>: a knob's start value from the page's query, else its default. */
+function knobFromQuery(param, knob) {
+  const v = parseFloat(WEED.params?.get(param) ?? '');
+  return Number.isFinite(v) && v >= 0 ? v : knob.value;
+}
 
 export class LpcBlastScene extends Scene {
   static config = {
@@ -457,6 +699,19 @@ export class LpcBlastScene extends Scene {
       decals: true, // landed parts and blood stay on the ground (the scorch is the ground layer's own picture)
       decalsResolution: 1, // one decal texel per world pixel: the parts' stains as sharp as the parts
     },
+    // The 3D light mode: LPC art's camera (see ART_FLOOR_SCALE_Y), the lamps' shadows from shadow maps, at night.
+    camera: { floorScaleY: ART_FLOOR_SCALE_Y, heightScaleY: ART_HEIGHT_SCALE_Y },
+    lighting: {
+      enabled: true,
+      baseAmbient: 0.22, // moonlight: the grass between the lamps still reads
+      shadows: true,
+      pixelArt: true, // each pixel of the art lit or shaded whole, the shadows' edges on the LPC pixel grid
+      maxLights: 16,
+      maxShadowCastingLights: 12,
+      maxShadowsPerLight: 96,
+      maxFlashes: 32,
+      sun: { enabled: false },
+    },
     layers: {
       [GROUND_LAYER]: groundLayer({ worldWidth: WORLD_WIDTH, worldHeight: WORLD_HEIGHT }),
       ...explosionLayers({ pixelZoom: PIXEL_ZOOM, palette: PRESET_LIST[DEFAULT_PRESET].palette }),
@@ -466,6 +721,8 @@ export class LpcBlastScene extends Scene {
   static entities = [
     [Detonator, 1],
     [Person, PERSON_POOL],
+    [PersonFigure, PERSON_POOL],
+    [StreetLamp, LAMP_SPOTS.length],
   ];
 
   static sharedResources = [
@@ -475,14 +732,17 @@ export class LpcBlastScene extends Scene {
 
   static assets = {
     LpcCharacters: PEOPLE_ASSETS,
-    textures: { ...explosionAssets.textures },
+    textures: { ...explosionAssets.textures, tallLight: '/demos/img/tallLight.png' },
     shaders: { ...explosionAssets.shaders, ...groundAssets.shaders },
   };
 
   async create() {
     LpcBlastSettings.preset[0] = START_PRESET;
     LpcBlastSettings.size[0] = parseFloat(WEED.params?.get('size') ?? '') || 1;
-    LpcBlastSettings.gibKick[0] = parseFloat(WEED.params?.get('burst') ?? '') || DEFAULT_GIB_KICK;
+    for (const [name, knob] of Object.entries(KNOBS)) LpcBlastSettings[name][0] = knob.value;
+    LpcBlastSettings.fallKick[0] = knobFromQuery('fall', KNOBS.fallKick);
+    LpcBlastSettings.flyKick[0] = knobFromQuery('fly', KNOBS.flyKick);
+    LpcBlastSettings.burstKick[0] = knobFromQuery('burst', KNOBS.burstKick);
 
     Camera.setZoom(PIXEL_ZOOM);
     Camera.centerOn(WORLD_WIDTH / 2, WORLD_HEIGHT / 2);
@@ -492,12 +752,14 @@ export class LpcBlastScene extends Scene {
     this._removePanel = buildLpcBlastPanel({
       presets: PRESET_LIST,
       settings: LpcBlastSettings,
+      knobs: KNOBS,
       coreKick: (presetIndex, size) => coreKickOf(blastRadiusOf(PRESET_LIST[presetIndex], size)),
     });
   }
 
   createNewGame() {
     Detonator.spawn();
+    for (const [x, y] of LAMP_SPOTS) StreetLamp.spawn({ x, y });
     spawnCrowd();
   }
 

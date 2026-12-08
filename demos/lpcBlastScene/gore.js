@@ -176,12 +176,17 @@ const trailConfig = {
   stayOnTheFloor: true,
 };
 
+// Where on the body each kind of drop starts, px above the feet (negative is up).
+const MIST_Z = Object.freeze({ min: -34, max: -8 });
+const SPRAY_Z = Object.freeze({ min: -30, max: -10 });
+const SPLAT_Z = Object.freeze({ min: -26, max: -12 });
+
 const mistConfig = {
   count: MIST_DROPS,
   texture: DROP_TEXTURE,
   x: { min: 0, max: 0 },
   y: { min: 0, max: 0 },
-  z: { min: -34, max: -8 }, // from the feet up to the head
+  z: { ...MIST_Z }, // from the feet up to the head
   angleXY: { min: 0, max: 360 },
   speed: { min: 0, max: 0 },
   vz: { min: -3.8, max: -0.5 },
@@ -198,7 +203,7 @@ const sprayConfig = {
   texture: DROP_TEXTURE,
   x: { min: 0, max: 0 },
   y: { min: 0, max: 0 },
-  z: { min: -30, max: -10 },
+  z: { ...SPRAY_Z },
   dirX: 1,
   dirY: 0,
   spread: 0.6,
@@ -217,7 +222,7 @@ const splatConfig = {
   texture: DROP_TEXTURE,
   x: { min: 0, max: 0 },
   y: { min: 0, max: 0 },
-  z: { min: -26, max: -12 },
+  z: { ...SPLAT_Z },
   angleXY: { min: 0, max: 360 },
   speed: { min: 0.1, max: 1.4 },
   vz: { min: -2.6, max: -0.8 },
@@ -236,6 +241,7 @@ const poolStamp = { texture: POOL_TEXTURE, x: 0, y: 0, scaleX: 1, scaleY: 1, tin
  * @param {object} burst
  * @param {number} burst.x the character's feet, world px
  * @param {number} burst.y
+ * @param {number} [burst.z] the feet's height above the ground when it bursts, px (negative is up: in the air)
  * @param {string} burst.character its LpcCharacters asset name
  * @param {'up'|'left'|'down'|'right'} burst.direction the way it faced (the parts are cut per direction)
  * @param {number} burst.kickX the velocity the blast gave its body, px/s (measured: see lpcBlastScene.js)
@@ -243,7 +249,7 @@ const poolStamp = { texture: POOL_TEXTURE, x: 0, y: 0, scaleX: 1, scaleY: 1, tin
  * @param {number} burst.gibKick the kick past which characters burst, px/s: how far past it scales the gore
  * @returns {number} the particles emitted
  */
-export function burstIntoGibs({ x, y, character, direction, kickX, kickY, gibKick }) {
+export function burstIntoGibs({ x, y, z = 0, character, direction, kickX, kickY, gibKick }) {
   const kick = Math.sqrt(kickX * kickX + kickY * kickY);
   // The heading of the kick: away from the blast, as Box2D pushed the body.
   const headingX = kick > 0 ? kickX / kick : 1;
@@ -254,7 +260,7 @@ export function burstIntoGibs({ x, y, character, direction, kickX, kickY, gibKic
   let emitted = 0;
 
   for (const piece of blownParts(character, direction)) {
-    emitted += throwPart(piece, x, y, headingX, headingY, partSpeed, gore);
+    emitted += throwPart(piece, x, y, z, headingX, headingY, partSpeed, gore);
   }
 
   // A mist of blood every way from the whole body.
@@ -262,6 +268,7 @@ export function burstIntoGibs({ x, y, character, direction, kickX, kickY, gibKic
   mist.count = Math.round(MIST_DROPS * gore);
   setRange(mist.x, x, 5);
   setRange(mist.y, y, 3);
+  liftRange(mist.z, MIST_Z, z);
   mist.speed.min = 0.3;
   mist.speed.max = 2.4 * Math.sqrt(gore);
   emitted += ParticleEmitter.emit(mist);
@@ -271,6 +278,7 @@ export function burstIntoGibs({ x, y, character, direction, kickX, kickY, gibKic
   spray.count = Math.round(SPRAY_DROPS * gore);
   setRange(spray.x, x, 4);
   setRange(spray.y, y, 3);
+  liftRange(spray.z, SPRAY_Z, z);
   spray.dirX = headingX;
   spray.dirY = headingY;
   spray.speed.min = partSpeed * 0.15;
@@ -282,6 +290,7 @@ export function burstIntoGibs({ x, y, character, direction, kickX, kickY, gibKic
   splats.count = Math.round(BIG_SPLATS * gore);
   setRange(splats.x, x, 4);
   setRange(splats.y, y, 3);
+  liftRange(splats.z, SPLAT_Z, z);
   emitted += ParticleEmitter.emit(splats);
 
   // The pool where the body stood: a few dark, wide, flattened stains, smeared a little toward the kick.
@@ -298,7 +307,7 @@ export function burstIntoGibs({ x, y, character, direction, kickX, kickY, gibKic
 }
 
 /** One part, thrown along the kick and fanned out, spinning; and its trail of drops. */
-function throwPart(piece, x, y, headingX, headingY, partSpeed, gore) {
+function throwPart(piece, x, y, feetZ, headingX, headingY, partSpeed, gore) {
   // Its heading: the kick's, turned by up to PART_FAN either way and pushed out from the body's middle.
   const turn = (Math.random() + Math.random() - 1) * PART_FAN;
   const c = Math.cos(turn);
@@ -310,9 +319,9 @@ function throwPart(piece, x, y, headingX, headingY, partSpeed, gore) {
   dy /= length;
   const speed = partSpeed * random(0.55, 1.15);
   const vz = -random(2.4, 4.6) * Math.sqrt(gore);
-  // It starts where it was on the body: on the ground under it (the feet's row), at its height above the feet. A
-  // heighted particle must start in the air (z < 0), or it counts as landed at once.
-  const z = Math.min(-1, piece.y);
+  // It starts where it was on the body: on the ground under it (the feet's row), at its height above the feet (and the
+  // feet's own, in the air). A heighted particle must start in the air (z < 0), or it counts as landed at once.
+  const z = Math.min(-1, piece.y + feetZ);
 
   // It lives past its landing, where the particle worker stamps it: framesUntilLanding() steps it as the worker does.
   const landingMs = framesUntilLanding(z, vz, GORE_GRAVITY, PART_BOUNCES, PART_BOUNCINESS) * FRAME_MS;
@@ -349,6 +358,12 @@ function throwPart(piece, x, y, headingX, headingY, partSpeed, gore) {
 function setRange(range, center, half) {
   range.min = center - half;
   range.max = center + half;
+}
+
+/** A drop kind's heights on the body (from the feet), lifted by the feet's height: in the air, the blood starts higher. */
+function liftRange(range, onBody, feetZ) {
+  range.min = onBody.min + feetZ;
+  range.max = onBody.max + feetZ;
 }
 
 const random = (min, max) => min + (max - min) * Math.random();
