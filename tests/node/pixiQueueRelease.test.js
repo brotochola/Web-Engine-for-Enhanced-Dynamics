@@ -317,8 +317,9 @@ test('E-97: a paced tick publishes no stats', { concurrency: false }, () => {
 });
 
 /**
- * E-339: the decal tiles go up before the queue is taken (Pixi may wait for it there), and a WebGL upload is flushed so
- * the GPU process copies it during the wait. The stats the upload writes survive the rest of the frame.
+ * N-518: the decal tiles go up after the queue is taken (E-339 had them before it, flushed, which cost the renderer and
+ * the particle worker in the decals stress scene), with no flush. The stats the upload writes survive the rest of the
+ * frame.
  */
 function decalOrderContext({ webgpu, uploaded }) {
   const sync = makeSync();
@@ -348,20 +349,20 @@ function decalOrderContext({ webgpu, uploaded }) {
   return { ctx, order };
 }
 
-test('E-339: decal tiles go up and are flushed before the queue is taken (WebGL)', { concurrency: false }, () => {
+test('N-518: decal tiles go up after the queue is taken, not flushed (WebGL)', { concurrency: false }, () => {
   const { ctx, order } = decalOrderContext({ webgpu: false, uploaded: 3 });
   update(ctx);
-  assert.deepEqual(order, ['decals', 'flush', 'queue', 'camera']);
+  assert.deepEqual(order, ['queue', 'camera', 'decals']);
   assert.equal(ctx._decalTilesUploadedThisFrame, 3, 'the frame keeps the upload count');
   assert.equal(ctx._decalTilesDirtyThisFrame, 3);
   assert.equal(Atomics.load(ctx.renderQueueSync, 1), 1, 'the frame is still released');
 });
 
-test('E-339: no flush without an upload, none on WebGPU', { concurrency: false }, () => {
+test('N-518: the same order without an upload and on WebGPU', { concurrency: false }, () => {
   const idle = decalOrderContext({ webgpu: false, uploaded: 0 });
   update(idle.ctx);
-  assert.deepEqual(idle.order, ['decals', 'queue', 'camera']);
+  assert.deepEqual(idle.order, ['queue', 'camera', 'decals']);
   const gpu = decalOrderContext({ webgpu: true, uploaded: 2 });
   update(gpu.ctx);
-  assert.deepEqual(gpu.order, ['decals', 'queue', 'camera']);
+  assert.deepEqual(gpu.order, ['queue', 'camera', 'decals']);
 });

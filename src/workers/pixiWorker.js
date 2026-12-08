@@ -3076,15 +3076,11 @@ class PixiRenderer extends AbstractWorker {
       this._newQueueThisFrame = 0;
       return;
     }
-    // E-339: the decal tiles go up before the queue wait (they never read the queue), flushed, so the GPU process copies
-    // them while Pixi waits instead of after it, and a tile stamped this frame is culled in the same frame it goes up.
-    this._decalTilesDirtyThisFrame = 0;
-    this._decalTilesUploadedThisFrame = 0;
-    this.decalTiles.update();
-    if (this._decalTilesUploadedThisFrame !== 0 && !this._useWebGpu) this.pixiApp.renderer.gl.flush();
     const consumedNewFrame = this.consumeNextRenderQueue();
     this._newQueueThisFrame = consumedNewFrame ? 1 : 0;
 
+    this._decalTilesDirtyThisFrame = 0;
+    this._decalTilesUploadedThisFrame = 0;
     this.lightsTimeThisFrame = 0;
     this.shadowsTimeThisFrame = 0;
     this.spritesTimeThisFrame = 0;
@@ -3112,6 +3108,10 @@ class PixiRenderer extends AbstractWorker {
       this.updateGpuParticleLayers();
       this.syncLayerAlphaFromSharedState();
       this.syncLayerPresentationFromSharedState();
+      // N-518: the decal tiles go up after the queue wait. Before it (E-339, with a flush) the scan and the claims ran
+      // while the particle worker stamped the tiles, and both paid: decals stress renderer 0.93 -> 1.10 ms and particle
+      // 1.98 -> 2.10 ms, drawn on the GTX 1650 (the flush alone cost nothing).
+      this.decalTiles.update();
       if (this.shouldDrawFrameLockedPasses(consumedNewFrame, resuming)) {
         this.syncLayerResolutionFromSharedState();
         this.uploadTextureLookupIfNeeded();
