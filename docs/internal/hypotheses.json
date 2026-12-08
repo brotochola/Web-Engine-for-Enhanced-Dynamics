@@ -28115,7 +28115,8 @@
       "records": [
         "R-2320",
         "R-2321",
-        "R-2327"
+        "R-2327",
+        "R-2331"
       ]
     },
     {
@@ -49843,6 +49844,15 @@
         "596675b7",
         "49a857e1"
       ]
+    },
+    {
+      "id": "R-2331",
+      "date": "2026-12-08",
+      "time": "14:08",
+      "timeFrom": "recorded",
+      "title": "Churn case traced: Pixi's keyed pack 2.1 ms a frame for 75 000 rows whose tint flips; what would cut it is a words-only update record (not started, the owner's word)",
+      "verdict": "note",
+      "text": "Trace of keyedPackStressScene ?churn=0.5 at main 398be5f5. 150 000 sprites: 25 % move and half flip their tint every frame. Installed Chrome, GTX 1650, WebGL, headed, src, --trace-cpu, one run, 8 s window, 2026-12-08 ~14:10.\n\n- renderer STEP_MS - WAIT_MS 3.58 ms; preRender 7.24 ms, the scene's slowest worker; logic 3.20.\n- Pixi's busy time, per frame:\n  - pack_sprites_keyed_rows 2.1 ms (19.2 % of busy time);\n  - _gpuRecordRowsGl 0.44 ms;\n  - wasm-function[0] (the memory copy) 0.41 ms;\n  - keyed_pose_diff 0.25 ms.\n- Pre-render: emit_rows 56.8 %, collect_sprites 28.4 %, persist_take_dirty 5.4 %, persist_remember 4.5 %.\n\nWhat a churning row costs: keyed_send reads its twelve columns, compares them with the 48 held bytes, finds the tint changed, writes a 64-byte update and the 48 held bytes again. About 25 ns a row for 75 000 rows. The compare is a small part of that.\n\nWhat would cut it: an update that carries only the words that changed (here the packed tint: a key and a word against a 64-byte row). That is a new kind of record from gpuPack.c through gpuPackClient.js to the statics scatter on WebGL and WebGPU, the size of E-189's texture updates.\n\nNot started. A scene where half the sprites change colour every frame can pack on pre-render (preRender.packGpuSprites 'preRender', R-2222's answer). This case waits for the owner's word."
     }
   ],
   "leads": [
