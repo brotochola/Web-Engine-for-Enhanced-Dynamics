@@ -8,7 +8,8 @@
  *   - a frame without the light moves the light's target with the camera from a copy kept of it (lightShift.js), and a
  *     still camera draws nothing;
  *   - the light pass on a frame without maps reads the sun's map where the camera is now (sunMapFollowCamera);
- *   - lighting's frame methods follow the tick's halves.
+ *   - lighting's frame methods follow the tick's halves;
+ *   - a frame that keeps the maps reports the casters and lamps' tiles of the frame that drew them.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -288,4 +289,26 @@ test('lighting\'s frame methods follow the halves: no light pass on a frame that
   lighting.renderLightingToTexture();
   assert.deepEqual(calls, ['visible', 'pack+tiles']);
   assert.equal(px.submits.length, 1);
+});
+
+test("a frame that keeps the maps reports the casters and lamps' tiles of the frame that drew them", async () => {
+  const px = await pixi();
+  const sm = px.shadowMaps;
+  px.shadowsEnabled = true;
+  let drawn = 0;
+  sm._drawMaps = () => {
+    drawn++;
+    px._gpuCastersThisFrame = 120 + drawn;
+    px._gpuShadowLightsThisFrame = 3 + drawn;
+  };
+  const frame = (drawMaps) => {
+    px._gpuCastersThisFrame = 0;
+    px._gpuShadowLightsThisFrame = 0;
+    sm.update(drawMaps);
+    return [px._gpuCastersThisFrame, px._gpuShadowLightsThisFrame];
+  };
+  assert.deepEqual(frame(true), [121, 4]);
+  assert.deepEqual(frame(false), [121, 4], 'the stats do not read 0 on the frame between');
+  assert.deepEqual(frame(true), [122, 5]);
+  assert.deepEqual(frame(false), [122, 5]);
 });

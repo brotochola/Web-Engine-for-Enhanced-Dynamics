@@ -115,6 +115,11 @@ export class PixiShadowMaps {
     this.sunMapZoom = NaN;
     this.sunMapDrew = false;
     this.sunMapClear = false;
+    // The casters and the lamps' tiles of the frame that last drew the maps, which a frame that keeps them reports
+    // (update: at lighting.updateInterval 2 the stats read 0 every second frame otherwise, and the bench's load gate drew
+    // samples of either).
+    this.mapCasters = 0;
+    this.mapShadowLights = 0;
   }
 
   /**
@@ -164,9 +169,19 @@ export class PixiShadowMaps {
     if (!this.worker.shadowsEnabled) return;
     if (!layerIsVisible(Layer.castedShadows?.id)) {
       this._clearShadowMapsWhileHidden();
+      this.mapCasters = 0;
+      this.mapShadowLights = 0;
       return;
     }
-    if (drawMaps) this._drawMaps();
+    if (drawMaps) {
+      this._drawMaps();
+      this.mapCasters = this.worker._gpuCastersThisFrame;
+      this.mapShadowLights = this.worker._gpuShadowLightsThisFrame;
+    } else {
+      // DX-LIGHTTICK: the maps stand from the frame that drew them, and so do their counts.
+      this.worker._gpuCastersThisFrame = this.mapCasters;
+      this.worker._gpuShadowLightsThisFrame = this.mapShadowLights;
+    }
   }
 
   /**
