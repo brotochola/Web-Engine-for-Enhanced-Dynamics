@@ -28070,12 +28070,13 @@
       "area": "render",
       "title": "v0.17.0 against v0.16.0 on GitHub (measure-v0-16-0-v0-17-0): the slower rows to read on a GPU machine (particles' and balls' renderer, Predator crowd's renderer, particle and pre-render, the keyed pack kernels, spawnPath) and the bundles' gzip +7.5 %",
       "statusText": "Read on the GTX 1650 2026-12-08 (R-2319). Particles' renderer x2: DX-ONEPATH's keyed default (d9e01475), now N-521. Not comparable (the scene's load changed): predatorCrowd, predator, boids. Kernels' losses are tens of us or other work (keyed packs, shadowStamp). Still open: decals renderer 0.995 -> 1.220 ms (+22 %, not d9e01475) and littleCity logic 2.366 -> 2.599 ms (+10 %), both 4/4 pairs with equal loads: bisect each like R-2319 (first-parent v0.16.0..v0.17.0, the one scene, 1 pair a step), then name the commit. The bundles' gzip +7.5 % is the packed stream (N-172), known.",
-      "status": "open",
+      "status": "answered",
       "date": "2026-12-07",
-      "result": "Read on the GTX 1650 2026-12-08 (R-2319). Particles' renderer x2: d9e01475, now N-521. Decals renderer +22 %: a bisect without drawing at 1 pair a step names 4ed5d2fd (Merge opt/e565 part 2), not confirmed (noise the size of the step): next, bisect inside that branch at 2+ pairs, then 4ed5d2fd vs ac840f1c drawn. littleCity logic +10 %: level without drawing (2.169 vs 2.181 ms): next, the ends drawn. The bundles' gzip +7.5 % is the packed stream (N-172), known.",
+      "result": "Every row read. Particles' renderer: d9e01475, now N-521. Decals renderer +22 %: E-339 (92190ce2), the decal upload before the queue wait; undone in bb39c80a (renderer 1.104 -> 0.930 ms, particle -3.8 %). littleCity logic +10 %: DX-GPUANIM (07956d10), setAnimationSpeed's clock re-anchor, now N-526. The bundles' gzip +7.5 % is N-172's packed stream.",
       "records": [
         "R-2319",
-        "R-2324"
+        "R-2324",
+        "R-2329"
       ]
     },
     {
@@ -28164,6 +28165,17 @@
       "records": [
         "R-2328"
       ]
+    },
+    {
+      "id": "N-526",
+      "kind": "speed",
+      "area": "logic",
+      "title": "setAnimationSpeed's re-anchor of the animation clock costs littleCity's logic about 0.2 ms a frame (DX-GPUANIM, 07956d10): a walker that sets its speed every tick re-anchors whenever the rate moves 1/64, through clockRateOf's half-float round trip, Time.readSimNowInto, clockUnits and clockMsFor",
+      "statusText": "Found by N-518's drawn bisect (R-2329): littleCity logic 2.248 -> 2.504 ms at 07956d10; its CPU trace has retimeAnimationAt 2.3, fromHalf 2.0, setAnimationSpeedAt 1.8 and readSimNowInto 1.6 points of logic's busy time. Next: a setterMicrobench case with walkers whose speeds change every frame, then the path cheaper and bit-identical (clockRateOf through the f32's bits: 85 -> 17 ns a call in Node, identical over 2 000 000 rates and every half).",
+      "status": "open",
+      "date": "2026-12-08",
+      "result": "",
+      "records": []
     }
   ],
   "records": [
@@ -49792,6 +49804,18 @@
       "text": "Filed and fixed. Since 22e01ff9 (N-508, lighting.updateInterval 2 in Predator), the renderer reported GPU_CASTERS 0 and GPU_SHADOW_LIGHTS 0 on every frame that keeps the maps. runPredatorAbab's load gate then sampled the real counts or 0. In N-521's first Predator sitting (2026-12-08 ~03:30) the sides read casters 1 143 / 762, 12 704 / 12 577, 12 830 / 12 831 and 8 764 / 0, and the sitting FAILED on load.\n\nThe fix is 410c8384. shadowMaps.js keeps the counts of the frame that drew the maps and reports them on the frames that keep the maps. It resets them while the casted-shadows layer is hidden. lightTick.test.js tests this, and test:node passed 4177/4177.\n\nIn N-521's third Predator sitting, with the fix on both sides, the gate held. GPU_CASTERS read 12 831 -> 12 827 (cv 0/0 %) and GPU_SHADOW_LIGHTS 39.0 -> 38.5 (cv 4/1 %).\n\nSittings between 22e01ff9 and 410c8384 that failed on these two keys were not about load.",
       "commits": [
         "410c8384"
+      ]
+    },
+    {
+      "id": "R-2329",
+      "date": "2026-12-08",
+      "time": "13:14",
+      "timeFrom": "recorded",
+      "title": "Drawn bisects: decals renderer +15 % is E-339's decal upload before the queue wait (fixed, bb39c80a: renderer -15.7 %); littleCity logic +11 % is DX-GPUANIM's clock re-anchor in setAnimationSpeed (N-526)",
+      "verdict": "note",
+      "text": "Drawn bisects of the two rows R-2319 left open. They ran 2026-12-08 12:36-12:59, by the log's times, with sceneAb --draw --channel chrome --mode window on the installed Chrome, GTX 1650, WebGL, headed, src. The range is first-parent v0.16.0 (4f396d2f) .. v0.17.0 (4fc63bab): 379 commits, of which 109 can change a scene. Skipped as unable to: docs, the register, dist, the version, Node tests, scripts/ and the bench's .mjs tools, since sceneAb serves both sides with this tree's runner. Each step ran 2 pairs and was judged on the pairs' geometric mean of B/A against the square root of the ends' ratio. The ends ran 3 pairs.\n\nDecals renderer:\n- Ends: 0.932 -> 1.068 ms, x1.147; threshold x1.071.\n- Steps:\n  - 4cc13689 bad x1.207;\n  - c898cd0f bad x1.132;\n  - 9e043a13 bad x1.183;\n  - d3bd0292 good x0.999;\n  - 92190ce2 bad x1.149;\n  - a6f4d7dd good x0.925;\n  - ca1451ea good x0.999.\n- First bad: 92190ce2, Merge opt/e339. E-339 had Pixi upload the decal tiles and flush them before its queue wait.\n- R-2324's first bad without drawing, 4ed5d2fd, changes only glFrameRecorder.mjs, a tool sceneAb does not run, so that step was noise.\n- Which part of E-339 costs (main 2c8c5d0b against two bench commits, decals drawn, 3 pairs, 13:00-13:04):\n  - Only the flush removed: renderer 1.057 -> 1.107 ms, no gain.\n  - The upload after the wait, no flush:\n    - renderer 1.104 -> 0.930 ms (-15.7 %, 3/3; pairs 1.116 -> 0.931, 1.096 -> 0.846, 1.099 -> 1.013);\n    - particle 2.074 -> 1.996 (-3.8 %, 3/3);\n    - preRender 0.119 -> 0.106.\n  - Before the wait, the scan and the exchanges that claim the dirty flags run while the particle worker stamps the tiles, and both workers pay.\n- Fixed in bb39c80a: the upload goes after the wait again, without the flush. pixiQueueRelease.test.js checks the order; test:node passed 4177/4177 and test:demos 181/181.\n- Predator gate, 2c8c5d0b vs bb39c80a, 4 pairs, 13:08-13:11:\n  - NEUTRAL (below floor);\n  - renderer 0.879 -> 0.923, pairs 0.887 -> 0.942, 0.851 -> 1.545 (a disturbed run, every worker doubled), 0.870 -> 0.834 and 1.035 -> 0.904;\n  - DECAL_TILES_DIRTY ~0 there, so the change barely runs;\n  - loads equal (VISIBLE_ENTITIES 12 921 / 12 922, GPU_CASTERS 12 827 / 12 828).\n\nlittleCity logic:\n- Ends: 2.248 -> 2.504 ms, x1.113, with equal loads (entities 322 / 329); threshold x1.055.\n- Steps:\n  - 4cc13689 good x1.045;\n  - d18451de good x1.003;\n  - fd310b78 bad x1.165;\n  - 1f0a160e bad x1.149;\n  - 1a1bea64 good x0.961;\n  - 07956d10 bad x1.184;\n  - 1dfa910e good x0.956.\n- First bad: 07956d10, Merge dx/gpuanim (DX-GPUANIM phases 1-4).\n- CPU traces, drawn, of 1dfa910e and 07956d10 (one run each, 10 s window, 13:12):\n  - On 07956d10, logic's busy time holds new functions: retimeAnimationAt 2.3 points, fromHalf 2.0, setAnimationSpeedAt 1.8 and readSimNowInto 1.6. That is about 8 % of logic, ~0.2 ms a frame, the size of the step.\n  - littleCity defines no onAnimationEnd, so phase 2's end scan does not run there.\n  - The cost is the animation clock's re-anchor. cityPerson.js calls setAnimationSpeed every tick with its speed, and a change of 1/64 or more of the rate re-anchors the clock: clockRateOf (toHalf, fromHalf), clockNow (Time.readSimNowInto), clockUnits and clockMsFor.\n  - Predator's walkers set their speed the same way.\n- Not a bug: the clock is DX-GPUANIM's design. Its per-call cost is open (next).\n- A probe in Node: clockRateOf through the f32's bits (round the mantissa to 10 bits in the half's normal range) gives identical results for 2 000 000 rates and all 65 536 halves, at 85 -> 17 ns a call.\n- Next: make setAnimationSpeed's re-anchor cheaper, bit-identical, measured with a setterMicrobench case where walkers' speeds change every frame.",
+      "commits": [
+        "bb39c80a"
       ]
     }
   ],
