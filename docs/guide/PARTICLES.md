@@ -209,7 +209,7 @@ Convention: `z < 0` = airborne, `z >= 0` = on ground.
 - **Flat:** `vy += gravity`; integrate `x`/`y` every step; skip ground clamp and floor flags. Death by lifespan (and optional `alpha: { from, to: 0 }`). No collision.
 - **Heighted:** `vz += gravity`; while airborne integrate `x`/`y`/`z`. On ground contact while falling, a particle with `bounces` left rebounds instead: `vz = -vz * bounciness`, `vx` and `vy` keep `bounceFriction` of themselves, and one bounce is used. A rebound weaker than two frames of gravity (`2 * gravity`, or 0.05 px/frame when gravity is under 0.025) counts as a landing. On a landing, zero velocity then:
   - `despawnOnGroundContact` → return to pool
-  - `stayOnTheFloor` → queue decal stamp → return to pool
+  - `stayOnTheFloor` → queue decal stamp (turned as the particle is drawn: its `rotation`, `angularVelocity` or `faceDirection`) → return to pool
   - `fadeOnTheFloor` → fade alpha over time → return when alpha ≤ 0
 
 Zenithal vs topdown does **not** change physics. Only `flat` vs heighted does. One active list is enough; do not split pools by `viewMode` for simulation.
@@ -264,6 +264,8 @@ preRenderWorker
 pixiWorker
   → draw (decal atlas dirty tiles)
 ```
+
+`Decal.stamp` takes the emit's look (`texture`, or `spritesheet` / `animation` / `frame`; `x`, `y`, `scale` / `scaleX` / `scaleY`, `tint`, `alpha`, `blendMode`, `count`) and `rotation`: degrees about the stamp's centre, clockwise on screen as a sprite's or a particle's, a number or a `{ min, max }` drawn per stamp. `Decal.stamp({ texture: 'scorch', x, y, rotation: 23 })` stamps the scorch turned 23°; `rotation: { min: 0, max: 360 }` turns each of a `count` its own way. Where the turn is already at hand as a cosine and sine, pass `rotC` and `rotS` (both, as emit's; they win over `rotation`) and no trig runs: `Decal.stamp({ texture: 'scorch', x: e.x, y: e.y, rotC: e.forwardX, rotS: e.forwardY })` stamps along the way an entity faces (or `Transform.rotC[i]` / `Transform.rotS[i]`). The options literal costs nothing: `stamp` is small enough to be inlined into its caller, and the literal is then never built (no bytes allocated a call, turned or not). In a very long function that V8 does not inline into, keep one object and change its fields. An upright stamp (no `rotation`, or `0`) is stamped as before, four pixels at a time; a turned one samples each floor pixel's centre turned back into the texture (nearest texel).
 
 `Decal.stamp` from logic / main is not sync with the atlas — blend is the next particle tick. In the particle worker stamps are blended at the end of its tick, in one WebAssembly call. `Decal.getColor(x, y)` reads the atlas (packed `0xRRGGBBAA`, or `0` if empty / decals off). Pixi upload follows dirty tiles.
 

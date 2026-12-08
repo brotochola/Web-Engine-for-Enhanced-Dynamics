@@ -9,8 +9,12 @@
  *   js           the reference stamp, once per drained stamp, called as ParticleWorker.stampParticleToTile
  *                called it (the engine itself only stamps in WASM now), on a real particle worker's tiles
  *   wasm         the same worker with decalStamp.wasm bound: stampParticleToTile writes each drained stamp as
- *                a 64-byte record, flushDecalStamps stamps the frame's records in one call
+ *                a 72-byte record, flushDecalStamps stamps the frame's records in one call
  *   wasm-scalar  the same call with the kernel's scalar loop forced (the JS pixel loop line for line)
+ *   js-turned    the same stamps each turned at a seeded random angle, through the turned stamp's reference
+ *                (stampRotatedToTileBuffers)
+ *   wasm-turned  those turned stamps through the worker and the kernel (stamp_rotated); compare it with js-turned,
+ *                not with the upright variants (other pixels, so another checksum)
  *
  * The stamps reach the particle worker through the stamp ring, so x, y, scale and alpha arrive as float32:
  * the fixture passes each frame through Decal's ring once and keeps what the drain hands out, and both
@@ -31,7 +35,7 @@ import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 
 import { Decal } from '../../src/core/decal.js';
-import { stampToTileBuffers } from '../reference/decalStamp.mjs';
+import { stampRotatedToTileBuffers, stampToTileBuffers } from '../reference/decalStamp.mjs';
 import { createDecalMemory } from '../../src/util/decalMemory.js';
 import { isCli, mulberry32, parseArgs, timeIt, warmNormalCompile, writeReport } from './microbenchHelpers.mjs';
 import { machineState, warmWasm } from './wasmKernelHelpers.mjs';
@@ -44,8 +48,8 @@ export const KERNEL_URL = pathToFileURL(path.join(repoRoot, 'src/wasm/engine.was
 export const DECAL_SLOTS = ['tiles', 'dirty', 'tilesX', 'tilesY', 'tilePixels', 'stamps', 'columns', 'columnsCap', 'flags'];
 /** Table flag: every stamp through the kernel's scalar loop. */
 export const F_SCALAR = 1;
-/** decalStamp.c's Stamp: f64 x, y, scaleX, scaleY, alpha; u32 tint, blendMode, texture byte, width, height, pad. */
-export const STAMP_BYTES = 64;
+/** decalStamp.c's Stamp: f64 x, y, scaleX, scaleY, alpha; u32 tint, blendMode, texture byte, width, height; f32 rotC, rotS; pad. */
+export const STAMP_BYTES = 72;
 
 /** The column map's bytes for clips up to `cap` columns (decalStamp.c column_stride, two u32 arrays). */
 export function columnBytes(cap) {
@@ -233,13 +237,22 @@ export async function setupDecalKernel({ flags = 0 } = {}) {
   kernel.table[DECAL_SLOTS.indexOf('flags')] = flags;
 
   const fx = drainedFrames(FRAMES);
+  // The turned variants' turns: a seeded random angle per stamp, as float32 cosine and sine (a record's).
+  const turnRng = mulberry32(SEED ^ 0x7a2ed);
+  fx.rotC = new Float32Array(fx.x.length);
+  fx.rotS = new Float32Array(fx.x.length);
+  for (let k = 0; k < fx.x.length; k++) {
+    const a = turnRng() * 2 * Math.PI;
+    fx.rotC[k] = Math.cos(a);
+    fx.rotS[k] = Math.sin(a);
+  }
 
   /**
    * The JS stamp the engine shipped (tests/reference/decalStamp.mjs), once per drained stamp, as
    * stampParticleToTile called it: the texture by id, one reused argument object.
    */
   const p = {
-    worldX: 0, worldY: 0, tint: 0, scaleX: 1, scaleY: 1, alpha: 1, blendMode: 0,
+    worldX: 0, worldY: 0, tint: 0, scaleX: 1, scaleY: 1, alpha: 1, blendMode: 0, rotC: 1, rotS: 0,
     textureRgba: null, texWidth: 0, texHeight: 0,
     decalsTiles: worker.decalsTilesRGBA,
     decalsTilesDirty: worker.decalsTilesDirty,
@@ -267,10 +280,38 @@ export async function setupDecalKernel({ flags = 0 } = {}) {
     }
     return 0;
   };
+  /** The turned stamps through their reference, as stampFrameJs. */
+  const stampFrameJsTurned = (frame, count = STAMPS_PER_TICK) => {
+    for (let k = frame * STAMPS_PER_TICK, end = k + count; k < end; k++) {
+      const texture = worker.decalTextures[fx.textureId[k]];
+      if (!texture) continue;
+      p.worldX = fx.x[k];
+      p.worldY = fx.y[k];
+      p.tint = fx.tint[k];
+      p.scaleX = fx.scaleX[k];
+      p.scaleY = fx.scaleY[k];
+      p.alpha = fx.alpha[k];
+      p.blendMode = fx.blendMode[k];
+      p.rotC = fx.rotC[k];
+      p.rotS = fx.rotS[k];
+      p.textureRgba = referenceRgba[fx.textureId[k]];
+      p.texWidth = texture.width;
+      p.texHeight = texture.height;
+      stampRotatedToTileBuffers(p);
+    }
+    return 0;
+  };
+  /** The turned stamps through the worker and the kernel. */
+  const stampFrameWasmTurned = (frame, count = STAMPS_PER_TICK) => {
+    for (let k = frame * STAMPS_PER_TICK, end = k + count; k < end; k++) {
+      worker.stampParticleToTile(fx.x[k], fx.y[k], fx.tint[k], fx.scaleX[k], fx.scaleY[k], fx.textureId[k], fx.alpha[k], fx.blendMode[k], fx.rotC[k], fx.rotS[k]);
+    }
+    return worker.flushDecalStamps();
+  };
   /** The shipped path, once per drained stamp: a record, then the frame's flush. */
   const stampFrameWasm = (frame, count = STAMPS_PER_TICK) => {
     for (let k = frame * STAMPS_PER_TICK, end = k + count; k < end; k++) {
-      worker.stampParticleToTile(fx.x[k], fx.y[k], fx.tint[k], fx.scaleX[k], fx.scaleY[k], fx.textureId[k], fx.alpha[k], fx.blendMode[k]);
+      worker.stampParticleToTile(fx.x[k], fx.y[k], fx.tint[k], fx.scaleX[k], fx.scaleY[k], fx.textureId[k], fx.alpha[k], fx.blendMode[k], 1, 0);
     }
     return worker.flushDecalStamps();
   };
@@ -298,7 +339,8 @@ export async function setupDecalKernel({ flags = 0 } = {}) {
     if (a > 0 && a * 255 < 256 && Math.fround(a) === a) vectorStamps++;
   }
   return {
-    worker, texture: blood, fx, stampFrameJs, stampFrameWasm, stampTiles: kernel.stampTiles, checksumFrames,
+    worker, texture: blood, fx, stampFrameJs, stampFrameWasm, stampFrameJsTurned, stampFrameWasmTurned,
+    stampTiles: kernel.stampTiles, checksumFrames,
     vectorStamps: flags & F_SCALAR ? 0 : vectorStamps,
   };
 }
@@ -312,12 +354,16 @@ async function main() {
   const args = parseArgs();
   // The shipped path by default (the engine catalog runs it with no flags); js is the reference.
   const variant = String(args.variant || 'wasm');
-  if (!['js', 'wasm', 'wasm-scalar'].includes(variant)) throw new Error(`unknown variant ${variant}`);
+  if (!['js', 'wasm', 'wasm-scalar', 'js-turned', 'wasm-turned'].includes(variant)) throw new Error(`unknown variant ${variant}`);
   const k = await setupDecalKernel({ flags: variant === 'wasm-scalar' ? F_SCALAR : 0 });
-  const stampFrame = variant === 'js' ? k.stampFrameJs : k.stampFrameWasm;
+  const isJs = variant.startsWith('js');
+  const stampFrame = {
+    js: k.stampFrameJs, wasm: k.stampFrameWasm, 'wasm-scalar': k.stampFrameWasm,
+    'js-turned': k.stampFrameJsTurned, 'wasm-turned': k.stampFrameWasmTurned,
+  }[variant];
   const { checksum, stamped } = k.checksumFrames(stampFrame);
   const stampsTotal = FRAMES * STAMPS_PER_TICK;
-  const tail = variant === 'js' ? '' : ` tiles stamped ${stamped}, vector stamps ${k.vectorStamps}/${stampsTotal}`;
+  const tail = isJs ? '' : ` tiles stamped ${stamped}, vector stamps ${k.vectorStamps}/${stampsTotal}`;
   if (args.check) {
     console.log(`checksum ${checksum} variant ${variant} frames ${FRAMES} × ${STAMPS_PER_TICK} stamps${tail}`);
     return;
@@ -325,8 +371,8 @@ async function main() {
 
   // Normal compiles, not OSR: short calls over the first stamps of frame 0.
   let tier = null;
-  if (variant === 'js') warmNormalCompile(() => k.stampFrameJs(0, WARM_STAMPS));
-  else tier = await warmWasm(k.stampTiles, () => k.stampFrameWasm(0, WARM_STAMPS));
+  if (isJs) warmNormalCompile(() => stampFrame(0, WARM_STAMPS));
+  else tier = await warmWasm(k.stampTiles, () => stampFrame(0, WARM_STAMPS));
   let next = 0;
   const run = () => stampFrame(next++ % FRAMES);
   const label = `decal stamp ${variant} (${STAMPS_PER_TICK} stamps, ${TILES_X}×${TILES_Y} tiles of ${TILE_PIXELS} px)`;
@@ -340,8 +386,8 @@ async function main() {
     tiles: { x: TILES_X, y: TILES_Y, pixels: TILE_PIXELS },
     texture: { width: k.texture.width, height: k.texture.height },
     checksum,
-    tilesStamped: variant === 'js' ? null : stamped,
-    vectorStamps: variant === 'js' ? null : k.vectorStamps,
+    tilesStamped: isJs ? null : stamped,
+    vectorStamps: isJs ? null : k.vectorStamps,
     wasmTier: tier,
     machine: machineState(),
     cases,

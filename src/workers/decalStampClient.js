@@ -1,5 +1,5 @@
 // The WASM decal stamp (E-76 W26): loads decalStamp.wasm onto the decal memory (decalMemory.js), where the tiles,
-// the decal textures and the kernel's scratch live. The particle worker writes each stamp as a 64-byte record
+// the decal textures and the kernel's scratch live. The particle worker writes each stamp as a 72-byte record
 // (stampParticleToTile) and stamp_tiles stamps the frame's records in one call, in their order, as
 // the JS stamp did one by one (tests/reference/decalStamp.mjs); the tiles it touched get their dirty flags after it
 // returns.
@@ -32,6 +32,8 @@ export async function bindDecalStamp(memory, layout, tilesX, tilesY) {
     tableByte: layout.tableByte,
     f64: new Float64Array(buffer, layout.stampsByte, words >> 1),
     u32: new Uint32Array(buffer, layout.stampsByte, words),
+    /** The turn's cosine and sine, at u32's index + 15 and + 16 of a record. */
+    f32: new Float32Array(buffer, layout.stampsByte, words),
     maxStamps: layout.maxStamps,
     /** Records written since the last flush. */
     count: 0,

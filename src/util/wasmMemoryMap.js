@@ -810,8 +810,11 @@ function neighborAggregateRegions(count, spec) {
   return regions;
 }
 
-/** A stamp record of decalStamp.wasm: f64 x, y, scaleX, scaleY, alpha; u32 tint, blendMode, texture byte, width, height, pad. */
-export const DECAL_STAMP_BYTES = 64;
+/**
+ * A stamp record of decalStamp.wasm: f64 x, y, scaleX, scaleY, alpha; u32 tint, blendMode, texture byte, width, height;
+ * f32 the cosine and sine of its turn; a pad.
+ */
+export const DECAL_STAMP_BYTES = 72;
 /** The stamps one flush holds; a frame with more flushes when the records are full. */
 export const DECAL_MAX_STAMPS = 4096;
 /** Room for the stamp kernel's column table (decalStampClient.js DECAL_SLOTS). */

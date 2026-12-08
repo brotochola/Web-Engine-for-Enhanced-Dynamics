@@ -238,7 +238,7 @@ export const WRITERS = {
   'sab.visibleLightsData': { w: [c('preRender', 'frame', 'src/workers/preRenderWorker.js:5175')], r: [c('pixi', 'frame', 'src/workers/pixiWorker.js:5831')] },
   'sab.decalsTilesRGBA': { w: [c('particle', 'event', 'src/workers/decalStampClient.js:55')], r: [c('pixi', 'event')] },
   'sab.decalsTilesDirty': { what: 'u8 per tile: particle sets, Pixi clears', w: [c('particle', 'event', 'src/workers/decalStampClient.js:55'), c('pixi', 'event', 'src/workers/pixiWorker.js:4006', 'plain pre-read before the exchange (E-272)')], r: [c('pixi', 'frame', 'src/workers/pixiWorker.js:4003')] },
-  'sab.decalStampRing': { what: 'MPSC ring: [WRITE, READ, CAP, OVERFLOW] then 36-B records', w: [c('logic', 'event', 'src/core/decal.js:205', 'CAS on WRITE'), c('particle', 'event', 'src/core/decal.js:235', 'stores READ')], r: [c('particle', 'frame')] },
+  'sab.decalStampRing': { what: 'MPSC ring: [WRITE, READ, CAP, OVERFLOW] then 44-B records', w: [c('logic', 'event', 'src/core/decal.js:205', 'CAS on WRITE'), c('particle', 'event', 'src/core/decal.js:235', 'stores READ')], r: [c('particle', 'frame')] },
   'sab.navigationData': { what: 'nav memory (NavGrid at byte 0, flowfield scratch)', w: [c('particle', 'event', 'src/workers/navFlowfieldClient.js'), c('logic', 'event', 'src/core/navGrid.js:898', 'LRU touch once a second a slot')], r: [c('logic', 'tick', 'src/core/navGrid.js:952')] },
   'sab.staticSceneryGen': { w: [c('logic', 'rare', 'src/core/staticScenery.js:44')], r: [c('preRender', 'frame')] },
   'sab.bodyDirtyFlags': { w: [c('logic', 'event', 'src/box2d/box2dBodySync.js:189', 'Atomics.or'), c('physics', 'frame', 'src/box2d/weedjsPost.js:1268', 'Atomics.exchange of the set ones')], r: [c('physics', 'frame')] },

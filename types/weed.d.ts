@@ -2470,6 +2470,12 @@ export declare class Decal {
     tilesY: number;
   } | null): void;
   static getColor(x: number, y: number): number;
+  /**
+   * A floor stamp: the emit's look (`texture`, or `spritesheet` / `animation` / `frame`; `x`, `y`, `scale` / `scaleX` /
+   * `scaleY`, `tint`, `alpha`, `blendMode`, `count`) and `rotation`, degrees about its centre (clockwise on screen, as a
+   * sprite's; a number or a `{ min, max }` drawn per stamp; upright when left out). `rotC` and `rotS`, both given, win
+   * over `rotation`, as emit's: the turn's cosine and sine as they are (e.g. an entity's `forwardX` / `forwardY`), no trig.
+   */
   static stamp(config: Record<string, unknown>): void;
 }
 

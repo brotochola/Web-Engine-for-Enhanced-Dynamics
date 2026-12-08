@@ -10,7 +10,9 @@ import { randomRange, rng, seededRandom } from '../../src/util/utils.js';
 // of a plain stamp through a Float64Array), so a caller's literal can be removed once the front is inlined. Every
 // stamp it makes (the values handed to the particle worker's apply, or written to the ring) and its return value must
 // be the stamp before E-286's, kept here as the reference, with the shared rng in the same state: plain numbers,
-// defaults, the scale rules, counts, ranges and from/to values, sprite-sheet frames.
+// defaults, the scale rules, counts, ranges and from/to values, sprite-sheet frames. The reference has the turn added
+// since: `rotation` in degrees, drawn after the other values, its cosine and sine handed on (1, 0 without one); `rotC`
+// and `rotS`, both given, handed on as they are in its place, as emit's.
 
 const opA = { from: 0, to: 0, tween: false, ease: 0 };
 const opB = { from: 0, to: 0, tween: false, ease: 0 };
@@ -39,7 +41,7 @@ function referenceTextureId(config) {
   return textureId | 0;
 }
 
-/** Decal.stamp before E-286, on the apply path (the values each stamp hands the particle worker). */
+/** Decal.stamp before E-286 with the turn, on the apply path (the values each stamp hands the particle worker). */
 function referenceStamp(config, apply) {
   if (!config) return 0;
   const textureId = referenceTextureId(config);
@@ -61,7 +63,22 @@ function referenceStamp(config, apply) {
     const tint = typeof config.tint === 'number' ? config.tint : resolveParticleColorOp(config.tint, 0xffffff, opA).from;
     const alpha = referenceNumber(config.alpha, 1, opA);
     const blendMode = config.blendMode ?? 0;
-    apply(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode);
+    // rotC and rotS, both numbers (not NaN), are handed on as they are and no rotation is drawn; else the rotation.
+    const givenC = Number(config.rotC ?? NaN);
+    const givenS = Number(config.rotS ?? NaN);
+    let rotC = 1;
+    let rotS = 0;
+    if (!Number.isNaN(givenC) && !Number.isNaN(givenS)) {
+      rotC = givenC;
+      rotS = givenS;
+    } else {
+      const rotation = referenceNumber(config.rotation ?? 0, 0, opB);
+      if (rotation !== 0) {
+        rotC = Math.cos(rotation * (Math.PI / 180));
+        rotS = Math.sin(rotation * (Math.PI / 180));
+      }
+    }
+    apply(x, y, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS);
     n++;
   }
   return n;
@@ -105,6 +122,20 @@ const CASES = [
   { spritesheet: 'civil1', animation: 'hurt', frame: [1, 2, 3], x: 1, y: 1, count: 3 },
   { spritesheet: 'civil1', animation: 'hurt', frame: [99], texture: 'blood', x: 1, y: 1 },
   { spritesheet: 'civil1', texture: 'blood', x: 1, y: 1 },
+  { texture: 'blood', x: 1, y: 2, rotation: 23 },
+  { texture: 'blood', x: 1, y: 2, rotation: -90, scale: 2 },
+  { texture: 'blood', x: 1, y: 2, rotation: { min: 0, max: 360 }, count: 3 },
+  { texture: 'blood', x: { min: 0, max: 100 }, y: 2, rotation: 45 },
+  { texture: 'blood', x: 1, y: 2, rotation: 0 },
+  { texture: 'blood', x: 1, y: 2, rotC: 0.6, rotS: 0.8 },
+  { texture: 'blood', x: 1, y: 2, rotC: 0.6, rotS: 0.8, rotation: 45 },
+  { texture: 'blood', x: 1, y: 2, rotC: Math.cos(1), rotS: Math.sin(1), count: 2 },
+  { texture: 'blood', x: 1, y: 2, rotC: 1, rotS: 0 },
+  { texture: 'blood', x: 1, y: 2, rotC: 0.6, rotation: 30 },
+  { texture: 'blood', x: 1, y: 2, rotC: null, rotS: 0.8, rotation: 30 },
+  { texture: 'blood', x: 1, y: 2, rotC: NaN, rotS: 0.8, rotation: 30 },
+  { texture: 'blood', x: { min: 0, max: 100 }, y: 2, rotC: -0.28, rotS: 0.96, rotation: { min: 0, max: 360 }, count: 3 },
+  { texture: 'blood', x: { min: 0, max: 100 }, y: 2, rotS: 0.96, rotation: { min: 0, max: 360 }, count: 2 },
 ];
 
 test('every stamp handed to apply, and the count returned, match the stamp before E-286', { concurrency: false }, () => {
@@ -143,14 +174,14 @@ test('a plain stamp and a ranged one write the ring records the reference values
   Decal.bindStampApply(null);
   Decal.bindStampRing(Decal.createStampRingSab(64));
   try {
-    for (const config of [CASES[0], CASES[10], CASES[16], CASES[19]]) {
+    for (const config of [CASES[0], CASES[10], CASES[16], CASES[19], ...CASES.filter((c) => c.rotation !== undefined || c.rotC !== undefined)]) {
       globalThis.rng = seededRandom(0xe286, 'test');
       const n = Decal.stamp(config);
       const got = drain();
       globalThis.rng = seededRandom(0xe286, 'test');
       const want = [];
-      referenceStamp(config, (x, y, tint, scaleX, scaleY, textureId, alpha, blendMode) => {
-        Decal.enqueueStamp(x, y, textureId, scaleX, scaleY, tint, alpha, blendMode);
+      referenceStamp(config, (x, y, tint, scaleX, scaleY, textureId, alpha, blendMode, rotC, rotS) => {
+        Decal.enqueueStamp(x, y, textureId, scaleX, scaleY, tint, alpha, blendMode, rotC, rotS);
       });
       want.push(...drain());
       assert.equal(n, want.length);
