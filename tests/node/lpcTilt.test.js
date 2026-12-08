@@ -188,8 +188,9 @@ test('the clip table: the clock that picks a step\'s layers picks its ground cod
 });
 
 /**
- * Every step of the fixture whose frame has no tilt: its count word (layer count, turned-pose flag, ground code) by
- * clip and step, as "action/direction/step:word" lines, sorted; their FNV-1a 32, how many and how many have a code.
+ * Every step of the fixture whose frame has no tilt: its count word without the layer count (turned-pose flag, ground
+ * code) by clip and step, as "action/direction/step:word" lines, sorted; their FNV-1a 32, how many and how many have a
+ * code.
  */
 function untiltedStepWords(d, a) {
   const codes = pieceStepGroundCodes(a);
@@ -203,7 +204,7 @@ function untiltedStepWords(d, a) {
         if (d.frames[step.f].tilt) return;
         const s = a.clipFrameStart[clip] + i;
         if (codes[s] !== PIECE_GROUND_NONE) grounded++;
-        lines.push(`${action}/${dir}/${i}:${(a.framePieceCount[s] | (flags[s] << 15) | (codes[s] << 16)) >>> 0}`);
+        lines.push(`${action}/${dir}/${i}:${((flags[s] << 15) | (codes[s] << 16)) >>> 0}`);
       });
     }
   }
@@ -220,10 +221,13 @@ test('N-515 parity: the fixture\'s frames without a tilt pack exactly as main pa
   // The reference: main at d65c8b48 (N-489 v3, groundY) over the generator's groundY export of the same character
   // (2026-12-06), whose frames without a tilt in this export have the same layers step for step and groundY 62, the
   // clip's ground: the same count words, the turned poses' rows and flags among them (the side falls and the falls
-  // facing away, turned in the screen's plane: 126 steps).
+  // facing away, turned in the screen's plane: 126 steps). The layer counts are left out: the generator's export of
+  // 2026-12-08 01:34 (rati.lpc at ce0c6228) gave main's words with them (FNV 0xebd025d4), and the next one
+  // (characters.lpc 2723b47be6: one head piece per direction, the legs apart in every pose) draws most frames with
+  // more layers, 5.35 -> 6.57 a step, the same flags and ground codes step for step.
   const d = await lpcFixtureDoc();
   const a = lpcPieceAsset('rati', d);
-  assert.deepEqual(untiltedStepWords(d, a), { steps: 2337, grounded: 126, fnv: 0xebd025d4 });
+  assert.deepEqual(untiltedStepWords(d, a), { steps: 2337, grounded: 126, fnv: 0x1b8a50d4 });
   // ... and its tilted frames, LPC's hurt (45, 90; the falls facing the camera end on it) and the blast's landing facing
   // the camera (90): their tilt's code, no flag.
   const codes = pieceStepGroundCodes(a);
