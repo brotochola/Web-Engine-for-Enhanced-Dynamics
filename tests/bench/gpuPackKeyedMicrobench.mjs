@@ -46,6 +46,8 @@
  * pack compares them all and sends none). `--particle-held 0` packs without the particles' short held words
  * (keyed.particleHeldByte 0), which a tree that has them compares four still particle rows at once against; the pack
  * gets its results' words (keyed.extraByte) and the held texture words as Pixi lays them out (two words a key).
+ * `--change tint` makes each frame's changes flip a row's tint instead of its texture (keyedPackStressScene's churn: the
+ * statics' colour word alone changes).
  *   node tests/bench/chromeKernel.mjs --module /tests/bench/gpuPackKeyedMicrobench.mjs --args '{"order":"random"}'
  *
  * Reports the median ms of a pack, a checksum of the rows drawn (the painter's list) or of the words, and the keyed case's
@@ -241,7 +243,7 @@ export function framesMs(change, pack, frames, warm = 20) {
 
 export async function run({
   rows = 14000, entities = 42600, dirty = 0.05, order = 'random', frames = 61, marked = false, gbuf = false, particles = 0,
-  evict = 0, particleChange = 1 / 3, particleHeld = 1,
+  evict = 0, particleChange = 1 / 3, particleHeld = 1, changeKind = 'texture',
 } = {}) {
   const s = await setup(rows | 0, entities | 0, order, Math.round((rows | 0) * Math.max(0, Math.min(1, +particles))));
   // E-361: the buffer walked between frames (a word a 64-byte line), and where its sum goes.
@@ -269,7 +271,9 @@ export async function run({
     if (marked) for (let m = 0; m < changes; m++) if (s.q.key[marks[m]] !== KEY_NONE) s.q.key[marks[m]] = (s.q.key[marks[m]] & ~markBits) >>> 0;
     for (let m = 0; m < changes; m++) {
       const i = (s.rng() * rows) | 0;
-      s.q.textureId[i] = (s.q.textureId[i] + 1) & 63;
+      // N-521: `--change tint` flips the row's tint instead (keyedPackStressScene's churn: the statics' colour word alone).
+      if (changeKind === 'tint') s.q.tint[i] = (s.q.tint[i] ^ 0x00ff00ff) >>> 0;
+      else s.q.textureId[i] = (s.q.textureId[i] + 1) & 63;
       if (marked && s.q.key[i] !== KEY_NONE) s.q.key[i] = (s.q.key[i] | markBits) >>> 0;
       marks[m] = i;
     }
@@ -370,7 +374,7 @@ export async function run({
   }
   return {
     feature: 'gpu-pack-keyed', rows, entities, dirty, order, frames, marked: marked || false, gbuf: gbuf || false,
-    particles: +particles || 0, particleChange, particleHeld: particleHeld ? 1 : 0, evict: +evict || 0, cases,
+    particles: +particles || 0, particleChange, particleHeld: particleHeld ? 1 : 0, evict: +evict || 0, change: changeKind, cases,
   };
 }
 
@@ -394,6 +398,7 @@ if (fromCli) {
     evict: Number(args.evict ?? 0),
     particleChange: Number(args['particle-change'] ?? 1 / 3),
     particleHeld: Number(args['particle-held'] ?? 1),
+    changeKind: args.change === 'tint' ? 'tint' : 'texture',
   });
   for (const [name, c] of Object.entries(report.cases)) {
     const extra = c.updatesPerFrame !== undefined ? `, ${c.updatesPerFrame.toFixed(0)} updates a frame` : '';
