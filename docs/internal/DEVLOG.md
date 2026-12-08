@@ -6,6 +6,28 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Tuesday 8 December 2026 — Two Slowdowns of v0.17.0, Found by Walking the History With the Screen On
+
+**Two rows of the v0.16.0 against v0.17.0 comparison were still unexplained (N-518).** The decals stress scene's
+renderer was 22 % slower, and littleCity's logic 10 % slower, with the same load on both sides. A bisect without drawing
+had blamed a commit that only touched a measuring tool: at one run per step, the noise was as big as the step.
+
+**So the bisect ran again with the screen on.** Drawing made both differences larger and clearer. Two runs per step,
+seven steps each, 109 commits that could change a scene out of 379. Each named one commit, with every bad step clearly bad
+and every good one clearly good.
+
+**Decals: uploading the stains early was a race with the worker that paints them.** E-339 had moved the decal upload
+before the renderer waits for its frame, so the copy would overlap the wait. But the particle worker is still stamping
+those tiles at that moment, and both threads paid for sharing them. Putting the upload back after the wait made the
+renderer 16 % faster and the particle worker 4 %. The flush E-339 added cost nothing; the timing was the problem.
+
+**littleCity: a walker's animation speed went through a slow round trip.** Since the animation clock (DX-GPUANIM), a
+speed change of more than 1/64 re-anchors the clock so the frame does not jump. The city's people set their speed from
+their velocity every tick, so most ticks re-anchor. Rounding the rate to a half float went through `2 **` and two
+conversions. Now it rounds the float's bits directly: exactly the same numbers, 41 % less time for 4 096 walkers changing
+speed every frame (N-526). littleCity itself is too small and too noisy to show it, but every game that makes walkers
+animate at their speed pays this per entity.
+
 ## Tuesday 8 December 2026 — Half a Million Particles, and the Drawing Thread Skips the Ones That Stood Still
 
 **Since keyed frames became the only sprite path, the drawing thread checks every CPU particle, every frame (N-521).**

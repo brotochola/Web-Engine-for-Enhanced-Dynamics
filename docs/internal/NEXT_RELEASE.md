@@ -15,6 +15,16 @@ In the next release (since v0.17.0):
   flat) in place of `groundY`. A lying body's shadow is short and hugs it, and a fall's shadow keeps its width. A file
   exported before `tilt` (its frames carry `groundY`) still loads, with one warning, and its lying frames cast standing
   shadows: export it again from the generator (N-515).
+- The bundles carry the engine's code once instead of twice (the page's and the workers' share it): the production
+  bundle is 1.56 MB instead of 2.4 MB (-35 %, gzip -15 %). The file names and what they export are the same (DX-BUNDLE).
+- Faster, with the same pictures:
+  - CPU particles that keep their scale, colour and texture between frames are no longer compared one by one on the
+    drawing thread: with 458 752 particles the renderer takes 8.2 ms a frame instead of 9.2 (N-521).
+  - Decals (stains, splats) go up to the GPU after the renderer has the frame's sprites instead of while the particle
+    worker is still stamping them, as before v0.17.0: in a scene that stamps every frame the renderer is 16 % faster and
+    the particle worker 4 % (N-518).
+  - `setAnimationSpeed` called every tick with a changing speed (a walker's animation following its velocity) costs
+    40 % less (N-526).
 
 In v0.17.0 (since v0.16.0):
 
