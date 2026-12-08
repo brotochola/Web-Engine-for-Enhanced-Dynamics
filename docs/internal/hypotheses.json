@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-07",
+  "updated": "2026-12-08",
   "about": "The register of WeedJS's work, the project's one backlog, in two lists.\n\n`hypotheses`: every speed hypothesis tested or planned, every bug (kind `bug`, with its review item in REVIEW_PLAN.md) and the approved features and developer-experience todos (kinds `feature`, `dx`), one entry each: its status, a one-line result, its rank while it is pending, its records (`records`, by id) and links into the plan docs (`refs`).\n\n`records`: every sitting, kernel run, gate and decision, with its date, its time when known, its verdict and its numbers in full. `timeFrom` says where a time comes from: `recorded` is when the record was written down, `commit` the time of a commit it names. The records up to 2026-10-24 were the rows of HYPOTHESIS_LOG.md and the WASM plan's results log; most of September's have no time, because they reached the log in batches.\n\nA ref names a row of a doc, never a line: `EXECUTION_PLAN.md#E-82b` is the one row whose title is `E-82b` or holds it as a whole token (use the id, or the start of the title when the id finds several rows); a file name alone is the whole document.\n\nRead it with `node scripts/hypotheses.mjs` (`find`, `show`, `log`) or as a page, docs/internal/hypotheses.html, which reads this file itself: `npm run dev`, then `/docs/internal/hypotheses.html` (it reads the file again when it changes). Add a record with `node scripts/hypotheses.mjs record`. Raw result files under tests/results are not kept: a record carries the numbers that decided it.",
   "statuses": {
     "running": "Being measured, or built and not yet measured.",
@@ -26233,17 +26233,18 @@
         "R-2016",
         "R-2056",
         "R-2314",
-        "R-2315"
+        "R-2315",
+        "R-2317"
       ],
       "refs": [],
       "id": "DX-BUNDLE",
       "title": "The smallest bundle that works: one JS file, nothing twice, no comments, every name minified, and no scene starting later for it",
-      "status": "open",
+      "status": "kept",
       "kind": "tools",
       "area": "tools",
-      "result": "",
-      "statusText": "Asked by the owner 2026-11-24. Done: shaders stripped (E-560), every part in one gzip stream (R-2056), the engine once (R-2314, 945fba7f: production ESM 1 559 KB, gzip 1 170). Left: private names minified (R-2315: 1.6 to 4.4 %, waits on the owner)",
-      "next": "Private names: R-2315 measured 19 KB gzip (only \"_\" names) to at most 51 (every name not in weed.d.ts), 1.6 to 4.4 %; waits on the owner (small gains do not interest him, 2026-12-07). A first visit starts 7 to 20 ms later from prepare since R-2314 (the synchronous inflate, 10 to 18 ms in Node): noted, not chased. Keep: one file (no wasm apart), ESM and UMD apart, debug and production, class and component names that saves and scenes read. Each step: every kind boots every demo, and a scene's start time is not worse against the bundle before.",
+      "result": "Engine once in each bundle (R-2314): production ESM 2 398 -> 1 559 KB; private names dropped (R-2317)",
+      "statusText": "Done 2026-12-08. Shaders stripped (E-560), every part in one gzip stream (R-2056), the engine once (R-2314, 945fba7f: production ESM 1 559 KB, gzip 1 170). Private names dropped by the owner (R-2317: the gzip the bundle carries does not move)",
+      "next": "Nothing open. Noted, not chased: a first visit starts 7 to 20 ms later from prepare since R-2314 (the synchronous inflate, 10 to 18 ms in Node).",
       "aliases": [
         "bundle size",
         "minify"
@@ -49580,6 +49581,15 @@
         "7044b66a",
         "69298ee0"
       ]
+    },
+    {
+      "id": "R-2317",
+      "date": "2026-12-08",
+      "time": "00:45",
+      "timeFrom": "recorded",
+      "title": "Private names minified, tried for real: the gzip the bundle carries moves +0.6 to -0.4 KB (gzip already shortens repeated names); dropped by the owner",
+      "verdict": "dropped",
+      "text": "Private names minified, tried for real after R-2315 and dropped by the owner (2026-12-08: \"0.6kb is nothing, dont chase it\"). The pass (a script, never committed) renamed, in the production webpack output of main (page, worker_common, 8 webpack workers) with one name map, the properties whose name starts with one underscore. It kept every name written as a whole string in that code (Layer's columns, the atlas built-ins, the save's ENGINE_INSTANCE_KEYS) and every underscore name in types/weed.d.ts, the Box2D worker's sources, the audio worklet, demos/, tests/bench/ and docs/guide/: 2 472 names renamed, 1 389 kept. New names `_$` + one or two characters, the most used the shortest, so a game's own fields on an engine subclass cannot land on one.\n- **Sizes**, gzip -9 of the two streams the bundle packs (the bundle carries them as base64 of gzip, so gzip is what counts; raw only moves the code before packing):\n  - Original: raw 2 509.8 KB, gzip 754.3.\n  - Reprinted by terser with nothing renamed: gzip 766.1 (+11.8; a second terser pass prints worse).\n  - `_$` + n: raw 2 462.4 (-47.3), gzip 754.9 (+0.6).\n  - `_` + n: gzip 753.8 (-0.4).\n  - Bare n (collides with a game's own fields; for scale only): gzip 751.2 (-3.1).\n- **Why so little:** gzip already writes a repeated long name as a short back-reference, so a short name saves raw bytes and almost no gzip. R-2315's 19 KB came from terser's one-letter names and far fewer kept names. Done inside the build's own terser pass (no reprint), the rename could save at most about 12 to 15 KB gzip, around 1 % of the bundle.\n- Not to be reopened (owner); DX-BUNDLE's last item is closed."
     }
   ],
   "leads": [
