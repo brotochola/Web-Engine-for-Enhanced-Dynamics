@@ -78,15 +78,12 @@ test('each person loads the actions the scene plays and no other: excludedAction
   assert.deepEqual(lines, [], 'no name of excludedActions is missing from a file');
 });
 
-test('the knobs\' defaults: a grenade throws the people at its core and bursts nobody; a mega blast bursts them', () => {
+test('the knobs\' defaults (the owner\'s): a grenade bursts the people at its core, and the knobs sit in their ranges', () => {
   const kickOf = (key) => coreKickOf(blastRadiusOf(PRESET_LIST.find((p) => p.name.toLowerCase().startsWith(key)), 1));
   const { fallKick, flyKick, burstKick, toughnessSpread } = Object.fromEntries(Object.entries(KNOBS).map(([k, v]) => [k, v.value]));
   const toughest = 1 + toughnessSpread;
-  const weakest = 1 - toughnessSpread;
   assert.ok(fallKick < flyKick && flyKick < burstKick);
-  assert.ok(kickOf('grenade') >= flyKick * toughest, 'a grenade throws even the toughest at its core');
-  assert.ok(kickOf('grenade') < burstKick * weakest, 'and bursts not even the weakest');
-  assert.ok(kickOf('mega') >= burstKick * toughest, 'a mega blast bursts everyone at its core');
+  assert.ok(kickOf('grenade') >= burstKick * toughest, 'a grenade bursts even the toughest at its core');
   for (const knob of Object.values(KNOBS)) assert.ok(knob.value >= knob.min && knob.value <= knob.max, knob.label);
 });
 

@@ -219,24 +219,24 @@ function impulsePerLengthFor(coreKick) {
 }
 
 /**
- * The panel's knobs, their defaults and their ranges (the panel's sliders read them). The kicks are px/s; with the
- * defaults a grenade throws the people at its core and knocks down the ones around, and only the biggest blasts (or a
- * fuel barrel on the weakest) burst anyone. A knob with a section starts a new heading in the panel.
+ * The panel's knobs, their defaults and their ranges (the panel's sliders read them). The kicks are px/s; the defaults
+ * are the owner's (2026-12-08): a grenade bursts the people at its core, throws the ones around it high and knocks down
+ * the ones further out, and they bleed twice the blood. A knob with a section starts a new heading in the panel.
  */
 export const KNOBS = {
-  fallKick: { label: 'Fall past a kick of', min: 10, max: 600, step: 5, value: 70, unit: 'px/s' },
-  flyKick: { label: 'Fly past a kick of', min: 50, max: 1500, step: 10, value: 250, unit: 'px/s' },
-  burstKick: { label: 'Burst past a kick of', min: 100, max: 3000, step: 25, value: 1100, unit: 'px/s' },
+  fallKick: { label: 'Fall past a kick of', min: 10, max: 600, step: 5, value: 10, unit: 'px/s' },
+  flyKick: { label: 'Fly past a kick of', min: 50, max: 1500, step: 10, value: 80, unit: 'px/s' },
+  burstKick: { label: 'Burst past a kick of', min: 100, max: 3000, step: 25, value: 250, unit: 'px/s' },
   toughnessSpread: { label: 'Toughness varies ±', min: 0, max: 0.6, step: 0.05, value: 0.2, unit: '%' },
-  liftPerKick: { label: 'Lift a px/s of kick', min: 0, max: 1, step: 0.01, value: 0.35, unit: 'px/s' },
+  liftPerKick: { label: 'Lift a px/s of kick', min: 0, max: 1, step: 0.01, value: 0.71, unit: 'px/s' },
   gravityZ: { label: 'Gravity', min: 100, max: 3000, step: 20, value: 720, unit: 'px/s²' },
   airDamping: { label: 'Damping in the air', min: 0, max: 8, step: 0.1, value: 1.5, unit: '1/s' },
   groundDamping: { label: 'Damping on the grass', min: 0.5, max: 12, step: 0.1, value: 4, unit: '1/s' },
   lieMs: { label: 'Lies on the ground for', min: 0, max: 5000, step: 100, value: 1200, unit: 'ms' },
   bleedHitSpeed: {
-    section: 'Blood', label: 'Bleed on a hit past', min: 60, max: 1000, step: 10, value: 220, unit: 'px/s',
+    section: 'Blood', label: 'Bleed on a hit past', min: 60, max: 1000, step: 10, value: 210, unit: 'px/s',
   },
-  bloodAmount: { label: 'Blood', min: 0, max: 2, step: 0.05, value: 1, unit: '×' },
+  bloodAmount: { label: 'Blood', min: 0, max: 2, step: 0.05, value: 2, unit: '×' },
 };
 
 /**
