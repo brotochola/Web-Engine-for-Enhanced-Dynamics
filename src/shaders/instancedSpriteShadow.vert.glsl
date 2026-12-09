@@ -151,8 +151,11 @@ void main() {
     float rowDepth = 0.0;
     float rowHeight = height / uSunK.w;
     // The picture's column at the card's foot, and the foot: under the lowest row, unless the frame's base says more.
+    // N-531: setSprite({ anchorX, anchorY }) without a frame moves the foot that far from there (aInstShadow.yz, fractions
+    // of the picture), and the column over it with it: the card stays under its picture.
+    vec2 footOff = aInstShadow.yz * aInstSize * aInstScale;
     float footCol = anchor.x * aInstSize.x;
-    vec2 foot = vec2(aInstXY.x, (aInstXY.y + (bottom - aInstAnchor.y * aInstSize.y) * aInstScale.y) * uGroundInvScaleY);
+    vec2 foot = vec2(aInstXY.x + footOff.x, (aInstXY.y + (bottom - aInstAnchor.y * aInstSize.y) * aInstScale.y + footOff.y) * uGroundInvScaleY);
     float kLen = length(uSunK.xy);
     vec2 toSun = kLen > 1e-6 ? uSunK.xy / kLen : vec2(0.0);
     // The floor direction towards where the picture is seen from (the sun, unless a render's frame says otherwise), and
@@ -169,7 +172,7 @@ void main() {
         ry = rx > 1e-3 ? ry * castBaseRadius / rx : (aInstBase.y < 0.0 ? castBaseRadius : 0.6 * castBaseRadius);
         rx = castBaseRadius;
       }
-      footCol = aInstBase.x - 1.0;
+      footCol = aInstBase.x - 1.0 + aInstShadow.y * aInstSize.x;
       foot.x = aInstXY.x + (footCol - aInstAnchor.x * aInstSize.x) * aInstScale.x;
       foot.y -= ry;
       foot += toSun * sqrt(rx * rx * toSun.x * toSun.x + ry * ry * toSun.y * toSun.y);

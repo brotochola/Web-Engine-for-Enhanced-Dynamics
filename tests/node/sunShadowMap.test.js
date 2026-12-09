@@ -99,7 +99,10 @@ test('the layer shadows\' sun card stands on the frame\'s lowest opaque row, not
   assert.match(src, /float rows = \(bottom - content\.y\) \* abs\(aInstScale\.y\);/);
   assert.match(src, /float rowDepth = 0\.0;\n    float rowHeight = height \/ uSunK\.w;/);
   assert.match(src, /float sunZ = rows \* rowHeight;/);
-  assert.match(src, /vec2 foot = vec2\(aInstXY\.x, \(aInstXY\.y \+ \(bottom - aInstAnchor\.y \* aInstSize\.y\) \* aInstScale\.y\) \* uGroundInvScaleY\);/);
+  // N-531: setSprite({ anchorX, anchorY }) without a frame (aInstShadow.yz) moves the foot, and the column over it with it.
+  assert.match(src, /vec2 footOff = aInstShadow\.yz \* aInstSize \* aInstScale;\n    float footCol = anchor\.x \* aInstSize\.x;\n/);
+  assert.match(src, /vec2 foot = vec2\(aInstXY\.x \+ footOff\.x, \(aInstXY\.y \+ \(bottom - aInstAnchor\.y \* aInstSize\.y\) \* aInstScale\.y \+ footOff\.y\) \* uGroundInvScaleY\);/);
+  assert.match(src, /footCol = aInstBase\.x - 1\.0 \+ aInstShadow\.y \* aInstSize\.x;\n      foot\.x = aInstXY\.x \+ \(footCol - aInstAnchor\.x \* aInstSize\.x\) \* aInstScale\.x;/);
   // Its columns run along sunPerp: the sun's perpendicular, or a fixed card's axis (DX-CASTER).
   assert.match(src, /vec2 sunPerp = uSunPerp\.xy;/);
   assert.match(src, /vec2 land = foot \+ \(content\.x - footCol\) \* aInstScale\.x \* sunPerp - toView \* \(rows \* rowDepth\) - sunZ \* uSunK\.xy;/);

@@ -199,8 +199,9 @@ function writeFrame(i, name, anchorX, anchorY, scaleX, scaleY) {
 /**
  * The silhouette's options: the entity's, for every light kind that casts its sprite. Each one left out is the default: the
  * sprite's own frame and scale, its foot at the sprite's anchor, its height, facing the light. With `frame`, `anchorX` and
- * `anchorY` are that frame's own anchor (0 to 1 of it), as setTexture took them; without one they move the foot from the
- * sprite's anchor, in fractions of the sprite (the anchorOffsetX/Y columns: the shadow shaders add them to the row's anchor).
+ * `anchorY` are that frame's own anchor (0 to 1 of it), as setTexture took them; without one they move the card's foot from
+ * where it stands, in fractions of the sprite (the anchorOffsetX/Y columns: the cards' shaders move the foot and the column
+ * over it by them, N-531).
  * A value that is not finite warns and changes nothing (false).
  */
 function writeSprite(i, { frame, anchorX, anchorY, scaleX = 0, scaleY = 0, heightScale = 1, orient = 'light' } = {}) {

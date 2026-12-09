@@ -145,8 +145,10 @@ fn mainVert(
     var rowDepth = 0.0;
     var rowHeight = height / uniforms.uSunK.w;
     // The picture's column at the card's foot, and the foot: under the lowest row, unless the frame's base says more.
+    // N-531: setSprite's anchorX, anchorY without a frame move the foot and its column (the GLSL says how).
+    let footOff = aInstShadow.yz * aInstSize * aInstScale;
     var footCol = anchor.x * aInstSize.x;
-    var foot = vec2<f32>(aInstXY.x, (aInstXY.y + (bottom - aInstAnchor.y * aInstSize.y) * aInstScale.y) * uniforms.uGroundInvScaleY);
+    var foot = vec2<f32>(aInstXY.x + footOff.x, (aInstXY.y + (bottom - aInstAnchor.y * aInstSize.y) * aInstScale.y + footOff.y) * uniforms.uGroundInvScaleY);
     let kLen = length(uniforms.uSunK.xy);
     var toSun = vec2<f32>(0.0);
     if (kLen > 1e-6) { toSun = uniforms.uSunK.xy / kLen; }
@@ -162,7 +164,7 @@ fn mainVert(
         ry = select(select(0.6 * castBaseRadius, castBaseRadius, aInstBase.y < 0.0), ry * castBaseRadius / rx, rx > 1e-3);
         rx = castBaseRadius;
       }
-      footCol = aInstBase.x - 1.0;
+      footCol = aInstBase.x - 1.0 + aInstShadow.y * aInstSize.x;
       foot.x = aInstXY.x + (footCol - aInstAnchor.x * aInstSize.x) * aInstScale.x;
       foot.y -= ry;
       foot += toSun * sqrt(rx * rx * toSun.x * toSun.x + ry * ry * toSun.y * toSun.y);

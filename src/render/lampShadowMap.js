@@ -466,8 +466,10 @@ ${lampTileGlsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBas
   float bottom = aInstTrim.y + aInstTrim.w;
   // The picture's column at the card's foot, and the foot: under the lowest row, or the base's edge towards the lamp.
   float art = 1.0;
+  // N-531: setSprite's anchorX, anchorY without a frame move the foot and its column (instancedSpriteShadow.vert.glsl).
+  vec2 footOff = aInstShadow.yz * aInstSize * aInstScale;
   float footCol = anchor.x * aInstSize.x;
-  vec2 foot = vec2(aInstXY.x, (aInstXY.y + (bottom - aInstAnchor.y * aInstSize.y) * aInstScale.y) * uGroundInvScaleY);
+  vec2 foot = vec2(aInstXY.x + footOff.x, (aInstXY.y + (bottom - aInstAnchor.y * aInstSize.y) * aInstScale.y + footOff.y) * uGroundInvScaleY);
   if (aInstBase.x >= 1.0) {
     float rx = abs(aInstBase.y) * abs(aInstScale.x);
     float ry = (aInstBase.y < 0.0 ? -aInstBase.y : 0.6 * aInstBase.y) * abs(aInstScale.y);
@@ -476,7 +478,7 @@ ${lampTileGlsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBas
       ry = rx > 1e-3 ? ry * castBaseRadius / rx : (aInstBase.y < 0.0 ? castBaseRadius : 0.6 * castBaseRadius);
       rx = castBaseRadius;
     }
-    footCol = aInstBase.x - 1.0;
+    footCol = aInstBase.x - 1.0 + aInstShadow.y * aInstSize.x;
     foot.x = aInstXY.x + (footCol - aInstAnchor.x * aInstSize.x) * aInstScale.x;
     foot.y -= ry;
     vec2 tc = lamp.xy - foot;
@@ -747,8 +749,10 @@ export function lampMapWgsl(source) {
 ${lampTileWgsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBase.x < 0.0 && !${MAPLESS}) || (uniforms.uTileWorld.z > 0.5 && zPerRow <= lamp.z)`)}${pieces ? lampPieceWgsl() : ''}  let content = aInstTrim.xy + vec2<f32>(aQuad.x, 1.0) * aInstTrim.zw;
   let bottom = aInstTrim.y + aInstTrim.w;
   var art = 1.0;
+  // N-531: setSprite's anchorX, anchorY without a frame move the foot and its column (lampMapVertex).
+  let footOff = aInstShadow.yz * aInstSize * aInstScale;
   var footCol = anchor.x * aInstSize.x;
-  var foot = vec2<f32>(aInstXY.x, (aInstXY.y + (bottom - aInstAnchor.y * aInstSize.y) * aInstScale.y) * uniforms.uGroundInvScaleY);
+  var foot = vec2<f32>(aInstXY.x + footOff.x, (aInstXY.y + (bottom - aInstAnchor.y * aInstSize.y) * aInstScale.y + footOff.y) * uniforms.uGroundInvScaleY);
   if (aInstBase.x >= 1.0) {
     var rx = abs(aInstBase.y) * abs(aInstScale.x);
     var ry = select(0.6 * aInstBase.y, -aInstBase.y, aInstBase.y < 0.0) * abs(aInstScale.y);
@@ -757,7 +761,7 @@ ${lampTileWgsl(` || lampKind >= 3 || lampKind == 2 || (lampKind == 0 && aInstBas
       ry = select(select(0.6 * castBaseRadius, castBaseRadius, aInstBase.y < 0.0), ry * castBaseRadius / rx, rx > 1e-3);
       rx = castBaseRadius;
     }
-    footCol = aInstBase.x - 1.0;
+    footCol = aInstBase.x - 1.0 + aInstShadow.y * aInstSize.x;
     foot.x = aInstXY.x + (footCol - aInstAnchor.x * aInstSize.x) * aInstScale.x;
     foot.y -= ry;
     let tc = lamp.xy - foot;
