@@ -8,7 +8,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { WALL_BINS, WALL_UMBRA, WALL_VERT0, WALL_WALK, wallAngle, wallRowLight } from '../../src/render/visibility/lampWallRow.js';
+import { WALL_BINS, WALL_VERT0, wallAngle } from '../../src/render/visibility/lampWallRow.js';
+import { WALL_UMBRA, WALL_WALK, wallRowLight } from '../reference/wallRowJs.mjs';
 import { mulberry32 } from '../bench/benchMath.js';
 import { bootPreRender, polarRayVertices, ringTriangles, runFrame, writeFrame } from '../helpers/visibilityWired.mjs';
 
