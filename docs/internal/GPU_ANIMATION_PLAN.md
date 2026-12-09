@@ -305,8 +305,9 @@ for Adobe willian). Consequences:
   - Height: relief, how far the pixel stands out of its card, in px × 16.
   - Pre-turned pieces bring their maps already turned. The engine turns the normals by each layer's own `r` and mirror
     (the U/V codes, or the GENERAL side row) when it shades.
-  - Both maps go into the twin page at the pieces' rects (`assets.twinFormat` `'heightAndNormal'`). The relief is read
-    through `heightScale`.
+  - With the lights on, the normal map goes into the twin page at the pieces' rects (N-519, 2026-12-09: a normal map
+    alone, so `'normalOnly'` where nothing else brings heights). The relief stays out of the light and the shadows
+    (owner, 2026-12-09): it is how far a pixel stands out of its card, not a height above the floor.
 - **Flying pieces are particles.** `die_blown` is no longer an animation: the engine's particle system throws the
   pieces. The cut-outs (head, arms, torso, legs) come in the document's `parts`, with their maps. The importer
   registers each part as a named texture particles can use, because particles cannot pick sheet frames.
