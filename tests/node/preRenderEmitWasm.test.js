@@ -59,7 +59,7 @@ import {
 import { bindPoseColumns, coreComponentData, initWorker, loadWorker } from '../bench/workerHarness.mjs';
 import { installEmitJs } from '../reference/preRenderEmitJs.mjs';
 import { CLOCK_MASK, clockRate } from '../../src/util/animationClock.js';
-import { animRecordTexture } from '../../src/render/animRecord.js';
+import { animRecordTexture } from '../reference/animRecord.mjs';
 
 const N = 700;
 const DECOS = 300;

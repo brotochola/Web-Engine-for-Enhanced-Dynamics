@@ -6,8 +6,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  ANIM_CLIP_MAX, ANIM_LOOP, ANIM_RECORD, animRecordClip, animRecordRate, animRecordTexture, isAnimRecord,
+  ANIM_CLIP_MAX, ANIM_LOOP, ANIM_RECORD, animRecordClip, animRecordRate, isAnimRecord,
 } from '../../src/render/animRecord.js';
+import { animRecordTexture } from '../reference/animRecord.mjs';
 import { AnimClipTable, animTableRows, packAnimClips } from '../../src/render/animClipTable.js';
 import { ANIM_TABLE_TEXELS } from '../../src/render/spriteIndexed.js';
 import { clockFrame, clockRate, clockUnits, toHalf } from '../../src/util/animationClock.js';

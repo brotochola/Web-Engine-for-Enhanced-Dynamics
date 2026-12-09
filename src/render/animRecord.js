@@ -10,9 +10,10 @@
 //           bits 0-15  the rate in frames a ms, an f16 (0: frozen)
 //
 // The frame is the clock's (src/util/animationClock.js): units = the rate's frames since the start, wrapped by the
-// clip's frame count when it loops, held on its last when not; the texture is the clip's first frame plus that.
+// clip's frame count when it loops, held on its last when not; the texture is the clip's first frame plus that
+// (animRecordTexture in tests/reference/animRecord.mjs reads a record back that way).
 
-import { clockFrame, clockUnits, fromHalf } from '../util/animationClock.js';
+import { fromHalf } from '../util/animationClock.js';
 
 /** Word 4's bit of a piece root's record (DX-GPUANIM phase 6): word 6's clip is then a global piece clip
  * (pieceClipTable.js), whose layers the GPU expands. A sprite's start stays under 2^30. */
@@ -35,23 +36,4 @@ export function animRecordClip(word6) {
 /** The rate (frames a ms) of a record's word 6. */
 export function animRecordRate(word6) {
   return fromHalf(word6 & 0xffff);
-}
-
-/**
- * The texture a record shows at clock time `now`: the clip's first frame plus its frame, from the clip table's columns
- * (animationFrameStart and animationFrameCount by global animation); -1 for a clip the tables do not hold.
- * @param {number} word4
- * @param {number} word6
- * @param {number} now clock time (animationClock.js clockTime)
- * @param {ArrayLike<number>} frameStart
- * @param {ArrayLike<number>} frameCount
- * @returns {number}
- */
-export function animRecordTexture(word4, word6, now, frameStart, frameCount) {
-  const clip = animRecordClip(word6);
-  if (clip >= frameStart.length || clip >= frameCount.length) return -1;
-  const fc = frameCount[clip];
-  if (!(fc > 0)) return -1;
-  const units = clockUnits(now, word4 & ANIM_START_MASK, animRecordRate(word6));
-  return frameStart[clip] + clockFrame(units, (word4 & ANIM_LOOP) !== 0, fc);
 }
