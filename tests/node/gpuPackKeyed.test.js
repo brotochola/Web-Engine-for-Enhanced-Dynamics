@@ -10,8 +10,7 @@ import {
   bindGpuPack, keyedMarksBytes, packKeyedCastersScanWasm,
   packKeyedRowsByRowWasm as packHeld, resetKeyedHeld,
 } from '../../src/render/gpuPackClient.js';
-import { packSplitRows } from '../reference/gpuPackJs.mjs';
-import { compactShadowCasterIndices } from '../../src/render/gpuShadowCasters.js';
+import { packSplitRows, compactShadowCasterIndices } from '../reference/gpuPackJs.mjs';
 
 // E-492: the pack compares each row it would send with the held words (what the renderer's statics hold) and sends only
 // what they lack. The tests below that predate them pack from held words no row matches (resetKeyedHeld's unknown), so

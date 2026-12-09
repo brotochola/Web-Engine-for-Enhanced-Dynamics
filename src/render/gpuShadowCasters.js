@@ -1,21 +1,6 @@
-/**
- * Compact shadow casters and honor maxShadowsPerLight / maxShadowsPerEntity
- * without packing CPU shadow sprites. A caster keeps the lights closest to
- * itself. Each light still keeps the casters closest to it.
- */
+/** What the shadow casters' GPU rows share: the light slot on a caster row and the render target's pixel size and scale. */
 
 import { GPU_CASTER_LIGHT_FLOAT } from './gpuQueueLayout.js';
-
-export function compactShadowCasterIndices(shadowH, typeArr, count, outIdx) {
-  let n = 0;
-  const cap = outIdx.length;
-  const nSrc = count | 0;
-  for (let i = 0; i < nSrc && n < cap; i++) {
-    if (typeArr && typeArr[i] === 3) continue;
-    if (shadowH && shadowH[i] > 0) outIdx[n++] = i;
-  }
-  return n;
-}
 
 /** Light vec4 on a caster row: x, y, intensity, rangeSq. Same slot as aInstLight. */
 export const CASTER_LIGHT_FLOAT = GPU_CASTER_LIGHT_FLOAT;

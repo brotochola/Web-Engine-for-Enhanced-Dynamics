@@ -20,7 +20,7 @@
  * Browser-safe (chromeKernel.mjs runs `run`); the Node helpers load only from the command line.
  */
 import * as gql from '../../src/render/gpuQueueLayout.js';
-import { compactShadowCasterIndices } from '../../src/render/gpuShadowCasters.js';
+import { compactShadowCasterIndices } from '../reference/gpuPackJs.mjs';
 import * as client from '../../src/render/gpuPackClient.js';
 
 const { GPU_KEYED_CASTER_FLOATS } = gql;

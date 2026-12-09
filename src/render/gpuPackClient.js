@@ -944,8 +944,9 @@ function facingColumns(cols, buffer, n) {
 /**
  * E-192: keyed caster rows (GPU_KEYED_CASTER_FLOATS: x, y, the key as a float, the frame a light sees, shadowH, offX,
  * offY) for the casters of the queue's first `count` rows (shadowH above 0, not a glow: the test of
- * compactShadowCasterIndices, in the queue's order), at most `capacity`. -1 when the call is not one the kernel takes or
- * a caster has no key below `keyBase` (pre-render's frame then keeps the last frame's shadows).
+ * compactShadowCasterIndices, tests/reference/gpuPackJs.mjs, in the queue's order), at most `capacity`. -1 when the
+ * call is not one the kernel takes or a caster has no key below `keyBase` (pre-render's frame then keeps the last
+ * frame's shadows).
  * E-372: with `sun` (null: none), each row's sun frame in its fourth float too (tests/helpers/castFrameOracle.mjs
  * sunFrameFor gives the same),
  * from the sun frames' region (b.keyedSun, its tables brought to this turn by syncKeyedSunTables) and `sun`'s columns:

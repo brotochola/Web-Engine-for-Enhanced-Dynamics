@@ -3,6 +3,7 @@
 // filters, casters; N-271: without the pixel snap, which the sprite vertex shaders do now) and packSplitRows (the two
 // streams of a split batch; its kernel went in DX-ONEPATH step 3, the keyed packs compare with it). The kernels' parity tests and the pack benches compare with
 // them (DX-ONEPATH step 3: no batch packs plain rows any more; pre-render's caster and glow rows still do).
+// compactShadowCasterIndices is the scan of the keyed caster rows' kernel (E-191, E-192), as src/render/gpuShadowCasters.js had it.
 import {
   GPU_CASTER_FLOATS,
   GPU_CASTER_LIGHT_FLOAT,
@@ -317,4 +318,20 @@ export function packSplitRows(q, ctx, pose, stat, statU32, capacity) {
   }
   ctx.particleCount = particles;
   return out;
+}
+
+/**
+ * The casters among the first `count` rows of a queue, in order, at most outIdx.length: shadowH above 0 and not a glow
+ * (type 3). The keyed caster rows' scan (gpuPack.wasm) does the same; the tests hold its rows to this list.
+ * @returns {number} the casters written to outIdx
+ */
+export function compactShadowCasterIndices(shadowH, typeArr, count, outIdx) {
+  let n = 0;
+  const cap = outIdx.length;
+  const nSrc = count | 0;
+  for (let i = 0; i < nSrc && n < cap; i++) {
+    if (typeArr && typeArr[i] === 3) continue;
+    if (shadowH && shadowH[i] > 0) outIdx[n++] = i;
+  }
+  return n;
 }
