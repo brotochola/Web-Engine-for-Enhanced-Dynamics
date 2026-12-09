@@ -6,6 +6,59 @@ Every entry here is something I wanted: more speed, an easier API, a feature tha
 
 Demos are how the engine gets tested. They are not the product. The engine is the product.
 
+## Wednesday 9 December 2026 (early morning) — Round Things Cast Round Shadows, and LPC People Take the Light From Every Side
+
+**A tree cast almost nothing at noon.** A sprite's shadow is a card: the picture stood up and turned to face each
+light. That works for people and anything thin. For a tree's crown, a lamp's head or a round table, the shadow shrinks
+as the light climbs. At noon a card casts little more than its base, so the ground under a tree stays lit.
+
+**Now a caster can be a lathe**: `shadowCaster.setLathe()`. It turns the half-width of every row of the picture about
+the vertical axis, the round volume the picture implies. The idea comes from the owner's three.js prototype
+("Sombras de volumen").
+
+- At atlas build each frame gets a profile: 16 rings from its foot to its top.
+- The GPU draws one unit lathe, instanced, in the sun's map and in each lamp's tile. Nothing is computed on the CPU
+  per frame.
+- `setLathe({ alphaCut: true })` cuts it by the art's alpha as the camera sees it, so light comes through a crown's
+  holes. From straight overhead few holes show: the crown's front and back cover each other.
+- The sprite still draws and takes light as before. The lathe only casts.
+
+In buenosairesscene the trees cast the cut lathe and the lamp posts the full one. At noon a dark disc lies under every
+crown, and at night each crown shades the light round its lamp. The town's 21 lathes cost under 0.1 ms of GPU a frame
+on the GTX 1650 and on the Radeon, WebGL and WebGPU, about what the cards cost. The debug UI's 3D world draws each
+lathe's rings and axis.
+
+**Under a lamp, an LPC character cast the camera's view of itself.** A lamp to a person's side cast the front view's
+silhouette, a wide shape where a thin profile belonged. Now each light casts the side of an `.lpc` character that faces
+it: the clip table names each action's four directions, and the shadow shaders pick one from the light's ray. Nothing
+is chosen on the CPU. A side sun casts the profile, standing, walking or lying.
+
+**Particles go up now.** A particle's `z` and `vz` were screen px, negative up. They are now px of height, positive
+up, like `Transform.z`, and drawn z × the camera's height ratio above their point. Every demo that throws debris,
+blood or sparks was flipped in the same commit, so one convention holds everywhere.
+
+**Isometric art can cast its solid.** A spritesheet drawn in the camera's projection, a building or a crate, takes
+`isometricPrism: true` in its assets entry. At atlas build the engine reads each frame's outline: its bottom edge, the
+height of its walls, a flat roof. From those it makes a footprint, a height map and a normal map, and the frame casts
+and takes light as the solid it shows. No new shader: those are the inputs a 3D render with height maps already gives
+the engine. A pitched roof is cut flat at the eaves, and an L-shaped plan fills its notch. There is no isometric art in
+the repo yet to show it with.
+
+**Meshes and volumes fly too.** The night's first entry left them on the floor: a `setBox` house, a car's body or a
+mesh layer drew and cast where it stood even with a `Transform.z`. Each mesh layer reads its entities' poses from one
+texture, and that texture now carries each entity's height after its poses, four to a texel. A plain mesh layer draws
+the mesh that much higher; a volume adds it to every vertex's height, so its shadow lands off its footprint and the
+footprint is lit again. No new binding or uniform: the shaders find the heights from the texture's own size. At z = 0
+the pictures came out bit-identical on WebGL and WebGPU, the GTX 1650 and the Radeon.
+
+**LPC people were lit flat.** Every `.lpc` file carries a normal map for its pieces, and the engine decoded it and
+threw it away. Now, with the lights on, it goes into the atlas beside the colours, and each layer's pixels take the
+light by their own normals, turned and mirrored with the layer as it moves. No shader changed: the layers already
+turned a normal map's normals, they only lacked one. A person with a lamp behind them goes dark in front and keeps a
+rim on the side nearer the light; with the sun in front both halves brighten, with the sun to the west the left half
+brightens and the right one dims. The relief map stays out of it: it says how far a pixel bulges out of its card, not
+how high it is above the floor.
+
 ## Wednesday 9 December 2026 (small hours) — Things Can Fly, and Their Shadows Stay on the Floor
 
 **In LPC Blast a thrown person's shadow stuck to the figure.** The demo kept its own height, in a component of its
