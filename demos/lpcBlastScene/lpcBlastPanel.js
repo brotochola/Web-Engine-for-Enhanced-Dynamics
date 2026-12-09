@@ -96,7 +96,7 @@ export function buildLpcBlastPanel({ presets, settings, knobs, coreKick }) {
     panel.append(el('div', { className: 'row' }, [el('label', {}, [label, output]), input]));
     update();
   };
-  slider('Blast size', 0.5, 2.5, 0.05, settings.size[0], (v) => (settings.size[0] = v), (v) => '×' + v.toFixed(2));
+  slider('Blast size', 0.5, 10, 0.05, settings.size[0], (v) => (settings.size[0] = v), (v) => '×' + v.toFixed(2));
   panel.append(coreNote);
 
   // The knobs in order, under headings: a knob with a section starts a new one.

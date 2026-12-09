@@ -114,7 +114,7 @@ export function pickPeople(people) {
 
 const PEOPLE_ASSETS = pickPeople(WEED.params?.get('people'));
 const PEOPLE = Object.keys(PEOPLE_ASSETS);
-const PERSON_POOL = 64; // room for a full crowd while the one before is despawned
+const PERSON_POOL = 512; // room for a full crowd while the one before is despawned
 const CROWD = Math.min(Math.max(parseInt(WEED.params?.get('crowd') ?? '', 10) || 18, 1), 40);
 /** ?autoblast=<ms>: the time between blasts the scene sets off by itself; 0 waits for clicks. */
 const AUTOBLAST_MS = Math.max(0, parseInt(WEED.params?.get('autoblast') ?? '', 10) || 0);
@@ -162,12 +162,12 @@ const LAMP_COLOR = 0xffc987;
 const LAMP_BRIGHTNESS = 2.4;
 /** Where the posts stand: round the arena, a little outside it. */
 const LAMP_SPOTS = [
-  [ARENA.left - 50, ARENA.top - 20],
-  [ARENA.left + ARENA.width / 2, ARENA.top - 45],
-  [ARENA.left + ARENA.width + 50, ARENA.top - 20],
-  [ARENA.left - 50, ARENA.top + ARENA.height + 40],
-  [ARENA.left + ARENA.width / 2, ARENA.top + ARENA.height + 60],
-  [ARENA.left + ARENA.width + 50, ARENA.top + ARENA.height + 40],
+  [ARENA.left - 50, ARENA.top - 200],
+  [ARENA.left + ARENA.width / 2, ARENA.top - 450],
+  [ARENA.left + ARENA.width + 50, ARENA.top - 200],
+  [ARENA.left - 50, ARENA.top + ARENA.height - 100],
+  [ARENA.left + ARENA.width / 2, ARENA.top + ARENA.height],
+  [ARENA.left + ARENA.width + 50, ARENA.top + ARENA.height],
 ];
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -176,6 +176,7 @@ const LAMP_SPOTS = [
 
 /** Presets in panel order. LpcBlastSettings.preset holds an index into this list. */
 export const PRESET_LIST = Object.values(PRESETS);
+const DEFAULT_EXPLOSION_SIZE = 4
 const DEFAULT_PRESET = 0; // Grenade
 /** ?preset=<key>: the preset the panel starts on (unknown keys: the default). */
 const START_PRESET = Math.max(0, Object.keys(PRESETS).indexOf(WEED.params?.get('preset') ?? ''));
@@ -213,7 +214,8 @@ export function coreKickOf(blastRadius) {
  * the kick read back from the body.
  */
 function impulsePerLengthFor(coreKick) {
-  return (coreKick * Math.PI * PERSON_RADIUS) / 2;
+  const magicNumber = 10
+  return (coreKick * Math.PI * PERSON_RADIUS) / magicNumber;
 }
 
 /**
@@ -632,6 +634,7 @@ export class StreetLamp extends GameObject {
 
   onSpawned() {
     this.setSprite('tallLight');
+    this.setAnchor(0.5, 0.9);
     const light = this.lightEmitter;
     light.color = LAMP_COLOR;
     light.radius = LAMP_RADIUS;
@@ -643,6 +646,7 @@ export class StreetLamp extends GameObject {
     light.castShadows = 1;
     light.shadowRange = LAMP_SHADOW_RANGE;
     this.collider.radius = 12;
+    // this.setAnchor(0.5, 0.9)
   }
 }
 
@@ -691,7 +695,7 @@ export class Detonator extends GameObject {
 
   detonate(x, y) {
     const preset = PRESET_LIST[LpcBlastSettings.preset[0]] ?? PRESET_LIST[DEFAULT_PRESET];
-    const size = LpcBlastSettings.size[0] > 0 ? LpcBlastSettings.size[0] : 1;
+    const size = LpcBlastSettings.size[0] > 0 ? LpcBlastSettings.size[0] : DEFAULT_EXPLOSION_SIZE;
     if (preset.palette !== this.palette) {
       this.palette = preset.palette;
       setExplosionPalette(preset.palette);
@@ -761,12 +765,14 @@ export class LpcBlastScene extends Scene {
     camera: { floorScaleY: ART_FLOOR_SCALE_Y, heightScaleY: ART_HEIGHT_SCALE_Y },
     lighting: {
       enabled: true,
-      baseAmbient: 0.22, // moonlight: the grass between the lamps still reads
+      baseAmbient: 0.02, // moonlight: the grass between the lamps still reads
       shadows: true,
       pixelArt: true, // each pixel of the art lit or shaded whole, the shadows' edges on the LPC pixel grid
       maxLights: 16,
       maxShadowCastingLights: 12,
       maxShadowsPerLight: 96,
+      resolution: 1,
+      shadowResolution: 1,
       maxFlashes: 32,
       sun: { enabled: false },
     },
@@ -796,7 +802,7 @@ export class LpcBlastScene extends Scene {
 
   async create() {
     LpcBlastSettings.preset[0] = START_PRESET;
-    LpcBlastSettings.size[0] = parseFloat(WEED.params?.get('size') ?? '') || 1;
+    LpcBlastSettings.size[0] = parseFloat(WEED.params?.get('size') ?? '') || DEFAULT_EXPLOSION_SIZE;
     for (const [name, knob] of Object.entries(KNOBS)) LpcBlastSettings[name][0] = knob.value;
     LpcBlastSettings.fallKick[0] = knobFromQuery('fall', KNOBS.fallKick);
     LpcBlastSettings.flyKick[0] = knobFromQuery('fly', KNOBS.flyKick);

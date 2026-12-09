@@ -49,7 +49,7 @@ const PART_SPEED_SHARE = 0.18;
 const MIN_PART_SPEED = 110;
 const MAX_PART_SPEED = 280;
 /** Each part's speed is the burst's times this: some drop near the body, some fly the furthest. */
-const PART_SPEED_RANGE = Object.freeze({ min: 0.35, max: 1.1 });
+const PART_SPEED_RANGE = Object.freeze({ min: 0.35, max: 2 });
 /** How high a part is thrown, px/frame up: higher than any blood drop, so it lands last and lies on top of the blood. */
 const PART_LIFT = Object.freeze({ min: 3, max: 4.6 });
 /** Parts fan out up to this far either side of the kick's heading, radians. */
