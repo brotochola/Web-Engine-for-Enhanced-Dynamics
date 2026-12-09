@@ -510,17 +510,3 @@ export function pieceClipFrame(asset, clip, units, loop) {
   else if (t > duration) t = duration;
   return asset.lut[T[at] + Math.floor(t / q)];
 }
-
-/**
- * The frame a clip shows after `units` of its clock (ms at rate 1): the rule above.
- * @param {ClipTiming} timing
- * @param {number} units a non-negative integer
- * @returns {number} the frame index
- */
-export function clipFrameAt(timing, units) {
-  const { duration, loopStart, q, lut } = timing;
-  let t = units >>> 0;
-  if (timing.loop && t >= duration) t = loopStart + ((t - loopStart) % (duration - loopStart));
-  else if (t > duration) t = duration;
-  return lut[Math.floor(t / q)];
-}
